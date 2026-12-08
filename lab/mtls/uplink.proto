@@ -1,0 +1,161 @@
+syntax = "proto3";
+
+package edr.lab.uplink.v1;
+
+enum Stream {
+  STREAM_UNSPECIFIED = 0;
+  STREAM_TELEMETRY = 1;
+  STREAM_ALERT = 2;
+  STREAM_SCAN = 3;
+  STREAM_STATUS = 4;
+  STREAM_COMMAND_RESULT = 5;
+}
+
+message Cursor {
+  Stream stream = 1;
+  int64 acked_seq = 2;
+}
+
+message PolicySectionVersion {
+  string section = 1;
+  int64 version = 2;
+}
+
+message Hello {
+  string install_id = 1;
+  string machine_guid = 2;
+  string agent_version = 3;
+  int64 last_command_seq = 4;
+  repeated PolicySectionVersion policy_versions = 5;
+  string content_version = 6;
+  repeated Cursor last_seen_ack = 7;
+  bytes queue_epoch = 8;
+}
+
+message HelloResult {
+  int64 server_time_unix_ms = 1;
+  uint32 heartbeat_interval_seconds = 2;
+  repeated Cursor received = 3;
+}
+
+message UplinkBatch {
+  Stream stream = 1;
+  int64 first_seq = 2;
+  uint32 count = 3;
+  uint32 payload_version = 4;
+  bytes payload = 5;
+}
+
+enum GapReason {
+  GAP_REASON_UNSPECIFIED = 0;
+  GAP_REASON_QUEUE_FULL = 1;
+}
+
+message GapNotice {
+  Stream stream = 1;
+  int64 first_seq = 2;
+  int64 last_seq = 3;
+  uint64 dropped_records = 4;
+  GapReason reason = 5;
+}
+
+message Ack {
+  Cursor received = 1;
+}
+
+enum RejectCode {
+  REJECT_CODE_UNSPECIFIED = 0;
+  REJECT_CODE_RETRY_LATER = 1;
+  REJECT_CODE_SEQ_GAP = 2;
+  REJECT_CODE_SEQ_CONFLICT = 3;
+  REJECT_CODE_UNSUPPORTED_VERSION = 4;
+  REJECT_CODE_INVALID_BATCH = 5;
+  REJECT_CODE_INVALID_GAP = 6;
+}
+
+message Reject {
+  Stream stream = 1;
+  int64 first_seq = 2;
+  RejectCode code = 3;
+  int64 expected_seq = 4;
+  uint32 retry_after_ms = 5;
+}
+
+enum CloseReason {
+  CLOSE_REASON_UNSPECIFIED = 0;
+  CLOSE_REASON_REPLACED = 1;
+  CLOSE_REASON_DUPLICATE_SESSION = 2;
+  CLOSE_REASON_CERT_REVOKED = 3;
+  CLOSE_REASON_UNENROLLED = 4;
+  CLOSE_REASON_SERVER_UNAVAILABLE = 5;
+  CLOSE_REASON_SERVER_SHUTDOWN = 6;
+  CLOSE_REASON_PROTOCOL_ERROR = 7;
+}
+
+message SessionClosed {
+  CloseReason reason = 1;
+  uint32 retry_after_ms = 2;
+}
+
+message Heartbeat {}
+
+message AgentFrame {
+  oneof body {
+    Hello hello = 1;
+    UplinkBatch batch = 2;
+    Heartbeat heartbeat = 3;
+    GapNotice gap_notice = 4;
+  }
+  // 10–19: chiều xuống, dành cho LLD luồng 9.3 (Ack của policy, lệnh đã nhận).
+  reserved 10 to 19;
+}
+
+message GatewayFrame {
+  oneof body {
+    HelloResult hello_result = 1;
+    Ack ack = 2;
+    Reject reject = 3;
+    SessionClosed session_closed = 4;
+  }
+  // 10–19: chiều xuống, dành cho LLD luồng 9.3, 9.5 và 9.7
+  // (PolicyUpdate, Command, PackageNotice, thông báo thu hồi).
+  reserved 10 to 19;
+}
+
+service AgentSession {
+  rpc Connect(stream AgentFrame) returns (stream GatewayFrame);
+}
+
+message TelemetryBatchV1 {
+  repeated TelemetryItemV1 events = 1;
+}
+
+message TelemetryItemV1 {
+  int64 event_time_unix_ms = 1;
+
+  oneof body {
+    AuthenticationV1 authentication = 10;
+  }
+}
+
+message AuthenticationV1 {
+  enum Operation {
+    OPERATION_UNSPECIFIED = 0;
+    OPERATION_LOGON = 1;
+    OPERATION_LOGOFF = 2;
+  }
+
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_SUCCESS = 1;
+    OUTCOME_FAILURE = 2;
+  }
+
+  Operation operation = 1;
+  Outcome outcome = 2;
+  string account = 3;
+  string sid = 4;
+  string source_ip = 5;
+  uint32 windows_event_id = 6;
+  string logon_type = 7;
+}

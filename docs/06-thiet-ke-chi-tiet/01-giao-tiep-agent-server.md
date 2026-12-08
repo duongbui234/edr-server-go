@@ -1,0 +1,372 @@
+# 06.1 – Giao tiếp agent ↔ server
+
+**HLD cha** [04.3 v0.7, mục 2–3, 7, 9.1–9.3, 9.5–9.7, 10–11 và 12.3](../03-kien-truc-backend-ban-01-04.html)  
+**Phía agent** [04.2 v0.11, mục 7.2, 8.1 và 11](../02-kien-truc-agent-windows-ban-01-04.html)  
+**Trạng thái** Bản nháp cho phần uplink. Thiết kế cần Techlead review và thử R9.  
+**Thay đổi 07/12/2026** Sửa theo việc còn mở 1–3 và 5–7; đề xuất của người viết, chưa chốt. (1) Đánh số theo bản ghi: lô mang `first_seq`, `count`; agent được chia lô lại khi gửi lại; bỏ fingerprint của lô đã xác nhận. (2) `queue_epoch` trong `Hello`; đối chiếu mốc khi mở phiên, gồm ca agent tạo lại hàng đợi và ca mốc server lùi. (3) `GapNotice` khai báo khoảng đã bỏ; bảng `agent_receive_gap`. (4) `Hello` gửi phiên bản từng mục policy. (5) `RejectCode`, `SessionClosed` kèm lý do đóng phiên; giữ chỗ số trường 10–19 cho chiều xuống. (6) Thêm mục "Một cổng cho đăng ký, phiên và tải gói"; chứng chỉ đã thu hồi qua được bắt tay để nhận `CERT_REVOKED`. (7) Thêm mục "Đối chiếu với các mục 06.1 được dẫn" cho việc mở 4. Sửa theo: mọi mục của tài liệu này. 06.4 (mục 2, 5, 6) và LLD 9.1 (mục 2–6) đã sửa theo trong cùng ngày, xem dòng thay đổi của từng tài liệu. Kế hoạch (mục 1, việc 2.1, 2.4, 7.3 và mục 4) cũng đã sửa theo. Chưa sửa theo: 04.3 mục 9.4 bước 5 (Agent Management bỏ trùng kết quả quét theo `(agent_id, số thứ tự)`; đề xuất theo `event_id` ở 06.4 việc mở 5).
+
+## Phạm vi và quyết định
+
+Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
+
+Bản nháp này đặc tả phần dùng cho [luồng 9.1](09-01-xu-ly-su-kien.md). CA, phát hành chứng chỉ và token thuộc 06.11. Payload đầy đủ của policy, lệnh, cập nhật và `agent.status` được mở rộng theo LLD của từng tính năng. Quy tắc số thứ tự, khoảng thiếu và đóng phiên ở đây là đề xuất của người viết, chưa chốt. Schema dùng chung với agent do Techlead giữ ([04.3, mục 3 và 12.3](../03-kien-truc-backend-ban-01-04.html)).
+
+## Hợp đồng gửi và mở lại phiên
+
+| Dữ liệu | Nguồn sự thật và quy tắc |
+| --- | --- |
+| `agent_id` | Gateway trích từ chứng chỉ đã xác thực, rồi gọi Agent Management. Client không cấp danh tính bằng metadata hay nội dung batch. |
+| Nhóm | Agent Management cung cấp nhóm lúc giữ chỗ lần đầu. Lần gửi lại, kể cả khi agent chia lô khác, giữ nhóm và thời điểm nhận đã chụp vào envelope để dữ liệu và quyền đọc nhất quán. |
+| Phiên | `OpenSession` cấp ID phiên. Agent Management kiểm phiên hiện tại trước mỗi lần giữ chỗ và lưu tiến độ. Phiên thay thế làm ID cũ mất hiệu lực; phiên cũ nhận `SessionClosed` kèm lý do. |
+| Hàng đợi | `queue_epoch` là 16 byte ngẫu nhiên agent sinh khi tạo hàng đợi gửi, gửi trong `Hello`. Mọi luồng của một hàng đợi dùng chung epoch. Gateway gắn epoch vào envelope. Epoch mới nghĩa là hàng đợi cũ đã mất: số thứ tự bắt đầu lại từ 1 mà không bị coi là bản gửi lại. |
+| Số thứ tự | Đánh theo từng bản ghi, mỗi luồng một dãy liền mạch bắt đầu từ 1. Khoá logic của một bản ghi là `(agent_id, queue_epoch, stream, record_seq)`. Lô mang `first_seq` và `count`; phần tử thứ i của lô có số `first_seq + i`. Agent giữ nguyên byte và số của từng bản ghi tới khi có `Ack`, nhưng được chia lô lại khi gửi lại. Mỗi luồng có tối đa một lô hoặc `GapNotice` chưa nhận `Ack` trong lab. |
+| `HelloResult` | Trả giờ server, chu kỳ heartbeat và mốc đã ghi bền liên tục của từng luồng, sau khi đối chiếu epoch và mốc agent báo (mục "Mở phiên và đối chiếu mốc"). Agent bỏ khỏi hàng đợi các bản ghi tới mốc đó và gửi tiếp từ bản ghi kế tiếp. |
+| `Ack` | Lũy kế theo từng luồng: số lớn nhất đã nhận liền mạch. Gateway chỉ trả mốc mới sau khi broker xác nhận ghi và mốc đã được lưu bền. ClickHouse và SOC có thể xử lý sau. |
+| Khoảng thiếu | Agent bỏ bản ghi đã cấp số, ví dụ khi hàng đợi đầy thì bỏ telemetry cũ nhất ([04.2, mục 11](../02-kien-truc-agent-windows-ban-01-04.html)), thì gửi `GapNotice` cho khoảng ngay sau mốc. Server ghi khoảng mất và dời mốc, nên không khoảng thiếu nào làm luồng đứng yên. Bản ghi đã khai báo bỏ không được gửi lại. |
+
+### Protobuf tối thiểu cho lab
+
+Các message dưới đây đủ đặc tả envelope, phát lại, khoảng thiếu, đóng phiên và một mẫu telemetry đăng nhập. Transport lab dùng gRPC hai chiều trên mTLS sau khi simulator có chứng chỉ CA lab. Các số trường của sản phẩm cần được đối chiếu theo 06.1 chính thức trước khi ghép agent thật. Bản nháp chưa có simulator nào dùng, nên số trường được sửa thẳng. Từ khi simulator dùng proto này, áp quy tắc tiến hoá protobuf cho mọi phiên bản lab, gồm giữ số trường cũ và đánh dấu `reserved` khi bỏ trường. [Protocol Buffers, cập nhật message](https://protobuf.dev/programming-guides/proto3/#updating)
+
+```proto
+syntax = "proto3";
+
+package edr.lab.uplink.v1;
+
+enum Stream {
+  STREAM_UNSPECIFIED = 0;
+  STREAM_TELEMETRY = 1;
+  STREAM_ALERT = 2;
+  STREAM_SCAN = 3;
+  STREAM_STATUS = 4;
+  STREAM_COMMAND_RESULT = 5;
+}
+
+message Cursor {
+  Stream stream = 1;
+  int64 acked_seq = 2;
+}
+
+message PolicySectionVersion {
+  string section = 1;
+  int64 version = 2;
+}
+
+message Hello {
+  string install_id = 1;
+  string machine_guid = 2;
+  string agent_version = 3;
+  int64 last_command_seq = 4;
+  repeated PolicySectionVersion policy_versions = 5;
+  string content_version = 6;
+  repeated Cursor last_seen_ack = 7;
+  bytes queue_epoch = 8;
+}
+
+message HelloResult {
+  int64 server_time_unix_ms = 1;
+  uint32 heartbeat_interval_seconds = 2;
+  repeated Cursor received = 3;
+}
+
+message UplinkBatch {
+  Stream stream = 1;
+  int64 first_seq = 2;
+  uint32 count = 3;
+  uint32 payload_version = 4;
+  bytes payload = 5;
+}
+
+enum GapReason {
+  GAP_REASON_UNSPECIFIED = 0;
+  GAP_REASON_QUEUE_FULL = 1;
+}
+
+message GapNotice {
+  Stream stream = 1;
+  int64 first_seq = 2;
+  int64 last_seq = 3;
+  uint64 dropped_records = 4;
+  GapReason reason = 5;
+}
+
+message Ack {
+  Cursor received = 1;
+}
+
+enum RejectCode {
+  REJECT_CODE_UNSPECIFIED = 0;
+  REJECT_CODE_RETRY_LATER = 1;
+  REJECT_CODE_SEQ_GAP = 2;
+  REJECT_CODE_SEQ_CONFLICT = 3;
+  REJECT_CODE_UNSUPPORTED_VERSION = 4;
+  REJECT_CODE_INVALID_BATCH = 5;
+  REJECT_CODE_INVALID_GAP = 6;
+}
+
+message Reject {
+  Stream stream = 1;
+  int64 first_seq = 2;
+  RejectCode code = 3;
+  int64 expected_seq = 4;
+  uint32 retry_after_ms = 5;
+}
+
+enum CloseReason {
+  CLOSE_REASON_UNSPECIFIED = 0;
+  CLOSE_REASON_REPLACED = 1;
+  CLOSE_REASON_DUPLICATE_SESSION = 2;
+  CLOSE_REASON_CERT_REVOKED = 3;
+  CLOSE_REASON_UNENROLLED = 4;
+  CLOSE_REASON_SERVER_UNAVAILABLE = 5;
+  CLOSE_REASON_SERVER_SHUTDOWN = 6;
+  CLOSE_REASON_PROTOCOL_ERROR = 7;
+}
+
+message SessionClosed {
+  CloseReason reason = 1;
+  uint32 retry_after_ms = 2;
+}
+
+message Heartbeat {}
+
+message AgentFrame {
+  oneof body {
+    Hello hello = 1;
+    UplinkBatch batch = 2;
+    Heartbeat heartbeat = 3;
+    GapNotice gap_notice = 4;
+  }
+  // 10–19: chiều xuống, dành cho LLD luồng 9.3 (Ack của policy, lệnh đã nhận).
+  reserved 10 to 19;
+}
+
+message GatewayFrame {
+  oneof body {
+    HelloResult hello_result = 1;
+    Ack ack = 2;
+    Reject reject = 3;
+    SessionClosed session_closed = 4;
+  }
+  // 10–19: chiều xuống, dành cho LLD luồng 9.3, 9.5 và 9.7
+  // (PolicyUpdate, Command, PackageNotice, thông báo thu hồi).
+  reserved 10 to 19;
+}
+
+service AgentSession {
+  rpc Connect(stream AgentFrame) returns (stream GatewayFrame);
+}
+
+message TelemetryBatchV1 {
+  repeated TelemetryItemV1 events = 1;
+}
+
+message TelemetryItemV1 {
+  int64 event_time_unix_ms = 1;
+
+  oneof body {
+    AuthenticationV1 authentication = 10;
+  }
+}
+
+message AuthenticationV1 {
+  enum Operation {
+    OPERATION_UNSPECIFIED = 0;
+    OPERATION_LOGON = 1;
+    OPERATION_LOGOFF = 2;
+  }
+
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_SUCCESS = 1;
+    OUTCOME_FAILURE = 2;
+  }
+
+  Operation operation = 1;
+  Outcome outcome = 2;
+  string account = 3;
+  string sid = 4;
+  string source_ip = 5;
+  uint32 windows_event_id = 6;
+  string logon_type = 7;
+}
+```
+
+`stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab v1 nhận `STREAM_TELEMETRY` và `TelemetryBatchV1` đầy đủ cho Authentication. Các loại khác giữ chỗ theo HLD và chỉ được bật khi có schema, descriptor và fixture tương ứng.
+
+Phần tử thứ i của payload là bản ghi `first_seq + i`. `count` phải bằng số phần tử; Gateway giải mã payload của các phiên bản đã hỗ trợ để kiểm. `first_seq ≥ 1`, `count ≥ 1` và `first_seq + count − 1` nằm trong miền `int64`; mốc 0 nghĩa là chưa nhận bản ghi nào. Sau số tối đa, simulator dừng luồng và báo lỗi thay vì quay vòng số. Giới hạn khởi điểm cho lab là **256 KiB** payload và **256 bản ghi** mỗi lô, cần đo lại theo R6/R9. Lô vượt giới hạn bị từ chối bằng `INVALID_BATCH`. Gateway giới hạn kích thước frame trước khi cấp phát và đặt trần tổng số lô đang giữ qua các phiên.
+
+`queue_epoch` dài đúng 16 byte. `policy_versions` dùng tên mục policy của LLD luồng 9.3; lab gửi danh sách rỗng. Frame đầu của `Connect` là `Hello`; frame đầu khác hoặc `Hello` sai khuôn dạng thì Gateway đóng phiên bằng `PROTOCOL_ERROR`. Gateway hoàn tất `OpenSession` và gửi `HelloResult` trước khi nhận lô, `GapNotice` hoặc heartbeat. Khi tạo stub Go, đặt `go_package` theo module path của repo triển khai. Descriptor dùng cho Vector chỉ cần các message và imports tương ứng.
+
+## Tiến độ nhận PostgreSQL
+
+Đề xuất lab dùng một hàng mỗi cặp agent–luồng. Dữ liệu nằm ở Agent Management. Hai giao dịch ngắn giữ chỗ và xác nhận; lần ghi Redpanda nằm giữa hai giao dịch, nên khóa PostgreSQL được giải phóng trước khi gọi broker. Cách này giữ ổn định nhóm và thời điểm nhận khi mất phản hồi. Cần đo chi phí hai giao dịch mỗi lô. Kết quả R6/R9 quyết định có dùng cách này cho sản phẩm hay không.
+
+Hàng tiến độ giữ epoch hiện tại, mốc và lô đang giữ chỗ. Không lưu fingerprint của lô đã xác nhận: lô nằm dưới mốc chỉ là bản gửi lại, còn trường hợp số bị dùng lại cho dữ liệu khác (hàng đợi tạo lại) được nhận ra bằng `queue_epoch`. Khoảng mất ghi ở bảng riêng để vận hành và console đọc.
+
+```sql
+CREATE TABLE agent_receive_cursor (
+  agent_id                uuid        NOT NULL,
+  stream                  smallint    NOT NULL CHECK (stream BETWEEN 1 AND 5),
+  queue_epoch             bytea       NOT NULL CHECK (octet_length(queue_epoch) = 16),
+  acked_seq               bigint      NOT NULL DEFAULT 0 CHECK (acked_seq >= 0),
+  pending_first_seq       bigint,
+  pending_last_seq        bigint,
+  pending_fingerprint     bytea,
+  pending_group_id        uuid,
+  pending_received_at     timestamptz,
+  PRIMARY KEY (agent_id, stream),
+  CHECK (
+    (
+      pending_first_seq IS NULL AND pending_last_seq IS NULL
+      AND pending_fingerprint IS NULL
+      AND pending_group_id IS NULL AND pending_received_at IS NULL
+    )
+    OR (
+      pending_first_seq >= 1
+      AND pending_first_seq::numeric <= acked_seq::numeric + 1
+      AND pending_last_seq > acked_seq
+      AND pending_last_seq >= pending_first_seq
+      AND octet_length(pending_fingerprint) = 32
+      AND pending_group_id IS NOT NULL AND pending_received_at IS NOT NULL
+    )
+  )
+);
+
+-- kind: 1 agent khai báo bằng GapNotice; 2 agent đổi queue_epoch;
+--       3 mốc server thấp hơn mốc agent báo trong Hello.
+CREATE TABLE agent_receive_gap (
+  gap_id                  bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  agent_id                uuid        NOT NULL,
+  stream                  smallint    NOT NULL CHECK (stream BETWEEN 1 AND 5),
+  queue_epoch             bytea       NOT NULL CHECK (octet_length(queue_epoch) = 16),
+  kind                    smallint    NOT NULL CHECK (kind BETWEEN 1 AND 3),
+  first_seq               bigint      NOT NULL CHECK (first_seq >= 1),
+  last_seq                bigint      CHECK (last_seq >= first_seq),
+  dropped_records         bigint      CHECK (dropped_records >= 0),
+  agent_reason            smallint,
+  session_id              uuid        NOT NULL,
+  recorded_at             timestamptz NOT NULL DEFAULT now(),
+  CHECK ((kind = 1) = (agent_reason IS NOT NULL)),
+  CHECK (kind = 2 OR last_seq IS NOT NULL)
+);
+
+CREATE INDEX agent_receive_gap_agent_time
+  ON agent_receive_gap (agent_id, recorded_at DESC);
+```
+
+Đây là DDL đề xuất cho tiến độ ingest. Với `kind = 2`, khoảng mất bắt đầu sau mốc cũ của epoch cũ và không biết điểm cuối, nên `last_seq` để trống. Bảng danh tính agent, phiên và CA thuộc thiết kế đăng ký/phiên. Migration cuối gắn khóa ngoại theo schema Agent Management được duyệt. Gateway gọi interface nội bộ của Agent Management. Quyền ghi bảng đi theo tài khoản service Agent Management.
+
+`OpenSession`, thay thế phiên, thu hồi, tiến độ nhận và `GapNotice` dùng chung khóa trên bản ghi phiên hiện hành của agent. Các giao dịch giữ chỗ, xác nhận và khai báo khoảng khóa bản ghi đó trước, rồi khóa hàng tiến độ nhận. Thứ tự khóa chung giúp cập nhật phiên và kiểm quyền ghi mốc không bị tách rời khi hai phiên chạy đồng thời. Giao dịch gửi broker vẫn ở ngoài các khóa này.
+
+### Mở phiên và đối chiếu mốc
+
+Trong giao dịch `OpenSession`, Agent Management đối chiếu từng luồng với `queue_epoch` và `last_seen_ack` của `Hello`, rồi trả mốc trong `HelloResult`.
+
+| Tình huống | Xử lý | `HelloResult` trả |
+| --- | --- | --- |
+| Chưa có hàng tiến độ của luồng | Tạo hàng với epoch của `Hello`, mốc 0. | 0 |
+| Epoch khác epoch đang lưu: agent đã tạo lại hàng đợi | Ghi khoảng `kind = 2` cho epoch cũ, bắt đầu từ mốc cũ + 1. Đổi sang epoch mới, mốc 0, xoá giữ chỗ. | 0 |
+| Cùng epoch, mốc agent báo cao hơn mốc server | Ghi khoảng `kind = 3` từ mốc server + 1 tới mốc agent. Nhận mốc agent, xoá giữ chỗ. | Mốc agent |
+| Cùng epoch, mốc agent báo không cao hơn mốc server | Agent mất `Ack` trước đó. Giữ mốc server. | Mốc server |
+
+Mốc agent cao hơn mốc server không xảy ra khi server chạy đúng, vì `Ack` chỉ gửi sau commit. Ca này báo trạng thái server đã lùi, ví dụ PostgreSQL được khôi phục từ bản sao lưu. Bản ghi trong khoảng `kind = 3` có thể vẫn có trong kho, vì Redpanda và ClickHouse không khôi phục cùng PostgreSQL. Nhận mốc agent là tin agent đã xác thực về chính dữ liệu của nó: trường hợp xấu nhất agent tự bỏ dữ liệu của mình, và dòng khoảng mất giữ lại dấu vết để kiểm.
+
+### Trình tự ghi lô
+
+1. Gateway đọc một lô trên phiên đã xác thực và kiểm giới hạn, framing, stream, version, cấu trúc và `count` khớp số phần tử. Tính fingerprint SHA-256 trên `first_seq` (int64 big-endian), `count` và `payload_version` (uint32 big-endian) nối với chính byte `payload`. Đặt `last = first_seq + count − 1`.
+2. Agent Management kiểm ID phiên hiện hành và hàng tiến độ trong giao dịch giữ chỗ:
+   - `last ≤ acked_seq`: lô đã nhận trọn. Trả mốc hiện tại, không ghi bus.
+   - `first_seq > acked_seq + 1`: khoảng thiếu. Trả `SEQ_GAP` với `expected_seq = acked_seq + 1`, giữ nguyên mốc.
+   - Còn lại, lô nối tiếp hoặc chồng lên mốc. Chưa giữ chỗ thì lưu `pending_*` với nhóm và thời điểm nhận hiện tại. Đã giữ chỗ cùng khoảng thì fingerprint phải khớp; khác fingerprint là `SEQ_CONFLICT`. Đã giữ chỗ khác khoảng, tức agent chia lô lại sau khi mất phản hồi, thì thay khoảng và fingerprint, giữ nhóm và thời điểm nhận của lần giữ chỗ đầu.
+3. Gateway ghi một record bao lô vào Redpanda với key `agent_id`, kèm nhóm, thời điểm nhận và `queue_epoch` từ bước 2. Phần của lô nằm dưới mốc vẫn được ghi lại; định danh tính theo từng bản ghi nên phía sau khử trùng được. Chỉ khi broker xác nhận thành công, Gateway gọi Agent Management để xác nhận. Theo đề xuất lab, dùng `acks=all`, producer idempotent và tắt write caching cho topic có cam kết này. M1 chạy một VM. Cam kết không mất sau lỗi tiến trình cần phân biệt với hỏng ổ đĩa hoặc mất VM. [Redpanda, cấu hình producer](https://docs.redpanda.com/streaming/current/develop/produce-data/configure-producers/)
+4. Trong giao dịch xác nhận, Agent Management kiểm lại phiên hiện tại, khoảng và fingerprint của pending, đặt `acked_seq = last` và xoá pending. Gateway gửi `Ack` sau commit. Nếu mất response từ PostgreSQL, Gateway đọc lại mốc hoặc để agent tiếp tục theo `HelloResult` khi reconnect.
+5. Nếu lô đã ghi bus nhưng chưa xác nhận được trong PostgreSQL, lần gửi sau có thể ghi cùng bản ghi lần nữa, có khi trong một lô chia khác. Event normalize dựng cùng `event_id` cho từng bản ghi và các consumer xử lý theo định danh ổn định. ID phiên chặn phiên cũ tiến mốc sau khi bị thay thế. Một ghi bus đã bắt đầu trước khi phiên bị thay thế vẫn có thể đến broker, nên xử lý trùng là phần bắt buộc của thiết kế.
+
+### Khai báo khoảng đã bỏ
+
+Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận `Ack`. Theo 04.2 mục 11, hàng đợi đầy thì agent bỏ telemetry cũ nhất, nên khoảng bị bỏ luôn nằm ngay sau mốc.
+
+1. `first_seq` phải bằng `acked_seq + 1` và `last_seq ≥ first_seq`. Sai thì trả `INVALID_GAP` kèm `expected_seq`. `GapNotice` tính vào giới hạn một lô chưa `Ack` của luồng.
+2. Trong một giao dịch, Agent Management kiểm phiên hiện hành, ghi khoảng `kind = 1` (số bản ghi, lý do), xoá giữ chỗ nếu có và đặt `acked_seq = last_seq`. Bản ghi của lô đang giữ chỗ có thể đã lên bus và vẫn được lưu bình thường.
+3. Gateway gửi `Ack` sau commit. Agent xoá các bản ghi đã khai báo khỏi hàng đợi và gửi tiếp từ `last_seq + 1`.
+4. Khoảng mất hiện thành số liệu vận hành và trên chi tiết máy ([LLD 9.1, việc mở 3](09-01-xu-ly-su-kien.md)). Bộ đếm số bị bỏ trong `Status` (04.2 mục 11) vẫn giữ để đối soát.
+
+### Lỗi và hành vi reconnect
+
+`Reject` áp cho một lô hoặc một `GapNotice`; phiên vẫn mở. `SessionClosed` kết thúc phiên: Gateway gửi frame này rồi đóng stream. Bảng dùng tên ngắn, bỏ tiền tố `REJECT_CODE_` và `CLOSE_REASON_`. Mã lỗi của Enroll (`TOKEN_INVALID`, `TOKEN_EXPIRED`, `TOKEN_EXHAUSTED`, `RATE_LIMITED`, 04.3 mục 9.2) thuộc 06.11; lỗi tạm thời của Enroll dùng cùng nghĩa với `SERVER_UNAVAILABLE`.
+
+| Điều kiện | Trả về trong lab | Đầu việc của simulator |
+| --- | --- | --- |
+| Broker timeout, PostgreSQL tạm không dùng được | `Reject` `RETRY_LATER` kèm `retry_after_ms`, hoặc `SessionClosed` `SERVER_UNAVAILABLE`; không tăng mốc | Giữ bản ghi. Chờ theo backoff có jitter, không ngắn hơn `retry_after_ms`, và đọc lại mốc khi reconnect. |
+| Agent Management không trả lời lúc mở phiên | `SessionClosed` `SERVER_UNAVAILABLE` kèm `retry_after_ms` (04.3 mục 10.2) | Nối lại theo backoff, thử địa chỉ gateway kế tiếp nếu có. |
+| Lô bắt đầu sau mốc + 1 | `Reject` `SEQ_GAP` và `expected_seq` | Gửi từ `expected_seq`. Bản ghi đã bỏ thì gửi `GapNotice`, không giả lập `Ack`. |
+| `GapNotice` không bắt đầu ở mốc + 1 hoặc khoảng sai | `Reject` `INVALID_GAP` và `expected_seq` | Sửa khoảng theo `expected_seq`. Lặp lại là lỗi phần mềm. |
+| Cùng khoảng đang giữ chỗ, khác fingerprint | `Reject` `SEQ_CONFLICT` | Dừng luồng lỗi để đối soát. Dữ liệu chẩn đoán ghi mã lỗi, stream, khoảng số và định danh agent, tránh ghi payload. |
+| Kiểu lô chưa hỗ trợ, sai cấu trúc, `count` không khớp hoặc vượt giới hạn | `Reject` `UNSUPPORTED_VERSION` hoặc `INVALID_BATCH` | Giữ lô lỗi để chẩn đoán, báo lỗi phần mềm và cần thao tác có kiểm soát để bỏ lô trước khi tiếp tục. |
+| Phiên mới cùng `install_id` thay phiên này | `SessionClosed` `REPLACED` | Dừng phiên cũ, không nối lại từ phiên này. |
+| Phiên mới khác `install_id` hoặc `machine_guid` trong khi phiên khác còn sống (máy nhân bản) | `SessionClosed` `DUPLICATE_SESSION`; Agent Management tạo cảnh báo (04.3 mục 9.3 bước 3) | Ghi nhận và dừng nối lại tự động; hành vi của agent thật theo thiết kế phía agent. |
+| Chứng chỉ bị thu hồi, Gateway nhận ra qua danh sách thu hồi hoặc Agent Management trả lúc mở phiên | `SessionClosed` `CERT_REVOKED` | Xử lý như nhận lệnh huỷ đăng ký (04.3 mục 9.7 bước 4). |
+| Agent đã huỷ đăng ký | `SessionClosed` `UNENROLLED` | Như trên. |
+| Gateway dừng có kế hoạch | `SessionClosed` `SERVER_SHUTDOWN`, có thể kèm `retry_after_ms` | Nối lại địa chỉ gateway khác, hoặc cùng địa chỉ sau thời gian chờ. |
+| Frame đầu không phải `Hello`, `Hello` sai khuôn dạng, frame quá lớn | `SessionClosed` `PROTOCOL_ERROR` | Báo lỗi phần mềm. |
+| Trong lô có một bản ghi hợp lệ về wire nhưng sai quy tắc ánh xạ | `Ack` theo kết quả ghi bus | Phần chuẩn hoá xử lý bản ghi đó qua DLQ, còn bản ghi hợp lệ đi tiếp. |
+
+## Một cổng cho đăng ký, phiên và tải gói
+
+04.3 đặt mọi kết nối của agent vào một cổng (mục 7, kênh ①). Agent tải gói bằng `GET /pkg/…` qua mTLS trên cùng cổng với phiên (mục 9.5 bước 7, mục 9.6 bước 5). Đăng ký dùng TLS chỉ xác thực server (mục 9.2 bước 2). Đề xuất cho lab:
+
+- Gateway mở một listener TLS với `ClientAuth = VerifyClientCertIfGiven`, tin CA nội bộ. Sau bắt tay, Gateway tra serial của chứng chỉ trong danh sách thu hồi giữ ở bộ nhớ (04.3 mục 9.7 và 11.2). Chứng chỉ đã thu hồi vẫn qua bắt tay nhưng kết nối bị đánh dấu: `Connect` nhận `SessionClosed` `CERT_REVOKED`, `GET /pkg/…` nhận `403`, Enroll bị từ chối. Từ chối ngay trong `VerifyConnection` thì Go chỉ gửi cảnh báo TLS chung `bad_certificate`, agent không biết mình bị thu hồi để xử lý như lệnh huỷ đăng ký (04.3 mục 9.7 bước 4).
+- Một `http.Server` phân luồng theo request. Kết nối chưa có chứng chỉ agent chỉ được gọi phương thức Enroll (06.11). Có chứng chỉ thì được gọi `AgentSession/Connect` (gRPC trên HTTP/2) và `GET /pkg/…`. ALPN `h2` cho gRPC; tải gói đi `h2` hoặc `http/1.1`.
+- Request gRPC chuyển cho `grpc.Server.ServeHTTP`. Tải gói dùng `http.ServeContent`, có sẵn `Range` cho tải tiếp. Quá giới hạn tải đồng thời thì trả `503` kèm `Retry-After`, ứng với "bận, thử lại sau N giây" ở 04.3 mục 9.5. [Go, `http.ServeContent`](https://pkg.go.dev/net/http#ServeContent)
+- grpc-go ghi `ServeHTTP` là API thử nghiệm, chạy trên HTTP/2 của thư viện chuẩn nên tính năng và hiệu năng khác `Serve`. R9 đo số kết nối và độ trễ `Ack` trên đường này. Nếu không đạt, tách cổng là thay đổi HLD (9.5 bước 7 ghi cùng cổng) nên phải trình đề xuất trước. [grpc-go, `Server.ServeHTTP`](https://pkg.go.dev/google.golang.org/grpc#Server.ServeHTTP)
+- Qua HTTP proxy (`TS-COM-09`), agent mở đường hầm `CONNECT` tới cổng này; TLS đi xuyên đường hầm nên Gateway xử lý như kết nối trực tiếp. Gateway chỉ thấy IP của proxy, nên giới hạn Enroll theo IP (04.3 mục 9.2 bước 3) dồn mọi máy sau cùng proxy vào một hạn mức. Ngưỡng cho trường hợp này chốt ở 06.11.
+
+## Ca kiểm thử xuyên qua interface
+
+- Chạy song song hai phiên có cùng danh tính. Phiên cũ nhận `REPLACED` và không tiến được mốc sau thay thế. Kết quả đọc kho vẫn có một bản ghi logic trên mỗi ID sự kiện.
+- Timeout sau khi broker đã ghi và trước khi xác nhận mốc. Khởi động lại Gateway. Simulator gửi lại cùng các bản ghi; nhóm và thời điểm nhận giữ theo lần giữ chỗ đầu, số lượng logic vẫn đúng.
+- Commit PostgreSQL xong nhưng mất `Ack`. `HelloResult` báo mốc đã nhận. Agent loại các bản ghi đúng một lần.
+- Đổi nhóm của máy lúc lô đang pending. Retry lấy nhóm đã giữ chỗ. Lô kế tiếp lấy nhóm mới.
+- Gửi lô bắt đầu từ 43 khi mốc còn 41. Gateway báo cần 42. Sau khi 42 được nhận, lô từ 43 đi tiếp.
+- Agent chia lô lại: lô 42–44 mất phản hồi sau khi đã ghi bus, lần sau gửi 42–50. Mốc lên 50. Bản ghi 42–44 có thể có hai bản vật lý nhưng một bản logic, cùng nhóm và thời điểm nhận.
+- Lô chồng lên mốc: mốc 45, agent gửi 43–48. Gateway nhận, mốc lên 48. Lô 40–44 khi mốc 45 nhận `Ack` 45 và không ghi bus.
+- Hàng đợi đầy: mốc 41, agent bỏ 42–1000 rồi gửi `GapNotice` 42–1000. Mốc lên 1000, có một dòng khoảng `kind = 1`, lô từ 1001 đi tiếp. `GapNotice` bắt đầu từ 50 nhận `INVALID_GAP` với `expected_seq = 42`.
+- Agent tạo lại hàng đợi: epoch mới, số bắt đầu từ 1 trong khi mốc cũ là 5000. Server ghi khoảng `kind = 2`, mốc về 0, bản ghi mới được ghi với định danh mới và không bị coi là bản gửi lại.
+- Khôi phục PostgreSQL về bản sao lưu cũ: agent báo mốc 500, server có 300. Server nhận 500, ghi khoảng `kind = 3` từ 301 tới 500, luồng chạy tiếp mà không kẹt `SEQ_GAP`.
+- Máy nhân bản: phiên thứ hai khác `install_id` nhận `DUPLICATE_SESSION`, phiên đầu vẫn chạy, có cảnh báo.
+- Agent Management dừng lúc mở phiên: agent nhận `SERVER_UNAVAILABLE` kèm `retry_after_ms` và nối lại sau khi Agent Management chạy lại.
+- Một cổng: kết nối không chứng chỉ gọi được Enroll nhưng bị từ chối ở `Connect` và `GET /pkg/…`. Có chứng chỉ thì mở phiên và tải gói có `Range` trên cùng cổng. Lặp lại qua HTTP proxy lab. Chứng chỉ đã thu hồi: `Connect` nhận `CERT_REVOKED`, `GET /pkg/…` nhận `403`.
+
+[LLD luồng 9.1](09-01-xu-ly-su-kien.md) mô tả ranh giới kế tiếp từ ACK của agent đến ACK ở Vector. [06.4](04-luoc-do-su-kien.md) mô tả envelope và cách tính định danh của từng bản ghi.
+
+## Đối chiếu với các mục 06.1 được dẫn
+
+04.3 và 04.2 dẫn các mục dưới đây của 06.1. Bảng ghi phần tương ứng ở bản này, để Techlead đối chiếu với 06.1 chính thức (việc mở 4).
+
+| Mục được dẫn | Nơi dẫn | Nội dung theo nơi dẫn | Ở bản này |
+| --- | --- | --- | --- |
+| 3 | 04.3 mục 10.1 | Agent tự thử lần lượt danh sách địa chỉ gateway | Chưa có. Danh sách địa chỉ trả trong `EnrollResult` (06.11). |
+| 4.1 | 04.3 mục 9.2 | Giao thức đăng ký | Thuộc 06.11. Chỉ có quy tắc dùng chung cổng ở mục "Một cổng cho đăng ký, phiên và tải gói". |
+| 4.2, 4.4, 5 | 04.3 mục 9.3 | Giao thức của phiên: lấy phần còn thiếu lúc nối, nhận policy và lệnh mới, báo online, offline | Một phần: `Hello`, `HelloResult`, `Heartbeat`, `SessionClosed`, mục "Mở phiên và đối chiếu mốc" và "Lỗi và hành vi reconnect". Gửi xuống chưa có; giữ chỗ số trường 10–19. |
+| 5.2 | 04.3 mục 10.2 | Thử lại với thời gian chờ tăng dần; mã lỗi tạm thời | `SERVER_UNAVAILABLE`, `RETRY_LATER` kèm `retry_after_ms`. Công thức backoff chưa có. |
+| 7 | 04.2 mục 11 | Báo số telemetry bị bỏ khi hàng đợi đầy | `GapNotice`, mục "Khai báo khoảng đã bỏ". |
+| 9.2, 9.3 | 04.3 mục 9.7 | Vòng đời agent; cách tính mã gỡ từ `uninstall_secret` | Chưa có (LLD luồng 9.7). |
+| 11 | 04.3 mục 9.5 | Server nâng cấp trước agent | Chưa có. |
+| Cột "Luồng (06.1)" | 04.2 mục 11 | Luồng ALERT, SCAN, STATUS, TELEMETRY | Enum `Stream`, thêm `STREAM_COMMAND_RESULT`. |
+
+Dòng "Thay đổi ở 0.7" của 04.3 còn ghi các mục của 06.1 chưa sửa theo 04.3: 4.1 ("còn ghi gateway kiểm token"), 4.4, 5.3 và 10 (gửi xuống), 6.3, 8 và 9.1 (gói, cập nhật chữ ký), 3 và 9.2 (vòng đời). Câu "còn ghi" cho thấy 06.1 chính thức đã có nội dung, nên tài liệu này không thay được nó.
+
+## Việc còn mở
+
+Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòng giữ cố định để dẫn, ví dụ "06.1 việc mở 2". Dòng đã giải quyết thì ghi **Đã chốt** kèm nguồn ngay trong dòng, không xoá dòng. Dòng đã đưa đề xuất vào bản nháp nhưng chưa được duyệt thì ghi **Đã đưa vào bản nháp, chưa chốt** và vẫn mở.
+
+| # | Việc còn mở | Căn cứ | Ai | Khi nào |
+| --- | --- | --- | --- | --- |
+| 1 | **Khoảng thiếu do agent bỏ dữ liệu.** Hàng đợi đầy thì agent bỏ telemetry cũ nhất và báo số bị bỏ trong `Status`. Nếu agent đã cấp số cho phần bị bỏ, khoảng thiếu nằm ngay sau mốc đã nhận. Theo quy tắc hiện tại, Gateway giữ mốc cũ và trả `SEQ_GAP` mãi, luồng đứng yên đúng lúc máy vừa mất mạng lâu. Đề xuất: agent gửi bản tin khai báo khoảng đã bỏ (luồng, từ số, đến số, số bản ghi, lý do). Agent Management ghi khoảng mất, dời mốc, báo vận hành và hiện trên chi tiết máy. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `GapNotice`, bảng `agent_receive_gap`, mục "Khai báo khoảng đã bỏ", bảng lỗi. Còn chờ nhóm agent nhận gửi `GapNotice` khi bỏ bản ghi. | [04.2, mục 7.2 và 11](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead, nhóm agent, dev backend | Trước khi chốt mã lỗi (việc mở 6) và trước khi tích hợp agent thật |
+| 2 | **Số thứ tự theo lô hay theo bản ghi.** Thiết kế hiện tại cần agent giữ nguyên byte và cách chia lô qua restart. 04.2 chỉ ghi hàng đợi SQLite có số thứ tự và xác nhận, không nói số gắn với bản ghi hay với lô, và không cam kết giữ nguyên lô. Nếu agent chia lô lại khi gửi lại, fingerprint lệch thành `SEQ_CONFLICT` và `event_id` đổi theo, nên không còn nhận ra bản trùng. Đề xuất: đánh số từng bản ghi; lô mang `first_seq` và `count`; `Ack` là số lớn nhất đã nhận liền mạch; `event_id` tính từ `(agent_id, stream, record_seq)`. Nếu giữ số theo lô, cần nhóm agent cam kết bằng văn bản. Kết quả việc này đổi công thức định danh ở 06.4 mục 2. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `UplinkBatch` (`first_seq`, `count`), bảng `agent_receive_cursor`, mục "Trình tự ghi lô". 06.4 mục 2, 6 và LLD 9.1 mục 2, 3, 6 đã sửa theo. Kế hoạch mục 1, việc 2.1 và mục 4 đã sửa theo. | [04.2, mục 7.2 và 8.1](../02-kien-truc-agent-windows-ban-01-04.html) · [06.4, mục 2](04-luoc-do-su-kien.md) | Techlead, nhóm agent | Trước khi viết mã 2.1 |
+| 3 | **Số thứ tự bị lùi.** (a) Agent tạo lại hàng đợi, ví dụ khi SQLite hỏng, nên số đếm lại từ 1. Server đang có mốc N trả mốc cũ mà không ghi, vì chỉ giữ fingerprint của lô gần nhất, nên dữ liệu mới bị bỏ âm thầm. (b) Server khôi phục PostgreSQL từ bản sao lưu: mốc server lùi về sau mốc agent, trong khi agent đã xoá phần đã được `Ack`, nên luồng kẹt ở `SEQ_GAP`. Đề xuất: thêm `stream_epoch` (mã ngẫu nhiên sinh khi tạo hàng đợi) vào `Hello`, khoá tiến độ nhận và `event_id`. Quy định: mốc agent báo trong `Hello` cao hơn mốc server thì server nhận mốc agent và ghi khoảng mất. Thêm hai ca này vào mục "Ca kiểm thử xuyên qua interface". **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `Hello.queue_epoch` (tên thay cho `stream_epoch`, vì một hàng đợi chung cho mọi luồng), bảng tiến độ, mục "Mở phiên và đối chiếu mốc", hai ca kiểm thử. 06.4 mục 2 (envelope, `event_id`) đã sửa theo. Kế hoạch việc 7.3 đã sửa theo. | Mục "Trình tự ghi lô", bước 2 · [Kế hoạch, việc 7.3](../04-ke-hoach-trien-khai-backend-va-console.md) | Techlead, nhóm agent, dev backend | Trước khi viết mã 2.1 |
+| 4 | **Hợp đồng dùng chung và mã tài liệu.** 04.3 và 04.2 quy định schema protobuf dùng chung với agent, do Techlead giữ; nhóm agent tự dựng server giả lập. Bản lab ở đây là hợp đồng riêng của backend, nên dễ lệch với bản nhóm agent dùng. Mã 06.1 cũng đã được dẫn với nội dung khác: 04.3 dẫn 06.1 mục 3, 4.1, 4.2, 4.4, 5, 5.2, 9.2, 9.3 và 11; 04.2 dẫn 06.1 mục 7 (báo số bị bỏ) và cột "Luồng (06.1)". Đề xuất: gửi tài liệu này cho Techlead như bản đề xuất của schema chung, kèm fixture byte để hai bên cùng kiểm. Hỏi Techlead nên đặt mã gì, hoặc dựng lại cấu trúc theo các mục đang được dẫn. **Đang làm (07/12/2026).** Thêm mục "Đối chiếu với các mục 06.1 được dẫn". Bảng thay đổi 0.7 của 04.3 mô tả nội dung hiện có của 06.1 chính thức (mục 4.1 "còn ghi gateway kiểm token"). 04.2 và 04.3 còn liên kết tới `../06-thiet-ke-chi-tiet/README.md`, và 04.2 liên kết tới `../06-thiet-ke-chi-tiet/03-edr-scan-adapter-sdk.md`, nên thư mục 06 gốc đã có tài liệu và 06.1 chính thức có thể đã có. Xin bản đó từ Techlead trước khi viết tiếp. | [04.3, mục 3, 9.2–9.7, 10 và 12.3](../03-kien-truc-backend-ban-01-04.html) · [04.2, mục 11 và 17](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead | Trước khi review bản nháp |
+| 5 | **`Hello` cần phiên bản từng mục policy.** 04.3 mục 9.3 bước 1 ghi agent gửi phiên bản từng mục policy. Bản lab chỉ có một `policy_version`. Đề xuất `repeated` cặp (mục, phiên bản). **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `Hello.policy_versions`, `PolicySectionVersion`. Tên mục policy chốt ở LLD luồng 9.3. | [04.3, mục 9.3](../03-kien-truc-backend-ban-01-04.html) | Dev backend, Techlead | Trước khi chốt proto lab |
+| 6 | **Mã lỗi và frame còn thiếu.** Thiếu `UNENROLLED`, `DUPLICATE_SESSION` (04.3 mục 9.3 bước 3) và mã lỗi tạm thời khi không gọi được Agent Management, mà 04.3 mục 10.2 ghi "06.1 cần thêm". `Reject.code` nên là enum để agent phân loại. Thêm frame đóng phiên kèm lý do: bị phiên mới thay, trùng phiên, chứng chỉ bị thu hồi, đã huỷ đăng ký. Giữ chỗ số trường trong `AgentFrame` và `GatewayFrame` cho `Status`, `CommandResult`, `PolicyUpdate`, `Command`, `PackageNotice` và `Ack` chiều xuống, để các LLD sau không dùng trùng số. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `RejectCode`, `CloseReason`, `SessionClosed`, `reserved 10 to 19`, bảng lỗi. `Status` và `CommandResult` đi trong `UplinkBatch` theo luồng `STATUS`, `COMMAND_RESULT`, nên không cần số trường riêng. Mã lỗi của Enroll thuộc 06.11. | [04.3, mục 9.3, 10.2 và 12.3](../03-kien-truc-backend-ban-01-04.html) | Dev backend, Techlead | Trước khi chốt proto lab |
+| 7 | **Một cổng cho phiên và tải gói.** Agent tải gói bằng `GET /pkg/…` qua mTLS, cùng cổng với phiên (04.3 mục 9.5 bước 7, mục 9.6 bước 5). Nếu phiên dùng gRPC, Gateway phải phục vụ cả gRPC lẫn HTTP tải tiếp trên một cổng. Đưa vào thử nghiệm R9, gồm cả đường qua HTTP proxy (`TS-COM-09`). **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: mục "Một cổng cho đăng ký, phiên và tải gói", ca kiểm thử một cổng. Còn đo ở R9. | [04.3, mục 9.5–9.6 và việc mở 1](../03-kien-truc-backend-ban-01-04.html) | Techlead, dev backend | Thử nghiệm R9 |
