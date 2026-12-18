@@ -132,6 +132,8 @@ source "$env_file"
 set +a
 
 echo "Dựng lab…"
+# Profile tools không chạy khi up. Build trước để log build không lẫn vào kết quả Enroll.
+"${compose[@]}" build agent-sim
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 
 echo "Service"
@@ -199,10 +201,17 @@ gateway_cursor() {
 }
 echo "Agent giả lập"
 token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
-first="$(sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$token" || true)"
-agent_id="${first#enrolled agent_id=}"
-check "agent giả lập Enroll được qua cổng agent (${first:-không có kết quả})" \
-  test "$first" != "$agent_id"
+if ! first="$(sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$token")"; then
+  echo "  ✘ Lệnh Enroll của agent giả lập thất bại" >&2
+  exit 1
+fi
+# Chỉ dùng UUID đã kiểm tra cho truy vấn mốc và lệnh thu hồi ở các bước sau.
+if [[ ! "$first" =~ ^enrolled\ agent_id=([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$ ]]; then
+  echo "  ✘ Agent giả lập không trả đúng định dạng enrolled agent_id=<UUID>" >&2
+  exit 1
+fi
+agent_id="${BASH_REMATCH[1]}"
+echo "  ✔ agent giả lập Enroll được qua cổng agent ($first)"
 check "chạy lần hai dùng lại định danh, không Enroll" \
   test "$(sim enroll || true)" = "reused agent_id=$agent_id"
 kt05="$(sim kt05 || true)"
