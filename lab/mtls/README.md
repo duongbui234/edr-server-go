@@ -1,8 +1,10 @@
 # Bài thử mTLS và protobuf cho EDR Server
 
+Mới học Go? Mở [bài giảng theo từng lời gọi từ main đến hết tám bước](01-doc-luong-mtls.md) cạnh mã nguồn để theo dõi tham số, kết quả trả về và lúc chuyển giữa Agent với Gateway.
+
 Bài thử nhỏ để hiểu cách agent và Agent Gateway tin nhau, trước khi viết Enroll và phiên thật ở việc 1.3, 1.4 của [kế hoạch](../../docs/04-ke-hoach-trien-khai-backend-va-console.md). Đây cũng là điều kiện "bắt tay mTLS mẫu" của việc 0.2.
 
-`uplink.proto` chép nguyên khối proto của [06.1](../../docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md). Khi 06.1 đổi proto, chép lại rồi chạy `go run .` để kiểm.
+`uplink.proto` chép nguyên khối proto của [06.1](../../docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md). Khi 06.1 đổi proto, chép lại rồi chạy `go run .` để kiểm. `make proto-sync` ở gốc repo báo đỏ khi tệp này lệch với 06.1 và `proto/`.
 
 ## Chạy
 
@@ -10,7 +12,7 @@ Bài thử nhỏ để hiểu cách agent và Agent Gateway tin nhau, trước k
 go run .
 ```
 
-Cần Go 1.22 trở lên. Lần đầu Go tải `protocompile` và `google.golang.org/protobuf`. Chứng chỉ được ghi ra `out/`; xem bằng:
+Cần Go 1.25.0 trở lên theo [go.mod](go.mod). Lần đầu Go tải `protocompile` và `google.golang.org/protobuf`. Chứng chỉ được ghi ra `out/`. Xem bằng lệnh sau.
 
 ```bash
 openssl x509 -in out/agent.pem -text -noout
