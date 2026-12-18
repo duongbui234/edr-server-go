@@ -1,0 +1,567 @@
+# 06.11 – Đăng ký agent
+
+**HLD cha** [04.3 v0.7, mục 2, 9.2, 9.7, 10.1, 10.2, 11.2, 11.3 và 12.3](../03-kien-truc-backend-ban-01-04.html)  
+**Phía agent** [04.2 v0.11, mục 7.3 (kết nối ①) và 16](../02-kien-truc-agent-windows-ban-01-04.html)  
+**Liên quan** [06.1 · Giao tiếp agent ↔ server](01-giao-tiep-agent-server.md), mục "Một cổng cho đăng ký, phiên và tải gói" và "Lỗi và hành vi reconnect"  
+**Trạng thái** Bản nháp đầu, viết cho ticket 04 của [Phase 0](../../.scratch/phase-0-lab/spec.md). Ticket 05 đã code Enroll theo bản nháp này cho lab Phase 0, trước khi Techlead review (04.3 mục 18); chỗ nào Techlead đổi thì code đổi theo. Chỗ dẫn 04.3 ghi số mục; mọi lựa chọn khác ghi "Đề xuất của người viết, chưa chốt" tại chỗ.  
+**Thay đổi 09/12/2026** Ticket 05 code theo bản nháp; đề xuất của người viết, chưa chốt. (1) Hai khối protobuf vào repo tại `proto/edr/lab/enroll/v1/enroll.proto` và `proto/edr/internal/agentmanagement/v1/agent_management.proto`, giữ nguyên tên, số trường và enum; `make proto-sync` báo đỏ khi lệch. `buf.yaml` thêm ngoại lệ `SERVICE_SUFFIX` cho `proto/edr/lab/enroll`. Sửa theo: việc mở 9. Chưa sửa theo: không còn chỗ nào. (2) Lược đồ của mục "Dữ liệu PostgreSQL" vào migration `00002_dang_ky_agent.sql` của Agent Management, chép nguyên văn. Chưa sửa theo: không còn chỗ nào. (3) Lỗi khuôn dạng không thuộc CSR hay token (`install_id` không phải UUID, thiếu yêu cầu) chưa có `reason`; bản code trả `INVALID_ARGUMENT` không kèm `ErrorInfo`. Sửa theo: việc mở 14. Chưa sửa theo: bảng "Mã lỗi và hành vi của agent". (4) Agent Management phục vụ thêm `grpc.health.v1` trên cổng gRPC nội bộ; `/readyz` của Gateway gọi nó cho tới khi có danh sách thu hồi (ticket 08). Sửa theo: mục "Protobuf: Agent Gateway ↔ Agent Management". Sửa theo thêm: mục "Danh sách thu hồi ở Gateway". Chưa sửa theo: không còn chỗ nào. (5) Gateway chỉ đổi lỗi hạ tầng của Agent Management (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNKNOWN`, `UNIMPLEMENTED`…, không kèm `reason`) thành `SERVER_UNAVAILABLE`; lỗi khác chuyển nguyên cho agent, như hợp đồng nội bộ ghi. Sửa theo: không cần sửa chữ, code theo đúng câu "Gateway chuyển nguyên status cho agent". Sửa theo thêm: dòng `SERVER_UNAVAILABLE` của bảng "Mã lỗi và hành vi của agent". Chưa sửa theo: không còn chỗ nào. (6) Lệnh con `ca issue-gateway-cert` cấp chứng chỉ Gateway, giữ nguyên chứng chỉ có sẵn nếu do CA hiện tại ký và còn hạn trên 30 ngày (`--force` để cấp lại). Sửa theo: việc mở 13. Sửa theo thêm: mục "CA nội bộ và hồ sơ chứng chỉ". Chưa sửa theo: không còn chỗ nào. (7) `CERT_REVOKED` và `ListRevokedCertificates` dời sang ticket 08 (thu hồi chứng chỉ) của Phase 0. Sửa theo: bảng "Phạm vi Phase 0 và việc 1.3", bảng "Ca kiểm thử xuyên qua interface". Chưa sửa theo: không còn chỗ nào. (8) Ticket 06 code `OpenSession`: Agent Management kiểm agent có chứng chỉ mang đúng `certificate_serial_hex`, chứng chỉ chưa thu hồi, agent ở `active` hoặc `lost`; sai thì `PERMISSION_DENIED` kèm `UNENROLLED` hoặc `CERT_REVOKED`. Phase 0 chưa lưu phiên: `session_id` sinh mới mỗi lần, chưa thay phiên cũ, chưa phát hiện máy nhân bản (việc 2.1). Gateway gọi sau `Hello`, trước `HelloResult`; lỗi hạ tầng thành `SessionClosed` `SERVER_UNAVAILABLE`. Sửa theo: không cần sửa, khớp khối "Protobuf: Agent Gateway ↔ Agent Management". Chưa sửa theo: không còn chỗ nào. (9) Code thu hồi chứng chỉ của việc 0.2 (điều kiện 4): lệnh con `edr-agent-management cert revoke --agent-id <id>` hoặc `--serial <hex>`; `ListRevokedCertificates` trả trang mặc định và tối đa 1000 dòng. Gateway giữ danh sách trong bộ nhớ và làm mới như mục "Danh sách thu hồi ở Gateway"; Enroll tra thu hồi trước mọi kiểm tra khuôn dạng (bước 3). Agent giả lập nhận `CERT_REVOKED` thì ghi vào tệp trạng thái và các lần chạy sau dừng ngay, không nối lại. Cách viết `serial_hex` nằm trong `agentmanagementcontract.SerialHex`, Agent Management và Gateway dùng chung (ADR 0003). Sửa theo: mục "Lưu trữ" (câu lệnh thu hồi theo `agent_id` hoặc số sê-ri, có `RETURNING`); mục "Danh sách thu hồi ở Gateway" (tên biến cấu hình, độ trễ thường và độ trễ của dòng commit muộn, tuổi tối đa của danh sách và cách xử lý khi không biết danh sách, ghi là chưa chốt). Chưa sửa theo: không còn chỗ nào. Việc mở 3 và 12 vẫn mở.
+
+## Phạm vi và quyết định
+
+Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
+
+- hợp đồng protobuf của `Enroll` giữa agent và Agent Gateway;
+- hợp đồng nội bộ giữa Agent Gateway và Agent Management: chuyển `Enroll`, lấy danh sách chứng chỉ đã thu hồi, mở phiên;
+- dữ liệu PostgreSQL của Agent Management cho token, agent và chứng chỉ;
+- hồ sơ chứng chỉ do CA nội bộ cấp và cách giữ khoá CA;
+- mã lỗi và hành vi của agent với từng mã;
+- phần nào làm ở Phase 0, phần nào làm ở việc 1.3 của kế hoạch.
+
+Ngoài phạm vi: tạo token trên console và API (LLD của Admin console), nhóm máy dạng cây, huỷ đăng ký và mã gỡ (LLD luồng 9.7), thư viện kiểm toán chung (9.8, kế hoạch việc mở 1), cảnh báo "đăng ký mới" lên topic `alert` (kế hoạch việc mở 3).
+
+Ranh giới container theo 04.3 mục 9.2 và 11.2, giữ nguyên:
+
+| Việc | Agent Gateway | Agent Management |
+| --- | --- | --- |
+| Kết thúc TLS, nhận `Enroll` từ kết nối chưa có chứng chỉ | ✔ | |
+| Giới hạn số lần theo IP, kiểm khuôn dạng | ✔ | |
+| Chặn `Enroll` từ kết nối mang chứng chỉ đã thu hồi | ✔ | |
+| Kiểm token, trừ lượt, tạo agent | | ✔ |
+| Giữ khoá CA, ký chứng chỉ | | ✔ |
+| Giữ danh sách thu hồi (nguồn sự thật) | Bản sao trong bộ nhớ | ✔ |
+
+## Hợp đồng đăng ký
+
+| Dữ liệu | Nguồn sự thật và quy tắc |
+| --- | --- |
+| Token đăng ký | 32 byte ngẫu nhiên, có nhóm đích, hạn, số lượt tối đa; server chỉ lưu hash (04.3 mục 9.2 bước 0). Không ghi token vào log (9.2, quy tắc). Đề xuất của người viết, chưa chốt: hash là SHA-256; token hiển thị cho Admin dạng `edrenr_` + base64url không đệm, tiền tố để công cụ quét bí mật (gitleaks) nhận ra token bị lộ trong mã hay log. |
+| `install_id` | UUID agent sinh một lần lúc cài, giữ qua các lần thử lại. Gọi lại cùng `install_id` trả lại đúng kết quả cũ, không trừ thêm lượt, không tạo agent thứ hai (04.3 mục 10.2). Đề xuất của người viết, chưa chốt: chỉ áp khi agent của `install_id` chưa ở trạng thái kết thúc và cùng khoá công khai (việc mở 1). |
+| Khoá riêng agent | ECDSA P-384, sinh tại máy, không rời máy (9.2 bước 1). Agent gửi CSR chứa khoá công khai, ký bằng khoá riêng. |
+| `agent_id` | UUID do Agent Management sinh, ghi vào chứng chỉ ở dạng URI `urn:edr:agent:<uuid>` (9.2 bước 4). Mọi thông tin agent tự khai trong CSR (Subject, SAN) bị bỏ qua. Đăng ký lại sau huỷ, gỡ thì có `agent_id` mới (9.7). |
+| Nhóm | Lấy từ token (9.2 bước 4). Agent không chọn nhóm. |
+| Chứng chỉ agent | Do CA nội bộ ký, hạn 10 năm, M1 không gia hạn (9.7). Đề xuất của người viết, chưa chốt: số sê-ri 128 bit ngẫu nhiên. |
+| Kết quả `Enroll` (`EnrollResponse`) | Đề xuất của người viết, chưa chốt: lưu bản tuần tự hoá protobuf cùng bản ghi agent, bỏ riêng bí mật mã gỡ ra cột mã hoá, để trả lại nguyên văn khi gọi lại (việc 1.3). |
+
+### Protobuf: agent ↔ Agent Gateway
+
+Đặt trong buf module của repo, package có chữ `lab` như 06.1 vì schema chung với agent do Techlead giữ (04.3 mục 12.3; kế hoạch việc mở 10). `Enroll` là RPC unary trên **cùng cổng** với `AgentSession/Connect` (06.1).
+
+```proto
+syntax = "proto3";
+
+package edr.lab.enroll.v1;
+
+// Thông tin máy và agent, do agent tự khai lúc đăng ký. Server chỉ dùng để
+// hiển thị và để nhận ra máy cài lại; không dùng để quyết định quyền, vì
+// agent khai gì cũng được.
+message HostInfo {
+  // GUID máy Windows (HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid).
+  // Dùng để nhận ra máy cài lại và đánh dấu agent cũ "đã thay thế" (04.3
+  // mục 9.2 bước 4). Thiếu thì máy cài lại hiện thành hai máy trên console.
+  string machine_guid = 1;
+  // Tên máy lúc đăng ký, để Admin nhận ra máy trên console. Có thể trùng
+  // giữa các máy nên không phải định danh.
+  string hostname = 2;
+  // Tên và phiên bản hệ điều hành, ví dụ "Windows 10 Pro 22H2 19045.4170".
+  // Để hiển thị và lọc máy theo hệ điều hành.
+  string os_version = 3;
+  // Phiên bản EDR Agent đang cài, dạng semver "1.0.0". Thiếu thì console
+  // không biết máy nào cần nâng cấp cho tới khi agent gửi Hello.
+  string agent_version = 4;
+}
+
+// Yêu cầu đăng ký, agent gửi một lần lúc cài (và gửi lại nguyên văn khi
+// chưa nhận được kết quả).
+message EnrollRequest {
+  // Token đăng ký nguyên văn ("edrenr_…") Admin đưa vào bộ cài. Server chỉ
+  // so hash. Thiếu hoặc sai thì không đăng ký được (TOKEN_INVALID).
+  string token = 1;
+  // CSR PKCS#10 dạng DER, khoá ECDSA P-384, ký bằng khoá riêng của agent.
+  // Chữ ký chứng minh agent giữ khoá riêng; sai thì INVALID_CSR.
+  bytes csr_der = 2;
+  // UUID agent sinh một lần lúc cài. Khoá chống trùng khi gọi lại: thiếu
+  // thì một lần gửi lại do mất mạng sẽ tạo agent thứ hai và mất thêm lượt.
+  string install_id = 3;
+  // Thông tin máy để hiển thị và nhận ra máy cài lại.
+  HostInfo host = 4;
+}
+
+// Kết quả đăng ký; 04.3 mục 9.2 gọi là EnrollResult.
+message EnrollResponse {
+  // UUID của agent, trùng với URI trong chứng chỉ. Agent ghi vào log và
+  // giao diện để Admin đối chiếu với console.
+  string agent_id = 1;
+  // Chứng chỉ agent dạng DER. Agent dùng cùng khoá riêng để mở mTLS; thiếu
+  // thì agent không mở được phiên nào.
+  bytes certificate_der = 2;
+  // Chuỗi CA dạng DER, từ CA trung gian (nếu có) tới CA gốc. Agent đã có CA
+  // gốc trong bộ cài; trường này để đổi CA về sau mà không cài lại.
+  repeated bytes ca_chain_der = 3;
+  // Bí mật để agent tự kiểm mã gỡ (04.3 mục 9.7 bước 6). Việc 1.3; Phase 0
+  // để trống, agent phải chấp nhận giá trị rỗng. Không ghi vào log.
+  bytes uninstall_secret = 4;
+  // Danh sách địa chỉ gateway để agent thử lần lượt (04.3 mục 10.1).
+  // Rỗng: agent dùng địa chỉ trong bộ cài.
+  repeated string gateway_addresses = 5;
+}
+
+// Lý do lỗi của Enroll. Server trả lỗi bằng gRPC status kèm
+// google.rpc.ErrorInfo{reason, domain: "enroll.edr"} theo Google AIP-193;
+// reason là tên giá trị bỏ tiền tố ENROLL_ERROR_REASON_ (ví dụ
+// "TOKEN_INVALID", đúng tên ở 04.3 mục 9.2). Agent rẽ nhánh theo reason,
+// không theo thông điệp chữ, vì thông điệp có thể đổi giữa các bản.
+enum EnrollErrorReason {
+  // Giá trị mặc định của proto3, không bao giờ được gửi.
+  ENROLL_ERROR_REASON_UNSPECIFIED = 0;
+  // Không có token nào khớp hash, hoặc token đã bị Admin thu hồi.
+  ENROLL_ERROR_REASON_TOKEN_INVALID = 1;
+  // Token quá hạn.
+  ENROLL_ERROR_REASON_TOKEN_EXPIRED = 2;
+  // Token đã dùng hết lượt.
+  ENROLL_ERROR_REASON_TOKEN_EXHAUSTED = 3;
+  // CSR không đọc được, chữ ký sai, hoặc khoá không phải ECDSA P-384.
+  ENROLL_ERROR_REASON_INVALID_CSR = 4;
+  // Kết nối mang chứng chỉ agent đã thu hồi.
+  ENROLL_ERROR_REASON_CERT_REVOKED = 5;
+  // Vượt giới hạn số lần theo IP.
+  ENROLL_ERROR_REASON_RATE_LIMITED = 6;
+  // Agent Management không trả lời hoặc lỗi tạm thời. Cùng nghĩa với
+  // SERVER_UNAVAILABLE của 06.1 (04.3 mục 10.2 ghi "06.1 cần thêm mã lỗi này").
+  ENROLL_ERROR_REASON_SERVER_UNAVAILABLE = 7;
+  // install_id đang thuộc một agent chưa kết thúc nhưng với khoá công khai
+  // khác (việc mở 1).
+  ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT = 8;
+}
+
+// Đăng ký agent. Gọi được từ kết nối TLS chưa có chứng chỉ agent (06.1).
+service AgentEnrollment {
+  // Đăng ký một agent. Lỗi theo bảng "Mã lỗi và hành vi của agent".
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+}
+```
+
+Không nén `EnrollRequest`, `EnrollResponse` (04.3 mục 9.2, quy tắc).
+
+Đề xuất của người viết, chưa chốt: tên theo quy tắc STANDARD của `buf lint`, trừ tên service không có hậu tố `Service` (`AgentEnrollment`, như `AgentSession` của 06.1), vì đường dẫn RPC đã có trong spec Phase 0 và tài liệu phía agent; khi đưa proto này vào repo (ticket 05), `buf.yaml` thêm ngoại lệ `SERVICE_SUFFIX` cho thư mục `proto/edr/lab/enroll`, như ngoại lệ đã có cho `proto/edr/lab/uplink` (việc mở 9).
+
+### Protobuf: Agent Gateway ↔ Agent Management
+
+Hợp đồng giữa hai service backend, không phát cho đội agent. Có `buf lint` và `buf breaking` vì ở bản 1.0 hai service có thể chạy lệch phiên bản (04.3 mục 10). Tên theo quy tắc STANDARD của `buf lint`, không ngoại lệ. Đề xuất của người viết, chưa chốt: cả hợp đồng dưới đây.
+
+```proto
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "edr/lab/enroll/v1/enroll.proto";
+
+// Yêu cầu Enroll Gateway chuyển cho Agent Management. Bọc yêu cầu của agent
+// để thêm thông tin chỉ Gateway biết.
+message EnrollRequest {
+  // Yêu cầu nguyên văn của agent; Gateway không sửa, để Agent Management
+  // kiểm đúng thứ agent đã gửi.
+  edr.lab.enroll.v1.EnrollRequest request = 1;
+  // IP của agent mà Gateway thấy (IP thật qua PROXY protocol khi có bộ
+  // chia tải). Ghi kiểm toán; không dùng để quyết định quyền. Thiếu thì
+  // kiểm toán không truy được đăng ký lạ đến từ đâu.
+  string peer_ip = 2;
+}
+
+// Kết quả Agent Management trả cho Gateway.
+message EnrollResponse {
+  // Kết quả Gateway trả nguyên văn cho agent.
+  edr.lab.enroll.v1.EnrollResponse response = 1;
+}
+
+// Yêu cầu lấy các chứng chỉ bị thu hồi kể từ một mốc.
+message ListRevokedCertificatesRequest {
+  // Trả các chứng chỉ có revocation_seq > after_seq. 0 = nạp lại toàn bộ.
+  // Gateway giữ mốc này để mỗi lần chỉ lấy phần mới.
+  int64 after_seq = 1;
+  // Số dòng tối đa mỗi trang; 0 = mặc định của server (1000). Giới hạn để
+  // một lần nạp toàn bộ không thành một tin nhắn quá lớn.
+  int32 page_size = 2;
+}
+
+// Một chứng chỉ đã thu hồi.
+message RevokedCertificate {
+  // Số sê-ri, hex thường không có số 0 đầu (dạng của big.Int.Text(16)).
+  // Gateway so với số sê-ri của chứng chỉ kết nối; sai dạng thì so trượt
+  // và chứng chỉ đã thu hồi vẫn vào được.
+  string serial_hex = 1;
+  // Thứ tự thu hồi, tăng dần trên toàn hệ thống; Gateway dùng làm mốc.
+  int64 revocation_seq = 2;
+}
+
+// Một trang danh sách thu hồi.
+message ListRevokedCertificatesResponse {
+  // Các chứng chỉ trong trang, tăng dần theo revocation_seq.
+  repeated RevokedCertificate certificates = 1;
+  // revocation_seq lớn nhất trong trang này; gọi tiếp với after_seq = giá trị này.
+  int64 last_seq = 2;
+  // true nếu còn dòng chưa trả; Gateway gọi tiếp tới khi false.
+  bool has_more = 3;
+}
+
+// Yêu cầu mở phiên, Gateway gửi khi agent có chứng chỉ gửi Hello.
+message OpenSessionRequest {
+  // agent_id lấy từ URI trong chứng chỉ đã xác thực, không từ nội dung agent
+  // gửi lên, để agent không mạo danh được agent khác.
+  string agent_id = 1;
+  // Số sê-ri chứng chỉ của kết nối (hex, như RevokedCertificate.serial_hex).
+  // Agent Management kiểm lại thu hồi, phòng Gateway chưa nạp kịp danh sách.
+  string certificate_serial_hex = 2;
+  // ID của bản Gateway giữ phiên (tên pod hoặc container), để phiên mới thay
+  // phiên cũ đang ở bản Gateway khác (06.1).
+  string gateway_instance_id = 3;
+}
+
+// Kết quả mở phiên.
+message OpenSessionResponse {
+  // ID phiên; phiên mới làm ID cũ mất hiệu lực (06.1).
+  string session_id = 1;
+  // Nhóm hiện tại của agent; Gateway gắn vào envelope (06.4). Thiếu thì
+  // sự kiện không lọc được theo nhóm.
+  string group_id = 2;
+}
+
+// Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:
+// "agentmanagement.edr"}. Gateway đổi sang SessionClosed cùng tên của 06.1.
+enum OpenSessionErrorReason {
+  // Giá trị mặc định của proto3, không bao giờ được gửi.
+  OPEN_SESSION_ERROR_REASON_UNSPECIFIED = 0;
+  // Chứng chỉ của kết nối đã bị thu hồi.
+  OPEN_SESSION_ERROR_REASON_CERT_REVOKED = 1;
+  // Agent đã ở trạng thái kết thúc (huỷ đăng ký, gỡ, bị thay thế) mà chứng
+  // chỉ chưa kịp vào danh sách thu hồi.
+  OPEN_SESSION_ERROR_REASON_UNENROLLED = 2;
+}
+
+// Agent Management phục vụ Gateway. Chỉ Gateway gọi, qua mạng nội bộ.
+service AgentManagementService {
+  // Chuyển Enroll của agent. Lỗi trả như AgentEnrollment.Enroll; Gateway
+  // chuyển nguyên status cho agent.
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+  // Lấy danh sách thu hồi theo trang, từ mốc after_seq.
+  rpc ListRevokedCertificates(ListRevokedCertificatesRequest) returns (ListRevokedCertificatesResponse);
+  // Mở phiên cho agent đã xác thực. Lỗi: PERMISSION_DENIED kèm
+  // OpenSessionErrorReason. Phần mốc, policy và lệnh trả kèm do 06.1 và LLD
+  // luồng 9.3 bổ sung.
+  rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
+}
+```
+
+`OpenSession` ở đây chỉ là phần danh tính: chứng chỉ còn hiệu lực, agent chưa ở trạng thái kết thúc. Phần đối chiếu mốc và đẩy policy thuộc 06.1 và LLD luồng 9.3.
+
+Đề xuất của người viết, chưa chốt: trên cùng cổng gRPC nội bộ, Agent Management phục vụ thêm dịch vụ health chuẩn `grpc.health.v1.Health`, không cần `.proto` riêng. `/readyz` của Gateway gọi `Check` và đòi `SERVING`; từ ticket 08 thêm điều kiện đã nạp danh sách thu hồi (mục "Danh sách thu hồi ở Gateway").
+
+## Mã lỗi và hành vi của agent
+
+Đề xuất của người viết, chưa chốt: lỗi đi bằng gRPC status code và `google.rpc.ErrorInfo` (Google AIP-193). Status code cho thư viện gRPC và bộ chia tải biết loại lỗi; `reason` cho agent biết làm gì. Thời gian chờ gửi bằng `google.rpc.RetryInfo`, tương ứng `retry_after_ms` của 06.1 (việc mở 10). Tên mã và hành vi của agent theo 04.3 mục 9.2 bước 5; các mã thêm là đề xuất.
+
+| `reason` | gRPC status | Ai phát hiện | Agent làm gì |
+| --- | --- | --- | --- |
+| `TOKEN_INVALID` | `PERMISSION_DENIED` | Agent Management | Dừng, chờ token mới. Không thử lại (04.3 mục 9.2 bước 5). |
+| `TOKEN_EXPIRED` | `PERMISSION_DENIED` | Agent Management | Như trên. |
+| `TOKEN_EXHAUSTED` | `FAILED_PRECONDITION` | Agent Management | Như trên. |
+| `INVALID_CSR` | `INVALID_ARGUMENT` | Agent Management | Dừng, ghi lỗi cài đặt. Lỗi này là lỗi của agent, thử lại không khác. |
+| `CERT_REVOKED` | `PERMISSION_DENIED` | Agent Gateway | Xử lý như nhận lệnh huỷ đăng ký (04.3 mục 9.7 bước 4). |
+| `RATE_LIMITED` | `RESOURCE_EXHAUSTED` + `RetryInfo` | Agent Gateway | Thử lại sau thời gian trong `RetryInfo`, tăng dần (04.3 mục 9.2 bước 5). |
+| `SERVER_UNAVAILABLE` | `UNAVAILABLE` + `RetryInfo` | Agent Gateway | Thử lại, thời gian chờ tăng dần, có nhiễu ngẫu nhiên, không ngắn hơn `RetryInfo` (như `SERVER_UNAVAILABLE` của 06.1). Gateway trả mã này khi Agent Management không trả lời trong hạn, hoặc trả lỗi hạ tầng không kèm `reason` (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNKNOWN`, `UNIMPLEMENTED`…); lỗi khác chuyển nguyên. |
+| `INSTALL_ID_CONFLICT` | `ALREADY_EXISTS` | Agent Management | Sinh `install_id` mới và khoá mới, rồi thử lại một lần (việc mở 1). |
+
+Lỗi `DEADLINE_EXCEEDED` hoặc mất kết nối khi chưa nhận kết quả: agent gửi lại **cùng** `install_id` và **cùng** CSR. Nhờ quy tắc chống trùng, lần gửi lại nhận đúng kết quả của lần trước nếu lần trước đã commit (việc 1.3).
+
+## Trình tự Enroll
+
+Bước và thành phần theo 04.3 mục 9.2; thời hạn chờ, giới hạn kích thước và vị trí bước kiểm CSR là đề xuất của người viết, chưa chốt.
+
+| Bước | Thành phần | Việc |
+| --- | --- | --- |
+| 1 | Agent | Lúc cài: sinh `install_id`, sinh khoá riêng P-384, tạo CSR, lưu cả ba để gửi lại được. |
+| 2 | Agent → Agent Gateway | TLS chỉ xác thực server, agent kiểm bằng CA trong bộ cài. Gọi `AgentEnrollment/Enroll`. |
+| 3 | Agent Gateway | Kết nối mang chứng chỉ đã thu hồi → `CERT_REVOKED`. Kiểm giới hạn theo IP (việc 1.3) → `RATE_LIMITED`. Kiểm khuôn dạng: token có tiền tố `edrenr_`, `install_id` là UUID, CSR không quá 4 KiB. Chuyển sang `AgentManagementService/Enroll` với thời hạn 5 giây; không ai trả lời → `SERVER_UNAVAILABLE`. |
+| 4 | Agent Management | **Trước giao dịch**: đọc CSR, kiểm chữ ký, kiểm khoá là ECDSA P-384. Sai → `INVALID_CSR`, không đụng tới token (việc mở 11). |
+| 5 | Agent Management, PostgreSQL | **Một giao dịch**, mục "Giao dịch đăng ký", gồm ghi kiểm toán (04.3 mục 9.2 bước 4). |
+| 6 | Agent Management | Sau commit: ghi cảnh báo "đăng ký mới" lên topic `alert` (04.3 mục 9.2 bước 4; việc 1.3, kế hoạch việc mở 3). |
+| 7 | Agent Gateway → Agent | Trả `EnrollResponse`, đóng kết nối. |
+| 8 | Agent | Lưu chứng chỉ và bí mật mã gỡ (DPAPI, thư mục do Self Defense bảo vệ). Mở kết nối mTLS mới, gửi `Hello` (06.1). |
+
+### Giao dịch đăng ký
+
+Đề xuất của người viết, chưa chốt: trình tự và cách khoá dưới đây. Mức cô lập `READ COMMITTED`. Hai khoá, lấy theo thứ tự cố định để không deadlock:
+
+- khoá theo `install_id` (`pg_advisory_xact_lock`), để hai lần gửi cùng `install_id` chạy lần lượt và lần sau thấy kết quả của lần trước;
+- khoá dòng token (`SELECT … FOR UPDATE`), để hai lần đăng ký khác `install_id` cùng token không cùng dùng lượt cuối (04.3 mục 10.2: nhiều bản Agent Management chạy song song vẫn đúng).
+
+Khoá `install_id` phải lấy **trước** khi kiểm token. Nếu chỉ khoá token, lần gửi lại chờ khoá token, rồi thấy lượt cuối đã bị chính lần trước dùng và trả `TOKEN_EXHAUSTED`; agent coi đó là lỗi cuối và dừng hẳn.
+
+1. `SELECT pg_advisory_xact_lock(hashtextextended('edr.enroll:' || $install_id, 0))`. Khoá tự nhả khi giao dịch kết thúc. Hai `install_id` khác nhau trùng hash chỉ làm chúng chạy lần lượt, không sai kết quả.
+2. Tìm agent chưa kết thúc (`lifecycle IN ('active', 'lost')`) theo `install_id` (việc 1.3):
+   - cùng `public_key_sha256` → trả lại `enroll_response` đã lưu (gắn lại bí mật mã gỡ đã giải mã), commit, xong. Không kiểm token, vì token có thể đã hết lượt do chính lần trước;
+   - khác khoá công khai → `INSTALL_ID_CONFLICT`.
+   - Chỉ có agent đã kết thúc, hoặc không có → đăng ký mới, `agent_id` mới (04.3 mục 9.7).
+3. Khoá token: `SELECT … FROM enrollment_token WHERE token_hash = $1 FOR UPDATE`. Không có hoặc `revoked_at` khác NULL → `TOKEN_INVALID`. Quá `expires_at` → `TOKEN_EXPIRED`. `used_count >= max_uses` → `TOKEN_EXHAUSTED`.
+4. `used_count = used_count + 1`.
+5. Sinh `agent_id`, số sê-ri; ký chứng chỉ bằng khoá CA (trong tiến trình, không gọi ra ngoài).
+6. Ghi `agent` (gồm `enroll_response`) và `agent_certificate`.
+7. Trùng `machine_guid` với một agent đang hoạt động khác → đánh dấu agent cũ `replaced` (việc 1.3; thu hồi chứng chỉ cũ theo LLD luồng 9.7).
+8. Ghi kiểm toán "đăng ký mới" qua thư viện kiểm toán chung (04.3 mục 9.2 bước 4 và 9.8; việc 1.3, kế hoạch việc mở 1).
+9. Commit.
+
+Index duy nhất `agent_install_id_live` là lưới an toàn cuối: nếu có code bỏ qua bước 1, lần ghi thứ hai lỗi `unique_violation` thay vì tạo agent thứ hai.
+
+Ký chứng chỉ nằm trong giao dịch nên giao dịch giữ khoá dòng token thêm khoảng 1 ms (ký ECDSA P-384). Chấp nhận được với tốc độ đăng ký thực tế; nếu đăng ký hàng loạt cùng một token làm nghẽn, chuyển ký ra trước giao dịch và bỏ chứng chỉ khi giao dịch lỗi.
+
+## Dữ liệu PostgreSQL
+
+Trong database `edr_agent_management`, chủ là role `agent_management` (ADR 0002). Migration bằng `goose`. Đề xuất của người viết, chưa chốt: cả lược đồ dưới đây.
+
+```sql
+-- Nhóm máy. Bản Phase 0 chỉ có tên; cây nhóm, nhãn, policy theo nhóm thêm ở
+-- LLD nhóm và policy (luồng 9.3; việc mở 8).
+CREATE TABLE agent_group (
+  -- Định danh nhóm; token và agent trỏ tới đây. Không dùng tên làm khoá để
+  -- đổi tên nhóm không phải sửa các bảng khác.
+  group_id   uuid PRIMARY KEY,
+  -- Tên hiển thị trên console, duy nhất để Admin không nhầm hai nhóm.
+  name       text NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 200),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Token đăng ký. Chỉ lưu hash; token nguyên văn hiện một lần lúc tạo.
+CREATE TABLE enrollment_token (
+  -- Định danh token cho console và kiểm toán, không phải bí mật.
+  token_id    uuid PRIMARY KEY,
+  -- SHA-256 của 32 byte ngẫu nhiên. Token có entropy 256 bit nên không cần
+  -- hàm băm chậm như bcrypt (chỉ cần cho mật khẩu người đặt). Lưu token
+  -- nguyên văn thì ai đọc được database cũng đăng ký được agent giả.
+  token_hash  bytea NOT NULL UNIQUE CHECK (length(token_hash) = 32),
+  -- Nhóm agent sẽ vào khi đăng ký bằng token này.
+  group_id    uuid NOT NULL REFERENCES agent_group,
+  -- Số lần đăng ký tối đa. Giới hạn thiệt hại khi token bị lộ.
+  max_uses    integer NOT NULL CHECK (max_uses > 0),
+  -- Số lần đã dùng; tăng trong cùng giao dịch tạo agent.
+  used_count  integer NOT NULL DEFAULT 0 CHECK (used_count >= 0),
+  -- Sau thời điểm này token hết dùng được (TOKEN_EXPIRED).
+  expires_at  timestamptz NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  -- Người tạo (tài khoản console); Phase 0 tạo bằng lệnh con, ghi "cli".
+  created_by  text NOT NULL,
+  -- Admin thu hồi token trước hạn; khác NULL thì TOKEN_INVALID.
+  revoked_at  timestamptz,
+  -- Chặn ở tầng database việc dùng quá số lượt, kể cả khi code sai.
+  CHECK (used_count <= max_uses)
+);
+
+-- Trạng thái vòng đời của agent (04.3 mục 9.7, 11.3).
+--   active:      đang hoạt động (online hoặc offline).
+--   lost:        offline quá 30 ngày; nối lại thì về active.
+--   unenrolled:  đã huỷ đăng ký (kết thúc).
+--   uninstalled: đã gỡ bằng mã gỡ (kết thúc).
+--   replaced:    máy cài lại, agent mới thay agent này (kết thúc).
+CREATE TYPE agent_lifecycle AS ENUM
+  ('active', 'lost', 'unenrolled', 'uninstalled', 'replaced');
+
+CREATE TABLE agent (
+  -- Định danh agent, ghi trong chứng chỉ (urn:edr:agent:<agent_id>).
+  agent_id               uuid PRIMARY KEY,
+  -- install_id agent gửi lúc đăng ký. Không UNIQUE trên cả bảng: máy đăng
+  -- ký lại sau huỷ có thể gửi lại install_id cũ (index bên dưới).
+  install_id             uuid NOT NULL,
+  -- SHA-256 của SubjectPublicKeyInfo trong CSR; so khi gọi lại cùng
+  -- install_id để người chỉ biết install_id không lấy được kết quả (việc mở 1).
+  public_key_sha256      bytea NOT NULL CHECK (length(public_key_sha256) = 32),
+  -- Nhóm hiện tại; lúc đăng ký lấy từ token.
+  group_id               uuid NOT NULL REFERENCES agent_group,
+  -- Token đã dùng để đăng ký, để truy agent nào vào bằng token bị lộ.
+  enrolled_with_token_id uuid NOT NULL REFERENCES enrollment_token,
+  -- Thông tin máy agent tự khai (HostInfo); chỉ để hiển thị và nhận ra máy
+  -- cài lại.
+  machine_guid           text NOT NULL,
+  hostname               text NOT NULL,
+  os_version             text NOT NULL,
+  agent_version          text NOT NULL,
+  -- Trạng thái vòng đời; trạng thái kết thúc thì chứng chỉ đã hoặc sắp bị thu hồi.
+  lifecycle              agent_lifecycle NOT NULL DEFAULT 'active',
+  -- Agent mới thay agent này (cài lại cùng máy); NULL nếu chưa bị thay.
+  replaced_by            uuid REFERENCES agent,
+  -- EnrollResponse đã trả, tuần tự hoá protobuf, với uninstall_secret để
+  -- trống. Trả lại nguyên văn khi gọi lại cùng install_id; thiếu thì lần
+  -- gửi lại nhận chuỗi CA hay danh sách gateway khác lần đầu.
+  enroll_response        bytea NOT NULL,
+  -- Bí mật mã gỡ đã mã hoá (việc mở 7). NULL ở Phase 0. Tách khỏi
+  -- enroll_response để không lưu bí mật ở dạng rõ.
+  uninstall_secret_enc   bytea,
+  enrolled_at            timestamptz NOT NULL DEFAULT now(),
+  -- Bị thay thế thì phải biết agent nào thay, và ngược lại.
+  CHECK ((lifecycle = 'replaced') = (replaced_by IS NOT NULL))
+);
+
+-- Mỗi install_id tối đa một agent chưa kết thúc. Lưới an toàn cho khoá
+-- install_id của giao dịch đăng ký.
+CREATE UNIQUE INDEX agent_install_id_live
+  ON agent (install_id) WHERE lifecycle IN ('active', 'lost');
+
+-- Tìm agent đang hoạt động cùng máy khi đăng ký (bước 7).
+CREATE INDEX agent_active_machine ON agent (machine_guid) WHERE lifecycle = 'active';
+
+-- Thứ tự thu hồi, cấp khi một chứng chỉ bị thu hồi. Gateway đọc tăng dần.
+CREATE SEQUENCE certificate_revocation_seq;
+
+CREATE TABLE agent_certificate (
+  -- Hex thường, không số 0 đầu, để so khớp với chuỗi Gateway tính từ chứng
+  -- chỉ. Server cấp 128 bit ngẫu nhiên (tối đa 32 ký tự); CHECK cho tới 40
+  -- ký tự = 20 byte, giới hạn của RFC 5280.
+  serial_hex      text PRIMARY KEY CHECK (serial_hex ~ '^[1-9a-f][0-9a-f]{0,39}$'),
+  -- Agent sở hữu chứng chỉ.
+  agent_id        uuid NOT NULL REFERENCES agent,
+  -- Hiệu lực của chứng chỉ, để console hiển thị và tìm chứng chỉ sắp hết hạn.
+  not_before      timestamptz NOT NULL,
+  not_after       timestamptz NOT NULL,
+  -- Thời điểm thu hồi; khác NULL thì Gateway từ chối chứng chỉ này.
+  revoked_at      timestamptz,
+  -- Thứ tự thu hồi lấy từ certificate_revocation_seq; Gateway dùng làm mốc
+  -- để chỉ nạp phần mới.
+  revocation_seq  bigint UNIQUE,
+  CHECK (not_before < not_after),
+  -- Đã thu hồi thì phải có thứ tự thu hồi và ngược lại; thiếu thứ tự thì
+  -- Gateway không bao giờ thấy chứng chỉ này bị thu hồi.
+  CHECK ((revoked_at IS NULL) = (revocation_seq IS NULL))
+);
+
+-- Mỗi agent tối đa một chứng chỉ chưa thu hồi (M1 không gia hạn, 04.3 mục 9.7).
+CREATE UNIQUE INDEX agent_certificate_one_valid
+  ON agent_certificate (agent_id) WHERE revoked_at IS NULL;
+
+-- Gateway nạp danh sách thu hồi tăng dần theo revocation_seq.
+CREATE INDEX agent_certificate_revoked
+  ON agent_certificate (revocation_seq) WHERE revocation_seq IS NOT NULL;
+```
+
+Thu hồi chứng chỉ theo `agent_id` hoặc theo số sê-ri (lệnh con `cert revoke`; chỉ một trong hai tham số có giá trị):
+
+```sql
+-- Đặt thời điểm và thứ tự thu hồi trong một câu lệnh. Điều kiện
+-- revoked_at IS NULL làm lệnh chạy lại không cấp thứ tự mới.
+-- $1 là agent_id (UUID rỗng khi thu hồi theo số sê-ri), $2 là serial_hex
+-- (chuỗi rỗng khi thu hồi theo agent_id): vế không dùng không khớp dòng nào.
+UPDATE agent_certificate
+SET revoked_at = now(), revocation_seq = nextval('certificate_revocation_seq')
+WHERE (agent_id = $1 OR serial_hex = $2) AND revoked_at IS NULL
+RETURNING serial_hex, agent_id, revocation_seq;
+```
+
+Số thứ tự cấp bằng sequence nên có thể có lỗ (giao dịch rollback sau khi lấy số). Gateway đọc theo `> after_seq` nên lỗ không làm sót dòng. Một giao dịch lấy số nhỏ hơn nhưng commit muộn hơn có thể bị Gateway bỏ qua nếu Gateway đã đọc qua số lớn hơn; lần nạp lại toàn bộ định kỳ (`after_seq = 0`) bù chỗ này (việc mở 3).
+
+## CA nội bộ và hồ sơ chứng chỉ
+
+Khoá CA nằm trong tệp ngoài image, quyền đọc hạn chế (04.3 mục 2, 11.3; bản 01/04). Khi chạy nhiều bản Agent Management (bản 1.0), cách chia khoá chốt theo 04.3 mục 10.2 "Khoá CA". Đề xuất của người viết, chưa chốt: ở lab, khoá nằm trên volume chỉ Agent Management mount, sinh bằng lệnh con `edr-agent-management ca init`; chứng chỉ CA (công khai) chép cho Agent Gateway và vào bộ cài. Chứng chỉ Gateway cấp bằng lệnh con `edr-agent-management ca issue-gateway-cert`, ghi thẳng vào volume của Gateway; Agent Management không giữ lại khoá Gateway.
+
+Hạn chứng chỉ CA và chứng chỉ agent theo 04.3 mục 9.7. Đề xuất của người viết, chưa chốt: các trường còn lại của bảng, và hạn chứng chỉ Gateway (04.3 không quy định; việc mở 13).
+
+| Trường X.509 | CA nội bộ | Chứng chỉ Agent Gateway | Chứng chỉ agent |
+| --- | --- | --- | --- |
+| Khoá | ECDSA P-384 | ECDSA P-384 | ECDSA P-384 (của agent) |
+| Subject CN | `EDR Server Internal CA` | tên dịch vụ gateway | `agent_id` |
+| SAN | — | DNS và IP của gateway | URI `urn:edr:agent:<agent_id>` |
+| Hạn | 20 năm | 1 năm | 10 năm (đặt được trong cấu hình để thử `TS-COM-01`–`03`) |
+| `BasicConstraints` | `CA:TRUE, pathlen:0` | `CA:FALSE` | `CA:FALSE` |
+| `KeyUsage` | `keyCertSign`, `cRLSign` | `digitalSignature` | `digitalSignature` |
+| `ExtKeyUsage` | — | `serverAuth` | `clientAuth` |
+| Số sê-ri | 128 bit ngẫu nhiên | 128 bit ngẫu nhiên | 128 bit ngẫu nhiên |
+
+`pathlen:0` để CA nội bộ không ký được CA con. `NotBefore` lùi 1 giờ để máy lệch đồng hồ vẫn nhận chứng chỉ. Gateway chỉ tin chứng chỉ có `ExtKeyUsage = clientAuth` và URI đúng tiền tố; thiếu URI thì từ chối khi mở phiên.
+
+## Danh sách thu hồi ở Gateway
+
+Agent Management là nguồn sự thật. Mỗi bản Gateway giữ tập số sê-ri đã thu hồi trong bộ nhớ và mốc `last_seq` (04.3 mục 9.7 bước 8, 11.2):
+
+- Khởi động: nạp toàn bộ (`after_seq = 0`, theo trang) trước khi nhận kết nối. Không nạp được thì `/readyz` trả 503.
+- Khi có thông báo loại "thu hồi" trên topic `agent.downlink`: gọi `ListRevokedCertificates(after_seq = last_seq)`, đóng phiên của chứng chỉ vừa thu hồi nếu đang giữ.
+- Định kỳ khoảng 5 phút: nạp lại toàn bộ, phòng mất thông báo.
+
+**Phase 0** chưa đọc `agent.downlink`. **Đã đưa vào bản nháp, chưa chốt** (việc mở 12): Gateway gọi `ListRevokedCertificates(after_seq = last_seq)` định kỳ, chu kỳ cấu hình được (`EDR_AGENT_GATEWAY_REVOCATION_POLL_INTERVAL`, mặc định 10 giây), và nạp lại toàn bộ theo `EDR_AGENT_GATEWAY_REVOCATION_RELOAD_INTERVAL` (mặc định 5 phút). Độ trễ từ lúc thu hồi tới lúc Gateway từ chối chứng chỉ:
+
+- Thường là một chu kỳ hỏi. Phiên đang mở nhận `SessionClosed` `CERT_REVOKED`, tải gói nhận `403`, Enroll qua kết nối mang chứng chỉ đó nhận `CERT_REVOKED`.
+- Phiên mới bị từ chối ngay, vì Agent Management kiểm lại thu hồi trong `OpenSession`.
+- Dòng lấy thứ tự nhỏ nhưng commit muộn (việc mở 3) chỉ được thấy ở lần nạp lại toàn bộ: chậm nhất là chu kỳ nạp lại (5 phút).
+
+Gateway không biết danh sách hiện tại khi chưa nạp xong lần đầu, hoặc khi lần làm mới thành công gần nhất cũ hơn `EDR_AGENT_GATEWAY_REVOCATION_MAX_STALENESS` (mặc định 1 phút; Agent Management không trả lời). Khi đó `/readyz` của Gateway trả 503 (kiểm tra `revocation-list`), tải gói trả `503` kèm `Retry-After`, Enroll qua kết nối mang chứng chỉ trả `SERVER_UNAVAILABLE`: không cho qua một chứng chỉ có thể đã bị thu hồi. Phiên mới vẫn cần `OpenSession` ở Agent Management nên không mở được. Phiên đang mở thì giữ nguyên, vì Gateway không có thông tin mới để đóng nó; nó bị đóng ở lần làm mới thành công kế tiếp nếu chứng chỉ đã bị thu hồi. Hạn chờ mỗi lần gọi là `EDR_AGENT_GATEWAY_REVOCATION_CALL_TIMEOUT` (mặc định 5 giây).
+
+## Phạm vi Phase 0 và việc 1.3
+
+Theo spec Phase 0 (mục Out of Scope: "Enroll idempotent theo `install_id`, mã gỡ, giới hạn Enroll theo IP, nhóm máy: việc 1.3").
+
+| Quy tắc | Phase 0 (ticket 05) | Việc 1.3 |
+| --- | --- | --- |
+| Kiểm token, hạn, số lượt; trừ lượt trong giao dịch | ✔ | |
+| Kiểm CSR trước giao dịch, CSR hỏng không mất lượt | ✔ | |
+| Chọn `agent_id`, ký chứng chỉ theo hồ sơ trên | ✔ | |
+| Mã lỗi `TOKEN_*`, `INVALID_CSR`, `SERVER_UNAVAILABLE` (ticket 05); `CERT_REVOKED` và `ListRevokedCertificates` (ticket 08) | ✔ | |
+| Tạo token bằng lệnh con `edr-agent-management token create` | ✔ | Thay bằng console và API |
+| Gọi lại cùng `install_id` | Có cột, index `agent_install_id_live` và cột `enroll_response`. Lần gửi thứ hai bị index chặn và trả `INSTALL_ID_CONFLICT`; agent giả lập Phase 0 không gửi lại | Khoá `install_id`, trả lại kết quả cũ, so khoá công khai |
+| Giới hạn theo IP, `RATE_LIMITED` | | ✔ |
+| Bí mật mã gỡ | Trường rỗng, cột NULL | ✔ |
+| Đánh dấu agent cũ "đã thay thế" theo `machine_guid` | | ✔ |
+| Kiểm toán trong giao dịch, cảnh báo "đăng ký mới" sau commit | | ✔ (kế hoạch việc mở 1, 3) |
+| `gateway_addresses` | Rỗng | ✔ |
+
+## Ca kiểm thử xuyên qua interface
+
+Test chạy ở seam chính của Phase 0: Agent Management và Agent Gateway thật, PostgreSQL thật, client của agent giả lập gọi vào cổng agent.
+
+| Ca | Mong đợi | Từ |
+| --- | --- | --- |
+| Token hợp lệ, CSR hợp lệ | `EnrollResponse` có `agent_id`; chứng chỉ có URI `urn:edr:agent:<agent_id>`, `clientAuth`, hạn 10 năm; `used_count` tăng 1. | Phase 0 |
+| CSR ghi Subject `CN=admin` và SAN tự đặt | Chứng chỉ không chứa giá trị agent tự khai. | Phase 0 |
+| Token không tồn tại | `PERMISSION_DENIED`, reason `TOKEN_INVALID`. | Phase 0 |
+| Token quá hạn | reason `TOKEN_EXPIRED`. | Phase 0 |
+| Token dùng hết lượt | reason `TOKEN_EXHAUSTED`. | Phase 0 |
+| Hai yêu cầu đồng thời, khác `install_id`, giành lượt cuối | Đúng một thành công, một `TOKEN_EXHAUSTED`; `used_count = max_uses`. | Phase 0 |
+| CSR chữ ký sai; CSR khoá RSA; CSR khoá P-256 | reason `INVALID_CSR`; `used_count` không đổi. | Phase 0 |
+| Kết nối không chứng chỉ gọi `AgentSession/Connect` | Bị từ chối (06.1). | Phase 0 |
+| Kết nối mang chứng chỉ đã thu hồi gọi `Enroll` | reason `CERT_REVOKED`. | Phase 0 (ticket 08) |
+| Agent Management dừng | Gateway trả `UNAVAILABLE`, reason `SERVER_UNAVAILABLE`, trong thời hạn chờ. | Phase 0 |
+| `ListRevokedCertificates` theo trang | Trả đủ, tăng dần, `has_more` đúng; `after_seq` giữa chừng không sót dòng. | Phase 0 (ticket 08) |
+| Gọi lại cùng `install_id`, cùng CSR | Cùng `agent_id`, `EnrollResponse` giống hệt từng byte; `used_count` không tăng. | Việc 1.3 |
+| Hai lần gửi đồng thời cùng `install_id`, token còn đúng một lượt | Cả hai nhận cùng `agent_id`; không lần nào nhận `TOKEN_EXHAUSTED`; `used_count = 1`. | Việc 1.3 |
+| Gọi lại cùng `install_id`, khoá khác | reason `INSTALL_ID_CONFLICT`. | Việc 1.3 |
+| Agent đã huỷ đăng ký, đăng ký lại bằng token mới, cùng `install_id` | `agent_id` mới, chứng chỉ mới; agent cũ giữ trạng thái `unenrolled`. | Việc 1.3 |
+
+## Đối chiếu với 04.3
+
+| # | 04.3 | Nội dung | Trạng thái trong bản nháp |
+| --- | --- | --- | --- |
+| 1 | mục 9.2 bước 0 | Token 32 byte, chỉ lưu hash, có hạn, nhóm, số lượt | Theo đúng. Đề xuất của người viết, chưa chốt: SHA-256, tiền tố `edrenr_` để quét bí mật. |
+| 2 | mục 9.2 bước 2 | `Enroll {token, CSR, install_id, machine_guid, hostname, hệ điều hành, phiên bản agent}` | Theo đúng; bốn trường máy gom vào `HostInfo`. |
+| 3 | mục 9.2 bước 3 | Gateway giới hạn theo IP, không kiểm token, không giữ khoá CA | Theo đúng; Gateway chỉ kiểm khuôn dạng. Giới hạn theo IP làm ở việc 1.3. |
+| 4 | mục 9.2 bước 4 | Một giao dịch: kiểm token, trừ lượt, tạo agent, ký, kiểm toán | Theo đúng, kể cả kiểm toán. Đề xuất của người viết, chưa chốt: kiểm CSR đưa ra trước giao dịch (việc mở 11). |
+| 5 | mục 9.2 bước 5 | Mã `TOKEN_INVALID`, `TOKEN_EXPIRED`, `TOKEN_EXHAUSTED`, `RATE_LIMITED` | Theo đúng. Đề xuất của người viết, chưa chốt: thêm `INVALID_CSR`, `CERT_REVOKED`, `SERVER_UNAVAILABLE`, `INSTALL_ID_CONFLICT`. |
+| 6 | mục 9.2 | "Giao thức chi tiết ở 06.1 mục 4.1" | 06.1 bản nháp trong thư mục này không có mục 4.1; giao thức Enroll đặt ở đây (việc mở 4). |
+| 7 | mục 9.7 bước 8 | Gateway nạp danh sách thu hồi khi có thông báo và định kỳ khoảng 5 phút | Theo đúng. Phase 0 thay thông báo bằng hỏi định kỳ ngắn (việc mở 12). |
+| 8 | mục 9.7, quy tắc | Đăng ký lại sau huỷ, gỡ → `agent_id` mới | Theo đúng; chống trùng chỉ áp cho agent chưa kết thúc. |
+| 9 | mục 10.2 | Gọi lại cùng `install_id` trả kết quả cũ, không trừ lượt, không tạo agent thứ hai | Theo đúng (việc 1.3). Đề xuất của người viết, chưa chốt: thêm điều kiện cùng khoá công khai, khác kế hoạch việc mở 11 ("cùng CSR", việc mở 1). |
+| 10 | mục 10.2 | "06.1 cần thêm mã lỗi này" (lỗi tạm thời) | `SERVER_UNAVAILABLE`, cùng nghĩa với mã của 06.1. |
+| 11 | mục 9.2, quy tắc | `RenewCert` giữ chỗ trong `.proto` | Chưa thêm; việc mở 5. |
+
+## Việc còn mở
+
+Rà soát ngày 09/12/2026 theo 04.3 v0.7, 04.2 v0.11 và 06.1 bản nháp 07/12/2026. Số của từng dòng giữ cố định để dẫn, ví dụ "06.11 việc mở 2". Dòng đã giải quyết thì ghi **Đã chốt** kèm nguồn ngay trong dòng, không xoá dòng. Dòng đã đưa đề xuất vào bản nháp nhưng chưa được duyệt thì ghi **Đã đưa vào bản nháp, chưa chốt** và vẫn mở.
+
+| # | Việc còn mở | Căn cứ | Ai | Khi nào |
+| --- | --- | --- | --- | --- |
+| 1 | **Gọi lại cùng `install_id` với khoá khác.** 04.3 mục 10.2 chỉ yêu cầu cùng `install_id` thì trả kết quả cũ. `EnrollResponse` có bí mật mã gỡ, nên chỉ kiểm `install_id` thì ai biết `install_id` cũng lấy được bí mật này. Kế hoạch việc mở 11 đề xuất so **cùng CSR**; bản nháp so **cùng khoá công khai** (SHA-256 của SubjectPublicKeyInfo). Chỉ người giữ khoá riêng mới ký được CSR có khoá đó, nên hai cách chặn như nhau; so khoá thì agent gửi lại được CSR tạo lại từ cùng khoá (ví dụ sau khi đổi tên máy). **Đã đưa vào bản nháp, chưa chốt**: mục "Giao dịch đăng ký" bước 2, mã `INSTALL_ID_CONFLICT`. Đề nghị Techlead đưa quy tắc vào 04.3. | [04.3, mục 9.2 và 10.2](../03-kien-truc-backend-ban-01-04.html) · [kế hoạch việc mở 11](../04-ke-hoach-trien-khai-backend-va-console.md) | Techlead | Trước việc 1.3 |
+| 2 | **Giới hạn Enroll theo IP.** Ngưỡng, cửa sổ, đếm chung giữa các bản Gateway hay riêng (04.3 mục 10.2 để LLD 1.0 chốt). Qua HTTP proxy (`TS-COM-09`), mọi máy sau proxy chung một IP (06.1). | [04.3, mục 9.2 bước 3 và 10.2](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước việc 1.3 |
+| 3 | **Thứ tự thu hồi và giao dịch commit muộn.** Đọc theo `revocation_seq > after_seq` có thể bỏ qua một dòng lấy số nhỏ nhưng commit sau. **Đã đưa vào bản nháp, chưa chốt**: dựa vào nạp lại toàn bộ mỗi 5 phút. Phương án chặt hơn: cấp số trong một bảng đếm khoá dòng, hoặc Gateway đọc lùi một khoảng an toàn. | [04.3, mục 9.7 bước 8](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước ticket 08 |
+| 4 | **Vị trí giao thức Enroll.** 04.3 mục 9.2 dẫn "06.1 mục 4.1"; 06.1 ghi mã lỗi Enroll thuộc 06.11. **Đã đưa vào bản nháp, chưa chốt**: giao thức đặt ở 06.11. Chốt nơi đặt khi đối chiếu với thư mục 06 chính thức. | [04.3, mục 9.2](../03-kien-truc-backend-ban-01-04.html) · [06.1, việc mở 4](01-giao-tiep-agent-server.md) | Techlead | Khi đối chiếu 06 chính thức |
+| 5 | **Giữ chỗ `RenewCert`.** 04.3 mục 9.2 ghi `.proto` giữ chỗ cho gia hạn. Chọn: thêm RPC trả `UNIMPLEMENTED` ngay, hoặc chỉ ghi chú và để `buf breaking` bảo vệ khi thêm sau. | [04.3, mục 9.2 và 9.7](../03-kien-truc-backend-ban-01-04.html) | Techlead | Trước khi phát proto cho đội agent |
+| 6 | **Tạo token và nhóm trước khi có console.** Phase 0 dùng lệnh con của Agent Management. Cần LLD cho API tạo, liệt kê, thu hồi token và quyền của Admin (9.8). | [04.3, mục 9.2 bước 0 và 9.8](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Phase 1 |
+| 7 | **Bí mật mã gỡ.** `EnrollResponse.uninstall_secret` để trống ở Phase 0; cột `uninstall_secret_enc` NULL. Cần chốt: độ dài, khoá mã hoá cột và nơi giữ khoá, cách tính mã gỡ từ bí mật và số đếm (04.3 mục 9.7 bước 5–6). Viết trong LLD luồng 9.7. | [04.3, mục 9.2 bước 4 và 9.7](../03-kien-truc-backend-ban-01-04.html) | Dev backend, Techlead | Trước việc 1.3 |
+| 8 | **Nhóm máy.** Bản nháp chỉ có bảng `agent_group` phẳng và nhóm lấy từ token. Cây nhóm, nhãn, chuyển máy sang nhóm khác sau khi đăng ký, và nhóm mặc định khi token bị xoá cần LLD nhóm và policy. | [04.3, mục 11.3](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Phase 1 |
+| 9 | **Ngoại lệ lint cho tên service phía agent.** `AgentSession` (06.1) và `AgentEnrollment` không có hậu tố `Service` mà quy tắc STANDARD của `buf lint` đòi. **Đã đưa vào bản nháp, chưa chốt**: giữ tên và bỏ quy tắc `SERVICE_SUFFIX` cho từng thư mục hợp đồng phía agent (`proto/edr/lab/uplink` và `proto/edr/lab/enroll`, đã có trong `buf.yaml`). Phương án khác: đổi tên cả hai trước khi phát proto cho đội agent. | [06.1, Protobuf tối thiểu cho lab](01-giao-tiep-agent-server.md) · [Spec Phase 0](../../.scratch/phase-0-lab/spec.md) | Techlead | Ticket 05 |
+| 10 | **Thời gian chờ trong lỗi Enroll.** 06.1 gửi `retry_after_ms` trong frame của phiên; Enroll là RPC unary nên dùng `google.rpc.RetryInfo` trong status lỗi. **Đã đưa vào bản nháp, chưa chốt**: mục "Mã lỗi và hành vi của agent". Cần đội agent xác nhận đọc được `RetryInfo`. | [06.1, Lỗi và hành vi reconnect](01-giao-tiep-agent-server.md) | Techlead, đội agent | Trước khi phát proto cho đội agent |
+| 11 | **Kiểm CSR trước giao dịch.** 04.3 mục 9.2 bước 4 ghi một giao dịch gồm cả ký. Kiểm CSR trước giao dịch để CSR hỏng không giữ khoá token và không mất lượt; ký vẫn trong giao dịch. **Đã đưa vào bản nháp, chưa chốt**: mục "Trình tự Enroll" bước 4. Đề nghị Techlead ghi rõ vào 04.3 mục 9.2. | [04.3, mục 9.2 bước 4](../03-kien-truc-backend-ban-01-04.html) | Techlead | Trước ticket 05 |
+| 12 | **Phase 0 hỏi danh sách thu hồi định kỳ thay cho thông báo trên `agent.downlink`.** Chỉ là cách làm tạm của Phase 0, không đổi luồng 04.3 mục 9.7 bước 8; Phase 0 chưa có bus. **Đã đưa vào bản nháp, chưa chốt**: mục "Danh sách thu hồi ở Gateway". Bỏ cách làm tạm khi Gateway đọc `agent.downlink`. | [04.3, mục 9.7 bước 8 và 11.2](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Khi có `agent.downlink` |
+| 13 | **Hạn và cách thay chứng chỉ Agent Gateway.** 04.3 không quy định. **Đã đưa vào bản nháp, chưa chốt**: hạn 1 năm; ở lab, lệnh `ca issue-gateway-cert` cấp lại khi chứng chỉ còn dưới 30 ngày hoặc do CA khác ký. Cần quy trình thay chứng chỉ trước hạn mà không ngắt agent (agent chỉ ghim CA, nên đổi chứng chỉ gateway không cần cài lại agent). | [04.3, mục 9.7 và 11.2](../03-kien-truc-backend-ban-01-04.html) · [04.2, mục 7.3](../02-kien-truc-agent-windows-ban-01-04.html) | Dev backend, vận hành | Trước bản 01/04 |
+| 14 | **Lỗi khuôn dạng ngoài CSR và token.** `install_id` không phải UUID hay thiếu yêu cầu không ứng với `reason` nào của `EnrollErrorReason`. **Đã đưa vào bản nháp, chưa chốt**: trả `INVALID_ARGUMENT` không kèm `ErrorInfo`; agent coi như `INVALID_CSR` (lỗi của agent, dừng). Phương án khác: thêm `INVALID_REQUEST` vào enum, hoặc kèm `google.rpc.BadRequest` nêu trường sai. | [Google AIP-193](https://google.aip.dev/193) | Techlead, đội agent | Trước khi phát proto cho đội agent |
