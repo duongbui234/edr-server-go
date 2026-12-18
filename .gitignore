@@ -1,2 +1,17 @@
 .playwright-mcp/
 .DS_Store
+# Công cụ cài cục bộ (golangci-lint…).
+bin/
+# Mật khẩu lab; mẫu ở deploy/compose/.env.example.
+deploy/compose/.env
+# Thư mục khoá khi chạy service hay lệnh con "ca …" ngoài Docker: đặt
+# EDR_AGENT_MANAGEMENT_CA_DIR=.lab/ca, --out-dir .lab/gateway-tls. Cả thư mục
+# bị bỏ qua, gồm chứng chỉ. Trong lab Compose khoá nằm ở volume, không ở cây
+# làm việc.
+/.lab/
+# Lưới an toàn cho khoá riêng ghi nhầm chỗ khác.
+*.key
+# Tệp trạng thái của agent giả lập: chứa khoá riêng của agent.
+*.db
+*.db-wal
+*.db-shm

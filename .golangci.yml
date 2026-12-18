@@ -1,0 +1,92 @@
+# Cấu hình golangci-lint v2. Chạy: make lint.
+version: "2"
+
+linters:
+  # standard = errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - depguard   # ép ranh giới container (ADR 0001)
+    - bodyclose  # quên đóng thân HTTP response gây rò kết nối
+    - errorlint  # so sánh lỗi bằng errors.Is/As, không dùng ==
+    - gosec      # lỗi bảo mật thường gặp
+    - noctx      # request HTTP, truy vấn SQL phải có context để huỷ được
+
+  settings:
+    depguard:
+      # Mỗi rule áp cho một vùng code (files). Trong vùng đó, mọi gói
+      # internal/ của repo bị cấm (deny), trừ các gói được liệt kê ở allow.
+      # list-mode lax: gói ngoài repo (thư viện chuẩn, thư viện bên thứ ba)
+      # vẫn được dùng; allow ghi đè deny.
+      #
+      # Thêm container mới: thêm một rule cho internal/<container> và một rule
+      # cho cmd/<binary> của nó. Các rule cũ tự cấm container mới vì deny theo
+      # tiền tố internal/.
+      rules:
+        platform:
+          # Nền tảng chung không được biết tới container nào.
+          files: ["**/internal/platform/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: nền tảng chung chỉ dùng chính nó và code sinh (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
+        contract:
+          # Phần hợp đồng viết tay (domain lỗi, tiền tố token…), dùng chung
+          # giữa các container. Như nền tảng chung, không biết container nào.
+          files: ["**/internal/contract/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: hợp đồng chỉ dùng code sinh và nền tảng chung (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
+        agentmanagement:
+          files: ["**/internal/agentmanagement/**", "**/cmd/edr-agent-management/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: Agent Management không import code của container khác; gọi qua gRPC (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/agentmanagement
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
+        agentgateway:
+          files: ["**/internal/agentgateway/**", "**/cmd/edr-agent-gateway/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: Agent Gateway không import code của container khác; gọi qua gRPC (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/agentgateway
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
+        agentsim:
+          # Agent giả lập là công cụ test, không phải container, nhưng cùng
+          # luật: chỉ thấy server qua hợp đồng, như agent thật (spec Phase 0).
+          files: ["**/internal/agentsim/**", "**/cmd/edr-agent-sim/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: agent giả lập chỉ dùng hợp đồng và nền tảng chung, không import code server
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/agentsim
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
+
+    gosec:
+      excludes:
+        # G104 trùng với errcheck.
+        - G104
+
+  exclusions:
+    rules:
+      # Test được dùng http.Get không context cho ngắn gọn.
+      - path: _test\.go
+        linters: [noctx, gosec]
