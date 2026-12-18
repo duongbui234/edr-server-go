@@ -1,0 +1,96 @@
+# Lệnh phát triển của EDR Server. CI (.github/workflows/ci.yml) gọi đúng các
+# target này, nên "make check" xanh trên máy thì CI cũng xanh.
+#
+#   make check      đủ các bước của CI: hợp đồng protobuf, lint, test, quét bí
+#                   mật, lab mTLS, build image, smoke test lab (cần Docker)
+#   make proto-generate  sinh lại gen/ sau khi sửa proto/
+#   make lab-up     dựng lab Compose        make lab-smoke  smoke test lab
+#   make lab-down   dừng lab, giữ dữ liệu   make lab-clean  dừng lab, xoá dữ liệu
+
+# Phiên bản công cụ ghim cố định để mọi máy và CI cho cùng kết quả.
+GOLANGCI_LINT_VERSION := v2.15.0
+
+COMPOSE := scripts/compose.sh
+BIN := $(CURDIR)/bin
+
+.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets lab-mtls build images lab-env lab-up lab-smoke lab-down lab-clean
+
+check: proto lint test secrets lab-mtls images lab-smoke
+
+# buf và plugin sinh code chạy qua "go tool", phiên bản ghim trong tools/go.mod
+# (modfile riêng để module backend không kéo dependency của buf).
+BUF := go tool -modfile=tools/go.mod buf
+
+# Mọi kiểm tra của hợp đồng protobuf (ADR 0003).
+proto: proto-lint proto-breaking proto-breaking-selftest proto-generate-check proto-sync
+
+# Quy tắc đặt tên và cấu trúc trong buf.yaml.
+proto-lint:
+	$(BUF) lint
+
+# So với nhánh main; đặt BUF_BREAKING_AGAINST để so với bản khác.
+proto-breaking:
+	BUF="$(BUF)" scripts/proto-breaking.sh
+
+# Chứng minh buf breaking còn bắt được thay đổi phá tương thích (đổi số trường
+# trên bản chép), kể cả khi main chưa có hợp đồng để so.
+proto-breaking-selftest:
+	BUF="$(BUF)" scripts/proto-breaking-selftest.sh
+
+# Sinh code Go vào gen/. Chạy sau mỗi lần sửa proto/, rồi commit cả gen/.
+proto-generate:
+	$(BUF) generate
+
+# Báo đỏ nếu gen/ không khớp proto/.
+proto-generate-check:
+	BUF="$(BUF)" scripts/proto-generate-check.sh
+
+# Proto của repo, khối proto trong 06.1 và lab/mtls/uplink.proto phải khớp.
+proto-sync:
+	BUF="$(BUF)" scripts/proto-sync.sh
+
+# golangci-lint cài vào ./bin (không dùng bản cài sẵn trên máy, có thể khác phiên bản).
+$(BIN)/golangci-lint:
+	GOBIN=$(BIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+
+lint: $(BIN)/golangci-lint
+	$(BIN)/golangci-lint run ./...
+
+# -race: bật bộ phát hiện truy cập dữ liệu đồng thời. -count=1: không dùng kết quả cache.
+test:
+	go test -race -count=1 ./...
+
+secrets:
+	scripts/scan-secrets.sh
+
+# Bài lab mTLS là module Go riêng; chạy để chắc nó vẫn đạt mọi bước.
+lab-mtls:
+	cd lab/mtls && go vet ./... && go run .
+
+build:
+	go build ./...
+
+# Mỗi binary một image (hai service và agent giả lập); tên image = tên binary
+# = target trong Dockerfile.
+SERVICES := edr-agent-management edr-agent-gateway edr-agent-sim
+
+images:
+	for s in $(SERVICES); do \
+	  docker build -f deploy/docker/service.Dockerfile --target $$s --build-arg SERVICE=$$s -t $$s:dev . || exit 1; \
+	done
+
+lab-env:
+	scripts/lab-env.sh
+
+lab-up: lab-env
+	$(COMPOSE) up -d --build --wait --wait-timeout 180
+
+lab-smoke: lab-env
+	scripts/lab-smoke.sh
+
+lab-down:
+	$(COMPOSE) down
+
+# Xoá cả volume: mất toàn bộ dữ liệu lab, script khởi tạo PostgreSQL chạy lại lần sau.
+lab-clean:
+	$(COMPOSE) down -v

@@ -1,0 +1,94 @@
+# CI của EDR Server. Chạy trên mọi PR và mọi lần push lên main.
+# Mỗi job gọi một target của Makefile; "make check" chạy đủ các target đó trên máy.
+# PR chỉ được merge khi mọi job xanh (quy ước trunk-based, spec Phase 0).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Chỉ cấp quyền đọc mã nguồn cho token của workflow (nguyên tắc quyền tối thiểu).
+permissions:
+  contents: read
+
+# Push mới lên cùng nhánh thì huỷ lượt chạy cũ, đỡ tốn thời gian chờ.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Lấy toàn bộ lịch sử để buf breaking đọc được nhánh main.
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # Trên PR, nhánh main chỉ có dưới dạng nhánh của remote. Ghi đủ
+      # refs/remotes/… để git không phải đoán tên; ref không có thì bước này báo đỏ.
+      - run: make proto
+        env:
+          BUF_BREAKING_AGAINST: .git#ref=refs/remotes/origin/main
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make lint
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make test
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Lấy toàn bộ lịch sử để gitleaks quét mọi commit, không chỉ commit cuối.
+          fetch-depth: 0
+      - run: make secrets
+
+  lab-mtls:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lab/mtls/go.mod
+      - run: make lab-mtls
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: make images
+
+  lab-smoke:
+    runs-on: ubuntu-latest
+    # Smoke thường chạy vài phút (build image, kéo image kho, dựng lab hai
+    # lần). Quá hạn này là có bước treo: dừng job để log khi lỗi còn đọc được,
+    # thay vì chờ tới hạn 6 giờ mặc định của GitHub.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # lab-smoke tự tạo .env với mật khẩu ngẫu nhiên, build image, dựng lab và kiểm.
+      - run: make lab-smoke
+      - name: Log của lab khi lỗi
+        if: failure()
+        run: scripts/compose.sh logs --no-color
+      - name: Dọn lab
+        if: always()
+        run: make lab-clean
