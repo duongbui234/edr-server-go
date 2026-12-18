@@ -1,3 +1,4 @@
+/.archify/
 .playwright-mcp/
 .DS_Store
 # Công cụ cài cục bộ (golangci-lint…).
