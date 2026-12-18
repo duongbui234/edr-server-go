@@ -1,0 +1,331 @@
+# Lab EDR Server chạy bằng Docker Compose trên một máy, đúng mô hình triển khai
+# bản 01/04 (04.3 mục 10: một máy, mỗi service một bản).
+#
+# Dùng qua Makefile ở gốc repo (make lab-up, make lab-smoke, make lab-down)
+# hoặc scripts/compose.sh <lệnh compose> cho các lệnh khác.
+# Mật khẩu lấy từ deploy/compose/.env (không commit; mẫu ở .env.example).
+#
+# Nguyên tắc:
+#   - Image ghim phiên bản cụ thể để lab dựng lại cho cùng kết quả.
+#   - Chỉ công bố cổng agent của Gateway (8443); không công bố cổng kho dữ
+#     liệu (PostgreSQL, Redpanda, ClickHouse), cổng quản trị hay gRPC nội bộ
+#     nào ra ngoài máy (điều kiện việc 0.2).
+#   - Dữ liệu nằm trong volume có tên, còn sau khi down/up.
+
+name: edr-lab
+
+# Cách build image Agent Management, dùng chung cho service agent-management
+# và hai bước khởi tạo CA (cùng image, lệnh con khác). Build lần hai trùng
+# cache nên không tốn thêm.
+x-agent-management-build: &agent-management-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-agent-management
+  args:
+    SERVICE: edr-agent-management
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${EDR_POSTGRES_PASSWORD:?đặt trong deploy/compose/.env}
+      # Bắt buộc mật khẩu SCRAM cho cả kết nối qua socket và TCP, thay cho
+      # mặc định "trust" ở localhost của image.
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+      # Hai biến dưới chỉ để script khởi tạo đặt mật khẩu cho role của service.
+      EDR_AGENT_MANAGEMENT_DB_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_AGENT_GATEWAY_DB_PASSWORD: ${EDR_AGENT_GATEWAY_DB_PASSWORD:?đặt trong deploy/compose/.env}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # pg_isready chỉ kiểm server nhận kết nối, không cần mật khẩu.
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: "no"
+    networks: [backend]
+    # Không có "ports": chỉ service trong mạng backend thấy được PostgreSQL.
+
+  # Ba kho dữ liệu của việc 0.2 (spec Phase 0, "Môi trường lab"): dựng và
+  # kiểm sức khoẻ, nhưng code Phase 0 chưa ghi vào. Cả ba chỉ nằm trong mạng
+  # data, tách khỏi mạng backend của các service và agent giả lập: Admin API
+  # của Redpanda và HTTP của ClickHouse không xác thực đủ để mở cho mọi
+  # container. Phase nào cần kho thì nối đúng service đó vào mạng data.
+  # Image của Redpanda và ClickHouse ghi cấu hình lúc khởi động (redpanda.yaml,
+  # users.d), nên không đặt read_only như service của repo; vẫn bỏ mọi
+  # capability và cấm tự nâng quyền.
+
+  # Redpanda (tương thích Kafka), broker của luồng dữ liệu agent từ việc 2.1.
+  # Cấu hình node ở redpanda/redpanda.yaml (có comment từng khoá).
+  redpanda:
+    image: redpandadata/redpanda:v26.3.1
+    # rpk ghi lại tệp cấu hình lúc start, nên chép tệp của repo (mount chỉ
+    # đọc) đè lên tệp của image rồi mới chạy entrypoint gốc của image.
+    entrypoint: ["/bin/sh", "-c", "cp /etc/edr/redpanda.yaml /etc/redpanda/redpanda.yaml && exec /entrypoint.sh \"$$@\"", "redpanda"]
+    # --check=false: bỏ kiểm cấu hình máy chủ cho môi trường sản xuất (lab
+    # chạy trên máy dev, không tinh chỉnh kernel).
+    command: ["redpanda", "start", "--check=false", "--default-log-level=warn"]
+    volumes:
+      - ./redpanda/redpanda.yaml:/etc/edr/redpanda.yaml:ro
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      # Cụm khoẻ khi mọi node lên và không partition nào thiếu leader.
+      test: ["CMD-SHELL", "rpk cluster health | grep -Eq '^Healthy:[[:space:]]+true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Đủ để Redpanda ghi xong segment đang mở trước khi bị kill.
+    stop_grace_period: 30s
+    networks: [data]
+    # Không có "ports": Kafka (9092), Admin API (9644), RPC (33145) chỉ
+    # trong mạng data.
+
+  # Đặt thuộc tính cấp cụm của Redpanda ở mỗi lần dựng lab, kể cả với volume
+  # đã có cụm từ trước (Redpanda chỉ đọc chúng từ tệp lúc khởi tạo cụm):
+  #   write_caching_default=false: topic mới ghi bền trước khi xác nhận, như
+  #     06.1 "Trình tự ghi lô" bước 3 đòi; bật thì mất dữ liệu đã Ack khi
+  #     broker chết.
+  #   auto_create_topics_enabled=false: topic chỉ được tạo có chủ đích, gõ
+  #     sai tên topic thì báo lỗi thay vì lặng lẽ ghi vào topic mới.
+  # Chạy một lần rồi thoát; chạy lại vô hại.
+  redpanda-config:
+    image: redpandadata/redpanda:v26.3.1
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    entrypoint: ["rpk"]
+    command: ["cluster", "config", "set", "-X", "admin.hosts=redpanda:9644",
+              "write_caching_default=false", "auto_create_topics_enabled=false"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [data]
+
+  # ClickHouse, kho sự kiện và cảnh báo để tra cứu từ Phase 2.
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3.77.6-alpine
+    # Chạy thẳng bằng user clickhouse của image: entrypoint không cần
+    # quyền root để chown, nên bỏ được mọi capability.
+    user: "101:101"
+    environment:
+      # Entrypoint tạo user này (thay user "default", bị xoá) với mật khẩu
+      # từ .env. Phase 2 thêm user riêng cho từng service.
+      CLICKHOUSE_USER: ${EDR_CLICKHOUSE_USER:?đặt trong deploy/compose/.env}
+      CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_PASSWORD:?đặt trong deploy/compose/.env}
+      # User trên không được tạo user, quyền: chỉ dùng để quản trị dữ liệu lab.
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    # ClickHouse mở nhiều tệp cùng lúc; mức mặc định của Docker làm nó báo
+    # lỗi khi bảng lớn dần.
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    healthcheck:
+      # /ping trả "Ok." khi server nhận truy vấn; không cần mật khẩu.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: "no"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Đủ để ClickHouse gộp xong phần đang ghi trước khi bị kill.
+    stop_grace_period: 30s
+    networks: [data]
+    # Không có "ports": HTTP (8123) và native (9000) chỉ trong mạng data.
+
+  # Vector, bước chuẩn hoá Redpanda → ClickHouse từ Phase 2. Phase 0 chạy cấu
+  # hình tối thiểu (vector/vector.yaml), không đọc, không ghi kho nào.
+  vector:
+    image: timberio/vector:0.54.0-debian
+    depends_on:
+      # Từ Phase 2 Vector đọc Redpanda, nên chỉ chạy sau khi cụm đã đúng cấu
+      # hình. Phụ thuộc này cũng là lý do "up --wait" chấp nhận
+      # redpanda-config thoát: Compose chỉ coi một service chạy một lần là
+      # thành công khi có service khác chờ nó. Phase 2 thêm clickhouse.
+      redpanda-config:
+        condition: service_completed_successfully
+    # nobody: không chạy bằng root. Phase 0 không ghi data_dir; khi Phase 2
+    # dùng buffer đĩa, volume vector-data phải cho user này ghi.
+    user: "65534:65534"
+    volumes:
+      - ./vector/vector.yaml:/etc/vector/vector.yaml:ro
+      - vector-data:/var/lib/vector
+    healthcheck:
+      # Image không có curl/wget: gọi GET /health của API bằng /dev/tcp của
+      # bash. API chỉ lắng nghe 127.0.0.1 (vector.yaml).
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8686 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: "no"
+    # Vector chỉ đọc cấu hình, nên chạy được với hệ thống tệp chỉ đọc như
+    # service của repo.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [data]
+
+  # Bước khởi tạo CA: chạy một lần rồi thoát, trước Agent Management và
+  # Gateway. Tạo CA nếu volume ca-key còn trống (chạy lại vô hại), chép chứng
+  # chỉ CA công khai sang ca-public, cấp chứng chỉ server cho Gateway vào
+  # gateway-tls (giữ nguyên nếu còn hạn). Chỉ bước này và Agent Management
+  # mount ca-key (06.11, "CA nội bộ và hồ sơ chứng chỉ").
+  ca-init:
+    build: *agent-management-build
+    image: edr-agent-management:dev
+    environment:
+      EDR_AGENT_MANAGEMENT_CA_DIR: /var/lib/edr/ca
+    # Image không có shell để nối hai lệnh, nên cấp chứng chỉ Gateway là
+    # service riêng (ca-gateway-cert) chạy sau.
+    command: ["ca", "init", "--public-out", "/etc/edr/ca-public/ca.crt"]
+    volumes:
+      - ca-key:/var/lib/edr/ca
+      - ca-public:/etc/edr/ca-public
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+
+  ca-gateway-cert:
+    build: *agent-management-build
+    image: edr-agent-management:dev
+    depends_on:
+      ca-init:
+        condition: service_completed_successfully
+    environment:
+      EDR_AGENT_MANAGEMENT_CA_DIR: /var/lib/edr/ca
+    # Tên agent dùng để gọi Gateway: "agent-gateway" trong mạng Compose,
+    # "localhost"/127.0.0.1 từ máy chủ qua cổng đã công bố.
+    command: ["ca", "issue-gateway-cert", "--out-dir", "/etc/edr/gateway-tls",
+              "--dns", "agent-gateway,localhost", "--ip", "127.0.0.1"]
+    volumes:
+      - ca-key:/var/lib/edr/ca:ro
+      - gateway-tls:/etc/edr/gateway-tls
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+
+  agent-management:
+    build: *agent-management-build
+    image: edr-agent-management:dev
+    environment:
+      EDR_AGENT_MANAGEMENT_DATABASE_URL: postgres://agent_management:${EDR_AGENT_MANAGEMENT_DB_PASSWORD}@postgres:5432/edr_agent_management?sslmode=disable
+      EDR_AGENT_MANAGEMENT_CA_DIR: /var/lib/edr/ca
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    volumes:
+      # Khoá CA: chỉ đọc, service chỉ ký chứ không tạo CA.
+      - ca-key:/var/lib/edr/ca:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ca-init:
+        condition: service_completed_successfully
+    restart: "no"
+    # Hạn chế quyền của container: hệ thống tệp chỉ đọc, bỏ mọi capability
+    # Linux, không cho tiến trình tự nâng quyền.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
+    stop_grace_period: 20s
+    networks: [backend]
+    # Không có "ports": gRPC nội bộ (8080) chỉ Gateway trong mạng backend gọi được.
+
+  agent-gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/service.Dockerfile
+      target: edr-agent-gateway
+      args:
+        SERVICE: edr-agent-gateway
+    image: edr-agent-gateway:dev
+    environment:
+      EDR_AGENT_GATEWAY_TLS_CERT_FILE: /etc/edr/gateway-tls/tls.crt
+      EDR_AGENT_GATEWAY_TLS_KEY_FILE: /etc/edr/gateway-tls/tls.key
+      EDR_AGENT_GATEWAY_CLIENT_CA_FILE: /etc/edr/ca-public/ca.crt
+      EDR_AGENT_GATEWAY_AGENT_MANAGEMENT_ADDR: agent-management:8080
+      # Database riêng của Gateway (mốc đã nhận), role agent_gateway.
+      # Thư mục gói cho GET /pkg/agent/{version}/{file} (deploy/compose/packages).
+      EDR_AGENT_GATEWAY_PACKAGE_DIR: /srv/edr/packages
+      EDR_AGENT_GATEWAY_DATABASE_URL: postgres://agent_gateway:${EDR_AGENT_GATEWAY_DB_PASSWORD}@postgres:5432/edr_agent_gateway?sslmode=disable
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    volumes:
+      # Chỉ chứng chỉ CA công khai và chứng chỉ của chính Gateway; không có
+      # khoá CA (06.11: Gateway không giữ khoá CA).
+      - ca-public:/etc/edr/ca-public:ro
+      - gateway-tls:/etc/edr/gateway-tls:ro
+      # Gói lab, chỉ đọc: Gateway phục vụ chứ không ghi gói.
+      - ./packages:/srv/edr/packages:ro
+    depends_on:
+      ca-gateway-cert:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      agent-management:
+        condition: service_healthy
+    # Cổng agent: cổng duy nhất của lab công bố ra máy chủ, để agent giả lập
+    # và máy Windows thử nghiệm gọi vào.
+    ports:
+      - "8443:8443"
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    networks: [backend]
+
+  # Agent giả lập, chạy theo yêu cầu (profile "tools" nên "up" không dựng):
+  #   scripts/compose.sh run --rm -e EDR_AGENT_SIM_ENROLL_TOKEN=<token> agent-sim enroll
+  #   scripts/compose.sh run --rm agent-sim kt05            (kịch bản KT-05, nhận Ack)
+  #   scripts/compose.sh run --rm agent-sim fetch-package   (tải gói lab, có Range)
+  agent-sim:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/service.Dockerfile
+      target: edr-agent-sim
+      args:
+        SERVICE: edr-agent-sim
+    image: edr-agent-sim:dev
+    profiles: [tools]
+    environment:
+      EDR_AGENT_SIM_GATEWAY_ADDR: agent-gateway:8443
+      EDR_AGENT_SIM_CA_FILE: /etc/edr/ca-public/ca.crt
+      EDR_AGENT_SIM_STATE_FILE: /var/lib/edr-agent-sim/agent.db
+    volumes:
+      - ca-public:/etc/edr/ca-public:ro
+      # Trạng thái máy giả lập, giữ qua các lần chạy.
+      - agent-sim-data:/var/lib/edr-agent-sim
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+networks:
+  # Mạng nội bộ của lab. Các service gọi nhau bằng tên (postgres, agent-management).
+  backend: {}
+  # Mạng của ba kho dữ liệu việc 0.2. internal: không ra được Internet và
+  # không gắn cổng nào ra máy chủ; chỉ container được nối vào mới thấy kho.
+  data:
+    internal: true
+
+volumes:
+  pg-data: {}
+  # Dữ liệu của ba kho việc 0.2, còn sau khi down/up.
+  redpanda-data: {}
+  clickhouse-data: {}
+  vector-data: {}
+  # Khoá CA lab. Chỉ ca-init, ca-gateway-cert và agent-management mount.
+  ca-key: {}
+  # Chứng chỉ CA công khai, cho Gateway và agent giả lập.
+  ca-public: {}
+  # Chứng chỉ và khoá server của Gateway.
+  gateway-tls: {}
+  # Trạng thái SQLite của agent giả lập.
+  agent-sim-data: {}

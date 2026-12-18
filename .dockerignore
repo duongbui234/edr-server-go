@@ -1,0 +1,9 @@
+# Chỉ gửi cho Docker những gì build cần (go.mod, go.sum, cmd/, internal/, gen/).
+# Context nhỏ thì build nhanh, và không vô tình đưa tài liệu, khoá lab hay
+# tệp .env vào tầng build.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!gen/

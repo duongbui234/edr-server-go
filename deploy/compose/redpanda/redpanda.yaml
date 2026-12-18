@@ -1,0 +1,61 @@
+# Cấu hình node của Redpanda trong lab (một node). Compose mount tệp này chỉ
+# đọc rồi chép đè lên /etc/redpanda/redpanda.yaml của image trước khi khởi
+# động, vì rpk ghi lại tệp cấu hình lúc start. Tệp mặc định của image bật
+# developer_mode, Pandaproxy và Schema Registry; tệp này thay cả.
+#
+# Thuộc tính cấp cụm (write caching, tự tạo topic) không nằm ở đây: Redpanda
+# chỉ đọc chúng từ tệp lúc cụm khởi tạo lần đầu. Service redpanda-config của
+# Compose đặt chúng ở mỗi lần dựng lab (compose.yaml).
+
+redpanda:
+  # Thư mục dữ liệu, nằm trong volume redpanda-data: topic còn sau khi dựng lại.
+  data_directory: /var/lib/redpanda/data
+  # Số hiệu node trong cụm. Một node nên cố định 0; đổi số thì node mới
+  # không nhận dữ liệu của node cũ trong cùng volume.
+  node_id: 0
+  # Không có node nào khác để nối: cụm một node tự khởi tạo.
+  seed_servers: []
+  # Cổng nội bộ giữa các node (Raft). Một node vẫn cần cổng này lắng nghe.
+  rpc_server:
+    address: 0.0.0.0
+    port: 33145
+  # Tên node khác dùng để gọi cổng RPC; khớp tên service trong Compose.
+  advertised_rpc_api:
+    address: redpanda
+    port: 33145
+  # Cổng Kafka mà producer và consumer (Gateway, Vector từ các phase sau)
+  # gọi. Chỉ trong mạng data của Compose (compose.yaml).
+  kafka_api:
+    - address: 0.0.0.0
+      port: 9092
+      name: internal
+  # Địa chỉ Redpanda báo lại cho client trong metadata. Sai tên thì client
+  # nối được lần đầu rồi không gọi tiếp được broker.
+  advertised_kafka_api:
+    - address: redpanda
+      port: 9092
+      name: internal
+  # Admin API (không xác thực): rpk và healthcheck dùng. Chỉ trong mạng data.
+  admin:
+    - address: 0.0.0.0
+      port: 9644
+  # Tắt chế độ dev của image: chế độ đó nới các bảo đảm ghi bền và kiểm
+  # khởi động, trái 06.1 ("Trình tự ghi lô" bước 3).
+  developer_mode: false
+
+rpk:
+  # Không ghim luồng vào nhân CPU và không chờ bận: lab chia CPU với các
+  # container khác trên cùng máy.
+  overprovisioned: true
+  # Cờ khởi động của Seastar (bộ chạy của Redpanda):
+  #   --smp=1: một nhân; đủ cho lab, nhiều hơn thì giữ thêm bộ nhớ mỗi nhân.
+  #   --memory=1G: trần bộ nhớ; thiếu thì Redpanda chiếm gần hết RAM máy.
+  #   --reserve-memory=0M: không giữ thêm bộ nhớ cho hệ điều hành ngoài trần trên.
+  additional_start_flags:
+    - --smp=1
+    - --memory=1G
+    - --reserve-memory=0M
+  coredump_dir: /var/lib/redpanda/coredump
+
+# Không có khoá pandaproxy và schema_registry: hai thành phần này (HTTP 8082,
+# 8081) không chạy. Hệ thống không dùng; thêm khoá rỗng là bật lại cả hai.

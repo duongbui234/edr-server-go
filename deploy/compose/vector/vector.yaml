@@ -1,0 +1,25 @@
+# Cấu hình tối thiểu của Vector cho lab Phase 0 (spec Phase 0, "Môi trường
+# lab"): chỉ đủ để Vector chạy và healthcheck được. Chuẩn hoá thật (đọc
+# Redpanda, dựng event, ghi ClickHouse) là việc của Phase 2.
+
+# API của Vector: healthcheck của Compose gọi GET /health. Chỉ lắng nghe
+# 127.0.0.1 trong container, nên không service nào khác (kể cả trong mạng
+# Compose) gọi được API quản trị này.
+api:
+  enabled: true
+  address: 127.0.0.1:8686
+
+# Thư mục dữ liệu (buffer đĩa, checkpoint của các nguồn), nằm trong volume
+# vector-data để còn sau khi dựng lại lab.
+data_dir: /var/lib/vector
+
+# Vector cần ít nhất một nguồn và một đích. Nguồn là số đo nội bộ của chính
+# Vector, đích bỏ đi mọi thứ: không đọc, không ghi kho dữ liệu nào.
+sources:
+  self_metrics:
+    type: internal_metrics
+
+sinks:
+  discard:
+    type: blackhole
+    inputs: [self_metrics]
