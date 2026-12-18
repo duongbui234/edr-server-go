@@ -1,0 +1,34 @@
+# Sinh code Go từ proto/ vào gen/ (make proto-generate). Code sinh được commit;
+# CI sinh lại và báo đỏ nếu khác.
+version: v2
+
+# managed mode: buf tự đặt go_package theo đường dẫn tệp, để tệp .proto không
+# phải chứa tuỳ chọn riêng của Go (đội agent dùng C++).
+managed:
+  enabled: true
+  override:
+    # Package Go = module path + "/gen" + thư mục của tệp .proto,
+    # ví dụ github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1.
+    - file_option: go_package_prefix
+      value: github.com/duongbui234/edr-server-go/gen
+    # Hợp đồng nội bộ edr.internal.*: Go cấm import một đường dẫn chứa
+    # "internal/" từ ngoài thư mục cha của nó, nên gen/edr/internal/… không
+    # dùng được từ internal/agentmanagement. Đổi "internal" thành "internalapi"
+    # trong package Go; package protobuf giữ nguyên. Mỗi hợp đồng edr.internal.*
+    # mới thêm một dòng như dưới (override sau thắng override trước).
+    - file_option: go_package
+      path: edr/internal/agentmanagement/v1
+      value: github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1
+
+plugins:
+  # Plugin chạy tại máy qua "go tool", phiên bản ghim trong tools/go.mod.
+  # Không dùng plugin từ xa của Buf Schema Registry: chạy được khi mất mạng
+  # và kết quả không đổi theo thời gian.
+  - local: ["go", "tool", "-modfile=tools/go.mod", "protoc-gen-go"]
+    out: gen
+    # Đặt tệp sinh theo package Go bỏ tiền tố module (gen/edr/lab/uplink/v1/),
+    # để thư mục luôn khớp đường dẫn import, kể cả khi go_package bị đổi ở trên.
+    opt: module=github.com/duongbui234/edr-server-go/gen
+  - local: ["go", "tool", "-modfile=tools/go.mod", "protoc-gen-go-grpc"]
+    out: gen
+    opt: module=github.com/duongbui234/edr-server-go/gen

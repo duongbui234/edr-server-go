@@ -106,7 +106,7 @@ message AgentFrame {
     Heartbeat heartbeat = 3;
     GapNotice gap_notice = 4;
   }
-  // 10–19: chiều xuống, dành cho LLD luồng 9.3 (Ack của policy, lệnh đã nhận).
+  // 10–19: dành cho LLD luồng 9.3, để agent báo đã nhận policy, lệnh được đẩy xuống.
   reserved 10 to 19;
 }
 

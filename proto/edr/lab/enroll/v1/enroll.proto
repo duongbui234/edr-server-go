@@ -1,0 +1,101 @@
+// Hợp đồng lab cho đăng ký agent: agent (hoặc agent giả lập) gọi Enroll trên
+// cổng agent của Agent Gateway, qua TLS chỉ xác thực server.
+//
+// Nguồn: LLD 06.11 (docs/06-thiet-ke-chi-tiet/11-dang-ky-agent.md), mục
+// "Protobuf: agent ↔ Agent Gateway". Tên, số trường và giá trị enum giữ đúng
+// 06.11; đổi ở đây thì đổi ở 06.11 cùng lúc ("make proto-sync" báo đỏ khi lệch).
+// Package có chữ "lab" vì schema chung với agent do Techlead giữ (ADR 0003).
+//
+// Ngoại lệ lint so với quy tắc STANDARD của buf (buf.yaml; 06.11 việc mở 9):
+// service AgentEnrollment không có hậu tố "Service".
+syntax = "proto3";
+
+package edr.lab.enroll.v1;
+
+// Thông tin máy và agent, do agent tự khai lúc đăng ký. Server chỉ dùng để
+// hiển thị và để nhận ra máy cài lại; không dùng để quyết định quyền, vì
+// agent khai gì cũng được.
+message HostInfo {
+  // GUID máy Windows (HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid).
+  // Dùng để nhận ra máy cài lại và đánh dấu agent cũ "đã thay thế" (04.3
+  // mục 9.2 bước 4). Thiếu thì máy cài lại hiện thành hai máy trên console.
+  string machine_guid = 1;
+  // Tên máy lúc đăng ký, để Admin nhận ra máy trên console. Có thể trùng
+  // giữa các máy nên không phải định danh.
+  string hostname = 2;
+  // Tên và phiên bản hệ điều hành, ví dụ "Windows 10 Pro 22H2 19045.4170".
+  // Để hiển thị và lọc máy theo hệ điều hành.
+  string os_version = 3;
+  // Phiên bản EDR Agent đang cài, dạng semver "1.0.0". Thiếu thì console
+  // không biết máy nào cần nâng cấp cho tới khi agent gửi Hello.
+  string agent_version = 4;
+}
+
+// Yêu cầu đăng ký, agent gửi một lần lúc cài (và gửi lại nguyên văn khi
+// chưa nhận được kết quả).
+message EnrollRequest {
+  // Token đăng ký nguyên văn ("edrenr_…") Admin đưa vào bộ cài. Server chỉ
+  // so hash. Thiếu hoặc sai thì không đăng ký được (TOKEN_INVALID).
+  string token = 1;
+  // CSR PKCS#10 dạng DER, khoá ECDSA P-384, ký bằng khoá riêng của agent.
+  // Chữ ký chứng minh agent giữ khoá riêng; sai thì INVALID_CSR.
+  bytes csr_der = 2;
+  // UUID agent sinh một lần lúc cài. Khoá chống trùng khi gọi lại: thiếu
+  // thì một lần gửi lại do mất mạng sẽ tạo agent thứ hai và mất thêm lượt.
+  string install_id = 3;
+  // Thông tin máy để hiển thị và nhận ra máy cài lại.
+  HostInfo host = 4;
+}
+
+// Kết quả đăng ký; 04.3 mục 9.2 gọi là EnrollResult.
+message EnrollResponse {
+  // UUID của agent, trùng với URI trong chứng chỉ. Agent ghi vào log và
+  // giao diện để Admin đối chiếu với console.
+  string agent_id = 1;
+  // Chứng chỉ agent dạng DER. Agent dùng cùng khoá riêng để mở mTLS; thiếu
+  // thì agent không mở được phiên nào.
+  bytes certificate_der = 2;
+  // Chuỗi CA dạng DER, từ CA trung gian (nếu có) tới CA gốc. Agent đã có CA
+  // gốc trong bộ cài; trường này để đổi CA về sau mà không cài lại.
+  repeated bytes ca_chain_der = 3;
+  // Bí mật để agent tự kiểm mã gỡ (04.3 mục 9.7 bước 6). Việc 1.3; Phase 0
+  // để trống, agent phải chấp nhận giá trị rỗng. Không ghi vào log.
+  bytes uninstall_secret = 4;
+  // Danh sách địa chỉ gateway để agent thử lần lượt (04.3 mục 10.1).
+  // Rỗng: agent dùng địa chỉ trong bộ cài.
+  repeated string gateway_addresses = 5;
+}
+
+// Lý do lỗi của Enroll. Server trả lỗi bằng gRPC status kèm
+// google.rpc.ErrorInfo{reason, domain: "enroll.edr"} theo Google AIP-193;
+// reason là tên giá trị bỏ tiền tố ENROLL_ERROR_REASON_ (ví dụ
+// "TOKEN_INVALID", đúng tên ở 04.3 mục 9.2). Agent rẽ nhánh theo reason,
+// không theo thông điệp chữ, vì thông điệp có thể đổi giữa các bản.
+enum EnrollErrorReason {
+  // Giá trị mặc định của proto3, không bao giờ được gửi.
+  ENROLL_ERROR_REASON_UNSPECIFIED = 0;
+  // Không có token nào khớp hash, hoặc token đã bị Admin thu hồi.
+  ENROLL_ERROR_REASON_TOKEN_INVALID = 1;
+  // Token quá hạn.
+  ENROLL_ERROR_REASON_TOKEN_EXPIRED = 2;
+  // Token đã dùng hết lượt.
+  ENROLL_ERROR_REASON_TOKEN_EXHAUSTED = 3;
+  // CSR không đọc được, chữ ký sai, hoặc khoá không phải ECDSA P-384.
+  ENROLL_ERROR_REASON_INVALID_CSR = 4;
+  // Kết nối mang chứng chỉ agent đã thu hồi.
+  ENROLL_ERROR_REASON_CERT_REVOKED = 5;
+  // Vượt giới hạn số lần theo IP.
+  ENROLL_ERROR_REASON_RATE_LIMITED = 6;
+  // Agent Management không trả lời hoặc lỗi tạm thời. Cùng nghĩa với
+  // SERVER_UNAVAILABLE của 06.1 (04.3 mục 10.2 ghi "06.1 cần thêm mã lỗi này").
+  ENROLL_ERROR_REASON_SERVER_UNAVAILABLE = 7;
+  // install_id đang thuộc một agent chưa kết thúc nhưng với khoá công khai
+  // khác (việc mở 1).
+  ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT = 8;
+}
+
+// Đăng ký agent. Gọi được từ kết nối TLS chưa có chứng chỉ agent (06.1).
+service AgentEnrollment {
+  // Đăng ký một agent. Lỗi theo bảng "Mã lỗi và hành vi của agent".
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+}

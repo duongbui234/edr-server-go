@@ -1,0 +1,77 @@
+// Package agentmanagementcontract giữ phần hợp đồng nội bộ Agent Gateway ↔
+// Agent Management (LLD 06.11) mà .proto không mô tả được: domain của lỗi
+// OpenSession và cách dựng lỗi kèm ErrorInfo; cách viết số sê-ri chứng chỉ
+// (serial_hex) trong OpenSessionRequest và RevokedCertificate. Agent
+// Management trả lỗi và lưu số sê-ri, Agent Gateway đọc lỗi và so số sê-ri;
+// hai container không import code của nhau (ADR 0001).
+package agentmanagementcontract
+
+import (
+	"math/big"
+	"regexp"
+
+	"google.golang.org/grpc/codes"
+
+	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+)
+
+// Domain là domain trong google.rpc.ErrorInfo của lỗi OpenSession (06.11,
+// comment của OpenSessionErrorReason).
+const Domain = "agentmanagement.edr"
+
+// serialHexPattern là dạng của SerialHex: hex thường, không số 0 đầu, tối đa
+// 40 ký tự = 20 byte, giới hạn của RFC 5280 (cùng CHECK của bảng
+// agent_certificate, 06.11 "Lưu trữ").
+var serialHexPattern = regexp.MustCompile(`^[1-9a-f][0-9a-f]{0,39}$`)
+
+// SerialHex viết số sê-ri chứng chỉ thành serial_hex: hex thường, không số 0
+// đầu (06.11, message RevokedCertificate). Agent Management lưu theo dạng
+// này lúc cấp chứng chỉ; Gateway tính lại từ chứng chỉ của kết nối để so với
+// danh sách thu hồi. Hai bên viết khác dạng thì so trượt và chứng chỉ đã thu
+// hồi vẫn vào được.
+//
+// Tham số:
+//   - serial: số sê-ri của chứng chỉ (x509.Certificate.SerialNumber).
+func SerialHex(serial *big.Int) string {
+	return serial.Text(16)
+}
+
+// ValidSerialHex báo s có đúng dạng SerialHex không, để kiểm số sê-ri người
+// vận hành gõ vào trước khi tra database.
+//
+// Tham số:
+//   - s: chuỗi cần kiểm.
+func ValidSerialHex(s string) bool {
+	return serialHexPattern.MatchString(s)
+}
+
+// OpenSessionError tạo lỗi OpenSession: gRPC status kèm ErrorInfo{reason, Domain}.
+//
+// Tham số:
+//   - code:   gRPC status code; 06.11 dùng PERMISSION_DENIED cho mọi lý do.
+//   - reason: giá trị OpenSessionErrorReason; Gateway đổi sang CloseReason cùng tên.
+//   - msg:    thông điệp cho log, không chứa bí mật.
+func OpenSessionError(code codes.Code, reason amv1.OpenSessionErrorReason, msg string) error {
+	return rpcerr.New(code, Domain, rpcerr.EnumReason(reason), msg)
+}
+
+// OpenSessionReason đọc lý do OpenSession trong lỗi Agent Management trả.
+//
+// Tham số:
+//   - err: lỗi của lời gọi OpenSession.
+//
+// Trả giá trị enum và true; false khi lỗi không mang reason nào của
+// OpenSessionErrorReason (lỗi hạ tầng).
+func OpenSessionReason(err error) (amv1.OpenSessionErrorReason, bool) {
+	reason := rpcerr.Reason(err)
+	for _, r := range []amv1.OpenSessionErrorReason{
+		amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_CERT_REVOKED,
+		amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED,
+	} {
+		if reason != "" && rpcerr.EnumReason(r) == reason {
+			return r, true
+		}
+	}
+	return amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNSPECIFIED, false
+}

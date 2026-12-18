@@ -1,0 +1,36 @@
+# Cấu hình buf cho mọi hợp đồng protobuf của EDR Server (ADR 0003).
+# Chạy qua Makefile: make proto-lint, make proto-breaking, make proto-generate.
+version: v2
+
+# Buf module duy nhất: thư mục proto/. Đội agent lấy tệp .proto từ đây để sinh
+# code C++; không có tuỳ chọn riêng của Go trong tệp (go_package do
+# buf.gen.yaml đặt).
+modules:
+  - path: proto
+
+lint:
+  # Bộ quy tắc chuẩn của buf: tên package khớp thư mục, enum có tiền tố,
+  # giá trị 0 là *_UNSPECIFIED, tên RPC và message theo quy ước.
+  use:
+    - STANDARD
+  # Ngoại lệ cho các hợp đồng phía agent (uplink, enroll): tên đã có trong
+  # LLD 06.1, 06.11 và tài liệu phía agent nên giữ (06.1 việc mở 8, 06.11
+  # việc mở 9). Mỗi hợp đồng mới tự thêm ngoại lệ của nó, kèm việc mở trong
+  # LLD tương ứng.
+  ignore_only:
+    # AgentSession (06.1) và AgentEnrollment (06.11 việc mở 9) không có hậu
+    # tố "Service".
+    SERVICE_SUFFIX:
+      - proto/edr/lab/uplink
+      - proto/edr/lab/enroll
+    # Connect dùng AgentFrame/GatewayFrame thay vì ConnectRequest/ConnectResponse.
+    RPC_REQUEST_STANDARD_NAME:
+      - proto/edr/lab/uplink
+    RPC_RESPONSE_STANDARD_NAME:
+      - proto/edr/lab/uplink
+
+breaking:
+  # FILE: chặt nhất. Báo đỏ cả khi đổi tên trường hay chuyển message sang tệp
+  # khác, vì code sinh (Go, C++) phụ thuộc cả tên lẫn vị trí, không chỉ số trường.
+  use:
+    - FILE

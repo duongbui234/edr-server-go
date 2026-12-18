@@ -1,0 +1,305 @@
+// Hợp đồng lab giữa EDR Agent (hoặc agent giả lập) và Agent Gateway: mở phiên,
+// gửi dữ liệu lên theo lô có số thứ tự, xác nhận, khai báo khoảng đã bỏ, đóng
+// phiên.
+//
+// Nguồn: LLD 06.1 (docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md),
+// mục "Protobuf tối thiểu cho lab". Tên, số trường, giá trị enum và dải
+// reserved giữ đúng 06.1; đổi ở đây thì đổi ở 06.1 và lab/mtls/uplink.proto
+// cùng lúc. Package có chữ "lab" vì schema chung với agent do Techlead giữ
+// (04.3 mục 12.3; ADR 0003).
+//
+// Quy tắc tiến hoá: không đổi số hay kiểu của trường đã có; bỏ trường thì
+// đánh dấu reserved. CI chạy "buf breaking" để chặn thay đổi phá tương thích.
+//
+// Ngoại lệ lint so với quy tắc STANDARD của buf (buf.yaml; 06.1 việc mở 8):
+// service AgentSession không có hậu tố "Service", và RPC Connect dùng
+// AgentFrame/GatewayFrame thay vì ConnectRequest/ConnectResponse, vì tên đã
+// có trong 06.1 và tài liệu phía agent.
+syntax = "proto3";
+
+package edr.lab.uplink.v1;
+
+// Luồng dữ liệu agent gửi lên. Mỗi luồng có dãy số thứ tự riêng và ứng với
+// một loại tin ở 04.3 mục 12.3; cùng với UplinkBatch.payload_version, luồng
+// quyết định kiểu của UplinkBatch.payload.
+enum Stream {
+  // Giá trị mặc định của proto3, không hợp lệ khi gửi.
+  STREAM_UNSPECIFIED = 0;
+  // Telemetry (TelemetryBatch). Lab v1 chỉ nhận luồng này.
+  STREAM_TELEMETRY = 1;
+  // Cảnh báo do agent sinh (AlertBatch); giữ chỗ.
+  STREAM_ALERT = 2;
+  // Kết quả quét (ScanResult); giữ chỗ.
+  STREAM_SCAN = 3;
+  // Trạng thái agent (Status); giữ chỗ.
+  STREAM_STATUS = 4;
+  // Kết quả lệnh (CommandResult); giữ chỗ.
+  STREAM_COMMAND_RESULT = 5;
+}
+
+// Mốc của một luồng: số thứ tự lớn nhất đã được xác nhận liền mạch.
+message Cursor {
+  // Luồng của mốc. Thiếu thì không biết mốc thuộc dãy số nào.
+  Stream stream = 1;
+  // Số thứ tự cuối đã xác nhận; 0 = chưa có bản ghi nào. Agent bỏ khỏi
+  // hàng đợi mọi bản ghi có số nhỏ hơn hoặc bằng mốc này.
+  int64 acked_seq = 2;
+}
+
+// Phiên bản agent đang áp cho một mục policy (tên mục theo LLD luồng 9.3).
+message PolicySectionVersion {
+  // Tên mục policy. Lab gửi danh sách rỗng.
+  string section = 1;
+  // Phiên bản mục đang áp; server so để biết cần đẩy policy mới không.
+  int64 version = 2;
+}
+
+// Frame đầu tiên agent gửi sau khi mở Connect. Thiếu hoặc sai khuôn dạng thì
+// Gateway đóng phiên bằng CLOSE_REASON_PROTOCOL_ERROR.
+message Hello {
+  // UUID agent sinh lúc cài. Phiên mới cùng install_id thay phiên cũ
+  // (CLOSE_REASON_REPLACED).
+  string install_id = 1;
+  // GUID máy Windows; dùng để nhận ra máy nhân bản
+  // (CLOSE_REASON_DUPLICATE_SESSION).
+  string machine_guid = 2;
+  // Phiên bản EDR Agent, dạng semver. Server dùng để biết bản nào cần nâng cấp.
+  string agent_version = 3;
+  // Số thứ tự lệnh cuối agent đã nhận; server gửi tiếp từ sau số này (LLD
+  // luồng 9.3).
+  int64 last_command_seq = 4;
+  // Phiên bản từng mục policy đang áp; server đẩy mục nào lệch.
+  repeated PolicySectionVersion policy_versions = 5;
+  // Phiên bản gói nội dung (chữ ký, luật) đang dùng.
+  string content_version = 6;
+  // Mốc agent thấy lần cuối cho từng luồng. Server đối chiếu với mốc của mình
+  // để phát hiện mốc server lùi (06.1 mục "Mở phiên và đối chiếu mốc").
+  repeated Cursor last_seen_ack = 7;
+  // Định danh hàng đợi của agent, đúng 16 byte. Đổi khi agent tạo lại hàng
+  // đợi; server thấy đổi thì biết dãy số bắt đầu lại.
+  bytes queue_epoch = 8;
+}
+
+// Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
+message HelloResult {
+  // Giờ server, để agent ước lượng độ lệch đồng hồ.
+  int64 server_time_unix_ms = 1;
+  // Chu kỳ agent gửi Heartbeat khi không có dữ liệu. Thiếu heartbeat quá lâu
+  // thì Gateway coi kết nối đã chết.
+  uint32 heartbeat_interval_seconds = 2;
+  // Mốc server đã nhận cho từng luồng; agent gửi tiếp từ mốc + 1.
+  repeated Cursor received = 3;
+}
+
+// Một lô bản ghi liên tiếp của một luồng.
+message UplinkBatch {
+  // Luồng của lô.
+  Stream stream = 1;
+  // Số thứ tự của bản ghi đầu, ≥ 1. Phần tử thứ i của payload là bản ghi
+  // first_seq + i.
+  int64 first_seq = 2;
+  // Số bản ghi trong lô, ≥ 1; phải bằng số phần tử của payload, nếu không
+  // Gateway từ chối bằng REJECT_CODE_INVALID_BATCH.
+  uint32 count = 3;
+  // Phiên bản kiểu của payload (ví dụ 1 = TelemetryBatchV1). Gateway từ chối
+  // phiên bản chưa hỗ trợ bằng REJECT_CODE_UNSUPPORTED_VERSION.
+  uint32 payload_version = 4;
+  // Payload protobuf đã tuần tự hoá, kiểu do stream và payload_version chọn.
+  // Lab giới hạn 256 KiB và 256 bản ghi mỗi lô.
+  bytes payload = 5;
+}
+
+// Lý do agent bỏ bản ghi trước khi gửi được.
+enum GapReason {
+  // Giá trị mặc định của proto3, không hợp lệ khi gửi.
+  GAP_REASON_UNSPECIFIED = 0;
+  // Hàng đợi tại máy đầy, agent bỏ bản ghi cũ nhất.
+  GAP_REASON_QUEUE_FULL = 1;
+}
+
+// Agent khai báo một khoảng số thứ tự đã bỏ, để server ghi khoảng mất thay vì
+// chờ mãi. Chỉ gửi khi khoảng bắt đầu đúng ở mốc + 1.
+message GapNotice {
+  // Luồng của khoảng.
+  Stream stream = 1;
+  // Số đầu của khoảng đã bỏ (= mốc + 1).
+  int64 first_seq = 2;
+  // Số cuối của khoảng đã bỏ; sau khi chấp nhận, mốc server nhảy tới đây.
+  int64 last_seq = 3;
+  // Số bản ghi đã bỏ, để console báo mức mất dữ liệu.
+  uint64 dropped_records = 4;
+  // Vì sao bỏ.
+  GapReason reason = 5;
+}
+
+// Xác nhận tới mốc này; agent được xoá bản ghi khỏi hàng đợi. Theo thiết kế,
+// Gateway chỉ gửi sau khi bus đã ghi bền lô (04.3 mục 11.2; kế hoạch việc
+// 2.1). Phase 0 chưa có bus: Gateway gửi khi nhận lô hợp lệ, nên Ack ở Phase 0
+// chưa bảo đảm dữ liệu đã ghi bền (kế hoạch, thay đổi 08/12/2026).
+message Ack {
+  // Mốc mới của luồng.
+  Cursor received = 1;
+}
+
+// Lý do Gateway từ chối một lô hoặc một GapNotice. Phiên vẫn mở.
+enum RejectCode {
+  // Giá trị mặc định của proto3, không bao giờ được gửi.
+  REJECT_CODE_UNSPECIFIED = 0;
+  // Lỗi tạm thời phía server; gửi lại sau retry_after_ms.
+  REJECT_CODE_RETRY_LATER = 1;
+  // Lô bắt đầu sau mốc + 1; gửi lại từ expected_seq.
+  REJECT_CODE_SEQ_GAP = 2;
+  // Cùng khoảng số nhưng nội dung khác bản đang giữ chỗ; dừng luồng để đối soát.
+  REJECT_CODE_SEQ_CONFLICT = 3;
+  // payload_version chưa được hỗ trợ.
+  REJECT_CODE_UNSUPPORTED_VERSION = 4;
+  // Lô sai cấu trúc, count không khớp hoặc vượt giới hạn.
+  REJECT_CODE_INVALID_BATCH = 5;
+  // GapNotice không bắt đầu ở mốc + 1 hoặc khoảng sai.
+  REJECT_CODE_INVALID_GAP = 6;
+}
+
+// Từ chối một lô hoặc một GapNotice.
+message Reject {
+  // Luồng của lô bị từ chối.
+  Stream stream = 1;
+  // first_seq của lô bị từ chối, để agent biết lô nào.
+  int64 first_seq = 2;
+  // Lý do; agent rẽ nhánh theo mã này.
+  RejectCode code = 3;
+  // Số server chờ tiếp theo (cho SEQ_GAP, INVALID_GAP).
+  int64 expected_seq = 4;
+  // Thời gian chờ tối thiểu trước khi gửi lại (cho RETRY_LATER); 0 = không chờ.
+  uint32 retry_after_ms = 5;
+}
+
+// Lý do Gateway đóng phiên.
+enum CloseReason {
+  // Giá trị mặc định của proto3, không bao giờ được gửi.
+  CLOSE_REASON_UNSPECIFIED = 0;
+  // Phiên mới cùng install_id đã thay phiên này; không nối lại từ phiên này.
+  CLOSE_REASON_REPLACED = 1;
+  // Máy khác dùng cùng chứng chỉ (máy nhân bản); server tạo cảnh báo.
+  CLOSE_REASON_DUPLICATE_SESSION = 2;
+  // Chứng chỉ đã bị thu hồi; xử lý như lệnh huỷ đăng ký.
+  CLOSE_REASON_CERT_REVOKED = 3;
+  // Agent đã bị huỷ đăng ký.
+  CLOSE_REASON_UNENROLLED = 4;
+  // Server tạm không phục vụ được; nối lại sau retry_after_ms.
+  CLOSE_REASON_SERVER_UNAVAILABLE = 5;
+  // Gateway dừng có kế hoạch; nối lại gateway khác hoặc chờ.
+  CLOSE_REASON_SERVER_SHUTDOWN = 6;
+  // Agent vi phạm giao thức (frame đầu không phải Hello, frame quá lớn…).
+  CLOSE_REASON_PROTOCOL_ERROR = 7;
+}
+
+// Frame cuối Gateway gửi trước khi đóng stream.
+message SessionClosed {
+  // Vì sao đóng; agent quyết định có nối lại không theo lý do này.
+  CloseReason reason = 1;
+  // Thời gian chờ tối thiểu trước khi nối lại; 0 = không chờ.
+  uint32 retry_after_ms = 2;
+}
+
+// Agent gửi khi không có dữ liệu, để giữ kết nối và báo còn sống.
+message Heartbeat {}
+
+// Frame từ agent lên Gateway trong Connect.
+message AgentFrame {
+  // Đúng một loại tin mỗi frame.
+  oneof body {
+    // Frame đầu tiên của phiên.
+    Hello hello = 1;
+    // Lô dữ liệu.
+    UplinkBatch batch = 2;
+    // Báo còn sống.
+    Heartbeat heartbeat = 3;
+    // Khai báo khoảng đã bỏ.
+    GapNotice gap_notice = 4;
+  }
+  // 10–19: dành cho LLD luồng 9.3, để agent báo đã nhận policy, lệnh được đẩy xuống.
+  reserved 10 to 19;
+}
+
+// Frame từ Gateway xuống agent trong Connect.
+message GatewayFrame {
+  // Đúng một loại tin mỗi frame.
+  oneof body {
+    // Trả lời Hello.
+    HelloResult hello_result = 1;
+    // Xác nhận tới mốc (xem Ack về mức bảo đảm ở Phase 0).
+    Ack ack = 2;
+    // Từ chối một lô hoặc GapNotice.
+    Reject reject = 3;
+    // Đóng phiên.
+    SessionClosed session_closed = 4;
+  }
+  // 10–19: chiều xuống, dành cho LLD luồng 9.3, 9.5 và 9.7
+  // (PolicyUpdate, Command, PackageNotice, thông báo thu hồi).
+  reserved 10 to 19;
+}
+
+// Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
+// cho đăng ký, phiên và tải gói").
+service AgentSession {
+  // Stream hai chiều: agent gửi Hello rồi các lô; Gateway trả HelloResult,
+  // Ack, Reject, và SessionClosed khi đóng. agent_id lấy từ chứng chỉ, không
+  // từ nội dung frame.
+  rpc Connect(stream AgentFrame) returns (stream GatewayFrame);
+}
+
+// Payload của STREAM_TELEMETRY, payload_version = 1.
+message TelemetryBatchV1 {
+  // Các sự kiện theo thứ tự số; phần tử thứ i là bản ghi first_seq + i.
+  repeated TelemetryItemV1 events = 1;
+}
+
+// Một bản ghi telemetry.
+message TelemetryItemV1 {
+  // Thời điểm sự kiện xảy ra trên máy (đồng hồ của máy).
+  int64 event_time_unix_ms = 1;
+
+  // Nội dung theo loại sự kiện; số 2–9 chưa dùng.
+  oneof body {
+    // Đăng nhập, đăng xuất Windows.
+    AuthenticationV1 authentication = 10;
+  }
+}
+
+// Sự kiện đăng nhập, đăng xuất (OCSF Authentication; 06.4).
+message AuthenticationV1 {
+  // Thao tác.
+  enum Operation {
+    // Giá trị mặc định của proto3, không hợp lệ khi gửi.
+    OPERATION_UNSPECIFIED = 0;
+    // Đăng nhập.
+    OPERATION_LOGON = 1;
+    // Đăng xuất.
+    OPERATION_LOGOFF = 2;
+  }
+
+  // Kết quả.
+  enum Outcome {
+    // Giá trị mặc định của proto3, không hợp lệ khi gửi.
+    OUTCOME_UNSPECIFIED = 0;
+    // Thành công.
+    OUTCOME_SUCCESS = 1;
+    // Thất bại (sai mật khẩu, tài khoản khoá…).
+    OUTCOME_FAILURE = 2;
+  }
+
+  // Đăng nhập hay đăng xuất.
+  Operation operation = 1;
+  // Thành công hay thất bại; luật dò mật khẩu đếm các lần thất bại.
+  Outcome outcome = 2;
+  // Tên tài khoản, dạng "DOMAIN\user".
+  string account = 3;
+  // SID của tài khoản; ổn định khi tài khoản đổi tên.
+  string sid = 4;
+  // IP nguồn với đăng nhập qua mạng; rỗng với đăng nhập tại máy.
+  string source_ip = 5;
+  // Mã sự kiện Windows gốc (ví dụ 4624, 4625, 4634).
+  uint32 windows_event_id = 6;
+  // Kiểu đăng nhập Windows (ví dụ "2" tại máy, "3" qua mạng, "10" RDP).
+  string logon_type = 7;
+}

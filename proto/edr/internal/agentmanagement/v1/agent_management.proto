@@ -1,0 +1,106 @@
+// Hợp đồng nội bộ giữa Agent Gateway và Agent Management. Không phát cho đội
+// agent; có lint và "buf breaking" vì ở bản 1.0 hai service có thể chạy lệch
+// phiên bản.
+//
+// Nguồn: LLD 06.11, mục "Protobuf: Agent Gateway ↔ Agent Management". Đổi ở
+// đây thì đổi ở 06.11 cùng lúc ("make proto-sync" báo đỏ khi lệch).
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "edr/lab/enroll/v1/enroll.proto";
+
+// Yêu cầu Enroll Gateway chuyển cho Agent Management. Bọc yêu cầu của agent
+// để thêm thông tin chỉ Gateway biết.
+message EnrollRequest {
+  // Yêu cầu nguyên văn của agent; Gateway không sửa, để Agent Management
+  // kiểm đúng thứ agent đã gửi.
+  edr.lab.enroll.v1.EnrollRequest request = 1;
+  // IP của agent mà Gateway thấy (IP thật qua PROXY protocol khi có bộ
+  // chia tải). Ghi kiểm toán; không dùng để quyết định quyền. Thiếu thì
+  // kiểm toán không truy được đăng ký lạ đến từ đâu.
+  string peer_ip = 2;
+}
+
+// Kết quả Agent Management trả cho Gateway.
+message EnrollResponse {
+  // Kết quả Gateway trả nguyên văn cho agent.
+  edr.lab.enroll.v1.EnrollResponse response = 1;
+}
+
+// Yêu cầu lấy các chứng chỉ bị thu hồi kể từ một mốc.
+message ListRevokedCertificatesRequest {
+  // Trả các chứng chỉ có revocation_seq > after_seq. 0 = nạp lại toàn bộ.
+  // Gateway giữ mốc này để mỗi lần chỉ lấy phần mới.
+  int64 after_seq = 1;
+  // Số dòng tối đa mỗi trang; 0 = mặc định của server (1000). Giới hạn để
+  // một lần nạp toàn bộ không thành một tin nhắn quá lớn.
+  int32 page_size = 2;
+}
+
+// Một chứng chỉ đã thu hồi.
+message RevokedCertificate {
+  // Số sê-ri, hex thường không có số 0 đầu (dạng của big.Int.Text(16)).
+  // Gateway so với số sê-ri của chứng chỉ kết nối; sai dạng thì so trượt
+  // và chứng chỉ đã thu hồi vẫn vào được.
+  string serial_hex = 1;
+  // Thứ tự thu hồi, tăng dần trên toàn hệ thống; Gateway dùng làm mốc.
+  int64 revocation_seq = 2;
+}
+
+// Một trang danh sách thu hồi.
+message ListRevokedCertificatesResponse {
+  // Các chứng chỉ trong trang, tăng dần theo revocation_seq.
+  repeated RevokedCertificate certificates = 1;
+  // revocation_seq lớn nhất trong trang này; gọi tiếp với after_seq = giá trị này.
+  int64 last_seq = 2;
+  // true nếu còn dòng chưa trả; Gateway gọi tiếp tới khi false.
+  bool has_more = 3;
+}
+
+// Yêu cầu mở phiên, Gateway gửi khi agent có chứng chỉ gửi Hello.
+message OpenSessionRequest {
+  // agent_id lấy từ URI trong chứng chỉ đã xác thực, không từ nội dung agent
+  // gửi lên, để agent không mạo danh được agent khác.
+  string agent_id = 1;
+  // Số sê-ri chứng chỉ của kết nối (hex, như RevokedCertificate.serial_hex).
+  // Agent Management kiểm lại thu hồi, phòng Gateway chưa nạp kịp danh sách.
+  string certificate_serial_hex = 2;
+  // ID của bản Gateway giữ phiên (tên pod hoặc container), để phiên mới thay
+  // phiên cũ đang ở bản Gateway khác (06.1).
+  string gateway_instance_id = 3;
+}
+
+// Kết quả mở phiên.
+message OpenSessionResponse {
+  // ID phiên; phiên mới làm ID cũ mất hiệu lực (06.1).
+  string session_id = 1;
+  // Nhóm hiện tại của agent; Gateway gắn vào envelope (06.4). Thiếu thì
+  // sự kiện không lọc được theo nhóm.
+  string group_id = 2;
+}
+
+// Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:
+// "agentmanagement.edr"}. Gateway đổi sang SessionClosed cùng tên của 06.1.
+enum OpenSessionErrorReason {
+  // Giá trị mặc định của proto3, không bao giờ được gửi.
+  OPEN_SESSION_ERROR_REASON_UNSPECIFIED = 0;
+  // Chứng chỉ của kết nối đã bị thu hồi.
+  OPEN_SESSION_ERROR_REASON_CERT_REVOKED = 1;
+  // Agent đã ở trạng thái kết thúc (huỷ đăng ký, gỡ, bị thay thế) mà chứng
+  // chỉ chưa kịp vào danh sách thu hồi.
+  OPEN_SESSION_ERROR_REASON_UNENROLLED = 2;
+}
+
+// Agent Management phục vụ Gateway. Chỉ Gateway gọi, qua mạng nội bộ.
+service AgentManagementService {
+  // Chuyển Enroll của agent. Lỗi trả như AgentEnrollment.Enroll; Gateway
+  // chuyển nguyên status cho agent.
+  rpc Enroll(EnrollRequest) returns (EnrollResponse);
+  // Lấy danh sách thu hồi theo trang, từ mốc after_seq.
+  rpc ListRevokedCertificates(ListRevokedCertificatesRequest) returns (ListRevokedCertificatesResponse);
+  // Mở phiên cho agent đã xác thực. Lỗi: PERMISSION_DENIED kèm
+  // OpenSessionErrorReason. Phần mốc, policy và lệnh trả kèm do 06.1 và LLD
+  // luồng 9.3 bổ sung.
+  rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
+}

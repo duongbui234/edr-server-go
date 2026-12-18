@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Kiểm hợp đồng protobuf trong repo còn khớp bản thiết kế trong LLD:
+#   - proto/edr/lab/uplink/v1/uplink.proto         ↔ 06.1, mục "Protobuf tối thiểu cho lab"
+#   - proto/edr/lab/enroll/v1/enroll.proto         ↔ 06.11, mục "Protobuf: agent ↔ Agent Gateway"
+#   - proto/edr/internal/agentmanagement/v1/agent_management.proto
+#                                                  ↔ 06.11, mục "Protobuf: Agent Gateway ↔ Agent Management"
+# và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
+#
+# "Khớp" = cùng message, trường, số trường, kiểu, enum và dải reserved; comment
+# được phép khác. Dùng "buf breaking" loại PACKAGE theo cả hai chiều: chiều
+# này bắt phần bị xoá hay đổi, chiều ngược lại bắt phần được thêm.
+# Thoát 0 nếu khớp; khác 0 và in chỗ lệch nếu không.
+#
+# Tham số qua biến môi trường:
+#   BUF  lệnh chạy buf. Makefile truyền vào; mặc định
+#        "go tool -modfile=tools/go.mod buf".
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+# go tool cần chạy trong module của repo để tìm tools/go.mod.
+cd "$root"
+read -r -a buf <<< "${BUF:-go tool -modfile=tools/go.mod buf}"
+
+work="$(mktemp -d)"
+trap 'rm -r "$work"' EXIT
+
+# extract_block in khối ```proto đầu tiên trong mục có tiêu đề $2 của tệp $1.
+# Gặp tiêu đề kế tiếp (## hoặc ###) mà chưa thấy khối thì dừng, để không lấy
+# nhầm khối proto của mục sau khi mục này mất khối. Không thấy khối thì lỗi.
+extract_block() {
+  local file="$1" heading="$2" out
+  out="$(awk -v heading="$heading" '
+    $0 == heading { in_section = 1; next }
+    in_section && !in_block && /^##/ { exit }
+    in_section && /^```proto/ { in_block = 1; next }
+    in_block && /^```/ { exit }
+    in_block { print }
+  ' "$file")"
+  if [[ -z "$out" ]]; then
+    echo "proto-sync: không tìm thấy khối proto trong mục \"$heading\" của $file" >&2
+    return 1
+  fi
+  printf '%s\n' "$out"
+}
+
+lld="$root/docs/06-thiet-ke-chi-tiet"
+# doc: cây proto dựng lại từ các LLD, cùng đường dẫn với proto/ để import khớp.
+mkdir -p "$work/doc/edr/lab/uplink/v1" "$work/doc/edr/lab/enroll/v1" "$work/doc/edr/internal/agentmanagement/v1"
+extract_block "$lld/01-giao-tiep-agent-server.md" "### Protobuf tối thiểu cho lab" \
+  > "$work/doc/edr/lab/uplink/v1/uplink.proto"
+extract_block "$lld/11-dang-ky-agent.md" "### Protobuf: agent ↔ Agent Gateway" \
+  > "$work/doc/edr/lab/enroll/v1/enroll.proto"
+extract_block "$lld/11-dang-ky-agent.md" "### Protobuf: Agent Gateway ↔ Agent Management" \
+  > "$work/doc/edr/internal/agentmanagement/v1/agent_management.proto"
+# repo: bản dùng để sinh code. Chép ra ngoài vì thư mục proto/ thuộc workspace
+# ở gốc repo, buf không nhận nó làm input riêng.
+cp -R "$root/proto" "$work/repo"
+# lab: bản chép cho lab/mtls; chỉ có uplink nên so với một mình 06.1 uplink.
+mkdir "$work/lab" "$work/doc-uplink"
+cp "$root/lab/mtls/uplink.proto" "$work/lab/uplink.proto"
+cp "$work/doc/edr/lab/uplink/v1/uplink.proto" "$work/doc-uplink/uplink.proto"
+
+config='{"version":"v2","breaking":{"use":["PACKAGE"]}}'
+status=0
+# Mỗi cặp "a:b" = chạy buf breaking cho bản a so với bản b. Mỗi cặp bản chạy
+# cả hai chiều: chiều a:b bắt phần b có mà a mất hoặc đổi; chiều b:a bắt phần
+# a thêm mà b không có. Bản trong LLD (doc) là gốc.
+for pair in repo:doc doc:repo lab:doc-uplink doc-uplink:lab; do
+  # ${pair%%:*} = phần trước dấu ":", ${pair#*:} = phần sau.
+  a="${pair%%:*}" b="${pair#*:}"
+  if ! "${buf[@]}" breaking "$work/$a" --against "$work/$b" --config "$config"; then
+    echo "proto-sync: bản $a lệch so với bản $b (doc = LLD 06.1 và 06.11)" >&2
+    status=1
+  fi
+done
+[[ $status -eq 0 ]] && echo "proto-sync: proto của repo khớp LLD 06.1, 06.11; lab/mtls khớp 06.1"
+exit $status
