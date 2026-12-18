@@ -1,0 +1,222 @@
+package agentsim
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"time"
+
+	"github.com/pressly/goose/v3"
+	_ "modernc.org/sqlite" // đăng ký driver "sqlite" (Go thuần, không cần cgo)
+)
+
+// migrationFiles nhúng schema SQLite của agent giả lập vào binary.
+//
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+// State là tệp trạng thái của một máy giả lập: định danh, hàng đợi bản ghi
+// và mốc đã nhận Ack. Giữ qua các lần chạy, kể cả khi tiến trình bị giết,
+// như vùng dữ liệu của EDR Agent thật. Mỗi lần ghi (Enqueue, ghi mốc, lưu
+// định danh) là một giao dịch: bị giết giữa chừng thì hoặc đã ghi trọn hoặc
+// chưa ghi gì, nên không bao giờ có số thứ tự đã cấp mà mất bản ghi.
+type State struct {
+	db *sql.DB
+}
+
+// OpenState mở (tạo nếu chưa có) tệp trạng thái ở path và chạy migration.
+//
+// Tham số:
+//   - ctx:  huỷ thì bỏ giữa chừng.
+//   - path: đường dẫn tệp SQLite, một tệp cho mỗi máy giả lập.
+//
+// Trả State đã sẵn sàng; phía gọi gọi Close khi xong. Lỗi khi không mở,
+// không migrate được.
+func OpenState(ctx context.Context, path string) (*State, error) {
+	// Tham số _pragma của driver modernc:
+	//   journal_mode(WAL): ghi nhật ký trước, tiến trình chết giữa lần ghi
+	//     không làm hỏng tệp; giao dịch chưa commit bị bỏ khi mở lại. Nhật
+	//     ký nằm ở tệp path-wal, đi cùng tệp chính;
+	//   synchronous(FULL): mỗi commit đẩy xuống đĩa, mất điện không mất
+	//     chứng chỉ vừa nhận;
+	//   busy_timeout(5000): chờ tối đa 5 giây nếu tệp đang bị khoá.
+	q := url.Values{}
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "synchronous(FULL)")
+	q.Add("_pragma", "busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
+	if err != nil {
+		return nil, fmt.Errorf("mở trạng thái %s: %w", path, err)
+	}
+	// SQLite chỉ cho một bên ghi; một kết nối thì không có hai lần ghi tranh nhau.
+	db.SetMaxOpenConns(1)
+
+	migrations, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("đọc migration nhúng: %w", err)
+	}
+	p, err := goose.NewProvider(goose.DialectSQLite3, db, migrations)
+	if err == nil {
+		_, err = p.Up(ctx)
+	}
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migration trạng thái %s: %w", path, err)
+	}
+	return &State{db: db}, nil
+}
+
+// Close đóng tệp trạng thái.
+func (s *State) Close() error { return s.db.Close() }
+
+// stateFileSuffixes: tệp chính và hai tệp SQLite ghi cạnh nó ở chế độ WAL
+// (nhật ký ghi trước và chỉ mục chia sẻ). Ba tệp là một trạng thái: thiếu
+// tệp -wal thì mất các giao dịch đã commit mà chưa gộp vào tệp chính.
+var stateFileSuffixes = []string{"", "-wal", "-shm"}
+
+// RemoveState xoá trạng thái của máy giả lập ở path, như gỡ agent và xoá
+// vùng dữ liệu. Lần chạy sau là cài mới: cần token để Enroll lại, ra
+// agent_id và queue_epoch mới, số thứ tự bắt đầu lại từ 1. Phía gọi đóng
+// State trước.
+//
+// Tham số:
+//   - path: tệp trạng thái (EDR_AGENT_SIM_STATE_FILE).
+//
+// Trả lỗi khi một tệp có mà không xoá được; tệp không có thì bỏ qua.
+func RemoveState(path string) error {
+	for _, suffix := range stateFileSuffixes {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("xoá trạng thái: %w", err)
+		}
+	}
+	return nil
+}
+
+// VerifyState kiểm tệp trạng thái ở path còn nguyên vẹn (PRAGMA
+// integrity_check của SQLite, đọc cả nhật ký -wal), như người vận hành kiểm
+// vùng dữ liệu agent sau một lần mất điện hay bị giết. Không sửa tệp.
+//
+// Tham số:
+//   - ctx:  huỷ thì bỏ lần kiểm.
+//   - path: tệp trạng thái; phía gọi không giữ State nào đang ghi vào nó.
+//
+// Trả nil khi tệp nguyên vẹn; lỗi kèm kết quả kiểm khi tệp hỏng; lỗi khi
+// không mở, không đọc được tệp.
+func VerifyState(ctx context.Context, path string) error {
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		return fmt.Errorf("mở trạng thái %s: %w", path, err)
+	}
+	defer func() { _ = db.Close() }()
+	var result string
+	if err := db.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
+		return fmt.Errorf("kiểm trạng thái %s: %w", path, err)
+	}
+	// integrity_check trả đúng một dòng "ok" khi không thấy lỗi nào.
+	if result != "ok" {
+		return fmt.Errorf("trạng thái %s hỏng: %s", path, result)
+	}
+	return nil
+}
+
+// storedIdentity là dòng identity đọc từ tệp; các trường đăng ký rỗng khi
+// máy mới sinh khoá mà chưa Enroll xong.
+type storedIdentity struct {
+	installID   string
+	machineGUID string
+	privateKey  []byte // DER PKCS#8
+	agentID     string // rỗng nếu chưa đăng ký
+	certificate []byte // DER; nil nếu chưa đăng ký
+	revoked     bool   // đã nhận CERT_REVOKED (rememberRevocation)
+}
+
+// identity đổi dòng đã lưu thành Identity trả cho phía gọi.
+//
+// Tham số:
+//   - key: khoá riêng đã đọc từ privateKey (phía gọi đã kiểm là ECDSA).
+func (id storedIdentity) identity(key *ecdsa.PrivateKey) Identity {
+	return Identity{AgentID: id.agentID, InstallID: id.installID, CertificateDER: id.certificate, PrivateKey: key}
+}
+
+// loadIdentity đọc định danh đã lưu.
+//
+// Trả (dòng, true) khi đã có; (_, false) khi máy chưa "cài" lần nào. Lỗi
+// khi đọc tệp thất bại.
+func (s *State) loadIdentity(ctx context.Context) (storedIdentity, bool, error) {
+	var (
+		id          storedIdentity
+		agentID     sql.NullString
+		certificate []byte
+	)
+	err := s.db.QueryRowContext(ctx,
+		`SELECT install_id, machine_guid, private_key, agent_id, certificate, revoked_at IS NOT NULL FROM identity WHERE id = 1`).
+		Scan(&id.installID, &id.machineGUID, &id.privateKey, &agentID, &certificate, &id.revoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return storedIdentity{}, false, nil
+	}
+	if err != nil {
+		return storedIdentity{}, false, fmt.Errorf("đọc định danh: %w", err)
+	}
+	id.agentID = agentID.String
+	id.certificate = certificate
+	return id, true, nil
+}
+
+// saveInstall lưu install_id, GUID máy và khoá riêng lúc "cài", trước khi
+// gọi Enroll, để lần thử lại gửi đúng install_id và khoá cũ (06.11 bước 1).
+//
+// Tham số:
+//   - ctx: huỷ thì bỏ lần ghi.
+//   - id:  định danh vừa sinh ở bước "cài"; chỉ dùng installID, machineGUID,
+//     privateKey (agentID, certificate còn rỗng).
+//
+// Trả lỗi khi ghi thất bại, kể cả khi tệp đã có định danh (id = 1 trùng).
+func (s *State) saveInstall(ctx context.Context, id storedIdentity) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO identity (id, install_id, machine_guid, private_key) VALUES (1, ?, ?, ?)`,
+		id.installID, id.machineGUID, id.privateKey)
+	if err != nil {
+		return fmt.Errorf("lưu khoá: %w", err)
+	}
+	return nil
+}
+
+// saveEnrollment lưu agent_id và chứng chỉ nhận từ Enroll. Từ đây các lần
+// chạy sau dùng lại định danh, không Enroll nữa.
+//
+// Tham số:
+//   - ctx:         huỷ thì bỏ lần ghi.
+//   - agentID:     agent_id trong EnrollResponse.
+//   - certificate: chứng chỉ agent (DER) trong EnrollResponse, đã kiểm.
+//
+// Trả lỗi khi ghi thất bại.
+func (s *State) saveEnrollment(ctx context.Context, agentID string, certificate []byte) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE identity SET agent_id = ?, certificate = ?, enrolled_at = ? WHERE id = 1`,
+		agentID, certificate, time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		return fmt.Errorf("lưu chứng chỉ: %w", err)
+	}
+	return nil
+}
+
+// machineGUID đọc GUID máy đã lưu lúc "cài", gửi trong Hello.machine_guid.
+//
+// Tham số:
+//   - ctx: huỷ thì bỏ lần đọc.
+//
+// Trả GUID; lỗi khi máy chưa "cài" (chưa có dòng identity) hoặc đọc tệp lỗi.
+func (s *State) machineGUID(ctx context.Context) (string, error) {
+	var guid string
+	if err := s.db.QueryRowContext(ctx, `SELECT machine_guid FROM identity WHERE id = 1`).Scan(&guid); err != nil {
+		return "", fmt.Errorf("đọc machine_guid: %w", err)
+	}
+	return guid, nil
+}

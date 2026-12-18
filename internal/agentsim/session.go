@@ -1,0 +1,352 @@
+package agentsim
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/protobuf/encoding/protowire"
+
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
+)
+
+// Hằng số của phiên phía agent giả lập (agentVersion khai báo ở enroll.go,
+// dùng chung cho HostInfo và Hello).
+const (
+	// maxBatchRecords: số bản ghi tối đa mỗi lô. Nhỏ hơn giới hạn frame 4
+	// MiB của gRPC với bản ghi đăng nhập (vài trăm byte).
+	maxBatchRecords = 500
+)
+
+// SessionClosedError: Gateway đóng phiên bằng SessionClosed (06.1, "Lỗi và
+// hành vi reconnect"). Phía gọi đọc Reason để biết nối lại hay dừng.
+type SessionClosedError struct {
+	// Reason: lý do Gateway gửi.
+	Reason uplinkv1.CloseReason
+	// RetryAfter: thời gian chờ tối thiểu trước khi nối lại; 0 khi không có.
+	RetryAfter time.Duration
+}
+
+// Error mô tả lỗi cho log.
+func (e *SessionClosedError) Error() string {
+	return fmt.Sprintf("cổng agent đóng phiên: %s (chờ %s)", e.Reason, e.RetryAfter)
+}
+
+// RejectError: Gateway trả Reject cho một lô (06.1). Phiên vẫn mở.
+type RejectError struct {
+	// Reject: frame Gateway gửi (mã, expected_seq, retry_after_ms).
+	Reject *uplinkv1.Reject
+}
+
+// Error mô tả lỗi cho log.
+func (e *RejectError) Error() string {
+	return fmt.Sprintf("cổng agent từ chối lô %s từ %d: %s (expected_seq=%d)",
+		e.Reject.GetStream(), e.Reject.GetFirstSeq(), e.Reject.GetCode(), e.Reject.GetExpectedSeq())
+}
+
+// Session là một phiên AgentSession/Connect đang mở.
+type Session struct {
+	// conn: kết nối mTLS tới Gateway; Close đóng nó.
+	conn *grpc.ClientConn
+	// stream: stream hai chiều của Connect.
+	stream uplinkv1.AgentSession_ConnectClient
+	// cancel: huỷ context của stream khi đóng phiên.
+	cancel context.CancelFunc
+	// st: trạng thái của máy giả lập, để bỏ bản ghi đã nhận Ack.
+	st *State
+	// sendMu: grpc-go không cho gọi Send song song trên một stream; vòng
+	// heartbeat và Send/Flush cùng gửi nên phải lấy khoá này.
+	sendMu sync.Mutex
+	// stopHeartbeat: đóng để dừng vòng heartbeat; heartbeatDone đóng khi
+	// vòng đã dừng hẳn, để Close không gọi CloseSend lúc vòng còn gửi.
+	stopHeartbeat chan struct{}
+	heartbeatDone chan struct{}
+	// closeOnce: Close gọi lần hai (ví dụ cả defer lẫn t.Cleanup) không đóng
+	// kênh stopHeartbeat lần hai (panic).
+	closeOnce sync.Once
+	// Hello: kết quả mở phiên (giờ server, chu kỳ heartbeat, mốc từng luồng).
+	Hello *uplinkv1.HelloResult
+}
+
+// OpenSession mở phiên mTLS bằng chứng chỉ của agent và gửi Hello (06.1),
+// rồi bỏ khỏi hàng đợi các bản ghi tới mốc HelloResult báo.
+//
+// Tham số:
+//   - ctx: sống suốt phiên; huỷ thì phiên đóng.
+//   - cfg: địa chỉ Gateway, CA tin cậy.
+//   - id:  định danh đã đăng ký (chứng chỉ, khoá, install_id).
+//   - st:  trạng thái của máy giả lập (queue_epoch, mốc, hàng đợi).
+//
+// Trả phiên đã nhận HelloResult; phía gọi gọi Close. Lỗi: *SessionClosedError
+// khi Gateway đóng phiên thay vì trả HelloResult; lỗi gRPC hoặc TLS khi
+// không kết nối được (chứng chỉ bị từ chối lúc bắt tay hiện ở đây).
+func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Session, error) {
+	if id.AgentID == "" {
+		return nil, errors.New("máy giả lập chưa đăng ký")
+	}
+	epoch, err := st.QueueEpoch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	acks, err := st.lastAcks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	machineGUID, err := st.machineGUID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := dialWithCertificate(cfg, id.TLSCertificate())
+	if err != nil {
+		return nil, err
+	}
+	streamCtx, cancel := context.WithCancel(ctx)
+	s := &Session{conn: conn, cancel: cancel, st: st}
+	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
+	if err == nil {
+		err = s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
+			InstallId:    id.InstallID,
+			MachineGuid:  machineGUID,
+			AgentVersion: agentVersion,
+			LastSeenAck:  acks,
+			QueueEpoch:   epoch,
+		}}})
+	}
+	var reply *uplinkv1.GatewayFrame
+	if err == nil {
+		reply, err = s.recv()
+	}
+	if err == nil {
+		if s.Hello = reply.GetHelloResult(); s.Hello == nil {
+			err = fmt.Errorf("cổng agent trả %T thay vì HelloResult", reply.GetBody())
+		}
+	}
+	for _, c := range s.Hello.GetReceived() {
+		if err != nil {
+			break
+		}
+		err = st.ack(ctx, c)
+	}
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.startHeartbeat(time.Duration(s.Hello.GetHeartbeatIntervalSeconds()) * time.Second)
+	return s, nil
+}
+
+// startHeartbeat chạy vòng gửi Heartbeat theo chu kỳ HelloResult báo (06.1),
+// để Gateway không đóng phiên mở lâu mà không có lô nào. Vòng dừng khi
+// Close được gọi hoặc lần gửi lỗi (phiên đã hỏng; lần Send/Flush sau báo lỗi).
+//
+// Tham số:
+//   - interval: chu kỳ trong HelloResult; 0 thì không chạy vòng (Gateway
+//     không đòi heartbeat).
+func (s *Session) startHeartbeat(interval time.Duration) {
+	s.stopHeartbeat = make(chan struct{})
+	s.heartbeatDone = make(chan struct{})
+	if interval <= 0 {
+		close(s.heartbeatDone)
+		return
+	}
+	go func() {
+		defer close(s.heartbeatDone)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-s.stopHeartbeat:
+				return
+			case <-ticker.C:
+				if err := s.Heartbeat(); err != nil {
+					return
+				}
+			}
+		}
+	}()
+}
+
+// send gửi một frame, giữ sendMu để không chạy song song với vòng heartbeat.
+//
+// Tham số:
+//   - f: frame gửi đi.
+//
+// Trả lỗi của stream.Send (io.EOF khi Gateway đã kết thúc stream).
+func (s *Session) send(f *uplinkv1.AgentFrame) error {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	return s.stream.Send(f)
+}
+
+// Send gửi một frame bất kỳ rồi chờ frame trả lời. Kịch bản thường dùng
+// Flush; test dùng Send để gửi lô sai mà Flush không bao giờ tạo.
+//
+// Tham số:
+//   - f: frame gửi đi.
+//
+// Trả frame Gateway trả lời; *SessionClosedError khi Gateway đóng phiên;
+// lỗi của stream.
+func (s *Session) Send(f *uplinkv1.AgentFrame) (*uplinkv1.GatewayFrame, error) {
+	// grpc-go: Send trả io.EOF khi server đã kết thúc stream; lý do thật
+	// (status hay SessionClosed) phải đọc bằng Recv.
+	if err := s.send(f); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("gửi frame: %w", err)
+	}
+	return s.recv()
+}
+
+// Heartbeat gửi một Heartbeat để Gateway biết agent còn sống (06.1). Vòng
+// của startHeartbeat gọi theo chu kỳ; test gọi tay khi cần. Gateway không
+// trả lời Heartbeat.
+//
+// Trả lỗi khi gửi thất bại.
+func (s *Session) Heartbeat() error {
+	return s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Heartbeat{Heartbeat: &uplinkv1.Heartbeat{}}})
+}
+
+// FlushResult đếm việc một lần Flush đã làm.
+type FlushResult struct {
+	// Batches: số lô đã gửi.
+	Batches int
+	// Acked: số bản ghi được Ack lần này (mốc mới − mốc cũ).
+	Acked int64
+	// AckedSeq: mốc telemetry sau lần Flush.
+	AckedSeq int64
+}
+
+// Flush gửi mọi bản ghi telemetry còn trong hàng đợi, mỗi lô tối đa
+// maxBatchRecords bản ghi, chờ Ack của từng lô rồi bỏ bản ghi đã nhận (06.1:
+// mỗi luồng tối đa một lô chưa Ack).
+//
+// Tham số:
+//   - ctx: huỷ thì dừng giữa chừng; bản ghi chưa Ack vẫn ở hàng đợi.
+//
+// Trả số lô và số bản ghi đã Ack. Lỗi: *RejectError khi Gateway từ chối
+// một lô (dừng ở lô đó); *SessionClosedError; lỗi của stream hay tệp trạng thái.
+func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
+	var res FlushResult
+	stream := uplinkv1.Stream_STREAM_TELEMETRY
+	for {
+		first, items, err := s.st.pending(ctx, stream, maxBatchRecords)
+		if err != nil || len(items) == 0 {
+			return res, err
+		}
+		reply, err := s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Batch{Batch: &uplinkv1.UplinkBatch{
+			Stream:         stream,
+			FirstSeq:       first,
+			Count:          uint32(len(items)), // #nosec G115 -- tối đa maxBatchRecords
+			PayloadVersion: uplinkcontract.TelemetryPayloadV1,
+			Payload:        telemetryPayload(items),
+		}}})
+		if err != nil {
+			return res, err
+		}
+		res.Batches++
+		if r := reply.GetReject(); r != nil {
+			return res, &RejectError{Reject: r}
+		}
+		ack := reply.GetAck()
+		if ack == nil || ack.GetReceived().GetStream() != stream {
+			return res, fmt.Errorf("cổng agent trả %T thay vì Ack của luồng telemetry", reply.GetBody())
+		}
+		acked := ack.GetReceived().GetAckedSeq()
+		// Ack lũy kế: số bản ghi mới nhận là phần mốc vượt qua đầu lô − 1.
+		res.Acked += max(0, acked-(first-1))
+		res.AckedSeq = acked
+		if err := s.st.ack(ctx, ack.GetReceived()); err != nil {
+			return res, err
+		}
+		if acked < first {
+			// Ack không tiến: gửi lại sẽ lặp mãi; dừng để người chạy xem.
+			return res, fmt.Errorf("mốc Ack %d không tiến qua lô từ %d", acked, first)
+		}
+	}
+}
+
+// Close dừng vòng heartbeat, đóng chiều gửi, chờ Gateway kết thúc stream rồi
+// đóng kết nối. Gọi nhiều lần cũng chỉ đóng một lần.
+func (s *Session) Close() {
+	s.closeOnce.Do(s.close)
+}
+
+// close là thân của Close, chạy đúng một lần.
+func (s *Session) close() {
+	if s.stopHeartbeat != nil {
+		close(s.stopHeartbeat)
+		<-s.heartbeatDone
+	}
+	if s.stream != nil {
+		_ = s.stream.CloseSend()
+		// Đọc tới EOF để Gateway kịp kết thúc handler trước khi kết nối đóng.
+		for {
+			if _, err := s.stream.Recv(); err != nil {
+				break
+			}
+		}
+	}
+	s.cancel()
+	_ = s.conn.Close()
+}
+
+// recv đọc một frame của Gateway.
+//
+// Trả frame; *SessionClosedError khi frame là SessionClosed; lỗi khi
+// Gateway kết thúc stream không gửi SessionClosed, hoặc lỗi của stream
+// (status gRPC, ví dụ DEADLINE_EXCEEDED khi Gateway đóng phiên im lặng).
+func (s *Session) recv() (*uplinkv1.GatewayFrame, error) {
+	f, err := s.stream.Recv()
+	if errors.Is(err, io.EOF) {
+		return nil, errors.New("cổng agent đóng stream mà không gửi SessionClosed")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if c := f.GetSessionClosed(); c != nil {
+		return nil, &SessionClosedError{Reason: c.GetReason(), RetryAfter: time.Duration(c.GetRetryAfterMs()) * time.Millisecond}
+	}
+	return f, nil
+}
+
+// telemetryPayload ghép các TelemetryItemV1 đã mã hoá thành một
+// TelemetryBatchV1 mà không giải mã lại: mỗi bản ghi là một phần tử của
+// trường 1 (events), byte giữ nguyên như lúc xếp hàng (06.1: agent giữ
+// nguyên byte của từng bản ghi tới khi có Ack).
+//
+// Tham số:
+//   - items: bản ghi lấy từ hàng đợi, theo thứ tự số.
+//
+// Trả byte của TelemetryBatchV1; không lỗi.
+func telemetryPayload(items [][]byte) []byte {
+	var out []byte
+	for _, item := range items {
+		// Trường 1, kiểu length-delimited: đúng cách protobuf mã hoá
+		// "repeated TelemetryItemV1 events = 1".
+		out = protowire.AppendTag(out, 1, protowire.BytesType)
+		out = protowire.AppendBytes(out, item)
+	}
+	return out
+}
+
+// dialWithCertificate tạo kết nối gRPC tới Gateway, trình chứng chỉ agent
+// lúc bắt tay (mTLS).
+//
+// Tham số:
+//   - cfg:  địa chỉ, tên và CA của Gateway.
+//   - cert: chứng chỉ và khoá của agent (Identity.TLSCertificate).
+//
+// Trả kết nối chưa mở (grpc.NewClient nối khi gọi RPC đầu); lỗi khi địa
+// chỉ hay tuỳ chọn sai. Chứng chỉ bị từ chối lúc bắt tay hiện ở RPC đầu.
+func dialWithCertificate(cfg Config, cert tls.Certificate) (*grpc.ClientConn, error) {
+	conn, err := grpc.NewClient(cfg.GatewayAddr, grpc.WithTransportCredentials(credentials.NewTLS(gatewayTLSConfig(cfg, &cert))))
+	if err != nil {
+		return nil, fmt.Errorf("tạo kết nối tới %s: %w", cfg.GatewayAddr, err)
+	}
+	return conn, nil
+}

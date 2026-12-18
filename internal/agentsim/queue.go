@@ -1,0 +1,192 @@
+package agentsim
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
+)
+
+// QueueEpoch trả queue_epoch của hàng đợi; lần đầu thì sinh và lưu.
+//
+// Tham số:
+//   - ctx: huỷ thì bỏ lần đọc, ghi.
+//
+// Trả 16 byte epoch. Lỗi khi đọc, ghi tệp hay nguồn ngẫu nhiên lỗi.
+func (s *State) QueueEpoch(ctx context.Context) ([]byte, error) {
+	var epoch []byte
+	err := s.db.QueryRowContext(ctx, `SELECT queue_epoch FROM queue WHERE id = 1`).Scan(&epoch)
+	if err == nil {
+		return epoch, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("đọc queue_epoch: %w", err)
+	}
+	epoch = make([]byte, uplinkcontract.QueueEpochBytes)
+	if _, err := rand.Read(epoch); err != nil {
+		return nil, fmt.Errorf("sinh queue_epoch: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO queue (id, queue_epoch) VALUES (1, ?)`, epoch); err != nil {
+		return nil, fmt.Errorf("lưu queue_epoch: %w", err)
+	}
+	return epoch, nil
+}
+
+// Enqueue cấp số thứ tự liền mạch cho các bản ghi rồi lưu vào hàng đợi của
+// luồng, trong một giao dịch (06.1: mỗi luồng một dãy bắt đầu từ 1).
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ giao dịch.
+//   - stream: luồng của bản ghi.
+//   - items:  bản ghi đã mã hoá (với telemetry: một TelemetryItemV1 mỗi phần tử).
+//
+// Trả số đầu và số cuối đã cấp; lỗi khi ghi tệp lỗi hoặc items rỗng.
+func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]byte) (first, last int64, err error) {
+	if len(items) == 0 {
+		return 0, 0, errors.New("không có bản ghi nào để xếp hàng")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, fmt.Errorf("mở giao dịch hàng đợi: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if last, err = lastSeq(ctx, tx, stream); err != nil {
+		return 0, 0, err
+	}
+	first = last + 1
+	for _, item := range items {
+		last++
+		if _, err := tx.ExecContext(ctx, `INSERT INTO queue_record (stream, seq, item) VALUES (?, ?, ?)`, int(stream), last, item); err != nil {
+			return 0, 0, fmt.Errorf("lưu bản ghi: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE stream_progress SET last_seq = ? WHERE stream = ?`, last, int(stream)); err != nil {
+		return 0, 0, fmt.Errorf("ghi số cuối: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, fmt.Errorf("commit hàng đợi: %w", err)
+	}
+	return first, last, nil
+}
+
+// pending đọc các bản ghi chưa nhận Ack của luồng, theo thứ tự số.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần đọc.
+//   - stream: luồng cần đọc.
+//   - limit:  số bản ghi tối đa (kích thước lô).
+//
+// Trả số của bản ghi đầu và các bản ghi; (0, nil) khi hàng đợi rỗng.
+func (s *State) pending(ctx context.Context, stream uplinkv1.Stream, limit int) (int64, [][]byte, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT seq, item FROM queue_record WHERE stream = ? ORDER BY seq LIMIT ?`, int(stream), limit)
+	if err != nil {
+		return 0, nil, fmt.Errorf("đọc hàng đợi: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var (
+		first int64
+		items [][]byte
+	)
+	for rows.Next() {
+		var (
+			seq  int64
+			item []byte
+		)
+		if err := rows.Scan(&seq, &item); err != nil {
+			return 0, nil, fmt.Errorf("đọc bản ghi: %w", err)
+		}
+		if first == 0 {
+			first = seq
+		}
+		// Bản ghi đã nhận Ack bị xoá theo dãy, nên số còn lại phải liền mạch.
+		if seq != first+int64(len(items)) {
+			return 0, nil, fmt.Errorf("hàng đợi luồng %s đứt dãy ở số %d", stream, seq)
+		}
+		items = append(items, item)
+	}
+	return first, items, rows.Err()
+}
+
+// ack ghi mốc server đã nhận và bỏ các bản ghi tới mốc khỏi hàng đợi (06.1:
+// Ack và HelloResult lũy kế theo từng luồng).
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ giao dịch.
+//   - cursor: luồng và mốc server trả. Mốc thấp hơn mốc đã lưu (Ack trễ) thì
+//     giữ mốc cũ; mốc vượt số đã cấp là lỗi của server, báo lỗi.
+//
+// Trả nil khi đã lưu; lỗi khi mốc vượt số đã cấp hoặc ghi tệp lỗi.
+func (s *State) ack(ctx context.Context, cursor *uplinkv1.Cursor) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mở giao dịch Ack: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	stream, acked := int(cursor.GetStream()), cursor.GetAckedSeq()
+	last, err := lastSeq(ctx, tx, cursor.GetStream())
+	if err != nil {
+		return err
+	}
+	if acked > last {
+		return fmt.Errorf("server báo mốc %d của luồng %s vượt số đã cấp %d", acked, cursor.GetStream(), last)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE stream_progress SET acked_seq = max(acked_seq, ?) WHERE stream = ?`, acked, stream); err != nil {
+		return fmt.Errorf("ghi mốc: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM queue_record WHERE stream = ? AND seq <= ?`, stream, acked); err != nil {
+		return fmt.Errorf("bỏ bản ghi đã nhận: %w", err)
+	}
+	return tx.Commit()
+}
+
+// lastSeq tạo dòng tiến độ của luồng nếu chưa có, rồi trả số đã cấp cho bản
+// ghi gần nhất. Enqueue và ack cùng cần bước này trong giao dịch của mình.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần đọc.
+//   - tx:     giao dịch của phía gọi.
+//   - stream: luồng cần đọc.
+//
+// Trả last_seq (0 với luồng chưa có bản ghi nào); lỗi khi đọc, ghi tệp lỗi.
+func lastSeq(ctx context.Context, tx *sql.Tx, stream uplinkv1.Stream) (int64, error) {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO stream_progress (stream) VALUES (?) ON CONFLICT DO NOTHING`, int(stream)); err != nil {
+		return 0, fmt.Errorf("tạo tiến độ luồng: %w", err)
+	}
+	var last int64
+	if err := tx.QueryRowContext(ctx, `SELECT last_seq FROM stream_progress WHERE stream = ?`, int(stream)).Scan(&last); err != nil {
+		return 0, fmt.Errorf("đọc số cuối: %w", err)
+	}
+	return last, nil
+}
+
+// lastAcks đọc mốc đã nhận của mọi luồng, gửi trong Hello.last_seen_ack.
+//
+// Tham số:
+//   - ctx: huỷ thì bỏ lần đọc.
+//
+// Trả mốc của các luồng đã có tiến độ (luồng chưa có coi như mốc 0); lỗi
+// khi đọc tệp lỗi.
+func (s *State) lastAcks(ctx context.Context) ([]*uplinkv1.Cursor, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT stream, acked_seq FROM stream_progress ORDER BY stream`)
+	if err != nil {
+		return nil, fmt.Errorf("đọc mốc: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []*uplinkv1.Cursor
+	for rows.Next() {
+		var (
+			stream int32
+			acked  int64
+		)
+		if err := rows.Scan(&stream, &acked); err != nil {
+			return nil, fmt.Errorf("đọc mốc: %w", err)
+		}
+		out = append(out, &uplinkv1.Cursor{Stream: uplinkv1.Stream(stream), AckedSeq: acked})
+	}
+	return out, rows.Err()
+}

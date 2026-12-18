@@ -1,0 +1,212 @@
+package agentsim
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/config"
+)
+
+// CLIConfig là cấu hình của lệnh edr-agent-sim, đọc từ biến môi trường như
+// mọi binary của repo. Token đọc từ biến môi trường, không từ tham số dòng
+// lệnh, để không lộ qua danh sách tiến trình (ps).
+type CLIConfig struct {
+	// GatewayAddr: địa chỉ cổng agent, ví dụ "agent-gateway:8443".
+	GatewayAddr string `env:"EDR_AGENT_SIM_GATEWAY_ADDR,required"`
+	// ServerName: tên kiểm trong chứng chỉ Gateway; rỗng thì lấy host của GatewayAddr.
+	ServerName string `env:"EDR_AGENT_SIM_SERVER_NAME"`
+	// CAFile: chứng chỉ CA nội bộ (PEM), tương ứng CA trong bộ cài agent.
+	CAFile string `env:"EDR_AGENT_SIM_CA_FILE,required"`
+	// StateFile: tệp SQLite trạng thái của máy giả lập (khoá, chứng chỉ,
+	// agent_id, queue_epoch, hàng đợi chưa Ack); giữ qua các lần chạy, kể cả
+	// khi tiến trình bị giết. SQLite ghi kèm hai tệp path-wal và path-shm cạnh
+	// nó. Xoá cả ba (RemoveState) là cài mới: cần token để Enroll lại, ra
+	// agent_id và queue_epoch mới, số thứ tự bắt đầu lại từ 1; agent cũ vẫn
+	// còn ở server.
+	StateFile string `env:"EDR_AGENT_SIM_STATE_FILE,required"`
+	// EnrollToken: token đăng ký; chỉ cần ở lần chạy đầu.
+	EnrollToken string `env:"EDR_AGENT_SIM_ENROLL_TOKEN"`
+	// Hostname: tên máy giả lập gửi trong HostInfo. Mặc định là tên máy của
+	// kịch bản KT-05 (spec Phase 0).
+	Hostname string `env:"EDR_AGENT_SIM_HOSTNAME" envDefault:"KT-05"`
+	// Seed: hạt giống sinh bản ghi của kịch bản KT-05; cùng seed cho cùng dữ
+	// liệu (spec Phase 0).
+	Seed uint64 `env:"EDR_AGENT_SIM_SEED" envDefault:"5"`
+	// PackageVersion, PackageFile: gói lệnh fetch-package tải. Mặc định là
+	// gói lab Compose mount vào Gateway (deploy/compose/packages).
+	PackageVersion string `env:"EDR_AGENT_SIM_PACKAGE_VERSION" envDefault:"0.0.0-lab"`
+	PackageFile    string `env:"EDR_AGENT_SIM_PACKAGE_FILE" envDefault:"edr-agent-lab.bin"`
+	// DownloadDir: thư mục lưu gói tải về, cạnh tệp trạng thái trong lab.
+	// Tệp đang tải dở nằm ở đây với đuôi .part, để lần chạy sau tải tiếp.
+	DownloadDir string `env:"EDR_AGENT_SIM_DOWNLOAD_DIR" envDefault:"/var/lib/edr-agent-sim/downloads"`
+}
+
+// Lệnh con của edr-agent-sim.
+const (
+	// cmdEnroll: đăng ký nếu chưa, in agent_id.
+	cmdEnroll = "enroll"
+	// cmdKT05: chạy kịch bản KT-05 tới khi nhận Ack.
+	cmdKT05 = "kt05"
+	// cmdFetchPackage: tải gói qua GET /pkg/…, tải tiếp nếu lần trước đứt.
+	cmdFetchPackage = "fetch-package"
+	// usage là cách dùng lệnh, in khi lệnh con sai.
+	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdFetchPackage
+)
+
+// cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
+type cliEnv struct {
+	// cfg: cấu hình đọc từ biến môi trường.
+	cfg CLIConfig
+	// sim: cấu hình nối Gateway dựng từ cfg (CA đã đọc).
+	sim Config
+	// st: trạng thái của máy giả lập (định danh, hàng đợi), Main đóng khi xong.
+	st *State
+	// stdout: nơi in một dòng kết quả.
+	stdout io.Writer
+}
+
+// commands ánh xạ tên lệnh con sang hàm chạy nó. Thêm lệnh con chỉ cần thêm
+// một dòng ở đây và ở usage.
+var commands = map[string]func(context.Context, cliEnv) error{
+	cmdEnroll:       runEnroll,
+	cmdKT05:         runKT05Command,
+	cmdFetchPackage: runFetchPackage,
+}
+
+// Main chạy lệnh edr-agent-sim. Lệnh con:
+//
+//	enroll   đăng ký nếu chưa đăng ký, rồi in agent_id. Chạy lại thì dùng
+//	         định danh đã lưu, không Enroll nữa.
+//	kt05     chạy kịch bản KT-05: đăng ký nếu chưa, xếp ba lần đăng nhập sai
+//	         vào hàng đợi, mở phiên, gửi mọi bản ghi chưa Ack (kể cả của lần
+//	         chạy trước bị tắt giữa chừng) và chờ Ack.
+//	fetch-package
+//	         đăng ký nếu chưa, tải gói EDR_AGENT_SIM_PACKAGE_VERSION /
+//	         EDR_AGENT_SIM_PACKAGE_FILE về EDR_AGENT_SIM_DOWNLOAD_DIR; lần
+//	         trước đứt thì tải tiếp.
+//
+// Tham số:
+//   - ctx:    huỷ khi nhận tín hiệu dừng.
+//   - args:   os.Args[1:].
+//   - stdout: nơi in kết quả, một dòng để script đọc được:
+//     "enrolled agent_id=…" hoặc "reused agent_id=…" (enroll);
+//     "kt05 agent_id=… batches=… acked=… acked_seq=…" (kt05);
+//     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package).
+//
+// Trả lỗi khi lệnh con sai; cấu hình sai, CA hay tệp trạng thái đọc không
+// được; Enroll thất bại; với kt05 khi phiên hay lô thất bại; với
+// fetch-package khi tên tệp gói không hợp lệ, không tạo được thư mục tải,
+// hay tải gói lỗi (xem DownloadPackage).
+func Main(ctx context.Context, args []string, stdout io.Writer) error {
+	if len(args) != 1 || commands[args[0]] == nil {
+		return errors.New(usage)
+	}
+	var cfg CLIConfig
+	if err := config.Load(&cfg); err != nil {
+		return err
+	}
+	caPEM, err := os.ReadFile(cfg.CAFile)
+	if err != nil {
+		return fmt.Errorf("đọc CA: %w", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		return fmt.Errorf("%s không có chứng chỉ PEM nào", cfg.CAFile)
+	}
+	st, err := OpenState(ctx, cfg.StateFile)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	return commands[args[0]](ctx, cliEnv{
+		cfg: cfg,
+		sim: Config{
+			GatewayAddr: cfg.GatewayAddr,
+			ServerName:  cfg.ServerName,
+			RootCAs:     roots,
+			Token:       cfg.EnrollToken,
+			Hostname:    cfg.Hostname,
+		},
+		st:     st,
+		stdout: stdout,
+	})
+}
+
+// runEnroll là lệnh con enroll: đăng ký nếu chưa, in agent_id.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng.
+//   - env: cấu hình, trạng thái và stdout do Main dựng.
+//
+// Trả lỗi khi Enroll thất bại hay in không được.
+func runEnroll(ctx context.Context, env cliEnv) error {
+	id, enrolled, err := EnsureEnrolled(ctx, env.sim, env.st)
+	if err != nil {
+		return err
+	}
+	verb := "reused"
+	if enrolled {
+		verb = "enrolled"
+	}
+	_, err = fmt.Fprintf(env.stdout, "%s agent_id=%s\n", verb, id.AgentID)
+	return err
+}
+
+// runKT05Command là lệnh con kt05: chạy kịch bản KT-05 tới Ack.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng.
+//   - env: cấu hình (seed), trạng thái và stdout do Main dựng.
+//
+// Trả lỗi khi Enroll, phiên hay lô thất bại (kèm số lô đã gửi), hay in
+// không được.
+func runKT05Command(ctx context.Context, env cliEnv) error {
+	report, err := RunKT05(ctx, env.sim, env.st, env.cfg.Seed)
+	if err != nil {
+		return fmt.Errorf("KT-05 (đã gửi %d lô, %d bản ghi nhận Ack): %w", report.Flush.Batches, report.Flush.Acked, err)
+	}
+	_, err = fmt.Fprintf(env.stdout, "kt05 agent_id=%s batches=%d acked=%d acked_seq=%d\n",
+		report.AgentID, report.Flush.Batches, report.Flush.Acked, report.Flush.AckedSeq)
+	return err
+}
+
+// runFetchPackage là lệnh con fetch-package: đăng ký nếu chưa, tải gói đã
+// cấu hình, tải tiếp nếu lần trước đứt.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng; phần đã tải giữ ở tệp .part.
+//   - env: cấu hình (gói, thư mục tải), trạng thái và stdout do Main dựng.
+//
+// Trả lỗi khi tên tệp gói không phải một tên tệp đơn, Enroll thất bại,
+// không tạo được thư mục tải, tải gói lỗi, hay in không được.
+func runFetchPackage(ctx context.Context, env cliEnv) error {
+	ref := packagecontract.Ref{Version: env.cfg.PackageVersion, File: env.cfg.PackageFile}
+	// Tên tệp gói cũng là tên tệp đích: phải là một tên đơn, không "..",
+	// không "/", để không ghi ra ngoài thư mục tải.
+	if !filepath.IsLocal(ref.File) || filepath.Base(ref.File) != ref.File {
+		return fmt.Errorf("EDR_AGENT_SIM_PACKAGE_FILE %q không phải một tên tệp", ref.File)
+	}
+	id, _, err := EnsureEnrolled(ctx, env.sim, env.st)
+	if err != nil {
+		return err
+	}
+	// 0o700: thư mục chứa gói chưa kiểm chữ ký, chỉ tiến trình agent được
+	// đọc ghi, như thư mục dữ liệu của agent thật (04.2).
+	if err := os.MkdirAll(env.cfg.DownloadDir, 0o700); err != nil {
+		return fmt.Errorf("tạo thư mục tải: %w", err)
+	}
+	res, err := DownloadPackage(ctx, env.sim, id, ref, filepath.Join(env.cfg.DownloadDir, ref.File))
+	if err != nil {
+		return rememberRevocation(ctx, env.st, err)
+	}
+	_, err = fmt.Fprintf(env.stdout, "package path=%s bytes=%d resumed_from=%d sha256=%s\n",
+		res.Path, res.Bytes, res.ResumedFrom, res.SHA256)
+	return err
+}
