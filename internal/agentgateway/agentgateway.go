@@ -1,0 +1,320 @@
+// Package agentgateway là service Agent Gateway (04.3 mục 8.1).
+//
+// Agent Gateway là cổng duy nhất agent gọi vào: kết thúc TLS, nhận Enroll từ
+// kết nối chưa có chứng chỉ và chuyển sang Agent Management, giữ phiên của
+// agent đã đăng ký, phục vụ tải gói (06.1, 06.11). Gateway không giữ khoá CA
+// và không kiểm token; danh sách chứng chỉ thu hồi lấy từ Agent Management
+// và giữ trong bộ nhớ. Ở Phase 0 Gateway có Enroll, phiên (Hello, lô, Ack),
+// tải gói và thu hồi chứng chỉ.
+package agentgateway
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
+	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+
+	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/config"
+	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+)
+
+// migrationFiles nhúng migration của Gateway (mốc đã nhận) vào binary.
+//
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+// Config là cấu hình của Agent Gateway: phần chung cộng biến riêng.
+type Config struct {
+	config.Base
+	// ListenAddr: địa chỉ cổng agent (TLS). Cổng duy nhất của lab được công bố ra máy chủ.
+	ListenAddr string `env:"EDR_AGENT_GATEWAY_LISTEN_ADDR" envDefault:":8443"`
+	// TLSCertFile, TLSKeyFile: chứng chỉ server và khoá của Gateway (PEM), do
+	// "edr-agent-management ca issue-gateway-cert" cấp. Bắt buộc.
+	TLSCertFile string `env:"EDR_AGENT_GATEWAY_TLS_CERT_FILE,required"`
+	TLSKeyFile  string `env:"EDR_AGENT_GATEWAY_TLS_KEY_FILE,required"`
+	// ClientCAFile: chứng chỉ CA nội bộ (PEM), để xác minh chứng chỉ agent.
+	// Chỉ chứng chỉ công khai; Gateway không giữ khoá CA. Bắt buộc.
+	ClientCAFile string `env:"EDR_AGENT_GATEWAY_CLIENT_CA_FILE,required"`
+	// AgentManagementAddr: địa chỉ gRPC nội bộ của Agent Management, ví dụ
+	// "agent-management:8080". Bắt buộc.
+	AgentManagementAddr string `env:"EDR_AGENT_GATEWAY_AGENT_MANAGEMENT_ADDR,required"`
+	// EnrollTimeout: hạn chờ Agent Management trả lời Enroll (06.11: 5 giây).
+	EnrollTimeout time.Duration `env:"EDR_AGENT_GATEWAY_ENROLL_TIMEOUT" envDefault:"5s"`
+	// DatabaseURL: chuỗi kết nối tới database edr_agent_gateway bằng role
+	// agent_gateway, giữ mốc đã nhận (spec Phase 0, "Dữ liệu"). Bắt buộc.
+	DatabaseURL string `env:"EDR_AGENT_GATEWAY_DATABASE_URL,required"`
+	// HeartbeatInterval: chu kỳ heartbeat báo cho agent trong HelloResult.
+	// Ngắn thì Gateway phát hiện agent mất sớm nhưng tốn băng thông của mọi
+	// máy; 30 giây là đề xuất lab (06.1 việc mở 10). Tối thiểu 1 giây, vì
+	// HelloResult ghi chu kỳ theo giây: ngắn hơn thì agent nhận 0.
+	HeartbeatInterval time.Duration `env:"EDR_AGENT_GATEWAY_HEARTBEAT_INTERVAL" envDefault:"30s"`
+	// OpenSessionTimeout: hạn chờ Agent Management trả lời OpenSession. Thiếu
+	// hạn thì agent treo ở bước mở phiên khi Agent Management treo; quá hạn
+	// thì agent nhận SessionClosed SERVER_UNAVAILABLE và nối lại sau.
+	OpenSessionTimeout time.Duration `env:"EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT" envDefault:"5s"`
+	// RevocationPollInterval: chu kỳ hỏi Agent Management phần mới của danh
+	// sách thu hồi. Đây là độ trễ tối đa từ lúc thu hồi tới lúc Gateway từ
+	// chối chứng chỉ, kể cả đóng phiên đang mở (06.11, "Danh sách thu hồi ở
+	// Gateway"; đề xuất lab 10 giây, việc mở 12).
+	RevocationPollInterval time.Duration `env:"EDR_AGENT_GATEWAY_REVOCATION_POLL_INTERVAL" envDefault:"10s"`
+	// RevocationReloadInterval: chu kỳ nạp lại toàn bộ danh sách thu hồi, bù
+	// dòng commit muộn mà lần hỏi phần mới bỏ qua (06.11 việc mở 3).
+	RevocationReloadInterval time.Duration `env:"EDR_AGENT_GATEWAY_REVOCATION_RELOAD_INTERVAL" envDefault:"5m"`
+	// RevocationMaxStaleness: tuổi tối đa của danh sách thu hồi tính từ lần
+	// làm mới thành công gần nhất. Quá tuổi (Agent Management không trả lời)
+	// thì /readyz trả 503, tải gói và Enroll mang chứng chỉ trả "thử lại sau",
+	// thay vì cho qua chứng chỉ có thể đã bị thu hồi. Phải lớn hơn chu kỳ hỏi.
+	RevocationMaxStaleness time.Duration `env:"EDR_AGENT_GATEWAY_REVOCATION_MAX_STALENESS" envDefault:"1m"`
+	// RevocationCallTimeout: hạn chờ mỗi lần gọi ListRevokedCertificates.
+	// Thiếu thì một lần Agent Management treo làm vòng làm mới dừng mãi.
+	RevocationCallTimeout time.Duration `env:"EDR_AGENT_GATEWAY_REVOCATION_CALL_TIMEOUT" envDefault:"5s"`
+	// PackageDir: thư mục gói cho GET /pkg/agent/{version}/{file}, xếp theo
+	// agent/<version>/<file>; trong lab là thư mục mount chỉ đọc. Bắt buộc:
+	// thiếu thì agent không tải được gói cài hay cập nhật (04.3 mục 9.5).
+	PackageDir string `env:"EDR_AGENT_GATEWAY_PACKAGE_DIR,required"`
+	// InstanceID: ID của bản Gateway này, gửi trong OpenSession. Rỗng thì
+	// lấy tên máy (trong Compose là ID container).
+	InstanceID string `env:"EDR_AGENT_GATEWAY_INSTANCE_ID"`
+}
+
+// Migrate chạy các migration nhúng của Gateway lên db. Run gọi lúc khởi
+// động; test integration gọi để dựng database thật.
+//
+// Tham số:
+//   - ctx: huỷ thì dừng giữa chừng.
+//   - db:  database edr_agent_gateway, role agent_gateway là chủ.
+//
+// Trả lỗi khi không đọc được migration nhúng hoặc một migration lỗi.
+func Migrate(ctx context.Context, db *sql.DB) error {
+	migrations, err := fs.Sub(migrationFiles, "migrations")
+	if err != nil {
+		return fmt.Errorf("đọc migration nhúng: %w", err)
+	}
+	return postgres.Migrate(ctx, db, migrations)
+}
+
+// Run là phần việc của service, chạy trong khung app.Run.
+//
+// Trình tự: đọc chứng chỉ và CA → mở PostgreSQL, chạy migration → mở kết
+// nối gRPC tới Agent Management → đăng ký kiểm tra "postgres" và
+// "agent-management" cho /readyz → mở cổng agent → báo sẵn sàng → chờ tín
+// hiệu dừng → đóng cổng agent (phiên đang mở nhận SERVER_SHUTDOWN, chờ
+// request đang chạy) → đóng kết nối nội bộ và database.
+//
+// Tham số:
+//   - ctx: huỷ khi service phải dừng.
+//   - rt:  logger, health, metric do khung chạy cấp.
+//   - cfg: cấu hình đã đọc.
+//
+// Trả lỗi khi chu kỳ heartbeat dưới 1 giây, chu kỳ làm mới danh sách thu
+// hồi sai, thư mục gói không mở được, chứng chỉ, CA đọc không được,
+// database hay migration lỗi, không mở được cổng, hoặc cổng dừng bất thường.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+	cert, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
+	if err != nil {
+		return fmt.Errorf("đọc chứng chỉ Gateway: %w", err)
+	}
+	caPEM, err := os.ReadFile(cfg.ClientCAFile)
+	if err != nil {
+		return fmt.Errorf("đọc chứng chỉ CA: %w", err)
+	}
+	clientCAs := x509.NewCertPool()
+	if !clientCAs.AppendCertsFromPEM(caPEM) {
+		return fmt.Errorf("%s không có chứng chỉ PEM nào", cfg.ClientCAFile)
+	}
+	// HelloResult ghi chu kỳ theo giây: dưới 1 giây thì agent nhận 0 trong
+	// khi Gateway vẫn đóng phiên theo chu kỳ thật, nên từ chối khởi động.
+	if cfg.HeartbeatInterval < time.Second {
+		return fmt.Errorf("EDR_AGENT_GATEWAY_HEARTBEAT_INTERVAL = %s, phải ít nhất 1s", cfg.HeartbeatInterval)
+	}
+	// Chu kỳ 0 hay âm làm time.NewTicker panic; nạp lại toàn bộ thưa hơn
+	// lần hỏi phần mới thì mới có nghĩa.
+	// tuổi tối đa không lớn hơn chu kỳ hỏi thì danh sách quá hạn ngay giữa
+	// hai lần hỏi bình thường, Gateway báo bận liên tục.
+	if cfg.RevocationPollInterval <= 0 || cfg.RevocationReloadInterval < cfg.RevocationPollInterval ||
+		cfg.RevocationMaxStaleness <= cfg.RevocationPollInterval || cfg.RevocationCallTimeout <= 0 {
+		return fmt.Errorf("EDR_AGENT_GATEWAY_REVOCATION_* sai: chu kỳ hỏi %s phải dương, không lớn hơn chu kỳ nạp lại %s và nhỏ hơn tuổi tối đa %s; hạn chờ %s phải dương",
+			cfg.RevocationPollInterval, cfg.RevocationReloadInterval, cfg.RevocationMaxStaleness, cfg.RevocationCallTimeout)
+	}
+	instanceID := cfg.InstanceID
+	if instanceID == "" {
+		if instanceID, err = os.Hostname(); err != nil {
+			return fmt.Errorf("lấy tên máy làm InstanceID: %w", err)
+		}
+	}
+
+	// os.Root giữ thư mục gói mở suốt đời service; mọi lần mở tệp gói đi
+	// qua nó nên không thoát ra ngoài thư mục (packageHandler). Thư mục không
+	// có thì dừng ngay, thay vì chạy rồi trả 404 cho mọi gói.
+	packages, err := os.OpenRoot(cfg.PackageDir)
+	if err != nil {
+		return fmt.Errorf("mở thư mục gói: %w", err)
+	}
+	defer func() { _ = packages.Close() }()
+
+	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			rt.Log.Warn("đóng PostgreSQL", "err", err)
+		}
+	}()
+	if err := Migrate(ctx, db); err != nil {
+		return err
+	}
+
+	// Kết nối nội bộ không mã hoá, trên mạng riêng của Compose (spec Phase 0;
+	// 04.3 mục 5: mTLS nội bộ khi chạy cụm). grpc.NewClient không kết nối
+	// ngay: Agent Management chưa lên thì Gateway vẫn khởi động, /readyz báo 503.
+	amConn, err := DialAgentManagement(cfg.AgentManagementAddr)
+	if err != nil {
+		return fmt.Errorf("tạo kết nối tới Agent Management: %w", err)
+	}
+	defer func() { _ = amConn.Close() }()
+	rt.Health.Add("postgres", db.PingContext)
+	rt.Health.Add("agent-management", agentManagementReady(amConn))
+
+	// Danh sách thu hồi: nạp toàn bộ ngay và làm mới định kỳ trong một
+	// goroutine. Chưa nạp được lần đầu, hoặc không làm mới được quá
+	// RevocationMaxStaleness, thì /readyz báo 503, và tải gói hay Enroll mang
+	// chứng chỉ trả "thử lại sau".
+	revocations := NewRevocationList(amConn, RevocationOptions{
+		PollInterval:   cfg.RevocationPollInterval,
+		ReloadInterval: cfg.RevocationReloadInterval,
+		MaxStaleness:   cfg.RevocationMaxStaleness,
+		CallTimeout:    cfg.RevocationCallTimeout,
+		Log:            rt.Log,
+	})
+	revocationsCtx, stopRevocations := context.WithCancel(ctx)
+	revocationsDone := make(chan struct{})
+	go func() {
+		defer close(revocationsDone)
+		revocations.Run(revocationsCtx)
+	}()
+	// Dừng vòng làm mới trước khi đóng kết nối tới Agent Management (defer
+	// chạy ngược thứ tự: hàm này chạy trước amConn.Close).
+	defer func() {
+		stopRevocations()
+		<-revocationsDone
+	}()
+	rt.Health.Add("revocation-list", revocations.Ready)
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("mở cổng agent %s: %w", cfg.ListenAddr, err)
+	}
+	srv := NewServer(Options{
+		ServerCertificate:  cert,
+		ClientCAs:          clientCAs,
+		AgentManagement:    amConn,
+		EnrollTimeout:      cfg.EnrollTimeout,
+		Database:           db,
+		HeartbeatInterval:  cfg.HeartbeatInterval,
+		OpenSessionTimeout: cfg.OpenSessionTimeout,
+		InstanceID:         instanceID,
+		Packages:           packages,
+		Revocations:        revocations,
+		Log:                rt.Log,
+	})
+	serveErr := make(chan error, 1)
+	// Chứng chỉ đã nằm trong srv.TLSConfig nên hai tên tệp để trống.
+	go func() { serveErr <- srv.ServeTLS(ln, "", "") }()
+
+	rt.Health.MarkReady()
+	rt.Log.Info("Agent Gateway sẵn sàng", "listen_addr", ln.Addr().String())
+
+	select {
+	case err := <-serveErr:
+		return fmt.Errorf("cổng agent dừng bất thường: %w", err)
+	case <-ctx.Done():
+	}
+	// Hạn riêng vì ctx đã bị huỷ; DrainTimeout chừa thời gian đóng kết nối
+	// nội bộ trong EDR_SHUTDOWN_TIMEOUT.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.DrainTimeout())
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("đóng cổng agent: %w", err)
+	}
+	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("cổng agent: %w", err)
+	}
+	return nil
+}
+
+// DialAgentManagement tạo kết nối gRPC nội bộ của Gateway tới Agent
+// Management (Run dùng; test integration dùng để nối giống hệt). Kết nối
+// không mã hoá, trên mạng riêng của Compose (spec Phase 0; 04.3 mục 5: mTLS
+// nội bộ khi chạy cụm). grpc.NewClient không nối ngay: Agent Management chưa
+// lên thì Gateway vẫn khởi động, /readyz báo 503.
+//
+// Tham số:
+//   - addr: địa chỉ gRPC nội bộ của Agent Management, "host:port".
+//
+// Trả kết nối; phía gọi Close khi dừng. Lỗi khi addr sai cú pháp.
+func DialAgentManagement(addr string) (*grpc.ClientConn, error) {
+	return grpc.NewClient(addr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithConnectParams(grpc.ConnectParams{
+			// Backoff nối lại khi mất Agent Management. Mặc định của gRPC
+			// tăng tới 120 s: Agent Management đã lên lại mà Gateway còn chờ
+			// tới 2 phút mới thử, trong lúc đó không agent nào Enroll hay mở
+			// phiên được. Một Gateway chỉ nối một Agent Management, nên thử
+			// dày hơn (tối đa khoảng 2 s một lần) không gây tải đáng kể.
+			Backoff: backoff.Config{
+				// BaseDelay: chờ trước lần thử lại đầu tiên.
+				BaseDelay: 500 * time.Millisecond,
+				// Multiplier: mỗi lần thất bại tiếp, khoảng chờ nhân lên.
+				Multiplier: 1.6,
+				// Jitter: lệch ngẫu nhiên ±20 %, để nhiều Gateway không thử
+				// cùng một lúc khi Agent Management vừa lên.
+				Jitter: 0.2,
+				// MaxDelay: trần khoảng chờ (trước jitter); quyết định Gateway
+				// phục vụ lại chậm nhất bao lâu sau khi Agent Management lên.
+				MaxDelay: 2 * time.Second,
+			},
+			// MinConnectTimeout: hạn cho một lần nối; Agent Management treo
+			// lúc bắt tay thì bỏ lần đó và thử lại theo backoff.
+			MinConnectTimeout: 5 * time.Second,
+		}),
+	)
+}
+
+// agentManagementReady tạo kiểm tra cho /readyz: gọi dịch vụ health chuẩn
+// grpc.health.v1 của Agent Management và đòi SERVING. Gateway không gọi
+// được Agent Management thì không Enroll, không mở phiên cho agent nào được,
+// nên chưa sẵn sàng.
+//
+// Tham số:
+//   - conn: kết nối gRPC nội bộ tới Agent Management.
+//
+// Trả hàm kiểm tra theo kiểu health.Checker.Add nhận.
+func agentManagementReady(conn grpc.ClientConnInterface) func(context.Context) error {
+	client := healthpb.NewHealthClient(conn)
+	return func(ctx context.Context) error {
+		resp, err := client.Check(ctx, &healthpb.HealthCheckRequest{})
+		if err != nil {
+			return err
+		}
+		if s := resp.GetStatus(); s != healthpb.HealthCheckResponse_SERVING {
+			return fmt.Errorf("health của Agent Management báo %s", s)
+		}
+		return nil
+	}
+}

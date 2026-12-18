@@ -1,0 +1,358 @@
+package agentgateway
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"database/sql"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
+
+	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+)
+
+// Giới hạn khuôn dạng Gateway kiểm trước khi chuyển Enroll (06.11, "Trình tự
+// Enroll" bước 3). Gateway không kiểm token có tồn tại không: việc đó của
+// Agent Management.
+const (
+	// maxCSRBytes: CSR P-384 thật khoảng 400 byte; 4 KiB chặn yêu cầu phình to
+	// làm tốn CPU của Agent Management mà không chặn nhầm agent thật.
+	maxCSRBytes = 4 << 10
+	// unavailableRetryAfter: thời gian chờ tối thiểu báo cho agent khi Agent
+	// Management không trả lời (RetryInfo của SERVER_UNAVAILABLE).
+	unavailableRetryAfter = 5 * time.Second
+	// unavailableRetryAfterMs: unavailableRetryAfter tính bằng mili giây, cho
+	// retry_after_ms của phiên (Reject RETRY_LATER, SessionClosed
+	// SERVER_UNAVAILABLE và SERVER_SHUTDOWN; 06.1).
+	unavailableRetryAfterMs = uint32(unavailableRetryAfter / time.Millisecond)
+)
+
+// Options là những gì cổng agent cần để chạy. Run điền từ cấu hình; test
+// integration điền trực tiếp.
+type Options struct {
+	// ServerCertificate: chứng chỉ và khoá của Gateway, do CA nội bộ cấp. Agent
+	// kiểm chứng chỉ này bằng CA trong bộ cài.
+	ServerCertificate tls.Certificate
+	// ClientCAs: CA nội bộ. Chứng chỉ agent nào không do CA này ký thì bị
+	// từ chối ngay lúc bắt tay.
+	ClientCAs *x509.CertPool
+	// AgentManagement: kết nối gRPC nội bộ tới Agent Management.
+	AgentManagement grpc.ClientConnInterface
+	// EnrollTimeout: hạn chờ Agent Management trả lời Enroll (06.11: 5 giây).
+	// Quá hạn thì agent nhận SERVER_UNAVAILABLE thay vì chờ mãi.
+	EnrollTimeout time.Duration
+	// Database: database của Gateway (edr_agent_gateway), đã chạy Migrate;
+	// giữ mốc đã nhận của từng agent (agent_receive_cursor).
+	Database *sql.DB
+	// HeartbeatInterval: chu kỳ heartbeat báo cho agent trong HelloResult,
+	// tối thiểu 1 giây (HelloResult ghi theo giây). Gateway đóng phiên khi
+	// missedHeartbeats chu kỳ không nhận frame nào.
+	HeartbeatInterval time.Duration
+	// OpenSessionTimeout: hạn chờ Agent Management trả lời OpenSession.
+	// Quá hạn thì agent nhận SessionClosed SERVER_UNAVAILABLE.
+	OpenSessionTimeout time.Duration
+	// InstanceID: ID của bản Gateway (tên máy hay container), gửi trong
+	// OpenSessionRequest để phiên mới thay được phiên ở bản Gateway khác (06.1).
+	InstanceID string
+	// Revocations: danh sách thu hồi trong bộ nhớ (NewRevocationList); phía
+	// gọi chạy Run của nó. Phiên, tải gói và Enroll mang chứng chỉ tra ở đây.
+	Revocations *RevocationList
+	// Packages: thư mục gói mở bằng os.Root (Config.PackageDir), để phục vụ
+	// GET /pkg/agent/{version}/{file}. Phía gọi mở và đóng nó.
+	Packages *os.Root
+	// Log: logger của service.
+	Log *slog.Logger
+}
+
+// NewServer tạo cổng agent: một listener TLS 1.3 cho cả Enroll (không chứng
+// chỉ) và phiên, tải gói (có chứng chỉ), theo 06.1 "Một cổng cho đăng ký,
+// phiên và tải gói".
+//
+// Tham số:
+//   - opts: chứng chỉ, CA, kết nối Agent Management, database mốc đã nhận,
+//     chu kỳ heartbeat, các hạn chờ, ID bản Gateway, logger (xem Options).
+//
+// Trả *http.Server chưa lắng nghe; phía gọi gọi ServeTLS(listener, "", "")
+// (chứng chỉ đã nằm trong TLSConfig) và Shutdown khi dừng.
+func NewServer(opts Options) *http.Server {
+	grpcSrv := grpc.NewServer(
+		// Mọi RPC đi qua kiểm chứng chỉ trước khi tới handler.
+		grpc.ChainUnaryInterceptor(requireCertUnary),
+		grpc.ChainStreamInterceptor(requireCertStream),
+	)
+	enrollv1.RegisterAgentEnrollmentServer(grpcSrv, &enrollProxy{
+		am:          amv1.NewAgentManagementServiceClient(opts.AgentManagement),
+		timeout:     opts.EnrollTimeout,
+		revocations: opts.Revocations,
+		log:         opts.Log,
+	})
+	// stopping đóng khi http.Server.Shutdown bắt đầu (RegisterOnShutdown bên
+	// dưới): phiên đang mở gửi SessionClosed SERVER_SHUTDOWN rồi kết thúc,
+	// thay vì giữ Shutdown chờ tới hết hạn.
+	stopping := make(chan struct{})
+	uplinkv1.RegisterAgentSessionServer(grpcSrv, &sessionServer{
+		am:          amv1.NewAgentManagementServiceClient(opts.AgentManagement),
+		cursors:     &cursorStore{db: opts.Database},
+		heartbeat:   opts.HeartbeatInterval,
+		openTimeout: opts.OpenSessionTimeout,
+		instanceID:  opts.InstanceID,
+		revocations: opts.Revocations,
+		stopping:    stopping,
+		log:         opts.Log,
+	})
+
+	srv := &http.Server{
+		Handler: routeRequests(grpcSrv, &packageHandler{root: opts.Packages, revocations: opts.Revocations, log: opts.Log}),
+		TLSConfig: &tls.Config{
+			// Certificates: chứng chỉ server gửi cho agent lúc bắt tay.
+			Certificates: []tls.Certificate{opts.ServerCertificate},
+			// VerifyClientCertIfGiven: không có chứng chỉ vẫn bắt tay được (để
+			// Enroll); có thì phải do ClientCAs ký, sai là cắt ngay lúc bắt
+			// tay. RequireAndVerify thì agent mới không Enroll được; Request…
+			// không Verify thì chứng chỉ giả lọt qua.
+			ClientAuth: tls.VerifyClientCertIfGiven,
+			ClientCAs:  opts.ClientCAs,
+			// TLS 1.3: bỏ bộ mã yếu và bắt tay cũ của 1.2 (04.3 mục 11.2).
+			MinVersion: tls.VersionTLS13,
+			// ALPN: gRPC cần HTTP/2 ("h2"); tải gói đi h2 hoặc http/1.1 cho
+			// công cụ không có HTTP/2 (06.1).
+			NextProtos: []string{"h2", "http/1.1"},
+		},
+		// Chặn client mở kết nối rồi gửi header nhỏ giọt để giữ tài nguyên.
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	// Shutdown gọi các hàm này trong goroutine riêng mỗi lần được gọi;
+	// sync.Once để gọi Shutdown hai lần không đóng kênh hai lần (panic).
+	var once sync.Once
+	srv.RegisterOnShutdown(func() { once.Do(func() { close(stopping) }) })
+	return srv
+}
+
+// routeRequests phân luồng theo request (06.1, "Một cổng cho đăng ký, phiên
+// và tải gói"): gRPC (HTTP/2, content-type application/grpc) sang grpcSrv;
+// GET /pkg/agent/{version}/{file} sang packages; còn lại 404.
+//
+// Tham số:
+//   - grpcSrv:  gRPC server của cổng agent (Enroll, AgentSession), do NewServer tạo.
+//   - packages: handler tải gói.
+//
+// Trả handler gắn vào http.Server của cổng agent.
+func routeRequests(grpcSrv *grpc.Server, packages http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle(packagecontract.AgentServePattern, packages)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
+			grpcSrv.ServeHTTP(w, r)
+			return
+		}
+		// ServeMux trả 404 cho đường dẫn khác, 405 cho phương thức khác GET/HEAD.
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// certFreeMethods: các RPC gọi được khi kết nối không có chứng chỉ. Chỉ
+// Enroll: agent chưa đăng ký thì chưa có chứng chỉ (06.1).
+var certFreeMethods = map[string]bool{
+	enrollv1.AgentEnrollment_Enroll_FullMethodName: true,
+}
+
+// requireCertUnary chặn RPC unary cần chứng chỉ khi kết nối không có.
+//
+// Tham số (theo grpc.UnaryServerInterceptor, thư viện gRPC truyền vào):
+//   - ctx:     context của RPC, mang thông tin TLS của kết nối.
+//   - req:     yêu cầu đã giải mã, chuyển nguyên cho handler.
+//   - info:    tên đầy đủ của RPC (info.FullMethod), để biết RPC có cần chứng chỉ không.
+//   - handler: handler thật của RPC, chỉ gọi khi qua được bước kiểm.
+//
+// Trả kết quả của handler; UNAUTHENTICATED khi bị chặn.
+func requireCertUnary(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	if err := checkCert(ctx, info.FullMethod); err != nil {
+		return nil, err
+	}
+	return handler(ctx, req)
+}
+
+// requireCertStream như requireCertUnary, cho RPC stream (AgentSession/Connect).
+//
+// Tham số (theo grpc.StreamServerInterceptor, thư viện gRPC truyền vào):
+//   - srv:     đối tượng hiện thực dịch vụ, chuyển nguyên cho handler.
+//   - ss:      stream của RPC; ss.Context() mang thông tin TLS của kết nối.
+//   - info:    tên đầy đủ của RPC.
+//   - handler: handler thật của RPC.
+//
+// Trả lỗi của handler; UNAUTHENTICATED khi bị chặn.
+func requireCertStream(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	if err := checkCert(ss.Context(), info.FullMethod); err != nil {
+		return err
+	}
+	return handler(srv, ss)
+}
+
+// checkCert trả nil khi method không cần chứng chỉ, hoặc kết nối có chứng
+// chỉ đã được xác minh bằng CA nội bộ lúc bắt tay; UNAUTHENTICATED nếu không.
+//
+// Tham số:
+//   - ctx:    context của RPC, mang thông tin TLS của kết nối.
+//   - method: tên đầy đủ của RPC, ví dụ "/edr.lab.uplink.v1.AgentSession/Connect".
+func checkCert(ctx context.Context, method string) error {
+	if certFreeMethods[method] {
+		return nil
+	}
+	if len(verifiedChains(ctx)) == 0 {
+		return status.Error(codes.Unauthenticated, "cần chứng chỉ agent")
+	}
+	return nil
+}
+
+// verifiedChains lấy các chuỗi chứng chỉ đã xác minh của kết nối từ ctx.
+// Rỗng khi kết nối không gửi chứng chỉ. Chỉ dùng VerifiedChains, không dùng
+// PeerCertificates: PeerCertificates có cả khi chưa xác minh.
+//
+// Tham số:
+//   - ctx: context của RPC; thư viện gRPC gắn thông tin peer (địa chỉ, TLS) vào đây.
+func verifiedChains(ctx context.Context) [][]*x509.Certificate {
+	p, ok := peer.FromContext(ctx)
+	if !ok {
+		return nil
+	}
+	// grpc.Server.ServeHTTP điền AuthInfo từ r.TLS của request.
+	info, ok := p.AuthInfo.(credentials.TLSInfo)
+	if !ok {
+		return nil
+	}
+	return info.State.VerifiedChains
+}
+
+// enrollProxy nhận Enroll của agent và chuyển sang Agent Management (06.11,
+// "Trình tự Enroll" bước 3). Gateway không kiểm token, không giữ khoá CA.
+type enrollProxy struct {
+	enrollv1.UnimplementedAgentEnrollmentServer
+
+	// am: client gRPC nội bộ của Agent Management.
+	am amv1.AgentManagementServiceClient
+	// timeout: hạn chờ Agent Management (Options.EnrollTimeout). Thiếu thì
+	// agent chờ mãi khi Agent Management treo.
+	timeout time.Duration
+	// revocations: danh sách thu hồi; kết nối mang chứng chỉ đã thu hồi gọi
+	// Enroll thì bị từ chối (06.11, "Trình tự Enroll" bước 3).
+	revocations *RevocationList
+	// log: logger của service, ghi lỗi hạ tầng mà agent không được thấy chi tiết.
+	log *slog.Logger
+}
+
+// Enroll kiểm khuôn dạng rồi chuyển yêu cầu nguyên văn sang Agent Management.
+//
+// Tham số:
+//   - ctx: context của RPC; huỷ khi agent ngắt kết nối.
+//   - req: yêu cầu của agent.
+//
+// Trả kết quả của Agent Management. Lỗi:
+//   - PERMISSION_DENIED CERT_REVOKED: kết nối mang chứng chỉ đã thu hồi,
+//     kiểm trước mọi lỗi khuôn dạng;
+//   - PERMISSION_DENIED TOKEN_INVALID: token thiếu tiền tố "edrenr_";
+//   - INVALID_ARGUMENT INVALID_CSR: CSR rỗng hoặc quá 4 KiB;
+//   - INVALID_ARGUMENT không ErrorInfo: install_id không phải UUID (06.11 việc mở 14);
+//   - UNAVAILABLE SERVER_UNAVAILABLE kèm RetryInfo: Agent Management không
+//     trả lời trong hạn, hoặc lỗi hạ tầng (infrastructureCodes), hoặc kết
+//     nối mang chứng chỉ khi Gateway không biết danh sách thu hồi (chưa nạp
+//     hay quá hạn làm mới);
+//   - lỗi nghiệp vụ của Agent Management (có ErrorInfo, hoặc mã lỗi phía
+//     agent): chuyển nguyên cho agent.
+func (p *enrollProxy) Enroll(ctx context.Context, req *enrollv1.EnrollRequest) (*enrollv1.EnrollResponse, error) {
+	// Bước 3 của 06.11 "Trình tự Enroll", trước mọi kiểm tra khuôn dạng: kết
+	// nối mang chứng chỉ (máy đã đăng ký gọi Enroll lại) mà chứng chỉ đã thu
+	// hồi thì từ chối, để máy bị thu hồi không tự đăng ký lại bằng chính kết
+	// nối đó. Kết nối không chứng chỉ (máy mới) không qua bước này.
+	if chains := verifiedChains(ctx); len(chains) > 0 {
+		switch p.revocations.standing(chains[0][0]) {
+		case certRevoked:
+			return nil, enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_CERT_REVOKED, "chứng chỉ đã bị thu hồi")
+		case certUnknown:
+			// Agent Management không kiểm chứng chỉ của kết nối trong Enroll,
+			// nên không biết danh sách thì báo bận thay vì cho qua.
+			return nil, enrollcontract.RetryError(codes.Unavailable, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_SERVER_UNAVAILABLE,
+				"máy chủ tạm thời không xử lý được, thử lại sau", unavailableRetryAfter)
+		case certValid:
+		}
+	}
+	if !strings.HasPrefix(req.GetToken(), enrollcontract.TokenPrefix) {
+		return nil, enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_INVALID, "token không hợp lệ")
+	}
+	if n := len(req.GetCsrDer()); n == 0 || n > maxCSRBytes {
+		return nil, enrollcontract.Error(codes.InvalidArgument, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_INVALID_CSR, "CSR rỗng hoặc quá 4 KiB")
+	}
+	if _, err := uuid.Parse(req.GetInstallId()); err != nil {
+		return nil, status.Error(codes.InvalidArgument, "install_id không phải UUID")
+	}
+	callCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+	resp, err := p.am.Enroll(callCtx, &amv1.EnrollRequest{Request: req, PeerIp: peerIP(ctx)})
+	if err == nil {
+		return resp.GetResponse(), nil
+	}
+	// Lỗi nghiệp vụ Agent Management đã quyết (có reason, hoặc mã lỗi phía
+	// agent như INVALID_ARGUMENT): chuyển nguyên cho agent, vì agent cần đúng
+	// mã đó để biết dừng hay thử lại (06.11, "Mã lỗi và hành vi của agent";
+	// "Gateway chuyển nguyên status cho agent").
+	if rpcerr.Reason(err) != "" || !infrastructureCodes[status.Code(err)] {
+		return nil, err
+	}
+	// Còn lại là lỗi hạ tầng (quá hạn, mất kết nối, lỗi database): ghi log đủ
+	// chi tiết, agent chỉ nhận SERVER_UNAVAILABLE để thử lại sau.
+	p.log.WarnContext(ctx, "Agent Management không xử lý được Enroll", "err", err)
+	return nil, enrollcontract.RetryError(codes.Unavailable, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_SERVER_UNAVAILABLE,
+		"máy chủ tạm thời không xử lý được, thử lại sau", unavailableRetryAfter)
+}
+
+// infrastructureCodes là các gRPC status code Agent Management trả (hoặc
+// thư viện gRPC tự sinh) khi lỗi nằm ở hạ tầng, không ở yêu cầu của agent:
+// mất kết nối, quá hạn, lỗi database, hai service lệch phiên bản
+// (UNIMPLEMENTED). Agent nên thử lại sau, nên Gateway đổi chúng thành
+// SERVER_UNAVAILABLE. Mã ngoài danh sách là lỗi của yêu cầu, được chuyển
+// nguyên; đổi chúng thành "thử lại" thì agent gửi lại mãi một yêu cầu sai.
+var infrastructureCodes = map[codes.Code]bool{
+	codes.Unavailable:       true,
+	codes.DeadlineExceeded:  true,
+	codes.Internal:          true,
+	codes.Unknown:           true,
+	codes.Canceled:          true,
+	codes.Unimplemented:     true,
+	codes.ResourceExhausted: true,
+	codes.Aborted:           true,
+	codes.DataLoss:          true,
+}
+
+// peerIP trả IP của agent mà Gateway thấy, để Agent Management ghi kiểm
+// toán. Rỗng khi không đọc được. Qua bộ chia tải thì cần PROXY protocol mới
+// thấy IP thật (06.11); Phase 0 chưa có bộ chia tải.
+//
+// Tham số:
+//   - ctx: context của RPC, mang địa chỉ peer do thư viện gRPC gắn.
+func peerIP(ctx context.Context) string {
+	p, ok := peer.FromContext(ctx)
+	if !ok || p.Addr == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(p.Addr.String())
+	if err != nil {
+		return ""
+	}
+	return host
+}
