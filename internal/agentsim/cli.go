@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 )
@@ -63,10 +64,12 @@ const (
 	cmdKT05 = "kt05"
 	// cmdSession giữ phiên và heartbeat để Console quan sát kết nối.
 	cmdSession = "session"
+	// cmdHello: mở phiên, in mốc telemetry trong HelloResult rồi đóng.
+	cmdHello = "hello"
 	// cmdFetchPackage: tải gói qua GET /pkg/…, tải tiếp nếu lần trước đứt.
 	cmdFetchPackage = "fetch-package"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
-	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdFetchPackage
+	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -87,6 +90,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdEnroll:       runEnroll,
 	cmdKT05:         runKT05Command,
 	cmdSession:      runSessionCommand,
+	cmdHello:        runHello,
 	cmdFetchPackage: runFetchPackage,
 }
 
@@ -98,6 +102,8 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         vào hàng đợi, mở phiên, gửi mọi bản ghi chưa Ack (kể cả của lần
 //	         chạy trước bị tắt giữa chừng) và chờ Ack.
 //	session  giữ phiên và in Agent ID khi nhận HelloResult.
+//	hello    mở phiên bằng định danh đã lưu, in mốc telemetry server báo
+//	         trong HelloResult rồi đóng, không gửi lô.
 //	fetch-package
 //	         đăng ký nếu chưa, tải gói EDR_AGENT_SIM_PACKAGE_VERSION /
 //	         EDR_AGENT_SIM_PACKAGE_FILE về EDR_AGENT_SIM_DOWNLOAD_DIR; lần
@@ -109,6 +115,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //   - stdout: nơi in kết quả, một dòng để script đọc được:
 //     "enrolled agent_id=…" hoặc "reused agent_id=…" (enroll);
 //     "kt05 agent_id=… batches=… acked=… acked_seq=…" (kt05);
+//     "hello agent_id=… telemetry=…" (hello);
 //     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package).
 //
 // Trả lỗi khi lệnh con sai; cấu hình sai, CA hay tệp trạng thái đọc không
@@ -188,6 +195,35 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 		}
 	}
 	return nil
+}
+
+// runHello là lệnh con hello: mở phiên bằng định danh đã lưu, in mốc
+// telemetry Agent Management trả trong HelloResult rồi đóng phiên, không gửi
+// lô. Smoke và bài nâng cấp đọc mốc của server qua đây (ADR 0010: mốc thuộc
+// Agent Management), không đọc database.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng.
+//   - env: cấu hình, trạng thái và stdout do Main dựng.
+//
+// Trả lỗi khi chưa đăng ký mà không có token, mở phiên lỗi (kể cả Gateway
+// đóng phiên), HelloResult thiếu mốc telemetry hay in không được.
+func runHello(ctx context.Context, env cliEnv) error {
+	id, _, err := EnsureEnrolled(ctx, env.sim, env.st)
+	if err != nil {
+		return err
+	}
+	session, err := OpenSession(ctx, env.sim, id, env.st)
+	if err != nil {
+		return rememberRevocation(ctx, env.st, err)
+	}
+	defer session.Close()
+	acked, ok := ReceivedOf(session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
+	if !ok {
+		return errors.New("HelloResult thiếu mốc telemetry")
+	}
+	_, err = fmt.Fprintf(env.stdout, "hello agent_id=%s telemetry=%d\n", id.AgentID, acked)
+	return err
 }
 
 // runEnroll là lệnh con enroll: đăng ký nếu chưa, in agent_id.

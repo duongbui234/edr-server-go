@@ -82,3 +82,58 @@ func OpenSessionReason(err error) (amv1.OpenSessionErrorReason, bool) {
 	}
 	return amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNSPECIFIED, false
 }
+
+// QueueEpochChangedReason là reason (domain Domain, mã FAILED_PRECONDITION)
+// Agent Management trả khi Hello mang queue_epoch khác epoch đang lưu của
+// Agent. Gateway đóng phiên PROTOCOL_ERROR như Phase 1. Chỉ dùng tới ticket
+// 03 của Phase 2: ticket đó thay bằng đối chiếu epoch của 06.1 ("Mở phiên và
+// đối chiếu mốc": cho epoch cũ nghỉ, ghi khoảng loại 2) và bỏ reason này.
+const QueueEpochChangedReason = "QUEUE_EPOCH_CHANGED"
+
+// QueueEpochChanged báo err có phải lỗi QueueEpochChangedReason của
+// OpenSession không.
+//
+// Tham số:
+//   - err: lỗi của lời gọi OpenSession.
+func QueueEpochChanged(err error) bool {
+	return status.Code(err) == codes.FailedPrecondition && errorReason(err) == QueueEpochChangedReason
+}
+
+// UplinkError tạo lỗi của ReserveUplink và CommitUplink: gRPC status kèm
+// ErrorInfo{reason, Domain} (06.11, enum UplinkErrorReason).
+//
+// Tham số:
+//   - code:   PERMISSION_DENIED cho lỗi phiên, FAILED_PRECONDITION cho
+//     RESERVATION_MISMATCH, theo comment của từng giá trị enum.
+//   - reason: giá trị UplinkErrorReason.
+//   - msg:    thông điệp cho log, không chứa fingerprint hay payload.
+func UplinkError(code codes.Code, reason amv1.UplinkErrorReason, msg string) error {
+	return rpcerr.New(code, Domain, rpcerr.EnumReason(reason), msg)
+}
+
+// UplinkReason đọc lý do trong lỗi ReserveUplink hoặc CommitUplink.
+//
+// Tham số:
+//   - err: lỗi của lời gọi.
+//
+// Trả giá trị enum và true khi domain và reason thuộc hợp đồng; false với
+// lỗi hạ tầng (UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL…), khi Gateway không
+// biết lần gọi đã có hiệu lực hay chưa.
+func UplinkReason(err error) (amv1.UplinkErrorReason, bool) {
+	reason := amv1.UplinkErrorReason_value["UPLINK_ERROR_REASON_"+errorReason(err)]
+	if reason == 0 {
+		return amv1.UplinkErrorReason_UPLINK_ERROR_REASON_UNSPECIFIED, false
+	}
+	return amv1.UplinkErrorReason(reason), true
+}
+
+// errorReason trả reason của ErrorInfo thuộc Domain trong err; chuỗi rỗng khi
+// err không mang ErrorInfo của Agent Management.
+func errorReason(err error) string {
+	for _, detail := range status.Convert(err).Details() {
+		if info, ok := detail.(*errdetails.ErrorInfo); ok && info.GetDomain() == Domain {
+			return info.GetReason()
+		}
+	}
+	return ""
+}

@@ -14,6 +14,8 @@
 
 **Thay đổi 19/12/2026** Theo xác nhận của người dùng sau code review Phase 1. Sửa theo: (1) mục "Trình tự Enroll" bước 3: trần theo IP bằng một nửa giới hạn tổng, trừ trước giới hạn tổng; (2) đoạn xác thực bản cài khi mở phiên: tối đa một cảnh báo `agent.clone_suspected` mỗi Agent mỗi giờ. Chưa sửa theo: 04.3 mục 9.2 bước 3 và bảng giới hạn chỉ ghi 60 lượt mỗi phút theo IP.
 
+**Thay đổi 20/12/2026** Ticket 01 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code theo [ADR 0010](../adr/0010-agent-management-so-huu-moc-nhan.md) và 06.1 mục "Thay đổi hợp đồng Phase 2 chờ duyệt"; tên trường, giá trị enum và mã lỗi là **đề xuất của người viết, chưa chốt** (06.1 việc mở 15). Sửa theo: khối "Protobuf: Agent Gateway ↔ Agent Management" thêm `OpenSessionRequest.queue_epoch` và `last_seen_ack`, `OpenSessionResponse.received`, hai RPC `ReserveUplink`, `CommitUplink` cùng các message và enum `UplinkErrorReason`; chỉ thêm trường và giá trị. Chưa sửa theo: `DeclareGap`, `GetUplinkHolds` và giá trị `QUEUE_EPOCH_RETIRED` (ticket 03 và 13 của Phase 2); mục "Ca kiểm thử xuyên qua interface" chưa có ca giữ chỗ và xác nhận, các ca này nằm ở 06.1.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -283,6 +285,14 @@ message OpenSessionRequest {
   bool supports_uninstall_secret = 7;
   // Giờ UTC tính bằng mili giây khi Gateway nhận Hello hợp lệ.
   int64 hello_observed_at_unix_ms = 8;
+  // queue_epoch của Hello: 16 byte Agent sinh khi tạo hàng đợi gửi (06.1).
+  // Bắt buộc từ Phase 2: Agent Management đối chiếu với epoch đã lưu trong
+  // cùng giao dịch mở phiên rồi mới trả mốc. Gateway cũ không gửi trường
+  // này nhận INVALID_ARGUMENT, nên không mở được phiên sau nâng cấp (ADR 0010).
+  bytes queue_epoch = 9;
+  // Mốc từng luồng Agent báo trong Hello.last_seen_ack, chép nguyên văn.
+  // Đầu vào của bảng đối chiếu mốc (06.1 "Mở phiên và đối chiếu mốc").
+  repeated edr.lab.uplink.v1.Cursor last_seen_ack = 10;
 }
 
 // Kết quả mở phiên.
@@ -292,6 +302,10 @@ message OpenSessionResponse {
   // Nhóm hiện tại của agent; Gateway gắn vào envelope (06.4). Thiếu thì
   // sự kiện không lọc được theo nhóm.
   string group_id = 2;
+  // Mốc của cả năm luồng sau đối chiếu, theo thứ tự enum Stream. Agent
+  // Management quyết định trong cùng giao dịch mở phiên (ADR 0010); Gateway
+  // chép nguyên vào HelloResult.received.
+  repeated edr.lab.uplink.v1.Cursor received = 3;
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:
@@ -330,6 +344,105 @@ message ReportUninstallSecretRequest {
 // OK chỉ khi cập nhật đã commit hoặc báo cáo đúng đã được ghi trước đó.
 message ReportUninstallSecretResponse {}
 
+// Gateway xin giữ chỗ cho một lô đã qua kiểm khuôn dạng (06.1 "Trình tự
+// ghi lô" bước 2). Agent, phiên và epoch lấy từ stream mTLS, không từ lô.
+message ReserveUplinkRequest {
+  // ID tiến trình Gateway; phải là chủ của phiên.
+  string gateway_instance_id = 1;
+  // Cặp Agent và phiên của stream đang nhận lô.
+  SessionRef session = 2;
+  // queue_epoch của Hello mở phiên này.
+  bytes queue_epoch = 3;
+  // Luồng của lô.
+  edr.lab.uplink.v1.Stream stream = 4;
+  // Số của phần tử đầu tiên trong lô, ≥ 1.
+  int64 first_seq = 5;
+  // Fingerprint 32 byte từng phần tử theo thứ tự; phần tử i mang số
+  // first_seq + i. Số phần tử là count của lô.
+  repeated bytes fingerprints = 6;
+}
+
+// Một khoảng số liên tiếp có cùng nhóm, tên Máy và giờ nhận lần đầu. Gateway
+// ghi mỗi khoảng thành một envelope riêng (06.4 mục 2).
+message UplinkRun {
+  // Số đầu của khoảng.
+  int64 first_seq = 1;
+  // Số cuối của khoảng, tính cả số này.
+  int64 last_seq = 2;
+  // Nhóm của Agent lúc giữ chỗ lần đầu, quyết định ai được đọc sự kiện.
+  string group_id = 3;
+  // Tên Máy lúc giữ chỗ lần đầu đã cắt khoảng trắng; chuỗi rỗng là
+  // "Chưa biết" (Q41).
+  string hostname = 4;
+  // Giờ nhận lần đầu, mili giây Unix UTC; hạn lưu tính từ giờ này.
+  int64 received_at_unix_ms = 5;
+}
+
+// Các khoảng cần ghi bus, từ mốc + 1 tới số cuối của lô.
+message UplinkReservation {
+  // Theo thứ tự số tăng dần, nối tiếp nhau.
+  repeated UplinkRun runs = 1;
+}
+
+// Kết quả giữ chỗ. Lỗi phiên trả qua status gRPC kèm UplinkErrorReason.
+message ReserveUplinkResponse {
+  // Đúng một kết quả.
+  oneof result {
+    // Số cuối của lô không vượt mốc: lô đã nhận trọn, Gateway trả Ack với
+    // mốc này và không ghi bus.
+    edr.lab.uplink.v1.Cursor received = 1;
+    // Lô bắt đầu sau mốc + 1: Gateway trả Reject SEQ_GAP với số này.
+    int64 expected_seq = 2;
+    // Số nhỏ nhất đang giữ chỗ mà đổi nội dung: Gateway trả Reject
+    // SEQ_CONFLICT cho cả lô, không ghi bus.
+    int64 conflict_seq = 3;
+    // Đã giữ chỗ phần chưa xác nhận: Gateway ghi bus theo từng khoảng.
+    UplinkReservation reservation = 4;
+  }
+}
+
+// Gateway xác nhận phần đã ghi bus đủ (06.1 "Trình tự ghi lô" bước 4).
+message CommitUplinkRequest {
+  // ID tiến trình Gateway; phải là chủ của phiên.
+  string gateway_instance_id = 1;
+  // Cặp Agent và phiên của stream đã giữ chỗ.
+  SessionRef session = 2;
+  // queue_epoch của Hello mở phiên này.
+  bytes queue_epoch = 3;
+  // Luồng của lô.
+  edr.lab.uplink.v1.Stream stream = 4;
+  // Số đầu của phần xác nhận; không vượt mốc + 1.
+  int64 first_seq = 5;
+  // Fingerprint từng số từ first_seq, so lại với phần đã giữ chỗ.
+  repeated bytes fingerprints = 6;
+}
+
+// Mốc sau khi commit, Gateway gửi trong Ack.
+message CommitUplinkResponse {
+  // Mốc của luồng đã lưu bền.
+  edr.lab.uplink.v1.Cursor received = 1;
+}
+
+// Lý do lỗi của ReserveUplink và CommitUplink, trong google.rpc.ErrorInfo
+// {reason, domain "agentmanagement.edr"}; reason bỏ tiền tố enum.
+enum UplinkErrorReason {
+  // Giá trị mặc định của proto3, không bao giờ được gửi.
+  UPLINK_ERROR_REASON_UNSPECIFIED = 0;
+  // PERMISSION_DENIED: phiên mới đã thay phiên này; Gateway đóng REPLACED.
+  UPLINK_ERROR_REASON_REPLACED = 1;
+  // PERMISSION_DENIED: phiên đã kết thúc vì lý do khác; Agent nối lại.
+  UPLINK_ERROR_REASON_SESSION_CLOSED = 2;
+  // PERMISSION_DENIED: chứng chỉ của phiên đã bị thu hồi.
+  UPLINK_ERROR_REASON_CERT_REVOKED = 3;
+  // PERMISSION_DENIED: Agent hoặc chứng chỉ đã hết hiệu lực.
+  UPLINK_ERROR_REASON_UNENROLLED = 4;
+  // PERMISSION_DENIED: phiên thuộc tiến trình Gateway khác.
+  UPLINK_ERROR_REASON_FORBIDDEN = 5;
+  // FAILED_PRECONDITION: phần xác nhận không khớp epoch, khoảng nối tiếp
+  // hoặc fingerprint đã giữ chỗ; mốc giữ nguyên.
+  UPLINK_ERROR_REASON_RESERVATION_MISMATCH = 6;
+}
+
 // Agent Management phục vụ Gateway. Chỉ Gateway gọi, qua mạng nội bộ.
 service AgentManagementService {
   // Chuyển Enroll của agent. Lỗi trả như AgentEnrollment.Enroll; Gateway
@@ -339,9 +452,9 @@ service AgentManagementService {
   rpc ClassifyEnrollment(ClassifyEnrollmentRequest) returns (ClassifyEnrollmentResponse);
   // Lấy danh sách thu hồi theo trang, từ mốc after_seq.
   rpc ListRevokedCertificates(ListRevokedCertificatesRequest) returns (ListRevokedCertificatesResponse);
-  // Mở phiên cho agent đã xác thực. Lỗi: PERMISSION_DENIED kèm
-  // OpenSessionErrorReason. Phần mốc, policy và lệnh trả kèm do 06.1 và LLD
-  // luồng 9.3 bổ sung.
+  // Mở phiên cho agent đã xác thực và trả mốc từng luồng. Lỗi:
+  // PERMISSION_DENIED kèm OpenSessionErrorReason. Phần policy và lệnh trả
+  // kèm do LLD luồng 9.3 bổ sung.
   rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
   // Kiểm từng cặp thuộc Gateway gọi qua mTLS, theo dữ liệu đã commit.
   rpc CheckSessions(CheckSessionsRequest) returns (CheckSessionsResponse);
@@ -349,6 +462,12 @@ service AgentManagementService {
   rpc GetUninstallSecret(GetUninstallSecretRequest) returns (GetUninstallSecretResponse);
   // Cập nhật xác nhận lưu hoặc báo mất của đúng phiên hỗ trợ.
   rpc ReportUninstallSecret(ReportUninstallSecretRequest) returns (ReportUninstallSecretResponse);
+  // Giữ chỗ từng bản ghi chưa xác nhận, kiểm phiên hiện hành trong cùng giao
+  // dịch (06.1 "Trình tự ghi lô" bước 2). Lỗi: UplinkErrorReason.
+  rpc ReserveUplink(ReserveUplinkRequest) returns (ReserveUplinkResponse);
+  // Dời mốc và giải phóng đúng phần đã xác nhận sau khi bus nhận đủ (bước
+  // 4). Phiên cũ nhận REPLACED kể cả khi lô đã lên bus.
+  rpc CommitUplink(CommitUplinkRequest) returns (CommitUplinkResponse);
 }
 ```
 

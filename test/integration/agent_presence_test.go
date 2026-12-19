@@ -147,10 +147,13 @@ func TestAgentPresence(t *testing.T) {
 	waitDetail("online", observed)
 	b.Close()
 	_, closedB := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_DISCONNECTED, closed.GetObservedAtUnixMs())
-	waitDetail("offline", observed)
+	offlineB := waitDetail("offline", closedB.GetObservedAtUnixMs())
 
-	// Phiên C có đúng bản cài nhưng epoch khác mốc Gateway đã lưu. OpenSession
-	// thành công trước khi bước đọc mốc thất bại, nên C vẫn phải có tin ngắt.
+	// Phiên C có đúng bản cài nhưng epoch khác epoch Agent Management đã lưu.
+	// Từ Phase 2 (ADR 0010) Agent Management đối chiếu epoch trong giao dịch
+	// OpenSession và rollback cả phiên C (Phase 1 lưu C rồi mới đọc mốc ở
+	// Gateway). Tới ticket 03, Gateway vẫn đóng PROTOCOL_ERROR như Phase 1.
+	// Không có phiên C nên không có tin kết nối hay ngắt nào của C.
 	epoch, err := state.QueueEpoch(ctx)
 	require.NoError(t, err)
 	epoch[0] ^= 1
@@ -170,11 +173,11 @@ func TestAgentPresence(t *testing.T) {
 	frame, err := stream.Recv()
 	require.NoError(t, err)
 	require.Equal(t, uplink.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, frame.GetSessionClosed().GetReason())
-	_, openedC := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_CONNECTED, closedB.GetObservedAtUnixMs())
-	_, closedC := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_DISCONNECTED, closedB.GetObservedAtUnixMs())
-	require.True(t, proto.Equal(openedC.GetSession(), closedC.GetSession()))
-	require.NotEqual(t, closedB.GetSession().GetSessionId(), closedC.GetSession().GetSessionId())
-	waitDetail("offline", closedC.GetObservedAtUnixMs())
+	// Máy vẫn offline với giờ mở phiên của B: C không được ghi.
+	afterC := waitDetail("offline", closedB.GetObservedAtUnixMs())
+	require.True(t, proto.Equal(offlineB.GetSessionOpenedAt(), afterC.GetSessionOpenedAt()), "Hello đổi epoch đã ghi phiên C")
+	// Mốc giữ nguyên: phiên sau đúng epoch vẫn nhận mốc 3 trong HelloResult.
+	require.EqualValues(t, 3, helloTelemetry(t, l, reused, state))
 }
 
 // requireSinglePresenceMachine kiểm chỉ có Máy được chọn trong bộ lọc.
