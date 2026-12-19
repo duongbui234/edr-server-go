@@ -255,6 +255,11 @@ services:
         # DLQ vì kích thước. Đặt lại cả hai mỗi lần dựng như trên.
         rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 events.raw.dlq
         rpk topic alter-config -X brokers=redpanda:9092 events.raw.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
+        # DLQ của Event sink cho events.norm (06.4 mục 1, 3; sinkcontract.DLQTopic):
+        # bản ghi sai lược đồ đích, giá trị là nguyên byte events.norm. Cùng
+        # thời hạn và giới hạn kích thước với events.raw.dlq, đặt lại mỗi lần dựng.
+        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 events.norm.dlq
+        rpk topic alter-config -X brokers=redpanda:9092 events.norm.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -268,13 +273,22 @@ services:
     user: "101:101"
     environment:
       # Entrypoint tạo user này (thay user "default", bị xoá) với mật khẩu
-      # từ .env. Phase 2 thêm user riêng cho từng service.
+      # từ .env. Service không dùng user này: mỗi service có tài khoản riêng
+      # khai báo trong deploy/clickhouse/users.d.
       CLICKHOUSE_USER: ${EDR_CLICKHOUSE_USER:?đặt trong deploy/compose/.env}
       CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_PASSWORD:?đặt trong deploy/compose/.env}
       # User trên không được tạo user, quyền: chỉ dùng để quản trị dữ liệu lab.
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+      # Mật khẩu hai tài khoản của users.d/edr-users.xml (from_env): tài khoản
+      # migration (chỉ event-store-migrate dùng) và tài khoản ghi của Event
+      # sink. Thiếu thì Compose từ chối chạy thay vì để tài khoản không mật khẩu.
+      EDR_CLICKHOUSE_MIGRATION_PASSWORD: ${EDR_CLICKHOUSE_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_CLICKHOUSE_EVENT_SINK_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - clickhouse-data:/var/lib/clickhouse
+      # Tài khoản và quyền của kho sự kiện (06.4 mục 4), chỉ đọc: quyền nằm
+      # trong repo, không đổi được từ trong container.
+      - ../clickhouse/users.d/edr-users.xml:/etc/clickhouse-server/users.d/edr-users.xml:ro
     # ClickHouse mở nhiều tệp cùng lúc; mức mặc định của Docker làm nó báo
     # lỗi khi bảng lớn dần.
     ulimits:
@@ -299,10 +313,10 @@ services:
   # events.raw.dlq với nguyên byte envelope. Bộ đếm DLQ theo mã lỗi mở ở cổng
   # 9598 trong mạng data, không công bố ra máy chủ. Image edr-vector
   # đóng gói descriptor sinh từ proto/, cấu hình và VRL (deploy/vector/), và
-  # chạy unit test của Vector lúc build. Event sink (ticket 08) là service
-  # riêng cùng image, consumer group riêng, để hai chặng tiến độ độc lập.
+  # chạy unit test của Vector lúc build. Event sink là service riêng cùng
+  # image, consumer group riêng, để hai chặng tiến độ độc lập.
   event-normalize:
-    build:
+    build: &vector-build
       context: ../..
       dockerfile: deploy/docker/service.Dockerfile
       target: edr-vector
@@ -339,6 +353,77 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # Chỉ cần Redpanda: nằm riêng trên mạng data.
+    networks: [data]
+
+  # Migration kho sự kiện (06.4 mục 4): chạy một lần mỗi lần dựng lab rồi
+  # thoát, như redpanda-config với topic. Dùng image ClickHouse đã ghim (có
+  # clickhouse-client) và tài khoản migration; chạy lại vô hại (phiên bản đã
+  # chạy ghi trong edr.schema_migrations). Thời hạn lưu theo luồng đặt lại
+  # được bằng EDR_EVENT_STORE_RETENTION_*_SECONDS (deploy/clickhouse/migrate.sh).
+  event-store-migrate:
+    image: clickhouse/clickhouse-server:26.3.77.6-alpine
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/etc/edr/clickhouse/migrate.sh", "/etc/edr/clickhouse/migrations"]
+    environment:
+      # clickhouse-client đọc ba biến này; mật khẩu không đi qua dòng lệnh.
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_USER: edr_migration
+      CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      # Rỗng: giữ thời hạn đang có (mặc định 7 ngày telemetry, 90 ngày ALERT
+      # và SCAN). Đặt số giây để rút ngắn khi thử.
+      EDR_EVENT_STORE_RETENTION_TELEMETRY_SECONDS: ${EDR_EVENT_STORE_RETENTION_TELEMETRY_SECONDS:-}
+      EDR_EVENT_STORE_RETENTION_ALERT_SECONDS: ${EDR_EVENT_STORE_RETENTION_ALERT_SECONDS:-}
+      EDR_EVENT_STORE_RETENTION_SCAN_SECONDS: ${EDR_EVENT_STORE_RETENTION_SCAN_SECONDS:-}
+    volumes:
+      # Script và tệp migration của repo, chỉ đọc.
+      - ../clickhouse:/etc/edr/clickhouse:ro
+    user: "101:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [data]
+
+  # Event sink (04.3; LLD 9.1 mục 3.2): Vector đọc events.norm bằng consumer
+  # group riêng edr-event-sink, kiểm từng bản ghi theo 06.4 và INSERT đồng bộ
+  # vào edr.events_raw bằng tài khoản chỉ ghi; bản ghi sai lược đồ vào
+  # events.norm.dlq. ClickHouse dừng thì thử lại tới khi trở lại, dữ liệu chờ
+  # trên broker. Cùng image edr-vector với Event normalize; bộ đếm DLQ ở cổng
+  # 9598 trong mạng data, không công bố ra máy chủ.
+  event-sink:
+    # Cùng build với event-normalize (một image edr-vector:dev, tầng build
+    # dùng chung cache), như ca-init dùng build của agent-management.
+    build: *vector-build
+    image: edr-vector:dev
+    command: ["--config", "/etc/edr/vector/event-sink.yaml"]
+    environment:
+      EDR_EVENT_SINK_KAFKA_BROKERS: redpanda:9092
+      # HTTP trong mạng data; TLS thuộc ticket 12.
+      EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT: http://clickhouse:8123
+      EDR_EVENT_SINK_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
+    depends_on:
+      # Topic nguồn và DLQ đã có, bảng đích đã migrate.
+      redpanda-config:
+        condition: service_completed_successfully
+      event-store-migrate:
+        condition: service_completed_successfully
+    user: "65534:65534"
+    volumes:
+      # data_dir riêng của Event sink; không dùng buffer đĩa (bản ghi chưa vào
+      # kho nằm lại trên broker).
+      - event-sink-data:/var/lib/vector
+    healthcheck:
+      # Như event-normalize: GET /health của API bằng /dev/tcp của bash.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8686 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Chỉ cần Redpanda và ClickHouse: nằm riêng trên mạng data.
     networks: [data]
 
   # Bước khởi tạo CA: chạy một lần rồi thoát, trước Agent Management và
@@ -686,6 +771,8 @@ volumes:
   clickhouse-data: {}
   # data_dir của Event normalize (trước Phase 2: service vector).
   vector-data: {}
+  # data_dir của Event sink.
+  event-sink-data: {}
   # Khoá CA lab. Chỉ ca-init, ca-gateway-cert và agent-management mount.
   ca-key: {}
   uninstall-key: {}

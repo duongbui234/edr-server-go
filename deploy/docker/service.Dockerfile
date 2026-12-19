@@ -5,8 +5,8 @@
 #   docker build -f deploy/docker/service.Dockerfile --target edr-agent-management \
 #     --build-arg SERVICE=edr-agent-management -t edr-agent-management .
 # Build context là gốc repo. Thêm service mới: thêm một target ở cuối tệp.
-# Target edr-vector là image Vector của Event normalize (và Event sink từ
-# ticket 08): cùng tệp để dùng chung tầng Go đã ghim khi sinh descriptor.
+# Target edr-vector là image Vector của Event normalize và Event sink: cùng
+# tệp để dùng chung tầng Go đã ghim khi sinh descriptor.
 
 # ---- Tầng build Web Console: Node chỉ dùng lúc build, không đi vào image cuối. ----
 # Ghim tag và digest như tầng Go. Bản build là tệp tĩnh mà API Gateway phục vụ;
@@ -158,7 +158,7 @@ COPY proto ./proto
 RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto \
       --as-file-descriptor-set --exclude-source-info -o /out/uplink.desc
 
-# ---- Image Vector của chặng sự kiện (Event normalize; Event sink từ ticket 08). ----
+# ---- Image Vector của chặng sự kiện (Event normalize và Event sink). ----
 # Ghim tag và digest như các tầng khác; cùng phiên bản 0.54.0 mà LLD 9.1 đã
 # kiểm (retry mặc định, parse_proto).
 FROM timberio/vector:0.54.0-debian@sha256:099732c890b095d5222f59bdc82a0579ae3d48b9e2407f3680586dd8d2f75f64 AS edr-vector
@@ -173,6 +173,15 @@ RUN EDR_EVENT_NORMALIZE_KAFKA_BROKERS=unit-test.invalid:9092 \
     vector test /etc/edr/vector/event-normalize.yaml \
       /etc/edr/vector/tests/event-normalize.test.yaml \
       /etc/edr/vector/tests/event-normalize-dlq.test.yaml
+# Unit test của Event sink (ticket 08): kiểm và chiếu cột events_raw, nhánh
+# DLQ. Như trên, broker, URL ClickHouse và mật khẩu chỉ cần có mặt để cấu
+# hình đọc được; unit test không mở kết nối nào, mật khẩu giả không phải bí
+# mật.
+RUN EDR_EVENT_SINK_KAFKA_BROKERS=unit-test.invalid:9092 \
+    EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT=http://unit-test.invalid:8123 \
+    EDR_EVENT_SINK_CLICKHOUSE_PASSWORD=unit-test-not-a-secret \
+    vector test /etc/edr/vector/event-sink.yaml \
+      /etc/edr/vector/tests/event-sink.test.yaml
 # data_dir của Vector thuộc user nobody (65534) mà Compose chạy: volume có
 # tên mount lần đầu nhận quyền này, Vector ghi được khi cần buffer đĩa.
 RUN install -d -m 0700 -o 65534 -g 65534 /var/lib/vector

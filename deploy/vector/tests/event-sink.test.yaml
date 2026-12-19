@@ -1,0 +1,213 @@
+# Unit test của Event sink (LLD 9.1 mục 3.2 và 4; 06.4 mục 3 và 4), chạy
+# bằng "vector test" lúc build image edr-vector.
+#
+# Mỗi ca dựng một bản ghi Kafka của events.norm như nguồn normalized_events
+# (event-sink.yaml) đọc với codec bytes: .message là byte JSON Event normalize
+# ghi, .message_key là key Kafka (agent_id), .topic/.partition/.offset là
+# toạ độ nguồn. Ca chèn vào remap checked_events rồi kiểm sự kiện ở:
+#   split_checked.valid  dòng events_raw (chỉ các cột của 06.4 mục 4) mà sink
+#                        ClickHouse gửi dạng JSONEachRow;
+#   dlq_route.ready      bản ghi events.norm.dlq: .message nguyên byte nguồn,
+#                        .dlq_key, .dlq_headers;
+#   dlq_route.halt       thiếu toạ độ nguồn: dừng partition.
+#
+# Giá trị mong đợi chép từ nguồn độc lập: JSON bản ghi 42 và ID fixture vàng
+# của 06.4 mục 2–3; cột theo DDL 06.4 mục 4; giờ UTC tính tay từ mili giây
+# (1764576001000 = 2025-12-01 08:00:01.000, 1764577800123 = 2025-12-01
+# 08:30:00.123); header DLQ theo 06.4 mục 3.
+
+tests:
+  # Bản ghi 42 của fixture (JSON nguyên văn ở 06.4 mục 3) thành đúng một dòng
+  # events_raw. Luồng thành số 1 của 06.1, record_seq thành Int64, IPv4 thành
+  # IPv4-mapped IPv6, raw là nguyên byte bản ghi.
+  - name: bản ghi 42 của fixture thành dòng events_raw
+    inputs:
+      - insert_at: checked_events
+        type: vrl
+        source: |
+          .topic = "events.norm"
+          .partition = 0
+          .offset = 7
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = s'{"activity_id":1,"category_uid":3,"class_uid":3002,"device":{"hostname":"KT-05","type_id":0},"logon_type":"Network","logon_type_id":3,"metadata":{"product":{"name":"EDR Agent","vendor_name":"EDR Server"},"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY","windows_event_id":4625},"severity_id":1,"src_endpoint":{"ip":"192.0.2.10"},"status_id":2,"time":1764576001000,"type_uid":300201,"user":{"name":"KT05\\administrator","uid":"S-1-0-0"}}'
+    outputs:
+      - extract_from: split_checked.valid
+        conditions:
+          - type: vrl
+            source: |
+              . == {
+                "event_id": "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970",
+                "agent_id": "00000000-0000-4000-8000-000000000005",
+                "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+                "hostname": "KT-05",
+                "queue_epoch": "00112233445566778899aabbccddeeff",
+                "record_seq": 42,
+                "stream": 1,
+                "time": "2025-12-01 08:00:01.000",
+                "received_at": "2025-12-01 08:30:00.123",
+                "class_uid": 3002,
+                "activity_id": 1,
+                "status_id": 2,
+                "severity_id": 1,
+                "ocsf_version": "1.4.0",
+                "user_name": "KT05\\administrator",
+                "src_ip": "::ffff:192.0.2.10",
+                "raw": s'{"activity_id":1,"category_uid":3,"class_uid":3002,"device":{"hostname":"KT-05","type_id":0},"logon_type":"Network","logon_type_id":3,"metadata":{"product":{"name":"EDR Agent","vendor_name":"EDR Server"},"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY","windows_event_id":4625},"severity_id":1,"src_endpoint":{"ip":"192.0.2.10"},"status_id":2,"time":1764576001000,"type_uid":300201,"user":{"name":"KT05\\administrator","uid":"S-1-0-0"}}',
+              }
+    no_outputs_from: [dlq_route.ready, dlq_route.halt]
+
+  # Trường tuỳ chọn vắng (06.4 mục 3): tên Máy chưa biết thì không có device
+  # và cột hostname là chuỗi rỗng; IP chưa quan sát được và tài khoản chỉ có
+  # SID thì hai cột Nullable là NULL. Bản ghi vẫn hợp lệ.
+  - name: trường tuỳ chọn vắng thành chuỗi rỗng hoặc NULL
+    inputs:
+      - insert_at: checked_events
+        type: vrl
+        source: |
+          .topic = "events.norm"
+          .partition = 0
+          .offset = 8
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
+    outputs:
+      - extract_from: split_checked.valid
+        conditions:
+          - type: vrl
+            source: |
+              .hostname == "" && .user_name == null && .src_ip == null && .record_seq == 42
+
+  # Bản ghi sai lược đồ đích (thiếu giờ phát sinh) vào DLQ với mã lỗi; khoá
+  # nguồn và ID đã kiểm được nên key là agent_id và header mang Agent, ID.
+  - name: thiếu giờ phát sinh vào DLQ với INVALID_EVENT_FIELD
+    inputs:
+      - insert_at: checked_events
+        type: vrl
+        source: |
+          .topic = "events.norm"
+          .partition = 0
+          .offset = 9
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"user":{"uid":"S-1-0-0"}}'
+    outputs:
+      - extract_from: dlq_route.ready
+        conditions:
+          - type: vrl
+            source: |
+              detected_at = to_int(.dlq_headers."edr-detected-at") ?? 0
+              .dlq_key == "00000000-0000-4000-8000-000000000005" &&
+                starts_with(string!(.message), s'{"activity_id":1,"class_uid":3002,') &&
+                remove!(.dlq_headers, ["edr-detected-at"]) == {
+                  "edr-dlq-version": "1",
+                  "edr-error-code": "INVALID_EVENT_FIELD",
+                  "edr-source-topic": "events.norm",
+                  "edr-source-partition": "0",
+                  "edr-source-offset": "9",
+                  "edr-agent-id": "00000000-0000-4000-8000-000000000005",
+                  "edr-event-id": "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970",
+                } &&
+                detected_at > 1764577800123
+    no_outputs_from: [split_checked.valid, dlq_route.halt]
+
+  # ID khác công thức 06.4 mục 2 (chữ số cuối đổi): không ghi kho, vì một ID
+  # sai làm hỏng loại trùng khi đọc. Agent đã kiểm được nên key là agent_id;
+  # ID sai không được chép vào header.
+  - name: ID khác công thức vào DLQ với EVENT_ID_MISMATCH
+    inputs:
+      - insert_at: checked_events
+        type: vrl
+        source: |
+          .topic = "events.norm"
+          .partition = 0
+          .offset = 10
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635971","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
+    outputs:
+      - extract_from: dlq_route.ready
+        conditions:
+          - type: vrl
+            source: |
+              .dlq_key == "00000000-0000-4000-8000-000000000005" &&
+                .dlq_headers."edr-error-code" == "EVENT_ID_MISMATCH" &&
+                .dlq_headers."edr-agent-id" == "00000000-0000-4000-8000-000000000005" &&
+                !exists(.dlq_headers."edr-event-id")
+    no_outputs_from: [split_checked.valid, dlq_route.halt]
+
+  # Khoá nguồn sai dạng (record_seq có số 0 đầu, không còn là chuỗi thập
+  # phân chuẩn mà ID băm): không tin Agent trong bản ghi, key là toạ độ nguồn
+  # và chỉ có header chung.
+  - name: record_seq sai dạng vào DLQ với INVALID_SOURCE_KEY, key là toạ độ
+    inputs:
+      - insert_at: checked_events
+        type: vrl
+        source: |
+          .topic = "events.norm"
+          .partition = 0
+          .offset = 11
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"042","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
+    outputs:
+      - extract_from: dlq_route.ready
+        conditions:
+          - type: vrl
+            source: |
+              .dlq_key == "events.norm:0:11" &&
+                keys(object!(.dlq_headers)) == ["edr-detected-at", "edr-dlq-version", "edr-error-code", "edr-source-offset", "edr-source-partition", "edr-source-topic"] &&
+                .dlq_headers."edr-error-code" == "INVALID_SOURCE_KEY"
+    no_outputs_from: [split_checked.valid, dlq_route.halt]
+
+  # Kafka key khác edr.agent_id: bản ghi không do Event normalize ghi đúng
+  # quy ước (06.4 mục 1), không tin định danh trong đó.
+  - name: Kafka key khác agent_id vào DLQ với INVALID_SOURCE_KEY
+    inputs:
+      - insert_at: checked_events
+        type: vrl
+        source: |
+          .topic = "events.norm"
+          .partition = 0
+          .offset = 12
+          .message_key = "00000000-0000-4000-8000-000000000006"
+          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
+    outputs:
+      - extract_from: dlq_route.ready
+        conditions:
+          - type: vrl
+            source: |
+              .dlq_key == "events.norm:0:12" && .dlq_headers."edr-error-code" == "INVALID_SOURCE_KEY"
+    no_outputs_from: [split_checked.valid, dlq_route.halt]
+
+  # Giá trị không phải JSON: DLQ giữ nguyên byte, key là toạ độ nguồn.
+  - name: giá trị không phải JSON vào DLQ với INVALID_EVENT_JSON
+    inputs:
+      - insert_at: checked_events
+        type: vrl
+        source: |
+          .topic = "events.norm"
+          .partition = 3
+          .offset = 101
+          .message_key = "x"
+          .message = "edr-not-json"
+    outputs:
+      - extract_from: dlq_route.ready
+        conditions:
+          - type: vrl
+            source: |
+              .message == "edr-not-json" && .dlq_key == "events.norm:3:101" &&
+                .dlq_headers."edr-error-code" == "INVALID_EVENT_JSON"
+    no_outputs_from: [split_checked.valid, dlq_route.halt]
+
+  # Thiếu toạ độ nguồn là lỗi cấu hình của source: không dựng được bản ghi
+  # DLQ đúng, dừng partition (như Event normalize, 06.4 mục 3).
+  - name: thiếu toạ độ nguồn thì dừng partition
+    inputs:
+      - insert_at: checked_events
+        type: vrl
+        source: |
+          .message_key = "x"
+          .message = "edr-not-json"
+    outputs:
+      - extract_from: dlq_route.halt
+        conditions:
+          - type: vrl
+            source: |
+              . == {"halt_reason": "MISSING_SOURCE_COORDINATES"}
+    no_outputs_from: [split_checked.valid, dlq_route.ready]

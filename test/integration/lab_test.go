@@ -215,6 +215,9 @@ func runWithPostgres(m *testing.M) int {
 	// Event normalize chỉ được dựng khi test đầu tiên cần nó (ticket 05);
 	// dừng trước broker (defer chạy ngược thứ tự) để gỡ được mạng chung.
 	defer stopEventNormalize()
+	// Kho và Event sink dùng chung (ticket 08) cũng dựng khi cần và dừng
+	// trước broker, cùng lý do.
+	defer stopEventSink()
 	return m.Run()
 }
 

@@ -52,6 +52,8 @@ fails_with() {
 pg_connect_denied='permission denied for database'
 # Thông điệp khi ClickHouse từ chối đăng nhập (mã 516 AUTHENTICATION_FAILED).
 ch_auth_failed='Authentication failed'
+# Thông điệp khi ClickHouse từ chối truy vấn vì thiếu quyền (mã 497).
+ch_access_denied='ACCESS_DENIED'
 
 # container_id in ID container của service $1 trong lab.
 container_id() { "${compose[@]}" ps -q "$1"; }
@@ -125,6 +127,19 @@ clickhouse_sql_as() {
 # clickhouse_sql chạy câu SQL $1 bằng user quản trị của lab (EDR_CLICKHOUSE_USER
 # và EDR_CLICKHOUSE_PASSWORD trong .env).
 clickhouse_sql() { clickhouse_sql_as "$EDR_CLICKHOUSE_USER" "$EDR_CLICKHOUSE_PASSWORD" "$1"; }
+
+# store_seqs in các record_seq của dòng vật lý trong edr.events có agent_id
+# $1, tăng dần, cách nhau một dấu cách. Số lặp lại nghĩa là Event sink đã ghi
+# lại bản ghi cũ (bản sao vật lý, 06.4 mục 5).
+store_seqs() {
+  clickhouse_sql "SELECT record_seq FROM edr.events WHERE agent_id = '$1' ORDER BY record_seq" | paste -sd' ' || true
+}
+
+# store_seqs_are đạt khi store_seqs $1 in đúng $2.
+store_seqs_are() { test "$(store_seqs "$1")" = "$2"; }
+
+# event_store_migrations in số phiên bản migration kho sự kiện đã ghi.
+event_store_migrations() { clickhouse_sql "SELECT count() FROM edr.schema_migrations"; }
 
 # Mỗi kho có một cặp hàm cho kiểm tra "dữ liệu còn sau khi dựng lại lab":
 # mark_<kho> ghi dấu $1 (xoá bản sót của lần smoke trước dừng giữa chừng),
@@ -203,7 +218,7 @@ check "api-gateway /readyz đạt (gồm gọi được Identity & Access qua mT
   "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck
 
 echo "Kho dữ liệu (việc 0.2)"
-for svc in redpanda clickhouse event-normalize; do
+for svc in redpanda clickhouse event-normalize event-sink; do
   check "$svc khoẻ theo healthcheck" test "$(health "$svc")" = healthy
 done
 # Cam kết ghi bền của 06.1 ("Trình tự ghi lô" bước 3); redpanda-config đặt.
@@ -223,12 +238,29 @@ check "topic events.raw.dlq có sẵn và giữ 7 ngày (retention.ms=604800000)
   test "$(redpanda_rpk topic describe events.raw.dlq -c | awk '$1 == "retention.ms" { print $2 }')" = 604800000
 check "topic events.raw.dlq nhận bản ghi tới 2 MiB (max.message.bytes=2097152)" \
   test "$(redpanda_rpk topic describe events.raw.dlq -c | awk '$1 == "max.message.bytes" { print $2 }')" = 2097152
+# DLQ của Event sink, cùng thời hạn và giới hạn (sinkcontract.DLQRetention,
+# DLQMaxMessageBytes).
+check "topic events.norm.dlq có sẵn và giữ 7 ngày (retention.ms=604800000)" \
+  test "$(redpanda_rpk topic describe events.norm.dlq -c | awk '$1 == "retention.ms" { print $2 }')" = 604800000
+check "topic events.norm.dlq nhận bản ghi tới 2 MiB (max.message.bytes=2097152)" \
+  test "$(redpanda_rpk topic describe events.norm.dlq -c | awk '$1 == "max.message.bytes" { print $2 }')" = 2097152
 check "ClickHouse nhận truy vấn của $EDR_CLICKHOUSE_USER bằng mật khẩu trong .env" \
   test "$(clickhouse_sql "SELECT 1")" = 1
 check "ClickHouse từ chối $EDR_CLICKHOUSE_USER sai mật khẩu" \
   fails_with "$ch_auth_failed" clickhouse_sql_as "$EDR_CLICKHOUSE_USER" "sai-$EDR_CLICKHOUSE_PASSWORD" "SELECT 1"
 check "ClickHouse không còn user default không mật khẩu" \
   fails_with "$ch_auth_failed" clickhouse_sql_as default "" "SELECT 1"
+# Kho sự kiện (06.4 mục 4): event-store-migrate chạy đủ migration của repo
+# bằng tài khoản migration; Event sink chỉ ghi được bảng đầu vào, không đọc.
+ch_migrations="$(find "$root/deploy/clickhouse/migrations" -name '*.sql' | wc -l)"
+check "event-store-migrate chạy đủ $ch_migrations migration kho sự kiện" \
+  test "$(event_store_migrations)" = "$ch_migrations"
+check "ClickHouse có bảng edr.events_raw (Null), edr.events và view ghi" \
+  test "$(clickhouse_sql "SELECT count() FROM system.tables WHERE database = 'edr' AND name IN ('events_raw', 'events', 'events_raw_to_events')")" = 3
+check "tài khoản Event sink KHÔNG đọc được edr.events" \
+  fails_with "$ch_access_denied" clickhouse_sql_as edr_event_sink "$EDR_CLICKHOUSE_EVENT_SINK_PASSWORD" "SELECT count() FROM edr.events"
+check "tài khoản Event sink KHÔNG tạo được bảng" \
+  fails_with "$ch_access_denied" clickhouse_sql_as edr_event_sink "$EDR_CLICKHOUSE_EVENT_SINK_PASSWORD" "CREATE TABLE edr.smoke_denied (v UInt8) ENGINE = Memory"
 
 # Kho chỉ nằm trong mạng data. Dò từ một container tạm trên từng mạng, dùng
 # image Redpanda có sẵn (có curl): trên backend (nơi service và agent giả lập
@@ -304,6 +336,12 @@ check "Event normalize ghi bản ghi 1–3 của KT-05 lên events.norm, key $ag
   eventually 60 norm_seqs_are "$agent_id" "1 2 3"
 check "ba sự kiện là Authentication 3002 đăng nhập thất bại" \
   test "$(norm_failed_logons "$agent_id")" = 3
+# Event sink ghi ba sự kiện vào kho (06.4 mục 4), hạn lưu 7 ngày tính từ giờ
+# nhận lần đầu (luồng TELEMETRY).
+check "Event sink ghi bản ghi 1–3 của KT-05 vào edr.events" \
+  eventually 60 store_seqs_are "$agent_id" "1 2 3"
+check "ba dòng KT-05 hết hạn đúng 7 ngày sau giờ nhận lần đầu" \
+  test "$(clickhouse_sql "SELECT countIf(expires_at = received_at + INTERVAL 7 DAY) FROM edr.events WHERE agent_id = '$agent_id'")" = 3
 # Bản ghi không phải envelope trên agent.events.raw vào events.raw.dlq, key là
 # toạ độ nguồn "<topic>:<partition>:<offset>" (06.4 mục 3 và 6). Byte đầu
 # 0x6e là trường 13 với kiểu wire 6 không tồn tại, nên chắc chắn không giải
@@ -505,6 +543,12 @@ check "agent.events.raw có đúng hai envelope key $agent_id sau khi dựng l�
 # thì 1–3 xuất hiện hai lần.
 check "Event normalize chỉ thêm 4–6 sau khi dựng lại, không xử lý lại 1–3" \
   eventually 60 norm_seqs_are "$agent_id" "1 2 3 4 5 6"
+# Consumer group ổn định của Event sink (sinkcontract.ConsumerGroup): chỉ ghi
+# 4–6; ghi lại 1–3 thì kho có bản sao vật lý của 1–3.
+check "Event sink chỉ ghi thêm 4–6 sau khi dựng lại, không ghi lại 1–3" \
+  eventually 60 store_seqs_are "$agent_id" "1 2 3 4 5 6"
+check "migration kho sự kiện không chạy lại (đúng $ch_migrations phiên bản)" \
+  test "$(event_store_migrations)" = "$ch_migrations"
 for store in "${stores[@]}"; do
   "unmark_$store"
 done
