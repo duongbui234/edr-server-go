@@ -15,7 +15,8 @@ BIN := $(CURDIR)/bin
 
 .PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-upgrade lab-down lab-clean
 
-check: proto lint test secrets console-check lab-mtls images lab-smoke lab-upgrade lab-console
+# Giải phóng mạng ingress và cổng HTTPS trước khi dựng hai lab tạm.
+check: proto lint test secrets console-check lab-mtls images lab-smoke lab-down lab-upgrade lab-console
 
 # buf và plugin sinh code chạy qua "go tool", phiên bản ghim trong tools/go.mod
 # (modfile riêng để module backend không kéo dependency của buf).

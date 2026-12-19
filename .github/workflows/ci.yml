@@ -100,6 +100,8 @@ jobs:
           fetch-depth: 0
       # lab-smoke tự tạo .env với mật khẩu ngẫu nhiên, build image, dựng lab và kiểm.
       - run: make lab-smoke
+      # Lab nâng cấp cần dùng lại dải IP cố định của mạng ingress.
+      - run: make lab-down
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
