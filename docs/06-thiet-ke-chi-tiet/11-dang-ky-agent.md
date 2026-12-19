@@ -18,6 +18,8 @@
 
 **Thay đổi 20/12/2026** Ticket 03 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code đối chiếu mốc khi mở phiên và từ chối hàng đợi đã nghỉ theo 06.1 mục “Mở phiên và đối chiếu mốc”. Tên trường, giá trị enum và giới hạn là **đề xuất của người viết, chưa chốt** (06.1 việc mở 15). (1) Khối “Protobuf: Agent Gateway ↔ Agent Management” thêm `OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED = 4`, trả kèm `PERMISSION_DENIED` sau khi rollback; Gateway đổi thành `SessionClosed` `QUEUE_EPOCH_RETIRED` theo quy tắc cùng tên. `OpenSession` trả `INVALID_ARGUMENT` khi `last_seen_ack` có luồng không nhận, luồng trùng hoặc số âm. (2) Khối “Protobuf: quản trị Agent” thêm `MachineInstallation.receive_gaps`, message `ReceiveGap` và enum `ReceiveGapKind` (import `uplink.proto` cho `Stream` và `GapReason`): `GetMachine` trả tối đa 50 khoảng mới nhất của mỗi bản cài, theo LLD 9.1 mục 5.1 (khoảng mất hiện trên chi tiết máy). Con số 50 là đề xuất. Sửa theo: hai khối Protobuf vừa nêu. Dòng này giải quyết phần `QUEUE_EPOCH_RETIRED` trong “Chưa sửa theo” của dòng 20/12/2026 trước. Chưa sửa theo: `DeclareGap` (ticket 15 của Phase 2), `GetUplinkHolds` (ticket 13); API Gateway và Console chưa hiện `receive_gaps` (ticket 10 của Phase 2, 06.23).
 
+**Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) bổ sung `GetUplinkHolds` vào hợp đồng quản trị; chỉ danh tính API Gateway được lấy ảnh chụp phạm vi chặn cho lượt đọc kho. Sửa theo: khối “Protobuf: quản trị Agent”. Chưa sửa theo: công cụ lập và thu hẹp phạm vi (ticket 13).
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -497,6 +499,8 @@ import "google/protobuf/timestamp.proto";
 import "edr/lab/uplink/v1/uplink.proto";
 
 service AgentAdministrationService {
+  // Chỉ API Gateway lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+  rpc GetUplinkHolds(GetUplinkHoldsRequest) returns (GetUplinkHoldsResponse);
   rpc EmergencyRevokeCertificate(EmergencyRevokeCertificateRequest) returns (EmergencyRevokeCertificateResponse);
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
@@ -510,6 +514,21 @@ service AgentAdministrationService {
   rpc GetEnrollmentRequest(GetEnrollmentRequestRequest) returns (GetEnrollmentRequestResponse);
   rpc ApproveEnrollmentRequest(ApproveEnrollmentRequestRequest) returns (ApproveEnrollmentRequestResponse);
   rpc RejectEnrollmentRequest(RejectEnrollmentRequestRequest) returns (RejectEnrollmentRequestResponse);
+}
+
+message GetUplinkHoldsRequest {}
+
+message GetUplinkHoldsResponse {
+  repeated UplinkHold holds = 1; // Toàn bộ phạm vi, không lọc theo nhóm.
+  bool complete = 2; // Bắt buộc bật cả khi tập rỗng; thiếu thì dừng lượt đọc.
+}
+
+message UplinkHold {
+  string agent_id = 1; // Bản cài, kể cả khi không còn tiến độ.
+  edr.lab.uplink.v1.Stream stream = 2; // Luồng của khoá nguồn.
+  bytes queue_epoch = 3; // 16 byte hoặc rỗng để chặn mọi epoch.
+  int64 first_seq = 4; // Cận dưới tính cả số này.
+  int64 last_seq = 5; // Cận trên tính cả số này.
 }
 
 message EmergencyRevokeCertificateRequest {

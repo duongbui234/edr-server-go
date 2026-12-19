@@ -21,6 +21,8 @@
 
 **Thay đổi 20/12/2026** Theo ticket 08 của Phase 2 (Event sink ghi kho ClickHouse, thử với Redpanda v26.3.1, Vector 0.54.0 và ClickHouse 26.3.77.6 thật); đề xuất của người viết, chưa chốt. (1) Thời hạn lưu theo luồng nằm trong bảng `event_retention` mà view ghi đọc ở mỗi khối INSERT, thay cho hằng 7 và 90 ngày trong view, để đặt lại và rút ngắn được khi thử; luồng thiếu thời hạn làm INSERT lỗi. (2) View ghi chạy bằng quyền tài khoản migration (`SQL SECURITY DEFINER`), nên Event sink chỉ cần INSERT trên `events_raw`. (3) DDL chạy lại được (`IF NOT EXISTS`) và có phiên bản trong `edr.schema_migrations`; migration của lab nằm ở `deploy/clickhouse/migrations/`. (4) Thêm `events.norm.dlq` cho bản ghi `events.norm` sai lược đồ đích, tập mã lỗi của Event sink và bộ đếm của nó. Dòng này giải quyết phần "migration" và "cấu hình Vector" của Event sink ở ba dòng thay đổi 19/12/2026. Sửa theo: mục 1, 3, 4, việc mở 1 và 9. Chưa sửa theo: tài khoản đọc của Event Search và công cụ đối soát, TLS (ticket 12); chi phí truy vấn khi loại trùng (R7); đích phát lại và cách xem `events.norm.dlq` trong công cụ DLQ (ticket 07 mới phát lại `events.raw.dlq`).
 
+**Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai hợp đồng đọc qua Event Search và tài khoản ClickHouse chỉ đọc, dùng đồng hồ tiêm vào và phạm vi chặn đầy đủ. Sửa theo: mục 4–6. Chưa sửa theo: TLS kho (ticket 12), tài khoản đối soát (ticket 13) và đo tải R7 (ticket 19).
+
 **Thay đổi 20/12/2026** Theo quyết định chấp nhận có kiểm soát Vector #24543 (người dùng, 20/12/2026, ticket 21): thêm cảnh báo toạ độ từ bước xác nhận Kafka và thao tác lùi offset có kiểm toán. Sửa theo: mục 3, LLD 9.1 mục 4 và 04.3 mục 9.1. Chưa sửa theo: quyền và danh tính riêng của người vận hành (ticket 12), cảnh báo Prometheus (ticket 11).
 
 ## 1. Từ nguồn tới kho
@@ -298,7 +300,7 @@ FROM events_raw AS r
 LEFT ANY JOIN event_retention AS p ON p.stream = r.stream;
 ```
 
-`event_id` là trường định danh trong DDL mẫu, tương ứng vai trò `_id` ở 04.3 mục 9.1. M1 bổ sung cột trích riêng khi có fixture cho tiến trình, tệp, mạng và các lớp khác. Kiểm IPv4/IPv6 đầu vào và chuyển IPv4 sang dạng IPv4-mapped IPv6 cho cột tìm kiếm, đồng thời giữ giá trị chuẩn hoá phù hợp trong `raw`. Dùng tài khoản migrate riêng. Event sink chỉ có quyền ghi bảng đầu vào (lab: `edr_migration` và `edr_event_sink` khai báo trong `deploy/clickhouse/users.d/edr-users.xml`; profile của Event sink tắt `async_insert` và từ chối trường lạ). Event Search và Detection engine dùng quyền theo công việc, trong đó tài khoản chạy luật SQL chỉ đọc theo 04.3. Công cụ đối soát khôi phục dùng tài khoản chỉ đọc riêng trên `events_raw` và `events`, không qua giới hạn nhóm của Event Search, để liệt kê epoch, số lớn nhất còn trong kho và mọi bản sao cần đối chiếu.
+`event_id` là trường định danh trong DDL mẫu, tương ứng vai trò `_id` ở 04.3 mục 9.1. M1 bổ sung cột trích riêng khi có fixture cho tiến trình, tệp, mạng và các lớp khác. Kiểm IPv4/IPv6 đầu vào và chuyển IPv4 sang dạng IPv4-mapped IPv6 cho cột tìm kiếm, đồng thời giữ giá trị chuẩn hoá phù hợp trong `raw`. Dùng tài khoản migrate riêng. Event sink chỉ có quyền ghi bảng đầu vào (lab: `edr_migration` và `edr_event_sink` khai báo trong `deploy/clickhouse/users.d/edr-users.xml`; profile của Event sink tắt `async_insert` và từ chối trường lạ). Event Search dùng tài khoản `edr_event_search` chỉ SELECT trên `edr.events`, với tối đa hai thread và 256 MiB mỗi truy vấn, 30 giây và tám truy vấn đồng thời cho tài khoản. Detection engine dùng quyền theo công việc, trong đó tài khoản chạy luật SQL chỉ đọc theo 04.3. Công cụ đối soát khôi phục dùng tài khoản chỉ đọc riêng trên `events_raw` và `events`, không qua giới hạn nhóm của Event Search, để liệt kê epoch, số lớn nhất còn trong kho và mọi bản sao cần đối chiếu.
 
 ## 5. Xử lý bản sao và hợp đồng đọc
 
@@ -332,6 +334,8 @@ Thử cả retry cùng block và retry chia lô khác, ở hai tầng: agent chi
 | 4698 có An tạo và SYSTEM chạy, sau đó bỏ Subject | Lần đầu `job.user.name=An`, lần sau không có `job.user`. Hai lần đều giữ `edr.run_as=SYSTEM`. |
 | Mốc 43, bản ghi 44 đã giữ cho KT-05, sau đó Máy đổi nhóm và tên | Chỉ ghi 44 với nhóm và tên cũ, 45–50 với nhóm và tên mới. Phát lại riêng 44 từ DLQ vẫn giữ đúng ID, nhóm và giờ nhận. |
 | Nhập fixture lớp chưa hỗ trợ hoặc raw sai version | Pipeline phân loại rõ sai version/schema, có dấu vết qua DLQ. Kết quả lab không ghi giả một class OCSF. |
+
+Ticket 09 kiểm đường đọc trên ClickHouse 26.3 bằng fixture tổng hợp: phạm vi chặn theo epoch và mọi epoch, hai nhóm trong cùng khối INSERT, ranh giới mili giây, cursor trùng giờ, lọc giờ nhận và lần ghi kho cuối. Lab smoke đi hết từ KT-05 tới danh sách, trang sau, chi tiết và lần ghi kho cuối qua HTTPS. Ca ánh xạ và nguồn DLQ vẫn thuộc kiểm thử pipeline; đo tải R7 thuộc ticket 19.
 
 ## 7. Việc còn mở
 

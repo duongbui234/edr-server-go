@@ -21,6 +21,7 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	AgentAdministrationService_GetUplinkHolds_FullMethodName             = "/edr.internal.agentmanagement.v1.AgentAdministrationService/GetUplinkHolds"
 	AgentAdministrationService_EmergencyRevokeCertificate_FullMethodName = "/edr.internal.agentmanagement.v1.AgentAdministrationService/EmergencyRevokeCertificate"
 	AgentAdministrationService_ListMachines_FullMethodName               = "/edr.internal.agentmanagement.v1.AgentAdministrationService/ListMachines"
 	AgentAdministrationService_GetMachine_FullMethodName                 = "/edr.internal.agentmanagement.v1.AgentAdministrationService/GetMachine"
@@ -39,6 +40,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AgentAdministrationServiceClient interface {
+	// Chỉ API Gateway lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+	GetUplinkHolds(ctx context.Context, in *GetUplinkHoldsRequest, opts ...grpc.CallOption) (*GetUplinkHoldsResponse, error)
 	EmergencyRevokeCertificate(ctx context.Context, in *EmergencyRevokeCertificateRequest, opts ...grpc.CallOption) (*EmergencyRevokeCertificateResponse, error)
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
 	ListMachines(ctx context.Context, in *ListMachinesRequest, opts ...grpc.CallOption) (*ListMachinesResponse, error)
@@ -60,6 +63,16 @@ type agentAdministrationServiceClient struct {
 
 func NewAgentAdministrationServiceClient(cc grpc.ClientConnInterface) AgentAdministrationServiceClient {
 	return &agentAdministrationServiceClient{cc}
+}
+
+func (c *agentAdministrationServiceClient) GetUplinkHolds(ctx context.Context, in *GetUplinkHoldsRequest, opts ...grpc.CallOption) (*GetUplinkHoldsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetUplinkHoldsResponse)
+	err := c.cc.Invoke(ctx, AgentAdministrationService_GetUplinkHolds_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *agentAdministrationServiceClient) EmergencyRevokeCertificate(ctx context.Context, in *EmergencyRevokeCertificateRequest, opts ...grpc.CallOption) (*EmergencyRevokeCertificateResponse, error) {
@@ -186,6 +199,8 @@ func (c *agentAdministrationServiceClient) RejectEnrollmentRequest(ctx context.C
 // All implementations must embed UnimplementedAgentAdministrationServiceServer
 // for forward compatibility.
 type AgentAdministrationServiceServer interface {
+	// Chỉ API Gateway lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+	GetUplinkHolds(context.Context, *GetUplinkHoldsRequest) (*GetUplinkHoldsResponse, error)
 	EmergencyRevokeCertificate(context.Context, *EmergencyRevokeCertificateRequest) (*EmergencyRevokeCertificateResponse, error)
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
 	ListMachines(context.Context, *ListMachinesRequest) (*ListMachinesResponse, error)
@@ -209,6 +224,9 @@ type AgentAdministrationServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedAgentAdministrationServiceServer struct{}
 
+func (UnimplementedAgentAdministrationServiceServer) GetUplinkHolds(context.Context, *GetUplinkHoldsRequest) (*GetUplinkHoldsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetUplinkHolds not implemented")
+}
 func (UnimplementedAgentAdministrationServiceServer) EmergencyRevokeCertificate(context.Context, *EmergencyRevokeCertificateRequest) (*EmergencyRevokeCertificateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EmergencyRevokeCertificate not implemented")
 }
@@ -265,6 +283,24 @@ func RegisterAgentAdministrationServiceServer(s grpc.ServiceRegistrar, srv Agent
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&AgentAdministrationService_ServiceDesc, srv)
+}
+
+func _AgentAdministrationService_GetUplinkHolds_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetUplinkHoldsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentAdministrationServiceServer).GetUplinkHolds(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentAdministrationService_GetUplinkHolds_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentAdministrationServiceServer).GetUplinkHolds(ctx, req.(*GetUplinkHoldsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _AgentAdministrationService_EmergencyRevokeCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -490,6 +526,10 @@ var AgentAdministrationService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "edr.internal.agentmanagement.v1.AgentAdministrationService",
 	HandlerType: (*AgentAdministrationServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetUplinkHolds",
+			Handler:    _AgentAdministrationService_GetUplinkHolds_Handler,
+		},
 		{
 			MethodName: "EmergencyRevokeCertificate",
 			Handler:    _AgentAdministrationService_EmergencyRevokeCertificate_Handler,

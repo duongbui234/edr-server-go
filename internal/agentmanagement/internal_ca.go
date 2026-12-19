@@ -50,12 +50,13 @@ func ProvisionInternalCA(caDir, outDir string, now time.Time) error {
 	}
 	for _, service := range []struct {
 		name  string           // Tên trong SAN và tên thư mục volume.
-		usage x509.ExtKeyUsage // Gateway gọi RPC, hai dịch vụ còn lại nhận RPC.
+		usage x509.ExtKeyUsage // Hai Gateway gọi RPC; các dịch vụ còn lại nhận RPC.
 	}{
 		{mtls.AgentManagement, x509.ExtKeyUsageServerAuth},
 		{mtls.AgentGateway, x509.ExtKeyUsageClientAuth},
 		{mtls.IdentityAccess, x509.ExtKeyUsageServerAuth},
 		{mtls.APIGateway, x509.ExtKeyUsageClientAuth},
+		{mtls.EventSearch, x509.ExtKeyUsageServerAuth}, // Chỉ nhận RPC đọc từ API Gateway.
 	} {
 		if err := ca.ensureInternalCert(filepath.Join(outDir, service.name), service.name, service.usage, now); err != nil {
 			return fmt.Errorf("cấp danh tính nội bộ %s: %w", service.name, err)

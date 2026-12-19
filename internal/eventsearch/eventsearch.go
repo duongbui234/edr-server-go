@@ -1,0 +1,136 @@
+package eventsearch
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net"
+	"time"
+
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+
+	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
+	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/config"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
+	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+)
+
+// Name là danh tính SAN, Compose, log và kiểm toán của Event Search.
+const Name = mtls.EventSearch
+
+// DatabaseEnv dùng DSN của role migration khi migrate, và runtime khi serve.
+const DatabaseEnv = "EDR_EVENT_SEARCH_DATABASE_URL"
+
+// Config giữ cổng mTLS, điểm đọc kho, dung sai giờ và thiết lập kiểm toán.
+type Config struct {
+	config.Base
+	// GRPCAddr là cổng riêng chỉ để API Gateway gọi.
+	GRPCAddr string `env:"EDR_EVENT_SEARCH_GRPC_ADDR" envDefault:":8080"`
+	// InternalCAFile, InternalCertFile, InternalKeyFile lấy từ volume danh tính riêng.
+	InternalCAFile   string `env:"EDR_EVENT_SEARCH_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
+	InternalCertFile string `env:"EDR_EVENT_SEARCH_INTERNAL_CERT_FILE" envDefault:"/etc/edr/internal-tls/tls.crt"`
+	InternalKeyFile  string `env:"EDR_EVENT_SEARCH_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
+	// ClickHouseURL nối kho qua mạng data; ClickHousePassword thuộc tài khoản SELECT.
+	ClickHouseURL      string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_URL,required"`
+	ClickHousePassword string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD,required"`
+	// MaxClockSkew là dung sai không âm theo mili giây; 0 tắt phần bù giờ.
+	MaxClockSkew time.Duration `env:"EDR_EVENT_SEARCH_MAX_CLOCK_SKEW" envDefault:"5s"`
+	// AuditEnabled bật ghi trước khi trả dữ liệu; DatabaseURL dùng role chỉ INSERT.
+	AuditEnabled bool   `env:"EDR_EVENT_SEARCH_AUDIT_ENABLED" envDefault:"true"`
+	DatabaseURL  string `env:"EDR_EVENT_SEARCH_DATABASE_URL"`
+}
+
+// Run dùng ctx của app, log/metrics/readiness từ rt và cfg từ môi trường.
+// Mở RPC sau khi cấu hình hợp lệ và mốc bật kiểm toán đã commit. Trả lỗi
+// khi không chuẩn bị hoặc dừng được dịch vụ trong ngân sách.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+	if cfg.MaxClockSkew < 0 || cfg.MaxClockSkew%time.Millisecond != 0 {
+		return errors.New("EDR_EVENT_SEARCH_MAX_CLOCK_SKEW phải không âm và là số nguyên mili giây")
+	}
+	id, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
+	if err != nil {
+		return err
+	}
+	var db *sql.DB
+	var recorder *audit.Recorder
+	if cfg.AuditEnabled {
+		db, err = postgres.Open(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = db.Close() }()
+		recorder = audit.New(Name, rt.Log, rt.Metrics)
+		rt.Health.Add("postgres", db.PingContext)
+	}
+	search, err := NewServer(cfg.ClickHouseURL, cfg.ClickHousePassword, time.Now, cfg.MaxClockSkew, db, recorder)
+	if err != nil {
+		return err
+	}
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
+	if err != nil {
+		return fmt.Errorf("mở cổng gRPC Event Search: %w", err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	if recorder != nil {
+		if err := recorder.Record(ctx, db, auditLifecycle("audit.enable")); err != nil {
+			return err
+		}
+	}
+	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
+	// Chỉ API Gateway được gửi danh tính đã kiểm và ảnh chụp phạm vi.
+	policy := mtls.RPCPolicy{es.EventSearchService_ReadEvents_FullMethodName: {mtls.APIGateway}}
+	srv := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(id.ServerTLS(mtls.APIGateway))),
+		grpc.UnaryInterceptor(policy.Unary()),
+		grpc.StreamInterceptor(policy.Stream()),
+	)
+	defer srv.Stop()
+	es.RegisterEventSearchServiceServer(srv, search)
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	rt.Health.MarkReady()
+
+	select {
+	case err := <-done:
+		return fmt.Errorf("gRPC Event Search dừng bất thường: %w", err)
+	case <-ctx.Done():
+	}
+	drained := make(chan struct{})
+	go func() {
+		srv.GracefulStop()
+		close(drained)
+	}()
+	// Chia đôi thời hạn dừng, luôn chừa phần dương cho audit dù timeout là 1ns.
+	drain := cfg.ShutdownTimeout / 2
+	select {
+	case <-drained:
+	case <-time.After(drain):
+		srv.Stop()
+	}
+	var auditErr error
+	if recorder != nil {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout-drain)
+		defer cancel()
+		auditErr = recorder.Record(stopCtx, db, auditLifecycle("audit.disable"))
+	}
+	if err := <-done; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+		return errors.Join(auditErr, err)
+	}
+	return auditErr
+}
+
+// auditLifecycle tạo bằng chứng bật hoặc tắt kiểm toán bằng action của tiến trình.
+func auditLifecycle(action string) audit.Event {
+	return audit.Event{
+		EventType: "audit_lifecycle", ActorType: "system", ActorID: Name,
+		Action: action, ObjectType: "audit", ObjectID: Name,
+		Outcome: "success", RequestID: uuid.New(),
+	}
+}
