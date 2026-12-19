@@ -197,3 +197,51 @@ func (w observingWriter) WriteRawBatches(ctx context.Context, envelopes []*rawv1
 	w.observe()
 	return w.real.WriteRawBatches(ctx, envelopes)
 }
+
+// Bản ghi đơn quá lớn (kế hoạch Q47; 06.1 "Hàng đợi simulator"): trước khi
+// cấp số, simulator đo payload của lô chỉ chứa bản ghi đó. Vượt 256 KiB một
+// byte thì từ chối, không cấp số, hàng đợi giữ nguyên và bộ đếm lỗi của đúng
+// loại dữ liệu (luồng telemetry) tăng một. Bản ghi vừa đúng 256 KiB nhận số
+// kế tiếp liền mạch và được Gateway nhận trong lô của riêng nó.
+func TestSimulatorRejectsOversizedRecordBeforeNumbering(t *testing.T) {
+	t.Parallel()
+	l := startLab(t)
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	ctx := t.Context()
+	telemetry := uplink.Stream_STREAM_TELEMETRY
+	enqueueTelemetry(t, st, telemetryItems(t, 1, 2))
+
+	tooBig := itemWithPayloadSize(t, "lon-qua", uplinkcontract.MaxBatchPayloadBytes+1)
+	_, _, err := st.Enqueue(ctx, telemetry, [][]byte{tooBig})
+	var tooLarge *agentsim.RecordTooLargeError
+	require.ErrorAs(t, err, &tooLarge)
+	require.Equal(t, telemetry, tooLarge.Stream)
+	require.Equal(t, uplinkcontract.MaxBatchPayloadBytes+1, tooLarge.PayloadBytes)
+	progress, err := st.Progress(ctx, telemetry)
+	require.NoError(t, err)
+	require.Equal(t, agentsim.StreamProgress{LastSeq: 2}, progress, "không cấp số cho bản ghi bị từ chối")
+	requireRejectedRecords(t, st, telemetry, 1)
+	requireRejectedRecords(t, st, uplink.Stream_STREAM_ALERT, 0)
+
+	fits := itemWithPayloadSize(t, "vua-tran", uplinkcontract.MaxBatchPayloadBytes)
+	first, last, err := st.Enqueue(ctx, telemetry, [][]byte{fits})
+	require.NoError(t, err)
+	require.Equal(t, [2]int64{3, 3}, [2]int64{first, last}, "số kế tiếp liền mạch")
+	session := openSession(t, l, id, st)
+	flushed, err := session.Flush(ctx)
+	require.NoError(t, err)
+	require.Equal(t, agentsim.FlushResult{Batches: 2, Acked: 3, AckedSeq: 3}, flushed)
+	envelopes := rawEnvelopes(t, id.AgentID)
+	require.Len(t, envelopes, 2)
+	require.EqualValues(t, 3, envelopes[1].GetBatch().GetFirstSeq())
+	require.Len(t, envelopes[1].GetBatch().GetPayload(), uplinkcontract.MaxBatchPayloadBytes)
+	requireRejectedRecords(t, st, telemetry, 1)
+}
+
+// requireRejectedRecords kiểm bộ đếm bản ghi bị từ chối vì quá lớn của luồng.
+func requireRejectedRecords(t *testing.T, st *agentsim.State, stream uplink.Stream, want int64) {
+	t.Helper()
+	got, err := st.RejectedRecords(t.Context(), stream, agentsim.RejectTooLarge)
+	require.NoError(t, err)
+	require.Equal(t, want, got, "bộ đếm bản ghi quá lớn của luồng %s", stream)
+}

@@ -83,18 +83,72 @@ func (s *State) NewQueue(ctx context.Context) (int64, error) {
 	return dropped, nil
 }
 
+// RecordRejectReason là lý do simulator từ chối một bản ghi trước khi cấp
+// số; mỗi lý do có bộ đếm riêng theo luồng (bảng record_rejection).
+type RecordRejectReason string
+
+// RejectTooLarge: lô chỉ chứa bản ghi đó đã dài hơn
+// uplinkcontract.MaxBatchPayloadBytes (kế hoạch Q47), nên không lô nào gửi
+// được nó.
+const RejectTooLarge RecordRejectReason = "too_large"
+
+// RecordTooLargeError: Enqueue từ chối vì có bản ghi mà riêng lô một phần tử
+// của nó đã vượt trần byte (kế hoạch Q47). Không bản ghi nào của lần gọi
+// được cấp số; bộ đếm RejectTooLarge của luồng đã tăng một cho mỗi bản ghi
+// quá lớn.
+type RecordTooLargeError struct {
+	// Stream: loại dữ liệu của bản ghi.
+	Stream uplinkv1.Stream
+	// Index: vị trí bản ghi quá lớn đầu tiên trong items của Enqueue.
+	Index int
+	// PayloadBytes: độ dài payload của lô chỉ chứa bản ghi đó, tính cả tag
+	// và độ dài bao ngoài.
+	PayloadBytes int
+	// Rejected: số bản ghi quá lớn trong lần gọi (đã cộng vào bộ đếm).
+	Rejected int
+}
+
+// Error mô tả lỗi cho log, không kèm nội dung bản ghi.
+func (e *RecordTooLargeError) Error() string {
+	return fmt.Sprintf("bản ghi %d của luồng %s quá lớn: lô một phần tử dài %d byte, trần %d byte (%d bản ghi bị từ chối)",
+		e.Index, e.Stream, e.PayloadBytes, uplinkcontract.MaxBatchPayloadBytes, e.Rejected)
+}
+
 // Enqueue cấp số thứ tự liền mạch cho các bản ghi rồi lưu vào hàng đợi của
 // luồng, trong một giao dịch (06.1: mỗi luồng một dãy bắt đầu từ 1).
+//
+// Trước khi cấp số, đo payload của lô chỉ chứa từng bản ghi (kế hoạch Q47).
+// Có bản ghi vượt uplinkcontract.MaxBatchPayloadBytes thì cả lần gọi bị từ
+// chối: không bản ghi nào được cấp số, hàng đợi giữ nguyên, nên số kế tiếp
+// vẫn liền mạch và không cần GapNotice. Bộ đếm theo luồng tăng một cho mỗi
+// bản ghi quá lớn. Không cắt nội dung bản ghi. Phía gọi bỏ bản ghi quá lớn
+// rồi gọi lại với phần còn lại nếu cần.
 //
 // Tham số:
 //   - ctx:    huỷ thì bỏ giao dịch.
 //   - stream: luồng của bản ghi.
 //   - items:  bản ghi đã mã hoá (với telemetry: một TelemetryItemV1 mỗi phần tử).
 //
-// Trả số đầu và số cuối đã cấp; lỗi khi ghi tệp lỗi hoặc items rỗng.
+// Trả số đầu và số cuối đã cấp. Lỗi: *RecordTooLargeError khi có bản ghi
+// quá lớn; lỗi khi items rỗng hoặc ghi tệp lỗi.
 func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]byte) (first, last int64, err error) {
 	if len(items) == 0 {
 		return 0, 0, errors.New("không có bản ghi nào để xếp hàng")
+	}
+	var tooLarge *RecordTooLargeError
+	for i, item := range items {
+		if size := elementPayloadSize(item); size > uplinkcontract.MaxBatchPayloadBytes {
+			if tooLarge == nil {
+				tooLarge = &RecordTooLargeError{Stream: stream, Index: i, PayloadBytes: size}
+			}
+			tooLarge.Rejected++
+		}
+	}
+	if tooLarge != nil {
+		if err := s.countRejected(ctx, stream, RejectTooLarge, tooLarge.Rejected); err != nil {
+			return 0, 0, err
+		}
+		return 0, 0, tooLarge
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -223,6 +277,49 @@ func lastSeq(ctx context.Context, tx *sql.Tx, stream uplinkv1.Stream) (int64, er
 		return 0, fmt.Errorf("đọc số cuối: %w", err)
 	}
 	return last, nil
+}
+
+// countRejected cộng n vào bộ đếm bản ghi bị từ chối của (luồng, lý do),
+// trong giao dịch riêng: bản ghi bị từ chối không vào hàng đợi nên không có
+// giao dịch xếp hàng nào để đi cùng.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần ghi.
+//   - stream: loại dữ liệu của bản ghi.
+//   - reason: lý do từ chối.
+//   - n:      số bản ghi bị từ chối, ≥ 1.
+//
+// Trả lỗi khi ghi tệp lỗi.
+func (s *State) countRejected(ctx context.Context, stream uplinkv1.Stream, reason RecordRejectReason, n int) error {
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO record_rejection (stream, reason, count) VALUES (?, ?, ?)
+		ON CONFLICT (stream, reason) DO UPDATE SET count = count + excluded.count`,
+		int(stream), string(reason), n); err != nil {
+		return fmt.Errorf("ghi bộ đếm bản ghi bị từ chối: %w", err)
+	}
+	return nil
+}
+
+// RejectedRecords đọc bộ đếm bản ghi simulator đã từ chối trước khi cấp số,
+// theo loại dữ liệu và lý do (kế hoạch Q47), như Agent thật báo trong Status.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần đọc.
+//   - stream: loại dữ liệu.
+//   - reason: lý do từ chối.
+//
+// Trả số bản ghi đã từ chối, 0 khi chưa từng có. Lỗi khi đọc tệp lỗi.
+func (s *State) RejectedRecords(ctx context.Context, stream uplinkv1.Stream, reason RecordRejectReason) (int64, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT count FROM record_rejection WHERE stream = ? AND reason = ?`, int(stream), string(reason)).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("đọc bộ đếm bản ghi bị từ chối: %w", err)
+	}
+	return n, nil
 }
 
 // StreamProgress là tiến độ của một luồng trong hàng đợi gửi, như Agent thật
