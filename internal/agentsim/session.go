@@ -365,6 +365,11 @@ func (s *Session) close() {
 	_ = s.conn.Close()
 }
 
+// errStreamEndedWithoutClose: Gateway kết thúc stream mà không gửi
+// SessionClosed (ví dụ tiến trình Gateway bị giết). Deliver coi là lỗi tạm
+// thời và nối lại theo lịch Q34.
+var errStreamEndedWithoutClose = errors.New("cổng agent đóng stream mà không gửi SessionClosed")
+
 // recv đọc một frame của Gateway.
 //
 // Trả frame; *SessionClosedError khi frame là SessionClosed; lỗi khi
@@ -373,7 +378,7 @@ func (s *Session) close() {
 func (s *Session) recv() (*uplinkv1.GatewayFrame, error) {
 	f, err := s.stream.Recv()
 	if errors.Is(err, io.EOF) {
-		return nil, errors.New("cổng agent đóng stream mà không gửi SessionClosed")
+		return nil, errStreamEndedWithoutClose
 	}
 	if err != nil {
 		return nil, err

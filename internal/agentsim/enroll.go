@@ -58,13 +58,45 @@ type Config struct {
 	MachineGUID string
 	// SupportsUninstallSecret bật thương lượng trong Hello của Agent mới.
 	SupportsUninstallSecret bool
-	// Log: nơi Connect ghi việc tạo hàng đợi mới kèm số bản ghi bỏ lại.
-	// nil thì dùng slog.Default() (stderr của lệnh edr-agent-sim).
+	// Log: nơi Connect và Deliver ghi việc tạo hàng đợi mới (kèm số bản ghi
+	// bỏ lại) và báo suy giảm. nil thì dùng slog.Default() (stderr của lệnh
+	// edr-agent-sim).
 	Log *slog.Logger
-	// Sleep: chờ d trước khi nối lại, trả lỗi khi ctx bị huỷ trước. nil thì
-	// chờ bằng đồng hồ thật; test tiêm hàm khác để không chờ thật và đọc
-	// được thời gian chờ đã chọn.
-	Sleep func(ctx context.Context, d time.Duration) error
+	// Clock: đồng hồ cho mọi lần chờ (lịch thử lại Q34, nhịp gửi bù 100 bản
+	// ghi/giây). nil thì dùng đồng hồ thật; test tiêm đồng hồ điều khiển được
+	// để không chờ thật và đọc được thời gian chờ đã chọn.
+	Clock Clock
+	// Random: nguồn số ngẫu nhiên trong [0, 1) cho jitter ±20%. nil thì dùng
+	// math/rand/v2; test tiêm giá trị cố định để so thời gian chờ chính xác.
+	Random func() float64
+	// NetworkUp: mỗi giá trị nhận được là một lần mạng hoạt động trở lại
+	// (kế hoạch Q46), đánh thức Agent sớm khỏi lần chờ đang dở. nil khi không
+	// có nguồn tín hiệu, như trong lab Compose. Không đóng kênh.
+	NetworkUp <-chan struct{}
+}
+
+// clock trả Config.Clock, hoặc đồng hồ thật khi chưa đặt.
+func (c Config) clock() Clock {
+	if c.Clock == nil {
+		return realClock{}
+	}
+	return c.Clock
+}
+
+// random trả Config.Random, hoặc math/rand/v2 khi chưa đặt.
+func (c Config) random() func() float64 {
+	if c.Random == nil {
+		return randv2.Float64 // #nosec G404 -- jitter thời điểm thử lại, không phải bí mật.
+	}
+	return c.Random
+}
+
+// logger trả Config.Log, hoặc slog.Default() khi chưa đặt.
+func (c Config) logger() *slog.Logger {
+	if c.Log == nil {
+		return slog.Default()
+	}
+	return c.Log
 }
 
 // Identity là định danh của máy giả lập sau khi đăng ký.

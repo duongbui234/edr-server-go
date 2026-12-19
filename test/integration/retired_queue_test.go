@@ -3,7 +3,6 @@ package integration
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -71,17 +70,16 @@ func TestDiskImageWithRetiredQueue(t *testing.T) {
 		require.Equal(t, uplink.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED, closed.Reason)
 		require.Zero(t, closed.RetryAfter)
 
-		// Simulator tạo hàng đợi mới rồi nối lại sau thời gian chờ có jitter.
+		// Simulator tạo hàng đợi mới rồi nối lại sau bước đầu của lịch Q34
+		// (1 giây, jitter ±20%), đo bằng đồng hồ ảo.
 		var logs bytes.Buffer
-		var waited []time.Duration
+		clock := newVirtualClock()
 		cfg := l.simConfig("")
 		cfg.Log = slog.New(slog.NewJSONHandler(&logs, nil))
-		cfg.Sleep = func(_ context.Context, d time.Duration) error {
-			waited = append(waited, d)
-			return nil
-		}
+		cfg.Clock = clock
 		session, err := agentsim.Connect(ctx, cfg, id, clone)
 		require.NoError(t, err)
+		waited := clock.waits()
 		require.Len(t, waited, 1)
 		require.GreaterOrEqual(t, waited[0], 800*time.Millisecond)
 		require.LessOrEqual(t, waited[0], 1200*time.Millisecond)
