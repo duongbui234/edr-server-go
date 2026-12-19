@@ -7,6 +7,8 @@ import "google/protobuf/timestamp.proto";
 import "edr/lab/uplink/v1/uplink.proto";
 
 service AgentAdministrationService {
+  // Chỉ API Gateway lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+  rpc GetUplinkHolds(GetUplinkHoldsRequest) returns (GetUplinkHoldsResponse);
   rpc EmergencyRevokeCertificate(EmergencyRevokeCertificateRequest) returns (EmergencyRevokeCertificateResponse);
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
@@ -20,6 +22,21 @@ service AgentAdministrationService {
   rpc GetEnrollmentRequest(GetEnrollmentRequestRequest) returns (GetEnrollmentRequestResponse);
   rpc ApproveEnrollmentRequest(ApproveEnrollmentRequestRequest) returns (ApproveEnrollmentRequestResponse);
   rpc RejectEnrollmentRequest(RejectEnrollmentRequestRequest) returns (RejectEnrollmentRequestResponse);
+}
+
+message GetUplinkHoldsRequest {}
+
+message GetUplinkHoldsResponse {
+  repeated UplinkHold holds = 1; // Toàn bộ phạm vi, không lọc theo nhóm.
+  bool complete = 2; // Bắt buộc bật cả khi tập rỗng; thiếu thì dừng lượt đọc.
+}
+
+message UplinkHold {
+  string agent_id = 1; // Bản cài, kể cả khi không còn tiến độ.
+  edr.lab.uplink.v1.Stream stream = 2; // Luồng của khoá nguồn.
+  bytes queue_epoch = 3; // 16 byte hoặc rỗng để chặn mọi epoch.
+  int64 first_seq = 4; // Cận dưới tính cả số này.
+  int64 last_seq = 5; // Cận trên tính cả số này.
 }
 
 message EmergencyRevokeCertificateRequest {

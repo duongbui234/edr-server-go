@@ -101,6 +101,19 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        event-search:
+          # Event Search chỉ dùng RPC nội bộ, hợp đồng và thư viện nền.
+          files: ["**/internal/eventsearch/**", "**/cmd/edr-event-search/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: Event Search không import code của container khác (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/eventsearch
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
+
         dlq:
           # Công cụ vận hành DLQ của khối Xử lý log (04.3 mục 11.4 "Topic
           # lỗi"), không phải container chạy nền nhưng cùng luật: chỉ biết

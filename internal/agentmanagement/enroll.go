@@ -84,6 +84,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 	// API Gateway là bên gọi nội bộ cho các RPC quản trị. Cho bắt tay mTLS
 	// nhưng các RPC của Agent chỉ nằm trong quyền của Agent Gateway.
 	policy := mtls.RPCPolicy{
+		amv1.AgentAdministrationService_GetUplinkHolds_FullMethodName:             {mtls.APIGateway}, // Chỉ API Gateway lấy ảnh chụp cho lượt đọc kho.
 		amv1.AgentAdministrationService_EmergencyRevokeCertificate_FullMethodName: {mtls.APIGateway},
 		amv1.AgentAdministrationService_ListEnrollmentRequests_FullMethodName:     {mtls.APIGateway},
 		amv1.AgentAdministrationService_GetEnrollmentRequest_FullMethodName:       {mtls.APIGateway},

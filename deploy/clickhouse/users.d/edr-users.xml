@@ -11,7 +11,7 @@
   (Compose truyền từ deploy/compose/.env và từ chối chạy khi thiếu). ClickHouse
   tự nạp lại tệp khi nó đổi.
 
-  Ticket 12 thêm TLS, tài khoản đọc của Event Search và tài khoản chỉ đọc của
+  Ticket 12 thêm TLS và tài khoản chỉ đọc của
   công cụ đối soát khôi phục.
 -->
 <clickhouse>
@@ -35,6 +35,15 @@
       -->
       <input_format_skip_unknown_fields>0</input_format_skip_unknown_fields>
     </edr_event_sink>
+    <!-- Giới hạn từ phía kho áp cả khi client không gửi hạn riêng. -->
+    <edr_event_search>
+      <readonly>1</readonly>
+      <max_execution_time>30</max_execution_time>
+      <timeout_overflow_mode>throw</timeout_overflow_mode>
+      <max_threads>2</max_threads>
+      <max_memory_usage>268435456</max_memory_usage>
+      <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
+    </edr_event_search>
   </profiles>
 
   <users>
@@ -77,5 +86,15 @@
         <query>GRANT INSERT ON edr.events_raw</query>
       </grants>
     </edr_event_sink>
+    <!-- Chỉ đọc bảng lịch sử; không truy cập bảng đầu vào hoặc đổi schema. -->
+    <edr_event_search>
+      <password from_env="EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD"/>
+      <networks><ip>::/0</ip></networks>
+      <profile>edr_event_search</profile>
+      <quota>default</quota>
+      <grants>
+        <query>GRANT SELECT ON edr.events</query>
+      </grants>
+    </edr_event_search>
   </users>
 </clickhouse>

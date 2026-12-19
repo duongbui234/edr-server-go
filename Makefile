@@ -81,7 +81,7 @@ build:
 
 # Mỗi binary một image; tên image = tên binary
 # = target trong Dockerfile.
-SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-agent-sim edr-dlq
+SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-event-search edr-agent-sim edr-dlq
 
 # Image Vector của Event normalize: không có binary Go, build từ cùng
 # Dockerfile (descriptor sinh từ proto/, "vector test" chạy lúc build).

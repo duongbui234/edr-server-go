@@ -66,6 +66,10 @@ extract_block "$lld/01-giao-tiep-agent-server.md" "### Protobuf: thông báo tha
   > "$work/doc/edr/internal/agentmanagement/v1/agent_downlink.proto"
 extract_block "$lld/23-danh-tinh-va-quan-tri.md" "### Protobuf: API Gateway ↔ Identity & Access" \
   > "$work/doc/edr/internal/identityaccess/v1/auth.proto"
+# Hợp đồng đọc kho nội bộ giữa API Gateway và Event Search.
+mkdir -p "$work/doc/edr/internal/eventsearch/v1"
+extract_block "$lld/23-danh-tinh-va-quan-tri.md" "### Protobuf: API Gateway ↔ Event Search" \
+  > "$work/doc/edr/internal/eventsearch/v1/event_search.proto"
 # Envelope trên agent.events.raw (06.4): mục cấp "##", khối proto nằm trước
 # mọi tiêu đề con nên extract_block dừng đúng chỗ.
 extract_block "$lld/04-luoc-do-su-kien.md" "## 2. Envelope nội bộ và định danh" \

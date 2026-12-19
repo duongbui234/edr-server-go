@@ -185,6 +185,7 @@ wait_ready() {
   until "${compose[@]}" exec -T agent-management /app/edr-agent-management healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T agent-gateway /app/edr-agent-gateway healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T identity-access /app/edr-identity-access healthcheck >/dev/null 2>&1 &&
+    "${compose[@]}" exec -T event-search /app/edr-event-search healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck >/dev/null 2>&1; do
     ((SECONDS < deadline)) || return 1
     sleep 1
@@ -216,6 +217,9 @@ check "identity-access /readyz đạt (gồm ping database riêng)" \
   "${compose[@]}" exec -T identity-access /app/edr-identity-access healthcheck
 check "api-gateway /readyz đạt (gồm gọi được Identity & Access qua mTLS)" \
   "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck
+
+check "Event Search /readyz đạt (gồm ping database kiểm toán)" \
+  "${compose[@]}" exec -T event-search /app/edr-event-search healthcheck
 
 echo "Kho dữ liệu (việc 0.2)"
 for svc in redpanda clickhouse event-normalize event-sink; do
@@ -287,10 +291,10 @@ check "agent-management mount volume khoá CA" grep -qx "${project}_ca-key" <(mo
 check "agent-gateway KHÔNG mount volume khoá CA" fails grep -qx "${project}_ca-key" <(mounts agent-gateway)
 # Khoá ký Internal CA chỉ ở one-shot internal-ca-init; mọi service chạy lâu
 # chỉ có volume chứng chỉ nội bộ riêng của mình (ADR 0007, 0008).
-for svc in agent-management agent-gateway identity-access api-gateway; do
+for svc in agent-management agent-gateway identity-access api-gateway event-search; do
   check "$svc KHÔNG mount volume khoá Internal CA" fails grep -qx "${project}_internal-ca-key" <(mounts "$svc")
 done
-for svc in identity-access api-gateway; do
+for svc in identity-access api-gateway event-search; do
   check "$svc KHÔNG mount volume khoá Agent CA" fails grep -qx "${project}_ca-key" <(mounts "$svc")
 done
 
@@ -468,6 +472,23 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   csrf="$(sed -nE 's/.*"csrf_token":"([A-Za-z0-9_-]{43})".*/\1/p' <<<"$login")"
   check "đăng nhập Administrator qua HTTPS nhận cookie __Host-edr_session và token CSRF" \
     test -n "$csrf" -a -n "$(grep -F __Host-edr_session "$jar")"
+  # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
+  # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.
+  event_url="$console_base/api/v1/events?agent_id=$agent_id&time_basis=received"
+  page="$(console_curl -b "$jar" "$event_url&limit=2")"
+  event_id="$(grep -oE '"event_id":"[a-f0-9]{64}"' <<<"$page" | head -1 | cut -d'"' -f4 || true)"
+  cursor="$(sed -nE 's/.*"next_cursor":"([A-Za-z0-9_-]+)".*/\1/p' <<<"$page")"
+  check "tra cứu KT-05 qua HTTPS trả trang đầu hai sự kiện và cursor" \
+    test "$(grep -oc '"items":' <<<"$page")" = 1 -a "$(grep -o '"event_id":' <<<"$page" | wc -l)" = 2 -a -n "$cursor"
+  page2="$(console_curl -b "$jar" "$event_url&limit=2&cursor=$cursor")"
+  check "trang kế tiếp của KT-05 trả sự kiện còn lại" \
+    test "$(grep -o '"event_id":' <<<"$page2" | wc -l)" = 1 -a "$(grep -c '"next_cursor":null' <<<"$page2")" = 1
+  detail="$(console_curl -b "$jar" "$console_base/api/v1/events/$event_id")"
+  check "mở chi tiết KT-05 trả JSON OCSF" grep -q '"ocsf":{' <<<"$detail"
+  machine_id="$(console_curl -b "$jar" "$console_base/api/v1/machines" |
+    grep -oE '"machine_id":"[a-f0-9-]{36}"' | head -1 | cut -d'"' -f4 || true)"
+  check "chi tiết bản cài có lần ghi kho cuối qua HTTPS" \
+    grep -q '"last_ingest_at":"[0-9]' <(console_curl -b "$jar" "$console_base/api/v1/machines/$machine_id/installations/$agent_id/last-ingest")
   # Tạo tài khoản thử rồi đăng nhập sai 5 lần: lần thứ 5 khoá tạm và ghi một
   # dòng outbox; worker phát lên topic alert của Redpanda.
   smoke_user="$(console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
@@ -526,6 +547,7 @@ agentmanagement agent_management_migration EDR_AGENT_MANAGEMENT_DB_MIGRATION_PAS
 agentgateway agent_gateway_migration EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD edr_agent_gateway
 identityaccess identity_access_migration EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD edr_identity_access
 dlq dlq_migration EDR_DLQ_DB_MIGRATION_PASSWORD edr_dlq
+eventsearch event_search_migration EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD edr_event_search
 EOS
 check "mọi service sẵn sàng sau khi dựng lại (CA và chứng chỉ Gateway còn)" wait_ready
 check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \

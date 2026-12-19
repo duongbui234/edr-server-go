@@ -65,7 +65,8 @@ RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca /out/fs/var/lib/
     install -d -m 0755 -o 65532 -g 65532 /out/fs/etc/edr/ca-public /out/fs/etc/edr/gateway-tls && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/internal-ca \
       /out/fs/etc/edr/internal/agent-management /out/fs/etc/edr/internal/agent-gateway \
-      /out/fs/etc/edr/internal/identity-access /out/fs/etc/edr/internal/api-gateway && \
+      /out/fs/etc/edr/internal/identity-access /out/fs/etc/edr/internal/api-gateway \
+      /out/fs/etc/edr/internal/event-search && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr-agent-sim && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls
 
@@ -123,6 +124,13 @@ EXPOSE 8443
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/app/edr-api-gateway", "healthcheck"]
 ENTRYPOINT ["/app/edr-api-gateway"]
+
+# Event Search chỉ nhận gRPC nội bộ, gọi /readyz bằng binary.
+FROM runtime AS edr-event-search
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/app/edr-event-search", "healthcheck"]
+ENTRYPOINT ["/app/edr-event-search"]
 
 # Agent giả lập: công cụ test, không phải service, nên không có HEALTHCHECK.
 FROM runtime AS edr-agent-sim

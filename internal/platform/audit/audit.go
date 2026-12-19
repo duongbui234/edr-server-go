@@ -4,6 +4,7 @@ package audit
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/netip"
@@ -20,20 +21,21 @@ var ErrWrite = errors.New("không ghi được kiểm toán")
 // Event chỉ chứa các cột TS-AUD-02. Hành động, loại và lý do lấy từ hằng
 // phía server; các ID đến từ dữ liệu đã xác thực hoặc do server cấp.
 type Event struct {
-	ID              uuid.UUID  // Đặt trước nếu cần dùng lại cùng ID khi phục hồi.
-	OccurredAt      time.Time  // Giờ quyết định do server cung cấp, mặc định là giờ ghi.
-	EventType       string     // Loại sự kiện đã đăng ký trong service.
-	ActorType       string     // user, operator, system, agent hoặc anonymous.
-	ActorID         string     // ID đã xác thực, rỗng nếu là anonymous.
-	ActorIP         netip.Addr // IP bên gọi quan sát ở kết nối tin cậy, zero nếu không có.
-	AgentID         uuid.UUID  // ID Agent đã xác thực, zero nếu bên gọi không phải Agent.
-	Action          string     // Hành động đã đăng ký trong service.
-	ObjectType      string     // Loại đối tượng chịu tác động.
-	ObjectID        string     // ID nghiệp vụ khi đã xác định được.
-	Outcome         string     // success hoặc failure.
-	ReasonCode      string     // Mã lỗi cố định, rỗng khi thành công.
-	OperationReason string     // Lý do quản trị từ danh sách được phép, rỗng nếu không có.
-	RequestID       uuid.UUID  // Tạo ở biên yêu cầu để nối bằng chứng với cùng một lần gọi.
+	ID              uuid.UUID       // Đặt trước nếu cần dùng lại cùng ID khi phục hồi.
+	OccurredAt      time.Time       // Giờ quyết định do server cung cấp, mặc định là giờ ghi.
+	EventType       string          // Loại sự kiện đã đăng ký trong service.
+	ActorType       string          // user, operator, system, agent hoặc anonymous.
+	ActorID         string          // ID đã xác thực, rỗng nếu là anonymous.
+	ActorIP         netip.Addr      // IP bên gọi quan sát ở kết nối tin cậy, zero nếu không có.
+	AgentID         uuid.UUID       // ID Agent đã xác thực, zero nếu bên gọi không phải Agent.
+	Action          string          // Hành động đã đăng ký trong service.
+	ObjectType      string          // Loại đối tượng chịu tác động.
+	ObjectID        string          // ID nghiệp vụ khi đã xác định được.
+	Outcome         string          // success hoặc failure.
+	ReasonCode      string          // Mã lỗi cố định, rỗng khi thành công.
+	OperationReason string          // Lý do quản trị từ danh sách được phép, rỗng nếu không có.
+	Details         json.RawMessage // Bằng chứng theo nghiệp vụ, chỉ khi service có cột details.
+	RequestID       uuid.UUID       // Tạo ở biên yêu cầu để nối bằng chứng với cùng một lần gọi.
 }
 
 // Recorder gắn tên và kênh báo lỗi của service vào mọi thao tác ghi.
@@ -76,18 +78,22 @@ func (r *Recorder) Write(ctx context.Context, tx *sql.Tx, event Event) error {
 		agent = event.AgentID
 	}
 	// INSERT chỉ dùng cột cho phép và không RETURNING vì role runtime không được đọc audit.
-	_, err := tx.ExecContext(ctx, `
-		INSERT INTO audit_events (
-			id, occurred_at, service, event_type, actor_type, actor_id, actor_ip, agent_id,
-			action, object_type, object_id, outcome, reason_code, operation_reason, request_id
-		) VALUES (
-			$1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8,
-			$9, $10, NULLIF($11, ''), $12, NULLIF($13, ''), NULLIF($14, ''), $15
-		)`,
+	columns := `id, occurred_at, service, event_type, actor_type, actor_id, actor_ip, agent_id,
+		action, object_type, object_id, outcome, reason_code, operation_reason, request_id`
+	values := `$1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8,
+		$9, $10, NULLIF($11, ''), $12, NULLIF($13, ''), NULLIF($14, ''), $15`
+	args := []any{
 		event.ID, event.OccurredAt.UTC().Truncate(time.Second), r.service, event.EventType,
 		event.ActorType, event.ActorID, ip, agent, event.Action, event.ObjectType, event.ObjectID,
 		event.Outcome, event.ReasonCode, event.OperationReason, event.RequestID,
-	)
+	}
+	if len(event.Details) != 0 {
+		// Service dùng bằng chứng mở rộng phải có cột JSON trong migration của nó.
+		columns += ", details"
+		values += ", $16"
+		args = append(args, event.Details)
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO audit_events ("+columns+") VALUES ("+values+")", args...)
 	if err != nil {
 		return r.reportFailure(ctx, event.RequestID, err)
 	}
