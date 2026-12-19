@@ -11,6 +11,8 @@
 
 **Thay đổi 19/12/2026** Theo review lần 2 và lần 3 của bộ LLD Phase 2 (người dùng, 19/12/2026), 04.3 v0.11. (1) Lọc hạn lưu theo đồng hồ Event Search truyền vào truy vấn, có dung sai lệch giờ. (2) Theo Q4, chọn lần ghi sớm nhất của mỗi ID trên mọi nhóm rồi mới lọc nhóm. (3) Công cụ đối soát khôi phục có danh tính Redpanda và tài khoản ClickHouse chỉ đọc riêng. (4) Ghi rõ Kafka key DLQ là đề xuất chưa chốt. (5) Thêm việc mở 11 cho các đường đọc Phase 3. (6) Sau review lần 3: chọn lần ghi đầu theo `received_at` trước, vì hai bản sao cùng khối INSERT có cùng `ingest_time`; ghi đúng mức ẩn sớm khi hai đồng hồ lệch; bỏ khoảng cách ly (khôi phục trong lab là bảo trì có kế hoạch, [06.1 việc mở 15](01-giao-tiep-agent-server.md)). (7) Các hàng việc mở 1, 3, 5, 6, 8, 9 giữ nội dung gốc, kết luận nối thêm phía sau. Sửa theo: mục 1, 4, 5, 6 và việc mở 1, 3, 5, 6, 8, 9, 11. Chưa sửa theo: migration, cấu hình Vector, đo chi phí truy vấn khi loại trùng trên mọi nhóm (R7).
 
+**Thay đổi 20/12/2026** Theo ticket 02 của Phase 2 (Gateway ghi lô lên `agent.events.raw` trước khi `Ack`). (1) Khối Protobuf ở mục 2 import `edr/lab/uplink/v1/uplink.proto`, đúng đường dẫn trong `proto/` của repo, để `make proto-sync` so khối này với `proto/edr/lab/raw/v1/raw.proto`; nội dung message không đổi. (2) Topic `agent.events.raw` trong lab: một partition, giữ 72 giờ như bảng mục 1, tạo ở mỗi lần dựng lab. Sửa theo: mục 2; README mục "Kiểm tra bản nháp". Chưa sửa theo: quyền theo danh tính trên bus (ticket 12), `agent.scan` (ticket 18).
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -49,7 +51,7 @@ syntax = "proto3";
 
 package edr.lab.raw.v1;
 
-import "uplink.proto";
+import "edr/lab/uplink/v1/uplink.proto";
 
 // Một khoảng liền số sau khi bỏ phần đã xác nhận, dùng để chuẩn hoá từng bản ghi.
 message RawUplinkBatch {
