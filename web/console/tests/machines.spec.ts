@@ -91,8 +91,8 @@ test("bản cài cũ vẫn hiện hồ sơ và khoảng thiếu khi kho gặp l�
     installations: machine.installations.map((install) => ({
       ...install, last_seen_at: created, last_event_received_at: created,
       receive_gaps: install.agent_id === oldAgent ? [
-        { kind: 2, stream: 1, recorded_at: created, agent_reason: null, dropped_records: null },
-        { kind: 3, stream: 2, recorded_at: created, agent_reason: null, dropped_records: null },
+        { kind: 2, stream: 1, recorded_at: created, agent_reason: null, record_count: null },
+        { kind: 3, stream: 2, recorded_at: created, agent_reason: null, record_count: "5" },
       ] : [],
     })),
   } }));
@@ -111,6 +111,7 @@ test("bản cài cũ vẫn hiện hồ sơ và khoảng thiếu khi kho gặp l�
   await expect(history.getByText("Lần nhận sự kiện cuối", { exact: true })).toBeVisible();
   await expect(history.getByText("Tạo lại hàng đợi, số mất chưa biết", { exact: true })).toBeVisible();
   await expect(history.getByText("Cần đối soát", { exact: true })).toBeVisible();
+  await expect(history.getByText(/Số bản ghi cần đối soát 5/)).toBeVisible();
   await expect(history.getByRole("alert")).toContainText("Chưa thể đọc lần ghi kho cuối");
   await expect(panel.getByText("Chờ phiên đầu tiên", { exact: true })).toBeVisible();
   await expect(history.getByRole("link", { name: "Xem sự kiện" })).toHaveAttribute("href",

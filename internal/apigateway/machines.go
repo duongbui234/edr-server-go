@@ -49,11 +49,11 @@ type machineInstallationJSON struct {
 
 // machineGapJSON chỉ chiếu thông tin cần xem trên Console.
 type machineGapJSON struct {
-	Kind           int32      `json:"kind"`            // Loại khoảng theo ReceiveGapKind.
-	Stream         int32      `json:"stream"`          // Luồng theo Stream của 06.1.
-	RecordedAt     *time.Time `json:"recorded_at"`     // Giờ Agent Management ghi khoảng.
-	AgentReason    *int32     `json:"agent_reason"`    // Lý do do Agent khai cho loại 1, null nếu vắng mặt.
-	DroppedRecords *string    `json:"dropped_records"` // Số thập phân để trình duyệt giữ đủ int64, null nếu chưa biết.
+	Kind        int32      `json:"kind"`         // Loại khoảng theo ReceiveGapKind.
+	Stream      int32      `json:"stream"`       // Luồng theo Stream của 06.1.
+	RecordedAt  *time.Time `json:"recorded_at"`  // Giờ Agent Management ghi khoảng.
+	AgentReason *int32     `json:"agent_reason"` // Lý do do Agent khai cho loại 1, null nếu vắng mặt.
+	RecordCount *string    `json:"record_count"` // Số bản ghi đã bỏ hoặc cần đối soát, dạng chuỗi để giữ đủ int64.
 }
 
 // listMachines nhận query sau Check và chuyển danh tính từ identity. Agent
@@ -133,9 +133,14 @@ func (g *gateway) getMachine(w http.ResponseWriter, r *http.Request, session *ia
 			if reason := int32(gap.GetAgentReason()); reason != 0 {
 				item.AgentReason = &reason
 			}
-			if gap.GetDroppedRecords() > 0 {
-				count := strconv.FormatInt(gap.GetDroppedRecords(), 10)
-				item.DroppedRecords = &count
+			count := gap.GetDroppedRecords()
+			if gap.GetKind() == am.ReceiveGapKind_RECEIVE_GAP_KIND_SERVER_BEHIND {
+				// Hai cận đóng của khoảng loại 3 cho biết số cần đối soát.
+				count = gap.GetLastSeq() - gap.GetFirstSeq() + 1
+			}
+			if count > 0 {
+				value := strconv.FormatInt(count, 10)
+				item.RecordCount = &value
 			}
 			gaps = append(gaps, item)
 		}

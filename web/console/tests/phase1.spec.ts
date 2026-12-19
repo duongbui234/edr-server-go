@@ -66,8 +66,10 @@ async function authHeaders(context: BrowserContext, origin: string) {
 test("KT-05 qua chi tiết Máy, Xem sự kiện và chi tiết OCSF", async ({ page, context }) => {
   test.skip(!project, "Cần lab Compose của make lab-console.");
   test.setTimeout(130_000);
+  const group = "KT-05 Sự kiện";
+  await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", group]);
   const token = (await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
-    "token", "create", "--max-uses", "1"])).stdout.trim();
+    "token", "create", "--group", group, "--max-uses", "1"])).stdout.trim();
   const guid = randomUUID();
   const result = await compose(["run", "--rm", "-T", "--no-deps", ...simArgs("event-kt05"),
     "-e", "EDR_AGENT_SIM_MACHINE_GUID", "-e", "EDR_AGENT_SIM_ENROLL_TOKEN", "agent-sim", "kt05"], {
@@ -115,11 +117,11 @@ test("KT-05 qua chi tiết Máy, Xem sự kiện và chi tiết OCSF", async ({ 
   try {
     await page.goto("/machines");
     await row.click();
-    await expect(panel.getByRole("alert")).toContainText("Chưa thể đọc lần ghi kho cuối");
+    await expect(panel.getByRole("alert")).toContainText("Chưa thể đọc lần ghi kho cuối", { timeout: 35_000 });
     await expect(panel.getByText("Tình trạng kết nối", { exact: true })).toBeVisible();
     await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).not.toHaveText("Chưa có");
   } finally {
-    await compose(["start", "clickhouse"]);
+    await compose(["start", "--wait", "--wait-timeout", "40", "clickhouse"]);
   }
 });
 

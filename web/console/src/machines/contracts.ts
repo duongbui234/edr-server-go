@@ -38,7 +38,7 @@ const receiveGap = z.object({
   stream: z.literal([1, 2, 3, 4, 5]),
   recorded_at: time,
   agent_reason: z.number().int().nullable(),
-  dropped_records: z.string().regex(/^[1-9][0-9]*$/).nullable(),
+  record_count: z.string().regex(/^[1-9][0-9]*$/).nullable(),
 });
 export const lastIngestSchema = z.object({ last_ingest_at: time.nullable() });
 const certificate = z.object({

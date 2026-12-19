@@ -68,8 +68,9 @@ function InstallationCollection({ machineID, installation }: { machineID: string
         <p className="font-semibold">{gapLabels[gap.kind]}</p>
         <p>{machineTime(gap.recorded_at)} · {streamLabels[gap.stream]}</p>
         {gap.kind === 1 && <p>{gap.agent_reason === 1 ? "Hàng đợi đầy." : "Agent báo đã bỏ bản ghi."}
-          {gap.dropped_records && <> Số bản ghi đã bỏ {gap.dropped_records}.</>}</p>}
-        {gap.kind === 3 && <p>Mốc server lùi so với Agent. Dữ liệu có thể còn trong kho.</p>}
+          {gap.record_count && <> Số bản ghi đã bỏ {gap.record_count}.</>}</p>}
+        {gap.kind === 3 && <p>Mốc server lùi so với Agent. Dữ liệu có thể còn trong kho.
+          {gap.record_count && <> Số bản ghi cần đối soát {gap.record_count}.</>}</p>}
       </li>)}</ul>}
   </div>;
 }
