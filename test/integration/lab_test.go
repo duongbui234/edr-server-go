@@ -34,6 +34,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/dlq"
 	"github.com/duongbui234/edr-server-go/internal/identityaccess"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
@@ -58,6 +59,14 @@ var managementRuntimeURL string
 // 2 Gateway runtime không mở database (ADR 0010); bảng mốc Phase 1 chỉ còn
 // cho bài thử nâng cấp (Q14) ghi dữ liệu cũ rồi chạy lệnh export.
 var gatewayOwnerDB *sql.DB
+
+// dlqRuntimeURL là chuỗi kết nối role runtime của database kiểm toán công cụ
+// DLQ (ticket 07), truyền cho dlq.Options như EDR_DLQ_DATABASE_URL.
+var dlqRuntimeURL string
+
+// dlqOwnerDB là pool role migration của database đó: role runtime chỉ được
+// thêm kiểm toán, nên test đọc bằng chứng bằng role sở hữu bảng.
+var dlqOwnerDB *sql.DB
 
 // identityDB là database riêng của Identity & Access, dùng role runtime khi
 // test HTTPS cấp phiên thật rồi gọi nghiệp vụ của Agent Management.
@@ -95,6 +104,8 @@ func runWithPostgres(m *testing.M) int {
 			"EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD":      password,
 			"EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD":  password,
 			"EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD":    password,
+			"EDR_DLQ_DB_MIGRATION_PASSWORD":              password,
+			"EDR_DLQ_DB_RUNTIME_PASSWORD":                password,
 		}),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/provision.sh", ContainerFilePath: "/etc/edr/postgres/provision.sh", FileMode: 0o644},
@@ -172,6 +183,25 @@ func runWithPostgres(m *testing.M) int {
 		return 1
 	}
 	defer func() { _ = identityDB.Close() }()
+	// Database kiểm toán của công cụ DLQ (ticket 07): test chạy công cụ bằng
+	// role runtime (chỉ INSERT kiểm toán) và đọc bằng chứng bằng role migration.
+	dlqRuntimeDB, err := migrateAndOpenRuntime(ctx, *baseDSN, "dlq", password, dlq.Migrate)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	_ = dlqRuntimeDB.Close() // Công cụ tự mở kết nối theo dlqRuntimeURL.
+	dlqDSN := *baseDSN
+	dlqDSN.Path = "/edr_dlq"
+	dlqDSN.User = url.UserPassword("dlq_runtime", password)
+	dlqRuntimeURL = dlqDSN.String()
+	dlqDSN.User = url.UserPassword("dlq_migration", password)
+	dlqOwnerDB, err = postgres.Open(ctx, dlqDSN.String())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = dlqOwnerDB.Close() }()
 	// Redpanda dùng chung: Gateway của mọi lab ghi lô lên đây trước khi trả
 	// Ack, như lab Compose (ticket 02 của Phase 2).
 	bus, stopBroker, err := startEventBroker(ctx)

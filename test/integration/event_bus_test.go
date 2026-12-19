@@ -59,6 +59,9 @@ type eventBus struct {
 	internalAddr string
 	// network: tên mạng Docker riêng mà broker và các container đi kèm nối vào.
 	network string
+	// broker: container Redpanda, để test có broker riêng chạy rpk trong đó
+	// (ví dụ rút thời hạn lưu ở ticket 07). Không dùng với broker dùng chung.
+	broker testcontainers.Container
 }
 
 // startEventBroker dựng Redpanda cho cả gói test trong một mạng Docker riêng
@@ -198,6 +201,7 @@ func startEventBrokerWith(ctx context.Context, dlqMaxBytes int) (eventBus, func(
 		addr:         addr,
 		internalAddr: eventBrokerAlias + ":" + eventBrokerInternalPort,
 		network:      net.Name,
+		broker:       broker,
 	}, stop, nil
 }
 

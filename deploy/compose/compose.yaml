@@ -47,6 +47,15 @@ x-api-gateway-build: &api-gateway-build
   args:
     SERVICE: edr-api-gateway
 
+# Công cụ vận hành DLQ (ticket 07 Phase 2), dùng chung cho job migrate và
+# lệnh của người vận hành: cùng image, lệnh con khác.
+x-dlq-build: &dlq-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-dlq
+  args:
+    SERVICE: edr-dlq
+
 services:
   postgres:
     image: postgres:16.16-alpine
@@ -85,6 +94,10 @@ services:
       EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD: ${EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD: ${EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD: ${EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      # Database kiểm toán của công cụ DLQ (edr_dlq): cấp cùng lúc với các
+      # database khác dù chỉ dùng khi người vận hành chạy công cụ.
+      EDR_DLQ_DB_MIGRATION_PASSWORD: ${EDR_DLQ_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_DLQ_DB_RUNTIME_PASSWORD: ${EDR_DLQ_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./postgres:/etc/edr/postgres:ro
     read_only: true
@@ -139,6 +152,25 @@ services:
         condition: service_completed_successfully
     healthcheck:
       disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  # Migration database kiểm toán của công cụ DLQ. Cùng profile tools với
+  # công cụ: không có service chạy nền nào chờ job này, nên để ngoài "up"
+  # (up --wait coi job đã thoát mà không ai chờ là lỗi). "run dlq" tự chạy
+  # nó trước; chạy lại vô hại vì goose bỏ qua phiên bản đã áp.
+  dlq-migrate:
+    build: *dlq-build
+    image: edr-dlq:dev
+    profiles: [tools]
+    command: ["migrate"]
+    environment:
+      EDR_DLQ_DATABASE_URL: postgres://dlq_migration:${EDR_DLQ_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_dlq?sslmode=disable
+    depends_on:
+      postgres-provision:
+        condition: service_completed_successfully
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -686,6 +718,35 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     networks: [backend]
+
+  # Công cụ vận hành DLQ (04.3 mục 11.4 "Topic lỗi"), chạy theo yêu cầu của
+  # người vận hành, không qua Web Console:
+  #   scripts/compose.sh run --rm dlq stats
+  #   scripts/compose.sh run --rm dlq show --partition 0 --offset 12
+  #   scripts/compose.sh run --rm dlq replay --partition 0 --from 10 --to 19 --dry-run
+  #   scripts/compose.sh run --rm dlq replay --partition 0 --from 10 --to 19
+  # Phát lại ghi kiểm toán vào edr_dlq bằng role runtime (chỉ INSERT).
+  dlq:
+    build: *dlq-build
+    image: edr-dlq:dev
+    profiles: [tools]
+    environment:
+      # Broker Kafka trong mạng data: đọc DLQ, ghi bản ghi phát lại về topic nguồn.
+      EDR_DLQ_KAFKA_BROKERS: redpanda:9092
+      EDR_DLQ_DATABASE_URL: postgres://dlq_runtime:${EDR_DLQ_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_dlq?sslmode=disable
+    depends_on:
+      # Schema kiểm toán phải có trước lần phát lại đầu tiên.
+      dlq-migrate:
+        condition: service_completed_successfully
+      # Topic DLQ và topic nguồn do redpanda-config tạo (lab tắt tự tạo topic).
+      redpanda-config:
+        condition: service_completed_successfully
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # backend để tới PostgreSQL, data để tới Redpanda: công cụ cần cả hai
+    # kho, như Agent Gateway (lô lên Redpanda, mốc nhận vào PostgreSQL).
+    networks: [backend, data]
 
 networks:
   # Mạng nội bộ của lab. Các service gọi nhau bằng tên (postgres, agent-management).
