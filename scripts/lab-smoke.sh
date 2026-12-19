@@ -225,6 +225,12 @@ echo "Kho dữ liệu (việc 0.2)"
 for svc in redpanda clickhouse event-normalize event-sink; do
   check "$svc khoẻ theo healthcheck" test "$(health "$svc")" = healthy
 done
+# Dùng chính danh tính và cấu hình của pipeline, kiểm lại điều kiện đã chặn
+# trước khi Vector vào group. Các truy vấn preflight không ghi dữ liệu.
+for svc in event-normalize event-sink; do
+  check "$svc đủ topic, quyền, trần kích thước và lược đồ đích" \
+    "${compose[@]}" exec -T "$svc" /usr/bin/edr-vector-preflight "$svc"
+done
 # Cam kết ghi bền của 06.1 ("Trình tự ghi lô" bước 3); redpanda-config đặt.
 check "Redpanda tắt write caching mặc định" \
   test "$(redpanda_rpk cluster config get write_caching_default)" = '"false"'
