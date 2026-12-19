@@ -18,6 +18,8 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) bổ sung Event Search, OpenAPI, RPC nội bộ, migration kiểm toán và kiểm thử đọc theo nhóm. Sửa theo: mục 3, mục 4 và việc mở 9. Chưa sửa theo: Tình trạng thu thập (ticket 11), TLS ClickHouse (ticket 12), công cụ phục hồi (ticket 13) và danh tính Phase 3.
 
+**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: mục 3 dẫn hợp đồng hai mốc của Agent Management và khoảng thiếu; Console dùng các tuyến Event Search của ticket 09. Chưa sửa theo: Tình trạng thu thập thuộc ticket 11.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -149,7 +151,7 @@ API Gateway chuyển tập này trong ngữ cảnh nội bộ của đúng yêu 
 
 **Dữ liệu chung.** Mỗi phần tử `items` và phản hồi chi tiết lấy từ cùng dòng logic, có `event_id`, `agent_id`, `hostname`, `class_uid`, `status_id`, `ocsf_version`, `time`, `received_at` và `ingest_time`. Ba mốc trả theo RFC 3339 UTC đến mili giây. Tên rỗng hiển thị “Chưa biết”. Chi tiết đọc thẳng bằng ID có đủ các trường này dù chưa mở danh sách. Không suy giờ ghi kho từ JSON OCSF.
 
-Trên chi tiết Máy, `machines.read` kiểm quyền với bản cài. Đọc lần ghi kho cuối còn phải giới hạn theo nhóm lúc nhận sự kiện. Lỗi kho không làm mất phần hồ sơ và quan sát phiên. Khi tab Tình trạng thu thập hiển thị, tải lại sau mỗi 30 giây, dừng khi tab bị ẩn. Không gửi `session.activity` cho lượt tải nền.
+Trên chi tiết Máy, `machines.read` kiểm quyền với bản cài. [06.11 mục 4](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) mô tả các trường lần thấy cuối, lần nhận sự kiện cuối và khoảng thiếu do Agent Management trả. Đọc lần ghi kho cuối còn phải giới hạn theo nhóm lúc nhận sự kiện. Lỗi kho không làm mất phần hồ sơ và quan sát phiên. Khi tab Tình trạng thu thập hiển thị, tải lại sau mỗi 30 giây, dừng khi tab bị ẩn. Không gửi `session.activity` cho lượt tải nền.
 
 Bộ lọc triển khai gồm `agent_id`, `class_uid`, `time_basis` (`event` hoặc `received`), `from`, `to`, `limit` và `cursor`. Khoảng giờ đóng ở đầu và mở ở cuối. Cursor giữ cận mặc định của trang đầu và khoá sắp xếp giảm dần gồm giờ đã chọn, `event_id`. Mỗi trang kiểm lại phiên, nhóm và phạm vi chặn. Hạn 30 ngày hoặc 200 dòng trả 400 với mã giới hạn tương ứng. Lượt thứ ba của cùng người hay lượt thứ chín của lab một instance trả 429. Quá 30 giây trả 503 với mã `EVENT_QUERY_TIMEOUT`.
 

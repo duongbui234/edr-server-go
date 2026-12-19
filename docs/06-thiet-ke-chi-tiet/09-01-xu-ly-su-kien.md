@@ -19,6 +19,8 @@
 
 **Thay đổi 20/12/2026** Theo ticket 08 của Phase 2 (Event sink ghi kho ClickHouse, thử với Redpanda v26.3.1, Vector 0.54.0 và ClickHouse 26.3.77.6 thật) và quyết định của người dùng cùng ngày về Vector #24543 (chấp nhận có kiểm soát, ticket 21). Đề xuất của người viết, chưa chốt: (1) mục 3.2 ghi cấu hình chạy thật của Event sink: service Compose riêng cùng image `edr-vector`, remap `checked_events` và nhánh `events.norm.dlq`, tài khoản ClickHouse chỉ ghi, migration kho bằng job một lần `event-store-migrate`. (2) Mục 4 ghi kết quả đo: ClickHouse dừng, thiếu quyền, sai lược đồ, ngắt trước khi commit, gom lô khác và ca Q15 4xx (chưa đạt, như nhánh DLQ). (3) Việc mở 5 ghi kết quả ca 4xx. Dòng này giải quyết phần "Event sink ở mục 3.2 (ticket 08)" của hai dòng thay đổi 20/12/2026 theo ticket 05 và 06 và phần "cấu hình Vector chạy thật … kết quả thử xuyên pipeline" của Event sink ở các dòng 19/12/2026. Sửa theo: mục 3.2, 4 và việc mở 5. Chưa sửa theo: cảnh báo và lùi offset khi sink từ chối (ticket 21), tên metric (ticket 11), TLS, danh tính trên bus và tài khoản đọc ClickHouse (ticket 12).
 
+**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: mục 5.1 ghi cách chọn bản cài để tra cứu, hiển thị chậm ghi theo số đo của từng dòng sự kiện và xử lý lỗi đọc lần ghi kho cuối. Chưa sửa theo: Tình trạng thu thập ở mục 5.2 thuộc ticket 11; ca khai báo khoảng loại 1 thuộc ticket 15.
+
 ## 1. Mục tiêu và ranh giới
 
 Nhận lô sự kiện từ agent đã xác thực, ghi bus trước khi trả `Ack`, chuẩn hoá sang tập con OCSF, ghi kho và làm sự kiện có thể tra cứu. Một lô có thể được giao lại ở mỗi điểm. Kết quả tra cứu và phát hiện cần giữ đúng số sự kiện logic. [06.1](01-giao-tiep-agent-server.md) định nghĩa hợp đồng và tiến độ nhận. [06.4](04-luoc-do-su-kien.md) định nghĩa envelope, ID và schema kho.
@@ -195,10 +197,10 @@ Trang **Sự kiện** mở trực tiếp hoặc qua **Xem sự kiện** với `a
 
 | Thao tác | Quy tắc lab |
 | --- | --- |
-| Lọc | Máy, bản cài, loại, từ giờ đến giờ. Mặc định 24 giờ qua theo giờ phát sinh. Chuyển sang giờ nhận để xem gửi bù. Lưu UTC, hiển thị giờ trình duyệt. |
+| Lọc | Tìm Máy, chọn một bản cài trong lịch sử, loại, từ giờ đến giờ. Khi chọn Máy qua bộ lọc, mặc định dùng bản cài hiện hành nếu có. Mặc định 24 giờ qua theo giờ phát sinh. Chuyển sang giờ nhận để xem gửi bù. Lưu UTC, hiển thị giờ trình duyệt. |
 | Giới hạn | Tối đa 30 ngày, 30 giây mỗi truy vấn, 2 truy vấn đồng thời mỗi người và 8 toàn lab. Báo lý do khi vượt. ClickHouse chỉ đọc, tham số hoá và giới hạn tài nguyên riêng. |
 | Phân trang | 50 dòng mặc định, tối đa 200. Áp quy tắc đọc của 06.4 mục 5, gồm phạm vi bị chặn sau khôi phục, hạn lưu, loại trùng và nhóm lúc nhận, trước khi đếm. Cursor theo giờ đã chọn và ID. Kiểm lại quyền mỗi trang. |
-| Danh sách và chi tiết | Tên Máy lúc nhận (rỗng hiện “Chưa biết”), loại, kết quả, ID, giờ phát sinh, nhận, ghi kho và phiên bản từ cùng dòng logic. Chi tiết có thêm JSON OCSF đã lọc. Tách trạng thái đang tải, rỗng, lỗi và chậm khi có số đo. Không suy ra hết TTL từ trang rỗng. |
+| Danh sách và chi tiết | Tên Máy lúc nhận (rỗng hiện “Chưa biết”), loại, kết quả, ID, giờ phát sinh, nhận, ghi kho và phiên bản từ cùng dòng logic. Chi tiết có thêm JSON OCSF đã lọc. Tách trạng thái đang tải, rỗng và lỗi. Nhãn “Ghi kho chậm” đánh dấu dòng đã đo được chênh lệch từ giờ nhận đến giờ ghi kho ít nhất 60 giây sau khi trừ dung sai lệch đồng hồ 5 giây (cách hiển thị lab, đề xuất của người viết, chưa chốt). Không suy ra hết TTL hoặc tình trạng tồn đọng từ trang rỗng. |
 
 ### 5.2 Tình trạng thu thập
 
