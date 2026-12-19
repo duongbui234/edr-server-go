@@ -99,6 +99,10 @@ type Session struct {
 	// closeOnce: Close gọi lần hai (ví dụ cả defer lẫn t.Cleanup) không đóng
 	// kênh stopHeartbeat lần hai (panic).
 	closeOnce sync.Once
+	// pace: nhịp gửi bù 100 bản ghi/giây (kế hoạch Q22) mà Flush tôn trọng
+	// trước mỗi lô. OpenSession tạo bộ nhịp riêng cho phiên; Deliver thay
+	// bằng bộ nhịp dùng chung qua các lần nối lại.
+	pace *replayPacer
 	// Hello: kết quả mở phiên (giờ server, chu kỳ heartbeat, mốc từng luồng).
 	Hello *uplinkv1.HelloResult
 }
@@ -137,7 +141,7 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		return nil, err
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	s := &Session{conn: conn, cancel: cancel, st: st}
+	s := &Session{conn: conn, cancel: cancel, st: st, pace: newReplayPacer(cfg.clock())}
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
 	if err == nil {
 		err = s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
@@ -276,7 +280,8 @@ type FlushResult struct {
 // của hợp đồng (uplinkcontract.MaxBatchRecords bản ghi và
 // uplinkcontract.MaxBatchPayloadBytes payload; kế hoạch Q12), chờ Ack của
 // từng lô rồi bỏ bản ghi đã nhận trước khi gửi lô sau (06.1, kế hoạch Q22:
-// mỗi luồng chỉ một lô chờ Ack).
+// mỗi luồng chỉ một lô chờ Ack), và không gửi nhanh hơn 100 bản ghi/giây
+// (nhịp gửi bù, chờ bằng Config.Clock).
 //
 // Tham số:
 //   - ctx: huỷ thì dừng giữa chừng; bản ghi chưa Ack vẫn ở hàng đợi.
@@ -299,6 +304,10 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 	for {
 		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
 		if err != nil || len(items) == 0 {
+			return res, err
+		}
+		// Chờ tới lượt theo nhịp gửi bù trước khi gửi; lô đầu đi ngay.
+		if err := s.pace.reserve(ctx, len(items)); err != nil {
 			return res, err
 		}
 		reply, err := s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Batch{Batch: &uplinkv1.UplinkBatch{

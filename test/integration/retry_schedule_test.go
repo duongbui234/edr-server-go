@@ -131,3 +131,27 @@ func countLogLines(t *testing.T, logs io.Reader, key string) int {
 	require.NoError(t, scanner.Err())
 	return n
 }
+
+// Nhịp gửi bù (kế hoạch Q22): Agent có 600 bản ghi tồn đọng gửi lô 256 ngay,
+// rồi chờ 2,56 giây (256 bản ghi ở 100 bản ghi/giây) trước lô 256 kế tiếp,
+// và 2,56 giây nữa trước lô 88 cuối. Đồng hồ ảo không tính thời gian chờ
+// Ack, nên đó là đúng các lần chờ của nhịp.
+func TestSimulatorPacesReplayAtHundredRecordsPerSecond(t *testing.T) {
+	t.Parallel()
+	l := startLab(t)
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	enqueueTelemetry(t, st, telemetryItems(t, 1, 600))
+
+	clock := newVirtualClock()
+	cfg := l.simConfig("")
+	cfg.Clock = clock
+	ctx, cancel := context.WithTimeout(t.Context(), sessionTimeout)
+	defer cancel()
+	report, err := agentsim.Deliver(ctx, cfg, id, st)
+	require.NoError(t, err)
+	require.Equal(t, agentsim.FlushResult{Batches: 3, Acked: 600, AckedSeq: 600}, report.Flush)
+	require.Equal(t, []time.Duration{2560 * time.Millisecond, 2560 * time.Millisecond}, clock.waits())
+	envelopes := rawEnvelopes(t, id.AgentID)
+	require.Len(t, envelopes, 3)
+	require.EqualValues(t, 88, envelopes[2].GetBatch().GetCount())
+}

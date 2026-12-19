@@ -164,7 +164,12 @@ func TestSimulatorSplitsBatchesAtLimits(t *testing.T) {
 	large := [][]byte{itemWithPayloadSize(t, "a", half), itemWithPayloadSize(t, "b", half), itemWithPayloadSize(t, "c", half)}
 	enqueueTelemetry(t, st, large)
 
-	session := openSession(t, l, id, st)
+	// Đồng hồ ảo: nhịp gửi bù (2,56 giây trước lô hai) không chờ thật.
+	cfg := l.simConfig("")
+	cfg.Clock = newVirtualClock()
+	session, err := agentsim.OpenSession(t.Context(), cfg, id, st)
+	require.NoError(t, err)
+	defer session.Close()
 	flushed, err := session.Flush(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, agentsim.FlushResult{Batches: 3, Acked: limit + 4, AckedSeq: limit + 4}, flushed)

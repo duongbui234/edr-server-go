@@ -133,6 +133,9 @@ func Deliver(ctx context.Context, cfg Config, id Identity, st *State) (DeliverRe
 		session  *Session
 		opened   bool // Đã có HelloResult đầu tiên để điền Received.
 		schedule = newRetrySchedule(cfg.random())
+		// pace: nhịp gửi bù dùng chung qua các phiên, để nối lại không mở
+		// thêm hạn mức 100 bản ghi/giây.
+		pace = newReplayPacer(cfg.clock())
 	)
 	defer func() {
 		if session != nil {
@@ -150,6 +153,7 @@ func Deliver(ctx context.Context, cfg Config, id Identity, st *State) (DeliverRe
 				err = closed // Chờ theo lịch rồi mở phiên với hàng đợi mới.
 			}
 			if err == nil {
+				session.pace = pace
 				if !opened {
 					opened = true
 					report.Received, _ = ReceivedOf(session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
