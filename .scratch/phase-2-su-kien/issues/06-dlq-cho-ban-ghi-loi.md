@@ -11,5 +11,5 @@
 - [ ] DLQ theo nguồn, bắt đầu với `events.raw.dlq`, giữ 7 ngày. Tên và Kafka key theo đề xuất của 06.4; đánh dấu 06.4 việc mở 9 khi chốt.
 - [ ] Bản ghi 43 thiếu kết quả đăng nhập: 42 và 44 giữ nguyên ID. DLQ có topic, partition, offset, index 1, số 43, phiên bản, mã lỗi, giờ phát hiện, byte envelope gốc (để cắt ra byte phần tử) và thông tin dựng lại ID, nhóm, tên Máy, giờ nhận. Không tính 43 là lần đăng nhập thất bại.
 - [ ] Envelope hỏng ở partition 2, offset 101: giữ nguyên byte, key `agent.events.raw:2:101`, không gán Agent hay ID giả. Thiếu toạ độ thì dừng partition trước khi xác nhận offset.
-- [ ] DLQ không ghi được: offset nguồn đã commit (đọc từ broker) không vượt bản ghi lỗi. Lỗi dữ liệu lặp lại không tạo vòng thử lại vô hạn ở Event normalize.
+- [ ] DLQ không ghi được: offset nguồn đã commit (đọc từ broker) không vượt bản ghi lỗi. **Đổi (người dùng, 20/12/2026):** ca DLQ từ chối hẳn chuyển sang [ticket 21](21-kiem-soat-vector-24543.md) (Vector #24543, chấp nhận có kiểm soát). Lỗi dữ liệu lặp lại không tạo vòng thử lại vô hạn ở Event normalize.
 - [ ] Bộ đếm theo mã lỗi (tập cố định, nhãn có giới hạn) cho Tình trạng thu thập. Không ghi nội dung bản ghi vào log.
