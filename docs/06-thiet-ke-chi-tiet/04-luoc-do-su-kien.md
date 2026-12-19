@@ -221,7 +221,7 @@ Trong Compose, ví dụ chạy thử lỗi tại offset 101 của Event normaliz
 scripts/compose.sh run --rm dlq rewind --group edr-event-normalize --source agent.events.raw:0:101 --dry-run
 ```
 
-Ticket 12 cần cấp quyền Describe/Read trên topic nguồn, quyền xem và commit offset đúng group cho lệnh `rewind`, cùng quyền DescribeConfigs và Read/Write đúng topic cho preflight của từng pipeline. Lab dùng danh tính `cli:<UID>` như lệnh `replay`.
+Ticket 12 cần cấp quyền Describe/Read trên topic nguồn, quyền xem và commit offset đúng group cho lệnh `rewind`, cùng quyền DescribeConfigs và Read/Write đúng topic cho preflight của từng pipeline. Lab dùng danh tính `cli:<UID>` hiệu dụng như lệnh `replay`. Khi chạy thật qua Compose, thêm `--user "$(id -u):$(id -g)"` trước tên service `dlq` để lưu UID người gọi trong môi trường lab.
 
 ## 4. DDL ClickHouse đề xuất cho lab
 

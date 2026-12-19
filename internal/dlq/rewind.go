@@ -95,6 +95,7 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 		return err
 	}
 	reason := "REWIND_REFUSED"
+	var summary string
 	defer func() {
 		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer finishCancel()
@@ -102,7 +103,13 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 		if reason != "" {
 			event.Outcome, event.ReasonCode = "failure", reason
 		}
-		err = errors.Join(err, recorder.Record(finishCtx, db, event))
+		if auditErr := recorder.Record(finishCtx, db, event); auditErr != nil {
+			err = errors.Join(err, fmt.Errorf("ghi kiểm toán kết thúc rewind request_id=%s: %w", requestID, auditErr))
+		}
+		// Chỉ in thành công khi cả coordinator và bộ ghi kiểm toán đã xác nhận.
+		if err == nil {
+			_, err = io.WriteString(out, summary)
+		}
 	}()
 
 	// Hai lệnh rewind dùng cùng database không thể cùng kiểm rồi ghi mốc
@@ -131,8 +138,8 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 		return fmt.Errorf("rewind request_id=%s: %w", requestID, err)
 	}
 	reason = ""
-	_, err = fmt.Fprintf(out, "rewound request_id=%s group=%s source=%s from=%d to=%d\n", requestID, *group, at, current, at.Offset)
-	return err
+	summary = fmt.Sprintf("rewound request_id=%s group=%s source=%s from=%d to=%d\n", requestID, *group, at, current, at.Offset)
+	return nil
 }
 
 // rewindPlan dùng client quản trị và brokers đọc thẳng partition. Kiểm group
