@@ -16,9 +16,12 @@ const QueueEpochBytes = 16
 const UninstallSecretBytes = 32
 
 // TelemetryPayloadV1 là payload_version của lô TelemetryBatchV1 trên luồng
-// STREAM_TELEMETRY, kiểu lô duy nhất của hợp đồng lab. Kiểu lô mới lấy số
-// mới; Gateway trả UNSUPPORTED_VERSION cho số nó chưa biết.
+// STREAM_TELEMETRY. Các loại sự kiện mới có tag oneof riêng trong cùng v1.
 const TelemetryPayloadV1 = 1
+
+// AlertPayloadV1 là payload_version của AlertBatchV1 trên STREAM_ALERT.
+// Gateway chọn kiểu theo cả luồng lẫn phiên bản, kể cả khi số phiên bản trùng.
+const AlertPayloadV1 = 1
 
 // MaxBatchRecords là số bản ghi tối đa của một lô (06.1, giới hạn lab Phase
 // 2; kế hoạch Q12). Agent giả lập không ghép quá số này; Gateway từ chối lô

@@ -74,6 +74,7 @@ sources:
       - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: AUTH_STATUS_UNSUPPORTED}}
       - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: AUTH_USER_MISSING}}
       - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: INVALID_SOURCE_IP}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: INVALID_EVENT_FIELD}}
 
 transforms:
   # Tách lô và ánh xạ OCSF; xem đầu tệp event-normalize.vrl.

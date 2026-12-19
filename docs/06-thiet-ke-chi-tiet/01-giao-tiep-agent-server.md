@@ -20,6 +20,8 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai DDL `agent_receive_hold`, quyền runtime chỉ đọc và RPC `GetUplinkHolds` theo 06.23 mục 3. Sửa theo: mục “Thay đổi hợp đồng Phase 2 chờ duyệt” và việc mở 15. Chưa sửa theo: công cụ phục hồi, quyền phục hồi và chặn lúc nhận (ticket 13).
 
+**Thay đổi 20/12/2026** Ticket 17 thêm tag TELEMETRY và payload ALERT v1, khớp hợp đồng lab trong repo, đề xuất của người viết, chưa chốt cho Agent sản phẩm. Sửa theo: Protobuf tối thiểu cho lab và quy tắc chọn kiểu tải lên. Chưa sửa theo: SCAN (ticket 18).
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -356,7 +358,175 @@ message TelemetryItemV1 {
   oneof body {
     // Đăng nhập, đăng xuất Windows.
     AuthenticationV1 authentication = 10;
+    // Tạo hoặc kết thúc tiến trình.
+    ProcessActivityV1 process = 11;
+    // Nạp một DLL.
+    ModuleLoadV1 module_load = 12;
+    // Mở một kết nối.
+    NetworkOpenV1 network_open = 13;
+    // Tạo tệp.
+    FileCreateV1 file_create = 14;
+    // Event Log 7045: tạo dịch vụ.
+    WindowsServiceCreateV1 windows_service_create = 15;
+    // Event Log 4698: tạo tác vụ theo lịch.
+    ScheduledTaskCreateV1 scheduled_task_create = 16;
   }
+}
+
+// Ảnh tiến trình, DLL hay tệp quan sát trên Máy. Tên lấy từ thành phần cuối của path.
+message FileObservationV1 {
+  // Đường dẫn được ghi ở nguồn, giữ nguyên kể cả dấu gạch chéo Windows.
+  string path = 1;
+  // Dấu vân tay dạng hex; rỗng nếu cảm biến chưa tính được.
+  string sha256 = 2;
+  // Dấu vân tay SHA-1 nếu có.
+  string sha1 = 3;
+  // Dấu vân tay MD5 nếu có.
+  string md5 = 4;
+  // Tên chủ thể chứng thư Authenticode nếu cảm biến có ghi nhận.
+  string signer_subject = 5;
+  // Kích thước byte; vắng khi chưa đo, 0 là tệp rỗng.
+  optional int64 size = 6;
+  // Tài khoản chủ sở hữu tệp theo nguồn.
+  string owner = 7;
+}
+
+// Tạo hoặc kết thúc tiến trình từ cảm biến ETW.
+message ProcessActivityV1 {
+  // Chọn activity của Process Activity OCSF (06.4).
+  enum Operation {
+    // Thiếu thao tác, không chuẩn hoá được.
+    OPERATION_UNSPECIFIED = 0;
+    // Tiến trình khởi chạy.
+    OPERATION_LAUNCH = 1;
+    // Tiến trình kết thúc.
+    OPERATION_TERMINATE = 2;
+  }
+  // Thao tác ETW ghi nhận.
+  Operation operation = 1;
+  // PID của tiến trình được quan sát.
+  uint32 pid = 2;
+  // PID cha, 0 nếu nguồn không ghi nhận.
+  uint32 parent_pid = 3;
+  // Giờ tiến trình khởi tạo, mili giây UTC; vắng khi nguồn không có.
+  int64 created_time_unix_ms = 4;
+  // Ảnh thực thi, kèm hash hoặc chữ ký nếu được thu.
+  FileObservationV1 image = 5;
+  // Dòng lệnh của tiến trình từ cảm biến.
+  string cmd_line = 6;
+  // Tài khoản của tiến trình.
+  string account = 7;
+  // SID của tài khoản tiến trình.
+  string sid = 8;
+  // Mức toàn vẹn đã đổi về mã OCSF v1.4.0, vắng khi chưa quan sát.
+  optional uint32 integrity_id = 9;
+}
+
+// Nạp DLL từ cảm biến ETW.
+message ModuleLoadV1 {
+  // Tiến trình đã nạp DLL.
+  uint32 pid = 1;
+  // DLL được nạp, gồm đường dẫn và thông tin thu được.
+  FileObservationV1 file = 2;
+}
+
+// Hai đầu của kết nối IP từ cảm biến ETW.
+message NetworkEndpointV1 {
+  // Địa chỉ IPv4 hoặc IPv6 từ cảm biến.
+  string ip = 1;
+  // Cổng từ nguồn, vắng nếu giao thức không mang cổng.
+  optional uint32 port = 2;
+}
+
+// Mở kết nối từ cảm biến ETW.
+message NetworkOpenV1 {
+  // Tiến trình trên Máy gắn với kết nối, 0 nếu chưa quan sát được.
+  uint32 pid = 1;
+  // Đầu khởi tạo kết nối.
+  NetworkEndpointV1 source = 2;
+  // Đầu đáp ứng kết nối.
+  NetworkEndpointV1 destination = 3;
+  // Số giao thức IP theo IANA, vắng nếu nguồn không xác định.
+  optional uint32 protocol_num = 4;
+  // Chiều theo OCSF v1.4.0 (0 chưa biết, 1 vào, 2 ra, 3 nội bộ).
+  uint32 direction_id = 5;
+}
+
+// Tệp mới ghi bởi cảm biến ETW.
+message FileCreateV1 {
+  // PID của tiến trình tạo tệp.
+  uint32 pid = 1;
+  // Tệp được tạo, có thể chưa băm được tại lúc tạo.
+  FileObservationV1 file = 2;
+}
+
+// Dữ liệu đã tách trường của Windows Event Log 7045.
+message WindowsServiceCreateV1 {
+  // Tên dịch vụ từ ServiceName.
+  string name = 1;
+  // ImagePath của dịch vụ, có thể kèm đối số.
+  string cmd_line = 2;
+  // Tài khoản dịch vụ chạy dưới đó, từ AccountName.
+  string service_account = 3;
+}
+
+// Dữ liệu đã tách trường của Windows Event Log 4698.
+message ScheduledTaskCreateV1 {
+  // Tên tác vụ từ TaskName.
+  string name = 1;
+  // Đường dẫn thực thi từ Exec/Command.
+  string executable_path = 2;
+  // Dòng lệnh gồm đường dẫn và đối số từ Exec, khi ghi nhận được.
+  string cmd_line = 3;
+  // Tên tài khoản tạo từ Subject; rỗng nếu nguồn không ghi.
+  string subject_account = 4;
+  // SID người tạo từ Subject; rỗng nếu nguồn không ghi.
+  string subject_sid = 5;
+  // Tài khoản hoặc nhóm chạy tác vụ lấy từ Principal.
+  string run_as = 6;
+}
+
+// Payload của STREAM_ALERT, payload_version = 1.
+message AlertBatchV1 {
+  // Trường 1 giữ byte từng phần tử cho Gateway và công cụ DLQ.
+  repeated AlertItemV1 events = 1;
+}
+
+// Một cảnh báo quan sát trên Máy, lưu vào kho sự kiện (06.4).
+message AlertItemV1 {
+  // Giờ phát hiện ở Máy, mili giây UTC.
+  int64 event_time_unix_ms = 1;
+  // Tag riêng, để không giải mã nhầm phần tử của TELEMETRY thành ALERT.
+  EndpointAlertV1 finding = 20;
+}
+
+// Phát hiện tổng hợp tại Máy cho schema lab.
+message EndpointAlertV1 {
+  // Hành động tại Máy, đổi sang security_control của OCSF ở Event normalize.
+  enum Action {
+    // Cảm biến không báo hành động.
+    ACTION_UNSPECIFIED = 0;
+    // Phát hiện, không can thiệp.
+    ACTION_DETECTED = 1;
+    // Đã chặn hoạt động.
+    ACTION_BLOCKED = 2;
+    // Đã cách ly tệp.
+    ACTION_QUARANTINED = 3;
+    // Đã xoá tệp.
+    ACTION_DELETED = 4;
+  }
+  // Định danh phát hiện do cảm biến cấp, tách với event_id của EDR Server.
+  string uid = 1;
+  // Loại phát hiện do cảm biến báo.
+  string detection_type = 2;
+  // Mức độ do nguồn quy về mã OCSF v1.4.0, 0 nếu chưa biết.
+  uint32 severity_id = 3;
+  // Đối tượng tệp do cảm biến ghi nhận.
+  FileObservationV1 file = 4;
+  // Hành động đã ghi nhận trên Máy.
+  Action action = 5;
+  // PID của tiến trình liên quan nếu nguồn có ghi nhận.
+  uint32 pid = 6;
 }
 
 // Sự kiện đăng nhập, đăng xuất (OCSF Authentication; 06.4).
@@ -398,7 +568,7 @@ message AuthenticationV1 {
 }
 ```
 
-`stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab v1 nhận `STREAM_TELEMETRY` và `TelemetryBatchV1` đầy đủ cho Authentication. Các loại khác giữ chỗ theo HLD và chỉ được bật khi có schema, descriptor và fixture tương ứng.
+`stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab nhận `TelemetryBatchV1` (Authentication và các tag TELEMETRY của ticket 17) và `AlertBatchV1` (ALERT, cùng số phiên bản 1 nhưng descriptor khác). Gateway kiểm cặp luồng/phiên bản, cấu trúc và số phần tử; Event normalize kiểm dữ liệu từng phần tử theo [06.4 mục 3](04-luoc-do-su-kien.md). Các loại khác chỉ bật khi có schema, descriptor và fixture tương ứng.
 
 Phần tử thứ i của payload là bản ghi `first_seq + i`. `count` phải bằng số phần tử; Gateway giải mã payload của các phiên bản đã hỗ trợ để kiểm. `first_seq ≥ 1`, `count ≥ 1` và `first_seq + count − 1` nằm trong miền `int64`; mốc 0 nghĩa là chưa nhận bản ghi nào. Sau số tối đa, simulator dừng luồng và báo lỗi thay vì quay vòng số. Giới hạn lab Phase 2 là **256 KiB** payload và **256 bản ghi** mỗi lô, cần đo lại theo R6/R9. Lô vượt giới hạn bị từ chối bằng `INVALID_BATCH`. Gateway giới hạn kích thước frame trước khi cấp phát và đặt trần tổng số lô đang giữ qua các phiên.
 

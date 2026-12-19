@@ -98,6 +98,7 @@ var ErrorCodes = []string{
 	"AUTH_STATUS_UNSUPPORTED",   // Đăng nhập thiếu hoặc lạ kết quả; không gán là thất bại.
 	"AUTH_USER_MISSING",         // Thiếu cả tài khoản lẫn SID.
 	"INVALID_SOURCE_IP",         // IP nguồn không phải IPv4/IPv6.
+	"INVALID_EVENT_FIELD",       // Trường của loại mới thiếu hoặc ngoài miền 06.4.
 }
 
 // DLQRecordsMetric là bộ đếm Prometheus Event normalize tăng mỗi bản ghi đi

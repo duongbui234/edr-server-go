@@ -270,59 +270,94 @@ func (s *Server) queryStore(ctx context.Context, sql string, params map[string]s
 	}
 }
 
-// projectOCSF chỉ chiếu trường chuẩn hoá đã định nghĩa cho Authentication
-// (06.4 mục 3). Metadata kho, khoá nguồn, protobuf và DLQ không được đưa vào
-// JSON chi tiết. Dữ liệu không phải đối tượng JSON làm cả lượt đọc lỗi.
+// ocsfFields liệt kê các trường công khai của đối tượng OCSF. Giá trị nil
+// chỉ cho phép giá trị vô hướng, kể cả khi kho chứa đối tượng ở đường dẫn đó.
+type ocsfFields map[string]ocsfFields
+
+var (
+	ocsfUser = ocsfFields{"name": nil, "uid": nil}
+	ocsfPID  = ocsfFields{"pid": nil}
+	ocsfFile = ocsfFields{
+		"name": nil, "path": nil, "type_id": nil, "size": nil,
+		"hashes":    {"algorithm_id": nil, "value": nil},
+		"owner":     {"name": nil},
+		"signature": {"algorithm_id": nil},
+	}
+	ocsfDetail = ocsfFields{
+		"category_uid": nil, "class_uid": nil, "type_uid": nil, "activity_id": nil,
+		"status_id": nil, "severity_id": nil, "time": nil, "logon_type": nil, "logon_type_id": nil,
+		"action_id": nil, "disposition_id": nil, "is_alert": nil,
+		"metadata": {
+			"version": nil, "product": {"name": nil, "vendor_name": nil},
+			"extensions": {"name": nil, "uid": nil, "version": nil}, "profiles": nil,
+		},
+		"user": ocsfUser, "src_endpoint": {"ip": nil, "port": nil}, "dst_endpoint": {"ip": nil, "port": nil},
+		"process": {
+			"pid": nil, "name": nil, "cmd_line": nil, "created_time": nil, "terminated_time": nil,
+			"integrity_id": nil, "parent_process": ocsfPID, "user": ocsfUser, "file": ocsfFile,
+		},
+		"actor":           {"process": ocsfPID, "user": ocsfUser, "app_name": nil},
+		"module":          {"file": ocsfFile, "load_type_id": nil},
+		"connection_info": {"direction_id": nil, "protocol_num": nil},
+		"file":            ocsfFile,
+		"win_service":     {"name": nil, "cmd_line": nil, "service_start_name": nil},
+		"job":             {"name": nil, "cmd_line": nil, "file": ocsfFile, "user": ocsfUser},
+		"finding_info":    {"uid": nil, "types": nil},
+		"evidences":       {"file": ocsfFile, "process": ocsfPID},
+		"edr":             {"windows_event_id": nil, "run_as": nil, "signer_subject": nil},
+	}
+)
+
+// projectOCSF chiếu JSON raw từ ClickHouse theo danh sách trường của 06.4.
+// Khoá nguồn, protobuf và DLQ không có trong danh sách. Dữ liệu không phải
+// đối tượng JSON làm cả lượt đọc chi tiết lỗi.
 func projectOCSF(raw string) ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(raw), &fields); err != nil || fields == nil {
 		return nil, errors.New("JSON OCSF trong kho không hợp lệ")
 	}
-	out := make(map[string]json.RawMessage)
-	for _, key := range []string{"category_uid", "class_uid", "type_uid", "activity_id", "status_id",
-		"severity_id", "time", "logon_type", "logon_type_id"} {
-		if v, ok := fields[key]; ok {
-			out[key] = v
-		}
-	}
-	for parent, allowed := range map[string][]string{
-		"metadata": {"version", "product"},
-		"user":     {"name", "uid"}, "src_endpoint": {"ip"},
-		"edr": {"windows_event_id"},
-	} {
-		var object map[string]json.RawMessage
-		if v, ok := fields[parent]; !ok || json.Unmarshal(v, &object) != nil {
+	return json.Marshal(ocsfDetail.project(fields))
+}
+
+// project giữ đúng trường allowlist từ fields, kể cả từng phần tử trong mảng
+// OCSF (ví dụ hashes, evidences). Bỏ giá trị sai hình dạng; không có lỗi.
+func (allowed ocsfFields) project(fields map[string]json.RawMessage) map[string]any {
+	out := make(map[string]any)
+	for name, children := range allowed {
+		value := fields[name]
+		if len(value) == 0 {
 			continue
 		}
-		clean := make(map[string]json.RawMessage)
-		for _, field := range allowed {
-			if value, ok := object[field]; ok {
-				clean[field] = value
-			}
-		}
-		if parent == "metadata" && clean["product"] != nil {
-			var product map[string]json.RawMessage
-			if json.Unmarshal(clean["product"], &product) != nil {
-				delete(clean, "product")
-			} else {
-				known := make(map[string]json.RawMessage)
-				for _, field := range []string{"name", "vendor_name"} {
-					if value, ok := product[field]; ok {
-						known[field] = value
+		if value[0] == '[' {
+			var items []json.RawMessage
+			if json.Unmarshal(value, &items) == nil {
+				clean := make([]any, 0, len(items))
+				for _, item := range items {
+					if projected := children.projectValue(item); projected != nil {
+						clean = append(clean, projected)
 					}
 				}
-				v, err := json.Marshal(known)
-				if err != nil {
-					return nil, err
-				}
-				clean["product"] = v
+				out[name] = clean
 			}
+		} else if projected := children.projectValue(value); projected != nil {
+			out[name] = projected
 		}
-		v, err := json.Marshal(clean)
-		if err != nil {
-			return nil, err
-		}
-		out[parent] = v
 	}
-	return json.Marshal(out)
+	return out
+}
+
+// projectValue chiếu một đối tượng OCSF hoặc giữ một giá trị vô hướng theo
+// allowed. Giá trị sai kiểu, kể cả mảng lồng nhau, trả nil.
+func (allowed ocsfFields) projectValue(value json.RawMessage) any {
+	if allowed == nil {
+		if value[0] != '{' && value[0] != '[' {
+			return value
+		}
+		return nil
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(value, &object) != nil || object == nil {
+		return nil
+	}
+	return allowed.project(object)
 }

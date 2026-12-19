@@ -107,7 +107,7 @@ tests:
                 }
     no_outputs_from: [dlq_route.halt, split_results.normalized]
 
-  # Envelope đọc được định danh nhưng luồng chưa hỗ trợ: có header dựng lại
+  # Envelope đọc được định danh nhưng phiên bản chưa hỗ trợ: có header dựng lại
   # và key agent_id, nhưng không có index, số hay ID vì chưa tách lô.
   - name: lỗi cấp envelope có định danh thì key agent_id, không có index
     inputs:
@@ -123,7 +123,7 @@ tests:
             "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
             "first_received_time_unix_ms": 1764577800123,
             "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
-            "batch": {"stream": "STREAM_ALERT", "first_seq": 7, "count": 1, "payload_version": 1, "payload": "x"},
+            "batch": {"stream": "STREAM_ALERT", "first_seq": 7, "count": 1, "payload_version": 2, "payload": "x"},
           }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
     outputs:
       - extract_from: dlq_route.ready
@@ -145,7 +145,7 @@ tests:
                   "edr-stream": "STREAM_ALERT",
                   "edr-first-seq": "7",
                   "edr-count": "1",
-                  "edr-payload-version": "1",
+                  "edr-payload-version": "2",
                 }
 
   # 06.4 mục 3: thiếu toạ độ nguồn (cấu hình source Kafka sai) thì không dựng
