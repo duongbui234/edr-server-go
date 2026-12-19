@@ -3,6 +3,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/network"
@@ -66,12 +68,125 @@ func TestEventNormalizeMapsKT05GoldenFixtureToOCSF(t *testing.T) {
 	events := normalizedEvents(t, goldenAgentID, normFrom, rawEnd)
 
 	require.Len(t, events, 3, "mỗi phần tử của lô thành một sự kiện")
+	for seq, id := range goldenEventIDs {
+		// Neo eventIDFor (dùng ở các test khác) vào ba ID chép từ 06.4.
+		require.Equal(t, id, eventIDFor(goldenAgentID, goldenEpoch, 1, seq))
+	}
 	for i, event := range events {
 		seq := int64(42 + i)
 		want := expectedKT05Event(t, items[i], seq, goldenEventIDs[seq], group, "KT-05", goldenEpoch, receivedAt)
 		require.Equal(t, goldenAgentID, event.key, "key Kafka của events.norm là agent_id (06.4 mục 1)")
 		require.Equal(t, want, event.body, "sự kiện %d", seq)
 	}
+}
+
+// 06.4 mục 2: record_seq = first_seq + index tính trước khi lọc. Bản ghi 43
+// thiếu kết quả đăng nhập không được chuẩn hoá (không gán là thất bại, 06.4
+// mục 3) nhưng 42 và 44 vẫn giữ đúng ID của fixture, và envelope vẫn được
+// xử lý xong (offset đi qua) chứ không chặn partition. Đường của 43 vào DLQ
+// thuộc ticket 06.
+func TestEventNormalizeNumbersRecordsBeforeFiltering(t *testing.T) {
+	t.Parallel()
+	requireEventNormalize(t)
+	agentID := uuid.NewString()
+	items, err := agentsim.KT05Records(kt05Seed)
+	require.NoError(t, err)
+	var broken uplink.TelemetryItemV1
+	require.NoError(t, proto.Unmarshal(items[1], &broken))
+	broken.GetAuthentication().Outcome = uplink.AuthenticationV1_OUTCOME_UNSPECIFIED
+	items[1], err = proto.MarshalOptions{Deterministic: true}.Marshal(&broken)
+	require.NoError(t, err)
+	epoch, err := hex.DecodeString(goldenEpoch)
+	require.NoError(t, err)
+	group := uuid.NewString()
+	receivedAt := time.Date(2026, time.December, 1, 8, 30, 0, 0, time.UTC).UnixMilli()
+
+	normFrom := normTopicEnd(t)
+	rawEnd := produceRawEnvelopes(t, rawEnvelope(agentID, group, "KT-05", epoch, receivedAt, 42, items))
+	events := normalizedEvents(t, agentID, normFrom, rawEnd)
+
+	require.Len(t, events, 2, "43 không lên events.norm")
+	seqs := []int64{42, 44}
+	for i, event := range events {
+		seq := seqs[i]
+		require.Equal(t, strconv.FormatInt(seq, 10), event.body.EDR.RecordSeq)
+		require.Equal(t, eventIDFor(agentID, goldenEpoch, 1, seq), event.body.EDR.EventID, "ID của %d", seq)
+		require.Equal(t, 2, event.body.StatusID, "%d vẫn là đăng nhập thất bại", seq)
+	}
+}
+
+// Máy đổi nhóm và tên sau khi 44 đã được giữ chỗ (06.4 mục 6; ticket 02):
+// Gateway ghi 44 với nhóm, tên và giờ nhận cũ, 45–50 với thông tin mới, hai
+// envelope riêng; Gateway chết sau khi broker nhận 44 nên 44 lên bus lần hai.
+// Mỗi sự kiện mang đúng nhóm, tên Máy và giờ nhận của envelope chứa nó, và
+// bản sao vật lý của 44 có cùng ID với bản đầu.
+func TestEventNormalizeKeepsEnvelopeContextPerRecordAcrossGroupChange(t *testing.T) {
+	t.Parallel()
+	requireEventNormalize(t)
+	agentID := uuid.NewString()
+	epoch := make([]byte, uplinkcontract.QueueEpochBytes)
+	copy(epoch, agentID) // Epoch riêng của test, đủ 16 byte.
+	epochHex := hex.EncodeToString(epoch)
+	items := telemetryItems(t, 44, 50)
+	oldGroup, newGroup := uuid.NewString(), uuid.NewString()
+	oldReceived := time.Date(2026, time.December, 1, 23, 59, 59, 900_000_000, time.UTC).UnixMilli()
+	newReceived := time.Date(2026, time.December, 2, 0, 0, 1, 0, time.UTC).UnixMilli()
+	first := rawEnvelope(agentID, oldGroup, "KT-05", epoch, oldReceived, 44, items[:1])
+
+	normFrom := normTopicEnd(t)
+	rawEnd := produceRawEnvelopes(t,
+		first,
+		rawEnvelope(agentID, newGroup, "KT-06", epoch, newReceived, 45, items[1:]),
+		first, // Bản sao vật lý của 44: Gateway ghi lại sau khi chết giữa chừng.
+	)
+	events := normalizedEvents(t, agentID, normFrom, rawEnd)
+
+	require.Len(t, events, 8, "44, 45–50 và bản sao của 44")
+	bySeq := map[string][]edrFields{}
+	hostnames := map[string][]string{}
+	for _, event := range events {
+		edr := event.body.EDR
+		bySeq[edr.RecordSeq] = append(bySeq[edr.RecordSeq], edr)
+		require.NotNil(t, event.body.Device, "envelope có tên Máy")
+		hostnames[edr.RecordSeq] = append(hostnames[edr.RecordSeq], event.body.Device.Hostname)
+	}
+	require.Len(t, bySeq["44"], 2)
+	require.Equal(t, bySeq["44"][0], bySeq["44"][1], "bản sao vật lý của 44 giống hệt bản đầu, kể cả ID")
+	require.Equal(t, edrFields{
+		EventID:    eventIDFor(agentID, epochHex, 1, 44),
+		AgentID:    agentID,
+		GroupID:    oldGroup,
+		Stream:     "TELEMETRY",
+		QueueEpoch: epochHex,
+		RecordSeq:  "44",
+		ReceivedAt: oldReceived,
+	}, bySeq["44"][0], "44 mang nhóm và giờ nhận cũ")
+	require.Equal(t, []string{"KT-05", "KT-05"}, hostnames["44"], "44 mang tên Máy cũ")
+	for seq := int64(45); seq <= 50; seq++ {
+		key := strconv.FormatInt(seq, 10)
+		require.Len(t, bySeq[key], 1, "%d", seq)
+		require.Equal(t, newGroup, bySeq[key][0].GroupID, "%d mang nhóm mới", seq)
+		require.Equal(t, newReceived, bySeq[key][0].ReceivedAt, "%d mang giờ nhận mới", seq)
+		require.Equal(t, []string{"KT-06"}, hostnames[key], "%d mang tên Máy mới", seq)
+		require.Equal(t, eventIDFor(agentID, epochHex, 1, seq), bySeq[key][0].EventID)
+	}
+}
+
+// eventIDFor tính ID theo công thức 06.4 mục 2 cho Agent và epoch do test
+// sinh, để kiểm các ca ngoài fixture vàng. Công thức đã được neo bằng ba ID
+// chép từ 06.4 ở test fixture vàng, nên đây là giá trị đối chiếu độc lập với
+// VRL chứ không lặp lại cách VRL tính.
+//
+// Tham số:
+//   - agentID:  UUID chữ thường.
+//   - epochHex: queue_epoch hex chữ thường 32 ký tự.
+//   - stream:   số luồng theo 06.1 (TELEMETRY = 1).
+//   - seq:      record_seq.
+//
+// Trả SHA-256 hex chữ thường.
+func eventIDFor(agentID, epochHex string, stream int, seq int64) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "edr-uplink-v1:%s:%s:%d:%d", agentID, epochHex, stream, seq))
+	return hex.EncodeToString(sum[:])
 }
 
 // expectedKT05Event dựng sự kiện OCSF mong đợi cho một bản ghi đăng nhập
