@@ -332,7 +332,7 @@ services:
       dockerfile: deploy/docker/service.Dockerfile
       target: edr-vector
     image: edr-vector:dev
-    command: ["--config", "/etc/edr/vector/event-normalize.yaml"]
+    command: ["event-normalize"]
     environment:
       # Broker Kafka trong mạng data; cấu hình từ chối chạy khi thiếu.
       EDR_EVENT_NORMALIZE_KAFKA_BROKERS: redpanda:9092
@@ -407,7 +407,7 @@ services:
     # dùng chung cache), như ca-init dùng build của agent-management.
     build: *vector-build
     image: edr-vector:dev
-    command: ["--config", "/etc/edr/vector/event-sink.yaml"]
+    command: ["event-sink"]
     environment:
       EDR_EVENT_SINK_KAFKA_BROKERS: redpanda:9092
       # HTTP trong mạng data; TLS thuộc ticket 12.

@@ -392,76 +392,62 @@ func mapKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// q15DLQRejectedEnv bật test ca "DLQ bị từ chối" của Q15. Vector 0.54 (bản
-// ghim) chưa đạt ca này (Vector #24543, xem test), nên test chỉ chạy khi
-// được yêu cầu rõ, để ghi lại bằng chứng mà không làm đỏ make test cho tới
-// khi có quyết định thay thế (ticket 14).
-const q15DLQRejectedEnv = "EDR_IT_Q15_DLQ_REJECTED"
-
-// Q15 (spec Phase 2, LLD 9.1 mục 4): offset 100 và 102 chuẩn hoá được, bản ghi
-// giữa có một phần tử lỗi mà DLQ từ chối ghi. Offset Event normalize commit
-// (đọc từ broker) không được vượt bản ghi giữa, và Event normalize không xử lý
-// lại bản ghi đó theo vòng lặp (bộ đếm DLQ của nó chỉ tăng một lần).
-//
-// Test dựng broker và Event normalize riêng, với events.raw.dlq giới hạn bản
-// ghi 64 byte: bản ghi DLQ (byte envelope cộng header) luôn lớn hơn, nên
-// broker từ chối như khi thiếu quyền ghi hoặc sai cấu hình topic.
-func TestEventNormalizeDoesNotCommitPastRecordRejectedByDLQ(t *testing.T) {
-	if os.Getenv(q15DLQRejectedEnv) == "" {
-		t.Skipf("Vector 0.54 commit qua bản ghi bị DLQ từ chối (Vector #24543); đặt %s=1 để chạy ca Q15", q15DLQRejectedEnv)
-	}
+// TestEventNormalizeRecoversRecordRejectedByDLQ kiểm Q15 qua một ánh xạ
+// sai và DLQ bị bóp kích thước sau startup. Phục hồi dùng đúng offset từ log.
+func TestEventNormalizeRecoversRecordRejectedByDLQ(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
-	bus, stopBus, err := startEventBrokerWith(ctx, 64)
-	require.NoError(t, err)
-	t.Cleanup(stopBus)
-	normalize, err := startEventNormalize(ctx, bus)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = testcontainers.TerminateContainer(normalize.container) })
-	brokers := []string{bus.addr}
-
-	agentID := uuid.NewString()
-	epoch := make([]byte, 16)
-	copy(epoch, agentID)
-	items := telemetryItems(t, 100, 103)
-	var broken uplink.TelemetryItemV1
-	require.NoError(t, proto.Unmarshal(items[1], &broken))
-	broken.GetAuthentication().Outcome = uplink.AuthenticationV1_OUTCOME_UNSPECIFIED
-	brokenItem, err := proto.Marshal(&broken)
-	require.NoError(t, err)
-	group, receivedAt := uuid.NewString(), time.Now().UnixMilli()
-	records := make([]*kgo.Record, 0, 4)
-	for i, item := range [][]byte{items[0], brokenItem, items[2], items[3]} {
-		value, err := proto.Marshal(rawEnvelope(agentID, group, "KT-05", epoch, receivedAt, int64(100+i), [][]byte{item}))
-		require.NoError(t, err)
-		records = append(records, &kgo.Record{Topic: rawcontract.Topic, Key: []byte(agentID), Value: value})
-	}
-	offsets := produceTo(t, brokers, records...)
-	rejected := offsets[1]
-
-	// Chờ bản ghi hợp lệ cuối (sau bản ghi bị từ chối) lên events.norm: Event
-	// normalize đã xử lý qua bản ghi bị từ chối.
-	require.Eventually(t, func() bool {
-		for _, record := range readTopic(t, brokers, normcontract.Topic, agentID, 0) {
-			if strings.Contains(string(record.Value), `"record_seq":"103"`) {
-				return true
-			}
-		}
-		return false
-	}, 60*time.Second, 500*time.Millisecond, "103 lên events.norm")
-	// Vector commit offset đã lưu mỗi 5 giây (commit_interval_ms mặc định):
-	// quan sát hai chu kỳ commit, offset không lần nào vượt bản ghi bị từ chối.
-	client, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
+	lab := startSinkLab(t, eventStoreOptions{})
+	prepareRejectionOffsets(t, ctx, lab.brokers, normcontract.ConsumerGroup, rawcontract.Topic)
+	normalize := startBrokenMappingNormalize(t, ctx, lab.bus)
+	client, err := kgo.NewClient(kgo.SeedBrokers(lab.brokers...))
 	require.NoError(t, err)
 	defer client.Close()
-	for deadline := time.Now().Add(12 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
-		committed := normalizeCommitted(t, ctx, client)
-		require.LessOrEqual(t, committed, rejected,
-			"offset commit %d vượt bản ghi bị DLQ từ chối ở offset %d", committed, rejected)
+
+	agentID, group := uuid.NewString(), uuid.NewString()
+	epoch, err := hex.DecodeString(goldenEpoch)
+	require.NoError(t, err)
+	receivedAt := time.Now().UnixMilli()
+	items := telemetryItems(t, 100, 102)
+	for i, item := range items {
+		var event uplink.TelemetryItemV1
+		require.NoError(t, proto.Unmarshal(item, &event))
+		if i != 1 {
+			event.GetAuthentication().Outcome = uplink.AuthenticationV1_OUTCOME_SUCCESS
+		}
+		value, err := proto.Marshal(&event)
+		require.NoError(t, err)
+		items[i] = value
 	}
-	require.Equal(t, float64(1), dlqCounters(t, normalize)["AUTH_STATUS_UNSUPPORTED"],
-		"bản ghi bị từ chối chỉ được đưa sang DLQ một lần, không thành vòng thử lại")
+	for i, item := range items {
+		if i == 1 {
+			// Thu hẹp sau khi startup để thử lỗi đang chạy, không bỏ preflight.
+			require.NoError(t, execBroker(ctx, lab.bus.broker, "rpk", "topic", "alter-config", "-X",
+				"brokers="+lab.bus.internalAddr, normcontract.DLQTopic, "--set", "max.message.bytes=64"))
+		}
+		seq := int64(100 + i)
+		value, err := proto.Marshal(rawEnvelope(agentID, group, recoveryPayloadMarker, epoch, receivedAt, seq, [][]byte{item}))
+		require.NoError(t, err)
+		require.Equal(t, []int64{seq}, produceTo(t, lab.brokers,
+			&kgo.Record{Topic: rawcontract.Topic, Key: []byte(agentID), Value: value}))
+	}
+	coordinate := rejectionCoordinate(t, normalize.container, rawcontract.Topic)
+	requireDeliveryRejectionMetric(t, normalize.metricsURL, "raw_batches")
+	waitNormalizeCommitted(t, ctx, client, 103)
+	lab.store.waitPhysicalRows(t, agentID, 2, 60*time.Second)
+	require.Zero(t, topicEnd(t, ctx, client, normcontract.DLQTopic))
+	require.NoError(t, testcontainers.TerminateContainer(normalize.container))
+
+	require.NoError(t, execBroker(ctx, lab.bus.broker, "rpk", "topic", "alter-config", "-X",
+		"brokers="+lab.bus.internalAddr, normcontract.DLQTopic, "--set", "max.message.bytes=2097152"))
+	rewindFromAlert(t, ctx, lab.brokers, normcontract.ConsumerGroup, coordinate)
+	fixed, err := startEventNormalize(ctx, lab.bus)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = testcontainers.TerminateContainer(fixed.container) })
+	waitNormalizeCommitted(t, ctx, client, 103)
+	waitSinkCommitted(t, lab.brokers, 4)
+	requireRecoveredEventIDs(t, lab.store, agentID)
 }
 
 // 06.4 mục 3: thiếu toạ độ nguồn thì Event normalize dừng partition trước khi
