@@ -204,6 +204,12 @@ services:
         # không định danh client; khi triển khai cần quyền ghi riêng cho Gateway.
         rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 agent.status
         rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 agent.downlink
+        # Lô sự kiện Gateway ghi trước khi trả Ack (06.1 "Trình tự ghi lô"
+        # bước 3), key agent_id, giữ 72 giờ = 259200000 ms (06.4 mục 1;
+        # rawcontract.Retention). --if-not-exists không đổi cấu hình của topic
+        # đã có trên volume cũ, nên alter-config đặt lại thời hạn mỗi lần dựng.
+        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.events.raw
+        rpk topic alter-config -X brokers=redpanda:9092 agent.events.raw --set retention.ms=259200000
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -429,6 +435,10 @@ services:
         condition: service_completed_successfully
       agent-management:
         condition: service_healthy
+      # Topic agent.events.raw phải có trước khi Gateway nhận lô (Redpanda tắt
+      # tự tạo topic); thiếu thì mọi lô nhận RETRY_LATER.
+      redpanda-config:
+        condition: service_completed_successfully
     # Cổng agent: cổng duy nhất của lab công bố ra máy chủ, để agent giả lập
     # và máy Windows thử nghiệm gọi vào.
     ports:
@@ -438,7 +448,8 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 20s
-    # backend: cổng Agent và RPC nội bộ; data: ghi quan sát lên agent.status.
+    # backend: cổng Agent và RPC nội bộ; data: ghi quan sát lên agent.status
+    # và lô sự kiện lên agent.events.raw.
     networks:
       backend:
         gw_priority: 1

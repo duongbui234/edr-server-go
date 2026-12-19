@@ -63,6 +63,15 @@ health() { docker inspect --format '{{.State.Health.Status}}' "$(container_id "$
 # tham số chuyển nguyên cho rpk, ví dụ "topic create edr-smoke".
 redpanda_rpk() { "${compose[@]}" exec -T redpanda rpk "$@"; }
 
+# raw_records in số bản ghi trên agent.events.raw có key $1 (agent_id), đọc từ
+# đầu tới offset cuối lúc gọi (--offset :end) rồi thoát. Gateway chỉ trả Ack
+# sau khi broker xác nhận, nên mỗi lô đã Ack là một bản ghi ở đây. timeout:
+# rpk treo thì báo ✘ thay vì treo smoke.
+raw_records() {
+  timeout 30 "${compose[@]}" exec -T redpanda rpk topic consume agent.events.raw --offset :end --format '%k\n' |
+    grep -cxF "$1" || true
+}
+
 # clickhouse_sql_as chạy một câu SQL trên ClickHouse trong container
 # clickhouse. $1 = user, $2 = mật khẩu, $3 = câu SQL. Mật khẩu đi qua biến
 # môi trường (clickhouse-client đọc CLICKHOUSE_PASSWORD), không qua tham số
@@ -159,6 +168,9 @@ check "Redpanda tắt write caching mặc định" \
   test "$(redpanda_rpk cluster config get write_caching_default)" = '"false"'
 check "Redpanda không tự tạo topic" \
   test "$(redpanda_rpk cluster config get auto_create_topics_enabled)" = false
+# Topic lô sự kiện do redpanda-config tạo, giữ 72 giờ (06.4 mục 1).
+check "topic agent.events.raw có sẵn và giữ 72 giờ (retention.ms=259200000)" \
+  test "$(redpanda_rpk topic describe agent.events.raw -c | awk '$1 == "retention.ms" { print $2 }')" = 259200000
 check "ClickHouse nhận truy vấn của $EDR_CLICKHOUSE_USER bằng mật khẩu trong .env" \
   test "$(clickhouse_sql "SELECT 1")" = 1
 check "ClickHouse từ chối $EDR_CLICKHOUSE_USER sai mật khẩu" \
@@ -232,6 +244,9 @@ check "kịch bản KT-05 gửi một lô ba bản ghi và nhận Ack (${kt05:-k
 # mới như Agent thật, không đọc database.
 check "HelloResult báo mốc telemetry 3 cho agent $agent_id" \
   test "$(sim hello || true)" = "hello agent_id=$agent_id telemetry=3"
+# Lô đã Ack nằm trên bus (06.1 "Trình tự ghi lô" bước 3): một envelope.
+check "lô KT-05 đã Ack có đúng một envelope key $agent_id trên agent.events.raw" \
+  test "$(raw_records "$agent_id")" = 1
 
 echo "Tải gói trên cùng cổng"
 # Gói lab Compose mount chỉ đọc vào Gateway; agent giả lập in sha256 của tệp
@@ -375,6 +390,10 @@ check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \
 # còn trong volume: lần KT-05 thứ hai gửi tiếp từ số 4.
 check "KT-05 sau khi dựng lại gửi tiếp từ số 4, nhận Ack tới 6" \
   test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=6"
+# Envelope của lô đầu còn qua dựng lại (volume redpanda-data), thêm đúng
+# envelope của lô 4–6, không gửi lại 1–3.
+check "agent.events.raw có đúng hai envelope key $agent_id sau khi dựng lại" \
+  test "$(raw_records "$agent_id")" = 2
 for store in "${stores[@]}"; do
   "unmark_$store"
 done
