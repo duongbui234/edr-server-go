@@ -97,9 +97,11 @@ lab-up: lab-env
 lab-smoke: lab-env
 	scripts/lab-smoke.sh
 
-# Dựng Phase 0 trong project tạm, chạy nâng cấp rồi dọn project đó.
+# Dựng Phase 0 rồi Phase 1 trong hai project tạm nối tiếp, chạy nâng cấp lên
+# code hiện tại (kể cả chép mốc nhận sang Agent Management, Q14) rồi dọn.
 lab-upgrade:
 	scripts/lab-upgrade.sh
+	scripts/lab-upgrade-phase1.sh
 
 lab-down:
 	$(COMPOSE) down

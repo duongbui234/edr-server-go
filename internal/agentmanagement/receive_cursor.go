@@ -88,7 +88,7 @@ func openReceiveCursors(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, epoc
 	for _, stream := range uplinkcontract.ReceiveStreams {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO agent_receive_cursor (agent_id, stream, queue_epoch) VALUES ($1, $2, $3)
-			ON CONFLICT (agent_id, stream) DO NOTHING`, agentID, int16(stream), epoch); err != nil {
+			ON CONFLICT (agent_id, stream) DO NOTHING`, agentID, int32(stream), epoch); err != nil {
 			return nil, fmt.Errorf("tạo mốc: %w", err)
 		}
 	}

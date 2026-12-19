@@ -51,7 +51,7 @@ func ExportReceiveCursors(ctx context.Context, db *sql.DB, w io.Writer) error {
 			return fmt.Errorf("đọc bảng mốc cũ: %w", err)
 		}
 		if pending {
-			return fmt.Errorf("Agent %s luồng %d còn chỗ giữ pending_*: đối soát tay trước khi nâng cấp", c.AgentID, c.Stream)
+			return fmt.Errorf("luồng %[2]d của Agent %[1]s còn chỗ giữ pending_*: đối soát tay trước khi nâng cấp", c.AgentID, c.Stream)
 		}
 		c.QueueEpoch = hex.EncodeToString(epoch)
 		cursors = append(cursors, c)

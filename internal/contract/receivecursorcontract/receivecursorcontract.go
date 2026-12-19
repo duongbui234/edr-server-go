@@ -112,7 +112,7 @@ func Decode(r io.Reader) ([]Cursor, error) {
 		}
 		seen[k] = true
 		if prev, ok := epochs[agent]; ok && prev != c.QueueEpoch {
-			return nil, fmt.Errorf("Agent %s có hơn một queue_epoch", c.AgentID)
+			return nil, fmt.Errorf("có hơn một queue_epoch cho Agent %s", c.AgentID)
 		}
 		epochs[agent] = c.QueueEpoch
 	}

@@ -127,7 +127,7 @@ func (s *service) ReserveUplink(ctx context.Context, req *am.ReserveUplinkReques
 			  (agent_id, stream, queue_epoch, record_seq, fingerprint, group_id, hostname, received_at)
 			SELECT $1, $2, $3, r.seq, r.fingerprint, $6, $7, $8
 			FROM unnest($4::bigint[], $5::bytea[]) AS r(seq, fingerprint)`,
-			call.agentID, int16(call.stream), call.epoch, seqs, prints, lock.groupID, lock.hostname, receivedAt); err != nil {
+			call.agentID, int32(call.stream), call.epoch, seqs, prints, lock.groupID, lock.hostname, receivedAt); err != nil {
 			return nil, uplinkUnavailable(ctx, s)
 		}
 	}
@@ -199,7 +199,7 @@ func (s *service) CommitUplink(ctx context.Context, req *am.CommitUplinkRequest)
 		    last_event_received_at = CASE WHEN $4 THEN GREATEST(last_event_received_at, $5::timestamptz)
 		                                  ELSE last_event_received_at END
 		WHERE agent_id = $1 AND stream = $2`,
-		call.agentID, int16(call.stream), call.last, eventStream(call.stream), lastReceived); err != nil {
+		call.agentID, int32(call.stream), call.last, eventStream(call.stream), lastReceived); err != nil {
 		return nil, uplinkUnavailable(ctx, s)
 	}
 	// Xoá đúng các số vừa xác nhận; chỗ giữ sau call.last (của lô lớn hơn
@@ -207,7 +207,7 @@ func (s *service) CommitUplink(ctx context.Context, req *am.CommitUplinkRequest)
 	if _, err := tx.ExecContext(ctx, `
 		DELETE FROM agent_receive_pending
 		WHERE agent_id = $1 AND stream = $2 AND queue_epoch = $3 AND record_seq BETWEEN $4 AND $5`,
-		call.agentID, int16(call.stream), call.epoch, from, call.last); err != nil {
+		call.agentID, int32(call.stream), call.epoch, from, call.last); err != nil {
 		return nil, uplinkUnavailable(ctx, s)
 	}
 	if err := tx.Commit(); err != nil {
@@ -344,7 +344,7 @@ func (s *service) lockUplink(ctx context.Context, tx *sql.Tx, call uplinkCall) (
 	var cursorEpoch []byte
 	err = tx.QueryRowContext(ctx, `
 		SELECT queue_epoch, acked_seq FROM agent_receive_cursor
-		WHERE agent_id = $1 AND stream = $2 FOR UPDATE`, call.agentID, int16(call.stream)).
+		WHERE agent_id = $1 AND stream = $2 FOR UPDATE`, call.agentID, int32(call.stream)).
 		Scan(&cursorEpoch, &lock.acked)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -373,7 +373,7 @@ func readPending(ctx context.Context, tx *sql.Tx, call uplinkCall, from int64) (
 		SELECT record_seq, fingerprint, group_id, hostname, received_at
 		FROM agent_receive_pending
 		WHERE agent_id = $1 AND stream = $2 AND queue_epoch = $3 AND record_seq BETWEEN $4 AND $5
-		ORDER BY record_seq`, call.agentID, int16(call.stream), call.epoch, from, call.last)
+		ORDER BY record_seq`, call.agentID, int32(call.stream), call.epoch, from, call.last)
 	if err != nil {
 		return nil, err
 	}
