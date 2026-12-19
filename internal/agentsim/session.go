@@ -41,6 +41,44 @@ func (e *RejectError) Error() string {
 		e.Reject.GetStream(), e.Reject.GetFirstSeq(), e.Reject.GetCode(), e.Reject.GetExpectedSeq())
 }
 
+// StreamStoppedError: luồng đã dừng để đối soát vì Gateway từ chối một lô
+// bằng mã mà gửi lại cùng dữ liệu không bao giờ qua được (06.1 "Lỗi và hành
+// vi reconnect"; kế hoạch Q34). Flush không gửi gì; bản ghi chưa Ack còn
+// nguyên trong hàng đợi.
+type StreamStoppedError struct {
+	// Stream: luồng đã dừng.
+	Stream uplinkv1.Stream
+	// Code: SEQ_CONFLICT, INVALID_BATCH hoặc UNSUPPORTED_VERSION.
+	Code uplinkv1.RejectCode
+	// FirstSeq: first_seq của lô bị từ chối.
+	FirstSeq int64
+}
+
+// Error mô tả lỗi cho log, không kèm nội dung bản ghi.
+func (e *StreamStoppedError) Error() string {
+	return fmt.Sprintf("luồng %s đã dừng để đối soát từ số %d: %s", e.Stream, e.FirstSeq, e.Code)
+}
+
+// stopsStream cho biết mã Reject có làm luồng dừng để đối soát không (06.1
+// "Lỗi và hành vi reconnect"; kế hoạch Q34): nội dung đổi khi đang giữ chỗ,
+// lô sai cấu trúc hay kiểu lô chưa hỗ trợ là lỗi phần mềm của Agent, gửi lại
+// y hệt chỉ nhận lại cùng mã. RETRY_LATER (tạm thời) và SEQ_GAP (gửi từ
+// expected_seq) không làm dừng.
+//
+// Tham số:
+//   - code: mã trong Reject.
+//
+// Trả true với SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION.
+func stopsStream(code uplinkv1.RejectCode) bool {
+	switch code {
+	case uplinkv1.RejectCode_REJECT_CODE_SEQ_CONFLICT,
+		uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH,
+		uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION:
+		return true
+	}
+	return false
+}
+
 // Session là một phiên AgentSession/Connect đang mở.
 type Session struct {
 	// conn: kết nối mTLS tới Gateway; Close đóng nó.
@@ -243,11 +281,21 @@ type FlushResult struct {
 // Tham số:
 //   - ctx: huỷ thì dừng giữa chừng; bản ghi chưa Ack vẫn ở hàng đợi.
 //
-// Trả số lô và số bản ghi đã Ack. Lỗi: *RejectError khi Gateway từ chối
-// một lô (dừng ở lô đó); *SessionClosedError; lỗi của stream hay tệp trạng thái.
+// Trả số lô và số bản ghi đã Ack. Lỗi: *StreamStoppedError khi luồng đã
+// dừng để đối soát từ trước (không gửi gì); *RejectError khi Gateway từ chối
+// một lô (dừng ở lô đó; với SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION
+// thì luồng được ghi là đã dừng trước khi trả lỗi); *SessionClosedError; lỗi
+// của stream hay tệp trạng thái.
 func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 	var res FlushResult
 	stream := uplinkv1.Stream_STREAM_TELEMETRY
+	progress, err := s.st.Progress(ctx, stream)
+	if err != nil {
+		return res, err
+	}
+	if progress.Stopped != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
+		return res, &StreamStoppedError{Stream: stream, Code: progress.Stopped, FirstSeq: progress.StoppedAtSeq}
+	}
 	for {
 		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
 		if err != nil || len(items) == 0 {
@@ -265,6 +313,13 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 		}
 		res.Batches++
 		if r := reply.GetReject(); r != nil {
+			// Ghi dừng trước khi báo lỗi: tiến trình bị giết ngay sau đó thì
+			// lần chạy sau vẫn không gửi lại lô lỗi.
+			if stopsStream(r.GetCode()) {
+				if err := s.st.stopStream(ctx, stream, r.GetCode(), r.GetFirstSeq()); err != nil {
+					return res, err
+				}
+			}
 			return res, &RejectError{Reject: r}
 		}
 		ack := reply.GetAck()

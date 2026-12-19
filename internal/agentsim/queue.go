@@ -330,6 +330,11 @@ type StreamProgress struct {
 	// AckedSeq: mốc server đã nhận (Ack, HelloResult). Bản ghi từ
 	// AckedSeq + 1 tới LastSeq còn trong hàng đợi, chờ gửi.
 	AckedSeq int64
+	// Stopped: mã Reject làm luồng dừng để đối soát (SEQ_CONFLICT,
+	// INVALID_BATCH, UNSUPPORTED_VERSION); UNSPECIFIED khi luồng đang chạy.
+	Stopped uplinkv1.RejectCode
+	// StoppedAtSeq: first_seq của lô bị từ chối; 0 khi luồng đang chạy.
+	StoppedAtSeq int64
 }
 
 // Progress đọc tiến độ của một luồng. Lệnh và test dùng nó để biết hàng đợi
@@ -341,9 +346,13 @@ type StreamProgress struct {
 //
 // Trả tiến độ; luồng chưa từng có bản ghi trả giá trị 0. Lỗi khi đọc tệp lỗi.
 func (s *State) Progress(ctx context.Context, stream uplinkv1.Stream) (StreamProgress, error) {
-	var p StreamProgress
+	var (
+		p       StreamProgress
+		stopped int32 // RejectCode lưu dạng số.
+	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT last_seq, acked_seq FROM stream_progress WHERE stream = ?`, int(stream)).Scan(&p.LastSeq, &p.AckedSeq)
+		`SELECT last_seq, acked_seq, stopped_code, stopped_at_seq FROM stream_progress WHERE stream = ?`,
+		int(stream)).Scan(&p.LastSeq, &p.AckedSeq, &stopped, &p.StoppedAtSeq)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Dòng tiến độ chỉ tạo khi luồng nhận bản ghi đầu tiên hoặc mốc đầu tiên.
 		return StreamProgress{}, nil
@@ -351,7 +360,29 @@ func (s *State) Progress(ctx context.Context, stream uplinkv1.Stream) (StreamPro
 	if err != nil {
 		return StreamProgress{}, fmt.Errorf("đọc tiến độ luồng %s: %w", stream, err)
 	}
+	p.Stopped = uplinkv1.RejectCode(stopped)
 	return p, nil
+}
+
+// stopStream ghi luồng dừng để đối soát sau khi Gateway trả code cho lô bắt
+// đầu từ firstSeq (06.1 "Lỗi và hành vi reconnect"). Bản ghi chưa Ack giữ
+// nguyên trong hàng đợi; Flush không gửi luồng này nữa, kể cả sau khi mở lại
+// tệp. Hàng đợi mới (NewQueue) xoá dòng tiến độ nên bỏ luôn trạng thái dừng.
+//
+// Tham số:
+//   - ctx:      huỷ thì bỏ lần ghi.
+//   - stream:   luồng bị dừng.
+//   - code:     SEQ_CONFLICT, INVALID_BATCH hoặc UNSUPPORTED_VERSION.
+//   - firstSeq: first_seq của lô bị từ chối.
+//
+// Trả lỗi khi ghi tệp lỗi (CHECK của cột từ chối mã khác ba mã trên).
+func (s *State) stopStream(ctx context.Context, stream uplinkv1.Stream, code uplinkv1.RejectCode, firstSeq int64) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE stream_progress SET stopped_code = ?, stopped_at_seq = ? WHERE stream = ?`,
+		int32(code), firstSeq, int(stream)); err != nil {
+		return fmt.Errorf("ghi luồng %s dừng: %w", stream, err)
+	}
+	return nil
 }
 
 // lastAcks đọc mốc đã nhận của mọi luồng, gửi trong Hello.last_seen_ack.
