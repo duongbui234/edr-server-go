@@ -15,7 +15,6 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
-	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // OpenSession kiểm danh tính khi agent mở phiên (06.11, "Protobuf: Agent
@@ -25,8 +24,10 @@ import (
 // trước khi từ chối, để lần gửi cảnh báo sau dùng lại đúng ID phát sinh.
 //
 // Phiên hợp lệ được ghi cùng giờ mở và lần thấy cuối trước khi trả ID. Mốc
-// nhận từng luồng do Agent Management sở hữu (ADR 0010) được tạo hoặc đọc
-// trong cùng giao dịch và trả cho HelloResult.
+// nhận từng luồng do Agent Management sở hữu (ADR 0010) được đối chiếu với
+// epoch và mốc Agent báo trong cùng giao dịch, theo bảng "Mở phiên và đối
+// chiếu mốc" của 06.1, rồi trả cho HelloResult. Khoảng mất loại 2 và 3 ghi
+// trong giao dịch này gắn phiên vừa mở.
 //
 // Tham số:
 //   - ctx: hạn chờ do Gateway đặt.
@@ -39,11 +40,10 @@ import (
 //   - PERMISSION_DENIED UNENROLLED: hồ sơ không khớp, chứng chỉ ngoài thời
 //     hạn, hoặc Agent đã kết thúc;
 //   - PERMISSION_DENIED DUPLICATE_SESSION: chứng chỉ hợp lệ, sai bản cài;
-//   - FAILED_PRECONDITION QUEUE_EPOCH_CHANGED: Hello mang hàng đợi khác
-//     hàng đợi đang lưu; giữ hành vi Phase 1 tới ticket 03, Gateway đóng
-//     phiên PROTOCOL_ERROR;
-//   - INVALID_ARGUMENT: Agent ID, install_id, số sê-ri, ID Gateway sai dạng
-//     hoặc queue_epoch không dài 16 byte;
+//   - PERMISSION_DENIED QUEUE_EPOCH_RETIRED: Hello mang hàng đợi đã nghỉ;
+//     rollback, phiên đang mở, mốc, chỗ giữ và khoảng mất giữ nguyên;
+//   - INVALID_ARGUMENT: Agent ID, install_id, số sê-ri, ID Gateway sai dạng,
+//     queue_epoch không dài 16 byte hoặc last_seen_ack sai khuôn dạng;
 //   - INTERNAL: lỗi database; Gateway trả SERVER_UNAVAILABLE cho agent.
 func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest) (*amv1.OpenSessionResponse, error) {
 	agentID, err := uuid.Parse(req.GetAgentId())
@@ -67,6 +67,11 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	epoch := req.GetQueueEpoch()
 	if len(epoch) != uplinkcontract.QueueEpochBytes {
 		return nil, status.Error(codes.InvalidArgument, "queue_epoch phải dài 16 byte")
+	}
+	// Gateway đã kiểm khuôn dạng Hello; kiểm lại vì đây là đầu vào của mốc.
+	reported, err := uplinkcontract.ReportedAcks(req.GetLastSeenAck())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -131,15 +136,15 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
 			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION, "thông tin bản cài không khớp")
 	}
-	// Đối chiếu hàng đợi trước khi thay phiên (06.1): từ chối thì rollback,
-	// phiên đang mở và mốc giữ nguyên.
-	received, err := openReceiveCursors(ctx, tx, agentID, epoch, now)
+	// Nhận hàng đợi trước khi thay phiên (06.1): epoch đã nghỉ thì rollback,
+	// phiên đang mở, mốc, chỗ giữ và khoảng mất giữ nguyên.
+	err = admitQueueEpoch(ctx, tx, agentID, epoch, now)
 	switch {
-	case errors.Is(err, errQueueEpochChanged):
-		return nil, rpcerr.New(codes.FailedPrecondition, agentmanagementcontract.Domain,
-			agentmanagementcontract.QueueEpochChangedReason, "Hello mang queue_epoch khác epoch đang lưu")
+	case errors.Is(err, errQueueEpochRetired):
+		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
+			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED, "Hello mang hàng đợi đã nghỉ")
 	case err != nil:
-		s.opts.Log.ErrorContext(ctx, "đọc mốc khi mở phiên", "err", err)
+		s.opts.Log.ErrorContext(ctx, "nhận hàng đợi khi mở phiên", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}
 	sessionID, err := uuid.NewRandom()
@@ -159,6 +164,14 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	observed := observationTime(req.GetHelloObservedAtUnixMs(), now, s.opts.RejectedObservations)
 	if err := persistSession(ctx, tx, agentID, sessionID, serial, gatewayID, req.GetAgentVersion(), now, observed, req.GetSupportsUninstallSecret()); err != nil {
 		s.opts.Log.ErrorContext(ctx, "lưu OpenSession", "err", err)
+		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	}
+	// Đối chiếu sau khi lưu phiên: khoảng mất phải trỏ tới phiên đã có hàng
+	// (khoá ngoại agent_receive_gap.session_id). Cùng giao dịch nên lỗi ở đây
+	// cũng bỏ phiên mới.
+	received, err := reconcileReceiveCursors(ctx, tx, agentID, sessionID, epoch, reported, now)
+	if err != nil {
+		s.opts.Log.ErrorContext(ctx, "đối chiếu mốc khi mở phiên", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}
 	if err := tx.Commit(); err != nil {

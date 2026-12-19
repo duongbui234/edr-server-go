@@ -140,6 +140,13 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		log.WarnContext(ctx, "Hello sai khuôn dạng")
 		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
 	}
+	// Mốc Agent báo là đầu vào của đối chiếu mốc ở Agent Management (06.1).
+	// Sai khuôn dạng là lỗi phần mềm của Agent: đóng PROTOCOL_ERROR thay vì
+	// để Agent Management từ chối và Agent nối lại mãi với SERVER_UNAVAILABLE.
+	if _, err := uplinkcontract.ReportedAcks(hello.GetLastSeenAck()); err != nil {
+		log.WarnContext(ctx, "Hello sai khuôn dạng", "err", err)
+		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
+	}
 	// epoch: hàng đợi của phiên; mọi lô của stream này giữ chỗ theo epoch này.
 	epoch := hello.GetQueueEpoch()
 
@@ -328,10 +335,9 @@ func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, timeout
 //   - log:     logger đã gắn agent_id.
 //
 // Trả (kết quả, UNSPECIFIED) khi mở được, kèm mốc năm luồng; (nil, lý do
-// đóng) khi không: CERT_REVOKED, UNENROLLED hoặc DUPLICATE_SESSION theo
-// ErrorInfo; PROTOCOL_ERROR khi Hello đổi queue_epoch (hành vi Phase 1 tới
-// ticket 03); SERVER_UNAVAILABLE với mọi lỗi khác (quá hạn, mất kết nối, lỗi
-// database) và khi kết quả thiếu mốc.
+// đóng) khi không: CERT_REVOKED, UNENROLLED, DUPLICATE_SESSION hoặc
+// QUEUE_EPOCH_RETIRED theo ErrorInfo; SERVER_UNAVAILABLE với mọi lỗi khác
+// (quá hạn, mất kết nối, lỗi database) và khi kết quả thiếu mốc.
 func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf *x509.Certificate, hello *uplinkv1.Hello, observedAt int64, log *slog.Logger) (*amv1.OpenSessionResponse, uplinkv1.CloseReason) {
 	callCtx, cancel := context.WithTimeout(ctx, s.openTimeout)
 	defer cancel()
@@ -356,12 +362,6 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 		}
 		return resp, uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED
 	}
-	if agentmanagementcontract.QueueEpochChanged(err) {
-		// Hành vi Phase 1 giữ tới ticket 03 của Phase 2: Agent đổi hàng đợi
-		// thì đóng phiên, chưa đối chiếu epoch (06.1 "Mở phiên và đối chiếu mốc").
-		log.WarnContext(ctx, "agent đổi queue_epoch; đối chiếu epoch làm ở ticket 03")
-		return nil, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR
-	}
 	if reason, ok := agentmanagementcontract.OpenSessionReason(err); ok {
 		log.InfoContext(ctx, "Agent Management từ chối mở phiên", "reason", reason.String())
 		switch reason {
@@ -371,6 +371,10 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 			return nil, uplinkv1.CloseReason_CLOSE_REASON_UNENROLLED
 		case amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION:
 			return nil, uplinkv1.CloseReason_CLOSE_REASON_DUPLICATE_SESSION
+		case amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED:
+			// Hàng đợi đã nghỉ (06.1): Agent tạo hàng đợi mới rồi tự chờ theo
+			// lịch thử lại có jitter, nên không kèm retry_after_ms.
+			return nil, uplinkv1.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED
 		}
 	}
 	log.WarnContext(ctx, "Agent Management không mở được phiên", "err", err)
