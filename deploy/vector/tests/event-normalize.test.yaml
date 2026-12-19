@@ -6,7 +6,8 @@
 # descriptor đó (đầu vào đọc được, không phải chuỗi base64 khó kiểm), chèn
 # vào transform normalize, rồi kiểm sự kiện ở hai cổng của split_results:
 #   normalized  sự kiện OCSF hợp lệ (đi events.norm)
-#   failed      phần không chuẩn hoá được (edr_failure, ticket 06 đưa vào DLQ)
+#   failed      phần không chuẩn hoá được (edr_failure; bản ghi DLQ dựng từ
+#               đây kiểm ở event-normalize-dlq.test.yaml)
 # Một mục "outputs" đạt khi ít nhất một sự kiện của cổng đó thoả mọi điều
 # kiện, nên mỗi điều kiện ghim record_seq để kiểm đúng từng bản ghi.
 #

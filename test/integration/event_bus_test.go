@@ -62,16 +62,32 @@ type eventBus struct {
 
 // startEventBroker dựng Redpanda cho cả gói test trong một mạng Docker riêng
 // và tạo topic như redpanda-config của Compose: agent.events.raw và
-// events.norm, mỗi topic một partition, giữ 72 giờ; ghi bền trước khi xác
-// nhận, không tự tạo topic.
+// events.norm giữ 72 giờ, events.raw.dlq giữ 7 ngày với giới hạn bản ghi
+// 2 MiB; mỗi topic một partition; ghi bền trước khi xác nhận, không tự tạo
+// topic.
 //
 // Tham số:
 //   - ctx: hạn cho việc dựng mạng, container và tạo topic.
 //
 // Trả địa chỉ broker cho host và cho container (eventBus) cùng hàm dọn
-// container và mạng; lỗi khi không dựng được mạng hay container, broker
-// không lên, không áp được cấu hình cụm hoặc không tạo được topic.
+// container và mạng; lỗi như startEventBrokerWith.
 func startEventBroker(ctx context.Context) (eventBus, func(), error) {
+	return startEventBrokerWith(ctx, normcontract.DLQMaxMessageBytes)
+}
+
+// startEventBrokerWith là startEventBroker với giới hạn kích thước bản ghi
+// của events.raw.dlq chọn được, để một test riêng dựng broker có DLQ từ chối
+// bản ghi (ca "DLQ bị từ chối" của Q15) mà không đụng broker dùng chung.
+//
+// Tham số:
+//   - ctx:          hạn cho việc dựng mạng, container và tạo topic.
+//   - dlqMaxBytes:  max.message.bytes của events.raw.dlq; Compose dùng
+//     normcontract.DLQMaxMessageBytes.
+//
+// Trả eventBus cùng hàm dọn container và mạng; lỗi khi không dựng được mạng
+// hay container, broker không lên, không áp được cấu hình cụm hoặc không tạo
+// được topic.
+func startEventBrokerWith(ctx context.Context, dlqMaxBytes int) (eventBus, func(), error) {
 	net, err := network.New(ctx)
 	if err != nil {
 		return eventBus{}, nil, fmt.Errorf("tạo mạng Docker cho Redpanda: %w", err)
@@ -136,14 +152,16 @@ func startEventBroker(ctx context.Context) (eventBus, func(), error) {
 		return fail(err)
 	}
 	request := kmsg.NewPtrCreateTopicsRequest()
-	// Topic Gateway ghi lô và topic Event normalize ghi sự kiện chuẩn hoá,
-	// cùng thời hạn giữ 72 giờ của 06.4 mục 1.
+	// Topic Gateway ghi lô, topic Event normalize ghi sự kiện chuẩn hoá (giữ
+	// 72 giờ) và DLQ của Event normalize (giữ 7 ngày), theo 06.4 mục 1.
 	for _, spec := range []struct {
 		name      string
 		retention time.Duration
+		maxBytes  int // max.message.bytes; 0: mặc định của broker.
 	}{
-		{rawcontract.Topic, rawcontract.Retention},
-		{normcontract.Topic, normcontract.Retention},
+		{rawcontract.Topic, rawcontract.Retention, 0},
+		{normcontract.Topic, normcontract.Retention, 0},
+		{normcontract.DLQTopic, normcontract.DLQRetention, dlqMaxBytes},
 	} {
 		topic := kmsg.NewCreateTopicsRequestTopic()
 		topic.Topic = spec.name
@@ -154,6 +172,13 @@ func startEventBroker(ctx context.Context) (eventBus, func(), error) {
 			Name:  "retention.ms", // Thời hạn giữ của 06.4 mục 1.
 			Value: &retention,
 		}}
+		if spec.maxBytes > 0 {
+			maxBytes := strconv.Itoa(spec.maxBytes)
+			topic.Configs = append(topic.Configs, kmsg.CreateTopicsRequestTopicConfig{
+				Name:  "max.message.bytes", // Bản ghi lớn hơn bị broker từ chối.
+				Value: &maxBytes,
+			})
+		}
 		request.Topics = append(request.Topics, topic)
 	}
 	result, err := request.RequestWith(ctx, admin)

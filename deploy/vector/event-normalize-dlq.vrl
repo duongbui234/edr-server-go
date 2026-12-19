@@ -1,0 +1,107 @@
+# Event normalize, nhánh DLQ: biến một phần không chuẩn hoá được
+# ({"edr_failure": {...}} do event-normalize.vrl sinh) thành bản ghi Kafka của
+# events.raw.dlq (06.4 mục 3 "Lỗi dữ liệu và phát lại"; LLD 9.1 mục 3.1).
+#
+# Quyết định 20/12/2026 (người dùng): VRL không cắt được byte gốc của một
+# phần tử, nên bản ghi DLQ giữ NGUYÊN byte envelope RawUplinkBatch đọc từ
+# Kafka, kèm index gốc; công cụ DLQ (ticket 07) cắt byte phần tử khi xem và
+# phát lại. Không mã hoá lại phần tử nào.
+#
+# Đầu ra là đúng một trong hai dạng:
+#   - bản ghi DLQ, sink dead_letters ghi lên events.raw.dlq:
+#       .message      giá trị bản ghi Kafka: byte envelope gốc, không đổi.
+#       .dlq_key      Kafka key: agent_id khi envelope đã xác thực được định
+#                     danh, ngược lại "<topic>:<partition>:<offset>" của bản
+#                     ghi nguồn (06.4 mục 3, đề xuất chưa chốt, việc mở 9).
+#       .dlq_headers  header Kafka (chuỗi UTF-8) mang mã lỗi, toạ độ nguồn,
+#                     giờ phát hiện và thông tin dựng lại ID, nhóm, tên Máy,
+#                     giờ nhận; tên header khai báo cùng ở
+#                     internal/contract/normcontract.
+#   - {"halt_reason": "..."}: lỗi cấu hình hoặc lỗi lập trình (thiếu toạ độ
+#     nguồn, mã lỗi ngoài tập cố định). Sink halt_partition giữ bản ghi này
+#     mãi, nên offset nguồn không được xác nhận qua nó (06.4 mục 3: "dừng
+#     partition và giữ offset để sửa cấu hình").
+#
+# Giá trị header là chuỗi thập phân hoặc chuỗi gốc, để công cụ DLQ đọc được
+# mà không cần descriptor; byte envelope vẫn là nguồn chính khi phát lại.
+# Không ghi nội dung bản ghi ra log.
+
+failure = object(.edr_failure) ?? {}
+
+# ---- 1. Toạ độ nguồn ----------------------------------------------------------
+# Lấy từ Kafka source trước transform (event-normalize.yaml đặt tên trường).
+# Thiếu hoặc sai kiểu nghĩa là cấu hình source sai: không dựng được key, không
+# đoán toạ độ, dừng partition.
+source_topic = string(failure.source_topic) ?? ""
+source_partition = int(failure.source_partition) ?? -1
+source_offset = int(failure.source_offset) ?? -1
+
+# ---- 2. Mã lỗi thuộc tập cố định ------------------------------------------------
+# Tập mã của event-normalize.vrl (normcontract.ErrorCodes). Mã khác là lỗi
+# lập trình; chặn ở đây để nhãn error_code của bộ đếm luôn có giới hạn.
+error_codes = [
+  "INVALID_RAW_ENVELOPE", "UNSUPPORTED_PAYLOAD", "INVALID_PAYLOAD",
+  "UNSUPPORTED_EVENT", "MISSING_EVENT_TIME", "AUTH_ACTIVITY_UNSUPPORTED",
+  "AUTH_STATUS_UNSUPPORTED", "AUTH_USER_MISSING", "INVALID_SOURCE_IP",
+]
+error_code = string(failure.error_code) ?? ""
+
+if source_topic == "" || source_partition < 0 || source_offset < 0 {
+  . = {"halt_reason": "MISSING_SOURCE_COORDINATES"}
+} else if !includes(error_codes, error_code) {
+  . = {"halt_reason": "UNKNOWN_ERROR_CODE"}
+} else {
+  # ---- 3. Header chung của mọi bản ghi DLQ --------------------------------------
+  coordinates = source_topic + ":" + to_string(source_partition) + ":" + to_string(source_offset)
+  headers = {
+    # Phiên bản định dạng bản ghi DLQ: công cụ DLQ từ chối phiên bản lạ thay
+    # vì đọc sai trong 7 ngày bản ghi cũ còn giữ.
+    "edr-dlq-version": "1",
+    "edr-error-code": error_code,
+    "edr-source-topic": source_topic,
+    "edr-source-partition": to_string(source_partition),
+    "edr-source-offset": to_string(source_offset),
+    # Giờ phát hiện: mili giây UTC theo đồng hồ của Event normalize lúc dựng
+    # bản ghi DLQ. Chỉ để vận hành đọc; không so với giờ của máy khác.
+    "edr-detected-at": to_string(to_unix_timestamp(now(), unit: "milliseconds")),
+  }
+  key = coordinates
+
+  # ---- 4. Thông tin dựng lại ID, nhóm, tên Máy, giờ nhận --------------------------
+  # Chỉ khi envelope đã xác thực được định danh (event-normalize.vrl mục 3);
+  # envelope hỏng thì không có header nào trong nhóm này và key là toạ độ:
+  # không gán Agent, không tạo ID giả.
+  agent_id = string(failure.agent_id) ?? ""
+  if agent_id != "" {
+    key = agent_id
+    headers = merge(headers, {
+      "edr-agent-id": agent_id,
+      "edr-group-id": string(failure.group_id) ?? "",
+      "edr-received-at": to_string(int(failure.received_at) ?? 0),
+      "edr-queue-epoch": string(failure.queue_epoch) ?? "",
+      "edr-stream": string(failure.stream) ?? "",
+      "edr-first-seq": to_string(int(failure.first_seq) ?? 0),
+      "edr-count": to_string(int(failure.count) ?? 0),
+      "edr-payload-version": to_string(int(failure.payload_version) ?? 0),
+    })
+    # Tên Máy rỗng nghĩa là chưa biết lúc giữ chỗ (06.4 mục 3): bỏ header
+    # thay vì ghi chuỗi rỗng.
+    hostname = string(failure.hostname) ?? ""
+    if hostname != "" {
+      headers = merge(headers, {"edr-hostname": hostname})
+    }
+  }
+
+  # ---- 5. Vị trí phần tử lỗi trong lô ------------------------------------------------
+  # Chỉ khi lỗi thuộc một phần tử đã tách: index gốc trong payload (công cụ
+  # DLQ cắt byte phần tử theo index này), số bản ghi tính trước khi lọc và ID.
+  if exists(failure.item_index) {
+    headers = merge(headers, {
+      "edr-item-index": to_string(int(failure.item_index) ?? -1),
+      "edr-record-seq": string(failure.record_seq) ?? "",
+      "edr-event-id": string(failure.event_id) ?? "",
+    })
+  }
+
+  . = {"message": failure.raw_envelope, "dlq_key": key, "dlq_headers": headers}
+}
