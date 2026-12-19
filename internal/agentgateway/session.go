@@ -540,16 +540,24 @@ func ackFrame(received *uplinkv1.Cursor) *uplinkv1.GatewayFrame {
 }
 
 // checkBatch kiểm khuôn dạng một lô (06.1 "Trình tự ghi lô" bước 1; "Lỗi và
-// hành vi reconnect"): luồng, số thứ tự, kiểu payload, giải mã được và count
-// khớp số phần tử.
+// hành vi reconnect"; kế hoạch Q12) theo đúng thứ tự: hai giới hạn lô, số
+// thứ tự, kiểu payload, rồi mới giải mã và so count với số phần tử thật.
 //
 // Tham số:
 //   - b: lô agent gửi.
 //
-// Trả UNSPECIFIED khi hợp lệ; UNSUPPORTED_VERSION khi kiểu lô chưa hỗ trợ
-// (Phase 0 chỉ có TelemetryBatchV1 trên luồng telemetry); INVALID_BATCH khi
-// sai cấu trúc.
+// Trả UNSPECIFIED khi hợp lệ; INVALID_BATCH khi vượt giới hạn (kể cả lô có
+// kiểu chưa hỗ trợ) hoặc sai cấu trúc; UNSUPPORTED_VERSION khi lô trong giới
+// hạn nhưng kiểu lô chưa hỗ trợ (lab chỉ có TelemetryBatchV1 trên luồng
+// telemetry).
 func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
+	// Hai giới hạn lab trước mọi bước khác, nhất là trước proto.Unmarshal:
+	// lô quá lớn bị từ chối mà Gateway không tốn CPU và bộ nhớ giải mã nó.
+	// count lớn hơn trần là sai dù payload có bao nhiêu phần tử; payload dài
+	// hơn trần là sai dù count nhỏ (một phần tử khổng lồ).
+	if b.GetCount() > uplinkcontract.MaxBatchRecords || len(b.GetPayload()) > uplinkcontract.MaxBatchPayloadBytes {
+		return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+	}
 	// first_seq ≥ 1 và count ≥ 1 (06.1: dãy bắt đầu từ 1); first + count − 1
 	// không tràn int64.
 	if b.GetFirstSeq() < 1 || b.GetCount() == 0 || b.GetFirstSeq() > math.MaxInt64-int64(b.GetCount()) {
