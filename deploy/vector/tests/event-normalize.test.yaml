@@ -1,0 +1,369 @@
+# Unit test của Event normalize, chạy bằng "vector test" lúc build image
+# edr-vector (deploy/docker/service.Dockerfile) với đúng descriptor
+# uplink.desc đóng gói trong image: hỏng một ca là build hỏng.
+#
+# Mỗi ca dựng một bản ghi Kafka của agent.events.raw bằng encode_proto với
+# descriptor đó (đầu vào đọc được, không phải chuỗi base64 khó kiểm), chèn
+# vào transform normalize, rồi kiểm sự kiện ở hai cổng của split_results:
+#   normalized  sự kiện OCSF hợp lệ (đi events.norm)
+#   failed      phần không chuẩn hoá được (edr_failure, ticket 06 đưa vào DLQ)
+# Một mục "outputs" đạt khi ít nhất một sự kiện của cổng đó thoả mọi điều
+# kiện, nên mỗi điều kiện ghim record_seq để kiểm đúng từng bản ghi.
+#
+# Giá trị mong đợi chép từ nguồn độc lập: ba ID của fixture vàng 06.4 mục 2,
+# bảng ánh xạ 06.4 mục 3 và từ điển OCSF v1.4.0 (logon_type_id).
+
+tests:
+  # 06.4 mục 2: lô first_seq = 42, count = 3 của luồng TELEMETRY cho đúng ba
+  # ID mẫu; 06.4 mục 3: Authentication 3002, Logon thất bại, kiểu đăng nhập 3.
+  - name: fixture vàng 42–44 cho ba ID của 06.4 và ánh xạ Authentication
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 7
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          auth = {
+            "operation": "OPERATION_LOGON", "outcome": "OUTCOME_FAILURE",
+            "account": "KT05\\administrator", "sid": "S-1-0-0", "source_ip": "192.0.2.10",
+            "windows_event_id": 4625, "logon_type": "3",
+          }
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "authentication": auth},
+            {"event_time_unix_ms": 1764576004000, "authentication": auth},
+            {"event_time_unix_ms": 1764576009000, "authentication": auth},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "hostname": "KT-05",
+            "batch": {"stream": "STREAM_TELEMETRY", "first_seq": 42, "count": 3, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              . == {
+                "category_uid": 3, "class_uid": 3002, "type_uid": 300201,
+                "activity_id": 1, "status_id": 2, "severity_id": 1,
+                "time": 1764576001000,
+                "metadata": {"version": "1.4.0", "product": {"name": "EDR Agent", "vendor_name": "EDR Server"}},
+                "user": {"name": "KT05\\administrator", "uid": "S-1-0-0"},
+                "src_endpoint": {"ip": "192.0.2.10"},
+                "logon_type_id": 3, "logon_type": "Network",
+                "device": {"hostname": "KT-05", "type_id": 0},
+                "edr": {
+                  "event_id": "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970",
+                  "agent_id": "00000000-0000-4000-8000-000000000005",
+                  "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+                  "stream": "TELEMETRY",
+                  "queue_epoch": "00112233445566778899aabbccddeeff",
+                  "record_seq": "42",
+                  "received_at": 1764577800123,
+                  "windows_event_id": 4625,
+                },
+              }
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .edr.record_seq == "43" && .time == 1764576004000 &&
+                .edr.event_id == "7054b2588dd6d1c790d678176c40429e519fb5d41c13f0e7331dd3689aacb5bc"
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .edr.record_seq == "44" && .time == 1764576009000 &&
+                .edr.event_id == "ff4e9727fe42670defd548034cf87c1dd8e90a8dae5c0147ce2cdc3c585c33ed"
+    no_outputs_from: [split_results.failed]
+
+  # 06.4 mục 2: số theo vị trí trước khi lọc. 43 thiếu kết quả đăng nhập:
+  # không gán là thất bại (06.4 mục 3), đi nhánh lỗi với index 1, số và ID
+  # gốc, byte envelope nguyên vẹn; 42 và 44 giữ đúng ID của fixture.
+  - name: bản ghi 43 lỗi không làm 42 và 44 đổi số hay ID
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 8
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          auth = {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_FAILURE", "account": "KT05\\guest"}
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "authentication": auth},
+            {"event_time_unix_ms": 1764576004000, "authentication": {"operation": "OPERATION_LOGON", "account": "KT05\\guest"}},
+            {"event_time_unix_ms": 1764576009000, "authentication": auth},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "hostname": "KT-05",
+            "batch": {"stream": "STREAM_TELEMETRY", "first_seq": 42, "count": 3, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .edr.record_seq == "42" &&
+                .edr.event_id == "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970"
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .edr.record_seq == "44" &&
+                .edr.event_id == "ff4e9727fe42670defd548034cf87c1dd8e90a8dae5c0147ce2cdc3c585c33ed"
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: |
+              failure = .edr_failure
+              envelope = parse_proto!(failure.raw_envelope, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+              failure.error_code == "AUTH_STATUS_UNSUPPORTED" &&
+                failure.item_index == 1 && failure.record_seq == "43" &&
+                failure.event_id == "7054b2588dd6d1c790d678176c40429e519fb5d41c13f0e7331dd3689aacb5bc" &&
+                failure.source_topic == "agent.events.raw" && failure.source_partition == 0 && failure.source_offset == 8 &&
+                failure.agent_id == "00000000-0000-4000-8000-000000000005" &&
+                failure.group_id == "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11" &&
+                failure.hostname == "KT-05" && failure.received_at == 1764577800123 &&
+                failure.queue_epoch == "00112233445566778899aabbccddeeff" &&
+                failure.payload_version == 1 &&
+                envelope.batch.first_seq == 42 && envelope.batch.count == 3
+
+  # 06.4 mục 3: tên Máy chưa biết thì bỏ device; luồng và ID không đổi.
+  - name: tên Máy rỗng thì không có device
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 9
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "authentication": {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_SUCCESS", "sid": "S-1-5-21-1"}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_TELEMETRY", "first_seq": 42, "count": 1, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              !exists(.device) && !exists(.src_endpoint) && !exists(.logon_type_id) &&
+                .user == {"uid": "S-1-5-21-1"} && .status_id == 1 &&
+                .edr.event_id == "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970"
+
+  # Kiểu đăng nhập theo từ điển OCSF v1.4.0 và đăng xuất (Logoff 2).
+  - name: kiểu đăng nhập Windows sang logon_type_id của OCSF
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 10
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "authentication": {"operation": "OPERATION_LOGOFF", "outcome": "OUTCOME_SUCCESS", "account": "a", "logon_type": "2", "windows_event_id": 4634}},
+            {"event_time_unix_ms": 1764576002000, "authentication": {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_SUCCESS", "account": "a", "logon_type": "0"}},
+            {"event_time_unix_ms": 1764576003000, "authentication": {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_FAILURE", "account": "a", "logon_type": "6"}},
+            {"event_time_unix_ms": 1764576004000, "authentication": {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_SUCCESS", "account": "a", "logon_type": "10", "source_ip": "2001:db8::1"}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "hostname": "KT-05",
+            "batch": {"stream": "STREAM_TELEMETRY", "first_seq": 1, "count": 4, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .edr.record_seq == "1" && .activity_id == 2 && .type_uid == 300202 && .status_id == 1 &&
+                .logon_type_id == 2 && .logon_type == "Interactive" && .edr.windows_event_id == 4634
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: .edr.record_seq == "2" && .logon_type_id == 1 && .logon_type == "System"
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: .edr.record_seq == "3" && .logon_type_id == 99 && .logon_type == "6"
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .edr.record_seq == "4" && .logon_type_id == 10 && .logon_type == "Remote Interactive" &&
+                .src_endpoint == {"ip": "2001:db8::1"}
+    no_outputs_from: [split_results.failed]
+
+  # Mỗi lỗi phần tử có mã riêng trong tập cố định, giữ index và số gốc.
+  - name: phần tử lỗi mang mã riêng, index và số gốc
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 11
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000},
+            {"authentication": {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_FAILURE", "account": "a"}},
+            {"event_time_unix_ms": 1764576003000, "authentication": {"outcome": "OUTCOME_FAILURE", "account": "a"}},
+            {"event_time_unix_ms": 1764576004000, "authentication": {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_FAILURE"}},
+            {"event_time_unix_ms": 1764576005000, "authentication": {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_FAILURE", "account": "a", "source_ip": "192.0.2"}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_TELEMETRY", "first_seq": 100, "count": 5, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: .edr_failure.error_code == "UNSUPPORTED_EVENT" && .edr_failure.item_index == 0 && .edr_failure.record_seq == "100"
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: .edr_failure.error_code == "MISSING_EVENT_TIME" && .edr_failure.item_index == 1 && .edr_failure.record_seq == "101"
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: .edr_failure.error_code == "AUTH_ACTIVITY_UNSUPPORTED" && .edr_failure.item_index == 2 && .edr_failure.record_seq == "102"
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: .edr_failure.error_code == "AUTH_USER_MISSING" && .edr_failure.item_index == 3 && .edr_failure.record_seq == "103"
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: .edr_failure.error_code == "INVALID_SOURCE_IP" && .edr_failure.item_index == 4 && .edr_failure.record_seq == "104"
+    no_outputs_from: [split_results.normalized]
+
+  # 06.4 mục 3: envelope không giải mã được giữ nguyên byte cùng toạ độ, không
+  # đoán Agent hay số (06.4 mục 6, ca partition 2 offset 101).
+  - name: envelope hỏng giữ byte và toạ độ, không gán Agent
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 2
+          .offset = 101
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = decode_base16!("ffffffff")
+    outputs:
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: |
+              .edr_failure == {
+                "error_code": "INVALID_RAW_ENVELOPE",
+                "source_topic": "agent.events.raw",
+                "source_partition": 2,
+                "source_offset": 101,
+                "raw_envelope": decode_base16!("ffffffff"),
+              }
+    no_outputs_from: [split_results.normalized]
+
+  # Key Kafka lệch agent_id trong envelope: không phải bản ghi Gateway ghi.
+  - name: key khác agent_id thì envelope không hợp lệ
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 12
+          .message_key = "00000000-0000-4000-8000-000000000006"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "authentication": {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_FAILURE", "account": "a"}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_TELEMETRY", "first_seq": 42, "count": 1, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: .edr_failure.error_code == "INVALID_RAW_ENVELOPE" && !exists(.edr_failure.agent_id)
+    no_outputs_from: [split_results.normalized]
+
+  # Luồng chưa có ánh xạ (ALERT tới ticket 17): lỗi riêng, giữ định danh để
+  # DLQ dùng key agent_id; không gán class gần giống.
+  - name: luồng chưa hỗ trợ thì UNSUPPORTED_PAYLOAD
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 13
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_ALERT", "first_seq": 7, "count": 1, "payload_version": 1, "payload": decode_base16!("0a00")},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: |
+              .edr_failure.error_code == "UNSUPPORTED_PAYLOAD" && .edr_failure.stream == "STREAM_ALERT" &&
+                .edr_failure.agent_id == "00000000-0000-4000-8000-000000000005" && !exists(.edr_failure.item_index)
+    no_outputs_from: [split_results.normalized]
+
+  # count khác số phần tử: không gán được số cho phần tử nào.
+  - name: count lệch số phần tử thì INVALID_PAYLOAD
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 14
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "authentication": {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_FAILURE", "account": "a"}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_TELEMETRY", "first_seq": 42, "count": 2, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.failed
+        conditions:
+          - type: vrl
+            source: .edr_failure.error_code == "INVALID_PAYLOAD" && .edr_failure.count == 2
+    no_outputs_from: [split_results.normalized]

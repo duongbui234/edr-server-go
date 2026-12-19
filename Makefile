@@ -83,10 +83,15 @@ build:
 # = target trong Dockerfile.
 SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-agent-sim
 
+# Image Vector của Event normalize: không có binary Go, build từ cùng
+# Dockerfile (descriptor sinh từ proto/, "vector test" chạy lúc build).
+VECTOR_IMAGE := edr-vector
+
 images:
 	for s in $(SERVICES); do \
 	  docker build -f deploy/docker/service.Dockerfile --target $$s --build-arg SERVICE=$$s -t $$s:dev . || exit 1; \
 	done
+	docker build -f deploy/docker/service.Dockerfile --target $(VECTOR_IMAGE) -t $(VECTOR_IMAGE):dev .
 
 lab-env:
 	scripts/lab-env.sh
