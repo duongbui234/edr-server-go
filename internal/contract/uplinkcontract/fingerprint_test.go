@@ -69,3 +69,23 @@ func TestSplitElementsRejectsMalformedPayload(t *testing.T) {
 		}
 	}
 }
+
+// Ghép lại các phần tử đã tách cho đúng payload KT-05 Agent gửi (06.4 mục 2:
+// envelope giữ byte và thứ tự từng phần tử), kể cả khi chỉ ghép một phần.
+func TestJoinElementsRebuildsKT05Payload(t *testing.T) {
+	payload, err := hex.DecodeString(kt05PayloadHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elements, err := SplitElements(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := JoinElements(elements); hex.EncodeToString(got) != kt05PayloadHex {
+		t.Fatalf("ghép ba phần tử KT-05 = %x, mong đợi payload gốc", got)
+	}
+	// Phần tử thứ hai và ba (mỗi phần tử KT-05 dài 2 + 0x34 byte trong payload).
+	if got, want := JoinElements(elements[1:]), kt05PayloadHex[2*(2+0x34):]; hex.EncodeToString(got) != want {
+		t.Fatalf("ghép phần tử 2–3 = %x, mong đợi %s", got, want)
+	}
+}

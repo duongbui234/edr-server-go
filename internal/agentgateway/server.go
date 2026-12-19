@@ -83,6 +83,14 @@ type Options struct {
 	// Packages: thư mục gói mở bằng os.Root (Config.PackageDir), để phục vụ
 	// GET /pkg/agent/{version}/{file}. Phía gọi mở và đóng nó.
 	Packages *os.Root
+	// RawWriter: bộ ghi envelope lên agent.events.raw (06.1 "Trình tự ghi
+	// lô" bước 3). Bắt buộc: thiếu thì Gateway không có chỗ lưu bền lô trước
+	// khi Ack, nên NewServer từ chối dựng. Run dùng KafkaRawWriter; test bọc
+	// nó để điều khiển thời điểm broker xác nhận. Phía gọi đóng nó.
+	RawWriter RawBatchWriter
+	// BusWriteTimeout: hạn chờ broker xác nhận mọi envelope của một lô. Quá
+	// hạn thì Agent nhận RETRY_LATER, chỗ giữ còn nguyên. Phải dương.
+	BusWriteTimeout time.Duration
 	// Log: logger của service.
 	Log *slog.Logger
 }
@@ -92,12 +100,17 @@ type Options struct {
 // phiên và tải gói".
 //
 // Tham số:
-//   - opts: chứng chỉ, CA, kết nối Agent Management, database mốc đã nhận,
-//     chu kỳ heartbeat, các hạn chờ, ID bản Gateway, logger (xem Options).
+//   - opts: chứng chỉ, CA, kết nối Agent Management, bộ ghi bus, chu kỳ
+//     heartbeat, các hạn chờ, ID bản Gateway, logger (xem Options).
 //
 // Trả *http.Server chưa lắng nghe; phía gọi gọi ServeTLS(listener, "", "")
-// (chứng chỉ đã nằm trong TLSConfig) và Shutdown khi dừng.
+// (chứng chỉ đã nằm trong TLSConfig) và Shutdown khi dừng. Panic khi thiếu
+// RawWriter hoặc BusWriteTimeout không dương: đó là lỗi lắp ráp của phía gọi
+// (Run kiểm cấu hình trước), và Gateway chạy tiếp sẽ không bao giờ Ack được.
 func NewServer(opts Options) *http.Server {
+	if opts.RawWriter == nil || opts.BusWriteTimeout <= 0 {
+		panic("agentgateway.NewServer: thiếu RawWriter hoặc BusWriteTimeout không dương")
+	}
 	if opts.EnrollTotalPerMinute <= 0 {
 		opts.EnrollTotalPerMinute = defaultEnrollTotal
 	}
@@ -138,6 +151,8 @@ func NewServer(opts Options) *http.Server {
 		presence:    opts.StatusPublisher, // Bộ phát dùng ID của tiến trình đang giữ stream.
 		revocations: opts.Revocations,
 		stopping:    stopping,
+		raw:         opts.RawWriter,       // Ghi lô lên bus giữa giữ chỗ và xác nhận.
+		busTimeout:  opts.BusWriteTimeout, // Hạn chờ broker cho mỗi lô.
 		log:         opts.Log,
 	})
 

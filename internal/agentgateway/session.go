@@ -62,6 +62,11 @@ type sessionServer struct {
 	// SessionClosed SERVER_SHUTDOWN rồi kết thúc, để http.Server.Shutdown
 	// không phải chờ stream sống lâu tới hết hạn.
 	stopping <-chan struct{}
+	// raw: bộ ghi envelope lên agent.events.raw; lô chỉ được xác nhận sau
+	// khi nó trả nil (06.1 "Trình tự ghi lô" bước 3).
+	raw RawBatchWriter
+	// busTimeout: hạn chờ broker xác nhận một lô; quá hạn thì RETRY_LATER.
+	busTimeout time.Duration
 	// log: logger của service.
 	log *slog.Logger
 }
@@ -377,9 +382,10 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 	return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
 }
 
-// handleBatch kiểm một lô, giữ chỗ ở Agent Management rồi xác nhận, theo
-// bước 1, 2 và 4 của "Trình tự ghi lô" (06.1). Bước 3 (ghi bus giữa giữ chỗ
-// và xác nhận) thuộc ticket 02 của Phase 2.
+// handleBatch kiểm một lô, giữ chỗ ở Agent Management, ghi các khoảng đã
+// giữ chỗ lên bus rồi xác nhận, theo "Trình tự ghi lô" (06.1) bước 1–4. Ghi
+// bus nằm ngoài mọi giao dịch PostgreSQL, giữa hai lời gọi Agent Management
+// (Q10).
 //
 // Tham số:
 //   - ctx:        context của stream.
@@ -390,10 +396,12 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 //   - observedAt: giờ UTC (mili giây) từ Recv; chỉ ghi sau khi kiểm khuôn dạng.
 //   - log:        logger đã gắn agent_id và session_id.
 //
-// Trả (frame, UNSPECIFIED) để gửi lại agent: Ack sau khi Agent Management
-// commit hoặc khi lô đã nhận trọn; Reject INVALID_BATCH, UNSUPPORTED_VERSION,
-// SEQ_GAP (kèm expected_seq), SEQ_CONFLICT, hoặc RETRY_LATER khi giữ chỗ lỗi
-// tạm thời. Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED,
+// Trả (frame, UNSPECIFIED) để gửi lại agent: Ack sau khi broker xác nhận đủ
+// mọi khoảng và Agent Management commit, hoặc khi lô đã nhận trọn (không ghi
+// bus); Reject INVALID_BATCH, UNSUPPORTED_VERSION, SEQ_GAP (kèm
+// expected_seq), SEQ_CONFLICT, hoặc RETRY_LATER (kèm thời gian chờ) khi giữ
+// chỗ lỗi tạm thời hay broker chưa xác nhận đủ trong hạn (chỗ giữ còn
+// nguyên, mốc không đổi). Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED,
 // UNENROLLED theo lỗi của Agent Management; SERVER_UNAVAILABLE khi phiên
 // không còn ghi được, khi xác nhận không chắc đã có hiệu lực (Agent đọc lại
 // mốc qua HelloResult), hoặc khi kết quả trái hợp đồng.
@@ -416,9 +424,9 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, e
 		fingerprints[i] = fp[:]
 	}
 
-	callCtx, cancel := context.WithTimeout(ctx, s.openTimeout)
-	defer cancel()
-	reserved, err := s.am.ReserveUplink(callCtx, &amv1.ReserveUplinkRequest{
+	reserveCtx, cancelReserve := context.WithTimeout(ctx, s.openTimeout)
+	defer cancelReserve()
+	reserved, err := s.am.ReserveUplink(reserveCtx, &amv1.ReserveUplinkRequest{
 		GatewayInstanceId: s.instanceID,    // Agent Management kiểm tiến trình này giữ phiên.
 		Session:           ref,             // Cặp Agent và phiên của stream.
 		QueueEpoch:        epoch,           // Hàng đợi của Hello.
@@ -448,13 +456,33 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, e
 	case *amv1.ReserveUplinkResponse_Reservation:
 		runs := result.Reservation.GetRuns()
 		last := b.GetFirstSeq() + int64(b.GetCount()) - 1 // checkBatch đã loại trường hợp tràn.
-		if len(runs) == 0 || runs[0].GetFirstSeq() < b.GetFirstSeq() || runs[len(runs)-1].GetLastSeq() != last {
+		if len(runs) == 0 || runs[len(runs)-1].GetLastSeq() != last {
 			log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng")
 			return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
 		}
-		// Ticket 02 của Phase 2 ghi từng khoảng lên bus tại đây, trước commit.
+		envelopes, err := rawEnvelopes(ref, epoch, b, elements, runs)
+		if err != nil {
+			log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng", "err", err)
+			return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
+		}
+		// Bước 3: ghi mọi khoảng lên bus, ngoài giao dịch PostgreSQL, và chờ
+		// broker xác nhận đủ trong hạn riêng của bus.
+		writeCtx, cancelWrite := context.WithTimeout(ctx, s.busTimeout)
+		err = s.raw.WriteRawBatches(writeCtx, envelopes)
+		cancelWrite()
+		if err != nil {
+			// Chưa chắc mọi khoảng đã lên bus: không xác nhận, mốc và chỗ giữ
+			// giữ nguyên. Agent gửi lại sau thời gian chờ; bản sao trên bus
+			// (nếu có) mang cùng định danh, nhóm, tên Máy và giờ nhận.
+			log.WarnContext(ctx, "broker chưa xác nhận đủ lô", "stream", b.GetStream().String(), "first_seq", b.GetFirstSeq(), "err", err)
+			return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, unavailableRetryAfterMs), keep
+		}
+		// Bước 4: xác nhận phần đã ghi, với hạn riêng (không dùng phần còn
+		// lại của hạn giữ chỗ đã bị lần ghi bus tiêu bớt).
+		commitCtx, cancelCommit := context.WithTimeout(ctx, s.openTimeout)
+		defer cancelCommit()
 		from := runs[0].GetFirstSeq()
-		committed, err := s.am.CommitUplink(callCtx, &amv1.CommitUplinkRequest{
+		committed, err := s.am.CommitUplink(commitCtx, &amv1.CommitUplinkRequest{
 			GatewayInstanceId: s.instanceID,
 			Session:           ref,
 			QueueEpoch:        epoch,

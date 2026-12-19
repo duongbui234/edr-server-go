@@ -57,6 +57,33 @@ func SplitElements(payload []byte) ([][]byte, error) {
 	return elements, nil
 }
 
+// JoinElements ghép byte gốc của các phần tử thành payload của một lô, mỗi
+// phần tử là trường 1 kiểu length-delimited, theo đúng thứ tự truyền vào; là
+// chiều ngược của SplitElements. Gateway dùng nó để dựng payload cho từng
+// khoảng khi ghi bus (06.4 mục 2: đặt lại first_seq, count, giữ byte và thứ
+// tự từng phần tử). Byte của phần tử được chép nguyên văn, không giải mã rồi
+// mã hoá lại; chỉ tag và độ dài bao ngoài được viết lại ở dạng chuẩn, như
+// agent giả lập và protobuf viết.
+//
+// Tham số:
+//   - elements: byte gốc từng phần tử, thường là một đoạn liên tiếp của kết
+//     quả SplitElements.
+//
+// Trả payload mới (không dùng chung bộ nhớ với elements); rỗng khi không có
+// phần tử nào. Không lỗi.
+func JoinElements(elements [][]byte) []byte {
+	size := 0
+	for _, element := range elements {
+		size += protowire.SizeTag(elementField) + protowire.SizeBytes(len(element))
+	}
+	out := make([]byte, 0, size) // Cấp một lần đủ chỗ cho cả payload.
+	for _, element := range elements {
+		out = protowire.AppendTag(out, elementField, protowire.BytesType)
+		out = protowire.AppendBytes(out, element) // Độ dài (varint) rồi byte gốc.
+	}
+	return out
+}
+
 // Fingerprint tính fingerprint một phần tử: SHA-256 của payload_version
 // (uint32 big-endian) nối byte gốc của phần tử (06.1 "Trình tự ghi lô" bước
 // 1, đề xuất chưa chốt, việc mở 13). Agent Management lưu giá trị này khi

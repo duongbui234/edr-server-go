@@ -172,6 +172,15 @@ func runWithPostgres(m *testing.M) int {
 		return 1
 	}
 	defer func() { _ = identityDB.Close() }()
+	// Redpanda dùng chung: Gateway của mọi lab ghi lô lên đây trước khi trả
+	// Ack, như lab Compose (ticket 02 của Phase 2).
+	brokerAddr, stopBroker, err := startEventBroker(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dựng Redpanda cho test integration (cần Docker):", err)
+		return 1
+	}
+	defer stopBroker()
+	eventBrokers = []string{brokerAddr}
 	return m.Run()
 }
 
@@ -235,6 +244,9 @@ type lab struct {
 	// packageFile: đường dẫn trên đĩa của gói labPackage, để test đổi gói
 	// giữa hai lần tải.
 	packageFile string
+	// rawWriter: bộ ghi bus thật, chưa bọc. Test dựng thêm Gateway "khởi
+	// động lại" bằng nó khi Gateway đầu dùng bộ ghi điều khiển được.
+	rawWriter agentgateway.RawBatchWriter
 }
 
 // labPackage là gói lab mà startLabWith đặt vào thư mục gói của Gateway.
@@ -308,6 +320,10 @@ type labOptions struct {
 	// revocationMaxStaleness: tuổi tối đa của danh sách thu hồi; mặc định 1
 	// phút như cấu hình. Test danh sách quá hạn đặt ngắn.
 	revocationMaxStaleness time.Duration
+	// rawWriter bọc bộ ghi bus thật của Gateway (adapter thay được, seam
+	// duy nhất spec Phase 2 thêm) để test dừng đúng trước hoặc sau khi broker
+	// xác nhận, hoặc giả broker lỗi. nil: Gateway dùng thẳng bộ ghi thật.
+	rawWriter func(agentgateway.RawBatchWriter) agentgateway.RawBatchWriter
 }
 
 // startLab dựng lab với tuỳ chọn mặc định (xem startLabWith).
@@ -467,6 +483,17 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		})
 		t.Cleanup(stopPublisher)
 	}
+	// Bộ ghi bus thật lên Redpanda dùng chung của gói test; test cần điều
+	// khiển thời điểm ghi thì bọc nó qua opts.rawWriter.
+	kafkaWriter, err := agentgateway.NewKafkaRawWriter(eventBrokers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(kafkaWriter.Close)
+	var rawWriter agentgateway.RawBatchWriter = kafkaWriter
+	if opts.rawWriter != nil {
+		rawWriter = opts.rawWriter(kafkaWriter)
+	}
 	gatewayOptions := agentgateway.Options{
 		ServerCertificate: serverCert,
 		ClientCAs:         pool,
@@ -483,7 +510,11 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		Packages: packages,
 		// Revocations: danh sách thu hồi đã nạp ở trên.
 		Revocations: revocations,
-		Log:         log,
+		// RawWriter: ghi envelope lên agent.events.raw trước khi xác nhận lô.
+		RawWriter: rawWriter,
+		// BusWriteTimeout: như mặc định của cấu hình.
+		BusWriteTimeout: 5 * time.Second,
+		Log:             log,
 	}
 	gatewayAddr, stopGateway, closeGateway := serveLabGatewayWithCrash(t, gatewayOptions)
 
@@ -517,6 +548,7 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		revocations:  revocations,
 		packageBytes: packageBytes,
 		packageFile:  packageFile,
+		rawWriter:    kafkaWriter,
 	}
 }
 
