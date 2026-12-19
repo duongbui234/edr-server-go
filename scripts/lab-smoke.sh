@@ -72,6 +72,37 @@ raw_records() {
     grep -cxF "$1" || true
 }
 
+# norm_seqs in các record_seq của sự kiện trên events.norm có key $1
+# (agent_id), tăng dần, cách nhau một dấu cách; đọc từ đầu tới offset cuối lúc
+# gọi. Mỗi bản ghi Event normalize ghi là một sự kiện; số lặp lại nghĩa là
+# Event normalize đã xử lý lại envelope cũ.
+norm_seqs() {
+  timeout 30 "${compose[@]}" exec -T redpanda rpk topic consume events.norm --offset :end --format '%k %v\n' |
+    awk -v key="$1" '$1 == key' | grep -o '"record_seq":"[0-9]*"' | grep -o '[0-9][0-9]*' | sort -n | paste -sd' ' || true
+}
+
+# norm_failed_logons in số sự kiện Authentication (class 3002) đăng nhập thất
+# bại (status 2) trên events.norm có key $1. Vector ghi JSON gọn, khoá theo
+# thứ tự chữ cái, nên so được bằng chuỗi.
+norm_failed_logons() {
+  timeout 30 "${compose[@]}" exec -T redpanda rpk topic consume events.norm --offset :end --format '%k %v\n' |
+    awk -v key="$1" '$1 == key' | grep '"class_uid":3002' | grep -c '"status_id":2' || true
+}
+
+# eventually chạy lệnh (phần sau $1) mỗi giây tới khi đạt, tối đa $1 giây:
+# Event normalize xử lý bất đồng bộ sau khi Gateway trả Ack.
+eventually() {
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+}
+
+# norm_seqs_are đạt khi norm_seqs $1 in đúng $2.
+norm_seqs_are() { test "$(norm_seqs "$1")" = "$2"; }
+
 # clickhouse_sql_as chạy một câu SQL trên ClickHouse trong container
 # clickhouse. $1 = user, $2 = mật khẩu, $3 = câu SQL. Mật khẩu đi qua biến
 # môi trường (clickhouse-client đọc CLICKHOUSE_PASSWORD), không qua tham số
@@ -160,7 +191,7 @@ check "api-gateway /readyz đạt (gồm gọi được Identity & Access qua mT
   "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck
 
 echo "Kho dữ liệu (việc 0.2)"
-for svc in redpanda clickhouse vector; do
+for svc in redpanda clickhouse event-normalize; do
   check "$svc khoẻ theo healthcheck" test "$(health "$svc")" = healthy
 done
 # Cam kết ghi bền của 06.1 ("Trình tự ghi lô" bước 3); redpanda-config đặt.
@@ -171,6 +202,9 @@ check "Redpanda không tự tạo topic" \
 # Topic lô sự kiện do redpanda-config tạo, giữ 72 giờ (06.4 mục 1).
 check "topic agent.events.raw có sẵn và giữ 72 giờ (retention.ms=259200000)" \
   test "$(redpanda_rpk topic describe agent.events.raw -c | awk '$1 == "retention.ms" { print $2 }')" = 259200000
+# Topic Event normalize ghi, cũng giữ 72 giờ (06.4 mục 1).
+check "topic events.norm có sẵn và giữ 72 giờ (retention.ms=259200000)" \
+  test "$(redpanda_rpk topic describe events.norm -c | awk '$1 == "retention.ms" { print $2 }')" = 259200000
 check "ClickHouse nhận truy vấn của $EDR_CLICKHOUSE_USER bằng mật khẩu trong .env" \
   test "$(clickhouse_sql "SELECT 1")" = 1
 check "ClickHouse từ chối $EDR_CLICKHOUSE_USER sai mật khẩu" \
@@ -247,6 +281,11 @@ check "HelloResult báo mốc telemetry 3 cho agent $agent_id" \
 # Lô đã Ack nằm trên bus (06.1 "Trình tự ghi lô" bước 3): một envelope.
 check "lô KT-05 đã Ack có đúng một envelope key $agent_id trên agent.events.raw" \
   test "$(raw_records "$agent_id")" = 1
+# Event normalize tách envelope thành từng sự kiện OCSF (06.4 mục 2–3).
+check "Event normalize ghi bản ghi 1–3 của KT-05 lên events.norm, key $agent_id" \
+  eventually 60 norm_seqs_are "$agent_id" "1 2 3"
+check "ba sự kiện là Authentication 3002 đăng nhập thất bại" \
+  test "$(norm_failed_logons "$agent_id")" = 3
 
 echo "Tải gói trên cùng cổng"
 # Gói lab Compose mount chỉ đọc vào Gateway; agent giả lập in sha256 của tệp
@@ -394,6 +433,11 @@ check "KT-05 sau khi dựng lại gửi tiếp từ số 4, nhận Ack tới 6" 
 # envelope của lô 4–6, không gửi lại 1–3.
 check "agent.events.raw có đúng hai envelope key $agent_id sau khi dựng lại" \
   test "$(raw_records "$agent_id")" = 2
+# Consumer group ổn định (normcontract.ConsumerGroup): sau khi dựng lại, Event
+# normalize đọc tiếp từ offset đã commit, chỉ chuẩn hoá lô 4–6. Đọc lại từ đầu
+# thì 1–3 xuất hiện hai lần.
+check "Event normalize chỉ thêm 4–6 sau khi dựng lại, không xử lý lại 1–3" \
+  eventually 60 norm_seqs_are "$agent_id" "1 2 3 4 5 6"
 for store in "${stores[@]}"; do
   "unmark_$store"
 done

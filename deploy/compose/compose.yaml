@@ -210,6 +210,11 @@ services:
         # đã có trên volume cũ, nên alter-config đặt lại thời hạn mỗi lần dựng.
         rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.events.raw
         rpk topic alter-config -X brokers=redpanda:9092 agent.events.raw --set retention.ms=259200000
+        # Sự kiện OCSF Event normalize ghi, key agent_id, Event sink đọc; giữ
+        # 72 giờ để Event sink bắt kịp khi ClickHouse dừng lâu (06.4 mục 1;
+        # normcontract.Retention). Đặt lại thời hạn mỗi lần dựng như trên.
+        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 events.norm
+        rpk topic alter-config -X brokers=redpanda:9092 events.norm --set retention.ms=259200000
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -248,36 +253,50 @@ services:
     networks: [data]
     # Không có "ports": HTTP (8123) và native (9000) chỉ trong mạng data.
 
-  # Vector, bước chuẩn hoá Redpanda → ClickHouse từ Phase 2. Phase 0 chạy cấu
-  # hình tối thiểu (vector/vector.yaml), không đọc, không ghi kho nào.
-  vector:
-    image: timberio/vector:0.54.0-debian
+  # Event normalize (04.3; LLD 9.1 mục 3.1): Vector đọc envelope trên
+  # agent.events.raw bằng consumer group riêng, tách lô, chuẩn hoá từng bản
+  # ghi sang OCSF v1.4.0 và ghi events.norm (06.4 mục 1–3). Image edr-vector
+  # đóng gói descriptor sinh từ proto/, cấu hình và VRL (deploy/vector/), và
+  # chạy unit test của Vector lúc build. Event sink (ticket 08) là service
+  # riêng cùng image, consumer group riêng, để hai chặng tiến độ độc lập.
+  event-normalize:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/service.Dockerfile
+      target: edr-vector
+    image: edr-vector:dev
+    command: ["--config", "/etc/edr/vector/event-normalize.yaml"]
+    environment:
+      # Broker Kafka trong mạng data; cấu hình từ chối chạy khi thiếu.
+      EDR_EVENT_NORMALIZE_KAFKA_BROKERS: redpanda:9092
     depends_on:
-      # Từ Phase 2 Vector đọc Redpanda, nên chỉ chạy sau khi cụm đã đúng cấu
-      # hình. Phụ thuộc này cũng là lý do "up --wait" chấp nhận
+      # Chỉ chạy khi cụm đã đúng cấu hình và topic nguồn, đích đã có (lab
+      # tắt tự tạo topic). Phụ thuộc này cũng là lý do "up --wait" chấp nhận
       # redpanda-config thoát: Compose chỉ coi một service chạy một lần là
-      # thành công khi có service khác chờ nó. Phase 2 thêm clickhouse.
+      # thành công khi có service khác chờ nó.
       redpanda-config:
         condition: service_completed_successfully
-    # nobody: không chạy bằng root. Phase 0 không ghi data_dir; khi Phase 2
-    # dùng buffer đĩa, volume vector-data phải cho user này ghi.
+    # nobody, như USER của image: không chạy bằng root.
     user: "65534:65534"
     volumes:
-      - ./vector/vector.yaml:/etc/vector/vector.yaml:ro
+      # data_dir của Vector. Event normalize không dùng buffer đĩa (bản ghi
+      # chưa xử lý nằm lại trên broker); giữ volume của service vector Phase
+      # 0 để lab cũ nâng cấp không để lại volume mồ côi.
       - vector-data:/var/lib/vector
     healthcheck:
       # Image không có curl/wget: gọi GET /health của API bằng /dev/tcp của
-      # bash. API chỉ lắng nghe 127.0.0.1 (vector.yaml).
+      # bash. API chỉ lắng nghe 127.0.0.1 (event-normalize.yaml).
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8686 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
       interval: 5s
       timeout: 3s
       retries: 20
     restart: "no"
-    # Vector chỉ đọc cấu hình, nên chạy được với hệ thống tệp chỉ đọc như
-    # service của repo.
+    # Vector chỉ đọc cấu hình trong image, nên chạy được với hệ thống tệp
+    # chỉ đọc như service của repo.
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Chỉ cần Redpanda: nằm riêng trên mạng data.
     networks: [data]
 
   # Bước khởi tạo CA: chạy một lần rồi thoát, trước Agent Management và
@@ -594,6 +613,7 @@ volumes:
   # Dữ liệu của ba kho việc 0.2, còn sau khi down/up.
   redpanda-data: {}
   clickhouse-data: {}
+  # data_dir của Event normalize (trước Phase 2: service vector).
   vector-data: {}
   # Khoá CA lab. Chỉ ca-init, ca-gateway-cert và agent-management mount.
   ca-key: {}
