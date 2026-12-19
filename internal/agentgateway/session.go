@@ -67,6 +67,12 @@ type sessionServer struct {
 	raw RawBatchWriter
 	// busTimeout: hạn chờ broker xác nhận một lô; quá hạn thì RETRY_LATER.
 	busTimeout time.Duration
+	// batchSlots: chỗ xử lý lô dùng chung cho mọi phiên, dung lượng bằng
+	// Options.MaxConcurrentBatches. handleBatch gửi một giá trị vào khi bắt
+	// đầu và lấy ra khi xong; kênh đầy là Gateway quá tải. Thiếu giới hạn này
+	// thì một nhóm Máy nối lại đồng loạt chiếm hết kết nối tới Agent
+	// Management và broker, làm chậm mọi Máy khác.
+	batchSlots chan struct{}
 	// log: logger của service.
 	log *slog.Logger
 }
@@ -403,14 +409,25 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 // Trả (frame, UNSPECIFIED) để gửi lại agent: Ack sau khi broker xác nhận đủ
 // mọi khoảng và Agent Management commit, hoặc khi lô đã nhận trọn (không ghi
 // bus); Reject INVALID_BATCH, UNSUPPORTED_VERSION, SEQ_GAP (kèm
-// expected_seq), SEQ_CONFLICT, hoặc RETRY_LATER (kèm thời gian chờ) khi giữ
-// chỗ lỗi tạm thời hay broker chưa xác nhận đủ trong hạn (chỗ giữ còn
-// nguyên, mốc không đổi). Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED,
+// expected_seq), SEQ_CONFLICT, hoặc RETRY_LATER (kèm thời gian chờ) khi
+// Gateway hết chỗ xử lý lô (1 giây, chưa kiểm hay ghi gì), khi giữ chỗ lỗi
+// tạm thời hay broker chưa xác nhận đủ trong hạn (chỗ giữ còn nguyên, mốc
+// không đổi). Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED,
 // UNENROLLED theo lỗi của Agent Management; SERVER_UNAVAILABLE khi phiên
 // không còn ghi được, khi xác nhận không chắc đã có hiệu lực (Agent đọc lại
 // mốc qua HelloResult), hoặc khi kết quả trái hợp đồng.
 func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, epoch []byte, b *uplinkv1.UplinkBatch, observedAt int64, log *slog.Logger) (*uplinkv1.GatewayFrame, uplinkv1.CloseReason) {
 	keep := uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED
+	// Lấy chỗ trước mọi bước tốn CPU (giải mã payload) hay gọi ra ngoài. Hết
+	// chỗ thì trả lời ngay thay vì chờ: vòng frame của phiên quay lại đọc
+	// heartbeat, và agent tự chờ theo retry_after_ms (06.1).
+	select {
+	case s.batchSlots <- struct{}{}:
+		defer func() { <-s.batchSlots }() // Trả chỗ khi lô xong, kể cả khi đóng phiên.
+	default:
+		log.DebugContext(ctx, "Gateway hết chỗ xử lý lô", "stream", b.GetStream().String(), "first_seq", b.GetFirstSeq())
+		return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, overloadRetryAfterMs), keep
+	}
 	if code := checkBatch(b); code != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
 		return rejectFrame(b, code, 0, 0), keep
 	}

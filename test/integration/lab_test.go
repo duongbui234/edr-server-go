@@ -324,6 +324,9 @@ type labOptions struct {
 	// duy nhất spec Phase 2 thêm) để test dừng đúng trước hoặc sau khi broker
 	// xác nhận, hoặc giả broker lỗi. nil: Gateway dùng thẳng bộ ghi thật.
 	rawWriter func(agentgateway.RawBatchWriter) agentgateway.RawBatchWriter
+	// maxConcurrentBatches: trần số lô Gateway xử lý cùng lúc; 0 = mặc định
+	// 64 của Gateway. Test quá tải đặt nhỏ để không phải dựng 65 Agent.
+	maxConcurrentBatches int
 }
 
 // startLab dựng lab với tuỳ chọn mặc định (xem startLabWith).
@@ -514,7 +517,9 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		RawWriter: rawWriter,
 		// BusWriteTimeout: như mặc định của cấu hình.
 		BusWriteTimeout: 5 * time.Second,
-		Log:             log,
+		// MaxConcurrentBatches: 0 lấy mặc định 64; test quá tải đặt nhỏ.
+		MaxConcurrentBatches: opts.maxConcurrentBatches,
+		Log:                  log,
 	}
 	gatewayAddr, stopGateway, closeGateway := serveLabGatewayWithCrash(t, gatewayOptions)
 
