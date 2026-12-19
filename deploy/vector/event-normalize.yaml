@@ -6,7 +6,7 @@
 # Kafka source báo toạ độ nguồn để phục hồi. Lỗi cấu hình
 # hay lỗi lập trình dừng partition (sink halt_partition).
 #
-# Tệp này, hai chương trình event-normalize.vrl, event-normalize-dlq.vrl và
+# Tệp này, các chương trình event-normalize*.vrl và
 # descriptor uplink.desc được đóng gói trong image edr-vector
 # (deploy/docker/service.Dockerfile, target edr-vector); lúc build, image chạy "vector test" với tests/ để chặn ánh xạ
 # sai trước khi image ra đời. Compose chạy service event-normalize bằng

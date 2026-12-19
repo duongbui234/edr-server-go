@@ -55,7 +55,7 @@ Redpanda dùng TLS và danh tính riêng. Chỉ cấp quyền trên topic và co
 | `agent.downlink` | Agent Management | Từng Agent Gateway | Giữ cấu hình hiện hành |
 | `alert` | Agent Management, Identity & Access | Consumer nghiệp vụ từ Phase 3 | Giữ cấu hình hiện hành |
 
-Công cụ phát lại cần quyền ghi riêng giới hạn theo đích được cấp. Lab (ticket 07, đề xuất của người viết, chưa chốt): đích được cấp của `events.raw.dlq` là topic nguồn `agent.events.raw`, để bản ghi phát lại đi lại qua Event normalize đã sửa thay vì công cụ tự ánh xạ; công cụ đọc DLQ thẳng partition, không vào consumer group, không commit offset và không xoá bản ghi DLQ. Công cụ đối soát khôi phục thuộc Agent Management ([06.1](01-giao-tiep-agent-server.md), mục khôi phục) dùng danh tính riêng. Danh tính này chỉ đọc topic nguồn và DLQ, đọc thẳng partition, không vào consumer group và không commit offset, vì nó không được làm lệch tiến độ của Event normalize. Không cấp quyền ghi bus cho công cụ này. Giữ quyền tạo topic và cấp ACL ngoài tài khoản runtime. `Status` dùng hai header loại và phiên bản theo [06.1](01-giao-tiep-agent-server.md), không đi qua OCSF. Tin thiếu cả hai chỉ được giải mã như `AgentPresence` Phase 1.
+Công cụ phát lại cần quyền ghi riêng giới hạn theo đích được cấp. Lab (ticket 07, đề xuất của người viết, chưa chốt): đích được cấp của `events.raw.dlq` là topic nguồn `agent.events.raw`; ticket 18 bổ sung đích `agent.scan` cho `agent.scan.dlq`. Bản ghi phát lại đi qua Event normalize sau khi sửa ánh xạ. Công cụ đọc DLQ thẳng partition, không vào consumer group, không commit offset và không xoá bản ghi DLQ. Công cụ đối soát khôi phục thuộc Agent Management ([06.1](01-giao-tiep-agent-server.md), mục khôi phục) dùng danh tính riêng. Danh tính này chỉ đọc topic nguồn và DLQ, đọc thẳng partition, không vào consumer group và không commit offset, vì nó không được làm lệch tiến độ của Event normalize. Không cấp quyền ghi bus cho công cụ này. Giữ quyền tạo topic và cấp ACL ngoài tài khoản runtime. `Status` dùng hai header loại và phiên bản theo [06.1](01-giao-tiep-agent-server.md), không đi qua OCSF. Tin thiếu cả hai chỉ được giải mã như `AgentPresence` Phase 1.
 
 ## 2. Envelope nội bộ và định danh
 
@@ -291,7 +291,7 @@ Key là `agent_id`, như bản ghi Gateway ghi. Bản ghi phát lại mang thêm
 **Lùi offset khi đích từ chối hẳn (Q15/Q35).** **Đã chốt** (người dùng, 20/12/2026): giữ Vector và chấp nhận có kiểm soát #24543. Khi bản ghi sau giao thành công, mốc có thể đi qua bản ghi bị đích từ chối. Bản vá tại Kafka source báo toạ độ gốc trong log JSON; không đưa byte hay định danh nghiệp vụ của bản ghi vào log. Xem [LLD 9.1 mục 4](09-01-xu-ly-su-kien.md).
 
 1. Sửa quyền, lược đồ hoặc giới hạn đích; dừng tất cả instance của group. Giữ group dừng trong khi thao tác và không đổi mốc bằng công cụ khác. Giữ lại log cảnh báo và xác nhận môi trường Kafka trước khi thao tác.
-2. Lấy `topic:partition:offset` từ log rồi chạy `edr-dlq rewind --group GROUP --source topic:partition:offset --dry-run`. Chỉ cho phép `edr-event-normalize` với `agent.events.raw`, hoặc `edr-event-sink` với `events.norm`. Chạy thử không đổi offset và không ghi kiểm toán. Lệnh từ chối nếu group chưa rỗng, thiếu lịch sử offset, mốc không thực sự lùi hoặc không đọc được đúng offset đã chọn trong phần log còn giữ. Trường hợp chưa commit qua lỗi thì tiếp tục từ mốc hiện có sau khi sửa.
+2. Lấy `topic:partition:offset` từ log rồi chạy `edr-dlq rewind --group GROUP --source topic:partition:offset --dry-run`. Chỉ cho phép các cặp `edr-event-normalize` và `agent.events.raw`, `edr-event-normalize-scan` và `agent.scan`, `edr-event-sink` và `events.norm`. Chạy thử không đổi offset và không ghi kiểm toán. Lệnh từ chối nếu group chưa rỗng, thiếu lịch sử offset, mốc không thực sự lùi hoặc không đọc được đúng offset đã chọn trong phần log còn giữ. Trường hợp chưa commit qua lỗi thì tiếp tục từ mốc hiện có sau khi sửa.
 3. Chạy lại cùng lệnh bỏ `--dry-run`, dùng database kiểm toán `edr_dlq`. Lệnh ghi người thực hiện, group/toạ độ và mã lần chạy trước khi đổi đúng một offset. Broker từ chối commit ngoài group nếu consumer vừa gia nhập. Bằng chứng kết thúc ghi kết quả; nếu mất phản hồi, tiến trình dừng hoặc thiếu bằng chứng kết thúc, đối chiếu mốc và mã lần chạy trong metadata Kafka trước khi thử lại. Offset không được lùi tự động.
 4. Khởi động lại group và kiểm ID logic qua mục 5. Một lượt lùi đọc cả bản ghi lỗi lẫn mọi bản ghi tới sau nó, nên có thể có bản sao vật lý. Việc này khác phát lại dữ liệu hiện có trong DLQ: lùi offset cần nguồn còn giữ bản ghi, không tạo bản ghi Kafka nguồn mới.
 
@@ -300,6 +300,12 @@ Trong Compose, ví dụ chạy thử lỗi tại offset 101 của Event normaliz
 ```sh
 scripts/compose.sh run --rm dlq rewind --group edr-event-normalize --source agent.events.raw:0:101 --dry-run
 ```
+
+Bổ sung quyền SCAN cho ticket 12 theo từng danh tính:
+
+- Agent Gateway ghi (`WRITE`) `agent.scan`.
+- Event normalize đọc (`READ`) `agent.scan` với group `edr-event-normalize-scan` (`READ`), và ghi (`WRITE`) `agent.scan.dlq`. Preflight cần `DESCRIBE_CONFIGS` trên `agent.scan` và `agent.scan.dlq` để kiểm kích thước, cùng quyền hiện có ở `events.norm`.
+- Danh tính `dlq` đọc (`READ`) `agent.scan.dlq`, ghi (`WRITE`) lại đúng `agent.scan` khi replay. Danh tính `dlq-rewind` cần `READ` trên `agent.scan` (bao hàm mô tả topic), `DESCRIBE` và `READ` trên đúng group `edr-event-normalize-scan` để xem và commit offset. Các quyền này dùng tên tài nguyên cụ thể.
 
 Ticket 12 cần cấp quyền Describe/Read trên topic nguồn, quyền xem và commit offset đúng group cho lệnh `rewind`, cùng quyền DescribeConfigs và Read/Write đúng topic cho preflight của từng pipeline. Lab dùng danh tính `cli:<UID>` hiệu dụng như lệnh `replay`. Khi chạy thật qua Compose, thêm `--user "$(id -u):$(id -g)"` trước tên service `dlq` để lưu UID người gọi trong môi trường lab.
 

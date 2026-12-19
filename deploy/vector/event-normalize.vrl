@@ -126,8 +126,14 @@ if error_code == null &&
 
 items = []
 if error_code == null {
-  message_type = if scan_stream { "edr.lab.scan.v1.ScanBatchV1" } else { "edr.lab.uplink.v1.TelemetryBatchV1" }
-  decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", message_type)
+  decoded = {}
+  payload_error = null
+  # parse_proto cần tên message là literal để kiểm descriptor lúc biên dịch VRL.
+  if scan_stream {
+    decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", "edr.lab.scan.v1.ScanBatchV1")
+  } else {
+    decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+  }
   items = array(decoded.events) ?? []
   # Số phần tử phải khớp count: lệch thì không gán được số cho phần tử nào.
   if payload_error != null || length(items) != count {

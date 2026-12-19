@@ -158,9 +158,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     cd tools && go build -o /out/buf github.com/bufbuild/buf/cmd/buf
 COPY buf.yaml ./
 COPY proto ./proto
-# --path raw.proto: chỉ envelope RawUplinkBatch và tệp nó import
-# (uplink.proto, chứa UplinkBatch và TelemetryBatchV1); buf build giữ imports
-# mặc định. --as-file-descriptor-set: dạng FileDescriptorSet chuẩn mà
+# Chọn raw.proto, tệp uplink mà nó import và schema SCAN riêng cho lab.
+# buf build giữ imports mặc định. --as-file-descriptor-set: dạng FileDescriptorSet chuẩn mà
 # parse_proto của Vector đọc. --exclude-source-info: bỏ chú thích và vị trí
 # dòng, Vector không cần.
 RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto --path proto/edr/lab/scan/v1/scan.proto \

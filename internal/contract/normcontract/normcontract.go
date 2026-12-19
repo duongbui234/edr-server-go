@@ -24,7 +24,7 @@ const Topic = "events.norm"
 const Retention = 72 * time.Hour
 
 // ConsumerGroup là consumer group của Event normalize trên topic nguồn
-// agent.events.raw (và agent.scan từ ticket 18). Tên cố định (CODING_STANDARDS,
+// agent.events.raw. Tên cố định (CODING_STANDARDS,
 // "Kafka consumer group ổn định"): offset đã commit nằm ở broker, Event
 // normalize khởi động lại thì đọc tiếp từ đó. Đổi tên là đọc lại từ bản ghi
 // cũ nhất còn giữ, nên chỉ đổi khi cố ý chuẩn hoá lại toàn bộ.

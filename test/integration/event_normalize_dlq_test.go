@@ -469,9 +469,10 @@ func TestEventNormalizeHaltsPartitionWhenSourceCoordinatesMissing(t *testing.T) 
 	shipped, err := os.ReadFile(filepath.Join("..", "..", "deploy", "vector", "event-normalize.yaml"))
 	require.NoError(t, err)
 	const offsetLine = "    offset_key: offset\n"
-	require.Equal(t, 1, strings.Count(string(shipped), offsetLine), "cấu hình đóng gói đặt offset_key đúng một lần")
-	// Trường đích khác tên: VRL không còn thấy .offset, như khi ai đó sửa sai
-	// cấu hình source.
+	require.Contains(t, string(shipped), "    topics: [agent.events.raw]")
+	require.Contains(t, string(shipped), offsetLine)
+	// Mục raw_batches đứng trước scan_batches. Chỉ làm lệch trường của
+	// source sự kiện thô mà test này nạp bản ghi.
 	broken := strings.Replace(string(shipped), offsetLine, "    offset_key: kafka_offset_moved\n", 1)
 	normalize, err := startEventNormalizeWithConfig(ctx, bus, broken)
 	require.NoError(t, err)

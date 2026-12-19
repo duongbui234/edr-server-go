@@ -36,7 +36,7 @@ type RawBatchWriter interface {
 	WriteRawBatches(ctx context.Context, envelopes []*rawv1.RawUplinkBatch) error
 }
 
-// KafkaRawWriter ghi envelope lên topic agent.events.raw của Redpanda bằng
+// KafkaRawWriter ghi envelope lên agent.events.raw hoặc agent.scan của Redpanda bằng
 // producer đồng bộ có xác nhận của mọi bản sao đồng bộ (acks=all). Khác
 // StatusPublisher (cho phép mất một lần báo kết nối), mỗi lần ghi ở đây chờ
 // kết quả rồi mới trả, vì Agent chỉ được xoá bản ghi sau khi bus đã lưu bền.
