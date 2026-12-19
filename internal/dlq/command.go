@@ -74,7 +74,8 @@ const usage = `dùng:
   edr-dlq stats   [--topic events.raw.dlq]
   edr-dlq show    [--topic events.raw.dlq] --partition P --offset O
   edr-dlq show    [--topic events.raw.dlq] --source <topic>:<partition>:<offset>
-  edr-dlq replay  [--topic events.raw.dlq] --partition P --from O1 --to O2 [--error-code MÃ] [--dry-run]`
+  edr-dlq replay  [--topic events.raw.dlq] --partition P --from O1 --to O2 [--error-code MÃ] [--dry-run]
+  edr-dlq rewind  --group GROUP --source <topic>:<partition>:<offset> [--dry-run]`
 
 // Command chạy một lệnh con của công cụ DLQ (ticket 07):
 //
@@ -83,6 +84,7 @@ const usage = `dùng:
 //	show     xem một bản ghi theo toạ độ DLQ, hoặc mọi bản ghi của một toạ độ nguồn.
 //	replay   phát lại phạm vi offset đã chọn của một partition; --dry-run chỉ
 //	         in kế hoạch, không ghi bus và không ghi kiểm toán.
+//	rewind   lùi mốc của một partition thuộc group xử lý sự kiện đã dừng.
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -120,6 +122,8 @@ func Command(ctx context.Context, opts Options, args []string, stdout io.Writer)
 		return showCommand(ctx, opts, args[1:], stdout)
 	case "replay":
 		return replayCommand(ctx, opts, args[1:], stdout)
+	case "rewind":
+		return rewindCommand(ctx, opts, args[1:], stdout)
 	default:
 		return fmt.Errorf("không có lệnh con %q\n%s", args[0], usage)
 	}
