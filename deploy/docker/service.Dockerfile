@@ -164,7 +164,9 @@ COPY deploy/vector/ /etc/edr/vector/
 # đời. Unit test không mở nguồn hay đích, nên địa chỉ broker chỉ cần có mặt
 # để cấu hình đọc được.
 RUN EDR_EVENT_NORMALIZE_KAFKA_BROKERS=unit-test.invalid:9092 \
-    vector test /etc/edr/vector/event-normalize.yaml /etc/edr/vector/tests/event-normalize.test.yaml
+    vector test /etc/edr/vector/event-normalize.yaml \
+      /etc/edr/vector/tests/event-normalize.test.yaml \
+      /etc/edr/vector/tests/event-normalize-dlq.test.yaml
 # data_dir của Vector thuộc user nobody (65534) mà Compose chạy: volume có
 # tên mount lần đầu nhận quyền này, Vector ghi được khi cần buffer đĩa.
 RUN install -d -m 0700 -o 65534 -g 65534 /var/lib/vector

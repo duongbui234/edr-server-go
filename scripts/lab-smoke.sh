@@ -103,6 +103,17 @@ eventually() {
 # norm_seqs_are đạt khi norm_seqs $1 in đúng $2.
 norm_seqs_are() { test "$(norm_seqs "$1")" = "$2"; }
 
+# dlq_has_key đạt khi events.raw.dlq có bản ghi key $1, đọc từ đầu tới offset
+# cuối lúc gọi. Chỉ in key, không in giá trị (byte envelope lỗi). Đếm bằng
+# grep -c thay vì grep -q: -q thoát sớm làm rpk nhận SIGPIPE, và pipefail
+# biến lần khớp thành thất bại.
+dlq_has_key() {
+  local found
+  found="$(timeout 30 "${compose[@]}" exec -T redpanda rpk topic consume events.raw.dlq --offset :end --format '%k\n' |
+    grep -cxF "$1" || true)"
+  ((found > 0))
+}
+
 # clickhouse_sql_as chạy một câu SQL trên ClickHouse trong container
 # clickhouse. $1 = user, $2 = mật khẩu, $3 = câu SQL. Mật khẩu đi qua biến
 # môi trường (clickhouse-client đọc CLICKHOUSE_PASSWORD), không qua tham số
@@ -205,6 +216,12 @@ check "topic agent.events.raw có sẵn và giữ 72 giờ (retention.ms=2592000
 # Topic Event normalize ghi, cũng giữ 72 giờ (06.4 mục 1).
 check "topic events.norm có sẵn và giữ 72 giờ (retention.ms=259200000)" \
   test "$(redpanda_rpk topic describe events.norm -c | awk '$1 == "retention.ms" { print $2 }')" = 259200000
+# DLQ của Event normalize giữ 7 ngày và nhận bản ghi tới 2 MiB (06.4 mục 1;
+# normcontract.DLQRetention, DLQMaxMessageBytes).
+check "topic events.raw.dlq có sẵn và giữ 7 ngày (retention.ms=604800000)" \
+  test "$(redpanda_rpk topic describe events.raw.dlq -c | awk '$1 == "retention.ms" { print $2 }')" = 604800000
+check "topic events.raw.dlq nhận bản ghi tới 2 MiB (max.message.bytes=2097152)" \
+  test "$(redpanda_rpk topic describe events.raw.dlq -c | awk '$1 == "max.message.bytes" { print $2 }')" = 2097152
 check "ClickHouse nhận truy vấn của $EDR_CLICKHOUSE_USER bằng mật khẩu trong .env" \
   test "$(clickhouse_sql "SELECT 1")" = 1
 check "ClickHouse từ chối $EDR_CLICKHOUSE_USER sai mật khẩu" \
@@ -286,6 +303,14 @@ check "Event normalize ghi bản ghi 1–3 của KT-05 lên events.norm, key $ag
   eventually 60 norm_seqs_are "$agent_id" "1 2 3"
 check "ba sự kiện là Authentication 3002 đăng nhập thất bại" \
   test "$(norm_failed_logons "$agent_id")" = 3
+# Bản ghi không phải envelope trên agent.events.raw vào events.raw.dlq, key là
+# toạ độ nguồn "<topic>:<partition>:<offset>" (06.4 mục 3 và 6). Byte đầu
+# 0x6e là trường 13 với kiểu wire 6 không tồn tại, nên chắc chắn không giải
+# mã được. rpk in "<partition>:<offset>" của bản ghi vừa ghi.
+broken_at="$(printf 'edr-smoke-not-an-envelope\n' |
+  timeout 30 "${compose[@]}" exec -T redpanda rpk topic produce agent.events.raw -k edr-smoke -o '%p:%o\n' || true)"
+check "Event normalize đưa bản ghi không phải envelope vào events.raw.dlq, key agent.events.raw:${broken_at:-?}" \
+  eventually 60 dlq_has_key "agent.events.raw:$broken_at"
 
 echo "Tải gói trên cùng cổng"
 # Gói lab Compose mount chỉ đọc vào Gateway; agent giả lập in sha256 của tệp

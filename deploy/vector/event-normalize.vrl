@@ -14,15 +14,17 @@
 #   - sự kiện OCSF hợp lệ (có class_uid, không có edr_failure), đi events.norm;
 #   - {"edr_failure": {...}}: phần không chuẩn hoá được, kèm mã lỗi, toạ độ
 #     nguồn, byte envelope gốc và (khi đã tách được) index gốc, số bản ghi,
-#     ID; ticket 06 ghi phần này vào DLQ (06.4 mục 3, quyết định 20/12/2026:
-#     DLQ giữ nguyên byte envelope và index gốc, công cụ DLQ cắt byte phần tử).
+#     ID; event-normalize-dlq.vrl dựng từ đây bản ghi events.raw.dlq (06.4
+#     mục 3, quyết định 20/12/2026: DLQ giữ nguyên byte envelope và index
+#     gốc, công cụ DLQ cắt byte phần tử).
 #
 # Chương trình không bao giờ dừng giữa chừng (không dùng "!", không abort):
 # mọi lỗi dữ liệu thành một phần tử edr_failure, để một bản ghi hỏng không
 # chặn cả partition (CODING_STANDARDS "Thử lại có giới hạn"). Không ghi nội
 # dung bản ghi ra log.
 #
-# Mã lỗi là tập cố định, để bộ đếm theo mã lỗi có nhãn giới hạn (ticket 06):
+# Mã lỗi là tập cố định (normcontract.ErrorCodes; event-normalize-dlq.vrl
+# kiểm lại), để bộ đếm DLQ theo mã lỗi có nhãn giới hạn:
 #   INVALID_RAW_ENVELOPE       không giải mã được envelope, hoặc định danh /
 #                              khoảng số sai (không đoán Agent hay số).
 #   UNSUPPORTED_PAYLOAD        luồng hoặc payload_version chưa có ánh xạ.

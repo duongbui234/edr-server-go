@@ -215,6 +215,14 @@ services:
         # normcontract.Retention). Đặt lại thời hạn mỗi lần dựng như trên.
         rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 events.norm
         rpk topic alter-config -X brokers=redpanda:9092 events.norm --set retention.ms=259200000
+        # DLQ của Event normalize cho agent.events.raw (06.4 mục 1, 3;
+        # normcontract.DLQTopic): giá trị là nguyên byte envelope lỗi, giữ 7
+        # ngày = 604800000 ms để còn phát lại sau khi nguồn hết hạn 72 giờ.
+        # max.message.bytes 2 MiB = 2097152 (normcontract.DLQMaxMessageBytes):
+        # gấp đôi giới hạn mặc định của nguồn, để broker không từ chối bản ghi
+        # DLQ vì kích thước. Đặt lại cả hai mỗi lần dựng như trên.
+        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 events.raw.dlq
+        rpk topic alter-config -X brokers=redpanda:9092 events.raw.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -255,7 +263,9 @@ services:
 
   # Event normalize (04.3; LLD 9.1 mục 3.1): Vector đọc envelope trên
   # agent.events.raw bằng consumer group riêng, tách lô, chuẩn hoá từng bản
-  # ghi sang OCSF v1.4.0 và ghi events.norm (06.4 mục 1–3). Image edr-vector
+  # ghi sang OCSF v1.4.0 và ghi events.norm (06.4 mục 1–3); phần lỗi vào
+  # events.raw.dlq với nguyên byte envelope. Bộ đếm DLQ theo mã lỗi mở ở cổng
+  # 9598 trong mạng data, không công bố ra máy chủ. Image edr-vector
   # đóng gói descriptor sinh từ proto/, cấu hình và VRL (deploy/vector/), và
   # chạy unit test của Vector lúc build. Event sink (ticket 08) là service
   # riêng cùng image, consumer group riêng, để hai chặng tiến độ độc lập.

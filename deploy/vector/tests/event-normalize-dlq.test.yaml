@@ -1,0 +1,190 @@
+# Unit test nhánh DLQ của Event normalize (06.4 mục 3 "Lỗi dữ liệu và phát
+# lại"; quyết định 20/12/2026: DLQ giữ nguyên byte envelope và index gốc),
+# chạy bằng "vector test" lúc build image edr-vector cùng tệp
+# event-normalize.test.yaml.
+#
+# Mỗi ca dựng bản ghi Kafka của agent.events.raw như tệp kia, chèn vào
+# transform normalize, rồi kiểm sự kiện ở cổng của dlq_route:
+#   ready  bản ghi DLQ hoàn chỉnh, sink dead_letters ghi lên events.raw.dlq:
+#          .message     byte envelope gốc (giá trị bản ghi Kafka DLQ)
+#          .dlq_key     Kafka key DLQ
+#          .dlq_headers header Kafka mang mã lỗi, toạ độ và thông tin dựng lại
+#   halt   thiếu toạ độ nguồn: sink halt_partition giữ bản ghi, offset nguồn
+#          không đi qua nó.
+# và bộ đếm ở dlq_counts.
+#
+# Giá trị mong đợi chép từ nguồn độc lập: ID fixture vàng 06.4 mục 2, tên
+# header và key theo 06.4 mục 3 (normcontract giữ cùng tên cho phía Go).
+
+tests:
+  # Ca nghiệm thu ticket 06: 43 thiếu kết quả đăng nhập. Bản ghi DLQ mang
+  # đúng byte envelope (cắt được byte phần tử index 1), toạ độ nguồn, index,
+  # số, ID, phiên bản payload, mã lỗi, giờ phát hiện và thông tin dựng lại
+  # nhóm, tên Máy, giờ nhận; key là agent_id vì envelope đã xác thực định danh.
+  - name: DLQ của 43 giữ byte envelope, index gốc và thông tin dựng lại
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 8
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          auth = {"operation": "OPERATION_LOGON", "outcome": "OUTCOME_FAILURE", "account": "KT05\\guest"}
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "authentication": auth},
+            {"event_time_unix_ms": 1764576004000, "authentication": {"operation": "OPERATION_LOGON", "account": "KT05\\guest"}},
+            {"event_time_unix_ms": 1764576009000, "authentication": auth},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "hostname": "KT-05",
+            "batch": {"stream": "STREAM_TELEMETRY", "first_seq": 42, "count": 3, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: dlq_route.ready
+        conditions:
+          - type: vrl
+            source: |
+              envelope = parse_proto!(.message, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+              detected_at = to_int(.dlq_headers."edr-detected-at") ?? 0
+              .dlq_key == "00000000-0000-4000-8000-000000000005" &&
+                remove!(.dlq_headers, ["edr-detected-at"]) == {
+                  "edr-dlq-version": "1",
+                  "edr-error-code": "AUTH_STATUS_UNSUPPORTED",
+                  "edr-source-topic": "agent.events.raw",
+                  "edr-source-partition": "0",
+                  "edr-source-offset": "8",
+                  "edr-agent-id": "00000000-0000-4000-8000-000000000005",
+                  "edr-group-id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+                  "edr-hostname": "KT-05",
+                  "edr-received-at": "1764577800123",
+                  "edr-queue-epoch": "00112233445566778899aabbccddeeff",
+                  "edr-stream": "STREAM_TELEMETRY",
+                  "edr-first-seq": "42",
+                  "edr-count": "3",
+                  "edr-payload-version": "1",
+                  "edr-item-index": "1",
+                  "edr-record-seq": "43",
+                  "edr-event-id": "7054b2588dd6d1c790d678176c40429e519fb5d41c13f0e7331dd3689aacb5bc",
+                } &&
+                # Giờ phát hiện là mili giây UTC của lúc chạy test: sau
+                # 01/12/2026 (giờ nhận của fixture) là đủ chặt cho unit test.
+                detected_at > 1764577800123 &&
+                envelope.agent_id == "00000000-0000-4000-8000-000000000005" &&
+                envelope.batch.first_seq == 42 && envelope.batch.count == 3
+    no_outputs_from: [dlq_route.halt]
+
+  # 06.4 mục 6: envelope hỏng ở partition 2, offset 101 giữ nguyên byte, key
+  # là toạ độ nguồn; không có header định danh hay số nào (không đoán Agent,
+  # không tạo ID giả), dù key Kafka nguồn nhận là một agent_id.
+  - name: envelope hỏng có key agent.events.raw:2:101 và giữ nguyên byte
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 2
+          .offset = 101
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = decode_base16!("ffffffff")
+    outputs:
+      - extract_from: dlq_route.ready
+        conditions:
+          - type: vrl
+            source: |
+              .message == decode_base16!("ffffffff") &&
+                .dlq_key == "agent.events.raw:2:101" &&
+                remove!(.dlq_headers, ["edr-detected-at"]) == {
+                  "edr-dlq-version": "1",
+                  "edr-error-code": "INVALID_RAW_ENVELOPE",
+                  "edr-source-topic": "agent.events.raw",
+                  "edr-source-partition": "2",
+                  "edr-source-offset": "101",
+                }
+    no_outputs_from: [dlq_route.halt, split_results.normalized]
+
+  # Envelope đọc được định danh nhưng luồng chưa hỗ trợ: có header dựng lại
+  # và key agent_id, nhưng không có index, số hay ID vì chưa tách lô.
+  - name: lỗi cấp envelope có định danh thì key agent_id, không có index
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 14
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_ALERT", "first_seq": 7, "count": 1, "payload_version": 1, "payload": "x"},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: dlq_route.ready
+        conditions:
+          - type: vrl
+            source: |
+              # Tên Máy rỗng (chưa biết) thì không có header edr-hostname.
+              .dlq_key == "00000000-0000-4000-8000-000000000005" &&
+                remove!(.dlq_headers, ["edr-detected-at"]) == {
+                  "edr-dlq-version": "1",
+                  "edr-error-code": "UNSUPPORTED_PAYLOAD",
+                  "edr-source-topic": "agent.events.raw",
+                  "edr-source-partition": "0",
+                  "edr-source-offset": "14",
+                  "edr-agent-id": "00000000-0000-4000-8000-000000000005",
+                  "edr-group-id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+                  "edr-received-at": "1764577800123",
+                  "edr-queue-epoch": "00112233445566778899aabbccddeeff",
+                  "edr-stream": "STREAM_ALERT",
+                  "edr-first-seq": "7",
+                  "edr-count": "1",
+                  "edr-payload-version": "1",
+                }
+
+  # 06.4 mục 3: thiếu toạ độ nguồn (cấu hình source Kafka sai) thì không dựng
+  # được key và không đoán toạ độ: bản ghi đi halt_partition để dừng partition
+  # trước khi offset được xác nhận, không đi DLQ.
+  - name: thiếu toạ độ nguồn thì dừng partition, không ghi DLQ
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          .message = decode_base16!("ffffffff")
+    outputs:
+      - extract_from: dlq_route.halt
+        conditions:
+          - type: vrl
+            source: .halt_reason == "MISSING_SOURCE_COORDINATES" && !exists(.message)
+    no_outputs_from: [dlq_route.ready]
+
+  # Bộ đếm theo mã lỗi (LLD 9.1 mục 5.2): mỗi bản ghi đi DLQ tăng một lần
+  # chuỗi có nhãn mã lỗi và topic nguồn; không nhãn nào mang Agent, số hay
+  # offset, nên số chuỗi bị chặn bởi tập mã lỗi cố định.
+  - name: bộ đếm DLQ theo mã lỗi và topic nguồn
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 3
+          .message_key = "k"
+          .message = decode_base16!("ffffffff")
+    outputs:
+      - extract_from: dlq_counts
+        conditions:
+          - type: vrl
+            source: |
+              .name == "event_normalize_dlq_records_total" && .namespace == "edr" &&
+                .kind == "incremental" &&
+                .tags == {"error_code": "INVALID_RAW_ENVELOPE", "source_topic": "agent.events.raw"}
