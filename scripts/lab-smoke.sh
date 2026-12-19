@@ -489,6 +489,35 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     grep -oE '"machine_id":"[a-f0-9-]{36}"' | head -1 | cut -d'"' -f4 || true)"
   check "chi tiết bản cài có lần ghi kho cuối qua HTTPS" \
     grep -q '"last_ingest_at":"[0-9]' <(console_curl -b "$jar" "$console_base/api/v1/machines/$machine_id/installations/$agent_id/last-ingest")
+  # Chờ Prometheus thu đúng offset và bộ đếm Vector trước khi thử mất nguồn.
+  collection_url="$console_base/api/v1/collection/status"
+  collection_ready() {
+    local body
+    body="$(console_curl -b "$jar" "$collection_url")"
+    [[ "$(grep -o '"status":"normal"' <<<"$body" | wc -l)" = 3 ]] &&
+      grep -q '"error_code":"INVALID_RAW_ENVELOPE","count":"1"' <<<"$body"
+  }
+  check "Tình trạng thu thập đọc được offset và DLQ qua HTTPS" eventually 45 collection_ready
+  check "Tình trạng thu thập từ chối PromQL" \
+    test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" "$collection_url?query=up")" = 400
+
+  "${compose[@]}" stop prometheus
+  metrics_off="$(console_curl -b "$jar" "$collection_url")"
+  check "Prometheus dừng: các chặng báo Chưa có số liệu" \
+    test "$(grep -o '"status":"no_data"' <<<"$metrics_off" | wc -l)" = 4
+  # Dùng bản cài riêng để các ca đếm lô của bản cài chính sau restart giữ nguyên.
+  outage_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
+  outage_agent="$(sim_state="${sim_state%.db}-prometheus.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$outage_token")"
+  outage_agent="${outage_agent#enrolled agent_id=}"
+  check "Prometheus dừng: KT-05 mới vẫn được Ack" \
+    test "$(sim_state="${sim_state%.db}-prometheus.db" sim kt05 || true)" = "kt05 agent_id=$outage_agent batches=1 acked=3 acked_seq=3"
+  outage_events() {
+    local body
+    body="$(console_curl -b "$jar" "$console_base/api/v1/events?agent_id=$outage_agent&time_basis=received")"
+    [[ "$(grep -o '"event_id":' <<<"$body" | wc -l)" = 3 ]]
+  }
+  check "Prometheus dừng: ghi kho và tra cứu đủ ba sự kiện mới" eventually 60 outage_events
+  "${compose[@]}" start prometheus
   # Tạo tài khoản thử rồi đăng nhập sai 5 lần: lần thứ 5 khoá tạm và ghi một
   # dòng outbox; worker phát lên topic alert của Redpanda.
   smoke_user="$(console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \

@@ -8,6 +8,7 @@ import "edr/internal/agentmanagement/v1/agent_administration.proto";
 // Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
 service EventSearchService {
   rpc ReadEvents(ReadEventsRequest) returns (ReadEventsResponse);
+  rpc ReadCollection(ReadCollectionRequest) returns (ReadCollectionResponse);
 }
 
 message ReadEventsRequest {
@@ -47,4 +48,40 @@ message EventItem {
   google.protobuf.Timestamp received_at = 8; // Giờ nhận.
   google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
   bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
+}
+
+// Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.
+message ReadCollectionRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Chỉ phạm vi toàn bộ nhóm được đọc số tổng.
+}
+
+message ReadCollectionResponse {
+  CollectionStage normalize = 1; // Đơn vị tồn đọng là lô trên bus.
+  CollectionStage storage = 2; // Đơn vị tồn đọng là sự kiện chuẩn hoá trên bus.
+  CollectionStage dlq = 3; // Số đếm theo nguồn và mã lỗi, không có dữ liệu gốc.
+}
+
+message CollectionStage {
+  string status = 1; // no_data, degraded, slow hoặc normal theo thứ tự 9.1 mục 5.2.
+  optional uint64 pending = 2; // Vắng khi thiếu số đo, 0 khi hàng đo được đang trống.
+  optional uint64 oldest_age_ms = 3; // Tuổi ước lượng theo đồng hồ Prometheus.
+  optional uint64 destination_error_ms = 4; // Chỉ có trong một chuỗi lỗi đang diễn ra.
+  optional double received_per_second = 5; // Lô/giây, chỉ chặng chuẩn hoá.
+  optional double normalized_per_second = 6; // Sự kiện/giây, chỉ chặng chuẩn hoá.
+  google.protobuf.Timestamp sampled_at = 7; // Mẫu cũ nhất trong các nguồn cần thiết.
+  repeated CollectionError errors = 8; // Số đếm theo mã, chỉ chặng DLQ.
+  repeated CollectionDeliveryFailure delivery_failures = 9; // Vắng nếu bản Vector chưa xuất bộ đếm ticket 21.
+}
+
+message CollectionError {
+  string source_topic = 1; // Topic nguồn trong danh sách đã biết.
+  string error_code = 2; // Mã đã giới hạn trong hợp đồng chuẩn hoá/ghi kho.
+  uint64 count = 3; // Bộ đếm do Vector xuất, có thể đặt lại khi tiến trình khởi động.
+}
+
+
+// Chỉ có mã lỗi hữu hạn của patch Vector; toạ độ phục hồi giữ ở log vận hành.
+message CollectionDeliveryFailure {
+  string error_code = 1; // DELIVERY_REJECTED hoặc DELIVERY_ERRORED.
+  uint64 count = 2; // Số lần giao thất bại trong chặng của Vector.
 }

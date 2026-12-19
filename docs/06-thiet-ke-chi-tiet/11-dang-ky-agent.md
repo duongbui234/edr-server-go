@@ -505,6 +505,7 @@ service AgentAdministrationService {
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
+  rpc GetReceiveGapCounts(GetReceiveGapCountsRequest) returns (GetReceiveGapCountsResponse);
   rpc ListAgentGroups(ListAgentGroupsRequest) returns (ListAgentGroupsResponse);
   rpc CreateAgentGroup(CreateAgentGroupRequest) returns (CreateAgentGroupResponse);
   rpc ListEnrollmentTokens(ListEnrollmentTokensRequest) returns (ListEnrollmentTokensResponse);
@@ -783,6 +784,22 @@ message RejectEnrollmentRequestRequest {
 
 message RejectEnrollmentRequestResponse {
   EnrollmentRequest request = 1;
+}
+
+// Lấy số khoảng thiếu từ bản cài thuộc nhóm thực tại lúc đọc.
+message GetReceiveGapCountsRequest {
+  AdminActor actor = 1; // API Gateway lấy danh tính và nhóm từ IAM Check.
+}
+
+message GetReceiveGapCountsResponse {
+  repeated ReceiveGapCount counts = 1; // Rỗng nếu không có khoảng trong phạm vi.
+}
+
+message ReceiveGapCount {
+  uint32 kind = 1; // 1 Agent khai báo, 2 đổi epoch, 3 mốc server lùi.
+  uint64 gaps = 2; // Số khoảng loại này.
+  uint64 known_records = 3; // Số bản ghi trong các khoảng biết được độ dài.
+  uint64 unknown_gaps = 4; // Số khoảng chưa biết số bản ghi.
 }
 ```
 

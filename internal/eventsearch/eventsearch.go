@@ -40,6 +40,8 @@ type Config struct {
 	ClickHousePassword string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD,required"`
 	// MaxClockSkew là dung sai không âm theo mili giây; 0 tắt phần bù giờ.
 	MaxClockSkew time.Duration `env:"EDR_EVENT_SEARCH_MAX_CLOCK_SKEW" envDefault:"5s"`
+	// PrometheusURL ở mạng data; rỗng nghĩa là chỉ cung cấp truy vấn sự kiện.
+	PrometheusURL string `env:"EDR_EVENT_SEARCH_PROMETHEUS_URL"`
 	// AuditEnabled bật ghi trước khi trả dữ liệu; DatabaseURL dùng role chỉ INSERT.
 	AuditEnabled bool   `env:"EDR_EVENT_SEARCH_AUDIT_ENABLED" envDefault:"true"`
 	DatabaseURL  string `env:"EDR_EVENT_SEARCH_DATABASE_URL"`
@@ -71,6 +73,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	search.collection, err = newCollectionReader(cfg.PrometheusURL, search.http, rt.Metrics)
+	if err != nil {
+		return fmt.Errorf("địa chỉ Prometheus của Event Search: %w", err)
+	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
@@ -85,7 +91,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	}
 	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
 	// Chỉ API Gateway được gửi danh tính đã kiểm và ảnh chụp phạm vi.
-	policy := mtls.RPCPolicy{es.EventSearchService_ReadEvents_FullMethodName: {mtls.APIGateway}}
+	policy := mtls.RPCPolicy{
+		es.EventSearchService_ReadEvents_FullMethodName:     {mtls.APIGateway},
+		es.EventSearchService_ReadCollection_FullMethodName: {mtls.APIGateway},
+	}
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(id.ServerTLS(mtls.APIGateway))),
 		grpc.UnaryInterceptor(policy.Unary()),

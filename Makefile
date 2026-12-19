@@ -92,6 +92,7 @@ images:
 	  docker build -f deploy/docker/service.Dockerfile --target $$s --build-arg SERVICE=$$s -t $$s:dev . || exit 1; \
 	done
 	docker build -f deploy/docker/service.Dockerfile --target $(VECTOR_IMAGE) -t $(VECTOR_IMAGE):dev .
+	docker build -t edr-prometheus:dev deploy/prometheus
 
 lab-env:
 	scripts/lab-env.sh

@@ -28,16 +28,17 @@ import (
 // Server đọc kho cho đúng một API Gateway client đã qua mTLS tại server gRPC.
 type Server struct {
 	es.UnimplementedEventSearchServiceServer
-	store    url.URL           // Endpoint ClickHouse trong mạng dữ liệu.
-	password string            // Mật khẩu của tài khoản chỉ đọc, không vào URL hoặc lỗi.
-	http     *http.Client      // Dùng chung kết nối kho, không theo chuyển hướng.
-	now      func() time.Time  // Đồng hồ chụp một lần ở đầu lượt đọc.
-	skew     time.Duration     // Dung sai giữa Event Search và Agent Management.
-	db       *sql.DB           // PostgreSQL runtime khi bật audit.
-	audit    *audit.Recorder   // Vắng mặt khi lab tắt audit.
-	mu       sync.Mutex        // Khoá cùng lúc hai ngân sách truy vấn.
-	byUser   map[uuid.UUID]int // Chỉ giữ người đang có truy vấn.
-	inFlight int               // Tổng truy vấn đang giữ ngân sách trên lab một instance.
+	collection *collectionReader // Số liệu ngoài đường đọc chính, nil khi chưa cấu hình.
+	store      url.URL           // Endpoint ClickHouse trong mạng dữ liệu.
+	password   string            // Mật khẩu của tài khoản chỉ đọc, không vào URL hoặc lỗi.
+	http       *http.Client      // Dùng chung kết nối kho, không theo chuyển hướng.
+	now        func() time.Time  // Đồng hồ chụp một lần ở đầu lượt đọc.
+	skew       time.Duration     // Dung sai giữa Event Search và Agent Management.
+	db         *sql.DB           // PostgreSQL runtime khi bật audit.
+	audit      *audit.Recorder   // Vắng mặt khi lab tắt audit.
+	mu         sync.Mutex        // Khoá cùng lúc hai ngân sách truy vấn.
+	byUser     map[uuid.UUID]int // Chỉ giữ người đang có truy vấn.
+	inFlight   int               // Tổng truy vấn đang giữ ngân sách trên lab một instance.
 }
 
 // NewServer dựng phần đọc dùng endpoint/password của tài khoản ClickHouse
