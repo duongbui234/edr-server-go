@@ -21,6 +21,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
 )
 
 // eventBrokers là địa chỉ Kafka của Redpanda dùng chung cho cả gói test,
@@ -62,8 +63,8 @@ type eventBus struct {
 
 // startEventBroker dựng Redpanda cho cả gói test trong một mạng Docker riêng
 // và tạo topic như redpanda-config của Compose: agent.events.raw và
-// events.norm giữ 72 giờ, events.raw.dlq giữ 7 ngày với giới hạn bản ghi
-// 2 MiB; mỗi topic một partition; ghi bền trước khi xác nhận, không tự tạo
+// events.norm giữ 72 giờ, events.raw.dlq và events.norm.dlq giữ 7 ngày với
+// giới hạn bản ghi 2 MiB; mỗi topic một partition; ghi bền trước khi xác nhận, không tự tạo
 // topic.
 //
 // Tham số:
@@ -153,7 +154,8 @@ func startEventBrokerWith(ctx context.Context, dlqMaxBytes int) (eventBus, func(
 	}
 	request := kmsg.NewPtrCreateTopicsRequest()
 	// Topic Gateway ghi lô, topic Event normalize ghi sự kiện chuẩn hoá (giữ
-	// 72 giờ) và DLQ của Event normalize (giữ 7 ngày), theo 06.4 mục 1.
+	// 72 giờ), DLQ của Event normalize và của Event sink (giữ 7 ngày), theo
+	// 06.4 mục 1.
 	for _, spec := range []struct {
 		name      string
 		retention time.Duration
@@ -162,6 +164,8 @@ func startEventBrokerWith(ctx context.Context, dlqMaxBytes int) (eventBus, func(
 		{rawcontract.Topic, rawcontract.Retention, 0},
 		{normcontract.Topic, normcontract.Retention, 0},
 		{normcontract.DLQTopic, normcontract.DLQRetention, dlqMaxBytes},
+		// DLQ của Event sink (ticket 08): bản ghi events.norm sai lược đồ đích.
+		{sinkcontract.DLQTopic, sinkcontract.DLQRetention, sinkcontract.DLQMaxMessageBytes},
 	} {
 		topic := kmsg.NewCreateTopicsRequestTopic()
 		topic.Topic = spec.name
