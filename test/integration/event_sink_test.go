@@ -20,7 +20,6 @@ import (
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
-	tcexec "github.com/testcontainers/testcontainers-go/exec"
 	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -318,53 +317,22 @@ func TestEventSinkWritesEverythingAfterClickHouseOutage(t *testing.T) {
 	require.Equal(t, sinkStarted, containerStartedAt(t, lab.sink.container), "Event sink không khởi động lại")
 }
 
-// ClickHouse từ chối vì tài khoản Event sink thiếu quyền INSERT: ClickHouse
-// 26.3 trả HTTP 500 (ACCESS_DENIED), Vector coi là lỗi tạm thời của đích và
-// thử lại. Partition đứng (không dòng nào vào kho, offset không đi, không
-// bản ghi hợp lệ nào vào DLQ) và log báo lỗi. Cấp lại quyền thì Event sink
-// đọc tiếp từ offset chưa hoàn thành mà không cần khởi động lại.
-func TestEventSinkStallsWithoutInsertGrantAndResumesAfterGrant(t *testing.T) {
+// TestEventSinkRefusesStartupWithoutInsertGrant kiểm tài khoản đúng mật khẩu
+// nhưng thiếu quyền INSERT. Startup phải dừng trước khi Vector vào group.
+func TestEventSinkRefusesStartupWithoutInsertGrant(t *testing.T) {
 	t.Parallel()
 	users, err := os.ReadFile(repoPath(t, "deploy", "clickhouse", "users.d", "edr-users.xml"))
 	require.NoError(t, err)
-	grant := "<query>GRANT INSERT ON edr.events_raw</query>"
-	require.Contains(t, string(users), grant, "users.d cấp INSERT cho Event sink")
-	lab := startSinkLab(t, eventStoreOptions{usersXML: strings.Replace(string(users), grant, "", 1)})
-	agentID := uuid.NewString()
-	group := uuid.NewString()
-	receivedAt := time.Now().UTC().Truncate(time.Millisecond)
-	sinkStarted := containerStartedAt(t, lab.sink.container)
-
-	records := make([]*kgo.Record, 0, 5)
-	for seq := int64(1); seq <= 5; seq++ {
-		records = append(records, normRecord(t, sinkTestEvent(agentID, group, seq, receivedAt)))
-	}
-	offsets := produceTo(t, lab.brokers, records...)
-	end := offsets[len(offsets)-1] + 1
-	waitContainerLog(t, lab.sink.container, "ACCESS_DENIED", 60*time.Second)
-	// Hơn một chu kỳ commit (5 giây) sau lần từ chối đầu.
-	time.Sleep(8 * time.Second)
-	physical, _ := lab.store.countRows(t, agentID)
-	require.Zero(t, physical, "không dòng nào vào kho khi thiếu quyền")
-	require.Less(t, sinkCommittedNow(t, lab.brokers), offsets[0]+1, "offset không đi qua bản ghi chưa vào kho")
-	require.Equal(t, int64(0), sinkDLQTopicEnd(t, lab.brokers), "bản ghi hợp lệ không vào DLQ")
-
-	// Sửa quyền: ClickHouse tự nạp lại users.d khi thời điểm sửa của tệp
-	// đổi. testcontainers chép tệp với thời điểm sửa 0 (như lần chép trước khi
-	// khởi động), nên chạm tệp bằng root để có thời điểm sửa mới như khi người
-	// vận hành sửa tệp.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	usersPath := "/etc/clickhouse-server/users.d/edr-users.xml"
-	require.NoError(t, lab.store.container.CopyToContainer(ctx, users, usersPath, 0o644))
-	code, _, err := lab.store.container.Exec(ctx, []string{"touch", usersPath}, tcexec.WithUser("0"))
-	require.NoError(t, err)
-	require.Zero(t, code, "chạm users.d")
-	waitSinkCommittedWithin(t, lab.brokers, end, 2*time.Minute)
-	physical, logical := lab.store.countRows(t, agentID)
-	require.Equal(t, 5, logical, "đủ mọi bản ghi sau khi cấp quyền")
-	require.GreaterOrEqual(t, physical, 5)
-	require.Equal(t, sinkStarted, containerStartedAt(t, lab.sink.container), "Event sink không khởi động lại")
+	const grant = "<query>GRANT INSERT ON edr.events_raw</query>"
+	require.Contains(t, string(users), grant)
+	lab := newSinkLab(t, eventStoreOptions{usersXML: strings.Replace(string(users), grant, "", 1)})
+	out, err := runVectorPreflight(t.Context(), "event-sink",
+		"EDR_EVENT_SINK_KAFKA_BROKERS="+lab.bus.addr,
+		"EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT="+lab.store.httpURL,
+		"EDR_EVENT_SINK_CLICKHOUSE_PASSWORD="+lab.store.sinkPassword)
+	require.Error(t, err)
+	require.Contains(t, out, "quyền ghi ClickHouse")
+	require.Equal(t, int64(-1), sinkCommittedNow(t, lab.brokers))
 }
 
 // ClickHouse từ chối vì lược đồ đích sai (bảng events_raw không còn, HTTP
@@ -372,7 +340,7 @@ func TestEventSinkStallsWithoutInsertGrantAndResumesAfterGrant(t *testing.T) {
 // có bản ghi sau thành công nên offset đứng ở bản ghi đầu chưa vào kho; không
 // bản ghi hợp lệ nào vào DLQ. Sửa lược đồ rồi khởi động lại Event sink thì
 // đọc tiếp từ offset đó và ghi đủ. Ca có bản ghi sau thành công là Q15
-// (TestEventSinkDoesNotCommitPastRecordRejectedByClickHouse).
+// (TestEventSinkRecoversRecordRejectedByClickHouse).
 func TestEventSinkHaltsOnMissingTableAndResumesAfterFix(t *testing.T) {
 	t.Parallel()
 	lab := startSinkLab(t, eventStoreOptions{})
@@ -387,9 +355,10 @@ func TestEventSinkHaltsOnMissingTableAndResumesAfterFix(t *testing.T) {
 	}
 	offsets := produceTo(t, lab.brokers, records...)
 	end := offsets[len(offsets)-1] + 1
-	// Vector 0.54 ghi mã HTTP, không ghi thân lỗi của ClickHouse khi bỏ request.
-	waitContainerLog(t, lab.sink.container, "Not retriable; dropping the request", 60*time.Second)
-	require.Contains(t, containerLogs(t, lab.sink.container), "404 Not Found", "ClickHouse trả 404 (UNKNOWN_TABLE)")
+	// Toạ độ cuối chứng minh finalizer đã đi qua mọi bản bị từ chối trong
+	// lô. Mỗi bản cần một cảnh báo riêng, kể cả khi cùng một INSERT lỗi.
+	waitContainerLog(t, lab.sink.container, fmt.Sprintf(`"offset":%d`, end-1), 60*time.Second)
+	require.Equal(t, len(offsets), strings.Count(containerLogs(t, lab.sink.container), deliveryAlertMessage))
 	time.Sleep(8 * time.Second)
 	require.Less(t, sinkCommittedNow(t, lab.brokers), offsets[0]+1, "offset không đi qua bản ghi bị từ chối")
 	require.Equal(t, int64(0), sinkDLQTopicEnd(t, lab.brokers), "bản ghi hợp lệ không vào DLQ")
@@ -402,44 +371,38 @@ func TestEventSinkHaltsOnMissingTableAndResumesAfterFix(t *testing.T) {
 	require.Equal(t, 5, logical, "đọc tiếp từ offset chưa hoàn thành")
 }
 
-// q15ClickHouseRejectedEnv bật ca Q15 "101 bị ClickHouse trả 4xx". Quyết định
-// 20/12/2026 (người dùng): Vector #24543 được chấp nhận có kiểm soát; ticket
-// 08 chỉ đo và ghi kết quả (LLD 9.1 mục 4), cảnh báo và lùi offset thuộc
-// ticket 21. Test chỉ chạy khi được yêu cầu rõ, để giữ bằng chứng mà không
-// làm đỏ make test.
-const q15ClickHouseRejectedEnv = "EDR_IT_Q15_CLICKHOUSE_REJECTED"
-
-// Q15 (LLD 9.1 mục 4, Vector #24543): bản ghi đầu và thứ ba vào kho, bản ghi
-// thứ hai bị ClickHouse trả 404 (bảng đích tạm thời không còn). Offset commit
-// kế tiếp không được vượt bản ghi thứ hai.
-func TestEventSinkDoesNotCommitPastRecordRejectedByClickHouse(t *testing.T) {
-	if os.Getenv(q15ClickHouseRejectedEnv) == "" {
-		t.Skipf("Vector 0.54 chưa đạt (Vector #24543, LLD 9.1 mục 4); đặt %s=1 để chạy", q15ClickHouseRejectedEnv)
-	}
+// TestEventSinkRecoversRecordRejectedByClickHouse kiểm Q35: một INSERT ở
+// giữa bị từ chối, cảnh báo có toạ độ, rồi phục hồi bằng lệnh rewind.
+func TestEventSinkRecoversRecordRejectedByClickHouse(t *testing.T) {
 	t.Parallel()
-	lab := startSinkLab(t, eventStoreOptions{})
-	agentID := uuid.NewString()
-	group := uuid.NewString()
+	lab := newSinkLab(t, eventStoreOptions{})
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
+	defer cancel()
+	prepareRejectionOffsets(t, ctx, lab.brokers, sinkcontract.ConsumerGroup, normcontract.Topic)
+	lab.sink = lab.startSink(t)
+	agentID, group := uuid.NewString(), uuid.NewString()
 	receivedAt := time.Now().UTC().Truncate(time.Millisecond)
 
 	first := produceTo(t, lab.brokers, normRecord(t, sinkTestEvent(agentID, group, 100, receivedAt)))
-	waitSinkCommitted(t, lab.brokers, first[0]+1)
+	require.Equal(t, []int64{100}, first)
+	waitSinkCommitted(t, lab.brokers, 101)
 
 	lab.store.queryAsAdmin(t, "RENAME TABLE edr.events_raw TO edr.events_raw_hidden")
-	rejected := produceTo(t, lab.brokers, normRecord(t, sinkTestEvent(agentID, group, 101, receivedAt)))
-	waitContainerLog(t, lab.sink.container, "Not retriable; dropping the request", 60*time.Second)
+	rejected := sinkTestEvent(agentID, group, 101, receivedAt)
+	rejected.User.Name = recoveryPayloadMarker
+	require.Equal(t, []int64{101}, produceTo(t, lab.brokers, normRecord(t, rejected)))
+	coordinate := rejectionCoordinate(t, lab.sink.container, normcontract.Topic)
+	requireDeliveryRejectionMetric(t, lab.sink.metricsURL, "normalized_events")
 	lab.store.queryAsAdmin(t, "RENAME TABLE edr.events_raw_hidden TO edr.events_raw")
 
-	last := produceTo(t, lab.brokers, normRecord(t, sinkTestEvent(agentID, group, 102, receivedAt)))
+	require.Equal(t, []int64{102}, produceTo(t, lab.brokers, normRecord(t, sinkTestEvent(agentID, group, 102, receivedAt))))
+	waitSinkCommitted(t, lab.brokers, 103)
 	lab.store.waitPhysicalRows(t, agentID, 2, 60*time.Second)
-	// Chờ quá vài chu kỳ commit (5 giây) để offset của bản ghi thứ ba, nếu
-	// được lưu, đã lên broker.
-	time.Sleep(12 * time.Second)
-	committed := sinkCommittedNow(t, lab.brokers)
-	rows := lab.store.storedRows(t, agentID)
-	t.Logf("Q15 ClickHouse 4xx: offset %d, %d, %d; kho có %d dòng; group commit tới %d",
-		first[0], rejected[0], last[0], len(rows), committed)
-	require.LessOrEqual(t, committed, rejected[0], "offset commit không vượt bản ghi bị từ chối (Vector #24543)")
+	require.NoError(t, testcontainers.TerminateContainer(lab.sink.container))
+	rewindFromAlert(t, ctx, lab.brokers, sinkcontract.ConsumerGroup, coordinate)
+	lab.sink = lab.startSink(t)
+	waitSinkCommitted(t, lab.brokers, 103)
+	requireRecoveredEventIDs(t, lab.store, agentID)
 }
 
 // ---- Event sink dùng chung và lab riêng ------------------------------------------
@@ -517,6 +480,15 @@ var sinkLabSlots = make(chan struct{}, 2)
 // broker và mạng sau cùng.
 func startSinkLab(t *testing.T, storeOpts eventStoreOptions) *sinkLab {
 	t.Helper()
+	lab := newSinkLab(t, storeOpts)
+	lab.sink = lab.startSink(t)
+	return lab
+}
+
+// newSinkLab dựng broker và kho riêng theo storeOpts, chưa vào consumer
+// group để test đặt mốc khởi đầu hoặc kiểm điều kiện startup.
+func newSinkLab(t *testing.T, storeOpts eventStoreOptions) *sinkLab {
+	t.Helper()
 	// Giữ một chỗ trong sinkLabSlots suốt test; cleanup đăng ký đầu tiên nên
 	// chạy sau cùng, khi mọi container của lab đã dọn.
 	sinkLabSlots <- struct{}{}
@@ -527,9 +499,7 @@ func startSinkLab(t *testing.T, storeOpts eventStoreOptions) *sinkLab {
 	require.NoError(t, err)
 	t.Cleanup(stop)
 	storeOpts.network = bus.network
-	lab := &sinkLab{bus: bus, brokers: []string{bus.addr}, store: startEventStore(t, storeOpts)}
-	lab.sink = lab.startSink(t)
-	return lab
+	return &sinkLab{bus: bus, brokers: []string{bus.addr}, store: startEventStore(t, storeOpts)}
 }
 
 // startSink chạy một Event sink mới trên broker và kho của lab; dọn khi test
@@ -592,7 +562,7 @@ func startEventSink(ctx context.Context, bus eventBus, store *eventStore) (*even
 			"EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT": "http://" + store.alias + ":8123",
 			"EDR_EVENT_SINK_CLICKHOUSE_PASSWORD": store.sinkPassword,
 		}),
-		testcontainers.WithCmd("--config", "/etc/edr/vector/event-sink.yaml"),
+		testcontainers.WithCmd("event-sink", "--config", "/etc/edr/vector/event-sink.yaml"),
 		// Compose không công bố cổng này; test ánh xạ để đọc số đo từ ngoài.
 		testcontainers.WithExposedPorts(metricsPort),
 		testcontainers.WithWaitStrategy(wait.ForLog("Vector has started.").WithStartupTimeout(2*time.Minute)),
