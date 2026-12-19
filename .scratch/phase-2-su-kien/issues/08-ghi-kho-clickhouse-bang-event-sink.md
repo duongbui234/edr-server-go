@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**Quyết định 20/12/2026 (người dùng):** Vector #24543 được chấp nhận có kiểm soát (spec Further Notes “Vector #24543”, [ticket 21](21-kiem-soat-vector-24543.md)). Ticket này vẫn đo và ghi kết quả ca offset 101 bị ClickHouse 4xx, nhưng không cần đạt “không vượt 101”; cảnh báo, lùi offset và test đầy đủ thuộc [ticket 21](21-kiem-soat-vector-24543.md).
+
 - [ ] Migration ClickHouse chạy bằng tài khoản migration: bảng đầu vào Null, bảng `events`, materialized view và TTL theo 06.4 mục 4. Hạn lưu tính từ `received_at`: telemetry 7 ngày, SCAN và ALERT 90 ngày; TTL vật lý làm tròn lên giây. Thời hạn cấu hình được và rút ngắn được khi thử.
 - [ ] Remap `checked_events` kiểm từng bản ghi theo 06.4: bản sai vào DLQ với mã lỗi, bản đúng vào kho, partition không bị chặn.
 - [ ] Sink ClickHouse INSERT đồng bộ, bật acknowledgements, consumer group ổn định. Không đặt khoá `request.retry_*`; cấu hình có chú thích ngoại lệ với CODING_STANDARDS theo LLD 9.1 mục 3.2.
