@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package edr.internal.eventsearch.v1;
+
+import "google/protobuf/timestamp.proto";
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+
+// Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
+service EventSearchService {
+  rpc ReadEvents(ReadEventsRequest) returns (ReadEventsResponse);
+}
+
+message ReadEventsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi do IAM xác nhận.
+  edr.internal.agentmanagement.v1.GetUplinkHoldsResponse holds = 2; // Ảnh chụp riêng cho lượt đọc này.
+  oneof query {
+    EventFilters filters = 3; // Danh sách có giới hạn và phân trang.
+    string event_id = 4; // Chi tiết, ID hex thường đủ 64 ký tự.
+    string last_ingest_agent_id = 5; // Bản cài vừa qua kiểm machines.read.
+  }
+}
+
+message EventFilters {
+  string agent_id = 1; // Bỏ trống để tra mọi bản cài trong phạm vi.
+  uint32 class_uid = 2; // 0 nghĩa là mọi loại.
+  string time_basis = 3; // event (mặc định) hoặc received.
+  google.protobuf.Timestamp from = 4; // Cận dưới đóng, mặc định 24 giờ trước cận trên.
+  google.protobuf.Timestamp to = 5; // Cận trên mở, mặc định giờ của Event Search.
+  uint32 limit = 6; // 0 dùng 50, tối đa 200.
+  string cursor = 7; // Mốc phân trang mờ, không cấp phạm vi nhóm.
+}
+
+message ReadEventsResponse {
+  repeated EventItem items = 1; // Tối đa một dòng cho chi tiết; rỗng cho lần ghi kho cuối.
+  string next_cursor = 2; // Trống khi hết trang.
+  google.protobuf.Timestamp last_ingest_at = 3; // Vắng mặt khi bản cài không có sự kiện đọc được.
+}
+
+message EventItem {
+  string event_id = 1; // Định danh logic từ kho.
+  string agent_id = 2; // Bản cài đã gửi sự kiện.
+  string hostname = 3; // Tên lúc nhận lần đầu, rỗng nếu chưa biết.
+  uint32 class_uid = 4; // Loại OCSF.
+  uint32 status_id = 5; // Kết quả OCSF.
+  string ocsf_version = 6; // Phiên bản lược đồ chuẩn hoá.
+  google.protobuf.Timestamp time = 7; // Giờ phát sinh.
+  google.protobuf.Timestamp received_at = 8; // Giờ nhận.
+  google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
+  bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
+}

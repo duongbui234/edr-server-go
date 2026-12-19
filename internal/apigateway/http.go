@@ -27,12 +27,14 @@ import (
 	"google.golang.org/grpc/status"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 type gateway struct {
+	events es.EventSearchServiceClient // Kho sự kiện nội bộ, vắng khi chưa cấu hình.
 	auth   iam.IdentityAccessServiceClient
 	admin  am.AgentAdministrationServiceClient // RPC quản trị qua mTLS đến Agent Management.
 	origin string
@@ -105,6 +107,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.protected("PUT", contract.SecurityPolicyPath, contract.SecurityPolicyWriteAction, g.updateSecurityPolicy)
 
 	g.registerAgentAdministration()
+	g.registerEventSearch()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đường dẫn.")

@@ -1,0 +1,325 @@
+package integration
+
+import (
+	"context"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
+	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	agents "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/eventsearch"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+)
+
+// TestEventSearchReadContract thử API nội bộ với ClickHouse thật, hai bản sao
+// khác nhóm cùng INSERT, TTL sát cận, snapshot chặn và cursor trùng giờ.
+func TestEventSearchReadContract(t *testing.T) {
+	store := startEventStore(t, eventStoreOptions{})
+	now := time.Now().UTC().Truncate(time.Millisecond) // Cùng ngày với TTL vật lý của kho test.
+	agent, originalGroup, otherGroup := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	receipt := now.Add(-time.Hour)
+	first := testStoreRow(agent, originalGroup, 1, 44, receipt)
+	first.Hostname = "KT-05"
+	first.Raw = `{"class_uid":3002,"user":{"name":"test-account"},"payload":"synthetic-envelope","edr":{"group_id":"internal","windows_event_id":4625}}`
+	laterCopy := first
+	laterCopy.GroupID, laterCopy.Hostname = otherGroup, "Tên sau"
+	laterCopy.ReceivedAt = formatStoreTime(receipt.Add(time.Minute))
+	next := testStoreRow(agent, otherGroup, 1, 45, receipt)
+	next.Time = first.Time
+	older := testStoreRow(agent, otherGroup, 1, 46, receipt)
+	older.Time = formatStoreTime(now.Add(-48 * time.Hour))
+	store.insertAsSink(t, laterCopy, next, first, older)
+
+	srv, err := eventsearch.NewServer(store.httpURL, store.searchPassword, func() time.Time { return now }, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	req := &es.ReadEventsRequest{
+		Actor: &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "127.0.0.1", GroupIds: []string{otherGroup}},
+		Holds: &am.GetUplinkHoldsResponse{Complete: true},
+	}
+	get := func() *es.ReadEventsResponse {
+		t.Helper()
+		out, err := srv.ReadEvents(t.Context(), req)
+		require.NoError(t, err)
+		return out
+	}
+	filter := &es.EventFilters{TimeBasis: "received",
+		From: timestamppb.New(receipt.Add(time.Minute)), To: timestamppb.New(now)}
+	req.Query = &es.ReadEventsRequest_Filters{Filters: filter}
+	require.Empty(t, get().GetItems(), "bản ghi thắng vẫn phải khớp khoảng nhận đã chọn")
+	req.Query = &es.ReadEventsRequest_EventId{EventId: first.EventID}
+	missing, err := srv.ReadEvents(t.Context(), req)
+	require.Equal(t, codes.NotFound, status.Code(err))
+	require.Nil(t, missing)
+
+	req.Actor.GroupIds = []string{originalGroup}
+	for range 3 {
+		item := get().GetItems()[0]
+		require.Equal(t, "KT-05", item.GetHostname())
+		require.Equal(t, receipt, item.GetReceivedAt().AsTime())
+		require.JSONEq(t, `{"class_uid":3002,"user":{"name":"test-account"},"edr":{"windows_event_id":4625}}`, string(item.GetOcsfJson()))
+	}
+
+	// Bản ghi lại có received_at giống hệt nhưng ingest_time muộn hơn.
+	// Giá trị giờ ghi do test đặt trực tiếp để không phụ thuộc lịch máy.
+	beforeReplay := get().GetItems()[0]
+	store.queryAsAdmin(t, fmt.Sprintf(`INSERT INTO edr.events
+		SELECT * REPLACE ('Tên sau khi phát lại' AS hostname, ingest_time + INTERVAL 1 SECOND AS ingest_time)
+		FROM edr.events WHERE event_id = '%s' AND group_id = '%s'`, first.EventID, originalGroup))
+	require.Equal(t, beforeReplay.GetIngestTime().AsTime(), get().GetItems()[0].GetIngestTime().AsTime())
+	require.Equal(t, "KT-05", get().GetItems()[0].GetHostname())
+	require.Equal(t, receipt.Add(-time.Minute), get().GetItems()[0].GetTime().AsTime())
+
+	// Chặn cả hai bản sao của 44 theo khoá nguồn; 45 cùng Agent vẫn đọc được.
+	badEpoch := make([]byte, 16)
+	req.Holds.Holds = []*am.UplinkHold{{
+		AgentId: agent, Stream: uplink.Stream_STREAM_TELEMETRY, FirstSeq: 44, LastSeq: 44, QueueEpoch: badEpoch,
+	}}
+	require.NotEmpty(t, get().GetItems(), "epoch khác không chặn bản ghi")
+	epoch, err := hex.DecodeString(first.QueueEpoch)
+	require.NoError(t, err)
+	req.Holds.Holds[0].QueueEpoch = epoch
+	held, heldErr := srv.ReadEvents(t.Context(), req)
+	require.Equal(t, codes.NotFound, status.Code(heldErr))
+	require.Nil(t, held)
+	req.Holds.Holds[0].QueueEpoch = nil // NULL ở PostgreSQL có nghĩa mọi epoch.
+	req.Query = &es.ReadEventsRequest_Filters{Filters: &es.EventFilters{AgentId: agent}}
+	req.Actor.GroupIds = []string{originalGroup, otherGroup}
+	require.Len(t, get().GetItems(), 1)
+	require.Equal(t, next.EventID, get().GetItems()[0].GetEventId())
+
+	// Trang mặc định bỏ giờ phát sinh cũ; sắp nhất quán theo ID khi trùng giờ.
+	// Tập lớn vẫn được truyền và áp đủ. Khoảng thực sự chặn nằm ở cuối ảnh.
+	unrelated := &am.UplinkHold{AgentId: uuid.NewString(), Stream: uplink.Stream_STREAM_TELEMETRY, FirstSeq: 1, LastSeq: 9223372036854775807}
+	groupHold := req.Holds.Holds[0]
+	req.Holds.Holds = slices.Repeat([]*am.UplinkHold{unrelated}, agents.MaxUplinkHolds-1)
+	req.Holds.Holds = append(req.Holds.Holds, groupHold)
+	require.Len(t, get().GetItems(), 1)
+	req.Holds.Holds = append(req.Holds.Holds, unrelated)
+	out, err := srv.ReadEvents(t.Context(), req)
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Nil(t, out)
+	req.Holds.Holds = nil
+	filter = &es.EventFilters{Limit: 1, ClassUid: 3002}
+	req.Query = &es.ReadEventsRequest_Filters{Filters: filter}
+	page := get()
+	require.Equal(t, max(first.EventID, next.EventID), page.GetItems()[0].GetEventId())
+	require.NotEmpty(t, page.GetNextCursor())
+	require.Empty(t, page.GetItems()[0].GetOcsfJson())
+	filter.Cursor = page.GetNextCursor()
+	page = get()
+	require.Equal(t, min(first.EventID, next.EventID), page.GetItems()[0].GetEventId())
+	require.Empty(t, page.GetNextCursor())
+	filter.Cursor = ""
+	filter.Limit = 201
+	_, err = srv.ReadEvents(t.Context(), req)
+	require.Equal(t, "EVENT_PAGE_LIMIT", rpcerr.Reason(err))
+	filter.Limit = 1
+	filter.From = timestamppb.New(now.Add(-31 * 24 * time.Hour))
+	_, err = srv.ReadEvents(t.Context(), req)
+	require.Equal(t, "EVENT_TIME_RANGE_LIMIT", rpcerr.Reason(err))
+	filter.From = nil
+	filter.TimeBasis = "received"
+	require.NotEmpty(t, get().GetNextCursor(), "giờ nhận mới đưa cả phát sinh cũ vào tập")
+
+	req.Query = &es.ReadEventsRequest_LastIngestAgentId{LastIngestAgentId: agent}
+	require.NotNil(t, get().GetLastIngestAt())
+	now = receipt.Add(7*24*time.Hour - 5*time.Second - time.Millisecond)
+	req.Actor.GroupIds = []string{originalGroup}
+	require.NotNil(t, get().GetLastIngestAt(), "còn đúng một mili giây trước ngưỡng ẩn")
+	now = now.Add(time.Millisecond)
+	require.Nil(t, get().GetLastIngestAt(), "ẩn tại ngưỡng expires_at - skew")
+	req.Query = &es.ReadEventsRequest_EventId{EventId: first.EventID}
+	_, expiredErr := srv.ReadEvents(t.Context(), req)
+	require.Equal(t, heldErr.Error(), expiredErr.Error(), "ID chặn và hết hạn có cùng lỗi")
+	req.Holds.Complete = false
+	_, err = srv.ReadEvents(t.Context(), req)
+	require.Equal(t, codes.Unavailable, status.Code(err))
+
+	for _, sql := range []string{"SELECT * FROM edr.events_raw", "INSERT INTO edr.events_raw SELECT * FROM edr.events_raw"} {
+		_, err := store.query(t.Context(), "edr_event_search", store.searchPassword, sql)
+		require.Error(t, err)
+		require.False(t, strings.Contains(err.Error(), store.searchPassword))
+	}
+}
+
+// TestUplinkHoldSnapshot qua mTLS thật: chỉ API Gateway đọc đủ ảnh chụp,
+// runtime PostgreSQL của Agent Management không được tự bỏ khoảng.
+func TestUplinkHoldSnapshot(t *testing.T) {
+	l := startLab(t)
+	dial := func(name string) am.AgentAdministrationServiceClient {
+		t.Helper()
+		id := loadInternalIdentity(t, l.internalIdentities, name)
+		conn, err := grpc.NewClient(l.agentManagement.Target(),
+			grpc.WithTransportCredentials(credentials.NewTLS(id.ClientTLS(mtls.AgentManagement))))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+		return am.NewAgentAdministrationServiceClient(conn)
+	}
+	req := &am.GetUplinkHoldsRequest{}
+	_, err := dial(mtls.AgentGateway).GetUplinkHolds(t.Context(), req)
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	api := dial(mtls.APIGateway)
+	out, err := api.GetUplinkHolds(t.Context(), req)
+	require.NoError(t, err)
+	require.True(t, out.GetComplete())
+	require.Empty(t, out.GetHolds())
+
+	agent := uuid.NewString() // Bản cài chỉ có trong phạm vi phục hồi, chưa có hồ sơ.
+	t.Cleanup(func() {
+		_, _ = managementOwnerDB.ExecContext(context.Background(), "DELETE FROM agent_receive_hold WHERE agent_id = $1", agent)
+	})
+	_, err = managementOwnerDB.ExecContext(t.Context(), `
+		INSERT INTO agent_receive_hold (agent_id, stream, queue_epoch, first_seq, last_seq)
+		VALUES ($1, 1, NULL, 44, 47), ($1, 2, decode('00112233445566778899aabbccddeeff', 'hex'), 50, 50),
+		       ($1, 4, NULL, 1, 100)`, agent)
+	require.NoError(t, err)
+	out, err = api.GetUplinkHolds(t.Context(), req)
+	require.NoError(t, err)
+	require.True(t, out.GetComplete())
+	require.Len(t, out.GetHolds(), 2, "không có phạm vi Status vì luồng này không vào kho sự kiện")
+	require.Equal(t, agent, out.GetHolds()[0].GetAgentId())
+	require.Equal(t, int64(44), out.GetHolds()[0].GetFirstSeq())
+	require.Equal(t, int64(47), out.GetHolds()[0].GetLastSeq())
+	require.Empty(t, out.GetHolds()[0].GetQueueEpoch())
+	require.Equal(t, "00112233445566778899aabbccddeeff", hex.EncodeToString(out.GetHolds()[1].GetQueueEpoch()))
+	_, err = sharedDB.ExecContext(t.Context(), "DELETE FROM agent_receive_hold WHERE agent_id = $1", agent)
+	require.ErrorContains(t, err, "permission denied")
+	_, err = managementOwnerDB.ExecContext(t.Context(), `
+		INSERT INTO agent_receive_hold (agent_id, stream, first_seq, last_seq)
+		SELECT $1, 1, seq, seq FROM generate_series(1, $2::int) AS seq`, agent, agents.MaxUplinkHolds)
+	require.NoError(t, err)
+	out, err = api.GetUplinkHolds(t.Context(), req)
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Nil(t, out, "không trả ảnh chụp đã cắt")
+}
+
+// TestEventSearchAuditCommit giữ kết quả ClickHouse cho tới khi ghi được
+// bằng chứng bằng đúng role runtime; lỗi INSERT chỉ trả Unavailable.
+func TestEventSearchAuditCommit(t *testing.T) {
+	store := startEventStore(t, eventStoreOptions{})
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	agent, group, user := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	event := testStoreRow(agent, group, 1, 44, now.Add(-time.Hour))
+	event.Raw = `{"user":{"name":"synthetic-content-not-for-audit"}}`
+	store.insertAsSink(t, event)
+	recorder := audit.New("event-search", slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
+	srv, err := eventsearch.NewServer(store.httpURL, store.searchPassword, func() time.Time { return now }, 5*time.Second, eventSearchRuntimeDB, recorder)
+	require.NoError(t, err)
+	req := &es.ReadEventsRequest{
+		Actor: &am.AdminActor{UserId: user, Role: "soc_analyst", Ip: "127.0.0.1", GroupIds: []string{group}},
+		Holds: &am.GetUplinkHoldsResponse{Complete: true},
+		Query: &es.ReadEventsRequest_Filters{Filters: &es.EventFilters{AgentId: agent, ClassUid: 3002}},
+	}
+	out, err := srv.ReadEvents(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, out.GetItems(), 1)
+	var details string
+	err = eventSearchOwnerDB.QueryRowContext(t.Context(), `
+		SELECT details FROM audit_events WHERE actor_id = $1 AND action = 'events.read'`, user).Scan(&details)
+	require.NoError(t, err)
+	require.Contains(t, details, agent)
+	require.Contains(t, details, `"class_uid": 3002`)
+	require.Contains(t, details, `"rows": 1`)
+	require.Contains(t, details, `"from":`)
+	require.Contains(t, details, `"to":`)
+	require.NotContains(t, details, "synthetic-content-not-for-audit")
+	_, err = eventSearchRuntimeDB.ExecContext(t.Context(), "SELECT details FROM audit_events")
+	require.ErrorContains(t, err, "permission denied")
+	_, err = eventSearchOwnerDB.ExecContext(t.Context(), "REVOKE INSERT ON audit_events FROM event_search_runtime")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := eventSearchOwnerDB.ExecContext(context.Background(), "GRANT INSERT ON audit_events TO event_search_runtime")
+		require.NoError(t, err)
+	})
+	out, err = srv.ReadEvents(t.Context(), req)
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Nil(t, out)
+	req.Query = &es.ReadEventsRequest_EventId{EventId: event.EventID}
+	out, err = srv.ReadEvents(t.Context(), req)
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Nil(t, out)
+}
+
+// TestEventSearchQueryBudget giữ tám lượt mở tại biên HTTP trước ClickHouse
+// thật để kiểm giới hạn, sau đó thả proxy và thử lại khi ngân sách đã trả.
+func TestEventSearchQueryBudget(t *testing.T) {
+	store := startEventStore(t, eventStoreOptions{})
+	target, err := url.Parse(store.httpURL)
+	require.NoError(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	entered := make(chan struct{}, 9)
+	release := make(chan struct{})
+	waitCtx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	httpProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entered <- struct{}{}
+		select {
+		case <-waitCtx.Done():
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case <-release:
+			proxy.ServeHTTP(w, r)
+		}
+	}))
+	defer httpProxy.Close()
+	defer cancel()
+
+	srv, err := eventsearch.NewServer(httpProxy.URL, store.searchPassword, time.Now, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	read := func(ctx context.Context, id string) error {
+		_, err := srv.ReadEvents(ctx, &es.ReadEventsRequest{
+			Actor: &am.AdminActor{UserId: id, Role: "read_only", Ip: "127.0.0.1", AllGroups: true},
+			Holds: &am.GetUplinkHoldsResponse{Complete: true},
+			Query: &es.ReadEventsRequest_Filters{Filters: &es.EventFilters{}},
+		})
+		return err
+	}
+	user := uuid.NewString()
+	completed := make(chan error, 8)
+	start := func(id string) {
+		t.Helper()
+		go func() { completed <- read(waitCtx, id) }()
+		select {
+		case <-entered:
+		case <-waitCtx.Done():
+			t.Fatal("lượt truy vấn không tới proxy")
+		}
+	}
+	start(user)
+	start(user)
+	require.Equal(t, "EVENT_USER_QUERY_LIMIT", rpcerr.Reason(read(waitCtx, user)))
+	for range 6 {
+		start(uuid.NewString())
+	}
+	require.Equal(t, "EVENT_GLOBAL_QUERY_LIMIT", rpcerr.Reason(read(waitCtx, uuid.NewString())))
+	close(release)
+	for range 8 {
+		require.NoError(t, <-completed)
+	}
+	require.NoError(t, read(waitCtx, user))
+	lateCtx, cancelLate := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancelLate()
+	require.Equal(t, codes.DeadlineExceeded, status.Code(read(lateCtx, user)))
+}

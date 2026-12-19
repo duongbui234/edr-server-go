@@ -35,6 +35,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
 	"github.com/duongbui234/edr-server-go/internal/dlq"
+	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 	"github.com/duongbui234/edr-server-go/internal/identityaccess"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
@@ -72,6 +73,10 @@ var dlqOwnerDB *sql.DB
 // test HTTPS cấp phiên thật rồi gọi nghiệp vụ của Agent Management.
 var identityDB *sql.DB
 
+// Hai quyền riêng trên database Event Search để test audit qua runtime và
+// gây lỗi INSERT có kiểm soát bằng role sở hữu schema.
+var eventSearchRuntimeDB, eventSearchOwnerDB *sql.DB
+
 // TestMain dựng một PostgreSQL 16 thật bằng testcontainers-go (cùng phiên bản
 // với lab Compose), chạy migration của Agent Management và Agent Gateway,
 // mỗi service một database, chạy test rồi dọn.
@@ -106,6 +111,8 @@ func runWithPostgres(m *testing.M) int {
 			"EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD":    password,
 			"EDR_DLQ_DB_MIGRATION_PASSWORD":              password,
 			"EDR_DLQ_DB_RUNTIME_PASSWORD":                password,
+			"EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD":     password,
+			"EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD":       password,
 		}),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/provision.sh", ContainerFilePath: "/etc/edr/postgres/provision.sh", FileMode: 0o644},
@@ -202,6 +209,21 @@ func runWithPostgres(m *testing.M) int {
 		return 1
 	}
 	defer func() { _ = dlqOwnerDB.Close() }()
+	eventSearchRuntimeDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "event_search", password, eventsearch.Migrate)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = eventSearchRuntimeDB.Close() }()
+	eventSearchDSN := *baseDSN
+	eventSearchDSN.Path = "/edr_event_search"
+	eventSearchDSN.User = url.UserPassword("event_search_migration", password)
+	eventSearchOwnerDB, err = postgres.Open(ctx, eventSearchDSN.String())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = eventSearchOwnerDB.Close() }()
 	// Redpanda dùng chung: Gateway của mọi lab ghi lô lên đây trước khi trả
 	// Ack, như lab Compose (ticket 02 của Phase 2).
 	bus, stopBroker, err := startEventBroker(ctx)

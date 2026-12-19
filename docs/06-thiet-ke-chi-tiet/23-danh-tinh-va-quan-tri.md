@@ -16,6 +16,8 @@
 
 **Thay đổi 19/12/2026** Theo review lần 2 và lần 3 của bộ LLD Phase 2 (người dùng, 19/12/2026), 04.3 v0.11. (1) Khôi phục nhãn HLD cha. (2) Ghi rõ số Q trong phần Phase 2 là câu hỏi của kế hoạch Phase 2. (3) Tuyến `GET /events` dẫn về quy tắc đọc của 06.4 mục 5 thay vì chép lại; quy tắc mới loại trùng trên mọi nhóm trước khi lọc nhóm. (4) `GetUplinkHolds` trả ảnh chụp đầy đủ phạm vi bị chặn sau khôi phục; khôi phục trong lab là bảo trì có kế hoạch nên không có cờ bảo trì hay khoảng cách ly (sau review lần 3). (5) Dùng thuật ngữ “phạm vi bị chặn sau khôi phục”. (6) Ghi rõ các đường đọc Phase 3 dùng cùng RPC theo 06.4 việc mở 11. Sửa theo: mục 3, 4, 5 và việc mở 9. Chưa sửa theo: OpenAPI, RPC, danh tính gọi `GetUplinkHolds` của Phase 3 và kiểm thử tích hợp Phase 2.
 
+**Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) bổ sung Event Search, OpenAPI, RPC nội bộ, migration kiểm toán và kiểm thử đọc theo nhóm. Sửa theo: mục 3, mục 4 và việc mở 9. Chưa sửa theo: Tình trạng thu thập (ticket 11), TLS ClickHouse (ticket 12), công cụ phục hồi (ticket 13) và danh tính Phase 3.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -138,6 +140,7 @@ Từ đây, số Q như “Q17” hay “Q50” là câu hỏi đã chốt trong
 | --- | --- | --- |
 | `GET /events` | `events.read` | Lọc `agent_id` của bản cài, loại, khoảng UTC và mốc phát sinh hoặc nhận. Trả `items` và `next_cursor`. Áp quy tắc đọc của [06.4 mục 5](04-luoc-do-su-kien.md) trước khi đếm và phân trang. |
 | `GET /events/{event_id}` | `events.read` | ID là 64 ký tự hex thường theo 06.4, riêng định danh này khác UUID của tài nguyên quản trị. Áp cùng phạm vi với danh sách, kể cả khi biết ID. Trả cùng trường như một phần tử danh sách, kèm `ocsf` là JSON chuẩn hoá đã lọc. Áp cùng quy tắc đọc. ID không tồn tại, bị chặn, ngoài nhóm hoặc hết hạn đều trả 404, không tiết lộ lý do. |
+| `GET /machines/{machine_id}/installations/{agent_id}/last-ingest` | `machines.read` | Agent Management kiểm bản cài thuộc Máy trong phạm vi. Sau đó Event Search trả `last_ingest_at` theo quy tắc đọc, hoặc `null` nếu tập rỗng. |
 | `GET /collection/status` | `collection.read` | Chỉ trả số liệu được phép. Event Search chạy truy vấn định sẵn, từ chối PromQL do client cung cấp. Ẩn số tổng có thể lộ nhóm khác ngay trong phản hồi. |
 
 **Phạm vi sau khôi phục (Q50).** Sau `Check`, mỗi lượt đọc sự kiện (kể cả từng trang, đếm, chi tiết và lần ghi kho cuối) API Gateway gọi `GetUplinkHolds` qua mTLS đến Agent Management. Ở Phase 2, chỉ danh tính API Gateway được gọi cho các thao tác đọc tương ứng. Các đường đọc Phase 3 (Detection engine, tác vụ xuất) dùng cùng RPC; danh tính được gọi thêm chốt theo [06.4 việc mở 11](04-luoc-do-su-kien.md). RPC trả một ảnh chụp đầy đủ phạm vi bị chặn sau khôi phục của luồng sự kiện theo [06.1](01-giao-tiep-agent-server.md), gồm Agent, luồng, epoch cụ thể hoặc mọi epoch và hai cận đóng. Dùng hex như 06.4 khi chuyển epoch sang ClickHouse. Phải có dấu hoàn tất, kể cả khi tập rỗng. Không lọc theo nhóm hiện tại của Máy.
@@ -147,6 +150,65 @@ API Gateway chuyển tập này trong ngữ cảnh nội bộ của đúng yêu 
 **Dữ liệu chung.** Mỗi phần tử `items` và phản hồi chi tiết lấy từ cùng dòng logic, có `event_id`, `agent_id`, `hostname`, `class_uid`, `status_id`, `ocsf_version`, `time`, `received_at` và `ingest_time`. Ba mốc trả theo RFC 3339 UTC đến mili giây. Tên rỗng hiển thị “Chưa biết”. Chi tiết đọc thẳng bằng ID có đủ các trường này dù chưa mở danh sách. Không suy giờ ghi kho từ JSON OCSF.
 
 Trên chi tiết Máy, `machines.read` kiểm quyền với bản cài. Đọc lần ghi kho cuối còn phải giới hạn theo nhóm lúc nhận sự kiện. Lỗi kho không làm mất phần hồ sơ và quan sát phiên. Khi tab Tình trạng thu thập hiển thị, tải lại sau mỗi 30 giây, dừng khi tab bị ẩn. Không gửi `session.activity` cho lượt tải nền.
+
+Bộ lọc triển khai gồm `agent_id`, `class_uid`, `time_basis` (`event` hoặc `received`), `from`, `to`, `limit` và `cursor`. Khoảng giờ đóng ở đầu và mở ở cuối. Cursor giữ cận mặc định của trang đầu và khoá sắp xếp giảm dần gồm giờ đã chọn, `event_id`. Mỗi trang kiểm lại phiên, nhóm và phạm vi chặn. Hạn 30 ngày hoặc 200 dòng trả 400 với mã giới hạn tương ứng. Lượt thứ ba của cùng người hay lượt thứ chín của lab một instance trả 429. Quá 30 giây trả 503 với mã `EVENT_QUERY_TIMEOUT`.
+
+Chi tiết chiếu các trường Authentication đã ánh xạ trong 06.4 mục 3, gồm người dùng, nguồn, Máy, hoạt động và kết quả. `edr` chỉ giữ trường được phép hiển thị. Khóa nguồn dùng để đối soát khôi phục và nội dung DLQ nằm trong luồng nội bộ.
+
+### Protobuf: API Gateway ↔ Event Search
+
+```proto
+syntax = "proto3";
+
+package edr.internal.eventsearch.v1;
+
+import "google/protobuf/timestamp.proto";
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+
+// Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
+service EventSearchService {
+  rpc ReadEvents(ReadEventsRequest) returns (ReadEventsResponse);
+}
+
+message ReadEventsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi do IAM xác nhận.
+  edr.internal.agentmanagement.v1.GetUplinkHoldsResponse holds = 2; // Ảnh chụp riêng cho lượt đọc này.
+  oneof query {
+    EventFilters filters = 3; // Danh sách có giới hạn và phân trang.
+    string event_id = 4; // Chi tiết, ID hex thường đủ 64 ký tự.
+    string last_ingest_agent_id = 5; // Bản cài vừa qua kiểm machines.read.
+  }
+}
+
+message EventFilters {
+  string agent_id = 1; // Bỏ trống để tra mọi bản cài trong phạm vi.
+  uint32 class_uid = 2; // 0 nghĩa là mọi loại.
+  string time_basis = 3; // event (mặc định) hoặc received.
+  google.protobuf.Timestamp from = 4; // Cận dưới đóng, mặc định 24 giờ trước cận trên.
+  google.protobuf.Timestamp to = 5; // Cận trên mở, mặc định giờ của Event Search.
+  uint32 limit = 6; // 0 dùng 50, tối đa 200.
+  string cursor = 7; // Mốc phân trang mờ, không cấp phạm vi nhóm.
+}
+
+message ReadEventsResponse {
+  repeated EventItem items = 1; // Tối đa một dòng cho chi tiết; rỗng cho lần ghi kho cuối.
+  string next_cursor = 2; // Trống khi hết trang.
+  google.protobuf.Timestamp last_ingest_at = 3; // Vắng mặt khi bản cài không có sự kiện đọc được.
+}
+
+message EventItem {
+  string event_id = 1; // Định danh logic từ kho.
+  string agent_id = 2; // Bản cài đã gửi sự kiện.
+  string hostname = 3; // Tên lúc nhận lần đầu, rỗng nếu chưa biết.
+  uint32 class_uid = 4; // Loại OCSF.
+  uint32 status_id = 5; // Kết quả OCSF.
+  string ocsf_version = 6; // Phiên bản lược đồ chuẩn hoá.
+  google.protobuf.Timestamp time = 7; // Giờ phát sinh.
+  google.protobuf.Timestamp received_at = 8; // Giờ nhận.
+  google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
+  bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
+}
+```
 
 ### Protobuf: API Gateway ↔ Identity & Access
 
@@ -434,7 +496,7 @@ Bảng trên là ca nghiệm thu cần hiện thực ở các ticket phụ thu�
 | 6 | **Đã đưa vào bản nháp, chưa chốt** Phiên hạn chế được gọi `session.logout` ngoài `password.change_own` (mục 1.2). Techlead xác nhận khi review mã ticket 08. |
 | 7 | **Đã đưa vào bản nháp, chưa chốt** Giới hạn trên của cấu hình bảo mật do người viết đề xuất để chặn giá trị vô nghĩa: tuổi mật khẩu 3650 ngày, lịch sử 24, ngưỡng sai 100, khoá tạm 86400 giây, 100 phiên đồng thời, hạn phiên 604800 giây, 64 dải CIDR. Cần đối chiếu doc 03 rồi ghi vào OpenAPI. |
 | 8 | Lượt dọn phiên hết hạn chạy nền để ghi `session.expire` cho phiên không còn truy cập. Phase 1 chưa làm; cần quyết định trước khi có báo cáo phiên hoặc xuất kiểm toán (việc 3.5). |
-| 9 | **Đã chốt** quyền và thứ tự ghi kiểm toán Phase 2 (người dùng, 19/12/2026, Q8, Q17, Q28 của kế hoạch Phase 2). **Đã đưa vào bản nháp, chưa chốt** tên tuyến, mã hành động, hợp đồng RPC (gồm `GetUplinkHolds`) và cách lưu bộ lọc cùng số dòng ở Event Search. Bổ sung OpenAPI, migration và thử lỗi ghi trước khi triển khai việc 2.3. `GetUplinkHolds` theo dõi chung với khôi phục ở [06.1 việc mở 15](01-giao-tiep-agent-server.md). |
+| 9 | **Đã chốt** quyền và thứ tự ghi kiểm toán Phase 2 (người dùng, 19/12/2026, Q8, Q17, Q28 của kế hoạch Phase 2). **Đã đưa vào bản nháp, chưa chốt** tên tuyến, mã hành động, hợp đồng RPC (gồm `GetUplinkHolds`) và cách lưu bộ lọc cùng số dòng ở Event Search. Ticket 09 đã triển khai OpenAPI, migration và kiểm thử lỗi ghi ở đường đọc sự kiện. Các tên hợp đồng vẫn theo bản nháp. `GetUplinkHolds` theo dõi chung với khôi phục ở [06.1 việc mở 15](01-giao-tiep-agent-server.md). |
 
 ## 7. Kiểm tra bản nháp 19/12/2026
 

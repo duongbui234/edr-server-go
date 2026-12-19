@@ -47,6 +47,14 @@ x-api-gateway-build: &api-gateway-build
   args:
     SERVICE: edr-api-gateway
 
+# Cùng binary cho service tra cứu và job migration kiểm toán.
+x-event-search-build: &event-search-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-event-search
+  args:
+    SERVICE: edr-event-search
+
 # Công cụ vận hành DLQ (ticket 07 Phase 2), dùng chung cho job migrate và
 # lệnh của người vận hành: cùng image, lệnh con khác.
 x-dlq-build: &dlq-build
@@ -98,6 +106,8 @@ services:
       # database khác dù chỉ dùng khi người vận hành chạy công cụ.
       EDR_DLQ_DB_MIGRATION_PASSWORD: ${EDR_DLQ_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_DLQ_DB_RUNTIME_PASSWORD: ${EDR_DLQ_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD: ${EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD: ${EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./postgres:/etc/edr/postgres:ro
     read_only: true
@@ -284,6 +294,7 @@ services:
       # sink. Thiếu thì Compose từ chối chạy thay vì để tài khoản không mật khẩu.
       EDR_CLICKHOUSE_MIGRATION_PASSWORD: ${EDR_CLICKHOUSE_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_CLICKHOUSE_EVENT_SINK_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - clickhouse-data:/var/lib/clickhouse
       # Tài khoản và quyền của kho sự kiện (06.4 mục 4), chỉ đọc: quyền nằm
@@ -480,6 +491,7 @@ services:
       - agent-gateway-internal-tls:/etc/edr/internal/agent-gateway
       - identity-access-internal-tls:/etc/edr/internal/identity-access
       - api-gateway-internal-tls:/etc/edr/internal/api-gateway
+      - event-search-internal-tls:/etc/edr/internal/event-search
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -632,6 +644,50 @@ services:
     networks: [backend, data]
     # API Gateway gọi qua mTLS; không xuất bản cổng gRPC hoặc cổng quản trị.
 
+  # Migration chỉ thêm schema kiểm toán; runtime không nhận quyền này.
+  event-search-migrate:
+    build: *event-search-build
+    image: edr-event-search:dev
+    command: ["migrate"]
+    environment:
+      EDR_EVENT_SEARCH_DATABASE_URL: postgres://event_search_migration:${EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_event_search?sslmode=disable
+    depends_on:
+      postgres-provision:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  event-search:
+    build: *event-search-build
+    image: edr-event-search:dev
+    environment:
+      EDR_EVENT_SEARCH_DATABASE_URL: postgres://event_search_runtime:${EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_event_search?sslmode=disable
+      # TLS và danh tính kho được mở rộng ở ticket 12.
+      EDR_EVENT_SEARCH_CLICKHOUSE_URL: http://clickhouse:8123
+      EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_EVENT_SEARCH_MAX_CLOCK_SKEW: ${EDR_EVENT_SEARCH_MAX_CLOCK_SKEW:-5s}
+      EDR_EVENT_SEARCH_AUDIT_ENABLED: ${EDR_EVENT_SEARCH_AUDIT_ENABLED:-true}
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    depends_on:
+      event-search-migrate:
+        condition: service_completed_successfully
+      event-store-migrate:
+        condition: service_completed_successfully
+      internal-ca-init:
+        condition: service_completed_successfully
+        restart: true
+    volumes:
+      - event-search-internal-tls:/etc/edr/internal-tls:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    networks: [backend, data]
+
   # Tạo chứng chỉ HTTPS tự ký cho Web Console nếu chưa có hoặc sắp hết hạn.
   # Trình duyệt sẽ cảnh báo vì CA không được tin; lab chấp nhận điều đó.
   api-gateway-tls:
@@ -658,6 +714,7 @@ services:
       EDR_API_GATEWAY_ORIGIN: ${EDR_API_GATEWAY_ORIGIN:?đặt trong deploy/compose/.env}
       EDR_API_GATEWAY_IDENTITY_ACCESS_ADDR: identity-access:8080
       EDR_API_GATEWAY_AGENT_MANAGEMENT_ADDR: agent-management:8080
+      EDR_API_GATEWAY_EVENT_SEARCH_ADDR: event-search:8080
       EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE: /etc/edr/internal-tls/ca.crt
       EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE: /etc/edr/internal-tls/tls.crt
       EDR_API_GATEWAY_INTERNAL_TLS_KEY_FILE: /etc/edr/internal-tls/tls.key
@@ -786,6 +843,7 @@ volumes:
   agent-gateway-internal-tls: {}
   identity-access-internal-tls: {}
   api-gateway-internal-tls: {}
+  event-search-internal-tls: {}
   # Chứng chỉ và khoá HTTPS tự ký của Web Console.
   console-tls: {}
   # Trạng thái SQLite của agent giả lập.

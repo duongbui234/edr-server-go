@@ -17,6 +17,7 @@ const (
 	AgentManagement = "agent-management"
 	APIGateway      = "api-gateway"
 	IdentityAccess  = "identity-access"
+	EventSearch     = "event-search"
 
 	// RenewBefore là ngưỡng cảnh báo và cấp lại chứng chỉ nội bộ khi dựng lab.
 	RenewBefore = 30 * 24 * time.Hour

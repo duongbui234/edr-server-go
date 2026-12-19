@@ -265,7 +265,7 @@ type eventStore struct {
 	// http://<alias>:8123. Mỗi kho một tên để nhiều kho cùng mạng không lẫn.
 	alias string
 	// Mật khẩu từng tài khoản, sinh riêng cho mỗi kho.
-	adminPassword, migrationPassword, sinkPassword string
+	adminPassword, migrationPassword, sinkPassword, searchPassword string
 }
 
 // eventStoreOptions chỉnh một kho dựng riêng.
@@ -363,6 +363,7 @@ func startEventStoreContainer(ctx context.Context, opts eventStoreOptions) (*eve
 		adminPassword:     uuid.NewString(),
 		migrationPassword: uuid.NewString(),
 		sinkPassword:      uuid.NewString(),
+		searchPassword:    uuid.NewString(), // Danh tính chỉ đọc của kho test.
 	}
 	store.container, err = testcontainers.Run(ctx, eventStoreImage,
 		network.WithNetworkName([]string{store.alias}, netName),
@@ -373,8 +374,9 @@ func startEventStoreContainer(ctx context.Context, opts eventStoreOptions) (*eve
 			"CLICKHOUSE_PASSWORD":                  store.adminPassword,
 			"CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": "0",
 			// Mật khẩu tài khoản của users.d (from_env).
-			"EDR_CLICKHOUSE_MIGRATION_PASSWORD":  store.migrationPassword,
-			"EDR_CLICKHOUSE_EVENT_SINK_PASSWORD": store.sinkPassword,
+			"EDR_CLICKHOUSE_MIGRATION_PASSWORD":    store.migrationPassword,
+			"EDR_CLICKHOUSE_EVENT_SINK_PASSWORD":   store.sinkPassword,
+			"EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD": store.searchPassword,
 		}),
 		testcontainers.WithFiles(files...),
 		// Cùng user với Compose.
