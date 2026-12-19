@@ -100,12 +100,12 @@ type KT05Report struct {
 //   - seed: hạt giống cho KT05Records.
 //
 // Gửi bằng Deliver: lỗi tạm thời (broker hết hạn chờ, Gateway dừng, mất
-// kết nối, hàng đợi đã nghỉ) được thử lại theo lịch Q34 tới khi gửi xong
-// hoặc ctx bị huỷ.
+// kết nối, hàng đợi đã nghỉ) được thử lại theo lịch Q34 tới khi gửi xong,
+// hết cfg.DeliverTimeout (nếu dương) hoặc ctx bị huỷ.
 //
 // Trả báo cáo; lỗi của Enroll, lỗi vĩnh viễn của phiên (*SessionClosedError)
-// hay lô (*RejectError, *StreamStoppedError), lỗi tệp trạng thái hoặc
-// ctx.Err(). Báo cáo vẫn có số đã làm khi lỗi. Chứng chỉ bị thu hồi
+// hay lô (*RejectError, *StreamStoppedError), lỗi tệp trạng thái,
+// context.DeadlineExceeded khi hết hạn gửi, hoặc ctx.Err(). Báo cáo vẫn có số đã làm khi lỗi. Chứng chỉ bị thu hồi
 // (errors.Is(err, ErrCertRevoked)) thì việc đó được ghi vào tệp trạng thái,
 // lần chạy sau dừng ngay.
 func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Report, error) {
@@ -123,7 +123,14 @@ func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Repor
 	}
 	// Deliver: server báo hàng đợi đã nghỉ thì bỏ hàng đợi (cả ba bản ghi
 	// vừa xếp), tạo hàng đợi mới rồi nối lại; lần gửi đó gửi 0 bản ghi.
-	delivered, err := Deliver(ctx, cfg, id, st)
+	deliverCtx := ctx
+	if cfg.DeliverTimeout > 0 {
+		// Hạn chỉ bọc phần gửi: Enroll ở trên có thể chờ duyệt lâu hơn thế.
+		var cancel context.CancelFunc
+		deliverCtx, cancel = context.WithTimeout(ctx, cfg.DeliverTimeout)
+		defer cancel()
+	}
+	delivered, err := Deliver(deliverCtx, cfg, id, st)
 	report.Received = delivered.Received
 	report.Flush = delivered.Flush
 	return report, rememberRevocation(ctx, st, err)

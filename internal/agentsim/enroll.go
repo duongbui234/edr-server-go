@@ -73,6 +73,12 @@ type Config struct {
 	// (kế hoạch Q46), đánh thức Agent sớm khỏi lần chờ đang dở. nil khi không
 	// có nguồn tín hiệu, như trong lab Compose. Không đóng kênh.
 	NetworkUp <-chan struct{}
+	// DeliverTimeout: hạn của phần gửi trong lệnh một lần RunKT05, tính bằng
+	// giờ thật từ lúc bắt đầu gửi (không tính Enroll, vốn có thể chờ duyệt
+	// lâu). Hết hạn thì RunKT05 trả context.DeadlineExceeded, bản ghi chưa Ack
+	// ở lại hàng đợi. 0 nghĩa là không giới hạn ngoài ctx của phía gọi, như
+	// vòng gửi của EDR Agent thật (Deliver thử lại theo Q34 mãi).
+	DeliverTimeout time.Duration
 }
 
 // clock trả Config.Clock, hoặc đồng hồ thật khi chưa đặt.

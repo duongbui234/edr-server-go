@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
+	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 )
@@ -154,4 +156,29 @@ func TestSimulatorPacesReplayAtHundredRecordsPerSecond(t *testing.T) {
 	envelopes := rawEnvelopes(t, id.AgentID)
 	require.Len(t, envelopes, 3)
 	require.EqualValues(t, 88, envelopes[2].GetBatch().GetCount())
+}
+
+// Lệnh kt05 là lệnh một lần (smoke, người vận hành chạy tay) nên phần gửi
+// có hạn: Gateway trả RETRY_LATER mãi thì RunKT05 dừng khi hết
+// Config.DeliverTimeout thay vì thử lại theo Q34 tới vô hạn, và bản ghi chưa
+// Ack vẫn ở hàng đợi cho lần chạy sau (ticket 04 Phase 2).
+func TestKT05StopsWhenDeliverTimeoutExpires(t *testing.T) {
+	t.Parallel()
+	writer := &failingWriter{}
+	writer.failures.Store(1 << 20) // Broker không bao giờ xác nhận trong lúc test.
+	l := startLabWith(t, labOptions{rawWriter: writer.wrap})
+	path := filepath.Join(t.TempDir(), "agent.db")
+	st := openStateAt(t, path)
+	cfg := l.simConfig(l.createToken(t, 1))
+	// Ngắn hơn 5 giây Gateway hẹn: hết hạn trong lần chờ đầu, sau đúng một lô.
+	cfg.DeliverTimeout = 2 * time.Second
+
+	start := time.Now()
+	report, err := agentsim.RunKT05(t.Context(), cfg, st, kt05Seed)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Less(t, time.Since(start), 10*time.Second, "dừng theo hạn gửi, không chờ hết lịch Q34")
+	require.Equal(t, agentsim.FlushResult{Batches: 1}, report.Flush)
+	progress, err := st.Progress(t.Context(), uplink.Stream_STREAM_TELEMETRY)
+	require.NoError(t, err)
+	require.Equal(t, agentsim.StreamProgress{LastSeq: 3}, progress, "ba bản ghi chờ lần sau")
 }
