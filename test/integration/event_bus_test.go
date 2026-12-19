@@ -168,6 +168,7 @@ func startEventBrokerWith(ctx context.Context, dlqMaxBytes int) (eventBus, func(
 		{rawcontract.ScanTopic, rawcontract.Retention, 0},
 		{normcontract.Topic, normcontract.Retention, 0},
 		{normcontract.DLQTopic, normcontract.DLQRetention, dlqMaxBytes},
+		{normcontract.ScanDLQTopic, normcontract.DLQRetention, normcontract.DLQMaxMessageBytes},
 		// DLQ của Event sink (ticket 08): bản ghi events.norm sai lược đồ đích.
 		{sinkcontract.DLQTopic, sinkcontract.DLQRetention, sinkcontract.DLQMaxMessageBytes},
 	} {

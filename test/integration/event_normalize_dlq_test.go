@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -148,7 +149,10 @@ func TestEventNormalizeCountsDLQRecordsByErrorCode(t *testing.T) {
 	normalize := requireEventNormalize(t)
 	agentID := uuid.NewString()
 	before := dlqCounters(t, normalize)
-	require.ElementsMatch(t, normcontract.ErrorCodes, mapKeys(before),
+	// INVALID_SCAN_EVENT chỉ sinh ở nguồn agent.scan.
+	require.ElementsMatch(t, slices.DeleteFunc(slices.Clone(normcontract.ErrorCodes), func(code string) bool {
+		return code == "INVALID_SCAN_EVENT"
+	}), mapKeys(before),
 		"mọi mã lỗi của tập cố định có chuỗi riêng, không nhãn nào khác")
 
 	epoch, err := hex.DecodeString(goldenEpoch)

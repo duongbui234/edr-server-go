@@ -23,6 +23,8 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai hợp đồng đọc qua Event Search và tài khoản ClickHouse chỉ đọc, dùng đồng hồ tiêm vào và phạm vi chặn đầy đủ. Sửa theo: mục 4–6. Chưa sửa theo: TLS kho (ticket 12), tài khoản đối soát (ticket 13) và đo tải R7 (ticket 19).
 
+**Thay đổi 20/12/2026** Theo ticket 18 của Phase 2. Đề xuất của người viết, chưa chốt hợp đồng lab và ánh xạ SCAN. Gateway ghi lô SCAN trước khi Ack; Event normalize đọc bằng group riêng và chuyển lỗi sang `agent.scan.dlq`; lịch sử đọc qua Event Search, giữ 90 ngày từ giờ nhận đầu. Sửa theo: mục 1–3, 6, việc mở 9–10. Chưa sửa theo: quyền theo danh tính trên bus (ticket 12), hợp đồng chính thức của EDR Agent, trạng thái hiện hành và gỡ cài đặt (Phase 4).
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -139,7 +141,7 @@ Bản ghi 42 của fixture ở mục 2 (KT-05, nhóm `6f1d1c58-4b4e-4c7e-9a3e-5d
 | Mã | Phạm vi | Khi nào |
 | --- | --- | --- |
 | `INVALID_RAW_ENVELOPE` | Cả envelope | Không giải mã được `RawUplinkBatch`; `agent_id` hoặc `group_id` không phải UUID chữ thường; `queue_epoch` khác 16 byte; thiếu giờ nhận; `first_seq` < 1, `count` < 1 hoặc số cuối vượt Int64; Kafka key khác `agent_id`. Không đoán Agent hay số. |
-| `UNSUPPORTED_PAYLOAD` | Cả envelope | Luồng khác TELEMETRY hoặc `payload_version` khác 1. Luồng ALERT và SCAN chờ ánh xạ riêng. |
+| `UNSUPPORTED_PAYLOAD` | Cả envelope | Cặp topic, luồng và phiên bản chưa hỗ trợ. Lab nhận TELEMETRY v1 trên `agent.events.raw` và SCAN v1 trên `agent.scan`. ALERT thuộc ticket 17. |
 | `INVALID_PAYLOAD` | Cả envelope | Payload không giải mã được hoặc số phần tử khác `count`. |
 | `UNSUPPORTED_EVENT` | Một phần tử | Phần tử không có loại sự kiện đã hỗ trợ (lab mới có Authentication). |
 | `MISSING_EVENT_TIME` | Một phần tử | Thiếu giờ phát sinh. |
@@ -167,13 +169,89 @@ Lỗi một phần tử vẫn mang index gốc, `record_seq` và `event_id` đã
 | `QuarantineEvent` Q1, cách ly, khôi phục hoặc xoá `a.txt` | File Remediation Activity 7002, Isolate 1, Restore 3 hoặc Evict 2 tương ứng | `file.name=a.txt`, `edr.item_id=Q1`, giữ kết quả từng thao tác |
 | `TamperEvent` T1, PID 81 can thiệp Agent | Detection Finding 2004, Create 1 | `finding_info.uid=T1`, `edr.tamper_type` và tiến trình gây ra. Phân biệt với cảnh báo tại máy bằng luồng SCAN. Chỉ tạo hồ sơ cảnh báo từ Phase 3. |
 
+### Protobuf: lịch sử bảo vệ SCAN
+
+`ScanBatchV1` là payload phiên bản 1 của `STREAM_SCAN`. Lab dùng ba bản ghi tổng hợp, trong đó báo cáo quét là lần đã hoàn tất. Mỗi phần tử dùng trường 1 kiểu length-delimited để Gateway và công cụ DLQ cùng giữ nguyên byte gốc theo mục 2. Mã lần quét, mã mục, mã thao tác, tên tệp, mã phát hiện và loại can thiệp không được rỗng trong loại tương ứng. Thiếu giờ phát sinh cho `MISSING_EVENT_TIME`; thiếu chi tiết bắt buộc hoặc thao tác, kết quả lạ cho `INVALID_SCAN_EVENT`.
+
+```proto
+// Payload lab của luồng SCAN, phiên bản 1 (06.4 mục 3).
+syntax = "proto3";
+
+package edr.lab.scan.v1;
+
+// Mỗi phần tử dùng trường 1 để Gateway và công cụ DLQ giữ nguyên byte gốc.
+message ScanBatchV1 {
+  repeated ScanItemV1 events = 1;
+}
+
+// Một bản ghi lịch sử bảo vệ do Agent báo.
+message ScanItemV1 {
+  // Giờ phát sinh trên Máy, mili giây UTC; 0 nghĩa là thiếu giờ.
+  int64 event_time_unix_ms = 1;
+  oneof body {
+    // Báo cáo khi quét hoàn tất.
+    ScanReport scan_report = 10;
+    // Kết quả của một thao tác trên tệp cách ly.
+    QuarantineEvent quarantine_event = 11;
+    // Phát hiện can thiệp vào Agent.
+    TamperEvent tamper_event = 12;
+  }
+}
+
+// Kết quả của một lần quét đã hoàn tất tại Máy.
+message ScanReport {
+  // Mã lần quét do Agent cấp.
+  string scan_id = 1;
+  // Số tệp đã quét và số phát hiện, có thể bằng 0.
+  uint32 num_files = 2;
+  uint32 num_detections = 3;
+}
+
+// Kết quả thao tác đã được thực hiện tại Máy.
+message QuarantineEvent {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_ISOLATE = 1;
+    ACTION_DELETE = 2;
+    ACTION_RESTORE = 3;
+  }
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_SUCCESS = 1;
+    OUTCOME_FAILURE = 2;
+  }
+
+  // Mã mục cách ly, chung giữa các thao tác trên cùng mục.
+  string item_id = 1;
+  // Tên tệp Agent ghi nhận.
+  string file_name = 2;
+  // Thao tác đã thực hiện và kết quả được Agent quan sát.
+  Action action = 3;
+  Outcome outcome = 4;
+  // Mã riêng của thao tác, bắt buộc cả khi thao tác do Agent tự chạy.
+  string operation_id = 5;
+}
+
+// Ghi nhận can thiệp từ Agent vào lịch sử bảo vệ.
+message TamperEvent {
+  // Mã phát hiện do Agent cấp.
+  string finding_id = 1;
+  // Loại can thiệp theo Agent; giữ nguyên khi chuẩn hoá.
+  string tamper_type = 2;
+  // PID Agent quan sát, 0 nếu chưa biết.
+  uint32 process_id = 3;
+}
+```
+
+Đối chiếu OCSF v1.4.0: [Scan Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/application/scan_activity.json) yêu cầu `scan`, lab đặt `scan.type_id=0` khi chưa biết nguồn kích hoạt. [File Remediation Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/remediation/file_remediation_activity.json) yêu cầu `file` và kế thừa `command_uid` của Remediation Activity. Lab lấy `command_uid` từ mã thao tác Agent, `file.type_id=1` cho tệp thường, `status_id=1/2` theo kết quả. [Detection Finding](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/findings/detection_finding.json) dùng `finding_info.uid`, `status_id=1` (New); khi chỉ biết PID, giữ ở `edr.tamper_process_id` cùng `edr.tamper_type`. Chi tiết chỉ chiếu các trường đã định nghĩa cho tra cứu.
+
 ### Lỗi dữ liệu và phát lại
 
 **Đã chốt** (người dùng, 20/12/2026): VRL không cắt được byte gốc của một phần tử, nên mỗi bản ghi DLQ giữ nguyên byte envelope `RawUplinkBatch` đọc từ Kafka, kèm index gốc, mã lỗi và toạ độ nguồn. Không mã hoá lại phần tử. Công cụ DLQ cắt byte phần tử từ envelope theo index gốc khi xem và phát lại. Một envelope có hai phần tử lỗi sinh hai bản ghi DLQ cùng byte envelope, khác index.
 
 Khi đã tách được, bản ghi DLQ mang thêm phiên bản payload, thông tin ở mục 2, index gốc, số bản ghi, ID, mã lỗi và giờ phát hiện. Nếu không giải mã được envelope, giữ nguyên byte bản ghi nguồn cùng toạ độ nguồn và mã lỗi, không đoán Agent hay số. Vận hành có thể thống kê, xem theo toạ độ, chạy thử và phát lại phạm vi đã chọn sau khi sửa ánh xạ. Ghi kiểm toán thao tác, không tự phát lại theo vòng lặp, không xoá trước hạn. Kiểm cả khi topic nguồn đã hết hạn.
 
-**Định dạng bản ghi DLQ trong lab (ticket 06).** Đề xuất của người viết, chưa chốt. Theo cách DLQ của Kafka Connect: giá trị là nguyên byte bản ghi nguồn, thông tin lỗi nằm trong header Kafka. Giá trị header là chuỗi UTF-8, số viết thập phân. Tên header và tập mã lỗi khai báo cùng ở `internal/contract/normcontract` cho công cụ DLQ. Topic `events.raw.dlq` giữ 7 ngày như mục 1 và nhận bản ghi tới 2 MiB, gấp đôi giới hạn mặc định của nguồn, để broker không từ chối bản ghi DLQ vì kích thước.
+**Định dạng bản ghi DLQ trong lab (ticket 06).** Đề xuất của người viết, chưa chốt. Theo cách DLQ của Kafka Connect: giá trị là nguyên byte bản ghi nguồn, thông tin lỗi nằm trong header Kafka. Giá trị header là chuỗi UTF-8, số viết thập phân. Tên header và tập mã lỗi khai báo cùng ở `internal/contract/normcontract` cho công cụ DLQ. Hai topic `events.raw.dlq` và `agent.scan.dlq` giữ 7 ngày như mục 1 và nhận bản ghi tới 2 MiB, gấp đôi giới hạn mặc định của nguồn, để broker không từ chối bản ghi DLQ vì kích thước.
 
 | Header | Có khi | Giá trị |
 | --- | --- | --- |
@@ -308,6 +386,7 @@ Thử cả retry cùng block và retry chia lô khác, ở hai tầng: agent chi
 | Agent chia lô lại: lô 42–44 đã lên bus nhưng chưa commit mốc, lần sau gửi 42–50 | Bản ghi 42–44 giữ đúng ba ID của fixture, cùng nhóm và `received_at` của lần giữ chỗ đầu. Kết quả logic có chín bản ghi. |
 | Agent tạo lại hàng đợi, số bắt đầu lại từ 1 | Bản ghi mới có ID khác bản ghi cũ cùng số, không bị khử trùng nhầm. |
 | Giờ phát sinh cũ, giờ nhận mới | Search hiện đúng giờ phát sinh. Worker theo lịch đưa ID vào cửa sổ mới dựa vào `ingest_time`. |
+| Ba loại SCAN qua mTLS; phần tử thiếu mã lần quét có cấu trúc hợp lệ | Ba class 6007, 7002, 2004 đọc được theo `class_uid` và ID; phần tử lỗi giữ byte envelope, index và ID trên `agent.scan.dlq`, chỉ phát lại về `agent.scan`. |
 | Ba loại SCAN, cảnh báo tại máy và telemetry có cùng giờ nhận | Lịch sử SCAN và ALERT hết hạn sau 90 ngày, telemetry sau 7 ngày. Phát lại không dời hạn. Trạng thái hiện hành thuộc Phase 4. |
 | Phát lại telemetry đã nhận 8 ngày trước, còn dòng vật lý | Đếm, danh sách, lần ghi kho cuối và chi tiết đều loại dòng. Với đồng hồ tiêm vào, dòng đã ẩn tại `expires_at − maxClockSkew` và còn thấy trước mốc đó 1 ms. |
 | Hai bản sao của 44 thuộc hai nhóm, cùng khoá nguồn, 45 hợp lệ | Khi chặn 44, cả hai nhóm đều không thấy 44, số 45 vẫn đọc được. Giữ chặn nếu bằng chứng mâu thuẫn. |
@@ -334,6 +413,6 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 | 6 | **Định danh phụ thuộc 06.1.** Công thức `event_id` ở mục 2 dùng số thứ tự theo lô và chưa có `stream_epoch`. Cập nhật theo kết quả của 06.1 việc mở 2 và 3. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `RawUplinkBatch.queue_epoch`, công thức và fixture ở mục 2, ca kiểm thử ở mục 6. Còn chờ 06.1 việc mở 2, 3 được chốt; nếu chốt khác thì sửa lại mục 2. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q2, Q4, Q10) dùng Agent, epoch, luồng và số bản ghi trước khi lọc. | [06.1, việc còn mở](01-giao-tiep-agent-server.md) | Dev backend | Sau khi chốt 06.1 việc mở 2, 3 |
 | 7 | **Mã 06.4 đã được dẫn với nội dung khác.** 04.2 coi 06.4 là schema telemetry phía agent: agent "chuẩn hoá theo schema 06.4"; cách bật audit policy của Windows và giới hạn kích thước khi tính hash "chốt ở 06.4" (04.2 mục 8.1, 11). Tài liệu này là schema kho phía backend. Hỏi Techlead nên đặt mã gì, hoặc tách phần dùng chung với agent. | [04.2, mục 8.1 và 11](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead | Trước khi review bản nháp |
 | 8 | **Trường kiểu đăng nhập.** OCSF có sẵn `logon_type` và `logon_type_id` trong class Authentication. Kiểm ở v1.4.0 rồi dùng trường chuẩn thay cho `edr.logon_type`. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) ưu tiên trường chuẩn (Q43). Đã đối chiếu Authentication v1.4.0 và từ điển cho kiểu 3 ở mục 3. | [OCSF v1.4.0, Authentication](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/iam/authentication.json) | Dev backend | Trước khi chốt fixture KT-05 |
-| 9 | **Cấu hình topic.** Mục 1 mới ghi key của từng topic. Thêm bảng: số partition, thời hạn lưu theo thời gian và dung lượng, ACL theo service, tên DLQ. Dung lượng phải giữ đủ backlog khi ClickHouse dừng, theo số đo R6, R7 ([LLD 9.1, mục 4](09-01-xu-ly-su-kien.md)). **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q23–Q24, Q44–Q45) quyền và thời hạn lab ở mục 1. **Đã đưa vào bản nháp, chưa chốt** tên DLQ, Kafka key DLQ (mục 3) và quyền đọc của công cụ đối soát khôi phục. Còn đo dung lượng, số partition và duyệt cơ chế xác thực. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 06):** lab chạy `events.raw.dlq` giữ 7 ngày, nhận bản ghi tới 2 MiB, key và header theo mục 3; tên và key vẫn chờ chốt. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 07):** đích phát lại `agent.events.raw` của `events.raw.dlq` và hai header `edr-replay-of`, `edr-replay-request-id` (mục 1 và 3); công cụ chưa có danh tính riêng trên bus (ticket 12). **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 08):** `events.norm.dlq` của Event sink cùng thời hạn, giới hạn và định dạng (mục 1, 3). | [04.3, mục 12.1](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước khi viết mã 2.1 |
-| 10 | **Ánh xạ ngoài Authentication.** **Đã đưa vào bản nháp, chưa chốt** các ánh xạ 2B ở mục 3, gồm tài khoản chạy tác vụ 4698. Kiểm từng fixture theo schema v1.4.0 trước khi bật. | Mục 3 và 6 | Techlead, dev backend | Trước việc 2.4 |
+| 9 | **Cấu hình topic.** Mục 1 mới ghi key của từng topic. Thêm bảng: số partition, thời hạn lưu theo thời gian và dung lượng, ACL theo service, tên DLQ. Dung lượng phải giữ đủ backlog khi ClickHouse dừng, theo số đo R6, R7 ([LLD 9.1, mục 4](09-01-xu-ly-su-kien.md)). **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q23–Q24, Q44–Q45) quyền và thời hạn lab ở mục 1. **Đã đưa vào bản nháp, chưa chốt** tên DLQ, Kafka key DLQ (mục 3) và quyền đọc của công cụ đối soát khôi phục. Còn đo dung lượng, số partition và duyệt cơ chế xác thực. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 06):** lab chạy `events.raw.dlq` giữ 7 ngày, nhận bản ghi tới 2 MiB, key và header theo mục 3; tên và key vẫn chờ chốt. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 07):** đích phát lại `agent.events.raw` của `events.raw.dlq` và hai header `edr-replay-of`, `edr-replay-request-id` (mục 1 và 3); công cụ chưa có danh tính riêng trên bus (ticket 12). **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 08):** `events.norm.dlq` của Event sink cùng thời hạn, giới hạn và định dạng (mục 1, 3). **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 18):** `agent.scan` giữ 72 giờ, `agent.scan.dlq` giữ 7 ngày và cùng định dạng DLQ ở mục 3; mỗi topic có một partition trong lab. | [04.3, mục 12.1](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước khi viết mã 2.1 |
+| 10 | **Ánh xạ ngoài Authentication.** **Đã đưa vào bản nháp, chưa chốt** các ánh xạ 2B ở mục 3, gồm tài khoản chạy tác vụ 4698. Kiểm từng fixture theo schema v1.4.0 trước khi bật. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 18):** ba ánh xạ SCAN theo hợp đồng lab và fixture tổng hợp ở mục 3, 6. | Mục 3 và 6 | Techlead, dev backend | Trước việc 2.4 |
 | 11 | **Các đường đọc ngoài Event Search.** Hợp đồng đọc ở mục 5 mới áp cho đường đọc đồng bộ của Event Search. Detection engine, tác vụ xuất dữ liệu và kết quả truy vấn lưu tạm 24 giờ ở Phase 3 cũng phải loại phạm vi chặn và dòng hết hạn, chọn lần ghi đầu trên mọi nhóm trước khi lọc nhóm. Kết quả đã lưu tạm phải bị loại khi phạm vi chặn mở rộng. | Mục 5 · [04.3, mục 9.9–9.10](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước việc 3.1 và 3.3 |

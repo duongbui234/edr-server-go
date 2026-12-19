@@ -1,0 +1,36 @@
+# Hai kết quả cách ly và phục hồi có cùng mã mục nhưng hoạt động khác nhau.
+# Phần tử quét thiếu giờ đi DLQ SCAN và giữ vị trí gốc.
+tests:
+  - name: SCAN giữ thao tác lịch sử và đưa bản ghi thiếu giờ vào DLQ riêng
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.scan"
+          .partition = 0
+          .offset = 5
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "quarantine_event": {"item_id": "Q1", "file_name": "a.txt", "action": "ACTION_RESTORE", "outcome": "OUTCOME_FAILURE", "operation_id": "Q1-OP2"}},
+            {"scan_report": {"scan_id": "S1"}},
+            {"event_time_unix_ms": 1764576001000, "quarantine_event": {"item_id": "Q1", "file_name": "a.txt", "action": "ACTION_DELETE", "outcome": "OUTCOME_SUCCESS", "operation_id": "Q1-OP3"}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.scan.v1.ScanBatchV1")
+          .message = encode_proto!({
+            "agent_id": .message_key, "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_SCAN", "first_seq": 42, "count": 3, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: .type_uid == 700203 && .status_id == 2 && .file.name == "a.txt" && .edr.record_seq == "42" && .command_uid == "Q1-OP2"
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: .type_uid == 700202 && .status_id == 1 && .edr.record_seq == "44"
+      - extract_from: dlq_route.ready_scan
+        conditions:
+          - type: vrl
+            source: .dlq_headers."edr-item-index" == "1" && .dlq_headers."edr-record-seq" == "43" && .dlq_headers."edr-error-code" == "MISSING_EVENT_TIME"

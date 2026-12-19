@@ -271,7 +271,7 @@ func (s *Server) queryStore(ctx context.Context, sql string, params map[string]s
 }
 
 // projectOCSF chỉ chiếu trường chuẩn hoá đã định nghĩa cho Authentication
-// (06.4 mục 3). Metadata kho, khoá nguồn, protobuf và DLQ không được đưa vào
+// và lịch sử bảo vệ SCAN (06.4 mục 3). Metadata kho, khoá nguồn, protobuf và DLQ không được đưa vào
 // JSON chi tiết. Dữ liệu không phải đối tượng JSON làm cả lượt đọc lỗi.
 func projectOCSF(raw string) ([]byte, error) {
 	var fields map[string]json.RawMessage
@@ -280,7 +280,7 @@ func projectOCSF(raw string) ([]byte, error) {
 	}
 	out := make(map[string]json.RawMessage)
 	for _, key := range []string{"category_uid", "class_uid", "type_uid", "activity_id", "status_id",
-		"severity_id", "time", "logon_type", "logon_type_id"} {
+		"severity_id", "time", "logon_type", "logon_type_id", "num_files", "num_detections", "command_uid"} {
 		if v, ok := fields[key]; ok {
 			out[key] = v
 		}
@@ -288,7 +288,9 @@ func projectOCSF(raw string) ([]byte, error) {
 	for parent, allowed := range map[string][]string{
 		"metadata": {"version", "product"},
 		"user":     {"name", "uid"}, "src_endpoint": {"ip"},
-		"edr": {"windows_event_id"},
+		// Chỉ chiếu trường nghiệp vụ SCAN, không chiếu khoá nguồn trong edr.
+		"scan": {"uid", "type_id"}, "file": {"name", "type_id"}, "finding_info": {"uid"},
+		"edr": {"windows_event_id", "item_id", "tamper_type", "tamper_process_id"},
 	} {
 		var object map[string]json.RawMessage
 		if v, ok := fields[parent]; !ok || json.Unmarshal(v, &object) != nil {

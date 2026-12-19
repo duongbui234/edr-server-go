@@ -163,7 +163,7 @@ COPY proto ./proto
 # mặc định. --as-file-descriptor-set: dạng FileDescriptorSet chuẩn mà
 # parse_proto của Vector đọc. --exclude-source-info: bỏ chú thích và vị trí
 # dòng, Vector không cần.
-RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto \
+RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto --path proto/edr/lab/scan/v1/scan.proto \
       --as-file-descriptor-set --exclude-source-info -o /out/uplink.desc
 
 # ---- Image Vector của chặng sự kiện (Event normalize và Event sink). ----
@@ -180,7 +180,8 @@ COPY deploy/vector/ /etc/edr/vector/
 RUN EDR_EVENT_NORMALIZE_KAFKA_BROKERS=unit-test.invalid:9092 \
     vector test /etc/edr/vector/event-normalize.yaml \
       /etc/edr/vector/tests/event-normalize.test.yaml \
-      /etc/edr/vector/tests/event-normalize-dlq.test.yaml
+      /etc/edr/vector/tests/event-normalize-dlq.test.yaml \
+      /etc/edr/vector/tests/scan-history.test.yaml
 # Unit test của Event sink (ticket 08): kiểm và chiếu cột events_raw, nhánh
 # DLQ. Như trên, broker, URL ClickHouse và mật khẩu chỉ cần có mặt để cấu
 # hình đọc được; unit test không mở kết nối nào, mật khẩu giả không phải bí

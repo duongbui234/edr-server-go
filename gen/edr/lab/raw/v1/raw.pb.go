@@ -1,5 +1,5 @@
-// Envelope Agent Gateway ghi lên topic agent.events.raw (và agent.scan từ
-// Phase 4): một khoảng số liên tiếp của một lô, kèm nhóm, tên Máy và giờ nhận
+// Envelope Agent Gateway ghi lên topic agent.events.raw hoặc agent.scan:
+// một khoảng số liên tiếp của một lô, kèm nhóm, tên Máy và giờ nhận
 // lần đầu do Agent Management giữ chỗ.
 //
 // Nguồn: LLD 06.4 (docs/06-thiet-ke-chi-tiet/04-luoc-do-su-kien.md), mục 2

@@ -30,6 +30,9 @@ const Retention = 72 * time.Hour
 // cũ nhất còn giữ, nên chỉ đổi khi cố ý chuẩn hoá lại toàn bộ.
 const ConsumerGroup = "edr-event-normalize"
 
+// ScanConsumerGroup giữ mốc đọc agent.scan độc lập với ConsumerGroup.
+const ScanConsumerGroup = "edr-event-normalize-scan"
+
 // DLQTopic là topic Event normalize ghi phần không chuẩn hoá được của
 // agent.events.raw (06.4 mục 1, 3; tên là đề xuất của 06.4, việc mở 9).
 // Giá trị mỗi bản ghi là nguyên byte envelope RawUplinkBatch đọc từ nguồn
@@ -37,6 +40,10 @@ const ConsumerGroup = "edr-event-normalize"
 // hằng bên dưới. Công cụ DLQ (ticket 07) và công cụ đối soát khôi phục đọc
 // topic này. agent.scan có DLQ riêng (agent.scan.dlq, ticket 18).
 const DLQTopic = "events.raw.dlq"
+
+// ScanDLQTopic giữ phần không chuẩn hoá được từ agent.scan, cùng định dạng
+// và thời hạn DLQRetention với DLQTopic.
+const ScanDLQTopic = "agent.scan.dlq"
 
 // DLQRetention là thời hạn giữ bản ghi trên DLQTopic trong lab (06.4 mục 1:
 // 7 ngày), dài hơn 72 giờ của topic nguồn để vận hành còn phát lại được sau
@@ -98,6 +105,7 @@ var ErrorCodes = []string{
 	"AUTH_STATUS_UNSUPPORTED",   // Đăng nhập thiếu hoặc lạ kết quả; không gán là thất bại.
 	"AUTH_USER_MISSING",         // Thiếu cả tài khoản lẫn SID.
 	"INVALID_SOURCE_IP",         // IP nguồn không phải IPv4/IPv6.
+	"INVALID_SCAN_EVENT",        // Thiếu mã định danh, tên hoặc thao tác/kết quả SCAN hợp lệ.
 }
 
 // DLQRecordsMetric là bộ đếm Prometheus Event normalize tăng mỗi bản ghi đi
