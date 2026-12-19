@@ -26,7 +26,7 @@ import (
 // IsCommand báo args (os.Args[1:]) có phải lệnh con của Agent Management
 // không, để hàm main chọn chạy lệnh con thay cho service.
 func IsCommand(args []string) bool {
-	return len(args) > 0 && (args[0] == "ca" || args[0] == "group" || args[0] == "token" || args[0] == "cert" || args[0] == "migrate" || args[0] == "uninstall-key")
+	return len(args) > 0 && (args[0] == "ca" || args[0] == "group" || args[0] == "token" || args[0] == "cert" || args[0] == "migrate" || args[0] == "uninstall-key" || args[0] == "receive-cursor")
 }
 
 // Command chạy một lệnh con vận hành của Agent Management theo 06.11:
@@ -41,6 +41,9 @@ func IsCommand(args []string) bool {
 //	                      in số sê-ri và thứ tự thu hồi.
 //	migrate               đổi lược đồ bằng role migration trước khi phục vụ.
 //	uninstall-key init    tạo khoá mã gỡ riêng khi chuẩn bị volume lab.
+//	receive-cursor import chép mốc Phase 1 từ stdin (tài liệu của
+//	                      "edr-agent-gateway receive-cursor export") khi nâng
+//	                      cấp lên Phase 2 (Q14); chạy bằng role migration.
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -53,7 +56,7 @@ func Command(ctx context.Context, args []string, stdout io.Writer) error {
 		return postgres.RunMigrationCommand(ctx, "EDR_AGENT_MANAGEMENT_DATABASE_URL", Migrate)
 	}
 	if len(args) < 2 {
-		return errors.New("dùng: edr-agent-management migrate | ca init | ca issue-gateway-cert | group create | token create | cert revoke")
+		return errors.New("dùng: edr-agent-management migrate | ca init | ca issue-gateway-cert | group create | token create | cert revoke | receive-cursor import")
 	}
 	switch args[0] + " " + args[1] {
 	case "uninstall-key init":
@@ -77,6 +80,13 @@ func Command(ctx context.Context, args []string, stdout io.Writer) error {
 		return tokenCreateCommand(ctx, args[2:], stdout)
 	case "cert revoke":
 		return certRevokeCommand(ctx, args[2:], stdout)
+	case "receive-cursor import":
+		if len(args) != 2 {
+			return errors.New("dùng: edr-agent-management receive-cursor import < tài-liệu.json")
+		}
+		// Tài liệu đi qua stdin để người vận hành nối thẳng hai lệnh hoặc
+		// đọc từ tệp, không cần mount chung thư mục giữa hai container.
+		return importCommand(ctx, os.Stdin, stdout)
 	default:
 		return fmt.Errorf("không có lệnh con %q", args[0]+" "+args[1])
 	}

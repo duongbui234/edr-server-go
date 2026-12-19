@@ -54,10 +54,10 @@ var managementRuntimeDSN string
 // managementRuntimeURL mở pool runtime mới khi bài thử chạy lại toàn bộ service.
 var managementRuntimeURL string
 
-// gatewayDB là database của Agent Gateway (mốc đã nhận), cùng instance
-// PostgreSQL nhưng database riêng như trong lab (spec Phase 0, "Dữ liệu").
-// Mốc khoá theo agent_id, mỗi test có agent riêng nên không đụng nhau.
-var gatewayDB *sql.DB
+// gatewayOwnerDB là database của Agent Gateway bằng role migration. Từ Phase
+// 2 Gateway runtime không mở database (ADR 0010); bảng mốc Phase 1 chỉ còn
+// cho bài thử nâng cấp (Q14) ghi dữ liệu cũ rồi chạy lệnh export.
+var gatewayOwnerDB *sql.DB
 
 // identityDB là database riêng của Identity & Access, dùng role runtime khi
 // test HTTPS cấp phiên thật rồi gọi nghiệp vụ của Agent Management.
@@ -149,12 +149,21 @@ func runWithPostgres(m *testing.M) int {
 	defer func() { _ = managementOwnerDB.Close() }()
 	managementDSN.User = url.UserPassword("agent_management_runtime", password)
 	managementRuntimeDSN = managementDSN.String()
-	gatewayDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "agent_gateway", password, agentgateway.Migrate)
+	gatewayRuntimeDB, err := migrateAndOpenRuntime(ctx, *baseDSN, "agent_gateway", password, agentgateway.Migrate)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	defer func() { _ = gatewayDB.Close() }()
+	_ = gatewayRuntimeDB.Close() // Chỉ cần migration đã chạy; runtime không dùng database.
+	gatewayDSN := *baseDSN
+	gatewayDSN.Path = "/edr_agent_gateway"
+	gatewayDSN.User = url.UserPassword("agent_gateway_migration", password)
+	gatewayOwnerDB, err = postgres.Open(ctx, gatewayDSN.String())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = gatewayOwnerDB.Close() }()
 	identityDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "identity_access", password, func(ctx context.Context, db *sql.DB) error {
 		return identityaccess.Migrate(ctx, db, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
 	})

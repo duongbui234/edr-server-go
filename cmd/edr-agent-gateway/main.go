@@ -3,7 +3,8 @@
 //
 // Cấu hình qua biến môi trường (xem internal/agentgateway.Config và
 // internal/platform/config.Base). Lệnh con "healthcheck" dùng cho
-// HEALTHCHECK của image, "migrate" áp dụng lược đồ trước khi chạy service.
+// HEALTHCHECK của image, "migrate" áp dụng lược đồ trước khi chạy service,
+// "receive-cursor export" chép mốc Phase 1 khi nâng cấp lên Phase 2 (Q14).
 package main
 
 import (
@@ -25,6 +26,19 @@ func main() {
 		// Lệnh một lần nhận tín hiệu dừng như tiến trình phục vụ.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		err := postgres.RunMigrationCommand(ctx, "EDR_AGENT_GATEWAY_DATABASE_URL", agentgateway.Migrate)
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "edr-agent-gateway:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "receive-cursor" && os.Args[2] == "export" {
+		// Bước chép mốc khi nâng cấp Phase 1 lên Phase 2 (Q14): chạy trong
+		// job migrate, ghi tài liệu JSON ra stdout cho lệnh import của Agent
+		// Management.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := agentgateway.ExportCommand(ctx, os.Stdout)
 		stop()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "edr-agent-gateway:", err)
