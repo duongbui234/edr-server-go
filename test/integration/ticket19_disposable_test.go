@@ -62,7 +62,8 @@ func TestTicket19OpenSessionInternalRejectsClone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	request := &amv1.OpenSessionRequest{AgentId: agentID.String(), CertificateSerialHex: serial, GatewayInstanceId: "ticket-19-test"}
+	request := &amv1.OpenSessionRequest{AgentId: agentID.String(), CertificateSerialHex: serial, GatewayInstanceId: "ticket-19-test",
+		QueueEpoch: newQueueEpoch()} // Khuôn dạng đúng để tới bước kiểm bản cài.
 	// Gắn trường theo số wire để ca đỏ chạy được trước khi sinh hợp đồng mới.
 	wire := protowire.AppendTag(nil, 4, protowire.BytesType)
 	wire = protowire.AppendString(wire, uuid.NewString())
@@ -143,20 +144,19 @@ func TestTicket19GatewayIdentityMatrix(t *testing.T) {
 	call(id.InstallID, "", clone)
 	call(uuid.NewString(), stored.machineGUID, clone)
 	call("bad-id", stored.machineGUID, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR)
-	if _, found := telemetryCursor(t, id.AgentID); found {
-		t.Fatal("Hello bị từ chối đã tạo mốc")
-	}
 	call(strings.ToUpper(id.InstallID), "\t"+strings.ToUpper(stored.machineGUID)+"\n", ok)
 	s := openSession(t, l, id, st)
+	// Hello bị từ chối rollback cả giao dịch mở phiên: mốc vẫn 0.
+	if acked, _ := agentsim.ReceivedOf(s.Hello, uplinkv1.Stream_STREAM_TELEMETRY); acked != 0 {
+		t.Fatalf("HelloResult sau các Hello bị từ chối báo mốc %d, mong đợi 0", acked)
+	}
 	enqueueKT05(t, st)
 	if f, err := s.Flush(ctx); err != nil || f.AckedSeq != 3 {
 		t.Fatalf("Flush: %+v, %v", f, err)
 	}
 	call(id.InstallID, uuid.NewString(), clone)
 	call(uuid.NewString(), stored.machineGUID, clone)
-	if ack, found := telemetryCursor(t, id.AgentID); !found || ack != 3 {
-		t.Fatalf("mốc sau từ chối = %d (%v)", ack, found)
-	}
+	// Mốc giữ 3 sau các Hello bị từ chối: lô 4–6 được Ack tới 6, không SEQ_GAP.
 	enqueueKT05(t, st)
 	if f, err := s.Flush(ctx); err != nil || f.AckedSeq != 6 {
 		t.Fatalf("Flush sau từ chối: %+v, %v", f, err)
@@ -205,6 +205,7 @@ func TestTicket19GatewayIdentityMatrix(t *testing.T) {
 	call(uuid.NewString(), "", uplinkv1.CloseReason_CLOSE_REASON_CERT_REVOKED)
 	_, err := amv1.NewAgentManagementServiceClient(l.agentManagement).OpenSession(ctx, &amv1.OpenSessionRequest{
 		AgentId: id.AgentID, InstallId: uuid.NewString(), CertificateSerialHex: stored.serialHex, GatewayInstanceId: "ticket19",
+		QueueEpoch: newQueueEpoch(), // Khuôn dạng đúng để tới bước kiểm thu hồi.
 	})
 	if status.Code(err) != codes.PermissionDenied || rpcerr.Reason(err) != "CERT_REVOKED" {
 		t.Fatalf("AM phải ưu tiên thu hồi: %v", err)

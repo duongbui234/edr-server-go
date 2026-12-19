@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"database/sql"
 	"log/slog"
 	"net"
 	"net/http"
@@ -63,9 +62,6 @@ type Options struct {
 	// Giá trị 0 khi dựng server trực tiếp dùng mặc định lab 600 và 60.
 	EnrollTotalPerMinute int
 	EnrollPerIPPerMinute int
-	// Database: database của Gateway (edr_agent_gateway), đã chạy Migrate;
-	// giữ mốc đã nhận của từng agent (agent_receive_cursor).
-	Database *sql.DB
 	// HeartbeatInterval: chu kỳ heartbeat báo cho agent trong HelloResult,
 	// tối thiểu 1 giây (HelloResult ghi theo giây). Gateway đóng phiên khi
 	// missedHeartbeats chu kỳ không nhận frame nào.
@@ -135,7 +131,6 @@ func NewServer(opts Options) *http.Server {
 	}
 	uplinkv1.RegisterAgentSessionServer(grpcSrv, &sessionServer{
 		am:          amv1.NewAgentManagementServiceClient(opts.AgentManagement),
-		cursors:     &cursorStore{db: opts.Database},
 		heartbeat:   opts.HeartbeatInterval,
 		openTimeout: opts.OpenSessionTimeout,
 		instanceID:  opts.InstanceID,

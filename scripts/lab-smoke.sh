@@ -207,13 +207,6 @@ sim() {
   local cmd="$1"; shift
   "${compose[@]}" run --rm -T -e EDR_AGENT_SIM_STATE_FILE="$sim_state" "$@" agent-sim "$cmd" 2>/dev/null
 }
-# gateway_cursor đọc mốc telemetry Gateway lưu cho agent $1. stream = 1 là
-# STREAM_TELEMETRY của enum Stream trong proto/edr/lab/uplink/v1 (06.1);
-# script không import được hằng Go nên ghi số kèm nguồn ở đây.
-gateway_cursor() {
-  psql_as agent_gateway_runtime "$EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD" edr_agent_gateway \
-    "SELECT acked_seq FROM agent_receive_cursor WHERE agent_id = '$1' AND stream = 1"
-}
 echo "Agent giả lập"
 check "CLI từ chối cấp token cho nhóm chưa tồn tại" \
   fails_with 'Không tìm thấy đối tượng' "${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group "smoke-missing-$RANDOM-$RANDOM"
@@ -223,7 +216,7 @@ if ! first="$(sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$token")"; then
   echo "  ✘ Lệnh Enroll của agent giả lập thất bại" >&2
   exit 1
 fi
-# Chỉ dùng UUID đã kiểm tra cho truy vấn mốc và lệnh thu hồi ở các bước sau.
+# Chỉ dùng UUID đã kiểm tra cho so khớp đầu ra và lệnh thu hồi ở các bước sau.
 if [[ ! "$first" =~ ^enrolled\ agent_id=([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$ ]]; then
   echo "  ✘ Agent giả lập không trả đúng định dạng enrolled agent_id=<UUID>" >&2
   exit 1
@@ -235,8 +228,10 @@ check "chạy lần hai dùng lại định danh, không Enroll" \
 kt05="$(sim kt05 || true)"
 check "kịch bản KT-05 gửi một lô ba bản ghi và nhận Ack (${kt05:-không có kết quả})" \
   test "$kt05" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=3"
-check "Gateway lưu mốc 3 cho agent $agent_id" \
-  test "$(gateway_cursor "$agent_id")" = 3
+# Mốc thuộc Agent Management (ADR 0010): đọc qua HelloResult của một phiên
+# mới như Agent thật, không đọc database.
+check "HelloResult báo mốc telemetry 3 cho agent $agent_id" \
+  test "$(sim hello || true)" = "hello agent_id=$agent_id telemetry=3"
 
 echo "Tải gói trên cùng cổng"
 # Gói lab Compose mount chỉ đọc vào Gateway; agent giả lập in sha256 của tệp
@@ -376,8 +371,8 @@ EOS
 check "mọi service sẵn sàng sau khi dựng lại (CA và chứng chỉ Gateway còn)" wait_ready
 check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \
   test "$(sim enroll || true)" = "reused agent_id=$agent_id"
-# Mốc còn trong database của Gateway và hàng đợi của agent giả lập còn trong
-# volume: lần KT-05 thứ hai gửi tiếp từ số 4.
+# Mốc còn trong database của Agent Management và hàng đợi của agent giả lập
+# còn trong volume: lần KT-05 thứ hai gửi tiếp từ số 4.
 check "KT-05 sau khi dựng lại gửi tiếp từ số 4, nhận Ack tới 6" \
   test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=6"
 for store in "${stores[@]}"; do

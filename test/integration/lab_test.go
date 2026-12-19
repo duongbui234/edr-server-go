@@ -29,7 +29,6 @@ import (
 	"google.golang.org/grpc"
 
 	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
-	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
@@ -55,10 +54,10 @@ var managementRuntimeDSN string
 // managementRuntimeURL mở pool runtime mới khi bài thử chạy lại toàn bộ service.
 var managementRuntimeURL string
 
-// gatewayDB là database của Agent Gateway (mốc đã nhận), cùng instance
-// PostgreSQL nhưng database riêng như trong lab (spec Phase 0, "Dữ liệu").
-// Mốc khoá theo agent_id, mỗi test có agent riêng nên không đụng nhau.
-var gatewayDB *sql.DB
+// gatewayOwnerDB là database của Agent Gateway bằng role migration. Từ Phase
+// 2 Gateway runtime không mở database (ADR 0010); bảng mốc Phase 1 chỉ còn
+// cho bài thử nâng cấp (Q14) ghi dữ liệu cũ rồi chạy lệnh export.
+var gatewayOwnerDB *sql.DB
 
 // identityDB là database riêng của Identity & Access, dùng role runtime khi
 // test HTTPS cấp phiên thật rồi gọi nghiệp vụ của Agent Management.
@@ -150,12 +149,21 @@ func runWithPostgres(m *testing.M) int {
 	defer func() { _ = managementOwnerDB.Close() }()
 	managementDSN.User = url.UserPassword("agent_management_runtime", password)
 	managementRuntimeDSN = managementDSN.String()
-	gatewayDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "agent_gateway", password, agentgateway.Migrate)
+	gatewayRuntimeDB, err := migrateAndOpenRuntime(ctx, *baseDSN, "agent_gateway", password, agentgateway.Migrate)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	defer func() { _ = gatewayDB.Close() }()
+	_ = gatewayRuntimeDB.Close() // Chỉ cần migration đã chạy; runtime không dùng database.
+	gatewayDSN := *baseDSN
+	gatewayDSN.Path = "/edr_agent_gateway"
+	gatewayDSN.User = url.UserPassword("agent_gateway_migration", password)
+	gatewayOwnerDB, err = postgres.Open(ctx, gatewayDSN.String())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = gatewayOwnerDB.Close() }()
 	identityDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "identity_access", password, func(ctx context.Context, db *sql.DB) error {
 		return identityaccess.Migrate(ctx, db, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
 	})
@@ -464,9 +472,6 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		ClientCAs:         pool,
 		AgentManagement:   amConn,
 		EnrollTimeout:     5 * time.Second,
-		// Database: database riêng của Gateway; mốc khoá theo agent_id nên
-		// các test chạy song song không đụng nhau.
-		Database: gatewayDB,
 		// HeartbeatInterval: 60 giây như mặc định, hoặc ngắn cho test heartbeat.
 		HeartbeatInterval: opts.heartbeat,
 		// OpenSessionTimeout: như mặc định của cấu hình.
@@ -704,23 +709,4 @@ func (l *lab) enrollRaw(t *testing.T, req *enrollv1.EnrollRequest) (*enrollv1.En
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return enrollv1.NewAgentEnrollmentClient(conn).Enroll(ctx, req)
-}
-
-// telemetryCursor đọc mốc telemetry Gateway đã lưu cho agentID (spec Phase
-// 0: test kiểm "dữ liệu đã lưu trong PostgreSQL").
-//
-// Trả (mốc, true); (0, false) khi Gateway chưa có dòng mốc của agent.
-func telemetryCursor(t *testing.T, agentID string) (int64, bool) {
-	t.Helper()
-	var acked int64
-	err := gatewayDB.QueryRowContext(context.Background(),
-		`SELECT acked_seq FROM agent_receive_cursor WHERE agent_id = $1 AND stream = $2`,
-		agentID, int32(uplinkv1.Stream_STREAM_TELEMETRY)).Scan(&acked)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false
-	}
-	if err != nil {
-		t.Fatalf("đọc mốc của %s: %v", agentID, err)
-	}
-	return acked, true
 }

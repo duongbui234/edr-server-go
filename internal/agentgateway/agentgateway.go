@@ -69,9 +69,6 @@ type Config struct {
 	EnrollTotalPerMinute int `env:"EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE" envDefault:"600"`
 	// EnrollPerIPPerMinute: các Enroll chưa xác nhận là lượt hỏi, trên một IP.
 	EnrollPerIPPerMinute int `env:"EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE" envDefault:"60"`
-	// DatabaseURL: chuỗi kết nối tới database edr_agent_gateway bằng role
-	// agent_gateway_runtime, giữ mốc đã nhận (spec Phase 0, "Dữ liệu"). Bắt buộc.
-	DatabaseURL string `env:"EDR_AGENT_GATEWAY_DATABASE_URL,required"`
 	// HeartbeatInterval: chu kỳ heartbeat báo cho agent trong HelloResult.
 	// Ngắn thì Gateway phát hiện agent mất sớm nhưng tốn băng thông của mọi
 	// máy; mặc định 60 giây theo 06.1. Tối thiểu 1 giây, vì
@@ -215,16 +212,6 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	}
 	defer func() { _ = packages.Close() }()
 
-	db, err := postgres.Open(ctx, cfg.DatabaseURL)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			rt.Log.Warn("đóng PostgreSQL", "err", err)
-		}
-	}()
-
 	// Kết nối nội bộ xác minh hai đầu bằng Internal CA. grpc.NewClient không kết nối
 	// ngay: Agent Management chưa lên thì Gateway vẫn khởi động, /readyz báo 503.
 	amConn, err := DialAgentManagement(cfg.AgentManagementAddr, identity)
@@ -235,7 +222,6 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	observeCtx, stopObserve := context.WithCancel(ctx)
 	defer stopObserve()
 	identity.ObserveExpiry(observeCtx, rt.Log, rt.Metrics)
-	rt.Health.Add("postgres", db.PingContext)
 	rt.Health.Add("agent-management", agentManagementReady(amConn))
 
 	// Danh sách thu hồi: nạp toàn bộ ngay và làm mới định kỳ trong một
@@ -292,7 +278,6 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		EnrollTimeout:        cfg.EnrollTimeout,
 		EnrollTotalPerMinute: cfg.EnrollTotalPerMinute, // Bảo vệ CPU kiểm chữ ký và truy vấn phân loại.
 		EnrollPerIPPerMinute: cfg.EnrollPerIPPerMinute, // Giữ suất đăng ký mới riêng theo IP.
-		Database:             db,
 		HeartbeatInterval:    cfg.HeartbeatInterval,
 		OpenSessionTimeout:   cfg.OpenSessionTimeout,
 		InstanceID:           instanceID,

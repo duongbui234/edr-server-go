@@ -103,6 +103,8 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentManagementService_GetUninstallSecret_FullMethodName:             {mtls.AgentGateway},
 		amv1.AgentManagementService_ReportUninstallSecret_FullMethodName:          {mtls.AgentGateway},
 		amv1.AgentManagementService_ListRevokedCertificates_FullMethodName:        {mtls.AgentGateway},
+		amv1.AgentManagementService_ReserveUplink_FullMethodName:                  {mtls.AgentGateway}, // Giữ chỗ lô trước khi ghi bus (06.1).
+		amv1.AgentManagementService_CommitUplink_FullMethodName:                   {mtls.AgentGateway}, // Dời mốc sau khi bus xác nhận (06.1).
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(

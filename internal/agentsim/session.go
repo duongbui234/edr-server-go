@@ -145,6 +145,24 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 	return s, nil
 }
 
+// ReceivedOf đọc mốc của một luồng trong HelloResult: số cuối server đã
+// nhận liền mạch, do Agent Management lưu (ADR 0010). Bài thử và lệnh hello
+// so mốc qua đây thay vì đọc database.
+//
+// Tham số:
+//   - hello:  HelloResult của phiên (Session.Hello).
+//   - stream: luồng cần đọc.
+//
+// Trả (mốc, true); (0, false) khi HelloResult không có mốc của luồng.
+func ReceivedOf(hello *uplinkv1.HelloResult, stream uplinkv1.Stream) (int64, bool) {
+	for _, c := range hello.GetReceived() {
+		if c.GetStream() == stream {
+			return c.GetAckedSeq(), true
+		}
+	}
+	return 0, false
+}
+
 // startHeartbeat chạy vòng gửi Heartbeat theo chu kỳ HelloResult báo (06.1),
 // để Gateway không đóng phiên mở lâu mà không có lô nào. Vòng dừng khi
 // Close được gọi hoặc lần gửi lỗi (phiên đã hỏng; lần Send/Flush sau báo lỗi).

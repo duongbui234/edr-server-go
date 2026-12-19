@@ -80,6 +80,9 @@ type KT05Report struct {
 	AgentID string
 	// Enrolled: true nếu lần chạy này vừa Enroll (lần đầu của máy).
 	Enrolled bool
+	// Received: mốc telemetry server báo trong HelloResult của lần chạy
+	// này, trước khi gửi; cho thấy server đã lưu bao nhiêu từ các lần trước.
+	Received int64
 	// Flush: số lô gửi, số bản ghi nhận Ack, mốc telemetry.
 	Flush FlushResult
 }
@@ -118,6 +121,8 @@ func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Repor
 		return report, rememberRevocation(ctx, st, err)
 	}
 	defer session.Close()
+	// OpenSession đã kiểm HelloResult có đủ mốc; thiếu thì Received là 0.
+	report.Received, _ = ReceivedOf(session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
 	report.Flush, err = session.Flush(ctx)
 	return report, rememberRevocation(ctx, st, err)
 }

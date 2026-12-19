@@ -2,6 +2,7 @@ package agentsim_test
 
 import (
 	"bytes"
+	"encoding/hex"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -39,6 +40,31 @@ func TestKT05RecordsAreFixedBySeed(t *testing.T) {
 	}
 	if !same || !differs {
 		t.Fatalf("cùng seed giống nhau = %v (mong đợi true), khác seed khác nhau = %v (mong đợi true)", same, differs)
+	}
+}
+
+// kt05Seed5Hex là byte của ba bản ghi KT05Records(5). Fixture fingerprint
+// trong internal/contract/uplinkcontract (fingerprint_test.go) ghép đúng các
+// phần tử này thành lô KT-05; test dưới giữ hai nơi cùng một dữ liệu, vì gói
+// contract không import được agentsim (ADR 0001).
+var kt05Seed5Hex = []string{
+	"0880a6ad85a334522b080110021a0a4b5430355c67756573742207532d312d302d302a0a3139322e302e322e37373091243a0133",
+	"08e8adad85a334522b080110021a0a4b5430355c67756573742207532d312d302d302a0a3139322e302e322e37373091243a0133",
+	"08f0d4ad85a334522b080110021a0a4b5430355c67756573742207532d312d302d302a0a3139322e302e322e37373091243a0133",
+}
+
+// KT-05 seed 5 sinh đúng byte của fixture fingerprint (06.1 việc mở 13), nên
+// đổi hàm sinh dữ liệu thì test này báo trước khi fixture lệch lô thật.
+func TestKT05RecordsMatchFingerprintFixture(t *testing.T) {
+	t.Parallel()
+	items := mustKT05(t, 5)
+	if len(items) != len(kt05Seed5Hex) {
+		t.Fatalf("KT-05 có %d bản ghi, fixture có %d", len(items), len(kt05Seed5Hex))
+	}
+	for i, item := range items {
+		if got := hex.EncodeToString(item); got != kt05Seed5Hex[i] {
+			t.Errorf("bản ghi %d = %s, fixture %s", i, got, kt05Seed5Hex[i])
+		}
 	}
 }
 

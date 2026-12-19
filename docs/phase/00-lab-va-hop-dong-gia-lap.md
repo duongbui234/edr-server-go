@@ -138,7 +138,7 @@ Mỗi nhóm bắt đầu từ câu hỏi nghiệp vụ. Đọc theo số thứ t
 | 45 | [agentgateway.go](../../internal/agentgateway/agentgateway.go) | Theo `Run` và `DialAgentManagement` để tìm các phụ thuộc cần có trước khi sẵn sàng. |
 | 46 | [server.go](../../internal/agentgateway/server.go) | Đọc `NewServer`, `routeRequests`, `checkCert` và `enrollProxy.Enroll`. Theo hai nhánh gRPC và HTTP trên cùng cổng. |
 | 47 | [session.go](../../internal/agentgateway/session.go) | Bắt đầu từ `Connect`. Tách phần xác định danh tính, mở phiên, chờ frame và xử lý từng lô. |
-| 48 | [cursor.go](../../internal/agentgateway/cursor.go) | Đọc `open` để hiểu mốc khi kết nối lại, rồi `advance` để phân biệt lô lặp, lô chồng và khoảng thiếu. |
+| 48 | cursor.go | Từ Phase 2, mốc nhận chuyển sang Agent Management và tệp này bị xoá; liên kết trỏ bản cuối Phase 1. Đọc `open` để hiểu mốc khi kết nối lại, rồi `advance` để phân biệt lô lặp, lô chồng và khoảng thiếu. |
 | 49 | [00001_moc_da_nhan.sql](../../internal/agentgateway/migrations/00001_moc_da_nhan.sql) | Đối chiếu khoá của dòng mốc với Agent, luồng và thế hệ hàng đợi. Tìm dữ liệu nào không được lưu tại đây. |
 | 50 | [packages.go](../../internal/agentgateway/packages.go) | Theo `ServeHTTP` từ kiểm tra chứng chỉ và đường dẫn đến trả nội dung gói hoặc một phần tệp. |
 | 51 | [revocation.go](../../internal/agentgateway/revocation.go) | Theo `Run`, `refresh` và `watch` để hiểu cách phiên đang mở biết chứng chỉ vừa bị thu hồi. |
@@ -207,7 +207,7 @@ Sau HelloResult, Agent có thể gửi nhiều lô và heartbeat trên cùng phi
 | --- | --- |
 | [Flush](../../internal/agentsim/session.go) | Lấy bản ghi đang chờ, gửi một lô và chờ phản hồi rồi mới gửi lô tiếp. |
 | [handleBatch và checkBatch](../../internal/agentgateway/session.go) | Kiểm tra luồng, số thứ tự, phiên bản, khả năng giải mã và số phần tử. Tính số cuối bằng `first_seq + count - 1`. |
-| [advance](../../internal/agentgateway/cursor.go) | Đối chiếu với mốc của Agent trên luồng này. `queue_epoch` giúp nhận ra hàng đợi đã đổi thế hệ. |
+| advance | Đối chiếu với mốc của Agent trên luồng này. `queue_epoch` giúp nhận ra hàng đợi đã đổi thế hệ. |
 | [Connect](../../internal/agentgateway/session.go) | Gửi phản hồi do handleBatch tạo. Nếu thiếu số thứ tự, trả Reject kèm số đang chờ. |
 | [ack](../../internal/agentsim/queue.go) | Áp dụng mốc luỹ kế để bỏ các bản ghi đã xác nhận. |
 
@@ -220,7 +220,7 @@ Giả sử SQLite vẫn giữ bản ghi 1–3 vì Agent chưa thấy Ack. Khi k�
 - Nếu Gateway chưa ghi mốc và trả 0, ba bản ghi vẫn nằm trong hàng đợi để gửi lại.
 - Nếu Gateway đã ghi mốc 3 nhưng phản hồi bị mất, Agent bỏ bản ghi 1–3 theo mốc đó. Đây cũng là lý do mốc nhận chưa đủ để bảo đảm lưu bền nội dung trong Phase 0.
 
-Thử dự đoán kết quả của [advance](../../internal/agentgateway/cursor.go) khi **mỗi ví dụ đều bắt đầu từ mốc 3**, cùng Agent, luồng và thế hệ hàng đợi.
+Thử dự đoán kết quả của advance khi **mỗi ví dụ đều bắt đầu từ mốc 3**, cùng Agent, luồng và thế hệ hàng đợi.
 
 | Lô gửi tới | Phản hồi | Giải thích |
 | --- | --- | --- |

@@ -202,6 +202,7 @@ func TestUninstallSecretSessionAuthority(t *testing.T) {
 		AgentId: id.AgentID, CertificateSerialHex: agentmanagementcontract.SerialHex(cert.SerialNumber),
 		InstallId: id.InstallID, MachineGuid: l.storedAgent(t, id.AgentID).machineGUID,
 		GatewayInstanceId: "gateway-a", SupportsUninstallSecret: true,
+		QueueEpoch: newQueueEpoch(), // Các lần mở dùng chung một hàng đợi.
 	}
 	one, err := client.OpenSession(ctx, open)
 	require.NoError(t, err)

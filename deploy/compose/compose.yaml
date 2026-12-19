@@ -407,8 +407,8 @@ services:
       EDR_AGENT_GATEWAY_KAFKA_BROKERS: redpanda:9092
       # Thư mục gói cho GET /pkg/agent/{version}/{file} (deploy/compose/packages).
       EDR_AGENT_GATEWAY_PACKAGE_DIR: /srv/edr/packages
-      # Role runtime chỉ đọc và ghi mốc nhận theo quyền migration cấp.
-      EDR_AGENT_GATEWAY_DATABASE_URL: postgres://agent_gateway_runtime:${EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_agent_gateway?sslmode=disable
+      # Không có EDR_AGENT_GATEWAY_DATABASE_URL: từ Phase 2 mốc nhận thuộc Agent
+      # Management (ADR 0010); Gateway runtime không mở database của mình.
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     volumes:
       # Chỉ chứng chỉ CA công khai và chứng chỉ của chính Gateway; không có
