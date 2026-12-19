@@ -83,8 +83,8 @@ func TestEventNormalizeMapsKT05GoldenFixtureToOCSF(t *testing.T) {
 // 06.4 mục 2: record_seq = first_seq + index tính trước khi lọc. Bản ghi 43
 // thiếu kết quả đăng nhập không được chuẩn hoá (không gán là thất bại, 06.4
 // mục 3) nhưng 42 và 44 vẫn giữ đúng ID của fixture, và envelope vẫn được
-// xử lý xong (offset đi qua) chứ không chặn partition. Đường của 43 vào DLQ
-// thuộc ticket 06.
+// xử lý xong (offset đi qua) chứ không chặn partition. Bản ghi DLQ của 43
+// kiểm ở TestEventNormalizeSendsRecord43ToDLQWithOriginalEnvelope.
 func TestEventNormalizeNumbersRecordsBeforeFiltering(t *testing.T) {
 	t.Parallel()
 	requireEventNormalize(t)
@@ -488,65 +488,118 @@ func normalizeCommitted(t *testing.T, ctx context.Context, client *kgo.Client) i
 // dùng chung qua mạng Docker riêng. Test tách dữ liệu theo key agent_id như
 // mọi test bus khác.
 var eventNormalize struct {
-	once sync.Once // Chỉ dựng một lần dù nhiều test song song cùng gọi.
-	err  error     // Lỗi dựng; test nào gọi sau cũng thấy cùng lỗi.
-	stop func()    // Dọn container; nil khi chưa dựng.
+	once     sync.Once               // Chỉ dựng một lần dù nhiều test song song cùng gọi.
+	err      error                   // Lỗi dựng; test nào gọi sau cũng thấy cùng lỗi.
+	instance *eventNormalizeInstance // Container đang chạy; nil khi chưa dựng.
+}
+
+// vectorImage là image edr-vector build một lần cho cả gói test, dùng chung
+// cho Event normalize dùng chung và các Event normalize riêng của từng test.
+var vectorImage struct {
+	once sync.Once // Chỉ build một lần.
+	id   string    // ID image vừa build.
+	err  error     // Lỗi build; mọi lần gọi sau thấy cùng lỗi.
+}
+
+// eventNormalizeInstance là một container Event normalize đang chạy.
+type eventNormalizeInstance struct {
+	// container: để đọc log và dọn.
+	container testcontainers.Container
+	// metricsURL: địa chỉ http://host:port/metrics của số đo Event normalize
+	// (normcontract.MetricsPort đã ánh xạ ra máy chạy test).
+	metricsURL string
 }
 
 // requireEventNormalize bảo đảm Event normalize đang chạy cạnh broker dùng
-// chung; test dừng khi không dựng được.
-func requireEventNormalize(t *testing.T) {
+// chung; test dừng khi không dựng được. Trả container đó.
+func requireEventNormalize(t *testing.T) *eventNormalizeInstance {
 	t.Helper()
 	eventNormalize.once.Do(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
-		eventNormalize.stop, eventNormalize.err = startEventNormalize(ctx)
+		eventNormalize.instance, eventNormalize.err = startEventNormalize(ctx, sharedEventBus)
 	})
 	if eventNormalize.err != nil {
 		t.Fatalf("dựng Event normalize: %v", eventNormalize.err)
 	}
+	return eventNormalize.instance
 }
 
 // stopEventNormalize dọn container Event normalize nếu đã dựng. TestMain gọi
 // sau m.Run, trước khi gỡ broker và mạng chung.
 func stopEventNormalize() {
-	if eventNormalize.stop != nil {
-		eventNormalize.stop()
+	if eventNormalize.instance != nil {
+		_ = testcontainers.TerminateContainer(eventNormalize.instance.container)
 	}
 }
 
-// startEventNormalize build image edr-vector từ Dockerfile của repo (cùng
-// lệnh với make images, nên descriptor và cấu hình là bản đóng gói thật) rồi
-// chạy Event normalize với cấu hình trong image, broker là listener nội bộ
-// của Redpanda dùng chung.
+// startEventNormalize chạy Event normalize bằng image edr-vector của repo
+// (build một lần, cùng lệnh với make images, nên descriptor và cấu hình là
+// bản đóng gói thật) với cấu hình trong image, broker là listener nội bộ của
+// bus. Cổng số đo được ánh xạ ra máy chạy test.
 //
 // Tham số:
-//   - ctx: hạn cho việc build image và khởi động container.
+//   - ctx: hạn cho việc build image (lần đầu) và khởi động container.
+//   - bus: broker Event normalize đọc và ghi; container nối vào mạng của nó.
 //
-// Trả hàm dọn container; lỗi khi build lỗi (kể cả vector test trong lúc
-// build) hoặc Vector không khởi động.
-func startEventNormalize(ctx context.Context) (func(), error) {
-	image, err := buildVectorImage(ctx)
-	if err != nil {
-		return nil, err
+// Trả container đang chạy; lỗi khi build lỗi (kể cả vector test trong lúc
+// build), Vector không khởi động hoặc không đọc được cổng số đo. Bên gọi
+// dọn container bằng testcontainers.TerminateContainer.
+func startEventNormalize(ctx context.Context, bus eventBus) (*eventNormalizeInstance, error) {
+	return startEventNormalizeWithConfig(ctx, bus, "")
+}
+
+// startEventNormalizeWithConfig là startEventNormalize với cấu hình Vector
+// thay thế, để test dựng lỗi cấu hình (ví dụ source thiếu toạ độ).
+//
+// Tham số:
+//   - ctx:    như startEventNormalize.
+//   - bus:    như startEventNormalize.
+//   - config: nội dung YAML thay cho event-normalize.yaml trong image; rỗng
+//     thì chạy đúng cấu hình đóng gói. Tệp VRL và descriptor vẫn của image.
+//
+// Trả như startEventNormalize.
+func startEventNormalizeWithConfig(ctx context.Context, bus eventBus, config string) (*eventNormalizeInstance, error) {
+	vectorImage.once.Do(func() {
+		vectorImage.id, vectorImage.err = buildVectorImage(ctx)
+	})
+	if vectorImage.err != nil {
+		return nil, vectorImage.err
 	}
-	container, err := testcontainers.Run(ctx, image,
-		network.WithNetworkName(nil, sharedEventBus.network),
+	configPath := "/etc/edr/vector/event-normalize.yaml"
+	var files []testcontainers.ContainerFile
+	if config != "" {
+		// Đặt ngoài /etc/edr/vector để không đè tệp của image.
+		configPath = "/tmp/event-normalize-test.yaml"
+		files = append(files, testcontainers.ContainerFile{
+			Reader: strings.NewReader(config), ContainerFilePath: configPath, FileMode: 0o644,
+		})
+	}
+	metricsPort := fmt.Sprintf("%d/tcp", normcontract.MetricsPort)
+	container, err := testcontainers.Run(ctx, vectorImage.id,
+		network.WithNetworkName(nil, bus.network),
 		testcontainers.WithEnv(map[string]string{
 			// Cùng biến Compose đặt cho service event-normalize.
-			"EDR_EVENT_NORMALIZE_KAFKA_BROKERS": sharedEventBus.internalAddr,
+			"EDR_EVENT_NORMALIZE_KAFKA_BROKERS": bus.internalAddr,
 		}),
-		testcontainers.WithCmd("--config", "/etc/edr/vector/event-normalize.yaml"),
+		testcontainers.WithFiles(files...),
+		testcontainers.WithCmd("--config", configPath),
+		// Compose không công bố cổng này; test ánh xạ để đọc số đo từ ngoài.
+		testcontainers.WithExposedPorts(metricsPort),
 		// Vector in dòng này khi mọi thành phần đã dựng xong và nguồn bắt
 		// đầu đọc.
 		testcontainers.WithWaitStrategy(wait.ForLog("Vector has started.").WithStartupTimeout(2*time.Minute)),
 	)
-	stop := func() { _ = testcontainers.TerminateContainer(container) }
 	if err != nil {
-		stop()
+		_ = testcontainers.TerminateContainer(container)
 		return nil, fmt.Errorf("chạy Event normalize: %w", err)
 	}
-	return stop, nil
+	endpoint, err := container.PortEndpoint(ctx, metricsPort, "http")
+	if err != nil {
+		_ = testcontainers.TerminateContainer(container)
+		return nil, fmt.Errorf("đọc cổng số đo của Event normalize: %w", err)
+	}
+	return &eventNormalizeInstance{container: container, metricsURL: endpoint + "/metrics"}, nil
 }
 
 // buildVectorImage chạy docker build target edr-vector của
