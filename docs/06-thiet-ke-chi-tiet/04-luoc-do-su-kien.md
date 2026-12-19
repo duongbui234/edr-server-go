@@ -21,6 +21,8 @@
 
 **Thay đổi 20/12/2026** Theo ticket 08 của Phase 2 (Event sink ghi kho ClickHouse, thử với Redpanda v26.3.1, Vector 0.54.0 và ClickHouse 26.3.77.6 thật); đề xuất của người viết, chưa chốt. (1) Thời hạn lưu theo luồng nằm trong bảng `event_retention` mà view ghi đọc ở mỗi khối INSERT, thay cho hằng 7 và 90 ngày trong view, để đặt lại và rút ngắn được khi thử; luồng thiếu thời hạn làm INSERT lỗi. (2) View ghi chạy bằng quyền tài khoản migration (`SQL SECURITY DEFINER`), nên Event sink chỉ cần INSERT trên `events_raw`. (3) DDL chạy lại được (`IF NOT EXISTS`) và có phiên bản trong `edr.schema_migrations`; migration của lab nằm ở `deploy/clickhouse/migrations/`. (4) Thêm `events.norm.dlq` cho bản ghi `events.norm` sai lược đồ đích, tập mã lỗi của Event sink và bộ đếm của nó. Dòng này giải quyết phần "migration" và "cấu hình Vector" của Event sink ở ba dòng thay đổi 19/12/2026. Sửa theo: mục 1, 3, 4, việc mở 1 và 9. Chưa sửa theo: tài khoản đọc của Event Search và công cụ đối soát, TLS (ticket 12); chi phí truy vấn khi loại trùng (R7); đích phát lại và cách xem `events.norm.dlq` trong công cụ DLQ (ticket 07 mới phát lại `events.raw.dlq`).
 
+**Thay đổi 20/12/2026** Theo quyết định chấp nhận có kiểm soát Vector #24543 (người dùng, 20/12/2026, ticket 21): thêm cảnh báo toạ độ từ bước xác nhận Kafka và thao tác lùi offset có kiểm toán. Sửa theo: mục 3, LLD 9.1 mục 4 và 04.3 mục 9.1. Chưa sửa theo: quyền và danh tính riêng của người vận hành (ticket 12), cảnh báo Prometheus (ticket 11).
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -205,6 +207,15 @@ Key là `agent_id`, như bản ghi Gateway ghi. Bản ghi phát lại mang thêm
 | `INVALID_SOURCE_KEY` | `edr.agent_id` không phải UUID chữ thường, `edr.queue_epoch` khác 32 ký tự hex chữ thường, `edr.stream` ngoài TELEMETRY/ALERT/SCAN, `edr.record_seq` không phải chuỗi thập phân chuẩn từ 1 tới MaxInt64, hoặc Kafka key khác `edr.agent_id`. |
 | `EVENT_ID_MISMATCH` | `edr.event_id` khác công thức ở mục 2 tính lại từ khoá nguồn. |
 | `INVALID_EVENT_FIELD` | Trường ứng với cột ở mục 4 thiếu, sai kiểu hoặc ngoài miền: `edr.group_id`, `time` và `edr.received_at` (miền `DateTime64(3)`), `class_uid`, `activity_id`, `status_id`, `severity_id`, `metadata.version`; `device.hostname`, `user.name`, `src_endpoint.ip` khi có mặt. |
+
+**Lùi offset khi đích từ chối hẳn (Q15/Q35).** **Đã chốt** (người dùng, 20/12/2026): giữ Vector và chấp nhận có kiểm soát #24543. Khi bản ghi sau giao thành công, mốc có thể đi qua bản ghi bị đích từ chối. Bản vá tại Kafka source báo toạ độ gốc trong log JSON; không đưa byte hay định danh nghiệp vụ của bản ghi vào log. Xem [LLD 9.1 mục 4](09-01-xu-ly-su-kien.md).
+
+1. Sửa quyền, lược đồ hoặc giới hạn đích; dừng tất cả instance của group. Giữ group dừng trong khi thao tác và không đổi mốc bằng công cụ khác. Giữ lại log cảnh báo và xác nhận môi trường Kafka trước khi thao tác.
+2. Lấy `topic:partition:offset` từ log rồi chạy `edr-dlq rewind --group GROUP --source topic:partition:offset --dry-run`. Chỉ cho phép `edr-event-normalize` với `agent.events.raw`, hoặc `edr-event-sink` với `events.norm`. Chạy thử không đổi offset và không ghi kiểm toán. Lệnh từ chối nếu group chưa rỗng, thiếu lịch sử offset, mốc không thực sự lùi hoặc không đọc được đúng offset đã chọn trong phần log còn giữ. Trường hợp chưa commit qua lỗi thì tiếp tục từ mốc hiện có sau khi sửa.
+3. Chạy lại cùng lệnh bỏ `--dry-run`, dùng database kiểm toán `edr_dlq`. Lệnh ghi người thực hiện, group/toạ độ và mã lần chạy trước khi đổi đúng một offset. Broker từ chối commit ngoài group nếu consumer vừa gia nhập. Bằng chứng kết thúc ghi kết quả; nếu mất phản hồi, tiến trình dừng hoặc thiếu bằng chứng kết thúc, đối chiếu mốc và mã lần chạy trong metadata Kafka trước khi thử lại. Offset không được lùi tự động.
+4. Khởi động lại group và kiểm ID logic qua mục 5. Một lượt lùi đọc cả bản ghi lỗi lẫn mọi bản ghi tới sau nó, nên có thể có bản sao vật lý. Việc này khác phát lại dữ liệu hiện có trong DLQ: lùi offset cần nguồn còn giữ bản ghi, không tạo bản ghi Kafka nguồn mới.
+
+Ticket 12 cần cấp quyền Describe/Read trên topic nguồn, quyền xem và commit offset đúng group cho lệnh `rewind`, cùng quyền DescribeConfigs và Read/Write đúng topic cho preflight của từng pipeline. Lab dùng danh tính `cli:<UID>` như lệnh `replay`.
 
 ## 4. DDL ClickHouse đề xuất cho lab
 
