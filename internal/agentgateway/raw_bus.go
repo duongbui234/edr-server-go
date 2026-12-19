@@ -78,7 +78,7 @@ func NewKafkaRawWriter(brokers []string) (*KafkaRawWriter, error) {
 }
 
 // WriteRawBatches hiện thực RawBatchWriter: mã hoá từng envelope, ghi lên
-// rawcontract.Topic với key agent_id và chờ broker xác nhận đủ.
+// topic của luồng với key agent_id và chờ broker xác nhận đủ.
 //
 // Tham số: như RawBatchWriter.WriteRawBatches.
 //
@@ -91,8 +91,12 @@ func (w *KafkaRawWriter) WriteRawBatches(ctx context.Context, envelopes []*rawv1
 		if err != nil {
 			return fmt.Errorf("mã hoá envelope: %w", err)
 		}
+		topic := rawcontract.Topic
+		if envelope.GetBatch().GetStream() == uplinkv1.Stream_STREAM_SCAN {
+			topic = rawcontract.ScanTopic
+		}
 		records = append(records, &kgo.Record{
-			Topic: rawcontract.Topic, // Topic tạo trước; lab tắt tự tạo topic.
+			Topic: topic, // Topic tạo trước; lab tắt tự tạo topic.
 			// Key agent_id (06.4 mục 1): mọi lô của một Agent vào cùng
 			// partition nên giữ thứ tự khi đọc lại.
 			Key:   []byte(envelope.GetAgentId()),

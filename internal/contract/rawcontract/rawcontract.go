@@ -14,6 +14,9 @@ import "time"
 // không phải một topic mới.
 const Topic = "agent.events.raw"
 
+// ScanTopic giữ lô SCAN, cùng thời hạn Retention với Topic (06.4 mục 1).
+const ScanTopic = "agent.scan"
+
 // Retention là thời hạn giữ bản ghi trên Topic trong lab (06.4 mục 1: 72
 // giờ). Đây là khoảng thời gian Event normalize còn đọc lại được để bắt kịp
 // sau sự cố, và công cụ đối soát khôi phục còn thấy bằng chứng gốc. Compose
