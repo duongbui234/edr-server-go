@@ -13,8 +13,8 @@ package normcontract
 import "time"
 
 // Topic là topic Event normalize ghi mỗi sự kiện hợp lệ thành một bản ghi
-// JSON OCSF v1.4.0, key agent_id (06.4 mục 1). Event sink (ticket 08) đọc
-// topic này để ghi ClickHouse. Topic được tạo trước khi Event normalize chạy
+// JSON OCSF v1.4.0, key agent_id (06.4 mục 1). Event sink đọc topic này
+// bằng consumer group sinkcontract.ConsumerGroup để ghi ClickHouse. Topic được tạo trước khi Event normalize chạy
 // (lab tắt tự tạo topic).
 const Topic = "events.norm"
 

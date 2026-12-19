@@ -17,6 +17,8 @@
 
 **Thay đổi 20/12/2026** Theo ticket 06 của Phase 2 (Event normalize ghi DLQ, thử với Redpanda v26.3.1 và Vector 0.54.0 thật) và quyết định của người dùng cùng ngày. (1) **Đã chốt** (người dùng, 20/12/2026): bản ghi DLQ giữ nguyên byte envelope `RawUplinkBatch` kèm index gốc, không giữ byte phần tử riêng; công cụ DLQ cắt byte phần tử. (2) Đề xuất của người viết, chưa chốt: định dạng bản ghi DLQ (giá trị là byte gốc, thông tin lỗi trong header Kafka), giới hạn 2 MiB của `events.raw.dlq`, bộ đếm theo mã lỗi. (3) Việc mở 9 ghi phần lab đã chạy. Dòng này giải quyết phần "Chưa sửa theo: mục 3 'Lỗi dữ liệu và phát lại'" của dòng thay đổi 20/12/2026 trước. Sửa theo: mục 3, việc mở 9. Chưa sửa theo: `agent.scan.dlq` (ticket 18), công cụ DLQ (ticket 07), quyền theo danh tính trên bus (ticket 12).
 
+**Thay đổi 20/12/2026** Theo ticket 08 của Phase 2 (Event sink ghi kho ClickHouse, thử với Redpanda v26.3.1, Vector 0.54.0 và ClickHouse 26.3.77.6 thật); đề xuất của người viết, chưa chốt. (1) Thời hạn lưu theo luồng nằm trong bảng `event_retention` mà view ghi đọc ở mỗi khối INSERT, thay cho hằng 7 và 90 ngày trong view, để đặt lại và rút ngắn được khi thử; luồng thiếu thời hạn làm INSERT lỗi. (2) View ghi chạy bằng quyền tài khoản migration (`SQL SECURITY DEFINER`), nên Event sink chỉ cần INSERT trên `events_raw`. (3) DDL chạy lại được (`IF NOT EXISTS`) và có phiên bản trong `edr.schema_migrations`; migration của lab nằm ở `deploy/clickhouse/migrations/`. (4) Thêm `events.norm.dlq` cho bản ghi `events.norm` sai lược đồ đích, tập mã lỗi của Event sink và bộ đếm của nó. Dòng này giải quyết phần "migration" và "cấu hình Vector" của Event sink ở ba dòng thay đổi 19/12/2026. Sửa theo: mục 1, 3, 4, việc mở 1 và 9. Chưa sửa theo: tài khoản đọc của Event Search và công cụ đối soát, TLS (ticket 12); chi phí truy vấn khi loại trùng (R7); đích phát lại và cách xem `events.norm.dlq` trong công cụ DLQ (ticket 07 mới phát lại `events.raw.dlq`).
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -40,6 +42,7 @@ Redpanda dùng TLS và danh tính riêng. Chỉ cấp quyền trên topic và co
 | `agent.events.raw`, `agent.scan` | Agent Gateway | Event normalize; công cụ đối soát khôi phục | 72 giờ |
 | `events.norm` | Event normalize | Event sink | 72 giờ |
 | `events.raw.dlq`, `agent.scan.dlq` | Event normalize | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
+| `events.norm.dlq` | Event sink | Công cụ vận hành có quyền | 7 ngày |
 | `agent.status` | Agent Gateway | Agent Management | Giữ cấu hình hiện hành |
 | `agent.downlink` | Agent Management | Từng Agent Gateway | Giữ cấu hình hiện hành |
 | `alert` | Agent Management, Identity & Access | Consumer nghiệp vụ từ Phase 3 | Giữ cấu hình hiện hành |
@@ -182,12 +185,36 @@ Mỗi bản ghi đi DLQ tăng bộ đếm `edr_event_normalize_dlq_records_total
 
 **Kafka key của DLQ.** Đề xuất của người viết, chưa chốt (việc mở 9). Nếu đọc và xác thực được định danh trong envelope, dùng `agent_id`. Khi envelope hỏng hoặc không xác định được Agent, dùng UTF-8 của `<topic>:<partition>:<offset>` với hai số thập phân gốc, ví dụ `agent.events.raw:2:101`. Lấy toạ độ từ Kafka source trước transform. Giữ nguyên byte lỗi, không lấy key thay cho danh tính khi phát lại. Nếu thiếu toạ độ bắt buộc, dừng partition và giữ offset để sửa cấu hình. Lab (ticket 06) dừng partition bằng một sink không bao giờ giao được, xem [LLD 9.1 mục 3.1](09-01-xu-ly-su-kien.md).
 
+**Kiểm tra của Event sink (ticket 08).** Đề xuất của người viết, chưa chốt. Remap `checked_events` kiểm lại từng bản ghi `events.norm` trước khi ghi kho, vì một bản ghi sai làm ClickHouse từ chối cả khối INSERT. Bản sai vào `events.norm.dlq` cùng định dạng với `events.raw.dlq` ở trên: giá trị là nguyên byte bản ghi `events.norm`, header chung, key `agent_id` khi khoá nguồn đã kiểm được và toạ độ nguồn khi chưa. Header `edr-agent-id` có khi khoá nguồn đúng; `edr-event-id` có khi ID khớp công thức. Không có các header dựng lại nhóm, giờ nhận vì byte JSON đọc được trực tiếp. Tập mã khai báo cùng ở `internal/contract/sinkcontract`; bộ đếm `edr_event_sink_dlq_records_total` có hai nhãn như bộ đếm của Event normalize. Mỗi bản ghi mang mã đầu tiên khớp theo thứ tự trong bảng.
+
+| Mã | Khi nào |
+| --- | --- |
+| `INVALID_EVENT_JSON` | Giá trị không phải đối tượng JSON. |
+| `INVALID_SOURCE_KEY` | `edr.agent_id` không phải UUID chữ thường, `edr.queue_epoch` khác 32 ký tự hex chữ thường, `edr.stream` ngoài TELEMETRY/ALERT/SCAN, `edr.record_seq` không phải chuỗi thập phân chuẩn từ 1 tới MaxInt64, hoặc Kafka key khác `edr.agent_id`. |
+| `EVENT_ID_MISMATCH` | `edr.event_id` khác công thức ở mục 2 tính lại từ khoá nguồn. |
+| `INVALID_EVENT_FIELD` | Trường ứng với cột ở mục 4 thiếu, sai kiểu hoặc ngoài miền: `edr.group_id`, `time` và `edr.received_at` (miền `DateTime64(3)`), `class_uid`, `activity_id`, `status_id`, `severity_id`, `metadata.version`; `device.hostname`, `user.name`, `src_endpoint.ip` khi có mặt. |
+
 ## 4. DDL ClickHouse đề xuất cho lab
 
 Mẫu dưới đây dùng `events_raw` làm bảng nhận INSERT và materialized view ghi sang `events`. Bảng `events_raw` dùng Null engine theo ý định HLD là không giữ lịch sử. TTL lab tính từ `received_at` đầu tiên. Luồng TELEMETRY giữ 7 ngày, ALERT và ba loại SCAN ở 2B giữ 90 ngày. Giá trị mẫu thay được khi triển khai. HLD mục 12.2 nêu các thời hạn đề xuất và cần chốt theo loại dữ liệu/gói sản phẩm. Nhãn IoC ở mẫu còn rỗng vì dictionary thuộc 06.17.
 
+Lab chạy đúng DDL này qua migration có phiên bản `deploy/clickhouse/migrations/00001_kho_su_kien.sql` (ticket 08), bằng tài khoản migration, trong database `edr`. Đề xuất của người viết, chưa chốt: thời hạn theo luồng nằm trong bảng `event_retention` mà view đọc ở mỗi khối INSERT, script migration đặt lại theo cấu hình triển khai. Đổi thời hạn chỉ áp cho dòng ghi sau đó; phát lại không dời hạn của dòng cũ. Luồng thiếu thời hạn làm cả INSERT lỗi để Event sink dừng và thử lại, thay vì ghi dòng hết hạn ngay. View chạy bằng quyền của tài khoản tạo nó (`SQL SECURITY DEFINER`), nên Event sink chỉ cần INSERT trên `events_raw`; không ghi rõ thì ClickHouse 26.3 chạy view bằng quyền của người INSERT. Mọi câu chạy lại được vì ClickHouse không có giao dịch cho DDL.
+
 ```sql
-CREATE TABLE events_raw (
+CREATE TABLE IF NOT EXISTS event_retention (
+  stream Enum8('TELEMETRY' = 1, 'ALERT' = 2, 'SCAN' = 3),
+  retention_seconds UInt32 -- Số giây giữ dòng tính từ received_at; 0 là lỗi cấu hình.
+) ENGINE = MergeTree
+ORDER BY stream;
+
+-- Chỉ điền luồng chưa có, để chạy lại không ghi đè thời hạn đã đặt.
+INSERT INTO event_retention
+SELECT stream, retention_seconds
+FROM values('stream String, retention_seconds UInt32',
+  ('TELEMETRY', 604800), ('ALERT', 7776000), ('SCAN', 7776000))
+WHERE stream NOT IN (SELECT toString(stream) FROM event_retention);
+
+CREATE TABLE IF NOT EXISTS events_raw (
   event_id FixedString(64),
   agent_id UUID,
   group_id UUID,
@@ -207,36 +234,42 @@ CREATE TABLE events_raw (
   raw String
 ) ENGINE = Null;
 
-CREATE TABLE events AS events_raw
+CREATE TABLE IF NOT EXISTS events AS events_raw
 ENGINE = MergeTree
 PARTITION BY toDate(received_at)
 ORDER BY (group_id, time, agent_id, event_id);
 
 ALTER TABLE events
-  ADD COLUMN ingest_time DateTime64(3, 'UTC'),
-  ADD COLUMN ingest_attempt_id UUID,
-  ADD COLUMN expires_at DateTime64(3, 'UTC'),
-  ADD COLUMN ioc_ids Array(String);
+  ADD COLUMN IF NOT EXISTS ingest_time DateTime64(3, 'UTC'),
+  ADD COLUMN IF NOT EXISTS ingest_attempt_id UUID,
+  ADD COLUMN IF NOT EXISTS expires_at DateTime64(3, 'UTC'),
+  ADD COLUMN IF NOT EXISTS ioc_ids Array(String);
 
 -- Làm tròn lên giây để TTL vật lý không xoá sớm phần mili giây cuối.
 ALTER TABLE events MODIFY TTL toDateTime(expires_at + INTERVAL 999 MILLISECOND) DELETE;
 
-CREATE MATERIALIZED VIEW events_raw_to_events TO events AS
-SELECT
-  event_id, agent_id, group_id, hostname, stream, time, received_at, -- Giữ nguyên bối cảnh lần nhận đầu.
-  queue_epoch, record_seq, -- Giữ khoá nguồn để chặn cả bản sao khác nhóm.
-  class_uid, activity_id, status_id, severity_id, ocsf_version,
-  user_name, src_ip, raw,
+CREATE MATERIALIZED VIEW IF NOT EXISTS events_raw_to_events TO events
+DEFINER = CURRENT_USER SQL SECURITY DEFINER
+AS SELECT
+  r.event_id AS event_id, r.agent_id AS agent_id, r.group_id AS group_id,
+  r.hostname AS hostname, r.stream AS stream, r.time AS time,
+  r.received_at AS received_at, -- Giữ nguyên bối cảnh lần nhận đầu.
+  r.queue_epoch AS queue_epoch, r.record_seq AS record_seq, -- Giữ khoá nguồn để chặn cả bản sao khác nhóm.
+  r.class_uid AS class_uid, r.activity_id AS activity_id, r.status_id AS status_id,
+  r.severity_id AS severity_id, r.ocsf_version AS ocsf_version,
+  r.user_name AS user_name, r.src_ip AS src_ip, r.raw AS raw,
   now64(3, 'UTC') AS ingest_time,
   generateUUIDv4() AS ingest_attempt_id,
   -- Ghi lại cùng ID vẫn dùng giờ nhận đầu tiên, kể cả khi qua nửa đêm.
-  if(stream = 'TELEMETRY', received_at + INTERVAL 7 DAY,
-     received_at + INTERVAL 90 DAY) AS expires_at,
+  r.received_at + toIntervalSecond(
+    p.retention_seconds + throwIf(p.retention_seconds = 0, 'event_retention chưa có thời hạn cho luồng của dòng')
+  ) AS expires_at,
   CAST([], 'Array(String)') AS ioc_ids
-FROM events_raw;
+FROM events_raw AS r
+LEFT ANY JOIN event_retention AS p ON p.stream = r.stream;
 ```
 
-`event_id` là trường định danh trong DDL mẫu, tương ứng vai trò `_id` ở 04.3 mục 9.1. M1 bổ sung cột trích riêng khi có fixture cho tiến trình, tệp, mạng và các lớp khác. Kiểm IPv4/IPv6 đầu vào và chuyển IPv4 sang dạng IPv4-mapped IPv6 cho cột tìm kiếm, đồng thời giữ giá trị chuẩn hoá phù hợp trong `raw`. Dùng tài khoản migrate riêng. Event sink chỉ có quyền ghi bảng đầu vào. Event Search và Detection engine dùng quyền theo công việc, trong đó tài khoản chạy luật SQL chỉ đọc theo 04.3. Công cụ đối soát khôi phục dùng tài khoản chỉ đọc riêng trên `events_raw` và `events`, không qua giới hạn nhóm của Event Search, để liệt kê epoch, số lớn nhất còn trong kho và mọi bản sao cần đối chiếu.
+`event_id` là trường định danh trong DDL mẫu, tương ứng vai trò `_id` ở 04.3 mục 9.1. M1 bổ sung cột trích riêng khi có fixture cho tiến trình, tệp, mạng và các lớp khác. Kiểm IPv4/IPv6 đầu vào và chuyển IPv4 sang dạng IPv4-mapped IPv6 cho cột tìm kiếm, đồng thời giữ giá trị chuẩn hoá phù hợp trong `raw`. Dùng tài khoản migrate riêng. Event sink chỉ có quyền ghi bảng đầu vào (lab: `edr_migration` và `edr_event_sink` khai báo trong `deploy/clickhouse/users.d/edr-users.xml`; profile của Event sink tắt `async_insert` và từ chối trường lạ). Event Search và Detection engine dùng quyền theo công việc, trong đó tài khoản chạy luật SQL chỉ đọc theo 04.3. Công cụ đối soát khôi phục dùng tài khoản chỉ đọc riêng trên `events_raw` và `events`, không qua giới hạn nhóm của Event Search, để liệt kê epoch, số lớn nhất còn trong kho và mọi bản sao cần đối chiếu.
 
 ## 5. Xử lý bản sao và hợp đồng đọc
 
@@ -277,7 +310,7 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Thời hạn lưu theo loại dữ liệu và gói.** View ghi đặt cứng `received_at + 7 DAY` cho mọi dòng. 04.3 mục 12.2 đề xuất telemetry 7 ngày (gói EPP) hoặc 30–90 ngày (gói EDR), kết quả quét 90 ngày; lịch sử quét nằm chung bảng `events` (9.4). Giữ như mẫu thì lịch sử quét mất sau 7 ngày. Đề xuất: tính `expires_at` theo class, luồng và gói. Chia partition theo (nhóm thời hạn, ngày) để ClickHouse xoá cả partition (`ttl_only_drop_parts`), thay vì viết lại part để xoá từng dòng. Thời hạn đặt được theo `TS-MGT-01`. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) cho lab (Q16, Q27, Q36, Q51) theo luồng ở mục 4. Còn đo R6/R7, cách chia partition và TTL sản phẩm theo gói. | [04.3, mục 9.4, 12.2 và 13](../03-kien-truc-backend-ban-01-04.html) | Dev backend, Techlead | Trước khi bổ sung schema SCAN |
+| 1 | **Thời hạn lưu theo loại dữ liệu và gói.** View ghi đặt cứng `received_at + 7 DAY` cho mọi dòng. 04.3 mục 12.2 đề xuất telemetry 7 ngày (gói EPP) hoặc 30–90 ngày (gói EDR), kết quả quét 90 ngày; lịch sử quét nằm chung bảng `events` (9.4). Giữ như mẫu thì lịch sử quét mất sau 7 ngày. Đề xuất: tính `expires_at` theo class, luồng và gói. Chia partition theo (nhóm thời hạn, ngày) để ClickHouse xoá cả partition (`ttl_only_drop_parts`), thay vì viết lại part để xoá từng dòng. Thời hạn đặt được theo `TS-MGT-01`. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) cho lab (Q16, Q27, Q36, Q51) theo luồng ở mục 4. Còn đo R6/R7, cách chia partition và TTL sản phẩm theo gói. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 08):** thời hạn theo luồng nằm trong bảng `event_retention`, đặt lại được qua cấu hình triển khai (mục 4); lab chạy mặc định 7 và 90 ngày. | [04.3, mục 9.4, 12.2 và 13](../03-kien-truc-backend-ban-01-04.html) | Dev backend, Techlead | Trước khi bổ sung schema SCAN |
 | 2 | **Dòng kết quả khớp luật trong `events`.** Detection engine ghi kết quả khớp vào `events` (04.3 mục 9.10 bước 12, mục 12.2). Schema mẫu chưa có chỗ cho loại dòng này. Cần: trường phân biệt nguồn (telemetry, cảnh báo tại máy, kết quả khớp); `event_id` ổn định cho dòng kết quả khớp, ví dụ hash của luật, phiên bản luật và `event_id` nguồn; loại các dòng này khỏi view luật, vì "luật trên kết quả khớp" là việc để sau; cấp quyền ghi cho Detection engine (mục 4 đang ghi chỉ Event sink ghi bảng đầu vào). | [04.3, mục 9.10 và 12.2](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước khi viết 06.16 |
 | 3 | **Tên máy trong sự kiện.** 04.3 mục 9.9 có cột "tên máy"; mục 9.12 cho tìm cảnh báo theo tên máy. `RawUplinkBatch` chỉ có `agent_id` và `group_id`, nên Event normalize không điền được cột này. Đề xuất: Gateway chụp hostname từ kết quả `OpenSession` vào envelope, cùng cách đã làm với nhóm. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q41) lấy từ hồ sơ khi Agent Management giữ chỗ lần đầu, đưa vào envelope và kho. | [04.3, mục 9.9 và 9.12](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước khi viết mã 2.2 |
 | 4 | **`ingest_time` không phải lúc dòng đọc được.** `now64()` tính khi view chạy, còn dòng chỉ đọc được khi lần INSERT xong. Luật theo lịch đọc tới "hiện tại trừ vài giây" (04.3 mục 9.10 bước 8). Lần ghi chậm hơn khoảng lùi đó thì dòng hiện ra sau mốc và bị bỏ sót, không có lỗi nào báo. Ghi cho 06.16: khoảng lùi gắn với thời gian INSERT lớn nhất đo được, có metric và cảnh báo khi vượt. | [04.3, mục 9.10](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Khi viết 06.16 |
@@ -285,6 +318,6 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 | 6 | **Định danh phụ thuộc 06.1.** Công thức `event_id` ở mục 2 dùng số thứ tự theo lô và chưa có `stream_epoch`. Cập nhật theo kết quả của 06.1 việc mở 2 và 3. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `RawUplinkBatch.queue_epoch`, công thức và fixture ở mục 2, ca kiểm thử ở mục 6. Còn chờ 06.1 việc mở 2, 3 được chốt; nếu chốt khác thì sửa lại mục 2. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q2, Q4, Q10) dùng Agent, epoch, luồng và số bản ghi trước khi lọc. | [06.1, việc còn mở](01-giao-tiep-agent-server.md) | Dev backend | Sau khi chốt 06.1 việc mở 2, 3 |
 | 7 | **Mã 06.4 đã được dẫn với nội dung khác.** 04.2 coi 06.4 là schema telemetry phía agent: agent "chuẩn hoá theo schema 06.4"; cách bật audit policy của Windows và giới hạn kích thước khi tính hash "chốt ở 06.4" (04.2 mục 8.1, 11). Tài liệu này là schema kho phía backend. Hỏi Techlead nên đặt mã gì, hoặc tách phần dùng chung với agent. | [04.2, mục 8.1 và 11](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead | Trước khi review bản nháp |
 | 8 | **Trường kiểu đăng nhập.** OCSF có sẵn `logon_type` và `logon_type_id` trong class Authentication. Kiểm ở v1.4.0 rồi dùng trường chuẩn thay cho `edr.logon_type`. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) ưu tiên trường chuẩn (Q43). Đã đối chiếu Authentication v1.4.0 và từ điển cho kiểu 3 ở mục 3. | [OCSF v1.4.0, Authentication](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/iam/authentication.json) | Dev backend | Trước khi chốt fixture KT-05 |
-| 9 | **Cấu hình topic.** Mục 1 mới ghi key của từng topic. Thêm bảng: số partition, thời hạn lưu theo thời gian và dung lượng, ACL theo service, tên DLQ. Dung lượng phải giữ đủ backlog khi ClickHouse dừng, theo số đo R6, R7 ([LLD 9.1, mục 4](09-01-xu-ly-su-kien.md)). **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q23–Q24, Q44–Q45) quyền và thời hạn lab ở mục 1. **Đã đưa vào bản nháp, chưa chốt** tên DLQ, Kafka key DLQ (mục 3) và quyền đọc của công cụ đối soát khôi phục. Còn đo dung lượng, số partition và duyệt cơ chế xác thực. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 06):** lab chạy `events.raw.dlq` giữ 7 ngày, nhận bản ghi tới 2 MiB, key và header theo mục 3; tên và key vẫn chờ chốt. | [04.3, mục 12.1](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước khi viết mã 2.1 |
+| 9 | **Cấu hình topic.** Mục 1 mới ghi key của từng topic. Thêm bảng: số partition, thời hạn lưu theo thời gian và dung lượng, ACL theo service, tên DLQ. Dung lượng phải giữ đủ backlog khi ClickHouse dừng, theo số đo R6, R7 ([LLD 9.1, mục 4](09-01-xu-ly-su-kien.md)). **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q23–Q24, Q44–Q45) quyền và thời hạn lab ở mục 1. **Đã đưa vào bản nháp, chưa chốt** tên DLQ, Kafka key DLQ (mục 3) và quyền đọc của công cụ đối soát khôi phục. Còn đo dung lượng, số partition và duyệt cơ chế xác thực. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 06):** lab chạy `events.raw.dlq` giữ 7 ngày, nhận bản ghi tới 2 MiB, key và header theo mục 3; tên và key vẫn chờ chốt. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 08):** `events.norm.dlq` của Event sink cùng thời hạn, giới hạn và định dạng (mục 1, 3). | [04.3, mục 12.1](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước khi viết mã 2.1 |
 | 10 | **Ánh xạ ngoài Authentication.** **Đã đưa vào bản nháp, chưa chốt** các ánh xạ 2B ở mục 3, gồm tài khoản chạy tác vụ 4698. Kiểm từng fixture theo schema v1.4.0 trước khi bật. | Mục 3 và 6 | Techlead, dev backend | Trước việc 2.4 |
 | 11 | **Các đường đọc ngoài Event Search.** Hợp đồng đọc ở mục 5 mới áp cho đường đọc đồng bộ của Event Search. Detection engine, tác vụ xuất dữ liệu và kết quả truy vấn lưu tạm 24 giờ ở Phase 3 cũng phải loại phạm vi chặn và dòng hết hạn, chọn lần ghi đầu trên mọi nhóm trước khi lọc nhóm. Kết quả đã lưu tạm phải bị loại khi phạm vi chặn mở rộng. | Mục 5 · [04.3, mục 9.9–9.10](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước việc 3.1 và 3.3 |

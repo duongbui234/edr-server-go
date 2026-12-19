@@ -152,7 +152,7 @@ COPY proto ./proto
 RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto \
       --as-file-descriptor-set --exclude-source-info -o /out/uplink.desc
 
-# ---- Image Vector của chặng sự kiện (Event normalize; Event sink từ ticket 08). ----
+# ---- Image Vector của chặng sự kiện (Event normalize và Event sink). ----
 # Ghim tag và digest như các tầng khác; cùng phiên bản 0.54.0 mà LLD 9.1 đã
 # kiểm (retry mặc định, parse_proto).
 FROM timberio/vector:0.54.0-debian@sha256:099732c890b095d5222f59bdc82a0579ae3d48b9e2407f3680586dd8d2f75f64 AS edr-vector
