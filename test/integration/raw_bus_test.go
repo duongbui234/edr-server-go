@@ -208,3 +208,37 @@ func moveMachine(t *testing.T, l *lab, id agentsim.Identity, st *agentsim.State,
 	require.NoError(t, err)
 	return oldGroup, newGroup.String()
 }
+
+// Chỉ một phần lên bus (06.1 "Trình tự ghi lô" bước 3 và 5; kế hoạch Q10):
+// sau ví dụ 42–44, broker xác nhận envelope 44 nhưng hết hạn chờ với 45–50.
+// Agent nhận RETRY_LATER, mốc vẫn là 43 (gửi lại 42–43 nhận Ack 43). Lần gửi
+// lại 44–50 tạo bản sao của 44 cùng khoảng số, epoch, nhóm, tên Máy, giờ nhận
+// và byte, nên cùng ID sự kiện; 45–50 chỉ có một bản.
+func TestPartialBusWriteKeepsCursorAndResendDuplicatesWrittenPart(t *testing.T) {
+	t.Parallel()
+	writer := &controlledWriter{}
+	l := startLabWith(t, labOptions{rawWriter: writer.wrap})
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	session := openSession(t, l, id, st)
+	items := telemetryItems(t, 1, 50)
+	span := func(first, last int64) [][]byte { return items[first-1 : last] }
+	requireAck(t, sendBatch(t, session, 1, span(1, 41)), 41)
+	writer.once(failBeforeBroker)
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, sendBatch(t, session, 42, span(42, 44)).GetReject().GetCode())
+	requireAck(t, sendBatch(t, session, 42, span(42, 43)), 43)
+	oldGroup, newGroup := moveMachine(t, l, id, st, "KT-06")
+
+	writer.once(writeFirstThenFail)
+	reject := sendBatch(t, session, 44, span(44, 50)).GetReject()
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, reject.GetCode(), "chỉ một phần lên bus thì chưa Ack")
+	require.Positive(t, reject.GetRetryAfterMs())
+	requireAck(t, sendBatch(t, session, 42, span(42, 43)), 43)
+	requireAck(t, sendBatch(t, session, 44, span(44, 50)), 50)
+
+	envelopes := rawEnvelopes(t, id.AgentID)
+	require.Len(t, envelopes, 5)
+	epoch := queueEpochOf(t, st)
+	requireEnvelope(t, envelopes[2], id.AgentID, oldGroup, "KT-05", epoch, 44, span(44, 44))
+	require.True(t, proto.Equal(envelopes[2], envelopes[3]), "bản sao của 44 phải giống hệt bản đầu: %v, %v", envelopes[2], envelopes[3])
+	requireEnvelope(t, envelopes[4], id.AgentID, newGroup, "KT-06", epoch, 45, span(45, 50))
+}

@@ -267,3 +267,13 @@ func (w *controlledWriter) WriteRawBatches(ctx context.Context, envelopes []*raw
 func failBeforeBroker(context.Context, []*rawv1.RawUplinkBatch, agentgateway.RawBatchWriter) error {
 	return errBrokerUnavailable
 }
+
+// writeFirstThenFail là kế hoạch chỉ phần đầu lên bus: broker xác nhận
+// envelope đầu, rồi hết hạn chờ với phần còn lại (06.1 bước 3, "chỉ một
+// phần thành công").
+func writeFirstThenFail(ctx context.Context, envelopes []*rawv1.RawUplinkBatch, real agentgateway.RawBatchWriter) error {
+	if err := real.WriteRawBatches(ctx, envelopes[:1]); err != nil {
+		return err
+	}
+	return errBrokerUnavailable
+}
