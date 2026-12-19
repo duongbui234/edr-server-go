@@ -359,7 +359,7 @@ Sau `Ack` 44, Agent được xoá các bản ghi đến 44 trên luồng đó. N
 
 #### 2.1 · Ai được phép dời mốc nhận?
 
-[Phiên ở Gateway](../internal/agentgateway/session.go) hiện gọi [`cursorStore.open` và `advance`](../internal/agentgateway/cursor.go) trong database của Gateway. [`OpenSession`](../internal/agentmanagement/session.go) lại thay phiên trong database của Agent Management. Nếu Gateway A kiểm phiên xong, Gateway B thay phiên rồi A mới ghi mốc, A vẫn có thể xác nhận dữ liệu của phiên cũ. Thêm một lần gọi `CheckSessions` trước khi ghi vẫn để hở khoảng này.
+Ở Phase 1, [phiên ở Gateway](../internal/agentgateway/session.go) gọi `cursorStore.open` và `advance` trong database của Gateway. [`OpenSession`](../internal/agentmanagement/session.go) lại thay phiên trong database của Agent Management. Nếu Gateway A kiểm phiên xong, Gateway B thay phiên rồi A mới ghi mốc, A vẫn có thể xác nhận dữ liệu của phiên cũ. Thêm một lần gọi `CheckSessions` trước khi ghi vẫn để hở khoảng này.
 
 **Định danh khi gửi lại (Q2).** Agent đánh số từng bản ghi nguồn. Bộ `(agent_id, queue_epoch, stream, record_seq)` xác định một bản ghi. Agent được đổi cách ghép lô khi gửi lại nhưng phải giữ nguyên số và nội dung từng bản ghi đến khi được xác nhận.
 

@@ -2,7 +2,7 @@
 
 Status: accepted (người dùng, 19/12/2026, vòng 1 Phase 2, Q3; bổ sung Q10–Q11, Q14, Q41, Q49 và review lần 2 bộ LLD Phase 2)
 
-Ở Phase 1, [Agent Gateway lưu mốc nhận](../../internal/agentgateway/cursor.go) còn [Agent Management quản lý phiên](../../internal/agentmanagement/session.go). Nếu Gateway A vừa kiểm tra phiên thì Gateway B mở phiên thay thế, A vẫn có thể dời mốc trong database của mình. Kiểm tra lại qua RPC ngay trước khi ghi vẫn để hở khoảng thời gian giữa hai thao tác.
+Ở Phase 1, Agent Gateway lưu mốc nhận còn [Agent Management quản lý phiên](../../internal/agentmanagement/session.go). Nếu Gateway A vừa kiểm tra phiên thì Gateway B mở phiên thay thế, A vẫn có thể dời mốc trong database của mình. Kiểm tra lại qua RPC ngay trước khi ghi vẫn để hở khoảng thời gian giữa hai thao tác.
 
 Từ [việc 2.1](../04-ke-hoach-trien-khai-backend-va-console.md), Agent Management sở hữu mốc nhận và phần đang giữ chỗ. Mỗi lần giữ chỗ hoặc dời mốc đều kiểm phiên hiện hành trong cùng giao dịch PostgreSQL. Agent Gateway ghi lô vào Redpanda giữa hai giao dịch. Với dữ liệu mới, Gateway chỉ trả `Ack` sau khi broker xác nhận ghi và Agent Management lưu xong mốc.
 
