@@ -81,7 +81,7 @@ build:
 
 # Mỗi binary một image; tên image = tên binary
 # = target trong Dockerfile.
-SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-agent-sim
+SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-agent-sim edr-dlq
 
 # Image Vector của Event normalize: không có binary Go, build từ cùng
 # Dockerfile (descriptor sinh từ proto/, "vector test" chạy lúc build).
@@ -108,9 +108,13 @@ lab-upgrade:
 	scripts/lab-upgrade.sh
 	scripts/lab-upgrade-phase1.sh
 
+# --profile tools: gỡ cả container của công cụ chạy theo yêu cầu. "run dlq"
+# để lại container đã thoát của job dlq-migrate; không gỡ thì nó còn trỏ vào
+# mạng vừa bị xoá.
 lab-down:
-	$(COMPOSE) down
+	$(COMPOSE) --profile tools down
 
 # Xoá cả volume: mất toàn bộ dữ liệu lab, script khởi tạo PostgreSQL chạy lại lần sau.
+# --profile tools để xoá cả volume chỉ công cụ dùng (agent-sim-data).
 lab-clean:
-	$(COMPOSE) down -v
+	$(COMPOSE) --profile tools down -v

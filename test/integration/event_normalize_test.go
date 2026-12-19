@@ -560,6 +560,21 @@ func startEventNormalize(ctx context.Context, bus eventBus) (*eventNormalizeInst
 //
 // Trả như startEventNormalize.
 func startEventNormalizeWithConfig(ctx context.Context, bus eventBus, config string) (*eventNormalizeInstance, error) {
+	return startEventNormalizeWithFiles(ctx, bus, config)
+}
+
+// startEventNormalizeWithFiles là startEventNormalizeWithConfig kèm tệp đặt
+// thêm vào container trước khi chạy, để test thay cả chương trình VRL (ví dụ
+// ticket 07 dựng một ánh xạ lỗi rồi sửa lại).
+//
+// Tham số:
+//   - ctx, bus, config: như startEventNormalizeWithConfig; config phải trỏ
+//     tới tệp trong extra khi thay chương trình VRL.
+//   - extra:            tệp chép vào container, đặt ngoài /etc/edr/vector để
+//     không đè tệp của image.
+//
+// Trả như startEventNormalize.
+func startEventNormalizeWithFiles(ctx context.Context, bus eventBus, config string, extra ...testcontainers.ContainerFile) (*eventNormalizeInstance, error) {
 	vectorImage.once.Do(func() {
 		vectorImage.id, vectorImage.err = buildVectorImage(ctx)
 	})
@@ -567,7 +582,7 @@ func startEventNormalizeWithConfig(ctx context.Context, bus eventBus, config str
 		return nil, vectorImage.err
 	}
 	configPath := "/etc/edr/vector/event-normalize.yaml"
-	var files []testcontainers.ContainerFile
+	files := extra
 	if config != "" {
 		// Đặt ngoài /etc/edr/vector để không đè tệp của image.
 		configPath = "/tmp/event-normalize-test.yaml"

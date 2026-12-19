@@ -19,3 +19,19 @@ const Topic = "agent.events.raw"
 // sau sự cố, và công cụ đối soát khôi phục còn thấy bằng chứng gốc. Compose
 // đặt cùng giá trị bằng retention.ms = 259200000 (redpanda-config).
 const Retention = 72 * time.Hour
+
+// Header Kafka công cụ DLQ (ticket 07) gắn vào bản ghi phát lại lên Topic
+// (06.4 mục 3, đề xuất chưa chốt). Bản ghi Gateway ghi không có header nào;
+// Event normalize bỏ qua header, nên bản ghi phát lại được chuẩn hoá như bản
+// gốc. Hai header chỉ để đối chiếu: bản ghi nguồn nào là bản phát lại, từ bản
+// ghi DLQ nào, trong lần phát lại nào (cột request_id của kiểm toán edr-dlq).
+// Giá trị là chuỗi UTF-8.
+const (
+	// HeaderReplayOf là toạ độ "<topic>:<partition>:<offset>" của bản ghi DLQ
+	// được phát lại. Khi bản ghi phát lại lại lỗi, bản ghi DLQ mới trỏ về bản
+	// ghi nguồn này, nên người vận hành lần ngược được về bản ghi DLQ ban đầu.
+	HeaderReplayOf = "edr-replay-of"
+	// HeaderReplayRequestID là UUID của lần chạy lệnh phát lại, trùng
+	// request_id của các dòng kiểm toán cùng lần.
+	HeaderReplayRequestID = "edr-replay-request-id"
+)

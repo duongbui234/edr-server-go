@@ -101,6 +101,21 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        dlq:
+          # Công cụ vận hành DLQ của khối Xử lý log (04.3 mục 11.4 "Topic
+          # lỗi"), không phải container chạy nền nhưng cùng luật: chỉ biết
+          # Event normalize qua hợp đồng DLQ (normcontract) và envelope
+          # (rawcontract), có database kiểm toán riêng (ADR 0002).
+          files: ["**/internal/dlq/**", "**/cmd/edr-dlq/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: công cụ DLQ chỉ dùng hợp đồng và nền tảng chung, không import code của container khác (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/dlq
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
 
     gosec:
       excludes:
