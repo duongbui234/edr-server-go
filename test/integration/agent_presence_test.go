@@ -97,6 +97,11 @@ func TestAgentPresence(t *testing.T) {
 	require.Nil(t, waiting.GetMachine().GetLastSeenAt())
 	require.Nil(t, waiting.GetSessionOpenedAt())
 	require.Empty(t, itemsFor("online"))
+	// Một hàng đợi cũ của Agent, nghỉ khi A mở phiên bằng hàng đợi của tệp
+	// trạng thái; phiên C dưới đây mang lại hàng đợi này.
+	retiredEpoch := newQueueEpoch()
+	_, err = l.asGateway(t, "gateway-cu", id, retiredEpoch).open()
+	require.NoError(t, err)
 	enqueueKT05(t, state)
 	a := openSession(t, l, id, state)
 	require.EqualValues(t, 60, a.Hello.GetHeartbeatIntervalSeconds())
@@ -149,14 +154,11 @@ func TestAgentPresence(t *testing.T) {
 	_, closedB := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_DISCONNECTED, closed.GetObservedAtUnixMs())
 	offlineB := waitDetail("offline", closedB.GetObservedAtUnixMs())
 
-	// Phiên C có đúng bản cài nhưng epoch khác epoch Agent Management đã lưu.
-	// Từ Phase 2 (ADR 0010) Agent Management đối chiếu epoch trong giao dịch
-	// OpenSession và rollback cả phiên C (Phase 1 lưu C rồi mới đọc mốc ở
-	// Gateway). Tới ticket 03, Gateway vẫn đóng PROTOCOL_ERROR như Phase 1.
-	// Không có phiên C nên không có tin kết nối hay ngắt nào của C.
-	epoch, err := state.QueueEpoch(ctx)
-	require.NoError(t, err)
-	epoch[0] ^= 1
+	// Phiên C có đúng bản cài nhưng mang hàng đợi đã nghỉ. Từ Phase 2 Agent
+	// Management đối chiếu epoch trong giao dịch OpenSession và rollback cả
+	// phiên C (06.1 "Mở phiên và đối chiếu mốc"); Gateway đóng
+	// QUEUE_EPOCH_RETIRED. Không có phiên C nên không có tin kết nối hay ngắt
+	// nào của C.
 	agentConn, err := grpc.NewClient(l.gatewayAddr, grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
 		RootCAs: l.caPool, ServerName: "localhost", MinVersion: tls.VersionTLS13,
 		Certificates: []tls.Certificate{id.TLSCertificate()}, // Dùng lại chứng chỉ của A và B.
@@ -168,14 +170,14 @@ func TestAgentPresence(t *testing.T) {
 	stream, err := uplink.NewAgentSessionClient(agentConn).Connect(openCtx)
 	require.NoError(t, err)
 	require.NoError(t, stream.Send(&uplink.AgentFrame{Body: &uplink.AgentFrame_Hello{Hello: &uplink.Hello{
-		InstallId: id.InstallID, MachineGuid: l.storedAgent(t, id.AgentID).machineGUID, QueueEpoch: epoch,
+		InstallId: id.InstallID, MachineGuid: l.storedAgent(t, id.AgentID).machineGUID, QueueEpoch: retiredEpoch,
 	}}}))
 	frame, err := stream.Recv()
 	require.NoError(t, err)
-	require.Equal(t, uplink.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, frame.GetSessionClosed().GetReason())
+	require.Equal(t, uplink.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED, frame.GetSessionClosed().GetReason())
 	// Máy vẫn offline với giờ mở phiên của B: C không được ghi.
 	afterC := waitDetail("offline", closedB.GetObservedAtUnixMs())
-	require.True(t, proto.Equal(offlineB.GetSessionOpenedAt(), afterC.GetSessionOpenedAt()), "Hello đổi epoch đã ghi phiên C")
+	require.True(t, proto.Equal(offlineB.GetSessionOpenedAt(), afterC.GetSessionOpenedAt()), "Hello mang hàng đợi đã nghỉ đã ghi phiên C")
 	// Mốc giữ nguyên: phiên sau đúng epoch vẫn nhận mốc 3 trong HelloResult.
 	require.EqualValues(t, 3, helloTelemetry(t, l, reused, state))
 }

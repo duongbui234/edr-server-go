@@ -176,7 +176,9 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 	if err != nil {
 		return err
 	}
-	session, err := OpenSession(ctx, env.sim, id, env.st)
+	// Connect thay hàng đợi đã nghỉ (QUEUE_EPOCH_RETIRED) bằng hàng đợi mới
+	// rồi nối lại, như Agent thật sau khi Máy khôi phục ảnh đĩa cũ.
+	session, err := Connect(ctx, env.sim, id, env.st)
 	if err != nil {
 		return rememberRevocation(ctx, env.st, err)
 	}
@@ -213,7 +215,8 @@ func runHello(ctx context.Context, env cliEnv) error {
 	if err != nil {
 		return err
 	}
-	session, err := OpenSession(ctx, env.sim, id, env.st)
+	// Connect: hàng đợi đã nghỉ thì tạo hàng đợi mới, mốc in ra là 0.
+	session, err := Connect(ctx, env.sim, id, env.st)
 	if err != nil {
 		return rememberRevocation(ctx, env.st, err)
 	}

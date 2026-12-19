@@ -19,16 +19,16 @@ import (
 )
 
 // Agent Management quyết định mốc trong HelloResult (ADR 0010): Agent mới
-// nhận mốc 0 cho cả năm luồng theo epoch của Hello, qua hợp đồng nội bộ lẫn
-// qua Gateway. Mốc Agent báo cao hơn vẫn bị bỏ qua như Phase 1; đối chiếu
-// mốc lùi thuộc ticket 03 (06.1 "Mở phiên và đối chiếu mốc").
+// chưa nhận Ack nào nhận mốc 0 cho cả năm luồng theo epoch của Hello, qua
+// hợp đồng nội bộ lẫn qua Gateway. Các ca mốc Agent báo khác 0 nằm ở
+// receive_reconcile_test.go (06.1 "Mở phiên và đối chiếu mốc").
 func TestOpenSessionReturnsReceiveCursors(t *testing.T) {
 	t.Parallel()
 	l := startLab(t)
 	id, st := enrolledAgent(t, l, l.createToken(t, 1))
 	gw := l.asGateway(t, "gateway-a", id, queueEpochOf(t, st))
 
-	out, err := gw.open(&uplink.Cursor{Stream: uplink.Stream_STREAM_TELEMETRY, AckedSeq: 7})
+	out, err := gw.open()
 	require.NoError(t, err)
 	requireCursors(t, out.GetReceived(), 0, 0, 0, 0, 0)
 
@@ -266,42 +266,6 @@ func TestCommitRecordsLastEventTimeForEventStreams(t *testing.T) {
 	at := lastEvent()
 	require.True(t, at.Valid)
 	require.Equal(t, reserved.GetReservation().GetRuns()[0].GetReceivedAtUnixMs(), at.Time.UnixMilli())
-}
-
-// Hành vi Phase 1 giữ tới ticket 03 (spec Phase 2, ticket 01 mục 7): Hello
-// mang queue_epoch khác hàng đợi đang lưu thì Agent Management từ chối và
-// rollback, không thay phiên đang mở, không đổi mốc; Gateway đóng
-// PROTOCOL_ERROR (TestAgentPresence). Mốc Agent báo thấp hơn mốc server
-// (mốc lùi) cũng chưa đối chiếu: server trả mốc của mình. Hàng đợi đã nghỉ
-// chưa có. Ticket 03 thay các ca này bằng bảng đối chiếu của 06.1.
-func TestQueueEpochChangeKeepsPhase1Behaviour(t *testing.T) {
-	t.Parallel()
-	l := startLab(t)
-	id, st := enrolledAgent(t, l, l.createToken(t, 1))
-	epoch := queueEpochOf(t, st)
-	a := l.asGateway(t, "gateway-a", id, epoch)
-	_, err := a.open()
-	require.NoError(t, err)
-	prints := fingerprints("epoch", 1, 4)
-	_, err = a.reserve(telemetry, 1, prints[0:3])
-	require.NoError(t, err)
-	_, err = a.commit(telemetry, 1, prints[0:3])
-	require.NoError(t, err)
-
-	_, err = l.asGateway(t, "gateway-b", id, newQueueEpoch()).open()
-	require.Equal(t, codes.FailedPrecondition, status.Code(err))
-	require.True(t, agentmanagementcontract.QueueEpochChanged(err), "lỗi %v", err)
-
-	// Phiên A vẫn là phiên hiện hành và ghi tiếp được.
-	_, err = a.reserve(telemetry, 4, prints[3:4])
-	require.NoError(t, err)
-	committed, err := a.commit(telemetry, 4, prints[3:4])
-	require.NoError(t, err)
-	require.EqualValues(t, 4, committed.GetReceived().GetAckedSeq())
-
-	out, err := l.asGateway(t, "gateway-c", id, epoch).open(&uplink.Cursor{Stream: telemetry, AckedSeq: 1})
-	require.NoError(t, err)
-	requireCursors(t, out.GetReceived(), 4, 0, 0, 0, 0)
 }
 
 // gatewayCaller gọi thẳng hợp đồng nội bộ của Agent Management bằng danh

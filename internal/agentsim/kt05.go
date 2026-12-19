@@ -116,7 +116,9 @@ func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Repor
 	if _, _, err := st.Enqueue(ctx, uplinkv1.Stream_STREAM_TELEMETRY, items); err != nil {
 		return report, err
 	}
-	session, err := OpenSession(ctx, cfg, id, st)
+	// Connect: server báo hàng đợi đã nghỉ thì bỏ hàng đợi (cả ba bản ghi
+	// vừa xếp), tạo hàng đợi mới rồi nối lại; Flush khi đó gửi 0 bản ghi.
+	session, err := Connect(ctx, cfg, id, st)
 	if err != nil {
 		return report, rememberRevocation(ctx, st, err)
 	}
