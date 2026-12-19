@@ -234,6 +234,12 @@ echo "Kho dữ liệu (việc 0.2)"
 for svc in redpanda clickhouse event-normalize event-sink; do
   check "$svc khoẻ theo healthcheck" test "$(health "$svc")" = healthy
 done
+# Dùng chính danh tính và cấu hình của pipeline, kiểm lại điều kiện đã chặn
+# trước khi Vector vào group. Các truy vấn preflight không ghi dữ liệu.
+for svc in event-normalize event-sink; do
+  check "$svc đủ topic, quyền, trần kích thước và lược đồ đích" \
+    "${compose[@]}" exec -T "$svc" /usr/bin/edr-vector-preflight "$svc"
+done
 # Cam kết ghi bền của 06.1 ("Trình tự ghi lô" bước 3); redpanda-config đặt.
 check "Redpanda tắt write caching mặc định" \
   test "$(redpanda_rpk cluster config get write_caching_default)" = '"false"'
@@ -312,6 +318,12 @@ check "Đối soát không được ghi topic nguồn" fails_with 'TOPIC_AUTHORI
   redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic produce agent.events.raw <<<"edr-smoke"
 check "Đối soát không được xem tiến độ consumer group" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
   redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" group describe edr-event-normalize
+check "Danh tính phát lại không được xem tiến độ consumer group" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
+  redpanda_as dlq "$EDR_KAFKA_DLQ_PASSWORD" group describe edr-event-normalize
+check "Danh tính lùi offset không được xem group Phase 1" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" group describe edr-agent-management-presence-v1
+check "Danh tính lùi offset không được ghi sự kiện" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" topic produce agent.events.raw <<<"edr-smoke"
 check "Event Search chỉ đọc bảng lịch sử" clickhouse_sql_as edr_event_search "$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD" "SELECT count() FROM edr.events"
 check "Event Search không đọc bảng đầu vào" fails_with "$ch_access_denied" \
   clickhouse_sql_as edr_event_search "$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD" "SELECT count() FROM edr.events_raw"
@@ -382,6 +394,8 @@ check "lô KT-05 đã Ack có đúng một envelope key $agent_id trên agent.ev
 # Event normalize tách envelope thành từng sự kiện OCSF (06.4 mục 2–3).
 check "Event normalize ghi bản ghi 1–3 của KT-05 lên events.norm, key $agent_id" \
   eventually 60 norm_seqs_are "$agent_id" "1 2 3"
+check "Danh tính lùi offset xem được tiến độ group Event normalize" \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" group describe edr-event-normalize
 check "ba sự kiện là Authentication 3002 đăng nhập thất bại" \
   test "$(norm_failed_logons "$agent_id")" = 3
 # Event sink ghi ba sự kiện vào kho (06.4 mục 4), hạn lưu 7 ngày tính từ giờ

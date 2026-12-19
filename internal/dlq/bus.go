@@ -69,10 +69,16 @@ func partitionRanges(ctx context.Context, client *kgo.Client, topic string) (map
 	}
 	var partitions []int32
 	for _, got := range described.Topics {
+		if got.Topic == nil || *got.Topic != topic {
+			return nil, fmt.Errorf("metadata thiếu tên topic %s", topic)
+		}
 		if err := kerr.ErrorForCode(got.ErrorCode); err != nil {
 			return nil, fmt.Errorf("topic %s: %w", topic, err)
 		}
 		for _, partition := range got.Partitions {
+			if err := kerr.ErrorForCode(partition.ErrorCode); err != nil {
+				return nil, fmt.Errorf("metadata của %s/%d: %w", topic, partition.Partition, err)
+			}
 			partitions = append(partitions, partition.Partition)
 		}
 	}
@@ -80,6 +86,9 @@ func partitionRanges(ctx context.Context, client *kgo.Client, topic string) (map
 		return nil, fmt.Errorf("topic %s không có partition nào", topic)
 	}
 	ranges := make(map[int32]offsetRange, len(partitions))
+	for _, partition := range partitions {
+		ranges[partition] = offsetRange{start: -1, end: -1} // Phản hồi thiếu không được hiểu là offset 0.
+	}
 	// -2 hỏi offset sớm nhất còn giữ, -1 hỏi offset kế tiếp sẽ ghi.
 	for _, timestamp := range []int64{-2, -1} {
 		request := kmsg.NewPtrListOffsetsRequest()
@@ -98,11 +107,17 @@ func partitionRanges(ctx context.Context, client *kgo.Client, topic string) (map
 			return nil, fmt.Errorf("hỏi offset của %s: %w", topic, err)
 		}
 		for _, got := range listed.Topics {
+			if got.Topic != topic {
+				return nil, fmt.Errorf("phản hồi ListOffsets lệch topic %s", topic)
+			}
 			for _, partition := range got.Partitions {
 				if err := kerr.ErrorForCode(partition.ErrorCode); err != nil {
 					return nil, fmt.Errorf("hỏi offset của %s/%d: %w", topic, partition.Partition, err)
 				}
-				current := ranges[partition.Partition]
+				current, ok := ranges[partition.Partition]
+				if !ok || partition.Offset < 0 {
+					return nil, fmt.Errorf("ListOffsets không xác nhận được mốc của %s/%d", topic, partition.Partition)
+				}
 				if timestamp == -2 {
 					current.start = partition.Offset
 				} else {
@@ -110,6 +125,11 @@ func partitionRanges(ctx context.Context, client *kgo.Client, topic string) (map
 				}
 				ranges[partition.Partition] = current
 			}
+		}
+	}
+	for partition, bounds := range ranges {
+		if bounds.start < 0 || bounds.end < bounds.start {
+			return nil, fmt.Errorf("không xác định được khoảng offset của %s/%d", topic, partition)
 		}
 	}
 	return ranges, nil

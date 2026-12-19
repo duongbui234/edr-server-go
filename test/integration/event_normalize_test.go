@@ -602,7 +602,7 @@ func startEventNormalizeWithFiles(ctx context.Context, bus eventBus, config stri
 			"EDR_EVENT_NORMALIZE_KAFKA_BROKERS": bus.internalAddr,
 		}),
 		testcontainers.WithFiles(files...),
-		testcontainers.WithCmd("--config", configPath),
+		testcontainers.WithCmd("event-normalize", "--config", configPath),
 		// Compose không công bố cổng này; test ánh xạ để đọc số đo từ ngoài.
 		testcontainers.WithExposedPorts(metricsPort),
 		// Vector in dòng này khi mọi thành phần đã dựng xong và nguồn bắt

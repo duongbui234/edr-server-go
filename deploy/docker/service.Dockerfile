@@ -166,10 +166,43 @@ COPY proto ./proto
 RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto \
       --as-file-descriptor-set --exclude-source-info -o /out/uplink.desc
 
+# Biên dịch bản vá báo toạ độ từ finalizer Kafka, trên đúng nguồn v0.54.0.
+# Archive ghim commit và SHA-256; Cargo.lock ghim các crate của Vector.
+FROM rust:1.92.0-bookworm@sha256:e90e846de4124376164ddfbaab4b0774c7bdeef5e738866295e5a90a34a307a2 AS vector-build
+WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends cmake libclang-dev protobuf-compiler \
+    && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:809b960080701b5b95f74213ff46b1dc136910b14841f6f59d8562ab425a619f \
+    https://codeload.github.com/vectordotdev/vector/tar.gz/2b8b875681fbf4ef8da827650f75e936f16a36a4 /tmp/vector.tar.gz
+RUN tar xzf /tmp/vector.tar.gz --strip-components=1 && rm /tmp/vector.tar.gz
+COPY deploy/vector/kafka-source-delivery.patch /tmp/kafka-source-delivery.patch
+# Chỉ biên dịch thành phần có trong hai pipeline để giảm chi phí dựng lab/CI.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/src/target \
+    git apply --check /tmp/kafka-source-delivery.patch && git apply /tmp/kafka-source-delivery.patch && \
+    CARGO_NET_GIT_FETCH_WITH_CLI=true cargo +1.92.0 build --locked --release --jobs 6 --no-default-features \
+      --features api,rdkafka/cmake_build,sources-kafka,sources-internal_metrics,sources-static_metrics,transforms-filter,transforms-log_to_metric,transforms-remap,transforms-route,sinks-kafka,sinks-clickhouse,sinks-prometheus,sinks-socket,vrl/stdlib && \
+    install -D /src/target/release/vector /out/vector
+
+# Binary tĩnh kiểm cấu hình lúc chạy dùng cùng thư viện Kafka của backend.
+FROM go AS vector-preflight
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/edr-vector-preflight ./cmd/edr-vector-preflight
+COPY internal/platform/storetls ./internal/platform/storetls
+COPY internal/contract ./internal/contract
+COPY gen ./gen
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -o /out/edr-vector-preflight ./cmd/edr-vector-preflight
+
 # ---- Image Vector của chặng sự kiện (Event normalize và Event sink). ----
 # Ghim tag và digest như các tầng khác; cùng phiên bản 0.54.0 mà LLD 9.1 đã
 # kiểm (retry mặc định, parse_proto).
 FROM timberio/vector:0.54.0-debian@sha256:099732c890b095d5222f59bdc82a0579ae3d48b9e2407f3680586dd8d2f75f64 AS edr-vector
+COPY --from=vector-build /out/vector /usr/bin/vector
+COPY --from=vector-preflight /out/edr-vector-preflight /usr/bin/edr-vector-preflight
 COPY --from=descriptor /out/uplink.desc /etc/edr/vector/uplink.desc
 # Cấu hình, chương trình VRL và unit test của Vector (deploy/vector/).
 COPY deploy/vector/ /etc/edr/vector/
@@ -197,5 +230,5 @@ RUN EDR_EVENT_SINK_KAFKA_BROKERS=unit-test.invalid:9092 \
 RUN install -d -m 0700 -o 65534 -g 65534 /var/lib/vector
 # Không chạy bằng root; Compose cũng đặt cùng user.
 USER 65534:65534
-# Mỗi service chọn cấu hình bằng --config (Compose đặt command).
-ENTRYPOINT ["/usr/bin/vector"]
+# Mỗi service chọn pipeline để kiểm tra trước khi Vector đọc Kafka.
+ENTRYPOINT ["/etc/edr/vector/start.sh"]

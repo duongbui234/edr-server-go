@@ -252,6 +252,7 @@ services:
       EDR_KAFKA_EVENT_NORMALIZE_PASSWORD: ${EDR_KAFKA_EVENT_NORMALIZE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_EVENT_SINK_PASSWORD: ${EDR_KAFKA_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_DLQ_PASSWORD: ${EDR_KAFKA_DLQ_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_DLQ_REWIND_PASSWORD: ${EDR_KAFKA_DLQ_REWIND_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_RESTORE_PASSWORD: ${EDR_KAFKA_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./redpanda/provision.sh:/etc/edr/provision.sh:ro
@@ -323,11 +324,12 @@ services:
       dockerfile: deploy/docker/service.Dockerfile
       target: edr-vector
     image: edr-vector:dev
-    command: ["--config", "/etc/edr/vector/event-normalize.yaml"]
+    command: ["event-normalize"]
     environment:
       # Broker Kafka trong mạng data; cấu hình từ chối chạy khi thiếu.
       EDR_EVENT_NORMALIZE_KAFKA_BROKERS: redpanda:9092
       EDR_KAFKA_USER: event-normalize
+      EDR_VECTOR_KAFKA_SECURE: "true"
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_EVENT_NORMALIZE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
     depends_on:
@@ -404,10 +406,11 @@ services:
     # dùng chung cache), như ca-init dùng build của agent-management.
     build: *vector-build
     image: edr-vector:dev
-    command: ["--config", "/etc/edr/vector/event-sink.yaml"]
+    command: ["event-sink"]
     environment:
       EDR_EVENT_SINK_KAFKA_BROKERS: redpanda:9092
       EDR_KAFKA_USER: event-sink
+      EDR_VECTOR_KAFKA_SECURE: "true"
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       # HTTP trong mạng data; TLS thuộc ticket 12.
@@ -799,11 +802,11 @@ services:
   #   scripts/compose.sh run --rm dlq replay --partition 0 --from 10 --to 19 --dry-run
   #   scripts/compose.sh run --rm dlq replay --partition 0 --from 10 --to 19
   # Phát lại ghi kiểm toán vào edr_dlq bằng role runtime (chỉ INSERT).
-  dlq:
+  dlq: &dlq-tool
     build: *dlq-build
     image: edr-dlq:dev
     profiles: [tools]
-    environment:
+    environment: &dlq-environment
       # Broker Kafka trong mạng data: đọc DLQ, ghi bản ghi phát lại về topic nguồn.
       EDR_DLQ_KAFKA_BROKERS: redpanda:9092
       EDR_KAFKA_USER: dlq
@@ -825,6 +828,15 @@ services:
     # backend để tới PostgreSQL, data để tới Redpanda: công cụ cần cả hai
     # kho, như Agent Gateway (lô lên Redpanda, mốc nhận vào PostgreSQL).
     networks: [backend, data]
+
+  # Lệnh rewind mang danh tính broker riêng, dùng lại cùng cơ chế ghi audit.
+  dlq-rewind:
+    <<: *dlq-tool
+    command: ["rewind"]
+    environment:
+      <<: *dlq-environment
+      EDR_KAFKA_USER: dlq-rewind
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_DLQ_REWIND_PASSWORD:?đặt trong deploy/compose/.env}
 
 networks:
   # Mạng nội bộ của lab. Các service gọi nhau bằng tên (postgres, agent-management).

@@ -2,14 +2,15 @@
 # kiểm từng bản ghi theo 06.4 và INSERT đồng bộ vào bảng edr.events_raw của
 # ClickHouse; materialized view chuyển sang edr.events với giờ ghi kho và hạn
 # lưu (06.4 mục 4, deploy/clickhouse/migrations). Bản ghi sai lược đồ đích
-# vào events.norm.dlq với nguyên byte nguồn (06.4 mục 3). Offset nguồn chỉ
-# được commit khi bản ghi đã vào kho hoặc vào DLQ. ClickHouse không truy cập
+# vào events.norm.dlq với nguyên byte nguồn (06.4 mục 3). Đích từ chối hẳn
+# có thể làm offset đi qua bản ghi lỗi (#24543); bản vá Kafka source báo toạ
+# độ nguồn để phục hồi. ClickHouse không truy cập
 # được thì sink thử lại tới khi đích trở lại, dữ liệu chờ trên broker.
 #
 # Tệp này, hai chương trình event-sink.vrl và event-sink-dlq.vrl được đóng gói
 # trong image edr-vector (deploy/docker/service.Dockerfile, target
 # edr-vector); lúc build, image chạy "vector test" với tests/event-sink.test.yaml.
-# Compose chạy service event-sink bằng "--config /etc/edr/vector/event-sink.yaml".
+# Compose chạy service event-sink bằng "event-sink".
 #
 # Biến môi trường (thiếu biến nào thì Vector từ chối khởi động):
 #   EDR_EVENT_SINK_KAFKA_BROKERS         danh sách broker Kafka (host:port,
@@ -82,7 +83,21 @@ sources:
       - {name: event_sink_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: events.norm, error_code: EVENT_ID_MISMATCH}}
       - {name: event_sink_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: events.norm, error_code: INVALID_EVENT_FIELD}}
 
+  # Chỉ xuất bộ đếm từ finalizer Kafka. Không thêm host/PID theo từng
+  # container; Prometheus nhận diện pipeline qua đích scrape.
+  delivery_metrics:
+    type: internal_metrics
+    scrape_interval_secs: 1
+    namespace: edr
+    tags:
+      host_key: ""
+
 transforms:
+  delivery_failures:
+    type: filter
+    inputs: [delivery_metrics]
+    condition: '.name == "kafka_source_delivery_failures_total"'
+
   # Kiểm từng bản ghi theo 06.4 và chiếu đúng cột events_raw; xem đầu tệp
   # event-sink.vrl.
   checked_events:
@@ -200,8 +215,8 @@ sinks:
     # khẩu) Vector không thử lại: xem kết quả đo ở LLD 9.1 mục 4.
 
   # Bản ghi DLQ trên events.norm.dlq (sinkcontract.DLQTopic): giá trị là byte
-  # events.norm gốc, key và header do event-sink-dlq.vrl dựng. Offset nguồn
-  # chỉ được commit khi broker đã ghi bản ghi DLQ.
+  # events.norm gốc, key và header do event-sink-dlq.vrl dựng. Giữ xác nhận
+  # của broker; nếu DLQ từ chối hẳn thì áp dụng kiểm soát #24543.
   dead_letters:
     type: kafka
     inputs: [dlq_route.ready]
@@ -228,14 +243,14 @@ sinks:
       message.timeout.ms: "0"
       # Bằng max.message.bytes của events.norm.dlq
       # (sinkcontract.DLQMaxMessageBytes, 2 MiB).
-      message.max.bytes: "2097152"
+      message.max.bytes: "${EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES:-2097152}"
 
   # Bộ đếm DLQ theo mã lỗi (LLD 9.1 mục 5.2). Cổng 9598 chỉ mở trong mạng
   # data của Compose, không công bố ra máy chủ; Prometheus nội bộ (ticket 11)
   # thu từ đây. Chỉ có số đếm, không có nội dung bản ghi.
   sink_metrics:
     type: prometheus_exporter
-    inputs: [dlq_counts, dlq_counts_baseline]
+    inputs: [dlq_counts, dlq_counts_baseline, delivery_failures]
     address: 0.0.0.0:9598
 
   # Lỗi cấu hình hoặc lỗi lập trình: dừng partition và giữ offset, cùng cách

@@ -25,6 +25,7 @@ provision_user identity-access "$EDR_KAFKA_IDENTITY_ACCESS_PASSWORD"
 provision_user event-normalize "$EDR_KAFKA_EVENT_NORMALIZE_PASSWORD"
 provision_user event-sink "$EDR_KAFKA_EVENT_SINK_PASSWORD"
 provision_user dlq "$EDR_KAFKA_DLQ_PASSWORD"
+provision_user dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD"
 provision_user restore "$EDR_KAFKA_RESTORE_PASSWORD"
 
 rpk topic create --if-not-exists --partitions 1 --replicas 1 alert
@@ -82,3 +83,10 @@ grant event-sink write --topic events.norm.dlq
 grant dlq read --topic events.raw.dlq,events.norm.dlq,agent.scan.dlq
 grant dlq write --topic agent.events.raw
 grant restore read --topic agent.events.raw,agent.scan,events.raw.dlq,agent.scan.dlq
+
+# Preflight chỉ xem trần của đúng topic nó kiểm. Danh tính vận hành rewind
+# dùng OffsetCommit và kiểm vị trí trên hai group/topic nguồn đã duyệt.
+grant event-normalize describeconfigs --topic agent.events.raw,events.raw.dlq,events.norm
+grant event-sink describeconfigs --topic events.norm,events.norm.dlq
+grant dlq-rewind read --topic agent.events.raw,events.norm
+grant dlq-rewind read,describe --group edr-event-normalize,edr-event-sink
