@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/exec"
@@ -42,13 +41,15 @@ import (
 // thật: Redpanda v26.3.1, ClickHouse 26.3.77.6 với migration của repo, image
 // edr-vector của repo.
 
-// Lô KT-05 vàng (06.4 mục 2) đi qua Event normalize rồi Event sink: ba dòng
-// trong edr.events đúng ba ID của fixture, cột lấy từ sự kiện OCSF, raw là
-// nguyên byte bản ghi events.norm, hạn lưu 7 ngày tính từ giờ nhận lần đầu.
-// Đây là hợp đồng giữa hai chương trình VRL (event-normalize.vrl ghi,
+// Lô KT-05 (bản ghi 42–44 của fixture 06.4 mục 2) đi qua Event normalize rồi
+// Event sink: ba dòng trong edr.events, ID là ID Event normalize đã tính
+// (eventIDFor được neo vào ba ID của 06.4 ở
+// TestEventNormalizeMapsKT05GoldenFixtureToOCSF), cột lấy từ sự kiện OCSF, raw
+// là nguyên byte bản ghi events.norm, hạn lưu 7 ngày tính từ giờ nhận lần
+// đầu. Đây là hợp đồng giữa hai chương trình VRL (event-normalize.vrl ghi,
 // event-sink.vrl kiểm): một trường Event normalize ghi mà Event sink không
 // nhận là test đỏ, không phải bản ghi lặng lẽ vào DLQ.
-func TestEventSinkStoresKT05GoldenEventsFromEventNormalize(t *testing.T) {
+func TestEventSinkStoresKT05EventsFromEventNormalize(t *testing.T) {
 	t.Parallel()
 	requireEventNormalize(t)
 	shared := requireEventSink(t)
@@ -56,29 +57,24 @@ func TestEventSinkStoresKT05GoldenEventsFromEventNormalize(t *testing.T) {
 	require.NoError(t, err)
 	epoch, err := hex.DecodeString(goldenEpoch)
 	require.NoError(t, err)
+	// Agent riêng: test golden của Event normalize chạy song song đếm mọi bản
+	// ghi của Agent vàng trên events.norm, nên dùng chung Agent là hai test
+	// đọc lẫn bản ghi của nhau.
+	agentID := uuid.NewString()
 	group := "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11"
-	// Giờ nhận gần hiện tại và riêng cho lần chạy: TTL xoá ngay lúc INSERT
-	// dòng đã quá hạn (giờ nhận của fixture 06.4 là 2025, đã quá 7 ngày), và
-	// test khác cũng ghi Agent vàng; lọc theo giờ nhận để chỉ thấy dòng của
-	// test này.
-	receivedAt := time.Now().UTC().Truncate(time.Millisecond).Add(-time.Duration(rand.Int64N(3_600_000)) * time.Millisecond)
-	envelope := rawEnvelope(goldenAgentID, group, "KT-05", epoch, receivedAt.UnixMilli(), 42, items)
+	// Giờ nhận gần hiện tại: TTL xoá ngay lúc INSERT dòng đã quá hạn (giờ
+	// nhận của fixture 06.4 là 2025, đã quá 7 ngày).
+	receivedAt := time.Now().UTC().Truncate(time.Millisecond)
+	envelope := rawEnvelope(agentID, group, "KT-05", epoch, receivedAt.UnixMilli(), 42, items)
 
 	normFrom := normTopicEnd(t)
 	rawEnd := produceRawEnvelopes(t, envelope)
 	waitNormalizeProcessed(t, rawEnd)
-	var mine []*kgo.Record
-	for _, record := range readTopic(t, eventBrokers, normcontract.Topic, goldenAgentID, normFrom) {
-		var event ocsfAuthentication
-		require.NoError(t, json.Unmarshal(record.Value, &event))
-		if event.EDR.ReceivedAt == receivedAt.UnixMilli() {
-			mine = append(mine, record)
-		}
-	}
-	require.Len(t, mine, 3, "Event normalize ghi ba sự kiện của lô")
-	waitSinkCommitted(t, eventBrokers, mine[len(mine)-1].Offset+1)
+	normalized := readTopic(t, eventBrokers, normcontract.Topic, agentID, normFrom)
+	require.Len(t, normalized, 3, "Event normalize ghi ba sự kiện của lô")
+	waitSinkCommitted(t, eventBrokers, normalized[len(normalized)-1].Offset+1)
 
-	rows := shared.store.storedRowsReceivedAt(t, goldenAgentID, receivedAt)
+	rows := shared.store.storedRows(t, agentID)
 	require.Len(t, rows, 3, "mỗi sự kiện một dòng, không có bản sao khi không phát lại")
 	for i, row := range rows {
 		seq := int64(42 + i)
@@ -86,8 +82,11 @@ func TestEventSinkStoresKT05GoldenEventsFromEventNormalize(t *testing.T) {
 		require.NoError(t, proto.Unmarshal(items[i], &src))
 		user := src.GetAuthentication().GetAccount()
 		ip := "::ffff:" + src.GetAuthentication().GetSourceIp()
-		require.Equal(t, goldenEventIDs[seq], row.EventID, "ID của fixture 06.4 mục 2")
-		require.Equal(t, goldenAgentID, row.AgentID)
+		var event ocsfAuthentication
+		require.NoError(t, json.Unmarshal(normalized[i].Value, &event))
+		require.Equal(t, eventIDFor(agentID, goldenEpoch, 1, seq), row.EventID, "ID theo 06.4 mục 2")
+		require.Equal(t, event.EDR.EventID, row.EventID, "đúng ID Event normalize đã ghi")
+		require.Equal(t, agentID, row.AgentID)
 		require.Equal(t, group, row.GroupID)
 		require.Equal(t, "KT-05", row.Hostname)
 		require.Equal(t, goldenEpoch, row.QueueEpoch)
@@ -102,7 +101,7 @@ func TestEventSinkStoresKT05GoldenEventsFromEventNormalize(t *testing.T) {
 		require.Equal(t, "1.4.0", row.OCSFVersion)
 		require.Equal(t, &user, row.UserName)
 		require.Equal(t, &ip, row.SrcIP, "IPv4 lưu dạng IPv4-mapped IPv6")
-		require.Equal(t, string(mine[i].Value), row.Raw, "raw là nguyên byte bản ghi events.norm")
+		require.Equal(t, string(normalized[i].Value), row.Raw, "raw là nguyên byte bản ghi events.norm")
 		require.Equal(t, formatStoreTime(receivedAt.Add(eventstorecontract.TelemetryRetention)), row.ExpiresAt)
 		require.Empty(t, row.IOCIDs)
 	}
@@ -507,11 +506,21 @@ type sinkLab struct {
 	sink    *eventSinkInstance // Event sink đang chạy (đổi khi test khởi động lại).
 }
 
+// sinkLabSlots giới hạn số lab Event sink riêng chạy cùng lúc. Mỗi lab là một
+// Redpanda, một ClickHouse, một Vector và một mạng Docker; năm lab cùng dựng
+// một lúc cạnh các test khác của gói làm Redpanda không kịp lên trong hạn của
+// startEventBroker và chiếm nhiều dải địa chỉ Docker.
+var sinkLabSlots = make(chan struct{}, 2)
+
 // startSinkLab dựng broker, kho (với storeOpts, mạng là mạng của broker) và
 // Event sink riêng; mọi container được dọn khi test kết thúc, sink trước,
 // broker và mạng sau cùng.
 func startSinkLab(t *testing.T, storeOpts eventStoreOptions) *sinkLab {
 	t.Helper()
+	// Giữ một chỗ trong sinkLabSlots suốt test; cleanup đăng ký đầu tiên nên
+	// chạy sau cùng, khi mọi container của lab đã dọn.
+	sinkLabSlots <- struct{}{}
+	t.Cleanup(func() { <-sinkLabSlots })
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
 	bus, stop, err := startEventBroker(ctx)
@@ -865,18 +874,6 @@ func (s *eventStore) refreshEndpoint(ctx context.Context) error {
 	}
 	s.httpURL = endpoint
 	return nil
-}
-
-// storedRowsReceivedAt là storedRows chỉ giữ dòng có giờ nhận receivedAt.
-func (s *eventStore) storedRowsReceivedAt(t *testing.T, agentID string, receivedAt time.Time) []storedEvent {
-	t.Helper()
-	var out []storedEvent
-	for _, row := range s.storedRows(t, agentID) {
-		if row.ReceivedAt == formatStoreTime(receivedAt) {
-			out = append(out, row)
-		}
-	}
-	return out
 }
 
 // countRows trả số dòng vật lý và số ID logic (event_id khác nhau) của
