@@ -1,0 +1,13 @@
+<config>
+  <!-- Native client của migration và smoke phải kiểm CA lẫn tên kho. -->
+  <secure>true</secure>
+  <port>9440</port>
+  <openSSL>
+    <client>
+      <caConfig>/etc/edr/store-tls/ca.crt</caConfig>
+      <loadDefaultCAFile>false</loadDefaultCAFile>
+      <verificationMode>strict</verificationMode>
+      <extendedVerification>true</extendedVerification>
+    </client>
+  </openSSL>
+</config>

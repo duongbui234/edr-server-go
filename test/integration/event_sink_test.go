@@ -588,6 +588,10 @@ func startEventSink(ctx context.Context, bus eventBus, store *eventStore) (*even
 		network.WithNetworkName(nil, bus.network),
 		testcontainers.WithEnv(map[string]string{
 			// Cùng biến Compose đặt cho service event-sink.
+			// Broker testcontainers của ca xử lý dữ liệu dùng cổng plaintext riêng.
+			"EDR_VECTOR_KAFKA_SECURE":            "false",
+			"EDR_KAFKA_USER":                     "integration-test",
+			"EDR_KAFKA_PASSWORD":                 "integration-test-not-a-secret",
 			"EDR_EVENT_SINK_KAFKA_BROKERS":       bus.internalAddr,
 			"EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT": "http://" + store.alias + ":8123",
 			"EDR_EVENT_SINK_CLICKHOUSE_PASSWORD": store.sinkPassword,

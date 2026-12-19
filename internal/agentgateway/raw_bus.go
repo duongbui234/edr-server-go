@@ -53,11 +53,12 @@ type KafkaRawWriter struct {
 //
 // Trả bộ ghi; phía gọi Close khi dừng. Lỗi khi danh sách broker rỗng hoặc
 // cấu hình client sai.
-func NewKafkaRawWriter(brokers []string) (*KafkaRawWriter, error) {
+// kafkaOpts truyền cấu hình TLS và danh tính của service gọi.
+func NewKafkaRawWriter(brokers []string, kafkaOpts ...kgo.Opt) (*KafkaRawWriter, error) {
 	if len(brokers) == 0 {
 		return nil, errors.New("cấu hình ghi lô lên bus thiếu địa chỉ Kafka")
 	}
-	client, err := kgo.NewClient(
+	client, err := kgo.NewClient(append([]kgo.Opt{
 		// SeedBrokers: địa chỉ đầu tiên để tìm leader của topic đã tạo trước.
 		kgo.SeedBrokers(brokers...),
 		// RequiredAcks: chờ mọi bản sao đồng bộ ghi xong rồi mới coi là đã
@@ -70,7 +71,7 @@ func NewKafkaRawWriter(brokers []string) (*KafkaRawWriter, error) {
 		// có thể tạo bản sao, điều 06.1 bước 3 đã chấp nhận (cùng định danh,
 		// nhóm, tên Máy và giờ nhận).
 		kgo.AllowIdempotentProduceCancellation(),
-	)
+	}, kafkaOpts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("cấu hình ghi lô lên bus: %w", err)
 	}

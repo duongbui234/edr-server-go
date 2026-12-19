@@ -37,12 +37,13 @@ func enqueueAccountLock(ctx context.Context, tx *sql.Tx, userID uuid.UUID, now, 
 
 // newAlertProducer dùng các địa chỉ broker từ cấu hình IAM. Trả client hoặc
 // lỗi cấu hình. Kết nối được mở khi worker gửi nên Login vẫn chạy khi broker gián đoạn.
-func newAlertProducer(brokers []string) (*kgo.Client, error) {
-	return kgo.NewClient(
+// kafkaOpts truyền cấu hình TLS và danh tính của service gọi.
+func newAlertProducer(brokers []string, kafkaOpts ...kgo.Opt) (*kgo.Client, error) {
+	return kgo.NewClient(append([]kgo.Opt{
 		kgo.SeedBrokers(brokers...),              // Địa chỉ đầu tiên để tìm leader của topic đã tạo.
 		kgo.RequiredAcks(kgo.AllISRAcks()),       // Chờ mọi bản sao đồng bộ xác nhận ghi.
 		kgo.AllowIdempotentProduceCancellation(), // Cho phép huỷ lần gửi khi dừng worker. Outbox giữ ID để gửi bù.
-	)
+	}, kafkaOpts...)...)
 }
 
 // publishNextAlert dùng db runtime và producer của worker để gửi một dòng.

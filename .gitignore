@@ -16,3 +16,6 @@ deploy/compose/.env
 *.db
 *.db-wal
 *.db-shm
+
+/deploy/compose/store-tls/
+/deploy/compose/.store-tls.*/

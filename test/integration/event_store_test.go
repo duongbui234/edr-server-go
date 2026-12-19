@@ -377,6 +377,8 @@ func startEventStoreContainer(ctx context.Context, opts eventStoreOptions) (*eve
 			"EDR_CLICKHOUSE_MIGRATION_PASSWORD":    store.migrationPassword,
 			"EDR_CLICKHOUSE_EVENT_SINK_PASSWORD":   store.sinkPassword,
 			"EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD": store.searchPassword,
+			// Tài khoản đối soát có cấu hình riêng dù test lược đồ không dùng.
+			"EDR_CLICKHOUSE_RESTORE_PASSWORD": uuid.NewString(),
 		}),
 		testcontainers.WithFiles(files...),
 		// Cùng user với Compose.

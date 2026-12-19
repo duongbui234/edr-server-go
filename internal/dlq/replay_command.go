@@ -115,7 +115,7 @@ func replayCommand(ctx context.Context, opts Options, args []string, stdout io.W
 		}
 		defer func() { err = closeRun(err) }()
 	}
-	err = readRange(ctx, opts.Brokers, *topic, selected, *from, *to, func(record *kgo.Record) error {
+	err = readRange(ctx, opts, *topic, selected, *from, *to, func(record *kgo.Record) error {
 		return run.handle(ctx, record)
 	})
 	if run.dryRun && err == nil {
@@ -150,13 +150,13 @@ func (r *replayRun) open(ctx context.Context, scope string) (func(error) error, 
 		_ = db.Close()
 		return nil, err
 	}
-	producer, err := newClient(r.opts.Brokers,
+	producer, err := newClient(r.opts.Brokers, append([]kgo.Opt{
 		// Chờ mọi bản sao đồng bộ ghi, như Gateway ghi agent.events.raw.
 		kgo.RequiredAcks(kgo.AllISRAcks()),
 		// Giới hạn thời gian thử lại của mỗi bản ghi (CODING_STANDARDS: thử
 		// lại có giới hạn); quá hạn thì dừng và báo lỗi thay vì treo.
 		kgo.RecordDeliveryTimeout(produceTimeout),
-	)
+	}, r.opts.KafkaOptions...)...)
 	if err != nil {
 		_ = r.audit(ctx, actionFinish, objectRange, scope, reasonIncomplete)
 		_ = db.Close()

@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/duongbui234/edr-server-go/internal/dlq"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // main chạy một lệnh con; lỗi in ra stderr và thoát mã 1.
@@ -23,7 +24,16 @@ func main() {
 	// Ctrl+C hay docker stop huỷ lần đọc hoặc phát lại đang chạy; phát lại
 	// dừng giữa chừng vẫn ghi dòng kiểm toán kết thúc.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := dlq.Command(ctx, dlq.OptionsFromEnv(), os.Args[1:], os.Stdout)
+	args := os.Args[1:]
+	opts := dlq.OptionsFromEnv()
+	var err error
+	// Job migration chỉ dùng PostgreSQL, nên không nhận bí mật Redpanda.
+	if len(args) > 0 && args[0] != "migrate" {
+		opts.KafkaOptions, err = storetls.KafkaOptionsFromEnv()
+	}
+	if err == nil {
+		err = dlq.Command(ctx, opts, args, os.Stdout)
+	}
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "edr-dlq:", err)

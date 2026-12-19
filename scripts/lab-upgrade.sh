@@ -138,6 +138,7 @@ cat >> "$tmp/override.yaml" <<YAML
       EDR_API_GATEWAY_ORIGIN: '$upgrade_origin'
     ports: !override ['127.0.0.1:$upgrade_port:8443']
 YAML
+export EDR_STORE_TLS_DIR="$tmp/deploy/compose/store-tls"
 active=new
 export UPGRADE_PHASE=phase1
 

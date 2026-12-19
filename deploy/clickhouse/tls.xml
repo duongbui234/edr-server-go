@@ -1,0 +1,17 @@
+<clickhouse>
+  <!-- Chỉ mở HTTPS cho Vector/Event Search và native TLS cho migration. -->
+  <http_port remove="1"/>
+  <tcp_port remove="1"/>
+  <mysql_port remove="1"/>
+  <postgresql_port remove="1"/>
+  <interserver_http_port remove="1"/>
+  <https_port>8443</https_port>
+  <tcp_port_secure>9440</tcp_port_secure>
+  <openSSL>
+    <server>
+      <certificateFile>/etc/edr/store-tls/server.crt</certificateFile>
+      <privateKeyFile>/etc/edr/store-tls/server.key</privateKeyFile>
+      <disableProtocols>sslv2,sslv3,tlsv1,tlsv1_1</disableProtocols>
+    </server>
+  </openSSL>
+</clickhouse>

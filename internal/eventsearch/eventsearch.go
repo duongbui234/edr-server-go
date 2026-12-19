@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // Name là danh tính SAN, Compose, log và kiểm toán của Event Search.
@@ -38,6 +40,8 @@ type Config struct {
 	// ClickHouseURL nối kho qua mạng data; ClickHousePassword thuộc tài khoản SELECT.
 	ClickHouseURL      string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_URL,required"`
 	ClickHousePassword string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD,required"`
+	// ClickHouseCAFile là CA của kho do triển khai cấp.
+	ClickHouseCAFile string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_CA_FILE,required"`
 	// MaxClockSkew là dung sai không âm theo mili giây; 0 tắt phần bù giờ.
 	MaxClockSkew time.Duration `env:"EDR_EVENT_SEARCH_MAX_CLOCK_SKEW" envDefault:"5s"`
 	// AuditEnabled bật ghi trước khi trả dữ liệu; DatabaseURL dùng role chỉ INSERT.
@@ -71,6 +75,18 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	if search.store.Scheme != "https" {
+		return errors.New("EDR_EVENT_SEARCH_CLICKHOUSE_URL phải dùng https")
+	}
+	tlsConfig, err := storetls.ClientConfig(cfg.ClickHouseCAFile)
+	if err != nil {
+		return err
+	}
+	// Chỉ kết nối trực tiếp tới kho đã xác minh, không chuyển bí mật qua proxy.
+	transport := &http.Transport{TLSClientConfig: tlsConfig}
+	defer transport.CloseIdleConnections()
+	search.http.Transport = transport
+
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
