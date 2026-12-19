@@ -16,6 +16,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"fmt"
+	"log/slog"
 	randv2 "math/rand/v2"
 	"time"
 
@@ -57,6 +58,13 @@ type Config struct {
 	MachineGUID string
 	// SupportsUninstallSecret bật thương lượng trong Hello của Agent mới.
 	SupportsUninstallSecret bool
+	// Log: nơi Connect ghi việc tạo hàng đợi mới kèm số bản ghi bỏ lại.
+	// nil thì dùng slog.Default() (stderr của lệnh edr-agent-sim).
+	Log *slog.Logger
+	// Sleep: chờ d trước khi nối lại, trả lỗi khi ctx bị huỷ trước. nil thì
+	// chờ bằng đồng hồ thật; test tiêm hàm khác để không chờ thật và đọc
+	// được thời gian chờ đã chọn.
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // Identity là định danh của máy giả lập sau khi đăng ký.

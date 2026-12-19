@@ -36,6 +36,53 @@ func (s *State) QueueEpoch(ctx context.Context) ([]byte, error) {
 	return epoch, nil
 }
 
+// NewQueue bỏ hàng đợi gửi hiện tại và tạo hàng đợi mới, khi Gateway báo hàng
+// đợi đã nghỉ (06.1, QUEUE_EPOCH_RETIRED): epoch mới, mọi luồng đánh số lại từ
+// 1, mốc về 0. Bản ghi chưa Ack của hàng đợi cũ bị bỏ, không gửi lại: server
+// đã tính chúng vào khoảng mất loại 2 khi hàng đợi đó nghỉ. Định danh Agent
+// (chứng chỉ, install_id) giữ nguyên, khác RemoveState.
+//
+// Tham số:
+//   - ctx: huỷ thì bỏ giao dịch; hàng đợi cũ giữ nguyên.
+//
+// Trả số bản ghi chưa Ack đã bỏ, cộng mọi luồng, để phía gọi ghi log. Lỗi khi
+// đọc, ghi tệp hay nguồn ngẫu nhiên lỗi; khi đó không có gì đổi.
+func (s *State) NewQueue(ctx context.Context) (int64, error) {
+	epoch := make([]byte, uplinkcontract.QueueEpochBytes)
+	if _, err := rand.Read(epoch); err != nil {
+		return 0, fmt.Errorf("sinh queue_epoch: %w", err)
+	}
+	// Một giao dịch: bị giết giữa chừng thì hoặc còn nguyên hàng đợi cũ, hoặc
+	// đã có hàng đợi mới rỗng; không bao giờ epoch mới đi cùng số của epoch cũ.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("mở giao dịch hàng đợi mới: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var dropped int64
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM queue_record`).Scan(&dropped); err != nil {
+		return 0, fmt.Errorf("đếm bản ghi bỏ lại: %w", err)
+	}
+	// Xoá bản ghi trước dòng tiến độ mà chúng tham chiếu.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM queue_record`); err != nil {
+		return 0, fmt.Errorf("bỏ bản ghi của hàng đợi cũ: %w", err)
+	}
+	// Không còn dòng tiến độ thì luồng bắt đầu lại từ 1 (lastSeq tạo lại dòng
+	// với last_seq 0) và Hello không báo mốc nào, tức mốc 0 cho mọi luồng.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM stream_progress`); err != nil {
+		return 0, fmt.Errorf("bỏ tiến độ của hàng đợi cũ: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO queue (id, queue_epoch) VALUES (1, ?)
+		ON CONFLICT (id) DO UPDATE SET queue_epoch = excluded.queue_epoch`, epoch); err != nil {
+		return 0, fmt.Errorf("lưu queue_epoch mới: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit hàng đợi mới: %w", err)
+	}
+	return dropped, nil
+}
+
 // Enqueue cấp số thứ tự liền mạch cho các bản ghi rồi lưu vào hàng đợi của
 // luồng, trong một giao dịch (06.1: mỗi luồng một dãy bắt đầu từ 1).
 //

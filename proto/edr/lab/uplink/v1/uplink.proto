@@ -229,6 +229,11 @@ enum CloseReason {
   CLOSE_REASON_SERVER_SHUTDOWN = 6;
   // Agent vi phạm giao thức (frame đầu không phải Hello, frame quá lớn…).
   CLOSE_REASON_PROTOCOL_ERROR = 7;
+  // queue_epoch của Hello thuộc hàng đợi đã nghỉ (Agent đã đổi hàng đợi, hoặc
+  // Máy khôi phục ảnh đĩa cũ). Server không đổi gì; agent không gửi lại hàng
+  // đợi đó, tạo hàng đợi mới đánh số từ 1 rồi nối lại theo lịch thử lại có
+  // jitter. Agent cũ chưa biết giá trị này xử lý như lý do không xác định.
+  CLOSE_REASON_QUEUE_EPOCH_RETIRED = 8;
 }
 
 // Frame cuối Gateway gửi trước khi đóng stream.

@@ -83,22 +83,6 @@ func OpenSessionReason(err error) (amv1.OpenSessionErrorReason, bool) {
 	return amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNSPECIFIED, false
 }
 
-// QueueEpochChangedReason là reason (domain Domain, mã FAILED_PRECONDITION)
-// Agent Management trả khi Hello mang queue_epoch khác epoch đang lưu của
-// Agent. Gateway đóng phiên PROTOCOL_ERROR như Phase 1. Chỉ dùng tới ticket
-// 03 của Phase 2: ticket đó thay bằng đối chiếu epoch của 06.1 ("Mở phiên và
-// đối chiếu mốc": cho epoch cũ nghỉ, ghi khoảng loại 2) và bỏ reason này.
-const QueueEpochChangedReason = "QUEUE_EPOCH_CHANGED"
-
-// QueueEpochChanged báo err có phải lỗi QueueEpochChangedReason của
-// OpenSession không.
-//
-// Tham số:
-//   - err: lỗi của lời gọi OpenSession.
-func QueueEpochChanged(err error) bool {
-	return status.Code(err) == codes.FailedPrecondition && errorReason(err) == QueueEpochChangedReason
-}
-
 // UplinkError tạo lỗi của ReserveUplink và CommitUplink: gRPC status kèm
 // ErrorInfo{reason, Domain} (06.11, enum UplinkErrorReason).
 //
