@@ -13,6 +13,8 @@
 
 **Thay đổi 20/12/2026** Theo ticket 02 của Phase 2 (Gateway ghi lô lên `agent.events.raw` trước khi `Ack`). (1) Khối Protobuf ở mục 2 import `edr/lab/uplink/v1/uplink.proto`, đúng đường dẫn trong `proto/` của repo, để `make proto-sync` so khối này với `proto/edr/lab/raw/v1/raw.proto`; nội dung message không đổi. (2) Topic `agent.events.raw` trong lab: một partition, giữ 72 giờ như bảng mục 1, tạo ở mỗi lần dựng lab. Sửa theo: mục 2; README mục "Kiểm tra bản nháp". Chưa sửa theo: quyền theo danh tính trên bus (ticket 12), `agent.scan` (ticket 18).
 
+**Thay đổi 20/12/2026** Theo ticket 05 của Phase 2 (Event normalize chuẩn hoá lô KT-05 sang OCSF, chạy với Redpanda và Vector thật); đề xuất của người viết, chưa chốt. (1) Bảng mục 3 thêm `metadata.product` và `device.type_id`, hai trường OCSF v1.4.0 bắt buộc; bảng đầy đủ kiểu đăng nhập Windows sang `logon_type_id`; định dạng các trường `edr.*` trong JSON. (2) Tên Máy rỗng thì bỏ cả đối tượng `device`, không chỉ `device.hostname`. (3) Thêm tập mã lỗi cố định của Event normalize và kiểm Kafka key khớp `agent_id`. (4) Thêm JSON mẫu của bản ghi 42 trong fixture. Dòng này giải quyết phần "descriptor và fixture chạy trong lab" (dòng thay đổi 19/12/2026 thứ nhất) và phần "cấu hình Vector" của Event normalize (hai dòng 19/12/2026 sau). Sửa theo: mục 3. Chưa sửa theo: mục 3 "Lỗi dữ liệu và phát lại" theo quyết định DLQ giữ byte envelope (ticket 06), cấu hình Vector của Event sink (ticket 08), `agent.scan` (ticket 18), luồng ALERT (ticket 17).
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -88,14 +90,56 @@ Lab dùng **tập con OCSF v1.4.0** và kiểm theo phiên bản này. HLD quy�
 | --- | --- |
 | `category_uid`, `class_uid`, `type_uid` | Category 3, class 3002. `type_uid = 3002 × 100 + activity_id`. |
 | `activity_id`, `status_id` | Logon 1, Logoff 2. Success 1, Failure 2. Giá trị thiếu hoặc chưa hỗ trợ đi DLQ cho fixture v1, thay vì gán là đăng nhập thất bại. |
-| `severity_id`, `time`, `metadata.version` | Mức thông tin 1 trong lab; thời điểm UTC theo mili giây từ nguồn; phiên bản schema `1.4.0`. Mức cảnh báo SOC do Detection engine quyết định. |
-| `user.name`, `user.uid`, `src_endpoint.ip` | Ánh xạ tài khoản, SID và IP nguồn khi có. Kiểm định dạng IP trước khi tách cột. IP thiếu là một giá trị chưa quan sát được, dấu hiệu này được giữ khi truy vấn. |
-| `edr.windows_event_id`, `logon_type_id`, `logon_type` | Giữ mã sự kiện Windows. Với KT-05, `logon_type` nguồn là chuỗi `"3"`, ánh xạ thành số 3 và tên `Network` theo [từ điển v1.4.0](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/dictionary.json). |
-| `edr.*` | Thêm định danh và provenance từ envelope. Bản ghi Kafka mang một sự kiện chuẩn hoá. Mỗi record lỗi giữ source topic/partition/offset, index nếu đã tách được và mã lỗi. |
+| `severity_id`, `time`, `metadata` | Mức thông tin 1 trong lab; thời điểm UTC theo mili giây từ nguồn; phiên bản schema `metadata.version = "1.4.0"`. OCSF v1.4.0 bắt buộc `metadata.product`, lab ghi `{"name": "EDR Agent", "vendor_name": "EDR Server"}`. Mức cảnh báo SOC do Detection engine quyết định. |
+| `user.name`, `user.uid`, `src_endpoint.ip` | Ánh xạ tài khoản, SID và IP nguồn khi có. Kiểm định dạng IP trước khi tách cột. IP thiếu là một giá trị chưa quan sát được, dấu hiệu này được giữ khi truy vấn. Class 3002 bắt buộc `user`, nên thiếu cả tài khoản lẫn SID thì đi DLQ. |
+| `edr.windows_event_id`, `logon_type_id`, `logon_type` | Giữ mã sự kiện Windows. Với KT-05, `logon_type` nguồn là chuỗi `"3"`, ánh xạ thành số 3 và tên `Network` theo [từ điển v1.4.0](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/dictionary.json). Bảng đầy đủ: Windows `"0"` thành 1 `System`; `"2"`–`"5"` và `"7"`–`"13"` giữ số và lấy tên theo từ điển; giá trị khác, ví dụ `"6"` (Proxy), thành 99 `Other` và `logon_type` giữ chuỗi gốc. Nguồn không có kiểu đăng nhập thì bỏ cả hai trường. |
+| `device.hostname`, `device.type_id` | Tên Máy lấy từ envelope theo mục 2. OCSF v1.4.0 bắt buộc `device.type_id`; envelope chưa mang loại máy nên lab ghi 0 `Unknown`. |
+| `edr.*` | Thêm định danh và provenance từ envelope. Bản ghi Kafka mang một sự kiện chuẩn hoá. Mỗi record lỗi giữ source topic/partition/offset, index nếu đã tách được và mã lỗi. Định dạng trong JSON: `edr.agent_id`, `edr.group_id` là UUID chữ thường; `edr.stream` là tên luồng (`"TELEMETRY"`); `edr.queue_epoch` là hex chữ thường 32 ký tự; `edr.record_seq` là chuỗi thập phân; `edr.received_at` là số nguyên mili giây UTC. |
 
-Khi tên Máy chưa biết, Gateway giữ chuỗi rỗng trong envelope và Event normalize bỏ trường `device.hostname` trong JSON OCSF. Event sink chép `device.hostname` sang cột `hostname`, dùng chuỗi rỗng nếu thiếu trường này. Không tra lại hồ sơ. Khi ghi ClickHouse, Event sink chuyển `edr.stream` thành số luồng theo 06.1. Chép `edr.queue_epoch` dạng hex thường 32 ký tự và `edr.record_seq` từ chuỗi thập phân sang Int64 sau kiểm miền 1–MaxInt64. Kiểm đủ khoá nguồn và ID khớp trước khi ghi, kể cả khi phát lại. Chỉ nhận luồng 1, 2 hoặc 3.
+Khi tên Máy chưa biết, Gateway giữ chuỗi rỗng trong envelope và Event normalize bỏ cả đối tượng `device` trong JSON OCSF, vì `device` có mặt thì phải có `type_id` mà không có tên Máy thì đối tượng này không mang thông tin gì. Event sink chép `device.hostname` sang cột `hostname`, dùng chuỗi rỗng nếu thiếu trường này. Không tra lại hồ sơ. Khi ghi ClickHouse, Event sink chuyển `edr.stream` thành số luồng theo 06.1. Chép `edr.queue_epoch` dạng hex thường 32 ký tự và `edr.record_seq` từ chuỗi thập phân sang Int64 sau kiểm miền 1–MaxInt64. Kiểm đủ khoá nguồn và ID khớp trước khi ghi, kể cả khi phát lại. Chỉ nhận luồng 1, 2 hoặc 3.
 
 `raw` ở ClickHouse chứa **JSON sự kiện đã chuẩn hoá** với tập con OCSF và `edr`. Payload protobuf gốc nằm trên topic nguồn trong thời gian lưu cấu hình. Console truy cập sự kiện qua Event Search. Log vận hành dùng ID và mã lỗi, tránh chứa SID, tài khoản, nội dung nhạy cảm hoặc nguyên payload. Điều tra DLQ cần quyền đọc theo dữ liệu gốc.
+
+Bản ghi 42 của fixture ở mục 2 (KT-05, nhóm `6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11`, đăng nhập mạng thất bại) cho đúng bản ghi `events.norm` sau, với Kafka key `00000000-0000-4000-8000-000000000005`. Unit test của Event normalize (`deploy/vector/tests/event-normalize.test.yaml`) so cả đối tượng này.
+
+```json
+{
+  "category_uid": 3, "class_uid": 3002, "type_uid": 300201,
+  "activity_id": 1, "status_id": 2, "severity_id": 1,
+  "time": 1764576001000,
+  "metadata": {"version": "1.4.0", "product": {"name": "EDR Agent", "vendor_name": "EDR Server"}},
+  "user": {"name": "KT05\\administrator", "uid": "S-1-0-0"},
+  "src_endpoint": {"ip": "192.0.2.10"},
+  "logon_type_id": 3, "logon_type": "Network",
+  "device": {"hostname": "KT-05", "type_id": 0},
+  "edr": {
+    "event_id": "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970",
+    "agent_id": "00000000-0000-4000-8000-000000000005",
+    "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+    "stream": "TELEMETRY",
+    "queue_epoch": "00112233445566778899aabbccddeeff",
+    "record_seq": "42",
+    "received_at": 1764577800123,
+    "windows_event_id": 4625
+  }
+}
+```
+
+**Mã lỗi của Event normalize.** Đề xuất của người viết, chưa chốt. Tập mã cố định để số đếm theo mã lỗi có nhãn giới hạn. Mỗi phần tử chỉ mang mã đầu tiên khớp theo thứ tự trong bảng.
+
+| Mã | Phạm vi | Khi nào |
+| --- | --- | --- |
+| `INVALID_RAW_ENVELOPE` | Cả envelope | Không giải mã được `RawUplinkBatch`; `agent_id` hoặc `group_id` không phải UUID chữ thường; `queue_epoch` khác 16 byte; thiếu giờ nhận; `first_seq` < 1, `count` < 1 hoặc số cuối vượt Int64; Kafka key khác `agent_id`. Không đoán Agent hay số. |
+| `UNSUPPORTED_PAYLOAD` | Cả envelope | Luồng khác TELEMETRY hoặc `payload_version` khác 1. Luồng ALERT và SCAN chờ ánh xạ riêng. |
+| `INVALID_PAYLOAD` | Cả envelope | Payload không giải mã được hoặc số phần tử khác `count`. |
+| `UNSUPPORTED_EVENT` | Một phần tử | Phần tử không có loại sự kiện đã hỗ trợ (lab mới có Authentication). |
+| `MISSING_EVENT_TIME` | Một phần tử | Thiếu giờ phát sinh. |
+| `AUTH_ACTIVITY_UNSUPPORTED` | Một phần tử | Thiếu thao tác hoặc thao tác khác logon/logoff. |
+| `AUTH_STATUS_UNSUPPORTED` | Một phần tử | Thiếu kết quả hoặc kết quả khác thành công/thất bại. |
+| `AUTH_USER_MISSING` | Một phần tử | Thiếu cả tài khoản lẫn SID. |
+| `INVALID_SOURCE_IP` | Một phần tử | IP nguồn có giá trị nhưng không phải IPv4 hay IPv6. |
+
+Lỗi một phần tử vẫn mang index gốc, `record_seq` và `event_id` đã tính trước lọc. Các phần tử khác của cùng envelope đi tiếp `events.norm`.
 
 ### Mẫu đối chiếu cho 2B
 
