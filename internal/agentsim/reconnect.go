@@ -3,21 +3,12 @@ package agentsim
 import (
 	"context"
 	"errors"
-	"log/slog"
-	randv2 "math/rand/v2"
 	"time"
 
-	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
-)
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
-// Bước đầu của lịch thử lại Q34 (06.1, "Lỗi và hành vi reconnect"): chờ 1
-// giây, cộng trừ 20% để các Máy cùng bị đóng phiên không nối lại cùng lúc.
-// Các bước sau (nhân đôi tới 60 giây) thuộc ticket 04 của Phase 2.
-const (
-	// retiredQueueBaseDelay: thời gian chờ gốc trước lần nối lại đầu tiên.
-	retiredQueueBaseDelay = time.Second
-	// retiredQueueJitter: biên jitter mỗi phía, 20% của thời gian chờ gốc.
-	retiredQueueJitter = retiredQueueBaseDelay / 5
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 )
 
 // Connect mở phiên như OpenSession và tự xử lý lý do đóng phiên mà Agent sửa
@@ -25,12 +16,14 @@ const (
 // hàng đợi của Hello đã nghỉ, thường vì Máy khôi phục ảnh đĩa cũ sau khi
 // Agent đã chuyển sang hàng đợi khác. Agent không gửi lại hàng đợi đó: bỏ các
 // bản ghi chưa Ack, tạo hàng đợi mới đánh số từ 1, ghi log số bản ghi bỏ
-// lại, chờ bước đầu của lịch thử lại rồi nối lại một lần.
+// lại, chờ bước đầu của lịch thử lại Q34 (1 giây ±20%, không dưới
+// retry_after_ms) rồi nối lại một lần. Deliver dùng cùng cách xử lý nhưng
+// tiếp tục theo lịch Q34 đầy đủ.
 //
 // Tham số giống OpenSession:
 //   - ctx: sống suốt phiên; huỷ trong lúc chờ thì Connect trả ctx.Err().
-//   - cfg: địa chỉ Gateway, CA, proxy; cfg.Log nhận dòng log bỏ hàng đợi,
-//     cfg.Sleep thay đồng hồ thật khi test.
+//   - cfg: địa chỉ Gateway, CA, proxy; cfg.Log nhận dòng log bỏ hàng đợi;
+//     cfg.Clock, cfg.Random, cfg.NetworkUp điều khiển lần chờ.
 //   - id:  định danh đã đăng ký.
 //   - st:  trạng thái máy giả lập; NewQueue thay hàng đợi trong đó.
 //
@@ -41,52 +34,226 @@ const (
 // thì có lỗi phía server, Connect không thử tiếp).
 func Connect(ctx context.Context, cfg Config, id Identity, st *State) (*Session, error) {
 	session, err := OpenSession(ctx, cfg, id, st)
-	var closed *SessionClosedError
-	if !errors.As(err, &closed) || closed.Reason != uplinkv1.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED {
+	closed, retired := retiredQueue(err)
+	if !retired {
 		return session, err
 	}
-	dropped, err := st.NewQueue(ctx)
-	if err != nil {
+	if err := replaceRetiredQueue(ctx, cfg, id, st); err != nil {
 		return nil, err
 	}
-	logger := cfg.Log
-	if logger == nil {
-		logger = slog.Default()
-	}
-	// Số bản ghi bỏ lại là dữ liệu mất hẳn: server đã ghi khoảng loại 2
-	// (QUEUE_RECREATED) cho hàng đợi này khi nó nghỉ, còn log này cho người
-	// vận hành Máy biết phía agent mất bao nhiêu.
-	logger.WarnContext(ctx, "server báo hàng đợi đã nghỉ; bỏ hàng đợi cũ, tạo hàng đợi mới",
-		"agent_id", id.AgentID, "dropped_records", dropped)
-	// Gateway không kèm retry_after cho lý do này, nhưng nếu có thì không
-	// nối lại sớm hơn server yêu cầu.
-	wait := max(retiredQueueDelay(randv2.Float64()), closed.RetryAfter) // #nosec G404 -- jitter thời điểm nối lại, không phải bí mật.
-	sleep := cfg.Sleep
-	if sleep == nil {
-		sleep = sleepContext
-	}
-	if err := sleep(ctx, wait); err != nil {
+	schedule := newRetrySchedule(cfg.random())
+	step := schedule.failed(closed.RetryAfter)
+	if _, err := waitRetry(ctx, cfg.clock(), cfg.NetworkUp, cfg.random(), step, closed.RetryAfter); err != nil {
 		return nil, err
 	}
 	return OpenSession(ctx, cfg, id, st)
 }
 
-// retiredQueueDelay tính thời gian chờ trước lần nối lại đầu tiên từ số
-// ngẫu nhiên r trong [0, 1): r=0 cho 0,8 giây, r=0,5 cho 1 giây, r tiến tới
-// 1 cho gần 1,2 giây. Tách khỏi nguồn ngẫu nhiên để test kiểm được biên.
-func retiredQueueDelay(r float64) time.Duration {
-	return retiredQueueBaseDelay - retiredQueueJitter + time.Duration(r*float64(2*retiredQueueJitter))
+// retiredQueue cho biết err có phải Gateway báo hàng đợi đã nghỉ không.
+//
+// Tham số:
+//   - err: lỗi của OpenSession.
+//
+// Trả (lỗi đóng phiên, true) với SessionClosed QUEUE_EPOCH_RETIRED;
+// (nil, false) với mọi lỗi khác và nil.
+func retiredQueue(err error) (*SessionClosedError, bool) {
+	var closed *SessionClosedError
+	if errors.As(err, &closed) && closed.Reason == uplinkv1.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED {
+		return closed, true
+	}
+	return nil, false
 }
 
-// sleepContext chờ d bằng đồng hồ thật. Trả nil khi hết d, ctx.Err() khi ctx
-// bị huỷ trước (lệnh bị dừng bằng Ctrl-C hoặc test kết thúc).
-func sleepContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
+// replaceRetiredQueue bỏ hàng đợi đã nghỉ, tạo hàng đợi mới và ghi log số
+// bản ghi bỏ lại (06.1 "Simulator nhận QUEUE_EPOCH_RETIRED").
+//
+// Tham số:
+//   - ctx: huỷ thì bỏ giao dịch; hàng đợi cũ giữ nguyên.
+//   - cfg: cfg.Log nhận dòng log.
+//   - id:  định danh, để gắn agent_id vào log.
+//   - st:  trạng thái máy giả lập.
+//
+// Trả lỗi SQLite của NewQueue.
+func replaceRetiredQueue(ctx context.Context, cfg Config, id Identity, st *State) error {
+	dropped, err := st.NewQueue(ctx)
+	if err != nil {
+		return err
 	}
+	// Số bản ghi bỏ lại là dữ liệu mất hẳn: server đã ghi khoảng loại 2
+	// (QUEUE_RECREATED) cho hàng đợi này khi nó nghỉ, còn log này cho người
+	// vận hành Máy biết phía agent mất bao nhiêu.
+	cfg.logger().WarnContext(ctx, "server báo hàng đợi đã nghỉ; bỏ hàng đợi cũ, tạo hàng đợi mới",
+		"agent_id", id.AgentID, "dropped_records", dropped)
+	return nil
+}
+
+// DeliverReport là kết quả một lần Deliver.
+type DeliverReport struct {
+	// Received: mốc telemetry server báo trong HelloResult của phiên đầu tiên
+	// mở được, trước khi gửi; cho thấy server đã lưu bao nhiêu từ trước.
+	Received int64
+	// Flush: cộng dồn mọi phiên: số lô đã gửi (kể cả lô bị RETRY_LATER), số
+	// bản ghi được Ack, mốc telemetry cuối cùng.
+	Flush FlushResult
+	// Retries: số lần thất bại tạm thời đã chờ theo lịch Q34 rồi thử lại.
+	Retries int
+	// Degraded: số lần báo suy giảm (đủ 10 lần thất bại trong một đợt).
+	Degraded int
+}
+
+// Deliver gửi hết bản ghi telemetry đang chờ, như vòng gửi của EDR Agent: mở
+// phiên (xử lý hàng đợi đã nghỉ như Connect), gửi từng lô theo nhịp gửi bù,
+// và với lỗi tạm thời thì chờ theo lịch Q34 rồi thử lại, mãi tới khi hàng
+// đợi rỗng, gặp lỗi vĩnh viễn hoặc ctx bị huỷ (kế hoạch Q34, Q46).
+//
+// Lỗi tạm thời: Reject RETRY_LATER (gửi lại trên cùng phiên); SessionClosed
+// SERVER_UNAVAILABLE hoặc SERVER_SHUTDOWN, QUEUE_EPOCH_RETIRED (tạo hàng
+// đợi mới), lỗi kết nối gRPC, Gateway kết thúc stream không báo lý do (nối
+// lại phiên mới). Mỗi lần chờ không dưới retry_after_ms server gửi kèm. Lần
+// thất bại thứ 10 liên tiếp của một đợt ghi log suy giảm (trường
+// degraded_after_failures) rồi nghỉ 5 phút. Lô được Ack hoặc tín hiệu mạng
+// phục hồi đưa lịch về đầu đợt.
+//
+// Tham số:
+//   - ctx: giới hạn thời gian của cả lần gửi; huỷ thì dừng, bản ghi chưa Ack
+//     vẫn ở hàng đợi cho lần sau.
+//   - cfg: địa chỉ Gateway, CA, proxy; cfg.Clock, cfg.Random, cfg.NetworkUp
+//     cho lịch thử lại và nhịp gửi bù; cfg.Log cho log hàng đợi mới và suy giảm.
+//   - id:  định danh đã đăng ký.
+//   - st:  trạng thái máy giả lập.
+//
+// Trả báo cáo (vẫn có số đã làm khi lỗi). Lỗi vĩnh viễn trả nguyên:
+// *SessionClosedError với REPLACED, DUPLICATE_SESSION, CERT_REVOKED,
+// UNENROLLED, PROTOCOL_ERROR; *RejectError với SEQ_GAP hoặc mã làm luồng
+// dừng (SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION); *StreamStoppedError;
+// lỗi tệp trạng thái; ctx.Err() khi bị huỷ.
+func Deliver(ctx context.Context, cfg Config, id Identity, st *State) (DeliverReport, error) {
+	var (
+		report   DeliverReport
+		session  *Session
+		opened   bool // Đã có HelloResult đầu tiên để điền Received.
+		schedule = newRetrySchedule(cfg.random())
+		// pace: nhịp gửi bù dùng chung qua các phiên, để nối lại không mở
+		// thêm hạn mức 100 bản ghi/giây.
+		pace = newReplayPacer(cfg.clock())
+	)
+	defer func() {
+		if session != nil {
+			session.Close()
+		}
+	}()
+	for {
+		var err error
+		if session == nil {
+			session, err = OpenSession(ctx, cfg, id, st)
+			if closed, retired := retiredQueue(err); retired {
+				if err := replaceRetiredQueue(ctx, cfg, id, st); err != nil {
+					return report, err
+				}
+				err = closed // Chờ theo lịch rồi mở phiên với hàng đợi mới.
+			}
+			if err == nil {
+				session.pace = pace
+				if !opened {
+					opened = true
+					report.Received, _ = ReceivedOf(session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
+				}
+			}
+		}
+		if err == nil {
+			var flushed FlushResult
+			flushed, err = session.Flush(ctx)
+			report.Flush.Batches += flushed.Batches
+			report.Flush.Acked += flushed.Acked
+			if flushed.Acked > 0 {
+				schedule.succeeded() // Server nhận được dữ liệu: đợt thất bại kết thúc.
+			}
+			if err == nil {
+				// Mốc cuối đọc từ tiến độ đã lưu: gồm cả mốc HelloResult báo
+				// khi lần Flush cuối không còn gì để gửi.
+				progress, err := st.Progress(ctx, uplinkv1.Stream_STREAM_TELEMETRY)
+				report.Flush.AckedSeq = progress.AckedSeq
+				return report, err
+			}
+		}
+		retryAfter, action := classifyDeliverError(ctx, err)
+		switch action {
+		case deliverStop:
+			return report, err
+		case deliverReconnect:
+			if session != nil {
+				session.Close()
+				session = nil
+			}
+		case deliverResend:
+			// Phiên vẫn mở (06.1: Reject không đóng phiên); gửi lại trên nó.
+		}
+		report.Retries++
+		step := schedule.failed(retryAfter)
+		if step.Degraded {
+			report.Degraded++
+			cfg.logger().WarnContext(ctx, "gửi dữ liệu suy giảm: thất bại liên tiếp, nghỉ trước đợt thử mới",
+				"agent_id", id.AgentID, "degraded_after_failures", retryRoundAttempts, "rest", step.Wait, "err", err)
+		}
+		woke, err := waitRetry(ctx, cfg.clock(), cfg.NetworkUp, cfg.random(), step, retryAfter)
+		if err != nil {
+			return report, err
+		}
+		if woke {
+			schedule.succeeded() // Mạng vừa phục hồi: thử lại như đầu đợt mới.
+		}
+	}
+}
+
+// deliverAction là việc Deliver làm sau một lỗi.
+type deliverAction int
+
+const (
+	// deliverStop: lỗi vĩnh viễn, trả lỗi cho phía gọi.
+	deliverStop deliverAction = iota
+	// deliverResend: lỗi tạm thời của một lô, phiên vẫn mở; chờ rồi gửi lại.
+	deliverResend
+	// deliverReconnect: phiên đã hỏng hoặc chưa mở được; chờ rồi mở phiên mới.
+	deliverReconnect
+)
+
+// classifyDeliverError phân loại lỗi của OpenSession hoặc Flush cho Deliver
+// (06.1 "Lỗi và hành vi reconnect"), tách lỗi tạm thời khỏi lỗi vĩnh viễn.
+//
+// Tham số:
+//   - ctx: context của Deliver; đã huỷ thì mọi lỗi là vĩnh viễn.
+//   - err: lỗi khác nil.
+//
+// Trả retry_after server gửi kèm (0 khi không có) và việc phải làm.
+func classifyDeliverError(ctx context.Context, err error) (time.Duration, deliverAction) {
+	if ctx.Err() != nil {
+		return 0, deliverStop
+	}
+	var rejected *RejectError
+	if errors.As(err, &rejected) {
+		if rejected.Reject.GetCode() == uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER {
+			return time.Duration(rejected.Reject.GetRetryAfterMs()) * time.Millisecond, deliverResend
+		}
+		return 0, deliverStop
+	}
+	var closed *SessionClosedError
+	if errors.As(err, &closed) {
+		switch closed.Reason {
+		case uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE,
+			uplinkv1.CloseReason_CLOSE_REASON_SERVER_SHUTDOWN,
+			uplinkv1.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED:
+			return closed.RetryAfter, deliverReconnect
+		}
+		return 0, deliverStop
+	}
+	if errors.Is(err, errStreamEndedWithoutClose) {
+		return 0, deliverReconnect
+	}
+	// Lỗi gRPC của kết nối: Gateway không tới được, kết nối đứt, Gateway
+	// đóng phiên im lặng (DEADLINE_EXCEEDED) hay đang quá tải.
+	switch status.Code(err) {
+	case codes.Unavailable, codes.DeadlineExceeded, codes.Aborted, codes.ResourceExhausted:
+		return 0, deliverReconnect
+	}
+	return 0, deliverStop
 }

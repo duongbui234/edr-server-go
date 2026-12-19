@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
@@ -54,6 +55,11 @@ type CLIConfig struct {
 	// DownloadDir: thư mục lưu gói tải về, cạnh tệp trạng thái trong lab.
 	// Tệp đang tải dở nằm ở đây với đuôi .part, để lần chạy sau tải tiếp.
 	DownloadDir string `env:"EDR_AGENT_SIM_DOWNLOAD_DIR" envDefault:"/var/lib/edr-agent-sim/downloads"`
+	// DeliverTimeout: hạn của phần gửi trong lệnh kt05. Lệnh gửi theo lịch
+	// thử lại Q34 như Agent thật; không có hạn thì Gateway hỏng hẳn làm lệnh
+	// (và smoke đang chờ nó) treo mãi. Mặc định 2 phút: đủ cho các bước 1, 2,
+	// 4… giây đầu của lịch khi lab vừa khởi động. Phải dương.
+	DeliverTimeout time.Duration `env:"EDR_AGENT_SIM_DELIVER_TIMEOUT" envDefault:"2m"`
 }
 
 // Lệnh con của edr-agent-sim.
@@ -130,6 +136,11 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	if err := config.Load(&cfg); err != nil {
 		return err
 	}
+	// 0 hay âm không có nghĩa "không giới hạn" ở lệnh một lần: báo lỗi cấu
+	// hình trước khi mở tệp trạng thái hay kết nối.
+	if cfg.DeliverTimeout <= 0 {
+		return fmt.Errorf("EDR_AGENT_SIM_DELIVER_TIMEOUT = %s, phải dương", cfg.DeliverTimeout)
+	}
 	if cfg.ProxyURL != "" {
 		// Báo cấu hình sai trước khi mở tệp trạng thái hoặc kết nối.
 		if _, err := httpProxyAddr(cfg.ProxyURL); err != nil {
@@ -162,6 +173,7 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 			Hostname:                cfg.Hostname,
 			MachineGUID:             cfg.MachineGUID,
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret,
+			DeliverTimeout:          cfg.DeliverTimeout, // Lệnh kt05 không treo khi Gateway hỏng hẳn.
 		},
 		st:     st,
 		stdout: stdout,

@@ -88,6 +88,13 @@ type Config struct {
 	// lúc đó. Mặc định 5 giây (đề xuất của người viết, chưa chốt), nhỏ hơn
 	// nhiều so với 3 chu kỳ heartbeat. Phải dương.
 	BusWriteTimeout time.Duration `env:"EDR_AGENT_GATEWAY_BUS_WRITE_TIMEOUT" envDefault:"5s"`
+	// MaxConcurrentBatches: số lô tối đa bản Gateway này xử lý cùng lúc trên
+	// mọi phiên (06.1 "Hàng đợi simulator"; kế hoạch Q22: 64). Lô tới khi đã
+	// đủ chỗ nhận RETRY_LATER kèm 1 giây; heartbeat và mở phiên vẫn được
+	// phục vụ. Lớn quá thì một nhóm Máy nối lại đồng loạt chiếm hết kết nối
+	// tới Agent Management và broker; nhỏ quá thì Agent nhận RETRY_LATER cả
+	// khi hệ thống còn sức. Phải dương.
+	MaxConcurrentBatches int `env:"EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES" envDefault:"64"`
 	// OpenSessionTimeout: hạn chờ Agent Management trả lời OpenSession. Thiếu
 	// hạn thì agent treo ở bước mở phiên khi Agent Management treo; quá hạn
 	// thì agent nhận SessionClosed SERVER_UNAVAILABLE và nối lại sau.
@@ -157,6 +164,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	// Hạn 0 hay âm làm mọi lần ghi bus hết hạn ngay: không lô nào được Ack.
 	if cfg.BusWriteTimeout <= 0 {
 		return fmt.Errorf("EDR_AGENT_GATEWAY_BUS_WRITE_TIMEOUT = %s, phải dương", cfg.BusWriteTimeout)
+	}
+	// 0 hay âm không có nghĩa "không giới hạn": NewServer sẽ lặng lẽ đổi sang
+	// 64, nên báo lỗi cấu hình thay vì chạy với giá trị khác giá trị đã đặt.
+	if cfg.MaxConcurrentBatches <= 0 {
+		return fmt.Errorf("EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES = %d, phải dương", cfg.MaxConcurrentBatches)
 	}
 	identity, err := mtls.Load(cfg.InternalTLSCAFile, cfg.InternalTLSCertFile, cfg.InternalTLSKeyFile, mtls.AgentGateway)
 	if err != nil {
@@ -309,8 +321,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		SessionChecks:        checks,    // Cùng sổ stream mà worker downlink đối chiếu.
 		Packages:             packages,
 		Revocations:          revocations,
-		RawWriter:            rawWriter,           // Lô lên bus trước khi Ack.
-		BusWriteTimeout:      cfg.BusWriteTimeout, // Hạn chờ broker của mỗi lô.
+		RawWriter:            rawWriter,                // Lô lên bus trước khi Ack.
+		BusWriteTimeout:      cfg.BusWriteTimeout,      // Hạn chờ broker của mỗi lô.
+		MaxConcurrentBatches: cfg.MaxConcurrentBatches, // Trần lô xử lý cùng lúc, quá thì RETRY_LATER.
 		Log:                  rt.Log,
 	})
 	serveErr := make(chan error, 1)
