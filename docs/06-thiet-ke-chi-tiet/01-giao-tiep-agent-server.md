@@ -674,7 +674,7 @@ Các khối Protobuf ở trên giữ hợp đồng đang chạy để `make prot
 | `CloseReason` trong `uplink.proto` | Thêm `CLOSE_REASON_QUEUE_EPOCH_RETIRED = 8`: epoch của `Hello` đã nghỉ, Agent tạo hàng đợi mới rồi nối lại. Agent cũ chưa biết giá trị này xử lý như lý do không xác định. | Mục “Mở phiên và đối chiếu mốc” |
 | `OpenSession` trong `agent_management.proto` | Nhận thêm `queue_epoch` và `last_seen_ack` từng luồng. Trả mốc từng luồng hoặc kết quả “hàng đợi đã nghỉ” để Gateway đóng phiên. | Mục “Mở phiên và đối chiếu mốc” |
 | `ReserveUplink`, `CommitUplink`, `DeclareGap` | RPC mới của Agent Management cho Gateway: giữ chỗ từng bản ghi, xác nhận sau khi broker ghi đủ, khai báo khoảng đã bỏ. Lỗi tạm thời gồm cả phạm vi bị chặn sau khôi phục. | Mục “Trình tự ghi lô” và “Khai báo khoảng đã bỏ” |
-| `GetUplinkHolds` | RPC mới cho API Gateway, trả mọi khoảng chặn đọc của TELEMETRY, ALERT và SCAN kèm dấu hoàn tất; quá 8.192 khoảng trả lỗi cho cả ảnh chụp. | [06.23 mục 3](23-danh-tinh-va-quan-tri.md) |
+| `GetUplinkHolds` | RPC mới cho API Gateway, trả mọi khoảng chặn đọc của TELEMETRY, ALERT và SCAN kèm dấu hoàn tất; quá 1.024 khoảng trả lỗi cho cả ảnh chụp. | [06.23 mục 3](23-danh-tinh-va-quan-tri.md) |
 | Header `edr-type`, `edr-version` trên `agent.status` và bản tin `Status` | Phân loại tin trước khi giải mã. Tin thiếu cả hai header là `AgentPresence` Phase 1. Trường tên Máy trong `Status` khai báo `optional` để phân biệt thiếu hẳn với chuỗi rỗng. | Mục “Protobuf: trạng thái kết nối Agent”, việc mở 14 |
 
 ## Một cổng cho đăng ký, phiên và tải gói

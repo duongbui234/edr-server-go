@@ -112,7 +112,11 @@ func TestEventSearchReadContract(t *testing.T) {
 
 	// Trang mặc định bỏ giờ phát sinh cũ; sắp nhất quán theo ID khi trùng giờ.
 	// Tập lớn vẫn được truyền và áp đủ. Khoảng thực sự chặn nằm ở cuối ảnh.
-	unrelated := &am.UplinkHold{AgentId: uuid.NewString(), Stream: uplink.Stream_STREAM_TELEMETRY, FirstSeq: 1, LastSeq: 9223372036854775807}
+	unrelated := &am.UplinkHold{
+		// Đủ độ dài tối đa của mỗi tuple để kiểm giới hạn multipart.
+		AgentId: uuid.NewString(), Stream: uplink.Stream_STREAM_TELEMETRY, QueueEpoch: make([]byte, 16),
+		FirstSeq: 9223372036854775807, LastSeq: 9223372036854775807,
+	}
 	groupHold := req.Holds.Holds[0]
 	req.Holds.Holds = slices.Repeat([]*am.UplinkHold{unrelated}, agents.MaxUplinkHolds-1)
 	req.Holds.Holds = append(req.Holds.Holds, groupHold)
