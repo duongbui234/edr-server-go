@@ -1,0 +1,55 @@
+--- a/src/sources/kafka.rs
++++ b/src/sources/kafka.rs
+@@ -596,6 +596,11 @@
+         let (end_tx, mut end_signal) = oneshot::channel::<()>();
+
+         let handle = join_set.spawn(async move {
++            // Mốc 0 cho Prometheus thấy được mức tăng ngay từ lỗi đầu tiên.
++            for error_code in ["DELIVERY_REJECTED", "DELIVERY_ERRORED"] {
++                metrics::counter!("kafka_source_delivery_failures_total", "error_code" => error_code)
++                    .increment(0);
++            }
+             let mut messages = p.stream();
+             let (finalizer, mut ack_stream) = OrderedFinalizer::<FinalizerEntry>::new(None);
+
+@@ -620,10 +625,37 @@
+
+                     ack = ack_stream.next() => match ack {
+                         Some((status, entry)) => {
+-                            if status == BatchStatus::Delivered
+-                                && let Err(error) =  consumer.store_offset(&entry.topic, entry.partition, entry.offset) {
+-                                    emit!(KafkaOffsetUpdateError { error });
++                            match status {
++                                BatchStatus::Delivered => {
++                                    if let Err(error) =
++                                        consumer.store_offset(&entry.topic, entry.partition, entry.offset)
++                                    {
++                                        emit!(KafkaOffsetUpdateError { error });
++                                    }
+                                 }
++                                BatchStatus::Rejected | BatchStatus::Errored => {
++                                    let error_code = if status == BatchStatus::Rejected {
++                                        "DELIVERY_REJECTED"
++                                    } else {
++                                        "DELIVERY_ERRORED"
++                                    };
++                                    // Lấy toạ độ từ Kafka, trước mọi biến đổi. Một lô đã tách
++                                    // vẫn chỉ báo một lần cho bản ghi nguồn. Không giới hạn log
++                                    // theo thời gian vì mỗi toạ độ cần phục hồi riêng.
++                                    error!(
++                                        target: "edr_vector_delivery",
++                                        message = "EDR Kafka source record was not delivered",
++                                        error_code,
++                                        topic = %entry.topic,
++                                        partition = entry.partition,
++                                        offset = entry.offset,
++                                        internal_log_rate_limit = false,
++                                    );
++                                    // Nhãn chỉ có trạng thái giao và thành phần Vector.
++                                    metrics::counter!("kafka_source_delivery_failures_total", "error_code" => error_code)
++                                        .increment(1);
++                                }
++                            }
+                         }
+                         None if finalizer.is_none() => {
+                             debug!("Acknowledgement stream complete for partition {}:{}.", &tp.0, tp.1);
