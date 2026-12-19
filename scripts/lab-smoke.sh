@@ -186,8 +186,9 @@ source "$env_file"
 set +a
 
 echo "Dựng lab…"
-# Profile tools không chạy khi up. Build trước để log build không lẫn vào kết quả Enroll.
-"${compose[@]}" build agent-sim
+# Profile tools không chạy khi up. Build trước để log build không lẫn vào kết
+# quả Enroll và kết quả của công cụ DLQ (dlq-migrate dùng cùng image edr-dlq).
+"${compose[@]}" build agent-sim dlq
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 
 echo "Service"
@@ -312,6 +313,46 @@ broken_at="$(printf 'edr-smoke-not-an-envelope\n' |
 check "Event normalize đưa bản ghi không phải envelope vào events.raw.dlq, key agent.events.raw:${broken_at:-?}" \
   eventually 60 dlq_has_key "agent.events.raw:$broken_at"
 
+echo "Công cụ vận hành DLQ (ticket 07 Phase 2)"
+# Chạy công cụ qua Compose như người vận hành: kiểm mạng (data tới Redpanda,
+# backend tới PostgreSQL), job dlq-migrate và quyền runtime của edr_dlq. Luồng
+# phát lại đầy đủ (rút ngắn hạn lưu, sửa ánh xạ, đúng ID sự kiện) nằm ở test
+# tích hợp TestDLQTool*. dlq_tool chạy một lệnh của công cụ; lần đầu Compose
+# chạy job dlq-migrate trước. timeout: broker treo thì báo ✘ thay vì treo smoke.
+dlq_tool() { timeout 120 "${compose[@]}" run --rm -T dlq "$@" 2>/dev/null; }
+dlq_shown="$(dlq_tool show --source "agent.events.raw:${broken_at:-0:0}" || true)"
+# Dòng đầu của mỗi bản ghi "show" in là "dlq=<topic>:<partition>:<offset>".
+dlq_at="$(sed -nE 's/^dlq=(events\.raw\.dlq:[0-9]+:[0-9]+)$/\1/p' <<<"$dlq_shown" | head -1)"
+check "công cụ DLQ tìm bản ghi theo toạ độ nguồn agent.events.raw:${broken_at:-?} (${dlq_at:-không thấy})" \
+  test -n "$dlq_at"
+check "công cụ DLQ đánh giá bản ghi không có danh tính là không phát lại được (NO_IDENTITY)" \
+  grep -q '^replay=refused reason=NO_IDENTITY ' <<<"$dlq_shown"
+check "công cụ DLQ thống kê mã INVALID_RAW_ENVELOPE theo nguồn agent.events.raw" \
+  grep -q '^source_topic=agent.events.raw error_code=INVALID_RAW_ENVELOPE ' <(dlq_tool stats || true)
+# Phát lại đúng bản ghi đó: công cụ bỏ qua nó (không có gì để ghi lại) nhưng
+# vẫn ghi đủ ba loại dòng kiểm toán bằng role runtime.
+dlq_offset="${dlq_at##*:}"
+dlq_partition="${dlq_at%:*}"
+dlq_partition="${dlq_partition##*:}"
+dlq_replayed="$(dlq_tool replay --partition "${dlq_partition:-0}" --from "${dlq_offset:-0}" --to "${dlq_offset:-0}" || true)"
+check "phát lại bản ghi đó bỏ qua nó, không ghi gì lên agent.events.raw (replayed=0 skipped=1)" \
+  grep -qE '^replay request_id=[0-9a-f-]{36} replayed=0 skipped=1 failed=0 filtered=0$' <<<"$dlq_replayed"
+dlq_request="$(sed -nE 's/^replay request_id=([0-9a-f-]{36}) .*/\1/p' <<<"$dlq_replayed")"
+# Đọc bằng role migration: role runtime chỉ được INSERT (ADR 0009).
+dlq_audit() {
+  psql_as dlq_migration "$EDR_DLQ_DB_MIGRATION_PASSWORD" edr_dlq \
+    "SELECT string_agg(action || ' ' || outcome || ' ' || coalesce(reason_code, '-'), ',' ORDER BY CASE action WHEN 'dlq.replay.start' THEN 0 WHEN 'dlq.replay.record' THEN 1 ELSE 2 END) FROM audit_events WHERE request_id = '${dlq_request:-00000000-0000-0000-0000-000000000000}'"
+}
+check "kiểm toán phát lại trong edr_dlq: start, bản ghi bị từ chối NO_IDENTITY, finish" \
+  test "$(dlq_audit)" = "dlq.replay.start success -,dlq.replay.record failure NO_IDENTITY,dlq.replay.finish success -"
+# Bản ghi DLQ giữ tới hạn lưu kể cả sau khi đã xử lý (ticket 07).
+check "bản ghi DLQ vẫn còn sau khi phát lại" dlq_has_key "agent.events.raw:$broken_at"
+dlq_runtime=(psql_as dlq_runtime "$EDR_DLQ_DB_RUNTIME_PASSWORD" edr_dlq)
+for sql in "SELECT count(*) FROM audit_events" "UPDATE audit_events SET outcome = outcome" \
+  "DELETE FROM audit_events" "TRUNCATE audit_events"; do
+  check "dlq_runtime bị chặn: $sql" fails_with 'permission denied' "${dlq_runtime[@]}" "$sql"
+done
+
 echo "Tải gói trên cùng cổng"
 # Gói lab Compose mount chỉ đọc vào Gateway; agent giả lập in sha256 của tệp
 # đã tải, so với băm của chính tệp đó trên máy.
@@ -325,7 +366,7 @@ check "tải gói không chứng chỉ từ máy chủ bị từ chối 401" \
   test "$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/pkg/agent/0.0.0-lab/edr-agent-lab.bin)" = 401
 
 echo "Cô lập dữ liệu giữa các service và quyền runtime"
-for db in agent_management agent_gateway identity_access; do
+for db in agent_management agent_gateway identity_access dlq; do
   pw_var="EDR_${db^^}_DB_RUNTIME_PASSWORD"
   psql_runtime=(psql_as "${db}_runtime" "${!pw_var}" "edr_$db")
   check "${db}_runtime kết nối được database của mình" "${psql_runtime[@]}" "SELECT 1"
@@ -333,7 +374,7 @@ for db in agent_management agent_gateway identity_access; do
     fails_with 'permission denied for schema public' "${psql_runtime[@]}" 'CREATE TABLE forbidden_ddl(id int)'
   check "${db}_runtime bị chặn đổi sang role migration" \
     fails_with 'permission denied to set role' "${psql_runtime[@]}" "SET ROLE ${db}_migration"
-  for other in agent_management agent_gateway identity_access; do
+  for other in agent_management agent_gateway identity_access dlq; do
     [[ "$db" != "$other" ]] || continue
     check "${db}_runtime bị chặn kết nối edr_$other" \
       fails_with "$pg_connect_denied" psql_as "${db}_runtime" "${!pw_var}" "edr_$other" 'SELECT 1'
@@ -446,6 +487,7 @@ done 3<<'EOS'
 agentmanagement agent_management_migration EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD edr_agent_management
 agentgateway agent_gateway_migration EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD edr_agent_gateway
 identityaccess identity_access_migration EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD edr_identity_access
+dlq dlq_migration EDR_DLQ_DB_MIGRATION_PASSWORD edr_dlq
 EOS
 check "mọi service sẵn sàng sau khi dựng lại (CA và chứng chỉ Gateway còn)" wait_ready
 check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \

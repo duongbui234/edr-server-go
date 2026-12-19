@@ -129,6 +129,12 @@ FROM runtime AS edr-agent-sim
 COPY --from=build --chown=nonroot:nonroot /out/fs/var/lib/edr-agent-sim /var/lib/edr-agent-sim
 ENTRYPOINT ["/app/edr-agent-sim"]
 
+# Công cụ vận hành DLQ: chạy một lệnh rồi thoát, không lắng nghe cổng nào,
+# nên không có HEALTHCHECK. Không ghi đĩa: kết quả in ra stdout, kiểm toán
+# vào PostgreSQL.
+FROM runtime AS edr-dlq
+ENTRYPOINT ["/app/edr-dlq"]
+
 # ---- Descriptor protobuf cho Event normalize: chỉ dùng lúc build. ----
 # Vector giải mã envelope bằng descriptor set (LLD 9.1 mục 3.1), sinh từ
 # đúng proto/ của repo ở mỗi lần build thay vì một tệp nhị phân commit tay:
