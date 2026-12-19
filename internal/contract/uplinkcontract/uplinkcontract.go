@@ -20,6 +20,19 @@ const UninstallSecretBytes = 32
 // mới; Gateway trả UNSUPPORTED_VERSION cho số nó chưa biết.
 const TelemetryPayloadV1 = 1
 
+// MaxBatchRecords là số bản ghi tối đa của một lô (06.1, giới hạn lab Phase
+// 2; kế hoạch Q12). Agent giả lập không ghép quá số này; Gateway từ chối lô
+// có count lớn hơn bằng INVALID_BATCH trước khi giải mã payload. Số đo lại
+// theo R6/R9 trước khi dùng cho EDR Agent thật.
+const MaxBatchRecords = 256
+
+// MaxBatchPayloadBytes là độ dài tối đa của UplinkBatch.payload: 256 KiB
+// protobuf đã tuần tự hoá, tính cả tag và độ dài bao ngoài của từng phần tử
+// (06.1; kế hoạch Q12, Q47). Agent giả lập không ghép lô dài hơn và từ chối
+// bản ghi mà riêng lô một phần tử của nó đã dài hơn (trước khi cấp số);
+// Gateway từ chối lô dài hơn bằng INVALID_BATCH trước khi giải mã.
+const MaxBatchPayloadBytes = 256 << 10
+
 // ReceiveStreams là các luồng có mốc nhận, theo thứ tự enum Stream (06.1).
 // Agent Management giữ một mốc cho mỗi luồng và trả đủ danh sách này trong
 // OpenSession; Gateway kiểm đủ số mốc trước khi gửi HelloResult.

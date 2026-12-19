@@ -3,7 +3,6 @@ package integration
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -27,9 +26,10 @@ import (
 // simulator bỏ hàng đợi cũ (ghi log số bản ghi bỏ), chờ theo lịch thử lại
 // rồi gửi tiếp bằng hàng đợi mới đánh số từ 1.
 //
-// Phần "31–43 không được ghi lại lên bus" cần bus của ticket 02; ở đây kiểm
-// qua Agent Management: không phiên nào mở bằng A nên không lô nào của A
-// được giữ chỗ.
+// Trên agent.events.raw (hai ca thử ticket 03 để lại cho ticket có bus):
+// bản sao mốc 30 không ghi lại 31–43 của A (mỗi số của A có đúng một lần,
+// như trước khi các bản sao nối lại), và envelope mang bản ghi số 1 sau mỗi
+// lần đổi hàng đợi mang queue_epoch mới, không phải A.
 func TestDiskImageWithRetiredQueue(t *testing.T) {
 	t.Parallel()
 	l := startLab(t)
@@ -52,6 +52,11 @@ func TestDiskImageWithRetiredQueue(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 7, dropped)
 	require.EqualValues(t, 2, sendRecords(t, l, id, st, 2))
+	epochB := queueEpochOf(t, st)
+	// Bản ghi 1–2 của B lên bus dưới epoch B; A trên bus là đúng 1–43, mỗi số
+	// một lần, làm mốc so sau khi hai bản sao nối lại.
+	require.Equal(t, seqRange(1, 2), telemetrySeqsOnBus(t, id.AgentID, epochB), "hàng đợi B")
+	require.Equal(t, seqRange(1, 43), telemetrySeqsOnBus(t, id.AgentID, epochA), "hàng đợi A trước khi bản sao nối lại")
 	moveAgentToNewGroup(t, id.AgentID)
 	gapsOfA := gapsWithEpoch(l.receiveGaps(t, id.AgentID), epochA)
 	require.Len(t, gapsOfA, 5, "một khoảng loại 2 mỗi luồng khi A nghỉ")
@@ -71,17 +76,16 @@ func TestDiskImageWithRetiredQueue(t *testing.T) {
 		require.Equal(t, uplink.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED, closed.Reason)
 		require.Zero(t, closed.RetryAfter)
 
-		// Simulator tạo hàng đợi mới rồi nối lại sau thời gian chờ có jitter.
+		// Simulator tạo hàng đợi mới rồi nối lại sau bước đầu của lịch Q34
+		// (1 giây, jitter ±20%), đo bằng đồng hồ ảo.
 		var logs bytes.Buffer
-		var waited []time.Duration
+		clock := newVirtualClock()
 		cfg := l.simConfig("")
 		cfg.Log = slog.New(slog.NewJSONHandler(&logs, nil))
-		cfg.Sleep = func(_ context.Context, d time.Duration) error {
-			waited = append(waited, d)
-			return nil
-		}
+		cfg.Clock = clock
 		session, err := agentsim.Connect(ctx, cfg, id, clone)
 		require.NoError(t, err)
+		waited := clock.waits()
 		require.Len(t, waited, 1)
 		require.GreaterOrEqual(t, waited[0], 800*time.Millisecond)
 		require.LessOrEqual(t, waited[0], 1200*time.Millisecond)
@@ -94,9 +98,43 @@ func TestDiskImageWithRetiredQueue(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, agentsim.FlushResult{Batches: 1, Acked: 3, AckedSeq: 3}, flushed)
 		session.Close()
+		// Envelope mang bản ghi 1–3 của hàng đợi mới mang epoch mới của bản sao.
+		require.Equal(t, seqRange(1, 3), telemetrySeqsOnBus(t, id.AgentID, queueEpochOf(t, clone)), "hàng đợi mới của bản sao")
 	}
 	// Không khoảng mới nào cho A: A chỉ có các khoảng ghi lúc A nghỉ.
 	require.Len(t, gapsWithEpoch(l.receiveGaps(t, id.AgentID), epochA), len(gapsOfA))
+	// Bản sao mốc 30 còn 31–43 chưa Ack nhưng không ghi lại lên bus: A vẫn
+	// đúng 1–43, mỗi số một lần.
+	require.Equal(t, seqRange(1, 43), telemetrySeqsOnBus(t, id.AgentID, epochA), "hàng đợi A sau khi bản sao nối lại")
+}
+
+// telemetrySeqsOnBus đếm số lần mỗi số thứ tự telemetry của hàng đợi epoch
+// xuất hiện trong các envelope của agentID trên agent.events.raw.
+//
+// Trả map số → số lần; số không có trên bus thì không có khoá.
+func telemetrySeqsOnBus(t *testing.T, agentID string, epoch []byte) map[int64]int {
+	t.Helper()
+	seqs := map[int64]int{}
+	for _, envelope := range rawEnvelopes(t, agentID) {
+		batch := envelope.GetBatch()
+		if !bytes.Equal(envelope.GetQueueEpoch(), epoch) || batch.GetStream() != telemetry {
+			continue
+		}
+		for seq := batch.GetFirstSeq(); seq < batch.GetFirstSeq()+int64(batch.GetCount()); seq++ {
+			seqs[seq]++
+		}
+	}
+	return seqs
+}
+
+// seqRange trả map mỗi số từ first tới last (gồm hai đầu) xuất hiện đúng một
+// lần, để so với telemetrySeqsOnBus.
+func seqRange(first, last int64) map[int64]int {
+	seqs := make(map[int64]int, last-first+1)
+	for seq := first; seq <= last; seq++ {
+		seqs[seq] = 1
+	}
+	return seqs
 }
 
 // openStateAt mở tệp trạng thái simulator ở path; t.Cleanup đóng nó.

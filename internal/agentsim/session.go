@@ -15,14 +15,6 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
-// Hằng số của phiên phía agent giả lập (agentVersion khai báo ở enroll.go,
-// dùng chung cho HostInfo và Hello).
-const (
-	// maxBatchRecords: số bản ghi tối đa mỗi lô. Nhỏ hơn giới hạn frame 4
-	// MiB của gRPC với bản ghi đăng nhập (vài trăm byte).
-	maxBatchRecords = 500
-)
-
 // SessionClosedError: Gateway đóng phiên bằng SessionClosed (06.1, "Lỗi và
 // hành vi reconnect"). Phía gọi đọc Reason để biết nối lại hay dừng.
 type SessionClosedError struct {
@@ -49,6 +41,44 @@ func (e *RejectError) Error() string {
 		e.Reject.GetStream(), e.Reject.GetFirstSeq(), e.Reject.GetCode(), e.Reject.GetExpectedSeq())
 }
 
+// StreamStoppedError: luồng đã dừng để đối soát vì Gateway từ chối một lô
+// bằng mã mà gửi lại cùng dữ liệu không bao giờ qua được (06.1 "Lỗi và hành
+// vi reconnect"; kế hoạch Q34). Flush không gửi gì; bản ghi chưa Ack còn
+// nguyên trong hàng đợi.
+type StreamStoppedError struct {
+	// Stream: luồng đã dừng.
+	Stream uplinkv1.Stream
+	// Code: SEQ_CONFLICT, INVALID_BATCH hoặc UNSUPPORTED_VERSION.
+	Code uplinkv1.RejectCode
+	// FirstSeq: first_seq của lô bị từ chối.
+	FirstSeq int64
+}
+
+// Error mô tả lỗi cho log, không kèm nội dung bản ghi.
+func (e *StreamStoppedError) Error() string {
+	return fmt.Sprintf("luồng %s đã dừng để đối soát từ số %d: %s", e.Stream, e.FirstSeq, e.Code)
+}
+
+// stopsStream cho biết mã Reject có làm luồng dừng để đối soát không (06.1
+// "Lỗi và hành vi reconnect"; kế hoạch Q34): nội dung đổi khi đang giữ chỗ,
+// lô sai cấu trúc hay kiểu lô chưa hỗ trợ là lỗi phần mềm của Agent, gửi lại
+// y hệt chỉ nhận lại cùng mã. RETRY_LATER (tạm thời) và SEQ_GAP (gửi từ
+// expected_seq) không làm dừng.
+//
+// Tham số:
+//   - code: mã trong Reject.
+//
+// Trả true với SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION.
+func stopsStream(code uplinkv1.RejectCode) bool {
+	switch code {
+	case uplinkv1.RejectCode_REJECT_CODE_SEQ_CONFLICT,
+		uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH,
+		uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION:
+		return true
+	}
+	return false
+}
+
 // Session là một phiên AgentSession/Connect đang mở.
 type Session struct {
 	// conn: kết nối mTLS tới Gateway; Close đóng nó.
@@ -69,6 +99,10 @@ type Session struct {
 	// closeOnce: Close gọi lần hai (ví dụ cả defer lẫn t.Cleanup) không đóng
 	// kênh stopHeartbeat lần hai (panic).
 	closeOnce sync.Once
+	// pace: nhịp gửi bù 100 bản ghi/giây (kế hoạch Q22) mà Flush tôn trọng
+	// trước mỗi lô. OpenSession tạo bộ nhịp riêng cho phiên; Deliver thay
+	// bằng bộ nhịp dùng chung qua các lần nối lại.
+	pace *replayPacer
 	// Hello: kết quả mở phiên (giờ server, chu kỳ heartbeat, mốc từng luồng).
 	Hello *uplinkv1.HelloResult
 }
@@ -107,7 +141,7 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		return nil, err
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	s := &Session{conn: conn, cancel: cancel, st: st}
+	s := &Session{conn: conn, cancel: cancel, st: st, pace: newReplayPacer(cfg.clock())}
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
 	if err == nil {
 		err = s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
@@ -242,27 +276,44 @@ type FlushResult struct {
 	AckedSeq int64
 }
 
-// Flush gửi mọi bản ghi telemetry còn trong hàng đợi, mỗi lô tối đa
-// maxBatchRecords bản ghi, chờ Ack của từng lô rồi bỏ bản ghi đã nhận (06.1:
-// mỗi luồng tối đa một lô chưa Ack).
+// Flush gửi mọi bản ghi telemetry còn trong hàng đợi, mỗi lô trong hai trần
+// của hợp đồng (uplinkcontract.MaxBatchRecords bản ghi và
+// uplinkcontract.MaxBatchPayloadBytes payload; kế hoạch Q12), chờ Ack của
+// từng lô rồi bỏ bản ghi đã nhận trước khi gửi lô sau (06.1, kế hoạch Q22:
+// mỗi luồng chỉ một lô chờ Ack), và không gửi nhanh hơn 100 bản ghi/giây
+// (nhịp gửi bù, chờ bằng Config.Clock).
 //
 // Tham số:
 //   - ctx: huỷ thì dừng giữa chừng; bản ghi chưa Ack vẫn ở hàng đợi.
 //
-// Trả số lô và số bản ghi đã Ack. Lỗi: *RejectError khi Gateway từ chối
-// một lô (dừng ở lô đó); *SessionClosedError; lỗi của stream hay tệp trạng thái.
+// Trả số lô và số bản ghi đã Ack. Lỗi: *StreamStoppedError khi luồng đã
+// dừng để đối soát từ trước (không gửi gì); *RejectError khi Gateway từ chối
+// một lô (dừng ở lô đó; với SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION
+// thì luồng được ghi là đã dừng trước khi trả lỗi); *SessionClosedError; lỗi
+// của stream hay tệp trạng thái.
 func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 	var res FlushResult
 	stream := uplinkv1.Stream_STREAM_TELEMETRY
+	progress, err := s.st.Progress(ctx, stream)
+	if err != nil {
+		return res, err
+	}
+	if progress.Stopped != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
+		return res, &StreamStoppedError{Stream: stream, Code: progress.Stopped, FirstSeq: progress.StoppedAtSeq}
+	}
 	for {
-		first, items, err := s.st.pending(ctx, stream, maxBatchRecords)
+		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
 		if err != nil || len(items) == 0 {
+			return res, err
+		}
+		// Chờ tới lượt theo nhịp gửi bù trước khi gửi; lô đầu đi ngay.
+		if err := s.pace.reserve(ctx, len(items)); err != nil {
 			return res, err
 		}
 		reply, err := s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Batch{Batch: &uplinkv1.UplinkBatch{
 			Stream:         stream,
 			FirstSeq:       first,
-			Count:          uint32(len(items)), // #nosec G115 -- tối đa maxBatchRecords
+			Count:          uint32(len(items)), // #nosec G115 -- tối đa MaxBatchRecords
 			PayloadVersion: uplinkcontract.TelemetryPayloadV1,
 			Payload:        telemetryPayload(items),
 		}}})
@@ -271,6 +322,13 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 		}
 		res.Batches++
 		if r := reply.GetReject(); r != nil {
+			// Ghi dừng trước khi báo lỗi: tiến trình bị giết ngay sau đó thì
+			// lần chạy sau vẫn không gửi lại lô lỗi.
+			if stopsStream(r.GetCode()) {
+				if err := s.st.stopStream(ctx, stream, r.GetCode(), r.GetFirstSeq()); err != nil {
+					return res, err
+				}
+			}
 			return res, &RejectError{Reject: r}
 		}
 		ack := reply.GetAck()
@@ -316,6 +374,11 @@ func (s *Session) close() {
 	_ = s.conn.Close()
 }
 
+// errStreamEndedWithoutClose: Gateway kết thúc stream mà không gửi
+// SessionClosed (ví dụ tiến trình Gateway bị giết). Deliver coi là lỗi tạm
+// thời và nối lại theo lịch Q34.
+var errStreamEndedWithoutClose = errors.New("cổng agent đóng stream mà không gửi SessionClosed")
+
 // recv đọc một frame của Gateway.
 //
 // Trả frame; *SessionClosedError khi frame là SessionClosed; lỗi khi
@@ -324,7 +387,7 @@ func (s *Session) close() {
 func (s *Session) recv() (*uplinkv1.GatewayFrame, error) {
 	f, err := s.stream.Recv()
 	if errors.Is(err, io.EOF) {
-		return nil, errors.New("cổng agent đóng stream mà không gửi SessionClosed")
+		return nil, errStreamEndedWithoutClose
 	}
 	if err != nil {
 		return nil, err
@@ -353,4 +416,16 @@ func telemetryPayload(items [][]byte) []byte {
 		out = protowire.AppendBytes(out, item)
 	}
 	return out
+}
+
+// elementPayloadSize là số byte một bản ghi chiếm trong payload của lô: tag
+// trường 1, độ dài (varint) và byte của bản ghi, đúng như telemetryPayload
+// ghép. Cũng là độ dài payload của lô chỉ chứa bản ghi đó (kế hoạch Q47).
+//
+// Tham số:
+//   - item: bản ghi đã mã hoá.
+//
+// Trả số byte; không lỗi.
+func elementPayloadSize(item []byte) int {
+	return protowire.SizeTag(1) + protowire.SizeBytes(len(item))
 }

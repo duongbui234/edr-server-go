@@ -42,6 +42,16 @@ const (
 	// retry_after_ms của phiên (Reject RETRY_LATER, SessionClosed
 	// SERVER_UNAVAILABLE và SERVER_SHUTDOWN; 06.1).
 	unavailableRetryAfterMs = uint32(unavailableRetryAfter / time.Millisecond)
+	// defaultMaxConcurrentBatches: số lô một Gateway xử lý cùng lúc khi
+	// Options.MaxConcurrentBatches bằng 0 (06.1 "Hàng đợi simulator"; kế
+	// hoạch Q22), cùng mặc định với EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES.
+	defaultMaxConcurrentBatches = 64
+	// overloadRetryAfterMs: thời gian chờ báo cho agent khi Gateway hết chỗ
+	// xử lý lô (Reject RETRY_LATER). 06.1 đòi ít nhất 1 giây; lấy đúng mức
+	// tối thiểu vì chỗ trống lại nhanh (một lô chiếm chỗ tối đa bằng hạn giữ
+	// chỗ, hạn ghi bus và hạn xác nhận cộng lại), còn lịch Q34 của agent đã
+	// tự giãn khi quá tải kéo dài.
+	overloadRetryAfterMs = uint32(time.Second / time.Millisecond)
 )
 
 // Options là những gì cổng agent cần để chạy. Run điền từ cấu hình; test
@@ -91,6 +101,13 @@ type Options struct {
 	// BusWriteTimeout: hạn chờ broker xác nhận mọi envelope của một lô. Quá
 	// hạn thì Agent nhận RETRY_LATER, chỗ giữ còn nguyên. Phải dương.
 	BusWriteTimeout time.Duration
+	// MaxConcurrentBatches: số lô tối đa bản Gateway này xử lý cùng lúc, trên
+	// mọi phiên (06.1: 64). Lô tới khi đã đủ chỗ nhận ngay RETRY_LATER kèm 1
+	// giây, không xếp hàng chờ, để một nhóm Máy nối lại đồng loạt không giữ
+	// hết kết nối tới Agent Management và broker. Heartbeat và mở phiên
+	// không tính vào giới hạn này. Giá trị 0 khi dựng server trực tiếp dùng
+	// mặc định 64.
+	MaxConcurrentBatches int
 	// Log: logger của service.
 	Log *slog.Logger
 }
@@ -116,6 +133,9 @@ func NewServer(opts Options) *http.Server {
 	}
 	if opts.EnrollPerIPPerMinute <= 0 {
 		opts.EnrollPerIPPerMinute = defaultEnrollPerIP
+	}
+	if opts.MaxConcurrentBatches <= 0 {
+		opts.MaxConcurrentBatches = defaultMaxConcurrentBatches
 	}
 	grpcSrv := grpc.NewServer(
 		// Mọi RPC đi qua kiểm chứng chỉ trước khi tới handler.
@@ -153,7 +173,10 @@ func NewServer(opts Options) *http.Server {
 		stopping:    stopping,
 		raw:         opts.RawWriter,       // Ghi lô lên bus giữa giữ chỗ và xác nhận.
 		busTimeout:  opts.BusWriteTimeout, // Hạn chờ broker cho mỗi lô.
-		log:         opts.Log,
+		// Mỗi phần tử của kênh là một chỗ xử lý lô; dung lượng là trần chung
+		// của mọi phiên trên bản Gateway này.
+		batchSlots: make(chan struct{}, opts.MaxConcurrentBatches),
+		log:        opts.Log,
 	})
 
 	srv := &http.Server{

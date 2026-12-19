@@ -67,6 +67,12 @@ type sessionServer struct {
 	raw RawBatchWriter
 	// busTimeout: hạn chờ broker xác nhận một lô; quá hạn thì RETRY_LATER.
 	busTimeout time.Duration
+	// batchSlots: chỗ xử lý lô dùng chung cho mọi phiên, dung lượng bằng
+	// Options.MaxConcurrentBatches. handleBatch gửi một giá trị vào khi bắt
+	// đầu và lấy ra khi xong; kênh đầy là Gateway quá tải. Thiếu giới hạn này
+	// thì một nhóm Máy nối lại đồng loạt chiếm hết kết nối tới Agent
+	// Management và broker, làm chậm mọi Máy khác.
+	batchSlots chan struct{}
 	// log: logger của service.
 	log *slog.Logger
 }
@@ -403,14 +409,25 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 // Trả (frame, UNSPECIFIED) để gửi lại agent: Ack sau khi broker xác nhận đủ
 // mọi khoảng và Agent Management commit, hoặc khi lô đã nhận trọn (không ghi
 // bus); Reject INVALID_BATCH, UNSUPPORTED_VERSION, SEQ_GAP (kèm
-// expected_seq), SEQ_CONFLICT, hoặc RETRY_LATER (kèm thời gian chờ) khi giữ
-// chỗ lỗi tạm thời hay broker chưa xác nhận đủ trong hạn (chỗ giữ còn
-// nguyên, mốc không đổi). Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED,
+// expected_seq), SEQ_CONFLICT, hoặc RETRY_LATER (kèm thời gian chờ) khi
+// Gateway hết chỗ xử lý lô (1 giây, chưa kiểm hay ghi gì), khi giữ chỗ lỗi
+// tạm thời hay broker chưa xác nhận đủ trong hạn (chỗ giữ còn nguyên, mốc
+// không đổi). Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED,
 // UNENROLLED theo lỗi của Agent Management; SERVER_UNAVAILABLE khi phiên
 // không còn ghi được, khi xác nhận không chắc đã có hiệu lực (Agent đọc lại
 // mốc qua HelloResult), hoặc khi kết quả trái hợp đồng.
 func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, epoch []byte, b *uplinkv1.UplinkBatch, observedAt int64, log *slog.Logger) (*uplinkv1.GatewayFrame, uplinkv1.CloseReason) {
 	keep := uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED
+	// Lấy chỗ trước mọi bước tốn CPU (giải mã payload) hay gọi ra ngoài. Hết
+	// chỗ thì trả lời ngay thay vì chờ: vòng frame của phiên quay lại đọc
+	// heartbeat, và agent tự chờ theo retry_after_ms (06.1).
+	select {
+	case s.batchSlots <- struct{}{}:
+		defer func() { <-s.batchSlots }() // Trả chỗ khi lô xong, kể cả khi đóng phiên.
+	default:
+		log.DebugContext(ctx, "Gateway hết chỗ xử lý lô", "stream", b.GetStream().String(), "first_seq", b.GetFirstSeq())
+		return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, overloadRetryAfterMs), keep
+	}
 	if code := checkBatch(b); code != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
 		return rejectFrame(b, code, 0, 0), keep
 	}
@@ -540,16 +557,24 @@ func ackFrame(received *uplinkv1.Cursor) *uplinkv1.GatewayFrame {
 }
 
 // checkBatch kiểm khuôn dạng một lô (06.1 "Trình tự ghi lô" bước 1; "Lỗi và
-// hành vi reconnect"): luồng, số thứ tự, kiểu payload, giải mã được và count
-// khớp số phần tử.
+// hành vi reconnect"; kế hoạch Q12) theo đúng thứ tự: hai giới hạn lô, số
+// thứ tự, kiểu payload, rồi mới giải mã và so count với số phần tử thật.
 //
 // Tham số:
 //   - b: lô agent gửi.
 //
-// Trả UNSPECIFIED khi hợp lệ; UNSUPPORTED_VERSION khi kiểu lô chưa hỗ trợ
-// (Phase 0 chỉ có TelemetryBatchV1 trên luồng telemetry); INVALID_BATCH khi
-// sai cấu trúc.
+// Trả UNSPECIFIED khi hợp lệ; INVALID_BATCH khi vượt giới hạn (kể cả lô có
+// kiểu chưa hỗ trợ) hoặc sai cấu trúc; UNSUPPORTED_VERSION khi lô trong giới
+// hạn nhưng kiểu lô chưa hỗ trợ (lab chỉ có TelemetryBatchV1 trên luồng
+// telemetry).
 func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
+	// Hai giới hạn lab trước mọi bước khác, nhất là trước proto.Unmarshal:
+	// lô quá lớn bị từ chối mà Gateway không tốn CPU và bộ nhớ giải mã nó.
+	// count lớn hơn trần là sai dù payload có bao nhiêu phần tử; payload dài
+	// hơn trần là sai dù count nhỏ (một phần tử khổng lồ).
+	if b.GetCount() > uplinkcontract.MaxBatchRecords || len(b.GetPayload()) > uplinkcontract.MaxBatchPayloadBytes {
+		return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+	}
 	// first_seq ≥ 1 và count ≥ 1 (06.1: dãy bắt đầu từ 1); first + count − 1
 	// không tràn int64.
 	if b.GetFirstSeq() < 1 || b.GetCount() == 0 || b.GetFirstSeq() > math.MaxInt64-int64(b.GetCount()) {

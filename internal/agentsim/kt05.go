@@ -99,10 +99,15 @@ type KT05Report struct {
 //   - st:   trạng thái của máy giả lập.
 //   - seed: hạt giống cho KT05Records.
 //
-// Trả báo cáo; lỗi của Enroll, phiên (*SessionClosedError), lô
-// (*RejectError) hay tệp trạng thái. Báo cáo vẫn có số đã làm khi lỗi.
-// Chứng chỉ bị thu hồi (errors.Is(err, ErrCertRevoked)) thì việc đó được ghi
-// vào tệp trạng thái, lần chạy sau dừng ngay.
+// Gửi bằng Deliver: lỗi tạm thời (broker hết hạn chờ, Gateway dừng, mất
+// kết nối, hàng đợi đã nghỉ) được thử lại theo lịch Q34 tới khi gửi xong,
+// hết cfg.DeliverTimeout (nếu dương) hoặc ctx bị huỷ.
+//
+// Trả báo cáo; lỗi của Enroll, lỗi vĩnh viễn của phiên (*SessionClosedError)
+// hay lô (*RejectError, *StreamStoppedError), lỗi tệp trạng thái,
+// context.DeadlineExceeded khi hết hạn gửi, hoặc ctx.Err(). Báo cáo vẫn có số đã làm khi lỗi. Chứng chỉ bị thu hồi
+// (errors.Is(err, ErrCertRevoked)) thì việc đó được ghi vào tệp trạng thái,
+// lần chạy sau dừng ngay.
 func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Report, error) {
 	id, enrolled, err := EnsureEnrolled(ctx, cfg, st)
 	if err != nil {
@@ -116,15 +121,17 @@ func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Repor
 	if _, _, err := st.Enqueue(ctx, uplinkv1.Stream_STREAM_TELEMETRY, items); err != nil {
 		return report, err
 	}
-	// Connect: server báo hàng đợi đã nghỉ thì bỏ hàng đợi (cả ba bản ghi
-	// vừa xếp), tạo hàng đợi mới rồi nối lại; Flush khi đó gửi 0 bản ghi.
-	session, err := Connect(ctx, cfg, id, st)
-	if err != nil {
-		return report, rememberRevocation(ctx, st, err)
+	// Deliver: server báo hàng đợi đã nghỉ thì bỏ hàng đợi (cả ba bản ghi
+	// vừa xếp), tạo hàng đợi mới rồi nối lại; lần gửi đó gửi 0 bản ghi.
+	deliverCtx := ctx
+	if cfg.DeliverTimeout > 0 {
+		// Hạn chỉ bọc phần gửi: Enroll ở trên có thể chờ duyệt lâu hơn thế.
+		var cancel context.CancelFunc
+		deliverCtx, cancel = context.WithTimeout(ctx, cfg.DeliverTimeout)
+		defer cancel()
 	}
-	defer session.Close()
-	// OpenSession đã kiểm HelloResult có đủ mốc; thiếu thì Received là 0.
-	report.Received, _ = ReceivedOf(session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
-	report.Flush, err = session.Flush(ctx)
+	delivered, err := Deliver(deliverCtx, cfg, id, st)
+	report.Received = delivered.Received
+	report.Flush = delivered.Flush
 	return report, rememberRevocation(ctx, st, err)
 }

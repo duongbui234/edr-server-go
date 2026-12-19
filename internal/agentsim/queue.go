@@ -83,18 +83,72 @@ func (s *State) NewQueue(ctx context.Context) (int64, error) {
 	return dropped, nil
 }
 
+// RecordRejectReason là lý do simulator từ chối một bản ghi trước khi cấp
+// số; mỗi lý do có bộ đếm riêng theo luồng (bảng record_rejection).
+type RecordRejectReason string
+
+// RejectTooLarge: lô chỉ chứa bản ghi đó đã dài hơn
+// uplinkcontract.MaxBatchPayloadBytes (kế hoạch Q47), nên không lô nào gửi
+// được nó.
+const RejectTooLarge RecordRejectReason = "too_large"
+
+// RecordTooLargeError: Enqueue từ chối vì có bản ghi mà riêng lô một phần tử
+// của nó đã vượt trần byte (kế hoạch Q47). Không bản ghi nào của lần gọi
+// được cấp số; bộ đếm RejectTooLarge của luồng đã tăng một cho mỗi bản ghi
+// quá lớn.
+type RecordTooLargeError struct {
+	// Stream: loại dữ liệu của bản ghi.
+	Stream uplinkv1.Stream
+	// Index: vị trí bản ghi quá lớn đầu tiên trong items của Enqueue.
+	Index int
+	// PayloadBytes: độ dài payload của lô chỉ chứa bản ghi đó, tính cả tag
+	// và độ dài bao ngoài.
+	PayloadBytes int
+	// Rejected: số bản ghi quá lớn trong lần gọi (đã cộng vào bộ đếm).
+	Rejected int
+}
+
+// Error mô tả lỗi cho log, không kèm nội dung bản ghi.
+func (e *RecordTooLargeError) Error() string {
+	return fmt.Sprintf("bản ghi %d của luồng %s quá lớn: lô một phần tử dài %d byte, trần %d byte (%d bản ghi bị từ chối)",
+		e.Index, e.Stream, e.PayloadBytes, uplinkcontract.MaxBatchPayloadBytes, e.Rejected)
+}
+
 // Enqueue cấp số thứ tự liền mạch cho các bản ghi rồi lưu vào hàng đợi của
 // luồng, trong một giao dịch (06.1: mỗi luồng một dãy bắt đầu từ 1).
+//
+// Trước khi cấp số, đo payload của lô chỉ chứa từng bản ghi (kế hoạch Q47).
+// Có bản ghi vượt uplinkcontract.MaxBatchPayloadBytes thì cả lần gọi bị từ
+// chối: không bản ghi nào được cấp số, hàng đợi giữ nguyên, nên số kế tiếp
+// vẫn liền mạch và không cần GapNotice. Bộ đếm theo luồng tăng một cho mỗi
+// bản ghi quá lớn. Không cắt nội dung bản ghi. Phía gọi bỏ bản ghi quá lớn
+// rồi gọi lại với phần còn lại nếu cần.
 //
 // Tham số:
 //   - ctx:    huỷ thì bỏ giao dịch.
 //   - stream: luồng của bản ghi.
 //   - items:  bản ghi đã mã hoá (với telemetry: một TelemetryItemV1 mỗi phần tử).
 //
-// Trả số đầu và số cuối đã cấp; lỗi khi ghi tệp lỗi hoặc items rỗng.
+// Trả số đầu và số cuối đã cấp. Lỗi: *RecordTooLargeError khi có bản ghi
+// quá lớn; lỗi khi items rỗng hoặc ghi tệp lỗi.
 func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]byte) (first, last int64, err error) {
 	if len(items) == 0 {
 		return 0, 0, errors.New("không có bản ghi nào để xếp hàng")
+	}
+	var tooLarge *RecordTooLargeError
+	for i, item := range items {
+		if size := elementPayloadSize(item); size > uplinkcontract.MaxBatchPayloadBytes {
+			if tooLarge == nil {
+				tooLarge = &RecordTooLargeError{Stream: stream, Index: i, PayloadBytes: size}
+			}
+			tooLarge.Rejected++
+		}
+	}
+	if tooLarge != nil {
+		if err := s.countRejected(ctx, stream, RejectTooLarge, tooLarge.Rejected); err != nil {
+			return 0, 0, err
+		}
+		return 0, 0, tooLarge
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -120,15 +174,21 @@ func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]b
 	return first, last, nil
 }
 
-// pending đọc các bản ghi chưa nhận Ack của luồng, theo thứ tự số.
+// pending đọc lô kế tiếp của luồng: các bản ghi chưa nhận Ack đầu hàng đợi,
+// theo thứ tự số, trong hai trần của một lô (kế hoạch Q12).
 //
 // Tham số:
-//   - ctx:    huỷ thì bỏ lần đọc.
-//   - stream: luồng cần đọc.
-//   - limit:  số bản ghi tối đa (kích thước lô).
+//   - ctx:      huỷ thì bỏ lần đọc.
+//   - stream:   luồng cần đọc.
+//   - limit:    số bản ghi tối đa của lô (uplinkcontract.MaxBatchRecords).
+//   - maxBytes: độ dài payload tối đa của lô, tính cả tag và độ dài bao
+//     ngoài từng phần tử (uplinkcontract.MaxBatchPayloadBytes).
 //
-// Trả số của bản ghi đầu và các bản ghi; (0, nil) khi hàng đợi rỗng.
-func (s *State) pending(ctx context.Context, stream uplinkv1.Stream, limit int) (int64, [][]byte, error) {
+// Trả số của bản ghi đầu và các bản ghi; (0, nil) khi hàng đợi rỗng. Bản ghi
+// đầu luôn được lấy, kể cả khi riêng nó đã vượt maxBytes (tệp trạng thái có
+// từ trước khi Enqueue kiểm cỡ): Gateway sẽ từ chối lô đó bằng INVALID_BATCH
+// và luồng dừng để đối soát, thay vì kẹt mãi ở một lô rỗng.
+func (s *State) pending(ctx context.Context, stream uplinkv1.Stream, limit, maxBytes int) (int64, [][]byte, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT seq, item FROM queue_record WHERE stream = ? ORDER BY seq LIMIT ?`, int(stream), limit)
 	if err != nil {
@@ -138,6 +198,7 @@ func (s *State) pending(ctx context.Context, stream uplinkv1.Stream, limit int) 
 	var (
 		first int64
 		items [][]byte
+		size  int // Độ dài payload nếu ghép items hiện có thành một lô.
 	)
 	for rows.Next() {
 		var (
@@ -154,6 +215,13 @@ func (s *State) pending(ctx context.Context, stream uplinkv1.Stream, limit int) 
 		if seq != first+int64(len(items)) {
 			return 0, nil, fmt.Errorf("hàng đợi luồng %s đứt dãy ở số %d", stream, seq)
 		}
+		// Thêm bản ghi này mà vượt trần byte thì lô dừng ở bản trước; bản
+		// này mở lô sau. Không bao giờ dừng ở lô rỗng.
+		framed := elementPayloadSize(item)
+		if len(items) > 0 && size+framed > maxBytes {
+			break
+		}
+		size += framed
 		items = append(items, item)
 	}
 	return first, items, rows.Err()
@@ -209,6 +277,112 @@ func lastSeq(ctx context.Context, tx *sql.Tx, stream uplinkv1.Stream) (int64, er
 		return 0, fmt.Errorf("đọc số cuối: %w", err)
 	}
 	return last, nil
+}
+
+// countRejected cộng n vào bộ đếm bản ghi bị từ chối của (luồng, lý do),
+// trong giao dịch riêng: bản ghi bị từ chối không vào hàng đợi nên không có
+// giao dịch xếp hàng nào để đi cùng.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần ghi.
+//   - stream: loại dữ liệu của bản ghi.
+//   - reason: lý do từ chối.
+//   - n:      số bản ghi bị từ chối, ≥ 1.
+//
+// Trả lỗi khi ghi tệp lỗi.
+func (s *State) countRejected(ctx context.Context, stream uplinkv1.Stream, reason RecordRejectReason, n int) error {
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO record_rejection (stream, reason, count) VALUES (?, ?, ?)
+		ON CONFLICT (stream, reason) DO UPDATE SET count = count + excluded.count`,
+		int(stream), string(reason), n); err != nil {
+		return fmt.Errorf("ghi bộ đếm bản ghi bị từ chối: %w", err)
+	}
+	return nil
+}
+
+// RejectedRecords đọc bộ đếm bản ghi simulator đã từ chối trước khi cấp số,
+// theo loại dữ liệu và lý do (kế hoạch Q47), như Agent thật báo trong Status.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần đọc.
+//   - stream: loại dữ liệu.
+//   - reason: lý do từ chối.
+//
+// Trả số bản ghi đã từ chối, 0 khi chưa từng có. Lỗi khi đọc tệp lỗi.
+func (s *State) RejectedRecords(ctx context.Context, stream uplinkv1.Stream, reason RecordRejectReason) (int64, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT count FROM record_rejection WHERE stream = ? AND reason = ?`, int(stream), string(reason)).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("đọc bộ đếm bản ghi bị từ chối: %w", err)
+	}
+	return n, nil
+}
+
+// StreamProgress là tiến độ của một luồng trong hàng đợi gửi, như Agent thật
+// báo trong Status (04.2 mục 11): số đã cấp, mốc server đã nhận.
+type StreamProgress struct {
+	// LastSeq: số đã cấp cho bản ghi gần nhất; 0 khi luồng chưa có bản ghi.
+	LastSeq int64
+	// AckedSeq: mốc server đã nhận (Ack, HelloResult). Bản ghi từ
+	// AckedSeq + 1 tới LastSeq còn trong hàng đợi, chờ gửi.
+	AckedSeq int64
+	// Stopped: mã Reject làm luồng dừng để đối soát (SEQ_CONFLICT,
+	// INVALID_BATCH, UNSUPPORTED_VERSION); UNSPECIFIED khi luồng đang chạy.
+	Stopped uplinkv1.RejectCode
+	// StoppedAtSeq: first_seq của lô bị từ chối; 0 khi luồng đang chạy.
+	StoppedAtSeq int64
+}
+
+// Progress đọc tiến độ của một luồng. Lệnh và test dùng nó để biết hàng đợi
+// còn bao nhiêu bản ghi chưa Ack mà không đọc thẳng tệp SQLite.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần đọc.
+//   - stream: luồng cần đọc.
+//
+// Trả tiến độ; luồng chưa từng có bản ghi trả giá trị 0. Lỗi khi đọc tệp lỗi.
+func (s *State) Progress(ctx context.Context, stream uplinkv1.Stream) (StreamProgress, error) {
+	var (
+		p       StreamProgress
+		stopped int32 // RejectCode lưu dạng số.
+	)
+	err := s.db.QueryRowContext(ctx,
+		`SELECT last_seq, acked_seq, stopped_code, stopped_at_seq FROM stream_progress WHERE stream = ?`,
+		int(stream)).Scan(&p.LastSeq, &p.AckedSeq, &stopped, &p.StoppedAtSeq)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Dòng tiến độ chỉ tạo khi luồng nhận bản ghi đầu tiên hoặc mốc đầu tiên.
+		return StreamProgress{}, nil
+	}
+	if err != nil {
+		return StreamProgress{}, fmt.Errorf("đọc tiến độ luồng %s: %w", stream, err)
+	}
+	p.Stopped = uplinkv1.RejectCode(stopped)
+	return p, nil
+}
+
+// stopStream ghi luồng dừng để đối soát sau khi Gateway trả code cho lô bắt
+// đầu từ firstSeq (06.1 "Lỗi và hành vi reconnect"). Bản ghi chưa Ack giữ
+// nguyên trong hàng đợi; Flush không gửi luồng này nữa, kể cả sau khi mở lại
+// tệp. Hàng đợi mới (NewQueue) xoá dòng tiến độ nên bỏ luôn trạng thái dừng.
+//
+// Tham số:
+//   - ctx:      huỷ thì bỏ lần ghi.
+//   - stream:   luồng bị dừng.
+//   - code:     SEQ_CONFLICT, INVALID_BATCH hoặc UNSUPPORTED_VERSION.
+//   - firstSeq: first_seq của lô bị từ chối.
+//
+// Trả lỗi khi ghi tệp lỗi (CHECK của cột từ chối mã khác ba mã trên).
+func (s *State) stopStream(ctx context.Context, stream uplinkv1.Stream, code uplinkv1.RejectCode, firstSeq int64) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE stream_progress SET stopped_code = ?, stopped_at_seq = ? WHERE stream = ?`,
+		int32(code), firstSeq, int(stream)); err != nil {
+		return fmt.Errorf("ghi luồng %s dừng: %w", stream, err)
+	}
+	return nil
 }
 
 // lastAcks đọc mốc đã nhận của mọi luồng, gửi trong Hello.last_seen_ack.
