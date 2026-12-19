@@ -133,6 +133,10 @@ enum OpenSessionErrorReason {
   OPEN_SESSION_ERROR_REASON_UNENROLLED = 2;
   // Chứng chỉ còn hiệu lực nhưng thông tin bản cài khác hồ sơ đã cấp.
   OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION = 3;
+  // queue_epoch của Hello là hàng đợi đã nghỉ (06.1 "Mở phiên và đối chiếu
+  // mốc"). Agent Management rollback: phiên đang mở, mốc, chỗ giữ và khoảng
+  // mất giữ nguyên. Gateway đóng phiên QUEUE_EPOCH_RETIRED.
+  OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED = 4;
 }
 
 // Gateway xin dữ liệu bí mật cho một stream mTLS đã được chấp nhận.

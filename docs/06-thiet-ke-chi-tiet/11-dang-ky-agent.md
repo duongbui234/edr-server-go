@@ -320,6 +320,10 @@ enum OpenSessionErrorReason {
   OPEN_SESSION_ERROR_REASON_UNENROLLED = 2;
   // Chứng chỉ còn hiệu lực nhưng thông tin bản cài khác hồ sơ đã cấp.
   OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION = 3;
+  // queue_epoch của Hello là hàng đợi đã nghỉ (06.1 "Mở phiên và đối chiếu
+  // mốc"). Agent Management rollback: phiên đang mở, mốc, chỗ giữ và khoảng
+  // mất giữ nguyên. Gateway đóng phiên QUEUE_EPOCH_RETIRED.
+  OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED = 4;
 }
 
 // Gateway xin dữ liệu bí mật cho một stream mTLS đã được chấp nhận.
@@ -488,6 +492,7 @@ syntax = "proto3";
 package edr.internal.agentmanagement.v1;
 
 import "google/protobuf/timestamp.proto";
+import "edr/lab/uplink/v1/uplink.proto";
 
 service AgentAdministrationService {
   rpc EmergencyRevokeCertificate(EmergencyRevokeCertificateRequest) returns (EmergencyRevokeCertificateResponse);
@@ -562,6 +567,28 @@ message MachineInstallation {
   string lifecycle = 6; // Vòng đời của bản cài này.
   string replaced_by = 7; // Trống nếu chưa thay hoặc bản cài thay thế nằm ngoài phạm vi.
   MachineCertificate certificate = 8; // Vắng mặt khi không có hồ sơ chứng chỉ.
+  repeated ReceiveGap receive_gaps = 9; // Khoảng thiếu dữ liệu của bản cài, mới ghi trước, tối đa 50.
+}
+
+// Loại khoảng thiếu dữ liệu, cùng giá trị với cột kind của agent_receive_gap (06.1).
+enum ReceiveGapKind {
+  RECEIVE_GAP_KIND_UNSPECIFIED = 0; // Giá trị mặc định của proto3, không bao giờ được gửi.
+  RECEIVE_GAP_KIND_AGENT_DROPPED = 1; // Agent khai báo đã bỏ bằng GapNotice: "Dữ liệu đã bị bỏ".
+  RECEIVE_GAP_KIND_QUEUE_RECREATED = 2; // Agent đổi queue_epoch: "Tạo lại hàng đợi, số mất chưa biết".
+  RECEIVE_GAP_KIND_SERVER_BEHIND = 3; // Mốc server thấp hơn mốc Agent báo: "Cần đối soát".
+}
+
+// Một khoảng thiếu dữ liệu đã ghi (06.1 bảng agent_receive_gap; LLD 9.1 mục 5.1).
+message ReceiveGap {
+  edr.lab.uplink.v1.Stream stream = 1; // Luồng có khoảng.
+  ReceiveGapKind kind = 2; // Loại khoảng, quyết định cách hiển thị.
+  bytes queue_epoch = 3; // Hàng đợi chứa khoảng; loại 2 là hàng đợi cũ.
+  int64 first_seq = 4; // Số đầu, tính cả số này.
+  int64 last_seq = 5; // Số cuối, tính cả số này; 0 khi chưa biết hàng đợi cũ dừng ở đâu (loại 2).
+  int64 dropped_records = 6; // Số bản ghi Agent báo đã bỏ; 0 khi không biết.
+  edr.lab.uplink.v1.GapReason agent_reason = 7; // Lý do Agent khai, chỉ có ở loại 1.
+  string session_id = 8; // Phiên đã ghi khoảng, để đối chiếu với log phiên.
+  google.protobuf.Timestamp recorded_at = 9; // Giờ server ghi khoảng, dùng để sắp.
 }
 
 message ListMachinesRequest {

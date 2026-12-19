@@ -44,6 +44,10 @@ const (
 	OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED OpenSessionErrorReason = 2
 	// Chứng chỉ còn hiệu lực nhưng thông tin bản cài khác hồ sơ đã cấp.
 	OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION OpenSessionErrorReason = 3
+	// queue_epoch của Hello là hàng đợi đã nghỉ (06.1 "Mở phiên và đối chiếu
+	// mốc"). Agent Management rollback: phiên đang mở, mốc, chỗ giữ và khoảng
+	// mất giữ nguyên. Gateway đóng phiên QUEUE_EPOCH_RETIRED.
+	OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED OpenSessionErrorReason = 4
 )
 
 // Enum value maps for OpenSessionErrorReason.
@@ -53,12 +57,14 @@ var (
 		1: "OPEN_SESSION_ERROR_REASON_CERT_REVOKED",
 		2: "OPEN_SESSION_ERROR_REASON_UNENROLLED",
 		3: "OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION",
+		4: "OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED",
 	}
 	OpenSessionErrorReason_value = map[string]int32{
-		"OPEN_SESSION_ERROR_REASON_UNSPECIFIED":       0,
-		"OPEN_SESSION_ERROR_REASON_CERT_REVOKED":      1,
-		"OPEN_SESSION_ERROR_REASON_UNENROLLED":        2,
-		"OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION": 3,
+		"OPEN_SESSION_ERROR_REASON_UNSPECIFIED":         0,
+		"OPEN_SESSION_ERROR_REASON_CERT_REVOKED":        1,
+		"OPEN_SESSION_ERROR_REASON_UNENROLLED":          2,
+		"OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION":   3,
+		"OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED": 4,
 	}
 )
 
@@ -1521,12 +1527,13 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\tfirst_seq\x18\x05 \x01(\x03R\bfirstSeq\x12\"\n" +
 	"\ffingerprints\x18\x06 \x03(\fR\ffingerprints\"M\n" +
 	"\x14CommitUplinkResponse\x125\n" +
-	"\breceived\x18\x01 \x01(\v2\x19.edr.lab.uplink.v1.CursorR\breceived*\xca\x01\n" +
+	"\breceived\x18\x01 \x01(\v2\x19.edr.lab.uplink.v1.CursorR\breceived*\xfd\x01\n" +
 	"\x16OpenSessionErrorReason\x12)\n" +
 	"%OPEN_SESSION_ERROR_REASON_UNSPECIFIED\x10\x00\x12*\n" +
 	"&OPEN_SESSION_ERROR_REASON_CERT_REVOKED\x10\x01\x12(\n" +
 	"$OPEN_SESSION_ERROR_REASON_UNENROLLED\x10\x02\x12/\n" +
-	"+OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION\x10\x03*\x9d\x02\n" +
+	"+OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION\x10\x03\x121\n" +
+	"-OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED\x10\x04*\x9d\x02\n" +
 	"\x11UplinkErrorReason\x12#\n" +
 	"\x1fUPLINK_ERROR_REASON_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cUPLINK_ERROR_REASON_REPLACED\x10\x01\x12&\n" +

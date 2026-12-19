@@ -350,6 +350,11 @@ const (
 	CloseReason_CLOSE_REASON_SERVER_SHUTDOWN CloseReason = 6
 	// Agent vi phạm giao thức (frame đầu không phải Hello, frame quá lớn…).
 	CloseReason_CLOSE_REASON_PROTOCOL_ERROR CloseReason = 7
+	// queue_epoch của Hello thuộc hàng đợi đã nghỉ (Agent đã đổi hàng đợi, hoặc
+	// Máy khôi phục ảnh đĩa cũ). Server không đổi gì; agent không gửi lại hàng
+	// đợi đó, tạo hàng đợi mới đánh số từ 1 rồi nối lại theo lịch thử lại có
+	// jitter. Agent cũ chưa biết giá trị này xử lý như lý do không xác định.
+	CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED CloseReason = 8
 )
 
 // Enum value maps for CloseReason.
@@ -363,16 +368,18 @@ var (
 		5: "CLOSE_REASON_SERVER_UNAVAILABLE",
 		6: "CLOSE_REASON_SERVER_SHUTDOWN",
 		7: "CLOSE_REASON_PROTOCOL_ERROR",
+		8: "CLOSE_REASON_QUEUE_EPOCH_RETIRED",
 	}
 	CloseReason_value = map[string]int32{
-		"CLOSE_REASON_UNSPECIFIED":        0,
-		"CLOSE_REASON_REPLACED":           1,
-		"CLOSE_REASON_DUPLICATE_SESSION":  2,
-		"CLOSE_REASON_CERT_REVOKED":       3,
-		"CLOSE_REASON_UNENROLLED":         4,
-		"CLOSE_REASON_SERVER_UNAVAILABLE": 5,
-		"CLOSE_REASON_SERVER_SHUTDOWN":    6,
-		"CLOSE_REASON_PROTOCOL_ERROR":     7,
+		"CLOSE_REASON_UNSPECIFIED":         0,
+		"CLOSE_REASON_REPLACED":            1,
+		"CLOSE_REASON_DUPLICATE_SESSION":   2,
+		"CLOSE_REASON_CERT_REVOKED":        3,
+		"CLOSE_REASON_UNENROLLED":          4,
+		"CLOSE_REASON_SERVER_UNAVAILABLE":  5,
+		"CLOSE_REASON_SERVER_SHUTDOWN":     6,
+		"CLOSE_REASON_PROTOCOL_ERROR":      7,
+		"CLOSE_REASON_QUEUE_EPOCH_RETIRED": 8,
 	}
 )
 
@@ -2001,7 +2008,7 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\x18REJECT_CODE_SEQ_CONFLICT\x10\x03\x12#\n" +
 	"\x1fREJECT_CODE_UNSUPPORTED_VERSION\x10\x04\x12\x1d\n" +
 	"\x19REJECT_CODE_INVALID_BATCH\x10\x05\x12\x1b\n" +
-	"\x17REJECT_CODE_INVALID_GAP\x10\x06*\x8e\x02\n" +
+	"\x17REJECT_CODE_INVALID_GAP\x10\x06*\xb4\x02\n" +
 	"\vCloseReason\x12\x1c\n" +
 	"\x18CLOSE_REASON_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15CLOSE_REASON_REPLACED\x10\x01\x12\"\n" +
@@ -2010,7 +2017,8 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\x17CLOSE_REASON_UNENROLLED\x10\x04\x12#\n" +
 	"\x1fCLOSE_REASON_SERVER_UNAVAILABLE\x10\x05\x12 \n" +
 	"\x1cCLOSE_REASON_SERVER_SHUTDOWN\x10\x06\x12\x1f\n" +
-	"\x1bCLOSE_REASON_PROTOCOL_ERROR\x10\a2]\n" +
+	"\x1bCLOSE_REASON_PROTOCOL_ERROR\x10\a\x12$\n" +
+	" CLOSE_REASON_QUEUE_EPOCH_RETIRED\x10\b2]\n" +
 	"\fAgentSession\x12M\n" +
 	"\aConnect\x12\x1d.edr.lab.uplink.v1.AgentFrame\x1a\x1f.edr.lab.uplink.v1.GatewayFrame(\x010\x01B\xd0\x01\n" +
 	"\x15com.edr.lab.uplink.v1B\vUplinkProtoP\x01ZCgithub.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1;uplinkv1\xa2\x02\x03ELU\xaa\x02\x11Edr.Lab.Uplink.V1\xca\x02\x11Edr\\Lab\\Uplink\\V1\xe2\x02\x1dEdr\\Lab\\Uplink\\V1\\GPBMetadata\xea\x02\x14Edr::Lab::Uplink::V1b\x06proto3"
