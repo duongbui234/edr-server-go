@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
@@ -18,6 +19,7 @@ import (
 
 	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
+	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 )
 
@@ -28,40 +30,80 @@ import (
 // chung tách theo agent_id.
 var eventBrokers []string
 
+// sharedEventBus là Redpanda dùng chung đó, kèm địa chỉ và mạng Docker cho
+// container chạy cạnh broker (Event normalize, ticket 05).
+var sharedEventBus eventBus
+
 // eventBrokerImage: cùng image Redpanda với lab Compose, để test đọc lại
 // envelope từ đúng phiên bản broker sẽ chạy thật.
 const eventBrokerImage = "redpandadata/redpanda:v26.3.1"
 
-// startEventBroker dựng Redpanda cho cả gói test và tạo topic agent.events.raw
-// như redpanda-config của Compose: một partition, giữ rawcontract.Retention,
-// ghi bền trước khi xác nhận, không tự tạo topic.
+// eventBrokerAlias, eventBrokerInternalPort: tên và cổng Kafka của Redpanda
+// trong mạng Docker riêng của gói test. Container khác (Event normalize) nối
+// broker qua địa chỉ này; client trên host dùng cổng đã ánh xạ. Hai listener
+// là cần thiết vì Kafka trả cho client địa chỉ quảng bá trong metadata: một
+// địa chỉ không thể đúng cho cả host lẫn container.
+const (
+	eventBrokerAlias        = "redpanda"
+	eventBrokerInternalPort = "29092"
+)
+
+// eventBus là Redpanda dùng chung của gói test.
+type eventBus struct {
+	// addr: địa chỉ Kafka đã ánh xạ ra host, cho client chạy trong tiến
+	// trình test (Gateway của lab, test đọc topic).
+	addr string
+	// internalAddr: địa chỉ Kafka trong mạng Docker riêng, cho container
+	// chạy cạnh broker (Event normalize).
+	internalAddr string
+	// network: tên mạng Docker riêng mà broker và các container đi kèm nối vào.
+	network string
+}
+
+// startEventBroker dựng Redpanda cho cả gói test trong một mạng Docker riêng
+// và tạo topic như redpanda-config của Compose: agent.events.raw và
+// events.norm, mỗi topic một partition, giữ 72 giờ; ghi bền trước khi xác
+// nhận, không tự tạo topic.
 //
 // Tham số:
-//   - ctx: hạn cho việc dựng container và tạo topic.
+//   - ctx: hạn cho việc dựng mạng, container và tạo topic.
 //
-// Trả địa chỉ Kafka đã ánh xạ ra host (client trên host nhận metadata đúng
-// địa chỉ này) và hàm dọn container; lỗi khi không dựng được container,
-// broker không lên, không áp được cấu hình cụm hoặc không tạo được topic.
-func startEventBroker(ctx context.Context) (string, func(), error) {
+// Trả địa chỉ broker cho host và cho container (eventBus) cùng hàm dọn
+// container và mạng; lỗi khi không dựng được mạng hay container, broker
+// không lên, không áp được cấu hình cụm hoặc không tạo được topic.
+func startEventBroker(ctx context.Context) (eventBus, func(), error) {
+	net, err := network.New(ctx)
+	if err != nil {
+		return eventBus{}, nil, fmt.Errorf("tạo mạng Docker cho Redpanda: %w", err)
+	}
 	broker, err := testcontainers.Run(ctx, eventBrokerImage,
 		testcontainers.WithExposedPorts("9092/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForMappedPort("9092/tcp")),
+		// Tên eventBrokerAlias trong mạng riêng: container khác gọi broker
+		// bằng tên này, như service redpanda của Compose.
+		network.WithNetwork([]string{eventBrokerAlias}, net),
 		testcontainers.WithEntrypoint("/bin/sh", "-ec"),
 		// Broker chỉ biết cổng host được ánh xạ sau khi container chạy, nên
 		// chờ test ghi địa chỉ đó vào tệp rồi mới khởi động Redpanda với địa
-		// chỉ quảng bá đúng.
+		// chỉ quảng bá đúng. Listener "internal" cho container trong mạng
+		// riêng, "external" cho client trên host.
 		testcontainers.WithCmd(`
 			while [ ! -f /tmp/kafka-address ]; do sleep 0.1; done
 			exec rpk redpanda start --mode=dev-container --smp=1 --memory=512M --check=false \
-			  --kafka-addr 0.0.0.0:9092 --advertise-kafka-addr "$(cat /tmp/kafka-address)"
+			  --kafka-addr "internal://0.0.0.0:`+eventBrokerInternalPort+`,external://0.0.0.0:9092" \
+			  --advertise-kafka-addr "internal://`+eventBrokerAlias+`:`+eventBrokerInternalPort+`,external://$(cat /tmp/kafka-address)"
 		`),
 	)
-	stop := func() { _ = testcontainers.TerminateContainer(broker) }
+	stop := func() {
+		_ = testcontainers.TerminateContainer(broker)
+		// Gỡ mạng sau container: Docker từ chối gỡ mạng còn container nối vào.
+		_ = net.Remove(context.Background())
+	}
 	if err != nil {
 		stop()
-		return "", nil, fmt.Errorf("dựng Redpanda: %w", err)
+		return eventBus{}, nil, fmt.Errorf("dựng Redpanda: %w", err)
 	}
-	fail := func(err error) (string, func(), error) { stop(); return "", nil, err }
+	fail := func(err error) (eventBus, func(), error) { stop(); return eventBus{}, nil, err }
 	addr, err := broker.PortEndpoint(ctx, "9092/tcp", "")
 	if err != nil {
 		return fail(fmt.Errorf("đọc cổng Kafka của Redpanda: %w", err))
@@ -94,26 +136,40 @@ func startEventBroker(ctx context.Context) (string, func(), error) {
 		return fail(err)
 	}
 	request := kmsg.NewPtrCreateTopicsRequest()
-	topic := kmsg.NewCreateTopicsRequestTopic()
-	topic.Topic = rawcontract.Topic // Topic Gateway ghi lô.
-	topic.NumPartitions = 1         // Một partition như lab: thứ tự theo key giữ được.
-	topic.ReplicationFactor = 1     // Gói test chỉ có một broker.
-	retention := strconv.FormatInt(rawcontract.Retention.Milliseconds(), 10)
-	topic.Configs = []kmsg.CreateTopicsRequestTopicConfig{{
-		Name:  "retention.ms", // Thời hạn giữ 72 giờ của 06.4 mục 1.
-		Value: &retention,
-	}}
-	request.Topics = append(request.Topics, topic)
+	// Topic Gateway ghi lô và topic Event normalize ghi sự kiện chuẩn hoá,
+	// cùng thời hạn giữ 72 giờ của 06.4 mục 1.
+	for _, spec := range []struct {
+		name      string
+		retention time.Duration
+	}{
+		{rawcontract.Topic, rawcontract.Retention},
+		{normcontract.Topic, normcontract.Retention},
+	} {
+		topic := kmsg.NewCreateTopicsRequestTopic()
+		topic.Topic = spec.name
+		topic.NumPartitions = 1     // Một partition như lab: thứ tự theo key giữ được.
+		topic.ReplicationFactor = 1 // Gói test chỉ có một broker.
+		retention := strconv.FormatInt(spec.retention.Milliseconds(), 10)
+		topic.Configs = []kmsg.CreateTopicsRequestTopicConfig{{
+			Name:  "retention.ms", // Thời hạn giữ của 06.4 mục 1.
+			Value: &retention,
+		}}
+		request.Topics = append(request.Topics, topic)
+	}
 	result, err := request.RequestWith(ctx, admin)
 	if err != nil {
-		return fail(fmt.Errorf("tạo topic %s: %w", rawcontract.Topic, err))
+		return fail(fmt.Errorf("tạo topic: %w", err))
 	}
 	for _, created := range result.Topics {
 		if created.ErrorCode != 0 {
 			return fail(fmt.Errorf("tạo topic %s: mã lỗi Kafka %d", created.Topic, created.ErrorCode))
 		}
 	}
-	return addr, stop, nil
+	return eventBus{
+		addr:         addr,
+		internalAddr: eventBrokerAlias + ":" + eventBrokerInternalPort,
+		network:      net.Name,
+	}, stop, nil
 }
 
 // execBroker chạy lệnh cmd trong container broker và đòi mã thoát 0.
@@ -185,20 +241,28 @@ func rawEnvelopes(t *testing.T, agentID string) []*rawv1.RawUplinkBatch {
 }
 
 // rawTopicEnd hỏi broker offset kế tiếp sẽ được ghi (high watermark) của
-// partition 0 trên agent.events.raw.
+// partition 0 trên agent.events.raw; xem topicEnd.
+func rawTopicEnd(t *testing.T, ctx context.Context, client *kgo.Client) int64 {
+	t.Helper()
+	return topicEnd(t, ctx, client, rawcontract.Topic)
+}
+
+// topicEnd hỏi broker offset kế tiếp sẽ được ghi (high watermark) của
+// partition 0 trên một topic một partition của gói test.
 //
 // Tham số:
 //   - t:      test đang chạy.
 //   - ctx:    hạn của lời gọi.
 //   - client: client Kafka đã nối broker của gói test.
+//   - name:   tên topic.
 //
 // Trả offset đó; 0 khi topic chưa có bản ghi nào.
-func rawTopicEnd(t *testing.T, ctx context.Context, client *kgo.Client) int64 {
+func topicEnd(t *testing.T, ctx context.Context, client *kgo.Client, name string) int64 {
 	t.Helper()
 	request := kmsg.NewPtrListOffsetsRequest()
 	request.ReplicaID = -1 // Client thường, không phải broker sao chép.
 	topic := kmsg.NewListOffsetsRequestTopic()
-	topic.Topic = rawcontract.Topic
+	topic.Topic = name
 	partition := kmsg.NewListOffsetsRequestTopicPartition()
 	partition.Partition = 0
 	partition.Timestamp = -1 // -1: hỏi offset cuối (latest).
@@ -206,14 +270,14 @@ func rawTopicEnd(t *testing.T, ctx context.Context, client *kgo.Client) int64 {
 	request.Topics = append(request.Topics, topic)
 	response, err := request.RequestWith(ctx, client)
 	if err != nil {
-		t.Fatalf("hỏi offset cuối của %s: %v", rawcontract.Topic, err)
+		t.Fatalf("hỏi offset cuối của %s: %v", name, err)
 	}
 	if len(response.Topics) != 1 || len(response.Topics[0].Partitions) != 1 {
-		t.Fatalf("hỏi offset cuối của %s: trả %d topic", rawcontract.Topic, len(response.Topics))
+		t.Fatalf("hỏi offset cuối của %s: trả %d topic", name, len(response.Topics))
 	}
 	got := response.Topics[0].Partitions[0]
 	if got.ErrorCode != 0 {
-		t.Fatalf("hỏi offset cuối của %s: mã lỗi Kafka %d", rawcontract.Topic, got.ErrorCode)
+		t.Fatalf("hỏi offset cuối của %s: mã lỗi Kafka %d", name, got.ErrorCode)
 	}
 	return got.Offset
 }

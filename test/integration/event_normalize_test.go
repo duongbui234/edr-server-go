@@ -1,0 +1,466 @@
+package integration
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/network"
+	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
+	"google.golang.org/protobuf/proto"
+
+	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
+	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/agentsim"
+	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
+)
+
+// Fixture vàng của 06.4 mục 2: lô first_seq = 42, count = 3 của luồng
+// TELEMETRY, Agent và epoch cố định. Ba ID là giá trị chép từ 06.4 (nguồn
+// độc lập với Event normalize), không tính lại trong test.
+const (
+	goldenAgentID = "00000000-0000-4000-8000-000000000005"
+	goldenEpoch   = "00112233445566778899aabbccddeeff"
+)
+
+var goldenEventIDs = map[int64]string{
+	42: "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970",
+	43: "7054b2588dd6d1c790d678176c40429e519fb5d41c13f0e7331dd3689aacb5bc",
+	44: "ff4e9727fe42670defd548034cf87c1dd8e90a8dae5c0147ce2cdc3c585c33ed",
+}
+
+// Ba lần đăng nhập thất bại của KT-05 (fixture vàng 42–44) đặt lên
+// agent.events.raw trong một envelope. Event normalize tách lô, tính
+// record_seq = first_seq + index và ID theo 06.4 mục 2, ánh xạ sang
+// Authentication 3002 của OCSF v1.4.0 (06.4 mục 3) và ghi ba bản ghi lên
+// events.norm với key agent_id. Nhóm, tên Máy và giờ nhận lấy từ envelope.
+func TestEventNormalizeMapsKT05GoldenFixtureToOCSF(t *testing.T) {
+	t.Parallel()
+	requireEventNormalize(t)
+	items, err := agentsim.KT05Records(kt05Seed)
+	require.NoError(t, err)
+	epoch, err := hex.DecodeString(goldenEpoch)
+	require.NoError(t, err)
+	group := "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11"
+	receivedAt := time.Date(2026, time.December, 1, 8, 30, 0, 123_000_000, time.UTC).UnixMilli()
+	envelope := rawEnvelope(goldenAgentID, group, "KT-05", epoch, receivedAt, 42, items)
+
+	normFrom := normTopicEnd(t)
+	rawEnd := produceRawEnvelopes(t, envelope)
+	events := normalizedEvents(t, goldenAgentID, normFrom, rawEnd)
+
+	require.Len(t, events, 3, "mỗi phần tử của lô thành một sự kiện")
+	for i, event := range events {
+		seq := int64(42 + i)
+		want := expectedKT05Event(t, items[i], seq, goldenEventIDs[seq], group, "KT-05", goldenEpoch, receivedAt)
+		require.Equal(t, goldenAgentID, event.key, "key Kafka của events.norm là agent_id (06.4 mục 1)")
+		require.Equal(t, want, event.body, "sự kiện %d", seq)
+	}
+}
+
+// expectedKT05Event dựng sự kiện OCSF mong đợi cho một bản ghi đăng nhập
+// thất bại của KT-05 theo bảng ánh xạ 06.4 mục 3. Giá trị nguồn (giờ, tài
+// khoản, SID, IP) đọc từ byte bản ghi gửi đi; hằng ánh xạ (3002, 300201, mã
+// 4625, kiểu đăng nhập 3 "Network") chép từ 06.4 và từ điển OCSF v1.4.0.
+//
+// Tham số:
+//   - t:          test đang chạy.
+//   - item:       byte TelemetryItemV1 đã gửi trong envelope.
+//   - seq:        record_seq mong đợi.
+//   - eventID:    ID mong đợi (fixture 06.4 hoặc giá trị đã kiểm ở test khác).
+//   - group:      nhóm lúc nhận ghi trong envelope.
+//   - hostname:   tên Máy ghi trong envelope; rỗng thì không có device.
+//   - epochHex:   queue_epoch dạng hex thường.
+//   - receivedAt: giờ nhận lần đầu (ms UTC) ghi trong envelope.
+//
+// Trả sự kiện đã chuẩn hoá mong đợi.
+func expectedKT05Event(t *testing.T, item []byte, seq int64, eventID, group, hostname, epochHex string, receivedAt int64) ocsfAuthentication {
+	t.Helper()
+	var src uplink.TelemetryItemV1
+	require.NoError(t, proto.Unmarshal(item, &src))
+	auth := src.GetAuthentication()
+	want := ocsfAuthentication{
+		CategoryUID: 3,      // Identity & Access Management.
+		ClassUID:    3002,   // Authentication.
+		TypeUID:     300201, // 3002 × 100 + Logon.
+		ActivityID:  1,      // Logon.
+		StatusID:    2,      // Failure.
+		SeverityID:  1,      // Informational: mức cảnh báo SOC do Detection engine quyết.
+		Time:        src.GetEventTimeUnixMs(),
+		Metadata: ocsfMetadata{
+			Version: "1.4.0",
+			Product: ocsfProduct{Name: "EDR Agent", VendorName: "EDR Server"},
+		},
+		User:        ocsfUser{Name: auth.GetAccount(), UID: auth.GetSid()},
+		SrcEndpoint: &ocsfEndpoint{IP: auth.GetSourceIp()},
+		LogonTypeID: 3,
+		LogonType:   "Network",
+		EDR: edrFields{
+			EventID:        eventID,
+			AgentID:        goldenAgentID,
+			GroupID:        group,
+			Stream:         "TELEMETRY",
+			QueueEpoch:     epochHex,
+			RecordSeq:      strconv.FormatInt(seq, 10),
+			ReceivedAt:     receivedAt,
+			WindowsEventID: 4625,
+		},
+	}
+	if hostname != "" {
+		want.Device = &ocsfDevice{Hostname: hostname, TypeID: 0}
+	}
+	return want
+}
+
+// ocsfAuthentication là hình dạng JSON của một sự kiện Authentication trên
+// events.norm (06.4 mục 3). Test giải mã với DisallowUnknownFields, nên
+// trường lạ là test đỏ: hình dạng này là hợp đồng với Event sink.
+type ocsfAuthentication struct {
+	CategoryUID int           `json:"category_uid"`
+	ClassUID    int           `json:"class_uid"`
+	TypeUID     int           `json:"type_uid"`
+	ActivityID  int           `json:"activity_id"`
+	StatusID    int           `json:"status_id"`
+	SeverityID  int           `json:"severity_id"`
+	Time        int64         `json:"time"`
+	Metadata    ocsfMetadata  `json:"metadata"`
+	User        ocsfUser      `json:"user"`
+	SrcEndpoint *ocsfEndpoint `json:"src_endpoint,omitempty"`
+	LogonTypeID int           `json:"logon_type_id,omitempty"`
+	LogonType   string        `json:"logon_type,omitempty"`
+	Device      *ocsfDevice   `json:"device,omitempty"`
+	EDR         edrFields     `json:"edr"`
+}
+
+// ocsfMetadata, ocsfProduct, ocsfUser, ocsfEndpoint, ocsfDevice: các đối
+// tượng OCSF v1.4.0 mà ánh xạ Authentication dùng.
+type ocsfMetadata struct {
+	Version string      `json:"version"`
+	Product ocsfProduct `json:"product"`
+}
+
+type ocsfProduct struct {
+	Name       string `json:"name"`
+	VendorName string `json:"vendor_name"`
+}
+
+type ocsfUser struct {
+	Name string `json:"name,omitempty"`
+	UID  string `json:"uid,omitempty"`
+}
+
+type ocsfEndpoint struct {
+	IP string `json:"ip"`
+}
+
+type ocsfDevice struct {
+	Hostname string `json:"hostname"`
+	TypeID   int    `json:"type_id"`
+}
+
+// edrFields là metadata nội bộ dưới "edr" (06.4 mục 2 "Nguồn dữ liệu").
+type edrFields struct {
+	EventID        string `json:"event_id"`
+	AgentID        string `json:"agent_id"`
+	GroupID        string `json:"group_id"`
+	Stream         string `json:"stream"`
+	QueueEpoch     string `json:"queue_epoch"`
+	RecordSeq      string `json:"record_seq"`
+	ReceivedAt     int64  `json:"received_at"`
+	WindowsEventID int    `json:"windows_event_id,omitempty"`
+}
+
+// normalizedEvent là một bản ghi đọc từ events.norm.
+type normalizedEvent struct {
+	key    string             // Key Kafka (agent_id).
+	offset int64              // Offset trên events.norm.
+	body   ocsfAuthentication // JSON đã giải mã.
+}
+
+// rawEnvelope dựng một RawUplinkBatch của luồng TELEMETRY như Agent Gateway
+// ghi (06.4 mục 2): payload ghép byte gốc từng phần tử theo thứ tự.
+//
+// Tham số:
+//   - agentID, group, hostname: định danh và bối cảnh lúc giữ chỗ.
+//   - epoch:                    queue_epoch 16 byte.
+//   - receivedAt:               giờ nhận lần đầu, ms UTC.
+//   - firstSeq:                 số của phần tử đầu.
+//   - items:                    byte TelemetryItemV1 từng phần tử.
+//
+// Trả envelope; count = len(items).
+func rawEnvelope(agentID, group, hostname string, epoch []byte, receivedAt, firstSeq int64, items [][]byte) *rawv1.RawUplinkBatch {
+	return &rawv1.RawUplinkBatch{
+		AgentId:                 agentID,
+		GroupId:                 group,
+		FirstReceivedTimeUnixMs: receivedAt,
+		QueueEpoch:              epoch,
+		Hostname:                hostname,
+		Batch: &uplink.UplinkBatch{
+			Stream:         uplink.Stream_STREAM_TELEMETRY,
+			FirstSeq:       firstSeq,
+			Count:          uint32(len(items)), // #nosec G115 -- vài chục phần tử
+			PayloadVersion: uplinkcontract.TelemetryPayloadV1,
+			Payload:        uplinkcontract.JoinElements(items),
+		},
+	}
+}
+
+// produceRawEnvelopes ghi các envelope lên agent.events.raw theo thứ tự, key
+// agent_id, acks=all, như Agent Gateway (đầu vào của seam bus, ticket 05).
+//
+// Tham số:
+//   - t:         test đang chạy; lỗi ghi làm test dừng.
+//   - envelopes: envelope cần ghi.
+//
+// Trả offset kế tiếp sau bản ghi cuối vừa ghi: Event normalize đã commit tới
+// offset này nghĩa là đã xử lý xong mọi envelope của lần gọi.
+func produceRawEnvelopes(t *testing.T, envelopes ...*rawv1.RawUplinkBatch) int64 {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	client, err := kgo.NewClient(kgo.SeedBrokers(eventBrokers...), kgo.RequiredAcks(kgo.AllISRAcks()))
+	require.NoError(t, err)
+	defer client.Close()
+	var end int64
+	for _, envelope := range envelopes {
+		value, err := proto.Marshal(envelope)
+		require.NoError(t, err)
+		record := &kgo.Record{Topic: rawcontract.Topic, Key: []byte(envelope.GetAgentId()), Value: value}
+		// Ghi từng bản để giữ đúng thứ tự offset như các lần ghi của Gateway.
+		produced, err := client.ProduceSync(ctx, record).First()
+		require.NoError(t, err)
+		end = produced.Offset + 1
+	}
+	return end
+}
+
+// normTopicEnd trả offset kế tiếp sẽ được ghi trên events.norm, để test chỉ
+// đọc phần mình tạo ra (gói test dùng chung broker).
+func normTopicEnd(t *testing.T) int64 {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client, err := kgo.NewClient(kgo.SeedBrokers(eventBrokers...))
+	require.NoError(t, err)
+	defer client.Close()
+	return topicEnd(t, ctx, client, normcontract.Topic)
+}
+
+// normalizedEvents chờ Event normalize xử lý xong agent.events.raw tới rawEnd
+// rồi đọc mọi bản ghi key agentID trên events.norm từ offset normFrom.
+//
+// "Xử lý xong" đọc từ broker: offset consumer group của Event normalize đã
+// commit đạt rawEnd. Event normalize bật acknowledgements, nên chỉ commit khi
+// mọi sự kiện của envelope đã được Redpanda xác nhận trên events.norm; đọc
+// sau đó thấy đủ, không cần chờ theo số lượng đoán trước.
+//
+// Tham số:
+//   - t:        test đang chạy.
+//   - agentID:  key cần lọc.
+//   - normFrom: offset events.norm lấy trước khi ghi đầu vào.
+//   - rawEnd:   kết quả produceRawEnvelopes.
+//
+// Trả các sự kiện theo thứ tự offset; test dừng khi quá hạn chờ hoặc JSON
+// không đúng hình dạng ocsfAuthentication.
+func normalizedEvents(t *testing.T, agentID string, normFrom, rawEnd int64) []normalizedEvent {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	client, err := kgo.NewClient(
+		kgo.SeedBrokers(eventBrokers...),
+		// Đọc thẳng partition, không vào consumer group: test chỉ quan sát.
+		kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{normcontract.Topic: {0: kgo.NewOffset().At(normFrom)}}),
+	)
+	require.NoError(t, err)
+	defer client.Close()
+	waitNormalizeCommitted(t, ctx, client, rawEnd)
+	end := topicEnd(t, ctx, client, normcontract.Topic)
+	var out []normalizedEvent
+	for next := normFrom; next < end; {
+		fetches := client.PollFetches(ctx)
+		if err := ctx.Err(); err != nil {
+			t.Fatalf("đọc %s tới offset %d: dừng ở %d: %v", normcontract.Topic, end, next, err)
+		}
+		fetches.EachError(func(topic string, partition int32, err error) {
+			t.Fatalf("đọc %s/%d: %v", topic, partition, err)
+		})
+		fetches.EachRecord(func(r *kgo.Record) {
+			next = r.Offset + 1
+			if r.Offset >= end || string(r.Key) != agentID {
+				return
+			}
+			decoder := json.NewDecoder(bytes.NewReader(r.Value))
+			decoder.DisallowUnknownFields()
+			var body ocsfAuthentication
+			if err := decoder.Decode(&body); err != nil {
+				t.Fatalf("giải mã sự kiện ở offset %d: %v\n%s", r.Offset, err, r.Value)
+			}
+			out = append(out, normalizedEvent{key: string(r.Key), offset: r.Offset, body: body})
+		})
+	}
+	return out
+}
+
+// waitNormalizeCommitted chờ tới khi consumer group của Event normalize đã
+// commit offset ≥ rawEnd trên agent.events.raw, hỏi broker mỗi 200 ms.
+//
+// Tham số:
+//   - t:      test đang chạy.
+//   - ctx:    hạn chờ.
+//   - client: client Kafka đã nối broker của gói test.
+//   - rawEnd: offset cần đạt.
+func waitNormalizeCommitted(t *testing.T, ctx context.Context, client *kgo.Client, rawEnd int64) {
+	t.Helper()
+	for {
+		committed := normalizeCommitted(t, ctx, client)
+		if committed >= rawEnd {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("Event normalize chưa commit tới offset %d của %s (đang ở %d): %v",
+				rawEnd, rawcontract.Topic, committed, ctx.Err())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// normalizeCommitted hỏi broker offset consumer group Event normalize đã
+// commit trên partition 0 của agent.events.raw; -1 khi group chưa commit.
+func normalizeCommitted(t *testing.T, ctx context.Context, client *kgo.Client) int64 {
+	t.Helper()
+	request := kmsg.NewPtrOffsetFetchRequest()
+	request.Group = normcontract.ConsumerGroup
+	topic := kmsg.NewOffsetFetchRequestTopic()
+	topic.Topic = rawcontract.Topic
+	topic.Partitions = []int32{0}
+	request.Topics = append(request.Topics, topic)
+	response, err := request.RequestWith(ctx, client)
+	if err != nil {
+		t.Fatalf("hỏi offset đã commit của group %s: %v", normcontract.ConsumerGroup, err)
+	}
+	if response.ErrorCode != 0 {
+		t.Fatalf("hỏi offset đã commit của group %s: mã lỗi Kafka %d", normcontract.ConsumerGroup, response.ErrorCode)
+	}
+	for _, got := range response.Topics {
+		for _, partition := range got.Partitions {
+			if got.Topic == rawcontract.Topic && partition.Partition == 0 {
+				return partition.Offset
+			}
+		}
+	}
+	return -1
+}
+
+// eventNormalize là Event normalize dùng chung của gói test: một container
+// image Vector của repo (edr-vector), dựng ở lần đầu một test cần, đọc broker
+// dùng chung qua mạng Docker riêng. Test tách dữ liệu theo key agent_id như
+// mọi test bus khác.
+var eventNormalize struct {
+	once sync.Once // Chỉ dựng một lần dù nhiều test song song cùng gọi.
+	err  error     // Lỗi dựng; test nào gọi sau cũng thấy cùng lỗi.
+	stop func()    // Dọn container; nil khi chưa dựng.
+}
+
+// requireEventNormalize bảo đảm Event normalize đang chạy cạnh broker dùng
+// chung; test dừng khi không dựng được.
+func requireEventNormalize(t *testing.T) {
+	t.Helper()
+	eventNormalize.once.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		eventNormalize.stop, eventNormalize.err = startEventNormalize(ctx)
+	})
+	if eventNormalize.err != nil {
+		t.Fatalf("dựng Event normalize: %v", eventNormalize.err)
+	}
+}
+
+// stopEventNormalize dọn container Event normalize nếu đã dựng. TestMain gọi
+// sau m.Run, trước khi gỡ broker và mạng chung.
+func stopEventNormalize() {
+	if eventNormalize.stop != nil {
+		eventNormalize.stop()
+	}
+}
+
+// startEventNormalize build image edr-vector từ Dockerfile của repo (cùng
+// lệnh với make images, nên descriptor và cấu hình là bản đóng gói thật) rồi
+// chạy Event normalize với cấu hình trong image, broker là listener nội bộ
+// của Redpanda dùng chung.
+//
+// Tham số:
+//   - ctx: hạn cho việc build image và khởi động container.
+//
+// Trả hàm dọn container; lỗi khi build lỗi (kể cả vector test trong lúc
+// build) hoặc Vector không khởi động.
+func startEventNormalize(ctx context.Context) (func(), error) {
+	image, err := buildVectorImage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	container, err := testcontainers.Run(ctx, image,
+		network.WithNetworkName(nil, sharedEventBus.network),
+		testcontainers.WithEnv(map[string]string{
+			// Cùng biến Compose đặt cho service event-normalize.
+			"EDR_EVENT_NORMALIZE_KAFKA_BROKERS": sharedEventBus.internalAddr,
+		}),
+		testcontainers.WithCmd("--config", "/etc/edr/vector/event-normalize.yaml"),
+		// Vector in dòng này khi mọi thành phần đã dựng xong và nguồn bắt
+		// đầu đọc.
+		testcontainers.WithWaitStrategy(wait.ForLog("Vector has started.").WithStartupTimeout(2*time.Minute)),
+	)
+	stop := func() { _ = testcontainers.TerminateContainer(container) }
+	if err != nil {
+		stop()
+		return nil, fmt.Errorf("chạy Event normalize: %w", err)
+	}
+	return stop, nil
+}
+
+// buildVectorImage chạy docker build target edr-vector của
+// deploy/docker/service.Dockerfile với context là gốc repo, như make images.
+// Dùng docker CLI vì Dockerfile cần BuildKit (testcontainers build bằng API
+// cũ không có BuildKit).
+//
+// Tham số:
+//   - ctx: hạn của lần build.
+//
+// Trả ID image vừa build (không gắn tag, để không ghi đè edr-vector:dev của
+// lab đang chạy); lỗi kèm đầu ra của docker khi build hỏng.
+func buildVectorImage(ctx context.Context) (string, error) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		return "", err
+	}
+	idFile := filepath.Join(os.TempDir(), fmt.Sprintf("edr-vector-it-%d.iid", os.Getpid()))
+	defer func() { _ = os.Remove(idFile) }()
+	cmd := exec.CommandContext(ctx, "docker", "build", // #nosec G204 -- đối số cố định
+		"-f", filepath.Join(root, "deploy", "docker", "service.Dockerfile"),
+		"--target", "edr-vector", "--iidfile", idFile, root)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("docker build edr-vector: %w\n%s", err, output)
+	}
+	id, err := os.ReadFile(idFile) // #nosec G304 -- tệp tạm do chính hàm này đặt tên
+	if err != nil {
+		return "", fmt.Errorf("đọc ID image edr-vector: %w", err)
+	}
+	return strings.TrimSpace(string(id)), nil
+}

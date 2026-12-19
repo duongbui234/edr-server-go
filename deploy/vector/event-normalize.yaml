@@ -1,0 +1,108 @@
+# Event normalize (04.3; LLD 9.1 mục 3.1): đọc envelope RawUplinkBatch trên
+# agent.events.raw, tách lô, chuẩn hoá từng bản ghi sang OCSF v1.4.0 và ghi
+# events.norm với key agent_id (06.4 mục 1–3).
+#
+# Tệp này, chương trình event-normalize.vrl và descriptor uplink.desc được
+# đóng gói trong image edr-vector (deploy/docker/service.Dockerfile, target
+# edr-vector); lúc build, image chạy "vector test" với tests/ để chặn ánh xạ
+# sai trước khi image ra đời. Compose chạy service event-normalize bằng
+# "--config /etc/edr/vector/event-normalize.yaml".
+#
+# Biến môi trường:
+#   EDR_EVENT_NORMALIZE_KAFKA_BROKERS  danh sách broker Kafka (host:port, cách
+#                                      nhau bằng dấu phẩy). Thiếu thì Vector
+#                                      từ chối khởi động.
+
+# API của Vector: healthcheck của Compose gọi GET /health. Chỉ lắng nghe
+# 127.0.0.1 trong container, nên không service nào khác gọi được API quản trị.
+api:
+  enabled: true
+  address: 127.0.0.1:8686
+
+# Thư mục dữ liệu của Vector (volume vector-data trong Compose). Event
+# normalize không dùng buffer đĩa: bản ghi chưa xử lý nằm lại trên broker,
+# offset đã commit nằm ở consumer group.
+data_dir: /var/lib/vector
+
+sources:
+  # Envelope Gateway ghi trước khi trả Ack (06.1 "Trình tự ghi lô" bước 3).
+  raw_batches:
+    type: kafka
+    bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    # agent.scan được thêm ở ticket 18 (lịch sử bảo vệ, DLQ riêng).
+    topics: [agent.events.raw]
+    # Consumer group ổn định riêng của Event normalize (normcontract.ConsumerGroup):
+    # offset đã commit nằm ở broker, khởi động lại thì đọc tiếp từ đó; Event
+    # sink có group riêng nên hai chặng tiến độ độc lập (04.3).
+    group_id: edr-event-normalize
+    # Group chưa có offset (lab mới) thì đọc từ bản ghi cũ nhất còn giữ, để
+    # không bỏ envelope đã nằm trên bus trước khi Event normalize chạy lần đầu.
+    auto_offset_reset: earliest
+    # Giữ nguyên byte envelope; VRL tự giải mã để bắt lỗi envelope và để bản
+    # ghi lỗi giữ đúng byte gốc.
+    decoding:
+      codec: bytes
+    # Toạ độ nguồn và key, ghi vào trường của sự kiện để VRL dựng bản ghi lỗi
+    # (06.4 mục 3) và đối chiếu key với agent_id. Ghi rõ dù trùng mặc định,
+    # vì VRL phụ thuộc đúng các tên này.
+    key_field: message_key
+    topic_key: topic
+    partition_key: partition
+    offset_key: offset
+    headers_key: headers
+
+transforms:
+  # Tách lô và ánh xạ OCSF; xem đầu tệp event-normalize.vrl.
+  normalize:
+    type: remap
+    inputs: [raw_batches]
+    file: /etc/edr/vector/event-normalize.vrl
+    # Chương trình không dùng "!" và không abort, nên hai nhánh dưới chỉ để
+    # phòng lỗi lập trình: sự kiện lỗi đi ra cổng normalize.dropped (tới
+    # nhánh lỗi bên dưới) thay vì lặng lẽ đi tiếp với nội dung chưa chuẩn hoá.
+    drop_on_error: true
+    drop_on_abort: true
+    reroute_dropped: true
+
+  # Chia hai đích theo dạng phần tử VRL trả về.
+  split_results:
+    type: route
+    inputs: [normalize]
+    route:
+      # Sự kiện OCSF hợp lệ.
+      normalized: exists(.class_uid) && !exists(.edr_failure)
+      # Phần không chuẩn hoá được, kèm mã lỗi và toạ độ nguồn.
+      failed: exists(.edr_failure)
+
+sinks:
+  # Mỗi sự kiện hợp lệ một bản ghi JSON trên events.norm (normcontract.Topic),
+  # key agent_id (06.4 mục 1).
+  normalized_events:
+    type: kafka
+    inputs: [split_results.normalized]
+    bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    topic: events.norm
+    key_field: .edr.agent_id
+    encoding:
+      codec: json
+    # Chỉ xác nhận cho nguồn (và commit offset agent.events.raw) khi broker
+    # đã ghi sự kiện. Tắt thì Vector commit ngay khi đọc, Event normalize
+    # chết giữa chừng là mất sự kiện.
+    acknowledgements:
+      enabled: true
+    librdkafka_options:
+      # Broker chỉ xác nhận khi mọi bản sao đồng bộ đã ghi (như Gateway ghi
+      # agent.events.raw).
+      acks: all
+      # Producer không tạo bản sao hay đảo thứ tự khi tự gửi lại sau lỗi mạng.
+      enable.idempotence: "true"
+
+  # TẠM THỜI tới ticket 06: phần không chuẩn hoá được bị bỏ (chỉ đếm bằng số
+  # đo nội bộ của Vector), offset nguồn vẫn đi qua. Ticket 06 thay sink này
+  # bằng DLQ theo nguồn (events.raw.dlq), giữ byte envelope và index gốc,
+  # và không cho offset vượt bản ghi chưa vào DLQ.
+  failed_records:
+    type: blackhole
+    inputs: [split_results.failed, split_results._unmatched, normalize.dropped]
+    # Không in thống kê định kỳ ra log.
+    print_interval_secs: 0

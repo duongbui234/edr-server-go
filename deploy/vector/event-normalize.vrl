@@ -1,0 +1,263 @@
+# Event normalize: tách một envelope RawUplinkBatch thành từng sự kiện và
+# chuẩn hoá sang OCSF v1.4.0 (LLD 9.1 mục 3.1; 06.4 mục 2–3).
+#
+# Đầu vào là một bản ghi Kafka của agent.events.raw do nguồn raw_batches
+# (event-normalize.yaml) đọc với codec bytes:
+#   .message      byte envelope RawUplinkBatch Agent Gateway ghi (06.4 mục 2)
+#   .message_key  key Kafka, Gateway đặt bằng agent_id
+#   .topic, .partition, .offset  toạ độ nguồn, để dựng bản ghi lỗi
+#
+# Đầu ra là một mảng; Vector biến mỗi phần tử thành một sự kiện riêng, mọi
+# sự kiện cùng giữ xác nhận (acknowledgement) của bản ghi nguồn, nên offset
+# nguồn chỉ được commit khi cả mảng đã tới đích. Mỗi phần tử là đúng một
+# trong hai dạng:
+#   - sự kiện OCSF hợp lệ (có class_uid, không có edr_failure), đi events.norm;
+#   - {"edr_failure": {...}}: phần không chuẩn hoá được, kèm mã lỗi, toạ độ
+#     nguồn, byte envelope gốc và (khi đã tách được) index gốc, số bản ghi,
+#     ID; ticket 06 ghi phần này vào DLQ (06.4 mục 3, quyết định 20/12/2026:
+#     DLQ giữ nguyên byte envelope và index gốc, công cụ DLQ cắt byte phần tử).
+#
+# Chương trình không bao giờ dừng giữa chừng (không dùng "!", không abort):
+# mọi lỗi dữ liệu thành một phần tử edr_failure, để một bản ghi hỏng không
+# chặn cả partition (CODING_STANDARDS "Thử lại có giới hạn"). Không ghi nội
+# dung bản ghi ra log.
+#
+# Mã lỗi là tập cố định, để bộ đếm theo mã lỗi có nhãn giới hạn (ticket 06):
+#   INVALID_RAW_ENVELOPE       không giải mã được envelope, hoặc định danh /
+#                              khoảng số sai (không đoán Agent hay số).
+#   UNSUPPORTED_PAYLOAD        luồng hoặc payload_version chưa có ánh xạ.
+#   INVALID_PAYLOAD            payload không giải mã được hoặc số phần tử
+#                              khác count.
+#   UNSUPPORTED_EVENT          phần tử không có loại sự kiện đã hỗ trợ.
+#   MISSING_EVENT_TIME         phần tử thiếu giờ phát sinh.
+#   AUTH_ACTIVITY_UNSUPPORTED  đăng nhập thiếu hoặc lạ thao tác (logon/logoff).
+#   AUTH_STATUS_UNSUPPORTED    đăng nhập thiếu hoặc lạ kết quả; không gán là
+#                              thất bại (06.4 mục 3).
+#   AUTH_USER_MISSING          thiếu cả tài khoản lẫn SID (OCSF bắt buộc user).
+#   INVALID_SOURCE_IP          IP nguồn có giá trị nhưng không phải IPv4/IPv6.
+
+# ---- 1. Toạ độ nguồn và byte gốc --------------------------------------------
+# Phần chung của mọi bản ghi lỗi sinh từ bản ghi Kafka này. Byte envelope giữ
+# nguyên (không mã hoá lại) để DLQ và công cụ DLQ cắt đúng byte phần tử.
+envelope_bytes = string(.message) ?? ""
+failure = {
+  "source_topic": .topic,
+  "source_partition": .partition,
+  "source_offset": .offset,
+  "raw_envelope": envelope_bytes,
+}
+# error_code: lỗi cấp envelope; null khi envelope dùng được.
+error_code = null
+
+# ---- 2. Giải mã envelope bằng descriptor đóng gói trong image ---------------
+# uplink.desc sinh từ proto/ của repo lúc build image (descriptor có cả
+# imports: raw.proto import uplink.proto). Tên trường giữ dạng snake_case,
+# enum thành tên (STREAM_TELEMETRY), trường mang giá trị mặc định thì vắng.
+envelope, decode_error = parse_proto(envelope_bytes, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+if decode_error != null || envelope_bytes == "" {
+  error_code = "INVALID_RAW_ENVELOPE"
+}
+
+agent_id = string(envelope.agent_id) ?? ""
+group_id = string(envelope.group_id) ?? ""
+# Tên Máy lúc giữ chỗ; rỗng nghĩa là chưa biết (06.4 mục 3).
+hostname = string(envelope.hostname) ?? ""
+received_at = int(envelope.first_received_time_unix_ms) ?? 0
+epoch = string(envelope.queue_epoch) ?? ""
+batch = object(envelope.batch) ?? {}
+stream = string(batch.stream) ?? ""
+first_seq = int(batch.first_seq) ?? 0
+count = int(batch.count) ?? 0
+payload_version = int(batch.payload_version) ?? 0
+payload = string(batch.payload) ?? ""
+
+# ---- 3. Kiểm định danh và khoảng số -----------------------------------------
+# UUID chữ thường như Agent Management cấp; ID của 06.4 mục 2 băm đúng chuỗi
+# này nên viết hoa là ID khác. queue_epoch đúng 16 byte (06.1). Khoảng
+# first_seq..first_seq+count-1 không vượt MaxInt64. Key Kafka phải là
+# agent_id trong envelope: Gateway đặt hai giá trị từ cùng chứng chỉ, lệch
+# nghĩa là bản ghi không do Gateway ghi.
+uuid_pattern = r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+message_key = string(.message_key) ?? ""
+if error_code == null {
+  if !match(agent_id, uuid_pattern) || !match(group_id, uuid_pattern) || length(epoch) != 16 ||
+      received_at <= 0 || first_seq < 1 || count < 1 || first_seq > 9223372036854775807 - (count - 1) ||
+      message_key != agent_id {
+    error_code = "INVALID_RAW_ENVELOPE"
+  }
+}
+
+# Hex chữ thường 32 ký tự, đúng dạng trong chuỗi băm ID và cột ClickHouse.
+epoch_hex = encode_base16(epoch)
+# Tên luồng trong edr.stream (khớp nhãn Enum8 của cột stream, 06.4 mục 4) và
+# số luồng của 06.1 trong chuỗi băm ID.
+stream_names = {"STREAM_TELEMETRY": "TELEMETRY", "STREAM_ALERT": "ALERT", "STREAM_SCAN": "SCAN"}
+stream_numbers = {"STREAM_TELEMETRY": 1, "STREAM_ALERT": 2, "STREAM_SCAN": 3}
+stream_name = string(get(stream_names, [stream]) ?? "") ?? ""
+stream_number = int(get(stream_numbers, [stream]) ?? 0) ?? 0
+
+# Envelope đã xác thực được định danh: bản ghi lỗi mang thêm thông tin dựng
+# lại ID, nhóm, tên Máy, giờ nhận (06.4 mục 3), và DLQ dùng agent_id làm key.
+if error_code == null {
+  failure = merge(failure, {
+    "agent_id": agent_id,
+    "group_id": group_id,
+    "hostname": hostname,
+    "received_at": received_at,
+    "queue_epoch": epoch_hex,
+    "stream": stream,
+    "first_seq": first_seq,
+    "count": count,
+    "payload_version": payload_version,
+  })
+}
+
+# ---- 4. Chọn ánh xạ theo luồng và phiên bản payload --------------------------
+# Ticket 05 có TelemetryBatchV1 của luồng TELEMETRY. ALERT (ticket 17) và
+# agent.scan (ticket 18) thêm nhánh ở đây; trước đó chúng vào DLQ với mã riêng
+# thay vì bị gán class gần giống.
+if error_code == null && (stream != "STREAM_TELEMETRY" || payload_version != 1) {
+  error_code = "UNSUPPORTED_PAYLOAD"
+}
+
+items = []
+if error_code == null {
+  decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+  items = array(decoded.events) ?? []
+  # Số phần tử phải khớp count: lệch thì không gán được số cho phần tử nào.
+  if payload_error != null || length(items) != count {
+    error_code = "INVALID_PAYLOAD"
+  }
+}
+
+# ---- 5. Kiểu đăng nhập Windows → logon_type_id của OCSF v1.4.0 --------------
+# Khoá là chuỗi Windows ghi (TelemetryItemV1.authentication.logon_type), giá
+# trị là mã và tên theo từ điển OCSF v1.4.0. Windows "0" (tài khoản System)
+# là mã 1 System của OCSF; các mã còn lại trùng số. Giá trị khác (ví dụ
+# Proxy "6") thành 99 Other, giữ chuỗi gốc trong logon_type.
+logon_type_ids = {
+  "0": 1, "2": 2, "3": 3, "4": 4, "5": 5, "7": 7, "8": 8, "9": 9,
+  "10": 10, "11": 11, "12": 12, "13": 13,
+}
+logon_type_names = {
+  "1": "System", "2": "Interactive", "3": "Network", "4": "Batch",
+  "5": "OS Service", "7": "Unlock", "8": "Network Cleartext",
+  "9": "New Credentials", "10": "Remote Interactive",
+  "11": "Cached Interactive", "12": "Cached Remote Interactive",
+  "13": "Cached Unlock",
+}
+
+# ---- 6. Tách lô: mỗi phần tử một sự kiện ------------------------------------
+out = []
+if error_code != null {
+  # Cả envelope thành một bản ghi lỗi; không tách, không gán số.
+  failure.error_code = error_code
+  out = push(out, {"edr_failure": failure})
+} else {
+  for_each(items) -> |index, item| {
+    # Số theo vị trí trước khi lọc (06.4 mục 2): phần tử lỗi ở index 1 không
+    # làm phần tử index 2 đổi số.
+    record_seq = first_seq + index
+    # ID theo 06.4 mục 2: SHA-256 hex chữ thường của chuỗi UTF-8
+    # edr-uplink-v1:<agent_id>:<queue_epoch hex>:<số luồng>:<record_seq>.
+    event_id = sha2(
+      "edr-uplink-v1:" + agent_id + ":" + epoch_hex + ":" + to_string(stream_number) + ":" + to_string(record_seq),
+      variant: "SHA-256",
+    )
+
+    element = object(item) ?? {}
+    event_time = int(element.event_time_unix_ms) ?? 0
+    auth, auth_error = object(element.authentication)
+    operation = string(auth.operation) ?? ""
+    outcome = string(auth.outcome) ?? ""
+    account = string(auth.account) ?? ""
+    sid = string(auth.sid) ?? ""
+    source_ip = string(auth.source_ip) ?? ""
+    windows_event_id = int(auth.windows_event_id) ?? 0
+    logon_raw = string(auth.logon_type) ?? ""
+
+    # Ánh xạ 06.4 mục 3: Logon 1, Logoff 2; Success 1, Failure 2. Giá trị
+    # thiếu hoặc lạ để 0 và thành lỗi bên dưới.
+    activity_id = 0
+    if operation == "OPERATION_LOGON" { activity_id = 1 }
+    if operation == "OPERATION_LOGOFF" { activity_id = 2 }
+    status_id = 0
+    if outcome == "OUTCOME_SUCCESS" { status_id = 1 }
+    if outcome == "OUTCOME_FAILURE" { status_id = 2 }
+
+    # Lỗi đầu tiên gặp là mã của phần tử.
+    item_error = null
+    if auth_error != null {
+      item_error = "UNSUPPORTED_EVENT"
+    } else if event_time <= 0 {
+      item_error = "MISSING_EVENT_TIME"
+    } else if activity_id == 0 {
+      item_error = "AUTH_ACTIVITY_UNSUPPORTED"
+    } else if status_id == 0 {
+      item_error = "AUTH_STATUS_UNSUPPORTED"
+    } else if account == "" && sid == "" {
+      item_error = "AUTH_USER_MISSING"
+    } else if source_ip != "" && !is_ipv4(source_ip) && !is_ipv6(source_ip) {
+      item_error = "INVALID_SOURCE_IP"
+    }
+
+    if item_error != null {
+      out = push(out, {"edr_failure": merge(failure, {
+        "error_code": item_error,
+        "item_index": index,
+        "record_seq": to_string(record_seq),
+        "event_id": event_id,
+      })})
+    } else {
+      # Tài khoản và SID khi có (06.4 mục 3).
+      user = {}
+      if account != "" { user.name = account }
+      if sid != "" { user.uid = sid }
+
+      event = {
+        # Category 3 (Identity & Access Management), class 3002 (Authentication).
+        "category_uid": 3,
+        "class_uid": 3002,
+        "type_uid": 300200 + activity_id,
+        "activity_id": activity_id,
+        "status_id": status_id,
+        # Mức thông tin; mức cảnh báo SOC do Detection engine quyết định.
+        "severity_id": 1,
+        # Giờ phát sinh trên Máy, mili giây UTC (timestamp_t của OCSF).
+        "time": event_time,
+        # OCSF bắt buộc metadata.version và metadata.product.
+        "metadata": {
+          "version": "1.4.0",
+          "product": {"name": "EDR Agent", "vendor_name": "EDR Server"},
+        },
+        "user": user,
+        # Metadata nội bộ (06.4 mục 2 "Nguồn dữ liệu"). record_seq là chuỗi
+        # thập phân để JavaScript giữ đúng giá trị lớn; received_at là giờ
+        # Agent Management giữ chỗ lần đầu, mili giây UTC.
+        "edr": {
+          "event_id": event_id,
+          "agent_id": agent_id,
+          "group_id": group_id,
+          "stream": stream_name,
+          "queue_epoch": epoch_hex,
+          "record_seq": to_string(record_seq),
+          "received_at": received_at,
+        },
+      }
+      # IP thiếu là chưa quan sát được: bỏ cả src_endpoint.
+      if source_ip != "" { event.src_endpoint = {"ip": source_ip} }
+      if windows_event_id != 0 { event.edr.windows_event_id = windows_event_id }
+      if logon_raw != "" {
+        logon_id = int(get(logon_type_ids, [logon_raw]) ?? 99) ?? 99
+        event.logon_type_id = logon_id
+        event.logon_type = string(get(logon_type_names, [to_string(logon_id)]) ?? logon_raw) ?? logon_raw
+      }
+      # Tên Máy chưa biết thì bỏ device (06.4 mục 3). device.type_id bắt
+      # buộc trong OCSF; 0 (Unknown) cho tới khi Status báo loại Máy (2B).
+      if hostname != "" { event.device = {"hostname": hostname, "type_id": 0} }
+      out = push(out, event)
+    }
+  }
+}
+
+. = out

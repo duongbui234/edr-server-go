@@ -5,6 +5,8 @@
 #   docker build -f deploy/docker/service.Dockerfile --target edr-agent-management \
 #     --build-arg SERVICE=edr-agent-management -t edr-agent-management .
 # Build context là gốc repo. Thêm service mới: thêm một target ở cuối tệp.
+# Target edr-vector là image Vector của Event normalize (và Event sink từ
+# ticket 08): cùng tệp để dùng chung tầng Go đã ghim khi sinh descriptor.
 
 # ---- Tầng build Web Console: Node chỉ dùng lúc build, không đi vào image cuối. ----
 # Ghim tag và digest như tầng Go. Bản build là tệp tĩnh mà API Gateway phục vụ;
@@ -23,7 +25,9 @@ RUN npm run build
 # @sha256 để tag bị đẩy lại cũng không đổi image (build tái lập được, chặn
 # image bị tráo). Nâng phiên bản: đổi tag, lấy digest mới bằng
 # "docker buildx imagetools inspect <image:tag>", đổi cả hai go.mod (ADR 0003).
-FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
+FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS go
+
+FROM go AS build
 WORKDIR /src
 
 # Tải thư viện trước khi chép code: go.mod ít đổi, nên tầng này được cache
@@ -124,3 +128,47 @@ ENTRYPOINT ["/app/edr-api-gateway"]
 FROM runtime AS edr-agent-sim
 COPY --from=build --chown=nonroot:nonroot /out/fs/var/lib/edr-agent-sim /var/lib/edr-agent-sim
 ENTRYPOINT ["/app/edr-agent-sim"]
+
+# ---- Descriptor protobuf cho Event normalize: chỉ dùng lúc build. ----
+# Vector giải mã envelope bằng descriptor set (LLD 9.1 mục 3.1), sinh từ
+# đúng proto/ của repo ở mỗi lần build thay vì một tệp nhị phân commit tay:
+# hợp đồng đổi thì descriptor đổi theo. buf đúng phiên bản ghim trong
+# tools/go.mod (ADR 0003), build bằng tầng Go đã ghim ở trên.
+FROM go AS descriptor
+WORKDIR /src
+COPY tools/go.mod tools/go.sum ./tools/
+# tools/go.mod là module riêng của công cụ: build buf từ trong thư mục đó,
+# đúng phiên bản và go.sum đã ghim.
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    cd tools && go build -o /out/buf github.com/bufbuild/buf/cmd/buf
+COPY buf.yaml ./
+COPY proto ./proto
+# --path raw.proto: chỉ envelope RawUplinkBatch và tệp nó import
+# (uplink.proto, chứa UplinkBatch và TelemetryBatchV1); buf build giữ imports
+# mặc định. --as-file-descriptor-set: dạng FileDescriptorSet chuẩn mà
+# parse_proto của Vector đọc. --exclude-source-info: bỏ chú thích và vị trí
+# dòng, Vector không cần.
+RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto \
+      --as-file-descriptor-set --exclude-source-info -o /out/uplink.desc
+
+# ---- Image Vector của chặng sự kiện (Event normalize; Event sink từ ticket 08). ----
+# Ghim tag và digest như các tầng khác; cùng phiên bản 0.54.0 mà LLD 9.1 đã
+# kiểm (retry mặc định, parse_proto).
+FROM timberio/vector:0.54.0-debian@sha256:099732c890b095d5222f59bdc82a0579ae3d48b9e2407f3680586dd8d2f75f64 AS edr-vector
+COPY --from=descriptor /out/uplink.desc /etc/edr/vector/uplink.desc
+# Cấu hình, chương trình VRL và unit test của Vector (deploy/vector/).
+COPY deploy/vector/ /etc/edr/vector/
+# Chạy unit test của Vector với đúng descriptor và cấu hình vừa đóng gói:
+# ánh xạ sai hay descriptor thiếu message là build hỏng, image lỗi không ra
+# đời. Unit test không mở nguồn hay đích, nên địa chỉ broker chỉ cần có mặt
+# để cấu hình đọc được.
+RUN EDR_EVENT_NORMALIZE_KAFKA_BROKERS=unit-test.invalid:9092 \
+    vector test /etc/edr/vector/event-normalize.yaml /etc/edr/vector/tests/event-normalize.test.yaml
+# data_dir của Vector thuộc user nobody (65534) mà Compose chạy: volume có
+# tên mount lần đầu nhận quyền này, Vector ghi được khi cần buffer đĩa.
+RUN install -d -m 0700 -o 65534 -g 65534 /var/lib/vector
+# Không chạy bằng root; Compose cũng đặt cùng user.
+USER 65534:65534
+# Mỗi service chọn cấu hình bằng --config (Compose đặt command).
+ENTRYPOINT ["/usr/bin/vector"]

@@ -174,13 +174,17 @@ func runWithPostgres(m *testing.M) int {
 	defer func() { _ = identityDB.Close() }()
 	// Redpanda dùng chung: Gateway của mọi lab ghi lô lên đây trước khi trả
 	// Ack, như lab Compose (ticket 02 của Phase 2).
-	brokerAddr, stopBroker, err := startEventBroker(ctx)
+	bus, stopBroker, err := startEventBroker(ctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dựng Redpanda cho test integration (cần Docker):", err)
 		return 1
 	}
 	defer stopBroker()
-	eventBrokers = []string{brokerAddr}
+	sharedEventBus = bus
+	eventBrokers = []string{bus.addr}
+	// Event normalize chỉ được dựng khi test đầu tiên cần nó (ticket 05);
+	// dừng trước broker (defer chạy ngược thứ tự) để gỡ được mạng chung.
+	defer stopEventNormalize()
 	return m.Run()
 }
 
