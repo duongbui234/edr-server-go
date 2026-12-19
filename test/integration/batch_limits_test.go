@@ -2,12 +2,15 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
+	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
@@ -132,4 +135,65 @@ func itemWithPayloadSize(t *testing.T, marker string, size int) []byte {
 	}
 	t.Fatalf("không dựng được bản ghi có payload %d byte", size)
 	return nil
+}
+
+// Agent giả lập chia lô theo hai trần (kế hoạch Q12). Hàng đợi có 257 bản
+// ghi nhỏ rồi ba bản ghi mà lô một phần tử của mỗi bản dài đúng 128 KiB. Lô
+// đầu dừng ở trần 256 bản ghi; lô hai là bản ghi nhỏ cuối cùng với bản 128
+// KiB đầu tiên (thêm bản sau sẽ vượt trần byte); lô ba là hai bản 128 KiB,
+// đúng 256 KiB. Mỗi luồng chỉ có một lô chờ Ack (kế hoạch Q22): khi Gateway
+// ghi lô sau lên bus, Agent đã nhận Ack của lô trước và bỏ các bản ghi đó
+// khỏi hàng đợi.
+func TestSimulatorSplitsBatchesAtLimits(t *testing.T) {
+	t.Parallel()
+	var st *agentsim.State
+	var ackedAtWrite []int64 // Mốc Agent đã lưu lúc Gateway ghi từng lô.
+	l := startLabWith(t, labOptions{rawWriter: func(real agentgateway.RawBatchWriter) agentgateway.RawBatchWriter {
+		return observingWriter{real: real, observe: func() {
+			progress, err := st.Progress(context.Background(), uplink.Stream_STREAM_TELEMETRY)
+			require.NoError(t, err)
+			ackedAtWrite = append(ackedAtWrite, progress.AckedSeq)
+		}}
+	}})
+	var id agentsim.Identity
+	id, st = enrolledAgent(t, l, l.createToken(t, 1))
+	limit := int64(uplinkcontract.MaxBatchRecords)
+	small := telemetryItems(t, 1, limit+1)
+	enqueueTelemetry(t, st, small)
+	half := uplinkcontract.MaxBatchPayloadBytes / 2
+	large := [][]byte{itemWithPayloadSize(t, "a", half), itemWithPayloadSize(t, "b", half), itemWithPayloadSize(t, "c", half)}
+	enqueueTelemetry(t, st, large)
+
+	session := openSession(t, l, id, st)
+	flushed, err := session.Flush(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, agentsim.FlushResult{Batches: 3, Acked: limit + 4, AckedSeq: limit + 4}, flushed)
+
+	envelopes := rawEnvelopes(t, id.AgentID)
+	require.Len(t, envelopes, 3)
+	for i, want := range []struct {
+		first int64
+		count uint32
+	}{{1, uint32(limit)}, {limit + 1, 2}, {limit + 3, 2}} { // #nosec G115 -- 256
+		batch := envelopes[i].GetBatch()
+		require.Equal(t, want.first, batch.GetFirstSeq(), "lô %d", i)
+		require.Equal(t, want.count, batch.GetCount(), "lô %d", i)
+		require.LessOrEqual(t, len(batch.GetPayload()), uplinkcontract.MaxBatchPayloadBytes, "lô %d", i)
+	}
+	require.Len(t, envelopes[2].GetBatch().GetPayload(), uplinkcontract.MaxBatchPayloadBytes, "hai bản ghi 128 KiB vừa đúng trần")
+	require.Equal(t, []int64{0, limit, limit + 2}, ackedAtWrite, "lô sau chỉ gửi khi lô trước đã Ack")
+}
+
+// observingWriter gọi observe ngay trước mỗi lần ghi bus rồi chuyển xuống bộ
+// ghi thật, để test chụp trạng thái phía Agent đúng lúc Gateway đang xử lý
+// một lô (Agent đang chờ trả lời của lô đó).
+type observingWriter struct {
+	real    agentgateway.RawBatchWriter // Bộ ghi Kafka thật của lab.
+	observe func()                      // Chạy trước khi ghi; test tự đồng bộ.
+}
+
+// WriteRawBatches hiện thực agentgateway.RawBatchWriter: observe rồi ghi thật.
+func (w observingWriter) WriteRawBatches(ctx context.Context, envelopes []*rawv1.RawUplinkBatch) error {
+	w.observe()
+	return w.real.WriteRawBatches(ctx, envelopes)
 }

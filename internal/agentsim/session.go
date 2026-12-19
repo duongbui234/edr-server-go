@@ -15,14 +15,6 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
-// Hằng số của phiên phía agent giả lập (agentVersion khai báo ở enroll.go,
-// dùng chung cho HostInfo và Hello).
-const (
-	// maxBatchRecords: số bản ghi tối đa mỗi lô. Nhỏ hơn giới hạn frame 4
-	// MiB của gRPC với bản ghi đăng nhập (vài trăm byte).
-	maxBatchRecords = 500
-)
-
 // SessionClosedError: Gateway đóng phiên bằng SessionClosed (06.1, "Lỗi và
 // hành vi reconnect"). Phía gọi đọc Reason để biết nối lại hay dừng.
 type SessionClosedError struct {
@@ -242,9 +234,11 @@ type FlushResult struct {
 	AckedSeq int64
 }
 
-// Flush gửi mọi bản ghi telemetry còn trong hàng đợi, mỗi lô tối đa
-// maxBatchRecords bản ghi, chờ Ack của từng lô rồi bỏ bản ghi đã nhận (06.1:
-// mỗi luồng tối đa một lô chưa Ack).
+// Flush gửi mọi bản ghi telemetry còn trong hàng đợi, mỗi lô trong hai trần
+// của hợp đồng (uplinkcontract.MaxBatchRecords bản ghi và
+// uplinkcontract.MaxBatchPayloadBytes payload; kế hoạch Q12), chờ Ack của
+// từng lô rồi bỏ bản ghi đã nhận trước khi gửi lô sau (06.1, kế hoạch Q22:
+// mỗi luồng chỉ một lô chờ Ack).
 //
 // Tham số:
 //   - ctx: huỷ thì dừng giữa chừng; bản ghi chưa Ack vẫn ở hàng đợi.
@@ -255,14 +249,14 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 	var res FlushResult
 	stream := uplinkv1.Stream_STREAM_TELEMETRY
 	for {
-		first, items, err := s.st.pending(ctx, stream, maxBatchRecords)
+		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
 		if err != nil || len(items) == 0 {
 			return res, err
 		}
 		reply, err := s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Batch{Batch: &uplinkv1.UplinkBatch{
 			Stream:         stream,
 			FirstSeq:       first,
-			Count:          uint32(len(items)), // #nosec G115 -- tối đa maxBatchRecords
+			Count:          uint32(len(items)), // #nosec G115 -- tối đa MaxBatchRecords
 			PayloadVersion: uplinkcontract.TelemetryPayloadV1,
 			Payload:        telemetryPayload(items),
 		}}})
@@ -353,4 +347,16 @@ func telemetryPayload(items [][]byte) []byte {
 		out = protowire.AppendBytes(out, item)
 	}
 	return out
+}
+
+// elementPayloadSize là số byte một bản ghi chiếm trong payload của lô: tag
+// trường 1, độ dài (varint) và byte của bản ghi, đúng như telemetryPayload
+// ghép. Cũng là độ dài payload của lô chỉ chứa bản ghi đó (kế hoạch Q47).
+//
+// Tham số:
+//   - item: bản ghi đã mã hoá.
+//
+// Trả số byte; không lỗi.
+func elementPayloadSize(item []byte) int {
+	return protowire.SizeTag(1) + protowire.SizeBytes(len(item))
 }
