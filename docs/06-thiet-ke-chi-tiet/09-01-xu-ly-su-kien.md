@@ -1,9 +1,15 @@
 # LLD luồng 9.1 – Xử lý sự kiện
 
-**HLD cha** [04.3 v0.7, mục 2–3, 8.1, 9.1, 9.4 và 12](../03-kien-truc-backend-ban-01-04.html)  
+**HLD cha** [04.3 v0.11, mục 2–3, 8.1, 9.1, 9.3–9.4, 9.8–9.9, 11–12 và 16–18](../03-kien-truc-backend-ban-01-04.html)<br>
 **Mã 06.x** Chờ đối chiếu danh mục 06 chính thức.  
-**Trạng thái** Bản nháp đề nghị review, với cấu hình và bộ ca kiểm chứng cho lát cắt Authentication.  
+**Trạng thái** Thiết kế lab Phase 2 chờ Techlead duyệt. Cấu hình minh hoạ chưa phải pipeline triển khai.<br>
 **Thay đổi 07/12/2026** Theo 06.1 và 06.4 bản cùng ngày; đề xuất của người viết, chưa chốt. (1) Số thứ tự theo bản ghi: lô mang `first_seq`, `count`, agent được chia lô lại; ID từng bản ghi không đổi khi chia lô khác. (2) Agent khai báo khoảng đã bỏ bằng `GapNotice`; thêm thao tác `DeclareGap` và đối chiếu mốc khi mở phiên. (3) Hiển thị khoảng mất ở chi tiết máy và metric (việc mở 3). Sửa theo: mục 2, 3, 3.1, 4, 5, 6 và việc mở 3.
+
+**Thay đổi 19/12/2026** Theo 04.3 v0.9 và [kế hoạch Phase 2](../04-ke-hoach-trien-khai-backend-va-console.md) đã chốt với người dùng (Q1–Q51). Sửa theo: mục 1–6 và việc mở 2–3, gồm giữ chỗ từng bản ghi, quyền, DLQ, phục hồi, tra cứu, Prometheus và nghiệm thu 2A/2B. Chưa sửa theo: cấu hình chạy thật, CI, kết quả đo R6/R7/R9, LLD 9.9 cho tra cứu mở rộng và cảnh báo vận hành Phase 7.
+
+**Thay đổi 19/12/2026** Theo yêu cầu của người dùng sau review Phase 2 (S3, F1–F3, F5–F9), 04.3 v0.10. Sửa theo: mục 1–6 và việc mở 4 về nguồn thời gian, trạng thái thu thập, phục hồi, quyền đọc, DLQ và nâng cấp. Chưa sửa theo: cấu hình và kết quả thử xuyên pipeline.
+
+**Thay đổi 19/12/2026** Theo review lần 2 và lần 3 của bộ LLD Phase 2 (người dùng, 19/12/2026: từ chối hàng đợi đã nghỉ; khôi phục PostgreSQL trong lab là bảo trì có kế hoạch; Event sink giữ thử lại không giới hạn), 04.3 v0.11. (1) Mục 4 thêm hàng đợi đã nghỉ và khôi phục PostgreSQL khi dịch vụ đã dừng; phần thiếu bằng chứng giữ chặn. (2) Event sink giữ thử lại không giới hạn mặc định của Vector cho lỗi tạm thời của cả đích, ghi là ngoại lệ với CODING_STANDARDS; bản ghi sai lược đồ đích tách sang DLQ trước sink; mảnh YAML có chú thích. (3) Mục 5.1 và 5.2 dẫn về 06.4 thay vì chép quy tắc đọc, quyền và thời hạn lưu; dùng thuật ngữ “phạm vi bị chặn sau khôi phục”. (4) Mục 5.2 thêm nguồn số đo cho từng chặng của Tình trạng thu thập. (5) Thêm ca thử và việc mở 5–6. (6) Chặng Agent tính tuổi từ giờ nhận `Status`. (7) Các hàng việc mở 2, 3 giữ nội dung gốc, kết luận nối thêm phía sau. Sửa theo: mục 2, 3.2, 4, 5.1, 5.2, 6 và việc mở 2–3, 5–6. Chưa sửa theo: cấu hình Vector chạy thật, tên metric đã kiểm trên phiên bản ghim và kết quả thử xuyên pipeline.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -12,7 +18,7 @@ Nhận lô sự kiện từ agent đã xác thực, ghi bus trước khi trả `
 ```text
 Simulator → Agent Gateway ──agent.events.raw / agent.scan──→ Redpanda
                     │                                           │
-                    ├─ Agent Management lưu tiến độ nhận         ▼
+                    ├─ Agent Management giữ chỗ và lưu mốc      ▼
                     └─ Ack sau ghi bus + commit mốc        Event normalize
                                                         ┌────────┴────────┐
                                                         ▼                 ▼
@@ -23,32 +29,34 @@ Simulator → Agent Gateway ──agent.events.raw / agent.scan──→ Redpand
                                                         │
                                          ClickHouse events_raw → view → events
                                                                         │
-                                                        Event Search ───┴─── Detection engine
+Web Console → API Gateway ──────────────► Event Search ──────────────────┴─── Detection engine
+                 │                              └──► Prometheus (số liệu nội bộ)
+                 └──► Agent Management (lấy phạm vi chặn trước khi gọi Event Search)
 ```
 
-`agent.scan` còn một consumer group riêng của Agent Management theo 9.4. `agent.status` và `agent.cmdresult` xử lý ở các luồng phiên/lệnh tương ứng. Console đi qua API Gateway đến Event Search. Detection engine bắt đầu từ sự kiện đã vào ClickHouse, theo LLD 06.16. Nhánh xuất sự kiện tới SIEM của Event sink tắt mặc định. Alert sink đọc topic `alert` ở 9.10 và là nhánh khác.
+**2A** đi từ ba lần đăng nhập thất bại ở KT-05 đến Web Console, gồm gửi lại, loại trùng và phục hồi. **2B** bổ sung các loại ở [06.4 mục 1 và 3](04-luoc-do-su-kien.md), hàng đợi đầy và thử tải. `Status` cập nhật hồ sơ Máy riêng trên `agent.status`. `agent.scan` ghi lịch sử ba loại bản ghi bảo vệ. Phase 3 mới chuyển `TamperEvent` thành cảnh báo. Phase 4 thêm consumer group của Agent Management cho trạng thái hiện hành, kết quả lệnh và sự kiện gỡ cài đặt. `agent.cmdresult` thuộc luồng lệnh.
 
 ## 2. Trình tự xử lý và quyền ghi
 
 | Bước | Module thực hiện | Điều kiện hoàn thành bước |
 | --- | --- | --- |
-| **1. Nhận batch** | Agent Gateway kiểm danh tính phiên, stream, phiên bản, giới hạn, khoảng số thứ tự (`first_seq`, `count`) và `count` khớp số phần tử. Agent Management ghi tiến độ theo 06.1. | Batch hợp lệ có envelope ổn định (nhóm, thời điểm nhận, `queue_epoch`) kể cả khi Gateway đổi phiên hoặc agent chia lô lại. Không tiến mốc qua khoảng thiếu, trừ khoảng agent đã khai báo bằng `GapNotice`. |
-| **2. Ghi topic thô** | Gateway ghi một record protobuf trên `agent.events.raw` hoặc `agent.scan`, key `agent_id`. | Broker xác nhận thành công rồi Gateway cập nhật mốc và mới gửi `Ack`. Timeout được xử lý như kết quả ghi chưa rõ. |
-| **3. Chuẩn hoá** | Event normalize dùng Vector/VRL, đọc envelope, tách theo index, tính `record_seq = first_seq + index` và `event_id` theo 06.4, rồi ánh xạ OCSF. | Mỗi bản ghi hợp lệ tới `events.norm`. Mỗi bản ghi lỗi tới topic `*.dlq` tương ứng có tọa độ để đối soát. Một lô được coi là đã xử lý khi mọi phần đã vào một trong hai đích bền. |
+| **1. Nhận lô** | Gateway kiểm phiên, luồng, phiên bản, giới hạn 256 bản ghi và 256 KiB, số phần tử, khoảng số và cấu trúc. Agent Management kiểm lại phiên trong giao dịch giữ chỗ từng số theo 06.1. | Bỏ phần đã xác nhận. Trả các khoảng liên tiếp cùng nhóm, tên Máy và giờ nhận đầu. Đổi nội dung số đang giữ trả `SEQ_CONFLICT` trước khi ghi bus. |
+| **2. Ghi topic thô** | Gateway ghi từng khoảng thành một `RawUplinkBatch` với key `agent_id` vào `agent.events.raw` hoặc `agent.scan` ngoài giao dịch PostgreSQL. | Chỉ khi broker xác nhận đủ mọi phần, Agent Management kiểm lại phiên và commit mốc. Gateway trả `Ack` sau commit. Một phần lỗi giữ mốc cũ. |
+| **3. Chuẩn hoá** | Event normalize dùng Vector/VRL, đọc envelope, tách theo index, tính `record_seq = first_seq + index` và `event_id` theo 06.4, rồi ánh xạ OCSF v1.4.0. | Mỗi bản ghi hợp lệ tới `events.norm`. Mỗi bản ghi lỗi tới topic `*.dlq` tương ứng có tọa độ để đối soát. Một lô được coi là đã xử lý khi mọi phần đã vào một trong hai đích bền. |
 | **4. Ghi kho** | Event sink dùng Vector, gom lô và ghi vào ClickHouse `events_raw`. View ghi đồng bộ vào `events`. | Chỉ xác nhận offset có kết quả ghi kho thành công. Một lỗi giữa partition chưa được xử lý thì offset commit không được vượt nó. |
-| **5. Đọc sự kiện** | Event Search kiểm quyền và phạm vi truy vấn, đọc bản ghi logic từ `events`. Detection engine dùng cùng định danh nguồn. | SOC xem được ba bản ghi của fixture. Khi phát lại cùng lô, truy vấn/trạng thái điều tra giữ đúng số bản ghi. |
+| **5. Đọc sự kiện** | API Gateway lấy phạm vi chặn qua mTLS từ Agent Management theo 06.23 mục 3. Event Search kiểm quyền và đọc bản ghi logic từ `events` theo 06.4 mục 5. Detection engine dùng cùng định danh nguồn và cùng hợp đồng đọc từ Phase 3 (06.4 việc mở 11). | SOC xem được ba bản ghi của fixture. Khi phát lại cùng lô, truy vấn/trạng thái điều tra giữ đúng số bản ghi. |
 
-Gateway được ghi topic thô. Event normalize đọc topic thô và ghi topic chuẩn hoá/DLQ. Event sink đọc topic chuẩn hoá và ghi bảng nhận INSERT. Event Search dùng tài khoản chỉ đọc. Cấp quyền phục vụ migrate và xử lý DLQ cho các chủ thể riêng theo mục 2, 3 của HLD. Log nghiệp vụ chứa định danh tra cứu và mã lỗi. Bản ghi gốc và DLQ được bảo vệ như dữ liệu sự kiện.
+Gateway được ghi topic thô. Event normalize đọc topic thô và ghi topic chuẩn hoá/DLQ. Event sink đọc topic chuẩn hoá và ghi bảng nhận INSERT. Event Search dùng tài khoản chỉ đọc. Cấp quyền phục vụ migrate và xử lý DLQ cho các chủ thể riêng theo [06.4 mục 1](04-luoc-do-su-kien.md). Các bên kết nối Redpanda và ClickHouse dùng TLS và danh tính riêng, kể cả client Phase 1. Không công bố cổng kho. Log nghiệp vụ chứa định danh tra cứu và mã lỗi. Bản ghi gốc và DLQ được bảo vệ như dữ liệu sự kiện.
 
 ## 3. Module Go và cấu hình thành phần
 
-- **Agent Gateway.** Module kết nối quản lý mTLS, phiên và giới hạn. Module ingest nhận `HandleBatch(ctx, verifiedSession, batch)`, kiểm lô và điều phối giữ chỗ → ghi broker → xác nhận mốc. `HandleGapNotice(ctx, verifiedSession, notice)` chuyển khai báo khoảng đã bỏ cho Agent Management, không ghi broker. Gọi Agent Management qua interface nội bộ. Handler gRPC lab làm phần đọc/ghi stream và ánh xạ lỗi. Broker adapter chỉ báo thành công sau vòng xác nhận producer và trả topic/partition/offset cho dấu vết chẩn đoán.
-- **Agent Management.** Module tiến độ nhận sở hữu giao dịch giữ chỗ/xác nhận. Ba operation nội bộ đề xuất là `ReserveUplink`, `CommitUplink` và `DeclareGap`. Hai operation đầu kiểm ID phiên, agent, stream, khoảng số thứ tự và fingerprint của lô đang giữ chỗ; `DeclareGap` kiểm khoảng bắt đầu ở mốc + 1, ghi `agent_receive_gap` và dời mốc. `OpenSession` đối chiếu `queue_epoch` và mốc agent báo theo 06.1 mục "Mở phiên và đối chiếu mốc". Kiểm tra thông qua hành vi giữ mốc sau crash, retry, chia lô lại và thay thế phiên. PostgreSQL dùng schema 06.1.
+- **Agent Gateway.** Module kết nối quản lý mTLS, phiên và giới hạn. Hàm `handleBatch` nhận phiên đã xác thực và lô, kiểm lô và điều phối giữ chỗ → ghi broker → xác nhận mốc. Gateway chuyển khai báo khoảng đã bỏ cho Agent Management, không ghi broker. Gọi Agent Management qua interface nội bộ. Handler gRPC lab làm phần đọc/ghi stream và ánh xạ lỗi. Broker adapter chỉ báo thành công sau vòng xác nhận producer và trả topic/partition/offset cho dấu vết chẩn đoán.
+- **Agent Management.** Module tiến độ nhận sở hữu giao dịch giữ chỗ/xác nhận. Ba thao tác ghi từ Agent Gateway là `ReserveUplink`, `CommitUplink` và `DeclareGap`. Cả ba kiểm phiên, Agent, luồng, epoch, khoảng số và phạm vi chặn. Hai thao tác đầu kiểm thêm fingerprint của từng bản ghi đang giữ chỗ. Khi mốc còn số kế tiếp, `DeclareGap` kiểm khoảng bắt đầu ở số đó, ghi `agent_receive_gap` và dời mốc. API Gateway chỉ lấy các khoảng chặn qua `GetUplinkHolds` cho đường tra cứu. `OpenSession` đối chiếu `queue_epoch` và mốc agent báo theo 06.1 mục "Mở phiên và đối chiếu mốc". Kiểm tra thông qua hành vi giữ mốc sau crash, retry, chia lô lại và thay thế phiên. PostgreSQL dùng schema 06.1.
 - **Thư viện ứng viên cho lab.** Dùng `crypto/tls` và `crypto/x509` cho TLS/CA, gRPC Go và Protobuf Go cho transport lab, `franz-go` cho producer Kafka-compatible, `pgx/v5` cho giao dịch Agent Management. Mỗi thư viện có nhiệm vụ cụ thể. Ghim phiên bản khi triển khai và chạy kiểm thử lỗi với broker/database thật. [gRPC Go](https://pkg.go.dev/google.golang.org/grpc) · [franz-go](https://pkg.go.dev/github.com/twmb/franz-go/pkg/kgo) · [pgx/v5](https://pkg.go.dev/github.com/jackc/pgx/v5)
 
 ### 3.1 Event normalize
 
-Dùng source Kafka với codec bytes để VRL kiểm lỗi envelope. Biên dịch files protobuf của 06.1 và 06.4 thành descriptor set có imports rồi đóng gói cùng Vector. Transform đọc source topic, partition và offset; giải mã envelope; chọn parser theo stream/version; tách theo index. Sau ánh xạ, route bản ghi hợp lệ về `events.norm` và bản ghi lỗi về `events.raw.dlq` hoặc `agent.scan.dlq` tùy nguồn. Tên cụ thể cho DLQ là đề xuất trong phạm vi `*.dlq` của HLD. Mỗi record lỗi cần `source_topic`, `source_partition`, `source_offset`, `item_index` và `record_seq` nếu đã tách, version và mã lỗi. Khi công cụ có thể lấy lại record nguồn qua offset, dùng tham chiếu để đối soát trong thời gian lưu.
+Dùng source Kafka với codec bytes để VRL kiểm lỗi envelope. Biên dịch files protobuf của 06.1 và 06.4 thành descriptor set có imports rồi đóng gói cùng Vector. Transform đọc source topic, partition và offset; giải mã envelope; chọn parser theo stream/version; tách theo index. Sau ánh xạ, route bản ghi hợp lệ về `events.norm` và bản ghi lỗi về `events.raw.dlq` hoặc `agent.scan.dlq` tùy nguồn. Tên cụ thể cho DLQ là đề xuất trong phạm vi `*.dlq` của HLD. Mỗi record lỗi cần `source_topic`, `source_partition`, `source_offset`, `item_index` và `record_seq` nếu đã tách, version và mã lỗi. Nguồn giữ 72 giờ, DLQ giữ 7 ngày. Lưu cả byte phần tử lỗi và thông tin dựng lại ID, nhóm, tên Máy, giờ nhận theo 06.4 mục 3. Chỉ giữ cả envelope khi không tách được. CLI vận hành thống kê, xem từng lỗi, chạy thử, phát lại có kiểm toán theo phạm vi được cấp. Không tự phát lại hoặc xoá sớm.
 
 Mảnh VRL minh hoạ giải mã envelope. Bước tiếp theo kiểm topic và version rồi mới giải mã payload Authentication thành mảng bản ghi theo 06.4.
 
@@ -65,36 +73,45 @@ if decode_error != null {
 }
 ```
 
-Khi xuất bản ghi, dùng `agent_id` từ envelope làm Kafka key. Giữ ID ổn định và thứ tự trong batch. Khi tách lô, không drop bản ghi lỗi trong transform. Phải route nó tới sink DLQ và kiểm bằng một batch có cả bản ghi hợp lệ lẫn lỗi. Bật acknowledgements ở **sink** hoặc global theo phiên bản Vector, rồi kiểm cách acknowledgement lan qua bước tách và route. [Vector, nguồn Kafka](https://vector.dev/docs/reference/configuration/sources/kafka/) · [Vector, `parse_proto`](https://vector.dev/docs/reference/vrl/functions/#parse_proto) · [Vector, end-to-end acknowledgements](https://vector.dev/docs/architecture/end-to-end-acknowledgements/)
+Nếu envelope lỗi, chuyển sang nhánh DLQ trước khi xử lý tiếp. Không ghi `.message` hay `.raw_batch` vào log. Với envelope có định danh hợp lệ, dùng `agent_id` làm Kafka key. Nếu không đọc được envelope hoặc định danh, dùng key DLQ `<topic>:<partition>:<offset>` từ Kafka source, giữ nguyên byte gốc theo 06.4 mục 3. Thiếu toạ độ thì dừng partition trước khi xác nhận offset. Giữ ID ổn định và thứ tự trong batch. Khi tách lô, không drop bản ghi lỗi trong transform. Phải route nó tới sink DLQ và kiểm bằng một batch có cả bản ghi hợp lệ lẫn lỗi. Bật acknowledgements ở **sink** hoặc global theo phiên bản Vector, rồi kiểm cách acknowledgement lan qua bước tách và route. [Vector, nguồn Kafka](https://vector.dev/docs/reference/configuration/sources/kafka/) · [Vector, `parse_proto`](https://vector.dev/docs/reference/vrl/functions/#parse_proto) · [Vector, end-to-end acknowledgements](https://vector.dev/docs/architecture/end-to-end-acknowledgements/)
 
 ### 3.2 Event sink
 
-Mảnh cấu hình sau định nghĩa hướng đọc/ghi, dùng cùng remap `checked_events` để giải mã JSON, xác thực theo 06.4 và chiếu đúng cột ClickHouse. Remap và file quyền kết nối cần bổ sung khi triển khai. Khởi đầu dùng consumer group riêng, offset sớm nhất khi lab còn mới và insert đồng bộ. Truyền bí mật qua cấu hình triển khai.
+Mảnh cấu hình sau định nghĩa hướng đọc/ghi, dùng cùng remap `checked_events` để giải mã JSON, xác thực theo 06.4 và chiếu đúng cột ClickHouse. Khi triển khai phải bổ sung remap, chứng chỉ tin cậy, xác thực broker và tài khoản chỉ ghi qua HTTPS. Không chạy trực tiếp mảnh này trên lab có dữ liệu. Khởi đầu dùng consumer group riêng, offset sớm nhất khi lab còn mới và insert đồng bộ. Truyền bí mật qua cấu hình triển khai.
 
 ```yaml
 sources:
-  normalized_events:
-    type: kafka
-    bootstrap_servers: "${EDR_BROKERS}"
-    topics: ["events.norm"]
-    group_id: edr-event-sink
-    auto_offset_reset: earliest
+  normalized_events:                  # Nguồn đọc sự kiện đã chuẩn hoá từ bus.
+    type: kafka                       # Redpanda nói giao thức Kafka.
+    bootstrap_servers: "${EDR_BROKERS}" # Địa chỉ broker, lấy từ cấu hình triển khai.
+    topics: ["events.norm"]           # Chỉ đọc topic do Event normalize ghi.
+    group_id: edr-event-sink          # Consumer group ổn định: offset đã commit nằm ở broker,
+                                      # khởi động lại thì đọc tiếp từ đó. Đổi tên là đọc lại từ đầu.
+    auto_offset_reset: earliest       # Group chưa có offset (lab mới) thì đọc từ bản ghi cũ nhất,
+                                      # để không bỏ sót sự kiện đã nằm trên bus.
     decoding:
-      codec: bytes
+      codec: bytes                    # Giữ nguyên byte; remap checked_events tự giải mã và kiểm.
+
+# Remap checked_events (không in ở đây) kiểm từng bản ghi theo 06.4 và route bản sai
+# sang DLQ trước sink. Nhờ vậy request tới ClickHouse chỉ chứa bản ghi đúng lược đồ.
 
 sinks:
-  event_store:
+  event_store:                        # Đích ghi kho sự kiện.
     type: clickhouse
-    inputs: ["checked_events"]
-    endpoint: "${EDR_CLICKHOUSE_ENDPOINT}"
+    inputs: ["checked_events"]        # Chỉ nhận nhánh bản ghi hợp lệ của remap.
+    endpoint: "${EDR_CLICKHOUSE_ENDPOINT}" # HTTPS tới ClickHouse, lấy từ cấu hình triển khai.
     database: edr
-    table: events_raw
-    format: json_each_row
+    table: events_raw                 # Bảng Null; materialized view đưa sang events.
+    format: json_each_row             # Mỗi sự kiện một dòng JSON, khớp tên cột của events_raw.
     acknowledgements:
-      enabled: true
+      enabled: true                   # Chỉ commit offset nguồn sau khi ClickHouse xác nhận ghi.
+                                      # Tắt thì Vector có thể commit trước khi dữ liệu vào kho.
     query_settings:
       async_insert_settings:
-        enabled: false
+        enabled: false                # Insert đồng bộ: ClickHouse chỉ trả thành công khi đã ghi part.
+    # Cố ý không đặt request.retry_*: giữ thử lại không giới hạn mặc định của Vector 0.54.0
+    # (khởi đầu 1 giây, trần 30 giây, jitter Full) cho lỗi tạm thời của cả đích.
+    # Đây là ngoại lệ có ghi rõ với CODING_STANDARDS, xem mục 4.
 ```
 
 Bản cấu hình đích cần kiểm `vector validate` theo phiên bản đã ghim. Cấu hình bảo mật ClickHouse và broker dùng tài khoản/ACL riêng. Nhánh SIEM tuỳ chọn, khi bật, nên dùng source/consumer group riêng trong Event sink để kiểm soát offset và độ trễ riêng. Không liên kết ACK ghi kho với tình trạng thu nhận của SIEM. [Vector, ClickHouse sink](https://vector.dev/docs/reference/configuration/sinks/clickhouse/) · [Vector, Kafka sink](https://vector.dev/docs/reference/configuration/sinks/kafka/)
@@ -104,43 +121,105 @@ Bản cấu hình đích cần kiểm `vector validate` theo phiên bản đã g
 | Điểm hỏng | Xử lý và bằng chứng cần giữ |
 | --- | --- |
 | Broker chưa xác nhận ghi | Gateway giữ mốc cũ. Agent gửi lại cùng bản ghi, có thể trong lô chia khác. Đo số retry và độ trễ ACK. |
-| Broker đã nhận, Gateway chết trước khi lưu mốc | Agent reconnect và gửi lại. Có thể thấy hai record vật lý với cùng identity nguồn. Mapper dựng cùng ID nên lần đọc logic và lần khớp dùng lại định danh. |
+| Broker đã nhận, Gateway chết trước khi lưu mốc | Agent nối lại và gửi bù. Hai bản sao vật lý giữ cùng ID khi chuẩn hoá, tra cứu và đếm lần khớp. |
 | Agent bỏ bản ghi khi hàng đợi đầy | Agent gửi `GapNotice`. Agent Management ghi khoảng mất, dời mốc; luồng không đứng ở `SEQ_GAP`. Số bản ghi mất hiện ở metric và chi tiết máy (mục 5). |
-| Mốc server lùi sau khi khôi phục PostgreSQL | `OpenSession` nhận mốc agent báo và ghi khoảng `kind = 3` (06.1). Bản ghi trong khoảng có thể vẫn nằm trong kho; đọc theo ID logic nên không đếm trùng. |
+| Mốc server lùi hoặc mất dòng tiến độ | Agent Management ghi khoảng loại 3 cho phần chênh lệch. Nếu khác epoch, chỉ ghi loại 2 khi mốc cũ dưới MaxInt64 rồi đối chiếu epoch mới từ 0. Không tạo khoảng rỗng (06.1). |
+| Agent gửi lại hàng đợi đã nghỉ, ví dụ sau khi khôi phục ảnh đĩa | Agent Management từ chối epoch đó, Gateway đóng phiên với `QUEUE_EPOCH_RETIRED`. Agent tạo hàng đợi mới. Không giữ chỗ lại số cũ nên một `event_id` không thể mang nhóm mới (06.1). |
+| Khôi phục PostgreSQL có thể mất giữ chỗ | Trong lab là bảo trì có kế hoạch: dừng Agent Gateway, Agent Management và Event Search trước khi restore. Lệnh phục hồi lập phạm vi bị chặn sau khôi phục theo 06.1 (kể cả hai mốc cùng 43), cận trên lấy từ topic nguồn, DLQ và ClickHouse. Nhận và khai báo bỏ trong phạm vi trả `RETRY_LATER`, Agent giữ dữ liệu; đọc loại phần bị chặn. Chỉ thu hẹp sau khi đối soát đủ bằng chứng. Phần thiếu bằng chứng giữ chặn và hiện ở số đo vận hành. Phát hiện restore tự động và cách ly thuộc Phase 7 (06.1 việc mở 15). |
+| Mất phản hồi commit hoặc mất `Ack` | Đóng phiên khi không rõ kết quả commit. Khi nối lại lấy mốc từ `HelloResult`, thử riêng trước và sau commit theo 06.1. |
 | Mapper không hiểu schema | Đưa phần lỗi vào DLQ. Giữ bản ghi hợp lệ trong cùng batch. Nếu DLQ không ghi được, offset liên quan phải giữ để xử lý lại. |
-| ClickHouse không truy cập được | Event sink retry lỗi tạm thời theo giới hạn đã chốt. Khi quá ngưỡng, báo lag và chuyển trạng thái pipeline thành suy giảm, giữ dữ liệu theo dung lượng và thời hạn lưu broker. |
-| ClickHouse từ chối INSERT, lệnh có thể đã ghi một phần | Xem là kết quả chưa hoàn tất. Kiểm phiên bản, quyền, schema, materialized view và metadata lỗi. Tiến hành replay theo offset trong lab để đối soát bản ghi logic. Chỉ đánh dấu thành công những phần đã được xử lý theo cam kết. |
+| Bản ghi trên `events.norm` sai so với 06.4 (thiếu trường bắt buộc, sai kiểu, sai tên cột) | Remap `checked_events` của Event sink route bản ghi sang DLQ, đếm theo mã lỗi và cho bản ghi hợp lệ đi tiếp. Đây là lỗi vĩnh viễn của từng bản ghi nên không chặn partition. Nếu DLQ không ghi được, giữ offset như dòng trên. |
+| ClickHouse không truy cập được | Event sink thử lại không giới hạn theo đoạn **Thử lại của Event sink** bên dưới. Offset không đi qua bản ghi chưa ghi kho. Tình trạng thu thập chuyển Chậm rồi Suy giảm theo mục 5.2. Dữ liệu chờ trên broker trong thời hạn lưu 72 giờ. |
+| ClickHouse từ chối do sai schema đích hoặc thiếu quyền (4xx) | Lỗi cấu hình, không phải lỗi của bản ghi: dừng partition bị ảnh hưởng theo Q35, báo lỗi, không chuyển bản ghi hợp lệ sang DLQ. Sửa cấu hình hoặc migration rồi đọc lại từ offset chưa hoàn thành, kể cả khi INSERT có thể đã ghi một phần. |
 | Dữ liệu có trong ClickHouse nhưng offset chưa commit | Phát lại được phép. 06.4 định nghĩa cách đọc một ID logic và rule cần chống đếm lặp. |
 | Consumer backlog vượt retention hoặc đĩa đầy | Cảnh báo, xuất số liệu phạm vi thời gian/offset không còn phục hồi được và ghi nhận suy giảm trên bảng vận hành. Việc giữ đủ dữ liệu cần được đo cùng R6/R7. |
 
-**Điểm cần kiểm chứng trên bản Vector chọn.** Tài liệu sink ClickHouse phân loại một số lỗi HTTP là không retry. Báo cáo upstream Vector #24543 mô tả trường hợp Kafka source có thể commit vượt qua một bản ghi bị sink từ chối nếu bản ghi sau thành công. Vì vậy kiểm chứng phải đưa **một lỗi 4xx ở giữa hai lô thành công** và đọc offset cuối cùng, cả ở nhánh ghi ClickHouse và khi ghi DLQ bị từ chối. Chấp nhận bản Vector/cấu hình dựa trên bằng chứng offset không vượt bản ghi chưa xử lý theo thiết kế. Nếu bản đang thử không đạt, thử bản vá hoặc phiên bản đã sửa trong cùng ranh giới container. Nếu chỉ có phương án đổi container, topic hoặc cam kết ghi, trình thay đổi HLD trước khi chốt. [Vector, retry của ClickHouse sink](https://vector.dev/docs/reference/configuration/sinks/clickhouse/) · [Vector #24543](https://github.com/vectordotdev/vector/issues/24543)
+**Thử lại của Event sink.** **Đã chốt** (người dùng, 19/12/2026, sau review lần 3; việc mở 5): giữ thử lại không giới hạn mặc định của Vector cho lỗi tạm thời của cả đích ClickHouse (mất kết nối, quá tải, 5xx). Đây là ngoại lệ có ghi rõ với quy tắc thử lại có giới hạn của [CODING_STANDARDS](../../CODING_STANDARDS.md). Quy tắc đó nhằm không để một bản ghi hỏng chặn cả partition. Ở Event sink, bản ghi hỏng đã bị tách sang DLQ trước sink, nên lỗi còn lại thuộc cả đích chứ không thuộc bản ghi nào. Bỏ request sau N lần sẽ làm mất dữ liệu hợp lệ hoặc cần thêm một trình giám sát khởi động lại; chờ đích phục hồi thì không mất gì trong thời hạn lưu của broker. Với Vector 0.54.0, sink ClickHouse mặc định `request.retry_attempts` bằng MaxInt64, khoảng chờ khởi đầu 1 giây, giãn theo dãy Fibonacci tới trần 30 giây, jitter `Full` (đã kiểm bằng `vector generate`). Mảnh YAML ở mục 3.2 cố ý không đặt các khoá này và ghi chú lý do. Ba ràng buộc đi kèm. (1) Remap `checked_events` kiểm từng bản ghi theo 06.4 và route bản sai sang DLQ, như dòng tương ứng ở bảng trên. (2) Lỗi kéo dài phải nhìn thấy được: Tình trạng thu thập chuyển Suy giảm khi đích lỗi liên tục từ 60 giây (mục 5.2), cùng tuổi chờ và lag tăng. (3) 4xx là lỗi cấu hình, dừng partition theo dòng ClickHouse từ chối ở bảng trên.
+
+**Điểm cần kiểm chứng trên bản Vector chọn.** Tài liệu sink ClickHouse phân loại một số lỗi HTTP là không retry. Báo cáo upstream Vector #24543 mô tả trường hợp Kafka source có thể commit vượt qua một bản ghi bị sink từ chối nếu bản ghi sau thành công. Vì vậy kiểm chứng phải đưa **một lỗi 4xx ở giữa hai lô thành công** và đọc offset cuối cùng, cả ở nhánh ghi ClickHouse và khi ghi DLQ bị từ chối. Ví dụ, 100 và 102 thành công nhưng 101 lỗi thì offset commit kế tiếp không được vượt 101. Dùng consumer group ổn định cho từng chặng và đọc offset từ broker. Chấp nhận bản Vector/cấu hình dựa trên bằng chứng offset không vượt bản ghi chưa xử lý theo thiết kế. Nếu bản đang thử không đạt, thử bản vá hoặc phiên bản đã sửa trong cùng ranh giới container. Nếu chỉ có phương án đổi container, topic hoặc cam kết ghi, trình thay đổi HLD trước khi chốt. [Vector, retry của ClickHouse sink](https://vector.dev/docs/reference/configuration/sinks/clickhouse/) · [Vector #24543](https://github.com/vectordotdev/vector/issues/24543)
 
 ## 5. Web Console và vận hành
 
-**Màn hình chi tiết máy** lấy danh tính, nhóm và trạng thái kết nối từ Agent Management. Liên kết **Xem sự kiện** mở Event Search với agent ID và khoảng giờ. Khi `agent_receive_gap` có dòng của máy, màn hình hiện "dữ liệu đã bị bỏ" kèm thời điểm ghi nhận, luồng, số bản ghi và lý do (hàng đợi đầy, agent tạo lại hàng đợi, mốc server lùi), để SOC biết khoảng trống trong sự kiện là mất dữ liệu chứ không phải máy không hoạt động. Trên bảng sự kiện hiển thị giờ phát sinh, loại, máy, kết quả. Chi tiết thêm giờ nhận, ID, phiên bản schema, dữ liệu chuẩn hoá theo quyền. Các trạng thái UI cần phân biệt không có kết quả, dữ liệu đang đến chậm, lỗi truy vấn và bằng chứng đã hết hạn khi có căn cứ. Lọc và xem chi tiết qua API Gateway và Event Search theo 04.3 mục 9.8–9.9.
+### 5.1 Máy và Sự kiện
 
-Đề xuất API lab cho Event Search là `GET /api/v1/events` với giới hạn thời gian, agent và phân trang, cùng `GET /api/v1/events/{event_id}` để mở một bản ghi. Mọi truy vấn qua quyền của phiên đăng nhập. Đây là giao diện thử nghiệm cho lát cắt; DSL pipe, tác vụ xuất và cây tiến trình được mở rộng trong LLD của 9.9.
+Chi tiết **Máy** chọn đúng bản cài trong lịch sử. Agent Management trả lần thấy cuối theo phiên, lần nhận sự kiện cuối theo lô sự kiện mới đã commit và các khoảng thiếu. Heartbeat, khai báo khoảng và phục hồi mốc không làm mới lần nhận sự kiện. Event Search trả lần ghi kho cuối theo quy tắc đọc của 06.4 mục 5. Khi không lấy được phạm vi chặn đầy đủ, chỉ phần đọc sự kiện trả lỗi 503. Mất kho chỉ làm lỗi phần phụ thuộc kho.
 
-**Tín hiệu vận hành** gồm số batch ACK/retry/`SEQ_GAP`, số khoảng mất và số bản ghi mất theo loại khoảng (đọc từ `agent_receive_gap`), thời gian ghi bus, lag theo topic/group, số sự kiện hợp lệ/DLQ, lỗi INSERT, tuổi của bản ghi chưa xử lý cũ nhất và phân bố chênh lệch `time` → `received_at` → `ingest_time`. Dùng nhãn giới hạn như stream và loại lỗi trong metrics. Agent ID, `record_seq` và offset dùng cho log có kiểm soát. Cần cảnh báo khi thời gian giữ còn lại tiến gần thời gian phải xử lý hết backlog.
+Hiển thị thời điểm, luồng, lý do và số bản ghi nếu biết. Loại 1 ghi “Dữ liệu đã bị bỏ”. Loại 2 báo tạo lại hàng đợi, số mất chưa biết. Loại 3 báo “Cần đối soát” vì dữ liệu có thể còn trong kho.
 
-**Cài lab** theo thứ tự tạo role và migration PostgreSQL, các topic và ACL, schema ClickHouse và view, descriptor set và config Vector, rồi khởi động Gateway/Agent Management. Chạy smoke test simulator. Đóng gói image, migration, descriptor, config mẫu và bộ kiểm định với phiên bản rõ để thử offline. LLD đóng gói M1 sẽ quy định bản cài đầy đủ.
+Trang **Sự kiện** mở trực tiếp hoặc qua **Xem sự kiện** với `agent_id` đã chọn. Theo [06.23 mục 3](23-danh-tinh-va-quan-tri.md), API Gateway kiểm phiên và quyền rồi chuyển đến container Event Search. Chỉ trả dữ liệu sau kiểm phạm vi và lưu bằng chứng khi bật kiểm toán. Không cho xem protobuf hay DLQ. Pipe, tác vụ xuất và cây tiến trình thuộc Phase 3.
+
+| Thao tác | Quy tắc lab |
+| --- | --- |
+| Lọc | Máy, bản cài, loại, từ giờ đến giờ. Mặc định 24 giờ qua theo giờ phát sinh. Chuyển sang giờ nhận để xem gửi bù. Lưu UTC, hiển thị giờ trình duyệt. |
+| Giới hạn | Tối đa 30 ngày, 30 giây mỗi truy vấn, 2 truy vấn đồng thời mỗi người và 8 toàn lab. Báo lý do khi vượt. ClickHouse chỉ đọc, tham số hoá và giới hạn tài nguyên riêng. |
+| Phân trang | 50 dòng mặc định, tối đa 200. Áp quy tắc đọc của 06.4 mục 5, gồm phạm vi bị chặn sau khôi phục, hạn lưu, loại trùng và nhóm lúc nhận, trước khi đếm. Cursor theo giờ đã chọn và ID. Kiểm lại quyền mỗi trang. |
+| Danh sách và chi tiết | Tên Máy lúc nhận (rỗng hiện “Chưa biết”), loại, kết quả, ID, giờ phát sinh, nhận, ghi kho và phiên bản từ cùng dòng logic. Chi tiết có thêm JSON OCSF đã lọc. Tách trạng thái đang tải, rỗng, lỗi và chậm khi có số đo. Không suy ra hết TTL từ trang rỗng. |
+
+### 5.2 Tình trạng thu thập
+
+Prometheus thu số đo nội bộ mỗi 15 giây, giữ 7 ngày. Web Console qua API Gateway và Event Search, chỉ dùng truy vấn định sẵn. Loại số tổng ngoài phạm vi ngay ở phản hồi. Làm mới mỗi 30 giây khi tab hiển thị. Kiểm lại quyền và không gia hạn phiên. Dừng Prometheus không làm ngừng nhận, ghi và tra cứu sự kiện. Không công bố cổng Prometheus và Vector.
+
+| Chặng | Đơn vị và trạng thái | Nguồn số đo, đề xuất của người viết, chưa chốt (việc mở 6) |
+| --- | --- | --- |
+| Agent | Bản ghi và byte payload chờ gửi, số khoảng và số bản ghi thiếu nếu biết | Từ 2B, `Status` mang số bản ghi, số byte payload chờ gửi và tuổi bản ghi chờ lâu nhất do Agent đo bằng đồng hồ đơn điệu của chính nó. Agent Management giữ bản mới nhất của bản cài hiện hành cùng giờ nhận `Status` theo đồng hồ của chính nó, rồi xuất gauge có nhãn nhóm kèm giờ nhận đó. Tuổi của số đo tính từ giờ nhận `Status`, không từ giờ Prometheus thu mẫu; quá 90 giây là **Chưa có số liệu** dù gauge vẫn được thu đều. Ở 2A, phần hàng đợi hiện **Chưa có số liệu**. Khoảng thiếu đọc từ `agent_receive_gap`. |
+| Chuẩn hoá | Lô chờ xử lý, tốc độ nhận và chuẩn hoá, lý do lọc | Offset cao nhất của từng partition `agent.events.raw`, `agent.scan` và offset đã commit của group Event normalize, lấy từ metric Redpanda. Tốc độ và lý do lọc lấy từ metric nội bộ của Vector. |
+| Ghi kho | Sự kiện chuẩn hoá chờ ghi, lỗi đích, thời điểm cập nhật | Cùng cách với `events.norm` và group Event sink. Chuỗi lỗi tính từ bộ đếm lỗi và bộ đếm đã gửi của sink ClickHouse. |
+| DLQ | Số phần tử lỗi theo nguyên nhân, tách riêng số envelope không đọc được | Bộ đếm theo mã lỗi do Event normalize tăng khi route sang DLQ. Mã lỗi là tập cố định nên nhãn có giới hạn. |
+
+**Tuổi chờ trên bus.** Event Search ước lượng từ chuỗi Prometheus, không đọc nội dung bus. Với mỗi partition, tìm mẫu gần nhất mà offset cao nhất chưa vượt offset đã commit hiện tại. Bản ghi chưa xử lý cũ nhất được ghi vào bus sau mẫu đó, nên tuổi chờ là giờ đánh giá trừ timestamp của mẫu. Kết quả có thể cao hơn thực tế tối đa một chu kỳ thu (15 giây). Nếu không tìm thấy mẫu trong 7 ngày giữ của Prometheus, tuổi chờ lấy bằng 7 ngày. **Chuỗi lỗi đích** bắt đầu ở mẫu đầu tiên bộ đếm lỗi tăng mà bộ đếm đã gửi không tăng, kết thúc ở mẫu bộ đếm đã gửi tăng, nên cũng sai tối đa 15 giây. Ca thử ngưỡng dựng chuỗi mẫu tổng hợp và đồng hồ điều khiển được.
+
+**Phạm vi nhóm (Q28).** Tài khoản giới hạn nhóm chỉ thấy chặng Agent theo nhãn nhóm và khoảng thiếu của Agent đang thuộc nhóm được phép. Chuẩn hoá, ghi kho và DLQ là số chung của cả hệ thống nên bị bỏ khỏi phản hồi, không chỉ ẩn trên màn hình.
+
+Không cộng các chặng khác đơn vị. Xét theo thứ tự dưới đây rồi dừng ở dòng đầu tiên khớp. Hàng trống có tuổi chờ bằng 0 khi số lượng đo được là 0. Không coi mất số đo là hàng trống. Đích chuyển sang lỗi từ lần ghi thất bại đầu tiên, kết thúc chuỗi lỗi khi ghi thành công.
+
+| Thứ tự xét | Điều kiện đầu tiên đúng cho từng chặng |
+| --- | --- |
+| 1. Chưa có số liệu | Thiếu số đo cần thiết, giờ không hợp lệ hoặc mẫu mới nhất của bất kỳ số đo cần thiết nào đã quá 90 giây. |
+| 2. Suy giảm | Bản ghi chờ lâu nhất từ 300 giây trở lên hoặc đích ghi lỗi liên tục từ 60 giây trở lên. |
+| 3. Chậm | Bản ghi chờ lâu nhất từ 60 giây hoặc đích đang lỗi ghi, kể cả lỗi vừa bắt đầu. |
+| 4. Bình thường | Đích không lỗi. Hàng trống hoặc tuổi chờ dưới 60 giây. |
+
+**Đồng hồ.** Nguồn đo thời gian lỗi liên tục và tuổi chờ bằng đồng hồ của chặng đó. Với hàng trên bus, tính từ lúc vào chặng, không dùng giờ phát sinh trên Máy. Prometheus tính độ cũ theo giờ đánh giá trừ timestamp của mẫu thực gần nhất trên cùng đồng hồ, trả tuổi cùng số đo. Không dùng giờ tải trang hay thời điểm trả kết quả thay cho giờ mẫu. Event Search và các bộ tính theo cửa sổ nhận đồng hồ qua tham số để thử được các ngưỡng. Khi buộc phải so mốc khác máy, đề xuất `maxClockSkew = 5s` cho lab. Mốc đi trước trong hạn được kẹp về `now`, vượt hạn thì bỏ số đo, tăng bộ đếm lệch giờ và hiện **Chưa có số liệu**. Phát cảnh báo toàn hệ thống thuộc Phase 7.
+
+**Tín hiệu vận hành** gồm số batch ACK/retry/`SEQ_GAP`, số lần từ chối hàng đợi đã nghỉ, số khoảng mất và số bản ghi mất theo loại khoảng (đọc từ `agent_receive_gap`), số khoảng đang bị chặn sau khôi phục và tuổi của khoảng lâu nhất, thời gian ghi bus, lag theo topic/group, số sự kiện hợp lệ/DLQ, lỗi INSERT, tuổi của bản ghi chưa xử lý cũ nhất và phân bố chênh lệch `time` → `received_at` → `ingest_time`. Dùng nhãn giới hạn như stream và loại lỗi trong metrics. Agent ID, `record_seq` và offset dùng cho log có kiểm soát. Cần cảnh báo khi thời gian giữ còn lại tiến gần thời gian phải xử lý hết backlog.
+
+### 5.3 Cài đặt và nâng cấp
+
+Khi nâng cấp, dừng Gateway cũ, sao lưu và chuyển mốc theo 06.1. Đối chiếu mốc và thử riêng hồ sơ Phase 1 có tên rỗng hoặc toàn khoảng trắng trước khi mở lại. Cài role và migration PostgreSQL, topic và ACL, schema ClickHouse và view, descriptor set và cấu hình Vector. Bổ sung Prometheus và container `edr-event-search`, kèm quy tắc `depguard` theo ADR 0001. Nâng toàn bộ bên đọc `agent.status` trước khi Gateway phát `Status` mới. Kiểm hai header và tin Phase 1 không header theo 06.1, kể cả khi xen kẽ với ngắt phiên. Chạy smoke test simulator. Đóng gói image, migration, descriptor, config mẫu và bộ kiểm định với phiên bản rõ để thử offline. LLD đóng gói M1 sẽ quy định bản cài đầy đủ.
 
 ## 6. Tiêu chí xem xét trước khi viết mã
+
+Bảng là ca kiểm tra cần triển khai. Đối chiếu [kế hoạch Phase 2, mục Nghiệm thu và Thử tải](../04-ke-hoach-trien-khai-backend-va-console.md) khi duyệt. Các bài Compose dùng project tạm và cổng riêng.
 
 | Test | Bằng chứng yêu cầu |
 | --- | --- |
 | Golden fixture Authentication ba sự kiện của KT-05 | Ba bản ghi logic, trường OCSF và metadata khớp, SOC tra được theo agent, ngày và ID. |
-| Redpanda xác nhận nhưng mất ACK / restart Gateway | Cùng group snapshot, cùng ID từng bản ghi, mốc ACK đi đúng thứ tự. Lặp lại khi agent gửi lại bằng lô chia khác (06.4 mục 6). |
+| Khôi phục mất chỗ 44, đổi nhóm, thử truy cập thẳng ID và tải trang kế | Hai nhóm không thấy 44 kể cả ở số đếm và lần ghi cuối. Mất RPC phạm vi trả 503. Khi đủ bằng chứng chỉ nhóm gốc thấy 44 với tên và ba mốc đúng. |
+| Envelope hỏng, topic `agent.events.raw`, partition 2, offset 101 | Giữ byte gốc và key `agent.events.raw:2:101`, không vượt 101 nếu DLQ lỗi. |
+| Nguồn số đo của Tình trạng thu thập | Chuỗi offset tổng hợp cho tuổi chờ lệch không quá 15 giây. Tài khoản giới hạn nhóm chỉ nhận chặng Agent và khoảng thiếu của nhóm mình, phản hồi không có số bus, kho, DLQ. 2A hiện hàng đợi Agent là Chưa có số liệu. |
+| Đồng hồ điều khiển được, số liệu hợp lệ | Tuổi chờ 59/60/299/300 giây lần lượt Bình thường/Chậm/Chậm/Suy giảm khi không lỗi. Lỗi 30 giây, chờ 10 giây là Chậm. Lỗi 60 giây là Suy giảm, ghi thành công thì xét lại tuổi chờ. |
+| Độ cũ của mẫu và lệch giờ | Mẫu đúng 90 giây còn dùng được, quá 90 giây là Chưa có số liệu dù đích từng lỗi. Thử mốc tương lai đúng dung sai và vượt 1 ms. Đổi giờ máy Event Search không làm đổi tuổi do Prometheus tính. |
+| Redpanda xác nhận nhưng mất ACK / restart Gateway | Giữ nhóm, tên Máy, giờ nhận và ID từng bản ghi. Mốc xác nhận tiến đúng thứ tự. Lặp lại khi agent gửi lại bằng lô chia khác (06.4 mục 6). |
 | Agent khai báo khoảng đã bỏ, agent tạo lại hàng đợi | Mốc dời đúng, có dòng `agent_receive_gap`, chi tiết máy hiện khoảng mất; bản ghi của hàng đợi mới không bị khử trùng nhầm. |
-| Quay lại sau khi agent đổi nhóm | Kiểm phiên hiện hành, không tiến mốc từ phiên cũ. Lô pending giữ nhóm đã ghi nhận, lô mới dùng nhóm mới. |
+| Agent gửi lại hàng đợi A đã nghỉ sau khi có B, với mốc 43 rồi mốc 30, Máy đã đổi nhóm | `SessionClosed` `QUEUE_EPOCH_RETIRED`, không có chỗ giữ mới cho A. 44 chỉ thấy ở nhóm gốc, 31–43 không ghi lại. Simulator tạo hàng đợi mới và gửi tiếp. |
+| Khôi phục bản sao có mốc 43 khi kho đã có 44–47, dịch vụ đã dừng | Lệnh phục hồi lập khoảng chặn 44–47 từ ba kho trước khi mở dịch vụ. Gửi lại 44 nhận `RETRY_LATER`, số từ 48 vẫn nhận nếu không giao khoảng chặn. Không nhóm nào thấy 44–47. |
+| Đối soát thiếu bằng chứng cho 44–47 | Phạm vi giữ nguyên sau khi khởi động lại. Số đo hiện một khoảng đang chặn và tuổi của nó. Không có thao tác cách ly trong Phase 2. |
+| Quay lại sau khi agent đổi nhóm | Kiểm phiên hiện hành, không tiến mốc từ phiên cũ. Bản ghi đang giữ chỗ dùng nhóm ban đầu. Bản ghi mới dùng nhóm mới dù nằm trong cùng lô. |
 | Lỗi trong một record của batch, branch DLQ bị ngắt | Record tốt và record lỗi đến đúng chỗ. Nếu DLQ chưa ghi, offset không được đi qua batch. |
 | ClickHouse lỗi trước khi INSERT và gián đoạn sau INSERT | Bản ghi được chạy lại khi đích phục hồi và kết quả đọc logic đúng. |
+| ClickHouse dừng 15 phút | Event sink thử lại liên tục, offset không commit vượt bản ghi chưa ghi kho, Tình trạng thu thập hiện Suy giảm. Khi ClickHouse trở lại, dữ liệu được ghi đủ mà không cần khởi động lại Event sink. |
+| Lô trên `events.norm` có một bản ghi sai lược đồ đích | Bản sai vào DLQ với mã lỗi, bản đúng vào kho, partition không bị chặn. |
+| Hai bản sao của 44 khác nhóm trong cùng một khối INSERT | Theo 06.4 mục 6: nhóm có `received_at` sớm hơn luôn thấy 44, nhóm kia không lần nào thấy. |
 | Lỗi 4xx xen giữa những lần ghi thành công | Đối chiếu record nguồn, record ClickHouse/DLQ và offset đã commit. Xác minh hành vi ở phiên bản Vector thực dùng. |
 | Insert chia lô khác sau rebalance hoặc replay | Không tăng số đếm logic. Ghi số row vật lý, chi phí truy vấn và giới hạn dedup của cấu hình. |
 | Dữ liệu gửi muộn, invalid timestamp và truy vấn thiếu quyền | Dữ liệu hợp lệ muộn vẫn thấy; dữ liệu sai được phân loại; API từ chối request thiếu quyền theo thiết kế IAM. |
 | Load và cài offline | Có số đo R6/R7/R9, profile lô/kết nối, độ trễ mốc ACK và lưu kho, đĩa/retention, bản cài lab tái lập. |
 
-Các mục Techlead cần chốt cho bước sau gồm transport và phần phiên theo R9, kích thước và cách lưu tiến độ nhận, phiên bản OCSF cùng danh sách mapping ngoài Authentication, cơ chế khai báo khoảng thiếu do agent đã bỏ bản ghi (`GapNotice` ở 06.1), cấu hình ClickHouse dedup/TTL và bằng chứng Vector đạt các ca offset. Quyết định thuộc HLD, giả định lab và kết quả kiểm chứng được ghi vào từng mục trước khi chuyển trạng thái duyệt.
+**CI dự kiến.** Mỗi PR chạy `make check`, gồm kiểm hợp đồng, unit, tích hợp và `make lab-events` cho KT-05, mất phản hồi, chia lô, DLQ, hàng đợi đã nghỉ, khôi phục, TTL. `make lab-console` giữ 12 ca Phase 1 và thử ba vai trò, truy cập trực tiếp bằng ID, lỗi kiểm toán, mất kho và mất số liệu. `make lab-upgrade` giữ Phase 0 lên 1, thử chuyển mốc Phase 1 lên 2 bị gián đoạn và chạy lại, TLS, quyền trái phép và client cũ.
+
+**Nghiệm thu 2B.** Chạy riêng `make lab-load` với 100 Agent, mỗi Agent có chứng chỉ và hàng đợi riêng, 2 sự kiện/giây, gom tối đa một giây. Tải đều 15 phút, ngắt mạng 99 Agent trong 5 phút và dừng ClickHouse 5 phút là ba bài độc lập. Đo bằng đồng hồ đơn điệu, kiểm ID thực gửi và ID logic. Khi tải đều, `Ack` p95 ≤ 500 ms, p99 ≤ 2 giây, phát sinh tới tra được p95 ≤ 10 giây, trang 50 dòng trong 24 giờ p95 ≤ 3 giây. Sau phục hồi, bắt kịp trong 5 phút khi vẫn nhận dữ liệu mới. Agent còn kết nối nhận hai `Ack` liên tiếp cách nhau tối đa 5 giây. Đo chi phí CPU, RAM, đĩa, số bản sao vật lý và mất dữ liệu. Không chấp nhận mất bản ghi hợp lệ khi còn đủ dung lượng.
+
+Techlead còn duyệt ánh xạ ngoài Authentication, hợp đồng mở rộng và cấu hình triển khai. R6/R7/R9 và kiểm chứng offset là công việc thực nghiệm.
 
 ## 7. Việc còn mở
 
@@ -149,5 +228,8 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7. Số của từng dòng giữ cố đ
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
 | 1 | **Dictionary IoC lỗi làm dừng ghi sự kiện.** Khi 06.17 đưa dictionary IoC vào view ghi, dictionary lỗi thì view ghi lỗi và mọi INSERT dừng (04.3 mục 9.11, quy tắc). Bảng ở mục 4 cần thêm dòng này: dấu hiệu nhận biết; bảng đệm `ioc_active` giữ cho dictionary luôn nạp được; cảnh báo hệ thống khi quá 15 phút không làm mới được. | [04.3, mục 9.1 và 9.11](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước khi đưa nhãn IoC vào view ghi |
-| 2 | **Chưa có nơi thu số liệu vận hành và phát cảnh báo hệ thống.** Mục 5 liệt kê lag, DLQ, retry, lỗi INSERT…, nhưng 04.3 mục 8.1 không có thành phần nào thu các số này và báo "pipeline suy giảm" trong mạng cách ly. 04.3 đã có tiền lệ: Detection engine đọc trạng thái làm mới và trạng thái dictionary rồi ghi cảnh báo hệ thống vào topic `alert` (9.11). Đề xuất sửa HLD: chọn thành phần giữ việc này (mở rộng Detection engine, hoặc thêm bộ giám sát vào bộ cài) và trình Techlead trước khi viết LLD. | [04.3, mục 8.1 và 9.11](../03-kien-truc-backend-ban-01-04.html) · [Kế hoạch, việc 7.1](../04-ke-hoach-trien-khai-backend-va-console.md) | Techlead | Trước Phase 7; sớm hơn nếu làm khung vận hành ở việc 2.2 |
-| 3 | **Hiển thị khoảng mất dữ liệu.** Khi 06.1 việc mở 1 chốt bản tin khai báo khoảng đã bỏ, thêm metric cho khoảng mất và trạng thái "dữ liệu đã bị bỏ" ở chi tiết máy (mục 5). **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: mục 4, 5 và 6. Còn chờ 06.1 việc mở 1 được chốt và thiết kế màn hình chi tiết máy. | [06.1, việc còn mở](01-giao-tiep-agent-server.md) · [Kế hoạch, việc 2.4](../04-ke-hoach-trien-khai-backend-va-console.md) | Dev backend | Sau 06.1 việc mở 1 |
+| 2 | **Chưa có nơi thu số liệu vận hành và phát cảnh báo hệ thống.** Mục 5 liệt kê lag, DLQ, retry, lỗi INSERT…, nhưng 04.3 mục 8.1 không có thành phần nào thu các số này và báo "pipeline suy giảm" trong mạng cách ly. 04.3 đã có tiền lệ: Detection engine đọc trạng thái làm mới và trạng thái dictionary rồi ghi cảnh báo hệ thống vào topic `alert` (9.11). Đề xuất sửa HLD: chọn thành phần giữ việc này (mở rộng Detection engine, hoặc thêm bộ giám sát vào bộ cài) và trình Techlead trước khi viết LLD. **Đã chốt** Prometheus nội bộ và Event Search cho Phase 2 (người dùng, 19/12/2026, 04.3 v0.9 mục 8.1 và 9.9). Còn chọn nơi phát cảnh báo hệ thống ở Phase 7. | [04.3, mục 8.1 và 9.11](../03-kien-truc-backend-ban-01-04.html) · [Kế hoạch, việc 7.1](../04-ke-hoach-trien-khai-backend-va-console.md) | Techlead | Trước Phase 7; sớm hơn nếu làm khung vận hành ở việc 2.2 |
+| 3 | **Hiển thị khoảng mất dữ liệu.** Khi 06.1 việc mở 1 chốt bản tin khai báo khoảng đã bỏ, thêm metric cho khoảng mất và trạng thái "dữ liệu đã bị bỏ" ở chi tiết máy (mục 5). **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: mục 4, 5 và 6. Còn chờ 06.1 việc mở 1 được chốt và thiết kế màn hình chi tiết máy. **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, Q6, Q13, Q21, Q37, Q39, Q49) theo mục 5.1. Phân biệt khoảng đã bỏ và khoảng cần đối soát. | [06.1, việc còn mở](01-giao-tiep-agent-server.md) · [Kế hoạch, việc 2.4](../04-ke-hoach-trien-khai-backend-va-console.md) | Dev backend | Sau 06.1 việc mở 1 |
+| 4 | **Dung sai đồng hồ.** **Đã đưa vào bản nháp, chưa chốt** giá trị 5 giây cho `maxClockSkew`. Đối chiếu với đồng bộ giờ của lab. | [Tiêu chuẩn thời gian giữa nhiều máy](../../CODING_STANDARDS.md) | Techlead, vận hành | Trước việc 2.2 |
+| 5 | **Giới hạn thử lại của Event sink.** **Đã đưa vào bản nháp, chưa chốt** 25 lần, khoảng chờ khởi đầu 1 giây, trần 30 giây (mục 4). Kiểm offset khi hết lượt cùng ca 4xx của Vector #24543 và chọn trình giám sát khởi động lại Event sink. **Đã chốt** (người dùng, 19/12/2026, sau review lần 3) thay đề xuất trên: giữ thử lại không giới hạn mặc định của Vector cho lỗi tạm thời của cả đích, ghi là ngoại lệ với CODING_STANDARDS; bản ghi sai lược đồ tách sang DLQ trước sink; không cần trình giám sát khởi động lại. Còn kiểm offset với ca 4xx của Vector #24543. | Mục 3.2, 4 · [Thử lại có giới hạn](../../CODING_STANDARDS.md) | Techlead, dev backend | Trước việc 2.3 |
+| 6 | **Nguồn số đo của Tình trạng thu thập.** **Đã đưa vào bản nháp, chưa chốt** nguồn ở mục 5.2. Chốt với đội Agent ba trường hàng đợi trong `Status` (04.2 mục 11). Kiểm tên metric offset và consumer group trên Redpanda v26.3.1, metric sink trên Vector 0.54.0 và đo sai số tuổi chờ. | Mục 5.2 · [Kế hoạch, việc 2.2](../04-ke-hoach-trien-khai-backend-va-console.md) | Dev backend, đội Agent | Trước việc 2.2 |
