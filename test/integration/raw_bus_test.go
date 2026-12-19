@@ -4,13 +4,18 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
@@ -241,4 +246,95 @@ func TestPartialBusWriteKeepsCursorAndResendDuplicatesWrittenPart(t *testing.T) 
 	requireEnvelope(t, envelopes[2], id.AgentID, oldGroup, "KT-05", epoch, 44, span(44, 44))
 	require.True(t, proto.Equal(envelopes[2], envelopes[3]), "bản sao của 44 phải giống hệt bản đầu: %v, %v", envelopes[2], envelopes[3])
 	requireEnvelope(t, envelopes[4], id.AgentID, newGroup, "KT-06", epoch, 45, span(45, 50))
+}
+
+// Mất phản hồi CommitUplink sau khi mốc đã lưu (kế hoạch mục 4, "Mất Ack sau
+// khi lưu mốc"; 06.1 bước 4): Agent Management commit 44 nhưng Gateway không
+// nhận được trả lời, nên đóng phiên SERVER_UNAVAILABLE kèm thời gian chờ
+// thay vì đoán. Agent nối lại với 42–50 trong hàng đợi: HelloResult báo 44,
+// Agent chỉ gửi 45–50. 42–44 chỉ có một bản trên bus. Gửi lại riêng 42–44
+// nhận Ack với mốc hiện tại và không ghi thêm gì lên bus.
+func TestLostCommitReplyClosesSessionAndAgentSendsOnlyUnconfirmed(t *testing.T) {
+	t.Parallel()
+	l := startLab(t)
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	items := telemetryItems(t, 1, 50)
+	enqueueTelemetry(t, st, items[0:41])
+	first := openSession(t, l, id, st)
+	flushed, err := first.Flush(context.Background())
+	require.NoError(t, err)
+	require.EqualValues(t, 41, flushed.AckedSeq)
+	first.Close()
+
+	// Gateway thứ hai dùng kết nối tới Agent Management làm mất đúng một
+	// phản hồi CommitUplink; lời gọi vẫn chạy thật ở Agent Management.
+	lost := &lostReplyConn{ClientConnInterface: l.agentManagement, method: am.AgentManagementService_CommitUplink_FullMethodName}
+	opts := l.gatewayOptions
+	opts.AgentManagement = lost
+	opts.InstanceID = "test-" + t.Name() + "-mat-phan-hoi" // Tiến trình Gateway khác.
+	addr, _ := serveLabGateway(t, opts)
+	sim := l.simConfig("")
+	sim.GatewayAddr = addr
+
+	enqueueTelemetry(t, st, items[41:44])
+	lost.armed.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), sessionTimeout)
+	defer cancel()
+	second, err := agentsim.OpenSession(ctx, sim, id, st)
+	require.NoError(t, err)
+	defer second.Close()
+	_, err = second.Flush(ctx)
+	var closed *agentsim.SessionClosedError
+	require.ErrorAs(t, err, &closed, "mất phản hồi commit phải đóng phiên")
+	require.Equal(t, uplink.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE, closed.Reason)
+	require.Positive(t, closed.RetryAfter)
+	require.False(t, lost.armed.Load(), "Gateway chưa gọi CommitUplink")
+	second.Close()
+
+	enqueueTelemetry(t, st, items[44:50])
+	third := openSession(t, l, id, st)
+	received, ok := agentsim.ReceivedOf(third.Hello, uplink.Stream_STREAM_TELEMETRY)
+	require.True(t, ok)
+	require.EqualValues(t, 44, received, "HelloResult phải báo mốc đã commit")
+	flushed, err = third.Flush(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, agentsim.FlushResult{Batches: 1, Acked: 6, AckedSeq: 50}, flushed, "chỉ gửi 45–50")
+
+	envelopes := rawEnvelopes(t, id.AgentID)
+	require.Len(t, envelopes, 3)
+	epoch := queueEpochOf(t, st)
+	group := envelopes[0].GetGroupId()
+	requireEnvelope(t, envelopes[1], id.AgentID, group, "KT-05", epoch, 42, items[41:44])
+	requireEnvelope(t, envelopes[2], id.AgentID, group, "KT-05", epoch, 45, items[44:50])
+
+	requireAck(t, sendBatch(t, third, 42, items[41:44]), 50)
+	require.Len(t, rawEnvelopes(t, id.AgentID), 3, "lô đã nhận trọn không được ghi lại lên bus")
+}
+
+// lostReplyConn bọc kết nối gRPC của Gateway tới Agent Management (trường
+// Options.AgentManagement sẵn có, không phải seam mới). Khi armed, lời gọi
+// method kế tiếp vẫn chạy thật ở Agent Management nhưng Gateway nhận
+// UNAVAILABLE, như mạng mất phản hồi sau khi giao dịch đã commit.
+type lostReplyConn struct {
+	grpc.ClientConnInterface             // Kết nối thật; NewStream đi thẳng qua.
+	method                   string      // Tên đầy đủ của RPC bị mất phản hồi.
+	armed                    atomic.Bool // true: làm mất phản hồi của lần gọi kế tiếp.
+}
+
+// Invoke gọi RPC thật rồi, nếu đúng method và đang armed, bỏ kết quả và trả
+// UNAVAILABLE (chỉ một lần). Trả lỗi thật của RPC khi nó lỗi.
+func (c *lostReplyConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+	err := c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
+	if err == nil && method == c.method && c.armed.CompareAndSwap(true, false) {
+		return status.Error(codes.Unavailable, "mất phản hồi (giả lập trong test)")
+	}
+	return err
+}
+
+// enqueueTelemetry xếp items vào hàng đợi telemetry của máy giả lập, nhận
+// số tiếp theo của hàng đợi.
+func enqueueTelemetry(t *testing.T, st *agentsim.State, items [][]byte) {
+	t.Helper()
+	_, _, err := st.Enqueue(context.Background(), uplink.Stream_STREAM_TELEMETRY, items)
+	require.NoError(t, err)
 }
