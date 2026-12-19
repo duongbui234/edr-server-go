@@ -44,6 +44,14 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        vectorpreflight:
+          files: ["**/cmd/edr-vector-preflight/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: kiểm startup Vector chỉ dùng hợp đồng của các đích (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/contract
         agentmanagement:
           files: ["**/internal/agentmanagement/**", "**/cmd/edr-agent-management/**"]
           list-mode: lax
