@@ -355,9 +355,10 @@ func TestEventSinkHaltsOnMissingTableAndResumesAfterFix(t *testing.T) {
 	}
 	offsets := produceTo(t, lab.brokers, records...)
 	end := offsets[len(offsets)-1] + 1
-	// Vector 0.54 ghi mã HTTP, không ghi thân lỗi của ClickHouse khi bỏ request.
-	waitContainerLog(t, lab.sink.container, deliveryAlertMessage, 60*time.Second)
-	require.Contains(t, containerLogs(t, lab.sink.container), "404 Not Found", "ClickHouse trả 404 (UNKNOWN_TABLE)")
+	// Toạ độ cuối chứng minh finalizer đã đi qua mọi bản bị từ chối trong
+	// lô. Mỗi bản cần một cảnh báo riêng, kể cả khi cùng một INSERT lỗi.
+	waitContainerLog(t, lab.sink.container, fmt.Sprintf(`"offset":%d`, end-1), 60*time.Second)
+	require.Equal(t, len(offsets), strings.Count(containerLogs(t, lab.sink.container), deliveryAlertMessage))
 	time.Sleep(8 * time.Second)
 	require.Less(t, sinkCommittedNow(t, lab.brokers), offsets[0]+1, "offset không đi qua bản ghi bị từ chối")
 	require.Equal(t, int64(0), sinkDLQTopicEnd(t, lab.brokers), "bản ghi hợp lệ không vào DLQ")
