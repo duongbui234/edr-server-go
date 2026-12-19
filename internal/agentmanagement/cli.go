@@ -3,37 +3,44 @@ package agentmanagement
 import (
 	"context"
 	"crypto/x509"
-	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
 // IsCommand báo args (os.Args[1:]) có phải lệnh con của Agent Management
 // không, để hàm main chọn chạy lệnh con thay cho service.
 func IsCommand(args []string) bool {
-	return len(args) > 0 && (args[0] == "ca" || args[0] == "token" || args[0] == "cert")
+	return len(args) > 0 && (args[0] == "ca" || args[0] == "group" || args[0] == "token" || args[0] == "cert" || args[0] == "migrate" || args[0] == "uninstall-key")
 }
 
-// Command chạy một lệnh con vận hành của Agent Management. Phase 0 chưa có
-// console, nên CA và token đăng ký được tạo bằng lệnh con (06.11 việc mở 6):
+// Command chạy một lệnh con vận hành của Agent Management theo 06.11:
 //
 //	ca init               tạo CA trong EDR_AGENT_MANAGEMENT_CA_DIR nếu chưa có;
 //	                      --public-out chép chứng chỉ CA (công khai) ra nơi khác.
 //	ca issue-gateway-cert cấp chứng chỉ server cho Agent Gateway vào --out-dir.
+//	ca provision-internal tạo Internal CA và cấp hoặc thay chứng chỉ dịch vụ theo ADR 0008.
+//	group create          chuẩn bị nhóm Máy của lab; chạy lại giữ nhóm đã có.
 //	token create          tạo token đăng ký, in token ra stdout.
 //	cert revoke           thu hồi chứng chỉ agent theo --agent-id hoặc --serial,
 //	                      in số sê-ri và thứ tự thu hồi.
+//	migrate               đổi lược đồ bằng role migration trước khi phục vụ.
+//	uninstall-key init    tạo khoá mã gỡ riêng khi chuẩn bị volume lab.
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -42,14 +49,30 @@ func IsCommand(args []string) bool {
 //
 // Trả lỗi khi lệnh, cờ hay biến môi trường sai, hoặc lệnh thất bại.
 func Command(ctx context.Context, args []string, stdout io.Writer) error {
+	if len(args) == 1 && args[0] == "migrate" {
+		return postgres.RunMigrationCommand(ctx, "EDR_AGENT_MANAGEMENT_DATABASE_URL", Migrate)
+	}
 	if len(args) < 2 {
-		return errors.New("dùng: edr-agent-management ca init | ca issue-gateway-cert | token create | cert revoke")
+		return errors.New("dùng: edr-agent-management migrate | ca init | ca issue-gateway-cert | group create | token create | cert revoke")
 	}
 	switch args[0] + " " + args[1] {
+	case "uninstall-key init":
+		if len(args) != 2 {
+			return errors.New("dùng: edr-agent-management uninstall-key init")
+		}
+		version := os.Getenv("EDR_AGENT_MANAGEMENT_UNINSTALL_KEY_VERSION")
+		if version == "" {
+			version = "v1"
+		}
+		return initUninstallKey(os.Getenv("EDR_AGENT_MANAGEMENT_UNINSTALL_KEY_DIR"), version)
 	case "ca init":
 		return caInitCommand(args[2:], stdout)
 	case "ca issue-gateway-cert":
 		return issueGatewayCertCommand(args[2:], stdout)
+	case "ca provision-internal":
+		return provisionInternalCACommand(args[2:], stdout)
+	case "group create":
+		return groupCreateCommand(ctx, args[2:], stdout)
 	case "token create":
 		return tokenCreateCommand(ctx, args[2:], stdout)
 	case "cert revoke":
@@ -181,6 +204,37 @@ func gatewayCertStillGood(ca *CA, path string) bool {
 	return err == nil
 }
 
+// cliActorID lấy UID hiệu dụng của tiến trình do hệ điều hành xác định,
+// gắn tiền tố để kiểm toán phân biệt với UUID người dùng Web Console.
+func cliActorID() string {
+	return "cli:" + strconv.Itoa(os.Geteuid())
+}
+
+// groupCreateCommand chuẩn bị nhóm trước khi cấp token qua CLI. args chứa
+// cờ --name, stdout in ID nhóm. Trả lỗi cờ, cấu hình hoặc giao dịch/kiểm toán.
+func groupCreateCommand(ctx context.Context, args []string, stdout io.Writer) error {
+	fl := flag.NewFlagSet("group create", flag.ContinueOnError)
+	name := fl.String("name", "lab", "tên nhóm Máy")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if fl.NArg() != 0 {
+		return adminInvalid()
+	}
+	db, err := postgres.OpenFromEnv(ctx, "EDR_AGENT_MANAGEMENT_DATABASE_URL")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	s := administrationService{db: db, audit: audit.New(mtls.AgentManagement, slog.Default(), prometheus.NewRegistry())}
+	group, err := s.createGroup(ctx, *name, operatorEvent(cliActorID()), true)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, group.GetGroupId())
+	return err
+}
+
 // tokenCreateCommand: "token create --group NAME --max-uses N --ttl D". In
 // token nguyên văn ra stdout, một dòng, để script đọc được; token không ghi
 // vào log.
@@ -199,12 +253,15 @@ func tokenCreateCommand(ctx context.Context, args []string, stdout io.Writer) er
 	if err := fl.Parse(args); err != nil {
 		return err
 	}
-	db, err := openDatabaseFromEnv(ctx)
+	if fl.NArg() != 0 {
+		return adminInvalid()
+	}
+	db, err := postgres.OpenFromEnv(ctx, "EDR_AGENT_MANAGEMENT_DATABASE_URL")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	token, err := CreateToken(ctx, db, TokenSpec{Group: *group, MaxUses: *maxUses, TTL: *ttl, CreatedBy: "cli"})
+	token, err := CreateToken(ctx, db, TokenSpec{Group: strings.TrimSpace(*group), MaxUses: *maxUses, TTL: *ttl, CreatedBy: cliActorID()})
 	if err != nil {
 		return err
 	}
@@ -241,7 +298,7 @@ func certRevokeCommand(ctx context.Context, args []string, stdout io.Writer) err
 		spec.AgentID = id
 	}
 	spec.SerialHex = *serial
-	db, err := openDatabaseFromEnv(ctx)
+	db, err := postgres.OpenFromEnv(ctx, "EDR_AGENT_MANAGEMENT_DATABASE_URL")
 	if err != nil {
 		return err
 	}
@@ -260,32 +317,6 @@ func certRevokeCommand(ctx context.Context, args []string, stdout io.Writer) err
 		}
 	}
 	return nil
-}
-
-// openDatabaseFromEnv mở database của Agent Management cho lệnh con, theo
-// EDR_AGENT_MANAGEMENT_DATABASE_URL (cùng biến service dùng), và chạy
-// migration (không làm gì nếu đã chạy) để lệnh dùng được cả khi service chưa
-// khởi động lần nào.
-//
-// Tham số:
-//   - ctx: huỷ khi nhận tín hiệu dừng.
-//
-// Trả database đã mở, phía gọi Close; lỗi khi thiếu biến, không kết nối
-// được hay migration lỗi.
-func openDatabaseFromEnv(ctx context.Context) (*sql.DB, error) {
-	dsn := os.Getenv("EDR_AGENT_MANAGEMENT_DATABASE_URL")
-	if dsn == "" {
-		return nil, errors.New("thiếu biến môi trường EDR_AGENT_MANAGEMENT_DATABASE_URL")
-	}
-	db, err := postgres.Open(ctx, dsn)
-	if err != nil {
-		return nil, err
-	}
-	if err := Migrate(ctx, db); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	return db, nil
 }
 
 // caDirFromEnv đọc EDR_AGENT_MANAGEMENT_CA_DIR, cùng biến service dùng, để

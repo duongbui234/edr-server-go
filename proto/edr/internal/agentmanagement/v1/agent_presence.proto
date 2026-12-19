@@ -1,0 +1,28 @@
+// 06.1 bổ sung: trạng thái kết nối do Agent Gateway phát lên agent.status.
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+// Khoá của stream đã được Agent Management chấp nhận.
+message SessionRef {
+  string agent_id = 1; // Agent ID từ chứng chỉ mTLS đã xác minh.
+  string session_id = 2; // ID do OpenSession cấp riêng cho stream.
+}
+
+enum AgentPresenceKind {
+  AGENT_PRESENCE_KIND_UNSPECIFIED = 0;
+  AGENT_PRESENCE_KIND_CONNECTED = 1; // Gateway nhận OpenSession thành công.
+  AGENT_PRESENCE_KIND_DISCONNECTED = 2; // Gateway dọn đúng stream, kể cả lỗi mở.
+  AGENT_PRESENCE_KIND_OBSERVATIONS = 3; // Bản gộp quan sát mỗi 60 giây.
+}
+
+message AgentPresenceObservation {
+  SessionRef session = 1; // Cặp được giữ tại lúc nhận frame hợp lệ.
+  int64 observed_at_unix_ms = 2; // Giờ Gateway nhận frame, giữ nguyên khi phát lại.
+}
+
+message AgentPresence {
+  string gateway_instance_id = 1; // Tiến trình sở hữu stream, cũng là khoá Kafka.
+  AgentPresenceKind kind = 2;
+  repeated AgentPresenceObservation observations = 3; // Một mục cho nối/ngắt.
+}

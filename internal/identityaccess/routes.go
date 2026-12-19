@@ -1,0 +1,90 @@
+package identityaccess
+
+import (
+	"slices"
+
+	am "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+)
+
+// routeActions là bảng phương thức + mẫu tuyến → hành động của 06.23 mục 1.1.
+// Identity & Access giữ bảng này; Gateway chỉ gửi mẫu tuyến đã khớp, không
+// gửi tên hành động. Tuyến không có ở đây bị coi là lỗi triển khai (503).
+var routeActions = map[string]string{
+	"POST " + am.RevokeCertificatePath:        am.EmergencyRevokeAction,
+	"GET " + am.EnrollmentRequestsPath:        am.EnrollmentReadAction,
+	"GET " + am.EnrollmentRequestPath:         am.EnrollmentReadAction,
+	"POST " + am.ApproveEnrollmentRequestPath: am.EnrollmentDecideAction,
+	"POST " + am.RejectEnrollmentRequestPath:  am.EnrollmentDecideAction,
+	"GET " + am.MachinesPath:                  am.MachinesReadAction,
+	"GET " + am.MachinePath:                   am.MachinesReadAction,
+	"GET " + am.AgentGroupsPath:               am.GroupsReadAction,
+	"POST " + am.AgentGroupsPath:              am.GroupsWriteAction,
+	"GET " + am.EnrollmentTokensPath:          am.TokensReadAction,
+	"POST " + am.EnrollmentTokensPath:         am.TokensWriteAction,
+	"POST " + am.RevokeEnrollmentTokenPath:    am.TokensWriteAction,
+	"GET " + contract.SessionPath:             contract.SessionReadAction,
+	"POST " + contract.ActivityPath:           contract.SessionActivityAction,
+	"POST " + contract.LogoutPath:             contract.SessionLogoutAction,
+	"POST " + contract.ChangeOwnPasswordPath:  contract.ChangePasswordAction,
+	"GET " + contract.UsersPath:               contract.UsersReadAction,
+	"POST " + contract.UsersPath:              contract.UsersCreateAction,
+	"PUT " + contract.UserRolePath:            contract.UserSetRoleAction,
+	"POST " + contract.UserLockPath:           contract.UserLockAction,
+	"POST " + contract.UserUnlockPath:         contract.UserUnlockAction,
+	"POST " + contract.UserResetPath:          contract.UserResetAction,
+	"POST " + contract.UserRevokePath:         contract.UserRevokeAction,
+	"DELETE " + contract.UserPath:             contract.UserDeleteAction,
+	"GET " + contract.SecurityPolicyPath:      contract.SecurityPolicyReadAction,
+	"PUT " + contract.SecurityPolicyPath:      contract.SecurityPolicyWriteAction,
+}
+
+// everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.
+var everyRole = []string{contract.RoleAdministrator, contract.RoleSOCAnalyst, contract.RoleReadOnly}
+
+// actionRoles là bảng quyền 06.23 mục 1.2 cho phiên đầy đủ.
+var actionRoles = map[string][]string{
+	am.EmergencyRevokeAction:           {contract.RoleAdministrator},
+	am.EnrollmentReadAction:            {contract.RoleAdministrator},
+	am.EnrollmentDecideAction:          {contract.RoleAdministrator},
+	am.MachinesReadAction:              everyRole,
+	am.GroupsReadAction:                {contract.RoleAdministrator},
+	am.GroupsWriteAction:               {contract.RoleAdministrator},
+	am.TokensReadAction:                {contract.RoleAdministrator},
+	am.TokensWriteAction:               {contract.RoleAdministrator},
+	contract.SessionReadAction:         everyRole,
+	contract.SessionActivityAction:     everyRole,
+	contract.SessionLogoutAction:       everyRole,
+	contract.ChangePasswordAction:      everyRole,
+	contract.UsersReadAction:           {contract.RoleAdministrator},
+	contract.UsersCreateAction:         {contract.RoleAdministrator},
+	contract.UserSetRoleAction:         {contract.RoleAdministrator},
+	contract.UserLockAction:            {contract.RoleAdministrator},
+	contract.UserUnlockAction:          {contract.RoleAdministrator},
+	contract.UserResetAction:           {contract.RoleAdministrator},
+	contract.UserRevokeAction:          {contract.RoleAdministrator},
+	contract.UserDeleteAction:          {contract.RoleAdministrator},
+	contract.SecurityPolicyReadAction:  {contract.RoleAdministrator},
+	contract.SecurityPolicyWriteAction: {contract.RoleAdministrator},
+}
+
+// restrictedActions là các hành động phiên hạn chế (mật khẩu tạm hoặc hết
+// tuổi) được làm. Ngoài đổi mật khẩu, cho đăng xuất vì nó chỉ giảm quyền.
+var restrictedActions = []string{contract.ChangePasswordAction, contract.SessionLogoutAction}
+
+// routeAction tra hành động của method và template do Gateway gửi.
+// Trả false nếu tuyến chưa đăng ký ở Identity & Access.
+func routeAction(method, template string) (string, bool) {
+	action, ok := routeActions[method+" "+template]
+	return action, ok
+}
+
+// roleAllowed cho biết vai trò role có được làm action trên phiên đầy đủ không.
+func roleAllowed(role, action string) bool {
+	return slices.Contains(actionRoles[action], role)
+}
+
+// validRole đối chiếu role với ba vai trò cố định; dùng khi nhận vai trò từ yêu cầu.
+func validRole(role string) bool {
+	return slices.Contains(everyRole, role)
+}

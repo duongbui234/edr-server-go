@@ -68,6 +68,8 @@ type RevocationOptions struct {
 // gói và Enroll cùng tra ở đây, nên một chứng chỉ bị từ chối như nhau trên cả
 // ba đường.
 type RevocationList struct {
+	// refreshRequests gom các tín hiệu Kafka cho vòng làm mới duy nhất.
+	refreshRequests chan struct{}
 	// am: client gRPC nội bộ của Agent Management.
 	am amv1.AgentManagementServiceClient
 	// opts: chu kỳ làm mới và hạn chờ.
@@ -100,10 +102,11 @@ type RevocationList struct {
 // Trả danh sách; không lỗi.
 func NewRevocationList(conn grpc.ClientConnInterface, opts RevocationOptions) *RevocationList {
 	return &RevocationList{
-		am:       amv1.NewAgentManagementServiceClient(conn),
-		opts:     opts,
-		serials:  map[string]struct{}{},
-		watchers: map[string]map[chan struct{}]struct{}{},
+		am:              amv1.NewAgentManagementServiceClient(conn),
+		opts:            opts,
+		refreshRequests: make(chan struct{}, 1),
+		serials:         map[string]struct{}{},
+		watchers:        map[string]map[chan struct{}]struct{}{},
 	}
 }
 
@@ -135,7 +138,19 @@ func (l *RevocationList) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-l.refreshRequests:
 		}
+	}
+}
+
+// requestRefresh báo vòng Run hỏi Agent Management ngay khi có tin thu hồi.
+func (l *RevocationList) requestRefresh() {
+	if l == nil {
+		return
+	}
+	select {
+	case l.refreshRequests <- struct{}{}:
+	default: // Vòng Run đã có một yêu cầu chờ.
 	}
 }
 

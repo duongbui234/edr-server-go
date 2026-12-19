@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-destructive: var(--destructive);
+  --color-header: var(--header);
+  --color-header-muted: #c7d7ef;
+}
+
+:root {
+  color-scheme: light;
+  --background: #f4f7fb;
+  --card: #fff;
+  --foreground: #152743;
+  --muted: #f7f9fc;
+  --muted-foreground: #52657e;
+  --border: #dce4ee;
+  --input: #8193ab;
+  --primary: #155acb;
+  --destructive: #b52c3d;
+  --header: #102342;
+  --focus: #256de0;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #101923;
+  --card: #192636;
+  --foreground: #eef4ff;
+  --muted: #142131;
+  --muted-foreground: #aec0d7;
+  --border: #364960;
+  --input: #788ba4;
+  --primary: #8bbaff;
+  --destructive: #ff939e;
+  --header: #0a1628;
+  --focus: #84baff;
+}
+
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  header {
+    --focus: #84baff;
+  }
+}
+
+.layout-width {
+  width: 100%;
+  max-width: 1648px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 3vw, 44px);
+}
+
+.page-title {
+  font-size: 1.625rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+
+.page-title:focus,
+#main-content:focus {
+  outline: none;
+}
+
+.auth-background {
+  background: radial-gradient(ellipse 500px 310px at 50% 6%, color-mix(in srgb, var(--primary) 5%, transparent), transparent);
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 30;
+  left: 1rem;
+  top: 1rem;
+  transform: translateY(calc(-100% - 1.5rem));
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--foreground);
+  padding: 0.5rem 0.75rem;
+}
+
+.skip-link:focus {
+  transform: none;
+}

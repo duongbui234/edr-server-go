@@ -1,0 +1,173 @@
+# 06.23 · Danh tính và quản trị
+
+**Hồ sơ bản nháp trước khi duyệt.** Hiện dùng [06.23 đã duyệt cho Phase 1](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md). OpenAPI và SQL mẫu cùng thư mục này được liên kết từ LLD.
+
+**Thay đổi 19/12/2026** Đề xuất thiết kế theo [spec Phase 1](spec.md) và [kế hoạch Phase 1](../../docs/04-ke-hoach-trien-khai-backend-va-console.md), Q1–Q4, Q8–Q12, Q25, Q32–Q36, Q38, Q44–Q46. Sửa theo: luồng quản trị, quyền, [OpenAPI nháp](06-23-openapi.yaml) và [SQL minh hoạ](06-23-postgresql.sql) trong thư mục chuẩn bị review. Chưa sửa theo: HLD, danh mục LLD, hợp đồng đang chạy và mã triển khai. Dùng [thuật ngữ EDR Server](../../GLOSSARY.md).
+
+## 1. Từ Web Console đến nơi kiểm quyền
+
+Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
+
+Trang Máy lấy dữ liệu bằng phiên đó. Khi Administrator xác nhận thu hồi chứng chỉ, trình duyệt gửi cookie, token CSRF và lý do. Gateway tìm đúng tuyến đã khai báo, gọi `Check` với phương thức, mẫu đường dẫn, IP, mã phiên và token CSRF. Identity & Access kiểm quyền gọi và trả danh tính của người dùng. Gateway chuyển danh tính ấy đến RPC quản trị của Agent Management. Agent Management tra số sê-ri, Agent, Máy và nhóm trong database của mình. Khi phạm vi bao gồm đối tượng thật, nó thu hồi và ghi kiểm toán cùng giao dịch. Chỉ trả kết quả sau commit. Phiên người dùng và phiên Agent có cơ chế kết thúc riêng.
+
+### 1.1. Biên tin cậy và RPC
+
+| Bên gọi | Bên nhận | RPC hoặc nhóm thao tác được phép |
+| --- | --- | --- |
+| API Gateway | Identity & Access | `Login`, `Check`, `GetSession`, `RecordActivity`, `Logout`, `ChangeOwnPassword`, `ListUsers`, `CreateUser`, `SetUserRole`, `LockUser`, `UnlockUser`, `ResetUserPassword`, `RevokeUserSessions`, `DeleteUser`, `GetSecurityPolicy`, `UpdateSecurityPolicy`. Tên RPC là đề xuất để viết Protobuf sau review. |
+| API Gateway | Agent Management | Quản trị nhóm, token, yêu cầu chờ duyệt, xem Máy và thu hồi chứng chỉ khẩn cấp theo bảng quyền. Tên RPC và đường dẫn cụ thể thuộc [bản nháp 06.11](ban-nhap-06-11-dang-ky-agent.md). |
+| Agent Gateway | Agent Management | Đăng ký, phiên Agent, cấp bí mật cho Agent đã xác thực và lấy danh sách thu hồi, theo 06.11. |
+
+Các đường nội bộ được xác thực hai chiều bằng Internal CA. Client kiểm CA, tên dịch vụ nhận và mục đích chứng chỉ; server kiểm CA, định danh client, mục đích chứng chỉ và danh sách RPC mà định danh đó được gọi. Lab đề xuất khai báo SAN riêng theo tên mỗi dịch vụ trong cấu hình phát hành chứng chỉ, khớp chính xác với tên được cho phép. Chỉ bước cấp và thay chứng chỉ đọc được khoá ký Internal CA. Agent Gateway giữ riêng cặp khoá 8443 do Agent CA cấp và cặp khoá nội bộ. Mỗi tiến trình chỉ nhận khoá riêng của mình. Chứng chỉ nội bộ lab có hạn một năm. Khởi động cấp lại khi hết hạn, sai CA hoặc còn dưới 30 ngày, giữ chứng chỉ còn đúng 30 ngày. Lab chạy liên tục phải có cảnh báo trước hạn. Cổng nội bộ và PostgreSQL ở mạng riêng. Quyết định Go Gateway, CA và quyền PostgreSQL đã có ADR. Mốc áp dụng mTLS vào kiến trúc còn chờ ticket 01. [ADR 0004](../../docs/adr/0004-api-gateway-bang-go.md) · [ADR 0007](../../docs/adr/0007-mtls-noi-bo-cho-danh-tinh-va-quan-tri.md) · [ADR 0008](../../docs/adr/0008-tach-ca-agent-va-ca-noi-bo.md) · [ADR 0009](../../docs/adr/0009-tach-role-migration-va-runtime.md)
+
+- **IP.** Lab dùng địa chỉ remote tại đầu kết nối đến API Gateway, chuẩn hoá IPv4-mapped IPv6 thành IPv4. Gateway bỏ `Forwarded`, `X-Forwarded-For`, `X-Real-IP` và các header nhận dạng người dùng trước khi chuyển. Cấu hình reverse proxy tin cậy, nếu triển khai sau, cần đặc tả riêng điểm kết thúc TLS và cách xác thực proxy. Gateway 443 và Agent Gateway 8443 có các bộ tuyến riêng.
+- **Tuyến và hành động.** Gateway đăng ký bộ `(method, route template, action, destination RPC)`. Bộ định tuyến chọn mẫu theo đường dẫn chuẩn duy nhất. Từ chối biến thể mơ hồ như phần đường dẫn đã mã hoá ký tự phân cách, đoạn `..` hoặc dấu phân cách lặp. Query và giá trị ID chỉ là dữ liệu cho handler. Gateway lấy phương thức và template từ tuyến đã khớp, dùng cùng tuyến để gọi `Check` và dispatch. Identity & Access giữ ánh xạ phương thức + template → hành động cùng bảng quyền. Tuyến không đăng ký hoặc ánh xạ sai bị từ chối, có số đo cấu hình. Dữ liệu gửi từ trình duyệt không được dùng làm cấu hình hành động.
+- **Danh tính.** `Login` nhận tên, mật khẩu, IP và ID yêu cầu do server đặt. `Check` nhận mã phiên, IP, phương thức, template, token CSRF khi cần, thông tin Origin đã quan sát và ID yêu cầu. Sau khi kiểm, nó trả `user_id`, vai trò, phạm vi nhóm, IP và quyết định gắn với hành động đã đăng ký. Chỉ các RPC nội bộ đã cho phép từ danh tính API Gateway mới nhận ngữ cảnh này. Với RPC ghi vào Identity & Access, kiểm lại phiên/quyền hiện tại trong giao dịch để tránh một quyết định cũ vượt qua lần thu hồi vừa commit. Mã phiên chỉ đi tới Identity & Access. Agent Management nhận ngữ cảnh người dùng đã kiểm qua mTLS, kiểm hành động được dành cho RPC đó và nhóm trên hàng dữ liệu thật trong giao dịch. Liệt kê lọc ngay theo phạm vi, cập nhật có điều kiện hoặc khoá hàng để phạm vi không đổi giữa bước kiểm và bước ghi. Duyệt thay thế kiểm cả nhóm hiện hành và nhóm đích. Phase 1 cấp `all_groups` cho mọi tài khoản; biểu diễn phạm vi rõ trong ngữ cảnh và từ chối nếu thiếu.
+- **Lỗi.** Thiếu phiên, phiên hết hiệu lực hoặc IP không khớp trả `401`. Phiên hợp lệ nhưng sai quyền, CSRF, trạng thái buộc đổi mật khẩu hoặc phạm vi nhóm trả `403` và nơi từ chối ghi kiểm toán. Nếu gọi `Check` lỗi kết nối, hết hạn chờ, lỗi hệ thống hoặc ánh xạ triển khai sai, trả `503` và dừng trước RPC đích. Bằng chứng của từ chối quyền ở Identity & Access và từ chối phạm vi ở service sở hữu đối tượng thuộc hai quyết định khác nhau. Lỗi ghi bằng chứng làm phát sinh log và metric, quyết định từ chối vẫn giữ nguyên. Một yêu cầu Agent Management đã được cho phép trước khi thu hồi phiên có thể còn đang xử lý. Mọi yêu cầu bắt đầu kiểm phiên sau commit thu hồi phải bị chặn.
+
+### 1.2. Quyền từng thao tác
+
+Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật khẩu tạm hoặc hết hạn chỉ dùng được thao tác tự đổi mật khẩu.
+
+| Thao tác | Hành động máy chủ | Administrator | SOC Analyst | Read-only |
+| --- | --- | --- | --- | --- |
+| Đăng nhập | `auth.login` | Có | Có | Có |
+| Xem phiên của mình | `session.read` | Có | Có | Có |
+| Ghi nhận thao tác của mình | `session.activity` | Có | Có | Có |
+| Đăng xuất phiên mình | `session.logout` | Có | Có | Có |
+| Đổi mật khẩu của mình | `password.change_own` | Có | Có | Có |
+| Liệt kê tài khoản | `users.read` | Có | Không | Không |
+| Tạo tài khoản | `users.create` | Có | Không | Không |
+| Đổi vai trò | `users.set_role` | Có | Không | Không |
+| Khoá thủ công | `users.lock` | Có | Không | Không |
+| Mở khoá | `users.unlock` | Có | Không | Không |
+| Đặt lại mật khẩu | `users.reset_password` | Có | Không | Không |
+| Buộc đăng xuất | `users.revoke_sessions` | Có | Không | Không |
+| Xoá mềm | `users.delete` | Có | Không | Không |
+| Xem cấu hình bảo mật | `security_policy.read` | Có | Không | Không |
+| Sửa cấu hình bảo mật | `security_policy.write` | Có | Không | Không |
+| Xem danh sách Máy, chi tiết, lịch sử bản cài và trạng thái mã gỡ | `machines.read` | Có | Có | Có |
+| Xem nhóm từ màn hình quản trị nhóm | `groups.read` | Có | Không | Không |
+| Tạo nhóm | `groups.write` | Có | Không | Không |
+| Liệt kê token | `tokens.read` | Có | Không | Không |
+| Cấp hoặc thu hồi token | `tokens.write` | Có | Không | Không |
+| Xem danh sách, chi tiết yêu cầu chờ duyệt | `enrollment.read` | Có | Không | Không |
+| Duyệt hoặc từ chối thay thế Agent | `enrollment.decide` | Có | Không | Không |
+| Thu hồi chứng chỉ khẩn cấp | `certificates.emergency_revoke` | Có | Không | Không |
+
+Đăng nhập là tuyến REST duy nhất trước phiên. `admin init` và `admin recover` là lệnh tại máy chủ với danh tính người vận hành. Đổi trạng thái cảnh báo, ra lệnh quét, xem/xuất/xoá kiểm toán chưa có tuyến ở Phase 1. Danh sách Máy trả các lựa chọn nhóm thuộc phạm vi được xem, đủ để ba vai trò lọc kết quả.
+
+## 2. Tài khoản, mật khẩu và phiên
+
+### 2.1. Khởi tạo, khôi phục và Administrator cuối cùng
+
+- `admin init` nhận tên từ người triển khai; mật khẩu nhập ẩn hoặc từ tệp bí mật đọc bằng quyền đã cấp cho tiến trình. Từ chối mật khẩu qua argv hoặc biến môi trường. Lệnh chạy bằng quyền ghi nghiệp vụ và kiểm toán. Trong một giao dịch, khoá hàng cấu hình duy nhất, kiểm mốc `initialized_at`, tạo Administrator, ghi kiểm toán và cập nhật mốc. Chỉ một lần init có thể commit. Khi audit lỗi, cả tài khoản và mốc bị huỷ. Mốc bền qua restart và độc lập với số tài khoản hiện có.
+- `admin recover` phục hồi **một Administrator hiện có** theo ID. Đề xuất chạy trên máy chủ qua uỷ quyền OS cho lệnh cố định, xác minh danh tính người vận hành từ cơ chế uỷ quyền lúc chạy, chỉ cấp tiến trình quyền runtime DB cần thiết, đọc mật khẩu như init. Người vận hành chỉ định tài khoản và lý do khôi phục có cấu trúc, có thể nhập CIDR cứu hộ chứa IP định dùng để đăng nhập. Trong cùng giao dịch, phục hồi truy cập vào Administrator, đặt mật khẩu tạm theo chính sách, xoá khoá thủ công hoặc khoá tạm, vô hiệu hoá các phiên của tài khoản, bổ sung CIDR nếu được yêu cầu và ghi kiểm toán. Trả hoàn tất sau commit. Từ chối tài khoản đã xoá hoặc không có vai trò Administrator. Từ chối vận hành nếu không lưu được kiểm toán. Mô hình xác minh quyền OS và cách phân phối bí mật vận hành cần Techlead duyệt.
+- Với mọi thao tác có thể giảm số Administrator quản trị được, lấy khoá ghi trên **cùng một** hàng cấu hình, kiểm lại người thực hiện và đếm trên ảnh dữ liệu mới. Tài khoản tính vào số này khi còn vai trò Administrator, chưa xoá và chưa khoá thủ công. Khoá tạm và hết hạn mật khẩu giữ đường khôi phục riêng. Chỉ thực hiện nếu trạng thái sau thay đổi còn ít nhất một Administrator. Khi A và B cố khoá nhau đồng thời, giao dịch sau phải đọc lại quyền người thực hiện hoặc thấy chỉ còn một Administrator. Mở khoá và đổi vai trò cũng đi qua cùng khoá. Xoá mềm giữ ID và tên để truy vết.
+- Sửa danh sách CIDR quản trị trong giao dịch khoá cấu hình và kiểm IP đã xác thực của người sửa thuộc danh sách mới. Dùng bản cấu hình mới cho `Login` và `Check`, đồng thời vô hiệu hoá phiên có IP bị loại. Cấu hình lab khởi tạo phải chứa dải kết nối quản trị do người triển khai khai báo. Mẫu CIDR lưu IPv4, IPv6 và có thứ tự chuẩn để nhận diện cấu hình tương đương.
+
+### 2.2. Mật khẩu và khoá tạm
+
+Đề xuất lab lưu chuỗi Argon2id chứa phiên bản, tham số, salt riêng ngẫu nhiên tối thiểu 16 byte và hash. Dùng mức đầu `m=19456 KiB, t=2, p=1`, đo lại trên lab trước khi chốt và giới hạn số phép băm song song để tránh cạn RAM. So hash theo cách hằng thời gian. Tài khoản không tồn tại dùng phép kiểm tương đương bằng hash giả lập để giảm chênh lệch thời gian. Từ chối chung cho IP bị chặn, tài khoản không dùng được, mật khẩu sai hoặc đủ phiên. Giới hạn kích thước và tốc độ yêu cầu ở biên trước khi băm. Không ghi thân yêu cầu hay giá trị bí mật vào log, span hoặc metric. [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+
+| Mục | Mặc định hoặc đề xuất lab | Đối chiếu HLD |
+| --- | --- | --- |
+| Độ dài và loại ký tự | Tối thiểu 12 ký tự, hỗ trợ ít nhất 64. Đề xuất đếm theo Unicode code point, cho cấu hình ngưỡng tối thiểu từ 12 đến 64 và nhận tối đa 256 code point với thân JSON bị chặn kích thước. Bốn tuỳ chọn bắt buộc chữ hoa, chữ thường, số, ký tự đặc biệt; mặc định tắt. | TS-IAM-03, 04.3 mục 9.8 và 11.5 |
+| Tuổi và lịch sử mật khẩu | Đề xuất `max_password_age_days=0` và `password_history_count=0` để cấu hình mặc định không bật. Khi bật, tự đổi và đặt lại đối chiếu mật khẩu hiện tại cùng số hash lịch sử được giữ. Mật khẩu hết tuổi chỉ mở phiên hạn chế để đổi sau khi xác thực đúng mật khẩu cũ. | TS-IAM-03 |
+| Ngưỡng sai và thời gian khoá | 5 lần liên tiếp và 15 phút. | TS-IAM-10 |
+| Phiên đồng thời | 3 phiên còn hiệu lực cho một tài khoản. | TS-IAM-08 |
+| Hạn không hoạt động và hạn tối đa | 30 phút và 12 giờ. | TS-IAM-07, 08 |
+| IP | Danh sách CIDR do người triển khai đặt; phiên gắn IP lúc đăng nhập. | TS-IAM-08 |
+
+04.3 mục 3 viện dẫn TCVN 14106 cho server và TCVN 13468 cho yêu cầu App PP. Các mã TS và mức hỗ trợ 64 ký tự trên đây lấy từ HLD; các ngưỡng lab, tham số băm và chi tiết vòng đời là lựa chọn thiết kế. Cần bản tiêu chuẩn và doc 03 đúng phiên bản để đối chiếu điều khoản, giá trị và phương pháp nghiệm thu. [04.3 mục 3, 9.8, 11.5 và 15](../../docs/03-kien-truc-backend-ban-01-04.html)
+
+Tạo tài khoản hoặc đặt lại mật khẩu nhận giá trị tạm do Administrator đặt, kiểm theo chính sách rồi lưu hash và cờ `must_change_password`. Đổi mật khẩu của mình luôn so mật khẩu cũ, kể cả phiên hạn chế, rồi thay hash, ghi lịch sử nếu bật, xoá cờ tạm, tăng thế hệ xác thực và vô hiệu mọi phiên của tài khoản trong cùng giao dịch. Console quay về đăng nhập. Đổi vai trò, khoá thủ công, xoá mềm, set mật khẩu tạm hay buộc đăng xuất cũng vô hiệu mọi phiên của tài khoản. Mở khoá không khôi phục phiên cũ.
+
+Giao dịch `Login` khoá hàng chính sách ở chế độ đọc đồng thời rồi khoá hàng tài khoản để áp tuần tự các lần thử. Có thể tính Argon2id trước khi khoá; khi lấy khoá phải so lại thế hệ xác thực, phiên bản chính sách và hash đã dùng, tính lại nếu đã thay đổi. Trước khi tính số phiên, kiểm trạng thái tài khoản và các mốc hết hạn từ giờ server. Mật khẩu đúng ngắt chuỗi sai, kể cả khi đã đầy phiên; đường từ chối này chỉ commit việc đặt lại bộ đếm và audit thất bại. Sai lần thứ N làm đặt hạn khoá, vô hiệu phiên và ghi một dòng cảnh báo cùng giao dịch. Các lần gọi trong hạn khoá trả cùng lỗi chung và giữ nguyên hạn. Sau hạn khoá, chuỗi sai mới đếm từ đầu. Khoá tạm áp dụng kể cả với Administrator cuối cùng.
+
+### 2.3. Phiên, CSRF và tải nền
+
+- Mỗi đăng nhập thành công sinh mã phiên 32 byte từ nguồn ngẫu nhiên an toàn, mã hoá base64url không padding cho cookie. PostgreSQL lưu SHA-256 của mã đó, tài khoản, thế hệ xác thực, IP, giờ tạo, hoạt động cuối và các mốc hạn. Phạm vi và vai trò lấy từ tài khoản đang có hiệu lực mỗi lần `Check`. Giao dịch đăng nhập khoá hàng tài khoản để đếm và cấp phiên. Nếu bốn đăng nhập tranh ba chỗ, chỉ ba giao dịch đủ chỗ có thể tạo phiên. Đăng xuất vô hiệu đúng phiên; buộc đăng xuất vô hiệu tất cả phiên của tài khoản.
+- `Check` lấy khoá theo thứ tự cấu hình, tài khoản, phiên. Dùng giờ server sau khi lấy khoá. So digest, IP, trạng thái, thế hệ xác thực, hai hạn, giới hạn của phiên hạn chế rồi mới tra quyền và CSRF. Tại `now >= deadline` phiên hết hạn. Ghi lần kết thúc đúng một lần bằng điều kiện chỉ chuyển hàng phiên chưa kết thúc; lượt đầu gặp hết hạn ghi audit, lượt chạy dọn phiên hết hạn dùng cùng điều kiện nếu cần ghi dù không có truy cập tiếp. Trạng thái hết hạn vẫn được thực thi nếu ghi audit gặp lỗi, với log và metric. Hạn tuyệt đối không được kéo dài do hoạt động. Đề xuất khi sửa chính sách giảm hạn, rút ngắn mốc hiện tại và kết thúc các phiên đã quá hạn trong giao dịch cấu hình; mốc tuyệt đối đã cấp không tăng và chính sách tăng hạn idle chỉ ảnh hưởng ở hoạt động hợp lệ kế tiếp. Giảm giới hạn đồng thời áp dụng cho lượt cấp kế tiếp, các phiên còn hiệu lực giữ nguyên.
+- Gateway đặt `__Host-edr_session` với `Path=/; HttpOnly; Secure; SameSite=Strict`, dùng cookie host-only và `Cache-Control: no-store` cho phản hồi API. Đăng nhập trả token CSRF ngẫu nhiên độc lập, nạp trong bộ nhớ của console. Identity & Access giữ token trong hàng phiên và so token header `X-CSRF-Token` cho mọi thay đổi dùng cookie. `GET /api/v1/auth/session` lấy lại token cho phiên đầy đủ khi reload cùng origin. Phiên hạn chế nhận token lúc `Login`; reload bước đổi mật khẩu quay về đăng nhập. Không đưa token vào URL. Gateway kiểm Origin đúng địa chỉ HTTPS đã cấu hình cho đăng nhập; `Check` yêu cầu origin tương ứng và CSRF hợp lệ ở các tuyến thay đổi. API cùng origin, không cấp CORS cho website khác. [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) · [OWASP Cross-Site Request Forgery Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+- Tuyến GET luôn thụ động, kể cả lần bấm **Làm mới** có GET Máy sau đó. Lượt tải nền mỗi 30 giây khi tab hiển thị dùng cùng GET, chỉ gọi `Check` và đọc dữ liệu. Console gửi `POST /api/v1/auth/session/activity` khi có tương tác người dùng thuộc console, ví dụ bấm Làm mới, đổi bộ lọc bằng bàn phím. Không gọi từ timer, lúc đổi trạng thái hiển thị tab, lúc nạp dữ liệu, retry nền hoặc khởi động trang. Gộp lượt gửi theo nhịp giao diện mà không đặt timer gửi sau khi người dùng đã rời. Với thao tác ghi thông thường, `Check` cập nhật lần hoạt động sau khi kiểm quyền và CSRF; đăng xuất và tự đổi mật khẩu kết thúc phiên. Riêng tuyến hoạt động, `Check` chỉ xét điều kiện, `RecordActivity` kiểm lại phiên còn hiệu lực và cập nhật mốc bằng giờ server; request tới sau khi hết hạn không hồi sinh phiên. Tuyến hoạt động chứng minh một lời gọi có phiên và CSRF hợp lệ. Client nắm cả hai giá trị có thể mô phỏng lời gọi này. Hạn tuyệt đối vẫn áp dụng.
+- `401` tại tuyến cần phiên làm console bỏ dữ liệu cần phiên, xoá cookie bằng phản hồi của Gateway và dẫn về đăng nhập. `403` giữ phiên, báo thiếu quyền hoặc yêu cầu đổi mật khẩu, dọn dữ liệu của màn hình bị từ chối. `503` báo lỗi tạm thời và giữ trạng thái phiên phía trình duyệt. Khi tải nền lỗi không sửa thời điểm cập nhật thành công gần nhất. Phiên Agent giữ quyền theo hợp đồng 06.11.
+
+## 3. Hợp đồng HTTPS dùng chung
+
+[OpenAPI 3.1 cho các tuyến Identity & Access](06-23-openapi.yaml) nằm cùng bản nháp. Dùng JSON, `/api/v1`, ID ổn định theo UUID, giờ theo RFC 3339 UTC. Tất cả thao tác ghi có cookie (kể cả `DELETE`) yêu cầu `X-CSRF-Token`. `POST /auth/login` dùng JSON và kiểm Origin, rồi trả `Set-Cookie`, hạn phiên, vai trò, cờ phải đổi mật khẩu và token CSRF. `POST /auth/logout` và đổi mật khẩu thành công trả `204` và cookie hết hạn. Các đường dẫn rút gọn trong đoạn này tính từ `/api/v1`. Danh sách dùng `limit`, `cursor`, `items`, `next_cursor`; cursor mờ chỉ để phân trang và luôn kiểm quyền lại. Khi ghi lỗi, dùng `{code, message, request_id, fields?}` với `code` ổn định, `message` an toàn cho người dùng và `fields` là ánh xạ tên trường sang mã lỗi trường. Client dùng mã để hiển thị. Không trả thông báo SQL, stack trace hoặc dữ liệu bí mật. [Hợp đồng quản trị Agent Management](ban-nhap-06-11-dang-ky-agent.md) dùng cùng quy ước.
+
+| Kết quả | HTTP | Ví dụ mã |
+| --- | --- | --- |
+| JSON hoặc tham số sai | 400 | `INVALID_REQUEST` |
+| Đăng nhập không được | 401 | `LOGIN_DENIED` (chung, kể cả đầy phiên) |
+| Phiên thiếu hoặc không dùng được | 401 | `SESSION_INVALID` |
+| Phiên hợp lệ nhưng không được làm | 403 | `FORBIDDEN`, `CSRF_INVALID`, `PASSWORD_CHANGE_REQUIRED` |
+| Đối tượng hợp lệ trong phạm vi nhưng không tồn tại | 404 | `NOT_FOUND` |
+| Trạng thái không cho phép thao tác | 409 | `LAST_ADMINISTRATOR`, `NAME_ALREADY_EXISTS`, `CALLER_IP_EXCLUDED`, `POLICY_VERSION_CONFLICT` |
+| Đầu vào nghiệp vụ không hợp lệ | 422 | `VALIDATION_FAILED` |
+| Tạm thời không xác nhận được quyền hoặc commit thao tác | 503 | `TEMPORARILY_UNAVAILABLE` |
+
+Mỗi `operationId` trong OpenAPI ghi RPC tương ứng ở `x-internal-rpc`, hành động ở `x-edr-action`. API Gateway cấp ID yêu cầu rồi chuyển vào metadata nội bộ. Gateway kết xuất HTTP sau khi nhận kết quả gRPC. Với `Check`, phản hồi có kết luận phiên/hành động từ Identity & Access là một quyết định nghiệp vụ. gRPC lỗi truyền tải lúc xin quyết định dùng nhánh 503 của mục 1.1. Các lời gọi tự đổi mật khẩu, đăng xuất và hoạt động gắn với phiên đang kiểm; tham số người dùng trong URL chỉ dùng với tuyến quản trị đã xác thực. Kiểm tra version chính sách khi ghi để hai người chỉnh cùng cấu hình không ghi đè mù.
+
+## 4. Kiểm toán, outbox và thu hồi khẩn cấp
+
+Thư viện Go dùng chung đề xuất `audit.Write(ctx, tx, event)` với giao dịch của nơi sở hữu dữ liệu. Audit có ID do server tạo, giờ server tới giây, service, loại sự kiện, loại và ID người thực hiện, IP hoặc Agent ID, hành động, đối tượng, kết quả và mã lý do lỗi. Request ID có thể dùng để nối log. ID đối tượng lưu trong trường dành cho nghiệp vụ, số sê-ri đã chuẩn hoá dùng làm ID khi đối tượng là chứng chỉ. Lý do quản trị đã xác thực lưu riêng với mã lỗi. Dữ liệu nhập tự do, mật khẩu, hash mật khẩu, cookie, token CSRF, token đăng ký, khoá và bí mật mã gỡ không đi vào hạ tầng log. Dùng mã lý do định sẵn; trường đăng nhập không xác thực không gán người thực hiện là người dùng chỉ dựa vào tên họ gửi. Tiến trình ghi sự kiện bật kiểm toán trước sẵn sàng và tắt kiểm toán khi dừng có kiểm soát. Ghi thất bại ở hai mốc này phát sinh sự cố vận hành; đề xuất readiness chưa lên nếu ghi mốc bật thất bại.
+
+| Đường thực thi | Trình tự giao dịch và phản hồi |
+| --- | --- |
+| Thành công thông thường | Khoá/kiểm điều kiện, ghi thay đổi, thêm audit, commit, trả. Khi INSERT audit lỗi, rollback cả nghiệp vụ, trả 503 và tăng log/metric. Không cấp phiên, tài khoản, token hoặc chứng chỉ trước commit. |
+| Thất bại nghiệp vụ hoặc bị từ chối | Rollback giao dịch nghiệp vụ, ghi audit thất bại bằng giao dịch riêng. Nếu audit thất bại, báo vận hành và vẫn từ chối. Nơi phát sinh quyết định ghi bằng chứng. |
+| Sai mật khẩu hoặc khoá tạm | Cập nhật bộ đếm, vô hiệu phiên và thêm outbox nếu vượt ngưỡng. Dùng savepoint trước ghi audit. Nếu INSERT audit lỗi, rollback tới savepoint rồi commit phần chống thử sai và outbox. Nếu không thể commit DB hoặc outbox, danh tính vẫn bị từ chối; báo lỗi vận hành vì chưa bảo toàn cập nhật. |
+| Hết phiên | Chuyển một lần sang trạng thái hết hạn theo điều kiện DB và ghi audit. Lỗi audit giữ từ chối phiên và báo vận hành; việc không cập nhật được trạng thái cũng không cho phép qua mốc hạn. |
+| Thu hồi khẩn cấp | Quy trình riêng bên dưới, chỉ áp dụng khi đúng quyền, có lý do và lưu bền được quyết định cùng audit hoặc bằng chứng dự phòng. |
+
+Outbox thuộc database ghi quyết định, gồm ID lần phát sinh duy nhất, loại sự kiện, thời điểm, đối tượng và nội dung được phép. Áp dụng ở Identity & Access khi khoá tài khoản, và ở Agent Management khi đăng ký mới, thay thế hoặc phát hiện nhân bản theo 06.11. Worker lấy các dòng chưa gửi, phát vào topic `alert`, đánh dấu đã gửi sau xác nhận của Redpanda. Khi nhiều worker, chiếm dòng trong thời gian xử lý theo khoá hàng hoặc lease có hạn. Khi crash sau xác nhận trước đánh dấu, lần gửi lại giữ cùng ID phát sinh. Hai lần khoá khác nhau có ID khác. Hợp đồng tiêu thụ/loại trùng trước việc 3.2 còn mở. [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md)
+
+**Thu hồi khẩn cấp.** Agent Management xác thực lại biên mTLS, thao tác từ ngữ cảnh đã kiểm, chuỗi Máy → Agent → chứng chỉ và nhóm thật. Administrator chọn lý do thuộc danh sách `suspected_key_exposure`, `confirmed_key_exposure`, `other_security_incident`. Không áp dụng ngoại lệ khi thiếu quyết định `Check` hoặc khi duyệt thay thế. Khoá hàng chứng chỉ, tạo một ID kiểm toán cho lần thu hồi và ghi quyết định. Nếu chứng chỉ đã bị thu hồi, trả trạng thái đã thu hồi theo hợp đồng 06.11, giữ bằng chứng của lần thu hồi ban đầu. Thử ghi audit sau savepoint. Nếu lỗi, rollback tới savepoint và lưu bằng chứng dự phòng gồm cùng ID, người thực hiện, IP, thời điểm, Máy, Agent, số sê-ri, lý do, kết quả. Commit quyết định và bằng chứng trong cùng giao dịch. Nếu bước dự phòng hoặc commit lỗi, rollback và trả 503. Nếu commit bằng đường dự phòng, trả kết quả thu hồi, phát log/metric không chứa bí mật. Agent Gateway đón trạng thái qua cơ chế thu hồi của 06.11, đóng phiên liên quan, từ chối mở phiên lại và tải gói bằng chứng chỉ thu hồi khi danh sách đã cập nhật.
+
+**Phục hồi.** Worker đọc bằng chứng chưa phục hồi trong database Agent Management, khoá hàng bằng chứng, thực thi `INSERT INTO audit_events (...) VALUES (...) ON CONFLICT DO NOTHING` rồi đánh dấu phục hồi trong cùng giao dịch. Audit ID được cấp trước lần thu hồi, có khoá duy nhất và dùng lại trong mọi lượt phục hồi. Runtime không đọc bảng audit, kể cả dùng `RETURNING`. SQL minh hoạ dùng `ON CONFLICT DO NOTHING` không nêu conflict target để tránh đòi `SELECT` trên cột ID; bảng audit chỉ có khoá duy nhất là ID. Nếu audit hoặc đánh dấu lỗi thì rollback, giữ bằng chứng để thử lại.
+
+**Quyền.** Mỗi database độc lập. Role migration sở hữu database/schema/bảng và cấp đúng quyền sau mỗi migration, kể cả đối tượng Phase 0. Tiến trình và lệnh quản trị dùng role runtime với `CONNECT`, `USAGE` schema, quyền nghiệp vụ theo bảng và chỉ `INSERT` trên bảng kiểm toán, không dùng `RETURNING` trên đó. Audit ID do service cấp nên không cần cấp sequence cho audit. Thu hồi `CONNECT` của `PUBLIC` và quyền tạo trong schema. Runtime không là thành viên role migration, không đọc chéo DB, không thể tự cấp quyền đọc, sửa, xoá, truncate hoặc DDL trên audit. [ADR 0002](../../docs/adr/0002-database-va-role-rieng-cho-tung-service.md) · [ADR 0009](../../docs/adr/0009-tach-role-migration-va-runtime.md) · [PostgreSQL 16 GRANT](https://www.postgresql.org/docs/16/sql-grant.html)
+
+## 5. Kiểm thử trước triển khai
+
+| Giao diện kiểm | Kịch bản | Dấu hiệu đạt |
+| --- | --- | --- |
+| CLI và PostgreSQL | Init lặp, init đồng thời, restart và gây lỗi audit; recover khi IP bị chặn hoặc tài khoản khoá; gọi CLI thiếu uỷ quyền OS. | Chỉ lần init đầu commit, giữ mật khẩu, khôi phục có audit, mật khẩu tạm cần đổi, gọi trái phép không chạm database. |
+| HTTPS phiên | Mật khẩu 64 ký tự, mật khẩu cũ sai, mật khẩu tạm/hết hạn, bốn đăng nhập cạnh tranh, đổi IP, 30 phút idle và 12 giờ tuyệt đối theo đồng hồ thử. | Ba phiên đủ chỗ; phiên hết hạn trả 401 tại biên; phiên hạn chế chỉ đổi mật khẩu; thay hash hoặc quản trị tài khoản loại cookie cũ tại lần kiểm tiếp theo. |
+| HTTPS quyền và mTLS | Ba vai trò gọi trực tiếp tuyến quản trị, kèm header tự khai; thử CSRF thiếu/sai, Origin sai, nhóm không khớp; ngắt Identity & Access; gửi từ Agent Gateway vào RPC quản trị. | 403 giữ phiên, 503 không dispatch; phạm vi áp vào hàng dữ liệu thật; RPC trái danh tính bị từ chối. Tuyến hợp lệ chạy trên 443. |
+| HTTPS cấu hình và cạnh tranh | Hai Administrator đồng thời khoá, xoá hoặc hạ quyền nhau; một người thử gạt CIDR của IP mình kèm header giả. | Tối đa một thao tác loại quyền thành công; còn ít nhất một Administrator đủ điều kiện; IP lấy từ kết nối; audit ghi đúng người. |
+| Web Console | Hai tab, tab Máy tải mỗi 30 giây; bấm Làm mới sau 20 phút ở một thử nghiệm; vượt hạn tối đa ở thử nghiệm khác. | GET nền không gia hạn; bấm thật gửi POST hoạt động và tạo mốc idle mới; GET/POST sau hạn đều 401; phiên Agent không đổi. |
+| PostgreSQL và Redpanda | Gây lỗi audit khi login đúng, tạo tài khoản, tạo token, đăng ký và duyệt; sai lần thứ năm khi audit lỗi; crash trước gửi và sau ACK. | Hoàn tác thao tác thường; khoá tạm và outbox vẫn commit khi có thể; gửi bù, ID phát lại giữ nguyên; hai lần khoá khác ID. |
+| PostgreSQL và đường thu hồi | Thu hồi với audit lỗi, tiếp đến cả nơi dự phòng cũng lỗi; chạy phục hồi hai lần, kể cả crash giữa thêm audit và đánh dấu. | Trường hợp đầu commit cùng bằng chứng, trường hợp sau rollback và báo 503, phục hồi thêm đúng một bản ghi. |
+| Cấp quyền và vệ sinh dữ liệu | Kết nối bằng role runtime sau tạo mới/nâng cấp; thử đọc, sửa, xoá, truncate, ALTER audit, đổi role migration và kết nối database khác. Thu log, metric, audit trong mọi ca với giá trị bí mật thử. | Runtime chỉ thêm audit, mọi thao tác bị cấm bị từ chối. Không thấy giá trị thử trong log, metric hay audit. |
+
+Bảng trên là ca nghiệm thu cần hiện thực ở các ticket phụ thuộc. Kiểm hợp đồng trong bước review được ghi bên dưới.
+
+## 6. Việc còn mở
+
+| # | Nội dung và nơi xác nhận |
+| --- | --- |
+| 1 | **Đã đưa vào bản nháp, chưa chốt.** Techlead duyệt cập nhật 04.3 qua ticket 01, sau đó duyệt 06.23 cùng 06.11. Chỉ đưa vào danh mục LLD sau khi xử lý mốc duyệt này. |
+| 2 | Cần doc 03 và bản TCVN đúng phiên bản để đối chiếu quyền từng thao tác, tham số mật khẩu, IP, thời hạn phiên, chi tiết kiểm toán và yêu cầu bằng chứng. |
+| 3 | Chốt cùng Techlead ánh xạ RPC/tuyến, cấu hình CSRF và hoạt động người dùng, mốc áp dụng thay đổi chính sách với phiên hiện tại, tham số Argon2id sau đo lab, cấp quyền OS cho khôi phục và hành vi đầu vào mật khẩu hết hạn. |
+| 4 | Quyền đọc, tìm, xuất, xoá kiểm toán qua Identity & Access khi mỗi service giữ database riêng, ghi kiểm toán cho thao tác xoá, thời hạn lưu 365 ngày theo 04.3 mục 12.2, và cảnh báo dung lượng TS-AUD-07 thuộc việc 3.5. |
+| 5 | Hợp đồng bên nhận dùng ID lần phát sinh để loại bản gửi lại chốt trước việc 3.2. |
+
+## 7. Kiểm tra bản nháp 19/12/2026
+
+- Chạy `uvx --from 'openapi-spec-validator==0.7.2' openapi-spec-validator .scratch/phase-1-danh-tinh/06-23-openapi.yaml`, nhận `OK`. Đọc YAML bằng PyYAML và kiểm 15 thao tác có mã hành động/RPC khớp bảng, các tuyến đọc và tuyến đăng nhập có kiểu bảo mật theo vai trò của tuyến, các tuyến phiên có 401 và 403, mọi tuyến ghi có phiên dùng đồng thời cookie và CSRF. Kiểm liên kết tương đối tồn tại và số cột mỗi dòng trong các bảng Markdown.
+- Chạy `docker run --rm -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16.16-alpine` với container tạm không công bố cổng. Tạo hai database mẫu `iam` và `am`, hai cặp role migration/runtime, thu hồi `CONNECT` khỏi `PUBLIC`. Từ máy chủ, chạy hai lần lệnh dưới đây với `db=iam, iam=true` rồi `db=am, iam=false`, trong đó `ticket_pg` là ID container tạm.
+
+  ```sh
+  docker exec -i "$ticket_pg" psql -X -v ON_ERROR_STOP=1 \
+    -U "${db}_migration" -d "$db" -v "migration_role=${db}_migration" \
+    -v "runtime_role=${db}_runtime" -v "identity_access=$iam" \
+    < .scratch/phase-1-danh-tinh/06-23-postgresql.sql
+  ```
+
+- Cả hai nhánh DDL chạy được. Đăng nhập bằng từng role runtime, `INSERT` audit được; `SELECT`, `UPDATE`, `DELETE`, `TRUNCATE`, `ALTER TABLE` audit, `SET ROLE` migration và kết nối database kia đều bị PostgreSQL từ chối.
+- Dùng hai kết nối runtime chạy giao dịch mẫu với `SELECT version FROM iam_security_policy FOR UPDATE`. Hai lần init để lại một tài khoản. Hai Administrator khoá chéo để lại đúng một tài khoản quản trị hoạt động.
+- Đặt `CHECK (false) NOT VALID` tạm trên bảng audit để gây lỗi INSERT. Thử thu hồi trên hai hàng chứng chỉ mẫu. Hàng `aa` commit cùng bằng chứng. Hàng `bb` cũng bị làm hỏng bước ghi dự phòng và rollback. Bỏ điểm gây lỗi rồi chạy phục hồi hai lần, cả hai lần dùng cùng ID và `ON CONFLICT DO NOTHING`; truy vấn bằng role sở hữu bảng xác nhận chỉ một bản ghi. Trong database Identity & Access, thử chèn audit lúc khoá tạm với cùng điểm gây lỗi. Sau rollback đến savepoint và commit, bộ đếm bằng 5, hạn khoá còn hiệu lực, outbox có một dòng.
+- Đã dừng container tạm. Các kết quả SQL kiểm schema, khoá và savepoint với dữ liệu mẫu. Ca qua HTTPS/gRPC, kiểm nâng cấp volume, báo cáo log thực tế và gửi bù Redpanda cần chạy khi có triển khai Phase 1.

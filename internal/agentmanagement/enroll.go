@@ -5,17 +5,23 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn" // đọc mã lỗi PostgreSQL (unique_violation)
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
@@ -25,31 +31,94 @@ import (
 	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
 // ServerOptions là phần cấu hình của gRPC nội bộ Agent Management.
 type ServerOptions struct {
+	// Downlink phát gợi ý sau commit; lab không dựng Kafka có thể để nil.
+	Downlink *kgo.Client
 	// AgentCertTTL: hạn chứng chỉ agent cấp lúc Enroll. 04.3 mục 9.7: 10 năm;
 	// đặt ngắn hơn để thử chứng chỉ hết hạn (06.11, TS-COM-01–03).
 	AgentCertTTL time.Duration
 	// Log: logger của service. Không ghi token hay khoá vào đây.
 	Log *slog.Logger
+	// Audit dùng chung bộ đếm báo lỗi kiểm toán của tiến trình.
+	Audit *audit.Recorder
+	// UninstallSecrets mã hoá bí mật Agent trước khi ghi PostgreSQL.
+	UninstallSecrets *UninstallSecrets
+	// RejectedObservations đếm giờ quan sát do Gateway gửi sai hoặc thiếu.
+	RejectedObservations prometheus.Counter
+	// PresenceNow cấp giờ cho phép chiếu trạng thái Máy. Mặc định là time.Now.
+	PresenceNow func() time.Time
+	// LostAfter là thời gian offline trước khi báo mất liên lạc lâu. 0 nghĩa
+	// là dùng mặc định 30 ngày; cấu hình EDR_* không bao giờ truyền 0 vì Run
+	// đã từ chối giá trị không dương.
+	LostAfter time.Duration
+	// RevocationEvidence đếm kết quả đường dự phòng thu hồi khẩn cấp.
+	RevocationEvidence *prometheus.CounterVec
 }
 
-// NewGRPCServer tạo gRPC server nội bộ của Agent Management, chỉ Agent
-// Gateway gọi (06.11, "Protobuf: Agent Gateway ↔ Agent Management"). Server
-// có thêm dịch vụ health chuẩn grpc.health.v1, để /readyz của Gateway kiểm
-// gọi được Agent Management.
+// NewGRPCServer tạo gRPC server mTLS của Agent Management. Các RPC Agent
+// và health.Check chỉ nhận cuộc gọi từ Agent Gateway.
 //
 // Tham số:
-//   - db:   database của Agent Management, đã chạy migration.
-//   - ca:   CA nội bộ đã mở, dùng để ký chứng chỉ agent.
-//   - opts: hạn chứng chỉ, logger.
+//   - db:       database của Agent Management, đã chạy migration.
+//   - ca:       Agent CA đã mở, dùng để ký chứng chỉ Agent.
+//   - identity: cặp khoá của Agent Management và Internal CA công khai.
+//   - opts:     hạn chứng chỉ Agent, logger.
 //
 // Trả server chưa lắng nghe; phía gọi gọi Serve(listener) và Stop/GracefulStop.
-func NewGRPCServer(db *sql.DB, ca *CA, opts ServerOptions) *grpc.Server {
-	srv := grpc.NewServer()
-	amv1.RegisterAgentManagementServiceServer(srv, &service{db: db, ca: ca, opts: opts})
+func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptions) *grpc.Server {
+	if opts.PresenceNow == nil {
+		opts.PresenceNow = time.Now
+	}
+	if opts.LostAfter == 0 {
+		opts.LostAfter = 30 * 24 * time.Hour
+	}
+	if opts.Audit == nil {
+		// Lab tích hợp dựng gRPC riêng bằng logger, ngoài khung chạy app.
+		opts.Audit = audit.New("agent-management", opts.Log, prometheus.NewRegistry())
+	}
+	// API Gateway là bên gọi nội bộ cho các RPC quản trị. Cho bắt tay mTLS
+	// nhưng các RPC của Agent chỉ nằm trong quyền của Agent Gateway.
+	policy := mtls.RPCPolicy{
+		amv1.AgentAdministrationService_EmergencyRevokeCertificate_FullMethodName: {mtls.APIGateway},
+		amv1.AgentAdministrationService_ListEnrollmentRequests_FullMethodName:     {mtls.APIGateway},
+		amv1.AgentAdministrationService_GetEnrollmentRequest_FullMethodName:       {mtls.APIGateway},
+		amv1.AgentAdministrationService_ApproveEnrollmentRequest_FullMethodName:   {mtls.APIGateway},
+		amv1.AgentAdministrationService_RejectEnrollmentRequest_FullMethodName:    {mtls.APIGateway},
+		amv1.AgentAdministrationService_ListMachines_FullMethodName:               {mtls.APIGateway},
+		amv1.AgentAdministrationService_GetMachine_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentAdministrationService_ListAgentGroups_FullMethodName:            {mtls.APIGateway},
+		amv1.AgentAdministrationService_CreateAgentGroup_FullMethodName:           {mtls.APIGateway},
+		amv1.AgentAdministrationService_ListEnrollmentTokens_FullMethodName:       {mtls.APIGateway},
+		amv1.AgentAdministrationService_CreateEnrollmentToken_FullMethodName:      {mtls.APIGateway},
+		amv1.AgentAdministrationService_RevokeEnrollmentToken_FullMethodName:      {mtls.APIGateway},
+		amv1.AgentManagementService_Enroll_FullMethodName:                         {mtls.AgentGateway},
+		amv1.AgentManagementService_ClassifyEnrollment_FullMethodName:             {mtls.AgentGateway},
+		amv1.AgentManagementService_OpenSession_FullMethodName:                    {mtls.AgentGateway},
+		amv1.AgentManagementService_CheckSessions_FullMethodName:                  {mtls.AgentGateway},
+		amv1.AgentManagementService_GetUninstallSecret_FullMethodName:             {mtls.AgentGateway},
+		amv1.AgentManagementService_ReportUninstallSecret_FullMethodName:          {mtls.AgentGateway},
+		amv1.AgentManagementService_ListRevokedCertificates_FullMethodName:        {mtls.AgentGateway},
+		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
+	}
+	srv := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.AgentGateway, mtls.APIGateway))),
+		grpc.UnaryInterceptor(policy.Unary()),   // Kiểm quyền trước khi RPC một lượt chạy.
+		grpc.StreamInterceptor(policy.Stream()), // Stream cũng cần mục được phép trong bảng quyền.
+	)
+	enrollment := &service{db: db, ca: ca, opts: opts}
+	amv1.RegisterAgentManagementServiceServer(srv, enrollment)
+	amv1.RegisterAgentAdministrationServiceServer(srv, &administrationService{
+		db: db, audit: opts.Audit, // Kiểm toán của Agent Management dùng chung giao dịch.
+		presenceNow:        opts.PresenceNow,        // Chụp một lần cho mỗi lần đọc trạng thái.
+		lostAfter:          opts.LostAfter,          // Ngưỡng mất liên lạc áp dụng cho cả bảng và chi tiết.
+		enrollment:         enrollment,              // Cùng Agent CA, hạn chứng chỉ và cấu hình bí mật với Enroll.
+		revocationEvidence: opts.RevocationEvidence, // Nhật ký hoặc bộ đếm chỉ dùng kết quả có cấu trúc.
+	})
 	// Health: server chỉ được tạo sau khi database và CA đã sẵn sàng, nên
 	// báo SERVING ngay. Khi dừng, GracefulStop đóng cổng và Gateway thấy lỗi kết nối.
 	hs := health.NewServer()
@@ -72,205 +141,399 @@ type service struct {
 	opts ServerOptions
 }
 
-// Enroll đăng ký agent mới theo "Trình tự Enroll" của 06.11, bước 4–5:
-// kiểm CSR trước giao dịch, rồi trong một giao dịch kiểm token, trừ lượt,
-// chọn agent_id, ký chứng chỉ và lưu agent cùng chứng chỉ.
-//
-// Tham số:
-//   - ctx: hạn chờ do Gateway đặt (5 giây); huỷ thì giao dịch rollback.
-//   - req: yêu cầu nguyên văn của agent và IP Gateway thấy.
-//
-// Trả EnrollResponse có agent_id, chứng chỉ, chuỗi CA. Lỗi (gRPC status kèm
-// ErrorInfo domain "enroll.edr", bảng "Mã lỗi và hành vi của agent"):
-//   - INVALID_ARGUMENT INVALID_CSR: CSR hỏng, chữ ký sai, khoá khác ECDSA P-384;
-//   - PERMISSION_DENIED TOKEN_INVALID: token sai khuôn dạng, không có, đã thu hồi;
-//   - PERMISSION_DENIED TOKEN_EXPIRED: token quá hạn;
-//   - FAILED_PRECONDITION TOKEN_EXHAUSTED: token hết lượt;
-//   - ALREADY_EXISTS INSTALL_ID_CONFLICT: install_id đã có agent chưa kết thúc
-//     (Phase 0 chưa trả lại kết quả cũ; việc 1.3);
-//   - INVALID_ARGUMENT không ErrorInfo: thiếu yêu cầu hoặc install_id không
-//     phải UUID (Gateway đã chặn trước; 06.11 việc mở 14);
-//   - INTERNAL: lỗi database, ký; Gateway đổi thành SERVER_UNAVAILABLE.
+// Enroll kiểm CSR và token trước khi mở giao dịch của 06.11 mục 3.
+// ctx có hạn chờ của Gateway, req mang dữ liệu nguyên văn cùng IP quan sát.
+// Trả kết quả đã lưu hoặc mới commit. CSR hỏng trả INVALID_CSR; ID hoặc
+// GUID sai trả INVALID_ARGUMENT. Lỗi gửi lại hoặc token giữ ErrorInfo.
+// Lỗi hạ tầng trả INTERNAL để Gateway báo SERVER_UNAVAILABLE cho Agent.
 func (s *service) Enroll(ctx context.Context, req *amv1.EnrollRequest) (*amv1.EnrollResponse, error) {
-	r := req.GetRequest()
-	if r == nil {
-		return nil, status.Error(codes.InvalidArgument, "thiếu yêu cầu Enroll của agent")
-	}
-	installID, err := uuid.Parse(r.GetInstallId())
+	in, err := checkEnrollment(req.GetRequest())
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "install_id không phải UUID")
+		return nil, err
 	}
-
-	// Bước 4, trước giao dịch: CSR hỏng không giữ khoá token và không làm
-	// mất lượt (06.11 việc mở 11).
-	pub, err := parseAgentCSR(r.GetCsrDer())
-	if err != nil {
-		return nil, enrollcontract.Error(codes.InvalidArgument, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_INVALID_CSR, err.Error())
+	var pendingID uuid.UUID
+	if id := req.GetPendingRequestId(); id != "" {
+		pendingID, err = uuid.Parse(id)
+		if err != nil || pendingID == uuid.Nil {
+			return nil, status.Error(codes.InvalidArgument, "ID hồ sơ đăng ký không hợp lệ")
+		}
 	}
-	pubDER, err := x509.MarshalPKIXPublicKey(pub)
-	if err != nil {
-		return nil, enrollcontract.Error(codes.InvalidArgument, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_INVALID_CSR, "khoá công khai không mã hoá được")
-	}
-	// SHA-256 của SubjectPublicKeyInfo, để việc 1.3 so khoá khi gọi lại cùng install_id.
-	pubHash := sha256.Sum256(pubDER)
-
-	tokenHash, ok := hashToken(r.GetToken())
-	if !ok {
-		return nil, enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_INVALID, "token không hợp lệ")
-	}
-
-	resp, agentID, err := s.enrollTx(ctx, checkedEnroll{
-		host:      r.GetHost(),
-		installID: installID,
-		pub:       pub,
-		pubHash:   pubHash[:],
-		tokenHash: tokenHash,
-	})
+	in.peerIP, _ = netip.ParseAddr(req.GetPeerIp()) // IP do Gateway đã xác thực qua mTLS quan sát.
+	resp, err := s.enrollTx(ctx, in, pendingID)
 	if err != nil {
 		// Lỗi đã có status (lỗi nghiệp vụ) thì trả nguyên; lỗi khác là lỗi hạ tầng.
 		if _, isStatus := status.FromError(err); isStatus {
 			return nil, err
 		}
-		s.opts.Log.ErrorContext(ctx, "Enroll lỗi", "err", err)
+		// Thông báo thô của PostgreSQL có thể mang giá trị cả hàng.
+		var pgErr *pgconn.PgError
+		sqlState := ""
+		if errors.As(err, &pgErr) {
+			sqlState = pgErr.SQLState()
+		}
+		s.opts.Log.ErrorContext(ctx, "Enroll lỗi", "sqlstate", sqlState)
 		return nil, status.Error(codes.Internal, "Agent Management không xử lý được Enroll")
 	}
 	// Không ghi token: lộ log thì lộ token (04.3 mục 9.2, quy tắc).
-	s.opts.Log.InfoContext(ctx, "agent đăng ký", "agent_id", agentID, "install_id", installID, "peer_ip", req.GetPeerIp())
+	s.opts.Log.InfoContext(ctx, "Enroll thành công", "agent_id", resp.GetAgentId(), "install_id", in.installID, "peer_ip", req.GetPeerIp())
 	return &amv1.EnrollResponse{Response: resp}, nil
 }
 
-// checkedEnroll là yêu cầu Enroll sau các bước kiểm trước giao dịch (06.11,
-// "Trình tự Enroll" bước 4): mọi trường đã đúng khuôn dạng, giao dịch chỉ
-// còn đối chiếu với database.
-type checkedEnroll struct {
-	// host: thông tin máy agent tự khai, ghi vào bảng agent để hiển thị.
-	host *enrollv1.HostInfo
-	// installID: install_id đã kiểm là UUID.
-	installID uuid.UUID
-	// pub: khoá công khai trong CSR, đã kiểm chữ ký và là ECDSA P-384.
-	pub *ecdsa.PublicKey
-	// pubHash: SHA-256 của SubjectPublicKeyInfo, để việc 1.3 so khoá khi gọi
-	// lại cùng install_id.
-	pubHash []byte
-	// tokenHash: SHA-256 của token, khoá tra enrollment_token.
-	tokenHash []byte
+// checkEnrollment xác minh req do Agent gửi trước khi đọc hoặc khoá hồ sơ.
+// Trả dữ kiện đã kiểm, hoặc lỗi install ID, CSR hay khuôn dạng token.
+func checkEnrollment(req *enrollv1.EnrollRequest) (checkedEnroll, error) {
+	if req == nil {
+		return checkedEnroll{}, status.Error(codes.InvalidArgument, "thiếu yêu cầu Enroll của agent")
+	}
+	installID, err := uuid.Parse(req.GetInstallId())
+	if err != nil || installID == uuid.Nil {
+		return checkedEnroll{}, status.Error(codes.InvalidArgument, "install_id phải là UUID khác rỗng")
+	}
+	pub, err := parseAgentCSR(req.GetCsrDer())
+	if err != nil {
+		return checkedEnroll{}, enrollcontract.Error(codes.InvalidArgument, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_INVALID_CSR, err.Error())
+	}
+	pubDER, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return checkedEnroll{}, enrollcontract.Error(codes.InvalidArgument, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_INVALID_CSR, "khoá công khai không mã hoá được")
+	}
+	pubHash := sha256.Sum256(pubDER) // Hai CSR ký hợp lệ bằng cùng khoá có cùng dấu khoá.
+	tokenHash, ok := hashToken(req.GetToken())
+	if !ok {
+		return checkedEnroll{}, invalidEnrollToken()
+	}
+	return checkedEnroll{
+		host:      req.GetHost(), // Thông tin Máy tự khai, chỉ dùng khi tạo hồ sơ hoặc cấp mới.
+		installID: installID,     // UUID chuẩn hoá để tra và khoá bản cài.
+		pub:       pub,           // Khoá đã kiểm chữ ký CSR, dùng khi cấp chứng chỉ mới.
+		pubDER:    pubDER,        // Khoá DER lưu để ký khi Administrator duyệt.
+		pubHash:   pubHash[:],    // Dấu khoá dùng khi tìm yêu cầu lặp.
+		tokenHash: tokenHash,     // Dấu token để tìm token ban đầu, không giữ token nguyên văn.
+	}, nil
 }
 
-// enrollTx là "Giao dịch đăng ký" của 06.11, phần làm ở Phase 0 (bước 3–6,
-// 9). Bước 1–2 (khoá và trả lại kết quả theo install_id), 7 (đánh dấu agent
-// cũ "đã thay thế") và 8 (kiểm toán) thuộc việc 1.3.
-//
-// Tham số:
-//   - ctx: hạn chờ của lời gọi.
-//   - in:  yêu cầu đã kiểm trước giao dịch.
-//
-// Trả EnrollResponse đã lưu và agent_id. Lỗi nghiệp vụ là gRPC status; lỗi
-// database, ký là lỗi thường để Enroll ghi log và che chi tiết.
-func (s *service) enrollTx(ctx context.Context, in checkedEnroll) (*enrollv1.EnrollResponse, uuid.UUID, error) {
-	// READ COMMITTED (mặc định của PostgreSQL) đủ, vì khoá dòng token bằng
-	// FOR UPDATE tuần tự hoá các lần dùng cùng token.
+// checkedEnroll là dữ kiện Enroll đã qua kiểm cú pháp và chữ ký CSR.
+type checkedEnroll struct {
+	host      *enrollv1.HostInfo // Thông tin Máy do Agent tự khai.
+	installID uuid.UUID          // ID ổn định do bản cài sinh trước lần gọi đầu.
+	pub       *ecdsa.PublicKey   // Khoá P-384 đã kiểm chữ ký trong CSR.
+	pubDER    []byte             // SubjectPublicKeyInfo đã xác minh, giữ trong hồ sơ chờ.
+	pubHash   []byte             // Dấu SHA-256 của SubjectPublicKeyInfo, so khi gửi lại.
+	tokenHash []byte             // Dấu SHA-256 của token, dùng để tra token gốc.
+	peerIP    netip.Addr         // IP Gateway quan sát; zero khi Gateway không có IP.
+}
+
+const (
+	machineVerified      = "verified"              // GUID đã xác định cho một Máy.
+	machineDuplicateGUID = "legacy_duplicate_guid" // Nhiều hồ sơ cũ khai cùng GUID.
+)
+
+// lockEnrollKey tuần tự hoá giao dịch theo key do server tạo, kể cả khi
+// hàng chưa tồn tại. Lỗi PostgreSQL hoặc hết hạn ctx khiến bên gọi rollback.
+// Dùng namespace tách install ID, GUID và Machine ID. Khoá tự nhả khi kết thúc tx.
+func lockEnrollKey(ctx context.Context, tx *sql.Tx, namespace, key string) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, namespace+":"+key)
+	return err
+}
+
+// lockMachine khoá Máy của giao dịch đăng ký hoặc thay thế bằng ID ổn định.
+// ctx giới hạn thời gian chờ, tx giữ khoá cho tới commit hoặc rollback.
+func lockMachine(ctx context.Context, tx *sql.Tx, machineID uuid.UUID) error {
+	return lockEnrollKey(ctx, tx, "machine-id", machineID.String())
+}
+
+// enrollTx giữ khoá install ID của in. Lượt đã phân loại chỉ đọc hồ sơ
+// pendingID. Lượt thường tìm kết quả cũ trước khi có thể cấp mới. Trả kết
+// quả sau commit, hoặc lỗi nghiệp vụ hay lỗi hạ tầng làm rollback.
+func (s *service) enrollTx(ctx context.Context, in checkedEnroll, pendingID uuid.UUID) (*enrollv1.EnrollResponse, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, uuid.Nil, fmt.Errorf("mở giao dịch: %w", err)
+		return nil, fmt.Errorf("mở giao dịch: %w", err)
 	}
-	// Mọi nhánh trả lỗi đều rollback: token không bị trừ lượt, khoá dòng được nhả.
 	defer func() { _ = tx.Rollback() }()
-
-	// Bước 3: khoá dòng token. Hai Enroll khác install_id cùng token chờ nhau
-	// ở đây, nên không cùng dùng được lượt cuối (04.3 mục 10.2). Hạn so bằng
-	// now() của PostgreSQL, cùng đồng hồ lúc tạo token.
-	var (
-		tokenID, groupID   uuid.UUID
-		maxUses, usedCount int
-		revoked, expired   bool
-	)
-	err = tx.QueryRowContext(ctx, `
-		SELECT token_id, group_id, max_uses, used_count,
-		       revoked_at IS NOT NULL, expires_at <= now()
-		FROM enrollment_token WHERE token_hash = $1
-		FOR UPDATE`, in.tokenHash).Scan(&tokenID, &groupID, &maxUses, &usedCount, &revoked, &expired)
-	switch {
-	case errors.Is(err, sql.ErrNoRows) || (err == nil && revoked):
-		return nil, uuid.Nil, enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_INVALID, "token không hợp lệ")
-	case err != nil:
-		return nil, uuid.Nil, fmt.Errorf("đọc token: %w", err)
-	case expired:
-		return nil, uuid.Nil, enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_EXPIRED, "token đã quá hạn")
-	case usedCount >= maxUses:
-		return nil, uuid.Nil, enrollcontract.Error(codes.FailedPrecondition, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_EXHAUSTED, "token đã dùng hết lượt")
+	if err := lockEnrollKey(ctx, tx, "install-id", in.installID.String()); err != nil {
+		return nil, fmt.Errorf("khoá install_id: %w", err)
 	}
-
-	// Bước 4: trừ lượt. CHECK (used_count <= max_uses) của bảng chặn thêm
-	// một lớp nếu code trên sai.
-	if _, err := tx.ExecContext(ctx, `UPDATE enrollment_token SET used_count = used_count + 1 WHERE token_id = $1`, tokenID); err != nil {
-		return nil, uuid.Nil, fmt.Errorf("trừ lượt token: %w", err)
+	var response *enrollv1.EnrollResponse
+	if pendingID == uuid.Nil {
+		response, err = retryEnrolledAgent(ctx, tx, in)
 	}
+	if err == nil && response == nil {
+		response, err = s.retryPendingEnrollment(ctx, tx, in, pendingID)
+	}
+	if pendingID == uuid.Nil && err == nil && response == nil {
+		response, err = s.enrollNewAgent(ctx, tx, in)
+	}
+	var outcome *committedEnrollOutcome
+	if err != nil && !errors.As(err, &outcome) {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit Enroll: %w", err)
+	}
+	if outcome != nil {
+		return nil, outcome.error
+	}
+	return response, nil
+}
 
-	// Bước 5: chọn agent_id và ký chứng chỉ, trong tiến trình (khoá CA không
-	// rời Agent Management).
-	agentID, err := uuid.NewRandom()
+// retryEnrolledAgent đọc bản cài theo install ID đã khoá trong tx. Trả nil,
+// nil nếu chưa từng cấp, hoặc phản hồi đã lưu khi khoá, token gốc và chứng
+// chỉ còn dùng được. Bản cài đã cấp lỗi luôn trả lỗi, tránh rơi vào cấp mới.
+func retryEnrolledAgent(ctx context.Context, tx *sql.Tx, in checkedEnroll) (*enrollv1.EnrollResponse, error) {
+	var agentID, machineID uuid.UUID
+	err := tx.QueryRowContext(ctx, `
+		SELECT agent_id, machine_id FROM agent WHERE install_id = $1
+		ORDER BY (lifecycle IN ('active','lost')) DESC, enrolled_at DESC, agent_id LIMIT 1`, in.installID).
+		Scan(&agentID, &machineID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil, uuid.Nil, fmt.Errorf("sinh agent_id: %w", err)
+		return nil, fmt.Errorf("tìm bản cài đã cấp: %w", err)
 	}
+	if err := lockMachine(ctx, tx, machineID); err != nil {
+		return nil, fmt.Errorf("khoá Máy khi gửi lại: %w", err)
+	}
+	return readEnrolledAgent(ctx, tx, in, agentID, machineID)
+}
+
+// readEnrolledAgent đọc đúng agentID thuộc machineID đang khoá. Đối chiếu
+// in rồi trả kết quả đã cấp nếu bản cài và chứng chỉ còn hiệu lực.
+// Lỗi nghiệp vụ mang status, lỗi đọc hoặc giải mã làm rollback giao dịch.
+func readEnrolledAgent(ctx context.Context, tx *sql.Tx, in checkedEnroll, agentID, machineID uuid.UUID) (*enrollv1.EnrollResponse, error) {
+	// Đọc sau khi có khoá Máy để thấy quyết định thay thế vừa commit.
+	var publicKeyHash, originalTokenHash, existing []byte
+	var current bool
+	err := tx.QueryRowContext(ctx, `
+		SELECT a.public_key_sha256, t.token_hash, a.enroll_response, a.lifecycle IN ('active','lost')
+		FROM agent a JOIN enrollment_token t ON a.enrolled_with_token_id = t.token_id
+		WHERE a.agent_id = $1 AND a.install_id = $2 AND a.machine_id = $3`,
+		agentID, in.installID, machineID).Scan(&publicKeyHash, &originalTokenHash, &existing, &current)
+	if err != nil {
+		return nil, fmt.Errorf("đọc kết quả Enroll: %w", err)
+	}
+	if subtle.ConstantTimeCompare(publicKeyHash, in.pubHash) != 1 {
+		return nil, enrollcontract.Error(codes.AlreadyExists, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT, "install_id đã đăng ký với khoá khác")
+	}
+	if subtle.ConstantTimeCompare(originalTokenHash, in.tokenHash) != 1 {
+		return nil, invalidEnrollToken()
+	}
+	if !current {
+		return nil, enrollcontract.Error(codes.FailedPrecondition, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_ENROLLMENT_AGENT_TERMINATED, "bản cài đã kết thúc vòng đời")
+	}
+	response := &enrollv1.EnrollResponse{}
+	if err := proto.Unmarshal(existing, response); err != nil {
+		return nil, fmt.Errorf("đọc protobuf EnrollResponse: %w", err)
+	}
+	certificate, err := x509.ParseCertificate(response.GetCertificateDer())
+	if err != nil {
+		return nil, fmt.Errorf("đọc chứng chỉ đã cấp: %w", err)
+	}
+	// Tra đúng chứng chỉ trong kết quả đã lưu. Khoá chia sẻ tuần tự hoá với
+	// thu hồi; không dựa vào chứng chỉ hiện hành khác nếu sau này có gia hạn.
+	var revoked bool
+	var notBefore, notAfter time.Time
+	err = tx.QueryRowContext(ctx, `
+		SELECT revoked_at IS NOT NULL, not_before, not_after FROM agent_certificate
+		WHERE agent_id = $1 AND serial_hex = $2 FOR SHARE`,
+		agentID, agentmanagementcontract.SerialHex(certificate.SerialNumber)).Scan(&revoked, &notBefore, &notAfter)
+	if err != nil {
+		return nil, fmt.Errorf("đọc hiệu lực chứng chỉ đã cấp: %w", err)
+	}
+	if revoked {
+		return nil, enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_CERT_REVOKED, "chứng chỉ đã bị thu hồi")
+	}
+	var now time.Time
+	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return nil, fmt.Errorf("đọc giờ kiểm hiệu lực chứng chỉ: %w", err)
+	}
+	if now.Before(notBefore) || !now.Before(notAfter) {
+		return nil, enrollcontract.Error(codes.FailedPrecondition, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_ENROLLMENT_CERT_EXPIRED, "chứng chỉ đã cấp không còn hiệu lực")
+	}
+	// Cả kết quả cũ đều đi qua biên ADR 0006 trước khi rời Agent Management.
+	response.UninstallSecret = nil
+	return response, nil
+}
+
+// enrollToken mang nhóm và ID token đã khoá trong giao dịch, chỉ dùng khi
+// kiểm và trừ lượt cho agent mới. now là giờ database sau khi lấy khoá.
+type enrollToken struct {
+	id    uuid.UUID
+	group uuid.UUID
+	now   time.Time
+}
+
+// invalidEnrollToken giữ thông báo giống nhau cho token không tìm thấy,
+// đã bị thu hồi và token gửi lại không khớp token ban đầu.
+func invalidEnrollToken() error {
+	return enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_INVALID, "token không hợp lệ")
+}
+
+// lockEnrollmentToken tìm dòng token theo dấu tokenHash sau khi cầm khoá
+// install ID và Máy. Khi tìm thấy dòng, trả cả nhóm và giờ DB dù token mất
+// hiệu lực, để duyệt có thể xử lý hạn hồ sơ trước. CHECK trong DB
+// cùng khoá dòng giữ số lượt nhất quán khi nhiều bản cài tranh lượt cuối.
+func lockEnrollmentToken(ctx context.Context, tx *sql.Tx, tokenHash []byte) (enrollToken, error) {
+	var token enrollToken
+	var maxUses, usedCount int
+	var revoked bool
+	var expiresAt time.Time
+	err := tx.QueryRowContext(ctx, `
+		SELECT token_id, group_id, max_uses, used_count, revoked_at IS NOT NULL, expires_at
+		FROM enrollment_token WHERE token_hash = $1 FOR UPDATE`, tokenHash).
+		Scan(&token.id, &token.group, &maxUses, &usedCount, &revoked, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return enrollToken{}, invalidEnrollToken()
+	}
+	if err != nil {
+		return enrollToken{}, fmt.Errorf("đọc token: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&token.now); err != nil {
+		return enrollToken{}, fmt.Errorf("đọc giờ kiểm token: %w", err)
+	}
+	if revoked {
+		return token, invalidEnrollToken()
+	}
+	if !token.now.Before(expiresAt) {
+		return token, enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_EXPIRED, "token đã quá hạn")
+	}
+	if usedCount >= maxUses {
+		return token, enrollcontract.Error(codes.FailedPrecondition, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_EXHAUSTED, "token đã dùng hết lượt")
+	}
+	return token, nil
+}
+
+// enrollNewAgent tìm Máy theo GUID do Agent khai sau khi đã loại gửi lại.
+// Trả kết quả cấp trong tx của Enroll, hoặc lỗi đầu vào, token, Máy hay hạ tầng.
+func (s *service) enrollNewAgent(ctx context.Context, tx *sql.Tx, in checkedEnroll) (*enrollv1.EnrollResponse, error) {
+	guid := strings.ToLower(strings.TrimSpace(in.host.GetMachineGuid()))
+	// Chỉ kiểm thông tin tự khai khi nhận bản cài mới. Lần hỏi lại tra đúng
+	// hồ sơ cũ dù Agent đã đổi hostname. PostgreSQL text không nhận byte NUL.
+	for _, value := range []string{guid, in.host.GetHostname(), in.host.GetOsVersion(), in.host.GetAgentVersion()} {
+		if len(value) > 4<<10 || strings.IndexByte(value, 0) >= 0 {
+			return nil, status.Error(codes.InvalidArgument, "thông tin Máy không hợp lệ")
+		}
+	}
+	if guid == "" {
+		return nil, enrollcontract.Error(codes.InvalidArgument, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_MACHINE_GUID_REQUIRED, "đăng ký mới cần GUID của Máy")
+	}
+	if err := lockEnrollKey(ctx, tx, "machine-guid", guid); err != nil {
+		return nil, fmt.Errorf("khoá GUID: %w", err)
+	}
+	var machineID uuid.UUID
+	var identityStatus string
+	err := tx.QueryRowContext(ctx, `
+		SELECT machine_id, identity_status FROM machine WHERE guid_key = $1
+		ORDER BY (identity_status = 'legacy_duplicate_guid') DESC, machine_id LIMIT 1`, guid).
+		Scan(&machineID, &identityStatus)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("tìm Máy theo GUID: %w", err)
+	}
+	if machineID != uuid.Nil {
+		if err := lockMachine(ctx, tx, machineID); err != nil {
+			return nil, fmt.Errorf("khoá Máy khi đăng ký: %w", err)
+		}
+	}
+	token, err := lockEnrollmentToken(ctx, tx, in.tokenHash)
+	if err != nil {
+		return nil, err
+	}
+	if identityStatus == machineDuplicateGUID {
+		return nil, enrollcontract.Error(codes.FailedPrecondition, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_MACHINE_IDENTITY_REVIEW_REQUIRED, "GUID của Máy cần được xác minh")
+	}
+	if machineID == uuid.Nil {
+		machineID = uuid.New()
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO machine (machine_id, guid_key, identity_status) VALUES ($1, $2, $3)`,
+			machineID, guid, machineVerified); err != nil {
+			return nil, fmt.Errorf("ghi Máy mới: %w", err)
+		}
+	} else {
+		var targetID, targetGroup uuid.UUID
+		err := tx.QueryRowContext(ctx, `
+			SELECT agent_id, group_id FROM agent WHERE machine_id = $1 AND lifecycle IN ('active','lost')`, machineID).
+			Scan(&targetID, &targetGroup)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("tìm Agent hiện hành: %w", err)
+		}
+		if err == nil {
+			return nil, s.createPendingEnrollment(ctx, tx, in, token, machineID, targetID, targetGroup)
+		}
+	}
+	agentID := uuid.New()
+	if _, err := tx.ExecContext(ctx, `UPDATE enrollment_token SET used_count = used_count + 1 WHERE token_id = $1`, token.id); err != nil {
+		return nil, fmt.Errorf("trừ lượt token: %w", err)
+	}
+	response, err := s.issueAgent(ctx, tx, in, token, machineID, agentID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.opts.Audit.Write(ctx, tx, audit.Event{
+		OccurredAt: token.now,        // Giờ quyết định lấy từ PostgreSQL.
+		EventType:  "agent",          // Kiểm toán nghiệp vụ cấp danh tính Agent.
+		ActorType:  "anonymous",      // Enroll chưa dùng chứng chỉ mTLS Agent.
+		ActorIP:    in.peerIP,        // IP do Gateway quan sát.
+		Action:     "agent.enroll",   // Hành động cấp mới, chỉ ghi một lần.
+		ObjectType: "agent",          // Đối tượng vừa được cấp danh tính.
+		ObjectID:   agentID.String(), // ID server vừa cấp, không dùng dữ liệu tự khai.
+		Outcome:    "success",        // Có hiệu lực khi giao dịch commit.
+		RequestID:  uuid.New(),       // ID riêng do server cấp cho lần gọi này.
+	}); err != nil {
+		return nil, err
+	}
+	if err := enqueueAgentAlert(ctx, tx, "agent.enrolled", machineID, agentID, token.now); err != nil {
+		return nil, fmt.Errorf("lưu cảnh báo Enroll: %w", err)
+	}
+	return response, nil
+}
+
+// issueAgent ký và ghi kết quả cho agentID trên machineID bằng token đã khoá.
+// in là dữ kiện Agent đã kiểm. Bên gọi chịu trách nhiệm trừ lượt, ghi kiểm
+// toán và outbox, rồi commit. Lỗi ký, mã hoá hay PostgreSQL buộc rollback.
+func (s *service) issueAgent(ctx context.Context, tx *sql.Tx, in checkedEnroll, token enrollToken, machineID, agentID uuid.UUID) (*enrollv1.EnrollResponse, error) {
 	serial, err := newSerial()
 	if err != nil {
-		return nil, uuid.Nil, err
+		return nil, err
 	}
-	// Làm tròn xuống giây: X.509 chỉ ghi thời gian tới giây, nên hiệu lực
-	// lưu vào agent_certificate phải cùng độ chính xác mới khớp chứng chỉ
-	// (console và bước tìm chứng chỉ sắp hết hạn đọc từ bảng).
-	now := time.Now().Truncate(time.Second)
+	// X.509 chỉ ghi thời gian tới giây; PostgreSQL phải khớp chứng chỉ đã cấp.
+	now := token.now.Truncate(time.Second)
 	certDER, err := s.ca.signAgentCert(in.pub, agentID.String(), serial, now, s.opts.AgentCertTTL)
 	if err != nil {
-		return nil, uuid.Nil, err
+		return nil, err
 	}
-	resp := &enrollv1.EnrollResponse{
-		AgentId:        agentID.String(),
-		CertificateDer: certDER,
-		// Chuỗi CA: Phase 0 chỉ có CA gốc, không có CA trung gian.
-		CaChainDer: [][]byte{s.ca.cert.Raw},
-		// uninstall_secret, gateway_addresses: rỗng ở Phase 0 (06.11, "Phạm vi
-		// Phase 0 và việc 1.3").
-	}
-	// Deterministic: cùng message luôn ra cùng byte, để việc 1.3 trả lại
-	// "giống hệt từng byte" (06.11, ca kiểm thử gọi lại cùng install_id).
-	stored, err := proto.MarshalOptions{Deterministic: true}.Marshal(resp)
+	secret, keyVersion, err := s.opts.UninstallSecrets.issue(agentID)
 	if err != nil {
-		return nil, uuid.Nil, fmt.Errorf("tuần tự hoá EnrollResponse: %w", err)
+		return nil, err
 	}
-
-	// Bước 6: ghi agent và chứng chỉ.
+	response := &enrollv1.EnrollResponse{
+		AgentId:        agentID.String(),        // Danh tính mới đã ghi trong chứng chỉ.
+		CertificateDer: certDER,                 // Agent dùng để mở mTLS sau đăng ký.
+		CaChainDer:     [][]byte{s.ca.cert.Raw}, // Agent CA gốc, chưa có CA trung gian.
+	}
+	// Giữ kết quả protobuf theo đúng thứ tự trường. Không gửi bí mật trong Enroll.
+	stored, err := proto.MarshalOptions{Deterministic: true}.Marshal(response)
+	if err != nil {
+		return nil, fmt.Errorf("tuần tự hoá EnrollResponse: %w", err)
+	}
 	host := in.host
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO agent (agent_id, install_id, public_key_sha256, group_id, enrolled_with_token_id,
-		                   machine_guid, hostname, os_version, agent_version, enroll_response)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		agentID, in.installID, in.pubHash, groupID, tokenID,
-		host.GetMachineGuid(), host.GetHostname(), host.GetOsVersion(), host.GetAgentVersion(), stored)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "agent_install_id_live" {
-		// 23505 = unique_violation. install_id đã có agent chưa kết thúc: Phase
-		// 0 chưa trả lại kết quả cũ (06.11, "Phạm vi Phase 0 và việc 1.3").
-		return nil, uuid.Nil, enrollcontract.Error(codes.AlreadyExists, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT, "install_id đã đăng ký")
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO agent (agent_id, machine_id, install_id, public_key_sha256, group_id, enrolled_with_token_id,
+		                   machine_guid, hostname, os_version, agent_version, enroll_response,
+		                   uninstall_secret_enc, uninstall_secret_key_version, enrolled_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+		agentID, machineID, in.installID, in.pubHash, token.group, token.id,
+		host.GetMachineGuid(), host.GetHostname(), host.GetOsVersion(), host.GetAgentVersion(), stored, secret, keyVersion, token.now); err != nil {
+		return nil, fmt.Errorf("ghi Agent: %w", err)
 	}
-	if err != nil {
-		return nil, uuid.Nil, fmt.Errorf("ghi agent: %w", err)
-	}
-	// serial_hex: dạng của hợp đồng (SerialHex), Gateway tính lại đúng dạng
-	// này từ chứng chỉ để tra danh sách thu hồi.
-	_, err = tx.ExecContext(ctx, `
+	// Gateway tính lại serial_hex cùng định dạng để tra chứng chỉ bị thu hồi.
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO agent_certificate (serial_hex, agent_id, not_before, not_after)
 		VALUES ($1, $2, $3, $4)`,
-		agentmanagementcontract.SerialHex(serial), agentID, now.Add(-backdate), now.Add(s.opts.AgentCertTTL))
-	if err != nil {
-		return nil, uuid.Nil, fmt.Errorf("ghi chứng chỉ: %w", err)
+		agentmanagementcontract.SerialHex(serial), agentID, now.Add(-backdate), now.Add(s.opts.AgentCertTTL)); err != nil {
+		return nil, fmt.Errorf("ghi chứng chỉ: %w", err)
 	}
-
-	// Bước 9.
-	if err := tx.Commit(); err != nil {
-		return nil, uuid.Nil, fmt.Errorf("commit đăng ký: %w", err)
-	}
-	return resp, agentID, nil
+	return response, nil
 }
 
 // parseAgentCSR đọc CSR agent gửi và kiểm theo 06.11: chữ ký đúng (chứng

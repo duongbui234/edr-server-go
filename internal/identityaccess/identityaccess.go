@@ -1,0 +1,151 @@
+// Package identityaccess sở hữu tài khoản, phiên người dùng và cấu hình bảo mật Web Console.
+package identityaccess
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"time"
+
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/health"
+	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
+
+	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/config"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
+	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+)
+
+// Name là tên service trong log, trace, Compose và SAN nội bộ.
+const Name = mtls.IdentityAccess
+
+// Config chứa biến môi trường khung chạy đọc trước khi mở cổng.
+type Config struct {
+	config.Base
+	// DatabaseURL kết nối database edr_identity_access bằng role runtime.
+	DatabaseURL string `env:"EDR_IDENTITY_ACCESS_DATABASE_URL,required"`
+	// GRPCAddr là cổng mTLS nội bộ mà API Gateway được phép gọi.
+	GRPCAddr string `env:"EDR_IDENTITY_ACCESS_GRPC_ADDR" envDefault:":8080"`
+	// InternalCAFile chứa CA dùng để kiểm chứng chỉ client API Gateway.
+	InternalCAFile string `env:"EDR_IDENTITY_ACCESS_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
+	// InternalCertFile chứa chứng chỉ Identity & Access do Internal CA cấp.
+	InternalCertFile string `env:"EDR_IDENTITY_ACCESS_INTERNAL_CERT_FILE" envDefault:"/etc/edr/internal-tls/tls.crt"`
+	// InternalKeyFile chứa khoá riêng tương ứng, mount chỉ đọc ở runtime.
+	InternalKeyFile string `env:"EDR_IDENTITY_ACCESS_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
+	// ConsoleOrigin là origin HTTPS của Web Console mà IAM tin cậy.
+	ConsoleOrigin string `env:"EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN" envDefault:"https://127.0.0.1"`
+	// KafkaBrokers là danh sách host:port của Redpanda, phân tách bởi dấu phẩy,
+	// nơi worker outbox gửi cảnh báo khoá tài khoản lên topic alert (ADR 0005).
+	KafkaBrokers []string `env:"EDR_IDENTITY_ACCESS_KAFKA_BROKERS,required" envSeparator:","`
+}
+
+// Run mở DB, xác thực danh tính nội bộ, ghi mốc bật kiểm toán rồi mới báo
+// sẵn sàng. ctx do app huỷ khi dừng, rt cấp log/health/metric và cfg đã đọc
+// từ môi trường. Trả lỗi nếu DB, mTLS, listener, gRPC hoặc mốc kiểm toán lỗi.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+
+	id, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
+	if err != nil {
+		return err
+	}
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
+	if err != nil {
+		return fmt.Errorf("mở cổng gRPC nội bộ: %w", err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	recorder := audit.New(Name, rt.Log, rt.Metrics)
+	if err := recorder.Record(ctx, db, auditLifecycle("audit.enable")); err != nil {
+		return err
+	}
+	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
+	producer, err := newAlertProducer(cfg.KafkaBrokers)
+	if err != nil {
+		return fmt.Errorf("cấu hình gửi cảnh báo: %w", err)
+	}
+	defer producer.Close()
+	// Worker gửi bù chạy tới khi ctx bị huỷ; dòng chưa gửi nằm lại trong DB.
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		runAlertPublisher(workerCtx, db, producer, rt.Log)
+	}()
+	defer func() {
+		stopWorker()
+		<-workerDone
+	}()
+
+	// Chỉ API Gateway được gọi mọi RPC của IdentityAccessService và health.
+	policy := mtls.RPCPolicy{healthv1.Health_Check_FullMethodName: {mtls.APIGateway}}
+	for _, method := range iam.IdentityAccessService_ServiceDesc.Methods {
+		policy["/"+iam.IdentityAccessService_ServiceDesc.ServiceName+"/"+method.MethodName] = []string{mtls.APIGateway}
+	}
+	srv := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(id.ServerTLS(mtls.APIGateway))),
+		grpc.UnaryInterceptor(policy.Unary()),
+		grpc.StreamInterceptor(policy.Stream()),
+	)
+	defer srv.Stop()
+	probes := health.NewServer()
+	healthv1.RegisterHealthServer(srv, probes)
+	iam.RegisterIdentityAccessServiceServer(srv, NewAuthServer(NewStore(db, recorder), cfg.ConsoleOrigin))
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+	rt.Health.Add("postgres", db.PingContext)
+	rt.Health.MarkReady()
+	rt.Log.Info("Identity & Access sẵn sàng", "grpc_addr", ln.Addr().String())
+
+	select {
+	case err := <-serveErr:
+		return fmt.Errorf("gRPC nội bộ dừng bất thường: %w", err)
+	case <-ctx.Done():
+	}
+	probes.Shutdown()
+	drained := make(chan struct{})
+	go func() {
+		srv.GracefulStop()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+	case <-time.After(cfg.DrainTimeout()):
+		srv.Stop()
+	}
+
+	// Chừa phần còn lại của hạn dừng để ghi mốc tắt sau khi hết RPC đang chạy.
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout-cfg.DrainTimeout())
+	defer cancel()
+	auditErr := recorder.Record(stopCtx, db, auditLifecycle("audit.disable"))
+	if err := <-serveErr; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+		return errors.Join(fmt.Errorf("dừng gRPC nội bộ: %w", err), auditErr)
+	}
+	return auditErr
+}
+
+// auditLifecycle tạo bằng chứng hệ thống với action bật hoặc tắt kiểm toán.
+func auditLifecycle(action string) audit.Event {
+	return audit.Event{
+		EventType:  "audit_lifecycle",
+		ActorType:  "system",
+		ActorID:    Name, // Danh tính của tiến trình đang bật/tắt hệ thống kiểm toán.
+		Action:     action,
+		ObjectType: "audit",
+		ObjectID:   Name, // Chỉ hệ thống kiểm toán thuộc Identity & Access.
+		Outcome:    "success",
+		RequestID:  uuid.New(),
+	}
+}

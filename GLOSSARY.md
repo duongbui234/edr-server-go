@@ -5,10 +5,46 @@ EDR Server quản lý các bản cài EDR Agent, phân tích dữ liệu từ m�
 ## Thuật ngữ
 
 **Máy**
-Thiết bị được EDR Server bảo vệ. Đây là cách gọi trên console, nơi người vận hành xem tình trạng và lịch sử của thiết bị.
+Thiết bị được EDR Server bảo vệ. Một **Máy** có thể có nhiều bản cài **Agent** kế tiếp nhau trong lịch sử.
 
 **Agent**
-Một bản cài EDR Agent trên **máy**, có định danh riêng sau khi đăng ký. Máy có thể gắn với nhiều định danh agent qua các lần cài lại.
+Một bản cài EDR Agent trên **Máy**, có định danh riêng sau khi đăng ký. Khi cài lại trên cùng **Máy**, bản cài mới có định danh mới.
+
+**Phiên Agent**
+Khoảng thời gian một **Agent** duy trì kết nối đã xác thực với EDR Server. Cùng một **Agent** có thể mở nhiều phiên kế tiếp nhau.
+
+**Phiên người dùng**
+Khoảng thời gian EDR Server công nhận lần đăng nhập của người dùng Web Console. Phiên này độc lập với **phiên Agent** trên các **Máy** mà người dùng quản lý.
+
+**Token đăng ký**
+Bí mật cho phép đăng ký **Agent** vào một nhóm **Máy** xác định, trong thời hạn và số lượt được cấp.
+
+**Xung đột đăng ký**
+Tình huống một bản cài mới khai thông tin nhận dạng trùng với **Máy** đã có và cần xác minh trước khi thay thế **Agent** cũ.
+
+**Yêu cầu đăng ký chờ duyệt**
+Đề nghị thay thế một **Agent hiện hành** cụ thể, đang chờ Administrator xử lý vì có **xung đột đăng ký**. Trong thời gian chờ, bản cài mới chưa được cấp danh tính và chưa chiếm lượt của **token đăng ký**.
+
+**Yêu cầu đăng ký lỗi thời**
+Yêu cầu thay thế một **Agent** đã thôi là **Agent hiện hành** của **Máy**. Administrator không thể dùng yêu cầu này để thay thế bản cài kế tiếp.
+
+**Agent hiện hành**
+Bản cài **Agent** đang được quản lý trên **Máy**, kể cả khi đang offline hoặc mất liên lạc lâu. Bản cài đã bị thay thế, đã gỡ hoặc đã huỷ đăng ký chỉ còn trong lịch sử.
+
+**Tình trạng kết nối**
+Cho biết **Agent** đang chờ phiên đầu tiên, đang kết nối (online) hay đã mất kết nối (offline).
+
+**Trạng thái vòng đời Agent**
+Cho biết bản cài **Agent** đang hoạt động, mất liên lạc lâu, đã huỷ đăng ký, đã gỡ hay đã bị thay thế. Một **Agent** đang hoạt động có thể tạm thời offline.
+
+**Mã gỡ**
+Mã có thời hạn mà người quản trị tại **Máy** nhập để được phép gỡ một bản cài **Agent** cụ thể.
+
+**Bí mật mã gỡ**
+Bí mật riêng của từng **Agent** mà EDR Server dùng để tạo **mã gỡ** và **Agent** dùng để kiểm tra mã đó.
+
+**Thu hồi chứng chỉ khẩn cấp**
+Thao tác của Administrator nhằm vô hiệu hoá ngay chứng chỉ của một **Agent** khi có nguy cơ lộ khoá riêng. Người thực hiện phải nêu lý do và để lại bằng chứng cho kiểm toán.
 
 **Telemetry**
 Dữ liệu quan sát mà **agent** thu từ **máy**, như hoạt động tiến trình, tệp và kết nối mạng.

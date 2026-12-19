@@ -6,6 +6,17 @@
 #     --build-arg SERVICE=edr-agent-management -t edr-agent-management .
 # Build context là gốc repo. Thêm service mới: thêm một target ở cuối tệp.
 
+# ---- Tầng build Web Console: Node chỉ dùng lúc build, không đi vào image cuối. ----
+# Ghim tag và digest như tầng Go. Bản build là tệp tĩnh mà API Gateway phục vụ;
+# mọi tài nguyên nằm trong dist/ nên console chạy được trong mạng cách ly.
+FROM node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c AS console
+WORKDIR /web
+# Cài đúng phiên bản trong package-lock.json; tầng này được cache khi lock không đổi.
+COPY web/console/package.json web/console/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY web/console ./
+RUN npm run build
+
 # ---- Tầng build: có trình biên dịch Go, không đi vào image cuối. ----
 # Ghim đúng bản Go của dòng "toolchain" trong go.mod và tools/go.mod: lệch thì
 # go tự tải thêm một toolchain trong lúc build, chậm và cần mạng. Thêm digest
@@ -39,12 +50,20 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # tên của Compose khi mount lần đầu nhận cả quyền của thư mục trong image;
 # thiếu bước này thì volume thuộc root và service không ghi được.
 #   /var/lib/edr/ca         khoá CA (0700: chỉ Agent Management đọc)
+#   /var/lib/edr/uninstall-key  khoá AES-256 cho bí mật mã gỡ của Agent
 #   /etc/edr/ca-public      chứng chỉ CA công khai, phát cho Gateway và agent
 #   /etc/edr/gateway-tls    chứng chỉ và khoá server của Gateway
+#   /var/lib/edr/internal-ca  khoá Internal CA, chỉ bước cấp mount
+#   /etc/edr/internal/*    volume chứng chỉ riêng cho từng dịch vụ
 #   /var/lib/edr-agent-sim  trạng thái SQLite của agent giả lập
-RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca && \
+#   /etc/edr/console-tls    chứng chỉ và khoá HTTPS của Web Console
+RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca /out/fs/var/lib/edr/uninstall-key && \
     install -d -m 0755 -o 65532 -g 65532 /out/fs/etc/edr/ca-public /out/fs/etc/edr/gateway-tls && \
-    install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr-agent-sim
+    install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/internal-ca \
+      /out/fs/etc/edr/internal/agent-management /out/fs/etc/edr/internal/agent-gateway \
+      /out/fs/etc/edr/internal/identity-access /out/fs/etc/edr/internal/api-gateway && \
+    install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr-agent-sim && \
+    install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls
 
 # ---- Tầng chạy chung: distroless static, không shell, không trình quản lý gói. ----
 # Ít thành phần thì ít lỗ hổng phải vá; không có shell thì kẻ tấn công chiếm
@@ -82,6 +101,24 @@ EXPOSE 8443
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/app/edr-agent-gateway", "healthcheck"]
 ENTRYPOINT ["/app/edr-agent-gateway"]
+
+FROM runtime AS edr-identity-access
+# Cổng gRPC mTLS nội bộ (EDR_IDENTITY_ACCESS_GRPC_ADDR).
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/app/edr-identity-access", "healthcheck"]
+ENTRYPOINT ["/app/edr-identity-access"]
+
+FROM runtime AS edr-api-gateway
+# Bản build Web Console, chỉ đọc; API Gateway phục vụ cùng origin với /api/v1.
+COPY --from=console /web/dist /srv/edr/console
+# Thư mục chứng chỉ HTTPS mà lệnh "tls init" ghi khi dựng lab.
+COPY --from=build --chown=nonroot:nonroot /out/fs/etc/edr/console-tls /etc/edr/console-tls
+# Cổng HTTPS (EDR_API_GATEWAY_LISTEN_ADDR); Compose công bố ra máy chủ ở 443.
+EXPOSE 8443
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/app/edr-api-gateway", "healthcheck"]
+ENTRYPOINT ["/app/edr-api-gateway"]
 
 # Agent giả lập: công cụ test, không phải service, nên không có HEALTHCHECK.
 FROM runtime AS edr-agent-sim

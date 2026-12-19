@@ -19,6 +19,9 @@ managed:
     - file_option: go_package
       path: edr/internal/agentmanagement/v1
       value: github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1
+    - file_option: go_package
+      path: edr/internal/identityaccess/v1
+      value: github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1
 
 plugins:
   # Plugin chạy tại máy qua "go tool", phiên bản ghim trong tools/go.mod.

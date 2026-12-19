@@ -9,6 +9,10 @@ package uplinkcontract
 // đóng phiên (PROTOCOL_ERROR) khi Hello mang độ dài khác.
 const QueueEpochBytes = 16
 
+// UninstallSecretBytes là độ dài bí mật mã gỡ do Agent Management sinh cho
+// mỗi Agent. Agent kiểm độ dài trước khi lưu và xác nhận đã nhận.
+const UninstallSecretBytes = 32
+
 // TelemetryPayloadV1 là payload_version của lô TelemetryBatchV1 trên luồng
 // STREAM_TELEMETRY, kiểu lô duy nhất của hợp đồng lab. Kiểu lô mới lấy số
 // mới; Gateway trả UNSUPPORTED_VERSION cho số nó chưa biết.

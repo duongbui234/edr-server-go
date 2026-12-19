@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="549" viewBox="0 0 960 549" role="img" aria-labelledby="p1-dang-ky-title" aria-describedby="p1-dang-ky-desc">
+<title id="p1-dang-ky-title">Đăng ký và gửi lại an toàn</title>
+<desc id="p1-dang-ky-desc">Agent lưu khoá, Install ID và GUID. Enroll qua TLS chuyển đến Agent Management, nơi commit cấp phát, trừ lượt, kiểm toán và outbox trước khi trả chứng chỉ.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:17px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:24px} .head {fill:var(--white);font-weight:700}
+  .sub {font-size:15px} .summary {font-size:16px;font-weight:700}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:14px;font-weight:700}
+  .sub, text:not([class]) {paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p1-dang-ky-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="960" height="549" rx="14"/>
+<text x="480" y="38" class="heading">Đăng ký và gửi lại an toàn</text>
+<rect x="31" y="59" width="204" height="39" rx="8" class="head-box"/>
+<text x="133" y="84" class="head">Agent giả lập</text>
+<path class="axis" d="M133 98 V481"/>
+<rect x="262" y="59" width="204" height="39" rx="8" class="head-box"/>
+<text x="364" y="84" class="head">Agent Gateway</text>
+<path class="axis" d="M364 98 V481"/>
+<rect x="493" y="59" width="204" height="39" rx="8" class="head-box"/>
+<text x="595" y="84" class="head">Agent Management</text>
+<path class="axis" d="M595 98 V481"/>
+<rect x="724" y="59" width="204" height="39" rx="8" class="head-box"/>
+<text x="826" y="84" class="head">PostgreSQL</text>
+<path class="axis" d="M826 98 V481"/>
+<circle class="step" cx="22" cy="139" r="11"/>
+<text x="22" y="144" class="number">1</text>
+<path class="wire" d="M136 139 H360" marker-end="url(#p1-dang-ky-tip)"/>
+<text x="248.5" y="127">Enroll qua TLS</text>
+<text x="248.5" y="160" class="sub">Token, CSR, Install ID và GUID</text>
+<circle class="step" cx="22" cy="204" r="11"/>
+<text x="22" y="209" class="number">2</text>
+<path class="wire" d="M367 204 H591" marker-end="url(#p1-dang-ky-tip)"/>
+<text x="479.5" y="192">Classify và Enroll</text>
+<text x="479.5" y="225" class="sub">Qua mTLS nội bộ</text>
+<circle class="step" cx="22" cy="269" r="11"/>
+<text x="22" y="274" class="number">3</text>
+<path class="wire" d="M598 269 H822" marker-end="url(#p1-dang-ky-tip)"/>
+<text x="710.5" y="257">Commit cấp phát</text>
+<text x="710.5" y="290" class="sub">Trừ lượt, audit và outbox</text>
+<circle class="step" cx="22" cy="334" r="11"/>
+<text x="22" y="339" class="number">4</text>
+<path class="wire reply" d="M592 334 H137" marker-end="url(#p1-dang-ky-tip)"/>
+<text x="364.0" y="322">Agent ID và chứng chỉ</text>
+<text x="364.0" y="355" class="sub">Agent lưu danh tính vào SQLite</text>
+<circle class="step" cx="22" cy="399" r="11"/>
+<text x="22" y="404" class="number">5</text>
+<path class="wire" d="M136 399 H591" marker-end="url(#p1-dang-ky-tip)"/>
+<text x="364.0" y="387">Gửi lại qua Gateway khi mất phản hồi</text>
+<circle class="step" cx="22" cy="464" r="11"/>
+<text x="22" y="469" class="number">6</text>
+<path class="wire reply" d="M592 464 H137" marker-end="url(#p1-dang-ky-tip)"/>
+<text x="364.0" y="452">Cùng kết quả đã lưu nếu còn hiệu lực</text>
+<text x="364.0" y="485" class="sub">Cùng Install ID, khoá và token gốc</text>
+<rect x="42" y="499" width="876" height="34" rx="8" class="note-box"/>
+<text x="480" y="521" class="summary">Token một lượt giữ used_count = 1. Máy chờ cho tới phiên Agent hợp lệ đầu tiên.</text>
+</svg>

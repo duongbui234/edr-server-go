@@ -11,6 +11,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 env_file="$root/deploy/compose/.env"
 compose=("$root/scripts/compose.sh")
+project="${COMPOSE_PROJECT_NAME:-edr-lab}"
 failed=0
 
 # check in kết quả của một kiểm tra. $1 = mô tả, phần còn lại = lệnh;
@@ -116,7 +117,9 @@ stores=(postgres redpanda clickhouse)
 wait_ready() {
   local deadline=$((SECONDS + 60))
   until "${compose[@]}" exec -T agent-management /app/edr-agent-management healthcheck >/dev/null 2>&1 &&
-    "${compose[@]}" exec -T agent-gateway /app/edr-agent-gateway healthcheck >/dev/null 2>&1; do
+    "${compose[@]}" exec -T agent-gateway /app/edr-agent-gateway healthcheck >/dev/null 2>&1 &&
+    "${compose[@]}" exec -T identity-access /app/edr-identity-access healthcheck >/dev/null 2>&1 &&
+    "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck >/dev/null 2>&1; do
     ((SECONDS < deadline)) || return 1
     sleep 1
   done
@@ -142,6 +145,10 @@ check "agent-management /readyz đạt (gồm ping database riêng)" \
   "${compose[@]}" exec -T agent-management /app/edr-agent-management healthcheck
 check "agent-gateway /readyz đạt (gồm gọi được Agent Management)" \
   "${compose[@]}" exec -T agent-gateway /app/edr-agent-gateway healthcheck
+check "identity-access /readyz đạt (gồm ping database riêng)" \
+  "${compose[@]}" exec -T identity-access /app/edr-identity-access healthcheck
+check "api-gateway /readyz đạt (gồm gọi được Identity & Access qua mTLS)" \
+  "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck
 
 echo "Kho dữ liệu (việc 0.2)"
 for svc in redpanda clickhouse vector; do
@@ -165,7 +172,7 @@ check "ClickHouse không còn user default không mật khẩu" \
 # dò đầu thất bại vì cô lập chứ không vì curl hỏng).
 # probe chạy curl tới URL $2 từ mạng $1 của lab; đạt khi trả HTTP 2xx.
 probe() {
-  docker run --rm --network "edr-lab_$1" --entrypoint curl redpandadata/redpanda:v26.3.1 \
+  docker run --rm --network "${project}_$1" --entrypoint curl redpandadata/redpanda:v26.3.1 \
     -sf --max-time 5 -o /dev/null "$2"
 }
 for target in redpanda:9644/v1/status/ready clickhouse:8123/ping; do
@@ -180,8 +187,16 @@ check "Redpanda không chạy Schema Registry (8081)" fails probe data http://re
 echo "Khoá CA"
 # mounts in đích của các volume container đang mount, mỗi dòng một volume.
 mounts() { docker inspect --format '{{range .Mounts}}{{.Name}}{{"\n"}}{{end}}' "$(container_id "$1")"; }
-check "agent-management mount volume khoá CA" grep -qx edr-lab_ca-key <(mounts agent-management)
-check "agent-gateway KHÔNG mount volume khoá CA" fails grep -qx edr-lab_ca-key <(mounts agent-gateway)
+check "agent-management mount volume khoá CA" grep -qx "${project}_ca-key" <(mounts agent-management)
+check "agent-gateway KHÔNG mount volume khoá CA" fails grep -qx "${project}_ca-key" <(mounts agent-gateway)
+# Khoá ký Internal CA chỉ ở one-shot internal-ca-init; mọi service chạy lâu
+# chỉ có volume chứng chỉ nội bộ riêng của mình (ADR 0007, 0008).
+for svc in agent-management agent-gateway identity-access api-gateway; do
+  check "$svc KHÔNG mount volume khoá Internal CA" fails grep -qx "${project}_internal-ca-key" <(mounts "$svc")
+done
+for svc in identity-access api-gateway; do
+  check "$svc KHÔNG mount volume khoá Agent CA" fails grep -qx "${project}_ca-key" <(mounts "$svc")
+done
 
 # Agent giả lập dùng tệp trạng thái riêng cho mỗi lần smoke, để lần chạy
 # trước (volume còn giữ) không làm lần này thành "dùng lại".
@@ -196,10 +211,13 @@ sim() {
 # STREAM_TELEMETRY của enum Stream trong proto/edr/lab/uplink/v1 (06.1);
 # script không import được hằng Go nên ghi số kèm nguồn ở đây.
 gateway_cursor() {
-  psql_as agent_gateway "$EDR_AGENT_GATEWAY_DB_PASSWORD" edr_agent_gateway \
+  psql_as agent_gateway_runtime "$EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD" edr_agent_gateway \
     "SELECT acked_seq FROM agent_receive_cursor WHERE agent_id = '$1' AND stream = 1"
 }
 echo "Agent giả lập"
+check "CLI từ chối cấp token cho nhóm chưa tồn tại" \
+  fails_with 'Không tìm thấy đối tượng' "${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group "smoke-missing-$RANDOM-$RANDOM"
+"${compose[@]}" exec -T agent-management /app/edr-agent-management group create --name smoke >/dev/null
 token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
 if ! first="$(sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$token")"; then
   echo "  ✘ Lệnh Enroll của agent giả lập thất bại" >&2
@@ -232,24 +250,103 @@ check "agent giả lập tải gói lab qua GET /pkg/… đúng băm (${fetched:
 check "tải gói không chứng chỉ từ máy chủ bị từ chối 401" \
   test "$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/pkg/agent/0.0.0-lab/edr-agent-lab.bin)" = 401
 
-echo "Cô lập dữ liệu giữa các service"
-check "agent_management kết nối được database của mình" \
-  psql_as agent_management "$EDR_AGENT_MANAGEMENT_DB_PASSWORD" edr_agent_management "SELECT 1"
-check "agent_gateway kết nối được database của mình" \
-  psql_as agent_gateway "$EDR_AGENT_GATEWAY_DB_PASSWORD" edr_agent_gateway "SELECT 1"
-check "agent_gateway KHÔNG vào được database của Agent Management" \
-  fails_with "$pg_connect_denied" psql_as agent_gateway "$EDR_AGENT_GATEWAY_DB_PASSWORD" edr_agent_management "SELECT 1"
-check "agent_management KHÔNG vào được database của Agent Gateway" \
-  fails_with "$pg_connect_denied" psql_as agent_management "$EDR_AGENT_MANAGEMENT_DB_PASSWORD" edr_agent_gateway "SELECT 1"
+echo "Cô lập dữ liệu giữa các service và quyền runtime"
+for db in agent_management agent_gateway identity_access; do
+  pw_var="EDR_${db^^}_DB_RUNTIME_PASSWORD"
+  psql_runtime=(psql_as "${db}_runtime" "${!pw_var}" "edr_$db")
+  check "${db}_runtime kết nối được database của mình" "${psql_runtime[@]}" "SELECT 1"
+  check "${db}_runtime bị chặn tạo bảng" \
+    fails_with 'permission denied for schema public' "${psql_runtime[@]}" 'CREATE TABLE forbidden_ddl(id int)'
+  check "${db}_runtime bị chặn đổi sang role migration" \
+    fails_with 'permission denied to set role' "${psql_runtime[@]}" "SET ROLE ${db}_migration"
+  for other in agent_management agent_gateway identity_access; do
+    [[ "$db" != "$other" ]] || continue
+    check "${db}_runtime bị chặn kết nối edr_$other" \
+      fails_with "$pg_connect_denied" psql_as "${db}_runtime" "${!pw_var}" "edr_$other" 'SELECT 1'
+  done
+done
+check "agent_management_runtime bị chặn đổi cấu trúc bảng token hiện có" \
+  fails_with 'must be owner of table' psql_as agent_management_runtime "$EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD" \
+    edr_agent_management 'ALTER TABLE enrollment_token ADD COLUMN forbidden_ddl int'
 
-echo "Chỉ công bố cổng agent ra ngoài máy (không cổng kho dữ liệu hay quản trị nào)"
+echo "Web Console và Identity & Access"
+# Gateway công bố HTTPS theo EDR_API_GATEWAY_PUBLISH (mặc định 127.0.0.1:443).
+# Đọc địa chỉ thật từ Docker để smoke chạy được với mọi giá trị trong .env.
+console_addr="$(docker port "$(container_id api-gateway)" 8443/tcp | head -1)"
+console_url="https://${console_addr/0.0.0.0/127.0.0.1}"
+# console_curl gọi Gateway như trình duyệt cùng origin. -k vì lab dùng chứng
+# chỉ tự ký của api-gateway-tls; --resolve giữ Host đúng tên trong ORIGIN.
+origin_host="${EDR_API_GATEWAY_ORIGIN#https://}"
+console_curl() {
+  curl -sk --max-time 10 --resolve "${origin_host}:${console_addr##*:}:${console_addr%:*}" \
+    -H "Origin: $EDR_API_GATEWAY_ORIGIN" "$@"
+}
+console_base="https://${origin_host}:${console_addr##*:}"
+check "Gateway trả trang Web Console tại $console_url" \
+  grep -qi '<!doctype html>' <(console_curl "$console_base/")
+check "API cần phiên trả 401 SESSION_INVALID khi không có cookie" \
+  grep -q '"code":"SESSION_INVALID"' <(console_curl "$console_base/api/v1/users")
+check "đăng nhập sai trả 401 LOGIN_DENIED với thông báo chung" \
+  grep -q '"code":"LOGIN_DENIED"' <(console_curl -H 'Content-Type: application/json' \
+    -d '{"username":"edr-smoke-khong-ton-tai","password":"sai-mat-khau"}' "$console_base/api/v1/auth/login")
+
+# Bảng kiểm toán chỉ nhận INSERT từ role runtime (ADR 0009). INSERT đã được
+# chứng minh bằng chính các lần đăng nhập trên; ở đây chỉ thử các quyền bị cấm.
+iam_runtime=(psql_as identity_access_runtime "$EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD" edr_identity_access)
+for sql in "SELECT count(*) FROM audit_events" "UPDATE audit_events SET outcome = outcome" \
+  "DELETE FROM audit_events" "TRUNCATE audit_events"; do
+  check "identity_access_runtime bị chặn: $sql" fails_with 'permission denied' "${iam_runtime[@]}" "$sql"
+done
+check "identity_access_runtime bị chặn ALTER bảng kiểm toán" \
+  fails_with 'must be owner of table' "${iam_runtime[@]}" 'ALTER TABLE audit_events ADD COLUMN forbidden_ddl int'
+
+# Luồng có Administrator chỉ chạy trên lab chưa khởi tạo (như CI sau
+# lab-clean): smoke không biết mật khẩu Administrator của lab đã dùng, và
+# không đặt lại mật khẩu của người dùng thật.
+if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin list | wc -l)" -le 1 ]]; then
+  admin_pw="smoke-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
+  check "admin init tạo Administrator đầu tiên (mật khẩu qua stdin)" \
+    "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init --username edr-smoke-admin --password-file /dev/stdin <<<"$admin_pw"
+  check "admin init lần hai bị từ chối" \
+    fails "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init --username other --password-file /dev/stdin <<<"$admin_pw"
+  jar="$(mktemp)"
+  login="$(console_curl -c "$jar" -H 'Content-Type: application/json' \
+    -d "{\"username\":\"edr-smoke-admin\",\"password\":\"$admin_pw\"}" "$console_base/api/v1/auth/login")"
+  csrf="$(sed -nE 's/.*"csrf_token":"([A-Za-z0-9_-]{43})".*/\1/p' <<<"$login")"
+  check "đăng nhập Administrator qua HTTPS nhận cookie __Host-edr_session và token CSRF" \
+    test -n "$csrf" -a -n "$(grep -F __Host-edr_session "$jar")"
+  # Tạo tài khoản thử rồi đăng nhập sai 5 lần: lần thứ 5 khoá tạm và ghi một
+  # dòng outbox; worker phát lên topic alert của Redpanda.
+  smoke_user="$(console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+    -d '{"username":"edr-smoke-user","role":"read_only","temporary_password":"smoke-temporary-password"}' \
+    "$console_base/api/v1/users" | sed -nE 's/.*"user_id":"([0-9a-f-]{36})".*/\1/p')"
+  check "Administrator tạo được tài khoản qua API (${smoke_user:-không có ID})" test -n "$smoke_user"
+  for _ in 1 2 3 4 5; do
+    console_curl -o /dev/null -H 'Content-Type: application/json' \
+      -d '{"username":"edr-smoke-user","password":"sai-mat-khau"}' "$console_base/api/v1/auth/login"
+  done
+  # Topic alert còn nhận cảnh báo của Agent Management (agent.enrolled khi
+  # agent giả lập đăng ký ở trên), nên đọc từ đầu topic và tìm đúng bản ghi của
+  # tài khoản thử thay vì chỉ lấy bản ghi đầu. grep -q dừng ở dòng khớp đầu
+  # tiên; timeout giới hạn thời gian chờ khi worker chưa gửi.
+  check "khoá tạm sau lần sai thứ 5 phát cảnh báo lên topic alert" \
+    grep -q "\"user_id\":\"$smoke_user\"" <(timeout 30 "${compose[@]}" exec -T redpanda \
+      rpk topic consume alert --offset start --format '%v\n')
+  check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \
+    -H "X-CSRF-Token: $csrf" "$console_base/api/v1/auth/logout")" = 204
+  rm -f "$jar"
+else
+  echo "  – bỏ qua luồng Administrator: lab đã có Administrator (chạy make lab-clean để thử từ đầu)"
+fi
+
+echo "Chỉ công bố cổng agent và cổng Web Console (không cổng kho dữ liệu hay RPC nội bộ nào)"
 # docker port in mỗi cổng đã công bố một dòng "8443/tcp -> 0.0.0.0:8443";
 # gom tên service và cổng trong container của mọi dòng như vậy.
 published="$(for svc in $("${compose[@]}" ps --services); do
   docker port "$(container_id "$svc")" | sed -E "s|^([0-9]+/[a-z]+) -> .*|$svc \1|"
 done | sort -u | paste -sd, -)"
-check "chỉ agent-gateway 8443/tcp được công bố (${published:-không có})" \
-  test "$published" = "agent-gateway 8443/tcp"
+check "chỉ cổng agent và cổng HTTPS của Web Console được công bố (${published:-không có})" \
+  test "$published" = "agent-gateway 8443/tcp,api-gateway 8443/tcp"
 
 echo "Dữ liệu còn sau khi dựng lại lab"
 # Ghi một dấu vào mỗi kho (database, topic, bảng riêng của smoke), hạ toàn
@@ -272,8 +369,9 @@ while read -r pkg role pw_var db <&3; do
   check "migration của $pkg không chạy lại (đúng $migrations phiên bản)" \
     test "$(psql_as "$role" "${!pw_var}" "$db" "SELECT count(*) FROM goose_db_version WHERE version_id > 0")" = "$migrations"
 done 3<<'EOS'
-agentmanagement agent_management EDR_AGENT_MANAGEMENT_DB_PASSWORD edr_agent_management
-agentgateway agent_gateway EDR_AGENT_GATEWAY_DB_PASSWORD edr_agent_gateway
+agentmanagement agent_management_migration EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD edr_agent_management
+agentgateway agent_gateway_migration EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD edr_agent_gateway
+identityaccess identity_access_migration EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD edr_identity_access
 EOS
 check "mọi service sẵn sàng sau khi dựng lại (CA và chứng chỉ Gateway còn)" wait_ready
 check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \

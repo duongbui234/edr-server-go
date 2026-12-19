@@ -50,9 +50,8 @@ func TestKT05ReceivesAck(t *testing.T) {
 	}
 }
 
-// agent_id chỉ lấy từ chứng chỉ: agent A mở phiên với Hello ghi install_id
-// của agent B, lô vẫn được tính cho A; B không có mốc nào (06.1, "Hợp đồng
-// gửi và mở lại phiên").
+// agent_id chỉ lấy từ chứng chỉ: Hello khai install_id của B trên chứng chỉ
+// A bị từ chối. Phiên hợp lệ của A vẫn gửi được lô và B không có mốc nào.
 func TestSessionAgentIDComesFromCertificate(t *testing.T) {
 	t.Parallel()
 	lab := startLab(t)
@@ -60,9 +59,19 @@ func TestSessionAgentIDComesFromCertificate(t *testing.T) {
 	agentA, stA := enrolledAgent(t, lab, token)
 	agentB, _ := enrolledAgent(t, lab, token)
 
+	session := openSession(t, lab, agentA, stA)
 	pretendB := agentA
 	pretendB.InstallID = agentB.InstallID
-	session := openSession(t, lab, pretendB, stA)
+	ctx, cancel := context.WithTimeout(context.Background(), sessionTimeout)
+	defer cancel()
+	clone, err := agentsim.OpenSession(ctx, lab.simConfig(""), pretendB, stA)
+	if clone != nil {
+		clone.Close()
+	}
+	var denied *agentsim.SessionClosedError
+	if !errors.As(err, &denied) || denied.Reason != uplinkv1.CloseReason_CLOSE_REASON_DUPLICATE_SESSION {
+		t.Fatalf("chứng chỉ A và install_id của B: %v, mong đợi DUPLICATE_SESSION", err)
+	}
 	enqueueKT05(t, stA)
 	if _, err := session.Flush(context.Background()); err != nil {
 		t.Fatalf("Flush: %v", err)
@@ -415,8 +424,9 @@ func silentSession(t *testing.T, lab *lab, id agentsim.Identity, st *agentsim.St
 		t.Fatal(err)
 	}
 	if err := stream.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
-		InstallId:  id.InstallID,
-		QueueEpoch: epoch,
+		InstallId:   id.InstallID,                               // UUID mà agent đã dùng để đăng ký.
+		MachineGuid: lab.storedAgent(t, id.AgentID).machineGUID, // GUID đã khai trong Enroll.
+		QueueEpoch:  epoch,                                      // Cùng hàng đợi của agent đã đăng ký.
 	}}}); err != nil {
 		t.Fatal(err)
 	}

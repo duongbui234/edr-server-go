@@ -1,0 +1,25 @@
+import { defineConfig } from "@playwright/test";
+
+const gateway = process.env.EDR_CONSOLE_BASE_URL;
+const localPort = Number(process.env.EDR_CONSOLE_TEST_PORT ?? 4173);
+const localURL = `http://127.0.0.1:${localPort}`;
+if (gateway && new URL(gateway).protocol !== "https:") {
+  throw new Error("EDR_CONSOLE_BASE_URL của lab phải dùng HTTPS.");
+}
+
+export default defineConfig({
+  testDir: "./tests",
+  testMatch: gateway ? ["gateway.spec.ts", "phase1.spec.ts"] : ["console.spec.ts", "machines.spec.ts", "enrollment-tokens.spec.ts"],
+  use: {
+    baseURL: gateway ?? localURL,
+    ignoreHTTPSErrors: Boolean(gateway) && process.env.EDR_CONSOLE_TEST_SELF_SIGNED === "1",
+    launchOptions: { executablePath: process.env.EDR_CONSOLE_BROWSER_EXECUTABLE },
+  },
+  webServer: gateway ? undefined : {
+    // Cổng riêng cho phép chạy cùng Vite của người khác trong checkout chung.
+    command: process.env.EDR_CONSOLE_TEST_STATIC === "1"
+      ? `npx vite preview --host 127.0.0.1 --port ${localPort} --strictPort`
+      : `npm run dev -- --host 127.0.0.1 --port ${localPort} --strictPort --bypass-lock`,
+    url: localURL,
+  },
+});

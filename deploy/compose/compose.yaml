@@ -7,9 +7,10 @@
 #
 # Nguyên tắc:
 #   - Image ghim phiên bản cụ thể để lab dựng lại cho cùng kết quả.
-#   - Chỉ công bố cổng agent của Gateway (8443); không công bố cổng kho dữ
-#     liệu (PostgreSQL, Redpanda, ClickHouse), cổng quản trị hay gRPC nội bộ
-#     nào ra ngoài máy (điều kiện việc 0.2).
+#   - Chỉ công bố cổng agent của Agent Gateway (8443) và cổng HTTPS của Web
+#     Console qua API Gateway (443); không công bố cổng kho dữ liệu
+#     (PostgreSQL, Redpanda, ClickHouse), cổng quản trị hay gRPC nội bộ nào
+#     ra ngoài máy (điều kiện việc 0.2 và ticket 08 Phase 1).
 #   - Dữ liệu nằm trong volume có tên, còn sau khi down/up.
 
 name: edr-lab
@@ -24,6 +25,28 @@ x-agent-management-build: &agent-management-build
   args:
     SERVICE: edr-agent-management
 
+x-agent-gateway-build: &agent-gateway-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-agent-gateway
+  args:
+    SERVICE: edr-agent-gateway
+
+x-identity-access-build: &identity-access-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-identity-access
+  args:
+    SERVICE: edr-identity-access
+
+# Image API Gateway gồm cả bản build Web Console (tầng Node của Dockerfile).
+x-api-gateway-build: &api-gateway-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-api-gateway
+  args:
+    SERVICE: edr-api-gateway
+
 services:
   postgres:
     image: postgres:16.16-alpine
@@ -32,21 +55,94 @@ services:
       # Bắt buộc mật khẩu SCRAM cho cả kết nối qua socket và TCP, thay cho
       # mặc định "trust" ở localhost của image.
       POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
-      # Hai biến dưới chỉ để script khởi tạo đặt mật khẩu cho role của service.
-      EDR_AGENT_MANAGEMENT_DB_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_PASSWORD:?đặt trong deploy/compose/.env}
-      EDR_AGENT_GATEWAY_DB_PASSWORD: ${EDR_AGENT_GATEWAY_DB_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - pg-data:/var/lib/postgresql/data
-      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      # pg_isready chỉ kiểm server nhận kết nối, không cần mật khẩu.
-      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      # TCP chỉ sẵn sàng sau khi PostgreSQL đã tắt server tạm dùng để init.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
       interval: 5s
       timeout: 3s
       retries: 20
     restart: "no"
     networks: [backend]
     # Không có "ports": chỉ service trong mạng backend thấy được PostgreSQL.
+
+  # Bước cấp database và role dùng chung cho lab mới và volume Phase 0.
+  # Thoát mã khác 0 nếu lỗi, giữ các bước migration và service phía sau chờ.
+  postgres-provision:
+    image: postgres:16.16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/etc/edr/postgres/provision.sh"]
+    environment:
+      PGHOST: postgres
+      PGCONNECT_TIMEOUT: "5"
+      PGPASSWORD: ${EDR_POSTGRES_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD: ${EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD: ${EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD: ${EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD: ${EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+    volumes:
+      - ./postgres:/etc/edr/postgres:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  # Mỗi job chỉ nhận mật khẩu migration của database mình và thoát trước
+  # khi service tương ứng mở cổng. Tắt healthcheck dành cho service lâu dài.
+  agent-management-migrate:
+    build: *agent-management-build
+    image: edr-agent-management:dev
+    command: ["migrate"]
+    environment:
+      EDR_AGENT_MANAGEMENT_DATABASE_URL: postgres://agent_management_migration:${EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_agent_management?sslmode=disable
+    depends_on:
+      postgres-provision:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  agent-gateway-migrate:
+    build: *agent-gateway-build
+    image: edr-agent-gateway:dev
+    command: ["migrate"]
+    environment:
+      EDR_AGENT_GATEWAY_DATABASE_URL: postgres://agent_gateway_migration:${EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_agent_gateway?sslmode=disable
+    depends_on:
+      postgres-provision:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  identity-access-migrate:
+    build: *identity-access-build
+    image: edr-identity-access:dev
+    command: ["migrate"]
+    environment:
+      EDR_IDENTITY_ACCESS_DATABASE_URL: postgres://identity_access_migration:${EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_identity_access?sslmode=disable
+      # Chỉ dùng để tạo hàng cấu hình ban đầu; chạy lại giữ chính sách lưu trong DB.
+      EDR_IDENTITY_ACCESS_ALLOWED_ADMIN_CIDRS: ${EDR_IDENTITY_ACCESS_ALLOWED_ADMIN_CIDRS:?đặt trong deploy/compose/.env}
+    depends_on:
+      postgres-provision:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
 
   # Ba kho dữ liệu của việc 0.2 (spec Phase 0, "Môi trường lab"): dựng và
   # kiểm sức khoẻ, nhưng code Phase 0 chưa ghi vào. Cả ba chỉ nằm trong mạng
@@ -98,9 +194,16 @@ services:
     depends_on:
       redpanda:
         condition: service_healthy
-    entrypoint: ["rpk"]
-    command: ["cluster", "config", "set", "-X", "admin.hosts=redpanda:9644",
-              "write_caching_default=false", "auto_create_topics_enabled=false"]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        rpk cluster config set -X admin.hosts=redpanda:9644 write_caching_default=false auto_create_topics_enabled=false
+        # Cảnh báo khoá tài khoản của Identity & Access. Lab chỉ có một broker.
+        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 alert
+        # Gateway ghi trạng thái, Agent Management đọc. Lab dùng Kafka nội bộ
+        # không định danh client; khi triển khai cần quyền ghi riêng cho Gateway.
+        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 agent.status
+        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 agent.downlink
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -212,21 +315,71 @@ services:
     security_opt: ["no-new-privileges:true"]
     network_mode: none
 
+  # Chỉ bước này giữ khoá Internal CA. Khi lên lab, cấp hoặc thay các
+  # chứng chỉ còn dưới 30 ngày, đã hết hạn hay do sai CA ký (ADR 0008).
+  internal-ca-init:
+    build: *agent-management-build
+    image: edr-agent-management:dev
+    command: ["ca", "provision-internal", "--ca-dir", "/var/lib/edr/internal-ca",
+              "--out-dir", "/etc/edr/internal"]
+    volumes:
+      - internal-ca-key:/var/lib/edr/internal-ca
+      - agent-management-internal-tls:/etc/edr/internal/agent-management
+      - agent-gateway-internal-tls:/etc/edr/internal/agent-gateway
+      - identity-access-internal-tls:/etc/edr/internal/identity-access
+      - api-gateway-internal-tls:/etc/edr/internal/api-gateway
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+
+  # Job chuẩn bị khoá mã gỡ riêng trong volume bền, không dùng CA hay PostgreSQL.
+  uninstall-key-init:
+    build: *agent-management-build
+    image: edr-agent-management:dev
+    command: ["uninstall-key", "init"]
+    environment:
+      EDR_AGENT_MANAGEMENT_UNINSTALL_KEY_DIR: /var/lib/edr/uninstall-key
+    volumes:
+      - uninstall-key:/var/lib/edr/uninstall-key
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+
   agent-management:
     build: *agent-management-build
     image: edr-agent-management:dev
     environment:
-      EDR_AGENT_MANAGEMENT_DATABASE_URL: postgres://agent_management:${EDR_AGENT_MANAGEMENT_DB_PASSWORD}@postgres:5432/edr_agent_management?sslmode=disable
+      EDR_AGENT_MANAGEMENT_DATABASE_URL: postgres://agent_management_runtime:${EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_agent_management?sslmode=disable
       EDR_AGENT_MANAGEMENT_CA_DIR: /var/lib/edr/ca
+      EDR_AGENT_MANAGEMENT_INTERNAL_TLS_CA_FILE: /etc/edr/internal-tls/ca.crt
+      EDR_AGENT_MANAGEMENT_INTERNAL_TLS_CERT_FILE: /etc/edr/internal-tls/tls.crt
+      EDR_AGENT_MANAGEMENT_INTERNAL_TLS_KEY_FILE: /etc/edr/internal-tls/tls.key
+      EDR_AGENT_MANAGEMENT_UNINSTALL_KEY_DIR: /var/lib/edr/uninstall-key
+      EDR_AGENT_MANAGEMENT_KAFKA_BROKERS: redpanda:9092
+      EDR_AGENT_MANAGEMENT_LOST_AFTER: ${EDR_AGENT_MANAGEMENT_LOST_AFTER:-720h}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     volumes:
       # Khoá CA: chỉ đọc, service chỉ ký chứ không tạo CA.
       - ca-key:/var/lib/edr/ca:ro
+      # Danh tính riêng của Agent Management, dùng trên cổng gRPC nội bộ.
+      - agent-management-internal-tls:/etc/edr/internal-tls:ro
+      - uninstall-key:/var/lib/edr/uninstall-key:ro
     depends_on:
-      postgres:
-        condition: service_healthy
+      agent-management-migrate:
+        condition: service_completed_successfully
       ca-init:
         condition: service_completed_successfully
+      uninstall-key-init:
+        condition: service_completed_successfully
+      redpanda-config:
+        condition: service_completed_successfully
+      internal-ca-init:
+        condition: service_completed_successfully
+        restart: true
     restart: "no"
     # Hạn chế quyền của container: hệ thống tệp chỉ đọc, bỏ mọi capability
     # Linux, không cho tiến trình tự nâng quyền.
@@ -235,39 +388,45 @@ services:
     security_opt: ["no-new-privileges:true"]
     # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
     stop_grace_period: 20s
-    networks: [backend]
+    networks: [backend, data]
     # Không có "ports": gRPC nội bộ (8080) chỉ Gateway trong mạng backend gọi được.
 
   agent-gateway:
-    build:
-      context: ../..
-      dockerfile: deploy/docker/service.Dockerfile
-      target: edr-agent-gateway
-      args:
-        SERVICE: edr-agent-gateway
+    build: *agent-gateway-build
     image: edr-agent-gateway:dev
     environment:
       EDR_AGENT_GATEWAY_TLS_CERT_FILE: /etc/edr/gateway-tls/tls.crt
       EDR_AGENT_GATEWAY_TLS_KEY_FILE: /etc/edr/gateway-tls/tls.key
       EDR_AGENT_GATEWAY_CLIENT_CA_FILE: /etc/edr/ca-public/ca.crt
+      EDR_AGENT_GATEWAY_INTERNAL_TLS_CA_FILE: /etc/edr/internal-tls/ca.crt
+      EDR_AGENT_GATEWAY_INTERNAL_TLS_CERT_FILE: /etc/edr/internal-tls/tls.crt
+      EDR_AGENT_GATEWAY_INTERNAL_TLS_KEY_FILE: /etc/edr/internal-tls/tls.key
       EDR_AGENT_GATEWAY_AGENT_MANAGEMENT_ADDR: agent-management:8080
-      # Database riêng của Gateway (mốc đã nhận), role agent_gateway.
+      EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE: ${EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE:-600}
+      EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE: ${EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE:-60}
+      EDR_AGENT_GATEWAY_KAFKA_BROKERS: redpanda:9092
       # Thư mục gói cho GET /pkg/agent/{version}/{file} (deploy/compose/packages).
       EDR_AGENT_GATEWAY_PACKAGE_DIR: /srv/edr/packages
-      EDR_AGENT_GATEWAY_DATABASE_URL: postgres://agent_gateway:${EDR_AGENT_GATEWAY_DB_PASSWORD}@postgres:5432/edr_agent_gateway?sslmode=disable
+      # Role runtime chỉ đọc và ghi mốc nhận theo quyền migration cấp.
+      EDR_AGENT_GATEWAY_DATABASE_URL: postgres://agent_gateway_runtime:${EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_agent_gateway?sslmode=disable
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     volumes:
       # Chỉ chứng chỉ CA công khai và chứng chỉ của chính Gateway; không có
       # khoá CA (06.11: Gateway không giữ khoá CA).
       - ca-public:/etc/edr/ca-public:ro
       - gateway-tls:/etc/edr/gateway-tls:ro
+      # Cặp khoá dùng để gọi RPC, độc lập với cặp nhận Agent trên 8443.
+      - agent-gateway-internal-tls:/etc/edr/internal-tls:ro
       # Gói lab, chỉ đọc: Gateway phục vụ chứ không ghi gói.
       - ./packages:/srv/edr/packages:ro
     depends_on:
       ca-gateway-cert:
         condition: service_completed_successfully
-      postgres:
-        condition: service_healthy
+      internal-ca-init:
+        condition: service_completed_successfully
+        restart: true
+      agent-gateway-migrate:
+        condition: service_completed_successfully
       agent-management:
         condition: service_healthy
     # Cổng agent: cổng duy nhất của lab công bố ra máy chủ, để agent giả lập
@@ -279,7 +438,103 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 20s
-    networks: [backend]
+    # backend: cổng Agent và RPC nội bộ; data: ghi quan sát lên agent.status.
+    networks:
+      backend:
+        gw_priority: 1
+      data: {}
+
+  identity-access:
+    build: *identity-access-build
+    image: edr-identity-access:dev
+    environment:
+      EDR_IDENTITY_ACCESS_DATABASE_URL: postgres://identity_access_runtime:${EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_identity_access?sslmode=disable
+      # Cùng origin mà API Gateway kiểm; IAM so Origin của mọi thao tác ghi.
+      EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN: ${EDR_API_GATEWAY_ORIGIN:?đặt trong deploy/compose/.env}
+      # Worker outbox gửi cảnh báo khoá tài khoản lên topic alert (ticket 11).
+      EDR_IDENTITY_ACCESS_KAFKA_BROKERS: redpanda:9092
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    volumes:
+      # Danh tính server của riêng IAM và chứng chỉ CA công khai, không có khoá ký CA.
+      - identity-access-internal-tls:/etc/edr/internal-tls:ro
+    depends_on:
+      identity-access-migrate:
+        condition: service_completed_successfully
+      internal-ca-init:
+        condition: service_completed_successfully
+        restart: true
+      # Topic alert phải có trước khi worker gửi (Redpanda tắt tự tạo topic).
+      redpanda-config:
+        condition: service_completed_successfully
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    # backend: API Gateway gọi vào; data: gửi cảnh báo lên Redpanda.
+    networks: [backend, data]
+    # API Gateway gọi qua mTLS; không xuất bản cổng gRPC hoặc cổng quản trị.
+
+  # Tạo chứng chỉ HTTPS tự ký cho Web Console nếu chưa có hoặc sắp hết hạn.
+  # Trình duyệt sẽ cảnh báo vì CA không được tin; lab chấp nhận điều đó.
+  api-gateway-tls:
+    build: *api-gateway-build
+    image: edr-api-gateway:dev
+    command: ["tls", "init", "--out-dir", "/etc/edr/console-tls", "--hosts", "localhost,127.0.0.1,::1"]
+    volumes:
+      - console-tls:/etc/edr/console-tls
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+
+  # API Gateway: phục vụ Web Console và /api/v1 trên cùng địa chỉ HTTPS,
+  # kiểm từng yêu cầu với Identity & Access qua mTLS (06.23).
+  api-gateway:
+    build: *api-gateway-build
+    image: edr-api-gateway:dev
+    environment:
+      EDR_API_GATEWAY_TLS_CERT_FILE: /etc/edr/console-tls/tls.crt
+      EDR_API_GATEWAY_TLS_KEY_FILE: /etc/edr/console-tls/tls.key
+      EDR_API_GATEWAY_ORIGIN: ${EDR_API_GATEWAY_ORIGIN:?đặt trong deploy/compose/.env}
+      EDR_API_GATEWAY_IDENTITY_ACCESS_ADDR: identity-access:8080
+      EDR_API_GATEWAY_AGENT_MANAGEMENT_ADDR: agent-management:8080
+      EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE: /etc/edr/internal-tls/ca.crt
+      EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE: /etc/edr/internal-tls/tls.crt
+      EDR_API_GATEWAY_INTERNAL_TLS_KEY_FILE: /etc/edr/internal-tls/tls.key
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    volumes:
+      - console-tls:/etc/edr/console-tls:ro
+      # Danh tính client mTLS riêng của API Gateway; không có khoá ký CA.
+      - api-gateway-internal-tls:/etc/edr/internal-tls:ro
+    depends_on:
+      api-gateway-tls:
+        condition: service_completed_successfully
+      internal-ca-init:
+        condition: service_completed_successfully
+        restart: true
+      identity-access:
+        condition: service_healthy
+    # Cổng HTTPS của Web Console. Mặc định chỉ nghe trên loopback của máy
+    # chủ (trình duyệt trên máy chủ mở https://localhost); đổi
+    # EDR_API_GATEWAY_PUBLISH để mở cho máy khác.
+    ports:
+      - "${EDR_API_GATEWAY_PUBLISH:-127.0.0.1:443}:8443"
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    # ingress: nhận kết nối từ cổng đã công bố; backend: gọi Identity & Access.
+    networks:
+      ingress:
+        # Docker công bố cổng qua mạng giữ default gateway của container. Không
+        # có ưu tiên này, Docker có thể chọn backend và Gateway thấy IP nguồn là
+        # gateway của backend (dải ngẫu nhiên), nằm ngoài CIDR quản trị mặc định.
+        gw_priority: 1
+      backend: {}
 
   # Agent giả lập, chạy theo yêu cầu (profile "tools" nên "up" không dựng):
   #   scripts/compose.sh run --rm -e EDR_AGENT_SIM_ENROLL_TOKEN=<token> agent-sim enroll
@@ -310,6 +565,14 @@ services:
 networks:
   # Mạng nội bộ của lab. Các service gọi nhau bằng tên (postgres, agent-management).
   backend: {}
+  # Mạng riêng của cổng HTTPS. Dải cố định để IP Docker dùng khi chuyển kết
+  # nối từ localhost (đầu .1 của dải) biết trước và nằm trong CIDR quản trị
+  # ban đầu (EDR_IDENTITY_ACCESS_ALLOWED_ADMIN_CIDRS).
+  ingress:
+    ipam:
+      config:
+        - subnet: 172.30.243.0/24
+          gateway: 172.30.243.1
   # Mạng của ba kho dữ liệu việc 0.2. internal: không ra được Internet và
   # không gắn cổng nào ra máy chủ; chỉ container được nối vào mới thấy kho.
   data:
@@ -323,9 +586,18 @@ volumes:
   vector-data: {}
   # Khoá CA lab. Chỉ ca-init, ca-gateway-cert và agent-management mount.
   ca-key: {}
+  uninstall-key: {}
   # Chứng chỉ CA công khai, cho Gateway và agent giả lập.
   ca-public: {}
   # Chứng chỉ và khoá server của Gateway.
   gateway-tls: {}
+  # Chỉ internal-ca-init mount khoá ký. Mỗi runtime mount một volume TLS riêng.
+  internal-ca-key: {}
+  agent-management-internal-tls: {}
+  agent-gateway-internal-tls: {}
+  identity-access-internal-tls: {}
+  api-gateway-internal-tls: {}
+  # Chứng chỉ và khoá HTTPS tự ký của Web Console.
+  console-tls: {}
   # Trạng thái SQLite của agent giả lập.
   agent-sim-data: {}

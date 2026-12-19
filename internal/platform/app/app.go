@@ -123,13 +123,20 @@ func Main(name string, cfg Config, run RunFunc) {
 //   - cfg:  con trỏ tới struct cấu hình của service (nhúng config.Base).
 //   - run:  phần việc của service.
 //
-// Trả lỗi khi: cấu hình sai; không bật được trace; không mở được cổng quản
-// trị; run trả lỗi; hoặc run không dừng trong hạn ("quá hạn").
+// Trả lỗi khi: cấu hình sai (kể cả EDR_SHUTDOWN_TIMEOUT không dương); không
+// bật được trace; không mở được cổng quản trị; run trả lỗi; hoặc run không
+// dừng trong hạn ("quá hạn").
 func Run(ctx context.Context, name string, cfg Config, run RunFunc) error {
 	if err := config.Load(cfg); err != nil {
 		return err
 	}
 	base := cfg.Shared()
+	// Hạn drain (2/3) và phần còn lại cho các bước dọn cuối (1/3) đều suy ra
+	// từ ShutdownTimeout. Giá trị không dương làm mọi hạn đó bằng 0: service
+	// luôn báo quá hạn dừng và producer bỏ tin chưa gửi, nên từ chối ngay.
+	if base.ShutdownTimeout <= 0 {
+		return fmt.Errorf("EDR_SHUTDOWN_TIMEOUT phải là một khoảng thời gian dương, đang là %v", base.ShutdownTimeout)
+	}
 	log := logging.New(os.Stderr, name, base.LogLevel)
 
 	shutdownTracing, err := tracing.Setup(ctx, name, base.OTLPEndpoint)

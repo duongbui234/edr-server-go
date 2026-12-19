@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -39,19 +40,32 @@ type DownloadResult struct {
 // cùng chứng chỉ với phiên (06.1, "Một cổng cho đăng ký, phiên và tải gói").
 //
 // Tham số:
-//   - cfg:  địa chỉ, tên và CA của Gateway.
+//   - cfg:  địa chỉ, tên và CA của Gateway, HTTP proxy nếu có.
 //   - cert: chứng chỉ agent (Identity.TLSCertificate); nil thì kết nối không
 //     chứng chỉ (Gateway trả 401), dùng để thử.
 //
-// Trả client; không lỗi.
+// Trả client; lỗi cấu hình proxy, đường hầm hay TLS hiện khi gửi request.
 func PackageClient(cfg Config, cert *tls.Certificate) *http.Client {
+	transport := &http.Transport{
+		// Tên, CA và chứng chỉ Agent dùng trong TLS tới Gateway sau khi có TCP.
+		TLSClientConfig: gatewayTLSConfig(cfg, cert),
+		// Gateway nói cả h2 và http/1.1; cho phép h2 dù TLSClientConfig
+		// tự đặt (mặc định Transport tắt h2 khi có TLSClientConfig riêng).
+		ForceAttemptHTTP2: true,
+	}
+	if cfg.ProxyURL != "" {
+		proxyAddr, err := httpProxyAddr(cfg.ProxyURL)
+		// Dùng cùng đường hầm với gRPC. Transport bắt tay TLS sau khi
+		// DialContext trả kết nối; proxy lỗi thì lần tải cũng lỗi.
+		transport.DialContext = func(ctx context.Context, _, target string) (net.Conn, error) {
+			if err != nil {
+				return nil, err
+			}
+			return dialHTTPConnect(ctx, proxyAddr, target)
+		}
+	}
 	return &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: gatewayTLSConfig(cfg, cert),
-			// Gateway nói cả h2 và http/1.1; cho phép h2 dù TLSClientConfig
-			// tự đặt (mặc định Transport tắt h2 khi có TLSClientConfig riêng).
-			ForceAttemptHTTP2: true,
-		},
+		Transport: transport,
 		// Hạn cho cả một lần tải. Gói lab nhỏ; gói thật lớn hơn nhiều nhưng
 		// đứt thì tải tiếp, nên hạn chỉ chặn treo vô hạn.
 		Timeout: 5 * time.Minute,
@@ -79,7 +93,7 @@ func PackageURL(cfg Config, ref packagecontract.Ref) string {
 //
 // Tham số:
 //   - ctx:  huỷ thì dừng; phần đã tải còn ở tệp .part cho lần sau.
-//   - cfg:  địa chỉ, tên và CA của Gateway.
+//   - cfg:  địa chỉ, tên và CA của Gateway, HTTP proxy nếu có.
 //   - id:   định danh đã đăng ký; chứng chỉ của nó dùng để tải.
 //   - ref:  gói cần tải.
 //   - dest: tệp đích.
@@ -111,7 +125,10 @@ func DownloadPackage(ctx context.Context, cfg Config, id Identity, ref packageco
 		req.Header.Set("If-Range", partModTime.UTC().Format(http.TimeFormat))
 	}
 	cert := id.TLSCertificate()
-	resp, err := PackageClient(cfg, &cert).Do(req)
+	client := PackageClient(cfg, &cert)
+	// Hàm tạo client riêng cho lần tải này; đóng kết nối rỗi sau khi đọc.
+	defer client.CloseIdleConnections()
+	resp, err := client.Do(req)
 	if err != nil {
 		return DownloadResult{}, fmt.Errorf("tải gói: %w", err)
 	}

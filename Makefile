@@ -13,9 +13,9 @@ GOLANGCI_LINT_VERSION := v2.15.0
 COMPOSE := scripts/compose.sh
 BIN := $(CURDIR)/bin
 
-.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets lab-mtls build images lab-env lab-up lab-smoke lab-down lab-clean
+.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-upgrade lab-down lab-clean
 
-check: proto lint test secrets lab-mtls images lab-smoke
+check: proto lint test secrets console-check lab-mtls images lab-smoke lab-upgrade lab-console
 
 # buf và plugin sinh code chạy qua "go tool", phiên bản ghim trong tools/go.mod
 # (modfile riêng để module backend không kéo dependency của buf).
@@ -60,6 +60,14 @@ lint: $(BIN)/golangci-lint
 test:
 	go test -race -count=1 ./...
 
+# Dùng cùng lockfile như tầng build Console trong image API Gateway.
+console-check:
+	cd web/console && npm ci && npm run build && npm test && npx playwright install chromium && EDR_CONSOLE_TEST_STATIC=1 npm run test:e2e
+
+# Dùng image API Gateway thật, cùng tất cả dịch vụ của luồng đăng ký Agent.
+lab-console:
+	bash scripts/lab-console.sh
+
 secrets:
 	scripts/scan-secrets.sh
 
@@ -70,9 +78,9 @@ lab-mtls:
 build:
 	go build ./...
 
-# Mỗi binary một image (hai service và agent giả lập); tên image = tên binary
+# Mỗi binary một image; tên image = tên binary
 # = target trong Dockerfile.
-SERVICES := edr-agent-management edr-agent-gateway edr-agent-sim
+SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-agent-sim
 
 images:
 	for s in $(SERVICES); do \
@@ -87,6 +95,10 @@ lab-up: lab-env
 
 lab-smoke: lab-env
 	scripts/lab-smoke.sh
+
+# Dựng Phase 0 trong project tạm, chạy nâng cấp rồi dọn project đó.
+lab-upgrade:
+	scripts/lab-upgrade.sh
 
 lab-down:
 	$(COMPOSE) down

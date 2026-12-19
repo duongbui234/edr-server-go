@@ -1,0 +1,254 @@
+// 06.11: API Gateway chuyển danh tính đã được Identity & Access kiểm qua mTLS.
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service AgentAdministrationService {
+  rpc EmergencyRevokeCertificate(EmergencyRevokeCertificateRequest) returns (EmergencyRevokeCertificateResponse);
+  // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
+  rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
+  rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
+  rpc ListAgentGroups(ListAgentGroupsRequest) returns (ListAgentGroupsResponse);
+  rpc CreateAgentGroup(CreateAgentGroupRequest) returns (CreateAgentGroupResponse);
+  rpc ListEnrollmentTokens(ListEnrollmentTokensRequest) returns (ListEnrollmentTokensResponse);
+  rpc CreateEnrollmentToken(CreateEnrollmentTokenRequest) returns (CreateEnrollmentTokenResponse);
+  rpc RevokeEnrollmentToken(RevokeEnrollmentTokenRequest) returns (RevokeEnrollmentTokenResponse);
+  rpc ListEnrollmentRequests(ListEnrollmentRequestsRequest) returns (ListEnrollmentRequestsResponse);
+  rpc GetEnrollmentRequest(GetEnrollmentRequestRequest) returns (GetEnrollmentRequestResponse);
+  rpc ApproveEnrollmentRequest(ApproveEnrollmentRequestRequest) returns (ApproveEnrollmentRequestResponse);
+  rpc RejectEnrollmentRequest(RejectEnrollmentRequestRequest) returns (RejectEnrollmentRequestResponse);
+}
+
+message EmergencyRevokeCertificateRequest {
+  AdminActor actor = 1; // Administrator và phạm vi đã qua Check.
+  string machine_id = 2; // Máy từ đường dẫn quản trị.
+  string agent_id = 3; // Bản cài sở hữu chứng chỉ đã xác nhận.
+  string serial_hex = 4; // Số sê-ri chính xác của chứng chỉ cần thu hồi.
+  string reason = 5; // Mã lý do quản trị trong 06.23.
+}
+
+// Cùng kết quả rỗng khi chứng chỉ đã thu hồi trong lần gọi trước.
+message EmergencyRevokeCertificateResponse {}
+
+// Phạm vi do Identity & Access cấp, toàn bộ hoặc danh sách ID nhóm.
+message AdminActor {
+  string user_id = 1;
+  string role = 2;
+  bool all_groups = 3;
+  repeated string group_ids = 4;
+  string ip = 5;
+}
+
+message AgentGroup {
+  string group_id = 1;
+  string name = 2;
+  google.protobuf.Timestamp created_at = 3;
+}
+
+// Dữ liệu của một Máy và Agent hiện hành, dùng ở bảng và ngăn chi tiết.
+message Machine {
+  string machine_id = 1; // Định danh ổn định qua các lần cài, độc lập với hostname và Agent ID.
+  string identity_status = 2; // verified, legacy_missing_guid hoặc legacy_duplicate_guid.
+  string hostname = 3; // Tên do bản cài khai báo, có thể trùng giữa các Máy.
+  string group_id = 4; // Nhóm thực của Agent hiện hành hoặc bản cài gần nhất.
+  string agent_id = 5; // Trống khi Máy chỉ còn lịch sử.
+  string agent_version = 6; // Phiên bản do bản cài khai báo.
+  string connection = 7; // awaiting_first_session, online, offline hoặc trống khi không còn Agent hiện hành.
+  string lifecycle = 8; // Vòng đời của Agent hiện hành, trống khi chỉ còn lịch sử.
+  google.protobuf.Timestamp last_seen_at = 9; // Vắng mặt trước phiên đầu tiên.
+}
+
+// Metadata công khai của chứng chỉ, không chứa nội dung chứng chỉ hay khoá.
+message MachineCertificate {
+  string serial_hex = 1; // Số sê-ri hex chuẩn hoá để tra cứu.
+  google.protobuf.Timestamp not_before = 2; // Bắt đầu hiệu lực.
+  google.protobuf.Timestamp not_after = 3; // Kết thúc hiệu lực.
+  google.protobuf.Timestamp revoked_at = 4; // Vắng mặt khi chưa thu hồi.
+}
+
+// Bản cài chỉ xuất hiện nếu nhóm thực nằm trong phạm vi người gọi.
+message MachineInstallation {
+  string agent_id = 1; // Agent ID của lần cài.
+  string install_id = 2; // Định danh bản cài do Agent tạo.
+  string group_id = 3; // Nhóm của chính bản cài này.
+  google.protobuf.Timestamp enrolled_at = 4; // Giờ cấp Agent ID, dùng để sắp lịch sử mới nhất trước.
+  string agent_version = 5; // Phiên bản bản cài đã khai báo.
+  string lifecycle = 6; // Vòng đời của bản cài này.
+  string replaced_by = 7; // Trống nếu chưa thay hoặc bản cài thay thế nằm ngoài phạm vi.
+  MachineCertificate certificate = 8; // Vắng mặt khi không có hồ sơ chứng chỉ.
+}
+
+message ListMachinesRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+  int32 limit = 2; // 1–100, mặc định 50 khi bằng 0.
+  string cursor = 3; // Mốc phân trang của cùng bộ lọc.
+  string q = 4; // Tìm hostname hoặc Machine ID.
+  string group_id = 5; // Trống để lọc theo toàn bộ nhóm được cấp.
+  string connection = 6; // Trống để lấy mọi tình trạng kết nối.
+  string lifecycle = 7; // Trống để lấy mọi vòng đời hiện hành.
+}
+
+message ListMachinesResponse {
+  repeated Machine items = 1; // Một dòng cho mỗi Máy có Agent hiện hành.
+  string next_cursor = 2; // Trống ở trang cuối.
+  repeated AgentGroup groups = 3; // Các nhóm được cấp quyền dùng cho bộ lọc.
+}
+
+message GetMachineRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+  string machine_id = 2; // Định danh Máy từ đường dẫn.
+}
+
+message GetMachineResponse {
+  Machine machine = 1; // Các trường chung với danh sách.
+  string os_version = 2; // Hệ điều hành do bản cài khai báo.
+  google.protobuf.Timestamp session_opened_at = 3; // Vắng mặt trước phiên đầu tiên.
+  MachineCertificate certificate = 4; // Chứng chỉ của Agent hiện hành.
+  string uninstall_secret_status = 5; // Trống khi chưa biết, chỉ trạng thái, không có giá trị bí mật.
+  repeated MachineInstallation installations = 6; // Lịch sử được cấp quyền, mới nhất trước.
+}
+
+// Dữ liệu quản trị an toàn để hiển thị và tra cứu.
+message EnrollmentToken {
+  string token_id = 1;
+  string group_id = 2;
+  google.protobuf.Timestamp created_at = 3;
+  string created_by = 4;
+  google.protobuf.Timestamp expires_at = 5;
+  int32 max_uses = 6;
+  int32 used_count = 7;
+  google.protobuf.Timestamp revoked_at = 8;
+  string status = 9;
+}
+
+message ListAgentGroupsRequest {
+  AdminActor actor = 1;
+  int32 limit = 2; // Từ 1 đến 100, mặc định 50 khi bằng 0.
+  string cursor = 3;
+}
+
+message ListAgentGroupsResponse {
+  repeated AgentGroup items = 1;
+  string next_cursor = 2;
+}
+
+message CreateAgentGroupRequest {
+  AdminActor actor = 1;
+  string name = 2;
+}
+
+message CreateAgentGroupResponse {
+  AgentGroup group = 1;
+}
+
+message ListEnrollmentTokensRequest {
+  AdminActor actor = 1;
+  int32 limit = 2; // Từ 1 đến 100, mặc định 50 khi bằng 0.
+  string cursor = 3;
+  string group_id = 4; // Rỗng là mọi nhóm thuộc phạm vi.
+  string status = 5; // Rỗng là mọi trạng thái.
+}
+
+message ListEnrollmentTokensResponse {
+  repeated EnrollmentToken items = 1;
+  string next_cursor = 2;
+}
+
+message CreateEnrollmentTokenRequest {
+  AdminActor actor = 1;
+  string group_id = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  int32 max_uses = 4;
+}
+
+message CreateEnrollmentTokenResponse {
+  EnrollmentToken token = 1;
+  string enrollment_token = 2; // Bí mật, chỉ được trả tại đây sau commit.
+}
+
+message RevokeEnrollmentTokenRequest {
+  AdminActor actor = 1;
+  string token_id = 2;
+}
+
+message RevokeEnrollmentTokenResponse {
+  EnrollmentToken token = 1;
+}
+
+// Chỉ chiếu thông tin hai bản cài cần đối chiếu, không chứa khoá hoặc token.
+message PreviousEnrollmentInstallation {
+  string agent_id = 1;
+  string install_id = 2;
+  string hostname = 3;
+  string os_version = 4;
+  string agent_version = 5;
+  string lifecycle = 6;
+  AgentGroup group = 7;
+}
+
+message IncomingEnrollmentInstallation {
+  string install_id = 1;
+  string hostname = 2;
+  string os_version = 3;
+  string agent_version = 4;
+  AgentGroup group = 5;
+  string token_id = 6; // ID quản trị, không phải bí mật token.
+}
+
+message EnrollmentRequest {
+  string request_id = 1;
+  string machine_id = 2;
+  string status = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+  google.protobuf.Timestamp decided_at = 6;
+  string conflict_reason = 7;
+  PreviousEnrollmentInstallation previous = 8;
+  IncomingEnrollmentInstallation incoming = 9;
+  string issued_agent_id = 10;
+  string token_failure_reason = 11;
+}
+
+message ListEnrollmentRequestsRequest {
+  AdminActor actor = 1;
+  int32 limit = 2; // Mặc định 50, tối đa 100.
+  string cursor = 3;
+  string machine_id = 4; // Rỗng là mọi Máy trong phạm vi.
+  string status = 5; // Rỗng dùng pending.
+}
+
+message ListEnrollmentRequestsResponse {
+  repeated EnrollmentRequest items = 1;
+  string next_cursor = 2;
+}
+
+message GetEnrollmentRequestRequest {
+  AdminActor actor = 1;
+  string request_id = 2;
+}
+
+message GetEnrollmentRequestResponse {
+  EnrollmentRequest request = 1;
+}
+
+message ApproveEnrollmentRequestRequest {
+  AdminActor actor = 1; // Administrator đã được IAM kiểm quyền.
+  string request_id = 2; // Hồ sơ của bản cài mới.
+  string expected_agent_id = 3; // Agent hiện hành vừa được đối chiếu.
+}
+
+message ApproveEnrollmentRequestResponse {
+  EnrollmentRequest request = 1; // Quyết định đã commit và ID Agent được cấp.
+}
+
+message RejectEnrollmentRequestRequest {
+  AdminActor actor = 1;
+  string request_id = 2;
+  string expected_agent_id = 3; // Agent cũ mà Administrator vừa đối chiếu.
+}
+
+message RejectEnrollmentRequestResponse {
+  EnrollmentRequest request = 1;
+}

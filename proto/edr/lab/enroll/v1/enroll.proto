@@ -58,8 +58,8 @@ message EnrollResponse {
   // Chuỗi CA dạng DER, từ CA trung gian (nếu có) tới CA gốc. Agent đã có CA
   // gốc trong bộ cài; trường này để đổi CA về sau mà không cài lại.
   repeated bytes ca_chain_der = 3;
-  // Bí mật để agent tự kiểm mã gỡ (04.3 mục 9.7 bước 6). Việc 1.3; Phase 0
-  // để trống, agent phải chấp nhận giá trị rỗng. Không ghi vào log.
+  // Giữ số trường để Agent cũ đọc được. Server luôn để trống theo ADR 0006;
+  // bí mật mã gỡ chỉ được chuyển sau khi xác thực qua mTLS.
   bytes uninstall_secret = 4;
   // Danh sách địa chỉ gateway để agent thử lần lượt (04.3 mục 10.1).
   // Rỗng: agent dùng địa chỉ trong bộ cài.
@@ -92,6 +92,22 @@ enum EnrollErrorReason {
   // install_id đang thuộc một agent chưa kết thúc nhưng với khoá công khai
   // khác (việc mở 1).
   ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT = 8;
+  // Bản cài đụng GUID của Agent hiện hành, đợi theo RetryInfo.
+  ENROLL_ERROR_REASON_APPROVAL_PENDING = 9;
+  // Administrator đã từ chối đúng hồ sơ của lần cài.
+  ENROLL_ERROR_REASON_APPROVAL_REJECTED = 10;
+  // Hạn của hồ sơ đã qua. Agent báo cần lần đăng ký mới.
+  ENROLL_ERROR_REASON_APPROVAL_EXPIRED = 11;
+  // Agent mà hồ sơ định thay không còn hiện hành.
+  ENROLL_ERROR_REASON_APPROVAL_STALE = 12;
+  // Agent của kết quả cũ đã kết thúc vòng đời.
+  ENROLL_ERROR_REASON_ENROLLMENT_AGENT_TERMINATED = 13;
+  // Chứng chỉ cũ đã hết hạn, không còn dùng được cho mTLS.
+  ENROLL_ERROR_REASON_ENROLLMENT_CERT_EXPIRED = 14;
+  // Lần cài mới không gửi định danh Máy.
+  ENROLL_ERROR_REASON_MACHINE_GUID_REQUIRED = 15;
+  // Hồ sơ cũ trùng GUID phải được xác minh trước khi đăng ký.
+  ENROLL_ERROR_REASON_MACHINE_IDENTITY_REVIEW_REQUIRED = 16;
 }
 
 // Đăng ký agent. Gọi được từ kết nối TLS chưa có chứng chỉ agent (06.1).

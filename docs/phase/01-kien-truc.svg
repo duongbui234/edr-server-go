@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="438" viewBox="0 0 960 438" role="img" aria-labelledby="p1-kien-truc-title" aria-describedby="p1-kien-truc-desc">
+<title id="p1-kien-truc-title">EDR Server Phase 1 trong lab</title>
+<desc id="p1-kien-truc-desc">Hai cổng HTTPS tách Console và Agent. Mỗi dịch vụ dùng database riêng. Agent Gateway ghi quan sát lên Redpanda, Agent Management đọc rồi cập nhật trạng thái.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:17px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:24px} .head {fill:var(--white);font-weight:700}
+  .sub {font-size:15px} .start {text-anchor:start} .end {text-anchor:end} .summary {font-size:16px;font-weight:700}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:14px;font-weight:700}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p1-kien-truc-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="960" height="438" rx="14"/>
+<text x="480" y="38" class="heading">EDR Server Phase 1 trong lab</text>
+<rect x="42" y="64" width="194" height="44" rx="8" class="head-box"/>
+<text x="139" y="92" class="head">Trình duyệt</text>
+<rect x="383" y="64" width="194" height="44" rx="8" class="head-box"/>
+<text x="480" y="92" class="head">API Gateway</text>
+<rect x="724" y="64" width="194" height="44" rx="8" class="head-box"/>
+<text x="821" y="92" class="head">Identity &amp; Access</text>
+<rect x="42" y="222" width="194" height="44" rx="8" class="head-box"/>
+<text x="139" y="250" class="head">Agent giả lập</text>
+<rect x="383" y="222" width="194" height="44" rx="8" class="head-box"/>
+<text x="480" y="250" class="head">Agent Gateway</text>
+<rect x="724" y="222" width="194" height="44" rx="8" class="head-box"/>
+<text x="821" y="250" class="head">Agent Management</text>
+<path class="wire" d="M238 86 H380" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M579 86 H721" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M482 110 V185 H760 V219" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M238 244 H380" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M579 244 H721" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M822 110 V135" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M139 268 V343" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M420 268 V343" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M530 268 V295 H600 V343" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M682 364 H745 V272" marker-end="url(#p1-kien-truc-tip)"/>
+<path class="wire" d="M880 268 V343" marker-end="url(#p1-kien-truc-tip)"/>
+<text x="310" y="75" class="sub">HTTPS 443</text>
+<text x="652" y="75" class="sub">gRPC mTLS</text>
+<text x="620" y="178" class="sub">gRPC mTLS quản trị</text>
+<text x="309" y="232" class="sub">TLS/mTLS 8443</text>
+<text x="652" y="232" class="sub">gRPC mTLS</text>
+<text x="147" y="310" class="sub start">Danh tính và hàng đợi</text>
+<text x="412" y="310" class="sub end">Mốc nhận</text>
+<text x="608" y="325" class="sub start">agent.status</text>
+<text x="737" y="300" class="sub end">Đọc quan sát</text>
+<text x="872" y="300" class="sub end">Cấp phát,</text>
+<text x="872" y="318" class="sub end">phiên, audit</text>
+<rect x="724" y="139" width="194" height="34" rx="8" class="note-box"/>
+<text x="821.0" y="161" class="summary">PostgreSQL · IAM</text>
+<rect x="42" y="347" width="194" height="34" rx="8" class="note-box"/>
+<text x="139.0" y="369" class="summary">SQLite</text>
+<rect x="300" y="347" width="200" height="34" rx="8" class="note-box"/>
+<text x="400" y="369" class="summary">PostgreSQL · Gateway</text>
+<rect x="520" y="347" width="160" height="34" rx="8" class="note-box"/>
+<text x="600" y="369" class="summary">Redpanda</text>
+<rect x="760" y="347" width="158" height="34" rx="8" class="note-box"/>
+<text x="839" y="369" class="summary">PostgreSQL · AM</text>
+<text x="480" y="415" class="summary">Redpanda còn nhận cảnh báo alert và thông báo agent.downlink. Kho dữ liệu dùng mạng nội bộ.</text>
+</svg>

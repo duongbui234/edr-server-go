@@ -19,6 +19,9 @@ import (
 type CLIConfig struct {
 	// GatewayAddr: địa chỉ cổng agent, ví dụ "agent-gateway:8443".
 	GatewayAddr string `env:"EDR_AGENT_SIM_GATEWAY_ADDR,required"`
+	// ProxyURL: HTTP proxy lab, ví dụ "http://proxy:3128". Rỗng thì nối
+	// thẳng; khi đặt, Enroll, phiên và tải gói đều phải qua CONNECT.
+	ProxyURL string `env:"EDR_AGENT_SIM_PROXY_URL"`
 	// ServerName: tên kiểm trong chứng chỉ Gateway; rỗng thì lấy host của GatewayAddr.
 	ServerName string `env:"EDR_AGENT_SIM_SERVER_NAME"`
 	// CAFile: chứng chỉ CA nội bộ (PEM), tương ứng CA trong bộ cài agent.
@@ -35,6 +38,11 @@ type CLIConfig struct {
 	// Hostname: tên máy giả lập gửi trong HostInfo. Mặc định là tên máy của
 	// kịch bản KT-05 (spec Phase 0).
 	Hostname string `env:"EDR_AGENT_SIM_HOSTNAME" envDefault:"KT-05"`
+	// MachineGUID: đặt cùng UUID trên hai tệp trạng thái để thử cài lại trên
+	// một Máy. Chỉ dùng khi tệp chưa có định danh bản cài.
+	MachineGUID string `env:"EDR_AGENT_SIM_MACHINE_GUID"`
+	// SupportsUninstallSecret mô phỏng Agent Phase 1; tắt để thử đường Phase 0.
+	SupportsUninstallSecret bool `env:"EDR_AGENT_SIM_SUPPORTS_UNINSTALL_SECRET" envDefault:"true"`
 	// Seed: hạt giống sinh bản ghi của kịch bản KT-05; cùng seed cho cùng dữ
 	// liệu (spec Phase 0).
 	Seed uint64 `env:"EDR_AGENT_SIM_SEED" envDefault:"5"`
@@ -53,10 +61,12 @@ const (
 	cmdEnroll = "enroll"
 	// cmdKT05: chạy kịch bản KT-05 tới khi nhận Ack.
 	cmdKT05 = "kt05"
+	// cmdSession giữ phiên và heartbeat để Console quan sát kết nối.
+	cmdSession = "session"
 	// cmdFetchPackage: tải gói qua GET /pkg/…, tải tiếp nếu lần trước đứt.
 	cmdFetchPackage = "fetch-package"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
-	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdFetchPackage
+	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdFetchPackage
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -76,6 +86,7 @@ type cliEnv struct {
 var commands = map[string]func(context.Context, cliEnv) error{
 	cmdEnroll:       runEnroll,
 	cmdKT05:         runKT05Command,
+	cmdSession:      runSessionCommand,
 	cmdFetchPackage: runFetchPackage,
 }
 
@@ -86,6 +97,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	kt05     chạy kịch bản KT-05: đăng ký nếu chưa, xếp ba lần đăng nhập sai
 //	         vào hàng đợi, mở phiên, gửi mọi bản ghi chưa Ack (kể cả của lần
 //	         chạy trước bị tắt giữa chừng) và chờ Ack.
+//	session  giữ phiên và in Agent ID khi nhận HelloResult.
 //	fetch-package
 //	         đăng ký nếu chưa, tải gói EDR_AGENT_SIM_PACKAGE_VERSION /
 //	         EDR_AGENT_SIM_PACKAGE_FILE về EDR_AGENT_SIM_DOWNLOAD_DIR; lần
@@ -111,6 +123,12 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	if err := config.Load(&cfg); err != nil {
 		return err
 	}
+	if cfg.ProxyURL != "" {
+		// Báo cấu hình sai trước khi mở tệp trạng thái hoặc kết nối.
+		if _, err := httpProxyAddr(cfg.ProxyURL); err != nil {
+			return err
+		}
+	}
 	caPEM, err := os.ReadFile(cfg.CAFile)
 	if err != nil {
 		return fmt.Errorf("đọc CA: %w", err)
@@ -129,14 +147,47 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 		cfg: cfg,
 		sim: Config{
 			GatewayAddr: cfg.GatewayAddr,
-			ServerName:  cfg.ServerName,
-			RootCAs:     roots,
-			Token:       cfg.EnrollToken,
-			Hostname:    cfg.Hostname,
+			// Dùng cùng proxy cho mọi lệnh con khi cấu hình có giá trị.
+			ProxyURL:                cfg.ProxyURL,
+			ServerName:              cfg.ServerName,
+			RootCAs:                 roots,
+			Token:                   cfg.EnrollToken,
+			Hostname:                cfg.Hostname,
+			MachineGUID:             cfg.MachineGUID,
+			SupportsUninstallSecret: cfg.SupportsUninstallSecret,
 		},
 		st:     st,
 		stdout: stdout,
 	})
+}
+
+// runSessionCommand gửi hàng đợi đã lưu rồi giữ phiên để Console quan sát. ctx điều
+// khiển vòng đời, env chứa cấu hình và định danh lưu trên đĩa. Trả lỗi
+// đăng ký, mở phiên, in kết quả hoặc lý do Gateway đóng phiên.
+func runSessionCommand(ctx context.Context, env cliEnv) error {
+	id, _, err := EnsureEnrolled(ctx, env.sim, env.st)
+	if err != nil {
+		return err
+	}
+	session, err := OpenSession(ctx, env.sim, id, env.st)
+	if err != nil {
+		return rememberRevocation(ctx, env.st, err)
+	}
+	defer session.Close()
+	flushed, err := session.Flush(ctx)
+	if err != nil {
+		return rememberRevocation(ctx, env.st, err)
+	}
+	if _, err := fmt.Fprintf(env.stdout, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, flushed.Acked, flushed.AckedSeq); err != nil {
+		return err
+	}
+	// Đọc để nhận SessionClosed ngay cả khi bài thử không gửi telemetry.
+	for ctx.Err() == nil {
+		if _, err := session.recv(); err != nil && ctx.Err() == nil {
+			return rememberRevocation(ctx, env.st, err)
+		}
+	}
+	return nil
 }
 
 // runEnroll là lệnh con enroll: đăng ký nếu chưa, in agent_id.

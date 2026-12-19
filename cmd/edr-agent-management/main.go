@@ -5,6 +5,7 @@
 //   - "healthcheck": dùng cho HEALTHCHECK của image;
 //   - "ca init", "ca issue-gateway-cert", "token create": vận hành CA và
 //     token đăng ký (internal/agentmanagement.Command).
+//   - "migrate": áp dụng lược đồ bằng role migration trước khi chạy service.
 package main
 
 import (

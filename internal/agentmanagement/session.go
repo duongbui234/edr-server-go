@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -11,46 +13,76 @@ import (
 
 	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 )
 
 // OpenSession kiểm danh tính khi agent mở phiên (06.11, "Protobuf: Agent
 // Gateway ↔ Agent Management"; 06.1 "Hợp đồng gửi và mở lại phiên"): chứng
-// chỉ của kết nối là chứng chỉ Agent Management đã cấp cho đúng agent đó,
-// chưa bị thu hồi, và agent chưa ở trạng thái kết thúc.
+// chỉ của kết nối là chứng chỉ còn hiệu lực cấp cho Agent hiện hành và
+// thông tin bản cài trong Hello khớp hồ sơ. Sai bản cài thì ghi cảnh báo
+// trước khi từ chối, để lần gửi cảnh báo sau dùng lại đúng ID phát sinh.
 //
-// Phase 0 chưa lưu phiên: session_id sinh mới mỗi lần, chưa thay phiên cũ hay
-// phát hiện máy nhân bản (REPLACED, DUPLICATE_SESSION; việc 2.1).
+// Phiên hợp lệ được ghi cùng giờ mở và lần thấy cuối trước khi trả ID.
 //
 // Tham số:
 //   - ctx: hạn chờ do Gateway đặt.
-//   - req: agent_id và số sê-ri lấy từ chứng chỉ đã xác thực; ID bản Gateway.
+//   - req: Agent ID và số sê-ri từ chứng chỉ mTLS; định danh bản cài và dữ
+//     liệu quan sát từ Hello; ID tiến trình Gateway từ chính Gateway.
 //
 // Trả session_id và nhóm hiện tại của agent. Lỗi (ErrorInfo domain
 // "agentmanagement.edr"):
 //   - PERMISSION_DENIED CERT_REVOKED: chứng chỉ đã bị thu hồi;
-//   - PERMISSION_DENIED UNENROLLED: không có agent hay chứng chỉ khớp (ví dụ
-//     database được khôi phục về trước lúc đăng ký), hoặc agent đã kết thúc;
-//   - INVALID_ARGUMENT: agent_id không phải UUID;
+//   - PERMISSION_DENIED UNENROLLED: hồ sơ không khớp, chứng chỉ ngoài thời
+//     hạn, hoặc Agent đã kết thúc;
+//   - PERMISSION_DENIED DUPLICATE_SESSION: chứng chỉ hợp lệ, sai bản cài;
+//   - INVALID_ARGUMENT: Agent ID, install_id, số sê-ri hoặc ID Gateway sai dạng;
 //   - INTERNAL: lỗi database; Gateway trả SERVER_UNAVAILABLE cho agent.
 func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest) (*amv1.OpenSessionResponse, error) {
 	agentID, err := uuid.Parse(req.GetAgentId())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "agent_id không phải UUID")
 	}
+	installID, err := uuid.Parse(req.GetInstallId())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "install_id không phải UUID")
+	}
+	serial := req.GetCertificateSerialHex()
+	if !agentmanagementcontract.ValidSerialHex(serial) {
+		return nil, status.Error(codes.InvalidArgument, "số sê-ri chứng chỉ sai dạng")
+	}
+	gatewayID := req.GetGatewayInstanceId()
+	if !agentpresencecontract.ValidGatewayInstanceID(gatewayID) {
+		return nil, status.Error(codes.InvalidArgument, "gateway_instance_id sai dạng")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		s.opts.Log.ErrorContext(ctx, "mở giao dịch OpenSession", "err", err)
+		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var (
-		live    bool
-		groupID uuid.UUID
-		revoked bool
+		live, revoked, legacyMissingGUID    bool
+		groupID, machineID, storedInstallID uuid.UUID
+		storedGUID                          string
+		notBefore, notAfter, now            time.Time
 	)
-	// Chứng chỉ phải thuộc đúng agent: Gateway lấy cả hai từ cùng chứng chỉ,
-	// nhưng kiểm lại ở đây để danh tính không phụ thuộc Gateway làm đúng.
-	// live: agent còn hoạt động; cùng tập trạng thái với chỉ mục
-	// agent_install_id_live của migration 00002 ('active', 'lost').
-	err = s.db.QueryRowContext(ctx, `
-		SELECT a.lifecycle IN ('active', 'lost'), a.group_id, c.revoked_at IS NOT NULL
-		FROM agent a
-		JOIN agent_certificate c ON c.agent_id = a.agent_id AND c.serial_hex = $2
-		WHERE a.agent_id = $1`, agentID, req.GetCertificateSerialHex()).Scan(&live, &groupID, &revoked)
+	// Khoá Agent rồi chứng chỉ để quyết định và cảnh báo cùng thứ tự với
+	// mở phiên khác, cập nhật vòng đời và thu hồi chứng chỉ.
+	err = tx.QueryRowContext(ctx, `
+		WITH locked AS MATERIALIZED (
+			SELECT a.lifecycle IN ('active', 'lost'), c.revoked_at IS NOT NULL,
+			       a.group_id, a.machine_id, a.install_id, COALESCE(m.guid_key, ''),
+			       m.identity_status = 'legacy_missing_guid' AND m.guid_key IS NULL,
+			       c.not_before, c.not_after
+			FROM agent a
+			JOIN agent_certificate c ON c.agent_id = a.agent_id AND c.serial_hex = $2
+			JOIN machine m ON m.machine_id = a.machine_id
+			WHERE a.agent_id = $1
+			FOR NO KEY UPDATE OF a, c
+		)
+		SELECT locked.*, clock_timestamp() FROM locked`, agentID, serial).
+		Scan(&live, &revoked, &groupID, &machineID, &storedInstallID, &storedGUID, &legacyMissingGUID, &notBefore, &notAfter, &now)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
@@ -62,13 +94,57 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		// Kiểm cả ở đây vì danh sách thu hồi của Gateway có thể chưa nạp kịp (06.11).
 		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
 			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_CERT_REVOKED, "chứng chỉ đã bị thu hồi")
-	case !live:
+	}
+	// clock_timestamp() lấy giờ sau khi đã khoá. Kết nối TLS có thể sống
+	// qua hạn chứng chỉ nên mỗi stream phải kiểm lại thời hạn trong hồ sơ.
+	if !live || now.Before(notBefore) || !now.Before(notAfter) {
 		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
-			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED, "agent đã kết thúc")
+			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED, "Agent hoặc chứng chỉ đã hết hiệu lực")
+	}
+	// Dùng cùng dạng GUID như Enroll. Hồ sơ cũ thiếu GUID tiếp tục đòi đúng
+	// install_id và không được điền GUID từ Hello.
+	guid := strings.ToLower(strings.TrimSpace(req.GetMachineGuid()))
+	if installID != storedInstallID || (!legacyMissingGUID && guid != storedGUID) {
+		// Tối đa một cảnh báo mỗi Agent mỗi giờ, kể cả khi bản sao kết nối lại liên tục.
+		err := enqueueCloneSuspectedAlert(ctx, tx, machineID, agentID, now)
+		if err == nil {
+			err = tx.Commit()
+		}
+		if err != nil {
+			s.opts.Log.ErrorContext(ctx, "lưu cảnh báo nghi nhân bản", "err", err)
+			return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+		}
+		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
+			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION, "thông tin bản cài không khớp")
 	}
 	sessionID, err := uuid.NewRandom()
 	if err != nil {
 		return nil, status.Error(codes.Internal, "không sinh được session_id")
 	}
-	return &amv1.OpenSessionResponse{SessionId: sessionID.String(), GroupId: groupID.String()}, nil
+	// Giữ khoá Agent khi chụp phiên cũ để báo đúng thay đổi sau commit.
+	var replaced bool
+	if s.opts.Downlink != nil {
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM agent_session
+			               WHERE agent_id = $1 AND is_current AND ended_at IS NULL)`, agentID).Scan(&replaced); err != nil {
+			s.opts.Log.ErrorContext(ctx, "đọc phiên sắp bị thay", "err", err)
+			return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+		}
+	}
+	observed := observationTime(req.GetHelloObservedAtUnixMs(), now, s.opts.RejectedObservations)
+	if err := persistSession(ctx, tx, agentID, sessionID, serial, gatewayID, req.GetAgentVersion(), now, observed, req.GetSupportsUninstallSecret()); err != nil {
+		s.opts.Log.ErrorContext(ctx, "lưu OpenSession", "err", err)
+		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	}
+	if err := tx.Commit(); err != nil {
+		s.opts.Log.ErrorContext(ctx, "commit OpenSession", "err", err)
+		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	}
+	if replaced {
+		publishAgentDownlink(ctx, s.opts.Downlink, s.opts.Log, agentID, amv1.AgentDownlinkKind_AGENT_DOWNLINK_KIND_SESSION_REPLACED)
+	}
+	return &amv1.OpenSessionResponse{
+		SessionId: sessionID.String(), // ID mới để Gateway nhận ra đúng lần mở.
+		GroupId:   groupID.String(),   // Nhóm từ hồ sơ cấp phát, dùng cho dữ liệu của phiên.
+	}, nil
 }

@@ -2,7 +2,6 @@ package agentsim
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/encoding/protowire"
 
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
@@ -80,7 +78,7 @@ type Session struct {
 //
 // Tham số:
 //   - ctx: sống suốt phiên; huỷ thì phiên đóng.
-//   - cfg: địa chỉ Gateway, CA tin cậy.
+//   - cfg: địa chỉ Gateway, CA tin cậy và HTTP proxy nếu có.
 //   - id:  định danh đã đăng ký (chứng chỉ, khoá, install_id).
 //   - st:  trạng thái của máy giả lập (queue_epoch, mốc, hàng đợi).
 //
@@ -103,7 +101,8 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 	if err != nil {
 		return nil, err
 	}
-	conn, err := dialWithCertificate(cfg, id.TLSCertificate())
+	cert := id.TLSCertificate()
+	conn, err := dialGateway(cfg, &cert)
 	if err != nil {
 		return nil, err
 	}
@@ -112,11 +111,12 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
 	if err == nil {
 		err = s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
-			InstallId:    id.InstallID,
-			MachineGuid:  machineGUID,
-			AgentVersion: agentVersion,
-			LastSeenAck:  acks,
-			QueueEpoch:   epoch,
+			InstallId:               id.InstallID,
+			MachineGuid:             machineGUID,
+			AgentVersion:            agentVersion,
+			LastSeenAck:             acks,
+			QueueEpoch:              epoch,
+			SupportsUninstallSecret: cfg.SupportsUninstallSecret, // Chỉ Agent mới nhận offer.
 		}}})
 	}
 	var reply *uplinkv1.GatewayFrame
@@ -133,6 +133,9 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 			break
 		}
 		err = st.ack(ctx, c)
+	}
+	if err == nil && cfg.SupportsUninstallSecret {
+		err = s.reconcileUninstallSecret(ctx)
 	}
 	if err != nil {
 		s.Close()
@@ -332,21 +335,4 @@ func telemetryPayload(items [][]byte) []byte {
 		out = protowire.AppendBytes(out, item)
 	}
 	return out
-}
-
-// dialWithCertificate tạo kết nối gRPC tới Gateway, trình chứng chỉ agent
-// lúc bắt tay (mTLS).
-//
-// Tham số:
-//   - cfg:  địa chỉ, tên và CA của Gateway.
-//   - cert: chứng chỉ và khoá của agent (Identity.TLSCertificate).
-//
-// Trả kết nối chưa mở (grpc.NewClient nối khi gọi RPC đầu); lỗi khi địa
-// chỉ hay tuỳ chọn sai. Chứng chỉ bị từ chối lúc bắt tay hiện ở RPC đầu.
-func dialWithCertificate(cfg Config, cert tls.Certificate) (*grpc.ClientConn, error) {
-	conn, err := grpc.NewClient(cfg.GatewayAddr, grpc.WithTransportCredentials(credentials.NewTLS(gatewayTLSConfig(cfg, &cert))))
-	if err != nil {
-		return nil, fmt.Errorf("tạo kết nối tới %s: %w", cfg.GatewayAddr, err)
-	}
-	return conn, nil
 }

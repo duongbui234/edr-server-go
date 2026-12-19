@@ -15,6 +15,7 @@ package v1
 
 import (
 	v1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
+	v11 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -41,6 +42,8 @@ const (
 	// Agent đã ở trạng thái kết thúc (huỷ đăng ký, gỡ, bị thay thế) mà chứng
 	// chỉ chưa kịp vào danh sách thu hồi.
 	OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED OpenSessionErrorReason = 2
+	// Chứng chỉ còn hiệu lực nhưng thông tin bản cài khác hồ sơ đã cấp.
+	OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION OpenSessionErrorReason = 3
 )
 
 // Enum value maps for OpenSessionErrorReason.
@@ -49,11 +52,13 @@ var (
 		0: "OPEN_SESSION_ERROR_REASON_UNSPECIFIED",
 		1: "OPEN_SESSION_ERROR_REASON_CERT_REVOKED",
 		2: "OPEN_SESSION_ERROR_REASON_UNENROLLED",
+		3: "OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION",
 	}
 	OpenSessionErrorReason_value = map[string]int32{
-		"OPEN_SESSION_ERROR_REASON_UNSPECIFIED":  0,
-		"OPEN_SESSION_ERROR_REASON_CERT_REVOKED": 1,
-		"OPEN_SESSION_ERROR_REASON_UNENROLLED":   2,
+		"OPEN_SESSION_ERROR_REASON_UNSPECIFIED":       0,
+		"OPEN_SESSION_ERROR_REASON_CERT_REVOKED":      1,
+		"OPEN_SESSION_ERROR_REASON_UNENROLLED":        2,
+		"OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION": 3,
 	}
 )
 
@@ -94,9 +99,12 @@ type EnrollRequest struct {
 	// IP của agent mà Gateway thấy (IP thật qua PROXY protocol khi có bộ
 	// chia tải). Ghi kiểm toán; không dùng để quyết định quyền. Thiếu thì
 	// kiểm toán không truy được đăng ký lạ đến từ đâu.
-	PeerIp        string `protobuf:"bytes,2,opt,name=peer_ip,json=peerIp,proto3" json:"peer_ip,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PeerIp string `protobuf:"bytes,2,opt,name=peer_ip,json=peerIp,proto3" json:"peer_ip,omitempty"`
+	// ID nội bộ do ClassifyEnrollment trả. Có ID thì Enroll chỉ xử lý hồ sơ
+	// đã phân loại, kể cả khi trạng thái đổi trước lúc đọc lại.
+	PendingRequestId string `protobuf:"bytes,3,opt,name=pending_request_id,json=pendingRequestId,proto3" json:"pending_request_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *EnrollRequest) Reset() {
@@ -139,6 +147,13 @@ func (x *EnrollRequest) GetRequest() *v1.EnrollRequest {
 func (x *EnrollRequest) GetPeerIp() string {
 	if x != nil {
 		return x.PeerIp
+	}
+	return ""
+}
+
+func (x *EnrollRequest) GetPendingRequestId() string {
+	if x != nil {
+		return x.PendingRequestId
 	}
 	return ""
 }
@@ -189,6 +204,98 @@ func (x *EnrollResponse) GetResponse() *v1.EnrollResponse {
 	return nil
 }
 
+// Agent Gateway gửi yêu cầu nguyên văn để tra lượt hỏi chờ duyệt.
+type ClassifyEnrollmentRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// CSR, install_id và token được Agent Management kiểm với hồ sơ đã lưu.
+	Request       *v1.EnrollRequest `protobuf:"bytes,1,opt,name=request,proto3" json:"request,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClassifyEnrollmentRequest) Reset() {
+	*x = ClassifyEnrollmentRequest{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClassifyEnrollmentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClassifyEnrollmentRequest) ProtoMessage() {}
+
+func (x *ClassifyEnrollmentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClassifyEnrollmentRequest.ProtoReflect.Descriptor instead.
+func (*ClassifyEnrollmentRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ClassifyEnrollmentRequest) GetRequest() *v1.EnrollRequest {
+	if x != nil {
+		return x.Request
+	}
+	return nil
+}
+
+// Kết quả chỉ dùng cho hạn mức. Enroll kiểm lại trong giao dịch của hồ sơ.
+type ClassifyEnrollmentResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID hồ sơ chờ còn hạn khớp đúng ba dữ kiện. Rỗng thì tính lượt theo IP.
+	PendingRequestId string `protobuf:"bytes,1,opt,name=pending_request_id,json=pendingRequestId,proto3" json:"pending_request_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ClassifyEnrollmentResponse) Reset() {
+	*x = ClassifyEnrollmentResponse{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClassifyEnrollmentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClassifyEnrollmentResponse) ProtoMessage() {}
+
+func (x *ClassifyEnrollmentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClassifyEnrollmentResponse.ProtoReflect.Descriptor instead.
+func (*ClassifyEnrollmentResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ClassifyEnrollmentResponse) GetPendingRequestId() string {
+	if x != nil {
+		return x.PendingRequestId
+	}
+	return ""
+}
+
 // Yêu cầu lấy các chứng chỉ bị thu hồi kể từ một mốc.
 type ListRevokedCertificatesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -204,7 +311,7 @@ type ListRevokedCertificatesRequest struct {
 
 func (x *ListRevokedCertificatesRequest) Reset() {
 	*x = ListRevokedCertificatesRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[2]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -216,7 +323,7 @@ func (x *ListRevokedCertificatesRequest) String() string {
 func (*ListRevokedCertificatesRequest) ProtoMessage() {}
 
 func (x *ListRevokedCertificatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[2]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -229,7 +336,7 @@ func (x *ListRevokedCertificatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRevokedCertificatesRequest.ProtoReflect.Descriptor instead.
 func (*ListRevokedCertificatesRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{2}
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListRevokedCertificatesRequest) GetAfterSeq() int64 {
@@ -261,7 +368,7 @@ type RevokedCertificate struct {
 
 func (x *RevokedCertificate) Reset() {
 	*x = RevokedCertificate{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[3]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -273,7 +380,7 @@ func (x *RevokedCertificate) String() string {
 func (*RevokedCertificate) ProtoMessage() {}
 
 func (x *RevokedCertificate) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[3]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -286,7 +393,7 @@ func (x *RevokedCertificate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokedCertificate.ProtoReflect.Descriptor instead.
 func (*RevokedCertificate) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{3}
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RevokedCertificate) GetSerialHex() string {
@@ -318,7 +425,7 @@ type ListRevokedCertificatesResponse struct {
 
 func (x *ListRevokedCertificatesResponse) Reset() {
 	*x = ListRevokedCertificatesResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[4]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -330,7 +437,7 @@ func (x *ListRevokedCertificatesResponse) String() string {
 func (*ListRevokedCertificatesResponse) ProtoMessage() {}
 
 func (x *ListRevokedCertificatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[4]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -343,7 +450,7 @@ func (x *ListRevokedCertificatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRevokedCertificatesResponse.ProtoReflect.Descriptor instead.
 func (*ListRevokedCertificatesResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{4}
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListRevokedCertificatesResponse) GetCertificates() []*RevokedCertificate {
@@ -376,16 +483,27 @@ type OpenSessionRequest struct {
 	// Số sê-ri chứng chỉ của kết nối (hex, như RevokedCertificate.serial_hex).
 	// Agent Management kiểm lại thu hồi, phòng Gateway chưa nạp kịp danh sách.
 	CertificateSerialHex string `protobuf:"bytes,2,opt,name=certificate_serial_hex,json=certificateSerialHex,proto3" json:"certificate_serial_hex,omitempty"`
-	// ID của bản Gateway giữ phiên (tên pod hoặc container), để phiên mới thay
-	// phiên cũ đang ở bản Gateway khác (06.1).
+	// ID của tiến trình Gateway giữ phiên, đổi khi khởi động lại để phân
+	// biệt các stream do hai tiến trình giữ (06.1).
 	GatewayInstanceId string `protobuf:"bytes,3,opt,name=gateway_instance_id,json=gatewayInstanceId,proto3" json:"gateway_instance_id,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// UUID bản cài từ Hello, đối chiếu với hồ sơ cấp phát.
+	InstallId string `protobuf:"bytes,4,opt,name=install_id,json=installId,proto3" json:"install_id,omitempty"`
+	// GUID Máy từ Hello. Chỉ hồ sơ cũ được migration đánh dấu thiếu GUID
+	// mới được miễn phép so GUID (06.1 và 06.11).
+	MachineGuid string `protobuf:"bytes,5,opt,name=machine_guid,json=machineGuid,proto3" json:"machine_guid,omitempty"`
+	// Phiên bản Agent từ Hello, dùng để hiển thị sau xác thực.
+	AgentVersion string `protobuf:"bytes,6,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	// Khả năng nhận bí mật mã gỡ mà Agent khai trên chính stream này.
+	SupportsUninstallSecret bool `protobuf:"varint,7,opt,name=supports_uninstall_secret,json=supportsUninstallSecret,proto3" json:"supports_uninstall_secret,omitempty"`
+	// Giờ UTC tính bằng mili giây khi Gateway nhận Hello hợp lệ.
+	HelloObservedAtUnixMs int64 `protobuf:"varint,8,opt,name=hello_observed_at_unix_ms,json=helloObservedAtUnixMs,proto3" json:"hello_observed_at_unix_ms,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *OpenSessionRequest) Reset() {
 	*x = OpenSessionRequest{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[5]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -397,7 +515,7 @@ func (x *OpenSessionRequest) String() string {
 func (*OpenSessionRequest) ProtoMessage() {}
 
 func (x *OpenSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[5]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -410,7 +528,7 @@ func (x *OpenSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenSessionRequest.ProtoReflect.Descriptor instead.
 func (*OpenSessionRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{5}
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *OpenSessionRequest) GetAgentId() string {
@@ -434,6 +552,41 @@ func (x *OpenSessionRequest) GetGatewayInstanceId() string {
 	return ""
 }
 
+func (x *OpenSessionRequest) GetInstallId() string {
+	if x != nil {
+		return x.InstallId
+	}
+	return ""
+}
+
+func (x *OpenSessionRequest) GetMachineGuid() string {
+	if x != nil {
+		return x.MachineGuid
+	}
+	return ""
+}
+
+func (x *OpenSessionRequest) GetAgentVersion() string {
+	if x != nil {
+		return x.AgentVersion
+	}
+	return ""
+}
+
+func (x *OpenSessionRequest) GetSupportsUninstallSecret() bool {
+	if x != nil {
+		return x.SupportsUninstallSecret
+	}
+	return false
+}
+
+func (x *OpenSessionRequest) GetHelloObservedAtUnixMs() int64 {
+	if x != nil {
+		return x.HelloObservedAtUnixMs
+	}
+	return 0
+}
+
 // Kết quả mở phiên.
 type OpenSessionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -448,7 +601,7 @@ type OpenSessionResponse struct {
 
 func (x *OpenSessionResponse) Reset() {
 	*x = OpenSessionResponse{}
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[6]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -460,7 +613,7 @@ func (x *OpenSessionResponse) String() string {
 func (*OpenSessionResponse) ProtoMessage() {}
 
 func (x *OpenSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[6]
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -473,7 +626,7 @@ func (x *OpenSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenSessionResponse.ProtoReflect.Descriptor instead.
 func (*OpenSessionResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{6}
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *OpenSessionResponse) GetSessionId() string {
@@ -490,16 +643,225 @@ func (x *OpenSessionResponse) GetGroupId() string {
 	return ""
 }
 
+// Gateway xin dữ liệu bí mật cho một stream mTLS đã được chấp nhận.
+type GetUninstallSecretRequest struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	GatewayInstanceId string                 `protobuf:"bytes,1,opt,name=gateway_instance_id,json=gatewayInstanceId,proto3" json:"gateway_instance_id,omitempty"` // So với tiến trình sở hữu phiên.
+	Session           *SessionRef            `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`                                                // Cặp lấy từ ngữ cảnh stream, không lấy từ frame Agent.
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *GetUninstallSecretRequest) Reset() {
+	*x = GetUninstallSecretRequest{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetUninstallSecretRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetUninstallSecretRequest) ProtoMessage() {}
+
+func (x *GetUninstallSecretRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetUninstallSecretRequest.ProtoReflect.Descriptor instead.
+func (*GetUninstallSecretRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetUninstallSecretRequest) GetGatewayInstanceId() string {
+	if x != nil {
+		return x.GatewayInstanceId
+	}
+	return ""
+}
+
+func (x *GetUninstallSecretRequest) GetSession() *SessionRef {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+// Chỉ dùng nội bộ qua mTLS, hạn chế quyền gọi và ghi nhận kiểm toán cấp phát.
+type GetUninstallSecretResponse struct {
+	state         protoimpl.MessageState      `protogen:"open.v1"`
+	Session       *v11.UninstallSecretSession `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"` // Trạng thái và phiên bản đã lưu.
+	Secret        []byte                      `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`   // 32 byte chỉ với PENDING và sau khi ghi kiểm toán thành công.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetUninstallSecretResponse) Reset() {
+	*x = GetUninstallSecretResponse{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetUninstallSecretResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetUninstallSecretResponse) ProtoMessage() {}
+
+func (x *GetUninstallSecretResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetUninstallSecretResponse.ProtoReflect.Descriptor instead.
+func (*GetUninstallSecretResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetUninstallSecretResponse) GetSession() *v11.UninstallSecretSession {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *GetUninstallSecretResponse) GetSecret() []byte {
+	if x != nil {
+		return x.Secret
+	}
+	return nil
+}
+
+// Gateway chuyển báo cáo nhận trên đúng stream mTLS đã mở.
+type ReportUninstallSecretRequest struct {
+	state             protoimpl.MessageState     `protogen:"open.v1"`
+	GatewayInstanceId string                     `protobuf:"bytes,1,opt,name=gateway_instance_id,json=gatewayInstanceId,proto3" json:"gateway_instance_id,omitempty"` // So với tiến trình sở hữu phiên.
+	Session           *SessionRef                `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`                                                // Cặp đã xác thực của stream nhận báo cáo.
+	Report            *v11.UninstallSecretReport `protobuf:"bytes,3,opt,name=report,proto3" json:"report,omitempty"`                                                  // Phiên bản và kết quả Agent khai.
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ReportUninstallSecretRequest) Reset() {
+	*x = ReportUninstallSecretRequest{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportUninstallSecretRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportUninstallSecretRequest) ProtoMessage() {}
+
+func (x *ReportUninstallSecretRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportUninstallSecretRequest.ProtoReflect.Descriptor instead.
+func (*ReportUninstallSecretRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ReportUninstallSecretRequest) GetGatewayInstanceId() string {
+	if x != nil {
+		return x.GatewayInstanceId
+	}
+	return ""
+}
+
+func (x *ReportUninstallSecretRequest) GetSession() *SessionRef {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *ReportUninstallSecretRequest) GetReport() *v11.UninstallSecretReport {
+	if x != nil {
+		return x.Report
+	}
+	return nil
+}
+
+// OK chỉ khi cập nhật đã commit hoặc báo cáo đúng đã được ghi trước đó.
+type ReportUninstallSecretResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportUninstallSecretResponse) Reset() {
+	*x = ReportUninstallSecretResponse{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportUninstallSecretResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportUninstallSecretResponse) ProtoMessage() {}
+
+func (x *ReportUninstallSecretResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportUninstallSecretResponse.ProtoReflect.Descriptor instead.
+func (*ReportUninstallSecretResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{12}
+}
+
 var File_edr_internal_agentmanagement_v1_agent_management_proto protoreflect.FileDescriptor
 
 const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\n" +
-	"6edr/internal/agentmanagement/v1/agent_management.proto\x12\x1fedr.internal.agentmanagement.v1\x1a\x1eedr/lab/enroll/v1/enroll.proto\"d\n" +
+	"6edr/internal/agentmanagement/v1/agent_management.proto\x12\x1fedr.internal.agentmanagement.v1\x1a\x1eedr/lab/enroll/v1/enroll.proto\x1a\x1eedr/lab/uplink/v1/uplink.proto\x1a4edr/internal/agentmanagement/v1/agent_presence.proto\x1a4edr/internal/agentmanagement/v1/agent_downlink.proto\"\x92\x01\n" +
 	"\rEnrollRequest\x12:\n" +
 	"\arequest\x18\x01 \x01(\v2 .edr.lab.enroll.v1.EnrollRequestR\arequest\x12\x17\n" +
-	"\apeer_ip\x18\x02 \x01(\tR\x06peerIp\"O\n" +
+	"\apeer_ip\x18\x02 \x01(\tR\x06peerIp\x12,\n" +
+	"\x12pending_request_id\x18\x03 \x01(\tR\x10pendingRequestId\"O\n" +
 	"\x0eEnrollResponse\x12=\n" +
-	"\bresponse\x18\x01 \x01(\v2!.edr.lab.enroll.v1.EnrollResponseR\bresponse\"Z\n" +
+	"\bresponse\x18\x01 \x01(\v2!.edr.lab.enroll.v1.EnrollResponseR\bresponse\"W\n" +
+	"\x19ClassifyEnrollmentRequest\x12:\n" +
+	"\arequest\x18\x01 \x01(\v2 .edr.lab.enroll.v1.EnrollRequestR\arequest\"J\n" +
+	"\x1aClassifyEnrollmentResponse\x12,\n" +
+	"\x12pending_request_id\x18\x01 \x01(\tR\x10pendingRequestId\"Z\n" +
 	"\x1eListRevokedCertificatesRequest\x12\x1b\n" +
 	"\tafter_seq\x18\x01 \x01(\x03R\bafterSeq\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\"Z\n" +
@@ -510,23 +872,45 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\x1fListRevokedCertificatesResponse\x12W\n" +
 	"\fcertificates\x18\x01 \x03(\v23.edr.internal.agentmanagement.v1.RevokedCertificateR\fcertificates\x12\x19\n" +
 	"\blast_seq\x18\x02 \x01(\x03R\alastSeq\x12\x19\n" +
-	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\x95\x01\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\xf2\x02\n" +
 	"\x12OpenSessionRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x124\n" +
 	"\x16certificate_serial_hex\x18\x02 \x01(\tR\x14certificateSerialHex\x12.\n" +
-	"\x13gateway_instance_id\x18\x03 \x01(\tR\x11gatewayInstanceId\"O\n" +
+	"\x13gateway_instance_id\x18\x03 \x01(\tR\x11gatewayInstanceId\x12\x1d\n" +
+	"\n" +
+	"install_id\x18\x04 \x01(\tR\tinstallId\x12!\n" +
+	"\fmachine_guid\x18\x05 \x01(\tR\vmachineGuid\x12#\n" +
+	"\ragent_version\x18\x06 \x01(\tR\fagentVersion\x12:\n" +
+	"\x19supports_uninstall_secret\x18\a \x01(\bR\x17supportsUninstallSecret\x128\n" +
+	"\x19hello_observed_at_unix_ms\x18\b \x01(\x03R\x15helloObservedAtUnixMs\"O\n" +
 	"\x13OpenSessionResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
-	"\bgroup_id\x18\x02 \x01(\tR\agroupId*\x99\x01\n" +
+	"\bgroup_id\x18\x02 \x01(\tR\agroupId\"\x92\x01\n" +
+	"\x19GetUninstallSecretRequest\x12.\n" +
+	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12E\n" +
+	"\asession\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\"y\n" +
+	"\x1aGetUninstallSecretResponse\x12C\n" +
+	"\asession\x18\x01 \x01(\v2).edr.lab.uplink.v1.UninstallSecretSessionR\asession\x12\x16\n" +
+	"\x06secret\x18\x02 \x01(\fR\x06secret\"\xd7\x01\n" +
+	"\x1cReportUninstallSecretRequest\x12.\n" +
+	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12E\n" +
+	"\asession\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\x12@\n" +
+	"\x06report\x18\x03 \x01(\v2(.edr.lab.uplink.v1.UninstallSecretReportR\x06report\"\x1f\n" +
+	"\x1dReportUninstallSecretResponse*\xca\x01\n" +
 	"\x16OpenSessionErrorReason\x12)\n" +
 	"%OPEN_SESSION_ERROR_REASON_UNSPECIFIED\x10\x00\x12*\n" +
 	"&OPEN_SESSION_ERROR_REASON_CERT_REVOKED\x10\x01\x12(\n" +
-	"$OPEN_SESSION_ERROR_REASON_UNENROLLED\x10\x022\x9c\x03\n" +
+	"$OPEN_SESSION_ERROR_REASON_UNENROLLED\x10\x02\x12/\n" +
+	"+OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION\x10\x032\xd5\a\n" +
 	"\x16AgentManagementService\x12i\n" +
-	"\x06Enroll\x12..edr.internal.agentmanagement.v1.EnrollRequest\x1a/.edr.internal.agentmanagement.v1.EnrollResponse\x12\x9c\x01\n" +
+	"\x06Enroll\x12..edr.internal.agentmanagement.v1.EnrollRequest\x1a/.edr.internal.agentmanagement.v1.EnrollResponse\x12\x8d\x01\n" +
+	"\x12ClassifyEnrollment\x12:.edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest\x1a;.edr.internal.agentmanagement.v1.ClassifyEnrollmentResponse\x12\x9c\x01\n" +
 	"\x17ListRevokedCertificates\x12?.edr.internal.agentmanagement.v1.ListRevokedCertificatesRequest\x1a@.edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse\x12x\n" +
-	"\vOpenSession\x123.edr.internal.agentmanagement.v1.OpenSessionRequest\x1a4.edr.internal.agentmanagement.v1.OpenSessionResponseB\xa7\x02\n" +
+	"\vOpenSession\x123.edr.internal.agentmanagement.v1.OpenSessionRequest\x1a4.edr.internal.agentmanagement.v1.OpenSessionResponse\x12~\n" +
+	"\rCheckSessions\x125.edr.internal.agentmanagement.v1.CheckSessionsRequest\x1a6.edr.internal.agentmanagement.v1.CheckSessionsResponse\x12\x8d\x01\n" +
+	"\x12GetUninstallSecret\x12:.edr.internal.agentmanagement.v1.GetUninstallSecretRequest\x1a;.edr.internal.agentmanagement.v1.GetUninstallSecretResponse\x12\x96\x01\n" +
+	"\x15ReportUninstallSecret\x12=.edr.internal.agentmanagement.v1.ReportUninstallSecretRequest\x1a>.edr.internal.agentmanagement.v1.ReportUninstallSecretResponseB\xa7\x02\n" +
 	"#com.edr.internal.agentmanagement.v1B\x14AgentManagementProtoP\x01ZKgithub.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1\xa2\x02\x03EIA\xaa\x02\x1fEdr.Internal.Agentmanagement.V1\xca\x02\x1fEdr\\Internal\\Agentmanagement\\V1\xe2\x02+Edr\\Internal\\Agentmanagement\\V1\\GPBMetadata\xea\x02\"Edr::Internal::Agentmanagement::V1b\x06proto3"
 
 var (
@@ -542,34 +926,58 @@ func file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP() [
 }
 
 var file_edr_internal_agentmanagement_v1_agent_management_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_edr_internal_agentmanagement_v1_agent_management_proto_goTypes = []any{
 	(OpenSessionErrorReason)(0),             // 0: edr.internal.agentmanagement.v1.OpenSessionErrorReason
 	(*EnrollRequest)(nil),                   // 1: edr.internal.agentmanagement.v1.EnrollRequest
 	(*EnrollResponse)(nil),                  // 2: edr.internal.agentmanagement.v1.EnrollResponse
-	(*ListRevokedCertificatesRequest)(nil),  // 3: edr.internal.agentmanagement.v1.ListRevokedCertificatesRequest
-	(*RevokedCertificate)(nil),              // 4: edr.internal.agentmanagement.v1.RevokedCertificate
-	(*ListRevokedCertificatesResponse)(nil), // 5: edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse
-	(*OpenSessionRequest)(nil),              // 6: edr.internal.agentmanagement.v1.OpenSessionRequest
-	(*OpenSessionResponse)(nil),             // 7: edr.internal.agentmanagement.v1.OpenSessionResponse
-	(*v1.EnrollRequest)(nil),                // 8: edr.lab.enroll.v1.EnrollRequest
-	(*v1.EnrollResponse)(nil),               // 9: edr.lab.enroll.v1.EnrollResponse
+	(*ClassifyEnrollmentRequest)(nil),       // 3: edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest
+	(*ClassifyEnrollmentResponse)(nil),      // 4: edr.internal.agentmanagement.v1.ClassifyEnrollmentResponse
+	(*ListRevokedCertificatesRequest)(nil),  // 5: edr.internal.agentmanagement.v1.ListRevokedCertificatesRequest
+	(*RevokedCertificate)(nil),              // 6: edr.internal.agentmanagement.v1.RevokedCertificate
+	(*ListRevokedCertificatesResponse)(nil), // 7: edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse
+	(*OpenSessionRequest)(nil),              // 8: edr.internal.agentmanagement.v1.OpenSessionRequest
+	(*OpenSessionResponse)(nil),             // 9: edr.internal.agentmanagement.v1.OpenSessionResponse
+	(*GetUninstallSecretRequest)(nil),       // 10: edr.internal.agentmanagement.v1.GetUninstallSecretRequest
+	(*GetUninstallSecretResponse)(nil),      // 11: edr.internal.agentmanagement.v1.GetUninstallSecretResponse
+	(*ReportUninstallSecretRequest)(nil),    // 12: edr.internal.agentmanagement.v1.ReportUninstallSecretRequest
+	(*ReportUninstallSecretResponse)(nil),   // 13: edr.internal.agentmanagement.v1.ReportUninstallSecretResponse
+	(*v1.EnrollRequest)(nil),                // 14: edr.lab.enroll.v1.EnrollRequest
+	(*v1.EnrollResponse)(nil),               // 15: edr.lab.enroll.v1.EnrollResponse
+	(*SessionRef)(nil),                      // 16: edr.internal.agentmanagement.v1.SessionRef
+	(*v11.UninstallSecretSession)(nil),      // 17: edr.lab.uplink.v1.UninstallSecretSession
+	(*v11.UninstallSecretReport)(nil),       // 18: edr.lab.uplink.v1.UninstallSecretReport
+	(*CheckSessionsRequest)(nil),            // 19: edr.internal.agentmanagement.v1.CheckSessionsRequest
+	(*CheckSessionsResponse)(nil),           // 20: edr.internal.agentmanagement.v1.CheckSessionsResponse
 }
 var file_edr_internal_agentmanagement_v1_agent_management_proto_depIdxs = []int32{
-	8, // 0: edr.internal.agentmanagement.v1.EnrollRequest.request:type_name -> edr.lab.enroll.v1.EnrollRequest
-	9, // 1: edr.internal.agentmanagement.v1.EnrollResponse.response:type_name -> edr.lab.enroll.v1.EnrollResponse
-	4, // 2: edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse.certificates:type_name -> edr.internal.agentmanagement.v1.RevokedCertificate
-	1, // 3: edr.internal.agentmanagement.v1.AgentManagementService.Enroll:input_type -> edr.internal.agentmanagement.v1.EnrollRequest
-	3, // 4: edr.internal.agentmanagement.v1.AgentManagementService.ListRevokedCertificates:input_type -> edr.internal.agentmanagement.v1.ListRevokedCertificatesRequest
-	6, // 5: edr.internal.agentmanagement.v1.AgentManagementService.OpenSession:input_type -> edr.internal.agentmanagement.v1.OpenSessionRequest
-	2, // 6: edr.internal.agentmanagement.v1.AgentManagementService.Enroll:output_type -> edr.internal.agentmanagement.v1.EnrollResponse
-	5, // 7: edr.internal.agentmanagement.v1.AgentManagementService.ListRevokedCertificates:output_type -> edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse
-	7, // 8: edr.internal.agentmanagement.v1.AgentManagementService.OpenSession:output_type -> edr.internal.agentmanagement.v1.OpenSessionResponse
-	6, // [6:9] is the sub-list for method output_type
-	3, // [3:6] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	14, // 0: edr.internal.agentmanagement.v1.EnrollRequest.request:type_name -> edr.lab.enroll.v1.EnrollRequest
+	15, // 1: edr.internal.agentmanagement.v1.EnrollResponse.response:type_name -> edr.lab.enroll.v1.EnrollResponse
+	14, // 2: edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest.request:type_name -> edr.lab.enroll.v1.EnrollRequest
+	6,  // 3: edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse.certificates:type_name -> edr.internal.agentmanagement.v1.RevokedCertificate
+	16, // 4: edr.internal.agentmanagement.v1.GetUninstallSecretRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	17, // 5: edr.internal.agentmanagement.v1.GetUninstallSecretResponse.session:type_name -> edr.lab.uplink.v1.UninstallSecretSession
+	16, // 6: edr.internal.agentmanagement.v1.ReportUninstallSecretRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	18, // 7: edr.internal.agentmanagement.v1.ReportUninstallSecretRequest.report:type_name -> edr.lab.uplink.v1.UninstallSecretReport
+	1,  // 8: edr.internal.agentmanagement.v1.AgentManagementService.Enroll:input_type -> edr.internal.agentmanagement.v1.EnrollRequest
+	3,  // 9: edr.internal.agentmanagement.v1.AgentManagementService.ClassifyEnrollment:input_type -> edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest
+	5,  // 10: edr.internal.agentmanagement.v1.AgentManagementService.ListRevokedCertificates:input_type -> edr.internal.agentmanagement.v1.ListRevokedCertificatesRequest
+	8,  // 11: edr.internal.agentmanagement.v1.AgentManagementService.OpenSession:input_type -> edr.internal.agentmanagement.v1.OpenSessionRequest
+	19, // 12: edr.internal.agentmanagement.v1.AgentManagementService.CheckSessions:input_type -> edr.internal.agentmanagement.v1.CheckSessionsRequest
+	10, // 13: edr.internal.agentmanagement.v1.AgentManagementService.GetUninstallSecret:input_type -> edr.internal.agentmanagement.v1.GetUninstallSecretRequest
+	12, // 14: edr.internal.agentmanagement.v1.AgentManagementService.ReportUninstallSecret:input_type -> edr.internal.agentmanagement.v1.ReportUninstallSecretRequest
+	2,  // 15: edr.internal.agentmanagement.v1.AgentManagementService.Enroll:output_type -> edr.internal.agentmanagement.v1.EnrollResponse
+	4,  // 16: edr.internal.agentmanagement.v1.AgentManagementService.ClassifyEnrollment:output_type -> edr.internal.agentmanagement.v1.ClassifyEnrollmentResponse
+	7,  // 17: edr.internal.agentmanagement.v1.AgentManagementService.ListRevokedCertificates:output_type -> edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse
+	9,  // 18: edr.internal.agentmanagement.v1.AgentManagementService.OpenSession:output_type -> edr.internal.agentmanagement.v1.OpenSessionResponse
+	20, // 19: edr.internal.agentmanagement.v1.AgentManagementService.CheckSessions:output_type -> edr.internal.agentmanagement.v1.CheckSessionsResponse
+	11, // 20: edr.internal.agentmanagement.v1.AgentManagementService.GetUninstallSecret:output_type -> edr.internal.agentmanagement.v1.GetUninstallSecretResponse
+	13, // 21: edr.internal.agentmanagement.v1.AgentManagementService.ReportUninstallSecret:output_type -> edr.internal.agentmanagement.v1.ReportUninstallSecretResponse
+	15, // [15:22] is the sub-list for method output_type
+	8,  // [8:15] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_agentmanagement_v1_agent_management_proto_init() }
@@ -577,13 +985,15 @@ func file_edr_internal_agentmanagement_v1_agent_management_proto_init() {
 	if File_edr_internal_agentmanagement_v1_agent_management_proto != nil {
 		return
 	}
+	file_edr_internal_agentmanagement_v1_agent_presence_proto_init()
+	file_edr_internal_agentmanagement_v1_agent_downlink_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc), len(file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

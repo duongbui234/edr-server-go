@@ -1,0 +1,761 @@
+# Mẫu hợp đồng để review, chưa dùng sinh mã. Xem thiết kế 06.23.
+openapi: 3.1.0
+info:
+  title: EDR Server — Danh tính và quản trị
+  version: 0.1.0-draft
+  description: 'Bản nháp 06.23 chờ Techlead duyệt. API cùng origin với Web Console. Trả Cache-Control:
+    no-store. Hoạt động do tuyến máy chủ quyết định. Mọi yêu cầu ghi cần Origin đã cấu hình; đăng nhập
+    là tuyến duy nhất trước phiên.'
+servers:
+- url: /api/v1
+security:
+- UserSession: []
+paths:
+  /auth/login:
+    post:
+      summary: Đăng nhập
+      operationId: login
+      x-internal-rpc: Login
+      x-edr-action: auth.login
+      x-edr-activity: none
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+      responses:
+        '200':
+          description: Phiên hợp lệ hoặc phiên chỉ dùng để đổi mật khẩu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/LoginDenied'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /auth/session:
+    get:
+      summary: Xem phiên của mình
+      operationId: getSession
+      x-internal-rpc: GetSession
+      x-edr-action: session.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Thông tin phiên đầy đủ để khôi phục giao diện cùng origin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /auth/session/activity:
+    post:
+      summary: Ghi nhận tương tác của người dùng
+      operationId: recordActivity
+      x-internal-rpc: RecordActivity
+      x-edr-action: session.activity
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      responses:
+        '204':
+          description: Đã cập nhật mốc hoạt động của phiên.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /auth/logout:
+    post:
+      summary: Đăng xuất
+      operationId: logout
+      x-internal-rpc: Logout
+      x-edr-action: session.logout
+      x-edr-activity: none
+      security:
+      - UserSession: []
+        CSRFToken: []
+      responses:
+        '204':
+          description: Đã kết thúc phiên hiện tại.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /auth/password/change:
+    post:
+      summary: Đổi mật khẩu của mình
+      operationId: changeOwnPassword
+      x-internal-rpc: ChangeOwnPassword
+      x-edr-action: password.change_own
+      x-edr-activity: none
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordInput'
+      responses:
+        '204':
+          description: Đã đổi mật khẩu và kết thúc các phiên của tài khoản.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users:
+    get:
+      summary: Liệt kê tài khoản
+      operationId: listUsers
+      x-internal-rpc: ListUsers
+      x-edr-action: users.read
+      x-edr-activity: none
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Một trang kết quả.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      summary: Tạo tài khoản
+      operationId: createUser
+      x-internal-rpc: CreateUser
+      x-edr-action: users.create
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserInput'
+      responses:
+        '201':
+          description: Đã tạo tài khoản với mật khẩu tạm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/{user_id}/role:
+    put:
+      summary: Đổi vai trò tài khoản
+      operationId: setUserRole
+      x-internal-rpc: SetUserRole
+      x-edr-action: users.set_role
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/UserID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleInput'
+      responses:
+        '204':
+          description: Đã áp dụng vai trò.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/{user_id}/lock:
+    post:
+      summary: Khoá tài khoản
+      operationId: lockUser
+      x-internal-rpc: LockUser
+      x-edr-action: users.lock
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/UserID'
+      responses:
+        '204':
+          description: Tài khoản đã khoá và các phiên đã bị vô hiệu.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/{user_id}/unlock:
+    post:
+      summary: Mở khoá tài khoản
+      operationId: unlockUser
+      x-internal-rpc: UnlockUser
+      x-edr-action: users.unlock
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/UserID'
+      responses:
+        '204':
+          description: Đã mở khoá tài khoản.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/{user_id}/password/reset:
+    post:
+      summary: Đặt lại mật khẩu
+      operationId: resetUserPassword
+      x-internal-rpc: ResetUserPassword
+      x-edr-action: users.reset_password
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/UserID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemporaryPasswordInput'
+      responses:
+        '204':
+          description: Đã đặt mật khẩu tạm và vô hiệu các phiên của tài khoản.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/{user_id}/sessions/revoke:
+    post:
+      summary: Buộc tài khoản đăng xuất
+      operationId: revokeUserSessions
+      x-internal-rpc: RevokeUserSessions
+      x-edr-action: users.revoke_sessions
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/UserID'
+      responses:
+        '204':
+          description: Đã vô hiệu các phiên của tài khoản.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /users/{user_id}:
+    delete:
+      summary: Xoá mềm tài khoản
+      operationId: deleteUser
+      x-internal-rpc: DeleteUser
+      x-edr-action: users.delete
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/UserID'
+      responses:
+        '204':
+          description: Đã xoá mềm tài khoản và vô hiệu các phiên.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /security-policy:
+    get:
+      summary: Đọc cấu hình bảo mật
+      operationId: getSecurityPolicy
+      x-internal-rpc: GetSecurityPolicy
+      x-edr-action: security_policy.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Cấu hình với phiên bản hiện tại.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityPolicy'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    put:
+      summary: Cập nhật cấu hình bảo mật
+      operationId: updateSecurityPolicy
+      x-internal-rpc: UpdateSecurityPolicy
+      x-edr-action: security_policy.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecurityPolicy'
+      responses:
+        '200':
+          description: Cấu hình đã ghi với phiên bản mới.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityPolicy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    UserSession:
+      type: apiKey
+      in: cookie
+      name: __Host-edr_session
+    CSRFToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  headers:
+    SessionCookie:
+      description: Cookie __Host-edr_session, Secure, HttpOnly, SameSite=Strict, Path=/; đặt Max-Age=0
+        khi kết thúc phiên.
+      schema:
+        type: string
+  parameters:
+    UserID:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        minLength: 1
+  schemas:
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - request_id
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          pattern: ^[A-Z][A-Z0-9_]*$
+        message:
+          type: string
+        request_id:
+          type: string
+          format: uuid
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+            pattern: ^[A-Z][A-Z0-9_]*$
+    Role:
+      type: string
+      enum:
+      - administrator
+      - soc_analyst
+      - read_only
+    LoginInput:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 128
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          writeOnly: true
+      required:
+      - username
+      - password
+      additionalProperties: false
+    Session:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        role:
+          $ref: '#/components/schemas/Role'
+        password_change_required:
+          type: boolean
+        csrf_token:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        idle_expires_at:
+          type: string
+          format: date-time
+        absolute_expires_at:
+          type: string
+          format: date-time
+      required:
+      - user_id
+      - role
+      - password_change_required
+      - csrf_token
+      - idle_expires_at
+      - absolute_expires_at
+      additionalProperties: false
+    ChangePasswordInput:
+      type: object
+      properties:
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          writeOnly: true
+        new_password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          writeOnly: true
+      required:
+      - current_password
+      - new_password
+      additionalProperties: false
+    TemporaryPasswordInput:
+      type: object
+      properties:
+        temporary_password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          writeOnly: true
+      required:
+      - temporary_password
+      additionalProperties: false
+    RoleInput:
+      type: object
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+      required:
+      - role
+      additionalProperties: false
+    CreateUserInput:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 128
+        role:
+          $ref: '#/components/schemas/Role'
+        temporary_password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          writeOnly: true
+      required:
+      - username
+      - role
+      - temporary_password
+      additionalProperties: false
+    User:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 1
+          maxLength: 128
+        role:
+          $ref: '#/components/schemas/Role'
+        password_change_required:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        manually_locked:
+          type: boolean
+        locked_until:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        deleted_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      required:
+      - user_id
+      - username
+      - role
+      - password_change_required
+      - created_at
+      - manually_locked
+      - locked_until
+      - deleted_at
+      additionalProperties: false
+    UserList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - next_cursor
+      additionalProperties: false
+    SecurityPolicy:
+      type: object
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        min_password_length:
+          type: integer
+          minimum: 12
+          maximum: 64
+          default: 12
+        require_uppercase:
+          type: boolean
+        require_lowercase:
+          type: boolean
+        require_digit:
+          type: boolean
+        require_special_character:
+          type: boolean
+        max_password_age_days:
+          type: integer
+          minimum: 0
+          default: 0
+        password_history_count:
+          type: integer
+          minimum: 0
+          default: 0
+        failed_login_limit:
+          type: integer
+          minimum: 1
+          default: 5
+        temporary_lock_seconds:
+          type: integer
+          minimum: 1
+          default: 900
+        max_concurrent_sessions:
+          type: integer
+          minimum: 1
+          default: 3
+        idle_timeout_seconds:
+          type: integer
+          minimum: 1
+          default: 1800
+        absolute_timeout_seconds:
+          type: integer
+          minimum: 1
+          default: 43200
+        allowed_admin_cidrs:
+          type: array
+          items:
+            type: string
+            description: CIDR IPv4 hoặc IPv6 được server phân tích và chuẩn hoá.
+          minItems: 1
+          uniqueItems: true
+      required:
+      - version
+      - min_password_length
+      - require_uppercase
+      - require_lowercase
+      - require_digit
+      - require_special_character
+      - max_password_age_days
+      - password_history_count
+      - failed_login_limit
+      - temporary_lock_seconds
+      - max_concurrent_sessions
+      - idle_timeout_seconds
+      - absolute_timeout_seconds
+      - allowed_admin_cidrs
+      additionalProperties: false
+  responses:
+    BadRequest:
+      description: JSON, đường dẫn hoặc tham số sai (INVALID_REQUEST).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthenticated:
+      description: Phiên thiếu, không hợp lệ hoặc đã hết hạn (SESSION_INVALID).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/SessionCookie'
+    LoginDenied:
+      description: Thông báo chung khi đăng nhập bị từ chối (LOGIN_DENIED).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Phiên còn hiệu lực nhưng thiếu quyền, CSRF sai hoặc cần đổi mật khẩu (FORBIDDEN, CSRF_INVALID,
+        PASSWORD_CHANGE_REQUIRED).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Không có đối tượng (NOT_FOUND).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Trạng thái hoặc phiên bản xung đột (LAST_ADMINISTRATOR, NAME_ALREADY_EXISTS, CALLER_IP_EXCLUDED,
+        POLICY_VERSION_CONFLICT).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InvalidInput:
+      description: Dữ liệu nghiệp vụ không hợp lệ (VALIDATION_FAILED).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: Hệ thống tạm thời không hoàn thành được yêu cầu (TEMPORARILY_UNAVAILABLE).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

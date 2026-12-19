@@ -19,12 +19,14 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -116,6 +118,100 @@ func TestAgentSimReusesSavedIdentity(t *testing.T) {
 	}
 }
 
+// TestEnrollRetriesAfterLostResponse bỏ phản hồi ở biên nhận gRPC, rồi dùng
+// CSR mới từ khoá đã lưu để so byte phản hồi bên Agent nhận với byte đã commit.
+func TestEnrollRetriesAfterLostResponse(t *testing.T) {
+	t.Parallel()
+	lab := startLab(t)
+	token := lab.createToken(t, 1)
+	conn, err := agentsim.DialWithoutCertificate(lab.simConfig(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &enrollv1.EnrollRequest{
+		Token:     token,            // Lượt duy nhất sẽ hết khi phản hồi đầu mất.
+		InstallId: uuid.NewString(), // Bản cài giữ nguyên ID qua các lần gọi.
+		CsrDer:    enrollCSR(t, "KT-05", key),
+		Host:      &enrollv1.HostInfo{MachineGuid: uuid.NewString(), Hostname: "KT-05"},
+	}
+	var first []byte
+	err = conn.Invoke(ctx, enrollv1.AgentEnrollment_Enroll_FullMethodName, req, &first, grpc.ForceCodec(rawEnrollCodec{discard: true}))
+	if err == nil || first != nil || lab.tokenUses(t, token) != 1 {
+		t.Fatal("phản hồi đầu phải mất sau khi đúng một lượt đã commit")
+	}
+	var agentID string
+	if err := sharedDB.QueryRowContext(ctx, `SELECT agent_id FROM agent WHERE install_id = $1`, req.GetInstallId()).Scan(&agentID); err != nil {
+		t.Fatal(err)
+	}
+	stored := lab.storedAgent(t, agentID)
+	req.CsrDer = enrollCSR(t, "KT-05 sau khi đổi tên", key)
+	// GUID chỉ yêu cầu ở lần cài mới. Dữ liệu tự khai không sửa bản cài đã cấp.
+	req.Host = nil
+	for _, change := range []string{"", "UPDATE enrollment_token SET expires_at = now()", "UPDATE enrollment_token SET revoked_at = now()"} {
+		if change != "" {
+			if _, err := managementOwnerDB.ExecContext(ctx, change+` WHERE token_id = (SELECT enrolled_with_token_id FROM agent WHERE agent_id = $1)`, agentID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var retried []byte
+		if err := conn.Invoke(ctx, enrollv1.AgentEnrollment_Enroll_FullMethodName, req, &retried, grpc.ForceCodec(rawEnrollCodec{})); err != nil {
+			t.Fatalf("gửi lại Enroll: %v", err)
+		}
+		if !bytes.Equal(retried, stored.enrollResponse) {
+			t.Fatal("byte Enroll nhận trực tiếp qua gRPC khác byte đã commit")
+		}
+		var response enrollv1.EnrollResponse
+		if err := proto.Unmarshal(retried, &response); err != nil || len(response.GetUninstallSecret()) != 0 {
+			t.Fatal("Enroll gửi lại phải đọc được và để trống bí mật mã gỡ")
+		}
+	}
+	if got := lab.tokenUses(t, token); got != 1 {
+		t.Fatalf("used_count sau gửi lại = %d, cần 1", got)
+	}
+}
+
+// enrollCSR ký một CSR có name do ca thử chọn, dùng key của cùng bản cài.
+// Không ký được là lỗi dữ liệu thử nên dừng ca thay vì gửi CSR hỏng.
+func enrollCSR(t *testing.T, name string, key *ecdsa.PrivateKey) []byte {
+	t.Helper()
+	data, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject: pkix.Name{CommonName: name}, // Đổi tên để hai CSR thành hai yêu cầu khác nhau.
+	}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// rawEnrollCodec mã hoá request như Agent bình thường và nhận byte protobuf
+// trước khi giải mã. discard mô phỏng Agent mất phản hồi đã gửi từ Gateway.
+type rawEnrollCodec struct{ discard bool }
+
+// Name giữ content subtype mà Gateway dùng cho RPC protobuf.
+func (rawEnrollCodec) Name() string { return "proto" }
+
+// Marshal mã hoá v là yêu cầu Enroll, trả lỗi protobuf nếu không mã hoá được.
+func (rawEnrollCodec) Marshal(v any) ([]byte, error) {
+	return proto.Marshal(v.(*enrollv1.EnrollRequest))
+}
+
+// Unmarshal sao chép data trước khi gRPC giải phóng buffer, hoặc trả lỗi cho
+// Agent nếu ca thử yêu cầu bỏ phản hồi. v là nơi Agent sẽ nhận byte protobuf.
+func (c rawEnrollCodec) Unmarshal(data []byte, v any) error {
+	if c.discard {
+		return errors.New("bỏ phản hồi Enroll đã nhận")
+	}
+	*v.(*[]byte) = bytes.Clone(data)
+	return nil
+}
+
 // Token không tồn tại: PERMISSION_DENIED, reason TOKEN_INVALID (06.11).
 func TestEnrollRejectsUnknownToken(t *testing.T) {
 	t.Parallel()
@@ -140,7 +236,9 @@ func TestEnrollRejectsExhaustedToken(t *testing.T) {
 func TestEnrollRejectsExpiredToken(t *testing.T) {
 	t.Parallel()
 	lab := startLab(t)
-	token := lab.createTokenWithTTL(t, 1, -time.Minute)
+	token := lab.createTokenWithTTL(t, 1, 100*time.Millisecond)
+	// Chờ hạn ngắn của fixture qua đi; thao tác quản trị chỉ cấp hạn ở tương lai.
+	time.Sleep(100 * time.Millisecond)
 	_, _, err := agentsim.EnsureEnrolled(context.Background(), lab.simConfig(token), openState(t))
 	wantEnrollError(t, err, codes.PermissionDenied, "TOKEN_EXPIRED")
 }

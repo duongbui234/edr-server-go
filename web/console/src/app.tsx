@@ -1,0 +1,75 @@
+import { LoaderCircle } from "lucide-react";
+import { useEffect } from "react";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
+import { adminRoutes } from "./admin-routes";
+import { apiErrorMessage } from "./api";
+import { useAuth } from "./auth/auth-provider";
+import { FormAlert } from "./components/auth-form";
+import { Header } from "./components/header";
+import { Button } from "./components/ui/button";
+import { ChangePasswordPage } from "./pages/change-password";
+import { LoginPage } from "./pages/login";
+import { MachinesPage } from "./pages/machines";
+
+function RequireFullSession() {
+  const { session } = useAuth();
+  if (!session) return <Navigate to="/login" replace />;
+  if (session.password_change_required) return <Navigate to="/change-password" replace />;
+  return <Outlet />;
+}
+
+function RequireAdministrator() {
+  const { session } = useAuth();
+  if (session?.role === "administrator") return <Outlet />;
+  return <FormAlert>Bạn không có quyền truy cập trang này.</FormAlert>;
+}
+
+export function App() {
+  const { status, session, error, retryBootstrap } = useAuth();
+  const { pathname } = useLocation();
+  const landing = !session ? "/login" : session.password_change_required ? "/change-password" : "/machines";
+  const formLayout = !session || pathname === "/change-password";
+
+  useEffect(() => {
+    // Giúp người dùng bàn phím và trình đọc màn hình nhận biết trang đã đổi.
+    const heading = document.getElementById("page-heading");
+    if (heading) {
+      document.title = `${heading.textContent} · EDR Server`;
+      heading.focus({ preventScroll: true });
+    } else {
+      document.title = "EDR Server";
+    }
+  }, [pathname, status]);
+
+  return <>
+    <a href="#main-content" className="skip-link">Đến nội dung chính</a>
+    <Header />
+    <main id="main-content" tabIndex={-1} className={formLayout ? "auth-background min-h-[calc(100dvh-62px)]" : undefined}>
+      <div className={`layout-width ${formLayout ? "pt-10 pb-12 sm:pt-14" : "py-6"}`}>
+        {status === "loading" ? (
+          <p role="status" className="mx-auto flex max-w-[410px] items-center gap-2 text-sm text-muted-foreground">
+            <LoaderCircle aria-hidden="true" size={17} className="motion-safe:animate-spin" /> Đang kiểm tra phiên…
+          </p>
+        ) : status === "error" ? (
+          <div className="mx-auto grid max-w-[410px] justify-items-start gap-3">
+            <h1 id="page-heading" tabIndex={-1} className="page-title">Không thể tải Web Console</h1>
+            <FormAlert>{apiErrorMessage(error)}</FormAlert>
+            <Button onClick={retryBootstrap}>Thử lại</Button>
+          </div>
+        ) : (
+          <Routes>
+            <Route path="/login" element={session ? <Navigate to={landing} replace /> : <LoginPage />} />
+            <Route path="/change-password" element={session ? <ChangePasswordPage /> : <Navigate to="/login" replace />} />
+            <Route element={<RequireFullSession />}>
+              <Route path="/machines" element={<MachinesPage />} />
+              <Route element={<RequireAdministrator />}>
+                {adminRoutes.map(({ path, component: Component }) => <Route key={path} path={path} element={<Component />} />)}
+              </Route>
+            </Route>
+            <Route path="*" element={<Navigate to={landing} replace />} />
+          </Routes>
+        )}
+      </div>
+    </main>
+  </>;
+}

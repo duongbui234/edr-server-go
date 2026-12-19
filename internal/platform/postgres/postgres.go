@@ -1,7 +1,7 @@
 // Package postgres mở kết nối PostgreSQL và chạy migration cho một service.
 //
-// Mỗi service có database và role riêng (ADR 0002), nên mỗi service gọi Open
-// với chuỗi kết nối của chính nó và chạy migration của chính nó.
+// Mỗi service có database riêng, với role migration và role runtime tách
+// nhau (ADR 0002, ADR 0009).
 package postgres
 
 import (
@@ -9,10 +9,12 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"os"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // đăng ký driver "pgx" cho database/sql
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 )
 
 // Open mở pool kết nối tới PostgreSQL và kiểm kết nối được.
@@ -46,11 +48,34 @@ func Open(ctx context.Context, dsn string) (*sql.DB, error) {
 	return db, nil
 }
 
+// OpenFromEnv lấy DSN ở biến name do service đặt và mở database. ctx giới
+// hạn lần ping đầu. Bên gọi đóng pool nhận được; thiếu biến hoặc kết nối
+// thất bại thì trả lỗi.
+func OpenFromEnv(ctx context.Context, name string) (*sql.DB, error) {
+	dsn := os.Getenv(name)
+	if dsn == "" {
+		return nil, fmt.Errorf("thiếu biến môi trường %s", name)
+	}
+	return Open(ctx, dsn)
+}
+
+// RunMigrationCommand chạy lệnh migrate, với ctx nhận tín hiệu dừng, DSN ở
+// envName và hàm migrate đọc bộ SQL nhúng của service. Bước này dùng role
+// migration và không mở cổng. Lỗi kết nối hay migration được trả cho CLI.
+func RunMigrationCommand(ctx context.Context, envName string, migrate func(context.Context, *sql.DB) error) error {
+	db, err := OpenFromEnv(ctx, envName)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	return migrate(ctx, db)
+}
+
 // Migrate chạy mọi migration chưa chạy, theo thứ tự số phiên bản.
 //
 // Migration là tệp SQL đánh số (00001_….sql) nhúng trong binary của service.
 // goose ghi các phiên bản đã chạy vào bảng goose_db_version, nên chạy lại
-// Migrate lúc khởi động là an toàn: phiên bản đã có thì bỏ qua.
+// lệnh migrate là an toàn: phiên bản đã có thì bỏ qua.
 //
 // Tham số:
 //   - ctx:        huỷ thì dừng giữa chừng; migration đang chạy dở được goose
@@ -60,7 +85,13 @@ func Open(ctx context.Context, dsn string) (*sql.DB, error) {
 //
 // Lỗi khi một migration lỗi; các migration trước đó đã chạy vẫn giữ.
 func Migrate(ctx context.Context, db *sql.DB, migrations fs.FS) error {
-	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations)
+	// Một lần migrate giữ lock theo kết nối, để hai job không cùng áp dụng
+	// một phiên bản khi người vận hành chạy lại song song.
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return fmt.Errorf("tạo khoá migration: %w", err)
+	}
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations, goose.WithSessionLocker(locker))
 	if err != nil {
 		return fmt.Errorf("tạo bộ chạy migration: %w", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -58,6 +59,10 @@ type Options struct {
 	// EnrollTimeout: hạn chờ Agent Management trả lời Enroll (06.11: 5 giây).
 	// Quá hạn thì agent nhận SERVER_UNAVAILABLE thay vì chờ mãi.
 	EnrollTimeout time.Duration
+	// EnrollTotalPerMinute và EnrollPerIPPerMinute là hai hạn mức độc lập.
+	// Giá trị 0 khi dựng server trực tiếp dùng mặc định lab 600 và 60.
+	EnrollTotalPerMinute int
+	EnrollPerIPPerMinute int
 	// Database: database của Gateway (edr_agent_gateway), đã chạy Migrate;
 	// giữ mốc đã nhận của từng agent (agent_receive_cursor).
 	Database *sql.DB
@@ -68,9 +73,14 @@ type Options struct {
 	// OpenSessionTimeout: hạn chờ Agent Management trả lời OpenSession.
 	// Quá hạn thì agent nhận SessionClosed SERVER_UNAVAILABLE.
 	OpenSessionTimeout time.Duration
-	// InstanceID: ID của bản Gateway (tên máy hay container), gửi trong
-	// OpenSessionRequest để phiên mới thay được phiên ở bản Gateway khác (06.1).
+	// InstanceID: ID riêng của tiến trình Gateway, gửi trong OpenSessionRequest
+	// để nhận ra tiến trình giữ stream (06.1).
 	InstanceID string
+	// StatusPublisher phát tin nối, ngắt và giữ giờ quan sát cho bản gộp.
+	// Lab tích hợp chỉ kiểm uplink có thể để nil khi không dựng broker.
+	StatusPublisher *StatusPublisher
+	// SessionChecks giữ sổ của đúng tiến trình và chia sẻ với worker Kafka.
+	SessionChecks *SessionChecks
 	// Revocations: danh sách thu hồi trong bộ nhớ (NewRevocationList); phía
 	// gọi chạy Run của nó. Phiên, tải gói và Enroll mang chứng chỉ tra ở đây.
 	Revocations *RevocationList
@@ -92,6 +102,12 @@ type Options struct {
 // Trả *http.Server chưa lắng nghe; phía gọi gọi ServeTLS(listener, "", "")
 // (chứng chỉ đã nằm trong TLSConfig) và Shutdown khi dừng.
 func NewServer(opts Options) *http.Server {
+	if opts.EnrollTotalPerMinute <= 0 {
+		opts.EnrollTotalPerMinute = defaultEnrollTotal
+	}
+	if opts.EnrollPerIPPerMinute <= 0 {
+		opts.EnrollPerIPPerMinute = defaultEnrollPerIP
+	}
 	grpcSrv := grpc.NewServer(
 		// Mọi RPC đi qua kiểm chứng chỉ trước khi tới handler.
 		grpc.ChainUnaryInterceptor(requireCertUnary),
@@ -102,17 +118,29 @@ func NewServer(opts Options) *http.Server {
 		timeout:     opts.EnrollTimeout,
 		revocations: opts.Revocations,
 		log:         opts.Log,
+		limits: enrollLimiter{
+			total: opts.EnrollTotalPerMinute,        // Giới hạn toàn bộ lời gọi trên bản Gateway này.
+			perIP: opts.EnrollPerIPPerMinute,        // Giới hạn lượt chưa xác nhận đang chờ duyệt.
+			ips:   make(map[netip.Addr][]time.Time), // Lưu riêng cửa sổ cho từng địa chỉ đã quan sát.
+			// Phần của từng IP trong giới hạn tổng, trừ trước giới hạn tổng.
+			shares: make(map[netip.Addr][]time.Time),
+		},
 	})
 	// stopping đóng khi http.Server.Shutdown bắt đầu (RegisterOnShutdown bên
 	// dưới): phiên đang mở gửi SessionClosed SERVER_SHUTDOWN rồi kết thúc,
 	// thay vì giữ Shutdown chờ tới hết hạn.
 	stopping := make(chan struct{})
+	if opts.SessionChecks == nil {
+		opts.SessionChecks = NewSessionChecks(opts.AgentManagement, opts.InstanceID, opts.OpenSessionTimeout, opts.Log)
+	}
 	uplinkv1.RegisterAgentSessionServer(grpcSrv, &sessionServer{
 		am:          amv1.NewAgentManagementServiceClient(opts.AgentManagement),
 		cursors:     &cursorStore{db: opts.Database},
 		heartbeat:   opts.HeartbeatInterval,
 		openTimeout: opts.OpenSessionTimeout,
 		instanceID:  opts.InstanceID,
+		checks:      opts.SessionChecks,
+		presence:    opts.StatusPublisher, // Bộ phát dùng ID của tiến trình đang giữ stream.
 		revocations: opts.Revocations,
 		stopping:    stopping,
 		log:         opts.Log,
@@ -255,9 +283,11 @@ type enrollProxy struct {
 	revocations *RevocationList
 	// log: logger của service, ghi lỗi hạ tầng mà agent không được thấy chi tiết.
 	log *slog.Logger
+	// limits giữ ngân sách của tiến trình, dùng chung cho mọi kết nối Enroll.
+	limits enrollLimiter
 }
 
-// Enroll kiểm khuôn dạng rồi chuyển yêu cầu nguyên văn sang Agent Management.
+// Enroll kiểm khuôn dạng và hạn mức, rồi chuyển yêu cầu nguyên văn sang Agent Management.
 //
 // Tham số:
 //   - ctx: context của RPC; huỷ khi agent ngắt kết nối.
@@ -266,9 +296,13 @@ type enrollProxy struct {
 // Trả kết quả của Agent Management. Lỗi:
 //   - PERMISSION_DENIED CERT_REVOKED: kết nối mang chứng chỉ đã thu hồi,
 //     kiểm trước mọi lỗi khuôn dạng;
+//   - RESOURCE_EXHAUSTED RATE_LIMITED kèm RetryInfo: vượt trần theo IP
+//     trong hạn mức tổng (một nửa hạn mức tổng mỗi IP, kể cả lượt hỏi), hạn
+//     mức tổng, hạn mức IP cho lượt chưa phải lượt hỏi, hoặc nhịp hỏi của
+//     hồ sơ đã phân loại;
 //   - PERMISSION_DENIED TOKEN_INVALID: token thiếu tiền tố "edrenr_";
 //   - INVALID_ARGUMENT INVALID_CSR: CSR rỗng hoặc quá 4 KiB;
-//   - INVALID_ARGUMENT không ErrorInfo: install_id không phải UUID (06.11 việc mở 14);
+//   - INVALID_ARGUMENT không ErrorInfo: install_id không phải UUID khác rỗng (06.11 việc mở 14);
 //   - UNAVAILABLE SERVER_UNAVAILABLE kèm RetryInfo: Agent Management không
 //     trả lời trong hạn, hoặc lỗi hạ tầng (infrastructureCodes), hoặc kết
 //     nối mang chứng chỉ khi Gateway không biết danh sách thu hồi (chưa nạp
@@ -292,32 +326,76 @@ func (p *enrollProxy) Enroll(ctx context.Context, req *enrollv1.EnrollRequest) (
 		case certValid:
 		}
 	}
-	if !strings.HasPrefix(req.GetToken(), enrollcontract.TokenPrefix) {
-		return nil, enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_INVALID, "token không hợp lệ")
+	// Nguồn từ kết nối TLS, cùng IP cho các Máy sau proxy. IP không đọc được
+	// thành giá trị rỗng và dùng chung một ngân sách.
+	ip := peerIP(ctx)
+	addr, _ := netip.ParseAddr(ip)
+	addr = addr.WithZone("").Unmap()
+	// Trần theo IP rồi giới hạn tổng, trước khi tốn RPC phân loại.
+	if wait := p.limits.takeAdmission(addr); wait > 0 {
+		return nil, enrollRateError(wait)
 	}
-	if n := len(req.GetCsrDer()); n == 0 || n > maxCSRBytes {
-		return nil, enrollcontract.Error(codes.InvalidArgument, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_INVALID_CSR, "CSR rỗng hoặc quá 4 KiB")
-	}
-	if _, err := uuid.Parse(req.GetInstallId()); err != nil {
-		return nil, status.Error(codes.InvalidArgument, "install_id không phải UUID")
-	}
+	// Dùng một hạn chờ cho cả phân loại và xử lý Enroll.
 	callCtx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
-	resp, err := p.am.Enroll(callCtx, &amv1.EnrollRequest{Request: req, PeerIp: peerIP(ctx)})
+	formatErr := enrollFormatError(req)
+	var pendingID string
+	if formatErr == nil {
+		classified, err := p.am.ClassifyEnrollment(callCtx, &amv1.ClassifyEnrollmentRequest{Request: req})
+		if err != nil {
+			return nil, p.enrollUnavailable(ctx, err)
+		}
+		pendingID = classified.GetPendingRequestId()
+	}
+	if pendingID == "" {
+		if wait := p.limits.takeIP(addr); wait > 0 {
+			return nil, enrollRateError(wait)
+		}
+	}
+	if formatErr != nil {
+		return nil, formatErr
+	}
+	resp, err := p.am.Enroll(callCtx, &amv1.EnrollRequest{
+		Request:          req,       // Yêu cầu nguyên văn để Agent Management kiểm lại.
+		PeerIp:           ip,        // IP thấy trên kết nối để ghi kiểm toán.
+		PendingRequestId: pendingID, // Ràng buộc lượt được miễn hạn mức IP vào đúng hồ sơ.
+	})
 	if err == nil {
 		return resp.GetResponse(), nil
 	}
-	// Lỗi nghiệp vụ Agent Management đã quyết (có reason, hoặc mã lỗi phía
-	// agent như INVALID_ARGUMENT): chuyển nguyên cho agent, vì agent cần đúng
-	// mã đó để biết dừng hay thử lại (06.11, "Mã lỗi và hành vi của agent";
-	// "Gateway chuyển nguyên status cho agent").
+	// Agent cần status nghiệp vụ gốc để biết dừng hay thử lại.
 	if rpcerr.Reason(err) != "" || !infrastructureCodes[status.Code(err)] {
 		return nil, err
 	}
-	// Còn lại là lỗi hạ tầng (quá hạn, mất kết nối, lỗi database): ghi log đủ
-	// chi tiết, agent chỉ nhận SERVER_UNAVAILABLE để thử lại sau.
-	p.log.WarnContext(ctx, "Agent Management không xử lý được Enroll", "err", err)
-	return nil, enrollcontract.RetryError(codes.Unavailable, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_SERVER_UNAVAILABLE,
+	return nil, p.enrollUnavailable(ctx, err)
+}
+
+// enrollFormatError kiểm dữ liệu req trước khi gọi phân loại qua mTLS. Trả
+// lỗi khuôn dạng để Gateway chỉ gửi lỗi đó sau khi đã tính hạn mức IP.
+func enrollFormatError(req *enrollv1.EnrollRequest) error {
+	if !strings.HasPrefix(req.GetToken(), enrollcontract.TokenPrefix) {
+		return enrollcontract.Error(codes.PermissionDenied, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_TOKEN_INVALID, "token không hợp lệ")
+	}
+	if n := len(req.GetCsrDer()); n == 0 || n > maxCSRBytes {
+		return enrollcontract.Error(codes.InvalidArgument, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_INVALID_CSR, "CSR rỗng hoặc quá 4 KiB")
+	}
+	if id, err := uuid.Parse(req.GetInstallId()); err != nil || id == uuid.Nil {
+		return status.Error(codes.InvalidArgument, "install_id phải là UUID khác rỗng")
+	}
+	return nil
+}
+
+// enrollRateError báo Agent cần đợi wait do bộ giới hạn Gateway tính.
+func enrollRateError(wait time.Duration) error {
+	return enrollcontract.RetryError(codes.ResourceExhausted, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_RATE_LIMITED,
+		"vượt giới hạn tần suất đăng ký, thử lại sau", wait)
+}
+
+// enrollUnavailable ghi mã gRPC của lỗi phân loại hoặc Enroll. Chỉ trả lỗi
+// tạm thời và thời gian chờ, giữ dữ liệu yêu cầu ngoài log và phản hồi.
+func (p *enrollProxy) enrollUnavailable(ctx context.Context, err error) error {
+	p.log.WarnContext(ctx, "Agent Management không xử lý được Enroll", "grpc_code", status.Code(err))
+	return enrollcontract.RetryError(codes.Unavailable, enrollv1.EnrollErrorReason_ENROLL_ERROR_REASON_SERVER_UNAVAILABLE,
 		"máy chủ tạm thời không xử lý được, thử lại sau", unavailableRetryAfter)
 }
 

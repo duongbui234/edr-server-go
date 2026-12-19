@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -32,7 +33,10 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
+	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/identityaccess"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
@@ -41,10 +45,24 @@ import (
 // và test chạy song song được.
 var sharedDB *sql.DB
 
+// managementOwnerDB quan sát kết quả commit và gây lỗi có chủ đích bằng role
+// migration. Các RPC trong test vẫn dùng sharedDB với role runtime.
+var managementOwnerDB *sql.DB
+
+// managementRuntimeDSN giúp lệnh CLI mở đúng database và role runtime của lab.
+var managementRuntimeDSN string
+
+// managementRuntimeURL mở pool runtime mới khi bài thử chạy lại toàn bộ service.
+var managementRuntimeURL string
+
 // gatewayDB là database của Agent Gateway (mốc đã nhận), cùng instance
 // PostgreSQL nhưng database riêng như trong lab (spec Phase 0, "Dữ liệu").
 // Mốc khoá theo agent_id, mỗi test có agent riêng nên không đụng nhau.
 var gatewayDB *sql.DB
+
+// identityDB là database riêng của Identity & Access, dùng role runtime khi
+// test HTTPS cấp phiên thật rồi gọi nghiệp vụ của Agent Management.
+var identityDB *sql.DB
 
 // TestMain dựng một PostgreSQL 16 thật bằng testcontainers-go (cùng phiên bản
 // với lab Compose), chạy migration của Agent Management và Agent Gateway,
@@ -63,10 +81,26 @@ func TestMain(m *testing.M) {
 // Trả mã thoát của m.Run, hoặc 1 khi không dựng được PostgreSQL.
 func runWithPostgres(m *testing.M) int {
 	ctx := context.Background()
+	const password = "test-only-password"
+	// Dùng cùng bước cấp quyền của Compose. Mỗi cặp role có chung mật khẩu
+	// thử nghiệm, nhưng quyền thực vẫn được PostgreSQL kiểm tra theo tên role.
 	pg, err := tcpostgres.Run(ctx, "postgres:16.16-alpine",
-		tcpostgres.WithDatabase("edr_agent_management"),
-		tcpostgres.WithUsername("agent_management"),
-		tcpostgres.WithPassword("test-only-password"),
+		tcpostgres.WithDatabase("postgres"),
+		tcpostgres.WithUsername("postgres"),
+		tcpostgres.WithPassword(password),
+		testcontainers.WithEnv(map[string]string{
+			"PGPASSWORD": password,
+			"EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD": password,
+			"EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD":   password,
+			"EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD":    password,
+			"EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD":      password,
+			"EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD":  password,
+			"EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD":    password,
+		}),
+		testcontainers.WithFiles(
+			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/provision.sh", ContainerFilePath: "/etc/edr/postgres/provision.sh", FileMode: 0o644},
+			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/service.sql", ContainerFilePath: "/etc/edr/postgres/service.sql", FileMode: 0o644},
+		),
 		// Chờ tới khi PostgreSQL thật sự nhận kết nối (image khởi động lại
 		// một lần sau khi init, nên chỉ chờ cổng mở là chưa đủ).
 		tcpostgres.BasicWaitStrategies(),
@@ -76,46 +110,80 @@ func runWithPostgres(m *testing.M) int {
 		return 1
 	}
 	defer func() { _ = testcontainers.TerminateContainer(pg) }()
+	code, output, err := pg.Exec(ctx, []string{"sh", "/etc/edr/postgres/provision.sh"})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "chạy bước cấp quyền PostgreSQL:", err)
+		return 1
+	}
+	if code != 0 {
+		log, _ := io.ReadAll(output)
+		fmt.Fprintf(os.Stderr, "cấp quyền PostgreSQL (mã %d): %s\n", code, log)
+		return 1
+	}
 
 	dsn, err := pg.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lấy chuỗi kết nối PostgreSQL:", err)
 		return 1
 	}
-	sharedDB, err = postgres.Open(ctx, dsn)
+	baseDSN, err := url.Parse(dsn)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "đọc chuỗi kết nối PostgreSQL:", err)
+		return 1
+	}
+	sharedDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "agent_management", password, agentmanagement.Migrate)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	defer func() { _ = sharedDB.Close() }()
-	if err := agentmanagement.Migrate(ctx, sharedDB); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-
-	// Database thứ hai cho Gateway: goose giữ bảng phiên bản riêng trong mỗi
-	// database, chung một database thì migration 00001 của hai service đụng nhau.
-	if _, err := sharedDB.ExecContext(ctx, `CREATE DATABASE edr_agent_gateway`); err != nil {
-		fmt.Fprintln(os.Stderr, "tạo database của Gateway:", err)
-		return 1
-	}
-	gwDSN, err := url.Parse(dsn)
+	managementDSN := *baseDSN
+	managementDSN.Path = "/edr_agent_management"
+	managementDSN.User = url.UserPassword("agent_management_runtime", password)
+	managementRuntimeURL = managementDSN.String()
+	managementDSN.User = url.UserPassword("agent_management_migration", password)
+	managementOwnerDB, err = postgres.Open(ctx, managementDSN.String())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	gwDSN.Path = "/edr_agent_gateway"
-	gatewayDB, err = postgres.Open(ctx, gwDSN.String())
+	defer func() { _ = managementOwnerDB.Close() }()
+	managementDSN.User = url.UserPassword("agent_management_runtime", password)
+	managementRuntimeDSN = managementDSN.String()
+	gatewayDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "agent_gateway", password, agentgateway.Migrate)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	defer func() { _ = gatewayDB.Close() }()
-	if err := agentgateway.Migrate(ctx, gatewayDB); err != nil {
+	identityDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "identity_access", password, func(ctx context.Context, db *sql.DB) error {
+		return identityaccess.Migrate(ctx, db, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
+	})
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	defer func() { _ = identityDB.Close() }()
 	return m.Run()
+}
+
+// migrateAndOpenRuntime dùng DSN của container test (dsn), tên miền database
+// (domain), mật khẩu thử nghiệm (password) và hàm migrate của service. Hàm
+// trả pool runtime cho bài test, hoặc lỗi kết nối hay chạy migration. ctx
+// truyền thời hạn cho kết nối và migration.
+func migrateAndOpenRuntime(ctx context.Context, dsn url.URL, domain, password string, migrate func(context.Context, *sql.DB) error) (*sql.DB, error) {
+	dsn.Path = "/edr_" + domain
+	dsn.User = url.UserPassword(domain+"_migration", password)
+	migrationDB, err := postgres.Open(ctx, dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = migrationDB.Close() }()
+	if err := migrate(ctx, migrationDB); err != nil {
+		return nil, err
+	}
+	dsn.User = url.UserPassword(domain+"_runtime", password)
+	return postgres.Open(ctx, dsn.String())
 }
 
 // lab là một bộ Agent Management và Agent Gateway chạy trong tiến trình test,
@@ -123,6 +191,8 @@ func runWithPostgres(m *testing.M) int {
 type lab struct {
 	// gatewayAddr: địa chỉ cổng agent của Gateway, dạng "127.0.0.1:port".
 	gatewayAddr string
+	// gatewayOptions giữ cấu hình TLS và kết nối nội bộ để dựng thêm một Gateway.
+	gatewayOptions agentgateway.Options
 	// caPool: tập chứng chỉ CA lab, để kiểm chứng chỉ trả về và để agent
 	// giả lập tin Gateway.
 	caPool *x509.CertPool
@@ -138,11 +208,17 @@ type lab struct {
 	// stopGateway bắt đầu dừng cổng agent (http.Server.Shutdown), để thử
 	// phiên đang mở nhận SERVER_SHUTDOWN. Trả khi cổng đã dừng hẳn.
 	stopGateway func()
+	// crashGateway cắt cổng agent và tắt publisher để mô phỏng mất tiến trình.
+	crashGateway func()
 	// revocations: danh sách thu hồi của Gateway, để test đọc Ready (/readyz).
 	revocations *agentgateway.RevocationList
 	// agentManagement: kết nối gRPC nội bộ tới Agent Management, như Gateway
 	// dùng, để test gọi thẳng hợp đồng nội bộ (ListRevokedCertificates).
 	agentManagement *grpc.ClientConn
+	// internalIdentities: nơi bước cấp ghi chứng chỉ mTLS trong lab tạm của test.
+	internalIdentities string
+	// managementConfig dùng lại DB, CA và khoá mã gỡ khi khởi động Run.
+	managementConfig agentmanagement.Config
 	// revocationPoll: chu kỳ Gateway hỏi danh sách thu hồi, cũng là độ trễ
 	// tối đa từ lúc thu hồi tới lúc Gateway từ chối chứng chỉ.
 	revocationPoll time.Duration
@@ -206,9 +282,18 @@ func writeLabPackages(t *testing.T) (*os.Root, []byte, string) {
 
 // labOptions là tuỳ chọn của startLabWith; giá trị 0 lấy mặc định của lab.
 type labOptions struct {
-	// heartbeat: chu kỳ heartbeat của Gateway; mặc định 30 giây như cấu hình
+	ticket19CertTTL time.Duration
+	// presenceNow cho API Máy dùng cùng giờ với consumer trong ca mất liên lạc.
+	presenceNow func() time.Time
+	lostAfter   time.Duration // Ngưỡng riêng để kiểm cấu hình thời gian offline.
+	// log ghi log của hai service khi bài kiểm thử cần kiểm nội dung. Mặc
+	// định bỏ log để nhiều lab chạy song song không trộn thông báo.
+	log *slog.Logger
+	// heartbeat: chu kỳ heartbeat của Gateway; mặc định 60 giây như cấu hình
 	// mặc định. Test heartbeat đặt ngắn để không phải chờ lâu.
 	heartbeat time.Duration
+	// statusBrokers bật producer trạng thái thật cho các ca kiểm agent.status.
+	statusBrokers []string
 	// revocationPageSize: số dòng mỗi trang Gateway xin khi nạp danh sách
 	// thu hồi; 0 = mặc định của server. Test đặt 1 để Gateway phải đi nhiều trang.
 	revocationPageSize int32
@@ -232,13 +317,19 @@ func startLab(t *testing.T) *lab {
 //   - opts: tuỳ chọn; xem labOptions.
 func startLabWith(t *testing.T, opts labOptions) *lab {
 	t.Helper()
+	if opts.ticket19CertTTL == 0 {
+		opts.ticket19CertTTL = 10 * 365 * 24 * time.Hour
+	}
 	if opts.heartbeat == 0 {
-		opts.heartbeat = 30 * time.Second
+		opts.heartbeat = agentpresencecontract.Interval
 	}
 	if opts.revocationMaxStaleness == 0 {
 		opts.revocationMaxStaleness = time.Minute
 	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	log := opts.log
+	if log == nil {
+		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
 
 	// CA lab riêng của test, và chứng chỉ server của Gateway cho tên 127.0.0.1.
 	caDir := t.TempDir()
@@ -257,7 +348,27 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(ca.CertPEM())
 
-	// Agent Management: gRPC nội bộ trên cổng ngẫu nhiên.
+	// Bộ cấp danh tính của Compose, dùng hai CA riêng như lab thật.
+	internalIdentities := t.TempDir()
+	if err := agentmanagement.ProvisionInternalCA(t.TempDir(), internalIdentities, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	amIdentity := loadInternalIdentity(t, internalIdentities, mtls.AgentManagement)
+	gwIdentity := loadInternalIdentity(t, internalIdentities, mtls.AgentGateway)
+	keyDir := t.TempDir()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	const keyVersion = "test"
+	if err := os.WriteFile(filepath.Join(keyDir, keyVersion), key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secrets, err := agentmanagement.LoadUninstallSecrets(keyDir, keyVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Agent Management: gRPC qua mTLS trên cổng ngẫu nhiên.
 	amListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -265,9 +376,12 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 	// serveAgentManagement chạy một server Agent Management trên listener l;
 	// restartAgentManagement gọi lại nó trên cùng địa chỉ.
 	serveAgentManagement := func(l net.Listener) *grpc.Server {
-		srv := agentmanagement.NewGRPCServer(sharedDB, ca, agentmanagement.ServerOptions{
-			AgentCertTTL: 10 * 365 * 24 * time.Hour,
-			Log:          log,
+		srv := agentmanagement.NewGRPCServer(sharedDB, ca, amIdentity, agentmanagement.ServerOptions{
+			AgentCertTTL:     opts.ticket19CertTTL, // Hạn bài thử chứng chỉ.
+			Log:              log,                  // Log của từng lab riêng.
+			UninstallSecrets: secrets,              // Cùng khoá qua restart như volume lab.
+			PresenceNow:      opts.presenceNow,     // Đồng hồ điều khiển được cho ca kiểm mất liên lạc.
+			LostAfter:        opts.lostAfter,       // Dùng mặc định khi bài thử không truyền ngưỡng.
 		})
 		go func() { _ = srv.Serve(l) }()
 		return srv
@@ -288,9 +402,8 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		am = serveAgentManagement(l)
 	}
 
-	// Gateway gọi Agent Management qua gRPC nội bộ, không mã hoá, như trong
-	// lab, bằng đúng hàm Run của Gateway dùng (cùng cách nối lại).
-	amConn, err := agentgateway.DialAgentManagement(amListener.Addr().String())
+	// Gateway gọi Agent Management qua mTLS và dùng cách nối lại của Run.
+	amConn, err := agentgateway.DialAgentManagement(amListener.Addr().String(), gwIdentity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +433,33 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 	}
 
 	packages, packageBytes, packageFile := writeLabPackages(t)
-	gw := agentgateway.NewServer(agentgateway.Options{
+	instanceID := "test-" + t.Name()
+	var publisher *agentgateway.StatusPublisher
+	stopPublisher := func() {}
+	if len(opts.statusBrokers) != 0 {
+		var err error
+		publisher, err = agentgateway.NewStatusPublisher(opts.statusBrokers, agentpresencecontract.Topic, instanceID, log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			publisher.Run(ctx, 100*time.Millisecond) // Cùng bản gộp, rút ngắn lúc chờ trong ca tích hợp.
+		}()
+		stopPublisher = sync.OnceFunc(func() {
+			cancel()
+			<-done
+			flushCtx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+			defer stop()
+			if err := publisher.Close(flushCtx); err != nil {
+				t.Error(err)
+			}
+		})
+		t.Cleanup(stopPublisher)
+	}
+	gatewayOptions := agentgateway.Options{
 		ServerCertificate: serverCert,
 		ClientCAs:         pool,
 		AgentManagement:   amConn,
@@ -328,47 +467,95 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		// Database: database riêng của Gateway; mốc khoá theo agent_id nên
 		// các test chạy song song không đụng nhau.
 		Database: gatewayDB,
-		// HeartbeatInterval: 30 giây như mặc định, hoặc ngắn cho test heartbeat.
+		// HeartbeatInterval: 60 giây như mặc định, hoặc ngắn cho test heartbeat.
 		HeartbeatInterval: opts.heartbeat,
 		// OpenSessionTimeout: như mặc định của cấu hình.
 		OpenSessionTimeout: 5 * time.Second,
 		// InstanceID: tên test, để log phân biệt các lab chạy song song.
-		InstanceID: "test-" + t.Name(),
+		InstanceID:      instanceID,
+		StatusPublisher: publisher, // Chỉ các ca dùng broker mới phát tin trạng thái.
 		// Packages: thư mục gói lab riêng của test (writeLabPackages).
 		Packages: packages,
 		// Revocations: danh sách thu hồi đã nạp ở trên.
 		Revocations: revocations,
 		Log:         log,
-	})
-	gwListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
 	}
-	go func() {
-		if err := gw.ServeTLS(gwListener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			t.Errorf("cổng agent dừng bất thường: %v", err)
-		}
-	}()
-	stopGateway := func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = gw.Shutdown(shutdownCtx)
-	}
-	t.Cleanup(stopGateway)
+	gatewayAddr, stopGateway, closeGateway := serveLabGatewayWithCrash(t, gatewayOptions)
 
+	identityDir := filepath.Join(internalIdentities, mtls.AgentManagement)
 	return &lab{
-		gatewayAddr:            gwListener.Addr().String(),
+		gatewayAddr:            gatewayAddr,
+		gatewayOptions:         gatewayOptions,
 		caPool:                 pool,
 		caFile:                 agentmanagement.CACertPath(caDir),
 		stopAgentManagement:    stopAgentManagement,
 		restartAgentManagement: restartAgentManagement,
 		stopGateway:            stopGateway,
+		crashGateway:           func() { stopPublisher(); closeGateway() },
 		revocationPoll:         revocationPoll,
 		agentManagement:        amConn,
-		revocations:            revocations,
-		packageBytes:           packageBytes,
-		packageFile:            packageFile,
+		internalIdentities:     internalIdentities,
+		managementConfig: agentmanagement.Config{
+			DatabaseURL:         managementRuntimeURL,                  // Cùng database qua mỗi lần khởi động.
+			CADir:               caDir,                                 // Cùng Agent CA đã dùng để cấp chứng chỉ.
+			GRPCAddr:            amListener.Addr().String(),            // Dùng lại cổng sau khi dừng gRPC.
+			AgentCertTTL:        opts.ticket19CertTTL,                  // Cùng hạn với gRPC của lab.
+			InternalTLSCAFile:   filepath.Join(identityDir, "ca.crt"),  // CA nội bộ của lab.
+			InternalTLSCertFile: filepath.Join(identityDir, "tls.crt"), // Chứng chỉ Agent Management của lab.
+			InternalTLSKeyFile:  filepath.Join(identityDir, "tls.key"), // Khoá riêng của chứng chỉ đó.
+			UninstallKeyDir:     keyDir,                                // Volume khoá của lab.
+			UninstallKeyVersion: keyVersion,                            // Cùng phiên bản khoá trước khi dừng.
+			// LostAfter bằng envDefault 720h của Config: Run từ chối giá trị
+			// không dương, và literal này không đi qua bước đọc biến môi trường.
+			LostAfter: 720 * time.Hour,
+		},
+		revocations:  revocations,
+		packageBytes: packageBytes,
+		packageFile:  packageFile,
 	}
+}
+
+// serveLabGateway mở cổng Agent TLS thật theo opts rồi trả địa chỉ và hàm
+// dừng. Đăng ký cleanup cho test, lỗi mở cổng làm dừng test ngay.
+func serveLabGateway(t *testing.T, opts agentgateway.Options) (string, func()) {
+	t.Helper()
+	addr, stop, _ := serveLabGatewayWithCrash(t, opts)
+	return addr, stop
+}
+
+// serveLabGatewayWithCrash còn trả hàm cắt ngay kết nối TCP, không chạy
+// callback báo shutdown của Gateway. Caller tắt publisher khi mô phỏng kill.
+func serveLabGatewayWithCrash(t *testing.T, opts agentgateway.Options) (string, func(), func()) {
+	t.Helper()
+	gw := agentgateway.NewServer(opts)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		if err := gw.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("cổng agent dừng bất thường: %v", err)
+		}
+	}()
+	stop := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = gw.Shutdown(ctx)
+	}
+	t.Cleanup(stop)
+	return listener.Addr().String(), stop, func() { _ = gw.Close() }
+}
+
+// loadInternalIdentity đọc danh tính name từ cây thư mục base mà bước cấp
+// vừa ghi, theo đúng tên các tệp Compose mount cho dịch vụ.
+func loadInternalIdentity(t *testing.T, base, name string) *mtls.Identity {
+	t.Helper()
+	dir := filepath.Join(base, name)
+	identity, err := mtls.Load(filepath.Join(dir, "ca.crt"), filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key"), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return identity
 }
 
 // createToken tạo token lab cho nhóm riêng của test, hạn 1 giờ.
@@ -397,11 +584,18 @@ func (l *lab) revoke(t *testing.T, agentID string) {
 	}
 }
 
-// createTokenWithTTL tạo token lab; ttl âm cho token đã quá hạn.
+// createTokenWithTTL tạo token lab có hạn ttl theo giờ PostgreSQL.
 func (l *lab) createTokenWithTTL(t *testing.T, maxUses int, ttl time.Duration) string {
 	t.Helper()
-	token, err := agentmanagement.CreateToken(context.Background(), sharedDB, agentmanagement.TokenSpec{
-		Group:     "test-" + t.Name(),
+	ctx := context.Background()
+	group := "test-" + t.Name()
+	if _, err := sharedDB.ExecContext(ctx, `
+		INSERT INTO agent_group (group_id, name) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING`,
+		uuid.New(), group); err != nil {
+		t.Fatalf("chuẩn bị nhóm cho token: %v", err)
+	}
+	token, err := agentmanagement.CreateToken(ctx, sharedDB, agentmanagement.TokenSpec{
+		Group:     group,
 		MaxUses:   maxUses,
 		TTL:       ttl,
 		CreatedBy: "test",
@@ -433,6 +627,7 @@ func (l *lab) tokenUses(t *testing.T, token string) int {
 // dòng agent, nhóm của nó và chứng chỉ đã cấp.
 type storedAgent struct {
 	installID      string    // agent.install_id
+	machineGUID    string    // agent.machine_guid từ Hello của bản cài thử.
 	lifecycle      string    // agent.lifecycle
 	groupName      string    // agent_group.name của agent.group_id
 	enrollResponse []byte    // agent.enroll_response (protobuf)
@@ -448,13 +643,13 @@ func (l *lab) storedAgent(t *testing.T, agentID string) storedAgent {
 	t.Helper()
 	var a storedAgent
 	err := sharedDB.QueryRowContext(context.Background(), `
-		SELECT a.install_id::text, a.lifecycle::text, g.name, a.enroll_response,
+		SELECT a.install_id::text, a.machine_guid, a.lifecycle::text, g.name, a.enroll_response,
 		       c.serial_hex, c.revoked_at IS NOT NULL, c.not_before, c.not_after
 		FROM agent a
 		JOIN agent_group g USING (group_id)
 		JOIN agent_certificate c USING (agent_id)
 		WHERE a.agent_id = $1`, agentID).
-		Scan(&a.installID, &a.lifecycle, &a.groupName, &a.enrollResponse, &a.serialHex, &a.revoked, &a.notBefore, &a.notAfter)
+		Scan(&a.installID, &a.machineGUID, &a.lifecycle, &a.groupName, &a.enrollResponse, &a.serialHex, &a.revoked, &a.notBefore, &a.notAfter)
 	if err != nil {
 		t.Fatalf("đọc agent %s đã lưu: %v", agentID, err)
 	}

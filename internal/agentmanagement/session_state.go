@@ -1,0 +1,77 @@
+package agentmanagement
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
+)
+
+// maxObservationSkew là độ lệch đồng hồ tối đa được chấp nhận giữa Gateway,
+// máy tạo giờ quan sát, và nơi kiểm giờ đó (đồng hồ Agent Management hoặc
+// clock_timestamp() của PostgreSQL). Hai máy đồng bộ NTP chỉ lệch vài mili
+// giây; 5 giây đủ cho máy vừa khởi động hay NTP chậm, mà vẫn bỏ giờ hỏng rõ.
+// Không có dung sai này, Gateway chạy nhanh hơn 1 ms là mọi giờ Hello và
+// heartbeat vừa tới đều bị bỏ.
+const maxObservationSkew = 5 * time.Second
+
+// observationTime đổi giờ quan sát unixMS (mili giây Unix, do Gateway đo) sang
+// giờ lưu cho phiên, khi đối chiếu với now của bên đang ghi (Agent Management
+// hoặc PostgreSQL). Giờ ở tương lai trong maxObservationSkew được kẹp về now,
+// để lần thấy cuối không vượt giờ của bên ghi. Trả NULL cho giờ thiếu (≤ 0)
+// hoặc lệch quá ngưỡng, và đếm vào rejected (nil thì không đếm) để theo dõi.
+func observationTime(unixMS int64, now time.Time, rejected prometheus.Counter) sql.NullTime {
+	if unixMS > 0 && unixMS <= now.Add(maxObservationSkew).UnixMilli() {
+		at := time.UnixMilli(unixMS).UTC()
+		if at.After(now) {
+			at = now.UTC() // Gateway chạy nhanh hơn trong dung sai: coi như vừa thấy.
+		}
+		return sql.NullTime{Time: at, Valid: true}
+	}
+	if rejected != nil {
+		rejected.Inc()
+	}
+	return sql.NullTime{}
+}
+
+// persistSession lưu phiên sau xác thực, khi tx đã khoá Agent và chứng chỉ.
+// Giữ giờ thấy cũ nếu Hello mới thiếu giờ hợp lệ. Trả lỗi để bên gọi rollback
+// cả cập nhật phiên cũ và lần mở mới.
+// supports đến từ Hello đã đối chiếu; chỉ cấp quyền cho phiên vừa lưu.
+func persistSession(ctx context.Context, tx *sql.Tx, agentID, sessionID uuid.UUID, serial, gatewayID, agentVersion string, now time.Time, observed sql.NullTime, supports bool) error {
+	var lastSeen sql.NullTime
+	err := tx.QueryRowContext(ctx, `
+		UPDATE agent_session
+		SET is_current = false, ended_at = COALESCE(ended_at, $2),
+		    ended_reason = COALESCE(ended_reason, 'replaced')
+		WHERE agent_id = $1 AND is_current
+		RETURNING last_seen_at`, agentID, now).Scan(&lastSeen)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("kết thúc phiên cũ: %w", err)
+	}
+
+	// Chỉ Agent Gateway được chính sách mTLS của OpenSession cấp quyền.
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO agent_session
+		    (session_id, agent_id, certificate_serial_hex, gateway_service, gateway_instance_id, opened_at, last_seen_at, supports_uninstall_secret)
+		VALUES ($1, $2, $3, $4, $5, $6, GREATEST($7::timestamptz, $8::timestamptz), $9)`,
+		sessionID, agentID, serial, mtls.AgentGateway, gatewayID, now, lastSeen, observed, supports); err != nil {
+		return fmt.Errorf("lưu phiên hiện hành: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE agent SET lifecycle = 'active', agent_version = COALESCE(NULLIF($2, ''), agent_version),
+		    uninstall_secret_supported = uninstall_secret_supported OR $3
+		WHERE agent_id = $1 AND (lifecycle = 'lost' OR (NULLIF($2, '') IS NOT NULL AND agent_version <> $2)
+		                       OR ($3 AND NOT uninstall_secret_supported))`,
+		agentID, agentVersion, supports); err != nil {
+		return fmt.Errorf("cập nhật Agent đã mở phiên: %w", err)
+	}
+	return nil
+}

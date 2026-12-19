@@ -66,6 +66,28 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        identityaccess:
+          files: ["**/internal/identityaccess/**", "**/cmd/edr-identity-access/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: Identity & Access không import code của container khác; gọi qua gRPC (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/identityaccess
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
+        apigateway:
+          files: ["**/internal/apigateway/**", "**/cmd/edr-api-gateway/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: API Gateway không import code của container khác; gọi qua gRPC (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/apigateway
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
         agentsim:
           # Agent giả lập là công cụ test, không phải container, nhưng cùng
           # luật: chỉ thấy server qua hợp đồng, như agent thật (spec Phase 0).

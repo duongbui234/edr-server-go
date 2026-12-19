@@ -106,6 +106,112 @@ func (Stream) EnumDescriptor() ([]byte, []int) {
 	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{0}
 }
 
+// Trạng thái cấp bí mật của phiên đã thương lượng trong HelloResult.
+type UninstallSecretState int32
+
+const (
+	UninstallSecretState_UNINSTALL_SECRET_STATE_UNSPECIFIED  UninstallSecretState = 0 // Không gửi trong phiên đã thương lượng.
+	UninstallSecretState_UNINSTALL_SECRET_STATE_PENDING      UninstallSecretState = 1 // Đã chuẩn bị offer, chờ xác nhận lưu.
+	UninstallSecretState_UNINSTALL_SECRET_STATE_ACKNOWLEDGED UninstallSecretState = 2 // Server đã ghi nhận xác nhận lưu.
+	UninstallSecretState_UNINSTALL_SECRET_STATE_LOST         UninstallSecretState = 3 // Agent báo mất sau xác nhận, chờ xử lý việc 4.3.
+	UninstallSecretState_UNINSTALL_SECRET_STATE_DEFERRED     UninstallSecretState = 4 // Đường cấp tạm lỗi, thử lại vào phiên sau.
+)
+
+// Enum value maps for UninstallSecretState.
+var (
+	UninstallSecretState_name = map[int32]string{
+		0: "UNINSTALL_SECRET_STATE_UNSPECIFIED",
+		1: "UNINSTALL_SECRET_STATE_PENDING",
+		2: "UNINSTALL_SECRET_STATE_ACKNOWLEDGED",
+		3: "UNINSTALL_SECRET_STATE_LOST",
+		4: "UNINSTALL_SECRET_STATE_DEFERRED",
+	}
+	UninstallSecretState_value = map[string]int32{
+		"UNINSTALL_SECRET_STATE_UNSPECIFIED":  0,
+		"UNINSTALL_SECRET_STATE_PENDING":      1,
+		"UNINSTALL_SECRET_STATE_ACKNOWLEDGED": 2,
+		"UNINSTALL_SECRET_STATE_LOST":         3,
+		"UNINSTALL_SECRET_STATE_DEFERRED":     4,
+	}
+)
+
+func (x UninstallSecretState) Enum() *UninstallSecretState {
+	p := new(UninstallSecretState)
+	*p = x
+	return p
+}
+
+func (x UninstallSecretState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UninstallSecretState) Descriptor() protoreflect.EnumDescriptor {
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[1].Descriptor()
+}
+
+func (UninstallSecretState) Type() protoreflect.EnumType {
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[1]
+}
+
+func (x UninstallSecretState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UninstallSecretState.Descriptor instead.
+func (UninstallSecretState) EnumDescriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{1}
+}
+
+// Kết quả Agent quan sát được tại vùng lưu bí mật trên Máy.
+type UninstallSecretReportKind int32
+
+const (
+	UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_UNSPECIFIED UninstallSecretReportKind = 0 // Mặc định, từ chối khi nhận.
+	UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_STORED      UninstallSecretReportKind = 1 // Agent đã lưu an toàn đúng phiên bản.
+	UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_LOST        UninstallSecretReportKind = 2 // Agent xác định đã mất phiên bản từng được xác nhận.
+)
+
+// Enum value maps for UninstallSecretReportKind.
+var (
+	UninstallSecretReportKind_name = map[int32]string{
+		0: "UNINSTALL_SECRET_REPORT_KIND_UNSPECIFIED",
+		1: "UNINSTALL_SECRET_REPORT_KIND_STORED",
+		2: "UNINSTALL_SECRET_REPORT_KIND_LOST",
+	}
+	UninstallSecretReportKind_value = map[string]int32{
+		"UNINSTALL_SECRET_REPORT_KIND_UNSPECIFIED": 0,
+		"UNINSTALL_SECRET_REPORT_KIND_STORED":      1,
+		"UNINSTALL_SECRET_REPORT_KIND_LOST":        2,
+	}
+)
+
+func (x UninstallSecretReportKind) Enum() *UninstallSecretReportKind {
+	p := new(UninstallSecretReportKind)
+	*p = x
+	return p
+}
+
+func (x UninstallSecretReportKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UninstallSecretReportKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[2].Descriptor()
+}
+
+func (UninstallSecretReportKind) Type() protoreflect.EnumType {
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[2]
+}
+
+func (x UninstallSecretReportKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UninstallSecretReportKind.Descriptor instead.
+func (UninstallSecretReportKind) EnumDescriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{2}
+}
+
 // Lý do agent bỏ bản ghi trước khi gửi được.
 type GapReason int32
 
@@ -139,11 +245,11 @@ func (x GapReason) String() string {
 }
 
 func (GapReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[1].Descriptor()
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[3].Descriptor()
 }
 
 func (GapReason) Type() protoreflect.EnumType {
-	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[1]
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[3]
 }
 
 func (x GapReason) Number() protoreflect.EnumNumber {
@@ -152,7 +258,7 @@ func (x GapReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GapReason.Descriptor instead.
 func (GapReason) EnumDescriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{1}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{3}
 }
 
 // Lý do Gateway từ chối một lô hoặc một GapNotice. Phiên vẫn mở.
@@ -208,11 +314,11 @@ func (x RejectCode) String() string {
 }
 
 func (RejectCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[2].Descriptor()
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[4].Descriptor()
 }
 
 func (RejectCode) Type() protoreflect.EnumType {
-	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[2]
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[4]
 }
 
 func (x RejectCode) Number() protoreflect.EnumNumber {
@@ -221,7 +327,7 @@ func (x RejectCode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RejectCode.Descriptor instead.
 func (RejectCode) EnumDescriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{2}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{4}
 }
 
 // Lý do Gateway đóng phiên.
@@ -281,11 +387,11 @@ func (x CloseReason) String() string {
 }
 
 func (CloseReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[3].Descriptor()
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[5].Descriptor()
 }
 
 func (CloseReason) Type() protoreflect.EnumType {
-	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[3]
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[5]
 }
 
 func (x CloseReason) Number() protoreflect.EnumNumber {
@@ -294,7 +400,7 @@ func (x CloseReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CloseReason.Descriptor instead.
 func (CloseReason) EnumDescriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{3}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{5}
 }
 
 // Thao tác.
@@ -334,11 +440,11 @@ func (x AuthenticationV1_Operation) String() string {
 }
 
 func (AuthenticationV1_Operation) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[4].Descriptor()
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[6].Descriptor()
 }
 
 func (AuthenticationV1_Operation) Type() protoreflect.EnumType {
-	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[4]
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[6]
 }
 
 func (x AuthenticationV1_Operation) Number() protoreflect.EnumNumber {
@@ -347,7 +453,7 @@ func (x AuthenticationV1_Operation) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AuthenticationV1_Operation.Descriptor instead.
 func (AuthenticationV1_Operation) EnumDescriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{14, 0}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{17, 0}
 }
 
 // Kết quả.
@@ -387,11 +493,11 @@ func (x AuthenticationV1_Outcome) String() string {
 }
 
 func (AuthenticationV1_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[5].Descriptor()
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[7].Descriptor()
 }
 
 func (AuthenticationV1_Outcome) Type() protoreflect.EnumType {
-	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[5]
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[7]
 }
 
 func (x AuthenticationV1_Outcome) Number() protoreflect.EnumNumber {
@@ -400,7 +506,7 @@ func (x AuthenticationV1_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AuthenticationV1_Outcome.Descriptor instead.
 func (AuthenticationV1_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{14, 1}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{17, 1}
 }
 
 // Mốc của một luồng: số thứ tự lớn nhất đã được xác nhận liền mạch.
@@ -538,9 +644,11 @@ type Hello struct {
 	LastSeenAck []*Cursor `protobuf:"bytes,7,rep,name=last_seen_ack,json=lastSeenAck,proto3" json:"last_seen_ack,omitempty"`
 	// Định danh hàng đợi của agent, đúng 16 byte. Đổi khi agent tạo lại hàng
 	// đợi; server thấy đổi thì biết dãy số bắt đầu lại.
-	QueueEpoch    []byte `protobuf:"bytes,8,opt,name=queue_epoch,json=queueEpoch,proto3" json:"queue_epoch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	QueueEpoch []byte `protobuf:"bytes,8,opt,name=queue_epoch,json=queueEpoch,proto3" json:"queue_epoch,omitempty"`
+	// Agent có thể lưu và xác nhận bí mật mã gỡ trên phiên này.
+	SupportsUninstallSecret bool `protobuf:"varint,9,opt,name=supports_uninstall_secret,json=supportsUninstallSecret,proto3" json:"supports_uninstall_secret,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -629,6 +737,13 @@ func (x *Hello) GetQueueEpoch() []byte {
 	return nil
 }
 
+func (x *Hello) GetSupportsUninstallSecret() bool {
+	if x != nil {
+		return x.SupportsUninstallSecret
+	}
+	return false
+}
+
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
 type HelloResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -638,9 +753,11 @@ type HelloResult struct {
 	// thì Gateway coi kết nối đã chết.
 	HeartbeatIntervalSeconds uint32 `protobuf:"varint,2,opt,name=heartbeat_interval_seconds,json=heartbeatIntervalSeconds,proto3" json:"heartbeat_interval_seconds,omitempty"`
 	// Mốc server đã nhận cho từng luồng; agent gửi tiếp từ mốc + 1.
-	Received      []*Cursor `protobuf:"bytes,3,rep,name=received,proto3" json:"received,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Received []*Cursor `protobuf:"bytes,3,rep,name=received,proto3" json:"received,omitempty"`
+	// Chỉ có khi Agent khai hỗ trợ; PENDING được theo ngay bởi một offer.
+	UninstallSecretSession *UninstallSecretSession `protobuf:"bytes,4,opt,name=uninstall_secret_session,json=uninstallSecretSession,proto3" json:"uninstall_secret_session,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *HelloResult) Reset() {
@@ -694,6 +811,172 @@ func (x *HelloResult) GetReceived() []*Cursor {
 	return nil
 }
 
+func (x *HelloResult) GetUninstallSecretSession() *UninstallSecretSession {
+	if x != nil {
+		return x.UninstallSecretSession
+	}
+	return nil
+}
+
+// Metadata để Agent phân biệt chưa hỗ trợ, sắp có offer và trạng thái đã lưu.
+type UninstallSecretSession struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	State         UninstallSecretState   `protobuf:"varint,1,opt,name=state,proto3,enum=edr.lab.uplink.v1.UninstallSecretState" json:"state,omitempty"` // Trạng thái từ Agent Management hoặc lỗi tạm tại Gateway.
+	SecretVersion uint64                 `protobuf:"varint,2,opt,name=secret_version,json=secretVersion,proto3" json:"secret_version,omitempty"`        // Phiên bản bí mật; 0 chỉ khi DEFERRED.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UninstallSecretSession) Reset() {
+	*x = UninstallSecretSession{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UninstallSecretSession) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UninstallSecretSession) ProtoMessage() {}
+
+func (x *UninstallSecretSession) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UninstallSecretSession.ProtoReflect.Descriptor instead.
+func (*UninstallSecretSession) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *UninstallSecretSession) GetState() UninstallSecretState {
+	if x != nil {
+		return x.State
+	}
+	return UninstallSecretState_UNINSTALL_SECRET_STATE_UNSPECIFIED
+}
+
+func (x *UninstallSecretSession) GetSecretVersion() uint64 {
+	if x != nil {
+		return x.SecretVersion
+	}
+	return 0
+}
+
+// Gateway gửi sau HelloResult có PENDING, chỉ trên cùng stream.
+type UninstallSecretOffer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SecretVersion uint64                 `protobuf:"varint,1,opt,name=secret_version,json=secretVersion,proto3" json:"secret_version,omitempty"` // Trùng phiên bản trong HelloResult, để Agent lưu và báo lại.
+	Secret        []byte                 `protobuf:"bytes,2,opt,name=secret,proto3" json:"secret,omitempty"`                                     // 32 byte từ Agent Management, chỉ chuyển qua mTLS.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UninstallSecretOffer) Reset() {
+	*x = UninstallSecretOffer{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UninstallSecretOffer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UninstallSecretOffer) ProtoMessage() {}
+
+func (x *UninstallSecretOffer) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UninstallSecretOffer.ProtoReflect.Descriptor instead.
+func (*UninstallSecretOffer) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *UninstallSecretOffer) GetSecretVersion() uint64 {
+	if x != nil {
+		return x.SecretVersion
+	}
+	return 0
+}
+
+func (x *UninstallSecretOffer) GetSecret() []byte {
+	if x != nil {
+		return x.Secret
+	}
+	return nil
+}
+
+// Agent gửi độc lập với uplink telemetry, không chứa lại giá trị bí mật.
+type UninstallSecretReport struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	SecretVersion uint64                    `protobuf:"varint,1,opt,name=secret_version,json=secretVersion,proto3" json:"secret_version,omitempty"`           // Phiên bản từ offer hoặc trạng thái ACKNOWLEDGED.
+	Kind          UninstallSecretReportKind `protobuf:"varint,2,opt,name=kind,proto3,enum=edr.lab.uplink.v1.UninstallSecretReportKind" json:"kind,omitempty"` // Kết quả Agent đã kiểm tại Máy.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UninstallSecretReport) Reset() {
+	*x = UninstallSecretReport{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UninstallSecretReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UninstallSecretReport) ProtoMessage() {}
+
+func (x *UninstallSecretReport) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UninstallSecretReport.ProtoReflect.Descriptor instead.
+func (*UninstallSecretReport) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *UninstallSecretReport) GetSecretVersion() uint64 {
+	if x != nil {
+		return x.SecretVersion
+	}
+	return 0
+}
+
+func (x *UninstallSecretReport) GetKind() UninstallSecretReportKind {
+	if x != nil {
+		return x.Kind
+	}
+	return UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_UNSPECIFIED
+}
+
 // Một lô bản ghi liên tiếp của một luồng.
 type UplinkBatch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -717,7 +1000,7 @@ type UplinkBatch struct {
 
 func (x *UplinkBatch) Reset() {
 	*x = UplinkBatch{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[4]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -729,7 +1012,7 @@ func (x *UplinkBatch) String() string {
 func (*UplinkBatch) ProtoMessage() {}
 
 func (x *UplinkBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[4]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -742,7 +1025,7 @@ func (x *UplinkBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UplinkBatch.ProtoReflect.Descriptor instead.
 func (*UplinkBatch) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{4}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *UplinkBatch) GetStream() Stream {
@@ -800,7 +1083,7 @@ type GapNotice struct {
 
 func (x *GapNotice) Reset() {
 	*x = GapNotice{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[5]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -812,7 +1095,7 @@ func (x *GapNotice) String() string {
 func (*GapNotice) ProtoMessage() {}
 
 func (x *GapNotice) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[5]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -825,7 +1108,7 @@ func (x *GapNotice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GapNotice.ProtoReflect.Descriptor instead.
 func (*GapNotice) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{5}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GapNotice) GetStream() Stream {
@@ -877,7 +1160,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[6]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -889,7 +1172,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[6]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -902,7 +1185,7 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{6}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Ack) GetReceived() *Cursor {
@@ -931,7 +1214,7 @@ type Reject struct {
 
 func (x *Reject) Reset() {
 	*x = Reject{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[7]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -943,7 +1226,7 @@ func (x *Reject) String() string {
 func (*Reject) ProtoMessage() {}
 
 func (x *Reject) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[7]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -956,7 +1239,7 @@ func (x *Reject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reject.ProtoReflect.Descriptor instead.
 func (*Reject) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{7}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Reject) GetStream() Stream {
@@ -1007,7 +1290,7 @@ type SessionClosed struct {
 
 func (x *SessionClosed) Reset() {
 	*x = SessionClosed{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[8]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1019,7 +1302,7 @@ func (x *SessionClosed) String() string {
 func (*SessionClosed) ProtoMessage() {}
 
 func (x *SessionClosed) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[8]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1032,7 +1315,7 @@ func (x *SessionClosed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionClosed.ProtoReflect.Descriptor instead.
 func (*SessionClosed) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{8}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SessionClosed) GetReason() CloseReason {
@@ -1058,7 +1341,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[9]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1070,7 +1353,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[9]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1083,7 +1366,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{9}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{12}
 }
 
 // Frame từ agent lên Gateway trong Connect.
@@ -1097,6 +1380,7 @@ type AgentFrame struct {
 	//	*AgentFrame_Batch
 	//	*AgentFrame_Heartbeat
 	//	*AgentFrame_GapNotice
+	//	*AgentFrame_UninstallSecretReport
 	Body          isAgentFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1104,7 +1388,7 @@ type AgentFrame struct {
 
 func (x *AgentFrame) Reset() {
 	*x = AgentFrame{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[10]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1116,7 +1400,7 @@ func (x *AgentFrame) String() string {
 func (*AgentFrame) ProtoMessage() {}
 
 func (x *AgentFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[10]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1129,7 +1413,7 @@ func (x *AgentFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentFrame.ProtoReflect.Descriptor instead.
 func (*AgentFrame) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{10}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AgentFrame) GetBody() isAgentFrame_Body {
@@ -1175,6 +1459,15 @@ func (x *AgentFrame) GetGapNotice() *GapNotice {
 	return nil
 }
 
+func (x *AgentFrame) GetUninstallSecretReport() *UninstallSecretReport {
+	if x != nil {
+		if x, ok := x.Body.(*AgentFrame_UninstallSecretReport); ok {
+			return x.UninstallSecretReport
+		}
+	}
+	return nil
+}
+
 type isAgentFrame_Body interface {
 	isAgentFrame_Body()
 }
@@ -1199,6 +1492,11 @@ type AgentFrame_GapNotice struct {
 	GapNotice *GapNotice `protobuf:"bytes,4,opt,name=gap_notice,json=gapNotice,proto3,oneof"`
 }
 
+type AgentFrame_UninstallSecretReport struct {
+	// Báo đã lưu hoặc báo mất trên chính stream đã thương lượng.
+	UninstallSecretReport *UninstallSecretReport `protobuf:"bytes,5,opt,name=uninstall_secret_report,json=uninstallSecretReport,proto3,oneof"`
+}
+
 func (*AgentFrame_Hello) isAgentFrame_Body() {}
 
 func (*AgentFrame_Batch) isAgentFrame_Body() {}
@@ -1206,6 +1504,8 @@ func (*AgentFrame_Batch) isAgentFrame_Body() {}
 func (*AgentFrame_Heartbeat) isAgentFrame_Body() {}
 
 func (*AgentFrame_GapNotice) isAgentFrame_Body() {}
+
+func (*AgentFrame_UninstallSecretReport) isAgentFrame_Body() {}
 
 // Frame từ Gateway xuống agent trong Connect.
 type GatewayFrame struct {
@@ -1218,6 +1518,7 @@ type GatewayFrame struct {
 	//	*GatewayFrame_Ack
 	//	*GatewayFrame_Reject
 	//	*GatewayFrame_SessionClosed
+	//	*GatewayFrame_UninstallSecretOffer
 	Body          isGatewayFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1225,7 +1526,7 @@ type GatewayFrame struct {
 
 func (x *GatewayFrame) Reset() {
 	*x = GatewayFrame{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[11]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1237,7 +1538,7 @@ func (x *GatewayFrame) String() string {
 func (*GatewayFrame) ProtoMessage() {}
 
 func (x *GatewayFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[11]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1250,7 +1551,7 @@ func (x *GatewayFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayFrame.ProtoReflect.Descriptor instead.
 func (*GatewayFrame) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{11}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GatewayFrame) GetBody() isGatewayFrame_Body {
@@ -1296,6 +1597,15 @@ func (x *GatewayFrame) GetSessionClosed() *SessionClosed {
 	return nil
 }
 
+func (x *GatewayFrame) GetUninstallSecretOffer() *UninstallSecretOffer {
+	if x != nil {
+		if x, ok := x.Body.(*GatewayFrame_UninstallSecretOffer); ok {
+			return x.UninstallSecretOffer
+		}
+	}
+	return nil
+}
+
 type isGatewayFrame_Body interface {
 	isGatewayFrame_Body()
 }
@@ -1320,6 +1630,11 @@ type GatewayFrame_SessionClosed struct {
 	SessionClosed *SessionClosed `protobuf:"bytes,4,opt,name=session_closed,json=sessionClosed,proto3,oneof"`
 }
 
+type GatewayFrame_UninstallSecretOffer struct {
+	// Bí mật của Agent đã được xác thực, chỉ gửi sau HelloResult có PENDING.
+	UninstallSecretOffer *UninstallSecretOffer `protobuf:"bytes,5,opt,name=uninstall_secret_offer,json=uninstallSecretOffer,proto3,oneof"`
+}
+
 func (*GatewayFrame_HelloResult) isGatewayFrame_Body() {}
 
 func (*GatewayFrame_Ack) isGatewayFrame_Body() {}
@@ -1327,6 +1642,8 @@ func (*GatewayFrame_Ack) isGatewayFrame_Body() {}
 func (*GatewayFrame_Reject) isGatewayFrame_Body() {}
 
 func (*GatewayFrame_SessionClosed) isGatewayFrame_Body() {}
+
+func (*GatewayFrame_UninstallSecretOffer) isGatewayFrame_Body() {}
 
 // Payload của STREAM_TELEMETRY, payload_version = 1.
 type TelemetryBatchV1 struct {
@@ -1339,7 +1656,7 @@ type TelemetryBatchV1 struct {
 
 func (x *TelemetryBatchV1) Reset() {
 	*x = TelemetryBatchV1{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[12]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1351,7 +1668,7 @@ func (x *TelemetryBatchV1) String() string {
 func (*TelemetryBatchV1) ProtoMessage() {}
 
 func (x *TelemetryBatchV1) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[12]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1364,7 +1681,7 @@ func (x *TelemetryBatchV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryBatchV1.ProtoReflect.Descriptor instead.
 func (*TelemetryBatchV1) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{12}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TelemetryBatchV1) GetEvents() []*TelemetryItemV1 {
@@ -1391,7 +1708,7 @@ type TelemetryItemV1 struct {
 
 func (x *TelemetryItemV1) Reset() {
 	*x = TelemetryItemV1{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[13]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1403,7 +1720,7 @@ func (x *TelemetryItemV1) String() string {
 func (*TelemetryItemV1) ProtoMessage() {}
 
 func (x *TelemetryItemV1) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[13]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1416,7 +1733,7 @@ func (x *TelemetryItemV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryItemV1.ProtoReflect.Descriptor instead.
 func (*TelemetryItemV1) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{13}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TelemetryItemV1) GetEventTimeUnixMs() int64 {
@@ -1476,7 +1793,7 @@ type AuthenticationV1 struct {
 
 func (x *AuthenticationV1) Reset() {
 	*x = AuthenticationV1{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[14]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1488,7 +1805,7 @@ func (x *AuthenticationV1) String() string {
 func (*AuthenticationV1) ProtoMessage() {}
 
 func (x *AuthenticationV1) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[14]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1501,7 +1818,7 @@ func (x *AuthenticationV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticationV1.ProtoReflect.Descriptor instead.
 func (*AuthenticationV1) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{14}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AuthenticationV1) GetOperation() AuthenticationV1_Operation {
@@ -1563,7 +1880,7 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\tacked_seq\x18\x02 \x01(\x03R\backedSeq\"J\n" +
 	"\x14PolicySectionVersion\x12\x18\n" +
 	"\asection\x18\x01 \x01(\tR\asection\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\x03R\aversion\"\xf3\x02\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\"\xaf\x03\n" +
 	"\x05Hello\x12\x1d\n" +
 	"\n" +
 	"install_id\x18\x01 \x01(\tR\tinstallId\x12!\n" +
@@ -1574,11 +1891,22 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\x0fcontent_version\x18\x06 \x01(\tR\x0econtentVersion\x12=\n" +
 	"\rlast_seen_ack\x18\a \x03(\v2\x19.edr.lab.uplink.v1.CursorR\vlastSeenAck\x12\x1f\n" +
 	"\vqueue_epoch\x18\b \x01(\fR\n" +
-	"queueEpoch\"\xb1\x01\n" +
+	"queueEpoch\x12:\n" +
+	"\x19supports_uninstall_secret\x18\t \x01(\bR\x17supportsUninstallSecret\"\x96\x02\n" +
 	"\vHelloResult\x12-\n" +
 	"\x13server_time_unix_ms\x18\x01 \x01(\x03R\x10serverTimeUnixMs\x12<\n" +
 	"\x1aheartbeat_interval_seconds\x18\x02 \x01(\rR\x18heartbeatIntervalSeconds\x125\n" +
-	"\breceived\x18\x03 \x03(\v2\x19.edr.lab.uplink.v1.CursorR\breceived\"\xb6\x01\n" +
+	"\breceived\x18\x03 \x03(\v2\x19.edr.lab.uplink.v1.CursorR\breceived\x12c\n" +
+	"\x18uninstall_secret_session\x18\x04 \x01(\v2).edr.lab.uplink.v1.UninstallSecretSessionR\x16uninstallSecretSession\"~\n" +
+	"\x16UninstallSecretSession\x12=\n" +
+	"\x05state\x18\x01 \x01(\x0e2'.edr.lab.uplink.v1.UninstallSecretStateR\x05state\x12%\n" +
+	"\x0esecret_version\x18\x02 \x01(\x04R\rsecretVersion\"U\n" +
+	"\x14UninstallSecretOffer\x12%\n" +
+	"\x0esecret_version\x18\x01 \x01(\x04R\rsecretVersion\x12\x16\n" +
+	"\x06secret\x18\x02 \x01(\fR\x06secret\"\x80\x01\n" +
+	"\x15UninstallSecretReport\x12%\n" +
+	"\x0esecret_version\x18\x01 \x01(\x04R\rsecretVersion\x12@\n" +
+	"\x04kind\x18\x02 \x01(\x0e2,.edr.lab.uplink.v1.UninstallSecretReportKindR\x04kind\"\xb6\x01\n" +
 	"\vUplinkBatch\x121\n" +
 	"\x06stream\x18\x01 \x01(\x0e2\x19.edr.lab.uplink.v1.StreamR\x06stream\x12\x1b\n" +
 	"\tfirst_seq\x18\x02 \x01(\x03R\bfirstSeq\x12\x14\n" +
@@ -1602,21 +1930,23 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\rSessionClosed\x126\n" +
 	"\x06reason\x18\x01 \x01(\x0e2\x1e.edr.lab.uplink.v1.CloseReasonR\x06reason\x12$\n" +
 	"\x0eretry_after_ms\x18\x02 \x01(\rR\fretryAfterMs\"\v\n" +
-	"\tHeartbeat\"\x81\x02\n" +
+	"\tHeartbeat\"\xe5\x02\n" +
 	"\n" +
 	"AgentFrame\x120\n" +
 	"\x05hello\x18\x01 \x01(\v2\x18.edr.lab.uplink.v1.HelloH\x00R\x05hello\x126\n" +
 	"\x05batch\x18\x02 \x01(\v2\x1e.edr.lab.uplink.v1.UplinkBatchH\x00R\x05batch\x12<\n" +
 	"\theartbeat\x18\x03 \x01(\v2\x1c.edr.lab.uplink.v1.HeartbeatH\x00R\theartbeat\x12=\n" +
 	"\n" +
-	"gap_notice\x18\x04 \x01(\v2\x1c.edr.lab.uplink.v1.GapNoticeH\x00R\tgapNoticeB\x06\n" +
+	"gap_notice\x18\x04 \x01(\v2\x1c.edr.lab.uplink.v1.GapNoticeH\x00R\tgapNotice\x12b\n" +
+	"\x17uninstall_secret_report\x18\x05 \x01(\v2(.edr.lab.uplink.v1.UninstallSecretReportH\x00R\x15uninstallSecretReportB\x06\n" +
 	"\x04bodyJ\x04\b\n" +
-	"\x10\x14\"\x8d\x02\n" +
+	"\x10\x14\"\xee\x02\n" +
 	"\fGatewayFrame\x12C\n" +
 	"\fhello_result\x18\x01 \x01(\v2\x1e.edr.lab.uplink.v1.HelloResultH\x00R\vhelloResult\x12*\n" +
 	"\x03ack\x18\x02 \x01(\v2\x16.edr.lab.uplink.v1.AckH\x00R\x03ack\x123\n" +
 	"\x06reject\x18\x03 \x01(\v2\x19.edr.lab.uplink.v1.RejectH\x00R\x06reject\x12I\n" +
-	"\x0esession_closed\x18\x04 \x01(\v2 .edr.lab.uplink.v1.SessionClosedH\x00R\rsessionClosedB\x06\n" +
+	"\x0esession_closed\x18\x04 \x01(\v2 .edr.lab.uplink.v1.SessionClosedH\x00R\rsessionClosed\x12_\n" +
+	"\x16uninstall_secret_offer\x18\x05 \x01(\v2'.edr.lab.uplink.v1.UninstallSecretOfferH\x00R\x14uninstallSecretOfferB\x06\n" +
 	"\x04bodyJ\x04\b\n" +
 	"\x10\x14\"N\n" +
 	"\x10TelemetryBatchV1\x12:\n" +
@@ -1649,7 +1979,17 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\fSTREAM_ALERT\x10\x02\x12\x0f\n" +
 	"\vSTREAM_SCAN\x10\x03\x12\x11\n" +
 	"\rSTREAM_STATUS\x10\x04\x12\x19\n" +
-	"\x15STREAM_COMMAND_RESULT\x10\x05*B\n" +
+	"\x15STREAM_COMMAND_RESULT\x10\x05*\xd1\x01\n" +
+	"\x14UninstallSecretState\x12&\n" +
+	"\"UNINSTALL_SECRET_STATE_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eUNINSTALL_SECRET_STATE_PENDING\x10\x01\x12'\n" +
+	"#UNINSTALL_SECRET_STATE_ACKNOWLEDGED\x10\x02\x12\x1f\n" +
+	"\x1bUNINSTALL_SECRET_STATE_LOST\x10\x03\x12#\n" +
+	"\x1fUNINSTALL_SECRET_STATE_DEFERRED\x10\x04*\x99\x01\n" +
+	"\x19UninstallSecretReportKind\x12,\n" +
+	"(UNINSTALL_SECRET_REPORT_KIND_UNSPECIFIED\x10\x00\x12'\n" +
+	"#UNINSTALL_SECRET_REPORT_KIND_STORED\x10\x01\x12%\n" +
+	"!UNINSTALL_SECRET_REPORT_KIND_LOST\x10\x02*B\n" +
 	"\tGapReason\x12\x1a\n" +
 	"\x16GAP_REASON_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15GAP_REASON_QUEUE_FULL\x10\x01*\xde\x01\n" +
@@ -1687,62 +2027,72 @@ func file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP() []byte {
 	return file_edr_lab_uplink_v1_uplink_proto_rawDescData
 }
 
-var file_edr_lab_uplink_v1_uplink_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_edr_lab_uplink_v1_uplink_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_edr_lab_uplink_v1_uplink_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_edr_lab_uplink_v1_uplink_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_edr_lab_uplink_v1_uplink_proto_goTypes = []any{
 	(Stream)(0),                     // 0: edr.lab.uplink.v1.Stream
-	(GapReason)(0),                  // 1: edr.lab.uplink.v1.GapReason
-	(RejectCode)(0),                 // 2: edr.lab.uplink.v1.RejectCode
-	(CloseReason)(0),                // 3: edr.lab.uplink.v1.CloseReason
-	(AuthenticationV1_Operation)(0), // 4: edr.lab.uplink.v1.AuthenticationV1.Operation
-	(AuthenticationV1_Outcome)(0),   // 5: edr.lab.uplink.v1.AuthenticationV1.Outcome
-	(*Cursor)(nil),                  // 6: edr.lab.uplink.v1.Cursor
-	(*PolicySectionVersion)(nil),    // 7: edr.lab.uplink.v1.PolicySectionVersion
-	(*Hello)(nil),                   // 8: edr.lab.uplink.v1.Hello
-	(*HelloResult)(nil),             // 9: edr.lab.uplink.v1.HelloResult
-	(*UplinkBatch)(nil),             // 10: edr.lab.uplink.v1.UplinkBatch
-	(*GapNotice)(nil),               // 11: edr.lab.uplink.v1.GapNotice
-	(*Ack)(nil),                     // 12: edr.lab.uplink.v1.Ack
-	(*Reject)(nil),                  // 13: edr.lab.uplink.v1.Reject
-	(*SessionClosed)(nil),           // 14: edr.lab.uplink.v1.SessionClosed
-	(*Heartbeat)(nil),               // 15: edr.lab.uplink.v1.Heartbeat
-	(*AgentFrame)(nil),              // 16: edr.lab.uplink.v1.AgentFrame
-	(*GatewayFrame)(nil),            // 17: edr.lab.uplink.v1.GatewayFrame
-	(*TelemetryBatchV1)(nil),        // 18: edr.lab.uplink.v1.TelemetryBatchV1
-	(*TelemetryItemV1)(nil),         // 19: edr.lab.uplink.v1.TelemetryItemV1
-	(*AuthenticationV1)(nil),        // 20: edr.lab.uplink.v1.AuthenticationV1
+	(UninstallSecretState)(0),       // 1: edr.lab.uplink.v1.UninstallSecretState
+	(UninstallSecretReportKind)(0),  // 2: edr.lab.uplink.v1.UninstallSecretReportKind
+	(GapReason)(0),                  // 3: edr.lab.uplink.v1.GapReason
+	(RejectCode)(0),                 // 4: edr.lab.uplink.v1.RejectCode
+	(CloseReason)(0),                // 5: edr.lab.uplink.v1.CloseReason
+	(AuthenticationV1_Operation)(0), // 6: edr.lab.uplink.v1.AuthenticationV1.Operation
+	(AuthenticationV1_Outcome)(0),   // 7: edr.lab.uplink.v1.AuthenticationV1.Outcome
+	(*Cursor)(nil),                  // 8: edr.lab.uplink.v1.Cursor
+	(*PolicySectionVersion)(nil),    // 9: edr.lab.uplink.v1.PolicySectionVersion
+	(*Hello)(nil),                   // 10: edr.lab.uplink.v1.Hello
+	(*HelloResult)(nil),             // 11: edr.lab.uplink.v1.HelloResult
+	(*UninstallSecretSession)(nil),  // 12: edr.lab.uplink.v1.UninstallSecretSession
+	(*UninstallSecretOffer)(nil),    // 13: edr.lab.uplink.v1.UninstallSecretOffer
+	(*UninstallSecretReport)(nil),   // 14: edr.lab.uplink.v1.UninstallSecretReport
+	(*UplinkBatch)(nil),             // 15: edr.lab.uplink.v1.UplinkBatch
+	(*GapNotice)(nil),               // 16: edr.lab.uplink.v1.GapNotice
+	(*Ack)(nil),                     // 17: edr.lab.uplink.v1.Ack
+	(*Reject)(nil),                  // 18: edr.lab.uplink.v1.Reject
+	(*SessionClosed)(nil),           // 19: edr.lab.uplink.v1.SessionClosed
+	(*Heartbeat)(nil),               // 20: edr.lab.uplink.v1.Heartbeat
+	(*AgentFrame)(nil),              // 21: edr.lab.uplink.v1.AgentFrame
+	(*GatewayFrame)(nil),            // 22: edr.lab.uplink.v1.GatewayFrame
+	(*TelemetryBatchV1)(nil),        // 23: edr.lab.uplink.v1.TelemetryBatchV1
+	(*TelemetryItemV1)(nil),         // 24: edr.lab.uplink.v1.TelemetryItemV1
+	(*AuthenticationV1)(nil),        // 25: edr.lab.uplink.v1.AuthenticationV1
 }
 var file_edr_lab_uplink_v1_uplink_proto_depIdxs = []int32{
 	0,  // 0: edr.lab.uplink.v1.Cursor.stream:type_name -> edr.lab.uplink.v1.Stream
-	7,  // 1: edr.lab.uplink.v1.Hello.policy_versions:type_name -> edr.lab.uplink.v1.PolicySectionVersion
-	6,  // 2: edr.lab.uplink.v1.Hello.last_seen_ack:type_name -> edr.lab.uplink.v1.Cursor
-	6,  // 3: edr.lab.uplink.v1.HelloResult.received:type_name -> edr.lab.uplink.v1.Cursor
-	0,  // 4: edr.lab.uplink.v1.UplinkBatch.stream:type_name -> edr.lab.uplink.v1.Stream
-	0,  // 5: edr.lab.uplink.v1.GapNotice.stream:type_name -> edr.lab.uplink.v1.Stream
-	1,  // 6: edr.lab.uplink.v1.GapNotice.reason:type_name -> edr.lab.uplink.v1.GapReason
-	6,  // 7: edr.lab.uplink.v1.Ack.received:type_name -> edr.lab.uplink.v1.Cursor
-	0,  // 8: edr.lab.uplink.v1.Reject.stream:type_name -> edr.lab.uplink.v1.Stream
-	2,  // 9: edr.lab.uplink.v1.Reject.code:type_name -> edr.lab.uplink.v1.RejectCode
-	3,  // 10: edr.lab.uplink.v1.SessionClosed.reason:type_name -> edr.lab.uplink.v1.CloseReason
-	8,  // 11: edr.lab.uplink.v1.AgentFrame.hello:type_name -> edr.lab.uplink.v1.Hello
-	10, // 12: edr.lab.uplink.v1.AgentFrame.batch:type_name -> edr.lab.uplink.v1.UplinkBatch
-	15, // 13: edr.lab.uplink.v1.AgentFrame.heartbeat:type_name -> edr.lab.uplink.v1.Heartbeat
-	11, // 14: edr.lab.uplink.v1.AgentFrame.gap_notice:type_name -> edr.lab.uplink.v1.GapNotice
-	9,  // 15: edr.lab.uplink.v1.GatewayFrame.hello_result:type_name -> edr.lab.uplink.v1.HelloResult
-	12, // 16: edr.lab.uplink.v1.GatewayFrame.ack:type_name -> edr.lab.uplink.v1.Ack
-	13, // 17: edr.lab.uplink.v1.GatewayFrame.reject:type_name -> edr.lab.uplink.v1.Reject
-	14, // 18: edr.lab.uplink.v1.GatewayFrame.session_closed:type_name -> edr.lab.uplink.v1.SessionClosed
-	19, // 19: edr.lab.uplink.v1.TelemetryBatchV1.events:type_name -> edr.lab.uplink.v1.TelemetryItemV1
-	20, // 20: edr.lab.uplink.v1.TelemetryItemV1.authentication:type_name -> edr.lab.uplink.v1.AuthenticationV1
-	4,  // 21: edr.lab.uplink.v1.AuthenticationV1.operation:type_name -> edr.lab.uplink.v1.AuthenticationV1.Operation
-	5,  // 22: edr.lab.uplink.v1.AuthenticationV1.outcome:type_name -> edr.lab.uplink.v1.AuthenticationV1.Outcome
-	16, // 23: edr.lab.uplink.v1.AgentSession.Connect:input_type -> edr.lab.uplink.v1.AgentFrame
-	17, // 24: edr.lab.uplink.v1.AgentSession.Connect:output_type -> edr.lab.uplink.v1.GatewayFrame
-	24, // [24:25] is the sub-list for method output_type
-	23, // [23:24] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	9,  // 1: edr.lab.uplink.v1.Hello.policy_versions:type_name -> edr.lab.uplink.v1.PolicySectionVersion
+	8,  // 2: edr.lab.uplink.v1.Hello.last_seen_ack:type_name -> edr.lab.uplink.v1.Cursor
+	8,  // 3: edr.lab.uplink.v1.HelloResult.received:type_name -> edr.lab.uplink.v1.Cursor
+	12, // 4: edr.lab.uplink.v1.HelloResult.uninstall_secret_session:type_name -> edr.lab.uplink.v1.UninstallSecretSession
+	1,  // 5: edr.lab.uplink.v1.UninstallSecretSession.state:type_name -> edr.lab.uplink.v1.UninstallSecretState
+	2,  // 6: edr.lab.uplink.v1.UninstallSecretReport.kind:type_name -> edr.lab.uplink.v1.UninstallSecretReportKind
+	0,  // 7: edr.lab.uplink.v1.UplinkBatch.stream:type_name -> edr.lab.uplink.v1.Stream
+	0,  // 8: edr.lab.uplink.v1.GapNotice.stream:type_name -> edr.lab.uplink.v1.Stream
+	3,  // 9: edr.lab.uplink.v1.GapNotice.reason:type_name -> edr.lab.uplink.v1.GapReason
+	8,  // 10: edr.lab.uplink.v1.Ack.received:type_name -> edr.lab.uplink.v1.Cursor
+	0,  // 11: edr.lab.uplink.v1.Reject.stream:type_name -> edr.lab.uplink.v1.Stream
+	4,  // 12: edr.lab.uplink.v1.Reject.code:type_name -> edr.lab.uplink.v1.RejectCode
+	5,  // 13: edr.lab.uplink.v1.SessionClosed.reason:type_name -> edr.lab.uplink.v1.CloseReason
+	10, // 14: edr.lab.uplink.v1.AgentFrame.hello:type_name -> edr.lab.uplink.v1.Hello
+	15, // 15: edr.lab.uplink.v1.AgentFrame.batch:type_name -> edr.lab.uplink.v1.UplinkBatch
+	20, // 16: edr.lab.uplink.v1.AgentFrame.heartbeat:type_name -> edr.lab.uplink.v1.Heartbeat
+	16, // 17: edr.lab.uplink.v1.AgentFrame.gap_notice:type_name -> edr.lab.uplink.v1.GapNotice
+	14, // 18: edr.lab.uplink.v1.AgentFrame.uninstall_secret_report:type_name -> edr.lab.uplink.v1.UninstallSecretReport
+	11, // 19: edr.lab.uplink.v1.GatewayFrame.hello_result:type_name -> edr.lab.uplink.v1.HelloResult
+	17, // 20: edr.lab.uplink.v1.GatewayFrame.ack:type_name -> edr.lab.uplink.v1.Ack
+	18, // 21: edr.lab.uplink.v1.GatewayFrame.reject:type_name -> edr.lab.uplink.v1.Reject
+	19, // 22: edr.lab.uplink.v1.GatewayFrame.session_closed:type_name -> edr.lab.uplink.v1.SessionClosed
+	13, // 23: edr.lab.uplink.v1.GatewayFrame.uninstall_secret_offer:type_name -> edr.lab.uplink.v1.UninstallSecretOffer
+	24, // 24: edr.lab.uplink.v1.TelemetryBatchV1.events:type_name -> edr.lab.uplink.v1.TelemetryItemV1
+	25, // 25: edr.lab.uplink.v1.TelemetryItemV1.authentication:type_name -> edr.lab.uplink.v1.AuthenticationV1
+	6,  // 26: edr.lab.uplink.v1.AuthenticationV1.operation:type_name -> edr.lab.uplink.v1.AuthenticationV1.Operation
+	7,  // 27: edr.lab.uplink.v1.AuthenticationV1.outcome:type_name -> edr.lab.uplink.v1.AuthenticationV1.Outcome
+	21, // 28: edr.lab.uplink.v1.AgentSession.Connect:input_type -> edr.lab.uplink.v1.AgentFrame
+	22, // 29: edr.lab.uplink.v1.AgentSession.Connect:output_type -> edr.lab.uplink.v1.GatewayFrame
+	29, // [29:30] is the sub-list for method output_type
+	28, // [28:29] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_edr_lab_uplink_v1_uplink_proto_init() }
@@ -1750,19 +2100,21 @@ func file_edr_lab_uplink_v1_uplink_proto_init() {
 	if File_edr_lab_uplink_v1_uplink_proto != nil {
 		return
 	}
-	file_edr_lab_uplink_v1_uplink_proto_msgTypes[10].OneofWrappers = []any{
+	file_edr_lab_uplink_v1_uplink_proto_msgTypes[13].OneofWrappers = []any{
 		(*AgentFrame_Hello)(nil),
 		(*AgentFrame_Batch)(nil),
 		(*AgentFrame_Heartbeat)(nil),
 		(*AgentFrame_GapNotice)(nil),
+		(*AgentFrame_UninstallSecretReport)(nil),
 	}
-	file_edr_lab_uplink_v1_uplink_proto_msgTypes[11].OneofWrappers = []any{
+	file_edr_lab_uplink_v1_uplink_proto_msgTypes[14].OneofWrappers = []any{
 		(*GatewayFrame_HelloResult)(nil),
 		(*GatewayFrame_Ack)(nil),
 		(*GatewayFrame_Reject)(nil),
 		(*GatewayFrame_SessionClosed)(nil),
+		(*GatewayFrame_UninstallSecretOffer)(nil),
 	}
-	file_edr_lab_uplink_v1_uplink_proto_msgTypes[13].OneofWrappers = []any{
+	file_edr_lab_uplink_v1_uplink_proto_msgTypes[16].OneofWrappers = []any{
 		(*TelemetryItemV1_Authentication)(nil),
 	}
 	type x struct{}
@@ -1770,8 +2122,8 @@ func file_edr_lab_uplink_v1_uplink_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_lab_uplink_v1_uplink_proto_rawDesc), len(file_edr_lab_uplink_v1_uplink_proto_rawDesc)),
-			NumEnums:      6,
-			NumMessages:   15,
+			NumEnums:      8,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

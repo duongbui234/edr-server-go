@@ -60,31 +60,63 @@ const (
 	// install_id đang thuộc một agent chưa kết thúc nhưng với khoá công khai
 	// khác (việc mở 1).
 	EnrollErrorReason_ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT EnrollErrorReason = 8
+	// Bản cài đụng GUID của Agent hiện hành, đợi theo RetryInfo.
+	EnrollErrorReason_ENROLL_ERROR_REASON_APPROVAL_PENDING EnrollErrorReason = 9
+	// Administrator đã từ chối đúng hồ sơ của lần cài.
+	EnrollErrorReason_ENROLL_ERROR_REASON_APPROVAL_REJECTED EnrollErrorReason = 10
+	// Hạn của hồ sơ đã qua. Agent báo cần lần đăng ký mới.
+	EnrollErrorReason_ENROLL_ERROR_REASON_APPROVAL_EXPIRED EnrollErrorReason = 11
+	// Agent mà hồ sơ định thay không còn hiện hành.
+	EnrollErrorReason_ENROLL_ERROR_REASON_APPROVAL_STALE EnrollErrorReason = 12
+	// Agent của kết quả cũ đã kết thúc vòng đời.
+	EnrollErrorReason_ENROLL_ERROR_REASON_ENROLLMENT_AGENT_TERMINATED EnrollErrorReason = 13
+	// Chứng chỉ cũ đã hết hạn, không còn dùng được cho mTLS.
+	EnrollErrorReason_ENROLL_ERROR_REASON_ENROLLMENT_CERT_EXPIRED EnrollErrorReason = 14
+	// Lần cài mới không gửi định danh Máy.
+	EnrollErrorReason_ENROLL_ERROR_REASON_MACHINE_GUID_REQUIRED EnrollErrorReason = 15
+	// Hồ sơ cũ trùng GUID phải được xác minh trước khi đăng ký.
+	EnrollErrorReason_ENROLL_ERROR_REASON_MACHINE_IDENTITY_REVIEW_REQUIRED EnrollErrorReason = 16
 )
 
 // Enum value maps for EnrollErrorReason.
 var (
 	EnrollErrorReason_name = map[int32]string{
-		0: "ENROLL_ERROR_REASON_UNSPECIFIED",
-		1: "ENROLL_ERROR_REASON_TOKEN_INVALID",
-		2: "ENROLL_ERROR_REASON_TOKEN_EXPIRED",
-		3: "ENROLL_ERROR_REASON_TOKEN_EXHAUSTED",
-		4: "ENROLL_ERROR_REASON_INVALID_CSR",
-		5: "ENROLL_ERROR_REASON_CERT_REVOKED",
-		6: "ENROLL_ERROR_REASON_RATE_LIMITED",
-		7: "ENROLL_ERROR_REASON_SERVER_UNAVAILABLE",
-		8: "ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT",
+		0:  "ENROLL_ERROR_REASON_UNSPECIFIED",
+		1:  "ENROLL_ERROR_REASON_TOKEN_INVALID",
+		2:  "ENROLL_ERROR_REASON_TOKEN_EXPIRED",
+		3:  "ENROLL_ERROR_REASON_TOKEN_EXHAUSTED",
+		4:  "ENROLL_ERROR_REASON_INVALID_CSR",
+		5:  "ENROLL_ERROR_REASON_CERT_REVOKED",
+		6:  "ENROLL_ERROR_REASON_RATE_LIMITED",
+		7:  "ENROLL_ERROR_REASON_SERVER_UNAVAILABLE",
+		8:  "ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT",
+		9:  "ENROLL_ERROR_REASON_APPROVAL_PENDING",
+		10: "ENROLL_ERROR_REASON_APPROVAL_REJECTED",
+		11: "ENROLL_ERROR_REASON_APPROVAL_EXPIRED",
+		12: "ENROLL_ERROR_REASON_APPROVAL_STALE",
+		13: "ENROLL_ERROR_REASON_ENROLLMENT_AGENT_TERMINATED",
+		14: "ENROLL_ERROR_REASON_ENROLLMENT_CERT_EXPIRED",
+		15: "ENROLL_ERROR_REASON_MACHINE_GUID_REQUIRED",
+		16: "ENROLL_ERROR_REASON_MACHINE_IDENTITY_REVIEW_REQUIRED",
 	}
 	EnrollErrorReason_value = map[string]int32{
-		"ENROLL_ERROR_REASON_UNSPECIFIED":         0,
-		"ENROLL_ERROR_REASON_TOKEN_INVALID":       1,
-		"ENROLL_ERROR_REASON_TOKEN_EXPIRED":       2,
-		"ENROLL_ERROR_REASON_TOKEN_EXHAUSTED":     3,
-		"ENROLL_ERROR_REASON_INVALID_CSR":         4,
-		"ENROLL_ERROR_REASON_CERT_REVOKED":        5,
-		"ENROLL_ERROR_REASON_RATE_LIMITED":        6,
-		"ENROLL_ERROR_REASON_SERVER_UNAVAILABLE":  7,
-		"ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT": 8,
+		"ENROLL_ERROR_REASON_UNSPECIFIED":                      0,
+		"ENROLL_ERROR_REASON_TOKEN_INVALID":                    1,
+		"ENROLL_ERROR_REASON_TOKEN_EXPIRED":                    2,
+		"ENROLL_ERROR_REASON_TOKEN_EXHAUSTED":                  3,
+		"ENROLL_ERROR_REASON_INVALID_CSR":                      4,
+		"ENROLL_ERROR_REASON_CERT_REVOKED":                     5,
+		"ENROLL_ERROR_REASON_RATE_LIMITED":                     6,
+		"ENROLL_ERROR_REASON_SERVER_UNAVAILABLE":               7,
+		"ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT":              8,
+		"ENROLL_ERROR_REASON_APPROVAL_PENDING":                 9,
+		"ENROLL_ERROR_REASON_APPROVAL_REJECTED":                10,
+		"ENROLL_ERROR_REASON_APPROVAL_EXPIRED":                 11,
+		"ENROLL_ERROR_REASON_APPROVAL_STALE":                   12,
+		"ENROLL_ERROR_REASON_ENROLLMENT_AGENT_TERMINATED":      13,
+		"ENROLL_ERROR_REASON_ENROLLMENT_CERT_EXPIRED":          14,
+		"ENROLL_ERROR_REASON_MACHINE_GUID_REQUIRED":            15,
+		"ENROLL_ERROR_REASON_MACHINE_IDENTITY_REVIEW_REQUIRED": 16,
 	}
 )
 
@@ -284,8 +316,8 @@ type EnrollResponse struct {
 	// Chuỗi CA dạng DER, từ CA trung gian (nếu có) tới CA gốc. Agent đã có CA
 	// gốc trong bộ cài; trường này để đổi CA về sau mà không cài lại.
 	CaChainDer [][]byte `protobuf:"bytes,3,rep,name=ca_chain_der,json=caChainDer,proto3" json:"ca_chain_der,omitempty"`
-	// Bí mật để agent tự kiểm mã gỡ (04.3 mục 9.7 bước 6). Việc 1.3; Phase 0
-	// để trống, agent phải chấp nhận giá trị rỗng. Không ghi vào log.
+	// Giữ số trường để Agent cũ đọc được. Server luôn để trống theo ADR 0006;
+	// bí mật mã gỡ chỉ được chuyển sau khi xác thực qua mTLS.
 	UninstallSecret []byte `protobuf:"bytes,4,opt,name=uninstall_secret,json=uninstallSecret,proto3" json:"uninstall_secret,omitempty"`
 	// Danh sách địa chỉ gateway để agent thử lần lượt (04.3 mục 10.1).
 	// Rỗng: agent dùng địa chỉ trong bộ cài.
@@ -382,7 +414,7 @@ const file_edr_lab_enroll_v1_enroll_proto_rawDesc = "" +
 	"\fca_chain_der\x18\x03 \x03(\fR\n" +
 	"caChainDer\x12)\n" +
 	"\x10uninstall_secret\x18\x04 \x01(\fR\x0funinstallSecret\x12+\n" +
-	"\x11gateway_addresses\x18\x05 \x03(\tR\x10gatewayAddresses*\xf9\x02\n" +
+	"\x11gateway_addresses\x18\x05 \x03(\tR\x10gatewayAddresses*\xef\x05\n" +
 	"\x11EnrollErrorReason\x12#\n" +
 	"\x1fENROLL_ERROR_REASON_UNSPECIFIED\x10\x00\x12%\n" +
 	"!ENROLL_ERROR_REASON_TOKEN_INVALID\x10\x01\x12%\n" +
@@ -392,7 +424,16 @@ const file_edr_lab_enroll_v1_enroll_proto_rawDesc = "" +
 	" ENROLL_ERROR_REASON_CERT_REVOKED\x10\x05\x12$\n" +
 	" ENROLL_ERROR_REASON_RATE_LIMITED\x10\x06\x12*\n" +
 	"&ENROLL_ERROR_REASON_SERVER_UNAVAILABLE\x10\a\x12+\n" +
-	"'ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT\x10\b2`\n" +
+	"'ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT\x10\b\x12(\n" +
+	"$ENROLL_ERROR_REASON_APPROVAL_PENDING\x10\t\x12)\n" +
+	"%ENROLL_ERROR_REASON_APPROVAL_REJECTED\x10\n" +
+	"\x12(\n" +
+	"$ENROLL_ERROR_REASON_APPROVAL_EXPIRED\x10\v\x12&\n" +
+	"\"ENROLL_ERROR_REASON_APPROVAL_STALE\x10\f\x123\n" +
+	"/ENROLL_ERROR_REASON_ENROLLMENT_AGENT_TERMINATED\x10\r\x12/\n" +
+	"+ENROLL_ERROR_REASON_ENROLLMENT_CERT_EXPIRED\x10\x0e\x12-\n" +
+	")ENROLL_ERROR_REASON_MACHINE_GUID_REQUIRED\x10\x0f\x128\n" +
+	"4ENROLL_ERROR_REASON_MACHINE_IDENTITY_REVIEW_REQUIRED\x10\x102`\n" +
 	"\x0fAgentEnrollment\x12M\n" +
 	"\x06Enroll\x12 .edr.lab.enroll.v1.EnrollRequest\x1a!.edr.lab.enroll.v1.EnrollResponseB\xd0\x01\n" +
 	"\x15com.edr.lab.enroll.v1B\vEnrollProtoP\x01ZCgithub.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1;enrollv1\xa2\x02\x03ELE\xaa\x02\x11Edr.Lab.Enroll.V1\xca\x02\x11Edr\\Lab\\Enroll\\V1\xe2\x02\x1dEdr\\Lab\\Enroll\\V1\\GPBMetadata\xea\x02\x14Edr::Lab::Enroll::V1b\x06proto3"

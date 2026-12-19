@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Chạy Playwright trên image Console, IAM và đường Agent của cùng cây mã.
+# Project và tệp môi trường tạm bảo vệ lab sẵn có trên máy chạy kiểm thử.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"
+port="${EDR_CONSOLE_LAB_PORT:-443}"
+export EDR_CONSOLE_BASE_URL="https://127.0.0.1:$port"
+export EDR_CONSOLE_TEST_SELF_SIGNED=1
+export EDR_PHASE1_COMPOSE_FILE="$root/deploy/compose/compose.yaml"
+export EDR_PHASE1_COMPOSE_OVERRIDE="$tmp/override.yaml"
+export EDR_PHASE1_COMPOSE_ENV="$tmp/deploy/compose/.env"
+export EDR_PHASE1_COMPOSE_PROJECT="edr-console-$$"
+compose=(docker compose -p "$EDR_PHASE1_COMPOSE_PROJECT" --env-file "$EDR_PHASE1_COMPOSE_ENV"
+  -f "$EDR_PHASE1_COMPOSE_FILE" -f "$EDR_PHASE1_COMPOSE_OVERRIDE")
+
+# cleanup chỉ dọn project do lần chạy này tạo. Log từ các service không
+# in mật khẩu, token đăng ký hoặc phiên Console.
+cleanup() {
+  local status=$?
+  if [[ -f "$EDR_PHASE1_COMPOSE_OVERRIDE" && -f "$EDR_PHASE1_COMPOSE_ENV" ]]; then
+    if ((status != 0)); then
+      "${compose[@]}" logs --tail 80 --no-color >&2 || true
+    fi
+    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+mkdir -p "$tmp/scripts" "$tmp/deploy/compose"
+cp "$root/scripts/lab-env.sh" "$tmp/scripts/lab-env.sh"
+cp "$root/deploy/compose/.env.example" "$tmp/deploy/compose/.env.example"
+bash "$tmp/scripts/lab-env.sh"
+
+# Agent chỉ chạy từ mạng Compose. HTTPS duy nhất được mở trên loopback,
+# dùng origin chính xác để IAM kiểm Origin khi ghi.
+cat >"$EDR_PHASE1_COMPOSE_OVERRIDE" <<YAML
+services:
+  agent-gateway:
+    ports: !reset []
+  api-gateway:
+    environment:
+      EDR_API_GATEWAY_ORIGIN: '${EDR_CONSOLE_BASE_URL%:443}'
+    ports: !override ['127.0.0.1:$port:8443']
+  identity-access:
+    environment:
+      EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN: '${EDR_CONSOLE_BASE_URL%:443}'
+  agent-sim-proxy:
+    extends:
+      file: '$EDR_PHASE1_COMPOSE_FILE'
+      service: agent-sim
+    environment:
+      EDR_AGENT_SIM_PROXY_URL: 'http://console-connect-proxy:3128'
+    networks: !override [proxy-client]
+  console-connect-proxy:
+    image: node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c
+    command: [node, /test/connect-proxy.mjs]
+    volumes:
+      - '$root/web/console/tests/connect-proxy.mjs:/test/connect-proxy.mjs:ro'
+    read_only: true
+    cap_drop: [ALL]
+    networks: [proxy-client, backend]
+networks:
+  proxy-client:
+    internal: true
+YAML
+
+"${compose[@]}" build agent-sim
+"${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway
+export EDR_CONSOLE_TEST_USERNAME=edr-console-admin
+export EDR_CONSOLE_TEST_PASSWORD="console-$(head -c 24 /dev/urandom | base64)"
+"${compose[@]}" exec -T identity-access /app/edr-identity-access admin init \
+  --username "$EDR_CONSOLE_TEST_USERNAME" --password-file /dev/stdin <<<"$EDR_CONSOLE_TEST_PASSWORD"
+
+cd "$root/web/console"
+if [[ ! -x node_modules/.bin/playwright ]]; then npm ci; fi
+npx playwright install chromium
+PLAYWRIGHT_LIST_PRINT_STEPS=1 npm run test:e2e -- --reporter=list --workers=1 --grep-invert '12. Nâng cấp'

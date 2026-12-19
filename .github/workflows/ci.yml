@@ -52,6 +52,17 @@ jobs:
           go-version-file: go.mod
       - run: make test
 
+  console:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - run: make console-check lab-console
+
   secrets:
     runs-on: ubuntu-latest
     steps:
@@ -84,8 +95,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          # lab-upgrade lấy mã Phase 0 bằng git archive.
+          fetch-depth: 0
       # lab-smoke tự tạo .env với mật khẩu ngẫu nhiên, build image, dựng lab và kiểm.
       - run: make lab-smoke
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - run: make lab-upgrade
       - name: Log của lab khi lỗi
         if: failure()
         run: scripts/compose.sh logs --no-color

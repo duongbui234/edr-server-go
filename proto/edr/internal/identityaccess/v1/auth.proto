@@ -1,0 +1,224 @@
+// Xác thực và kiểm phiên trên đường mTLS từ API Gateway tới Identity & Access (06.23).
+syntax = "proto3";
+
+package edr.internal.identityaccess.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Mỗi RPC chỉ cho danh tính mTLS của API Gateway.
+service IdentityAccessService {
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc Check(CheckRequest) returns (CheckResponse);
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+  rpc RecordActivity(RecordActivityRequest) returns (RecordActivityResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
+  rpc CreateUser(CreateUserRequest) returns (CreateUserResponse);
+  rpc ChangeOwnPassword(ChangeOwnPasswordRequest) returns (ChangeOwnPasswordResponse);
+  rpc SetUserRole(SetUserRoleRequest) returns (SetUserRoleResponse);
+  rpc LockUser(LockUserRequest) returns (LockUserResponse);
+  rpc UnlockUser(UnlockUserRequest) returns (UnlockUserResponse);
+  rpc ResetUserPassword(ResetUserPasswordRequest) returns (ResetUserPasswordResponse);
+  rpc RevokeUserSessions(RevokeUserSessionsRequest) returns (RevokeUserSessionsResponse);
+  rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse);
+  rpc GetSecurityPolicy(GetSecurityPolicyRequest) returns (GetSecurityPolicyResponse);
+  rpc UpdateSecurityPolicy(UpdateSecurityPolicyRequest) returns (UpdateSecurityPolicyResponse);
+}
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+  string ip = 3;          // IP chuẩn hoá từ kết nối HTTPS.
+  string request_id = 4;  // UUID do Gateway cấp để nối dấu vết.
+}
+
+message LoginResponse {
+  bytes session_token = 1; // 32 byte; chỉ Gateway dùng để đặt cookie.
+  Session session = 2;
+}
+
+message Session {
+  string user_id = 1;
+  string role = 2;
+  bool password_change_required = 3;
+  bytes csrf_token = 4; // 32 byte độc lập với mã phiên.
+  google.protobuf.Timestamp idle_expires_at = 5;
+  google.protobuf.Timestamp absolute_expires_at = 6;
+}
+
+// Ngữ cảnh Gateway quan sát và đối chiếu với tuyến do server đăng ký.
+message SessionRequest {
+  bytes session_token = 1;  // Giải mã cookie; có thể trống nếu không có phiên.
+  string ip = 2;
+  string method = 3;
+  string route_template = 4; // Mẫu tuyến đã khớp; không gồm query hoặc giá trị ID.
+  bytes csrf_token = 5;
+  string origin = 6;
+  string request_id = 7;
+}
+
+message CheckRequest {
+  SessionRequest session = 1;
+}
+
+enum CheckDecision {
+  CHECK_DECISION_UNSPECIFIED = 0;
+  CHECK_DECISION_ALLOWED = 1;
+  CHECK_DECISION_SESSION_INVALID = 2;
+  CHECK_DECISION_FORBIDDEN = 3;
+  CHECK_DECISION_CSRF_INVALID = 4;
+  CHECK_DECISION_PASSWORD_CHANGE_REQUIRED = 5;
+}
+
+message CheckResponse {
+  CheckDecision decision = 1;
+  CheckedIdentity identity = 2; // Chỉ có khi được phép; dùng cho RPC đích.
+}
+
+message CheckedIdentity {
+  string user_id = 1;
+  string role = 2;
+  bool all_groups = 3;
+  string ip = 4;
+  string action = 5; // Identity & Access suy ra từ phương thức và mẫu tuyến.
+  repeated string group_ids = 6; // Phạm vi cụ thể khi all_groups là false.
+}
+
+message GetSessionRequest {
+  SessionRequest session = 1;
+}
+
+message GetSessionResponse {
+  Session session = 1;
+}
+
+message RecordActivityRequest {
+  SessionRequest session = 1;
+}
+
+message RecordActivityResponse {}
+
+message LogoutRequest {
+  SessionRequest session = 1;
+}
+
+message LogoutResponse {}
+
+// Chiếu các cột được trả về bảng Người dùng; mật khẩu và hash chỉ lưu ở IAM.
+message User {
+  string user_id = 1;
+  string username = 2;
+  string role = 3;
+  bool password_change_required = 4;
+  google.protobuf.Timestamp created_at = 5;
+  bool manually_locked = 6;
+  google.protobuf.Timestamp locked_until = 7;
+  google.protobuf.Timestamp deleted_at = 8;
+}
+
+message ListUsersRequest {
+  SessionRequest session = 1;
+  int32 limit = 2; // 0 dùng mặc định; các trang lấy theo cursor của IAM.
+  string cursor = 3;
+}
+
+message ListUsersResponse {
+  repeated User items = 1;
+  string next_cursor = 2; // Rỗng ở trang cuối.
+}
+
+message CreateUserRequest {
+  SessionRequest session = 1;
+  string username = 2;
+  string role = 3;
+  string temporary_password = 4; // Nhập bởi Administrator, chỉ gửi trên mTLS.
+}
+
+message CreateUserResponse {
+  User user = 1;
+}
+
+message ChangeOwnPasswordRequest {
+  SessionRequest session = 1; // Tài khoản đích lấy từ phiên đã kiểm.
+  string current_password = 2;
+  string new_password = 3;
+}
+
+message ChangeOwnPasswordResponse {}
+
+// Lệnh quản trị gửi ngữ cảnh phiên để IAM kiểm lại quyền trong giao dịch.
+// user_id là UUID đích từ đường dẫn HTTPS, độc lập với người thực hiện.
+message SetUserRoleRequest {
+  SessionRequest session = 1;
+  string user_id = 2;
+  string role = 3; // Vai trò mới theo danh sách của 06.23.
+}
+message SetUserRoleResponse {}
+
+message LockUserRequest {
+  SessionRequest session = 1;
+  string user_id = 2;
+}
+message LockUserResponse {}
+
+message UnlockUserRequest {
+  SessionRequest session = 1;
+  string user_id = 2;
+}
+message UnlockUserResponse {}
+
+message ResetUserPasswordRequest {
+  SessionRequest session = 1;
+  string user_id = 2;
+  string temporary_password = 3; // Do Administrator nhập, chỉ đi qua mTLS.
+}
+message ResetUserPasswordResponse {}
+
+message RevokeUserSessionsRequest {
+  SessionRequest session = 1;
+  string user_id = 2;
+}
+message RevokeUserSessionsResponse {}
+
+message DeleteUserRequest {
+  SessionRequest session = 1;
+  string user_id = 2;
+}
+message DeleteUserResponse {}
+
+// Cấu hình bảo mật dùng chung cho Login, Check và các thao tác mật khẩu.
+// version tăng sau mỗi lần ghi để hai người sửa cùng lúc không ghi đè mù.
+message SecurityPolicy {
+  int64 version = 1;
+  int32 min_password_length = 2;        // Đếm theo Unicode code point, từ 12 đến 64.
+  bool require_uppercase = 3;
+  bool require_lowercase = 4;
+  bool require_digit = 5;
+  bool require_special_character = 6;
+  int32 max_password_age_days = 7;      // 0 là tắt hết hạn mật khẩu.
+  int32 password_history_count = 8;     // 0 là không giữ lịch sử.
+  int32 failed_login_limit = 9;
+  int32 temporary_lock_seconds = 10;
+  int32 max_concurrent_sessions = 11;
+  int32 idle_timeout_seconds = 12;
+  int32 absolute_timeout_seconds = 13;
+  repeated string allowed_admin_cidrs = 14; // CIDR IPv4/IPv6 đã chuẩn hoá và sắp xếp.
+}
+
+message GetSecurityPolicyRequest {
+  SessionRequest session = 1;
+}
+
+message GetSecurityPolicyResponse {
+  SecurityPolicy policy = 1;
+}
+
+// policy.version là phiên bản người sửa đã đọc; IAM từ chối nếu đã có bản mới hơn.
+message UpdateSecurityPolicyRequest {
+  SessionRequest session = 1;
+  SecurityPolicy policy = 2;
+}
+
+message UpdateSecurityPolicyResponse {
+  SecurityPolicy policy = 1; // Bản đã commit với version mới.
+}

@@ -1,5 +1,7 @@
 #!/bin/sh
 # Tạo database và role riêng cho từng service (ADR 0002).
+# Tệp lịch sử Phase 0. Từ Phase 1, Compose dùng postgres-provision để xử lý
+# cả volume mới lẫn volume đã có dữ liệu (xem ../provision.sh và ADR 0009).
 #
 # Image postgres chạy các tệp trong /docker-entrypoint-initdb.d MỘT LẦN, khi
 # volume dữ liệu còn trống. Đổi tệp này sau khi đã có dữ liệu thì phải xoá

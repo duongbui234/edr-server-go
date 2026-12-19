@@ -11,8 +11,13 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 image="zricethezav/gitleaks:v8.30.1"
 
-echo "gitleaks: lịch sử Git"
-docker run --rm -v "$root:/repo:ro" "$image" git /repo --no-banner --redact
+echo "gitleaks: lịch sử Git (nhánh và tag)"
+# Mặc định gitleaks quét mọi ref (--all), gồm cả ref do công cụ khác tạo, như
+# checkpoint refs/t3/* chụp lại cây làm việc chưa commit. Các ref đó thay đổi
+# theo phiên làm việc, nên kết quả sẽ đạt hay trượt tuỳ lúc. Chỉ nhánh và tag
+# mới là lịch sử thật sẽ được đẩy lên; cây làm việc có bước quét riêng bên dưới.
+docker run --rm -v "$root:/repo:ro" "$image" git /repo --no-banner --redact \
+  --log-opts="--branches --tags"
 
 echo "gitleaks: tệp trong cây làm việc (trừ tệp bị .gitignore)"
 tmp="$(mktemp -d)"

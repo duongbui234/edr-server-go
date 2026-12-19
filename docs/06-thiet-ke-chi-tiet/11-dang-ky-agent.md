@@ -6,6 +6,14 @@
 **Trạng thái** Bản nháp đầu, viết cho ticket 04 của [Phase 0](../../.scratch/phase-0-lab/spec.md). Ticket 05 đã code Enroll theo bản nháp này cho lab Phase 0, trước khi Techlead review (04.3 mục 18); chỗ nào Techlead đổi thì code đổi theo. Chỗ dẫn 04.3 ghi số mục; mọi lựa chọn khác ghi "Đề xuất của người viết, chưa chốt" tại chỗ.  
 **Thay đổi 09/12/2026** Ticket 05 code theo bản nháp; đề xuất của người viết, chưa chốt. (1) Hai khối protobuf vào repo tại `proto/edr/lab/enroll/v1/enroll.proto` và `proto/edr/internal/agentmanagement/v1/agent_management.proto`, giữ nguyên tên, số trường và enum; `make proto-sync` báo đỏ khi lệch. `buf.yaml` thêm ngoại lệ `SERVICE_SUFFIX` cho `proto/edr/lab/enroll`. Sửa theo: việc mở 9. Chưa sửa theo: không còn chỗ nào. (2) Lược đồ của mục "Dữ liệu PostgreSQL" vào migration `00002_dang_ky_agent.sql` của Agent Management, chép nguyên văn. Chưa sửa theo: không còn chỗ nào. (3) Lỗi khuôn dạng không thuộc CSR hay token (`install_id` không phải UUID, thiếu yêu cầu) chưa có `reason`; bản code trả `INVALID_ARGUMENT` không kèm `ErrorInfo`. Sửa theo: việc mở 14. Chưa sửa theo: bảng "Mã lỗi và hành vi của agent". (4) Agent Management phục vụ thêm `grpc.health.v1` trên cổng gRPC nội bộ; `/readyz` của Gateway gọi nó cho tới khi có danh sách thu hồi (ticket 08). Sửa theo: mục "Protobuf: Agent Gateway ↔ Agent Management". Sửa theo thêm: mục "Danh sách thu hồi ở Gateway". Chưa sửa theo: không còn chỗ nào. (5) Gateway chỉ đổi lỗi hạ tầng của Agent Management (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `INTERNAL`, `UNKNOWN`, `UNIMPLEMENTED`…, không kèm `reason`) thành `SERVER_UNAVAILABLE`; lỗi khác chuyển nguyên cho agent, như hợp đồng nội bộ ghi. Sửa theo: không cần sửa chữ, code theo đúng câu "Gateway chuyển nguyên status cho agent". Sửa theo thêm: dòng `SERVER_UNAVAILABLE` của bảng "Mã lỗi và hành vi của agent". Chưa sửa theo: không còn chỗ nào. (6) Lệnh con `ca issue-gateway-cert` cấp chứng chỉ Gateway, giữ nguyên chứng chỉ có sẵn nếu do CA hiện tại ký và còn hạn trên 30 ngày (`--force` để cấp lại). Sửa theo: việc mở 13. Sửa theo thêm: mục "CA nội bộ và hồ sơ chứng chỉ". Chưa sửa theo: không còn chỗ nào. (7) `CERT_REVOKED` và `ListRevokedCertificates` dời sang ticket 08 (thu hồi chứng chỉ) của Phase 0. Sửa theo: bảng "Phạm vi Phase 0 và việc 1.3", bảng "Ca kiểm thử xuyên qua interface". Chưa sửa theo: không còn chỗ nào. (8) Ticket 06 code `OpenSession`: Agent Management kiểm agent có chứng chỉ mang đúng `certificate_serial_hex`, chứng chỉ chưa thu hồi, agent ở `active` hoặc `lost`; sai thì `PERMISSION_DENIED` kèm `UNENROLLED` hoặc `CERT_REVOKED`. Phase 0 chưa lưu phiên: `session_id` sinh mới mỗi lần, chưa thay phiên cũ, chưa phát hiện máy nhân bản (việc 2.1). Gateway gọi sau `Hello`, trước `HelloResult`; lỗi hạ tầng thành `SessionClosed` `SERVER_UNAVAILABLE`. Sửa theo: không cần sửa, khớp khối "Protobuf: Agent Gateway ↔ Agent Management". Chưa sửa theo: không còn chỗ nào. (9) Code thu hồi chứng chỉ của việc 0.2 (điều kiện 4): lệnh con `edr-agent-management cert revoke --agent-id <id>` hoặc `--serial <hex>`; `ListRevokedCertificates` trả trang mặc định và tối đa 1000 dòng. Gateway giữ danh sách trong bộ nhớ và làm mới như mục "Danh sách thu hồi ở Gateway"; Enroll tra thu hồi trước mọi kiểm tra khuôn dạng (bước 3). Agent giả lập nhận `CERT_REVOKED` thì ghi vào tệp trạng thái và các lần chạy sau dừng ngay, không nối lại. Cách viết `serial_hex` nằm trong `agentmanagementcontract.SerialHex`, Agent Management và Gateway dùng chung (ADR 0003). Sửa theo: mục "Lưu trữ" (câu lệnh thu hồi theo `agent_id` hoặc số sê-ri, có `RETURNING`); mục "Danh sách thu hồi ở Gateway" (tên biến cấu hình, độ trễ thường và độ trễ của dòng commit muộn, tuổi tối đa của danh sách và cách xử lý khi không biết danh sách, ghi là chưa chốt). Chưa sửa theo: không còn chỗ nào. Việc mở 3 và 12 vẫn mở.
 
+**Thay đổi 19/12/2026** Đã chốt cho triển khai backend và Agent giả lập Phase 1 (người dùng, 19/12/2026). Sửa theo: [bổ sung Phase 1 đã duyệt](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) quy định lấy lại kết quả đăng ký, duyệt bản cài mới, nhóm Máy, token và bí mật mã gỡ của lab theo 04.3 v0.8. Chưa sửa theo: 04.2 và hợp đồng dùng chung qua cổng 8443. Các khối Protobuf trong tài liệu này mô tả hợp đồng lab đang chạy ở Phase 0. Đọc phần bổ sung cho thiết kế Phase 1, kể cả khi hành vi Phase 0 trong tài liệu này khác với bản bổ sung.
+
+**Thay đổi 19/12/2026** — **Sửa theo:** cập nhật hợp đồng lab cho trả lại kết quả Enroll, kiểm GUID và giữ trường bí mật mã gỡ rỗng theo bản bổ sung 06.11 mục 3, 5–6 đã duyệt. **Chưa sửa theo:** hợp đồng cổng 8443 của đội Agent, duyệt bản cài thay thế và chuyển bí mật qua phiên.
+
+**Thay đổi 19/12/2026** Theo [bổ sung 06.1 đã chốt](../../.scratch/phase-1-danh-tinh/ban-nhap-06-1-phien-agent.md). Sửa theo: hợp đồng `OpenSession` nội bộ và xác thực bản cài của ticket 19. Chưa sửa theo: lưu phiên hiện hành, cập nhật tình trạng Máy và chuyển bí mật mã gỡ qua phiên.
+
+**Thay đổi 19/12/2026** Theo xác nhận của người dùng sau code review Phase 1. Sửa theo: (1) mục "Trình tự Enroll" bước 3: trần theo IP bằng một nửa giới hạn tổng, trừ trước giới hạn tổng; (2) đoạn xác thực bản cài khi mở phiên: tối đa một cảnh báo `agent.clone_suspected` mỗi Agent mỗi giờ. Chưa sửa theo: 04.3 mục 9.2 bước 3 và bảng giới hạn chỉ ghi 60 lượt mỗi phút theo IP.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -47,6 +55,16 @@ Ranh giới container theo 04.3 mục 9.2 và 11.2, giữ nguyên:
 Đặt trong buf module của repo, package có chữ `lab` như 06.1 vì schema chung với agent do Techlead giữ (04.3 mục 12.3; kế hoạch việc mở 10). `Enroll` là RPC unary trên **cùng cổng** với `AgentSession/Connect` (06.1).
 
 ```proto
+// Hợp đồng lab cho đăng ký agent: agent (hoặc agent giả lập) gọi Enroll trên
+// cổng agent của Agent Gateway, qua TLS chỉ xác thực server.
+//
+// Nguồn: LLD 06.11 (docs/06-thiet-ke-chi-tiet/11-dang-ky-agent.md), mục
+// "Protobuf: agent ↔ Agent Gateway". Tên, số trường và giá trị enum giữ đúng
+// 06.11; đổi ở đây thì đổi ở 06.11 cùng lúc ("make proto-sync" báo đỏ khi lệch).
+// Package có chữ "lab" vì schema chung với agent do Techlead giữ (ADR 0003).
+//
+// Ngoại lệ lint so với quy tắc STANDARD của buf (buf.yaml; 06.11 việc mở 9):
+// service AgentEnrollment không có hậu tố "Service".
 syntax = "proto3";
 
 package edr.lab.enroll.v1;
@@ -97,8 +115,8 @@ message EnrollResponse {
   // Chuỗi CA dạng DER, từ CA trung gian (nếu có) tới CA gốc. Agent đã có CA
   // gốc trong bộ cài; trường này để đổi CA về sau mà không cài lại.
   repeated bytes ca_chain_der = 3;
-  // Bí mật để agent tự kiểm mã gỡ (04.3 mục 9.7 bước 6). Việc 1.3; Phase 0
-  // để trống, agent phải chấp nhận giá trị rỗng. Không ghi vào log.
+  // Giữ số trường để Agent cũ đọc được. Server luôn để trống theo ADR 0006;
+  // bí mật mã gỡ chỉ được chuyển sau khi xác thực qua mTLS.
   bytes uninstall_secret = 4;
   // Danh sách địa chỉ gateway để agent thử lần lượt (04.3 mục 10.1).
   // Rỗng: agent dùng địa chỉ trong bộ cài.
@@ -131,6 +149,22 @@ enum EnrollErrorReason {
   // install_id đang thuộc một agent chưa kết thúc nhưng với khoá công khai
   // khác (việc mở 1).
   ENROLL_ERROR_REASON_INSTALL_ID_CONFLICT = 8;
+  // Bản cài đụng GUID của Agent hiện hành, đợi theo RetryInfo.
+  ENROLL_ERROR_REASON_APPROVAL_PENDING = 9;
+  // Administrator đã từ chối đúng hồ sơ của lần cài.
+  ENROLL_ERROR_REASON_APPROVAL_REJECTED = 10;
+  // Hạn của hồ sơ đã qua. Agent báo cần lần đăng ký mới.
+  ENROLL_ERROR_REASON_APPROVAL_EXPIRED = 11;
+  // Agent mà hồ sơ định thay không còn hiện hành.
+  ENROLL_ERROR_REASON_APPROVAL_STALE = 12;
+  // Agent của kết quả cũ đã kết thúc vòng đời.
+  ENROLL_ERROR_REASON_ENROLLMENT_AGENT_TERMINATED = 13;
+  // Chứng chỉ cũ đã hết hạn, không còn dùng được cho mTLS.
+  ENROLL_ERROR_REASON_ENROLLMENT_CERT_EXPIRED = 14;
+  // Lần cài mới không gửi định danh Máy.
+  ENROLL_ERROR_REASON_MACHINE_GUID_REQUIRED = 15;
+  // Hồ sơ cũ trùng GUID phải được xác minh trước khi đăng ký.
+  ENROLL_ERROR_REASON_MACHINE_IDENTITY_REVIEW_REQUIRED = 16;
 }
 
 // Đăng ký agent. Gọi được từ kết nối TLS chưa có chứng chỉ agent (06.1).
@@ -149,11 +183,20 @@ Không nén `EnrollRequest`, `EnrollResponse` (04.3 mục 9.2, quy tắc).
 Hợp đồng giữa hai service backend, không phát cho đội agent. Có `buf lint` và `buf breaking` vì ở bản 1.0 hai service có thể chạy lệch phiên bản (04.3 mục 10). Tên theo quy tắc STANDARD của `buf lint`, không ngoại lệ. Đề xuất của người viết, chưa chốt: cả hợp đồng dưới đây.
 
 ```proto
+// Hợp đồng nội bộ giữa Agent Gateway và Agent Management. Không phát cho đội
+// agent; có lint và "buf breaking" vì ở bản 1.0 hai service có thể chạy lệch
+// phiên bản.
+//
+// Nguồn: LLD 06.11, mục "Protobuf: Agent Gateway ↔ Agent Management". Đổi ở
+// đây thì đổi ở 06.11 cùng lúc ("make proto-sync" báo đỏ khi lệch).
 syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
 
 import "edr/lab/enroll/v1/enroll.proto";
+import "edr/lab/uplink/v1/uplink.proto";
+import "edr/internal/agentmanagement/v1/agent_presence.proto";
+import "edr/internal/agentmanagement/v1/agent_downlink.proto";
 
 // Yêu cầu Enroll Gateway chuyển cho Agent Management. Bọc yêu cầu của agent
 // để thêm thông tin chỉ Gateway biết.
@@ -165,12 +208,27 @@ message EnrollRequest {
   // chia tải). Ghi kiểm toán; không dùng để quyết định quyền. Thiếu thì
   // kiểm toán không truy được đăng ký lạ đến từ đâu.
   string peer_ip = 2;
+  // ID nội bộ do ClassifyEnrollment trả. Có ID thì Enroll chỉ xử lý hồ sơ
+  // đã phân loại, kể cả khi trạng thái đổi trước lúc đọc lại.
+  string pending_request_id = 3;
 }
 
 // Kết quả Agent Management trả cho Gateway.
 message EnrollResponse {
   // Kết quả Gateway trả nguyên văn cho agent.
   edr.lab.enroll.v1.EnrollResponse response = 1;
+}
+
+// Agent Gateway gửi yêu cầu nguyên văn để tra lượt hỏi chờ duyệt.
+message ClassifyEnrollmentRequest {
+  // CSR, install_id và token được Agent Management kiểm với hồ sơ đã lưu.
+  edr.lab.enroll.v1.EnrollRequest request = 1;
+}
+
+// Kết quả chỉ dùng cho hạn mức. Enroll kiểm lại trong giao dịch của hồ sơ.
+message ClassifyEnrollmentResponse {
+  // ID hồ sơ chờ còn hạn khớp đúng ba dữ kiện. Rỗng thì tính lượt theo IP.
+  string pending_request_id = 1;
 }
 
 // Yêu cầu lấy các chứng chỉ bị thu hồi kể từ một mốc.
@@ -211,9 +269,20 @@ message OpenSessionRequest {
   // Số sê-ri chứng chỉ của kết nối (hex, như RevokedCertificate.serial_hex).
   // Agent Management kiểm lại thu hồi, phòng Gateway chưa nạp kịp danh sách.
   string certificate_serial_hex = 2;
-  // ID của bản Gateway giữ phiên (tên pod hoặc container), để phiên mới thay
-  // phiên cũ đang ở bản Gateway khác (06.1).
+  // ID của tiến trình Gateway giữ phiên, đổi khi khởi động lại để phân
+  // biệt các stream do hai tiến trình giữ (06.1).
   string gateway_instance_id = 3;
+  // UUID bản cài từ Hello, đối chiếu với hồ sơ cấp phát.
+  string install_id = 4;
+  // GUID Máy từ Hello. Chỉ hồ sơ cũ được migration đánh dấu thiếu GUID
+  // mới được miễn phép so GUID (06.1 và 06.11).
+  string machine_guid = 5;
+  // Phiên bản Agent từ Hello, dùng để hiển thị sau xác thực.
+  string agent_version = 6;
+  // Khả năng nhận bí mật mã gỡ mà Agent khai trên chính stream này.
+  bool supports_uninstall_secret = 7;
+  // Giờ UTC tính bằng mili giây khi Gateway nhận Hello hợp lệ.
+  int64 hello_observed_at_unix_ms = 8;
 }
 
 // Kết quả mở phiên.
@@ -235,25 +304,320 @@ enum OpenSessionErrorReason {
   // Agent đã ở trạng thái kết thúc (huỷ đăng ký, gỡ, bị thay thế) mà chứng
   // chỉ chưa kịp vào danh sách thu hồi.
   OPEN_SESSION_ERROR_REASON_UNENROLLED = 2;
+  // Chứng chỉ còn hiệu lực nhưng thông tin bản cài khác hồ sơ đã cấp.
+  OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION = 3;
 }
+
+// Gateway xin dữ liệu bí mật cho một stream mTLS đã được chấp nhận.
+message GetUninstallSecretRequest {
+  string gateway_instance_id = 1; // So với tiến trình sở hữu phiên.
+  SessionRef session = 2; // Cặp lấy từ ngữ cảnh stream, không lấy từ frame Agent.
+}
+
+// Chỉ dùng nội bộ qua mTLS, hạn chế quyền gọi và ghi nhận kiểm toán cấp phát.
+message GetUninstallSecretResponse {
+  edr.lab.uplink.v1.UninstallSecretSession session = 1; // Trạng thái và phiên bản đã lưu.
+  bytes secret = 2; // 32 byte chỉ với PENDING và sau khi ghi kiểm toán thành công.
+}
+
+// Gateway chuyển báo cáo nhận trên đúng stream mTLS đã mở.
+message ReportUninstallSecretRequest {
+  string gateway_instance_id = 1; // So với tiến trình sở hữu phiên.
+  SessionRef session = 2; // Cặp đã xác thực của stream nhận báo cáo.
+  edr.lab.uplink.v1.UninstallSecretReport report = 3; // Phiên bản và kết quả Agent khai.
+}
+
+// OK chỉ khi cập nhật đã commit hoặc báo cáo đúng đã được ghi trước đó.
+message ReportUninstallSecretResponse {}
 
 // Agent Management phục vụ Gateway. Chỉ Gateway gọi, qua mạng nội bộ.
 service AgentManagementService {
   // Chuyển Enroll của agent. Lỗi trả như AgentEnrollment.Enroll; Gateway
   // chuyển nguyên status cho agent.
   rpc Enroll(EnrollRequest) returns (EnrollResponse);
+  // Tra hồ sơ chờ còn hạn, không ghi dữ liệu hoặc tính nhịp hỏi.
+  rpc ClassifyEnrollment(ClassifyEnrollmentRequest) returns (ClassifyEnrollmentResponse);
   // Lấy danh sách thu hồi theo trang, từ mốc after_seq.
   rpc ListRevokedCertificates(ListRevokedCertificatesRequest) returns (ListRevokedCertificatesResponse);
   // Mở phiên cho agent đã xác thực. Lỗi: PERMISSION_DENIED kèm
   // OpenSessionErrorReason. Phần mốc, policy và lệnh trả kèm do 06.1 và LLD
   // luồng 9.3 bổ sung.
   rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
+  // Kiểm từng cặp thuộc Gateway gọi qua mTLS, theo dữ liệu đã commit.
+  rpc CheckSessions(CheckSessionsRequest) returns (CheckSessionsResponse);
+  // Đọc trạng thái và chỉ trả bí mật cho phiên hỗ trợ đã kiểm toán.
+  rpc GetUninstallSecret(GetUninstallSecretRequest) returns (GetUninstallSecretResponse);
+  // Cập nhật xác nhận lưu hoặc báo mất của đúng phiên hỗ trợ.
+  rpc ReportUninstallSecret(ReportUninstallSecretRequest) returns (ReportUninstallSecretResponse);
 }
 ```
 
-`OpenSession` ở đây chỉ là phần danh tính: chứng chỉ còn hiệu lực, agent chưa ở trạng thái kết thúc. Phần đối chiếu mốc và đẩy policy thuộc 06.1 và LLD luồng 9.3.
+`OpenSession` đối chiếu Agent ID và số sê-ri từ chứng chỉ mTLS với hồ sơ cấp phát, thời hạn, thu hồi và vòng đời. Sau đó Agent Management so `install_id` và GUID từ `Hello`. Ngoại lệ thiếu GUID chỉ dành cho Máy được migration đánh dấu `legacy_missing_guid`, vẫn phải khớp `install_id`. `Hello` không cập nhật GUID trong hồ sơ.
+
+Sai bản cài với chứng chỉ còn hợp lệ trả `DUPLICATE_SESSION` sau khi commit cảnh báo `agent.clone_suspected`. Mỗi Agent có tối đa một cảnh báo loại này trong một giờ: lần từ chối trong giờ đó vẫn trả `DUPLICATE_SESSION` nhưng không ghi thêm dòng outbox, để bản sao kết nối lại liên tục không làm ngập topic `alert`, còn SOC vẫn thấy cảnh báo lặp lại mỗi giờ khi bản sao còn chạy (người dùng chốt, 19/12/2026). Hai bản sao dùng cùng khoá riêng, chứng chỉ và toàn bộ thông tin định danh sẽ được xác thực như cùng một bản cài. Phần đối chiếu mốc và đẩy policy thuộc 06.1 và LLD luồng 9.3.
 
 Đề xuất của người viết, chưa chốt: trên cùng cổng gRPC nội bộ, Agent Management phục vụ thêm dịch vụ health chuẩn `grpc.health.v1.Health`, không cần `.proto` riêng. `/readyz` của Gateway gọi `Check` và đòi `SERVING`; từ ticket 08 thêm điều kiện đã nạp danh sách thu hồi (mục "Danh sách thu hồi ở Gateway").
+
+### Protobuf: quản trị Agent
+
+API Gateway truyền quyền đã kiểm của người dùng qua mTLS. Agent Management đối chiếu phạm vi nhóm với dữ liệu quản lý.
+
+```proto
+// 06.11: API Gateway chuyển danh tính đã được Identity & Access kiểm qua mTLS.
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service AgentAdministrationService {
+  rpc EmergencyRevokeCertificate(EmergencyRevokeCertificateRequest) returns (EmergencyRevokeCertificateResponse);
+  // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
+  rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
+  rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
+  rpc ListAgentGroups(ListAgentGroupsRequest) returns (ListAgentGroupsResponse);
+  rpc CreateAgentGroup(CreateAgentGroupRequest) returns (CreateAgentGroupResponse);
+  rpc ListEnrollmentTokens(ListEnrollmentTokensRequest) returns (ListEnrollmentTokensResponse);
+  rpc CreateEnrollmentToken(CreateEnrollmentTokenRequest) returns (CreateEnrollmentTokenResponse);
+  rpc RevokeEnrollmentToken(RevokeEnrollmentTokenRequest) returns (RevokeEnrollmentTokenResponse);
+  rpc ListEnrollmentRequests(ListEnrollmentRequestsRequest) returns (ListEnrollmentRequestsResponse);
+  rpc GetEnrollmentRequest(GetEnrollmentRequestRequest) returns (GetEnrollmentRequestResponse);
+  rpc ApproveEnrollmentRequest(ApproveEnrollmentRequestRequest) returns (ApproveEnrollmentRequestResponse);
+  rpc RejectEnrollmentRequest(RejectEnrollmentRequestRequest) returns (RejectEnrollmentRequestResponse);
+}
+
+message EmergencyRevokeCertificateRequest {
+  AdminActor actor = 1; // Administrator và phạm vi đã qua Check.
+  string machine_id = 2; // Máy từ đường dẫn quản trị.
+  string agent_id = 3; // Bản cài sở hữu chứng chỉ đã xác nhận.
+  string serial_hex = 4; // Số sê-ri chính xác của chứng chỉ cần thu hồi.
+  string reason = 5; // Mã lý do quản trị trong 06.23.
+}
+
+// Cùng kết quả rỗng khi chứng chỉ đã thu hồi trong lần gọi trước.
+message EmergencyRevokeCertificateResponse {}
+
+// Phạm vi do Identity & Access cấp, toàn bộ hoặc danh sách ID nhóm.
+message AdminActor {
+  string user_id = 1;
+  string role = 2;
+  bool all_groups = 3;
+  repeated string group_ids = 4;
+  string ip = 5;
+}
+
+message AgentGroup {
+  string group_id = 1;
+  string name = 2;
+  google.protobuf.Timestamp created_at = 3;
+}
+
+// Dữ liệu của một Máy và Agent hiện hành, dùng ở bảng và ngăn chi tiết.
+message Machine {
+  string machine_id = 1; // Định danh ổn định qua các lần cài, độc lập với hostname và Agent ID.
+  string identity_status = 2; // verified, legacy_missing_guid hoặc legacy_duplicate_guid.
+  string hostname = 3; // Tên do bản cài khai báo, có thể trùng giữa các Máy.
+  string group_id = 4; // Nhóm thực của Agent hiện hành hoặc bản cài gần nhất.
+  string agent_id = 5; // Trống khi Máy chỉ còn lịch sử.
+  string agent_version = 6; // Phiên bản do bản cài khai báo.
+  string connection = 7; // awaiting_first_session, online, offline hoặc trống khi không còn Agent hiện hành.
+  string lifecycle = 8; // Vòng đời của Agent hiện hành, trống khi chỉ còn lịch sử.
+  google.protobuf.Timestamp last_seen_at = 9; // Vắng mặt trước phiên đầu tiên.
+}
+
+// Metadata công khai của chứng chỉ, không chứa nội dung chứng chỉ hay khoá.
+message MachineCertificate {
+  string serial_hex = 1; // Số sê-ri hex chuẩn hoá để tra cứu.
+  google.protobuf.Timestamp not_before = 2; // Bắt đầu hiệu lực.
+  google.protobuf.Timestamp not_after = 3; // Kết thúc hiệu lực.
+  google.protobuf.Timestamp revoked_at = 4; // Vắng mặt khi chưa thu hồi.
+}
+
+// Bản cài chỉ xuất hiện nếu nhóm thực nằm trong phạm vi người gọi.
+message MachineInstallation {
+  string agent_id = 1; // Agent ID của lần cài.
+  string install_id = 2; // Định danh bản cài do Agent tạo.
+  string group_id = 3; // Nhóm của chính bản cài này.
+  google.protobuf.Timestamp enrolled_at = 4; // Giờ cấp Agent ID, dùng để sắp lịch sử mới nhất trước.
+  string agent_version = 5; // Phiên bản bản cài đã khai báo.
+  string lifecycle = 6; // Vòng đời của bản cài này.
+  string replaced_by = 7; // Trống nếu chưa thay hoặc bản cài thay thế nằm ngoài phạm vi.
+  MachineCertificate certificate = 8; // Vắng mặt khi không có hồ sơ chứng chỉ.
+}
+
+message ListMachinesRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+  int32 limit = 2; // 1–100, mặc định 50 khi bằng 0.
+  string cursor = 3; // Mốc phân trang của cùng bộ lọc.
+  string q = 4; // Tìm hostname hoặc Machine ID.
+  string group_id = 5; // Trống để lọc theo toàn bộ nhóm được cấp.
+  string connection = 6; // Trống để lấy mọi tình trạng kết nối.
+  string lifecycle = 7; // Trống để lấy mọi vòng đời hiện hành.
+}
+
+message ListMachinesResponse {
+  repeated Machine items = 1; // Một dòng cho mỗi Máy có Agent hiện hành.
+  string next_cursor = 2; // Trống ở trang cuối.
+  repeated AgentGroup groups = 3; // Các nhóm được cấp quyền dùng cho bộ lọc.
+}
+
+message GetMachineRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+  string machine_id = 2; // Định danh Máy từ đường dẫn.
+}
+
+message GetMachineResponse {
+  Machine machine = 1; // Các trường chung với danh sách.
+  string os_version = 2; // Hệ điều hành do bản cài khai báo.
+  google.protobuf.Timestamp session_opened_at = 3; // Vắng mặt trước phiên đầu tiên.
+  MachineCertificate certificate = 4; // Chứng chỉ của Agent hiện hành.
+  string uninstall_secret_status = 5; // Trống khi chưa biết, chỉ trạng thái, không có giá trị bí mật.
+  repeated MachineInstallation installations = 6; // Lịch sử được cấp quyền, mới nhất trước.
+}
+
+// Dữ liệu quản trị an toàn để hiển thị và tra cứu.
+message EnrollmentToken {
+  string token_id = 1;
+  string group_id = 2;
+  google.protobuf.Timestamp created_at = 3;
+  string created_by = 4;
+  google.protobuf.Timestamp expires_at = 5;
+  int32 max_uses = 6;
+  int32 used_count = 7;
+  google.protobuf.Timestamp revoked_at = 8;
+  string status = 9;
+}
+
+message ListAgentGroupsRequest {
+  AdminActor actor = 1;
+  int32 limit = 2; // Từ 1 đến 100, mặc định 50 khi bằng 0.
+  string cursor = 3;
+}
+
+message ListAgentGroupsResponse {
+  repeated AgentGroup items = 1;
+  string next_cursor = 2;
+}
+
+message CreateAgentGroupRequest {
+  AdminActor actor = 1;
+  string name = 2;
+}
+
+message CreateAgentGroupResponse {
+  AgentGroup group = 1;
+}
+
+message ListEnrollmentTokensRequest {
+  AdminActor actor = 1;
+  int32 limit = 2; // Từ 1 đến 100, mặc định 50 khi bằng 0.
+  string cursor = 3;
+  string group_id = 4; // Rỗng là mọi nhóm thuộc phạm vi.
+  string status = 5; // Rỗng là mọi trạng thái.
+}
+
+message ListEnrollmentTokensResponse {
+  repeated EnrollmentToken items = 1;
+  string next_cursor = 2;
+}
+
+message CreateEnrollmentTokenRequest {
+  AdminActor actor = 1;
+  string group_id = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  int32 max_uses = 4;
+}
+
+message CreateEnrollmentTokenResponse {
+  EnrollmentToken token = 1;
+  string enrollment_token = 2; // Bí mật, chỉ được trả tại đây sau commit.
+}
+
+message RevokeEnrollmentTokenRequest {
+  AdminActor actor = 1;
+  string token_id = 2;
+}
+
+message RevokeEnrollmentTokenResponse {
+  EnrollmentToken token = 1;
+}
+
+// Chỉ chiếu thông tin hai bản cài cần đối chiếu, không chứa khoá hoặc token.
+message PreviousEnrollmentInstallation {
+  string agent_id = 1;
+  string install_id = 2;
+  string hostname = 3;
+  string os_version = 4;
+  string agent_version = 5;
+  string lifecycle = 6;
+  AgentGroup group = 7;
+}
+
+message IncomingEnrollmentInstallation {
+  string install_id = 1;
+  string hostname = 2;
+  string os_version = 3;
+  string agent_version = 4;
+  AgentGroup group = 5;
+  string token_id = 6; // ID quản trị, không phải bí mật token.
+}
+
+message EnrollmentRequest {
+  string request_id = 1;
+  string machine_id = 2;
+  string status = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+  google.protobuf.Timestamp decided_at = 6;
+  string conflict_reason = 7;
+  PreviousEnrollmentInstallation previous = 8;
+  IncomingEnrollmentInstallation incoming = 9;
+  string issued_agent_id = 10;
+  string token_failure_reason = 11;
+}
+
+message ListEnrollmentRequestsRequest {
+  AdminActor actor = 1;
+  int32 limit = 2; // Mặc định 50, tối đa 100.
+  string cursor = 3;
+  string machine_id = 4; // Rỗng là mọi Máy trong phạm vi.
+  string status = 5; // Rỗng dùng pending.
+}
+
+message ListEnrollmentRequestsResponse {
+  repeated EnrollmentRequest items = 1;
+  string next_cursor = 2;
+}
+
+message GetEnrollmentRequestRequest {
+  AdminActor actor = 1;
+  string request_id = 2;
+}
+
+message GetEnrollmentRequestResponse {
+  EnrollmentRequest request = 1;
+}
+
+message ApproveEnrollmentRequestRequest {
+  AdminActor actor = 1; // Administrator đã được IAM kiểm quyền.
+  string request_id = 2; // Hồ sơ của bản cài mới.
+  string expected_agent_id = 3; // Agent hiện hành vừa được đối chiếu.
+}
+
+message ApproveEnrollmentRequestResponse {
+  EnrollmentRequest request = 1; // Quyết định đã commit và ID Agent được cấp.
+}
+
+message RejectEnrollmentRequestRequest {
+  AdminActor actor = 1;
+  string request_id = 2;
+  string expected_agent_id = 3; // Agent cũ mà Administrator vừa đối chiếu.
+}
+
+message RejectEnrollmentRequestResponse {
+  EnrollmentRequest request = 1;
+}
+```
 
 ## Mã lỗi và hành vi của agent
 
@@ -280,7 +644,7 @@ Bước và thành phần theo 04.3 mục 9.2; thời hạn chờ, giới hạn 
 | --- | --- | --- |
 | 1 | Agent | Lúc cài: sinh `install_id`, sinh khoá riêng P-384, tạo CSR, lưu cả ba để gửi lại được. |
 | 2 | Agent → Agent Gateway | TLS chỉ xác thực server, agent kiểm bằng CA trong bộ cài. Gọi `AgentEnrollment/Enroll`. |
-| 3 | Agent Gateway | Kết nối mang chứng chỉ đã thu hồi → `CERT_REVOKED`. Kiểm giới hạn theo IP (việc 1.3) → `RATE_LIMITED`. Kiểm khuôn dạng: token có tiền tố `edrenr_`, `install_id` là UUID, CSR không quá 4 KiB. Chuyển sang `AgentManagementService/Enroll` với thời hạn 5 giây; không ai trả lời → `SERVER_UNAVAILABLE`. |
+| 3 | Agent Gateway | Kết nối mang chứng chỉ đã thu hồi → `CERT_REVOKED`. Kiểm giới hạn (việc 1.3) → `RATE_LIMITED`: trước khi phân loại, mỗi IP dùng tối đa một nửa giới hạn tổng của Gateway rồi mới trừ giới hạn tổng, áp cho mọi yêu cầu kể cả lượt hỏi hồ sơ chờ duyệt, để một IP gửi rác không làm cạn phần của mọi IP khác (người dùng chốt, 19/12/2026); sau khi phân loại, yêu cầu không khớp hồ sơ chờ còn chịu giới hạn 60 lượt mỗi phút theo IP (Q40). Kiểm khuôn dạng: token có tiền tố `edrenr_`, `install_id` là UUID, CSR không quá 4 KiB. Chuyển sang `AgentManagementService/Enroll` với thời hạn 5 giây; không ai trả lời → `SERVER_UNAVAILABLE`. |
 | 4 | Agent Management | **Trước giao dịch**: đọc CSR, kiểm chữ ký, kiểm khoá là ECDSA P-384. Sai → `INVALID_CSR`, không đụng tới token (việc mở 11). |
 | 5 | Agent Management, PostgreSQL | **Một giao dịch**, mục "Giao dịch đăng ký", gồm ghi kiểm toán (04.3 mục 9.2 bước 4). |
 | 6 | Agent Management | Sau commit: ghi cảnh báo "đăng ký mới" lên topic `alert` (04.3 mục 9.2 bước 4; việc 1.3, kế hoạch việc mở 3). |

@@ -166,6 +166,24 @@ func TestRunRejectsBadConfig(t *testing.T) {
 	}
 }
 
+// EDR_SHUTDOWN_TIMEOUT không dương thì mọi bước tắt máy suy ra từ nó (hạn
+// drain, hạn flush producer) bằng 0 và service luôn báo quá hạn dừng, nên
+// app.Run từ chối ngay, không gọi run.
+func TestRunRejectsNonPositiveShutdownTimeout(t *testing.T) {
+	t.Setenv("EDR_ADMIN_ADDR", "127.0.0.1:0")
+	for _, timeout := range []string{"0s", "-1s"} {
+		t.Setenv("EDR_SHUTDOWN_TIMEOUT", timeout)
+		called := false
+		err := app.Run(context.Background(), "test-service", &config.Base{}, func(context.Context, *app.Runtime) error {
+			called = true
+			return nil
+		})
+		if err == nil || called || !strings.Contains(err.Error(), "EDR_SHUTDOWN_TIMEOUT") {
+			t.Fatalf("EDR_SHUTDOWN_TIMEOUT=%s: app.Run = %v, called = %v; muốn lỗi cấu hình và không gọi run", timeout, err, called)
+		}
+	}
+}
+
 // Probe là lệnh healthcheck của image distroless (không có curl): trả nil khi
 // /readyz đạt, lỗi khi không đạt.
 func TestProbeFollowsReadyz(t *testing.T) {

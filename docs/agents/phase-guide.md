@@ -1,0 +1,9 @@
+# Bản hướng dẫn đọc khi hoàn thành một phase
+
+Trước khi báo hoàn thành mỗi phase, tạo hoặc cập nhật **một bản tóm tắt và hướng dẫn đọc bằng tiếng Việt** tại `docs/phase/NN-ten-phase.md` (NN là số phase gồm hai chữ số), theo mẫu [Phase 0](../phase/00-lab-va-hop-dong-gia-lap.md). Thêm liên kết vào `README.md` ở gốc repo. Áp dụng khi kết thúc cả phase, không cần tạo bản riêng cho từng ticket.
+
+- Giải thích vai trò của phase trong dự án, các đầu việc, kiến trúc và trách nhiệm từng thành phần. Đối chiếu kế hoạch với mã nguồn, phân biệt phần đã làm, giới hạn và việc chuyển sang phase sau.
+- Giữ mức chi tiết của phần giải thích trong chat khi viết tài liệu. Liên kết từng ticket, chia tệp theo mục đích và đánh số thứ tự đọc liên tục. Mỗi tệp quan trọng có một dòng riêng với liên kết trực tiếp, hàm hoặc mục cần đọc và điều cần hiểu. Bảng lịch học chỉ là phần bổ sung.
+- Vẽ sơ đồ kiến trúc và từng bước của kịch bản chính. Dẫn người mới theo các lời gọi, dữ liệu đầu vào, trạng thái trước và sau, kết quả cụ thể và nhánh lỗi. Chỉ ra bài kiểm thử chứng minh hành vi và giới hạn của bằng chứng đó.
+- Dùng **SVG cho mọi sơ đồ** trong hướng dẫn phase, theo mẫu [kiến trúc](../phase/00-kien-truc.svg) và [luồng đăng ký](../phase/00-dang-ky.svg) của Phase 0. Lưu mỗi sơ đồ tại `docs/phase/NN-ten-so-do.svg` và nhúng vào Markdown bằng đường dẫn tương đối kèm mô tả thay thế. Không căn sơ đồ bằng ký tự và khoảng trắng. Dùng `viewBox` để sơ đồ co giãn, hỗ trợ nền sáng và tối qua `prefers-color-scheme`. Kiểm tra trên cả hai nền để bảo đảm các cột thẳng hàng, mũi tên nối đúng và chữ không chồng lấn hay bị cắt.
+- Ghi điều kiện chạy, lệnh thử, kết quả mong đợi và câu hỏi tự kiểm tra. Kiểm tra liên kết và bảng Markdown. Khi báo hoàn thành, tóm tắt kết quả ngay trong câu trả lời, dẫn tới bản hướng dẫn và nói rõ những gì đã kiểm tra hoặc chưa kiểm tra.

@@ -40,12 +40,6 @@ if $new_file; then
   echo "đã tạo $env_file"
 elif ((${#added[@]} > 0)); then
   echo "đã thêm vào $env_file: ${added[*]}"
-  # Script khởi tạo PostgreSQL chỉ chạy trên volume rỗng (ADR 0002): mật
-  # khẩu role mới thêm vào .env không tạo role trong volume pg-data đã có.
-  # Mọi biến mật khẩu PostgreSQL đều có "POSTGRES" hoặc kết thúc "_DB_PASSWORD".
-  if [[ " ${added[*]} " =~ (POSTGRES|_DB_PASSWORD\ ) ]]; then
-    echo "chú ý: volume PostgreSQL đã có dữ liệu không tạo role mới; chạy make lab-clean để dựng lại từ đầu" >&2
-  fi
 else
   echo "giữ nguyên $env_file"
 fi

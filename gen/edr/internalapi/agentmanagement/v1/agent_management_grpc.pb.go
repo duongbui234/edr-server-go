@@ -27,8 +27,12 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	AgentManagementService_Enroll_FullMethodName                  = "/edr.internal.agentmanagement.v1.AgentManagementService/Enroll"
+	AgentManagementService_ClassifyEnrollment_FullMethodName      = "/edr.internal.agentmanagement.v1.AgentManagementService/ClassifyEnrollment"
 	AgentManagementService_ListRevokedCertificates_FullMethodName = "/edr.internal.agentmanagement.v1.AgentManagementService/ListRevokedCertificates"
 	AgentManagementService_OpenSession_FullMethodName             = "/edr.internal.agentmanagement.v1.AgentManagementService/OpenSession"
+	AgentManagementService_CheckSessions_FullMethodName           = "/edr.internal.agentmanagement.v1.AgentManagementService/CheckSessions"
+	AgentManagementService_GetUninstallSecret_FullMethodName      = "/edr.internal.agentmanagement.v1.AgentManagementService/GetUninstallSecret"
+	AgentManagementService_ReportUninstallSecret_FullMethodName   = "/edr.internal.agentmanagement.v1.AgentManagementService/ReportUninstallSecret"
 )
 
 // AgentManagementServiceClient is the client API for AgentManagementService service.
@@ -40,12 +44,20 @@ type AgentManagementServiceClient interface {
 	// Chuyển Enroll của agent. Lỗi trả như AgentEnrollment.Enroll; Gateway
 	// chuyển nguyên status cho agent.
 	Enroll(ctx context.Context, in *EnrollRequest, opts ...grpc.CallOption) (*EnrollResponse, error)
+	// Tra hồ sơ chờ còn hạn, không ghi dữ liệu hoặc tính nhịp hỏi.
+	ClassifyEnrollment(ctx context.Context, in *ClassifyEnrollmentRequest, opts ...grpc.CallOption) (*ClassifyEnrollmentResponse, error)
 	// Lấy danh sách thu hồi theo trang, từ mốc after_seq.
 	ListRevokedCertificates(ctx context.Context, in *ListRevokedCertificatesRequest, opts ...grpc.CallOption) (*ListRevokedCertificatesResponse, error)
 	// Mở phiên cho agent đã xác thực. Lỗi: PERMISSION_DENIED kèm
 	// OpenSessionErrorReason. Phần mốc, policy và lệnh trả kèm do 06.1 và LLD
 	// luồng 9.3 bổ sung.
 	OpenSession(ctx context.Context, in *OpenSessionRequest, opts ...grpc.CallOption) (*OpenSessionResponse, error)
+	// Kiểm từng cặp thuộc Gateway gọi qua mTLS, theo dữ liệu đã commit.
+	CheckSessions(ctx context.Context, in *CheckSessionsRequest, opts ...grpc.CallOption) (*CheckSessionsResponse, error)
+	// Đọc trạng thái và chỉ trả bí mật cho phiên hỗ trợ đã kiểm toán.
+	GetUninstallSecret(ctx context.Context, in *GetUninstallSecretRequest, opts ...grpc.CallOption) (*GetUninstallSecretResponse, error)
+	// Cập nhật xác nhận lưu hoặc báo mất của đúng phiên hỗ trợ.
+	ReportUninstallSecret(ctx context.Context, in *ReportUninstallSecretRequest, opts ...grpc.CallOption) (*ReportUninstallSecretResponse, error)
 }
 
 type agentManagementServiceClient struct {
@@ -60,6 +72,16 @@ func (c *agentManagementServiceClient) Enroll(ctx context.Context, in *EnrollReq
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(EnrollResponse)
 	err := c.cc.Invoke(ctx, AgentManagementService_Enroll_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentManagementServiceClient) ClassifyEnrollment(ctx context.Context, in *ClassifyEnrollmentRequest, opts ...grpc.CallOption) (*ClassifyEnrollmentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ClassifyEnrollmentResponse)
+	err := c.cc.Invoke(ctx, AgentManagementService_ClassifyEnrollment_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +108,36 @@ func (c *agentManagementServiceClient) OpenSession(ctx context.Context, in *Open
 	return out, nil
 }
 
+func (c *agentManagementServiceClient) CheckSessions(ctx context.Context, in *CheckSessionsRequest, opts ...grpc.CallOption) (*CheckSessionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckSessionsResponse)
+	err := c.cc.Invoke(ctx, AgentManagementService_CheckSessions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentManagementServiceClient) GetUninstallSecret(ctx context.Context, in *GetUninstallSecretRequest, opts ...grpc.CallOption) (*GetUninstallSecretResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetUninstallSecretResponse)
+	err := c.cc.Invoke(ctx, AgentManagementService_GetUninstallSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentManagementServiceClient) ReportUninstallSecret(ctx context.Context, in *ReportUninstallSecretRequest, opts ...grpc.CallOption) (*ReportUninstallSecretResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportUninstallSecretResponse)
+	err := c.cc.Invoke(ctx, AgentManagementService_ReportUninstallSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentManagementServiceServer is the server API for AgentManagementService service.
 // All implementations must embed UnimplementedAgentManagementServiceServer
 // for forward compatibility.
@@ -95,12 +147,20 @@ type AgentManagementServiceServer interface {
 	// Chuyển Enroll của agent. Lỗi trả như AgentEnrollment.Enroll; Gateway
 	// chuyển nguyên status cho agent.
 	Enroll(context.Context, *EnrollRequest) (*EnrollResponse, error)
+	// Tra hồ sơ chờ còn hạn, không ghi dữ liệu hoặc tính nhịp hỏi.
+	ClassifyEnrollment(context.Context, *ClassifyEnrollmentRequest) (*ClassifyEnrollmentResponse, error)
 	// Lấy danh sách thu hồi theo trang, từ mốc after_seq.
 	ListRevokedCertificates(context.Context, *ListRevokedCertificatesRequest) (*ListRevokedCertificatesResponse, error)
 	// Mở phiên cho agent đã xác thực. Lỗi: PERMISSION_DENIED kèm
 	// OpenSessionErrorReason. Phần mốc, policy và lệnh trả kèm do 06.1 và LLD
 	// luồng 9.3 bổ sung.
 	OpenSession(context.Context, *OpenSessionRequest) (*OpenSessionResponse, error)
+	// Kiểm từng cặp thuộc Gateway gọi qua mTLS, theo dữ liệu đã commit.
+	CheckSessions(context.Context, *CheckSessionsRequest) (*CheckSessionsResponse, error)
+	// Đọc trạng thái và chỉ trả bí mật cho phiên hỗ trợ đã kiểm toán.
+	GetUninstallSecret(context.Context, *GetUninstallSecretRequest) (*GetUninstallSecretResponse, error)
+	// Cập nhật xác nhận lưu hoặc báo mất của đúng phiên hỗ trợ.
+	ReportUninstallSecret(context.Context, *ReportUninstallSecretRequest) (*ReportUninstallSecretResponse, error)
 	mustEmbedUnimplementedAgentManagementServiceServer()
 }
 
@@ -114,11 +174,23 @@ type UnimplementedAgentManagementServiceServer struct{}
 func (UnimplementedAgentManagementServiceServer) Enroll(context.Context, *EnrollRequest) (*EnrollResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Enroll not implemented")
 }
+func (UnimplementedAgentManagementServiceServer) ClassifyEnrollment(context.Context, *ClassifyEnrollmentRequest) (*ClassifyEnrollmentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ClassifyEnrollment not implemented")
+}
 func (UnimplementedAgentManagementServiceServer) ListRevokedCertificates(context.Context, *ListRevokedCertificatesRequest) (*ListRevokedCertificatesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListRevokedCertificates not implemented")
 }
 func (UnimplementedAgentManagementServiceServer) OpenSession(context.Context, *OpenSessionRequest) (*OpenSessionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method OpenSession not implemented")
+}
+func (UnimplementedAgentManagementServiceServer) CheckSessions(context.Context, *CheckSessionsRequest) (*CheckSessionsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckSessions not implemented")
+}
+func (UnimplementedAgentManagementServiceServer) GetUninstallSecret(context.Context, *GetUninstallSecretRequest) (*GetUninstallSecretResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetUninstallSecret not implemented")
+}
+func (UnimplementedAgentManagementServiceServer) ReportUninstallSecret(context.Context, *ReportUninstallSecretRequest) (*ReportUninstallSecretResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportUninstallSecret not implemented")
 }
 func (UnimplementedAgentManagementServiceServer) mustEmbedUnimplementedAgentManagementServiceServer() {
 }
@@ -160,6 +232,24 @@ func _AgentManagementService_Enroll_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentManagementService_ClassifyEnrollment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ClassifyEnrollmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentManagementServiceServer).ClassifyEnrollment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentManagementService_ClassifyEnrollment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentManagementServiceServer).ClassifyEnrollment(ctx, req.(*ClassifyEnrollmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentManagementService_ListRevokedCertificates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListRevokedCertificatesRequest)
 	if err := dec(in); err != nil {
@@ -196,6 +286,60 @@ func _AgentManagementService_OpenSession_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentManagementService_CheckSessions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckSessionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentManagementServiceServer).CheckSessions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentManagementService_CheckSessions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentManagementServiceServer).CheckSessions(ctx, req.(*CheckSessionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentManagementService_GetUninstallSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetUninstallSecretRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentManagementServiceServer).GetUninstallSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentManagementService_GetUninstallSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentManagementServiceServer).GetUninstallSecret(ctx, req.(*GetUninstallSecretRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentManagementService_ReportUninstallSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportUninstallSecretRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentManagementServiceServer).ReportUninstallSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentManagementService_ReportUninstallSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentManagementServiceServer).ReportUninstallSecret(ctx, req.(*ReportUninstallSecretRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentManagementService_ServiceDesc is the grpc.ServiceDesc for AgentManagementService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -208,12 +352,28 @@ var AgentManagementService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AgentManagementService_Enroll_Handler,
 		},
 		{
+			MethodName: "ClassifyEnrollment",
+			Handler:    _AgentManagementService_ClassifyEnrollment_Handler,
+		},
+		{
 			MethodName: "ListRevokedCertificates",
 			Handler:    _AgentManagementService_ListRevokedCertificates_Handler,
 		},
 		{
 			MethodName: "OpenSession",
 			Handler:    _AgentManagementService_OpenSession_Handler,
+		},
+		{
+			MethodName: "CheckSessions",
+			Handler:    _AgentManagementService_CheckSessions_Handler,
+		},
+		{
+			MethodName: "GetUninstallSecret",
+			Handler:    _AgentManagementService_GetUninstallSecret_Handler,
+		},
+		{
+			MethodName: "ReportUninstallSecret",
+			Handler:    _AgentManagementService_ReportUninstallSecret_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -32,6 +32,24 @@ const TokenPrefix = "edrenr_"
 // agent khác.
 const AgentURIPrefix = "urn:edr:agent:"
 
+// Các mã token được lưu khi kiểm lại token trong lúc duyệt thay thế.
+const (
+	TokenInvalid   = "TOKEN_INVALID"
+	TokenExpired   = "TOKEN_EXPIRED"
+	TokenExhausted = "TOKEN_EXHAUSTED"
+)
+
+// IsTokenFailure nhận mã từ quyết định duyệt, trả true nếu mã cho biết
+// bản cài cần đăng ký lại bằng token mới.
+func IsTokenFailure(reason string) bool {
+	switch reason {
+	case TokenInvalid, TokenExpired, TokenExhausted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Error tạo lỗi Enroll: gRPC status kèm ErrorInfo{reason, Domain} (AIP-193).
 //
 // Tham số:

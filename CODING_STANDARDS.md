@@ -1,0 +1,32 @@
+# Tiêu chuẩn code backend
+
+Agent review đối chiếu diff với từng quy tắc dưới đây. Mỗi quy tắc là một phán đoán mà linter không làm thay được. Quy tắc cơ học (import, định dạng, tên) thuộc về `.golangci.yml`, `buf.yaml` hoặc một script trong `scripts/`, không thuộc tệp này.
+
+Báo vi phạm kèm tệp:dòng, kịch bản lỗi cụ thể và cách sửa. Một quy tắc không áp dụng cho diff thì bỏ qua.
+
+## Giới hạn tần suất
+
+- **Trừ theo nguồn trước, giới hạn tổng sau.** Mỗi bộ giới hạn nhận yêu cầu chưa xác thực (đăng nhập, Enroll) trừ ngân sách theo nguồn (IP, token, install ID) trước. Giới hạn tổng chỉ là lớp chặn cuối, để một nguồn không thể làm cạn phần của mọi nguồn khác. Kịch bản cần loại: một IP gửi rác vượt ngân sách chung và khoá mọi Administrator hoặc mọi Agent.
+- **Đồng hồ tiêm vào.** Bộ giới hạn và mọi logic theo cửa sổ thời gian nhận đồng hồ qua tham số, không gọi thẳng `time.Now()`, để test điều khiển được thời gian thay vì chập chờn theo giờ thật.
+
+## Thời gian giữa nhiều máy
+
+- **Dung sai lệch đồng hồ.** Mỗi lần so một mốc thời gian do máy khác tạo (Gateway, Agent, PostgreSQL `clock_timestamp()`) với giờ của máy hiện tại phải cho phép lệch trong một giới hạn có tên, rồi kẹp giá trị về `now`. So `<=` tuyệt đối với giờ máy khác là lỗi.
+
+## Thử lại và consumer
+
+- **Thử lại có giới hạn.** Mỗi vòng thử lại (consumer Redpanda, outbox, gọi RPC) có giới hạn số lần hoặc thời gian, và tách lỗi vĩnh viễn (SQLSTATE lớp 22/23, protobuf sai, ID sai định dạng) khỏi lỗi tạm thời. Lỗi vĩnh viễn được ghi log, đếm metric và bỏ qua, để một bản ghi hỏng không chặn cả partition.
+- **Kafka consumer group ổn định.** Tên group không chứa giá trị sinh ngẫu nhiên mỗi lần khởi động; nếu mỗi instance cần đọc mọi bản ghi, đọc partition trực tiếp không qua group.
+
+## Cảnh báo và outbox
+
+- **Loại trùng cảnh báo.** Mỗi dòng outbox sinh từ hành vi có thể lặp (kết nối lại, đăng nhập sai, nghi nhân bản) có khoá loại trùng hoặc giới hạn tần suất theo đối tượng, để một Agent hay tài khoản lặp lỗi không làm ngập topic `alert`.
+
+## Bí mật trong bộ nhớ
+
+- **Xoá ở mọi nhánh thoát.** Bí mật dạng rõ (mã gỡ cài đặt, mật khẩu tạm, khoá) được `clear` ở mọi nhánh thoát sau khi nhận, kể cả nhánh lỗi. Ngoại lệ duy nhất: message đã đưa vào `SendMsg` của grpc-go thì không được sửa nữa.
+
+## Cấu hình
+
+- **Kiểm đúng như thông báo lỗi nói.** Điều kiện kiểm một biến `EDR_*` khớp với thông báo lỗi của nó ("phải dương" nghĩa là từ chối `<= 0`). Giá trị 0 không được âm thầm thay bằng mặc định, trừ khi `Config` ghi rõ 0 nghĩa là mặc định.
+- **Ngân sách tắt máy.** Mỗi hạn của một bước tắt máy suy ra từ `EDR_SHUTDOWN_TIMEOUT` (drain lấy 2/3, phần còn lại cho flush producer và đóng kết nối) phải dương với mọi giá trị hợp lệ của biến đó, và tổng các hạn không vượt nó; `app.Run` từ chối giá trị không dương. Một phép tính có thể ra 0 hoặc âm với cấu hình hợp lệ là lỗi, vì bước cuối sẽ bị bỏ qua.

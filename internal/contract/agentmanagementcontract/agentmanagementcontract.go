@@ -10,7 +10,9 @@ import (
 	"math/big"
 	"regexp"
 
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
@@ -61,16 +63,21 @@ func OpenSessionError(code codes.Code, reason amv1.OpenSessionErrorReason, msg s
 // Tham số:
 //   - err: lỗi của lời gọi OpenSession.
 //
-// Trả giá trị enum và true; false khi lỗi không mang reason nào của
-// OpenSessionErrorReason (lỗi hạ tầng).
+// Trả giá trị enum và true nếu mã gRPC, domain và reason đúng hợp đồng;
+// false với lỗi hạ tầng hoặc lý do thuộc RPC khác.
 func OpenSessionReason(err error) (amv1.OpenSessionErrorReason, bool) {
-	reason := rpcerr.Reason(err)
-	for _, r := range []amv1.OpenSessionErrorReason{
-		amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_CERT_REVOKED,
-		amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED,
-	} {
-		if reason != "" && rpcerr.EnumReason(r) == reason {
-			return r, true
+	st := status.Convert(err)
+	if st.Code() == codes.PermissionDenied {
+		for _, detail := range st.Details() {
+			info, ok := detail.(*errdetails.ErrorInfo)
+			if !ok || info.GetDomain() != Domain {
+				continue
+			}
+			// Tên trên wire bỏ tiền tố enum theo quy ước ErrorInfo của 06.11.
+			reason := amv1.OpenSessionErrorReason_value["OPEN_SESSION_ERROR_REASON_"+info.GetReason()]
+			if reason != 0 {
+				return amv1.OpenSessionErrorReason(reason), true
+			}
 		}
 	}
 	return amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNSPECIFIED, false

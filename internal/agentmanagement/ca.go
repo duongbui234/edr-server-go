@@ -69,6 +69,13 @@ func CACertPath(dir string) string {
 // vận hành xem lại chứ không tự ghi đè); không tạo được thư mục, khoá, tệp;
 // tệp có sẵn hỏng.
 func InitCA(dir string, now time.Time) (*CA, error) {
+	// Giữ tên trên Agent CA Phase 0 để khi nâng cấp vẫn đọc được danh tính cũ.
+	return initCA(dir, "EDR Server Internal CA", now)
+}
+
+// initCA mở hoặc tạo CA ở dir với tên hiển thị name và hạn tính từ now.
+// Trả các lỗi khởi tạo và đọc như InitCA.
+func initCA(dir, name string, now time.Time) (*CA, error) {
 	keyExists, err := fileExists(filepath.Join(dir, caKeyFile))
 	if err != nil {
 		return nil, err
@@ -97,8 +104,8 @@ func InitCA(dir string, now time.Time) (*CA, error) {
 		// SerialNumber: số sê-ri 128 bit ngẫu nhiên; trùng số với chứng chỉ
 		// khác của cùng CA thì danh sách thu hồi nhầm chứng chỉ.
 		SerialNumber: serial,
-		// Subject: tên ghi trong chứng chỉ, theo bảng hồ sơ của 06.11.
-		Subject: pkix.Name{CommonName: "EDR Server Internal CA"},
+		// Subject: tên ghi trên chứng chỉ; giữ tên lịch sử cho Agent CA.
+		Subject: pkix.Name{CommonName: name},
 		// NotBefore, NotAfter: khoảng hiệu lực (xem backdate, caValidity).
 		NotBefore: now.Add(-backdate),
 		NotAfter:  now.Add(caValidity),
@@ -195,9 +202,16 @@ func (c *CA) IssueServerCert(dnsNames []string, ips []net.IP, validity time.Dura
 	if len(dnsNames) == 0 && len(ips) == 0 {
 		return nil, nil, errors.New("chứng chỉ Gateway cần ít nhất một tên DNS hoặc IP")
 	}
+	return c.issueTLSCert(dnsNames, ips, x509.ExtKeyUsageServerAuth, time.Now(), validity)
+}
+
+// issueTLSCert sinh chứng chỉ và khoá PEM cho dịch vụ; dnsNames hoặc ips
+// phải có ít nhất một SAN. usage chọn đầu client hoặc server của TLS, now
+// và validity xác định hạn. Trả lỗi khi không thể sinh khoá hoặc ký.
+func (c *CA) issueTLSCert(dnsNames []string, ips []net.IP, usage x509.ExtKeyUsage, now time.Time, validity time.Duration) (certPEM, keyPEM []byte, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sinh khoá Gateway: %w", err)
+		return nil, nil, fmt.Errorf("sinh khoá TLS: %w", err)
 	}
 	serial, err := newSerial()
 	if err != nil {
@@ -211,31 +225,28 @@ func (c *CA) IssueServerCert(dnsNames []string, ips []net.IP, validity time.Dura
 	} else {
 		cn = ips[0].String()
 	}
-	now := time.Now()
 	template := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: cn},
 		NotBefore:    now.Add(-backdate),
 		NotAfter:     now.Add(validity),
-		// DNSNames, IPAddresses (SAN): tên agent kiểm khi bắt tay TLS. Agent
-		// gọi bằng tên không có ở đây thì từ chối kết nối.
+		// DNSNames, IPAddresses (SAN): tên đối tác kiểm khi bắt tay TLS.
 		DNSNames:    dnsNames,
 		IPAddresses: ips,
 		// Không phải CA: chứng chỉ này không ký được chứng chỉ khác.
 		BasicConstraintsValid: true,
 		// DigitalSignature: khoá dùng để ký trong bắt tay TLS 1.3.
 		KeyUsage: x509.KeyUsageDigitalSignature,
-		// ServerAuth: chỉ dùng được ở phía server. Lấy chứng chỉ Gateway đi
-		// làm client giả agent thì bị từ chối.
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		// Chỉ dùng được ở đầu TLS đã cấp. Đổi vai client và server sẽ bị từ chối.
+		ExtKeyUsage: []x509.ExtKeyUsage{usage},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, c.cert, &key.PublicKey, c.key)
 	if err != nil {
-		return nil, nil, fmt.Errorf("ký chứng chỉ Gateway: %w", err)
+		return nil, nil, fmt.Errorf("ký chứng chỉ TLS: %w", err)
 	}
 	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
-		return nil, nil, fmt.Errorf("mã hoá khoá Gateway: %w", err)
+		return nil, nil, fmt.Errorf("mã hoá khoá TLS: %w", err)
 	}
 	return pemBlock("CERTIFICATE", der), pemBlock("PRIVATE KEY", keyDER), nil
 }

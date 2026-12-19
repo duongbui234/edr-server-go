@@ -78,6 +78,8 @@ message Hello {
   // Định danh hàng đợi của agent, đúng 16 byte. Đổi khi agent tạo lại hàng
   // đợi; server thấy đổi thì biết dãy số bắt đầu lại.
   bytes queue_epoch = 8;
+  // Agent có thể lưu và xác nhận bí mật mã gỡ trên phiên này.
+  bool supports_uninstall_secret = 9;
 }
 
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
@@ -89,6 +91,42 @@ message HelloResult {
   uint32 heartbeat_interval_seconds = 2;
   // Mốc server đã nhận cho từng luồng; agent gửi tiếp từ mốc + 1.
   repeated Cursor received = 3;
+  // Chỉ có khi Agent khai hỗ trợ; PENDING được theo ngay bởi một offer.
+  UninstallSecretSession uninstall_secret_session = 4;
+}
+
+// Trạng thái cấp bí mật của phiên đã thương lượng trong HelloResult.
+enum UninstallSecretState {
+  UNINSTALL_SECRET_STATE_UNSPECIFIED = 0; // Không gửi trong phiên đã thương lượng.
+  UNINSTALL_SECRET_STATE_PENDING = 1; // Đã chuẩn bị offer, chờ xác nhận lưu.
+  UNINSTALL_SECRET_STATE_ACKNOWLEDGED = 2; // Server đã ghi nhận xác nhận lưu.
+  UNINSTALL_SECRET_STATE_LOST = 3; // Agent báo mất sau xác nhận, chờ xử lý việc 4.3.
+  UNINSTALL_SECRET_STATE_DEFERRED = 4; // Đường cấp tạm lỗi, thử lại vào phiên sau.
+}
+
+// Metadata để Agent phân biệt chưa hỗ trợ, sắp có offer và trạng thái đã lưu.
+message UninstallSecretSession {
+  UninstallSecretState state = 1; // Trạng thái từ Agent Management hoặc lỗi tạm tại Gateway.
+  uint64 secret_version = 2; // Phiên bản bí mật; 0 chỉ khi DEFERRED.
+}
+
+// Gateway gửi sau HelloResult có PENDING, chỉ trên cùng stream.
+message UninstallSecretOffer {
+  uint64 secret_version = 1; // Trùng phiên bản trong HelloResult, để Agent lưu và báo lại.
+  bytes secret = 2; // 32 byte từ Agent Management, chỉ chuyển qua mTLS.
+}
+
+// Kết quả Agent quan sát được tại vùng lưu bí mật trên Máy.
+enum UninstallSecretReportKind {
+  UNINSTALL_SECRET_REPORT_KIND_UNSPECIFIED = 0; // Mặc định, từ chối khi nhận.
+  UNINSTALL_SECRET_REPORT_KIND_STORED = 1; // Agent đã lưu an toàn đúng phiên bản.
+  UNINSTALL_SECRET_REPORT_KIND_LOST = 2; // Agent xác định đã mất phiên bản từng được xác nhận.
+}
+
+// Agent gửi độc lập với uplink telemetry, không chứa lại giá trị bí mật.
+message UninstallSecretReport {
+  uint64 secret_version = 1; // Phiên bản từ offer hoặc trạng thái ACKNOWLEDGED.
+  UninstallSecretReportKind kind = 2; // Kết quả Agent đã kiểm tại Máy.
 }
 
 // Một lô bản ghi liên tiếp của một luồng.
@@ -216,6 +254,8 @@ message AgentFrame {
     Heartbeat heartbeat = 3;
     // Khai báo khoảng đã bỏ.
     GapNotice gap_notice = 4;
+    // Báo đã lưu hoặc báo mất trên chính stream đã thương lượng.
+    UninstallSecretReport uninstall_secret_report = 5;
   }
   // 10–19: dành cho LLD luồng 9.3, để agent báo đã nhận policy, lệnh được đẩy xuống.
   reserved 10 to 19;
@@ -233,6 +273,8 @@ message GatewayFrame {
     Reject reject = 3;
     // Đóng phiên.
     SessionClosed session_closed = 4;
+    // Bí mật của Agent đã được xác thực, chỉ gửi sau HelloResult có PENDING.
+    UninstallSecretOffer uninstall_secret_offer = 5;
   }
   // 10–19: chiều xuống, dành cho LLD luồng 9.3, 9.5 và 9.7
   // (PolicyUpdate, Command, PackageNotice, thông báo thu hồi).

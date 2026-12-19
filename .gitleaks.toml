@@ -1,0 +1,18 @@
+# Cấu hình gitleaks của repo (scripts/scan-secrets.sh, make secrets, CI).
+# Giữ nguyên toàn bộ rule mặc định; chỉ thêm ngoại lệ hẹp bên dưới.
+[extend]
+useDefault = true
+
+# Fixture Playwright của Web Console dùng UUID làm token_id: đó là ID công
+# khai của token trong danh sách quản trị (06.23), không phải giá trị bí mật.
+# Rule generic-api-key bắt mọi chuỗi entropy cao đứng sau chữ "token", nên báo
+# nhầm các UUID này. Ngoại lệ chỉ áp dụng khi đủ cả ba điều kiện (AND): đúng
+# rule đó, tệp spec Playwright của Console, và giá trị đúng dạng UUID. Token
+# đăng ký thật có tiền tố edrenr_ nên không bao giờ khớp ngoại lệ này.
+[[allowlists]]
+description = "UUID token_id trong fixture Playwright của Web Console"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)web/console/tests/[^/]+\.spec\.ts$''']
+regexTarget = "secret"
+regexes = ['''^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$''']

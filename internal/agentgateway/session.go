@@ -35,9 +35,8 @@ const (
 )
 
 // sessionServer hiện thực AgentSession/Connect: phiên mTLS của agent đã
-// đăng ký (06.1). Phase 0: Hello → HelloResult, lô → Ack hoặc Reject,
-// heartbeat giữ phiên. Chưa ghi Redpanda (việc 2.1), chưa GapNotice, chưa
-// đối chiếu mốc, chưa đóng phiên trùng (Phase 2).
+// đăng ký (06.1). Xác thực bản cài trước HelloResult, sau đó nhận lô và
+// heartbeat. Thay thế phiên hợp lệ được triển khai riêng ở ticket 22.
 type sessionServer struct {
 	uplinkv1.UnimplementedAgentSessionServer
 
@@ -53,6 +52,10 @@ type sessionServer struct {
 	openTimeout time.Duration
 	// instanceID: ID của bản Gateway này, gửi trong OpenSessionRequest.
 	instanceID string
+	// presence phát và lưu giờ quan sát theo ID phiên đã được chấp nhận.
+	presence *StatusPublisher
+	// checks theo dõi hiệu lực của đúng cặp và stream đã mở.
+	checks *SessionChecks
 	// revocations: danh sách thu hồi trong bộ nhớ; phiên tra lúc mở và đăng
 	// ký theo dõi để bị đóng khi chứng chỉ bị thu hồi giữa chừng.
 	revocations *RevocationList
@@ -76,8 +79,9 @@ var errCertRevoked = errors.New("chứng chỉ của phiên đã bị thu hồi"
 // inbound là một kết quả Recv của stream: frame hoặc lỗi (io.EOF khi agent
 // đóng chiều gửi).
 type inbound struct {
-	frame *uplinkv1.AgentFrame
-	err   error
+	frame      *uplinkv1.AgentFrame
+	err        error
+	observedAt int64 // Giờ UTC lúc Recv trả về, trước khi chờ handler nhận frame.
 }
 
 // Connect phục vụ một phiên của agent (06.1). Kết nối đã qua requireCertStream
@@ -97,7 +101,7 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	chains := verifiedChains(ctx)
 	agentID, err := agentIDFromChains(chains)
 	if err != nil {
-		// Chứng chỉ do CA nội bộ ký nhưng không phải chứng chỉ agent (ví dụ
+		// Chứng chỉ do Agent CA ký nhưng không phải chứng chỉ agent (ví dụ
 		// chứng chỉ Gateway): không mở phiên.
 		return status.Error(codes.Unauthenticated, "chứng chỉ không mang agent_id")
 	}
@@ -113,7 +117,7 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		for {
 			f, err := stream.Recv()
 			select {
-			case frames <- inbound{frame: f, err: err}:
+			case frames <- inbound{frame: f, err: err, observedAt: time.Now().UnixMilli()}:
 			case <-ctx.Done():
 				return
 			}
@@ -123,7 +127,7 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		}
 	}()
 
-	first, err := s.next(ctx, frames, helloTimeout, nil)
+	first, observedAt, err := s.next(ctx, frames, helloTimeout, nil, nil)
 	if err != nil || first == nil {
 		return endSession(stream, err)
 	}
@@ -145,11 +149,31 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		log.InfoContext(ctx, "chứng chỉ đã thu hồi mở phiên")
 		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_CERT_REVOKED, 0)
 	}
-	opened, reason := s.openSession(ctx, agentID, leaf, log)
+	opened, reason := s.openSession(ctx, agentID, leaf, hello, observedAt, log)
 	if reason != uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED {
 		return closeSession(stream, reason, retryAfterFor(reason))
 	}
-	log = log.With("session_id", opened.GetSessionId())
+	sessionID := opened.GetSessionId()
+	log = log.With("session_id", sessionID)
+	ref := &amv1.SessionRef{AgentId: agentID.String(), SessionId: sessionID}
+	checked, stopCheck := s.checks.watch(ref)
+	defer stopCheck()
+	revoked, stopWatch := s.revocations.watch(leaf)
+	defer stopWatch()
+	if s.presence != nil {
+		s.presence.opened(agentID.String(), sessionID, observedAt)
+		// Lỗi đọc mốc hoặc lỗi gửi HelloResult cũng phải báo ngắt đúng phiên.
+		defer s.presence.closed(sessionID)
+	}
+
+	// Nếu OpenSession của A về trễ sau khi B commit, A chưa gửi HelloResult.
+	verified := s.checks.check(ctx, []*checkedStream{checked})
+	if err := pendingSessionClose(revoked, checked.closed); err != nil {
+		return endSession(stream, err)
+	}
+	if !verified {
+		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE, unavailableRetryAfterMs)
+	}
 
 	received, err := s.cursors.open(ctx, key)
 	switch {
@@ -160,21 +184,61 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		log.ErrorContext(ctx, "không đọc được mốc", "err", err)
 		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE, unavailableRetryAfterMs)
 	}
+	var secretSession *uplinkv1.UninstallSecretSession
+	var offer *uplinkv1.UninstallSecretOffer
+	if hello.GetSupportsUninstallSecret() {
+		var closeReason uplinkv1.CloseReason
+		secretSession, offer, closeReason = s.negotiateUninstallSecret(ctx, ref)
+		if closeReason != uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED {
+			return closeSession(stream, closeReason, retryAfterFor(closeReason))
+		}
+	}
+	if err := pendingSessionClose(revoked, checked.closed); err != nil {
+		if offer != nil {
+			clear(offer.Secret)
+		}
+		return endSession(stream, err)
+	}
 	if err := stream.Send(&uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_HelloResult{HelloResult: &uplinkv1.HelloResult{
 		ServerTimeUnixMs:         time.Now().UnixMilli(),
 		HeartbeatIntervalSeconds: uint32(s.heartbeat / time.Second), // #nosec G115 -- chu kỳ cấu hình, vài chục giây
 		Received:                 received,
+		UninstallSecretSession:   secretSession, // Rỗng giữ hợp đồng của Agent Phase 0.
 	}}}); err != nil {
+		// Gửi HelloResult lỗi thì offer không bao giờ được truyền: xoá bí mật
+		// khỏi bộ nhớ như mọi nhánh thoát khác sau khi đã nhận offer.
+		if offer != nil {
+			clear(offer.Secret)
+		}
 		return err
 	}
+	if offer != nil {
+		// Chỉ luồng ghi này giữ offer. Nếu stream đã dừng hoặc chứng chỉ
+		// vừa bị thu hồi thì bỏ bản tạm trước khi truyền.
+		select {
+		case <-ctx.Done():
+			clear(offer.Secret)
+			return ctx.Err()
+		case <-revoked:
+			clear(offer.Secret)
+			return endSession(stream, errCertRevoked)
+		case reason := <-checked.closed:
+			clear(offer.Secret)
+			return endSession(stream, sessionCheckClosed(reason))
+		case <-s.stopping:
+			clear(offer.Secret)
+			return endSession(stream, errGatewayStopping)
+		default:
+		}
+		if err := stream.Send(&uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_UninstallSecretOffer{UninstallSecretOffer: offer}}); err != nil {
+			return err
+		}
+		offer = nil // Không giữ frame chứa bí mật trong vòng xử lý uplink.
+	}
 	log.InfoContext(ctx, "mở phiên")
-	// Theo dõi thu hồi từ đây tới hết phiên: Admin thu hồi chứng chỉ thì
-	// phiên bị đóng trong một chu kỳ hỏi danh sách (RevocationOptions).
-	revoked, stopWatch := s.revocations.watch(leaf)
-	defer stopWatch()
 
 	for {
-		f, err := s.next(ctx, frames, missedHeartbeats*s.heartbeat, revoked)
+		f, observedAt, err := s.next(ctx, frames, missedHeartbeats*s.heartbeat, revoked, checked.closed)
 		if err != nil || f == nil {
 			if errors.Is(err, errCertRevoked) {
 				log.InfoContext(ctx, "đóng phiên vì chứng chỉ bị thu hồi")
@@ -186,9 +250,12 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 			// Heartbeat chỉ để Gateway biết agent còn sống: next đã đặt lại
 			// hạn chờ, Gateway không trả lời. Log ở mức debug để lần theo
 			// phiên bị đóng vì im lặng mà không làm đầy log thường.
+			if s.presence != nil {
+				s.presence.observed(sessionID, observedAt)
+			}
 			log.DebugContext(ctx, "nhận heartbeat")
 		case *uplinkv1.AgentFrame_Batch:
-			reply, err := s.handleBatch(ctx, key, body.Batch)
+			reply, err := s.handleBatch(ctx, key, body.Batch, sessionID, observedAt)
 			if errors.Is(err, errEpochChanged) {
 				log.WarnContext(ctx, "mốc đã đổi epoch giữa phiên")
 				return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
@@ -198,6 +265,17 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 			}
 			if err := stream.Send(reply); err != nil {
 				return err
+			}
+		case *uplinkv1.AgentFrame_UninstallSecretReport:
+			kind := body.UninstallSecretReport.GetKind()
+			if secretSession.GetSecretVersion() == 0 || body.UninstallSecretReport.GetSecretVersion() == 0 ||
+				kind != uplinkv1.UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_STORED &&
+					kind != uplinkv1.UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_LOST {
+				return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
+			}
+			reason := s.forwardUninstallReport(ctx, ref, body.UninstallSecretReport)
+			if reason != uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED {
+				return closeSession(stream, reason, retryAfterFor(reason))
 			}
 		default:
 			// GapNotice xử lý ở Phase 2 (spec Phase 0, "Out of Scope"); Hello
@@ -216,62 +294,77 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 //   - timeout: hạn chờ frame (Hello, hoặc missedHeartbeats chu kỳ).
 //   - revoked: kênh của RevocationList.watch, đóng khi chứng chỉ bị thu
 //     hồi; nil khi chờ Hello (chưa theo dõi).
+//   - checked: tín hiệu kết thúc cặp đang giữ; nil khi chờ Hello.
 //
-// Trả (frame, nil) khi có frame; (nil, nil) khi agent đóng chiều gửi (EOF);
+// Trả frame và giờ quan sát khi có frame, hoặc (nil, 0, nil) khi agent đóng chiều gửi (EOF);
 // errGatewayStopping khi Gateway bắt đầu dừng; errCertRevoked khi chứng
 // chỉ bị thu hồi; lỗi khác khi stream lỗi hoặc quá hạn.
-func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, timeout time.Duration, revoked <-chan struct{}) (*uplinkv1.AgentFrame, error) {
+func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, timeout time.Duration, revoked <-chan struct{}, checked <-chan uplinkv1.CloseReason) (*uplinkv1.AgentFrame, int64, error) {
+	if err := pendingSessionClose(revoked, checked); err != nil {
+		return nil, 0, err
+	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case in := <-frames:
 		if errors.Is(in.err, io.EOF) {
-			return nil, nil
+			return nil, 0, nil
 		}
-		return in.frame, in.err
+		return in.frame, in.observedAt, in.err
 	case <-timer.C:
-		return nil, status.Error(codes.DeadlineExceeded, "agent không gửi frame trong hạn")
+		return nil, 0, status.Error(codes.DeadlineExceeded, "agent không gửi frame trong hạn")
 	case <-s.stopping:
-		return nil, errGatewayStopping
+		return nil, 0, errGatewayStopping
 	case <-revoked:
 		// Kênh nil (lúc chờ Hello) không bao giờ sẵn sàng: nhánh này bị bỏ qua.
-		return nil, errCertRevoked
+		return nil, 0, errCertRevoked
+	case reason := <-checked:
+		return nil, 0, sessionCheckClosed(reason)
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, 0, ctx.Err()
 	}
 }
 
-// openSession gọi OpenSession ở Agent Management (06.11) với agent_id và
-// số sê-ri của chứng chỉ kết nối.
+// openSession gọi Agent Management (06.11) để đối chiếu Hello với hồ sơ
+// của chứng chỉ kết nối trước khi Gateway đọc mốc hoặc trả HelloResult.
 //
 // Tham số:
 //   - ctx:     context của stream.
 //   - agentID: lấy từ URI của chứng chỉ.
 //   - leaf:    chứng chỉ agent đã xác minh; lấy số sê-ri.
+//   - hello:   khai báo bản cài và phiên bản của Agent đã qua kiểm khuôn dạng.
+//   - observedAt: giờ UTC tính bằng mili giây lúc nhận Hello hợp lệ.
 //   - log:     logger đã gắn agent_id.
 //
 // Trả (kết quả, UNSPECIFIED) khi mở được; (nil, lý do đóng) khi không:
-// CERT_REVOKED, UNENROLLED theo ErrorInfo của Agent Management;
+// CERT_REVOKED, UNENROLLED hoặc DUPLICATE_SESSION theo ErrorInfo;
 // SERVER_UNAVAILABLE với mọi lỗi khác (quá hạn, mất kết nối, lỗi database).
-func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf *x509.Certificate, log *slog.Logger) (*amv1.OpenSessionResponse, uplinkv1.CloseReason) {
+func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf *x509.Certificate, hello *uplinkv1.Hello, observedAt int64, log *slog.Logger) (*amv1.OpenSessionResponse, uplinkv1.CloseReason) {
 	callCtx, cancel := context.WithTimeout(ctx, s.openTimeout)
 	defer cancel()
 	resp, err := s.am.OpenSession(callCtx, &amv1.OpenSessionRequest{
-		AgentId: agentID.String(),
-		// Cùng cách viết serial_hex Agent Management lưu lúc cấp.
-		CertificateSerialHex: certSerialHex(leaf),
-		GatewayInstanceId:    s.instanceID,
+		AgentId:                 agentID.String(),       // Danh tính từ chứng chỉ mTLS.
+		CertificateSerialHex:    certSerialHex(leaf),    // Cùng dạng serial_hex lưu lúc cấp.
+		GatewayInstanceId:       s.instanceID,           // Tiến trình đang giữ stream.
+		InstallId:               hello.GetInstallId(),   // UUID bản cài Agent khai.
+		MachineGuid:             hello.GetMachineGuid(), // Giữ cả chuỗi trống để xét Q43.
+		AgentVersion:            hello.GetAgentVersion(),
+		SupportsUninstallSecret: hello.GetSupportsUninstallSecret(), // Khả năng do chính stream mTLS khai.
+		HelloObservedAtUnixMs:   observedAt,                         // Dùng làm lần thấy đầu của phiên.
 	})
 	if err == nil {
 		return resp, uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED
 	}
 	if reason, ok := agentmanagementcontract.OpenSessionReason(err); ok {
 		log.InfoContext(ctx, "Agent Management từ chối mở phiên", "reason", reason.String())
-		// Hai enum dùng cùng tên (06.11): CERT_REVOKED, UNENROLLED.
-		if reason == amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_CERT_REVOKED {
+		switch reason {
+		case amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_CERT_REVOKED:
 			return nil, uplinkv1.CloseReason_CLOSE_REASON_CERT_REVOKED
+		case amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNENROLLED:
+			return nil, uplinkv1.CloseReason_CLOSE_REASON_UNENROLLED
+		case amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION:
+			return nil, uplinkv1.CloseReason_CLOSE_REASON_DUPLICATE_SESSION
 		}
-		return nil, uplinkv1.CloseReason_CLOSE_REASON_UNENROLLED
 	}
 	log.WarnContext(ctx, "Agent Management không mở được phiên", "err", err)
 	return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
@@ -284,13 +377,18 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 //   - ctx: context của stream.
 //   - key: agent (từ chứng chỉ, không từ nội dung lô) và queue_epoch của phiên.
 //   - b:   lô agent gửi.
+//   - sessionID: phiên hiện tại của stream, do OpenSession cấp.
+//   - observedAt: giờ UTC (mili giây) từ Recv; chỉ ghi sau khi kiểm khuôn dạng.
 //
 // Trả frame gửi lại agent: Ack (mốc mới), Reject INVALID_BATCH,
 // UNSUPPORTED_VERSION, SEQ_GAP (kèm expected_seq), hoặc RETRY_LATER khi
 // database lỗi (kèm lỗi để ghi log). errEpochChanged khi phải đóng phiên.
-func (s *sessionServer) handleBatch(ctx context.Context, key queueKey, b *uplinkv1.UplinkBatch) (*uplinkv1.GatewayFrame, error) {
+func (s *sessionServer) handleBatch(ctx context.Context, key queueKey, b *uplinkv1.UplinkBatch, sessionID string, observedAt int64) (*uplinkv1.GatewayFrame, error) {
 	if code := checkBatch(b); code != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
 		return rejectFrame(b, code, 0, 0), nil
+	}
+	if s.presence != nil {
+		s.presence.observed(sessionID, observedAt)
 	}
 	last := b.GetFirstSeq() + int64(b.GetCount()) - 1
 	out, err := s.cursors.advance(ctx, key, b.GetStream(), b.GetFirstSeq(), last)
@@ -392,6 +490,13 @@ func closeSession(stream uplinkv1.AgentSession_ConnectServer, reason uplinkv1.Cl
 // chờ rồi nối lại), với errCertRevoked thì gửi SessionClosed CERT_REVOKED,
 // rồi trả lỗi gửi nếu có; lỗi khác trả nguyên.
 func endSession(stream uplinkv1.AgentSession_ConnectServer, err error) error {
+	// Lỗi từ CheckSessions mang lý do của đúng stream này.
+	var closed sessionCheckClosed
+	if errors.As(err, &closed) {
+		reason := uplinkv1.CloseReason(closed)
+		return closeSession(stream, reason, retryAfterFor(reason))
+	}
+
 	if errors.Is(err, errGatewayStopping) {
 		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_SERVER_SHUTDOWN, unavailableRetryAfterMs)
 	}

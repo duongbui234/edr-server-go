@@ -22,13 +22,16 @@ import (
 	"os"
 	"time"
 
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
-	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
+	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
@@ -46,22 +49,37 @@ type Config struct {
 	// "edr-agent-management ca issue-gateway-cert" cấp. Bắt buộc.
 	TLSCertFile string `env:"EDR_AGENT_GATEWAY_TLS_CERT_FILE,required"`
 	TLSKeyFile  string `env:"EDR_AGENT_GATEWAY_TLS_KEY_FILE,required"`
-	// ClientCAFile: chứng chỉ CA nội bộ (PEM), để xác minh chứng chỉ agent.
+	// ClientCAFile: chứng chỉ Agent CA (PEM), để xác minh chứng chỉ agent.
 	// Chỉ chứng chỉ công khai; Gateway không giữ khoá CA. Bắt buộc.
 	ClientCAFile string `env:"EDR_AGENT_GATEWAY_CLIENT_CA_FILE,required"`
+	// InternalTLSCAFile: chứng chỉ Internal CA để xác minh Agent Management.
+	// InternalTLSCertFile và InternalTLSKeyFile: danh tính của Gateway khi
+	// gọi RPC. Ba tệp do ca provision-internal cấp, thiếu thì dừng khởi động.
+	InternalTLSCAFile   string `env:"EDR_AGENT_GATEWAY_INTERNAL_TLS_CA_FILE,required"`
+	InternalTLSCertFile string `env:"EDR_AGENT_GATEWAY_INTERNAL_TLS_CERT_FILE,required"`
+	InternalTLSKeyFile  string `env:"EDR_AGENT_GATEWAY_INTERNAL_TLS_KEY_FILE,required"`
 	// AgentManagementAddr: địa chỉ gRPC nội bộ của Agent Management, ví dụ
 	// "agent-management:8080". Bắt buộc.
 	AgentManagementAddr string `env:"EDR_AGENT_GATEWAY_AGENT_MANAGEMENT_ADDR,required"`
-	// EnrollTimeout: hạn chờ Agent Management trả lời Enroll (06.11: 5 giây).
+	// EnrollTimeout: hạn chung cho phân loại và Enroll (06.11: 5 giây).
 	EnrollTimeout time.Duration `env:"EDR_AGENT_GATEWAY_ENROLL_TIMEOUT" envDefault:"5s"`
+	// EnrollTotalPerMinute: mọi Enroll trên bản Gateway, kể cả lượt hỏi hồ sơ.
+	// Mỗi IP dùng tối đa một nửa con số này, để một IP không làm cạn phần của
+	// mọi IP khác.
+	EnrollTotalPerMinute int `env:"EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE" envDefault:"600"`
+	// EnrollPerIPPerMinute: các Enroll chưa xác nhận là lượt hỏi, trên một IP.
+	EnrollPerIPPerMinute int `env:"EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE" envDefault:"60"`
 	// DatabaseURL: chuỗi kết nối tới database edr_agent_gateway bằng role
-	// agent_gateway, giữ mốc đã nhận (spec Phase 0, "Dữ liệu"). Bắt buộc.
+	// agent_gateway_runtime, giữ mốc đã nhận (spec Phase 0, "Dữ liệu"). Bắt buộc.
 	DatabaseURL string `env:"EDR_AGENT_GATEWAY_DATABASE_URL,required"`
 	// HeartbeatInterval: chu kỳ heartbeat báo cho agent trong HelloResult.
 	// Ngắn thì Gateway phát hiện agent mất sớm nhưng tốn băng thông của mọi
-	// máy; 30 giây là đề xuất lab (06.1 việc mở 10). Tối thiểu 1 giây, vì
+	// máy; mặc định 60 giây theo 06.1. Tối thiểu 1 giây, vì
 	// HelloResult ghi chu kỳ theo giây: ngắn hơn thì agent nhận 0.
-	HeartbeatInterval time.Duration `env:"EDR_AGENT_GATEWAY_HEARTBEAT_INTERVAL" envDefault:"30s"`
+	HeartbeatInterval time.Duration `env:"EDR_AGENT_GATEWAY_HEARTBEAT_INTERVAL" envDefault:"60s"`
+	// KafkaBrokers: các địa chỉ Redpanda phân cách bằng dấu phẩy, để gửi
+	// trạng thái phiên lên agent.status đã được tạo trước.
+	KafkaBrokers []string `env:"EDR_AGENT_GATEWAY_KAFKA_BROKERS,required" envSeparator:","`
 	// OpenSessionTimeout: hạn chờ Agent Management trả lời OpenSession. Thiếu
 	// hạn thì agent treo ở bước mở phiên khi Agent Management treo; quá hạn
 	// thì agent nhận SessionClosed SERVER_UNAVAILABLE và nối lại sau.
@@ -86,17 +104,17 @@ type Config struct {
 	// agent/<version>/<file>; trong lab là thư mục mount chỉ đọc. Bắt buộc:
 	// thiếu thì agent không tải được gói cài hay cập nhật (04.3 mục 9.5).
 	PackageDir string `env:"EDR_AGENT_GATEWAY_PACKAGE_DIR,required"`
-	// InstanceID: ID của bản Gateway này, gửi trong OpenSession. Rỗng thì
-	// lấy tên máy (trong Compose là ID container).
+	// InstanceID: tiền tố tuỳ chọn của ID tiến trình Gateway. UUID sinh lúc
+	// khởi động giúp lần chạy mới có ID riêng cả khi dùng lại tiền tố.
 	InstanceID string `env:"EDR_AGENT_GATEWAY_INSTANCE_ID"`
 }
 
-// Migrate chạy các migration nhúng của Gateway lên db. Run gọi lúc khởi
-// động; test integration gọi để dựng database thật.
+// Migrate chạy các migration nhúng của Gateway lên db. Lệnh migrate gọi
+// trước khi phục vụ, bài kiểm thử tích hợp gọi để dựng database thật.
 //
 // Tham số:
 //   - ctx: huỷ thì dừng giữa chừng.
-//   - db:  database edr_agent_gateway, role agent_gateway là chủ.
+//   - db:  database edr_agent_gateway, role agent_gateway_migration là chủ.
 //
 // Trả lỗi khi không đọc được migration nhúng hoặc một migration lỗi.
 func Migrate(ctx context.Context, db *sql.DB) error {
@@ -109,7 +127,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 
 // Run là phần việc của service, chạy trong khung app.Run.
 //
-// Trình tự: đọc chứng chỉ và CA → mở PostgreSQL, chạy migration → mở kết
+// Trình tự: đọc chứng chỉ và CA → mở PostgreSQL bằng role runtime → mở kết
 // nối gRPC tới Agent Management → đăng ký kiểm tra "postgres" và
 // "agent-management" cho /readyz → mở cổng agent → báo sẵn sàng → chờ tín
 // hiệu dừng → đóng cổng agent (phiên đang mở nhận SERVER_SHUTDOWN, chờ
@@ -122,8 +140,16 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 //
 // Trả lỗi khi chu kỳ heartbeat dưới 1 giây, chu kỳ làm mới danh sách thu
 // hồi sai, thư mục gói không mở được, chứng chỉ, CA đọc không được,
-// database hay migration lỗi, không mở được cổng, hoặc cổng dừng bất thường.
+// database lỗi, không mở được cổng, hoặc cổng dừng bất thường. Compose chạy
+// xong lệnh migrate trước khi khởi động tiến trình phục vụ.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+	if cfg.EnrollTotalPerMinute <= 0 || cfg.EnrollPerIPPerMinute <= 0 {
+		return errors.New("EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE và EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE phải dương")
+	}
+	identity, err := mtls.Load(cfg.InternalTLSCAFile, cfg.InternalTLSCertFile, cfg.InternalTLSKeyFile, mtls.AgentGateway)
+	if err != nil {
+		return err
+	}
 	cert, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
 	if err != nil {
 		return fmt.Errorf("đọc chứng chỉ Gateway: %w", err)
@@ -150,12 +176,35 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		return fmt.Errorf("EDR_AGENT_GATEWAY_REVOCATION_* sai: chu kỳ hỏi %s phải dương, không lớn hơn chu kỳ nạp lại %s và nhỏ hơn tuổi tối đa %s; hạn chờ %s phải dương",
 			cfg.RevocationPollInterval, cfg.RevocationReloadInterval, cfg.RevocationMaxStaleness, cfg.RevocationCallTimeout)
 	}
-	instanceID := cfg.InstanceID
-	if instanceID == "" {
-		if instanceID, err = os.Hostname(); err != nil {
-			return fmt.Errorf("lấy tên máy làm InstanceID: %w", err)
-		}
+	processID, err := uuid.NewRandom()
+	if err != nil {
+		return fmt.Errorf("sinh ID tiến trình Gateway: %w", err)
 	}
+	instanceID := processID.String()
+	if cfg.InstanceID != "" {
+		instanceID = cfg.InstanceID + "-" + instanceID
+	}
+	publisher, err := NewStatusPublisher(cfg.KafkaBrokers, agentpresencecontract.Topic, instanceID, rt.Log)
+	if err != nil {
+		return err
+	}
+	publishCtx, stopPublishing := context.WithCancel(ctx)
+	publishingDone := make(chan struct{})
+	go func() {
+		defer close(publishingDone)
+		publisher.Run(publishCtx, agentpresencecontract.Interval)
+	}()
+	defer func() {
+		stopPublishing()
+		<-publishingDone
+		// Sau Shutdown, giữ một hạn riêng để đẩy tin ngắt đã xếp hàng.
+		flushTimeout := min(3*time.Second, cfg.ShutdownTimeout-cfg.DrainTimeout())
+		flushCtx, cancel := context.WithTimeout(context.Background(), flushTimeout)
+		defer cancel()
+		if err := publisher.Close(flushCtx); err != nil {
+			rt.Log.Warn("đóng producer trạng thái Agent", "err", err)
+		}
+	}()
 
 	// os.Root giữ thư mục gói mở suốt đời service; mọi lần mở tệp gói đi
 	// qua nó nên không thoát ra ngoài thư mục (packageHandler). Thư mục không
@@ -175,18 +224,17 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 			rt.Log.Warn("đóng PostgreSQL", "err", err)
 		}
 	}()
-	if err := Migrate(ctx, db); err != nil {
-		return err
-	}
 
-	// Kết nối nội bộ không mã hoá, trên mạng riêng của Compose (spec Phase 0;
-	// 04.3 mục 5: mTLS nội bộ khi chạy cụm). grpc.NewClient không kết nối
+	// Kết nối nội bộ xác minh hai đầu bằng Internal CA. grpc.NewClient không kết nối
 	// ngay: Agent Management chưa lên thì Gateway vẫn khởi động, /readyz báo 503.
-	amConn, err := DialAgentManagement(cfg.AgentManagementAddr)
+	amConn, err := DialAgentManagement(cfg.AgentManagementAddr, identity)
 	if err != nil {
 		return fmt.Errorf("tạo kết nối tới Agent Management: %w", err)
 	}
 	defer func() { _ = amConn.Close() }()
+	observeCtx, stopObserve := context.WithCancel(ctx)
+	defer stopObserve()
+	identity.ObserveExpiry(observeCtx, rt.Log, rt.Metrics)
 	rt.Health.Add("postgres", db.PingContext)
 	rt.Health.Add("agent-management", agentManagementReady(amConn))
 
@@ -215,23 +263,44 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	}()
 	rt.Health.Add("revocation-list", revocations.Ready)
 
+	downlink, err := NewDownlinkConsumer(cfg.KafkaBrokers)
+	if err != nil {
+		return fmt.Errorf("cấu hình đọc thông báo Agent: %w", err)
+	}
+	checks := NewSessionChecks(amConn, instanceID, cfg.OpenSessionTimeout, rt.Log)
+	checkCtx, stopChecks := context.WithCancel(ctx)
+	checksDone := make(chan struct{})
+	go func() {
+		defer close(checksDone)
+		checks.Run(checkCtx, downlink, agentpresencecontract.Interval, revocations)
+	}()
+	defer func() {
+		stopChecks()
+		<-checksDone
+		downlink.Close()
+	}()
+
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.ListenAddr)
 	if err != nil {
 		return fmt.Errorf("mở cổng agent %s: %w", cfg.ListenAddr, err)
 	}
 	srv := NewServer(Options{
-		ServerCertificate:  cert,
-		ClientCAs:          clientCAs,
-		AgentManagement:    amConn,
-		EnrollTimeout:      cfg.EnrollTimeout,
-		Database:           db,
-		HeartbeatInterval:  cfg.HeartbeatInterval,
-		OpenSessionTimeout: cfg.OpenSessionTimeout,
-		InstanceID:         instanceID,
-		Packages:           packages,
-		Revocations:        revocations,
-		Log:                rt.Log,
+		ServerCertificate:    cert,
+		ClientCAs:            clientCAs,
+		AgentManagement:      amConn,
+		EnrollTimeout:        cfg.EnrollTimeout,
+		EnrollTotalPerMinute: cfg.EnrollTotalPerMinute, // Bảo vệ CPU kiểm chữ ký và truy vấn phân loại.
+		EnrollPerIPPerMinute: cfg.EnrollPerIPPerMinute, // Giữ suất đăng ký mới riêng theo IP.
+		Database:             db,
+		HeartbeatInterval:    cfg.HeartbeatInterval,
+		OpenSessionTimeout:   cfg.OpenSessionTimeout,
+		InstanceID:           instanceID,
+		StatusPublisher:      publisher, // Cùng ID với OpenSession để consumer đối chiếu chủ phiên.
+		SessionChecks:        checks,    // Cùng sổ stream mà worker downlink đối chiếu.
+		Packages:             packages,
+		Revocations:          revocations,
+		Log:                  rt.Log,
 	})
 	serveErr := make(chan error, 1)
 	// Chứng chỉ đã nằm trong srv.TLSConfig nên hai tên tệp để trống.
@@ -259,18 +328,18 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 }
 
 // DialAgentManagement tạo kết nối gRPC nội bộ của Gateway tới Agent
-// Management (Run dùng; test integration dùng để nối giống hệt). Kết nối
-// không mã hoá, trên mạng riêng của Compose (spec Phase 0; 04.3 mục 5: mTLS
-// nội bộ khi chạy cụm). grpc.NewClient không nối ngay: Agent Management chưa
+// Management (Run và test integration). Kết nối mTLS kiểm tên đích cố định
+// của Agent Management trong SAN. grpc.NewClient không nối ngay: Agent Management chưa
 // lên thì Gateway vẫn khởi động, /readyz báo 503.
 //
 // Tham số:
 //   - addr: địa chỉ gRPC nội bộ của Agent Management, "host:port".
+//   - identity: cặp khoá riêng của Agent Gateway và Internal CA tin cậy.
 //
 // Trả kết nối; phía gọi Close khi dừng. Lỗi khi addr sai cú pháp.
-func DialAgentManagement(addr string) (*grpc.ClientConn, error) {
+func DialAgentManagement(addr string, identity *mtls.Identity) (*grpc.ClientConn, error) {
 	return grpc.NewClient(addr,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))),
 		grpc.WithConnectParams(grpc.ConnectParams{
 			// Backoff nối lại khi mất Agent Management. Mặc định của gRPC
 			// tăng tới 120 s: Agent Management đã lên lại mà Gateway còn chờ

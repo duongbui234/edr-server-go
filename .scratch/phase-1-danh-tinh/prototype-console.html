@@ -1,0 +1,145 @@
+<!doctype html>
+<!-- PROTOTYPE dùng một lần. So sánh cách tìm và kiểm tra Máy qua ?variant=A, B, C. Chỉ dùng dữ liệu trong bộ nhớ. -->
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EDR Server · Prototype Phase 1</title>
+<style>
+*{box-sizing:border-box}
+:root{--font-sans:"Segoe UI",system-ui,sans-serif;--radius:9px}
+body{margin:0;font:14px/1.5 var(--font-sans);padding-bottom:78px}
+body,[data-theme=light]{color-scheme:light;--bg:#f4f7fb;--surface:#fff;--text:#152743;--sub:#52657e;--line:#dce4ee;--blue:#155acb;--green:#087456;--gold:#945500;--red:#b52c3d;--navy:#102342;color:var(--text)}
+[data-theme=dark]{color-scheme:dark;--bg:#101923;--surface:#192636;--text:#eef4ff;--sub:#aec0d7;--line:#364960;--blue:#8bbaff;--green:#58dfb3;--gold:#ffcb75;--red:#ff939e;--navy:#0a1628}
+button,input,select{font:inherit;color:inherit;min-width:0}button{display:inline-flex;justify-content:center;align-items:center;gap:7px;cursor:pointer;background:transparent;border:0;padding:0;white-space:nowrap;font-weight:550}button:hover{color:var(--blue)}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #5599ff;outline-offset:2px}svg{flex:none;vertical-align:middle}header,nav,.row,.flex,.tools,.logo,.account,.tabs,.field{display:flex;align-items:center;gap:10px}.row{justify-content:space-between;flex-wrap:wrap}.flex,.tools{flex-wrap:wrap}
+header{background:var(--navy);padding:0 clamp(12px,3vw,44px);color:#fff;gap:34px;min-height:62px}.logo{font-size:18px;letter-spacing:-.6px;font-weight:730;white-space:nowrap}.logo span{font-weight:400;color:#b7d4ff}nav{gap:4px;align-self:stretch;align-items:stretch}nav button,header button{color:#c7d7ef;font-size:13px;padding:0 13px}nav button.on{background:#ffffff10;box-shadow:inset 0 -3px #5dacf9;color:white}header button:hover{color:white;background:#ffffff12}header .account{margin-left:auto;gap:4px}header .account button{padding:8px;border-radius:6px}.avatar{display:grid;place-items:center;width:29px;height:29px;background:#c4e4ff;color:#18335d;font-size:11px;border-radius:50%}
+main{background:var(--bg);padding:24px clamp(16px,3vw,44px) 28px;min-height:490px}.content{max-width:1560px;margin:auto}
+h1,h2,h3,p{margin:0}h1{font-size:26px;line-height:1.25;letter-spacing:-.8px}h2{font-size:17px;letter-spacing:-.3px}h3{font-size:14px}small,.sub,footer{font-size:12px;color:var(--sub)}p{margin:8px 0 14px}b,strong{font-weight:650}.btn,input,select,.field{border:1px solid var(--line);background:var(--surface);border-radius:7px;min-height:36px;padding:7px 12px;font-size:13px}.btn:hover{border-color:var(--blue)}.primary,.danger,.primary:hover,.danger:hover{background:#155acb;color:white;border-color:transparent}.danger,.danger:hover{background:#b52c3d}.primary:hover,.danger:hover{filter:brightness(1.12)}.link{color:var(--blue);font-size:13px}
+.panel,.wrap{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}.panel{padding:18px}.wrap{overflow-x:auto}.sp{margin-top:16px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}.metric{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);display:flex;flex-direction:column;align-items:start;gap:3px;padding:13px 17px;font-size:13px;color:var(--sub)}.metric strong{font-size:26px;line-height:1.25;letter-spacing:-.7px;color:var(--text)}.metric.on{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}.metric span{display:flex;align-items:center;gap:7px}.tag{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:20px;font-weight:550;font-size:12px;background:color-mix(in srgb,currentColor 9%,transparent);white-space:nowrap}.tag .dot{width:6px;height:6px}.ok{color:var(--green)}.warn{color:var(--gold)}.bad{color:var(--red)}.info{color:var(--blue)}.off{color:var(--sub)}
+.tabs{border-bottom:1px solid var(--line);gap:22px}.tabs button{padding:10px 0 12px;font-size:13px;color:var(--sub)}.tabs button.on{color:var(--blue);box-shadow:inset 0 -2px currentColor}.tools{margin:15px 0}.field{flex:1;color:var(--sub);min-width:150px}.field input{border:none;background:none;min-height:0;width:100%;padding:0;outline:none;color:var(--text)}.field:focus-within{outline:2px solid var(--blue)}.tools select{min-width:140px}
+table{border-spacing:0;width:100%;font-size:13px;text-align:left;white-space:nowrap}td,th{padding:13px 16px;border-bottom:1px solid var(--line)}th{background:color-mix(in srgb,var(--bg) 70%,var(--surface));font-size:12px;color:var(--sub);font-weight:600}tbody tr:last-child td{border:0}tr[data-id]{cursor:pointer}tr[data-id]:hover,.sel{background:color-mix(in srgb,var(--blue) 7%,var(--surface))}.machine{font-weight:650;gap:10px;color:var(--blue)}.machine svg{color:var(--sub)}.num{font-variant-numeric:tabular-nums}footer{margin-top:14px}.split{display:grid;grid-template-columns:30% 1fr;gap:14px;align-items:start}.side{display:flex;flex-direction:column}.side button,.tile{padding:14px;justify-content:space-between;border-bottom:1px solid var(--line);text-align:left}.side button:last-child{border:0}.side span small,.kv small{display:block}.side button{white-space:normal;gap:4px}.kv{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:15px 0}.kv small{margin-bottom:3px}.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.tile{display:block;width:100%;white-space:normal;margin:10px 0}.tile small{display:block;margin-top:6px}.notice{background:color-mix(in srgb,var(--gold) 8%,var(--surface));color:var(--gold);padding:12px;border-radius:7px;font-size:13px;margin:15px 0}.line{border-top:1px solid var(--line);margin:18px 0}
+dialog{width:min(500px,94%);max-height:90%;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);padding:22px;box-shadow:0 20px 80px #00122b35}dialog::backdrop{background:#081b384f}label{display:block;margin:12px 0;font-weight:550;font-size:13px}label input,label select{display:block;width:100%;font-weight:400;margin-top:5px}form .flex{justify-content:end;margin-top:18px}#switch{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;z-index:5;gap:4px;background:#10203b;color:#fff;border:1px solid #465878;box-shadow:0 5px 20px #07183530;padding:5px 8px;border-radius:30px;font-size:12px;white-space:nowrap}#switch button{padding:7px;color:white;border-radius:18px}#switch button:hover,#switch .on{background:#304a73}#switch span{min-width:109px;text-align:center}#switch i{height:17px;border-right:1px solid #708098;margin:0 4px}#toast{position:fixed;bottom:69px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--surface);padding:10px 16px;border-radius:8px;z-index:6}.swatch{height:42px;border:1px solid var(--line);border-radius:6px;margin-bottom:6px}.login{max-width:390px;margin:36px auto}.login button{width:100%}.empty{text-align:center;padding:38px 10px}
+@media(max-width:970px){header{gap:12px;padding:0 14px}nav button{padding:0 9px}.wide{display:none}main{padding:20px 14px}.metric{padding:12px}.stats{gap:8px}td,th{padding:12px 10px}table{font-size:12px}.split{grid-template-columns:28% 1fr}.panel{padding:14px}}
+@media(max-width:680px){header{flex-wrap:wrap;gap:0;padding-top:10px}nav{order:3;width:100%;justify-content:space-between}nav button{padding:12px 2px;font-size:12px}nav svg,.medium{display:none}.stats{grid-template-columns:1fr 1fr;margin:14px 0}.metric{flex-direction:row;justify-content:space-between;align-items:center;font-size:12px;padding:9px}.metric strong{font-size:20px}.field{flex-basis:100%}.tools select{width:45%;flex:1;min-width:0}.split,.cols{grid-template-columns:1fr}.side{max-height:160px;overflow:auto}.tabs{gap:15px}.tabs button{font-size:12px}.kv{gap:10px;font-size:13px}main{padding:15px 9px}h1{font-size:22px}.tools{gap:6px}#switch{font-size:11px;gap:0}#switch button{padding:6px}#switch span{min-width:95px}.tag{font-size:11px;padding:3px 6px}td,th{padding:11px 8px}.machine svg{display:none}.machine{gap:0}.logo{font-size:16px}}
+</style>
+<body data-theme="light">
+<header id="top"></header>
+<main><div class="content" id="screen"></div></main>
+<div id="switch"></div><dialog id="modal"></dialog><div hidden id="toast" role="status"></div>
+<script>
+// Dữ liệu minh hoạ cố định để so sánh bố cục với cùng một nhóm Máy.
+const $=id=>document.getElementById(id), esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const paths={pc:'M2 4h20v13H2z M12 17v4 M7 21h10',key:'M21 8a5 5 0 1 0-9.8 1.5L2 18.7V22h4v-3h3v-3h2l3.5-3.5A5 5 0 0 0 21 8 M17 7h.01',users:'M14 21v-2a5 5 0 0 0-5-5H6a5 5 0 0 0-5 5v2 M11 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4a3.5 3.5 0 0 1 0 7 M17 14q5 0 5 7',search:'M16 16l5 5 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0',reload:'M20 4v7h-7 M20 11a8 8 0 1 0-2 7',right:'M9 5l7 7-7 7',left:'M15 5l-7 7 7 7',moon:'M20 14a9 9 0 0 1-10-11A9.2 9.2 0 1 0 20 14Z',sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1 1 M18 18l1 1 M5 19l1-1 M18 6l1-1',x:'M6 6l12 12 M18 6L6 18',plus:'M5 12h14 M12 5v14',grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',settings:'M3 6h6 M13 6h8 M3 18h9 M16 18h5 M3 12h2 M9 12h12 M9 4h4v4H9z M5 10h4v4H5z M12 16h4v4h-4z'}
+const icon=k=>'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>'
+const logo='<div class="logo"><svg width="26" height="31" viewBox="0 0 28 32"><path fill="#357bee" d="M14 1 26 5v10q0 10-12 16Q2 25 2 15V5Z"/><path fill="#36cbcc" d="M14 1 26 5v10q0 10-12 16Z"/><path fill="none" stroke="white" stroke-width="2.6" d="M8 20V10l12 11V10"/></svg>EDR<span>EDR</span></div>'
+const labels=['Online','Offline','Chờ phiên đầu tiên'],colors=['ok','off','info'],groups=['Kế toán','Nhân sự','Kỹ thuật','Kinh doanh'],roles=['Administrator','SOC Analyst','Read-only']
+const devices=[['KT-05',0,0,'12 giây trước'],['NS-03',1,1,'8 phút trước'],['KT-07',0,2,'Chưa có'],['IT-12',2,0,'21 giây trước'],['KD-04',3,1,'32 ngày trước'],['IT-02',2,0,'34 giây trước'],['NS-01',1,0,'40 giây trước'],['KD-01',3,0,'52 giây trước']].map(([name,g,s,last],id)=>({name,g,s,last,id,life:id===4?'Mất liên lạc lâu':'Đang hoạt động',version:id===4?'1.0.8':'1.2.0',aid:'7bc0…09a'+id}))
+const tokens=[['TK-104',0,0,1,'20/12/2026'],['TK-103',0,1,1,'19/12/2026'],['TK-102',2,2,5,'31/12/2026']],users=[['admin',0],['soc01',1],['observer',2,true]]
+let variant=Math.max(0,['A','B','C'].indexOf(new URLSearchParams(location.search).get('variant'))),page=0,mode=0,selection=0,query='',group='',status='',pending=true,settings=[12,5,15,30,12,3],time='09:03:10',timer
+const btn=(t,fn,c='btn')=>'<button class="'+c+'" onclick="'+fn+'">'+t+'</button>',tag=(t,c='off')=>'<span class="tag '+c+'"><i class="dot"></i>'+t+'</span>',opts=(values,v)=>values.map((s,i)=>'<option value="'+i+'" '+(String(i)===String(v)?'selected':'')+'>'+esc(s)+'</option>').join('')
+function toast(t){clearTimeout(timer);$('toast').textContent=t;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,2600)}
+function go(p){$('modal').close();page=p;mode=0;render()}
+function theme(){document.body.dataset.theme=document.body.dataset.theme==='light'?'dark':'light';render()}
+// Bộ chuyển bố cục chỉ tồn tại trong tệp thử nghiệm này.
+function cycle(n){variant=(variant+n+3)%3;go(0);try{let u=new URL(location.href);u.searchParams.set('variant','ABC'[variant]);history.replaceState(null,'',u)}catch{}}
+document.onkeydown=e=>{if($('modal').open||e.target.closest('input,select,textarea,[contenteditable]'))return;if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();cycle(e.key==='ArrowRight'?1:-1)}}
+function render(){
+ $('top').innerHTML=logo+(page===4?'':'<nav>'+['Máy','Token đăng ký','Người dùng'].map((n,i)=>btn(icon(['pc','key','users'][i])+n,'go('+i+')',page===i?'on':'')).join('')+'</nav>')+'<div class="account"><button aria-label="Đổi giao diện sáng tối" title="Đổi giao diện sáng tối" onclick="theme()">'+icon(document.body.dataset.theme==='light'?'moon':'sun')+'</button>'+(page===4?'':btn('<span class="avatar">AD</span><span class="wide">Administrator</span>','profile()',''))+'</div>'
+ $('switch').innerHTML='<button aria-label="Bố cục trước" onclick="cycle(-1)">'+icon('left')+'</button><span>'+['A · Bảng Máy','B · Hai ngăn','C · Theo trạng thái'][variant]+'</span><button aria-label="Bố cục sau" onclick="cycle(1)">'+icon('right')+'</button><i></i>'+btn(icon('grid')+'Design system','go(3)',page===3?'on':'')+'<button aria-label="Mô phỏng trạng thái" title="Mô phỏng trạng thái" onclick="simulate()">'+icon('settings')+'</button>'
+ $('screen').innerHTML=[machines,tokenPage,userPage,design,login][page]()+'<footer class="row"><span>Prototype Phase 1 · Dữ liệu minh hoạ</span><span>Thay đổi chỉ giữ đến khi tải lại trang</span></footer>'
+ if(page===0&&!mode)results()
+}
+
+// Cùng một bộ lọc và dữ liệu cho ba cách duyệt Máy.
+function machines(){
+ const stats=['Tất cả Máy',...labels].map((n,i)=>btn('<span><i class="dot '+['info','ok','off','info'][i]+'"></i>'+n+'</span><strong>'+devices.filter(d=>!i||d.s===i-1).length+'</strong>','metric('+i+')','metric '+(status===(i?String(i-1):'')&&!mode?'on':''))).join('')
+ return '<div class="row"><h1>Máy</h1><div class="flex"><small>Cập nhật lúc <span id="lastRefresh">'+time+'</span></small>'+btn(icon('reload')+'<span class="medium">Làm mới</span>','refresh()')+'</div></div><div class="stats">'+stats+'</div><div class="tabs">'+btn('Danh sách Máy','go(0)',mode?'':'on')+btn('Chờ xác nhận <span class="tag warn">'+Number(pending)+'</span>','mode=1;render()',mode?'on':'')+'</div>'+(mode?review():'<div class="tools"><div class="field">'+icon('search')+'<input type="search" aria-label="Tìm Máy" value="'+esc(query)+'" placeholder="Tìm tên Máy hoặc Agent ID" oninput="query=this.value;results()"></div><select aria-label="Nhóm" onchange="group=this.value;results()"><option value="">Tất cả nhóm</option>'+opts(groups,group)+'</select><select aria-label="Trạng thái" onchange="status=this.value;render()"><option value="">Tất cả trạng thái</option>'+opts([...labels,'Mất liên lạc lâu'],status)+'</select></div><div id="results"></div>')
+}
+function metric(i){status=i?String(i-1):'';group=query='';go(0)}
+// Đồng hồ minh hoạ không gọi API và không thay đổi bộ lọc.
+function refresh(auto=false){
+ time=new Date().toLocaleTimeString('vi-VN',{hour12:false})
+ if($('lastRefresh'))$('lastRefresh').textContent=time
+ if(!auto)toast('Đã làm mới dữ liệu mẫu')
+}
+setInterval(()=>{if(page===0&&!document.hidden&&!$('modal').open)refresh(true)},30000)
+const badge=d=>tag(labels[d.s],colors[d.s]),life=d=>'<span class="'+(d.id===4?'warn':'')+'">'+d.life+'</span>'
+function results(){
+ const rows=devices.filter(d=>(group===''||d.g==group)&&(status===''||d.s==status||status==='3'&&d.id===4)&&(d.name+' '+d.aid).toLowerCase().includes(query.trim().toLowerCase()))
+ if(!rows.some(d=>d.id===selection))selection=rows[0]?.id??0
+ $('results').innerHTML=(rows.length?[variantA,variantB,variantC][variant](rows):'<div class="panel empty">Không tìm thấy Máy phù hợp. '+btn('Xoá bộ lọc','metric(0)','link')+'</div>')+'<footer class="row"><span>Hiển thị '+rows.length+' / '+devices.length+' Máy</span><span>Mô phỏng cập nhật mỗi 30 giây</span></footer>'
+}
+function variantA(rows){
+ return '<div class="wrap"><table><thead><tr><th>Tên Máy</th><th class="medium">Nhóm</th><th>Kết nối</th><th>Vòng đời Agent</th><th class="wide">Phiên bản</th><th class="medium">Lần thấy cuối</th><th></th></tr></thead><tbody>'+rows.map(d=>'<tr data-id="'+d.id+'" onclick="details('+d.id+')"><td><button class="machine">'+icon('pc')+d.name+'</button></td><td class="medium">'+groups[d.g]+'</td><td>'+badge(d)+'</td><td>'+life(d)+'</td><td class="wide">'+d.version+'</td><td class="medium num">'+d.last+'</td><td class="sub">'+icon('right')+'</td></tr>').join('')+'</tbody></table></div>'
+}
+function variantB(rows){
+ return '<div class="split"><div class="side wrap">'+rows.map(d=>btn('<span>'+d.name+'<small>'+groups[d.g]+' · '+labels[d.s]+'</small></span><i title="'+labels[d.s]+'" class="dot '+colors[d.s]+'"></i>','selection='+d.id+';results()',selection===d.id?'sel':'')).join('')+'</div><div class="panel"><h2>'+devices[selection].name+'</h2>'+detailBody(devices[selection])+'</div></div>'
+}
+function variantC(rows){
+ return '<div class="cols">'+labels.map((l,i)=>{const group=rows.filter(d=>d.s===i);return '<div><div class="row">'+tag(l,colors[i])+'<b>'+group.length+'</b></div>'+group.map(d=>btn('<div class="row">'+d.name+icon('right')+'</div><small>'+groups[d.g]+' · '+d.last+'</small><small>'+life(d)+'</small>','details('+d.id+')','tile panel')).join('')+'</div>'}).join('')+'</div>'
+}
+function detailBody(d){
+ return '<div class="flex sp">'+badge(d)+life(d)+'</div><div class="kv">'+[['Nhóm',groups[d.g]],['Hệ điều hành','Windows 11 Pro'],['Lần thấy cuối',d.last],['Mở phiên',d.s?'—':'08:42:16'],['Agent ID',d.aid],['Phiên bản',d.version],['Chứng chỉ','SN 02A'+d.id+' · '+(d.revoked?'Đã thu hồi':'Hạn 12/12/2027')],['Bí mật mã gỡ',d.s===2?'Chờ phiên đầu tiên':d.id===4?'Cần xử lý':'Đã xác nhận lưu']].map(([k,v])=>'<div><small>'+k+'</small>'+esc(v)+'</div>').join('')+'</div><div class="line"></div><h3>Lịch sử bản cài</h3><p>'+d.aid+' · '+d.version+' · Hiện hành</p>'+(d.id===0?'<p class="sub">'+(d.replaced?'7bc0…09a0 · 1.2.0 · Đã thay thế<br>':'')+'29c1…0a32 · 1.1.4 · Đã thay thế</p>':'')+'<div class="flex">'+(!d.id&&pending?btn('Xem yêu cầu cài lại','openReview()'):'')+(d.revoked?'':btn('Thu hồi khẩn cấp','revoke('+d.id+')','bad'))+'</div>'
+}
+function details(id){popup(devices[id].name,detailBody(devices[id]))}
+function openReview(){$('modal').close();mode=1;render()}
+function review(){
+ if(!pending)return '<div class="panel sp empty">Không có yêu cầu đang chờ.</div>'
+ return '<div class="panel sp"><div class="row"><h2>KT-05 · Thay thế Agent</h2>'+tag('Còn 23 giờ 42 phút','warn')+'</div><p>Hai bản cài khai cùng GUID của Máy.</p>'+table(['Đối chiếu','Agent hiện hành','Bản cài mới'],[['Nhóm','Kế toán','Kế toán'],['Mã bản cài','3e4a…2c61','70a1…d012'],['Phiên bản','1.2.0','1.2.1'],['Trạng thái',badge(devices[0]),'Chưa cấp chứng chỉ']])+'<div class="notice">Duyệt sẽ thu hồi chứng chỉ hiện hành và dùng một lượt của TK-104.</div><div class="row">'+btn('Từ chối','decide(false)')+btn('Duyệt thay thế','decide(true)','btn primary')+'</div></div>'
+}
+function decide(yes){
+ if(yes&&(tokens[0][5]||devices[0].revoked))return toast('Cần kiểm tra lại chứng chỉ hoặc token trước khi duyệt.')
+ popup(yes?'Thay Agent trên KT-05?':'Từ chối bản cài mới?',yes?'Phiên hiện hành sẽ bị ngắt. Agent mới phải mở phiên để KT-05 online lại.':'Bản cài cũ được giữ nguyên. Token không mất lượt.',yes?'Xác nhận thay thế':'Xác nhận từ chối',()=>{pending=false;if(yes){tokens[0][2]++;Object.assign(devices[0],{aid:'ec3a…0b21',version:'1.2.1',s:2,last:'Chưa có',replaced:true})}mode=0;status=group=query='';toast(yes?'Đã thay Agent · Chờ phiên đầu tiên':'Đã từ chối yêu cầu')})
+}
+function revoke(id){popup('Thu hồi chứng chỉ '+devices[id].name+'?','<div class="notice">Agent sẽ mất kết nối và không thể dùng lại chứng chỉ này.</div>'+input('Lý do','reason','','text','pattern=".*\\S.*"'),'Thu hồi',()=>{Object.assign(devices[id],{revoked:true,s:1});toast('Đã thu hồi chứng chỉ mẫu')},true)}
+// Các hộp thoại chỉ cập nhật dữ liệu mẫu trong bộ nhớ.
+function popup(title,body,submit,action,danger=false){
+ const m=$('modal')
+ m.innerHTML='<div class="row"><h2 id="title">'+title+'</h2><button aria-label="Đóng" onclick="this.closest(\'dialog\').close()">'+icon('x')+'</button></div><div class="sp">'+(submit?'<form autocomplete="off">'+body+'<div class="flex"><button type="button" class="btn" onclick="this.closest(\'dialog\').close()">Huỷ</button><button class="btn '+(danger?'danger':'primary')+'">'+submit+'</button></div></form>':body)+'</div>'
+ m.setAttribute('aria-labelledby','title')
+ if(submit)m.querySelector('form').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));m.close();action(f);render()}
+ if(!m.open)m.showModal()
+}
+const input=(label,n,v='',type='text',extra='')=>'<label>'+label+'<input required name="'+n+'" type="'+type+'" value="'+esc(v)+'" '+extra+'></label>'
+const select=(label,n,values,v=0)=>'<label>'+label+'<select name="'+n+'">'+opts(values,v)+'</select></label>'
+const table=(head,rows)=>'<div class="wrap"><table><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+function tokenPage(){return '<div class="row"><h1>Token đăng ký</h1><div class="flex">'+btn(icon('plus')+'Tạo nhóm','newGroup()')+btn(icon('plus')+'Cấp token','newToken()','btn primary')+'</div></div><p class="sub">Chỉ xem được giá trị bí mật ngay sau khi cấp.</p><div class="flex">'+groups.map(g=>tag(esc(g),'info')).join('')+'</div><div class="sp">'+table(['ID token','Nhóm','Đã dùng','Hết hạn','Trạng thái',''],tokens.map(([id,g,n,max,exp,rev],i)=>[id,esc(groups[g]),n+' / '+max,exp,rev?tag('Đã thu hồi','bad'):n===max?tag('Hết lượt'):tag('Còn hiệu lực','ok'),!rev&&n!==max?btn('Thu hồi','removeToken('+i+')','link'):'']))+'</div>'}
+function newGroup(){popup('Tạo nhóm Máy',input('Tên nhóm','n','','text','maxlength="40" pattern=".*\\S.*"'),'Tạo nhóm',f=>{if(!groups.includes(f.n.trim()))groups.push(f.n.trim());toast('Đã cập nhật nhóm Máy')})}
+function newToken(){popup('Cấp token đăng ký',select('Nhóm Máy','g',groups,groups.length-1)+input('Số lượt','n',1,'number','min="1"')+input('Hết hạn','exp','2027-01-31','date','min="2026-12-20"'),'Cấp token',f=>{let id='TK-'+(102+tokens.length);tokens.push([id,+f.g,0,+f.n,f.exp.split('-').reverse().join('/')]);popup('Đã cấp '+id,'<p>Giá trị mẫu này chỉ hiện một lần.</p><code>DEMO-ONLY-'+id+'-KT05</code>')})}
+function removeToken(i){popup('Thu hồi '+tokens[i][0]+'?','Các chứng chỉ đã cấp vẫn còn hiệu lực.','Thu hồi',()=>{tokens[i][5]=true;toast('Đã thu hồi token')},true)}
+
+function userPage(){return '<div class="row"><h1>Người dùng</h1><div class="flex">'+btn(icon('settings')+'Cấu hình bảo mật','policy()')+btn(icon('plus')+'Tạo người dùng','editUser(-1)','btn primary')+'</div></div><p class="sub">Tài khoản nội bộ · Phạm vi toàn bộ nhóm Máy</p>'+table(['Tài khoản','Vai trò','Trạng thái',''],users.map(([name,r,locked],i)=>[esc(name),roles[r],locked?tag('Đã khoá','bad'):tag('Hoạt động','ok'),btn('Quản lý','editUser('+i+')','link')]))}
+function editUser(i){
+ const [name,r,locked]=users[i]||['',2,false]
+ const choices=['Lưu vai trò',locked?'Mở khoá':'Khoá tài khoản','Đặt lại mật khẩu','Buộc đăng xuất','Xoá mềm']
+ popup(i<0?'Tạo người dùng':'Quản lý '+esc(name),(i<0?input('Tên tài khoản','name','','text','maxlength="32" pattern=".*\\S.*"'):'')+select('Vai trò','role',roles,r)+(i<0?'<p class="sub">Mật khẩu tạm minh hoạ · DEMO-only-123. Buộc đổi khi đăng nhập lần đầu.</p>':select('Thao tác','task',choices))+(i===0?'<p class="notice">Administrator đang đăng nhập được giữ lại trong bản thử.</p>':''),'Xác nhận',f=>{
+ if(i<0){if(users.some(u=>u[0]===f.name.trim()))return toast('Tài khoản đã tồn tại');users.push([f.name.trim(),+f.role]);return toast('Đã tạo tài khoản mẫu')}
+ if(!i&&(+f.role!==0||[1,4].includes(+f.task)))return toast('Giữ Administrator đang dùng trong bản thử')
+ if(f.task==='0')users[i][1]=+f.role
+ if(f.task==='1')users[i][2]=!locked
+ if(f.task==='4')users.splice(i,1)
+ toast('Mô phỏng · '+choices[f.task])
+ })
+}
+function policy(){
+ const names=['Độ dài mật khẩu tối thiểu','Số lần sai liên tiếp','Khoá tạm (phút)','Hết phiên khi không hoạt động (phút)','Thời hạn phiên tối đa (giờ)','Số phiên đồng thời','Số mật khẩu cũ cần nhớ','Hạn mật khẩu (ngày)','Loại ký tự','IP được phép']
+ const defaults=settings.length===6?[...settings,5,90,'Chữ và số','Toàn bộ IP trong lab']:settings
+ popup('Cấu hình bảo mật','<small>Giá trị minh hoạ · Không áp dụng cho tài khoản thật</small>'+names.map((n,i)=>input(n,i,defaults[i],i<8?'number':'text',i<8?'min="1"':'')).join(''),'Lưu cấu hình',f=>{settings=Object.values(f);toast('Đã lưu trong bản thử')})
+}
+function profile(){popup('Administrator','<p>admin · Toàn bộ nhóm Máy</p><div class="flex">'+btn('Đổi mật khẩu','password()')+btn('Đăng xuất','go(4)')+'</div>')}
+function password(){popup('Đổi mật khẩu','<p class="sub">Dùng dữ liệu mẫu đã điền sẵn. Không nhập mật khẩu thật.</p>'+input('Mật khẩu hiện tại','old','DEMO-only-123','password','readonly')+input('Mật khẩu mới','new','DEMO-only-456','password','readonly'),'Đổi và đăng nhập lại',()=>{go(4);toast('Đã kết thúc phiên mẫu')})}
+function login(){return '<div class="panel login"><h1>Đăng nhập</h1><p class="sub">EDR Server · Tài khoản minh hoạ đã điền sẵn</p>'+input('Tên đăng nhập','u','admin','text','readonly')+input('Mật khẩu','p','DEMO-only-123','password','readonly')+btn('Đăng nhập','go(0)','btn primary')+'<div class="sp">'+btn('Thử luồng mật khẩu tạm','password()','link')+'</div></div>'}
+function simulate(){popup('Trạng thái giao diện','<div class="flex">'+['Đang tải','Không có kết quả','Lỗi kết nối','401 · Hết phiên','403 · Thiếu quyền','Đăng nhập'].map((t,i)=>btn(t,'simulateState('+i+')')).join('')+'</div>')}
+function simulateState(i){
+ $('modal').close()
+ if(i===1){query='KT-99';go(0);return}
+ if(i===3||i===5){go(4);if(i===3)popup('Phiên đã hết hạn','Vui lòng đăng nhập lại để tiếp tục.');return}
+ if(i===4){popup('Bạn không có quyền thực hiện','Phiên vẫn còn hiệu lực. Đóng thông báo để tiếp tục.');return}
+ if(i===0){popup('Đang tải dữ liệu…','<progress aria-label="Đang tải"></progress>');setTimeout(()=>$('modal').querySelector('progress')&&$('modal').close(),1400);return}
+ popup('Chưa thể kết nối','<p>Dữ liệu cũ được giữ nguyên. Cập nhật thành công lúc '+time+'.</p>'+btn('Thử lại','retry()','btn primary'))
+}
+function retry(){$('modal').close();refresh()}
+// Mẫu thành phần sử dụng trực tiếp các biến màu của giao diện đang xem.
+function design(){
+ const palette={surface:'Bề mặt',bg:'Nền',line:'Đường phân cách',text:'Nội dung',sub:'Chữ phụ',blue:'Tương tác',green:'Thành công',gold:'Cần xem xét',red:'Nguy hiểm'}
+ return '<div class="row"><h1>Design system</h1>'+btn('Đổi sáng / tối','theme()')+'</div><p class="sub">EDR Server · Đề xuất v0.1 · Ưu tiên khả năng đọc và đối chiếu dữ liệu</p><div class="panel"><h2>01 · Màu theo chức năng</h2><div class="cols sp">'+Object.entries(palette).map(([k,n])=>'<div><div class="swatch" style="background:var(--'+k+')"></div><b>'+n+'</b><br><small>--'+k+' · '+getComputedStyle(document.body).getPropertyValue('--'+k)+'</small></div>').join('')+'</div></div><div class="panel sp"><h2>02 · Chữ và khoảng cách</h2><div class="kv"><div><small>26 px · 700</small><h1>Máy</h1></div><div><small>17 px · 700</small><h2>Thông tin kết nối</h2></div><div><small>14 px · 400</small>Máy thuộc nhóm Kế toán</div><div><small>12 px · 400</small><small>Cập nhật lúc 09:03:10</small></div></div><p>Segoe UI hoặc phông hệ thống. Bảng dùng 13 px, số liệu thẳng cột. Khoảng cách cơ sở 4 px, các mức 8, 12, 16, 24 và 32 px.</p><small>Điều khiển cao tối thiểu 36 px · Bo góc 7 px, khung 9 px · Viền 1 px</small></div><div class="panel sp"><h2>03 · Thao tác và phản hồi</h2><div class="flex sp">'+btn('Cấp token','newToken()','btn primary')+btn('Tạo nhóm','newGroup()')+btn('Thu hồi','removeToken(0)','btn danger')+'<button class="btn" disabled>Đã khoá</button></div><p>Mỗi vùng có một thao tác chính. Thao tác khó hoàn tác cần xác nhận và nêu tác động. Dùng phím Tab để kiểm tra viền tiêu điểm.</p><div class="flex">'+labels.map((s,i)=>tag(s,colors[i])).join('')+tag('Cần xử lý','warn')+tag('Đã thu hồi','bad')+'</div><p>Luôn kèm nhãn chữ. Tách kết nối khỏi vòng đời để phân biệt mất mạng tạm thời với mất liên lạc lâu.</p>'+btn('Thử trạng thái tải, trống và lỗi','simulate()')+'</div><div class="panel sp"><h2>04 · Bố cục</h2><p>Trên màn hình rộng, giữ các cột định danh, nhóm, kết nối, vòng đời, phiên bản và lần thấy cuối. Khi thu hẹp, ưu tiên tên Máy và hai trạng thái. Mở chi tiết để xem phần còn lại.</p>'+btn('Trở lại danh sách Máy','go(0)','link')+'</div>'
+}
+render()
+</script></body></html>

@@ -1,0 +1,46 @@
+// 06.1 bổ sung: đối soát phiên và thông báo thay đổi trên agent.downlink.
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "edr/internal/agentmanagement/v1/agent_presence.proto";
+
+// Gateway gửi cả lô hoặc một cặp đang cần kiểm.
+message CheckSessionsRequest {
+  string gateway_instance_id = 1; // Tiến trình đã đăng ký lúc OpenSession.
+  repeated SessionRef sessions = 2; // Danh sách cặp duy nhất, có giới hạn kích thước.
+}
+
+// Kết quả Agent Management đọc từ dữ liệu đã commit.
+enum SessionStanding {
+  SESSION_STANDING_UNSPECIFIED = 0; // Mặc định, coi như chưa đối chiếu.
+  SESSION_STANDING_CURRENT = 1; // Cặp còn hiệu lực, giữ đúng stream đã hỏi.
+  SESSION_STANDING_REPLACED = 2; // Một phiên cùng bản cài đã thay phiên này.
+  SESSION_STANDING_CERT_REVOKED = 3; // Chứng chỉ của cặp đã bị thu hồi.
+  SESSION_STANDING_UNENROLLED = 4; // Agent đã kết thúc vòng đời.
+  SESSION_STANDING_CLOSED = 5; // Phiên đã kết thúc hoặc không có cặp theo dữ liệu đã commit.
+}
+
+// Gắn kết quả với đúng cặp, kể cả khi đáp ứng về trễ.
+message SessionCheck {
+  SessionRef session = 1; // Cặp nguyên văn từ yêu cầu.
+  SessionStanding standing = 2; // Kết quả có thẩm quyền của cặp.
+}
+
+// Lời gọi thành công có đúng một kết quả cho mỗi cặp yêu cầu.
+message CheckSessionsResponse {
+  repeated SessionCheck checks = 1; // Gateway ghép theo cặp, không ghép theo vị trí.
+}
+
+// Loại thông báo rút gọn của Phase 1 trên agent.downlink.
+enum AgentDownlinkKind {
+  AGENT_DOWNLINK_KIND_UNSPECIFIED = 0; // Mặc định, bỏ qua.
+  AGENT_DOWNLINK_KIND_SESSION_REPLACED = 1; // Hỏi lại hiệu lực phiên đang giữ.
+  AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED = 2; // Hỏi phiên và làm mới danh sách sê-ri.
+}
+
+// Agent Management phát sau khi commit thay đổi, key là agent_id.
+message AgentDownlink {
+  string agent_id = 1; // Agent bị tác động; không có dữ liệu phiên hay bí mật.
+  AgentDownlinkKind kind = 2; // Loại thay đổi, không quyết định kết quả đóng.
+}

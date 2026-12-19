@@ -14,12 +14,18 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 
+	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
@@ -34,21 +40,37 @@ var migrationFiles embed.FS
 type Config struct {
 	config.Base
 	// DatabaseURL: chuỗi kết nối tới database edr_agent_management bằng role
-	// agent_management. Bắt buộc: thiếu thì service không khởi động.
+	// agent_management_runtime. Bắt buộc: thiếu thì service không khởi động.
 	DatabaseURL string `env:"EDR_AGENT_MANAGEMENT_DATABASE_URL,required"`
 	// CADir: thư mục chứa ca.key và ca.crt, tạo bằng lệnh con "ca init".
 	// Trong lab là volume chỉ Agent Management mount. Bắt buộc: thiếu CA thì
 	// không ký được chứng chỉ agent nào.
 	CADir string `env:"EDR_AGENT_MANAGEMENT_CA_DIR,required"`
-	// GRPCAddr: địa chỉ gRPC nội bộ cho Agent Gateway. Chỉ mở trong mạng nội
+	// GRPCAddr: địa chỉ gRPC mTLS cho các Gateway. Chỉ mở trong mạng nội
 	// bộ của Compose, không công bố ra ngoài (spec Phase 0, "Kiến trúc và ranh giới").
 	GRPCAddr string `env:"EDR_AGENT_MANAGEMENT_GRPC_ADDR" envDefault:":8080"`
+	// InternalTLSCAFile: chứng chỉ Internal CA để xác minh Gateway qua gRPC.
+	// InternalTLSCertFile và InternalTLSKeyFile: danh tính mTLS của tiến trình.
+	// Ba tệp do ca provision-internal cấp, thiếu một tệp thì dừng khởi động.
+	InternalTLSCAFile   string `env:"EDR_AGENT_MANAGEMENT_INTERNAL_TLS_CA_FILE,required"`
+	InternalTLSCertFile string `env:"EDR_AGENT_MANAGEMENT_INTERNAL_TLS_CERT_FILE,required"`
+	InternalTLSKeyFile  string `env:"EDR_AGENT_MANAGEMENT_INTERNAL_TLS_KEY_FILE,required"`
 	// AgentCertTTL: hạn chứng chỉ agent, mặc định 10 năm (87600h, 04.3 mục 9.7).
 	AgentCertTTL time.Duration `env:"EDR_AGENT_MANAGEMENT_AGENT_CERT_TTL" envDefault:"87600h"`
+	// LostAfter: thời gian offline trước khi báo mất liên lạc lâu, mặc định 30 ngày.
+	LostAfter time.Duration `env:"EDR_AGENT_MANAGEMENT_LOST_AFTER" envDefault:"720h"`
+	// UninstallKeyDir chứa khoá AES-256 riêng của Agent Management, mount
+	// chỉ đọc. UninstallKeyVersion chọn tệp khoá dùng cho lần ghi mới.
+	UninstallKeyDir     string `env:"EDR_AGENT_MANAGEMENT_UNINSTALL_KEY_DIR,required"`
+	UninstallKeyVersion string `env:"EDR_AGENT_MANAGEMENT_UNINSTALL_KEY_VERSION" envDefault:"v1"`
+	// KafkaBrokers là các địa chỉ Redpanda (phân cách bằng dấu phẩy). Worker
+	// gửi cảnh báo đã commit lên alert và đọc agent.status.
+	KafkaBrokers []string `env:"EDR_AGENT_MANAGEMENT_KAFKA_BROKERS,required" envSeparator:","`
 }
 
-// Migrate chạy các migration nhúng trong binary lên db. Run gọi lúc khởi
-// động; test integration gọi để dựng database thật.
+// Migrate chạy các migration nhúng trong binary lên db bằng role migration.
+// Lệnh migrate gọi trước khi phục vụ, với ctx huỷ khi phải dừng. Bài kiểm
+// thử tích hợp cũng dùng hàm này để dựng database thật.
 //
 // Trả lỗi khi không đọc được migration nhúng hoặc một migration lỗi.
 func Migrate(ctx context.Context, db *sql.DB) error {
@@ -61,20 +83,28 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 
 // Run là phần việc của service, chạy trong khung app.Run.
 //
-// Trình tự: mở PostgreSQL → chạy migration → mở CA → mở cổng gRPC nội bộ →
+// Trình tự: đọc danh tính mTLS → mở PostgreSQL bằng role runtime → mở Agent CA → mở cổng gRPC nội bộ →
 // đăng ký kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu
-// dừng → dừng gRPC (chờ lời gọi đang chạy xong) → đóng database. Trước khi
-// báo sẵn sàng, /readyz trả 503, nên orchestrator không coi service đã chạy
-// khi migration còn dở.
+// dừng → dừng gRPC (chờ lời gọi đang chạy xong) → đóng database. Compose
+// chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.
 //
 // Tham số:
 //   - ctx: huỷ khi service phải dừng.
 //   - rt:  logger, health, metric do khung chạy cấp.
 //   - cfg: cấu hình đã đọc.
 //
-// Trả lỗi khi không mở được database, migration lỗi, không mở được CA hay
+// Trả lỗi khi không mở được database, không mở được CA hay
 // cổng gRPC, hoặc gRPC dừng bất thường.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+	// Kiểm đúng như thông báo: 0 cũng không phải khoảng dương, và nếu cho qua
+	// thì NewGRPCServer âm thầm thay bằng 30 ngày.
+	if cfg.LostAfter <= 0 {
+		return errors.New("EDR_AGENT_MANAGEMENT_LOST_AFTER phải là một khoảng thời gian dương")
+	}
+	identity, err := mtls.Load(cfg.InternalTLSCAFile, cfg.InternalTLSCertFile, cfg.InternalTLSKeyFile, mtls.AgentManagement)
+	if err != nil {
+		return err
+	}
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -84,23 +114,87 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 			rt.Log.Warn("đóng PostgreSQL", "err", err)
 		}
 	}()
-	if err := Migrate(ctx, db); err != nil {
-		return err
-	}
 	ca, err := LoadCA(cfg.CADir)
 	if err != nil {
 		return fmt.Errorf("mở CA (chạy \"edr-agent-management ca init\" trước): %w", err)
 	}
+
+	secrets, err := LoadUninstallSecrets(cfg.UninstallKeyDir, cfg.UninstallKeyVersion)
+	if err != nil {
+		return err
+	}
+	producer, err := kgo.NewClient(
+		kgo.SeedBrokers(cfg.KafkaBrokers...),     // Broker tìm leader của topic alert đã tạo.
+		kgo.RequiredAcks(kgo.AllISRAcks()),       // Đợi xác nhận của mọi bản sao đồng bộ.
+		kgo.AllowIdempotentProduceCancellation(), // Huỷ khi dừng, outbox giữ ID để gửi lại.
+	)
+	if err != nil {
+		return fmt.Errorf("cấu hình gửi cảnh báo: %w", err)
+	}
+	defer producer.Close()
+	consumer, err := NewStatusConsumer(cfg.KafkaBrokers, agentpresencecontract.Topic)
+	if err != nil {
+		return fmt.Errorf("cấu hình đọc trạng thái Agent: %w", err)
+	}
+	defer consumer.Close()
+	rejected := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "edr_agent_management_invalid_observation_times_total", // Đếm chung cho Hello và bản tin trạng thái.
+		Help: "Number of missing or invalid agent observation timestamps.",
+	})
+	if err := rt.Metrics.Register(rejected); err != nil {
+		return fmt.Errorf("đăng ký bộ đếm giờ quan sát Agent: %w", err)
+	}
+	skipped := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "edr_agent_management_skipped_observations_total", // Quan sát agent.status bỏ sau lỗi dữ liệu hoặc hết hạn thử lại.
+		Help: "Number of agent presence observations skipped after a permanent database error or exhausted retries.",
+	})
+	if err := rt.Metrics.Register(skipped); err != nil {
+		return fmt.Errorf("đăng ký bộ đếm quan sát Agent bị bỏ: %w", err)
+	}
+	evidence := newRevocationEvidenceCounter()
+	if err := rt.Metrics.Register(evidence); err != nil {
+		return fmt.Errorf("đăng ký bộ đếm bằng chứng thu hồi khẩn cấp: %w", err)
+	}
+	recorder := audit.New(mtls.AgentManagement, rt.Log, rt.Metrics)
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
 		return fmt.Errorf("mở cổng gRPC nội bộ %s: %w", cfg.GRPCAddr, err)
 	}
-	srv := NewGRPCServer(db, ca, ServerOptions{AgentCertTTL: cfg.AgentCertTTL, Log: rt.Log})
+	srv := NewGRPCServer(db, ca, identity, ServerOptions{
+		Downlink:             producer,         // Cùng kết nối Kafka, dùng TryProduce cho gợi ý sau commit.
+		AgentCertTTL:         cfg.AgentCertTTL, // Hạn chứng chỉ cấp cho Agent lúc Enroll.
+		LostAfter:            cfg.LostAfter,    // Ngưỡng offline để báo mất liên lạc lâu.
+		Log:                  rt.Log,           // Logger của tiến trình.
+		Audit:                recorder,         // Mỗi lần ghi lỗi báo metric chung.
+		UninstallSecrets:     secrets,          // Bộ mã hoá bí mật mới trước khi ghi Agent.
+		RejectedObservations: rejected,         // Đếm giờ Hello không dùng được.
+		RevocationEvidence:   evidence,         // Báo thiếu bằng chứng hoặc phải dùng dự phòng.
+	})
+	defer srv.Stop()
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		runAgentAlertPublisher(workerCtx, db, producer, rt.Log)
+	})
+	workers.Go(func() {
+		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, rt.Log)
+	})
+	workers.Go(func() {
+		runRevocationAuditRecovery(workerCtx, db, recorder)
+	})
+	defer func() {
+		stopWorker()
+		workers.Wait()
+	}()
+
+	observeCtx, stopObserve := context.WithCancel(ctx)
+	defer stopObserve()
+	identity.ObserveExpiry(observeCtx, rt.Log, rt.Metrics)
 	rt.Health.Add("postgres", db.PingContext)
 	rt.Health.MarkReady()
 	rt.Log.Info("Agent Management sẵn sàng", "grpc_addr", ln.Addr().String())

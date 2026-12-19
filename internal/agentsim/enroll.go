@@ -16,13 +16,17 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"fmt"
+	randv2 "math/rand/v2"
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 
 	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // agentVersion: phiên bản gửi trong HostInfo (Enroll) và Hello (phiên), để
@@ -37,6 +41,9 @@ const enrollTimeout = 30 * time.Second
 type Config struct {
 	// GatewayAddr: địa chỉ cổng agent, "host:port".
 	GatewayAddr string
+	// ProxyURL: URL HTTP proxy của lab. Có giá trị thì mọi kết nối đến
+	// Gateway phải đi qua CONNECT; proxy lỗi thì báo lỗi kết nối.
+	ProxyURL string
 	// ServerName: tên kiểm trong chứng chỉ Gateway (SAN). Rỗng thì lấy host
 	// của GatewayAddr.
 	ServerName string
@@ -46,6 +53,10 @@ type Config struct {
 	Token string
 	// Hostname: tên máy giả lập gửi trong HostInfo.
 	Hostname string
+	// MachineGUID: UUID nhập khi tạo bản cài mới trong lab, rỗng thì tự sinh.
+	MachineGUID string
+	// SupportsUninstallSecret bật thương lượng trong Hello của Agent mới.
+	SupportsUninstallSecret bool
 }
 
 // Identity là định danh của máy giả lập sau khi đăng ký.
@@ -86,7 +97,7 @@ func EnsureEnrolled(ctx context.Context, cfg Config, st *State) (Identity, bool,
 		return Identity{}, false, err
 	}
 	if !installed {
-		stored, err = install(ctx, st)
+		stored, err = install(ctx, st, cfg.MachineGUID)
 		if err != nil {
 			return Identity{}, false, err
 		}
@@ -123,9 +134,7 @@ func EnsureEnrolled(ctx context.Context, cfg Config, st *State) (Identity, bool,
 		return Identity{}, false, err
 	}
 	defer func() { _ = conn.Close() }()
-	callCtx, cancel := context.WithTimeout(ctx, enrollTimeout)
-	defer cancel()
-	resp, err := enrollv1.NewAgentEnrollmentClient(conn).Enroll(callCtx, &enrollv1.EnrollRequest{
+	resp, err := enrollWithRetry(ctx, enrollv1.NewAgentEnrollmentClient(conn), &enrollv1.EnrollRequest{
 		Token:     cfg.Token,
 		CsrDer:    csr,
 		InstallId: stored.installID,
@@ -149,16 +158,76 @@ func EnsureEnrolled(ctx context.Context, cfg Config, st *State) (Identity, bool,
 	return stored.identity(key), true, nil
 }
 
+// enrollWithRetry gửi cùng req và giữ nguyên danh tính qua các lượt hỏi.
+// client gọi cổng TLS Agent, ctx nhận tín hiệu huỷ. Trả chứng chỉ khi cấp,
+// lỗi cuối của server, hoặc lỗi ctx nếu dừng trong lúc chờ.
+func enrollWithRetry(ctx context.Context, client enrollv1.AgentEnrollmentClient, req *enrollv1.EnrollRequest) (*enrollv1.EnrollResponse, error) {
+	var expires time.Time
+	for {
+		deadline := time.Now().Add(enrollTimeout)
+		if !expires.IsZero() && expires.Before(deadline) {
+			deadline = expires // Giới hạn cả lời gọi khi hồ sơ đã có giờ hết hạn.
+		}
+		callCtx, cancel := context.WithDeadline(ctx, deadline)
+		resp, err := client.Enroll(callCtx, req)
+		cancel()
+		wait := rpcerr.RetryAfter(err)
+		if wait <= 0 {
+			return resp, err
+		}
+		switch rpcerr.Reason(err) {
+		case "APPROVAL_PENDING":
+			if expires.IsZero() {
+				for _, detail := range status.Convert(err).Details() {
+					if info, ok := detail.(*errdetails.ErrorInfo); ok && info.GetDomain() == enrollcontract.Domain {
+						expires, _ = time.Parse(time.RFC3339Nano, info.GetMetadata()["expires_at"])
+					}
+				}
+				if expires.IsZero() {
+					return nil, err // Chỉ hỏi khi biết mốc dừng của hồ sơ.
+				}
+			}
+		case "RATE_LIMITED":
+		case "SERVER_UNAVAILABLE":
+			if expires.IsZero() {
+				return nil, err // Lần đầu trả lỗi hạ tầng để lệnh gọi quyết định thử lại.
+			}
+		default:
+			return nil, err
+		}
+		wait += randv2.N(time.Second) // #nosec G404 -- chỉ rải thời điểm hỏi của Máy chung proxy.
+		if !expires.IsZero() {
+			wait = min(wait, time.Until(expires)) // Thức dậy khi tới hạn nếu lượt sau còn xa hơn.
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		if !expires.IsZero() && !time.Now().Before(expires) {
+			return nil, err
+		}
+	}
+}
+
 // install sinh install_id, GUID máy và khoá riêng P-384 rồi lưu vào st:
 // bước "cài" của agent thật.
 //
 // Tham số:
 //   - ctx: huỷ thì bỏ lần ghi.
 //   - st:  tệp trạng thái chưa có định danh.
+//   - machineGUID: UUID do bài thử yêu cầu cho Máy, hoặc rỗng để tự sinh.
 //
 // Trả định danh vừa lưu (chưa có agent_id, chứng chỉ). Lỗi khi sinh khoá
 // hoặc ghi tệp thất bại.
-func install(ctx context.Context, st *State) (storedIdentity, error) {
+func install(ctx context.Context, st *State, machineGUID string) (storedIdentity, error) {
+	if machineGUID == "" {
+		machineGUID = uuid.NewString()
+	} else if parsed, err := uuid.Parse(machineGUID); err != nil || parsed == uuid.Nil || parsed.String() != machineGUID {
+		return storedIdentity{}, errors.New("EDR_AGENT_SIM_MACHINE_GUID phải là UUID chuẩn hoá của Máy")
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return storedIdentity{}, fmt.Errorf("sinh khoá: %w", err)
@@ -167,7 +236,7 @@ func install(ctx context.Context, st *State) (storedIdentity, error) {
 	if err != nil {
 		return storedIdentity{}, fmt.Errorf("mã hoá khoá: %w", err)
 	}
-	id := storedIdentity{installID: uuid.NewString(), machineGUID: uuid.NewString(), privateKey: der}
+	id := storedIdentity{installID: uuid.NewString(), machineGUID: machineGUID, privateKey: der}
 	if err := st.saveInstall(ctx, id); err != nil {
 		return storedIdentity{}, err
 	}
@@ -239,13 +308,10 @@ func gatewayTLSConfig(cfg Config, cert *tls.Certificate) *tls.Config {
 // kiểu kết nối của máy chưa đăng ký, chỉ gọi được Enroll.
 //
 // Tham số:
-//   - cfg: địa chỉ cổng, tên server, CA.
+//   - cfg: địa chỉ cổng, tên server, CA và HTTP proxy nếu có.
 //
 // Trả kết nối gRPC (kết nối thật mở ở lời gọi đầu); phía gọi Close khi xong.
+// Lỗi tạo kết nối nếu cấu hình proxy hoặc tuỳ chọn gRPC sai.
 func DialWithoutCertificate(cfg Config) (*grpc.ClientConn, error) {
-	conn, err := grpc.NewClient(cfg.GatewayAddr, grpc.WithTransportCredentials(credentials.NewTLS(gatewayTLSConfig(cfg, nil))))
-	if err != nil {
-		return nil, fmt.Errorf("tạo kết nối tới %s: %w", cfg.GatewayAddr, err)
-	}
-	return conn, nil
+	return dialGateway(cfg, nil)
 }

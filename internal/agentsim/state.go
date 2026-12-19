@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/pressly/goose/v3"
@@ -39,6 +40,11 @@ type State struct {
 // Trả State đã sẵn sàng; phía gọi gọi Close khi xong. Lỗi khi không mở,
 // không migrate được.
 func OpenState(ctx context.Context, path string) (*State, error) {
+	// SQLite chép quyền tệp chính sang WAL mới. Thu hẹp các tệp Phase 0
+	// đã có trước khi ghi bí mật theo hợp đồng Phase 1.
+	if err := protectStateFiles(path); err != nil {
+		return nil, fmt.Errorf("bảo vệ tệp trạng thái Agent giả lập: %w", err)
+	}
 	// Tham số _pragma của driver modernc:
 	//   journal_mode(WAL): ghi nhật ký trước, tiến trình chết giữa lần ghi
 	//     không làm hỏng tệp; giao dịch chưa commit bị bỏ khi mở lại. Nhật
@@ -80,6 +86,31 @@ func (s *State) Close() error { return s.db.Close() }
 // (nhật ký ghi trước và chỉ mục chia sẻ). Ba tệp là một trạng thái: thiếu
 // tệp -wal thì mất các giao dịch đã commit mà chưa gộp vào tệp chính.
 var stateFileSuffixes = []string{"", "-wal", "-shm"}
+
+// protectStateFiles đặt SQLite ở path và hai tệp phụ đã có về quyền chỉ
+// chủ tiến trình đọc/ghi. Tạo tệp chính rỗng nếu chưa có. Trả lỗi hệ tệp
+// để bên gọi dừng trước khi lưu dữ liệu nhạy cảm.
+func protectStateFiles(path string) error {
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	name := filepath.Base(path)
+	f, err := dir.OpenFile(name, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(f.Chmod(0o600), f.Close()); err != nil {
+		return err
+	}
+	for _, suffix := range stateFileSuffixes[1:] {
+		if err := dir.Chmod(name+suffix, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
 
 // RemoveState xoá trạng thái của máy giả lập ở path, như gỡ agent và xoá
 // vùng dữ liệu. Lần chạy sau là cài mới: cần token để Enroll lại, ra

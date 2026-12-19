@@ -1,0 +1,92 @@
+package agentmanagement
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
+)
+
+// CheckSessions đối chiếu các stream do chính tiến trình Gateway gọi RPC giữ.
+// Chính sách mTLS chỉ nhận dịch vụ Agent Gateway. req mang ID tiến trình đã
+// dùng lúc mở và tối đa 256 cặp riêng biệt. Một câu SQL đọc cùng ảnh chụp đã
+// commit. Trả INVALID_ARGUMENT cho lô sai, PERMISSION_DENIED nếu có cặp của
+// Gateway khác, INTERNAL nếu không đọc được. Không trả kết quả một phần.
+func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsRequest) (*am.CheckSessionsResponse, error) {
+	refs := req.GetSessions()
+	instanceID := req.GetGatewayInstanceId()
+	if !agentpresencecontract.ValidGatewayInstanceID(instanceID) || len(refs) == 0 || len(refs) > agentpresencecontract.BatchSize {
+		return nil, status.Error(codes.InvalidArgument, "gateway_instance_id hoặc số cặp ngoài giới hạn")
+	}
+	agents, sessions := make([]string, 0, len(refs)), make([]string, 0, len(refs))
+	seen := make(map[[2]uuid.UUID]struct{}, len(refs))
+	for _, ref := range refs {
+		agent, agentErr := uuid.Parse(ref.GetAgentId())
+		session, sessionErr := uuid.Parse(ref.GetSessionId())
+		if agentErr != nil || sessionErr != nil || agent == uuid.Nil || session == uuid.Nil {
+			return nil, status.Error(codes.InvalidArgument, "cặp phiên sai dạng")
+		}
+		pair := [2]uuid.UUID{agent, session}
+		if _, found := seen[pair]; found {
+			return nil, status.Error(codes.InvalidArgument, "cặp phiên bị lặp")
+		}
+		seen[pair] = struct{}{}
+		agents = append(agents, agent.String())
+		sessions = append(sessions, session.String())
+	}
+
+	// Ghép cả hai ID để cặp không tồn tại không làm lộ chủ của session_id.
+	// Offline do quá hạn quan sát không tham gia phép kiểm hiệu lực này.
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT s.session_id IS NULL OR (s.gateway_service = $3 AND s.gateway_instance_id = $4),
+		       c.revoked_at IS NOT NULL, COALESCE(s.ended_reason = 'replaced', false),
+		       COALESCE(a.lifecycle NOT IN ('active', 'lost') OR c.agent_id <> s.agent_id
+		         OR statement_timestamp() < c.not_before OR statement_timestamp() >= c.not_after, false),
+		       COALESCE(s.is_current AND s.ended_at IS NULL, false)
+		FROM unnest($1::uuid[], $2::uuid[]) WITH ORDINALITY AS r(agent_id, session_id, position)
+		LEFT JOIN agent_session s ON s.agent_id = r.agent_id AND s.session_id = r.session_id
+		LEFT JOIN agent a ON a.agent_id = s.agent_id
+		LEFT JOIN agent_certificate c ON c.serial_hex = s.certificate_serial_hex
+		ORDER BY r.position`, agents, sessions, mtls.AgentGateway, instanceID)
+	if err != nil {
+		return nil, s.checkSessionsError(ctx, err)
+	}
+	defer func() { _ = rows.Close() }()
+	checks := make([]*am.SessionCheck, 0, len(refs))
+	for rows.Next() {
+		var owned, revoked, replaced, unenrolled, current bool
+		if err := rows.Scan(&owned, &revoked, &replaced, &unenrolled, &current); err != nil {
+			return nil, s.checkSessionsError(ctx, err)
+		}
+		if !owned {
+			return nil, status.Error(codes.PermissionDenied, "cặp phiên thuộc Gateway khác")
+		}
+		standing := am.SessionStanding_SESSION_STANDING_CLOSED
+		switch {
+		case revoked:
+			standing = am.SessionStanding_SESSION_STANDING_CERT_REVOKED
+		case replaced:
+			standing = am.SessionStanding_SESSION_STANDING_REPLACED
+		case unenrolled:
+			standing = am.SessionStanding_SESSION_STANDING_UNENROLLED
+		case current:
+			standing = am.SessionStanding_SESSION_STANDING_CURRENT
+		}
+		checks = append(checks, &am.SessionCheck{Session: refs[len(checks)], Standing: standing})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, s.checkSessionsError(ctx, err)
+	}
+	return &am.CheckSessionsResponse{Checks: checks}, nil
+}
+
+// checkSessionsError ghi lỗi đọc nội bộ, còn Gateway chỉ nhận mã lỗi của RPC.
+func (s *service) checkSessionsError(ctx context.Context, err error) error {
+	s.opts.Log.ErrorContext(ctx, "đọc hiệu lực phiên Agent", "err", err)
+	return status.Error(codes.Internal, "Agent Management không đối chiếu được phiên")
+}
