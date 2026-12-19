@@ -277,3 +277,17 @@ func writeFirstThenFail(ctx context.Context, envelopes []*rawv1.RawUplinkBatch, 
 	}
 	return errBrokerUnavailable
 }
+
+// pauseAfterBroker trả kế hoạch ghi thật, báo qua written rằng broker đã xác
+// nhận, rồi chờ release trước khi trả kết quả cho Gateway. result là lỗi trả
+// về sau khi được thả (nil: Gateway đi tiếp tới CommitUplink).
+func pauseAfterBroker(written chan<- struct{}, release <-chan struct{}, result error) writePlan {
+	return func(ctx context.Context, envelopes []*rawv1.RawUplinkBatch, real agentgateway.RawBatchWriter) error {
+		if err := real.WriteRawBatches(ctx, envelopes); err != nil {
+			return err
+		}
+		close(written)
+		<-release
+		return result
+	}
+}

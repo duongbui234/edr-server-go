@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sync/atomic"
@@ -337,4 +338,177 @@ func enqueueTelemetry(t *testing.T, st *agentsim.State, items [][]byte) {
 	t.Helper()
 	_, _, err := st.Enqueue(context.Background(), uplink.Stream_STREAM_TELEMETRY, items)
 	require.NoError(t, err)
+}
+
+// errGatewayCrashed: kết quả bộ ghi trả cho phiên của Gateway vừa bị cắt,
+// để chắc chắn tiến trình "đã chết" không bao giờ tới bước CommitUplink.
+var errGatewayCrashed = errors.New("tiến trình Gateway đã dừng (giả lập trong test)")
+
+// Gateway dừng sau khi broker nhận, trước khi lưu mốc (kế hoạch mục 4;
+// 06.1 ca "Timeout sau khi broker đã ghi và trước khi xác nhận mốc"):
+// Redpanda đã có 42–44, Gateway bị cắt. Gateway khởi động lại, Agent thấy
+// mốc 41 và gửi 42–50. 42–44 có hai bản vật lý giống hệt (cùng epoch, nhóm,
+// tên Máy, giờ nhận và byte, nên cùng ID), 45–50 một bản: dải 42–50 có
+// đúng chín bản ghi logic.
+func TestGatewayCrashAfterBrokerAckResendKeepsFirstReceivedInfo(t *testing.T) {
+	t.Parallel()
+	writer := &controlledWriter{}
+	l := startLabWith(t, labOptions{rawWriter: writer.wrap})
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	items := telemetryItems(t, 1, 50)
+	enqueueTelemetry(t, st, items[0:41])
+	first := openSession(t, l, id, st)
+	flushed, err := first.Flush(context.Background())
+	require.NoError(t, err)
+	require.EqualValues(t, 41, flushed.AckedSeq)
+	first.Close()
+
+	enqueueTelemetry(t, st, items[41:44])
+	written, release := make(chan struct{}), make(chan struct{})
+	writer.once(pauseAfterBroker(written, release, errGatewayCrashed))
+	second := openSession(t, l, id, st)
+	flushDone := make(chan error, 1)
+	go func() {
+		_, err := second.Flush(context.Background())
+		flushDone <- err
+	}()
+	waitClosed(t, written, "broker chưa nhận lô 42–44")
+	l.crashGateway()
+	close(release)
+	require.Error(t, <-flushDone, "Agent không được nhận Ack từ Gateway đã dừng")
+	second.Close()
+
+	// Gateway khởi động lại: tiến trình mới, bộ ghi thật.
+	opts := l.gatewayOptions
+	opts.RawWriter = l.rawWriter
+	opts.InstanceID = "test-" + t.Name() + "-khoi-dong-lai"
+	addr, _ := serveLabGateway(t, opts)
+	enqueueTelemetry(t, st, items[44:50])
+	sim := l.simConfig("")
+	sim.GatewayAddr = addr
+	ctx, cancel := context.WithTimeout(context.Background(), sessionTimeout)
+	defer cancel()
+	third, err := agentsim.OpenSession(ctx, sim, id, st)
+	require.NoError(t, err)
+	defer third.Close()
+	received, ok := agentsim.ReceivedOf(third.Hello, uplink.Stream_STREAM_TELEMETRY)
+	require.True(t, ok)
+	require.EqualValues(t, 41, received, "mốc chưa được lưu trước khi Gateway dừng")
+	flushed, err = third.Flush(ctx)
+	require.NoError(t, err)
+	require.Equal(t, agentsim.FlushResult{Batches: 1, Acked: 9, AckedSeq: 50}, flushed)
+
+	copies := recordsBySeq(t, rawEnvelopes(t, id.AgentID))
+	for seq := int64(42); seq <= 44; seq++ {
+		require.Len(t, copies[seq], 2, "số %d: bản trước khi Gateway dừng và bản gửi lại", seq)
+		require.Equal(t, copies[seq][0], copies[seq][1], "số %d: bản sao phải giữ nhóm, tên Máy, giờ nhận và byte", seq)
+		require.Equal(t, items[seq-1], copies[seq][0].element)
+	}
+	for seq := int64(45); seq <= 50; seq++ {
+		require.Len(t, copies[seq], 1, "số %d", seq)
+		require.Equal(t, items[seq-1], copies[seq][0].element)
+	}
+	logical := 0
+	for seq := int64(42); seq <= 50; seq++ {
+		if len(copies[seq]) > 0 {
+			logical++
+		}
+	}
+	require.Equal(t, 9, logical, "dải 42–50 có chín bản ghi logic")
+}
+
+// Phiên bị thay thế không xác nhận được lô dù lô đã lên bus (spec nhu cầu 4;
+// 06.1 ca "hai phiên cùng danh tính"; ADR 0010). Gateway A giữ chỗ 1–3, broker
+// xác nhận; trước khi A commit, Agent mở phiên mới qua Gateway B. A nhận
+// REPLACED và đóng phiên với lý do đó, mốc không tiến theo A: B gửi lại 1–3,
+// ghi thêm một bản giống hệt lên bus rồi mới nhận Ack 3.
+func TestReplacedSessionCannotAckAfterBrokerAck(t *testing.T) {
+	t.Parallel()
+	writer := &controlledWriter{}
+	l := startLabWith(t, labOptions{rawWriter: writer.wrap})
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	items := telemetryItems(t, 1, 3)
+	enqueueTelemetry(t, st, items)
+	written, release := make(chan struct{}), make(chan struct{})
+	writer.once(pauseAfterBroker(written, release, nil)) // Thả ra thì A đi tiếp tới CommitUplink.
+	a := openSession(t, l, id, st)
+	flushDone := make(chan error, 1)
+	go func() {
+		_, err := a.Flush(context.Background())
+		flushDone <- err
+	}()
+	waitClosed(t, written, "broker chưa nhận lô của phiên A")
+
+	opts := l.gatewayOptions
+	opts.RawWriter = l.rawWriter
+	opts.InstanceID = "test-" + t.Name() + "-b"
+	addr, _ := serveLabGateway(t, opts)
+	sim := l.simConfig("")
+	sim.GatewayAddr = addr
+	ctx, cancel := context.WithTimeout(context.Background(), sessionTimeout)
+	defer cancel()
+	b, err := agentsim.OpenSession(ctx, sim, id, st)
+	require.NoError(t, err)
+	defer b.Close()
+	close(release)
+	var closed *agentsim.SessionClosedError
+	require.ErrorAs(t, <-flushDone, &closed)
+	require.Equal(t, uplink.CloseReason_CLOSE_REASON_REPLACED, closed.Reason)
+
+	flushed, err := b.Flush(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, flushed.AckedSeq)
+	envelopes := rawEnvelopes(t, id.AgentID)
+	require.Len(t, envelopes, 2, "B phải ghi lại 1–3: mốc không tiến theo phiên A")
+	require.True(t, proto.Equal(envelopes[0], envelopes[1]), "bản ghi lại giữ nhóm, tên Máy và giờ nhận của lần giữ chỗ đầu")
+}
+
+// busRecord là một bản ghi nguồn đọc lại từ một envelope trên bus: những gì
+// quyết định ID sự kiện (06.4 mục 2) cùng nhóm, tên Máy, giờ nhận và byte.
+type busRecord struct {
+	agentID    string // Key và agent_id của envelope.
+	epoch      string // queue_epoch dạng hex.
+	stream     uplink.Stream
+	groupID    string
+	hostname   string
+	receivedAt int64  // first_received_time_unix_ms.
+	element    []byte // Byte gốc của phần tử.
+}
+
+// recordsBySeq tách các envelope thành bản ghi theo số (first_seq + vị trí),
+// giữ mọi bản vật lý của cùng số theo thứ tự offset.
+//
+// Tham số:
+//   - t:         test đang chạy; payload không tách được làm test dừng.
+//   - envelopes: envelope của một Agent và một luồng, đọc từ broker.
+//
+// Trả map số → các bản vật lý của số đó.
+func recordsBySeq(t *testing.T, envelopes []*rawv1.RawUplinkBatch) map[int64][]busRecord {
+	t.Helper()
+	out := make(map[int64][]busRecord)
+	for _, envelope := range envelopes {
+		elements, err := uplinkcontract.SplitElements(envelope.GetBatch().GetPayload())
+		require.NoError(t, err)
+		require.Len(t, elements, int(envelope.GetBatch().GetCount()))
+		for i, element := range elements {
+			seq := envelope.GetBatch().GetFirstSeq() + int64(i)
+			out[seq] = append(out[seq], busRecord{
+				agentID: envelope.GetAgentId(), epoch: fmt.Sprintf("%x", envelope.GetQueueEpoch()),
+				stream: envelope.GetBatch().GetStream(), groupID: envelope.GetGroupId(), hostname: envelope.GetHostname(),
+				receivedAt: envelope.GetFirstReceivedTimeUnixMs(), element: element,
+			})
+		}
+	}
+	return out
+}
+
+// waitClosed chờ kênh ch đóng, tối đa 10 giây; quá hạn thì dừng test với
+// thông báo what.
+func waitClosed(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(10 * time.Second):
+		t.Fatal(what)
+	}
 }
