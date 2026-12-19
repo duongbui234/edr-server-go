@@ -1,6 +1,6 @@
 # 06.4 – Lược đồ sự kiện backend
 
-**HLD cha** [04.3 v0.11, mục 9.1, 9.4, 9.9–9.11 và 12](../03-kien-truc-backend-ban-01-04.html)<br>
+**HLD cha** [04.3 v0.12, mục 9.1, 9.4, 9.9–9.11 và 12](../03-kien-truc-backend-ban-01-04.html)<br>
 **Nguồn trường của agent** [04.2, mục 11](../02-kien-truc-agent-windows-ban-01-04.html)  
 **Trạng thái** Thiết kế lab Phase 2 chờ Techlead duyệt. Ánh xạ ngoài Authentication là đề xuất để thử với dữ liệu tổng hợp.<br>
 **Thay đổi 07/12/2026** Theo 06.1 bản cùng ngày (đánh số theo bản ghi, `queue_epoch`); đề xuất của người viết, chưa chốt. (1) `RawUplinkBatch` thêm `queue_epoch`. (2) `event_id` tính từ `(agent_id, queue_epoch, stream, record_seq)`, không còn phụ thuộc cách chia lô; fixture mới. (3) Metadata `edr.queue_epoch`, `edr.record_seq` thay `edr.seq`. (4) Bộ kiểm thử thêm ca agent chia lô lại và ca hàng đợi mới. Sửa theo: mục 2, 5 và 6; việc mở 6. Kế hoạch mục 1, việc 2.1 và mục 4 đã sửa theo cùng ngày.
@@ -214,6 +214,12 @@ Key là `agent_id`, như bản ghi Gateway ghi. Bản ghi phát lại mang thêm
 2. Lấy `topic:partition:offset` từ log rồi chạy `edr-dlq rewind --group GROUP --source topic:partition:offset --dry-run`. Chỉ cho phép `edr-event-normalize` với `agent.events.raw`, hoặc `edr-event-sink` với `events.norm`. Chạy thử không đổi offset và không ghi kiểm toán. Lệnh từ chối nếu group chưa rỗng, thiếu lịch sử offset, mốc không thực sự lùi hoặc không đọc được đúng offset đã chọn trong phần log còn giữ. Trường hợp chưa commit qua lỗi thì tiếp tục từ mốc hiện có sau khi sửa.
 3. Chạy lại cùng lệnh bỏ `--dry-run`, dùng database kiểm toán `edr_dlq`. Lệnh ghi người thực hiện, group/toạ độ và mã lần chạy trước khi đổi đúng một offset. Broker từ chối commit ngoài group nếu consumer vừa gia nhập. Bằng chứng kết thúc ghi kết quả; nếu mất phản hồi, tiến trình dừng hoặc thiếu bằng chứng kết thúc, đối chiếu mốc và mã lần chạy trong metadata Kafka trước khi thử lại. Offset không được lùi tự động.
 4. Khởi động lại group và kiểm ID logic qua mục 5. Một lượt lùi đọc cả bản ghi lỗi lẫn mọi bản ghi tới sau nó, nên có thể có bản sao vật lý. Việc này khác phát lại dữ liệu hiện có trong DLQ: lùi offset cần nguồn còn giữ bản ghi, không tạo bản ghi Kafka nguồn mới.
+
+Trong Compose, ví dụ chạy thử lỗi tại offset 101 của Event normalize sau khi đã dừng service:
+
+```sh
+scripts/compose.sh run --rm dlq rewind --group edr-event-normalize --source agent.events.raw:0:101 --dry-run
+```
 
 Ticket 12 cần cấp quyền Describe/Read trên topic nguồn, quyền xem và commit offset đúng group cho lệnh `rewind`, cùng quyền DescribeConfigs và Read/Write đúng topic cho preflight của từng pipeline. Lab dùng danh tính `cli:<UID>` như lệnh `replay`.
 
