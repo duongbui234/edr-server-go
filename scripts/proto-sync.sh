@@ -6,6 +6,7 @@
 #                                                  ↔ 06.11, mục "Protobuf: Agent Gateway ↔ Agent Management"
 #   - agent_administration.proto trong cùng package ↔ 06.11, mục "Protobuf: quản trị Agent"
 #   - agent_presence.proto trong cùng package        ↔ 06.1, mục "Protobuf: trạng thái kết nối Agent"
+#   - proto/edr/lab/raw/v1/raw.proto               ↔ 06.4, mục "2. Envelope nội bộ và định danh"
 #   - proto/edr/internal/identityaccess/v1/auth.proto
 #                                                  ↔ 06.23, mục "Protobuf: API Gateway ↔ Identity & Access"
 # và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
@@ -50,7 +51,7 @@ extract_block() {
 lld="$root/docs/06-thiet-ke-chi-tiet"
 # doc: cây proto dựng lại từ các LLD, cùng đường dẫn với proto/ để import khớp.
 mkdir -p "$work/doc/edr/lab/uplink/v1" "$work/doc/edr/lab/enroll/v1" "$work/doc/edr/internal/agentmanagement/v1"
-mkdir -p "$work/doc/edr/internal/identityaccess/v1"
+mkdir -p "$work/doc/edr/internal/identityaccess/v1" "$work/doc/edr/lab/raw/v1"
 extract_block "$lld/01-giao-tiep-agent-server.md" "### Protobuf tối thiểu cho lab" \
   > "$work/doc/edr/lab/uplink/v1/uplink.proto"
 extract_block "$lld/11-dang-ky-agent.md" "### Protobuf: agent ↔ Agent Gateway" \
@@ -65,6 +66,10 @@ extract_block "$lld/01-giao-tiep-agent-server.md" "### Protobuf: thông báo tha
   > "$work/doc/edr/internal/agentmanagement/v1/agent_downlink.proto"
 extract_block "$lld/23-danh-tinh-va-quan-tri.md" "### Protobuf: API Gateway ↔ Identity & Access" \
   > "$work/doc/edr/internal/identityaccess/v1/auth.proto"
+# Envelope trên agent.events.raw (06.4): mục cấp "##", khối proto nằm trước
+# mọi tiêu đề con nên extract_block dừng đúng chỗ.
+extract_block "$lld/04-luoc-do-su-kien.md" "## 2. Envelope nội bộ và định danh" \
+  > "$work/doc/edr/lab/raw/v1/raw.proto"
 # repo: bản dùng để sinh code. Chép ra ngoài vì thư mục proto/ thuộc workspace
 # ở gốc repo, buf không nhận nó làm input riêng.
 cp -R "$root/proto" "$work/repo"
@@ -82,9 +87,9 @@ for pair in repo:doc doc:repo lab:doc-uplink doc-uplink:lab; do
   # ${pair%%:*} = phần trước dấu ":", ${pair#*:} = phần sau.
   a="${pair%%:*}" b="${pair#*:}"
   if ! "${buf[@]}" breaking "$work/$a" --against "$work/$b" --config "$config"; then
-    echo "proto-sync: bản $a lệch so với bản $b (doc = LLD 06.1, 06.11 và 06.23)" >&2
+    echo "proto-sync: bản $a lệch so với bản $b (doc = LLD 06.1, 06.4, 06.11 và 06.23)" >&2
     status=1
   fi
 done
-[[ $status -eq 0 ]] && echo "proto-sync: proto của repo khớp LLD 06.1, 06.11, 06.23; lab/mtls khớp 06.1"
+[[ $status -eq 0 ]] && echo "proto-sync: proto của repo khớp LLD 06.1, 06.4, 06.11, 06.23; lab/mtls khớp 06.1"
 exit $status

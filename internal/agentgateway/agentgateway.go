@@ -5,7 +5,9 @@
 // agent đã đăng ký, phục vụ tải gói (06.1, 06.11). Gateway không giữ khoá CA
 // và không kiểm token; danh sách chứng chỉ thu hồi lấy từ Agent Management
 // và giữ trong bộ nhớ. Ở Phase 0 Gateway có Enroll, phiên (Hello, lô, Ack),
-// tải gói và thu hồi chứng chỉ.
+// tải gói và thu hồi chứng chỉ. Từ Phase 2, Gateway ghi mỗi lô đã giữ chỗ lên
+// agent.events.raw và chỉ trả Ack khi broker đã xác nhận (06.1 "Trình tự ghi
+// lô").
 package agentgateway
 
 import (
@@ -75,8 +77,17 @@ type Config struct {
 	// HelloResult ghi chu kỳ theo giây: ngắn hơn thì agent nhận 0.
 	HeartbeatInterval time.Duration `env:"EDR_AGENT_GATEWAY_HEARTBEAT_INTERVAL" envDefault:"60s"`
 	// KafkaBrokers: các địa chỉ Redpanda phân cách bằng dấu phẩy, để gửi
-	// trạng thái phiên lên agent.status đã được tạo trước.
+	// trạng thái phiên lên agent.status và ghi lô lên agent.events.raw, hai
+	// topic đã được tạo trước.
 	KafkaBrokers []string `env:"EDR_AGENT_GATEWAY_KAFKA_BROKERS,required" envSeparator:","`
+	// BusWriteTimeout: hạn chờ Redpanda xác nhận (acks=all) mọi envelope của
+	// một lô trước khi Gateway xác nhận lô với Agent Management (06.1 "Trình
+	// tự ghi lô" bước 3). Quá hạn thì Agent nhận RETRY_LATER và giữ lô; chỗ
+	// giữ còn nguyên. Ngắn quá thì broker chỉ chậm cũng làm Agent gửi lại và
+	// tạo bản sao; dài quá thì một phiên chờ lâu, không đọc heartbeat trong
+	// lúc đó. Mặc định 5 giây (đề xuất của người viết, chưa chốt), nhỏ hơn
+	// nhiều so với 3 chu kỳ heartbeat. Phải dương.
+	BusWriteTimeout time.Duration `env:"EDR_AGENT_GATEWAY_BUS_WRITE_TIMEOUT" envDefault:"5s"`
 	// OpenSessionTimeout: hạn chờ Agent Management trả lời OpenSession. Thiếu
 	// hạn thì agent treo ở bước mở phiên khi Agent Management treo; quá hạn
 	// thì agent nhận SessionClosed SERVER_UNAVAILABLE và nối lại sau.
@@ -135,13 +146,17 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 //   - rt:  logger, health, metric do khung chạy cấp.
 //   - cfg: cấu hình đã đọc.
 //
-// Trả lỗi khi chu kỳ heartbeat dưới 1 giây, chu kỳ làm mới danh sách thu
-// hồi sai, thư mục gói không mở được, chứng chỉ, CA đọc không được,
+// Trả lỗi khi chu kỳ heartbeat dưới 1 giây, hạn ghi bus không dương, chu kỳ
+// làm mới danh sách thu hồi sai, thư mục gói không mở được, chứng chỉ, CA đọc không được,
 // database lỗi, không mở được cổng, hoặc cổng dừng bất thường. Compose chạy
 // xong lệnh migrate trước khi khởi động tiến trình phục vụ.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if cfg.EnrollTotalPerMinute <= 0 || cfg.EnrollPerIPPerMinute <= 0 {
 		return errors.New("EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE và EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE phải dương")
+	}
+	// Hạn 0 hay âm làm mọi lần ghi bus hết hạn ngay: không lô nào được Ack.
+	if cfg.BusWriteTimeout <= 0 {
+		return fmt.Errorf("EDR_AGENT_GATEWAY_BUS_WRITE_TIMEOUT = %s, phải dương", cfg.BusWriteTimeout)
 	}
 	identity, err := mtls.Load(cfg.InternalTLSCAFile, cfg.InternalTLSCertFile, cfg.InternalTLSKeyFile, mtls.AgentGateway)
 	if err != nil {
@@ -202,6 +217,15 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 			rt.Log.Warn("đóng producer trạng thái Agent", "err", err)
 		}
 	}()
+
+	// Bộ ghi lô lên agent.events.raw. Đóng sau khi cổng agent đã dừng (defer
+	// chạy ngược thứ tự, hàm này khai báo trước srv.Shutdown), khi không còn
+	// phiên nào đang chờ broker.
+	rawWriter, err := NewKafkaRawWriter(cfg.KafkaBrokers)
+	if err != nil {
+		return err
+	}
+	defer rawWriter.Close()
 
 	// os.Root giữ thư mục gói mở suốt đời service; mọi lần mở tệp gói đi
 	// qua nó nên không thoát ra ngoài thư mục (packageHandler). Thư mục không
@@ -285,6 +309,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		SessionChecks:        checks,    // Cùng sổ stream mà worker downlink đối chiếu.
 		Packages:             packages,
 		Revocations:          revocations,
+		RawWriter:            rawWriter,           // Lô lên bus trước khi Ack.
+		BusWriteTimeout:      cfg.BusWriteTimeout, // Hạn chờ broker của mỗi lô.
 		Log:                  rt.Log,
 	})
 	serveErr := make(chan error, 1)
