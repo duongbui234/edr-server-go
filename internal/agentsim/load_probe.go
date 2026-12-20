@@ -268,7 +268,16 @@ func (p *apiProbe) login(ctx context.Context) error {
 	for _, c := range resp.Cookies() {
 		if c.Value != "" {
 			p.mu.Lock()
-			p.cookie = &http.Cookie{Name: c.Name, Value: c.Value}
+			// Chép cookie để tự gắn vào các yêu cầu sau (AddCookie chỉ gửi tên và
+			// giá trị). Các cờ ghi lại đúng như cookie phiên Console (__Host-…) để
+			// bản chép không trông như một cookie kém an toàn hơn bản gốc.
+			p.cookie = &http.Cookie{
+				Name:     c.Name,                  // Tên cookie phiên API Gateway đặt.
+				Value:    c.Value,                 // Mã phiên; ai có nó là có phiên đăng nhập.
+				Secure:   true,                    // Chỉ gửi qua HTTPS.
+				HttpOnly: true,                    // Không cho mã trang đọc (giữ như bản gốc).
+				SameSite: http.SameSiteStrictMode, // Không gửi kèm yêu cầu từ trang khác.
+			}
 			p.mu.Unlock()
 			return nil
 		}

@@ -939,7 +939,7 @@ type catchUpResult struct {
 func computeCatchUp(store []reportStore, runOf map[string]string, w loadWindow) catchUpResult {
 	r := w.faultEnd
 	var res catchUpResult
-	var cleared int64 = r
+	cleared := r // Mốc ghi xong bản cuối của phần tồn; chưa có bản nào thì bằng R.
 	buckets := map[int64][]float64{}
 	var last int64 = -1
 	for _, s := range store {

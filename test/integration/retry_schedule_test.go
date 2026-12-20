@@ -53,6 +53,7 @@ func TestSimulatorRetriesOnQ34ScheduleWhenBrokerTimesOut(t *testing.T) {
 		Flush:    agentsim.FlushResult{Batches: 12, Acked: 3, AckedSeq: 3},
 		Retries:  11,
 		Degraded: 1,
+		Sessions: 1, // Broker quá hạn chỉ làm Gateway trả RETRY_LATER; phiên không đứt nên chỉ mở một lần.
 	}, report)
 	require.Equal(t, 1, countLogLines(t, &logs, "degraded_after_failures"), "báo suy giảm một lần")
 	require.Len(t, rawEnvelopes(t, id.AgentID), 1)
