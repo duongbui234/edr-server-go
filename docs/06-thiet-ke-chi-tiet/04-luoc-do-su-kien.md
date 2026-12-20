@@ -1,6 +1,6 @@
 # 06.4 – Lược đồ sự kiện backend
 
-**HLD cha** [04.3 v0.12, mục 9.1, 9.4, 9.9–9.11 và 12](../03-kien-truc-backend-ban-01-04.html)<br>
+**HLD cha** [04.3 v0.13, mục 9.1, 9.4, 9.9–9.11 và 12](../03-kien-truc-backend-ban-01-04.html)<br>
 **Nguồn trường của agent** [04.2, mục 11](../02-kien-truc-agent-windows-ban-01-04.html)  
 **Trạng thái** Thiết kế lab Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); các đề xuất còn ghi “chưa chốt” vẫn chờ quyết định riêng. Ánh xạ ngoài Authentication là đề xuất để thử với dữ liệu tổng hợp.<br>
 **Thay đổi 07/12/2026** Theo 06.1 bản cùng ngày (đánh số theo bản ghi, `queue_epoch`); đề xuất của người viết, chưa chốt. (1) `RawUplinkBatch` thêm `queue_epoch`. (2) `event_id` tính từ `(agent_id, queue_epoch, stream, record_seq)`, không còn phụ thuộc cách chia lô; fixture mới. (3) Metadata `edr.queue_epoch`, `edr.record_seq` thay `edr.seq`. (4) Bộ kiểm thử thêm ca agent chia lô lại và ca hàng đợi mới. Sửa theo: mục 2, 5 và 6; việc mở 6. Kế hoạch mục 1, việc 2.1 và mục 4 đã sửa theo cùng ngày.
@@ -23,19 +23,19 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai hợp đồng đọc qua Event Search và tài khoản ClickHouse chỉ đọc, dùng đồng hồ tiêm vào và phạm vi chặn đầy đủ. Sửa theo: mục 4–6. Chưa sửa theo: TLS kho (ticket 12), tài khoản đối soát (ticket 13) và đo tải R7 (ticket 19).
 
-**Thay đổi 20/12/2026** Ticket 17 của Phase 2 thực hiện ánh xạ TELEMETRY và ALERT v1 trên dữ liệu tổng hợp theo OCSF v1.4.0. Đề xuất của người viết, chưa chốt cho hợp đồng Agent sản phẩm. Sửa theo: mục 1, 3, 6 và việc mở 10; sau khi gộp ticket 18, mã `UNSUPPORTED_PAYLOAD` và phép chiếu của Event Search dùng chung cho SCAN. Chưa sửa theo: trang Sự kiện (ticket 10) và chuyển tiếp cảnh báo SOC (Phase 3).
+**Thay đổi 20/12/2026** Ticket 17 của Phase 2 thực hiện ánh xạ TELEMETRY và ALERT v1 trên dữ liệu tổng hợp theo OCSF v1.4.0. Đề xuất của người viết, chưa chốt cho hợp đồng Agent sản phẩm. Sửa theo: mục 1, 3, 6 và việc mở 10. Chưa sửa theo: SCAN (ticket 18), trang Sự kiện (ticket 10) và chuyển tiếp cảnh báo SOC (Phase 3).
 
 **Thay đổi 20/12/2026** Theo quyết định chấp nhận có kiểm soát Vector #24543 (người dùng, 20/12/2026, ticket 21): thêm cảnh báo toạ độ từ bước xác nhận Kafka và thao tác lùi offset có kiểm toán. Sửa theo: mục 3, LLD 9.1 mục 4 và 04.3 mục 9.1. Chưa sửa theo: quyền và danh tính riêng của người vận hành (ticket 12), cảnh báo Prometheus (ticket 11).
 
 **Thay đổi 20/12/2026** Theo ticket 18 của Phase 2. Đề xuất của người viết, chưa chốt hợp đồng lab và ánh xạ SCAN. Gateway ghi lô SCAN trước khi Ack; Event normalize đọc bằng group riêng và chuyển lỗi sang `agent.scan.dlq`; lịch sử đọc qua Event Search, giữ 90 ngày từ giờ nhận đầu. Sửa theo: mục 1–3, 6, việc mở 9–10. Chưa sửa theo: quyền theo danh tính trên bus (ticket 12), hợp đồng chính thức của EDR Agent, trạng thái hiện hành và gỡ cài đặt (Phase 4).
 
-**Thay đổi 20/12/2026** Theo ticket 12 của Phase 2 và Q44–Q45. Redpanda dùng SCRAM-SHA-256 trên TLS có xác minh CA và tên máy chủ. ClickHouse chỉ mở HTTPS và native TLS, với tài khoản migration, Event sink, Event Search và đối soát riêng. Sau khi gộp ticket 11, 18 và 21, dùng mTLS cho scrape Redpanda, và cấp riêng quyền lùi offset, quyền kiểm cấu hình cho từng pipeline kể cả SCAN. Sửa theo: mục 1, 3 (lệnh và quyền lùi offset), 4, việc mở 9. Chưa sửa theo: lệnh sử dụng tài khoản đối soát (ticket 13).
+**Thay đổi 20/12/2026** Theo ticket 12 của Phase 2 và Q44–Q45. Redpanda dùng SCRAM-SHA-256 trên TLS có xác minh CA và tên máy chủ. ClickHouse chỉ mở HTTPS và native TLS, với tài khoản migration, Event sink, Event Search và đối soát riêng. Sau khi gộp ticket 11, 18 và 21, dùng mTLS cho scrape Redpanda, và cấp riêng quyền lùi offset, quyền kiểm cấu hình cho từng pipeline kể cả SCAN. Sửa theo: mục 1, 4, việc mở 9. Chưa sửa theo: lệnh sử dụng tài khoản đối soát (ticket 13).
 
 **Thay đổi 20/12/2026** Ticket 19 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) (thử tải mốc 2B, `make lab-load`) ghi số đo dung lượng của kho và topic; không đổi lược đồ, topic hay cấu hình. Số đo dùng nội dung tổng hợp của `agent-sim`. Sửa theo: việc mở 1 và 9. Chưa sửa theo: cách chia partition, TTL sản phẩm theo gói, số partition và thời hạn sản phẩm của topic, số đo với payload của EDR Agent (R6/R7).
 
 **Thay đổi 20/12/2026** Ticket 20 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) ghi kết quả cuối Phase 2 vào bảng việc mở, không đổi thiết kế. Sửa theo: việc mở 1, 2, 4, 5, 9–11. Chưa sửa theo: dòng trạng thái “chờ Techlead duyệt” sau khi Techlead duyệt bộ LLD Phase 2 (spec, Further Notes).
 
-**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo quyết định của người dùng và của điều phối cùng ngày. (1) Dòng **Trạng thái**: đã duyệt (Techlead, theo người dùng, 20/12/2026); giải quyết phần “Chưa sửa theo” của dòng ticket 20. (2) `edr-dlq stats` và `edr-dlq show` đọc được `events.norm.dlq`: thống kê theo topic nguồn và mã lỗi, xem theo toạ độ DLQ hoặc toạ độ nguồn, in giá trị JSON một dòng (`value_json`) hoặc base64 khi giá trị không phải JSON. `edr-dlq replay --topic events.norm.dlq` bị từ chối trước khi đọc bus, vì chưa chốt đích phát lại; thêm việc mở 12. Dòng này giải quyết phần “cách xem `events.norm.dlq` trong công cụ DLQ” của dòng ticket 08. (3) Công cụ đối soát khôi phục đọc cả `events.norm.dlq`, như spec yêu cầu lệnh phục hồi đọc topic nguồn, DLQ và ClickHouse ([06.1](01-giao-tiep-agent-server.md) mục Q50 bước 1); bảng quyền ở mục 1 thêm người đọc này. (4) Thêm việc mở 13 (tách hai nguồn của 2004 trên trang Sự kiện; Console đổi nhãn 7002 thành “Khắc phục tệp”) và việc mở 14 (kiểm theo schema OCSF v1.4.0, chưa làm). Sửa theo: trạng thái, mục 1, mục 3 (dòng `TamperEvent`), việc mở 12, 13, 14; [LLD 9.1 mục 3.1](09-01-xu-ly-su-kien.md). Chưa sửa theo: đích phát lại của `events.norm.dlq` (việc mở 12); bộ lọc tách hai nguồn của 2004 (việc mở 13); kiểm theo schema OCSF v1.4.0 (việc mở 14).
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo quyết định của người dùng và của điều phối cùng ngày. (1) Dòng **Trạng thái**: đã duyệt (Techlead, theo người dùng, 20/12/2026); giải quyết phần “Chưa sửa theo” của dòng ticket 20. (2) `edr-dlq stats` và `edr-dlq show` đọc được `events.norm.dlq`: thống kê theo topic nguồn và mã lỗi, xem theo toạ độ DLQ hoặc toạ độ nguồn, in giá trị JSON một dòng (`value_json`) hoặc base64 khi giá trị không phải JSON. `edr-dlq replay --topic events.norm.dlq` bị từ chối trước khi đọc bus, vì chưa chốt đích phát lại; thêm việc mở 12. Dòng này giải quyết phần “cách xem `events.norm.dlq` trong công cụ DLQ” của dòng ticket 08. (3) Công cụ đối soát khôi phục đọc cả `events.norm.dlq`, như spec yêu cầu lệnh phục hồi đọc topic nguồn, DLQ và ClickHouse ([06.1](01-giao-tiep-agent-server.md) mục Q50 bước 1); bảng quyền ở mục 1 thêm người đọc này. (4) Thêm việc mở 13 (tách hai nguồn của 2004 trên trang Sự kiện; Console đổi nhãn 7002 thành “Khắc phục tệp”) và việc mở 14 (kiểm theo schema OCSF v1.4.0, chưa làm). (5) Đóng các phần “Chưa sửa theo” mà dòng sau đã làm nhưng chưa nói rõ (review tài liệu, trục E C5). Dòng ticket 12 giải quyết phần quyền theo danh tính trên bus và TLS kho của các dòng ticket 02, 06, 07, 08, 09, 18 và dòng quyết định Vector #24543, cùng phần tài khoản đọc của Event Search của dòng ticket 08. Dòng ticket 18 giải quyết phần `agent.scan` và `agent.scan.dlq` của các dòng ticket 02, 05, 06, 07. Dòng ticket 17 giải quyết phần luồng ALERT của dòng ticket 05. Đoạn “Đối soát (ticket 13)” ở mục 1 giải quyết phần tài khoản đối soát của dòng ticket 08 và 09 và phần lệnh sử dụng tài khoản đối soát của dòng ticket 12. Dòng ticket 19 giải quyết phần chi phí truy vấn khi loại trùng và đo tải R7 của dòng ticket 08 và 09 (việc mở 1); số đo với payload của EDR Agent vẫn mở như dòng ticket 19 ghi. Phần cảnh báo Prometheus của dòng quyết định Vector #24543 do ticket 11 làm ([LLD 9.1 mục 5.2](09-01-xu-ly-su-kien.md)). (6) Khôi phục chữ của hai dòng mà commit sau đã sửa thẳng (trục E C3); phần bổ sung ghi lại ở đây. Dòng ticket 17: sau khi gộp ticket 18, mã `UNSUPPORTED_PAYLOAD` và phép chiếu của Event Search dùng chung cho SCAN; dòng ticket 18 giải quyết phần “SCAN (ticket 18)” của dòng ticket 17. Dòng ticket 12: mục 3 có thêm lệnh và quyền lùi offset bằng danh tính `dlq-rewind`. (7) HLD cha ghim 04.3 v0.13. Quyết định DLQ giữ byte envelope cùng index của dòng ticket 06 đã vào [04.3 v0.13](../03-kien-truc-backend-ban-01-04.html) mục 12.1 và [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md) việc 2.2; hai chỗ này trước đó chưa có trong “Chưa sửa theo” của dòng ticket 06. (8) Chú thích tại chỗ cho cột `stream` của `event_retention`, `SQL SECURITY DEFINER` và `LEFT ANY JOIN` trong DDL mục 4, theo chú thích của migration (trục E C7). (9) Bảng topic ở mục 1 ghi `dlq-rewind` là bên đọc `agent.events.raw`, `agent.scan` và `events.norm`; quyền lùi offset chỉ ghi ở mục 1, mục 3 dẫn sang (trục E P2). Sửa theo: HLD cha, trạng thái, mục 1 (bảng topic), mục 3 (dòng `TamperEvent`, lùi offset), mục 4 (DDL), việc mở 12, 13, 14; [LLD 9.1 mục 3.1](09-01-xu-ly-su-kien.md). Chưa sửa theo: đích phát lại của `events.norm.dlq` (việc mở 12); bộ lọc tách hai nguồn của 2004 (việc mở 13); kiểm theo schema OCSF v1.4.0 (việc mở 14).
 
 ## 1. Từ nguồn tới kho
 
@@ -57,8 +57,8 @@ Redpanda dùng TLS và danh tính riêng. Chỉ cấp quyền trên topic và co
 
 | Topic | Ghi | Đọc | Giữ trong lab |
 | --- | --- | --- | --- |
-| `agent.events.raw`, `agent.scan` | Agent Gateway; công cụ vận hành DLQ khi phát lại (đề xuất, ticket 07) | Event normalize; công cụ đối soát khôi phục | 72 giờ |
-| `events.norm` | Event normalize | Event sink | 72 giờ |
+| `agent.events.raw`, `agent.scan` | Agent Gateway; công cụ vận hành DLQ khi phát lại (đề xuất, ticket 07) | Event normalize; công cụ đối soát khôi phục; danh tính `dlq-rewind` khi lùi offset (ticket 21) | 72 giờ |
+| `events.norm` | Event normalize | Event sink; danh tính `dlq-rewind` khi lùi offset (ticket 21) | 72 giờ |
 | `events.raw.dlq`, `agent.scan.dlq` | Event normalize | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
 | `events.norm.dlq` | Event sink | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
 | `agent.status` | Agent Gateway | Agent Management | Giữ cấu hình hiện hành |
@@ -341,7 +341,7 @@ Quyền SCAN theo từng danh tính, cấp bằng tên tài nguyên cụ thể (
 - Event normalize đọc (`READ`) `agent.scan` với group `edr-event-normalize-scan` (`READ`), và ghi (`WRITE`) `agent.scan.dlq`. Preflight cần `DESCRIBE_CONFIGS` trên `agent.scan` và `agent.scan.dlq` để kiểm kích thước, cùng quyền hiện có ở `events.norm`.
 - Danh tính `dlq` đọc (`READ`) `agent.scan.dlq`, ghi (`WRITE`) lại đúng `agent.scan` khi replay. Danh tính `dlq-rewind` cần `READ` trên `agent.scan` (bao hàm mô tả topic), `DESCRIBE` và `READ` trên đúng group `edr-event-normalize-scan` để xem và commit offset. Các quyền này dùng tên tài nguyên cụ thể.
 
-Lệnh `rewind` chạy qua service `dlq-rewind`, mang danh tính broker riêng `dlq-rewind` thay cho danh tính phát lại `dlq`; danh tính `dlq` không xem hay commit được offset của group nào. Preflight của từng pipeline có DescribeConfigs trên đúng topic nó kiểm, ngoài quyền Read/Write runtime. Bản ghi kiểm toán dùng danh tính `cli:<UID>` hiệu dụng như lệnh `replay`. Khi chạy thật qua Compose, thêm `--user "$(id -u):$(id -g)"` trước tên service `dlq-rewind` để lưu UID người gọi trong môi trường lab.
+Lệnh `rewind` chạy qua service `dlq-rewind`, mang danh tính broker riêng `dlq-rewind` thay cho danh tính phát lại `dlq`; danh tính `dlq` không xem hay commit được offset của group nào. Quyền của `dlq-rewind` và của preflight từng pipeline ghi một chỗ ở mục 1 (đoạn “Lùi offset có kiểm toán”). Bản ghi kiểm toán dùng danh tính `cli:<UID>` hiệu dụng như lệnh `replay`. Khi chạy thật qua Compose, thêm `--user "$(id -u):$(id -g)"` trước tên service `dlq-rewind` để lưu UID người gọi trong môi trường lab.
 
 ## 4. DDL ClickHouse đề xuất cho lab
 
@@ -351,7 +351,7 @@ Lab chạy đúng DDL này qua migration có phiên bản `deploy/clickhouse/mig
 
 ```sql
 CREATE TABLE IF NOT EXISTS event_retention (
-  stream Enum8('TELEMETRY' = 1, 'ALERT' = 2, 'SCAN' = 3),
+  stream Enum8('TELEMETRY' = 1, 'ALERT' = 2, 'SCAN' = 3), -- Luồng nguồn, cùng Enum với events.stream.
   retention_seconds UInt32 -- Số giây giữ dòng tính từ received_at; 0 là lỗi cấu hình.
 ) ENGINE = MergeTree
 ORDER BY stream;
@@ -397,6 +397,9 @@ ALTER TABLE events
 -- Làm tròn lên giây để TTL vật lý không xoá sớm phần mili giây cuối.
 ALTER TABLE events MODIFY TTL toDateTime(expires_at + INTERVAL 999 MILLISECOND) DELETE;
 
+-- View đọc event_retention và ghi events bằng quyền của tài khoản migration
+-- tạo nó, nên Event sink chỉ cần INSERT trên events_raw. Không ghi rõ thì
+-- ClickHouse 26.3 chạy view bằng quyền của người INSERT.
 CREATE MATERIALIZED VIEW IF NOT EXISTS events_raw_to_events TO events
 DEFINER = CURRENT_USER SQL SECURITY DEFINER
 AS SELECT
@@ -415,6 +418,9 @@ AS SELECT
   ) AS expires_at,
   CAST([], 'Array(String)') AS ioc_ids
 FROM events_raw AS r
+-- LEFT, không INNER: luồng chưa có thời hạn cho retention_seconds = 0 để
+-- throwIf làm cả INSERT lỗi, thay vì lặng lẽ bỏ dòng. ANY lấy một dòng
+-- thời hạn cho mỗi luồng.
 LEFT ANY JOIN event_retention AS p ON p.stream = r.stream;
 ```
 

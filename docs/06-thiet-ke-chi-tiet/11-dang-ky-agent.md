@@ -28,6 +28,8 @@
 
 **Thay đổi 20/12/2026** Ticket 13 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) thêm `UPLINK_ERROR_REASON_RECEIVE_HELD = 7` vào `UplinkErrorReason`: `ReserveUplink`, `CommitUplink` hoặc `DeclareGap` giao một khoảng chặn sau khôi phục PostgreSQL (06.1 Q50 bước 2), đã rollback; Gateway trả `RETRY_LATER`. Tên và giá trị là **đề xuất của người viết, chưa chốt**. Sửa theo: khối Protobuf `UplinkErrorReason`; `proto/` đổi cùng. Chưa sửa theo: không có.
 
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo code review toàn nhánh (review tài liệu, trục E). (1) Đóng các phần “Chưa sửa theo” mà dòng sau đã làm nhưng chưa nói rõ: dòng ticket 09 thêm `GetUplinkHolds`, giải quyết phần `GetUplinkHolds` của dòng ticket 01 và ticket 03. Lệnh `receive-hold restore|reconcile` của ticket 13 ([06.1](01-giao-tiep-agent-server.md) mục Q50 và dòng ticket 13 ở đó) giải quyết phần “công cụ lập và thu hẹp phạm vi (ticket 13)” của dòng ticket 09. (2) Khối “Protobuf: quản trị Agent” thêm chú thích cho `GetReceiveGapCounts`, ca lỗi của `GetUplinkHolds` (trần `MaxUplinkHolds` = 1024 khoảng mỗi ảnh chụp, **đề xuất của người viết, chưa chốt**, [06.1 việc mở 17](01-giao-tiep-agent-server.md)) và chú thích cấp message. Sửa theo: khối “Protobuf: quản trị Agent”. Chưa sửa theo: `ReceiveGapCount.kind` vẫn là `uint32` thay vì `ReceiveGapKind`; đổi kiểu là đổi hợp đồng giữa Agent Management, API Gateway và khối proto, để lại.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -545,11 +547,18 @@ import "edr/lab/uplink/v1/uplink.proto";
 
 service AgentAdministrationService {
   // Chỉ API Gateway lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+  // Event Search dùng ảnh chụp này để ẩn sự kiện thuộc phạm vi bị chặn
+  // sau khôi phục (06.1 mục Q50). Lỗi UNAVAILABLE khi đọc PostgreSQL lỗi
+  // hoặc khi số khoảng vượt trần MaxUplinkHolds = 1024 (06.1 việc mở 17,
+  // đề xuất chưa chốt): lượt đọc kho dừng thay vì trả sự kiện lẽ ra phải ẩn.
   rpc GetUplinkHolds(GetUplinkHoldsRequest) returns (GetUplinkHoldsResponse);
   rpc EmergencyRevokeCertificate(EmergencyRevokeCertificateRequest) returns (EmergencyRevokeCertificateResponse);
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
+  // Trang Tình trạng thu thập lấy số khoảng mất theo loại, chỉ trên bản cài
+  // thuộc nhóm hiện tại trong phạm vi actor. Lỗi PERMISSION_DENIED khi actor
+  // thiếu quyền đọc Máy; UNAVAILABLE khi đọc PostgreSQL lỗi.
   rpc GetReceiveGapCounts(GetReceiveGapCountsRequest) returns (GetReceiveGapCountsResponse);
   rpc ListAgentGroups(ListAgentGroupsRequest) returns (ListAgentGroupsResponse);
   rpc CreateAgentGroup(CreateAgentGroupRequest) returns (CreateAgentGroupResponse);
@@ -562,13 +571,17 @@ service AgentAdministrationService {
   rpc RejectEnrollmentRequest(RejectEnrollmentRequestRequest) returns (RejectEnrollmentRequestResponse);
 }
 
+// Không có tham số: luôn lấy toàn bộ, vì Event Search lọc theo phạm vi
+// của actor sau khi áp chặn.
 message GetUplinkHoldsRequest {}
 
+// Ảnh chụp mọi khoảng chặn của các luồng đi vào kho sự kiện.
 message GetUplinkHoldsResponse {
   repeated UplinkHold holds = 1; // Toàn bộ phạm vi, không lọc theo nhóm.
   bool complete = 2; // Bắt buộc bật cả khi tập rỗng; thiếu thì dừng lượt đọc.
 }
 
+// Một khoảng số bị chặn của một luồng, theo khoá nguồn của sự kiện.
 message UplinkHold {
   string agent_id = 1; // Bản cài, kể cả khi không còn tiến độ.
   edr.lab.uplink.v1.Stream stream = 2; // Luồng của khoá nguồn.
@@ -838,12 +851,16 @@ message GetReceiveGapCountsRequest {
   AdminActor actor = 1; // API Gateway lấy danh tính và nhóm từ IAM Check.
 }
 
+// Số khoảng mất theo từng loại có ít nhất một khoảng trong phạm vi.
 message GetReceiveGapCountsResponse {
   repeated ReceiveGapCount counts = 1; // Rỗng nếu không có khoảng trong phạm vi.
 }
 
+// Tổng của một loại khoảng mất.
 message ReceiveGapCount {
-  uint32 kind = 1; // 1 Agent khai báo, 2 đổi epoch, 3 mốc server lùi.
+  // Giá trị của ReceiveGapKind: 1 Agent khai báo, 2 đổi epoch, 3 mốc server
+  // lùi. Giữ uint32 như mã hiện có; đổi sang enum là đổi hợp đồng.
+  uint32 kind = 1;
   uint64 gaps = 2; // Số khoảng loại này.
   uint64 known_records = 3; // Số bản ghi trong các khoảng biết được độ dài.
   uint64 unknown_gaps = 4; // Số khoảng chưa biết số bản ghi.

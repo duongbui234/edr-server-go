@@ -20,7 +20,7 @@
 
 **Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: mục 3 dẫn hợp đồng hai mốc của Agent Management và khoảng thiếu. Console dùng các tuyến Event Search của ticket 09. Chưa sửa theo: Tình trạng thu thập thuộc ticket 11.
 
-**Thay đổi 20/12/2026** Ticket 17 mở phép chiếu OCSF cho các loại TELEMETRY và ALERT v1. Sửa theo: mục 3, kể cả trường SCAN của ticket 18 sau khi gộp. Chưa sửa theo: trang Sự kiện của Console (ticket 10) chưa dùng danh sách loại mới.
+**Thay đổi 20/12/2026** Ticket 17 mở phép chiếu OCSF cho các loại TELEMETRY và ALERT v1. Sửa theo: mục 3. Chưa sửa theo: SCAN (ticket 18).
 
 **Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) gộp ticket 17. Sửa theo: trang Sự kiện của Console dùng danh sách loại của ticket 17 cho cột Loại và bộ lọc, giải quyết phần “Chưa sửa theo” ở dòng ticket 17 phía trên.
 
@@ -32,7 +32,7 @@
 
 **Thay đổi 20/12/2026** Ticket 20 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) ghi kết quả cuối Phase 2 vào việc mở 9 và 10, không đổi thiết kế. Sửa theo: mục 6. Chưa sửa theo: dòng **Trạng thái** sau khi Techlead duyệt phần Phase 2 (spec, Further Notes).
 
-**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo quyết định của người dùng cùng ngày (spec, Further Notes) và code review toàn nhánh. (1) Dòng **Trạng thái**: phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); giải quyết phần “Chưa sửa theo” của dòng ticket 20. (2) **Đã chốt** (người dùng, 20/12/2026): `CollectionStage` thêm `stale_installations` (số 11), số bản cài có `Status` quá 90 giây đã ra khỏi tổng của chặng Agent, có cả khi chặng là `no_data`; `GET /collection/status` trả trường này dạng chuỗi thập phân. (3) OpenAPI nháp thêm `GET /collection/status` và lược đồ `CollectionStatus`; giải quyết phần “Chưa sửa theo: OpenAPI nháp của Phase 1” của dòng ticket 16. (4) Event Search chờ tối đa 5 giây khi hai chỗ đọc số liệu đang bận, thay vì trả ngay thiếu số liệu; **đề xuất của người viết, chưa chốt** ([LLD 9.1 mục 5.2](09-01-xu-ly-su-kien.md)). (5) Console bỏ tự làm mới 30 giây của lần ghi kho cuối trên chi tiết Máy (phát hiện (b)1 của review trục Spec); **đề xuất của người viết, chưa chốt**. (6) `Check` của tuyến GET và `GetSession` lấy khoá chia sẻ (`FOR SHARE`) trên hàng phiên thay vì khoá ghi; tuyến ghi giữ khoá ghi. Phiên hết hạn được kết thúc ở giao dịch riêng, sau khi đã nhả khoá đọc, và chỉ khi hàng còn quá hạn ở giờ ghi. Nguyên nhân: ca “Ba vai trò” trượt ở `make check` lượt 1 của ticket 14 vì các GET song song của một trang xếp hàng sau khoá ghi hàng phiên; mỗi commit chờ đĩa nên khi máy nghẽn I/O, `Check` vượt hạn 5 giây của API Gateway. **Đề xuất của người viết, chưa chốt**. Sửa theo: trạng thái, mục 3 (khối Protobuf, đoạn chi tiết Máy), OpenAPI nháp, mục 2.3 (khoá của `Check`). Chưa sửa theo: tên trường và kiểu `status` dạng chuỗi của `CollectionStage` (việc mở 9).
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo quyết định của người dùng cùng ngày (spec, Further Notes) và code review toàn nhánh. (1) Dòng **Trạng thái**: phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); giải quyết phần “Chưa sửa theo” của dòng ticket 20. (2) **Đã chốt** (người dùng, 20/12/2026): `CollectionStage` thêm `stale_installations` (số 11), số bản cài có `Status` quá 90 giây đã ra khỏi tổng của chặng Agent, có cả khi chặng là `no_data`; `GET /collection/status` trả trường này dạng chuỗi thập phân. (3) OpenAPI nháp thêm `GET /collection/status` và lược đồ `CollectionStatus`; giải quyết phần “Chưa sửa theo: OpenAPI nháp của Phase 1” của dòng ticket 16. (4) Event Search chờ tối đa 5 giây khi hai chỗ đọc số liệu đang bận, thay vì trả ngay thiếu số liệu; **đề xuất của người viết, chưa chốt** ([LLD 9.1 mục 5.2](09-01-xu-ly-su-kien.md)). (5) Console bỏ tự làm mới 30 giây của lần ghi kho cuối trên chi tiết Máy (phát hiện (b)1 của review trục Spec); **đề xuất của người viết, chưa chốt**. (6) `Check` của tuyến GET và `GetSession` lấy khoá chia sẻ (`FOR SHARE`) trên hàng phiên thay vì khoá ghi; tuyến ghi giữ khoá ghi. Phiên hết hạn được kết thúc ở giao dịch riêng, sau khi đã nhả khoá đọc, và chỉ khi hàng còn quá hạn ở giờ ghi. Nguyên nhân: ca “Ba vai trò” trượt ở `make check` lượt 1 của ticket 14 vì các GET song song của một trang xếp hàng sau khoá ghi hàng phiên; mỗi commit chờ đĩa nên khi máy nghẽn I/O, `Check` vượt hạn 5 giây của API Gateway. **Đề xuất của người viết, chưa chốt**. (7) Đóng các phần “Chưa sửa theo” mà dòng sau đã làm nhưng chưa nói rõ (review tài liệu, trục E C5). Dòng ticket 11 giải quyết phần Tình trạng thu thập của dòng ticket 09 và dòng ticket 10 đầu tiên. Phần “TLS ClickHouse (ticket 12)” của dòng ticket 09 do ticket 12 làm ở [06.4](04-luoc-do-su-kien.md) mục 1 và 4: Event Search đọc ClickHouse qua TLS bằng tài khoản riêng; tài liệu này không có dòng ticket 12 vì không đổi gì. Phần “công cụ phục hồi (ticket 13)” do ticket 13 làm ở [06.1](01-giao-tiep-agent-server.md) mục Q50; tài liệu này cũng không đổi. (8) Khôi phục chữ của dòng ticket 17 mà commit gộp ticket 18 đã sửa thẳng (trục E C3). Commit đó thêm “kể cả trường SCAN của ticket 18 sau khi gộp” vào phần Sửa theo, giải quyết phần “SCAN (ticket 18)”. Nó cũng thay phần đó bằng “trang Sự kiện của Console (ticket 10) chưa dùng danh sách loại mới”; dòng ticket 10 thứ hai giải quyết phần này theo chữ đã đổi. (9) Dòng ticket 10 thứ hai (gộp ticket 17 và 18) thiếu “Chưa sửa theo”; không có chỗ còn lệch (trục E C4). Sửa theo: trạng thái, mục 3 (khối Protobuf, đoạn chi tiết Máy), OpenAPI nháp, mục 2.3 (khoá của `Check`). Chưa sửa theo: tên trường và kiểu `status` dạng chuỗi của `CollectionStage` (việc mở 9).
 
 ## 1. Từ Web Console đến nơi kiểm quyền
 
@@ -185,10 +185,24 @@ import "edr/internal/agentmanagement/v1/agent_administration.proto";
 
 // Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
 service EventSearchService {
+  // Tra danh sách, chi tiết theo ID hoặc lần ghi kho cuối của một bản cài
+  // (luồng đọc 9.9), sau khi áp ảnh chụp phạm vi chặn và ghi kiểm toán.
+  // Trả dữ liệu chỉ sau khi bằng chứng kiểm toán đã commit. Lỗi:
+  // PERMISSION_DENIED khi vai trò không được tra hoặc actor thiếu phạm vi;
+  // INVALID_ARGUMENT khi bộ lọc, khoảng giờ hay cursor sai;
+  // RESOURCE_EXHAUSTED khi người dùng đã có hai lượt hoặc lab đã có tám lượt;
+  // UNAVAILABLE khi ảnh chụp chặn không đủ (complete=false, khoảng hỏng),
+  // kho không đọc được hoặc không ghi được kiểm toán; DEADLINE_EXCEEDED
+  // sau 30 giây; NOT_FOUND khi ID thiếu, bị chặn, hết hạn hay ngoài nhóm.
   rpc ReadEvents(ReadEventsRequest) returns (ReadEventsResponse);
+  // Đọc Tình trạng thu thập (LLD 9.1 mục 5.2) từ Prometheus. Thiếu số liệu
+  // thì trả chặng no_data thay vì lỗi, để đường đọc sự kiện vẫn độc lập.
+  // Lỗi PERMISSION_DENIED khi vai trò không được xem hoặc actor vừa có toàn
+  // bộ nhóm vừa liệt kê nhóm.
   rpc ReadCollection(ReadCollectionRequest) returns (ReadCollectionResponse);
 }
 
+// Một lượt đọc: danh tính đã kiểm, ảnh chụp chặn và đúng một loại truy vấn.
 message ReadEventsRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi do IAM xác nhận.
   edr.internal.agentmanagement.v1.GetUplinkHoldsResponse holds = 2; // Ảnh chụp riêng cho lượt đọc này.
@@ -199,6 +213,7 @@ message ReadEventsRequest {
   }
 }
 
+// Bộ lọc của danh sách sự kiện.
 message EventFilters {
   string agent_id = 1; // Bỏ trống để tra mọi bản cài trong phạm vi.
   uint32 class_uid = 2; // 0 nghĩa là mọi loại.
@@ -209,12 +224,14 @@ message EventFilters {
   string cursor = 7; // Mốc phân trang mờ, không cấp phạm vi nhóm.
 }
 
+// Kết quả đã loại trùng theo ID và đã bỏ sự kiện hết hạn.
 message ReadEventsResponse {
   repeated EventItem items = 1; // Tối đa một dòng cho chi tiết; rỗng cho lần ghi kho cuối.
   string next_cursor = 2; // Trống khi hết trang.
   google.protobuf.Timestamp last_ingest_at = 3; // Vắng mặt khi bản cài không có sự kiện đọc được.
 }
 
+// Một sự kiện logic, lấy bản ghi kho sớm nhất của ID đó.
 message EventItem {
   string event_id = 1; // Định danh logic từ kho.
   string agent_id = 2; // Bản cài đã gửi sự kiện.
@@ -233,6 +250,7 @@ message ReadCollectionRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi giới hạn nhóm chỉ nhận chặng Agent của nhóm mình.
 }
 
+// Bốn chặng của Tình trạng thu thập; chặng ngoài phạm vi thì vắng.
 message ReadCollectionResponse {
   CollectionStage normalize = 1; // Đơn vị tồn đọng là lô trên bus.
   CollectionStage storage = 2; // Đơn vị tồn đọng là sự kiện chuẩn hoá trên bus.
@@ -240,6 +258,7 @@ message ReadCollectionResponse {
   CollectionStage agent = 4; // Bản ghi chờ gửi tại Agent theo Status, trong phạm vi nhóm của actor.
 }
 
+// Trạng thái và số đo của một chặng.
 message CollectionStage {
   string status = 1; // no_data, degraded, slow hoặc normal theo thứ tự 9.1 mục 5.2.
   optional uint64 pending = 2; // Vắng khi thiếu số đo, 0 khi hàng đo được đang trống.
@@ -254,12 +273,12 @@ message CollectionStage {
   optional uint64 stale_installations = 11; // Bản cài có Status quá 90 giây, ra khỏi tổng; chỉ chặng Agent.
 }
 
+// Số bản ghi DLQ theo topic nguồn và mã lỗi.
 message CollectionError {
   string source_topic = 1; // Topic nguồn trong danh sách đã biết.
   string error_code = 2; // Mã đã giới hạn trong hợp đồng chuẩn hoá/ghi kho.
   uint64 count = 3; // Bộ đếm do Vector xuất, có thể đặt lại khi tiến trình khởi động.
 }
-
 
 // Chỉ có mã lỗi hữu hạn của patch Vector; toạ độ phục hồi giữ ở log vận hành.
 message CollectionDeliveryFailure {
