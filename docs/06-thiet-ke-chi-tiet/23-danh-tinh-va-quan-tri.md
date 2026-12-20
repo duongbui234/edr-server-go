@@ -222,13 +222,14 @@ message EventItem {
 
 // Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.
 message ReadCollectionRequest {
-  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Chỉ phạm vi toàn bộ nhóm được đọc số tổng.
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi giới hạn nhóm chỉ nhận chặng Agent của nhóm mình.
 }
 
 message ReadCollectionResponse {
   CollectionStage normalize = 1; // Đơn vị tồn đọng là lô trên bus.
   CollectionStage storage = 2; // Đơn vị tồn đọng là sự kiện chuẩn hoá trên bus.
   CollectionStage dlq = 3; // Số đếm theo nguồn và mã lỗi, không có dữ liệu gốc.
+  CollectionStage agent = 4; // Bản ghi chờ gửi tại Agent theo Status, trong phạm vi nhóm của actor.
 }
 
 message CollectionStage {
@@ -241,6 +242,7 @@ message CollectionStage {
   google.protobuf.Timestamp sampled_at = 7; // Mẫu cũ nhất trong các nguồn cần thiết.
   repeated CollectionError errors = 8; // Số đếm theo mã, chỉ chặng DLQ.
   repeated CollectionDeliveryFailure delivery_failures = 9; // Vắng nếu bản Vector chưa xuất bộ đếm ticket 21.
+  optional uint64 pending_payload_bytes = 10; // Byte payload chờ gửi, chỉ chặng Agent.
 }
 
 message CollectionError {

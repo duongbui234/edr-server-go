@@ -408,7 +408,7 @@ func (x *EventItem) GetOcsfJson() []byte {
 // Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.
 type ReadCollectionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"` // Chỉ phạm vi toàn bộ nhóm được đọc số tổng.
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"` // Phạm vi giới hạn nhóm chỉ nhận chặng Agent của nhóm mình.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -455,6 +455,7 @@ type ReadCollectionResponse struct {
 	Normalize     *CollectionStage       `protobuf:"bytes,1,opt,name=normalize,proto3" json:"normalize,omitempty"` // Đơn vị tồn đọng là lô trên bus.
 	Storage       *CollectionStage       `protobuf:"bytes,2,opt,name=storage,proto3" json:"storage,omitempty"`     // Đơn vị tồn đọng là sự kiện chuẩn hoá trên bus.
 	Dlq           *CollectionStage       `protobuf:"bytes,3,opt,name=dlq,proto3" json:"dlq,omitempty"`             // Số đếm theo nguồn và mã lỗi, không có dữ liệu gốc.
+	Agent         *CollectionStage       `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`         // Bản ghi chờ gửi tại Agent theo Status, trong phạm vi nhóm của actor.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -510,6 +511,13 @@ func (x *ReadCollectionResponse) GetDlq() *CollectionStage {
 	return nil
 }
 
+func (x *ReadCollectionResponse) GetAgent() *CollectionStage {
+	if x != nil {
+		return x.Agent
+	}
+	return nil
+}
+
 type CollectionStage struct {
 	state               protoimpl.MessageState       `protogen:"open.v1"`
 	Status              string                       `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`                                                                // no_data, degraded, slow hoặc normal theo thứ tự 9.1 mục 5.2.
@@ -521,6 +529,7 @@ type CollectionStage struct {
 	SampledAt           *timestamppb.Timestamp       `protobuf:"bytes,7,opt,name=sampled_at,json=sampledAt,proto3" json:"sampled_at,omitempty"`                                         // Mẫu cũ nhất trong các nguồn cần thiết.
 	Errors              []*CollectionError           `protobuf:"bytes,8,rep,name=errors,proto3" json:"errors,omitempty"`                                                                // Số đếm theo mã, chỉ chặng DLQ.
 	DeliveryFailures    []*CollectionDeliveryFailure `protobuf:"bytes,9,rep,name=delivery_failures,json=deliveryFailures,proto3" json:"delivery_failures,omitempty"`                    // Vắng nếu bản Vector chưa xuất bộ đếm ticket 21.
+	PendingPayloadBytes *uint64                      `protobuf:"varint,10,opt,name=pending_payload_bytes,json=pendingPayloadBytes,proto3,oneof" json:"pending_payload_bytes,omitempty"` // Byte payload chờ gửi, chỉ chặng Agent.
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -616,6 +625,13 @@ func (x *CollectionStage) GetDeliveryFailures() []*CollectionDeliveryFailure {
 		return x.DeliveryFailures
 	}
 	return nil
+}
+
+func (x *CollectionStage) GetPendingPayloadBytes() uint64 {
+	if x != nil && x.PendingPayloadBytes != nil {
+		return *x.PendingPayloadBytes
+	}
+	return 0
 }
 
 type CollectionError struct {
@@ -772,11 +788,12 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\tocsf_json\x18\n" +
 	" \x01(\fR\bocsfJson\"Z\n" +
 	"\x15ReadCollectionRequest\x12A\n" +
-	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\"\xec\x01\n" +
+	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\"\xb0\x02\n" +
 	"\x16ReadCollectionResponse\x12J\n" +
 	"\tnormalize\x18\x01 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\tnormalize\x12F\n" +
 	"\astorage\x18\x02 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\astorage\x12>\n" +
-	"\x03dlq\x18\x03 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\x03dlq\"\xe5\x04\n" +
+	"\x03dlq\x18\x03 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\x03dlq\x12B\n" +
+	"\x05agent\x18\x04 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\x05agent\"\xb8\x05\n" +
 	"\x0fCollectionStage\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1d\n" +
 	"\apending\x18\x02 \x01(\x04H\x00R\apending\x88\x01\x01\x12'\n" +
@@ -787,13 +804,16 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\n" +
 	"sampled_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tsampledAt\x12D\n" +
 	"\x06errors\x18\b \x03(\v2,.edr.internal.eventsearch.v1.CollectionErrorR\x06errors\x12c\n" +
-	"\x11delivery_failures\x18\t \x03(\v26.edr.internal.eventsearch.v1.CollectionDeliveryFailureR\x10deliveryFailuresB\n" +
+	"\x11delivery_failures\x18\t \x03(\v26.edr.internal.eventsearch.v1.CollectionDeliveryFailureR\x10deliveryFailures\x127\n" +
+	"\x15pending_payload_bytes\x18\n" +
+	" \x01(\x04H\x05R\x13pendingPayloadBytes\x88\x01\x01B\n" +
 	"\n" +
 	"\b_pendingB\x10\n" +
 	"\x0e_oldest_age_msB\x17\n" +
 	"\x15_destination_error_msB\x16\n" +
 	"\x14_received_per_secondB\x18\n" +
-	"\x16_normalized_per_second\"i\n" +
+	"\x16_normalized_per_secondB\x18\n" +
+	"\x16_pending_payload_bytes\"i\n" +
 	"\x0fCollectionError\x12!\n" +
 	"\fsource_topic\x18\x01 \x01(\tR\vsourceTopic\x12\x1d\n" +
 	"\n" +
@@ -851,18 +871,19 @@ var file_edr_internal_eventsearch_v1_event_search_proto_depIdxs = []int32{
 	6,  // 11: edr.internal.eventsearch.v1.ReadCollectionResponse.normalize:type_name -> edr.internal.eventsearch.v1.CollectionStage
 	6,  // 12: edr.internal.eventsearch.v1.ReadCollectionResponse.storage:type_name -> edr.internal.eventsearch.v1.CollectionStage
 	6,  // 13: edr.internal.eventsearch.v1.ReadCollectionResponse.dlq:type_name -> edr.internal.eventsearch.v1.CollectionStage
-	11, // 14: edr.internal.eventsearch.v1.CollectionStage.sampled_at:type_name -> google.protobuf.Timestamp
-	7,  // 15: edr.internal.eventsearch.v1.CollectionStage.errors:type_name -> edr.internal.eventsearch.v1.CollectionError
-	8,  // 16: edr.internal.eventsearch.v1.CollectionStage.delivery_failures:type_name -> edr.internal.eventsearch.v1.CollectionDeliveryFailure
-	0,  // 17: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:input_type -> edr.internal.eventsearch.v1.ReadEventsRequest
-	4,  // 18: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:input_type -> edr.internal.eventsearch.v1.ReadCollectionRequest
-	2,  // 19: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:output_type -> edr.internal.eventsearch.v1.ReadEventsResponse
-	5,  // 20: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:output_type -> edr.internal.eventsearch.v1.ReadCollectionResponse
-	19, // [19:21] is the sub-list for method output_type
-	17, // [17:19] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	6,  // 14: edr.internal.eventsearch.v1.ReadCollectionResponse.agent:type_name -> edr.internal.eventsearch.v1.CollectionStage
+	11, // 15: edr.internal.eventsearch.v1.CollectionStage.sampled_at:type_name -> google.protobuf.Timestamp
+	7,  // 16: edr.internal.eventsearch.v1.CollectionStage.errors:type_name -> edr.internal.eventsearch.v1.CollectionError
+	8,  // 17: edr.internal.eventsearch.v1.CollectionStage.delivery_failures:type_name -> edr.internal.eventsearch.v1.CollectionDeliveryFailure
+	0,  // 18: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:input_type -> edr.internal.eventsearch.v1.ReadEventsRequest
+	4,  // 19: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:input_type -> edr.internal.eventsearch.v1.ReadCollectionRequest
+	2,  // 20: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:output_type -> edr.internal.eventsearch.v1.ReadEventsResponse
+	5,  // 21: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:output_type -> edr.internal.eventsearch.v1.ReadCollectionResponse
+	20, // [20:22] is the sub-list for method output_type
+	18, // [18:20] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_eventsearch_v1_event_search_proto_init() }

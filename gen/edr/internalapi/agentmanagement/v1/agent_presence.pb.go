@@ -9,6 +9,7 @@
 package v1
 
 import (
+	v1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -240,11 +241,107 @@ func (x *AgentPresence) GetObservations() []*AgentPresenceObservation {
 	return nil
 }
 
+// Status thông tin Máy Gateway phát lên agent.status sau khi giữ chỗ, trước
+// khi xác nhận (Q19; việc mở 14, đề xuất chưa chốt). Header edr-type=status,
+// edr-version=1; key là agent_id. Không bọc RawUplinkBatch, không đặt phiên
+// online và không dời mốc phiên.
+type AgentStatus struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	GatewayInstanceId string                 `protobuf:"bytes,1,opt,name=gateway_instance_id,json=gatewayInstanceId,proto3" json:"gateway_instance_id,omitempty"` // Gateway đã giữ chỗ và ghi bus.
+	Session           *SessionRef            `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`                                                // Agent từ chứng chỉ và phiên đã giữ chỗ.
+	InstallId         string                 `protobuf:"bytes,3,opt,name=install_id,json=installId,proto3" json:"install_id,omitempty"`                           // Bản cài trong Hello của phiên.
+	QueueEpoch        []byte                 `protobuf:"bytes,4,opt,name=queue_epoch,json=queueEpoch,proto3" json:"queue_epoch,omitempty"`                        // Hàng đợi của Hello, đúng 16 byte.
+	RecordSeq         int64                  `protobuf:"varint,5,opt,name=record_seq,json=recordSeq,proto3" json:"record_seq,omitempty"`                          // Số gốc trên luồng STATUS; bỏ số đã áp hoặc cũ hơn.
+	ReceivedAtUnixMs  int64                  `protobuf:"varint,6,opt,name=received_at_unix_ms,json=receivedAtUnixMs,proto3" json:"received_at_unix_ms,omitempty"` // Giờ Agent Management giữ chỗ lần đầu, theo đồng hồ của nó.
+	Status            *v1.StatusV1           `protobuf:"bytes,7,opt,name=status,proto3" json:"status,omitempty"`                                                  // Nội dung Agent gửi.
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *AgentStatus) Reset() {
+	*x = AgentStatus{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_presence_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentStatus) ProtoMessage() {}
+
+func (x *AgentStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_presence_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentStatus.ProtoReflect.Descriptor instead.
+func (*AgentStatus) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_presence_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *AgentStatus) GetGatewayInstanceId() string {
+	if x != nil {
+		return x.GatewayInstanceId
+	}
+	return ""
+}
+
+func (x *AgentStatus) GetSession() *SessionRef {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *AgentStatus) GetInstallId() string {
+	if x != nil {
+		return x.InstallId
+	}
+	return ""
+}
+
+func (x *AgentStatus) GetQueueEpoch() []byte {
+	if x != nil {
+		return x.QueueEpoch
+	}
+	return nil
+}
+
+func (x *AgentStatus) GetRecordSeq() int64 {
+	if x != nil {
+		return x.RecordSeq
+	}
+	return 0
+}
+
+func (x *AgentStatus) GetReceivedAtUnixMs() int64 {
+	if x != nil {
+		return x.ReceivedAtUnixMs
+	}
+	return 0
+}
+
+func (x *AgentStatus) GetStatus() *v1.StatusV1 {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
 var File_edr_internal_agentmanagement_v1_agent_presence_proto protoreflect.FileDescriptor
 
 const file_edr_internal_agentmanagement_v1_agent_presence_proto_rawDesc = "" +
 	"\n" +
-	"4edr/internal/agentmanagement/v1/agent_presence.proto\x12\x1fedr.internal.agentmanagement.v1\"F\n" +
+	"4edr/internal/agentmanagement/v1/agent_presence.proto\x12\x1fedr.internal.agentmanagement.v1\x1a\x1eedr/lab/uplink/v1/uplink.proto\"F\n" +
 	"\n" +
 	"SessionRef\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
@@ -256,7 +353,18 @@ const file_edr_internal_agentmanagement_v1_agent_presence_proto_rawDesc = "" +
 	"\rAgentPresence\x12.\n" +
 	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12F\n" +
 	"\x04kind\x18\x02 \x01(\x0e22.edr.internal.agentmanagement.v1.AgentPresenceKindR\x04kind\x12]\n" +
-	"\fobservations\x18\x03 \x03(\v29.edr.internal.agentmanagement.v1.AgentPresenceObservationR\fobservations*\xa7\x01\n" +
+	"\fobservations\x18\x03 \x03(\v29.edr.internal.agentmanagement.v1.AgentPresenceObservationR\fobservations\"\xc7\x02\n" +
+	"\vAgentStatus\x12.\n" +
+	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12E\n" +
+	"\asession\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\x12\x1d\n" +
+	"\n" +
+	"install_id\x18\x03 \x01(\tR\tinstallId\x12\x1f\n" +
+	"\vqueue_epoch\x18\x04 \x01(\fR\n" +
+	"queueEpoch\x12\x1d\n" +
+	"\n" +
+	"record_seq\x18\x05 \x01(\x03R\trecordSeq\x12-\n" +
+	"\x13received_at_unix_ms\x18\x06 \x01(\x03R\x10receivedAtUnixMs\x123\n" +
+	"\x06status\x18\a \x01(\v2\x1b.edr.lab.uplink.v1.StatusV1R\x06status*\xa7\x01\n" +
 	"\x11AgentPresenceKind\x12#\n" +
 	"\x1fAGENT_PRESENCE_KIND_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dAGENT_PRESENCE_KIND_CONNECTED\x10\x01\x12$\n" +
@@ -277,22 +385,26 @@ func file_edr_internal_agentmanagement_v1_agent_presence_proto_rawDescGZIP() []b
 }
 
 var file_edr_internal_agentmanagement_v1_agent_presence_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_edr_internal_agentmanagement_v1_agent_presence_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_edr_internal_agentmanagement_v1_agent_presence_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_edr_internal_agentmanagement_v1_agent_presence_proto_goTypes = []any{
 	(AgentPresenceKind)(0),           // 0: edr.internal.agentmanagement.v1.AgentPresenceKind
 	(*SessionRef)(nil),               // 1: edr.internal.agentmanagement.v1.SessionRef
 	(*AgentPresenceObservation)(nil), // 2: edr.internal.agentmanagement.v1.AgentPresenceObservation
 	(*AgentPresence)(nil),            // 3: edr.internal.agentmanagement.v1.AgentPresence
+	(*AgentStatus)(nil),              // 4: edr.internal.agentmanagement.v1.AgentStatus
+	(*v1.StatusV1)(nil),              // 5: edr.lab.uplink.v1.StatusV1
 }
 var file_edr_internal_agentmanagement_v1_agent_presence_proto_depIdxs = []int32{
 	1, // 0: edr.internal.agentmanagement.v1.AgentPresenceObservation.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
 	0, // 1: edr.internal.agentmanagement.v1.AgentPresence.kind:type_name -> edr.internal.agentmanagement.v1.AgentPresenceKind
 	2, // 2: edr.internal.agentmanagement.v1.AgentPresence.observations:type_name -> edr.internal.agentmanagement.v1.AgentPresenceObservation
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	1, // 3: edr.internal.agentmanagement.v1.AgentStatus.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	5, // 4: edr.internal.agentmanagement.v1.AgentStatus.status:type_name -> edr.lab.uplink.v1.StatusV1
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_agentmanagement_v1_agent_presence_proto_init() }
@@ -306,7 +418,7 @@ func file_edr_internal_agentmanagement_v1_agent_presence_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_agentmanagement_v1_agent_presence_proto_rawDesc), len(file_edr_internal_agentmanagement_v1_agent_presence_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

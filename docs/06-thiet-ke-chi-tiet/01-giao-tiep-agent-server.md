@@ -570,6 +570,56 @@ message AuthenticationV1 {
   // Kiểu đăng nhập Windows (ví dụ "2" tại máy, "3" qua mạng, "10" RDP).
   string logon_type = 7;
 }
+
+// Payload của STREAM_STATUS, payload_version = 1 (06.1 việc mở 14, đề xuất
+// chưa chốt). Gateway phát từng phần tử lên agent.status, không qua OCSF.
+message StatusBatchV1 {
+  // Trường 1 giữ byte từng phần tử như các kiểu lô khác.
+  repeated StatusV1 events = 1;
+}
+
+// Thông tin Máy và hàng đợi gửi tại lúc Agent lập Status.
+message StatusV1 {
+  // Tên Máy hiện tại. Vắng hẳn: không đổi tên đã lưu; chuỗi rỗng hoặc toàn
+  // khoảng trắng: lưu rỗng, hiển thị "Chưa biết". optional để phân biệt hai
+  // trường hợp.
+  optional string hostname = 1;
+  // Hàng đợi gửi lúc lập Status; vắng khi Agent chưa đo được.
+  StatusQueueV1 queue = 2;
+}
+
+// Ba trường hàng đợi của chặng Agent (LLD 9.1 mục 5.2, việc mở 6) cùng bộ
+// đếm bản ghi bị từ chối trước khi cấp số. Chờ đội Agent xác nhận.
+message StatusQueueV1 {
+  // Số bản ghi chưa nhận Ack, cộng mọi luồng, không tính chính Status này.
+  uint64 pending_records = 1;
+  // Byte các bản ghi đó chiếm trong payload lô (tag, độ dài, nội dung).
+  uint64 pending_payload_bytes = 2;
+  // Tuổi bản ghi chờ lâu nhất theo đồng hồ đơn điệu của Agent; 0 khi trống.
+  uint64 oldest_pending_age_ms = 3;
+  // Bộ đếm tích luỹ từ lúc cài, chỉ tăng, theo luồng và lý do.
+  repeated StatusRejectedV1 rejected = 4;
+}
+
+// Lý do Agent từ chối bản ghi trước khi cấp số.
+enum StatusRejectReason {
+  // Giá trị mặc định của proto3, không hợp lệ khi gửi.
+  STATUS_REJECT_REASON_UNSPECIFIED = 0;
+  // Hàng đợi đầy và không còn telemetry để bỏ.
+  STATUS_REJECT_REASON_QUEUE_FULL = 1;
+  // Riêng bản ghi đã vượt giới hạn 256 KiB của một lô.
+  STATUS_REJECT_REASON_RECORD_TOO_LARGE = 2;
+}
+
+// Một bộ đếm bản ghi bị từ chối.
+message StatusRejectedV1 {
+  // Luồng của bản ghi bị từ chối.
+  Stream stream = 1;
+  // Vì sao từ chối.
+  StatusRejectReason reason = 2;
+  // Tổng số bản ghi đã từ chối.
+  uint64 records = 3;
+}
 ```
 
 `stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab nhận `TelemetryBatchV1` (Authentication và các tag TELEMETRY của ticket 17) và `AlertBatchV1` (ALERT) và `ScanBatchV1` (SCAN theo 06.4). Ba kiểu cùng số phiên bản 1 và dùng descriptor riêng. Gateway kiểm cặp luồng/phiên bản, cấu trúc và số phần tử; Event normalize kiểm dữ liệu từng phần tử theo [06.4 mục 3](04-luoc-do-su-kien.md). Các loại khác chỉ bật khi có schema, descriptor và fixture tương ứng.
@@ -598,6 +648,8 @@ syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
 
+import "edr/lab/uplink/v1/uplink.proto";
+
 // Khoá của stream đã được Agent Management chấp nhận.
 message SessionRef {
   string agent_id = 1; // Agent ID từ chứng chỉ mTLS đã xác minh.
@@ -620,6 +672,20 @@ message AgentPresence {
   string gateway_instance_id = 1; // Tiến trình sở hữu stream, cũng là khoá Kafka.
   AgentPresenceKind kind = 2;
   repeated AgentPresenceObservation observations = 3; // Một mục cho nối/ngắt.
+}
+
+// Status thông tin Máy Gateway phát lên agent.status sau khi giữ chỗ, trước
+// khi xác nhận (Q19; việc mở 14, đề xuất chưa chốt). Header edr-type=status,
+// edr-version=1; key là agent_id. Không bọc RawUplinkBatch, không đặt phiên
+// online và không dời mốc phiên.
+message AgentStatus {
+  string gateway_instance_id = 1; // Gateway đã giữ chỗ và ghi bus.
+  SessionRef session = 2; // Agent từ chứng chỉ và phiên đã giữ chỗ.
+  string install_id = 3; // Bản cài trong Hello của phiên.
+  bytes queue_epoch = 4; // Hàng đợi của Hello, đúng 16 byte.
+  int64 record_seq = 5; // Số gốc trên luồng STATUS; bỏ số đã áp hoặc cũ hơn.
+  int64 received_at_unix_ms = 6; // Giờ Agent Management giữ chỗ lần đầu, theo đồng hồ của nó.
+  edr.lab.uplink.v1.StatusV1 status = 7; // Nội dung Agent gửi.
 }
 ```
 
