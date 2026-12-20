@@ -9,6 +9,8 @@ import (
 	"io"
 	"sort"
 
+	"github.com/google/uuid"
+
 	"github.com/duongbui234/edr-server-go/internal/contract/receivecursorcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
@@ -121,27 +123,16 @@ func importAgentEpoch(ctx context.Context, tx *sql.Tx, agent string, epoch []byt
 	if err != nil {
 		return fmt.Errorf("khoá Agent %s: %w", agent, err)
 	}
-	rows, err := tx.QueryContext(ctx, `
-		SELECT queue_epoch, state FROM agent_queue_epoch
-		WHERE agent_id = $1 ORDER BY queue_epoch FOR UPDATE`, agent)
+	id, err := uuid.Parse(agent)
 	if err != nil {
-		return fmt.Errorf("khoá epoch của Agent %s: %w", agent, err)
+		return fmt.Errorf("%w: agent_id %q sai dạng", errImportConflict, agent)
 	}
-	var known int
-	current := false
-	for rows.Next() {
-		var stored []byte
-		var state int16
-		if err := rows.Scan(&stored, &state); err != nil {
-			_ = rows.Close()
-			return fmt.Errorf("đọc epoch của Agent %s: %w", agent, err)
-		}
-		known++
-		current = current || bytes.Equal(stored, epoch) && state == epochCurrent
+	states, err := lockEpochStates(ctx, tx, id)
+	if err != nil {
+		return fmt.Errorf("Agent %s: %w", agent, err)
 	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("đọc epoch của Agent %s: %w", agent, err)
-	}
+	known := len(states)                                 // Số hàng đợi Agent đã có.
+	current := states[queueEpoch(epoch)] == epochCurrent // Epoch của tài liệu đã là hiện hành.
 	switch {
 	case current:
 		// Lần chạy trước, hoặc Gateway mới đã mở phiên cùng hàng đợi.

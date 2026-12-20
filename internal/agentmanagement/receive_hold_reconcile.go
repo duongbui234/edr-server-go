@@ -16,6 +16,7 @@ import (
 
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
@@ -37,17 +38,17 @@ const reconcileMaxSpan = 1 << 20
 
 // seqKey là một số gốc của một Agent: epoch, luồng và số.
 type seqKey struct {
-	agent  uuid.UUID
-	epoch  queueEpoch
-	stream uplink.Stream
-	seq    int64
+	agent  uuid.UUID     // Agent gửi số này.
+	epoch  queueEpoch    // Hàng đợi của số.
+	stream uplink.Stream // Luồng của số.
+	seq    int64         // Số thứ tự trong luồng.
 }
 
 // holdKey là (Agent, epoch, luồng) của một khoảng chặn theo epoch.
 type holdKey struct {
-	agent  uuid.UUID
-	epoch  queueEpoch
-	stream uplink.Stream
+	agent  uuid.UUID     // Agent bị chặn.
+	epoch  queueEpoch    // Hàng đợi bị chặn.
+	stream uplink.Stream // Luồng bị chặn.
 }
 
 // seqCopy là một bản của một số gốc thấy ở một kho hoặc ở chỗ giữ trong bản
@@ -142,7 +143,7 @@ func ReconcileReceiveHolds(ctx context.Context, db *sql.DB, opts RecoveryOptions
 			result.Failed++
 			result.Kept += len(holds[agent])
 			failures = append(failures, fmt.Errorf("đối soát Agent %s: %w", agent, err))
-			log.ErrorContext(ctx, "đối soát lỗi, giữ chặn", "agent_id", agent, "error", err)
+			log.ErrorContext(ctx, "đối soát lỗi, giữ chặn", "agent_id", agent, "err", err)
 			continue
 		}
 		result.Released += outcome.released
@@ -209,7 +210,13 @@ FORMAT JSONEachRow`
 // epoch (06.1 Q50 bước 4). Khoảng NULL và khoảng dài quá reconcileMaxSpan
 // không cần bằng chứng vì không được thu hẹp.
 //
-// Trả bằng chứng; lỗi khi một kho không đọc được.
+// Tham số:
+//   - ctx:   huỷ thì dừng đọc kho.
+//   - opts:  cấu hình kho (Redpanda, ClickHouse) và log.
+//   - holds: khoảng chặn đọc không khoá, theo Agent (readAllHolds).
+//
+// Trả bằng chứng: bản của từng số, Agent có bản hỏng, luồng có topic nguồn
+// đầy đủ; lỗi khi Redpanda hay ClickHouse không đọc được (chưa đổi gì).
 func collectEvidence(ctx context.Context, opts RecoveryOptions, holds map[uuid.UUID][]holdRange) (*reconcileEvidence, error) {
 	evidence := &reconcileEvidence{
 		copies: map[seqKey][]seqCopy{}, broken: map[uuid.UUID]bool{},
@@ -250,7 +257,10 @@ func collectEvidence(ctx context.Context, opts RecoveryOptions, holds map[uuid.U
 	if err != nil {
 		return nil, fmt.Errorf("không đọc được Redpanda: %w", err)
 	}
-	for stream, topic := range sourceTopic {
+	for _, stream := range eventStreams {
+		// Topic nguồn của luồng: mọi bản ghi Gateway từng ghi của luồng đều
+		// qua topic này trước khi tới DLQ hay ClickHouse.
+		topic, _ := rawcontract.TopicFor(stream)
 		evidence.complete[stream] = complete[topic]
 	}
 	for key, ranges := range evidence.ranges {
@@ -296,10 +306,10 @@ type reconcileDetails struct {
 
 // newPending là một hàng chỗ giữ dựng lại.
 type newPending struct {
-	stream uplink.Stream
-	epoch  []byte
-	seq    int64
-	copy   seqCopy
+	stream uplink.Stream // Luồng của chỗ giữ.
+	epoch  []byte        // queue_epoch 16 byte của chỗ giữ.
+	seq    int64         // Số được giữ chỗ lại.
+	copy   seqCopy       // Nhóm, tên Máy, giờ nhận và fingerprint của lần nhận đầu.
 }
 
 // reconcileAgent đối soát các khoảng chặn của một Agent trong một giao dịch:
@@ -331,7 +341,7 @@ func reconcileAgent(ctx context.Context, db *sql.DB, recorder *audit.Recorder, r
 	if err != nil {
 		return out, err
 	}
-	cursors, err := readCursors(ctx, tx, agent)
+	cursors, err := readReceiveCursors(ctx, tx, agent, false)
 	if err != nil {
 		return out, err
 	}
@@ -437,7 +447,7 @@ func reconcileAgent(ctx context.Context, db *sql.DB, recorder *audit.Recorder, r
 		ObjectID:   agent.String(),           // Agent được gỡ chặn.
 		Outcome:    "success",                // Chỉ ghi khi giao dịch sẽ commit.
 		Details:    raw,                      // Khoảng đã gỡ, đã dựng chỗ giữ, còn giữ.
-		RequestID:  requestID,
+		RequestID:  requestID,                // Nối bằng chứng của cùng một lần chạy lệnh.
 	}); err != nil {
 		return out, err
 	}
@@ -460,7 +470,7 @@ func reconcileAgent(ctx context.Context, db *sql.DB, recorder *audit.Recorder, r
 //
 // Trả ok true khi gỡ được; rebuild true khi phải dựng lại chỗ giữ bằng record
 // trước khi gỡ.
-func decideSeq(state int16, cursor storedCursor, epoch queueEpoch, seq int64, copies []seqCopy, pending *seqCopy,
+func decideSeq(state epochState, cursor storedCursor, epoch queueEpoch, seq int64, copies []seqCopy, pending *seqCopy,
 	complete bool) (record seqCopy, rebuild, ok bool) {
 	all := slices.Clone(copies)
 	if pending != nil {
@@ -499,36 +509,16 @@ func decideSeq(state int16, cursor storedCursor, epoch queueEpoch, seq int64, co
 	return record, false, false // Thiếu byte gốc để tính fingerprint: giữ chặn.
 }
 
-// lockEpochStates khoá các hàng epoch của Agent theo thứ tự khoá 06.1 và trả
-// trạng thái từng epoch.
-func lockEpochStates(ctx context.Context, tx *sql.Tx, agent uuid.UUID) (map[queueEpoch]int16, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT queue_epoch, state FROM agent_queue_epoch
-		WHERE agent_id = $1 ORDER BY queue_epoch FOR UPDATE`, agent)
-	if err != nil {
-		return nil, fmt.Errorf("khoá epoch: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	states := map[queueEpoch]int16{}
-	for rows.Next() {
-		var stored []byte
-		var state int16
-		if err := rows.Scan(&stored, &state); err != nil {
-			return nil, fmt.Errorf("đọc epoch: %w", err)
-		}
-		var key queueEpoch
-		copy(key[:], stored)
-		states[key] = state
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("đọc epoch: %w", err)
-	}
-	return states, nil
-}
-
 // readPendingCopies đọc các chỗ giữ của Agent trong bản sao. Mọi giao dịch
 // thêm hay xoá chỗ giữ khoá các hàng epoch trước, nên đọc không khoá vẫn ổn
 // định tới hết giao dịch.
+//
+// Tham số:
+//   - ctx:   hạn của lệnh.
+//   - tx:    giao dịch đã khoá epoch của Agent.
+//   - agent: Agent cần đọc.
+//
+// Trả map số → bản ở chỗ giữ (có fingerprint); lỗi khi câu lệnh SQL lỗi.
 func readPendingCopies(ctx context.Context, tx *sql.Tx, agent uuid.UUID) (map[seqKey]*seqCopy, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT stream, queue_epoch, record_seq, fingerprint, group_id, hostname, received_at
@@ -559,6 +549,13 @@ func readPendingCopies(ctx context.Context, tx *sql.Tx, agent uuid.UUID) (map[se
 }
 
 // seqRanges gom các số tăng dần thành khoảng liên tục của cùng luồng và epoch.
+//
+// Tham số:
+//   - stream: luồng chung của mọi số.
+//   - epoch:  epoch chung của mọi số (chép vào từng khoảng, không sao chép).
+//   - seqs:   các số đã sắp tăng dần, không trùng.
+//
+// Trả các khoảng đóng theo thứ tự; nil khi seqs rỗng.
 func seqRanges(stream uplink.Stream, epoch []byte, seqs []int64) []holdRange {
 	var out []holdRange
 	for _, seq := range seqs {

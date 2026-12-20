@@ -16,6 +16,7 @@ import (
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
@@ -209,7 +210,7 @@ func (s *service) CommitUplink(ctx context.Context, req *am.CommitUplinkRequest)
 		    last_event_received_at = CASE WHEN $4 THEN GREATEST(last_event_received_at, $5::timestamptz)
 		                                  ELSE last_event_received_at END
 		WHERE agent_id = $1 AND stream = $2`,
-		call.agentID, int32(call.stream), call.last, eventStream(call.stream), lastReceived); err != nil {
+		call.agentID, int32(call.stream), call.last, rawcontract.IsEventStream(call.stream), lastReceived); err != nil {
 		return nil, uplinkUnavailable(ctx, s)
 	}
 	// Xoá đúng các số vừa xác nhận; chỗ giữ sau call.last (của lô lớn hơn
@@ -281,9 +282,13 @@ func parseUplinkSession(gatewayID string, ref *am.SessionRef, epoch []byte, stre
 
 // invalidUplinkRequest trả INVALID_ARGUMENT INVALID_REQUEST: Gateway gửi yêu
 // cầu trái hợp đồng (Gateway đã kiểm khuôn dạng lô hay GapNotice trước khi
-// gọi), không phải lỗi của Agent.
+// gọi), không phải lỗi của Agent. Gateway xếp lỗi này vào loại vĩnh viễn
+// (agentmanagementcontract.UplinkContractViolation): đóng phiên, không trả
+// RETRY_LATER.
+//
+// Trả lỗi gRPC INVALID_ARGUMENT kèm ErrorInfo{InvalidRequest, Domain}.
 func invalidUplinkRequest() error {
-	return rpcerr.New(codes.InvalidArgument, agentmanagementcontract.Domain, "INVALID_REQUEST", "yêu cầu giữ chỗ sai khuôn dạng")
+	return rpcerr.New(codes.InvalidArgument, agentmanagementcontract.Domain, agentmanagementcontract.InvalidRequest, "yêu cầu giữ chỗ sai khuôn dạng")
 }
 
 // fingerprint trả fingerprint của số seq trong khoảng của lời gọi.
@@ -356,25 +361,12 @@ func (s *service) lockUplink(ctx context.Context, tx *sql.Tx, call uplinkCall) (
 
 	// Khoá mọi hàng epoch của Agent theo thứ tự chung, rồi kiểm epoch của lời
 	// gọi vẫn là hàng đợi hiện hành.
-	rows, err := tx.QueryContext(ctx, `
-		SELECT queue_epoch, state FROM agent_queue_epoch
-		WHERE agent_id = $1 ORDER BY queue_epoch FOR UPDATE`, call.agentID)
+	states, err := lockEpochStates(ctx, tx, call.agentID)
 	if err != nil {
 		return lock, uplinkUnavailable(ctx, s)
 	}
-	epochCurrentNow := false
-	for rows.Next() {
-		var stored []byte
-		var state int16
-		if err := rows.Scan(&stored, &state); err != nil {
-			_ = rows.Close()
-			return lock, uplinkUnavailable(ctx, s)
-		}
-		epochCurrentNow = epochCurrentNow || bytes.Equal(stored, call.epoch) && state == epochCurrent
-	}
-	if err := rows.Close(); err != nil {
-		return lock, uplinkUnavailable(ctx, s)
-	}
+	// parseUplinkCall đã kiểm epoch đủ 16 byte.
+	epochCurrentNow := states[queueEpoch(call.epoch)] == epochCurrent
 	var cursorEpoch []byte
 	err = tx.QueryRowContext(ctx, `
 		SELECT queue_epoch, acked_seq FROM agent_receive_cursor
@@ -446,21 +438,15 @@ func uplinkRuns(held map[int64]pendingRecord, from, last int64) []*am.UplinkRun 
 			}
 		}
 		runs = append(runs, &am.UplinkRun{
-			FirstSeq: seq, LastSeq: seq, GroupId: record.groupID.String(),
-			Hostname: record.hostname, ReceivedAtUnixMs: receivedAt,
+			FirstSeq: seq,                     // Khoảng mới bắt đầu ở số này.
+			LastSeq:  seq,                     // Vòng sau nới tới số cuối cùng thông tin.
+			GroupId:  record.groupID.String(), // Nhóm lúc giữ chỗ lần đầu: ai được đọc sự kiện.
+			Hostname: record.hostname,         // Tên Máy lúc giữ chỗ lần đầu.
+			// Giờ giữ chỗ lần đầu: bản gửi lại mang cùng giờ nên event_id không đổi.
+			ReceivedAtUnixMs: receivedAt,
 		})
 	}
 	return runs
-}
-
-// eventStream báo luồng có ghi bus sự kiện (06.1 bước 3: TELEMETRY, ALERT,
-// SCAN); chỉ các luồng này cập nhật last_event_received_at khi commit.
-func eventStream(stream uplink.Stream) bool {
-	switch stream {
-	case uplink.Stream_STREAM_TELEMETRY, uplink.Stream_STREAM_ALERT, uplink.Stream_STREAM_SCAN:
-		return true
-	}
-	return false
 }
 
 // maxTime trả giờ muộn hơn trong hai giờ; giờ zero là chưa có.
@@ -485,9 +471,18 @@ func mismatch(msg string) error {
 		am.UplinkErrorReason_UPLINK_ERROR_REASON_RESERVATION_MISMATCH, msg)
 }
 
-// uplinkUnavailable báo lỗi vận hành đã lọc; không in lỗi SQL vì có thể mang
-// fingerprint hay tên Máy.
+// uplinkUnavailable báo lỗi vận hành đã lọc của đường nhận lô (database
+// không trả lời, giao dịch lỗi); không in lỗi SQL vì có thể mang fingerprint
+// hay tên Máy.
+//
+// Tham số:
+//   - ctx: context của lời gọi RPC, để log mang trace.
+//   - s:   service, lấy logger.
+//
+// Trả lỗi gRPC UNAVAILABLE kèm ErrorInfo{ServiceUnavailable, Domain}: lỗi
+// tạm thời, Gateway trả RETRY_LATER (ReserveUplink) hoặc đóng phiên
+// SERVER_UNAVAILABLE (CommitUplink, DeclareGap).
 func uplinkUnavailable(ctx context.Context, s *service) error {
 	s.opts.Log.ErrorContext(ctx, "tiến độ nhận tạm thời không sẵn sàng")
-	return rpcerr.New(codes.Unavailable, agentmanagementcontract.Domain, "SERVER_UNAVAILABLE", "tiến độ nhận tạm thời không sẵn sàng")
+	return rpcerr.New(codes.Unavailable, agentmanagementcontract.Domain, agentmanagementcontract.ServiceUnavailable, "tiến độ nhận tạm thời không sẵn sàng")
 }

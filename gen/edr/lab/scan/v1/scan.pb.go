@@ -23,13 +23,19 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Thao tác trên tệp.
 type QuarantineEvent_Action int32
 
 const (
+	// Giá trị mặc định của proto3, không bao giờ được gửi; server đưa bản
+	// ghi vào DLQ.
 	QuarantineEvent_ACTION_UNSPECIFIED QuarantineEvent_Action = 0
-	QuarantineEvent_ACTION_ISOLATE     QuarantineEvent_Action = 1
-	QuarantineEvent_ACTION_DELETE      QuarantineEvent_Action = 2
-	QuarantineEvent_ACTION_RESTORE     QuarantineEvent_Action = 3
+	// Chuyển tệp vào khu cách ly của Agent.
+	QuarantineEvent_ACTION_ISOLATE QuarantineEvent_Action = 1
+	// Xoá tệp khỏi Máy.
+	QuarantineEvent_ACTION_DELETE QuarantineEvent_Action = 2
+	// Đưa tệp từ khu cách ly về chỗ cũ.
+	QuarantineEvent_ACTION_RESTORE QuarantineEvent_Action = 3
 )
 
 // Enum value maps for QuarantineEvent_Action.
@@ -75,12 +81,17 @@ func (QuarantineEvent_Action) EnumDescriptor() ([]byte, []int) {
 	return file_edr_lab_scan_v1_scan_proto_rawDescGZIP(), []int{3, 0}
 }
 
+// Kết quả Agent quan sát được sau thao tác.
 type QuarantineEvent_Outcome int32
 
 const (
+	// Giá trị mặc định của proto3, không bao giờ được gửi; server đưa bản
+	// ghi vào DLQ.
 	QuarantineEvent_OUTCOME_UNSPECIFIED QuarantineEvent_Outcome = 0
-	QuarantineEvent_OUTCOME_SUCCESS     QuarantineEvent_Outcome = 1
-	QuarantineEvent_OUTCOME_FAILURE     QuarantineEvent_Outcome = 2
+	// Thao tác đã có hiệu lực trên Máy.
+	QuarantineEvent_OUTCOME_SUCCESS QuarantineEvent_Outcome = 1
+	// Thao tác không thành (tệp bị khoá, thiếu quyền…); tệp giữ nguyên.
+	QuarantineEvent_OUTCOME_FAILURE QuarantineEvent_Outcome = 2
 )
 
 // Enum value maps for QuarantineEvent_Outcome.
@@ -285,8 +296,9 @@ type ScanReport struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Mã lần quét do Agent cấp.
 	ScanId string `protobuf:"bytes,1,opt,name=scan_id,json=scanId,proto3" json:"scan_id,omitempty"`
-	// Số tệp đã quét và số phát hiện, có thể bằng 0.
-	NumFiles      uint32 `protobuf:"varint,2,opt,name=num_files,json=numFiles,proto3" json:"num_files,omitempty"`
+	// Số tệp đã quét, có thể bằng 0.
+	NumFiles uint32 `protobuf:"varint,2,opt,name=num_files,json=numFiles,proto3" json:"num_files,omitempty"`
+	// Số phát hiện trong lần quét, có thể bằng 0.
 	NumDetections uint32 `protobuf:"varint,3,opt,name=num_detections,json=numDetections,proto3" json:"num_detections,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -350,8 +362,9 @@ type QuarantineEvent struct {
 	ItemId string `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	// Tên tệp Agent ghi nhận.
 	FileName string `protobuf:"bytes,2,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`
-	// Thao tác đã thực hiện và kết quả được Agent quan sát.
-	Action  QuarantineEvent_Action  `protobuf:"varint,3,opt,name=action,proto3,enum=edr.lab.scan.v1.QuarantineEvent_Action" json:"action,omitempty"`
+	// Thao tác đã thực hiện.
+	Action QuarantineEvent_Action `protobuf:"varint,3,opt,name=action,proto3,enum=edr.lab.scan.v1.QuarantineEvent_Action" json:"action,omitempty"`
+	// Kết quả Agent quan sát được của thao tác.
 	Outcome QuarantineEvent_Outcome `protobuf:"varint,4,opt,name=outcome,proto3,enum=edr.lab.scan.v1.QuarantineEvent_Outcome" json:"outcome,omitempty"`
 	// Mã riêng của thao tác, bắt buộc cả khi thao tác do Agent tự chạy.
 	OperationId   string `protobuf:"bytes,5,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`

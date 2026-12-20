@@ -83,19 +83,25 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 
 // Run là phần việc của service, chạy trong khung app.Run.
 //
-// Trình tự: đọc danh tính mTLS → mở PostgreSQL bằng role runtime → mở Agent CA → mở cổng gRPC nội bộ →
-// đăng ký kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu
-// dừng → dừng gRPC (chờ lời gọi đang chạy xong) → đóng database. Compose
-// chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.
+// Trình tự: kiểm cấu hình → đọc danh tính mTLS → mở PostgreSQL bằng role
+// runtime → mở Agent CA → dựng producer cảnh báo và consumer agent.status →
+// đăng ký các bộ đếm và số đo (giờ quan sát bị từ chối, quan sát bị bỏ, tin
+// agent.status sai dạng, chặng Agent, bằng chứng thu hồi khẩn cấp, phạm vi
+// chặn) → mở cổng gRPC nội bộ → đăng ký kiểm tra "postgres" cho /readyz →
+// báo sẵn sàng → chờ tín hiệu dừng → dừng gRPC (chờ lời gọi đang chạy xong)
+// → đóng consumer, producer và database. Compose chạy xong lệnh migrate
+// trước khi khởi động tiến trình phục vụ.
 //
 // Tham số:
-//   - ctx: huỷ khi service phải dừng.
-//   - rt:  logger, health, metric do khung chạy cấp.
-//   - cfg: cấu hình đã đọc.
+//   - ctx:       huỷ khi service phải dừng.
+//   - rt:        logger, health, metric do khung chạy cấp.
+//   - cfg:       cấu hình đã đọc.
+//   - kafkaOpts: TLS và danh tính SCRAM của Redpanda do lệnh chạy service nạp.
 //
-// Trả lỗi khi không mở được database, không mở được CA hay
+// Trả lỗi khi EDR_AGENT_MANAGEMENT_LOST_AFTER không dương, không đọc được
+// danh tính mTLS, không mở được database hay CA, cấu hình Kafka sai, một bộ
+// đếm hay số đo không đăng ký được vào registry (trùng tên), không mở được
 // cổng gRPC, hoặc gRPC dừng bất thường.
-// kafkaOpts chứa TLS và danh tính Redpanda do lệnh chạy service nạp.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	// Kiểm đúng như thông báo: 0 cũng không phải khoảng dương, và nếu cho qua
 	// thì NewGRPCServer âm thầm thay bằng 30 ngày.

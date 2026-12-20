@@ -11,38 +11,85 @@ import (
 
 	"github.com/google/uuid"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
+// epochState là giá trị cột agent_queue_epoch.state. Kiểu riêng để không
+// nhầm với loại khoảng mất hay mã luồng cùng kiểu int16.
+type epochState int16
+
 // Trạng thái của agent_queue_epoch.state (06.1, "Tiến độ nhận PostgreSQL").
 const (
 	// epochCurrent: hàng đợi Agent đang dùng; mỗi Agent tối đa một hàng.
-	epochCurrent = 1
+	epochCurrent epochState = 1
 	// epochRetired: hàng đợi đã bị thay; Hello mang epoch này bị từ chối, để
 	// bản sao ảnh đĩa cũ không giữ chỗ lại các số đã nhận.
-	epochRetired = 2
+	epochRetired epochState = 2
 	// epochUndetermined: epoch mới nhất thấy trong kho sau khôi phục
 	// PostgreSQL (ticket 13); Hello mang epoch này thì nó thành hiện hành.
-	epochUndetermined = 3
+	epochUndetermined epochState = 3
 )
 
-// Loại khoảng mất, cột agent_receive_gap.kind (06.1). Cùng giá trị với enum
-// ReceiveGapKind mà chi tiết Máy trả.
+// Loại khoảng mất, cột agent_receive_gap.kind (06.1). Dùng thẳng enum
+// ReceiveGapKind mà chi tiết Máy và GetReceiveGapCounts trả, để giá trị lưu
+// và giá trị trả chỉ có một nguồn.
 const (
 	// gapAgentDropped: Agent khai báo đã bỏ bằng GapNotice (DeclareGap); chỉ
 	// loại này có lý do và số bản ghi của Agent.
-	gapAgentDropped = 1
+	gapAgentDropped = am.ReceiveGapKind_RECEIVE_GAP_KIND_AGENT_DROPPED
 	// gapQueueRecreated: Agent đổi queue_epoch; hàng đợi cũ dừng ở số chưa biết.
-	gapQueueRecreated = 2
+	gapQueueRecreated = am.ReceiveGapKind_RECEIVE_GAP_KIND_QUEUE_RECREATED
 	// gapServerBehind: mốc server thấp hơn mốc Agent báo; phần giữa cần đối soát.
-	gapServerBehind = 3
+	gapServerBehind = am.ReceiveGapKind_RECEIVE_GAP_KIND_SERVER_BEHIND
 )
 
 // errQueueEpochRetired: queue_epoch của Hello thuộc hàng đợi đã nghỉ. Phía
 // gọi rollback cả giao dịch OpenSession và trả QUEUE_EPOCH_RETIRED (06.1 "Mở
 // phiên và đối chiếu mốc").
 var errQueueEpochRetired = errors.New("queue_epoch thuộc hàng đợi đã nghỉ")
+
+// lockEpochStates khoá mọi hàng agent_queue_epoch của Agent theo thứ tự
+// queue_epoch (bước khoá epoch trong "Thứ tự khoá" của 06.1, sau hàng agent
+// và chứng chỉ, trước mốc) và trả trạng thái từng epoch. Mọi giao dịch đổi
+// epoch, mốc hay chỗ giữ của Agent (OpenSession, giữ chỗ, xác nhận, chép mốc,
+// lập phạm vi chặn, đối soát) khoá qua hàm này, nên thứ tự khoá chỉ có một
+// nơi định nghĩa và hai giao dịch không thể khoá ngược thứ tự nhau.
+//
+// Tham số:
+//   - ctx:   hạn chờ của lời gọi.
+//   - tx:    giao dịch của bên gọi, đã khoá hàng agent nếu luồng cần.
+//   - agent: Agent cần khoá.
+//
+// Trả map epoch → trạng thái (rỗng khi Agent chưa có hàng đợi nào); lỗi
+// database hoặc khi một hàng có queue_epoch khác 16 byte (CHECK của bảng đã
+// chặn, nên đây là dữ liệu hỏng).
+func lockEpochStates(ctx context.Context, tx *sql.Tx, agent uuid.UUID) (map[queueEpoch]epochState, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT queue_epoch, state FROM agent_queue_epoch
+		WHERE agent_id = $1 ORDER BY queue_epoch FOR UPDATE`, agent)
+	if err != nil {
+		return nil, fmt.Errorf("khoá epoch: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	states := map[queueEpoch]epochState{}
+	for rows.Next() {
+		var stored []byte
+		var state epochState
+		if err := rows.Scan(&stored, &state); err != nil {
+			return nil, fmt.Errorf("đọc epoch: %w", err)
+		}
+		if len(stored) != uplinkcontract.QueueEpochBytes {
+			return nil, fmt.Errorf("đọc epoch: queue_epoch dài %d byte", len(stored))
+		}
+		states[queueEpoch(stored)] = state
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("đọc epoch: %w", err)
+	}
+	return states, nil
+}
 
 // admitQueueEpoch khoá mọi hàng đợi đã thấy của Agent rồi nhận epoch của Hello
 // làm hiện hành, bước đầu của "Mở phiên và đối chiếu mốc" (06.1). Chạy sau khi
@@ -66,27 +113,11 @@ var errQueueEpochRetired = errors.New("queue_epoch thuộc hàng đợi đã ngh
 func admitQueueEpoch(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, epoch []byte, now time.Time) error {
 	// Khoá các hàng epoch theo thứ tự khoá của 06.1 (sau Agent, chứng chỉ),
 	// để mọi giao dịch đổi epoch của Agent này xếp hàng như nhau.
-	rows, err := tx.QueryContext(ctx, `
-		SELECT queue_epoch, state FROM agent_queue_epoch
-		WHERE agent_id = $1 ORDER BY queue_epoch FOR UPDATE`, agentID)
+	states, err := lockEpochStates(ctx, tx, agentID)
 	if err != nil {
-		return fmt.Errorf("khoá epoch: %w", err)
+		return err
 	}
-	var state int16 // Trạng thái đang lưu của epoch Hello; 0 khi chưa thấy.
-	for rows.Next() {
-		var stored []byte
-		var s int16
-		if err := rows.Scan(&stored, &s); err != nil {
-			_ = rows.Close()
-			return fmt.Errorf("đọc epoch: %w", err)
-		}
-		if bytes.Equal(stored, epoch) {
-			state = s
-		}
-	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("đọc epoch: %w", err)
-	}
+	state := states[queueEpoch(epoch)] // Trạng thái đang lưu của epoch Hello; 0 khi chưa thấy.
 	switch state {
 	case epochCurrent:
 		return nil
@@ -154,11 +185,11 @@ func reconcileReceiveCursors(ctx context.Context, tx *sql.Tx, agentID, sessionID
 	if err != nil {
 		return nil, err
 	}
-	gap := func(stream uplink.Stream, gapEpoch []byte, kind int16, first int64, last sql.NullInt64) error {
+	gap := func(stream uplink.Stream, gapEpoch []byte, kind am.ReceiveGapKind, first int64, last sql.NullInt64) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO agent_receive_gap (agent_id, stream, queue_epoch, kind, first_seq, last_seq, session_id, recorded_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			agentID, int32(stream), gapEpoch, kind, first, last, sessionID, now)
+			agentID, int32(stream), gapEpoch, int16(kind), first, last, sessionID, now)
 		if err != nil {
 			return fmt.Errorf("ghi khoảng mất loại %d: %w", kind, err)
 		}
@@ -247,9 +278,28 @@ func reconcileReceiveCursors(ctx context.Context, tx *sql.Tx, agentID, sessionID
 //
 // Trả map luồng → mốc của các luồng đã có hàng; lỗi database.
 func lockReceiveCursors(ctx context.Context, tx *sql.Tx, agentID uuid.UUID) (map[uplink.Stream]storedCursor, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT stream, queue_epoch, acked_seq FROM agent_receive_cursor
-		WHERE agent_id = $1 ORDER BY stream FOR UPDATE`, agentID)
+	return readReceiveCursors(ctx, tx, agentID, true)
+}
+
+// readReceiveCursors đọc mốc của mọi luồng của Agent theo thứ tự luồng: một
+// câu SELECT dùng chung cho OpenSession (khoá) và công cụ phục hồi (không
+// khoá vì đã giữ khoá epoch trước, mọi giao dịch đổi mốc cũng khoá epoch
+// trước, nên đọc vẫn ổn định tới hết giao dịch).
+//
+// Tham số:
+//   - ctx:     hạn chờ của lời gọi.
+//   - tx:      giao dịch của bên gọi.
+//   - agentID: Agent cần đọc.
+//   - lock:    true thêm FOR UPDATE (bước khoá mốc của 06.1).
+//
+// Trả map luồng → mốc của các luồng đã có hàng; lỗi database.
+func readReceiveCursors(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, lock bool) (map[uplink.Stream]storedCursor, error) {
+	query := `SELECT stream, queue_epoch, acked_seq FROM agent_receive_cursor
+		WHERE agent_id = $1 ORDER BY stream`
+	if lock {
+		query += ` FOR UPDATE`
+	}
+	rows, err := tx.QueryContext(ctx, query, agentID)
 	if err != nil {
 		return nil, fmt.Errorf("khoá mốc: %w", err)
 	}

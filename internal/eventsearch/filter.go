@@ -75,7 +75,7 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 		q.Limit = contract.DefaultPage
 	}
 	if q.Limit > contract.MaxPage {
-		return q, rpcerr.New(codes.InvalidArgument, contract.Domain, contract.PageLimit, "vượt giới hạn trang")
+		return q, rpcerr.New(codes.InvalidArgument, contract.Domain, contract.PageLimitReason, "vượt giới hạn trang")
 	}
 	if f.GetAgentId() != "" {
 		id, err := uuid.Parse(f.GetAgentId())
@@ -119,7 +119,7 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 		return q, invalid
 	}
 	if to.Sub(from) > contract.MaxRange {
-		return q, rpcerr.New(codes.InvalidArgument, contract.Domain, contract.RangeLimit, "vượt giới hạn 30 ngày")
+		return q, rpcerr.New(codes.InvalidArgument, contract.Domain, contract.RangeLimitReason, "vượt giới hạn 30 ngày")
 	}
 	if cursor != "" && (q.cursor.FromMS != from.UnixMilli() || q.cursor.ToMS != to.UnixMilli() ||
 		q.cursor.TimeMS < q.cursor.FromMS || q.cursor.TimeMS >= q.cursor.ToMS) {

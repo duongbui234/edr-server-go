@@ -97,10 +97,14 @@ type Config struct {
 	// tới Agent Management và broker; nhỏ quá thì Agent nhận RETRY_LATER cả
 	// khi hệ thống còn sức. Phải dương.
 	MaxConcurrentBatches int `env:"EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES" envDefault:"64"`
-	// OpenSessionTimeout: hạn chờ Agent Management trả lời OpenSession. Thiếu
-	// hạn thì agent treo ở bước mở phiên khi Agent Management treo; quá hạn
-	// thì agent nhận SessionClosed SERVER_UNAVAILABLE và nối lại sau.
-	OpenSessionTimeout time.Duration `env:"EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT" envDefault:"5s"`
+	// AgentManagementTimeout: hạn chờ mỗi lời gọi tới Agent Management của
+	// phiên: OpenSession, ReserveUplink, CommitUplink, DeclareGap, đối soát
+	// phiên và RPC mã gỡ. Tên biến môi trường giữ từ Phase 1 (khi hạn chỉ
+	// dùng cho OpenSession) để cấu hình đã triển khai không đổi nghĩa ngầm.
+	// Thiếu hạn thì agent treo ở bước mở phiên hay chờ Ack mãi khi Agent
+	// Management treo; quá hạn thì mở phiên nhận SERVER_UNAVAILABLE, lô nhận
+	// RETRY_LATER. Phải dương: 0 làm mọi lô nhận RETRY_LATER.
+	AgentManagementTimeout time.Duration `env:"EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT" envDefault:"5s"`
 	// RevocationPollInterval: chu kỳ hỏi Agent Management phần mới của danh
 	// sách thu hồi. Đây là độ trễ tối đa từ lúc thu hồi tới lúc Gateway từ
 	// chối chứng chỉ, kể cả đóng phiên đang mở (06.11, "Danh sách thu hồi ở
@@ -144,22 +148,26 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 
 // Run là phần việc của service, chạy trong khung app.Run.
 //
-// Trình tự: đọc chứng chỉ và CA → mở PostgreSQL bằng role runtime → mở kết
-// nối gRPC tới Agent Management → đăng ký kiểm tra "postgres" và
-// "agent-management" cho /readyz → mở cổng agent → báo sẵn sàng → chờ tín
+// Trình tự: kiểm cấu hình → đọc chứng chỉ và CA → dựng publisher trạng thái
+// kết nối và bộ ghi lô lên bus (agent.events.raw, agent.scan, agent.status)
+// → mở kết nối gRPC tới Agent Management → nạp danh sách thu hồi → đăng ký
+// kiểm tra "agent-management" và danh sách thu hồi cho /readyz → chạy đối
+// soát phiên theo agent.downlink → mở cổng agent → báo sẵn sàng → chờ tín
 // hiệu dừng → đóng cổng agent (phiên đang mở nhận SERVER_SHUTDOWN, chờ
-// request đang chạy) → đóng kết nối nội bộ và database.
+// request đang chạy) → đóng bộ ghi bus, publisher và kết nối nội bộ. Gateway
+// không có database từ Phase 2 (ADR 0010): mốc nhận thuộc Agent Management.
 //
 // Tham số:
-//   - ctx: huỷ khi service phải dừng.
-//   - rt:  logger, health, metric do khung chạy cấp.
-//   - cfg: cấu hình đã đọc.
+//   - ctx:       huỷ khi service phải dừng.
+//   - rt:        logger, health, metric do khung chạy cấp.
+//   - cfg:       cấu hình đã đọc.
+//   - kafkaOpts: TLS và danh tính SCRAM của Redpanda do lệnh chạy service nạp.
 //
-// Trả lỗi khi chu kỳ heartbeat dưới 1 giây, hạn ghi bus không dương, chu kỳ
-// làm mới danh sách thu hồi sai, thư mục gói không mở được, chứng chỉ, CA đọc không được,
-// database lỗi, không mở được cổng, hoặc cổng dừng bất thường. Compose chạy
-// xong lệnh migrate trước khi khởi động tiến trình phục vụ.
-// kafkaOpts chứa TLS và danh tính Redpanda do lệnh chạy service nạp.
+// Trả lỗi khi hạn mức Enroll, hạn ghi bus, trần lô đồng thời hay hạn gọi
+// Agent Management không dương, chu kỳ heartbeat dưới 1 giây, chu kỳ làm
+// mới danh sách thu hồi sai, chứng chỉ hay CA đọc không được, không dựng được
+// publisher, bộ ghi bus (NewKafkaBusWriter) hay consumer agent.downlink,
+// thư mục gói không mở được, không mở được cổng, hoặc cổng dừng bất thường.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	if cfg.EnrollTotalPerMinute <= 0 || cfg.EnrollPerIPPerMinute <= 0 {
 		return errors.New("EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE và EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE phải dương")
@@ -172,6 +180,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	// 64, nên báo lỗi cấu hình thay vì chạy với giá trị khác giá trị đã đặt.
 	if cfg.MaxConcurrentBatches <= 0 {
 		return fmt.Errorf("EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES = %d, phải dương", cfg.MaxConcurrentBatches)
+	}
+	// Hạn 0 hay âm làm mọi lời gọi tới Agent Management hết hạn ngay: không
+	// phiên nào mở được, không lô nào được giữ chỗ.
+	if cfg.AgentManagementTimeout <= 0 {
+		return fmt.Errorf("EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT = %s, phải dương", cfg.AgentManagementTimeout)
 	}
 	identity, err := mtls.Load(cfg.InternalTLSCAFile, cfg.InternalTLSCertFile, cfg.InternalTLSKeyFile, mtls.AgentGateway)
 	if err != nil {
@@ -236,7 +249,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	// Bộ ghi lô lên agent.events.raw. Đóng sau khi cổng agent đã dừng (defer
 	// chạy ngược thứ tự, hàm này khai báo trước srv.Shutdown), khi không còn
 	// phiên nào đang chờ broker.
-	rawWriter, err := NewKafkaRawWriter(cfg.KafkaBrokers, kafkaOpts...)
+	rawWriter, err := NewKafkaBusWriter(cfg.KafkaBrokers, kafkaOpts...)
 	if err != nil {
 		return err
 	}
@@ -292,7 +305,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return fmt.Errorf("cấu hình đọc thông báo Agent: %w", err)
 	}
-	checks := NewSessionChecks(amConn, instanceID, cfg.OpenSessionTimeout, rt.Log)
+	checks := NewSessionChecks(amConn, instanceID, cfg.AgentManagementTimeout, rt.Log)
 	checkCtx, stopChecks := context.WithCancel(ctx)
 	checksDone := make(chan struct{})
 	go func() {
@@ -318,17 +331,20 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		EnrollTotalPerMinute: cfg.EnrollTotalPerMinute, // Bảo vệ CPU kiểm chữ ký và truy vấn phân loại.
 		EnrollPerIPPerMinute: cfg.EnrollPerIPPerMinute, // Giữ suất đăng ký mới riêng theo IP.
 		HeartbeatInterval:    cfg.HeartbeatInterval,
-		OpenSessionTimeout:   cfg.OpenSessionTimeout,
-		InstanceID:           instanceID,
-		StatusPublisher:      publisher, // Cùng ID với OpenSession để consumer đối chiếu chủ phiên.
-		SessionChecks:        checks,    // Cùng sổ stream mà worker downlink đối chiếu.
-		Packages:             packages,
-		Revocations:          revocations,
-		RawWriter:            rawWriter,                // Lô lên bus trước khi Ack.
-		StatusWriter:         rawWriter,                // Status lên agent.status, cùng producer acks=all.
-		BusWriteTimeout:      cfg.BusWriteTimeout,      // Hạn chờ broker của mỗi lô.
-		MaxConcurrentBatches: cfg.MaxConcurrentBatches, // Trần lô xử lý cùng lúc, quá thì RETRY_LATER.
-		Log:                  rt.Log,
+		// Hạn của mọi lời gọi phiên tới Agent Management (mở phiên, giữ chỗ, xác nhận).
+		AgentManagementTimeout: cfg.AgentManagementTimeout,
+		InstanceID:             instanceID,
+		StatusPublisher:        publisher, // Cùng ID với OpenSession để consumer đối chiếu chủ phiên.
+		SessionChecks:          checks,    // Cùng sổ stream mà worker downlink đối chiếu.
+		Packages:               packages,
+		Revocations:            revocations,
+		RawWriter:              rawWriter,                // Lô lên bus trước khi Ack.
+		StatusWriter:           rawWriter,                // Status lên agent.status, cùng producer acks=all.
+		BusWriteTimeout:        cfg.BusWriteTimeout,      // Hạn chờ broker của mỗi lô.
+		MaxConcurrentBatches:   cfg.MaxConcurrentBatches, // Trần lô xử lý cùng lúc, quá thì RETRY_LATER.
+		// Xuất bộ đếm lỗi trái hợp đồng qua /metrics của service.
+		Metrics: rt.Metrics,
+		Log:     rt.Log,
 	})
 	serveErr := make(chan error, 1)
 	// Chứng chỉ đã nằm trong srv.TLSConfig nên hai tên tệp để trống.

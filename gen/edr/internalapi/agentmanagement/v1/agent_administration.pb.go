@@ -78,6 +78,7 @@ func (ReceiveGapKind) EnumDescriptor() ([]byte, []int) {
 	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{0}
 }
 
+// Yêu cầu ảnh chụp phạm vi chặn; không có tham số vì luôn lấy toàn bộ.
 type GetUplinkHoldsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -114,6 +115,8 @@ func (*GetUplinkHoldsRequest) Descriptor() ([]byte, []int) {
 	return file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDescGZIP(), []int{0}
 }
 
+// Ảnh chụp mọi phạm vi chặn sau khôi phục (06.1 Q50) tại một thời điểm.
+// Event Search ẩn các số nằm trong phạm vi này khi đọc kho.
 type GetUplinkHoldsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Holds         []*UplinkHold          `protobuf:"bytes,1,rep,name=holds,proto3" json:"holds,omitempty"`        // Toàn bộ phạm vi, không lọc theo nhóm.
@@ -166,6 +169,8 @@ func (x *GetUplinkHoldsResponse) GetComplete() bool {
 	return false
 }
 
+// Một khoảng số bị chặn của một luồng: các bản sao trên bus có số trong
+// khoảng chưa được xác nhận sau khôi phục, nên bị ẩn tới khi đối soát xong.
 type UplinkHold struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`               // Bản cài, kể cả khi không còn tiến độ.
@@ -2631,6 +2636,7 @@ func (x *GetReceiveGapCountsRequest) GetActor() *AdminActor {
 	return nil
 }
 
+// Số khoảng mất theo loại trong phạm vi actor.
 type GetReceiveGapCountsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Counts        []*ReceiveGapCount     `protobuf:"bytes,1,rep,name=counts,proto3" json:"counts,omitempty"` // Rỗng nếu không có khoảng trong phạm vi.
@@ -2675,6 +2681,7 @@ func (x *GetReceiveGapCountsResponse) GetCounts() []*ReceiveGapCount {
 	return nil
 }
 
+// Tổng các khoảng mất của một loại (ReceiveGapKind) trong phạm vi.
 type ReceiveGapCount struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kind          uint32                 `protobuf:"varint,1,opt,name=kind,proto3" json:"kind,omitempty"`                                     // 1 Agent khai báo, 2 đổi epoch, 3 mốc server lùi.

@@ -124,10 +124,10 @@ func (s *Server) take(user uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.byUser[user] >= 2 {
-		return rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.UserLimit, "quá hai lượt của người dùng")
+		return rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.UserLimitReason, "quá hai lượt của người dùng")
 	}
 	if s.inFlight >= 8 {
-		return rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.GlobalLimit, "quá tám lượt của lab")
+		return rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.GlobalLimitReason, "quá tám lượt của lab")
 	}
 	s.byUser[user]++
 	s.inFlight++

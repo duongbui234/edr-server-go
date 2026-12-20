@@ -64,7 +64,7 @@ func (c *receiveHoldCollector) Collect(ch chan<- prometheus.Metric) {
 	if err := c.db.QueryRowContext(ctx, `
 		SELECT count(*), coalesce(extract(epoch FROM clock_timestamp() - min(created_at)), 0)::float8
 		FROM agent_receive_hold`).Scan(&count, &age); err != nil {
-		c.log.WarnContext(ctx, "không đọc được số đo phạm vi chặn", "error", err)
+		c.log.WarnContext(ctx, "không đọc được số đo phạm vi chặn", "err", err)
 		return
 	}
 	ch <- prometheus.MustNewConstMetric(c.holds, prometheus.GaugeValue, float64(count))

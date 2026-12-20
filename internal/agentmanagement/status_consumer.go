@@ -335,11 +335,11 @@ func applyStatus(ctx context.Context, db *sql.DB, status *amv1.AgentStatus) erro
 	if err != nil {
 		return err
 	}
-	var epochState int16
+	var state epochState
 	err = tx.QueryRowContext(ctx, `
 		SELECT state FROM agent_queue_epoch WHERE agent_id = $1 AND queue_epoch = $2`,
-		agentID, status.GetQueueEpoch()).Scan(&epochState)
-	if errors.Is(err, sql.ErrNoRows) || epochState == epochStateRetired {
+		agentID, status.GetQueueEpoch()).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) || state == epochRetired {
 		return nil // Hàng đợi đã nghỉ, hoặc chưa từng giữ chỗ trên server này.
 	}
 	if err != nil {
@@ -382,10 +382,6 @@ func applyStatus(ctx context.Context, db *sql.DB, status *amv1.AgentStatus) erro
 	}
 	return tx.Commit()
 }
-
-// epochStateRetired là agent_queue_epoch.state của hàng đợi đã nghỉ
-// (migration 00014: 1 hiện hành, 2 đã nghỉ, 3 chưa xác định).
-const epochStateRetired = 2
 
 // clampInt64 đổi số đếm uint64 của Agent sang bigint của PostgreSQL; số vượt
 // MaxInt64 (Agent hỏng) giữ ở MaxInt64 thay vì tràn thành số âm.

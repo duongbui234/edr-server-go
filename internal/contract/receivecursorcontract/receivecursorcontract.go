@@ -13,9 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/google/uuid"
 
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
@@ -103,7 +105,7 @@ func Decode(r io.Reader) ([]Cursor, error) {
 		if err != nil || len(epoch) != uplinkcontract.QueueEpochBytes || hex.EncodeToString(epoch) != c.QueueEpoch {
 			return nil, fmt.Errorf("hàng %d: queue_epoch sai dạng", i)
 		}
-		if c.Stream < 1 || c.Stream > 5 || c.AckedSeq < 0 {
+		if !slices.Contains(uplinkcontract.ReceiveStreams, uplinkv1.Stream(c.Stream)) || c.AckedSeq < 0 {
 			return nil, fmt.Errorf("hàng %d: stream %d hoặc acked_seq %d ngoài miền", i, c.Stream, c.AckedSeq)
 		}
 		k := key{agent, c.Stream}

@@ -223,22 +223,34 @@ message ScanItemV1 {
 message ScanReport {
   // Mã lần quét do Agent cấp.
   string scan_id = 1;
-  // Số tệp đã quét và số phát hiện, có thể bằng 0.
+  // Số tệp đã quét, có thể bằng 0.
   uint32 num_files = 2;
+  // Số phát hiện trong lần quét, có thể bằng 0.
   uint32 num_detections = 3;
 }
 
 // Kết quả thao tác đã được thực hiện tại Máy.
 message QuarantineEvent {
+  // Thao tác trên tệp.
   enum Action {
+    // Giá trị mặc định của proto3, không bao giờ được gửi; server đưa bản
+    // ghi vào DLQ.
     ACTION_UNSPECIFIED = 0;
+    // Chuyển tệp vào khu cách ly của Agent.
     ACTION_ISOLATE = 1;
+    // Xoá tệp khỏi Máy.
     ACTION_DELETE = 2;
+    // Đưa tệp từ khu cách ly về chỗ cũ.
     ACTION_RESTORE = 3;
   }
+  // Kết quả Agent quan sát được sau thao tác.
   enum Outcome {
+    // Giá trị mặc định của proto3, không bao giờ được gửi; server đưa bản
+    // ghi vào DLQ.
     OUTCOME_UNSPECIFIED = 0;
+    // Thao tác đã có hiệu lực trên Máy.
     OUTCOME_SUCCESS = 1;
+    // Thao tác không thành (tệp bị khoá, thiếu quyền…); tệp giữ nguyên.
     OUTCOME_FAILURE = 2;
   }
 
@@ -246,8 +258,9 @@ message QuarantineEvent {
   string item_id = 1;
   // Tên tệp Agent ghi nhận.
   string file_name = 2;
-  // Thao tác đã thực hiện và kết quả được Agent quan sát.
+  // Thao tác đã thực hiện.
   Action action = 3;
+  // Kết quả Agent quan sát được của thao tác.
   Outcome outcome = 4;
   // Mã riêng của thao tác, bắt buộc cả khi thao tác do Agent tự chạy.
   string operation_id = 5;

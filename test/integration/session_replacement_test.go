@@ -272,7 +272,7 @@ func replacementGateway(t *testing.T, l *lab, opts agentgateway.Options, broker 
 
 	consumer, err := agentgateway.NewDownlinkConsumer([]string{broker})
 	require.NoError(t, err)
-	opts.SessionChecks = agentgateway.NewSessionChecks(opts.AgentManagement, opts.InstanceID, opts.OpenSessionTimeout, opts.Log)
+	opts.SessionChecks = agentgateway.NewSessionChecks(opts.AgentManagement, opts.InstanceID, opts.AgentManagementTimeout, opts.Log)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -429,7 +429,7 @@ func TestAgentReplacementReconciliation(t *testing.T) {
 	id, st := enrolledAgent(t, l, l.createToken(t, 1))
 	opts := l.gatewayOptions
 	opts.InstanceID = "fallback-a"
-	opts.OpenSessionTimeout = time.Second
+	opts.AgentManagementTimeout = time.Second
 	var phase atomic.Int32
 	const (
 		rpcFailure = iota

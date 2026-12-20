@@ -224,20 +224,20 @@ func eventTime(ts *timestamppb.Timestamp) string {
 func writeEventError(w http.ResponseWriter, id string, err error) {
 	code, reason := status.Code(err), rpcerr.Reason(err)
 	switch {
-	case code == codes.InvalidArgument && reason == events.PageLimit:
+	case code == codes.InvalidArgument && reason == events.PageLimitReason:
 		writeError(w, id, http.StatusBadRequest, reason, "Mỗi trang tối đa 200 sự kiện.")
-	case code == codes.InvalidArgument && reason == events.RangeLimit:
+	case code == codes.InvalidArgument && reason == events.RangeLimitReason:
 		writeError(w, id, http.StatusBadRequest, reason, "Khoảng tra cứu tối đa 30 ngày.")
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
 	case code == codes.NotFound:
 		writeError(w, id, http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đối tượng.")
-	case code == codes.ResourceExhausted && reason == events.UserLimit:
+	case code == codes.ResourceExhausted && reason == events.UserLimitReason:
 		writeError(w, id, http.StatusTooManyRequests, reason, "Mỗi tài khoản được chạy tối đa hai lượt tra cứu đồng thời.")
-	case code == codes.ResourceExhausted && reason == events.GlobalLimit:
+	case code == codes.ResourceExhausted && reason == events.GlobalLimitReason:
 		writeError(w, id, http.StatusTooManyRequests, reason, "Hệ thống đã có tám lượt tra cứu đồng thời.")
 	case code == codes.DeadlineExceeded:
-		writeError(w, id, http.StatusServiceUnavailable, events.Timeout, "Lượt tra cứu vượt quá 30 giây.")
+		writeError(w, id, http.StatusServiceUnavailable, events.TimeoutReason, "Lượt tra cứu vượt quá 30 giây.")
 	default:
 		writeAuthError(w, id, auth.Unavailable)
 	}

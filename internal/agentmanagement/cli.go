@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,10 +24,20 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
+// commandGroups là các nhóm lệnh con của Agent Management (từ đầu của
+// os.Args[1:]); Command rẽ nhánh theo nhóm rồi theo lệnh. Thêm nhóm mới thì
+// thêm vào đây, vào Command và vào chuỗi hướng dẫn bên dưới.
+var commandGroups = []string{"ca", "group", "token", "cert", "migrate", "uninstall-key", "receive-cursor", "receive-hold"}
+
 // IsCommand báo args (os.Args[1:]) có phải lệnh con của Agent Management
 // không, để hàm main chọn chạy lệnh con thay cho service.
+//
+// Tham số:
+//   - args: os.Args[1:].
+//
+// Trả true khi từ đầu là một nhóm trong commandGroups.
 func IsCommand(args []string) bool {
-	return len(args) > 0 && (args[0] == "ca" || args[0] == "group" || args[0] == "token" || args[0] == "cert" || args[0] == "migrate" || args[0] == "uninstall-key" || args[0] == "receive-cursor" || args[0] == "receive-hold")
+	return len(args) > 0 && slices.Contains(commandGroups, args[0])
 }
 
 // Command chạy một lệnh con vận hành của Agent Management theo 06.11:

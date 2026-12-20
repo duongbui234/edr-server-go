@@ -106,3 +106,22 @@ func Fingerprint(payloadVersion uint32, element []byte) [FingerprintBytes]byte {
 	h.Sum(out[:0])
 	return out
 }
+
+// Fingerprints tính fingerprint mọi phần tử của một lô theo thứ tự số. Agent
+// Gateway (lúc giữ chỗ) và công cụ đối soát của Agent Management (khi đọc lại
+// envelope trên bus) phải ra cùng byte, nếu không đối soát coi mọi bản là mâu
+// thuẫn; nên cả hai gọi hàm này thay vì tự lặp Fingerprint.
+//
+// Tham số:
+//   - payloadVersion: UplinkBatch.payload_version của lô.
+//   - elements:       byte gốc từng phần tử, từ SplitElements.
+//
+// Trả một slice 32 byte cho mỗi phần tử, cùng thứ tự; không lỗi.
+func Fingerprints(payloadVersion uint32, elements [][]byte) [][]byte {
+	out := make([][]byte, len(elements))
+	for i, element := range elements {
+		fp := Fingerprint(payloadVersion, element)
+		out[i] = fp[:]
+	}
+	return out
+}

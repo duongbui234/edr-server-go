@@ -64,6 +64,9 @@ Tập hợp các **bản ghi nguồn** có số thứ tự liên tiếp trên c�
 **Mốc nhận**
 Số thứ tự cao nhất mà EDR Server đã xác nhận liên tục cho một luồng trong hàng đợi của **Agent**, kể cả các khoảng đã ghi nhận để đối soát. Mốc này cho biết **Agent** có thể gửi tiếp từ đâu.
 
+**Khoảng mất**
+Một đoạn số liên tiếp của một luồng trong **hàng đợi gửi** mà EDR Server ghi nhận là không nhận được: **Agent** khai báo đã bỏ khi hàng đợi đầy, hàng đợi bị thay bằng **hàng đợi đã nghỉ**, hoặc **mốc nhận** của server thấp hơn mốc **Agent** báo (khi đó gọi là **khoảng cần đối soát**). Không dùng "khoảng thiếu" cho khái niệm này.
+
 **Khoảng cần đối soát**
 Dải số thứ tự mà EDR Server từng xác nhận với **Agent** nhưng **mốc nhận** sau khi khôi phục không còn bao quát. Dữ liệu trong khoảng này có thể vẫn còn trong kho.
 

@@ -639,7 +639,7 @@ message MachineInstallation {
   google.protobuf.Timestamp last_event_received_at = 11; // Giờ nhận của sự kiện mới đã commit, vắng mặt nếu chưa nhận.
 }
 
-// Loại khoảng thiếu dữ liệu, cùng giá trị với cột kind của agent_receive_gap (06.1).
+// Loại khoảng mất (bản ghi server không nhận được), cùng giá trị với cột kind của agent_receive_gap (06.1).
 enum ReceiveGapKind {
   RECEIVE_GAP_KIND_UNSPECIFIED = 0; // Giá trị mặc định của proto3, không bao giờ được gửi.
   RECEIVE_GAP_KIND_AGENT_DROPPED = 1; // Agent khai báo đã bỏ bằng GapNotice: "Dữ liệu đã bị bỏ".
@@ -647,7 +647,7 @@ enum ReceiveGapKind {
   RECEIVE_GAP_KIND_SERVER_BEHIND = 3; // Mốc server thấp hơn mốc Agent báo: "Cần đối soát".
 }
 
-// Một khoảng thiếu dữ liệu đã ghi (06.1 bảng agent_receive_gap; LLD 9.1 mục 5.1).
+// Một khoảng mất đã ghi (06.1 bảng agent_receive_gap; LLD 9.1 mục 5.1).
 message ReceiveGap {
   edr.lab.uplink.v1.Stream stream = 1; // Luồng có khoảng.
   ReceiveGapKind kind = 2; // Loại khoảng, quyết định cách hiển thị.
@@ -833,7 +833,7 @@ message RejectEnrollmentRequestResponse {
   EnrollmentRequest request = 1;
 }
 
-// Lấy số khoảng thiếu từ bản cài thuộc nhóm thực tại lúc đọc.
+// Lấy số khoảng mất từ bản cài thuộc nhóm thực tại lúc đọc.
 message GetReceiveGapCountsRequest {
   AdminActor actor = 1; // API Gateway lấy danh tính và nhóm từ IAM Check.
 }

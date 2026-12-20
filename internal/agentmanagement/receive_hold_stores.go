@@ -83,9 +83,10 @@ const clickhouseMaxBody = 256 << 20
 // 1), cũng là bốn topic danh tính "restore" có quyền READ.
 var recoveryTopics = []string{rawcontract.Topic, rawcontract.ScanTopic, normcontract.DLQTopic, normcontract.ScanDLQTopic}
 
-// eventStreams là các luồng có bản ghi trong kho sự kiện (06.1 "Trình tự ghi
-// lô" bước 3). STATUS và COMMAND_RESULT không lên bus nên không bị chặn.
-var eventStreams = []uplink.Stream{uplink.Stream_STREAM_TELEMETRY, uplink.Stream_STREAM_ALERT, uplink.Stream_STREAM_SCAN}
+// eventStreams là các luồng có bản ghi trong kho sự kiện, lấy từ hợp đồng
+// (rawcontract.EventStreams). STATUS và COMMAND_RESULT không lên bus nên
+// không bị chặn.
+var eventStreams = rawcontract.EventStreams
 
 // topicStreams cho biết luồng nào được phép có trên mỗi topic: TELEMETRY và
 // ALERT trên agent.events.raw và DLQ của nó, SCAN trên agent.scan và DLQ của
@@ -95,14 +96,6 @@ var topicStreams = map[string][]uplink.Stream{
 	normcontract.DLQTopic:     {uplink.Stream_STREAM_TELEMETRY, uplink.Stream_STREAM_ALERT},
 	rawcontract.ScanTopic:     {uplink.Stream_STREAM_SCAN},
 	normcontract.ScanDLQTopic: {uplink.Stream_STREAM_SCAN},
-}
-
-// sourceTopic là topic nguồn của từng luồng sự kiện: mọi bản ghi Gateway
-// từng ghi của luồng đều qua topic này trước khi tới DLQ hay ClickHouse.
-var sourceTopic = map[uplink.Stream]string{
-	uplink.Stream_STREAM_TELEMETRY: rawcontract.Topic,
-	uplink.Stream_STREAM_ALERT:     rawcontract.Topic,
-	uplink.Stream_STREAM_SCAN:      rawcontract.ScanTopic,
 }
 
 // queueEpoch là queue_epoch 16 byte dạng mảng, dùng làm khoá map.
@@ -396,12 +389,7 @@ func (e *busEnvelope) fingerprints() ([][]byte, bool) {
 	if err != nil || int64(len(elements)) != e.last-e.first+1 {
 		return nil, false
 	}
-	out := make([][]byte, len(elements))
-	for i, element := range elements {
-		fp := uplinkcontract.Fingerprint(e.batch.GetPayloadVersion(), element)
-		out[i] = fp[:]
-	}
-	return out, true
+	return uplinkcontract.Fingerprints(e.batch.GetPayloadVersion(), elements), true
 }
 
 // clickhouseRows gửi một truy vấn chỉ đọc tới kho bằng danh tính edr_restore
@@ -480,8 +468,8 @@ func clickhouseRows(ctx context.Context, opts RecoveryOptions, sql string, param
 
 // storeEpoch là một (Agent, epoch) đọc được từ kho, khoá map của bản tóm tắt.
 type storeEpoch struct {
-	agent uuid.UUID
-	epoch queueEpoch
+	agent uuid.UUID  // Agent của bản ghi (key và agent_id trong envelope).
+	epoch queueEpoch // Hàng đợi của bản ghi.
 }
 
 // epochSeen tóm tắt một epoch trong ba kho cho lệnh lập phạm vi.

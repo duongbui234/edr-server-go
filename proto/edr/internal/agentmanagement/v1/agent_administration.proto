@@ -13,6 +13,10 @@ service AgentAdministrationService {
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
+  // GetReceiveGapCounts đếm khoảng mất (agent_receive_gap) theo loại, chỉ
+  // trên bản cài thuộc nhóm trong phạm vi actor, cho trang Tình trạng thu
+  // thập. Lỗi: PERMISSION_DENIED khi actor thiếu quyền, UNAVAILABLE khi
+  // database không trả lời.
   rpc GetReceiveGapCounts(GetReceiveGapCountsRequest) returns (GetReceiveGapCountsResponse);
   rpc ListAgentGroups(ListAgentGroupsRequest) returns (ListAgentGroupsResponse);
   rpc CreateAgentGroup(CreateAgentGroupRequest) returns (CreateAgentGroupResponse);
@@ -25,13 +29,18 @@ service AgentAdministrationService {
   rpc RejectEnrollmentRequest(RejectEnrollmentRequestRequest) returns (RejectEnrollmentRequestResponse);
 }
 
+// Yêu cầu ảnh chụp phạm vi chặn; không có tham số vì luôn lấy toàn bộ.
 message GetUplinkHoldsRequest {}
 
+// Ảnh chụp mọi phạm vi chặn sau khôi phục (06.1 Q50) tại một thời điểm.
+// Event Search ẩn các số nằm trong phạm vi này khi đọc kho.
 message GetUplinkHoldsResponse {
   repeated UplinkHold holds = 1; // Toàn bộ phạm vi, không lọc theo nhóm.
   bool complete = 2; // Bắt buộc bật cả khi tập rỗng; thiếu thì dừng lượt đọc.
 }
 
+// Một khoảng số bị chặn của một luồng: các bản sao trên bus có số trong
+// khoảng chưa được xác nhận sau khôi phục, nên bị ẩn tới khi đối soát xong.
 message UplinkHold {
   string agent_id = 1; // Bản cài, kể cả khi không còn tiến độ.
   edr.lab.uplink.v1.Stream stream = 2; // Luồng của khoá nguồn.
@@ -102,7 +111,7 @@ message MachineInstallation {
   google.protobuf.Timestamp last_event_received_at = 11; // Giờ nhận của sự kiện mới đã commit, vắng mặt nếu chưa nhận.
 }
 
-// Loại khoảng thiếu dữ liệu, cùng giá trị với cột kind của agent_receive_gap (06.1).
+// Loại khoảng mất (bản ghi server không nhận được), cùng giá trị với cột kind của agent_receive_gap (06.1).
 enum ReceiveGapKind {
   RECEIVE_GAP_KIND_UNSPECIFIED = 0; // Giá trị mặc định của proto3, không bao giờ được gửi.
   RECEIVE_GAP_KIND_AGENT_DROPPED = 1; // Agent khai báo đã bỏ bằng GapNotice: "Dữ liệu đã bị bỏ".
@@ -110,7 +119,7 @@ enum ReceiveGapKind {
   RECEIVE_GAP_KIND_SERVER_BEHIND = 3; // Mốc server thấp hơn mốc Agent báo: "Cần đối soát".
 }
 
-// Một khoảng thiếu dữ liệu đã ghi (06.1 bảng agent_receive_gap; LLD 9.1 mục 5.1).
+// Một khoảng mất đã ghi (06.1 bảng agent_receive_gap; LLD 9.1 mục 5.1).
 message ReceiveGap {
   edr.lab.uplink.v1.Stream stream = 1; // Luồng có khoảng.
   ReceiveGapKind kind = 2; // Loại khoảng, quyết định cách hiển thị.
@@ -296,15 +305,17 @@ message RejectEnrollmentRequestResponse {
   EnrollmentRequest request = 1;
 }
 
-// Lấy số khoảng thiếu từ bản cài thuộc nhóm thực tại lúc đọc.
+// Lấy số khoảng mất từ bản cài thuộc nhóm thực tại lúc đọc.
 message GetReceiveGapCountsRequest {
   AdminActor actor = 1; // API Gateway lấy danh tính và nhóm từ IAM Check.
 }
 
+// Số khoảng mất theo loại trong phạm vi actor.
 message GetReceiveGapCountsResponse {
   repeated ReceiveGapCount counts = 1; // Rỗng nếu không có khoảng trong phạm vi.
 }
 
+// Tổng các khoảng mất của một loại (ReceiveGapKind) trong phạm vi.
 message ReceiveGapCount {
   uint32 kind = 1; // 1 Agent khai báo, 2 đổi epoch, 3 mốc server lùi.
   uint64 gaps = 2; // Số khoảng loại này.

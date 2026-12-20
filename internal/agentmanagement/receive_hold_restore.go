@@ -41,10 +41,10 @@ const recoveryLockKey = "edr-agent-management:receive-hold"
 // holdRange là một khoảng chặn: luồng, epoch (nil là mọi epoch) và hai cận
 // đóng.
 type holdRange struct {
-	stream uplink.Stream
-	epoch  []byte
-	first  int64
-	last   int64
+	stream uplink.Stream // Luồng bị chặn (telemetry, alert, scan…).
+	epoch  []byte        // queue_epoch 16 byte; nil chặn mọi epoch (Agent không đọc được kho).
+	first  int64         // Cận dưới, tính cả số này.
+	last   int64         // Cận trên, tính cả số này.
 }
 
 // covers cho biết khoảng h có chứa trọn khoảng other không: cùng luồng, epoch
@@ -57,10 +57,10 @@ func (h holdRange) covers(other holdRange) bool {
 // holdDetail là một khoảng trong bằng chứng kiểm toán. QueueEpoch nil (JSON
 // null) là khoảng chặn mọi epoch.
 type holdDetail struct {
-	Stream     int32   `json:"stream"`
-	QueueEpoch *string `json:"queue_epoch"`
-	FirstSeq   int64   `json:"first_seq"`
-	LastSeq    int64   `json:"last_seq"`
+	Stream     int32   `json:"stream"`      // Giá trị enum Stream của luồng.
+	QueueEpoch *string `json:"queue_epoch"` // Hex thường của epoch; nil (null) là mọi epoch.
+	FirstSeq   int64   `json:"first_seq"`   // Cận dưới, tính cả số này.
+	LastSeq    int64   `json:"last_seq"`    // Cận trên, tính cả số này.
 }
 
 // detail đổi khoảng sang dạng ghi vào audit_events.details.
@@ -195,7 +195,7 @@ func RestoreReceiveHolds(ctx context.Context, db *sql.DB, opts RecoveryOptions) 
 			ObjectID:   agent.String(),         // Agent bị chặn.
 			Outcome:    "success",              // Chỉ ghi khi giao dịch sẽ commit.
 			Details:    raw,                    // Khoảng và epoch đã thêm.
-			RequestID:  requestID,
+			RequestID:  requestID,              // Nối bằng chứng của cùng một lần chạy lệnh.
 		}); err != nil {
 			return RestoreResult{}, err
 		}
@@ -297,7 +297,7 @@ func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *st
 		return bytes.Compare(b.epoch[:], a.epoch[:])
 	})
 	for i, key := range unknown {
-		state, retiredAt, name := int16(epochUndetermined), sql.NullTime{}, "undetermined"
+		state, retiredAt, name := epochUndetermined, sql.NullTime{}, "undetermined"
 		if i > 0 {
 			// Chỉ epoch nhận muộn nhất có thể là hàng đợi hiện tại của Agent;
 			// epoch trung gian nghỉ ngay để ảnh đĩa cũ không giành quyền.
@@ -312,7 +312,7 @@ func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *st
 		states[key.epoch] = state
 		plan.epochs = append(plan.epochs, epochDetail{QueueEpoch: key.epoch.hex(), State: name})
 	}
-	cursors, err := readCursors(ctx, tx, agent)
+	cursors, err := readReceiveCursors(ctx, tx, agent, false)
 	if err != nil {
 		return err
 	}
@@ -344,33 +344,6 @@ func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *st
 	return nil
 }
 
-// readCursors đọc mốc từng luồng của Agent. Bên gọi đã khoá các hàng epoch,
-// và mọi giao dịch đổi mốc cũng khoá chúng trước, nên đọc không khoá vẫn ổn
-// định tới hết giao dịch.
-//
-// Trả map luồng → mốc; lỗi khi câu lệnh SQL lỗi.
-func readCursors(ctx context.Context, tx *sql.Tx, agent uuid.UUID) (map[uplink.Stream]storedCursor, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT stream, queue_epoch, acked_seq FROM agent_receive_cursor WHERE agent_id = $1`, agent)
-	if err != nil {
-		return nil, fmt.Errorf("đọc mốc: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	cursors := map[uplink.Stream]storedCursor{}
-	for rows.Next() {
-		var stream int16
-		var cursor storedCursor
-		if err := rows.Scan(&stream, &cursor.epoch, &cursor.acked); err != nil {
-			return nil, fmt.Errorf("đọc mốc: %w", err)
-		}
-		cursors[uplink.Stream(stream)] = cursor
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("đọc mốc: %w", err)
-	}
-	return cursors, nil
-}
-
 // storedHold là một hàng agent_receive_hold đọc dưới khoá.
 type storedHold struct {
 	id        int64     // hold_id, định danh khi tách hay xoá.
@@ -379,7 +352,14 @@ type storedHold struct {
 }
 
 // lockHolds khoá các hàng chặn của Agent theo hold_id, bước cuối của thứ tự
-// khoá 06.1, và trả chúng dạng khoảng.
+// khoá 06.1, và trả chúng dạng khoảng (bỏ hold_id và giờ lập).
+//
+// Tham số:
+//   - ctx:   hạn của lệnh.
+//   - tx:    giao dịch đã khoá epoch và đọc mốc của Agent.
+//   - agent: Agent cần khoá.
+//
+// Trả các khoảng theo hold_id; lỗi khi câu lệnh SQL lỗi.
 func lockHolds(ctx context.Context, tx *sql.Tx, agent uuid.UUID) ([]holdRange, error) {
 	stored, err := lockStoredHolds(ctx, tx, agent)
 	if err != nil {
@@ -392,9 +372,16 @@ func lockHolds(ctx context.Context, tx *sql.Tx, agent uuid.UUID) ([]holdRange, e
 	return out, nil
 }
 
-// lockStoredHolds khoá và đọc mọi hàng chặn của Agent theo hold_id.
+// lockStoredHolds khoá và đọc mọi hàng chặn của Agent theo hold_id (bước cuối
+// của thứ tự khoá 06.1), kèm hold_id và giờ lập để lệnh đối soát tách hay xoá
+// đúng hàng.
 //
-// Trả các hàng; lỗi khi câu lệnh SQL lỗi.
+// Tham số:
+//   - ctx:   hạn của lệnh.
+//   - tx:    giao dịch đã khoá epoch và đọc mốc của Agent.
+//   - agent: Agent cần khoá.
+//
+// Trả các hàng theo hold_id; lỗi khi câu lệnh SQL lỗi.
 func lockStoredHolds(ctx context.Context, tx *sql.Tx, agent uuid.UUID) ([]storedHold, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT hold_id, created_at, stream, queue_epoch, first_seq, last_seq FROM agent_receive_hold
@@ -423,7 +410,13 @@ func lockStoredHolds(ctx context.Context, tx *sql.Tx, agent uuid.UUID) ([]stored
 // nằm trọn trong một hàng chặn (06.1 Q50 bước 1: "kiểm lại rồi mới khởi động
 // dịch vụ").
 //
-// Trả lỗi nêu Agent và luồng khi thiếu khoảng, hoặc khi đọc lỗi.
+// Tham số:
+//   - ctx:     hạn của lệnh.
+//   - db:      pool của lệnh (agent_management_restore), đọc sau commit.
+//   - planned: mọi khoảng phải có sau lệnh, theo Agent (agentRestorePlan.wanted).
+//
+// Trả nil khi mọi khoảng đã lập nằm trọn trong một hàng chặn; lỗi nêu Agent
+// và luồng khi thiếu khoảng, hoặc khi đọc lỗi.
 func verifyHolds(ctx context.Context, db *sql.DB, planned map[uuid.UUID][]holdRange) error {
 	for agent, wanted := range planned {
 		if len(wanted) == 0 {

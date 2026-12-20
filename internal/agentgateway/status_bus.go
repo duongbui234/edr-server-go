@@ -16,7 +16,7 @@ import (
 // (06.1 "Phân loại trên bus", việc mở 14, đề xuất chưa chốt). Lô STATUS đi
 // qua giữ chỗ, ghi bus và xác nhận như lô sự kiện, chỉ khác chỗ ghi: Gateway
 // phát từng Status cho Agent Management thay vì bọc RawUplinkBatch lên
-// agent.events.raw. Run dùng KafkaRawWriter; test có thể thay.
+// agent.events.raw. Run dùng KafkaBusWriter; test có thể thay.
 type StatusWriter interface {
 	// WriteAgentStatuses ghi mọi Status của một lô theo đúng thứ tự số, mỗi
 	// Status một bản ghi Kafka key agent_id, header edr-type=status,
@@ -40,7 +40,7 @@ type StatusWriter interface {
 //
 // Trả nil khi broker xác nhận mọi bản ghi; lỗi mã hoá, hoặc lỗi đầu tiên của
 // broker (hết hạn chờ, topic không tồn tại, thiếu quyền ghi, mất kết nối).
-func (w *KafkaRawWriter) WriteAgentStatuses(ctx context.Context, statuses []*amv1.AgentStatus) error {
+func (w *KafkaBusWriter) WriteAgentStatuses(ctx context.Context, statuses []*amv1.AgentStatus) error {
 	records := make([]*kgo.Record, 0, len(statuses))
 	for _, status := range statuses {
 		value, err := proto.Marshal(status)
@@ -58,7 +58,7 @@ func (w *KafkaRawWriter) WriteAgentStatuses(ctx context.Context, statuses []*amv
 			Headers: agentpresencecontract.StatusHeaders(),
 		})
 	}
-	return w.client.ProduceSync(ctx, records...).FirstErr()
+	return w.produce(ctx, records)
 }
 
 // agentStatuses dựng một AgentStatus cho mỗi phần tử đã giữ chỗ của lô
@@ -79,14 +79,12 @@ func (w *KafkaRawWriter) WriteAgentStatuses(ctx context.Context, statuses []*amv
 // rỗng, nằm ngoài lô hoặc không nối tiếp khoảng trước; lỗi khi một phần tử
 // không giải mã được (checkBatch đã giải mã cả lô nên không xảy ra).
 func agentStatuses(instanceID string, ref *amv1.SessionRef, installID string, epoch []byte, b *uplinkv1.UplinkBatch, elements [][]byte, runs []*amv1.UplinkRun) ([]*amv1.AgentStatus, error) {
+	// Cùng điều kiện với rawEnvelopes: khoảng phải nằm gọn và nối tiếp.
+	if err := checkRuns(b, len(elements), runs); err != nil {
+		return nil, err
+	}
 	var statuses []*amv1.AgentStatus
-	last := b.GetFirstSeq() + int64(len(elements)) - 1 // checkBatch đã loại trường hợp tràn.
-	for i, run := range runs {
-		// Cùng điều kiện với rawEnvelopes: khoảng phải nằm gọn và nối tiếp.
-		if run.GetFirstSeq() < b.GetFirstSeq() || run.GetLastSeq() < run.GetFirstSeq() || run.GetLastSeq() > last ||
-			(i > 0 && run.GetFirstSeq() != runs[i-1].GetLastSeq()+1) {
-			return nil, errRunsOutsideBatch
-		}
+	for _, run := range runs {
 		for seq := run.GetFirstSeq(); seq <= run.GetLastSeq(); seq++ {
 			var status uplinkv1.StatusV1
 			if err := proto.Unmarshal(elements[seq-b.GetFirstSeq()], &status); err != nil {

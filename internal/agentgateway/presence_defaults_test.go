@@ -36,9 +36,6 @@ func TestMaxConcurrentBatchesDefaultsToSixtyFour(t *testing.T) {
 	if cfg.MaxConcurrentBatches != 64 {
 		t.Fatalf("số lô đồng thời mặc định = %d, cần 64", cfg.MaxConcurrentBatches)
 	}
-	if defaultMaxConcurrentBatches != cfg.MaxConcurrentBatches {
-		t.Fatalf("mặc định khi dựng server trực tiếp = %d, khác cấu hình %d", defaultMaxConcurrentBatches, cfg.MaxConcurrentBatches)
-	}
 }
 
 // loadDefaultConfig đọc Config chỉ với các biến bắt buộc, để kiểm giá trị
