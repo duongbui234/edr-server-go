@@ -266,6 +266,9 @@ type eventStore struct {
 	alias string
 	// Mật khẩu từng tài khoản, sinh riêng cho mỗi kho.
 	adminPassword, migrationPassword, sinkPassword, searchPassword string
+	// restorePassword: mật khẩu edr_restore, danh tính chỉ đọc của lệnh phục
+	// hồi sau khôi phục PostgreSQL (ticket 13).
+	restorePassword string
 }
 
 // eventStoreOptions chỉnh một kho dựng riêng.
@@ -364,6 +367,7 @@ func startEventStoreContainer(ctx context.Context, opts eventStoreOptions) (*eve
 		migrationPassword: uuid.NewString(),
 		sinkPassword:      uuid.NewString(),
 		searchPassword:    uuid.NewString(), // Danh tính chỉ đọc của kho test.
+		restorePassword:   uuid.NewString(), // Danh tính chỉ đọc của lệnh phục hồi.
 	}
 	store.container, err = testcontainers.Run(ctx, eventStoreImage,
 		network.WithNetworkName([]string{store.alias}, netName),
@@ -377,8 +381,8 @@ func startEventStoreContainer(ctx context.Context, opts eventStoreOptions) (*eve
 			"EDR_CLICKHOUSE_MIGRATION_PASSWORD":    store.migrationPassword,
 			"EDR_CLICKHOUSE_EVENT_SINK_PASSWORD":   store.sinkPassword,
 			"EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD": store.searchPassword,
-			// Tài khoản đối soát có cấu hình riêng dù test lược đồ không dùng.
-			"EDR_CLICKHOUSE_RESTORE_PASSWORD": uuid.NewString(),
+			// Tài khoản của lệnh phục hồi; test khôi phục dùng, test khác bỏ qua.
+			"EDR_CLICKHOUSE_RESTORE_PASSWORD": store.restorePassword,
 		}),
 		testcontainers.WithFiles(files...),
 		// Cùng user với Compose.

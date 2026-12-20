@@ -1,0 +1,274 @@
+package integration
+
+import (
+	"context"
+	"encoding/hex"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
+	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
+	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
+	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
+	"github.com/duongbui234/edr-server-go/internal/eventsearch"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
+)
+
+// Ca chính của ticket 13 (06.1 "Mất dữ liệu giữ chỗ sau khôi phục (Q50)";
+// ADR 0011): bản sao PostgreSQL có mốc 43 trong khi kho đã có 44–47 với nhóm
+// gốc, rồi Máy đổi nhóm. Bảo trì có kế hoạch: dừng Agent Management, khôi
+// phục bản sao, chạy lệnh phục hồi bằng role riêng khi dịch vụ còn dừng, rồi
+// mới mở lại. Lệnh lập đúng khoảng chặn 44–47 (mốc + 1 tới số lớn nhất kho
+// thấy) và ghi kiểm toán. Sau khi mở lại, gửi lại 44 nhận RETRY_LATER, lô bắt
+// đầu ở 48 vẫn nhận SEQ_GAP như thường, và không nhóm nào thấy 44–47.
+func TestRestoreHoldsWhatStoresSawUntilReconciled(t *testing.T) {
+	t.Parallel()
+	r := startRestoreStores(t)
+	l := startLabWith(t, labOptions{rawBrokers: []string{r.bus.addr}})
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	epoch := queueEpochOf(t, st)
+	items := telemetryItems(t, 1, 50)
+	// Hàng đợi của Agent cấp số 1–50, để Agent nhận mốc 43 hay 47 server báo
+	// khi mở phiên lại; test gửi lô bằng tay theo từng bước của ca.
+	enqueueTelemetry(t, st, items)
+	session := openSession(t, l, id, st)
+	requireAck(t, sendBatch(t, session, 1, items[0:43]), 43)
+	replica := snapshotReceiveProgress(t, id.AgentID) // Bản sao lưu PostgreSQL lúc mốc 43.
+	requireAck(t, sendBatch(t, session, 44, items[43:47]), 47)
+	session.Close()
+	original := r.envelopes(t, rawcontract.Topic, id.AgentID)
+	require.Len(t, original, 2)
+	r.ingest(t, original...) // Event sink đã ghi 1–47 vào kho với nhóm gốc.
+	oldGroup, newGroup := moveMachine(t, l, id, st, "KT-06")
+
+	l.stopAgentManagement()
+	replica.restore(t)
+	result, err := agentmanagement.RestoreReceiveHolds(t.Context(), managementRestoreDB, r.options())
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.RestoreResult{Agents: 1, Holds: 1}, result)
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epoch, first: 44, last: 47}}, receiveHolds(t, id.AgentID))
+	var details string
+	require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `
+		SELECT details::text FROM audit_events
+		WHERE action = 'receive_hold.restore' AND object_type = 'agent' AND object_id = $1
+		  AND actor_type = 'operator' AND actor_id = 'test' AND outcome = 'success'`, id.AgentID).Scan(&details))
+	require.JSONEq(t, `{"holds":[{"stream":1,"queue_epoch":"`+hex.EncodeToString(epoch)+`","first_seq":44,"last_seq":47}]}`, details)
+	l.restartAgentManagement(t)
+
+	session = openSession(t, l, id, st)
+	reject := sendBatch(t, session, 44, items[43:50]).GetReject()
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, reject.GetCode(), "44 nằm trong phạm vi chặn")
+	require.Positive(t, reject.GetRetryAfterMs())
+	gap := sendBatch(t, session, 48, items[47:50]).GetReject()
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_SEQ_GAP, gap.GetCode(), "48–50 không giao phạm vi chặn")
+	require.EqualValues(t, 44, gap.GetExpectedSeq())
+	require.Len(t, r.envelopes(t, rawcontract.Topic, id.AgentID), len(original), "lô bị chặn không lên bus")
+	require.Equal(t, seqList(1, 43), seqsOf(r.visible(t, l, id.AgentID, epoch, oldGroup)), "nhóm gốc chỉ thấy phần đã xác nhận trong bản sao")
+	require.Empty(t, r.visible(t, l, id.AgentID, epoch, newGroup), "nhóm mới không thấy 44–47")
+}
+
+// restoreStores là bộ kho riêng của một test khôi phục: Redpanda (topic nguồn
+// và DLQ) và ClickHouse, để lệnh phục hồi chỉ thấy dữ liệu của test đó.
+type restoreStores struct {
+	bus   eventBus    // Broker riêng; Gateway của lab ghi lô lên đây.
+	store *eventStore // Kho riêng; test ghi dòng như Event sink.
+}
+
+// startRestoreStores dựng broker và kho riêng; t.Cleanup dọn cả hai.
+func startRestoreStores(t *testing.T) *restoreStores {
+	t.Helper()
+	bus, stop, err := startEventBroker(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(stop)
+	return &restoreStores{bus: bus, store: startEventStore(t, eventStoreOptions{})}
+}
+
+// options trả cấu hình kho cho lệnh phục hồi: broker và kho của test, không
+// TLS (kho test chỉ mở HTTP), danh tính chỉ đọc edr_restore của users.d.
+func (r *restoreStores) options() agentmanagement.RecoveryOptions {
+	return agentmanagement.RecoveryOptions{
+		KafkaBrokers:       []string{r.bus.addr},    // Broker riêng của test.
+		ClickHouseURL:      r.store.httpURL,         // Giao diện HTTP của kho test.
+		ClickHousePassword: r.store.restorePassword, // Mật khẩu edr_restore của kho test.
+		Actor:              "test",                  // actor_id của kiểm toán.
+	}
+}
+
+// envelopes đọc mọi RawUplinkBatch với key agentID trên topic của broker
+// riêng, theo thứ tự offset.
+func (r *restoreStores) envelopes(t *testing.T, topic, agentID string) []*rawv1.RawUplinkBatch {
+	t.Helper()
+	var out []*rawv1.RawUplinkBatch
+	for _, record := range topicRecords(t, []string{r.bus.addr}, topic) {
+		if string(record.Key) != agentID {
+			continue
+		}
+		envelope := &rawv1.RawUplinkBatch{}
+		require.NoError(t, proto.Unmarshal(record.Value, envelope))
+		out = append(out, envelope)
+	}
+	return out
+}
+
+// ingest ghi vào kho các dòng Event sink sẽ ghi cho từng phần tử của các
+// envelope: cùng ID (06.4 mục 2), nhóm, tên Máy, giờ nhận đầu và giờ phát
+// sinh của bản ghi.
+func (r *restoreStores) ingest(t *testing.T, envelopes ...*rawv1.RawUplinkBatch) {
+	t.Helper()
+	var rows []eventStoreRow
+	for _, envelope := range envelopes {
+		batch := envelope.GetBatch()
+		elements, err := uplinkcontract.SplitElements(batch.GetPayload())
+		require.NoError(t, err)
+		epochHex := hex.EncodeToString(envelope.GetQueueEpoch())
+		stream := int(batch.GetStream())
+		receivedAt := time.UnixMilli(envelope.GetFirstReceivedTimeUnixMs()).UTC()
+		for i, element := range elements {
+			item := &uplink.TelemetryItemV1{}
+			require.NoError(t, proto.Unmarshal(element, item))
+			seq := batch.GetFirstSeq() + int64(i)
+			row := testStoreRow(envelope.GetAgentId(), envelope.GetGroupId(), stream, seq, receivedAt)
+			row.EventID = eventIDFor(envelope.GetAgentId(), epochHex, stream, seq)
+			row.QueueEpoch = epochHex
+			row.Hostname = envelope.GetHostname()
+			row.Time = formatStoreTime(time.UnixMilli(item.GetEventTimeUnixMs()).UTC())
+			rows = append(rows, row)
+		}
+	}
+	r.store.insertAsSink(t, rows...)
+}
+
+// visible tra qua Event Search, với ảnh chụp phạm vi chặn mới lấy từ
+// Agent Management bằng danh tính API Gateway, các số của Agent mà người
+// dùng chỉ có nhóm group thấy được (06.1 Q50 bước 3).
+//
+// Trả sự kiện thấy được theo số TELEMETRY của epoch.
+func (r *restoreStores) visible(t *testing.T, l *lab, agentID string, epoch []byte, group string) map[int64]*es.EventItem {
+	t.Helper()
+	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
+	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	holds, err := am.NewAgentAdministrationServiceClient(conn).GetUplinkHolds(t.Context(), &am.GetUplinkHoldsRequest{})
+	require.NoError(t, err)
+	srv, err := eventsearch.NewServer(r.store.httpURL, r.store.searchPassword, time.Now, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	now := time.Now().Truncate(time.Millisecond) // Event Search chỉ nhận cận tròn mili giây (DateTime64(3)).
+	out, err := srv.ReadEvents(t.Context(), &es.ReadEventsRequest{
+		Actor: &am.AdminActor{UserId: "00000000-0000-4000-8000-000000000013", Role: "read_only", Ip: "127.0.0.1", GroupIds: []string{group}},
+		Holds: holds,
+		Query: &es.ReadEventsRequest_Filters{Filters: &es.EventFilters{
+			AgentId: agentID, TimeBasis: "received", Limit: 200,
+			From: timestamppb.New(now.Add(-time.Hour)), To: timestamppb.New(now.Add(time.Minute)),
+		}},
+	})
+	require.NoError(t, err)
+	bySeq := map[string]int64{}
+	epochHex := hex.EncodeToString(epoch)
+	for seq := int64(1); seq <= 200; seq++ {
+		bySeq[eventIDFor(agentID, epochHex, int(telemetry), seq)] = seq
+	}
+	visible := map[int64]*es.EventItem{}
+	for _, item := range out.GetItems() {
+		seq, ok := bySeq[item.GetEventId()]
+		require.True(t, ok, "sự kiện %s ngoài epoch của test", item.GetEventId())
+		visible[seq] = item
+	}
+	return visible
+}
+
+// seqsOf trả các số của kết quả visible theo thứ tự tăng, để so với seqList.
+func seqsOf(visible map[int64]*es.EventItem) []int64 {
+	seqs := make([]int64, 0, len(visible))
+	for seq := range visible {
+		seqs = append(seqs, seq)
+	}
+	slices.Sort(seqs)
+	return seqs
+}
+
+// receiveProgress là bản chụp tiến độ nhận của một Agent trong PostgreSQL:
+// epoch, mốc, chỗ giữ và khoảng mất, mỗi bảng một mảng JSON các hàng.
+type receiveProgress struct {
+	agentID                        string
+	epochs, cursors, pending, gaps string
+}
+
+// snapshotReceiveProgress chụp tiến độ nhận của agentID như bản sao lưu
+// PostgreSQL tại thời điểm gọi, bằng role sở hữu schema.
+func snapshotReceiveProgress(t *testing.T, agentID string) receiveProgress {
+	t.Helper()
+	p := receiveProgress{agentID: agentID}
+	for table, dst := range map[string]*string{
+		"agent_queue_epoch": &p.epochs, "agent_receive_cursor": &p.cursors,
+		"agent_receive_pending": &p.pending, "agent_receive_gap": &p.gaps,
+	} {
+		require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(),
+			`SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]')::text FROM `+table+` r WHERE agent_id = $1`, agentID).Scan(dst))
+	}
+	return p
+}
+
+// restore đưa tiến độ nhận của Agent về bản chụp, như khôi phục PostgreSQL
+// từ bản sao lưu: xoá hàng hiện có rồi chép lại hàng của bản chụp, theo thứ
+// tự khoá ngoại, trong một giao dịch.
+func (p receiveProgress) restore(t *testing.T) {
+	t.Helper()
+	tx, err := managementOwnerDB.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	for _, table := range []string{"agent_receive_gap", "agent_receive_pending", "agent_receive_cursor", "agent_queue_epoch"} {
+		_, err := tx.ExecContext(t.Context(), `DELETE FROM `+table+` WHERE agent_id = $1`, p.agentID)
+		require.NoError(t, err)
+	}
+	for _, step := range []struct{ table, rows, overriding string }{
+		{"agent_queue_epoch", p.epochs, ""},
+		{"agent_receive_cursor", p.cursors, ""},
+		{"agent_receive_pending", p.pending, ""},
+		{"agent_receive_gap", p.gaps, "OVERRIDING SYSTEM VALUE"}, // gap_id là cột identity.
+	} {
+		_, err := tx.ExecContext(t.Context(), `INSERT INTO `+step.table+` `+step.overriding+`
+			SELECT * FROM jsonb_populate_recordset(NULL::`+step.table+`, $1::jsonb)`, step.rows)
+		require.NoError(t, err)
+	}
+	require.NoError(t, tx.Commit())
+}
+
+// topicRecords đọc mọi bản ghi còn giữ trên partition 0 của topic (gói test
+// tạo mỗi topic một partition), đọc thẳng không vào consumer group.
+func topicRecords(t *testing.T, brokers []string, topic string) []*kgo.Record {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	client, err := kgo.NewClient(kgo.SeedBrokers(brokers...),
+		kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: {0: kgo.NewOffset().AtStart()}}))
+	require.NoError(t, err)
+	defer client.Close()
+	end := topicEnd(t, ctx, client, topic)
+	var out []*kgo.Record
+	for next := int64(-1); next < end-1; {
+		fetches := client.PollFetches(ctx)
+		require.NoError(t, ctx.Err(), "đọc %s tới offset %d", topic, end)
+		fetches.EachError(func(topic string, partition int32, err error) {
+			t.Fatalf("đọc %s/%d: %v", topic, partition, err)
+		})
+		fetches.EachRecord(func(record *kgo.Record) {
+			next = record.Offset
+			if record.Offset < end {
+				out = append(out, record)
+			}
+		})
+	}
+	return out
+}

@@ -405,6 +405,10 @@ type labOptions struct {
 	// maxConcurrentBatches: trần số lô Gateway xử lý cùng lúc; 0 = mặc định
 	// 64 của Gateway. Test quá tải đặt nhỏ để không phải dựng 65 Agent.
 	maxConcurrentBatches int
+	// rawBrokers: broker Gateway ghi lô; rỗng thì dùng Redpanda dùng chung.
+	// Test khôi phục (ticket 13) đặt broker riêng để lệnh phục hồi chỉ thấy
+	// dữ liệu của test đó.
+	rawBrokers []string
 }
 
 // startLab dựng lab với tuỳ chọn mặc định (xem startLabWith).
@@ -566,7 +570,11 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 	}
 	// Bộ ghi bus thật lên Redpanda dùng chung của gói test; test cần điều
 	// khiển thời điểm ghi thì bọc nó qua opts.rawWriter.
-	kafkaWriter, err := agentgateway.NewKafkaRawWriter(eventBrokers)
+	rawBrokers := eventBrokers
+	if len(opts.rawBrokers) != 0 {
+		rawBrokers = opts.rawBrokers
+	}
+	kafkaWriter, err := agentgateway.NewKafkaRawWriter(rawBrokers)
 	if err != nil {
 		t.Fatal(err)
 	}
