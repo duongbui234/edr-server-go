@@ -80,6 +80,13 @@ func startEventBroker(ctx context.Context) (eventBus, func(), error) {
 	return startEventBrokerWith(ctx, normcontract.DLQMaxMessageBytes)
 }
 
+// eventBrokerStartup là trần chờ Redpanda nhận kết nối Kafka sau khi container
+// chạy. make test chạy song song tới GOMAXPROCS test tích hợp, mỗi test dựng
+// Redpanda, ClickHouse và Vector riêng; lượt make check 20/12/2026 dựng 36
+// container trong một phút và hai Redpanda chưa nhận kết nối sau 30 giây.
+// Broker hỏng thật vẫn lỗi ở trần này, chỉ muộn hơn.
+const eventBrokerStartup = 90 * time.Second
+
 // startEventBrokerWith là startEventBroker với giới hạn kích thước bản ghi
 // của events.raw.dlq chọn được, để một test riêng dựng broker có DLQ từ chối
 // bản ghi (ca "DLQ bị từ chối" của Q15) mà không đụng broker dùng chung.
@@ -139,7 +146,8 @@ func startEventBrokerWith(ctx context.Context, dlqMaxBytes int) (eventBus, func(
 		return fail(err)
 	}
 	defer admin.Close()
-	for deadline := time.Now().Add(30 * time.Second); ; {
+	// Chờ có điều kiện tới khi broker nhận kết nối, trần eventBrokerStartup.
+	for deadline := time.Now().Add(eventBrokerStartup); ; {
 		pingCtx, cancel := context.WithTimeout(ctx, time.Second)
 		err := admin.Ping(pingCtx)
 		cancel()

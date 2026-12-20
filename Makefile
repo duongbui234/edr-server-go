@@ -60,8 +60,11 @@ lint: $(BIN)/golangci-lint
 	$(BIN)/golangci-lint run ./...
 
 # -race: bật bộ phát hiện truy cập dữ liệu đồng thời. -count=1: không dùng kết quả cache.
+# -timeout 20m: gói test/integration dựng hàng chục container và đã chạy gần
+# 500 giây, sát hạn mặc định 10 phút mỗi gói của go test; hết hạn thì go test
+# dừng cả gói giữa chừng thay vì báo test nào chậm.
 test:
-	go test -race -count=1 ./...
+	go test -race -count=1 -timeout 20m ./...
 
 # Dùng cùng lockfile như tầng build Console trong image API Gateway.
 console-check:
