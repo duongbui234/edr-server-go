@@ -646,11 +646,17 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   "${compose[@]}" stop clickhouse
   check "ClickHouse dừng: Agent vẫn nhận Ack tới số 6" \
     test "$(sim_state="${sim_state%.db}-prometheus.db" sim kt05 || true)" = "kt05 agent_id=$outage_agent batches=1 acked=3 acked_seq=6"
+  # collection_degraded giữ phản hồi cuối trong collection_last để in khi trượt.
   collection_degraded() {
+    collection_last="$(console_curl -b "$jar" "$collection_url")"
     grep -Eq '"storage":\{"status":"degraded","pending":"3","oldest_age_ms":"[0-9]+","destination_error_ms":"[0-9]+"' \
-      <(console_curl -b "$jar" "$collection_url")
+      <<<"$collection_last"
   }
+  failed_before=$failed
   check "ClickHouse dừng: Ghi kho báo Suy giảm, còn ba sự kiện chờ" eventually 105 collection_degraded
+  # Trượt thì in phản hồi cuối (chỉ số đo tổng hợp, không có bí mật): phân biệt
+  # chặng Ghi kho thiếu hẳn, còn Chậm hay đích chưa lỗi đủ 60 giây.
+  ((failed == failed_before)) || echo "    Tình trạng thu thập cuối: ${collection_last:-}" >&2
   "${compose[@]}" start clickhouse
   check "ClickHouse trở lại: đủ sáu sự kiện tra cứu được" eventually 90 outage_events 6
   check "ClickHouse trở lại: Ghi kho về Bình thường" eventually 45 collection_ready
