@@ -514,8 +514,8 @@ type CollectionStage struct {
 	state               protoimpl.MessageState       `protogen:"open.v1"`
 	Status              string                       `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`                                                                // no_data, degraded, slow hoặc normal theo thứ tự 9.1 mục 5.2.
 	Pending             *uint64                      `protobuf:"varint,2,opt,name=pending,proto3,oneof" json:"pending,omitempty"`                                                       // Vắng khi thiếu số đo, 0 khi hàng đo được đang trống.
-	OldestAgeMs         *uint64                      `protobuf:"varint,3,opt,name=oldest_age_ms,json=oldestAgeMs,proto3,oneof" json:"oldest_age_ms,omitempty"`                          // Tuổi ước lượng theo đồng hồ Prometheus.
-	DestinationErrorMs  *uint64                      `protobuf:"varint,4,opt,name=destination_error_ms,json=destinationErrorMs,proto3,oneof" json:"destination_error_ms,omitempty"`     // Chỉ có trong một chuỗi lỗi đang diễn ra.
+	OldestAgeMs         *int64                       `protobuf:"varint,3,opt,name=oldest_age_ms,json=oldestAgeMs,proto3,oneof" json:"oldest_age_ms,omitempty"`                          // Tuổi ước lượng theo đồng hồ Prometheus.
+	DestinationErrorMs  *int64                       `protobuf:"varint,4,opt,name=destination_error_ms,json=destinationErrorMs,proto3,oneof" json:"destination_error_ms,omitempty"`     // Chỉ có trong một chuỗi lỗi đang diễn ra.
 	ReceivedPerSecond   *float64                     `protobuf:"fixed64,5,opt,name=received_per_second,json=receivedPerSecond,proto3,oneof" json:"received_per_second,omitempty"`       // Lô/giây, chỉ chặng chuẩn hoá.
 	NormalizedPerSecond *float64                     `protobuf:"fixed64,6,opt,name=normalized_per_second,json=normalizedPerSecond,proto3,oneof" json:"normalized_per_second,omitempty"` // Sự kiện/giây, chỉ chặng chuẩn hoá.
 	SampledAt           *timestamppb.Timestamp       `protobuf:"bytes,7,opt,name=sampled_at,json=sampledAt,proto3" json:"sampled_at,omitempty"`                                         // Mẫu cũ nhất trong các nguồn cần thiết.
@@ -569,14 +569,14 @@ func (x *CollectionStage) GetPending() uint64 {
 	return 0
 }
 
-func (x *CollectionStage) GetOldestAgeMs() uint64 {
+func (x *CollectionStage) GetOldestAgeMs() int64 {
 	if x != nil && x.OldestAgeMs != nil {
 		return *x.OldestAgeMs
 	}
 	return 0
 }
 
-func (x *CollectionStage) GetDestinationErrorMs() uint64 {
+func (x *CollectionStage) GetDestinationErrorMs() int64 {
 	if x != nil && x.DestinationErrorMs != nil {
 		return *x.DestinationErrorMs
 	}
@@ -780,8 +780,8 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\x0fCollectionStage\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1d\n" +
 	"\apending\x18\x02 \x01(\x04H\x00R\apending\x88\x01\x01\x12'\n" +
-	"\roldest_age_ms\x18\x03 \x01(\x04H\x01R\voldestAgeMs\x88\x01\x01\x125\n" +
-	"\x14destination_error_ms\x18\x04 \x01(\x04H\x02R\x12destinationErrorMs\x88\x01\x01\x123\n" +
+	"\roldest_age_ms\x18\x03 \x01(\x03H\x01R\voldestAgeMs\x88\x01\x01\x125\n" +
+	"\x14destination_error_ms\x18\x04 \x01(\x03H\x02R\x12destinationErrorMs\x88\x01\x01\x123\n" +
 	"\x13received_per_second\x18\x05 \x01(\x01H\x03R\x11receivedPerSecond\x88\x01\x01\x127\n" +
 	"\x15normalized_per_second\x18\x06 \x01(\x01H\x04R\x13normalizedPerSecond\x88\x01\x01\x129\n" +
 	"\n" +

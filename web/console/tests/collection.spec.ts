@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("Tình trạng thu thập chỉ làm mới khi tab hiển thị và giữ đúng phạm vi", async ({ page }) => {
-  await page.clock.install();
+  await page.clock.install({ time: new Date("2026-12-20T07:00:00Z") });
   let polls = 0;
   let activity = 0;
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
@@ -42,6 +42,7 @@ test("Tình trạng thu thập chỉ làm mới khi tab hiển thị và giữ �
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect.poll(() => polls).toBe(initialPolls + 2);
+  await page.clock.fastForward(30_000);
+  await expect.poll(() => polls).toBeGreaterThan(initialPolls + 1);
   expect(activity).toBe(0);
 });

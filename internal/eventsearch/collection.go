@@ -37,7 +37,7 @@ const (
 	deliveryFailures = "edr_kafka_source_delivery_failures_total" // Tuỳ chọn từ Vector của ticket 21.
 	// Chỉ lấy nhãn và tên cố định từ cấu hình scrape nội bộ. Dùng range
 	// vector để lấy timestamp của mẫu thực, kể cả đúng biên 90 giây.
-	currentCollection  = `{job=~"redpanda|event-normalize|event-sink",__name__=~"up|redpanda_kafka_(max_offset|consumer_group_committed_offset)|vector_component_(received|sent)_events_total|edr_event_(normalize|sink)_dlq_records_total|edr_kafka_source_delivery_failures_total"}[91s]`
+	currentCollection  = `{job=~"redpanda|event-normalize|event-sink",__name__=~"up|redpanda_kafka_(max_offset|consumer_group_committed_offset)|vector_(component_sent_events_total|http_client_(errors|responses)_total)|edr_event_(normalize|sink)_dlq_records_total|edr_kafka_source_delivery_failures_total"}[91s]`
 	offsetHistory      = `redpanda_kafka_max_offset{job="redpanda"}[7d]`
 	destinationHistory = `{job="event-sink",__name__=~"vector_(http_client_(errors|responses)_total|component_sent_events_total|uptime_seconds)"}[7d]`
 )
@@ -96,11 +96,11 @@ func (s *Server) ReadCollection(ctx context.Context, req *es.ReadCollectionReque
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	now := s.now() // Đồng hồ tiêm vào của Event Search để kiểm lệch giờ.
 	eval, err := queryCollection[model.Scalar](ctx, c, "time()", time.Time{})
 	if err != nil {
 		return &es.ReadCollectionResponse{}, nil
 	}
+	now := s.now()              // Đồng hồ tiêm vào của Event Search để kiểm lệch giờ.
 	at := eval.Timestamp.Time() // Cùng đồng hồ với giờ Redpanda/Vector được scrape.
 	if at.After(now.Add(s.skew)) {
 		c.skewRejected.Inc()
@@ -115,35 +115,36 @@ func (s *Server) ReadCollection(ctx context.Context, req *es.ReadCollectionReque
 		return out, nil
 	}
 	var offsets model.Matrix
-	out.Normalize = collectionQueue(current, bus, normalize, at, normcontract.ConsumerGroup, func() model.Matrix {
+	out.Normalize = collectionQueue(current, bus, normalize, at, normcontract.ConsumerGroup, nil, func() model.Matrix {
 		offsets = c.query(ctx, offsetHistory, at)
 		return offsets
 	})
-	out.Storage = collectionQueue(current, bus, storage, at, sinkcontract.ConsumerGroup, func() model.Matrix {
+	var failedFor *time.Duration
+	if hasDestinationFailure(current, storage) {
+		history := c.query(ctx, destinationHistory, at)
+		if history == nil {
+			storage = time.Time{}
+		} else {
+			failedFor = destinationFailure(history, model.TimeFromUnixNano(storage.UnixNano()), at)
+		}
+	}
+	out.Storage = collectionQueue(current, bus, storage, at, sinkcontract.ConsumerGroup, failedFor, func() model.Matrix {
 		if offsets == nil {
 			offsets = c.query(ctx, offsetHistory, at)
 		}
 		return offsets
 	})
 	if out.Normalize != nil {
-		out.Normalize.ReceivedPerSecond = collectionRate(current, normalize, "vector_component_received_events_total", "raw_batches")
-		out.Normalize.NormalizedPerSecond = collectionRate(current, normalize, "vector_component_sent_events_total", "normalized_events")
+		out.Normalize.ReceivedPerSecond = collectionRate(current, normalize, "raw_batches")
+		out.Normalize.NormalizedPerSecond = collectionRate(current, normalize, "normalized_events")
+		out.Normalize.DeliveryFailures = deliveryCounts(current, normalizeJob, normalize)
 	}
 	if out.Storage != nil {
-		history := c.query(ctx, destinationHistory, at)
-		if history == nil {
-			out.Storage = nil
-		} else {
-			failedFor := destinationFailure(history, model.TimeFromUnixNano(storage.UnixNano()), at)
-			out.Storage.Status = collectionState(at, out.Storage.GetSampledAt().AsTime(), 0, time.Duration(out.Storage.GetOldestAgeMs())*time.Millisecond, failedFor)
-			if failedFor != nil {
-				out.Storage.DestinationErrorMs = new(uint64(failedFor.Milliseconds()))
-			}
-		}
+		out.Storage.DeliveryFailures = deliveryCounts(current, storageJob, storage)
 	}
-	for job, stage := range map[string]*es.CollectionStage{normalizeJob: out.Normalize, storageJob: out.Storage} {
-		if stage != nil {
-			stage.DeliveryFailures = deliveryCounts(current, job, map[string]time.Time{normalizeJob: normalize, storageJob: storage}[job])
+	for _, stage := range []*es.CollectionStage{out.Normalize, out.Storage, out.Dlq} {
+		if stage.GetSampledAt() != nil && stage.GetSampledAt().AsTime().After(now) {
+			stage.SampledAt = timestamppb.New(now) // Kẹp mốc hiển thị khi hai máy lệch trong dung sai.
 		}
 	}
 	return out, nil
@@ -179,7 +180,7 @@ func queryCollection[T model.Scalar | model.Matrix](ctx context.Context, c *coll
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return out, fmt.Errorf("Prometheus trả HTTP %d", resp.StatusCode)
+		return out, fmt.Errorf("điểm đọc Prometheus trả HTTP %d", resp.StatusCode)
 	}
 	var body struct {
 		Status   string   `json:"status"`
@@ -194,7 +195,7 @@ func queryCollection[T model.Scalar | model.Matrix](ctx context.Context, c *coll
 		return out, err
 	}
 	if body.Status != "success" || len(body.Warnings) > 0 {
-		return out, fmt.Errorf("Prometheus trả số đo không đầy đủ")
+		return out, fmt.Errorf("thiếu số đo trong phản hồi Prometheus")
 	}
 	return body.Data.Result, nil
 }
@@ -247,7 +248,7 @@ func sampleAt(series *model.SampleStream, at time.Time) (float64, bool) {
 
 // collectionQueue ghép high watermark và commit theo từng partition, với
 // nhóm đã định sẵn. Chỉ ước lượng tuổi từ lịch sử khi thực sự có lag.
-func collectionQueue(matrix model.Matrix, bus, target, at time.Time, group string, history func() model.Matrix) *es.CollectionStage {
+func collectionQueue(matrix model.Matrix, bus, target, at time.Time, group string, failedFor *time.Duration, history func() model.Matrix) *es.CollectionStage {
 	if target.IsZero() {
 		return nil
 	}
@@ -306,11 +307,15 @@ func collectionQueue(matrix model.Matrix, bus, target, at time.Time, group strin
 	if target.Before(sample) {
 		sample = target
 	}
-	return &es.CollectionStage{
-		Status:  collectionState(at, sample, 0, oldest, nil),
-		Pending: &pending, OldestAgeMs: new(uint64(oldest.Milliseconds())),
+	out := &es.CollectionStage{
+		Status:  collectionState(at, sample, 0, oldest, failedFor),
+		Pending: &pending, OldestAgeMs: new(oldest.Milliseconds()),
 		SampledAt: timestamppb.New(sample),
 	}
+	if failedFor != nil {
+		out.DestinationErrorMs = new(failedFor.Milliseconds())
+	}
+	return out
 }
 
 // oldestWaiting tìm mẫu high watermark cuối cùng chưa vượt commit. Nếu
@@ -323,11 +328,17 @@ func oldestWaiting(matrix model.Matrix, labels model.Metric, commit float64, at 
 		for i := len(series.Values) - 2; i >= 0; i-- {
 			point := series.Values[i]
 			if float64(point.Value) <= commit {
-				if series.Values[i+1].Timestamp.Sub(point.Timestamp) > scrapePeriod+time.Second {
+				next := series.Values[i+1].Timestamp.Time()
+				if next.Sub(point.Timestamp.Time()) > scrapePeriod+time.Second {
 					// Jitter lịch scrape nhỏ hơn một giây; mất hẳn lượt thì bỏ mẫu.
 					return 0, false
 				}
-				return max(0, at.Sub(point.Timestamp.Time())), true
+				// Kẹp jitter để mức ước lượng cao hơn tuổi thật tối đa một lượt scrape.
+				earliest := point.Timestamp.Time()
+				if bound := next.Add(-scrapePeriod); bound.After(earliest) {
+					earliest = bound
+				}
+				return max(0, at.Sub(earliest)), true
 			}
 		}
 		return historyLimit, true
@@ -337,9 +348,9 @@ func oldestWaiting(matrix model.Matrix, labels model.Metric, commit float64, at 
 
 // collectionRate đo tốc độ bằng mẫu Vector trong cửa sổ 90 giây. Vector tạo
 // bộ đếm theo nhu cầu: scrape còn sống mà chưa xuất bộ đếm nghĩa là 0.
-func collectionRate(matrix model.Matrix, at time.Time, name, component string) *float64 {
+func collectionRate(matrix model.Matrix, at time.Time, component string) *float64 {
 	for _, series := range matrix {
-		if series.Metric[model.MetricNameLabel] != model.LabelValue(name) || series.Metric["job"] != normalizeJob ||
+		if series.Metric[model.MetricNameLabel] != "vector_component_sent_events_total" || series.Metric["job"] != normalizeJob ||
 			series.Metric["component_id"] != model.LabelValue(component) {
 			continue
 		}
@@ -354,6 +365,27 @@ func collectionRate(matrix model.Matrix, at time.Time, name, component string) *
 	return new(float64(0))
 }
 
+// isDestinationError chọn lỗi thử INSERT từ client HTTP của Event sink.
+func isDestinationError(metric model.Metric) bool {
+	name := metric[model.MetricNameLabel]
+	return name == "vector_http_client_errors_total" ||
+		name == "vector_http_client_responses_total" && (strings.HasPrefix(string(metric["status"]), "4") ||
+			strings.HasPrefix(string(metric["status"]), "5"))
+}
+
+// hasDestinationFailure tránh đọc bảy ngày lịch sử khi tiến trình hiện tại
+// chưa ghi nhận lần thử nào lỗi. at là lượt scrape mới nhất của Event sink.
+func hasDestinationFailure(matrix model.Matrix, at time.Time) bool {
+	for _, series := range matrix {
+		if series.Metric["job"] == storageJob && isDestinationError(series.Metric) {
+			if v, ok := sampleAt(series, at); ok && v > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // destinationFailure so mức tăng từ các mẫu ClickHouse theo đúng thứ tự.
 // Thành công chấm dứt chuỗi, kể cả khi cùng mẫu có thêm một lỗi.
 func destinationFailure(matrix model.Matrix, current model.Time, at time.Time) *time.Duration {
@@ -362,9 +394,7 @@ func destinationFailure(matrix model.Matrix, current model.Time, at time.Time) *
 	for _, series := range matrix {
 		name := series.Metric[model.MetricNameLabel]
 		sent := name == "vector_component_sent_events_total" && series.Metric["component_id"] == "event_store"
-		failed := name == "vector_http_client_errors_total" ||
-			name == "vector_http_client_responses_total" && (strings.HasPrefix(string(series.Metric["status"]), "4") ||
-				strings.HasPrefix(string(series.Metric["status"]), "5"))
+		failed := isDestinationError(series.Metric)
 		if !sent && !failed && name != "vector_uptime_seconds" {
 			continue
 		}
@@ -430,25 +460,36 @@ func deliveryCounts(matrix model.Matrix, job string, at time.Time) []*es.Collect
 // collectionDLQ chỉ trả bộ đếm có nguồn và mã đã biết của 06/08. Nếu một
 // trong hai đích mất số liệu, bỏ cả chặng để số chưa đầy đủ không thành 0.
 func collectionDLQ(matrix model.Matrix, normalize, storage time.Time) *es.CollectionStage {
-	out := &es.CollectionStage{Status: "normal"}
-	stages := map[model.LabelValue]bool{}
+	if normalize.IsZero() || storage.IsZero() {
+		return nil
+	}
+	sample := normalize
+	if storage.Before(sample) {
+		sample = storage
+	}
+	out := &es.CollectionStage{Status: "normal", SampledAt: timestamppb.New(sample)}
+	seen := make(map[model.LabelValue]map[string]bool)
 	for _, series := range matrix {
 		name, topic, code := series.Metric[model.MetricNameLabel], series.Metric["source_topic"], series.Metric["error_code"]
 		var at time.Time
+		var expected []string
 		switch {
-		case name == normcontract.DLQRecordsMetric && (topic == "agent.events.raw" || topic == "agent.scan"):
-			at = normalize
-		case name == sinkcontract.DLQRecordsMetric && topic == normcontract.Topic:
-			at = storage
+		case name == normcontract.DLQRecordsMetric && series.Metric["job"] == normalizeJob && (topic == "agent.events.raw" || topic == "agent.scan"):
+			at, expected = normalize, normcontract.ErrorCodes
+		case name == sinkcontract.DLQRecordsMetric && series.Metric["job"] == storageJob && topic == normcontract.Topic:
+			at, expected = storage, sinkcontract.ErrorCodes
 		default:
 			continue
 		}
-		if v, ok := sampleAt(series, at); ok && (name == normcontract.DLQRecordsMetric && slices.Contains(normcontract.ErrorCodes, string(code)) || name == sinkcontract.DLQRecordsMetric && slices.Contains(sinkcontract.ErrorCodes, string(code))) {
-			stages[name] = true
+		if v, ok := sampleAt(series, at); ok && slices.Contains(expected, string(code)) {
+			if seen[topic] == nil {
+				seen[topic] = make(map[string]bool)
+			}
+			seen[topic][string(code)] = true
 			out.Errors = append(out.Errors, &es.CollectionError{SourceTopic: string(topic), ErrorCode: string(code), Count: uint64(v)})
 		}
 	}
-	if len(stages) != 2 {
+	if len(seen["agent.events.raw"]) != len(normcontract.ErrorCodes) || len(seen[normcontract.Topic]) != len(sinkcontract.ErrorCodes) {
 		return nil
 	}
 	return out

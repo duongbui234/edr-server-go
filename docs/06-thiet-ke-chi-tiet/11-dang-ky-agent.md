@@ -20,6 +20,8 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) bổ sung `GetUplinkHolds` vào hợp đồng quản trị; chỉ danh tính API Gateway được lấy ảnh chụp phạm vi chặn cho lượt đọc kho. Sửa theo: khối “Protobuf: quản trị Agent”. Chưa sửa theo: công cụ lập và thu hẹp phạm vi (ticket 13).
 
+**Thay đổi 20/12/2026** Ticket 11 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: hợp đồng quản trị Agent thêm `GetReceiveGapCounts` cho API Gateway, lấy số khoảng thiếu theo nhóm hiện tại của bản cài. Chưa sửa theo: số hàng đợi đo qua `Status` ở mốc 2B (ticket 16).
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:

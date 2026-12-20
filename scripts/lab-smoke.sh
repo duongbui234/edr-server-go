@@ -501,7 +501,8 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     local body
     body="$(console_curl -b "$jar" "$collection_url")"
     [[ "$(grep -o '"status":"normal"' <<<"$body" | wc -l)" = 3 ]] &&
-      grep -q '"error_code":"INVALID_RAW_ENVELOPE","count":"1"' <<<"$body"
+      grep -q '"error_code":"INVALID_RAW_ENVELOPE","count":"1"' <<<"$body" &&
+      grep -q '"error_code":"DELIVERY_REJECTED","count":"0"' <<<"$body"
   }
   check "Tình trạng thu thập đọc được offset và DLQ qua HTTPS" eventually 45 collection_ready
   check "Tình trạng thu thập từ chối PromQL" \
@@ -520,10 +521,25 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   outage_events() {
     local body
     body="$(console_curl -b "$jar" "$console_base/api/v1/events?agent_id=$outage_agent&time_basis=received")"
-    [[ "$(grep -o '"event_id":' <<<"$body" | wc -l)" = 3 ]]
+    [[ "$(grep -o '"event_id":' <<<"$body" | wc -l)" = "$1" ]]
   }
-  check "Prometheus dừng: ghi kho và tra cứu đủ ba sự kiện mới" eventually 60 outage_events
+  check "Prometheus dừng: ghi kho và tra cứu đủ ba sự kiện mới" eventually 60 outage_events 3
   "${compose[@]}" start prometheus
+  check "Prometheus thu lại được số đo sau khi khởi động" eventually 45 collection_ready
+
+  # Dừng riêng kho sau khi đã có offset làm mốc. Chờ chuỗi thử lại dài đủ
+  # 60 giây theo số đo, rồi cho sink tiếp tục mà không khởi động lại.
+  "${compose[@]}" stop clickhouse
+  check "ClickHouse dừng: Agent vẫn nhận Ack tới số 6" \
+    test "$(sim_state="${sim_state%.db}-prometheus.db" sim kt05 || true)" = "kt05 agent_id=$outage_agent batches=1 acked=3 acked_seq=6"
+  collection_degraded() {
+    grep -Eq '"storage":\{"status":"degraded","pending":"3","oldest_age_ms":"[0-9]+","destination_error_ms":"[0-9]+"' \
+      <(console_curl -b "$jar" "$collection_url")
+  }
+  check "ClickHouse dừng: Ghi kho báo Suy giảm, còn ba sự kiện chờ" eventually 105 collection_degraded
+  "${compose[@]}" start clickhouse
+  check "ClickHouse trở lại: đủ sáu sự kiện tra cứu được" eventually 90 outage_events 6
+  check "ClickHouse trở lại: Ghi kho về Bình thường" eventually 45 collection_ready
   # Tạo tài khoản thử rồi đăng nhập sai 5 lần: lần thứ 5 khoá tạm và ghi một
   # dòng outbox; worker phát lên topic alert của Redpanda.
   smoke_user="$(console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
