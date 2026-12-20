@@ -2,6 +2,8 @@ package integration
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -79,4 +81,56 @@ func TestDeliverReconnectsWhenReplyTimesOut(t *testing.T) {
 	require.Positive(t, telemetry[0].Elapsed)
 	require.Less(t, telemetry[0].Elapsed, cfg.ReplyTimeout, "Ack về trong hạn chờ")
 	require.False(t, telemetry[0].At.IsZero(), "ghi giờ nhận Ack để tính khoảng cách giữa hai Ack")
+}
+
+// Chế độ tải của Agent giả lập (ticket 19 Phase 2, kế hoạch Q33) dùng lại
+// đăng ký, mở phiên, hàng đợi và gửi lô. Ba Agent, mỗi Agent một danh tính,
+// chứng chỉ và tệp SQLite riêng, phát 10 sự kiện/giây trong 3 giây, gom tối
+// đa một giây. Mỗi Agent giữ một phiên suốt bài thử, mọi bản ghi được Ack,
+// mỗi lần gom thành một lô (không phải một lô mỗi bản ghi, cũng không dồn
+// một lô cuối bài), và trên agent.events.raw mỗi Agent có đúng các số
+// 1..bản ghi đã phát, không thiếu, không thừa.
+func TestRunLoadSendsEveryAgentOnItsOwnSession(t *testing.T) {
+	t.Parallel()
+	l := startLab(t)
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	cfg := l.simConfig(l.createToken(t, 3))
+	cfg.ReplyTimeout = 30 * time.Second
+	summary, err := agentsim.RunLoad(ctx, cfg, agentsim.LoadConfig{
+		Dir: dir, Agents: 3, FirstIndex: 1, Rate: 10, Window: time.Second,
+		Duration: 3 * time.Second, Drain: 30 * time.Second, Seed: 7,
+	})
+	require.NoError(t, err)
+	require.Len(t, summary.Agents, 3)
+
+	ids := map[string]bool{}
+	for _, a := range summary.Agents {
+		ids[a.AgentID] = true
+		require.Empty(t, a.Error, "Agent %d", a.Index)
+		require.Equal(t, fmt.Sprintf("LOAD-%03d", a.Index), a.Hostname)
+		require.FileExists(t, filepath.Join(dir, fmt.Sprintf("agent-%03d.db", a.Index)), "mỗi Agent một tệp SQLite")
+		require.InDelta(t, 30, a.Generated, 3, "10 sự kiện/giây trong 3 giây")
+		require.Equal(t, a.Generated, a.AckedSeq, "mọi bản ghi được Ack")
+		require.Equal(t, 1, a.Sessions, "một phiên suốt bài thử")
+		require.GreaterOrEqual(t, a.Batches, 3, "mỗi lần gom một giây thành một lô")
+		require.LessOrEqual(t, a.Batches, 5, "không gửi từng bản ghi một")
+
+		var seqs []int64
+		for _, e := range rawEnvelopes(t, a.AgentID) {
+			for i := range int64(e.GetBatch().GetCount()) {
+				seqs = append(seqs, e.GetBatch().GetFirstSeq()+i)
+			}
+		}
+		want := make([]int64, a.Generated)
+		for i := range want {
+			want[i] = int64(i) + 1
+		}
+		require.Equal(t, want, seqs, "bus có đúng 1..%d của Agent %d", a.Generated, a.Index)
+	}
+	require.Len(t, ids, 3, "mỗi Agent một danh tính")
+	for _, name := range []string{"agents.csv", "acks.csv"} {
+		require.FileExists(t, filepath.Join(dir, name), "kết quả thô cho load-report")
+	}
 }
