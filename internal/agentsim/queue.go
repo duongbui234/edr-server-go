@@ -192,9 +192,12 @@ func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]b
 		return 0, 0, full
 	}
 	first = last + 1
+	// Một giờ cho cả lần xếp hàng: Status tính tuổi bản ghi chờ lâu nhất từ đây.
+	enqueuedAt := s.clock.Now().UnixMilli()
 	for _, item := range items {
 		last++
-		if _, err := tx.ExecContext(ctx, `INSERT INTO queue_record (stream, seq, item) VALUES (?, ?, ?)`, int(stream), last, item); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO queue_record (stream, seq, item, enqueued_at_ms) VALUES (?, ?, ?, ?)`,
+			int(stream), last, item, enqueuedAt); err != nil {
 			return 0, 0, fmt.Errorf("lưu bản ghi: %w", err)
 		}
 	}

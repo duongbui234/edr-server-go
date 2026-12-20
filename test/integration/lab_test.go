@@ -583,6 +583,18 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 	if opts.rawWriter != nil {
 		rawWriter = opts.rawWriter(kafkaWriter)
 	}
+	// Bộ ghi Status: lên broker riêng của ca khi ca đọc agent.status
+	// (statusBrokers, cùng chỗ với tin kết nối), nếu không thì lên broker
+	// dùng chung. Không bọc qua opts.rawWriter: các ca giả broker lỗi chỉ
+	// nhắm luồng sự kiện.
+	statusWriter := kafkaWriter
+	if len(opts.statusBrokers) != 0 {
+		statusWriter, err = agentgateway.NewKafkaRawWriter(opts.statusBrokers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(statusWriter.Close)
+	}
 	gatewayOptions := agentgateway.Options{
 		ServerCertificate: serverCert,
 		ClientCAs:         pool,
@@ -601,6 +613,8 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		Revocations: revocations,
 		// RawWriter: ghi envelope lên agent.events.raw trước khi xác nhận lô.
 		RawWriter: rawWriter,
+		// StatusWriter: ghi Status lên agent.status trước khi xác nhận lô STATUS.
+		StatusWriter: statusWriter,
 		// BusWriteTimeout: như mặc định của cấu hình.
 		BusWriteTimeout: 5 * time.Second,
 		// MaxConcurrentBatches: 0 lấy mặc định 64; test quá tải đặt nhỏ.

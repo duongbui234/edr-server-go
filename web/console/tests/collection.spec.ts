@@ -46,3 +46,35 @@ test("Tình trạng thu thập chỉ làm mới khi tab hiển thị và giữ �
   await expect.poll(() => polls).toBeGreaterThan(initialPolls + 1);
   expect(activity).toBe(0);
 });
+
+test("Chặng Agent hiện bản ghi, byte và tuổi chờ theo Status cho phiên giới hạn nhóm", async ({ page }) => {
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
+    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a",
+    role: "read_only",
+    password_change_required: false,
+    csrf_token: "a".repeat(43),
+    idle_expires_at: "2027-01-01T00:00:00Z",
+    absolute_expires_at: "2027-01-01T12:00:00Z",
+  } }));
+  // Phiên giới hạn nhóm: Gateway chỉ trả chặng Agent và khoảng thiếu của nhóm.
+  await page.route("**/api/v1/collection/status", (route) => route.fulfill({ json: {
+    agent: {
+      status: "slow",
+      pending: "9",
+      pending_payload_bytes: "1050",
+      oldest_age_ms: "61000",
+      sampled_at: "2026-12-20T06:59:30Z",
+      errors: [],
+      delivery_failures: [],
+    },
+    receive_gaps: [],
+  } }));
+  await page.goto("/collection");
+  const agent = page.getByRole("region", { name: "Agent" });
+  await expect(agent.getByText("Chậm")).toBeVisible();
+  await expect(agent.getByText("9 bản ghi")).toBeVisible();
+  await expect(agent.getByText("Byte payload chờ gửi")).toBeVisible();
+  await expect(agent.getByText("1.050 byte")).toBeVisible();
+  await expect(agent.getByText("61 giây")).toBeVisible();
+  await expect(page.getByText("Chuẩn hoá", { exact: true })).toHaveCount(0);
+});

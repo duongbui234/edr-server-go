@@ -65,3 +65,35 @@ func canonicalID(id string) bool {
 	parsed, err := uuid.Parse(id)
 	return err == nil && parsed != uuid.Nil && parsed.String() == id
 }
+
+// QueueEpochBytes là độ dài queue_epoch (UUID nhị phân, 06.1 Hello).
+const QueueEpochBytes = 16
+
+// ValidateStatus kiểm một Status đọc từ agent.status trước khi Agent
+// Management áp (06.1 "Phân loại trên bus", việc mở 14). Chỉ kiểm khuôn dạng
+// định danh và số; tên Máy, hàng đợi vắng là hợp lệ. Lỗi ở đây là lỗi
+// INVALID_PAYLOAD: thử lại không bao giờ thành công.
+//
+// Tham số:
+//   - status: bản tin đã giải mã.
+//
+// Trả nil khi hợp lệ; lỗi mô tả trường sai.
+func ValidateStatus(status *amv1.AgentStatus) error {
+	switch {
+	case !ValidGatewayInstanceID(status.GetGatewayInstanceId()):
+		return errors.New("gateway_instance_id sai dạng")
+	case !canonicalID(status.GetSession().GetAgentId()):
+		return errors.New("agent_id sai dạng")
+	case !canonicalID(status.GetSession().GetSessionId()):
+		return errors.New("session_id sai dạng")
+	case !canonicalID(status.GetInstallId()):
+		return errors.New("install_id sai dạng")
+	case len(status.GetQueueEpoch()) != QueueEpochBytes:
+		return errors.New("queue_epoch phải dài 16 byte")
+	case status.GetRecordSeq() < 1:
+		return errors.New("record_seq phải từ 1")
+	case status.GetReceivedAtUnixMs() <= 0:
+		return errors.New("received_at_unix_ms phải dương")
+	}
+	return nil
+}

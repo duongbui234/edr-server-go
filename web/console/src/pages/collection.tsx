@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { z } from "zod";
 import { apiErrorMessage } from "../api";
 import { useAuth } from "../auth/auth-provider";
@@ -9,6 +9,8 @@ const counts = z.string().regex(/^\d+$/);
 const stageSchema = z.object({
   status: z.enum(["no_data", "degraded", "slow", "normal"]),
   pending: counts.optional(),
+  // Byte payload các bản ghi chờ gửi tại Agent; chỉ chặng Agent (ticket 16).
+  pending_payload_bytes: counts.optional(),
   oldest_age_ms: counts.optional(),
   destination_error_ms: counts.optional(),
   received_per_second: z.number().nonnegative().optional(),
@@ -94,13 +96,16 @@ function StageCard({ title, unit, stage, children }: {
   stage: Stage;
   children?: React.ReactNode;
 }) {
-  return <section className="min-w-0 rounded-lg border border-border bg-card p-4">
+  // Tên vùng là tiêu đề thẻ, để trình đọc màn hình và test tìm đúng chặng.
+  const headingId = useId();
+  return <section aria-labelledby={headingId} className="min-w-0 rounded-lg border border-border bg-card p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-semibold">{title}</h2>
+      <h2 id={headingId} className="font-semibold">{title}</h2>
       <span className={`rounded-md px-2 py-1 text-sm ${stateColors[stage.status]}`}>{stateLabels[stage.status]}</span>
     </div>
     {stage.status !== "no_data" && <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-sm">
       {stage.pending !== undefined && <><dt>Đang chờ</dt><dd>{integer(stage.pending)} {unit}</dd></>}
+      {stage.pending_payload_bytes !== undefined && <><dt>Byte payload chờ gửi</dt><dd>{integer(stage.pending_payload_bytes)} byte</dd></>}
       {stage.oldest_age_ms !== undefined && <><dt>Tuổi chờ lâu nhất</dt><dd>{seconds(stage.oldest_age_ms)}</dd></>}
       {stage.destination_error_ms !== undefined && <><dt>Đích lỗi liên tục</dt><dd>{seconds(stage.destination_error_ms)}</dd></>}
       {stage.received_per_second !== undefined && <><dt>Tốc độ nhận</dt><dd>{decimal.format(stage.received_per_second)} lô/giây</dd></>}

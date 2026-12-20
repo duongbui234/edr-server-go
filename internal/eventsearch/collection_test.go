@@ -150,8 +150,15 @@ func TestCollectionFromPrometheus(t *testing.T) {
 	require.NoError(t, err)
 	s.collection, err = newCollectionReader(serve.URL, serve.Client(), prometheus.NewRegistry())
 	require.NoError(t, err)
+	// Phiên giới hạn nhóm không có nhóm nào: không nhận số tổng nào.
 	req := &es.ReadCollectionRequest{Actor: &am.AdminActor{Role: "read_only"}}
-	_, err = s.ReadCollection(context.Background(), req)
+	scoped, err := s.ReadCollection(context.Background(), req)
+	require.NoError(t, err)
+	require.Nil(t, scoped.GetNormalize())
+	require.Nil(t, scoped.GetStorage())
+	require.Nil(t, scoped.GetDlq())
+	require.Nil(t, scoped.GetAgent())
+	_, err = s.ReadCollection(t.Context(), &es.ReadCollectionRequest{Actor: &am.AdminActor{Role: "auditor", AllGroups: true}})
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	req.Actor.AllGroups = true
 	out, err := s.ReadCollection(t.Context(), req)
@@ -165,4 +172,109 @@ func TestCollectionFromPrometheus(t *testing.T) {
 	require.EqualValues(t, 60_000, out.GetStorage().GetDestinationErrorMs())
 	require.Len(t, out.GetStorage().GetDeliveryFailures(), 1)
 	require.Equal(t, "DELIVERY_REJECTED", out.GetStorage().GetDeliveryFailures()[0].GetErrorCode())
+}
+
+// TestCollectionAgentStage kiểm chặng Agent (LLD 9.1 mục 5.2) từ bốn gauge
+// Agent Management xuất theo nhóm: cộng bản ghi và byte chờ gửi, lấy tuổi
+// chờ lâu nhất và giờ nhận Status cũ nhất trong phạm vi nhóm của người xem.
+// Phiên giới hạn nhóm chỉ nhận chặng Agent của nhóm mình (Q28); tuổi số đo
+// tính từ giờ nhận Status theo đồng hồ Event Search, quá 90 giây là thiếu số
+// liệu; giờ nhận tương lai trong dung sai kẹp về now.
+func TestCollectionAgentStage(t *testing.T) {
+	now := time.Date(2026, 12, 20, 7, 0, 0, 0, time.UTC)
+	stamp := model.TimeFromUnixNano(now.UnixNano())
+	const group1, group2 = "8b0f5c1e-4f3a-4d2b-9c1e-0a1b2c3d4e5f", "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+	gauge := func(name, group string, value float64) *model.SampleStream {
+		return &model.SampleStream{
+			Metric: model.Metric{"__name__": model.LabelValue(name), "job": "agent-management", "group_id": model.LabelValue(group)},
+			Values: []model.SamplePair{{Timestamp: stamp, Value: model.SampleValue(value)}},
+		}
+	}
+	seconds := func(at time.Time) float64 { return float64(at.UnixMilli()) / 1000 }
+	// received1 là giờ nhận Status cũ nhất của nhóm 1, theo đồng hồ Agent Management.
+	received1, received2 := now.Add(-30*time.Second), now.Add(-10*time.Second)
+	series := func() model.Matrix {
+		return model.Matrix{
+			{Metric: model.Metric{"__name__": "up", "job": "agent-management"}, Values: []model.SamplePair{{Timestamp: stamp, Value: 1}}},
+			gauge("edr_agent_status_pending_records", group1, 8),
+			gauge("edr_agent_status_pending_payload_bytes", group1, 1000),
+			gauge("edr_agent_status_oldest_pending_age_seconds", group1, 61),
+			gauge("edr_agent_status_received_timestamp_seconds", group1, seconds(received1)),
+			gauge("edr_agent_status_pending_records", group2, 1),
+			gauge("edr_agent_status_pending_payload_bytes", group2, 50),
+			gauge("edr_agent_status_oldest_pending_age_seconds", group2, 0.1),
+			gauge("edr_agent_status_received_timestamp_seconds", group2, seconds(received2)),
+		}
+	}
+	matrix := series()
+	serve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any
+		switch r.URL.Query().Get("query") {
+		case "time()":
+			data = &model.Scalar{Timestamp: stamp}
+		case currentCollection:
+			data = matrix // Không có Redpanda: các chặng bus thiếu số liệu, chặng Agent vẫn đọc được.
+		default:
+			t.Errorf("truy vấn ngoài hợp đồng: %s", r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"result": data}}); err != nil {
+			t.Errorf("trả số đo HTTP: %v", err)
+		}
+	}))
+	defer serve.Close()
+	clock := now
+	s, err := NewServer("http://clickhouse.invalid", "test", func() time.Time { return clock }, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	s.collection, err = newCollectionReader(serve.URL, serve.Client(), prometheus.NewRegistry())
+	require.NoError(t, err)
+	read := func(actor *am.AdminActor) *es.ReadCollectionResponse {
+		t.Helper()
+		out, err := s.ReadCollection(t.Context(), &es.ReadCollectionRequest{Actor: actor})
+		require.NoError(t, err)
+		return out
+	}
+
+	// Toàn bộ nhóm: cộng hai nhóm, tuổi chờ lâu nhất 61 giây là "slow".
+	all := read(&am.AdminActor{Role: "administrator", AllGroups: true}).GetAgent()
+	require.Equal(t, "slow", all.GetStatus())
+	require.EqualValues(t, 9, all.GetPending())
+	require.EqualValues(t, 1050, all.GetPendingPayloadBytes())
+	require.EqualValues(t, 61_000, all.GetOldestAgeMs())
+	require.True(t, all.GetSampledAt().AsTime().Equal(received1))
+
+	// Giới hạn nhóm 2: chỉ số của nhóm 2, không có chặng bus nào.
+	scoped := read(&am.AdminActor{Role: "read_only", GroupIds: []string{group2}})
+	require.Nil(t, scoped.GetNormalize())
+	require.Nil(t, scoped.GetStorage())
+	require.Nil(t, scoped.GetDlq())
+	agent := scoped.GetAgent()
+	require.Equal(t, "normal", agent.GetStatus())
+	require.EqualValues(t, 1, agent.GetPending())
+	require.EqualValues(t, 50, agent.GetPendingPayloadBytes())
+	require.EqualValues(t, 100, agent.GetOldestAgeMs())
+	require.True(t, agent.GetSampledAt().AsTime().Equal(received2))
+	// Nhóm không có Status nào: thiếu số liệu.
+	require.Nil(t, read(&am.AdminActor{Role: "read_only", GroupIds: []string{"00000000-0000-4000-8000-000000000001"}}).GetAgent())
+
+	// Giờ nhận của nhóm 1 quá 90 giây theo đồng hồ Event Search: thiếu số liệu.
+	clock = received1.Add(90*time.Second + time.Millisecond)
+	require.Equal(t, "no_data", read(&am.AdminActor{Role: "read_only", GroupIds: []string{group1}}).GetAgent().GetStatus())
+	// Giờ nhận (đồng hồ Agent Management) ở tương lai trong dung sai 5 giây:
+	// kẹp về now; quá dung sai: thiếu số liệu.
+	clock = now
+	received2 = now.Add(5 * time.Second)
+	matrix = series()
+	near := read(&am.AdminActor{Role: "read_only", GroupIds: []string{group2}}).GetAgent()
+	require.Equal(t, "normal", near.GetStatus())
+	require.True(t, near.GetSampledAt().AsTime().Equal(now))
+	received2 = now.Add(5*time.Second + time.Millisecond)
+	matrix = series()
+	require.Equal(t, "no_data", read(&am.AdminActor{Role: "read_only", GroupIds: []string{group2}}).GetAgent().GetStatus())
+
+	// Agent Management không scrape được: chặng Agent thiếu số liệu.
+	matrix = series()
+	matrix[0].Values[0].Value = 0
+	require.Nil(t, read(&am.AdminActor{Role: "administrator", AllGroups: true}).GetAgent())
 }

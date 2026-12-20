@@ -104,8 +104,10 @@ type DeliverReport struct {
 
 // Deliver gửi hết bản ghi telemetry đang chờ, như vòng gửi của EDR Agent: mở
 // phiên (xử lý hàng đợi đã nghỉ như Connect), gửi từng lô theo nhịp gửi bù,
-// và với lỗi tạm thời thì chờ theo lịch Q34 rồi thử lại, mãi tới khi hàng
-// đợi rỗng, gặp lỗi vĩnh viễn hoặc ctx bị huỷ (kế hoạch Q34, Q46).
+// rồi gửi một Status (Session.ReportStatus) với tên Máy và hàng đợi sau khi
+// gửi (Gateway từ chối Status bằng mã dừng luồng thì chỉ ghi log). Với lỗi
+// tạm thời thì chờ theo lịch Q34 rồi thử lại, mãi tới khi hàng đợi rỗng và
+// Status đã gửi, gặp lỗi vĩnh viễn hoặc ctx bị huỷ (kế hoạch Q34, Q46).
 //
 // Lỗi tạm thời: Reject RETRY_LATER (gửi lại trên cùng phiên); SessionClosed
 // SERVER_UNAVAILABLE hoặc SERVER_SHUTDOWN, QUEUE_EPOCH_RETIRED (tạo hàng
@@ -171,6 +173,18 @@ func Deliver(ctx context.Context, cfg Config, id Identity, st *State) (DeliverRe
 			report.Flush.Dropped += flushed.Dropped
 			if flushed.Acked > 0 || flushed.Gaps > 0 {
 				schedule.succeeded() // Server nhận được dữ liệu hay khoảng: đợt thất bại kết thúc.
+			}
+			if err == nil {
+				// Gửi hết sự kiện rồi mới báo Status: lúc này hàng đợi
+				// telemetry đã rỗng nên xếp Status không phải bỏ telemetry
+				// nào khi hàng đợi gần đầy (06.1 "Hàng đợi simulator").
+				_, err = session.ReportStatus(ctx)
+				if isStatusStopped(err) {
+					// Gateway chưa đọc được Status (nâng bên đọc trước bên
+					// phát, 06.1 Q19): bỏ Status, không chặn việc gửi sự kiện.
+					cfg.logger().WarnContext(ctx, "Gateway không nhận Status, bỏ qua", "agent_id", id.AgentID, "err", err)
+					err = nil
+				}
 			}
 			if err == nil {
 				// Mốc cuối đọc từ tiến độ đã lưu: gồm cả mốc HelloResult báo

@@ -152,6 +152,16 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err := rt.Metrics.Register(skipped); err != nil {
 		return fmt.Errorf("đăng ký bộ đếm quan sát Agent bị bỏ: %w", err)
 	}
+	// Tin agent.status bị bỏ vì sai header, protobuf hay key (06.1 Q19).
+	invalidStatus := NewStatusRecordErrors()
+	if err := rt.Metrics.Register(invalidStatus); err != nil {
+		return fmt.Errorf("đăng ký bộ đếm tin agent.status sai dạng: %w", err)
+	}
+	// Chặng Agent của tình trạng thu thập: Prometheus scrape cổng quản trị,
+	// Event Search đọc lại theo nhóm (LLD 9.1 mục 5.2).
+	if err := rt.Metrics.Register(NewAgentStageCollector(db, time.Now, rt.Log)); err != nil {
+		return fmt.Errorf("đăng ký số đo chặng Agent: %w", err)
+	}
 	evidence := newRevocationEvidenceCounter()
 	if err := rt.Metrics.Register(evidence); err != nil {
 		return fmt.Errorf("đăng ký bộ đếm bằng chứng thu hồi khẩn cấp: %w", err)
@@ -188,7 +198,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		runAgentAlertPublisher(workerCtx, db, producer, rt.Log)
 	})
 	workers.Go(func() {
-		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, rt.Log)
+		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, rt.Log)
 	})
 	workers.Go(func() {
 		runRevocationAuditRecovery(workerCtx, db, recorder)

@@ -67,6 +67,9 @@ type sessionServer struct {
 	// raw: bộ ghi envelope lên agent.events.raw; lô chỉ được xác nhận sau
 	// khi nó trả nil (06.1 "Trình tự ghi lô" bước 3).
 	raw RawBatchWriter
+	// statuses: bộ ghi Status lên agent.status (06.1 việc mở 14); nil thì
+	// lô STATUS bị từ chối UNSUPPORTED_VERSION như kiểu chưa hỗ trợ.
+	statuses StatusWriter
 	// busTimeout: hạn chờ broker xác nhận một lô; quá hạn thì RETRY_LATER.
 	busTimeout time.Duration
 	// batchSlots: chỗ xử lý lô dùng chung cho mọi phiên, dung lượng bằng
@@ -270,7 +273,7 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 			}
 			log.DebugContext(ctx, "nhận heartbeat")
 		case *uplinkv1.AgentFrame_Batch:
-			reply, reason := s.handleBatch(ctx, ref, epoch, body.Batch, observedAt, log)
+			reply, reason := s.handleBatch(ctx, ref, hello.GetInstallId(), epoch, body.Batch, observedAt, log)
 			if reason != uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED {
 				return closeSession(stream, reason, retryAfterFor(reason))
 			}
@@ -412,6 +415,7 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 //   - ctx:        context của stream.
 //   - ref:        Agent (từ chứng chỉ, không từ nội dung lô) và phiên do
 //     OpenSession cấp.
+//   - installID:  install_id trong Hello mở phiên; chỉ Status mang theo.
 //   - epoch:      queue_epoch của Hello mở phiên.
 //   - b:          lô agent gửi.
 //   - observedAt: giờ UTC (mili giây) từ Recv; chỉ ghi sau khi kiểm khuôn dạng.
@@ -428,7 +432,7 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 // UNENROLLED theo lỗi của Agent Management; SERVER_UNAVAILABLE khi phiên
 // không còn ghi được, khi xác nhận không chắc đã có hiệu lực (Agent đọc lại
 // mốc qua HelloResult), hoặc khi kết quả trái hợp đồng.
-func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, epoch []byte, b *uplinkv1.UplinkBatch, observedAt int64, log *slog.Logger) (*uplinkv1.GatewayFrame, uplinkv1.CloseReason) {
+func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, installID string, epoch []byte, b *uplinkv1.UplinkBatch, observedAt int64, log *slog.Logger) (*uplinkv1.GatewayFrame, uplinkv1.CloseReason) {
 	keep := uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED
 	// Lấy chỗ trước mọi bước tốn CPU (giải mã payload) hay gọi ra ngoài. Hết
 	// chỗ thì trả lời ngay thay vì chờ: vòng frame của phiên quay lại đọc
@@ -442,6 +446,12 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, e
 	}
 	if code := checkBatch(b); code != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
 		return rejectFrame(b, code, 0, 0), keep
+	}
+	// Không có chỗ ghi Status thì Gateway này chưa đọc được Status: từ chối
+	// như kiểu chưa hỗ trợ trước khi giữ chỗ, để số không bị giữ mà không
+	// bao giờ ghi được.
+	if b.GetStream() == uplinkv1.Stream_STREAM_STATUS && s.statuses == nil {
+		return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION, 0, 0), keep
 	}
 	// Byte gốc của từng phần tử, không giải mã rồi mã hoá lại (06.1 bước 1).
 	elements, err := uplinkcontract.SplitElements(b.GetPayload())
@@ -499,15 +509,29 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, e
 			log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng")
 			return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
 		}
-		envelopes, err := rawEnvelopes(ref, epoch, b, elements, runs)
-		if err != nil {
-			log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng", "err", err)
-			return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
+		// write ghi phần đã giữ chỗ lên bus: Status lên agent.status cho
+		// Agent Management, các luồng sự kiện thành envelope lên
+		// agent.events.raw hoặc agent.scan.
+		var write func(context.Context) error
+		if b.GetStream() == uplinkv1.Stream_STREAM_STATUS {
+			statuses, err := agentStatuses(s.instanceID, ref, installID, epoch, b, elements, runs)
+			if err != nil {
+				log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng", "err", err)
+				return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
+			}
+			write = func(ctx context.Context) error { return s.statuses.WriteAgentStatuses(ctx, statuses) }
+		} else {
+			envelopes, err := rawEnvelopes(ref, epoch, b, elements, runs)
+			if err != nil {
+				log.ErrorContext(ctx, "kết quả giữ chỗ trái hợp đồng", "err", err)
+				return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
+			}
+			write = func(ctx context.Context) error { return s.raw.WriteRawBatches(ctx, envelopes) }
 		}
 		// Bước 3: ghi mọi khoảng lên bus, ngoài giao dịch PostgreSQL, và chờ
 		// broker xác nhận đủ trong hạn riêng của bus.
 		writeCtx, cancelWrite := context.WithTimeout(ctx, s.busTimeout)
-		err = s.raw.WriteRawBatches(writeCtx, envelopes)
+		err = write(writeCtx)
 		cancelWrite()
 		if err != nil {
 			// Chưa chắc mọi khoảng đã lên bus: không xác nhận, mốc và chỗ giữ
@@ -742,6 +766,13 @@ func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
 			if e.GetFinding() == nil {
 				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 			}
+		}
+	case b.GetStream() == uplinkv1.Stream_STREAM_STATUS && b.GetPayloadVersion() == uplinkcontract.StatusPayloadV1:
+		// Status không có body bắt buộc: thiếu tên Máy hay hàng đợi là hợp
+		// lệ (Agent chưa đo được), Agent Management xử lý từng trường.
+		var payload uplinkv1.StatusBatchV1
+		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetEvents()) != int(b.GetCount()) {
+			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 		}
 	case b.GetStream() == uplinkv1.Stream_STREAM_SCAN && b.GetPayloadVersion() == uplinkcontract.ScanPayloadV1:
 		// SCAN dùng descriptor riêng, SplitElements vẫn giữ byte từng phần tử.

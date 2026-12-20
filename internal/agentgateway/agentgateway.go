@@ -325,6 +325,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		Packages:             packages,
 		Revocations:          revocations,
 		RawWriter:            rawWriter,                // Lô lên bus trước khi Ack.
+		StatusWriter:         rawWriter,                // Status lên agent.status, cùng producer acks=all.
 		BusWriteTimeout:      cfg.BusWriteTimeout,      // Hạn chờ broker của mỗi lô.
 		MaxConcurrentBatches: cfg.MaxConcurrentBatches, // Trần lô xử lý cùng lúc, quá thì RETRY_LATER.
 		Log:                  rt.Log,

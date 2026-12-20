@@ -28,17 +28,22 @@ import (
 )
 
 const (
-	scrapePeriod     = 15 * time.Second
-	maxSampleAge     = 90 * time.Second
-	historyLimit     = 7 * 24 * time.Hour
-	highOffset       = "redpanda_kafka_max_offset"
-	commitOffset     = "redpanda_kafka_consumer_group_committed_offset"
-	normalizeJob     = "event-normalize"
-	storageJob       = "event-sink"
+	scrapePeriod = 15 * time.Second
+	maxSampleAge = 90 * time.Second
+	historyLimit = 7 * 24 * time.Hour
+	highOffset   = "redpanda_kafka_max_offset"
+	commitOffset = "redpanda_kafka_consumer_group_committed_offset"
+	normalizeJob = "event-normalize"
+	storageJob   = "event-sink"
+	// agentStageJob là job Prometheus scrape cổng quản trị của Agent
+	// Management, nơi xuất bốn gauge chặng Agent theo nhóm (ticket 16).
+	agentStageJob    = "agent-management"
 	deliveryFailures = "edr_kafka_source_delivery_failures_total" // Tuỳ chọn từ Vector của ticket 21.
 	// Chỉ lấy nhãn và tên cố định từ cấu hình scrape nội bộ. Dùng range
 	// vector để lấy timestamp của mẫu thực, kể cả đúng biên 90 giây.
-	currentCollection  = `{job=~"redpanda|event-normalize|event-sink",__name__=~"up|redpanda_kafka_(max_offset|consumer_group_committed_offset)|vector_(component_sent_events_total|http_client_(errors|responses)_total)|edr_event_(normalize|sink)_dlq_records_total|edr_kafka_source_delivery_failures_total"}[91s]`
+	// Cùng một câu đọc cả gauge chặng Agent (edr_agent_status_*) của job
+	// agent-management, để mọi chặng cùng một giờ đánh giá.
+	currentCollection  = `{job=~"redpanda|event-normalize|event-sink|agent-management",__name__=~"up|redpanda_kafka_(max_offset|consumer_group_committed_offset)|vector_(component_sent_events_total|http_client_(errors|responses)_total)|edr_event_(normalize|sink)_dlq_records_total|edr_kafka_source_delivery_failures_total|edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds)"}[91s]`
 	offsetHistory      = `redpanda_kafka_max_offset{job="redpanda"}[7d]`
 	destinationHistory = `{job="event-sink",__name__=~"vector_(http_client_(errors|responses)_total|component_sent_events_total|uptime_seconds)"}[7d]`
 )
@@ -73,8 +78,13 @@ func newCollectionReader(endpoint string, client *http.Client, reg prometheus.Re
 }
 
 // ReadCollection nhận actor từ Gateway qua mTLS. Chỉ phiên có phạm vi toàn
-// bộ nhóm mới đọc số tổng. Khi Prometheus bận, thiếu hoặc lỗi, trả chặng
-// thiếu số liệu để đường đọc và ghi sự kiện vẫn độc lập.
+// bộ nhóm mới đọc số tổng của bus và kho. Phiên giới hạn nhóm chỉ nhận chặng
+// Agent của nhóm mình (LLD 9.1 mục 5.2, Q28); không có nhóm nào thì không
+// nhận gì. Khi Prometheus bận, thiếu hoặc lỗi, trả chặng thiếu số liệu để
+// đường đọc và ghi sự kiện vẫn độc lập.
+//
+// Trả PermissionDenied khi vai trò không được xem số liệu, hoặc actor vừa
+// có toàn bộ nhóm vừa liệt kê nhóm (Gateway dựng actor sai).
 func (s *Server) ReadCollection(ctx context.Context, req *es.ReadCollectionRequest) (*es.ReadCollectionResponse, error) {
 	actor := req.GetActor()
 	switch actor.GetRole() {
@@ -82,8 +92,16 @@ func (s *Server) ReadCollection(ctx context.Context, req *es.ReadCollectionReque
 	default:
 		return nil, status.Error(codes.PermissionDenied, "vai trò không có quyền xem số liệu")
 	}
-	if !actor.GetAllGroups() || len(actor.GetGroupIds()) != 0 {
-		return nil, status.Error(codes.PermissionDenied, "số tổng cần quyền xem toàn bộ nhóm")
+	if actor.GetAllGroups() && len(actor.GetGroupIds()) != 0 {
+		return nil, status.Error(codes.PermissionDenied, "phạm vi nhóm mâu thuẫn")
+	}
+	// inScope cho biết số đo của một nhóm có thuộc phạm vi người xem không.
+	inScope := func(string) bool { return true }
+	if !actor.GetAllGroups() {
+		if len(actor.GetGroupIds()) == 0 {
+			return &es.ReadCollectionResponse{}, nil // Không có nhóm: không có số nào để xem.
+		}
+		inScope = func(group string) bool { return slices.Contains(actor.GetGroupIds(), group) }
 	}
 	c := s.collection
 	if c == nil {
@@ -108,10 +126,15 @@ func (s *Server) ReadCollection(ctx context.Context, req *es.ReadCollectionReque
 		return &es.ReadCollectionResponse{}, nil
 	}
 	current := c.query(ctx, currentCollection, at)
+	agent := collectionAgent(current, at, now, s.skew, c.skewRejected, inScope)
+	if !actor.GetAllGroups() {
+		// Số tổng của bus và kho gộp mọi nhóm: phiên giới hạn nhóm không nhận.
+		return &es.ReadCollectionResponse{Agent: agent}, nil
+	}
 	bus := healthyAt(current, "redpanda", at, now, s.skew, c.skewRejected)
 	normalize := healthyAt(current, normalizeJob, at, now, s.skew, c.skewRejected)
 	storage := healthyAt(current, storageJob, at, now, s.skew, c.skewRejected)
-	out := &es.ReadCollectionResponse{Dlq: collectionDLQ(current, normalize, storage)}
+	out := &es.ReadCollectionResponse{Dlq: collectionDLQ(current, normalize, storage), Agent: agent}
 	if bus.IsZero() {
 		return out, nil
 	}
@@ -213,6 +236,97 @@ func collectionState(now, sample time.Time, skew, wait time.Duration, failedFor 
 		return "slow"
 	default:
 		return "normal"
+	}
+}
+
+// agentGauge là chỉ số của một trong bốn gauge chặng Agent trong một nhóm.
+var agentGauges = map[model.LabelValue]int{
+	"edr_agent_status_pending_records":            0,
+	"edr_agent_status_pending_payload_bytes":      1,
+	"edr_agent_status_oldest_pending_age_seconds": 2,
+	"edr_agent_status_received_timestamp_seconds": 3,
+}
+
+// collectionAgent dựng chặng Agent (LLD 9.1 mục 5.2) từ bốn gauge Agent
+// Management xuất theo nhóm, trong cùng lượt scrape thành công gần nhất của
+// job agent-management. Nhóm thiếu gauge nào trong lượt đó bị bỏ; các nhóm
+// trong phạm vi được cộng bản ghi và byte, lấy tuổi chờ lớn nhất và giờ nhận
+// Status cũ nhất. Tuổi số đo tính từ giờ nhận đó theo đồng hồ Event Search:
+// quá 90 giây là thiếu số liệu; giờ ở tương lai vượt dung sai skew cũng thiếu
+// số liệu (đếm rejected), trong dung sai thì kẹp về now. Trạng thái theo tuổi
+// chờ lâu nhất Agent đo: từ 60 giây "slow", từ 300 giây "degraded".
+//
+// Tham số:
+//   - matrix:   kết quả currentCollection.
+//   - at:       giờ đánh giá của Prometheus.
+//   - now:      đồng hồ của Event Search.
+//   - skew:     dung sai lệch đồng hồ giữa Event Search và Agent Management.
+//   - rejected: đếm mẫu bị bỏ vì ở tương lai quá dung sai.
+//   - inScope:  true với nhóm người xem được đọc.
+//
+// Trả nil khi Agent Management không scrape được hoặc không nhóm nào trong
+// phạm vi có số đo; chặng no_data (không kèm số) khi số đo đã cũ hay ở
+// tương lai; còn lại là chặng đủ số.
+func collectionAgent(matrix model.Matrix, at, now time.Time, skew time.Duration, rejected prometheus.Counter, inScope func(string) bool) *es.CollectionStage {
+	scraped := healthyAt(matrix, agentStageJob, at, now, skew, rejected)
+	if scraped.IsZero() {
+		return nil
+	}
+	type groupValues struct {
+		values [4]float64
+		seen   [4]bool
+	}
+	groups := map[string]*groupValues{}
+	for _, series := range matrix {
+		index, known := agentGauges[series.Metric[model.MetricNameLabel]]
+		group := string(series.Metric["group_id"])
+		if !known || series.Metric["job"] != agentStageJob || group == "" || !inScope(group) {
+			continue
+		}
+		v, ok := sampleAt(series, scraped)
+		if !ok {
+			continue // Mẫu của lượt scrape cũ: nhóm đã không còn Status mới.
+		}
+		g := groups[group]
+		if g == nil {
+			g = &groupValues{}
+			groups[group] = g
+		}
+		g.values[index], g.seen[index] = v, true
+	}
+	var (
+		pending, bytes, oldest float64
+		received               = math.Inf(1) // Giờ nhận cũ nhất, giây Unix.
+	)
+	for _, g := range groups {
+		if g.seen != [4]bool{true, true, true, true} {
+			continue
+		}
+		pending += g.values[0]
+		bytes += g.values[1]
+		oldest = max(oldest, g.values[2])
+		received = min(received, g.values[3])
+	}
+	if math.IsInf(received, 1) {
+		return nil
+	}
+	sample := time.UnixMilli(int64(math.Round(received * 1000)))
+	if sample.After(now.Add(skew)) {
+		rejected.Inc()
+	}
+	wait := time.Duration(oldest * float64(time.Second))
+	state := collectionState(now, sample, skew, wait, nil)
+	if state == contract.CollectionNoData {
+		return &es.CollectionStage{Status: state}
+	}
+	return &es.CollectionStage{
+		Status:              state,
+		Pending:             new(uint64(pending)),
+		PendingPayloadBytes: new(uint64(bytes)),
+		OldestAgeMs:         new(wait.Milliseconds()),
+		// Kẹp mốc hiển thị về now khi giờ nhận ở tương lai trong dung sai;
+		// kẹp tại đây vì phiên giới hạn nhóm không qua bước kẹp chung.
+		SampledAt: timestamppb.New(minTime(sample, now)),
 	}
 }
 
@@ -501,4 +615,12 @@ func collectionDLQ(matrix model.Matrix, normalize, storage time.Time) *es.Collec
 		return nil
 	}
 	return out
+}
+
+// minTime trả mốc sớm hơn trong hai mốc a, b.
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
 }

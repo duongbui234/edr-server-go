@@ -36,6 +36,9 @@ type State struct {
 	// simulator"); mặc định DefaultQueueLimitBytes, đổi bằng SetQueueLimit.
 	// Là cấu hình của tiến trình, không lưu trong tệp.
 	queueLimit int64
+	// clock: đồng hồ ghi giờ xếp hàng và tính tuổi bản ghi chờ lâu nhất trong
+	// Status; mặc định đồng hồ hệ thống, test thay bằng SetClock.
+	clock Clock
 }
 
 // OpenState mở (tạo nếu chưa có) tệp trạng thái ở path và chạy migration.
@@ -88,7 +91,18 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migration trạng thái %s: %w", path, err)
 	}
-	return &State{db: db, path: path, queueLimit: DefaultQueueLimitBytes}, nil
+	return &State{db: db, path: path, queueLimit: DefaultQueueLimitBytes, clock: realClock{}}, nil
+}
+
+// SetClock thay đồng hồ ghi giờ xếp hàng và tính tuổi trong Status (đồng
+// hồ tiêm vào theo CODING_STANDARDS). Gọi trước khi xếp bản ghi.
+//
+// Tham số:
+//   - clock: đồng hồ mới; nil giữ đồng hồ hiện tại.
+func (s *State) SetClock(clock Clock) {
+	if clock != nil {
+		s.clock = clock
+	}
 }
 
 // Close đóng tệp trạng thái.
