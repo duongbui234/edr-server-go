@@ -28,13 +28,30 @@ import (
 )
 
 const (
+	// scrapePeriod là chu kỳ Prometheus thu số đo nội bộ (LLD 9.1 mục 5.2:
+	// "mỗi 15 giây"; deploy/prometheus/prometheus.yml). oldestWaiting dùng nó
+	// để kẹp tuổi ước lượng giữa hai lượt scrape.
 	scrapePeriod = 15 * time.Second
+	// maxSampleAge là tuổi lớn nhất của một mẫu còn được dùng (LLD 9.1 mục
+	// 5.2: số đo quá 90 giây là thiếu số liệu). Bằng sáu chu kỳ scrape, nên
+	// một hai lượt scrape lỡ không làm chặng nhảy sang "Chưa có số liệu".
 	maxSampleAge = 90 * time.Second
+	// historyLimit là thời gian Prometheus giữ số đo (LLD 9.1 mục 5.2: "giữ 7
+	// ngày"); oldestWaiting trả đúng giá trị này khi bản ghi chờ cũ hơn cả
+	// lịch sử.
 	historyLimit = 7 * 24 * time.Hour
-	highOffset   = "redpanda_kafka_max_offset"
+	// highOffset là số đo Redpanda của offset cao nhất từng partition (high
+	// watermark): bản ghi kế tiếp sẽ nhận offset này.
+	highOffset = "redpanda_kafka_max_offset"
+	// commitOffset là số đo Redpanda của offset một consumer group đã commit
+	// trên từng partition; hiệu với highOffset là số bản ghi còn chờ.
 	commitOffset = "redpanda_kafka_consumer_group_committed_offset"
+	// normalizeJob là job Prometheus scrape Vector của Event normalize (chặng
+	// Chuẩn hoá).
 	normalizeJob = "event-normalize"
-	storageJob   = "event-sink"
+	// storageJob là job Prometheus scrape Vector của Event sink (chặng Ghi
+	// kho).
+	storageJob = "event-sink"
 	// agentStageJob là job Prometheus scrape cổng quản trị của Agent
 	// Management, nơi xuất bốn gauge chặng Agent theo nhóm (ticket 16).
 	agentStageJob    = "agent-management"
@@ -67,11 +84,23 @@ const (
 // collectionReader có ngân sách độc lập với truy vấn kho; Prometheus lỗi
 // không thể chiếm chỗ đọc ClickHouse. skewRejected đếm lần bỏ mẫu tương lai.
 type collectionReader struct {
-	endpoint     url.URL
-	http         *http.Client
-	slots        chan struct{}
+	// endpoint là URL API truy vấn tức thời của Prometheus (/api/v1/query),
+	// dựng một lần từ EDR_EVENT_SEARCH_PROMETHEUS_URL.
+	endpoint url.URL
+	// http là client dùng chung với đường đọc kho (cùng CA, không theo
+	// chuyển hướng).
+	http *http.Client
+	// slots là ngân sách lượt đọc số liệu chạy cùng lúc, dung lượng
+	// collectionSlots; mỗi lượt giữ một chỗ trong lúc chạy.
+	slots chan struct{}
+	// skewRejected đếm mẫu bị bỏ vì ở tương lai quá dung sai lệch giờ.
 	skewRejected prometheus.Counter
 }
+
+// maxPrometheusResponse là trần byte đọc từ một phản hồi Prometheus. Lịch
+// sử 7 ngày của nhiều partition có thể lớn; trần này giữ bộ nhớ có giới hạn
+// kể cả khi Prometheus cấu hình sai và trả nhiều chuỗi hơn lab dự kiến.
+const maxPrometheusResponse = 32 << 20
 
 // newCollectionReader dùng endpoint nội bộ cấu hình khi khởi động, không
 // thăm dò Prometheus; endpoint sai trả lỗi, rỗng nghĩa là chưa có nguồn số đo.
@@ -79,18 +108,17 @@ func newCollectionReader(endpoint string, client *http.Client, reg prometheus.Re
 	if endpoint == "" {
 		return nil, nil
 	}
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" ||
-		u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
+	u, err := parseEndpoint(endpoint)
+	if err != nil {
 		return nil, fmt.Errorf("endpoint Prometheus không hợp lệ")
 	}
-	u.Path = "/api/v1/query"
+	u.Path = "/api/v1/query" // Chỉ dùng API truy vấn tức thời; câu truy vấn là hằng định sẵn.
 	rejected := prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "edr_collection_future_samples_total", // Chỉ đếm sự kiện bỏ mẫu, không nhãn Agent hay nhóm.
 		Help: "Số mẫu Tình trạng thu thập bị bỏ vì vượt dung sai lệch giờ.",
 	})
 	reg.MustRegister(rejected)
-	return &collectionReader{endpoint: *u, http: client, slots: make(chan struct{}, collectionSlots), skewRejected: rejected}, nil
+	return &collectionReader{endpoint: u, http: client, slots: make(chan struct{}, collectionSlots), skewRejected: rejected}, nil
 }
 
 // ReadCollection nhận actor từ Gateway qua mTLS. Chỉ phiên có phạm vi toàn
@@ -207,6 +235,16 @@ func (c *collectionReader) query(ctx context.Context, expr string, at time.Time)
 
 // queryCollection đọc scalar hoặc matrix từ endpoint cố định. at rỗng để
 // Prometheus chọn giờ đánh giá; các câu sau dùng lại chính giờ đó.
+//
+// Tham số:
+//   - ctx:  hạn collectionQueryTimeout của lượt đọc, kèm huỷ từ Gateway.
+//   - c:    reader giữ endpoint và client HTTP.
+//   - expr: một trong các câu PromQL định sẵn ở đầu tệp (hoặc "time()").
+//   - at:   giờ đánh giá; rỗng ở câu đầu tiên của lượt đọc.
+//
+// Trả kết quả đúng kiểu T. Trả lỗi khi không gửi được request, Prometheus
+// trả HTTP khác 200, phản hồi vượt maxPrometheusResponse hoặc không phải
+// JSON đúng kiểu, hay Prometheus báo không thành công hoặc kèm cảnh báo.
 func queryCollection[T model.Scalar | model.Matrix](ctx context.Context, c *collectionReader, expr string, at time.Time) (T, error) {
 	var out T
 	u := c.endpoint
@@ -234,9 +272,8 @@ func queryCollection[T model.Scalar | model.Matrix](ctx context.Context, c *coll
 			Result T `json:"result"`
 		} `json:"data"`
 	}
-	// Một lịch sử 7 ngày của nhiều partition có thể lớn; giữ trần đọc kể
-	// cả khi Prometheus cấu hình sai và trả nhiều chuỗi hơn lab dự kiến.
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&body); err != nil {
+	// Phản hồi dài quá trần thì JSON bị cắt và Decode trả lỗi.
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxPrometheusResponse)).Decode(&body); err != nil {
 		return out, err
 	}
 	if body.Status != "success" || len(body.Warnings) > 0 {
@@ -247,16 +284,28 @@ func queryCollection[T model.Scalar | model.Matrix](ctx context.Context, c *coll
 
 // collectionState áp thứ tự xét 9.1. failedFor nil là đích không lỗi; con
 // trỏ tới 0 là lỗi vừa bắt đầu. sample là mẫu thực cũ nhất cần dùng.
+//
+// Tham số:
+//   - now:       mốc so tuổi mẫu; các nơi gọi truyền giờ đánh giá của
+//     Prometheus, cùng đồng hồ với sample.
+//   - sample:    giờ scrape cũ nhất trong các mẫu đã dùng; rỗng là chưa có.
+//   - skew:      dung sai cho mẫu ở tương lai; 0 khi cùng một đồng hồ.
+//   - wait:      tuổi bản ghi chờ lâu nhất của chặng.
+//   - failedFor: thời gian đích lỗi liên tục (chỉ chặng Ghi kho).
+//
+// Trả một trong bốn trạng thái của eventsearchcontract: thiếu số liệu trước,
+// rồi Suy giảm (chờ từ 300 giây hoặc đích lỗi từ 60 giây), Chậm (chờ từ 60
+// giây hoặc đích vừa lỗi), còn lại Bình thường.
 func collectionState(now, sample time.Time, skew, wait time.Duration, failedFor *time.Duration) string {
 	switch {
 	case sample.IsZero() || sample.After(now.Add(skew)) || now.Sub(sample) > maxSampleAge:
 		return contract.CollectionNoData
 	case wait >= 300*time.Second || failedFor != nil && *failedFor >= 60*time.Second:
-		return "degraded"
+		return contract.CollectionDegraded
 	case wait >= 60*time.Second || failedFor != nil:
-		return "slow"
+		return contract.CollectionSlow
 	default:
-		return "normal"
+		return contract.CollectionNormal
 	}
 }
 
@@ -287,8 +336,8 @@ const agentStaleGauge = "edr_agent_status_stale_installations"
 // (hai tầng tính tuổi cùng một cách, chặng không nhảy sang thiếu số liệu
 // theo thời điểm đọc). Giờ nhận Status chỉ còn dùng để chặn mốc tương lai:
 // quá dung sai skew so với đồng hồ Event Search thì thiếu số liệu và đếm
-// rejected. Trạng thái theo tuổi chờ lâu nhất Agent đo: từ 60 giây "slow",
-// từ 300 giây "degraded".
+// rejected. Trạng thái theo tuổi chờ lâu nhất Agent đo: từ 60 giây
+// CollectionSlow, từ 300 giây CollectionDegraded.
 //
 // Tham số:
 //   - matrix:   kết quả currentCollection.
@@ -308,9 +357,11 @@ func collectionAgent(matrix model.Matrix, at, now time.Time, skew time.Duration,
 	if scraped.IsZero() {
 		return nil
 	}
+	// groupValues giữ bốn gauge số đo của một nhóm theo vị trí trong
+	// agentGauges.
 	type groupValues struct {
-		values [4]float64
-		seen   [4]bool
+		values [4]float64 // Giá trị gauge ở lượt scrape scraped.
+		seen   [4]bool    // Gauge ở vị trí đó có mẫu trong lượt scrape này không.
 	}
 	groups := map[string]*groupValues{}
 	var (
@@ -393,6 +444,20 @@ func collectionAgent(matrix model.Matrix, at, now time.Time, skew time.Duration,
 
 // healthyAt trả giờ scrape gần nhất của job khi scrape thành công, còn mới
 // và nằm trong dung sai giữa hai máy. Dùng up để bỏ ngay mẫu của đích đã mất.
+//
+// Tham số:
+//   - matrix:   kết quả currentCollection.
+//   - job:      job Prometheus cần xét (redpanda, normalizeJob, storageJob,
+//     agentStageJob).
+//   - at:       giờ đánh giá của Prometheus; mẫu cũ hơn maxSampleAge so với
+//     mốc này là hết hạn.
+//   - now:      đồng hồ của Event Search, để chặn mẫu ở tương lai.
+//   - skew:     dung sai lệch giờ giữa Prometheus và Event Search.
+//   - rejected: đếm mẫu ở tương lai quá dung sai.
+//
+// Trả mốc rỗng khi job không có chuỗi up, lượt scrape cuối thất bại (up
+// khác 1), mẫu quá cũ, hoặc mẫu ở tương lai quá dung sai (khi đó đếm
+// rejected).
 func healthyAt(matrix model.Matrix, job string, at, now time.Time, skew time.Duration, rejected prometheus.Counter) time.Time {
 	for _, series := range matrix {
 		if series.Metric[model.MetricNameLabel] != "up" || series.Metric["job"] != model.LabelValue(job) || len(series.Values) == 0 {
@@ -424,10 +489,28 @@ func sampleAt(series *model.SampleStream, at time.Time) (float64, bool) {
 
 // collectionQueue ghép high watermark và commit theo từng partition, với
 // nhóm đã định sẵn cho từng topic. Chỉ ước lượng tuổi từ lịch sử khi có lag.
+//
+// Tham số:
+//   - matrix:    kết quả currentCollection.
+//   - bus:       giờ scrape Redpanda còn khoẻ (healthyAt của job redpanda);
+//     offset đọc ở đúng lượt này.
+//   - target:    giờ scrape còn khoẻ của Vector ở chặng đang xét (Event
+//     normalize hoặc Event sink); rỗng là chặng thiếu số liệu.
+//   - at:        giờ đánh giá của Prometheus.
+//   - group:     consumer group của chặng, normcontract.ConsumerGroup hoặc
+//     sinkcontract.ConsumerGroup; quyết định topic nào được đếm.
+//   - failedFor: thời gian đích lỗi liên tục, chỉ chặng Ghi kho có.
+//   - history:   hàm đọc offsetHistory, chỉ gọi khi có partition còn chờ;
+//     nơi gọi dùng chung kết quả giữa hai chặng.
+//
+// Trả nil khi target rỗng, không có partition nào, một partition thiếu mẫu
+// ở lượt bus, chưa biết group đã commit tới đâu, hoặc không đọc được lịch
+// sử khi cần; còn lại là chặng có số bản ghi chờ và tuổi chờ lâu nhất.
 func collectionQueue(matrix model.Matrix, bus, target, at time.Time, group string, failedFor *time.Duration, history func() model.Matrix) *es.CollectionStage {
 	if target.IsZero() {
 		return nil
 	}
+	// partition là khoá (topic, số partition) để ghép commit với high watermark.
 	type partition struct{ topic, id model.LabelValue }
 	committed := make(map[partition]float64)
 	for _, series := range matrix {
@@ -484,10 +567,7 @@ func collectionQueue(matrix model.Matrix, bus, target, at time.Time, group strin
 	if partitions == 0 {
 		return nil
 	}
-	sample := bus
-	if target.Before(sample) {
-		sample = target
-	}
+	sample := minTime(bus, target) // Chặng chỉ mới bằng mẫu cũ hơn trong hai nguồn.
 	out := &es.CollectionStage{
 		Status:  collectionState(at, sample, 0, oldest, failedFor),
 		Pending: &pending, OldestAgeMs: new(oldest.Milliseconds()),
@@ -544,6 +624,16 @@ func oldestWaiting(matrix model.Matrix, labels model.Metric, commit float64, at 
 
 // collectionRate đo tốc độ bằng mẫu Vector trong cửa sổ 90 giây. Trả nil
 // khi chưa có hai mẫu để đo tốc độ, kể cả khi exporter vừa khởi động.
+//
+// Tham số:
+//   - matrix:    kết quả currentCollection (cửa sổ 91 giây).
+//   - at:        giờ scrape còn khoẻ của Event normalize; chuỗi phải có mẫu
+//     ở đúng lượt này.
+//   - component: component_id của Vector cần đo, "raw_batches" (lô nhận)
+//     hoặc "normalized_events" (sự kiện đã chuẩn hoá).
+//
+// Trả số mỗi giây giữa mẫu đầu và mẫu cuối của cửa sổ. Bộ đếm giảm (Vector
+// khởi động lại) cũng trả nil để không báo tốc độ âm.
 func collectionRate(matrix model.Matrix, at time.Time, component string) *float64 {
 	for _, series := range matrix {
 		if series.Metric[model.MetricNameLabel] != "vector_component_sent_events_total" || series.Metric["job"] != normalizeJob ||
@@ -584,7 +674,19 @@ func hasDestinationFailure(matrix model.Matrix, at time.Time) bool {
 
 // destinationFailure so mức tăng từ các mẫu ClickHouse theo đúng thứ tự.
 // Thành công chấm dứt chuỗi, kể cả khi cùng mẫu có thêm một lỗi.
+//
+// Tham số:
+//   - matrix:  kết quả destinationHistory (7 ngày số đo của Event sink).
+//   - current: giờ scrape mới nhất còn khoẻ của Event sink, dạng thời gian
+//     Prometheus; mẫu sau mốc này chưa thuộc lượt đọc nên bị bỏ.
+//   - at:      giờ đánh giá của Prometheus, mốc tính thời gian lỗi.
+//
+// current giới hạn mẫu được xét; at là mốc trừ để ra thời gian lỗi. Trả nil
+// khi lần ghi gần nhất đã thành công hoặc Vector vừa khởi động lại mà chưa
+// lỗi; còn lại là thời gian từ lần lỗi đầu của chuỗi lỗi hiện tại tới at.
 func destinationFailure(matrix model.Matrix, current model.Time, at time.Time) *time.Duration {
+	// changes ghi điều xảy ra ở một mốc scrape: có lỗi INSERT, có sự kiện
+	// ghi thành công, Vector khởi động lại (uptime giảm).
 	type changes struct{ failed, sent, restart bool }
 	byTime := make(map[model.Time]changes)
 	for _, series := range matrix {
@@ -632,6 +734,14 @@ func destinationFailure(matrix model.Matrix, current model.Time, at time.Time) *
 
 // deliveryCounts cộng bộ đếm của cùng mã lỗi thuộc một chặng. Nhãn source,
 // partition, offset và mọi khoá lạ đều không đi qua API.
+//
+// Tham số:
+//   - matrix: kết quả currentCollection.
+//   - job:    normalizeJob hoặc storageJob, chặng đang xét.
+//   - at:     giờ scrape còn khoẻ của job đó; chỉ cộng mẫu ở đúng lượt này.
+//
+// Trả một mục cho mỗi mã DELIVERY_REJECTED, DELIVERY_ERRORED có số đo (Vector
+// của ticket 21 xuất); nil khi Vector chưa xuất bộ đếm này.
 func deliveryCounts(matrix model.Matrix, job string, at time.Time) []*es.CollectionDeliveryFailure {
 	var out []*es.CollectionDeliveryFailure
 	for _, code := range []string{"DELIVERY_REJECTED", "DELIVERY_ERRORED"} {
@@ -655,15 +765,22 @@ func deliveryCounts(matrix model.Matrix, job string, at time.Time) []*es.Collect
 
 // collectionDLQ chỉ trả bộ đếm có nguồn và mã đã biết của 06/08/18. Nếu một
 // trong hai đích mất số liệu, bỏ cả chặng để số chưa đầy đủ không thành 0.
+//
+// Tham số:
+//   - matrix:    kết quả currentCollection.
+//   - normalize: giờ scrape còn khoẻ của Event normalize (bộ đếm DLQ của
+//     events.raw và events.scan).
+//   - storage:   giờ scrape còn khoẻ của Event sink (bộ đếm DLQ của
+//     events.norm).
+//
+// Trả nil khi một trong hai mốc rỗng hoặc thiếu bộ đếm của một mã lỗi đã
+// biết; còn lại là chặng DLQ Bình thường kèm số bản ghi theo nguồn và mã.
 func collectionDLQ(matrix model.Matrix, normalize, storage time.Time) *es.CollectionStage {
 	if normalize.IsZero() || storage.IsZero() {
 		return nil
 	}
-	sample := normalize
-	if storage.Before(sample) {
-		sample = storage
-	}
-	out := &es.CollectionStage{Status: "normal", SampledAt: timestamppb.New(sample)}
+	sample := minTime(normalize, storage) // Mẫu cũ hơn trong hai nguồn.
+	out := &es.CollectionStage{Status: contract.CollectionNormal, SampledAt: timestamppb.New(sample)}
 	seen := make(map[model.LabelValue]map[string]bool)
 	for _, series := range matrix {
 		name, topic, code := series.Metric[model.MetricNameLabel], series.Metric["source_topic"], series.Metric["error_code"]

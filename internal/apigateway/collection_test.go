@@ -28,17 +28,22 @@ func TestCollectionRequiresSession(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, out.Code)
 }
 
+// scopedGaps giả Agent Management cho số khoảng mất của trang Tình trạng
+// thu thập.
 type scopedGaps struct {
-	am.AgentAdministrationServiceClient
+	am.AgentAdministrationServiceClient // Nhúng để các RPC khác vẫn thoả interface.
 }
 
+// GetReceiveGapCounts trả một dòng loại 2 có số khoảng bằng số nhóm của
+// actor, để test thấy Gateway chuyển đúng phạm vi nhóm. Không trả lỗi.
 func (scopedGaps) GetReceiveGapCounts(_ context.Context, req *am.GetReceiveGapCountsRequest, _ ...grpc.CallOption) (*am.GetReceiveGapCountsResponse, error) {
 	count := uint64(len(req.GetActor().GetGroupIds()))
 	return &am.GetReceiveGapCountsResponse{Counts: []*am.ReceiveGapCount{{Kind: 2, Gaps: count, UnknownGaps: count}}}, nil
 }
 
+// collectionMetrics giả Event Search cho số liệu các chặng.
 type collectionMetrics struct {
-	es.EventSearchServiceClient
+	es.EventSearchServiceClient // Nhúng để các RPC khác vẫn thoả interface.
 }
 
 // ReadCollection giả Event Search trả cả số tổng lẫn chặng Agent cho mọi

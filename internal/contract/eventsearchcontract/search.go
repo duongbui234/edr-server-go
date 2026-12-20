@@ -27,6 +27,15 @@ const (
 	// CollectionNoData: trạng thái chặng khi thiếu số đo hợp lệ (Console hiện
 	// "Chưa có số liệu").
 	CollectionNoData = "no_data"
+	// CollectionNormal: trạng thái chặng khi bản ghi chờ lâu nhất dưới 60 giây
+	// và đích không lỗi (LLD 9.1 mục 5.2).
+	CollectionNormal = "normal"
+	// CollectionSlow: trạng thái chặng khi bản ghi chờ lâu nhất từ 60 giây,
+	// hoặc đích vừa bắt đầu lỗi (LLD 9.1 mục 5.2).
+	CollectionSlow = "slow"
+	// CollectionDegraded: trạng thái chặng khi bản ghi chờ lâu nhất từ 300
+	// giây, hoặc đích lỗi liên tục từ 60 giây (LLD 9.1 mục 5.2).
+	CollectionDegraded = "degraded"
 
 	// Domain: domain của ErrorInfo trong lỗi Event Search trả API Gateway;
 	// API Gateway chỉ đổi reason của đúng domain này thành mã HTTP.
@@ -59,6 +68,14 @@ const (
 	DefaultPage = 50
 	// MaxPage: cỡ trang lớn nhất; lớn hơn thì trả PageLimitReason.
 	MaxPage = 200
+	// MaxUserQueries: số lượt tra cứu một người dùng được chạy cùng lúc trên
+	// một instance Event Search (06.23 mục 3); lượt kế tiếp trả
+	// UserLimitReason thay vì xếp hàng.
+	MaxUserQueries = 2
+	// MaxGlobalQueries: số lượt tra cứu cả lab được chạy cùng lúc trên một
+	// instance Event Search (06.23 mục 3), để ClickHouse không nhận quá số
+	// truy vấn nó chịu được; lượt kế tiếp trả GlobalLimitReason.
+	MaxGlobalQueries = 8
 )
 
 // ValidEventID kiểm ID từ đường dẫn, cursor hoặc kho theo 06.4.

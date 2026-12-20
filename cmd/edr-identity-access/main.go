@@ -28,7 +28,9 @@ func main() {
 	}
 	var cfg identityaccess.Config
 	app.Main(identityaccess.Name, &cfg, func(ctx context.Context, rt *app.Runtime) error {
-		// Service chỉ mở kết nối Kafka khi có CA và danh tính riêng.
+		// Bắt buộc CA và danh tính SCRAM riêng (EDR_KAFKA_USER,
+		// EDR_KAFKA_PASSWORD, EDR_KAFKA_CA_FILE); thiếu thì service dừng ngay
+		// khi khởi động.
 		kafkaOpts, err := storetls.KafkaOptionsFromEnv()
 		if err != nil {
 			return err

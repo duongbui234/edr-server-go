@@ -33,6 +33,8 @@ function CertificateFields({ certificate }: { certificate: MachineDetail["certif
   ]} />;
 }
 
+// Nhãn năm luồng uplink theo enum Stream của 06.1 (1 Telemetry, 2 ALERT,
+// 3 SCAN, 4 Status, 5 kết quả lệnh), cho trường stream của khoảng mất.
 const streamLabels = { 1: "Telemetry", 2: "Cảnh báo tại máy", 3: "Lịch sử bảo vệ", 4: "Trạng thái Agent", 5: "Kết quả lệnh" };
 
 // Hiện hai mốc thu thập của installation. machineID đến từ chi tiết Máy,

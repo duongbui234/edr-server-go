@@ -23,19 +23,26 @@ type readQuery struct {
 	ClassUID   uint32     `json:"class_uid,omitempty"`   // 0 bỏ lọc loại.
 	TimeBasis  string     `json:"time_basis,omitempty"`  // Giờ phát sinh hoặc nhận.
 	From       *time.Time `json:"from,omitempty"`        // Khoảng đã áp dụng, vắng ở chi tiết và lần ghi cuối.
-	To         *time.Time `json:"to,omitempty"`
-	Limit      uint32     `json:"limit,omitempty"` // Số dòng công khai tối đa của trang.
+	To         *time.Time `json:"to,omitempty"`          // Cận trên (không gồm) của khoảng đã áp dụng; vắng cùng lúc với From.
+	Limit      uint32     `json:"limit,omitempty"`       // Số dòng công khai tối đa của trang.
 	cursor     pageCursor // Mốc trang đã kiểm, không vào bằng chứng bộ lọc.
 }
 
 // pageCursor mang khoá sắp xếp và khoảng gốc để trang sau giữ mặc định 24h.
+// Console nhận cursor dạng base64 URL của JSON này và gửi lại nguyên văn;
+// newReadQuery kiểm lại mọi trường vì cursor đi qua tay người dùng.
 type pageCursor struct {
-	TimeMS  int64  `json:"t"`
-	EventID string `json:"id"`
-	FromMS  int64  `json:"from"`
-	ToMS    int64  `json:"to"`
-	Basis   string `json:"basis"`
+	TimeMS  int64  `json:"t"`     // Giờ (theo Basis) của dòng cuối trang trước, mili giây Unix.
+	EventID string `json:"id"`    // event_id của dòng cuối trang trước, phá hoà khi cùng giờ.
+	FromMS  int64  `json:"from"`  // Cận dưới của khoảng ở trang đầu, mili giây Unix.
+	ToMS    int64  `json:"to"`    // Cận trên của khoảng ở trang đầu, để trang sau không trượt theo giờ hiện tại.
+	Basis   string `json:"basis"` // "event" hoặc "received"; phải khớp time_basis của yêu cầu.
 }
+
+// maxCursorLength là độ dài lớn nhất của cursor nhận từ Console. Một cursor
+// hợp lệ (JSON năm trường mã base64) dài khoảng 200 ký tự; trần này chặn
+// chuỗi lớn trước khi giải mã base64 và JSON.
+const maxCursorLength = 512
 
 // newReadQuery tách loại đọc từ req và dùng now đã chụp cho mặc định. Trả
 // InvalidArgument khi thiếu kiểu truy vấn, sai ID, filter, cursor hoặc giới hạn.
@@ -94,7 +101,7 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 	}
 	cursor := f.GetCursor()
 	if cursor != "" {
-		if len(cursor) > 512 {
+		if len(cursor) > maxCursorLength {
 			return q, invalid
 		}
 		raw, err := base64.RawURLEncoding.DecodeString(cursor)

@@ -34,12 +34,16 @@ const connection = z.enum(["awaiting_first_session", "online", "offline"]);
 const lifecycle = z.enum(["active", "lost", "replaced", "unenrolled", "uninstalled"]);
 // Khoảng thiếu công khai của 06.11. Chuỗi thập phân giữ chính xác số bản ghi int64.
 const receiveGap = z.object({
-  kind: z.literal([1, 2, 3]),
-  stream: z.literal([1, 2, 3, 4, 5]),
-  recorded_at: time,
+  kind: z.literal([1, 2, 3]), // ReceiveGapKind của 06.1; nhãn ở receiveGapLabels.
+  stream: z.literal([1, 2, 3, 4, 5]), // Stream của 06.1: luồng bị mất.
+  recorded_at: time, // Lúc Agent Management ghi khoảng.
+  // Lý do Agent khai báo (GapReason của 06.1), chỉ có ở kind 1; 1 là hàng đợi đầy.
   agent_reason: z.number().int().nullable(),
+  // Số bản ghi mất đã biết, dạng chuỗi thập phân; null khi chưa biết (kind 2).
   record_count: z.string().regex(/^[1-9][0-9]*$/).nullable(),
 });
+// Phản hồi tuyến last-ingest (06.23 mục 3): giờ ghi kho gần nhất của một bản
+// cài; null khi kho chưa có dòng nào còn hạn của bản cài đó.
 export const lastIngestSchema = z.object({ last_ingest_at: time.nullable() });
 const certificate = z.object({
   serial_hex: z.string(),
@@ -91,6 +95,7 @@ export const machineDetailSchema = machineSchema.extend({
 
 export type Machine = z.infer<typeof machineSchema>;
 export type MachineDetail = z.infer<typeof machineDetailSchema>;
+// Một bản cài trong lịch sử của Máy, kèm mốc nhận và các khoảng mất của nó.
 export type MachineInstallation = MachineDetail["installations"][number];
 
 const dateFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "medium" });

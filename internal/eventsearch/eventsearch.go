@@ -42,7 +42,15 @@ type Config struct {
 	ClickHousePassword string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD,required"`
 	// ClickHouseCAFile là CA của kho do triển khai cấp.
 	ClickHouseCAFile string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_CA_FILE,required"`
-	// MaxClockSkew là dung sai không âm theo mili giây; 0 tắt phần bù giờ.
+	// MaxClockSkew là dung sai lệch đồng hồ không âm, tính theo mili giây; 0
+	// tắt phần bù giờ. Một giá trị dùng cho ba cặp đồng hồ:
+	//   - hạn lưu expires_at do Event normalize hoặc Event sink ghi, so với
+	//     đồng hồ Event Search (06.4 mục 5);
+	//   - giờ đánh giá và mẫu của Prometheus, so với đồng hồ Event Search
+	//     (LLD 9.1 mục 5.2);
+	//   - giờ nhận Status do Agent Management xuất, so với đồng hồ Event
+	//     Search (chặng Agent).
+	// Các cặp cần dung sai khác nhau thì phải tách thành nhiều biến.
 	MaxClockSkew time.Duration `env:"EDR_EVENT_SEARCH_MAX_CLOCK_SKEW" envDefault:"5s"`
 	// PrometheusURL ở mạng data; rỗng nghĩa là chỉ cung cấp truy vấn sự kiện.
 	PrometheusURL string `env:"EDR_EVENT_SEARCH_PROMETHEUS_URL"`

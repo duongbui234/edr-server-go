@@ -16,6 +16,13 @@ import (
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 )
 
+// receiveGapTimeout là hạn của lời gọi GetReceiveGapCounts khi dựng trang
+// Tình trạng thu thập. Quá hạn thì receive_gaps là null (06.23 mục 3: "null
+// nếu lỗi đọc") mà các chặng khác vẫn trả, nên Agent Management chậm không
+// giữ cả trang. Ngắn hơn chu kỳ làm mới 30 giây của Console. Đề xuất của
+// người viết, chưa chốt.
+const receiveGapTimeout = 3 * time.Second
+
 // getCollection phục vụ GET thụ động sau khi IAM kiểm phiên và quyền. Chỉ
 // nhận URL cố định; lỗi từng nguồn số đo hiện riêng ở phần phụ thuộc nguồn đó.
 func (g *gateway) getCollection(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
@@ -28,7 +35,7 @@ func (g *gateway) getCollection(w http.ResponseWriter, r *http.Request, session 
 		"receive_gaps": nil, // null báo chưa đọc được phạm vi thiếu; [] là đã đọc và không có khoảng.
 	}
 	if g.admin != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), receiveGapTimeout)
 		gaps, err := g.admin.GetReceiveGapCounts(ctx, &am.GetReceiveGapCountsRequest{Actor: actor})
 		cancel()
 		if err == nil && gaps != nil {

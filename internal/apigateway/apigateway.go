@@ -121,8 +121,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	defer func() { _ = adminConn.Close() }()
 	var events es.EventSearchServiceClient
 	if cfg.EventSearchAddr != "" {
-		// Event Search áp ngân sách 30 giây. Chừa thêm cho truyền lỗi và phản hồi RPC.
-		searchConn, err := dialInternal(cfg.EventSearchAddr, identity, mtls.EventSearch, 31*time.Second)
+		// Event Search áp ngân sách QueryTimeout; xem eventSearchRPCTimeout.
+		searchConn, err := dialInternal(cfg.EventSearchAddr, identity, mtls.EventSearch, eventSearchRPCTimeout)
 		if err != nil {
 			return fmt.Errorf("tạo kết nối tới Event Search: %w", err)
 		}
