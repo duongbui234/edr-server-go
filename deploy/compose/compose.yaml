@@ -240,6 +240,8 @@ services:
     command:
       - |
         rpk cluster config set -X admin.hosts=redpanda:9644 write_caching_default=false auto_create_topics_enabled=false
+        # Offset theo partition cho Tình trạng thu thập; giữ số đo cấp group.
+        rpk cluster config set -X admin.hosts=redpanda:9644 enable_consumer_group_metrics '["group","partition"]'
         # Cảnh báo khoá tài khoản của Identity & Access. Lab chỉ có một broker.
         rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 alert
         # Gateway ghi trạng thái, Agent Management đọc. Lab dùng Kafka nội bộ
@@ -435,6 +437,23 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # Chỉ cần Redpanda và ClickHouse: nằm riêng trên mạng data.
+    networks: [data]
+
+  # Số đo nội bộ, độc lập với readiness của luồng sự kiện. Chỉ mở trên data.
+  prometheus:
+    build: ../prometheus
+    image: edr-prometheus:dev
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks: [data]
 
   # Bước khởi tạo CA: chạy một lần rồi thoát, trước Agent Management và
@@ -669,6 +688,8 @@ services:
       # TLS và danh tính kho được mở rộng ở ticket 12.
       EDR_EVENT_SEARCH_CLICKHOUSE_URL: http://clickhouse:8123
       EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
+      # Không depends_on: mất số đo không làm Event Search ngừng đọc kho.
+      EDR_EVENT_SEARCH_PROMETHEUS_URL: http://prometheus:9090
       EDR_EVENT_SEARCH_MAX_CLOCK_SKEW: ${EDR_EVENT_SEARCH_MAX_CLOCK_SKEW:-5s}
       EDR_EVENT_SEARCH_AUDIT_ENABLED: ${EDR_EVENT_SEARCH_AUDIT_ENABLED:-true}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
@@ -826,6 +847,7 @@ volumes:
   # Dữ liệu của ba kho việc 0.2, còn sau khi down/up.
   redpanda-data: {}
   clickhouse-data: {}
+  prometheus-data: {} # Giữ lịch sử 7 ngày khi dựng lại service.
   # data_dir của Event normalize (trước Phase 2: service vector).
   vector-data: {}
   # data_dir của Event sink.
