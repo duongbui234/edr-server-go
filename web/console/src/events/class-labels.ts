@@ -6,5 +6,7 @@ export const phase2EventClasses: Readonly<Record<number, string>> = {
   1007: "Tiến trình",
   2004: "Phát hiện",
   4001: "Kết nối mạng",
+  6007: "Quét",
+  7002: "Cách ly tệp",
   201004: "Tạo dịch vụ Windows",
 };

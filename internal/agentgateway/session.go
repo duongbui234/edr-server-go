@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	scanv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/scan/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
@@ -600,6 +601,18 @@ func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
 		for _, e := range payload.GetEvents() {
 			// Tag finding riêng ngăn phần tử TELEMETRY được nhận nhầm ở luồng này.
 			if e.GetFinding() == nil {
+				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+			}
+		}
+	case b.GetStream() == uplinkv1.Stream_STREAM_SCAN && b.GetPayloadVersion() == uplinkcontract.ScanPayloadV1:
+		// SCAN dùng descriptor riêng, SplitElements vẫn giữ byte từng phần tử.
+		var payload scanv1.ScanBatchV1
+		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetEvents()) != int(b.GetCount()) {
+			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+		}
+		for _, e := range payload.GetEvents() {
+			// Phần tử có body đi tiếp để Vector kiểm dữ liệu và chọn DLQ.
+			if e.GetBody() == nil {
 				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 			}
 		}

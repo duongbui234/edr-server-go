@@ -159,7 +159,7 @@ Trên chi tiết Máy, `machines.read` kiểm quyền với bản cài. Đọc l
 
 Bộ lọc triển khai gồm `agent_id`, `class_uid`, `time_basis` (`event` hoặc `received`), `from`, `to`, `limit` và `cursor`. Khoảng giờ đóng ở đầu và mở ở cuối. Cursor giữ cận mặc định của trang đầu và khoá sắp xếp giảm dần gồm giờ đã chọn, `event_id`. Mỗi trang kiểm lại phiên, nhóm và phạm vi chặn. Hạn 30 ngày hoặc 200 dòng trả 400 với mã giới hạn tương ứng. Lượt thứ ba của cùng người hay lượt thứ chín của lab một instance trả 429. Quá 30 giây trả 503 với mã `EVENT_QUERY_TIMEOUT`.
 
-Chi tiết chiếu các trường Authentication và các loại TELEMETRY, ALERT của ticket 17 theo danh sách cho phép trong 06.4 mục 3. Tên Máy trả ở trường `hostname` của mục chi tiết. `edr` chỉ chiếu `windows_event_id`, `run_as` và `signer_subject` khi có; danh sách con như hash và bằng chứng cũng lọc theo từng trường. Khóa nguồn dùng để đối soát khôi phục và nội dung DLQ nằm trong luồng nội bộ.
+Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho phép trong 06.4 mục 3. Tên Máy trả ở trường `hostname` của mục chi tiết. `edr` chỉ chiếu `windows_event_id`, `run_as`, `signer_subject`, `item_id`, `tamper_type` và `tamper_process_id` khi có; danh sách con như hash và bằng chứng cũng lọc theo từng trường. Khóa nguồn dùng để đối soát khôi phục và nội dung DLQ nằm trong luồng nội bộ.
 
 ### Protobuf: API Gateway ↔ Event Search
 

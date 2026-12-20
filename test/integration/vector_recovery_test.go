@@ -100,8 +100,8 @@ func requireDeliveryRejectionMetric(t *testing.T, endpoint, component string) {
 			for _, label := range metric.Label {
 				labels[label.GetName()] = label.GetValue()
 			}
-			if labels["error_code"] == "DELIVERY_REJECTED" {
-				require.Equal(c, component, labels["component_id"])
+			// Mỗi source có chuỗi riêng; bỏ qua chuỗi 0 của source khác.
+			if labels["error_code"] == "DELIVERY_REJECTED" && labels["component_id"] == component {
 				require.Subset(c, []string{"component_id", "component_kind", "component_type", "error_code"}, mapKeys(labels))
 				require.Equal(c, float64(1), metric.GetCounter().GetValue())
 				return

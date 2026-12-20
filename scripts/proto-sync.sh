@@ -74,6 +74,10 @@ extract_block "$lld/23-danh-tinh-va-quan-tri.md" "### Protobuf: API Gateway ↔ 
 # mọi tiêu đề con nên extract_block dừng đúng chỗ.
 extract_block "$lld/04-luoc-do-su-kien.md" "## 2. Envelope nội bộ và định danh" \
   > "$work/doc/edr/lab/raw/v1/raw.proto"
+# Payload của luồng SCAN dùng package riêng với uplink.
+mkdir -p "$work/doc/edr/lab/scan/v1"
+extract_block "$lld/04-luoc-do-su-kien.md" "### Protobuf: lịch sử bảo vệ SCAN" \
+  > "$work/doc/edr/lab/scan/v1/scan.proto"
 # repo: bản dùng để sinh code. Chép ra ngoài vì thư mục proto/ thuộc workspace
 # ở gốc repo, buf không nhận nó làm input riêng.
 cp -R "$root/proto" "$work/repo"

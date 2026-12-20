@@ -23,6 +23,9 @@ const TelemetryPayloadV1 = 1
 // Gateway chọn kiểu theo cả luồng lẫn phiên bản, kể cả khi số phiên bản trùng.
 const AlertPayloadV1 = 1
 
+// ScanPayloadV1 là payload_version của ScanBatchV1 trên luồng SCAN (06.4 mục 3).
+const ScanPayloadV1 = 1
+
 // MaxBatchRecords là số bản ghi tối đa của một lô (06.1, giới hạn lab Phase
 // 2; kế hoạch Q12). Agent giả lập không ghép quá số này; Gateway từ chối lô
 // có count lớn hơn bằng INVALID_BATCH trước khi giải mã payload. Số đo lại

@@ -287,6 +287,7 @@ var (
 		"category_uid": nil, "class_uid": nil, "type_uid": nil, "activity_id": nil,
 		"status_id": nil, "severity_id": nil, "time": nil, "logon_type": nil, "logon_type_id": nil,
 		"action_id": nil, "disposition_id": nil, "is_alert": nil,
+		"num_files": nil, "num_detections": nil, "command_uid": nil,
 		"metadata": {
 			"version": nil, "product": {"name": nil, "vendor_name": nil},
 			"extensions": {"name": nil, "uid": nil, "version": nil}, "profiles": nil,
@@ -303,8 +304,10 @@ var (
 		"win_service":     {"name": nil, "cmd_line": nil, "service_start_name": nil},
 		"job":             {"name": nil, "cmd_line": nil, "file": ocsfFile, "user": ocsfUser},
 		"finding_info":    {"uid": nil, "types": nil},
+		"scan":            {"uid": nil, "type_id": nil},
 		"evidences":       {"file": ocsfFile, "process": ocsfPID},
-		"edr":             {"windows_event_id": nil, "run_as": nil, "signer_subject": nil},
+		"edr": {"windows_event_id": nil, "run_as": nil, "signer_subject": nil,
+			"item_id": nil, "tamper_type": nil, "tamper_process_id": nil},
 	}
 )
 

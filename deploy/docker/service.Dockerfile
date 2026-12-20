@@ -158,12 +158,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     cd tools && go build -o /out/buf github.com/bufbuild/buf/cmd/buf
 COPY buf.yaml ./
 COPY proto ./proto
-# --path raw.proto: chỉ envelope RawUplinkBatch và tệp nó import
-# (uplink.proto, chứa UplinkBatch và TelemetryBatchV1); buf build giữ imports
-# mặc định. --as-file-descriptor-set: dạng FileDescriptorSet chuẩn mà
+# Chọn raw.proto, tệp uplink mà nó import và schema SCAN riêng cho lab.
+# buf build giữ imports mặc định. --as-file-descriptor-set: dạng FileDescriptorSet chuẩn mà
 # parse_proto của Vector đọc. --exclude-source-info: bỏ chú thích và vị trí
 # dòng, Vector không cần.
-RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto \
+RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto --path proto/edr/lab/scan/v1/scan.proto \
       --as-file-descriptor-set --exclude-source-info -o /out/uplink.desc
 
 # Biên dịch bản vá báo toạ độ từ finalizer Kafka, trên đúng nguồn v0.54.0.
@@ -212,7 +211,8 @@ COPY deploy/vector/ /etc/edr/vector/
 RUN EDR_EVENT_NORMALIZE_KAFKA_BROKERS=unit-test.invalid:9092 \
     vector test /etc/edr/vector/event-normalize.yaml \
       /etc/edr/vector/tests/event-normalize.test.yaml \
-      /etc/edr/vector/tests/event-normalize-dlq.test.yaml
+      /etc/edr/vector/tests/event-normalize-dlq.test.yaml \
+      /etc/edr/vector/tests/scan-history.test.yaml
 # Unit test của Event sink (ticket 08): kiểm và chiếu cột events_raw, nhánh
 # DLQ. Như trên, broker, URL ClickHouse và mật khẩu chỉ cần có mặt để cấu
 # hình đọc được; unit test không mở kết nối nào, mật khẩu giả không phải bí

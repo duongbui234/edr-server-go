@@ -49,6 +49,9 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 	switch *group {
 	case normcontract.ConsumerGroup:
 		topic = rawcontract.Topic
+	case normcontract.ScanConsumerGroup:
+		// Group lịch sử chỉ được lùi đúng topic nguồn đã duyệt.
+		topic = rawcontract.ScanTopic
 	case sinkcontract.ConsumerGroup:
 		topic = normcontract.Topic
 	}
