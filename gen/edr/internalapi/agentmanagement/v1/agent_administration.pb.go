@@ -25,7 +25,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Loại khoảng thiếu dữ liệu, cùng giá trị với cột kind của agent_receive_gap (06.1).
+// Loại khoảng mất (bản ghi server không nhận được), cùng giá trị với cột kind của agent_receive_gap (06.1).
 type ReceiveGapKind int32
 
 const (
@@ -800,7 +800,7 @@ func (x *MachineInstallation) GetLastEventReceivedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-// Một khoảng thiếu dữ liệu đã ghi (06.1 bảng agent_receive_gap; LLD 9.1 mục 5.1).
+// Một khoảng mất đã ghi (06.1 bảng agent_receive_gap; LLD 9.1 mục 5.1).
 type ReceiveGap struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Stream         v1.Stream              `protobuf:"varint,1,opt,name=stream,proto3,enum=edr.lab.uplink.v1.Stream" json:"stream,omitempty"`                                 // Luồng có khoảng.
@@ -2591,7 +2591,7 @@ func (x *RejectEnrollmentRequestResponse) GetRequest() *EnrollmentRequest {
 	return nil
 }
 
-// Lấy số khoảng thiếu từ bản cài thuộc nhóm thực tại lúc đọc.
+// Lấy số khoảng mất từ bản cài thuộc nhóm thực tại lúc đọc.
 type GetReceiveGapCountsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Actor         *AdminActor            `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"` // API Gateway lấy danh tính và nhóm từ IAM Check.
