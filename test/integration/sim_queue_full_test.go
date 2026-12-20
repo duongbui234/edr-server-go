@@ -139,6 +139,34 @@ func TestSimulatorDeclaresOnlyUnackedPartOfDroppedRange(t *testing.T) {
 	requireAgentDroppedGap(t, l, id.AgentID, queueEpochOf(t, st), 42, 500)
 }
 
+// INVALID_GAP kèm số server chờ (06.1 bảng "Lỗi và hành vi reconnect": còn
+// số thì sửa khoảng theo expected_seq). Trong phiên, server đã nhận 42–50
+// nhưng Ack không tới Agent, rồi hàng đợi đầy bỏ 42–1000. GapNotice 42–1000
+// nhận INVALID_GAP kèm 51; Agent coi 50 là mốc server, cắt khoảng còn
+// 51–1000, khai báo lại và gửi tiếp từ 1001 trên cùng phiên.
+func TestSimulatorCorrectsDroppedRangeFromInvalidGap(t *testing.T) {
+	t.Parallel()
+	l := startLab(t)
+	st := openState(t)
+	cfg := l.simConfig(l.createToken(t, 1))
+	cfg.Clock = newVirtualClock()
+	id, _, err := agentsim.EnsureEnrolled(t.Context(), cfg, st)
+	require.NoError(t, err)
+	newest := dropAfterCursor41(t, cfg, id, st)
+
+	session, err := agentsim.OpenSession(t.Context(), cfg, id, st)
+	require.NoError(t, err)
+	t.Cleanup(session.Close)
+	requireAck(t, sendBatch(t, session, 42, queueFullRecords(t, 42, 50)), 50) // Send không lưu Ack vào tệp.
+
+	flushed, err := session.Flush(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, flushed.Gaps)
+	require.EqualValues(t, 950, flushed.Dropped, "chỉ khai 51–1000")
+	require.Equal(t, newest, flushed.AckedSeq)
+	requireAgentDroppedGap(t, l, id.AgentID, queueEpochOf(t, st), 51, 1000)
+}
+
 // dropAfterCursor41 dựng ca 06.1 trên tệp st của Agent id: trần 64 KiB, gửi
 // 1–41 (mốc 41), xếp 42–1000 khi mất kết nối, rồi xếp vừa đủ bản ghi mới để
 // hàng đợi bỏ đúng 42–1000.

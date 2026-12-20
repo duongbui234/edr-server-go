@@ -301,8 +301,9 @@ type FlushResult struct {
 // *StreamStoppedError khi luồng đã dừng để đối soát từ trước (không gửi
 // gì); *RejectError khi Gateway từ chối một lô hay GapNotice (dừng ở đó;
 // với SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION thì luồng được ghi là
-// đã dừng trước khi trả lỗi; INVALID_GAP không ghi dừng, khoảng giữ nguyên
-// cho lần sau); *SessionClosedError; lỗi của stream hay tệp trạng thái.
+// đã dừng trước khi trả lỗi; INVALID_GAP mà declareGap không sửa được thì
+// không ghi dừng, khoảng giữ nguyên cho lần sau); *SessionClosedError; lỗi
+// của stream hay tệp trạng thái.
 func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 	var res FlushResult
 	stream := uplinkv1.Stream_STREAM_TELEMETRY
@@ -373,25 +374,42 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 
 // declareGap gửi GapNotice gap, chờ trả lời và lưu mốc mới (06.1 "Khai báo
 // khoảng đã bỏ" bước 1 và 3). Ack lưu bằng State.ack, vốn xoá luôn khoảng
-// tới mốc; Reject để nguyên khoảng trong tệp cho lần gửi sau.
+// tới mốc.
+//
+// INVALID_GAP kèm expected_seq lớn hơn first_seq nghĩa là server đã nhận
+// liền mạch tới expected_seq − 1 (ví dụ Ack của lô trước bị mất), như mốc
+// trong HelloResult: lưu mốc đó, khoảng bị cắt bớt, và vòng Flush sau khai
+// báo phần còn lại (06.1 "Lỗi và hành vi reconnect": còn số thì sửa khoảng
+// theo expected_seq). Mỗi lần sửa làm khoảng ngắn đi nên không lặp mãi.
 //
 // Tham số:
 //   - ctx: huỷ thì bỏ lần ghi tệp.
 //   - gap: GapNotice dựng từ khoảng trong tệp.
 //   - res: kết quả Flush đang cộng; tăng Gaps, Dropped và đặt AckedSeq khi
-//     có Ack.
+//     có Ack; đặt AckedSeq khi sửa theo expected_seq.
 //
-// Trả nil khi server đã ghi khoảng. Lỗi: *RejectError khi Gateway từ chối
-// (RETRY_LATER khi hết chỗ xử lý; INVALID_GAP khi khoảng không bắt đầu ngay
-// sau mốc server); *SessionClosedError; lỗi của stream hay tệp; lỗi khi Ack
-// không phải của luồng hay không tiến qua khoảng (gửi lại sẽ lặp mãi).
+// Trả nil khi server đã ghi khoảng hoặc khoảng đã được sửa. Lỗi:
+// *RejectError khi Gateway từ chối mà không sửa được (RETRY_LATER khi hết
+// chỗ xử lý; INVALID_GAP kèm expected_seq 0 khi luồng hết số, hoặc không
+// lớn hơn first_seq: server lùi sau mốc Agent đã lưu, lặp lại là lỗi phần
+// mềm); *SessionClosedError; lỗi của stream hay tệp (kể cả expected_seq
+// vượt số đã cấp); lỗi khi Ack không phải của luồng hay không tiến qua
+// khoảng (gửi lại sẽ lặp mãi).
 func (s *Session) declareGap(ctx context.Context, gap *uplinkv1.GapNotice, res *FlushResult) error {
 	reply, err := s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_GapNotice{GapNotice: gap}})
 	if err != nil {
 		return err
 	}
 	if r := reply.GetReject(); r != nil {
-		return &RejectError{Reject: r}
+		if r.GetCode() != uplinkv1.RejectCode_REJECT_CODE_INVALID_GAP || r.GetExpectedSeq() <= gap.GetFirstSeq() {
+			return &RejectError{Reject: r}
+		}
+		received := &uplinkv1.Cursor{Stream: gap.GetStream(), AckedSeq: r.GetExpectedSeq() - 1}
+		if err := s.st.ack(ctx, received); err != nil {
+			return err
+		}
+		res.AckedSeq = received.GetAckedSeq()
+		return nil
 	}
 	ack := reply.GetAck()
 	if ack == nil || ack.GetReceived().GetStream() != gap.GetStream() {
