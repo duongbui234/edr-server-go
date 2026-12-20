@@ -382,7 +382,13 @@ test("Phase 2 · Ba vai trò qua giao diện và gọi trực tiếp", async ({ 
         // Gọi thẳng API như công cụ ngoài trình duyệt: quyền do IAM quyết định.
         const headers = await authHeaders(other.request, origin);
         expect((await other.request.get(events)).status()).toBe(200);
-        expect((await other.request.get(`/api/v1/events/${shared.kt05Event}`)).status()).toBe(200);
+        const detail = await other.request.get(`/api/v1/events/${shared.kt05Event}`);
+        expect(detail.status()).toBe(200);
+        // Nhu cầu 47: không vai trò nào đọc được protobuf gốc hay nội dung DLQ.
+        // JSON chi tiết đã chiếu bỏ payload của envelope (06.4 mục 5), và không
+        // có tuyến nào trả byte gốc.
+        expect(JSON.stringify(await detail.json()), `${label}: chi tiết không có payload`).not.toContain('"payload"');
+        expect((await other.request.get(`/api/v1/events/${shared.kt05Event}/raw`)).status(), `${label}: không có tuyến byte gốc`).toBe(404);
         expect((await other.request.get("/api/v1/collection/status")).status()).toBe(200);
         for (const path of ["/api/v1/users", "/api/v1/enrollment-tokens", "/api/v1/enrollment-requests", "/api/v1/security-policy"]) {
           const denied = await other.request.get(path);
@@ -458,6 +464,15 @@ test("Phase 2 · Fixture giới hạn nhóm: danh sách và ID ngoài phạm vi"
     // Trong phạm vi: thấy đủ sự kiện của bản cài đầu.
     await page.goto(`/events?agent_id=${shared.firstInstall}&time_basis=received`);
     await expect(eventRows(page)).toHaveCount(4);
+    // Q28: tài khoản giới hạn nhóm chỉ nhận chặng Agent và khoảng mất của nhóm
+    // mình; số chung của bus, kho và DLQ bị bỏ khỏi phản hồi.
+    const collection = await context.request.get("/api/v1/collection/status");
+    expect(collection.status()).toBe(200);
+    const stages = await collection.json();
+    expect(Object.keys(stages), JSON.stringify(stages)).toContain("agent");
+    for (const global of ["normalize", "storage", "dlq"]) {
+      expect(stages, `phạm vi nhóm không nhận chặng ${global}`).not.toHaveProperty(global);
+    }
   } finally {
     await logout(context.request, origin);
   }

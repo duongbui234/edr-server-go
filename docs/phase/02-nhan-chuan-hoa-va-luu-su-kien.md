@@ -28,8 +28,8 @@ Phạm vi gồm việc 2.1–2.4 và Q1–Q51 của [kế hoạch](../04-ke-hoac
 | Việc | Kết quả cần quan sát | Điểm giữ trạng thái |
 | --- | --- | --- |
 | 2.1 Nhận lô và phát `Ack` | `Ack` chỉ đến sau khi broker giữ đủ bản sao và mốc đã dời. Mất `Ack` thì `HelloResult` báo mốc, Agent chỉ gửi phần chưa xác nhận. Phiên bị thay không xác nhận được nữa. | Agent Management giữ epoch, mốc từng luồng, chỗ giữ và khoảng mất trong PostgreSQL ([ADR 0010](../adr/0010-agent-management-so-huu-moc-nhan.md)). SQLite của Agent giữ hàng đợi. |
-| Khôi phục PostgreSQL | Phần server đã nhận sau bản sao không lộ ra và không bị nhận chồng cho tới khi đối soát. | Bảng phạm vi chặn của Agent Management ([ADR 0011](../adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md)). |
-| 2.2 Chuẩn hoá bằng Vector | Mỗi phần tử thành một bản ghi OCSF có `event_id`. Bản ghi lỗi vào DLQ cùng byte gốc và toạ độ nguồn. | Offset consumer group của Event normalize trên Redpanda. |
+| Khôi phục PostgreSQL | Phần server đã nhận sau bản sao không lộ ra và không bị nhận chồng cho tới khi đối soát. | Bảng phạm vi chặn (**phạm vi bị chặn sau khôi phục** trong [GLOSSARY](../../GLOSSARY.md)) của Agent Management ([ADR 0011](../adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md)). |
+| 2.2 Chuẩn hoá bằng Vector | Mỗi phần tử thành một bản ghi OCSF có `event_id`. Bản ghi lỗi vào DLQ cùng byte envelope gốc, index phần tử và toạ độ nguồn. | Offset consumer group của Event normalize trên Redpanda. |
 | 2.3 Ghi kho và Event Search | Một `event_id` hiện đúng một lần dù kho có nhiều bản sao. Hạn lưu tính từ giờ nhận đầu. | ClickHouse `edr.events`; Event Search không giữ trạng thái ngoài kiểm toán tra cứu. |
 | Web Console và Tình trạng thu thập | Chi tiết Máy có ba mốc và khoảng thiếu. Trang **Sự kiện** lọc, phân trang, mở chi tiết. Trang **Tình trạng thu thập** báo bốn chặng. | Prometheus nội bộ (15 giây, giữ 7 ngày). |
 | Kho và bảo mật | Redpanda và ClickHouse dùng TLS, mỗi service một danh tính, quyền theo topic, group và bảng. | Cấu hình cấp quyền trong `deploy/`. |
@@ -60,7 +60,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm ai giữ trạng thá
 | Một `event_id` có hai bản sao trong kho | 48–50 | Đây là bình thường. Hợp đồng đọc có chọn lần ghi đầu trên mọi nhóm trước khi lọc nhóm không? |
 | Bản ghi vào `events.raw.dlq` | 34–36, 43–45 | Mã lỗi trong header là gì? Sửa ánh xạ rồi phát lại bằng `edr-dlq`. |
 | Sau khôi phục PostgreSQL không thấy bản ghi 44 | 62–67 | Phạm vi chặn của Agent và kết quả `receive-hold reconcile`. |
-| Chi tiết Máy báo khoảng thiếu | 28, 69–72 | Khoảng loại 1 (Agent bỏ), loại 2 (đổi epoch) hay loại 3 (mốc server lùi)? |
+| Chi tiết Máy báo khoảng thiếu | 28, 69–72 | Khoảng loại 1 (Agent bỏ), loại 2 (đổi epoch) hay loại 3 (mốc server lùi, **khoảng cần đối soát** trong GLOSSARY)? |
 
 ### 3.1. Phạm vi, hợp đồng và lab
 
@@ -97,7 +97,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm ai giữ trạng thá
 28. [Đối chiếu mốc khi mở phiên](../../internal/agentmanagement/receive_cursor.go) đọc `admitQueueEpoch` và `reconcileReceiveCursors`: epoch mới, epoch đã nghỉ, mốc server lùi.
 29. [Giữ chỗ và xác nhận](../../internal/agentmanagement/uplink_receive.go) đọc `ReserveUplink`, `CommitUplink`, `lockUplink` và `uplinkRuns`.
 30. [Ghi bus](../../internal/agentgateway/raw_bus.go) đọc `WriteRawBatches` và `rawEnvelopes`: mỗi khoảng cùng nhóm, tên Máy, giờ nhận thành một envelope.
-31. [Kiểm phạm vi chặn khi nhận](../../internal/agentmanagement/receive_hold.go) đọc hàm kiểm giao giữa lô và phạm vi chặn.
+31. [Kiểm phạm vi chặn khi nhận](../../internal/agentmanagement/receive_hold.go) đọc `checkReceiveHold`: lô giao với phạm vi chặn thì bị từ chối trước khi giữ chỗ.
 32. [Chuyển mốc từ Phase 1](../../internal/agentgateway/receive_cursor_export.go) đọc `ExportReceiveCursors`, rồi [nhập mốc](../../internal/agentmanagement/receive_cursor_import.go) `ImportReceiveCursors` và [script chuyển](../../scripts/receive-cursor-transfer.sh).
 
 ### 3.3. Chuẩn hoá, DLQ và ghi kho
@@ -123,9 +123,9 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm ai giữ trạng thá
 48. [Bộ lọc](../../internal/eventsearch/filter.go) đọc `newReadQuery`: cửa sổ 30 ngày, trang 50 đến 200, cursor theo giờ đã chọn và `event_id`.
 49. [SQL cố định](../../internal/eventsearch/clickhouse.go) đọc `readStore`: loại phạm vi chặn, loại dòng hết hạn, chọn lần ghi đầu trên mọi nhóm rồi mới lọc nhóm.
 50. [Chiếu JSON](../../internal/eventsearch/clickhouse.go) đọc `projectOCSF` và danh sách `ocsfDetail`: trường nào được ra HTTP.
-51. [Phạm vi chặn cho lượt đọc](../../internal/agentmanagement/uplink_holds.go) đọc cách trả cả tập cùng cờ hoàn tất.
+51. [Phạm vi chặn cho lượt đọc](../../internal/agentmanagement/uplink_holds.go) đọc `GetUplinkHolds`: trả cả tập cùng cờ hoàn tất, hoặc lỗi khi vượt trần 1024 khoảng.
 52. [API sự kiện](../../internal/apigateway/events.go) đọc `readEvents`, `eventFilters` và `writeEventError`.
-53. [Ba mốc của bản cài](../../internal/agentmanagement/machines.go) tìm lần thấy cuối, lần nhận sự kiện cuối và khoảng thiếu.
+53. [Ba mốc của bản cài](../../internal/agentmanagement/machines.go) đọc `machineInstallations` (lần thấy cuối, lần nhận sự kiện cuối) và `installationGaps` (khoảng thiếu của từng bản cài).
 54. [Số đo thu thập](../../internal/eventsearch/collection.go) đọc `ReadCollection` và `collectionState`: bốn trạng thái theo LLD 9.1 mục 5.2.
 55. [Prometheus](../../deploy/prometheus/prometheus.yaml) đọc các đích thu và thời hạn giữ.
 56. [Hợp đồng dữ liệu Console](../../web/console/src/events/contracts.ts) đọc schema danh sách và chi tiết.
@@ -133,7 +133,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm ai giữ trạng thá
 58. [Trang Sự kiện](../../web/console/src/pages/events.tsx) đọc danh sách, `Tải thêm` và `EventDetail`.
 59. [Chi tiết Máy](../../web/console/src/machines/detail.tsx) đọc ba mốc, khoảng thiếu và **Xem sự kiện**.
 60. [Tình trạng thu thập](../../web/console/src/pages/collection.tsx) đọc bốn chặng và nhịp làm mới 30 giây.
-61. [Fixture phạm vi nhóm](../../internal/identityaccess/migrations/00003_pham_vi_nhom_fixture.sql) đọc bảng `iam_user_group_scope` dùng trong kiểm thử nhóm.
+61. [Fixture phạm vi nhóm](../../internal/identityaccess/migrations/00003_pham_vi_nhom_fixture.sql) đọc bảng `iam_user_group_scope` dùng trong kiểm thử nhóm. `Check` chỉ đọc bảng khi `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE=true`; chỉ `lab-events` và `lab-console` bật.
 
 ### 3.5. Khôi phục PostgreSQL có kế hoạch
 
@@ -142,7 +142,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm ai giữ trạng thá
 64. [Lập phạm vi chặn](../../internal/agentmanagement/receive_hold_restore.go) đọc `RestoreReceiveHolds`, `restoreEpochs` và `verifyHolds`.
 65. [Đọc ba kho](../../internal/agentmanagement/receive_hold_stores.go) đọc `summarizeStores`, `scanBus` và `clickhouseRows` bằng danh tính chỉ đọc.
 66. [Đối soát](../../internal/agentmanagement/receive_hold_reconcile.go) đọc `ReconcileReceiveHolds` và `decideSeq`: gỡ, dựng lại chỗ giữ hay giữ chặn.
-67. [Số đo phạm vi chặn](../../internal/agentmanagement/receive_hold_metrics.go) đọc số khoảng đang chặn và tuổi khoảng lâu nhất.
+67. [Số đo phạm vi chặn](../../internal/agentmanagement/receive_hold_metrics.go) đọc `receiveHoldCollector.Collect`: số khoảng đang chặn và tuổi khoảng lâu nhất, tính ở mỗi lượt scrape.
 68. [Role phục hồi](../../deploy/compose/postgres/restore-role.sql) đọc quyền của role chỉ dùng cho lệnh phục hồi.
 
 ### 3.6. Mốc 2B
@@ -154,7 +154,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm ai giữ trạng thá
 73. [`Status` của Agent](../../internal/agentsim/status.go) đọc `ReportStatus` và `statusSnapshot`.
 74. [Gateway ghi `Status`](../../internal/agentgateway/status_bus.go) đọc `WriteAgentStatuses` và hai header loại, phiên bản ở [hợp đồng header](../../internal/contract/agentpresencecontract/headers.go).
 75. [Agent Management đọc `Status`](../../internal/agentmanagement/status_consumer.go) đọc `applyStatusRecord` và `applyStatus`.
-76. [Chặng Agent](../../internal/agentmanagement/agent_stage.go) đọc số đo Prometheus của chặng Agent.
+76. [Chặng Agent](../../internal/agentmanagement/agent_stage.go) đọc `AgentStageCollector.Collect`: số đo Prometheus của chặng Agent, bỏ bản cài có `Status` quá 90 giây khỏi tổng.
 77. [Fixture chín loại](../../test/integration/testdata/event-types.json) đối chiếu với nhánh ánh xạ ở bước 34.
 78. [Cảnh báo tại máy và lịch sử bảo vệ](../../internal/agentsim/protection.go) đọc `RunProtection`: một ALERT và ba SCAN cùng phiên với telemetry.
 79. [Bài thử tải](../../internal/agentsim/load.go) đọc `RunLoad`, rồi [báo cáo](../../internal/agentsim/load_report.go) và [script](../../scripts/lab-load.sh).
@@ -211,7 +211,7 @@ Khi broker đã nhận đủ mọi envelope, Gateway gọi `CommitUplink`. Giao 
 
 Lần chạy thứ ba mở phiên mới. `OpenSession` gọi [`admitQueueEpoch`](../../internal/agentmanagement/receive_cursor.go) với epoch và mốc Agent báo. Server trả `HelloResult` báo TELEMETRY = 44. Agent xoá 42–44 khỏi hàng đợi và chỉ gửi 45–50, nhận `Ack 50`. Trên bus có đúng ba envelope: 1–41, 42–44 và 45–50. Ca 1 của `lab-events` kiểm đúng các dòng kết quả `received=41 … ack_dropped=44` và `received=44 batches=1 acked=6 acked_seq=50`.
 
-**Nếu Máy đổi nhóm giữa hai lần gửi.** Chỗ giữ đã lưu nhóm lúc nhận, nên lần gửi lại của số đã giữ chỗ mang nhóm cũ, còn số mới mang nhóm mới; Gateway tách hai envelope. Ca 6 của `lab-events` kiểm 44 ở Kế toán và 45–50 ở Nhân sự.
+**Nếu Máy đổi nhóm giữa hai lần gửi.** Chỗ giữ đã lưu nhóm lúc nhận, nên lần gửi lại của số đã giữ chỗ mang nhóm cũ, còn số mới mang nhóm mới; Gateway tách hai envelope. Ca giữ chỗ 42–44, xác nhận 43, đổi nhóm rồi gửi lại nằm ở [`TestBrokerTimeoutKeepsReservationAndResendSplitsByFirstReceivedInfo`](../../test/integration/raw_bus_test.go): 44 vẫn ở Kế toán, số mới ở Nhân sự. Ca 6 của `lab-events` là ca khôi phục PostgreSQL (mục 4.6); ở đó chỗ giữ của 44 được dựng lại từ byte gốc, không phải ca đổi nhóm.
 
 ### 4.2. Chuẩn hoá, DLQ và ghi kho
 
@@ -219,7 +219,7 @@ Lần chạy thứ ba mở phiên mới. `OpenSession` gọi [`admitQueueEpoch`]
 
 Event normalize là một tiến trình Vector đọc `agent.events.raw` và `agent.scan` ([cấu hình](../../deploy/vector/event-normalize.yaml)). [VRL telemetry](../../deploy/vector/event-normalize.vrl) giải mã `RawUplinkBatch` bằng descriptor set sinh từ hợp đồng lab, tách phần tử, đánh số `record_seq = first_seq + index` trước mọi bộ lọc, tính `event_id` và ánh xạ sang OCSF v1.4.0. Ba lần đăng nhập sai thành class 3002 với `status_id` 2. Bản ghi ra `events.norm` mang nhóm, tên Máy và giờ nhận của envelope, key là Agent ID.
 
-Phần tử không ánh xạ được vào `events.raw.dlq` cùng byte gốc, toạ độ nguồn, phiên bản, mã lỗi và thông tin dựng lại định danh ([VRL DLQ](../../deploy/vector/event-normalize-dlq.vrl)). Envelope không giải mã được giữ nguyên byte với key `<topic>:<partition>:<offset>`. Log không chứa nội dung bản ghi. Acknowledgements bật nên offset nguồn chỉ được commit khi `events.norm` hoặc DLQ đã nhận. [`TestEventNormalizeSendsRecord43ToDLQWithOriginalEnvelope`](../../test/integration/event_normalize_dlq_test.go)
+Phần tử không ánh xạ được vào `events.raw.dlq` cùng byte envelope gốc và index của phần tử, toạ độ nguồn, phiên bản, mã lỗi và thông tin dựng lại định danh ([VRL DLQ](../../deploy/vector/event-normalize-dlq.vrl)). Envelope không giải mã được giữ nguyên byte với key `<topic>:<partition>:<offset>`. Log không chứa nội dung bản ghi. Acknowledgements bật nên offset nguồn chỉ được commit khi `events.norm` hoặc DLQ đã nhận. [`TestEventNormalizeSendsRecord43ToDLQWithOriginalEnvelope`](../../test/integration/event_normalize_dlq_test.go)
 
 Event sink đọc `events.norm` ([cấu hình](../../deploy/vector/event-sink.yaml)). [VRL kiểm bản ghi](../../deploy/vector/event-sink.vrl) đưa bản sai sang `events.norm.dlq` trước sink. Bản đúng được INSERT đồng bộ vào bảng `edr.events_raw` kiểu Null bằng tài khoản chỉ ghi. [Materialized view](../../deploy/clickhouse/migrations/00001_kho_su_kien.sql) chép sang `edr.events`, đặt `ingest_time`, `ingest_attempt_id` và `expires_at = received_at + thời hạn của luồng` lấy từ bảng `event_retention`. Telemetry giữ 7 ngày, cảnh báo tại máy và lịch sử bảo vệ giữ 90 ngày. TTL xoá dòng khi qua `expires_at`, làm tròn lên giây. ClickHouse dừng thì Vector thử lại không giới hạn cho lỗi tạm thời; đây là ngoại lệ có chủ đích so với [CODING_STANDARDS](../../CODING_STANDARDS.md). Khi ClickHouse trở lại, Event sink ghi tiếp mà không cần khởi động lại. [`TestEventSinkWritesEverythingAfterClickHouseOutage`](../../test/integration/event_sink_test.go)
 
@@ -257,7 +257,7 @@ Khi dịch vụ chạy lại, `ReserveUplink`, `CommitUplink` và `DeclareGap` g
 
 ![Agent gửi tới 41, hàng đợi đầy bỏ 42–1000 và ghi khoảng, rồi gửi GapNotice trước, Agent Management ghi khoảng loại 1 và dời mốc.](02-hang-doi.svg)
 
-Trần payload chờ gửi mặc định 64 MiB mỗi Agent, cảnh báo ở 80 % và nghiêm trọng ở 95 %; ca thử dùng 64 KiB. Khi đầy, [`makeRoom`](../../internal/agentsim/queue_full.go) bỏ telemetry cũ nhất, giữ dữ liệu ưu tiên; chỉ còn dữ liệu ưu tiên thì từ chối bản ghi mới. Khoảng bị bỏ được ghi cùng giao dịch xoá. Khi nối lại, Agent gửi `GapNotice 42–1000` trước mọi bản ghi sau khoảng. [`DeclareGap`](../../internal/agentmanagement/uplink_gap.go) kiểm lý do, điểm đầu, điểm cuối, số lượng và phiên, ghi khoảng loại 1 và dời mốc trong cùng giao dịch. Sai điểm đầu trả `INVALID_GAP` kèm số server cần nhận, và Agent khai báo lại phần chưa xác nhận. [`TestSimulatorQueueFullScenario`](../../test/integration/sim_queue_full_test.go)
+Trần payload chờ gửi mặc định 64 MiB mỗi Agent, cảnh báo ở 80 % và nghiêm trọng ở 95 %; ca thử dùng 64 KiB. Khi đầy, [`makeRoom`](../../internal/agentsim/queue_full.go) bỏ telemetry cũ nhất, giữ dữ liệu ưu tiên (cảnh báo tại máy trên luồng ALERT và lịch sử bảo vệ trên luồng SCAN); chỉ còn dữ liệu ưu tiên thì từ chối bản ghi mới. Khoảng bị bỏ được ghi cùng giao dịch xoá. Khi nối lại, Agent gửi `GapNotice 42–1000` trước mọi bản ghi sau khoảng. [`DeclareGap`](../../internal/agentmanagement/uplink_gap.go) kiểm lý do, điểm đầu, điểm cuối, số lượng và phiên, ghi khoảng loại 1 và dời mốc trong cùng giao dịch. Sai điểm đầu trả `INVALID_GAP` kèm số server cần nhận, và Agent khai báo lại phần chưa xác nhận. [`TestSimulatorQueueFullScenario`](../../test/integration/sim_queue_full_test.go)
 
 ### 4.8. Cảnh báo tại máy, lịch sử bảo vệ và `Status`
 
@@ -269,7 +269,9 @@ Lệnh `protection` của simulator ([`RunProtection`](../../internal/agentsim/p
 
 ### 4.9. Thử tải 2B
 
-`make lab-load` chạy ba bài với 100 Agent, mỗi Agent 2 sự kiện/giây: tải đều 15 phút, ngắt mạng 99 Agent 5 phút, dừng ClickHouse 5 phút. Kết quả của [ticket 19](../../.scratch/phase-2-su-kien/issues/19-thu-tai-2b.md) ghi ở [LLD 9.1 mục 6](../06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md#6-tiêu-chí-xem-xét-trước-khi-viết-mã): `Ack` p95 66 ms và p99 79 ms (ngưỡng 500 ms và 2 giây), phát sinh tới tra được p95 2,7 giây (ngưỡng 10 giây), trang 50 dòng p95 218 ms (ngưỡng 3 giây), bắt kịp 25,1 giây sau khi nối lại 99 Agent và 10,5 giây sau khi ClickHouse trở lại (ngưỡng 5 phút). Khi 99 Agent gửi bù cùng lúc, Gateway trả 5 771 lần `RETRY_LATER` vì hết 64 lô đồng thời, và khoảng cách lớn nhất giữa hai `Ack` của Máy gửi đều là 4,9 giây, sát ngưỡng 5 giây (R9).
+`make lab-load` chạy ba bài với 100 Agent, mỗi Agent 2 sự kiện/giây: tải đều 15 phút, ngắt mạng 99 Agent 5 phút, dừng ClickHouse 5 phút. Kết quả của [ticket 19](../../.scratch/phase-2-su-kien/issues/19-thu-tai-2b.md) ghi ở [LLD 9.1 mục 6](../06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md#6-tiêu-chí-xem-xét-trước-khi-viết-mã): `Ack` p95 66 ms và p99 79 ms (ngưỡng 500 ms và 2 giây), phát sinh tới tra được p95 2,7 giây (ngưỡng 10 giây), trang 50 dòng p95 218 ms (ngưỡng 3 giây), bắt kịp 25,1 giây sau khi nối lại 99 Agent và 10,5 giây sau khi ClickHouse trở lại (ngưỡng 5 phút). Số `Ack` này chỉ tính lần gửi được `Ack`. Ở bài tải đều, 100 Agent bắt đầu cùng mốc nên vượt 64 lô đồng thời của Gateway: 5 771 lần thử lại theo Q34 và khoảng cách lớn nhất giữa hai `Ack` của một Agent là 4,9 giây, sát ngưỡng 5 giây (R9). Ở bài ngắt mạng, Agent gửi đều có hai `Ack` cách nhau tối đa 2,2 giây.
+
+**Đo lại ở lượt sửa cuối.** Kế hoạch (Q33) tính `Ack` từ lần gửi đầu của lô, gồm cả thời gian chờ thử lại sau `RETRY_LATER`. Đo theo định nghĩa này ([LLD 9.1 mục 6](../06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md#6-tiêu-chí-xem-xét-trước-khi-viết-mã), “Đo lại ở lượt sửa cuối”), bài tải đều có `Ack` p95 1 061 ms và p99 1 186 ms: **chưa đạt** ngưỡng p95 500 ms, đạt ngưỡng p99 2 giây. Khoảng 10 % lô nhận `RETRY_LATER` kèm 1 giây; lần gửi cuối vẫn p95 72 ms. Trần 64 lô giữ nguyên theo quyết định của điều phối; cách xử lý thuộc R9. Các ngưỡng khác của ba bài đạt: bắt kịp 65,2 giây (ngắt mạng) và 13,6 giây (dừng ClickHouse), Agent gửi đều có hai `Ack` cách nhau tối đa 2,0 giây, không mất hay trùng ID logic.
 
 ## 5. Chạy thử và đối chiếu
 
@@ -307,7 +309,7 @@ Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho ki
 | `make test` | Unit, hợp đồng và tích hợp với PostgreSQL, Redpanda, Vector, ClickHouse ghim | Các tệp ở mục 3.7 và 3.8 đạt, gồm seam 2 (uplink và bus) và seam 3 (Event Search trên ClickHouse thật). |
 | `make lab-events` | Chín ca Compose qua HTTPS (seam 1), rồi 22 test tích hợp đặt tên | Mỗi kiểm in ✔. Cổng mặc định `127.0.0.1:16443`, đổi bằng `EDR_EVENTS_LAB_PORT`. |
 | `make lab-console` | Playwright trên image API Gateway thật: 12 ca Phase 1 và các ca Phase 2 | Đăng nhập, KT-05 1–50, chi tiết Máy, Prometheus dừng, ba vai trò, lỗi kiểm toán, fixture nhóm, cảnh báo tại máy và lịch sử bảo vệ. |
-| `make lab-upgrade` | Phase 0 lên 1 lên 2 và Phase 1 lên 2 có dữ liệu | Giữ danh tính, chuyển mốc sang Agent Management, bật TLS và phân quyền kho. |
+| `make lab-upgrade` | Phase 0 lên bản hiện tại (hai lượt) và Phase 1 lên bản hiện tại, có dữ liệu. Không có chuỗi Phase 0 → Phase 1 (`1da2040`) → bản hiện tại | Giữ danh tính, chuyển mốc sang Agent Management, bật TLS và phân quyền kho. |
 | `make lab-smoke` | Dựng lab, kiểm TLS, ACL, topic, preflight, "ClickHouse dừng" | Mọi kiểm in ✔. Ghi dữ liệu thử vào project đang chọn. |
 | `make lab-load` | Ba bài thử tải 2B | Báo cáo so với ngưỡng Q30–Q33 ở mục 4.9. |
 | `make check` | Toàn bộ CI | Chạy theo thứ tự của đích `check` trong Makefile. |
@@ -324,10 +326,18 @@ Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho ki
 | `make lab-events` | Phần Compose 106 kiểm của chín ca, rồi 22 test tích hợp đặt tên đạt. |
 | `make lab-upgrade` | 43 kiểm và ca Playwright nâng cấp đạt. |
 | `make lab-console` | 11 test Playwright đạt: bốn test Phase 1 và bảy test Phase 2, gồm ca cảnh báo tại máy và lịch sử bảo vệ. |
-| `make lab-load` | Ba bài đạt ngưỡng (ticket 19, mục 4.9). |
+| `make lab-load` | Ba bài đạt ngưỡng khi tính `Ack` theo lần gửi được nhận (ticket 19). Lượt sửa cuối tính từ lần gửi đầu: bài tải đều chưa đạt `Ack` p95 (mục 4.9). |
 | `make check` | Lượt cuối xanh toàn bộ trên project vừa dọn sạch, 1536 giây. |
 
-Chưa kiểm: CI trên GitHub, EDR Agent Windows thật và hợp đồng sản phẩm với đội Agent. Từng tiêu chí và test chứng minh nằm trong phần Comments của [ticket 01–21](../../.scratch/phase-2-su-kien/issues/).
+Chưa kiểm: CI trên GitHub, EDR Agent Windows thật và hợp đồng sản phẩm với đội Agent. Test chứng minh từng hành vi được dẫn ở mục 3.7–3.8. Kết quả từng lượt chạy nằm trong Comments của [ticket 14](../../.scratch/phase-2-su-kien/issues/14-nghiem-thu-2a.md) và [ticket 20](../../.scratch/phase-2-su-kien/issues/20-nghiem-thu-phase-2.md); các ticket khác chưa ghi bằng chứng theo từng tiêu chí.
+
+**Giới hạn của bằng chứng.** Vài hành vi chỉ được kiểm ở test tích hợp, chưa chạy trên Compose:
+
+- DLQ và lần thử lại Q15 ở nhánh Event normalize: [`TestEventNormalizeSendsRecord43ToDLQWithOriginalEnvelope`](../../test/integration/event_normalize_dlq_test.go), `TestEventNormalizeRecoversRecordRejectedByDLQ`. Smoke chỉ kiểm `edr-dlq` với một bản ghi không danh tính.
+- TTL rút ngắn của lịch sử bảo vệ: [`TestScanHistoryRetentionReplay`](../../test/integration/scan_history_test.go).
+- Bản sao nhận trước nửa đêm UTC mà ghi kho sau nửa đêm: [`TestEventSearchReadsReplayAcrossUTCMidnight`](../../test/integration/event_search_test.go). Hai bản sao cùng partition của ngày nhận, hạn tính từ giờ nhận đầu, Event Search trả một dòng với giờ ghi kho của bản đầu.
+
+Số đo `Ack` của ticket 19 chỉ tính lần gửi được `Ack`. Lượt sửa cuối đo lại từ lần gửi đầu và bài tải đều chưa đạt p95 (mục 4.9).
 
 ## 6. Phần nào chuyển sang phase sau?
 
@@ -336,8 +346,8 @@ Chưa kiểm: CI trên GitHub, EDR Agent Windows thật và hợp đồng sản 
 - Phát hiện restore tự động, cờ bảo trì ngoài PostgreSQL, chụp bằng chứng trước khi topic nguồn hết hạn, giám sát toàn hệ thống, Grafana và Alertmanager thuộc Phase 7 ([ADR 0011](../adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md)).
 - Thời hạn lưu theo gói EPP/EDR (04.3 mục 12.2, 06.4 việc mở 1); lab chỉ dùng thời hạn Q16, Q27, Q36, Q51.
 - Vector #24543 vẫn được bù bằng bản vá, preflight và lệnh lùi offset. Khi bản upstream đáp ứng cùng tiêu chí ở cả hai sink, nâng Vector và bỏ bản vá.
-- Fixture phạm vi nhóm ghi bằng SQL, chưa có API hay màn hình gán nhóm (06.23 việc mở 10). Tên trường và số enum hợp đồng Phase 2, `maxClockSkew`, tên DLQ, ánh xạ ngoài Authentication và nguồn số đo của Tình trạng thu thập đã triển khai theo bản nháp nhưng chưa chốt (06.1 việc mở 15, LLD 9.1 việc mở 4 và 6, 06.4 việc mở 9 và 10).
-- R9 còn mở: thử tải cho thấy 64 lô đồng thời mỗi Gateway làm 99 Agent gửi bù nhận nhiều `RETRY_LATER`, và khoảng cách `Ack` lớn nhất sát ngưỡng 5 giây. EDR Agent Windows thật, cách Agent phát hiện ảnh đĩa cũ (06.1 việc mở 16) và chính sách bỏ dữ liệu khi đầy chờ đội Agent. [Spec Phase 2](../../.scratch/phase-2-su-kien/spec.md#out-of-scope)
+- Fixture phạm vi nhóm ghi bằng SQL, chỉ bật bằng cấu hình lab, chưa có API hay màn hình gán nhóm (06.23 việc mở 10). Tên trường và số enum hợp đồng Phase 2, `maxClockSkew`, tên DLQ, ánh xạ ngoài Authentication và nguồn số đo của Tình trạng thu thập đã triển khai theo bản nháp nhưng chưa chốt (06.1 việc mở 15, LLD 9.1 việc mở 4 và 6, 06.4 việc mở 9 và 10).
+- R9 còn mở: ở bài tải đều, 64 lô đồng thời mỗi Gateway làm khoảng 10 % lô nhận `RETRY_LATER`, `Ack` p95 tính từ lần gửi đầu chưa đạt 500 ms, và khoảng cách `Ack` lớn nhất sát ngưỡng 5 giây. EDR Agent Windows thật, cách Agent phát hiện ảnh đĩa cũ (06.1 việc mở 16) và chính sách bỏ dữ liệu khi đầy chờ đội Agent. [Spec Phase 2](../../.scratch/phase-2-su-kien/spec.md#out-of-scope)
 
 ## 7. Tự kiểm tra
 

@@ -169,6 +169,69 @@ func TestEventSearchReadContract(t *testing.T) {
 	}
 }
 
+// TestEventSearchReadsReplayAcrossUTCMidnight kiểm bản ghi lại qua nửa đêm
+// UTC (spec Phase 2: "phát lại qua nửa đêm UTC"; 06.4 mục 6 "Retry toàn lô …
+// sau mốc nửa đêm UTC: nhóm và ngày received_at giữ nguyên"; phát hiện a5 của
+// review trục Spec phần 4). Gateway nhận số 44 lúc D 23:59:59.900 UTC; bản
+// đầu ghi kho lúc D 23:59:59.950, bản ghi lại sau khi Event sink khởi động lại
+// lúc D+1 00:00:05. Hai bản cùng received_at nên cùng phân vùng ngày D (kho
+// phân vùng theo toDate(received_at)), cùng hạn lưu tính từ received_at, và
+// Event Search trả một ID với giờ ghi kho của bản đầu. D là hôm qua theo giờ
+// máy để giờ ghi kho của bản ghi lại không ở tương lai.
+func TestEventSearchReadsReplayAcrossUTCMidnight(t *testing.T) {
+	t.Parallel()
+	store := startEventStore(t, eventStoreOptions{})
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	// midnight: 00:00 UTC của hôm nay, tức nửa đêm giữa D (hôm qua) và D+1.
+	midnight := now.Truncate(24 * time.Hour)
+	receipt := midnight.Add(-100 * time.Millisecond) // D 23:59:59.900
+	agent, group := uuid.NewString(), uuid.NewString()
+	row := testStoreRow(agent, group, 1, 44, receipt)
+	store.insertAsSink(t, row)
+	// Đặt thẳng giờ ghi kho của hai bản (giống ca phát lại ở test trên) để
+	// không phụ thuộc giờ chạy test: bản đầu trước nửa đêm, bản ghi lại sau.
+	first := midnight.Add(-50 * time.Millisecond)
+	replay := midnight.Add(5 * time.Second)
+	store.queryAsAdmin(t, fmt.Sprintf(`INSERT INTO edr.events
+		SELECT * REPLACE (toDateTime64('%s', 3, 'UTC') AS ingest_time)
+		FROM edr.events WHERE event_id = '%s'`, formatStoreTime(replay), row.EventID))
+	store.queryAsAdmin(t, fmt.Sprintf(`ALTER TABLE edr.events
+		UPDATE ingest_time = toDateTime64('%s', 3, 'UTC')
+		WHERE event_id = '%s' AND ingest_time != toDateTime64('%s', 3, 'UTC')
+		SETTINGS mutations_sync = 1`, formatStoreTime(first), row.EventID, formatStoreTime(replay)))
+
+	stored := store.storedRows(t, agent)
+	require.Len(t, stored, 2, "hai bản sao vật lý của 44")
+	for _, replica := range stored {
+		require.Equal(t, receipt, replica.receivedAt(t), "bản ghi lại giữ received_at của lần nhận đầu")
+		require.Equal(t, receipt.Add(7*24*time.Hour), replica.expiresAt(t), "hạn lưu tính từ received_at, không từ giờ ghi kho")
+	}
+	require.ElementsMatch(t, []time.Time{first, replay}, []time.Time{stored[0].ingestTime(t), stored[1].ingestTime(t)},
+		"một bản ghi kho trước nửa đêm, một bản sau")
+	require.Equal(t, receipt.Format("20060102"), strings.TrimSpace(store.queryAsAdmin(t, fmt.Sprintf(
+		"SELECT DISTINCT _partition_id FROM edr.events WHERE event_id = '%s'", row.EventID))),
+		"cả hai bản ở phân vùng ngày D của received_at")
+
+	srv, err := eventsearch.NewServer(store.httpURL, store.searchPassword, func() time.Time { return now }, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	req := &es.ReadEventsRequest{
+		Actor: &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "127.0.0.1", GroupIds: []string{group}},
+		Holds: &am.GetUplinkHoldsResponse{Complete: true},
+		// Khoảng giờ nhận bao quanh nửa đêm, không phụ thuộc giờ phát sinh.
+		Query: &es.ReadEventsRequest_Filters{Filters: &es.EventFilters{
+			AgentId: agent, TimeBasis: "received",
+			From: timestamppb.New(receipt.Add(-time.Hour)), To: timestamppb.New(now),
+		}},
+	}
+	out, err := srv.ReadEvents(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, out.GetItems(), 1, "hai bản sao qua nửa đêm vẫn là một ID")
+	item := out.GetItems()[0]
+	require.Equal(t, row.EventID, item.GetEventId())
+	require.Equal(t, receipt, item.GetReceivedAt().AsTime())
+	require.Equal(t, first, item.GetIngestTime().AsTime(), "giờ ghi kho của bản đầu")
+}
+
 // TestUplinkHoldSnapshot qua mTLS thật: chỉ API Gateway đọc đủ ảnh chụp,
 // runtime PostgreSQL của Agent Management không được tự bỏ khoảng.
 func TestUplinkHoldSnapshot(t *testing.T) {
