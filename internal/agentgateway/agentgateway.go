@@ -28,8 +28,6 @@ import (
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/backoff"
-	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
@@ -372,47 +370,18 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 }
 
 // DialAgentManagement tạo kết nối gRPC nội bộ của Gateway tới Agent
-// Management (Run và test integration). Kết nối mTLS kiểm tên đích cố định
-// của Agent Management trong SAN. grpc.NewClient không nối ngay: Agent Management chưa
-// lên thì Gateway vẫn khởi động, /readyz báo 503.
+// Management (Run và test integration) qua mtls.Identity.Dial: mTLS kiểm tên
+// đích cố định của Agent Management trong SAN, nối lại sau tối đa khoảng 2 s
+// khi mất Agent Management, kể cả khi tên của nó tạm biến khỏi DNS. Không nối
+// ngay: Agent Management chưa lên thì Gateway vẫn khởi động, /readyz báo 503.
 //
 // Tham số:
 //   - addr: địa chỉ gRPC nội bộ của Agent Management, "host:port".
 //   - identity: cặp khoá riêng của Agent Gateway và Internal CA tin cậy.
 //
-// Trả kết nối; phía gọi Close khi dừng. Lỗi khi addr sai cú pháp.
+// Trả kết nối; phía gọi Close khi dừng. Lỗi khi addr không có dạng host:port.
 func DialAgentManagement(addr string, identity *mtls.Identity) (*grpc.ClientConn, error) {
-	return grpc.NewClient(addr,
-		grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))),
-		// Không tra service config qua DNS: resolver DNS của gRPC sẽ tra TXT
-		// "_grpc_config.agent-management" ở DNS bên ngoài trước khi dùng địa
-		// chỉ, nên một gói DNS mất làm Enroll hay mở phiên đầu tiên chờ tới
-		// 5 giây. Agent Management không công bố service config
-		// (TestInternalClientsDoNotWaitForDNSServiceConfig).
-		grpc.WithDisableServiceConfig(),
-		grpc.WithConnectParams(grpc.ConnectParams{
-			// Backoff nối lại khi mất Agent Management. Mặc định của gRPC
-			// tăng tới 120 s: Agent Management đã lên lại mà Gateway còn chờ
-			// tới 2 phút mới thử, trong lúc đó không agent nào Enroll hay mở
-			// phiên được. Một Gateway chỉ nối một Agent Management, nên thử
-			// dày hơn (tối đa khoảng 2 s một lần) không gây tải đáng kể.
-			Backoff: backoff.Config{
-				// BaseDelay: chờ trước lần thử lại đầu tiên.
-				BaseDelay: 500 * time.Millisecond,
-				// Multiplier: mỗi lần thất bại tiếp, khoảng chờ nhân lên.
-				Multiplier: 1.6,
-				// Jitter: lệch ngẫu nhiên ±20 %, để nhiều Gateway không thử
-				// cùng một lúc khi Agent Management vừa lên.
-				Jitter: 0.2,
-				// MaxDelay: trần khoảng chờ (trước jitter); quyết định Gateway
-				// phục vụ lại chậm nhất bao lâu sau khi Agent Management lên.
-				MaxDelay: 2 * time.Second,
-			},
-			// MinConnectTimeout: hạn cho một lần nối; Agent Management treo
-			// lúc bắt tay thì bỏ lần đó và thử lại theo backoff.
-			MinConnectTimeout: 5 * time.Second,
-		}),
-	)
+	return identity.Dial(addr, mtls.AgentManagement)
 }
 
 // agentManagementReady tạo kiểm tra cho /readyz: gọi dịch vụ health chuẩn

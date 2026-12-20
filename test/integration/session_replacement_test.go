@@ -69,7 +69,7 @@ func TestCheckSessionsAuthority(t *testing.T) {
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	_, err = am.NewAgentManagementServiceClient(conn).CheckSessions(ctx, &am.CheckSessionsRequest{GatewayInstanceId: gatewayB, Sessions: []*am.SessionRef{b}})
@@ -246,7 +246,7 @@ func replacementGateway(t *testing.T, l *lab, opts agentgateway.Options, broker 
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.AgentGateway)
-	conn, err := agentgateway.DialAgentManagement(l.agentManagement.Target(), identity)
+	conn, err := agentgateway.DialAgentManagement(l.managementConfig.GRPCAddr, identity)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	switch rpc := opts.AgentManagement.(type) {

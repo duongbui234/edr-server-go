@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
@@ -68,18 +67,19 @@ func DialAgentManagement(addr string, id *mtls.Identity, timeout time.Duration) 
 	return dialInternal(addr, id, mtls.AgentManagement, timeout)
 }
 
-// dialInternal đặt hạn RPC và xác minh SAN server theo tên peer từ cấu hình
-// dịch vụ. Chỉ trả lỗi cấu hình khi tạo client, bắt tay ở lời gọi đầu tiên.
+// dialInternal tạo client gRPC nội bộ của API Gateway qua mtls.Identity.Dial
+// (passthrough, nối lại sau tối đa khoảng 2 s) và đặt hạn cho mỗi RPC.
+//
+// Tham số:
+//   - addr:    "host:port" của dịch vụ đích từ cấu hình.
+//   - id:      danh tính mTLS của API Gateway.
+//   - peer:    tên SAN của dịch vụ đích.
+//   - timeout: hạn của mỗi RPC qua kết nối này.
+//
+// Chỉ trả lỗi cấu hình (addr sai dạng) khi tạo client; bắt tay ở lời gọi
+// đầu tiên.
 func dialInternal(addr string, id *mtls.Identity, peer string, timeout time.Duration) (*grpc.ClientConn, error) {
-	return grpc.NewClient(addr,
-		grpc.WithTransportCredentials(credentials.NewTLS(id.ClientTLS(peer))),
-		// Không tra service config qua DNS. Mặc định resolver DNS của gRPC
-		// tra thêm TXT "_grpc_config.<tên>" và chỉ dùng địa chỉ sau khi lượt
-		// tra này xong. DNS nội bộ không có bản ghi đó nên hỏi ra resolver
-		// bên ngoài; một gói mất ở đó làm lời gọi đầu chờ tới 5 giây và trả
-		// 503 dù dịch vụ đích vẫn chạy. Các dịch vụ nội bộ không dùng service
-		// config (TestInternalClientsDoNotWaitForDNSServiceConfig).
-		grpc.WithDisableServiceConfig(),
+	return id.Dial(addr, peer,
 		// Mọi RPC có hạn chờ: dịch vụ nội bộ treo thì Gateway trả 503 thay vì giữ kết nối trình duyệt.
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any,
 			cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {

@@ -95,6 +95,8 @@ func TestMain(m *testing.M) {
 	if os.Getenv(agentSimLoopEnv) != "" {
 		os.Exit(runAgentSimLoop())
 	}
+	// Trước mọi goroutine của test: các test DNS đổi resolver của tiến trình.
+	installTestDNS()
 	os.Exit(runWithPostgres(m))
 }
 
