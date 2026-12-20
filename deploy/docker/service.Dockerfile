@@ -8,6 +8,18 @@
 # Target edr-vector là image Vector của Event normalize và Event sink: cùng
 # tệp để dùng chung tầng Go đã ghim khi sinh descriptor.
 
+# Image chỉ chứa binary Vector đã vá (ADR 0012), build một lần từ công thức
+# deploy/docker/vector-bin.Dockerfile bằng workflow vector-image rồi ghim theo
+# digest: build edr-vector chỉ kéo ảnh này, không biên dịch Rust. Package GHCR
+# là private, nên máy build phải "docker login ghcr.io" một lần (README).
+# Ghi đè khi không có quyền GHCR hoặc offline: "make vector-bin" build công
+# thức ở máy rồi đặt biến môi trường EDR_VECTOR_BIN_IMAGE theo lệnh đó in ra;
+# Makefile, Compose và test/integration chuyển biến này thành build arg.
+# Đổi công thức thì phải ghim lại dòng dưới; "make vector-bin-check" báo đỏ
+# nếu tag hoặc nhãn mã băm công thức của ảnh ghim không khớp. ARG đặt trước
+# FROM đầu tiên để dòng FROM của tầng vector-bin dùng được.
+ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640
+
 # ---- Tầng build Web Console: Node chỉ dùng lúc build, không đi vào image cuối. ----
 # Ghim tag và digest như tầng Go. Bản build là tệp tĩnh mà API Gateway phục vụ;
 # mọi tài nguyên nằm trong dist/ nên console chạy được trong mạng cách ly.
@@ -165,32 +177,10 @@ COPY proto ./proto
 RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto --path proto/edr/lab/scan/v1/scan.proto \
       --as-file-descriptor-set --exclude-source-info -o /out/uplink.desc
 
-# Biên dịch bản vá báo toạ độ từ finalizer Kafka, trên đúng nguồn v0.54.0.
-# Archive ghim commit và SHA-256; Cargo.lock ghim các crate của Vector.
-FROM rust:1.92.0-bookworm@sha256:e90e846de4124376164ddfbaab4b0774c7bdeef5e738866295e5a90a34a307a2 AS vector-build
-WORKDIR /src
-# Công cụ build của rdkafka (cmake), bindgen (libclang) và prost (protoc).
-# Chưa ghim phiên bản gói apt: chỉ ảnh hưởng tầng build, image cuối không chứa
-# chúng, và Debian xoá bản cũ khỏi mirror khi ra bản vá nên ghim cứng làm
-# build hỏng theo thời gian. Đề xuất của người viết, chưa chốt; muốn tái lập
-# đúng từng byte thì đọc gói từ snapshot.debian.org theo ngày cố định.
-RUN apt-get update && apt-get install -y --no-install-recommends cmake libclang-dev protobuf-compiler \
-    && rm -rf /var/lib/apt/lists/*
-ADD --checksum=sha256:809b960080701b5b95f74213ff46b1dc136910b14841f6f59d8562ab425a619f \
-    https://codeload.github.com/vectordotdev/vector/tar.gz/2b8b875681fbf4ef8da827650f75e936f16a36a4 /tmp/vector.tar.gz
-RUN tar xzf /tmp/vector.tar.gz --strip-components=1 && rm /tmp/vector.tar.gz
-COPY deploy/vector/kafka-source-delivery.patch /tmp/kafka-source-delivery.patch
-# Chỉ biên dịch thành phần có trong hai pipeline để giảm chi phí dựng lab/CI.
-# --jobs 6 giới hạn số tiến trình rustc chạy song song: một số crate của
-# Vector tốn nhiều bộ nhớ khi biên dịch, để mặc định (bằng số lõi) thì máy
-# lab nhiều lõi mà ít RAM có thể hết bộ nhớ giữa chừng.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/src/target \
-    git apply --check /tmp/kafka-source-delivery.patch && git apply /tmp/kafka-source-delivery.patch && \
-    CARGO_NET_GIT_FETCH_WITH_CLI=true cargo +1.92.0 build --locked --release --jobs 6 --no-default-features \
-      --features api,rdkafka/cmake_build,sources-kafka,sources-internal_metrics,sources-static_metrics,transforms-filter,transforms-log_to_metric,transforms-remap,transforms-route,sinks-kafka,sinks-clickhouse,sinks-prometheus,sinks-socket,vrl/stdlib && \
-    install -D /src/target/release/vector /out/vector
+# Binary Vector đã vá, lấy từ ảnh ghim ở đầu tệp. Tầng chỉ để COPY --from:
+# BuildKit chỉ kéo ảnh này khi build target edr-vector, các service Go khác
+# không cần quyền GHCR.
+FROM ${EDR_VECTOR_BIN_IMAGE} AS vector-bin
 
 # Binary tĩnh kiểm cấu hình lúc chạy dùng cùng thư viện Kafka của backend.
 # Tầng riêng thay vì tầng build chung: chỉ chép đúng các gói preflight dùng,
@@ -211,7 +201,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Ghim tag và digest như các tầng khác; cùng phiên bản 0.54.0 mà LLD 9.1 đã
 # kiểm (retry mặc định, parse_proto).
 FROM timberio/vector:0.54.0-debian@sha256:099732c890b095d5222f59bdc82a0579ae3d48b9e2407f3680586dd8d2f75f64 AS edr-vector
-COPY --from=vector-build /out/vector /usr/bin/vector
+# Binary Vector đã vá (tầng vector-bin), thay binary gốc của image nền; thư
+# viện chạy (glibc, chứng chỉ) lấy từ image nền cùng bản Debian.
+COPY --from=vector-bin /usr/bin/vector /usr/bin/vector
 COPY --from=vector-preflight /out/edr-vector-preflight /usr/bin/edr-vector-preflight
 COPY --from=descriptor /out/uplink.desc /etc/edr/vector/uplink.desc
 # Cấu hình, chương trình VRL và unit test của Vector (deploy/vector/).

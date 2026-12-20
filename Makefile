@@ -5,6 +5,8 @@
 #                   mật, lab mTLS, build image, smoke test lab, nghiệm thu
 #                   luồng sự kiện, nâng cấp và Web Console (cần Docker)
 #   make proto-generate  sinh lại gen/ sau khi sửa proto/
+#   make vector-bin build binary Vector đã vá ở máy (không có quyền GHCR,
+#                   offline); make vector-bin-check  ảnh ghim khớp công thức
 #   make lab-up     dựng lab Compose        make lab-smoke  smoke test lab
 #   make lab-down   dừng lab, giữ dữ liệu   make lab-clean  dừng lab, xoá dữ liệu
 
@@ -14,11 +16,11 @@ GOLANGCI_LINT_VERSION := v2.15.0
 COMPOSE := scripts/compose.sh
 BIN := $(CURDIR)/bin
 
-.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-load lab-upgrade lab-down lab-clean
+.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync vector-bin vector-bin-check lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-load lab-upgrade lab-down lab-clean
 
 # Giải phóng mạng ingress và cổng HTTPS trước khi dựng các lab tạm; các lab
 # tạm chạy lần lượt vì cùng dùng dải IP cố định của mạng ingress.
-check: proto lint test secrets console-check lab-mtls images lab-smoke lab-down lab-events lab-upgrade lab-console
+check: proto vector-bin-check lint test secrets console-check lab-mtls images lab-smoke lab-down lab-events lab-upgrade lab-console
 
 # buf và plugin sinh code chạy qua "go tool", phiên bản ghim trong tools/go.mod
 # (modfile riêng để module backend không kéo dependency của buf).
@@ -52,6 +54,24 @@ proto-generate-check:
 proto-sync:
 	BUF="$(BUF)" scripts/proto-sync.sh
 
+# Image binary Vector đã vá (ADR 0012). Ảnh dùng chung nằm trên GHCR, ghim
+# theo digest ở deploy/docker/service.Dockerfile; scripts/vector-bin.sh giữ
+# tên image, danh sách tệp công thức và cách tính mã băm.
+#
+# vector-bin: build công thức ở máy (lần đầu vài chục phút), in lệnh đặt
+# EDR_VECTOR_BIN_IMAGE để images, lab-* và test dùng ảnh vừa build.
+vector-bin:
+	scripts/vector-bin.sh build
+
+# Selftest chứng minh kiểm còn bắt được công thức đổi, rồi kiểm ảnh ghim thật:
+# tag mang mã băm công thức hiện tại và nhãn của đúng digest đó trên GHCR
+# khớp. Cần đã docker login ghcr.io; máy không có quyền GHCR đặt
+# VECTOR_BIN_CHECK_FLAGS=--offline để chỉ so tag.
+VECTOR_BIN_CHECK_FLAGS ?=
+vector-bin-check:
+	scripts/vector-bin-selftest.sh
+	scripts/vector-bin.sh check $(VECTOR_BIN_CHECK_FLAGS)
+
 # golangci-lint cài vào ./bin (không dùng bản cài sẵn trên máy, có thể khác phiên bản).
 $(BIN)/golangci-lint:
 	GOBIN=$(BIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
@@ -60,11 +80,14 @@ lint: $(BIN)/golangci-lint
 	$(BIN)/golangci-lint run ./...
 
 # -race: bật bộ phát hiện truy cập dữ liệu đồng thời. -count=1: không dùng kết quả cache.
-# -timeout 20m: gói test/integration dựng hàng chục container và đã chạy gần
-# 500 giây, sát hạn mặc định 10 phút mỗi gói của go test; hết hạn thì go test
-# dừng cả gói giữa chừng thay vì báo test nào chậm.
+# -timeout 30m: gói test/integration dựng hàng chục container, chạy khoảng 10
+# phút trên máy 20 CPU (21/12/2026, kể cả biên dịch) và chạy nối tiếp bảy test
+# khôi phục kho. Runner CI ít lõi hơn nhiều: lượt CI 50664850875 còn hai test
+# khôi phục đang chạy ở phút 20 (lúc đó rustc build Vector chiếm CPU cùng
+# máy). Hạn này chừa chỗ cho runner chậm; quá hạn vẫn là treo, go test dừng
+# cả gói và in stack của mọi goroutine.
 test:
-	go test -race -count=1 -timeout 20m ./...
+	go test -race -count=1 -timeout 30m ./...
 
 # Dùng cùng lockfile như tầng build Console trong image API Gateway.
 console-check:
@@ -90,13 +113,16 @@ SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-g
 
 # Image Vector của Event normalize: không có binary Go, build từ cùng
 # Dockerfile (descriptor sinh từ proto/, "vector test" chạy lúc build).
+# Binary Vector lấy từ ảnh ghim trên GHCR; --build-arg không kèm giá trị
+# chuyển EDR_VECTOR_BIN_IMAGE của môi trường (make vector-bin) vào build,
+# biến không đặt thì Dockerfile dùng ảnh ghim.
 VECTOR_IMAGE := edr-vector
 
 images:
 	for s in $(SERVICES); do \
 	  docker build -f deploy/docker/service.Dockerfile --target $$s --build-arg SERVICE=$$s -t $$s:dev . || exit 1; \
 	done
-	docker build -f deploy/docker/service.Dockerfile --target $(VECTOR_IMAGE) -t $(VECTOR_IMAGE):dev .
+	docker build -f deploy/docker/service.Dockerfile --target $(VECTOR_IMAGE) --build-arg EDR_VECTOR_BIN_IMAGE -t $(VECTOR_IMAGE):dev .
 	docker build -t edr-prometheus:dev deploy/prometheus
 
 lab-env:
