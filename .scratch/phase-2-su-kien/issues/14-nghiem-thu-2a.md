@@ -4,14 +4,14 @@
 
 **Blocked by:** [01 · Agent Management sở hữu mốc nhận](01-agent-management-so-huu-moc-nhan.md), [02 · Ghi lô lên Redpanda trước khi `Ack`](02-ghi-lo-len-redpanda-truoc-khi-ack.md), [03 · Đối chiếu mốc khi mở phiên và từ chối hàng đợi đã nghỉ](03-doi-chieu-moc-va-hang-doi-da-nghi.md), [04 · Giới hạn lô, nhịp thử lại và chống quá tải](04-gioi-han-lo-thu-lai-va-qua-tai.md), [05 · Chuẩn hoá KT-05 sang OCSF bằng Event normalize](05-chuan-hoa-kt05-sang-ocsf.md), [06 · Đưa bản ghi lỗi vào DLQ mà không vượt offset](06-dlq-cho-ban-ghi-loi.md), [07 · Công cụ vận hành DLQ](07-cong-cu-van-hanh-dlq.md), [08 · Ghi kho ClickHouse bằng Event sink](08-ghi-kho-clickhouse-bang-event-sink.md), [09 · Event Search và API tra cứu sự kiện](09-event-search-va-api-tra-cuu.md), [10 · Web Console: ba mốc trên chi tiết Máy và trang Sự kiện](10-web-console-may-va-su-kien.md), [11 · Tình trạng thu thập](11-tinh-trang-thu-thap.md), [12 · TLS và phân quyền cho Redpanda và ClickHouse](12-tls-va-phan-quyen-kho.md), [13 · Khôi phục PostgreSQL có kế hoạch](13-khoi-phuc-postgresql-co-ke-hoach.md), [21 · Kiểm soát rủi ro Vector #24543](21-kiem-soat-vector-24543.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `make lab-events` (mới) chạy trên Compose project tạm với cổng riêng: KT-05, mất `Ack`, chia lại lô, DLQ, phục hồi kho, hàng đợi đã nghỉ, hai ca khôi phục PostgreSQL ở mục 4 của kế hoạch, phần thiếu bằng chứng giữ chặn. Đưa vào `make check` và CI.
 - [ ] `make lab-console` giữ 12 ca Phase 1 và thêm ca Phase 2 bằng Playwright: KT-05 gửi 1–41, ba lần đăng nhập sai cho 42–44, sáu sự kiện khác cho 45–50; phát lại qua nửa đêm UTC; phân trang khi trùng giờ; đúng ba lần sai trong chín sự kiện của dải.
-- [ ] Cũng trong `lab-console`: hai đường mở trang Sự kiện, đổi bản cài, khoảng mất trên chi tiết Máy, ClickHouse dừng mà chi tiết Máy vẫn xem được, dừng Prometheus, ba vai trò qua giao diện và gọi trực tiếp, lỗi ghi kiểm toán, fixture giới hạn nhóm cho cả danh sách và ID ngoài phạm vi.
+- [x] Cũng trong `lab-console`: hai đường mở trang Sự kiện, đổi bản cài, khoảng mất trên chi tiết Máy, ClickHouse dừng mà chi tiết Máy vẫn xem được, dừng Prometheus, ba vai trò qua giao diện và gọi trực tiếp, lỗi ghi kiểm toán, fixture giới hạn nhóm cho cả danh sách và ID ngoài phạm vi.
 - [ ] `make lab-upgrade` chạy xanh từ Phase 0 lên 1 rồi lên 2.
-- [ ] Ca offset Q15 đạt trên phiên bản Vector ghim, hoặc có quyết định thay thế đã trình 04.3.
-- [ ] Ghi kết quả từng ca và giới hạn còn lại vào Comments.
+- [x] Ca offset Q15 đạt trên phiên bản Vector ghim, hoặc có quyết định thay thế đã trình 04.3.
+- [x] Ghi kết quả từng ca và giới hạn còn lại vào Comments.
 
 ## Comments
 
@@ -67,3 +67,25 @@
 - Đổi epoch ghi khoảng loại 2 cho cả năm luồng (06.1, thay đổi 20/12/2026 mục 5), nên kiểm Q49 và khoảng mất trên chi tiết Máy chỉ xét luồng Telemetry.
 - Phần 2 của `lab-events` chạy lại một phần `make test`. Ca TTL lịch sử bảo vệ trên Compose thuộc ticket 18; nay TTL chỉ có ở test tích hợp phần 2.
 - Ngoài phạm vi: thử tải 2B, nghiệm thu Phase 2 (ticket 19, 20).
+
+**21/12/2026.** Đóng ticket. Nhánh `phase2/14-nghiem-thu-2a`, merge `ee47903` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+
+Đối chiếu tiêu chí với kết quả ở trên và lượt sửa cuối:
+
+1. **Để trống.** `make lab-events` chạy trên project tạm, cổng riêng, có trong `make check` và job CI `lab-events`. KT-05, mất `Ack`, chia lại lô, phục hồi kho, hàng đợi đã nghỉ, hai ca khôi phục PostgreSQL và ca thiếu bằng chứng chạy trên Compose. DLQ chưa có ca Compose: DLQ và Q15 nhánh Event normalize chạy bằng test tích hợp ở phần 2 của cùng lệnh (`TestEventNormalizeSendsRecord43ToDLQWithOriginalEnvelope`, `TestEventNormalizeRecoversRecordRejectedByDLQ`). Điều phối quyết định ở lượt sửa cuối: ghi rõ giới hạn trong hướng dẫn đọc Phase 2 ("Giới hạn của bằng chứng"), không thêm ca Compose. Ca Compose là đề xuất chưa chốt ở LLD 9.1 việc mở 7 (thêm vào `make lab-events` trước Phase 7).
+2. **Để trống.** Ca Playwright có đủ 1–41, 42–44, 45–50, phân trang khi trùng giờ, đúng ba lần sai trong chín sự kiện. Phát lại qua nửa đêm UTC trên Compose dùng giờ phát sinh cố định quanh 00:00 UTC và lùi offset Event normalize; server không chạy qua nửa đêm thật. Ca nhận trước nửa đêm, ghi kho sau nửa đêm kiểm ở seam 3: `TestEventSearchReadsReplayAcrossUTCMidnight` (lượt sửa cuối `9341e2d`). Theo quyết định seam ở spec Testing Decisions (người dùng, 20/12/2026), tổ hợp phụ thuộc đồng hồ dùng seam 3.
+3. Bảy ca Phase 2 của `phase2.spec.ts` đạt. Lượt sửa cuối thêm kiểm JSON chi tiết không có `"payload"`, `/api/v1/events/{id}/raw` trả 404, phiên giới hạn nhóm đọc `/api/v1/collection/status`. `make lab-console` 11/11 ở `deeb55c`.
+4. **Để trống.** `make lab-upgrade` chạy Phase 0 lên mã hiện tại (dựng lại hai lần) và Phase 1 lên mã hiện tại, không có chặng 0→1→2 qua mã Phase 1. Cách chia này theo phân bổ Q48 của spec ("`make lab-upgrade`: thêm Phase 1 lên 2 có dữ liệu…") và kế hoạch ("Giữ ca Phase 0 lên 1, thêm Phase 1 lên 2"). Lần xanh cuối ở máy: `1ff2b5a`. Sau `0d4b85d` chưa chạy ở máy; CI GitHub (PR #1) chạy.
+5. Q15 nhánh Event sink đạt trên Compose (ca 4), cả hai nhánh đạt ở test tích hợp; 04.3 v0.12 ghi quyết định thay thế "chấp nhận có kiểm soát".
+6. Comments 20/12/2026 ở trên và đoạn này.
+
+Lượt sửa cuối:
+
+- `163dedc`: hai test phục hồi đếm qua đường đọc loại trùng của Event Search. `0d4b85d`: `lab-upgrade` kiểm bằng danh tính agent-management. `c5f1da1`: nhãn khoảng mất dùng chung.
+- Nguyên nhân gốc ca "Ba vai trò" trượt ở lượt 1: GET của Identity & Access khoá hàng phiên `FOR UPDATE`, các GET song song của một trang xếp hàng, mỗi commit chờ fsync; máy nghẽn I/O thì quá 5 giây. `bc26df1` đổi sang `FOR SHARE` (`TestReadChecksOfOneSessionRunTogether`; 06.23 mục 2.3, đề xuất chưa chốt).
+- `make check` lần 3 của lượt sửa cuối (`fd5b691`) đỏ ở `lab-events` ca 6: sau khôi phục, API Gateway trả 503 thêm 10–25 giây vì client gRPC nội bộ chờ backoff của resolver DNS. `deeb55c`: `mtls.Identity.Dial` dùng `passthrough:///`, backoff tối đa 2 giây (`TestInternalClientsRecoverWhenServiceNameReturns`). Sau sửa: `make lab-events` xanh (108 kiểm Compose, 22 test tích hợp, 359 giây), `make lab-console` 11/11.
+- Chưa chạy lại ở máy sau bản sửa: `lab-upgrade`, `lab-smoke`, `lab-mtls`, `make check` đầy đủ. CI GitHub PR #1 chạy.
+
+Lệch khỏi ticket: tiêu chí 1 (quyết định điều phối ở lượt sửa cuối), tiêu chí 2 (quyết định seam của người dùng 20/12/2026), tiêu chí 4 (Q48).
+
+Việc còn mở: LLD 9.1 việc mở 7 (ca Compose nhánh Event normalize); 06.23 việc mở 10 (fixture nhóm, nay chỉ bật bằng `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE`). `ChangeOwnPassword` và `ResetUserPassword` tính Argon2id khi giữ khoá `FOR UPDATE`: để Techlead, chưa ghi vào việc mở của tài liệu nào.
