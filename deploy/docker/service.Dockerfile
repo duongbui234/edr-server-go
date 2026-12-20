@@ -11,17 +11,16 @@
 # Image chỉ chứa binary Vector đã vá (ADR 0012), build một lần từ công thức
 # deploy/docker/vector-bin.Dockerfile bằng workflow vector-image rồi ghim theo
 # digest: build edr-vector chỉ kéo ảnh này, không biên dịch Rust. Package GHCR
-# là private, nên máy build phải "docker login ghcr.io" một lần (README).
-# Ghi đè khi không có quyền GHCR hoặc offline: "make vector-bin" build công
+# public từ 21/12/2026, nên máy build kéo ảnh không cần đăng nhập.
+# Ghi đè khi offline hoặc máy arm64: "make vector-bin" build công
 # thức ở máy rồi đặt biến môi trường EDR_VECTOR_BIN_IMAGE theo lệnh đó in ra;
 # Makefile, Compose và test/integration chuyển biến này thành build arg.
 # Đổi công thức thì phải ghim lại dòng dưới; "make vector-bin-check" báo đỏ
 # nếu tag hoặc nhãn mã băm công thức của ảnh ghim không khớp. ARG đặt trước
 # FROM đầu tiên để dòng FROM của tầng vector-bin dùng được.
-# Ảnh đang ghim (tag -local-<ngày UTC>) build ở máy dev ngày 21/12/2026 vì
-# GitHub Actions bị chặn; khi Actions chạy lại, ghim ảnh do workflow build
-# (ADR 0012). "make vector-bin-check" nhắc việc này trên mỗi lượt kiểm.
-ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640-local-20261220@sha256:081a2775f13469a9941d6bdbfe1b8c1683fd8bf6a6e0a703a2178230f95043c9
+# Ảnh đang ghim do workflow vector-image build (run 50673923068, 21/12/2026);
+# nó thay bản build ở máy dev (tag -local-20261220) ghim trước đó (ADR 0012).
+ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640@sha256:f080ba7862567bd1ed5dab84b2cfd12634395731392615494271942d26f5df79
 
 # ---- Tầng build Web Console: Node chỉ dùng lúc build, không đi vào image cuối. ----
 # Ghim tag và digest như tầng Go. Bản build là tệp tĩnh mà API Gateway phục vụ;
@@ -182,7 +181,7 @@ RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto --path proto/edr/lab/sc
 
 # Binary Vector đã vá, lấy từ ảnh ghim ở đầu tệp. Tầng chỉ để COPY --from:
 # BuildKit chỉ kéo ảnh này khi build target edr-vector, các service Go khác
-# không cần quyền GHCR.
+# không phải kéo nó.
 FROM ${EDR_VECTOR_BIN_IMAGE} AS vector-bin
 
 # Binary tĩnh kiểm cấu hình lúc chạy dùng cùng thư viện Kafka của backend.

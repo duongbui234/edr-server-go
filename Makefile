@@ -5,8 +5,8 @@
 #                   mật, lab mTLS, build image, smoke test lab, nghiệm thu
 #                   luồng sự kiện, nâng cấp và Web Console (cần Docker)
 #   make proto-generate  sinh lại gen/ sau khi sửa proto/
-#   make vector-bin build binary Vector đã vá ở máy (không có quyền GHCR,
-#                   offline); make vector-bin-check  ảnh ghim khớp công thức
+#   make vector-bin build binary Vector đã vá ở máy (offline, máy arm64);
+#                   make vector-bin-check  ảnh ghim khớp công thức
 #   make lab-up     dựng lab Compose        make lab-smoke  smoke test lab
 #   make lab-down   dừng lab, giữ dữ liệu   make lab-clean  dừng lab, xoá dữ liệu
 
@@ -68,8 +68,8 @@ vector-bin:
 
 # Selftest chứng minh kiểm còn bắt được công thức đổi, rồi kiểm ảnh ghim thật:
 # tag mang mã băm công thức hiện tại và nhãn của đúng digest đó trên GHCR
-# khớp. Cần đã docker login ghcr.io; máy không có quyền GHCR đặt
-# VECTOR_BIN_CHECK_FLAGS=--offline để chỉ so tag.
+# khớp. Package public nên không cần đăng nhập; máy không tới được ghcr.io
+# (offline) đặt VECTOR_BIN_CHECK_FLAGS=--offline để chỉ so tag.
 VECTOR_BIN_CHECK_FLAGS ?=
 vector-bin-check:
 	scripts/vector-bin-selftest.sh
