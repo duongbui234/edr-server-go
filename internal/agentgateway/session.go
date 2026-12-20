@@ -572,11 +572,13 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, e
 // Trả (frame, UNSPECIFIED) để gửi lại Agent: Ack với mốc mới khi Agent
 // Management đã ghi khoảng; Reject INVALID_GAP kèm số server chờ khi khai báo
 // sai (expected_seq 0 khi luồng không có mốc hoặc đã hết số); Reject
-// RETRY_LATER kèm 1 giây khi Gateway hết chỗ xử lý (chưa gọi gì). Trả (nil,
-// lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED, UNENROLLED theo lỗi
-// của Agent Management; SERVER_UNAVAILABLE với lỗi khác, kể cả khi không biết
-// giao dịch đã commit hay chưa: gửi lại cùng GapNotice sau khi đã commit sẽ
-// nhận INVALID_GAP, nên Agent phải nối lại và đọc mốc qua HelloResult.
+// RETRY_LATER kèm 1 giây khi Gateway hết chỗ xử lý (chưa gọi gì), hoặc kèm
+// 60 giây khi khoảng giao phạm vi chặn sau khôi phục (Q50; không ghi gì).
+// Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED, UNENROLLED
+// theo lỗi của Agent Management; SERVER_UNAVAILABLE với lỗi khác, kể cả khi
+// không biết giao dịch đã commit hay chưa: gửi lại cùng GapNotice sau khi đã
+// commit sẽ nhận INVALID_GAP, nên Agent phải nối lại và đọc mốc qua
+// HelloResult.
 func (s *sessionServer) handleGapNotice(ctx context.Context, ref *amv1.SessionRef, epoch []byte, g *uplinkv1.GapNotice, observedAt int64, log *slog.Logger) (*uplinkv1.GatewayFrame, uplinkv1.CloseReason) {
 	keep := uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED
 	// Hết chỗ thì trả lời ngay, như lô; vòng frame quay lại đọc heartbeat.
@@ -604,6 +606,12 @@ func (s *sessionServer) handleGapNotice(ctx context.Context, ref *amv1.SessionRe
 		Gap:               g,            // Chép nguyên; Agent Management kiểm dưới khoá mốc.
 	})
 	if err != nil {
+		if held(err) {
+			// Phạm vi chặn sau khôi phục (06.1 Q50 bước 2): chưa ghi gì, Agent
+			// giữ khai báo và gửi lại sau thời gian chờ.
+			log.InfoContext(ctx, "khai báo khoảng nằm trong phạm vi chặn sau khôi phục", "stream", g.GetStream().String(), "first_seq", g.GetFirstSeq())
+			return gapRejectFrame(g, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, receiveHeldRetryAfterMs), keep
+		}
 		if reason, ok := agentmanagementcontract.UplinkReason(err); ok {
 			log.InfoContext(ctx, "Agent Management từ chối khai báo khoảng", "reason", reason.String())
 			return nil, uplinkCloseReason(reason)
@@ -667,9 +675,9 @@ func uplinkCloseReason(reason amv1.UplinkErrorReason) uplinkv1.CloseReason {
 	return uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
 }
 
-// held báo lỗi của ReserveUplink hay CommitUplink là RECEIVE_HELD: phần chưa
-// xác nhận giao phạm vi chặn sau khôi phục, Agent Management đã rollback và
-// phiên vẫn dùng được (06.1 Q50 bước 2).
+// held báo lỗi của ReserveUplink, CommitUplink hay DeclareGap là
+// RECEIVE_HELD: phần chưa xác nhận giao phạm vi chặn sau khôi phục, Agent
+// Management đã rollback và phiên vẫn dùng được (06.1 Q50 bước 2).
 //
 // Tham số:
 //   - err: lỗi gRPC của lời gọi.

@@ -104,6 +104,37 @@ func TestReceiveHoldChecksWholeUnconfirmedPart(t *testing.T) {
 	require.EqualValues(t, 1, same.GetReceived().GetAckedSeq(), "xác nhận bị chặn không dời mốc")
 }
 
+// Khai báo khoảng đã bỏ cũng kiểm phạm vi chặn (06.1 Q50 bước 2), qua
+// Gateway thật: GapNotice 44–50 giao khoảng chặn 44–47 nên nhận RETRY_LATER
+// kèm thời gian chờ, không ghi khoảng loại 1, mốc và chỗ giữ giữ nguyên.
+// Khai báo không giao khoảng chặn (trên epoch khác) vẫn được nhận.
+func TestGapNoticeInsideReceiveHoldIsRetriedLater(t *testing.T) {
+	t.Parallel()
+	writer := &controlledWriter{}
+	l := startLabWith(t, labOptions{rawWriter: writer.wrap})
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	session := openSession(t, l, id, st)
+	items := telemetryItems(t, 1, 50)
+	requireAck(t, sendBatch(t, session, 1, items[0:43]), 43)
+	writer.once(failBeforeBroker)
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, sendBatch(t, session, 44, items[43:50]).GetReject().GetCode())
+	require.Equal(t, seqList(44, 50), pendingSeqs(t, id.AgentID))
+	insertReceiveHold(t, id.AgentID, telemetry, queueEpochOf(t, st), 44, 47)
+
+	reply := sendGapNotice(t, session, gapNotice(44, 50, 7, uplink.GapReason_GAP_REASON_QUEUE_FULL))
+	requireReject(t, reply, uplink.RejectCode_REJECT_CODE_RETRY_LATER, 44)
+	require.Positive(t, reply.GetReject().GetRetryAfterMs(), "RETRY_LATER phải kèm thời gian chờ")
+	require.Equal(t, seqList(44, 50), pendingSeqs(t, id.AgentID), "khai báo bị chặn không xoá chỗ giữ")
+	for _, recorded := range l.receiveGaps(t, id.AgentID) {
+		require.NotEqual(t, am.ReceiveGapKind_RECEIVE_GAP_KIND_AGENT_DROPPED, recorded.GetKind(), "khai báo bị chặn đã ghi khoảng loại 1")
+	}
+	// Phiên còn mở; khoảng chặn của SCAN trên epoch khác không chặn telemetry.
+	_, err := managementOwnerDB.ExecContext(t.Context(), `
+		UPDATE agent_receive_hold SET stream = 3, queue_epoch = $2 WHERE agent_id = $1`, id.AgentID, newQueueEpoch())
+	require.NoError(t, err)
+	requireAck(t, sendGapNotice(t, session, gapNotice(44, 50, 7, uplink.GapReason_GAP_REASON_QUEUE_FULL)), 50)
+}
+
 // maxSeq là số lớn nhất của một luồng (06.1 "Khi hết số"); khoảng chặn mọi
 // số của một Agent không đọc được kho kết thúc ở đây.
 const maxSeq = int64(^uint64(0) >> 1)
