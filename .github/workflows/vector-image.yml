@@ -136,9 +136,16 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.recipe.outputs.ref }}
+          # Ảnh là index (amd64 + provenance), nên GHCR đọc nguồn từ annotation
+          # của index, không từ nhãn trong config: thiếu dòng này thì package
+          # không nối với repo (gh api trả "repository": null). Quyền đọc của
+          # GITHUB_TOKEN vẫn cấp ở Manage Actions access của package (ADR 0012).
+          annotations: |
+            index:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           # RECIPE_SHA256: nhãn để make vector-bin-check so với công thức.
-          # SOURCE_*: nhãn nguồn OCI (nối package với repo). CARGO_JOBS: theo
-          # RAM của runner, không ảnh hưởng binary.
+          # SOURCE_*: nhãn nguồn OCI trong config, cho người đọc ảnh biết repo
+          # và commit (nối package với repo là việc của annotation ở trên).
+          # CARGO_JOBS: theo RAM của runner, không ảnh hưởng binary.
           build-args: |
             RECIPE_SHA256=${{ steps.recipe.outputs.hash }}
             SOURCE_URL=${{ github.server_url }}/${{ github.repository }}

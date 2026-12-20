@@ -18,7 +18,10 @@
 # Đổi công thức thì phải ghim lại dòng dưới; "make vector-bin-check" báo đỏ
 # nếu tag hoặc nhãn mã băm công thức của ảnh ghim không khớp. ARG đặt trước
 # FROM đầu tiên để dòng FROM của tầng vector-bin dùng được.
-ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640
+# Ảnh đang ghim (tag -local-<ngày UTC>) build ở máy dev ngày 21/12/2026 vì
+# GitHub Actions bị chặn; khi Actions chạy lại, ghim ảnh do workflow build
+# (ADR 0012). "make vector-bin-check" nhắc việc này trên mỗi lượt kiểm.
+ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640-local-20261220@sha256:081a2775f13469a9941d6bdbfe1b8c1683fd8bf6a6e0a703a2178230f95043c9
 
 # ---- Tầng build Web Console: Node chỉ dùng lúc build, không đi vào image cuối. ----
 # Ghim tag và digest như tầng Go. Bản build là tệp tĩnh mà API Gateway phục vụ;
