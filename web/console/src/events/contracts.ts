@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
+import { phase2EventClasses } from "./class-labels";
 
 // Phần chiếu công khai theo 06.23. Chỉ tuyến chi tiết có JSON đã lọc.
 const utc = z.iso.datetime();
@@ -19,7 +20,9 @@ export const eventListSchema = z.object({ items: z.array(eventItemSchema), next_
 export const eventDetailSchema = eventItemSchema.extend({ ocsf: z.record(z.string(), z.json()) });
 export type EventItem = z.infer<typeof eventItemSchema>;
 
-export const eventClasses: Readonly<Record<number, string>> = { 3002: "Xác thực" };
+// Tên loại cho cột Loại và bộ lọc. Ticket 17/18 chỉ bổ sung mã mới,
+// không ghi đè Xác thực của KT-05.
+export const eventClasses: Readonly<Record<number, string>> = { 3002: "Xác thực", ...phase2EventClasses };
 export const eventStatuses: Readonly<Record<number, string>> = { 0: "Chưa biết", 1: "Thành công", 2: "Thất bại", 99: "Khác" };
 
 // Dùng tên tại lúc nhận từ dòng sự kiện. Tên trống có nhãn riêng.

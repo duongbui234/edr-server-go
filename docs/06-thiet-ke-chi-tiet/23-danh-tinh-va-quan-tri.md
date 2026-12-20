@@ -22,6 +22,8 @@
 
 **Thay đổi 20/12/2026** Ticket 17 mở phép chiếu OCSF cho các loại TELEMETRY và ALERT v1. Sửa theo: mục 3, kể cả trường SCAN của ticket 18 sau khi gộp. Chưa sửa theo: trang Sự kiện của Console (ticket 10) chưa dùng danh sách loại mới.
 
+**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) gộp ticket 17. Sửa theo: trang Sự kiện của Console dùng danh sách loại của ticket 17 cho cột Loại và bộ lọc, giải quyết phần “Chưa sửa theo” ở dòng ticket 17 phía trên.
+
 **Thay đổi 20/12/2026** Ticket 11 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai Tình trạng thu thập. Sửa theo: mục 3, RPC `ReadCollection`, phạm vi của số tổng và trạng thái số đo thiếu. Chưa sửa theo: số hàng đợi từ Agent ở mốc 2B (ticket 16).
 
 ## 1. Từ Web Console đến nơi kiểm quyền

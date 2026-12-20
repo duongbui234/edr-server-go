@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { eventFilterParams, eventHostname, slowIngest } from "./contracts";
+import { phase2EventClasses } from "./class-labels";
+import { eventClasses, eventFilterParams, eventHostname, slowIngest } from "./contracts";
 
 const defaults = { agentID: "", classUID: "", basis: "event", from: "", to: "" };
 
@@ -25,6 +26,14 @@ describe("bộ lọc tra cứu sự kiện", () => {
 });
 
 describe("hiển thị sự kiện", () => {
+  // Cột Loại và bộ lọc dùng cùng bảng này; thiếu mã thì chỉ hiện "OCSF <mã>".
+  it("có tên cho Xác thực và mọi loại TELEMETRY, ALERT, SCAN của Phase 2", () => {
+    expect(eventClasses[3002]).toBe("Xác thực");
+    for (const [classUID, label] of Object.entries(phase2EventClasses)) {
+      expect(eventClasses[Number(classUID)], `class_uid ${classUID}`).toBe(label);
+    }
+  });
+
   it("giữ tên lúc nhận và hiện tên thiếu là Chưa biết", () => {
     expect(eventHostname("KT-05")).toBe("KT-05");
     expect(eventHostname("  ")).toBe("Chưa biết");
