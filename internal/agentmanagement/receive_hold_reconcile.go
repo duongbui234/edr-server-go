@@ -115,7 +115,7 @@ func ReconcileReceiveHolds(ctx context.Context, db *sql.DB, opts RecoveryOptions
 	if opts.Actor == "" {
 		return ReconcileResult{}, errors.New("thiếu actor kiểm toán của lệnh phục hồi")
 	}
-	holds, err := readAllHolds(ctx, db)
+	holds, err := readAllHolds(ctx, db, opts.Agents)
 	if err != nil {
 		return ReconcileResult{}, err
 	}
@@ -157,13 +157,23 @@ func ReconcileReceiveHolds(ctx context.Context, db *sql.DB, opts RecoveryOptions
 	return result, errors.Join(failures...)
 }
 
-// readAllHolds đọc mọi khoảng chặn (không khoá) để biết cần bằng chứng gì.
+// readAllHolds đọc các khoảng chặn (không khoá) để biết cần bằng chứng gì.
 // Giao dịch của từng Agent khoá và đọc lại trước khi đổi.
 //
+// Tham số:
+//   - ctx, db: như ReconcileReceiveHolds.
+//   - agents:  chỉ đọc khoảng của các Agent này; rỗng là mọi Agent.
+//
 // Trả map Agent → khoảng; lỗi khi đọc lỗi.
-func readAllHolds(ctx context.Context, db *sql.DB) (map[uuid.UUID][]holdRange, error) {
+func readAllHolds(ctx context.Context, db *sql.DB, agents []uuid.UUID) (map[uuid.UUID][]holdRange, error) {
+	only := make([]string, len(agents)) // Mảng chuỗi để driver gửi dạng text[] rồi ép sang uuid[].
+	for i, agent := range agents {
+		only[i] = agent.String()
+	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT agent_id, stream, queue_epoch, first_seq, last_seq FROM agent_receive_hold ORDER BY agent_id, hold_id`)
+		SELECT agent_id, stream, queue_epoch, first_seq, last_seq FROM agent_receive_hold
+		WHERE cardinality($1::uuid[]) = 0 OR agent_id = ANY ($1::uuid[])
+		ORDER BY agent_id, hold_id`, only)
 	if err != nil {
 		return nil, fmt.Errorf("đọc khoảng chặn: %w", err)
 	}

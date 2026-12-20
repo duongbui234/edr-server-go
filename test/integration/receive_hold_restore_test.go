@@ -3,13 +3,16 @@ package integration
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/proto"
@@ -21,6 +24,7 @@ import (
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
+	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
@@ -70,7 +74,7 @@ func TestRestoreHoldsWhatStoresSawUntilReconciled(t *testing.T) {
 	require.JSONEq(t, `{"holds":[{"stream":1,"queue_epoch":"`+hex.EncodeToString(epoch)+`","first_seq":44,"last_seq":47}]}`, details)
 	l.restartAgentManagement(t)
 
-	session = openSession(t, l, id, st)
+	session = openSessionAfterRestart(t, l, id, st)
 	reject := sendBatch(t, session, 44, items[43:50]).GetReject()
 	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, reject.GetCode(), "44 nằm trong phạm vi chặn")
 	require.Positive(t, reject.GetRetryAfterMs())
@@ -84,7 +88,7 @@ func TestRestoreHoldsWhatStoresSawUntilReconciled(t *testing.T) {
 	// Đối soát (06.1 Q50 bước 4–5): topic nguồn còn envelope gốc 44–47 và kho
 	// có bản cùng nhóm, tên Máy và giờ nhận. Lệnh dựng lại chỗ giữ 44–47 bằng
 	// fingerprint tính từ byte gốc và gỡ chặn, cùng giao dịch với kiểm toán.
-	reconciled, err := agentmanagement.ReconcileReceiveHolds(t.Context(), managementRestoreDB, r.options())
+	reconciled, err := agentmanagement.ReconcileReceiveHolds(t.Context(), managementRestoreDB, r.options(id.AgentID))
 	require.NoError(t, err)
 	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Released: 4, Pending: 4}, reconciled)
 	require.Empty(t, receiveHolds(t, id.AgentID))
@@ -184,6 +188,7 @@ func TestRestoreRetiresIntermediateQueueAndHoldsLatest(t *testing.T) {
 	require.Equal(t, seqList(1, 2), seqsOf(r.visible(t, l, id.AgentID, epochB, group)), "epoch đã nghỉ không bị chặn")
 	require.Empty(t, r.visible(t, l, id.AgentID, epochC, group), "epoch chưa xác định bị chặn")
 
+	openSessionAfterRestart(t, l, id, st).Close() // Chờ Gateway nối lại Agent Management.
 	_, err = agentsim.OpenSession(ctx, l.simConfig(""), id, openStateAt(t, imageB))
 	var closed *agentsim.SessionClosedError
 	require.ErrorAs(t, err, &closed)
@@ -194,11 +199,100 @@ func TestRestoreRetiresIntermediateQueueAndHoldsLatest(t *testing.T) {
 	}, epochStates(t, id.AgentID), "C thành hiện hành, A nghỉ")
 	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epochC, first: 1, last: 4}}, receiveHolds(t, id.AgentID), "mở phiên không gỡ chặn")
 
-	reconciled, err := agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options())
+	reconciled, err := agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(id.AgentID))
 	require.NoError(t, err)
 	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Released: 4}, reconciled)
 	require.Empty(t, receiveHolds(t, id.AgentID))
 	require.Equal(t, seqList(1, 4), seqsOf(r.visible(t, l, id.AgentID, epochC, group)))
+}
+
+// Ca ẩn dữ liệu của 06.1 Q50 ("Cận chặn"): topic nguồn có một bản ghi mang
+// key của Agent X mà không giải mã được. Lệnh phục hồi chặn mọi epoch của X
+// từ 1 tới MaxInt64 trên ba luồng sự kiện; Agent Y vẫn được lập khoảng như
+// thường và vẫn nhận sau khi mở lại. Ẩn cả một kho (sai mật khẩu ClickHouse,
+// topic DLQ bị xoá): lệnh báo lỗi, không ghi khoảng hay epoch nào.
+func TestRestoreHoldsEveryEpochOfUnreadableAgent(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r := startRestoreStores(t)
+	l := startLabWith(t, labOptions{rawBrokers: []string{r.bus.addr}})
+	x, xState := enrolledAgent(t, l, l.createToken(t, 1))
+	y, yState := enrolledAgent(t, l, l.createToken(t, 1))
+	require.EqualValues(t, 3, sendRecords(t, l, x, xState, 3))
+	require.EqualValues(t, 3, sendRecords(t, l, y, yState, 3))
+	replicaY := snapshotReceiveProgress(t, y.AgentID) // Bản sao của Y lúc mốc 3.
+	require.EqualValues(t, 5, sendRecords(t, l, y, yState, 2))
+	epochY := queueEpochOf(t, yState)
+	r.ingest(t, append(r.envelopes(t, rawcontract.Topic, x.AgentID), r.envelopes(t, rawcontract.Topic, y.AgentID)...)...)
+	// Byte 0xff mang kiểu wire 7 không tồn tại: protobuf không giải mã được.
+	r.produce(t, rawcontract.Topic, x.AgentID, []byte{0xff, 0xff})
+
+	l.stopAgentManagement()
+	replicaY.restore(t)
+	unchanged := func() {
+		t.Helper()
+		require.Empty(t, receiveHolds(t, x.AgentID))
+		require.Empty(t, receiveHolds(t, y.AgentID))
+		require.Equal(t, map[string]int16{hex.EncodeToString(epochY): 1}, epochStates(t, y.AgentID))
+	}
+	wrongPassword := r.options()
+	wrongPassword.ClickHousePassword = "sai-mat-khau"
+	_, err := agentmanagement.RestoreReceiveHolds(ctx, managementRestoreDB, wrongPassword)
+	require.ErrorContains(t, err, "ClickHouse")
+	unchanged()
+	r.deleteTopic(t, normcontract.ScanDLQTopic)
+	_, err = agentmanagement.RestoreReceiveHolds(ctx, managementRestoreDB, r.options())
+	require.ErrorContains(t, err, normcontract.ScanDLQTopic)
+	unchanged()
+	r.createTopic(t, normcontract.ScanDLQTopic)
+
+	result, err := agentmanagement.RestoreReceiveHolds(ctx, managementRestoreDB, r.options())
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.RestoreResult{Agents: 2, Unreadable: 1, Holds: 4}, result)
+	require.Equal(t, []receiveHold{
+		{stream: telemetry, first: 1, last: maxSeq},
+		{stream: uplink.Stream_STREAM_ALERT, first: 1, last: maxSeq},
+		{stream: uplink.Stream_STREAM_SCAN, first: 1, last: maxSeq},
+	}, receiveHolds(t, x.AgentID))
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epochY, first: 4, last: 5}}, receiveHolds(t, y.AgentID))
+	l.restartAgentManagement(t)
+
+	session := openSessionAfterRestart(t, l, x, xState)
+	reject := sendBatch(t, session, 4, telemetryItems(t, 4, 4)).GetReject()
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, reject.GetCode(), "X bị chặn mọi số")
+	session.Close()
+	require.EqualValues(t, 6, sendRecords(t, l, y, yState, 1), "Y vẫn nhận")
+
+	// Đối soát không thu hẹp X (kho có bản hỏng, khoảng NULL); Y đã có mốc 5
+	// từ Hello nên 4–5 mở khi các bản khớp.
+	reconciled, err := agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(x.AgentID, y.AgentID))
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 2, Released: 2, Kept: 3}, reconciled)
+	require.Len(t, receiveHolds(t, x.AgentID), 3)
+	require.Empty(t, receiveHolds(t, y.AgentID))
+}
+
+// openSessionAfterRestart là openSession ngay sau restartAgentManagement:
+// kết nối gRPC của Gateway tới Agent Management còn trong backoff nên Gateway
+// có thể đóng phiên SERVER_UNAVAILABLE; thử lại tới 15 giây như Agent theo
+// retry_after.
+func openSessionAfterRestart(t *testing.T, l *lab, id agentsim.Identity, st *agentsim.State) *agentsim.Session {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); ; {
+		ctx, cancel := context.WithTimeout(context.Background(), sessionTimeout)
+		session, err := agentsim.OpenSession(ctx, l.simConfig(""), id, st)
+		if err == nil {
+			t.Cleanup(cancel)
+			t.Cleanup(session.Close)
+			return session
+		}
+		cancel()
+		var closed *agentsim.SessionClosedError
+		if !errors.As(err, &closed) || closed.Reason != uplink.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE || time.Now().After(deadline) {
+			t.Fatalf("mở phiên sau khi dựng lại Agent Management: %v", err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // epochStates trả trạng thái từng hàng đợi của Agent theo epoch dạng hex.
@@ -226,9 +320,18 @@ type restoreStores struct {
 	store *eventStore // Kho riêng; test ghi dòng như Event sink.
 }
 
-// startRestoreStores dựng broker và kho riêng; t.Cleanup dọn cả hai.
+// restoreStoresSlot cho mỗi lúc một test dựng bộ kho riêng: mỗi Redpanda giữ
+// một phần lớn AIO của máy (fs.aio-max-nr), nhiều broker khởi động cùng lúc
+// trên máy dùng chung thì có broker không lên. Các test khác vẫn chạy song
+// song.
+var restoreStoresSlot = make(chan struct{}, 1)
+
+// startRestoreStores dựng broker và kho riêng; t.Cleanup dọn cả hai rồi trả
+// lượt cho test khôi phục kế tiếp.
 func startRestoreStores(t *testing.T) *restoreStores {
 	t.Helper()
+	restoreStoresSlot <- struct{}{}
+	t.Cleanup(func() { <-restoreStoresSlot }) // Chạy sau cùng: sau khi dọn broker và kho.
 	bus, stop, err := startEventBroker(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(stop)
@@ -237,13 +340,68 @@ func startRestoreStores(t *testing.T) *restoreStores {
 
 // options trả cấu hình kho cho lệnh phục hồi: broker và kho của test, không
 // TLS (kho test chỉ mở HTTP), danh tính chỉ đọc edr_restore của users.d.
-func (r *restoreStores) options() agentmanagement.RecoveryOptions {
+// agentIDs giới hạn lệnh đối soát vào Agent của test, vì các test chạy song
+// song dùng chung database Agent Management.
+func (r *restoreStores) options(agentIDs ...string) agentmanagement.RecoveryOptions {
+	agents := make([]uuid.UUID, len(agentIDs))
+	for i, id := range agentIDs {
+		agents[i] = uuid.MustParse(id)
+	}
 	return agentmanagement.RecoveryOptions{
 		KafkaBrokers:       []string{r.bus.addr},    // Broker riêng của test.
 		ClickHouseURL:      r.store.httpURL,         // Giao diện HTTP của kho test.
 		ClickHousePassword: r.store.restorePassword, // Mật khẩu edr_restore của kho test.
 		Actor:              "test",                  // actor_id của kiểm toán.
+		Agents:             agents,                  // Chỉ đối soát Agent của test.
 	}
+}
+
+// admin mở client Kafka tới broker riêng; t.Cleanup đóng client.
+func (r *restoreStores) admin(t *testing.T) *kgo.Client {
+	t.Helper()
+	client, err := kgo.NewClient(kgo.SeedBrokers(r.bus.addr))
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+	return client
+}
+
+// produce ghi một bản ghi key/value lên topic của broker riêng, như một bên
+// ghi ngoài Gateway (bản ghi hỏng).
+func (r *restoreStores) produce(t *testing.T, topic, key string, value []byte) {
+	t.Helper()
+	require.NoError(t, r.admin(t).ProduceSync(t.Context(), &kgo.Record{Topic: topic, Key: []byte(key), Value: value}).FirstErr())
+}
+
+// deleteTopic xoá topic trên broker riêng, như một kho mất topic.
+func (r *restoreStores) deleteTopic(t *testing.T, topic string) {
+	t.Helper()
+	request := kmsg.NewPtrDeleteTopicsRequest()
+	// Phiên bản cũ đọc TopicNames, từ v6 đọc Topics; đặt cả hai.
+	request.TopicNames = []string{topic}
+	named := kmsg.NewDeleteTopicsRequestTopic()
+	named.Topic = kmsg.StringPtr(topic)
+	request.Topics = append(request.Topics, named)
+	request.TimeoutMillis = 10_000
+	response, err := request.RequestWith(t.Context(), r.admin(t))
+	require.NoError(t, err)
+	require.Len(t, response.Topics, 1)
+	require.Zero(t, response.Topics[0].ErrorCode)
+}
+
+// createTopic tạo lại topic một partition trên broker riêng.
+func (r *restoreStores) createTopic(t *testing.T, topic string) {
+	t.Helper()
+	request := kmsg.NewPtrCreateTopicsRequest()
+	created := kmsg.NewCreateTopicsRequestTopic()
+	created.Topic = topic
+	created.NumPartitions = 1     // Như gói test: một partition.
+	created.ReplicationFactor = 1 // Một broker.
+	request.Topics = append(request.Topics, created)
+	request.TimeoutMillis = 10_000
+	response, err := request.RequestWith(t.Context(), r.admin(t))
+	require.NoError(t, err)
+	require.Len(t, response.Topics, 1)
+	require.Zero(t, response.Topics[0].ErrorCode)
 }
 
 // envelopes đọc mọi RawUplinkBatch với key agentID trên topic của broker

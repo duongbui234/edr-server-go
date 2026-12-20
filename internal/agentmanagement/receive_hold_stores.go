@@ -52,6 +52,10 @@ type RecoveryOptions struct {
 	HTTPClient *http.Client
 	// Actor: actor_id ghi vào kiểm toán, ví dụ "cli:1000".
 	Actor string
+	// Agents: chỉ đối soát khoảng chặn của các Agent này (cờ --agent của
+	// CLI); rỗng là mọi Agent có khoảng chặn. Lệnh lập phạm vi không dùng
+	// trường này: nó luôn xét mọi Agent có trong kho.
+	Agents []uuid.UUID
 	// Log: log vận hành; chỉ chứa Agent, luồng, số và mã lỗi, không chứa nội
 	// dung sự kiện. nil dùng slog.Default().
 	Log *slog.Logger
