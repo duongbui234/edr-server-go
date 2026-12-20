@@ -2,7 +2,8 @@
 # target này, nên "make check" xanh trên máy thì CI cũng xanh.
 #
 #   make check      đủ các bước của CI: hợp đồng protobuf, lint, test, quét bí
-#                   mật, lab mTLS, build image, smoke test lab (cần Docker)
+#                   mật, lab mTLS, build image, smoke test lab, nghiệm thu
+#                   luồng sự kiện, nâng cấp và Web Console (cần Docker)
 #   make proto-generate  sinh lại gen/ sau khi sửa proto/
 #   make lab-up     dựng lab Compose        make lab-smoke  smoke test lab
 #   make lab-down   dừng lab, giữ dữ liệu   make lab-clean  dừng lab, xoá dữ liệu
@@ -13,10 +14,11 @@ GOLANGCI_LINT_VERSION := v2.15.0
 COMPOSE := scripts/compose.sh
 BIN := $(CURDIR)/bin
 
-.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-upgrade lab-down lab-clean
+.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-upgrade lab-down lab-clean
 
-# Giải phóng mạng ingress và cổng HTTPS trước khi dựng hai lab tạm.
-check: proto lint test secrets console-check lab-mtls images lab-smoke lab-down lab-upgrade lab-console
+# Giải phóng mạng ingress và cổng HTTPS trước khi dựng các lab tạm; các lab
+# tạm chạy lần lượt vì cùng dùng dải IP cố định của mạng ingress.
+check: proto lint test secrets console-check lab-mtls images lab-smoke lab-down lab-events lab-upgrade lab-console
 
 # buf và plugin sinh code chạy qua "go tool", phiên bản ghim trong tools/go.mod
 # (modfile riêng để module backend không kéo dependency của buf).
@@ -102,6 +104,13 @@ lab-up: lab-env
 
 lab-smoke: lab-env
 	scripts/lab-smoke.sh
+
+# Nghiệm thu luồng sự kiện mốc 2A (ticket 14 Phase 2): các ca KT-05, mất Ack,
+# phát lại, phục hồi kho, Q15, hàng đợi đã nghỉ và khôi phục PostgreSQL trên
+# project Compose tạm với cổng riêng, rồi các test tích hợp đặt tên trên kho
+# ghim. Dọn đúng project tạm; không đụng lab làm việc.
+lab-events:
+	scripts/lab-events.sh
 
 # Dựng Phase 0 rồi Phase 1 trong hai project tạm nối tiếp, chạy nâng cấp lên
 # code hiện tại (kể cả chép mốc nhận sang Agent Management, Q14) rồi dọn.
