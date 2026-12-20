@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -272,6 +273,121 @@ func TestRestoreHoldsEveryEpochOfUnreadableAgent(t *testing.T) {
 	require.Empty(t, receiveHolds(t, y.AgentID))
 }
 
+// Ca thiếu bằng chứng của 06.1 Q50: bản sao có mốc 43, Gateway đã ghi 44,
+// 45, 46, 47 (mỗi số một lô). Event normalize chuyển 44 sang DLQ, 45–47 vào
+// kho; rồi topic nguồn hết hạn. Lệnh phục hồi chặn 44–47. Đối soát:
+//   - lỗi giữa giao dịch (trigger từ chối chỗ giữ dựng lại): rollback, khoảng
+//     giữ nguyên, lệnh báo lỗi;
+//   - chạy lại: 44 có byte gốc trong DLQ nên dựng lại chỗ giữ và mở; 45–47
+//     chỉ có bản ClickHouse (không có byte gốc để tính fingerprint) và topic
+//     nguồn không còn đủ, nên giữ chặn với giờ lập cũ.
+//
+// Sau đó 44 gửi lại được với nhóm, tên Máy và giờ nhận gốc; lô 45–50 nhận
+// RETRY_LATER, kể cả sau khi Agent Management khởi động lại; hai nhóm không
+// thấy 45–47.
+func TestReconcileKeepsHoldWithoutEvidence(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r := startRestoreStores(t)
+	l := startLabWith(t, labOptions{rawBrokers: []string{r.bus.addr}})
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	epoch := queueEpochOf(t, st)
+	items := telemetryItems(t, 1, 50)
+	enqueueTelemetry(t, st, items)
+	session := openSession(t, l, id, st)
+	requireAck(t, sendBatch(t, session, 1, items[0:43]), 43)
+	replica := snapshotReceiveProgress(t, id.AgentID)
+	for seq := int64(44); seq <= 47; seq++ {
+		requireAck(t, sendBatch(t, session, seq, items[seq-1:seq]), seq)
+	}
+	session.Close()
+	original := r.envelopes(t, rawcontract.Topic, id.AgentID)
+	require.Len(t, original, 5)
+	r.ingest(t, original[0], original[2], original[3], original[4]) // 1–43 và 45–47 vào kho.
+	dlqValue, err := proto.Marshal(original[1])
+	require.NoError(t, err)
+	r.produce(t, normcontract.DLQTopic, id.AgentID, dlqValue) // 44 sang DLQ nguyên byte gốc.
+	oldGroup, newGroup := moveMachine(t, l, id, st, "KT-06")
+	r.expireTopic(t, rawcontract.Topic)
+
+	l.stopAgentManagement()
+	replica.restore(t)
+	result, err := agentmanagement.RestoreReceiveHolds(ctx, managementRestoreDB, r.options())
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.RestoreResult{Agents: 1, Holds: 1}, result)
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epoch, first: 44, last: 47}}, receiveHolds(t, id.AgentID))
+	var created time.Time
+	require.NoError(t, managementOwnerDB.QueryRowContext(ctx,
+		`SELECT created_at FROM agent_receive_hold WHERE agent_id = $1`, id.AgentID).Scan(&created))
+	l.restartAgentManagement(t)
+	session = openSessionAfterRestart(t, l, id, st)
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, sendBatch(t, session, 44, items[43:50]).GetReject().GetCode())
+
+	failPendingInsert(t, id.AgentID)
+	reconciled, err := agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(id.AgentID))
+	require.Error(t, err, "giao dịch lỗi thì báo vận hành")
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Kept: 1, Failed: 1}, reconciled)
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epoch, first: 44, last: 47}}, receiveHolds(t, id.AgentID), "rollback giữ nguyên khoảng")
+	allowPendingInsert(t, id.AgentID)
+
+	reconciled, err = agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(id.AgentID))
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Released: 1, Pending: 1, Kept: 1}, reconciled)
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epoch, first: 45, last: 47}}, receiveHolds(t, id.AgentID))
+	var kept time.Time
+	require.NoError(t, managementOwnerDB.QueryRowContext(ctx,
+		`SELECT created_at FROM agent_receive_hold WHERE agent_id = $1`, id.AgentID).Scan(&kept))
+	require.True(t, created.Equal(kept), "phần còn chặn giữ giờ lập, tuổi không bị đặt lại")
+
+	requireAck(t, sendBatch(t, session, 44, items[43:44]), 44)
+	resent := r.envelopes(t, rawcontract.Topic, id.AgentID)
+	require.Len(t, resent, 1, "topic nguồn chỉ còn lần gửi lại 44")
+	require.Equal(t, oldGroup, resent[0].GetGroupId())
+	require.Equal(t, original[1].GetHostname(), resent[0].GetHostname())
+	require.Equal(t, original[1].GetFirstReceivedTimeUnixMs(), resent[0].GetFirstReceivedTimeUnixMs())
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, sendBatch(t, session, 45, items[44:50]).GetReject().GetCode())
+	session.Close()
+
+	l.stopAgentManagement()
+	l.restartAgentManagement(t)
+	session = openSessionAfterRestart(t, l, id, st)
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER, sendBatch(t, session, 45, items[44:50]).GetReject().GetCode(), "khởi động lại không gỡ chặn")
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epoch, first: 45, last: 47}}, receiveHolds(t, id.AgentID))
+	r.ingest(t, resent...)
+	require.Equal(t, seqList(1, 44), seqsOf(r.visible(t, l, id.AgentID, epoch, oldGroup)), "45–47 vẫn bị chặn")
+	require.Empty(t, r.visible(t, l, id.AgentID, epoch, newGroup))
+}
+
+// failPendingInsert gắn trigger từ chối mọi hàng agent_receive_pending mới
+// của agentID, như lỗi giữa giao dịch mở lại; các Agent khác (test song song)
+// không bị ảnh hưởng. t.Cleanup gỡ trigger.
+func failPendingInsert(t *testing.T, agentID string) {
+	t.Helper()
+	name := "fail_pending_" + strings.ReplaceAll(agentID, "-", "")
+	_, err := managementOwnerDB.ExecContext(t.Context(), `
+		CREATE FUNCTION `+name+`() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+		  IF NEW.agent_id = '`+agentID+`' THEN
+		    RAISE EXCEPTION 'lỗi giữa giao dịch (giả lập trong test)';
+		  END IF;
+		  RETURN NEW;
+		END $$;
+		CREATE TRIGGER `+name+` BEFORE INSERT ON agent_receive_pending
+		  FOR EACH ROW EXECUTE FUNCTION `+name+`();`)
+	require.NoError(t, err)
+	t.Cleanup(func() { allowPendingInsert(t, agentID) })
+}
+
+// allowPendingInsert gỡ trigger của failPendingInsert; gọi lại không lỗi.
+func allowPendingInsert(t *testing.T, agentID string) {
+	t.Helper()
+	name := "fail_pending_" + strings.ReplaceAll(agentID, "-", "")
+	_, err := managementOwnerDB.ExecContext(context.Background(), `
+		DROP TRIGGER IF EXISTS `+name+` ON agent_receive_pending;
+		DROP FUNCTION IF EXISTS `+name+`();`)
+	require.NoError(t, err)
+}
+
 // openSessionAfterRestart là openSession ngay sau restartAgentManagement:
 // kết nối gRPC của Gateway tới Agent Management còn trong backoff nên Gateway
 // có thể đóng phiên SERVER_UNAVAILABLE; thử lại tới 15 giây như Agent theo
@@ -386,6 +502,24 @@ func (r *restoreStores) deleteTopic(t *testing.T, topic string) {
 	require.NoError(t, err)
 	require.Len(t, response.Topics, 1)
 	require.Zero(t, response.Topics[0].ErrorCode)
+}
+
+// expireTopic xoá mọi bản ghi hiện có của partition 0 như khi hết thời hạn
+// giữ: offset sớm nhất còn giữ dời tới high watermark.
+func (r *restoreStores) expireTopic(t *testing.T, topic string) {
+	t.Helper()
+	client := r.admin(t)
+	request := kmsg.NewPtrDeleteRecordsRequest()
+	request.TimeoutMillis = 10_000
+	request.Topics = []kmsg.DeleteRecordsRequestTopic{{
+		// Offset -1: xoá tới high watermark.
+		Topic: topic, Partitions: []kmsg.DeleteRecordsRequestTopicPartition{{Partition: 0, Offset: -1}},
+	}}
+	response, err := request.RequestWith(t.Context(), client)
+	require.NoError(t, err)
+	require.Len(t, response.Topics, 1)
+	require.Len(t, response.Topics[0].Partitions, 1)
+	require.Zero(t, response.Topics[0].Partitions[0].ErrorCode)
 }
 
 // createTopic tạo lại topic một partition trên broker riêng.
