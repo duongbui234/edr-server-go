@@ -23,7 +23,14 @@ cleanup() {
     if ((status != 0)); then
       "${compose[@]}" logs --tail 80 --no-color >&2 || true
     fi
-    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    # Phiên Agent chạy bằng compose run có thể còn giữ volume sau compose down.
+    local -a oneoffs=()
+    mapfile -t oneoffs < <(docker ps -aq --filter "label=com.docker.compose.project=$EDR_PHASE1_COMPOSE_PROJECT" \
+      --filter "label=com.docker.compose.oneoff=True")
+    if ((${#oneoffs[@]})); then
+      docker rm -f "${oneoffs[@]}" >/dev/null 2>&1 || true
+    fi
+    "${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
   fi
   rm -rf "$tmp"
 }
