@@ -27,10 +27,11 @@ const (
 	// PostgreSQL; quá 30 giây là broker hay database có vấn đề, dừng để
 	// người vận hành xem thay vì treo.
 	rewindTimeout = 30 * time.Second
-	// rewindFinishTimeout là hạn riêng của dòng kiểm toán kết thúc, ghi cả
-	// khi ctx đã huỷ hay đã hết rewindTimeout: dòng này cho biết mốc đã ghi
-	// hay chưa, nên không bỏ chỉ vì lệnh bị ngắt. Một INSERT nhỏ; 5 giây đủ.
-	rewindFinishTimeout = 5 * time.Second
+	// auditFinishTimeout là hạn riêng của dòng kiểm toán kết thúc của rewind
+	// và replay, ghi cả khi ctx đã huỷ hay đã hết hạn của lệnh: dòng này cho
+	// biết lệnh đã làm tới đâu, nên không bỏ chỉ vì lệnh bị ngắt; có hạn để
+	// database treo không giữ lệnh mãi. Một INSERT nhỏ; 5 giây đủ.
+	auditFinishTimeout = 5 * time.Second
 
 	// Các giá trị của dòng kiểm toán (bảng audit_events, ADR 0009).
 	rewindEventType  = "dlq_rewind"        // Loại sự kiện kiểm toán của lệnh rewind.
@@ -149,7 +150,7 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 	reason := reasonRewindRefused
 	var summary string
 	defer func() {
-		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), rewindFinishTimeout)
+		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), auditFinishTimeout)
 		defer finishCancel()
 		event.Action = rewindFinish
 		if reason != "" {

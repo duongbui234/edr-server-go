@@ -175,8 +175,11 @@ func (r *replayRun) open(ctx context.Context, scope string) (func(error) error, 
 		case runErr != nil:
 			reason = reasonIncomplete
 		}
-		// Ghi kết quả cả khi ctx đã huỷ, để lần dừng giữa chừng vẫn có dòng finish.
-		finishErr := r.audit(context.WithoutCancel(ctx), actionFinish, objectRange, scope, reason)
+		// Ghi kết quả cả khi ctx đã huỷ, để lần dừng giữa chừng vẫn có dòng
+		// finish; cùng hạn auditFinishTimeout với rewind.
+		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), auditFinishTimeout)
+		defer finishCancel()
+		finishErr := r.audit(finishCtx, actionFinish, objectRange, scope, reason)
 		return errors.Join(runErr, printErr, finishErr)
 	}, nil
 }
