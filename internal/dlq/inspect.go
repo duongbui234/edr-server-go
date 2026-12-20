@@ -84,13 +84,15 @@ func statsCommand(ctx context.Context, opts Options, args []string, stdout io.Wr
 			continue // Partition rỗng hoặc mọi bản ghi đã hết hạn.
 		}
 		err := readRange(ctx, opts, *topic, partition, bounds.start, bounds.end-1, func(record *kgo.Record) error {
+			// Đọc header như Plan và replay (headerMap). Header thiếu hay lặp
+			// lại (không biết tin giá trị nào) đếm vào nhãn "-".
 			key := statsKey{source: "-", errorCode: "-"}
-			for _, header := range record.Headers {
-				switch header.Key {
-				case normcontract.HeaderSourceTopic:
-					key.source = string(header.Value)
-				case normcontract.HeaderErrorCode:
-					key.errorCode = string(header.Value)
+			if headers, err := headerMap(record); err == nil {
+				if v, ok := headers[normcontract.HeaderSourceTopic]; ok {
+					key.source = v
+				}
+				if v, ok := headers[normcontract.HeaderErrorCode]; ok {
+					key.errorCode = v
 				}
 			}
 			at := Coordinate{Topic: record.Topic, Partition: record.Partition, Offset: record.Offset}
@@ -315,11 +317,15 @@ func elementJSON(replay Replay, record *kgo.Record) (string, bool) {
 	if replay.Stream != uplinkv1.Stream_STREAM_TELEMETRY {
 		return "", false
 	}
-	for _, header := range record.Headers {
-		if header.Key == normcontract.HeaderPayloadVersion &&
-			string(header.Value) != strconv.FormatUint(uint64(uplinkcontract.TelemetryPayloadV1), 10) {
-			return "", false
-		}
+	// Đọc header như Plan (headerMap); Plan đã từ chối header lặp nên ở đây
+	// lỗi chỉ xảy ra khi gọi sai thứ tự, và khi đó không giải mã.
+	headers, err := headerMap(record)
+	if err != nil {
+		return "", false
+	}
+	if version, ok := headers[normcontract.HeaderPayloadVersion]; ok &&
+		version != strconv.FormatUint(uint64(uplinkcontract.TelemetryPayloadV1), 10) {
+		return "", false
 	}
 	var item uplinkv1.TelemetryItemV1
 	if err := proto.Unmarshal(replay.Element, &item); err != nil {
