@@ -327,6 +327,11 @@ func TestReconcileReplacesUnboundedHoldOnceStoresAreReadable(t *testing.T) {
 
 	// Bản hỏng hết hạn: kho đọc được cho X.
 	r.expireTopic(t, rawcontract.Topic)
+	// occurred_at của kiểm toán là timestamptz(0), làm tròn tới giây. Chờ đồng
+	// hồ qua giây kế tiếp của lúc lập phạm vi, để giờ kiểm toán phân biệt được
+	// với giờ lập mà khoảng mới giữ lại; thiếu bước này, máy nhanh chạy cả ca
+	// trong một giây và giờ làm tròn có thể sớm hơn created_at.
+	time.Sleep(time.Until(created.Round(time.Second).Add(time.Second)))
 	reconciled, err = agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(x.AgentID))
 	require.NoError(t, err)
 	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Replaced: 3, Released: 2}, reconciled)
@@ -342,7 +347,7 @@ func TestReconcileReplacesUnboundedHoldOnceStoresAreReadable(t *testing.T) {
 		{"stream":2,"queue_epoch":null,"first_seq":1,"last_seq":`+strconv.FormatInt(maxSeq, 10)+`},
 		{"stream":3,"queue_epoch":null,"first_seq":1,"last_seq":`+strconv.FormatInt(maxSeq, 10)+`}],
 		"holds":[{"stream":1,"queue_epoch":"`+hex.EncodeToString(epoch)+`","first_seq":4,"last_seq":5}]}`, details)
-	require.True(t, replacedAt.After(created), "kiểm toán ghi sau lúc lập phạm vi")
+	require.True(t, replacedAt.After(created), "kiểm toán ghi sau lúc lập phạm vi: %s, %s", replacedAt, created)
 	require.EqualValues(t, 6, sendRecords(t, l, x, xState, 1), "X nhận lại")
 }
 
