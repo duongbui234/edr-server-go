@@ -353,6 +353,13 @@ func reconcileAgent(ctx context.Context, db *sql.DB, recorder *audit.Recorder, r
 		}
 		key := holdKey{agent: agent, stream: h.stream}
 		copy(key.epoch[:], h.epoch)
+		if !slices.ContainsFunc(evidence.ranges[key], func(r holdRange) bool { return r.covers(h.holdRange) }) {
+			// Khoảng lập sau lúc gom bằng chứng (ví dụ một lần restore chạy
+			// chen): chưa đọc kho cho nó, nên "không có bản nào" không có
+			// nghĩa là chưa từng nhận. Để lần đối soát sau.
+			out.kept++
+			continue
+		}
 		var released, kept []int64
 		for seq := h.first; seq <= h.last; seq++ {
 			k := seqKey{agent: agent, epoch: key.epoch, stream: h.stream, seq: seq}
