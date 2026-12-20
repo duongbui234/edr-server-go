@@ -410,6 +410,120 @@ func (CloseReason) EnumDescriptor() ([]byte, []int) {
 	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{5}
 }
 
+// Chọn activity của Process Activity OCSF (06.4).
+type ProcessActivityV1_Operation int32
+
+const (
+	// Thiếu thao tác, không chuẩn hoá được.
+	ProcessActivityV1_OPERATION_UNSPECIFIED ProcessActivityV1_Operation = 0
+	// Tiến trình khởi chạy.
+	ProcessActivityV1_OPERATION_LAUNCH ProcessActivityV1_Operation = 1
+	// Tiến trình kết thúc.
+	ProcessActivityV1_OPERATION_TERMINATE ProcessActivityV1_Operation = 2
+)
+
+// Enum value maps for ProcessActivityV1_Operation.
+var (
+	ProcessActivityV1_Operation_name = map[int32]string{
+		0: "OPERATION_UNSPECIFIED",
+		1: "OPERATION_LAUNCH",
+		2: "OPERATION_TERMINATE",
+	}
+	ProcessActivityV1_Operation_value = map[string]int32{
+		"OPERATION_UNSPECIFIED": 0,
+		"OPERATION_LAUNCH":      1,
+		"OPERATION_TERMINATE":   2,
+	}
+)
+
+func (x ProcessActivityV1_Operation) Enum() *ProcessActivityV1_Operation {
+	p := new(ProcessActivityV1_Operation)
+	*p = x
+	return p
+}
+
+func (x ProcessActivityV1_Operation) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ProcessActivityV1_Operation) Descriptor() protoreflect.EnumDescriptor {
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[6].Descriptor()
+}
+
+func (ProcessActivityV1_Operation) Type() protoreflect.EnumType {
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[6]
+}
+
+func (x ProcessActivityV1_Operation) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ProcessActivityV1_Operation.Descriptor instead.
+func (ProcessActivityV1_Operation) EnumDescriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{18, 0}
+}
+
+// Hành động tại Máy, đổi sang security_control của OCSF ở Event normalize.
+type EndpointAlertV1_Action int32
+
+const (
+	// Cảm biến không báo hành động.
+	EndpointAlertV1_ACTION_UNSPECIFIED EndpointAlertV1_Action = 0
+	// Phát hiện, không can thiệp.
+	EndpointAlertV1_ACTION_DETECTED EndpointAlertV1_Action = 1
+	// Đã chặn hoạt động.
+	EndpointAlertV1_ACTION_BLOCKED EndpointAlertV1_Action = 2
+	// Đã cách ly tệp.
+	EndpointAlertV1_ACTION_QUARANTINED EndpointAlertV1_Action = 3
+	// Đã xoá tệp.
+	EndpointAlertV1_ACTION_DELETED EndpointAlertV1_Action = 4
+)
+
+// Enum value maps for EndpointAlertV1_Action.
+var (
+	EndpointAlertV1_Action_name = map[int32]string{
+		0: "ACTION_UNSPECIFIED",
+		1: "ACTION_DETECTED",
+		2: "ACTION_BLOCKED",
+		3: "ACTION_QUARANTINED",
+		4: "ACTION_DELETED",
+	}
+	EndpointAlertV1_Action_value = map[string]int32{
+		"ACTION_UNSPECIFIED": 0,
+		"ACTION_DETECTED":    1,
+		"ACTION_BLOCKED":     2,
+		"ACTION_QUARANTINED": 3,
+		"ACTION_DELETED":     4,
+	}
+)
+
+func (x EndpointAlertV1_Action) Enum() *EndpointAlertV1_Action {
+	p := new(EndpointAlertV1_Action)
+	*p = x
+	return p
+}
+
+func (x EndpointAlertV1_Action) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EndpointAlertV1_Action) Descriptor() protoreflect.EnumDescriptor {
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[7].Descriptor()
+}
+
+func (EndpointAlertV1_Action) Type() protoreflect.EnumType {
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[7]
+}
+
+func (x EndpointAlertV1_Action) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EndpointAlertV1_Action.Descriptor instead.
+func (EndpointAlertV1_Action) EnumDescriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{27, 0}
+}
+
 // Thao tác.
 type AuthenticationV1_Operation int32
 
@@ -447,11 +561,11 @@ func (x AuthenticationV1_Operation) String() string {
 }
 
 func (AuthenticationV1_Operation) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[6].Descriptor()
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[8].Descriptor()
 }
 
 func (AuthenticationV1_Operation) Type() protoreflect.EnumType {
-	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[6]
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[8]
 }
 
 func (x AuthenticationV1_Operation) Number() protoreflect.EnumNumber {
@@ -460,7 +574,7 @@ func (x AuthenticationV1_Operation) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AuthenticationV1_Operation.Descriptor instead.
 func (AuthenticationV1_Operation) EnumDescriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{17, 0}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{28, 0}
 }
 
 // Kết quả.
@@ -500,11 +614,11 @@ func (x AuthenticationV1_Outcome) String() string {
 }
 
 func (AuthenticationV1_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[7].Descriptor()
+	return file_edr_lab_uplink_v1_uplink_proto_enumTypes[9].Descriptor()
 }
 
 func (AuthenticationV1_Outcome) Type() protoreflect.EnumType {
-	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[7]
+	return &file_edr_lab_uplink_v1_uplink_proto_enumTypes[9]
 }
 
 func (x AuthenticationV1_Outcome) Number() protoreflect.EnumNumber {
@@ -513,7 +627,7 @@ func (x AuthenticationV1_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AuthenticationV1_Outcome.Descriptor instead.
 func (AuthenticationV1_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{17, 1}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{28, 1}
 }
 
 // Mốc của một luồng: số thứ tự lớn nhất đã được xác nhận liền mạch.
@@ -1708,6 +1822,12 @@ type TelemetryItemV1 struct {
 	// Types that are valid to be assigned to Body:
 	//
 	//	*TelemetryItemV1_Authentication
+	//	*TelemetryItemV1_Process
+	//	*TelemetryItemV1_ModuleLoad
+	//	*TelemetryItemV1_NetworkOpen
+	//	*TelemetryItemV1_FileCreate
+	//	*TelemetryItemV1_WindowsServiceCreate
+	//	*TelemetryItemV1_ScheduledTaskCreate
 	Body          isTelemetryItemV1_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1766,6 +1886,60 @@ func (x *TelemetryItemV1) GetAuthentication() *AuthenticationV1 {
 	return nil
 }
 
+func (x *TelemetryItemV1) GetProcess() *ProcessActivityV1 {
+	if x != nil {
+		if x, ok := x.Body.(*TelemetryItemV1_Process); ok {
+			return x.Process
+		}
+	}
+	return nil
+}
+
+func (x *TelemetryItemV1) GetModuleLoad() *ModuleLoadV1 {
+	if x != nil {
+		if x, ok := x.Body.(*TelemetryItemV1_ModuleLoad); ok {
+			return x.ModuleLoad
+		}
+	}
+	return nil
+}
+
+func (x *TelemetryItemV1) GetNetworkOpen() *NetworkOpenV1 {
+	if x != nil {
+		if x, ok := x.Body.(*TelemetryItemV1_NetworkOpen); ok {
+			return x.NetworkOpen
+		}
+	}
+	return nil
+}
+
+func (x *TelemetryItemV1) GetFileCreate() *FileCreateV1 {
+	if x != nil {
+		if x, ok := x.Body.(*TelemetryItemV1_FileCreate); ok {
+			return x.FileCreate
+		}
+	}
+	return nil
+}
+
+func (x *TelemetryItemV1) GetWindowsServiceCreate() *WindowsServiceCreateV1 {
+	if x != nil {
+		if x, ok := x.Body.(*TelemetryItemV1_WindowsServiceCreate); ok {
+			return x.WindowsServiceCreate
+		}
+	}
+	return nil
+}
+
+func (x *TelemetryItemV1) GetScheduledTaskCreate() *ScheduledTaskCreateV1 {
+	if x != nil {
+		if x, ok := x.Body.(*TelemetryItemV1_ScheduledTaskCreate); ok {
+			return x.ScheduledTaskCreate
+		}
+	}
+	return nil
+}
+
 type isTelemetryItemV1_Body interface {
 	isTelemetryItemV1_Body()
 }
@@ -1775,7 +1949,861 @@ type TelemetryItemV1_Authentication struct {
 	Authentication *AuthenticationV1 `protobuf:"bytes,10,opt,name=authentication,proto3,oneof"`
 }
 
+type TelemetryItemV1_Process struct {
+	// Tạo hoặc kết thúc tiến trình.
+	Process *ProcessActivityV1 `protobuf:"bytes,11,opt,name=process,proto3,oneof"`
+}
+
+type TelemetryItemV1_ModuleLoad struct {
+	// Nạp một DLL.
+	ModuleLoad *ModuleLoadV1 `protobuf:"bytes,12,opt,name=module_load,json=moduleLoad,proto3,oneof"`
+}
+
+type TelemetryItemV1_NetworkOpen struct {
+	// Mở một kết nối.
+	NetworkOpen *NetworkOpenV1 `protobuf:"bytes,13,opt,name=network_open,json=networkOpen,proto3,oneof"`
+}
+
+type TelemetryItemV1_FileCreate struct {
+	// Tạo tệp.
+	FileCreate *FileCreateV1 `protobuf:"bytes,14,opt,name=file_create,json=fileCreate,proto3,oneof"`
+}
+
+type TelemetryItemV1_WindowsServiceCreate struct {
+	// Event Log 7045: tạo dịch vụ.
+	WindowsServiceCreate *WindowsServiceCreateV1 `protobuf:"bytes,15,opt,name=windows_service_create,json=windowsServiceCreate,proto3,oneof"`
+}
+
+type TelemetryItemV1_ScheduledTaskCreate struct {
+	// Event Log 4698: tạo tác vụ theo lịch.
+	ScheduledTaskCreate *ScheduledTaskCreateV1 `protobuf:"bytes,16,opt,name=scheduled_task_create,json=scheduledTaskCreate,proto3,oneof"`
+}
+
 func (*TelemetryItemV1_Authentication) isTelemetryItemV1_Body() {}
+
+func (*TelemetryItemV1_Process) isTelemetryItemV1_Body() {}
+
+func (*TelemetryItemV1_ModuleLoad) isTelemetryItemV1_Body() {}
+
+func (*TelemetryItemV1_NetworkOpen) isTelemetryItemV1_Body() {}
+
+func (*TelemetryItemV1_FileCreate) isTelemetryItemV1_Body() {}
+
+func (*TelemetryItemV1_WindowsServiceCreate) isTelemetryItemV1_Body() {}
+
+func (*TelemetryItemV1_ScheduledTaskCreate) isTelemetryItemV1_Body() {}
+
+// Ảnh tiến trình, DLL hay tệp quan sát trên Máy. Tên lấy từ thành phần cuối của path.
+type FileObservationV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Đường dẫn được ghi ở nguồn, giữ nguyên kể cả dấu gạch chéo Windows.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// Dấu vân tay dạng hex; rỗng nếu cảm biến chưa tính được.
+	Sha256 string `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// Dấu vân tay SHA-1 nếu có.
+	Sha1 string `protobuf:"bytes,3,opt,name=sha1,proto3" json:"sha1,omitempty"`
+	// Dấu vân tay MD5 nếu có.
+	Md5 string `protobuf:"bytes,4,opt,name=md5,proto3" json:"md5,omitempty"`
+	// Tên chủ thể chứng thư Authenticode nếu cảm biến có ghi nhận.
+	SignerSubject string `protobuf:"bytes,5,opt,name=signer_subject,json=signerSubject,proto3" json:"signer_subject,omitempty"`
+	// Kích thước byte; vắng khi chưa đo, 0 là tệp rỗng.
+	Size *int64 `protobuf:"varint,6,opt,name=size,proto3,oneof" json:"size,omitempty"`
+	// Tài khoản chủ sở hữu tệp theo nguồn.
+	Owner         string `protobuf:"bytes,7,opt,name=owner,proto3" json:"owner,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileObservationV1) Reset() {
+	*x = FileObservationV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileObservationV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileObservationV1) ProtoMessage() {}
+
+func (x *FileObservationV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileObservationV1.ProtoReflect.Descriptor instead.
+func (*FileObservationV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *FileObservationV1) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *FileObservationV1) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *FileObservationV1) GetSha1() string {
+	if x != nil {
+		return x.Sha1
+	}
+	return ""
+}
+
+func (x *FileObservationV1) GetMd5() string {
+	if x != nil {
+		return x.Md5
+	}
+	return ""
+}
+
+func (x *FileObservationV1) GetSignerSubject() string {
+	if x != nil {
+		return x.SignerSubject
+	}
+	return ""
+}
+
+func (x *FileObservationV1) GetSize() int64 {
+	if x != nil && x.Size != nil {
+		return *x.Size
+	}
+	return 0
+}
+
+func (x *FileObservationV1) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+// Tạo hoặc kết thúc tiến trình từ cảm biến ETW.
+type ProcessActivityV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Thao tác ETW ghi nhận.
+	Operation ProcessActivityV1_Operation `protobuf:"varint,1,opt,name=operation,proto3,enum=edr.lab.uplink.v1.ProcessActivityV1_Operation" json:"operation,omitempty"`
+	// PID của tiến trình được quan sát.
+	Pid uint32 `protobuf:"varint,2,opt,name=pid,proto3" json:"pid,omitempty"`
+	// PID cha, 0 nếu nguồn không ghi nhận.
+	ParentPid uint32 `protobuf:"varint,3,opt,name=parent_pid,json=parentPid,proto3" json:"parent_pid,omitempty"`
+	// Giờ tiến trình khởi tạo, mili giây UTC; vắng khi nguồn không có.
+	CreatedTimeUnixMs int64 `protobuf:"varint,4,opt,name=created_time_unix_ms,json=createdTimeUnixMs,proto3" json:"created_time_unix_ms,omitempty"`
+	// Ảnh thực thi, kèm hash hoặc chữ ký nếu được thu.
+	Image *FileObservationV1 `protobuf:"bytes,5,opt,name=image,proto3" json:"image,omitempty"`
+	// Dòng lệnh của tiến trình từ cảm biến.
+	CmdLine string `protobuf:"bytes,6,opt,name=cmd_line,json=cmdLine,proto3" json:"cmd_line,omitempty"`
+	// Tài khoản của tiến trình.
+	Account string `protobuf:"bytes,7,opt,name=account,proto3" json:"account,omitempty"`
+	// SID của tài khoản tiến trình.
+	Sid string `protobuf:"bytes,8,opt,name=sid,proto3" json:"sid,omitempty"`
+	// Mức toàn vẹn đã đổi về mã OCSF v1.4.0, vắng khi chưa quan sát.
+	IntegrityId   *uint32 `protobuf:"varint,9,opt,name=integrity_id,json=integrityId,proto3,oneof" json:"integrity_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProcessActivityV1) Reset() {
+	*x = ProcessActivityV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProcessActivityV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProcessActivityV1) ProtoMessage() {}
+
+func (x *ProcessActivityV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProcessActivityV1.ProtoReflect.Descriptor instead.
+func (*ProcessActivityV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ProcessActivityV1) GetOperation() ProcessActivityV1_Operation {
+	if x != nil {
+		return x.Operation
+	}
+	return ProcessActivityV1_OPERATION_UNSPECIFIED
+}
+
+func (x *ProcessActivityV1) GetPid() uint32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *ProcessActivityV1) GetParentPid() uint32 {
+	if x != nil {
+		return x.ParentPid
+	}
+	return 0
+}
+
+func (x *ProcessActivityV1) GetCreatedTimeUnixMs() int64 {
+	if x != nil {
+		return x.CreatedTimeUnixMs
+	}
+	return 0
+}
+
+func (x *ProcessActivityV1) GetImage() *FileObservationV1 {
+	if x != nil {
+		return x.Image
+	}
+	return nil
+}
+
+func (x *ProcessActivityV1) GetCmdLine() string {
+	if x != nil {
+		return x.CmdLine
+	}
+	return ""
+}
+
+func (x *ProcessActivityV1) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *ProcessActivityV1) GetSid() string {
+	if x != nil {
+		return x.Sid
+	}
+	return ""
+}
+
+func (x *ProcessActivityV1) GetIntegrityId() uint32 {
+	if x != nil && x.IntegrityId != nil {
+		return *x.IntegrityId
+	}
+	return 0
+}
+
+// Nạp DLL từ cảm biến ETW.
+type ModuleLoadV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tiến trình đã nạp DLL.
+	Pid uint32 `protobuf:"varint,1,opt,name=pid,proto3" json:"pid,omitempty"`
+	// DLL được nạp, gồm đường dẫn và thông tin thu được.
+	File          *FileObservationV1 `protobuf:"bytes,2,opt,name=file,proto3" json:"file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ModuleLoadV1) Reset() {
+	*x = ModuleLoadV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ModuleLoadV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ModuleLoadV1) ProtoMessage() {}
+
+func (x *ModuleLoadV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ModuleLoadV1.ProtoReflect.Descriptor instead.
+func (*ModuleLoadV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ModuleLoadV1) GetPid() uint32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *ModuleLoadV1) GetFile() *FileObservationV1 {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+// Hai đầu của kết nối IP từ cảm biến ETW.
+type NetworkEndpointV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Địa chỉ IPv4 hoặc IPv6 từ cảm biến.
+	Ip string `protobuf:"bytes,1,opt,name=ip,proto3" json:"ip,omitempty"`
+	// Cổng từ nguồn, vắng nếu giao thức không mang cổng.
+	Port          *uint32 `protobuf:"varint,2,opt,name=port,proto3,oneof" json:"port,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NetworkEndpointV1) Reset() {
+	*x = NetworkEndpointV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NetworkEndpointV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NetworkEndpointV1) ProtoMessage() {}
+
+func (x *NetworkEndpointV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NetworkEndpointV1.ProtoReflect.Descriptor instead.
+func (*NetworkEndpointV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *NetworkEndpointV1) GetIp() string {
+	if x != nil {
+		return x.Ip
+	}
+	return ""
+}
+
+func (x *NetworkEndpointV1) GetPort() uint32 {
+	if x != nil && x.Port != nil {
+		return *x.Port
+	}
+	return 0
+}
+
+// Mở kết nối từ cảm biến ETW.
+type NetworkOpenV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tiến trình trên Máy gắn với kết nối, 0 nếu chưa quan sát được.
+	Pid uint32 `protobuf:"varint,1,opt,name=pid,proto3" json:"pid,omitempty"`
+	// Đầu khởi tạo kết nối.
+	Source *NetworkEndpointV1 `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
+	// Đầu đáp ứng kết nối.
+	Destination *NetworkEndpointV1 `protobuf:"bytes,3,opt,name=destination,proto3" json:"destination,omitempty"`
+	// Số giao thức IP theo IANA, vắng nếu nguồn không xác định.
+	ProtocolNum *uint32 `protobuf:"varint,4,opt,name=protocol_num,json=protocolNum,proto3,oneof" json:"protocol_num,omitempty"`
+	// Chiều theo OCSF v1.4.0 (0 chưa biết, 1 vào, 2 ra, 3 nội bộ).
+	DirectionId   uint32 `protobuf:"varint,5,opt,name=direction_id,json=directionId,proto3" json:"direction_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NetworkOpenV1) Reset() {
+	*x = NetworkOpenV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NetworkOpenV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NetworkOpenV1) ProtoMessage() {}
+
+func (x *NetworkOpenV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NetworkOpenV1.ProtoReflect.Descriptor instead.
+func (*NetworkOpenV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *NetworkOpenV1) GetPid() uint32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *NetworkOpenV1) GetSource() *NetworkEndpointV1 {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *NetworkOpenV1) GetDestination() *NetworkEndpointV1 {
+	if x != nil {
+		return x.Destination
+	}
+	return nil
+}
+
+func (x *NetworkOpenV1) GetProtocolNum() uint32 {
+	if x != nil && x.ProtocolNum != nil {
+		return *x.ProtocolNum
+	}
+	return 0
+}
+
+func (x *NetworkOpenV1) GetDirectionId() uint32 {
+	if x != nil {
+		return x.DirectionId
+	}
+	return 0
+}
+
+// Tệp mới ghi bởi cảm biến ETW.
+type FileCreateV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// PID của tiến trình tạo tệp.
+	Pid uint32 `protobuf:"varint,1,opt,name=pid,proto3" json:"pid,omitempty"`
+	// Tệp được tạo, có thể chưa băm được tại lúc tạo.
+	File          *FileObservationV1 `protobuf:"bytes,2,opt,name=file,proto3" json:"file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileCreateV1) Reset() {
+	*x = FileCreateV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileCreateV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileCreateV1) ProtoMessage() {}
+
+func (x *FileCreateV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileCreateV1.ProtoReflect.Descriptor instead.
+func (*FileCreateV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *FileCreateV1) GetPid() uint32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *FileCreateV1) GetFile() *FileObservationV1 {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+// Dữ liệu đã tách trường của Windows Event Log 7045.
+type WindowsServiceCreateV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tên dịch vụ từ ServiceName.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// ImagePath của dịch vụ, có thể kèm đối số.
+	CmdLine string `protobuf:"bytes,2,opt,name=cmd_line,json=cmdLine,proto3" json:"cmd_line,omitempty"`
+	// Tài khoản dịch vụ chạy dưới đó, từ AccountName.
+	ServiceAccount string `protobuf:"bytes,3,opt,name=service_account,json=serviceAccount,proto3" json:"service_account,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *WindowsServiceCreateV1) Reset() {
+	*x = WindowsServiceCreateV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WindowsServiceCreateV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WindowsServiceCreateV1) ProtoMessage() {}
+
+func (x *WindowsServiceCreateV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WindowsServiceCreateV1.ProtoReflect.Descriptor instead.
+func (*WindowsServiceCreateV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *WindowsServiceCreateV1) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *WindowsServiceCreateV1) GetCmdLine() string {
+	if x != nil {
+		return x.CmdLine
+	}
+	return ""
+}
+
+func (x *WindowsServiceCreateV1) GetServiceAccount() string {
+	if x != nil {
+		return x.ServiceAccount
+	}
+	return ""
+}
+
+// Dữ liệu đã tách trường của Windows Event Log 4698.
+type ScheduledTaskCreateV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tên tác vụ từ TaskName.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Đường dẫn thực thi từ Exec/Command.
+	ExecutablePath string `protobuf:"bytes,2,opt,name=executable_path,json=executablePath,proto3" json:"executable_path,omitempty"`
+	// Dòng lệnh gồm đường dẫn và đối số từ Exec, khi ghi nhận được.
+	CmdLine string `protobuf:"bytes,3,opt,name=cmd_line,json=cmdLine,proto3" json:"cmd_line,omitempty"`
+	// Tên tài khoản tạo từ Subject; rỗng nếu nguồn không ghi.
+	SubjectAccount string `protobuf:"bytes,4,opt,name=subject_account,json=subjectAccount,proto3" json:"subject_account,omitempty"`
+	// SID người tạo từ Subject; rỗng nếu nguồn không ghi.
+	SubjectSid string `protobuf:"bytes,5,opt,name=subject_sid,json=subjectSid,proto3" json:"subject_sid,omitempty"`
+	// Tài khoản hoặc nhóm chạy tác vụ lấy từ Principal.
+	RunAs         string `protobuf:"bytes,6,opt,name=run_as,json=runAs,proto3" json:"run_as,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ScheduledTaskCreateV1) Reset() {
+	*x = ScheduledTaskCreateV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ScheduledTaskCreateV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ScheduledTaskCreateV1) ProtoMessage() {}
+
+func (x *ScheduledTaskCreateV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ScheduledTaskCreateV1.ProtoReflect.Descriptor instead.
+func (*ScheduledTaskCreateV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ScheduledTaskCreateV1) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ScheduledTaskCreateV1) GetExecutablePath() string {
+	if x != nil {
+		return x.ExecutablePath
+	}
+	return ""
+}
+
+func (x *ScheduledTaskCreateV1) GetCmdLine() string {
+	if x != nil {
+		return x.CmdLine
+	}
+	return ""
+}
+
+func (x *ScheduledTaskCreateV1) GetSubjectAccount() string {
+	if x != nil {
+		return x.SubjectAccount
+	}
+	return ""
+}
+
+func (x *ScheduledTaskCreateV1) GetSubjectSid() string {
+	if x != nil {
+		return x.SubjectSid
+	}
+	return ""
+}
+
+func (x *ScheduledTaskCreateV1) GetRunAs() string {
+	if x != nil {
+		return x.RunAs
+	}
+	return ""
+}
+
+// Payload của STREAM_ALERT, payload_version = 1.
+type AlertBatchV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Trường 1 giữ byte từng phần tử cho Gateway và công cụ DLQ.
+	Events        []*AlertItemV1 `protobuf:"bytes,1,rep,name=events,proto3" json:"events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AlertBatchV1) Reset() {
+	*x = AlertBatchV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AlertBatchV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AlertBatchV1) ProtoMessage() {}
+
+func (x *AlertBatchV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AlertBatchV1.ProtoReflect.Descriptor instead.
+func (*AlertBatchV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *AlertBatchV1) GetEvents() []*AlertItemV1 {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+// Một cảnh báo quan sát trên Máy, lưu vào kho sự kiện (06.4).
+type AlertItemV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Giờ phát hiện ở Máy, mili giây UTC.
+	EventTimeUnixMs int64 `protobuf:"varint,1,opt,name=event_time_unix_ms,json=eventTimeUnixMs,proto3" json:"event_time_unix_ms,omitempty"`
+	// Tag riêng, để không giải mã nhầm phần tử của TELEMETRY thành ALERT.
+	Finding       *EndpointAlertV1 `protobuf:"bytes,20,opt,name=finding,proto3" json:"finding,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AlertItemV1) Reset() {
+	*x = AlertItemV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AlertItemV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AlertItemV1) ProtoMessage() {}
+
+func (x *AlertItemV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AlertItemV1.ProtoReflect.Descriptor instead.
+func (*AlertItemV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *AlertItemV1) GetEventTimeUnixMs() int64 {
+	if x != nil {
+		return x.EventTimeUnixMs
+	}
+	return 0
+}
+
+func (x *AlertItemV1) GetFinding() *EndpointAlertV1 {
+	if x != nil {
+		return x.Finding
+	}
+	return nil
+}
+
+// Phát hiện tổng hợp tại Máy cho schema lab.
+type EndpointAlertV1 struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Định danh phát hiện do cảm biến cấp, tách với event_id của EDR Server.
+	Uid string `protobuf:"bytes,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	// Loại phát hiện do cảm biến báo.
+	DetectionType string `protobuf:"bytes,2,opt,name=detection_type,json=detectionType,proto3" json:"detection_type,omitempty"`
+	// Mức độ do nguồn quy về mã OCSF v1.4.0, 0 nếu chưa biết.
+	SeverityId uint32 `protobuf:"varint,3,opt,name=severity_id,json=severityId,proto3" json:"severity_id,omitempty"`
+	// Đối tượng tệp do cảm biến ghi nhận.
+	File *FileObservationV1 `protobuf:"bytes,4,opt,name=file,proto3" json:"file,omitempty"`
+	// Hành động đã ghi nhận trên Máy.
+	Action EndpointAlertV1_Action `protobuf:"varint,5,opt,name=action,proto3,enum=edr.lab.uplink.v1.EndpointAlertV1_Action" json:"action,omitempty"`
+	// PID của tiến trình liên quan nếu nguồn có ghi nhận.
+	Pid           uint32 `protobuf:"varint,6,opt,name=pid,proto3" json:"pid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EndpointAlertV1) Reset() {
+	*x = EndpointAlertV1{}
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EndpointAlertV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EndpointAlertV1) ProtoMessage() {}
+
+func (x *EndpointAlertV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EndpointAlertV1.ProtoReflect.Descriptor instead.
+func (*EndpointAlertV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *EndpointAlertV1) GetUid() string {
+	if x != nil {
+		return x.Uid
+	}
+	return ""
+}
+
+func (x *EndpointAlertV1) GetDetectionType() string {
+	if x != nil {
+		return x.DetectionType
+	}
+	return ""
+}
+
+func (x *EndpointAlertV1) GetSeverityId() uint32 {
+	if x != nil {
+		return x.SeverityId
+	}
+	return 0
+}
+
+func (x *EndpointAlertV1) GetFile() *FileObservationV1 {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+func (x *EndpointAlertV1) GetAction() EndpointAlertV1_Action {
+	if x != nil {
+		return x.Action
+	}
+	return EndpointAlertV1_ACTION_UNSPECIFIED
+}
+
+func (x *EndpointAlertV1) GetPid() uint32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
 
 // Sự kiện đăng nhập, đăng xuất (OCSF Authentication; 06.4).
 type AuthenticationV1 struct {
@@ -1800,7 +2828,7 @@ type AuthenticationV1 struct {
 
 func (x *AuthenticationV1) Reset() {
 	*x = AuthenticationV1{}
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[17]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1812,7 +2840,7 @@ func (x *AuthenticationV1) String() string {
 func (*AuthenticationV1) ProtoMessage() {}
 
 func (x *AuthenticationV1) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[17]
+	mi := &file_edr_lab_uplink_v1_uplink_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1825,7 +2853,7 @@ func (x *AuthenticationV1) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticationV1.ProtoReflect.Descriptor instead.
 func (*AuthenticationV1) Descriptor() ([]byte, []int) {
-	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{17}
+	return file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *AuthenticationV1) GetOperation() AuthenticationV1_Operation {
@@ -1957,12 +2985,93 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\x04bodyJ\x04\b\n" +
 	"\x10\x14\"N\n" +
 	"\x10TelemetryBatchV1\x12:\n" +
-	"\x06events\x18\x01 \x03(\v2\".edr.lab.uplink.v1.TelemetryItemV1R\x06events\"\x95\x01\n" +
+	"\x06events\x18\x01 \x03(\v2\".edr.lab.uplink.v1.TelemetryItemV1R\x06events\"\xe9\x04\n" +
 	"\x0fTelemetryItemV1\x12+\n" +
 	"\x12event_time_unix_ms\x18\x01 \x01(\x03R\x0feventTimeUnixMs\x12M\n" +
 	"\x0eauthentication\x18\n" +
-	" \x01(\v2#.edr.lab.uplink.v1.AuthenticationV1H\x00R\x0eauthenticationB\x06\n" +
-	"\x04body\"\xd9\x03\n" +
+	" \x01(\v2#.edr.lab.uplink.v1.AuthenticationV1H\x00R\x0eauthentication\x12@\n" +
+	"\aprocess\x18\v \x01(\v2$.edr.lab.uplink.v1.ProcessActivityV1H\x00R\aprocess\x12B\n" +
+	"\vmodule_load\x18\f \x01(\v2\x1f.edr.lab.uplink.v1.ModuleLoadV1H\x00R\n" +
+	"moduleLoad\x12E\n" +
+	"\fnetwork_open\x18\r \x01(\v2 .edr.lab.uplink.v1.NetworkOpenV1H\x00R\vnetworkOpen\x12B\n" +
+	"\vfile_create\x18\x0e \x01(\v2\x1f.edr.lab.uplink.v1.FileCreateV1H\x00R\n" +
+	"fileCreate\x12a\n" +
+	"\x16windows_service_create\x18\x0f \x01(\v2).edr.lab.uplink.v1.WindowsServiceCreateV1H\x00R\x14windowsServiceCreate\x12^\n" +
+	"\x15scheduled_task_create\x18\x10 \x01(\v2(.edr.lab.uplink.v1.ScheduledTaskCreateV1H\x00R\x13scheduledTaskCreateB\x06\n" +
+	"\x04body\"\xc4\x01\n" +
+	"\x11FileObservationV1\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x12\x12\n" +
+	"\x04sha1\x18\x03 \x01(\tR\x04sha1\x12\x10\n" +
+	"\x03md5\x18\x04 \x01(\tR\x03md5\x12%\n" +
+	"\x0esigner_subject\x18\x05 \x01(\tR\rsignerSubject\x12\x17\n" +
+	"\x04size\x18\x06 \x01(\x03H\x00R\x04size\x88\x01\x01\x12\x14\n" +
+	"\x05owner\x18\a \x01(\tR\x05ownerB\a\n" +
+	"\x05_size\"\xd6\x03\n" +
+	"\x11ProcessActivityV1\x12L\n" +
+	"\toperation\x18\x01 \x01(\x0e2..edr.lab.uplink.v1.ProcessActivityV1.OperationR\toperation\x12\x10\n" +
+	"\x03pid\x18\x02 \x01(\rR\x03pid\x12\x1d\n" +
+	"\n" +
+	"parent_pid\x18\x03 \x01(\rR\tparentPid\x12/\n" +
+	"\x14created_time_unix_ms\x18\x04 \x01(\x03R\x11createdTimeUnixMs\x12:\n" +
+	"\x05image\x18\x05 \x01(\v2$.edr.lab.uplink.v1.FileObservationV1R\x05image\x12\x19\n" +
+	"\bcmd_line\x18\x06 \x01(\tR\acmdLine\x12\x18\n" +
+	"\aaccount\x18\a \x01(\tR\aaccount\x12\x10\n" +
+	"\x03sid\x18\b \x01(\tR\x03sid\x12&\n" +
+	"\fintegrity_id\x18\t \x01(\rH\x00R\vintegrityId\x88\x01\x01\"U\n" +
+	"\tOperation\x12\x19\n" +
+	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10OPERATION_LAUNCH\x10\x01\x12\x17\n" +
+	"\x13OPERATION_TERMINATE\x10\x02B\x0f\n" +
+	"\r_integrity_id\"Z\n" +
+	"\fModuleLoadV1\x12\x10\n" +
+	"\x03pid\x18\x01 \x01(\rR\x03pid\x128\n" +
+	"\x04file\x18\x02 \x01(\v2$.edr.lab.uplink.v1.FileObservationV1R\x04file\"E\n" +
+	"\x11NetworkEndpointV1\x12\x0e\n" +
+	"\x02ip\x18\x01 \x01(\tR\x02ip\x12\x17\n" +
+	"\x04port\x18\x02 \x01(\rH\x00R\x04port\x88\x01\x01B\a\n" +
+	"\x05_port\"\x83\x02\n" +
+	"\rNetworkOpenV1\x12\x10\n" +
+	"\x03pid\x18\x01 \x01(\rR\x03pid\x12<\n" +
+	"\x06source\x18\x02 \x01(\v2$.edr.lab.uplink.v1.NetworkEndpointV1R\x06source\x12F\n" +
+	"\vdestination\x18\x03 \x01(\v2$.edr.lab.uplink.v1.NetworkEndpointV1R\vdestination\x12&\n" +
+	"\fprotocol_num\x18\x04 \x01(\rH\x00R\vprotocolNum\x88\x01\x01\x12!\n" +
+	"\fdirection_id\x18\x05 \x01(\rR\vdirectionIdB\x0f\n" +
+	"\r_protocol_num\"Z\n" +
+	"\fFileCreateV1\x12\x10\n" +
+	"\x03pid\x18\x01 \x01(\rR\x03pid\x128\n" +
+	"\x04file\x18\x02 \x01(\v2$.edr.lab.uplink.v1.FileObservationV1R\x04file\"p\n" +
+	"\x16WindowsServiceCreateV1\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
+	"\bcmd_line\x18\x02 \x01(\tR\acmdLine\x12'\n" +
+	"\x0fservice_account\x18\x03 \x01(\tR\x0eserviceAccount\"\xd0\x01\n" +
+	"\x15ScheduledTaskCreateV1\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
+	"\x0fexecutable_path\x18\x02 \x01(\tR\x0eexecutablePath\x12\x19\n" +
+	"\bcmd_line\x18\x03 \x01(\tR\acmdLine\x12'\n" +
+	"\x0fsubject_account\x18\x04 \x01(\tR\x0esubjectAccount\x12\x1f\n" +
+	"\vsubject_sid\x18\x05 \x01(\tR\n" +
+	"subjectSid\x12\x15\n" +
+	"\x06run_as\x18\x06 \x01(\tR\x05runAs\"F\n" +
+	"\fAlertBatchV1\x126\n" +
+	"\x06events\x18\x01 \x03(\v2\x1e.edr.lab.uplink.v1.AlertItemV1R\x06events\"x\n" +
+	"\vAlertItemV1\x12+\n" +
+	"\x12event_time_unix_ms\x18\x01 \x01(\x03R\x0feventTimeUnixMs\x12<\n" +
+	"\afinding\x18\x14 \x01(\v2\".edr.lab.uplink.v1.EndpointAlertV1R\afinding\"\xf1\x02\n" +
+	"\x0fEndpointAlertV1\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\tR\x03uid\x12%\n" +
+	"\x0edetection_type\x18\x02 \x01(\tR\rdetectionType\x12\x1f\n" +
+	"\vseverity_id\x18\x03 \x01(\rR\n" +
+	"severityId\x128\n" +
+	"\x04file\x18\x04 \x01(\v2$.edr.lab.uplink.v1.FileObservationV1R\x04file\x12A\n" +
+	"\x06action\x18\x05 \x01(\x0e2).edr.lab.uplink.v1.EndpointAlertV1.ActionR\x06action\x12\x10\n" +
+	"\x03pid\x18\x06 \x01(\rR\x03pid\"u\n" +
+	"\x06Action\x12\x16\n" +
+	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fACTION_DETECTED\x10\x01\x12\x12\n" +
+	"\x0eACTION_BLOCKED\x10\x02\x12\x16\n" +
+	"\x12ACTION_QUARANTINED\x10\x03\x12\x12\n" +
+	"\x0eACTION_DELETED\x10\x04\"\xd9\x03\n" +
 	"\x10AuthenticationV1\x12K\n" +
 	"\toperation\x18\x01 \x01(\x0e2-.edr.lab.uplink.v1.AuthenticationV1.OperationR\toperation\x12E\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2+.edr.lab.uplink.v1.AuthenticationV1.OutcomeR\aoutcome\x12\x18\n" +
@@ -2035,72 +3144,101 @@ func file_edr_lab_uplink_v1_uplink_proto_rawDescGZIP() []byte {
 	return file_edr_lab_uplink_v1_uplink_proto_rawDescData
 }
 
-var file_edr_lab_uplink_v1_uplink_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_edr_lab_uplink_v1_uplink_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_edr_lab_uplink_v1_uplink_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
+var file_edr_lab_uplink_v1_uplink_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_edr_lab_uplink_v1_uplink_proto_goTypes = []any{
-	(Stream)(0),                     // 0: edr.lab.uplink.v1.Stream
-	(UninstallSecretState)(0),       // 1: edr.lab.uplink.v1.UninstallSecretState
-	(UninstallSecretReportKind)(0),  // 2: edr.lab.uplink.v1.UninstallSecretReportKind
-	(GapReason)(0),                  // 3: edr.lab.uplink.v1.GapReason
-	(RejectCode)(0),                 // 4: edr.lab.uplink.v1.RejectCode
-	(CloseReason)(0),                // 5: edr.lab.uplink.v1.CloseReason
-	(AuthenticationV1_Operation)(0), // 6: edr.lab.uplink.v1.AuthenticationV1.Operation
-	(AuthenticationV1_Outcome)(0),   // 7: edr.lab.uplink.v1.AuthenticationV1.Outcome
-	(*Cursor)(nil),                  // 8: edr.lab.uplink.v1.Cursor
-	(*PolicySectionVersion)(nil),    // 9: edr.lab.uplink.v1.PolicySectionVersion
-	(*Hello)(nil),                   // 10: edr.lab.uplink.v1.Hello
-	(*HelloResult)(nil),             // 11: edr.lab.uplink.v1.HelloResult
-	(*UninstallSecretSession)(nil),  // 12: edr.lab.uplink.v1.UninstallSecretSession
-	(*UninstallSecretOffer)(nil),    // 13: edr.lab.uplink.v1.UninstallSecretOffer
-	(*UninstallSecretReport)(nil),   // 14: edr.lab.uplink.v1.UninstallSecretReport
-	(*UplinkBatch)(nil),             // 15: edr.lab.uplink.v1.UplinkBatch
-	(*GapNotice)(nil),               // 16: edr.lab.uplink.v1.GapNotice
-	(*Ack)(nil),                     // 17: edr.lab.uplink.v1.Ack
-	(*Reject)(nil),                  // 18: edr.lab.uplink.v1.Reject
-	(*SessionClosed)(nil),           // 19: edr.lab.uplink.v1.SessionClosed
-	(*Heartbeat)(nil),               // 20: edr.lab.uplink.v1.Heartbeat
-	(*AgentFrame)(nil),              // 21: edr.lab.uplink.v1.AgentFrame
-	(*GatewayFrame)(nil),            // 22: edr.lab.uplink.v1.GatewayFrame
-	(*TelemetryBatchV1)(nil),        // 23: edr.lab.uplink.v1.TelemetryBatchV1
-	(*TelemetryItemV1)(nil),         // 24: edr.lab.uplink.v1.TelemetryItemV1
-	(*AuthenticationV1)(nil),        // 25: edr.lab.uplink.v1.AuthenticationV1
+	(Stream)(0),                      // 0: edr.lab.uplink.v1.Stream
+	(UninstallSecretState)(0),        // 1: edr.lab.uplink.v1.UninstallSecretState
+	(UninstallSecretReportKind)(0),   // 2: edr.lab.uplink.v1.UninstallSecretReportKind
+	(GapReason)(0),                   // 3: edr.lab.uplink.v1.GapReason
+	(RejectCode)(0),                  // 4: edr.lab.uplink.v1.RejectCode
+	(CloseReason)(0),                 // 5: edr.lab.uplink.v1.CloseReason
+	(ProcessActivityV1_Operation)(0), // 6: edr.lab.uplink.v1.ProcessActivityV1.Operation
+	(EndpointAlertV1_Action)(0),      // 7: edr.lab.uplink.v1.EndpointAlertV1.Action
+	(AuthenticationV1_Operation)(0),  // 8: edr.lab.uplink.v1.AuthenticationV1.Operation
+	(AuthenticationV1_Outcome)(0),    // 9: edr.lab.uplink.v1.AuthenticationV1.Outcome
+	(*Cursor)(nil),                   // 10: edr.lab.uplink.v1.Cursor
+	(*PolicySectionVersion)(nil),     // 11: edr.lab.uplink.v1.PolicySectionVersion
+	(*Hello)(nil),                    // 12: edr.lab.uplink.v1.Hello
+	(*HelloResult)(nil),              // 13: edr.lab.uplink.v1.HelloResult
+	(*UninstallSecretSession)(nil),   // 14: edr.lab.uplink.v1.UninstallSecretSession
+	(*UninstallSecretOffer)(nil),     // 15: edr.lab.uplink.v1.UninstallSecretOffer
+	(*UninstallSecretReport)(nil),    // 16: edr.lab.uplink.v1.UninstallSecretReport
+	(*UplinkBatch)(nil),              // 17: edr.lab.uplink.v1.UplinkBatch
+	(*GapNotice)(nil),                // 18: edr.lab.uplink.v1.GapNotice
+	(*Ack)(nil),                      // 19: edr.lab.uplink.v1.Ack
+	(*Reject)(nil),                   // 20: edr.lab.uplink.v1.Reject
+	(*SessionClosed)(nil),            // 21: edr.lab.uplink.v1.SessionClosed
+	(*Heartbeat)(nil),                // 22: edr.lab.uplink.v1.Heartbeat
+	(*AgentFrame)(nil),               // 23: edr.lab.uplink.v1.AgentFrame
+	(*GatewayFrame)(nil),             // 24: edr.lab.uplink.v1.GatewayFrame
+	(*TelemetryBatchV1)(nil),         // 25: edr.lab.uplink.v1.TelemetryBatchV1
+	(*TelemetryItemV1)(nil),          // 26: edr.lab.uplink.v1.TelemetryItemV1
+	(*FileObservationV1)(nil),        // 27: edr.lab.uplink.v1.FileObservationV1
+	(*ProcessActivityV1)(nil),        // 28: edr.lab.uplink.v1.ProcessActivityV1
+	(*ModuleLoadV1)(nil),             // 29: edr.lab.uplink.v1.ModuleLoadV1
+	(*NetworkEndpointV1)(nil),        // 30: edr.lab.uplink.v1.NetworkEndpointV1
+	(*NetworkOpenV1)(nil),            // 31: edr.lab.uplink.v1.NetworkOpenV1
+	(*FileCreateV1)(nil),             // 32: edr.lab.uplink.v1.FileCreateV1
+	(*WindowsServiceCreateV1)(nil),   // 33: edr.lab.uplink.v1.WindowsServiceCreateV1
+	(*ScheduledTaskCreateV1)(nil),    // 34: edr.lab.uplink.v1.ScheduledTaskCreateV1
+	(*AlertBatchV1)(nil),             // 35: edr.lab.uplink.v1.AlertBatchV1
+	(*AlertItemV1)(nil),              // 36: edr.lab.uplink.v1.AlertItemV1
+	(*EndpointAlertV1)(nil),          // 37: edr.lab.uplink.v1.EndpointAlertV1
+	(*AuthenticationV1)(nil),         // 38: edr.lab.uplink.v1.AuthenticationV1
 }
 var file_edr_lab_uplink_v1_uplink_proto_depIdxs = []int32{
 	0,  // 0: edr.lab.uplink.v1.Cursor.stream:type_name -> edr.lab.uplink.v1.Stream
-	9,  // 1: edr.lab.uplink.v1.Hello.policy_versions:type_name -> edr.lab.uplink.v1.PolicySectionVersion
-	8,  // 2: edr.lab.uplink.v1.Hello.last_seen_ack:type_name -> edr.lab.uplink.v1.Cursor
-	8,  // 3: edr.lab.uplink.v1.HelloResult.received:type_name -> edr.lab.uplink.v1.Cursor
-	12, // 4: edr.lab.uplink.v1.HelloResult.uninstall_secret_session:type_name -> edr.lab.uplink.v1.UninstallSecretSession
+	11, // 1: edr.lab.uplink.v1.Hello.policy_versions:type_name -> edr.lab.uplink.v1.PolicySectionVersion
+	10, // 2: edr.lab.uplink.v1.Hello.last_seen_ack:type_name -> edr.lab.uplink.v1.Cursor
+	10, // 3: edr.lab.uplink.v1.HelloResult.received:type_name -> edr.lab.uplink.v1.Cursor
+	14, // 4: edr.lab.uplink.v1.HelloResult.uninstall_secret_session:type_name -> edr.lab.uplink.v1.UninstallSecretSession
 	1,  // 5: edr.lab.uplink.v1.UninstallSecretSession.state:type_name -> edr.lab.uplink.v1.UninstallSecretState
 	2,  // 6: edr.lab.uplink.v1.UninstallSecretReport.kind:type_name -> edr.lab.uplink.v1.UninstallSecretReportKind
 	0,  // 7: edr.lab.uplink.v1.UplinkBatch.stream:type_name -> edr.lab.uplink.v1.Stream
 	0,  // 8: edr.lab.uplink.v1.GapNotice.stream:type_name -> edr.lab.uplink.v1.Stream
 	3,  // 9: edr.lab.uplink.v1.GapNotice.reason:type_name -> edr.lab.uplink.v1.GapReason
-	8,  // 10: edr.lab.uplink.v1.Ack.received:type_name -> edr.lab.uplink.v1.Cursor
+	10, // 10: edr.lab.uplink.v1.Ack.received:type_name -> edr.lab.uplink.v1.Cursor
 	0,  // 11: edr.lab.uplink.v1.Reject.stream:type_name -> edr.lab.uplink.v1.Stream
 	4,  // 12: edr.lab.uplink.v1.Reject.code:type_name -> edr.lab.uplink.v1.RejectCode
 	5,  // 13: edr.lab.uplink.v1.SessionClosed.reason:type_name -> edr.lab.uplink.v1.CloseReason
-	10, // 14: edr.lab.uplink.v1.AgentFrame.hello:type_name -> edr.lab.uplink.v1.Hello
-	15, // 15: edr.lab.uplink.v1.AgentFrame.batch:type_name -> edr.lab.uplink.v1.UplinkBatch
-	20, // 16: edr.lab.uplink.v1.AgentFrame.heartbeat:type_name -> edr.lab.uplink.v1.Heartbeat
-	16, // 17: edr.lab.uplink.v1.AgentFrame.gap_notice:type_name -> edr.lab.uplink.v1.GapNotice
-	14, // 18: edr.lab.uplink.v1.AgentFrame.uninstall_secret_report:type_name -> edr.lab.uplink.v1.UninstallSecretReport
-	11, // 19: edr.lab.uplink.v1.GatewayFrame.hello_result:type_name -> edr.lab.uplink.v1.HelloResult
-	17, // 20: edr.lab.uplink.v1.GatewayFrame.ack:type_name -> edr.lab.uplink.v1.Ack
-	18, // 21: edr.lab.uplink.v1.GatewayFrame.reject:type_name -> edr.lab.uplink.v1.Reject
-	19, // 22: edr.lab.uplink.v1.GatewayFrame.session_closed:type_name -> edr.lab.uplink.v1.SessionClosed
-	13, // 23: edr.lab.uplink.v1.GatewayFrame.uninstall_secret_offer:type_name -> edr.lab.uplink.v1.UninstallSecretOffer
-	24, // 24: edr.lab.uplink.v1.TelemetryBatchV1.events:type_name -> edr.lab.uplink.v1.TelemetryItemV1
-	25, // 25: edr.lab.uplink.v1.TelemetryItemV1.authentication:type_name -> edr.lab.uplink.v1.AuthenticationV1
-	6,  // 26: edr.lab.uplink.v1.AuthenticationV1.operation:type_name -> edr.lab.uplink.v1.AuthenticationV1.Operation
-	7,  // 27: edr.lab.uplink.v1.AuthenticationV1.outcome:type_name -> edr.lab.uplink.v1.AuthenticationV1.Outcome
-	21, // 28: edr.lab.uplink.v1.AgentSession.Connect:input_type -> edr.lab.uplink.v1.AgentFrame
-	22, // 29: edr.lab.uplink.v1.AgentSession.Connect:output_type -> edr.lab.uplink.v1.GatewayFrame
-	29, // [29:30] is the sub-list for method output_type
-	28, // [28:29] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	12, // 14: edr.lab.uplink.v1.AgentFrame.hello:type_name -> edr.lab.uplink.v1.Hello
+	17, // 15: edr.lab.uplink.v1.AgentFrame.batch:type_name -> edr.lab.uplink.v1.UplinkBatch
+	22, // 16: edr.lab.uplink.v1.AgentFrame.heartbeat:type_name -> edr.lab.uplink.v1.Heartbeat
+	18, // 17: edr.lab.uplink.v1.AgentFrame.gap_notice:type_name -> edr.lab.uplink.v1.GapNotice
+	16, // 18: edr.lab.uplink.v1.AgentFrame.uninstall_secret_report:type_name -> edr.lab.uplink.v1.UninstallSecretReport
+	13, // 19: edr.lab.uplink.v1.GatewayFrame.hello_result:type_name -> edr.lab.uplink.v1.HelloResult
+	19, // 20: edr.lab.uplink.v1.GatewayFrame.ack:type_name -> edr.lab.uplink.v1.Ack
+	20, // 21: edr.lab.uplink.v1.GatewayFrame.reject:type_name -> edr.lab.uplink.v1.Reject
+	21, // 22: edr.lab.uplink.v1.GatewayFrame.session_closed:type_name -> edr.lab.uplink.v1.SessionClosed
+	15, // 23: edr.lab.uplink.v1.GatewayFrame.uninstall_secret_offer:type_name -> edr.lab.uplink.v1.UninstallSecretOffer
+	26, // 24: edr.lab.uplink.v1.TelemetryBatchV1.events:type_name -> edr.lab.uplink.v1.TelemetryItemV1
+	38, // 25: edr.lab.uplink.v1.TelemetryItemV1.authentication:type_name -> edr.lab.uplink.v1.AuthenticationV1
+	28, // 26: edr.lab.uplink.v1.TelemetryItemV1.process:type_name -> edr.lab.uplink.v1.ProcessActivityV1
+	29, // 27: edr.lab.uplink.v1.TelemetryItemV1.module_load:type_name -> edr.lab.uplink.v1.ModuleLoadV1
+	31, // 28: edr.lab.uplink.v1.TelemetryItemV1.network_open:type_name -> edr.lab.uplink.v1.NetworkOpenV1
+	32, // 29: edr.lab.uplink.v1.TelemetryItemV1.file_create:type_name -> edr.lab.uplink.v1.FileCreateV1
+	33, // 30: edr.lab.uplink.v1.TelemetryItemV1.windows_service_create:type_name -> edr.lab.uplink.v1.WindowsServiceCreateV1
+	34, // 31: edr.lab.uplink.v1.TelemetryItemV1.scheduled_task_create:type_name -> edr.lab.uplink.v1.ScheduledTaskCreateV1
+	6,  // 32: edr.lab.uplink.v1.ProcessActivityV1.operation:type_name -> edr.lab.uplink.v1.ProcessActivityV1.Operation
+	27, // 33: edr.lab.uplink.v1.ProcessActivityV1.image:type_name -> edr.lab.uplink.v1.FileObservationV1
+	27, // 34: edr.lab.uplink.v1.ModuleLoadV1.file:type_name -> edr.lab.uplink.v1.FileObservationV1
+	30, // 35: edr.lab.uplink.v1.NetworkOpenV1.source:type_name -> edr.lab.uplink.v1.NetworkEndpointV1
+	30, // 36: edr.lab.uplink.v1.NetworkOpenV1.destination:type_name -> edr.lab.uplink.v1.NetworkEndpointV1
+	27, // 37: edr.lab.uplink.v1.FileCreateV1.file:type_name -> edr.lab.uplink.v1.FileObservationV1
+	36, // 38: edr.lab.uplink.v1.AlertBatchV1.events:type_name -> edr.lab.uplink.v1.AlertItemV1
+	37, // 39: edr.lab.uplink.v1.AlertItemV1.finding:type_name -> edr.lab.uplink.v1.EndpointAlertV1
+	27, // 40: edr.lab.uplink.v1.EndpointAlertV1.file:type_name -> edr.lab.uplink.v1.FileObservationV1
+	7,  // 41: edr.lab.uplink.v1.EndpointAlertV1.action:type_name -> edr.lab.uplink.v1.EndpointAlertV1.Action
+	8,  // 42: edr.lab.uplink.v1.AuthenticationV1.operation:type_name -> edr.lab.uplink.v1.AuthenticationV1.Operation
+	9,  // 43: edr.lab.uplink.v1.AuthenticationV1.outcome:type_name -> edr.lab.uplink.v1.AuthenticationV1.Outcome
+	23, // 44: edr.lab.uplink.v1.AgentSession.Connect:input_type -> edr.lab.uplink.v1.AgentFrame
+	24, // 45: edr.lab.uplink.v1.AgentSession.Connect:output_type -> edr.lab.uplink.v1.GatewayFrame
+	45, // [45:46] is the sub-list for method output_type
+	44, // [44:45] is the sub-list for method input_type
+	44, // [44:44] is the sub-list for extension type_name
+	44, // [44:44] is the sub-list for extension extendee
+	0,  // [0:44] is the sub-list for field type_name
 }
 
 func init() { file_edr_lab_uplink_v1_uplink_proto_init() }
@@ -2124,14 +3262,24 @@ func file_edr_lab_uplink_v1_uplink_proto_init() {
 	}
 	file_edr_lab_uplink_v1_uplink_proto_msgTypes[16].OneofWrappers = []any{
 		(*TelemetryItemV1_Authentication)(nil),
+		(*TelemetryItemV1_Process)(nil),
+		(*TelemetryItemV1_ModuleLoad)(nil),
+		(*TelemetryItemV1_NetworkOpen)(nil),
+		(*TelemetryItemV1_FileCreate)(nil),
+		(*TelemetryItemV1_WindowsServiceCreate)(nil),
+		(*TelemetryItemV1_ScheduledTaskCreate)(nil),
 	}
+	file_edr_lab_uplink_v1_uplink_proto_msgTypes[17].OneofWrappers = []any{}
+	file_edr_lab_uplink_v1_uplink_proto_msgTypes[18].OneofWrappers = []any{}
+	file_edr_lab_uplink_v1_uplink_proto_msgTypes[20].OneofWrappers = []any{}
+	file_edr_lab_uplink_v1_uplink_proto_msgTypes[21].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_lab_uplink_v1_uplink_proto_rawDesc), len(file_edr_lab_uplink_v1_uplink_proto_rawDesc)),
-			NumEnums:      8,
-			NumMessages:   18,
+			NumEnums:      10,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

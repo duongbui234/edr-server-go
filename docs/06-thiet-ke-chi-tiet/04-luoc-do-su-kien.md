@@ -23,6 +23,8 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai hợp đồng đọc qua Event Search và tài khoản ClickHouse chỉ đọc, dùng đồng hồ tiêm vào và phạm vi chặn đầy đủ. Sửa theo: mục 4–6. Chưa sửa theo: TLS kho (ticket 12), tài khoản đối soát (ticket 13) và đo tải R7 (ticket 19).
 
+**Thay đổi 20/12/2026** Ticket 17 của Phase 2 thực hiện ánh xạ TELEMETRY và ALERT v1 trên dữ liệu tổng hợp theo OCSF v1.4.0. Đề xuất của người viết, chưa chốt cho hợp đồng Agent sản phẩm. Sửa theo: mục 1, 3, 6 và việc mở 10; sau khi gộp ticket 18, mã `UNSUPPORTED_PAYLOAD` và phép chiếu của Event Search dùng chung cho SCAN. Chưa sửa theo: trang Sự kiện (ticket 10) và chuyển tiếp cảnh báo SOC (Phase 3).
+
 **Thay đổi 20/12/2026** Theo quyết định chấp nhận có kiểm soát Vector #24543 (người dùng, 20/12/2026, ticket 21): thêm cảnh báo toạ độ từ bước xác nhận Kafka và thao tác lùi offset có kiểm toán. Sửa theo: mục 3, LLD 9.1 mục 4 và 04.3 mục 9.1. Chưa sửa theo: quyền và danh tính riêng của người vận hành (ticket 12), cảnh báo Prometheus (ticket 11).
 
 **Thay đổi 20/12/2026** Theo ticket 18 của Phase 2. Đề xuất của người viết, chưa chốt hợp đồng lab và ánh xạ SCAN. Gateway ghi lô SCAN trước khi Ack; Event normalize đọc bằng group riêng và chuyển lỗi sang `agent.scan.dlq`; lịch sử đọc qua Event Search, giữ 90 ngày từ giờ nhận đầu. Sửa theo: mục 1–3, 6, việc mở 9–10. Chưa sửa theo: quyền theo danh tính trên bus (ticket 12), hợp đồng chính thức của EDR Agent, trạng thái hiện hành và gỡ cài đặt (Phase 4).
@@ -35,7 +37,7 @@
 | Đăng nhập/đăng xuất `TS-TEL-02` | `TELEMETRY → agent.events.raw → events.norm` | Tài khoản, SID, kết quả, kiểu đăng nhập, nguồn, thời điểm. Authentication class 3002. |
 | Tiến trình, DLL, mạng, tệp `TS-TEL-03…06` | Cùng nhánh telemetry | Giữ trường được mô tả ở 04.2 mục 11, gồm quan hệ tiến trình, hash và địa chỉ. Mỗi class có fixture riêng trước khi bật hỗ trợ. |
 | Service và scheduled task | Cùng nhánh telemetry | Giữ tên, đường dẫn thực thi và tài khoản theo 04.2. Xem mẫu 7045 và 4698 ở mục 3. |
-| Phát hiện tại máy | `ALERT → agent.events.raw → events.norm` | Detection Finding class 2004. Giữ loại phát hiện, độ nghiêm trọng, đối tượng và hành động. Detection engine có nhánh chuyển tiếp sang `alert` theo 9.10. |
+| Phát hiện tại máy | `ALERT → agent.events.raw → events.norm` | Detection Finding class 2004. Giữ loại phát hiện, độ nghiêm trọng, đối tượng và hành động. Phase 2 lưu lịch sử với hạn 90 ngày. Detection engine có nhánh chuyển tiếp sang `alert` theo 9.10 ở Phase 3. |
 | Quét, cách ly, bị can thiệp | `SCAN → agent.scan` | Hai consumer group độc lập. Event normalize lưu lịch sử qua `events.norm`. Agent Management đọc riêng từ Phase 4 để giữ trạng thái hiện tại. |
 | Gỡ cài đặt | `SCAN → agent.scan` | Thuộc việc 4.3, chưa đưa vào các fixture 2B. |
 
@@ -109,7 +111,7 @@ Lab dùng **tập con OCSF v1.4.0** và kiểm theo phiên bản này. HLD quy�
 | `device.hostname`, `device.type_id` | Tên Máy lấy từ envelope theo mục 2. OCSF v1.4.0 bắt buộc `device.type_id`; envelope chưa mang loại máy nên lab ghi 0 `Unknown`. |
 | `edr.*` | Thêm định danh và provenance từ envelope. Bản ghi Kafka mang một sự kiện chuẩn hoá. Mỗi record lỗi giữ source topic/partition/offset, index nếu đã tách được và mã lỗi. Định dạng trong JSON: `edr.agent_id`, `edr.group_id` là UUID chữ thường; `edr.stream` là tên luồng (`"TELEMETRY"`); `edr.queue_epoch` là hex chữ thường 32 ký tự; `edr.record_seq` là chuỗi thập phân; `edr.received_at` là số nguyên mili giây UTC. |
 
-Khi tên Máy chưa biết, Gateway giữ chuỗi rỗng trong envelope và Event normalize bỏ cả đối tượng `device` trong JSON OCSF, vì `device` có mặt thì phải có `type_id` mà không có tên Máy thì đối tượng này không mang thông tin gì. Event sink chép `device.hostname` sang cột `hostname`, dùng chuỗi rỗng nếu thiếu trường này. Không tra lại hồ sơ. Khi ghi ClickHouse, Event sink chuyển `edr.stream` thành số luồng theo 06.1. Chép `edr.queue_epoch` dạng hex thường 32 ký tự và `edr.record_seq` từ chuỗi thập phân sang Int64 sau kiểm miền 1–MaxInt64. Kiểm đủ khoá nguồn và ID khớp trước khi ghi, kể cả khi phát lại. Chỉ nhận luồng 1, 2 hoặc 3.
+Khi tên Máy chưa biết, Gateway giữ chuỗi rỗng trong envelope. Authentication và Detection Finding bỏ đối tượng `device` lúc thiếu tên. System Activity bắt buộc có `device`, nên dùng `device.type_id=0` và `device.uid="edr-agent:<agent_id>"` có phạm vi một bản cài. Network Activity dùng cùng quy tắc nhận diện qua profile `host`. Event sink chép `device.hostname` sang cột `hostname`, dùng chuỗi rỗng nếu thiếu trường này. Không tra lại hồ sơ. Khi ghi ClickHouse, Event sink chuyển `edr.stream` thành số luồng theo 06.1. Chép `edr.queue_epoch` dạng hex thường 32 ký tự và `edr.record_seq` từ chuỗi thập phân sang Int64 sau kiểm miền 1–MaxInt64. Kiểm đủ khoá nguồn và ID khớp trước khi ghi, kể cả khi phát lại. Chỉ nhận luồng 1, 2 hoặc 3.
 
 `raw` ở ClickHouse chứa **JSON sự kiện đã chuẩn hoá** với tập con OCSF và `edr`. Payload protobuf gốc nằm trên topic nguồn trong thời gian lưu cấu hình. Console truy cập sự kiện qua Event Search. Log vận hành dùng ID và mã lỗi, tránh chứa SID, tài khoản, nội dung nhạy cảm hoặc nguyên payload. Điều tra DLQ cần quyền đọc theo dữ liệu gốc.
 
@@ -143,14 +145,15 @@ Bản ghi 42 của fixture ở mục 2 (KT-05, nhóm `6f1d1c58-4b4e-4c7e-9a3e-5d
 | Mã | Phạm vi | Khi nào |
 | --- | --- | --- |
 | `INVALID_RAW_ENVELOPE` | Cả envelope | Không giải mã được `RawUplinkBatch`; `agent_id` hoặc `group_id` không phải UUID chữ thường; `queue_epoch` khác 16 byte; thiếu giờ nhận; `first_seq` < 1, `count` < 1 hoặc số cuối vượt Int64; Kafka key khác `agent_id`. Không đoán Agent hay số. |
-| `UNSUPPORTED_PAYLOAD` | Cả envelope | Cặp topic, luồng và phiên bản chưa hỗ trợ. Lab nhận TELEMETRY v1 trên `agent.events.raw` và SCAN v1 trên `agent.scan`. ALERT thuộc ticket 17. |
+| `UNSUPPORTED_PAYLOAD` | Cả envelope | Cặp topic, luồng và phiên bản chưa hỗ trợ. Lab nhận TELEMETRY v1 và ALERT v1 trên `agent.events.raw`, SCAN v1 trên `agent.scan`. |
 | `INVALID_PAYLOAD` | Cả envelope | Payload không giải mã được hoặc số phần tử khác `count`. |
-| `UNSUPPORTED_EVENT` | Một phần tử | Phần tử không có loại sự kiện đã hỗ trợ (lab mới có Authentication). |
+| `UNSUPPORTED_EVENT` | Một phần tử | Phần tử không có tag nội dung thuộc loại đã hỗ trợ của luồng. |
 | `MISSING_EVENT_TIME` | Một phần tử | Thiếu giờ phát sinh. |
 | `AUTH_ACTIVITY_UNSUPPORTED` | Một phần tử | Thiếu thao tác hoặc thao tác khác logon/logoff. |
 | `AUTH_STATUS_UNSUPPORTED` | Một phần tử | Thiếu kết quả hoặc kết quả khác thành công/thất bại. |
 | `AUTH_USER_MISSING` | Một phần tử | Thiếu cả tài khoản lẫn SID. |
 | `INVALID_SOURCE_IP` | Một phần tử | IP nguồn có giá trị nhưng không phải IPv4 hay IPv6. |
+| `INVALID_EVENT_FIELD` | Một phần tử | Bản ghi loại mới thiếu trường bắt buộc theo bảng 2B hoặc giá trị ngoài miền, như IP/cổng, dạng hash, enum hoặc kích thước tệp. |
 
 Lỗi một phần tử vẫn mang index gốc, `record_seq` và `event_id` đã tính trước lọc. Các phần tử khác của cùng envelope đi tiếp `events.norm`.
 
@@ -158,18 +161,22 @@ Lỗi một phần tử vẫn mang index gốc, `record_seq` và `event_id` đã
 
 **Đề xuất của người viết, chưa chốt.** Mỗi dòng là một cặp đầu vào và kết quả tối thiểu để viết fixture. Dùng chung định danh, ba mốc giờ và thông tin Máy ở mục 2. Mọi sự kiện có `metadata.version = "1.4.0"`. Ưu tiên trường chuẩn trong [OCSF v1.4.0](https://github.com/ocsf/ocsf-schema/tree/v1.4.0/events). Giữ chi tiết riêng dưới `edr.*`. Chưa hỗ trợ thì đưa vào DLQ theo lý do cụ thể, không gán class gần giống.
 
-| Bản ghi tổng hợp | Class và activity dự kiến | Trường cần đối chiếu |
+| Bản ghi tổng hợp | Class và activity | Ánh xạ theo nguồn |
 | --- | --- | --- |
-| Tạo tiến trình `a.exe`, PID 81 | Process Activity 1007, Launch 1 | `process.name=a.exe`, `process.pid=81`, đối chiếu tiến trình cha và hash nếu có |
-| Nạp `a.dll` từ PID 81 | Module Activity 1005, Load 1 | `module.file.name=a.dll`, `actor.process.pid=81` |
-| Mở kết nối tới `192.0.2.8:443` | Network Activity 4001, Open 1 | `dst_endpoint.ip=192.0.2.8`, `dst_endpoint.port=443` |
-| Tạo `a.txt` | File Activity 1001, Create 1 | `file.name=a.txt`, giữ đường dẫn và hash nếu có |
-| Windows 7045, dịch vụ `LabSvc` chạy `C:\Lab\a.exe` bằng SYSTEM | [Windows Service Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/extensions/windows/events/windows_service_activity.json) 201004, Create 1 | `win_service.name=LabSvc`, `win_service.cmd_line` giữ đường dẫn, `win_service.service_start_name=SYSTEM` |
-| [Windows 4698](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4698), An tạo `LabJob` chạy `C:\Lab\a.exe` bằng SYSTEM | Scheduled Job Activity 1006, Create 1 | `job.name=LabJob`, `job.file.path` và `job.cmd_line` giữ đường dẫn. [job.user.name](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/objects/job.json#L62-L65) lấy `An` từ Subject, `edr.run_as=SYSTEM` từ Principal trong XML. Thiếu người tạo thì bỏ `job.user`. |
-| Cảnh báo tại máy `A1` | Detection Finding 2004, Create 1 | `finding_info.uid=A1`, giữ mức độ, đối tượng và hành động. Luồng ALERT. |
+| Tiến trình ETW `a.exe`, PID 81, PID cha 42 | Process Activity 1007, Launch 1 / Terminate 2 | `pid → process.pid`, `parent_pid → process.parent_process.pid`; lúc tạo, PID cha còn vào `actor.process.pid`. `created_time_unix_ms → process.created_time`; lúc kết thúc, giờ sự kiện vào `process.terminated_time`. `image → process.file`, tên tệp vào `process.name`, `cmd_line → process.cmd_line`, `account/sid → process.user.name/uid`, `integrity_id → process.integrity_id` (0–6). PID và thao tác bắt buộc. |
+| DLL ETW `a.dll` từ PID 81 | Module Activity 1005, Load 1 | `file → module.file`, `pid → actor.process.pid`, `module.load_type_id=0` vì nguồn chưa báo cách nạp. Cần PID và đường dẫn. |
+| Kết nối ETW tới `192.0.2.8:443` | Network Activity 4001, Open 1 | `source/destination.ip/port → src_endpoint/dst_endpoint.ip/port`. Địa chỉ đích bắt buộc; mỗi IP có mặt phải là IPv4/IPv6; cổng 0–65535, vắng nếu chưa quan sát. `protocol_num/direction_id → connection_info.protocol_num/direction_id` (IANA 0–255, chiều 0–3). Profile `host` cho phép `actor.process.pid` và `device`. |
+| Tạo tệp ETW `a.txt` từ PID 81 | File Activity 1001, Create 1 | `file → file`, `pid → actor.process.pid`. Cần PID và đường dẫn; giữ kích thước và chủ sở hữu nếu có. |
+| Windows 7045, `LabSvc` chạy `C:\Lab\a.exe` bằng SYSTEM | [Windows Service Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/extensions/windows/events/windows_service_activity.json) 201004, Create 1 | `ServiceName → win_service.name`, `ImagePath → win_service.cmd_line`, `AccountName → win_service.service_start_name`. Cần tên và ít nhất một chi tiết thực thi/tài khoản. `metadata.extensions=[{"name":"win","uid":"2","version":"1.4.0"}]`, `edr.windows_event_id=7045`. |
+| [Windows 4698](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4698), An tạo `LabJob` chạy `C:\Lab\a.exe` bằng SYSTEM | Scheduled Job Activity 1006, Create 1 | `TaskName → job.name`, `Exec/Command → job.file.path`, dòng lệnh đầy đủ nếu có vào `job.cmd_line` (mặc định dùng đường dẫn thực thi). `Subject → job.user` và `actor.user` khi có tên hoặc SID. Thiếu Subject thì bỏ `job.user` và `actor`. `Principal → edr.run_as`; OCSF 1.4.0 không có trường riêng cho tài khoản chạy tác vụ. `edr.windows_event_id=4698`. |
+| Cảnh báo tại Máy `A1` trên ALERT | Detection Finding 2004, Create 1 | `uid → finding_info.uid`, `detection_type → finding_info.types[]`, `severity_id → severity_id` (0–6), `is_alert=true`. Có ít nhất tệp hoặc PID trong `evidences[]`. Profile `security_control` giữ `(action_id, disposition_id)`: chưa biết (0,0), quan sát (3,15), chặn (2,2), cách ly (2,3), xoá (4,5). |
 | `ScanReport` S1 hoàn tất, 12 tệp, 1 phát hiện | Scan Activity 6007, Completed 2 | `scan.uid=S1`, `num_files=12`, `num_detections=1` |
 | `QuarantineEvent` Q1, cách ly, khôi phục hoặc xoá `a.txt` | File Remediation Activity 7002, Isolate 1, Restore 3 hoặc Evict 2 tương ứng | `file.name=a.txt`, `edr.item_id=Q1`, giữ kết quả từng thao tác |
 | `TamperEvent` T1, PID 81 can thiệp Agent | Detection Finding 2004, Create 1 | `finding_info.uid=T1`, `edr.tamper_type` và tiến trình gây ra. Phân biệt với cảnh báo tại máy bằng luồng SCAN. Chỉ tạo hồ sơ cảnh báo từ Phase 3. |
+
+**Quy tắc dùng chung của các mẫu ticket 17.** Telemetry dùng mức thông tin 1 và trạng thái 0 khi nguồn không có kết quả riêng. Class System Activity bắt buộc có `actor` dùng `actor.app_name="Unknown"` khi nguồn không ghi người hoặc tiến trình khởi tạo. Tệp có `type_id=1`, `name` là thành phần cuối của đường dẫn và `path` giữ nguyên. Kích thước tính theo byte và có thể bằng 0. Hash SHA-256, SHA-1, MD5 vào `hashes[]` với `algorithm_id` tương ứng 3, 2, 1; `owner` vào `file.owner.name`. Chữ ký Authenticode đã quan sát có `file.signature.algorithm_id=4`. Lab chỉ thu subject nên giữ ở `edr.signer_subject`; đối tượng OCSF `certificate` cần cả issuer lẫn serial number.
+
+**Kiểm chứng.** [Fixture tổng hợp ticket 17](../../test/integration/testdata/event-types.json) ghim đầu vào proto JSON và kết quả OCSF mong đợi theo từng loại. [Test tích hợp](../../test/integration/event_types_test.go) gửi qua Gateway mTLS, đối chiếu JSON trong ClickHouse, kiểm hạn lưu và tra cứu qua cùng bộ lọc `class_uid` của Event Search. Các class 1001, 1005, 1006, 1007, 2004, 4001 và 201004 dùng chung bộ lọc với Authentication 3002.
 
 ### Protobuf: lịch sử bảo vệ SCAN
 
@@ -404,6 +411,7 @@ Thử cả retry cùng block và retry chia lô khác, ở hai tầng: agent chi
 | Ca | Kỳ vọng |
 | --- | --- |
 | Golden fixture `KT-05, TELEMETRY, first_seq=42, count=3` có ba lần đăng nhập thất bại | Ba ID đúng fixture ở mục 2, class 3002, activity 1, status 2 và đúng ba mốc giờ khi query. |
+| Fixture 2B của ticket 17 từ mục 3 | Chi tiết khớp OCSF v1.4.0, thử 4698 có và thiếu Subject, lọc từng `class_uid`; ALERT 2004 hết hạn sau 90 ngày. |
 | Một sự kiện thiếu operation trong lô | Bản ghi lỗi có tọa độ nguồn và lý do. ID của hai bản ghi hợp lệ giữ nguyên vị trí. |
 | Retry toàn lô sau khi khởi động lại và sau mốc nửa đêm UTC | Nhóm và ngày `received_at` giữ nguyên. Kết quả logic có ba bản ghi dù có bản sao vật lý. |
 | Agent chia lô lại: lô 42–44 đã lên bus nhưng chưa commit mốc, lần sau gửi 42–50 | Bản ghi 42–44 giữ đúng ba ID của fixture, cùng nhóm và `received_at` của lần giữ chỗ đầu. Kết quả logic có chín bản ghi. |
@@ -437,5 +445,5 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 | 7 | **Mã 06.4 đã được dẫn với nội dung khác.** 04.2 coi 06.4 là schema telemetry phía agent: agent "chuẩn hoá theo schema 06.4"; cách bật audit policy của Windows và giới hạn kích thước khi tính hash "chốt ở 06.4" (04.2 mục 8.1, 11). Tài liệu này là schema kho phía backend. Hỏi Techlead nên đặt mã gì, hoặc tách phần dùng chung với agent. | [04.2, mục 8.1 và 11](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead | Trước khi review bản nháp |
 | 8 | **Trường kiểu đăng nhập.** OCSF có sẵn `logon_type` và `logon_type_id` trong class Authentication. Kiểm ở v1.4.0 rồi dùng trường chuẩn thay cho `edr.logon_type`. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) ưu tiên trường chuẩn (Q43). Đã đối chiếu Authentication v1.4.0 và từ điển cho kiểu 3 ở mục 3. | [OCSF v1.4.0, Authentication](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/iam/authentication.json) | Dev backend | Trước khi chốt fixture KT-05 |
 | 9 | **Cấu hình topic.** Mục 1 mới ghi key của từng topic. Thêm bảng: số partition, thời hạn lưu theo thời gian và dung lượng, ACL theo service, tên DLQ. Dung lượng phải giữ đủ backlog khi ClickHouse dừng, theo số đo R6, R7 ([LLD 9.1, mục 4](09-01-xu-ly-su-kien.md)). **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q23–Q24, Q44–Q45) quyền và thời hạn lab ở mục 1. **Đã đưa vào bản nháp, chưa chốt** tên DLQ, Kafka key DLQ (mục 3) và quyền đọc của công cụ đối soát khôi phục. Còn đo dung lượng, số partition và duyệt cơ chế xác thực. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 06):** lab chạy `events.raw.dlq` giữ 7 ngày, nhận bản ghi tới 2 MiB, key và header theo mục 3; tên và key vẫn chờ chốt. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 07):** đích phát lại `agent.events.raw` của `events.raw.dlq` và hai header `edr-replay-of`, `edr-replay-request-id` (mục 1 và 3); công cụ chưa có danh tính riêng trên bus (ticket 12). **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 08):** `events.norm.dlq` của Event sink cùng thời hạn, giới hạn và định dạng (mục 1, 3). **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 18):** `agent.scan` giữ 72 giờ, `agent.scan.dlq` giữ 7 ngày và cùng định dạng DLQ ở mục 3; mỗi topic có một partition trong lab. | [04.3, mục 12.1](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước khi viết mã 2.1 |
-| 10 | **Ánh xạ ngoài Authentication.** **Đã đưa vào bản nháp, chưa chốt** các ánh xạ 2B ở mục 3, gồm tài khoản chạy tác vụ 4698. Kiểm từng fixture theo schema v1.4.0 trước khi bật. **Đã đưa vào bản nháp, chưa chốt (20/12/2026, ticket 18):** ba ánh xạ SCAN theo hợp đồng lab và fixture tổng hợp ở mục 3, 6. | Mục 3 và 6 | Techlead, dev backend | Trước việc 2.4 |
+| 10 | **Ánh xạ ngoài Authentication.** **Đã đưa vào bản nháp, chưa chốt** các ánh xạ 2B ở mục 3, gồm tài khoản chạy tác vụ 4698. **Đã kiểm trong lab (ticket 17, 20/12/2026):** tiến trình (tạo/kết thúc), DLL, mạng, tệp, 7045, 4698 (có/thiếu Subject) và ALERT 2004 theo fixture mục 3. **Đã kiểm trong lab (ticket 18, 20/12/2026):** ba ánh xạ SCAN theo fixture tổng hợp ở mục 3, 6. Còn dữ liệu Agent sản phẩm. | Mục 3 và 6 | Techlead, dev backend | Trước việc 2.4 |
 | 11 | **Các đường đọc ngoài Event Search.** Hợp đồng đọc ở mục 5 mới áp cho đường đọc đồng bộ của Event Search. Detection engine, tác vụ xuất dữ liệu và kết quả truy vấn lưu tạm 24 giờ ở Phase 3 cũng phải loại phạm vi chặn và dòng hết hạn, chọn lần ghi đầu trên mọi nhóm trước khi lọc nhóm. Kết quả đã lưu tạm phải bị loại khi phạm vi chặn mở rộng. | Mục 5 · [04.3, mục 9.9–9.10](../03-kien-truc-backend-ban-01-04.html) | Dev backend | Trước việc 3.1 và 3.3 |
