@@ -475,10 +475,19 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     expect((await execute("docker", ["inspect", "--format", "{{.State.Running}}", `${project}-proxy-session`])).stdout.trim()).toBe("true");
     const fresh = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
     try {
-      expect((await fresh.request.post("/api/v1/auth/login", { headers: { Origin: origin }, data: account })).status()).toBe(200);
+      const login = await fresh.request.post("/api/v1/auth/login", { headers: { Origin: origin }, data: account });
+      expect(login.status()).toBe(200);
       const detail = await fresh.request.get(`${machinesPath}/${machineID}`);
       expect(detail.status()).toBe(200);
       expect((await detail.json()).connection).toBe("online");
+      // Trả cấu hình bảo mật về như trước bước này (ticket 14 Phase 2): các ca
+      // Phase 2 chạy sau trên cùng project cần hạn idle bình thường. Ghi ngay
+      // sau khi đăng nhập, trước khi phiên 2 giây hết hạn.
+      const restored = await fresh.request.put("/api/v1/security-policy", {
+        headers: { Origin: origin, "X-CSRF-Token": (await login.json()).csrf_token },
+        data: { ...policy, version: (await updated.json()).version },
+      });
+      expect(restored.status()).toBe(200);
     } finally {
       await fresh.close();
     }
