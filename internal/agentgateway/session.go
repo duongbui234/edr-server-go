@@ -99,6 +99,12 @@ var errGatewayStopping = errors.New("cổng agent đang dừng")
 // (endSession).
 var errCertRevoked = errors.New("chứng chỉ của phiên đã bị thu hồi")
 
+// errFrameTooLarge: Agent gửi frame dài hơn uplinkcontract.MaxFrameBytes
+// nhưng trong trần đọc của gRPC (maxFrameReadBytes). Phiên gửi
+// SessionClosed PROTOCOL_ERROR rồi kết thúc (endSession; 06.1 bảng "Lỗi và
+// hành vi reconnect").
+var errFrameTooLarge = errors.New("frame vượt trần nhận của cổng agent")
+
 // inbound là một kết quả Recv của stream: frame hoặc lỗi (io.EOF khi agent
 // đóng chiều gửi).
 type inbound struct {
@@ -140,6 +146,19 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	go func() {
 		for {
 			f, err := stream.Recv()
+			switch {
+			case err == nil && proto.Size(f) > uplinkcontract.MaxFrameBytes:
+				// Frame đã đọc (trong trần đọc gRPC) nhưng vượt trần hợp đồng:
+				// lỗi phần mềm của Agent, đóng phiên PROTOCOL_ERROR. Bỏ frame
+				// để không giữ tới 1 MiB trong lúc chờ đóng.
+				log.WarnContext(ctx, "frame vượt trần", "bytes", proto.Size(f), "max_bytes", uplinkcontract.MaxFrameBytes)
+				f, err = nil, errFrameTooLarge
+			case status.Code(err) == codes.ResourceExhausted:
+				// Frame vượt cả trần đọc: gRPC đã từ chối trước khi cấp phát
+				// và tự ghi status RESOURCE_EXHAUSTED, stream đã kết thúc nên
+				// không gửi được SessionClosed. Chỉ ghi log cho người vận hành.
+				log.WarnContext(ctx, "frame vượt trần đọc của gRPC", "max_bytes", maxFrameReadBytes, "err", err)
+			}
 			select {
 			case frames <- inbound{frame: f, err: err, observedAt: time.Now().UnixMilli()}:
 			case <-ctx.Done():
@@ -913,6 +932,11 @@ func endSession(stream uplinkv1.AgentSession_ConnectServer, err error) error {
 		// Không kèm retry_after: agent không nối lại, xử lý như lệnh huỷ
 		// đăng ký (04.3 mục 9.7 bước 4).
 		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_CERT_REVOKED, 0)
+	}
+	if errors.Is(err, errFrameTooLarge) {
+		// Lỗi phần mềm của Agent như frame đầu không phải Hello: không kèm
+		// retry_after, Agent báo lỗi thay vì nối lại gửi cùng frame.
+		return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
 	}
 	return err
 }

@@ -44,6 +44,18 @@ const MaxBatchRecords = 256
 // Gateway từ chối lô dài hơn bằng INVALID_BATCH trước khi giải mã.
 const MaxBatchPayloadBytes = 256 << 10
 
+// MaxFrameBytes là độ dài tối đa của một frame Agent gửi trên phiên
+// (AgentFrame của Connect): 512 KiB, gấp đôi trần payload của lô. Frame dài
+// hơn làm Gateway đóng phiên bằng SessionClosed PROTOCOL_ERROR (06.1 bảng
+// "Lỗi và hành vi reconnect"). Khoảng giữa trần payload và trần frame để lô
+// vượt trần payload vẫn tới bước kiểm lô và nhận INVALID_BATCH, phiên vẫn
+// mở. Gateway chỉ gửi được SessionClosed cho frame nó đã đọc, nên trần đọc
+// của gRPC ở Gateway lớn hơn số này; frame vượt cả trần đọc bị gRPC từ chối
+// trước khi cấp phát bằng status RESOURCE_EXHAUSTED (agentgateway
+// maxFrameReadBytes). Số là đề xuất của người viết, chưa chốt (06.1 không
+// ghi trần frame), đo lại cùng trần lô theo R6/R9.
+const MaxFrameBytes = 2 * MaxBatchPayloadBytes
+
 // ReceiveStreams là các luồng có mốc nhận, theo thứ tự enum Stream (06.1).
 // Agent Management giữ một mốc cho mỗi luồng và trả đủ danh sách này trong
 // OpenSession; Gateway kiểm đủ số mốc trước khi gửi HelloResult.

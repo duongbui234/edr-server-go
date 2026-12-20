@@ -28,8 +28,17 @@ import (
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
+
+// maxFrameReadBytes là trần đọc một message gRPC của cổng agent: 1 MiB, gấp
+// đôi trần hợp đồng uplinkcontract.MaxFrameBytes. Gateway chỉ gửi được
+// SessionClosed PROTOCOL_ERROR cho frame đã đọc xong, vì grpc-go tự ghi
+// status và kết thúc stream khi RecvMsg lỗi; khoảng giữa hai trần để frame
+// quá trần hợp đồng nhận đúng lý do đóng (errFrameTooLarge). Frame dài hơn
+// số này nhận status RESOURCE_EXHAUSTED. Đề xuất của người viết, chưa chốt.
+const maxFrameReadBytes = 2 * uplinkcontract.MaxFrameBytes
 
 // Giới hạn khuôn dạng Gateway kiểm trước khi chuyển Enroll (06.11, "Trình tự
 // Enroll" bước 3). Gateway không kiểm token có tồn tại không: việc đó của
@@ -182,6 +191,11 @@ func NewServer(opts Options) *http.Server {
 		// Mọi RPC đi qua kiểm chứng chỉ trước khi tới handler.
 		grpc.ChainUnaryInterceptor(requireCertUnary),
 		grpc.ChainStreamInterceptor(requireCertStream),
+		// Trần đọc một message (frame của phiên, lời gọi Enroll): gRPC đọc
+		// độ dài trước và từ chối message dài hơn mà không cấp phát (06.1
+		// "Gateway giới hạn kích thước frame trước khi cấp phát"). Không đặt
+		// thì mặc định 4 MiB.
+		grpc.MaxRecvMsgSize(maxFrameReadBytes),
 	)
 	enrollv1.RegisterAgentEnrollmentServer(grpcSrv, &enrollProxy{
 		am:          amv1.NewAgentManagementServiceClient(opts.AgentManagement),
