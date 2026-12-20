@@ -14,6 +14,7 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 )
 
@@ -35,7 +36,12 @@ func TestEventTypesThroughUplink(t *testing.T) {
 	session := openSession(t, l, id, state)
 	const eventTime = 1764576001000 // Giờ tổng hợp; bộ lọc danh sách dùng giờ nhận mới.
 	telemetryBatch := &uplink.TelemetryBatchV1{}
-	alertBatch := &uplink.AlertBatchV1{}
+	// Phần tử đầu có đúng cấu trúc protobuf nhưng sai miền severity.
+	invalidAlert := &uplink.AlertItemV1{
+		EventTimeUnixMs: eventTime,
+		Finding:         &uplink.EndpointAlertV1{Uid: "Lab-invalid", DetectionType: "LabDetection", SeverityId: 100, Pid: 81},
+	}
+	alertBatch := &uplink.AlertBatchV1{Events: []*uplink.AlertItemV1{invalidAlert}}
 	for _, fixture := range fixtures {
 		if fixture.Alert {
 			item := &uplink.AlertItemV1{}
@@ -72,15 +78,28 @@ func TestEventTypesThroughUplink(t *testing.T) {
 	require.NoError(t, err)
 	rejected = sendAlert(alertPayload, uint32(len(alertBatch.Events)), 2)
 	require.Equal(t, uplink.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION, rejected.GetReject().GetCode())
+	dlqFrom := dlqTopicEnd(t)
 	ack = sendAlert(alertPayload, uint32(len(alertBatch.Events)), 1)
 	require.Equal(t, alert, ack.GetAck().GetReceived().GetStream(), "Gateway trả %v", ack)
 	require.EqualValues(t, len(alertBatch.Events), ack.GetAck().GetReceived().GetAckedSeq())
 
+	rawEnd := rawTopicEndNow(t) // Ack xác nhận cả hai lô đã lên broker.
 	requireEventNormalize(t)
+	waitNormalizeProcessed(t, rawEnd)
 	shared := requireEventSink(t)
 	shared.store.waitPhysicalRows(t, id.AgentID, len(fixtures), 45*time.Second)
 	rows := shared.store.storedRows(t, id.AgentID)
 	require.Len(t, rows, len(fixtures))
+	// DLQ giữ số và byte của phần tử lỗi, còn cảnh báo sau nó giữ record_seq 2.
+	dead := deadLetters(t, id.AgentID, dlqFrom)
+	require.Len(t, dead, 1)
+	headers := recordHeaders(t, dead[0])
+	require.Equal(t, "INVALID_EVENT_FIELD", headers[normcontract.HeaderErrorCode])
+	require.Equal(t, "0", headers[normcontract.HeaderItemIndex])
+	require.Equal(t, "1", headers[normcontract.HeaderRecordSeq])
+	expected, err := proto.Marshal(invalidAlert)
+	require.NoError(t, err)
+	require.Equal(t, expected, elementAt(t, dead[0].Value, 0))
 	now := time.Now().UTC() // Cùng ngày với TTL vật lý của ClickHouse.
 	search, err := eventsearch.NewServer(shared.store.httpURL, shared.store.searchPassword, func() time.Time { return now }, 5*time.Second, nil, nil)
 	require.NoError(t, err)
@@ -97,6 +116,7 @@ func TestEventTypesThroughUplink(t *testing.T) {
 			retention, stream := 7*24*time.Hour, "TELEMETRY"
 			if fixture.Alert {
 				retention, stream = 90*24*time.Hour, "ALERT"
+				require.EqualValues(t, 2, row.RecordSeq)
 			}
 			require.Equal(t, stream, row.Stream)
 			require.Equal(t, formatStoreTime(received.Add(retention)), row.ExpiresAt)
@@ -123,14 +143,8 @@ func TestEventTypesThroughUplink(t *testing.T) {
 			for _, key := range []string{"event_id", "agent_id", "group_id", "stream", "queue_epoch", "record_seq", "received_at"} {
 				delete(provenance, key)
 			}
-			if len(provenance) == 0 {
-				delete(actual, "edr")
+			if _, ok := want["edr"]; !ok {
 				want["edr"] = map[string]any{} // Phép chiếu giữ đối tượng rỗng khi không có trường công khai.
-			} else {
-				require.Equal(t, want["edr"], provenance)
-			}
-			if _, ok := actual["edr"]; !ok {
-				actual["edr"] = map[string]any{}
 			}
 			require.Equal(t, want, actual)
 
