@@ -18,6 +18,8 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) bổ sung Event Search, OpenAPI, RPC nội bộ, migration kiểm toán và kiểm thử đọc theo nhóm. Sửa theo: mục 3, mục 4 và việc mở 9. Chưa sửa theo: Tình trạng thu thập (ticket 11), TLS ClickHouse (ticket 12), công cụ phục hồi (ticket 13) và danh tính Phase 3.
 
+**Thay đổi 20/12/2026** Ticket 17 mở phép chiếu OCSF cho các loại TELEMETRY và ALERT v1. Sửa theo: mục 3, kể cả trường SCAN của ticket 18 sau khi gộp. Chưa sửa theo: trang Sự kiện của Console (ticket 10) chưa dùng danh sách loại mới.
+
 **Thay đổi 20/12/2026** Ticket 11 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai Tình trạng thu thập. Sửa theo: mục 3, RPC `ReadCollection`, phạm vi của số tổng và trạng thái số đo thiếu. Chưa sửa theo: số hàng đợi từ Agent ở mốc 2B (ticket 16).
 
 ## 1. Từ Web Console đến nơi kiểm quyền
@@ -157,7 +159,7 @@ Trên chi tiết Máy, `machines.read` kiểm quyền với bản cài. Đọc l
 
 Bộ lọc triển khai gồm `agent_id`, `class_uid`, `time_basis` (`event` hoặc `received`), `from`, `to`, `limit` và `cursor`. Khoảng giờ đóng ở đầu và mở ở cuối. Cursor giữ cận mặc định của trang đầu và khoá sắp xếp giảm dần gồm giờ đã chọn, `event_id`. Mỗi trang kiểm lại phiên, nhóm và phạm vi chặn. Hạn 30 ngày hoặc 200 dòng trả 400 với mã giới hạn tương ứng. Lượt thứ ba của cùng người hay lượt thứ chín của lab một instance trả 429. Quá 30 giây trả 503 với mã `EVENT_QUERY_TIMEOUT`.
 
-Chi tiết chiếu các trường Authentication đã ánh xạ trong 06.4 mục 3, gồm người dùng, nguồn, Máy, hoạt động và kết quả. `edr` chỉ giữ trường được phép hiển thị. Khóa nguồn dùng để đối soát khôi phục và nội dung DLQ nằm trong luồng nội bộ.
+Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho phép trong 06.4 mục 3. Tên Máy trả ở trường `hostname` của mục chi tiết. `edr` chỉ chiếu `windows_event_id`, `run_as`, `signer_subject`, `item_id`, `tamper_type` và `tamper_process_id` khi có; danh sách con như hash và bằng chứng cũng lọc theo từng trường. Khóa nguồn dùng để đối soát khôi phục và nội dung DLQ nằm trong luồng nội bộ.
 
 ### Protobuf: API Gateway ↔ Event Search
 

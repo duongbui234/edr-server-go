@@ -122,8 +122,12 @@ device = object(event.device) ?? {}
 hostname = ""
 hostname_ok = true
 if !is_null(event.device) {
-  hostname, hostname_error = string(device.hostname)
-  hostname_ok = is_object(event.device) && hostname_error == null
+  # System Activity có thể chỉ ghi UID bản cài khi tên Máy chưa biết.
+  hostname_ok = is_object(event.device)
+  if exists(device.hostname) {
+    hostname, hostname_error = string(device.hostname)
+    hostname_ok = hostname_ok && hostname_error == null
+  }
 }
 user = object(event.user) ?? {}
 user_name = null

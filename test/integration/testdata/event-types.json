@@ -1,0 +1,48 @@
+[
+  {
+    "name": "Khởi chạy tiến trình",
+    "input": {"process":{"operation":"OPERATION_LAUNCH","pid":81,"parentPid":42,"createdTimeUnixMs":"1764576001000","cmdLine":"a.exe --lab","account":"LabUser","sid":"S-1-0-0","integrityId":3,"image":{"path":"C:\\Lab\\a.exe","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","signerSubject":"CN=Lab Signer"}}},
+    "ocsf": {"category_uid":1,"class_uid":1007,"type_uid":100701,"activity_id":1,"status_id":0,"severity_id":1,"actor":{"process":{"pid":42}},"process":{"name":"a.exe","pid":81,"parent_process":{"pid":42},"created_time":1764576001000,"cmd_line":"a.exe --lab","user":{"name":"LabUser","uid":"S-1-0-0"},"integrity_id":3,"file":{"name":"a.exe","type_id":1,"path":"C:\\Lab\\a.exe","hashes":[{"algorithm_id":3,"value":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"signature":{"algorithm_id":4}}},"edr":{"signer_subject":"CN=Lab Signer"}}
+  },
+  {
+    "name": "Kết thúc tiến trình",
+    "input": {"process":{"operation":"OPERATION_TERMINATE","pid":81}},
+    "ocsf": {"category_uid":1,"class_uid":1007,"type_uid":100702,"activity_id":2,"status_id":0,"severity_id":1,"actor":{"app_name":"Unknown"},"process":{"pid":81,"terminated_time":1764576001000}}
+  },
+  {
+    "name": "Nạp DLL",
+    "input": {"moduleLoad":{"pid":81,"file":{"path":"C:\\Lab\\a.dll","sha1":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","md5":"cccccccccccccccccccccccccccccccc","signerSubject":"CN=Lab Signer"}}},
+    "ocsf": {"category_uid":1,"class_uid":1005,"type_uid":100501,"activity_id":1,"status_id":0,"severity_id":1,"actor":{"process":{"pid":81}},"module":{"load_type_id":0,"file":{"name":"a.dll","type_id":1,"path":"C:\\Lab\\a.dll","hashes":[{"algorithm_id":2,"value":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},{"algorithm_id":1,"value":"cccccccccccccccccccccccccccccccc"}],"signature":{"algorithm_id":4}}},"edr":{"signer_subject":"CN=Lab Signer"}}
+  },
+  {
+    "name": "Mở kết nối",
+    "input": {"networkOpen":{"pid":81,"source":{"ip":"192.0.2.9","port":0},"destination":{"ip":"192.0.2.8","port":443},"protocolNum":6,"directionId":2}},
+    "ocsf": {"category_uid":4,"class_uid":4001,"type_uid":400101,"activity_id":1,"status_id":0,"severity_id":1,"actor":{"process":{"pid":81}},"src_endpoint":{"ip":"192.0.2.9","port":0},"dst_endpoint":{"ip":"192.0.2.8","port":443},"connection_info":{"direction_id":2,"protocol_num":6},"metadata":{"profiles":["host"]}}
+  },
+  {
+    "name": "Tạo tệp",
+    "input": {"fileCreate":{"pid":81,"file":{"path":"C:\\Lab\\a.txt","size":"0","owner":"LabUser"}}},
+    "ocsf": {"category_uid":1,"class_uid":1001,"type_uid":100101,"activity_id":1,"status_id":0,"severity_id":1,"actor":{"process":{"pid":81}},"file":{"name":"a.txt","path":"C:\\Lab\\a.txt","size":0,"owner":{"name":"LabUser"},"type_id":1}}
+  },
+  {
+    "name": "Windows 7045",
+    "input": {"windowsServiceCreate":{"name":"LabSvc","cmdLine":"C:\\Lab\\a.exe --service","serviceAccount":"SYSTEM"}},
+    "ocsf": {"category_uid":1,"class_uid":201004,"type_uid":20100401,"activity_id":1,"status_id":0,"severity_id":1,"actor":{"app_name":"Unknown"},"win_service":{"name":"LabSvc","cmd_line":"C:\\Lab\\a.exe --service","service_start_name":"SYSTEM"},"metadata":{"extensions":[{"name":"win","uid":"2","version":"1.4.0"}]},"edr":{"windows_event_id":7045}}
+  },
+  {
+    "name": "Windows 4698 có Subject",
+    "input": {"scheduledTaskCreate":{"name":"LabJob","executablePath":"C:\\Lab\\a.exe","cmdLine":"C:\\Lab\\a.exe --job","subjectAccount":"An","subjectSid":"S-1-0-0","runAs":"SYSTEM"}},
+    "ocsf": {"category_uid":1,"class_uid":1006,"type_uid":100601,"activity_id":1,"status_id":0,"severity_id":1,"actor":{"user":{"name":"An","uid":"S-1-0-0"}},"job":{"name":"LabJob","file":{"name":"a.exe","path":"C:\\Lab\\a.exe","type_id":1},"cmd_line":"C:\\Lab\\a.exe --job","user":{"name":"An","uid":"S-1-0-0"}},"edr":{"windows_event_id":4698,"run_as":"SYSTEM"}}
+  },
+  {
+    "name": "Windows 4698 thiếu Subject",
+    "input": {"scheduledTaskCreate":{"name":"LabJob","executablePath":"C:\\Lab\\a.exe","runAs":"SYSTEM"}},
+    "ocsf": {"category_uid":1,"class_uid":1006,"type_uid":100601,"activity_id":1,"status_id":0,"severity_id":1,"job":{"name":"LabJob","file":{"name":"a.exe","path":"C:\\Lab\\a.exe","type_id":1},"cmd_line":"C:\\Lab\\a.exe"},"edr":{"windows_event_id":4698,"run_as":"SYSTEM"}}
+  },
+  {
+    "name": "Cảnh báo tại Máy",
+    "alert": true,
+    "input": {"finding":{"uid":"A1","detectionType":"LabDetection","severityId":4,"file":{"path":"C:\\Lab\\sample.txt"},"pid":81,"action":"ACTION_QUARANTINED"}},
+    "ocsf": {"category_uid":2,"class_uid":2004,"type_uid":200401,"activity_id":1,"status_id":0,"severity_id":4,"is_alert":true,"action_id":2,"disposition_id":3,"finding_info":{"uid":"A1","types":["LabDetection"]},"evidences":[{"file":{"name":"sample.txt","path":"C:\\Lab\\sample.txt","type_id":1},"process":{"pid":81}}],"metadata":{"profiles":["security_control"]}}
+  }
+]
