@@ -59,9 +59,9 @@ func TestCollectionKeepsGlobalMetricsOutOfScopedResponse(t *testing.T) {
 		require.Equal(t, http.StatusOK, out.Code, out.Body.String())
 		if all {
 			require.Contains(t, out.Body.String(), `"pending":"27"`)
-			continue
+		} else {
+			require.JSONEq(t, `{"agent":{"status":"no_data","errors":[],"delivery_failures":[]},"receive_gaps":[{"kind":2,"gaps":"1","known_records":"0","unknown_gaps":"1"}]}`, out.Body.String())
 		}
-		require.JSONEq(t, `{"agent":{"status":"no_data","errors":[],"delivery_failures":[]},"receive_gaps":[{"kind":2,"gaps":"1","known_records":"0","unknown_gaps":"1"}]}`, out.Body.String())
 		for _, r := range []*http.Request{
 			httptest.NewRequest(http.MethodGet, "/api/v1/collection/status?query=up", nil),
 			httptest.NewRequest(http.MethodGet, "/api/v1/collection/status", strings.NewReader(`{"query":"up"}`)),

@@ -346,8 +346,8 @@ func oldestWaiting(matrix model.Matrix, labels model.Metric, commit float64, at 
 	return 0, false
 }
 
-// collectionRate đo tốc độ bằng mẫu Vector trong cửa sổ 90 giây. Vector tạo
-// bộ đếm theo nhu cầu: scrape còn sống mà chưa xuất bộ đếm nghĩa là 0.
+// collectionRate đo tốc độ bằng mẫu Vector trong cửa sổ 90 giây. Trả nil
+// khi chưa có hai mẫu để đo tốc độ, kể cả khi exporter vừa khởi động.
 func collectionRate(matrix model.Matrix, at time.Time, component string) *float64 {
 	for _, series := range matrix {
 		if series.Metric[model.MetricNameLabel] != "vector_component_sent_events_total" || series.Metric["job"] != normalizeJob ||
@@ -362,7 +362,7 @@ func collectionRate(matrix model.Matrix, at time.Time, component string) *float6
 			return new(float64(last.Value-first.Value) / last.Timestamp.Sub(first.Timestamp).Seconds())
 		}
 	}
-	return new(float64(0))
+	return nil
 }
 
 // isDestinationError chọn lỗi thử INSERT từ client HTTP của Event sink.
