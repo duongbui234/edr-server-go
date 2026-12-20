@@ -22,7 +22,8 @@ import (
 )
 
 // uplinkCall là phần chung đã kiểm khuôn dạng của ReserveUplink và
-// CommitUplink (06.1 "Trình tự ghi lô" bước 2 và 4).
+// CommitUplink (06.1 "Trình tự ghi lô" bước 2 và 4), và phần định danh của
+// DeclareGap (khoảng số và fingerprint để trống, lockUplink không dùng).
 type uplinkCall struct {
 	gatewayID    string        // Tiến trình Gateway gọi; phải là chủ của phiên.
 	agentID      uuid.UUID     // Agent từ chứng chỉ mTLS mà Gateway đã xác thực.
@@ -226,30 +227,54 @@ func (s *service) CommitUplink(ctx context.Context, req *am.CommitUplinkRequest)
 // không đủ 16 byte, luồng không có mốc, khoảng số sai hay tràn, hoặc một
 // fingerprint không đủ 32 byte.
 func parseUplinkCall(gatewayID string, ref *am.SessionRef, epoch []byte, stream uplink.Stream, first int64, fingerprints [][]byte) (uplinkCall, error) {
+	call, err := parseUplinkSession(gatewayID, ref, epoch, stream)
+	if err != nil {
+		return uplinkCall{}, err
+	}
+	// count − 1 ≤ MaxInt64 − first_seq (06.1 "Khi hết số"), kiểm trước khi cộng.
+	if first < 1 || len(fingerprints) == 0 || int64(len(fingerprints)-1) > math.MaxInt64-first {
+		return uplinkCall{}, invalidUplinkRequest()
+	}
+	for _, fp := range fingerprints {
+		if len(fp) != uplinkcontract.FingerprintBytes {
+			return uplinkCall{}, invalidUplinkRequest()
+		}
+	}
+	call.first, call.last, call.fingerprints = first, first+int64(len(fingerprints)-1), fingerprints
+	return call, nil
+}
+
+// parseUplinkSession kiểm phần định danh chung của ReserveUplink,
+// CommitUplink và DeclareGap trước khi mở giao dịch: Gateway gọi, cặp Agent
+// và phiên, epoch, luồng.
+//
+// Tham số: các trường cùng tên của request (xem 06.11, ReserveUplinkRequest).
+//
+// Trả lời gọi chưa có khoảng số (first, last, fingerprints để trống, phía
+// gọi điền); INVALID_ARGUMENT INVALID_REQUEST khi ID sai, epoch không đủ 16
+// byte hoặc luồng không có mốc.
+func parseUplinkSession(gatewayID string, ref *am.SessionRef, epoch []byte, stream uplink.Stream) (uplinkCall, error) {
 	agentID, agentErr := uuid.Parse(ref.GetAgentId())
 	sessionID, sessionErr := uuid.Parse(ref.GetSessionId())
-	invalid := rpcerr.New(codes.InvalidArgument, agentmanagementcontract.Domain, "INVALID_REQUEST", "yêu cầu giữ chỗ sai khuôn dạng")
 	if agentErr != nil || sessionErr != nil || agentID == uuid.Nil || sessionID == uuid.Nil ||
 		!agentpresencecontract.ValidGatewayInstanceID(gatewayID) || len(epoch) != uplinkcontract.QueueEpochBytes {
-		return uplinkCall{}, invalid
+		return uplinkCall{}, invalidUplinkRequest()
 	}
 	known := false
 	for _, s := range uplinkcontract.ReceiveStreams {
 		known = known || s == stream
 	}
-	// count − 1 ≤ MaxInt64 − first_seq (06.1 "Khi hết số"), kiểm trước khi cộng.
-	if !known || first < 1 || len(fingerprints) == 0 || int64(len(fingerprints)-1) > math.MaxInt64-first {
-		return uplinkCall{}, invalid
+	if !known {
+		return uplinkCall{}, invalidUplinkRequest()
 	}
-	for _, fp := range fingerprints {
-		if len(fp) != uplinkcontract.FingerprintBytes {
-			return uplinkCall{}, invalid
-		}
-	}
-	return uplinkCall{
-		gatewayID: gatewayID, agentID: agentID, sessionID: sessionID, epoch: epoch, stream: stream,
-		first: first, last: first + int64(len(fingerprints)-1), fingerprints: fingerprints,
-	}, nil
+	return uplinkCall{gatewayID: gatewayID, agentID: agentID, sessionID: sessionID, epoch: epoch, stream: stream}, nil
+}
+
+// invalidUplinkRequest trả INVALID_ARGUMENT INVALID_REQUEST: Gateway gửi yêu
+// cầu trái hợp đồng (Gateway đã kiểm khuôn dạng lô hay GapNotice trước khi
+// gọi), không phải lỗi của Agent.
+func invalidUplinkRequest() error {
+	return rpcerr.New(codes.InvalidArgument, agentmanagementcontract.Domain, "INVALID_REQUEST", "yêu cầu giữ chỗ sai khuôn dạng")
 }
 
 // fingerprint trả fingerprint của số seq trong khoảng của lời gọi.

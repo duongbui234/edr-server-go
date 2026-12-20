@@ -30,6 +30,9 @@ const (
 // Loại khoảng mất, cột agent_receive_gap.kind (06.1). Cùng giá trị với enum
 // ReceiveGapKind mà chi tiết Máy trả.
 const (
+	// gapAgentDropped: Agent khai báo đã bỏ bằng GapNotice (DeclareGap); chỉ
+	// loại này có lý do và số bản ghi của Agent.
+	gapAgentDropped = 1
 	// gapQueueRecreated: Agent đổi queue_epoch; hàng đợi cũ dừng ở số chưa biết.
 	gapQueueRecreated = 2
 	// gapServerBehind: mốc server thấp hơn mốc Agent báo; phần giữa cần đối soát.
