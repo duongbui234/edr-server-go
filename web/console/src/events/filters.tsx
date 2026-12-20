@@ -1,0 +1,135 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useDeferredValue, useState, type SubmitEvent } from "react";
+import { z } from "zod";
+import { apiErrorMessage } from "../api";
+import { useAuth } from "../auth/auth-provider";
+import { FormAlert, FormField } from "../components/auth-form";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { lifecycleLabels, machineDetailSchema, machineListSchema } from "../machines/contracts";
+import { eventClasses, eventFilterParams, filterLocalTime } from "./contracts";
+
+const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground";
+
+// params là bộ lọc đã áp dụng trong URL. Người dùng tìm Máy qua API Máy rồi
+// chọn một Agent trong lịch sử. onApply nhận bộ lọc đã đổi sang giờ UTC.
+export function EventFilters({ params, onApply }: { params: URLSearchParams; onApply: (next: URLSearchParams) => void }) {
+  const { request } = useAuth();
+  const [machineID, setMachineID] = useState(params.get("machine_id") ?? "");
+  const [agentID, setAgentID] = useState(params.get("agent_id") ?? "");
+  const [classUID, setClassUID] = useState(params.get("class_uid") ?? "");
+  const [basis, setBasis] = useState(params.get("time_basis") ?? "event");
+  const [from, setFrom] = useState(filterLocalTime(params.get("from")));
+  const [to, setTo] = useState(filterLocalTime(params.get("to")));
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState("");
+  const q = useDeferredValue(search.trim());
+
+  const machines = useInfiniteQuery({
+    queryKey: ["event-filter-machines", q],
+    enabled: q !== "",
+    initialPageParam: null as string | null,
+    queryFn: async ({ signal, pageParam }) => {
+      const query = new URLSearchParams({ q });
+      if (pageParam) query.set("cursor", pageParam);
+      return machineListSchema.parse(await request<unknown>(`/machines?${query}`, { signal }));
+    },
+    getNextPageParam: (page) => page.next_cursor,
+  });
+  const machine = useQuery({
+    queryKey: ["event-filter-machine", machineID],
+    enabled: z.uuid().safeParse(machineID).success,
+    queryFn: async ({ signal }) => machineDetailSchema.parse(await request<unknown>(`/machines/${machineID}`, { signal })),
+  });
+  const options = machines.isError ? [] : machines.data?.pages.flatMap((page) => page.items) ?? [];
+  const history = machine.isError ? [] : machine.data?.installations ?? [];
+  // Khi chọn Máy từ danh sách, mặc định bản cài hiện hành. Liên kết từ lịch sử
+  // đã mang agent_id: giữ nguyên kể cả khi bản cài đó đã được thay thế.
+  const selected = agentID || machine.data?.agent_id || history[0]?.agent_id || "";
+
+  // Chỉ gửi hoạt động khi người dùng áp dụng bộ lọc. Các GET tìm Máy và
+  // tra cứu vẫn thụ động. Nếu phiên hết hạn, AuthProvider chuyển về đăng nhập.
+  function apply(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    if (machineID && !selected) {
+      setError("Hãy chọn bản cài của Máy.");
+      return;
+    }
+    let next: URLSearchParams;
+    try {
+      next = eventFilterParams({ agentID: selected, classUID, basis, from, to });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Bộ lọc tra cứu không hợp lệ.");
+      return;
+    }
+    if (machineID) next.set("machine_id", machineID);
+    if (event.isTrusted) {
+      void request<void>("/auth/session/activity", { method: "POST" }).catch(() => {});
+    }
+    onApply(next);
+  }
+
+  return <form className="space-y-3 rounded-lg border border-border bg-card p-4" onSubmit={apply}>
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      <FormField id="event-find-machine" label="Tìm Máy">
+        <Input id="event-find-machine" type="search" placeholder="Tên hoặc ID Máy" value={search} onChange={(event) => setSearch(event.target.value)} />
+      </FormField>
+      <FormField id="event-machine" label="Máy">
+        <select id="event-machine" className={selectClass} value={machineID} onChange={(event) => {
+          setMachineID(event.target.value);
+          setAgentID("");
+        }}>
+          <option value="">Tất cả Máy</option>
+          {machineID && !options.some((option) => option.machine_id === machineID) && <option value={machineID}>
+            {machine.isError ? machineID : machine.data?.hostname || machineID}
+          </option>}
+          {options.map((option) => <option key={option.machine_id} value={option.machine_id}>{option.hostname} · {option.machine_id}</option>)}
+        </select>
+      </FormField>
+      <div className="sm:col-span-2">
+        <FormField id="event-installation" label="Bản cài">
+          <select id="event-installation" className={selectClass} value={selected} onChange={(event) => setAgentID(event.target.value)}>
+            {!machineID && <option value="">Tất cả bản cài</option>}
+            {machineID && !selected && <option value="">{machine.isPending ? "Đang tải bản cài…" : "Chưa có bản cài"}</option>}
+            {selected && !history.some((installation) => installation.agent_id === selected) && <option value={selected}>{selected}</option>}
+            {history.map((installation) => <option key={installation.agent_id} value={installation.agent_id}>
+              {installation.agent_id} · {lifecycleLabels[installation.lifecycle]}
+            </option>)}
+          </select>
+        </FormField>
+      </div>
+      <FormField id="event-class" label="Loại sự kiện">
+        <select id="event-class" className={selectClass} value={classUID} onChange={(event) => setClassUID(event.target.value)}>
+          <option value="">Tất cả loại</option>
+          {classUID && !eventClasses[Number(classUID)] && <option value={classUID}>OCSF {classUID}</option>}
+          {Object.entries(eventClasses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </FormField>
+      <FormField id="event-time-basis" label="Mốc thời gian">
+        <select id="event-time-basis" className={selectClass} value={basis} onChange={(event) => setBasis(event.target.value)}>
+          <option value="event">Giờ phát sinh</option>
+          <option value="received">Giờ nhận</option>
+        </select>
+      </FormField>
+      <FormField id="event-from" label="Từ giờ">
+        <Input id="event-from" type="datetime-local" step="0.001" value={from} onChange={(event) => setFrom(event.target.value)} />
+      </FormField>
+      <FormField id="event-to" label="Đến giờ">
+        <Input id="event-to" type="datetime-local" step="0.001" value={to} onChange={(event) => setTo(event.target.value)} />
+      </FormField>
+    </div>
+    {q && machines.isPending && <p role="status" className="text-sm text-muted-foreground">Đang tìm Máy…</p>}
+    {q && machines.isSuccess && options.length === 0 && <p role="status" className="text-sm text-muted-foreground">Không tìm thấy Máy phù hợp.</p>}
+    {machines.isError && <FormAlert>{apiErrorMessage(machines.error)} <Button variant="outline" onClick={() => void machines.refetch()}>Thử lại tìm Máy</Button></FormAlert>}
+    {machines.hasNextPage && !machines.isError && <Button variant="outline" disabled={machines.isFetchingNextPage} onClick={() => void machines.fetchNextPage()}>
+      {machines.isFetchingNextPage ? "Đang tải…" : "Tải thêm Máy"}
+    </Button>}
+    {machine.isError && <FormAlert>{apiErrorMessage(machine.error)}</FormAlert>}
+    {error && <FormAlert>{error}</FormAlert>}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xs text-muted-foreground">Giờ theo trình duyệt. Mặc định tra cứu 24 giờ gần nhất.</p>
+      <Button type="submit">Tra cứu</Button>
+    </div>
+  </form>;
+}

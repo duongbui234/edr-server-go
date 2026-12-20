@@ -2,7 +2,6 @@ package integration
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"testing"
 
@@ -235,8 +234,8 @@ func TestReserveUplinkGapConflictAndMismatch(t *testing.T) {
 }
 
 // Chỉ lô sự kiện (TELEMETRY, ALERT, SCAN) ghi giờ nhận sự kiện cuối khi xác
-// nhận, lấy từ giờ đã giữ chỗ (06.1 bước 4). Chưa có interface nào đọc giá
-// trị này, nên test đọc bảng bằng role migration.
+// nhận, lấy từ giờ đã giữ chỗ (06.1 bước 4). Chi tiết Máy giữ giờ đó qua
+// lần mở phiên mới có đối chiếu mốc và tạo lại hàng đợi.
 func TestCommitRecordsLastEventTimeForEventStreams(t *testing.T) {
 	t.Parallel()
 	l := startLab(t)
@@ -244,28 +243,29 @@ func TestCommitRecordsLastEventTimeForEventStreams(t *testing.T) {
 	gw := l.asGateway(t, "gateway-a", id, queueEpochOf(t, st))
 	_, err := gw.open()
 	require.NoError(t, err)
-	lastEvent := func() sql.NullTime {
-		t.Helper()
-		var at sql.NullTime
-		require.NoError(t, managementOwnerDB.QueryRowContext(context.Background(), `
-			SELECT max(last_event_received_at) FROM agent_receive_cursor WHERE agent_id = $1`, id.AgentID).Scan(&at))
-		return at
-	}
 
 	prints := fingerprints("event", 1, 2)
 	_, err = gw.reserve(uplink.Stream_STREAM_STATUS, 1, prints)
 	require.NoError(t, err)
 	_, err = gw.commit(uplink.Stream_STREAM_STATUS, 1, prints)
 	require.NoError(t, err)
-	require.False(t, lastEvent().Valid, "luồng STATUS đã ghi giờ nhận sự kiện")
+	require.Nil(t, l.machineInstallation(t, id.AgentID).GetLastEventReceivedAt(), "luồng STATUS đã ghi giờ nhận sự kiện")
 
 	reserved, err := gw.reserve(telemetry, 1, prints)
 	require.NoError(t, err)
 	_, err = gw.commit(telemetry, 1, prints)
 	require.NoError(t, err)
-	at := lastEvent()
-	require.True(t, at.Valid)
-	require.Equal(t, reserved.GetReservation().GetRuns()[0].GetReceivedAtUnixMs(), at.Time.UnixMilli())
+	at := l.machineInstallation(t, id.AgentID).GetLastEventReceivedAt()
+	require.NotNil(t, at)
+	require.Equal(t, reserved.GetReservation().GetRuns()[0].GetReceivedAtUnixMs(), at.AsTime().UnixMilli())
+
+	next := l.asGateway(t, "gateway-b", id, newQueueEpoch())
+	_, err = next.open(&uplink.Cursor{Stream: telemetry, AckedSeq: 5})
+	require.NoError(t, err)
+	installation := l.machineInstallation(t, id.AgentID)
+	require.Equal(t, at, installation.GetLastEventReceivedAt())
+	require.NotNil(t, lookupGap(installation.GetReceiveGaps(), telemetry, am.ReceiveGapKind_RECEIVE_GAP_KIND_QUEUE_RECREATED))
+	require.NotNil(t, lookupGap(installation.GetReceiveGaps(), telemetry, am.ReceiveGapKind_RECEIVE_GAP_KIND_SERVER_BEHIND))
 }
 
 // gatewayCaller gọi thẳng hợp đồng nội bộ của Agent Management bằng danh

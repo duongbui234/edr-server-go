@@ -315,9 +315,9 @@ tests:
             source: .edr_failure.error_code == "INVALID_RAW_ENVELOPE" && !exists(.edr_failure.agent_id)
     no_outputs_from: [split_results.normalized]
 
-  # Luồng chưa có ánh xạ (ALERT tới ticket 17): lỗi riêng, giữ định danh để
+  # Phiên bản ALERT chưa có ánh xạ: lỗi riêng, giữ định danh để
   # DLQ dùng key agent_id; không gán class gần giống.
-  - name: luồng chưa hỗ trợ thì UNSUPPORTED_PAYLOAD
+  - name: phiên bản ALERT chưa hỗ trợ thì UNSUPPORTED_PAYLOAD
     inputs:
       - insert_at: normalize
         type: vrl
@@ -331,7 +331,7 @@ tests:
             "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
             "first_received_time_unix_ms": 1764577800123,
             "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
-            "batch": {"stream": "STREAM_ALERT", "first_seq": 7, "count": 1, "payload_version": 1, "payload": decode_base16!("0a00")},
+            "batch": {"stream": "STREAM_ALERT", "first_seq": 7, "count": 1, "payload_version": 2, "payload": decode_base16!("0a00")},
           }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
     outputs:
       - extract_from: split_results.failed

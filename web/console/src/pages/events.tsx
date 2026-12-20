@@ -1,0 +1,140 @@
+import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
+import { useAuth } from "../auth/auth-provider";
+import { FormAlert } from "../components/auth-form";
+import { Button } from "../components/ui/button";
+import {
+  eventClasses, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventListSchema, eventStatuses, slowIngest,
+  type EventItem,
+} from "../events/contracts";
+import { EventFilters } from "../events/filters";
+import { machineTime } from "../machines/contracts";
+
+// Dùng chung nhãn và dữ liệu của một dòng logic cho bảng và trang mở theo ID.
+function eventFields(item: EventItem): [string, ReactNode][] {
+  return [
+    ["Tên Máy lúc nhận", eventHostname(item.hostname)],
+    ["Loại", eventClasses[item.class_uid] ?? `OCSF ${item.class_uid}`],
+    ["Kết quả", eventStatuses[item.status_id] ?? item.status_id],
+    ["Giờ phát sinh", machineTime(item.time)],
+    ["Giờ nhận", machineTime(item.received_at)],
+    ["Giờ ghi kho", <>{machineTime(item.ingest_time)}{slowIngest(item.received_at, item.ingest_time) &&
+      <span className="block font-medium text-primary">Ghi kho chậm</span>}</>],
+    ["Phiên bản OCSF", item.ocsf_version],
+  ];
+}
+
+// Hủy truy vấn của bộ lọc đã rời. API giữ cận mặc định và mốc sắp xếp trong
+// cursor; chỉ chuyển cursor đã cấp cho đúng bộ lọc, không tự tính trang kế.
+function EventList() {
+  const { request } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const filters = new URLSearchParams();
+  for (const key of ["agent_id", "class_uid", "time_basis", "from", "to"]) {
+    const value = params.get(key);
+    if (value) filters.set(key, value);
+  }
+  const needsInstallation = params.has("machine_id") && !filters.has("agent_id");
+  const queryKey = ["events", filters.toString()];
+  const list = useInfiniteQuery({
+    queryKey,
+    enabled: !needsInstallation,
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam, signal }) => {
+      const query = new URLSearchParams(filters);
+      if (pageParam) query.set("cursor", pageParam);
+      return eventListSchema.parse(await request<unknown>(`/events${query.size ? `?${query}` : ""}`, { signal }));
+    },
+    getNextPageParam: (page) => page.next_cursor,
+  });
+  const items = list.isError ? [] : list.data?.pages.flatMap((page) => page.items) ?? [];
+
+  return <section aria-labelledby="page-heading" className="space-y-4">
+    <h1 id="page-heading" tabIndex={-1} className="page-title">Sự kiện</h1>
+    <EventFilters key={params.toString()} params={params} onApply={(next) => {
+      if (next.toString() === params.toString()) void queryClient.resetQueries({ queryKey });
+      else setParams(next);
+    }} />
+    {needsInstallation ? <p role="status">Chọn bản cài để tra cứu sự kiện của Máy.</p>
+      : list.isPending ? <p role="status">Đang tải sự kiện…</p>
+        : list.isError ? <div className="space-y-2">
+          <FormAlert>{eventErrorMessage(list.error)}</FormAlert>
+          <Button variant="outline" onClick={() => void queryClient.resetQueries({ queryKey })}>Thử lại</Button>
+        </div>
+          : items.length === 0 ? <p role="status">Không có sự kiện phù hợp.</p> : <>
+            <div role="region" aria-label="Danh sách sự kiện" tabIndex={0} className="overflow-auto rounded-lg border border-border bg-card">
+              <table className="w-full min-w-[60rem] text-left text-sm">
+                <caption className="sr-only">Danh sách sự kiện</caption>
+                <thead className="bg-muted text-muted-foreground">
+                  <tr>{[...eventFields(items[0]).map(([label]) => label), "ID sự kiện"].map((label) =>
+                    <th key={label} scope="col" className="px-3 py-3 text-xs font-semibold">{label}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {items.map((item) => <tr key={item.event_id} className="border-t border-border align-top">
+                    {eventFields(item).map(([label, value]) => <td key={label} className="px-3 py-2.5">{value}</td>)}
+                    <td className="max-w-48 px-3 py-2.5 wrap-anywhere">
+                      <Link className="text-primary underline" to={{ pathname: `/events/${item.event_id}`, search: params.toString() }}>
+                        <code>{item.event_id}</code>
+                      </Link>
+                    </td>
+                  </tr>)}
+                </tbody>
+              </table>
+            </div>
+            {list.hasNextPage && <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+              {list.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}
+            </Button>}
+          </>}
+  </section>;
+}
+
+// Đọc trực tiếp đường chi tiết theo ID để backend kiểm quyền kể cả khi mở
+// từ URL hoặc vừa đổi phạm vi. Chỉ JSON đã chiếu được kết xuất dưới dạng chữ.
+function EventDetail({ eventID }: { eventID: string }) {
+  const { request } = useAuth();
+  const [params] = useSearchParams();
+  const valid = eventIDSchema.safeParse(eventID).success;
+  const detail = useQuery({
+    queryKey: ["event", eventID],
+    enabled: valid,
+    queryFn: async ({ signal }) => {
+      const item = eventDetailSchema.parse(await request<unknown>(`/events/${eventID}`, { signal }));
+      if (item.event_id !== eventID) throw new Error("Chi tiết trả về sai ID sự kiện.");
+      return item;
+    },
+  });
+  return <section aria-labelledby="page-heading" className="space-y-4">
+    <Link className="text-sm text-primary underline" to={{ pathname: "/events", search: params.toString() }}>Về danh sách sự kiện</Link>
+    <h1 id="page-heading" tabIndex={-1} className="page-title">Chi tiết sự kiện</h1>
+    {!valid ? <FormAlert>Mã sự kiện không hợp lệ.</FormAlert> : detail.isPending ? <p role="status">Đang tải chi tiết sự kiện…</p>
+      : detail.isError ? <div className="space-y-2">
+        <FormAlert>{eventErrorMessage(detail.error)}</FormAlert>
+        <Button variant="outline" onClick={() => void detail.refetch()}>Thử lại</Button>
+      </div> : <>
+        <dl className="grid gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[...eventFields(detail.data), ["ID sự kiện", <code>{detail.data.event_id}</code>]].map(([label, value]) => <div key={String(label)}>
+            <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
+            <dd className="mt-1 text-sm wrap-anywhere">{value}</dd>
+          </div>)}
+        </dl>
+        <div className="space-y-2">
+          <h2 id="event-ocsf" className="text-base font-semibold">JSON OCSF</h2>
+          <pre role="region" aria-labelledby="event-ocsf" tabIndex={0} className="max-h-[55dvh] overflow-auto rounded-lg border border-border bg-card p-4 text-sm">
+            <code>{JSON.stringify(detail.data.ocsf, null, 2)}</code>
+          </pre>
+        </div>
+      </>}
+  </section>;
+}
+
+// Bộ đệm chỉ sống khi trang có phiên. Thử lại theo yêu cầu để không nhân
+// lượt gọi mặc định và đơn vị kiểm toán của API sự kiện.
+export function EventsPage() {
+  const { eventID } = useParams();
+  const [client] = useState(() => new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false } },
+  }));
+  return <QueryClientProvider client={client}>{eventID ? <EventDetail eventID={eventID} /> : <EventList />}</QueryClientProvider>;
+}

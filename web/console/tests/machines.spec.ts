@@ -45,6 +45,9 @@ function detail(machine: Machine, serial_hex: string): MachineDetail {
     lifecycle: machine.lifecycle,
     replaced_by: null,
     certificate,
+    last_seen_at: null,
+    last_event_received_at: null,
+    receive_gaps: [],
   };
   return {
     ...machine,
@@ -76,7 +79,44 @@ async function authenticate(page: Page, role: "administrator" | "soc_analyst" | 
     absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
+  await page.route("**/api/v1/machines/*/installations/*/last-ingest", (route) => route.fulfill({ json: { last_ingest_at: null } }));
 }
+
+test("bản cài cũ vẫn hiện hồ sơ và khoảng thiếu khi kho gặp lỗi", async ({ page }) => {
+  await authenticate(page, "read_only");
+  const machine = detail(first, "aabbcc");
+  await page.route("**/api/v1/machines", (route) => route.fulfill({ json: { items: [first], groups, next_cursor: null } }));
+  await page.route(`**/api/v1/machines/${first.machine_id}`, (route) => route.fulfill({ json: {
+    ...machine,
+    installations: machine.installations.map((install) => ({
+      ...install, last_seen_at: created, last_event_received_at: created,
+      receive_gaps: install.agent_id === oldAgent ? [
+        { kind: 2, stream: 1, recorded_at: created, agent_reason: null, record_count: null },
+        { kind: 3, stream: 2, recorded_at: created, agent_reason: null, record_count: "5" },
+      ] : [],
+    })),
+  } }));
+  await page.route(`**/api/v1/machines/${first.machine_id}/installations/*/last-ingest`, (route) => {
+    if (route.request().url().includes(oldAgent)) {
+      return route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } });
+    }
+    return route.fulfill({ json: { last_ingest_at: null } });
+  });
+
+  await page.goto("/machines");
+  await page.getByRole("button", { name: /KT-05 · ID Máy/ }).click();
+  const panel = page.getByRole("dialog");
+  const history = panel.locator("details").filter({ hasText: oldAgent });
+  await history.locator("summary").click();
+  await expect(history.getByText("Lần nhận sự kiện cuối", { exact: true })).toBeVisible();
+  await expect(history.getByText("Tạo lại hàng đợi, số mất chưa biết", { exact: true })).toBeVisible();
+  await expect(history.getByText("Cần đối soát", { exact: true })).toBeVisible();
+  await expect(history.getByText(/Số bản ghi cần đối soát 5/)).toBeVisible();
+  await expect(history.getByRole("alert")).toContainText("Chưa thể đọc lần ghi kho cuối");
+  await expect(panel.getByText("Chờ phiên đầu tiên", { exact: true })).toBeVisible();
+  await expect(history.getByRole("link", { name: "Xem sự kiện" })).toHaveAttribute("href",
+    `/events?machine_id=${first.machine_id}&agent_id=${oldAgent}`);
+});
 
 // Cho yêu cầu cũ vẫn nhận được phản hồi HTTP đến muộn dù Query đã huỷ signal.
 async function letLateResponseArrive(page: Page, path: string) {
@@ -698,7 +738,7 @@ function pendingRequest(previous: Machine, incomingVersion: string) {
 // Ticket 15 việc 4 và 7, ticket 20 việc 3: bảng mặc định toàn chiều rộng với sáu
 // cột, kết nối và vòng đời là hai nhãn chữ riêng; ngăn có năm mục với nhóm, phiên
 // bản, hạn chứng chỉ, và giờ mở phiên tách khỏi lần thấy cuối.
-test("bảng mặc định có sáu cột, ngăn chi tiết có năm mục và giờ mở phiên tách khỏi lần thấy cuối", async ({ page }) => {
+test("bảng mặc định có sáu cột, ngăn chi tiết có mục thu thập và giờ mở phiên tách khỏi lần thấy cuối", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
   // SOC Analyst không có nút thu hồi, nên mục Danh tính chỉ có một bộ nhãn chứng chỉ.
   await authenticate(page, "soc_analyst");
@@ -728,7 +768,7 @@ test("bảng mặc định có sáu cột, ngăn chi tiết có năm mục và g
   expect(Math.abs((await region.boundingBox())!.width - fullWidth)).toBeLessThanOrEqual(1);
 
   await seenRow.getByRole("button").click();
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
   const overview = detailSection(panel, "Tổng quan");
   await expect(fieldValue(overview, "Tên Máy")).toHaveText("KT-05");
   // Tên nhóm lấy từ trang danh sách, không hiện UUID thô.

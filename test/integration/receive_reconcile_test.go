@@ -373,6 +373,13 @@ func requireGap(t *testing.T, got *am.ReceiveGap, want wantGap) {
 // Trả khoảng của đúng bản cài, mới ghi trước; dừng test khi không đọc được.
 func (l *lab) receiveGaps(t *testing.T, agentID string) []*am.ReceiveGap {
 	t.Helper()
+	return l.machineInstallation(t, agentID).GetReceiveGaps()
+}
+
+// machineInstallation đọc bản cài bằng GetMachine và quyền Administrator mọi
+// nhóm. agentID chọn bản cài thực; không đọc được chi tiết thì dừng test.
+func (l *lab) machineInstallation(t *testing.T, agentID string) *am.MachineInstallation {
+	t.Helper()
 	var machineID string
 	// Machine ID chỉ là khoá tra chi tiết; hành vi kiểm qua GetMachine.
 	require.NoError(t, sharedDB.QueryRowContext(t.Context(), `SELECT machine_id FROM agent WHERE agent_id = $1`, agentID).Scan(&machineID))
@@ -381,7 +388,7 @@ func (l *lab) receiveGaps(t *testing.T, agentID string) []*am.ReceiveGap {
 	require.NoError(t, err)
 	for _, installation := range detail.GetInstallations() {
 		if installation.GetAgentId() == agentID {
-			return installation.GetReceiveGaps()
+			return installation
 		}
 	}
 	t.Fatalf("chi tiết Máy không có bản cài %s", agentID)

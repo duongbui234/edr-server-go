@@ -566,7 +566,8 @@ func ackFrame(received *uplinkv1.Cursor) *uplinkv1.GatewayFrame {
 //
 // Trả UNSPECIFIED khi hợp lệ; INVALID_BATCH khi vượt giới hạn (kể cả lô có
 // kiểu chưa hỗ trợ) hoặc sai cấu trúc; UNSUPPORTED_VERSION khi lô trong giới
-// hạn nhưng cặp luồng và phiên bản chưa hỗ trợ.
+// hạn nhưng cặp luồng và phiên bản payload chưa hỗ trợ. Chỉ kiểm cấu trúc
+// protobuf; Event normalize kiểm ý nghĩa trường và xử lý lỗi theo từng phần tử.
 func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
 	// Hai giới hạn lab trước mọi bước khác, nhất là trước proto.Unmarshal:
 	// lô quá lớn bị từ chối mà Gateway không tốn CPU và bộ nhớ giải mã nó.
@@ -580,38 +581,43 @@ func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
 	if b.GetFirstSeq() < 1 || b.GetCount() == 0 || b.GetFirstSeq() > math.MaxInt64-int64(b.GetCount()) {
 		return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 	}
-	// SCAN dùng descriptor riêng nhưng vẫn giữ byte từng phần tử qua SplitElements.
-	if b.GetStream() == uplinkv1.Stream_STREAM_SCAN {
-		if b.GetPayloadVersion() != uplinkcontract.ScanPayloadV1 {
-			return uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION
+	switch {
+	case b.GetStream() == uplinkv1.Stream_STREAM_TELEMETRY && b.GetPayloadVersion() == uplinkcontract.TelemetryPayloadV1:
+		var payload uplinkv1.TelemetryBatchV1
+		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetEvents()) != int(b.GetCount()) {
+			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 		}
+		for _, e := range payload.GetEvents() {
+			// Giữ quy tắc v1: bản ghi phải có một body đã biết.
+			if e.GetBody() == nil {
+				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+			}
+		}
+	case b.GetStream() == uplinkv1.Stream_STREAM_ALERT && b.GetPayloadVersion() == uplinkcontract.AlertPayloadV1:
+		var payload uplinkv1.AlertBatchV1
+		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetEvents()) != int(b.GetCount()) {
+			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+		}
+		for _, e := range payload.GetEvents() {
+			// Tag finding riêng ngăn phần tử TELEMETRY được nhận nhầm ở luồng này.
+			if e.GetFinding() == nil {
+				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+			}
+		}
+	case b.GetStream() == uplinkv1.Stream_STREAM_SCAN && b.GetPayloadVersion() == uplinkcontract.ScanPayloadV1:
+		// SCAN dùng descriptor riêng, SplitElements vẫn giữ byte từng phần tử.
 		var payload scanv1.ScanBatchV1
 		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetEvents()) != int(b.GetCount()) {
 			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 		}
 		for _, e := range payload.GetEvents() {
-			// Gateway kiểm cấu trúc; nội dung sai của phần tử có body đi DLQ ở Vector.
+			// Phần tử có body đi tiếp để Vector kiểm dữ liệu và chọn DLQ.
 			if e.GetBody() == nil {
 				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 			}
 		}
-		return uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED
-	}
-	if b.GetStream() != uplinkv1.Stream_STREAM_TELEMETRY || b.GetPayloadVersion() != uplinkcontract.TelemetryPayloadV1 {
+	default:
 		return uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION
-	}
-	var payload uplinkv1.TelemetryBatchV1
-	if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil {
-		return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
-	}
-	if len(payload.GetEvents()) != int(b.GetCount()) {
-		return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
-	}
-	for _, e := range payload.GetEvents() {
-		// Bản ghi không có body thì không có gì để chuẩn hoá: lỗi của agent.
-		if e.GetBody() == nil {
-			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
-		}
 	}
 	return uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED
 }

@@ -37,6 +37,7 @@
 #                              thất bại (06.4 mục 3).
 #   AUTH_USER_MISSING          thiếu cả tài khoản lẫn SID (OCSF bắt buộc user).
 #   INVALID_SOURCE_IP          IP nguồn có giá trị nhưng không phải IPv4/IPv6.
+#   INVALID_EVENT_FIELD       trường của loại mới thiếu hoặc ngoài miền 06.4.
 
 # ---- 1. Toạ độ nguồn và byte gốc --------------------------------------------
 # Phần chung của mọi bản ghi lỗi sinh từ bản ghi Kafka này. Byte envelope giữ
@@ -115,12 +116,12 @@ if error_code == null {
 }
 
 # ---- 4. Chọn ánh xạ theo luồng và phiên bản payload --------------------------
-# SCAN chỉ hợp lệ trên agent.scan; TELEMETRY trên topic thô chung.
+# SCAN đi trên topic riêng; TELEMETRY và ALERT đi trên topic thô chung.
 scan_source = .topic == "agent.scan"
 scan_stream = stream == "STREAM_SCAN"
 if error_code == null &&
     (payload_version != 1 || scan_source != scan_stream ||
-      (!scan_stream && stream != "STREAM_TELEMETRY")) {
+      !includes(["STREAM_TELEMETRY", "STREAM_ALERT", "STREAM_SCAN"], stream)) {
   error_code = "UNSUPPORTED_PAYLOAD"
 }
 
@@ -128,9 +129,11 @@ items = []
 if error_code == null {
   decoded = {}
   payload_error = null
-  # parse_proto cần tên message là literal để kiểm descriptor lúc biên dịch VRL.
+  # parse_proto cần tên message literal để kiểm descriptor khi biên dịch VRL.
   if scan_stream {
     decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", "edr.lab.scan.v1.ScanBatchV1")
+  } else if stream == "STREAM_ALERT" {
+    decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.AlertBatchV1")
   } else {
     decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
   }
@@ -178,38 +181,267 @@ if error_code != null {
 
     element = object(item) ?? {}
     event_time = int(element.event_time_unix_ms) ?? 0
-    auth, auth_error = object(element.authentication)
-    operation = string(auth.operation) ?? ""
-    outcome = string(auth.outcome) ?? ""
-    account = string(auth.account) ?? ""
-    sid = string(auth.sid) ?? ""
-    source_ip = string(auth.source_ip) ?? ""
-    windows_event_id = int(auth.windows_event_id) ?? 0
-    logon_raw = string(auth.logon_type) ?? ""
+    # Trường chung cho mọi class. Trạng thái 0 nghĩa là nguồn không báo kết
+    # quả thao tác; Authentication vẫn có kết quả riêng (06.4 mục 3).
+    event = {
+      "time": event_time, "severity_id": 1, "status_id": 0, "activity_id": 1,
+      "metadata": {
+        "version": "1.4.0",
+        "product": {"name": "EDR Agent", "vendor_name": "EDR Server"},
+      },
+      "edr": {
+        "event_id": event_id, "agent_id": agent_id, "group_id": group_id,
+        "stream": stream_name, "queue_epoch": epoch_hex,
+        "record_seq": to_string(record_seq), "received_at": received_at,
+      },
+    }
+    # Tên lúc nhận từ envelope. System Activity cần device cả khi chưa có tên.
+    if hostname != "" { event.device = {"hostname": hostname, "type_id": 0} }
 
-    # Ánh xạ 06.4 mục 3: Logon 1, Logoff 2; Success 1, Failure 2. Giá trị
-    # thiếu hoặc lạ để 0 và thành lỗi bên dưới.
-    activity_id = 0
-    if operation == "OPERATION_LOGON" { activity_id = 1 }
-    if operation == "OPERATION_LOGOFF" { activity_id = 2 }
-    status_id = 0
-    if outcome == "OUTCOME_SUCCESS" { status_id = 1 }
-    if outcome == "OUTCOME_FAILURE" { status_id = 2 }
-
-    # Lỗi đầu tiên gặp là mã của phần tử.
     item_error = null
-    if auth_error != null {
-      item_error = "UNSUPPORTED_EVENT"
-    } else if event_time <= 0 {
-      item_error = "MISSING_EVENT_TIME"
-    } else if activity_id == 0 {
-      item_error = "AUTH_ACTIVITY_UNSUPPORTED"
-    } else if status_id == 0 {
-      item_error = "AUTH_STATUS_UNSUPPORTED"
-    } else if account == "" && sid == "" {
-      item_error = "AUTH_USER_MISSING"
-    } else if source_ip != "" && !is_ipv4(source_ip) && !is_ipv6(source_ip) {
-      item_error = "INVALID_SOURCE_IP"
+    if is_object(element.authentication) {
+      auth = object(element.authentication) ?? {}
+      operation = string(auth.operation) ?? ""
+      outcome = string(auth.outcome) ?? ""
+      account = string(auth.account) ?? ""
+      sid = string(auth.sid) ?? ""
+      source_ip = string(auth.source_ip) ?? ""
+      windows_event_id = int(auth.windows_event_id) ?? 0
+      logon_raw = string(auth.logon_type) ?? ""
+
+      # Ánh xạ 06.4 mục 3: Logon 1, Logoff 2; Success 1, Failure 2. Giá trị
+      # thiếu hoặc lạ để 0 và thành lỗi bên dưới.
+      activity_id = 0
+      if operation == "OPERATION_LOGON" { activity_id = 1 }
+      if operation == "OPERATION_LOGOFF" { activity_id = 2 }
+      status_id = 0
+      if outcome == "OUTCOME_SUCCESS" { status_id = 1 }
+      if outcome == "OUTCOME_FAILURE" { status_id = 2 }
+
+      # Lỗi đầu tiên gặp là mã của phần tử.
+      if event_time <= 0 {
+        item_error = "MISSING_EVENT_TIME"
+      } else if activity_id == 0 {
+        item_error = "AUTH_ACTIVITY_UNSUPPORTED"
+      } else if status_id == 0 {
+        item_error = "AUTH_STATUS_UNSUPPORTED"
+      } else if account == "" && sid == "" {
+        item_error = "AUTH_USER_MISSING"
+      } else if source_ip != "" && !is_ipv4(source_ip) && !is_ipv6(source_ip) {
+        item_error = "INVALID_SOURCE_IP"
+      }
+
+      event.category_uid = 3
+      event.class_uid = 3002
+      event.activity_id = activity_id
+      event.status_id = status_id
+      # Tài khoản và SID khi có (06.4 mục 3).
+      event.user = {}
+      if account != "" { event.user.name = account }
+      if sid != "" { event.user.uid = sid }
+      if source_ip != "" { event.src_endpoint = {"ip": source_ip} }
+      if windows_event_id != 0 { event.edr.windows_event_id = windows_event_id }
+      if logon_raw != "" {
+        logon_id = int(get(logon_type_ids, [logon_raw]) ?? 99) ?? 99
+        event.logon_type_id = logon_id
+        event.logon_type = string(get(logon_type_names, [to_string(logon_id)]) ?? logon_raw) ?? logon_raw
+      }
+    } else if !scan_stream {
+      # Các loại 2B dùng cùng cấu trúc tệp; chọn dữ liệu theo tag của phần tử.
+      process = object(element.process) ?? {}
+      module = object(element.module_load) ?? {}
+      connection = object(element.network_open) ?? {}
+      created_file = object(element.file_create) ?? {}
+      service = object(element.windows_service_create) ?? {}
+      task = object(element.scheduled_task_create) ?? {}
+      finding = object(element.finding) ?? {}
+
+      observed_file = {}
+      if is_object(element.process) { observed_file = object(process.image) ?? {} }
+      if is_object(element.module_load) { observed_file = object(module.file) ?? {} }
+      if is_object(element.file_create) { observed_file = object(created_file.file) ?? {} }
+      if is_object(element.scheduled_task_create) { observed_file = {"path": task.executable_path} }
+      if is_object(element.finding) { observed_file = object(finding.file) ?? {} }
+
+      # OCSF File yêu cầu tên và type_id. Nguồn báo tệp thường, tên lấy từ
+      # đoạn sau dấu phân cách cuối cùng, path giữ nguyên như đã quan sát.
+      path = string(observed_file.path) ?? ""
+      name = replace(path, r'^.*[\\/]', "")
+      file = {"path": path, "name": name, "type_id": 1}
+      sha256 = string(observed_file.sha256) ?? ""
+      sha1 = string(observed_file.sha1) ?? ""
+      md5 = string(observed_file.md5) ?? ""
+      hashes = []
+      if sha256 != "" { hashes = push(hashes, {"algorithm_id": 3, "value": sha256}) }
+      if sha1 != "" { hashes = push(hashes, {"algorithm_id": 2, "value": sha1}) }
+      if md5 != "" { hashes = push(hashes, {"algorithm_id": 1, "value": md5}) }
+      if length(hashes) > 0 { file.hashes = hashes }
+      if !is_null(observed_file.size) { file.size = observed_file.size }
+      if (string(observed_file.owner) ?? "") != "" { file.owner = {"name": observed_file.owner} }
+      # Có subject chỉ cho biết cảm biến đã thấy chữ ký, chưa cho biết chữ ký hợp lệ.
+      if (string(observed_file.signer_subject) ?? "") != "" {
+        file.signature = {"algorithm_id": 4}
+        # OCSF certificate cần issuer và serial_number, nguồn chỉ có subject.
+        event.edr.signer_subject = observed_file.signer_subject
+      }
+
+      # System Activity yêu cầu actor. Khi ETW/Event Log không cung cấp người
+      # khởi tạo, ghi Unknown, không suy người tạo từ tài khoản chạy.
+      event.category_uid = 1
+      event.actor = {"app_name": "Unknown"}
+      if is_null(event.device) {
+        # UID có phạm vi một bản cài, đủ nhận diện endpoint khi tên Máy chưa có.
+        event.device = {"type_id": 0, "uid": "edr-agent:" + agent_id}
+      }
+
+      if is_object(element.process) {
+        event.class_uid = 1007
+        pid = int(process.pid) ?? 0
+        operation = string(process.operation) ?? ""
+        event.process = {"pid": pid}
+        if operation == "OPERATION_TERMINATE" {
+          event.activity_id = 2
+          event.process.terminated_time = event_time
+        }
+        parent = int(process.parent_pid) ?? 0
+        if parent > 0 {
+          event.process.parent_process = {"pid": parent}
+          if operation == "OPERATION_LAUNCH" { event.actor = {"process": {"pid": parent}} }
+        }
+        created = int(process.created_time_unix_ms) ?? 0
+        if created > 0 { event.process.created_time = created }
+        if name != "" {
+          event.process.name = name
+          event.process.file = file
+        }
+        cmd_line = string(process.cmd_line) ?? ""
+        if cmd_line != "" { event.process.cmd_line = cmd_line }
+        user = {}
+        if (string(process.account) ?? "") != "" { user.name = process.account }
+        if (string(process.sid) ?? "") != "" { user.uid = process.sid }
+        if length(user) > 0 { event.process.user = user }
+        integrity = int(process.integrity_id) ?? 0
+        if !is_null(process.integrity_id) { event.process.integrity_id = integrity }
+        if pid < 1 || !includes(["OPERATION_LAUNCH", "OPERATION_TERMINATE"], operation) ||
+            created < 0 || integrity < 0 || integrity > 6 {
+          item_error = "INVALID_EVENT_FIELD"
+        }
+      } else if is_object(element.module_load) {
+        event.class_uid = 1005
+        pid = int(module.pid) ?? 0
+        event.actor = {"process": {"pid": pid}}
+        # 0 Unknown: ETW không cho biết DLL được nạp động hay tĩnh.
+        event.module = {"file": file, "load_type_id": 0}
+        if pid < 1 || name == "" { item_error = "INVALID_EVENT_FIELD" }
+      } else if is_object(element.network_open) {
+        event.category_uid = 4
+        event.class_uid = 4001
+        # Profile host bổ sung actor và device cho Network Activity.
+        event.metadata.profiles = ["host"]
+        del(event.actor)
+        pid = int(connection.pid) ?? 0
+        if pid > 0 { event.actor = {"process": {"pid": pid}} }
+        src = object(connection.source) ?? {}
+        dst = object(connection.destination) ?? {}
+        src_ip = string(src.ip) ?? ""
+        dst_ip = string(dst.ip) ?? ""
+        src_port = int(src.port) ?? 0
+        dst_port = int(dst.port) ?? 0
+        if src_ip != "" {
+          event.src_endpoint = {"ip": src_ip}
+          if !is_null(src.port) { event.src_endpoint.port = src_port }
+        }
+        event.dst_endpoint = {"ip": dst_ip}
+        if !is_null(dst.port) { event.dst_endpoint.port = dst_port }
+        direction = int(connection.direction_id) ?? 0
+        protocol = int(connection.protocol_num) ?? 0
+        event.connection_info = {"direction_id": direction}
+        if !is_null(connection.protocol_num) { event.connection_info.protocol_num = protocol }
+        if !(is_ipv4(dst_ip) || is_ipv6(dst_ip)) ||
+            (is_object(connection.source) && !(is_ipv4(src_ip) || is_ipv6(src_ip))) ||
+            src_port < 0 || src_port > 65535 || dst_port < 0 || dst_port > 65535 ||
+            direction < 0 || direction > 3 || protocol < 0 || protocol > 255 {
+          item_error = "INVALID_EVENT_FIELD"
+        }
+      } else if is_object(element.file_create) {
+        event.class_uid = 1001
+        pid = int(created_file.pid) ?? 0
+        event.actor = {"process": {"pid": pid}}
+        event.file = file
+        if pid < 1 || name == "" { item_error = "INVALID_EVENT_FIELD" }
+      } else if is_object(element.windows_service_create) {
+        event.class_uid = 201004
+        event.metadata.extensions = [{"name": "win", "uid": "2", "version": "1.4.0"}]
+        event.edr.windows_event_id = 7045
+        service_name = string(service.name) ?? ""
+        cmd_line = string(service.cmd_line) ?? ""
+        account = string(service.service_account) ?? ""
+        event.win_service = {"name": service_name}
+        if cmd_line != "" { event.win_service.cmd_line = cmd_line }
+        if account != "" { event.win_service.service_start_name = account }
+        if service_name == "" || (cmd_line == "" && account == "") { item_error = "INVALID_EVENT_FIELD" }
+      } else if is_object(element.scheduled_task_create) {
+        event.class_uid = 1006
+        event.edr.windows_event_id = 4698
+        task_name = string(task.name) ?? ""
+        event.job = {"name": task_name, "file": file}
+        del(event.actor) # Scheduled Job Activity cho phép vắng người tạo.
+        cmd_line = string(task.cmd_line) ?? ""
+        if cmd_line == "" { cmd_line = path }
+        event.job.cmd_line = cmd_line
+        creator = {}
+        if (string(task.subject_account) ?? "") != "" { creator.name = task.subject_account }
+        if (string(task.subject_sid) ?? "") != "" { creator.uid = task.subject_sid }
+        if length(creator) > 0 {
+          event.job.user = creator
+          event.actor = {"user": creator}
+        }
+        if (string(task.run_as) ?? "") != "" { event.edr.run_as = task.run_as }
+        if task_name == "" || name == "" { item_error = "INVALID_EVENT_FIELD" }
+      } else if is_object(element.finding) {
+        event.category_uid = 2
+        event.class_uid = 2004
+        event.metadata.profiles = ["security_control"]
+        del(event.actor)
+        if hostname == "" { del(event.device) }
+        uid = string(finding.uid) ?? ""
+        kind = string(finding.detection_type) ?? ""
+        severity = int(finding.severity_id) ?? 0
+        event.finding_info = {"uid": uid, "types": [kind]}
+        event.severity_id = severity
+        event.is_alert = true
+        # Hành động và kết quả OCSF của chính EDR Agent, không sinh cảnh báo SOC.
+        actions = {"ACTION_DETECTED": 3, "ACTION_BLOCKED": 2, "ACTION_QUARANTINED": 2, "ACTION_DELETED": 4}
+        dispositions = {"ACTION_DETECTED": 15, "ACTION_BLOCKED": 2, "ACTION_QUARANTINED": 3, "ACTION_DELETED": 5}
+        action = string(finding.action) ?? "ACTION_UNSPECIFIED"
+        action_id = int(get(actions, [action]) ?? 0) ?? 0
+        event.action_id = action_id
+        event.disposition_id = int(get(dispositions, [action]) ?? 0) ?? 0
+        evidence = {}
+        if name != "" { evidence.file = file }
+        pid = int(finding.pid) ?? 0
+        if pid > 0 { evidence.process = {"pid": pid} }
+        event.evidences = [evidence]
+        if uid == "" || kind == "" || severity < 0 || severity > 6 || length(evidence) == 0 ||
+            (action_id == 0 && action != "ACTION_UNSPECIFIED") {
+          item_error = "INVALID_EVENT_FIELD"
+        }
+      } else {
+        item_error = "UNSUPPORTED_EVENT"
+      }
+
+      if item_error != "UNSUPPORTED_EVENT" {
+        # Dữ liệu chưa đủ hoặc sai định dạng đi DLQ mà giữ số gốc của phần tử.
+        if event_time <= 0 {
+          item_error = "MISSING_EVENT_TIME"
+        } else if (path != "" && name == "") || (length(observed_file) > 0 && path == "") ||
+            (int(observed_file.size) ?? 0) < 0 ||
+            (sha256 != "" && !match(sha256, r'^[0-9a-fA-F]{64}$')) ||
+            (sha1 != "" && !match(sha1, r'^[0-9a-fA-F]{40}$')) ||
+            (md5 != "" && !match(md5, r'^[0-9a-fA-F]{32}$')) {
+          item_error = "INVALID_EVENT_FIELD"
+        }
+      }
     }
 
     if scan_stream {
@@ -229,52 +461,8 @@ if error_code != null {
         "event_id": event_id,
       })})
     } else {
-      # Tài khoản và SID khi có (06.4 mục 3).
-      user = {}
-      if account != "" { user.name = account }
-      if sid != "" { user.uid = sid }
-
-      event = {
-        # Category 3 (Identity & Access Management), class 3002 (Authentication).
-        "category_uid": 3,
-        "class_uid": 3002,
-        "type_uid": 300200 + activity_id,
-        "activity_id": activity_id,
-        "status_id": status_id,
-        # Mức thông tin; mức cảnh báo SOC do Detection engine quyết định.
-        "severity_id": 1,
-        # Giờ phát sinh trên Máy, mili giây UTC (timestamp_t của OCSF).
-        "time": event_time,
-        # OCSF bắt buộc metadata.version và metadata.product.
-        "metadata": {
-          "version": "1.4.0",
-          "product": {"name": "EDR Agent", "vendor_name": "EDR Server"},
-        },
-        "user": user,
-        # Metadata nội bộ (06.4 mục 2 "Nguồn dữ liệu"). record_seq là chuỗi
-        # thập phân để JavaScript giữ đúng giá trị lớn; received_at là giờ
-        # Agent Management giữ chỗ lần đầu, mili giây UTC.
-        "edr": {
-          "event_id": event_id,
-          "agent_id": agent_id,
-          "group_id": group_id,
-          "stream": stream_name,
-          "queue_epoch": epoch_hex,
-          "record_seq": to_string(record_seq),
-          "received_at": received_at,
-        },
-      }
-      # IP thiếu là chưa quan sát được: bỏ cả src_endpoint.
-      if source_ip != "" { event.src_endpoint = {"ip": source_ip} }
-      if windows_event_id != 0 { event.edr.windows_event_id = windows_event_id }
-      if logon_raw != "" {
-        logon_id = int(get(logon_type_ids, [logon_raw]) ?? 99) ?? 99
-        event.logon_type_id = logon_id
-        event.logon_type = string(get(logon_type_names, [to_string(logon_id)]) ?? logon_raw) ?? logon_raw
-      }
-      # Tên Máy chưa biết thì bỏ device (06.4 mục 3). device.type_id bắt
-      # buộc trong OCSF; 0 (Unknown) cho tới khi Status báo loại Máy (2B).
-      if hostname != "" { event.device = {"hostname": hostname, "type_id": 0} }
+      # type_uid ghép class và activity theo OCSF, kể cả class mở rộng Windows.
+      event.type_uid = (int(event.class_uid) ?? 0) * 100 + event.activity_id
       out = push(out, event)
     }
   }

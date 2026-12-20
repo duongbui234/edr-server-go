@@ -32,6 +32,15 @@ const time = z.iso.datetime({ offset: true });
 const identity = z.enum(["verified", "legacy_missing_guid", "legacy_duplicate_guid"]);
 const connection = z.enum(["awaiting_first_session", "online", "offline"]);
 const lifecycle = z.enum(["active", "lost", "replaced", "unenrolled", "uninstalled"]);
+// Khoảng thiếu công khai của 06.11. Chuỗi thập phân giữ chính xác số bản ghi int64.
+const receiveGap = z.object({
+  kind: z.literal([1, 2, 3]),
+  stream: z.literal([1, 2, 3, 4, 5]),
+  recorded_at: time,
+  agent_reason: z.number().int().nullable(),
+  record_count: z.string().regex(/^[1-9][0-9]*$/).nullable(),
+});
+export const lastIngestSchema = z.object({ last_ingest_at: time.nullable() });
 const certificate = z.object({
   serial_hex: z.string(),
   not_before: time,
@@ -74,11 +83,15 @@ export const machineDetailSchema = machineSchema.extend({
     lifecycle,
     replaced_by: z.uuid().nullable(),
     certificate: certificate.nullable(),
+    last_seen_at: time.nullable().default(null),
+    last_event_received_at: time.nullable().default(null),
+    receive_gaps: z.array(receiveGap).default([]),
   })),
 });
 
 export type Machine = z.infer<typeof machineSchema>;
 export type MachineDetail = z.infer<typeof machineDetailSchema>;
+export type MachineInstallation = MachineDetail["installations"][number];
 
 const dateFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "medium" });
 

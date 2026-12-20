@@ -98,6 +98,8 @@ message MachineInstallation {
   string replaced_by = 7; // Trống nếu chưa thay hoặc bản cài thay thế nằm ngoài phạm vi.
   MachineCertificate certificate = 8; // Vắng mặt khi không có hồ sơ chứng chỉ.
   repeated ReceiveGap receive_gaps = 9; // Khoảng thiếu dữ liệu của bản cài, mới ghi trước, tối đa 50.
+  google.protobuf.Timestamp last_seen_at = 10; // Lần thấy cuối qua phiên của bản cài, kể cả phiên đã đóng.
+  google.protobuf.Timestamp last_event_received_at = 11; // Giờ nhận của sự kiện mới đã commit, vắng mặt nếu chưa nhận.
 }
 
 // Loại khoảng thiếu dữ liệu, cùng giá trị với cột kind của agent_receive_gap (06.1).

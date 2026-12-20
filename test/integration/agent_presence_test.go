@@ -112,10 +112,16 @@ func TestAgentPresence(t *testing.T) {
 	flushed, err := a.Flush(ctx)
 	require.NoError(t, err)
 	require.EqualValues(t, 3, flushed.AckedSeq)
+	received := waitDetail("online", initial.GetObservedAtUnixMs()).GetInstallations()[0].GetLastEventReceivedAt()
+	require.NotNil(t, received)
 	require.NoError(t, a.Heartbeat())
 	_, latest := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_OBSERVATIONS, initial.GetObservedAtUnixMs())
 	require.True(t, proto.Equal(initial.GetSession(), latest.GetSession()))
-	waitDetail("online", latest.GetObservedAtUnixMs())
+	afterHeartbeat := waitDetail("online", latest.GetObservedAtUnixMs())
+	// Heartbeat làm mới quan sát phiên nhưng không nhận thêm lô sự kiện.
+	install := afterHeartbeat.GetInstallations()[0]
+	require.GreaterOrEqual(t, install.GetLastSeenAt().AsTime().UnixMilli(), latest.GetObservedAtUnixMs())
+	require.Equal(t, received, install.GetLastEventReceivedAt())
 
 	a.Close()
 	_, closed := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_DISCONNECTED, 0)
