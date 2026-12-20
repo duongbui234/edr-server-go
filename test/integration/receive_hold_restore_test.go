@@ -487,6 +487,35 @@ func TestRestoreReadsEventSinkDLQ(t *testing.T) {
 	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epoch, first: 4, last: 4}}, receiveHolds(t, x.AgentID))
 }
 
+// Khoảng chặn dài hơn 2^20 số (phát hiện c2 của review trục Spec): Agent
+// telemetry dày hay bản sao lưu cũ cho lệnh restore một khoảng rất dài. Đối
+// soát không bỏ qua khoảng đó mà xét 2^20 số đầu mỗi lần chạy; phần sau giữ
+// chặn tới lần chạy kế tiếp. Ở đây X đã gửi 1–3 (mốc 3) và topic nguồn còn
+// đủ từ offset 0, nên mọi số được xét đều gỡ được: 1–3 khớp bản trên topic,
+// các số sau chưa từng nhận. Lần đầu gỡ 1 tới 2^20 và giữ phần đuôi; lần sau
+// gỡ nốt.
+func TestReconcileNarrowsLongHoldOneWindowPerRun(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r := startRestoreStores(t)
+	l := startLabWith(t, labOptions{rawBrokers: []string{r.bus.addr}})
+	x, xState := enrolledAgent(t, l, l.createToken(t, 1))
+	require.EqualValues(t, 3, sendRecords(t, l, x, xState, 3))
+	epoch := queueEpochOf(t, xState)
+	const window = int64(1) << 20
+	insertReceiveHold(t, x.AgentID, telemetry, epoch, 1, window+3) // Như lệnh restore lập.
+
+	reconciled, err := agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(x.AgentID))
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Released: int(window), Kept: 1}, reconciled)
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epoch, first: window + 1, last: window + 3}}, receiveHolds(t, x.AgentID))
+
+	reconciled, err = agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(x.AgentID))
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Released: 3}, reconciled)
+	require.Empty(t, receiveHolds(t, x.AgentID))
+}
+
 // failPendingInsert gắn trigger từ chối mọi hàng agent_receive_pending mới
 // của agentID, như lỗi giữa giao dịch mở lại; các Agent khác (test song song)
 // không bị ảnh hưởng. t.Cleanup gỡ trigger.

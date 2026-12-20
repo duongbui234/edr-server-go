@@ -29,11 +29,23 @@ type ReconcileResult struct {
 	Failed   int // Agent có giao dịch lỗi: khoảng giữ nguyên, lệnh trả lỗi.
 }
 
-// reconcileMaxSpan là độ dài tối đa của một khoảng chặn theo epoch mà lệnh
-// đối soát xét từng số. Khoảng lập từ kho không dài hơn số lớn nhất kho thấy;
-// khoảng dài hơn (ví dụ chèn tay tới MaxInt64) giữ nguyên và báo vận hành,
-// để lệnh không duyệt vô hạn.
+// reconcileMaxSpan là số số tối đa của một khoảng chặn theo epoch mà một lần
+// đối soát xét từng số (cửa sổ của khoảng, evidenceWindow). Lệnh restore có
+// thể lập khoảng rất dài (Agent telemetry dày, bản sao lưu cũ); mỗi lần chạy
+// xét phần đầu dài tối đa chừng này số, phần sau giữ chặn tới lần chạy kế
+// tiếp. Nhờ vậy bộ nhớ và thời gian của một lần chạy có trần, mà khoảng dài
+// vẫn thu hẹp dần được khi đủ bằng chứng (06.1 Q50 bước 4).
 const reconcileMaxSpan = 1 << 20
+
+// evidenceWindow trả phần của khoảng h mà một lần đối soát xét: cả khoảng khi
+// nó không dài quá reconcileMaxSpan số, ngược lại reconcileMaxSpan số đầu.
+// Không tràn: khoảng dài hơn trần có h.first + reconcileMaxSpan − 1 < h.last.
+func evidenceWindow(h holdRange) holdRange {
+	if h.last-h.first >= reconcileMaxSpan {
+		h.last = h.first + reconcileMaxSpan - 1
+	}
+	return h
+}
 
 // seqKey là một số gốc của một Agent: epoch, luồng và số.
 type seqKey struct {
@@ -367,9 +379,9 @@ WHERE agent_id = {agent:UUID} AND queue_epoch = {epoch:String} AND toUInt8(strea
   AND record_seq BETWEEN {first:Int64} AND {last:Int64}
 FORMAT JSONEachRow`
 
-// collectEvidence đọc ba kho và gom bản của mọi số nằm trong khoảng chặn theo
-// epoch (06.1 Q50 bước 4). Khoảng NULL và khoảng dài quá reconcileMaxSpan
-// không cần bằng chứng vì không được thu hẹp.
+// collectEvidence đọc ba kho và gom bản của mọi số nằm trong cửa sổ của khoảng
+// chặn theo epoch (06.1 Q50 bước 4; evidenceWindow). Khoảng NULL không cần
+// bằng chứng vì không được thu hẹp.
 //
 // Tham số:
 //   - ctx:   huỷ thì dừng đọc kho.
@@ -385,12 +397,13 @@ func collectEvidence(ctx context.Context, opts RecoveryOptions, holds map[uuid.U
 	}
 	for agent, ranges := range holds {
 		for _, h := range ranges {
-			if h.epoch == nil || h.last-h.first >= reconcileMaxSpan {
+			if h.epoch == nil {
 				continue
 			}
 			key := holdKey{agent: agent, stream: h.stream}
 			copy(key.epoch[:], h.epoch)
-			evidence.ranges[key] = append(evidence.ranges[key], h)
+			// Chỉ cửa sổ của khoảng: truy vấn ClickHouse và map bản theo số có trần.
+			evidence.ranges[key] = append(evidence.ranges[key], evidenceWindow(h))
 		}
 	}
 	complete, err := scanBus(ctx, opts, recoveryTopics, func(_ string, env *busEnvelope, unreadable uuid.UUID) error {
@@ -516,13 +529,15 @@ func reconcileAgent(ctx context.Context, db *sql.DB, evidenceAudit recoveryAudit
 	var details reconcileDetails
 	var rebuilt []newPending
 	for _, h := range stored {
-		if h.epoch == nil || h.last-h.first >= reconcileMaxSpan || evidence.broken[agent] {
-			out.kept++ // Không thu hẹp: khoảng NULL, quá dài, hay kho có bản hỏng.
+		if h.epoch == nil || evidence.broken[agent] {
+			out.kept++ // Không thu hẹp: khoảng NULL hay kho có bản hỏng.
 			continue
 		}
 		key := holdKey{agent: agent, stream: h.stream}
 		copy(key.epoch[:], h.epoch)
-		if !slices.ContainsFunc(evidence.ranges[key], func(r holdRange) bool { return r.covers(h.holdRange) }) {
+		// Phần lần chạy này xét; phần sau cửa sổ giữ chặn tới lần chạy kế tiếp.
+		window := evidenceWindow(h.holdRange)
+		if !slices.ContainsFunc(evidence.ranges[key], func(r holdRange) bool { return r.covers(window) }) {
 			// Khoảng lập sau lúc gom bằng chứng (ví dụ một lần restore chạy
 			// chen): chưa đọc kho cho nó, nên "không có bản nào" không có
 			// nghĩa là chưa từng nhận. Để lần đối soát sau.
@@ -530,7 +545,7 @@ func reconcileAgent(ctx context.Context, db *sql.DB, evidenceAudit recoveryAudit
 			continue
 		}
 		var released, kept []int64
-		for seq := h.first; seq <= h.last; seq++ {
+		for seq := window.first; seq <= window.last; seq++ {
 			k := seqKey{agent: agent, epoch: key.epoch, stream: h.stream, seq: seq}
 			record, rebuild, ok := decideSeq(states[key.epoch], cursors[h.stream], key.epoch, seq,
 				evidence.copies[k], pending[k], evidence.complete[h.stream])
@@ -550,7 +565,17 @@ func reconcileAgent(ctx context.Context, db *sql.DB, evidenceAudit recoveryAudit
 		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_receive_hold WHERE hold_id = $1`, h.id); err != nil {
 			return out, fmt.Errorf("xoá khoảng chặn: %w", err)
 		}
-		for _, rest := range seqRanges(h.stream, h.epoch, kept) {
+		rests := seqRanges(h.stream, h.epoch, kept)
+		if window.last < h.last {
+			// Phần sau cửa sổ chưa được xét: giữ nguyên, nối vào khoảng giữ cuối
+			// khi liền nhau để không tách một khoảng thành hai hàng kề nhau.
+			if n := len(rests); n > 0 && rests[n-1].last == window.last {
+				rests[n-1].last = h.last
+			} else {
+				rests = append(rests, holdRange{stream: h.stream, epoch: h.epoch, first: window.last + 1, last: h.last})
+			}
+		}
+		for _, rest := range rests {
 			// Phần còn lại giữ giờ lập của khoảng gốc để số đo tuổi không bị đặt lại.
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO agent_receive_hold (agent_id, stream, queue_epoch, first_seq, last_seq, created_at)
