@@ -89,14 +89,17 @@ test("KT-05 qua chi tiết Máy, Xem sự kiện và chi tiết OCSF", async ({ 
   const row = page.locator(`button[data-machine-id="${machineID}"]`);
   await row.click();
   const panel = page.getByRole("dialog", { name: "KT-05", exact: true });
-  await expect(panel.getByText("Lần thấy cuối", { exact: true }).locator("+ dd")).not.toHaveText("Chưa có");
-  await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).not.toHaveText("Chưa có");
+  const clock = /\d{1,2}:\d{2}:\d{2}/;
+  await expect(panel.getByText("Lần thấy cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
+  await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
 
   // Agent đã nhận Ack trên bus. Chờ riêng mốc kho qua HTTPS để kiểm cả sink.
   await expect.poll(async () => {
     const response = await context.request.get(`/api/v1/machines/${machineID}/installations/${id}/last-ingest`);
     return response.ok() && (await response.json()).last_ingest_at !== null;
   }, { timeout: 30_000 }).toBe(true);
+  await page.getByRole("button", { name: "Làm mới", exact: true }).first().click();
+  await expect(panel.getByText("Lần ghi kho cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
   await panel.locator("summary").filter({ hasText: id }).click();
   await panel.getByRole("link", { name: "Xem sự kiện" }).click();
   expect(new URL(page.url()).searchParams.get("agent_id")).toBe(id);
@@ -119,7 +122,7 @@ test("KT-05 qua chi tiết Máy, Xem sự kiện và chi tiết OCSF", async ({ 
     await row.click();
     await expect(panel.getByRole("alert")).toContainText("Chưa thể đọc lần ghi kho cuối", { timeout: 35_000 });
     await expect(panel.getByText("Tình trạng kết nối", { exact: true })).toBeVisible();
-    await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).not.toHaveText("Chưa có");
+    await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
   } finally {
     await compose(["start", "--wait", "--wait-timeout", "40", "clickhouse"]);
   }
