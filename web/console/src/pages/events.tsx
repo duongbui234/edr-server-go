@@ -119,12 +119,12 @@ function EventDetail({ eventID }: { eventID: string }) {
             <dd className="mt-1 text-sm wrap-anywhere">{value}</dd>
           </div>)}
         </dl>
-        <section aria-labelledby="event-ocsf" className="space-y-2">
+        <div className="space-y-2">
           <h2 id="event-ocsf" className="text-base font-semibold">JSON OCSF</h2>
           <pre role="region" aria-labelledby="event-ocsf" tabIndex={0} className="max-h-[55dvh] overflow-auto rounded-lg border border-border bg-card p-4 text-sm">
             <code>{JSON.stringify(detail.data.ocsf, null, 2)}</code>
           </pre>
-        </section>
+        </div>
       </>}
   </section>;
 }

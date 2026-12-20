@@ -45,6 +45,6 @@ test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải
   await page.getByRole("link", { name: eventID }).click();
   await expect(page.getByRole("heading", { name: "Chi tiết sự kiện" })).toBeVisible();
   await page.reload();
-  await expect(page.getByText('"class_uid": 3002', { exact: false })).toBeVisible();
+  await expect(page.getByRole("region", { name: "JSON OCSF" })).toContainText('"class_uid": 3002');
   await expect(page.getByText("Thất bại", { exact: true })).toBeVisible();
 });
