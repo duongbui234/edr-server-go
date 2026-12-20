@@ -18,7 +18,7 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) bổ sung Event Search, OpenAPI, RPC nội bộ, migration kiểm toán và kiểm thử đọc theo nhóm. Sửa theo: mục 3, mục 4 và việc mở 9. Chưa sửa theo: Tình trạng thu thập (ticket 11), TLS ClickHouse (ticket 12), công cụ phục hồi (ticket 13) và danh tính Phase 3.
 
-**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: mục 3 dẫn hợp đồng hai mốc của Agent Management và khoảng thiếu; Console dùng các tuyến Event Search của ticket 09. Chưa sửa theo: Tình trạng thu thập thuộc ticket 11.
+**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: mục 3 dẫn hợp đồng hai mốc của Agent Management và khoảng thiếu. Console dùng các tuyến Event Search của ticket 09. Chưa sửa theo: Tình trạng thu thập thuộc ticket 11.
 
 ## 1. Từ Web Console đến nơi kiểm quyền
 

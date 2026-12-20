@@ -20,7 +20,7 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) bổ sung `GetUplinkHolds` vào hợp đồng quản trị; chỉ danh tính API Gateway được lấy ảnh chụp phạm vi chặn cho lượt đọc kho. Sửa theo: khối “Protobuf: quản trị Agent”. Chưa sửa theo: công cụ lập và thu hẹp phạm vi (ticket 13).
 
-**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: `MachineInstallation` thêm lần thấy cuối theo phiên và lần nhận sự kiện cuối theo lô đã commit; [06.11 mục 4](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) ghi các trường JSON gồm cả khoảng thiếu, giải quyết phần API Gateway và Console của ticket 03. Chưa sửa theo: `DeclareGap` thuộc ticket 15.
+**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: `MachineInstallation` thêm lần thấy cuối theo phiên và lần nhận sự kiện cuối theo lô đã commit. [06.11 mục 4](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) ghi các trường JSON gồm cả khoảng thiếu, giải quyết phần API Gateway và Console của ticket 03. Chưa sửa theo: `DeclareGap` thuộc ticket 15.
 
 ## Phạm vi và quyết định
 

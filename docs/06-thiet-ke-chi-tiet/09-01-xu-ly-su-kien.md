@@ -21,7 +21,7 @@
 
 **Thay đổi 20/12/2026** Theo quyết định chấp nhận có kiểm soát Vector #24543 (người dùng, 20/12/2026, ticket 21). (1) Kiểm cấu hình đích trước khi đọc bus. (2) Giữ Vector 0.54.0 và vá nhỏ ở bước xác nhận Kafka để báo toạ độ thật khi giao thất bại. (3) Bổ sung thao tác lùi một partition có kiểm toán và kiểm phục hồi. Sửa theo: mục 2, 4, 5.2, 6 và việc mở 5, 7; 04.3 mục 9.1, 06.4 mục 3. Chưa sửa theo: kế hoạch Q15/Q35 cũ, nối cảnh báo (11), danh tính TLS và ACL (12), ca tra cứu HTTP sau phục hồi (14).
 
-**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: mục 5.1 ghi cách chọn bản cài để tra cứu, hiển thị chậm ghi theo số đo của từng dòng sự kiện và xử lý lỗi đọc lần ghi kho cuối. Chưa sửa theo: Tình trạng thu thập ở mục 5.2 thuộc ticket 11; ca khai báo khoảng loại 1 thuộc ticket 15.
+**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: mục 5.1 ghi cách chọn bản cài để tra cứu, hiển thị chậm ghi theo số đo của từng dòng sự kiện và xử lý lỗi đọc lần ghi kho cuối. Chưa sửa theo: Tình trạng thu thập ở mục 5.2 thuộc ticket 11. Ca khai báo khoảng loại 1 thuộc ticket 15.
 
 ## 1. Mục tiêu và ranh giới
 
