@@ -86,54 +86,63 @@ func (r LoadReportResult) Passed() bool {
 }
 
 // reportAck, reportSample, reportPage, reportStore, reportStat, reportHost,
-// reportDisk là một dòng của các tệp kết quả thô.
+// reportDisk, reportAgentRow, reportAPI là một dòng của các tệp kết quả thô.
 type (
+	// reportAck: một dòng acks.csv, một lô nhận Ack hợp lệ.
 	reportAck struct {
-		run     string
-		agent   int
-		at      int64 // Giờ nhận Ack, mili giây Unix.
-		elapsed time.Duration
+		run     string        // Tiến trình tải (all, cut, steady); thư mục con chứa tệp.
+		agent   int           // Số thứ tự Agent trong bài (cột agent).
+		at      int64         // Giờ nhận Ack, mili giây Unix; dùng chia nhóm theo mốc sự cố.
+		elapsed time.Duration // Gửi lô tới Ack theo đồng hồ đơn điệu của simulator.
 	}
+	// reportSample: một dòng samples.csv, một ID lấy mẫu để hỏi Event Search.
 	reportSample struct {
-		agent          int
-		run            string
-		event, visible int64 // Mili giây Unix; visible = 0 khi chưa thấy.
-		status         string
+		agent          int    // Số thứ tự Agent phát sự kiện.
+		run            string // Tiến trình tải chứa Agent.
+		event, visible int64  // Mili giây Unix; visible = 0 khi chưa thấy.
+		status         string // visible, timeout hoặc skipped; chỉ visible có độ trễ.
 	}
+	// reportPage: một dòng pages.csv, một lần đọc trang 50 dòng trong 24 giờ.
 	reportPage struct {
-		started int64
-		elapsed time.Duration
-		failed  bool
+		started int64         // Giờ bắt đầu đọc, mili giây Unix.
+		elapsed time.Duration // Thời gian tới khi có phản hồi.
+		failed  bool          // Lỗi (ví dụ HTTP 503); tính như vô cùng ở phân vị.
 	}
+	// reportStore: một dòng store.tsv, lần ghi đầu của một ID logic trong edr.events.
 	reportStore struct {
-		eventID, agentID, epoch string
-		seq, time, ingest       int64
-		copies                  int
+		eventID, agentID, epoch string // ID logic, Agent và epoch hàng đợi (hex).
+		seq, time, ingest       int64  // Số bản ghi; giờ phát sinh và ingest_time, mili giây Unix.
+		copies                  int    // Số bản sao vật lý cùng ID.
 	}
+	// reportStat: một dòng stats.tsv của docker stats.
 	reportStat struct {
-		at       int64
-		name     string
+		at       int64   // Giờ lấy mẫu, mili giây Unix.
+		name     string  // Tên service (đã bỏ tiền tố project).
 		cpu, mem float64 // Phần trăm một lõi; byte.
 	}
+	// reportHost: một dòng host.tsv, tải và bộ nhớ của máy chủ.
 	reportHost struct {
-		at              int64
-		load1           float64
-		total, idle     int64
-		memAvailableKiB int64
+		at              int64   // Giờ lấy mẫu, mili giây Unix.
+		load1           float64 // Tải trung bình 1 phút (/proc/loadavg).
+		total, idle     int64   // Bộ đếm CPU cộng dồn (/proc/stat); hai mẫu liền nhau cho % bận.
+		memAvailableKiB int64   // MemAvailable trong /proc/meminfo.
 	}
+	// reportDisk: một dòng disk.tsv, dung lượng một volume.
 	reportDisk struct {
-		at   int64
-		name string
-		kib  int64
+		at   int64  // Giờ lấy mẫu, mili giây Unix.
+		name string // Tên dữ liệu (redpanda, clickhouse, agent-sim).
+		kib  int64  // Dung lượng theo du, KiB.
 	}
+	// reportAgentRow: một dòng agents.csv kèm tiến trình chứa nó.
 	reportAgentRow struct {
-		run string
-		res LoadAgentResult
+		run string          // Tiến trình tải.
+		res LoadAgentResult // Kết quả của Agent do simulator ghi.
 	}
+	// reportAPI: một dòng api-check.tsv, đối chiếu Event Search với kho cho một Agent.
 	reportAPI struct {
-		index                   int
-		agentID                 string
-		items, distinct, differ int64
+		index                   int    // Số thứ tự Agent được hỏi.
+		agentID                 string // agent_id của Agent đó.
+		items, distinct, differ int64  // Số dòng API trả, số ID khác nhau, chênh với số ID trong kho.
 	}
 )
 
@@ -738,6 +747,9 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 	for _, s := range in.store {
 		run := runOf[s.agentID]
 		key := w.phase(run, s.time)
+		// ingest_time do ClickHouse ghi, giờ phát sinh do simulator ghi. Trong lab hai
+		// container chạy trên cùng máy Docker, dùng chung đồng hồ nhân nên trừ thẳng
+		// được; chạy trên nhiều máy thì phải đo và trừ lệch giờ trước.
 		push(storeGroups, &storeOrder, key, float64(s.ingest-s.time))
 		phaseCounts[key]++
 		physical += int64(s.copies)
