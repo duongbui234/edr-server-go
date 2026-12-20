@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -106,6 +107,12 @@ type Session struct {
 	// hostname: tên Máy ReportStatus gửi trong Status, lấy từ
 	// Config.Hostname lúc mở phiên (như HostInfo khi đăng ký).
 	hostname string
+	// clock: đồng hồ đo thời gian chờ Ack và hạn chờ trả lời (Config.Clock).
+	clock Clock
+	// replyTimeout: Config.ReplyTimeout; 0 thì chờ trả lời không giới hạn.
+	replyTimeout time.Duration
+	// onAck: Config.OnAck; nil thì không quan sát.
+	onAck func(AckObservation)
 	// Hello: kết quả mở phiên (giờ server, chu kỳ heartbeat, mốc từng luồng).
 	Hello *uplinkv1.HelloResult
 }
@@ -144,10 +151,18 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		return nil, err
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	s := &Session{conn: conn, cancel: cancel, st: st, pace: newReplayPacer(cfg.clock()), hostname: cfg.Hostname}
+	s := &Session{
+		conn: conn, cancel: cancel, st: st, pace: newReplayPacer(cfg.clock()), hostname: cfg.Hostname,
+		clock:        cfg.clock(),      // Đo Ack và hạn chờ bằng cùng đồng hồ với lịch thử lại.
+		replyTimeout: cfg.ReplyTimeout, // Mạng đứt im lặng thì Hello và lô không chờ mãi.
+		onAck:        cfg.OnAck,        // Chế độ tải đo thời gian Ack qua đây.
+	}
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
+	var reply *uplinkv1.GatewayFrame
 	if err == nil {
-		err = s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
+		// Hello đi qua cùng hạn chờ như lô: mạng đứt đúng lúc mở phiên thì
+		// Agent không treo chờ HelloResult.
+		reply, err = s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
 			InstallId:               id.InstallID,
 			MachineGuid:             machineGUID,
 			AgentVersion:            agentVersion,
@@ -155,10 +170,6 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 			QueueEpoch:              epoch,
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret, // Chỉ Agent mới nhận offer.
 		}}})
-	}
-	var reply *uplinkv1.GatewayFrame
-	if err == nil {
-		reply, err = s.recv()
 	}
 	if err == nil {
 		if s.Hello = reply.GetHelloResult(); s.Hello == nil {
@@ -243,15 +254,55 @@ func (s *Session) send(f *uplinkv1.AgentFrame) error {
 	return s.stream.Send(f)
 }
 
+// ErrReplyTimeout: Gateway không trả lời trong Config.ReplyTimeout sau khi
+// Agent gửi Hello, lô hay GapNotice. Phiên đã bị huỷ; Deliver coi là lỗi tạm
+// thời và nối lại theo lịch Q34.
+var ErrReplyTimeout = errors.New("cổng agent không trả lời trong hạn chờ")
+
 // Send gửi một frame bất kỳ rồi chờ frame trả lời. Kịch bản thường dùng
 // Flush; test dùng Send để gửi lô sai mà Flush không bao giờ tạo.
+//
+// Khi Config.ReplyTimeout dương, cả lúc gửi (có thể nghẽn khi mạng đứt và cửa
+// sổ gửi của HTTP/2 đã đầy) lẫn lúc chờ trả lời nằm trong hạn đó. Quá hạn thì
+// huỷ stream của phiên, nên phiên không dùng được nữa.
 //
 // Tham số:
 //   - f: frame gửi đi.
 //
 // Trả frame Gateway trả lời; *SessionClosedError khi Gateway đóng phiên;
-// lỗi của stream.
+// ErrReplyTimeout khi quá hạn chờ; lỗi của stream.
 func (s *Session) Send(f *uplinkv1.AgentFrame) (*uplinkv1.GatewayFrame, error) {
+	if s.replyTimeout <= 0 {
+		return s.sendAndReceive(f)
+	}
+	var timedOut atomic.Bool
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-s.clock.After(s.replyTimeout):
+			// Huỷ context của stream: Send hay Recv đang chặn trả lỗi ngay,
+			// không phải chờ TCP tự bỏ kết nối.
+			timedOut.Store(true)
+			s.cancel()
+		case <-done:
+		}
+	}()
+	reply, err := s.sendAndReceive(f)
+	close(done)
+	if timedOut.Load() {
+		// Trả lời về đúng lúc hết hạn cũng bỏ: stream đã bị huỷ.
+		return nil, ErrReplyTimeout
+	}
+	return reply, err
+}
+
+// sendAndReceive là thân của Send, không có hạn chờ.
+//
+// Tham số:
+//   - f: frame gửi đi.
+//
+// Trả frame trả lời hoặc lỗi như Send (trừ ErrReplyTimeout).
+func (s *Session) sendAndReceive(f *uplinkv1.AgentFrame) (*uplinkv1.GatewayFrame, error) {
 	// grpc-go: Send trả io.EOF khi server đã kết thúc stream; lý do thật
 	// (status hay SessionClosed) phải đọc bằng Recv.
 	if err := s.send(f); err != nil && !errors.Is(err, io.EOF) {
@@ -355,6 +406,8 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 				return res, err
 			}
 		}
+		// Giờ ngay trước khi gửi: thời gian Ack tính cả lúc gửi bị nghẽn.
+		sentAt := s.clock.Now()
 		reply, err := s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Batch{Batch: &uplinkv1.UplinkBatch{
 			Stream:         stream,
 			FirstSeq:       first,
@@ -388,6 +441,12 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 		res.AckedSeq = acked
 		if err := s.st.ack(ctx, ack.GetReceived()); err != nil {
 			return res, err
+		}
+		if s.onAck != nil {
+			// Sau khi mốc đã lưu: quan sát chỉ tính lô Agent đã thật sự bỏ
+			// khỏi hàng đợi.
+			at := s.clock.Now()
+			s.onAck(AckObservation{Stream: stream, FirstSeq: first, Records: len(items), AckedSeq: acked, Elapsed: at.Sub(sentAt), At: at})
 		}
 		if acked < first {
 			// Ack không tiến: gửi lại sẽ lặp mãi; dừng để người chạy xem.

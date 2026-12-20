@@ -107,3 +107,62 @@ func TestMainRejectsNonPositivePlanUntil(t *testing.T) {
 		})
 	}
 }
+
+// Lệnh tải (ticket 19 Phase 2) không dùng tệp trạng thái đơn của các lệnh
+// khác: mỗi Agent một tệp trong EDR_AGENT_SIM_LOAD_DIR. Thiếu
+// EDR_AGENT_SIM_STATE_FILE vẫn tới bước kiểm cấu hình tải, và số Agent không
+// dương bị từ chối trước khi đọc CA hay kết nối.
+func TestMainLoadChecksConfigWithoutStateFile(t *testing.T) {
+	for _, cmd := range []string{"load-enroll", "load"} {
+		t.Run(cmd, func(t *testing.T) {
+			setRequiredSimEnv(t)
+			unsetEnv(t, "EDR_AGENT_SIM_STATE_FILE")
+			t.Setenv("EDR_AGENT_SIM_LOAD_DIR", t.TempDir())
+			t.Setenv("EDR_AGENT_SIM_LOAD_AGENTS", "0")
+			err := agentsim.Main(t.Context(), []string{cmd}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "EDR_AGENT_SIM_LOAD_AGENTS") {
+				t.Fatalf("Main %s với 0 Agent trả %v, cần lỗi cấu hình", cmd, err)
+			}
+		})
+	}
+}
+
+// Lệnh tải mặc định theo kế hoạch "Thử tải Phase 2B": 100 Agent, 2 sự
+// kiện/giây mỗi Agent, gom tối đa một giây, 15 phút; hạn chờ trả lời 30 giây
+// để nhận ra mạng đứt mà TCP không báo.
+func TestLoadDefaultsFollowThePlan(t *testing.T) {
+	setRequiredSimEnv(t)
+	for _, name := range []string{"EDR_AGENT_SIM_LOAD_AGENTS", "EDR_AGENT_SIM_LOAD_RATE", "EDR_AGENT_SIM_LOAD_WINDOW",
+		"EDR_AGENT_SIM_LOAD_DURATION", "EDR_AGENT_SIM_REPLY_TIMEOUT"} {
+		unsetEnv(t, name)
+	}
+	t.Setenv("EDR_AGENT_SIM_LOAD_DIR", t.TempDir())
+	var cfg agentsim.LoadCLIConfig
+	if err := config.Load(&cfg); err != nil {
+		t.Fatalf("đọc cấu hình mặc định: %v", err)
+	}
+	if cfg.Agents != 100 || cfg.Rate != 2 || cfg.Window != time.Second || cfg.Duration != 15*time.Minute || cfg.ReplyTimeout != 30*time.Second {
+		t.Fatalf("mặc định = %d Agent, %d/giây, gom %s, %s, hạn chờ %s", cfg.Agents, cfg.Rate, cfg.Window, cfg.Duration, cfg.ReplyTimeout)
+	}
+}
+
+// Ba biến tải mà LoadConfig coi 0 là "mặc định" đã có mặc định ở envDefault;
+// ở CLI, 0 là cấu hình sai và bị từ chối trước khi đọc CA hay kết nối, thay
+// vì âm thầm thay bằng mặc định (CODING_STANDARDS, Cấu hình).
+func TestMainLoadRejectsZeroDefaults(t *testing.T) {
+	for name, value := range map[string]string{
+		"EDR_AGENT_SIM_LOAD_ENROLL_CONCURRENCY": "0",
+		"EDR_AGENT_SIM_LOAD_SAMPLE_TIMEOUT":     "0s",
+		"EDR_AGENT_SIM_LOAD_PROBE_GRACE":        "0s",
+	} {
+		t.Run(name, func(t *testing.T) {
+			setRequiredSimEnv(t)
+			t.Setenv("EDR_AGENT_SIM_LOAD_DIR", t.TempDir())
+			t.Setenv(name, value)
+			err := agentsim.Main(t.Context(), []string{"load"}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "phải dương") {
+				t.Fatalf("Main load với %s=%s trả %v, cần lỗi cấu hình", name, value, err)
+			}
+		})
+	}
+}
