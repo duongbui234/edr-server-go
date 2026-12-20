@@ -122,6 +122,15 @@ run_test() (
       clickhouse-client --host 127.0.0.1 --user "$EDR_CLICKHOUSE_USER" -q "$1"
   }
 
+  # redpanda_rpk chạy rpk bằng danh tính cấp quyền của lab qua TLS và SCRAM
+  # (như lab-events), để đọc dung lượng thật của từng topic cuối bài.
+  redpanda_rpk() {
+    timeout 60 "${compose[@]}" exec -T -e RPK_USER=edr_provision -e RPK_PASS="$EDR_KAFKA_PROVISION_PASSWORD" \
+      -e RPK_SASL_MECHANISM=SCRAM-SHA-256 -e RPK_TLS_CA=/etc/edr/store-tls/ca.crt \
+      -e RPK_ADMIN_TLS_CA=/etc/edr/store-tls/ca.crt -e RPK_ADMIN_HOSTS=127.0.0.1:9644 \
+      -e RPK_BROKERS=redpanda:9092 -e RPK_GLOBALS_COMMAND_TIMEOUT=30s redpanda rpk "$@"
+  }
+
   # console_curl gọi API Gateway như trình duyệt cùng origin (-k: chứng chỉ tự ký của lab).
   console_curl() { curl -sk --max-time 60 -H "Origin: $base" "$@"; }
 
@@ -387,6 +396,11 @@ YAML
     FROM edr.events GROUP BY event_id, agent_id, queue_epoch, record_seq FORMAT TSV" >"$dir/store.tsv"
   clickhouse_sql "SELECT sum(rows), sum(bytes_on_disk) FROM system.parts
     WHERE active AND database = 'edr' AND table = 'events' FORMAT TSV" >"$dir/parts.tsv"
+  # Byte thật của log từng topic (R6: dung lượng bus cần cho phần tồn). "du"
+  # ở disk.tsv gồm cả phần Redpanda cấp trước cho segment nên không dùng
+  # được để tính byte mỗi sự kiện.
+  redpanda_rpk cluster logdirs describe --aggregate-into topic >"$dir/topics.txt" 2>>"$dir/setup.log" ||
+    echo "[$test] không đọc được dung lượng topic" >&2
 
   # "Không đếm trùng sự kiện logic": tập ID Event Search trả cho Agent đầu
   # và Agent cuối (Agent gửi đều của bài network) phải đúng bằng tập ID logic
