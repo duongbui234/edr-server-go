@@ -141,7 +141,7 @@ func ReconcileReceiveHolds(ctx context.Context, db *sql.DB, opts RecoveryOptions
 			// Giao dịch đã rollback: khoảng của Agent giữ nguyên.
 			result.Failed++
 			result.Kept += len(holds[agent])
-			failures = append(failures, fmt.Errorf("Agent %s: %w", agent, err))
+			failures = append(failures, fmt.Errorf("đối soát Agent %s: %w", agent, err))
 			log.ErrorContext(ctx, "đối soát lỗi, giữ chặn", "agent_id", agent, "error", err)
 			continue
 		}
@@ -378,7 +378,7 @@ func reconcileAgent(ctx context.Context, db *sql.DB, recorder *audit.Recorder, r
 			// Phần còn lại giữ giờ lập của khoảng gốc để số đo tuổi không bị đặt lại.
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO agent_receive_hold (agent_id, stream, queue_epoch, first_seq, last_seq, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6)`, agent, int16(rest.stream), rest.epoch, rest.first, rest.last, h.createdAt); err != nil {
+				VALUES ($1, $2, $3, $4, $5, $6)`, agent, int32(rest.stream), rest.epoch, rest.first, rest.last, h.createdAt); err != nil {
 				return out, fmt.Errorf("tách khoảng chặn: %w", err)
 			}
 			out.kept++
@@ -399,7 +399,7 @@ func reconcileAgent(ctx context.Context, db *sql.DB, recorder *audit.Recorder, r
 			INSERT INTO agent_receive_pending
 			  (agent_id, stream, queue_epoch, record_seq, fingerprint, group_id, hostname, received_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			agent, int16(p.stream), p.epoch, p.seq, p.copy.fingerprint, p.copy.group, p.copy.hostname,
+			agent, int32(p.stream), p.epoch, p.seq, p.copy.fingerprint, p.copy.group, p.copy.hostname,
 			time.UnixMilli(p.copy.received).UTC()); err != nil {
 			return out, fmt.Errorf("dựng lại chỗ giữ: %w", err)
 		}

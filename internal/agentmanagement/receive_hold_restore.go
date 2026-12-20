@@ -154,7 +154,7 @@ func RestoreReceiveHolds(ctx context.Context, db *sql.DB, opts RecoveryOptions) 
 	for _, agent := range agents {
 		plan, err := restoreAgent(ctx, tx, agent, summary, now)
 		if err != nil {
-			return RestoreResult{}, fmt.Errorf("Agent %s: %w", agent, err)
+			return RestoreResult{}, fmt.Errorf("lập phạm vi chặn cho Agent %s: %w", agent, err)
 		}
 		if plan.absent {
 			result.Absent++
@@ -259,7 +259,7 @@ func restoreAgent(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *sto
 		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO agent_receive_hold (agent_id, stream, queue_epoch, first_seq, last_seq)
-			VALUES ($1, $2, $3, $4, $5)`, agent, int16(want.stream), want.epoch, want.first, want.last); err != nil {
+			VALUES ($1, $2, $3, $4, $5)`, agent, int32(want.stream), want.epoch, want.first, want.last); err != nil {
 			return plan, fmt.Errorf("ghi khoảng chặn: %w", err)
 		}
 		plan.written = append(plan.written, want)

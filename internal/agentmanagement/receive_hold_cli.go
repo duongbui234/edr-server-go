@@ -31,11 +31,11 @@ const (
 	// EnvRestoreClickHouseCAFile: CA công khai của kho (/etc/edr/store-tls/ca.crt).
 	EnvRestoreClickHouseCAFile = "EDR_AGENT_MANAGEMENT_RESTORE_CLICKHOUSE_CA_FILE"
 	// EnvRestoreClickHousePassword: mật khẩu danh tính chỉ đọc edr_restore.
-	EnvRestoreClickHousePassword = "EDR_CLICKHOUSE_RESTORE_PASSWORD"
+	EnvRestoreClickHousePassword = "EDR_CLICKHOUSE_RESTORE_PASSWORD" // #nosec G101 -- tên biến môi trường, không phải mật khẩu.
 )
 
 // receiveHoldUsage là cách dùng in khi lệnh sai.
-const receiveHoldUsage = "dùng: edr-agent-management receive-hold restore | receive-hold reconcile [--agent UUID]..."
+const receiveHoldUsage = "dùng: edr-agent-management receive-hold restore | receive-hold reconcile [--agent UUID, lặp được]"
 
 // runtimeRole là role PostgreSQL của tiến trình Agent Management đang phục vụ
 // (ADR 0009); lệnh lập phạm vi từ chối chạy khi role này còn phiên.
