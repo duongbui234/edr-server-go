@@ -453,6 +453,10 @@ enum UplinkErrorReason {
   // FAILED_PRECONDITION: phần xác nhận không khớp epoch, khoảng nối tiếp
   // hoặc fingerprint đã giữ chỗ; mốc giữ nguyên.
   UPLINK_ERROR_REASON_RESERVATION_MISMATCH = 6;
+  // FAILED_PRECONDITION: phần chưa xác nhận giao một khoảng chặn sau khôi
+  // phục PostgreSQL (06.1 Q50 bước 2); đã rollback, mốc và chỗ giữ giữ
+  // nguyên. Gateway trả Reject RETRY_LATER kèm thời gian chờ, phiên vẫn mở.
+  UPLINK_ERROR_REASON_RECEIVE_HELD = 7;
 }
 
 // Agent Management phục vụ Gateway. Chỉ Gateway gọi, qua mạng nội bộ.

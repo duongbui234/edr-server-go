@@ -88,7 +88,7 @@ func OpenSessionReason(err error) (amv1.OpenSessionErrorReason, bool) {
 //
 // Tham số:
 //   - code:   PERMISSION_DENIED cho lỗi phiên, FAILED_PRECONDITION cho
-//     RESERVATION_MISMATCH, theo comment của từng giá trị enum.
+//     RESERVATION_MISMATCH và RECEIVE_HELD, theo comment của từng giá trị enum.
 //   - reason: giá trị UplinkErrorReason.
 //   - msg:    thông điệp cho log, không chứa fingerprint hay payload.
 func UplinkError(code codes.Code, reason amv1.UplinkErrorReason, msg string) error {

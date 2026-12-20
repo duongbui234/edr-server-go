@@ -52,6 +52,12 @@ const (
 	// chỗ, hạn ghi bus và hạn xác nhận cộng lại), còn lịch Q34 của agent đã
 	// tự giãn khi quá tải kéo dài.
 	overloadRetryAfterMs = uint32(time.Second / time.Millisecond)
+	// receiveHeldRetryAfterMs: thời gian chờ báo cho agent khi lô giao phạm
+	// vi chặn sau khôi phục (Reject RETRY_LATER; 06.1 Q50 bước 2). Phạm vi
+	// chỉ được thu hẹp khi vận hành chạy đối soát, việc tính bằng phút, nên
+	// lấy bằng mức trần 60 giây của lịch thử lại Q34 để Agent không gửi lại
+	// liên tục. Đề xuất của người viết, chưa chốt.
+	receiveHeldRetryAfterMs = uint32(time.Minute / time.Millisecond)
 )
 
 // Options là những gì cổng agent cần để chạy. Run điền từ cấu hình; test

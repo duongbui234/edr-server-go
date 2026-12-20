@@ -115,6 +115,10 @@ const (
 	// FAILED_PRECONDITION: phần xác nhận không khớp epoch, khoảng nối tiếp
 	// hoặc fingerprint đã giữ chỗ; mốc giữ nguyên.
 	UplinkErrorReason_UPLINK_ERROR_REASON_RESERVATION_MISMATCH UplinkErrorReason = 6
+	// FAILED_PRECONDITION: phần chưa xác nhận giao một khoảng chặn sau khôi
+	// phục PostgreSQL (06.1 Q50 bước 2); đã rollback, mốc và chỗ giữ giữ
+	// nguyên. Gateway trả Reject RETRY_LATER kèm thời gian chờ, phiên vẫn mở.
+	UplinkErrorReason_UPLINK_ERROR_REASON_RECEIVE_HELD UplinkErrorReason = 7
 )
 
 // Enum value maps for UplinkErrorReason.
@@ -127,6 +131,7 @@ var (
 		4: "UPLINK_ERROR_REASON_UNENROLLED",
 		5: "UPLINK_ERROR_REASON_FORBIDDEN",
 		6: "UPLINK_ERROR_REASON_RESERVATION_MISMATCH",
+		7: "UPLINK_ERROR_REASON_RECEIVE_HELD",
 	}
 	UplinkErrorReason_value = map[string]int32{
 		"UPLINK_ERROR_REASON_UNSPECIFIED":          0,
@@ -136,6 +141,7 @@ var (
 		"UPLINK_ERROR_REASON_UNENROLLED":           4,
 		"UPLINK_ERROR_REASON_FORBIDDEN":            5,
 		"UPLINK_ERROR_REASON_RESERVATION_MISMATCH": 6,
+		"UPLINK_ERROR_REASON_RECEIVE_HELD":         7,
 	}
 )
 
@@ -1533,7 +1539,7 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"&OPEN_SESSION_ERROR_REASON_CERT_REVOKED\x10\x01\x12(\n" +
 	"$OPEN_SESSION_ERROR_REASON_UNENROLLED\x10\x02\x12/\n" +
 	"+OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION\x10\x03\x121\n" +
-	"-OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED\x10\x04*\x9d\x02\n" +
+	"-OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED\x10\x04*\xc3\x02\n" +
 	"\x11UplinkErrorReason\x12#\n" +
 	"\x1fUPLINK_ERROR_REASON_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cUPLINK_ERROR_REASON_REPLACED\x10\x01\x12&\n" +
@@ -1541,7 +1547,8 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	" UPLINK_ERROR_REASON_CERT_REVOKED\x10\x03\x12\"\n" +
 	"\x1eUPLINK_ERROR_REASON_UNENROLLED\x10\x04\x12!\n" +
 	"\x1dUPLINK_ERROR_REASON_FORBIDDEN\x10\x05\x12,\n" +
-	"(UPLINK_ERROR_REASON_RESERVATION_MISMATCH\x10\x062\xd2\t\n" +
+	"(UPLINK_ERROR_REASON_RESERVATION_MISMATCH\x10\x06\x12$\n" +
+	" UPLINK_ERROR_REASON_RECEIVE_HELD\x10\a2\xd2\t\n" +
 	"\x16AgentManagementService\x12i\n" +
 	"\x06Enroll\x12..edr.internal.agentmanagement.v1.EnrollRequest\x1a/.edr.internal.agentmanagement.v1.EnrollResponse\x12\x8d\x01\n" +
 	"\x12ClassifyEnrollment\x12:.edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest\x1a;.edr.internal.agentmanagement.v1.ClassifyEnrollmentResponse\x12\x9c\x01\n" +
