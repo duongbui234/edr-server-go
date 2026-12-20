@@ -25,6 +25,7 @@ const (
 	AgentAdministrationService_EmergencyRevokeCertificate_FullMethodName = "/edr.internal.agentmanagement.v1.AgentAdministrationService/EmergencyRevokeCertificate"
 	AgentAdministrationService_ListMachines_FullMethodName               = "/edr.internal.agentmanagement.v1.AgentAdministrationService/ListMachines"
 	AgentAdministrationService_GetMachine_FullMethodName                 = "/edr.internal.agentmanagement.v1.AgentAdministrationService/GetMachine"
+	AgentAdministrationService_GetReceiveGapCounts_FullMethodName        = "/edr.internal.agentmanagement.v1.AgentAdministrationService/GetReceiveGapCounts"
 	AgentAdministrationService_ListAgentGroups_FullMethodName            = "/edr.internal.agentmanagement.v1.AgentAdministrationService/ListAgentGroups"
 	AgentAdministrationService_CreateAgentGroup_FullMethodName           = "/edr.internal.agentmanagement.v1.AgentAdministrationService/CreateAgentGroup"
 	AgentAdministrationService_ListEnrollmentTokens_FullMethodName       = "/edr.internal.agentmanagement.v1.AgentAdministrationService/ListEnrollmentTokens"
@@ -46,6 +47,7 @@ type AgentAdministrationServiceClient interface {
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
 	ListMachines(ctx context.Context, in *ListMachinesRequest, opts ...grpc.CallOption) (*ListMachinesResponse, error)
 	GetMachine(ctx context.Context, in *GetMachineRequest, opts ...grpc.CallOption) (*GetMachineResponse, error)
+	GetReceiveGapCounts(ctx context.Context, in *GetReceiveGapCountsRequest, opts ...grpc.CallOption) (*GetReceiveGapCountsResponse, error)
 	ListAgentGroups(ctx context.Context, in *ListAgentGroupsRequest, opts ...grpc.CallOption) (*ListAgentGroupsResponse, error)
 	CreateAgentGroup(ctx context.Context, in *CreateAgentGroupRequest, opts ...grpc.CallOption) (*CreateAgentGroupResponse, error)
 	ListEnrollmentTokens(ctx context.Context, in *ListEnrollmentTokensRequest, opts ...grpc.CallOption) (*ListEnrollmentTokensResponse, error)
@@ -99,6 +101,16 @@ func (c *agentAdministrationServiceClient) GetMachine(ctx context.Context, in *G
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetMachineResponse)
 	err := c.cc.Invoke(ctx, AgentAdministrationService_GetMachine_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentAdministrationServiceClient) GetReceiveGapCounts(ctx context.Context, in *GetReceiveGapCountsRequest, opts ...grpc.CallOption) (*GetReceiveGapCountsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetReceiveGapCountsResponse)
+	err := c.cc.Invoke(ctx, AgentAdministrationService_GetReceiveGapCounts_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +217,7 @@ type AgentAdministrationServiceServer interface {
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
 	ListMachines(context.Context, *ListMachinesRequest) (*ListMachinesResponse, error)
 	GetMachine(context.Context, *GetMachineRequest) (*GetMachineResponse, error)
+	GetReceiveGapCounts(context.Context, *GetReceiveGapCountsRequest) (*GetReceiveGapCountsResponse, error)
 	ListAgentGroups(context.Context, *ListAgentGroupsRequest) (*ListAgentGroupsResponse, error)
 	CreateAgentGroup(context.Context, *CreateAgentGroupRequest) (*CreateAgentGroupResponse, error)
 	ListEnrollmentTokens(context.Context, *ListEnrollmentTokensRequest) (*ListEnrollmentTokensResponse, error)
@@ -235,6 +248,9 @@ func (UnimplementedAgentAdministrationServiceServer) ListMachines(context.Contex
 }
 func (UnimplementedAgentAdministrationServiceServer) GetMachine(context.Context, *GetMachineRequest) (*GetMachineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetMachine not implemented")
+}
+func (UnimplementedAgentAdministrationServiceServer) GetReceiveGapCounts(context.Context, *GetReceiveGapCountsRequest) (*GetReceiveGapCountsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetReceiveGapCounts not implemented")
 }
 func (UnimplementedAgentAdministrationServiceServer) ListAgentGroups(context.Context, *ListAgentGroupsRequest) (*ListAgentGroupsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAgentGroups not implemented")
@@ -353,6 +369,24 @@ func _AgentAdministrationService_GetMachine_Handler(srv interface{}, ctx context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentAdministrationServiceServer).GetMachine(ctx, req.(*GetMachineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentAdministrationService_GetReceiveGapCounts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetReceiveGapCountsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentAdministrationServiceServer).GetReceiveGapCounts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentAdministrationService_GetReceiveGapCounts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentAdministrationServiceServer).GetReceiveGapCounts(ctx, req.(*GetReceiveGapCountsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -541,6 +575,10 @@ var AgentAdministrationService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetMachine",
 			Handler:    _AgentAdministrationService_GetMachine_Handler,
+		},
+		{
+			MethodName: "GetReceiveGapCounts",
+			Handler:    _AgentAdministrationService_GetReceiveGapCounts_Handler,
 		},
 		{
 			MethodName: "ListAgentGroups",

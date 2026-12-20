@@ -44,7 +44,7 @@ else
   echo "giữ nguyên $env_file"
 fi
 
-# CA của kho chỉ dùng để ký hai chứng chỉ máy chủ. Mỗi kho chỉ được mount
+# CA của kho ký hai chứng chỉ máy chủ và chứng chỉ client Prometheus. Mỗi kho chỉ được mount
 # khoá của nó. Client chỉ nhận ca.crt. Tạo cả bộ trong thư mục tạm để lần
 # chạy lỗi không để lại bộ chứng chỉ dở. Các tệp con đọc được bởi UID
 # container qua bind mount; thư mục trên host chỉ chủ sở hữu được mở.
@@ -64,7 +64,14 @@ if [[ ! -d "$dir/store-tls" ]]; then
       -CAcreateserial -days 365 -extfile "$tls_stage/extensions" -out "$tls_stage/$store.crt" 2>/dev/null
     openssl verify -CAfile "$tls_stage/ca.crt" -verify_hostname "$store" "$tls_stage/$store.crt" >/dev/null
   done
-  rm "$tls_stage"/{ca.key,ca.srl,extensions,redpanda.csr,clickhouse.csr}
+  # Prometheus chỉ nhận một lá clientAuth, không dùng chung khoá với broker.
+  printf 'extendedKeyUsage=clientAuth\nkeyUsage=critical,digitalSignature\n' >"$tls_stage/extensions"
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+    -subj /CN=prometheus -keyout "$tls_stage/prometheus.key" -out "$tls_stage/prometheus.csr" 2>/dev/null
+  openssl x509 -req -in "$tls_stage/prometheus.csr" -CA "$tls_stage/ca.crt" -CAkey "$tls_stage/ca.key" \
+    -days 365 -extfile "$tls_stage/extensions" -out "$tls_stage/prometheus.crt" 2>/dev/null
+  openssl verify -CAfile "$tls_stage/ca.crt" -purpose sslclient "$tls_stage/prometheus.crt" >/dev/null
+  rm "$tls_stage"/{ca.key,ca.srl,extensions,redpanda.csr,clickhouse.csr,prometheus.csr}
   chmod 0444 "$tls_stage"/* # UID container chỉ cần đọc từng tệp được mount.
   mv -T "$tls_stage" "$dir/store-tls"
   echo "đã cấp chứng chỉ TLS của kho trong $dir/store-tls"

@@ -7,6 +7,8 @@ set -eu
 
 rpk cluster config set write_caching_default=false auto_create_topics_enabled=false kafka_enable_authorization=true
 rpk cluster config set superusers '["edr_provision"]'
+# Prometheus cần số đo offset của từng partition và consumer group.
+rpk cluster config set enable_consumer_group_metrics '["group","partition"]'
 
 # provision_user nhận tên ($1) và mật khẩu ($2) của một danh tính từ biến
 # triển khai. Cập nhật nếu có, tạo nếu chưa có. Không in đầu ra có thể chứa
@@ -19,6 +21,9 @@ provision_user() {
   fi
 }
 provision_user edr_provision "$RPK_PASS"
+# Bật kiểm quyền HTTP trước khi Compose mở Prometheus. Chứng chỉ client của
+# Prometheus chỉ qua lớp mTLS, không cấp quyền Admin API cho nó.
+rpk cluster config set admin_api_require_auth true
 provision_user agent-gateway "$EDR_KAFKA_AGENT_GATEWAY_PASSWORD"
 provision_user agent-management "$EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD"
 provision_user identity-access "$EDR_KAFKA_IDENTITY_ACCESS_PASSWORD"

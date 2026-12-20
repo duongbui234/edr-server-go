@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, KeyRound, LogOut, Monitor, Moon, Sun, UserRound } from "lucide-react";
+import { Activity, ChevronDown, KeyRound, LogOut, Monitor, Moon, Sun, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { adminRoutes } from "../admin-routes";
@@ -121,6 +121,7 @@ export function Header() {
         <Brand />
         {role && <nav aria-label="Điều hướng chính" className="order-last flex w-full flex-wrap gap-1 sm:order-none sm:w-auto">
           <NavLink to="/machines" className={navClass}><Monitor aria-hidden="true" size={16} />Máy</NavLink>
+          <NavLink to="/collection" className={navClass}><Activity aria-hidden="true" size={16} />Tình trạng thu thập</NavLink>
           {role === "administrator" && adminRoutes.map(({ path, icon: Icon, label }) => Icon && (
             <NavLink key={path} to={path} className={navClass}><Icon aria-hidden="true" size={16} />{label}</NavLink>
           ))}

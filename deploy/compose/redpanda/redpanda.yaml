@@ -41,15 +41,24 @@ redpanda:
     - address: redpanda
       port: 9092
       name: internal
-  # Admin API của lab một node: chỉ job cấp quyền dùng chung network namespace
-  # và lệnh docker exec mới gọi được loopback; client Kafka không vào được.
+  # Job cấp quyền gọi Admin API trên loopback. Listener trên mạng data chỉ
+  # nhận chứng chỉ client Prometheus, và Admin API còn kiểm quyền HTTP.
   admin:
     - address: 127.0.0.1
       port: 9644
       name: local
+    - address: 0.0.0.0
+      port: 9645
+      name: monitoring
   admin_api_tls:
     - name: local
       enabled: true
+      cert_file: /etc/edr/store-tls/server.crt
+      key_file: /etc/edr/store-tls/server.key
+    - name: monitoring
+      enabled: true
+      require_client_auth: true
+      truststore_file: /etc/edr/store-tls/ca.crt
       cert_file: /etc/edr/store-tls/server.crt
       key_file: /etc/edr/store-tls/server.key
   # Tắt chế độ dev của image: chế độ đó nới các bảo đảm ghi bền và kiểm

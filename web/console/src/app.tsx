@@ -8,6 +8,7 @@ import { FormAlert } from "./components/auth-form";
 import { Header } from "./components/header";
 import { Button } from "./components/ui/button";
 import { ChangePasswordPage } from "./pages/change-password";
+import { CollectionPage } from "./pages/collection";
 import { LoginPage } from "./pages/login";
 import { MachinesPage } from "./pages/machines";
 
@@ -62,6 +63,7 @@ export function App() {
             <Route path="/change-password" element={session ? <ChangePasswordPage /> : <Navigate to="/login" replace />} />
             <Route element={<RequireFullSession />}>
               <Route path="/machines" element={<MachinesPage />} />
+              <Route path="/collection" element={<CollectionPage />} />
               <Route element={<RequireAdministrator />}>
                 {adminRoutes.map(({ path, component: Component }) => <Route key={path} path={path} element={<Component />} />)}
               </Route>

@@ -292,6 +292,15 @@ check "ClickHouse không có cổng HTTP thường" fails probe data http://clic
 check "ClickHouse từ chối HTTP thường trên cổng TLS" fails probe data http://clickhouse:8443/ping
 check "ClickHouse tách khỏi mạng backend" fails probe backend https://clickhouse:8443/ping
 check "Admin API Redpanda chỉ ở loopback" fails probe data https://redpanda:9644/v1/status/ready
+check "Redpanda không phục vụ số đo qua HTTP thường" fails probe data http://redpanda:9645/public_metrics
+check "Redpanda không phục vụ số đo cho client thiếu chứng chỉ" fails probe data https://redpanda:9645/public_metrics
+# Mô phỏng client scrape có cert nhưng không có mật khẩu quản trị (HTTP 401/403).
+check "Danh tính Prometheus không đọc được cấu hình quản trị Redpanda" bash -c '
+  tls_dir="$1"; network="$2"
+  code="$(docker run --rm --network "$network" --entrypoint curl     -v "$tls_dir/ca.crt:/ca.crt:ro" -v "$tls_dir/prometheus.crt:/client.crt:ro"     -v "$tls_dir/prometheus.key:/client.key:ro" redpandadata/redpanda:v26.3.1     -sS --max-time 5 --cacert /ca.crt --cert /client.crt --key /client.key     -o /dev/null -w "%{http_code}" https://redpanda:9645/v1/cluster_config)" || exit
+  [[ "$code" == 401 || "$code" == 403 ]]
+' bash "${EDR_STORE_TLS_DIR:-$root/deploy/compose/store-tls}" "${project}_data"
+
 # Pandaproxy (8082) và Schema Registry (8081) của Redpanda tắt hẳn: cùng
 # mạng data, cùng container dò như lần đối chứng ở trên mà không gọi được.
 check "Redpanda không chạy Pandaproxy (8082)" fails probe data http://redpanda:8082/topics
@@ -551,6 +560,51 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     grep -oE '"machine_id":"[a-f0-9-]{36}"' | head -1 | cut -d'"' -f4 || true)"
   check "chi tiết bản cài có lần ghi kho cuối qua HTTPS" \
     grep -q '"last_ingest_at":"[0-9]' <(console_curl -b "$jar" "$console_base/api/v1/machines/$machine_id/installations/$agent_id/last-ingest")
+  # Chờ Prometheus thu đúng offset và bộ đếm Vector trước khi thử mất nguồn.
+  collection_url="$console_base/api/v1/collection/status"
+  collection_ready() {
+    local body
+    body="$(console_curl -b "$jar" "$collection_url")"
+    [[ "$(grep -o '"status":"normal"' <<<"$body" | wc -l)" = 3 ]] &&
+      grep -q '"error_code":"INVALID_RAW_ENVELOPE","count":"1"' <<<"$body" &&
+      grep -q '"error_code":"DELIVERY_REJECTED","count":"0"' <<<"$body"
+  }
+  check "Tình trạng thu thập đọc được offset và DLQ qua HTTPS" eventually 45 collection_ready
+  check "Tình trạng thu thập từ chối PromQL" \
+    test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" "$collection_url?query=up")" = 400
+
+  "${compose[@]}" stop prometheus
+  metrics_off="$(console_curl -b "$jar" "$collection_url")"
+  check "Prometheus dừng: các chặng báo Chưa có số liệu" \
+    test "$(grep -o '"status":"no_data"' <<<"$metrics_off" | wc -l)" = 4
+  # Dùng bản cài riêng để các ca đếm lô của bản cài chính sau restart giữ nguyên.
+  outage_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
+  outage_agent="$(sim_state="${sim_state%.db}-prometheus.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$outage_token")"
+  outage_agent="${outage_agent#enrolled agent_id=}"
+  check "Prometheus dừng: KT-05 mới vẫn được Ack" \
+    test "$(sim_state="${sim_state%.db}-prometheus.db" sim kt05 || true)" = "kt05 agent_id=$outage_agent batches=1 acked=3 acked_seq=3"
+  outage_events() {
+    local body
+    body="$(console_curl -b "$jar" "$console_base/api/v1/events?agent_id=$outage_agent&time_basis=received")"
+    [[ "$(grep -o '"event_id":' <<<"$body" | wc -l)" = "$1" ]]
+  }
+  check "Prometheus dừng: ghi kho và tra cứu đủ ba sự kiện mới" eventually 60 outage_events 3
+  "${compose[@]}" start prometheus
+  check "Prometheus thu lại được số đo sau khi khởi động" eventually 45 collection_ready
+
+  # Dừng riêng kho sau khi đã có offset làm mốc. Chờ chuỗi thử lại dài đủ
+  # 60 giây theo số đo, rồi cho sink tiếp tục mà không khởi động lại.
+  "${compose[@]}" stop clickhouse
+  check "ClickHouse dừng: Agent vẫn nhận Ack tới số 6" \
+    test "$(sim_state="${sim_state%.db}-prometheus.db" sim kt05 || true)" = "kt05 agent_id=$outage_agent batches=1 acked=3 acked_seq=6"
+  collection_degraded() {
+    grep -Eq '"storage":\{"status":"degraded","pending":"3","oldest_age_ms":"[0-9]+","destination_error_ms":"[0-9]+"' \
+      <(console_curl -b "$jar" "$collection_url")
+  }
+  check "ClickHouse dừng: Ghi kho báo Suy giảm, còn ba sự kiện chờ" eventually 105 collection_degraded
+  "${compose[@]}" start clickhouse
+  check "ClickHouse trở lại: đủ sáu sự kiện tra cứu được" eventually 90 outage_events 6
+  check "ClickHouse trở lại: Ghi kho về Bình thường" eventually 45 collection_ready
   # Tạo tài khoản thử rồi đăng nhập sai 5 lần: lần thứ 5 khoá tạm và ghi một
   # dòng outbox; worker phát lên topic alert của Redpanda.
   smoke_user="$(console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \

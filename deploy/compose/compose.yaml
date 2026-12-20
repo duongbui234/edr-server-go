@@ -220,7 +220,7 @@ services:
     # Đủ để Redpanda ghi xong segment đang mở trước khi bị kill.
     stop_grace_period: 30s
     networks: [data]
-    # Không có "ports": Kafka TLS (9092) chỉ trong mạng data; Admin API và RPC ở loopback.
+    # Không có "ports": Kafka TLS (9092) và scrape mTLS (9645) chỉ trong mạng data.
 
   # Đặt thuộc tính cấp cụm của Redpanda ở mỗi lần dựng lab, kể cả với volume
   # đã có cụm từ trước (Redpanda chỉ đọc chúng từ tệp lúc khởi tạo cụm):
@@ -439,6 +439,30 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # Chỉ cần Redpanda và ClickHouse: nằm riêng trên mạng data.
+    networks: [data]
+
+  # Số đo nội bộ, độc lập với readiness của luồng sự kiện. Chỉ mở trên data.
+  prometheus:
+    build: ../prometheus
+    image: edr-prometheus:dev
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
+    # Sau khi quyền quản trị HTTP đã bật, chỉ truy vấn /public_metrics.
+    depends_on:
+      redpanda-config:
+        condition: service_completed_successfully
+    volumes:
+      - *store-ca
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/prometheus.crt:/etc/edr/store-tls/client.crt:ro
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/prometheus.key:/etc/edr/store-tls/client.key:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks: [data]
 
   # Bước khởi tạo CA: chạy một lần rồi thoát, trước Agent Management và
@@ -686,6 +710,8 @@ services:
       EDR_EVENT_SEARCH_CLICKHOUSE_URL: https://clickhouse:8443
       EDR_EVENT_SEARCH_CLICKHOUSE_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
+      # Không depends_on: mất số đo không làm Event Search ngừng đọc kho.
+      EDR_EVENT_SEARCH_PROMETHEUS_URL: http://prometheus:9090
       EDR_EVENT_SEARCH_MAX_CLOCK_SKEW: ${EDR_EVENT_SEARCH_MAX_CLOCK_SKEW:-5s}
       EDR_EVENT_SEARCH_AUDIT_ENABLED: ${EDR_EVENT_SEARCH_AUDIT_ENABLED:-true}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
@@ -858,6 +884,7 @@ volumes:
   # Dữ liệu của ba kho việc 0.2, còn sau khi down/up.
   redpanda-data: {}
   clickhouse-data: {}
+  prometheus-data: {} # Giữ lịch sử 7 ngày khi dựng lại service.
   # data_dir của Event normalize (trước Phase 2: service vector).
   vector-data: {}
   # data_dir của Event sink.

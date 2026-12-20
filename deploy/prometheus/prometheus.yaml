@@ -1,0 +1,49 @@
+global:
+  # Cùng chu kỳ dùng để ước lượng tuổi chờ và chuỗi lỗi trong 9.1 mục 5.2.
+  scrape_interval: 15s
+  scrape_timeout: 5s
+scrape_configs:
+  - job_name: redpanda
+    metrics_path: /public_metrics
+    scheme: https
+    # Danh tính chỉ scrape. Prometheus không nhận mật khẩu quản trị của broker.
+    tls_config:
+      ca_file: /etc/edr/store-tls/ca.crt
+      cert_file: /etc/edr/store-tls/client.crt
+      key_file: /etc/edr/store-tls/client.key
+    honor_timestamps: false # Tuổi và chuỗi dùng cùng đồng hồ scrape của Prometheus.
+    static_configs:
+      - targets: ['redpanda:9645']
+    metric_relabel_configs:
+      # Chỉ giữ hai số đo offset cho các nhóm/chặng của đường sự kiện.
+      - source_labels: [__name__]
+        regex: redpanda_kafka_(max_offset|consumer_group_committed_offset)
+        action: keep
+      - source_labels: [redpanda_topic]
+        regex: agent\.events\.raw|agent\.scan|events\.norm
+        action: keep
+      - source_labels: [redpanda_group]
+        regex: '|edr-event-normalize|edr-event-sink'
+        action: keep
+  - job_name: event-normalize
+    honor_timestamps: false # Tuổi và chuỗi dùng cùng đồng hồ scrape của Prometheus.
+    static_configs:
+      - targets: ['event-normalize:9598']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: edr_event_normalize_dlq_records_total|edr_kafka_source_delivery_failures_total|vector_component_sent_events_total
+        action: keep
+      - source_labels: [__name__, component_id]
+        regex: '(edr_.*;.*|vector_component_sent_events_total;(raw_batches|normalized_events))'
+        action: keep
+  - job_name: event-sink
+    honor_timestamps: false # Tuổi và chuỗi dùng cùng đồng hồ scrape của Prometheus.
+    static_configs:
+      - targets: ['event-sink:9598']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: edr_event_sink_dlq_records_total|edr_kafka_source_delivery_failures_total|vector_http_client_(errors|responses)_total|vector_component_sent_events_total|vector_uptime_seconds
+        action: keep
+      - source_labels: [__name__, component_id]
+        regex: '((edr_.*|vector_http_client_(errors|responses)_total|vector_uptime_seconds);.*|vector_component_sent_events_total;event_store)'
+        action: keep
