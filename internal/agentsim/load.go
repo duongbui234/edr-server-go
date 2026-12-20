@@ -463,7 +463,9 @@ func (r *loadRun) onAck(a *loadAgent) func(AckObservation) {
 			}
 		}
 		a.mu.Unlock()
-		if r.prober == nil {
+		// Không có mẫu tới hạn thì không đọc tệp trạng thái: hàm chạy trên
+		// goroutine gửi của phiên, mỗi lô một lần.
+		if r.prober == nil || len(ready) == 0 {
 			return
 		}
 		epoch, err := a.st.QueueEpoch(context.Background())

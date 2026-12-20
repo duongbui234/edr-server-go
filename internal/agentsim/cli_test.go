@@ -145,3 +145,24 @@ func TestLoadDefaultsFollowThePlan(t *testing.T) {
 		t.Fatalf("mặc định = %d Agent, %d/giây, gom %s, %s, hạn chờ %s", cfg.Agents, cfg.Rate, cfg.Window, cfg.Duration, cfg.ReplyTimeout)
 	}
 }
+
+// Ba biến tải mà LoadConfig coi 0 là "mặc định" đã có mặc định ở envDefault;
+// ở CLI, 0 là cấu hình sai và bị từ chối trước khi đọc CA hay kết nối, thay
+// vì âm thầm thay bằng mặc định (CODING_STANDARDS, Cấu hình).
+func TestMainLoadRejectsZeroDefaults(t *testing.T) {
+	for name, value := range map[string]string{
+		"EDR_AGENT_SIM_LOAD_ENROLL_CONCURRENCY": "0",
+		"EDR_AGENT_SIM_LOAD_SAMPLE_TIMEOUT":     "0s",
+		"EDR_AGENT_SIM_LOAD_PROBE_GRACE":        "0s",
+	} {
+		t.Run(name, func(t *testing.T) {
+			setRequiredSimEnv(t)
+			t.Setenv("EDR_AGENT_SIM_LOAD_DIR", t.TempDir())
+			t.Setenv(name, value)
+			err := agentsim.Main(t.Context(), []string{"load"}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "phải dương") {
+				t.Fatalf("Main load với %s=%s trả %v, cần lỗi cấu hình", name, value, err)
+			}
+		})
+	}
+}

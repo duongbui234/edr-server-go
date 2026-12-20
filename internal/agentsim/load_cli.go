@@ -40,7 +40,8 @@ type LoadCLIConfig struct {
 	// StartAt: giờ bắt đầu phát (RFC 3339); rỗng thì bắt đầu ngay khi mọi
 	// Agent đã mở phiên.
 	StartAt time.Time `env:"EDR_AGENT_SIM_LOAD_START_AT"`
-	// StatusEvery: chu kỳ Status mỗi Agent.
+	// StatusEvery: chu kỳ Status mỗi Agent; 0 thì chỉ gửi một Status lúc mở
+	// phiên đầu. Không được âm.
 	StatusEvery time.Duration `env:"EDR_AGENT_SIM_LOAD_STATUS_INTERVAL" envDefault:"60s"`
 	// Seed: hạt giống nội dung, khác seed của KT-05 để hai bộ dữ liệu không lẫn.
 	Seed uint64 `env:"EDR_AGENT_SIM_LOAD_SEED" envDefault:"19"`
@@ -107,6 +108,21 @@ func loadSetup() (Config, LoadConfig, error) {
 	}
 	if cfg.ReplyTimeout <= 0 {
 		return Config{}, LoadConfig{}, fmt.Errorf("EDR_AGENT_SIM_REPLY_TIMEOUT = %s, phải dương", cfg.ReplyTimeout)
+	}
+	// LoadConfig coi 0 là "dùng mặc định" cho ba trường này; ở CLI mặc định
+	// đã nằm trong envDefault, nên 0 hay âm là cấu hình sai, không được âm
+	// thầm thay bằng mặc định (CODING_STANDARDS, Cấu hình).
+	if cfg.EnrollConcurrency <= 0 {
+		return Config{}, LoadConfig{}, fmt.Errorf("EDR_AGENT_SIM_LOAD_ENROLL_CONCURRENCY = %d, phải dương", cfg.EnrollConcurrency)
+	}
+	if cfg.SampleTimeout <= 0 {
+		return Config{}, LoadConfig{}, fmt.Errorf("EDR_AGENT_SIM_LOAD_SAMPLE_TIMEOUT = %s, phải dương", cfg.SampleTimeout)
+	}
+	if cfg.ProbeGrace <= 0 {
+		return Config{}, LoadConfig{}, fmt.Errorf("EDR_AGENT_SIM_LOAD_PROBE_GRACE = %s, phải dương", cfg.ProbeGrace)
+	}
+	if cfg.StatusEvery < 0 {
+		return Config{}, LoadConfig{}, fmt.Errorf("EDR_AGENT_SIM_LOAD_STATUS_INTERVAL = %s, không được âm", cfg.StatusEvery)
 	}
 	roots, err := readPool(cfg.CAFile)
 	if err != nil {
