@@ -30,7 +30,7 @@
 <text x="465" y="84" class="head">Identity &amp; Access</text>
 <path class="axis" d="M465 98 V611"/>
 <rect x="561" y="59" width="148" height="39" rx="8" class="head-box"/>
-<text x="635" y="84" class="head">Agent Mgmt</text>
+<text x="635" y="84" class="head" style="font-size:14px">Agent Management</text>
 <path class="axis" d="M635 98 V611"/>
 <rect x="731" y="59" width="148" height="39" rx="8" class="head-box"/>
 <text x="805" y="84" class="head">Event Search</text>

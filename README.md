@@ -19,11 +19,12 @@ Tài liệu thiết kế và mã nguồn EDR Server. Agent Windows (EDR Agent) d
 Cần Go (phiên bản trong `go.mod`), Docker có Compose v2, `make`.
 
 ```sh
-make check       # đủ các bước của CI: hợp đồng protobuf, lint, test, quét bí mật, lab mTLS, image, smoke test
+make check       # đủ các bước của CI: hợp đồng protobuf, lint, test, quét bí mật, kiểm Console, lab mTLS, image, smoke test, lab-events, lab-upgrade, lab-console
 make proto-generate  # sinh lại gen/ sau khi sửa proto/
 make lab-smoke   # dựng lab Compose (PostgreSQL, Redpanda, ClickHouse, Vector và các service) và chạy smoke test
 make lab-upgrade # thử nâng cấp dữ liệu và danh tính KT-05 từ Phase 0 trong project Compose tạm
 make lab-events  # nghiệm thu luồng sự kiện Phase 2 (KT-05, phát lại, khôi phục, lịch sử bảo vệ) trong project Compose tạm
+make lab-load    # thử tải mốc 2B (100 Agent: tải đều, ngắt mạng, dừng ClickHouse), khoảng một giờ, không nằm trong make check
 make lab-down    # dừng lab, giữ dữ liệu (make lab-clean để xoá cả dữ liệu)
 ```
 
