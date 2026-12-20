@@ -214,7 +214,9 @@ echo "Dựng lab…"
 # Profile tools không chạy khi up. Build trước để log build không lẫn vào kết
 # quả Enroll và kết quả của công cụ DLQ (dlq-migrate dùng cùng image edr-dlq).
 "${compose[@]}" build agent-sim dlq
-"${compose[@]}" up -d --build --wait --wait-timeout 180
+# --remove-orphans: lab làm việc dựng từ mã cũ còn container của service đã
+# đổi tên (vector → event-normalize); gỡ để nó không đọc cùng topic.
+"${compose[@]}" up -d --build --wait --wait-timeout 180 --remove-orphans
 
 echo "Service"
 check "mọi service sẵn sàng trong 60 giây sau khi dựng" wait_ready

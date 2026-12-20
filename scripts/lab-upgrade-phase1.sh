@@ -148,7 +148,8 @@ export UPGRADE_PHASE=phase2
 echo "Chép đứt giữa chừng"
 # Lần đầu: tài liệu chỉ tới được một nửa (mất kết nối giữa hai lệnh). Import
 # từ chối cả tài liệu, Agent Management không có hàng nào.
-"${new[@]}" up -d --wait postgres
+# --remove-orphans: gỡ container của service mã cũ có mà mã mới không còn.
+"${new[@]}" up -d --wait --remove-orphans postgres
 "${new[@]}" run --rm -T agent-management-migrate
 "${new[@]}" run --rm -T agent-gateway-migrate
 "${new[@]}" run --rm -T agent-gateway-migrate receive-cursor export >"$tmp/full.json"
