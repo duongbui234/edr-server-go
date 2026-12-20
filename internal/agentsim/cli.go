@@ -60,6 +60,10 @@ type CLIConfig struct {
 	// (và smoke đang chờ nó) treo mãi. Mặc định 2 phút: đủ cho các bước 1, 2,
 	// 4… giây đầu của lịch khi lab vừa khởi động. Phải dương.
 	DeliverTimeout time.Duration `env:"EDR_AGENT_SIM_DELIVER_TIMEOUT" envDefault:"2m"`
+	// QueueLimitBytes: trần byte payload chờ gửi của mọi luồng (06.1 "Hàng
+	// đợi simulator"). Mặc định 64 MiB (67108864); lệnh queue-full cần trần
+	// nhỏ, ca thử dùng 65536. Phải dương: 0 không có nghĩa "không giới hạn".
+	QueueLimitBytes int64 `env:"EDR_AGENT_SIM_QUEUE_LIMIT_BYTES" envDefault:"67108864"`
 }
 
 // Lệnh con của edr-agent-sim.
@@ -74,8 +78,10 @@ const (
 	cmdHello = "hello"
 	// cmdFetchPackage: tải gói qua GET /pkg/…, tải tiếp nếu lần trước đứt.
 	cmdFetchPackage = "fetch-package"
+	// cmdQueueFull: chạy ca "Hàng đợi đầy" của 06.1 (mốc 41, bỏ 42–1000).
+	cmdQueueFull = "queue-full"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
-	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage
+	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -98,6 +104,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdSession:      runSessionCommand,
 	cmdHello:        runHello,
 	cmdFetchPackage: runFetchPackage,
+	cmdQueueFull:    runQueueFullCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -114,6 +121,11 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         đăng ký nếu chưa, tải gói EDR_AGENT_SIM_PACKAGE_VERSION /
 //	         EDR_AGENT_SIM_PACKAGE_FILE về EDR_AGENT_SIM_DOWNLOAD_DIR; lần
 //	         trước đứt thì tải tiếp.
+//	queue-full
+//	         trên tệp trạng thái mới: gửi tới mốc 41, xếp 42–1000 khi mất
+//	         kết nối, làm đầy hàng đợi để bỏ 42–1000, rồi nối lại gửi
+//	         GapNotice trước và phần còn lại sau. Cần trần nhỏ
+//	         (EDR_AGENT_SIM_QUEUE_LIMIT_BYTES=65536).
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -122,7 +134,9 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     "enrolled agent_id=…" hoặc "reused agent_id=…" (enroll);
 //     "kt05 agent_id=… batches=… acked=… acked_seq=…" (kt05);
 //     "hello agent_id=… telemetry=…" (hello);
-//     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package).
+//     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package);
+//     "queue-full agent_id=… gap_first=… gap_last=… dropped=… level=…
+//     batches=… acked=… acked_seq=…" (queue-full).
 //
 // Trả lỗi khi lệnh con sai; cấu hình sai, CA hay tệp trạng thái đọc không
 // được; Enroll thất bại; với kt05 khi phiên hay lô thất bại; với
@@ -140,6 +154,10 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	// hình trước khi mở tệp trạng thái hay kết nối.
 	if cfg.DeliverTimeout <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_DELIVER_TIMEOUT = %s, phải dương", cfg.DeliverTimeout)
+	}
+	// Trần hàng đợi 0 hay âm cũng không có nghĩa "không giới hạn".
+	if cfg.QueueLimitBytes <= 0 {
+		return fmt.Errorf("EDR_AGENT_SIM_QUEUE_LIMIT_BYTES = %d, phải dương", cfg.QueueLimitBytes)
 	}
 	if cfg.ProxyURL != "" {
 		// Báo cấu hình sai trước khi mở tệp trạng thái hoặc kết nối.
@@ -160,6 +178,10 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
+	// Trần áp cho mọi lần xếp hàng của lệnh; quá 1 TiB thì báo lỗi cấu hình.
+	if err := st.SetQueueLimit(cfg.QueueLimitBytes); err != nil {
+		return fmt.Errorf("EDR_AGENT_SIM_QUEUE_LIMIT_BYTES: %w", err)
+	}
 
 	return commands[args[0]](ctx, cliEnv{
 		cfg: cfg,
@@ -310,5 +332,24 @@ func runFetchPackage(ctx context.Context, env cliEnv) error {
 	}
 	_, err = fmt.Fprintf(env.stdout, "package path=%s bytes=%d resumed_from=%d sha256=%s\n",
 		res.Path, res.Bytes, res.ResumedFrom, res.SHA256)
+	return err
+}
+
+// runQueueFullCommand là lệnh con queue-full: chạy ca "Hàng đợi đầy" của
+// 06.1 (RunQueueFull) và in một dòng kết quả cho test lab.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng.
+//   - env: cấu hình, trạng thái (đã đặt trần) và stdout do Main dựng.
+//
+// Trả lỗi của RunQueueFull (kèm số lô, số GapNotice đã gửi) hay in không được.
+func runQueueFullCommand(ctx context.Context, env cliEnv) error {
+	report, err := RunQueueFull(ctx, env.sim, env.st)
+	if err != nil {
+		return fmt.Errorf("hàng đợi đầy (đã gửi %d lô, %d GapNotice): %w", report.Flush.Batches, report.Flush.Gaps, err)
+	}
+	_, err = fmt.Fprintf(env.stdout, "queue-full agent_id=%s gap_first=%d gap_last=%d dropped=%d level=%s batches=%d acked=%d acked_seq=%d\n",
+		report.AgentID, report.GapFirst, report.GapLast, report.Flush.Dropped, report.Usage.Level,
+		report.Flush.Batches, report.Flush.Acked, report.Flush.AckedSeq)
 	return err
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -276,6 +277,16 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 			if err := stream.Send(reply); err != nil {
 				return err
 			}
+		case *uplinkv1.AgentFrame_GapNotice:
+			// Cùng vòng tuần tự với lô: Agent chỉ có một lô hoặc một GapNotice
+			// chờ trả lời mỗi luồng (06.1 "Khai báo khoảng đã bỏ" bước 1).
+			reply, reason := s.handleGapNotice(ctx, ref, epoch, body.GapNotice, observedAt, log)
+			if reason != uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED {
+				return closeSession(stream, reason, retryAfterFor(reason))
+			}
+			if err := stream.Send(reply); err != nil {
+				return err
+			}
 		case *uplinkv1.AgentFrame_UninstallSecretReport:
 			kind := body.UninstallSecretReport.GetKind()
 			if secretSession.GetSecretVersion() == 0 || body.UninstallSecretReport.GetSecretVersion() == 0 ||
@@ -288,9 +299,8 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 				return closeSession(stream, reason, retryAfterFor(reason))
 			}
 		default:
-			// GapNotice xử lý ở Phase 2 (spec Phase 0, "Out of Scope"); Hello
-			// lần hai hay frame rỗng là lỗi phần mềm của agent (06.1).
-			log.WarnContext(ctx, "frame không xử lý ở Phase 0", "frame", fmt.Sprintf("%T", body))
+			// Hello lần hai hay frame rỗng là lỗi phần mềm của agent (06.1).
+			log.WarnContext(ctx, "frame không hợp lệ sau Hello", "frame", fmt.Sprintf("%T", body))
 			return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
 		}
 	}
@@ -541,8 +551,103 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, e
 	return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
 }
 
-// uplinkCloseReason đổi lý do lỗi của ReserveUplink/CommitUplink thành lý do
-// đóng phiên gửi cho Agent.
+// handleGapNotice chuyển GapNotice của Agent cho Agent Management (06.1
+// "Khai báo khoảng đã bỏ" bước 2–3): hàng đợi tại máy đầy nên Agent đã bỏ
+// các bản ghi ngay sau mốc, server ghi khoảng loại 1 và dời mốc qua khoảng
+// để luồng không kẹt ở SEQ_GAP. Không ghi gì lên bus: khoảng không phải sự
+// kiện.
+//
+// GapNotice lấy một chỗ xử lý lô của Gateway như một lô: nó cũng giữ kết
+// nối tới Agent Management trong một giao dịch khoá mốc, nên tính vào trần
+// đồng thời để một nhóm Agent nối lại cùng lúc không vượt qua được trần đó.
+//
+// Tham số:
+//   - ctx:        context của stream.
+//   - ref:        Agent (từ chứng chỉ) và phiên do OpenSession cấp.
+//   - epoch:      queue_epoch của Hello mở phiên; khoảng thuộc hàng đợi này.
+//   - g:          GapNotice Agent gửi.
+//   - observedAt: giờ UTC (mili giây) từ Recv, ghi quan sát phiên.
+//   - log:        logger đã gắn agent_id và session_id.
+//
+// Trả (frame, UNSPECIFIED) để gửi lại Agent: Ack với mốc mới khi Agent
+// Management đã ghi khoảng; Reject INVALID_GAP kèm số server chờ khi khai báo
+// sai (expected_seq 0 khi luồng không có mốc hoặc đã hết số); Reject
+// RETRY_LATER kèm 1 giây khi Gateway hết chỗ xử lý (chưa gọi gì). Trả (nil,
+// lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED, UNENROLLED theo lỗi
+// của Agent Management; SERVER_UNAVAILABLE với lỗi khác, kể cả khi không biết
+// giao dịch đã commit hay chưa: gửi lại cùng GapNotice sau khi đã commit sẽ
+// nhận INVALID_GAP, nên Agent phải nối lại và đọc mốc qua HelloResult.
+func (s *sessionServer) handleGapNotice(ctx context.Context, ref *amv1.SessionRef, epoch []byte, g *uplinkv1.GapNotice, observedAt int64, log *slog.Logger) (*uplinkv1.GatewayFrame, uplinkv1.CloseReason) {
+	keep := uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED
+	// Hết chỗ thì trả lời ngay, như lô; vòng frame quay lại đọc heartbeat.
+	select {
+	case s.batchSlots <- struct{}{}:
+		defer func() { <-s.batchSlots }() // Trả chỗ khi xong, kể cả khi đóng phiên.
+	default:
+		log.DebugContext(ctx, "Gateway hết chỗ xử lý GapNotice", "stream", g.GetStream().String(), "first_seq", g.GetFirstSeq())
+		return gapRejectFrame(g, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, overloadRetryAfterMs), keep
+	}
+	// Luồng không có mốc thì không có số kế tiếp để chỉ cho Agent (06.1:
+	// INVALID_GAP kèm expected_seq chỉ khi còn số kế tiếp).
+	if !slices.Contains(uplinkcontract.ReceiveStreams, g.GetStream()) {
+		return gapRejectFrame(g, uplinkv1.RejectCode_REJECT_CODE_INVALID_GAP, 0, 0), keep
+	}
+	if s.presence != nil {
+		s.presence.observed(ref.GetSessionId(), observedAt)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, s.openTimeout)
+	defer cancel()
+	declared, err := s.am.DeclareGap(callCtx, &amv1.DeclareGapRequest{
+		GatewayInstanceId: s.instanceID, // Agent Management kiểm tiến trình này giữ phiên.
+		Session:           ref,          // Cặp Agent và phiên của stream.
+		QueueEpoch:        epoch,        // Hàng đợi của Hello, không lấy từ frame.
+		Gap:               g,            // Chép nguyên; Agent Management kiểm dưới khoá mốc.
+	})
+	if err != nil {
+		if reason, ok := agentmanagementcontract.UplinkReason(err); ok {
+			log.InfoContext(ctx, "Agent Management từ chối khai báo khoảng", "reason", reason.String())
+			return nil, uplinkCloseReason(reason)
+		}
+		log.WarnContext(ctx, "không khai báo được khoảng", "stream", g.GetStream().String(), "first_seq", g.GetFirstSeq(), "err", err)
+		return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
+	}
+	switch result := declared.GetResult().(type) {
+	case *amv1.DeclareGapResponse_Received:
+		// Ghi số, không ghi nội dung: khoảng chỉ có số và lý do.
+		log.InfoContext(ctx, "Agent khai báo khoảng đã bỏ", "stream", g.GetStream().String(),
+			"first_seq", g.GetFirstSeq(), "last_seq", g.GetLastSeq(), "dropped_records", g.GetDroppedRecords(), "reason", g.GetReason().String())
+		return ackFrame(result.Received), keep
+	case *amv1.DeclareGapResponse_ExpectedSeq:
+		log.InfoContext(ctx, "khai báo khoảng sai", "stream", g.GetStream().String(),
+			"first_seq", g.GetFirstSeq(), "last_seq", g.GetLastSeq(), "expected_seq", result.ExpectedSeq)
+		return gapRejectFrame(g, uplinkv1.RejectCode_REJECT_CODE_INVALID_GAP, result.ExpectedSeq, 0), keep
+	}
+	log.ErrorContext(ctx, "kết quả khai báo khoảng rỗng")
+	return nil, uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
+}
+
+// gapRejectFrame dựng frame Reject cho GapNotice g. Phiên vẫn mở (06.1).
+//
+// Tham số:
+//   - g:            GapNotice bị từ chối; stream và first_seq được chép sang
+//     để Agent biết khai báo nào.
+//   - code:         INVALID_GAP hoặc RETRY_LATER.
+//   - expected:     số server chờ, chỉ với INVALID_GAP; 0 khi không còn số.
+//   - retryAfterMs: thời gian chờ tối thiểu, chỉ với RETRY_LATER.
+//
+// Trả frame Reject sẵn để gửi; không lỗi.
+func gapRejectFrame(g *uplinkv1.GapNotice, code uplinkv1.RejectCode, expected int64, retryAfterMs uint32) *uplinkv1.GatewayFrame {
+	return &uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_Reject{Reject: &uplinkv1.Reject{
+		Stream:       g.GetStream(),
+		FirstSeq:     g.GetFirstSeq(),
+		Code:         code,
+		ExpectedSeq:  expected,
+		RetryAfterMs: retryAfterMs,
+	}}}
+}
+
+// uplinkCloseReason đổi lý do lỗi của ReserveUplink/CommitUplink/DeclareGap
+// thành lý do đóng phiên gửi cho Agent.
 //
 // Tham số:
 //   - reason: UplinkErrorReason đọc từ ErrorInfo.

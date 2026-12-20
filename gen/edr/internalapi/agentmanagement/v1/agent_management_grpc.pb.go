@@ -35,6 +35,7 @@ const (
 	AgentManagementService_ReportUninstallSecret_FullMethodName   = "/edr.internal.agentmanagement.v1.AgentManagementService/ReportUninstallSecret"
 	AgentManagementService_ReserveUplink_FullMethodName           = "/edr.internal.agentmanagement.v1.AgentManagementService/ReserveUplink"
 	AgentManagementService_CommitUplink_FullMethodName            = "/edr.internal.agentmanagement.v1.AgentManagementService/CommitUplink"
+	AgentManagementService_DeclareGap_FullMethodName              = "/edr.internal.agentmanagement.v1.AgentManagementService/DeclareGap"
 )
 
 // AgentManagementServiceClient is the client API for AgentManagementService service.
@@ -66,6 +67,10 @@ type AgentManagementServiceClient interface {
 	// Dời mốc và giải phóng đúng phần đã xác nhận sau khi bus nhận đủ (bước
 	// 4). Phiên cũ nhận REPLACED kể cả khi lô đã lên bus.
 	CommitUplink(ctx context.Context, in *CommitUplinkRequest, opts ...grpc.CallOption) (*CommitUplinkResponse, error)
+	// Ghi khoảng Agent đã bỏ (loại 1), xoá chỗ giữ trong khoảng và dời mốc
+	// trong cùng giao dịch kiểm phiên (06.1 "Khai báo khoảng đã bỏ"). Không
+	// ghi bus. Lỗi: UplinkErrorReason như ReserveUplink.
+	DeclareGap(ctx context.Context, in *DeclareGapRequest, opts ...grpc.CallOption) (*DeclareGapResponse, error)
 }
 
 type agentManagementServiceClient struct {
@@ -166,6 +171,16 @@ func (c *agentManagementServiceClient) CommitUplink(ctx context.Context, in *Com
 	return out, nil
 }
 
+func (c *agentManagementServiceClient) DeclareGap(ctx context.Context, in *DeclareGapRequest, opts ...grpc.CallOption) (*DeclareGapResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeclareGapResponse)
+	err := c.cc.Invoke(ctx, AgentManagementService_DeclareGap_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentManagementServiceServer is the server API for AgentManagementService service.
 // All implementations must embed UnimplementedAgentManagementServiceServer
 // for forward compatibility.
@@ -195,6 +210,10 @@ type AgentManagementServiceServer interface {
 	// Dời mốc và giải phóng đúng phần đã xác nhận sau khi bus nhận đủ (bước
 	// 4). Phiên cũ nhận REPLACED kể cả khi lô đã lên bus.
 	CommitUplink(context.Context, *CommitUplinkRequest) (*CommitUplinkResponse, error)
+	// Ghi khoảng Agent đã bỏ (loại 1), xoá chỗ giữ trong khoảng và dời mốc
+	// trong cùng giao dịch kiểm phiên (06.1 "Khai báo khoảng đã bỏ"). Không
+	// ghi bus. Lỗi: UplinkErrorReason như ReserveUplink.
+	DeclareGap(context.Context, *DeclareGapRequest) (*DeclareGapResponse, error)
 	mustEmbedUnimplementedAgentManagementServiceServer()
 }
 
@@ -231,6 +250,9 @@ func (UnimplementedAgentManagementServiceServer) ReserveUplink(context.Context, 
 }
 func (UnimplementedAgentManagementServiceServer) CommitUplink(context.Context, *CommitUplinkRequest) (*CommitUplinkResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CommitUplink not implemented")
+}
+func (UnimplementedAgentManagementServiceServer) DeclareGap(context.Context, *DeclareGapRequest) (*DeclareGapResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeclareGap not implemented")
 }
 func (UnimplementedAgentManagementServiceServer) mustEmbedUnimplementedAgentManagementServiceServer() {
 }
@@ -416,6 +438,24 @@ func _AgentManagementService_CommitUplink_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentManagementService_DeclareGap_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeclareGapRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentManagementServiceServer).DeclareGap(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentManagementService_DeclareGap_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentManagementServiceServer).DeclareGap(ctx, req.(*DeclareGapRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentManagementService_ServiceDesc is the grpc.ServiceDesc for AgentManagementService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -458,6 +498,10 @@ var AgentManagementService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CommitUplink",
 			Handler:    _AgentManagementService_CommitUplink_Handler,
+		},
+		{
+			MethodName: "DeclareGap",
+			Handler:    _AgentManagementService_DeclareGap_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

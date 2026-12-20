@@ -240,7 +240,36 @@ message CommitUplinkResponse {
   edr.lab.uplink.v1.Cursor received = 1;
 }
 
-// Lý do lỗi của ReserveUplink và CommitUplink, trong google.rpc.ErrorInfo
+// Gateway chuyển GapNotice của Agent (06.1 "Khai báo khoảng đã bỏ"). Agent,
+// phiên và epoch lấy từ stream mTLS, không từ frame.
+message DeclareGapRequest {
+  // ID tiến trình Gateway; phải là chủ của phiên.
+  string gateway_instance_id = 1;
+  // Cặp Agent và phiên của stream nhận GapNotice.
+  SessionRef session = 2;
+  // queue_epoch của Hello mở phiên này; khoảng ghi vào hàng đợi này.
+  bytes queue_epoch = 3;
+  // GapNotice Agent gửi, chép nguyên văn. Agent Management kiểm luồng, hai
+  // đầu khoảng, số lượng và lý do dưới khoá mốc.
+  edr.lab.uplink.v1.GapNotice gap = 4;
+}
+
+// Kết quả khai báo khoảng. Lỗi phiên trả qua status gRPC kèm UplinkErrorReason.
+message DeclareGapResponse {
+  // Đúng một kết quả.
+  oneof result {
+    // Đã ghi khoảng loại 1, xoá chỗ giữ trong khoảng và dời mốc tới
+    // last_seq trong cùng giao dịch: Gateway trả Ack với mốc này.
+    edr.lab.uplink.v1.Cursor received = 1;
+    // Khai báo sai (không bắt đầu ở mốc + 1, số cuối trước số đầu, số lượng
+    // khác last_seq − first_seq + 1, lý do chưa hỗ trợ): Gateway trả Reject
+    // INVALID_GAP với số server chờ; 0 khi luồng đã hết số (mốc MaxInt64).
+    // Không đổi gì.
+    int64 expected_seq = 2;
+  }
+}
+
+// Lý do lỗi của ReserveUplink, CommitUplink và DeclareGap, trong google.rpc.ErrorInfo
 // {reason, domain "agentmanagement.edr"}; reason bỏ tiền tố enum.
 enum UplinkErrorReason {
   // Giá trị mặc định của proto3, không bao giờ được gửi.
@@ -289,4 +318,8 @@ service AgentManagementService {
   // Dời mốc và giải phóng đúng phần đã xác nhận sau khi bus nhận đủ (bước
   // 4). Phiên cũ nhận REPLACED kể cả khi lô đã lên bus.
   rpc CommitUplink(CommitUplinkRequest) returns (CommitUplinkResponse);
+  // Ghi khoảng Agent đã bỏ (loại 1), xoá chỗ giữ trong khoảng và dời mốc
+  // trong cùng giao dịch kiểm phiên (06.1 "Khai báo khoảng đã bỏ"). Không
+  // ghi bus. Lỗi: UplinkErrorReason như ReserveUplink.
+  rpc DeclareGap(DeclareGapRequest) returns (DeclareGapResponse);
 }
