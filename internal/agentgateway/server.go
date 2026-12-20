@@ -98,6 +98,11 @@ type Options struct {
 	// khi Ack, nên NewServer từ chối dựng. Run dùng KafkaRawWriter; test bọc
 	// nó để điều khiển thời điểm broker xác nhận. Phía gọi đóng nó.
 	RawWriter RawBatchWriter
+	// StatusWriter: bộ ghi Status lên agent.status (06.1 việc mở 14, đề
+	// xuất chưa chốt). Không bắt buộc: thiếu thì lô STREAM_STATUS bị từ chối
+	// UNSUPPORTED_VERSION, Agent bỏ Status mà vẫn gửi sự kiện. Run dùng
+	// chính KafkaRawWriter. Phía gọi đóng nó.
+	StatusWriter StatusWriter
 	// BusWriteTimeout: hạn chờ broker xác nhận mọi envelope của một lô. Quá
 	// hạn thì Agent nhận RETRY_LATER, chỗ giữ còn nguyên. Phải dương.
 	BusWriteTimeout time.Duration
@@ -172,6 +177,7 @@ func NewServer(opts Options) *http.Server {
 		revocations: opts.Revocations,
 		stopping:    stopping,
 		raw:         opts.RawWriter,       // Ghi lô lên bus giữa giữ chỗ và xác nhận.
+		statuses:    opts.StatusWriter,    // Ghi Status lên agent.status, cùng bước với raw.
 		busTimeout:  opts.BusWriteTimeout, // Hạn chờ broker cho mỗi lô.
 		// Mỗi phần tử của kênh là một chỗ xử lý lô; dung lượng là trần chung
 		// của mọi phiên trên bản Gateway này.

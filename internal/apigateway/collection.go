@@ -25,8 +25,7 @@ func (g *gateway) getCollection(w http.ResponseWriter, r *http.Request, session 
 	}
 	actor := adminActor(identity)
 	out := map[string]any{
-		"agent":        collectionJSON(&es.CollectionStage{Status: events.CollectionNoData}), // Ticket 16 bổ sung số đo Status.
-		"receive_gaps": nil,                                                                  // null báo chưa đọc được phạm vi thiếu; [] là đã đọc và không có khoảng.
+		"receive_gaps": nil, // null báo chưa đọc được phạm vi thiếu; [] là đã đọc và không có khoảng.
 	}
 	if g.admin != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -40,21 +39,23 @@ func (g *gateway) getCollection(w http.ResponseWriter, r *http.Request, session 
 			out["receive_gaps"] = counts
 		}
 	}
-	// Bỏ hẳn các trường số tổng đối với mọi phiên giới hạn nhóm, kể cả không có nhóm.
+	// Mọi phiên đọc chặng Agent trong phạm vi nhóm của mình (LLD 9.1 mục
+	// 5.2, Q28); Event Search lọc theo actor. Lỗi hay thiếu nguồn là no_data.
+	var metrics *es.ReadCollectionResponse
+	if g.events != nil {
+		metrics, _ = g.events.ReadCollection(r.Context(), &es.ReadCollectionRequest{Actor: actor})
+	}
+	stages := map[string]*es.CollectionStage{"agent": metrics.GetAgent()}
+	// Bỏ hẳn các trường số tổng đối với mọi phiên giới hạn nhóm, kể cả không
+	// có nhóm, dù Event Search có trả: số tổng gộp mọi nhóm.
 	if actor.GetAllGroups() {
-		var metrics *es.ReadCollectionResponse
-		if g.events != nil {
-			metrics, _ = g.events.ReadCollection(r.Context(), &es.ReadCollectionRequest{Actor: actor})
+		stages["normalize"], stages["storage"], stages["dlq"] = metrics.GetNormalize(), metrics.GetStorage(), metrics.GetDlq()
+	}
+	for name, stage := range stages {
+		if stage == nil {
+			stage = &es.CollectionStage{Status: events.CollectionNoData}
 		}
-		stages := map[string]*es.CollectionStage{
-			"normalize": metrics.GetNormalize(), "storage": metrics.GetStorage(), "dlq": metrics.GetDlq(),
-		}
-		for name, stage := range stages {
-			if stage == nil {
-				stage = &es.CollectionStage{Status: events.CollectionNoData}
-			}
-			out[name] = collectionJSON(stage)
-		}
+		out[name] = collectionJSON(stage)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

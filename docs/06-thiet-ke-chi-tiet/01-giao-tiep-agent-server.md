@@ -26,6 +26,8 @@
 
 **Thay đổi 20/12/2026** Ticket 15 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code mục “Khai báo khoảng đã bỏ” và phần hàng đợi đầy của đoạn “Hàng đợi simulator”. Các cách hiểu dưới đây là **đề xuất của người viết, chưa chốt**. (1) `DeclareGap` (hợp đồng tại 06.11) nhận phiên, `queue_epoch` của `Hello` và `GapNotice` chép nguyên; trả mốc mới hoặc `expected_seq`. “Số lượng khớp khoảng” là `dropped_records = last_seq − first_seq + 1`; lý do phải là `QUEUE_FULL`. Mọi khai báo sai (không bắt đầu ở mốc + 1, `last_seq < first_seq`, sai số lượng, sai lý do) nhận `INVALID_GAP` kèm mốc + 1, hoặc 0 khi mốc là MaxInt64, và không đổi gì. Luồng ngoài năm luồng nhận `INVALID_GAP` kèm 0 ngay tại Gateway. `DeclareGap` không đổi giờ nhận sự kiện cuối. (2) Gateway cho `GapNotice` lấy một chỗ xử lý lô như một lô: hết chỗ thì trả `RETRY_LATER` kèm 1 giây, chưa gọi Agent Management. Giới hạn một `GapNotice` chờ `Ack` mỗi luồng có sẵn vì Gateway xử lý frame của một phiên tuần tự và simulator chờ trả lời. Lỗi hạ tầng của `DeclareGap` đóng phiên `SERVER_UNAVAILABLE`, vì gửi lại sau khi đã commit sẽ nhận `INVALID_GAP`; Agent đọc mốc qua `HelloResult`. (3) Simulator đo trần bằng tổng byte bản ghi chiếm trong payload lô (tag, độ dài, nội dung), cộng mọi luồng, mặc định 64 MiB (`EDR_AGENT_SIM_QUEUE_LIMIT_BYTES`, phải dương); ghi log cảnh báo từ 80% và mức nghiêm trọng từ 95%; dung lượng tệp SQLite (tệp chính, `-wal`, `-shm`) đo riêng. Chỉ telemetry bị bỏ, cũ nhất trước và vừa đủ chỗ; mọi luồng khác được giữ. Bỏ hết telemetry vẫn thiếu chỗ thì không bỏ gì, từ chối cả lần xếp hàng trước khi cấp số và tăng bộ đếm `queue_full` của luồng. (4) Khoảng bỏ là một dòng mỗi luồng trong tệp trạng thái, ghi cùng giao dịch xoá; `Ack` và `HelloResult` cắt phần server đã có; hàng đợi mới xoá khoảng. `INVALID_GAP` kèm `expected_seq` lớn hơn `first_seq` được coi là mốc server: simulator cắt khoảng rồi khai lại phần còn lại. Trường hợp khác dừng lần gửi nhưng không ghi luồng dừng vào tệp, vì cột `stopped_code` chưa nhận `INVALID_GAP`. (5) Lệnh `queue-full` của simulator chạy ca “Hàng đợi đầy” (mốc 41, bỏ 42–1000) với trần 64 KiB; Playwright lab kiểm chi tiết Máy hiện “Dữ liệu đã bị bỏ”, luồng, giờ và 959 bản ghi. Sửa theo: không cần sửa thân tài liệu, các mục trên cụ thể hoá mục “Khai báo khoảng đã bỏ” và đoạn “Hàng đợi simulator”; việc mở 15. Dòng này giải quyết phần `GapNotice`, giới hạn một `GapNotice` chờ xác nhận và hàng đợi đầy 64 MiB trong “Chưa sửa theo” của dòng ticket 04, và phần `DeclareGap` của dòng ticket 03. Chưa sửa theo: kiểm phạm vi bị chặn sau khôi phục (Q50) trong `DeclareGap`, như `ReserveUplink` và `CommitUplink` (ticket 13); bộ đếm `queue_full` và mức dùng hàng đợi trong `Status` (ticket 16); simulator chưa gửi ALERT và SCAN qua phiên nên phần giữ cảnh báo và lịch sử bảo vệ mới được thử trên tệp trạng thái; 04.2 mục 11 và chính sách bỏ dữ liệu của EDR Agent (việc mở 1).
 
+**Thay đổi 20/12/2026** Ticket 16 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code mục “Protobuf: trạng thái kết nối Agent” (Q19) và tên Máy qua `Status` (Q41). Các cách hiểu dưới đây là **đề xuất của người viết, chưa chốt** (việc mở 14). (1) Payload `STREAM_STATUS` v1 là `StatusBatchV1` trong khối “Protobuf tối thiểu cho lab”: tên Máy là trường `optional`, hàng đợi có số bản ghi, byte payload chờ gửi, tuổi bản ghi chờ lâu nhất và bộ đếm bản ghi bị từ chối trước khi cấp số; ba trường hàng đợi chờ đội Agent xác nhận ([LLD 9.1 việc mở 6](09-01-xu-ly-su-kien.md)). (2) Gateway ghi `AgentStatus` bằng cùng producer acks=all của lô sự kiện, key `agent_id`, header `edr-type=status`, `edr-version=1`, rồi mới xác nhận lô; `received_at_unix_ms` là giờ Agent Management giữ chỗ lần đầu. Bản tin kết nối thêm header `edr-type=presence`, `edr-version=1`. Gateway không có chỗ ghi `Status` thì từ chối lô `STATUS` bằng `UNSUPPORTED_VERSION`; simulator ghi log rồi vẫn coi lần gửi sự kiện là xong. (3) Agent Management đếm tin bị bỏ ở `edr_agent_management_invalid_status_records_total{error_code}` với sáu mã `MISSING_HEADER`, `DUPLICATE_HEADER`, `UNKNOWN_TYPE`, `UNSUPPORTED_VERSION`, `INVALID_PAYLOAD`, `INVALID_KEY`; tin kết nối sai protobuf hay sai key cũng tính vào hai mã cuối. Nó lưu `Status` mới nhất của mỗi bản cài ở bảng `agent_status_report` (migration 00017) và đổi `agent.hostname`, không đụng `agent_session` hay `agent_receive_pending`. (4) Simulator gửi một `Status` sau khi gửi hết sự kiện trong mỗi lần `Deliver`, khi hàng đợi telemetry đã rỗng nên xếp `Status` không làm bỏ telemetry; `Status` không tính vào nhịp gửi bù. Tuổi bản ghi chờ lâu nhất đo bằng giờ xếp hàng lưu trong tệp trạng thái thay cho đồng hồ đơn điệu. Sửa theo: khối “Protobuf tối thiểu cho lab”, khối và đoạn “Protobuf: trạng thái kết nối Agent”, việc mở 14. Chưa sửa theo: 04.2 mục 11 (nội dung và chu kỳ gửi `Status` của EDR Agent).
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -570,6 +572,56 @@ message AuthenticationV1 {
   // Kiểu đăng nhập Windows (ví dụ "2" tại máy, "3" qua mạng, "10" RDP).
   string logon_type = 7;
 }
+
+// Payload của STREAM_STATUS, payload_version = 1 (06.1 việc mở 14, đề xuất
+// chưa chốt). Gateway phát từng phần tử lên agent.status, không qua OCSF.
+message StatusBatchV1 {
+  // Trường 1 giữ byte từng phần tử như các kiểu lô khác.
+  repeated StatusV1 events = 1;
+}
+
+// Thông tin Máy và hàng đợi gửi tại lúc Agent lập Status.
+message StatusV1 {
+  // Tên Máy hiện tại. Vắng hẳn: không đổi tên đã lưu; chuỗi rỗng hoặc toàn
+  // khoảng trắng: lưu rỗng, hiển thị "Chưa biết". optional để phân biệt hai
+  // trường hợp.
+  optional string hostname = 1;
+  // Hàng đợi gửi lúc lập Status; vắng khi Agent chưa đo được.
+  StatusQueueV1 queue = 2;
+}
+
+// Ba trường hàng đợi của chặng Agent (LLD 9.1 mục 5.2, việc mở 6) cùng bộ
+// đếm bản ghi bị từ chối trước khi cấp số. Chờ đội Agent xác nhận.
+message StatusQueueV1 {
+  // Số bản ghi chưa nhận Ack, cộng mọi luồng, không tính chính Status này.
+  uint64 pending_records = 1;
+  // Byte các bản ghi đó chiếm trong payload lô (tag, độ dài, nội dung).
+  uint64 pending_payload_bytes = 2;
+  // Tuổi bản ghi chờ lâu nhất theo đồng hồ đơn điệu của Agent; 0 khi trống.
+  uint64 oldest_pending_age_ms = 3;
+  // Bộ đếm tích luỹ từ lúc cài, chỉ tăng, theo luồng và lý do.
+  repeated StatusRejectedV1 rejected = 4;
+}
+
+// Lý do Agent từ chối bản ghi trước khi cấp số.
+enum StatusRejectReason {
+  // Giá trị mặc định của proto3, không hợp lệ khi gửi.
+  STATUS_REJECT_REASON_UNSPECIFIED = 0;
+  // Hàng đợi đầy và không còn telemetry để bỏ.
+  STATUS_REJECT_REASON_QUEUE_FULL = 1;
+  // Riêng bản ghi đã vượt giới hạn 256 KiB của một lô.
+  STATUS_REJECT_REASON_RECORD_TOO_LARGE = 2;
+}
+
+// Một bộ đếm bản ghi bị từ chối.
+message StatusRejectedV1 {
+  // Luồng của bản ghi bị từ chối.
+  Stream stream = 1;
+  // Vì sao từ chối.
+  StatusRejectReason reason = 2;
+  // Tổng số bản ghi đã từ chối.
+  uint64 records = 3;
+}
 ```
 
 `stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab nhận `TelemetryBatchV1` (Authentication và các tag TELEMETRY của ticket 17) và `AlertBatchV1` (ALERT) và `ScanBatchV1` (SCAN theo 06.4). Ba kiểu cùng số phiên bản 1 và dùng descriptor riêng. Gateway kiểm cặp luồng/phiên bản, cấu trúc và số phần tử; Event normalize kiểm dữ liệu từng phần tử theo [06.4 mục 3](04-luoc-do-su-kien.md). Các loại khác chỉ bật khi có schema, descriptor và fixture tương ứng.
@@ -592,11 +644,15 @@ Agent Gateway ghi quan sát về phiên trên `agent.status`. Từ 2B, `Status` 
 
 `STREAM_STATUS` đi qua giữ chỗ, ghi bus và xác nhận như lô sự kiện. Gateway xuất từng `Status` lên `agent.status` theo thứ tự, mang Agent, bản cài, phiên, epoch và số gốc. Không bọc `RawUplinkBatch`. Agent Management áp `Status` khi bản cài trong tin vẫn là bản cài hiện hành của Agent và epoch của tin chưa nghỉ. Không đòi phiên gửi tin còn hiệu lực lúc đọc, vì Gateway đã kiểm phiên khi giữ chỗ và commit, còn consumer có thể đọc chậm sau khi Agent đã nối phiên mới (Q19). Bỏ số đã áp dụng hoặc cũ hơn trong cùng epoch. Tin của epoch đã nghỉ bị bỏ qua vì Agent sẽ gửi `Status` mới trên hàng đợi hiện hành. `Status` không đặt phiên online. Tin quan sát phiên Phase 1 vẫn dùng đường phát riêng, không dời mốc uplink.
 
+**`Status` trong lab (ticket 16, đề xuất của người viết, chưa chốt).** Payload `STREAM_STATUS` v1 là `StatusBatchV1`. Gateway ghi `AgentStatus` bằng producer acks=all như lô sự kiện rồi mới xác nhận. `received_at_unix_ms` là giờ Agent Management giữ chỗ lần đầu theo đồng hồ của nó, để consumer đọc chậm không làm số đo cũ trông như mới. Gateway chưa có chỗ ghi `Status` thì từ chối lô `STATUS` bằng `UNSUPPORTED_VERSION`; Agent bỏ `Status` mà vẫn gửi sự kiện. Agent Management lưu `Status` mới nhất của mỗi bản cài cùng giờ nhận (bảng `agent_status_report`) và đổi tên Máy khi tin có trường tên. Tin bị bỏ vì lỗi phân loại, protobuf hay key được đếm ở `edr_agent_management_invalid_status_records_total` theo mã lỗi; log ghi topic, partition và offset.
+
 ```proto
 // 06.1 bổ sung: trạng thái kết nối do Agent Gateway phát lên agent.status.
 syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
+
+import "edr/lab/uplink/v1/uplink.proto";
 
 // Khoá của stream đã được Agent Management chấp nhận.
 message SessionRef {
@@ -620,6 +676,20 @@ message AgentPresence {
   string gateway_instance_id = 1; // Tiến trình sở hữu stream, cũng là khoá Kafka.
   AgentPresenceKind kind = 2;
   repeated AgentPresenceObservation observations = 3; // Một mục cho nối/ngắt.
+}
+
+// Status thông tin Máy Gateway phát lên agent.status sau khi giữ chỗ, trước
+// khi xác nhận (Q19; việc mở 14, đề xuất chưa chốt). Header edr-type=status,
+// edr-version=1; key là agent_id. Không bọc RawUplinkBatch, không đặt phiên
+// online và không dời mốc phiên.
+message AgentStatus {
+  string gateway_instance_id = 1; // Gateway đã giữ chỗ và ghi bus.
+  SessionRef session = 2; // Agent từ chứng chỉ và phiên đã giữ chỗ.
+  string install_id = 3; // Bản cài trong Hello của phiên.
+  bytes queue_epoch = 4; // Hàng đợi của Hello, đúng 16 byte.
+  int64 record_seq = 5; // Số gốc trên luồng STATUS; bỏ số đã áp hoặc cũ hơn.
+  int64 received_at_unix_ms = 6; // Giờ Agent Management giữ chỗ lần đầu, theo đồng hồ của nó.
+  edr.lab.uplink.v1.StatusV1 status = 7; // Nội dung Agent gửi.
 }
 ```
 
@@ -929,6 +999,6 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 | 11 | **Đường dẫn, mã trả và cách tải tiếp gói.** 06.1 chỉ ghi `GET /pkg/…` và "bị từ chối". Lab dùng `/pkg/agent/{version}/{file}`, `401` khi không có chứng chỉ agent (`403` dành cho chứng chỉ đã thu hồi), `404` cho tên không hợp lệ hoặc tệp không có. Tải tiếp dùng `If-Range` theo `Last-Modified`, chính xác tới giây. Gói thật có chữ ký và băm (04.3 mục 9.5), nên có thể dùng `ETag` là băm của gói. Chưa code `503` kèm `Retry-After` khi quá giới hạn tải đồng thời, cũng chưa chốt giới hạn đó. **Đã đưa vào bản nháp, chưa chốt**: đường dẫn, `401`, `404` và `If-Range` theo `Last-Modified`. | 04.3 mục 9.5 bước 7; mục "Một cổng cho đăng ký, phiên và tải gói" | Backend, nhóm agent | Trước Phase 6 (gói cập nhật thật) |
 | 12 | **Phần restart agent chưa kiểm được ở Phase 0.** (a) Agent gửi `last_seen_ack` đã lưu trong `Hello`, nhưng Gateway Phase 0 chưa đối chiếu mốc agent báo (mục "Mở phiên và đối chiếu mốc"), nên gửi sai vẫn không lộ. (b) "Server nhận mỗi bản ghi một lần" Phase 0 chỉ suy ra từ mốc đã nhận, vì chưa ghi bản ghi vào Redpanda. (c) Chưa có ca agent chia lại lô cho phần đã gửi mà chưa có `Ack`, vì Phase 0 chưa giữ chỗ (`pending_*`). **Đã đưa vào bản nháp, chưa chốt:** thêm các test này khi có đối chiếu mốc (Phase 2) và khi có Redpanda, giữ chỗ (việc 2.1). **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). Kiểm `last_seen_ack`, chia lại lô và ID logic trên bus và kho. Còn chạy thử khi triển khai. | Ticket 09 của Phase 0; mục "Trình tự ghi lô" | Backend | Việc 2.1 và Phase 2 |
 | 13 | **Fingerprint của phần tử.** **Đã đưa vào bản nháp, chưa chốt** cách ghép phiên bản big-endian và byte protobuf gốc. Kiểm fixture khi chia lại lô và khôi phục. | Mục “Trình tự ghi lô”, bước 1 | Techlead, backend | Trước việc 2.1 |
-| 14 | **Phân loại agent.status.** **Đã đưa vào bản nháp, chưa chốt** tên và giá trị hai header, schema Status và fixture tương thích Phase 1. | Mục “Protobuf: trạng thái kết nối Agent” | Techlead, backend | Trước việc 2.4 |
+| 14 | **Phân loại agent.status.** **Đã đưa vào bản nháp, chưa chốt** tên và giá trị hai header, schema Status và fixture tương thích Phase 1. Ticket 16 (20/12/2026) đưa vào mã lab hai header, `StatusBatchV1`, `AgentStatus` và bộ đếm theo mã lỗi; vẫn chờ Techlead và đội Agent chốt. | Mục “Protobuf: trạng thái kết nối Agent” | Techlead, backend | Trước việc 2.4 |
 | 15 | **Hợp đồng và cơ chế Phase 2 chưa có trong proto.** **Đã đưa vào bản nháp, chưa chốt** các thay đổi ở mục “Thay đổi hợp đồng Phase 2 chờ duyệt”: `QUEUE_EPOCH_RETIRED`, mở rộng `OpenSession`, `ReserveUplink`, `CommitUplink`, `DeclareGap`, `GetUplinkHolds`. Cũng chưa chốt lệnh phục hồi và cận chặn theo kho. **Đã chốt** (người dùng, 19/12/2026, sau review lần 3): khôi phục trong lab là bảo trì có kế hoạch; cờ bảo trì ngoài PostgreSQL, phát hiện restore tự động, chụp bằng chứng và cách ly phần thiếu bằng chứng để Phase 7. Thêm vào `proto/`, chạy `make proto-generate` và cập nhật khối proto ở đây trong cùng PR với mã 2.1. **Đã đưa vào bản nháp, chưa chốt** (ticket 03 của Phase 2, 20/12/2026): `QUEUE_EPOCH_RETIRED` đã vào `proto/` và khối proto, là `CloseReason` 8 ở đây và `OpenSessionErrorReason` 4 ở 06.11. **Đã đưa vào bản nháp, chưa chốt** (ticket 09): RPC `GetUplinkHolds` có hợp đồng tại 06.11 và đã dùng trên đường đọc kho. **Đã đưa vào bản nháp, chưa chốt** (ticket 15): RPC `DeclareGap` có hợp đồng tại 06.11; Gateway gọi khi nhận `GapNotice`. | Mục “Thay đổi hợp đồng Phase 2 chờ duyệt” và “Mất dữ liệu giữ chỗ sau khôi phục” · [ADR 0011](../adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md) | Techlead, backend | Trước việc 2.1 |
 | 16 | **EDR Agent và hàng đợi đã nghỉ.** 04.2 chưa định nghĩa `queue_epoch`. Hỏi đội Agent: Agent có thể quay lại hàng đợi cũ không (khôi phục ảnh đĩa, snapshot VM, sao chép thư mục dữ liệu), phát hiện bằng cách nào, và bản ghi phát sinh sau khi khôi phục được chuyển sang hàng đợi mới hay bị bỏ. Server từ chối hàng đợi đã nghỉ theo quyết định ngày 19/12/2026. Hỏi thêm ca khôi phục ảnh đĩa trong cùng hàng đợi: bộ đếm số của Agent lùi về 30 trong khi server có mốc 50, số 31–50 mới bị cấp lại rồi bị xoá sau `HelloResult`. | Mục “Mở phiên và đối chiếu mốc” · [04.2, mục 11](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead, nhóm agent | Trước khi tích hợp agent thật |

@@ -575,16 +575,38 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     grep -q '"last_ingest_at":"[0-9]' <(console_curl -b "$jar" "$console_base/api/v1/machines/$machine_id/installations/$agent_id/last-ingest")
   # Chờ Prometheus thu đúng offset và bộ đếm Vector trước khi thử mất nguồn.
   collection_url="$console_base/api/v1/collection/status"
+  # Kiểm theo tên chặng: chặng Agent bình thường hay thiếu số liệu tuỳ
+  # Status gần nhất còn trong 90 giây hay không.
   collection_ready() {
     local body
     body="$(console_curl -b "$jar" "$collection_url")"
-    [[ "$(grep -o '"status":"normal"' <<<"$body" | wc -l)" = 3 ]] &&
+    grep -q '"normalize":{"status":"normal"' <<<"$body" &&
+      grep -q '"storage":{"status":"normal"' <<<"$body" &&
+      grep -q '"dlq":{"status":"normal"' <<<"$body" &&
       grep -q '"error_code":"INVALID_RAW_ENVELOPE","count":"1"' <<<"$body" &&
       grep -q '"error_code":"DELIVERY_REJECTED","count":"0"' <<<"$body"
   }
   check "Tình trạng thu thập đọc được offset và DLQ qua HTTPS" eventually 45 collection_ready
   check "Tình trạng thu thập từ chối PromQL" \
     test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" "$collection_url?query=up")" = 400
+  # Chặng Agent (ticket 16): KT-05 của một bản cài riêng gửi Status sau khi
+  # gửi hết sự kiện; Agent Management xuất gauge, Prometheus scrape, chặng
+  # Agent có số đo trong vòng 90 giây. Bản cài riêng để số lô của các bản
+  # cài khác giữ nguyên.
+  stage_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
+  stage_agent="$(sim_state="${sim_state%.db}-agent-stage.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$stage_token")"
+  stage_agent="${stage_agent#enrolled agent_id=}"
+  check "KT-05 của bản cài đo chặng Agent được Ack" \
+    test "$(sim_state="${sim_state%.db}-agent-stage.db" sim kt05 || true)" = "kt05 agent_id=$stage_agent batches=1 acked=3 acked_seq=3"
+  agent_stage_measured() {
+    local agent
+    agent="$(console_curl -b "$jar" "$collection_url" | sed -nE 's/.*"agent":\{([^}]*)\}.*/\1/p')"
+    grep -q '"status":"normal"' <<<"$agent" &&
+      grep -q '"pending":"0"' <<<"$agent" &&
+      grep -q '"pending_payload_bytes":"0"' <<<"$agent" &&
+      grep -q '"sampled_at":"' <<<"$agent"
+  }
+  check "Chặng Agent có số đo từ Status: không còn bản ghi chờ gửi" eventually 45 agent_stage_measured
 
   "${compose[@]}" stop prometheus
   metrics_off="$(console_curl -b "$jar" "$collection_url")"

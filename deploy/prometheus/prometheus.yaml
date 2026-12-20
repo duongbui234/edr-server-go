@@ -47,3 +47,16 @@ scrape_configs:
       - source_labels: [__name__, component_id]
         regex: '((edr_.*|vector_http_client_(errors|responses)_total|vector_uptime_seconds);.*|vector_component_sent_events_total;event_store)'
         action: keep
+  # Chặng Agent (ticket 16, LLD 9.1 mục 5.2): Agent Management xuất Status mới
+  # nhất của mỗi bản cài, gộp theo nhóm, trên cổng quản trị trong mạng data.
+  # Tuổi số đo tính từ giờ nhận Status ghi trong gauge, không từ giờ scrape.
+  - job_name: agent-management
+    honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
+    static_configs:
+      - targets: ['agent-management:9090']
+    metric_relabel_configs:
+      # Chỉ giữ bốn gauge chặng Agent; các số đo nội bộ khác của service
+      # không cần lưu ở đây.
+      - source_labels: [__name__]
+        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds)
+        action: keep
