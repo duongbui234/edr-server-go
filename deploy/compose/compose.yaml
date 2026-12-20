@@ -910,8 +910,9 @@ services:
       # Role riêng của lệnh phục hồi (migration 00018): ghi bảng chặn, thêm
       # epoch và chỗ giữ; không đọc hồ sơ Agent, không dời mốc.
       EDR_AGENT_MANAGEMENT_DATABASE_URL: postgres://agent_management_restore:${EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_agent_management?sslmode=disable
-      # Danh tính SCRAM "restore" của ticket 12: chỉ READ bốn topic nguồn và
-      # DLQ, không có quyền group nên đọc thẳng partition.
+      # Danh tính SCRAM "restore" của ticket 12: chỉ READ hai topic nguồn và
+      # ba DLQ (cả events.norm.dlq của Event sink), không có quyền group nên
+      # đọc thẳng partition.
       EDR_AGENT_MANAGEMENT_RESTORE_KAFKA_BROKERS: redpanda:9092
       EDR_KAFKA_USER: restore
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}

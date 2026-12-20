@@ -35,7 +35,7 @@
 
 **Thay đổi 20/12/2026** Ticket 20 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) ghi kết quả cuối Phase 2 vào bảng việc mở, không đổi thiết kế. Sửa theo: việc mở 1, 2, 4, 5, 9–11. Chưa sửa theo: dòng trạng thái “chờ Techlead duyệt” sau khi Techlead duyệt bộ LLD Phase 2 (spec, Further Notes).
 
-**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo quyết định của người dùng và của điều phối cùng ngày. (1) Dòng **Trạng thái**: đã duyệt (Techlead, theo người dùng, 20/12/2026); giải quyết phần “Chưa sửa theo” của dòng ticket 20. (2) `edr-dlq stats` và `edr-dlq show` đọc được `events.norm.dlq`: thống kê theo topic nguồn và mã lỗi, xem theo toạ độ DLQ hoặc toạ độ nguồn, in giá trị JSON một dòng (`value_json`) hoặc base64 khi giá trị không phải JSON. `edr-dlq replay --topic events.norm.dlq` bị từ chối trước khi đọc bus, vì chưa chốt đích phát lại; thêm việc mở 12. Dòng này giải quyết phần “cách xem `events.norm.dlq` trong công cụ DLQ” của dòng ticket 08. Sửa theo: trạng thái, việc mở 12; [LLD 9.1 mục 3.1](09-01-xu-ly-su-kien.md). Chưa sửa theo: đích phát lại của `events.norm.dlq` (việc mở 12).
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo quyết định của người dùng và của điều phối cùng ngày. (1) Dòng **Trạng thái**: đã duyệt (Techlead, theo người dùng, 20/12/2026); giải quyết phần “Chưa sửa theo” của dòng ticket 20. (2) `edr-dlq stats` và `edr-dlq show` đọc được `events.norm.dlq`: thống kê theo topic nguồn và mã lỗi, xem theo toạ độ DLQ hoặc toạ độ nguồn, in giá trị JSON một dòng (`value_json`) hoặc base64 khi giá trị không phải JSON. `edr-dlq replay --topic events.norm.dlq` bị từ chối trước khi đọc bus, vì chưa chốt đích phát lại; thêm việc mở 12. Dòng này giải quyết phần “cách xem `events.norm.dlq` trong công cụ DLQ” của dòng ticket 08. (3) Công cụ đối soát khôi phục đọc cả `events.norm.dlq`, như spec yêu cầu lệnh phục hồi đọc topic nguồn, DLQ và ClickHouse ([06.1](01-giao-tiep-agent-server.md) mục Q50 bước 1); bảng quyền ở mục 1 thêm người đọc này. Sửa theo: trạng thái, mục 1, việc mở 12; [LLD 9.1 mục 3.1](09-01-xu-ly-su-kien.md). Chưa sửa theo: đích phát lại của `events.norm.dlq` (việc mở 12).
 
 ## 1. Từ nguồn tới kho
 
@@ -60,7 +60,7 @@ Redpanda dùng TLS và danh tính riêng. Chỉ cấp quyền trên topic và co
 | `agent.events.raw`, `agent.scan` | Agent Gateway; công cụ vận hành DLQ khi phát lại (đề xuất, ticket 07) | Event normalize; công cụ đối soát khôi phục | 72 giờ |
 | `events.norm` | Event normalize | Event sink | 72 giờ |
 | `events.raw.dlq`, `agent.scan.dlq` | Event normalize | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
-| `events.norm.dlq` | Event sink | Công cụ vận hành có quyền | 7 ngày |
+| `events.norm.dlq` | Event sink | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
 | `agent.status` | Agent Gateway | Agent Management | Giữ cấu hình hiện hành |
 | `agent.downlink` | Agent Management | Từng Agent Gateway | Giữ cấu hình hiện hành |
 | `alert` | Agent Management, Identity & Access | Consumer nghiệp vụ từ Phase 3 | Giữ cấu hình hiện hành |

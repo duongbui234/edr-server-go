@@ -100,7 +100,10 @@ grant event-sink read --group edr-event-sink
 grant event-sink write --topic events.norm.dlq
 grant dlq read --topic events.raw.dlq,events.norm.dlq,agent.scan.dlq
 grant dlq write --topic agent.events.raw,agent.scan
-grant restore read --topic agent.events.raw,agent.scan,events.raw.dlq,agent.scan.dlq
+# Lệnh phục hồi đọc hai topic nguồn và ba DLQ (recoveryTopics của Agent
+# Management). events.norm.dlq giữ 7 ngày, lâu hơn topic nguồn, nên một số
+# Event sink từ chối có thể chỉ còn ở đó.
+grant restore read --topic agent.events.raw,agent.scan,events.raw.dlq,agent.scan.dlq,events.norm.dlq
 
 # Preflight chỉ xem trần của đúng topic nó kiểm. Danh tính vận hành rewind
 # dùng OffsetCommit và kiểm vị trí trên các cặp group/topic nguồn đã duyệt.

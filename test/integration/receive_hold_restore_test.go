@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -28,6 +29,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
@@ -434,6 +436,55 @@ func TestReconcileKeepsHoldWithoutEvidence(t *testing.T) {
 	r.ingest(t, resent...)
 	require.Equal(t, seqList(1, 44), seqsOf(r.visible(t, l, id.AgentID, epoch, oldGroup)), "45–47 vẫn bị chặn")
 	require.Empty(t, r.visible(t, l, id.AgentID, epoch, newGroup))
+}
+
+// Ca DLQ của Event sink (spec: lệnh phục hồi đọc "topic nguồn, DLQ và
+// ClickHouse"; 06.1 Q50 bước 1): bản sao có mốc 3, Gateway đã ghi 4–5. Event
+// sink từ chối số 5 (sai lược đồ đích) nên 5 chỉ còn bản sao ở events.norm.dlq
+// (giữ 7 ngày); kho có 1–3; topic nguồn hết hạn sau 72 giờ. Lệnh phục hồi
+// phải thấy 5 ở events.norm.dlq và chặn 4–5, thay vì coi 3 là số lớn nhất
+// kho thấy rồi mở dịch vụ không chặn gì. Sau khi Hello dời mốc lên 5, đối
+// soát mở 5 nhờ bản ở DLQ (nhóm, tên Máy, giờ nhận như bản ClickHouse) và giữ
+// chặn 4 vì không kho nào còn bản và topic nguồn không còn đầy đủ.
+func TestRestoreReadsEventSinkDLQ(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r := startRestoreStores(t)
+	l := startLabWith(t, labOptions{rawBrokers: []string{r.bus.addr}})
+	x, xState := enrolledAgent(t, l, l.createToken(t, 1))
+	require.EqualValues(t, 3, sendRecords(t, l, x, xState, 3))
+	replica := snapshotReceiveProgress(t, x.AgentID) // Bản sao lúc mốc 3.
+	require.EqualValues(t, 5, sendRecords(t, l, x, xState, 2))
+	epoch := queueEpochOf(t, xState)
+	original := r.envelopes(t, rawcontract.Topic, x.AgentID)
+	require.Len(t, original, 2) // Lô 1–3 và lô 4–5.
+	r.ingest(t, original[0])    // Kho có 1–3; 4–5 chưa vào kho.
+	// Bản ghi events.norm của số 5 như Event normalize ghi, với nhóm, tên Máy
+	// và giờ nhận của envelope gốc; Event sink chép nguyên byte sang DLQ, key
+	// là agent_id vì khoá nguồn đã kiểm được.
+	last := original[1]
+	event := sinkTestEvent(x.AgentID, last.GetGroupId(), 5, time.UnixMilli(last.GetFirstReceivedTimeUnixMs()))
+	event.EDR.QueueEpoch = hex.EncodeToString(epoch)
+	event.EDR.EventID = eventIDFor(x.AgentID, event.EDR.QueueEpoch, int(telemetry), 5)
+	event.Device = &ocsfDevice{Hostname: last.GetHostname()}
+	value, err := json.Marshal(event)
+	require.NoError(t, err)
+	r.produce(t, sinkcontract.DLQTopic, x.AgentID, value)
+	r.expireTopic(t, rawcontract.Topic)
+
+	l.stopAgentManagement()
+	replica.restore(t)
+	result, err := agentmanagement.RestoreReceiveHolds(ctx, managementRestoreDB, r.options())
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.RestoreResult{Agents: 1, Holds: 1}, result)
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epoch, first: 4, last: 5}}, receiveHolds(t, x.AgentID))
+	l.restartAgentManagement(t)
+	openSessionAfterRestart(t, l, x, xState).Close() // Hello dời mốc 3 → 5.
+
+	reconciled, err := agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(x.AgentID))
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Released: 1, Kept: 1}, reconciled)
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epoch, first: 4, last: 4}}, receiveHolds(t, x.AgentID))
 }
 
 // failPendingInsert gắn trigger từ chối mọi hàng agent_receive_pending mới
