@@ -462,3 +462,43 @@ test("Phase 2 · Fixture giới hạn nhóm: danh sách và ID ngoài phạm vi"
     await logout(context.request, origin);
   }
 });
+
+// Mốc 2B (ticket 20): Agent giả lập gửi một cảnh báo tại máy trên luồng ALERT
+// và ba bản ghi lịch sử bảo vệ trên luồng SCAN (internal/agentsim/protection.go:
+// báo cáo quét S1, cách ly Q1, can thiệp T1), cùng giờ phát sinh 01:00:00 UTC
+// 02/12/2026. Console hiện đủ bốn dòng với tên loại, lọc theo loại Quét và mở
+// chi tiết OCSF của báo cáo quét qua HTTPS.
+test("Phase 2 · Mốc 2B: cảnh báo tại máy và lịch sử bảo vệ trên Console", async ({ page, context, baseURL }) => {
+  test.skip(!project, "Cần lab Compose của make lab-console.");
+  test.setTimeout(180_000);
+  const origin = new URL(baseURL!).origin;
+  const token = await group("Bảo vệ P2", 1);
+  const sent = (await sim("p2-protection", "protection", { EDR_AGENT_SIM_ENROLL_TOKEN: token, EDR_AGENT_SIM_HOSTNAME: "KT-PROT" })).stdout.trim();
+  expect(sent).toMatch(/alert_acked=1 scan_acked=3$/);
+  const agentID = sent.match(/agent_id=([0-9a-f-]{36})/)![1];
+  await login(page);
+  try {
+    // Cửa sổ giờ phát sinh hai phút quanh 01:00 UTC, ngoài dải nghiệm thu 1–50.
+    await page.goto(`/events?agent_id=${agentID}&from=${encodeURIComponent("2026-12-02T00:59:00.000Z")}&to=${encodeURIComponent("2026-12-02T01:01:00.000Z")}`);
+    // Ack chỉ chứng minh bus; Event normalize và Event sink ghi kho bất đồng bộ.
+    await expect.poll(async () => {
+      await search(page);
+      return eventRows(page).count();
+    }, { timeout: 60_000, intervals: [2_000] }).toBe(4);
+    // Cảnh báo tại máy và can thiệp cùng loại 2004 "Phát hiện".
+    await expect(eventRows(page).filter({ hasText: "Phát hiện" })).toHaveCount(2);
+    await expect(eventRows(page).filter({ hasText: "Quét" })).toHaveCount(1);
+    await expect(eventRows(page).filter({ hasText: "Cách ly tệp" })).toHaveCount(1);
+    await page.getByLabel("Loại sự kiện").selectOption({ label: "Quét" });
+    await search(page);
+    await expect(eventRows(page)).toHaveCount(1);
+    await eventRows(page).getByRole("link").click();
+    await expect(page.getByRole("heading", { name: "Chi tiết sự kiện" })).toBeVisible();
+    // JSON OCSF đã chiếu giữ mã lần quét và số tệp đã quét.
+    const ocsf = page.getByRole("region", { name: "JSON OCSF" });
+    await expect(ocsf).toContainText('"uid": "S1"');
+    await expect(ocsf).toContainText('"num_files": 12');
+  } finally {
+    await logout(context.request, origin);
+  }
+});
