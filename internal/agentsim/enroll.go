@@ -26,6 +26,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -79,6 +80,41 @@ type Config struct {
 	// ở lại hàng đợi. 0 nghĩa là không giới hạn ngoài ctx của phía gọi, như
 	// vòng gửi của EDR Agent thật (Deliver thử lại theo Q34 mãi).
 	DeliverTimeout time.Duration
+	// ReplyTimeout: hạn chờ frame trả lời sau khi gửi Hello, lô hay
+	// GapNotice, tính cả lúc gửi bị nghẽn. Quá hạn thì phiên coi như đã hỏng:
+	// Session.Send trả ErrReplyTimeout, Deliver đóng phiên và nối lại theo
+	// lịch Q34, bản ghi chưa Ack vẫn ở hàng đợi. Cần khi mạng đứt mà TCP
+	// không báo lỗi (thử tải ngắt mạng, ticket 19 Phase 2): không có hạn thì
+	// Agent chờ Ack của lô đang bay tới khi hệ điều hành bỏ kết nối, thường
+	// hàng chục phút. 0 nghĩa là không giới hạn, như các lệnh một lần trước
+	// Phase 2B.
+	ReplyTimeout time.Duration
+	// OnAck: nếu khác nil, được gọi một lần cho mỗi lô telemetry hoặc Status
+	// nhận Ack hợp lệ, ngay sau khi mốc mới đã lưu, với thời gian từ lúc gửi
+	// lô tới lúc nhận Ack đo bằng Config.Clock (đồng hồ đơn điệu với đồng hồ
+	// thật). Chế độ tải dùng để đo Ack p50/p95/p99 và khoảng cách giữa hai Ack
+	// (kế hoạch Q33). Lô bị Reject hay hết hạn chờ không có quan sát. Gọi
+	// trên goroutine gửi của phiên; hàm phải trả nhanh và an toàn khi nhiều
+	// phiên cùng gọi.
+	OnAck func(AckObservation)
+}
+
+// AckObservation là một lô nhận Ack hợp lệ, cho Config.OnAck.
+type AckObservation struct {
+	// Stream: luồng của lô.
+	Stream uplinkv1.Stream
+	// FirstSeq, Records: số đầu và số bản ghi của lô đã gửi.
+	FirstSeq int64
+	Records  int
+	// AckedSeq: mốc server trả trong Ack.
+	AckedSeq int64
+	// Elapsed: thời gian từ ngay trước khi gửi lô tới lúc nhận Ack, đo bằng
+	// Config.Clock. Với đồng hồ thật, time.Time mang số đọc đơn điệu nên
+	// chỉnh giờ hệ thống giữa chừng không làm sai phép đo.
+	Elapsed time.Duration
+	// At: giờ nhận Ack theo Config.Clock, để tính khoảng cách giữa hai Ack
+	// liên tiếp của một Máy.
+	At time.Time
 }
 
 // clock trả Config.Clock, hoặc đồng hồ thật khi chưa đặt.
