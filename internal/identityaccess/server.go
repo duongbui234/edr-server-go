@@ -389,12 +389,42 @@ func (s *AuthServer) Check(ctx context.Context, in *iam.CheckRequest) (*iam.Chec
 			return nil, s.systemError(ctx, req, err)
 		}
 	}
+	// Phạm vi nhóm đọc trong cùng giao dịch, sau khi phiên đã hợp lệ, để mỗi
+	// lần kiểm thấy fixture mới nhất mà không cần đăng nhập lại.
+	groups, err := groupScope(ctx, tx, c.userID)
+	if err != nil {
+		return nil, s.systemError(ctx, req, err)
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, s.systemError(ctx, req, err)
 	}
 	return &iam.CheckResponse{Decision: iam.CheckDecision_CHECK_DECISION_ALLOWED, Identity: &iam.CheckedIdentity{
-		UserId: c.userID.String(), Role: c.role, AllGroups: true, Ip: c.ip.String(), Action: c.action,
+		UserId: c.userID.String(), Role: c.role, Ip: c.ip.String(), Action: c.action,
+		// all_groups chỉ khi tài khoản không có dòng fixture nào (mặc định M1).
+		AllGroups: len(groups) == 0, GroupIds: groups,
 	}}, nil
+}
+
+// groupScope đọc các nhóm của fixture giới hạn nhóm (bảng iam_user_group_scope,
+// migration 00003) cho tài khoản userID, trong tx của lần kiểm phiên.
+// Trả danh sách ID nhóm đã sắp xếp; rỗng nghĩa là toàn bộ nhóm. Lỗi là lỗi DB.
+func groupScope(ctx context.Context, tx *sql.Tx, userID uuid.UUID) ([]string, error) {
+	// ORDER BY để Gateway và test nhận thứ tự ổn định giữa các lần gọi.
+	rows, err := tx.QueryContext(ctx,
+		`SELECT group_id::text FROM iam_user_group_scope WHERE user_id = $1 ORDER BY group_id::text`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var groups []string
+	for rows.Next() {
+		var group string
+		if err := rows.Scan(&group); err != nil {
+			return nil, err
+		}
+		groups = append(groups, group)
+	}
+	return groups, rows.Err()
 }
 
 // touch đặt mốc hoạt động của phiên c bằng giờ server và dời hạn idle,

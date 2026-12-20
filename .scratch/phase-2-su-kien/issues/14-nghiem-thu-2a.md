@@ -12,3 +12,58 @@
 - [ ] `make lab-upgrade` chạy xanh từ Phase 0 lên 1 rồi lên 2.
 - [ ] Ca offset Q15 đạt trên phiên bản Vector ghim, hoặc có quyết định thay thế đã trình 04.3.
 - [ ] Ghi kết quả từng ca và giới hạn còn lại vào Comments.
+
+## Comments
+
+**20/12/2026 · Kết quả nghiệm thu 2A (nhánh `phase2/14-nghiem-thu-2a`).**
+
+`make lab-events` (mới, `scripts/lab-events.sh`) dựng project Compose tạm `edr-events-<pid>` (cổng `127.0.0.1:16443`, đổi bằng `EDR_EVENTS_LAB_PORT`) rồi dọn hết, kể cả volume. Lượt chạy riêng: 88/88 kiểm đạt, phần Compose 141 giây. Đã đưa vào `make check` (sau `lab-down`, trước `lab-upgrade`) và job CI `lab-events`.
+
+| Ca | Kết quả |
+| --- | --- |
+| KT-05 1–41, mất `Ack` của 42–44, `HelloResult` 44, chỉ gửi 45–50 | Đạt: ba envelope trên `agent.events.raw`, 50 ID mỗi ID một lần, ID theo 06.4 mục 2. |
+| Chín sự kiện 42–50 qua nửa đêm UTC, đúng ba lần sai, sáu loại khác | Đạt qua API (lab-events) và qua giao diện (Playwright, múi giờ trình duyệt UTC). |
+| Phân trang khi trùng giờ | Đạt: limit 2 qua API và trang 2/2/2/2/1 trùng thứ tự trang 200. |
+| Phát lại qua nửa đêm UTC, chia lại lô | Đạt: lùi offset Event normalize, kho có bản sao vật lý, tra cứu vẫn chín ID, giữ giờ nhận. |
+| Phục hồi kho (ClickHouse dừng khi Agent gửi) | Đạt: đủ 50 ID, mỗi ID một lần. |
+| Q15 nhánh Event sink | Đạt trên Compose: ClickHouse từ chối một bản ghi, log có toạ độ, lùi offset thì tra cứu thấy đúng một lần. Hai nhánh cũng chạy ở test tích hợp phần 2. 04.3 v0.12 đã ghi quyết định chấp nhận có kiểm soát Vector #24543. |
+| Hàng đợi đã nghỉ (ảnh đĩa mốc 43 và 30, Máy đã đổi nhóm) | Đạt: `QUEUE_EPOCH_RETIRED`, không ghi gì cho hàng đợi cũ, 44 chỉ ở nhóm gốc. |
+| Q50 còn bằng chứng | Đạt: `RETRY_LATER`, không ai thấy 44; đối soát `released=1 pending=1`; gửi bù 45–50 sang nhóm mới, 1–44 ở nhóm cũ. |
+| Q49 B báo 500 và B báo 0 | Đạt: khoảng loại 2 và 3 trên Telemetry đúng, 501 được nhận. |
+| Thiếu bằng chứng | Đạt: chặn giữ qua khởi động lại, Prometheus thấy `edr_agent_management_receive_holds` = 1, 44 không hiện ở danh sách và chi tiết. |
+| Phần 2: 22 test tích hợp đặt tên (mất phản hồi commit, Gateway dừng sau khi broker xác nhận, DLQ, Q15 hai nhánh, khôi phục, TTL lịch sử bảo vệ) | Đạt trong cả hai lượt `make check` (cả `lab-events` 330 và 345 giây). |
+
+`make lab-console` giữ 12 ca Phase 1 và thêm `web/console/tests/phase2.spec.ts` (sáu ca). Lượt chạy riêng các ca Phase 2: 6/6 đạt; lượt đầy đủ: 10/10 test Playwright đạt.
+
+| Ca Console | Kết quả |
+| --- | --- |
+| KT-05 1–50 mất `Ack`, nửa đêm UTC, phân trang trùng giờ, đúng ba lần sai trong chín sự kiện, tên “Loại” của 3002 và chín loại Phase 2 qua HTTPS | Đạt |
+| Hai đường mở Sự kiện (menu và “Xem sự kiện” trên chi tiết Máy), đổi bản cài, khoảng mất trên chi tiết Máy | Đạt |
+| ClickHouse dừng mà chi tiết Máy vẫn xem được | Đạt (đã có trong `phase1.spec.ts`) |
+| Prometheus dừng: bốn chặng “Chưa có số liệu”, vẫn gửi và tra cứu được | Đạt |
+| Ba vai trò qua giao diện và gọi trực tiếp (403 trên API quản trị) | Đạt |
+| Lỗi ghi kiểm toán: danh sách và chi tiết trả 503, không lộ dữ liệu | Đạt |
+| Fixture giới hạn nhóm: danh sách chỉ còn Máy của nhóm, ID ngoài phạm vi trả 404 | Đạt |
+
+`make lab-upgrade` Phase 0 lên 1 rồi lên 2 và Phase 1 lên 2: 43/43 kiểm và ca Playwright nâng cấp đạt ở cả hai lượt `make check`, sau các thay đổi của ticket 16. Không còn sót volume `agent-sim-data`.
+
+`make check` đầy đủ dưới lock, hai lượt:
+
+- Lượt 1 (1517 giây): đạt tới hết `lab-upgrade`; smoke 186/186, có “ClickHouse dừng: Ghi kho báo Suy giảm”. `lab-console` trượt ca “Ba vai trò”: trang Sự kiện của tài khoản mới không có dòng nào sau 5 giây. Log cho thấy API Gateway hết hạn 5 giây khi gọi Identity & Access (IAM ghi “lỗi hệ thống khi kiểm phiên”, lỗi context, 09:14:42 UTC). 32 giây trước đó Event Search ghi kiểm toán lỗi không có SQLSTATE khi không ca nào huỷ yêu cầu. Nghi PostgreSQL chậm vài giây khi máy tải nặng; chưa tìm ra nguyên nhân gốc. Chạy lại `make lab-console` riêng: 10/10 đạt, ca này 1,6 giây. Ca nay chờ đúng phản hồi `/api/v1/events` và in mã HTTP cùng nội dung khi trượt.
+- Lượt 2 (1430 giây): xanh toàn bộ. Smoke dùng lại volume của lượt 1 nên bỏ luồng Administrator, gồm cả “ClickHouse dừng”. Chạy thêm `make lab-clean lab-smoke` trên project sạch: 186/186.
+- Bước 10 của ca Phase 1 (chập chờn ở ticket 12) đạt ở cả ba lượt `lab-console` đầy đủ.
+
+**Lỗi của ticket trước đã sửa ở đây.**
+
+- Ticket 11: mất một lượt scrape Redpanda ngay quanh mốc commit làm chặng Ghi kho biến mất suốt sự cố, nên Console báo “Chưa có số liệu” dù đích đã lỗi đủ 60 giây. Đây là một nguyên nhân làm kiểm smoke “ClickHouse dừng” chập chờn khi máy tải nặng. Nay tính tuổi chờ từ mẫu trước khoảng hở, có test, ghi ở LLD 9.1 (đề xuất, chưa chốt). Smoke in phản hồi cuối khi kiểm này trượt.
+- `lab-upgrade` để sót volume `agent-sim-data`: nay xoá mọi volume theo nhãn project.
+- Ca Phase 1 bước 10 đặt hạn idle 2 giây; nay trả cấu hình bảo mật về như cũ để các ca Phase 2 chạy sau dùng được.
+
+**Giới hạn còn lại.**
+
+- Lab Compose không đổi được đồng hồ dịch vụ, nên “phát lại qua nửa đêm UTC” dùng giờ phát sinh cố định quanh 00:00 UTC ngày 02/12/2026 (42–44 ở 23:59:57–59, 45–50 đúng 00:00:00) và lùi offset Event normalize, không chạy server qua nửa đêm thật.
+- Q15 nhánh Event normalize (DLQ từ chối) chỉ chạy ở test tích hợp, chưa có trên Compose.
+- Fixture giới hạn nhóm là bảng `iam_user_group_scope` ghi bằng SQL, chưa có API hay màn hình gán nhóm (06.23 việc mở 10, đề xuất chưa chốt).
+- Đổi epoch ghi khoảng loại 2 cho cả năm luồng (06.1, thay đổi 20/12/2026 mục 5), nên kiểm Q49 và khoảng mất trên chi tiết Máy chỉ xét luồng Telemetry.
+- Phần 2 của `lab-events` chạy lại một phần `make test`. Ca TTL lịch sử bảo vệ trên Compose thuộc ticket 18; nay TTL chỉ có ở test tích hợp phần 2.
+- Ngoài phạm vi: thử tải 2B, nghiệm thu Phase 2 (ticket 19, 20).

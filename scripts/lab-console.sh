@@ -75,9 +75,11 @@ networks:
     internal: true
 YAML
 
-"${compose[@]}" build agent-sim
+# dlq: ca phát lại Phase 2 lùi offset Event normalize bằng job dlq-rewind.
+"${compose[@]}" build agent-sim dlq
 # API Gateway vẫn khởi động độc lập với kho; bài duyệt sự kiện cần đủ pipeline.
-"${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway event-normalize event-sink event-search
+# Prometheus cho Tình trạng thu thập và ca dừng Prometheus của Phase 2.
+"${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway event-normalize event-sink event-search prometheus
 export EDR_CONSOLE_TEST_USERNAME=edr-console-admin
 export EDR_CONSOLE_TEST_PASSWORD="console-$(head -c 24 /dev/urandom | base64)"
 "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init \
@@ -86,4 +88,6 @@ export EDR_CONSOLE_TEST_PASSWORD="console-$(head -c 24 /dev/urandom | base64)"
 cd "$root/web/console"
 if [[ ! -x node_modules/.bin/playwright ]]; then npm ci; fi
 npx playwright install chromium
-PLAYWRIGHT_LIST_PRINT_STEPS=1 npm run test:e2e -- --reporter=list --workers=1 --grep-invert '12. Nâng cấp'
+# Tham số của script đi tiếp tới Playwright, ví dụ --grep 'Phase 2' để chạy
+# riêng một nhóm ca khi sửa; make lab-console không truyền gì.
+PLAYWRIGHT_LIST_PRINT_STEPS=1 npm run test:e2e -- --reporter=list --workers=1 --grep-invert '12. Nâng cấp' "$@"

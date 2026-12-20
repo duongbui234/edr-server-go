@@ -27,7 +27,11 @@ cleanup() {
     if ((status != 0)); then
       "${compose[@]}" logs --no-color >&2 || true
     fi
-    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    # --profile tools: volume chỉ công cụ dùng (agent-sim-data) mới bị xoá
+    # cùng project. Sau đó xoá nốt mọi volume còn nhãn của project (tệp
+    # compose cũ có thể khai báo volume khác), để lượt chạy không để sót gì.
+    "${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
+    docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
     for phase in phase1 phase2; do
       for svc in agent-management agent-gateway agent-sim; do
         docker image rm "$project/$svc:$phase" >/dev/null 2>&1 || true

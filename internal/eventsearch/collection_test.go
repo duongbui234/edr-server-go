@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,6 +112,11 @@ func TestCollectionFromPrometheus(t *testing.T) {
 	}
 	http500 := model.Metric{"__name__": "vector_http_client_responses_total", "job": "event-sink", "status": "500"}
 	sent := model.Metric{"__name__": "vector_component_sent_events_total", "job": "event-sink", "component_id": "event_store"}
+	// offsets là chuỗi offset cao nhất của events.norm mà Prometheus giữ; ca cuối
+	// đổi sang chuỗi có một lượt scrape bị mất. atomic vì handler chạy ở
+	// goroutine của httptest, khác goroutine của test.
+	var offsets atomic.Pointer[model.Matrix]
+	offsets.Store(&model.Matrix{{Metric: high, Values: []model.SamplePair{point(-45, 7), point(-30, 8), point(-15, 10), point(0, 10)}}})
 	serve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var data any
 		switch r.URL.Query().Get("query") {
@@ -129,7 +135,7 @@ func TestCollectionFromPrometheus(t *testing.T) {
 				{Metric: http500, Values: []model.SamplePair{point(0, 2)}},
 			}
 		case offsetHistory:
-			data = model.Matrix{{Metric: high, Values: []model.SamplePair{point(-45, 7), point(-30, 8), point(-15, 10), point(0, 10)}}}
+			data = *offsets.Load()
 		case destinationHistory:
 			data = model.Matrix{
 				{Metric: http500, Values: []model.SamplePair{point(-75, 0), point(-60, 1), point(-15, 2)}},
@@ -172,6 +178,19 @@ func TestCollectionFromPrometheus(t *testing.T) {
 	require.EqualValues(t, 60_000, out.GetStorage().GetDestinationErrorMs())
 	require.Len(t, out.GetStorage().GetDeliveryFailures(), 1)
 	require.Equal(t, "DELIVERY_REJECTED", out.GetStorage().GetDeliveryFailures()[0].GetErrorCode())
+
+	// Máy tải nặng làm mất lượt scrape Redpanda ở -45 giây, đúng quanh lúc bản
+	// ghi đầu chưa xử lý vào bus (giữa -60 và -30). Chặng Ghi kho vẫn hiện suốt
+	// sự cố, không biến thành thiếu số liệu: tuổi chờ lấy cận trên an toàn từ
+	// mẫu trước khoảng hở (60 giây, thật ra từ 30 tới 60), và đích lỗi 60 giây
+	// vẫn là Suy giảm.
+	offsets.Store(&model.Matrix{{Metric: high, Values: []model.SamplePair{point(-60, 7), point(-30, 10), point(-15, 10), point(0, 10)}}})
+	out, err = s.ReadCollection(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, "degraded", out.GetStorage().GetStatus())
+	require.EqualValues(t, 3, out.GetStorage().GetPending())
+	require.EqualValues(t, 60_000, out.GetStorage().GetOldestAgeMs())
+	require.EqualValues(t, 60_000, out.GetStorage().GetDestinationErrorMs())
 }
 
 // TestCollectionAgentStage kiểm chặng Agent (LLD 9.1 mục 5.2) từ bốn gauge

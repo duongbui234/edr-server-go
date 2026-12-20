@@ -438,8 +438,19 @@ func collectionQueue(matrix model.Matrix, bus, target, at time.Time, group strin
 	return out
 }
 
-// oldestWaiting tìm mẫu high watermark cuối cùng chưa vượt commit. Nếu
-// mất lượt scrape ngay quanh mốc, không trả một tuổi có sai số quá 15 giây.
+// oldestWaiting ước lượng tuổi bản ghi chờ lâu nhất của một partition (LLD
+// 9.1 mục 5.2, "Tuổi chờ trên bus") cho chặng Chuẩn hoá hoặc Ghi kho.
+//
+// Tham số:
+//   - matrix: lịch sử offset cao nhất 7 ngày (offsetHistory) của Prometheus.
+//   - labels: nhãn đúng chuỗi của partition đang xét, lấy từ currentCollection.
+//   - commit: offset group đã commit ở lượt scrape mới nhất.
+//   - at:     giờ đánh giá của Prometheus, cùng đồng hồ với timestamp mẫu.
+//
+// Tìm mẫu cuối cùng có offset cao nhất chưa vượt commit: bản ghi chưa xử lý
+// cũ nhất vào bus sau mẫu đó, trước hoặc đúng mẫu kế tiếp. Trả (tuổi, true);
+// không còn mẫu nào chưa vượt commit trong 7 ngày thì trả 7 ngày; không thấy
+// chuỗi của partition thì trả (0, false) để chặng báo thiếu số liệu.
 func oldestWaiting(matrix model.Matrix, labels model.Metric, commit float64, at time.Time) (time.Duration, bool) {
 	for _, series := range matrix {
 		if !series.Metric.Equal(labels) {
@@ -449,14 +460,18 @@ func oldestWaiting(matrix model.Matrix, labels model.Metric, commit float64, at 
 			point := series.Values[i]
 			if float64(point.Value) <= commit {
 				next := series.Values[i+1].Timestamp.Time()
-				if next.Sub(point.Timestamp.Time()) > scrapePeriod+time.Second {
-					// Jitter lịch scrape nhỏ hơn một giây; mất hẳn lượt thì bỏ mẫu.
-					return 0, false
-				}
-				// Kẹp jitter để mức ước lượng cao hơn tuổi thật tối đa một lượt scrape.
 				earliest := point.Timestamp.Time()
-				if bound := next.Add(-scrapePeriod); bound.After(earliest) {
-					earliest = bound
+				// Lịch scrape đều (lệch dưới một giây): kẹp để tuổi ước lượng cao hơn
+				// tuổi thật tối đa một chu kỳ 15 giây mà vẫn không thấp hơn quá 1 giây.
+				// Mất hẳn lượt scrape quanh mốc (máy tải nặng, scrape Redpanda quá hạn
+				// 5 giây) thì giữ mẫu trước khoảng hở: tuổi cao hơn thật tối đa bằng
+				// khoảng hở, không bao giờ thấp hơn. Trước đây nhánh này bỏ cả chặng,
+				// làm Ghi kho thiếu số liệu suốt sự cố dù đích đã lỗi đủ 60 giây
+				// (ticket 14 Phase 2, kiểm smoke "ClickHouse dừng" chập chờn).
+				if gap := next.Sub(earliest); gap <= scrapePeriod+time.Second {
+					if bound := next.Add(-scrapePeriod); bound.After(earliest) {
+						earliest = bound
+					}
 				}
 				return max(0, at.Sub(earliest)), true
 			}
