@@ -30,6 +30,7 @@ func WithEventSearch(client es.EventSearchServiceClient) Option {
 
 // registerEventSearch ràng buộc từng tuyến với mẫu và hành động IAM đã đăng ký.
 func (g *gateway) registerEventSearch() {
+	g.protected(http.MethodGet, events.CollectionPath, events.CollectionRead, g.getCollection)
 	g.protected(http.MethodGet, events.EventsPath, events.EventsRead, g.listEvents)
 	g.protected(http.MethodGet, events.EventPath, events.EventsRead, g.getEvent)
 	g.protected(http.MethodGet, events.LastIngestPath, agents.MachinesReadAction, g.getLastIngest)

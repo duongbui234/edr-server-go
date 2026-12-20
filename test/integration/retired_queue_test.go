@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
@@ -57,9 +58,24 @@ func TestDiskImageWithRetiredQueue(t *testing.T) {
 	// một lần, làm mốc so sau khi hai bản sao nối lại.
 	require.Equal(t, seqRange(1, 2), telemetrySeqsOnBus(t, id.AgentID, epochB), "hàng đợi B")
 	require.Equal(t, seqRange(1, 43), telemetrySeqsOnBus(t, id.AgentID, epochA), "hàng đợi A trước khi bản sao nối lại")
-	moveAgentToNewGroup(t, id.AgentID)
+	group := moveAgentToNewGroup(t, id.AgentID)
 	gapsOfA := gapsWithEpoch(l.receiveGaps(t, id.AgentID), epochA)
 	require.Len(t, gapsOfA, 5, "một khoảng loại 2 mỗi luồng khi A nghỉ")
+
+	// Cùng dữ liệu mTLS: chỉ nhóm hiện tại của bản cài được nhận số khoảng.
+	admin, actor := pendingAdmin(t, l)
+	actor.Role, actor.AllGroups, actor.GroupIds = "read_only", false, []string{group}
+	counts, err := admin.GetReceiveGapCounts(ctx, &am.GetReceiveGapCountsRequest{Actor: actor})
+	require.NoError(t, err)
+	require.Len(t, counts.GetCounts(), 1)
+	count := counts.GetCounts()[0]
+	require.EqualValues(t, 2, count.GetKind())
+	require.EqualValues(t, 5, count.GetGaps())
+	require.EqualValues(t, 5, count.GetUnknownGaps())
+	actor.GroupIds = []string{uuid.NewString()}
+	counts, err = admin.GetReceiveGapCounts(ctx, &am.GetReceiveGapCountsRequest{Actor: actor})
+	require.NoError(t, err)
+	require.Empty(t, counts.GetCounts(), "nhóm ngoài phạm vi không thấy khoảng")
 	require.EqualValues(t, 44, findGap(t, gapsOfA, telemetry, am.ReceiveGapKind_RECEIVE_GAP_KIND_QUEUE_RECREATED).GetFirstSeq())
 
 	for _, image := range []struct {

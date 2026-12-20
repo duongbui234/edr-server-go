@@ -20,6 +20,8 @@
 
 **Thay đổi 20/12/2026** Ticket 17 mở phép chiếu OCSF cho các loại TELEMETRY và ALERT v1. Sửa theo: mục 3. Chưa sửa theo: SCAN (ticket 18).
 
+**Thay đổi 20/12/2026** Ticket 11 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai Tình trạng thu thập. Sửa theo: mục 3, RPC `ReadCollection`, phạm vi của số tổng và trạng thái số đo thiếu. Chưa sửa theo: số hàng đợi từ Agent ở mốc 2B (ticket 16).
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -145,6 +147,8 @@ Từ đây, số Q như “Q17” hay “Q50” là câu hỏi đã chốt trong
 | `GET /machines/{machine_id}/installations/{agent_id}/last-ingest` | `machines.read` | Agent Management kiểm bản cài thuộc Máy trong phạm vi. Sau đó Event Search trả `last_ingest_at` theo quy tắc đọc, hoặc `null` nếu tập rỗng. |
 | `GET /collection/status` | `collection.read` | Chỉ trả số liệu được phép. Event Search chạy truy vấn định sẵn, từ chối PromQL do client cung cấp. Ẩn số tổng có thể lộ nhóm khác ngay trong phản hồi. |
 
+Tình trạng thu thập từ chối query string hoặc thân yêu cầu với 400. Agent Management dùng `GetReceiveGapCounts` để đếm khoảng theo nhóm hiện tại của bản cài. Phản hồi 200 có `agent` và `receive_gaps` (`[]` nếu không có khoảng, `null` nếu lỗi đọc). Mỗi loại khoảng có `kind`, `gaps`, `known_records` và `unknown_gaps`. Chỉ tài khoản có quyền toàn bộ nhóm nhận thêm `normalize`, `storage` và `dlq` từ Event Search qua mTLS. Mỗi chặng có `status` là `no_data`, `degraded`, `slow` hoặc `normal`; trường số đo có thể vắng. Các số nguyên 64 bit là chuỗi thập phân. Khi Prometheus dừng, phản hồi vẫn có số khoảng thiếu đọc được và trạng thái `no_data` cho những chặng phụ thuộc Prometheus. Bộ đếm ticket 21 có mã lỗi theo chặng; topic/partition/offset của bản ghi lỗi chỉ ở log vận hành.
+
 **Phạm vi sau khôi phục (Q50).** Sau `Check`, mỗi lượt đọc sự kiện (kể cả từng trang, đếm, chi tiết và lần ghi kho cuối) API Gateway gọi `GetUplinkHolds` qua mTLS đến Agent Management. Ở Phase 2, chỉ danh tính API Gateway được gọi cho các thao tác đọc tương ứng. Các đường đọc Phase 3 (Detection engine, tác vụ xuất) dùng cùng RPC; danh tính được gọi thêm chốt theo [06.4 việc mở 11](04-luoc-do-su-kien.md). RPC trả một ảnh chụp đầy đủ phạm vi bị chặn sau khôi phục của luồng sự kiện theo [06.1](01-giao-tiep-agent-server.md), gồm Agent, luồng, epoch cụ thể hoặc mọi epoch và hai cận đóng. Dùng hex như 06.4 khi chuyển epoch sang ClickHouse. Phải có dấu hoàn tất, kể cả khi tập rỗng. Không lọc theo nhóm hiện tại của Máy.
 
 API Gateway chuyển tập này trong ngữ cảnh nội bộ của đúng yêu cầu tới Event Search. Không nhận từ trình duyệt, không nhúng trong cursor, không dùng cache hay trả phạm vi cho client. Nếu thiếu, lỗi, vượt giới hạn 1.024 khoảng của lab hoặc không áp dụng được toàn bộ, trả 503 cho phần đọc sự kiện. Event Search áp [06.4 mục 5](04-luoc-do-su-kien.md) trước khi trả dữ liệu và vẫn ghi bằng chứng khi bật kiểm toán.
@@ -170,6 +174,7 @@ import "edr/internal/agentmanagement/v1/agent_administration.proto";
 // Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
 service EventSearchService {
   rpc ReadEvents(ReadEventsRequest) returns (ReadEventsResponse);
+  rpc ReadCollection(ReadCollectionRequest) returns (ReadCollectionResponse);
 }
 
 message ReadEventsRequest {
@@ -209,6 +214,42 @@ message EventItem {
   google.protobuf.Timestamp received_at = 8; // Giờ nhận.
   google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
   bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
+}
+
+// Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.
+message ReadCollectionRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Chỉ phạm vi toàn bộ nhóm được đọc số tổng.
+}
+
+message ReadCollectionResponse {
+  CollectionStage normalize = 1; // Đơn vị tồn đọng là lô trên bus.
+  CollectionStage storage = 2; // Đơn vị tồn đọng là sự kiện chuẩn hoá trên bus.
+  CollectionStage dlq = 3; // Số đếm theo nguồn và mã lỗi, không có dữ liệu gốc.
+}
+
+message CollectionStage {
+  string status = 1; // no_data, degraded, slow hoặc normal theo thứ tự 9.1 mục 5.2.
+  optional uint64 pending = 2; // Vắng khi thiếu số đo, 0 khi hàng đo được đang trống.
+  optional int64 oldest_age_ms = 3; // Tuổi ước lượng theo đồng hồ Prometheus.
+  optional int64 destination_error_ms = 4; // Chỉ có trong một chuỗi lỗi đang diễn ra.
+  optional double received_per_second = 5; // Lô/giây, chỉ chặng chuẩn hoá.
+  optional double normalized_per_second = 6; // Sự kiện/giây, chỉ chặng chuẩn hoá.
+  google.protobuf.Timestamp sampled_at = 7; // Mẫu cũ nhất trong các nguồn cần thiết.
+  repeated CollectionError errors = 8; // Số đếm theo mã, chỉ chặng DLQ.
+  repeated CollectionDeliveryFailure delivery_failures = 9; // Vắng nếu bản Vector chưa xuất bộ đếm ticket 21.
+}
+
+message CollectionError {
+  string source_topic = 1; // Topic nguồn trong danh sách đã biết.
+  string error_code = 2; // Mã đã giới hạn trong hợp đồng chuẩn hoá/ghi kho.
+  uint64 count = 3; // Bộ đếm do Vector xuất, có thể đặt lại khi tiến trình khởi động.
+}
+
+
+// Chỉ có mã lỗi hữu hạn của patch Vector; toạ độ phục hồi giữ ở log vận hành.
+message CollectionDeliveryFailure {
+  string error_code = 1; // DELIVERY_REJECTED hoặc DELIVERY_ERRORED.
+  uint64 count = 2; // Số lần giao thất bại trong chặng của Vector.
 }
 ```
 

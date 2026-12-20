@@ -29,6 +29,12 @@ api:
 data_dir: /var/lib/vector
 
 sources:
+  # Xuất số đo nội bộ cùng exporter DLQ, không đưa chúng vào luồng sự kiện.
+  pipeline_metrics:
+    type: internal_metrics
+    scrape_interval_secs: 1
+    tags:
+      host_key: ""
   # Envelope Gateway ghi trước khi trả Ack (06.1 "Trình tự ghi lô" bước 3).
   raw_batches:
     type: kafka
@@ -225,7 +231,7 @@ sinks:
   # bản ghi.
   normalize_metrics:
     type: prometheus_exporter
-    inputs: [dlq_counts, dlq_counts_baseline, delivery_failures]
+    inputs: [dlq_counts, dlq_counts_baseline, pipeline_metrics, delivery_failures]
     address: 0.0.0.0:9598
 
   # Lỗi cấu hình hoặc lỗi lập trình (thiếu toạ độ nguồn, mã lỗi ngoài tập cố
