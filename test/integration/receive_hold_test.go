@@ -2,13 +2,18 @@ package integration
 
 import (
 	"context"
+	"log/slog"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 )
 
 // Phạm vi chặn sau khôi phục khi nhận (06.1 "Mất dữ liệu giữ chỗ sau khôi
@@ -144,6 +149,47 @@ type receiveHold struct {
 	stream      uplink.Stream // Luồng bị chặn.
 	epoch       []byte        // queue_epoch; nil là mọi epoch.
 	first, last int64         // Hai cận, tính cả hai đầu.
+}
+
+// Số đo vận hành của phạm vi chặn (06.1 Q50 bước 5; LLD 9.1 mục 5.2): số
+// khoảng đang chặn và tuổi của khoảng lâu nhất, đọc bằng role runtime của
+// Agent Management. Tuổi tính bằng đồng hồ PostgreSQL (giờ lập và giờ đọc
+// cùng một máy), nên tăng theo thời gian dù không có gì đổi. Không song song:
+// các test khác lập khoảng chặn của riêng chúng trong cùng database.
+func TestReceiveHoldMetrics(t *testing.T) {
+	collector := agentmanagement.NewReceiveHoldCollector(sharedDB, slog.New(slog.DiscardHandler))
+	registry := prometheus.NewRegistry()
+	require.NoError(t, registry.Register(collector))
+	gauges := func() (holds, age float64) {
+		t.Helper()
+		families, err := registry.Gather()
+		require.NoError(t, err)
+		values := map[string]float64{}
+		for _, family := range families {
+			values[family.GetName()] = family.GetMetric()[0].GetGauge().GetValue()
+		}
+		require.Len(t, values, 2)
+		return values["edr_agent_management_receive_holds"], values["edr_agent_management_receive_hold_oldest_age_seconds"]
+	}
+	holds, age := gauges()
+	require.Zero(t, holds)
+	require.Zero(t, age, "không có khoảng thì tuổi bằng 0")
+
+	agentID := uuid.NewString()
+	insertReceiveHold(t, agentID, telemetry, newQueueEpoch(), 44, 47)
+	insertReceiveHold(t, agentID, uplink.Stream_STREAM_SCAN, nil, 1, maxSeq)
+	// Khoảng thứ hai lập từ 90 giây trước: tuổi lâu nhất là của nó.
+	_, err := managementOwnerDB.ExecContext(t.Context(), `
+		UPDATE agent_receive_hold SET created_at = now() - interval '90 seconds'
+		WHERE agent_id = $1 AND stream = 3`, agentID)
+	require.NoError(t, err)
+	holds, age = gauges()
+	require.EqualValues(t, 2, holds)
+	require.GreaterOrEqual(t, age, 90.0)
+	require.Less(t, age, 120.0)
+	time.Sleep(1100 * time.Millisecond)
+	_, later := gauges()
+	require.Greater(t, later, age, "tuổi tăng khi khoảng còn chặn")
 }
 
 // insertReceiveHold ghi một khoảng chặn như lệnh phục hồi đã lập, bằng role
