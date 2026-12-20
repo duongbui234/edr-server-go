@@ -54,8 +54,8 @@ export function MachinesPage() {
     const refresh = { refetchInterval: 30_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true };
     client.setQueryDefaults(["machines", "list"], refresh);
     client.setQueryDefaults(["machines", "detail"], refresh);
-    // Kho cập nhật độc lập, dùng cùng nhịp làm mới khi tab Máy hiển thị.
-    client.setQueryDefaults(["machines", "last-ingest"], refresh);
+    // "Lần ghi kho cuối" không theo nhịp: mỗi lần tải là một lượt đọc kho của Event Search, chiếm
+    // ngân sách truy vấn của người dùng và ghi kiểm toán. Chỉ tải khi mở chi tiết và khi bấm "Làm mới".
     return client;
   });
   return <QueryClientProvider client={queryClient}><MachineList /></QueryClientProvider>;
