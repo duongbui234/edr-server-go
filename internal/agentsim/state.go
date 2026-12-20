@@ -29,6 +29,13 @@ var migrationFiles embed.FS
 // chưa ghi gì, nên không bao giờ có số thứ tự đã cấp mà mất bản ghi.
 type State struct {
 	db *sql.DB
+	// path: đường dẫn tệp SQLite chính, để QueueUsage đo dung lượng thật của
+	// tệp chính và hai tệp -wal, -shm cạnh nó.
+	path string
+	// queueLimit: trần byte payload chờ gửi của mọi luồng (06.1 "Hàng đợi
+	// simulator"); mặc định DefaultQueueLimitBytes, đổi bằng SetQueueLimit.
+	// Là cấu hình của tiến trình, không lưu trong tệp.
+	queueLimit int64
 }
 
 // OpenState mở (tạo nếu chưa có) tệp trạng thái ở path và chạy migration.
@@ -76,7 +83,7 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migration trạng thái %s: %w", path, err)
 	}
-	return &State{db: db}, nil
+	return &State{db: db, path: path, queueLimit: DefaultQueueLimitBytes}, nil
 }
 
 // Close đóng tệp trạng thái.
