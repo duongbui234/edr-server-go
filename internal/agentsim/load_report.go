@@ -150,42 +150,45 @@ type (
 	}
 )
 
-// loadReportInput là mọi số liệu thô của một bài.
+// loadReportInput là mọi số liệu thô của một bài. Tệp tuỳ chọn thiếu thì
+// trường tương ứng rỗng; analyzeLoad bỏ bảng của trường rỗng.
 type loadReportInput struct {
-	meta    map[string]string
-	agents  []reportAgentRow
-	acks    []reportAck
-	samples []reportSample
-	pages   []reportPage
-	store   []reportStore
-	stats   []reportStat
-	host    []reportHost
-	disk    []reportDisk
-	api     []reportAPI
-	parts   []string
-	topics  []reportTopic
+	meta    map[string]string // Cặp khoá=giá trị của meta.env (TEST, START_MS, FAULT_*_MS, COMMIT...).
+	agents  []reportAgentRow  // agents.csv của mọi tiến trình tải.
+	acks    []reportAck       // acks.csv: mỗi lô được Ack một dòng, kèm độ trễ.
+	samples []reportSample    // samples.csv: sự kiện lấy mẫu và lúc tra được.
+	pages   []reportPage      // pages.csv: các lần đọc trang 50 dòng.
+	store   []reportStore     // store.tsv: lần ghi đầu của mỗi ID logic trong kho.
+	stats   []reportStat      // stats.tsv: CPU và RAM từng container (docker stats).
+	host    []reportHost      // host.tsv: tải, CPU và RAM của máy chủ.
+	disk    []reportDisk      // disk.tsv: dung lượng thư mục dữ liệu từng kho.
+	api     []reportAPI       // api-check.tsv: đối chiếu Event Search với kho.
+	parts   []string          // parts.tsv: số part và số bản sao vật lý của edr.events.
+	topics  []reportTopic     // topics.txt: byte log từng topic Redpanda cuối bài.
 }
 
 // reportTopic là dung lượng một topic Redpanda cuối bài (topics.txt).
 type reportTopic struct {
-	name  string
-	bytes int64
+	name  string // Tên topic.
+	bytes int64  // Byte log thật của topic (cột SIZE của rpk).
 }
 
 // loadWindow là các mốc thời gian của bài, mili giây Unix.
 type loadWindow struct {
-	start, end int64
-	faultStart int64 // 0 khi bài không có sự cố.
-	faultEnd   int64
+	start, end int64  // Lúc bắt đầu và kết thúc phát (START_MS, END_MS).
+	faultStart int64  // 0 khi bài không có sự cố.
+	faultEnd   int64  // Lúc phục hồi (R); 0 khi bài không có sự cố.
 	faultRun   string // Tiến trình có Agent bị ngắt mạng; rỗng = mọi Agent chịu sự cố.
 	steadyRun  string // Tiến trình có Agent gửi đều của bài network.
-	test       string
+	test       string // Tên bài: steady, network hoặc clickhouse.
 }
 
 // hasFault cho biết bài có sự cố.
 func (w loadWindow) hasFault() bool { return w.faultEnd > 0 }
 
-// affected cho biết Agent thuộc tiến trình run có chịu sự cố không.
+// affected cho biết Agent thuộc tiến trình run có chịu sự cố không. run là
+// tên thư mục con của tiến trình tải chứa Agent. Trả false khi bài không có
+// sự cố hoặc run là tiến trình gửi đều của bài network.
 func (w loadWindow) affected(run string) bool {
 	return w.hasFault() && (w.faultRun == "" || w.faultRun == run)
 }
@@ -193,6 +196,12 @@ func (w loadWindow) affected(run string) bool {
 // phase xếp giờ phát sinh hay giờ nhận t (ms) của Agent thuộc run vào
 // nhóm: "Cả bài" khi bài không có sự cố, "Không chịu sự cố" cho Agent gửi
 // đều của bài network, còn lại theo mốc sự cố.
+//
+// Tham số:
+//   - run: tiến trình tải chứa Agent.
+//   - t:   mốc cần xếp, mili giây Unix.
+//
+// Trả một trong các hằng phase*.
 func (w loadWindow) phase(run string, t int64) string {
 	switch {
 	case !w.hasFault():
@@ -243,6 +252,13 @@ func LoadReport(dir string) (LoadReportResult, error) {
 }
 
 // readLoadReport đọc mọi tệp của bài; tệp tuỳ chọn thiếu thì bỏ qua.
+//
+// Tham số:
+//   - dir: thư mục kết quả của bài (EDR_AGENT_SIM_LOAD_REPORT_DIR).
+//
+// Trả số liệu thô; lỗi khi thiếu meta.env, meta.env thiếu TEST, không liệt
+// kê được thư mục, hay một tệp có dòng sai định dạng (lỗi kèm tên tệp và số
+// dòng).
 func readLoadReport(dir string) (loadReportInput, error) {
 	in := loadReportInput{meta: map[string]string{}}
 	metaBody, err := os.ReadFile(filepath.Join(dir, "meta.env")) // #nosec G304 -- thư mục kết quả do người chạy chọn
@@ -352,7 +368,16 @@ func fmtBytes(v float64) string {
 	return fmt.Sprintf("%.1f MiB", v/(1<<20))
 }
 
-// readRun đọc bốn tệp CSV của một tiến trình tải.
+// readRun đọc bốn tệp CSV của một tiến trình tải: agents.csv, acks.csv,
+// samples.csv và pages.csv, cột theo thứ tự writeLoadFiles (load.go) ghi.
+//
+// Tham số:
+//   - dir: thư mục con của tiến trình.
+//   - run: tên thư mục con đó, ghi vào từng dòng để biết Agent thuộc tiến
+//     trình nào (bài network có hai tiến trình).
+//
+// Trả lỗi khi một tệp có dòng thiếu cột, hay cột số, hex không đổi được;
+// tệp không có thì bỏ qua như readTable.
 func (in *loadReportInput) readRun(dir, run string) error {
 	err := readTable(filepath.Join(dir, "agents.csv"), ',', 13, true, func(f []string) error {
 		epoch, err := hex.DecodeString(f[3])
@@ -430,6 +455,9 @@ func (in *loadReportInput) readRun(dir, run string) error {
 }
 
 // addStore đọc một dòng store.tsv (mỗi ID logic một dòng, lần ghi đầu).
+// f là các cột của dòng (scripts/lab-load.sh): event_id, agent_id,
+// queue_epoch, seq, giờ phát sinh, giờ ghi kho, giờ nhận (không dùng ở
+// đây), số bản sao vật lý. Trả lỗi khi cột số không phải số nguyên.
 func (in *loadReportInput) addStore(f []string) error {
 	n, err := ints(f[3], f[4], f[5], f[7])
 	if err != nil {
@@ -440,6 +468,9 @@ func (in *loadReportInput) addStore(f []string) error {
 }
 
 // addStat đọc một dòng stats.tsv (docker stats: tên, CPU%, "dùng / giới hạn").
+// f là các cột: mốc đo (ms), tên container, CPU%, RAM "dùng / giới hạn".
+// Trả lỗi khi mốc đo không phải số. Dòng có CPU hay RAM không đọc được (như
+// "--" khi container vừa dừng) bị bỏ, không lỗi.
 func (in *loadReportInput) addStat(f []string) error {
 	at, err := strconv.ParseInt(f[0], 10, 64)
 	if err != nil {
@@ -459,6 +490,8 @@ func (in *loadReportInput) addStat(f []string) error {
 }
 
 // addHost đọc một dòng host.tsv (tải 1 phút, jiffies tổng và rảnh, RAM còn trống KiB).
+// f là các cột: mốc đo (ms), tải 1 phút, jiffies tổng, jiffies rảnh, RAM
+// còn trống. Trả lỗi khi một cột không phải số.
 func (in *loadReportInput) addHost(f []string) error {
 	at, err := strconv.ParseInt(f[0], 10, 64)
 	if err != nil {
@@ -477,6 +510,8 @@ func (in *loadReportInput) addHost(f []string) error {
 }
 
 // addDisk đọc một dòng disk.tsv (tên, KiB).
+// f là các cột: mốc đo (ms), tên kho, KiB. Trả lỗi khi mốc hay KiB không
+// phải số nguyên.
 func (in *loadReportInput) addDisk(f []string) error {
 	n, err := ints(f[0], f[2])
 	if err != nil {
@@ -487,7 +522,8 @@ func (in *loadReportInput) addDisk(f []string) error {
 }
 
 // addAPI đọc một dòng api-check.tsv (chỉ số, Agent, số dòng API, số ID
-// khác nhau, số ID lệch so với kho).
+// khác nhau, số ID lệch so với kho). f là năm cột theo thứ tự đó. Trả lỗi
+// khi cột số không phải số nguyên.
 func (in *loadReportInput) addAPI(f []string) error {
 	n, err := ints(f[0], f[2], f[3], f[4])
 	if err != nil {
@@ -499,6 +535,17 @@ func (in *loadReportInput) addAPI(f []string) error {
 
 // readTable đọc tệp bảng path, mỗi dòng cols cột, gọi fn cho từng dòng.
 // header: bỏ dòng đầu. Tệp không có thì không lỗi (tệp tuỳ chọn).
+//
+// Tham số:
+//   - path:   tệp cần đọc.
+//   - sep:    ký tự phân cột (',' cho CSV, '\t' cho TSV).
+//   - cols:   số cột tối thiểu; dòng ít hơn là lỗi, dòng nhiều hơn vẫn nhận
+//     (cột mới thêm ở cuối, như first_elapsed_us của acks.csv).
+//   - header: true khi dòng đầu là tiêu đề.
+//   - fn:     xử lý một dòng; lỗi của fn dừng việc đọc.
+//
+// Bỏ dòng trống. Trả lỗi (kèm tên tệp và số dòng) khi không mở được tệp,
+// dòng không đọc được, thiếu cột hay fn trả lỗi.
 func readTable(path string, sep rune, cols int, header bool, fn func([]string) error) error {
 	f, err := os.Open(path) // #nosec G304 -- tệp trong thư mục kết quả
 	if errors.Is(err, os.ErrNotExist) {
@@ -608,6 +655,13 @@ func fmtSec(v float64) string {
 }
 
 // analyzeLoad tính mọi số đo và phép kiểm của bài.
+//
+// Tham số:
+//   - in: số liệu thô do readLoadReport đọc.
+//
+// Trả tên bài, các phép kiểm Q31–Q32 (đạt hay không) và nội dung report.md.
+// Không trả lỗi: mốc thiếu trong meta.env coi là 0, bảng của tệp thiếu bị
+// bỏ, và phép kiểm thiếu số liệu ghi là không đạt.
 func analyzeLoad(in loadReportInput) LoadReportResult {
 	w := loadWindow{test: in.meta["TEST"], faultRun: in.meta["FAULT_RUN"], steadyRun: in.meta["STEADY_RUN"]}
 	w.start, _ = strconv.ParseInt(in.meta["START_MS"], 10, 64)
@@ -939,6 +993,12 @@ func orderPhases(keys []string) []string {
 }
 
 // writeDist ghi một dòng bảng phân phối: nhóm, số phần tử, p50, p95, p99, lớn nhất.
+//
+// Tham số:
+//   - b:      báo cáo đang dựng.
+//   - name:   tên nhóm ở cột đầu.
+//   - d:      phân phối đã sắp.
+//   - format: cách in một giá trị (fmtMS hay fmtSec).
 func writeDist(b *strings.Builder, name string, d dist, format func(float64) string) {
 	fmt.Fprintf(b, "| %s | %d | %s | %s | %s | %s |\n", name, len(d), format(d.p(0.5)), format(d.p(0.95)), format(d.p(0.99)), format(d.p(1)))
 }
@@ -1029,6 +1089,12 @@ func (c catchUpResult) normalText() string {
 
 // writeResources ghi bảng CPU, RAM từng container, tải máy chủ và đĩa,
 // chỉ tính các lần đo trong thời gian phát.
+//
+// Tham số:
+//   - b:  báo cáo đang dựng.
+//   - in: số liệu thô; dùng stats, host, disk và meta (PROJECT để bỏ tiền tố
+//     tên container).
+//   - w:  mốc của bài; lần đo ngoài [start, end] bị bỏ.
 func writeResources(b *strings.Builder, in loadReportInput, w loadWindow) {
 	type usage struct {
 		cpuSum, cpuMax, memMax float64

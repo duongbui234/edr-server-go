@@ -119,8 +119,8 @@ type LoadSummary struct {
 
 // ackRow là một Ack telemetry, một dòng của acks.csv.
 type ackRow struct {
-	agent int
-	obs   AckObservation
+	agent int            // Chỉ số Agent nhận Ack (cột index của agents.csv).
+	obs   AckObservation // Mốc nhận Ack và độ trễ từ lần gửi cuối, lần gửi đầu.
 }
 
 // loadAgent là trạng thái chạy của một Agent trong RunLoad.
@@ -142,11 +142,11 @@ type loadAgent struct {
 	// mu giữ các trường dưới, vì bộ sinh và vòng gửi (OnAck) chạy hai goroutine.
 	mu        sync.Mutex
 	sampled   map[int64]time.Time // Số được lấy mẫu chưa Ack → giờ phát sinh.
-	generated int64
-	batches   int
-	first     time.Time
-	last      time.Time
-	err       error
+	generated int64               // Số bản ghi telemetry đã sinh và xếp hàng trong bài.
+	batches   int                 // Số lô telemetry đã được Ack.
+	first     time.Time           // Giờ phát sinh của bản ghi đầu tiên; rỗng khi chưa sinh.
+	last      time.Time           // Giờ phát sinh của bản ghi cuối cùng.
+	err       error               // Lỗi đầu tiên làm Agent dừng; nil khi chạy hết bài.
 }
 
 // loadRun gom quan sát của mọi Agent trong một RunLoad.

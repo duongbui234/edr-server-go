@@ -426,6 +426,8 @@ rewound="$(rewind edr-event-normalize "agent.events.raw:0:${first_offset:-0}" ||
 "${compose[@]}" start event-normalize >/dev/null 2>&1
 check "lùi group edr-event-normalize về envelope đầu của KT-05 (offset ${first_offset:-?})" \
   grep -q '^rewound .* group=edr-event-normalize ' <<<"$rewound"
+# store_doubled đúng khi kho có thêm ít nhất 50 dòng vật lý của KT-05 so với
+# trước lần lùi offset: Event sink đã ghi lại bản sao của 1–50.
 store_doubled() { (( $(store_rows "$kt05") >= rows_before + 50 )); }
 check "Event sink ghi bản sao vật lý của 1–50 sau khi phát lại" eventually 120 store_doubled
 after="$(list_items "$admin_jar" "agent_id=$kt05&time_basis=event&$window_nine&limit=200" | jq -r '"\(.event_id) \(.received_at)"' | sort || true)"
@@ -461,6 +463,7 @@ rejection() {
     grep -F 'EDR Kafka source record was not delivered' |
     jq -r 'select(.error_code == "DELIVERY_REJECTED") | "\(.topic):\(.partition):\(.offset)"' 2>/dev/null | tail -1
 }
+# has_rejection đúng khi log Event sink đã có cảnh báo DELIVERY_REJECTED.
 has_rejection() { [[ -n "$(rejection)" ]]; }
 check "Event sink cảnh báo bản ghi 2 bị từ chối kèm topic, partition, offset" eventually 90 has_rejection
 coordinate="$(rejection)"
@@ -540,10 +543,12 @@ out="$(plan q49 500 || true)"
 q49_b="$(field queue_epoch "$out")"
 check "KT-Q49 nhận Ack 500 trên B" grep -q 'acked_seq=500 ' <<<"$out"
 sim q49zero new-queue >/dev/null
+# q49_in_store đúng khi số lớn nhất của KT-Q49 trong kho là 500.
 q49_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q49'")" 500; }
 check "kho có 500 của KT-Q49 trước khi khôi phục" eventually 120 q49_in_store
 # KT-MISS: 44 lên bus rồi bị cắt khỏi topic nguồn, chỉ còn bản trong kho (thiếu byte gốc).
 check "KT-MISS: 44 lên bus, Agent mất Ack" grep -q 'ack_dropped=44$' <<<"$(plan q50miss 44 drop || true)"
+# miss_in_store đúng khi số lớn nhất của KT-MISS trong kho là 44.
 miss_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q50miss'")" 44; }
 check "kho có 44 của KT-MISS" eventually 90 miss_in_store
 miss_offset="$(raw_offsets "$q50miss" | tail -1)"
@@ -551,6 +556,7 @@ check "cắt agent.events.raw tới sau envelope 44 của KT-MISS (offset ${miss
   redpanda_rpk topic trim-prefix agent.events.raw -p 0 -o "$((miss_offset + 1))" --no-confirm
 # KT-05 (Q50): 44 lên bus cho Kế toán sau lần cắt, còn đủ bằng chứng.
 check "KT-05 (Q50): 44 lên bus cho Kế toán, Agent mất Ack" grep -q 'ack_dropped=44$' <<<"$(plan q50 44 drop || true)"
+# q50_in_store đúng khi số lớn nhất của KT-05 (Q50) trong kho là 44.
 q50_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q50'")" 44; }
 check "kho có 44 của KT-05 (Q50)" eventually 90 q50_in_store
 restore_started="$(date -u +%s)"
@@ -667,6 +673,8 @@ rewound="$(rewind edr-event-normalize-scan "agent.scan:0:${scan_offset:-0}" || t
 "${compose[@]}" start event-normalize >/dev/null 2>&1
 check "lùi group edr-event-normalize-scan về envelope SCAN của KT-PROT (offset ${scan_offset:-?})" \
   grep -q '^rewound .* group=edr-event-normalize-scan ' <<<"$rewound"
+# scan_doubled đúng khi kho có thêm ít nhất ba dòng vật lý của KT-PROT sau
+# lần lùi offset SCAN: Event sink đã ghi lại bản sao của ba bản ghi lịch sử.
 scan_doubled() { (( $(store_rows "$prot") >= rows_before + 3 )); }
 check "Event sink ghi bản sao vật lý của ba bản ghi lịch sử sau khi phát lại" eventually 120 scan_doubled
 after="$(list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&limit=200" | jq -r '"\(.event_id) \(.received_at)"' | sort || true)"

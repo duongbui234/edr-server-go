@@ -600,6 +600,9 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   stage_agent="${stage_agent#enrolled agent_id=}"
   check "KT-05 của bản cài đo chặng Agent được Ack" \
     test "$(sim_state="${sim_state%.db}-agent-stage.db" sim kt05 || true)" = "kt05 agent_id=$stage_agent batches=1 acked=3 acked_seq=3"
+  # agent_stage_measured đúng khi chặng Agent của trang Tình trạng thu thập
+  # đã Bình thường, không còn bản ghi hay byte chờ và có mốc lấy mẫu: Agent
+  # Management đã nhận Status của bản cài và Prometheus đã scrape.
   agent_stage_measured() {
     local agent
     agent="$(console_curl -b "$jar" "$collection_url" | sed -nE 's/.*"agent":\{([^}]*)\}.*/\1/p')"
@@ -620,6 +623,8 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   outage_agent="${outage_agent#enrolled agent_id=}"
   check "Prometheus dừng: KT-05 mới vẫn được Ack" \
     test "$(sim_state="${sim_state%.db}-prometheus.db" sim kt05 || true)" = "kt05 agent_id=$outage_agent batches=1 acked=3 acked_seq=3"
+  # outage_events đúng khi Event Search trả đúng $1 sự kiện của bản cài
+  # gửi lúc Prometheus dừng (lọc theo giờ nhận).
   outage_events() {
     local body
     body="$(console_curl -b "$jar" "$console_base/api/v1/events?agent_id=$outage_agent&time_basis=received")"
@@ -752,7 +757,11 @@ echo "Khôi phục PostgreSQL có kế hoạch (ticket 13 Phase 2)"
 # 6, gửi thêm 7–9, khôi phục bản sao. Lệnh phục hồi chạy khi ba dịch vụ còn
 # dừng, lập khoảng chặn 7–9 (mốc trong bản sao + 1 tới số lớn nhất kho thấy)
 # rồi mới mở lại dịch vụ. Đối soát đủ bằng chứng thì gỡ chặn.
+# restore_tool chạy lệnh phục hồi của Agent Management (service một lần
+# agent-management-restore) với các đối số $@, trần 180 giây; in cả stderr.
 restore_tool() { timeout 180 "${compose[@]}" run --rm -T agent-management-restore "$@" 2>&1; }
+# holds_of in các khoảng chặn của Agent $1 dạng "luồng:đầu-cuối", mỗi khoảng
+# một dòng theo thứ tự lập, đọc thẳng bảng agent_receive_hold.
 holds_of() {
   psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management \
     "SELECT stream || ':' || first_seq || '-' || last_seq FROM agent_receive_hold WHERE agent_id = '$1' ORDER BY hold_id"

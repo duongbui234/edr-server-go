@@ -52,12 +52,22 @@ type LoadCLIConfig struct {
 	WatchNetwork bool `env:"EDR_AGENT_SIM_LOAD_WATCH_NETWORK" envDefault:"true"`
 	// APIURL…APIPassword: Event Search qua API Gateway (LoadConfig). Mật
 	// khẩu đọc từ biến môi trường, không từ đối số, để không lộ qua ps.
-	APIURL        string `env:"EDR_AGENT_SIM_LOAD_API_URL"`
-	APIOrigin     string `env:"EDR_AGENT_SIM_LOAD_API_ORIGIN"`
+	// APIURL: địa chỉ HTTPS của API Gateway; rỗng thì không hỏi Event
+	// Search (bài chỉ đo Ack).
+	APIURL string `env:"EDR_AGENT_SIM_LOAD_API_URL"`
+	// APIOrigin: Origin gửi kèm đăng nhập; API Gateway từ chối đăng nhập
+	// khác EDR_API_GATEWAY_ORIGIN của lab. Bắt buộc khi có APIURL.
+	APIOrigin string `env:"EDR_AGENT_SIM_LOAD_API_ORIGIN"`
+	// APIServerName: tên kiểm trong chứng chỉ Console; khác tên trong
+	// chứng chỉ thì bắt tay TLS thất bại.
 	APIServerName string `env:"EDR_AGENT_SIM_LOAD_API_SERVER_NAME" envDefault:"localhost"`
-	APICAFile     string `env:"EDR_AGENT_SIM_LOAD_API_CA_FILE"`
-	APIUser       string `env:"EDR_AGENT_SIM_LOAD_API_USER"`
-	APIPassword   string `env:"EDR_AGENT_SIM_LOAD_API_PASSWORD"`
+	// APICAFile: CA tin chứng chỉ Console của lab; rỗng thì dùng kho CA hệ
+	// thống, vốn không tin chứng chỉ tự cấp của lab nên mọi lượt hỏi lỗi.
+	APICAFile string `env:"EDR_AGENT_SIM_LOAD_API_CA_FILE"`
+	// APIUser, APIPassword: tài khoản chỉ đọc lab-load tạo cho bài thử.
+	// Bắt buộc khi có APIURL.
+	APIUser     string `env:"EDR_AGENT_SIM_LOAD_API_USER"`
+	APIPassword string `env:"EDR_AGENT_SIM_LOAD_API_PASSWORD"`
 	// SampleEvery: lấy mẫu một trong mỗi SampleEvery bản ghi của một Agent.
 	// Mặc định 200: 100 Agent × 2 sự kiện/giây cho khoảng một mẫu mỗi giây,
 	// đủ cho p95 mà không thêm tải đáng kể lên Event Search.
@@ -94,13 +104,30 @@ func loadSetup() (Config, LoadConfig, error) {
 	if err := config.Load(&cfg); err != nil {
 		return Config{}, LoadConfig{}, err
 	}
+	// Chép từng trường cùng tên; nghĩa và hậu quả khi sai ghi ở trường tương
+	// ứng của LoadCLIConfig phía trên và của LoadConfig (load.go).
 	lc := LoadConfig{
-		Dir: cfg.Dir, Agents: cfg.Agents, FirstIndex: cfg.FirstIndex, Rate: cfg.Rate, Window: cfg.Window,
-		Duration: cfg.Duration, Drain: cfg.Drain, StartAt: cfg.StartAt, StatusEvery: cfg.StatusEvery,
-		Seed: cfg.Seed, EnrollConcurrency: cfg.EnrollConcurrency, WatchNetwork: cfg.WatchNetwork,
-		APIURL: cfg.APIURL, APIOrigin: cfg.APIOrigin, APIServerName: cfg.APIServerName,
-		APIUser: cfg.APIUser, APIPassword: cfg.APIPassword, SampleEvery: cfg.SampleEvery,
-		SampleTimeout: cfg.SampleTimeout, ProbeGrace: cfg.ProbeGrace, PageEvery: cfg.PageInterval,
+		Dir:               cfg.Dir,               // Thư mục tệp trạng thái và kết quả thô.
+		Agents:            cfg.Agents,            // Số Agent của tiến trình.
+		FirstIndex:        cfg.FirstIndex,        // Chỉ số Agent đầu (LOAD-NNN).
+		Rate:              cfg.Rate,              // Sự kiện/giây mỗi Agent.
+		Window:            cfg.Window,            // Thời gian gom tối đa một lô.
+		Duration:          cfg.Duration,          // Thời gian phát.
+		Drain:             cfg.Drain,             // Hạn gửi nốt sau khi ngừng phát.
+		StartAt:           cfg.StartAt,           // Giờ bắt đầu chung của mọi tiến trình.
+		StatusEvery:       cfg.StatusEvery,       // Chu kỳ Status mỗi Agent.
+		Seed:              cfg.Seed,              // Hạt giống nội dung.
+		EnrollConcurrency: cfg.EnrollConcurrency, // Số Agent đăng ký hay mở phiên đầu cùng lúc.
+		WatchNetwork:      cfg.WatchNetwork,      // Phát tín hiệu mạng phục hồi (Q46).
+		APIURL:            cfg.APIURL,            // API Gateway; rỗng là không hỏi Event Search.
+		APIOrigin:         cfg.APIOrigin,         // Origin của đăng nhập.
+		APIServerName:     cfg.APIServerName,     // Tên kiểm trong chứng chỉ Console.
+		APIUser:           cfg.APIUser,           // Tài khoản chỉ đọc.
+		APIPassword:       cfg.APIPassword,       // Mật khẩu của tài khoản đó.
+		SampleEvery:       cfg.SampleEvery,       // Lấy mẫu một trong mỗi SampleEvery bản ghi.
+		SampleTimeout:     cfg.SampleTimeout,     // Hạn hỏi một mẫu, tính từ giờ phát sinh.
+		ProbeGrace:        cfg.ProbeGrace,        // Thời gian hỏi tiếp mẫu còn dở sau khi Agent ngừng gửi.
+		PageEvery:         cfg.PageInterval,      // Chu kỳ đọc trang 50 dòng (EDR_AGENT_SIM_LOAD_PAGE_INTERVAL).
 	}
 	// Kiểm cấu hình bài thử trước khi đọc tệp, để lỗi nêu đúng biến sai.
 	if err := lc.validate(); err != nil {

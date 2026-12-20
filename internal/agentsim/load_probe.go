@@ -118,6 +118,11 @@ func (p *sampleProber) results() []probeSample {
 }
 
 // finish ghi trạng thái cuối của một mẫu đang hỏi.
+//
+// Tham số:
+//   - s:      mẫu vừa có kết quả (giờ phát sinh, giờ tra được nếu có).
+//   - status: trạng thái cuối ghi vào cột status của samples.csv,
+//     sampleVisible (tra được) hoặc sampleTimeout (quá hạn).
 func (p *sampleProber) finish(s probeSample, status string) {
 	s.Status = status
 	p.mu.Lock()
@@ -340,6 +345,13 @@ func (p *apiProbe) get(ctx context.Context, path string) (int, []byte, error) {
 }
 
 // visible hiện thực eventLookup: GET /api/v1/events/{event_id}.
+//
+// Tham số:
+//   - ctx:     huỷ thì bỏ yêu cầu.
+//   - eventID: ID logic của sự kiện mẫu, do simulator tính như Gateway.
+//
+// Trả true khi API trả 200, false khi 404 (chưa vào kho hoặc chưa tra
+// được); lỗi khi không gửi được yêu cầu hay API trả mã khác.
 func (p *apiProbe) visible(ctx context.Context, eventID string) (bool, error) {
 	code, _, err := p.get(ctx, "/api/v1/events/"+url.PathEscape(eventID))
 	if err != nil {
@@ -357,6 +369,14 @@ func (p *apiProbe) visible(ctx context.Context, eventID string) (bool, error) {
 // page hiện thực eventLookup: GET /api/v1/events?from&to&limit, theo giờ
 // phát sinh (mặc định của API), không lọc Agent, để truy vấn phải loại bản
 // sao trên mọi nhóm như trang Sự kiện (R7).
+//
+// Tham số:
+//   - ctx:      huỷ thì bỏ yêu cầu.
+//   - from, to: khoảng giờ phát sinh của trang (bài đo dùng 24 giờ qua).
+//   - limit:    cỡ trang (50 theo kế hoạch).
+//
+// Trả số dòng của trang; lỗi khi không gửi được yêu cầu, API trả khác 200
+// hay thân không phải JSON có items.
 func (p *apiProbe) page(ctx context.Context, from, to time.Time, limit int) (int, error) {
 	q := url.Values{}
 	q.Set("from", from.UTC().Format(apiTimeLayout))
