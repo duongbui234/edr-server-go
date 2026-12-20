@@ -95,7 +95,8 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 //
 // Trả lỗi khi không mở được database, không mở được CA hay
 // cổng gRPC, hoặc gRPC dừng bất thường.
-func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+// kafkaOpts chứa TLS và danh tính Redpanda do lệnh chạy service nạp.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	// Kiểm đúng như thông báo: 0 cũng không phải khoảng dương, và nếu cho qua
 	// thì NewGRPCServer âm thầm thay bằng 30 ngày.
 	if cfg.LostAfter <= 0 {
@@ -123,16 +124,16 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	producer, err := kgo.NewClient(
+	producer, err := kgo.NewClient(append([]kgo.Opt{
 		kgo.SeedBrokers(cfg.KafkaBrokers...),     // Broker tìm leader của topic alert đã tạo.
 		kgo.RequiredAcks(kgo.AllISRAcks()),       // Đợi xác nhận của mọi bản sao đồng bộ.
 		kgo.AllowIdempotentProduceCancellation(), // Huỷ khi dừng, outbox giữ ID để gửi lại.
-	)
+	}, kafkaOpts...)...)
 	if err != nil {
 		return fmt.Errorf("cấu hình gửi cảnh báo: %w", err)
 	}
 	defer producer.Close()
-	consumer, err := NewStatusConsumer(cfg.KafkaBrokers, agentpresencecontract.Topic)
+	consumer, err := NewStatusConsumer(cfg.KafkaBrokers, agentpresencecontract.Topic, kafkaOpts...)
 	if err != nil {
 		return fmt.Errorf("cấu hình đọc trạng thái Agent: %w", err)
 	}

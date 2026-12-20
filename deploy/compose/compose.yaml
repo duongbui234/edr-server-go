@@ -15,6 +15,9 @@
 
 name: edr-lab
 
+# Chỉ CA công khai dùng chung. Đọc chứng chỉ đã cấp bởi make lab-env.
+x-store-ca: &store-ca ${EDR_STORE_TLS_DIR:-./store-tls}/ca.crt:/etc/edr/store-tls/ca.crt:ro
+
 # Cách build image Agent Management, dùng chung cho service agent-management
 # và hai bước khởi tạo CA (cùng image, lệnh con khác). Build lần hai trùng
 # cache nên không tốn thêm.
@@ -186,14 +189,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     networks: [backend]
 
-  # Ba kho dữ liệu của việc 0.2 (spec Phase 0, "Môi trường lab"): dựng và
-  # kiểm sức khoẻ, nhưng code Phase 0 chưa ghi vào. Cả ba chỉ nằm trong mạng
-  # data, tách khỏi mạng backend của các service và agent giả lập: Admin API
-  # của Redpanda và HTTP của ClickHouse không xác thực đủ để mở cho mọi
-  # container. Phase nào cần kho thì nối đúng service đó vào mạng data.
-  # Image của Redpanda và ClickHouse ghi cấu hình lúc khởi động (redpanda.yaml,
-  # users.d), nên không đặt read_only như service của repo; vẫn bỏ mọi
-  # capability và cấm tự nâng quyền.
+  # Kho dữ liệu nằm trong mạng data; không công bố cổng kho ra máy chủ.
+  # Mỗi client chỉ nhận CA công khai và bí mật của tài khoản tương ứng.
 
   # Redpanda (tương thích Kafka), broker của luồng dữ liệu agent từ việc 2.1.
   # Cấu hình node ở redpanda/redpanda.yaml (có comment từng khoá).
@@ -206,11 +203,14 @@ services:
     # chạy trên máy dev, không tinh chỉnh kernel).
     command: ["redpanda", "start", "--check=false", "--default-log-level=warn"]
     volumes:
+      - *store-ca
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/redpanda.crt:/etc/edr/store-tls/server.crt:ro
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/redpanda.key:/etc/edr/store-tls/server.key:ro
       - ./redpanda/redpanda.yaml:/etc/edr/redpanda.yaml:ro
       - redpanda-data:/var/lib/redpanda/data
     healthcheck:
-      # Cụm khoẻ khi mọi node lên và không partition nào thiếu leader.
-      test: ["CMD-SHELL", "rpk cluster health | grep -Eq '^Healthy:[[:space:]]+true'"]
+      # Đợi Admin API sẵn sàng để cấp user và ACL.
+      test: ["CMD-SHELL", "curl -fsS --cacert /etc/edr/store-tls/ca.crt https://127.0.0.1:9644/v1/status/ready | grep -q '\"ready\"'"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -220,8 +220,7 @@ services:
     # Đủ để Redpanda ghi xong segment đang mở trước khi bị kill.
     stop_grace_period: 30s
     networks: [data]
-    # Không có "ports": Kafka (9092), Admin API (9644), RPC (33145) chỉ
-    # trong mạng data.
+    # Không có "ports": Kafka TLS (9092) và scrape mTLS (9645) chỉ trong mạng data.
 
   # Đặt thuộc tính cấp cụm của Redpanda ở mỗi lần dựng lab, kể cả với volume
   # đã có cụm từ trước (Redpanda chỉ đọc chúng từ tệp lúc khởi tạo cụm):
@@ -236,52 +235,31 @@ services:
     depends_on:
       redpanda:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        rpk cluster config set -X admin.hosts=redpanda:9644 write_caching_default=false auto_create_topics_enabled=false
-        # Offset theo partition cho Tình trạng thu thập; giữ số đo cấp group.
-        rpk cluster config set -X admin.hosts=redpanda:9644 enable_consumer_group_metrics '["group","partition"]'
-        # Cảnh báo khoá tài khoản của Identity & Access. Lab chỉ có một broker.
-        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 alert
-        # Gateway ghi trạng thái, Agent Management đọc. Lab dùng Kafka nội bộ
-        # không định danh client; khi triển khai cần quyền ghi riêng cho Gateway.
-        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 agent.status
-        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 agent.downlink
-        # Lô sự kiện Gateway ghi trước khi trả Ack (06.1 "Trình tự ghi lô"
-        # bước 3), key agent_id, giữ 72 giờ = 259200000 ms (06.4 mục 1;
-        # rawcontract.Retention). --if-not-exists không đổi cấu hình của topic
-        # đã có trên volume cũ, nên alter-config đặt lại thời hạn mỗi lần dựng.
-        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.events.raw
-        rpk topic alter-config -X brokers=redpanda:9092 agent.events.raw --set retention.ms=259200000
-        # Lịch sử bảo vệ dùng cùng thời hạn với lô telemetry, trên topic riêng.
-        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.scan
-        rpk topic alter-config -X brokers=redpanda:9092 agent.scan --set retention.ms=259200000
-        # Sự kiện OCSF Event normalize ghi, key agent_id, Event sink đọc; giữ
-        # 72 giờ để Event sink bắt kịp khi ClickHouse dừng lâu (06.4 mục 1;
-        # normcontract.Retention). Đặt lại thời hạn mỗi lần dựng như trên.
-        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 events.norm
-        rpk topic alter-config -X brokers=redpanda:9092 events.norm --set retention.ms=259200000
-        # DLQ của Event normalize cho agent.events.raw (06.4 mục 1, 3;
-        # normcontract.DLQTopic): giá trị là nguyên byte envelope lỗi, giữ 7
-        # ngày = 604800000 ms để còn phát lại sau khi nguồn hết hạn 72 giờ.
-        # max.message.bytes 2 MiB = 2097152 (normcontract.DLQMaxMessageBytes):
-        # gấp đôi giới hạn mặc định của nguồn, để broker không từ chối bản ghi
-        # DLQ vì kích thước. Đặt lại cả hai mỗi lần dựng như trên.
-        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 events.raw.dlq
-        rpk topic alter-config -X brokers=redpanda:9092 events.raw.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
-        # DLQ SCAN giữ nguyên envelope như DLQ thô, trên topic riêng theo nguồn.
-        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 agent.scan.dlq
-        rpk topic alter-config -X brokers=redpanda:9092 agent.scan.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
-        # DLQ của Event sink cho events.norm (06.4 mục 1, 3; sinkcontract.DLQTopic):
-        # bản ghi sai lược đồ đích, giá trị là nguyên byte events.norm. Cùng
-        # thời hạn và giới hạn kích thước với events.raw.dlq, đặt lại mỗi lần dựng.
-        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 events.norm.dlq
-        rpk topic alter-config -X brokers=redpanda:9092 events.norm.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
+    # Chỉ job này vào được loopback của Admin API để cấp quyền trên volume cũ.
+    network_mode: service:redpanda
+    entrypoint: ["/bin/sh", "/etc/edr/provision.sh"]
+    environment:
+      RPK_ADMIN_HOSTS: 127.0.0.1:9644
+      RPK_ADMIN_TLS_CA: /etc/edr/store-tls/ca.crt
+      RPK_BROKERS: redpanda:9092
+      RPK_TLS_CA: /etc/edr/store-tls/ca.crt
+      RPK_USER: edr_provision
+      RPK_SASL_MECHANISM: SCRAM-SHA-256
+      RPK_PASS: ${EDR_KAFKA_PROVISION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_AGENT_GATEWAY_PASSWORD: ${EDR_KAFKA_AGENT_GATEWAY_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD: ${EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_IDENTITY_ACCESS_PASSWORD: ${EDR_KAFKA_IDENTITY_ACCESS_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_EVENT_NORMALIZE_PASSWORD: ${EDR_KAFKA_EVENT_NORMALIZE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_EVENT_SINK_PASSWORD: ${EDR_KAFKA_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_DLQ_PASSWORD: ${EDR_KAFKA_DLQ_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_DLQ_REWIND_PASSWORD: ${EDR_KAFKA_DLQ_REWIND_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_RESTORE_PASSWORD: ${EDR_KAFKA_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
+    volumes:
+      - ./redpanda/provision.sh:/etc/edr/provision.sh:ro
+      - *store-ca
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    networks: [data]
 
   # ClickHouse, kho sự kiện và cảnh báo để tra cứu từ Phase 2.
   clickhouse:
@@ -297,13 +275,18 @@ services:
       CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_PASSWORD:?đặt trong deploy/compose/.env}
       # User trên không được tạo user, quyền: chỉ dùng để quản trị dữ liệu lab.
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
-      # Mật khẩu hai tài khoản của users.d/edr-users.xml (from_env): tài khoản
-      # migration (chỉ event-store-migrate dùng) và tài khoản ghi của Event
-      # sink. Thiếu thì Compose từ chối chạy thay vì để tài khoản không mật khẩu.
+      # Tài khoản trong users.d/edr-users.xml đọc đúng mật khẩu từ biến môi
+      # trường. Compose báo lỗi nếu thiếu mật khẩu của bất kỳ tài khoản nào.
       EDR_CLICKHOUSE_MIGRATION_PASSWORD: ${EDR_CLICKHOUSE_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_CLICKHOUSE_EVENT_SINK_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_CLICKHOUSE_RESTORE_PASSWORD: ${EDR_CLICKHOUSE_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
+      - *store-ca
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/clickhouse.crt:/etc/edr/store-tls/server.crt:ro
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/clickhouse.key:/etc/edr/store-tls/server.key:ro
+      - ../clickhouse/tls.xml:/etc/clickhouse-server/config.d/edr-tls.xml:ro
+      - ../clickhouse/client-tls.xml:/etc/clickhouse-client/config.xml:ro
       - clickhouse-data:/var/lib/clickhouse
       # Tài khoản và quyền của kho sự kiện (06.4 mục 4), chỉ đọc: quyền nằm
       # trong repo, không đổi được từ trong container.
@@ -313,8 +296,8 @@ services:
     ulimits:
       nofile: {soft: 262144, hard: 262144}
     healthcheck:
-      # /ping trả "Ok." khi server nhận truy vấn; không cần mật khẩu.
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      # Kiểm native TLS bằng tài khoản quản trị mà entrypoint đã cấp.
+      test: ["CMD", "clickhouse-client", "--host", "127.0.0.1", "-q", "SELECT 1"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -324,7 +307,7 @@ services:
     # Đủ để ClickHouse gộp xong phần đang ghi trước khi bị kill.
     stop_grace_period: 30s
     networks: [data]
-    # Không có "ports": HTTP (8123) và native (9000) chỉ trong mạng data.
+    # Không có "ports": HTTPS (8443) và native TLS (9440) chỉ trong mạng data.
 
   # Event normalize (04.3; LLD 9.1 mục 3.1): Vector đọc envelope trên
   # agent.events.raw bằng consumer group riêng, tách lô, chuẩn hoá từng bản
@@ -344,6 +327,10 @@ services:
     environment:
       # Broker Kafka trong mạng data; cấu hình từ chối chạy khi thiếu.
       EDR_EVENT_NORMALIZE_KAFKA_BROKERS: redpanda:9092
+      EDR_KAFKA_USER: event-normalize
+      EDR_VECTOR_KAFKA_SECURE: "true"
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_EVENT_NORMALIZE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
     depends_on:
       # Chỉ chạy khi cụm đã đúng cấu hình và topic nguồn, đích đã có (lab
       # tắt tự tạo topic). Phụ thuộc này cũng là lý do "up --wait" chấp nhận
@@ -354,6 +341,7 @@ services:
     # nobody, như USER của image: không chạy bằng root.
     user: "65534:65534"
     volumes:
+      - *store-ca
       # data_dir của Vector. Event normalize không dùng buffer đĩa (bản ghi
       # chưa xử lý nằm lại trên broker); giữ volume của service vector Phase
       # 0 để lab cũ nâng cấp không để lại volume mồ côi.
@@ -396,6 +384,8 @@ services:
       EDR_EVENT_STORE_RETENTION_ALERT_SECONDS: ${EDR_EVENT_STORE_RETENTION_ALERT_SECONDS:-}
       EDR_EVENT_STORE_RETENTION_SCAN_SECONDS: ${EDR_EVENT_STORE_RETENTION_SCAN_SECONDS:-}
     volumes:
+      - *store-ca
+      - ../clickhouse/client-tls.xml:/etc/clickhouse-client/config.xml:ro
       # Script và tệp migration của repo, chỉ đọc.
       - ../clickhouse:/etc/edr/clickhouse:ro
     user: "101:101"
@@ -418,8 +408,13 @@ services:
     command: ["event-sink"]
     environment:
       EDR_EVENT_SINK_KAFKA_BROKERS: redpanda:9092
+      EDR_KAFKA_USER: event-sink
+      EDR_VECTOR_KAFKA_SECURE: "true"
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       # HTTP trong mạng data; TLS thuộc ticket 12.
-      EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT: http://clickhouse:8123
+      EDR_CLICKHOUSE_CA_FILE: /etc/edr/store-tls/ca.crt
+      EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT: https://clickhouse:8443
       EDR_EVENT_SINK_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
     depends_on:
       # Topic nguồn và DLQ đã có, bảng đích đã migrate.
@@ -429,6 +424,7 @@ services:
         condition: service_completed_successfully
     user: "65534:65534"
     volumes:
+      - *store-ca
       # data_dir riêng của Event sink; không dùng buffer đĩa (bản ghi chưa vào
       # kho nằm lại trên broker).
       - event-sink-data:/var/lib/vector
@@ -450,7 +446,14 @@ services:
     build: ../prometheus
     image: edr-prometheus:dev
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
+    # Sau khi quyền quản trị HTTP đã bật, chỉ truy vấn /public_metrics.
+    depends_on:
+      redpanda-config:
+        condition: service_completed_successfully
     volumes:
+      - *store-ca
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/prometheus.crt:/etc/edr/store-tls/client.crt:ro
+      - ${EDR_STORE_TLS_DIR:-./store-tls}/prometheus.key:/etc/edr/store-tls/client.key:ro
       - prometheus-data:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
@@ -549,9 +552,13 @@ services:
       EDR_AGENT_MANAGEMENT_INTERNAL_TLS_KEY_FILE: /etc/edr/internal-tls/tls.key
       EDR_AGENT_MANAGEMENT_UNINSTALL_KEY_DIR: /var/lib/edr/uninstall-key
       EDR_AGENT_MANAGEMENT_KAFKA_BROKERS: redpanda:9092
+      EDR_KAFKA_USER: agent-management
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_AGENT_MANAGEMENT_LOST_AFTER: ${EDR_AGENT_MANAGEMENT_LOST_AFTER:-720h}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     volumes:
+      - *store-ca
       # Khoá CA: chỉ đọc, service chỉ ký chứ không tạo CA.
       - ca-key:/var/lib/edr/ca:ro
       # Danh tính riêng của Agent Management, dùng trên cổng gRPC nội bộ.
@@ -594,12 +601,16 @@ services:
       EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE: ${EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE:-600}
       EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE: ${EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE:-60}
       EDR_AGENT_GATEWAY_KAFKA_BROKERS: redpanda:9092
+      EDR_KAFKA_USER: agent-gateway
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_AGENT_GATEWAY_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       # Thư mục gói cho GET /pkg/agent/{version}/{file} (deploy/compose/packages).
       EDR_AGENT_GATEWAY_PACKAGE_DIR: /srv/edr/packages
       # Không có EDR_AGENT_GATEWAY_DATABASE_URL: từ Phase 2 mốc nhận thuộc Agent
       # Management (ADR 0010); Gateway runtime không mở database của mình.
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     volumes:
+      - *store-ca
       # Chỉ chứng chỉ CA công khai và chứng chỉ của chính Gateway; không có
       # khoá CA (06.11: Gateway không giữ khoá CA).
       - ca-public:/etc/edr/ca-public:ro
@@ -647,8 +658,12 @@ services:
       EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN: ${EDR_API_GATEWAY_ORIGIN:?đặt trong deploy/compose/.env}
       # Worker outbox gửi cảnh báo khoá tài khoản lên topic alert (ticket 11).
       EDR_IDENTITY_ACCESS_KAFKA_BROKERS: redpanda:9092
+      EDR_KAFKA_USER: identity-access
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_IDENTITY_ACCESS_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     volumes:
+      - *store-ca
       # Danh tính server của riêng IAM và chứng chỉ CA công khai, không có khoá ký CA.
       - identity-access-internal-tls:/etc/edr/internal-tls:ro
     depends_on:
@@ -692,7 +707,8 @@ services:
     environment:
       EDR_EVENT_SEARCH_DATABASE_URL: postgres://event_search_runtime:${EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_event_search?sslmode=disable
       # TLS và danh tính kho được mở rộng ở ticket 12.
-      EDR_EVENT_SEARCH_CLICKHOUSE_URL: http://clickhouse:8123
+      EDR_EVENT_SEARCH_CLICKHOUSE_URL: https://clickhouse:8443
+      EDR_EVENT_SEARCH_CLICKHOUSE_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
       # Không depends_on: mất số đo không làm Event Search ngừng đọc kho.
       EDR_EVENT_SEARCH_PROMETHEUS_URL: http://prometheus:9090
@@ -708,6 +724,7 @@ services:
         condition: service_completed_successfully
         restart: true
     volumes:
+      - *store-ca
       - event-search-internal-tls:/etc/edr/internal-tls:ro
     read_only: true
     cap_drop: [ALL]
@@ -810,13 +827,16 @@ services:
   #   scripts/compose.sh run --rm dlq replay --partition 0 --from 10 --to 19 --dry-run
   #   scripts/compose.sh run --rm dlq replay --partition 0 --from 10 --to 19
   # Phát lại ghi kiểm toán vào edr_dlq bằng role runtime (chỉ INSERT).
-  dlq:
+  dlq: &dlq-tool
     build: *dlq-build
     image: edr-dlq:dev
     profiles: [tools]
-    environment:
+    environment: &dlq-environment
       # Broker Kafka trong mạng data: đọc DLQ, ghi bản ghi phát lại về topic nguồn.
       EDR_DLQ_KAFKA_BROKERS: redpanda:9092
+      EDR_KAFKA_USER: dlq
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_DLQ_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_DLQ_DATABASE_URL: postgres://dlq_runtime:${EDR_DLQ_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_dlq?sslmode=disable
     depends_on:
       # Schema kiểm toán phải có trước lần phát lại đầu tiên.
@@ -825,12 +845,23 @@ services:
       # Topic DLQ và topic nguồn do redpanda-config tạo (lab tắt tự tạo topic).
       redpanda-config:
         condition: service_completed_successfully
+    volumes:
+      - *store-ca
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # backend để tới PostgreSQL, data để tới Redpanda: công cụ cần cả hai
     # kho, như Agent Gateway (lô lên Redpanda, mốc nhận vào PostgreSQL).
     networks: [backend, data]
+
+  # Lệnh rewind mang danh tính broker riêng, dùng lại cùng cơ chế ghi audit.
+  dlq-rewind:
+    <<: *dlq-tool
+    command: ["rewind"]
+    environment:
+      <<: *dlq-environment
+      EDR_KAFKA_USER: dlq-rewind
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_DLQ_REWIND_PASSWORD:?đặt trong deploy/compose/.env}
 
 networks:
   # Mạng nội bộ của lab. Các service gọi nhau bằng tên (postgres, agent-management).

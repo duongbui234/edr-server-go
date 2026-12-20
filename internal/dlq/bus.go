@@ -153,7 +153,7 @@ func sortedPartitions(ranges map[int32]offsetRange) []int32 {
 //
 // Tham số:
 //   - ctx:       huỷ thì dừng giữa chừng.
-//   - brokers:   địa chỉ broker.
+//   - opts:      broker và TLS/SCRAM do lệnh gọi cung cấp.
 //   - topic:     topic DLQ.
 //   - partition: partition cần đọc.
 //   - from, to:  offset đầu và cuối, from ≤ to.
@@ -161,12 +161,12 @@ func sortedPartitions(ranges map[int32]offsetRange) []int32 {
 //
 // Trả lỗi của visit, lỗi broker khi đọc, hoặc lỗi khi broker không trả bản
 // ghi kế tiếp trong stallTimeout.
-func readRange(ctx context.Context, brokers []string, topic string, partition int32, from, to int64, visit func(*kgo.Record) error) error {
-	client, err := newClient(brokers,
+func readRange(ctx context.Context, opts Options, topic string, partition int32, from, to int64, visit func(*kgo.Record) error) error {
+	client, err := newClient(opts.Brokers, append([]kgo.Opt{
 		// Đọc thẳng partition tại offset đã chọn: không consumer group, không
 		// commit, nên đọc DLQ không đổi tiến độ của bên nào.
 		kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: {partition: kgo.NewOffset().At(from)}}),
-	)
+	}, opts.KafkaOptions...)...)
 	if err != nil {
 		return err
 	}

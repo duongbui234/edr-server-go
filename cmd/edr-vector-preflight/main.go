@@ -22,6 +22,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // producerLimit là mặc định của message.max.bytes trong hai cấu hình Vector.
@@ -87,7 +88,16 @@ func checkKafka(ctx context.Context, brokersEnv string, limit int, source, dlq, 
 			return fmt.Errorf("%s cần địa chỉ broker Kafka", brokersEnv)
 		}
 	}
-	client, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
+	opts := []kgo.Opt{kgo.SeedBrokers(brokers...)}
+	// Cùng TLS/SCRAM như Vector; chỉ fixture broker riêng chọn false.
+	if os.Getenv("EDR_VECTOR_KAFKA_SECURE") != "false" {
+		auth, err := storetls.KafkaOptionsFromEnv()
+		if err != nil {
+			return err
+		}
+		opts = append(opts, auth...)
+	}
+	client, err := kgo.NewClient(opts...)
 	if err != nil {
 		return errors.New("địa chỉ broker Kafka không hợp lệ")
 	}
@@ -171,10 +181,12 @@ func checkKafka(ctx context.Context, brokersEnv string, limit int, source, dlq, 
 // kho bằng tài khoản của Vector từ môi trường. Không chèn dòng thăm dò.
 // ctx giới hạn truy vấn. Khi có lỗi chỉ trả tên phép kiểm và mã HTTP.
 func checkClickHouse(ctx context.Context) error {
+	// Fixture ClickHouse tạm có thể dùng HTTP khi tắt bảo mật của pipeline.
+	secure := os.Getenv("EDR_VECTOR_KAFKA_SECURE") != "false"
 	endpoint, err := url.Parse(os.Getenv("EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT"))
-	if err != nil || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Host == "" ||
+	if err != nil || (endpoint.Scheme != "https" && (secure || endpoint.Scheme != "http")) || endpoint.Host == "" ||
 		endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
-		return errors.New("EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT phải là URL HTTP(S) của ClickHouse")
+		return errors.New("EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT phải là URL HTTPS của ClickHouse khi bật bảo mật")
 	}
 	password := os.Getenv("EDR_EVENT_SINK_CLICKHOUSE_PASSWORD")
 	if password == "" {
@@ -183,6 +195,16 @@ func checkClickHouse(ctx context.Context) error {
 	client := &http.Client{
 		// Không chuyển bí mật sang đích khác nếu đích trả redirect.
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	if secure {
+		tlsConfig, err := storetls.ClientConfig(os.Getenv("EDR_CLICKHOUSE_CA_FILE"))
+		if err != nil {
+			return err
+		}
+		// Đi thẳng tới kho đã xác minh, dùng cùng CA với Event sink.
+		transport := &http.Transport{TLSClientConfig: tlsConfig}
+		defer transport.CloseIdleConnections()
+		client.Transport = transport
 	}
 	for _, step := range []struct {
 		label, query, expected string

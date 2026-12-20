@@ -189,6 +189,7 @@ FROM go AS vector-preflight
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd/edr-vector-preflight ./cmd/edr-vector-preflight
+COPY internal/platform/storetls ./internal/platform/storetls
 COPY internal/contract ./internal/contract
 COPY gen ./gen
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -209,6 +210,7 @@ COPY deploy/vector/ /etc/edr/vector/
 # đời. Unit test không mở nguồn hay đích, nên địa chỉ broker chỉ cần có mặt
 # để cấu hình đọc được.
 RUN EDR_EVENT_NORMALIZE_KAFKA_BROKERS=unit-test.invalid:9092 \
+    EDR_KAFKA_USER=unit-test EDR_KAFKA_PASSWORD=unit-test-not-a-secret \
     vector test /etc/edr/vector/event-normalize.yaml \
       /etc/edr/vector/tests/event-normalize.test.yaml \
       /etc/edr/vector/tests/event-normalize-dlq.test.yaml \
@@ -218,8 +220,9 @@ RUN EDR_EVENT_NORMALIZE_KAFKA_BROKERS=unit-test.invalid:9092 \
 # hình đọc được; unit test không mở kết nối nào, mật khẩu giả không phải bí
 # mật.
 RUN EDR_EVENT_SINK_KAFKA_BROKERS=unit-test.invalid:9092 \
-    EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT=http://unit-test.invalid:8123 \
+    EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT=https://unit-test.invalid:8443 \
     EDR_EVENT_SINK_CLICKHOUSE_PASSWORD=unit-test-not-a-secret \
+    EDR_KAFKA_USER=unit-test EDR_KAFKA_PASSWORD=unit-test-not-a-secret \
     vector test /etc/edr/vector/event-sink.yaml \
       /etc/edr/vector/tests/event-sink.test.yaml
 # data_dir của Vector thuộc user nobody (65534) mà Compose chạy: volume có

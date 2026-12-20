@@ -21,16 +21,17 @@ import (
 
 // NewStatusConsumer nghe topic trạng thái trên brokers, dùng chung group
 // cho các bản Agent Management. Trả lỗi nếu không dựng được Kafka client.
-func NewStatusConsumer(brokers []string, topic string) (*kgo.Client, error) {
+// kafkaOpts truyền cấu hình TLS và danh tính của service gọi.
+func NewStatusConsumer(brokers []string, topic string, kafkaOpts ...kgo.Opt) (*kgo.Client, error) {
 	if len(brokers) == 0 || topic == "" {
 		return nil, errors.New("cấu hình đọc trạng thái Agent thiếu Kafka hoặc topic")
 	}
-	return kgo.NewClient(
+	return kgo.NewClient(append([]kgo.Opt{
 		kgo.SeedBrokers(brokers...),
 		kgo.ConsumeTopics(topic),
 		kgo.ConsumerGroup("edr-agent-management-presence-v1"), // Một bản xử lý mỗi partition.
 		kgo.AutoCommitMarks(),                                 // Chỉ ghi offset đã áp dụng thành công xuống PostgreSQL.
-	)
+	}, kafkaOpts...)...)
 }
 
 // RunStatusConsumer áp dụng agent.status xuống db bằng giờ now của Agent

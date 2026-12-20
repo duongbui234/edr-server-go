@@ -15,9 +15,8 @@
 # Biến môi trường (thiếu biến nào thì Vector từ chối khởi động):
 #   EDR_EVENT_SINK_KAFKA_BROKERS         danh sách broker Kafka (host:port,
 #                                        cách nhau bằng dấu phẩy).
-#   EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT   URL HTTP của ClickHouse, ví dụ
-#                                        http://clickhouse:8123. TLS thuộc
-#                                        ticket 12.
+#   EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT   URL HTTPS của ClickHouse, ví dụ
+#                                        https://clickhouse:8443.
 #   EDR_EVENT_SINK_CLICKHOUSE_PASSWORD   mật khẩu tài khoản edr_event_sink
 #                                        (deploy/clickhouse/users.d), cùng
 #                                        giá trị ClickHouse đọc từ
@@ -45,6 +44,15 @@ sources:
   normalized_events:
     type: kafka
     bootstrap_servers: "${EDR_EVENT_SINK_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    # Chỉ fixture testcontainers tắt TLS và SCRAM cho broker tạm của nó.
+    tls: &kafka_tls
+      enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      ca_file: "${EDR_KAFKA_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+    sasl: &kafka_sasl
+      enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      mechanism: SCRAM-SHA-256
+      username: "${EDR_KAFKA_USER:?đặt danh tính Kafka}"
+      password: "${EDR_KAFKA_PASSWORD:?đặt mật khẩu Kafka}"
     topics: [events.norm]
     # Consumer group ổn định riêng của Event sink (sinkcontract.ConsumerGroup):
     # offset đã commit nằm ở broker, khởi động lại thì đọc tiếp từ đó. Event
@@ -169,7 +177,9 @@ sinks:
   event_store:
     type: clickhouse
     inputs: [split_checked.valid]
-    endpoint: "${EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT:?đặt URL HTTP của ClickHouse}"
+    endpoint: "${EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT:?đặt URL HTTPS của ClickHouse}"
+    tls:
+      ca_file: "${EDR_CLICKHOUSE_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"
     database: edr
     table: events_raw
     # Mỗi sự kiện một dòng JSON, khớp tên cột của events_raw.
@@ -226,6 +236,8 @@ sinks:
       codec: raw_message
     acknowledgements:
       enabled: true
+    tls: *kafka_tls
+    sasl: *kafka_sasl
     librdkafka_options:
       # Broker chỉ xác nhận khi mọi bản sao đồng bộ đã ghi.
       acks: all

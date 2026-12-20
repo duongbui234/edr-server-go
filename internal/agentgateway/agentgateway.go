@@ -11,6 +11,8 @@
 package agentgateway
 
 import (
+	"github.com/twmb/franz-go/pkg/kgo"
+
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -157,7 +159,8 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // làm mới danh sách thu hồi sai, thư mục gói không mở được, chứng chỉ, CA đọc không được,
 // database lỗi, không mở được cổng, hoặc cổng dừng bất thường. Compose chạy
 // xong lệnh migrate trước khi khởi động tiến trình phục vụ.
-func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+// kafkaOpts chứa TLS và danh tính Redpanda do lệnh chạy service nạp.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	if cfg.EnrollTotalPerMinute <= 0 || cfg.EnrollPerIPPerMinute <= 0 {
 		return errors.New("EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE và EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE phải dương")
 	}
@@ -208,7 +211,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if cfg.InstanceID != "" {
 		instanceID = cfg.InstanceID + "-" + instanceID
 	}
-	publisher, err := NewStatusPublisher(cfg.KafkaBrokers, agentpresencecontract.Topic, instanceID, rt.Log)
+	publisher, err := NewStatusPublisher(cfg.KafkaBrokers, agentpresencecontract.Topic, instanceID, rt.Log, kafkaOpts...)
 	if err != nil {
 		return err
 	}
@@ -233,7 +236,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	// Bộ ghi lô lên agent.events.raw. Đóng sau khi cổng agent đã dừng (defer
 	// chạy ngược thứ tự, hàm này khai báo trước srv.Shutdown), khi không còn
 	// phiên nào đang chờ broker.
-	rawWriter, err := NewKafkaRawWriter(cfg.KafkaBrokers)
+	rawWriter, err := NewKafkaRawWriter(cfg.KafkaBrokers, kafkaOpts...)
 	if err != nil {
 		return err
 	}
@@ -285,7 +288,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	}()
 	rt.Health.Add("revocation-list", revocations.Ready)
 
-	downlink, err := NewDownlinkConsumer(cfg.KafkaBrokers)
+	downlink, err := NewDownlinkConsumer(cfg.KafkaBrokers, kafkaOpts...)
 	if err != nil {
 		return fmt.Errorf("cấu hình đọc thông báo Agent: %w", err)
 	}

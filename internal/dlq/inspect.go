@@ -81,7 +81,7 @@ func statsCommand(ctx context.Context, opts Options, args []string, stdout io.Wr
 		if bounds.start >= bounds.end {
 			continue // Partition rỗng hoặc mọi bản ghi đã hết hạn.
 		}
-		err := readRange(ctx, opts.Brokers, *topic, partition, bounds.start, bounds.end-1, func(record *kgo.Record) error {
+		err := readRange(ctx, opts, *topic, partition, bounds.start, bounds.end-1, func(record *kgo.Record) error {
 			key := statsKey{source: "-", errorCode: "-"}
 			for _, header := range record.Headers {
 				switch header.Key {
@@ -165,7 +165,7 @@ func showCommand(ctx context.Context, opts Options, args []string, stdout io.Wri
 		if !ok || at.Offset < bounds.start || at.Offset >= bounds.end {
 			return fmt.Errorf("không có bản ghi %s: partition này còn giữ offset [%d, %d)", at, bounds.start, bounds.end)
 		}
-		return readRange(ctx, opts.Brokers, *topic, at.Partition, at.Offset, at.Offset, func(record *kgo.Record) error {
+		return readRange(ctx, opts, *topic, at.Partition, at.Offset, at.Offset, func(record *kgo.Record) error {
 			return printRecord(stdout, record)
 		})
 	}
@@ -175,7 +175,7 @@ func showCommand(ctx context.Context, opts Options, args []string, stdout io.Wri
 		if bounds.start >= bounds.end {
 			continue
 		}
-		err := readRange(ctx, opts.Brokers, *topic, p, bounds.start, bounds.end-1, func(record *kgo.Record) error {
+		err := readRange(ctx, opts, *topic, p, bounds.start, bounds.end-1, func(record *kgo.Record) error {
 			headers, err := headerMap(record)
 			if err != nil {
 				return nil // Header lặp: không xác định được nguồn, không khớp toạ độ nào.
@@ -200,7 +200,7 @@ func showCommand(ctx context.Context, opts Options, args []string, stdout io.Wri
 // topicRanges mở client, hỏi khoảng offset còn giữ của từng partition của
 // topic rồi đóng client. Xem partitionRanges.
 func topicRanges(ctx context.Context, opts Options, topic string) (map[int32]offsetRange, error) {
-	client, err := newClient(opts.Brokers)
+	client, err := newClient(opts.Brokers, opts.KafkaOptions...)
 	if err != nil {
 		return nil, err
 	}

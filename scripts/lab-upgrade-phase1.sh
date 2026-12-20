@@ -110,9 +110,33 @@ agent_id="${BASH_REMATCH[1]}"
 assert_equal 'Gateway Phase 1 nhận KT-05 và lưu mốc 3' "$("${old[@]}" run --rm -T agent-sim kt05)" \
   "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=3"
 before="$(old_cursors)"
+# Ghi marker vào đúng ba topic Phase 1. Lưu offset tuyệt đối để phân biệt
+# marker cũ với dữ liệu mà các service có thể phát trong lúc nâng cấp.
+declare -A phase1_offsets
+for topic in agent.status agent.downlink alert; do
+  phase1_offsets["$topic"]="$(printf 'phase1-%s\n' "$topic" |
+    "${old[@]}" exec -T redpanda rpk topic produce "$topic" -o '%o\n')"
+done
+# Phase 1 chưa có bảng sự kiện nhưng đã có volume ClickHouse. Một bảng thử
+# xác nhận đổi listener không làm mất dữ liệu sẵn có trong kho.
+"${old[@]}" up -d --wait clickhouse
+# clickhouse-client không tương tác đọc stdin làm dữ liệu cho INSERT, kể cả
+# khi câu đã có VALUES: stdin là pipe còn mở (chạy nền, CI) thì treo mãi.
+# </dev/null đóng stdin; timeout biến một lần kẹt khác thành lỗi rõ ràng.
+timeout 60 "${old[@]}" exec -T clickhouse clickhouse-client --host 127.0.0.1 --multiquery -q \
+  "CREATE TABLE default.upgrade_marker (id UInt8) ENGINE = MergeTree ORDER BY id; INSERT INTO default.upgrade_marker VALUES (12)" </dev/null
 # Dừng mọi Gateway cũ cùng phần còn lại; volume giữ nguyên.
 "${old[@]}" down
 
+# Thêm bí mật và CA của Phase 2 sau khi dừng toàn bộ client cũ.
+cp "$root/deploy/compose/.env.example" "$tmp/deploy/compose/.env.example"
+cp "$root/scripts/lab-env.sh" "$tmp/scripts/lab-env.sh"
+"$tmp/scripts/lab-env.sh"
+set -a
+# shellcheck disable=SC1090
+source "$env_file"
+set +a
+export EDR_STORE_TLS_DIR="$tmp/deploy/compose/store-tls"
 active=new
 export UPGRADE_PHASE=phase2
 "${new[@]}" build agent-sim agent-management agent-gateway
@@ -143,6 +167,17 @@ done
 
 echo "Gateway Phase 2"
 "${new[@]}" up -d --build --wait --wait-timeout 120 agent-gateway
+# Cùng bản ghi và offset phải đọc được qua TLS/SCRAM sau khi bật ACL.
+for topic in agent.status agent.downlink alert; do
+  assert_equal "Giữ dữ liệu Phase 1 trên $topic qua TLS và ACL" \
+    "$(timeout 30 "${new[@]}" exec -T -e RPK_USER=edr_provision -e RPK_PASS="$EDR_KAFKA_PROVISION_PASSWORD" \
+        -e RPK_SASL_MECHANISM=SCRAM-SHA-256 -e RPK_TLS_CA=/etc/edr/store-tls/ca.crt \
+        -e RPK_BROKERS=redpanda:9092 redpanda rpk topic consume "$topic" \
+        --offset "${phase1_offsets[$topic]}" --num 1 --format '%v\n')" "phase1-$topic"
+done
+"${new[@]}" up -d --wait clickhouse
+assert_equal 'Giữ dữ liệu ClickHouse Phase 1 qua TLS' \
+  "$(timeout 60 "${new[@]}" exec -T clickhouse clickhouse-client --host 127.0.0.1 -q 'SELECT id FROM default.upgrade_marker' </dev/null)" 12
 assert_equal 'HelloResult báo mốc 3 chép từ Phase 1' "$("${new[@]}" run --rm -T agent-sim hello)" \
   "hello agent_id=$agent_id telemetry=3"
 assert_equal 'Agent gửi tiếp từ số 4 qua Gateway mới' "$("${new[@]}" run --rm -T agent-sim kt05)" \

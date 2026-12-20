@@ -65,7 +65,9 @@ func TestVectorPreflightChecksClickHouseUsingSinkCredentials(t *testing.T) {
 // Trả đầu ra an toàn của lệnh và mã lỗi của tiến trình nếu có.
 func runVectorPreflight(ctx context.Context, stage string, env ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "go", "run", "../../cmd/edr-vector-preflight", stage) // #nosec G204 -- stage là tên pipeline cố định của test.
-	cmd.Env = append(os.Environ(), env...)
+	// Các broker/kho fixture khởi động không TLS; Compose giữ TLS bắt buộc.
+	cmd.Env = append(os.Environ(), "EDR_VECTOR_KAFKA_SECURE=false")
+	cmd.Env = append(cmd.Env, env...)
 	output, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(output)), err
 }
