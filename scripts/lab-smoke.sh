@@ -717,6 +717,46 @@ for store in "${stores[@]}"; do
   "unmark_$store"
 done
 
+echo "Khôi phục PostgreSQL có kế hoạch (ticket 13 Phase 2)"
+# Quy trình của scripts/lab-restore.sh (06.1 Q50; ADR 0011): sao lưu lúc mốc
+# 6, gửi thêm 7–9, khôi phục bản sao. Lệnh phục hồi chạy khi ba dịch vụ còn
+# dừng, lập khoảng chặn 7–9 (mốc trong bản sao + 1 tới số lớn nhất kho thấy)
+# rồi mới mở lại dịch vụ. Đối soát đủ bằng chứng thì gỡ chặn.
+restore_tool() { timeout 180 "${compose[@]}" run --rm -T agent-management-restore "$@" 2>&1; }
+holds_of() {
+  psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management \
+    "SELECT stream || ':' || first_seq || '-' || last_seq FROM agent_receive_hold WHERE agent_id = '$1' ORDER BY hold_id"
+}
+backup_dir="$(mktemp -d)"
+backup="$backup_dir/edr_agent_management.dump"
+check "sao lưu database Agent Management lúc mốc 6" "$root/scripts/lab-restore.sh" backup "$backup" "${compose[@]}"
+check "KT-05 gửi tiếp 7–9 sau khi sao lưu" \
+  test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=9"
+check "Event sink ghi 7–9 vào kho trước khi khôi phục" \
+  eventually 60 store_seqs_are "$agent_id" "1 2 3 4 5 6 7 8 9"
+check "role phục hồi không đọc được hồ sơ Agent" fails_with 'permission denied' \
+  psql_as agent_management_restore "$EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD" edr_agent_management "SELECT hostname FROM agent LIMIT 1"
+check "lệnh lập phạm vi từ chối khi Agent Management đang chạy" fails_with 'agent_management_runtime' \
+  restore_tool restore
+restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
+check "khôi phục dừng ba dịch vụ, lập phạm vi chặn rồi mới mở lại" \
+  grep -q '✔ đã khởi động lại agent-gateway agent-management event-search' <<<"$restored"
+restore_line="$(grep -o 'receive-hold restore .*' <<<"$restored" || true)"
+check "khoảng chặn của agent $agent_id là TELEMETRY 7–9 (${restore_line:-không có kết quả})" \
+  test "$(holds_of "$agent_id")" = "1:7-9"
+check "mọi service sẵn sàng sau khi khôi phục" wait_ready
+# Agent báo mốc 9 còn bản sao có 6: Hello ghi khoảng loại 3 và nhận mốc 9,
+# không gỡ chặn; lô 10–12 không giao khoảng chặn nên nhận bình thường.
+check "KT-05 sau khi khôi phục nhận Ack tới 12 (10–12 không giao khoảng chặn)" \
+  test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=12"
+check "mở phiên không gỡ chặn" test "$(holds_of "$agent_id")" = "1:7-9"
+reconciled="$(restore_tool reconcile --agent "$agent_id" || true)"
+reconcile_line="$(grep -o 'receive-hold reconcile .*' <<<"$reconciled" || true)"
+check "đối soát gỡ 7–9 khi topic nguồn và kho khớp (${reconcile_line:-không có kết quả})" \
+  grep -q 'receive-hold reconcile agents=1 released=3 pending=0 kept=0 failed=0' <<<"$reconciled"
+check "agent $agent_id không còn khoảng chặn" test -z "$(holds_of "$agent_id")"
+rm -rf "$backup_dir"
+
 echo "Thu hồi chứng chỉ"
 # Admin thu hồi bằng lệnh con của Agent Management. Phiên mới bị từ chối ngay
 # (Agent Management kiểm trong OpenSession), không phải chờ Gateway hỏi lại
