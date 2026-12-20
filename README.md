@@ -18,14 +18,9 @@ Tài liệu thiết kế và mã nguồn EDR Server. Agent Windows (EDR Agent) d
 
 Cần Go (phiên bản trong `go.mod`), Docker có Compose v2, `make`.
 
-**Một lần trên mỗi máy: đăng nhập GHCR.** Image `edr-vector` chép binary Vector đã vá từ package private `ghcr.io/duongbui234/edr-vector-bin`, ghim theo digest ([ADR 0012](docs/adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)). `make images`, `make test`, `make check` và các lab `make lab-*` đều build image này. Tài khoản GitHub cần quyền đọc repo; token cần scope `read:packages`:
+**Ảnh binary Vector đã vá.** Image `edr-vector` chép binary Vector đã vá từ package public `ghcr.io/duongbui234/edr-vector-bin`, ghim theo digest ([ADR 0012](docs/adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)). `make images`, `make test`, `make check` và các lab `make lab-*` đều build image này và kéo ảnh mà không cần đăng nhập GHCR, chỉ cần mạng tới `ghcr.io`.
 
-```sh
-gh auth refresh -s read:packages      # chỉ khi token của gh chưa có scope này
-gh auth token | docker login ghcr.io -u <tài khoản GitHub> --password-stdin
-```
-
-Không có quyền GHCR, máy arm64 hoặc làm việc offline: build công thức ở máy (lần đầu vài chục phút), rồi đặt biến mà lệnh in ra trước các lệnh trên. Makefile, Compose và `test/integration` dùng ảnh đó thay ảnh ghim. Với `make check`, thêm `VECTOR_BIN_CHECK_FLAGS=--offline` để bước kiểm ảnh ghim không hỏi GHCR.
+Máy arm64 hoặc làm việc offline: build công thức ở máy (lần đầu vài chục phút), rồi đặt biến mà lệnh in ra trước các lệnh trên. Makefile, Compose và `test/integration` dùng ảnh đó thay ảnh ghim. Với `make check`, thêm `VECTOR_BIN_CHECK_FLAGS=--offline` để bước kiểm ảnh ghim không hỏi GHCR.
 
 ```sh
 make vector-bin
