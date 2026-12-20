@@ -70,4 +70,29 @@ expect_stale() {
 expect_stale deploy/vector/kafka-source-delivery.patch
 expect_stale deploy/docker/vector-bin.Dockerfile
 
+# Ca 2: ảnh build ở máy dev rồi đẩy lên GHCR (ADR 0012, khi Actions không
+# chạy được) mang tag <tag công thức>-local-<YYYYMMDD>, để workflow sau này
+# đẩy tag chuẩn mà không ghi đè tag của ảnh đang ghim. Kiểm phải nhận dạng
+# này, nhắc rằng ảnh không do CI build, và vẫn báo đỏ khi công thức đổi.
+# set_pin <tag>: ghim ở cây tạm tham chiếu với tag cho trước, digest giả.
+set_pin() {
+  local ref
+  ref="$("$script" image):$1@sha256:$(printf '0%.0s' {1..64})"
+  sed -i -E "s|^ARG EDR_VECTOR_BIN_IMAGE=.*|ARG EDR_VECTOR_BIN_IMAGE=$ref|" "$work/deploy/docker/service.Dockerfile"
+}
+set_pin "$tag-local-20261221"
+output="$("$script" check --offline 2>&1)" || fail "ảnh build ở máy khớp công thức mà kiểm báo đỏ: $output"
+grep -q 'build ở máy' <<< "$output" || fail "ảnh ghim là bản build ở máy mà kiểm không nhắc: $output"
+expect_stale deploy/vector/kafka-source-delivery.patch
+expect_stale deploy/docker/vector-bin.Dockerfile
+
+# Ca 3: hậu tố khác dạng -local-<8 chữ số> không được nhận, để tag tuỳ ý
+# không lọt qua phép so tiền tố.
+for bad in "$tag-foo" "$tag-local-2026" "$tag-local-20261221x"; do
+  set_pin "$bad"
+  if "$script" check --offline >/dev/null 2>&1; then
+    fail "tag '$bad' sai dạng mà kiểm vẫn đạt"
+  fi
+done
+
 echo "vector-bin-selftest: kiểm ảnh ghim báo đỏ khi công thức đổi, đúng như mong đợi"

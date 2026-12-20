@@ -10,8 +10,12 @@
 #   scripts/vector-bin.sh check [--offline]
 #                                  ảnh ghim có khớp công thức không; --offline
 #                                  chỉ so tag, không hỏi registry
-#   scripts/vector-bin.sh build    build công thức ở máy (dev không có quyền
-#                                  GHCR hoặc offline), in biến cần đặt
+#   scripts/vector-bin.sh build [--push]
+#                                  build công thức ở máy (dev không có quyền
+#                                  GHCR hoặc offline), in biến cần đặt; --push
+#                                  đẩy thêm lên GHCR với tag
+#                                  <tag>-local-<YYYYMMDD> và in dòng ghim (chỉ
+#                                  khi workflow không chạy được, ADR 0012)
 #
 # Thoát 0 khi lệnh đạt; 1 khi kiểm báo đỏ hoặc thiếu dữ liệu; 2 khi gọi sai.
 set -euo pipefail
@@ -36,6 +40,10 @@ pin_file="deploy/docker/service.Dockerfile"
 pin_arg="EDR_VECTOR_BIN_IMAGE"
 # Nhãn OCI mang mã băm công thức của image (vector-bin.Dockerfile đặt).
 recipe_label="io.github.duongbui234.edr.vector-bin.recipe-sha256"
+# Hậu tố tag của ảnh build ở máy dev rồi đẩy lên GHCR: tag chuẩn
+# <phiên bản>-<hash12> để dành cho workflow vector-image, nên workflow sau
+# này không ghi đè tag (và digest) đang được ghim. Ngày UTC lúc đẩy.
+local_suffix_re='-local-[0-9]{8}'
 
 # fail in lỗi kèm tên script rồi thoát 1.
 fail() {
@@ -75,10 +83,12 @@ pinned_ref() {
 
 # check so ảnh ghim với công thức. Tham số: --offline để bỏ bước hỏi registry.
 # Bước 1 (offline): tag trong tham chiếu ghim phải bằng tag của công thức hiện
-# tại và có digest. Bước 2 (registry): nhãn recipe-sha256 của đúng digest
-# ghim phải bằng mã băm hiện tại, để tag sửa tay mà không build ảnh cũng bị bắt.
+# tại (có thể kèm hậu tố -local-<YYYYMMDD> của ảnh build ở máy) và có digest.
+# Bước 2 (registry): nhãn recipe-sha256 của đúng digest ghim phải bằng mã băm
+# hiện tại, để tag sửa tay mà không build ảnh cũng bị bắt. Ảnh build ở máy
+# vẫn đạt nhưng có cảnh báo: ảnh ghim chưa do workflow CI build.
 check() {
-  local offline=false ref want hash label
+  local offline=false ref want hash label rest
   case "${1:-}" in
     --offline) offline=true ;;
     "") ;;
@@ -90,10 +100,21 @@ check() {
   # Hướng dẫn chung khi ảnh ghim không còn khớp công thức.
   local howto="Build ảnh mới bằng workflow vector-image (push công thức lên nhánh, hoặc chạy tay workflow_dispatch), lấy digest trong job summary rồi ghim lại ARG ${pin_arg} trong ${pin_file}."
   # So tiền tố như chuỗi (tên image có dấu chấm, không đưa vào regex), rồi
-  # phần còn lại phải đúng là một digest SHA-256.
-  local prefix="${image}:${want}@sha256:"
-  if [[ $ref != "$prefix"* || ! ${ref#"$prefix"} =~ ^[0-9a-f]{64}$ ]]; then
+  # phần còn lại phải đúng là hậu tố local tuỳ chọn cộng một digest SHA-256.
+  local prefix="${image}:${want}"
+  rest="${ref#"$prefix"}"
+  if [[ $ref != "$prefix"* || ! $rest =~ ^(${local_suffix_re})?@sha256:[0-9a-f]{64}$ ]]; then
     fail "ảnh ghim '$ref' không khớp công thức hiện tại (cần ${image}:${want}@sha256:<digest>). $howto"
+  fi
+  # BASH_REMATCH[1] là hậu tố local khi có: nhắc trên mọi lượt kiểm (trong
+  # GitHub Actions thành annotation cảnh báo) cho tới khi ghim lại ảnh CI build.
+  if [[ -n ${BASH_REMATCH[1]} ]]; then
+    local warn="cảnh báo: ảnh ghim là bản build ở máy dev (${want}${BASH_REMATCH[1]}), không do workflow vector-image build. Khi Actions chạy được, chạy vector-image rồi ghim lại digest do CI build (ADR 0012)."
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+      echo "::warning::$warn"
+    else
+      echo "vector-bin: $warn" >&2
+    fi
   fi
   if $offline; then
     echo "vector-bin: tag ghim khớp công thức ($want); bỏ qua kiểm nhãn trên registry (--offline)"
@@ -113,19 +134,48 @@ Chạy một lần: gh auth token | docker login ghcr.io -u <tài khoản GitHub
 # cục bộ, rồi in biến cần đặt để mọi build edr-vector dùng ảnh này thay ảnh
 # ghim. Lần đầu mất vài chục phút (biên dịch Rust); cache mount của BuildKit
 # giữ thư mục target cho lần sau.
+#
+# Tham số: --push để đẩy thêm ảnh lên GHCR với tag <tag>-local-<YYYYMMDD>
+# rồi in dòng ghim. Chỉ dùng khi workflow vector-image không chạy được (ADR
+# 0012); cần đã docker login ghcr.io bằng token có write:packages. Lỗi khi tag
+# đó đã có trên registry: không ghi đè ảnh có thể đang được ghim.
 build() {
-  local tag local_ref
+  local push=false tag local_ref remote_ref digest
+  case "${1:-}" in
+    --push) push=true ;;
+    "") ;;
+    *) echo "dùng: $0 build [--push]" >&2; exit 2 ;;
+  esac
   tag="$(recipe_tag)"
   local_ref="edr-vector-bin:$tag"
   # RECIPE_SHA256: nhãn để "check" so được nếu ảnh này được đẩy lên registry.
   # SOURCE_REVISION: commit đang build; "unknown" khi không có git.
+  # --provenance=mode=max: BuildKit gắn provenance SLSA (Dockerfile, build arg,
+  # nguồn) vào ảnh như workflow làm; cần kho image containerd của Docker.
   docker build -f "$recipe_dockerfile" --target vector-bin \
+    --provenance=mode=max \
     --build-arg RECIPE_SHA256="$(recipe_hash)" \
     --build-arg SOURCE_REVISION="$(git rev-parse HEAD 2>/dev/null || echo unknown)" \
     -t "$local_ref" .
   echo
-  echo "Đã build $local_ref. Đặt biến này trước make images, make lab-*, make test:"
-  echo "  export ${pin_arg}=$local_ref"
+  if ! $push; then
+    echo "Đã build $local_ref. Đặt biến này trước make images, make lab-*, make test:"
+    echo "  export ${pin_arg}=$local_ref"
+    return
+  fi
+  remote_ref="${image}:${tag}-local-$(date -u +%Y%m%d)"
+  # Không ghi đè: tag đã có có thể là ảnh đang ghim ở nhánh khác.
+  if docker buildx imagetools inspect "$remote_ref" >/dev/null 2>&1; then
+    fail "$remote_ref đã có trên registry; không ghi đè. Ghim digest của nó, hoặc đẩy vào ngày khác."
+  fi
+  docker tag "$local_ref" "$remote_ref"
+  docker push "$remote_ref"
+  # Digest của index trên registry (gồm manifest amd64 và provenance), đúng
+  # giá trị mà FROM ... @sha256 kéo.
+  digest="$(docker buildx imagetools inspect "$remote_ref" --format '{{ .Manifest.Digest }}')"
+  echo
+  echo "Đã đẩy $remote_ref. Ghim trong ${pin_file}:"
+  echo "ARG ${pin_arg}=${remote_ref}@${digest}"
 }
 
 case "${1:-}" in
@@ -134,9 +184,9 @@ case "${1:-}" in
   tag) recipe_tag ;;
   pinned) pinned_ref ;;
   check) shift; check "$@" ;;
-  build) build ;;
+  build) shift; build "$@" ;;
   *)
-    echo "dùng: $0 image|hash|tag|pinned|check [--offline]|build" >&2
+    echo "dùng: $0 image|hash|tag|pinned|check [--offline]|build [--push]" >&2
     exit 2
     ;;
 esac

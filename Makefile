@@ -60,8 +60,11 @@ proto-sync:
 #
 # vector-bin: build công thức ở máy (lần đầu vài chục phút), in lệnh đặt
 # EDR_VECTOR_BIN_IMAGE để images, lab-* và test dùng ảnh vừa build.
+# VECTOR_BIN_FLAGS=--push đẩy thêm lên GHCR với tag <tag>-local-<YYYYMMDD> và
+# in dòng ghim; chỉ khi workflow vector-image không chạy được (ADR 0012).
+VECTOR_BIN_FLAGS ?=
 vector-bin:
-	scripts/vector-bin.sh build
+	scripts/vector-bin.sh build $(VECTOR_BIN_FLAGS)
 
 # Selftest chứng minh kiểm còn bắt được công thức đổi, rồi kiểm ảnh ghim thật:
 # tag mang mã băm công thức hiện tại và nhãn của đúng digest đó trên GHCR
