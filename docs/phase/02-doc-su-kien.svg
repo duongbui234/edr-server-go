@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="679" viewBox="0 0 1080 679" role="img" aria-labelledby="p2-doc-su-kien-title" aria-describedby="p2-doc-su-kien-desc">
+<title id="p2-doc-su-kien-title">SOC Analyst tra chín sự kiện 42–50</title>
+<desc id="p2-doc-su-kien-desc">API Gateway kiểm phiên ở Identity &amp; Access, lấy phạm vi chặn đầy đủ ở Agent Management rồi gọi Event Search. Event Search chạy SQL cố định áp hợp đồng đọc trước khi lọc nhóm và phân trang, ghi kiểm toán trước khi trả.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff;--warn:#a14a12}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:17px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:24px} .head {fill:var(--white);font-weight:700}
+  .sub {font-size:15px} .start {text-anchor:start} .end {text-anchor:end} .summary {font-size:16px;font-weight:700}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .fail {stroke:var(--warn)} .fail-tip {fill:var(--warn);stroke:none}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:14px;font-weight:700}
+  .sub, text:not([class]) {paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d;--warn:#ffb37a}
+  }
+</style>
+<defs><marker id="p2-doc-su-kien-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker><marker id="p2-doc-su-kien-fail-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="fail-tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1080" height="679" rx="14"/>
+<text x="540" y="38" class="heading">SOC Analyst tra chín sự kiện 42–50</text>
+<rect x="51" y="59" width="148" height="39" rx="8" class="head-box"/>
+<text x="125" y="84" class="head">Trình duyệt</text>
+<path class="axis" d="M125 98 V611"/>
+<rect x="221" y="59" width="148" height="39" rx="8" class="head-box"/>
+<text x="295" y="84" class="head">API Gateway</text>
+<path class="axis" d="M295 98 V611"/>
+<rect x="391" y="59" width="148" height="39" rx="8" class="head-box"/>
+<text x="465" y="84" class="head">Identity &amp; Access</text>
+<path class="axis" d="M465 98 V611"/>
+<rect x="561" y="59" width="148" height="39" rx="8" class="head-box"/>
+<text x="635" y="84" class="head">Agent Mgmt</text>
+<path class="axis" d="M635 98 V611"/>
+<rect x="731" y="59" width="148" height="39" rx="8" class="head-box"/>
+<text x="805" y="84" class="head">Event Search</text>
+<path class="axis" d="M805 98 V611"/>
+<rect x="901" y="59" width="148" height="39" rx="8" class="head-box"/>
+<text x="975" y="84" class="head">ClickHouse</text>
+<path class="axis" d="M975 98 V611"/>
+<circle class="step" cx="22" cy="139" r="11"/>
+<text x="22" y="144" class="number">1</text>
+<path class="wire" d="M128 139 H291" marker-end="url(#p2-doc-su-kien-tip)"/>
+<text x="210" y="127">GET /api/v1/events</text>
+<text x="210" y="160" class="sub">agent_id, time_basis, from, to</text>
+<circle class="step" cx="22" cy="204" r="11"/>
+<text x="22" y="209" class="number">2</text>
+<path class="wire" d="M298 204 H461" marker-end="url(#p2-doc-su-kien-tip)"/>
+<text x="380" y="192">Check phiên và quyền</text>
+<circle class="step" cx="22" cy="269" r="11"/>
+<text x="22" y="274" class="number">3</text>
+<path class="wire reply" d="M462 269 H299" marker-end="url(#p2-doc-su-kien-tip)"/>
+<text x="380" y="257">Actor, vai trò, nhóm</text>
+<circle class="step" cx="22" cy="334" r="11"/>
+<text x="22" y="339" class="number">4</text>
+<path class="wire" d="M298 334 H631" marker-end="url(#p2-doc-su-kien-tip)"/>
+<text x="465" y="322">GetUplinkHolds</text>
+<text x="465" y="355" class="sub">thiếu dấu hoàn tất → 503</text>
+<circle class="step" cx="22" cy="399" r="11"/>
+<text x="22" y="404" class="number">5</text>
+<path class="wire" d="M298 399 H801" marker-end="url(#p2-doc-su-kien-tip)"/>
+<text x="550" y="387">ReadEvents: bộ lọc và phạm vi chặn</text>
+<circle class="step" cx="22" cy="464" r="11"/>
+<text x="22" y="469" class="number">6</text>
+<path class="wire" d="M808 464 H971" marker-end="url(#p2-doc-su-kien-tip)"/>
+<text x="890" y="452">SQL cố định với now</text>
+<text x="890" y="485" class="sub">chặn → hạn lưu → lần ghi đầu → nhóm</text>
+<circle class="step" cx="22" cy="529" r="11"/>
+<text x="22" y="534" class="number">7</text>
+<path class="wire reply" d="M802 529 H299" marker-end="url(#p2-doc-su-kien-tip)"/>
+<text x="550" y="517">Trang tối đa 200, next_cursor</text>
+<text x="550" y="550" class="sub">kiểm toán ghi trước khi trả</text>
+<circle class="step" cx="22" cy="594" r="11"/>
+<text x="22" y="599" class="number">8</text>
+<path class="wire reply" d="M292 594 H129" marker-end="url(#p2-doc-su-kien-tip)"/>
+<text x="210" y="582">JSON công khai</text>
+<text x="210" y="615" class="sub">chi tiết: OCSF đã chiếu</text>
+<rect x="42" y="629" width="996" height="34" rx="8" class="note-box"/>
+<text x="540" y="651" class="summary">Lần ghi đầu của mỗi event_id được chọn trên mọi nhóm rồi mới lọc theo nhóm của người đọc.</text>
+</svg>

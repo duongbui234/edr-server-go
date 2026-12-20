@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="679" viewBox="0 0 1000 679" role="img" aria-labelledby="p2-bao-ve-title" aria-describedby="p2-bao-ve-desc">
+<title id="p2-bao-ve-title">Cảnh báo tại máy, lịch sử bảo vệ và Status</title>
+<desc id="p2-bao-ve-desc">Cùng phiên mTLS, Agent gửi luồng ALERT lên agent.events.raw, luồng SCAN lên agent.scan, và Status lên agent.status. Event normalize đọc agent.scan bằng group riêng; Agent Management đọc Status để cập nhật thông tin Máy.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff;--warn:#a14a12}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:17px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:24px} .head {fill:var(--white);font-weight:700}
+  .sub {font-size:15px} .start {text-anchor:start} .end {text-anchor:end} .summary {font-size:16px;font-weight:700}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .fail {stroke:var(--warn)} .fail-tip {fill:var(--warn);stroke:none}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:14px;font-weight:700}
+  .sub, text:not([class]) {paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d;--warn:#ffb37a}
+  }
+</style>
+<defs><marker id="p2-bao-ve-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker><marker id="p2-bao-ve-fail-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="fail-tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1000" height="679" rx="14"/>
+<text x="500" y="38" class="heading">Cảnh báo tại máy, lịch sử bảo vệ và Status</text>
+<rect x="51" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="134" y="84" class="head">Agent giả lập</text>
+<path class="axis" d="M134 98 V611"/>
+<rect x="239" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="322" y="84" class="head">Agent Gateway</text>
+<path class="axis" d="M322 98 V611"/>
+<rect x="427" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="510" y="84" class="head">Redpanda</text>
+<path class="axis" d="M510 98 V611"/>
+<rect x="615" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="698" y="84" class="head">Event normalize</text>
+<path class="axis" d="M698 98 V611"/>
+<rect x="803" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="886" y="84" class="head">Agent Mgmt</text>
+<path class="axis" d="M886 98 V611"/>
+<circle class="step" cx="22" cy="139" r="11"/>
+<text x="22" y="144" class="number">1</text>
+<path class="wire" d="M137 139 H318" marker-end="url(#p2-bao-ve-tip)"/>
+<text x="228" y="127">ALERT 1: LabDetection</text>
+<text x="228" y="160" class="sub">AlertPayloadV1</text>
+<circle class="step" cx="22" cy="204" r="11"/>
+<text x="22" y="209" class="number">2</text>
+<path class="wire" d="M325 204 H506" marker-end="url(#p2-bao-ve-tip)"/>
+<text x="416" y="192">agent.events.raw</text>
+<text x="416" y="225" class="sub">cùng giữ chỗ và Ack như telemetry</text>
+<circle class="step" cx="22" cy="269" r="11"/>
+<text x="22" y="274" class="number">3</text>
+<path class="wire" d="M137 269 H318" marker-end="url(#p2-bao-ve-tip)"/>
+<text x="228" y="257">SCAN 1–3: S1, Q1, T1</text>
+<text x="228" y="290" class="sub">ScanPayloadV1</text>
+<circle class="step" cx="22" cy="334" r="11"/>
+<text x="22" y="339" class="number">4</text>
+<path class="wire" d="M325 334 H506" marker-end="url(#p2-bao-ve-tip)"/>
+<text x="416" y="322">agent.scan</text>
+<circle class="step" cx="22" cy="399" r="11"/>
+<text x="22" y="404" class="number">5</text>
+<path class="wire" d="M513 399 H694" marker-end="url(#p2-bao-ve-tip)"/>
+<text x="604" y="387">Group edr-event-normalize-scan</text>
+<text x="604" y="420" class="sub">6007, 7002, 2004 · hạn 90 ngày</text>
+<circle class="step" cx="22" cy="464" r="11"/>
+<text x="22" y="469" class="number">6</text>
+<path class="wire" d="M137 464 H318" marker-end="url(#p2-bao-ve-tip)"/>
+<text x="228" y="452">Status: tên Máy, hàng đợi</text>
+<text x="228" y="485" class="sub">bộ đếm bản ghi bị từ chối</text>
+<circle class="step" cx="22" cy="529" r="11"/>
+<text x="22" y="534" class="number">7</text>
+<path class="wire" d="M325 529 H506" marker-end="url(#p2-bao-ve-tip)"/>
+<text x="416" y="517">agent.status</text>
+<text x="416" y="550" class="sub">header loại và phiên bản</text>
+<circle class="step" cx="22" cy="594" r="11"/>
+<text x="22" y="599" class="number">8</text>
+<path class="wire" d="M513 594 H882" marker-end="url(#p2-bao-ve-tip)"/>
+<text x="698" y="582">Status consumer</text>
+<text x="698" y="615" class="sub">cập nhật Máy, chặng Agent</text>
+<rect x="42" y="629" width="916" height="34" rx="8" class="note-box"/>
+<text x="500" y="651" class="summary">Telemetry giữ 7 ngày; cảnh báo tại máy và lịch sử bảo vệ giữ 90 ngày từ giờ nhận đầu.</text>
+</svg>

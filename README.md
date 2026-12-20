@@ -12,6 +12,7 @@ Tài liệu thiết kế và mã nguồn EDR Server. Agent Windows (EDR Agent) d
 - [Phase 0 — Lab và hợp đồng giả lập](docs/phase/00-lab-va-hop-dong-gia-lap.md) — theo dõi máy KT-05 từ lúc đăng ký đến khi nhận `Ack`.
   - [Cùng đọc Agent Management](internal/agentmanagement/01-doc-luong-agent-management.md) — lần theo từng lời gọi Go từ lúc khởi động, cấp danh tính cho KT-05, mở phiên, thu hồi chứng chỉ đến khi tắt service.
 - [Phase 1 — Danh tính, phiên và quản trị cơ bản](docs/phase/01-danh-tinh-va-quan-tri.md) — theo dõi KT-05 từ đăng ký đến nối lại, duyệt cài lại và thu hồi chứng chỉ. Có hướng dẫn thử gửi bù qua proxy và nâng cấp từ Phase 0.
+- [Phase 2 — Nhận, chuẩn hoá và lưu sự kiện](docs/phase/02-nhan-chuan-hoa-va-luu-su-kien.md) — theo dõi dải nghiệm thu 1–50 của KT-05 từ lô gửi lên, qua Redpanda, Vector và ClickHouse tới trang **Sự kiện**. Có mất `Ack`, phát lại, khôi phục PostgreSQL, hàng đợi đầy, cảnh báo tại máy, lịch sử bảo vệ và kết quả thử tải.
 
 ## Bắt đầu nhanh
 
@@ -22,6 +23,7 @@ make check       # đủ các bước của CI: hợp đồng protobuf, lint, te
 make proto-generate  # sinh lại gen/ sau khi sửa proto/
 make lab-smoke   # dựng lab Compose (PostgreSQL, Redpanda, ClickHouse, Vector và các service) và chạy smoke test
 make lab-upgrade # thử nâng cấp dữ liệu và danh tính KT-05 từ Phase 0 trong project Compose tạm
+make lab-events  # nghiệm thu luồng sự kiện Phase 2 (KT-05, phát lại, khôi phục, lịch sử bảo vệ) trong project Compose tạm
 make lab-down    # dừng lab, giữ dữ liệu (make lab-clean để xoá cả dữ liệu)
 ```
 
@@ -40,7 +42,7 @@ scripts/compose.sh run --rm agent-sim fetch-package                             
 
 Tệp trạng thái của agent giả lập (khoá, chứng chỉ, `agent_id`, `queue_epoch`, bản ghi chưa nhận `Ack`) nằm trong volume `agent-sim-data` và còn nguyên khi tiến trình bị tắt hay bị giết giữa chừng. Xoá volume đó là cài mới: phải có token để Enroll lại, ra `agent_id` mới, số thứ tự bắt đầu lại từ 1.
 
-Agent Gateway ghi quan sát phiên lên `agent.status`, và Agent Management cập nhật trạng thái trên trang **Máy**. Kafka của Compose chỉ lắng nghe trong mạng `data` và chấp nhận client không xác thực. Khi triển khai, broker cần xác thực dịch vụ và giới hạn quyền ghi `agent.status` cho Agent Gateway, quyền đọc cho Agent Management.
+Agent Gateway ghi quan sát phiên lên `agent.status`, và Agent Management cập nhật trạng thái trên trang **Máy**. Redpanda của Compose chỉ lắng nghe trong mạng `data` và bắt client dùng TLS cùng SCRAM; mỗi service có danh tính riêng với quyền theo topic và consumer group, ví dụ Agent Gateway được ghi `agent.status` còn Agent Management chỉ được đọc. ClickHouse cũng dùng TLS với tài khoản riêng cho migration, ghi và đọc.
 
 Để thử qua HTTP proxy lab, truyền `-e EDR_AGENT_SIM_PROXY_URL=http://proxy:3128` cho mỗi lệnh `scripts/compose.sh run`. Proxy phải truy cập được từ Agent giả lập và chuyển `CONNECT` đến `EDR_AGENT_SIM_GATEWAY_ADDR`. Đặt `EDR_AGENT_SIM_SERVER_NAME` theo tên trong chứng chỉ Gateway nếu tên đó khác host đích. Biến proxy để trống thì Agent nối trực tiếp. Khi đã đặt, cả đăng ký, phiên và tải gói đều báo lỗi nếu proxy không dùng được. Chạy `go test -race -count=1 -v ./test/integration -run '^TestAgentThroughHTTPConnect$'` để thử hai đường với proxy và PostgreSQL do bài kiểm thử dựng.
 
