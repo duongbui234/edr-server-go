@@ -101,6 +101,9 @@ services:
       PGPASSWORD: ${EDR_POSTGRES_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      # Role phục hồi của Agent Management (ticket 13 Phase 2): chỉ service
+      # agent-management-restore (profile tools) dùng, sau khôi phục PostgreSQL.
+      EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD: ${EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD: ${EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD: ${EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
@@ -852,6 +855,53 @@ services:
     security_opt: ["no-new-privileges:true"]
     # backend để tới PostgreSQL, data để tới Redpanda: công cụ cần cả hai
     # kho, như Agent Gateway (lô lên Redpanda, mốc nhận vào PostgreSQL).
+    networks: [backend, data]
+
+  # Lệnh phục hồi sau khi restore PostgreSQL của Agent Management (06.1 "Mất
+  # dữ liệu giữ chỗ sau khôi phục (Q50)"; ADR 0011), chạy theo quy trình bảo
+  # trì có kế hoạch của scripts/lab-restore.sh:
+  #   scripts/compose.sh run --rm agent-management-restore restore
+  #   scripts/compose.sh run --rm agent-management-restore reconcile [--agent UUID]
+  # restore chỉ chạy khi Agent Management đã dừng (lệnh tự kiểm); reconcile
+  # chạy được khi dịch vụ đang phục vụ vì chỉ thu hẹp phạm vi chặn.
+  agent-management-restore:
+    build: *agent-management-build
+    image: edr-agent-management:dev
+    profiles: [tools]
+    # Lệnh con cố định: job này chỉ lập và đối soát phạm vi chặn.
+    entrypoint: ["/app/edr-agent-management", "receive-hold"]
+    environment:
+      # Role riêng của lệnh phục hồi (migration 00018): ghi bảng chặn, thêm
+      # epoch và chỗ giữ; không đọc hồ sơ Agent, không dời mốc.
+      EDR_AGENT_MANAGEMENT_DATABASE_URL: postgres://agent_management_restore:${EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_agent_management?sslmode=disable
+      # Danh tính SCRAM "restore" của ticket 12: chỉ READ bốn topic nguồn và
+      # DLQ, không có quyền group nên đọc thẳng partition.
+      EDR_AGENT_MANAGEMENT_RESTORE_KAFKA_BROKERS: redpanda:9092
+      EDR_KAFKA_USER: restore
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
+      # Danh tính ClickHouse chỉ đọc edr_restore qua HTTPS (ticket 12).
+      EDR_AGENT_MANAGEMENT_RESTORE_CLICKHOUSE_URL: https://clickhouse:8443
+      EDR_AGENT_MANAGEMENT_RESTORE_CLICKHOUSE_CA_FILE: /etc/edr/store-tls/ca.crt
+      EDR_CLICKHOUSE_RESTORE_PASSWORD: ${EDR_CLICKHOUSE_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    depends_on:
+      # Lược đồ và quyền của role phục hồi phải đúng phiên bản code trước khi
+      # ghi; sau restore, bản sao có thể ở phiên bản migration cũ hơn.
+      agent-management-migrate:
+        condition: service_completed_successfully
+      # Topic nguồn và DLQ do redpanda-config tạo (lab tắt tự tạo topic).
+      redpanda-config:
+        condition: service_completed_successfully
+      # Bảng sự kiện và tài khoản edr_restore có sau migration kho.
+      event-store-migrate:
+        condition: service_completed_successfully
+    volumes:
+      - *store-ca
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # backend để tới PostgreSQL, data để tới Redpanda và ClickHouse.
     networks: [backend, data]
 
   # Lệnh rewind mang danh tính broker riêng, dùng lại cùng cơ chế ghi audit.

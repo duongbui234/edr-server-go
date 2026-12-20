@@ -64,11 +64,9 @@ type pendingRecord struct {
 // chỗ đổi nội dung (rollback); reservation với các khoảng cùng nhóm, tên Máy
 // và giờ nhận khi đã giữ chỗ. Lỗi: INVALID_ARGUMENT khi yêu cầu sai khuôn
 // dạng; PERMISSION_DENIED với UplinkErrorReason của phiên; FAILED_PRECONDITION
-// RESERVATION_MISMATCH khi epoch không còn là hàng đợi của mốc; UNAVAILABLE
-// khi database lỗi.
-//
-// Chưa làm trong ticket 01: kiểm phạm vi bị chặn sau khôi phục (Q50, ticket
-// 13) và epoch đổi giữa phiên (ticket 03).
+// RESERVATION_MISMATCH khi epoch không còn là hàng đợi của mốc;
+// FAILED_PRECONDITION RECEIVE_HELD khi phần chưa xác nhận giao phạm vi chặn
+// sau khôi phục (Q50, không ghi gì); UNAVAILABLE khi database lỗi.
 func (s *service) ReserveUplink(ctx context.Context, req *am.ReserveUplinkRequest) (*am.ReserveUplinkResponse, error) {
 	call, err := parseUplinkCall(req.GetGatewayInstanceId(), req.GetSession(), req.GetQueueEpoch(),
 		req.GetStream(), req.GetFirstSeq(), req.GetFingerprints())
@@ -90,6 +88,11 @@ func (s *service) ReserveUplink(ctx context.Context, req *am.ReserveUplinkReques
 		return &am.ReserveUplinkResponse{Result: &am.ReserveUplinkResponse_Received{
 			Received: &uplink.Cursor{Stream: call.stream, AckedSeq: lock.acked},
 		}}, nil
+	}
+	// Phạm vi chặn sau khôi phục (Q50 bước 2): kiểm toàn bộ phần chưa xác
+	// nhận, trước SEQ_GAP và trước khi thêm chỗ giữ nào.
+	if err := s.checkReceiveHold(ctx, tx, call.agentID, call.stream, call.epoch, max(call.first, lock.acked+1), call.last); err != nil {
+		return nil, err
 	}
 	if call.first > lock.acked+1 {
 		// Thiếu các số giữa mốc và lô: Agent gửi lại từ mốc + 1.
@@ -154,7 +157,8 @@ func (s *service) ReserveUplink(ctx context.Context, req *am.ReserveUplinkReques
 // gì. Lỗi: INVALID_ARGUMENT khi sai khuôn dạng; PERMISSION_DENIED với lý do
 // phiên (phiên cũ nhận REPLACED); FAILED_PRECONDITION RESERVATION_MISMATCH khi
 // epoch, khoảng nối tiếp hay fingerprint không khớp phần đã giữ (mốc giữ
-// nguyên); UNAVAILABLE khi database lỗi.
+// nguyên); FAILED_PRECONDITION RECEIVE_HELD khi phần chưa xác nhận giao phạm
+// vi chặn sau khôi phục (mốc giữ nguyên); UNAVAILABLE khi database lỗi.
 func (s *service) CommitUplink(ctx context.Context, req *am.CommitUplinkRequest) (*am.CommitUplinkResponse, error) {
 	call, err := parseUplinkCall(req.GetGatewayInstanceId(), req.GetSession(), req.GetQueueEpoch(),
 		req.GetStream(), req.GetFirstSeq(), req.GetFingerprints())
@@ -180,6 +184,11 @@ func (s *service) CommitUplink(ctx context.Context, req *am.CommitUplinkRequest)
 		return nil, mismatch("phần xác nhận không nối tiếp mốc")
 	}
 	from := lock.acked + 1
+	// Kiểm lại phạm vi chặn trước khi dời mốc (Q50 bước 2): chỗ giữ có thể có
+	// từ trước khi lập phạm vi, như bản sao mang chỗ giữ cũ.
+	if err := s.checkReceiveHold(ctx, tx, call.agentID, call.stream, call.epoch, from, call.last); err != nil {
+		return nil, err
+	}
 	held, err := readPending(ctx, tx, call, from)
 	if err != nil {
 		return nil, uplinkUnavailable(ctx, s)

@@ -26,6 +26,8 @@
 
 **Thay đổi 20/12/2026** Ticket 15 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code khai báo khoảng đã bỏ theo 06.1 mục “Khai báo khoảng đã bỏ”. Tên message, trường và cách trả kết quả là **đề xuất của người viết, chưa chốt** (06.1 việc mở 15). Sửa theo: khối “Protobuf: Agent Gateway ↔ Agent Management” thêm RPC `DeclareGap`, `DeclareGapRequest` (danh tính Gateway, phiên, `queue_epoch` của Hello, `GapNotice` chép nguyên) và `DeclareGapResponse` (mốc mới, hoặc `expected_seq` khi khai báo sai, 0 khi luồng đã hết số); lỗi phiên dùng chung `UplinkErrorReason`. Dòng này giải quyết phần `DeclareGap` trong “Chưa sửa theo” của các dòng 20/12/2026 cho ticket 01, 03 và 10. Chưa sửa theo: không còn chỗ nào trong tài liệu này.
 
+**Thay đổi 20/12/2026** Ticket 13 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) thêm `UPLINK_ERROR_REASON_RECEIVE_HELD = 7` vào `UplinkErrorReason`: `ReserveUplink`, `CommitUplink` hoặc `DeclareGap` giao một khoảng chặn sau khôi phục PostgreSQL (06.1 Q50 bước 2), đã rollback; Gateway trả `RETRY_LATER`. Tên và giá trị là **đề xuất của người viết, chưa chốt**. Sửa theo: khối Protobuf `UplinkErrorReason`; `proto/` đổi cùng. Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -484,6 +486,10 @@ enum UplinkErrorReason {
   // FAILED_PRECONDITION: phần xác nhận không khớp epoch, khoảng nối tiếp
   // hoặc fingerprint đã giữ chỗ; mốc giữ nguyên.
   UPLINK_ERROR_REASON_RESERVATION_MISMATCH = 6;
+  // FAILED_PRECONDITION: phần chưa xác nhận giao một khoảng chặn sau khôi
+  // phục PostgreSQL (06.1 Q50 bước 2); đã rollback, mốc và chỗ giữ giữ
+  // nguyên. Gateway trả Reject RETRY_LATER kèm thời gian chờ, phiên vẫn mở.
+  UPLINK_ERROR_REASON_RECEIVE_HELD = 7;
 }
 
 // Agent Management phục vụ Gateway. Chỉ Gateway gọi, qua mạng nội bộ.

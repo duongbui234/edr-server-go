@@ -211,6 +211,10 @@ func TestEnrollMigrationPreservesLegacyGUIDs(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	_, err = db.ExecContext(ctx, `CREATE ROLE agent_management_runtime NOLOGIN`)
 	require.NoError(t, err)
+	// Migration 00018 cấp quyền cho role phục hồi; Compose tạo role này ở
+	// bước cấp quyền trước migration.
+	_, err = db.ExecContext(ctx, `CREATE ROLE agent_management_restore NOLOGIN`)
+	require.NoError(t, err)
 	migrations, err := goose.NewProvider(goose.DialectPostgres, db, os.DirFS("../../internal/agentmanagement/migrations"))
 	require.NoError(t, err)
 	// Migration 3 thêm quyền runtime, vẫn giữ lược đồ lưu Agent của Phase 0.

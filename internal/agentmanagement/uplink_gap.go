@@ -27,11 +27,10 @@ import (
 // khoảng; expected_seq khi khai báo sai (không đổi gì): mốc + 1, hoặc 0 khi
 // luồng đã hết số. Lỗi: INVALID_ARGUMENT khi yêu cầu sai khuôn dạng;
 // PERMISSION_DENIED với UplinkErrorReason của phiên; FAILED_PRECONDITION
-// RESERVATION_MISMATCH khi epoch không còn là hàng đợi của mốc; UNAVAILABLE
-// khi database lỗi (Gateway không biết giao dịch đã commit hay chưa).
-//
-// Chưa làm trong ticket 15: kiểm phạm vi bị chặn sau khôi phục (Q50, ticket
-// 13), như ReserveUplink và CommitUplink.
+// RESERVATION_MISMATCH khi epoch không còn là hàng đợi của mốc;
+// FAILED_PRECONDITION RECEIVE_HELD khi khoảng giao phạm vi chặn sau khôi phục
+// (Q50, không ghi gì); UNAVAILABLE khi database lỗi (Gateway không biết giao
+// dịch đã commit hay chưa).
 func (s *service) DeclareGap(ctx context.Context, req *am.DeclareGapRequest) (*am.DeclareGapResponse, error) {
 	gap := req.GetGap()
 	call, err := parseUplinkSession(req.GetGatewayInstanceId(), req.GetSession(), req.GetQueueEpoch(), gap.GetStream())
@@ -53,6 +52,11 @@ func (s *service) DeclareGap(ctx context.Context, req *am.DeclareGapRequest) (*a
 		return &am.DeclareGapResponse{Result: &am.DeclareGapResponse_ExpectedSeq{ExpectedSeq: expected}}, nil
 	}
 	first, last := gap.GetFirstSeq(), gap.GetLastSeq()
+	// Phạm vi chặn sau khôi phục (Q50 bước 2): khoảng khai báo là toàn bộ
+	// phần chưa xác nhận sẽ bị bỏ, kiểm trước khi xoá chỗ giữ hay dời mốc.
+	if err := s.checkReceiveHold(ctx, tx, call.agentID, call.stream, call.epoch, first, last); err != nil {
+		return nil, err
+	}
 	// Chỉ xoá chỗ giữ trong khoảng; chỗ giữ sau last_seq (lô dài hơn đang
 	// chờ gửi lại) còn nguyên để lần gửi sau giữ nhóm, tên Máy và giờ nhận đầu.
 	if _, err := tx.ExecContext(ctx, `

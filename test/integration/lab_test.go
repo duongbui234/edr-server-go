@@ -56,6 +56,13 @@ var managementRuntimeDSN string
 // managementRuntimeURL mở pool runtime mới khi bài thử chạy lại toàn bộ service.
 var managementRuntimeURL string
 
+// managementRestoreURL và managementRestoreDB dùng role agent_management_restore
+// của lệnh phục hồi sau khôi phục PostgreSQL (06.1 Q50; ticket 13).
+var (
+	managementRestoreURL string
+	managementRestoreDB  *sql.DB
+)
+
 // gatewayOwnerDB là database của Agent Gateway bằng role migration. Từ Phase
 // 2 Gateway runtime không mở database (ADR 0010); bảng mốc Phase 1 chỉ còn
 // cho bài thử nâng cấp (Q14) ghi dữ liệu cũ rồi chạy lệnh export.
@@ -105,6 +112,7 @@ func runWithPostgres(m *testing.M) int {
 			"PGPASSWORD": password,
 			"EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD": password,
 			"EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD":   password,
+			"EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD":   password,
 			"EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD":    password,
 			"EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD":      password,
 			"EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD":  password,
@@ -117,6 +125,7 @@ func runWithPostgres(m *testing.M) int {
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/provision.sh", ContainerFilePath: "/etc/edr/postgres/provision.sh", FileMode: 0o644},
 			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/service.sql", ContainerFilePath: "/etc/edr/postgres/service.sql", FileMode: 0o644},
+			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/restore-role.sql", ContainerFilePath: "/etc/edr/postgres/restore-role.sql", FileMode: 0o644},
 		),
 		// Chờ tới khi PostgreSQL thật sự nhận kết nối (image khởi động lại
 		// một lần sau khi init, nên chỉ chờ cổng mở là chưa đủ).
@@ -167,6 +176,16 @@ func runWithPostgres(m *testing.M) int {
 	defer func() { _ = managementOwnerDB.Close() }()
 	managementDSN.User = url.UserPassword("agent_management_runtime", password)
 	managementRuntimeDSN = managementDSN.String()
+	// Role phục hồi (ticket 13): lệnh lập và thu hẹp phạm vi chặn chạy bằng
+	// role này, không bằng runtime hay migration.
+	managementDSN.User = url.UserPassword("agent_management_restore", password)
+	managementRestoreURL = managementDSN.String()
+	managementRestoreDB, err = postgres.Open(ctx, managementRestoreURL)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = managementRestoreDB.Close() }()
 	gatewayRuntimeDB, err := migrateAndOpenRuntime(ctx, *baseDSN, "agent_gateway", password, agentgateway.Migrate)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -386,6 +405,10 @@ type labOptions struct {
 	// maxConcurrentBatches: trần số lô Gateway xử lý cùng lúc; 0 = mặc định
 	// 64 của Gateway. Test quá tải đặt nhỏ để không phải dựng 65 Agent.
 	maxConcurrentBatches int
+	// rawBrokers: broker Gateway ghi lô; rỗng thì dùng Redpanda dùng chung.
+	// Test khôi phục (ticket 13) đặt broker riêng để lệnh phục hồi chỉ thấy
+	// dữ liệu của test đó.
+	rawBrokers []string
 }
 
 // startLab dựng lab với tuỳ chọn mặc định (xem startLabWith).
@@ -547,7 +570,11 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 	}
 	// Bộ ghi bus thật lên Redpanda dùng chung của gói test; test cần điều
 	// khiển thời điểm ghi thì bọc nó qua opts.rawWriter.
-	kafkaWriter, err := agentgateway.NewKafkaRawWriter(eventBrokers)
+	rawBrokers := eventBrokers
+	if len(opts.rawBrokers) != 0 {
+		rawBrokers = opts.rawBrokers
+	}
+	kafkaWriter, err := agentgateway.NewKafkaRawWriter(rawBrokers)
 	if err != nil {
 		t.Fatal(err)
 	}

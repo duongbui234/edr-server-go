@@ -427,7 +427,8 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 // expected_seq), SEQ_CONFLICT, hoặc RETRY_LATER (kèm thời gian chờ) khi
 // Gateway hết chỗ xử lý lô (1 giây, chưa kiểm hay ghi gì), khi giữ chỗ lỗi
 // tạm thời hay broker chưa xác nhận đủ trong hạn (chỗ giữ còn nguyên, mốc
-// không đổi). Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED,
+// không đổi), hoặc khi phần chưa xác nhận giao phạm vi chặn sau khôi phục
+// (60 giây, Q50; mốc không đổi). Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED,
 // UNENROLLED theo lỗi của Agent Management; SERVER_UNAVAILABLE khi phiên
 // không còn ghi được, khi xác nhận không chắc đã có hiệu lực (Agent đọc lại
 // mốc qua HelloResult), hoặc khi kết quả trái hợp đồng.
@@ -477,6 +478,12 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 		Fingerprints:      fingerprints,    // Một fingerprint mỗi số, theo thứ tự.
 	})
 	if err != nil {
+		if held(err) {
+			// Phạm vi chặn sau khôi phục (06.1 Q50 bước 2): chưa giữ chỗ hay ghi
+			// gì; Agent giữ lô trong hàng đợi và gửi lại sau thời gian chờ.
+			log.InfoContext(ctx, "lô nằm trong phạm vi chặn sau khôi phục", "stream", b.GetStream().String(), "first_seq", b.GetFirstSeq())
+			return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, receiveHeldRetryAfterMs), keep
+		}
 		if reason, ok := agentmanagementcontract.UplinkReason(err); ok {
 			log.InfoContext(ctx, "Agent Management từ chối giữ chỗ", "reason", reason.String())
 			return nil, uplinkCloseReason(reason)
@@ -547,6 +554,12 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 			Fingerprints:      fingerprints[from-b.GetFirstSeq():], // Phần đã giữ chỗ tới số cuối.
 		})
 		if err != nil {
+			if held(err) {
+				// Agent Management đã rollback, mốc chưa dời: phần đã lên bus
+				// bị ẩn khi đọc cho tới khi đối soát (06.1 Q50 bước 2–3).
+				log.InfoContext(ctx, "xác nhận nằm trong phạm vi chặn sau khôi phục", "stream", b.GetStream().String(), "first_seq", from)
+				return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, receiveHeldRetryAfterMs), keep
+			}
 			// Không biết commit đã có hiệu lực hay chưa: đóng phiên để Agent
 			// đọc lại mốc qua HelloResult (06.1 bước 4).
 			reason, ok := agentmanagementcontract.UplinkReason(err)
@@ -583,11 +596,13 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 // Trả (frame, UNSPECIFIED) để gửi lại Agent: Ack với mốc mới khi Agent
 // Management đã ghi khoảng; Reject INVALID_GAP kèm số server chờ khi khai báo
 // sai (expected_seq 0 khi luồng không có mốc hoặc đã hết số); Reject
-// RETRY_LATER kèm 1 giây khi Gateway hết chỗ xử lý (chưa gọi gì). Trả (nil,
-// lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED, UNENROLLED theo lỗi
-// của Agent Management; SERVER_UNAVAILABLE với lỗi khác, kể cả khi không biết
-// giao dịch đã commit hay chưa: gửi lại cùng GapNotice sau khi đã commit sẽ
-// nhận INVALID_GAP, nên Agent phải nối lại và đọc mốc qua HelloResult.
+// RETRY_LATER kèm 1 giây khi Gateway hết chỗ xử lý (chưa gọi gì), hoặc kèm
+// 60 giây khi khoảng giao phạm vi chặn sau khôi phục (Q50; không ghi gì).
+// Trả (nil, lý do) khi phải đóng phiên: REPLACED, CERT_REVOKED, UNENROLLED
+// theo lỗi của Agent Management; SERVER_UNAVAILABLE với lỗi khác, kể cả khi
+// không biết giao dịch đã commit hay chưa: gửi lại cùng GapNotice sau khi đã
+// commit sẽ nhận INVALID_GAP, nên Agent phải nối lại và đọc mốc qua
+// HelloResult.
 func (s *sessionServer) handleGapNotice(ctx context.Context, ref *amv1.SessionRef, epoch []byte, g *uplinkv1.GapNotice, observedAt int64, log *slog.Logger) (*uplinkv1.GatewayFrame, uplinkv1.CloseReason) {
 	keep := uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED
 	// Hết chỗ thì trả lời ngay, như lô; vòng frame quay lại đọc heartbeat.
@@ -615,6 +630,12 @@ func (s *sessionServer) handleGapNotice(ctx context.Context, ref *amv1.SessionRe
 		Gap:               g,            // Chép nguyên; Agent Management kiểm dưới khoá mốc.
 	})
 	if err != nil {
+		if held(err) {
+			// Phạm vi chặn sau khôi phục (06.1 Q50 bước 2): chưa ghi gì, Agent
+			// giữ khai báo và gửi lại sau thời gian chờ.
+			log.InfoContext(ctx, "khai báo khoảng nằm trong phạm vi chặn sau khôi phục", "stream", g.GetStream().String(), "first_seq", g.GetFirstSeq())
+			return gapRejectFrame(g, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, receiveHeldRetryAfterMs), keep
+		}
 		if reason, ok := agentmanagementcontract.UplinkReason(err); ok {
 			log.InfoContext(ctx, "Agent Management từ chối khai báo khoảng", "reason", reason.String())
 			return nil, uplinkCloseReason(reason)
@@ -676,6 +697,19 @@ func uplinkCloseReason(reason amv1.UplinkErrorReason) uplinkv1.CloseReason {
 		return uplinkv1.CloseReason_CLOSE_REASON_UNENROLLED
 	}
 	return uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE
+}
+
+// held báo lỗi của ReserveUplink, CommitUplink hay DeclareGap là
+// RECEIVE_HELD: phần chưa xác nhận giao phạm vi chặn sau khôi phục, Agent
+// Management đã rollback và phiên vẫn dùng được (06.1 Q50 bước 2).
+//
+// Tham số:
+//   - err: lỗi gRPC của lời gọi.
+//
+// Trả true chỉ với RECEIVE_HELD; false với lỗi phiên và lỗi hạ tầng.
+func held(err error) bool {
+	reason, ok := agentmanagementcontract.UplinkReason(err)
+	return ok && reason == amv1.UplinkErrorReason_UPLINK_ERROR_REASON_RECEIVE_HELD
 }
 
 // ackFrame dựng frame Ack mang mốc Agent Management trả.

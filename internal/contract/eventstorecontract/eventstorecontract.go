@@ -53,9 +53,12 @@ const (
 // Tài khoản ClickHouse (users.d/edr-users.xml). Mỗi tài khoản một việc
 // (04.3 mục 16; kế hoạch Q44–Q45): migration chỉ đổi lược đồ trong Database,
 // Event sink chỉ INSERT vào InputTable và Event Search chỉ SELECT trên Table.
-// TLS và tài khoản đối soát khôi phục thuộc ticket 12.
+// TLS và tài khoản đối soát khôi phục thuộc ticket 12; RestoreUser chỉ đọc
+// events_raw và events cho lệnh phục hồi của Agent Management (ticket 13,
+// 06.1 Q50), không qua giới hạn nhóm của Event Search.
 const (
 	MigrationUser   = "edr_migration"
 	EventSinkUser   = "edr_event_sink"
 	EventSearchUser = "edr_event_search"
+	RestoreUser     = "edr_restore"
 )

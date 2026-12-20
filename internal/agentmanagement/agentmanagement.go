@@ -166,6 +166,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err := rt.Metrics.Register(evidence); err != nil {
 		return fmt.Errorf("đăng ký bộ đếm bằng chứng thu hồi khẩn cấp: %w", err)
 	}
+	// Số khoảng đang chặn sau khôi phục và tuổi khoảng lâu nhất (06.1 Q50
+	// bước 5; LLD 9.1 mục 5.2), đọc bảng chặn mỗi lần scrape.
+	if err := rt.Metrics.Register(NewReceiveHoldCollector(db, rt.Log)); err != nil {
+		return fmt.Errorf("đăng ký số đo phạm vi chặn: %w", err)
+	}
 	recorder := audit.New(mtls.AgentManagement, rt.Log, rt.Metrics)
 
 	var lc net.ListenConfig
