@@ -160,6 +160,11 @@ func Plan(record *kgo.Record) (Replay, error) {
 	if err != nil {
 		return Replay{}, err
 	}
+	// Topic chỉ đọc (events.norm.dlq) chưa có đích phát lại: báo lý do này
+	// trước khi kiểm mã lỗi, vì tập mã của Event sink khác Event normalize.
+	if _, granted := replayDestinations[record.Topic]; !granted {
+		return Replay{}, refuse(ReasonDestinationNotAllowed, "%s chưa có đích phát lại đã chốt (06.4 việc mở 12)", record.Topic)
+	}
 	if version := headers[normcontract.HeaderDLQVersion]; version != normcontract.DLQVersion {
 		return Replay{}, refuse(ReasonUnsupportedVersion, "edr-dlq-version %q, công cụ đọc phiên bản %s", version, normcontract.DLQVersion)
 	}

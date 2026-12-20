@@ -1,9 +1,11 @@
 package dlq
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -226,7 +228,8 @@ func topicRanges(ctx context.Context, opts Options, topic string) (map[int32]off
 //	value_bytes=<n>                   độ dài byte envelope gốc
 //	element_base64=<…>                byte gốc của phần tử lỗi (cắt theo index gốc)
 //	element_json=<…>                  phần tử đã giải mã (TELEMETRY phiên bản 1)
-//	value_base64=<…>                  byte envelope gốc khi lỗi không thuộc một phần tử đã cắt được
+//	value_json=<…>                    giá trị JSON một dòng của bản ghi events.norm.dlq (sự kiện chuẩn hoá)
+//	value_base64=<…>                  byte gốc khi lỗi không thuộc một phần tử đã cắt được, hoặc không phải JSON
 //	replay=ready destination=… …      hoặc replay=refused reason=<mã> detail=<giải thích>
 //
 // Tham số:
@@ -259,6 +262,8 @@ func printRecord(w io.Writer, record *kgo.Record) error {
 		if text, ok := elementJSON(replay, record); ok {
 			fmt.Fprintf(&b, "element_json=%s\n", text)
 		}
+	} else if compact, ok := valueJSON(record); ok {
+		fmt.Fprintf(&b, "value_json=%s\n", compact)
 	} else {
 		fmt.Fprintf(&b, "value_base64=%s\n", base64.StdEncoding.EncodeToString(record.Value))
 	}
@@ -275,6 +280,26 @@ func printRecord(w io.Writer, record *kgo.Record) error {
 	b.WriteString("\n")
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// valueJSON trả giá trị bản ghi events.norm.dlq dạng JSON một dòng. Giá trị
+// là nguyên byte sự kiện OCSF trên events.norm (06.4 mục 3), đọc được trực
+// tiếp nên không cần cắt theo index như envelope.
+//
+// Tham số:
+//   - record: bản ghi đọc từ DLQ.
+//
+// Trả JSON đã bỏ khoảng trắng và true; false khi bản ghi không thuộc topic chỉ
+// đọc hoặc giá trị không phải JSON hợp lệ (khi đó in base64).
+func valueJSON(record *kgo.Record) (string, bool) {
+	if !slices.Contains(readOnlyTopics, record.Topic) || !json.Valid(record.Value) {
+		return "", false
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, record.Value); err != nil {
+		return "", false
+	}
+	return compact.String(), true
 }
 
 // elementJSON giải mã byte phần tử của lô TELEMETRY phiên bản 1 thành JSON

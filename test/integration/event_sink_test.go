@@ -1,7 +1,9 @@
 package integration
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -31,6 +33,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
+	"github.com/duongbui234/edr-server-go/internal/dlq"
 )
 
 // Seam của ticket 08: đầu vào là bản ghi trên events.norm (do Event normalize
@@ -169,6 +172,29 @@ func TestEventSinkSendsInvalidRecordsToDLQAndStoresTheRest(t *testing.T) {
 			after["INVALID_SOURCE_KEY"] == before["INVALID_SOURCE_KEY"]
 	}, 30*time.Second, 500*time.Millisecond, "bộ đếm DLQ tăng đúng theo mã")
 	require.ElementsMatch(t, sinkcontract.ErrorCodes, mapKeys(before), "mọi mã có chuỗi từ khi khởi động")
+
+	// Spec phần 2 A1 và quyết định điều phối 20/12/2026: edr-dlq thống kê và
+	// xem được events.norm.dlq; phát lại bị từ chối rõ ràng vì chưa chốt đích
+	// (06.4 việc mở 12). Thống kê và xem không mở database kiểm toán.
+	ctx := t.Context()
+	tool := dlqOptions(eventBrokers, "", "cli:sink-dlq-test")
+	stats := runDLQ(t, ctx, tool, "stats", "--topic", sinkcontract.DLQTopic)
+	for _, code := range []string{"EVENT_ID_MISMATCH", "INVALID_EVENT_FIELD", "INVALID_EVENT_JSON"} {
+		require.Contains(t, stats, fmt.Sprintf("source_topic=%s error_code=%s records=1 ", normcontract.Topic, code))
+	}
+	shown := runDLQ(t, ctx, tool, "show", "--topic", sinkcontract.DLQTopic,
+		"--partition", strconv.Itoa(int(byAgent[0].Partition)), "--offset", strconv.FormatInt(byAgent[0].Offset, 10))
+	require.Contains(t, shown, "edr-error-code=EVENT_ID_MISMATCH\n")
+	require.Contains(t, shown, "value_json="+string(normRecord(t, badID).Value)+"\n", "giá trị JSON in nguyên văn một dòng")
+	require.Contains(t, shown, "replay=refused reason=DESTINATION_NOT_ALLOWED")
+	bySource := runDLQ(t, ctx, tool, "show", "--topic", sinkcontract.DLQTopic, "--source", coordinates)
+	require.Contains(t, bySource, "value_base64="+base64.StdEncoding.EncodeToString([]byte("edr-not-json"))+"\n",
+		"giá trị không phải JSON in dạng base64")
+	var out bytes.Buffer
+	err := dlq.Command(ctx, tool, []string{"replay", "--topic", sinkcontract.DLQTopic,
+		"--partition", "0", "--from", "0", "--to", "0", "--dry-run"}, &out)
+	require.ErrorContains(t, err, "chưa có đích phát lại")
+	require.Empty(t, out.String(), "không in kế hoạch phát lại nào")
 }
 
 // Ngắt Event sink (SIGKILL) sau khi INSERT đã vào ClickHouse nhưng trước khi

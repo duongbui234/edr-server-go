@@ -91,7 +91,7 @@ func replayCommand(ctx context.Context, opts Options, args []string, stdout io.W
 	if *errorCode != "" && !slices.Contains(normcontract.ErrorCodes, *errorCode) {
 		return fmt.Errorf("--error-code %q ngoài tập mã lỗi của Event normalize", *errorCode)
 	}
-	if err := checkTopic(opts, *topic); err != nil {
+	if err := checkReplayTopic(opts, *topic); err != nil {
 		return err
 	}
 	ranges, err := topicRanges(ctx, opts, *topic)
