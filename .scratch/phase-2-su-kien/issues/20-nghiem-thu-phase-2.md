@@ -43,6 +43,14 @@ Trước ticket này, cảnh báo tại máy (ALERT) và lịch sử bảo vệ 
 - `make lab-events` riêng, sau thay đổi: 106/106 kiểm Compose (88 của ca 1–8 và 18 của ca 9), phần tích hợp đạt; 352 giây.
 - `make lab-console` riêng, sau thay đổi: 11/11 test Playwright đạt (bốn của Phase 1, bảy của Phase 2), 5,6 phút.
 - `go test -race` cho `./internal/agentsim/...` và `TestProtectionCommandSendsAlertAndScanHistory`, `make lint`, `tsc --noEmit`: đạt.
+- `make check` lượt 2, tại 1eaa9f4, trên project `edr-p2-t20` đã dọn sạch; 1142 giây tới lúc trượt. Kết quả từng bước:
+  - Đạt tới hết `lab-events`: lab-mtls 16, smoke 186, `lab-events` 106 kiểm cộng phần tích hợp.
+  - `lab-upgrade` trượt ở bước 12, sau khi 28 kiểm đầu đạt: trang Máy báo “Chưa thể kết nối với EDR Server” ngay lượt gọi đầu tiên. API Gateway, Agent Management và Identity & Access đều không ghi lỗi.
+  - Chẩn đoán: chạy riêng `scripts/lab-upgrade.sh` ba lần với log gRPC và log phản hồi `/api/v1` (thay đổi tạm, đã gỡ). Cả ba lượt đạt, nhưng log cho thấy kênh gRPC mới chờ 200–300 ms ở bước phân giải DNS.
+  - Đo bằng resolver Go trong container trên mạng Docker: tra A/AAAA tên dịch vụ khoảng 0 ms; tra TXT `_grpc_config.<tên>` bị DNS nhúng của Docker chuyển ra resolver máy chủ (router, Tailscale), mất 13–302 ms mỗi lượt. Resolver DNS của gRPC chờ lượt tra TXT này rồi mới dùng địa chỉ. Một gói mất ở đó làm resolver Go chờ 5 giây, bằng hạn RPC 5 giây của API Gateway, nên lượt gọi đầu tới Agent Management trả 503.
+  - Log Docker của lượt trượt đã mất, nên đây là cơ chế đã đo và tái hiện được bằng test, không phải điều quan sát trực tiếp trong lượt đó.
+  - Sửa ở a77c0ad: client gRPC nội bộ của API Gateway (tới Identity & Access, Agent Management, Event Search) và của Agent Gateway (tới Agent Management) bỏ tra service config qua DNS (`grpc.WithDisableServiceConfig`). Test `TestInternalClientsDoNotWaitForDNSServiceConfig` dùng DNS giả không bao giờ trả lời TXT: trước khi sửa cả hai client hết hạn với DeadlineExceeded, sau khi sửa RPC đầu xong trong 0,16 giây.
+  - Agent giả lập vẫn tra TXT khi nối Agent Gateway; nó đóng vai Agent bên ngoài nên không đổi ở đây.
 
 **Rà spec, 04.3 và bộ LLD.**
 
