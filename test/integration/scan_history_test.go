@@ -218,6 +218,14 @@ func TestScanHistoryRetentionReplay(t *testing.T) {
 
 	now = receipt.Add(300*time.Second - skew - time.Millisecond)
 	require.Len(t, readList(), 3, "vẫn đọc được sát trước ngưỡng hết hạn")
+	// Ticket 18: đọc ngay trước khi dọn vật lý, kể cả bằng ID. Đường đọc theo
+	// ID có truy vấn riêng nên kiểm riêng ở cùng mốc sát ngưỡng.
+	for _, item := range beforeReplay {
+		req.Query = &es.ReadEventsRequest_EventId{EventId: item.GetEventId()}
+		out, err := search.ReadEvents(t.Context(), req)
+		require.NoError(t, err, "đọc %s bằng ID sát trước ngưỡng hết hạn", item.GetEventId())
+		require.Equal(t, item.GetEventId(), out.GetItems()[0].GetEventId())
+	}
 	now = now.Add(time.Millisecond)
 	require.Empty(t, readList(), "tới ngưỡng, lịch sử đã bị ẩn")
 	publish(rawcontract.ScanTopic, scanBatch)
