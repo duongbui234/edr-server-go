@@ -30,6 +30,13 @@
 # tạo được: mất phản hồi commit, Gateway dừng sau khi broker xác nhận, DLQ,
 # Q15 cả hai nhánh, TTL lịch sử bảo vệ. EDR_LAB_EVENTS_GO_TESTS=0 bỏ phần này.
 #
+# Biến môi trường:
+#   EDR_EVENTS_LAB_PROJECT  tên project Compose tạm (edr-events-<pid>). Project
+#                           này bị xoá cả volume khi script kết thúc, nên tên
+#                           trùng lab làm việc (COMPOSE_PROJECT_NAME, mặc định
+#                           edr-lab) bị từ chối.
+#   EDR_EVENTS_LAB_PORT     cổng HTTPS của API Gateway trên 127.0.0.1 (16443).
+#
 # Mỗi kiểm tra in ✔ hoặc ✘; có ✘ thì thoát mã 1 và in log của project.
 set -euo pipefail
 
@@ -41,6 +48,13 @@ tmp="$(mktemp -d)"
 # vẫn phải dừng lab đang chạy trước (make check dừng bằng lab-down).
 # Đổi EDR_EVENTS_LAB_PORT khi cổng mặc định đã có tiến trình khác giữ.
 project="${EDR_EVENTS_LAB_PROJECT:-edr-events-$$}"
+# cleanup xoá cả volume của project: tên trùng lab làm việc sẽ xoá dữ liệu
+# của nó, nên dừng trước khi đụng Docker (review trục D, P1).
+if [[ "$project" == "${COMPOSE_PROJECT_NAME:-edr-lab}" || "$project" == edr-lab ]]; then
+  echo "EDR_EVENTS_LAB_PROJECT=$project trùng lab làm việc; chọn tên project khác" >&2
+  rmdir "$tmp"
+  exit 2
+fi
 port="${EDR_EVENTS_LAB_PORT:-16443}"
 base="https://127.0.0.1:$port"
 env_file="$tmp/deploy/compose/.env"

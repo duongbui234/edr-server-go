@@ -777,6 +777,9 @@ prom_has() {
     wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$query" 2>/dev/null)"
 }
 backup_dir="$(mktemp -d)"
+# Bản dump chứa toàn bộ database Agent Management của lab làm việc: xoá cả khi
+# set -e thoát giữa chừng (review trục D, P2). Bỏ trap sau khi đã tự xoá.
+trap 'rm -rf "$backup_dir"' EXIT
 backup="$backup_dir/edr_agent_management.dump"
 check "sao lưu database Agent Management lúc mốc 6" "$root/scripts/lab-restore.sh" backup "$backup" "${compose[@]}"
 check "KT-05 gửi tiếp 7–9 sau khi sao lưu" \
@@ -811,6 +814,7 @@ check "agent $agent_id không còn khoảng chặn" test -z "$(holds_of "$agent_
 check "Prometheus thấy không còn khoảng chặn" \
   eventually 60 prom_has 'edr_agent_management_receive_holds==0'
 rm -rf "$backup_dir"
+trap - EXIT
 
 echo "Thu hồi chứng chỉ"
 # Admin thu hồi bằng lệnh con của Agent Management. Phiên mới bị từ chối ngay

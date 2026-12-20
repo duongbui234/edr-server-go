@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Chạy Playwright trên image Console, IAM và pipeline sự kiện của cùng cây mã.
 # Project và tệp môi trường tạm bảo vệ lab sẵn có trên máy chạy kiểm thử.
+#
+# Biến môi trường:
+#   EDR_CONSOLE_LAB_PROJECT  tên project Compose tạm (edr-console-<pid>); bị
+#                            dọn khi script kết thúc, nên tên trùng lab làm
+#                            việc (COMPOSE_PROJECT_NAME, mặc định edr-lab) bị
+#                            từ chối.
+#   EDR_CONSOLE_LAB_PORT     cổng HTTPS của Console trên 127.0.0.1 (443).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,6 +19,13 @@ export EDR_PHASE1_COMPOSE_FILE="$root/deploy/compose/compose.yaml"
 export EDR_PHASE1_COMPOSE_OVERRIDE="$tmp/override.yaml"
 export EDR_PHASE1_COMPOSE_ENV="$tmp/deploy/compose/.env"
 export EDR_PHASE1_COMPOSE_PROJECT="${EDR_CONSOLE_LAB_PROJECT:-edr-console-$$}"
+# cleanup dọn project này: tên trùng lab làm việc sẽ xoá dữ liệu của nó, nên
+# dừng trước khi đụng Docker (review trục D, P1).
+if [[ "$EDR_PHASE1_COMPOSE_PROJECT" == "${COMPOSE_PROJECT_NAME:-edr-lab}" || "$EDR_PHASE1_COMPOSE_PROJECT" == edr-lab ]]; then
+  echo "EDR_CONSOLE_LAB_PROJECT=$EDR_PHASE1_COMPOSE_PROJECT trùng lab làm việc; chọn tên project khác" >&2
+  rmdir "$tmp"
+  exit 2
+fi
 compose=(docker compose -p "$EDR_PHASE1_COMPOSE_PROJECT" --env-file "$EDR_PHASE1_COMPOSE_ENV"
   -f "$EDR_PHASE1_COMPOSE_FILE" -f "$EDR_PHASE1_COMPOSE_OVERRIDE")
 

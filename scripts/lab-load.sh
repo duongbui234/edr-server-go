@@ -43,6 +43,15 @@ before_seconds="${EDR_LOAD_BEFORE_SECONDS:-60}"
 fault_seconds="${EDR_LOAD_FAULT_SECONDS:-300}"
 after_seconds="${EDR_LOAD_AFTER_SECONDS:-300}"
 project_base="${EDR_LOAD_LAB_PROJECT:-edr-load-$$}"
+# Mỗi bài xoá cả volume của project <tiền tố>-<bài> khi kết thúc: tên trùng
+# lab làm việc sẽ xoá dữ liệu của nó, nên dừng trước khi đụng Docker (review
+# trục D, P1).
+for name in "$project_base" "${tests[@]/#/$project_base-}"; do
+  if [[ "$name" == "${COMPOSE_PROJECT_NAME:-edr-lab}" || "$name" == edr-lab ]]; then
+    echo "EDR_LOAD_LAB_PROJECT=$project_base cho project $name trùng lab làm việc; chọn tiền tố khác" >&2
+    exit 2
+  fi
+done
 port="${EDR_LOAD_LAB_PORT:-17443}"
 out_root="${EDR_LOAD_OUT_DIR:-$root/.lab-load/$(date -u +%Y%m%dT%H%M%SZ)}"
 base="https://127.0.0.1:$port"
