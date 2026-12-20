@@ -92,3 +92,18 @@ func unsetEnv(t *testing.T, name string) {
 		t.Fatal(err)
 	}
 }
+
+// Lệnh kt05-plan xếp tới số EDR_AGENT_SIM_PLAN_UNTIL; 0 hay âm là cấu hình
+// sai: Main báo lỗi trước khi mở tệp trạng thái hay kết nối (ticket 14).
+func TestMainRejectsNonPositivePlanUntil(t *testing.T) {
+	for _, value := range []string{"0", "-1"} {
+		t.Run(value, func(t *testing.T) {
+			setRequiredSimEnv(t)
+			t.Setenv("EDR_AGENT_SIM_PLAN_UNTIL", value)
+			err := agentsim.Main(t.Context(), []string{"kt05-plan"}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "EDR_AGENT_SIM_PLAN_UNTIL") || !strings.Contains(err.Error(), "phải dương") {
+				t.Fatalf("Main với số cuối %s trả %v, cần lỗi cấu hình", value, err)
+			}
+		})
+	}
+}

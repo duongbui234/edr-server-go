@@ -64,6 +64,14 @@ type CLIConfig struct {
 	// đợi simulator"). Mặc định 64 MiB (67108864); lệnh queue-full cần trần
 	// nhỏ, ca thử dùng 65536. Phải dương: 0 không có nghĩa "không giới hạn".
 	QueueLimitBytes int64 `env:"EDR_AGENT_SIM_QUEUE_LIMIT_BYTES" envDefault:"67108864"`
+	// PlanUntil: số cuối lệnh kt05-plan xếp vào hàng đợi theo dải nghiệm thu
+	// (PlanRecord). Mặc định 50, tức đủ dải 1–50 của kế hoạch; lab đặt 41,
+	// 44… để dừng ở từng bước của ca. Phải dương.
+	PlanUntil int64 `env:"EDR_AGENT_SIM_PLAN_UNTIL" envDefault:"50"`
+	// DropAck: lệnh kt05-plan gửi một lô, nhận Ack rồi bỏ nó như mạng bị
+	// ngắt sau khi server đã lưu mốc (kế hoạch mục 4, "Mất Ack sau khi lưu
+	// mốc"). Mặc định tắt: gửi hết hàng đợi như kt05.
+	DropAck bool `env:"EDR_AGENT_SIM_DROP_ACK"`
 }
 
 // Lệnh con của edr-agent-sim.
@@ -80,8 +88,14 @@ const (
 	cmdFetchPackage = "fetch-package"
 	// cmdQueueFull: chạy ca "Hàng đợi đầy" của 06.1 (mốc 41, bỏ 42–1000).
 	cmdQueueFull = "queue-full"
+	// cmdKT05Plan: một bước của dải nghiệm thu 1–50 (PlanRecord), có thể bỏ Ack.
+	cmdKT05Plan = "kt05-plan"
+	// cmdNewQueue: tạo lại hàng đợi, giữ danh tính (kế hoạch mục 4, "Agent
+	// tạo lại hàng đợi").
+	cmdNewQueue = "new-queue"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
-	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull
+	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
+		" | " + cmdKT05Plan + " | " + cmdNewQueue
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -105,6 +119,8 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdHello:        runHello,
 	cmdFetchPackage: runFetchPackage,
 	cmdQueueFull:    runQueueFullCommand,
+	cmdKT05Plan:     runKT05PlanCommand,
+	cmdNewQueue:     runNewQueueCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -136,7 +152,10 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     "hello agent_id=… telemetry=…" (hello);
 //     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package);
 //     "queue-full agent_id=… gap_first=… gap_last=… dropped=… level=…
-//     batches=… acked=… acked_seq=…" (queue-full).
+//     batches=… acked=… acked_seq=…" (queue-full);
+//     "kt05-plan agent_id=… queue_epoch=… received=… batches=… acked=…
+//     acked_seq=… ack_dropped=…" (kt05-plan);
+//     "new-queue agent_id=… queue_epoch=… dropped=…" (new-queue).
 //
 // Trả lỗi khi lệnh con sai; cấu hình sai, CA hay tệp trạng thái đọc không
 // được; Enroll thất bại; với kt05 khi phiên hay lô thất bại; với
@@ -158,6 +177,11 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	// Trần hàng đợi 0 hay âm cũng không có nghĩa "không giới hạn".
 	if cfg.QueueLimitBytes <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_QUEUE_LIMIT_BYTES = %d, phải dương", cfg.QueueLimitBytes)
+	}
+	// Số bản ghi bắt đầu từ 1: số cuối 0 hay âm là cấu hình sai, không phải
+	// "không xếp gì".
+	if cfg.PlanUntil <= 0 {
+		return fmt.Errorf("EDR_AGENT_SIM_PLAN_UNTIL = %d, phải dương", cfg.PlanUntil)
 	}
 	if cfg.ProxyURL != "" {
 		// Báo cấu hình sai trước khi mở tệp trạng thái hoặc kết nối.
@@ -351,5 +375,54 @@ func runQueueFullCommand(ctx context.Context, env cliEnv) error {
 	_, err = fmt.Fprintf(env.stdout, "queue-full agent_id=%s gap_first=%d gap_last=%d dropped=%d level=%s batches=%d acked=%d acked_seq=%d\n",
 		report.AgentID, report.GapFirst, report.GapLast, report.Flush.Dropped, report.Usage.Level,
 		report.Flush.Batches, report.Flush.Acked, report.Flush.AckedSeq)
+	return err
+}
+
+// runKT05PlanCommand là lệnh con kt05-plan: một bước của dải nghiệm thu
+// (RunPlan) và một dòng kết quả cho lab.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng.
+//   - env: cấu hình (PlanUntil, DropAck), trạng thái và stdout do Main dựng.
+//
+// Trả lỗi của RunPlan (kèm số lô, số bản ghi đã Ack) hay in không được.
+func runKT05PlanCommand(ctx context.Context, env cliEnv) error {
+	report, err := RunPlan(ctx, env.sim, env.st, env.cfg.PlanUntil, env.cfg.DropAck)
+	if err != nil {
+		return fmt.Errorf("dải nghiệm thu (đã gửi %d lô, %d bản ghi nhận Ack): %w", report.Flush.Batches, report.Flush.Acked, err)
+	}
+	_, err = fmt.Fprintf(env.stdout, "kt05-plan agent_id=%s queue_epoch=%x received=%d batches=%d acked=%d acked_seq=%d ack_dropped=%d\n",
+		report.AgentID, report.QueueEpoch, report.Received, report.Flush.Batches, report.Flush.Acked, report.Flush.AckedSeq, report.AckDropped)
+	return err
+}
+
+// runNewQueueCommand là lệnh con new-queue: Agent tạo lại hàng đợi gửi mà
+// giữ danh tính (kế hoạch mục 4, "Agent tạo lại hàng đợi"; ca khôi phục về
+// epoch cũ Q49). Lần mở phiên sau gửi epoch mới, server cho epoch cũ nghỉ và
+// ghi khoảng mất loại 2.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng; hàng đợi cũ giữ nguyên.
+//   - env: trạng thái và stdout do Main dựng.
+//
+// Trả lỗi khi máy chưa đăng ký (không có gì để giữ), tệp trạng thái lỗi hay
+// in không được.
+func runNewQueueCommand(ctx context.Context, env cliEnv) error {
+	id, _, err := env.st.loadIdentity(ctx)
+	if err != nil {
+		return err
+	}
+	if id.agentID == "" {
+		return errors.New("máy giả lập chưa đăng ký: không có hàng đợi để tạo lại")
+	}
+	dropped, err := env.st.NewQueue(ctx)
+	if err != nil {
+		return err
+	}
+	epoch, err := env.st.QueueEpoch(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(env.stdout, "new-queue agent_id=%s queue_epoch=%x dropped=%d\n", id.agentID, epoch, dropped)
 	return err
 }
