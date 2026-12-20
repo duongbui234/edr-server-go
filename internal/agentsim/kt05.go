@@ -121,6 +121,10 @@ func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Repor
 	if _, _, err := st.Enqueue(ctx, uplinkv1.Stream_STREAM_TELEMETRY, items); err != nil {
 		return report, err
 	}
+	// Cảnh báo từ 80% trần trước khi phải bỏ telemetry (06.1 "Hàng đợi simulator").
+	if err := logQueueUsage(ctx, cfg, st, id); err != nil {
+		return report, err
+	}
 	// Deliver: server báo hàng đợi đã nghỉ thì bỏ hàng đợi (cả ba bản ghi
 	// vừa xếp), tạo hàng đợi mới rồi nối lại; lần gửi đó gửi 0 bản ghi.
 	deliverCtx := ctx

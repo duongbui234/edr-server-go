@@ -274,6 +274,11 @@ type FlushResult struct {
 	Acked int64
 	// AckedSeq: mốc telemetry sau lần Flush.
 	AckedSeq int64
+	// Gaps: số GapNotice đã được Ack (khoảng đã bỏ khi hàng đợi đầy).
+	Gaps int
+	// Dropped: số bản ghi các GapNotice đó khai đã bỏ; không tính vào Acked
+	// vì server không nhận các bản ghi này.
+	Dropped int64
 }
 
 // Flush gửi mọi bản ghi telemetry còn trong hàng đợi, mỗi lô trong hai trần
@@ -283,14 +288,21 @@ type FlushResult struct {
 // mỗi luồng chỉ một lô chờ Ack), và không gửi nhanh hơn 100 bản ghi/giây
 // (nhịp gửi bù, chờ bằng Config.Clock).
 //
+// Có khoảng đã bỏ khi hàng đợi đầy thì gửi GapNotice của khoảng trước mọi
+// lô và chờ Ack của nó (06.1 "Khai báo khoảng đã bỏ"): server chỉ nhận lô
+// bắt đầu ngay sau mốc, nên lô gửi trước sẽ bị SEQ_GAP. GapNotice cũng là
+// "một lô chờ Ack" của luồng. Khoảng đọc sau khi HelloResult đã cắt phần
+// server có, nên chỉ khai phần server chưa xác nhận.
+//
 // Tham số:
 //   - ctx: huỷ thì dừng giữa chừng; bản ghi chưa Ack vẫn ở hàng đợi.
 //
-// Trả số lô và số bản ghi đã Ack. Lỗi: *StreamStoppedError khi luồng đã
-// dừng để đối soát từ trước (không gửi gì); *RejectError khi Gateway từ chối
-// một lô (dừng ở lô đó; với SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION
-// thì luồng được ghi là đã dừng trước khi trả lỗi); *SessionClosedError; lỗi
-// của stream hay tệp trạng thái.
+// Trả số lô, số bản ghi đã Ack, số GapNotice và số bản ghi đã khai bỏ. Lỗi:
+// *StreamStoppedError khi luồng đã dừng để đối soát từ trước (không gửi
+// gì); *RejectError khi Gateway từ chối một lô hay GapNotice (dừng ở đó;
+// với SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION thì luồng được ghi là
+// đã dừng trước khi trả lỗi; INVALID_GAP không ghi dừng, khoảng giữ nguyên
+// cho lần sau); *SessionClosedError; lỗi của stream hay tệp trạng thái.
 func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 	var res FlushResult
 	stream := uplinkv1.Stream_STREAM_TELEMETRY
@@ -302,6 +314,16 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 		return res, &StreamStoppedError{Stream: stream, Code: progress.Stopped, FirstSeq: progress.StoppedAtSeq}
 	}
 	for {
+		gap, err := s.st.pendingGap(ctx, stream)
+		if err != nil {
+			return res, err
+		}
+		if gap != nil {
+			if err := s.declareGap(ctx, gap, &res); err != nil {
+				return res, err
+			}
+			continue // Khoảng đã cắt khỏi tệp; vòng sau gửi lô từ ngay sau khoảng.
+		}
 		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
 		if err != nil || len(items) == 0 {
 			return res, err
@@ -347,6 +369,45 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 			return res, fmt.Errorf("mốc Ack %d không tiến qua lô từ %d", acked, first)
 		}
 	}
+}
+
+// declareGap gửi GapNotice gap, chờ trả lời và lưu mốc mới (06.1 "Khai báo
+// khoảng đã bỏ" bước 1 và 3). Ack lưu bằng State.ack, vốn xoá luôn khoảng
+// tới mốc; Reject để nguyên khoảng trong tệp cho lần gửi sau.
+//
+// Tham số:
+//   - ctx: huỷ thì bỏ lần ghi tệp.
+//   - gap: GapNotice dựng từ khoảng trong tệp.
+//   - res: kết quả Flush đang cộng; tăng Gaps, Dropped và đặt AckedSeq khi
+//     có Ack.
+//
+// Trả nil khi server đã ghi khoảng. Lỗi: *RejectError khi Gateway từ chối
+// (RETRY_LATER khi hết chỗ xử lý; INVALID_GAP khi khoảng không bắt đầu ngay
+// sau mốc server); *SessionClosedError; lỗi của stream hay tệp; lỗi khi Ack
+// không phải của luồng hay không tiến qua khoảng (gửi lại sẽ lặp mãi).
+func (s *Session) declareGap(ctx context.Context, gap *uplinkv1.GapNotice, res *FlushResult) error {
+	reply, err := s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_GapNotice{GapNotice: gap}})
+	if err != nil {
+		return err
+	}
+	if r := reply.GetReject(); r != nil {
+		return &RejectError{Reject: r}
+	}
+	ack := reply.GetAck()
+	if ack == nil || ack.GetReceived().GetStream() != gap.GetStream() {
+		return fmt.Errorf("cổng agent trả %T thay vì Ack của khoảng đã bỏ", reply.GetBody())
+	}
+	if err := s.st.ack(ctx, ack.GetReceived()); err != nil {
+		return err
+	}
+	acked := ack.GetReceived().GetAckedSeq()
+	res.AckedSeq = acked
+	if acked < gap.GetLastSeq() {
+		return fmt.Errorf("mốc Ack %d không tiến qua khoảng đã bỏ %d–%d", acked, gap.GetFirstSeq(), gap.GetLastSeq())
+	}
+	res.Gaps++
+	res.Dropped += int64(gap.GetDroppedRecords()) // #nosec G115 -- khoảng trong tệp, last − first + 1 ≤ MaxInt64
+	return nil
 }
 
 // Close dừng vòng heartbeat, đóng chiều gửi, chờ Gateway kết thúc stream rồi

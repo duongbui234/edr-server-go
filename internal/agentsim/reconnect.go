@@ -93,7 +93,8 @@ type DeliverReport struct {
 	// mở được, trước khi gửi; cho thấy server đã lưu bao nhiêu từ trước.
 	Received int64
 	// Flush: cộng dồn mọi phiên: số lô đã gửi (kể cả lô bị RETRY_LATER), số
-	// bản ghi được Ack, mốc telemetry cuối cùng.
+	// bản ghi được Ack, số GapNotice được Ack và số bản ghi chúng khai bỏ,
+	// mốc telemetry cuối cùng.
 	Flush FlushResult
 	// Retries: số lần thất bại tạm thời đã chờ theo lịch Q34 rồi thử lại.
 	Retries int
@@ -124,8 +125,9 @@ type DeliverReport struct {
 //
 // Trả báo cáo (vẫn có số đã làm khi lỗi). Lỗi vĩnh viễn trả nguyên:
 // *SessionClosedError với REPLACED, DUPLICATE_SESSION, CERT_REVOKED,
-// UNENROLLED, PROTOCOL_ERROR; *RejectError với SEQ_GAP hoặc mã làm luồng
-// dừng (SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION); *StreamStoppedError;
+// UNENROLLED, PROTOCOL_ERROR; *RejectError với SEQ_GAP, INVALID_GAP hoặc mã
+// làm luồng dừng (SEQ_CONFLICT, INVALID_BATCH, UNSUPPORTED_VERSION);
+// *StreamStoppedError;
 // lỗi tệp trạng thái; ctx.Err() khi bị huỷ.
 func Deliver(ctx context.Context, cfg Config, id Identity, st *State) (DeliverReport, error) {
 	var (
@@ -165,8 +167,10 @@ func Deliver(ctx context.Context, cfg Config, id Identity, st *State) (DeliverRe
 			flushed, err = session.Flush(ctx)
 			report.Flush.Batches += flushed.Batches
 			report.Flush.Acked += flushed.Acked
-			if flushed.Acked > 0 {
-				schedule.succeeded() // Server nhận được dữ liệu: đợt thất bại kết thúc.
+			report.Flush.Gaps += flushed.Gaps
+			report.Flush.Dropped += flushed.Dropped
+			if flushed.Acked > 0 || flushed.Gaps > 0 {
+				schedule.succeeded() // Server nhận được dữ liệu hay khoảng: đợt thất bại kết thúc.
 			}
 			if err == nil {
 				// Mốc cuối đọc từ tiến độ đã lưu: gồm cả mốc HelloResult báo

@@ -41,6 +41,34 @@ func TestMainRejectsNonPositiveDeliverTimeout(t *testing.T) {
 	}
 }
 
+// Trần hàng đợi mặc định 64 MiB mỗi Agent (06.1 "Hàng đợi simulator").
+func TestQueueLimitDefaultsTo64MiB(t *testing.T) {
+	setRequiredSimEnv(t)
+	unsetEnv(t, "EDR_AGENT_SIM_QUEUE_LIMIT_BYTES")
+	var cfg agentsim.CLIConfig
+	if err := config.Load(&cfg); err != nil {
+		t.Fatalf("đọc cấu hình mặc định: %v", err)
+	}
+	if cfg.QueueLimitBytes != 64<<20 {
+		t.Fatalf("trần hàng đợi mặc định = %d byte, cần 64 MiB", cfg.QueueLimitBytes)
+	}
+}
+
+// Trần 0 hay âm là cấu hình sai: Main báo lỗi trước khi mở tệp trạng thái
+// hay kết nối, thay vì hiểu là "không giới hạn".
+func TestMainRejectsNonPositiveQueueLimit(t *testing.T) {
+	for _, value := range []string{"0", "-1"} {
+		t.Run(value, func(t *testing.T) {
+			setRequiredSimEnv(t)
+			t.Setenv("EDR_AGENT_SIM_QUEUE_LIMIT_BYTES", value)
+			err := agentsim.Main(t.Context(), []string{"queue-full"}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "EDR_AGENT_SIM_QUEUE_LIMIT_BYTES") || !strings.Contains(err.Error(), "phải dương") {
+				t.Fatalf("Main với trần %s trả %v, cần lỗi cấu hình", value, err)
+			}
+		})
+	}
+}
+
 // setRequiredSimEnv đặt các biến bắt buộc của CLIConfig. Đường dẫn trỏ vào
 // thư mục tạm không có tệp: test nào đi quá bước kiểm cấu hình sẽ lỗi ở bước
 // đọc CA, không chạm tệp thật.
