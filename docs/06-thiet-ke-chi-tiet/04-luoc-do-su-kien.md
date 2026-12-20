@@ -23,7 +23,7 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai hợp đồng đọc qua Event Search và tài khoản ClickHouse chỉ đọc, dùng đồng hồ tiêm vào và phạm vi chặn đầy đủ. Sửa theo: mục 4–6. Chưa sửa theo: TLS kho (ticket 12), tài khoản đối soát (ticket 13) và đo tải R7 (ticket 19).
 
-**Thay đổi 20/12/2026** Ticket 17 của Phase 2 thực hiện ánh xạ TELEMETRY và ALERT v1 trên dữ liệu tổng hợp theo OCSF v1.4.0. Đề xuất của người viết, chưa chốt cho hợp đồng Agent sản phẩm. Sửa theo: mục 1, 3, 6 và việc mở 10. Chưa sửa theo: SCAN (ticket 18), trang Sự kiện (ticket 10) và chuyển tiếp cảnh báo SOC (Phase 3).
+**Thay đổi 20/12/2026** Ticket 17 của Phase 2 thực hiện ánh xạ TELEMETRY và ALERT v1 trên dữ liệu tổng hợp theo OCSF v1.4.0. Đề xuất của người viết, chưa chốt cho hợp đồng Agent sản phẩm. Sửa theo: mục 1, 3, 6 và việc mở 10; sau khi gộp ticket 18, mã `UNSUPPORTED_PAYLOAD` và phép chiếu của Event Search dùng chung cho SCAN. Chưa sửa theo: trang Sự kiện (ticket 10) và chuyển tiếp cảnh báo SOC (Phase 3).
 
 **Thay đổi 20/12/2026** Theo quyết định chấp nhận có kiểm soát Vector #24543 (người dùng, 20/12/2026, ticket 21): thêm cảnh báo toạ độ từ bước xác nhận Kafka và thao tác lùi offset có kiểm toán. Sửa theo: mục 3, LLD 9.1 mục 4 và 04.3 mục 9.1. Chưa sửa theo: quyền và danh tính riêng của người vận hành (ticket 12), cảnh báo Prometheus (ticket 11).
 

@@ -20,7 +20,7 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai DDL `agent_receive_hold`, quyền runtime chỉ đọc và RPC `GetUplinkHolds` theo 06.23 mục 3. Sửa theo: mục “Thay đổi hợp đồng Phase 2 chờ duyệt” và việc mở 15. Chưa sửa theo: công cụ phục hồi, quyền phục hồi và chặn lúc nhận (ticket 13).
 
-**Thay đổi 20/12/2026** Ticket 17 thêm tag TELEMETRY và payload ALERT v1, khớp hợp đồng lab trong repo, đề xuất của người viết, chưa chốt cho Agent sản phẩm. Sửa theo: Protobuf tối thiểu cho lab và quy tắc chọn kiểu tải lên. Chưa sửa theo: SCAN (ticket 18).
+**Thay đổi 20/12/2026** Ticket 17 thêm tag TELEMETRY và payload ALERT v1, khớp hợp đồng lab trong repo, đề xuất của người viết, chưa chốt cho Agent sản phẩm. Sửa theo: Protobuf tối thiểu cho lab và quy tắc chọn kiểu tải lên, kể cả `ScanBatchV1` của ticket 18 sau khi gộp. Chưa sửa theo: không có.
 
 **Thay đổi 20/12/2026** Theo ticket 18 của Phase 2. Sửa theo: hợp đồng lô ghi thêm payload SCAN v1 của lab theo 06.4. Chưa sửa theo: hợp đồng chính thức với đội EDR Agent (việc mở 4).
 
