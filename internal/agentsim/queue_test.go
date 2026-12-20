@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
 // Tạo hàng đợi mới (06.1, khi Gateway báo QUEUE_EPOCH_RETIRED): bỏ mọi bản ghi
@@ -208,6 +210,41 @@ func TestQueueUsageLevels(t *testing.T) {
 		if usage.FileBytes < usage.PayloadBytes {
 			t.Errorf("tệp SQLite %d byte nhỏ hơn payload %d byte đã lưu", usage.FileBytes, usage.PayloadBytes)
 		}
+	}
+}
+
+// Bản ghi đơn quá 256 KiB (spec user story 7, kế hoạch Q47, ticket 04): chỉ
+// bản ghi đó bị từ chối trước khi cấp số. Các bản hợp lệ cùng lần gọi vẫn
+// được xếp hàng với số liền mạch tiếp sau số đã cấp; lỗi báo vị trí mọi bản
+// bị loại và bộ đếm too_large của luồng tăng đúng số bản bị loại.
+func TestEnqueueRejectsOnlyOversizedRecords(t *testing.T) {
+	ctx := context.Background()
+	st := openQueue(t, 64<<20) // Trần mặc định của simulator, đủ chỗ cho mọi bản ghi.
+	telemetry := uplinkv1.Stream_STREAM_TELEMETRY
+	mustEnqueue(t, st, telemetry, records(1)) // Số 1.
+	// Nội dung đúng bằng trần thì cả lô một phần tử (thêm tag và độ dài) vượt trần.
+	tooBig := make([]byte, uplinkcontract.MaxBatchPayloadBytes)
+	valid := records(2)
+
+	first, last, err := st.Enqueue(ctx, telemetry, [][]byte{valid[0], tooBig, valid[1], tooBig})
+	var tooLarge *agentsim.RecordTooLargeError
+	if !errors.As(err, &tooLarge) {
+		t.Fatalf("Enqueue trả %v, mong đợi *RecordTooLargeError", err)
+	}
+	if tooLarge.Stream != telemetry || !slices.Equal(tooLarge.Indexes, []int{1, 3}) {
+		t.Errorf("lỗi báo luồng %s, vị trí %v; mong đợi %s, [1 3]", tooLarge.Stream, tooLarge.Indexes, telemetry)
+	}
+	if first != 2 || last != 3 {
+		t.Errorf("cấp số %d–%d cho hai bản hợp lệ, mong đợi 2–3", first, last)
+	}
+	requireProgress(t, st, telemetry, agentsim.StreamProgress{LastSeq: 3})
+	requireQueued(t, st, telemetry, 3)
+	rejected, err := st.RejectedRecords(ctx, telemetry, agentsim.RejectTooLarge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rejected != 2 {
+		t.Errorf("bộ đếm too_large = %d, mong đợi 2", rejected)
 	}
 }
 
