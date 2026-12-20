@@ -57,7 +57,7 @@ func TestPresenceTimeoutLateObservation(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		agentmanagement.RunStatusConsumer(workerCtx, sharedDB, consumer, now, nil, nil, slog.New(slog.DiscardHandler))
+		agentmanagement.RunStatusConsumer(workerCtx, sharedDB, consumer, now, nil, nil, nil, slog.New(slog.DiscardHandler))
 	}()
 	t.Cleanup(func() { cancel(); <-done; consumer.Close() })
 
