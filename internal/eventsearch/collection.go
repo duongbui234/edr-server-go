@@ -43,7 +43,7 @@ const (
 	// vector để lấy timestamp của mẫu thực, kể cả đúng biên 90 giây.
 	// Cùng một câu đọc cả gauge chặng Agent (edr_agent_status_*) của job
 	// agent-management, để mọi chặng cùng một giờ đánh giá.
-	currentCollection  = `{job=~"redpanda|event-normalize|event-sink|agent-management",__name__=~"up|redpanda_kafka_(max_offset|consumer_group_committed_offset)|vector_(component_sent_events_total|http_client_(errors|responses)_total)|edr_event_(normalize|sink)_dlq_records_total|edr_kafka_source_delivery_failures_total|edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds)"}[91s]`
+	currentCollection  = `{job=~"redpanda|event-normalize|event-sink|agent-management",__name__=~"up|redpanda_kafka_(max_offset|consumer_group_committed_offset)|vector_(component_sent_events_total|http_client_(errors|responses)_total)|edr_event_(normalize|sink)_dlq_records_total|edr_kafka_source_delivery_failures_total|edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)"}[91s]`
 	offsetHistory      = `redpanda_kafka_max_offset{job="redpanda"}[7d]`
 	destinationHistory = `{job="event-sink",__name__=~"vector_(http_client_(errors|responses)_total|component_sent_events_total|uptime_seconds)"}[7d]`
 )
@@ -239,7 +239,9 @@ func collectionState(now, sample time.Time, skew, wait time.Duration, failedFor 
 	}
 }
 
-// agentGauge là chỉ số của một trong bốn gauge chặng Agent trong một nhóm.
+// agentGauges ánh xạ tên bốn gauge số đo chặng Agent sang vị trí của chúng
+// trong groupValues của collectionAgent; nhóm phải có đủ bốn gauge trong
+// cùng lượt scrape mới được cộng vào tổng.
 var agentGauges = map[model.LabelValue]int{
 	"edr_agent_status_pending_records":            0,
 	"edr_agent_status_pending_payload_bytes":      1,
@@ -247,26 +249,39 @@ var agentGauges = map[model.LabelValue]int{
 	"edr_agent_status_received_timestamp_seconds": 3,
 }
 
-// collectionAgent dựng chặng Agent (LLD 9.1 mục 5.2) từ bốn gauge Agent
+// agentStaleGauge là gauge Agent Management xuất theo nhóm: số bản cài có
+// Status quá 90 giây, đã ra khỏi tổng của nhóm (quyết định người dùng
+// 20/12/2026). Nhóm chỉ còn bản cài như vậy thì chỉ có gauge này.
+const agentStaleGauge = "edr_agent_status_stale_installations"
+
+// collectionAgent dựng chặng Agent (LLD 9.1 mục 5.2) từ các gauge Agent
 // Management xuất theo nhóm, trong cùng lượt scrape thành công gần nhất của
-// job agent-management. Nhóm thiếu gauge nào trong lượt đó bị bỏ; các nhóm
-// trong phạm vi được cộng bản ghi và byte, lấy tuổi chờ lớn nhất và giờ nhận
-// Status cũ nhất. Tuổi số đo tính từ giờ nhận đó theo đồng hồ Event Search:
-// quá 90 giây là thiếu số liệu; giờ ở tương lai vượt dung sai skew cũng thiếu
-// số liệu (đếm rejected), trong dung sai thì kẹp về now. Trạng thái theo tuổi
-// chờ lâu nhất Agent đo: từ 60 giây "slow", từ 300 giây "degraded".
+// job agent-management. Nhóm thiếu gauge nào trong bốn gauge số đo bị bỏ
+// khỏi tổng; các nhóm trong phạm vi được cộng bản ghi, byte và số bản cài
+// bị bỏ, lấy tuổi chờ lớn nhất và giờ nhận Status cũ nhất.
+//
+// Agent Management đã bỏ Status quá 90 giây (cộng dung sai) lúc scrape, nên
+// ở đây tuổi số đo là tuổi lượt scrape, so với giờ đánh giá at của cùng
+// Prometheus như chặng bus và kho; không xét lại giờ nhận Status lần thứ hai
+// (hai tầng tính tuổi cùng một cách, chặng không nhảy sang thiếu số liệu
+// theo thời điểm đọc). Giờ nhận Status chỉ còn dùng để chặn mốc tương lai:
+// quá dung sai skew so với đồng hồ Event Search thì thiếu số liệu và đếm
+// rejected. Trạng thái theo tuổi chờ lâu nhất Agent đo: từ 60 giây "slow",
+// từ 300 giây "degraded".
 //
 // Tham số:
 //   - matrix:   kết quả currentCollection.
-//   - at:       giờ đánh giá của Prometheus.
+//   - at:       giờ đánh giá của Prometheus (đồng hồ Prometheus).
 //   - now:      đồng hồ của Event Search.
-//   - skew:     dung sai lệch đồng hồ giữa Event Search và Agent Management.
+//   - skew:     dung sai lệch đồng hồ giữa Event Search và Agent Management
+//     hay Prometheus.
 //   - rejected: đếm mẫu bị bỏ vì ở tương lai quá dung sai.
 //   - inScope:  true với nhóm người xem được đọc.
 //
 // Trả nil khi Agent Management không scrape được hoặc không nhóm nào trong
-// phạm vi có số đo; chặng no_data (không kèm số) khi số đo đã cũ hay ở
-// tương lai; còn lại là chặng đủ số.
+// phạm vi có gauge; chặng no_data kèm số bản cài bị bỏ (không kèm số đo)
+// khi không nhóm nào còn đủ số đo hoặc giờ nhận ở tương lai quá dung sai;
+// còn lại là chặng đủ số.
 func collectionAgent(matrix model.Matrix, at, now time.Time, skew time.Duration, rejected prometheus.Counter, inScope func(string) bool) *es.CollectionStage {
 	scraped := healthyAt(matrix, agentStageJob, at, now, skew, rejected)
 	if scraped.IsZero() {
@@ -277,15 +292,28 @@ func collectionAgent(matrix model.Matrix, at, now time.Time, skew time.Duration,
 		seen   [4]bool
 	}
 	groups := map[string]*groupValues{}
+	var (
+		stale     float64 // Số bản cài bị bỏ, cộng mọi nhóm trong phạm vi.
+		staleSeen bool    // Có nhóm nào trong phạm vi xuất gauge đếm không.
+	)
 	for _, series := range matrix {
-		index, known := agentGauges[series.Metric[model.MetricNameLabel]]
+		name := series.Metric[model.MetricNameLabel]
 		group := string(series.Metric["group_id"])
-		if !known || series.Metric["job"] != agentStageJob || group == "" || !inScope(group) {
+		if series.Metric["job"] != agentStageJob || group == "" || !inScope(group) {
 			continue
 		}
 		v, ok := sampleAt(series, scraped)
 		if !ok {
-			continue // Mẫu của lượt scrape cũ: nhóm đã không còn Status mới.
+			continue // Mẫu của lượt scrape cũ: nhóm đã không còn Status nào.
+		}
+		if name == agentStaleGauge {
+			stale += v
+			staleSeen = true
+			continue
+		}
+		index, known := agentGauges[name]
+		if !known {
+			continue
 		}
 		g := groups[group]
 		if g == nil {
@@ -307,26 +335,38 @@ func collectionAgent(matrix model.Matrix, at, now time.Time, skew time.Duration,
 		oldest = max(oldest, g.values[2])
 		received = min(received, g.values[3])
 	}
+	// staleCount là số bản cài bị bỏ để Console hiện; vắng khi Agent
+	// Management chưa xuất gauge này (bản cũ).
+	var staleCount *uint64
+	if staleSeen {
+		staleCount = new(uint64(stale))
+	}
+	noData := &es.CollectionStage{Status: contract.CollectionNoData, StaleInstallations: staleCount}
 	if math.IsInf(received, 1) {
+		if staleSeen {
+			return noData // Chỉ còn bản cài ngừng gửi Status: báo số bị bỏ.
+		}
 		return nil
 	}
-	sample := time.UnixMilli(int64(math.Round(received * 1000)))
-	if sample.After(now.Add(skew)) {
+	if time.UnixMilli(int64(math.Round(received * 1000))).After(now.Add(skew)) {
 		rejected.Inc()
+		return noData
 	}
 	wait := time.Duration(oldest * float64(time.Second))
-	state := collectionState(now, sample, skew, wait, nil)
+	// Cùng đồng hồ Prometheus (at và giờ scrape), nên không cần dung sai.
+	state := collectionState(at, scraped, 0, wait, nil)
 	if state == contract.CollectionNoData {
-		return &es.CollectionStage{Status: state}
+		return noData
 	}
 	return &es.CollectionStage{
 		Status:              state,
 		Pending:             new(uint64(pending)),
 		PendingPayloadBytes: new(uint64(bytes)),
 		OldestAgeMs:         new(wait.Milliseconds()),
-		// Kẹp mốc hiển thị về now khi giờ nhận ở tương lai trong dung sai;
-		// kẹp tại đây vì phiên giới hạn nhóm không qua bước kẹp chung.
-		SampledAt: timestamppb.New(minTime(sample, now)),
+		StaleInstallations:  staleCount,
+		// Kẹp mốc hiển thị về now khi giờ scrape ở tương lai trong dung
+		// sai; kẹp tại đây vì phiên giới hạn nhóm không qua bước kẹp chung.
+		SampledAt: timestamppb.New(minTime(scraped, now)),
 	}
 }
 

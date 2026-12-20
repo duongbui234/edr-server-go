@@ -97,6 +97,7 @@ message CollectionStage {
   repeated CollectionError errors = 8; // Số đếm theo mã, chỉ chặng DLQ.
   repeated CollectionDeliveryFailure delivery_failures = 9; // Vắng nếu bản Vector chưa xuất bộ đếm ticket 21.
   optional uint64 pending_payload_bytes = 10; // Byte payload chờ gửi, chỉ chặng Agent.
+  optional uint64 stale_installations = 11; // Bản cài có Status quá 90 giây, ra khỏi tổng; chỉ chặng Agent.
 }
 
 // Số bản ghi vào DLQ theo topic nguồn và mã lỗi (chặng DLQ).

@@ -237,9 +237,12 @@ func counterValue(t *testing.T, vec *prometheus.CounterVec, label string) float6
 // Management xuất cho Prometheus: Status mới nhất của mỗi bản cài hiện hành,
 // gộp theo nhóm hiện tại của Agent: tổng bản ghi và byte chờ gửi, tuổi bản
 // ghi chờ lâu nhất, giờ nhận Status cũ nhất trong nhóm. Tuổi số đo tính từ
-// giờ Agent Management nhận Status (received_at), không từ giờ scrape; Status
-// nhận quá 90 giây trước bị bỏ. Giờ nhận ở tương lai trong dung sai 5 giây
-// được kẹp về now, quá dung sai thì bị bỏ.
+// giờ Agent Management nhận Status (received_at), không từ giờ scrape.
+// Quyết định người dùng 20/12/2026: Status nhận quá 90 giây trước (cộng dung
+// sai lệch giờ 5 giây giữa database và tiến trình) ra khỏi tổng, và gauge
+// edr_agent_status_stale_installations đếm số bản cài bị bỏ của từng nhóm.
+// Giờ nhận ở tương lai trong dung sai 5 giây được kẹp về now, quá dung sai
+// thì bị bỏ.
 func TestAgentStageGauges(t *testing.T) {
 	ctx := t.Context()
 	broker := enrollmentAlertBroker(t)
@@ -304,7 +307,7 @@ func TestAgentStageGauges(t *testing.T) {
 	collector := agentmanagement.NewAgentStageCollector(sharedDB, func() time.Time { return now }, slog.New(slog.DiscardHandler))
 	registry := prometheus.NewPedanticRegistry()
 	require.NoError(t, registry.Register(collector))
-	type stage struct{ records, bytes, oldestAge, received float64 }
+	type stage struct{ records, bytes, oldestAge, received, stale float64 }
 	gather := func(at time.Time) map[string]stage {
 		t.Helper()
 		now = at
@@ -333,6 +336,8 @@ func TestAgentStageGauges(t *testing.T) {
 					s.oldestAge = value
 				case "edr_agent_status_received_timestamp_seconds":
 					s.received = value
+				case "edr_agent_status_stale_installations":
+					s.stale = value
 				}
 				out[group] = s
 			}
@@ -341,20 +346,34 @@ func TestAgentStageGauges(t *testing.T) {
 	}
 	seconds := func(at time.Time) float64 { return float64(at.UnixMilli()) / 1000 }
 
-	// Đúng 90 giây sau Status đầu: cả hai Status nhóm 1 còn tính.
+	// 92 giây sau Status đầu: đồng hồ database có thể chậm hơn tiến trình
+	// tới 5 giây, nên Status vẫn tính (cận dưới 90 + 5 giây).
 	require.Equal(t, map[string]stage{
 		group1ID: {records: 8, bytes: 1000, oldestAge: 7, received: seconds(base)},
 		group2ID: {records: 1, bytes: 50, oldestAge: 0.1, received: seconds(base.Add(5 * time.Second))},
-	}, gather(base.Add(90*time.Second)))
-	// Quá 90 giây một mili giây: Status đầu bị bỏ, nhóm 1 chỉ còn Status thứ hai.
+	}, gather(base.Add(92*time.Second)))
+	// Đúng 95 giây: vẫn tính.
 	require.Equal(t, map[string]stage{
-		group1ID: {records: 5, bytes: 700, oldestAge: 7, received: seconds(base.Add(10 * time.Second))},
+		group1ID: {records: 8, bytes: 1000, oldestAge: 7, received: seconds(base)},
 		group2ID: {records: 1, bytes: 50, oldestAge: 0.1, received: seconds(base.Add(5 * time.Second))},
-	}, gather(base.Add(90*time.Second+time.Millisecond)))
-	// Mọi Status đã quá 90 giây: không nhóm nào có số đo.
-	require.Empty(t, gather(base.Add(100*time.Second+time.Millisecond)))
-	// Giờ nhận tương lai trong dung sai 5 giây kẹp về now; quá dung sai bị bỏ.
+	}, gather(base.Add(95*time.Second)))
+	// Quá 95 giây một mili giây: Status đầu ra khỏi tổng và được đếm là một
+	// bản cài bị bỏ của nhóm 1; nhóm 1 chỉ còn Status thứ hai.
+	require.Equal(t, map[string]stage{
+		group1ID: {records: 5, bytes: 700, oldestAge: 7, received: seconds(base.Add(10 * time.Second)), stale: 1},
+		group2ID: {records: 1, bytes: 50, oldestAge: 0.1, received: seconds(base.Add(5 * time.Second))},
+	}, gather(base.Add(95*time.Second+time.Millisecond)))
+	// Mọi Status đã quá hạn: không nhóm nào có số đo, nhưng số bản cài bị
+	// bỏ vẫn được xuất để Console hiện. Bản cài chưa đo được hàng đợi chưa
+	// từng vào tổng nên không được đếm.
+	require.Equal(t, map[string]stage{
+		group1ID: {stale: 2},
+		group2ID: {stale: 1},
+	}, gather(base.Add(105*time.Second+time.Millisecond)))
+	// Giờ nhận tương lai trong dung sai 5 giây kẹp về now; quá dung sai bị bỏ
+	// (đếm ở edr_agent_status_future_receipts, không phải bản cài bị bỏ).
 	require.Equal(t, map[string]stage{
 		group1ID: {records: 3, bytes: 300, oldestAge: 2, received: seconds(base.Add(-5 * time.Second))},
+		group2ID: {},
 	}, gather(base.Add(-5*time.Second)))
 }

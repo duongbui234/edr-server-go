@@ -545,6 +545,7 @@ type CollectionStage struct {
 	Errors              []*CollectionError           `protobuf:"bytes,8,rep,name=errors,proto3" json:"errors,omitempty"`                                                                // Số đếm theo mã, chỉ chặng DLQ.
 	DeliveryFailures    []*CollectionDeliveryFailure `protobuf:"bytes,9,rep,name=delivery_failures,json=deliveryFailures,proto3" json:"delivery_failures,omitempty"`                    // Vắng nếu bản Vector chưa xuất bộ đếm ticket 21.
 	PendingPayloadBytes *uint64                      `protobuf:"varint,10,opt,name=pending_payload_bytes,json=pendingPayloadBytes,proto3,oneof" json:"pending_payload_bytes,omitempty"` // Byte payload chờ gửi, chỉ chặng Agent.
+	StaleInstallations  *uint64                      `protobuf:"varint,11,opt,name=stale_installations,json=staleInstallations,proto3,oneof" json:"stale_installations,omitempty"`      // Bản cài có Status quá 90 giây, ra khỏi tổng; chỉ chặng Agent.
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -645,6 +646,13 @@ func (x *CollectionStage) GetDeliveryFailures() []*CollectionDeliveryFailure {
 func (x *CollectionStage) GetPendingPayloadBytes() uint64 {
 	if x != nil && x.PendingPayloadBytes != nil {
 		return *x.PendingPayloadBytes
+	}
+	return 0
+}
+
+func (x *CollectionStage) GetStaleInstallations() uint64 {
+	if x != nil && x.StaleInstallations != nil {
+		return *x.StaleInstallations
 	}
 	return 0
 }
@@ -809,7 +817,7 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\tnormalize\x18\x01 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\tnormalize\x12F\n" +
 	"\astorage\x18\x02 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\astorage\x12>\n" +
 	"\x03dlq\x18\x03 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\x03dlq\x12B\n" +
-	"\x05agent\x18\x04 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\x05agent\"\xb8\x05\n" +
+	"\x05agent\x18\x04 \x01(\v2,.edr.internal.eventsearch.v1.CollectionStageR\x05agent\"\x86\x06\n" +
 	"\x0fCollectionStage\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1d\n" +
 	"\apending\x18\x02 \x01(\x04H\x00R\apending\x88\x01\x01\x12'\n" +
@@ -822,14 +830,16 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\x06errors\x18\b \x03(\v2,.edr.internal.eventsearch.v1.CollectionErrorR\x06errors\x12c\n" +
 	"\x11delivery_failures\x18\t \x03(\v26.edr.internal.eventsearch.v1.CollectionDeliveryFailureR\x10deliveryFailures\x127\n" +
 	"\x15pending_payload_bytes\x18\n" +
-	" \x01(\x04H\x05R\x13pendingPayloadBytes\x88\x01\x01B\n" +
+	" \x01(\x04H\x05R\x13pendingPayloadBytes\x88\x01\x01\x124\n" +
+	"\x13stale_installations\x18\v \x01(\x04H\x06R\x12staleInstallations\x88\x01\x01B\n" +
 	"\n" +
 	"\b_pendingB\x10\n" +
 	"\x0e_oldest_age_msB\x17\n" +
 	"\x15_destination_error_msB\x16\n" +
 	"\x14_received_per_secondB\x18\n" +
 	"\x16_normalized_per_secondB\x18\n" +
-	"\x16_pending_payload_bytes\"i\n" +
+	"\x16_pending_payload_bytesB\x16\n" +
+	"\x14_stale_installations\"i\n" +
 	"\x0fCollectionError\x12!\n" +
 	"\fsource_topic\x18\x01 \x01(\tR\vsourceTopic\x12\x1d\n" +
 	"\n" +

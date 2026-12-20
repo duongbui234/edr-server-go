@@ -78,3 +78,30 @@ test("Chặng Agent hiện bản ghi, byte và tuổi chờ theo Status cho phi�
   await expect(agent.getByText("61 giây")).toBeVisible();
   await expect(page.getByText("Chuẩn hoá", { exact: true })).toHaveCount(0);
 });
+
+// Người dùng chốt 20/12/2026 (LLD 9.1 mục 5.2): bản cài có Status quá 90 giây ra khỏi tổng của chặng Agent,
+// Console hiện số bản cài bị bỏ. Khi mọi bản cài đều đã ngừng gửi, chặng là no_data nhưng số này vẫn phải hiện.
+test("Chặng Agent hiện số bản cài ngừng gửi Status kể cả khi chưa có số liệu", async ({ page }) => {
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
+    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a",
+    role: "read_only",
+    password_change_required: false,
+    csrf_token: "a".repeat(43),
+    idle_expires_at: "2027-01-01T00:00:00Z",
+    absolute_expires_at: "2027-01-01T12:00:00Z",
+  } }));
+  await page.route("**/api/v1/collection/status", (route) => route.fulfill({ json: {
+    agent: { status: "no_data", stale_installations: "3" },
+    receive_gaps: [
+      { kind: 1, gaps: "1", known_records: "7", unknown_gaps: "0" },
+      { kind: 3, gaps: "2", known_records: "0", unknown_gaps: "2" },
+    ],
+  } }));
+  await page.goto("/collection");
+  const agent = page.getByRole("region", { name: "Agent" });
+  await expect(agent.getByText("Chưa có số liệu")).toBeVisible();
+  await expect(agent.getByText("Bản cài ngừng gửi Status quá 90 giây (không tính vào tổng): 3")).toBeVisible();
+  // Cùng cụm từ của spec câu chuyện 18 như chi tiết Máy.
+  await expect(agent.getByText(/^Dữ liệu đã bị bỏ · 1 khoảng · 7 bản ghi đã xác định/)).toBeVisible();
+  await expect(agent.getByText(/^Cần đối soát vì dữ liệu có thể còn trong kho · 2 khoảng/)).toBeVisible();
+});
