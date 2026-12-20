@@ -55,6 +55,9 @@ services:
   identity-access:
     environment:
       EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN: '${EDR_CONSOLE_BASE_URL%:443}'
+      # Ca "Fixture giới hạn nhóm" của phase2.spec.ts ghi iam_user_group_scope;
+      # sản phẩm để tắt (06.23 việc mở 10).
+      EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE: 'true'
   agent-sim-proxy:
     extends:
       file: '$EDR_PHASE1_COMPOSE_FILE'

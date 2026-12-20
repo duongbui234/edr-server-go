@@ -351,6 +351,9 @@ services:
   identity-access:
     environment:
       EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN: '$base'
+      # Ca phạm vi nhóm của bài ghi iam_user_group_scope; sản phẩm để tắt
+      # (06.23 việc mở 10).
+      EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE: 'true'
 YAML
 
 set -a

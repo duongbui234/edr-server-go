@@ -33,25 +33,44 @@ type AuthServer struct {
 	now       func() time.Time // Giờ server; test thay bằng đồng hồ điều khiển được.
 	dummyHash string           // Hash giả cho tài khoản không tồn tại, để thời gian kiểm gần như nhau.
 	hashSlots chan struct{}    // Semaphore cho Argon2id.
+	// groupScopeFixture bật đọc bảng fixture iam_user_group_scope trong Check.
+	// Chỉ lab nghiệm thu bật (EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE); tắt thì
+	// mọi tài khoản có toàn bộ nhóm như M1, dù bảng có dòng.
+	groupScopeFixture bool
+}
+
+// Option chỉnh cấu hình của AuthServer khi dựng, ngoài store, origin và đồng hồ.
+type Option func(*AuthServer)
+
+// WithGroupScopeFixture cho Check đọc phạm vi nhóm từ bảng fixture
+// iam_user_group_scope (06.23 việc mở 10). Chỉ dùng cho lab nghiệm thu: quyết
+// định điều phối 20/12/2026 giữ fixture tắt mặc định trong sản phẩm.
+func WithGroupScopeFixture() Option {
+	return func(s *AuthServer) { s.groupScopeFixture = true }
 }
 
 // NewAuthServer tạo server với store runtime và origin Web Console từ cấu hình.
-func NewAuthServer(store *Store, origin string) *AuthServer {
-	return NewAuthServerWithClock(store, origin, time.Now)
+// opts là tuỳ chọn từ cấu hình triển khai (ví dụ WithGroupScopeFixture).
+func NewAuthServer(store *Store, origin string, opts ...Option) *AuthServer {
+	return NewAuthServerWithClock(store, origin, time.Now, opts...)
 }
 
 // NewAuthServerWithClock như NewAuthServer nhưng nhận đồng hồ now, để kiểm
-// hạn phiên 30 phút và 12 giờ mà không phải chờ thật.
-func NewAuthServerWithClock(store *Store, origin string, now func() time.Time) *AuthServer {
+// hạn phiên 30 phút và 12 giờ mà không phải chờ thật. opts như NewAuthServer.
+func NewAuthServerWithClock(store *Store, origin string, now func() time.Time, opts ...Option) *AuthServer {
 	// Hash của một mật khẩu ngẫu nhiên không ai biết; chỉ dùng để tốn cùng chi phí băm.
 	dummy, err := HashPassword([]byte(rand.Text()))
 	if err != nil {
 		panic("không tạo được hash giả: " + err.Error()) // rand.Text luôn đủ 26 ký tự.
 	}
-	return &AuthServer{
+	s := &AuthServer{
 		store: store, origin: origin, now: now, dummyHash: dummy,
 		hashSlots: make(chan struct{}, maxParallelHashes),
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // clock trả giờ server ở UTC, cắt tới micro giây như PostgreSQL lưu.
@@ -442,10 +461,14 @@ func (s *AuthServer) Check(ctx context.Context, in *iam.CheckRequest) (*iam.Chec
 		}
 	}
 	// Phạm vi nhóm đọc trong cùng giao dịch, sau khi phiên đã hợp lệ, để mỗi
-	// lần kiểm thấy fixture mới nhất mà không cần đăng nhập lại.
-	groups, err := groupScope(ctx, tx, c.userID)
-	if err != nil {
-		return nil, s.systemError(ctx, req, err)
+	// lần kiểm thấy fixture mới nhất mà không cần đăng nhập lại. Fixture tắt
+	// (mặc định sản phẩm) thì không đọc bảng: mọi tài khoản có toàn bộ nhóm.
+	var groups []string
+	if s.groupScopeFixture {
+		groups, err = groupScope(ctx, tx, c.userID)
+		if err != nil {
+			return nil, s.systemError(ctx, req, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, s.systemError(ctx, req, err)
