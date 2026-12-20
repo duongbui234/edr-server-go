@@ -12,10 +12,22 @@
 # sai trước khi image ra đời. Compose chạy service event-normalize bằng
 # "event-normalize".
 #
-# Biến môi trường:
-#   EDR_EVENT_NORMALIZE_KAFKA_BROKERS  danh sách broker Kafka (host:port, cách
-#                                      nhau bằng dấu phẩy). Thiếu thì Vector
-#                                      từ chối khởi động.
+# Biến môi trường (biến bắt buộc thiếu hoặc rỗng thì Vector từ chối khởi
+# động; preflight edr-vector-preflight đọc cùng các biến này):
+#   EDR_EVENT_NORMALIZE_KAFKA_BROKERS  bắt buộc. Danh sách broker Kafka
+#                                      (host:port, cách nhau bằng dấu phẩy).
+#   EDR_KAFKA_USER, EDR_KAFKA_PASSWORD bắt buộc. Danh tính SCRAM của Event
+#                                      normalize trên Redpanda (06.4 mục 1).
+#   EDR_KAFKA_CA_FILE                  bắt buộc. Đường dẫn CA lab trong
+#                                      container, dùng để xác minh chứng chỉ
+#                                      của broker.
+#   EDR_VECTOR_KAFKA_SECURE            tuỳ chọn, mặc định true. Chỉ fixture
+#                                      test đặt false để tắt TLS và SCRAM với
+#                                      broker tạm; khi đó CA, user và mật
+#                                      khẩu vẫn phải có mặt nhưng không dùng.
+#   EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES tuỳ chọn, mặc định 2097152 (2 MiB,
+#                                      normcontract.DLQMaxMessageBytes). Trần
+#                                      producer; preflight kiểm cùng giá trị.
 
 # API của Vector: healthcheck của Compose gọi GET /health. Chỉ lắng nghe
 # 127.0.0.1 trong container, nên không service nào khác gọi được API quản trị.
@@ -32,21 +44,39 @@ sources:
   # Xuất số đo nội bộ cùng exporter DLQ, không đưa chúng vào luồng sự kiện.
   pipeline_metrics:
     type: internal_metrics
+    # Lấy số đo nội bộ mỗi giây, để Prometheus (scrape 15 giây) luôn đọc
+    # được giá trị mới; để mặc định thì số đo có thể trễ một chu kỳ.
     scrape_interval_secs: 1
     tags:
+      # Chuỗi rỗng: không thêm nhãn host (tên container) vào số đo. Có nhãn
+      # này thì mỗi lần dựng lại container sinh chuỗi mới; Prometheus đã
+      # nhận diện pipeline qua đích scrape.
       host_key: ""
   # Envelope Gateway ghi trước khi trả Ack (06.1 "Trình tự ghi lô" bước 3).
   raw_batches:
     type: kafka
     bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
-    # Chỉ fixture testcontainers tắt TLS và SCRAM cho broker tạm của nó.
+    # TLS tới broker (06.4 mục 1, ticket 12). Anchor dùng lại cho mọi nguồn
+    # và đích Kafka trong tệp.
     tls: &kafka_tls
+      # Tắt thì kết nối broker không mã hoá và không xác minh broker. Chỉ
+      # fixture testcontainers đặt false cho broker tạm của nó.
       enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
-      ca_file: "${EDR_KAFKA_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+      # CA lab dùng để xác minh chứng chỉ broker. Bắt buộc, không có mặc
+      # định: lùi về kho CA hệ thống thì Vector tin mọi CA công khai thay vì
+      # chỉ CA lab.
+      ca_file: "${EDR_KAFKA_CA_FILE:?đặt đường dẫn CA lab của Kafka}"
+    # Xác thực SCRAM với danh tính riêng của Event normalize; ACL trên broker
+    # chỉ cho danh tính này đọc nguồn và ghi đích của nó.
     sasl: &kafka_sasl
+      # Cùng công tắc với TLS: chỉ fixture tắt.
       enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      # Redpanda của lab chỉ bật SCRAM-SHA-256 (redpanda.yaml); cơ chế khác
+      # bị từ chối khi bắt tay.
       mechanism: SCRAM-SHA-256
+      # Tên danh tính trên broker, ví dụ event-normalize trong Compose.
       username: "${EDR_KAFKA_USER:?đặt danh tính Kafka}"
+      # Mật khẩu SCRAM của danh tính trên, từ biến môi trường của Compose.
       password: "${EDR_KAFKA_PASSWORD:?đặt mật khẩu Kafka}"
     topics: [agent.events.raw]
     # Consumer group ổn định riêng của Event normalize (normcontract.ConsumerGroup):
@@ -126,6 +156,7 @@ sources:
   # container; Prometheus nhận diện pipeline qua đích scrape.
   delivery_metrics:
     type: internal_metrics
+    # Như pipeline_metrics: số đo mới mỗi giây.
     scrape_interval_secs: 1
     namespace: edr
     tags:
@@ -240,6 +271,21 @@ sinks:
       acks: all
       # Producer không tạo bản sao hay đảo thứ tự khi tự gửi lại sau lỗi mạng.
       enable.idempotence: "true"
+      # 0 = không hết hạn. NGOẠI LỆ ĐÃ CHỐT với quy tắc "thử lại có giới
+      # hạn" của CODING_STANDARDS (người dùng, 20/12/2026; LLD 9.1 mục 3.1
+      # và việc mở 8), cùng cách sink ClickHouse của Event sink (việc mở 5).
+      # Khi events.norm tạm thời không ghi được (broker khởi động lại, leader
+      # chưa sẵn sàng), librdkafka giữ sự kiện và gửi lại tới khi broker
+      # nhận, nên offset agent.events.raw đứng ở bản ghi chưa ghi xong. Để
+      # mặc định 300000 ms thì sau 5 phút sự kiện hết hạn, Vector đánh dấu
+      # lỗi giao và Kafka source commit vượt qua chúng khi bản ghi sau ghi
+      # được (#24543): mất sự kiện mà không ai lùi offset. Lỗi thuộc cả đích,
+      # không thuộc bản ghi nào (bản ghi hỏng đã tách sang DLQ trước sink),
+      # nên đây không phải vòng thử lại vô hạn trên một bản ghi hỏng.
+      # Pipeline đứng thì tuổi chờ trên bus của chặng Chuẩn hoá tăng:
+      # Tình trạng thu thập báo Chậm từ 60 giây, Suy giảm từ 300 giây (LLD
+      # 9.1 mục 5.2). Test: TestEventNormalizeHoldsOffsetWhileEventsNormUnwritable.
+      message.timeout.ms: "0"
       # Cùng trần producer mà preflight kiểm với nguồn và các đích Kafka.
       message.max.bytes: "${EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES:-2097152}"
 
@@ -265,14 +311,19 @@ sinks:
     tls: *kafka_tls
     sasl: *kafka_sasl
     librdkafka_options: &dlq_producer
+      # Như normalized_events: broker chỉ xác nhận khi mọi bản sao đồng bộ
+      # đã ghi.
       acks: all
+      # Như normalized_events: gửi lại không tạo bản sao hay đảo thứ tự.
       enable.idempotence: "true"
-      # 0 = không hết hạn: khi DLQ tạm thời không ghi được (broker hay leader
-      # chưa sẵn sàng), librdkafka giữ bản ghi và gửi lại thay vì báo lỗi sau
-      # 5 phút mặc định, nên offset nguồn đứng lại ở bản ghi chưa vào DLQ
-      # (spec 2.2 "DLQ ghi lỗi thì giữ offset"). Đây là lỗi của cả đích, không
-      # phải của bản ghi: bản ghi không được xử lý lại, nên không thành vòng
-      # thử lại vô hạn trên một bản ghi hỏng. Đề xuất của người viết, chưa chốt.
+      # 0 = không hết hạn. NGOẠI LỆ ĐÃ CHỐT như normalized_events (người
+      # dùng, 20/12/2026; LLD 9.1 việc mở 8): DLQ tạm thời không ghi được
+      # (broker hay leader chưa sẵn sàng) thì librdkafka giữ bản ghi và gửi
+      # lại thay vì báo lỗi sau 5 phút mặc định, nên offset nguồn đứng lại ở
+      # bản ghi chưa vào DLQ (spec 2.2 "DLQ ghi lỗi thì giữ offset"). Lỗi của
+      # cả đích, không phải của bản ghi: bản ghi không được xử lý lại, nên
+      # không thành vòng thử lại vô hạn trên một bản ghi hỏng. Cảnh báo khi
+      # pipeline đứng: tuổi chờ của chặng Chuẩn hoá như trên.
       message.timeout.ms: "0"
       # Mặc định 2 MiB như events.raw.dlq. Preflight kiểm trần này và trần
       # DLQ còn chỗ cho header ngoài kích thước nguồn.

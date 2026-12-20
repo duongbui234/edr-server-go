@@ -1,5 +1,20 @@
-# Chuẩn hoá lịch sử bảo vệ (06.4 mục 3). Envelope và số thứ tự đã qua
-# event-normalize.vrl; các luồng khác và lỗi cấp envelope đi qua nguyên dạng.
+# Chuẩn hoá lịch sử bảo vệ (06.4 mục 3) trên agent.scan, chạy sau
+# event-normalize.vrl (transform scan_history, event-normalize.yaml).
+#
+# Đầu vào: mỗi sự kiện event-normalize.vrl xuất ra. Envelope, số thứ tự và ID
+# đã được kiểm ở bước trước. Phần tử SCAN có dạng
+#   .scan_item     phần tử ScanItem đã giải mã (scan_report, quarantine_event
+#                  hoặc tamper_event, kèm event_time_unix_ms);
+#   .scan_failure  bối cảnh dựng bản ghi lỗi: toạ độ nguồn, byte envelope,
+#                  item_index, record_seq, event_id, Agent, nhóm, tên Máy,
+#                  giờ nhận.
+# Sự kiện khác (TELEMETRY, ALERT, lỗi cấp envelope) đi qua nguyên dạng.
+#
+# Đầu ra: đúng một trong hai dạng như event-normalize.vrl:
+#   - sự kiện OCSF hợp lệ (có class_uid), đi events.norm;
+#   - {"edr_failure": {...}} với mã MISSING_EVENT_TIME, INVALID_SCAN_EVENT
+#     hoặc UNSUPPORTED_EVENT (normcontract.ScanErrorCodes), đi agent.scan.dlq.
+# Không dừng giữa chừng và không ghi nội dung bản ghi ra log.
 if exists(.scan_item) {
   item = object(.scan_item) ?? {}
   context = object(.scan_failure) ?? {}

@@ -5,7 +5,14 @@
 # Thoát khác 0 khi broker từ chối cấu hình, cấp danh tính, topic hoặc ACL.
 set -eu
 
+# write_caching_default=false: ghi bền trước khi xác nhận (06.1 "Trình tự
+#   ghi lô" bước 3).
+# auto_create_topics_enabled=false: chỉ tạo topic có chủ đích.
+# kafka_enable_authorization=true: bật kiểm ACL trên cổng Kafka. Tắt thì mọi
+#   danh tính đã xác thực SCRAM đọc ghi được mọi topic, ACL bên dưới vô dụng.
 rpk cluster config set write_caching_default=false auto_create_topics_enabled=false kafka_enable_authorization=true
+# Chỉ danh tính cấp quyền là superuser (bỏ qua ACL), để job này tạo topic và
+# ACL; danh tính runtime chỉ có đúng quyền ACL cấp dưới đây.
 rpk cluster config set superusers '["edr_provision"]'
 # Prometheus cần số đo offset của từng partition và consumer group.
 rpk cluster config set enable_consumer_group_metrics '["group","partition"]'

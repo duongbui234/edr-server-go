@@ -25,14 +25,31 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
-// producerLimit là mặc định của message.max.bytes trong hai cấu hình Vector.
-// Một giá trị ghi đè được cùng lệnh start truyền cho cả hai bên kiểm/ghi.
-const producerLimit = 2 << 20
+const (
+	// producerLimit là mặc định của message.max.bytes trong hai cấu hình
+	// Vector ("${EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES:-2097152}"), bằng trần
+	// của topic DLQ trong hợp đồng. Biến môi trường ghi đè thì start.sh
+	// truyền cùng giá trị cho preflight và cho Vector.
+	producerLimit = normcontract.DLQMaxMessageBytes
 
-// main chạy kiểm tra trong một hạn chung. Thoát 1 nếu cấu hình thiếu hoặc
-// không thể chứng minh đủ điều kiện với Kafka và ClickHouse.
+	// checkTimeout là hạn chung của mọi phép kiểm. Đủ cho vài vòng hỏi
+	// Kafka và ClickHouse trong mạng nội bộ, và ngắn hơn nhiều so với
+	// healthcheck của Compose (20 lần × 5 giây): preflight treo thì service
+	// thoát với lỗi rõ ràng trước khi Compose coi nó là không khoẻ.
+	checkTimeout = 20 * time.Second
+
+	// responseLimit là số byte tối đa đọc từ response ClickHouse. Mọi kết
+	// quả mong đợi đều nhỏ (một số hay danh sách cột); giới hạn để một
+	// response lạ không làm preflight đọc mãi hay giữ nhiều bộ nhớ.
+	responseLimit = 4096
+)
+
+// main chạy kiểm tra trong một hạn chung (checkTimeout) với tên pipeline
+// start.sh truyền vào. In "đạt" và thoát 0 khi đủ điều kiện; in lỗi và thoát
+// 1 nếu cấu hình thiếu hoặc không chứng minh được đủ điều kiện với Kafka và
+// ClickHouse, để start.sh không chạy Vector.
 func main() {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	err := check(ctx, os.Args[1:])
 	cancel()
 	if err != nil {
@@ -42,8 +59,16 @@ func main() {
 	fmt.Println("edr-vector-preflight: đạt")
 }
 
-// check lấy args từ lệnh start, broker và trần producer từ môi trường.
-// ctx giới hạn cả lần kiểm. Trả lỗi trước khi Vector đọc topic nguồn.
+// check chạy các phép kiểm của một pipeline.
+//
+// Tham số:
+//   - ctx:  hạn của cả lần kiểm (checkTimeout).
+//   - args: đối số dòng lệnh; đúng một phần tử là tên pipeline
+//     (event-normalize hoặc event-sink) do start.sh truyền.
+//
+// Broker và trần producer đọc từ môi trường như Vector. Trả nil khi đạt;
+// lỗi khi sai đối số, EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES không phải số
+// nguyên dương, hoặc một phép kiểm Kafka hay ClickHouse không đạt.
 func check(ctx context.Context, args []string) error {
 	if len(args) != 1 {
 		return errors.New("dùng edr-vector-preflight event-normalize|event-sink")
@@ -76,10 +101,20 @@ func check(ctx context.Context, args []string) error {
 	}
 }
 
-// checkKafka đọc Metadata và DescribeConfigs dưới danh tính runtime từ
-// brokersEnv. source, dlq, output là topic theo hợp đồng (output rỗng nếu
-// đích chính là ClickHouse). limit là trần producer. Trả lỗi nếu thiếu
-// topic, quyền hoặc không biết chắc trần kích thước của từng topic.
+// checkKafka đọc Metadata và DescribeConfigs dưới danh tính runtime của
+// Vector để chứng minh topic có mặt, danh tính có đúng quyền và trần kích
+// thước của DLQ cùng đích đủ chứa bản ghi lớn nhất của nguồn.
+//
+// Tham số:
+//   - ctx:        hạn của các lần hỏi broker.
+//   - brokersEnv: tên biến môi trường chứa danh sách broker của pipeline.
+//   - limit:      trần message.max.bytes của producer Vector.
+//   - source:     topic Vector đọc (cần quyền READ).
+//   - dlq:        topic DLQ Vector ghi (cần quyền WRITE).
+//   - output:     topic đích chính (cần WRITE); rỗng khi đích là ClickHouse.
+//
+// Trả lỗi nếu thiếu broker, thiếu topic hay quyền, không biết chắc trần
+// kích thước của từng topic, hoặc DLQ, đích hay producer không đủ chỗ.
 func checkKafka(ctx context.Context, brokersEnv string, limit int, source, dlq, output string) error {
 	brokers := strings.Split(os.Getenv(brokersEnv), ",")
 	for i := range brokers {
@@ -104,6 +139,9 @@ func checkKafka(ctx context.Context, brokersEnv string, limit int, source, dlq, 
 	defer client.Close()
 
 	meta := kmsg.NewPtrMetadataRequest()
+	// Thiếu cờ này thì broker không trả bitmask quyền của danh tính trên
+	// từng topic (AuthorizedOperations để -2147483648), và preflight không
+	// chứng minh được quyền đọc hay ghi.
 	meta.IncludeTopicAuthorizedOperations = true
 	configs := kmsg.NewPtrDescribeConfigsRequest()
 	want := map[string]kmsg.ACLOperation{source: kmsg.ACLOperationRead, dlq: kmsg.ACLOperationWrite}
@@ -113,7 +151,13 @@ func checkKafka(ctx context.Context, brokersEnv string, limit int, source, dlq, 
 	for topic := range want {
 		meta.Topics = append(meta.Topics, kmsg.MetadataRequestTopic{Topic: kmsg.StringPtr(topic)})
 		configs.Resources = append(configs.Resources, kmsg.DescribeConfigsRequestResource{
-			ResourceType: kmsg.ConfigResourceTypeTopic, ResourceName: topic, ConfigNames: []string{"max.message.bytes"},
+			// Hỏi cấu hình của topic (không phải broker hay cụm).
+			ResourceType: kmsg.ConfigResourceTypeTopic,
+			// Tên topic cần đọc cấu hình.
+			ResourceName: topic,
+			// Chỉ cần trần kích thước bản ghi; không hỏi khoá khác để
+			// response nhỏ và không phụ thuộc quyền đọc cấu hình khác.
+			ConfigNames: []string{"max.message.bytes"},
 		})
 	}
 
@@ -131,6 +175,8 @@ func checkKafka(ctx context.Context, brokersEnv string, limit int, source, dlq, 
 			return fmt.Errorf("topic %s: %w", name, err)
 		}
 		operation, needed := want[name]
+		// AuthorizedOperations là bitmask: bit thứ n bật khi danh tính có
+		// quyền ACL mang mã n (READ = 3, WRITE = 4 theo giao thức Kafka).
 		if needed && (len(topic.Partitions) == 0 || topic.AuthorizedOperations&(1<<operation) == 0) {
 			return fmt.Errorf("không xác nhận được partition hoặc quyền %s trên %s", operation, name)
 		}
@@ -153,6 +199,8 @@ func checkKafka(ctx context.Context, brokersEnv string, limit int, source, dlq, 
 		}
 		for _, entry := range resource.Configs {
 			if entry.Name == "max.message.bytes" && entry.Value != nil {
+				// Bỏ lỗi parse: giá trị không phải số để lại 0, và vòng
+				// kiểm ngay sau báo "không xác định được" cho topic đó.
 				maxBytes[resource.ResourceName], _ = strconv.Atoi(*entry.Value)
 			}
 		}
@@ -179,14 +227,21 @@ func checkKafka(ctx context.Context, brokersEnv string, limit int, source, dlq, 
 
 // checkClickHouse kiểm quyền INSERT, lược đồ bảng đầu vào và kết nối view
 // kho bằng tài khoản của Vector từ môi trường. Không chèn dòng thăm dò.
-// ctx giới hạn truy vấn. Khi có lỗi chỉ trả tên phép kiểm và mã HTTP.
+//
+// Tham số:
+//   - ctx: hạn của các truy vấn.
+//
+// Trả nil khi đạt; lỗi khi endpoint hay mật khẩu sai dạng, CA không đọc
+// được, hoặc một phép kiểm không đạt. Lỗi chỉ nêu tên phép kiểm và mã HTTP,
+// không kèm nội dung response hay mật khẩu.
 func checkClickHouse(ctx context.Context) error {
-	// Fixture ClickHouse tạm có thể dùng HTTP khi tắt bảo mật của pipeline.
+	// Cùng cờ tắt TLS và SCRAM của Kafka: chỉ fixture test (ClickHouse tạm
+	// không có TLS) đặt false. Tên biến nói Kafka vì lab chỉ có một công tắc
+	// bảo mật cho cả pipeline Vector.
 	secure := os.Getenv("EDR_VECTOR_KAFKA_SECURE") != "false"
-	endpoint, err := url.Parse(os.Getenv("EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT"))
-	if err != nil || (endpoint.Scheme != "https" && (secure || endpoint.Scheme != "http")) || endpoint.Host == "" ||
-		endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
-		return errors.New("EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT phải là URL HTTPS của ClickHouse khi bật bảo mật")
+	endpoint, err := clickHouseEndpoint(os.Getenv("EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT"), secure)
+	if err != nil {
+		return err
 	}
 	password := os.Getenv("EDR_EVENT_SINK_CLICKHOUSE_PASSWORD")
 	if password == "" {
@@ -226,8 +281,52 @@ func checkClickHouse(ctx context.Context) error {
 	return nil
 }
 
-// checkQuery gửi query kiểm cấu hình qua HTTP với tài khoản INSERT. expected
-// là kết quả nhỏ, cố định của label. Không trả nội dung response hay mật khẩu.
+// clickHouseEndpoint kiểm EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT, mỗi điều kiện
+// một thông báo riêng để người vận hành biết phần nào của URL cần sửa.
+//
+// Tham số:
+//   - raw:    giá trị biến môi trường.
+//   - secure: false chỉ khi fixture test tắt bảo mật; khi đó nhận cả http.
+//
+// Trả URL đã phân tích; lỗi khi không phân tích được, sai lược đồ, thiếu
+// host, chứa tên người dùng hay mật khẩu (mật khẩu đi riêng qua
+// EDR_EVENT_SINK_CLICKHOUSE_PASSWORD, không để lộ trong URL), hoặc có query
+// hay fragment (Vector tự thêm tham số truy vấn của nó).
+func clickHouseEndpoint(raw string, secure bool) (*url.URL, error) {
+	const name = "EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT"
+	endpoint, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return nil, errors.New(name + " không phải URL hợp lệ")
+	case secure && endpoint.Scheme != "https":
+		return nil, errors.New(name + " phải dùng https khi bật bảo mật")
+	case endpoint.Scheme != "https" && endpoint.Scheme != "http":
+		return nil, errors.New(name + " phải dùng http hoặc https")
+	case endpoint.Host == "":
+		return nil, errors.New(name + " thiếu host của ClickHouse")
+	case endpoint.User != nil:
+		return nil, errors.New(name + " không được chứa tên người dùng hay mật khẩu")
+	case endpoint.RawQuery != "" || endpoint.Fragment != "":
+		return nil, errors.New(name + " không được có query hay fragment")
+	}
+	return endpoint, nil
+}
+
+// checkQuery gửi một truy vấn kiểm cấu hình qua HTTP với tài khoản INSERT
+// của Event sink.
+//
+// Tham số:
+//   - ctx:      hạn của truy vấn.
+//   - client:   client HTTP đã gắn CA của kho (hoặc HTTP thường ở fixture),
+//     không theo redirect.
+//   - endpoint: URL ClickHouse đã kiểm bằng clickHouseEndpoint.
+//   - password: mật khẩu của eventstorecontract.EventSinkUser.
+//   - label:    tên phép kiểm, in trong lỗi.
+//   - query:    câu SQL gửi trong thân request.
+//   - expected: kết quả nhỏ, cố định mong đợi sau khi bỏ khoảng trắng hai đầu.
+//
+// Trả nil khi kết quả khớp; lỗi chỉ nêu label và mã HTTP, không trả nội
+// dung response hay mật khẩu.
 func checkQuery(ctx context.Context, client *http.Client, endpoint, password, label, query, expected string) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(query)) // #nosec G704 -- URL do người vận hành đặt, không nhận từ sự kiện hay request bên ngoài.
 	if err != nil {
@@ -242,7 +341,7 @@ func checkQuery(ctx context.Context, client *http.Client, endpoint, password, la
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: ClickHouse trả HTTP %d", label, response.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 4096))
+	body, err := io.ReadAll(io.LimitReader(response.Body, responseLimit))
 	if err != nil || strings.TrimSpace(string(body)) != expected {
 		return fmt.Errorf("%s không khớp cấu hình cần thiết", label)
 	}

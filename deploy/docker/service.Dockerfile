@@ -169,6 +169,11 @@ RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto --path proto/edr/lab/sc
 # Archive ghim commit và SHA-256; Cargo.lock ghim các crate của Vector.
 FROM rust:1.92.0-bookworm@sha256:e90e846de4124376164ddfbaab4b0774c7bdeef5e738866295e5a90a34a307a2 AS vector-build
 WORKDIR /src
+# Công cụ build của rdkafka (cmake), bindgen (libclang) và prost (protoc).
+# Chưa ghim phiên bản gói apt: chỉ ảnh hưởng tầng build, image cuối không chứa
+# chúng, và Debian xoá bản cũ khỏi mirror khi ra bản vá nên ghim cứng làm
+# build hỏng theo thời gian. Đề xuất của người viết, chưa chốt; muốn tái lập
+# đúng từng byte thì đọc gói từ snapshot.debian.org theo ngày cố định.
 RUN apt-get update && apt-get install -y --no-install-recommends cmake libclang-dev protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 ADD --checksum=sha256:809b960080701b5b95f74213ff46b1dc136910b14841f6f59d8562ab425a619f \
@@ -176,6 +181,9 @@ ADD --checksum=sha256:809b960080701b5b95f74213ff46b1dc136910b14841f6f59d8562ab42
 RUN tar xzf /tmp/vector.tar.gz --strip-components=1 && rm /tmp/vector.tar.gz
 COPY deploy/vector/kafka-source-delivery.patch /tmp/kafka-source-delivery.patch
 # Chỉ biên dịch thành phần có trong hai pipeline để giảm chi phí dựng lab/CI.
+# --jobs 6 giới hạn số tiến trình rustc chạy song song: một số crate của
+# Vector tốn nhiều bộ nhớ khi biên dịch, để mặc định (bằng số lõi) thì máy
+# lab nhiều lõi mà ít RAM có thể hết bộ nhớ giữa chừng.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
@@ -185,6 +193,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     install -D /src/target/release/vector /out/vector
 
 # Binary tĩnh kiểm cấu hình lúc chạy dùng cùng thư viện Kafka của backend.
+# Tầng riêng thay vì tầng build chung: chỉ chép đúng các gói preflight dùng,
+# nên sửa code service khác không làm build lại image Vector. Cùng cờ build
+# với tầng build (binary tĩnh, bỏ đường dẫn máy build và ký hiệu gỡ lỗi).
 FROM go AS vector-preflight
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -194,7 +205,7 @@ COPY internal/contract ./internal/contract
 COPY gen ./gen
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -o /out/edr-vector-preflight ./cmd/edr-vector-preflight
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/edr-vector-preflight ./cmd/edr-vector-preflight
 
 # ---- Image Vector của chặng sự kiện (Event normalize và Event sink). ----
 # Ghim tag và digest như các tầng khác; cùng phiên bản 0.54.0 mà LLD 9.1 đã
@@ -207,22 +218,25 @@ COPY --from=descriptor /out/uplink.desc /etc/edr/vector/uplink.desc
 COPY deploy/vector/ /etc/edr/vector/
 # Chạy unit test của Vector với đúng descriptor và cấu hình vừa đóng gói:
 # ánh xạ sai hay descriptor thiếu message là build hỏng, image lỗi không ra
-# đời. Unit test không mở nguồn hay đích, nên địa chỉ broker chỉ cần có mặt
-# để cấu hình đọc được.
+# đời. Unit test không mở nguồn hay đích, nên địa chỉ broker và đường dẫn CA
+# chỉ cần có mặt để cấu hình đọc được (biến bắt buộc, không có mặc định).
 RUN EDR_EVENT_NORMALIZE_KAFKA_BROKERS=unit-test.invalid:9092 \
     EDR_KAFKA_USER=unit-test EDR_KAFKA_PASSWORD=unit-test-not-a-secret \
+    EDR_KAFKA_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
     vector test /etc/edr/vector/event-normalize.yaml \
       /etc/edr/vector/tests/event-normalize.test.yaml \
       /etc/edr/vector/tests/event-normalize-dlq.test.yaml \
       /etc/edr/vector/tests/scan-history.test.yaml
 # Unit test của Event sink (ticket 08): kiểm và chiếu cột events_raw, nhánh
-# DLQ. Như trên, broker, URL ClickHouse và mật khẩu chỉ cần có mặt để cấu
+# DLQ. Như trên, broker, URL ClickHouse, mật khẩu và CA chỉ cần có mặt để cấu
 # hình đọc được; unit test không mở kết nối nào, mật khẩu giả không phải bí
 # mật.
 RUN EDR_EVENT_SINK_KAFKA_BROKERS=unit-test.invalid:9092 \
     EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT=https://unit-test.invalid:8443 \
     EDR_EVENT_SINK_CLICKHOUSE_PASSWORD=unit-test-not-a-secret \
     EDR_KAFKA_USER=unit-test EDR_KAFKA_PASSWORD=unit-test-not-a-secret \
+    EDR_KAFKA_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
+    EDR_CLICKHOUSE_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
     vector test /etc/edr/vector/event-sink.yaml \
       /etc/edr/vector/tests/event-sink.test.yaml
 # data_dir của Vector thuộc user nobody (65534) mà Compose chạy: volume có
