@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,6 +272,78 @@ func TestRestoreHoldsEveryEpochOfUnreadableAgent(t *testing.T) {
 	require.Equal(t, agentmanagement.ReconcileResult{Agents: 2, Released: 2, Kept: 3}, reconciled)
 	require.Len(t, receiveHolds(t, x.AgentID), 3)
 	require.Empty(t, receiveHolds(t, y.AgentID))
+}
+
+// Quyết định của người dùng 20/12/2026 (spec Further Notes; 06.1 việc mở
+// 15): Agent X có bản ghi không đọc được lúc lập phạm vi nên bị chặn mọi
+// epoch từ 1 tới MaxInt64. Bản sao có mốc 3, kho có 1–5. Sau khi mở lại,
+// Hello của X dời mốc lên 5 (khoảng loại 3) nhưng lô vẫn bị chặn.
+//   - Kho còn bản hỏng: lệnh đối soát giữ nguyên ba khoảng NULL.
+//   - Bản hỏng hết hạn khỏi topic: lệnh đọc lại kho cho X, thay ba khoảng
+//     NULL bằng khoảng theo epoch tính như bước lập phạm vi (từ mốc lúc lập
+//     phạm vi + 1, tức 4, không phải từ mốc 5 mà Hello vừa dời tới số lớn
+//     nhất kho thấy, tức 4–5), trong cùng giao dịch khoá hàng chặn và ghi
+//     kiểm toán; khoảng mới giữ giờ lập của khoảng NULL. Cùng lần chạy, 4–5
+//     đã xác nhận và có bản ClickHouse khớp nên được gỡ; X nhận lại số 6.
+func TestReconcileReplacesUnboundedHoldOnceStoresAreReadable(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r := startRestoreStores(t)
+	l := startLabWith(t, labOptions{rawBrokers: []string{r.bus.addr}})
+	x, xState := enrolledAgent(t, l, l.createToken(t, 1))
+	require.EqualValues(t, 3, sendRecords(t, l, x, xState, 3))
+	replica := snapshotReceiveProgress(t, x.AgentID) // Bản sao lúc mốc 3.
+	require.EqualValues(t, 5, sendRecords(t, l, x, xState, 2))
+	epoch := queueEpochOf(t, xState)
+	r.ingest(t, r.envelopes(t, rawcontract.Topic, x.AgentID)...) // Kho có 1–5.
+	// Byte 0xff mang kiểu wire 7 không tồn tại: protobuf không giải mã được.
+	r.produce(t, rawcontract.Topic, x.AgentID, []byte{0xff, 0xff})
+
+	l.stopAgentManagement()
+	replica.restore(t)
+	result, err := agentmanagement.RestoreReceiveHolds(ctx, managementRestoreDB, r.options())
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Unreadable)
+	unbounded := []receiveHold{
+		{stream: telemetry, first: 1, last: maxSeq},
+		{stream: uplink.Stream_STREAM_ALERT, first: 1, last: maxSeq},
+		{stream: uplink.Stream_STREAM_SCAN, first: 1, last: maxSeq},
+	}
+	require.Equal(t, unbounded, receiveHolds(t, x.AgentID))
+	var created time.Time
+	require.NoError(t, managementOwnerDB.QueryRowContext(ctx,
+		`SELECT min(created_at) FROM agent_receive_hold WHERE agent_id = $1`, x.AgentID).Scan(&created))
+	l.restartAgentManagement(t)
+	session := openSessionAfterRestart(t, l, x, xState) // Hello dời mốc 3 → 5.
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_RETRY_LATER,
+		sendBatch(t, session, 6, telemetryItems(t, 6, 6)).GetReject().GetCode(), "X còn bị chặn mọi số")
+	session.Close()
+
+	// Kho còn bản hỏng: không thu hẹp.
+	reconciled, err := agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(x.AgentID))
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Kept: 3}, reconciled)
+	require.Equal(t, unbounded, receiveHolds(t, x.AgentID))
+
+	// Bản hỏng hết hạn: kho đọc được cho X.
+	r.expireTopic(t, rawcontract.Topic)
+	reconciled, err = agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options(x.AgentID))
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Replaced: 3, Released: 2}, reconciled)
+	require.Empty(t, receiveHolds(t, x.AgentID))
+	var details string
+	var replacedAt time.Time
+	require.NoError(t, managementOwnerDB.QueryRowContext(ctx, `
+		SELECT details::text, occurred_at FROM audit_events
+		WHERE action = 'receive_hold.replace' AND object_type = 'agent' AND object_id = $1
+		  AND actor_type = 'operator' AND actor_id = 'test' AND outcome = 'success'`, x.AgentID).Scan(&details, &replacedAt))
+	require.JSONEq(t, `{"replaced":[
+		{"stream":1,"queue_epoch":null,"first_seq":1,"last_seq":`+strconv.FormatInt(maxSeq, 10)+`},
+		{"stream":2,"queue_epoch":null,"first_seq":1,"last_seq":`+strconv.FormatInt(maxSeq, 10)+`},
+		{"stream":3,"queue_epoch":null,"first_seq":1,"last_seq":`+strconv.FormatInt(maxSeq, 10)+`}],
+		"holds":[{"stream":1,"queue_epoch":"`+hex.EncodeToString(epoch)+`","first_seq":4,"last_seq":5}]}`, details)
+	require.True(t, replacedAt.After(created), "kiểm toán ghi sau lúc lập phạm vi")
+	require.EqualValues(t, 6, sendRecords(t, l, x, xState, 1), "X nhận lại")
 }
 
 // Ca thiếu bằng chứng của 06.1 Q50: bản sao có mốc 43, Gateway đã ghi 44,
