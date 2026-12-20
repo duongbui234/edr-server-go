@@ -27,7 +27,7 @@
 
 **Thay đổi 20/12/2026** Theo ticket 18 của Phase 2. Đề xuất của người viết, chưa chốt hợp đồng lab và ánh xạ SCAN. Gateway ghi lô SCAN trước khi Ack; Event normalize đọc bằng group riêng và chuyển lỗi sang `agent.scan.dlq`; lịch sử đọc qua Event Search, giữ 90 ngày từ giờ nhận đầu. Sửa theo: mục 1–3, 6, việc mở 9–10. Chưa sửa theo: quyền theo danh tính trên bus (ticket 12), hợp đồng chính thức của EDR Agent, trạng thái hiện hành và gỡ cài đặt (Phase 4).
 
-**Thay đổi 20/12/2026** Theo ticket 12 của Phase 2 và Q44–Q45. Redpanda dùng SCRAM-SHA-256 trên TLS có xác minh CA và tên máy chủ. ClickHouse chỉ mở HTTPS và native TLS, với tài khoản migration, Event sink, Event Search và đối soát riêng. Sau khi gộp ticket 11, 18 và 21, dùng mTLS cho scrape Redpanda, và cấp riêng quyền lùi offset, quyền kiểm cấu hình cho từng pipeline kể cả SCAN. Sửa theo: mục 1, 4, việc mở 9. Chưa sửa theo: lệnh sử dụng tài khoản đối soát (ticket 13).
+**Thay đổi 20/12/2026** Theo ticket 12 của Phase 2 và Q44–Q45. Redpanda dùng SCRAM-SHA-256 trên TLS có xác minh CA và tên máy chủ. ClickHouse chỉ mở HTTPS và native TLS, với tài khoản migration, Event sink, Event Search và đối soát riêng. Sau khi gộp ticket 11, 18 và 21, dùng mTLS cho scrape Redpanda, và cấp riêng quyền lùi offset, quyền kiểm cấu hình cho từng pipeline kể cả SCAN. Sửa theo: mục 1, 3 (lệnh và quyền lùi offset), 4, việc mở 9. Chưa sửa theo: lệnh sử dụng tài khoản đối soát (ticket 13).
 
 ## 1. Từ nguồn tới kho
 
@@ -306,16 +306,16 @@ Key là `agent_id`, như bản ghi Gateway ghi. Bản ghi phát lại mang thêm
 Trong Compose, ví dụ chạy thử lỗi tại offset 101 của Event normalize sau khi đã dừng service:
 
 ```sh
-scripts/compose.sh run --rm dlq rewind --group edr-event-normalize --source agent.events.raw:0:101 --dry-run
+scripts/compose.sh run --rm dlq-rewind rewind --group edr-event-normalize --source agent.events.raw:0:101 --dry-run
 ```
 
-Bổ sung quyền SCAN cho ticket 12 theo từng danh tính:
+Quyền SCAN theo từng danh tính, cấp bằng tên tài nguyên cụ thể (ticket 12, mục 1):
 
 - Agent Gateway ghi (`WRITE`) `agent.scan`.
 - Event normalize đọc (`READ`) `agent.scan` với group `edr-event-normalize-scan` (`READ`), và ghi (`WRITE`) `agent.scan.dlq`. Preflight cần `DESCRIBE_CONFIGS` trên `agent.scan` và `agent.scan.dlq` để kiểm kích thước, cùng quyền hiện có ở `events.norm`.
 - Danh tính `dlq` đọc (`READ`) `agent.scan.dlq`, ghi (`WRITE`) lại đúng `agent.scan` khi replay. Danh tính `dlq-rewind` cần `READ` trên `agent.scan` (bao hàm mô tả topic), `DESCRIBE` và `READ` trên đúng group `edr-event-normalize-scan` để xem và commit offset. Các quyền này dùng tên tài nguyên cụ thể.
 
-Ticket 12 cần cấp quyền Describe/Read trên topic nguồn, quyền xem và commit offset đúng group cho lệnh `rewind`, cùng quyền DescribeConfigs và Read/Write đúng topic cho preflight của từng pipeline. Lab dùng danh tính `cli:<UID>` hiệu dụng như lệnh `replay`. Khi chạy thật qua Compose, thêm `--user "$(id -u):$(id -g)"` trước tên service `dlq` để lưu UID người gọi trong môi trường lab.
+Lệnh `rewind` chạy qua service `dlq-rewind`, mang danh tính broker riêng `dlq-rewind` thay cho danh tính phát lại `dlq`; danh tính `dlq` không xem hay commit được offset của group nào. Preflight của từng pipeline có DescribeConfigs trên đúng topic nó kiểm, ngoài quyền Read/Write runtime. Bản ghi kiểm toán dùng danh tính `cli:<UID>` hiệu dụng như lệnh `replay`. Khi chạy thật qua Compose, thêm `--user "$(id -u):$(id -g)"` trước tên service `dlq-rewind` để lưu UID người gọi trong môi trường lab.
 
 ## 4. DDL ClickHouse đề xuất cho lab
 
