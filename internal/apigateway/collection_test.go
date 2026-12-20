@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -61,8 +62,13 @@ func TestCollectionKeepsGlobalMetricsOutOfScopedResponse(t *testing.T) {
 			continue
 		}
 		require.JSONEq(t, `{"agent":{"status":"no_data","errors":[],"delivery_failures":[]},"receive_gaps":[{"kind":2,"gaps":"1","known_records":"0","unknown_gaps":"1"}]}`, out.Body.String())
-		out = httptest.NewRecorder()
-		handler.ServeHTTP(out, httptest.NewRequest(http.MethodGet, "/api/v1/collection/status?query=up", nil))
-		require.Equal(t, http.StatusBadRequest, out.Code, out.Body.String())
+		for _, r := range []*http.Request{
+			httptest.NewRequest(http.MethodGet, "/api/v1/collection/status?query=up", nil),
+			httptest.NewRequest(http.MethodGet, "/api/v1/collection/status", strings.NewReader(`{"query":"up"}`)),
+		} {
+			out = httptest.NewRecorder()
+			handler.ServeHTTP(out, r)
+			require.Equal(t, http.StatusBadRequest, out.Code, out.Body.String())
+		}
 	}
 }
