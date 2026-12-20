@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="679" viewBox="0 0 1000 679" role="img" aria-labelledby="p2-khoi-phuc-title" aria-describedby="p2-khoi-phuc-desc">
+<title id="p2-khoi-phuc-title">Khôi phục PostgreSQL về bản sao có mốc 43</title>
+<desc id="p2-khoi-phuc-desc">Người vận hành dừng ba dịch vụ, nạp bản sao, chạy receive-hold restore để lập phạm vi chặn từ dữ liệu bus và kho trước khi mở lại. Agent gửi lại phần bị chặn nhận RETRY_LATER cho tới khi đối soát gỡ chặn.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff;--warn:#a14a12}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:17px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:24px} .head {fill:var(--white);font-weight:700}
+  .sub {font-size:15px} .start {text-anchor:start} .end {text-anchor:end} .summary {font-size:16px;font-weight:700}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .fail {stroke:var(--warn)} .fail-tip {fill:var(--warn);stroke:none}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:14px;font-weight:700}
+  .sub, text:not([class]) {paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d;--warn:#ffb37a}
+  }
+</style>
+<defs><marker id="p2-khoi-phuc-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker><marker id="p2-khoi-phuc-fail-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="fail-tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1000" height="679" rx="14"/>
+<text x="500" y="38" class="heading">Khôi phục PostgreSQL về bản sao có mốc 43</text>
+<rect x="51" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="134" y="84" class="head">Người vận hành</text>
+<path class="axis" d="M134 98 V611"/>
+<rect x="239" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="322" y="84" class="head">receive-hold</text>
+<path class="axis" d="M322 98 V611"/>
+<rect x="427" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="510" y="84" class="head">PostgreSQL AM</text>
+<path class="axis" d="M510 98 V611"/>
+<rect x="615" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="698" y="84" class="head">Bus và kho</text>
+<path class="axis" d="M698 98 V611"/>
+<rect x="803" y="59" width="166" height="39" rx="8" class="head-box"/>
+<text x="886" y="84" class="head">KT-05</text>
+<path class="axis" d="M886 98 V611"/>
+<circle class="step" cx="22" cy="139" r="11"/>
+<text x="22" y="144" class="number">1</text>
+<path class="wire" d="M137 139 H506" marker-end="url(#p2-khoi-phuc-tip)"/>
+<text x="322" y="127">Dừng 3 dịch vụ, nạp bản sao</text>
+<text x="322" y="160" class="sub">mốc TELEMETRY = 43</text>
+<circle class="step" cx="22" cy="204" r="11"/>
+<text x="22" y="209" class="number">2</text>
+<path class="wire" d="M137 204 H318" marker-end="url(#p2-khoi-phuc-tip)"/>
+<text x="228" y="192">receive-hold restore</text>
+<text x="228" y="225" class="sub">quyền phục hồi riêng</text>
+<circle class="step" cx="22" cy="269" r="11"/>
+<text x="22" y="274" class="number">3</text>
+<path class="wire" d="M325 269 H694" marker-end="url(#p2-khoi-phuc-tip)"/>
+<text x="510" y="257">Đọc epoch và số lớn nhất</text>
+<text x="510" y="290" class="sub">topic nguồn, DLQ, ClickHouse</text>
+<circle class="step" cx="22" cy="334" r="11"/>
+<text x="22" y="339" class="number">4</text>
+<path class="wire" d="M325 334 H506" marker-end="url(#p2-khoi-phuc-tip)"/>
+<text x="416" y="322">Ghi phạm vi chặn 44–44</text>
+<text x="416" y="355" class="sub">trước khi mở lại dịch vụ</text>
+<circle class="step" cx="22" cy="399" r="11"/>
+<text x="22" y="404" class="number">5</text>
+<path class="wire" d="M883 399 H514" marker-end="url(#p2-khoi-phuc-tip)"/>
+<text x="698" y="387">Gửi lại 44</text>
+<text x="698" y="420" class="sub">ReserveUplink giao phạm vi chặn</text>
+<circle class="step" cx="22" cy="464" r="11"/>
+<text x="22" y="469" class="number">6</text>
+<path class="wire fail" d="M513 464 H882" marker-end="url(#p2-khoi-phuc-fail-tip)"/>
+<text x="698" y="452">RETRY_LATER</text>
+<text x="698" y="485" class="sub">không nhóm nào đọc thấy 44</text>
+<circle class="step" cx="22" cy="529" r="11"/>
+<text x="22" y="534" class="number">7</text>
+<path class="wire" d="M137 529 H318" marker-end="url(#p2-khoi-phuc-tip)"/>
+<text x="228" y="517">receive-hold reconcile</text>
+<text x="228" y="550" class="sub">so byte gốc với bus và kho</text>
+<circle class="step" cx="22" cy="594" r="11"/>
+<text x="22" y="599" class="number">8</text>
+<path class="wire reply" d="M325 594 H506" marker-end="url(#p2-khoi-phuc-tip)"/>
+<text x="416" y="582">Gỡ khi đủ bằng chứng</text>
+<text x="416" y="615" class="sub">thiếu bằng chứng thì giữ chặn</text>
+<rect x="42" y="629" width="916" height="34" rx="8" class="note-box"/>
+<text x="500" y="651" class="summary">Phạm vi chặn chỉ thu hẹp khi có bằng chứng; Prometheus đếm số khoảng đang chặn.</text>
+</svg>

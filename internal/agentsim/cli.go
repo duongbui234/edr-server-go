@@ -93,9 +93,12 @@ const (
 	// cmdNewQueue: tạo lại hàng đợi, giữ danh tính (kế hoạch mục 4, "Agent
 	// tạo lại hàng đợi").
 	cmdNewQueue = "new-queue"
+	// cmdProtection: gửi một cảnh báo tại máy (ALERT) và ba bản ghi lịch sử
+	// bảo vệ (SCAN) cố định, cho ca 2B của lab-events (RunProtection).
+	cmdProtection = "protection"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
-		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdLoadEnroll + " | " + cmdLoad
+		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdLoadEnroll + " | " + cmdLoad
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -121,6 +124,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdQueueFull:    runQueueFullCommand,
 	cmdKT05Plan:     runKT05PlanCommand,
 	cmdNewQueue:     runNewQueueCommand,
+	cmdProtection:   runProtectionCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -142,6 +146,10 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         kết nối, làm đầy hàng đợi để bỏ 42–1000, rồi nối lại gửi
 //	         GapNotice trước và phần còn lại sau. Cần trần nhỏ
 //	         (EDR_AGENT_SIM_QUEUE_LIMIT_BYTES=65536).
+//	protection
+//	         đăng ký nếu chưa, gửi một cảnh báo tại máy trên luồng ALERT và
+//	         ba bản ghi lịch sử bảo vệ trên luồng SCAN (RunProtection). Chạy
+//	         lại không gửi thêm số nào.
 //	load-enroll
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
@@ -160,6 +168,8 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     "kt05-plan agent_id=… queue_epoch=… received=… batches=… acked=…
 //     acked_seq=… ack_dropped=…" (kt05-plan);
 //     "new-queue agent_id=… queue_epoch=… dropped=…" (new-queue);
+//     "protection agent_id=… queue_epoch=… alert_acked=… scan_acked=…"
+//     (protection);
 //     "load-enroll agents=…" (load-enroll);
 //     "load agents=… generated=… acked=… failed=… acks=… samples=…
 //     pages=…" (load).
@@ -439,5 +449,27 @@ func runNewQueueCommand(ctx context.Context, env cliEnv) error {
 		return err
 	}
 	_, err = fmt.Fprintf(env.stdout, "new-queue agent_id=%s queue_epoch=%x dropped=%d\n", id.agentID, epoch, dropped)
+	return err
+}
+
+// runProtectionCommand là lệnh con protection: Agent giả lập gửi cảnh báo tại
+// máy và lịch sử bảo vệ (Phase 2 mốc 2B) để lab-events kiểm hai luồng này
+// tới Web Console qua HTTPS.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng; số chưa Ack vẫn nằm trong hàng đợi.
+//   - env: cấu hình nối Gateway, trạng thái và stdout do Main dựng.
+//
+// Trả lỗi của RunProtection (đăng ký, xếp hàng, phiên hay lô thất bại, quá
+// hạn DeliverTimeout) hay in không được.
+func runProtectionCommand(ctx context.Context, env cliEnv) error {
+	report, err := RunProtection(ctx, env.sim, env.st)
+	if err != nil {
+		return fmt.Errorf("lịch sử bảo vệ: %w", err)
+	}
+	// Một dòng key=value để script đọc agent_id và queue_epoch, rồi tự tính
+	// event_id của từng bản ghi.
+	_, err = fmt.Fprintf(env.stdout, "protection agent_id=%s queue_epoch=%x alert_acked=%d scan_acked=%d\n",
+		report.AgentID, report.QueueEpoch, report.AlertAckedSeq, report.ScanAckedSeq)
 	return err
 }

@@ -105,10 +105,11 @@ lab-up: lab-env
 lab-smoke: lab-env
 	scripts/lab-smoke.sh
 
-# Nghiệm thu luồng sự kiện mốc 2A (ticket 14 Phase 2): các ca KT-05, mất Ack,
-# phát lại, phục hồi kho, Q15, hàng đợi đã nghỉ và khôi phục PostgreSQL trên
-# project Compose tạm với cổng riêng, rồi các test tích hợp đặt tên trên kho
-# ghim. Dọn đúng project tạm; không đụng lab làm việc.
+# Nghiệm thu luồng sự kiện mốc 2A và 2B (ticket 14 và 20 Phase 2): các ca
+# KT-05, mất Ack, phát lại, phục hồi kho, Q15, hàng đợi đã nghỉ, khôi phục
+# PostgreSQL, cảnh báo tại máy và lịch sử bảo vệ trên project Compose tạm với
+# cổng riêng, rồi các test tích hợp đặt tên trên kho ghim. Dọn đúng project
+# tạm; không đụng lab làm việc.
 lab-events:
 	scripts/lab-events.sh
 

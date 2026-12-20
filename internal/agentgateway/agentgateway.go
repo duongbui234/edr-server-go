@@ -368,6 +368,12 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 func DialAgentManagement(addr string, identity *mtls.Identity) (*grpc.ClientConn, error) {
 	return grpc.NewClient(addr,
 		grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))),
+		// Không tra service config qua DNS: resolver DNS của gRPC sẽ tra TXT
+		// "_grpc_config.agent-management" ở DNS bên ngoài trước khi dùng địa
+		// chỉ, nên một gói DNS mất làm Enroll hay mở phiên đầu tiên chờ tới
+		// 5 giây. Agent Management không công bố service config
+		// (TestInternalClientsDoNotWaitForDNSServiceConfig).
+		grpc.WithDisableServiceConfig(),
 		grpc.WithConnectParams(grpc.ConnectParams{
 			// Backoff nối lại khi mất Agent Management. Mặc định của gRPC
 			// tăng tới 120 s: Agent Management đã lên lại mà Gateway còn chờ

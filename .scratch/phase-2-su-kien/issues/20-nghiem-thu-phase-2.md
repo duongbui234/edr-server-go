@@ -10,3 +10,77 @@
 - [ ] Rà spec, 04.3 và bộ LLD: mục “Đề xuất, chưa chốt” đã triển khai được đánh dấu theo kết quả; việc mở được đóng hoặc chuyển phase, có nguồn.
 - [ ] Tạo bản tóm tắt và hướng dẫn đọc `docs/phase/02-…` theo hướng dẫn phase guide, thêm liên kết vào README.
 - [ ] Ghi kết quả từng ca và giới hạn còn lại vào Comments.
+
+## Comments
+
+**20/12/2026 · Kết quả nghiệm thu Phase 2 (nhánh `phase2/20-nghiem-thu-phase-2`).**
+
+Trước ticket này, cảnh báo tại máy (ALERT) và lịch sử bảo vệ (SCAN) chưa có ca nào đi qua Compose và HTTPS: ticket 18 giao kiểm này cho ticket 14 và 20, ticket 14 để lại. Ticket này thêm ba phần:
+
+- Lệnh `protection` của Agent giả lập (`internal/agentsim/protection.go`). Lệnh gửi một cảnh báo tại máy trên luồng ALERT và ba bản ghi SCAN (báo cáo quét S1, cách ly Q1, can thiệp T1) trong cùng phiên uplink với telemetry. Giờ phát sinh là 01:00 UTC ngày 02/12/2026, ngoài dải 1–50. Test tích hợp `TestProtectionCommandSendsAlertAndScanHistory` (seam 2) kiểm `Ack` theo từng luồng, envelope trên đúng topic và việc chạy lại không gửi thêm.
+- Ca 9 của `make lab-events`: 18 kiểm.
+- Ca Playwright “Mốc 2B” trong `web/console/tests/phase2.spec.ts`.
+
+| Ca 2B | Kết quả |
+| --- | --- |
+| Agent giả lập gửi 1 ALERT và 3 SCAN, nhận `alert_acked=1 scan_acked=3` | Đạt |
+| ID theo 06.4 mục 2 với luồng 2 và 3; bốn sự kiện tra được qua API Gateway, loại 2004 ×2, 6007, 7002; lọc `class_uid` từng loại | Đạt |
+| Chi tiết OCSF: `is_alert` và `finding_info.uid` A1; `scan.uid` S1, 12 tệp, 1 phát hiện; `edr.item_id` Q1; T1 `synthetic` | Đạt |
+| Phạm vi nhóm: fixture Kế toán thấy cả bốn, Nhân sự không thấy | Đạt |
+| Hạn lưu tính từ giờ nhận: ALERT và SCAN 90 ngày, telemetry KT-05 7 ngày | Đạt. Lần đầu kiểm trên Compose; TTL rút ngắn vẫn chỉ ở test tích hợp phần 2. |
+| SCAN nằm trên `agent.scan`, ALERT trên `agent.events.raw` | Đạt |
+| Lùi group `edr-event-normalize-scan` về envelope SCAN: kho có bản sao vật lý của ba bản ghi, tra cứu vẫn bốn ID, cùng giờ nhận, hạn vẫn 90 ngày từ giờ nhận đầu | Đạt |
+| Console: bốn dòng (2 “Phát hiện”, 1 “Quét”, 1 “Cách ly tệp”), lọc “Quét”, chi tiết có JSON OCSF `"uid": "S1"`, `"num_files": 12` | Đạt |
+
+**Các lượt chạy.**
+
+- `make check` lượt 1, tại 17a1dd8, trước mọi thay đổi của ticket này; dưới lock, 1515 giây. Kết quả từng bước:
+  - Đạt tới hết `lab-upgrade`: lab-mtls 16, smoke 186, `lab-events` 88 kiểm cộng phần tích hợp, `lab-upgrade` 43 kiểm cộng ca Playwright.
+  - `lab-console` trượt ca Phase 2 “KT-05 1–50… phân trang trùng giờ” ở bước so ID sau phát lại: kết quả rỗng thay vì chín ID. Ảnh trang lúc trượt cho thấy “Đang tải sự kiện…”.
+  - Nguyên nhân: bấm “Tra cứu” lại với cùng bộ lọc gọi `resetQueries`, và bảng cũ chỉ bị xoá ở nhịp render sau. Hai kiểm ngay sau click (số dòng, giờ nhận) đạt trên bảng cũ vì dữ liệu phát lại giống hệt; kiểm thứ ba đọc trúng trạng thái đang tải.
+  - Tái hiện bằng spec tạm với API giả lập, trên cả bản dev và bản build: 29/30 lượt đọc ngay sau click gặp bảng cũ.
+  - Sửa ở 51afbb4: hàm `search` chờ phản hồi `GET /api/v1/events` của lần bấm và chờ hết trạng thái đang tải. Với cùng spec tạm, 30/30 lượt đọc đúng kết quả mới, ở độ trễ phản hồi 300 ms và 0 ms. Mọi chỗ bấm “Tra cứu” trong `phase2.spec.ts` dùng hàm này.
+- `make lab-events` riêng, sau thay đổi: 106/106 kiểm Compose (88 của ca 1–8 và 18 của ca 9), phần tích hợp đạt; 352 giây.
+- `make lab-console` riêng, sau thay đổi: 11/11 test Playwright đạt (bốn của Phase 1, bảy của Phase 2), 5,6 phút.
+- `go test -race` cho `./internal/agentsim/...` và `TestProtectionCommandSendsAlertAndScanHistory`, `make lint`, `tsc --noEmit`: đạt.
+- `make check` lượt 2, tại 1eaa9f4, trên project `edr-p2-t20` đã dọn sạch; 1142 giây tới lúc trượt. Kết quả từng bước:
+  - Đạt tới hết `lab-events`: lab-mtls 16, smoke 186, `lab-events` 106 kiểm cộng phần tích hợp.
+  - `lab-upgrade` trượt ở bước 12, sau khi 28 kiểm đầu đạt: trang Máy báo “Chưa thể kết nối với EDR Server” ngay lượt gọi đầu tiên. API Gateway, Agent Management và Identity & Access đều không ghi lỗi.
+  - Chẩn đoán: chạy riêng `scripts/lab-upgrade.sh` ba lần với log gRPC và log phản hồi `/api/v1` (thay đổi tạm, đã gỡ). Cả ba lượt đạt, nhưng log cho thấy kênh gRPC mới chờ 200–300 ms ở bước phân giải DNS.
+  - Đo bằng resolver Go trong container trên mạng Docker: tra A/AAAA tên dịch vụ khoảng 0 ms; tra TXT `_grpc_config.<tên>` bị DNS nhúng của Docker chuyển ra resolver máy chủ (router, Tailscale), mất 13–302 ms mỗi lượt. Resolver DNS của gRPC chờ lượt tra TXT này rồi mới dùng địa chỉ. Một gói mất ở đó làm resolver Go chờ 5 giây, bằng hạn RPC 5 giây của API Gateway, nên lượt gọi đầu tới Agent Management trả 503.
+  - Log Docker của lượt trượt đã mất, nên đây là cơ chế đã đo và tái hiện được bằng test, không phải điều quan sát trực tiếp trong lượt đó.
+  - Sửa ở a77c0ad: client gRPC nội bộ của API Gateway (tới Identity & Access, Agent Management, Event Search) và của Agent Gateway (tới Agent Management) bỏ tra service config qua DNS (`grpc.WithDisableServiceConfig`). Test `TestInternalClientsDoNotWaitForDNSServiceConfig` dùng DNS giả không bao giờ trả lời TXT: trước khi sửa cả hai client hết hạn với DeadlineExceeded, sau khi sửa RPC đầu xong trong 0,16 giây.
+  - Agent giả lập vẫn tra TXT khi nối Agent Gateway; nó đóng vai Agent bên ngoài nên không đổi ở đây.
+- `make check` lượt 3, tại 1ff2b5a, trên project `edr-p2-t20` đã dọn sạch; dưới lock, 1536 giây: xanh toàn bộ.
+  - proto, lint, secrets đạt; `go test -race ./...` đạt, gồm `test/integration` (275 giây) và `TestInternalClientsDoNotWaitForDNSServiceConfig`.
+  - `console-check`: Vitest 15, Playwright với API giả lập 27.
+  - lab-mtls 16, smoke 186, `lab-events` 106 kiểm cộng phần tích hợp.
+  - `lab-upgrade` 43 kiểm (28 từ Phase 0, 15 từ Phase 1) và ca Playwright nâng cấp.
+  - `lab-console` 11/11.
+
+**Rà spec, 04.3 và bộ LLD.**
+
+- Mỗi việc mở đã triển khai hoặc đã chuyển phase được ghi “Cuối Phase 2 (ticket 20, 20/12/2026)” ngay trong hàng, có nguồn. Mục nào chưa có quyết định của PO hay Techlead vẫn để mở và ghi “vẫn chờ chốt”. Các hàng đã ghi:
+  - 06.1 việc mở 1, 7, 12, 13, 14, 15, 16;
+  - 06.4 việc mở 1, 2, 4, 5, 9, 10, 11;
+  - LLD 9.1 việc mở 1, 2, 4, 5, 6, 7;
+  - 06.23 việc mở 9, 10;
+  - kế hoạch việc mở 22, 23, 27.
+- 04.3 không còn mục “đề xuất, chưa chốt” nào của Phase 2. Việc mở 1 (R9) và 2 (R7) vẫn mở, có số đo của ticket 19; không sửa trang, để khỏi nâng phiên bản.
+- Các dòng “chờ Techlead duyệt” ở đầu LLD để cho lượt rà cuối của người điều phối.
+- Sửa thêm hai lỗi cũ trong tài liệu:
+  - 06.1 việc mở 15 có dấu `|` chưa thoát làm lệch cột;
+  - kế hoạch liên kết tới `deploy/compose/vector/vector.yaml` đã bị xoá.
+- README thay câu cũ “Kafka chấp nhận client không xác thực” bằng mô tả danh tính TLS+SCRAM của Redpanda và tài khoản TLS của ClickHouse.
+
+**Hướng dẫn đọc.** `docs/phase/02-nhan-chuan-hoa-va-luu-su-kien.md` có bảy hình SVG và đã được liên kết từ README.
+
+**Giới hạn còn lại.**
+
+- Không chạy server qua nửa đêm thật: lab dùng giờ phát sinh cố định và lùi offset.
+- Q15 nhánh Event normalize chỉ có ở test tích hợp.
+- Fixture phạm vi nhóm ghi bằng SQL; chưa có API gán nhóm.
+- R9 sát ngưỡng: khoảng cách `Ack` lớn nhất 4,9 giây; 5 771 `RETRY_LATER` khi 99 Agent gửi bù.
+- ClickHouse tăng khoảng 440 MiB ngoài `edr.events` trong thử tải, chưa phân tích.
+- Chưa có EDR Agent Windows thật và chưa chạy CI trên GitHub.
+- Tên trường, số enum, `maxClockSkew`, tên DLQ và nguồn số đo vẫn theo bản nháp, chưa chốt.

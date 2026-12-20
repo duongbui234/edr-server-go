@@ -160,6 +160,21 @@ async function rewindNormalize() {
 
 const eventRows = (page: Page) => page.getByRole("region", { name: "Danh sách sự kiện" }).locator("tbody tr");
 
+// search bấm "Tra cứu" và chờ trang hiện xong kết quả của chính lần bấm này.
+// Bấm lại cùng bộ lọc chỉ xoá bảng cũ ở nhịp render sau (resetQueries), nên
+// đọc bảng ngay sau click có thể gặp bảng trước đó; vì dữ liệu phát lại giống
+// hệt, kiểm tra trên bảng cũ vẫn đạt mà không chứng minh gì. Hàm chờ phản hồi
+// GET danh sách rồi chờ hết trạng thái đang tải; trả mã HTTP để vòng thăm dò
+// tự quyết thử lại khi kho chưa sẵn sàng.
+async function search(page: Page) {
+  const response = page.waitForResponse((answer) =>
+    new URL(answer.url()).pathname === "/api/v1/events" && answer.request().method() === "GET");
+  await page.getByRole("button", { name: "Tra cứu" }).click();
+  const status = (await response).status();
+  await expect(page.getByText("Đang tải sự kiện…")).toHaveCount(0);
+  return status;
+}
+
 test("Phase 2 · KT-05 1–50 mất Ack, phát lại qua nửa đêm UTC và phân trang trùng giờ", async ({ page, context, baseURL }) => {
   test.skip(!project, "Cần lab Compose của make lab-console.");
   test.setTimeout(300_000);
@@ -189,10 +204,10 @@ test("Phase 2 · KT-05 1–50 mất Ack, phát lại qua nửa đêm UTC và ph�
     await page.getByLabel("Mốc thời gian").selectOption("event");
     await page.getByLabel("Từ giờ").fill(nine.from);
     await page.getByLabel("Đến giờ").fill(nine.to);
-    await page.getByRole("button", { name: "Tra cứu" }).click();
+    await search(page);
     // Chờ kho có đủ: Ack chỉ chứng minh bus, sink ghi bất đồng bộ.
     await expect.poll(async () => {
-      await page.getByRole("button", { name: "Tra cứu" }).click();
+      await search(page);
       return eventRows(page).count();
     }, { timeout: 60_000, intervals: [2_000] }).toBe(9);
     await expect(eventRows(page).filter({ hasText: "Thất bại" })).toHaveCount(3);
@@ -223,7 +238,7 @@ test("Phase 2 · KT-05 1–50 mất Ack, phát lại qua nửa đêm UTC và ph�
     }
     await expect.poll(async () => Number(await clickhouse(`SELECT count() FROM edr.events WHERE agent_id = '${agentID}'`)),
       { timeout: 120_000, intervals: [2_000] }).toBeGreaterThanOrEqual(rowsBefore + 50);
-    await page.getByRole("button", { name: "Tra cứu" }).click();
+    expect(await search(page)).toBe(200);
     await expect(eventRows(page)).toHaveCount(9);
     expect(await eventRows(page).locator("td:nth-child(5)").allTextContents()).toEqual(receivedBefore);
     expect((await page.getByRole("region", { name: "Danh sách sự kiện" }).locator("tbody code").allTextContents()).sort()).toEqual(shown);
@@ -288,7 +303,7 @@ test("Phase 2 · Mở Sự kiện từ chi tiết Máy, đổi bản cài và kh
     expect(new URL(page.url()).searchParams.get("agent_id")).toBe(firstAgent);
     await page.getByLabel("Mốc thời gian").selectOption("received");
     await expect.poll(async () => {
-      await page.getByRole("button", { name: "Tra cứu" }).click();
+      await search(page);
       return eventRows(page).count();
     }, { timeout: 60_000, intervals: [2_000] }).toBe(4);
     await expect(eventRows(page).first()).toContainText("KT-07");
@@ -296,7 +311,7 @@ test("Phase 2 · Mở Sự kiện từ chi tiết Máy, đổi bản cài và kh
     // Đổi bản cài trong bộ lọc: danh sách chỉ còn sự kiện của bản cài mới.
     await page.getByLabel("Bản cài").selectOption(secondAgent);
     await expect.poll(async () => {
-      await page.getByRole("button", { name: "Tra cứu" }).click();
+      await search(page);
       return eventRows(page).count();
     }, { timeout: 60_000, intervals: [2_000] }).toBe(3);
     expect(new URL(page.url()).searchParams.get("agent_id")).toBe(secondAgent);
@@ -322,7 +337,7 @@ test("Phase 2 · Prometheus dừng: Chưa có số liệu, vẫn gửi và tra c
     const agentID = sent.match(/agent_id=([0-9a-f-]{36})/)![1];
     await page.goto(`/events?agent_id=${agentID}&time_basis=received`);
     await expect.poll(async () => {
-      await page.getByRole("button", { name: "Tra cứu" }).click();
+      await search(page);
       return eventRows(page).count();
     }, { timeout: 60_000, intervals: [2_000] }).toBe(3);
   } finally {
@@ -443,6 +458,46 @@ test("Phase 2 · Fixture giới hạn nhóm: danh sách và ID ngoài phạm vi"
     // Trong phạm vi: thấy đủ sự kiện của bản cài đầu.
     await page.goto(`/events?agent_id=${shared.firstInstall}&time_basis=received`);
     await expect(eventRows(page)).toHaveCount(4);
+  } finally {
+    await logout(context.request, origin);
+  }
+});
+
+// Mốc 2B (ticket 20): Agent giả lập gửi một cảnh báo tại máy trên luồng ALERT
+// và ba bản ghi lịch sử bảo vệ trên luồng SCAN (internal/agentsim/protection.go:
+// báo cáo quét S1, cách ly Q1, can thiệp T1), cùng giờ phát sinh 01:00:00 UTC
+// 02/12/2026. Console hiện đủ bốn dòng với tên loại, lọc theo loại Quét và mở
+// chi tiết OCSF của báo cáo quét qua HTTPS.
+test("Phase 2 · Mốc 2B: cảnh báo tại máy và lịch sử bảo vệ trên Console", async ({ page, context, baseURL }) => {
+  test.skip(!project, "Cần lab Compose của make lab-console.");
+  test.setTimeout(180_000);
+  const origin = new URL(baseURL!).origin;
+  const token = await group("Bảo vệ P2", 1);
+  const sent = (await sim("p2-protection", "protection", { EDR_AGENT_SIM_ENROLL_TOKEN: token, EDR_AGENT_SIM_HOSTNAME: "KT-PROT" })).stdout.trim();
+  expect(sent).toMatch(/alert_acked=1 scan_acked=3$/);
+  const agentID = sent.match(/agent_id=([0-9a-f-]{36})/)![1];
+  await login(page);
+  try {
+    // Cửa sổ giờ phát sinh hai phút quanh 01:00 UTC, ngoài dải nghiệm thu 1–50.
+    await page.goto(`/events?agent_id=${agentID}&from=${encodeURIComponent("2026-12-02T00:59:00.000Z")}&to=${encodeURIComponent("2026-12-02T01:01:00.000Z")}`);
+    // Ack chỉ chứng minh bus; Event normalize và Event sink ghi kho bất đồng bộ.
+    await expect.poll(async () => {
+      await search(page);
+      return eventRows(page).count();
+    }, { timeout: 60_000, intervals: [2_000] }).toBe(4);
+    // Cảnh báo tại máy và can thiệp cùng loại 2004 "Phát hiện".
+    await expect(eventRows(page).filter({ hasText: "Phát hiện" })).toHaveCount(2);
+    await expect(eventRows(page).filter({ hasText: "Quét" })).toHaveCount(1);
+    await expect(eventRows(page).filter({ hasText: "Cách ly tệp" })).toHaveCount(1);
+    await page.getByLabel("Loại sự kiện").selectOption({ label: "Quét" });
+    await search(page);
+    await expect(eventRows(page)).toHaveCount(1);
+    await eventRows(page).getByRole("link").click();
+    await expect(page.getByRole("heading", { name: "Chi tiết sự kiện" })).toBeVisible();
+    // JSON OCSF đã chiếu giữ mã lần quét và số tệp đã quét.
+    const ocsf = page.getByRole("region", { name: "JSON OCSF" });
+    await expect(ocsf).toContainText('"uid": "S1"');
+    await expect(ocsf).toContainText('"num_files": 12');
   } finally {
     await logout(context.request, origin);
   }

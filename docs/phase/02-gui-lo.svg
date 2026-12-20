@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="766" viewBox="0 0 960 766" role="img" aria-labelledby="p2-gui-lo-title" aria-describedby="p2-gui-lo-desc">
+<title id="p2-gui-lo-title">KT-05 gửi 42–44, mất Ack rồi gửi 45–50</title>
+<desc id="p2-gui-lo-desc">Agent Gateway giữ chỗ ở Agent Management, ghi envelope lên Redpanda với acks=all, rồi dời mốc trong cùng giao dịch kiểm phiên trước khi trả Ack. Mất Ack thì HelloResult báo mốc 44 và Agent chỉ gửi 45–50.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff;--warn:#a14a12}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:17px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:24px} .head {fill:var(--white);font-weight:700}
+  .sub {font-size:15px} .start {text-anchor:start} .end {text-anchor:end} .summary {font-size:16px;font-weight:700}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .fail {stroke:var(--warn)} .fail-tip {fill:var(--warn);stroke:none}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:14px;font-weight:700}
+  .sub, text:not([class]) {paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d;--warn:#ffb37a}
+  }
+</style>
+<defs><marker id="p2-gui-lo-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker><marker id="p2-gui-lo-fail-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="fail-tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="960" height="766" rx="14"/>
+<text x="480" y="38" class="heading">KT-05 gửi 42–44, mất Ack rồi gửi 45–50</text>
+<rect x="51" y="59" width="203" height="39" rx="8" class="head-box"/>
+<text x="152.5" y="84" class="head">Agent giả lập</text>
+<path class="axis" d="M152.5 98 V676"/>
+<rect x="276" y="59" width="203" height="39" rx="8" class="head-box"/>
+<text x="377.5" y="84" class="head">Agent Gateway</text>
+<path class="axis" d="M377.5 98 V676"/>
+<rect x="501" y="59" width="203" height="39" rx="8" class="head-box"/>
+<text x="602.5" y="84" class="head">Agent Management</text>
+<path class="axis" d="M602.5 98 V676"/>
+<rect x="726" y="59" width="203" height="39" rx="8" class="head-box"/>
+<text x="827.5" y="84" class="head">Redpanda</text>
+<path class="axis" d="M827.5 98 V676"/>
+<circle class="step" cx="22" cy="139" r="11"/>
+<text x="22" y="144" class="number">1</text>
+<path class="wire" d="M155.5 139 H373.5" marker-end="url(#p2-gui-lo-tip)"/>
+<text x="265" y="127">UplinkBatch TELEMETRY 42–44</text>
+<text x="265" y="160" class="sub">kiểm 256 bản ghi, 256 KiB trước khi giải mã</text>
+<circle class="step" cx="22" cy="204" r="11"/>
+<text x="22" y="209" class="number">2</text>
+<path class="wire" d="M380.5 204 H598.5" marker-end="url(#p2-gui-lo-tip)"/>
+<text x="490" y="192">ReserveUplink 42–44</text>
+<text x="490" y="225" class="sub">fingerprint SHA-256 từng phần tử</text>
+<circle class="step" cx="22" cy="269" r="11"/>
+<text x="22" y="274" class="number">3</text>
+<path class="wire reply" d="M599.5 269 H381.5" marker-end="url(#p2-gui-lo-tip)"/>
+<text x="490" y="257">Chỗ giữ: Kế toán, KT-05</text>
+<text x="490" y="290" class="sub">giờ nhận lần đầu của từng số</text>
+<circle class="step" cx="22" cy="334" r="11"/>
+<text x="22" y="339" class="number">4</text>
+<path class="wire" d="M380.5 334 H823.5" marker-end="url(#p2-gui-lo-tip)"/>
+<text x="602.5" y="322">Ghi envelope</text>
+<text x="602.5" y="355" class="sub">agent.events.raw · acks=all</text>
+<circle class="step" cx="22" cy="399" r="11"/>
+<text x="22" y="404" class="number">5</text>
+<path class="wire reply" d="M824.5 399 H381.5" marker-end="url(#p2-gui-lo-tip)"/>
+<text x="602.5" y="387">Broker xác nhận</text>
+<circle class="step" cx="22" cy="464" r="11"/>
+<text x="22" y="469" class="number">6</text>
+<path class="wire" d="M380.5 464 H598.5" marker-end="url(#p2-gui-lo-tip)"/>
+<text x="490" y="452">CommitUplink tới 44</text>
+<text x="490" y="485" class="sub">kiểm phiên, dời mốc cùng giao dịch</text>
+<circle class="step" cx="22" cy="529" r="11"/>
+<text x="22" y="534" class="number">7</text>
+<path class="wire fail" d="M374.5 529 H156.5" marker-end="url(#p2-gui-lo-fail-tip)"/>
+<text x="265" y="517">Ack 44</text>
+<text x="265" y="550" class="sub">mất trên đường (ca drop)</text>
+<circle class="step" cx="22" cy="594" r="11"/>
+<text x="22" y="599" class="number">8</text>
+<path class="wire" d="M155.5 594 H598.5" marker-end="url(#p2-gui-lo-tip)"/>
+<text x="377.5" y="582">Hello qua Gateway, OpenSession</text>
+<text x="377.5" y="615" class="sub">đối chiếu mốc, HelloResult báo 44</text>
+<circle class="step" cx="22" cy="659" r="11"/>
+<text x="22" y="664" class="number">9</text>
+<path class="wire" d="M155.5 659 H373.5" marker-end="url(#p2-gui-lo-tip)"/>
+<text x="265" y="647">Gửi 45–50</text>
+<text x="265" y="680" class="sub">Ack 50 sau đủ các bước 2–6</text>
+<rect x="42" y="694" width="876" height="56" rx="8" class="note-box"/>
+<text x="480" y="716" class="summary">Agent chỉ xoá bản ghi khi nhận Ack hoặc khi HelloResult báo mốc đã qua.</text>
+<text x="480" y="738" class="summary">Ack có nghĩa là broker đã giữ đủ bản sao và mốc đã dời.</text>
+</svg>

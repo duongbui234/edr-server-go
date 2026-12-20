@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="586" viewBox="0 0 1100 586" role="img" aria-labelledby="p2-kien-truc-title" aria-describedby="p2-kien-truc-desc">
+<title id="p2-kien-truc-title">EDR Server Phase 2 trong lab</title>
+<desc id="p2-kien-truc-desc">Agent giả lập gửi lô qua Agent Gateway; Agent Management giữ chỗ và mốc; Gateway ghi Redpanda. Event normalize và Event sink chạy Vector, ghi ClickHouse. API Gateway kiểm phiên ở Identity &amp; Access, lấy phạm vi chặn ở Agent Management rồi đọc qua Event Search, nơi cũng hỏi Prometheus cho Tình trạng thu thập.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff;--warn:#a14a12}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:17px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:24px} .head {fill:var(--white);font-weight:700} .topics {fill:var(--white);font-size:15px}
+  .sub {font-size:15px} .start {text-anchor:start} .end {text-anchor:end} .summary {font-size:16px;font-weight:700}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .fail {stroke:var(--warn)} .fail-tip {fill:var(--warn);stroke:none}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:14px;font-weight:700}
+  .sub, text:not([class]) {paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d;--warn:#ffb37a}
+  }
+</style>
+<defs><marker id="p2-kien-truc-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1100" height="586" rx="14"/>
+<text x="550" y="38" class="heading">EDR Server Phase 2 trong lab</text>
+<rect x="55" y="64" width="170" height="44" rx="8" class="head-box"/>
+<text x="140" y="92" class="head">Trình duyệt</text>
+<rect x="325" y="64" width="170" height="44" rx="8" class="head-box"/>
+<text x="410" y="92" class="head">API Gateway</text>
+<rect x="605" y="64" width="170" height="44" rx="8" class="head-box"/>
+<text x="690" y="92" class="head">Identity &amp; Access</text>
+<rect x="875" y="64" width="170" height="44" rx="8" class="head-box"/>
+<text x="960" y="92" class="head">Prometheus</text>
+<rect x="55" y="214" width="170" height="44" rx="8" class="head-box"/>
+<text x="140" y="242" class="head">Agent giả lập</text>
+<rect x="325" y="214" width="170" height="44" rx="8" class="head-box"/>
+<text x="410" y="242" class="head">Agent Gateway</text>
+<rect x="605" y="214" width="170" height="44" rx="8" class="head-box"/>
+<text x="690" y="242" class="head">Agent Management</text>
+<rect x="875" y="214" width="170" height="44" rx="8" class="head-box"/>
+<text x="960" y="242" class="head">Event Search</text>
+<rect x="55" y="336" width="170" height="44" rx="8" class="note-box"/>
+<text x="140" y="364" class="summary">SQLite</text>
+<rect x="325" y="460" width="170" height="44" rx="8" class="head-box"/>
+<text x="410" y="488" class="head">Event normalize</text>
+<rect x="605" y="460" width="170" height="44" rx="8" class="head-box"/>
+<text x="690" y="488" class="head">Event sink</text>
+<rect x="875" y="460" width="170" height="44" rx="8" class="head-box"/>
+<text x="960" y="488" class="head">ClickHouse</text>
+<rect x="325" y="330" width="450" height="56" rx="8" class="head-box"/>
+<text x="550" y="353" class="head">Redpanda</text>
+<text x="550" y="375" class="topics">agent.events.raw · agent.scan · agent.status</text>
+<path class="wire" d="M228 86 H321" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="275" y="77" class="sub">HTTPS 443</text>
+<path class="wire" d="M498 86 H601" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="550" y="77" class="sub">Check</text>
+<path class="wire" d="M430 110 V180 H670 V211" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="550" y="172" class="sub">GetUplinkHolds</text>
+<path class="wire" d="M470 110 V146 H940 V211" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="785" y="138" class="sub">ReadEvents · ReadCollection</text>
+<path class="wire" d="M228 236 H321" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="275" y="227" class="sub">mTLS 8443</text>
+<path class="wire" d="M498 236 H601" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="550" y="227" class="sub">Reserve</text>
+<text x="550" y="256" class="sub">Commit</text>
+<path class="wire" d="M960 212 V111" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="968" y="168" class="sub start">số đo</text>
+<path class="wire" d="M960 260 V457" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="968" y="420" class="sub start">SQL cố định</text>
+<path class="wire" d="M140 260 V333" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="148" y="300" class="sub start">hàng đợi</text>
+<path class="wire" d="M410 260 V327" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="418" y="300" class="sub start">acks=all</text>
+<path class="wire" d="M690 330 V263" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="698" y="300" class="sub start">agent.status</text>
+<path class="wire" d="M380 388 V457" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="372" y="428" class="sub end">đọc nguồn</text>
+<path class="wire" d="M440 460 V391" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="448" y="428" class="sub start">ghi events.norm, DLQ</text>
+<path class="wire" d="M720 388 V457" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="728" y="428" class="sub start">đọc events.norm</text>
+<path class="wire" d="M778 482 H871" marker-end="url(#p2-kien-truc-tip)"/>
+<text x="825" y="473" class="sub">INSERT</text>
+<rect x="42" y="532" width="1016" height="34" rx="8" class="note-box"/>
+<text x="550" y="554" class="summary">Agent Management giữ mốc nhận, chỗ giữ, khoảng mất và phạm vi chặn trong PostgreSQL riêng.</text>
+</svg>

@@ -73,6 +73,13 @@ func DialAgentManagement(addr string, id *mtls.Identity, timeout time.Duration) 
 func dialInternal(addr string, id *mtls.Identity, peer string, timeout time.Duration) (*grpc.ClientConn, error) {
 	return grpc.NewClient(addr,
 		grpc.WithTransportCredentials(credentials.NewTLS(id.ClientTLS(peer))),
+		// Không tra service config qua DNS. Mặc định resolver DNS của gRPC
+		// tra thêm TXT "_grpc_config.<tên>" và chỉ dùng địa chỉ sau khi lượt
+		// tra này xong. DNS nội bộ không có bản ghi đó nên hỏi ra resolver
+		// bên ngoài; một gói mất ở đó làm lời gọi đầu chờ tới 5 giây và trả
+		// 503 dù dịch vụ đích vẫn chạy. Các dịch vụ nội bộ không dùng service
+		// config (TestInternalClientsDoNotWaitForDNSServiceConfig).
+		grpc.WithDisableServiceConfig(),
 		// Mọi RPC có hạn chờ: dịch vụ nội bộ treo thì Gateway trả 503 thay vì giữ kết nối trình duyệt.
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any,
 			cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {

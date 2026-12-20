@@ -169,6 +169,21 @@ type uplinkSender struct {
 	pace *replayPacer
 	// report: số đã làm cộng dồn qua mọi lần send.
 	report DeliverReport
+	// extra: các luồng sự kiện gửi thêm sau telemetry trên cùng phiên, theo
+	// thứ tự (lệnh protection gửi ALERT rồi SCAN). nil với Deliver và chế độ
+	// tải: chỉ gửi telemetry như trước. Số của các luồng này không cộng vào
+	// report.Flush (báo cáo telemetry); phía gọi đọc mốc qua State.Progress.
+	extra []payloadStream
+}
+
+// payloadStream là một luồng sự kiện cùng payload_version của kiểu lô trên
+// luồng đó (uplinkcontract.AlertPayloadV1, ScanPayloadV1), để vòng gửi biết
+// ghép lô kiểu nào cho Gateway.
+type payloadStream struct {
+	// stream: luồng có mốc nhận riêng ở Agent Management.
+	stream uplinkv1.Stream
+	// version: payload_version Gateway dùng để chọn kiểu lô (06.1).
+	version uint32
 }
 
 // newUplinkSender tạo vòng gửi chưa mở phiên.
@@ -190,15 +205,16 @@ func (u *uplinkSender) close() {
 }
 
 // send gửi hết bản ghi telemetry đang chờ trên phiên đang mở (mở phiên mới
-// nếu cần), rồi gửi một Status khi withStatus, theo đúng cách xử lý lỗi Deliver
-// mô tả. Phiên còn mở sau khi send trả nil, để lần send sau dùng tiếp.
+// nếu cần), rồi các luồng trong u.extra, rồi một Status khi withStatus, theo
+// đúng cách xử lý lỗi Deliver mô tả. Phiên còn mở sau khi send trả nil, để
+// lần send sau dùng tiếp.
 //
 // Tham số:
 //   - ctx:        huỷ thì dừng giữa chừng; bản ghi chưa Ack vẫn ở hàng đợi.
-//   - withStatus: gửi thêm một Status sau khi hàng đợi telemetry rỗng.
+//   - withStatus: gửi thêm một Status sau khi hàng đợi sự kiện rỗng.
 //
-// Trả nil khi hàng đợi telemetry rỗng (và Status đã gửi nếu được yêu cầu);
-// lỗi vĩnh viễn như Deliver; ctx.Err() khi bị huỷ.
+// Trả nil khi hàng đợi telemetry và các luồng thêm đều rỗng (và Status đã
+// gửi nếu được yêu cầu); lỗi vĩnh viễn như Deliver; ctx.Err() khi bị huỷ.
 func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 	for {
 		var err error
@@ -228,6 +244,18 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 			u.report.Flush.Dropped += flushed.Dropped
 			if flushed.Acked > 0 || flushed.Gaps > 0 {
 				u.schedule.succeeded() // Server nhận được dữ liệu hay khoảng: đợt thất bại kết thúc.
+			}
+			// Các luồng thêm chỉ gửi khi telemetry đã rỗng: lỗi ở telemetry
+			// thì thử lại cả vòng, luồng thêm chờ tới vòng sau như Status.
+			for _, more := range u.extra {
+				if err != nil {
+					break
+				}
+				var sent FlushResult
+				sent, err = u.session.flushStream(ctx, more.stream, more.version)
+				if sent.Acked > 0 {
+					u.schedule.succeeded()
+				}
 			}
 			if err == nil && withStatus {
 				// Gửi hết sự kiện rồi mới báo Status: lúc này hàng đợi

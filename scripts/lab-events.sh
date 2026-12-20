@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# make lab-events: nghiệm thu luồng sự kiện của mốc 2A (ticket 14 Phase 2,
-# kế hoạch "Nghiệm thu Phase 2" và bảng case mục 4).
+# make lab-events: nghiệm thu luồng sự kiện của mốc 2A và 2B (ticket 14 và 20
+# Phase 2, kế hoạch "Nghiệm thu Phase 2" và bảng case mục 4).
 #
 # Phần 1 chạy trên một project Compose tạm (seam 1 của spec: Agent giả lập
 # vào, API Gateway HTTPS ra) với cổng riêng, rồi dọn đúng project đó; lab làm
@@ -20,6 +20,9 @@
 #      RETRY_LATER, không ai thấy 44; đối soát rồi gửi bù 44–50 qua hai nhóm.
 #   7. Khôi phục về epoch cũ (Q49): B báo 500 và B báo 0.
 #   8. Thiếu bằng chứng: 44 vẫn bị chặn qua khởi động lại, Prometheus thấy.
+#   9. Mốc 2B: một cảnh báo tại máy (ALERT) và ba bản ghi lịch sử bảo vệ (SCAN)
+#      tra cứu được qua HTTPS theo loại, hạn 90 ngày tính từ giờ nhận đầu,
+#      phát lại agent.scan không nhân đôi ID và giữ giờ nhận.
 # Các ca nhóm dùng fixture giới hạn nhóm của Identity & Access (06.23 việc mở 10).
 #
 # Phần 2 chạy các test tích hợp đặt tên trên Redpanda, Vector, ClickHouse ghim
@@ -119,11 +122,15 @@ redpanda_rpk() {
     -e RPK_BROKERS=redpanda:9092 -e RPK_GLOBALS_COMMAND_TIMEOUT=30s redpanda rpk "$@"
 }
 
-# raw_offsets in offset các envelope key $1 (agent_id) trên agent.events.raw
-# (một partition trong lab), đọc từ đầu tới offset cuối lúc gọi.
-raw_offsets() {
-  redpanda_rpk topic consume agent.events.raw --offset :end --format '%k %o\n' | awk -v key="$1" '$1 == key { print $2 }'
+# topic_offsets in offset các envelope key $2 (agent_id) trên topic $1 (một
+# partition trong lab), đọc từ đầu tới offset cuối lúc gọi.
+topic_offsets() {
+  redpanda_rpk topic consume "$1" --offset :end --format '%k %o\n' | awk -v key="$2" '$1 == key { print $2 }'
 }
+
+# raw_offsets in offset các envelope của Agent $1 trên agent.events.raw
+# (telemetry và cảnh báo tại máy).
+raw_offsets() { topic_offsets agent.events.raw "$1"; }
 
 # clickhouse_sql chạy câu SQL $1 bằng tài khoản quản trị của lab.
 clickhouse_sql() {
@@ -186,6 +193,7 @@ holds_of() {
 declare -A hostnames=(
   [kt05]=KT-05 [store]=KT-STORE [q15]=KT-Q15 [image]=KT-IMAGE
   [q50]=KT-05 [q50miss]=KT-MISS [q49]=KT-Q49 [q49zero]=KT-Q49-ZERO
+  [prot]=KT-PROT
 )
 
 # sim chạy agent giả lập trên mạng Compose. $1 = tệp trạng thái (tên ngắn),
@@ -265,8 +273,9 @@ scoped_user() {
 }
 
 # event_id tính ID sự kiện theo 06.4 mục 2 (rawcontract.EventID): Agent $1,
-# epoch hex $2, số $3 của luồng TELEMETRY (1).
-event_id() { printf 'edr-uplink-v1:%s:%s:1:%s' "$1" "$2" "$3" | sha256sum | cut -d' ' -f1; }
+# epoch hex $2, số $3 của luồng $4 (giá trị enum Stream: 1 TELEMETRY, mặc
+# định; 2 ALERT; 3 SCAN).
+event_id() { printf 'edr-uplink-v1:%s:%s:%s:%s' "$1" "$2" "${4:-1}" "$3" | sha256sum | cut -d' ' -f1; }
 
 # ids_for in ID của các số $3–$4, sắp xếp, cho Agent $1 và epoch $2.
 ids_for() {
@@ -601,6 +610,65 @@ check "phạm vi chặn còn sau khởi động lại" same "$(holds_of "$q50mis
 check "Prometheus thấy đúng một khoảng đang chặn" eventually 90 prom_has 'edr_agent_management_receive_holds==1'
 check "44 của KT-MISS không hiện ở danh sách và chi tiết" \
   same "$(list_ids "$admin_jar" "$q50miss" "$window_all" | grep -c "$(event_id "$q50miss" "$q50miss_epoch" 44)") $(detail_code "$admin_jar" "$(event_id "$q50miss" "$q50miss_epoch" 44)")" "0 404"
+
+echo "9. Mốc 2B: cảnh báo tại máy và lịch sử bảo vệ qua HTTPS"
+out="$(sim prot protection || true)"
+prot="$(field agent_id "$out")"
+prot_epoch="$(field queue_epoch "$out")"
+require "KT-PROT gửi một cảnh báo (ALERT 1) và ba bản ghi lịch sử (SCAN 1–3) (${out:-không có kết quả})" \
+  grep -Eq 'alert_acked=1 scan_acked=3$' <<<"$out"
+# ID mong đợi theo luồng (06.4 mục 2): ALERT là luồng 2, SCAN là luồng 3; số
+# thứ tự theo internal/agentsim/protection.go (S1, Q1, T1).
+prot_alert="$(event_id "$prot" "$prot_epoch" 1 2)"
+prot_scan="$(event_id "$prot" "$prot_epoch" 1 3)"
+prot_quarantine="$(event_id "$prot" "$prot_epoch" 2 3)"
+prot_tamper="$(event_id "$prot" "$prot_epoch" 3 3)"
+prot_ids="$(printf '%s\n' "$prot_alert" "$prot_scan" "$prot_quarantine" "$prot_tamper" | sort)"
+# Mọi bản ghi phát sinh lúc 01:00:00 UTC ngày 02/12/2026, ngoài cửa sổ dải 1–50.
+window_prot="from=2026-12-02T00:59:00.000Z&to=2026-12-02T01:01:00.000Z"
+check "đúng bốn sự kiện tra cứu được qua HTTPS, ID theo luồng ALERT và SCAN" \
+  eventually 90 ids_are "$admin_jar" "$prot" "$window_prot" "$prot_ids"
+items="$(list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&limit=200" || true)"
+check "loại sự kiện: hai 2004 (cảnh báo, can thiệp), một 6007 (quét), một 7002 (cách ly)" \
+  same "$(jq -r '.class_uid' <<<"$items" | sort -n | paste -sd' ')" "2004 2004 6007 7002"
+# by_class in ID (sắp xếp) Administrator thấy của KT-PROT khi lọc class_uid $1.
+by_class() { list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&class_uid=$1&limit=200" | jq -r '.event_id' | sort; }
+check "lọc class_uid=6007 chỉ ra báo cáo quét" same "$(by_class 6007)" "$prot_scan"
+check "lọc class_uid=7002 chỉ ra lần cách ly" same "$(by_class 7002)" "$prot_quarantine"
+check "lọc class_uid=2004 ra cảnh báo tại máy và can thiệp" \
+  same "$(by_class 2004)" "$(printf '%s\n' "$prot_alert" "$prot_tamper" | sort)"
+# detail_field in giá trị jq $2 trong chi tiết sự kiện $1 mà Administrator thấy.
+detail_field() { console_curl -b "$admin_jar" "$base/api/v1/events/$1" | jq -r "$2"; }
+check "chi tiết cảnh báo tại máy: is_alert, finding_info.uid A1" \
+  same "$(detail_field "$prot_alert" '"\(.ocsf.is_alert) \(.ocsf.finding_info.uid)"')" "true A1"
+check "chi tiết báo cáo quét: scan.uid S1, 12 tệp, 1 phát hiện" \
+  same "$(detail_field "$prot_scan" '"\(.ocsf.scan.uid) \(.ocsf.num_files) \(.ocsf.num_detections)"')" "S1 12 1"
+check "chi tiết cách ly: edr.item_id Q1" same "$(detail_field "$prot_quarantine" '.ocsf.edr.item_id')" Q1
+check "chi tiết can thiệp: finding_info.uid T1, edr.tamper_type synthetic" \
+  same "$(detail_field "$prot_tamper" '"\(.ocsf.finding_info.uid) \(.ocsf.edr.tamper_type)"')" "T1 synthetic"
+check "fixture Kế toán thấy cả bốn, Nhân sự không thấy" \
+  same "$(list_ids "$kt_jar" "$prot" "$window_prot" | paste -sd' ')|$(list_ids "$ns_jar" "$prot" "$window_prot")" \
+  "$(paste -sd' ' <<<"$prot_ids")|"
+# Hạn lưu (06.4 mục 5): cảnh báo và lịch sử bảo vệ 90 ngày, telemetry 7 ngày,
+# đều tính từ giờ nhận đầu tiên (received_at).
+retention_of() { clickhouse_sql "SELECT DISTINCT dateDiff('second', received_at, expires_at) FROM edr.events WHERE agent_id = '$1'"; }
+check "hạn của cảnh báo và lịch sử bảo vệ là 90 ngày sau giờ nhận" same "$(retention_of "$prot")" 7776000
+check "hạn của telemetry KT-05 là 7 ngày sau giờ nhận" same "$(retention_of "$kt05")" 604800
+prot_received="$(jq -r '"\(.event_id) \(.received_at)"' <<<"$items" | sort)"
+scan_offset="$(topic_offsets agent.scan "$prot" | head -1)"
+check "một envelope SCAN của KT-PROT trên agent.scan, cảnh báo nằm trên agent.events.raw" \
+  same "$(topic_offsets agent.scan "$prot" | wc -l) $(raw_offsets "$prot" | wc -l)" "1 1"
+rows_before="$(store_rows "$prot")"
+"${compose[@]}" stop event-normalize >/dev/null 2>&1
+rewound="$(rewind edr-event-normalize-scan "agent.scan:0:${scan_offset:-0}" || true)"
+"${compose[@]}" start event-normalize >/dev/null 2>&1
+check "lùi group edr-event-normalize-scan về envelope SCAN của KT-PROT (offset ${scan_offset:-?})" \
+  grep -q '^rewound .* group=edr-event-normalize-scan ' <<<"$rewound"
+scan_doubled() { (( $(store_rows "$prot") >= rows_before + 3 )); }
+check "Event sink ghi bản sao vật lý của ba bản ghi lịch sử sau khi phát lại" eventually 120 scan_doubled
+after="$(list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&limit=200" | jq -r '"\(.event_id) \(.received_at)"' | sort || true)"
+check "sau phát lại vẫn bốn sự kiện, cùng ID và cùng giờ nhận" same "$after" "$prot_received"
+check "sau phát lại hạn vẫn 90 ngày từ giờ nhận đầu" same "$(retention_of "$prot")" 7776000
 
 for jar in "$admin_jar" "$kt_jar" "$ns_jar"; do
   console_curl -b "$jar" -o /dev/null -X POST -H "X-CSRF-Token: $(console_curl -b "$jar" "$base/api/v1/auth/session" | jq -r '.csrf_token // empty')" \
