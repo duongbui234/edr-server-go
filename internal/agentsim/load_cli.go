@@ -1,0 +1,202 @@
+package agentsim
+
+import (
+	"context"
+	"crypto/x509"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/duongbui234/edr-server-go/internal/platform/config"
+)
+
+// LoadCLIConfig là cấu hình của hai lệnh load-enroll và load (ticket 19
+// Phase 2, kế hoạch "Thử tải Phase 2B"), đọc từ biến môi trường như các
+// lệnh khác. Không có EDR_AGENT_SIM_STATE_FILE: mỗi Agent một tệp SQLite
+// agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
+type LoadCLIConfig struct {
+	// GatewayAddr, ServerName, CAFile, EnrollToken: như CLIConfig.
+	GatewayAddr string `env:"EDR_AGENT_SIM_GATEWAY_ADDR,required"`
+	ServerName  string `env:"EDR_AGENT_SIM_SERVER_NAME"`
+	CAFile      string `env:"EDR_AGENT_SIM_CA_FILE,required"`
+	EnrollToken string `env:"EDR_AGENT_SIM_ENROLL_TOKEN"`
+	// ReplyTimeout: hạn chờ trả lời sau mỗi lô (Config.ReplyTimeout). Mặc
+	// định 30 giây: lâu hơn nhiều so với Ack bình thường (p99 ≤ 2 giây theo
+	// Q31) nhưng đủ ngắn để Agent bị ngắt mạng mở phiên mới trong bài thử.
+	// Phải dương.
+	ReplyTimeout time.Duration `env:"EDR_AGENT_SIM_REPLY_TIMEOUT" envDefault:"30s"`
+	// Dir: thư mục tệp trạng thái và kết quả thô (LoadConfig.Dir).
+	Dir string `env:"EDR_AGENT_SIM_LOAD_DIR,required"`
+	// Agents, FirstIndex: số Agent và chỉ số đầu (LOAD-NNN).
+	Agents     int `env:"EDR_AGENT_SIM_LOAD_AGENTS" envDefault:"100"`
+	FirstIndex int `env:"EDR_AGENT_SIM_LOAD_FIRST_INDEX" envDefault:"1"`
+	// Rate: sự kiện/giây mỗi Agent; Window: thời gian gom tối đa.
+	Rate   int           `env:"EDR_AGENT_SIM_LOAD_RATE" envDefault:"2"`
+	Window time.Duration `env:"EDR_AGENT_SIM_LOAD_WINDOW" envDefault:"1s"`
+	// Duration: thời gian phát; Drain: hạn gửi nốt sau đó.
+	Duration time.Duration `env:"EDR_AGENT_SIM_LOAD_DURATION" envDefault:"15m"`
+	Drain    time.Duration `env:"EDR_AGENT_SIM_LOAD_DRAIN" envDefault:"2m"`
+	// StartAt: giờ bắt đầu phát (RFC 3339); rỗng thì bắt đầu ngay khi mọi
+	// Agent đã mở phiên.
+	StartAt time.Time `env:"EDR_AGENT_SIM_LOAD_START_AT"`
+	// StatusEvery: chu kỳ Status mỗi Agent.
+	StatusEvery time.Duration `env:"EDR_AGENT_SIM_LOAD_STATUS_INTERVAL" envDefault:"60s"`
+	// Seed: hạt giống nội dung, khác seed của KT-05 để hai bộ dữ liệu không lẫn.
+	Seed uint64 `env:"EDR_AGENT_SIM_LOAD_SEED" envDefault:"19"`
+	// EnrollConcurrency: số Agent đăng ký hoặc mở phiên đầu cùng lúc.
+	EnrollConcurrency int `env:"EDR_AGENT_SIM_LOAD_ENROLL_CONCURRENCY" envDefault:"16"`
+	// WatchNetwork: phát tín hiệu mạng phục hồi (Q46) khi giao diện mạng
+	// của container trở lại; tắt để thử Agent không có tín hiệu này.
+	WatchNetwork bool `env:"EDR_AGENT_SIM_LOAD_WATCH_NETWORK" envDefault:"true"`
+	// APIURL…APIPassword: Event Search qua API Gateway (LoadConfig). Mật
+	// khẩu đọc từ biến môi trường, không từ đối số, để không lộ qua ps.
+	APIURL        string `env:"EDR_AGENT_SIM_LOAD_API_URL"`
+	APIOrigin     string `env:"EDR_AGENT_SIM_LOAD_API_ORIGIN"`
+	APIServerName string `env:"EDR_AGENT_SIM_LOAD_API_SERVER_NAME" envDefault:"localhost"`
+	APICAFile     string `env:"EDR_AGENT_SIM_LOAD_API_CA_FILE"`
+	APIUser       string `env:"EDR_AGENT_SIM_LOAD_API_USER"`
+	APIPassword   string `env:"EDR_AGENT_SIM_LOAD_API_PASSWORD"`
+	// SampleEvery: lấy mẫu một trong mỗi SampleEvery bản ghi của một Agent.
+	// Mặc định 200: 100 Agent × 2 sự kiện/giây cho khoảng một mẫu mỗi giây,
+	// đủ cho p95 mà không thêm tải đáng kể lên Event Search.
+	SampleEvery int `env:"EDR_AGENT_SIM_LOAD_SAMPLE_EVERY" envDefault:"200"`
+	// PageInterval: chu kỳ đọc trang 50 dòng trong 24 giờ; 0 thì không đọc.
+	PageInterval time.Duration `env:"EDR_AGENT_SIM_LOAD_PAGE_INTERVAL" envDefault:"5s"`
+	// SampleTimeout, ProbeGrace: như LoadConfig.
+	SampleTimeout time.Duration `env:"EDR_AGENT_SIM_LOAD_SAMPLE_TIMEOUT" envDefault:"15m"`
+	ProbeGrace    time.Duration `env:"EDR_AGENT_SIM_LOAD_PROBE_GRACE" envDefault:"2m"`
+}
+
+// Lệnh con của chế độ tải.
+const (
+	// cmdLoadEnroll: đăng ký các Agent của bài thử, chưa phát gì.
+	cmdLoadEnroll = "load-enroll"
+	// cmdLoad: chạy bài thử (RunLoad).
+	cmdLoad = "load"
+)
+
+// loadCommands là các lệnh con có cấu hình riêng (LoadCLIConfig), Main
+// chạy trước khi đọc CLIConfig và mở tệp trạng thái đơn.
+var loadCommands = map[string]func(context.Context, io.Writer) error{
+	cmdLoadEnroll: runLoadEnroll,
+	cmdLoad:       runLoadCommand,
+}
+
+// loadSetup đọc LoadCLIConfig, kiểm cấu hình và dựng Config, LoadConfig.
+//
+// Trả cấu hình nối Gateway và cấu hình bài thử; lỗi khi thiếu biến bắt
+// buộc, giá trị sai, hay CA đọc không được.
+func loadSetup() (Config, LoadConfig, error) {
+	var cfg LoadCLIConfig
+	if err := config.Load(&cfg); err != nil {
+		return Config{}, LoadConfig{}, err
+	}
+	lc := LoadConfig{
+		Dir: cfg.Dir, Agents: cfg.Agents, FirstIndex: cfg.FirstIndex, Rate: cfg.Rate, Window: cfg.Window,
+		Duration: cfg.Duration, Drain: cfg.Drain, StartAt: cfg.StartAt, StatusEvery: cfg.StatusEvery,
+		Seed: cfg.Seed, EnrollConcurrency: cfg.EnrollConcurrency, WatchNetwork: cfg.WatchNetwork,
+		APIURL: cfg.APIURL, APIOrigin: cfg.APIOrigin, APIServerName: cfg.APIServerName,
+		APIUser: cfg.APIUser, APIPassword: cfg.APIPassword, SampleEvery: cfg.SampleEvery,
+		SampleTimeout: cfg.SampleTimeout, ProbeGrace: cfg.ProbeGrace, PageEvery: cfg.PageInterval,
+	}
+	// Kiểm cấu hình bài thử trước khi đọc tệp, để lỗi nêu đúng biến sai.
+	if err := lc.validate(); err != nil {
+		return Config{}, LoadConfig{}, err
+	}
+	if cfg.ReplyTimeout <= 0 {
+		return Config{}, LoadConfig{}, fmt.Errorf("EDR_AGENT_SIM_REPLY_TIMEOUT = %s, phải dương", cfg.ReplyTimeout)
+	}
+	roots, err := readPool(cfg.CAFile)
+	if err != nil {
+		return Config{}, LoadConfig{}, err
+	}
+	if cfg.APICAFile != "" {
+		if lc.APIRootCAs, err = readPool(cfg.APICAFile); err != nil {
+			return Config{}, LoadConfig{}, err
+		}
+	}
+	return Config{
+		GatewayAddr:  cfg.GatewayAddr,
+		ServerName:   cfg.ServerName,
+		RootCAs:      roots,
+		Token:        cfg.EnrollToken,
+		ReplyTimeout: cfg.ReplyTimeout, // Mạng đứt im lặng thì mở phiên mới thay vì chờ mãi.
+		// Agent sản phẩm thương lượng bí mật gỡ cài đặt; giữ như mặc định của CLI.
+		SupportsUninstallSecret: true,
+	}, lc, nil
+}
+
+// readPool đọc tệp PEM path thành tập CA tin cậy.
+//
+// Trả lỗi khi đọc tệp lỗi hay tệp không có chứng chỉ PEM nào.
+func readPool(path string) (*x509.CertPool, error) {
+	pem, err := os.ReadFile(path) // #nosec G304 -- đường dẫn do người vận hành cấu hình
+	if err != nil {
+		return nil, fmt.Errorf("đọc CA: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("%s không có chứng chỉ PEM nào", path)
+	}
+	return pool, nil
+}
+
+// runLoadEnroll là lệnh con load-enroll: đăng ký các Agent chưa đăng ký của
+// bài thử, in "load-enroll agents=N".
+//
+// Tham số:
+//   - ctx:    huỷ khi nhận tín hiệu dừng.
+//   - stdout: nơi in một dòng kết quả.
+//
+// Trả lỗi cấu hình, đăng ký hay in.
+func runLoadEnroll(ctx context.Context, stdout io.Writer) error {
+	cfg, lc, err := loadSetup()
+	if err != nil {
+		return err
+	}
+	n, err := EnrollLoadAgents(ctx, cfg, lc)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "load-enroll agents=%d\n", n)
+	return err
+}
+
+// runLoadCommand là lệnh con load: chạy RunLoad và in một dòng tổng
+// "load agents=… generated=… acked=… failed=… acks=… samples=… pages=…".
+//
+// Tham số:
+//   - ctx:    huỷ khi nhận tín hiệu dừng; kết quả đã có vẫn được ghi.
+//   - stdout: nơi in một dòng kết quả.
+//
+// Trả lỗi của RunLoad, lỗi khi có Agent báo lỗi (đã nêu trong agents.csv),
+// hay lỗi in.
+func runLoadCommand(ctx context.Context, stdout io.Writer) error {
+	cfg, lc, err := loadSetup()
+	if err != nil {
+		return err
+	}
+	summary, err := RunLoad(ctx, cfg, lc)
+	if err != nil {
+		return err
+	}
+	var generated, acked int64
+	var failed []string
+	for _, a := range summary.Agents {
+		generated += a.Generated
+		acked += a.AckedSeq
+		if a.Error != "" {
+			failed = append(failed, fmt.Sprintf("%s: %s", a.Hostname, a.Error))
+		}
+	}
+	if _, err := fmt.Fprintf(stdout, "load agents=%d generated=%d acked=%d failed=%d acks=%d samples=%d pages=%d\n",
+		len(summary.Agents), generated, acked, len(failed), summary.Acks, summary.Samples, summary.Pages); err != nil {
+		return err
+	}
+	if len(failed) > 0 {
+		// Báo lỗi đầu tiên để script thấy ngay; mọi lỗi nằm trong agents.csv.
+		return fmt.Errorf("%d Agent lỗi, ví dụ %s", len(failed), failed[0])
+	}
+	return nil
+}

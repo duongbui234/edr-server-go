@@ -95,7 +95,7 @@ const (
 	cmdNewQueue = "new-queue"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
-		" | " + cmdKT05Plan + " | " + cmdNewQueue
+		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdLoadEnroll + " | " + cmdLoad
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -142,6 +142,10 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         kết nối, làm đầy hàng đợi để bỏ 42–1000, rồi nối lại gửi
 //	         GapNotice trước và phần còn lại sau. Cần trần nhỏ
 //	         (EDR_AGENT_SIM_QUEUE_LIMIT_BYTES=65536).
+//	load-enroll
+//	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
+//	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
+//	load     chạy bài thử tải (RunLoad), ghi kết quả thô vào cùng thư mục.
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -155,14 +159,25 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     batches=… acked=… acked_seq=…" (queue-full);
 //     "kt05-plan agent_id=… queue_epoch=… received=… batches=… acked=…
 //     acked_seq=… ack_dropped=…" (kt05-plan);
-//     "new-queue agent_id=… queue_epoch=… dropped=…" (new-queue).
+//     "new-queue agent_id=… queue_epoch=… dropped=…" (new-queue);
+//     "load-enroll agents=…" (load-enroll);
+//     "load agents=… generated=… acked=… failed=… acks=… samples=…
+//     pages=…" (load).
 //
 // Trả lỗi khi lệnh con sai; cấu hình sai, CA hay tệp trạng thái đọc không
 // được; Enroll thất bại; với kt05 khi phiên hay lô thất bại; với
 // fetch-package khi tên tệp gói không hợp lệ, không tạo được thư mục tải,
 // hay tải gói lỗi (xem DownloadPackage).
 func Main(ctx context.Context, args []string, stdout io.Writer) error {
-	if len(args) != 1 || commands[args[0]] == nil {
+	if len(args) != 1 {
+		return errors.New(usage)
+	}
+	// Lệnh tải có cấu hình riêng và mỗi Agent một tệp trạng thái, nên chạy
+	// trước khi đọc CLIConfig (vốn bắt buộc EDR_AGENT_SIM_STATE_FILE).
+	if run := loadCommands[args[0]]; run != nil {
+		return run(ctx, stdout)
+	}
+	if commands[args[0]] == nil {
 		return errors.New(usage)
 	}
 	var cfg CLIConfig
