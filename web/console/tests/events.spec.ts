@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const agentID = "7dcff4ce-88bf-463e-8482-e9bf56ed7af1";
 const eventID = "d".repeat(64);
@@ -9,13 +9,18 @@ const item = {
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
 
-test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải lại", async ({ page }) => {
+// Phiên read_only giả lập; quyền đọc sự kiện vẫn do backend kiểm ở mỗi lượt gọi.
+async function authenticate(page: Page) {
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
     user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role: "read_only",
     password_change_required: false, csrf_token: "a".repeat(43),
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
+}
+
+test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải lại", async ({ page }) => {
+  await authenticate(page);
   await page.route(/\/api\/v1\/events(?:\?|$)/, (route) => {
     const query = new URL(route.request().url()).searchParams;
     return route.fulfill({ json: query.has("cursor") ? { items: [item], next_cursor: null } : query.has("time_basis")
@@ -47,4 +52,35 @@ test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải
   await page.reload();
   await expect(page.getByRole("region", { name: "JSON OCSF" })).toContainText('"class_uid": 3002');
   await expect(page.getByText("Thất bại", { exact: true })).toBeVisible();
+});
+
+test("kho lỗi không hiện thành trang rỗng; thử lại và mở theo ID báo đúng lỗi", async ({ page }) => {
+  await authenticate(page);
+  let listCalls = 0;
+  await page.route(/\/api\/v1\/events(?:\?|$)/, (route) => {
+    listCalls += 1;
+    return listCalls === 1 ? route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } })
+      : route.fulfill({ json: { items: [item], next_cursor: null } });
+  });
+  let detailCalls = 0;
+  await page.route(/\/api\/v1\/events\/[^/?]+$/, (route) => {
+    detailCalls += 1;
+    return route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
+  });
+
+  await page.goto(`/events?agent_id=${agentID}`);
+  await expect(page.getByRole("alert")).toContainText("Chưa thể kết nối với EDR Server. Vui lòng thử lại.");
+  await expect(page.getByText("Không có sự kiện phù hợp.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByRole("row").filter({ hasText: eventID })).toContainText("Chưa biết");
+  expect(listCalls).toBe(2);
+
+  await page.goto(`/events/${eventID}`);
+  await expect(page.getByRole("alert")).toContainText("Không tìm thấy sự kiện.");
+  await expect(page.getByRole("region", { name: "JSON OCSF" })).toHaveCount(0);
+  expect(detailCalls).toBe(1);
+  // Mã sai định dạng bị chặn ở trình duyệt, không gọi API chi tiết.
+  await page.goto("/events/khong-hop-le");
+  await expect(page.getByRole("alert")).toContainText("Mã sự kiện không hợp lệ.");
+  expect(detailCalls).toBe(1);
 });
