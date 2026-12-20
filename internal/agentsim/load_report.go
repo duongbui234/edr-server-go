@@ -150,6 +150,13 @@ type loadReportInput struct {
 	disk    []reportDisk
 	api     []reportAPI
 	parts   []string
+	topics  []reportTopic
+}
+
+// reportTopic là dung lượng một topic Redpanda cuối bài (topics.txt).
+type reportTopic struct {
+	name  string
+	bytes int64
 }
 
 // loadWindow là các mốc thời gian của bài, mili giây Unix.
@@ -272,7 +279,64 @@ func readLoadReport(dir string) (loadReportInput, error) {
 			return in, err
 		}
 	}
+	topics, err := readTopics(filepath.Join(dir, "topics.txt"))
+	if err != nil {
+		return in, err
+	}
+	in.topics = topics
 	return in, nil
+}
+
+// readTopics đọc bảng "rpk cluster logdirs describe --aggregate-into topic"
+// mà scripts/lab-load.sh lưu cuối bài: dòng tiêu đề có cột TOPIC và SIZE
+// (byte), các cột cách nhau bằng khoảng trắng. Kích thước này là byte thật
+// của log, không gồm phần Redpanda cấp trước cho segment như "du".
+//
+// Tham số:
+//   - path: đường dẫn topics.txt; không có tệp thì trả rỗng.
+//
+// Trả các topic theo thứ tự trong tệp; lỗi khi không đọc được tệp, thiếu cột
+// hay SIZE không phải số.
+func readTopics(path string) ([]reportTopic, error) {
+	body, err := os.ReadFile(path) // #nosec G304 -- tệp trong thư mục kết quả
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	topicCol, sizeCol := -1, -1
+	var out []reportTopic
+	for _, line := range strings.Split(string(body), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if topicCol < 0 {
+			topicCol, sizeCol = slices.Index(fields, "TOPIC"), slices.Index(fields, "SIZE")
+			if topicCol < 0 || sizeCol < 0 {
+				return nil, fmt.Errorf("%s: dòng đầu thiếu cột TOPIC hoặc SIZE", path)
+			}
+			continue
+		}
+		if len(fields) <= max(topicCol, sizeCol) {
+			continue // Dòng báo lỗi của rpk, không có kích thước.
+		}
+		size, err := strconv.ParseInt(fields[sizeCol], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("%s: SIZE %q: %w", path, fields[sizeCol], err)
+		}
+		out = append(out, reportTopic{name: fields[topicCol], bytes: size})
+	}
+	return out, nil
+}
+
+// fmtBytes định dạng byte: dưới 1 MiB theo KiB, còn lại theo MiB.
+func fmtBytes(v float64) string {
+	if v < 1<<20 {
+		return fmt.Sprintf("%.1f KiB", v/(1<<10))
+	}
+	return fmt.Sprintf("%.1f MiB", v/(1<<20))
 }
 
 // readRun đọc bốn tệp CSV của một tiến trình tải.
@@ -817,6 +881,17 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 			perEvent = bytes / rows
 		}
 		fmt.Fprintf(&b, "\nBảng `edr.events`: %.0f dòng vật lý, %.1f MiB trên đĩa (%.0f byte mỗi dòng sau nén).\n", rows, bytes/(1<<20), perEvent)
+	}
+	if len(in.topics) > 0 {
+		b.WriteString("\n| Topic | Dung lượng cuối bài | Byte mỗi ID logic |\n| --- | --- | --- |\n")
+		for _, t := range in.topics {
+			perEvent := "-"
+			if logical > 0 {
+				perEvent = fmt.Sprintf("%.0f B", float64(t.bytes)/float64(logical))
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s |\n", t.name, fmtBytes(float64(t.bytes)), perEvent)
+		}
+		b.WriteString("\nDung lượng log theo `rpk cluster logdirs describe` (một bản sao, chưa gồm phần cấp trước cho segment). Byte mỗi ID logic chia cho mọi ID của bài, kể cả topic không chở sự kiện.\n")
 	}
 	fmt.Fprintf(&b, "\nEvent Search (Administrator, theo Agent): %s.\n", strings.Join(apiParts, "; "))
 

@@ -149,10 +149,17 @@ func TestLoadReportSteadyThresholds(t *testing.T) {
 		storeRow(t, agentB, 2, 1_000_500, 1_001_500, 1), storeRow(t, agentB, 3, 1_001_000, 1_002_000, 1),
 	})
 	d.write("api-check.tsv", fmt.Sprintf("1\t%s\t3\t3\t0\n2\t%s\t3\t3\t0\n", agentA.id, agentB.id))
+	// Kích thước topic theo "rpk cluster logdirs describe --aggregate-into topic".
+	d.write("topics.txt", "BROKER  DIR                     TOPIC             SIZE\n"+
+		"0       /var/lib/redpanda/data  agent.events.raw  1200\n"+
+		"0       /var/lib/redpanda/data  events.norm       6144\n")
 
 	r, err := agentsim.LoadReport(d.dir)
 	require.NoError(t, err)
 	require.Equal(t, "steady", r.Test)
+	// Sáu ID logic: 1200 B và 6 KiB trên topic là 200 B và 1024 B mỗi sự kiện.
+	require.Contains(t, r.Markdown, "| agent.events.raw | 1.2 KiB | 200 B |")
+	require.Contains(t, r.Markdown, "| events.norm | 6.0 KiB | 1024 B |")
 	require.True(t, check(t, r, checkAckP95).Pass, "p95 = 100 ms")
 	require.Equal(t, "100 ms", check(t, r, checkAckP95).Value)
 	require.False(t, check(t, r, checkAckP99).Pass, "p99 = 3 giây vượt 2 giây")
