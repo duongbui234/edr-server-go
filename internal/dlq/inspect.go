@@ -155,6 +155,15 @@ func showCommand(ctx context.Context, opts Options, args []string, stdout io.Wri
 	if err := checkTopic(opts, *topic); err != nil {
 		return err
 	}
+	// want là toạ độ nguồn cần tìm, đọc cùng luật với rewind: "007" và "7"
+	// là cùng một offset.
+	var want Coordinate
+	if !byCoordinate {
+		var err error
+		if want, err = ParseCoordinate(*source); err != nil {
+			return err
+		}
+	}
 	ranges, err := topicRanges(ctx, opts, *topic)
 	if err != nil {
 		return err
@@ -181,7 +190,7 @@ func showCommand(ctx context.Context, opts Options, args []string, stdout io.Wri
 				return nil // Header lặp: không xác định được nguồn, không khớp toạ độ nào.
 			}
 			at, err := sourceCoordinate(headers)
-			if err != nil || at.String() != *source {
+			if err != nil || at != want {
 				return nil
 			}
 			found++
@@ -192,7 +201,7 @@ func showCommand(ctx context.Context, opts Options, args []string, stdout io.Wri
 		}
 	}
 	if found == 0 {
-		return fmt.Errorf("không có bản ghi DLQ nào của nguồn %s trong %s", *source, *topic)
+		return fmt.Errorf("không có bản ghi DLQ nào của nguồn %s trong %s", want, *topic)
 	}
 	return nil
 }

@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,10 +21,48 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
-// rewindCommand nhận args sau "rewind", dùng broker, danh tính và database
-// trong opts. In kế hoạch hoặc kết quả vào out. Cờ sai, không chứng minh được
-// toạ độ còn giữ/group rỗng, hoặc lỗi ghi offset/kiểm toán đều trả lỗi.
-// ctx huỷ thao tác, nhưng vẫn cho lần ghi kiểm toán cuối một hạn riêng.
+const (
+	// rewindTimeout là hạn của cả lệnh rewind (kiểm group, đọc offset, ghi
+	// mốc, kiểm toán start). Các bước đều là vài request nhỏ tới broker và
+	// PostgreSQL; quá 30 giây là broker hay database có vấn đề, dừng để
+	// người vận hành xem thay vì treo.
+	rewindTimeout = 30 * time.Second
+	// rewindFinishTimeout là hạn riêng của dòng kiểm toán kết thúc, ghi cả
+	// khi ctx đã huỷ hay đã hết rewindTimeout: dòng này cho biết mốc đã ghi
+	// hay chưa, nên không bỏ chỉ vì lệnh bị ngắt. Một INSERT nhỏ; 5 giây đủ.
+	rewindFinishTimeout = 5 * time.Second
+
+	// Các giá trị của dòng kiểm toán (bảng audit_events, ADR 0009).
+	rewindEventType  = "dlq_rewind"        // Loại sự kiện kiểm toán của lệnh rewind.
+	rewindStart      = "dlq.rewind.start"  // Người vận hành bắt đầu lùi offset.
+	rewindFinish     = "dlq.rewind.finish" // Kết quả lùi offset.
+	rewindObjectType = "consumer_offset"   // Đối tượng: mốc của một group trên một partition.
+
+	// reasonRewindRefused: lệnh dừng trước khi ghi mốc (group chưa rỗng,
+	// toạ độ ngoài log còn giữ, mất khoá…); mốc trên broker chưa đổi.
+	reasonRewindRefused = "REWIND_REFUSED"
+	// reasonRewindUnconfirmed: đã gửi lệnh ghi mốc nhưng không nhận được xác
+	// nhận; broker có thể đã ghi. Người vận hành phải xem mốc trên broker
+	// trước khi mở lại consumer.
+	reasonRewindUnconfirmed = "REWIND_COMMIT_UNCONFIRMED"
+)
+
+// rewindCommand chạy lệnh "edr-dlq rewind": lùi mốc của một consumer group
+// về toạ độ bản ghi bị đích từ chối (Vector #24543, ticket 21), để pipeline
+// đọc và xử lý lại bản ghi đó.
+//
+// Tham số:
+//   - ctx:  huỷ thao tác; dòng kiểm toán kết thúc vẫn có hạn riêng.
+//   - opts: broker, tuỳ chọn TLS/SCRAM của danh tính dlq-rewind, URL
+//     database kiểm toán và người thực hiện, từ OptionsFromEnv.
+//   - args: đối số sau "rewind": --group, --source topic:partition:offset
+//     từ cảnh báo, --dry-run.
+//   - out:  nơi in kế hoạch hoặc kết quả.
+//
+// Trả nil khi đã in kế hoạch (dry-run) hoặc đã ghi mốc và kiểm toán; lỗi khi
+// cờ sai, group và topic không thuộc danh sách cho phép, không chứng minh
+// được group rỗng và toạ độ còn giữ, lệnh rewind khác đang giữ khoá, hoặc
+// ghi mốc hay kiểm toán lỗi.
 func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writer) (err error) {
 	flags := flag.NewFlagSet("rewind", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -35,13 +72,12 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	parts := strings.Split(*source, ":")
-	if flags.NArg() != 0 || len(parts) != 3 {
+	if flags.NArg() != 0 {
 		return errors.New("rewind cần --group và --source topic:partition:offset")
 	}
-	at, err := sourceCoordinate(map[string]string{
-		normcontract.HeaderSourceTopic: parts[0], normcontract.HeaderSourcePartition: parts[1], normcontract.HeaderSourceOffset: parts[2],
-	})
+	// Cùng luật đọc toạ độ với show, nên chuỗi chép từ cảnh báo trỏ đúng một
+	// bản ghi ở cả hai lệnh.
+	at, err := ParseCoordinate(*source)
 	if err != nil {
 		return err
 	}
@@ -62,7 +98,7 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 		return fmt.Errorf("thiếu biến môi trường %s", EnvBrokers)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, rewindTimeout)
 	defer cancel()
 	client, err := newClient(opts.Brokers, opts.KafkaOptions...)
 	if err != nil {
@@ -88,21 +124,34 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 	}
 	defer func() { _ = db.Close() }()
 
+	// requestID nối dòng start, dòng finish và metadata của mốc ghi trên
+	// broker, để đối chiếu khi phản hồi commit bị mất.
 	requestID := uuid.New()
+	// Registry riêng: lệnh dòng lệnh không xuất số đo, chỉ cần recorder.
 	recorder := audit.New(ServiceName, opts.Log, prometheus.NewRegistry())
-	// ObjectID chỉ chứa group và toạ độ đã qua danh sách cho phép.
-	event := audit.Event{EventType: "dlq_rewind", ActorType: "operator", ActorID: opts.Actor,
-		Action: "dlq.rewind.start", ObjectType: "consumer_offset", ObjectID: *group + "/" + at.String(),
-		Outcome: "success", RequestID: requestID}
-	if err := recorder.Record(ctx, db, event); err != nil {
-		return err
+	event := audit.Event{
+		EventType:  rewindEventType,
+		ActorType:  "operator",  // Người vận hành chạy lệnh, không phải service.
+		ActorID:    opts.Actor,  // cli:<UID hiệu dụng>, quy ước lệnh quản trị.
+		Action:     rewindStart, // Đổi thành rewindFinish ở dòng kết thúc.
+		ObjectType: rewindObjectType,
+		// Chỉ chứa group và toạ độ đã qua danh sách cho phép ở trên, không
+		// chứa nội dung bản ghi.
+		ObjectID:  *group + "/" + at.String(),
+		Outcome:   "success", // Dòng start ghi khi bắt đầu; kết quả thật ở dòng finish.
+		RequestID: requestID,
 	}
-	reason := "REWIND_REFUSED"
+	if err := recorder.Record(ctx, db, event); err != nil {
+		return err // Không có bằng chứng start thì không lùi offset.
+	}
+	// reason là mã lý do ghi vào dòng finish; rỗng khi thành công. Đặt
+	// trước từng bước để mọi đường return đều ghi đúng giai đoạn đã tới.
+	reason := reasonRewindRefused
 	var summary string
 	defer func() {
-		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), rewindFinishTimeout)
 		defer finishCancel()
-		event.Action = "dlq.rewind.finish"
+		event.Action = rewindFinish
 		if reason != "" {
 			event.Outcome, event.ReasonCode = "failure", reason
 		}
@@ -136,7 +185,7 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 	}
 	// Nếu mất phản hồi thì broker có thể đã ghi. Để người vận hành xác minh
 	// mốc trên broker trước khi mở consumer, không báo chắc chắn là chưa ghi.
-	reason = "REWIND_COMMIT_UNCONFIRMED"
+	reason = reasonRewindUnconfirmed
 	if err := commitRewind(ctx, client, *group, at, requestID.String()); err != nil {
 		return fmt.Errorf("rewind request_id=%s: %w", requestID, err)
 	}
@@ -145,9 +194,19 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 	return nil
 }
 
-// rewindPlan dùng danh tính lùi offset để kiểm group và đọc thẳng partition. Kiểm group
-// classic rỗng, mốc đã commit thực sự ở sau at và bản ghi tại at tồn tại.
-// Trả mốc cũ, hoặc lỗi khi broker không chứng minh được các điều kiện.
+// rewindPlan kiểm điều kiện lùi offset bằng danh tính dlq-rewind: group
+// classic rỗng, mốc đã commit thực sự ở sau at, và bản ghi tại at còn trong
+// log (đọc thẳng partition, không vào group).
+//
+// Tham số:
+//   - ctx:    hạn của các request.
+//   - client: client Kafka của danh tính dlq-rewind.
+//   - opts:   broker và tuỳ chọn kết nối, để readRange mở client đọc riêng.
+//   - group:  consumer group cần lùi (đã qua danh sách cho phép).
+//   - at:     toạ độ bản ghi cần xử lý lại.
+//
+// Trả mốc đang commit của group trên partition đó; lỗi khi group chưa rỗng,
+// chưa có mốc, mốc không ở sau at, toạ độ ngoài log còn giữ hoặc broker lỗi.
 func rewindPlan(ctx context.Context, client *kgo.Client, opts Options, group string, at Coordinate) (int64, error) {
 	describe := kmsg.NewPtrDescribeGroupsRequest()
 	describe.Groups = []string{group}
@@ -168,6 +227,9 @@ func rewindPlan(ctx context.Context, client *kgo.Client, opts Options, group str
 
 	fetch := kmsg.NewPtrOffsetFetchRequest()
 	fetch.Group = group
+	// Đòi broker trả mốc đã ổn định: còn giao dịch commit đang dở thì broker
+	// trả lỗi tạm thời thay vì mốc cũ, nên kế hoạch không dựa trên mốc sắp
+	// bị ghi đè.
 	fetch.RequireStable = true
 	fetch.Topics = []kmsg.OffsetFetchRequestTopic{{Topic: at.Topic, Partitions: []int32{at.Partition}}}
 	offsets, err := fetch.RequestWith(ctx, client)
@@ -204,16 +266,34 @@ func rewindPlan(ctx context.Context, client *kgo.Client, opts Options, group str
 	return p.Offset, err
 }
 
-// commitRewind dùng coordinator của group để ghi đúng một partition tại at.
-// Generation -1 chỉ được Redpanda chấp nhận khi group không có thành viên,
-// kể cả khi consumer gia nhập sau bước DescribeGroups. Metadata lưu ID kiểm
-// toán để đối chiếu khi phản hồi mất. Lỗi broker hoặc phản hồi thiếu trả lỗi.
+// commitRewind dùng coordinator của group để ghi mốc của đúng một partition
+// tại at.
+//
+// Tham số:
+//   - ctx:       hạn của request.
+//   - client:    client Kafka của danh tính dlq-rewind.
+//   - group:     consumer group cần lùi.
+//   - at:        toạ độ mốc mới (bản ghi đầu tiên được đọc lại).
+//   - requestID: ID kiểm toán, ghi vào metadata của mốc để đối chiếu khi
+//     phản hồi bị mất.
+//
+// Trả nil khi broker xác nhận; lỗi khi broker lỗi, phản hồi thiếu hay lệch
+// toạ độ.
 func commitRewind(ctx context.Context, client *kgo.Client, group string, at Coordinate, requestID string) error {
 	request := kmsg.NewPtrOffsetCommitRequest()
 	request.Group = group
+	// Generation -1: commit ngoài phiên của group. Redpanda chỉ nhận khi
+	// group không có thành viên, kể cả khi consumer gia nhập sau bước
+	// DescribeGroups, nên không ghi đè mốc của consumer đang chạy.
 	request.Generation = -1
 	request.Topics = []kmsg.OffsetCommitRequestTopic{{Topic: at.Topic, Partitions: []kmsg.OffsetCommitRequestTopicPartition{{
-		Partition: at.Partition, Offset: at.Offset, LeaderEpoch: -1, Metadata: &requestID,
+		Partition: at.Partition,
+		Offset:    at.Offset,
+		// -1: không gắn leader epoch. Mốc lùi không đến từ một lần fetch
+		// có epoch; gắn epoch đoán thì broker có thể từ chối hoặc consumer
+		// cắt log sai khi kiểm truncation.
+		LeaderEpoch: -1,
+		Metadata:    &requestID,
 	}}}}
 	response, err := request.RequestWith(ctx, client)
 	if err != nil {
