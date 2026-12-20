@@ -20,6 +20,8 @@
 
 **Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai DDL `agent_receive_hold`, quyền runtime chỉ đọc và RPC `GetUplinkHolds` theo 06.23 mục 3. Sửa theo: mục “Thay đổi hợp đồng Phase 2 chờ duyệt” và việc mở 15. Chưa sửa theo: công cụ phục hồi, quyền phục hồi và chặn lúc nhận (ticket 13).
 
+**Thay đổi 20/12/2026** Theo ticket 18 của Phase 2. Sửa theo: hợp đồng lô ghi thêm payload SCAN v1 của lab theo 06.4. Chưa sửa theo: hợp đồng chính thức với đội EDR Agent (việc mở 4).
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -398,7 +400,7 @@ message AuthenticationV1 {
 }
 ```
 
-`stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab v1 nhận `STREAM_TELEMETRY` và `TelemetryBatchV1` đầy đủ cho Authentication. Các loại khác giữ chỗ theo HLD và chỉ được bật khi có schema, descriptor và fixture tương ứng.
+`stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab v1 nhận `STREAM_TELEMETRY` với `TelemetryBatchV1` cho Authentication và `STREAM_SCAN` với [`ScanBatchV1` trong 06.4 mục 3](04-luoc-do-su-kien.md#3-mapping-authentication-mẫu). Các loại khác giữ chỗ theo HLD và chỉ được bật khi có schema, descriptor và fixture tương ứng.
 
 Phần tử thứ i của payload là bản ghi `first_seq + i`. `count` phải bằng số phần tử; Gateway giải mã payload của các phiên bản đã hỗ trợ để kiểm. `first_seq ≥ 1`, `count ≥ 1` và `first_seq + count − 1` nằm trong miền `int64`; mốc 0 nghĩa là chưa nhận bản ghi nào. Sau số tối đa, simulator dừng luồng và báo lỗi thay vì quay vòng số. Giới hạn lab Phase 2 là **256 KiB** payload và **256 bản ghi** mỗi lô, cần đo lại theo R6/R9. Lô vượt giới hạn bị từ chối bằng `INVALID_BATCH`. Gateway giới hạn kích thước frame trước khi cấp phát và đặt trần tổng số lô đang giữ qua các phiên.
 

@@ -1,8 +1,8 @@
 # Event normalize: tách một envelope RawUplinkBatch thành từng sự kiện và
 # chuẩn hoá sang OCSF v1.4.0 (LLD 9.1 mục 3.1; 06.4 mục 2–3).
 #
-# Đầu vào là một bản ghi Kafka của agent.events.raw do nguồn raw_batches
-# (event-normalize.yaml) đọc với codec bytes:
+# Đầu vào là bản ghi Kafka trên agent.events.raw hoặc agent.scan, đọc với
+# codec bytes (event-normalize.yaml):
 #   .message      byte envelope RawUplinkBatch Agent Gateway ghi (06.4 mục 2)
 #   .message_key  key Kafka, Gateway đặt bằng agent_id
 #   .topic, .partition, .offset  toạ độ nguồn, để dựng bản ghi lỗi
@@ -115,16 +115,25 @@ if error_code == null {
 }
 
 # ---- 4. Chọn ánh xạ theo luồng và phiên bản payload --------------------------
-# Ticket 05 có TelemetryBatchV1 của luồng TELEMETRY. ALERT (ticket 17) và
-# agent.scan (ticket 18) thêm nhánh ở đây; trước đó chúng vào DLQ với mã riêng
-# thay vì bị gán class gần giống.
-if error_code == null && (stream != "STREAM_TELEMETRY" || payload_version != 1) {
+# SCAN chỉ hợp lệ trên agent.scan; TELEMETRY trên topic thô chung.
+scan_source = .topic == "agent.scan"
+scan_stream = stream == "STREAM_SCAN"
+if error_code == null &&
+    (payload_version != 1 || scan_source != scan_stream ||
+      (!scan_stream && stream != "STREAM_TELEMETRY")) {
   error_code = "UNSUPPORTED_PAYLOAD"
 }
 
 items = []
 if error_code == null {
-  decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+  decoded = {}
+  payload_error = null
+  # parse_proto cần tên message là literal để kiểm descriptor lúc biên dịch VRL.
+  if scan_stream {
+    decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", "edr.lab.scan.v1.ScanBatchV1")
+  } else {
+    decoded, payload_error = parse_proto(payload, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+  }
   items = array(decoded.events) ?? []
   # Số phần tử phải khớp count: lệch thì không gán được số cho phần tử nào.
   if payload_error != null || length(items) != count {
@@ -203,7 +212,16 @@ if error_code != null {
       item_error = "INVALID_SOURCE_IP"
     }
 
-    if item_error != null {
+    if scan_stream {
+      # Chuyển phần tử SCAN cùng định danh đã kiểm sang ánh xạ riêng. Nếu
+      # ánh xạ lỗi, giữ nguyên byte envelope và vị trí để phát lại.
+      out = push(out, {
+        "scan_item": element,
+        "scan_failure": merge(failure, {
+          "item_index": index, "record_seq": to_string(record_seq), "event_id": event_id,
+        }),
+      })
+    } else if item_error != null {
       out = push(out, {"edr_failure": merge(failure, {
         "error_code": item_error,
         "item_index": index,
