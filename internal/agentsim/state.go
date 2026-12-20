@@ -58,11 +58,16 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 	//     ký nằm ở tệp path-wal, đi cùng tệp chính;
 	//   synchronous(FULL): mỗi commit đẩy xuống đĩa, mất điện không mất
 	//     chứng chỉ vừa nhận;
-	//   busy_timeout(5000): chờ tối đa 5 giây nếu tệp đang bị khoá.
+	//   busy_timeout(5000): chờ tối đa 5 giây nếu tệp đang bị khoá;
+	//   temp_store(MEMORY): bảng tạm và nhật ký của từng câu lệnh (ví dụ
+	//     DELETE nhiều dòng có trigger trong giao dịch khi hàng đợi đầy) nằm
+	//     trong bộ nhớ. Container lab chạy read_only, không có thư mục tạm
+	//     ghi được; thiếu pragma này SQLite báo "disk I/O error (6410)".
 	q := url.Values{}
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(FULL)")
 	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "temp_store(MEMORY)")
 	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
 	if err != nil {
 		return nil, fmt.Errorf("mở trạng thái %s: %w", path, err)
