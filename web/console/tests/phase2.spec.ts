@@ -357,7 +357,12 @@ test("Phase 2 · Ba vai trò qua giao diện và gọi trực tiếp", async ({ 
         for (const link of ["Người dùng", "Token đăng ký"]) {
           await expect(view.getByRole("link", { name: link, exact: true }), `${label}: ${link}`).toHaveCount(0);
         }
+        // Chờ đúng phản hồi danh sách của trang: trượt thì thông báo có mã HTTP
+        // và mã lỗi API, phân biệt lỗi quyền, quá lượt đọc hay kho chậm.
+        const listed = view.waitForResponse((r) => r.url().includes("/api/v1/events?") && r.request().method() === "GET", { timeout: 30_000 });
         await view.goto(`/events?agent_id=${shared.kt05}&from=${encodeURIComponent("2026-12-01T23:59:57.000Z")}&to=${encodeURIComponent("2026-12-02T00:00:01.000Z")}`);
+        const response = await listed;
+        expect(response.status(), `${label}: ${await response.text()}`).toBe(200);
         await expect(eventRows(view)).toHaveCount(9);
         // Gọi thẳng API như công cụ ngoài trình duyệt: quyền do IAM quyết định.
         const headers = await authHeaders(other.request, origin);
