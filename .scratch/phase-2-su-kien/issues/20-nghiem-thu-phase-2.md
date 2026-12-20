@@ -4,12 +4,12 @@
 
 **Blocked by:** [14 · Nghiệm thu mốc 2A](14-nghiem-thu-2a.md), [15 · Hàng đợi đầy và khai báo khoảng đã bỏ](15-hang-doi-day-va-khai-bao-khoang.md), [16 · Thông tin Máy qua `Status` và chặng Agent](16-thong-tin-may-qua-status.md), [17 · Thêm loại telemetry và cảnh báo tại máy](17-them-loai-telemetry-va-canh-bao-tai-may.md), [18 · Lịch sử bảo vệ qua `agent.scan`](18-lich-su-bao-ve-qua-agent-scan.md), [19 · Thử tải mốc 2B](19-thu-tai-2b.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `make check`, `lab-events`, `lab-console` và `lab-upgrade` xanh trên CI với các ca 2B. `lab-load` đạt ngưỡng hoặc có quyết định ghi lại kèm số đo.
+- [x] `make check`, `lab-events`, `lab-console` và `lab-upgrade` xanh trên CI với các ca 2B. `lab-load` đạt ngưỡng hoặc có quyết định ghi lại kèm số đo.
 - [x] Rà spec, 04.3 và bộ LLD: mục “Đề xuất, chưa chốt” đã triển khai được đánh dấu theo kết quả; việc mở được đóng hoặc chuyển phase, có nguồn.
 - [x] Tạo bản tóm tắt và hướng dẫn đọc `docs/phase/02-…` theo hướng dẫn phase guide, thêm liên kết vào README.
-- [ ] Ghi kết quả từng ca và giới hạn còn lại vào Comments.
+- [x] Ghi kết quả từng ca và giới hạn còn lại vào Comments.
 
 ## Comments
 
@@ -111,3 +111,41 @@ Sửa các câu ở đoạn 20/12/2026:
 - Các dòng "chờ Techlead duyệt" đã sửa ở lượt sửa cuối.
 
 Việc còn mở: ngưỡng `Ack` p95 và R9 (ticket 19; kế hoạch việc mở 23; 04.3 việc mở 1); EDR Agent Windows thật; các đề xuất chưa chốt trong bảng việc mở của 06.1, 06.4, 06.23, LLD 9.1 và kế hoạch.
+
+**21/12/2026.** Đóng ticket. **CI GitHub xanh** trên cây trùng với merge `0cdea0a` của nhánh `phase2/ci-green` (đầu `69041a2`) vào `phase2/integration`; `git diff 69041a2 0cdea0a` rỗng.
+
+Diễn tiến CI:
+
+- Run 50664850875 của PR #1 đỏ ở `test`, `console` và `lab-smoke` vì mỗi job tự biên dịch Vector đã vá của ticket 21; đã huỷ.
+- Sửa bằng ảnh binary Vector trên GHCR ghim theo digest ([ADR 0012](../../../docs/adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)).
+- GitHub Actions của tài khoản bị chặn vì tháng 12 đã dùng hết phút miễn phí, nên CI chưa chạy lại được.
+- Người dùng mở public repo `edr-server-go` và package `edr-vector-bin` ngày 21/12/2026 ([spec](../spec.md), Further Notes). Run 50673923068 của workflow `vector-image` build ảnh `0.54.0-ee2ddf238640@sha256:f080ba7862567bd1ed5dab84b2cfd12634395731392615494271942d26f5df79`, ghim thay bản build ở máy. CI kéo ảnh không cần đăng nhập GHCR.
+- PR nháp #2 (`phase2/ci-green` → `phase2/integration`, chỉ để chạy CI), run 50676965361 trên đầu `69041a2`: mười job xanh. Số kiểm đếm từ log của run.
+
+| Job | Lệnh | Thời gian | Kết quả |
+| --- | --- | --- | --- |
+| `vector-pin` | `make vector-bin-check` | 0m07s | Ảnh ghim khớp công thức, không còn cảnh báo ảnh build ở máy. |
+| `proto` | `make proto` | 0m26s | Đạt. |
+| `lint` | `make lint` | 1m53s | Đạt. |
+| `test` | `make test` | 15m35s | Đạt, gồm `test/integration` (856 giây) và `test/integration/identityaccess`. |
+| `console` | `make console-check lab-console` | 12m30s | Vitest 17, Playwright với API giả lập 30; `lab-console` 11/11, gồm ca “Mốc 2B”. |
+| `secrets` | `make secrets` | 0m09s | Đạt. |
+| `lab-mtls` | `make lab-mtls` | 0m15s | 16 kiểm. |
+| `images` | `make images` | 5m17s | Đạt. |
+| `lab-events` | `make lab-events` | 10m54s | 108 kiểm Compose của chín ca, gồm ca 9 (Mốc 2B), rồi phần tích hợp đạt. |
+| `lab-smoke` | `make lab-smoke`, `lab-down`, `lab-upgrade` | 15m16s | Smoke 186 kiểm; `lab-upgrade` 43 kiểm và ca Playwright nâng cấp. |
+
+Sau merge, ở máy: `go build ./...` và `make lint` (0 issue) đạt; `make vector-bin-check` với `DOCKER_CONFIG` trỏ tới thư mục rỗng (không có thông tin đăng nhập GHCR) đạt, không cảnh báo ảnh build ở máy.
+
+Đối chiếu tiêu chí:
+
+1. **Đạt.** Mười job trên chạy đủ các target của đích `check` trong Makefile, gồm `lab-events`, `lab-console` và `lab-upgrade`; ca 2B là ca 9 của `lab-events` và ca Playwright “Mốc 2B”. `lab-load` đạt theo nhánh “có quyết định ghi lại kèm số đo”: quyết định người dùng 21/12/2026 ghi `Ack` p95 chưa đạt (1.061 ms so với ngưỡng 500 ms; p99 1.186 ms đạt), làm sau ([ticket 19](19-thu-tai-2b.md), [ticket 22](22-giam-do-tre-ack-p95.md), kế hoạch việc mở 29).
+2. Đạt từ trước, không đổi.
+3. Đạt từ trước. Lượt này sửa mục 5.2 của hướng dẫn đọc theo kết quả CI.
+4. **Đạt.** Kết quả từng ca ở đoạn 20/12/2026, lượt sửa cuối ở đoạn 21/12/2026 trước, CI ở đoạn này. Giới hạn còn lại ở dưới.
+
+Sửa câu ở các đoạn trước: “chưa chạy CI trên GitHub” và “PR #1 chưa xanh” nay là CI xanh trên cây trùng với `0cdea0a`. CI của PR #1 (`phase2/integration` → `main`) sẽ chạy lại trên đầu cuối sau khi đẩy; kết quả ghi ở PR #1, không ở ticket này.
+
+Giới hạn còn lại: chưa có EDR Agent Windows thật; `Ack` p95 bài tải đều chưa đạt ngưỡng; tên trường, số enum, `maxClockSkew`, tên DLQ và nguồn số đo vẫn theo bản nháp.
+
+Việc còn mở: ngưỡng `Ack` p95 và R9 ([ticket 22](22-giam-do-tre-ack-p95.md); kế hoạch việc mở 29, 23; 04.3 việc mở 1); EDR Agent Windows thật; các đề xuất chưa chốt trong bảng việc mở của 06.1, 06.4, 06.23, LLD 9.1 và kế hoạch. Kế hoạch việc mở 30 và LLD 9.1 việc mở 9 vẫn ghi CI xanh là việc chờ; chưa sửa ở lượt này.

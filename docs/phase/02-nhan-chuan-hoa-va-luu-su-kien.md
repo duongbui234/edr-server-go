@@ -302,7 +302,7 @@ Khi học xong, kiểm `echo "$COMPOSE_PROJECT_NAME"` vẫn in tên project tạ
 
 ### 5.2. Bộ kiểm thử có thể chạy lại
 
-Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho kiểm thử tích hợp và lab. Các script lab tự dựng project Compose tạm và dọn khi kết thúc; chỉ một lab chạy được tại một thời điểm vì mạng `ingress` dùng dải IP cố định.
+Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho kiểm thử tích hợp và lab. Image `edr-vector` chép binary Vector đã vá từ package public `ghcr.io/duongbui234/edr-vector-bin`, do workflow `vector-image` build và ghim theo digest ([ADR 0012](../adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)); kéo ảnh không cần đăng nhập GHCR, chỉ cần mạng tới `ghcr.io`. Máy offline hoặc arm64 tự build công thức theo [README](../../README.md). Các script lab tự dựng project Compose tạm và dọn khi kết thúc; chỉ một lab chạy được tại một thời điểm vì mạng `ingress` dùng dải IP cố định.
 
 | Lệnh | Kiểm điều gì | Kết quả mong đợi |
 | --- | --- | --- |
@@ -329,9 +329,20 @@ Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho ki
 | `make lab-load` | Ba bài đạt ngưỡng khi tính `Ack` theo lần gửi được nhận (ticket 19). Lượt sửa cuối tính từ lần gửi đầu: bài tải đều chưa đạt `Ack` p95 (mục 4.9). |
 | `make check` | Lượt cuối xanh toàn bộ trên project vừa dọn sạch, 1536 giây. |
 
-**Lượt sửa cuối, chạy ở máy ngày 21/12/2026.** Lượt `make check` cuối ở máy (đầu `fd5b691`) xanh từ `proto` tới `lab-smoke`, gồm `lint`, `go test -race` và `console-check`, rồi đỏ ở `lab-events` ca 6. Nguyên nhân: sau bước khôi phục, API Gateway trả 503 thêm 10–25 giây vì client gRPC nội bộ chờ backoff của resolver DNS, không phải vì khoảng chặn sai. Bản sửa [`mtls.Identity.Dial`](../../internal/platform/mtls/dial.go) có test [`TestInternalClientsRecoverWhenServiceNameReturns`](../../test/integration/internal_dns_test.go). Sau bản sửa, các lệnh sau xanh: `make lint`, `go test -race -count=1 ./...`, `make lab-events` (108 kiểm Compose và 22 test tích hợp đặt tên, 359 giây) và `make lab-console` (11 test Playwright). Chưa chạy lại sau bản sửa: `make lab-upgrade`, `make lab-smoke`, `make lab-mtls` và `make check` đầy đủ; `make check` đầy đủ chạy trên CI GitHub. Ca dừng ClickHouse 15 phút chạy tay một lần và đạt; kết quả ở [LLD 9.1 mục 4](../06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md).
+**Lượt sửa cuối, chạy ở máy ngày 21/12/2026.** Lượt `make check` cuối ở máy (đầu `fd5b691`) xanh từ `proto` tới `lab-smoke`, gồm `lint`, `go test -race` và `console-check`, rồi đỏ ở `lab-events` ca 6. Nguyên nhân: sau bước khôi phục, API Gateway trả 503 thêm 10–25 giây vì client gRPC nội bộ chờ backoff của resolver DNS, không phải vì khoảng chặn sai. Bản sửa [`mtls.Identity.Dial`](../../internal/platform/mtls/dial.go) có test [`TestInternalClientsRecoverWhenServiceNameReturns`](../../test/integration/internal_dns_test.go). Sau bản sửa, các lệnh sau xanh: `make lint`, `go test -race -count=1 ./...`, `make lab-events` (108 kiểm Compose và 22 test tích hợp đặt tên, 359 giây) và `make lab-console` (11 test Playwright). Không chạy lại ở máy sau bản sửa: `make lab-upgrade`, `make lab-smoke`, `make lab-mtls` và `make check` đầy đủ; các lệnh này chạy trên CI GitHub (đoạn dưới). Ca dừng ClickHouse 15 phút chạy tay một lần và đạt; kết quả ở [LLD 9.1 mục 4](../06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md).
 
-Chưa kiểm: CI trên GitHub, EDR Agent Windows thật và hợp đồng sản phẩm với đội Agent. Test chứng minh từng hành vi được dẫn ở mục 3.7–3.8. Mỗi [ticket 01–21](../../.scratch/phase-2-su-kien/issues/) ghi trong Comments (đoạn 21/12/2026) bằng chứng theo từng tiêu chí, phần lệch và việc còn mở; kết quả từng lượt chạy nằm trong Comments của [ticket 14](../../.scratch/phase-2-su-kien/issues/14-nghiem-thu-2a.md) và [ticket 20](../../.scratch/phase-2-su-kien/issues/20-nghiem-thu-phase-2.md).
+**CI GitHub ngày 21/12/2026.** Run 50676965361 của PR nháp #2 chạy trên cây trùng với `phase2/integration` sau merge `0cdea0a`. Mười job của [CI](../../.github/workflows/ci.yml) xanh, tức mọi target của đích `check`. Run đầu tiên (50664850875) đỏ vì mỗi job tự biên dịch Vector đã vá. Ảnh binary Vector ghim theo digest sửa việc này: run 50673923068 của workflow `vector-image` build ảnh, CI kéo ảnh từ package public mà không đăng nhập. Thời gian từng job ở Comments của [ticket 20](../../.scratch/phase-2-su-kien/issues/20-nghiem-thu-phase-2.md).
+
+| Job CI | Lệnh | Kết quả |
+| --- | --- | --- |
+| `vector-pin`, `proto`, `lint`, `secrets`, `images` | `make vector-bin-check`, `make proto`, `make lint`, `make secrets`, `make images` | Đạt; ảnh Vector ghim khớp công thức. |
+| `test` | `make test` | Đạt, gồm `test/integration` và `test/integration/identityaccess`. |
+| `console` | `make console-check lab-console` | Vitest 17 ca, Playwright với API giả lập 30 ca; `lab-console` 11 test Playwright đạt, gồm ca cảnh báo tại máy và lịch sử bảo vệ. |
+| `lab-mtls` | `make lab-mtls` | 16 kiểm đạt. |
+| `lab-events` | `make lab-events` | Phần Compose 108 kiểm của chín ca, rồi phần tích hợp đạt. |
+| `lab-smoke` | `make lab-smoke`, `make lab-upgrade` | Smoke 186 kiểm; `lab-upgrade` 43 kiểm và ca Playwright nâng cấp đạt. |
+
+Chưa kiểm: EDR Agent Windows thật và hợp đồng sản phẩm với đội Agent. Test chứng minh từng hành vi được dẫn ở mục 3.7–3.8. Mỗi [ticket 01–21](../../.scratch/phase-2-su-kien/issues/) ghi trong Comments (đoạn 21/12/2026) bằng chứng theo từng tiêu chí, phần lệch và việc còn mở; kết quả từng lượt chạy nằm trong Comments của [ticket 14](../../.scratch/phase-2-su-kien/issues/14-nghiem-thu-2a.md) và [ticket 20](../../.scratch/phase-2-su-kien/issues/20-nghiem-thu-phase-2.md).
 
 **Giới hạn của bằng chứng.** Vài hành vi chỉ được kiểm ở test tích hợp, chưa chạy trên Compose:
 
