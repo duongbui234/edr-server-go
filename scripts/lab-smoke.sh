@@ -410,6 +410,15 @@ check "Event normalize ghi bản ghi 1–3 của KT-05 lên events.norm, key $ag
   eventually 60 norm_seqs_are "$agent_id" "1 2 3"
 check "Danh tính lùi offset xem được tiến độ group Event normalize" \
   redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" group describe edr-event-normalize
+# Nhánh SCAN (ticket 18): đúng cặp group/topic đã duyệt, không rộng hơn.
+check "Danh tính lùi offset xem được tiến độ group SCAN" \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" group describe edr-event-normalize-scan
+check "Danh tính lùi offset không đọc được DLQ SCAN" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" topic consume agent.scan.dlq -n 1
+check "Event normalize không được ghi topic nguồn SCAN" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as event-normalize "$EDR_KAFKA_EVENT_NORMALIZE_PASSWORD" topic produce agent.scan <<<"edr-smoke"
+check "Danh tính phát lại không được ghi events.norm" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as dlq "$EDR_KAFKA_DLQ_PASSWORD" topic produce events.norm <<<"edr-smoke"
 check "ba sự kiện là Authentication 3002 đăng nhập thất bại" \
   test "$(norm_failed_logons "$agent_id")" = 3
 # Event sink ghi ba sự kiện vào kho (06.4 mục 4), hạn lưu 7 ngày tính từ giờ
@@ -593,8 +602,22 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     [[ "$(grep -o '"event_id":' <<<"$body" | wc -l)" = "$1" ]]
   }
   check "Prometheus dừng: ghi kho và tra cứu đủ ba sự kiện mới" eventually 60 outage_events 3
+  # collection_fresh_since đạt khi chặng Ghi kho bình thường và mẫu nó dùng
+  # (lượt scrape Redpanda và Event sink cũ hơn) có sau mốc $1, giây Unix.
+  # collection_ready còn nhận mẫu tới 90 giây tuổi từ trước khi Prometheus
+  # dừng; dừng ClickHouse lúc ấy làm mốc commit rơi vào khoảng trống scrape,
+  # và API báo Chưa có số liệu thay vì Suy giảm.
+  collection_fresh_since() {
+    local sampled
+    sampled="$(console_curl -b "$jar" "$collection_url" |
+      sed -nE 's/.*"storage":\{[^}]*"sampled_at":"([^"]+)".*/\1/p')"
+    [[ -n "$sampled" ]] && (( $(date -u -d "$sampled" +%s) >= $1 )) && collection_ready
+  }
+  # Khởi động lại cũng chạy lại redpanda-config (Prometheus phụ thuộc nó), nên
+  # tính mốc trước lệnh start.
+  prometheus_started="$(date -u +%s)"
   "${compose[@]}" start prometheus
-  check "Prometheus thu lại được số đo sau khi khởi động" eventually 45 collection_ready
+  check "Prometheus thu lại được số đo sau khi khởi động" eventually 75 collection_fresh_since "$prometheus_started"
 
   # Dừng riêng kho sau khi đã có offset làm mốc. Chờ chuỗi thử lại dài đủ
   # 60 giây theo số đo, rồi cho sink tiếp tục mà không khởi động lại.
