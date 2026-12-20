@@ -1,6 +1,6 @@
 # 06.23 · Danh tính và quản trị
 
-**Trạng thái** Đã chốt cho triển khai backend và Web Console Phase 1 (người dùng, 19/12/2026). Phần Phase 2 chờ Techlead duyệt. HLD cha là [04.3 v0.11, mục 9.8–9.9, 11.5 và 18](../03-kien-truc-backend-ban-01-04.html). Xem [hồ sơ cập nhật 04.3](../../.scratch/phase-1-danh-tinh/de-xuat-thay-doi-04-3.md).
+**Trạng thái** Đã chốt cho triển khai backend và Web Console Phase 1 (người dùng, 19/12/2026). Phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); các đề xuất còn ghi “chưa chốt” vẫn chờ quyết định riêng. HLD cha là [04.3 v0.11, mục 9.8–9.9, 11.5 và 18](../03-kien-truc-backend-ban-01-04.html). Xem [hồ sơ cập nhật 04.3](../../.scratch/phase-1-danh-tinh/de-xuat-thay-doi-04-3.md).
 
 **Thay đổi 19/12/2026** Đề xuất thiết kế theo [spec Phase 1](../../.scratch/phase-1-danh-tinh/spec.md) và [kế hoạch Phase 1](../04-ke-hoach-trien-khai-backend-va-console.md), Q1–Q4, Q8–Q12, Q25, Q32–Q36, Q38, Q44–Q46. Sửa theo: luồng quản trị, quyền, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml) và [SQL minh hoạ](../../.scratch/phase-1-danh-tinh/06-23-postgresql.sql) trong thư mục chuẩn bị review. Chưa sửa theo: HLD, danh mục LLD, hợp đồng đang chạy và mã triển khai. Dùng [thuật ngữ EDR Server](../../.scratch/phase-1-danh-tinh/../../GLOSSARY.md).
 
@@ -31,6 +31,8 @@
 **Thay đổi 20/12/2026** Ticket 14 (nghiệm thu mốc 2A) của [Phase 2](../../.scratch/phase-2-su-kien/spec.md); **đề xuất của người viết, chưa chốt**. Fixture giới hạn nhóm của mục 5 cần một nguồn phạm vi ở Identity & Access: migration `00003` thêm bảng `iam_user_group_scope (user_id, group_id)`, role runtime chỉ được đọc, không có API hay màn hình ghi; lab chèn dòng bằng superuser. `Check` trả `all_groups = false` cùng các nhóm đã sắp xếp khi tài khoản có dòng, ngược lại giữ `all_groups` như M1. Sửa theo: mục 1 (đoạn Danh tính) và việc mở 10. Chưa sửa theo: quản lý phạm vi nhóm thật (tuyến, quyền, kiểm toán) thuộc phase sau.
 
 **Thay đổi 20/12/2026** Ticket 20 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) ghi kết quả cuối Phase 2 vào việc mở 9 và 10, không đổi thiết kế. Sửa theo: mục 6. Chưa sửa theo: dòng **Trạng thái** sau khi Techlead duyệt phần Phase 2 (spec, Further Notes).
+
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo quyết định của người dùng cùng ngày (spec, Further Notes) và code review toàn nhánh. (1) Dòng **Trạng thái**: phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); giải quyết phần “Chưa sửa theo” của dòng ticket 20. (2) **Đã chốt** (người dùng, 20/12/2026): `CollectionStage` thêm `stale_installations` (số 11), số bản cài có `Status` quá 90 giây đã ra khỏi tổng của chặng Agent, có cả khi chặng là `no_data`; `GET /collection/status` trả trường này dạng chuỗi thập phân. (3) OpenAPI nháp thêm `GET /collection/status` và lược đồ `CollectionStatus`; giải quyết phần “Chưa sửa theo: OpenAPI nháp của Phase 1” của dòng ticket 16. (4) Event Search chờ tối đa 5 giây khi hai chỗ đọc số liệu đang bận, thay vì trả ngay thiếu số liệu; **đề xuất của người viết, chưa chốt** ([LLD 9.1 mục 5.2](09-01-xu-ly-su-kien.md)). Sửa theo: trạng thái, mục 3 (khối Protobuf), OpenAPI nháp. Chưa sửa theo: tên trường và kiểu `status` dạng chuỗi của `CollectionStage` (việc mở 9).
 
 ## 1. Từ Web Console đến nơi kiểm quyền
 
@@ -249,6 +251,7 @@ message CollectionStage {
   repeated CollectionError errors = 8; // Số đếm theo mã, chỉ chặng DLQ.
   repeated CollectionDeliveryFailure delivery_failures = 9; // Vắng nếu bản Vector chưa xuất bộ đếm ticket 21.
   optional uint64 pending_payload_bytes = 10; // Byte payload chờ gửi, chỉ chặng Agent.
+  optional uint64 stale_installations = 11; // Bản cài có Status quá 90 giây, ra khỏi tổng; chỉ chặng Agent.
 }
 
 message CollectionError {

@@ -10,9 +10,11 @@
 
 **Thay đổi 19/12/2026** Theo review lần 2 và lần 3 bộ LLD Phase 2 (người dùng, 19/12/2026: từ chối hàng đợi đã nghỉ; khôi phục PostgreSQL trong lab là bảo trì có kế hoạch; Event sink giữ thử lại không giới hạn), 04.3 v0.11. Sửa theo: 06.1, 06.4, 06.23, LLD 9.1, ADR 0010–0011, phạm vi duyệt, kiểm tra bản nháp và kết quả kiểm mẫu. Chưa sửa theo: proto trong repo, mã triển khai và hợp đồng với EDR Agent về hàng đợi đã nghỉ.
 
+**Thay đổi 20/12/2026** Techlead đã duyệt bộ LLD Phase 2 (Techlead, theo người dùng, 20/12/2026; spec Phase 2, Further Notes). Sửa theo: phạm vi duyệt Phase 2; dòng trạng thái của 06.1, 06.4, 06.23 (phần Phase 2) và LLD 9.1. Chưa sửa theo: các đề xuất còn ghi “chưa chốt” trong từng LLD, chờ quyết định riêng.
+
 ## Phạm vi duyệt Phase 2
 
-Bộ LLD dùng [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
+Bộ LLD dùng [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
 
 | Đọc theo thứ tự | Phần cần duyệt |
 | --- | --- |
