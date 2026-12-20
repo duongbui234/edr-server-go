@@ -749,6 +749,16 @@ holds_of() {
   psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management \
     "SELECT stream || ':' || first_seq || '-' || last_seq FROM agent_receive_hold WHERE agent_id = '$1' ORDER BY hold_id"
 }
+# prom_has đạt khi truy vấn PromQL $1 trên Prometheus lab trả ít nhất một
+# chuỗi. Job agent-management giữ hai số đo phạm vi chặn (06.1 Q50 bước 5);
+# Prometheus scrape 15 giây một lần nên ca dùng hàm này chờ bằng eventually.
+# Truy vấn được mã hoá "=" và ">" để đi được trong query string.
+prom_has() {
+  local query="${1//=/%3D}"
+  query="${query//>/%3E}"
+  grep -q '"result":\[{' <<<"$("${compose[@]}" exec -T prometheus \
+    wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$query" 2>/dev/null)"
+}
 backup_dir="$(mktemp -d)"
 backup="$backup_dir/edr_agent_management.dump"
 check "sao lưu database Agent Management lúc mốc 6" "$root/scripts/lab-restore.sh" backup "$backup" "${compose[@]}"
@@ -772,11 +782,17 @@ check "mọi service sẵn sàng sau khi khôi phục" wait_ready
 check "KT-05 sau khi khôi phục nhận Ack tới 12 (10–12 không giao khoảng chặn)" \
   test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=12"
 check "mở phiên không gỡ chặn" test "$(holds_of "$agent_id")" = "1:7-9"
+check "Prometheus thấy một khoảng đang chặn" \
+  eventually 60 prom_has 'edr_agent_management_receive_holds==1'
+check "Prometheus thấy tuổi của khoảng lâu nhất" \
+  prom_has 'edr_agent_management_receive_hold_oldest_age_seconds>0'
 reconciled="$(restore_tool reconcile --agent "$agent_id" || true)"
 reconcile_line="$(grep -o 'receive-hold reconcile .*' <<<"$reconciled" || true)"
 check "đối soát gỡ 7–9 khi topic nguồn và kho khớp (${reconcile_line:-không có kết quả})" \
   grep -q 'receive-hold reconcile agents=1 released=3 pending=0 kept=0 failed=0' <<<"$reconciled"
 check "agent $agent_id không còn khoảng chặn" test -z "$(holds_of "$agent_id")"
+check "Prometheus thấy không còn khoảng chặn" \
+  eventually 60 prom_has 'edr_agent_management_receive_holds==0'
 rm -rf "$backup_dir"
 
 echo "Thu hồi chứng chỉ"

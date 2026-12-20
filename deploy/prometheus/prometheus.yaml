@@ -55,8 +55,9 @@ scrape_configs:
     static_configs:
       - targets: ['agent-management:9090']
     metric_relabel_configs:
-      # Chỉ giữ bốn gauge chặng Agent; các số đo nội bộ khác của service
-      # không cần lưu ở đây.
+      # Chỉ giữ bốn gauge chặng Agent và hai số đo phạm vi chặn sau khôi
+      # phục (06.1 Q50 bước 5: số khoảng đang chặn, tuổi khoảng lâu nhất);
+      # các số đo nội bộ khác của service không cần lưu ở đây.
       - source_labels: [__name__]
-        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds)
+        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds)|edr_agent_management_receive_hold(s|_oldest_age_seconds)
         action: keep
