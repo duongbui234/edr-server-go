@@ -23,7 +23,7 @@ const nine = { from: "2026-12-01T23:59:57", to: "2026-12-02T00:00:01" };
 const nineQuery = "time_basis=event&from=2026-12-01T23:59:57.000Z&to=2026-12-02T00:00:01.000Z";
 // Tên loại của 3002 và chín lớp Phase 2 (ticket 17) như cột "Loại" hiện.
 const classNames = ["Xác thực", "Tạo tệp", "Nạp DLL", "Tạo tác vụ theo lịch", "Tiến trình", "Phát hiện",
-  "Kết nối mạng", "Quét", "Cách ly tệp", "Tạo dịch vụ Windows"];
+  "Kết nối mạng", "Quét", "Khắc phục tệp", "Tạo dịch vụ Windows"];
 // Sáu sự kiện 45–50: tiến trình, nạp DLL, mạng, tạo tệp, dịch vụ, tác vụ lịch.
 const otherClasses = ["Tiến trình", "Nạp DLL", "Kết nối mạng", "Tạo tệp", "Tạo dịch vụ Windows", "Tạo tác vụ theo lịch"];
 
@@ -488,7 +488,7 @@ test("Phase 2 · Mốc 2B: cảnh báo tại máy và lịch sử bảo vệ tr�
     // Cảnh báo tại máy và can thiệp cùng loại 2004 "Phát hiện".
     await expect(eventRows(page).filter({ hasText: "Phát hiện" })).toHaveCount(2);
     await expect(eventRows(page).filter({ hasText: "Quét" })).toHaveCount(1);
-    await expect(eventRows(page).filter({ hasText: "Cách ly tệp" })).toHaveCount(1);
+    await expect(eventRows(page).filter({ hasText: "Khắc phục tệp" })).toHaveCount(1);
     await page.getByLabel("Loại sự kiện").selectOption({ label: "Quét" });
     await search(page);
     await expect(eventRows(page)).toHaveCount(1);
