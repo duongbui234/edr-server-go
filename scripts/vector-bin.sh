@@ -23,7 +23,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-# Image trên GHCR (private). Chữ thường: tên image OCI không nhận chữ hoa.
+# Image trên GHCR (package public từ 21/12/2026: kéo và đọc nhãn không cần
+# đăng nhập). Chữ thường: tên image OCI không nhận chữ hoa.
 image="ghcr.io/duongbui234/edr-vector-bin"
 # Dockerfile công thức; dòng ARG VECTOR_VERSION của nó cho phiên bản trong tag.
 recipe_dockerfile="deploy/docker/vector-bin.Dockerfile"
@@ -120,11 +121,12 @@ check() {
     echo "vector-bin: tag ghim khớp công thức ($want); bỏ qua kiểm nhãn trên registry (--offline)"
     return
   fi
-  # imagetools đọc manifest và cấu hình từ registry mà không kéo layer; cần
-  # đã "docker login ghcr.io" vì package private.
+  # imagetools đọc manifest và cấu hình từ registry mà không kéo layer.
+  # Package public nên không cần đăng nhập; lỗi ở đây thường là không có mạng
+  # tới ghcr.io, hoặc digest ghim không có trên registry.
   if ! label="$(docker buildx imagetools inspect "$ref" --format "{{ index .Image.Config.Labels \"${recipe_label}\" }}" 2>&1)"; then
     fail "không đọc được ảnh ghim từ registry: $label
-Chạy một lần: gh auth token | docker login ghcr.io -u <tài khoản GitHub> --password-stdin (token cần read:packages), hoặc dùng --offline."
+Kiểm mạng tới ghcr.io và digest trong ${pin_file}; làm việc offline thì dùng --offline."
   fi
   [[ $label == "$hash" ]] || fail "nhãn ${recipe_label} của ảnh ghim là '$label', công thức hiện tại là '$hash'. $howto"
   echo "vector-bin: ảnh ghim khớp công thức ($want, nhãn ${recipe_label} trên registry)"

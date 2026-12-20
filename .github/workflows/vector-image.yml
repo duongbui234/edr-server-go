@@ -1,5 +1,6 @@
-# Build và đẩy image binary Vector đã vá (edr-vector-bin) lên GHCR private
-# (ADR 0012; quyết định người dùng 21/12/2026). Image edr-vector trong
+# Build và đẩy image binary Vector đã vá (edr-vector-bin) lên GHCR (ADR 0012;
+# quyết định người dùng 21/12/2026). Package public từ 21/12/2026: CI và máy
+# dev kéo ảnh không cần đăng nhập. Image edr-vector trong
 # deploy/docker/service.Dockerfile chép binary từ ảnh này theo digest ghim,
 # nên CI và lab không phải biên dịch Rust (trước đây mỗi job mất hơn 15 phút
 # và hết hạn hoặc hết đĩa).
@@ -28,10 +29,11 @@ on:
       - .github/workflows/vector-image.yml
 
 # Quyền tối thiểu: đọc mã nguồn, ghi package GHCR. Không xin id-token và
-# attestations: GitHub artifact attestation (actions/attest-build-provenance)
-# chỉ hỗ trợ repo private trên GitHub Enterprise Cloud, repo này là repo
-# private của tài khoản cá nhân. Thay vào đó BuildKit gắn provenance SLSA vào
-# chính ảnh (provenance: mode=max ở bước build).
+# attestations: provenance SLSA do BuildKit gắn vào chính ảnh (provenance:
+# mode=max ở bước build). Khi tệp này được viết, repo còn private nên GitHub
+# artifact attestation (actions/attest-build-provenance) cần Enterprise Cloud;
+# repo public từ 21/12/2026 thì dùng được, thêm vào là việc còn mở của ADR
+# 0012, chưa chốt.
 permissions:
   contents: read
   packages: write
@@ -66,9 +68,10 @@ jobs:
             echo "hash=$(scripts/vector-bin.sh hash)"
           } >> "$GITHUB_OUTPUT"
 
-      # GITHUB_TOKEN có packages: write ở trên; không cần PAT. Package tạo lần
-      # đầu từ workflow của repo được nối với repo, nên các job của ci.yml kéo
-      # được bằng GITHUB_TOKEN có packages: read.
+      # GITHUB_TOKEN có packages: write ở trên; không cần PAT. Package tạo
+      # bằng token cá nhân, nên repo phải có vai trò Write ở Manage Actions
+      # access của package (ADR 0012) thì token này mới đẩy được. ci.yml không
+      # đăng nhập: package public.
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -138,7 +141,7 @@ jobs:
           tags: ${{ steps.recipe.outputs.ref }}
           # Ảnh là index (amd64 + provenance), nên GHCR đọc nguồn từ annotation
           # của index, không từ nhãn trong config: thiếu dòng này thì package
-          # không nối với repo (gh api trả "repository": null). Quyền đọc của
+          # không nối với repo (gh api trả "repository": null). Quyền ghi của
           # GITHUB_TOKEN vẫn cấp ở Manage Actions access của package (ADR 0012).
           annotations: |
             index:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
