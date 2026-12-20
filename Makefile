@@ -14,7 +14,7 @@ GOLANGCI_LINT_VERSION := v2.15.0
 COMPOSE := scripts/compose.sh
 BIN := $(CURDIR)/bin
 
-.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-upgrade lab-down lab-clean
+.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-load lab-upgrade lab-down lab-clean
 
 # Giải phóng mạng ingress và cổng HTTPS trước khi dựng các lab tạm; các lab
 # tạm chạy lần lượt vì cùng dùng dải IP cố định của mạng ingress.
@@ -111,6 +111,13 @@ lab-smoke: lab-env
 # ghim. Dọn đúng project tạm; không đụng lab làm việc.
 lab-events:
 	scripts/lab-events.sh
+
+# Thử tải mốc 2B (ticket 19 Phase 2, kế hoạch "Thử tải Phase 2B"): tải đều
+# 15 phút, ngắt mạng 99 Agent 5 phút, dừng ClickHouse 5 phút; mỗi bài một
+# project Compose tạm, tổng khoảng một giờ. Không nằm trong make check: bài
+# dài và kết quả là số đo, không phải kiểm tra nhanh. EDR_LOAD_TESTS chọn bài.
+lab-load:
+	scripts/lab-load.sh
 
 # Dựng Phase 0 rồi Phase 1 trong hai project tạm nối tiếp, chạy nâng cấp lên
 # code hiện tại (kể cả chép mốc nhận sang Agent Management, Q14) rồi dọn.

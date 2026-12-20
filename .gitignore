@@ -19,3 +19,5 @@ deploy/compose/.env
 
 /deploy/compose/store-tls/
 /deploy/compose/.store-tls.*/
+# Kết quả make lab-load (số đo thô và báo cáo của từng bài).
+/.lab-load/
