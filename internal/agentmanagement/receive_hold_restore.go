@@ -275,26 +275,9 @@ func restoreAgent(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *sto
 // Trả lỗi khi câu lệnh SQL lỗi.
 func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *storeSummary, now time.Time, plan *agentRestorePlan) error {
 	// Khoá các hàng epoch trước mốc, như mọi giao dịch tiến độ (06.1).
-	rows, err := tx.QueryContext(ctx, `
-		SELECT queue_epoch, state FROM agent_queue_epoch
-		WHERE agent_id = $1 ORDER BY queue_epoch FOR UPDATE`, agent)
+	states, err := lockEpochStates(ctx, tx, agent)
 	if err != nil {
-		return fmt.Errorf("khoá epoch: %w", err)
-	}
-	states := map[queueEpoch]int16{}
-	for rows.Next() {
-		var stored []byte
-		var state int16
-		if err := rows.Scan(&stored, &state); err != nil {
-			_ = rows.Close()
-			return fmt.Errorf("đọc epoch: %w", err)
-		}
-		var key queueEpoch
-		copy(key[:], stored)
-		states[key] = state
-	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("đọc epoch: %w", err)
+		return err
 	}
 	// Epoch kho có mà bản sao không có, muộn nhất trước; cùng giờ nhận thì
 	// so byte epoch để mọi lần chạy chọn như nhau.

@@ -31,7 +31,9 @@ import (
 // phục bản sao, chạy lệnh phục hồi bằng role riêng khi dịch vụ còn dừng, rồi
 // mới mở lại. Lệnh lập đúng khoảng chặn 44–47 (mốc + 1 tới số lớn nhất kho
 // thấy) và ghi kiểm toán. Sau khi mở lại, gửi lại 44 nhận RETRY_LATER, lô bắt
-// đầu ở 48 vẫn nhận SEQ_GAP như thường, và không nhóm nào thấy 44–47.
+// đầu ở 48 vẫn nhận SEQ_GAP như thường, và không nhóm nào thấy 44–47. Đối
+// soát đủ bằng chứng thì chỉ nhóm gốc thấy 44 với tên Máy và ba mốc giờ của
+// bản đầu; 44 đổi nội dung nhận SEQ_CONFLICT.
 func TestRestoreHoldsWhatStoresSawUntilReconciled(t *testing.T) {
 	t.Parallel()
 	r := startRestoreStores(t)
@@ -76,6 +78,62 @@ func TestRestoreHoldsWhatStoresSawUntilReconciled(t *testing.T) {
 	require.Len(t, r.envelopes(t, rawcontract.Topic, id.AgentID), len(original), "lô bị chặn không lên bus")
 	require.Equal(t, seqList(1, 43), seqsOf(r.visible(t, l, id.AgentID, epoch, oldGroup)), "nhóm gốc chỉ thấy phần đã xác nhận trong bản sao")
 	require.Empty(t, r.visible(t, l, id.AgentID, epoch, newGroup), "nhóm mới không thấy 44–47")
+
+	// Đối soát (06.1 Q50 bước 4–5): topic nguồn còn envelope gốc 44–47 và kho
+	// có bản cùng nhóm, tên Máy và giờ nhận. Lệnh dựng lại chỗ giữ 44–47 bằng
+	// fingerprint tính từ byte gốc và gỡ chặn, cùng giao dịch với kiểm toán.
+	reconciled, err := agentmanagement.ReconcileReceiveHolds(t.Context(), managementRestoreDB, r.options())
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Released: 4, Pending: 4}, reconciled)
+	require.Empty(t, receiveHolds(t, id.AgentID))
+	require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `
+		SELECT details::text FROM audit_events
+		WHERE action = 'receive_hold.reconcile' AND object_type = 'agent' AND object_id = $1
+		  AND actor_type = 'operator' AND actor_id = 'test' AND outcome = 'success'`, id.AgentID).Scan(&details))
+	span := `{"stream":1,"queue_epoch":"` + hex.EncodeToString(epoch) + `","first_seq":44,"last_seq":47}`
+	require.JSONEq(t, `{"released":[`+span+`],"pending":[`+span+`]}`, details)
+
+	// Chỗ giữ dựng lại mang fingerprint gốc: 44 đổi nội dung bị SEQ_CONFLICT.
+	changed := append(telemetryItems(t, 1044, 1044), items[44:50]...)
+	conflict := sendBatch(t, session, 44, changed).GetReject()
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_SEQ_CONFLICT, conflict.GetCode())
+	require.EqualValues(t, 44, conflict.GetFirstSeq())
+
+	// Gửi lại đúng nội dung: 44–47 lên bus với nhóm gốc, tên Máy và giờ nhận
+	// đầu của chỗ giữ dựng lại; 48–50 nhận mới cho nhóm mới.
+	requireAck(t, sendBatch(t, session, 44, items[43:50]), 50)
+	resent := r.envelopes(t, rawcontract.Topic, id.AgentID)[len(original):]
+	firstReceipt := original[1] // Envelope gốc 44–47.
+	got := map[int64][2]string{}
+	for _, envelope := range resent {
+		batch := envelope.GetBatch()
+		for i := range int64(batch.GetCount()) {
+			seq := batch.GetFirstSeq() + i
+			got[seq] = [2]string{envelope.GetGroupId(), envelope.GetHostname()}
+			if seq <= 47 {
+				require.Equal(t, firstReceipt.GetFirstReceivedTimeUnixMs(), envelope.GetFirstReceivedTimeUnixMs(), "giờ nhận đầu của %d", seq)
+			}
+		}
+	}
+	old, moved := [2]string{oldGroup, firstReceipt.GetHostname()}, [2]string{newGroup, "KT-06"}
+	require.Equal(t, map[int64][2]string{44: old, 45: old, 46: old, 47: old, 48: moved, 49: moved, 50: moved}, got)
+	r.ingest(t, resent...) // Event sink ghi cả bản gửi lại; Event Search lấy bản nhận đầu.
+	visible := r.visible(t, l, id.AgentID, epoch, oldGroup)
+	require.Equal(t, seqList(1, 47), seqsOf(visible), "chỉ nhóm gốc thấy 44–47")
+	require.Equal(t, seqList(48, 50), seqsOf(r.visible(t, l, id.AgentID, epoch, newGroup)))
+	// 44 mang tên Máy và ba mốc giờ (phát sinh, nhận, ghi kho) của bản đầu.
+	var stored storedEvent
+	for _, row := range r.store.storedRows(t, id.AgentID) {
+		if row.RecordSeq == 44 {
+			stored = row // Sắp theo giờ ghi kho: hàng đầu của 44 là bản đầu.
+			break
+		}
+	}
+	item := visible[44]
+	require.Equal(t, firstReceipt.GetHostname(), item.GetHostname())
+	require.Equal(t, parseStoreTime(t, stored.Time).UnixMilli(), item.GetTime().AsTime().UnixMilli())
+	require.Equal(t, stored.receivedAt(t).UnixMilli(), item.GetReceivedAt().AsTime().UnixMilli())
+	require.Equal(t, stored.ingestTime(t).UnixMilli(), item.GetIngestTime().AsTime().UnixMilli())
 }
 
 // restoreStores là bộ kho riêng của một test khôi phục: Redpanda (topic nguồn
