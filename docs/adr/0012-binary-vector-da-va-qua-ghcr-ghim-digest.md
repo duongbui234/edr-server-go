@@ -20,3 +20,19 @@ Công thức gồm [`deploy/docker/vector-bin.Dockerfile`](../../deploy/docker/v
 - Package thuộc tài khoản `duongbui234`. Chuyển repo sang tổ chức thì đổi tên image trong `scripts/vector-bin.sh`, build và ghim lại.
 - GitHub artifact attestation (`actions/attest-build-provenance`) không dùng được: với repo private, tính năng này cần GitHub Enterprise Cloud. BuildKit gắn provenance SLSA (`mode=max`) vào chính ảnh.
 - Ảnh chỉ có `linux/amd64`, như runner CI và máy lab; máy arm64 tự build bằng `make vector-bin`.
+
+**Lệch khi triển khai (người dùng, 21/12/2026: “Chờ 01/01, đẩy ảnh build ở máy”).** Lượt đầu của workflow `vector-image` (run 50669140585) không chạy được: GitHub Actions của tài khoản bị chặn tới 01/01/2027 vì tháng 12 đã dùng quá 2.000 phút Linux miễn phí và hạn chi tiêu là 0. Ảnh đang ghim vì vậy được build ở máy dev ngày 21/12/2026 bằng `make vector-bin VECTOR_BIN_FLAGS=--push`, cùng công thức, cùng nhãn và provenance `mode=max`:
+
+```
+ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640-local-20261220@sha256:081a2775f13469a9941d6bdbfe1b8c1683fd8bf6a6e0a703a2178230f95043c9
+```
+
+- *Tag riêng cho bản build ở máy.* Ngày trong tag là ngày UTC lúc đẩy (20/12 UTC là 21/12 giờ Việt Nam). Tag chuẩn `<phiên bản>-<mã băm 12>` để dành cho workflow. Nếu bản build ở máy chiếm tag chuẩn, workflow sẽ bỏ qua vì tag đã có và CI không bao giờ tự build ảnh của mình; chạy `rebuild` thì tag chuẩn bị đẩy đè. Với tag riêng, workflow tạo tag chuẩn mà không chạm tới tag ở máy, digest đang ghim vẫn kéo được cho tới khi ghim lại, và ai đọc tag cũng biết ảnh không do CI build. `scripts/vector-bin.sh build --push` từ chối đẩy khi tag đã có. `make vector-bin-check` chấp nhận hậu tố `-local-YYYYMMDD` nhưng in cảnh báo (`::warning::` trên Actions) ở mỗi lượt kiểm.
+- *Package chưa gắn với repo.* Ảnh là OCI index (ảnh `amd64` và manifest provenance); GHCR chỉ đọc `org.opencontainers.image.source` từ annotation của index, không đọc nhãn trong config, nên `gh api /users/duongbui234/packages/container/edr-vector-bin` trả `repository: null`. Workflow nay thêm annotation đó. Package tạo bằng token cá nhân không tự cấp quyền cho `GITHUB_TOKEN` của repo, và GitHub không có REST API để cấp quyền này, nên phải làm tay (việc còn mở 1).
+
+**Việc còn mở (từ 01/01/2027, khi Actions chạy lại).**
+
+1. Ở trang package (https://github.com/users/duongbui234/packages/container/package/edr-vector-bin), mục *Package settings*: *Manage Actions access* → *Add repository* → `duongbui234/edr-server-go`, vai trò **Write** (workflow `vector-image` đẩy version mới vào package đã có; `ci.yml` chỉ cần Read). Có thể *Connect repository* để package hiện ở trang repo. Kiểm: job `vector-pin` của CI kéo được ảnh.
+2. Chạy workflow `vector-image` (*Run workflow*), lấy digest ở tóm tắt job, ghim vào `ARG EDR_VECTOR_BIN_IMAGE` của `service.Dockerfile`; `make vector-bin-check` hết cảnh báo.
+3. Chạy CI trên PR #1 (`phase2/integration` → `main`) tới khi xanh, rồi ghi kết quả vào ticket 20 của Phase 2 ([kế hoạch việc mở 30](../04-ke-hoach-trien-khai-backend-va-console.md)).
+4. Giữ version `-local-20261220`: các commit đã ghim nó vẫn cần build lại được. Xoá version là quyết định riêng của người dùng.
