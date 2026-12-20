@@ -81,6 +81,7 @@ const (
 var loadCommands = map[string]func(context.Context, io.Writer) error{
 	cmdLoadEnroll: runLoadEnroll,
 	cmdLoad:       runLoadCommand,
+	cmdLoadReport: runLoadReport,
 }
 
 // loadSetup đọc LoadCLIConfig, kiểm cấu hình và dựng Config, LoadConfig.
