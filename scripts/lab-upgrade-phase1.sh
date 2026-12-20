@@ -120,8 +120,11 @@ done
 # Phase 1 chưa có bảng sự kiện nhưng đã có volume ClickHouse. Một bảng thử
 # xác nhận đổi listener không làm mất dữ liệu sẵn có trong kho.
 "${old[@]}" up -d --wait clickhouse
-"${old[@]}" exec -T clickhouse clickhouse-client --host 127.0.0.1 --multiquery -q \
-  "CREATE TABLE default.upgrade_marker (id UInt8) ENGINE = MergeTree ORDER BY id; INSERT INTO default.upgrade_marker VALUES (12)"
+# clickhouse-client không tương tác đọc stdin làm dữ liệu cho INSERT, kể cả
+# khi câu đã có VALUES: stdin là pipe còn mở (chạy nền, CI) thì treo mãi.
+# </dev/null đóng stdin; timeout biến một lần kẹt khác thành lỗi rõ ràng.
+timeout 60 "${old[@]}" exec -T clickhouse clickhouse-client --host 127.0.0.1 --multiquery -q \
+  "CREATE TABLE default.upgrade_marker (id UInt8) ENGINE = MergeTree ORDER BY id; INSERT INTO default.upgrade_marker VALUES (12)" </dev/null
 # Dừng mọi Gateway cũ cùng phần còn lại; volume giữ nguyên.
 "${old[@]}" down
 
@@ -174,7 +177,7 @@ for topic in agent.status agent.downlink alert; do
 done
 "${new[@]}" up -d --wait clickhouse
 assert_equal 'Giữ dữ liệu ClickHouse Phase 1 qua TLS' \
-  "$("${new[@]}" exec -T clickhouse clickhouse-client --host 127.0.0.1 -q 'SELECT id FROM default.upgrade_marker')" 12
+  "$(timeout 60 "${new[@]}" exec -T clickhouse clickhouse-client --host 127.0.0.1 -q 'SELECT id FROM default.upgrade_marker' </dev/null)" 12
 assert_equal 'HelloResult báo mốc 3 chép từ Phase 1' "$("${new[@]}" run --rm -T agent-sim hello)" \
   "hello agent_id=$agent_id telemetry=3"
 assert_equal 'Agent gửi tiếp từ số 4 qua Gateway mới' "$("${new[@]}" run --rm -T agent-sim kt05)" \
