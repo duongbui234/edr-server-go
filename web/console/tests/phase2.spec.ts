@@ -160,6 +160,21 @@ async function rewindNormalize() {
 
 const eventRows = (page: Page) => page.getByRole("region", { name: "Danh sách sự kiện" }).locator("tbody tr");
 
+// search bấm "Tra cứu" và chờ trang hiện xong kết quả của chính lần bấm này.
+// Bấm lại cùng bộ lọc chỉ xoá bảng cũ ở nhịp render sau (resetQueries), nên
+// đọc bảng ngay sau click có thể gặp bảng trước đó; vì dữ liệu phát lại giống
+// hệt, kiểm tra trên bảng cũ vẫn đạt mà không chứng minh gì. Hàm chờ phản hồi
+// GET danh sách rồi chờ hết trạng thái đang tải; trả mã HTTP để vòng thăm dò
+// tự quyết thử lại khi kho chưa sẵn sàng.
+async function search(page: Page) {
+  const response = page.waitForResponse((answer) =>
+    new URL(answer.url()).pathname === "/api/v1/events" && answer.request().method() === "GET");
+  await page.getByRole("button", { name: "Tra cứu" }).click();
+  const status = (await response).status();
+  await expect(page.getByText("Đang tải sự kiện…")).toHaveCount(0);
+  return status;
+}
+
 test("Phase 2 · KT-05 1–50 mất Ack, phát lại qua nửa đêm UTC và phân trang trùng giờ", async ({ page, context, baseURL }) => {
   test.skip(!project, "Cần lab Compose của make lab-console.");
   test.setTimeout(300_000);
@@ -189,10 +204,10 @@ test("Phase 2 · KT-05 1–50 mất Ack, phát lại qua nửa đêm UTC và ph�
     await page.getByLabel("Mốc thời gian").selectOption("event");
     await page.getByLabel("Từ giờ").fill(nine.from);
     await page.getByLabel("Đến giờ").fill(nine.to);
-    await page.getByRole("button", { name: "Tra cứu" }).click();
+    await search(page);
     // Chờ kho có đủ: Ack chỉ chứng minh bus, sink ghi bất đồng bộ.
     await expect.poll(async () => {
-      await page.getByRole("button", { name: "Tra cứu" }).click();
+      await search(page);
       return eventRows(page).count();
     }, { timeout: 60_000, intervals: [2_000] }).toBe(9);
     await expect(eventRows(page).filter({ hasText: "Thất bại" })).toHaveCount(3);
@@ -223,7 +238,7 @@ test("Phase 2 · KT-05 1–50 mất Ack, phát lại qua nửa đêm UTC và ph�
     }
     await expect.poll(async () => Number(await clickhouse(`SELECT count() FROM edr.events WHERE agent_id = '${agentID}'`)),
       { timeout: 120_000, intervals: [2_000] }).toBeGreaterThanOrEqual(rowsBefore + 50);
-    await page.getByRole("button", { name: "Tra cứu" }).click();
+    expect(await search(page)).toBe(200);
     await expect(eventRows(page)).toHaveCount(9);
     expect(await eventRows(page).locator("td:nth-child(5)").allTextContents()).toEqual(receivedBefore);
     expect((await page.getByRole("region", { name: "Danh sách sự kiện" }).locator("tbody code").allTextContents()).sort()).toEqual(shown);
@@ -288,7 +303,7 @@ test("Phase 2 · Mở Sự kiện từ chi tiết Máy, đổi bản cài và kh
     expect(new URL(page.url()).searchParams.get("agent_id")).toBe(firstAgent);
     await page.getByLabel("Mốc thời gian").selectOption("received");
     await expect.poll(async () => {
-      await page.getByRole("button", { name: "Tra cứu" }).click();
+      await search(page);
       return eventRows(page).count();
     }, { timeout: 60_000, intervals: [2_000] }).toBe(4);
     await expect(eventRows(page).first()).toContainText("KT-07");
@@ -296,7 +311,7 @@ test("Phase 2 · Mở Sự kiện từ chi tiết Máy, đổi bản cài và kh
     // Đổi bản cài trong bộ lọc: danh sách chỉ còn sự kiện của bản cài mới.
     await page.getByLabel("Bản cài").selectOption(secondAgent);
     await expect.poll(async () => {
-      await page.getByRole("button", { name: "Tra cứu" }).click();
+      await search(page);
       return eventRows(page).count();
     }, { timeout: 60_000, intervals: [2_000] }).toBe(3);
     expect(new URL(page.url()).searchParams.get("agent_id")).toBe(secondAgent);
@@ -322,7 +337,7 @@ test("Phase 2 · Prometheus dừng: Chưa có số liệu, vẫn gửi và tra c
     const agentID = sent.match(/agent_id=([0-9a-f-]{36})/)![1];
     await page.goto(`/events?agent_id=${agentID}&time_basis=received`);
     await expect.poll(async () => {
-      await page.getByRole("button", { name: "Tra cứu" }).click();
+      await search(page);
       return eventRows(page).count();
     }, { timeout: 60_000, intervals: [2_000] }).toBe(3);
   } finally {
