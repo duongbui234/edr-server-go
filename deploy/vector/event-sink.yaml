@@ -35,6 +35,12 @@ api:
 data_dir: /var/lib/vector
 
 sources:
+  # Xuất số đo nội bộ cùng exporter DLQ, không đưa chúng vào luồng sự kiện.
+  pipeline_metrics:
+    type: internal_metrics
+    scrape_interval_secs: 1
+    tags:
+      host_key: ""
   # Sự kiện OCSF Event normalize ghi, key agent_id (06.4 mục 1).
   normalized_events:
     type: kafka
@@ -238,7 +244,7 @@ sinks:
   # thu từ đây. Chỉ có số đếm, không có nội dung bản ghi.
   sink_metrics:
     type: prometheus_exporter
-    inputs: [dlq_counts, dlq_counts_baseline, delivery_failures]
+    inputs: [dlq_counts, dlq_counts_baseline, pipeline_metrics, delivery_failures]
     address: 0.0.0.0:9598
 
   # Lỗi cấu hình hoặc lỗi lập trình: dừng partition và giữ offset, cùng cách

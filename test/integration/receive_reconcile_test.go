@@ -309,14 +309,15 @@ func rawHello(t *testing.T, l *lab, id agentsim.Identity, h *uplink.Hello) *upli
 }
 
 // moveAgentToNewGroup chuyển Agent agentID sang một nhóm mới, như Administrator
-// chuyển Máy sang nhóm khác. Dựng tiền điều kiện bằng role migration.
-func moveAgentToNewGroup(t *testing.T, agentID string) {
+// chuyển Máy sang nhóm khác. Dùng role migration và trả ID nhóm mới.
+func moveAgentToNewGroup(t *testing.T, agentID string) string {
 	t.Helper()
 	group := uuid.New()
 	_, err := managementOwnerDB.ExecContext(t.Context(), `INSERT INTO agent_group (group_id, name) VALUES ($1, $2)`, group, group.String())
 	require.NoError(t, err)
 	_, err = managementOwnerDB.ExecContext(t.Context(), `UPDATE agent SET group_id = $2 WHERE agent_id = $1`, agentID, group)
 	require.NoError(t, err)
+	return group.String()
 }
 
 // lookupGap tìm khoảng loại kind của luồng stream trong gaps; nil khi không có.

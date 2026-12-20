@@ -22,6 +22,8 @@
 
 **Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: `MachineInstallation` thêm lần thấy cuối theo phiên và lần nhận sự kiện cuối theo lô đã commit. [06.11 mục 4](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) ghi các trường JSON gồm cả khoảng thiếu, giải quyết phần API Gateway và Console của ticket 03. Chưa sửa theo: `DeclareGap` thuộc ticket 15.
 
+**Thay đổi 20/12/2026** Ticket 11 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: hợp đồng quản trị Agent thêm `GetReceiveGapCounts` cho API Gateway, lấy số khoảng thiếu theo nhóm hiện tại của bản cài. Chưa sửa theo: số hàng đợi đo qua `Status` ở mốc 2B (ticket 16).
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -507,6 +509,7 @@ service AgentAdministrationService {
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
+  rpc GetReceiveGapCounts(GetReceiveGapCountsRequest) returns (GetReceiveGapCountsResponse);
   rpc ListAgentGroups(ListAgentGroupsRequest) returns (ListAgentGroupsResponse);
   rpc CreateAgentGroup(CreateAgentGroupRequest) returns (CreateAgentGroupResponse);
   rpc ListEnrollmentTokens(ListEnrollmentTokensRequest) returns (ListEnrollmentTokensResponse);
@@ -787,6 +790,22 @@ message RejectEnrollmentRequestRequest {
 
 message RejectEnrollmentRequestResponse {
   EnrollmentRequest request = 1;
+}
+
+// Lấy số khoảng thiếu từ bản cài thuộc nhóm thực tại lúc đọc.
+message GetReceiveGapCountsRequest {
+  AdminActor actor = 1; // API Gateway lấy danh tính và nhóm từ IAM Check.
+}
+
+message GetReceiveGapCountsResponse {
+  repeated ReceiveGapCount counts = 1; // Rỗng nếu không có khoảng trong phạm vi.
+}
+
+message ReceiveGapCount {
+  uint32 kind = 1; // 1 Agent khai báo, 2 đổi epoch, 3 mốc server lùi.
+  uint64 gaps = 2; // Số khoảng loại này.
+  uint64 known_records = 3; // Số bản ghi trong các khoảng biết được độ dài.
+  uint64 unknown_gaps = 4; // Số khoảng chưa biết số bản ghi.
 }
 ```
 

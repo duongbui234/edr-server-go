@@ -19,7 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	EventSearchService_ReadEvents_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/ReadEvents"
+	EventSearchService_ReadEvents_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/ReadEvents"
+	EventSearchService_ReadCollection_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/ReadCollection"
 )
 
 // EventSearchServiceClient is the client API for EventSearchService service.
@@ -29,6 +30,7 @@ const (
 // Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
 type EventSearchServiceClient interface {
 	ReadEvents(ctx context.Context, in *ReadEventsRequest, opts ...grpc.CallOption) (*ReadEventsResponse, error)
+	ReadCollection(ctx context.Context, in *ReadCollectionRequest, opts ...grpc.CallOption) (*ReadCollectionResponse, error)
 }
 
 type eventSearchServiceClient struct {
@@ -49,6 +51,16 @@ func (c *eventSearchServiceClient) ReadEvents(ctx context.Context, in *ReadEvent
 	return out, nil
 }
 
+func (c *eventSearchServiceClient) ReadCollection(ctx context.Context, in *ReadCollectionRequest, opts ...grpc.CallOption) (*ReadCollectionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReadCollectionResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_ReadCollection_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EventSearchServiceServer is the server API for EventSearchService service.
 // All implementations must embed UnimplementedEventSearchServiceServer
 // for forward compatibility.
@@ -56,6 +68,7 @@ func (c *eventSearchServiceClient) ReadEvents(ctx context.Context, in *ReadEvent
 // Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
 type EventSearchServiceServer interface {
 	ReadEvents(context.Context, *ReadEventsRequest) (*ReadEventsResponse, error)
+	ReadCollection(context.Context, *ReadCollectionRequest) (*ReadCollectionResponse, error)
 	mustEmbedUnimplementedEventSearchServiceServer()
 }
 
@@ -68,6 +81,9 @@ type UnimplementedEventSearchServiceServer struct{}
 
 func (UnimplementedEventSearchServiceServer) ReadEvents(context.Context, *ReadEventsRequest) (*ReadEventsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReadEvents not implemented")
+}
+func (UnimplementedEventSearchServiceServer) ReadCollection(context.Context, *ReadCollectionRequest) (*ReadCollectionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReadCollection not implemented")
 }
 func (UnimplementedEventSearchServiceServer) mustEmbedUnimplementedEventSearchServiceServer() {}
 func (UnimplementedEventSearchServiceServer) testEmbeddedByValue()                            {}
@@ -108,6 +124,24 @@ func _EventSearchService_ReadEvents_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EventSearchService_ReadCollection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadCollectionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).ReadCollection(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_ReadCollection_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).ReadCollection(ctx, req.(*ReadCollectionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EventSearchService_ServiceDesc is the grpc.ServiceDesc for EventSearchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -118,6 +152,10 @@ var EventSearchService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReadEvents",
 			Handler:    _EventSearchService_ReadEvents_Handler,
+		},
+		{
+			MethodName: "ReadCollection",
+			Handler:    _EventSearchService_ReadCollection_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

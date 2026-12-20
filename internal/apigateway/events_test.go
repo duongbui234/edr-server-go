@@ -21,14 +21,24 @@ type eventAuth struct {
 	iam.IdentityAccessServiceClient
 	decision iam.CheckDecision
 	role     string
+	action   string
+	all      bool
 }
 
 func (a eventAuth) Check(_ context.Context, in *iam.CheckRequest, _ ...grpc.CallOption) (*iam.CheckResponse, error) {
 	s := in.GetSession()
+	action := a.action
+	if action == "" {
+		action = "events.read"
+	}
+	var groups []string
+	if !a.all {
+		groups = []string{"fa20ef1f-b339-4a30-a6bf-674c8416b2e2"} // Nhóm kiểm thử được IAM cấp.
+	}
 	return &iam.CheckResponse{Decision: a.decision, Identity: &iam.CheckedIdentity{
 		UserId: "8767b332-a783-46d3-a8b8-1a2755469109", Role: a.role,
-		Ip: s.GetIp(), Action: "events.read",
-		GroupIds: []string{"fa20ef1f-b339-4a30-a6bf-674c8416b2e2"}, // Chỉ nhóm kiểm thử được IAM cấp.
+		Ip: s.GetIp(), Action: action,
+		AllGroups: a.all, GroupIds: groups,
 	}}, nil
 }
 

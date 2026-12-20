@@ -7,10 +7,13 @@ import (
 )
 
 const (
-	EventsPath     = "/api/v1/events"
-	EventPath      = EventsPath + "/{event_id}"
-	LastIngestPath = "/api/v1/machines/{machine_id}/installations/{agent_id}/last-ingest"
-	EventsRead     = "events.read"
+	EventsPath       = "/api/v1/events"
+	EventPath        = EventsPath + "/{event_id}"
+	LastIngestPath   = "/api/v1/machines/{machine_id}/installations/{agent_id}/last-ingest"
+	EventsRead       = "events.read"
+	CollectionPath   = "/api/v1/collection/status"
+	CollectionRead   = "collection.read"
+	CollectionNoData = "no_data" // Thiếu số đo hợp lệ cho chặng.
 
 	Domain      = "event-search.edr" // Nguồn lý do lỗi nội bộ cho API Gateway.
 	RangeLimit  = "EVENT_TIME_RANGE_LIMIT"
