@@ -2,7 +2,7 @@
 -- phục (Q50)"; ticket 13 Phase 2). Chỉ lệnh "edr-agent-management
 -- receive-hold restore|reconcile" dùng role này để lập và thu hẹp phạm vi
 -- chặn; không service chạy lâu nào có mật khẩu của nó, kể cả hai Gateway.
--- Role không sở hữu bảng nào: quyền trên từng bảng do migration 00017 của
+-- Role không sở hữu bảng nào: quyền trên từng bảng do migration 00018 của
 -- Agent Management cấp, nên migration phải chạy sau bước này.
 --
 -- psql kết nối bằng superuser lab vào database của Agent Management (cần cho

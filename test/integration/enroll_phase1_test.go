@@ -211,7 +211,7 @@ func TestEnrollMigrationPreservesLegacyGUIDs(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	_, err = db.ExecContext(ctx, `CREATE ROLE agent_management_runtime NOLOGIN`)
 	require.NoError(t, err)
-	// Migration 00017 cấp quyền cho role phục hồi; Compose tạo role này ở
+	// Migration 00018 cấp quyền cho role phục hồi; Compose tạo role này ở
 	// bước cấp quyền trước migration.
 	_, err = db.ExecContext(ctx, `CREATE ROLE agent_management_restore NOLOGIN`)
 	require.NoError(t, err)

@@ -871,7 +871,7 @@ services:
     # Lệnh con cố định: job này chỉ lập và đối soát phạm vi chặn.
     entrypoint: ["/app/edr-agent-management", "receive-hold"]
     environment:
-      # Role riêng của lệnh phục hồi (migration 00017): ghi bảng chặn, thêm
+      # Role riêng của lệnh phục hồi (migration 00018): ghi bảng chặn, thêm
       # epoch và chỗ giữ; không đọc hồ sơ Agent, không dời mốc.
       EDR_AGENT_MANAGEMENT_DATABASE_URL: postgres://agent_management_restore:${EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_agent_management?sslmode=disable
       # Danh tính SCRAM "restore" của ticket 12: chỉ READ bốn topic nguồn và
