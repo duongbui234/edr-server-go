@@ -292,6 +292,12 @@ func (in *loadReportInput) readRun(dir, run string) error {
 		if res.AckedSeq, err = strconv.ParseInt(f[5], 10, 64); err != nil {
 			return err
 		}
+		if res.Sessions, err = strconv.Atoi(f[7]); err != nil {
+			return err
+		}
+		if res.Retries, err = strconv.Atoi(f[8]); err != nil {
+			return err
+		}
 		in.agents = append(in.agents, reportAgentRow{run: run, res: res})
 		return nil
 	})
@@ -575,11 +581,23 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		add(checkNameAckP99, fmtMS(all.p(0.99)), len(all) > 0 && all.p(0.99) <= float64(ackP99Limit/time.Millisecond))
 	}
 	gaps := map[int]float64{}
+	// gapsOver: theo tiến trình, số khoảng giữa hai Ack liên tiếp quá 2 và
+	// quá 5 giây (ngưỡng của Agent gửi đều).
+	gapsOver := map[string][2]int{}
 	for agent, ats := range byAgent {
 		slices.Sort(ats)
+		c := gapsOver[runOfIndex[agent]]
 		for i := 1; i < len(ats); i++ {
-			gaps[agent] = max(gaps[agent], float64(ats[i]-ats[i-1]))
+			g := float64(ats[i] - ats[i-1])
+			gaps[agent] = max(gaps[agent], g)
+			if g > 2000 {
+				c[0]++
+			}
+			if g > float64(steadyAckGapLimit.Milliseconds()) {
+				c[1]++
+			}
 		}
+		gapsOver[runOfIndex[agent]] = c
 	}
 	if w.steadyRun != "" {
 		worst, seen := 0.0, false
@@ -733,13 +751,32 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 			writeDist(&b, k, newDist(ackGroups[k]), fmtMS)
 		}
 	}
-	worstGap, worstAgent := 0.0, 0
-	for agent, g := range gaps {
-		if g > worstGap {
-			worstGap, worstAgent = g, agent
-		}
+	b.WriteString("\nSố đo là của lần gửi nhận Ack hợp lệ. Lần gửi nhận `RETRY_LATER` (ví dụ Gateway đã xử lý đủ 64 lô cùng lúc) hay hết hạn chờ trả lời không có số đo riêng: Agent chờ theo lịch Q34 rồi gửi lại, phần chờ hiện ở khoảng cách giữa hai Ack và ở độ trễ tới kho.\n")
+	b.WriteString("\n| Tiến trình | Agent | Lần thử lại (Q34) | Phiên mở thêm | Khoảng Ack > 2 s | Khoảng Ack > 5 s | Khoảng Ack lớn nhất |\n| --- | --- | --- | --- | --- | --- | --- |\n")
+	type runTotals struct {
+		agents, retries, extra int
+		worst                  float64
 	}
-	fmt.Fprintf(&b, "\nKhoảng cách lớn nhất giữa hai Ack liên tiếp của một Agent: %s (LOAD-%03d).\n", fmtSec(worstGap), worstAgent)
+	totals := map[string]*runTotals{}
+	var runNames []string
+	for _, a := range in.agents {
+		t := totals[a.run]
+		if t == nil {
+			t = &runTotals{}
+			totals[a.run] = t
+			runNames = append(runNames, a.run)
+		}
+		t.agents++
+		t.retries += a.res.Retries
+		t.extra += max(a.res.Sessions-1, 0)
+		t.worst = max(t.worst, gaps[a.res.Index])
+	}
+	sort.Strings(runNames)
+	for _, name := range runNames {
+		t := totals[name]
+		c := gapsOver[name]
+		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %s |\n", name, t.agents, t.retries, t.extra, c[0], c[1], fmtSec(t.worst))
+	}
 
 	b.WriteString("\n## Độ trễ tới kho (ingest_time − giờ phát sinh, lần ghi đầu)\n\n| Nhóm (giờ phát sinh) | Số sự kiện | p50 | p95 | p99 | Lớn nhất |\n| --- | --- | --- | --- | --- | --- |\n")
 	for _, k := range orderPhases(storeOrder) {

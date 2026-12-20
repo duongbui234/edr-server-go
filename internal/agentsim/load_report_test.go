@@ -21,6 +21,8 @@ type reportAgent struct {
 	epoch     string // hex
 	generated int64
 	acked     int64
+	sessions  int // Số phiên đã mở; 0 ghi là 1.
+	retries   int // Số lần thử lại theo Q34.
 }
 
 // eventID tính ID của số seq theo công thức 06.4 mục 2 cho Agent a.
@@ -59,7 +61,7 @@ func (d reportDir) agents(run string, agents ...reportAgent) {
 	var b strings.Builder
 	b.WriteString("index,hostname,agent_id,queue_epoch,generated,acked_seq,batches,sessions,retries,degraded,first_event_ms,last_event_ms,error\n")
 	for _, a := range agents {
-		fmt.Fprintf(&b, "%d,LOAD-%03d,%s,%s,%d,%d,1,1,0,0,,,\n", a.index, a.index, a.id, a.epoch, a.generated, a.acked)
+		fmt.Fprintf(&b, "%d,LOAD-%03d,%s,%s,%d,%d,1,%d,%d,0,,,\n", a.index, a.index, a.id, a.epoch, a.generated, a.acked, max(a.sessions, 1), a.retries)
 	}
 	d.write(run+"/agents.csv", b.String())
 }
@@ -117,7 +119,9 @@ var (
 // lỗi tính là chậm vô hạn. Kho có một bản sao vật lý thừa nhưng ID logic đủ.
 func TestLoadReportSteadyThresholds(t *testing.T) {
 	d := newReportDir(t, "TEST=steady", "START_MS=1000000", "END_MS=1100000", "AGENTS=2", "RATE=2", "PROJECT=p")
-	d.agents("all", agentA, agentB)
+	retried := agentA
+	retried.retries, retried.sessions = 3, 2
+	d.agents("all", retried, agentB)
 	var acks, samples, pages []string
 	for i := range 20 {
 		elapsed := 100_000
@@ -160,6 +164,9 @@ func TestLoadReportSteadyThresholds(t *testing.T) {
 	require.True(t, check(t, r, checkAPI).Pass)
 	require.False(t, r.Passed(), "một phép kiểm không đạt thì bài không đạt")
 	require.Contains(t, r.Markdown, "| 7 | 6 |", "bảng đối chiếu ghi bản sao vật lý 7 và ID logic 6")
+	// Ack của mỗi Agent cách nhau 2 giây (hai Agent xen kẽ mỗi giây): không
+	// khoảng nào quá 2 giây; 3 lần thử lại và một phiên mở thêm.
+	require.Contains(t, r.Markdown, "| all | 2 | 3 | 1 | 0 | 0 | 2.0 s |", "bảng gửi lại theo tiến trình")
 	require.FileExists(t, filepath.Join(d.dir, "report.md"))
 }
 
