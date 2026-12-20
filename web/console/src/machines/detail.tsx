@@ -8,8 +8,8 @@ import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
 import { EmergencyRevocation } from "./emergency-revocation";
 import {
-  connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineTime, uninstallSecretLabels,
-  type Machine, type MachineDetail, type MachineInstallation,
+  connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineHostname, machineTime,
+  receiveGapLabels, uninstallSecretLabels, type Machine, type MachineDetail, type MachineInstallation,
 } from "./contracts";
 
 // Hiện các cặp nhãn và giá trị của API trong từng mục chi tiết.
@@ -33,11 +33,6 @@ function CertificateFields({ certificate }: { certificate: MachineDetail["certif
   ]} />;
 }
 
-const gapLabels = {
-  1: "Dữ liệu đã bị bỏ",
-  2: "Tạo lại hàng đợi, số mất chưa biết",
-  3: "Cần đối soát",
-};
 const streamLabels = { 1: "Telemetry", 2: "Cảnh báo tại máy", 3: "Lịch sử bảo vệ", 4: "Trạng thái Agent", 5: "Kết quả lệnh" };
 
 // Hiện hai mốc thu thập của installation. machineID đến từ chi tiết Máy,
@@ -65,11 +60,11 @@ function InstallationCollection({ machineID, installation }: { machineID: string
       : <ul className="space-y-2 text-sm">{installation.receive_gaps.map((gap, index) => <li
         key={`${gap.recorded_at}/${gap.stream}/${index}`} className="rounded border border-border px-2.5 py-2"
       >
-        <p className="font-semibold">{gapLabels[gap.kind]}</p>
+        <p className="font-semibold">{receiveGapLabels[gap.kind]}</p>
         <p>{machineTime(gap.recorded_at)} · {streamLabels[gap.stream]}</p>
         {gap.kind === 1 && <p>{gap.agent_reason === 1 ? "Hàng đợi đầy." : "Agent báo đã bỏ bản ghi."}
           {gap.record_count && <> Số bản ghi đã bỏ {gap.record_count}.</>}</p>}
-        {gap.kind === 3 && <p>Mốc server lùi so với Agent. Dữ liệu có thể còn trong kho.
+        {gap.kind === 3 && <p>Mốc server lùi so với Agent.
           {gap.record_count && <> Số bản ghi cần đối soát {gap.record_count}.</>}</p>}
       </li>)}</ul>}
   </div>;
@@ -117,7 +112,8 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
     <section>
       <h3>Tổng quan</h3>
       <DetailFields fields={[
-        ["Tên Máy", detail.hostname],
+        // Tên trống hiện "Chưa biết" (spec câu chuyện 16), cùng cách với danh sách và trang Sự kiện.
+        ["Tên Máy", machineHostname(detail.hostname)],
         ["Nhóm", groups.get(detail.group_id) ?? detail.group_id],
         ["Hệ điều hành", detail.os_version || "Chưa có"],
         ["Phiên bản Agent", detail.agent_version || "Chưa có"],
@@ -147,7 +143,7 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
       {detail.agent_id && detail.certificate && <EmergencyRevocation
         key={`${detail.machine_id}/${detail.agent_id}/${detail.certificate.serial_hex}`}
         machineID={detail.machine_id}
-        hostname={detail.hostname}
+        hostname={machineHostname(detail.hostname)}
         agentID={detail.agent_id}
         serial={detail.certificate.serial_hex}
         revoked={detail.certificate.revoked_at !== null}
@@ -221,7 +217,7 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
     }}
   >
     <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5 [--focus:var(--primary)]">
-      <h2 id="machine-detail-heading" className="wrap-anywhere text-base font-semibold">{machine.hostname}</h2>
+      <h2 id="machine-detail-heading" className="wrap-anywhere text-base font-semibold">{machineHostname(machine.hostname)}</h2>
       <div className="flex shrink-0 items-center gap-1">
         {/* Ngăn phủ khoá nút ở đầu trang nên đặt cùng thao tác trong ngăn trên màn hình hẹp. */}
         <Button variant="ghost" className="lg:hidden" aria-label="Làm mới" onClick={onRefresh}><RefreshCw aria-hidden="true" /></Button>

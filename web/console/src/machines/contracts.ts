@@ -99,3 +99,20 @@ const dateFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeSt
 export function machineTime(value: string | null): string {
   return value ? dateFormat.format(new Date(value)) : "Chưa có";
 }
+
+// Tên Máy để hiển thị. hostname là tên Agent gửi trong Status (06.1 khối StatusV1); Agent Management
+// lưu tên trống hoặc toàn khoảng trắng thành chuỗi rỗng. Trả "Chưa biết" cho trường hợp đó, để danh
+// sách và tiêu đề ngăn chi tiết không hiện một dòng trống; còn lại trả nguyên tên.
+export function machineHostname(hostname: string): string {
+  return hostname.trim() || "Chưa biết";
+}
+
+// Nhãn ba loại khoảng thiếu (trường kind của receive_gaps), theo đúng cụm từ của spec câu chuyện 18.
+// Trang Máy và trang Tình trạng thu thập dùng chung để cùng một loại không mang hai tên.
+// 1: Agent khai báo đã bỏ bản ghi. 2: Agent tạo lại hàng đợi, không biết mất bao nhiêu.
+// 3: mốc nhận phía server lùi, dữ liệu có thể vẫn còn trong kho nên cần đối soát.
+export const receiveGapLabels: Readonly<Record<1 | 2 | 3, string>> = {
+  1: "Dữ liệu đã bị bỏ",
+  2: "Tạo lại hàng đợi, số mất chưa biết",
+  3: "Cần đối soát vì dữ liệu có thể còn trong kho",
+};

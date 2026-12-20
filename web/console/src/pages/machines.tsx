@@ -7,7 +7,7 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { connectionLabels, identityLabels, lifecycleLabels, machineListSchema, machineTime, type Machine } from "../machines/contracts";
+import { connectionLabels, identityLabels, lifecycleLabels, machineHostname, machineListSchema, machineTime, type Machine } from "../machines/contracts";
 import { MachinePanel } from "../machines/detail";
 import { EnrollmentRequests } from "../machines/enrollment-requests";
 
@@ -32,7 +32,7 @@ const hostnameColumn: ColumnDef<Machine> = {
       className="inline-flex cursor-pointer items-center gap-2 rounded-sm text-left font-semibold text-primary"
     >
       <Monitor aria-hidden="true" className="size-4 shrink-0" />
-      <span className="wrap-anywhere">{row.original.hostname}<span className="sr-only"> · ID Máy {row.id}</span></span>
+      <span className="wrap-anywhere">{machineHostname(row.original.hostname)}<span className="sr-only"> · ID Máy {row.id}</span></span>
     </button>
     {row.original.identity_status !== "verified" && <p className="mt-1 text-xs text-muted-foreground">{identityLabels[row.original.identity_status]}</p>}
   </>,
