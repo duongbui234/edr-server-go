@@ -378,7 +378,15 @@ YAML
   local rc sim_failed=0 name
   for i in "${!runs[@]}"; do
     name="$project-load-${runs[$i]}"
-    rc="$(docker wait "$name")"
+    # Trần chờ (review trục D, P7): hết giờ phát, hạn gửi nốt và hỏi tiếp
+    # mẫu của simulator (mỗi thứ 2 phút), cộng biên; quá trần thì coi
+    # container treo, dừng nó và tính là lỗi thay vì treo cả lượt.
+    local wait_left=$((start + duration + 600 - $(date +%s)))
+    if ! rc="$(timeout "$((wait_left > 60 ? wait_left : 60))" docker wait "$name")"; then
+      echo "[$test] ${runs[$i]}: container không dừng trong hạn" >&2
+      docker stop "$name" >/dev/null 2>&1 || true
+      rc=124
+    fi
     docker logs "$name" >"$dir/${runs[$i]}/sim.log" 2>&1 || true
     grep -E '^load agents=' "$dir/${runs[$i]}/sim.log" | sed "s/^/[$test] ${runs[$i]}: /" || true
     docker rm "$name" >/dev/null

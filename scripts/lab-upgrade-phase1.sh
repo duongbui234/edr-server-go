@@ -123,7 +123,7 @@ for topic in agent.status agent.downlink alert; do
 done
 # Phase 1 chưa có bảng sự kiện nhưng đã có volume ClickHouse. Một bảng thử
 # xác nhận đổi listener không làm mất dữ liệu sẵn có trong kho.
-"${old[@]}" up -d --wait clickhouse
+"${old[@]}" up -d --wait --wait-timeout 120 clickhouse
 # clickhouse-client không tương tác đọc stdin làm dữ liệu cho INSERT, kể cả
 # khi câu đã có VALUES: stdin là pipe còn mở (chạy nền, CI) thì treo mãi.
 # </dev/null đóng stdin; timeout biến một lần kẹt khác thành lỗi rõ ràng.
@@ -149,7 +149,7 @@ echo "Chép đứt giữa chừng"
 # Lần đầu: tài liệu chỉ tới được một nửa (mất kết nối giữa hai lệnh). Import
 # từ chối cả tài liệu, Agent Management không có hàng nào.
 # --remove-orphans: gỡ container của service mã cũ có mà mã mới không còn.
-"${new[@]}" up -d --wait --remove-orphans postgres
+"${new[@]}" up -d --wait --wait-timeout 120 --remove-orphans postgres
 "${new[@]}" run --rm -T agent-management-migrate
 "${new[@]}" run --rm -T agent-gateway-migrate
 "${new[@]}" run --rm -T agent-gateway-migrate receive-cursor export >"$tmp/full.json"
@@ -204,7 +204,7 @@ for topic in agent.downlink alert; do
     "$(store_rpk edr_provision "$EDR_KAFKA_PROVISION_PASSWORD" topic consume "$topic" \
         --offset "$written" --num 1 --format '%v\n')" "phase2-$topic"
 done
-"${new[@]}" up -d --wait clickhouse
+"${new[@]}" up -d --wait --wait-timeout 120 clickhouse
 assert_equal 'Giữ dữ liệu ClickHouse Phase 1 qua TLS' \
   "$(timeout 60 "${new[@]}" exec -T clickhouse clickhouse-client --host 127.0.0.1 -q 'SELECT id FROM default.upgrade_marker' </dev/null)" 12
 assert_equal 'HelloResult báo mốc 3 chép từ Phase 1' "$("${new[@]}" run --rm -T agent-sim hello)" \
