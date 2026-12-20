@@ -40,4 +40,4 @@ Lượt sửa cuối:
 
 Lệch khỏi ticket: tiêu chí 1, phần bộ cài offline, theo quyết định điều phối 20/12/2026.
 
-Việc còn mở: kế hoạch việc mở 28 (bộ cài offline); `maxClockSkew` (LLD 9.1 việc mở 4); tuyến và RPC Phase 2 (06.23 việc mở 9); fixture nhóm (06.23 việc mở 10); trần `MaxUplinkHolds` 1024 (06.1 việc mở 17). API Gateway chưa log lý do trả 503 (phát hiện C-P10 của code review): để Techlead, chưa ghi vào việc mở của tài liệu nào.
+Việc còn mở: kế hoạch việc mở 28 (bộ cài offline); `maxClockSkew` (LLD 9.1 việc mở 4); tuyến và RPC Phase 2 (06.23 việc mở 9); fixture nhóm (06.23 việc mở 10); trần `MaxUplinkHolds` 1024 (06.1 việc mở 17). Event Search và API Gateway chưa log lý do trả 503 (phát hiện C-P10 của code review): để Techlead, ghi ở LLD 9.1 việc mở 10 (21/12/2026).

@@ -88,4 +88,4 @@ Lượt sửa cuối:
 
 Lệch khỏi ticket: tiêu chí 1 (quyết định điều phối ở lượt sửa cuối), tiêu chí 2 (quyết định seam của người dùng 20/12/2026), tiêu chí 4 (Q48).
 
-Việc còn mở: LLD 9.1 việc mở 7 (ca Compose nhánh Event normalize); 06.23 việc mở 10 (fixture nhóm, nay chỉ bật bằng `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE`). `ChangeOwnPassword` và `ResetUserPassword` tính Argon2id khi giữ khoá `FOR UPDATE`: để Techlead, chưa ghi vào việc mở của tài liệu nào.
+Việc còn mở: LLD 9.1 việc mở 7 (ca Compose nhánh Event normalize); 06.23 việc mở 10 (fixture nhóm, nay chỉ bật bằng `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE`). `ChangeOwnPassword` và `ResetUserPassword` tính Argon2id khi giữ khoá `FOR UPDATE`: để Techlead, ghi ở 06.23 việc mở 11 (21/12/2026).

@@ -31,4 +31,4 @@ Lượt sửa cuối:
 
 Lệch khỏi ticket: không có.
 
-Việc còn mở: cấu hình topic và ACL theo bản nháp (06.4 việc mở 9). `deploy/compose/redpanda/provision.sh` truyền mật khẩu SCRAM qua tham số dòng lệnh (phát hiện B-J7 của code review; đề xuất cấp qua Admin API): để lại, chưa ghi vào việc mở của tài liệu nào.
+Việc còn mở: cấu hình topic và ACL theo bản nháp (06.4 việc mở 9). `deploy/compose/redpanda/provision.sh` truyền mật khẩu SCRAM qua tham số dòng lệnh (phát hiện B-J7 của code review; đề xuất cấp qua Admin API): để lại, ghi ở 06.4 việc mở 15 (21/12/2026).
