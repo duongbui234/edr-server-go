@@ -434,7 +434,10 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     expect(first.stdout).toContain("acked=3 acked_seq=3");
 
     await compose(["stop", "console-connect-proxy"]);
-    expect(await throughProxy("kt05").then(() => true, () => false)).toBe(false);
+    // Hạn gửi ngắn hơn hạn 65 giây của compose: lệnh tự thoát khi proxy tắt.
+    // Với hạn 2 phút mặc định, container còn chạy sau khi compose bị dừng,
+    // nối lại khi proxy bật và thay phiên của lệnh session bên dưới.
+    expect(await throughProxy("kt05", ["-e", "EDR_AGENT_SIM_DELIVER_TIMEOUT=20s"]).then(() => true, () => false)).toBe(false);
     await compose(["up", "-d", "console-connect-proxy"]);
     const name = `${project}-proxy-session`;
     await compose(["run", "-d", "--name", name, "-T", "--no-deps", ...simArgs("proxy"), "agent-sim-proxy", "session"]);
