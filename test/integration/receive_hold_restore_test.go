@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/hex"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
+	"github.com/duongbui234/edr-server-go/internal/agentsim"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
@@ -136,6 +138,87 @@ func TestRestoreHoldsWhatStoresSawUntilReconciled(t *testing.T) {
 	require.Equal(t, stored.ingestTime(t).UnixMilli(), item.GetIngestTime().AsTime().UnixMilli())
 }
 
+// Ca hàng đợi B và C của 06.1 Q50: bản sao có A hiện hành với mốc 3, còn kho
+// có thêm B (1–2) và C (1–4), C nhận muộn hơn. Lệnh phục hồi ghi C ở trạng
+// thái chưa xác định, B đã nghỉ, và chỉ chặn C: A không có số sau mốc trong
+// kho, B đã nghỉ nên lịch sử của B vẫn đọc được. Ảnh đĩa cũ mở phiên bằng B
+// bị từ chối QUEUE_EPOCH_RETIRED; Agent mở phiên bằng C thì C thành hiện hành
+// và A nghỉ. Đối soát sau đó mở C 1–4 vì mọi bản khớp.
+func TestRestoreRetiresIntermediateQueueAndHoldsLatest(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r := startRestoreStores(t)
+	l := startLabWith(t, labOptions{rawBrokers: []string{r.bus.addr}})
+	path := filepath.Join(t.TempDir(), "agent.db")
+	st := openStateAt(t, path)
+	id, _, err := agentsim.EnsureEnrolled(ctx, l.simConfig(l.createToken(t, 1)), st)
+	require.NoError(t, err)
+	epochA := queueEpochOf(t, st)
+	require.EqualValues(t, 3, sendRecords(t, l, id, st, 3))
+	replica := snapshotReceiveProgress(t, id.AgentID) // Bản sao: A hiện hành, mốc 3.
+	_, err = st.NewQueue(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, sendRecords(t, l, id, st, 2))
+	epochB := queueEpochOf(t, st)
+	st, imageB := snapshotState(t, st, path, "anh-B") // Ảnh đĩa còn mang hàng đợi B.
+	_, err = st.NewQueue(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, sendRecords(t, l, id, st, 4))
+	epochC := queueEpochOf(t, st)
+	r.ingest(t, r.envelopes(t, rawcontract.Topic, id.AgentID)...)
+	var group string
+	require.NoError(t, managementOwnerDB.QueryRowContext(ctx,
+		`SELECT group_id::text FROM agent WHERE agent_id = $1`, id.AgentID).Scan(&group))
+
+	l.stopAgentManagement()
+	replica.restore(t)
+	result, err := agentmanagement.RestoreReceiveHolds(ctx, managementRestoreDB, r.options())
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.RestoreResult{Agents: 1, UndeterminedEpochs: 1, RetiredEpochs: 1, Holds: 1}, result)
+	require.Equal(t, map[string]int16{
+		hex.EncodeToString(epochA): 1, hex.EncodeToString(epochB): 2, hex.EncodeToString(epochC): 3,
+	}, epochStates(t, id.AgentID))
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epochC, first: 1, last: 4}}, receiveHolds(t, id.AgentID))
+	l.restartAgentManagement(t)
+	require.Equal(t, seqList(1, 3), seqsOf(r.visible(t, l, id.AgentID, epochA, group)))
+	require.Equal(t, seqList(1, 2), seqsOf(r.visible(t, l, id.AgentID, epochB, group)), "epoch đã nghỉ không bị chặn")
+	require.Empty(t, r.visible(t, l, id.AgentID, epochC, group), "epoch chưa xác định bị chặn")
+
+	_, err = agentsim.OpenSession(ctx, l.simConfig(""), id, openStateAt(t, imageB))
+	var closed *agentsim.SessionClosedError
+	require.ErrorAs(t, err, &closed)
+	require.Equal(t, uplink.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED, closed.Reason, "ảnh đĩa mang B")
+	openSession(t, l, id, st).Close()
+	require.Equal(t, map[string]int16{
+		hex.EncodeToString(epochA): 2, hex.EncodeToString(epochB): 2, hex.EncodeToString(epochC): 1,
+	}, epochStates(t, id.AgentID), "C thành hiện hành, A nghỉ")
+	require.Equal(t, []receiveHold{{stream: telemetry, epoch: epochC, first: 1, last: 4}}, receiveHolds(t, id.AgentID), "mở phiên không gỡ chặn")
+
+	reconciled, err := agentmanagement.ReconcileReceiveHolds(ctx, managementRestoreDB, r.options())
+	require.NoError(t, err)
+	require.Equal(t, agentmanagement.ReconcileResult{Agents: 1, Released: 4}, reconciled)
+	require.Empty(t, receiveHolds(t, id.AgentID))
+	require.Equal(t, seqList(1, 4), seqsOf(r.visible(t, l, id.AgentID, epochC, group)))
+}
+
+// epochStates trả trạng thái từng hàng đợi của Agent theo epoch dạng hex.
+func epochStates(t *testing.T, agentID string) map[string]int16 {
+	t.Helper()
+	rows, err := managementOwnerDB.QueryContext(t.Context(),
+		`SELECT encode(queue_epoch, 'hex'), state FROM agent_queue_epoch WHERE agent_id = $1`, agentID)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	out := map[string]int16{}
+	for rows.Next() {
+		var epoch string
+		var state int16
+		require.NoError(t, rows.Scan(&epoch, &state))
+		out[epoch] = state
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
 // restoreStores là bộ kho riêng của một test khôi phục: Redpanda (topic nguồn
 // và DLQ) và ClickHouse, để lệnh phục hồi chỉ thấy dữ liệu của test đó.
 type restoreStores struct {
@@ -211,7 +294,8 @@ func (r *restoreStores) ingest(t *testing.T, envelopes ...*rawv1.RawUplinkBatch)
 // Agent Management bằng danh tính API Gateway, các số của Agent mà người
 // dùng chỉ có nhóm group thấy được (06.1 Q50 bước 3).
 //
-// Trả sự kiện thấy được theo số TELEMETRY của epoch.
+// Trả sự kiện TELEMETRY thấy được của epoch theo số; sự kiện của epoch khác
+// không tính.
 func (r *restoreStores) visible(t *testing.T, l *lab, agentID string, epoch []byte, group string) map[int64]*es.EventItem {
 	t.Helper()
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
@@ -239,9 +323,9 @@ func (r *restoreStores) visible(t *testing.T, l *lab, agentID string, epoch []by
 	}
 	visible := map[int64]*es.EventItem{}
 	for _, item := range out.GetItems() {
-		seq, ok := bySeq[item.GetEventId()]
-		require.True(t, ok, "sự kiện %s ngoài epoch của test", item.GetEventId())
-		visible[seq] = item
+		if seq, ok := bySeq[item.GetEventId()]; ok { // Bỏ qua sự kiện của epoch khác.
+			visible[seq] = item
+		}
 	}
 	return visible
 }
