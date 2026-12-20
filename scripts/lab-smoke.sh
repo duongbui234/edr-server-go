@@ -214,7 +214,9 @@ echo "Dựng lab…"
 # Profile tools không chạy khi up. Build trước để log build không lẫn vào kết
 # quả Enroll và kết quả của công cụ DLQ (dlq-migrate dùng cùng image edr-dlq).
 "${compose[@]}" build agent-sim dlq
-"${compose[@]}" up -d --build --wait --wait-timeout 180
+# --remove-orphans: lab làm việc dựng từ mã cũ còn container của service đã
+# đổi tên (vector → event-normalize); gỡ để nó không đọc cùng topic.
+"${compose[@]}" up -d --build --wait --wait-timeout 180 --remove-orphans
 
 echo "Service"
 check "mọi service sẵn sàng trong 60 giây sau khi dựng" wait_ready
@@ -598,6 +600,9 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   stage_agent="${stage_agent#enrolled agent_id=}"
   check "KT-05 của bản cài đo chặng Agent được Ack" \
     test "$(sim_state="${sim_state%.db}-agent-stage.db" sim kt05 || true)" = "kt05 agent_id=$stage_agent batches=1 acked=3 acked_seq=3"
+  # agent_stage_measured đúng khi chặng Agent của trang Tình trạng thu thập
+  # đã Bình thường, không còn bản ghi hay byte chờ và có mốc lấy mẫu: Agent
+  # Management đã nhận Status của bản cài và Prometheus đã scrape.
   agent_stage_measured() {
     local agent
     agent="$(console_curl -b "$jar" "$collection_url" | sed -nE 's/.*"agent":\{([^}]*)\}.*/\1/p')"
@@ -618,6 +623,8 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   outage_agent="${outage_agent#enrolled agent_id=}"
   check "Prometheus dừng: KT-05 mới vẫn được Ack" \
     test "$(sim_state="${sim_state%.db}-prometheus.db" sim kt05 || true)" = "kt05 agent_id=$outage_agent batches=1 acked=3 acked_seq=3"
+  # outage_events đúng khi Event Search trả đúng $1 sự kiện của bản cài
+  # gửi lúc Prometheus dừng (lọc theo giờ nhận).
   outage_events() {
     local body
     body="$(console_curl -b "$jar" "$console_base/api/v1/events?agent_id=$outage_agent&time_basis=received")"
@@ -750,7 +757,11 @@ echo "Khôi phục PostgreSQL có kế hoạch (ticket 13 Phase 2)"
 # 6, gửi thêm 7–9, khôi phục bản sao. Lệnh phục hồi chạy khi ba dịch vụ còn
 # dừng, lập khoảng chặn 7–9 (mốc trong bản sao + 1 tới số lớn nhất kho thấy)
 # rồi mới mở lại dịch vụ. Đối soát đủ bằng chứng thì gỡ chặn.
+# restore_tool chạy lệnh phục hồi của Agent Management (service một lần
+# agent-management-restore) với các đối số $@, trần 180 giây; in cả stderr.
 restore_tool() { timeout 180 "${compose[@]}" run --rm -T agent-management-restore "$@" 2>&1; }
+# holds_of in các khoảng chặn của Agent $1 dạng "luồng:đầu-cuối", mỗi khoảng
+# một dòng theo thứ tự lập, đọc thẳng bảng agent_receive_hold.
 holds_of() {
   psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management \
     "SELECT stream || ':' || first_seq || '-' || last_seq FROM agent_receive_hold WHERE agent_id = '$1' ORDER BY hold_id"
@@ -766,6 +777,9 @@ prom_has() {
     wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$query" 2>/dev/null)"
 }
 backup_dir="$(mktemp -d)"
+# Bản dump chứa toàn bộ database Agent Management của lab làm việc: xoá cả khi
+# set -e thoát giữa chừng (review trục D, P2). Bỏ trap sau khi đã tự xoá.
+trap 'rm -rf "$backup_dir"' EXIT
 backup="$backup_dir/edr_agent_management.dump"
 check "sao lưu database Agent Management lúc mốc 6" "$root/scripts/lab-restore.sh" backup "$backup" "${compose[@]}"
 check "KT-05 gửi tiếp 7–9 sau khi sao lưu" \
@@ -800,6 +814,7 @@ check "agent $agent_id không còn khoảng chặn" test -z "$(holds_of "$agent_
 check "Prometheus thấy không còn khoảng chặn" \
   eventually 60 prom_has 'edr_agent_management_receive_holds==0'
 rm -rf "$backup_dir"
+trap - EXIT
 
 echo "Thu hồi chứng chỉ"
 # Admin thu hồi bằng lệnh con của Agent Management. Phiên mới bị từ chối ngay

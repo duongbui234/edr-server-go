@@ -43,6 +43,12 @@ func TestKT05ElementFingerprints(t *testing.T) {
 			t.Errorf("fingerprint phần tử %d = %x, mong đợi %s", i, got, kt05Fingerprints[i])
 		}
 	}
+	// Fingerprints (Gateway và công cụ đối soát dùng) ra cùng giá trị vàng.
+	for i, got := range Fingerprints(TelemetryPayloadV1, elements) {
+		if hex.EncodeToString(got) != kt05Fingerprints[i] {
+			t.Errorf("Fingerprints phần tử %d = %x, mong đợi %s", i, got, kt05Fingerprints[i])
+		}
+	}
 }
 
 // Cùng byte phần tử nhưng khác payload_version thì khác fingerprint, để một

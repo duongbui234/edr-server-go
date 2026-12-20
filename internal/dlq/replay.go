@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -92,6 +93,28 @@ func (c Coordinate) String() string {
 	return fmt.Sprintf("%s:%d:%d", c.Topic, c.Partition, c.Offset)
 }
 
+// ParseCoordinate đọc toạ độ dạng "<topic>:<partition>:<offset>" mà người
+// vận hành chép từ cảnh báo, từ key DLQ hay từ String, theo cùng luật với
+// header toạ độ nguồn (sourceCoordinate), để show và rewind hiểu một chuỗi
+// như nhau.
+//
+// Tham số:
+//   - s: chuỗi toạ độ từ cờ dòng lệnh.
+//
+// Trả Coordinate; *NotReplayableError ReasonMalformedHeaders khi không đủ ba
+// phần, topic rỗng, partition hay offset không phải số nguyên không âm.
+func ParseCoordinate(s string) (Coordinate, error) {
+	parts := strings.Split(s, ":")
+	if len(parts) != 3 {
+		return Coordinate{}, refuse(ReasonMalformedHeaders, "toạ độ phải có dạng <topic>:<partition>:<offset>")
+	}
+	return sourceCoordinate(map[string]string{
+		normcontract.HeaderSourceTopic:     parts[0],
+		normcontract.HeaderSourcePartition: parts[1],
+		normcontract.HeaderSourceOffset:    parts[2],
+	})
+}
+
 // Replay là kế hoạch phát lại một bản ghi DLQ: bản ghi Kafka sẽ ghi lên topic
 // nguồn và thông tin để in, kiểm toán và đối chiếu.
 type Replay struct {
@@ -136,6 +159,11 @@ func Plan(record *kgo.Record) (Replay, error) {
 	headers, err := headerMap(record)
 	if err != nil {
 		return Replay{}, err
+	}
+	// Topic chỉ đọc (events.norm.dlq) chưa có đích phát lại: báo lý do này
+	// trước khi kiểm mã lỗi, vì tập mã của Event sink khác Event normalize.
+	if _, granted := replayDestinations[record.Topic]; !granted {
+		return Replay{}, refuse(ReasonDestinationNotAllowed, "%s chưa có đích phát lại đã chốt (06.4 việc mở 12)", record.Topic)
 	}
 	if version := headers[normcontract.HeaderDLQVersion]; version != normcontract.DLQVersion {
 		return Replay{}, refuse(ReasonUnsupportedVersion, "edr-dlq-version %q, công cụ đọc phiên bản %s", version, normcontract.DLQVersion)

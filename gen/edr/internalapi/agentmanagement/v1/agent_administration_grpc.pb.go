@@ -47,6 +47,10 @@ type AgentAdministrationServiceClient interface {
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
 	ListMachines(ctx context.Context, in *ListMachinesRequest, opts ...grpc.CallOption) (*ListMachinesResponse, error)
 	GetMachine(ctx context.Context, in *GetMachineRequest, opts ...grpc.CallOption) (*GetMachineResponse, error)
+	// GetReceiveGapCounts đếm khoảng mất (agent_receive_gap) theo loại, chỉ
+	// trên bản cài thuộc nhóm trong phạm vi actor, cho trang Tình trạng thu
+	// thập. Lỗi: PERMISSION_DENIED khi actor thiếu quyền, UNAVAILABLE khi
+	// database không trả lời.
 	GetReceiveGapCounts(ctx context.Context, in *GetReceiveGapCountsRequest, opts ...grpc.CallOption) (*GetReceiveGapCountsResponse, error)
 	ListAgentGroups(ctx context.Context, in *ListAgentGroupsRequest, opts ...grpc.CallOption) (*ListAgentGroupsResponse, error)
 	CreateAgentGroup(ctx context.Context, in *CreateAgentGroupRequest, opts ...grpc.CallOption) (*CreateAgentGroupResponse, error)
@@ -217,6 +221,10 @@ type AgentAdministrationServiceServer interface {
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
 	ListMachines(context.Context, *ListMachinesRequest) (*ListMachinesResponse, error)
 	GetMachine(context.Context, *GetMachineRequest) (*GetMachineResponse, error)
+	// GetReceiveGapCounts đếm khoảng mất (agent_receive_gap) theo loại, chỉ
+	// trên bản cài thuộc nhóm trong phạm vi actor, cho trang Tình trạng thu
+	// thập. Lỗi: PERMISSION_DENIED khi actor thiếu quyền, UNAVAILABLE khi
+	// database không trả lời.
 	GetReceiveGapCounts(context.Context, *GetReceiveGapCountsRequest) (*GetReceiveGapCountsResponse, error)
 	ListAgentGroups(context.Context, *ListAgentGroupsRequest) (*ListAgentGroupsResponse, error)
 	CreateAgentGroup(context.Context, *CreateAgentGroupRequest) (*CreateAgentGroupResponse, error)

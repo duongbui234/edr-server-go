@@ -97,37 +97,35 @@ type RecordRejectReason string
 // được nó.
 const RejectTooLarge RecordRejectReason = "too_large"
 
-// RecordTooLargeError: Enqueue từ chối vì có bản ghi mà riêng lô một phần tử
-// của nó đã vượt trần byte (kế hoạch Q47). Không bản ghi nào của lần gọi
-// được cấp số; bộ đếm RejectTooLarge của luồng đã tăng một cho mỗi bản ghi
-// quá lớn.
+// RecordTooLargeError: Enqueue từ chối các bản ghi mà riêng lô một phần tử
+// của chúng đã vượt trần byte (kế hoạch Q47). Chỉ các bản ghi này không được
+// cấp số; các bản hợp lệ cùng lần gọi vẫn được xếp hàng. Bộ đếm
+// RejectTooLarge của luồng đã tăng một cho mỗi bản ghi bị từ chối.
 type RecordTooLargeError struct {
 	// Stream: loại dữ liệu của bản ghi.
 	Stream uplinkv1.Stream
-	// Index: vị trí bản ghi quá lớn đầu tiên trong items của Enqueue.
-	Index int
-	// PayloadBytes: độ dài payload của lô chỉ chứa bản ghi đó, tính cả tag
-	// và độ dài bao ngoài.
+	// Indexes: vị trí trong items của Enqueue của mọi bản ghi bị từ chối,
+	// tăng dần; độ dài là số đã cộng vào bộ đếm.
+	Indexes []int
+	// PayloadBytes: độ dài payload của lô chỉ chứa bản ghi bị từ chối đầu
+	// tiên, tính cả tag và độ dài bao ngoài.
 	PayloadBytes int
-	// Rejected: số bản ghi quá lớn trong lần gọi (đã cộng vào bộ đếm).
-	Rejected int
 }
 
 // Error mô tả lỗi cho log, không kèm nội dung bản ghi.
 func (e *RecordTooLargeError) Error() string {
-	return fmt.Sprintf("bản ghi %d của luồng %s quá lớn: lô một phần tử dài %d byte, trần %d byte (%d bản ghi bị từ chối)",
-		e.Index, e.Stream, e.PayloadBytes, uplinkcontract.MaxBatchPayloadBytes, e.Rejected)
+	return fmt.Sprintf("bản ghi %v của luồng %s quá lớn: lô một phần tử của bản đầu dài %d byte, trần %d byte (%d bản ghi bị từ chối)",
+		e.Indexes, e.Stream, e.PayloadBytes, uplinkcontract.MaxBatchPayloadBytes, len(e.Indexes))
 }
 
 // Enqueue cấp số thứ tự liền mạch cho các bản ghi rồi lưu vào hàng đợi của
 // luồng, trong một giao dịch (06.1: mỗi luồng một dãy bắt đầu từ 1).
 //
 // Trước khi cấp số, đo payload của lô chỉ chứa từng bản ghi (kế hoạch Q47).
-// Có bản ghi vượt uplinkcontract.MaxBatchPayloadBytes thì cả lần gọi bị từ
-// chối: không bản ghi nào được cấp số, hàng đợi giữ nguyên, nên số kế tiếp
-// vẫn liền mạch và không cần GapNotice. Bộ đếm theo luồng tăng một cho mỗi
-// bản ghi quá lớn. Không cắt nội dung bản ghi. Phía gọi bỏ bản ghi quá lớn
-// rồi gọi lại với phần còn lại nếu cần.
+// Bản ghi vượt uplinkcontract.MaxBatchPayloadBytes bị từ chối riêng: không
+// được cấp số, nên số kế tiếp vẫn liền mạch và không cần GapNotice. Các bản
+// còn lại của lần gọi vẫn được xếp hàng theo thứ tự với số liền nhau. Bộ đếm
+// theo luồng tăng một cho mỗi bản ghi quá lớn. Không cắt nội dung bản ghi.
 //
 // Hàng đợi giữ tối đa trần SetQueueLimit byte payload, cộng mọi luồng (06.1
 // "Hàng đợi simulator", Q20–Q21). Thiếu chỗ thì bỏ telemetry cũ nhất, vừa
@@ -141,33 +139,65 @@ func (e *RecordTooLargeError) Error() string {
 //   - stream: luồng của bản ghi.
 //   - items:  bản ghi đã mã hoá (với telemetry: một TelemetryItemV1 mỗi phần tử).
 //
-// Trả số đầu và số cuối đã cấp. Lỗi: *RecordTooLargeError khi có bản ghi
-// quá lớn; *QueueFullError khi hàng đợi đầy mà không bỏ được đủ telemetry;
-// lỗi khi items rỗng, hàng đợi đứt dãy hoặc ghi tệp lỗi.
+// Trả số đầu và số cuối đã cấp cho các bản hợp lệ. Lỗi: *RecordTooLargeError
+// khi có bản ghi quá lớn, kèm số đã cấp cho phần còn lại (0, 0 khi mọi bản
+// đều quá lớn); *QueueFullError khi hàng đợi đầy mà không bỏ được đủ
+// telemetry; lỗi khi items rỗng, hàng đợi đứt dãy hoặc ghi tệp lỗi (khi đó
+// không bản nào được xếp hàng).
 func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]byte) (first, last int64, err error) {
 	if len(items) == 0 {
 		return 0, 0, errors.New("không có bản ghi nào để xếp hàng")
 	}
 	var (
 		tooLarge *RecordTooLargeError
-		needed   int64 // Payload cả lần gọi, để dọn chỗ dưới trần.
+		accepted [][]byte // Bản ghi được cấp số, giữ thứ tự của items.
+		needed   int64    // Payload của các bản được nhận, để dọn chỗ dưới trần.
 	)
 	for i, item := range items {
 		size := elementPayloadSize(item)
-		needed += int64(size)
 		if size > uplinkcontract.MaxBatchPayloadBytes {
 			if tooLarge == nil {
-				tooLarge = &RecordTooLargeError{Stream: stream, Index: i, PayloadBytes: size}
+				tooLarge = &RecordTooLargeError{Stream: stream, PayloadBytes: size}
 			}
-			tooLarge.Rejected++
+			tooLarge.Indexes = append(tooLarge.Indexes, i)
+			continue
 		}
+		accepted = append(accepted, item)
+		needed += int64(size)
 	}
 	if tooLarge != nil {
-		if err := s.countRejected(ctx, stream, RejectTooLarge, tooLarge.Rejected); err != nil {
+		// Đếm trước khi mở giao dịch: tệp chỉ có một kết nối. Bản bị từ chối
+		// vẫn được đếm khi phần còn lại sau đó gặp hàng đợi đầy.
+		if err := s.countRejected(ctx, stream, RejectTooLarge, len(tooLarge.Indexes)); err != nil {
 			return 0, 0, err
 		}
-		return 0, 0, tooLarge
+		if len(accepted) == 0 {
+			return 0, 0, tooLarge
+		}
 	}
+	first, last, err = s.enqueueAccepted(ctx, stream, accepted, needed)
+	if err != nil {
+		return 0, 0, err
+	}
+	if tooLarge != nil {
+		return first, last, tooLarge
+	}
+	return first, last, nil
+}
+
+// enqueueAccepted là phần ghi của Enqueue cho các bản ghi đã qua kiểm cỡ:
+// dọn chỗ dưới trần rồi cấp số liền mạch và lưu, trong một giao dịch.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ giao dịch.
+//   - stream: luồng của bản ghi.
+//   - items:  bản ghi đã qua kiểm cỡ, khác rỗng.
+//   - needed: tổng payload của items, để dọn chỗ dưới trần.
+//
+// Trả số đầu và số cuối đã cấp; *QueueFullError khi hàng đợi đầy mà không bỏ
+// được đủ telemetry (bộ đếm RejectQueueFull tăng len(items)); lỗi khi hàng
+// đợi đứt dãy hoặc ghi tệp lỗi.
+func (s *State) enqueueAccepted(ctx context.Context, stream uplinkv1.Stream, items [][]byte, needed int64) (first, last int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, fmt.Errorf("mở giao dịch hàng đợi: %w", err)

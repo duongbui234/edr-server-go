@@ -22,6 +22,15 @@ import (
 // comment của OpenSessionErrorReason).
 const Domain = "agentmanagement.edr"
 
+// InvalidRequest là reason của ErrorInfo (domain Domain) khi Agent Management
+// từ chối một yêu cầu nội bộ sai khuôn dạng hợp đồng (INVALID_ARGUMENT):
+// ReserveUplink, CommitUplink, DeclareGap hay ReportUninstallSecret thiếu
+// trường, sai độ dài fingerprint… Đây là lỗi vĩnh viễn: gửi lại đúng yêu
+// cầu đó vẫn bị từ chối, nên bên gọi không được thử lại ngay
+// (CODING_STANDARDS "Thử lại có giới hạn"). Lỗi tạm thời dùng
+// ServiceUnavailable (administration.go), một reason duy nhất cho domain này.
+const InvalidRequest = "INVALID_REQUEST"
+
 // serialHexPattern là dạng của SerialHex: hex thường, không số 0 đầu, tối đa
 // 40 ký tự = 20 byte, giới hạn của RFC 5280 (cùng CHECK của bảng
 // agent_certificate, 06.11 "Lưu trữ").
@@ -83,7 +92,7 @@ func OpenSessionReason(err error) (amv1.OpenSessionErrorReason, bool) {
 	return amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_UNSPECIFIED, false
 }
 
-// UplinkError tạo lỗi của ReserveUplink và CommitUplink: gRPC status kèm
+// UplinkError tạo lỗi của ReserveUplink, CommitUplink và DeclareGap: gRPC status kèm
 // ErrorInfo{reason, Domain} (06.11, enum UplinkErrorReason).
 //
 // Tham số:
@@ -95,7 +104,7 @@ func UplinkError(code codes.Code, reason amv1.UplinkErrorReason, msg string) err
 	return rpcerr.New(code, Domain, rpcerr.EnumReason(reason), msg)
 }
 
-// UplinkReason đọc lý do trong lỗi ReserveUplink hoặc CommitUplink.
+// UplinkReason đọc lý do trong lỗi ReserveUplink, CommitUplink hoặc DeclareGap.
 //
 // Tham số:
 //   - err: lỗi của lời gọi.
@@ -109,6 +118,34 @@ func UplinkReason(err error) (amv1.UplinkErrorReason, bool) {
 		return amv1.UplinkErrorReason_UPLINK_ERROR_REASON_UNSPECIFIED, false
 	}
 	return amv1.UplinkErrorReason(reason), true
+}
+
+// UplinkContractViolation báo lỗi của ReserveUplink, CommitUplink hoặc
+// DeclareGap là lỗi vĩnh viễn do yêu cầu trái hợp đồng, không phải lỗi hạ
+// tầng: Agent Management trả INVALID_ARGUMENT (reason InvalidRequest), hoặc
+// FAILED_PRECONDITION mà reason không thuộc UplinkErrorReason. Gateway gọi
+// sau UplinkReason: lỗi này không hết khi gửi lại cùng lô, nên Gateway ghi
+// log, đếm và đóng phiên thay vì trả RETRY_LATER (CODING_STANDARDS "Thử lại
+// có giới hạn"). Chỉ UNAVAILABLE, DEADLINE_EXCEEDED và lỗi hạ tầng khác mới
+// được coi là tạm thời.
+//
+// Tham số:
+//   - err: lỗi của lời gọi; nil trả false.
+//
+// Trả true với lỗi trái hợp đồng; false với lỗi nil, lỗi có reason thuộc
+// UplinkErrorReason và lỗi hạ tầng.
+func UplinkContractViolation(err error) bool {
+	if err == nil {
+		return false
+	}
+	if _, ok := UplinkReason(err); ok {
+		return false
+	}
+	switch status.Code(err) {
+	case codes.InvalidArgument, codes.FailedPrecondition:
+		return true
+	}
+	return false
 }
 
 // errorReason trả reason của ErrorInfo thuộc Domain trong err; chuỗi rỗng khi

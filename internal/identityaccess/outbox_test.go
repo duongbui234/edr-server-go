@@ -59,9 +59,15 @@ func alertTestBroker(t *testing.T) (string, func(...string)) {
 		testcontainers.WithExposedPorts("9092/tcp"),                     // Docker cấp cổng host ngẫu nhiên.
 		testcontainers.WithWaitStrategy(wait.ForMappedPort("9092/tcp")), // Cần cổng thật trước khi broker chạy.
 		testcontainers.WithEntrypoint("/bin/sh", "-ec"),
+		// --reactor-backend=epoll: backend mặc định linux-aio giữ khoảng 11
+		// nghìn slot AIO của kernel cho mỗi broker, mà fs.aio-max-nr mặc định
+		// là 65536. make test chạy gói này cùng lúc với test/integration, nơi
+		// nhiều test song song cũng dựng broker; khi cạn slot, Redpanda thoát
+		// ngay với "Could not setup Async I/O". Epoll chỉ giữ 1024 slot cho đĩa.
+		// Xem redpandaReactorFlag trong test/integration/event_bus_test.go.
 		testcontainers.WithCmd(`
 			while [ ! -f /tmp/kafka-advertised ]; do sleep 0.1; done
-			exec rpk redpanda start --mode=dev-container --smp=1 --memory=512M --check=false \
+			exec rpk redpanda start --mode=dev-container --smp=1 --memory=512M --check=false --reactor-backend=epoll \
 			  --kafka-addr internal://0.0.0.0:9093,external://0.0.0.0:9092 \
 			  --advertise-kafka-addr "internal://127.0.0.1:9093,external://$(cat /tmp/kafka-advertised)"
 		`),

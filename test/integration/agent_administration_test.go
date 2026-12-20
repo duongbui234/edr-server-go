@@ -58,7 +58,7 @@ func TestEnrollmentTokenAdministration(t *testing.T) {
 	}
 
 	api := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(api.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(api.ClientTLS(mtls.AgentManagement))))
 	if err != nil {
 		t.Fatal(err)
 	}

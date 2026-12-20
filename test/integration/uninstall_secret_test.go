@@ -209,7 +209,7 @@ func TestUninstallSecretSessionAuthority(t *testing.T) {
 	ref := &am.SessionRef{AgentId: id.AgentID, SessionId: one.GetSessionId()}
 
 	api := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(api.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(api.ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
 	request := &am.GetUninstallSecretRequest{GatewayInstanceId: "gateway-a", Session: ref}

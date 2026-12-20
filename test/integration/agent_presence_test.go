@@ -43,7 +43,7 @@ func TestAgentPresence(t *testing.T) {
 	startEnrollmentAlertService(t, cfg) // Chạy service đầy đủ để consumer thật đọc agent.status.
 
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	client := am.NewAgentAdministrationServiceClient(conn)

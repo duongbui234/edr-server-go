@@ -5,7 +5,14 @@
 # Thoát khác 0 khi broker từ chối cấu hình, cấp danh tính, topic hoặc ACL.
 set -eu
 
+# write_caching_default=false: ghi bền trước khi xác nhận (06.1 "Trình tự
+#   ghi lô" bước 3).
+# auto_create_topics_enabled=false: chỉ tạo topic có chủ đích.
+# kafka_enable_authorization=true: bật kiểm ACL trên cổng Kafka. Tắt thì mọi
+#   danh tính đã xác thực SCRAM đọc ghi được mọi topic, ACL bên dưới vô dụng.
 rpk cluster config set write_caching_default=false auto_create_topics_enabled=false kafka_enable_authorization=true
+# Chỉ danh tính cấp quyền là superuser (bỏ qua ACL), để job này tạo topic và
+# ACL; danh tính runtime chỉ có đúng quyền ACL cấp dưới đây.
 rpk cluster config set superusers '["edr_provision"]'
 # Prometheus cần số đo offset của từng partition và consumer group.
 rpk cluster config set enable_consumer_group_metrics '["group","partition"]'
@@ -93,7 +100,10 @@ grant event-sink read --group edr-event-sink
 grant event-sink write --topic events.norm.dlq
 grant dlq read --topic events.raw.dlq,events.norm.dlq,agent.scan.dlq
 grant dlq write --topic agent.events.raw,agent.scan
-grant restore read --topic agent.events.raw,agent.scan,events.raw.dlq,agent.scan.dlq
+# Lệnh phục hồi đọc hai topic nguồn và ba DLQ (recoveryTopics của Agent
+# Management). events.norm.dlq giữ 7 ngày, lâu hơn topic nguồn, nên một số
+# Event sink từ chối có thể chỉ còn ở đó.
+grant restore read --topic agent.events.raw,agent.scan,events.raw.dlq,agent.scan.dlq,events.norm.dlq
 
 # Preflight chỉ xem trần của đúng topic nó kiểm. Danh tính vận hành rewind
 # dùng OffsetCommit và kiểm vị trí trên các cặp group/topic nguồn đã duyệt.

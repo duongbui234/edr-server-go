@@ -73,7 +73,7 @@ func (s *service) DeclareGap(ctx context.Context, req *am.DeclareGapRequest) (*a
 		INSERT INTO agent_receive_gap
 		  (agent_id, stream, queue_epoch, kind, first_seq, last_seq, dropped_records, agent_reason, session_id, recorded_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		call.agentID, int32(call.stream), call.epoch, gapAgentDropped, first, last,
+		call.agentID, int32(call.stream), call.epoch, int16(gapAgentDropped), first, last,
 		last-first+1, int32(gap.GetReason()), call.sessionID, lock.now); err != nil {
 		return nil, uplinkUnavailable(ctx, s)
 	}

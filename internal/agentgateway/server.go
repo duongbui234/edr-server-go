@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -25,8 +28,17 @@ import (
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
+
+// maxFrameReadBytes là trần đọc một message gRPC của cổng agent: 1 MiB, gấp
+// đôi trần hợp đồng uplinkcontract.MaxFrameBytes. Gateway chỉ gửi được
+// SessionClosed PROTOCOL_ERROR cho frame đã đọc xong, vì grpc-go tự ghi
+// status và kết thúc stream khi RecvMsg lỗi; khoảng giữa hai trần để frame
+// quá trần hợp đồng nhận đúng lý do đóng (errFrameTooLarge). Frame dài hơn
+// số này nhận status RESOURCE_EXHAUSTED. Đề xuất của người viết, chưa chốt.
+const maxFrameReadBytes = 2 * uplinkcontract.MaxFrameBytes
 
 // Giới hạn khuôn dạng Gateway kiểm trước khi chuyển Enroll (06.11, "Trình tự
 // Enroll" bước 3). Gateway không kiểm token có tồn tại không: việc đó của
@@ -42,10 +54,6 @@ const (
 	// retry_after_ms của phiên (Reject RETRY_LATER, SessionClosed
 	// SERVER_UNAVAILABLE và SERVER_SHUTDOWN; 06.1).
 	unavailableRetryAfterMs = uint32(unavailableRetryAfter / time.Millisecond)
-	// defaultMaxConcurrentBatches: số lô một Gateway xử lý cùng lúc khi
-	// Options.MaxConcurrentBatches bằng 0 (06.1 "Hàng đợi simulator"; kế
-	// hoạch Q22), cùng mặc định với EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES.
-	defaultMaxConcurrentBatches = 64
 	// overloadRetryAfterMs: thời gian chờ báo cho agent khi Gateway hết chỗ
 	// xử lý lô (Reject RETRY_LATER). 06.1 đòi ít nhất 1 giây; lấy đúng mức
 	// tối thiểu vì chỗ trống lại nhanh (một lô chiếm chỗ tối đa bằng hạn giữ
@@ -82,9 +90,11 @@ type Options struct {
 	// tối thiểu 1 giây (HelloResult ghi theo giây). Gateway đóng phiên khi
 	// missedHeartbeats chu kỳ không nhận frame nào.
 	HeartbeatInterval time.Duration
-	// OpenSessionTimeout: hạn chờ Agent Management trả lời OpenSession.
-	// Quá hạn thì agent nhận SessionClosed SERVER_UNAVAILABLE.
-	OpenSessionTimeout time.Duration
+	// AgentManagementTimeout: hạn chờ mỗi lời gọi của phiên tới Agent
+	// Management: OpenSession, ReserveUplink, CommitUplink, DeclareGap, đối
+	// soát phiên và RPC mã gỡ. Quá hạn khi mở phiên thì agent nhận
+	// SessionClosed SERVER_UNAVAILABLE; khi giữ chỗ thì lô nhận RETRY_LATER.
+	AgentManagementTimeout time.Duration
 	// InstanceID: ID riêng của tiến trình Gateway, gửi trong OpenSessionRequest
 	// để nhận ra tiến trình giữ stream (06.1).
 	InstanceID string
@@ -101,13 +111,13 @@ type Options struct {
 	Packages *os.Root
 	// RawWriter: bộ ghi envelope lên agent.events.raw (06.1 "Trình tự ghi
 	// lô" bước 3). Bắt buộc: thiếu thì Gateway không có chỗ lưu bền lô trước
-	// khi Ack, nên NewServer từ chối dựng. Run dùng KafkaRawWriter; test bọc
+	// khi Ack, nên NewServer từ chối dựng. Run dùng KafkaBusWriter; test bọc
 	// nó để điều khiển thời điểm broker xác nhận. Phía gọi đóng nó.
 	RawWriter RawBatchWriter
 	// StatusWriter: bộ ghi Status lên agent.status (06.1 việc mở 14, đề
 	// xuất chưa chốt). Không bắt buộc: thiếu thì lô STREAM_STATUS bị từ chối
 	// UNSUPPORTED_VERSION, Agent bỏ Status mà vẫn gửi sự kiện. Run dùng
-	// chính KafkaRawWriter. Phía gọi đóng nó.
+	// chính KafkaBusWriter. Phía gọi đóng nó.
 	StatusWriter StatusWriter
 	// BusWriteTimeout: hạn chờ broker xác nhận mọi envelope của một lô. Quá
 	// hạn thì Agent nhận RETRY_LATER, chỗ giữ còn nguyên. Phải dương.
@@ -116,11 +126,43 @@ type Options struct {
 	// mọi phiên (06.1: 64). Lô tới khi đã đủ chỗ nhận ngay RETRY_LATER kèm 1
 	// giây, không xếp hàng chờ, để một nhóm Máy nối lại đồng loạt không giữ
 	// hết kết nối tới Agent Management và broker. Heartbeat và mở phiên
-	// không tính vào giới hạn này. Giá trị 0 khi dựng server trực tiếp dùng
-	// mặc định 64.
+	// không tính vào giới hạn này. Bắt buộc dương: NewServer panic như với
+	// BusWriteTimeout, để không có mặc định thứ hai lệch với cấu hình.
 	MaxConcurrentBatches int
+	// Metrics: registry Prometheus của service (app.Runtime.Metrics), nơi
+	// NewServer đăng ký edr_agent_gateway_uplink_contract_errors_total. nil
+	// thì bộ đếm vẫn chạy nhưng không được xuất (test không đọc /metrics).
+	Metrics prometheus.Registerer
 	// Log: logger của service.
 	Log *slog.Logger
+}
+
+// registerContractErrors tạo bộ đếm edr_agent_gateway_uplink_contract_errors_total
+// (số lần Agent Management từ chối yêu cầu uplink vì trái hợp đồng) và đăng
+// ký vào reg. Test dựng nhiều Gateway trên cùng registry thì dùng lại bộ đếm
+// đã đăng ký.
+//
+// Tham số:
+//   - reg: registry của service; nil thì chỉ tạo bộ đếm, không xuất.
+//
+// Trả bộ đếm dùng được; panic khi reg từ chối vì lý do khác trùng tên (lỗi
+// lắp ráp: một metric khác cùng tên).
+func registerContractErrors(reg prometheus.Registerer) prometheus.Counter {
+	counter := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "edr_agent_gateway_uplink_contract_errors_total",
+		Help: "Số lần Agent Management từ chối ReserveUplink hay DeclareGap vì yêu cầu trái hợp đồng; Gateway đóng phiên thay vì để Agent gửi lại.",
+	})
+	if reg == nil {
+		return counter
+	}
+	if err := reg.Register(counter); err != nil {
+		var existing prometheus.AlreadyRegisteredError
+		if errors.As(err, &existing) {
+			return existing.ExistingCollector.(prometheus.Counter)
+		}
+		panic(fmt.Sprintf("agentgateway.NewServer: đăng ký bộ đếm lỗi hợp đồng: %v", err))
+	}
+	return counter
 }
 
 // NewServer tạo cổng agent: một listener TLS 1.3 cho cả Enroll (không chứng
@@ -133,11 +175,11 @@ type Options struct {
 //
 // Trả *http.Server chưa lắng nghe; phía gọi gọi ServeTLS(listener, "", "")
 // (chứng chỉ đã nằm trong TLSConfig) và Shutdown khi dừng. Panic khi thiếu
-// RawWriter hoặc BusWriteTimeout không dương: đó là lỗi lắp ráp của phía gọi
+// RawWriter, hoặc BusWriteTimeout hay MaxConcurrentBatches không dương: đó là lỗi lắp ráp của phía gọi
 // (Run kiểm cấu hình trước), và Gateway chạy tiếp sẽ không bao giờ Ack được.
 func NewServer(opts Options) *http.Server {
-	if opts.RawWriter == nil || opts.BusWriteTimeout <= 0 {
-		panic("agentgateway.NewServer: thiếu RawWriter hoặc BusWriteTimeout không dương")
+	if opts.RawWriter == nil || opts.BusWriteTimeout <= 0 || opts.MaxConcurrentBatches <= 0 {
+		panic("agentgateway.NewServer: thiếu RawWriter, hoặc BusWriteTimeout hay MaxConcurrentBatches không dương")
 	}
 	if opts.EnrollTotalPerMinute <= 0 {
 		opts.EnrollTotalPerMinute = defaultEnrollTotal
@@ -145,13 +187,15 @@ func NewServer(opts Options) *http.Server {
 	if opts.EnrollPerIPPerMinute <= 0 {
 		opts.EnrollPerIPPerMinute = defaultEnrollPerIP
 	}
-	if opts.MaxConcurrentBatches <= 0 {
-		opts.MaxConcurrentBatches = defaultMaxConcurrentBatches
-	}
 	grpcSrv := grpc.NewServer(
 		// Mọi RPC đi qua kiểm chứng chỉ trước khi tới handler.
 		grpc.ChainUnaryInterceptor(requireCertUnary),
 		grpc.ChainStreamInterceptor(requireCertStream),
+		// Trần đọc một message (frame của phiên, lời gọi Enroll): gRPC đọc
+		// độ dài trước và từ chối message dài hơn mà không cấp phát (06.1
+		// "Gateway giới hạn kích thước frame trước khi cấp phát"). Không đặt
+		// thì mặc định 4 MiB.
+		grpc.MaxRecvMsgSize(maxFrameReadBytes),
 	)
 	enrollv1.RegisterAgentEnrollmentServer(grpcSrv, &enrollProxy{
 		am:          amv1.NewAgentManagementServiceClient(opts.AgentManagement),
@@ -171,12 +215,12 @@ func NewServer(opts Options) *http.Server {
 	// thay vì giữ Shutdown chờ tới hết hạn.
 	stopping := make(chan struct{})
 	if opts.SessionChecks == nil {
-		opts.SessionChecks = NewSessionChecks(opts.AgentManagement, opts.InstanceID, opts.OpenSessionTimeout, opts.Log)
+		opts.SessionChecks = NewSessionChecks(opts.AgentManagement, opts.InstanceID, opts.AgentManagementTimeout, opts.Log)
 	}
 	uplinkv1.RegisterAgentSessionServer(grpcSrv, &sessionServer{
 		am:          amv1.NewAgentManagementServiceClient(opts.AgentManagement),
 		heartbeat:   opts.HeartbeatInterval,
-		openTimeout: opts.OpenSessionTimeout,
+		amTimeout:   opts.AgentManagementTimeout, // Hạn của mọi lời gọi tới Agent Management.
 		instanceID:  opts.InstanceID,
 		checks:      opts.SessionChecks,
 		presence:    opts.StatusPublisher, // Bộ phát dùng ID của tiến trình đang giữ stream.
@@ -188,7 +232,9 @@ func NewServer(opts Options) *http.Server {
 		// Mỗi phần tử của kênh là một chỗ xử lý lô; dung lượng là trần chung
 		// của mọi phiên trên bản Gateway này.
 		batchSlots: make(chan struct{}, opts.MaxConcurrentBatches),
-		log:        opts.Log,
+		// Bộ đếm lỗi trái hợp đồng, xuất qua registry của service nếu có.
+		contractErrors: registerContractErrors(opts.Metrics),
+		log:            opts.Log,
 	})
 
 	srv := &http.Server{

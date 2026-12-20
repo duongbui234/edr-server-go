@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
 	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
@@ -66,6 +68,50 @@ func TestGatewayChecksBatchLimitsBeforeDecoding(t *testing.T) {
 	require.Equal(t, exact, got)
 	require.Equal(t, limit+1, envelopes[1].GetBatch().GetFirstSeq())
 	require.Len(t, envelopes[1].GetBatch().GetPayload(), uplinkcontract.MaxBatchPayloadBytes)
+}
+
+// Trần frame ở Gateway (lượt sửa cuối Phase 2 mục 5; 06.1 bảng "Lỗi và
+// hành vi reconnect": frame quá lớn nhận SessionClosed PROTOCOL_ERROR). Lô
+// vượt trần payload nhưng frame còn trong uplinkcontract.MaxFrameBytes vẫn
+// tới bước kiểm lô và nhận INVALID_BATCH, phiên vẫn mở. Frame dài hơn trần
+// làm Gateway đóng phiên bằng PROTOCOL_ERROR, không kèm retry_after_ms (lỗi
+// phần mềm của Agent, không nối lại), thay vì lỗi gRPC thô. Frame vượt cả
+// trần đọc của gRPC ở Gateway (1 MiB) bị từ chối trước khi cấp phát bằng
+// status RESOURCE_EXHAUSTED: grpc-go tự kết thúc stream khi đọc lỗi nên
+// Gateway không gửi được SessionClosed.
+func TestGatewayClosesSessionForOversizedFrame(t *testing.T) {
+	t.Parallel()
+	l := startLab(t)
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
+	session := openSession(t, l, id, st)
+
+	// Payload kém trần frame 1 KiB: frame (cộng vài chục byte của các trường
+	// khác) vẫn trong trần nên Gateway đọc được và từ chối theo trần payload.
+	nearFrame := bytes.Repeat([]byte{0xff}, uplinkcontract.MaxFrameBytes-1024)
+	requireReject(t, sendRawBatch(t, session, 1, 1, uplinkcontract.TelemetryPayloadV1, nearFrame),
+		uplink.RejectCode_REJECT_CODE_INVALID_BATCH, 1)
+
+	// Payload một mình đã dài hơn trần frame.
+	_, err := session.Send(&uplink.AgentFrame{Body: &uplink.AgentFrame_Batch{Batch: &uplink.UplinkBatch{
+		Stream: uplink.Stream_STREAM_TELEMETRY, FirstSeq: 1, Count: 1,
+		PayloadVersion: uplinkcontract.TelemetryPayloadV1,
+		Payload:        bytes.Repeat([]byte{0xff}, uplinkcontract.MaxFrameBytes+1),
+	}}})
+	var closed *agentsim.SessionClosedError
+	require.ErrorAs(t, err, &closed, "frame quá trần phải nhận SessionClosed, không phải lỗi gRPC: %v", err)
+	require.Equal(t, uplink.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, closed.Reason)
+	require.Zero(t, closed.RetryAfter, "lỗi phần mềm của Agent: không mời nối lại")
+
+	// Phiên mới; frame 2 MiB: trên trần đọc 1 MiB của Gateway, dưới mặc định
+	// 4 MiB của gRPC, nên ca này chỉ đạt khi Gateway thật sự đặt trần đọc.
+	session = openSession(t, l, id, st)
+	_, err = session.Send(&uplink.AgentFrame{Body: &uplink.AgentFrame_Batch{Batch: &uplink.UplinkBatch{
+		Stream: uplink.Stream_STREAM_TELEMETRY, FirstSeq: 1, Count: 1,
+		PayloadVersion: uplinkcontract.TelemetryPayloadV1,
+		Payload:        bytes.Repeat([]byte{0xff}, 4*uplinkcontract.MaxFrameBytes),
+	}}})
+	require.Equal(t, codes.ResourceExhausted, status.Code(err), "frame vượt trần đọc: %v", err)
+	require.Empty(t, rawEnvelopes(t, id.AgentID), "không lô nào lên bus")
 }
 
 // sendRawBatch gửi một lô telemetry dựng tay trên phiên đang mở và chờ trả

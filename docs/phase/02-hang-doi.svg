@@ -67,5 +67,5 @@
 <text x="490" y="517">Gửi 1001 trở đi</text>
 <text x="490" y="550" class="sub">Ack theo lô</text>
 <rect x="42" y="564" width="876" height="34" rx="8" class="note-box"/>
-<text x="480" y="586" class="summary">Chi tiết Máy hiện khoảng thiếu 42–1000 loại 1; dữ liệu ưu tiên không bị bỏ.</text>
+<text x="480" y="586" class="summary">Chi tiết Máy hiện khoảng mất 42–1000 loại 1; ALERT và SCAN không bị bỏ.</text>
 </svg>

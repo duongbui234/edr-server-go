@@ -596,9 +596,12 @@ func startEventNormalizeWithFiles(ctx context.Context, bus eventBus, config stri
 		testcontainers.WithEnv(map[string]string{
 			// Cùng biến Compose đặt cho service event-normalize.
 			// Broker testcontainers của ca xử lý dữ liệu dùng cổng plaintext riêng.
-			"EDR_VECTOR_KAFKA_SECURE":           "false",
-			"EDR_KAFKA_USER":                    "integration-test",
-			"EDR_KAFKA_PASSWORD":                "integration-test-not-a-secret",
+			"EDR_VECTOR_KAFKA_SECURE": "false",
+			"EDR_KAFKA_USER":          "integration-test",
+			"EDR_KAFKA_PASSWORD":      "integration-test-not-a-secret",
+			// Biến bắt buộc của cấu hình. TLS tắt nên Vector không dùng CA
+			// này; trỏ tới kho CA có sẵn của image để giá trị hợp lệ.
+			"EDR_KAFKA_CA_FILE":                 "/etc/ssl/certs/ca-certificates.crt",
 			"EDR_EVENT_NORMALIZE_KAFKA_BROKERS": bus.internalAddr,
 		}),
 		testcontainers.WithFiles(files...),

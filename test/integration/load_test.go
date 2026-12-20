@@ -80,6 +80,13 @@ func TestDeliverReconnectsWhenReplyTimesOut(t *testing.T) {
 	require.EqualValues(t, 3, telemetry[0].AckedSeq)
 	require.Positive(t, telemetry[0].Elapsed)
 	require.Less(t, telemetry[0].Elapsed, cfg.ReplyTimeout, "Ack về trong hạn chờ")
+	// Ngưỡng Ack của kế hoạch Q33 tính từ lần gửi đầu của lô (quyết định của
+	// điều phối, lượt sửa cuối Phase 2). Lô gửi lần đầu ở phiên cũ, chờ hết
+	// hạn 1 giây, rồi Agent chờ theo lịch Q34 và gửi lại ở phiên mới: thời
+	// gian từ lần gửi đầu phải gồm ít nhất hạn chờ đã mất cộng thời gian của
+	// lần gửi cuối, dù giờ gửi đầu nằm ở phiên đã đóng.
+	require.GreaterOrEqual(t, telemetry[0].FirstElapsed, cfg.ReplyTimeout+telemetry[0].Elapsed,
+		"thời gian từ lần gửi đầu gồm cả hạn chờ của phiên cũ")
 	require.False(t, telemetry[0].At.IsZero(), "ghi giờ nhận Ack để tính khoảng cách giữa hai Ack")
 }
 

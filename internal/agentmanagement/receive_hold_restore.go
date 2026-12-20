@@ -41,10 +41,10 @@ const recoveryLockKey = "edr-agent-management:receive-hold"
 // holdRange là một khoảng chặn: luồng, epoch (nil là mọi epoch) và hai cận
 // đóng.
 type holdRange struct {
-	stream uplink.Stream
-	epoch  []byte
-	first  int64
-	last   int64
+	stream uplink.Stream // Luồng bị chặn (telemetry, alert, scan…).
+	epoch  []byte        // queue_epoch 16 byte; nil chặn mọi epoch (Agent không đọc được kho).
+	first  int64         // Cận dưới, tính cả số này.
+	last   int64         // Cận trên, tính cả số này.
 }
 
 // covers cho biết khoảng h có chứa trọn khoảng other không: cùng luồng, epoch
@@ -57,10 +57,10 @@ func (h holdRange) covers(other holdRange) bool {
 // holdDetail là một khoảng trong bằng chứng kiểm toán. QueueEpoch nil (JSON
 // null) là khoảng chặn mọi epoch.
 type holdDetail struct {
-	Stream     int32   `json:"stream"`
-	QueueEpoch *string `json:"queue_epoch"`
-	FirstSeq   int64   `json:"first_seq"`
-	LastSeq    int64   `json:"last_seq"`
+	Stream     int32   `json:"stream"`      // Giá trị enum Stream của luồng.
+	QueueEpoch *string `json:"queue_epoch"` // Hex thường của epoch; nil (null) là mọi epoch.
+	FirstSeq   int64   `json:"first_seq"`   // Cận dưới, tính cả số này.
+	LastSeq    int64   `json:"last_seq"`    // Cận trên, tính cả số này.
 }
 
 // detail đổi khoảng sang dạng ghi vào audit_events.details.
@@ -84,6 +84,76 @@ type epochDetail struct {
 type restoreDetails struct {
 	Holds  []holdDetail  `json:"holds,omitempty"`
 	Epochs []epochDetail `json:"epochs,omitempty"`
+}
+
+// lockRecovery giữ khoá advisory recoveryLockKey tới hết giao dịch tx, để
+// lệnh lập phạm vi và lệnh đối soát (kể cả hai lần chạy chen nhau) không
+// cùng ghi một Agent.
+//
+// Tham số:
+//   - ctx: hạn của lệnh.
+//   - tx:  giao dịch vừa mở, trước mọi khoá hàng.
+//
+// Trả lỗi khi câu lệnh SQL lỗi.
+func lockRecovery(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, recoveryLockKey); err != nil {
+		return fmt.Errorf("khoá lệnh phục hồi: %w", err)
+	}
+	return nil
+}
+
+// recoveryAudit ghi bằng chứng kiểm toán của công cụ phục hồi trong giao
+// dịch đang đổi phạm vi chặn, dùng chung cho ba hành động (lập phạm vi,
+// thay khoảng NULL, đối soát) để mọi dòng cùng khuôn.
+type recoveryAudit struct {
+	recorder  *audit.Recorder // Ghi vào audit_events cùng giao dịch.
+	requestID uuid.UUID       // Nối mọi bằng chứng của cùng một lần chạy lệnh.
+	actor     string          // UID hiệu dụng của tiến trình CLI ("cli:1000").
+}
+
+// newRecoveryAudit tạo bộ ghi kiểm toán của một lần chạy lệnh phục hồi, với
+// registry riêng: lệnh là tiến trình ngắn, không phục vụ /metrics.
+//
+// Tham số:
+//   - log:   log vận hành của lệnh.
+//   - actor: actor_id kiểm toán (RecoveryOptions.Actor).
+func newRecoveryAudit(log *slog.Logger, actor string) recoveryAudit {
+	return recoveryAudit{
+		recorder:  audit.New(mtls.AgentManagement, log, prometheus.NewRegistry()),
+		requestID: uuid.New(),
+		actor:     actor,
+	}
+}
+
+// write ghi một dòng kiểm toán receive_hold cho Agent trong tx.
+//
+// Tham số:
+//   - ctx:     hạn của lệnh.
+//   - tx:      giao dịch sẽ commit cùng thay đổi phạm vi chặn.
+//   - action:  "receive_hold.restore", "receive_hold.replace" hoặc
+//     "receive_hold.reconcile".
+//   - agent:   Agent có tiến độ nhận bị đổi.
+//   - now:     giờ quyết định của lần chạy.
+//   - details: bằng chứng (khoảng, epoch); chỉ số, không có nội dung sự kiện.
+//
+// Trả lỗi khi mã hoá details hay ghi kiểm toán lỗi (phía gọi rollback).
+func (a recoveryAudit) write(ctx context.Context, tx *sql.Tx, action string, agent uuid.UUID, now time.Time, details any) error {
+	raw, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+	return a.recorder.Write(ctx, tx, audit.Event{
+		OccurredAt: now,            // Giờ quyết định của lần chạy.
+		EventType:  "receive_hold", // Nhóm sự kiện phạm vi chặn sau khôi phục.
+		ActorType:  "operator",     // Người vận hành chạy CLI, không phải Agent.
+		ActorID:    a.actor,        // UID hiệu dụng của tiến trình CLI.
+		Action:     action,         // Bước của 06.1 Q50 đã làm.
+		ObjectType: "agent",        // Đối tượng là tiến độ nhận của Agent.
+		ObjectID:   agent.String(), // Agent có phạm vi chặn bị đổi.
+		Outcome:    "success",      // Chỉ ghi khi giao dịch sẽ commit.
+		Details:    raw,            // Khoảng và epoch, không có nội dung sự kiện.
+		RequestID:  a.requestID,    // Nối bằng chứng của cùng một lần chạy lệnh.
+	})
 }
 
 // logger trả log của lệnh, mặc định slog.Default().
@@ -137,9 +207,7 @@ func RestoreReceiveHolds(ctx context.Context, db *sql.DB, opts RecoveryOptions) 
 		// Không biết Agent nên không chặn được; người vận hành xem kho bằng tay.
 		log.WarnContext(ctx, "kho có bản ghi không gắn được với Agent", "records", summary.unattributed)
 	}
-	// Registry riêng: lệnh là tiến trình ngắn, không phục vụ /metrics.
-	recorder := audit.New(mtls.AgentManagement, log, prometheus.NewRegistry())
-	requestID := uuid.New() // Nối mọi bằng chứng của cùng một lần chạy lệnh.
+	evidence := newRecoveryAudit(log, opts.Actor)
 	now := time.Now().UTC()
 	planned := map[uuid.UUID][]holdRange{}
 
@@ -148,8 +216,8 @@ func RestoreReceiveHolds(ctx context.Context, db *sql.DB, opts RecoveryOptions) 
 		return RestoreResult{}, fmt.Errorf("mở giao dịch: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, recoveryLockKey); err != nil {
-		return RestoreResult{}, fmt.Errorf("khoá lệnh phục hồi: %w", err)
+	if err := lockRecovery(ctx, tx); err != nil {
+		return RestoreResult{}, err
 	}
 	for _, agent := range agents {
 		plan, err := restoreAgent(ctx, tx, agent, summary, now)
@@ -181,22 +249,7 @@ func RestoreReceiveHolds(ctx context.Context, db *sql.DB, opts RecoveryOptions) 
 		if len(details.Holds) == 0 && len(details.Epochs) == 0 {
 			continue // Không thay đổi gì: không cần bằng chứng.
 		}
-		raw, err := json.Marshal(details)
-		if err != nil {
-			return RestoreResult{}, err
-		}
-		if err := recorder.Write(ctx, tx, audit.Event{
-			OccurredAt: now,                    // Giờ quyết định của lần chạy.
-			EventType:  "receive_hold",         // Nhóm sự kiện phạm vi chặn sau khôi phục.
-			ActorType:  "operator",             // Người vận hành chạy CLI, không phải Agent.
-			ActorID:    opts.Actor,             // UID hiệu dụng của tiến trình CLI.
-			Action:     "receive_hold.restore", // Lập phạm vi chặn (bước 1 của Q50).
-			ObjectType: "agent",                // Đối tượng là tiến độ nhận của Agent.
-			ObjectID:   agent.String(),         // Agent bị chặn.
-			Outcome:    "success",              // Chỉ ghi khi giao dịch sẽ commit.
-			Details:    raw,                    // Khoảng và epoch đã thêm.
-			RequestID:  requestID,
-		}); err != nil {
+		if err := evidence.write(ctx, tx, "receive_hold.restore", agent, now, details); err != nil {
 			return RestoreResult{}, err
 		}
 	}
@@ -245,7 +298,7 @@ func restoreAgent(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *sto
 	}
 	plan.absent = !present
 	if present {
-		if err := restoreEpochs(ctx, tx, agent, summary, now, &plan); err != nil {
+		if err := restoreEpochs(ctx, tx, agent, summary, now, time.Time{}, &plan); err != nil {
 			return plan, err
 		}
 	}
@@ -254,8 +307,12 @@ func restoreAgent(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *sto
 		return plan, err
 	}
 	for _, want := range plan.wanted {
-		if slices.ContainsFunc(existing, func(h holdRange) bool { return h.covers(want) }) {
-			continue // Bản sao đã có khoảng này (chạy lại lệnh, hay sao lưu khi đang chặn).
+		covered := func(h holdRange) bool { return h.covers(want) }
+		if slices.ContainsFunc(existing, covered) || slices.ContainsFunc(plan.written, covered) {
+			// Bản sao đã có khoảng này (chạy lại lệnh, hay sao lưu khi đang
+			// chặn), hoặc khoảng NULL vừa ghi đã bao nó: không ghi hàng thừa,
+			// vì mỗi hàng tính vào trần MaxUplinkHolds của lượt đọc.
+			continue
 		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO agent_receive_hold (agent_id, stream, queue_epoch, first_seq, last_seq)
@@ -270,10 +327,16 @@ func restoreAgent(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *sto
 // restoreEpochs thêm epoch kho có mà bản sao không có, rồi tính khoảng chặn
 // cho epoch hiện hành và chưa xác định của Agent có trong bản sao.
 //
-// Tham số: như restoreAgent; plan nhận khoảng cần có và epoch đã thêm.
+// Tham số: như restoreAgent, thêm:
+//   - since: giờ lập khoảng NULL khi lệnh đối soát thay khoảng đó (zero khi
+//     lập phạm vi). Từ lúc đó mọi lô sự kiện của Agent bị chặn, nên mốc chỉ
+//     dời được bằng Hello (khoảng loại 3, "mốc server lùi"); cận dưới lùi về
+//     số đầu của các khoảng loại 3 ghi từ since, để khoảng tính ra bằng khoảng
+//     lệnh lập phạm vi đã tính nếu lúc đó đọc được kho.
+//   - plan:  nhận khoảng cần có và epoch đã thêm.
 //
 // Trả lỗi khi câu lệnh SQL lỗi.
-func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *storeSummary, now time.Time, plan *agentRestorePlan) error {
+func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *storeSummary, now, since time.Time, plan *agentRestorePlan) error {
 	// Khoá các hàng epoch trước mốc, như mọi giao dịch tiến độ (06.1).
 	states, err := lockEpochStates(ctx, tx, agent)
 	if err != nil {
@@ -297,7 +360,7 @@ func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *st
 		return bytes.Compare(b.epoch[:], a.epoch[:])
 	})
 	for i, key := range unknown {
-		state, retiredAt, name := int16(epochUndetermined), sql.NullTime{}, "undetermined"
+		state, retiredAt, name := epochUndetermined, sql.NullTime{}, "undetermined"
 		if i > 0 {
 			// Chỉ epoch nhận muộn nhất có thể là hàng đợi hiện tại của Agent;
 			// epoch trung gian nghỉ ngay để ảnh đĩa cũ không giành quyền.
@@ -312,7 +375,7 @@ func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *st
 		states[key.epoch] = state
 		plan.epochs = append(plan.epochs, epochDetail{QueueEpoch: key.epoch.hex(), State: name})
 	}
-	cursors, err := readCursors(ctx, tx, agent)
+	cursors, err := readReceiveCursors(ctx, tx, agent, false)
 	if err != nil {
 		return err
 	}
@@ -335,6 +398,15 @@ func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *st
 				// Số tới mốc đã xác nhận trước khi sao lưu, không thể bị giữ
 				// chỗ lại.
 				from = cursor.acked + 1
+				if !since.IsZero() {
+					behind, err := serverBehindSince(ctx, tx, agent, stream, epoch, since)
+					if err != nil {
+						return err
+					}
+					if behind.Valid {
+						from = min(from, behind.Int64)
+					}
+				}
 			}
 			if to := seen.maxSeq[stream]; to >= from {
 				plan.wanted = append(plan.wanted, holdRange{stream: stream, epoch: bytes.Clone(epoch[:]), first: from, last: to})
@@ -344,31 +416,29 @@ func restoreEpochs(ctx context.Context, tx *sql.Tx, agent uuid.UUID, summary *st
 	return nil
 }
 
-// readCursors đọc mốc từng luồng của Agent. Bên gọi đã khoá các hàng epoch,
-// và mọi giao dịch đổi mốc cũng khoá chúng trước, nên đọc không khoá vẫn ổn
-// định tới hết giao dịch.
+// serverBehindSince trả số đầu nhỏ nhất của các khoảng loại 3 ("mốc server
+// lùi", 06.1) Hello ghi cho luồng và epoch từ since: phần mốc đã dời lên mà
+// không qua giữ chỗ trong lúc Agent bị chặn.
 //
-// Trả map luồng → mốc; lỗi khi câu lệnh SQL lỗi.
-func readCursors(ctx context.Context, tx *sql.Tx, agent uuid.UUID) (map[uplink.Stream]storedCursor, error) {
-	rows, err := tx.QueryContext(ctx, `
-		SELECT stream, queue_epoch, acked_seq FROM agent_receive_cursor WHERE agent_id = $1`, agent)
+// Tham số:
+//   - ctx:    hạn của lệnh.
+//   - tx:     giao dịch đã khoá epoch của Agent.
+//   - agent:  Agent cần đọc.
+//   - stream: luồng sự kiện.
+//   - epoch:  hàng đợi của mốc.
+//   - since:  giờ lập khoảng NULL, theo đồng hồ PostgreSQL như recorded_at.
+//
+// Trả số đầu (Valid false khi không có khoảng nào); lỗi khi câu lệnh SQL lỗi.
+func serverBehindSince(ctx context.Context, tx *sql.Tx, agent uuid.UUID, stream uplink.Stream, epoch queueEpoch, since time.Time) (sql.NullInt64, error) {
+	var first sql.NullInt64
+	err := tx.QueryRowContext(ctx, `
+		SELECT min(first_seq) FROM agent_receive_gap
+		WHERE agent_id = $1 AND stream = $2 AND queue_epoch = $3 AND kind = $4 AND recorded_at >= $5`,
+		agent, int32(stream), epoch[:], int16(gapServerBehind), since).Scan(&first)
 	if err != nil {
-		return nil, fmt.Errorf("đọc mốc: %w", err)
+		return first, fmt.Errorf("đọc khoảng mốc server lùi: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-	cursors := map[uplink.Stream]storedCursor{}
-	for rows.Next() {
-		var stream int16
-		var cursor storedCursor
-		if err := rows.Scan(&stream, &cursor.epoch, &cursor.acked); err != nil {
-			return nil, fmt.Errorf("đọc mốc: %w", err)
-		}
-		cursors[uplink.Stream(stream)] = cursor
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("đọc mốc: %w", err)
-	}
-	return cursors, nil
+	return first, nil
 }
 
 // storedHold là một hàng agent_receive_hold đọc dưới khoá.
@@ -379,7 +449,14 @@ type storedHold struct {
 }
 
 // lockHolds khoá các hàng chặn của Agent theo hold_id, bước cuối của thứ tự
-// khoá 06.1, và trả chúng dạng khoảng.
+// khoá 06.1, và trả chúng dạng khoảng (bỏ hold_id và giờ lập).
+//
+// Tham số:
+//   - ctx:   hạn của lệnh.
+//   - tx:    giao dịch đã khoá epoch và đọc mốc của Agent.
+//   - agent: Agent cần khoá.
+//
+// Trả các khoảng theo hold_id; lỗi khi câu lệnh SQL lỗi.
 func lockHolds(ctx context.Context, tx *sql.Tx, agent uuid.UUID) ([]holdRange, error) {
 	stored, err := lockStoredHolds(ctx, tx, agent)
 	if err != nil {
@@ -392,9 +469,16 @@ func lockHolds(ctx context.Context, tx *sql.Tx, agent uuid.UUID) ([]holdRange, e
 	return out, nil
 }
 
-// lockStoredHolds khoá và đọc mọi hàng chặn của Agent theo hold_id.
+// lockStoredHolds khoá và đọc mọi hàng chặn của Agent theo hold_id (bước cuối
+// của thứ tự khoá 06.1), kèm hold_id và giờ lập để lệnh đối soát tách hay xoá
+// đúng hàng.
 //
-// Trả các hàng; lỗi khi câu lệnh SQL lỗi.
+// Tham số:
+//   - ctx:   hạn của lệnh.
+//   - tx:    giao dịch đã khoá epoch và đọc mốc của Agent.
+//   - agent: Agent cần khoá.
+//
+// Trả các hàng theo hold_id; lỗi khi câu lệnh SQL lỗi.
 func lockStoredHolds(ctx context.Context, tx *sql.Tx, agent uuid.UUID) ([]storedHold, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT hold_id, created_at, stream, queue_epoch, first_seq, last_seq FROM agent_receive_hold
@@ -423,7 +507,13 @@ func lockStoredHolds(ctx context.Context, tx *sql.Tx, agent uuid.UUID) ([]stored
 // nằm trọn trong một hàng chặn (06.1 Q50 bước 1: "kiểm lại rồi mới khởi động
 // dịch vụ").
 //
-// Trả lỗi nêu Agent và luồng khi thiếu khoảng, hoặc khi đọc lỗi.
+// Tham số:
+//   - ctx:     hạn của lệnh.
+//   - db:      pool của lệnh (agent_management_restore), đọc sau commit.
+//   - planned: mọi khoảng phải có sau lệnh, theo Agent (agentRestorePlan.wanted).
+//
+// Trả nil khi mọi khoảng đã lập nằm trọn trong một hàng chặn; lỗi nêu Agent
+// và luồng khi thiếu khoảng, hoặc khi đọc lỗi.
 func verifyHolds(ctx context.Context, db *sql.DB, planned map[uuid.UUID][]holdRange) error {
 	for agent, wanted := range planned {
 		if len(wanted) == 0 {

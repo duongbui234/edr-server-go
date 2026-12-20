@@ -28,6 +28,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
@@ -39,8 +40,9 @@ type RecoveryOptions struct {
 	// KafkaBrokers: broker Redpanda có topic nguồn và DLQ. Thiếu thì lệnh lỗi:
 	// không đọc được kho thì không mở dịch vụ.
 	KafkaBrokers []string
-	// KafkaOptions: TLS và danh tính SCRAM "restore" (chỉ READ trên bốn topic,
-	// ticket 12), do lệnh CLI nạp bằng storetls.KafkaOptionsFromEnv.
+	// KafkaOptions: TLS và danh tính SCRAM "restore" (chỉ READ trên năm topic
+	// của recoveryTopics, ticket 12), do lệnh CLI nạp bằng
+	// storetls.KafkaOptionsFromEnv.
 	KafkaOptions []kgo.Opt
 	// ClickHouseURL: địa chỉ HTTP(S) của kho sự kiện, ví dụ
 	// https://clickhouse:8443. Lệnh CLI chỉ nhận https.
@@ -79,30 +81,31 @@ const clickhouseTimeout = 45 * time.Second
 // chặn của lab.
 const clickhouseMaxBody = 256 << 20
 
-// recoveryTopics là bốn topic lệnh phục hồi đọc (06.1 Q50 bước 1; 06.4 mục
-// 1), cũng là bốn topic danh tính "restore" có quyền READ.
-var recoveryTopics = []string{rawcontract.Topic, rawcontract.ScanTopic, normcontract.DLQTopic, normcontract.ScanDLQTopic}
+// recoveryTopics là năm topic lệnh phục hồi đọc (06.1 Q50 bước 1; 06.4 mục
+// 1), cũng là năm topic danh tính "restore" có quyền READ: hai topic nguồn,
+// DLQ của Event normalize và DLQ của Event sink. events.norm.dlq giữ 7 ngày,
+// lâu hơn 72 giờ của topic nguồn, nên một số Event sink từ chối có thể chỉ
+// còn ở đó; thiếu topic này thì cận trên của khoảng chặn thấp hơn số đã nhận
+// và một epoch chỉ còn dấu vết ở đó không được ghi vào agent_queue_epoch.
+var recoveryTopics = []string{
+	rawcontract.Topic, rawcontract.ScanTopic, normcontract.DLQTopic, normcontract.ScanDLQTopic, sinkcontract.DLQTopic,
+}
 
-// eventStreams là các luồng có bản ghi trong kho sự kiện (06.1 "Trình tự ghi
-// lô" bước 3). STATUS và COMMAND_RESULT không lên bus nên không bị chặn.
-var eventStreams = []uplink.Stream{uplink.Stream_STREAM_TELEMETRY, uplink.Stream_STREAM_ALERT, uplink.Stream_STREAM_SCAN}
+// eventStreams là các luồng có bản ghi trong kho sự kiện, lấy từ hợp đồng
+// (rawcontract.EventStreams). STATUS và COMMAND_RESULT không lên bus nên
+// không bị chặn.
+var eventStreams = rawcontract.EventStreams
 
 // topicStreams cho biết luồng nào được phép có trên mỗi topic: TELEMETRY và
 // ALERT trên agent.events.raw và DLQ của nó, SCAN trên agent.scan và DLQ của
-// nó (06.4 mục 1). Envelope mang luồng khác là dữ liệu không đọc được.
+// nó, cả ba trên events.norm.dlq vì events.norm gom mọi luồng sự kiện (06.4
+// mục 1). Bản ghi mang luồng khác là dữ liệu không đọc được.
 var topicStreams = map[string][]uplink.Stream{
 	rawcontract.Topic:         {uplink.Stream_STREAM_TELEMETRY, uplink.Stream_STREAM_ALERT},
 	normcontract.DLQTopic:     {uplink.Stream_STREAM_TELEMETRY, uplink.Stream_STREAM_ALERT},
 	rawcontract.ScanTopic:     {uplink.Stream_STREAM_SCAN},
 	normcontract.ScanDLQTopic: {uplink.Stream_STREAM_SCAN},
-}
-
-// sourceTopic là topic nguồn của từng luồng sự kiện: mọi bản ghi Gateway
-// từng ghi của luồng đều qua topic này trước khi tới DLQ hay ClickHouse.
-var sourceTopic = map[uplink.Stream]string{
-	uplink.Stream_STREAM_TELEMETRY: rawcontract.Topic,
-	uplink.Stream_STREAM_ALERT:     rawcontract.Topic,
-	uplink.Stream_STREAM_SCAN:      rawcontract.ScanTopic,
+	sinkcontract.DLQTopic:     rawcontract.EventStreams,
 }
 
 // queueEpoch là queue_epoch 16 byte dạng mảng, dùng làm khoá map.
@@ -113,6 +116,8 @@ type queueEpoch [uplinkcontract.QueueEpochBytes]byte
 func (e queueEpoch) hex() string { return hex.EncodeToString(e[:]) }
 
 // busEnvelope là một bản ghi đã giải mã và kiểm của topic nguồn hay DLQ.
+// Bản ghi events.norm.dlq là một sự kiện đã chuẩn hoá: first bằng last, batch
+// và raw là nil vì không còn byte gốc của phần tử (như một dòng ClickHouse).
 type busEnvelope struct {
 	agent    uuid.UUID             // Agent của key, khớp agent_id trong envelope.
 	epoch    queueEpoch            // queue_epoch của envelope.
@@ -122,8 +127,8 @@ type busEnvelope struct {
 	stream   uplink.Stream         // Luồng của lô.
 	first    int64                 // Số đầu của lô.
 	last     int64                 // Số cuối của lô, không tràn.
-	batch    *uplink.UplinkBatch   // Lô gốc: phiên bản và byte payload để tính fingerprint.
-	raw      *rawv1.RawUplinkBatch // Envelope đã giải mã.
+	batch    *uplink.UplinkBatch   // Lô gốc: phiên bản và byte payload để tính fingerprint; nil với events.norm.dlq.
+	raw      *rawv1.RawUplinkBatch // Envelope đã giải mã; nil với events.norm.dlq.
 }
 
 // busVisitor nhận từng bản ghi khi quét topic. Đúng một trong ba trường hợp:
@@ -330,8 +335,10 @@ func partitionOffsets(ctx context.Context, client *kgo.Client, topic string) (ma
 }
 
 // decodeBusRecord gắn một bản ghi với Agent rồi giải mã và kiểm envelope
-// RawUplinkBatch của nó (06.4 mục 1–2). Bản ghi DLQ mang nguyên byte envelope
-// gốc làm value (normcontract), nên giải mã như bản ghi nguồn.
+// RawUplinkBatch của nó (06.4 mục 1–2). Bản ghi DLQ của Event normalize mang
+// nguyên byte envelope gốc làm value (normcontract), nên giải mã như bản ghi
+// nguồn; bản ghi events.norm.dlq mang byte JSON events.norm và đi
+// decodeNormDLQRecord.
 //
 // Tham số:
 //   - record: bản ghi đọc từ topic nguồn hoặc DLQ.
@@ -341,16 +348,12 @@ func partitionOffsets(ctx context.Context, client *kgo.Client, topic string) (ma
 // sai khoảng số); hoặc cả hai rỗng khi không gắn được với Agent nào, ví dụ
 // envelope hỏng trên DLQ mà key là toạ độ nguồn.
 func decodeBusRecord(record *kgo.Record) (*busEnvelope, uuid.UUID) {
-	agent := canonicalUUID(string(record.Key))
-	if agent == uuid.Nil {
-		for _, header := range record.Headers {
-			if header.Key == normcontract.HeaderAgentID {
-				agent = canonicalUUID(string(header.Value))
-			}
-		}
-	}
+	agent := recordAgent(record)
 	if agent == uuid.Nil {
 		return nil, uuid.Nil
+	}
+	if record.Topic == sinkcontract.DLQTopic {
+		return decodeNormDLQRecord(record, agent)
 	}
 	raw := &rawv1.RawUplinkBatch{}
 	if err := proto.Unmarshal(record.Value, raw); err != nil {
@@ -375,6 +378,82 @@ func decodeBusRecord(record *kgo.Record) (*busEnvelope, uuid.UUID) {
 	return env, uuid.Nil
 }
 
+// recordAgent trả Agent của một bản ghi topic nguồn hay DLQ: Kafka key khi
+// key là UUID chuẩn, ngược lại header edr-agent-id mà DLQ chỉ ghi khi đã kiểm
+// được Agent (key DLQ khi đó là toạ độ nguồn). uuid.Nil khi không gắn được.
+func recordAgent(record *kgo.Record) uuid.UUID {
+	agent := canonicalUUID(string(record.Key))
+	if agent == uuid.Nil {
+		for _, header := range record.Headers {
+			if header.Key == normcontract.HeaderAgentID {
+				agent = canonicalUUID(string(header.Value))
+			}
+		}
+	}
+	return agent
+}
+
+// normDLQEvent là phần của một bản ghi events.norm (06.4 mục 2–3) mà lệnh
+// phục hồi cần. Event sink chép nguyên byte events.norm sang events.norm.dlq
+// (sinkcontract.DLQTopic), nên đây cũng là value của bản ghi DLQ đó. Trường
+// sai kiểu làm json.Unmarshal lỗi, tức bản ghi không đọc được.
+type normDLQEvent struct {
+	// Device.Hostname: tên Máy lúc giữ chỗ, cột hostname của kho; vắng là
+	// chưa biết (""), như event-sink.vrl ghi vào kho.
+	Device *struct {
+		Hostname string `json:"hostname"`
+	} `json:"device"`
+	// EDR: khoá nguồn và bối cảnh lúc nhận (06.4 mục 2 "Nguồn dữ liệu").
+	EDR struct {
+		AgentID    string `json:"agent_id"`    // UUID chữ thường, bằng Kafka key.
+		GroupID    string `json:"group_id"`    // Nhóm lúc giữ chỗ.
+		QueueEpoch string `json:"queue_epoch"` // Hex chữ thường 32 ký tự.
+		Stream     string `json:"stream"`      // Tên enum Stream bỏ tiền tố STREAM_, ví dụ TELEMETRY.
+		RecordSeq  string `json:"record_seq"`  // Số thập phân chuẩn, từ 1.
+		ReceivedAt int64  `json:"received_at"` // Giờ nhận lần đầu, ms UTC.
+	} `json:"edr"`
+}
+
+// decodeNormDLQRecord giải mã và kiểm một bản ghi events.norm.dlq đã gắn với
+// Agent agent (recordAgent), theo cùng quy tắc khoá nguồn event-sink.vrl
+// dùng: Agent khớp, nhóm là UUID, epoch hex chữ thường 16 byte, luồng sự
+// kiện, record_seq thập phân chuẩn từ 1, giờ nhận dương.
+//
+// Tham số:
+//   - record: bản ghi đọc từ events.norm.dlq.
+//   - agent:  Agent của key hoặc header edr-agent-id.
+//
+// Trả bản ghi một số (first bằng last, không có byte gốc để tính
+// fingerprint); hoặc agent khi value không phải sự kiện đọc được, ví dụ JSON
+// hỏng hay khoá nguồn sai dạng.
+func decodeNormDLQRecord(record *kgo.Record, agent uuid.UUID) (*busEnvelope, uuid.UUID) {
+	var event normDLQEvent
+	if err := json.Unmarshal(record.Value, &event); err != nil {
+		return nil, agent
+	}
+	edr := event.EDR
+	group := canonicalUUID(edr.GroupID)
+	epoch, epochErr := hex.DecodeString(edr.QueueEpoch)
+	// Tên luồng của events.norm là tên enum Stream bỏ tiền tố (06.4 mục 2);
+	// tên lạ cho 0, không thuộc luồng sự kiện nào.
+	stream := uplink.Stream(uplink.Stream_value["STREAM_"+edr.Stream])
+	seq, seqErr := strconv.ParseInt(edr.RecordSeq, 10, 64)
+	// So lại dạng chuẩn: "042" hay "+42" đọc ra 42 nhưng event-sink.vrl coi là
+	// sai dạng, nên ở đây cũng không đọc được.
+	if canonicalUUID(edr.AgentID) != agent || group == uuid.Nil ||
+		epochErr != nil || len(epoch) != uplinkcontract.QueueEpochBytes || hex.EncodeToString(epoch) != edr.QueueEpoch ||
+		!slices.Contains(topicStreams[record.Topic], stream) ||
+		seqErr != nil || seq < 1 || strconv.FormatInt(seq, 10) != edr.RecordSeq || edr.ReceivedAt <= 0 {
+		return nil, agent
+	}
+	env := &busEnvelope{agent: agent, group: group, received: edr.ReceivedAt, stream: stream, first: seq, last: seq}
+	if event.Device != nil {
+		env.hostname = event.Device.Hostname
+	}
+	copy(env.epoch[:], epoch)
+	return env, uuid.Nil
+}
+
 // canonicalUUID đọc UUID dạng chuẩn chữ thường 36 ký tự như Gateway ghi; dạng
 // khác (chữ hoa, không gạch, rỗng) trả uuid.Nil để không gắn nhầm Agent.
 func canonicalUUID(s string) uuid.UUID {
@@ -390,18 +469,17 @@ func canonicalUUID(s string) uuid.UUID {
 // và byte gốc của phần tử.
 //
 // Trả fingerprint theo thứ tự số; ok false khi payload không tách được đúng
-// count phần tử (khi đó không có bằng chứng byte cho lô này).
+// count phần tử, hoặc bản ghi đến từ events.norm.dlq (không có lô gốc): khi
+// đó không có bằng chứng byte cho bản ghi này.
 func (e *busEnvelope) fingerprints() ([][]byte, bool) {
+	if e.batch == nil {
+		return nil, false
+	}
 	elements, err := uplinkcontract.SplitElements(e.batch.GetPayload())
 	if err != nil || int64(len(elements)) != e.last-e.first+1 {
 		return nil, false
 	}
-	out := make([][]byte, len(elements))
-	for i, element := range elements {
-		fp := uplinkcontract.Fingerprint(e.batch.GetPayloadVersion(), element)
-		out[i] = fp[:]
-	}
-	return out, true
+	return uplinkcontract.Fingerprints(e.batch.GetPayloadVersion(), elements), true
 }
 
 // clickhouseRows gửi một truy vấn chỉ đọc tới kho bằng danh tính edr_restore
@@ -480,8 +558,8 @@ func clickhouseRows(ctx context.Context, opts RecoveryOptions, sql string, param
 
 // storeEpoch là một (Agent, epoch) đọc được từ kho, khoá map của bản tóm tắt.
 type storeEpoch struct {
-	agent uuid.UUID
-	epoch queueEpoch
+	agent uuid.UUID  // Agent của bản ghi (key và agent_id trong envelope).
+	epoch queueEpoch // Hàng đợi của bản ghi.
 }
 
 // epochSeen tóm tắt một epoch trong ba kho cho lệnh lập phạm vi.

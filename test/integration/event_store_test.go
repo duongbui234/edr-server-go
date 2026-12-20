@@ -210,6 +210,10 @@ func parseStoreTime(t *testing.T, value string) time.Time {
 	return parsed
 }
 
+// Ba phương thức dưới đọc giờ của một dòng edr.events thành time.Time UTC
+// để test so sánh: receivedAt là giờ Gateway nhận lô, expiresAt là hạn lưu
+// view ghi kho tính ra, ingestTime là giờ ClickHouse ghi dòng. t dừng test
+// khi giá trị sai dạng DateTime64(3, 'UTC').
 func (e storedEvent) receivedAt(t *testing.T) time.Time { return parseStoreTime(t, e.ReceivedAt) }
 func (e storedEvent) expiresAt(t *testing.T) time.Time  { return parseStoreTime(t, e.ExpiresAt) }
 func (e storedEvent) ingestTime(t *testing.T) time.Time { return parseStoreTime(t, e.IngestTime) }

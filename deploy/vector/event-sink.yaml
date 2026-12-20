@@ -12,15 +12,30 @@
 # edr-vector); lúc build, image chạy "vector test" với tests/event-sink.test.yaml.
 # Compose chạy service event-sink bằng "event-sink".
 #
-# Biến môi trường (thiếu biến nào thì Vector từ chối khởi động):
-#   EDR_EVENT_SINK_KAFKA_BROKERS         danh sách broker Kafka (host:port,
-#                                        cách nhau bằng dấu phẩy).
-#   EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT   URL HTTPS của ClickHouse, ví dụ
-#                                        https://clickhouse:8443.
-#   EDR_EVENT_SINK_CLICKHOUSE_PASSWORD   mật khẩu tài khoản edr_event_sink
-#                                        (deploy/clickhouse/users.d), cùng
-#                                        giá trị ClickHouse đọc từ
-#                                        EDR_CLICKHOUSE_EVENT_SINK_PASSWORD.
+# Biến môi trường (biến bắt buộc thiếu hoặc rỗng thì Vector từ chối khởi
+# động; preflight edr-vector-preflight đọc cùng các biến này):
+#   EDR_EVENT_SINK_KAFKA_BROKERS         bắt buộc. Danh sách broker Kafka
+#                                        (host:port, cách nhau bằng dấu phẩy).
+#   EDR_KAFKA_USER, EDR_KAFKA_PASSWORD   bắt buộc. Danh tính SCRAM của Event
+#                                        sink trên Redpanda (06.4 mục 1).
+#   EDR_KAFKA_CA_FILE                    bắt buộc. CA lab để xác minh broker.
+#   EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT   bắt buộc. URL HTTPS của ClickHouse,
+#                                        ví dụ https://clickhouse:8443.
+#   EDR_EVENT_SINK_CLICKHOUSE_PASSWORD   bắt buộc. Mật khẩu tài khoản
+#                                        edr_event_sink (deploy/clickhouse/
+#                                        users.d), cùng giá trị ClickHouse đọc
+#                                        từ EDR_CLICKHOUSE_EVENT_SINK_PASSWORD.
+#   EDR_CLICKHOUSE_CA_FILE               bắt buộc. CA lab để xác minh chứng
+#                                        chỉ HTTPS của ClickHouse.
+#   EDR_VECTOR_KAFKA_SECURE              tuỳ chọn, mặc định true. Chỉ fixture
+#                                        test đặt false để tắt TLS và SCRAM
+#                                        của Kafka (và cho preflight nhận
+#                                        ClickHouse qua http); khi đó các biến
+#                                        CA vẫn phải có mặt nhưng Kafka không
+#                                        dùng.
+#   EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES   tuỳ chọn, mặc định 2097152 (2 MiB).
+#                                        Trần producer DLQ; preflight kiểm
+#                                        cùng giá trị.
 
 # API của Vector: healthcheck của Compose gọi GET /health. Chỉ lắng nghe
 # 127.0.0.1 trong container, nên không service nào khác gọi được API quản trị.
@@ -37,21 +52,35 @@ sources:
   # Xuất số đo nội bộ cùng exporter DLQ, không đưa chúng vào luồng sự kiện.
   pipeline_metrics:
     type: internal_metrics
+    # Lấy số đo nội bộ mỗi giây, để Prometheus (scrape 15 giây) luôn đọc
+    # được giá trị mới.
     scrape_interval_secs: 1
     tags:
+      # Chuỗi rỗng: không thêm nhãn host (tên container), để dựng lại
+      # container không sinh chuỗi số đo mới.
       host_key: ""
   # Sự kiện OCSF Event normalize ghi, key agent_id (06.4 mục 1).
   normalized_events:
     type: kafka
     bootstrap_servers: "${EDR_EVENT_SINK_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
-    # Chỉ fixture testcontainers tắt TLS và SCRAM cho broker tạm của nó.
+    # TLS tới broker (06.4 mục 1, ticket 12); anchor dùng lại cho sink DLQ.
     tls: &kafka_tls
+      # Tắt thì kết nối broker không mã hoá và không xác minh broker. Chỉ
+      # fixture testcontainers đặt false cho broker tạm của nó.
       enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
-      ca_file: "${EDR_KAFKA_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+      # CA lab dùng để xác minh chứng chỉ broker. Bắt buộc, không có mặc
+      # định: lùi về kho CA hệ thống thì Vector tin mọi CA công khai.
+      ca_file: "${EDR_KAFKA_CA_FILE:?đặt đường dẫn CA lab của Kafka}"
+    # Xác thực SCRAM với danh tính riêng của Event sink; ACL chỉ cho đọc
+    # events.norm và ghi events.norm.dlq.
     sasl: &kafka_sasl
+      # Cùng công tắc với TLS: chỉ fixture tắt.
       enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      # Redpanda của lab chỉ bật SCRAM-SHA-256 (redpanda.yaml).
       mechanism: SCRAM-SHA-256
+      # Tên danh tính trên broker, ví dụ event-sink trong Compose.
       username: "${EDR_KAFKA_USER:?đặt danh tính Kafka}"
+      # Mật khẩu SCRAM của danh tính trên.
       password: "${EDR_KAFKA_PASSWORD:?đặt mật khẩu Kafka}"
     topics: [events.norm]
     # Consumer group ổn định riêng của Event sink (sinkcontract.ConsumerGroup):
@@ -93,6 +122,7 @@ sources:
   # container; Prometheus nhận diện pipeline qua đích scrape.
   delivery_metrics:
     type: internal_metrics
+    # Như pipeline_metrics: số đo mới mỗi giây.
     scrape_interval_secs: 1
     namespace: edr
     tags:
@@ -179,7 +209,9 @@ sinks:
     inputs: [split_checked.valid]
     endpoint: "${EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT:?đặt URL HTTPS của ClickHouse}"
     tls:
-      ca_file: "${EDR_CLICKHOUSE_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+      # CA lab để xác minh chứng chỉ HTTPS của ClickHouse. Bắt buộc, không
+      # lùi về kho CA hệ thống (khi đó Vector tin mọi CA công khai).
+      ca_file: "${EDR_CLICKHOUSE_CA_FILE:?đặt đường dẫn CA lab của ClickHouse}"
     database: edr
     table: events_raw
     # Mỗi sự kiện một dòng JSON, khớp tên cột của events_raw.
@@ -244,8 +276,12 @@ sinks:
       # Producer không tạo bản sao hay đảo thứ tự khi tự gửi lại sau lỗi mạng.
       enable.idempotence: "true"
       # 0 = không hết hạn: DLQ tạm thời không ghi được thì librdkafka giữ bản
-      # ghi và gửi lại, offset nguồn đứng lại (như dead_letters của Event
-      # normalize). Đề xuất của người viết, chưa chốt.
+      # ghi và gửi lại, offset events.norm đứng lại, cùng lý do với ba sink
+      # Kafka của Event normalize. Quyết định của người dùng (20/12/2026)
+      # nêu ba sink đó là NGOẠI LỆ ĐÃ CHỐT với quy tắc thử lại có giới hạn;
+      # sink này áp cùng ngoại lệ theo LLD 9.1 việc mở 8 (đề xuất của người
+      # viết, chờ xác nhận gộp). Pipeline đứng thì tuổi chờ của chặng Ghi
+      # kho tăng và Tình trạng thu thập báo Chậm, Suy giảm (LLD 9.1 mục 5.2).
       message.timeout.ms: "0"
       # Bằng max.message.bytes của events.norm.dlq
       # (sinkcontract.DLQMaxMessageBytes, 2 MiB).

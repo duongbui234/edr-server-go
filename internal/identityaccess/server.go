@@ -33,25 +33,44 @@ type AuthServer struct {
 	now       func() time.Time // Giờ server; test thay bằng đồng hồ điều khiển được.
 	dummyHash string           // Hash giả cho tài khoản không tồn tại, để thời gian kiểm gần như nhau.
 	hashSlots chan struct{}    // Semaphore cho Argon2id.
+	// groupScopeFixture bật đọc bảng fixture iam_user_group_scope trong Check.
+	// Chỉ lab nghiệm thu bật (EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE); tắt thì
+	// mọi tài khoản có toàn bộ nhóm như M1, dù bảng có dòng.
+	groupScopeFixture bool
+}
+
+// Option chỉnh cấu hình của AuthServer khi dựng, ngoài store, origin và đồng hồ.
+type Option func(*AuthServer)
+
+// WithGroupScopeFixture cho Check đọc phạm vi nhóm từ bảng fixture
+// iam_user_group_scope (06.23 việc mở 10). Chỉ dùng cho lab nghiệm thu: quyết
+// định điều phối 20/12/2026 giữ fixture tắt mặc định trong sản phẩm.
+func WithGroupScopeFixture() Option {
+	return func(s *AuthServer) { s.groupScopeFixture = true }
 }
 
 // NewAuthServer tạo server với store runtime và origin Web Console từ cấu hình.
-func NewAuthServer(store *Store, origin string) *AuthServer {
-	return NewAuthServerWithClock(store, origin, time.Now)
+// opts là tuỳ chọn từ cấu hình triển khai (ví dụ WithGroupScopeFixture).
+func NewAuthServer(store *Store, origin string, opts ...Option) *AuthServer {
+	return NewAuthServerWithClock(store, origin, time.Now, opts...)
 }
 
 // NewAuthServerWithClock như NewAuthServer nhưng nhận đồng hồ now, để kiểm
-// hạn phiên 30 phút và 12 giờ mà không phải chờ thật.
-func NewAuthServerWithClock(store *Store, origin string, now func() time.Time) *AuthServer {
+// hạn phiên 30 phút và 12 giờ mà không phải chờ thật. opts như NewAuthServer.
+func NewAuthServerWithClock(store *Store, origin string, now func() time.Time, opts ...Option) *AuthServer {
 	// Hash của một mật khẩu ngẫu nhiên không ai biết; chỉ dùng để tốn cùng chi phí băm.
 	dummy, err := HashPassword([]byte(rand.Text()))
 	if err != nil {
 		panic("không tạo được hash giả: " + err.Error()) // rand.Text luôn đủ 26 ký tự.
 	}
-	return &AuthServer{
+	s := &AuthServer{
 		store: store, origin: origin, now: now, dummyHash: dummy,
 		hashSlots: make(chan struct{}, maxParallelHashes),
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // clock trả giờ server ở UTC, cắt tới micro giây như PostgreSQL lưu.
@@ -127,19 +146,30 @@ func (p policy) idleDeadline(now, absolute time.Time) time.Time {
 	return idle
 }
 
-// locks chọn chế độ khoá cho hàng cấu hình và hàng tài khoản người gọi.
+// locks chọn chế độ khoá cho hàng cấu hình, hàng tài khoản người gọi và hàng
+// phiên. Thứ tự lấy khoá luôn là cấu hình, tài khoản, phiên (06.23 mục 2.3).
 type locks struct {
-	policy string // "FOR SHARE" hoặc "FOR UPDATE".
-	user   string // "FOR SHARE" hoặc "FOR UPDATE".
+	policy  string // "FOR SHARE" hoặc "FOR UPDATE".
+	user    string // "FOR SHARE" hoặc "FOR UPDATE".
+	session string // "FOR SHARE" hoặc "FOR UPDATE".
 }
 
 var (
-	// readLocks cho Check và RPC chỉ đọc hoặc chỉ sửa hàng phiên.
-	readLocks = locks{policy: "FOR SHARE", user: "FOR SHARE"}
+	// sessionReadLocks cho lần kiểm chỉ đọc: Check của tuyến GET và
+	// GetSession. Khoá chia sẻ trên hàng phiên để các GET song song của cùng
+	// một trang Console không xếp hàng chờ nhau commit (lượt sửa cuối Phase
+	// 2 mục 11); thao tác ghi trên phiên (FOR UPDATE) vẫn chờ chúng và ngược
+	// lại. Không ghi gì dưới các khoá này: phiên hết hạn được kết thúc ở giao
+	// dịch riêng (expire) để không phải nâng khoá chia sẻ lên khoá ghi, việc
+	// mà hai giao dịch cùng làm sẽ deadlock.
+	sessionReadLocks = locks{policy: "FOR SHARE", user: "FOR SHARE", session: "FOR SHARE"}
+	// readLocks cho Check của tuyến ghi và RPC chỉ sửa hàng phiên (dời hạn
+	// idle, đăng xuất): khoá ghi hàng phiên trước khi đọc mốc hạn.
+	readLocks = locks{policy: "FOR SHARE", user: "FOR SHARE", session: "FOR UPDATE"}
 	// selfLocks cho RPC sửa tài khoản của chính người gọi (đổi mật khẩu).
-	selfLocks = locks{policy: "FOR SHARE", user: "FOR UPDATE"}
+	selfLocks = locks{policy: "FOR SHARE", user: "FOR UPDATE", session: "FOR UPDATE"}
 	// adminLocks tuần tự hoá thao tác quản trị trên cùng hàng cấu hình.
-	adminLocks = locks{policy: "FOR UPDATE", user: "FOR SHARE"}
+	adminLocks = locks{policy: "FOR UPDATE", user: "FOR SHARE", session: "FOR UPDATE"}
 )
 
 // caller là người gọi đã qua kiểm phiên trong giao dịch hiện tại.
@@ -214,7 +244,7 @@ func (s *AuthServer) authorize(ctx context.Context, tx *sql.Tx, req *iam.Session
 	var ended bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT credential_version, csrf_token, host(ip), restricted, idle_deadline, absolute_deadline, ended_at IS NOT NULL
-		FROM iam_sessions WHERE token_digest = $1 FOR UPDATE`,
+		FROM iam_sessions WHERE token_digest = $1 `+l.session,
 		c.digest).Scan(&sessionVersion, &c.csrf, &sessionIP, &c.restricted, &c.idle, &c.absolute, &ended); err != nil {
 		return nil, verdict{}, err
 	}
@@ -298,39 +328,73 @@ func (s *AuthServer) writeSavepoint(ctx context.Context, tx *sql.Tx, event audit
 	return nil
 }
 
-// settle xử lý kết luận từ chối v của req sau khi authorize trả về, trong tx
-// còn mở. Phiên vừa hết hạn được kết thúc một lần và ghi audit cùng giao dịch;
-// từ chối 403 ghi audit bằng giao dịch riêng sau khi đóng tx. Trả lỗi hệ thống
-// nếu không commit được việc kết thúc phiên.
+// settle xử lý kết luận từ chối v của req sau khi authorize trả về. Giao dịch
+// kiểm tx được bỏ trước (không ghi gì trong đó), rồi phiên vừa hết hạn được
+// kết thúc một lần bằng giao dịch riêng (expire); từ chối 403 ghi audit bằng
+// giao dịch riêng. Trả lỗi hệ thống nếu không commit được việc kết thúc phiên.
+//
+// Tham số:
+//   - ctx: context của RPC; huỷ thì bỏ việc ghi.
+//   - tx:  giao dịch của authorize, có thể chỉ giữ khoá chia sẻ.
+//   - req: yêu cầu đã kiểm, lấy mã phiên và ID yêu cầu.
+//   - v:   kết luận từ chối của authorize.
 func (s *AuthServer) settle(ctx context.Context, tx *sql.Tx, req *iam.SessionRequest, v verdict) error {
-	if v.expired != "" {
-		now := s.clock()
-		var userID uuid.UUID
-		// Điều kiện ended_at IS NULL bảo đảm chỉ lượt đầu gặp hết hạn ghi bằng chứng.
-		err := tx.QueryRowContext(ctx, `
-			UPDATE iam_sessions SET ended_at = $2, end_reason = $3
-			WHERE token_digest = $1 AND ended_at IS NULL RETURNING user_id
-		`, digestOf(req.GetSessionToken()), now, v.expired).Scan(&userID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return tx.Commit()
-		}
-		if err != nil {
-			return err
-		}
-		if err := s.writeSavepoint(ctx, tx, audit.Event{
-			OccurredAt: now, EventType: "session", ActorType: "system", ActorID: Name,
-			Action: "session.expire", ObjectType: "user", ObjectID: userID.String(),
-			Outcome: "success", OperationReason: v.expired, RequestID: requestUUID(req.GetRequestId()),
-		}); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
+	// Nhả khoá đọc trước khi ghi: nâng khoá chia sẻ hàng phiên lên khoá ghi
+	// trong cùng giao dịch sẽ deadlock khi hai Check GET cùng gặp hết hạn.
 	_ = tx.Rollback()
+	if v.expired != "" {
+		return s.expire(ctx, req, v.expired)
+	}
 	if reason := denialReason(v.decision); reason != "" {
 		s.recordDenial(ctx, req, reason)
 	}
 	return nil
+}
+
+// expire kết thúc phiên của req vì hết hạn và ghi bằng chứng session.expire
+// trong cùng một giao dịch riêng (06.23 mục 2.3: ghi lần kết thúc đúng một
+// lần). Câu UPDATE chỉ chuyển hàng phiên chưa kết thúc và vẫn còn quá hạn ở
+// giờ server lúc ghi: giữa lần đọc dưới khoá chia sẻ và lúc này, một lần dời
+// hạn idle (RecordActivity, Check của tuyến ghi) có thể đã commit, khi đó
+// phiên không còn hết hạn và không bị kết thúc.
+//
+// Tham số:
+//   - ctx:    context của RPC.
+//   - req:    yêu cầu đã kiểm, lấy mã phiên và ID yêu cầu.
+//   - reason: idle_timeout hoặc absolute_timeout, ghi vào end_reason.
+//
+// Trả nil khi đã kết thúc và ghi bằng chứng, hoặc khi không còn gì để kết
+// thúc (lượt khác đã kết thúc, hoặc hạn đã được dời); lỗi SQL khác.
+func (s *AuthServer) expire(ctx context.Context, req *iam.SessionRequest, reason string) error {
+	tx, err := s.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := s.clock()
+	var userID uuid.UUID
+	// ended_at IS NULL: chỉ lượt đầu gặp hết hạn ghi bằng chứng; UPDATE tự
+	// khoá hàng nên các lượt song song chờ nhau và lượt sau thấy hàng đã kết thúc.
+	err = tx.QueryRowContext(ctx, `
+		UPDATE iam_sessions SET ended_at = $2, end_reason = $3
+		WHERE token_digest = $1 AND ended_at IS NULL
+		  AND (idle_deadline <= $2 OR absolute_deadline <= $2)
+		RETURNING user_id
+	`, digestOf(req.GetSessionToken()), now, reason).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.writeSavepoint(ctx, tx, audit.Event{
+		OccurredAt: now, EventType: "session", ActorType: "system", ActorID: Name,
+		Action: "session.expire", ObjectType: "user", ObjectID: userID.String(),
+		Outcome: "success", OperationReason: reason, RequestID: requestUUID(req.GetRequestId()),
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // recordDenial ghi bằng chứng từ chối quyền bằng giao dịch riêng. Người thực
@@ -372,7 +436,14 @@ func (s *AuthServer) Check(ctx context.Context, in *iam.CheckRequest) (*iam.Chec
 		return nil, errUnavailable
 	}
 	defer func() { _ = tx.Rollback() }()
-	c, v, err := s.authorize(ctx, tx, req, readLocks)
+	// Tuyến GET chỉ đọc (06.23 mục 2.3: GET luôn thụ động): khoá chia sẻ hàng
+	// phiên để các GET song song của một trang không chờ nhau. Tuyến ghi có
+	// thể dời hạn idle (touch) nên khoá ghi hàng phiên ngay khi đọc.
+	l := readLocks
+	if req.GetMethod() == "GET" {
+		l = sessionReadLocks
+	}
+	c, v, err := s.authorize(ctx, tx, req, l)
 	if err != nil {
 		return nil, s.systemError(ctx, req, err)
 	}
@@ -390,10 +461,14 @@ func (s *AuthServer) Check(ctx context.Context, in *iam.CheckRequest) (*iam.Chec
 		}
 	}
 	// Phạm vi nhóm đọc trong cùng giao dịch, sau khi phiên đã hợp lệ, để mỗi
-	// lần kiểm thấy fixture mới nhất mà không cần đăng nhập lại.
-	groups, err := groupScope(ctx, tx, c.userID)
-	if err != nil {
-		return nil, s.systemError(ctx, req, err)
+	// lần kiểm thấy fixture mới nhất mà không cần đăng nhập lại. Fixture tắt
+	// (mặc định sản phẩm) thì không đọc bảng: mọi tài khoản có toàn bộ nhóm.
+	var groups []string
+	if s.groupScopeFixture {
+		groups, err = groupScope(ctx, tx, c.userID)
+		if err != nil {
+			return nil, s.systemError(ctx, req, err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, s.systemError(ctx, req, err)
@@ -550,7 +625,8 @@ func sessionProto(c *caller) *iam.Session {
 // GetSession trả lại phiên đầy đủ và token CSRF khi Web Console nạp lại trang.
 func (s *AuthServer) GetSession(ctx context.Context, in *iam.GetSessionRequest) (*iam.GetSessionResponse, error) {
 	var out *iam.Session
-	err := s.run(ctx, in.GetSession(), operation{action: contract.SessionReadAction, locks: readLocks},
+	// Chỉ đọc phiên: khoá chia sẻ như Check của tuyến GET (sessionReadLocks).
+	err := s.run(ctx, in.GetSession(), operation{action: contract.SessionReadAction, locks: sessionReadLocks},
 		func(_ *sql.Tx, c *caller, _ *audit.Event) error {
 			out = sessionProto(c)
 			return nil

@@ -1,6 +1,6 @@
 # 06.23 · Danh tính và quản trị
 
-**Trạng thái** Đã chốt cho triển khai backend và Web Console Phase 1 (người dùng, 19/12/2026). Phần Phase 2 chờ Techlead duyệt. HLD cha là [04.3 v0.11, mục 9.8–9.9, 11.5 và 18](../03-kien-truc-backend-ban-01-04.html). Xem [hồ sơ cập nhật 04.3](../../.scratch/phase-1-danh-tinh/de-xuat-thay-doi-04-3.md).
+**Trạng thái** Đã chốt cho triển khai backend và Web Console Phase 1 (người dùng, 19/12/2026). Phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); các đề xuất còn ghi “chưa chốt” vẫn chờ quyết định riêng. HLD cha là [04.3 v0.11, mục 9.8–9.9, 11.5 và 18](../03-kien-truc-backend-ban-01-04.html). Xem [hồ sơ cập nhật 04.3](../../.scratch/phase-1-danh-tinh/de-xuat-thay-doi-04-3.md).
 
 **Thay đổi 19/12/2026** Đề xuất thiết kế theo [spec Phase 1](../../.scratch/phase-1-danh-tinh/spec.md) và [kế hoạch Phase 1](../04-ke-hoach-trien-khai-backend-va-console.md), Q1–Q4, Q8–Q12, Q25, Q32–Q36, Q38, Q44–Q46. Sửa theo: luồng quản trị, quyền, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml) và [SQL minh hoạ](../../.scratch/phase-1-danh-tinh/06-23-postgresql.sql) trong thư mục chuẩn bị review. Chưa sửa theo: HLD, danh mục LLD, hợp đồng đang chạy và mã triển khai. Dùng [thuật ngữ EDR Server](../../.scratch/phase-1-danh-tinh/../../GLOSSARY.md).
 
@@ -20,7 +20,7 @@
 
 **Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: mục 3 dẫn hợp đồng hai mốc của Agent Management và khoảng thiếu. Console dùng các tuyến Event Search của ticket 09. Chưa sửa theo: Tình trạng thu thập thuộc ticket 11.
 
-**Thay đổi 20/12/2026** Ticket 17 mở phép chiếu OCSF cho các loại TELEMETRY và ALERT v1. Sửa theo: mục 3, kể cả trường SCAN của ticket 18 sau khi gộp. Chưa sửa theo: trang Sự kiện của Console (ticket 10) chưa dùng danh sách loại mới.
+**Thay đổi 20/12/2026** Ticket 17 mở phép chiếu OCSF cho các loại TELEMETRY và ALERT v1. Sửa theo: mục 3. Chưa sửa theo: SCAN (ticket 18).
 
 **Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) gộp ticket 17. Sửa theo: trang Sự kiện của Console dùng danh sách loại của ticket 17 cho cột Loại và bộ lọc, giải quyết phần “Chưa sửa theo” ở dòng ticket 17 phía trên.
 
@@ -31,6 +31,8 @@
 **Thay đổi 20/12/2026** Ticket 14 (nghiệm thu mốc 2A) của [Phase 2](../../.scratch/phase-2-su-kien/spec.md); **đề xuất của người viết, chưa chốt**. Fixture giới hạn nhóm của mục 5 cần một nguồn phạm vi ở Identity & Access: migration `00003` thêm bảng `iam_user_group_scope (user_id, group_id)`, role runtime chỉ được đọc, không có API hay màn hình ghi; lab chèn dòng bằng superuser. `Check` trả `all_groups = false` cùng các nhóm đã sắp xếp khi tài khoản có dòng, ngược lại giữ `all_groups` như M1. Sửa theo: mục 1 (đoạn Danh tính) và việc mở 10. Chưa sửa theo: quản lý phạm vi nhóm thật (tuyến, quyền, kiểm toán) thuộc phase sau.
 
 **Thay đổi 20/12/2026** Ticket 20 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) ghi kết quả cuối Phase 2 vào việc mở 9 và 10, không đổi thiết kế. Sửa theo: mục 6. Chưa sửa theo: dòng **Trạng thái** sau khi Techlead duyệt phần Phase 2 (spec, Further Notes).
+
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo quyết định của người dùng cùng ngày (spec, Further Notes) và code review toàn nhánh. (1) Dòng **Trạng thái**: phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); giải quyết phần “Chưa sửa theo” của dòng ticket 20. (2) **Đã chốt** (người dùng, 20/12/2026): `CollectionStage` thêm `stale_installations` (số 11), số bản cài có `Status` quá 90 giây đã ra khỏi tổng của chặng Agent, có cả khi chặng là `no_data`; `GET /collection/status` trả trường này dạng chuỗi thập phân. (3) OpenAPI nháp thêm `GET /collection/status` và lược đồ `CollectionStatus`; giải quyết phần “Chưa sửa theo: OpenAPI nháp của Phase 1” của dòng ticket 16. (4) Event Search chờ tối đa 5 giây khi hai chỗ đọc số liệu đang bận, thay vì trả ngay thiếu số liệu; **đề xuất của người viết, chưa chốt** ([LLD 9.1 mục 5.2](09-01-xu-ly-su-kien.md)). (5) Console bỏ tự làm mới 30 giây của lần ghi kho cuối trên chi tiết Máy (phát hiện (b)1 của review trục Spec); **đề xuất của người viết, chưa chốt**. (6) `Check` của tuyến GET và `GetSession` lấy khoá chia sẻ (`FOR SHARE`) trên hàng phiên thay vì khoá ghi; tuyến ghi giữ khoá ghi. Phiên hết hạn được kết thúc ở giao dịch riêng, sau khi đã nhả khoá đọc, và chỉ khi hàng còn quá hạn ở giờ ghi. Nguyên nhân: ca “Ba vai trò” trượt ở `make check` lượt 1 của ticket 14 vì các GET song song của một trang xếp hàng sau khoá ghi hàng phiên; mỗi commit chờ đĩa nên khi máy nghẽn I/O, `Check` vượt hạn 5 giây của API Gateway. **Đề xuất của người viết, chưa chốt**. (7) Đóng các phần “Chưa sửa theo” mà dòng sau đã làm nhưng chưa nói rõ (review tài liệu, trục E C5). Dòng ticket 11 giải quyết phần Tình trạng thu thập của dòng ticket 09 và dòng ticket 10 đầu tiên. Phần “TLS ClickHouse (ticket 12)” của dòng ticket 09 do ticket 12 làm ở [06.4](04-luoc-do-su-kien.md) mục 1 và 4: Event Search đọc ClickHouse qua TLS bằng tài khoản riêng; tài liệu này không có dòng ticket 12 vì không đổi gì. Phần “công cụ phục hồi (ticket 13)” do ticket 13 làm ở [06.1](01-giao-tiep-agent-server.md) mục Q50; tài liệu này cũng không đổi. (8) Khôi phục chữ của dòng ticket 17 mà commit gộp ticket 18 đã sửa thẳng (trục E C3). Commit đó thêm “kể cả trường SCAN của ticket 18 sau khi gộp” vào phần Sửa theo, giải quyết phần “SCAN (ticket 18)”. Nó cũng thay phần đó bằng “trang Sự kiện của Console (ticket 10) chưa dùng danh sách loại mới”; dòng ticket 10 thứ hai giải quyết phần này theo chữ đã đổi. (9) Dòng ticket 10 thứ hai (gộp ticket 17 và 18) thiếu “Chưa sửa theo”; không có chỗ còn lệch (trục E C4). (10) Fixture giới hạn nhóm chỉ bật bằng cấu hình lab (quyết định điều phối, 20/12/2026; spec Phase 2 phần 4 b1): `Check` đọc `iam_user_group_scope` chỉ khi `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE=true`, mặc định tắt; ghi vào việc mở 10, việc mở vẫn mở. (11) Khối Protobuf “API Gateway ↔ Event Search” có chú thích cho hai RPC, các ca lỗi và từng message (trục E C7). Sửa theo: trạng thái, mục 3 (khối Protobuf, đoạn chi tiết Máy), OpenAPI nháp, mục 2.3 (khoá của `Check`), việc mở 10. Chưa sửa theo: tên trường và kiểu `status` dạng chuỗi của `CollectionStage` (việc mở 9).
 
 ## 1. Từ Web Console đến nơi kiểm quyền
 
@@ -122,7 +124,7 @@ Giao dịch `Login` khoá hàng chính sách ở chế độ đọc đồng th�
 ### 2.3. Phiên, CSRF và tải nền
 
 - Mỗi đăng nhập thành công sinh mã phiên 32 byte từ nguồn ngẫu nhiên an toàn, mã hoá base64url không padding cho cookie. PostgreSQL lưu SHA-256 của mã đó, tài khoản, thế hệ xác thực, IP, giờ tạo, hoạt động cuối và các mốc hạn. Phạm vi và vai trò lấy từ tài khoản đang có hiệu lực mỗi lần `Check`. Giao dịch đăng nhập khoá hàng tài khoản để đếm và cấp phiên. Nếu bốn đăng nhập tranh ba chỗ, chỉ ba giao dịch đủ chỗ có thể tạo phiên. Đăng xuất vô hiệu đúng phiên; buộc đăng xuất vô hiệu tất cả phiên của tài khoản.
-- `Check` lấy khoá theo thứ tự cấu hình, tài khoản, phiên. Dùng giờ server sau khi lấy khoá. So digest, IP, trạng thái, thế hệ xác thực, hai hạn, giới hạn của phiên hạn chế rồi mới tra quyền và CSRF. Tại `now >= deadline` phiên hết hạn. Ghi lần kết thúc đúng một lần bằng điều kiện chỉ chuyển hàng phiên chưa kết thúc; lượt đầu gặp hết hạn ghi audit, lượt chạy dọn phiên hết hạn dùng cùng điều kiện nếu cần ghi dù không có truy cập tiếp. Phase 1 chưa có lượt dọn chạy nền: phiên hết hạn mà không còn truy cập giữ `ended_at` rỗng, vẫn bị chặn vì mọi lần kiểm so mốc hạn, và không tính vào giới hạn phiên đồng thời (việc mở 8). Trạng thái hết hạn vẫn được thực thi nếu ghi audit gặp lỗi, với log và metric. Hạn tuyệt đối không được kéo dài do hoạt động. Đề xuất khi sửa chính sách giảm hạn, rút ngắn mốc hiện tại và kết thúc các phiên đã quá hạn trong giao dịch cấu hình; mốc tuyệt đối đã cấp không tăng và chính sách tăng hạn idle chỉ ảnh hưởng ở hoạt động hợp lệ kế tiếp. Giảm giới hạn đồng thời áp dụng cho lượt cấp kế tiếp, các phiên còn hiệu lực giữ nguyên.
+- `Check` lấy khoá theo thứ tự cấu hình, tài khoản, phiên. Dùng giờ server sau khi lấy khoá. Đề xuất của người viết, chưa chốt: tuyến GET chỉ lấy khoá chia sẻ trên hàng phiên để các GET song song của một trang không chờ nhau; tuyến ghi lấy khoá ghi. Lần kết thúc phiên hết hạn chạy ở giao dịch riêng sau khi nhả khoá đọc, chỉ chuyển hàng còn quá hạn ở giờ ghi. So digest, IP, trạng thái, thế hệ xác thực, hai hạn, giới hạn của phiên hạn chế rồi mới tra quyền và CSRF. Tại `now >= deadline` phiên hết hạn. Ghi lần kết thúc đúng một lần bằng điều kiện chỉ chuyển hàng phiên chưa kết thúc; lượt đầu gặp hết hạn ghi audit, lượt chạy dọn phiên hết hạn dùng cùng điều kiện nếu cần ghi dù không có truy cập tiếp. Phase 1 chưa có lượt dọn chạy nền: phiên hết hạn mà không còn truy cập giữ `ended_at` rỗng, vẫn bị chặn vì mọi lần kiểm so mốc hạn, và không tính vào giới hạn phiên đồng thời (việc mở 8). Trạng thái hết hạn vẫn được thực thi nếu ghi audit gặp lỗi, với log và metric. Hạn tuyệt đối không được kéo dài do hoạt động. Đề xuất khi sửa chính sách giảm hạn, rút ngắn mốc hiện tại và kết thúc các phiên đã quá hạn trong giao dịch cấu hình; mốc tuyệt đối đã cấp không tăng và chính sách tăng hạn idle chỉ ảnh hưởng ở hoạt động hợp lệ kế tiếp. Giảm giới hạn đồng thời áp dụng cho lượt cấp kế tiếp, các phiên còn hiệu lực giữ nguyên.
 - Gateway đặt `__Host-edr_session` với `Path=/; HttpOnly; Secure; SameSite=Strict`, dùng cookie host-only và `Cache-Control: no-store` cho phản hồi API. Đăng nhập trả token CSRF ngẫu nhiên độc lập, nạp trong bộ nhớ của console. Identity & Access giữ token trong hàng phiên và so token header `X-CSRF-Token` cho mọi thay đổi dùng cookie. `GET /api/v1/auth/session` lấy lại token cho phiên đầy đủ khi reload cùng origin. Phiên hạn chế nhận token lúc `Login`; reload bước đổi mật khẩu quay về đăng nhập. Không đưa token vào URL. Gateway kiểm Origin đúng địa chỉ HTTPS đã cấu hình cho đăng nhập; `Check` yêu cầu origin tương ứng và CSRF hợp lệ ở các tuyến thay đổi. API cùng origin, không cấp CORS cho website khác. [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) · [OWASP Cross-Site Request Forgery Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 - Tuyến GET luôn thụ động, kể cả lần bấm **Làm mới** có GET Máy sau đó. Lượt tải nền mỗi 30 giây khi tab hiển thị dùng cùng GET, chỉ gọi `Check` và đọc dữ liệu. Console gửi `POST /api/v1/auth/session/activity` khi có tương tác người dùng thuộc console, ví dụ bấm Làm mới, đổi bộ lọc bằng bàn phím. Không gọi từ timer, lúc đổi trạng thái hiển thị tab, lúc nạp dữ liệu, retry nền hoặc khởi động trang. Gộp lượt gửi theo nhịp giao diện mà không đặt timer gửi sau khi người dùng đã rời. Với thao tác ghi thông thường, `Check` cập nhật lần hoạt động sau khi kiểm quyền và CSRF; đăng xuất và tự đổi mật khẩu kết thúc phiên. Riêng tuyến hoạt động, `Check` chỉ xét điều kiện, `RecordActivity` kiểm lại phiên còn hiệu lực và cập nhật mốc bằng giờ server; request tới sau khi hết hạn không hồi sinh phiên. Tuyến hoạt động chứng minh một lời gọi có phiên và CSRF hợp lệ. Client nắm cả hai giá trị có thể mô phỏng lời gọi này. Hạn tuyệt đối vẫn áp dụng.
 - `401` tại tuyến cần phiên làm console bỏ dữ liệu cần phiên, xoá cookie bằng phản hồi của Gateway và dẫn về đăng nhập. `403` giữ phiên, báo thiếu quyền hoặc yêu cầu đổi mật khẩu, dọn dữ liệu của màn hình bị từ chối. `503` báo lỗi tạm thời và giữ trạng thái phiên phía trình duyệt. Khi tải nền lỗi không sửa thời điểm cập nhật thành công gần nhất. Phiên Agent giữ quyền theo hợp đồng 06.11.
@@ -165,7 +167,7 @@ API Gateway chuyển tập này trong ngữ cảnh nội bộ của đúng yêu 
 
 **Dữ liệu chung.** Mỗi phần tử `items` và phản hồi chi tiết lấy từ cùng dòng logic, có `event_id`, `agent_id`, `hostname`, `class_uid`, `status_id`, `ocsf_version`, `time`, `received_at` và `ingest_time`. Ba mốc trả theo RFC 3339 UTC đến mili giây. Tên rỗng hiển thị “Chưa biết”. Chi tiết đọc thẳng bằng ID có đủ các trường này dù chưa mở danh sách. Không suy giờ ghi kho từ JSON OCSF.
 
-Trên chi tiết Máy, `machines.read` kiểm quyền với bản cài. [06.11 mục 4](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) mô tả các trường lần thấy cuối, lần nhận sự kiện cuối và khoảng thiếu do Agent Management trả. Đọc lần ghi kho cuối còn phải giới hạn theo nhóm lúc nhận sự kiện. Lỗi kho không làm mất phần hồ sơ và quan sát phiên. Khi tab Tình trạng thu thập hiển thị, tải lại sau mỗi 30 giây, dừng khi tab bị ẩn. Không gửi `session.activity` cho lượt tải nền.
+Trên chi tiết Máy, `machines.read` kiểm quyền với bản cài. [06.11 mục 4](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) mô tả các trường lần thấy cuối, lần nhận sự kiện cuối và khoảng thiếu do Agent Management trả. Đọc lần ghi kho cuối còn phải giới hạn theo nhóm lúc nhận sự kiện. Console chỉ tải lần ghi kho cuối khi mở chi tiết và khi người dùng bấm “Làm mới”, không theo nhịp 30 giây của danh sách và chi tiết Máy, vì mỗi lần là một lượt đọc kho tính vào ngân sách truy vấn và kiểm toán đọc của Event Search; **đề xuất của người viết, chưa chốt**. Lỗi kho không làm mất phần hồ sơ và quan sát phiên. Khi tab Tình trạng thu thập hiển thị, tải lại sau mỗi 30 giây, dừng khi tab bị ẩn. Không gửi `session.activity` cho lượt tải nền.
 
 Bộ lọc triển khai gồm `agent_id`, `class_uid`, `time_basis` (`event` hoặc `received`), `from`, `to`, `limit` và `cursor`. Khoảng giờ đóng ở đầu và mở ở cuối. Cursor giữ cận mặc định của trang đầu và khoá sắp xếp giảm dần gồm giờ đã chọn, `event_id`. Mỗi trang kiểm lại phiên, nhóm và phạm vi chặn. Hạn 30 ngày hoặc 200 dòng trả 400 với mã giới hạn tương ứng. Lượt thứ ba của cùng người hay lượt thứ chín của lab một instance trả 429. Quá 30 giây trả 503 với mã `EVENT_QUERY_TIMEOUT`.
 
@@ -183,10 +185,24 @@ import "edr/internal/agentmanagement/v1/agent_administration.proto";
 
 // Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
 service EventSearchService {
+  // Tra danh sách, chi tiết theo ID hoặc lần ghi kho cuối của một bản cài
+  // (luồng đọc 9.9), sau khi áp ảnh chụp phạm vi chặn và ghi kiểm toán.
+  // Trả dữ liệu chỉ sau khi bằng chứng kiểm toán đã commit. Lỗi:
+  // PERMISSION_DENIED khi vai trò không được tra hoặc actor thiếu phạm vi;
+  // INVALID_ARGUMENT khi bộ lọc, khoảng giờ hay cursor sai;
+  // RESOURCE_EXHAUSTED khi người dùng đã có hai lượt hoặc lab đã có tám lượt;
+  // UNAVAILABLE khi ảnh chụp chặn không đủ (complete=false, khoảng hỏng),
+  // kho không đọc được hoặc không ghi được kiểm toán; DEADLINE_EXCEEDED
+  // sau 30 giây; NOT_FOUND khi ID thiếu, bị chặn, hết hạn hay ngoài nhóm.
   rpc ReadEvents(ReadEventsRequest) returns (ReadEventsResponse);
+  // Đọc Tình trạng thu thập (LLD 9.1 mục 5.2) từ Prometheus. Thiếu số liệu
+  // thì trả chặng no_data thay vì lỗi, để đường đọc sự kiện vẫn độc lập.
+  // Lỗi PERMISSION_DENIED khi vai trò không được xem hoặc actor vừa có toàn
+  // bộ nhóm vừa liệt kê nhóm.
   rpc ReadCollection(ReadCollectionRequest) returns (ReadCollectionResponse);
 }
 
+// Một lượt đọc: danh tính đã kiểm, ảnh chụp chặn và đúng một loại truy vấn.
 message ReadEventsRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi do IAM xác nhận.
   edr.internal.agentmanagement.v1.GetUplinkHoldsResponse holds = 2; // Ảnh chụp riêng cho lượt đọc này.
@@ -197,6 +213,7 @@ message ReadEventsRequest {
   }
 }
 
+// Bộ lọc của danh sách sự kiện.
 message EventFilters {
   string agent_id = 1; // Bỏ trống để tra mọi bản cài trong phạm vi.
   uint32 class_uid = 2; // 0 nghĩa là mọi loại.
@@ -207,12 +224,14 @@ message EventFilters {
   string cursor = 7; // Mốc phân trang mờ, không cấp phạm vi nhóm.
 }
 
+// Kết quả đã loại trùng theo ID và đã bỏ sự kiện hết hạn.
 message ReadEventsResponse {
   repeated EventItem items = 1; // Tối đa một dòng cho chi tiết; rỗng cho lần ghi kho cuối.
   string next_cursor = 2; // Trống khi hết trang.
   google.protobuf.Timestamp last_ingest_at = 3; // Vắng mặt khi bản cài không có sự kiện đọc được.
 }
 
+// Một sự kiện logic, lấy bản ghi kho sớm nhất của ID đó.
 message EventItem {
   string event_id = 1; // Định danh logic từ kho.
   string agent_id = 2; // Bản cài đã gửi sự kiện.
@@ -231,6 +250,7 @@ message ReadCollectionRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi giới hạn nhóm chỉ nhận chặng Agent của nhóm mình.
 }
 
+// Bốn chặng của Tình trạng thu thập; chặng ngoài phạm vi thì vắng.
 message ReadCollectionResponse {
   CollectionStage normalize = 1; // Đơn vị tồn đọng là lô trên bus.
   CollectionStage storage = 2; // Đơn vị tồn đọng là sự kiện chuẩn hoá trên bus.
@@ -238,6 +258,7 @@ message ReadCollectionResponse {
   CollectionStage agent = 4; // Bản ghi chờ gửi tại Agent theo Status, trong phạm vi nhóm của actor.
 }
 
+// Trạng thái và số đo của một chặng.
 message CollectionStage {
   string status = 1; // no_data, degraded, slow hoặc normal theo thứ tự 9.1 mục 5.2.
   optional uint64 pending = 2; // Vắng khi thiếu số đo, 0 khi hàng đo được đang trống.
@@ -249,14 +270,15 @@ message CollectionStage {
   repeated CollectionError errors = 8; // Số đếm theo mã, chỉ chặng DLQ.
   repeated CollectionDeliveryFailure delivery_failures = 9; // Vắng nếu bản Vector chưa xuất bộ đếm ticket 21.
   optional uint64 pending_payload_bytes = 10; // Byte payload chờ gửi, chỉ chặng Agent.
+  optional uint64 stale_installations = 11; // Bản cài có Status quá 90 giây, ra khỏi tổng; chỉ chặng Agent.
 }
 
+// Số bản ghi DLQ theo topic nguồn và mã lỗi.
 message CollectionError {
   string source_topic = 1; // Topic nguồn trong danh sách đã biết.
   string error_code = 2; // Mã đã giới hạn trong hợp đồng chuẩn hoá/ghi kho.
   uint64 count = 3; // Bộ đếm do Vector xuất, có thể đặt lại khi tiến trình khởi động.
 }
-
 
 // Chỉ có mã lỗi hữu hạn của patch Vector; toạ độ phục hồi giữ ở log vận hành.
 message CollectionDeliveryFailure {
@@ -552,7 +574,7 @@ Bảng trên là ca nghiệm thu cần hiện thực ở các ticket phụ thu�
 | 7 | **Đã đưa vào bản nháp, chưa chốt** Giới hạn trên của cấu hình bảo mật do người viết đề xuất để chặn giá trị vô nghĩa: tuổi mật khẩu 3650 ngày, lịch sử 24, ngưỡng sai 100, khoá tạm 86400 giây, 100 phiên đồng thời, hạn phiên 604800 giây, 64 dải CIDR. Cần đối chiếu doc 03 rồi ghi vào OpenAPI. |
 | 8 | Lượt dọn phiên hết hạn chạy nền để ghi `session.expire` cho phiên không còn truy cập. Phase 1 chưa làm; cần quyết định trước khi có báo cáo phiên hoặc xuất kiểm toán (việc 3.5). |
 | 9 | **Đã chốt** quyền và thứ tự ghi kiểm toán Phase 2 (người dùng, 19/12/2026, Q8, Q17, Q28 của kế hoạch Phase 2). **Đã đưa vào bản nháp, chưa chốt** tên tuyến, mã hành động, hợp đồng RPC (gồm `GetUplinkHolds`) và cách lưu bộ lọc cùng số dòng ở Event Search. Ticket 09 đã triển khai OpenAPI, migration và kiểm thử lỗi ghi ở đường đọc sự kiện. Các tên hợp đồng vẫn theo bản nháp. `GetUplinkHolds` theo dõi chung với khôi phục ở [06.1 việc mở 15](01-giao-tiep-agent-server.md). **Cuối Phase 2 (ticket 20, 20/12/2026):** Tuyến, mã hành động và RPC chạy qua `make lab-events` và `make lab-console` (ticket 14, 20); tên vẫn theo bản nháp, chưa chốt. |
-| 10 | **Đã đưa vào bản nháp, chưa chốt** Nguồn phạm vi nhóm cho fixture nghiệm thu Phase 2 (ticket 14): bảng `iam_user_group_scope` chỉ đọc với runtime, chỉ lab ghi. Cần quyết định trước khi có quản lý phạm vi thật: tuyến và quyền gán nhóm, kiểm toán thay đổi phạm vi, cách thu hồi phiên đang mở khi phạm vi hẹp lại (hiện `Check` đọc lại ở mỗi yêu cầu nên phạm vi mới có hiệu lực ngay). **Cuối Phase 2 (ticket 20, 20/12/2026):** Fixture dùng trong `make lab-events` và `make lab-console`. Quản lý phạm vi nhóm thật chưa gắn phase. |
+| 10 | **Đã đưa vào bản nháp, chưa chốt** Nguồn phạm vi nhóm cho fixture nghiệm thu Phase 2 (ticket 14): bảng `iam_user_group_scope` chỉ đọc với runtime, chỉ lab ghi. Cần quyết định trước khi có quản lý phạm vi thật: tuyến và quyền gán nhóm, kiểm toán thay đổi phạm vi, cách thu hồi phiên đang mở khi phạm vi hẹp lại (hiện `Check` đọc lại ở mỗi yêu cầu nên phạm vi mới có hiệu lực ngay). **Cuối Phase 2 (ticket 20, 20/12/2026):** Fixture dùng trong `make lab-events` và `make lab-console`. Quản lý phạm vi nhóm thật chưa gắn phase. **Lượt sửa cuối (quyết định điều phối, 20/12/2026):** `Check` chỉ đọc bảng khi cấu hình `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE=true`; mặc định tắt trong sản phẩm, chỉ override của `lab-events` và `lab-console` bật, tiến trình ghi cảnh báo khi bật. Việc mở này vẫn mở. |
 
 ## 7. Kiểm tra bản nháp 19/12/2026
 

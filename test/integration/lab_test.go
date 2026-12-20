@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -94,6 +95,8 @@ func TestMain(m *testing.M) {
 	if os.Getenv(agentSimLoopEnv) != "" {
 		os.Exit(runAgentSimLoop())
 	}
+	// Trước mọi goroutine của test: các test DNS đổi resolver của tiến trình.
+	installTestDNS()
 	os.Exit(runWithPostgres(m))
 }
 
@@ -574,7 +577,7 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 	if len(opts.rawBrokers) != 0 {
 		rawBrokers = opts.rawBrokers
 	}
-	kafkaWriter, err := agentgateway.NewKafkaRawWriter(rawBrokers)
+	kafkaWriter, err := agentgateway.NewKafkaBusWriter(rawBrokers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +592,7 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 	// nhắm luồng sự kiện.
 	statusWriter := kafkaWriter
 	if len(opts.statusBrokers) != 0 {
-		statusWriter, err = agentgateway.NewKafkaRawWriter(opts.statusBrokers)
+		statusWriter, err = agentgateway.NewKafkaBusWriter(opts.statusBrokers)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -602,8 +605,8 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		EnrollTimeout:     5 * time.Second,
 		// HeartbeatInterval: 60 giây như mặc định, hoặc ngắn cho test heartbeat.
 		HeartbeatInterval: opts.heartbeat,
-		// OpenSessionTimeout: như mặc định của cấu hình.
-		OpenSessionTimeout: 5 * time.Second,
+		// AgentManagementTimeout: như mặc định của cấu hình.
+		AgentManagementTimeout: 5 * time.Second,
 		// InstanceID: tên test, để log phân biệt các lab chạy song song.
 		InstanceID:      instanceID,
 		StatusPublisher: publisher, // Chỉ các ca dùng broker mới phát tin trạng thái.
@@ -617,8 +620,8 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		StatusWriter: statusWriter,
 		// BusWriteTimeout: như mặc định của cấu hình.
 		BusWriteTimeout: 5 * time.Second,
-		// MaxConcurrentBatches: 0 lấy mặc định 64; test quá tải đặt nhỏ.
-		MaxConcurrentBatches: opts.maxConcurrentBatches,
+		// MaxConcurrentBatches: 64 như mặc định của cấu hình; test quá tải đặt nhỏ.
+		MaxConcurrentBatches: cmp.Or(opts.maxConcurrentBatches, 64),
 		Log:                  log,
 	}
 	gatewayAddr, stopGateway, closeGateway := serveLabGatewayWithCrash(t, gatewayOptions)

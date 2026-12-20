@@ -3,6 +3,7 @@ package apigateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -194,17 +195,23 @@ func eventFilters(raw string) (*es.EventFilters, error) {
 
 // eventJSON là các trường công khai chọn từ cùng một dòng logic.
 type eventJSON struct {
-	EventID     string          `json:"event_id"`
-	AgentID     string          `json:"agent_id"`
-	Hostname    string          `json:"hostname"`
-	ClassUID    uint32          `json:"class_uid"`
-	StatusID    uint32          `json:"status_id"`
-	OCSFVersion string          `json:"ocsf_version"`
-	Time        string          `json:"time"`
-	ReceivedAt  string          `json:"received_at"`
-	IngestTime  string          `json:"ingest_time"`
-	OCSF        json.RawMessage `json:"ocsf,omitempty"`
+	EventID     string          `json:"event_id"`       // ID logic của sự kiện (06.4 mục 2), dùng cho tuyến chi tiết.
+	AgentID     string          `json:"agent_id"`       // UUID bản cài gửi sự kiện.
+	Hostname    string          `json:"hostname"`       // Tên máy lúc sự kiện phát sinh, do Agent ghi.
+	ClassUID    uint32          `json:"class_uid"`      // Loại OCSF; Console đổi sang nhãn tiếng Việt.
+	StatusID    uint32          `json:"status_id"`      // Kết quả OCSF.
+	OCSFVersion string          `json:"ocsf_version"`   // Phiên bản OCSF của bản ghi.
+	Time        string          `json:"time"`           // Giờ phát sinh (đồng hồ máy cài Agent), UTC ba chữ số mili giây.
+	ReceivedAt  string          `json:"received_at"`    // Giờ Agent Gateway nhận lô, cùng định dạng.
+	IngestTime  string          `json:"ingest_time"`    // Giờ Event sink ghi kho lần đầu, cùng định dạng.
+	OCSF        json.RawMessage `json:"ocsf,omitempty"` // OCSF đã chiếu theo danh sách trường; chỉ tuyến chi tiết có, danh sách bỏ trường này.
 }
+
+// eventSearchRPCTimeout là hạn của mỗi RPC tới Event Search: ngân sách truy
+// vấn QueryTimeout của Event Search cộng một giây cho truyền lỗi và phản
+// hồi RPC, để Gateway nhận lỗi quá hạn có lý do của Event Search thay vì tự
+// huỷ trước.
+const eventSearchRPCTimeout = events.QueryTimeout + time.Second
 
 // publicEvent chuyển các cột đã chiếu từ RPC thành JSON, dùng cùng khuôn cho hai tuyến.
 func publicEvent(item *es.EventItem) eventJSON {
@@ -224,20 +231,22 @@ func eventTime(ts *timestamppb.Timestamp) string {
 func writeEventError(w http.ResponseWriter, id string, err error) {
 	code, reason := status.Code(err), rpcerr.Reason(err)
 	switch {
-	case code == codes.InvalidArgument && reason == events.PageLimit:
-		writeError(w, id, http.StatusBadRequest, reason, "Mỗi trang tối đa 200 sự kiện.")
-	case code == codes.InvalidArgument && reason == events.RangeLimit:
-		writeError(w, id, http.StatusBadRequest, reason, "Khoảng tra cứu tối đa 30 ngày.")
+	// Thông báo dựng từ hằng của eventsearchcontract, để đổi một giới hạn chỉ
+	// sửa một chỗ phía backend.
+	case code == codes.InvalidArgument && reason == events.PageLimitReason:
+		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Mỗi trang tối đa %d sự kiện.", events.MaxPage))
+	case code == codes.InvalidArgument && reason == events.RangeLimitReason:
+		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Khoảng tra cứu tối đa %d ngày.", int(events.MaxRange.Hours()/24)))
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
 	case code == codes.NotFound:
 		writeError(w, id, http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đối tượng.")
-	case code == codes.ResourceExhausted && reason == events.UserLimit:
-		writeError(w, id, http.StatusTooManyRequests, reason, "Mỗi tài khoản được chạy tối đa hai lượt tra cứu đồng thời.")
-	case code == codes.ResourceExhausted && reason == events.GlobalLimit:
-		writeError(w, id, http.StatusTooManyRequests, reason, "Hệ thống đã có tám lượt tra cứu đồng thời.")
+	case code == codes.ResourceExhausted && reason == events.UserLimitReason:
+		writeError(w, id, http.StatusTooManyRequests, reason, fmt.Sprintf("Mỗi tài khoản được chạy tối đa %d lượt tra cứu đồng thời.", events.MaxUserQueries))
+	case code == codes.ResourceExhausted && reason == events.GlobalLimitReason:
+		writeError(w, id, http.StatusTooManyRequests, reason, fmt.Sprintf("Hệ thống đã có %d lượt tra cứu đồng thời.", events.MaxGlobalQueries))
 	case code == codes.DeadlineExceeded:
-		writeError(w, id, http.StatusServiceUnavailable, events.Timeout, "Lượt tra cứu vượt quá 30 giây.")
+		writeError(w, id, http.StatusServiceUnavailable, events.TimeoutReason, fmt.Sprintf("Lượt tra cứu vượt quá %d giây.", int(events.QueryTimeout.Seconds())))
 	default:
 		writeAuthError(w, id, auth.Unavailable)
 	}

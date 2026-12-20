@@ -10,9 +10,13 @@
 
 **Thay đổi 19/12/2026** Theo review lần 2 và lần 3 bộ LLD Phase 2 (người dùng, 19/12/2026: từ chối hàng đợi đã nghỉ; khôi phục PostgreSQL trong lab là bảo trì có kế hoạch; Event sink giữ thử lại không giới hạn), 04.3 v0.11. Sửa theo: 06.1, 06.4, 06.23, LLD 9.1, ADR 0010–0011, phạm vi duyệt, kiểm tra bản nháp và kết quả kiểm mẫu. Chưa sửa theo: proto trong repo, mã triển khai và hợp đồng với EDR Agent về hàng đợi đã nghỉ.
 
+**Thay đổi 20/12/2026** Techlead đã duyệt bộ LLD Phase 2 (Techlead, theo người dùng, 20/12/2026; spec Phase 2, Further Notes). Sửa theo: phạm vi duyệt Phase 2; dòng trạng thái của 06.1, 06.4, 06.23 (phần Phase 2) và LLD 9.1. Chưa sửa theo: các đề xuất còn ghi “chưa chốt” trong từng LLD, chờ quyết định riêng.
+
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo review tài liệu (trục E C8). Mục “Kiểm tra bản nháp” liệt kê đủ mười khối Protobuf mà `make proto-sync` đối chiếu, gồm khối SCAN của 06.4 và khối Event Search của 06.23; mục “Phạm vi duyệt Phase 2” ghi phiên bản 04.3 mà từng LLD ghim sau lần duyệt. Sửa theo: kiểm tra bản nháp, phạm vi duyệt Phase 2. Chưa sửa theo: không có.
+
 ## Phạm vi duyệt Phase 2
 
-Bộ LLD dùng [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
+Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
 
 | Đọc theo thứ tự | Phần cần duyệt |
 | --- | --- |
@@ -42,11 +46,11 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 
 ## Kiểm tra bản nháp
 
-- Biên dịch hai mẫu Protobuf thành descriptor. Đặt khối Protobuf đầu tiên của 06.1 ở `edr/lab/uplink/v1/uplink.proto` và của 06.4 ở `edr/lab/raw/v1/raw.proto` dưới cùng một thư mục gốc, như trong `proto/` của repo, giữ imports khi sinh descriptor. `make proto-sync` so hai khối này với `proto/`. Thử DDL PostgreSQL 16 với cập nhật mốc, ba loại khoảng và dữ liệu giữ chỗ thiếu fingerprint. Kiểm tên rỗng sau chuẩn hoá, tên có tab hoặc NBSP ở hai đầu, mốc 43 còn hàng 44, rollback khi mở chặn 44 và hai mốc sát giới hạn Int64. Kiểm mỗi Agent chỉ có một epoch hiện hành, khoảng nào cũng có phiên, chỗ giữ chỉ gắn với epoch đang nằm trong mốc và khoảng chặn dùng được cho một epoch hoặc mọi epoch.
+- Biên dịch hai mẫu Protobuf thành descriptor. Đặt khối Protobuf đầu tiên của 06.1 ở `edr/lab/uplink/v1/uplink.proto` và của 06.4 ở `edr/lab/raw/v1/raw.proto` dưới cùng một thư mục gốc, như trong `proto/` của repo, giữ imports khi sinh descriptor. `make proto-sync` (`scripts/proto-sync.sh`) so mười khối Protobuf với `proto/`: ba khối của 06.1 (Protobuf tối thiểu cho lab, trạng thái kết nối Agent, thông báo thay đổi và đối chiếu phiên), hai khối của 06.4 (envelope ở mục 2, lịch sử bảo vệ SCAN), ba khối của 06.11 và hai khối của 06.23. Thử DDL PostgreSQL 16 với cập nhật mốc, ba loại khoảng và dữ liệu giữ chỗ thiếu fingerprint. Kiểm tên rỗng sau chuẩn hoá, tên có tab hoặc NBSP ở hai đầu, mốc 43 còn hàng 44, rollback khi mở chặn 44 và hai mốc sát giới hạn Int64. Kiểm mỗi Agent chỉ có một epoch hiện hành, khoảng nào cũng có phiên, chỗ giữ chỉ gắn với epoch đang nằm trong mốc và khoảng chặn dùng được cho một epoch hoặc mọi epoch.
 - Chạy DDL và materialized view trên ClickHouse 26.3 với hai dòng vật lý có cùng ID, class 201004 và cả ba loại SCAN. Kiểm hạn 7 và 90 ngày từ `received_at`. Phát lại telemetry nhận 8 ngày trước rồi đếm với điều kiện ở 06.4 mục 5, truyền `{now}` làm tham số và thử hạn đúng bằng `now + maxClockSkew`. Chặn 44 có hai bản sao khác nhóm, kiểm 45 còn đọc được. Bỏ chặn, kiểm hai bản sao 44 khác nhóm chỉ hiện ở nhóm có `received_at` sớm hơn, kể cả khi hai bản sao cùng một khối INSERT. Kiểm mặc định thử lại của sink ClickHouse bằng `vector generate` và cú pháp mảnh YAML ở LLD 9.1 mục 3.2. Thử mẫu giải mã VRL trên Vector 0.54.0 với envelope hợp lệ và byte protobuf lỗi.
 - Kiểm tra pipeline từ simulator qua Redpanda, Vector và ClickHouse, gồm ca offset bị nhảy khi sink từ chối bản ghi, thuộc bước hiện thực và kiểm thử luồng 9.1.
-- 06.11: `make proto-sync` so hai khối Protobuf với `proto/` của repo; DDL chạy qua migration của Agent Management trong test integration (`make test`).
-- 06.23: kiểm OpenAPI 3.1, DDL và cấp quyền PostgreSQL 16 theo [mục 7](23-danh-tinh-va-quan-tri.md#7-kiểm-tra-bản-nháp-19122026).
+- 06.11: `make proto-sync` so ba khối Protobuf (agent ↔ Agent Gateway, Agent Gateway ↔ Agent Management, quản trị Agent) với `proto/` của repo; DDL chạy qua migration của Agent Management trong test integration (`make test`).
+- 06.23: `make proto-sync` so hai khối Protobuf (API Gateway ↔ Identity & Access, API Gateway ↔ Event Search) với `proto/`; kiểm OpenAPI 3.1, DDL và cấp quyền PostgreSQL 16 theo [mục 7](23-danh-tinh-va-quan-tri.md#7-kiểm-tra-bản-nháp-19122026).
 
 **Kết quả kiểm mẫu Phase 2 sau review (19/12/2026).** `make proto-sync` khớp hợp đồng hiện hành. Hai mẫu uplink và envelope biên dịch được, ba ID KT-05 khớp. Vector 0.54.0 giải mã được envelope KT-05 và báo `INVALID_RAW_ENVELOPE` cho byte lỗi.
 

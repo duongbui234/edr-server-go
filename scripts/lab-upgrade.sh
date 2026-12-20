@@ -153,7 +153,8 @@ export UPGRADE_PHASE=phase1
 assert_equal 'Mốc Phase 0 đã chép sang Agent Management' \
   "$(psql_admin edr_agent_management "SELECT acked_seq FROM agent_receive_cursor WHERE agent_id = '$agent_id' AND stream = 1")" 3
 for pass in 1 2; do
-  "${new[@]}" up -d --build --wait --wait-timeout 120 agent-gateway identity-access
+  # --remove-orphans: gỡ container của service mã cũ có mà mã mới không còn.
+  "${new[@]}" up -d --build --wait --wait-timeout 120 --remove-orphans agent-gateway identity-access
   assert_equal "Lượt $pass giữ nguyên dữ liệu PostgreSQL Phase 0" "$(snapshot)" "$before"
   for db in agent_management agent_gateway identity_access; do
     assert_equal "Lượt $pass có database edr_$db do role migration sở hữu" \

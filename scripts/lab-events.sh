@@ -30,6 +30,13 @@
 # tạo được: mất phản hồi commit, Gateway dừng sau khi broker xác nhận, DLQ,
 # Q15 cả hai nhánh, TTL lịch sử bảo vệ. EDR_LAB_EVENTS_GO_TESTS=0 bỏ phần này.
 #
+# Biến môi trường:
+#   EDR_EVENTS_LAB_PROJECT  tên project Compose tạm (edr-events-<pid>). Project
+#                           này bị xoá cả volume khi script kết thúc, nên tên
+#                           trùng lab làm việc (COMPOSE_PROJECT_NAME, mặc định
+#                           edr-lab) bị từ chối.
+#   EDR_EVENTS_LAB_PORT     cổng HTTPS của API Gateway trên 127.0.0.1 (16443).
+#
 # Mỗi kiểm tra in ✔ hoặc ✘; có ✘ thì thoát mã 1 và in log của project.
 set -euo pipefail
 
@@ -41,6 +48,13 @@ tmp="$(mktemp -d)"
 # vẫn phải dừng lab đang chạy trước (make check dừng bằng lab-down).
 # Đổi EDR_EVENTS_LAB_PORT khi cổng mặc định đã có tiến trình khác giữ.
 project="${EDR_EVENTS_LAB_PROJECT:-edr-events-$$}"
+# cleanup xoá cả volume của project: tên trùng lab làm việc sẽ xoá dữ liệu
+# của nó, nên dừng trước khi đụng Docker (review trục D, P1).
+if [[ "$project" == "${COMPOSE_PROJECT_NAME:-edr-lab}" || "$project" == edr-lab ]]; then
+  echo "EDR_EVENTS_LAB_PROJECT=$project trùng lab làm việc; chọn tên project khác" >&2
+  rmdir "$tmp"
+  exit 2
+fi
 port="${EDR_EVENTS_LAB_PORT:-16443}"
 base="https://127.0.0.1:$port"
 env_file="$tmp/deploy/compose/.env"
@@ -314,6 +328,25 @@ detail_code() { console_curl -b "$1" -o /dev/null -w '%{http_code}' "$base/api/v
 # lại mỗi lần để dùng được trong eventually.
 detail_is() { same "$(detail_code "$1" "$2")" "$3"; }
 
+# search_ready đạt khi API Gateway trả 200 cho một lượt tra cứu của
+# Administrator trên sự kiện của Agent $1: lượt này cần cả ảnh chụp khoảng
+# chặn của Agent Management lẫn Event Search. Dùng sau khi các service đó khởi
+# động lại mà API Gateway thì không, với hạn search_recovery. DNS nhúng của
+# Docker xoá tên container đang dừng; trước khi client nội bộ dùng target
+# passthrough (mtls.Identity.Dial), resolver DNS của gRPC trong API Gateway
+# nhận 0 địa chỉ và chỉ tra lại theo backoff mũ, nên API Gateway trả 503 thêm
+# 10–25 giây sau khi mọi service báo sẵn sàng (đo ngày 20/12/2026).
+search_ready() {
+  same "$(console_curl -b "$admin_jar" -o /dev/null -w '%{http_code}' \
+    "$base/api/v1/events?agent_id=$1&time_basis=event&$window_all&limit=1")" 200
+}
+
+# search_recovery: số giây tối đa từ lúc mọi service báo sẵn sàng tới khi
+# API Gateway tra cứu lại được. Client nội bộ nối lại sau tối đa khoảng 2,4 s
+# (backoff 2 s cộng jitter), cộng bắt tay TLS và một lượt tra cứu. Hồi quy về
+# backoff của resolver DNS gRPC (10–25 giây) vượt hạn này.
+search_recovery=6
+
 # machine_of in Machine ID của Agent $1 (đọc Agent Management bằng superuser).
 machine_of() { psql_super edr_agent_management "SELECT machine_id FROM agent WHERE agent_id = '$1'"; }
 
@@ -351,6 +384,9 @@ services:
   identity-access:
     environment:
       EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN: '$base'
+      # Ca phạm vi nhóm của bài ghi iam_user_group_scope; sản phẩm để tắt
+      # (06.23 việc mở 10).
+      EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE: 'true'
 YAML
 
 set -a
@@ -423,6 +459,8 @@ rewound="$(rewind edr-event-normalize "agent.events.raw:0:${first_offset:-0}" ||
 "${compose[@]}" start event-normalize >/dev/null 2>&1
 check "lùi group edr-event-normalize về envelope đầu của KT-05 (offset ${first_offset:-?})" \
   grep -q '^rewound .* group=edr-event-normalize ' <<<"$rewound"
+# store_doubled đúng khi kho có thêm ít nhất 50 dòng vật lý của KT-05 so với
+# trước lần lùi offset: Event sink đã ghi lại bản sao của 1–50.
 store_doubled() { (( $(store_rows "$kt05") >= rows_before + 50 )); }
 check "Event sink ghi bản sao vật lý của 1–50 sau khi phát lại" eventually 120 store_doubled
 after="$(list_items "$admin_jar" "agent_id=$kt05&time_basis=event&$window_nine&limit=200" | jq -r '"\(.event_id) \(.received_at)"' | sort || true)"
@@ -458,6 +496,7 @@ rejection() {
     grep -F 'EDR Kafka source record was not delivered' |
     jq -r 'select(.error_code == "DELIVERY_REJECTED") | "\(.topic):\(.partition):\(.offset)"' 2>/dev/null | tail -1
 }
+# has_rejection đúng khi log Event sink đã có cảnh báo DELIVERY_REJECTED.
 has_rejection() { [[ -n "$(rejection)" ]]; }
 check "Event sink cảnh báo bản ghi 2 bị từ chối kèm topic, partition, offset" eventually 90 has_rejection
 coordinate="$(rejection)"
@@ -537,10 +576,12 @@ out="$(plan q49 500 || true)"
 q49_b="$(field queue_epoch "$out")"
 check "KT-Q49 nhận Ack 500 trên B" grep -q 'acked_seq=500 ' <<<"$out"
 sim q49zero new-queue >/dev/null
+# q49_in_store đúng khi số lớn nhất của KT-Q49 trong kho là 500.
 q49_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q49'")" 500; }
 check "kho có 500 của KT-Q49 trước khi khôi phục" eventually 120 q49_in_store
 # KT-MISS: 44 lên bus rồi bị cắt khỏi topic nguồn, chỉ còn bản trong kho (thiếu byte gốc).
 check "KT-MISS: 44 lên bus, Agent mất Ack" grep -q 'ack_dropped=44$' <<<"$(plan q50miss 44 drop || true)"
+# miss_in_store đúng khi số lớn nhất của KT-MISS trong kho là 44.
 miss_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q50miss'")" 44; }
 check "kho có 44 của KT-MISS" eventually 90 miss_in_store
 miss_offset="$(raw_offsets "$q50miss" | tail -1)"
@@ -548,6 +589,7 @@ check "cắt agent.events.raw tới sau envelope 44 của KT-MISS (offset ${miss
   redpanda_rpk topic trim-prefix agent.events.raw -p 0 -o "$((miss_offset + 1))" --no-confirm
 # KT-05 (Q50): 44 lên bus cho Kế toán sau lần cắt, còn đủ bằng chứng.
 check "KT-05 (Q50): 44 lên bus cho Kế toán, Agent mất Ack" grep -q 'ack_dropped=44$' <<<"$(plan q50 44 drop || true)"
+# q50_in_store đúng khi số lớn nhất của KT-05 (Q50) trong kho là 44.
 q50_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q50'")" 44; }
 check "kho có 44 của KT-05 (Q50)" eventually 90 q50_in_store
 restore_started="$(date -u +%s)"
@@ -555,6 +597,7 @@ restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&
 require "khôi phục: dừng ba dịch vụ, lập phạm vi chặn rồi mới mở lại" \
   grep -q '✔ đã khởi động lại agent-gateway agent-management event-search' <<<"$restored"
 require "mọi service sẵn sàng sau khi khôi phục" wait_ready
+require "API Gateway tra cứu lại được trong ${search_recovery} giây sau khi khôi phục" eventually "$search_recovery" search_ready "$q50"
 check "phạm vi chặn KT-05 (Q50) là TELEMETRY 44–44" same "$(holds_of "$q50")" "1:44-44"
 check "phạm vi chặn KT-MISS là TELEMETRY 44–44" same "$(holds_of "$q50miss")" "1:44-44"
 check "phạm vi chặn KT-Q49 là epoch B 1–500 (chưa xác định)" same "$(holds_of "$q49")" "1:1-500"
@@ -606,6 +649,7 @@ check "đối soát giữ 44 của KT-MISS vì thiếu byte gốc ($(grep -o 're
 check "gửi lại 44 vẫn nhận RETRY_LATER" grep -q 'RETRY_LATER' <<<"$(plan_err q50miss 44)"
 "${compose[@]}" restart agent-management >/dev/null 2>&1
 require "Agent Management sẵn sàng sau khởi động lại" wait_ready
+require "API Gateway tra cứu lại được trong ${search_recovery} giây sau khi Agent Management khởi động lại" eventually "$search_recovery" search_ready "$q50miss"
 check "phạm vi chặn còn sau khởi động lại" same "$(holds_of "$q50miss")" "1:44-44"
 check "Prometheus thấy đúng một khoảng đang chặn" eventually 90 prom_has 'edr_agent_management_receive_holds==1'
 check "44 của KT-MISS không hiện ở danh sách và chi tiết" \
@@ -664,6 +708,8 @@ rewound="$(rewind edr-event-normalize-scan "agent.scan:0:${scan_offset:-0}" || t
 "${compose[@]}" start event-normalize >/dev/null 2>&1
 check "lùi group edr-event-normalize-scan về envelope SCAN của KT-PROT (offset ${scan_offset:-?})" \
   grep -q '^rewound .* group=edr-event-normalize-scan ' <<<"$rewound"
+# scan_doubled đúng khi kho có thêm ít nhất ba dòng vật lý của KT-PROT sau
+# lần lùi offset SCAN: Event sink đã ghi lại bản sao của ba bản ghi lịch sử.
 scan_doubled() { (( $(store_rows "$prot") >= rows_before + 3 )); }
 check "Event sink ghi bản sao vật lý của ba bản ghi lịch sử sau khi phát lại" eventually 120 scan_doubled
 after="$(list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&limit=200" | jq -r '"\(.event_id) \(.received_at)"' | sort || true)"

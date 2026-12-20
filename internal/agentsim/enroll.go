@@ -112,6 +112,13 @@ type AckObservation struct {
 	// Config.Clock. Với đồng hồ thật, time.Time mang số đọc đơn điệu nên
 	// chỉnh giờ hệ thống giữa chừng không làm sai phép đo.
 	Elapsed time.Duration
+	// FirstElapsed: thời gian từ lần gửi đầu của lô bắt đầu ở FirstSeq tới
+	// lúc nhận Ack, gồm cả các lần gửi trước bị RETRY_LATER hay hết hạn chờ
+	// và thời gian chờ theo lịch Q34, kể cả khi lần gửi đầu ở phiên đã đóng
+	// (khi gửi qua Deliver hay chế độ tải). Đây là số đo của ngưỡng Ack kế
+	// hoạch Q33; Elapsed chỉ là lần gửi cuối. Bằng Elapsed khi lô được Ack
+	// ngay lần đầu.
+	FirstElapsed time.Duration
 	// At: giờ nhận Ack theo Config.Clock, để tính khoảng cách giữa hai Ack
 	// liên tiếp của một Máy.
 	At time.Time

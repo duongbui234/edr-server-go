@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -33,7 +34,7 @@ type Server struct {
 	password   string            // Mật khẩu của tài khoản chỉ đọc, không vào URL hoặc lỗi.
 	http       *http.Client      // Dùng chung kết nối kho, không theo chuyển hướng.
 	now        func() time.Time  // Đồng hồ chụp một lần ở đầu lượt đọc.
-	skew       time.Duration     // Dung sai giữa Event Search và Agent Management.
+	skew       time.Duration     // Dung sai lệch đồng hồ (MaxClockSkew): hạn lưu trong kho, Prometheus và Status của Agent Management.
 	db         *sql.DB           // PostgreSQL runtime khi bật audit.
 	audit      *audit.Recorder   // Vắng mặt khi lab tắt audit.
 	mu         sync.Mutex        // Khoá cùng lúc hai ngân sách truy vấn.
@@ -45,16 +46,15 @@ type Server struct {
 // chỉ đọc, now/skew cho hạn lưu và db/recorder của kiểm toán (cùng nil để
 // tắt). Trả lỗi cấu hình trước khi mở RPC.
 func NewServer(endpoint, password string, now func() time.Time, skew time.Duration, db *sql.DB, recorder *audit.Recorder) (*Server, error) {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" ||
-		u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" || password == "" {
+	u, err := parseEndpoint(endpoint)
+	if err != nil || password == "" {
 		return nil, status.Error(codes.InvalidArgument, "endpoint hoặc mật khẩu ClickHouse của Event Search không hợp lệ")
 	}
 	if now == nil || skew < 0 || skew%time.Millisecond != 0 || (db == nil) != (recorder == nil) {
 		return nil, status.Error(codes.InvalidArgument, "đồng hồ, dung sai hoặc cấu hình kiểm toán Event Search không hợp lệ")
 	}
 	return &Server{
-		store: *u, password: password,
+		store: u, password: password,
 		http: &http.Client{
 			// Không chuyển tiếp truy vấn và thông tin đăng nhập sang endpoint khác.
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
@@ -62,6 +62,22 @@ func NewServer(endpoint, password string, now func() time.Time, skew time.Durati
 		now: now, skew: skew, db: db, audit: recorder,
 		byUser: make(map[uuid.UUID]int), // Giới hạn theo User ID đã được IAM kiểm.
 	}, nil
+}
+
+// parseEndpoint kiểm một endpoint HTTP nội bộ lấy từ cấu hình khởi động:
+// ClickHouse của NewServer và Prometheus của newCollectionReader. raw là
+// chuỗi URL trong biến môi trường. Chỉ nhận http hoặc https có host, không
+// có thông tin đăng nhập, query, fragment hay đường dẫn khác "/": mật khẩu
+// không nằm trong URL (nơi nó có thể lọt vào log lỗi), và đường dẫn mỗi nơi
+// gọi tự đặt không bị cấu hình đổi. Trả URL đã phân tích, hoặc lỗi khi raw
+// không phân tích được hay vi phạm một trong các điều kiện trên.
+func parseEndpoint(raw string) (url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
+		return url.URL{}, errors.New("endpoint không hợp lệ")
+	}
+	return *u, nil
 }
 
 // ReadEvents nhận actor đã kiểm, ảnh chụp hoàn tất và đúng một loại truy
@@ -123,11 +139,11 @@ func (s *Server) ReadEvents(ctx context.Context, req *es.ReadEventsRequest) (*es
 func (s *Server) take(user uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.byUser[user] >= 2 {
-		return rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.UserLimit, "quá hai lượt của người dùng")
+	if s.byUser[user] >= contract.MaxUserQueries {
+		return rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.UserLimitReason, "quá số lượt của người dùng")
 	}
-	if s.inFlight >= 8 {
-		return rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.GlobalLimit, "quá tám lượt của lab")
+	if s.inFlight >= contract.MaxGlobalQueries {
+		return rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.GlobalLimitReason, "quá số lượt của lab")
 	}
 	s.byUser[user]++
 	s.inFlight++

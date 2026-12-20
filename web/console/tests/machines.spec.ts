@@ -110,12 +110,59 @@ test("bản cài cũ vẫn hiện hồ sơ và khoảng thiếu khi kho gặp l�
   await history.locator("summary").click();
   await expect(history.getByText("Lần nhận sự kiện cuối", { exact: true })).toBeVisible();
   await expect(history.getByText("Tạo lại hàng đợi, số mất chưa biết", { exact: true })).toBeVisible();
-  await expect(history.getByText("Cần đối soát", { exact: true })).toBeVisible();
+  await expect(history.getByText("Cần đối soát vì dữ liệu có thể còn trong kho", { exact: true })).toBeVisible();
   await expect(history.getByText(/Số bản ghi cần đối soát 5/)).toBeVisible();
   await expect(history.getByRole("alert")).toContainText("Chưa thể đọc lần ghi kho cuối");
   await expect(panel.getByText("Chờ phiên đầu tiên", { exact: true })).toBeVisible();
   await expect(history.getByRole("link", { name: "Xem sự kiện" })).toHaveAttribute("href",
     `/events?machine_id=${first.machine_id}&agent_id=${oldAgent}`);
+});
+
+// Review trục Spec phần 3 (b)1: "Lần ghi kho cuối" là một lượt đọc kho đầy đủ, chiếm ngân sách
+// truy vấn và ghi kiểm toán của Event Search. Nó chỉ tải khi mở chi tiết và khi người dùng bấm
+// "Làm mới", không theo nhịp 30 giây của danh sách và chi tiết Máy.
+test("lần ghi kho cuối không tải lại theo nhịp, chỉ khi bấm Làm mới", async ({ page }) => {
+  await page.clock.install({ time: new Date(created) });
+  await authenticate(page, "read_only");
+  let details = 0;
+  let ingests = 0;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [first, second], groups, next_cursor: null } }));
+  await page.route(`**/api/v1/machines/${first.machine_id}`, (route) => {
+    details++;
+    return route.fulfill({ json: detail(first, "1a2b") });
+  });
+  await page.route(`**/api/v1/machines/${first.machine_id}/installations/*/last-ingest`, (route) => {
+    ingests++;
+    return route.fulfill({ json: { last_ingest_at: null } });
+  });
+
+  await page.goto("/machines");
+  await page.getByRole("button", { name: `KT-05 · ID Máy ${first.machine_id}` }).click();
+  const panel = page.getByRole("dialog", { name: "KT-05" });
+  await expect(panel.getByText("Lần ghi kho cuối", { exact: true })).toBeVisible();
+  await expect.poll(() => ingests).toBe(1);
+  await page.clock.fastForward(30_000);
+  await expect.poll(() => details).toBe(2);
+  await page.clock.fastForward(30_000);
+  await expect.poll(() => details).toBe(3);
+  expect(ingests).toBe(1);
+  await page.getByRole("button", { name: "Làm mới", exact: true }).click();
+  await expect.poll(() => ingests).toBe(2);
+});
+
+// Spec câu chuyện 16: Agent gửi tên toàn khoảng trắng qua Status, Agent Management lưu chuỗi rỗng.
+// Danh sách, tiêu đề ngăn chi tiết và mục Tổng quan đều phải hiện "Chưa biết" thay vì để trống.
+test("tên Máy rỗng hiện Chưa biết ở danh sách và chi tiết", async ({ page }) => {
+  await authenticate(page, "read_only");
+  const unnamed: Machine = { ...first, hostname: "" };
+  await page.route("**/api/v1/machines", (route) => route.fulfill({ json: { items: [unnamed], groups, next_cursor: null } }));
+  await page.route(`**/api/v1/machines/${first.machine_id}`, (route) => route.fulfill({ json: detail(unnamed, "aabbcc") }));
+
+  await page.goto("/machines");
+  await page.getByRole("button", { name: `Chưa biết · ID Máy ${first.machine_id}` }).click();
+  const panel = page.getByRole("dialog", { name: "Chưa biết" });
+  await expect(panel.getByRole("heading", { name: "Chưa biết" })).toBeVisible();
+  await expect(panel.getByText("Tên Máy", { exact: true }).locator("..").getByText("Chưa biết")).toBeVisible();
 });
 
 // Cho yêu cầu cũ vẫn nhận được phản hồi HTTP đến muộn dù Query đã huỷ signal.

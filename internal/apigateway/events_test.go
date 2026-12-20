@@ -17,14 +17,19 @@ import (
 )
 
 // Các RPC giả chỉ cấp danh tính và ảnh chụp synthetic cho lượt HTTPS kiểm thử.
+//
+// eventAuth giả Identity & Access: Check trả đúng quyết định và danh tính
+// mà test đặt sẵn, không kiểm phiên thật.
 type eventAuth struct {
-	iam.IdentityAccessServiceClient
-	decision iam.CheckDecision
-	role     string
-	action   string
-	all      bool
+	iam.IdentityAccessServiceClient                   // Nhúng để các RPC khác (không dùng) vẫn thoả interface.
+	decision                        iam.CheckDecision // Quyết định Check trả về (cho phép, từ chối...).
+	role                            string            // Vai trò của danh tính đã kiểm.
+	action                          string            // Hành động ghi vào danh tính; rỗng là events.read.
+	all                             bool              // true: phạm vi mọi nhóm; false: một nhóm kiểm thử cố định.
 }
 
+// Check trả danh tính của một người dùng kiểm thử cố định, cùng IP của phiên
+// gửi lên, để Gateway chuyển tiếp sang Event Search. Không bao giờ trả lỗi.
 func (a eventAuth) Check(_ context.Context, in *iam.CheckRequest, _ ...grpc.CallOption) (*iam.CheckResponse, error) {
 	s := in.GetSession()
 	action := a.action
@@ -42,23 +47,28 @@ func (a eventAuth) Check(_ context.Context, in *iam.CheckRequest, _ ...grpc.Call
 	}}, nil
 }
 
+// holdClient giả Agent Management cho ảnh chụp phạm vi chặn của tuyến đọc.
 type holdClient struct {
-	am.AgentAdministrationServiceClient
-	response *am.GetUplinkHoldsResponse
-	err      error
-	calls    int
+	am.AgentAdministrationServiceClient                            // Nhúng để các RPC khác vẫn thoả interface.
+	response                            *am.GetUplinkHoldsResponse // Ảnh chụp trả về (hoàn tất hay thiếu dấu hoàn tất).
+	err                                 error                      // Lỗi trả về thay cho ảnh chụp, nếu có.
+	calls                               int                        // Số lần Gateway gọi, để test biết Gateway dừng trước bước này.
 }
 
+// GetUplinkHolds đếm lượt gọi rồi trả response và err đã đặt.
 func (c *holdClient) GetUplinkHolds(context.Context, *am.GetUplinkHoldsRequest, ...grpc.CallOption) (*am.GetUplinkHoldsResponse, error) {
 	c.calls++
 	return c.response, c.err
 }
 
+// eventClient giả Event Search: ghi lại yêu cầu cuối để test kiểm Gateway
+// chuyển đúng actor và ảnh chụp.
 type eventClient struct {
-	es.EventSearchServiceClient
-	last *es.ReadEventsRequest
+	es.EventSearchServiceClient                       // Nhúng để các RPC khác vẫn thoả interface.
+	last                        *es.ReadEventsRequest // Yêu cầu ReadEvents gần nhất; nil là Gateway chưa gọi.
 }
 
+// ReadEvents lưu req vào last rồi trả một trang rỗng, không lỗi.
 func (c *eventClient) ReadEvents(_ context.Context, req *es.ReadEventsRequest, _ ...grpc.CallOption) (*es.ReadEventsResponse, error) {
 	c.last = req
 	return &es.ReadEventsResponse{}, nil // Kho synthetic trả một trang rỗng.

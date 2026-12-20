@@ -91,7 +91,7 @@ func replayCommand(ctx context.Context, opts Options, args []string, stdout io.W
 	if *errorCode != "" && !slices.Contains(normcontract.ErrorCodes, *errorCode) {
 		return fmt.Errorf("--error-code %q ngoài tập mã lỗi của Event normalize", *errorCode)
 	}
-	if err := checkTopic(opts, *topic); err != nil {
+	if err := checkReplayTopic(opts, *topic); err != nil {
 		return err
 	}
 	ranges, err := topicRanges(ctx, opts, *topic)
@@ -175,8 +175,11 @@ func (r *replayRun) open(ctx context.Context, scope string) (func(error) error, 
 		case runErr != nil:
 			reason = reasonIncomplete
 		}
-		// Ghi kết quả cả khi ctx đã huỷ, để lần dừng giữa chừng vẫn có dòng finish.
-		finishErr := r.audit(context.WithoutCancel(ctx), actionFinish, objectRange, scope, reason)
+		// Ghi kết quả cả khi ctx đã huỷ, để lần dừng giữa chừng vẫn có dòng
+		// finish; cùng hạn auditFinishTimeout với rewind.
+		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), auditFinishTimeout)
+		defer finishCancel()
+		finishErr := r.audit(finishCtx, actionFinish, objectRange, scope, reason)
 		return errors.Join(runErr, printErr, finishErr)
 	}, nil
 }
@@ -192,9 +195,14 @@ func (r *replayRun) open(ctx context.Context, scope string) (func(error) error, 
 // ghi, hoặc broker không xác nhận bản ghi phát lại.
 func (r *replayRun) handle(ctx context.Context, record *kgo.Record) error {
 	at := Coordinate{Topic: record.Topic, Partition: record.Partition, Offset: record.Offset}
-	if r.errorCode != "" && headerValue(record, normcontract.HeaderErrorCode) != r.errorCode {
-		r.filtered++
-		return nil
+	if r.errorCode != "" {
+		// Đọc header như Plan (headerMap): header lặp lại thì không lọc theo
+		// một giá trị tuỳ ý mà để Plan từ chối bên dưới (MALFORMED_HEADERS),
+		// để bản ghi hỏng có dòng skip và kiểm toán thay vì chỉ bị đếm lọc.
+		if headers, err := headerMap(record); err == nil && headers[normcontract.HeaderErrorCode] != r.errorCode {
+			r.filtered++
+			return nil
+		}
 	}
 	replay, err := Plan(record)
 	var refused *NotReplayableError
@@ -281,14 +289,4 @@ func describe(replay Replay) string {
 		fmt.Fprintf(&b, " first_seq=%d count=%d", replay.FirstSeq, replay.Count)
 	}
 	return b.String()
-}
-
-// headerValue trả giá trị header name của record, rỗng khi không có.
-func headerValue(record *kgo.Record, name string) string {
-	for _, header := range record.Headers {
-		if header.Key == name {
-			return string(header.Value)
-		}
-	}
-	return ""
 }

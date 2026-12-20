@@ -104,6 +104,11 @@ type Session struct {
 	// trước mỗi lô. OpenSession tạo bộ nhịp riêng cho phiên; Deliver thay
 	// bằng bộ nhịp dùng chung qua các lần nối lại.
 	pace *replayPacer
+	// firstSends: giờ gửi đầu của lô đang chờ Ack ở mỗi luồng, để
+	// AckObservation.FirstElapsed tính từ lần gửi đầu. OpenSession tạo bộ
+	// riêng cho phiên; uplinkSender thay bằng bộ dùng chung qua các lần nối
+	// lại, như pace, để lần gửi đầu ở phiên cũ vẫn được tính.
+	firstSends *firstSendLog
 	// hostname: tên Máy ReportStatus gửi trong Status, lấy từ
 	// Config.Hostname lúc mở phiên (như HostInfo khi đăng ký).
 	hostname string
@@ -153,9 +158,10 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 	streamCtx, cancel := context.WithCancel(ctx)
 	s := &Session{
 		conn: conn, cancel: cancel, st: st, pace: newReplayPacer(cfg.clock()), hostname: cfg.Hostname,
-		clock:        cfg.clock(),      // Đo Ack và hạn chờ bằng cùng đồng hồ với lịch thử lại.
-		replyTimeout: cfg.ReplyTimeout, // Mạng đứt im lặng thì Hello và lô không chờ mãi.
-		onAck:        cfg.OnAck,        // Chế độ tải đo thời gian Ack qua đây.
+		firstSends:   newFirstSendLog(), // Phiên mở riêng (lệnh send) chỉ đo trong phiên; uplinkSender thay bằng bộ dùng chung.
+		clock:        cfg.clock(),       // Đo Ack và hạn chờ bằng cùng đồng hồ với lịch thử lại.
+		replyTimeout: cfg.ReplyTimeout,  // Mạng đứt im lặng thì Hello và lô không chờ mãi.
+		onAck:        cfg.OnAck,         // Chế độ tải đo thời gian Ack qua đây.
 	}
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
 	var reply *uplinkv1.GatewayFrame
@@ -408,6 +414,9 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 		}
 		// Giờ ngay trước khi gửi: thời gian Ack tính cả lúc gửi bị nghẽn.
 		sentAt := s.clock.Now()
+		// Giờ lần gửi đầu của lô cùng số đầu, có thể ở lần gửi trước bị
+		// RETRY_LATER hay hết hạn chờ, kể cả ở phiên đã đóng.
+		firstAt := s.firstSends.sent(stream, first, sentAt)
 		reply, err := s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Batch{Batch: &uplinkv1.UplinkBatch{
 			Stream:         stream,
 			FirstSeq:       first,
@@ -446,7 +455,12 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 			// Sau khi mốc đã lưu: quan sát chỉ tính lô Agent đã thật sự bỏ
 			// khỏi hàng đợi.
 			at := s.clock.Now()
-			s.onAck(AckObservation{Stream: stream, FirstSeq: first, Records: len(items), AckedSeq: acked, Elapsed: at.Sub(sentAt), At: at})
+			s.onAck(AckObservation{
+				Stream: stream, FirstSeq: first, Records: len(items), AckedSeq: acked,
+				Elapsed:      at.Sub(sentAt),  // Chỉ lần gửi nhận Ack.
+				FirstElapsed: at.Sub(firstAt), // Từ lần gửi đầu: số đo ngưỡng Ack Q33.
+				At:           at,
+			})
 		}
 		if acked < first {
 			// Ack không tiến: gửi lại sẽ lặp mãi; dừng để người chạy xem.

@@ -9,6 +9,7 @@ import { Input } from "../components/ui/input";
 import { lifecycleLabels, machineDetailSchema, machineListSchema } from "../machines/contracts";
 import { eventClasses, eventFilterParams, filterLocalTime } from "./contracts";
 
+// Lớp Tailwind của ô chọn, cùng cỡ và viền với Input để hàng lọc thẳng hàng.
 const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground";
 
 // params là bộ lọc đã áp dụng trong URL. Người dùng tìm Máy qua API Máy rồi
@@ -25,6 +26,8 @@ export function EventFilters({ params, onApply }: { params: URLSearchParams; onA
   const [error, setError] = useState("");
   const q = useDeferredValue(search.trim());
 
+  // Tìm Máy theo chuỗi người dùng gõ, qua API Máy. Chỉ gọi khi đã có chữ:
+  // chuỗi rỗng sẽ liệt kê mọi Máy, không giúp chọn mà tốn một lượt đọc.
   const machines = useInfiniteQuery({
     queryKey: ["event-filter-machines", q],
     enabled: q !== "",
@@ -36,6 +39,9 @@ export function EventFilters({ params, onApply }: { params: URLSearchParams; onA
     },
     getNextPageParam: (page) => page.next_cursor,
   });
+  // Đọc chi tiết Máy đã chọn để lấy lịch sử bản cài. Chỉ gọi khi machineID
+  // là UUID: giá trị trong URL do người dùng sửa được, chuỗi hỏng sẽ chỉ nhận
+  // 400 từ API.
   const machine = useQuery({
     queryKey: ["event-filter-machine", machineID],
     enabled: z.uuid().safeParse(machineID).success,

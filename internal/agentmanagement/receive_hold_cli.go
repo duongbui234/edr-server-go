@@ -121,7 +121,14 @@ func receiveHoldCommand(ctx context.Context, args []string, stdout io.Writer) er
 // (06.1 Q50 bước 1). pg_stat_activity cho mọi role thấy tên role và database
 // của các phiên khác, không cần quyền đọc truy vấn của họ.
 //
-// Trả nil khi không còn phiên runtime; lỗi khi còn, hoặc khi đọc lỗi.
+// Tham số:
+//   - ctx: hạn của lệnh CLI.
+//   - db:  pool đăng nhập bằng agent_management_restore vào database của
+//     Agent Management.
+//
+// Trả nil khi không còn phiên runtime; lỗi nêu số phiên còn mở khi Agent
+// Management (hay dịch vụ khác dùng role runtime) chưa dừng; lỗi khi đọc
+// pg_stat_activity lỗi.
 func refuseWhileServing(ctx context.Context, db *sql.DB) error {
 	var sessions int
 	if err := db.QueryRowContext(ctx, `

@@ -63,6 +63,9 @@ func TestScanHistoryRewindOnlyAllowsSourceGroupPair(t *testing.T) {
 	commit := kmsg.NewPtrOffsetCommitRequest()
 	commit.Group = normcontract.ScanConsumerGroup
 	commit.Topics = []kmsg.OffsetCommitRequestTopic{{Topic: rawcontract.ScanTopic, Partitions: []kmsg.OffsetCommitRequestTopicPartition{{
+		// LeaderEpoch -1 là "không biết epoch" theo giao thức Kafka: broker không
+		// đối chiếu epoch của leader, nên commit thủ công này không bị từ chối
+		// vì epoch cũ.
 		Partition: 0, Offset: 1, LeaderEpoch: -1,
 	}}}}
 	committed, err := commit.RequestWith(ctx, client)

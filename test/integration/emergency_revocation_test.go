@@ -61,7 +61,7 @@ func checkEmergencyRevokeHTTPS(t *testing.T, l *lab, admin tokenConsoleSession, 
 func emergencyClient(t *testing.T, l *lab) am.AgentAdministrationServiceClient {
 	t.Helper()
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return am.NewAgentAdministrationServiceClient(conn)

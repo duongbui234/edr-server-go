@@ -116,6 +116,30 @@ paths:
           $ref: '#/components/responses/EventConcurrencyLimit'
         '503':
           $ref: '#/components/responses/EventUnavailable'
+  /collection/status:
+    get:
+      summary: Xem Tình trạng thu thập
+      description: Truy vấn định sẵn qua Event Search, không nhận PromQL hay tham số nào. Phiên giới
+        hạn nhóm chỉ nhận chặng agent và khoảng thiếu của nhóm mình; số tổng của bus và kho bị bỏ
+        khỏi phản hồi (LLD 9.1 mục 5.2). Prometheus dừng hay Event Search bận quá 5 giây thì chặng
+        là no_data, không phải lỗi HTTP.
+      operationId: getCollectionStatus
+      x-internal-rpc: ReadCollection, GetReceiveGapCounts
+      x-edr-action: collection.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Bốn chặng và số khoảng thiếu theo loại.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /machines/{machine_id}/installations/{agent_id}/last-ingest:
     get:
       summary: Xem lần ghi kho cuối của bản cài
@@ -614,6 +638,62 @@ components:
         time: {type: string, format: date-time}
         received_at: {type: string, format: date-time}
         ingest_time: {type: string, format: date-time}
+    CollectionStage:
+      type: object
+      description: Một chặng của Tình trạng thu thập. Số nguyên 64 bit là chuỗi thập phân theo
+        Protobuf JSON; trường vắng là chặng không có số đo ấy.
+      required: [status]
+      properties:
+        status: {type: string, enum: [no_data, degraded, slow, normal]}
+        pending: {type: string, pattern: '^[0-9]+$', description: Bản ghi, lô hoặc sự kiện đang chờ.}
+        pending_payload_bytes: {type: string, pattern: '^[0-9]+$', description: Chỉ chặng agent.}
+        oldest_age_ms: {type: string, pattern: '^[0-9]+$'}
+        destination_error_ms: {type: string, pattern: '^[0-9]+$', description: Chỉ chặng storage.}
+        received_per_second: {type: number, minimum: 0, description: Chỉ chặng normalize.}
+        normalized_per_second: {type: number, minimum: 0, description: Chỉ chặng normalize.}
+        sampled_at: {type: string, format: date-time}
+        delivery_failures:
+          type: array
+          items:
+            type: object
+            required: [error_code, count]
+            properties:
+              error_code: {type: string, enum: [DELIVERY_REJECTED, DELIVERY_ERRORED]}
+              count: {type: string, pattern: '^[0-9]+$'}
+        errors:
+          type: array
+          description: Chỉ chặng dlq.
+          items:
+            type: object
+            required: [source_topic, error_code, count]
+            properties:
+              source_topic: {type: string}
+              error_code: {type: string, pattern: '^[A-Z][A-Z0-9_]*$'}
+              count: {type: string, pattern: '^[0-9]+$'}
+        stale_installations:
+          type: string
+          pattern: '^[0-9]+$'
+          description: Chỉ chặng agent. Bản cài có Status quá 90 giây, đã ra khỏi tổng; có cả khi
+            status là no_data.
+    CollectionStatus:
+      type: object
+      required: [agent, receive_gaps]
+      properties:
+        agent: {$ref: '#/components/schemas/CollectionStage'}
+        normalize: {$ref: '#/components/schemas/CollectionStage', description: Vắng với phiên giới hạn nhóm.}
+        storage: {$ref: '#/components/schemas/CollectionStage', description: Vắng với phiên giới hạn nhóm.}
+        dlq: {$ref: '#/components/schemas/CollectionStage', description: Vắng với phiên giới hạn nhóm.}
+        receive_gaps:
+          type: [array, 'null']
+          description: null khi chưa đọc được từ Agent Management; [] khi không có khoảng thiếu.
+          items:
+            type: object
+            required: [kind, gaps, known_records, unknown_gaps]
+            properties:
+              kind: {type: integer, enum: [1, 2, 3]}
+              gaps: {type: string, pattern: '^[0-9]+$'}
+              known_records: {type: string, pattern: '^[0-9]+$'}
+              unknown_gaps: {type: string, pattern: '^[0-9]+$'}
     Error:
       type: object
       required:

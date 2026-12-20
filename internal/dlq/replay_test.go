@@ -272,3 +272,24 @@ func requireNotReplayable(t *testing.T, err error, reason string) {
 		t.Fatalf("lý do = %s, muốn %s", refused.Reason, reason)
 	}
 }
+
+// TestParseCoordinateReadsTheAlertFormat kiểm toạ độ người vận hành chép từ
+// cảnh báo hay từ key DLQ được đọc theo cùng luật với header toạ độ nguồn:
+// cùng một bản ghi thì show và rewind hiểu như nhau.
+func TestParseCoordinateReadsTheAlertFormat(t *testing.T) {
+	at, err := ParseCoordinate("agent.events.raw:0:007")
+	if err != nil {
+		t.Fatalf("ParseCoordinate: %v", err)
+	}
+	if want := (Coordinate{Topic: "agent.events.raw", Partition: 0, Offset: 7}); at != want {
+		t.Fatalf("ParseCoordinate = %+v, muốn %+v", at, want)
+	}
+	if at.String() != "agent.events.raw:0:7" {
+		t.Fatalf("String() = %q", at.String())
+	}
+	for _, bad := range []string{"", "agent.events.raw:0", "agent.events.raw:0:1:2", ":0:1", "agent.events.raw:-1:1", "agent.events.raw:0:x"} {
+		if _, err := ParseCoordinate(bad); err == nil {
+			t.Fatalf("ParseCoordinate(%q) phải báo lỗi", bad)
+		}
+	}
+}

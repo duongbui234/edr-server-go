@@ -1,9 +1,11 @@
 package dlq
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -82,13 +84,15 @@ func statsCommand(ctx context.Context, opts Options, args []string, stdout io.Wr
 			continue // Partition rỗng hoặc mọi bản ghi đã hết hạn.
 		}
 		err := readRange(ctx, opts, *topic, partition, bounds.start, bounds.end-1, func(record *kgo.Record) error {
+			// Đọc header như Plan và replay (headerMap). Header thiếu hay lặp
+			// lại (không biết tin giá trị nào) đếm vào nhãn "-".
 			key := statsKey{source: "-", errorCode: "-"}
-			for _, header := range record.Headers {
-				switch header.Key {
-				case normcontract.HeaderSourceTopic:
-					key.source = string(header.Value)
-				case normcontract.HeaderErrorCode:
-					key.errorCode = string(header.Value)
+			if headers, err := headerMap(record); err == nil {
+				if v, ok := headers[normcontract.HeaderSourceTopic]; ok {
+					key.source = v
+				}
+				if v, ok := headers[normcontract.HeaderErrorCode]; ok {
+					key.errorCode = v
 				}
 			}
 			at := Coordinate{Topic: record.Topic, Partition: record.Partition, Offset: record.Offset}
@@ -155,6 +159,15 @@ func showCommand(ctx context.Context, opts Options, args []string, stdout io.Wri
 	if err := checkTopic(opts, *topic); err != nil {
 		return err
 	}
+	// want là toạ độ nguồn cần tìm, đọc cùng luật với rewind: "007" và "7"
+	// là cùng một offset.
+	var want Coordinate
+	if !byCoordinate {
+		var err error
+		if want, err = ParseCoordinate(*source); err != nil {
+			return err
+		}
+	}
 	ranges, err := topicRanges(ctx, opts, *topic)
 	if err != nil {
 		return err
@@ -181,7 +194,7 @@ func showCommand(ctx context.Context, opts Options, args []string, stdout io.Wri
 				return nil // Header lặp: không xác định được nguồn, không khớp toạ độ nào.
 			}
 			at, err := sourceCoordinate(headers)
-			if err != nil || at.String() != *source {
+			if err != nil || at != want {
 				return nil
 			}
 			found++
@@ -192,7 +205,7 @@ func showCommand(ctx context.Context, opts Options, args []string, stdout io.Wri
 		}
 	}
 	if found == 0 {
-		return fmt.Errorf("không có bản ghi DLQ nào của nguồn %s trong %s", *source, *topic)
+		return fmt.Errorf("không có bản ghi DLQ nào của nguồn %s trong %s", want, *topic)
 	}
 	return nil
 }
@@ -217,7 +230,8 @@ func topicRanges(ctx context.Context, opts Options, topic string) (map[int32]off
 //	value_bytes=<n>                   độ dài byte envelope gốc
 //	element_base64=<…>                byte gốc của phần tử lỗi (cắt theo index gốc)
 //	element_json=<…>                  phần tử đã giải mã (TELEMETRY phiên bản 1)
-//	value_base64=<…>                  byte envelope gốc khi lỗi không thuộc một phần tử đã cắt được
+//	value_json=<…>                    giá trị JSON một dòng của bản ghi events.norm.dlq (sự kiện chuẩn hoá)
+//	value_base64=<…>                  byte gốc khi lỗi không thuộc một phần tử đã cắt được, hoặc không phải JSON
 //	replay=ready destination=… …      hoặc replay=refused reason=<mã> detail=<giải thích>
 //
 // Tham số:
@@ -250,6 +264,8 @@ func printRecord(w io.Writer, record *kgo.Record) error {
 		if text, ok := elementJSON(replay, record); ok {
 			fmt.Fprintf(&b, "element_json=%s\n", text)
 		}
+	} else if compact, ok := valueJSON(record); ok {
+		fmt.Fprintf(&b, "value_json=%s\n", compact)
 	} else {
 		fmt.Fprintf(&b, "value_base64=%s\n", base64.StdEncoding.EncodeToString(record.Value))
 	}
@@ -268,6 +284,26 @@ func printRecord(w io.Writer, record *kgo.Record) error {
 	return err
 }
 
+// valueJSON trả giá trị bản ghi events.norm.dlq dạng JSON một dòng. Giá trị
+// là nguyên byte sự kiện OCSF trên events.norm (06.4 mục 3), đọc được trực
+// tiếp nên không cần cắt theo index như envelope.
+//
+// Tham số:
+//   - record: bản ghi đọc từ DLQ.
+//
+// Trả JSON đã bỏ khoảng trắng và true; false khi bản ghi không thuộc topic chỉ
+// đọc hoặc giá trị không phải JSON hợp lệ (khi đó in base64).
+func valueJSON(record *kgo.Record) (string, bool) {
+	if !slices.Contains(readOnlyTopics, record.Topic) || !json.Valid(record.Value) {
+		return "", false
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, record.Value); err != nil {
+		return "", false
+	}
+	return compact.String(), true
+}
+
 // elementJSON giải mã byte phần tử của lô TELEMETRY phiên bản 1 thành JSON
 // một dòng để người vận hành đọc được lỗi ánh xạ.
 //
@@ -281,11 +317,15 @@ func elementJSON(replay Replay, record *kgo.Record) (string, bool) {
 	if replay.Stream != uplinkv1.Stream_STREAM_TELEMETRY {
 		return "", false
 	}
-	for _, header := range record.Headers {
-		if header.Key == normcontract.HeaderPayloadVersion &&
-			string(header.Value) != strconv.FormatUint(uint64(uplinkcontract.TelemetryPayloadV1), 10) {
-			return "", false
-		}
+	// Đọc header như Plan (headerMap); Plan đã từ chối header lặp nên ở đây
+	// lỗi chỉ xảy ra khi gọi sai thứ tự, và khi đó không giải mã.
+	headers, err := headerMap(record)
+	if err != nil {
+		return "", false
+	}
+	if version, ok := headers[normcontract.HeaderPayloadVersion]; ok &&
+		version != strconv.FormatUint(uint64(uplinkcontract.TelemetryPayloadV1), 10) {
+		return "", false
 	}
 	var item uplinkv1.TelemetryItemV1
 	if err := proto.Unmarshal(replay.Element, &item); err != nil {

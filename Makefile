@@ -60,8 +60,11 @@ lint: $(BIN)/golangci-lint
 	$(BIN)/golangci-lint run ./...
 
 # -race: bật bộ phát hiện truy cập dữ liệu đồng thời. -count=1: không dùng kết quả cache.
+# -timeout 20m: gói test/integration dựng hàng chục container và đã chạy gần
+# 500 giây, sát hạn mặc định 10 phút mỗi gói của go test; hết hạn thì go test
+# dừng cả gói giữa chừng thay vì báo test nào chậm.
 test:
-	go test -race -count=1 ./...
+	go test -race -count=1 -timeout 20m ./...
 
 # Dùng cùng lockfile như tầng build Console trong image API Gateway.
 console-check:
@@ -99,8 +102,11 @@ images:
 lab-env:
 	scripts/lab-env.sh
 
+# --remove-orphans: gỡ container của service đã đổi tên hay bỏ khỏi compose
+# (ví dụ vector → event-normalize ở Phase 2) khi lab cũ chạy mã mới; không
+# gỡ thì container cũ còn chạy, giữ cổng và nhóm consumer cũ.
 lab-up: lab-env
-	$(COMPOSE) up -d --build --wait --wait-timeout 180
+	$(COMPOSE) up -d --build --wait --wait-timeout 180 --remove-orphans
 
 lab-smoke: lab-env
 	scripts/lab-smoke.sh
@@ -128,11 +134,11 @@ lab-upgrade:
 
 # --profile tools: gỡ cả container của công cụ chạy theo yêu cầu. "run dlq"
 # để lại container đã thoát của job dlq-migrate; không gỡ thì nó còn trỏ vào
-# mạng vừa bị xoá.
+# mạng vừa bị xoá. --remove-orphans như lab-up.
 lab-down:
-	$(COMPOSE) --profile tools down
+	$(COMPOSE) --profile tools down --remove-orphans
 
 # Xoá cả volume: mất toàn bộ dữ liệu lab, script khởi tạo PostgreSQL chạy lại lần sau.
 # --profile tools để xoá cả volume chỉ công cụ dùng (agent-sim-data).
 lab-clean:
-	$(COMPOSE) --profile tools down -v
+	$(COMPOSE) --profile tools down -v --remove-orphans

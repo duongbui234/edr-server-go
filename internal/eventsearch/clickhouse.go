@@ -21,12 +21,24 @@ import (
 	"google.golang.org/grpc/status"
 
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	am "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
 )
 
+// storeTime là khuôn giờ Go cho tham số DateTime64(3, 'UTC') gửi
+// ClickHouse: dạng cơ bản "YYYY-MM-DD hh:mm:ss" mà ClickHouse đọc với cấu
+// hình mặc định, không kèm múi giờ vì kiểu tham số đã ghi UTC; ba chữ số sau
+// dấu chấm giữ đúng độ phân giải mili giây của cột.
 const storeTime = "2006-01-02 15:04:05.000"
+
+// maxStoreResponse là trần byte đọc từ một phản hồi ClickHouse. Bằng giới
+// hạn nhận mặc định 4 MiB của client gRPC ở API Gateway (grpc-go
+// defaultClientMaxReceiveMessageSize): một trang lớn hơn thì Gateway cũng
+// không nhận được, nên Event Search cắt sớm thay vì giữ cả phản hồi trong bộ
+// nhớ.
+const maxStoreResponse = 4 << 20
 
 // readParameters kiểm toàn bộ ảnh chụp trước khi chạm kho và mã hoá phạm
 // vi nhóm, UTC now và skew thành tham số kiểu ClickHouse. Không hoàn tất,
@@ -43,7 +55,8 @@ func readParameters(req *es.ReadEventsRequest, now time.Time, skew time.Duration
 	for i, h := range snapshot.GetHolds() {
 		agent, err := uuid.Parse(h.GetAgentId())
 		stream, epoch := h.GetStream(), h.GetQueueEpoch()
-		if err != nil || agent == uuid.Nil || stream < 1 || stream > 5 ||
+		_, knownStream := uplinkv1.Stream_name[int32(stream)] // Luồng 1–5 của 06.1; 0 là UNSPECIFIED.
+		if err != nil || agent == uuid.Nil || stream == uplinkv1.Stream_STREAM_UNSPECIFIED || !knownStream ||
 			(len(epoch) != 0 && len(epoch) != 16) || h.GetFirstSeq() < 1 || h.GetLastSeq() < h.GetFirstSeq() {
 			return nil, unavailable
 		}
@@ -184,11 +197,18 @@ func (s *Server) readStore(ctx context.Context, params map[string]string, q read
 			out.NextCursor = base64.RawURLEncoding.EncodeToString(cursor)
 			break
 		}
+		// item chỉ mang cột đã chiếu của lần ghi đầu (06.4 mục 5): định danh,
+		// loại, ba mốc giờ; OCSF đầy đủ chỉ thêm ở tuyến chi tiết bên dưới.
 		item := &es.EventItem{
-			EventId: row.EventID, AgentId: row.AgentID, Hostname: row.Hostname,
-			ClassUid: row.ClassUID, StatusId: row.StatusID, OcsfVersion: row.OCSFVersion,
-			Time: millisecondStamp(row.TimeMS), ReceivedAt: millisecondStamp(row.ReceivedMS),
-			IngestTime: millisecondStamp(*row.IngestMS),
+			EventId:     row.EventID,                      // ID logic (06.4 mục 2), khoá của tuyến chi tiết.
+			AgentId:     row.AgentID,                      // Bản cài gửi sự kiện.
+			Hostname:    row.Hostname,                     // Tên máy lúc sự kiện phát sinh, do Agent ghi.
+			ClassUid:    row.ClassUID,                     // Loại OCSF, khớp bộ lọc class_uid.
+			StatusId:    row.StatusID,                     // Kết quả OCSF (thành công, thất bại...).
+			OcsfVersion: row.OCSFVersion,                  // Phiên bản OCSF của bản ghi (1.4.0 ở M1).
+			Time:        millisecondStamp(row.TimeMS),     // Giờ phát sinh, theo đồng hồ máy cài Agent.
+			ReceivedAt:  millisecondStamp(row.ReceivedMS), // Giờ Agent Gateway nhận lô.
+			IngestTime:  millisecondStamp(*row.IngestMS),  // Giờ Event sink ghi kho của lần ghi đầu.
 		}
 		if q.EventID != "" {
 			item.OcsfJson, err = projectOCSF(row.Raw)
@@ -202,17 +222,19 @@ func (s *Server) readStore(ctx context.Context, params map[string]string, q read
 }
 
 // storeRow chỉ đọc các cột đã chiếu; ingest_time_ms của truy vấn mốc có thể NULL.
+// Mỗi dòng JSONEachRow của ClickHouse giải mã vào một storeRow; tên JSON là
+// bí danh cột trong SQL cố định ở trên.
 type storeRow struct {
-	EventID     string `json:"event_id"`
-	AgentID     string `json:"agent_id"`
-	Hostname    string `json:"hostname"`
-	ClassUID    uint32 `json:"class_uid"`
-	StatusID    uint32 `json:"status_id"`
-	OCSFVersion string `json:"ocsf_version"`
-	TimeMS      int64  `json:"time_ms"`
-	ReceivedMS  int64  `json:"received_at_ms"`
-	IngestMS    *int64 `json:"ingest_time_ms"`
-	Raw         string `json:"raw"`
+	EventID     string `json:"event_id"`       // ID logic của sự kiện (06.4 mục 2).
+	AgentID     string `json:"agent_id"`       // UUID bản cài.
+	Hostname    string `json:"hostname"`       // Tên máy do Agent ghi.
+	ClassUID    uint32 `json:"class_uid"`      // Loại OCSF.
+	StatusID    uint32 `json:"status_id"`      // Kết quả OCSF.
+	OCSFVersion string `json:"ocsf_version"`   // Phiên bản OCSF.
+	TimeMS      int64  `json:"time_ms"`        // Giờ phát sinh, mili giây Unix.
+	ReceivedMS  int64  `json:"received_at_ms"` // Giờ Agent Gateway nhận, mili giây Unix.
+	IngestMS    *int64 `json:"ingest_time_ms"` // Giờ ghi kho của lần ghi đầu; nil ở truy vấn mốc khi chưa có dòng nào.
+	Raw         string `json:"raw"`            // JSON OCSF đầy đủ, chỉ có ở truy vấn chi tiết; projectOCSF chiếu lại.
 }
 
 // queryStore gửi SQL cố định và tham số trong thân multipart để snapshot
@@ -252,7 +274,7 @@ func (s *Server) queryStore(ctx context.Context, sql string, params map[string]s
 		return nil, fmt.Errorf("ClickHouse trả HTTP %d", res.StatusCode)
 	}
 	// Cắt trước giới hạn thông điệp gRPC; không trả trang nếu kho gửi thừa.
-	reader := &io.LimitedReader{R: res.Body, N: 4 << 20}
+	reader := &io.LimitedReader{R: res.Body, N: maxStoreResponse}
 	decoder := json.NewDecoder(reader)
 	var rows []storeRow
 	for {
@@ -272,17 +294,28 @@ func (s *Server) queryStore(ctx context.Context, sql string, params map[string]s
 
 // ocsfFields liệt kê các trường công khai của đối tượng OCSF. Giá trị nil
 // chỉ cho phép giá trị vô hướng, kể cả khi kho chứa đối tượng ở đường dẫn đó.
+// Danh sách theo các trường mapping của 06.4 mục 3 ("Chi tiết chỉ chiếu các
+// trường đã định nghĩa cho tra cứu"): khoá nguồn (stream, queue_epoch, seq),
+// protobuf gốc và thông tin DLQ không có ở đây nên không ra API.
 type ocsfFields map[string]ocsfFields
 
 var (
+	// ocsfUser là đối tượng User của OCSF rút gọn: tên và SID.
 	ocsfUser = ocsfFields{"name": nil, "uid": nil}
-	ocsfPID  = ocsfFields{"pid": nil}
+	// ocsfPID là Process chỉ còn PID, dùng khi 06.4 chỉ ánh xạ PID (tiến
+	// trình cha, actor, evidences).
+	ocsfPID = ocsfFields{"pid": nil}
+	// ocsfFile là đối tượng File của OCSF: tên, đường dẫn, loại, cỡ, hash,
+	// chủ sở hữu và thuật toán chữ ký.
 	ocsfFile = ocsfFields{
 		"name": nil, "path": nil, "type_id": nil, "size": nil,
 		"hashes":    {"algorithm_id": nil, "value": nil},
 		"owner":     {"name": nil},
 		"signature": {"algorithm_id": nil},
 	}
+	// ocsfDetail là gốc của danh sách: trường cấp sự kiện của mọi class 06.4
+	// mục 3 (Authentication, Process, Module, Network, File, Service, Job,
+	// Detection Finding, Scan, File Remediation) cùng phần mở rộng edr.
 	ocsfDetail = ocsfFields{
 		"category_uid": nil, "class_uid": nil, "type_uid": nil, "activity_id": nil,
 		"status_id": nil, "severity_id": nil, "time": nil, "logon_type": nil, "logon_type_id": nil,

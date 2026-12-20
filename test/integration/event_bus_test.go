@@ -80,6 +80,24 @@ func startEventBroker(ctx context.Context) (eventBus, func(), error) {
 	return startEventBrokerWith(ctx, normcontract.DLQMaxMessageBytes)
 }
 
+// eventBrokerStartup là trần chờ Redpanda nhận kết nối Kafka sau khi container
+// chạy. Broker khoẻ lên trong vài giây kể cả khi make test dựng hàng chục
+// container cùng lúc; broker không lên sau trần này là broker đã chết (xem
+// redpandaReactorFlag), chờ thêm chỉ làm lỗi đến muộn.
+const eventBrokerStartup = 30 * time.Second
+
+// redpandaReactorFlag chọn backend epoll cho reactor Seastar của mọi Redpanda
+// gói test dựng. Backend mặc định linux-aio giữ khoảng 11 nghìn slot AIO của
+// kernel cho mỗi broker (/proc/sys/fs/aio-nr, đo 20/12/2026), trong khi
+// fs.aio-max-nr mặc định của Linux, trên máy dev lẫn runner CI, là 65536. make
+// test chạy song song tới GOMAXPROCS test, mỗi test có thể dựng broker riêng,
+// nên từ broker thứ bảy trở đi Redpanda thoát ngay với "Could not setup Async
+// I/O ... exceeds the capacity in /proc/sys/fs/aio-max-nr" và test báo
+// "Redpanda không lên". Backend epoll xử lý mạng bằng epoll, chỉ còn 1024 slot
+// AIO cho đĩa, đủ cho khoảng 60 broker cùng lúc. Ghi bền và Ack không đổi vì
+// đĩa vẫn đi qua AIO. Lab Compose chỉ chạy một broker nên giữ mặc định.
+const redpandaReactorFlag = "--reactor-backend=epoll"
+
 // startEventBrokerWith là startEventBroker với giới hạn kích thước bản ghi
 // của events.raw.dlq chọn được, để một test riêng dựng broker có DLQ từ chối
 // bản ghi (ca "DLQ bị từ chối" của Q15) mà không đụng broker dùng chung.
@@ -107,10 +125,11 @@ func startEventBrokerWith(ctx context.Context, dlqMaxBytes int) (eventBus, func(
 		// Broker chỉ biết cổng host được ánh xạ sau khi container chạy, nên
 		// chờ test ghi địa chỉ đó vào tệp rồi mới khởi động Redpanda với địa
 		// chỉ quảng bá đúng. Listener "internal" cho container trong mạng
-		// riêng, "external" cho client trên host.
+		// riêng, "external" cho client trên host. redpandaReactorFlag giữ số
+		// slot AIO của broker đủ nhỏ để nhiều test song song cùng dựng broker.
 		testcontainers.WithCmd(`
 			while [ ! -f /tmp/kafka-address ]; do sleep 0.1; done
-			exec rpk redpanda start --mode=dev-container --smp=1 --memory=512M --check=false \
+			exec rpk redpanda start --mode=dev-container --smp=1 --memory=512M --check=false `+redpandaReactorFlag+` \
 			  --kafka-addr "internal://0.0.0.0:`+eventBrokerInternalPort+`,external://0.0.0.0:9092" \
 			  --advertise-kafka-addr "internal://`+eventBrokerAlias+`:`+eventBrokerInternalPort+`,external://$(cat /tmp/kafka-address)"
 		`),
@@ -139,7 +158,8 @@ func startEventBrokerWith(ctx context.Context, dlqMaxBytes int) (eventBus, func(
 		return fail(err)
 	}
 	defer admin.Close()
-	for deadline := time.Now().Add(30 * time.Second); ; {
+	// Chờ có điều kiện tới khi broker nhận kết nối, trần eventBrokerStartup.
+	for deadline := time.Now().Add(eventBrokerStartup); ; {
 		pingCtx, cancel := context.WithTimeout(ctx, time.Second)
 		err := admin.Ping(pingCtx)
 		cancel()

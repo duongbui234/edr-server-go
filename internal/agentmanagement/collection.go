@@ -6,8 +6,17 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 )
 
-// GetReceiveGapCounts đếm khoảng thiếu theo nhóm hiện tại của từng bản cài.
-// req mang actor do IAM cấp qua Gateway. Sai phạm vi trả 403, lỗi đọc trả 503.
+// GetReceiveGapCounts đếm khoảng mất (agent_receive_gap) theo loại, chỉ trên
+// bản cài thuộc nhóm hiện tại trong phạm vi actor, cho trang Tình trạng thu
+// thập.
+//
+// Tham số:
+//   - ctx: mang hạn từ API Gateway.
+//   - req: mang actor do Identity & Access xác nhận, API Gateway chuyển qua.
+//
+// Trả số khoảng, số bản ghi biết được và số khoảng chưa biết độ dài của từng
+// loại; rỗng khi không có khoảng trong phạm vi. Lỗi PERMISSION_DENIED (HTTP
+// 403) khi actor thiếu quyền đọc Máy; UNAVAILABLE (HTTP 503) khi đọc lỗi.
 func (s *administrationService) GetReceiveGapCounts(ctx context.Context, req *am.GetReceiveGapCountsRequest) (*am.GetReceiveGapCountsResponse, error) {
 	scope, err := authorizeMachineRead(ctx, req.GetActor())
 	if err != nil {

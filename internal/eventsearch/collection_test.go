@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -193,16 +194,19 @@ func TestCollectionFromPrometheus(t *testing.T) {
 	require.EqualValues(t, 60_000, out.GetStorage().GetDestinationErrorMs())
 }
 
-// TestCollectionAgentStage kiểm chặng Agent (LLD 9.1 mục 5.2) từ bốn gauge
-// Agent Management xuất theo nhóm: cộng bản ghi và byte chờ gửi, lấy tuổi
-// chờ lâu nhất và giờ nhận Status cũ nhất trong phạm vi nhóm của người xem.
-// Phiên giới hạn nhóm chỉ nhận chặng Agent của nhóm mình (Q28); tuổi số đo
-// tính từ giờ nhận Status theo đồng hồ Event Search, quá 90 giây là thiếu số
-// liệu; giờ nhận tương lai trong dung sai kẹp về now.
+// TestCollectionAgentStage kiểm chặng Agent (LLD 9.1 mục 5.2) từ các gauge
+// Agent Management xuất theo nhóm: cộng bản ghi, byte chờ gửi và số bản cài
+// bị bỏ, lấy tuổi chờ lâu nhất trong phạm vi nhóm của người xem. Phiên giới
+// hạn nhóm chỉ nhận chặng Agent của nhóm mình (Q28). Quyết định người dùng
+// 20/12/2026: Agent Management đã bỏ Status quá 90 giây lúc scrape, nên Event
+// Search chỉ xét tuổi của lượt scrape (cùng đồng hồ Prometheus như các chặng
+// khác), không xét lại giờ nhận Status; giờ nhận tương lai quá dung sai vẫn
+// là thiếu số liệu.
 func TestCollectionAgentStage(t *testing.T) {
 	now := time.Date(2026, 12, 20, 7, 0, 0, 0, time.UTC)
 	stamp := model.TimeFromUnixNano(now.UnixNano())
 	const group1, group2 = "8b0f5c1e-4f3a-4d2b-9c1e-0a1b2c3d4e5f", "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+	const group3 = "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a"
 	gauge := func(name, group string, value float64) *model.SampleStream {
 		return &model.SampleStream{
 			Metric: model.Metric{"__name__": model.LabelValue(name), "job": "agent-management", "group_id": model.LabelValue(group)},
@@ -219,10 +223,14 @@ func TestCollectionAgentStage(t *testing.T) {
 			gauge("edr_agent_status_pending_payload_bytes", group1, 1000),
 			gauge("edr_agent_status_oldest_pending_age_seconds", group1, 61),
 			gauge("edr_agent_status_received_timestamp_seconds", group1, seconds(received1)),
+			gauge("edr_agent_status_stale_installations", group1, 2),
 			gauge("edr_agent_status_pending_records", group2, 1),
 			gauge("edr_agent_status_pending_payload_bytes", group2, 50),
 			gauge("edr_agent_status_oldest_pending_age_seconds", group2, 0.1),
 			gauge("edr_agent_status_received_timestamp_seconds", group2, seconds(received2)),
+			gauge("edr_agent_status_stale_installations", group2, 0),
+			// Nhóm 3 chỉ còn bản cài ngừng gửi Status: chỉ có gauge đếm.
+			gauge("edr_agent_status_stale_installations", group3, 4),
 		}
 	}
 	matrix := series()
@@ -255,13 +263,15 @@ func TestCollectionAgentStage(t *testing.T) {
 		return out
 	}
 
-	// Toàn bộ nhóm: cộng hai nhóm, tuổi chờ lâu nhất 61 giây là "slow".
+	// Toàn bộ nhóm: cộng ba nhóm, tuổi chờ lâu nhất 61 giây là "slow"; mốc
+	// số đo là lượt scrape.
 	all := read(&am.AdminActor{Role: "administrator", AllGroups: true}).GetAgent()
 	require.Equal(t, "slow", all.GetStatus())
 	require.EqualValues(t, 9, all.GetPending())
 	require.EqualValues(t, 1050, all.GetPendingPayloadBytes())
 	require.EqualValues(t, 61_000, all.GetOldestAgeMs())
-	require.True(t, all.GetSampledAt().AsTime().Equal(received1))
+	require.EqualValues(t, 6, all.GetStaleInstallations())
+	require.True(t, all.GetSampledAt().AsTime().Equal(now))
 
 	// Giới hạn nhóm 2: chỉ số của nhóm 2, không có chặng bus nào.
 	scoped := read(&am.AdminActor{Role: "read_only", GroupIds: []string{group2}})
@@ -273,13 +283,26 @@ func TestCollectionAgentStage(t *testing.T) {
 	require.EqualValues(t, 1, agent.GetPending())
 	require.EqualValues(t, 50, agent.GetPendingPayloadBytes())
 	require.EqualValues(t, 100, agent.GetOldestAgeMs())
-	require.True(t, agent.GetSampledAt().AsTime().Equal(received2))
+	require.EqualValues(t, 0, agent.GetStaleInstallations())
+	require.True(t, agent.GetSampledAt().AsTime().Equal(now))
 	// Nhóm không có Status nào: thiếu số liệu.
 	require.Nil(t, read(&am.AdminActor{Role: "read_only", GroupIds: []string{"00000000-0000-4000-8000-000000000001"}}).GetAgent())
+	// Nhóm chỉ còn bản cài bị bỏ: thiếu số liệu, kèm số bản cài bị bỏ.
+	stale := read(&am.AdminActor{Role: "read_only", GroupIds: []string{group3}}).GetAgent()
+	require.Equal(t, "no_data", stale.GetStatus())
+	require.EqualValues(t, 4, stale.GetStaleInstallations())
+	require.Nil(t, stale.Pending)
 
-	// Giờ nhận của nhóm 1 quá 90 giây theo đồng hồ Event Search: thiếu số liệu.
-	clock = received1.Add(90*time.Second + time.Millisecond)
-	require.Equal(t, "no_data", read(&am.AdminActor{Role: "read_only", GroupIds: []string{group1}}).GetAgent().GetStatus())
+	// Ca biên: Status của nhóm 1 đã 85 giây tuổi lúc scrape (vẫn trong tổng
+	// của Agent Management), Event Search đọc ở scrape + 10 giây. Chặng vẫn
+	// có số, không nhảy sang thiếu số liệu.
+	received1 = now.Add(-85 * time.Second)
+	matrix = series()
+	clock = now.Add(10 * time.Second)
+	edge := read(&am.AdminActor{Role: "read_only", GroupIds: []string{group1}}).GetAgent()
+	require.Equal(t, "slow", edge.GetStatus())
+	require.EqualValues(t, 8, edge.GetPending())
+	require.EqualValues(t, 2, edge.GetStaleInstallations())
 	// Giờ nhận (đồng hồ Agent Management) ở tương lai trong dung sai 5 giây:
 	// kẹp về now; quá dung sai: thiếu số liệu.
 	clock = now
@@ -296,4 +319,86 @@ func TestCollectionAgentStage(t *testing.T) {
 	matrix = series()
 	matrix[0].Values[0].Value = 0
 	require.Nil(t, read(&am.AdminActor{Role: "administrator", AllGroups: true}).GetAgent())
+}
+
+// TestCollectionWaitsForBusySlot kiểm Spec phần 3 c4: khi hai lượt đọc số
+// liệu đang chiếm hết chỗ của instance, lượt thứ ba chờ có chỗ thay vì trả
+// phản hồi rỗng. Phản hồi rỗng làm API Gateway hiện mọi chặng là "Chưa có số
+// liệu" dù Prometheus và pipeline vẫn bình thường.
+func TestCollectionWaitsForBusySlot(t *testing.T) {
+	now := time.Date(2026, 12, 20, 7, 0, 0, 0, time.UTC)
+	stamp := model.TimeFromUnixNano(now.UnixNano())
+	const group = "8b0f5c1e-4f3a-4d2b-9c1e-0a1b2c3d4e5f"
+	gauge := func(name string, value float64) *model.SampleStream {
+		return &model.SampleStream{
+			Metric: model.Metric{"__name__": model.LabelValue(name), "job": "agent-management", "group_id": group},
+			Values: []model.SamplePair{{Timestamp: stamp, Value: model.SampleValue(value)}},
+		}
+	}
+	// gate giữ hai lượt đầu ở truy vấn time() cho tới khi test mở; arrived
+	// báo cho test biết một lượt đã vào tới Prometheus, tức đã giữ một chỗ.
+	gate, arrived := make(chan struct{}), make(chan struct{}, 3)
+	var calls atomic.Int32
+	serve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any
+		switch r.URL.Query().Get("query") {
+		case "time()":
+			arrived <- struct{}{}
+			if calls.Add(1) <= 2 {
+				<-gate
+			}
+			data = &model.Scalar{Timestamp: stamp}
+		case currentCollection:
+			data = model.Matrix{
+				// Lượt scrape thành công của job agent-management: mốc của chặng.
+				{Metric: model.Metric{"__name__": "up", "job": "agent-management"}, Values: []model.SamplePair{{Timestamp: stamp, Value: 1}}},
+				gauge("edr_agent_status_pending_records", 3),
+				gauge("edr_agent_status_pending_payload_bytes", 30),
+				gauge("edr_agent_status_oldest_pending_age_seconds", 1),
+				gauge("edr_agent_status_received_timestamp_seconds", float64(now.Unix())),
+			}
+		default:
+			t.Errorf("truy vấn ngoài hợp đồng: %s", r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"result": data}}); err != nil {
+			t.Errorf("trả số đo HTTP: %v", err)
+		}
+	}))
+	defer serve.Close()
+	// Mở gate ở mọi nhánh thoát, kể cả khi test hỏng giữa chừng; defer chạy
+	// trước serve.Close, nên Close không chờ mãi hai handler đang bị giữ.
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	s, err := NewServer("http://clickhouse.invalid", "test", func() time.Time { return now }, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	s.collection, err = newCollectionReader(serve.URL, serve.Client(), prometheus.NewRegistry())
+	require.NoError(t, err)
+	req := &es.ReadCollectionRequest{Actor: &am.AdminActor{Role: "read_only", AllGroups: true}}
+	results := make(chan *es.ReadCollectionResponse, 3)
+	read := func() {
+		out, err := s.ReadCollection(t.Context(), req)
+		if err != nil {
+			t.Errorf("ReadCollection: %v", err)
+		}
+		results <- out
+	}
+	go read()
+	go read()
+	<-arrived
+	<-arrived
+	// Hai chỗ đã bị giữ. Lượt thứ ba phải chờ, không trả ngay.
+	go read()
+	select {
+	case out := <-results:
+		t.Fatalf("lượt thứ ba trả ngay khi hết chỗ: %v", out)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	for range 3 {
+		out := <-results
+		require.Equal(t, "normal", out.GetAgent().GetStatus(), "mọi lượt đọc đều có chặng Agent")
+		require.EqualValues(t, 3, out.GetAgent().GetPending())
+	}
 }

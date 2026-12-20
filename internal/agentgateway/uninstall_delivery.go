@@ -17,7 +17,7 @@ import (
 // được mốc nhận. Trả metadata, offer nếu hợp lệ, hoặc lý do đóng khi AM
 // xác nhận phiên đã hết hiệu lực. Lỗi tạm báo DEFERRED.
 func (s *sessionServer) negotiateUninstallSecret(ctx context.Context, ref *am.SessionRef) (*uplink.UninstallSecretSession, *uplink.UninstallSecretOffer, uplink.CloseReason) {
-	callCtx, cancel := context.WithTimeout(ctx, s.openTimeout)
+	callCtx, cancel := context.WithTimeout(ctx, s.amTimeout)
 	defer cancel()
 	resp, err := s.am.GetUninstallSecret(callCtx, &am.GetUninstallSecretRequest{
 		GatewayInstanceId: s.instanceID,
@@ -51,7 +51,7 @@ func (s *sessionServer) negotiateUninstallSecret(ctx context.Context, ref *am.Se
 // khuôn dạng. Kết quả tạm sẽ được Agent đối chiếu ở lần mở sau; trả lý do
 // đóng khi có bằng chứng phiên đã hết hiệu lực.
 func (s *sessionServer) forwardUninstallReport(ctx context.Context, ref *am.SessionRef, report *uplink.UninstallSecretReport) uplink.CloseReason {
-	callCtx, cancel := context.WithTimeout(ctx, s.openTimeout)
+	callCtx, cancel := context.WithTimeout(ctx, s.amTimeout)
 	defer cancel()
 	_, err := s.am.ReportUninstallSecret(callCtx, &am.ReportUninstallSecretRequest{
 		GatewayInstanceId: s.instanceID,

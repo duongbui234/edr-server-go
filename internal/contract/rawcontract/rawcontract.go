@@ -5,7 +5,12 @@
 // không bên nào tự khai báo lại (ADR 0003).
 package rawcontract
 
-import "time"
+import (
+	"slices"
+	"time"
+
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+)
 
 // Topic là topic Agent Gateway ghi RawUplinkBatch của luồng TELEMETRY, key
 // agent_id (06.4 mục 1). Luồng ALERT dùng chung topic này khi Gateway nhận
@@ -16,6 +21,39 @@ const Topic = "agent.events.raw"
 
 // ScanTopic giữ lô SCAN, cùng thời hạn Retention với Topic (06.4 mục 1).
 const ScanTopic = "agent.scan"
+
+// EventStreams là các luồng có bản ghi trong kho sự kiện (06.1 "Trình tự
+// ghi lô" bước 3): Gateway ghi chúng lên bus, Agent Management cập nhật giờ
+// nhận sự kiện khi commit, công cụ phục hồi chặn và đối soát chúng. STATUS và
+// COMMAND_RESULT không lên bus sự kiện. Một bảng duy nhất để thêm luồng mới
+// chỉ sửa ở đây và TopicFor (J7 của code review Phase 2). Không sửa slice
+// này lúc chạy.
+var EventStreams = []uplinkv1.Stream{uplinkv1.Stream_STREAM_TELEMETRY, uplinkv1.Stream_STREAM_ALERT, uplinkv1.Stream_STREAM_SCAN}
+
+// IsEventStream báo stream thuộc EventStreams.
+//
+// Tham số:
+//   - stream: luồng của lô.
+func IsEventStream(stream uplinkv1.Stream) bool {
+	return slices.Contains(EventStreams, stream)
+}
+
+// TopicFor trả topic nguồn của một luồng sự kiện: TELEMETRY và ALERT lên
+// Topic, SCAN lên ScanTopic (06.4 mục 1).
+//
+// Tham số:
+//   - stream: luồng của lô.
+//
+// Trả topic và true với luồng sự kiện; "" và false với luồng khác.
+func TopicFor(stream uplinkv1.Stream) (string, bool) {
+	switch stream {
+	case uplinkv1.Stream_STREAM_TELEMETRY, uplinkv1.Stream_STREAM_ALERT:
+		return Topic, true
+	case uplinkv1.Stream_STREAM_SCAN:
+		return ScanTopic, true
+	}
+	return "", false
+}
 
 // Retention là thời hạn giữ bản ghi trên Topic trong lab (06.4 mục 1: 72
 // giờ). Đây là khoảng thời gian Event normalize còn đọc lại được để bắt kịp

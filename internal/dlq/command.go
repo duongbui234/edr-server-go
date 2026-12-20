@@ -15,6 +15,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
@@ -78,7 +79,8 @@ const usage = `dùng:
   edr-dlq show    [--topic events.raw.dlq] --partition P --offset O
   edr-dlq show    [--topic events.raw.dlq] --source <topic>:<partition>:<offset>
   edr-dlq replay  [--topic events.raw.dlq] --partition P --from O1 --to O2 [--error-code MÃ] [--dry-run]
-  edr-dlq rewind  --group GROUP --source <topic>:<partition>:<offset> [--dry-run]`
+  edr-dlq rewind  --group GROUP --source <topic>:<partition>:<offset> [--dry-run]
+--topic: events.raw.dlq (mặc định), agent.scan.dlq; events.norm.dlq chỉ stats và show`
 
 // Command chạy một lệnh con của công cụ DLQ (ticket 07):
 //
@@ -146,8 +148,16 @@ func newFlags(name string) (*flag.FlagSet, *string) {
 	return fl, topic
 }
 
-// checkTopic đòi topic là một topic DLQ công cụ được phép đọc (có đích phát
-// lại được cấp) và broker đã cấu hình.
+// readOnlyTopics là topic DLQ công cụ thống kê và xem được nhưng chưa có đích
+// phát lại đã chốt. events.norm.dlq giữ bản ghi Event sink tách ra vì sai so
+// với lược đồ kho (06.4 mục 1, ticket 08); đích phát lại của nó là việc mở 12
+// của 06.4 (quyết định điều phối 20/12/2026: làm stats và show, replay từ
+// chối rõ ràng).
+var readOnlyTopics = []string{sinkcontract.DLQTopic}
+
+// checkTopic đòi topic là một topic DLQ công cụ đọc được (có đích phát lại
+// được cấp hoặc thuộc readOnlyTopics) và broker đã cấu hình. Dùng cho stats
+// và show; replay dùng checkReplayTopic.
 //
 // Tham số:
 //   - opts:  cấu hình của lần chạy.
@@ -158,13 +168,33 @@ func checkTopic(opts Options, topic string) error {
 	if len(opts.Brokers) == 0 {
 		return fmt.Errorf("thiếu biến môi trường %s", EnvBrokers)
 	}
-	if _, ok := replayDestinations[topic]; !ok {
-		known := make([]string, 0, len(replayDestinations))
+	_, replayable := replayDestinations[topic]
+	if !replayable && !slices.Contains(readOnlyTopics, topic) {
+		known := slices.Clone(readOnlyTopics)
 		for name := range replayDestinations {
 			known = append(known, name)
 		}
 		slices.Sort(known)
 		return fmt.Errorf("--topic %q không phải topic DLQ công cụ đọc được (%s)", topic, strings.Join(known, ", "))
+	}
+	return nil
+}
+
+// checkReplayTopic như checkTopic, thêm điều kiện topic có đích phát lại được
+// cấp. Topic chỉ đọc bị từ chối trước khi mở client hay database, với lý do
+// rõ ràng thay vì lỗi từng bản ghi.
+//
+// Tham số:
+//   - opts:  cấu hình của lần chạy.
+//   - topic: giá trị cờ --topic.
+//
+// Trả lỗi của checkTopic, hoặc lỗi nêu topic chưa có đích phát lại.
+func checkReplayTopic(opts Options, topic string) error {
+	if err := checkTopic(opts, topic); err != nil {
+		return err
+	}
+	if _, ok := replayDestinations[topic]; !ok {
+		return fmt.Errorf("--topic %q chưa có đích phát lại đã chốt (06.4 việc mở 12); chỉ dùng stats và show", topic)
 	}
 	return nil
 }

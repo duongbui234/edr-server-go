@@ -43,6 +43,15 @@ before_seconds="${EDR_LOAD_BEFORE_SECONDS:-60}"
 fault_seconds="${EDR_LOAD_FAULT_SECONDS:-300}"
 after_seconds="${EDR_LOAD_AFTER_SECONDS:-300}"
 project_base="${EDR_LOAD_LAB_PROJECT:-edr-load-$$}"
+# Mỗi bài xoá cả volume của project <tiền tố>-<bài> khi kết thúc: tên trùng
+# lab làm việc sẽ xoá dữ liệu của nó, nên dừng trước khi đụng Docker (review
+# trục D, P1).
+for name in "$project_base" "${tests[@]/#/$project_base-}"; do
+  if [[ "$name" == "${COMPOSE_PROJECT_NAME:-edr-lab}" || "$name" == edr-lab ]]; then
+    echo "EDR_LOAD_LAB_PROJECT=$project_base cho project $name trùng lab làm việc; chọn tiền tố khác" >&2
+    exit 2
+  fi
+done
 port="${EDR_LOAD_LAB_PORT:-17443}"
 out_root="${EDR_LOAD_OUT_DIR:-$root/.lab-load/$(date -u +%Y%m%dT%H%M%SZ)}"
 base="https://127.0.0.1:$port"
@@ -369,7 +378,15 @@ YAML
   local rc sim_failed=0 name
   for i in "${!runs[@]}"; do
     name="$project-load-${runs[$i]}"
-    rc="$(docker wait "$name")"
+    # Trần chờ (review trục D, P7): hết giờ phát, hạn gửi nốt và hỏi tiếp
+    # mẫu của simulator (mỗi thứ 2 phút), cộng biên; quá trần thì coi
+    # container treo, dừng nó và tính là lỗi thay vì treo cả lượt.
+    local wait_left=$((start + duration + 600 - $(date +%s)))
+    if ! rc="$(timeout "$((wait_left > 60 ? wait_left : 60))" docker wait "$name")"; then
+      echo "[$test] ${runs[$i]}: container không dừng trong hạn" >&2
+      docker stop "$name" >/dev/null 2>&1 || true
+      rc=124
+    fi
     docker logs "$name" >"$dir/${runs[$i]}/sim.log" 2>&1 || true
     grep -E '^load agents=' "$dir/${runs[$i]}/sim.log" | sed "s/^/[$test] ${runs[$i]}: /" || true
     docker rm "$name" >/dev/null

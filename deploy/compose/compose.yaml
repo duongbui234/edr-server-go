@@ -232,6 +232,8 @@ services:
   #     broker chết.
   #   auto_create_topics_enabled=false: topic chỉ được tạo có chủ đích, gõ
   #     sai tên topic thì báo lỗi thay vì lặng lẽ ghi vào topic mới.
+  # Từ ticket 12, provision.sh còn bật kiểm ACL, cấp danh tính SCRAM, topic
+  # và ACL theo 06.4 mục 1 (xem chú thích trong tệp đó).
   # Chạy một lần rồi thoát; chạy lại vô hại.
   redpanda-config:
     image: redpandadata/redpanda:v26.3.1
@@ -242,13 +244,23 @@ services:
     network_mode: service:redpanda
     entrypoint: ["/bin/sh", "/etc/edr/provision.sh"]
     environment:
+      # Admin API trên loopback của broker (listener "local" của
+      # redpanda.yaml); job dùng chung mạng với redpanda nên gọi được.
       RPK_ADMIN_HOSTS: 127.0.0.1:9644
+      # CA lab để rpk xác minh chứng chỉ HTTPS của Admin API.
       RPK_ADMIN_TLS_CA: /etc/edr/store-tls/ca.crt
+      # Cổng Kafka TLS để tạo topic và ACL.
       RPK_BROKERS: redpanda:9092
+      # CA lab để rpk xác minh chứng chỉ của cổng Kafka.
       RPK_TLS_CA: /etc/edr/store-tls/ca.crt
+      # Danh tính cấp quyền (superuser duy nhất, 06.4 mục 1); chỉ job cấu
+      # hình và kiểm lab dùng.
       RPK_USER: edr_provision
+      # Redpanda của lab chỉ bật SCRAM-SHA-256.
       RPK_SASL_MECHANISM: SCRAM-SHA-256
       RPK_PASS: ${EDR_KAFKA_PROVISION_PASSWORD:?đặt trong deploy/compose/.env}
+      # Mật khẩu từng danh tính runtime; provision.sh tạo hoặc cập nhật danh
+      # tính với mật khẩu này ở mỗi lần dựng lab.
       EDR_KAFKA_AGENT_GATEWAY_PASSWORD: ${EDR_KAFKA_AGENT_GATEWAY_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD: ${EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_IDENTITY_ACCESS_PASSWORD: ${EDR_KAFKA_IDENTITY_ACCESS_PASSWORD:?đặt trong deploy/compose/.env}
@@ -330,9 +342,13 @@ services:
     environment:
       # Broker Kafka trong mạng data; cấu hình từ chối chạy khi thiếu.
       EDR_EVENT_NORMALIZE_KAFKA_BROKERS: redpanda:9092
+      # Danh tính SCRAM riêng của Event normalize; ACL chỉ cho đọc
+      # agent.events.raw, agent.scan và ghi events.norm cùng hai DLQ.
       EDR_KAFKA_USER: event-normalize
+      # Luôn bật TLS và SCRAM trong lab; chỉ fixture test đặt false.
       EDR_VECTOR_KAFKA_SECURE: "true"
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_EVENT_NORMALIZE_PASSWORD:?đặt trong deploy/compose/.env}
+      # CA lab (mount từ *store-ca) để xác minh chứng chỉ của broker.
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
     depends_on:
       # Chỉ chạy khi cụm đã đúng cấu hình và topic nguồn, đích đã có (lab
@@ -411,11 +427,16 @@ services:
     command: ["event-sink"]
     environment:
       EDR_EVENT_SINK_KAFKA_BROKERS: redpanda:9092
+      # Danh tính SCRAM riêng của Event sink; ACL chỉ cho đọc events.norm và
+      # ghi events.norm.dlq.
       EDR_KAFKA_USER: event-sink
+      # Luôn bật TLS và SCRAM trong lab; chỉ fixture test đặt false.
       EDR_VECTOR_KAFKA_SECURE: "true"
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
+      # CA lab để xác minh chứng chỉ của broker.
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
-      # HTTP trong mạng data; TLS thuộc ticket 12.
+      # ClickHouse qua HTTPS 8443 trong mạng data (ticket 12), xác minh bằng
+      # CA lab, đăng nhập bằng tài khoản chỉ ghi edr_event_sink.
       EDR_CLICKHOUSE_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT: https://clickhouse:8443
       EDR_EVENT_SINK_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
@@ -448,6 +469,11 @@ services:
   prometheus:
     build: ../prometheus
     image: edr-prometheus:dev
+    # --config.file: cấu hình scrape đóng gói trong image (deploy/prometheus).
+    # --storage.tsdb.path: dữ liệu trong volume prometheus-data, còn sau khi
+    #   dựng lại container.
+    # --storage.tsdb.retention.time=7d: giữ 7 ngày, bằng cửa sổ offsetHistory
+    #   mà Event Search dùng để tính tuổi chờ trên bus (LLD 9.1 mục 5.2).
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
     # Sau khi quyền quản trị HTTP đã bật, chỉ truy vấn /public_metrics.
     depends_on:
@@ -459,7 +485,10 @@ services:
       - ${EDR_STORE_TLS_DIR:-./store-tls}/prometheus.key:/etc/edr/store-tls/client.key:ro
       - prometheus-data:/prometheus
     healthcheck:
+      # /-/ready trả 200 khi Prometheus đã đọc xong cấu hình và TSDB.
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      # Như các service khác: hỏi mỗi 5 giây, tối đa 20 lần (khoảng 100
+      # giây) trước khi Compose coi service là không khoẻ.
       interval: 5s
       timeout: 3s
       retries: 20
@@ -709,13 +738,19 @@ services:
     image: edr-event-search:dev
     environment:
       EDR_EVENT_SEARCH_DATABASE_URL: postgres://event_search_runtime:${EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_event_search?sslmode=disable
-      # TLS và danh tính kho được mở rộng ở ticket 12.
+      # ClickHouse qua HTTPS 8443 (ticket 12), xác minh bằng CA lab, đăng
+      # nhập bằng tài khoản chỉ SELECT edr_event_search.
       EDR_EVENT_SEARCH_CLICKHOUSE_URL: https://clickhouse:8443
       EDR_EVENT_SEARCH_CLICKHOUSE_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
       # Không depends_on: mất số đo không làm Event Search ngừng đọc kho.
       EDR_EVENT_SEARCH_PROMETHEUS_URL: http://prometheus:9090
+      # Dung sai lệch giờ giữa Event Search và giờ mẫu Prometheus; mẫu ở
+      # tương lai quá dung sai bị bỏ (LLD 9.1 mục 5.2). 5 giây: đã đưa vào
+      # bản nháp, chưa chốt (LLD 9.1 việc mở 4).
       EDR_EVENT_SEARCH_MAX_CLOCK_SKEW: ${EDR_EVENT_SEARCH_MAX_CLOCK_SKEW:-5s}
+      # Ghi kiểm toán trước khi trả dữ liệu tra cứu (06.23); tắt chỉ để
+      # thử, không tắt trong lab dùng thật.
       EDR_EVENT_SEARCH_AUDIT_ENABLED: ${EDR_EVENT_SEARCH_AUDIT_ENABLED:-true}
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     depends_on:
@@ -732,6 +767,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
     stop_grace_period: 20s
     networks: [backend, data]
 
@@ -874,8 +910,9 @@ services:
       # Role riêng của lệnh phục hồi (migration 00018): ghi bảng chặn, thêm
       # epoch và chỗ giữ; không đọc hồ sơ Agent, không dời mốc.
       EDR_AGENT_MANAGEMENT_DATABASE_URL: postgres://agent_management_restore:${EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_agent_management?sslmode=disable
-      # Danh tính SCRAM "restore" của ticket 12: chỉ READ bốn topic nguồn và
-      # DLQ, không có quyền group nên đọc thẳng partition.
+      # Danh tính SCRAM "restore" của ticket 12: chỉ READ hai topic nguồn và
+      # ba DLQ (cả events.norm.dlq của Event sink), không có quyền group nên
+      # đọc thẳng partition.
       EDR_AGENT_MANAGEMENT_RESTORE_KAFKA_BROKERS: redpanda:9092
       EDR_KAFKA_USER: restore
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}

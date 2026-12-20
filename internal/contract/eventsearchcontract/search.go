@@ -7,26 +7,75 @@ import (
 )
 
 const (
-	EventsPath       = "/api/v1/events"
-	EventPath        = EventsPath + "/{event_id}"
-	LastIngestPath   = "/api/v1/machines/{machine_id}/installations/{agent_id}/last-ingest"
-	EventsRead       = "events.read"
-	CollectionPath   = "/api/v1/collection/status"
-	CollectionRead   = "collection.read"
-	CollectionNoData = "no_data" // Thiếu số đo hợp lệ cho chặng.
+	// EventsPath: tuyến REST tra danh sách sự kiện (06.23 mục 3, "Phần bổ sung Phase 2"), API
+	// Gateway phục vụ và chuyển sang Event Search qua ReadEvents.
+	EventsPath = "/api/v1/events"
+	// EventPath: tuyến REST đọc một sự kiện theo event_id (06.23 mục 3, "Phần bổ sung Phase 2").
+	EventPath = EventsPath + "/{event_id}"
+	// LastIngestPath: tuyến REST đọc giờ nhận gần nhất của một bản cài trên
+	// một Máy (06.23 mục 3, "Phần bổ sung Phase 2"), cho trang Máy của Web Console.
+	LastIngestPath = "/api/v1/machines/{machine_id}/installations/{agent_id}/last-ingest"
+	// EventsRead: hành động phân quyền của ba tuyến sự kiện; Identity &
+	// Access kiểm vai trò có hành động này trước khi API Gateway gọi Event
+	// Search.
+	EventsRead = "events.read"
+	// CollectionPath: tuyến REST tình trạng thu thập theo chặng (06.23 mục 3,
+	// "Phần bổ sung Phase 2"), chuyển sang Event Search qua ReadCollection.
+	CollectionPath = "/api/v1/collection/status"
+	// CollectionRead: hành động phân quyền của CollectionPath.
+	CollectionRead = "collection.read"
+	// CollectionNoData: trạng thái chặng khi thiếu số đo hợp lệ (Console hiện
+	// "Chưa có số liệu").
+	CollectionNoData = "no_data"
+	// CollectionNormal: trạng thái chặng khi bản ghi chờ lâu nhất dưới 60 giây
+	// và đích không lỗi (LLD 9.1 mục 5.2).
+	CollectionNormal = "normal"
+	// CollectionSlow: trạng thái chặng khi bản ghi chờ lâu nhất từ 60 giây,
+	// hoặc đích vừa bắt đầu lỗi (LLD 9.1 mục 5.2).
+	CollectionSlow = "slow"
+	// CollectionDegraded: trạng thái chặng khi bản ghi chờ lâu nhất từ 300
+	// giây, hoặc đích lỗi liên tục từ 60 giây (LLD 9.1 mục 5.2).
+	CollectionDegraded = "degraded"
 
-	Domain      = "event-search.edr" // Nguồn lý do lỗi nội bộ cho API Gateway.
-	RangeLimit  = "EVENT_TIME_RANGE_LIMIT"
-	PageLimit   = "EVENT_PAGE_LIMIT"
-	UserLimit   = "EVENT_USER_QUERY_LIMIT"
-	GlobalLimit = "EVENT_GLOBAL_QUERY_LIMIT"
-	Timeout     = "EVENT_QUERY_TIMEOUT"
+	// Domain: domain của ErrorInfo trong lỗi Event Search trả API Gateway;
+	// API Gateway chỉ đổi reason của đúng domain này thành mã HTTP.
+	Domain = "event-search.edr"
+	// RangeLimitReason: reason khi khoảng thời gian vượt MaxRange
+	// (INVALID_ARGUMENT, HTTP 400).
+	RangeLimitReason = "EVENT_TIME_RANGE_LIMIT"
+	// PageLimitReason: reason khi cỡ trang vượt MaxPage (INVALID_ARGUMENT,
+	// HTTP 400).
+	PageLimitReason = "EVENT_PAGE_LIMIT"
+	// UserLimitReason: reason khi một người dùng đã có đủ lượt tra cứu đồng
+	// thời (RESOURCE_EXHAUSTED, HTTP 429).
+	UserLimitReason = "EVENT_USER_QUERY_LIMIT"
+	// GlobalLimitReason: reason khi toàn lab đã có đủ lượt tra cứu đồng thời
+	// (RESOURCE_EXHAUSTED, HTTP 429).
+	GlobalLimitReason = "EVENT_GLOBAL_QUERY_LIMIT"
+	// TimeoutReason: reason khi truy vấn ClickHouse vượt QueryTimeout (HTTP
+	// 503).
+	TimeoutReason = "EVENT_QUERY_TIMEOUT"
 
-	MaxRange     = 30 * 24 * time.Hour
+	// MaxRange: khoảng thời gian dài nhất của một lượt tra cứu (06.23: 30
+	// ngày), để một truy vấn không quét cả kho.
+	MaxRange = 30 * 24 * time.Hour
+	// DefaultRange: khoảng mặc định khi yêu cầu không ghi from/to (24 giờ).
 	DefaultRange = 24 * time.Hour
+	// QueryTimeout: hạn của một truy vấn ClickHouse; quá hạn thì trả
+	// TimeoutReason thay vì giữ kết nối.
 	QueryTimeout = 30 * time.Second
-	DefaultPage  = 50
-	MaxPage      = 200
+	// DefaultPage: cỡ trang khi yêu cầu không ghi limit.
+	DefaultPage = 50
+	// MaxPage: cỡ trang lớn nhất; lớn hơn thì trả PageLimitReason.
+	MaxPage = 200
+	// MaxUserQueries: số lượt tra cứu một người dùng được chạy cùng lúc trên
+	// một instance Event Search (06.23 mục 3); lượt kế tiếp trả
+	// UserLimitReason thay vì xếp hàng.
+	MaxUserQueries = 2
+	// MaxGlobalQueries: số lượt tra cứu cả lab được chạy cùng lúc trên một
+	// instance Event Search (06.23 mục 3), để ClickHouse không nhận quá số
+	// truy vấn nó chịu được; lượt kế tiếp trả GlobalLimitReason.
+	MaxGlobalQueries = 8
 )
 
 // ValidEventID kiểm ID từ đường dẫn, cursor hoặc kho theo 06.4.

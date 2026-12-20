@@ -193,7 +193,7 @@ func TestEnrollmentConflictDecision(t *testing.T) {
 func pendingAdmin(t *testing.T, l *lab) (am.AgentAdministrationServiceClient, *am.AdminActor) {
 	t.Helper()
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
 	if err != nil {
 		t.Fatal(err)
 	}

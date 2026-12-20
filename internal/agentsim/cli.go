@@ -98,7 +98,7 @@ const (
 	cmdProtection = "protection"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
-		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdLoadEnroll + " | " + cmdLoad
+		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -113,8 +113,10 @@ type cliEnv struct {
 	stdout io.Writer
 }
 
-// commands ánh xạ tên lệnh con sang hàm chạy nó. Thêm lệnh con chỉ cần thêm
-// một dòng ở đây và ở usage.
+// commands ánh xạ tên lệnh con dùng tệp trạng thái đơn sang hàm chạy nó.
+// Thêm lệnh con loại này cần một dòng ở đây và một mục ở usage; lệnh của
+// chế độ tải (cấu hình riêng) đăng ký ở loadCommands (load_cli.go) và cũng
+// cần một mục ở usage.
 var commands = map[string]func(context.Context, cliEnv) error{
 	cmdEnroll:       runEnroll,
 	cmdKT05:         runKT05Command,
@@ -154,6 +156,9 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
 //	load     chạy bài thử tải (RunLoad), ghi kết quả thô vào cùng thư mục.
+//	load-report
+//	         đọc kết quả thô của một bài trong EDR_AGENT_SIM_LOAD_REPORT_DIR
+//	         (LoadReport), in report.md ra stdout.
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -172,12 +177,17 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     (protection);
 //     "load-enroll agents=…" (load-enroll);
 //     "load agents=… generated=… acked=… failed=… acks=… samples=…
-//     pages=…" (load).
+//     pages=…" (load);
+//     nội dung report.md nhiều dòng (load-report).
 //
-// Trả lỗi khi lệnh con sai; cấu hình sai, CA hay tệp trạng thái đọc không
-// được; Enroll thất bại; với kt05 khi phiên hay lô thất bại; với
-// fetch-package khi tên tệp gói không hợp lệ, không tạo được thư mục tải,
-// hay tải gói lỗi (xem DownloadPackage).
+// Trả lỗi khi lệnh con sai; cấu hình sai, gồm EDR_AGENT_SIM_DELIVER_TIMEOUT,
+// EDR_AGENT_SIM_QUEUE_LIMIT_BYTES hay EDR_AGENT_SIM_PLAN_UNTIL không dương,
+// hoặc biến của chế độ tải sai (LoadConfig.validate); CA hay tệp trạng thái
+// đọc không được; Enroll thất bại; với kt05, kt05-plan, queue-full,
+// new-queue, protection khi phiên hay lô thất bại; với fetch-package khi tên
+// tệp gói không hợp lệ, không tạo được thư mục tải, hay tải gói lỗi (xem
+// DownloadPackage); với load khi đăng ký hay bài thử lỗi (RunLoad); với
+// load-report khi không đọc được kết quả thô hoặc có phép kiểm không đạt.
 func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	if len(args) != 1 {
 		return errors.New(usage)

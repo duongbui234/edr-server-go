@@ -53,7 +53,7 @@
 <circle class="step" cx="22" cy="334" r="11"/>
 <text x="22" y="339" class="number">4</text>
 <path class="wire" d="M325 334 H506" marker-end="url(#p2-khoi-phuc-tip)"/>
-<text x="416" y="322">Ghi phạm vi chặn 44–44</text>
+<text x="416" y="322">Ghi phạm vi chặn 44</text>
 <text x="416" y="355" class="sub">trước khi mở lại dịch vụ</text>
 <circle class="step" cx="22" cy="399" r="11"/>
 <text x="22" y="404" class="number">5</text>

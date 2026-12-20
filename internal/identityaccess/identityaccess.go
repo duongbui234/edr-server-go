@@ -45,6 +45,11 @@ type Config struct {
 	// KafkaBrokers là danh sách host:port của Redpanda, phân tách bởi dấu phẩy,
 	// nơi worker outbox gửi cảnh báo khoá tài khoản lên topic alert (ADR 0005).
 	KafkaBrokers []string `env:"EDR_IDENTITY_ACCESS_KAFKA_BROKERS,required" envSeparator:","`
+	// GroupScopeFixture bật đọc bảng fixture giới hạn nhóm iam_user_group_scope
+	// trong Check. Chỉ lab nghiệm thu (lab-events, lab-console) đặt true; mặc
+	// định false nên bộ cài sản phẩm không có đường thu hẹp phạm vi qua SQL
+	// (quyết định điều phối 20/12/2026, 06.23 việc mở 10).
+	GroupScopeFixture bool `env:"EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE" envDefault:"false"`
 }
 
 // Run mở DB, xác thực danh tính nội bộ, ghi mốc bật kiểm toán rồi mới báo
@@ -104,7 +109,14 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	defer srv.Stop()
 	probes := health.NewServer()
 	healthv1.RegisterHealthServer(srv, probes)
-	iam.RegisterIdentityAccessServiceServer(srv, NewAuthServer(NewStore(db, recorder), cfg.ConsoleOrigin))
+	var opts []Option
+	if cfg.GroupScopeFixture {
+		// Ghi log để người vận hành thấy ngay khi cấu hình lab lọt vào môi
+		// trường khác: Check sẽ thu hẹp phạm vi theo bảng fixture.
+		rt.Log.Warn("đang bật fixture giới hạn nhóm của lab nghiệm thu")
+		opts = append(opts, WithGroupScopeFixture())
+	}
+	iam.RegisterIdentityAccessServiceServer(srv, NewAuthServer(NewStore(db, recorder), cfg.ConsoleOrigin, opts...))
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()

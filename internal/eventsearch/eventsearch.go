@@ -42,13 +42,25 @@ type Config struct {
 	ClickHousePassword string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD,required"`
 	// ClickHouseCAFile là CA của kho do triển khai cấp.
 	ClickHouseCAFile string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_CA_FILE,required"`
-	// MaxClockSkew là dung sai không âm theo mili giây; 0 tắt phần bù giờ.
+	// MaxClockSkew là dung sai lệch đồng hồ không âm, tính theo mili giây; 0
+	// tắt phần bù giờ. Một giá trị dùng cho ba cặp đồng hồ:
+	//   - hạn lưu expires_at do Event normalize hoặc Event sink ghi, so với
+	//     đồng hồ Event Search (06.4 mục 5);
+	//   - giờ đánh giá và mẫu của Prometheus, so với đồng hồ Event Search
+	//     (LLD 9.1 mục 5.2);
+	//   - giờ nhận Status do Agent Management xuất, so với đồng hồ Event
+	//     Search (chặng Agent).
+	// Các cặp cần dung sai khác nhau thì phải tách thành nhiều biến.
 	MaxClockSkew time.Duration `env:"EDR_EVENT_SEARCH_MAX_CLOCK_SKEW" envDefault:"5s"`
 	// PrometheusURL ở mạng data; rỗng nghĩa là chỉ cung cấp truy vấn sự kiện.
 	PrometheusURL string `env:"EDR_EVENT_SEARCH_PROMETHEUS_URL"`
-	// AuditEnabled bật ghi trước khi trả dữ liệu; DatabaseURL dùng role chỉ INSERT.
-	AuditEnabled bool   `env:"EDR_EVENT_SEARCH_AUDIT_ENABLED" envDefault:"true"`
-	DatabaseURL  string `env:"EDR_EVENT_SEARCH_DATABASE_URL"`
+	// AuditEnabled bật ghi kiểm toán trước khi trả dữ liệu (mặc định bật).
+	AuditEnabled bool `env:"EDR_EVENT_SEARCH_AUDIT_ENABLED" envDefault:"true"`
+	// DatabaseURL là DSN của role runtime chỉ INSERT audit_events. Bắt buộc
+	// khi AuditEnabled; chỉ được bỏ trống khi tắt kiểm toán. Không khai
+	// "required" vì lệnh migrate và cấu hình tắt kiểm toán không cần nó; Run
+	// tự kiểm.
+	DatabaseURL string `env:"EDR_EVENT_SEARCH_DATABASE_URL"`
 }
 
 // Run dùng ctx của app, log/metrics/readiness từ rt và cfg từ môi trường.
@@ -57,6 +69,11 @@ type Config struct {
 func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if cfg.MaxClockSkew < 0 || cfg.MaxClockSkew%time.Millisecond != 0 {
 		return errors.New("EDR_EVENT_SEARCH_MAX_CLOCK_SKEW phải không âm và là số nguyên mili giây")
+	}
+	// DSN rỗng thì pgx lùi về PGHOST, PGUSER hay localhost: báo thiếu biến
+	// thay vì nối nhầm database hoặc báo lỗi kết nối khó hiểu.
+	if cfg.AuditEnabled && cfg.DatabaseURL == "" {
+		return errors.New(DatabaseEnv + " bắt buộc khi EDR_EVENT_SEARCH_AUDIT_ENABLED=true")
 	}
 	id, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
 	if err != nil {
@@ -132,8 +149,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		srv.GracefulStop()
 		close(drained)
 	}()
-	// Chia đôi thời hạn dừng, luôn chừa phần dương cho audit dù timeout là 1ns.
-	drain := cfg.ShutdownTimeout / 2
+	// Như mọi service (CODING_STANDARDS "Ngân sách tắt máy"): 2/3 thời hạn
+	// dừng cho lượt đọc đang chạy, phần còn lại cho dòng kiểm toán tắt.
+	drain := cfg.DrainTimeout()
 	select {
 	case <-drained:
 	case <-time.After(drain):

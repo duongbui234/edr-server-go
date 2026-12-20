@@ -119,8 +119,8 @@ type LoadSummary struct {
 
 // ackRow là một Ack telemetry, một dòng của acks.csv.
 type ackRow struct {
-	agent int
-	obs   AckObservation
+	agent int            // Chỉ số Agent nhận Ack (cột index của agents.csv).
+	obs   AckObservation // Mốc nhận Ack và độ trễ từ lần gửi cuối, lần gửi đầu.
 }
 
 // loadAgent là trạng thái chạy của một Agent trong RunLoad.
@@ -142,11 +142,11 @@ type loadAgent struct {
 	// mu giữ các trường dưới, vì bộ sinh và vòng gửi (OnAck) chạy hai goroutine.
 	mu        sync.Mutex
 	sampled   map[int64]time.Time // Số được lấy mẫu chưa Ack → giờ phát sinh.
-	generated int64
-	batches   int
-	first     time.Time
-	last      time.Time
-	err       error
+	generated int64               // Số bản ghi telemetry đã sinh và xếp hàng trong bài.
+	batches   int                 // Số lô telemetry đã được Ack.
+	first     time.Time           // Giờ phát sinh của bản ghi đầu tiên; rỗng khi chưa sinh.
+	last      time.Time           // Giờ phát sinh của bản ghi cuối cùng.
+	err       error               // Lỗi đầu tiên làm Agent dừng; nil khi chạy hết bài.
 }
 
 // loadRun gom quan sát của mọi Agent trong một RunLoad.
@@ -333,8 +333,11 @@ func (lc LoadConfig) validate() error {
 		return fmt.Errorf("EDR_AGENT_SIM_LOAD_WINDOW = %s, phải dương", lc.Window)
 	case lc.Duration < 0 || lc.Drain < 0:
 		return errors.New("EDR_AGENT_SIM_LOAD_DURATION và EDR_AGENT_SIM_LOAD_DRAIN không được âm")
-	case lc.SampleEvery < 0 || lc.PageEvery < 0:
-		return errors.New("EDR_AGENT_SIM_LOAD_SAMPLE_EVERY và EDR_AGENT_SIM_LOAD_PAGE_EVERY không được âm")
+	// Hai điều kiện tách riêng để thông báo chỉ nêu đúng biến bị sai.
+	case lc.SampleEvery < 0:
+		return fmt.Errorf("EDR_AGENT_SIM_LOAD_SAMPLE_EVERY = %d, không được âm", lc.SampleEvery)
+	case lc.PageEvery < 0:
+		return fmt.Errorf("EDR_AGENT_SIM_LOAD_PAGE_INTERVAL = %s, không được âm", lc.PageEvery)
 	case lc.APIURL != "" && (lc.APIOrigin == "" || lc.APIUser == "" || lc.APIPassword == ""):
 		return errors.New("hỏi Event Search cần EDR_AGENT_SIM_LOAD_API_ORIGIN, EDR_AGENT_SIM_LOAD_API_USER và EDR_AGENT_SIM_LOAD_API_PASSWORD")
 	}
@@ -737,8 +740,9 @@ func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples
 		return strconv.FormatInt(t.UnixMilli(), 10)
 	}
 	tables := map[string][][]string{
-		"agents.csv":  {{"index", "hostname", "agent_id", "queue_epoch", "generated", "acked_seq", "batches", "sessions", "retries", "degraded", "first_event_ms", "last_event_ms", "error"}},
-		"acks.csv":    {{"agent", "ack_ms", "elapsed_us", "first_seq", "records"}},
+		"agents.csv": {{"index", "hostname", "agent_id", "queue_epoch", "generated", "acked_seq", "batches", "sessions", "retries", "degraded", "first_event_ms", "last_event_ms", "error"}},
+		// first_elapsed_us ở cuối: load-report đọc tệp cũ không có cột này.
+		"acks.csv":    {{"agent", "ack_ms", "elapsed_us", "first_seq", "records", "first_elapsed_us"}},
 		"samples.csv": {{"agent", "seq", "event_id", "event_ms", "acked_ms", "visible_ms", "latency_ms", "polls", "errors", "status"}},
 		"pages.csv":   {{"started_ms", "elapsed_ms", "items", "error"}},
 	}
@@ -754,6 +758,7 @@ func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples
 		tables["acks.csv"] = append(tables["acks.csv"], []string{
 			strconv.Itoa(r.agent), ms(r.obs.At), strconv.FormatInt(r.obs.Elapsed.Microseconds(), 10),
 			strconv.FormatInt(r.obs.FirstSeq, 10), strconv.Itoa(r.obs.Records),
+			strconv.FormatInt(r.obs.FirstElapsed.Microseconds(), 10), // Từ lần gửi đầu (ngưỡng Q33).
 		})
 	}
 	for _, s := range samples {
