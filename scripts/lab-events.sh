@@ -328,6 +328,19 @@ detail_code() { console_curl -b "$1" -o /dev/null -w '%{http_code}' "$base/api/v
 # lại mỗi lần để dùng được trong eventually.
 detail_is() { same "$(detail_code "$1" "$2")" "$3"; }
 
+# search_ready đạt khi API Gateway trả 200 cho một lượt tra cứu của
+# Administrator trên sự kiện của Agent $1: lượt này cần cả ảnh chụp khoảng
+# chặn của Agent Management lẫn Event Search. Dùng sau khi các service đó khởi
+# động lại mà API Gateway thì không. DNS nhúng của Docker xoá tên container
+# đang dừng, resolver DNS của gRPC trong API Gateway nhận 0 địa chỉ và chỉ tra
+# lại theo backoff mũ (1 s nhân 1,6 mỗi lần, tới 120 s). Đo ngày 20/12/2026:
+# API Gateway trả 503 thêm 10–25 giây sau khi mọi service báo sẵn sàng. Kiểm
+# hành vi đọc ngay lúc đó sẽ đỏ vì lỗi kết nối, không phải vì hành vi sai.
+search_ready() {
+  same "$(console_curl -b "$admin_jar" -o /dev/null -w '%{http_code}' \
+    "$base/api/v1/events?agent_id=$1&time_basis=event&$window_all&limit=1")" 200
+}
+
 # machine_of in Machine ID của Agent $1 (đọc Agent Management bằng superuser).
 machine_of() { psql_super edr_agent_management "SELECT machine_id FROM agent WHERE agent_id = '$1'"; }
 
@@ -578,6 +591,7 @@ restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&
 require "khôi phục: dừng ba dịch vụ, lập phạm vi chặn rồi mới mở lại" \
   grep -q '✔ đã khởi động lại agent-gateway agent-management event-search' <<<"$restored"
 require "mọi service sẵn sàng sau khi khôi phục" wait_ready
+require "API Gateway tra cứu lại được sau khi khôi phục" eventually 120 search_ready "$q50"
 check "phạm vi chặn KT-05 (Q50) là TELEMETRY 44–44" same "$(holds_of "$q50")" "1:44-44"
 check "phạm vi chặn KT-MISS là TELEMETRY 44–44" same "$(holds_of "$q50miss")" "1:44-44"
 check "phạm vi chặn KT-Q49 là epoch B 1–500 (chưa xác định)" same "$(holds_of "$q49")" "1:1-500"
@@ -629,6 +643,7 @@ check "đối soát giữ 44 của KT-MISS vì thiếu byte gốc ($(grep -o 're
 check "gửi lại 44 vẫn nhận RETRY_LATER" grep -q 'RETRY_LATER' <<<"$(plan_err q50miss 44)"
 "${compose[@]}" restart agent-management >/dev/null 2>&1
 require "Agent Management sẵn sàng sau khởi động lại" wait_ready
+require "API Gateway tra cứu lại được sau khi Agent Management khởi động lại" eventually 120 search_ready "$q50miss"
 check "phạm vi chặn còn sau khởi động lại" same "$(holds_of "$q50miss")" "1:44-44"
 check "Prometheus thấy đúng một khoảng đang chặn" eventually 90 prom_has 'edr_agent_management_receive_holds==1'
 check "44 của KT-MISS không hiện ở danh sách và chi tiết" \
