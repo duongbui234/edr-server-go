@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Chạy Playwright trên image Console, IAM và đường Agent của cùng cây mã.
+# Chạy Playwright trên image Console, IAM và pipeline sự kiện của cùng cây mã.
 # Project và tệp môi trường tạm bảo vệ lab sẵn có trên máy chạy kiểm thử.
 set -euo pipefail
 
@@ -11,7 +11,7 @@ export EDR_CONSOLE_TEST_SELF_SIGNED=1
 export EDR_PHASE1_COMPOSE_FILE="$root/deploy/compose/compose.yaml"
 export EDR_PHASE1_COMPOSE_OVERRIDE="$tmp/override.yaml"
 export EDR_PHASE1_COMPOSE_ENV="$tmp/deploy/compose/.env"
-export EDR_PHASE1_COMPOSE_PROJECT="edr-console-$$"
+export EDR_PHASE1_COMPOSE_PROJECT="${EDR_CONSOLE_LAB_PROJECT:-edr-console-$$}"
 compose=(docker compose -p "$EDR_PHASE1_COMPOSE_PROJECT" --env-file "$EDR_PHASE1_COMPOSE_ENV"
   -f "$EDR_PHASE1_COMPOSE_FILE" -f "$EDR_PHASE1_COMPOSE_OVERRIDE")
 
@@ -23,7 +23,14 @@ cleanup() {
     if ((status != 0)); then
       "${compose[@]}" logs --tail 80 --no-color >&2 || true
     fi
-    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    # Phiên Agent chạy bằng compose run có thể còn giữ volume sau compose down.
+    local -a oneoffs=()
+    mapfile -t oneoffs < <(docker ps -aq --filter "label=com.docker.compose.project=$EDR_PHASE1_COMPOSE_PROJECT" \
+      --filter "label=com.docker.compose.oneoff=True")
+    if ((${#oneoffs[@]})); then
+      docker rm -f "${oneoffs[@]}" >/dev/null 2>&1 || true
+    fi
+    "${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
   fi
   rm -rf "$tmp"
 }
@@ -68,7 +75,8 @@ networks:
 YAML
 
 "${compose[@]}" build agent-sim
-"${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway
+# API Gateway vẫn khởi động độc lập với kho; bài duyệt sự kiện cần đủ pipeline.
+"${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway event-normalize event-sink event-search
 export EDR_CONSOLE_TEST_USERNAME=edr-console-admin
 export EDR_CONSOLE_TEST_PASSWORD="console-$(head -c 24 /dev/urandom | base64)"
 "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init \

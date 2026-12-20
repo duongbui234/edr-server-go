@@ -289,12 +289,14 @@ func machineGroups(ctx context.Context, tx *sql.Tx, scope adminScope) ([]*am.Age
 	return groups, rows.Err()
 }
 
-// machineInstallations đọc lịch sử theo machineID, giới hạn bản cài và liên
-// kết thay thế theo nhóm thực. Chỉ đọc metadata chứng chỉ trong cùng snapshot.
+// machineInstallations đọc lịch sử theo machineID trong snapshot tx của
+// GetMachine. scope lọc bản cài và liên kết thay thế theo nhóm thực.
+// Trả metadata chứng chỉ và hai mốc của từng bản cài, hoặc lỗi đọc database.
 func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, machineID uuid.UUID) ([]*am.MachineInstallation, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT a.agent_id, a.install_id, a.group_id, a.enrolled_at, a.agent_version, a.lifecycle,
-		       COALESCE(replacement.agent_id::text, ''), cert.serial_hex, cert.not_before, cert.not_after, cert.revoked_at
+		       COALESCE(replacement.agent_id::text, ''), cert.serial_hex, cert.not_before, cert.not_after, cert.revoked_at,
+		       seen.last_seen_at, received.last_event_received_at
 		FROM agent a
 		LEFT JOIN agent replacement ON replacement.agent_id = a.replaced_by AND replacement.machine_id = a.machine_id
 			AND ($2 OR replacement.group_id = ANY($3::uuid[]))
@@ -304,6 +306,18 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, mac
 			ORDER BY (revoked_at IS NOT NULL), not_before DESC, serial_hex
 			LIMIT 1
 		) cert ON true
+		LEFT JOIN (
+			-- Giữ lần thấy cuối của bản cài cũ dù phiên đã thôi là hiện hành.
+			SELECT s.agent_id, max(s.last_seen_at) AS last_seen_at
+			FROM agent_session s JOIN agent owner USING (agent_id)
+			WHERE owner.machine_id = $1 AND ($2 OR owner.group_id = ANY($3::uuid[]))
+			GROUP BY s.agent_id
+		) seen ON seen.agent_id = a.agent_id
+		LEFT JOIN LATERAL (
+			-- Chỉ commit lô sự kiện cập nhật cột này. Mốc số thứ tự có thể đổi độc lập.
+			SELECT max(last_event_received_at) AS last_event_received_at
+			FROM agent_receive_cursor WHERE agent_id = a.agent_id
+		) received ON true
 		WHERE a.machine_id = $1 AND ($2 OR a.group_id = ANY($3::uuid[]))
 		ORDER BY a.enrolled_at DESC, a.agent_id`, machineID, scope.all, scope.groups)
 	if err != nil {
@@ -314,12 +328,15 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, mac
 	for rows.Next() {
 		var install am.MachineInstallation
 		var certSerial sql.NullString
-		var enrolled, notBefore, notAfter, revoked sql.NullTime
+		var enrolled, notBefore, notAfter, revoked, seen, received sql.NullTime
 		if err := rows.Scan(&install.AgentId, &install.InstallId, &install.GroupId, &enrolled,
-			&install.AgentVersion, &install.Lifecycle, &install.ReplacedBy, &certSerial, &notBefore, &notAfter, &revoked); err != nil {
+			&install.AgentVersion, &install.Lifecycle, &install.ReplacedBy, &certSerial, &notBefore, &notAfter, &revoked,
+			&seen, &received); err != nil {
 			return nil, err
 		}
 		install.EnrolledAt = machineTimestamp(enrolled)
+		install.LastSeenAt = machineTimestamp(seen)
+		install.LastEventReceivedAt = machineTimestamp(received)
 		if certSerial.Valid {
 			install.Certificate = &am.MachineCertificate{
 				SerialHex: certSerial.String, NotBefore: machineTimestamp(notBefore),

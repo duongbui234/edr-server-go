@@ -63,6 +63,71 @@ async function authHeaders(context: BrowserContext, origin: string) {
   return { Origin: origin, "X-CSRF-Token": (await current.json()).csrf_token as string };
 }
 
+test("KT-05 qua chi tiết Máy, Xem sự kiện và chi tiết OCSF", async ({ page, context }) => {
+  test.skip(!project, "Cần lab Compose của make lab-console.");
+  test.setTimeout(130_000);
+  const group = "KT-05 Sự kiện";
+  await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", group]);
+  const token = (await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+    "token", "create", "--group", group, "--max-uses", "1"])).stdout.trim();
+  const guid = randomUUID();
+  const result = await compose(["run", "--rm", "-T", "--no-deps", ...simArgs("event-kt05"),
+    "-e", "EDR_AGENT_SIM_MACHINE_GUID", "-e", "EDR_AGENT_SIM_ENROLL_TOKEN", "agent-sim", "kt05"], {
+    EDR_AGENT_SIM_MACHINE_GUID: guid, EDR_AGENT_SIM_ENROLL_TOKEN: token,
+  });
+  const id = result.stdout.match(/kt05 agent_id=([a-f0-9-]{36}) batches=\d+ acked=3 acked_seq=3/)?.[1];
+  expect(id).toBeTruthy();
+
+  await page.goto("/login");
+  await page.getByLabel("Tên đăng nhập").fill(account.username!);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(account.password!);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page).toHaveURL("/machines");
+  const pageOfMachines = await context.request.get("/api/v1/machines?q=KT-05");
+  expect(pageOfMachines.status()).toBe(200);
+  const machineID = (await pageOfMachines.json()).items.find((item: { agent_id: string }) => item.agent_id === id).machine_id;
+  const row = page.locator(`button[data-machine-id="${machineID}"]`);
+  await row.click();
+  const panel = page.getByRole("dialog", { name: "KT-05", exact: true });
+  const clock = /\d{1,2}:\d{2}:\d{2}/;
+  await expect(panel.getByText("Lần thấy cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
+  await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
+
+  // Agent đã nhận Ack trên bus. Chờ riêng mốc kho qua HTTPS để kiểm cả sink.
+  await expect.poll(async () => {
+    const response = await context.request.get(`/api/v1/machines/${machineID}/installations/${id}/last-ingest`);
+    return response.ok() && (await response.json()).last_ingest_at !== null;
+  }, { timeout: 30_000 }).toBe(true);
+  await page.getByRole("button", { name: "Làm mới", exact: true }).first().click();
+  await expect(panel.getByText("Lần ghi kho cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
+  await panel.locator("summary").filter({ hasText: id }).click();
+  await panel.getByRole("link", { name: "Xem sự kiện" }).click();
+  expect(new URL(page.url()).searchParams.get("agent_id")).toBe(id);
+  // Fixture KT-05 dùng giờ phát sinh cố định. Giờ nhận mới đưa lô vào cửa sổ 24 giờ.
+  await page.getByLabel("Mốc thời gian").selectOption("received");
+  await page.getByRole("button", { name: "Tra cứu" }).click();
+  const failures = page.getByRole("row").filter({ hasText: "Thất bại" });
+  await expect(failures).toHaveCount(3);
+  await expect(failures.first()).toContainText("KT-05");
+  await failures.first().getByRole("link").click();
+  await expect(page.getByRole("heading", { name: "Chi tiết sự kiện" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "JSON OCSF" })).toContainText('"windows_event_id": 4625');
+
+  // Dừng kho của đúng project tạm rồi mở lại hồ sơ qua Console. Khởi động
+  // lại kho để các bài Playwright khác của cùng project tiếp tục dùng được.
+  await compose(["stop", "clickhouse"]);
+  try {
+    await page.goto("/machines");
+    await row.click();
+    await expect(panel.getByRole("alert")).toContainText("Chưa thể đọc lần ghi kho cuối", { timeout: 35_000 });
+    await expect(panel.getByText("Tình trạng kết nối", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
+  } finally {
+    await compose(["start", "--wait", "--wait-timeout", "40", "clickhouse"]);
+  }
+});
+
 test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", async ({ page, context, browser, baseURL }) => {
   test.skip(!project, "Cần lab Compose của make lab-console.");
   test.setTimeout(410_000);

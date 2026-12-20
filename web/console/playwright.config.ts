@@ -9,7 +9,7 @@ if (gateway && new URL(gateway).protocol !== "https:") {
 
 export default defineConfig({
   testDir: "./tests",
-  testMatch: gateway ? ["gateway.spec.ts", "phase1.spec.ts"] : ["console.spec.ts", "machines.spec.ts", "enrollment-tokens.spec.ts", "collection.spec.ts"],
+  testMatch: gateway ? ["gateway.spec.ts", "phase1.spec.ts"] : ["console.spec.ts", "machines.spec.ts", "enrollment-tokens.spec.ts", "events.spec.ts", "collection.spec.ts"],
   use: {
     baseURL: gateway ?? localURL,
     ignoreHTTPSErrors: Boolean(gateway) && process.env.EDR_CONSOLE_TEST_SELF_SIGNED === "1",

@@ -54,6 +54,8 @@ export function MachinesPage() {
     const refresh = { refetchInterval: 30_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true };
     client.setQueryDefaults(["machines", "list"], refresh);
     client.setQueryDefaults(["machines", "detail"], refresh);
+    // Kho cập nhật độc lập, dùng cùng nhịp làm mới khi tab Máy hiển thị.
+    client.setQueryDefaults(["machines", "last-ingest"], refresh);
     return client;
   });
   return <QueryClientProvider client={queryClient}><MachineList /></QueryClientProvider>;
@@ -182,7 +184,7 @@ function MachineList() {
     await queryClient.refetchQueries({
       queryKey: ["machines"],
       type: "active",
-      predicate: ({ queryKey: [, view] }) => view === "list" || view === "detail",
+      predicate: ({ queryKey: [, view] }) => view === "list" || view === "detail" || view === "last-ingest",
     }, { cancelRefetch: false });
   }
 

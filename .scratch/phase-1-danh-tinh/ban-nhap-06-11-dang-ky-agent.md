@@ -6,6 +6,8 @@
 
 **Thay đổi 19/12/2026** Theo phê duyệt của người dùng cho backend và Agent giả lập Phase 1. Sửa theo: thiết kế ở mục 1–7 và liên kết từ 06.11. Chưa sửa theo: 04.2, lược đồ Protobuf dùng chung và đối chiếu vận hành Agent CA. Mẫu lab sẽ vào Protobuf đang chạy khi triển khai các đầu việc đăng ký Agent.
 
+**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../phase-2-su-kien/spec.md). Sửa theo: mục 4 bổ sung hai mốc và khoảng thiếu trên từng bản cài. Chưa sửa theo: kết quả thử khai báo khoảng loại 1 thuộc ticket 15.
+
 ## 1. Phạm vi đã thống nhất
 
 | Quyết định trong kế hoạch | Hành vi phải giữ |
@@ -190,6 +192,8 @@ API Gateway phục vụ OpenAPI qua HTTPS trên 443. Cookie phiên và `X-CSRF-T
 | `Machine` | `machine_id, identity_status, hostname, group_id, agent_id, agent_version, connection, lifecycle, last_seen_at`. Danh sách chỉ lên dòng có Agent hiện hành. `connection` là `awaiting_first_session`, `online` hoặc `offline`. `last_seen_at` null trước phiên hợp lệ đầu tiên. |
 | `MachineDetail` | Các trường `Machine`, thêm `os_version, session_opened_at, certificate, uninstall_secret_status, installations`. `certificate` gồm `serial_hex, not_before, not_after, revoked_at`. Mỗi phần tử `installations` gồm `agent_id, install_id, group_id, enrolled_at, agent_version, lifecycle, replaced_by, certificate`, mới nhất trước. `uninstall_secret_status` nhận `unsupported`, `pending_confirmation`, `stored`, `needs_attention`. Dùng null cho giờ, chứng chỉ hoặc trạng thái mã gỡ chưa có. |
 | `EnrollmentRequest` | `request_id, machine_id, status, created_at, expires_at, decided_at, conflict_reason, previous, incoming, issued_agent_id, token_failure_reason`. `previous` gồm `agent_id, install_id, hostname, os_version, agent_version, lifecycle, group`. `incoming` gồm `install_id, hostname, os_version, agent_version, group, token_id`. Hai trường `group` có hình dạng `Group`. `status` theo mẫu SQL, lấy `expired` khi đồng hồ đã qua hạn dù chưa có lượt hỏi đến ghi trạng thái. |
+
+Phase 2 thêm `last_seen_at`, `last_event_received_at` và `receive_gaps` vào từng phần tử `installations`. Hai mốc dùng UTC RFC 3339 hoặc null trước khi có quan sát phiên hoặc commit sự kiện. `receive_gaps` là mảng tối đa 50 khoảng bắt đầu từ khoảng ghi gần nhất, gồm `kind`, `stream`, `recorded_at`, `agent_reason` và `record_count`. `kind` và `stream` dùng giá trị enum nội bộ của 06.11 và 06.1. `agent_reason` dùng giá trị enum của 06.1 hoặc null khi không có. `record_count` là số bản ghi đã bỏ ở loại 1 hoặc cần đối soát ở loại 3, dùng chuỗi thập phân để giữ chính xác số nguyên 64 bit. Khi chưa biết số bản ghi, trường này là null. Lần ghi kho cuối có [tuyến riêng theo 06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md).
 
 GET chi tiết cho Máy đã hết Agent hiện hành vẫn đọc được lịch sử được cấp quyền trong phạm vi nhóm của bản cài gần nhất. Khi đó `agent_id`, `connection`, `lifecycle`, `session_opened_at`, `certificate` và `uninstall_secret_status` của Agent hiện hành đều là null. API quản trị của Máy và yêu cầu chỉ trả thông tin định danh và trạng thái. Khoá công khai DER, CSR và bí mật nằm ngoài các biểu diễn JSON.
 
