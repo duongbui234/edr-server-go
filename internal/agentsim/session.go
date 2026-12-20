@@ -348,8 +348,12 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 			return res, err
 		}
 		// Chờ tới lượt theo nhịp gửi bù trước khi gửi; lô đầu đi ngay.
-		if err := s.pace.reserve(ctx, len(items)); err != nil {
-			return res, err
+		// Status không phải dữ liệu gửi bù mà là ảnh chụp hiện tại một bản
+		// ghi, nên không tính vào nhịp 100 bản ghi/giây (kế hoạch Q22).
+		if stream != uplinkv1.Stream_STREAM_STATUS {
+			if err := s.pace.reserve(ctx, len(items)); err != nil {
+				return res, err
+			}
 		}
 		reply, err := s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Batch{Batch: &uplinkv1.UplinkBatch{
 			Stream:         stream,
