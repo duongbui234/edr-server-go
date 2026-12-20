@@ -737,8 +737,9 @@ func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples
 		return strconv.FormatInt(t.UnixMilli(), 10)
 	}
 	tables := map[string][][]string{
-		"agents.csv":  {{"index", "hostname", "agent_id", "queue_epoch", "generated", "acked_seq", "batches", "sessions", "retries", "degraded", "first_event_ms", "last_event_ms", "error"}},
-		"acks.csv":    {{"agent", "ack_ms", "elapsed_us", "first_seq", "records"}},
+		"agents.csv": {{"index", "hostname", "agent_id", "queue_epoch", "generated", "acked_seq", "batches", "sessions", "retries", "degraded", "first_event_ms", "last_event_ms", "error"}},
+		// first_elapsed_us ở cuối: load-report đọc tệp cũ không có cột này.
+		"acks.csv":    {{"agent", "ack_ms", "elapsed_us", "first_seq", "records", "first_elapsed_us"}},
 		"samples.csv": {{"agent", "seq", "event_id", "event_ms", "acked_ms", "visible_ms", "latency_ms", "polls", "errors", "status"}},
 		"pages.csv":   {{"started_ms", "elapsed_ms", "items", "error"}},
 	}
@@ -754,6 +755,7 @@ func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples
 		tables["acks.csv"] = append(tables["acks.csv"], []string{
 			strconv.Itoa(r.agent), ms(r.obs.At), strconv.FormatInt(r.obs.Elapsed.Microseconds(), 10),
 			strconv.FormatInt(r.obs.FirstSeq, 10), strconv.Itoa(r.obs.Records),
+			strconv.FormatInt(r.obs.FirstElapsed.Microseconds(), 10), // Từ lần gửi đầu (ngưỡng Q33).
 		})
 	}
 	for _, s := range samples {

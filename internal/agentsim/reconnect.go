@@ -167,6 +167,9 @@ type uplinkSender struct {
 	// pace: nhịp gửi bù dùng chung qua các phiên, để nối lại không mở thêm
 	// hạn mức 100 bản ghi/giây.
 	pace *replayPacer
+	// firstSends: giờ gửi đầu của lô đang chờ Ack, dùng chung qua các phiên
+	// như pace, để lô gửi lại ở phiên mới vẫn đo Ack từ lần gửi ở phiên cũ.
+	firstSends *firstSendLog
 	// report: số đã làm cộng dồn qua mọi lần send.
 	report DeliverReport
 	// extra: các luồng sự kiện gửi thêm sau telemetry trên cùng phiên, theo
@@ -193,7 +196,10 @@ type payloadStream struct {
 //   - id:  định danh đã đăng ký.
 //   - st:  tệp trạng thái của Agent.
 func newUplinkSender(cfg Config, id Identity, st *State) *uplinkSender {
-	return &uplinkSender{cfg: cfg, id: id, st: st, schedule: newRetrySchedule(cfg.random()), pace: newReplayPacer(cfg.clock())}
+	return &uplinkSender{
+		cfg: cfg, id: id, st: st, schedule: newRetrySchedule(cfg.random()), pace: newReplayPacer(cfg.clock()),
+		firstSends: newFirstSendLog(), // Sống suốt vòng gửi, qua mọi lần nối lại.
+	}
 }
 
 // close đóng phiên đang mở, nếu có. Gọi nhiều lần không sao.
@@ -228,6 +234,7 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 			}
 			if err == nil {
 				u.session.pace = u.pace
+				u.session.firstSends = u.firstSends
 				u.report.Sessions++
 				if !u.opened {
 					u.opened = true

@@ -177,6 +177,35 @@ func TestLoadReportSteadyThresholds(t *testing.T) {
 	require.FileExists(t, filepath.Join(d.dir, "report.md"))
 }
 
+// Ngưỡng Ack theo định nghĩa của kế hoạch (Q33, quyết định điều phối
+// 20/12/2026): từ lần gửi đầu của lô tới Ack hợp lệ, tính cả thời gian chờ
+// theo lịch Q34 sau RETRY_LATER. 18 lô nhận Ack ngay ở lần gửi đầu (100 ms),
+// hai lô phải gửi lại và nhận Ack 1,5 giây sau lần gửi đầu dù lần gửi cuối
+// chỉ mất 100 ms. Theo lần gửi đầu, p95 = 1500 ms (không đạt), p99 = 1500 ms
+// (đạt); bảng vẫn có cột phụ "lần gửi cuối" với p95 = 100 ms.
+func TestLoadReportAckThresholdsCountFromFirstSend(t *testing.T) {
+	d := newReportDir(t, "TEST=steady", "START_MS=1000000", "END_MS=1100000", "AGENTS=1", "RATE=1", "PROJECT=p")
+	d.agents("all", agentA)
+	var acks []string
+	for i := range 20 {
+		first := 100_000
+		if i == 4 || i == 11 {
+			first = 1_500_000
+		}
+		acks = append(acks, fmt.Sprintf("1,%d,100000,%d,1,%d", 1_001_000+i*1000, i+1, first))
+	}
+	d.table("all/acks.csv", "agent,ack_ms,elapsed_us,first_seq,records,first_elapsed_us", acks)
+
+	r, err := agentsim.LoadReport(d.dir)
+	require.NoError(t, err)
+	require.False(t, check(t, r, checkAckP95).Pass, "hai lô gửi lại vượt 500 ms tính từ lần gửi đầu")
+	require.Equal(t, "1500 ms", check(t, r, checkAckP95).Value)
+	require.True(t, check(t, r, checkAckP99).Pass)
+	require.Equal(t, "1500 ms", check(t, r, checkAckP99).Value)
+	require.Contains(t, r.Markdown, "| Cả bài, từ lần gửi đầu | 20 | 100 ms | 1500 ms | 1500 ms | 1500 ms |")
+	require.Contains(t, r.Markdown, "| Cả bài, lần gửi cuối | 20 | 100 ms | 100 ms | 100 ms | 100 ms |")
+}
+
 // Bài ngắt mạng: R = lúc nối lại mạng. Ba bản ghi phát sinh khi ngắt vào kho
 // tới 40 giây sau R; dữ liệu mới phát sinh từ R+20 giây có độ trễ 1 giây
 // trong mọi khoảng 10 giây sau đó. Bắt kịp = muộn hơn trong hai mốc = 40

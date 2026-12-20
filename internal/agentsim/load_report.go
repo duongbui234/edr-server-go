@@ -93,7 +93,11 @@ type (
 		run     string        // Tiến trình tải (all, cut, steady); thư mục con chứa tệp.
 		agent   int           // Số thứ tự Agent trong bài (cột agent).
 		at      int64         // Giờ nhận Ack, mili giây Unix; dùng chia nhóm theo mốc sự cố.
-		elapsed time.Duration // Gửi lô tới Ack theo đồng hồ đơn điệu của simulator.
+		elapsed time.Duration // Lần gửi cuối (lần nhận Ack) tới Ack, đồng hồ đơn điệu của simulator.
+		// first: lần gửi đầu của lô tới Ack hợp lệ, tính cả thời gian chờ theo
+		// lịch Q34 sau RETRY_LATER hay hết hạn chờ; định nghĩa đo của kế hoạch
+		// (Q33). Tệp cũ chưa có cột này thì bằng elapsed.
+		first time.Duration
 	}
 	// reportSample: một dòng samples.csv, một ID lấy mẫu để hỏi Event Search.
 	reportSample struct {
@@ -382,7 +386,17 @@ func (in *loadReportInput) readRun(dir, run string) error {
 		if err != nil {
 			return err
 		}
-		in.acks = append(in.acks, reportAck{run: run, agent: int(n[0]), at: n[1], elapsed: time.Duration(n[2]) * time.Microsecond})
+		ack := reportAck{run: run, agent: int(n[0]), at: n[1], elapsed: time.Duration(n[2]) * time.Microsecond}
+		ack.first = ack.elapsed
+		if len(f) > 5 && f[5] != "" {
+			// Cột thứ sáu first_elapsed_us; tệp của bản trước lượt sửa cuối Phase 2 không có.
+			us, err := strconv.ParseInt(f[5], 10, 64)
+			if err != nil {
+				return err
+			}
+			ack.first = time.Duration(us) * time.Microsecond
+		}
+		in.acks = append(in.acks, ack)
 		return nil
 	})
 	if err != nil {
@@ -638,11 +652,14 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		ensure(m, order, key)
 		m[key] = append(m[key], v)
 	}
-	var allAcks []float64
+	// Ngưỡng và nhóm theo pha dùng số đo từ lần gửi đầu (Q33); số đo của
+	// lần gửi cuối chỉ là cột phụ để thấy phần chờ thử lại.
+	var allAcks, lastAcks []float64
 	byAgent := map[int][]int64{}
 	for _, a := range in.acks {
-		ms := float64(a.elapsed) / float64(time.Millisecond)
+		ms := float64(a.first) / float64(time.Millisecond)
 		allAcks = append(allAcks, ms)
+		lastAcks = append(lastAcks, float64(a.elapsed)/float64(time.Millisecond))
 		push(ackGroups, &ackOrder, w.phase(a.run, a.at), ms)
 		if a.at >= w.start && a.at <= w.end {
 			byAgent[a.agent] = append(byAgent[a.agent], a.at)
@@ -820,14 +837,15 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", c.Name, c.Value, mark)
 	}
-	b.WriteString("\n## Thời gian nhận Ack (gửi lô tới Ack, đồng hồ đơn điệu)\n\n| Nhóm (giờ nhận Ack) | Số lô | p50 | p95 | p99 | Lớn nhất |\n| --- | --- | --- | --- | --- | --- |\n")
-	writeDist(&b, "Cả bài", all, fmtMS)
+	b.WriteString("\n## Thời gian nhận Ack (đồng hồ đơn điệu)\n\n| Nhóm (giờ nhận Ack) | Số lô | p50 | p95 | p99 | Lớn nhất |\n| --- | --- | --- | --- | --- | --- |\n")
+	writeDist(&b, "Cả bài, từ lần gửi đầu", all, fmtMS)
 	if w.hasFault() {
 		for _, k := range orderPhases(ackOrder) {
-			writeDist(&b, k, newDist(ackGroups[k]), fmtMS)
+			writeDist(&b, k+", từ lần gửi đầu", newDist(ackGroups[k]), fmtMS)
 		}
 	}
-	b.WriteString("\nSố đo là của lần gửi nhận Ack hợp lệ. Lần gửi nhận `RETRY_LATER` (ví dụ Gateway đã xử lý đủ 64 lô cùng lúc) hay hết hạn chờ trả lời không có số đo riêng: Agent chờ theo lịch Q34 rồi gửi lại, phần chờ hiện ở khoảng cách giữa hai Ack và ở độ trễ tới kho.\n")
+	writeDist(&b, "Cả bài, lần gửi cuối", newDist(lastAcks), fmtMS)
+	b.WriteString("\nNgưỡng tính từ lần gửi đầu của lô tới Ack hợp lệ (kế hoạch Q33), gồm cả thời gian Agent chờ theo lịch Q34 sau `RETRY_LATER` (ví dụ Gateway đã xử lý đủ 64 lô cùng lúc) hay sau khi hết hạn chờ trả lời. Dòng \"lần gửi cuối\" chỉ tính lần gửi nhận Ack, để thấy phần chờ thử lại.\n")
 	b.WriteString("\n| Tiến trình | Agent | Lần thử lại (Q34) | Phiên mở thêm | Khoảng Ack > 2 s | Khoảng Ack > 5 s | Khoảng Ack lớn nhất |\n| --- | --- | --- | --- | --- | --- | --- |\n")
 	type runTotals struct {
 		agents, retries, extra int
