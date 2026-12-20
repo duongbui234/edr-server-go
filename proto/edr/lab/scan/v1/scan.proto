@@ -1,0 +1,67 @@
+// Payload lab của luồng SCAN, phiên bản 1 (06.4 mục 3).
+syntax = "proto3";
+
+package edr.lab.scan.v1;
+
+// Mỗi phần tử dùng trường 1 để Gateway và công cụ DLQ giữ nguyên byte gốc.
+message ScanBatchV1 {
+  repeated ScanItemV1 events = 1;
+}
+
+// Một bản ghi lịch sử bảo vệ do Agent báo.
+message ScanItemV1 {
+  // Giờ phát sinh trên Máy, mili giây UTC; 0 nghĩa là thiếu giờ.
+  int64 event_time_unix_ms = 1;
+  oneof body {
+    // Báo cáo khi quét hoàn tất.
+    ScanReport scan_report = 10;
+    // Kết quả của một thao tác trên tệp cách ly.
+    QuarantineEvent quarantine_event = 11;
+    // Phát hiện can thiệp vào Agent.
+    TamperEvent tamper_event = 12;
+  }
+}
+
+// Kết quả của một lần quét đã hoàn tất tại Máy.
+message ScanReport {
+  // Mã lần quét do Agent cấp.
+  string scan_id = 1;
+  // Số tệp đã quét và số phát hiện, có thể bằng 0.
+  uint32 num_files = 2;
+  uint32 num_detections = 3;
+}
+
+// Kết quả thao tác đã được thực hiện tại Máy.
+message QuarantineEvent {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_ISOLATE = 1;
+    ACTION_DELETE = 2;
+    ACTION_RESTORE = 3;
+  }
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_SUCCESS = 1;
+    OUTCOME_FAILURE = 2;
+  }
+
+  // Mã mục cách ly, chung giữa các thao tác trên cùng mục.
+  string item_id = 1;
+  // Tên tệp Agent ghi nhận.
+  string file_name = 2;
+  // Thao tác đã thực hiện và kết quả được Agent quan sát.
+  Action action = 3;
+  Outcome outcome = 4;
+  // Mã riêng của thao tác, bắt buộc cả khi thao tác do Agent tự chạy.
+  string operation_id = 5;
+}
+
+// Ghi nhận can thiệp từ Agent vào lịch sử bảo vệ.
+message TamperEvent {
+  // Mã phát hiện do Agent cấp.
+  string finding_id = 1;
+  // Loại can thiệp theo Agent; giữ nguyên khi chuẩn hoá.
+  string tamper_type = 2;
+  // PID Agent quan sát, 0 nếu chưa biết.
+  uint32 process_id = 3;
+}

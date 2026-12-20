@@ -254,6 +254,9 @@ services:
         # đã có trên volume cũ, nên alter-config đặt lại thời hạn mỗi lần dựng.
         rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.events.raw
         rpk topic alter-config -X brokers=redpanda:9092 agent.events.raw --set retention.ms=259200000
+        # Lịch sử bảo vệ dùng cùng thời hạn với lô telemetry, trên topic riêng.
+        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.scan
+        rpk topic alter-config -X brokers=redpanda:9092 agent.scan --set retention.ms=259200000
         # Sự kiện OCSF Event normalize ghi, key agent_id, Event sink đọc; giữ
         # 72 giờ để Event sink bắt kịp khi ClickHouse dừng lâu (06.4 mục 1;
         # normcontract.Retention). Đặt lại thời hạn mỗi lần dựng như trên.
@@ -267,6 +270,9 @@ services:
         # DLQ vì kích thước. Đặt lại cả hai mỗi lần dựng như trên.
         rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 events.raw.dlq
         rpk topic alter-config -X brokers=redpanda:9092 events.raw.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
+        # DLQ SCAN giữ nguyên envelope như DLQ thô, trên topic riêng theo nguồn.
+        rpk topic create -X brokers=redpanda:9092 --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 agent.scan.dlq
+        rpk topic alter-config -X brokers=redpanda:9092 agent.scan.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
         # DLQ của Event sink cho events.norm (06.4 mục 1, 3; sinkcontract.DLQTopic):
         # bản ghi sai lược đồ đích, giá trị là nguyên byte events.norm. Cùng
         # thời hạn và giới hạn kích thước với events.raw.dlq, đặt lại mỗi lần dựng.

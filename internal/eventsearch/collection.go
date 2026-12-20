@@ -23,6 +23,7 @@ import (
 	contract "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
 )
 
@@ -247,7 +248,7 @@ func sampleAt(series *model.SampleStream, at time.Time) (float64, bool) {
 }
 
 // collectionQueue ghép high watermark và commit theo từng partition, với
-// nhóm đã định sẵn. Chỉ ước lượng tuổi từ lịch sử khi thực sự có lag.
+// nhóm đã định sẵn cho từng topic. Chỉ ước lượng tuổi từ lịch sử khi có lag.
 func collectionQueue(matrix model.Matrix, bus, target, at time.Time, group string, failedFor *time.Duration, history func() model.Matrix) *es.CollectionStage {
 	if target.IsZero() {
 		return nil
@@ -255,10 +256,15 @@ func collectionQueue(matrix model.Matrix, bus, target, at time.Time, group strin
 	type partition struct{ topic, id model.LabelValue }
 	committed := make(map[partition]float64)
 	for _, series := range matrix {
-		if series.Metric[model.MetricNameLabel] == commitOffset && series.Metric["redpanda_group"] == model.LabelValue(group) {
+		topic := series.Metric["redpanda_topic"]
+		wantGroup := group
+		if group == normcontract.ConsumerGroup && topic == rawcontract.ScanTopic {
+			wantGroup = normcontract.ScanConsumerGroup // SCAN tự lưu tiến độ trong group riêng.
+		}
+		if series.Metric[model.MetricNameLabel] == commitOffset && series.Metric["redpanda_group"] == model.LabelValue(wantGroup) {
 			v, ok := sampleAt(series, bus)
 			if ok {
-				committed[partition{series.Metric["redpanda_topic"], series.Metric["redpanda_partition"]}] = v
+				committed[partition{topic, series.Metric["redpanda_partition"]}] = v
 			}
 		}
 	}
@@ -270,7 +276,7 @@ func collectionQueue(matrix model.Matrix, bus, target, at time.Time, group strin
 	for _, series := range matrix {
 		topic := series.Metric["redpanda_topic"]
 		wantTopic := group == sinkcontract.ConsumerGroup && topic == normcontract.Topic ||
-			group == normcontract.ConsumerGroup && (topic == "agent.events.raw" || topic == "agent.scan")
+			group == normcontract.ConsumerGroup && (topic == rawcontract.Topic || topic == rawcontract.ScanTopic)
 		if !wantTopic || series.Metric[model.MetricNameLabel] != highOffset || series.Metric["redpanda_namespace"] != "kafka" {
 			continue
 		}
@@ -457,7 +463,7 @@ func deliveryCounts(matrix model.Matrix, job string, at time.Time) []*es.Collect
 	return out
 }
 
-// collectionDLQ chỉ trả bộ đếm có nguồn và mã đã biết của 06/08. Nếu một
+// collectionDLQ chỉ trả bộ đếm có nguồn và mã đã biết của 06/08/18. Nếu một
 // trong hai đích mất số liệu, bỏ cả chặng để số chưa đầy đủ không thành 0.
 func collectionDLQ(matrix model.Matrix, normalize, storage time.Time) *es.CollectionStage {
 	if normalize.IsZero() || storage.IsZero() {
@@ -474,8 +480,10 @@ func collectionDLQ(matrix model.Matrix, normalize, storage time.Time) *es.Collec
 		var at time.Time
 		var expected []string
 		switch {
-		case name == normcontract.DLQRecordsMetric && series.Metric["job"] == normalizeJob && (topic == "agent.events.raw" || topic == "agent.scan"):
-			at, expected = normalize, normcontract.ErrorCodes
+		case name == normcontract.DLQRecordsMetric && series.Metric["job"] == normalizeJob && topic == rawcontract.Topic:
+			at, expected = normalize, normcontract.RawErrorCodes
+		case name == normcontract.DLQRecordsMetric && series.Metric["job"] == normalizeJob && topic == rawcontract.ScanTopic:
+			at, expected = normalize, normcontract.ScanErrorCodes
 		case name == sinkcontract.DLQRecordsMetric && series.Metric["job"] == storageJob && topic == normcontract.Topic:
 			at, expected = storage, sinkcontract.ErrorCodes
 		default:
@@ -489,7 +497,7 @@ func collectionDLQ(matrix model.Matrix, normalize, storage time.Time) *es.Collec
 			out.Errors = append(out.Errors, &es.CollectionError{SourceTopic: string(topic), ErrorCode: string(code), Count: uint64(v)})
 		}
 	}
-	if len(seen["agent.events.raw"]) != len(normcontract.ErrorCodes) || len(seen[normcontract.Topic]) != len(sinkcontract.ErrorCodes) {
+	if len(seen[rawcontract.Topic]) != len(normcontract.RawErrorCodes) || len(seen[normcontract.Topic]) != len(sinkcontract.ErrorCodes) {
 		return nil
 	}
 	return out

@@ -15,8 +15,42 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
 	"github.com/stretchr/testify/require"
 )
+
+// TestCollectionDLQScanCodes kiểm hai đường vào dùng tập mã lỗi đúng nguồn.
+func TestCollectionDLQScanCodes(t *testing.T) {
+	now := time.Date(2026, 12, 20, 7, 0, 0, 0, time.UTC)
+	stamp := model.TimeFromUnixNano(now.UnixNano())
+	var matrix model.Matrix
+	// Mỗi nguồn xuất một chuỗi cho từng mã trong cấu hình Vector.
+	for _, source := range []struct {
+		name, job, topic string
+		codes            []string
+	}{
+		{normcontract.DLQRecordsMetric, normalizeJob, rawcontract.Topic, normcontract.RawErrorCodes},
+		{normcontract.DLQRecordsMetric, normalizeJob, rawcontract.ScanTopic, normcontract.ScanErrorCodes},
+		{sinkcontract.DLQRecordsMetric, storageJob, normcontract.Topic, sinkcontract.ErrorCodes},
+	} {
+		for _, code := range source.codes {
+			matrix = append(matrix, &model.SampleStream{
+				Metric: model.Metric{
+					model.MetricNameLabel: model.LabelValue(source.name),
+					"job":                 model.LabelValue(source.job),
+					"source_topic":        model.LabelValue(source.topic),
+					"error_code":          model.LabelValue(code),
+				},
+				Values: []model.SamplePair{{Timestamp: stamp, Value: 1}},
+			})
+		}
+	}
+	stage := collectionDLQ(matrix, now, now)
+	require.NotNil(t, stage)
+	require.Len(t, stage.Errors, len(matrix))
+}
 
 // Kiểm ngưỡng 9.1 bằng đồng hồ cố định, gồm điều kiện thiếu số liệu ưu tiên.
 func TestCollectionState(t *testing.T) {
@@ -62,6 +96,15 @@ func TestCollectionFromPrometheus(t *testing.T) {
 		"__name__": "redpanda_kafka_consumer_group_committed_offset", "job": "redpanda",
 		"redpanda_topic": "events.norm", "redpanda_partition": "0", "redpanda_group": "edr-event-sink",
 	}
+	// Offset SCAN có group riêng ngay khi cùng chặng Chuẩn hoá với telemetry.
+	scanHigh := model.Metric{
+		"__name__": "redpanda_kafka_max_offset", "job": "redpanda", "redpanda_namespace": "kafka",
+		"redpanda_topic": rawcontract.ScanTopic, "redpanda_partition": "0",
+	}
+	scanCommit := model.Metric{
+		"__name__": "redpanda_kafka_consumer_group_committed_offset", "job": "redpanda",
+		"redpanda_topic": rawcontract.ScanTopic, "redpanda_partition": "0", "redpanda_group": normcontract.ScanConsumerGroup,
+	}
 	rejected := model.Metric{
 		"__name__": "edr_kafka_source_delivery_failures_total", "job": "event-sink",
 		"error_code": "DELIVERY_REJECTED", "partition": "12", // Không đưa nhãn riêng của exporter ra API.
@@ -77,8 +120,11 @@ func TestCollectionFromPrometheus(t *testing.T) {
 			data = model.Matrix{
 				{Metric: model.Metric{"__name__": "up", "job": "redpanda"}, Values: []model.SamplePair{point(0, 1)}},
 				{Metric: model.Metric{"__name__": "up", "job": "event-sink"}, Values: []model.SamplePair{point(0, 1)}},
+				{Metric: model.Metric{"__name__": "up", "job": "event-normalize"}, Values: []model.SamplePair{point(0, 1)}},
 				{Metric: high, Values: []model.SamplePair{point(0, 10)}},
 				{Metric: commit, Values: []model.SamplePair{point(0, 7)}},
+				{Metric: scanHigh, Values: []model.SamplePair{point(0, 4)}},
+				{Metric: scanCommit, Values: []model.SamplePair{point(0, 4)}},
 				{Metric: rejected, Values: []model.SamplePair{point(0, 1)}},
 				{Metric: http500, Values: []model.SamplePair{point(0, 2)}},
 			}
@@ -110,7 +156,8 @@ func TestCollectionFromPrometheus(t *testing.T) {
 	req.Actor.AllGroups = true
 	out, err := s.ReadCollection(t.Context(), req)
 	require.NoError(t, err)
-	require.Nil(t, out.GetNormalize())
+	require.Equal(t, "normal", out.GetNormalize().GetStatus())
+	require.EqualValues(t, 0, out.GetNormalize().GetPending())
 	require.Equal(t, "degraded", out.GetStorage().GetStatus())
 	require.EqualValues(t, 3, out.GetStorage().GetPending())
 	require.EqualValues(t, 45_000, out.GetStorage().GetOldestAgeMs())

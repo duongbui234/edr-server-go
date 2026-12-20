@@ -10,7 +10,10 @@
 // các hằng này, nên cấu hình Vector lệch tên là test đỏ.
 package normcontract
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Topic là topic Event normalize ghi mỗi sự kiện hợp lệ thành một bản ghi
 // JSON OCSF v1.4.0, key agent_id (06.4 mục 1). Event sink đọc topic này
@@ -24,11 +27,14 @@ const Topic = "events.norm"
 const Retention = 72 * time.Hour
 
 // ConsumerGroup là consumer group của Event normalize trên topic nguồn
-// agent.events.raw (và agent.scan từ ticket 18). Tên cố định (CODING_STANDARDS,
+// agent.events.raw. Tên cố định (CODING_STANDARDS,
 // "Kafka consumer group ổn định"): offset đã commit nằm ở broker, Event
 // normalize khởi động lại thì đọc tiếp từ đó. Đổi tên là đọc lại từ bản ghi
 // cũ nhất còn giữ, nên chỉ đổi khi cố ý chuẩn hoá lại toàn bộ.
 const ConsumerGroup = "edr-event-normalize"
+
+// ScanConsumerGroup giữ mốc đọc agent.scan độc lập với ConsumerGroup.
+const ScanConsumerGroup = "edr-event-normalize-scan"
 
 // DLQTopic là topic Event normalize ghi phần không chuẩn hoá được của
 // agent.events.raw (06.4 mục 1, 3; tên là đề xuất của 06.4, việc mở 9).
@@ -37,6 +43,10 @@ const ConsumerGroup = "edr-event-normalize"
 // hằng bên dưới. Công cụ DLQ (ticket 07) và công cụ đối soát khôi phục đọc
 // topic này. agent.scan có DLQ riêng (agent.scan.dlq, ticket 18).
 const DLQTopic = "events.raw.dlq"
+
+// ScanDLQTopic giữ phần không chuẩn hoá được từ agent.scan, cùng định dạng
+// và thời hạn DLQRetention với DLQTopic.
+const ScanDLQTopic = "agent.scan.dlq"
 
 // DLQRetention là thời hạn giữ bản ghi trên DLQTopic trong lab (06.4 mục 1:
 // 7 ngày), dài hơn 72 giờ của topic nguồn để vận hành còn phát lại được sau
@@ -85,10 +95,8 @@ const (
 	HeaderEventID   = "edr-event-id"   // ID theo 06.4 mục 2.
 )
 
-// ErrorCodes là tập mã lỗi cố định của Event normalize (event-normalize.vrl),
-// theo thứ tự trong tệp đó. Bộ đếm DLQ có nhãn error_code thuộc tập này;
-// mã khác làm Event normalize dừng partition thay vì ghi DLQ.
-var ErrorCodes = []string{
+// RawErrorCodes là tập mã lỗi trên agent.events.raw theo event-normalize.vrl.
+var RawErrorCodes = []string{
 	"INVALID_RAW_ENVELOPE",      // Envelope không giải mã được hoặc định danh, khoảng số sai.
 	"UNSUPPORTED_PAYLOAD",       // Luồng hoặc payload_version chưa có ánh xạ.
 	"INVALID_PAYLOAD",           // Payload không giải mã được hoặc số phần tử khác count.
@@ -99,6 +107,19 @@ var ErrorCodes = []string{
 	"AUTH_USER_MISSING",         // Thiếu cả tài khoản lẫn SID.
 	"INVALID_SOURCE_IP",         // IP nguồn không phải IPv4/IPv6.
 }
+
+// ScanErrorCodes là tập mã lỗi trên agent.scan theo cấu hình Vector.
+var ScanErrorCodes = []string{
+	"INVALID_RAW_ENVELOPE",
+	"UNSUPPORTED_PAYLOAD",
+	"INVALID_PAYLOAD",
+	"UNSUPPORTED_EVENT",
+	"MISSING_EVENT_TIME",
+	"INVALID_SCAN_EVENT", // Thiếu mã định danh, tên hoặc thao tác/kết quả SCAN hợp lệ.
+}
+
+// ErrorCodes gồm các mã công cụ DLQ chấp nhận từ hai nguồn của Event normalize.
+var ErrorCodes = append(slices.Clone(RawErrorCodes), "INVALID_SCAN_EVENT")
 
 // DLQRecordsMetric là bộ đếm Prometheus Event normalize tăng mỗi bản ghi đi
 // DLQ, nhãn error_code (ErrorCodes) và source_topic (LLD 9.1 mục 5.2). Mỗi
