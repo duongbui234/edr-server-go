@@ -22,6 +22,7 @@ import (
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+	tcexec "github.com/testcontainers/testcontainers-go/exec"
 	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -359,6 +360,51 @@ func TestEventSinkRefusesStartupWithoutInsertGrant(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, out, "quyền ghi ClickHouse")
 	require.Equal(t, int64(-1), sinkCommittedNow(t, lab.brokers))
+}
+
+// Ticket 08 và Spec phần 2 A2: quyền INSERT bị thu hồi khi Event sink đang
+// chạy (khác ca thiếu quyền lúc khởi động, preflight chặn). ClickHouse 26.3
+// trả HTTP 500 ACCESS_DENIED, Vector coi là lỗi tạm thời và thử lại. Log thử
+// lại đã tắt (deploy/vector/start.sh), nên lý do đọc qua số đo HTTP 5xx của
+// Event sink. Partition đứng: không dòng nào vào kho, offset không đi qua bản
+// ghi chưa vào kho, bản ghi hợp lệ không vào DLQ. Cấp lại quyền thì Event
+// sink ghi tiếp từ offset chưa hoàn thành mà không khởi động lại.
+func TestEventSinkStallsWhenInsertGrantRevokedAndResumesAfterGrant(t *testing.T) {
+	t.Parallel()
+	users, err := os.ReadFile(repoPath(t, "deploy", "clickhouse", "users.d", "edr-users.xml"))
+	require.NoError(t, err)
+	const grant = "<query>GRANT INSERT ON edr.events_raw</query>"
+	require.Contains(t, string(users), grant, "users.d cấp INSERT cho Event sink")
+	lab := startSinkLab(t, eventStoreOptions{})
+	agentID, group := uuid.NewString(), uuid.NewString()
+	receivedAt := time.Now().UTC().Truncate(time.Millisecond)
+	sinkStarted := containerStartedAt(t, lab.sink.container)
+	first := produceTo(t, lab.brokers, normRecord(t, sinkTestEvent(agentID, group, 1, receivedAt)))
+	waitSinkCommitted(t, lab.brokers, first[0]+1)
+
+	lab.store.replaceUsers(t, strings.Replace(string(users), grant, "", 1))
+	lab.store.waitSinkInsertGrant(t, false)
+	errorsBefore := sinkHTTPServerErrors(t, lab.sink)
+	records := make([]*kgo.Record, 0, 4)
+	for seq := int64(2); seq <= 5; seq++ {
+		records = append(records, normRecord(t, sinkTestEvent(agentID, group, seq, receivedAt)))
+	}
+	offsets := produceTo(t, lab.brokers, records...)
+	end := offsets[len(offsets)-1] + 1
+	require.Eventually(t, func() bool { return sinkHTTPServerErrors(t, lab.sink) > errorsBefore },
+		60*time.Second, 500*time.Millisecond, "Event sink nhận HTTP 5xx khi thiếu quyền")
+	// Hơn một chu kỳ commit (5 giây) sau lần từ chối đầu.
+	time.Sleep(8 * time.Second)
+	physical, _ := lab.store.countRows(t, agentID)
+	require.Equal(t, 1, physical, "không dòng mới nào vào kho khi thiếu quyền")
+	require.Equal(t, offsets[0], sinkCommittedNow(t, lab.brokers), "offset đứng ở bản ghi đầu chưa vào kho")
+	require.Equal(t, int64(0), sinkDLQTopicEnd(t, lab.brokers), "bản ghi hợp lệ không vào DLQ")
+
+	lab.store.replaceUsers(t, string(users))
+	waitSinkCommittedWithin(t, lab.brokers, end, 2*time.Minute)
+	_, logical := lab.store.countRows(t, agentID)
+	require.Equal(t, 5, logical, "đủ mọi bản ghi sau khi cấp lại quyền")
+	require.Equal(t, sinkStarted, containerStartedAt(t, lab.sink.container), "Event sink không khởi động lại")
 }
 
 // ClickHouse từ chối vì lược đồ đích sai (bảng events_raw không còn, HTTP
@@ -919,4 +965,61 @@ func (s *eventStore) waitPhysicalRows(t *testing.T, agentID string, want int, ti
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// replaceUsers thay users.d của kho như người vận hành sửa tệp. ClickHouse tự
+// nạp lại users.d khi thời điểm sửa của tệp đổi; CopyToContainer giữ thời
+// điểm sửa cũ, nên chạm tệp bằng root để có thời điểm mới.
+//
+// Tham số:
+//   - t:     test đang chạy; lỗi chép hay chạm tệp làm test dừng.
+//   - users: nội dung mới của edr-users.xml.
+func (s *eventStore) replaceUsers(t *testing.T, users string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	const usersPath = "/etc/clickhouse-server/users.d/edr-users.xml"
+	require.NoError(t, s.container.CopyToContainer(ctx, []byte(users), usersPath, 0o644))
+	code, _, err := s.container.Exec(ctx, []string{"touch", usersPath}, tcexec.WithUser("0"))
+	require.NoError(t, err)
+	require.Zero(t, code, "chạm users.d")
+}
+
+// waitSinkInsertGrant chờ tới khi ClickHouse đã nạp users.d mới: tài khoản
+// Event sink có (want true) hoặc không có (want false) quyền INSERT trên
+// edr.events_raw. Đọc bằng SHOW GRANTS của chính tài khoản đó.
+func (s *eventStore) waitSinkInsertGrant(t *testing.T, want bool) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		grants, err := s.query(ctx, eventstorecontract.EventSinkUser, s.sinkPassword, "SHOW GRANTS")
+		return err == nil && strings.Contains(grants, "INSERT ON edr.events_raw") == want
+	}, 60*time.Second, 500*time.Millisecond, "ClickHouse nạp lại users.d (INSERT = %v)", want)
+}
+
+// sinkHTTPServerErrors cộng mọi phản hồi HTTP 5xx Event sink nhận từ
+// ClickHouse (vector_http_client_responses_total), số đo Tình trạng thu thập
+// dùng cho chuỗi lỗi đích (LLD 9.1 mục 5.2).
+func sinkHTTPServerErrors(t *testing.T, sink *eventSinkInstance) float64 {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, sink.metricsURL, nil)
+	require.NoError(t, err)
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	defer func() { _ = response.Body.Close() }()
+	parser := expfmt.NewTextParser(model.UTF8Validation)
+	families, err := parser.TextToMetricFamilies(response.Body)
+	require.NoError(t, err)
+	total := 0.0
+	for _, metric := range families["vector_http_client_responses_total"].GetMetric() {
+		for _, label := range metric.GetLabel() {
+			if label.GetName() == "status" && strings.HasPrefix(label.GetValue(), "5") {
+				total += metric.GetCounter().GetValue()
+			}
+		}
+	}
+	return total
 }
