@@ -51,6 +51,12 @@ Trước ticket này, cảnh báo tại máy (ALERT) và lịch sử bảo vệ 
   - Log Docker của lượt trượt đã mất, nên đây là cơ chế đã đo và tái hiện được bằng test, không phải điều quan sát trực tiếp trong lượt đó.
   - Sửa ở a77c0ad: client gRPC nội bộ của API Gateway (tới Identity & Access, Agent Management, Event Search) và của Agent Gateway (tới Agent Management) bỏ tra service config qua DNS (`grpc.WithDisableServiceConfig`). Test `TestInternalClientsDoNotWaitForDNSServiceConfig` dùng DNS giả không bao giờ trả lời TXT: trước khi sửa cả hai client hết hạn với DeadlineExceeded, sau khi sửa RPC đầu xong trong 0,16 giây.
   - Agent giả lập vẫn tra TXT khi nối Agent Gateway; nó đóng vai Agent bên ngoài nên không đổi ở đây.
+- `make check` lượt 3, tại 1ff2b5a, trên project `edr-p2-t20` đã dọn sạch; dưới lock, 1536 giây: xanh toàn bộ.
+  - proto, lint, secrets đạt; `go test -race ./...` đạt, gồm `test/integration` (275 giây) và `TestInternalClientsDoNotWaitForDNSServiceConfig`.
+  - `console-check`: Vitest 15, Playwright với API giả lập 27.
+  - lab-mtls 16, smoke 186, `lab-events` 106 kiểm cộng phần tích hợp.
+  - `lab-upgrade` 43 kiểm (28 từ Phase 0, 15 từ Phase 1) và ca Playwright nâng cấp.
+  - `lab-console` 11/11.
 
 **Rà spec, 04.3 và bộ LLD.**
 

@@ -325,6 +325,7 @@ Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho ki
 | `make lab-upgrade` | 43 kiểm và ca Playwright nâng cấp đạt. |
 | `make lab-console` | 11 test Playwright đạt: bốn test Phase 1 và bảy test Phase 2, gồm ca cảnh báo tại máy và lịch sử bảo vệ. |
 | `make lab-load` | Ba bài đạt ngưỡng (ticket 19, mục 4.9). |
+| `make check` | Lượt cuối xanh toàn bộ trên project vừa dọn sạch, 1536 giây. |
 
 Chưa kiểm: CI trên GitHub, EDR Agent Windows thật và hợp đồng sản phẩm với đội Agent. Từng tiêu chí và test chứng minh nằm trong phần Comments của [ticket 01–21](../../.scratch/phase-2-su-kien/issues/).
 
