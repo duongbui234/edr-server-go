@@ -17,6 +17,11 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
+	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 )
 
 const deliveryAlertMessage = "EDR Kafka source record was not delivered"
@@ -123,16 +128,42 @@ func rewindFromAlert(t *testing.T, ctx context.Context, brokers []string, group,
 
 // requireRecoveredEventIDs dùng kho thật để kiểm định danh logic của ba bản
 // ghi sau khi tua lại. Bản 101 chỉ có một lần ghi vì trước đó bị từ chối.
+// 100 và 102 có thể có hai dòng vật lý (ghi lại sau khi lùi offset), nên
+// test còn đọc qua Event Search, đường đọc loại trùng của 06.4 mục 5, và đòi
+// đúng ba sự kiện (ticket 21: "100 và 102 không bị đếm hai lần").
 func requireRecoveredEventIDs(t *testing.T, store *eventStore, agentID string) {
 	t.Helper()
+	want := []string{
+		eventIDFor(agentID, goldenEpoch, 1, 100),
+		eventIDFor(agentID, goldenEpoch, 1, 101),
+		eventIDFor(agentID, goldenEpoch, 1, 102),
+	}
 	seen := make(map[string]int)
 	for _, row := range store.storedRows(t, agentID) {
 		seen[row.EventID]++
 	}
-	require.ElementsMatch(t, []string{
-		eventIDFor(agentID, goldenEpoch, 1, 100),
-		eventIDFor(agentID, goldenEpoch, 1, 101),
-		eventIDFor(agentID, goldenEpoch, 1, 102),
-	}, mapKeys(seen))
+	require.ElementsMatch(t, want, mapKeys(seen))
 	require.Equal(t, 1, seen[eventIDFor(agentID, goldenEpoch, 1, 101)])
+
+	search, err := eventsearch.NewServer(store.httpURL, store.searchPassword, time.Now, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	// Hợp đồng đọc chỉ nhận mốc tròn tới mili giây (06.23 mục 3).
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	out, err := search.ReadEvents(t.Context(), &es.ReadEventsRequest{
+		// Phiên toàn bộ nhóm, không có phạm vi chặn: chỉ thử phần loại trùng.
+		Actor: &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "127.0.0.1", AllGroups: true},
+		Holds: &am.GetUplinkHoldsResponse{Complete: true},
+		// Lọc theo giờ nhận: giờ phát sinh của dữ liệu tổng hợp nằm ngoài
+		// cửa sổ mặc định 24 giờ.
+		Query: &es.ReadEventsRequest_Filters{Filters: &es.EventFilters{
+			AgentId: agentID, TimeBasis: "received",
+			From: timestamppb.New(now.Add(-time.Hour)), To: timestamppb.New(now.Add(time.Second)),
+		}},
+	})
+	require.NoError(t, err)
+	logical := make([]string, 0, len(out.GetItems()))
+	for _, item := range out.GetItems() {
+		logical = append(logical, item.GetEventId())
+	}
+	require.ElementsMatch(t, want, logical, "Event Search đếm mỗi ID logic đúng một lần")
 }
