@@ -319,8 +319,11 @@ Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho ki
 | `make proto`, `make lint`, `make secrets` | Đạt. |
 | `go test -race -count=1 ./...` | Đạt, gồm `test/integration` và `test/integration/identityaccess`. |
 | `make console-check` | Vitest 15 ca, Playwright với API giả lập 27 ca. |
+| `make lab-mtls` | 16 kiểm đạt. |
 | `make lab-smoke` | 186 kiểm đạt. |
-| `make lab-events` | Phần Compose 88 kiểm của ca 1–8 cùng 22 test tích hợp đạt; ca 9 thêm ở ticket 20. |
+| `make lab-events` | Phần Compose 106 kiểm của chín ca, rồi 22 test tích hợp đặt tên đạt. |
+| `make lab-upgrade` | 43 kiểm và ca Playwright nâng cấp đạt. |
+| `make lab-console` | 11 test Playwright đạt: bốn test Phase 1 và bảy test Phase 2, gồm ca cảnh báo tại máy và lịch sử bảo vệ. |
 | `make lab-load` | Ba bài đạt ngưỡng (ticket 19, mục 4.9). |
 
 Chưa kiểm: CI trên GitHub, EDR Agent Windows thật và hợp đồng sản phẩm với đội Agent. Từng tiêu chí và test chứng minh nằm trong phần Comments của [ticket 01–21](../../.scratch/phase-2-su-kien/issues/).
