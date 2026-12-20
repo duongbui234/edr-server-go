@@ -1,0 +1,38 @@
+# Phân phối binary Vector đã vá qua GHCR private, ghim theo digest
+
+Status: accepted (người dùng, 21/12/2026).
+
+Ticket 21 của Phase 2 vá bước xác nhận Kafka source của Vector 0.54 để báo toạ độ bản ghi bị từ chối ([LLD 9.1 mục 4](../06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md), Vector #24543). Upstream không phát hành binary này, nên image `edr-vector` từng biên dịch Vector (Rust, rdkafka) ở mỗi lần build. Trên runner GitHub, một lần biên dịch vượt 15 phút: lượt CI 50664850875 (20/12/2026) đỏ ở `test` (`docker build` bị dừng sau 900 giây), `console` (hết đĩa) và `lab-smoke` (hết hạn 20 phút khi đang biên dịch rdkafka).
+
+Công thức gồm [`deploy/docker/vector-bin.Dockerfile`](../../deploy/docker/vector-bin.Dockerfile) (commit Vector, SHA-256 archive, image Rust ghim) và bản vá. Workflow [`vector-image`](../../.github/workflows/vector-image.yml) build công thức **một lần** ra image chỉ chứa `/usr/bin/vector`, đẩy lên `ghcr.io/duongbui234/edr-vector-bin` (private). Tag là `<phiên bản Vector>-<12 ký tự đầu mã băm công thức>`, nhãn `io.github.duongbui234.edr.vector-bin.recipe-sha256` mang mã băm đầy đủ. `service.Dockerfile` chép binary từ ảnh này theo digest ghim ở `ARG EDR_VECTOR_BIN_IMAGE`. `make vector-bin-check` (job `vector-pin` của CI) báo đỏ khi tag hoặc nhãn của ảnh ghim không khớp công thức ở repo. [`scripts/vector-bin.sh`](../../scripts/vector-bin.sh) là nơi duy nhất định nghĩa tên image, tệp công thức và cách tính mã băm. Mỗi dev chạy `docker login ghcr.io` một lần. Máy không có quyền GHCR hoặc làm việc offline chạy `make vector-bin` rồi đặt `EDR_VECTOR_BIN_IMAGE`; Makefile, Compose và `test/integration` đều chuyển biến này vào build.
+
+**Phương án đã cân nhắc.**
+
+- *Biên dịch trong mỗi build* (cách của ticket 21): CI đỏ như trên; mỗi máy dev mất hàng chục phút ở lần build đầu.
+- *Cache buildx `type=gha` trong `ci.yml`*: cache mount của cargo không đi theo cache này. Cache bị đẩy ra khi vượt 10 GB của repo, và các job song song cùng biên dịch khi cache chưa có. Mỗi máy dev vẫn phải biên dịch.
+- *Commit binary vào repo hoặc Git LFS*: khoảng 160 MB mỗi phiên bản vào lịch sử, và không có nhãn nối binary với công thức để CI kiểm.
+- *Ghim theo tag thay vì digest*: tag đẩy lại được, digest thì không. Workflow cũng không đẩy lại tag đã có, trừ khi chạy tay với `rebuild`.
+
+**Hệ quả.**
+
+- Build `edr-vector` cần mạng tới `ghcr.io` và quyền đọc package. Bộ cài offline ([kế hoạch việc mở 28](../04-ke-hoach-trien-khai-backend-va-console.md)) phải mang theo image `edr-vector` đã build.
+- Sửa một byte của công thức, kể cả chú thích, là phải chạy workflow và ghim lại digest.
+- Package thuộc tài khoản `duongbui234`. Chuyển repo sang tổ chức thì đổi tên image trong `scripts/vector-bin.sh`, build và ghim lại.
+- GitHub artifact attestation (`actions/attest-build-provenance`) không dùng được: với repo private, tính năng này cần GitHub Enterprise Cloud. BuildKit gắn provenance SLSA (`mode=max`) vào chính ảnh.
+- Ảnh chỉ có `linux/amd64`, như runner CI và máy lab; máy arm64 tự build bằng `make vector-bin`.
+
+**Lệch khi triển khai (người dùng, 21/12/2026: “Chờ 01/01, đẩy ảnh build ở máy”).** Lượt đầu của workflow `vector-image` (run 50669140585) không chạy được: GitHub Actions của tài khoản bị chặn tới 01/01/2027 vì tháng 12 đã dùng quá 2.000 phút Linux miễn phí và hạn chi tiêu là 0. Ảnh đang ghim vì vậy được build ở máy dev ngày 21/12/2026 bằng `make vector-bin VECTOR_BIN_FLAGS=--push`, cùng công thức, cùng nhãn và provenance `mode=max`:
+
+```
+ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640-local-20261220@sha256:081a2775f13469a9941d6bdbfe1b8c1683fd8bf6a6e0a703a2178230f95043c9
+```
+
+- *Tag riêng cho bản build ở máy.* Ngày trong tag là ngày UTC lúc đẩy (20/12 UTC là 21/12 giờ Việt Nam). Tag chuẩn `<phiên bản>-<mã băm 12>` để dành cho workflow. Nếu bản build ở máy chiếm tag chuẩn, workflow sẽ bỏ qua vì tag đã có và CI không bao giờ tự build ảnh của mình; chạy `rebuild` thì tag chuẩn bị đẩy đè. Với tag riêng, workflow tạo tag chuẩn mà không chạm tới tag ở máy, digest đang ghim vẫn kéo được cho tới khi ghim lại, và ai đọc tag cũng biết ảnh không do CI build. `scripts/vector-bin.sh build --push` từ chối đẩy khi tag đã có. `make vector-bin-check` chấp nhận hậu tố `-local-YYYYMMDD` nhưng in cảnh báo (`::warning::` trên Actions) ở mỗi lượt kiểm.
+- *Package chưa gắn với repo.* Ảnh là OCI index (ảnh `amd64` và manifest provenance); GHCR chỉ đọc `org.opencontainers.image.source` từ annotation của index, không đọc nhãn trong config, nên `gh api /users/duongbui234/packages/container/edr-vector-bin` trả `repository: null`. Workflow nay thêm annotation đó. Package tạo bằng token cá nhân không tự cấp quyền cho `GITHUB_TOKEN` của repo, và GitHub không có REST API để cấp quyền này, nên phải làm tay (việc còn mở 1).
+
+**Việc còn mở (từ 01/01/2027, khi Actions chạy lại).**
+
+1. Ở trang package (https://github.com/users/duongbui234/packages/container/package/edr-vector-bin), mục *Package settings*: *Manage Actions access* → *Add repository* → `duongbui234/edr-server-go`, vai trò **Write** (workflow `vector-image` đẩy version mới vào package đã có; `ci.yml` chỉ cần Read). Có thể *Connect repository* để package hiện ở trang repo. Kiểm: job `vector-pin` của CI kéo được ảnh.
+2. Chạy workflow `vector-image` (*Run workflow*), lấy digest ở tóm tắt job, ghim vào `ARG EDR_VECTOR_BIN_IMAGE` của `service.Dockerfile`; `make vector-bin-check` hết cảnh báo.
+3. Chạy CI trên PR #1 (`phase2/integration` → `main`) tới khi xanh, rồi ghi kết quả vào ticket 20 của Phase 2 ([kế hoạch việc mở 30](../04-ke-hoach-trien-khai-backend-va-console.md)).
+4. Giữ version `-local-20261220`: các commit đã ghim nó vẫn cần build lại được. Xoá version là quyết định riêng của người dùng.

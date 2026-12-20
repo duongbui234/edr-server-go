@@ -85,14 +85,14 @@ Trước ticket này, cảnh báo tại máy (ALERT) và lịch sử bảo vệ 
 - Chưa có EDR Agent Windows thật và chưa chạy CI trên GitHub.
 - Tên trường, số enum, `maxClockSkew`, tên DLQ và nguồn số đo vẫn theo bản nháp, chưa chốt.
 
-**21/12/2026.** Nhánh `phase2/20-nghiem-thu-phase-2`, merge `5e4bebd` vào `phase2/integration`. Lượt sửa cuối (`phase2/final-review-fixes`, đầu `1784e84`) merge `e2f9d3e`. **CI GitHub: PR #1 đang chạy** (https://github.com/duongbui234/edr-server-go/pull/1, `phase2/integration` → `main`, không merge).
+**21/12/2026.** Nhánh `phase2/20-nghiem-thu-phase-2`, merge `5e4bebd` vào `phase2/integration`. Lượt sửa cuối (`phase2/final-review-fixes`, đầu `1784e84`) merge `e2f9d3e`. **CI GitHub: PR #1 chưa xanh** (https://github.com/duongbui234/edr-server-go/pull/1, `phase2/integration` → `main`, không merge). Run 50664850875 đỏ ở `test`, `console` và `lab-smoke` vì mỗi job tự biên dịch Vector đã vá của ticket 21 (`docker build` bị dừng sau 900 giây, hết đĩa, hết hạn 20 phút), đã huỷ. Đã sửa bằng ảnh binary Vector trên GHCR ghim theo digest (nhánh `phase2/ci-vector-image`, [ADR 0012](../../../docs/adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)). GitHub Actions bị chặn tới 01/01/2027 nên CI chưa chạy lại; việc còn lại ở kế hoạch việc mở 30.
 
 Đối chiếu tiêu chí:
 
 1. **Để trống.** `make check` xanh ở máy tại `1ff2b5a`. Lượt sửa cuối không chạy lại `make check` đầy đủ ở máy (quyết định người dùng 21/12/2026); CI GitHub chạy. `lab-load` chưa đạt `Ack` p95 (1.061 ms) và đang chờ quyết định ngưỡng (ticket 19).
 2. Mỗi việc mở đã triển khai hoặc chuyển phase ghi "Cuối Phase 2 (ticket 20, 20/12/2026)" có nguồn. Lượt sửa cuối sửa các dòng "chờ Techlead duyệt" thành đã duyệt (`bc8e14c`, `c86ea1a`), thêm 06.1 việc mở 17, 06.4 việc mở 12–14, LLD 9.1 việc mở 8, kế hoạch việc mở 28, và nâng 04.3 lên v0.13 (`10e5905`).
 3. `docs/phase/02-nhan-chuan-hoa-va-luu-su-kien.md` có bảy SVG, liên kết từ README; lượt sửa cuối cập nhật mục 4.9 (số đo `Ack` từ lần gửi đầu) và thêm kết quả chạy ngày 21/12/2026.
-4. **Để trống.** Đoạn này ghi kết quả tới trước CI; chờ ghi kết quả CI GitHub.
+4. **Để trống.** CI GitHub chưa xanh: run 50664850875 đỏ vì biên dịch Vector và đã huỷ; bản sửa (ảnh GHCR) chờ Actions chạy lại từ 01/01/2027.
 
 Kết quả lượt sửa cuối:
 
@@ -105,7 +105,7 @@ Kết quả lượt sửa cuối:
 Sửa các câu ở đoạn 20/12/2026:
 
 - "5 771 `RETRY_LATER` khi 99 Agent gửi bù" sai: 5.771 lần thử lại và khoảng `Ack` 4,9 giây thuộc bài tải đều, do 100 Agent khởi động cùng mốc vượt 64 lô đồng thời. Ở bài ngắt mạng, Agent gửi đều có khoảng `Ack` lớn nhất 2,2 giây (lần đo đầu) và 2,0 giây (lần đo lại).
-- "Chưa chạy CI trên GitHub": nay PR #1 đang chạy.
+- "Chưa chạy CI trên GitHub": PR #1 đã chạy một lượt (run 50664850875), đỏ vì biên dịch Vector và đã huỷ; chạy lại từ 01/01/2027.
 - 440 MiB ClickHouse ngoài `edr.events` đã phân tích: part chờ xoá và bảng log hệ thống không có TTL (LLD 9.1 mục 6).
 - Agent giả lập không còn tra TXT `_grpc_config` (`5c69dfd`).
 - Các dòng "chờ Techlead duyệt" đã sửa ở lượt sửa cuối.

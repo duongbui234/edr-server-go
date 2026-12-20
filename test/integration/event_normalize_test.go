@@ -627,7 +627,9 @@ func startEventNormalizeWithFiles(ctx context.Context, bus eventBus, config stri
 // buildVectorImage chạy docker build target edr-vector của
 // deploy/docker/service.Dockerfile với context là gốc repo, như make images.
 // Dùng docker CLI vì Dockerfile cần BuildKit (testcontainers build bằng API
-// cũ không có BuildKit).
+// cũ không có BuildKit). Binary Vector lấy từ ảnh ghim trên GHCR (ADR 0012),
+// nên máy chạy test cần đã docker login ghcr.io, hoặc đặt EDR_VECTOR_BIN_IMAGE
+// tới ảnh tự build bằng make vector-bin.
 //
 // Tham số:
 //   - ctx: hạn của lần build.
@@ -643,7 +645,12 @@ func buildVectorImage(ctx context.Context) (string, error) {
 	defer func() { _ = os.Remove(idFile) }()
 	cmd := exec.CommandContext(ctx, "docker", "build", // #nosec G204 -- đối số cố định
 		"-f", filepath.Join(root, "deploy", "docker", "service.Dockerfile"),
-		"--target", "edr-vector", "--iidfile", idFile, root)
+		"--target", "edr-vector", "--iidfile", idFile,
+		// Không kèm giá trị: docker lấy EDR_VECTOR_BIN_IMAGE từ môi trường
+		// của test khi có (ảnh tự build), không có thì Dockerfile dùng ảnh
+		// ghim. Cùng cách với make images và Compose.
+		"--build-arg", "EDR_VECTOR_BIN_IMAGE",
+		root)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("docker build edr-vector: %w\n%s", err, output)

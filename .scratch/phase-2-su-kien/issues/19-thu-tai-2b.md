@@ -4,7 +4,7 @@
 
 **Blocked by:** [04 · Giới hạn lô, nhịp thử lại và chống quá tải](04-gioi-han-lo-thu-lai-va-qua-tai.md), [14 · Nghiệm thu mốc 2A](14-nghiem-thu-2a.md)
 
-**Status:** needs-info
+**Status:** resolved
 
 - [x] Chế độ tải dùng lại đăng ký, mở phiên, hàng đợi và gửi lô; mỗi Agent có danh tính, chứng chỉ và tệp SQLite riêng; nội dung theo seed, giờ phát sinh lấy lúc chạy; gom tối đa một giây. Fixture KT-05 giữ thời gian cố định cho bài đúng đắn.
 - [x] `make lab-load` (mới) chạy riêng ba bài độc lập trên Compose project tạm: tải đều 15 phút; ngắt mạng 99 Agent trong 5 phút, giữ một Agent gửi đều; dừng ClickHouse 5 phút.
@@ -35,3 +35,5 @@ ClickHouse ngoài `edr.events` (khoảng 440 MiB): part đã gộp chờ xoá (`
 Lệch khỏi ticket: tiêu chí 4 chưa đạt, chưa có quyết định.
 
 Việc còn mở: R9 (trần lô đồng thời, `retry_after_ms`, lệch pha khởi động; Techlead chọn) ở kế hoạch việc mở 23, LLD 9.1 mục 6 và 04.3 việc mở 1; R9 với EDR Agent thật. Event Search chưa log lý do lỗi kho, nên chưa rõ nguồn lần 503 của bài tải đều.
+
+**21/12/2026.** Đóng ticket với một lệch đã duyệt. **Quyết định người dùng (21/12/2026): ghi `Ack` p95 chưa đạt, làm sau** ([spec](../spec.md), Further Notes). Tiêu chí 4 vẫn `[ ]`: bài tải đều đo `Ack` từ lần gửi đầu p95 1.061 ms so với ngưỡng 500 ms (Q31); p99 1.186 ms và mọi ngưỡng khác đạt, không mất hay trùng ID logic. Ngưỡng Q31 không đổi. Việc giảm độ trễ chuyển sang đợt tối ưu hiệu năng: [ticket 22](22-giam-do-tre-ack-p95.md), kế hoạch việc mở 29, R9 ở kế hoạch việc mở 23 và LLD 9.1 mục 6.

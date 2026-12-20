@@ -337,6 +337,11 @@ services:
       context: ../..
       dockerfile: deploy/docker/service.Dockerfile
       target: edr-vector
+      # Tên biến không kèm giá trị: Compose lấy EDR_VECTOR_BIN_IMAGE từ môi
+      # trường hoặc tệp .env khi có (ảnh tự build bằng make vector-bin, ADR
+      # 0012); không có thì không truyền, Dockerfile dùng ảnh ghim trên GHCR.
+      args:
+        - EDR_VECTOR_BIN_IMAGE
     image: edr-vector:dev
     command: ["event-normalize"]
     environment:

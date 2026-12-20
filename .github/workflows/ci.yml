@@ -34,6 +34,28 @@ jobs:
         env:
           BUF_BREAKING_AGAINST: .git#ref=refs/remotes/origin/main
 
+  # Ảnh binary Vector đang ghim phải khớp công thức (Dockerfile công thức, bản
+  # vá): đổi bản vá mà quên build và ghim lại thì đỏ ở đây, trước khi các job
+  # dài kéo ảnh cũ. Chỉ đọc manifest và nhãn trên GHCR, không kéo layer.
+  vector-pin:
+    runs-on: ubuntu-latest
+    # Quyền của job thay hẳn quyền chung ở trên, nên ghi lại contents: read.
+    # packages: read để kéo ảnh binary Vector ghim trên GHCR.
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      # Binary Vector đã vá nằm trong package GHCR private (ADR 0012); build
+      # edr-vector kéo ảnh ghim theo digest. GITHUB_TOKEN đọc được package vì
+      # package nối với repo này (workflow vector-image tạo nó).
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: make vector-bin-check
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -45,8 +67,24 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    # go test tự dừng ở 30 phút (Makefile, kèm stack goroutine); hạn job
+    # chừa thêm cho setup-go, đăng nhập GHCR và kéo image của testcontainers.
+    timeout-minutes: 40
+    # Quyền của job thay hẳn quyền chung ở trên, nên ghi lại contents: read.
+    # packages: read để kéo ảnh binary Vector ghim trên GHCR.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
+      # Binary Vector đã vá nằm trong package GHCR private (ADR 0012); build
+      # edr-vector kéo ảnh ghim theo digest. GITHUB_TOKEN đọc được package vì
+      # package nối với repo này (workflow vector-image tạo nó).
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -54,8 +92,21 @@ jobs:
 
   console:
     runs-on: ubuntu-latest
+    # Quyền của job thay hẳn quyền chung ở trên, nên ghi lại contents: read.
+    # packages: read để kéo ảnh binary Vector ghim trên GHCR.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
+      # Binary Vector đã vá nằm trong package GHCR private (ADR 0012); build
+      # edr-vector kéo ảnh ghim theo digest. GITHUB_TOKEN đọc được package vì
+      # package nối với repo này (workflow vector-image tạo nó).
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
@@ -83,8 +134,21 @@ jobs:
 
   images:
     runs-on: ubuntu-latest
+    # Quyền của job thay hẳn quyền chung ở trên, nên ghi lại contents: read.
+    # packages: read để kéo ảnh binary Vector ghim trên GHCR.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
+      # Binary Vector đã vá nằm trong package GHCR private (ADR 0012); build
+      # edr-vector kéo ảnh ghim theo digest. GITHUB_TOKEN đọc được package vì
+      # package nối với repo này (workflow vector-image tạo nó).
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - run: make images
 
   lab-events:
@@ -92,8 +156,21 @@ jobs:
     # Phần Compose vài phút sau khi build image; các test tích hợp đặt tên
     # dựng container riêng và có ca chờ hạn lưu rút ngắn. Quá hạn này là treo.
     timeout-minutes: 45
+    # Quyền của job thay hẳn quyền chung ở trên, nên ghi lại contents: read.
+    # packages: read để kéo ảnh binary Vector ghim trên GHCR.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
+      # Binary Vector đã vá nằm trong package GHCR private (ADR 0012); build
+      # edr-vector kéo ảnh ghim theo digest. GITHUB_TOKEN đọc được package vì
+      # package nối với repo này (workflow vector-image tạo nó).
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       # Phần 2 của lab-events chạy go test trên Redpanda, Vector, ClickHouse ghim.
       - uses: actions/setup-go@v7
         with:
@@ -107,11 +184,24 @@ jobs:
     # lần). Quá hạn này là có bước treo: dừng job để log khi lỗi còn đọc được,
     # thay vì chờ tới hạn 6 giờ mặc định của GitHub.
     timeout-minutes: 20
+    # Quyền của job thay hẳn quyền chung ở trên, nên ghi lại contents: read.
+    # packages: read để kéo ảnh binary Vector ghim trên GHCR.
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
         with:
           # lab-upgrade lấy mã Phase 0 bằng git archive.
           fetch-depth: 0
+      # Binary Vector đã vá nằm trong package GHCR private (ADR 0012); build
+      # edr-vector kéo ảnh ghim theo digest. GITHUB_TOKEN đọc được package vì
+      # package nối với repo này (workflow vector-image tạo nó).
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       # lab-smoke tự tạo .env với mật khẩu ngẫu nhiên, build image, dựng lab và kiểm.
       - run: make lab-smoke
       # Lab nâng cấp cần dùng lại dải IP cố định của mạng ingress.
