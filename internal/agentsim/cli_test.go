@@ -166,3 +166,25 @@ func TestMainLoadRejectsZeroDefaults(t *testing.T) {
 		})
 	}
 }
+
+// Giá trị âm của chu kỳ lấy mẫu hay chu kỳ đọc trang bị từ chối, và thông
+// báo nêu đúng tên biến môi trường bị sai, không nêu biến kia (review trục D
+// C1: thông báo cũ nêu EDR_AGENT_SIM_LOAD_PAGE_EVERY, biến không tồn tại).
+func TestMainLoadNamesTheNegativeVariable(t *testing.T) {
+	for _, tc := range []struct {
+		name, value, other string // Biến đặt âm, giá trị, và biến không được nêu.
+	}{
+		{"EDR_AGENT_SIM_LOAD_SAMPLE_EVERY", "-1", "EDR_AGENT_SIM_LOAD_PAGE_INTERVAL"},
+		{"EDR_AGENT_SIM_LOAD_PAGE_INTERVAL", "-1s", "EDR_AGENT_SIM_LOAD_SAMPLE_EVERY"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setRequiredSimEnv(t)
+			t.Setenv("EDR_AGENT_SIM_LOAD_DIR", t.TempDir())
+			t.Setenv(tc.name, tc.value)
+			err := agentsim.Main(t.Context(), []string{"load"}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), tc.name) || strings.Contains(err.Error(), tc.other) {
+				t.Fatalf("Main load với %s=%s trả %v, cần lỗi chỉ nêu %s", tc.name, tc.value, err, tc.name)
+			}
+		})
+	}
+}

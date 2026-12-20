@@ -250,6 +250,9 @@ func (p *apiProbe) login(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// body chứa mật khẩu dạng rõ: xoá ở mọi nhánh thoát (CODING_STANDARDS, Bí
+	// mật trong bộ nhớ). Chạy khi hàm trả về, sau khi client đã gửi xong thân.
+	defer clear(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+"/api/v1/auth/login", bytes.NewReader(body))
 	if err != nil {
 		return err

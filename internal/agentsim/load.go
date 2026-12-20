@@ -333,8 +333,11 @@ func (lc LoadConfig) validate() error {
 		return fmt.Errorf("EDR_AGENT_SIM_LOAD_WINDOW = %s, phải dương", lc.Window)
 	case lc.Duration < 0 || lc.Drain < 0:
 		return errors.New("EDR_AGENT_SIM_LOAD_DURATION và EDR_AGENT_SIM_LOAD_DRAIN không được âm")
-	case lc.SampleEvery < 0 || lc.PageEvery < 0:
-		return errors.New("EDR_AGENT_SIM_LOAD_SAMPLE_EVERY và EDR_AGENT_SIM_LOAD_PAGE_EVERY không được âm")
+	// Hai điều kiện tách riêng để thông báo chỉ nêu đúng biến bị sai.
+	case lc.SampleEvery < 0:
+		return fmt.Errorf("EDR_AGENT_SIM_LOAD_SAMPLE_EVERY = %d, không được âm", lc.SampleEvery)
+	case lc.PageEvery < 0:
+		return fmt.Errorf("EDR_AGENT_SIM_LOAD_PAGE_INTERVAL = %s, không được âm", lc.PageEvery)
 	case lc.APIURL != "" && (lc.APIOrigin == "" || lc.APIUser == "" || lc.APIPassword == ""):
 		return errors.New("hỏi Event Search cần EDR_AGENT_SIM_LOAD_API_ORIGIN, EDR_AGENT_SIM_LOAD_API_USER và EDR_AGENT_SIM_LOAD_API_PASSWORD")
 	}
