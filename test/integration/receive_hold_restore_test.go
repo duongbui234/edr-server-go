@@ -749,7 +749,7 @@ func (r *restoreStores) ingest(t *testing.T, envelopes ...*rawv1.RawUplinkBatch)
 func (r *restoreStores) visible(t *testing.T, l *lab, agentID string, epoch []byte, group string) map[int64]*es.EventItem {
 	t.Helper()
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
 	holds, err := am.NewAgentAdministrationServiceClient(conn).GetUplinkHolds(t.Context(), &am.GetUplinkHoldsRequest{})

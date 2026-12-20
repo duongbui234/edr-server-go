@@ -239,7 +239,7 @@ func TestUplinkHoldSnapshot(t *testing.T) {
 	dial := func(name string) am.AgentAdministrationServiceClient {
 		t.Helper()
 		id := loadInternalIdentity(t, l.internalIdentities, name)
-		conn, err := grpc.NewClient(l.agentManagement.Target(),
+		conn, err := grpc.NewClient(l.managementConfig.GRPCAddr,
 			grpc.WithTransportCredentials(credentials.NewTLS(id.ClientTLS(mtls.AgentManagement))))
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = conn.Close() })
