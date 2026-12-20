@@ -41,8 +41,14 @@ type collectionMetrics struct {
 	es.EventSearchServiceClient
 }
 
-func (collectionMetrics) ReadCollection(context.Context, *es.ReadCollectionRequest, ...grpc.CallOption) (*es.ReadCollectionResponse, error) {
-	return &es.ReadCollectionResponse{Storage: &es.CollectionStage{Status: "normal", Pending: new(uint64(27))}}, nil
+// ReadCollection giả Event Search trả cả số tổng lẫn chặng Agent cho mọi
+// actor; số bản ghi chờ ở chặng Agent là số nhóm của actor, để test thấy
+// Gateway chuyển đúng phạm vi và tự bỏ số tổng của phiên giới hạn nhóm.
+func (collectionMetrics) ReadCollection(_ context.Context, req *es.ReadCollectionRequest, _ ...grpc.CallOption) (*es.ReadCollectionResponse, error) {
+	return &es.ReadCollectionResponse{
+		Storage: &es.CollectionStage{Status: "normal", Pending: new(uint64(27))},
+		Agent:   &es.CollectionStage{Status: "normal", Pending: new(uint64(len(req.GetActor().GetGroupIds())))},
+	}, nil
 }
 
 // TestCollectionKeepsGlobalMetricsOutOfScopedResponse kiểm cả JSON trả về
@@ -60,7 +66,7 @@ func TestCollectionKeepsGlobalMetricsOutOfScopedResponse(t *testing.T) {
 		if all {
 			require.Contains(t, out.Body.String(), `"pending":"27"`)
 		} else {
-			require.JSONEq(t, `{"agent":{"status":"no_data","errors":[],"delivery_failures":[]},"receive_gaps":[{"kind":2,"gaps":"1","known_records":"0","unknown_gaps":"1"}]}`, out.Body.String())
+			require.JSONEq(t, `{"agent":{"status":"normal","pending":"1","errors":[],"delivery_failures":[]},"receive_gaps":[{"kind":2,"gaps":"1","known_records":"0","unknown_gaps":"1"}]}`, out.Body.String())
 		}
 		for _, r := range []*http.Request{
 			httptest.NewRequest(http.MethodGet, "/api/v1/collection/status?query=up", nil),
