@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -318,4 +319,86 @@ func TestCollectionAgentStage(t *testing.T) {
 	matrix = series()
 	matrix[0].Values[0].Value = 0
 	require.Nil(t, read(&am.AdminActor{Role: "administrator", AllGroups: true}).GetAgent())
+}
+
+// TestCollectionWaitsForBusySlot kiểm Spec phần 3 c4: khi hai lượt đọc số
+// liệu đang chiếm hết chỗ của instance, lượt thứ ba chờ có chỗ thay vì trả
+// phản hồi rỗng. Phản hồi rỗng làm API Gateway hiện mọi chặng là "Chưa có số
+// liệu" dù Prometheus và pipeline vẫn bình thường.
+func TestCollectionWaitsForBusySlot(t *testing.T) {
+	now := time.Date(2026, 12, 20, 7, 0, 0, 0, time.UTC)
+	stamp := model.TimeFromUnixNano(now.UnixNano())
+	const group = "8b0f5c1e-4f3a-4d2b-9c1e-0a1b2c3d4e5f"
+	gauge := func(name string, value float64) *model.SampleStream {
+		return &model.SampleStream{
+			Metric: model.Metric{"__name__": model.LabelValue(name), "job": "agent-management", "group_id": group},
+			Values: []model.SamplePair{{Timestamp: stamp, Value: model.SampleValue(value)}},
+		}
+	}
+	// gate giữ hai lượt đầu ở truy vấn time() cho tới khi test mở; arrived
+	// báo cho test biết một lượt đã vào tới Prometheus, tức đã giữ một chỗ.
+	gate, arrived := make(chan struct{}), make(chan struct{}, 3)
+	var calls atomic.Int32
+	serve := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any
+		switch r.URL.Query().Get("query") {
+		case "time()":
+			arrived <- struct{}{}
+			if calls.Add(1) <= 2 {
+				<-gate
+			}
+			data = &model.Scalar{Timestamp: stamp}
+		case currentCollection:
+			data = model.Matrix{
+				// Lượt scrape thành công của job agent-management: mốc của chặng.
+				{Metric: model.Metric{"__name__": "up", "job": "agent-management"}, Values: []model.SamplePair{{Timestamp: stamp, Value: 1}}},
+				gauge("edr_agent_status_pending_records", 3),
+				gauge("edr_agent_status_pending_payload_bytes", 30),
+				gauge("edr_agent_status_oldest_pending_age_seconds", 1),
+				gauge("edr_agent_status_received_timestamp_seconds", float64(now.Unix())),
+			}
+		default:
+			t.Errorf("truy vấn ngoài hợp đồng: %s", r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"result": data}}); err != nil {
+			t.Errorf("trả số đo HTTP: %v", err)
+		}
+	}))
+	defer serve.Close()
+	// Mở gate ở mọi nhánh thoát, kể cả khi test hỏng giữa chừng; defer chạy
+	// trước serve.Close, nên Close không chờ mãi hai handler đang bị giữ.
+	release := sync.OnceFunc(func() { close(gate) })
+	defer release()
+	s, err := NewServer("http://clickhouse.invalid", "test", func() time.Time { return now }, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	s.collection, err = newCollectionReader(serve.URL, serve.Client(), prometheus.NewRegistry())
+	require.NoError(t, err)
+	req := &es.ReadCollectionRequest{Actor: &am.AdminActor{Role: "read_only", AllGroups: true}}
+	results := make(chan *es.ReadCollectionResponse, 3)
+	read := func() {
+		out, err := s.ReadCollection(t.Context(), req)
+		if err != nil {
+			t.Errorf("ReadCollection: %v", err)
+		}
+		results <- out
+	}
+	go read()
+	go read()
+	<-arrived
+	<-arrived
+	// Hai chỗ đã bị giữ. Lượt thứ ba phải chờ, không trả ngay.
+	go read()
+	select {
+	case out := <-results:
+		t.Fatalf("lượt thứ ba trả ngay khi hết chỗ: %v", out)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	for range 3 {
+		out := <-results
+		require.Equal(t, "normal", out.GetAgent().GetStatus(), "mọi lượt đọc đều có chặng Agent")
+		require.EqualValues(t, 3, out.GetAgent().GetPending())
+	}
 }

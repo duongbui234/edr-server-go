@@ -48,6 +48,22 @@ const (
 	destinationHistory = `{job="event-sink",__name__=~"vector_(http_client_(errors|responses)_total|component_sent_events_total|uptime_seconds)"}[7d]`
 )
 
+const (
+	// collectionSlots là số lượt đọc số liệu chạy cùng lúc trên một instance
+	// Event Search (LLD 9.1 mục 5.2). Ngân sách này riêng với truy vấn kho, nên
+	// Prometheus chậm không chiếm được chỗ đọc ClickHouse. Đề xuất của người
+	// viết, chưa chốt.
+	collectionSlots = 2
+	// collectionSlotWait là thời gian một lượt chờ chỗ trống khi các chỗ đang
+	// bận. Bằng hạn một lượt đọc, nên lượt chờ có chỗ ngay khi một lượt đang
+	// chạy xong hoặc hết hạn. Hết thời gian chờ mới trả thiếu số liệu: trả ngay
+	// làm Console hiện "Chưa có số liệu" dù Prometheus vẫn chạy (Spec phần 3 c4).
+	collectionSlotWait = 5 * time.Second
+	// collectionQueryTimeout là hạn của mọi truy vấn Prometheus trong một lượt
+	// đọc, tính sau khi đã có chỗ.
+	collectionQueryTimeout = 5 * time.Second
+)
+
 // collectionReader có ngân sách độc lập với truy vấn kho; Prometheus lỗi
 // không thể chiếm chỗ đọc ClickHouse. skewRejected đếm lần bỏ mẫu tương lai.
 type collectionReader struct {
@@ -74,14 +90,15 @@ func newCollectionReader(endpoint string, client *http.Client, reg prometheus.Re
 		Help: "Số mẫu Tình trạng thu thập bị bỏ vì vượt dung sai lệch giờ.",
 	})
 	reg.MustRegister(rejected)
-	return &collectionReader{endpoint: *u, http: client, slots: make(chan struct{}, 2), skewRejected: rejected}, nil
+	return &collectionReader{endpoint: *u, http: client, slots: make(chan struct{}, collectionSlots), skewRejected: rejected}, nil
 }
 
 // ReadCollection nhận actor từ Gateway qua mTLS. Chỉ phiên có phạm vi toàn
 // bộ nhóm mới đọc số tổng của bus và kho. Phiên giới hạn nhóm chỉ nhận chặng
 // Agent của nhóm mình (LLD 9.1 mục 5.2, Q28); không có nhóm nào thì không
-// nhận gì. Khi Prometheus bận, thiếu hoặc lỗi, trả chặng thiếu số liệu để
-// đường đọc và ghi sự kiện vẫn độc lập.
+// nhận gì. Khi mọi chỗ đọc đang bận, chờ tối đa collectionSlotWait. Khi
+// Prometheus thiếu, lỗi hay vẫn bận sau thời gian chờ, trả chặng thiếu số
+// liệu để đường đọc và ghi sự kiện vẫn độc lập.
 //
 // Trả PermissionDenied khi vai trò không được xem số liệu, hoặc actor vừa
 // có toàn bộ nhóm vừa liệt kê nhóm (Gateway dựng actor sai).
@@ -107,13 +124,17 @@ func (s *Server) ReadCollection(ctx context.Context, req *es.ReadCollectionReque
 	if c == nil {
 		return &es.ReadCollectionResponse{}, nil
 	}
+	wait := time.NewTimer(collectionSlotWait)
+	defer wait.Stop()
 	select {
 	case c.slots <- struct{}{}:
 		defer func() { <-c.slots }()
-	default:
-		return &es.ReadCollectionResponse{}, nil
+	case <-wait.C:
+		return &es.ReadCollectionResponse{}, nil // Vẫn bận sau thời gian chờ.
+	case <-ctx.Done():
+		return nil, status.FromContextError(ctx.Err()).Err() // Gateway đã huỷ hoặc hết hạn.
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, collectionQueryTimeout)
 	defer cancel()
 	eval, err := queryCollection[model.Scalar](ctx, c, "time()", time.Time{})
 	if err != nil {
