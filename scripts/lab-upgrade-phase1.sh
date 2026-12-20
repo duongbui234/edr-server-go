@@ -171,13 +171,37 @@ done
 
 echo "Gateway Phase 2"
 "${new[@]}" up -d --build --wait --wait-timeout 120 agent-gateway
-# Cùng bản ghi và offset phải đọc được qua TLS/SCRAM sau khi bật ACL.
-for topic in agent.status agent.downlink alert; do
+# store_rpk chạy rpk ($3...) trong container redpanda qua TLS/SCRAM bằng user
+# ($1) và mật khẩu ($2) lấy từ tệp env của lab. Trần 30 giây để broker treo
+# làm bài thử đỏ thay vì chờ mãi.
+store_rpk() {
+  local user="$1" pass="$2"
+  shift 2
+  timeout 30 "${new[@]}" exec -T -e RPK_USER="$user" -e RPK_PASS="$pass" \
+    -e RPK_SASL_MECHANISM=SCRAM-SHA-256 -e RPK_TLS_CA=/etc/edr/store-tls/ca.crt \
+    -e RPK_BROKERS=redpanda:9092 redpanda rpk "$@"
+}
+# Cùng bản ghi và offset phải dùng được qua TLS/SCRAM sau khi bật ACL, bằng
+# danh tính của service thật trên volume đã nâng cấp. edr_provision chỉ dùng
+# cho job cấu hình và kiểm lab (06.4), nên đọc bằng nó không chứng minh ACL
+# của Agent Management. Agent Management đọc agent.status: đọc marker Phase 1
+# bằng chính danh tính agent-management.
+assert_equal 'Agent Management đọc dữ liệu Phase 1 trên agent.status qua TLS và ACL' \
+  "$(store_rpk agent-management "$EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD" topic consume agent.status \
+      --offset "${phase1_offsets[agent.status]}" --num 1 --format '%v\n')" 'phase1-agent.status'
+# Agent Management chỉ có quyền ghi agent.downlink và alert. Marker Phase 1
+# đọc bằng tài khoản kiểm lab; rồi agent-management ghi một marker mới và đọc
+# lại đúng offset đó để chứng minh quyền ghi trên volume nâng cấp. Gateway bỏ
+# qua bản tin agent.downlink không giải mã được, nên marker không đổi phiên nào.
+for topic in agent.downlink alert; do
   assert_equal "Giữ dữ liệu Phase 1 trên $topic qua TLS và ACL" \
-    "$(timeout 30 "${new[@]}" exec -T -e RPK_USER=edr_provision -e RPK_PASS="$EDR_KAFKA_PROVISION_PASSWORD" \
-        -e RPK_SASL_MECHANISM=SCRAM-SHA-256 -e RPK_TLS_CA=/etc/edr/store-tls/ca.crt \
-        -e RPK_BROKERS=redpanda:9092 redpanda rpk topic consume "$topic" \
+    "$(store_rpk edr_provision "$EDR_KAFKA_PROVISION_PASSWORD" topic consume "$topic" \
         --offset "${phase1_offsets[$topic]}" --num 1 --format '%v\n')" "phase1-$topic"
+  written="$(printf 'phase2-%s\n' "$topic" |
+    store_rpk agent-management "$EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD" topic produce "$topic" -o '%o\n')"
+  assert_equal "Agent Management ghi $topic bằng danh tính của nó" \
+    "$(store_rpk edr_provision "$EDR_KAFKA_PROVISION_PASSWORD" topic consume "$topic" \
+        --offset "$written" --num 1 --format '%v\n')" "phase2-$topic"
 done
 "${new[@]}" up -d --wait clickhouse
 assert_equal 'Giữ dữ liệu ClickHouse Phase 1 qua TLS' \
