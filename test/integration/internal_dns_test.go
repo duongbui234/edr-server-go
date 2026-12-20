@@ -15,6 +15,7 @@ import (
 
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
+	"github.com/duongbui234/edr-server-go/internal/agentsim"
 	"github.com/duongbui234/edr-server-go/internal/apigateway"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
@@ -80,6 +81,34 @@ func TestInternalClientsDoNotWaitForDNSServiceConfig(t *testing.T) {
 				t.Fatalf("RPC đầu tiên phải xong trong 2 giây dù DNS không trả lời TXT: %v", err)
 			}
 		})
+	}
+}
+
+// TestAgentSimulatorDoesNotWaitForDNSServiceConfig kiểm Agent giả lập cũng
+// không chờ bản ghi TXT "_grpc_config.<tên>" khi nối Agent Gateway bằng tên
+// dịch vụ, như container agent-sim của lab nối "agent-gateway" qua DNS nhúng
+// của Docker (lượt sửa cuối Phase 2 mục 13; cùng nguyên nhân với test trên).
+// Lab không được phụ thuộc DNS bên ngoài: một gói mất làm lần đăng ký hay mở
+// phiên đầu tiên chờ ít nhất 5 giây.
+//
+// DNS giả trả lời ngay bản ghi A của "agent-gateway" (127.0.0.1, nơi lab
+// test nghe) và bỏ im truy vấn TXT. Đăng ký (Enroll qua gRPC, gồm cả lời gọi
+// Agent Management của Gateway) phải xong trong 4 giây: đủ rộng cho máy tải
+// nặng, vẫn ngắn hơn một lần chờ hết hạn tra DNS 5 giây.
+func TestAgentSimulatorDoesNotWaitForDNSServiceConfig(t *testing.T) {
+	t.Parallel()
+	l := startLab(t)
+	_, port, err := net.SplitHostPort(l.gatewayAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := l.simConfig(l.createToken(t, 1))
+	// Tên dịch vụ như Compose; TLS vẫn kiểm tên trong chứng chỉ qua ServerName.
+	cfg.GatewayAddr = "dns://" + startDNSWithoutTXT(t, "agent-gateway") + "/" + net.JoinHostPort("agent-gateway", port)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	if _, _, err := agentsim.EnsureEnrolled(ctx, cfg, openState(t)); err != nil {
+		t.Fatalf("đăng ký phải xong trong 4 giây dù DNS không trả lời TXT: %v", err)
 	}
 }
 
