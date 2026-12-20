@@ -67,6 +67,11 @@ func (s *State) NewQueue(ctx context.Context) (int64, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM queue_record`); err != nil {
 		return 0, fmt.Errorf("bỏ bản ghi của hàng đợi cũ: %w", err)
 	}
+	// Khoảng đã bỏ thuộc hàng đợi cũ: server đã tính cả nó vào khoảng loại 2
+	// khi hàng đợi nghỉ, nên không khai báo nữa.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM queue_gap`); err != nil {
+		return 0, fmt.Errorf("bỏ khoảng của hàng đợi cũ: %w", err)
+	}
 	// Không còn dòng tiến độ thì luồng bắt đầu lại từ 1 (lastSeq tạo lại dòng
 	// với last_seq 0) và Hello không báo mốc nào, tức mốc 0 cho mọi luồng.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM stream_progress`); err != nil {
@@ -124,20 +129,33 @@ func (e *RecordTooLargeError) Error() string {
 // bản ghi quá lớn. Không cắt nội dung bản ghi. Phía gọi bỏ bản ghi quá lớn
 // rồi gọi lại với phần còn lại nếu cần.
 //
+// Hàng đợi giữ tối đa trần SetQueueLimit byte payload, cộng mọi luồng (06.1
+// "Hàng đợi simulator", Q20–Q21). Thiếu chỗ thì bỏ telemetry cũ nhất, vừa
+// đủ, và ghi khoảng đã bỏ trong cùng giao dịch; lần gửi sau khai báo khoảng
+// bằng GapNotice trước. Cảnh báo tại máy và lịch sử bảo vệ không bao giờ bị
+// bỏ. Bỏ hết telemetry vẫn thiếu thì cả lần gọi bị từ chối trước khi cấp
+// số, không bỏ gì, và bộ đếm RejectQueueFull của luồng tăng số bản ghi.
+//
 // Tham số:
 //   - ctx:    huỷ thì bỏ giao dịch.
 //   - stream: luồng của bản ghi.
 //   - items:  bản ghi đã mã hoá (với telemetry: một TelemetryItemV1 mỗi phần tử).
 //
 // Trả số đầu và số cuối đã cấp. Lỗi: *RecordTooLargeError khi có bản ghi
-// quá lớn; lỗi khi items rỗng hoặc ghi tệp lỗi.
+// quá lớn; *QueueFullError khi hàng đợi đầy mà không bỏ được đủ telemetry;
+// lỗi khi items rỗng, hàng đợi đứt dãy hoặc ghi tệp lỗi.
 func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]byte) (first, last int64, err error) {
 	if len(items) == 0 {
 		return 0, 0, errors.New("không có bản ghi nào để xếp hàng")
 	}
-	var tooLarge *RecordTooLargeError
+	var (
+		tooLarge *RecordTooLargeError
+		needed   int64 // Payload cả lần gọi, để dọn chỗ dưới trần.
+	)
 	for i, item := range items {
-		if size := elementPayloadSize(item); size > uplinkcontract.MaxBatchPayloadBytes {
+		size := elementPayloadSize(item)
+		needed += int64(size)
+		if size > uplinkcontract.MaxBatchPayloadBytes {
 			if tooLarge == nil {
 				tooLarge = &RecordTooLargeError{Stream: stream, Index: i, PayloadBytes: size}
 			}
@@ -157,6 +175,21 @@ func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]b
 	defer func() { _ = tx.Rollback() }()
 	if last, err = lastSeq(ctx, tx, stream); err != nil {
 		return 0, 0, err
+	}
+	if err := s.makeRoom(ctx, tx, needed); err != nil {
+		var full *QueueFullError
+		if !errors.As(err, &full) {
+			return 0, 0, err
+		}
+		// Rollback trước khi ghi bộ đếm: tệp chỉ có một kết nối, giao dịch
+		// còn mở thì countRejected chờ mãi. Rollback bỏ cả dòng tiến độ
+		// lastSeq vừa tạo, nên luồng chưa có bản ghi vẫn như chưa từng có.
+		_ = tx.Rollback()
+		full.Stream, full.Rejected = stream, len(items)
+		if err := s.countRejected(ctx, stream, RejectQueueFull, len(items)); err != nil {
+			return 0, 0, err
+		}
+		return 0, 0, full
 	}
 	first = last + 1
 	for _, item := range items {
@@ -256,6 +289,15 @@ func (s *State) ack(ctx context.Context, cursor *uplinkv1.Cursor) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM queue_record WHERE stream = ? AND seq <= ?`, stream, acked); err != nil {
 		return fmt.Errorf("bỏ bản ghi đã nhận: %w", err)
 	}
+	// Cắt phần khoảng đã bỏ mà server đã có: cả khoảng khi server đã ghi
+	// GapNotice (Ack hay HelloResult tới last_seq), phần đầu khi server đã
+	// nhận các bản ghi đó trước khi Agent bỏ (Ack bị mất).
+	if _, err := tx.ExecContext(ctx, `DELETE FROM queue_gap WHERE stream = ? AND last_seq <= ?`, stream, acked); err != nil {
+		return fmt.Errorf("bỏ khoảng server đã nhận: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE queue_gap SET first_seq = ? + 1 WHERE stream = ? AND first_seq <= ?`, acked, stream, acked); err != nil {
+		return fmt.Errorf("cắt khoảng server đã nhận: %w", err)
+	}
 	return tx.Commit()
 }
 
@@ -335,6 +377,10 @@ type StreamProgress struct {
 	Stopped uplinkv1.RejectCode
 	// StoppedAtSeq: first_seq của lô bị từ chối; 0 khi luồng đang chạy.
 	StoppedAtSeq int64
+	// GapFirst, GapLast: khoảng đã bỏ khi hàng đợi đầy mà server chưa xác
+	// nhận (06.1 "Khai báo khoảng đã bỏ"); lần gửi sau khai báo nó bằng
+	// GapNotice trước mọi lô. Cả hai 0 khi không có khoảng.
+	GapFirst, GapLast int64
 }
 
 // Progress đọc tiến độ của một luồng. Lệnh và test dùng nó để biết hàng đợi
@@ -350,9 +396,13 @@ func (s *State) Progress(ctx context.Context, stream uplinkv1.Stream) (StreamPro
 		p       StreamProgress
 		stopped int32 // RejectCode lưu dạng số.
 	)
-	err := s.db.QueryRowContext(ctx,
-		`SELECT last_seq, acked_seq, stopped_code, stopped_at_seq FROM stream_progress WHERE stream = ?`,
-		int(stream)).Scan(&p.LastSeq, &p.AckedSeq, &stopped, &p.StoppedAtSeq)
+	// LEFT JOIN: luồng không có khoảng đã bỏ đọc 0 cho hai cột khoảng.
+	err := s.db.QueryRowContext(ctx, `
+		SELECT p.last_seq, p.acked_seq, p.stopped_code, p.stopped_at_seq,
+		       coalesce(g.first_seq, 0), coalesce(g.last_seq, 0)
+		FROM stream_progress p LEFT JOIN queue_gap g ON g.stream = p.stream
+		WHERE p.stream = ?`,
+		int(stream)).Scan(&p.LastSeq, &p.AckedSeq, &stopped, &p.StoppedAtSeq, &p.GapFirst, &p.GapLast)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Dòng tiến độ chỉ tạo khi luồng nhận bản ghi đầu tiên hoặc mốc đầu tiên.
 		return StreamProgress{}, nil

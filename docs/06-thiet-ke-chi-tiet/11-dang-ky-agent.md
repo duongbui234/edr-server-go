@@ -24,6 +24,8 @@
 
 **Thay đổi 20/12/2026** Ticket 11 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: hợp đồng quản trị Agent thêm `GetReceiveGapCounts` cho API Gateway, lấy số khoảng thiếu theo nhóm hiện tại của bản cài. Chưa sửa theo: số hàng đợi đo qua `Status` ở mốc 2B (ticket 16).
 
+**Thay đổi 20/12/2026** Ticket 15 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code khai báo khoảng đã bỏ theo 06.1 mục “Khai báo khoảng đã bỏ”. Tên message, trường và cách trả kết quả là **đề xuất của người viết, chưa chốt** (06.1 việc mở 15). Sửa theo: khối “Protobuf: Agent Gateway ↔ Agent Management” thêm RPC `DeclareGap`, `DeclareGapRequest` (danh tính Gateway, phiên, `queue_epoch` của Hello, `GapNotice` chép nguyên) và `DeclareGapResponse` (mốc mới, hoặc `expected_seq` khi khai báo sai, 0 khi luồng đã hết số); lỗi phiên dùng chung `UplinkErrorReason`. Dòng này giải quyết phần `DeclareGap` trong “Chưa sửa theo” của các dòng 20/12/2026 cho ticket 01, 03 và 10. Chưa sửa theo: không còn chỗ nào trong tài liệu này.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -435,7 +437,36 @@ message CommitUplinkResponse {
   edr.lab.uplink.v1.Cursor received = 1;
 }
 
-// Lý do lỗi của ReserveUplink và CommitUplink, trong google.rpc.ErrorInfo
+// Gateway chuyển GapNotice của Agent (06.1 "Khai báo khoảng đã bỏ"). Agent,
+// phiên và epoch lấy từ stream mTLS, không từ frame.
+message DeclareGapRequest {
+  // ID tiến trình Gateway; phải là chủ của phiên.
+  string gateway_instance_id = 1;
+  // Cặp Agent và phiên của stream nhận GapNotice.
+  SessionRef session = 2;
+  // queue_epoch của Hello mở phiên này; khoảng ghi vào hàng đợi này.
+  bytes queue_epoch = 3;
+  // GapNotice Agent gửi, chép nguyên văn. Agent Management kiểm luồng, hai
+  // đầu khoảng, số lượng và lý do dưới khoá mốc.
+  edr.lab.uplink.v1.GapNotice gap = 4;
+}
+
+// Kết quả khai báo khoảng. Lỗi phiên trả qua status gRPC kèm UplinkErrorReason.
+message DeclareGapResponse {
+  // Đúng một kết quả.
+  oneof result {
+    // Đã ghi khoảng loại 1, xoá chỗ giữ trong khoảng và dời mốc tới
+    // last_seq trong cùng giao dịch: Gateway trả Ack với mốc này.
+    edr.lab.uplink.v1.Cursor received = 1;
+    // Khai báo sai (không bắt đầu ở mốc + 1, số cuối trước số đầu, số lượng
+    // khác last_seq − first_seq + 1, lý do chưa hỗ trợ): Gateway trả Reject
+    // INVALID_GAP với số server chờ; 0 khi luồng đã hết số (mốc MaxInt64).
+    // Không đổi gì.
+    int64 expected_seq = 2;
+  }
+}
+
+// Lý do lỗi của ReserveUplink, CommitUplink và DeclareGap, trong google.rpc.ErrorInfo
 // {reason, domain "agentmanagement.edr"}; reason bỏ tiền tố enum.
 enum UplinkErrorReason {
   // Giá trị mặc định của proto3, không bao giờ được gửi.
@@ -480,6 +511,10 @@ service AgentManagementService {
   // Dời mốc và giải phóng đúng phần đã xác nhận sau khi bus nhận đủ (bước
   // 4). Phiên cũ nhận REPLACED kể cả khi lô đã lên bus.
   rpc CommitUplink(CommitUplinkRequest) returns (CommitUplinkResponse);
+  // Ghi khoảng Agent đã bỏ (loại 1), xoá chỗ giữ trong khoảng và dời mốc
+  // trong cùng giao dịch kiểm phiên (06.1 "Khai báo khoảng đã bỏ"). Không
+  // ghi bus. Lỗi: UplinkErrorReason như ReserveUplink.
+  rpc DeclareGap(DeclareGapRequest) returns (DeclareGapResponse);
 }
 ```
 

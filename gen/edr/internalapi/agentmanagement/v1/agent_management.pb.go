@@ -95,7 +95,7 @@ func (OpenSessionErrorReason) EnumDescriptor() ([]byte, []int) {
 	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{0}
 }
 
-// Lý do lỗi của ReserveUplink và CommitUplink, trong google.rpc.ErrorInfo
+// Lý do lỗi của ReserveUplink, CommitUplink và DeclareGap, trong google.rpc.ErrorInfo
 // {reason, domain "agentmanagement.edr"}; reason bỏ tiền tố enum.
 type UplinkErrorReason int32
 
@@ -1440,6 +1440,172 @@ func (x *CommitUplinkResponse) GetReceived() *v11.Cursor {
 	return nil
 }
 
+// Gateway chuyển GapNotice của Agent (06.1 "Khai báo khoảng đã bỏ"). Agent,
+// phiên và epoch lấy từ stream mTLS, không từ frame.
+type DeclareGapRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID tiến trình Gateway; phải là chủ của phiên.
+	GatewayInstanceId string `protobuf:"bytes,1,opt,name=gateway_instance_id,json=gatewayInstanceId,proto3" json:"gateway_instance_id,omitempty"`
+	// Cặp Agent và phiên của stream nhận GapNotice.
+	Session *SessionRef `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
+	// queue_epoch của Hello mở phiên này; khoảng ghi vào hàng đợi này.
+	QueueEpoch []byte `protobuf:"bytes,3,opt,name=queue_epoch,json=queueEpoch,proto3" json:"queue_epoch,omitempty"`
+	// GapNotice Agent gửi, chép nguyên văn. Agent Management kiểm luồng, hai
+	// đầu khoảng, số lượng và lý do dưới khoá mốc.
+	Gap           *v11.GapNotice `protobuf:"bytes,4,opt,name=gap,proto3" json:"gap,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeclareGapRequest) Reset() {
+	*x = DeclareGapRequest{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeclareGapRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeclareGapRequest) ProtoMessage() {}
+
+func (x *DeclareGapRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeclareGapRequest.ProtoReflect.Descriptor instead.
+func (*DeclareGapRequest) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *DeclareGapRequest) GetGatewayInstanceId() string {
+	if x != nil {
+		return x.GatewayInstanceId
+	}
+	return ""
+}
+
+func (x *DeclareGapRequest) GetSession() *SessionRef {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *DeclareGapRequest) GetQueueEpoch() []byte {
+	if x != nil {
+		return x.QueueEpoch
+	}
+	return nil
+}
+
+func (x *DeclareGapRequest) GetGap() *v11.GapNotice {
+	if x != nil {
+		return x.Gap
+	}
+	return nil
+}
+
+// Kết quả khai báo khoảng. Lỗi phiên trả qua status gRPC kèm UplinkErrorReason.
+type DeclareGapResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Đúng một kết quả.
+	//
+	// Types that are valid to be assigned to Result:
+	//
+	//	*DeclareGapResponse_Received
+	//	*DeclareGapResponse_ExpectedSeq
+	Result        isDeclareGapResponse_Result `protobuf_oneof:"result"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeclareGapResponse) Reset() {
+	*x = DeclareGapResponse{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeclareGapResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeclareGapResponse) ProtoMessage() {}
+
+func (x *DeclareGapResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeclareGapResponse.ProtoReflect.Descriptor instead.
+func (*DeclareGapResponse) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *DeclareGapResponse) GetResult() isDeclareGapResponse_Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *DeclareGapResponse) GetReceived() *v11.Cursor {
+	if x != nil {
+		if x, ok := x.Result.(*DeclareGapResponse_Received); ok {
+			return x.Received
+		}
+	}
+	return nil
+}
+
+func (x *DeclareGapResponse) GetExpectedSeq() int64 {
+	if x != nil {
+		if x, ok := x.Result.(*DeclareGapResponse_ExpectedSeq); ok {
+			return x.ExpectedSeq
+		}
+	}
+	return 0
+}
+
+type isDeclareGapResponse_Result interface {
+	isDeclareGapResponse_Result()
+}
+
+type DeclareGapResponse_Received struct {
+	// Đã ghi khoảng loại 1, xoá chỗ giữ trong khoảng và dời mốc tới
+	// last_seq trong cùng giao dịch: Gateway trả Ack với mốc này.
+	Received *v11.Cursor `protobuf:"bytes,1,opt,name=received,proto3,oneof"`
+}
+
+type DeclareGapResponse_ExpectedSeq struct {
+	// Khai báo sai (không bắt đầu ở mốc + 1, số cuối trước số đầu, số lượng
+	// khác last_seq − first_seq + 1, lý do chưa hỗ trợ): Gateway trả Reject
+	// INVALID_GAP với số server chờ; 0 khi luồng đã hết số (mốc MaxInt64).
+	// Không đổi gì.
+	ExpectedSeq int64 `protobuf:"varint,2,opt,name=expected_seq,json=expectedSeq,proto3,oneof"`
+}
+
+func (*DeclareGapResponse_Received) isDeclareGapResponse_Result() {}
+
+func (*DeclareGapResponse_ExpectedSeq) isDeclareGapResponse_Result() {}
+
 var File_edr_internal_agentmanagement_v1_agent_management_proto protoreflect.FileDescriptor
 
 const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
@@ -1527,7 +1693,17 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\tfirst_seq\x18\x05 \x01(\x03R\bfirstSeq\x12\"\n" +
 	"\ffingerprints\x18\x06 \x03(\fR\ffingerprints\"M\n" +
 	"\x14CommitUplinkResponse\x125\n" +
-	"\breceived\x18\x01 \x01(\v2\x19.edr.lab.uplink.v1.CursorR\breceived*\xfd\x01\n" +
+	"\breceived\x18\x01 \x01(\v2\x19.edr.lab.uplink.v1.CursorR\breceived\"\xdb\x01\n" +
+	"\x11DeclareGapRequest\x12.\n" +
+	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12E\n" +
+	"\asession\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\x12\x1f\n" +
+	"\vqueue_epoch\x18\x03 \x01(\fR\n" +
+	"queueEpoch\x12.\n" +
+	"\x03gap\x18\x04 \x01(\v2\x1c.edr.lab.uplink.v1.GapNoticeR\x03gap\"|\n" +
+	"\x12DeclareGapResponse\x127\n" +
+	"\breceived\x18\x01 \x01(\v2\x19.edr.lab.uplink.v1.CursorH\x00R\breceived\x12#\n" +
+	"\fexpected_seq\x18\x02 \x01(\x03H\x00R\vexpectedSeqB\b\n" +
+	"\x06result*\xfd\x01\n" +
 	"\x16OpenSessionErrorReason\x12)\n" +
 	"%OPEN_SESSION_ERROR_REASON_UNSPECIFIED\x10\x00\x12*\n" +
 	"&OPEN_SESSION_ERROR_REASON_CERT_REVOKED\x10\x01\x12(\n" +
@@ -1541,7 +1717,8 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	" UPLINK_ERROR_REASON_CERT_REVOKED\x10\x03\x12\"\n" +
 	"\x1eUPLINK_ERROR_REASON_UNENROLLED\x10\x04\x12!\n" +
 	"\x1dUPLINK_ERROR_REASON_FORBIDDEN\x10\x05\x12,\n" +
-	"(UPLINK_ERROR_REASON_RESERVATION_MISMATCH\x10\x062\xd2\t\n" +
+	"(UPLINK_ERROR_REASON_RESERVATION_MISMATCH\x10\x062\xc9\n" +
+	"\n" +
 	"\x16AgentManagementService\x12i\n" +
 	"\x06Enroll\x12..edr.internal.agentmanagement.v1.EnrollRequest\x1a/.edr.internal.agentmanagement.v1.EnrollResponse\x12\x8d\x01\n" +
 	"\x12ClassifyEnrollment\x12:.edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest\x1a;.edr.internal.agentmanagement.v1.ClassifyEnrollmentResponse\x12\x9c\x01\n" +
@@ -1551,7 +1728,9 @@ const file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc = "" +
 	"\x12GetUninstallSecret\x12:.edr.internal.agentmanagement.v1.GetUninstallSecretRequest\x1a;.edr.internal.agentmanagement.v1.GetUninstallSecretResponse\x12\x96\x01\n" +
 	"\x15ReportUninstallSecret\x12=.edr.internal.agentmanagement.v1.ReportUninstallSecretRequest\x1a>.edr.internal.agentmanagement.v1.ReportUninstallSecretResponse\x12~\n" +
 	"\rReserveUplink\x125.edr.internal.agentmanagement.v1.ReserveUplinkRequest\x1a6.edr.internal.agentmanagement.v1.ReserveUplinkResponse\x12{\n" +
-	"\fCommitUplink\x124.edr.internal.agentmanagement.v1.CommitUplinkRequest\x1a5.edr.internal.agentmanagement.v1.CommitUplinkResponseB\xa7\x02\n" +
+	"\fCommitUplink\x124.edr.internal.agentmanagement.v1.CommitUplinkRequest\x1a5.edr.internal.agentmanagement.v1.CommitUplinkResponse\x12u\n" +
+	"\n" +
+	"DeclareGap\x122.edr.internal.agentmanagement.v1.DeclareGapRequest\x1a3.edr.internal.agentmanagement.v1.DeclareGapResponseB\xa7\x02\n" +
 	"#com.edr.internal.agentmanagement.v1B\x14AgentManagementProtoP\x01ZKgithub.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1\xa2\x02\x03EIA\xaa\x02\x1fEdr.Internal.Agentmanagement.V1\xca\x02\x1fEdr\\Internal\\Agentmanagement\\V1\xe2\x02+Edr\\Internal\\Agentmanagement\\V1\\GPBMetadata\xea\x02\"Edr::Internal::Agentmanagement::V1b\x06proto3"
 
 var (
@@ -1567,7 +1746,7 @@ func file_edr_internal_agentmanagement_v1_agent_management_proto_rawDescGZIP() [
 }
 
 var file_edr_internal_agentmanagement_v1_agent_management_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_edr_internal_agentmanagement_v1_agent_management_proto_goTypes = []any{
 	(OpenSessionErrorReason)(0),             // 0: edr.internal.agentmanagement.v1.OpenSessionErrorReason
 	(UplinkErrorReason)(0),                  // 1: edr.internal.agentmanagement.v1.UplinkErrorReason
@@ -1590,58 +1769,66 @@ var file_edr_internal_agentmanagement_v1_agent_management_proto_goTypes = []any{
 	(*ReserveUplinkResponse)(nil),           // 18: edr.internal.agentmanagement.v1.ReserveUplinkResponse
 	(*CommitUplinkRequest)(nil),             // 19: edr.internal.agentmanagement.v1.CommitUplinkRequest
 	(*CommitUplinkResponse)(nil),            // 20: edr.internal.agentmanagement.v1.CommitUplinkResponse
-	(*v1.EnrollRequest)(nil),                // 21: edr.lab.enroll.v1.EnrollRequest
-	(*v1.EnrollResponse)(nil),               // 22: edr.lab.enroll.v1.EnrollResponse
-	(*v11.Cursor)(nil),                      // 23: edr.lab.uplink.v1.Cursor
-	(*SessionRef)(nil),                      // 24: edr.internal.agentmanagement.v1.SessionRef
-	(*v11.UninstallSecretSession)(nil),      // 25: edr.lab.uplink.v1.UninstallSecretSession
-	(*v11.UninstallSecretReport)(nil),       // 26: edr.lab.uplink.v1.UninstallSecretReport
-	(v11.Stream)(0),                         // 27: edr.lab.uplink.v1.Stream
-	(*CheckSessionsRequest)(nil),            // 28: edr.internal.agentmanagement.v1.CheckSessionsRequest
-	(*CheckSessionsResponse)(nil),           // 29: edr.internal.agentmanagement.v1.CheckSessionsResponse
+	(*DeclareGapRequest)(nil),               // 21: edr.internal.agentmanagement.v1.DeclareGapRequest
+	(*DeclareGapResponse)(nil),              // 22: edr.internal.agentmanagement.v1.DeclareGapResponse
+	(*v1.EnrollRequest)(nil),                // 23: edr.lab.enroll.v1.EnrollRequest
+	(*v1.EnrollResponse)(nil),               // 24: edr.lab.enroll.v1.EnrollResponse
+	(*v11.Cursor)(nil),                      // 25: edr.lab.uplink.v1.Cursor
+	(*SessionRef)(nil),                      // 26: edr.internal.agentmanagement.v1.SessionRef
+	(*v11.UninstallSecretSession)(nil),      // 27: edr.lab.uplink.v1.UninstallSecretSession
+	(*v11.UninstallSecretReport)(nil),       // 28: edr.lab.uplink.v1.UninstallSecretReport
+	(v11.Stream)(0),                         // 29: edr.lab.uplink.v1.Stream
+	(*v11.GapNotice)(nil),                   // 30: edr.lab.uplink.v1.GapNotice
+	(*CheckSessionsRequest)(nil),            // 31: edr.internal.agentmanagement.v1.CheckSessionsRequest
+	(*CheckSessionsResponse)(nil),           // 32: edr.internal.agentmanagement.v1.CheckSessionsResponse
 }
 var file_edr_internal_agentmanagement_v1_agent_management_proto_depIdxs = []int32{
-	21, // 0: edr.internal.agentmanagement.v1.EnrollRequest.request:type_name -> edr.lab.enroll.v1.EnrollRequest
-	22, // 1: edr.internal.agentmanagement.v1.EnrollResponse.response:type_name -> edr.lab.enroll.v1.EnrollResponse
-	21, // 2: edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest.request:type_name -> edr.lab.enroll.v1.EnrollRequest
+	23, // 0: edr.internal.agentmanagement.v1.EnrollRequest.request:type_name -> edr.lab.enroll.v1.EnrollRequest
+	24, // 1: edr.internal.agentmanagement.v1.EnrollResponse.response:type_name -> edr.lab.enroll.v1.EnrollResponse
+	23, // 2: edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest.request:type_name -> edr.lab.enroll.v1.EnrollRequest
 	7,  // 3: edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse.certificates:type_name -> edr.internal.agentmanagement.v1.RevokedCertificate
-	23, // 4: edr.internal.agentmanagement.v1.OpenSessionRequest.last_seen_ack:type_name -> edr.lab.uplink.v1.Cursor
-	23, // 5: edr.internal.agentmanagement.v1.OpenSessionResponse.received:type_name -> edr.lab.uplink.v1.Cursor
-	24, // 6: edr.internal.agentmanagement.v1.GetUninstallSecretRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
-	25, // 7: edr.internal.agentmanagement.v1.GetUninstallSecretResponse.session:type_name -> edr.lab.uplink.v1.UninstallSecretSession
-	24, // 8: edr.internal.agentmanagement.v1.ReportUninstallSecretRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
-	26, // 9: edr.internal.agentmanagement.v1.ReportUninstallSecretRequest.report:type_name -> edr.lab.uplink.v1.UninstallSecretReport
-	24, // 10: edr.internal.agentmanagement.v1.ReserveUplinkRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
-	27, // 11: edr.internal.agentmanagement.v1.ReserveUplinkRequest.stream:type_name -> edr.lab.uplink.v1.Stream
+	25, // 4: edr.internal.agentmanagement.v1.OpenSessionRequest.last_seen_ack:type_name -> edr.lab.uplink.v1.Cursor
+	25, // 5: edr.internal.agentmanagement.v1.OpenSessionResponse.received:type_name -> edr.lab.uplink.v1.Cursor
+	26, // 6: edr.internal.agentmanagement.v1.GetUninstallSecretRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	27, // 7: edr.internal.agentmanagement.v1.GetUninstallSecretResponse.session:type_name -> edr.lab.uplink.v1.UninstallSecretSession
+	26, // 8: edr.internal.agentmanagement.v1.ReportUninstallSecretRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	28, // 9: edr.internal.agentmanagement.v1.ReportUninstallSecretRequest.report:type_name -> edr.lab.uplink.v1.UninstallSecretReport
+	26, // 10: edr.internal.agentmanagement.v1.ReserveUplinkRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	29, // 11: edr.internal.agentmanagement.v1.ReserveUplinkRequest.stream:type_name -> edr.lab.uplink.v1.Stream
 	16, // 12: edr.internal.agentmanagement.v1.UplinkReservation.runs:type_name -> edr.internal.agentmanagement.v1.UplinkRun
-	23, // 13: edr.internal.agentmanagement.v1.ReserveUplinkResponse.received:type_name -> edr.lab.uplink.v1.Cursor
+	25, // 13: edr.internal.agentmanagement.v1.ReserveUplinkResponse.received:type_name -> edr.lab.uplink.v1.Cursor
 	17, // 14: edr.internal.agentmanagement.v1.ReserveUplinkResponse.reservation:type_name -> edr.internal.agentmanagement.v1.UplinkReservation
-	24, // 15: edr.internal.agentmanagement.v1.CommitUplinkRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
-	27, // 16: edr.internal.agentmanagement.v1.CommitUplinkRequest.stream:type_name -> edr.lab.uplink.v1.Stream
-	23, // 17: edr.internal.agentmanagement.v1.CommitUplinkResponse.received:type_name -> edr.lab.uplink.v1.Cursor
-	2,  // 18: edr.internal.agentmanagement.v1.AgentManagementService.Enroll:input_type -> edr.internal.agentmanagement.v1.EnrollRequest
-	4,  // 19: edr.internal.agentmanagement.v1.AgentManagementService.ClassifyEnrollment:input_type -> edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest
-	6,  // 20: edr.internal.agentmanagement.v1.AgentManagementService.ListRevokedCertificates:input_type -> edr.internal.agentmanagement.v1.ListRevokedCertificatesRequest
-	9,  // 21: edr.internal.agentmanagement.v1.AgentManagementService.OpenSession:input_type -> edr.internal.agentmanagement.v1.OpenSessionRequest
-	28, // 22: edr.internal.agentmanagement.v1.AgentManagementService.CheckSessions:input_type -> edr.internal.agentmanagement.v1.CheckSessionsRequest
-	11, // 23: edr.internal.agentmanagement.v1.AgentManagementService.GetUninstallSecret:input_type -> edr.internal.agentmanagement.v1.GetUninstallSecretRequest
-	13, // 24: edr.internal.agentmanagement.v1.AgentManagementService.ReportUninstallSecret:input_type -> edr.internal.agentmanagement.v1.ReportUninstallSecretRequest
-	15, // 25: edr.internal.agentmanagement.v1.AgentManagementService.ReserveUplink:input_type -> edr.internal.agentmanagement.v1.ReserveUplinkRequest
-	19, // 26: edr.internal.agentmanagement.v1.AgentManagementService.CommitUplink:input_type -> edr.internal.agentmanagement.v1.CommitUplinkRequest
-	3,  // 27: edr.internal.agentmanagement.v1.AgentManagementService.Enroll:output_type -> edr.internal.agentmanagement.v1.EnrollResponse
-	5,  // 28: edr.internal.agentmanagement.v1.AgentManagementService.ClassifyEnrollment:output_type -> edr.internal.agentmanagement.v1.ClassifyEnrollmentResponse
-	8,  // 29: edr.internal.agentmanagement.v1.AgentManagementService.ListRevokedCertificates:output_type -> edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse
-	10, // 30: edr.internal.agentmanagement.v1.AgentManagementService.OpenSession:output_type -> edr.internal.agentmanagement.v1.OpenSessionResponse
-	29, // 31: edr.internal.agentmanagement.v1.AgentManagementService.CheckSessions:output_type -> edr.internal.agentmanagement.v1.CheckSessionsResponse
-	12, // 32: edr.internal.agentmanagement.v1.AgentManagementService.GetUninstallSecret:output_type -> edr.internal.agentmanagement.v1.GetUninstallSecretResponse
-	14, // 33: edr.internal.agentmanagement.v1.AgentManagementService.ReportUninstallSecret:output_type -> edr.internal.agentmanagement.v1.ReportUninstallSecretResponse
-	18, // 34: edr.internal.agentmanagement.v1.AgentManagementService.ReserveUplink:output_type -> edr.internal.agentmanagement.v1.ReserveUplinkResponse
-	20, // 35: edr.internal.agentmanagement.v1.AgentManagementService.CommitUplink:output_type -> edr.internal.agentmanagement.v1.CommitUplinkResponse
-	27, // [27:36] is the sub-list for method output_type
-	18, // [18:27] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	26, // 15: edr.internal.agentmanagement.v1.CommitUplinkRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	29, // 16: edr.internal.agentmanagement.v1.CommitUplinkRequest.stream:type_name -> edr.lab.uplink.v1.Stream
+	25, // 17: edr.internal.agentmanagement.v1.CommitUplinkResponse.received:type_name -> edr.lab.uplink.v1.Cursor
+	26, // 18: edr.internal.agentmanagement.v1.DeclareGapRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	30, // 19: edr.internal.agentmanagement.v1.DeclareGapRequest.gap:type_name -> edr.lab.uplink.v1.GapNotice
+	25, // 20: edr.internal.agentmanagement.v1.DeclareGapResponse.received:type_name -> edr.lab.uplink.v1.Cursor
+	2,  // 21: edr.internal.agentmanagement.v1.AgentManagementService.Enroll:input_type -> edr.internal.agentmanagement.v1.EnrollRequest
+	4,  // 22: edr.internal.agentmanagement.v1.AgentManagementService.ClassifyEnrollment:input_type -> edr.internal.agentmanagement.v1.ClassifyEnrollmentRequest
+	6,  // 23: edr.internal.agentmanagement.v1.AgentManagementService.ListRevokedCertificates:input_type -> edr.internal.agentmanagement.v1.ListRevokedCertificatesRequest
+	9,  // 24: edr.internal.agentmanagement.v1.AgentManagementService.OpenSession:input_type -> edr.internal.agentmanagement.v1.OpenSessionRequest
+	31, // 25: edr.internal.agentmanagement.v1.AgentManagementService.CheckSessions:input_type -> edr.internal.agentmanagement.v1.CheckSessionsRequest
+	11, // 26: edr.internal.agentmanagement.v1.AgentManagementService.GetUninstallSecret:input_type -> edr.internal.agentmanagement.v1.GetUninstallSecretRequest
+	13, // 27: edr.internal.agentmanagement.v1.AgentManagementService.ReportUninstallSecret:input_type -> edr.internal.agentmanagement.v1.ReportUninstallSecretRequest
+	15, // 28: edr.internal.agentmanagement.v1.AgentManagementService.ReserveUplink:input_type -> edr.internal.agentmanagement.v1.ReserveUplinkRequest
+	19, // 29: edr.internal.agentmanagement.v1.AgentManagementService.CommitUplink:input_type -> edr.internal.agentmanagement.v1.CommitUplinkRequest
+	21, // 30: edr.internal.agentmanagement.v1.AgentManagementService.DeclareGap:input_type -> edr.internal.agentmanagement.v1.DeclareGapRequest
+	3,  // 31: edr.internal.agentmanagement.v1.AgentManagementService.Enroll:output_type -> edr.internal.agentmanagement.v1.EnrollResponse
+	5,  // 32: edr.internal.agentmanagement.v1.AgentManagementService.ClassifyEnrollment:output_type -> edr.internal.agentmanagement.v1.ClassifyEnrollmentResponse
+	8,  // 33: edr.internal.agentmanagement.v1.AgentManagementService.ListRevokedCertificates:output_type -> edr.internal.agentmanagement.v1.ListRevokedCertificatesResponse
+	10, // 34: edr.internal.agentmanagement.v1.AgentManagementService.OpenSession:output_type -> edr.internal.agentmanagement.v1.OpenSessionResponse
+	32, // 35: edr.internal.agentmanagement.v1.AgentManagementService.CheckSessions:output_type -> edr.internal.agentmanagement.v1.CheckSessionsResponse
+	12, // 36: edr.internal.agentmanagement.v1.AgentManagementService.GetUninstallSecret:output_type -> edr.internal.agentmanagement.v1.GetUninstallSecretResponse
+	14, // 37: edr.internal.agentmanagement.v1.AgentManagementService.ReportUninstallSecret:output_type -> edr.internal.agentmanagement.v1.ReportUninstallSecretResponse
+	18, // 38: edr.internal.agentmanagement.v1.AgentManagementService.ReserveUplink:output_type -> edr.internal.agentmanagement.v1.ReserveUplinkResponse
+	20, // 39: edr.internal.agentmanagement.v1.AgentManagementService.CommitUplink:output_type -> edr.internal.agentmanagement.v1.CommitUplinkResponse
+	22, // 40: edr.internal.agentmanagement.v1.AgentManagementService.DeclareGap:output_type -> edr.internal.agentmanagement.v1.DeclareGapResponse
+	31, // [31:41] is the sub-list for method output_type
+	21, // [21:31] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_agentmanagement_v1_agent_management_proto_init() }
@@ -1657,13 +1844,17 @@ func file_edr_internal_agentmanagement_v1_agent_management_proto_init() {
 		(*ReserveUplinkResponse_ConflictSeq)(nil),
 		(*ReserveUplinkResponse_Reservation)(nil),
 	}
+	file_edr_internal_agentmanagement_v1_agent_management_proto_msgTypes[20].OneofWrappers = []any{
+		(*DeclareGapResponse_Received)(nil),
+		(*DeclareGapResponse_ExpectedSeq)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc), len(file_edr_internal_agentmanagement_v1_agent_management_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   19,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

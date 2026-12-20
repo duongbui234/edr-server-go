@@ -128,6 +128,55 @@ test("KT-05 qua chi tiết Máy, Xem sự kiện và chi tiết OCSF", async ({ 
   }
 });
 
+// Ca "Hàng đợi đầy" của 06.1 chạy thật qua Agent giả lập, Agent Gateway và
+// Agent Management (ticket 15 Phase 2): trần 64 KiB, mốc 41, Agent bỏ
+// 42–1000, khai báo bằng GapNotice rồi gửi tiếp từ 1001. Chi tiết Máy hiện
+// khoảng "Dữ liệu đã bị bỏ" với luồng, giờ và 959 bản ghi.
+test("Hàng đợi đầy: chi tiết Máy hiện dữ liệu đã bị bỏ 42–1000", async ({ page, context, baseURL }) => {
+  test.skip(!project, "Cần lab Compose của make lab-console.");
+  test.setTimeout(130_000);
+  const group = "Hàng đợi đầy";
+  const hostname = "KT-15";
+  await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", group]);
+  const token = (await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+    "token", "create", "--group", group, "--max-uses", "1"])).stdout.trim();
+  const result = await compose(["run", "--rm", "-T", "--no-deps", ...simArgs("queue-full"),
+    "-e", "EDR_AGENT_SIM_MACHINE_GUID", "-e", "EDR_AGENT_SIM_ENROLL_TOKEN", "-e", "EDR_AGENT_SIM_HOSTNAME",
+    "-e", "EDR_AGENT_SIM_QUEUE_LIMIT_BYTES", "agent-sim", "queue-full"], {
+    EDR_AGENT_SIM_MACHINE_GUID: randomUUID(), EDR_AGENT_SIM_ENROLL_TOKEN: token,
+    EDR_AGENT_SIM_HOSTNAME: hostname, EDR_AGENT_SIM_QUEUE_LIMIT_BYTES: "65536",
+  });
+  const match = result.stdout.match(
+    /queue-full agent_id=([a-f0-9-]{36}) gap_first=42 gap_last=1000 dropped=959 level=critical batches=\d+ acked=\d+ acked_seq=(\d+)/);
+  expect(match, result.stdout).toBeTruthy();
+  const [, id, ackedSeq] = match!;
+  expect(Number(ackedSeq), "server nhận tiếp từ 1001").toBeGreaterThan(1000);
+
+  await page.goto("/login");
+  await page.getByLabel("Tên đăng nhập").fill(account.username!);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(account.password!);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page).toHaveURL("/machines");
+  // IAM giữ tối đa 3 phiên mỗi tài khoản: đăng xuất ở cuối để các ca sau
+  // của cùng project còn đăng nhập được.
+  try {
+    const pageOfMachines = await context.request.get(`/api/v1/machines?q=${hostname}`);
+    expect(pageOfMachines.status()).toBe(200);
+    const machineID = (await pageOfMachines.json()).items.find((item: { agent_id: string }) => item.agent_id === id).machine_id;
+    await page.locator(`button[data-machine-id="${machineID}"]`).click();
+    const panel = page.getByRole("dialog", { name: hostname, exact: true });
+    const dropped = panel.getByRole("listitem").filter({ hasText: "Dữ liệu đã bị bỏ" });
+    await expect(dropped).toHaveCount(1);
+    await expect(dropped).toContainText(/\d{1,2}:\d{2}:\d{2}.* · Telemetry/);
+    await expect(dropped).toContainText("Hàng đợi đầy. Số bản ghi đã bỏ 959.");
+    // Lô từ 1001 đặt lần nhận sự kiện cuối; khai báo khoảng thì không (test tích hợp kiểm phần đó).
+    await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).toHaveText(/\d{1,2}:\d{2}:\d{2}/);
+  } finally {
+    const logout = await context.request.post("/api/v1/auth/logout", { headers: await authHeaders(context, new URL(baseURL!).origin) });
+    expect(logout.status()).toBe(204);
+  }
+});
+
 test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", async ({ page, context, browser, baseURL }) => {
   test.skip(!project, "Cần lab Compose của make lab-console.");
   test.setTimeout(410_000);
@@ -385,7 +434,10 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     expect(first.stdout).toContain("acked=3 acked_seq=3");
 
     await compose(["stop", "console-connect-proxy"]);
-    expect(await throughProxy("kt05").then(() => true, () => false)).toBe(false);
+    // Hạn gửi ngắn hơn hạn 65 giây của compose: lệnh tự thoát khi proxy tắt.
+    // Với hạn 2 phút mặc định, container còn chạy sau khi compose bị dừng,
+    // nối lại khi proxy bật và thay phiên của lệnh session bên dưới.
+    expect(await throughProxy("kt05", ["-e", "EDR_AGENT_SIM_DELIVER_TIMEOUT=20s"]).then(() => true, () => false)).toBe(false);
     await compose(["up", "-d", "console-connect-proxy"]);
     const name = `${project}-proxy-session`;
     await compose(["run", "-d", "--name", name, "-T", "--no-deps", ...simArgs("proxy"), "agent-sim-proxy", "session"]);
