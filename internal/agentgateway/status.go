@@ -27,17 +27,18 @@ type StatusPublisher struct {
 
 // NewStatusPublisher tạo producer cho broker và topic cấu hình; instanceID
 // là ID gửi trong OpenSession. Trả lỗi nếu khuôn dạng cấu hình không hợp lệ.
-func NewStatusPublisher(brokers []string, topic, instanceID string, log *slog.Logger) (*StatusPublisher, error) {
+// kafkaOpts truyền cấu hình TLS và danh tính của service gọi.
+func NewStatusPublisher(brokers []string, topic, instanceID string, log *slog.Logger, kafkaOpts ...kgo.Opt) (*StatusPublisher, error) {
 	if !agentpresencecontract.ValidGatewayInstanceID(instanceID) || len(brokers) == 0 || topic == "" {
 		return nil, fmt.Errorf("cấu hình phát trạng thái Agent thiếu Kafka hoặc ID Gateway hợp lệ")
 	}
-	client, err := kgo.NewClient(
+	client, err := kgo.NewClient(append([]kgo.Opt{
 		kgo.SeedBrokers(brokers...), // Tìm leader của topic đã tạo.
 		kgo.DefaultProduceTopic(topic),
-		kgo.RequiredAcks(kgo.AllISRAcks()),        // Broker xác nhận theo số bản sao đồng bộ.
-		kgo.MaxBufferedRecords(4096),              // Giới hạn bộ nhớ nếu bus bị gián đoạn.
-		kgo.RecordDeliveryTimeout(15*time.Second), // Cho lần gửi sau cơ hội khi bus chập chờn.
-	)
+		kgo.RequiredAcks(kgo.AllISRAcks()),          // Broker xác nhận theo số bản sao đồng bộ.
+		kgo.MaxBufferedRecords(4096),                // Giới hạn bộ nhớ nếu bus bị gián đoạn.
+		kgo.RecordDeliveryTimeout(15 * time.Second), // Cho lần gửi sau cơ hội khi bus chập chờn.
+	}, kafkaOpts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("cấu hình phát trạng thái Agent: %w", err)
 	}

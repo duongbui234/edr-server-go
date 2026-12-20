@@ -64,14 +64,14 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	client, err := newClient(opts.Brokers)
+	client, err := newClient(opts.Brokers, opts.KafkaOptions...)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
 
 	if *dryRun {
-		current, err := rewindPlan(ctx, client, opts.Brokers, *group, at)
+		current, err := rewindPlan(ctx, client, opts, *group, at)
 		if err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 		return errors.New("đang có lệnh rewind khác cho group này")
 	}
 
-	current, err := rewindPlan(ctx, client, opts.Brokers, *group, at)
+	current, err := rewindPlan(ctx, client, opts, *group, at)
 	if err != nil {
 		return err
 	}
@@ -145,10 +145,10 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 	return nil
 }
 
-// rewindPlan dùng client quản trị và brokers đọc thẳng partition. Kiểm group
+// rewindPlan dùng danh tính lùi offset để kiểm group và đọc thẳng partition. Kiểm group
 // classic rỗng, mốc đã commit thực sự ở sau at và bản ghi tại at tồn tại.
 // Trả mốc cũ, hoặc lỗi khi broker không chứng minh được các điều kiện.
-func rewindPlan(ctx context.Context, client *kgo.Client, brokers []string, group string, at Coordinate) (int64, error) {
+func rewindPlan(ctx context.Context, client *kgo.Client, opts Options, group string, at Coordinate) (int64, error) {
 	describe := kmsg.NewPtrDescribeGroupsRequest()
 	describe.Groups = []string{group}
 	groups, err := describe.RequestWith(ctx, client)
@@ -200,7 +200,7 @@ func rewindPlan(ctx context.Context, client *kgo.Client, brokers []string, group
 	}
 	// Có thể có lỗ trong log. Chỉ đọc chính xác offset đã chọn, không dùng
 	// nội dung bản ghi và không in bản ghi ra ngoài.
-	err = readRange(ctx, brokers, at.Topic, at.Partition, at.Offset, at.Offset, func(_ *kgo.Record) error { return nil })
+	err = readRange(ctx, opts, at.Topic, at.Partition, at.Offset, at.Offset, func(_ *kgo.Record) error { return nil })
 	return p.Offset, err
 }
 

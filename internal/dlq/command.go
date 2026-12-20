@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/twmb/franz-go/pkg/kgo"
+
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
@@ -37,6 +39,8 @@ type Options struct {
 	// Brokers: broker Kafka để đọc DLQ và ghi bản ghi phát lại. Thiếu thì
 	// mọi lệnh trừ migrate báo lỗi.
 	Brokers []string
+	// KafkaOptions mang TLS và danh tính của thao tác do lệnh main nạp.
+	KafkaOptions []kgo.Opt
 	// DatabaseURL: database kiểm toán. Chỉ lệnh phát lại thật và migrate
 	// cần; chạy thử, thống kê và xem không mở database.
 	DatabaseURL string
@@ -49,8 +53,7 @@ type Options struct {
 
 // OptionsFromEnv đọc cấu hình từ biến môi trường EnvBrokers, EnvDatabaseURL.
 // Người thực hiện là "cli:<UID hiệu dụng>" do hệ điều hành xác định, cùng
-// quy ước với lệnh quản trị của Agent Management; danh tính trên bus và
-// database của từng người vận hành thuộc ticket 12.
+// quy ước với lệnh quản trị của Agent Management. Lệnh main nạp danh tính Kafka.
 //
 // Trả Options; không lỗi: biến thiếu được báo ở lệnh cần nó, với đúng tên biến.
 func OptionsFromEnv() Options {

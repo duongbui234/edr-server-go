@@ -39,6 +39,15 @@ sources:
   raw_batches:
     type: kafka
     bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    # Chỉ fixture testcontainers tắt TLS và SCRAM cho broker tạm của nó.
+    tls: &kafka_tls
+      enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      ca_file: "${EDR_KAFKA_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+    sasl: &kafka_sasl
+      enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      mechanism: SCRAM-SHA-256
+      username: "${EDR_KAFKA_USER:?đặt danh tính Kafka}"
+      password: "${EDR_KAFKA_PASSWORD:?đặt mật khẩu Kafka}"
     topics: [agent.events.raw]
     # Consumer group ổn định riêng của Event normalize (normcontract.ConsumerGroup):
     # offset đã commit nằm ở broker, khởi động lại thì đọc tiếp từ đó; Event
@@ -64,6 +73,8 @@ sources:
   scan_batches:
     type: kafka
     bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    tls: *kafka_tls
+    sasl: *kafka_sasl
     topics: [agent.scan]
     # Mốc SCAN độc lập với mốc của topic sự kiện thô chung.
     group_id: edr-event-normalize-scan
@@ -221,6 +232,8 @@ sinks:
     # chết giữa chừng là mất sự kiện.
     acknowledgements:
       enabled: true
+    tls: *kafka_tls
+    sasl: *kafka_sasl
     librdkafka_options:
       # Broker chỉ xác nhận khi mọi bản sao đồng bộ đã ghi (như Gateway ghi
       # agent.events.raw).
@@ -249,6 +262,8 @@ sinks:
     # Như events.norm: chỉ xác nhận cho nguồn khi broker đã ghi bản ghi DLQ.
     acknowledgements: &dlq_acks
       enabled: true
+    tls: *kafka_tls
+    sasl: *kafka_sasl
     librdkafka_options: &dlq_producer
       acks: all
       enable.idempotence: "true"
@@ -268,6 +283,8 @@ sinks:
     type: kafka
     inputs: [dlq_route.ready_scan]
     bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    tls: *kafka_tls
+    sasl: *kafka_sasl
     topic: agent.scan.dlq
     key_field: .dlq_key
     headers_key: .dlq_headers

@@ -18,6 +18,7 @@ import (
 
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // main chạy lệnh con nếu có; nếu không thì giao cho khung chạy chung:
@@ -37,6 +38,11 @@ func main() {
 
 	var cfg agentmanagement.Config
 	app.Main("agent-management", &cfg, func(ctx context.Context, rt *app.Runtime) error {
-		return agentmanagement.Run(ctx, rt, cfg)
+		// Service chỉ mở kết nối Kafka khi có CA và danh tính riêng.
+		kafkaOpts, err := storetls.KafkaOptionsFromEnv()
+		if err != nil {
+			return err
+		}
+		return agentmanagement.Run(ctx, rt, cfg, kafkaOpts...)
 	})
 }

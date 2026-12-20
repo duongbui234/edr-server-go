@@ -10,6 +10,7 @@ import (
 
 	"github.com/duongbui234/edr-server-go/internal/identityaccess"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // main giao lệnh vận hành cho Command, còn service và healthcheck dùng app.Main.
@@ -27,6 +28,11 @@ func main() {
 	}
 	var cfg identityaccess.Config
 	app.Main(identityaccess.Name, &cfg, func(ctx context.Context, rt *app.Runtime) error {
-		return identityaccess.Run(ctx, rt, cfg)
+		// Service chỉ mở kết nối Kafka khi có CA và danh tính riêng.
+		kafkaOpts, err := storetls.KafkaOptionsFromEnv()
+		if err != nil {
+			return err
+		}
+		return identityaccess.Run(ctx, rt, cfg, kafkaOpts...)
 	})
 }

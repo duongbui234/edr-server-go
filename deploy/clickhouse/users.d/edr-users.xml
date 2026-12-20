@@ -11,8 +11,7 @@
   (Compose truyền từ deploy/compose/.env và từ chối chạy khi thiếu). ClickHouse
   tự nạp lại tệp khi nó đổi.
 
-  Ticket 12 thêm TLS và tài khoản chỉ đọc của
-  công cụ đối soát khôi phục.
+  Cấu hình TLS của server nằm trong deploy/clickhouse/tls.xml.
 -->
 <clickhouse>
   <profiles>
@@ -96,5 +95,16 @@
         <query>GRANT SELECT ON edr.events</query>
       </grants>
     </edr_event_search>
+    <!-- Đối soát sau restore cần cả bảng đầu vào lẫn bảng lịch sử. -->
+    <edr_restore>
+      <password from_env="EDR_CLICKHOUSE_RESTORE_PASSWORD"/>
+      <networks><ip>::/0</ip></networks>
+      <profile>edr_event_search</profile>
+      <quota>default</quota>
+      <grants>
+        <query>GRANT SELECT ON edr.events_raw</query>
+        <query>GRANT SELECT ON edr.events</query>
+      </grants>
+    </edr_restore>
   </users>
 </clickhouse>

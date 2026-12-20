@@ -15,6 +15,8 @@ import (
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
 
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	"github.com/twmb/franz-go/pkg/kgo"
+
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -48,7 +50,8 @@ type Config struct {
 // Run mở DB, xác thực danh tính nội bộ, ghi mốc bật kiểm toán rồi mới báo
 // sẵn sàng. ctx do app huỷ khi dừng, rt cấp log/health/metric và cfg đã đọc
 // từ môi trường. Trả lỗi nếu DB, mTLS, listener, gRPC hoặc mốc kiểm toán lỗi.
-func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+// kafkaOpts chứa TLS và danh tính Redpanda do lệnh chạy service nạp.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -71,7 +74,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		return err
 	}
 	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
-	producer, err := newAlertProducer(cfg.KafkaBrokers)
+	producer, err := newAlertProducer(cfg.KafkaBrokers, kafkaOpts...)
 	if err != nil {
 		return fmt.Errorf("cấu hình gửi cảnh báo: %w", err)
 	}

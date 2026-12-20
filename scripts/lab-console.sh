@@ -40,6 +40,7 @@ mkdir -p "$tmp/scripts" "$tmp/deploy/compose"
 cp "$root/scripts/lab-env.sh" "$tmp/scripts/lab-env.sh"
 cp "$root/deploy/compose/.env.example" "$tmp/deploy/compose/.env.example"
 bash "$tmp/scripts/lab-env.sh"
+export EDR_STORE_TLS_DIR="$tmp/deploy/compose/store-tls"
 
 # Agent chỉ chạy từ mạng Compose. HTTPS duy nhất được mở trên loopback,
 # dùng origin chính xác để IAM kiểm Origin khi ghi.

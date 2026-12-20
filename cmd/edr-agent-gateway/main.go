@@ -17,6 +17,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // main chạy migrate nếu được gọi riêng. Khi phục vụ, app.Main đọc cấu hình,
@@ -48,6 +49,11 @@ func main() {
 	}
 	var cfg agentgateway.Config
 	app.Main("agent-gateway", &cfg, func(ctx context.Context, rt *app.Runtime) error {
-		return agentgateway.Run(ctx, rt, cfg)
+		// Service chỉ mở kết nối Kafka khi có CA và danh tính riêng.
+		kafkaOpts, err := storetls.KafkaOptionsFromEnv()
+		if err != nil {
+			return err
+		}
+		return agentgateway.Run(ctx, rt, cfg, kafkaOpts...)
 	})
 }
