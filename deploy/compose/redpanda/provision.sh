@@ -43,6 +43,9 @@ rpk topic create --if-not-exists --partitions 1 --replicas 1 agent.downlink
 # đã có trên volume cũ, nên alter-config đặt lại thời hạn mỗi lần dựng.
 rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.events.raw
 rpk topic alter-config agent.events.raw --set retention.ms=259200000
+# SCAN giữ cùng hạn với lô telemetry trên topic riêng của lịch sử bảo vệ.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.scan
+rpk topic alter-config agent.scan --set retention.ms=259200000
 # Sự kiện OCSF Event normalize ghi, key agent_id, Event sink đọc; giữ
 # 72 giờ để Event sink bắt kịp khi ClickHouse dừng lâu (06.4 mục 1;
 # normcontract.Retention). Đặt lại thời hạn mỗi lần dựng như trên.
@@ -56,6 +59,9 @@ rpk topic alter-config events.norm --set retention.ms=259200000
 # DLQ vì kích thước. Đặt lại cả hai mỗi lần dựng như trên.
 rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 events.raw.dlq
 rpk topic alter-config events.raw.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
+# DLQ SCAN giữ nguyên envelope, thời hạn và giới hạn như DLQ sự kiện thô.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 agent.scan.dlq
+rpk topic alter-config agent.scan.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
 # DLQ của Event sink cho events.norm (06.4 mục 1, 3; sinkcontract.DLQTopic):
 # bản ghi sai lược đồ đích, giá trị là nguyên byte events.norm. Cùng
 # thời hạn và giới hạn kích thước với events.raw.dlq, đặt lại mỗi lần dựng.
@@ -80,18 +86,18 @@ grant agent-management read --topic agent.status
 grant agent-management read --group edr-agent-management-presence-v1
 grant identity-access write --topic alert
 grant event-normalize read --topic agent.events.raw,agent.scan
-grant event-normalize read --group edr-event-normalize
+grant event-normalize read --group edr-event-normalize,edr-event-normalize-scan
 grant event-normalize write --topic events.norm,events.raw.dlq,agent.scan.dlq
 grant event-sink read --topic events.norm
 grant event-sink read --group edr-event-sink
 grant event-sink write --topic events.norm.dlq
 grant dlq read --topic events.raw.dlq,events.norm.dlq,agent.scan.dlq
-grant dlq write --topic agent.events.raw
+grant dlq write --topic agent.events.raw,agent.scan
 grant restore read --topic agent.events.raw,agent.scan,events.raw.dlq,agent.scan.dlq
 
 # Preflight chỉ xem trần của đúng topic nó kiểm. Danh tính vận hành rewind
-# dùng OffsetCommit và kiểm vị trí trên hai group/topic nguồn đã duyệt.
-grant event-normalize describeconfigs --topic agent.events.raw,events.raw.dlq,events.norm
+# dùng OffsetCommit và kiểm vị trí trên các cặp group/topic nguồn đã duyệt.
+grant event-normalize describeconfigs --topic agent.events.raw,events.raw.dlq,agent.scan,agent.scan.dlq,events.norm
 grant event-sink describeconfigs --topic events.norm,events.norm.dlq
-grant dlq-rewind read --topic agent.events.raw,events.norm
-grant dlq-rewind read,describe --group edr-event-normalize,edr-event-sink
+grant dlq-rewind read --topic agent.events.raw,agent.scan,events.norm
+grant dlq-rewind read,describe --group edr-event-normalize,edr-event-normalize-scan,edr-event-sink

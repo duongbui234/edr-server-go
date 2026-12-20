@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	scanv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/scan/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
@@ -565,8 +566,7 @@ func ackFrame(received *uplinkv1.Cursor) *uplinkv1.GatewayFrame {
 //
 // Trả UNSPECIFIED khi hợp lệ; INVALID_BATCH khi vượt giới hạn (kể cả lô có
 // kiểu chưa hỗ trợ) hoặc sai cấu trúc; UNSUPPORTED_VERSION khi lô trong giới
-// hạn nhưng kiểu lô chưa hỗ trợ (lab chỉ có TelemetryBatchV1 trên luồng
-// telemetry).
+// hạn nhưng cặp luồng và phiên bản chưa hỗ trợ.
 func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
 	// Hai giới hạn lab trước mọi bước khác, nhất là trước proto.Unmarshal:
 	// lô quá lớn bị từ chối mà Gateway không tốn CPU và bộ nhớ giải mã nó.
@@ -579,6 +579,23 @@ func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
 	// không tràn int64.
 	if b.GetFirstSeq() < 1 || b.GetCount() == 0 || b.GetFirstSeq() > math.MaxInt64-int64(b.GetCount()) {
 		return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+	}
+	// SCAN dùng descriptor riêng nhưng vẫn giữ byte từng phần tử qua SplitElements.
+	if b.GetStream() == uplinkv1.Stream_STREAM_SCAN {
+		if b.GetPayloadVersion() != uplinkcontract.ScanPayloadV1 {
+			return uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION
+		}
+		var payload scanv1.ScanBatchV1
+		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetEvents()) != int(b.GetCount()) {
+			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+		}
+		for _, e := range payload.GetEvents() {
+			// Gateway kiểm cấu trúc; nội dung sai của phần tử có body đi DLQ ở Vector.
+			if e.GetBody() == nil {
+				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+			}
+		}
+		return uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED
 	}
 	if b.GetStream() != uplinkv1.Stream_STREAM_TELEMETRY || b.GetPayloadVersion() != uplinkcontract.TelemetryPayloadV1 {
 		return uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION

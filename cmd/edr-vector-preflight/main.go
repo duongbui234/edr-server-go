@@ -59,8 +59,13 @@ func check(ctx context.Context, args []string) error {
 
 	switch args[0] {
 	case "event-normalize":
+		if err := checkKafka(ctx, "EDR_EVENT_NORMALIZE_KAFKA_BROKERS", limit,
+			rawcontract.Topic, normcontract.DLQTopic, normcontract.Topic); err != nil {
+			return err
+		}
+		// Cùng phép kiểm cho nhánh SCAN trước khi khởi động hai consumer.
 		return checkKafka(ctx, "EDR_EVENT_NORMALIZE_KAFKA_BROKERS", limit,
-			rawcontract.Topic, normcontract.DLQTopic, normcontract.Topic)
+			rawcontract.ScanTopic, normcontract.ScanDLQTopic, normcontract.Topic)
 	case "event-sink":
 		if err := checkKafka(ctx, "EDR_EVENT_SINK_KAFKA_BROKERS", limit, normcontract.Topic, sinkcontract.DLQTopic, ""); err != nil {
 			return err

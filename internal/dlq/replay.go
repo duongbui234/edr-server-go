@@ -57,7 +57,8 @@ const (
 // riêng giới hạn theo đích được cấp"). agent.scan.dlq → agent.scan thêm ở
 // ticket 18.
 var replayDestinations = map[string]string{
-	normcontract.DLQTopic: rawcontract.Topic,
+	normcontract.DLQTopic:     rawcontract.Topic,
+	normcontract.ScanDLQTopic: rawcontract.ScanTopic,
 }
 
 // NotReplayableError báo một bản ghi DLQ không phát lại được, với mã lý do

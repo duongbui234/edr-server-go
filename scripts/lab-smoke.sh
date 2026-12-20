@@ -257,6 +257,10 @@ check "topic events.raw.dlq có sẵn và giữ 7 ngày (retention.ms=604800000)
   test "$(redpanda_rpk topic describe events.raw.dlq -c | awk '$1 == "retention.ms" { print $2 }')" = 604800000
 check "topic events.raw.dlq nhận bản ghi tới 2 MiB (max.message.bytes=2097152)" \
   test "$(redpanda_rpk topic describe events.raw.dlq -c | awk '$1 == "max.message.bytes" { print $2 }')" = 2097152
+check "topic agent.scan có sẵn và giữ 72 giờ" \
+  test "$(redpanda_rpk topic describe agent.scan -c | awk '$1 == "retention.ms" { print $2 }')" = 259200000
+check "topic agent.scan.dlq giữ 7 ngày và nhận bản ghi tới 2 MiB" \
+  test "$(redpanda_rpk topic describe agent.scan.dlq -c | awk '$1 == "retention.ms" || $1 == "max.message.bytes" { print $2 }' | sort | paste -sd:)" = 2097152:604800000
 # DLQ của Event sink, cùng thời hạn và giới hạn (sinkcontract.DLQRetention,
 # DLQMaxMessageBytes).
 check "topic events.norm.dlq có sẵn và giữ 7 ngày (retention.ms=604800000)" \

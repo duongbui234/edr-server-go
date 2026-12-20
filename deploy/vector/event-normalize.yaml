@@ -6,7 +6,7 @@
 # Kafka source báo toạ độ nguồn để phục hồi. Lỗi cấu hình
 # hay lỗi lập trình dừng partition (sink halt_partition).
 #
-# Tệp này, hai chương trình event-normalize.vrl, event-normalize-dlq.vrl và
+# Tệp này, các chương trình event-normalize*.vrl và
 # descriptor uplink.desc được đóng gói trong image edr-vector
 # (deploy/docker/service.Dockerfile, target edr-vector); lúc build, image chạy "vector test" với tests/ để chặn ánh xạ
 # sai trước khi image ra đời. Compose chạy service event-normalize bằng
@@ -48,7 +48,6 @@ sources:
       mechanism: SCRAM-SHA-256
       username: "${EDR_KAFKA_USER:?đặt danh tính Kafka}"
       password: "${EDR_KAFKA_PASSWORD:?đặt mật khẩu Kafka}"
-    # agent.scan được thêm ở ticket 18 (lịch sử bảo vệ, DLQ riêng).
     topics: [agent.events.raw]
     # Consumer group ổn định riêng của Event normalize (normcontract.ConsumerGroup):
     # offset đã commit nằm ở broker, khởi động lại thì đọc tiếp từ đó; Event
@@ -70,12 +69,36 @@ sources:
     offset_key: offset
     headers_key: headers
 
+  # Đọc lịch sử bảo vệ bằng group riêng, giữ nguyên toạ độ nguồn cho DLQ.
+  scan_batches:
+    type: kafka
+    bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    tls: *kafka_tls
+    sasl: *kafka_sasl
+    topics: [agent.scan]
+    # Mốc SCAN độc lập với mốc của topic sự kiện thô chung.
+    group_id: edr-event-normalize-scan
+    # Group chưa có offset (lab mới) thì đọc từ bản ghi cũ nhất còn giữ, để
+    # không bỏ envelope đã nằm trên bus trước khi Event normalize chạy lần đầu.
+    auto_offset_reset: earliest
+    # Giữ nguyên byte envelope; VRL tự giải mã để bắt lỗi envelope và để bản
+    # ghi lỗi giữ đúng byte gốc.
+    decoding:
+      codec: bytes
+    # Toạ độ nguồn và key, ghi vào trường của sự kiện để VRL dựng bản ghi lỗi
+    # (06.4 mục 3) và đối chiếu key với agent_id. Ghi rõ dù trùng mặc định,
+    # vì VRL phụ thuộc đúng các tên này.
+    key_field: message_key
+    topic_key: topic
+    partition_key: partition
+    offset_key: offset
+    headers_key: headers
+
   # Mốc 0 của bộ đếm DLQ cho từng mã lỗi (normcontract.ErrorCodes) của
-  # agent.events.raw. Mỗi 15 giây cộng 0 vào từng chuỗi, để (1) chuỗi có mặt
+  # từng topic. Mỗi 15 giây cộng 0 vào từng chuỗi, để (1) chuỗi có mặt
   # từ khi khởi động, Prometheus tính được mức tăng từ bản ghi lỗi đầu tiên;
   # (2) prometheus_exporter không xoá chuỗi lâu không có lỗi (nó xoá chuỗi
-  # không được cập nhật trong flush_period_secs, mặc định 60 giây). agent.scan
-  # (ticket 18) thêm chín dòng cùng mã với source_topic agent.scan.
+  # không được cập nhật trong flush_period_secs, mặc định 60 giây).
   dlq_counts_baseline:
     type: static_metrics
     interval_secs: 15
@@ -90,6 +113,13 @@ sources:
       - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: AUTH_STATUS_UNSUPPORTED}}
       - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: AUTH_USER_MISSING}}
       - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: INVALID_SOURCE_IP}}
+
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: INVALID_RAW_ENVELOPE}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: UNSUPPORTED_PAYLOAD}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: INVALID_PAYLOAD}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: UNSUPPORTED_EVENT}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: MISSING_EVENT_TIME}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: INVALID_SCAN_EVENT}}
 
   # Chỉ xuất bộ đếm từ finalizer Kafka. Không thêm host/PID theo từng
   # container; Prometheus nhận diện pipeline qua đích scrape.
@@ -109,7 +139,7 @@ transforms:
   # Tách lô và ánh xạ OCSF; xem đầu tệp event-normalize.vrl.
   normalize:
     type: remap
-    inputs: [raw_batches]
+    inputs: [raw_batches, scan_batches]
     file: /etc/edr/vector/event-normalize.vrl
     # Chương trình không dùng "!" và không abort, nên hai nhánh dưới chỉ để
     # phòng lỗi lập trình: sự kiện lỗi đi ra cổng normalize.dropped (tới
@@ -119,10 +149,19 @@ transforms:
     drop_on_abort: true
     reroute_dropped: true
 
+  # Ánh xạ phần tử SCAN đã kiểm envelope; giữ nguyên sự kiện các luồng khác.
+  scan_history:
+    type: remap
+    inputs: [normalize]
+    file: /etc/edr/vector/event-normalize-scan.vrl
+    drop_on_error: true
+    drop_on_abort: true
+    reroute_dropped: true
+
   # Chia hai đích theo dạng phần tử VRL trả về.
   split_results:
     type: route
-    inputs: [normalize]
+    inputs: [scan_history]
     route:
       # Sự kiện OCSF hợp lệ.
       normalized: exists(.class_uid) && !exists(.edr_failure)
@@ -147,7 +186,8 @@ transforms:
     type: route
     inputs: [dlq_records]
     route:
-      ready: exists(.dlq_key)
+      ready: exists(.dlq_key) && .dlq_headers."edr-source-topic" == "agent.events.raw"
+      ready_scan: exists(.dlq_key) && .dlq_headers."edr-source-topic" == "agent.scan"
       halt: exists(.halt_reason)
 
   # Mỗi bản ghi đi DLQ tăng một lần bộ đếm edr_event_normalize_dlq_records_total
@@ -156,10 +196,10 @@ transforms:
   # Agent, số hay offset, nên số chuỗi có giới hạn (LLD 9.1 mục 5.2).
   dlq_counts:
     type: log_to_metric
-    inputs: [dlq_route.ready]
+    inputs: [dlq_route.ready, dlq_route.ready_scan]
     metrics:
       - type: counter
-        # Sự kiện có trường này thì đếm một; mọi bản ghi ở dlq_route.ready đều có.
+        # Sự kiện có trường này thì đếm một; cả hai nhánh DLQ đều có.
         field: dlq_key
         namespace: edr
         name: event_normalize_dlq_records_total
@@ -171,7 +211,7 @@ transforms:
   # tiếp tới sink nào (kể cả byte .message của nhánh lỗi VRL).
   halt_records:
     type: remap
-    inputs: [dlq_route.halt, dlq_route._unmatched, split_results._unmatched, normalize.dropped, dlq_records.dropped]
+    inputs: [dlq_route.halt, dlq_route._unmatched, split_results._unmatched, normalize.dropped, scan_history.dropped, dlq_records.dropped]
     source: |
       . = {"halt_reason": string(.halt_reason) ?? "PROGRAMMING_ERROR"}
 
@@ -216,14 +256,14 @@ sinks:
     headers_key: .dlq_headers
     # raw_message: giá trị bản ghi đúng là byte của .message (envelope gốc),
     # không bọc JSON, không mã hoá lại.
-    encoding:
+    encoding: &dlq_encoding
       codec: raw_message
     # Như events.norm: chỉ xác nhận cho nguồn khi broker đã ghi bản ghi DLQ.
-    acknowledgements:
+    acknowledgements: &dlq_acks
       enabled: true
     tls: *kafka_tls
     sasl: *kafka_sasl
-    librdkafka_options:
+    librdkafka_options: &dlq_producer
       acks: all
       enable.idempotence: "true"
       # 0 = không hết hạn: khi DLQ tạm thời không ghi được (broker hay leader
@@ -236,6 +276,20 @@ sinks:
       # Mặc định 2 MiB như events.raw.dlq. Preflight kiểm trần này và trần
       # DLQ còn chỗ cho header ngoài kích thước nguồn.
       message.max.bytes: "${EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES:-2097152}"
+
+  # Giữ đích SCAN riêng, cùng định dạng và giới hạn với DLQ sự kiện thô.
+  scan_dead_letters:
+    type: kafka
+    inputs: [dlq_route.ready_scan]
+    bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    tls: *kafka_tls
+    sasl: *kafka_sasl
+    topic: agent.scan.dlq
+    key_field: .dlq_key
+    headers_key: .dlq_headers
+    encoding: *dlq_encoding
+    acknowledgements: *dlq_acks
+    librdkafka_options: *dlq_producer
 
   # Bộ đếm DLQ theo mã lỗi (LLD 9.1 mục 5.2) cho Tình trạng thu thập. Cổng
   # 9598 chỉ mở trong mạng data của Compose, không công bố ra máy chủ;

@@ -23,7 +23,7 @@ scrape_configs:
         regex: agent\.events\.raw|agent\.scan|events\.norm
         action: keep
       - source_labels: [redpanda_group]
-        regex: '|edr-event-normalize|edr-event-sink'
+        regex: '|edr-event-normalize|edr-event-normalize-scan|edr-event-sink'
         action: keep
   - job_name: event-normalize
     honor_timestamps: false # Tuổi và chuỗi dùng cùng đồng hồ scrape của Prometheus.
