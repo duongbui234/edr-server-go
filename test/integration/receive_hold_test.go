@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,6 +150,24 @@ type receiveHold struct {
 	stream      uplink.Stream // Luồng bị chặn.
 	epoch       []byte        // queue_epoch; nil là mọi epoch.
 	first, last int64         // Hai cận, tính cả hai đầu.
+}
+
+// Lệnh CLI "receive-hold restore" (06.1 Q50 bước 1) chỉ chạy khi Agent
+// Management đã dừng: còn phiên PostgreSQL của role runtime trong database
+// thì lệnh từ chối trước khi đọc kho hay ghi gì. Không song song vì đặt biến
+// môi trường của tiến trình test.
+func TestReceiveHoldRestoreRefusesWhileServing(t *testing.T) {
+	require.True(t, agentmanagement.IsCommand([]string{"receive-hold", "restore"}))
+	t.Setenv("EDR_AGENT_MANAGEMENT_DATABASE_URL", managementRestoreURL)
+	// Giữ một kết nối runtime như tiến trình Agent Management đang phục vụ.
+	conn, err := sharedDB.Conn(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	var out strings.Builder
+	err = agentmanagement.Command(t.Context(), []string{"receive-hold", "restore"}, &out)
+	require.ErrorContains(t, err, "agent_management_runtime")
+	require.Empty(t, out.String())
+	require.Error(t, agentmanagement.Command(t.Context(), []string{"receive-hold", "expand"}, &out), "lệnh con không có")
 }
 
 // Số đo vận hành của phạm vi chặn (06.1 Q50 bước 5; LLD 9.1 mục 5.2): số
