@@ -189,7 +189,7 @@ func reconcileReceiveCursors(ctx context.Context, tx *sql.Tx, agentID, sessionID
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO agent_receive_gap (agent_id, stream, queue_epoch, kind, first_seq, last_seq, session_id, recorded_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			agentID, int32(stream), gapEpoch, int16(kind), first, last, sessionID, now)
+			agentID, int32(stream), gapEpoch, int16(kind), first, last, sessionID, now) // #nosec G115 -- ReceiveGapKind chỉ có 1–3 (06.1), vừa cột smallint
 		if err != nil {
 			return fmt.Errorf("ghi khoảng mất loại %d: %w", kind, err)
 		}

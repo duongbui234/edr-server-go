@@ -129,7 +129,7 @@ func importAgentEpoch(ctx context.Context, tx *sql.Tx, agent string, epoch []byt
 	}
 	states, err := lockEpochStates(ctx, tx, id)
 	if err != nil {
-		return fmt.Errorf("Agent %s: %w", agent, err)
+		return fmt.Errorf("khoá epoch của Agent %s: %w", agent, err)
 	}
 	known := len(states)                                 // Số hàng đợi Agent đã có.
 	current := states[queueEpoch(epoch)] == epochCurrent // Epoch của tài liệu đã là hiện hành.

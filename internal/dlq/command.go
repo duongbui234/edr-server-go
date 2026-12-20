@@ -80,7 +80,7 @@ const usage = `dùng:
   edr-dlq show    [--topic events.raw.dlq] --source <topic>:<partition>:<offset>
   edr-dlq replay  [--topic events.raw.dlq] --partition P --from O1 --to O2 [--error-code MÃ] [--dry-run]
   edr-dlq rewind  --group GROUP --source <topic>:<partition>:<offset> [--dry-run]
---topic: events.raw.dlq (mặc định), agent.scan.dlq; events.norm.dlq chỉ stats và show.`
+--topic: events.raw.dlq (mặc định), agent.scan.dlq; events.norm.dlq chỉ stats và show`
 
 // Command chạy một lệnh con của công cụ DLQ (ticket 07):
 //
