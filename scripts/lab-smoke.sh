@@ -304,8 +304,6 @@ check "Redpanda từ chối client thiếu SCRAM" fails \
   redpanda_as "" "" -X globals.command_timeout=5s topic describe agent.events.raw
 check "Redpanda từ chối client thiếu TLS" fails \
   redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" -X tls.enabled=false -X tls.ca= -X globals.command_timeout=5s topic describe agent.events.raw
-check "Đối soát thấy topic nguồn được cấp" \
-  redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic describe agent.events.raw
 check "Đối soát không đọc được alert" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
   redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic consume alert -n 1
 check "Gateway không đọc được topic nó ghi" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
@@ -335,10 +333,10 @@ for identity in edr_event_search edr_restore; do
   password="$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD"
   if [[ "$identity" == edr_restore ]]; then password="$EDR_CLICKHOUSE_RESTORE_PASSWORD"; fi
   check "$identity không được ghi bảng đầu vào" fails_with "$ch_access_denied|READONLY" \
-    clickhouse_sql_as "$identity" "$password" "INSERT INTO edr.events_raw SELECT * FROM edr.events_raw WHERE 0"
+    clickhouse_sql_as "$identity" "$password" "INSERT INTO edr.events_raw (record_seq) VALUES (1)"
 done
 check "Event sink không được ghi trực tiếp bảng lịch sử" fails_with "$ch_access_denied" \
-  clickhouse_sql_as edr_event_sink "$EDR_CLICKHOUSE_EVENT_SINK_PASSWORD" "INSERT INTO edr.events SELECT * FROM edr.events WHERE 0"
+  clickhouse_sql_as edr_event_sink "$EDR_CLICKHOUSE_EVENT_SINK_PASSWORD" "INSERT INTO edr.events (record_seq) VALUES (1)"
 
 echo "Khoá CA"
 # mounts in đích của các volume container đang mount, mỗi dòng một volume.
@@ -391,6 +389,9 @@ check "HelloResult báo mốc telemetry 3 cho agent $agent_id" \
 # Lô đã Ack nằm trên bus (06.1 "Trình tự ghi lô" bước 3): một envelope.
 check "lô KT-05 đã Ack có đúng một envelope key $agent_id trên agent.events.raw" \
   test "$(raw_records "$agent_id")" = 1
+# Đối soát đọc thật bản ghi đã Ack bằng danh tính riêng, không vào group.
+check "Đối soát đọc được envelope trên topic nguồn" \
+  grep -Fxq "$agent_id" <(redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic consume agent.events.raw --offset :end --format '%k\n')
 # Event normalize tách envelope thành từng sự kiện OCSF (06.4 mục 2–3).
 check "Event normalize ghi bản ghi 1–3 của KT-05 lên events.norm, key $agent_id" \
   eventually 60 norm_seqs_are "$agent_id" "1 2 3"
@@ -462,8 +463,11 @@ check "agent giả lập tải gói lab qua GET /pkg/… đúng băm (${fetched:
   test "${fetched##*sha256=}" = "$pkg_sha"
 # -k: chỉ kiểm Gateway từ chối, không gửi gì nhạy cảm; chứng chỉ Gateway cấp
 # cho tên trong mạng Compose nên không khớp 127.0.0.1.
+# Đọc cổng công bố của lab đang chạy, kể cả khi smoke dùng override riêng.
+agent_addr="$(docker port "$(container_id agent-gateway)" 8443/tcp | head -1)"
+agent_port="${agent_addr##*:}"
 check "tải gói không chứng chỉ từ máy chủ bị từ chối 401" \
-  test "$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/pkg/agent/0.0.0-lab/edr-agent-lab.bin)" = 401
+  test "$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$agent_port/pkg/agent/0.0.0-lab/edr-agent-lab.bin")" = 401
 
 echo "Cô lập dữ liệu giữa các service và quyền runtime"
 for db in agent_management agent_gateway identity_access dlq; do

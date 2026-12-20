@@ -275,9 +275,8 @@ services:
       CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_PASSWORD:?đặt trong deploy/compose/.env}
       # User trên không được tạo user, quyền: chỉ dùng để quản trị dữ liệu lab.
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
-      # Mật khẩu hai tài khoản của users.d/edr-users.xml (from_env): tài khoản
-      # migration (chỉ event-store-migrate dùng) và tài khoản ghi của Event
-      # sink. Thiếu thì Compose từ chối chạy thay vì để tài khoản không mật khẩu.
+      # Tài khoản trong users.d/edr-users.xml đọc đúng mật khẩu từ biến môi
+      # trường. Compose báo lỗi nếu thiếu mật khẩu của bất kỳ tài khoản nào.
       EDR_CLICKHOUSE_MIGRATION_PASSWORD: ${EDR_CLICKHOUSE_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_CLICKHOUSE_EVENT_SINK_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
