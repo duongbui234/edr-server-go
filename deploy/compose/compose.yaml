@@ -101,6 +101,9 @@ services:
       PGPASSWORD: ${EDR_POSTGRES_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      # Role phục hồi của Agent Management (ticket 13 Phase 2): chỉ service
+      # agent-management-restore (profile tools) dùng, sau khôi phục PostgreSQL.
+      EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD: ${EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD: ${EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD: ${EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD: ${EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}

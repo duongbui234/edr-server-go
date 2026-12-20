@@ -16,3 +16,10 @@ provision agent_gateway "$EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD" "$EDR_AGENT_G
 provision identity_access "$EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD" "$EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD"
 provision dlq "$EDR_DLQ_DB_MIGRATION_PASSWORD" "$EDR_DLQ_DB_RUNTIME_PASSWORD"
 provision event_search "$EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD" "$EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD"
+
+# Role thứ ba của Agent Management, chỉ cho lệnh phục hồi sau khi khôi phục
+# PostgreSQL (06.1 Q50; ticket 13 Phase 2). Chạy sau khi database đã có; mật
+# khẩu đi qua môi trường như hai role trên.
+RESTORE_PASSWORD="$EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
+  --username postgres --dbname edr_agent_management --file /etc/edr/postgres/restore-role.sql \
+  -v db=edr_agent_management -v restore=agent_management_restore
