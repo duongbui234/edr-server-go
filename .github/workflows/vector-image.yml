@@ -1,0 +1,189 @@
+# Build và đẩy image binary Vector đã vá (edr-vector-bin) lên GHCR private
+# (ADR 0012; quyết định người dùng 21/12/2026). Image edr-vector trong
+# deploy/docker/service.Dockerfile chép binary từ ảnh này theo digest ghim,
+# nên CI và lab không phải biên dịch Rust (trước đây mỗi job mất hơn 15 phút
+# và hết hạn hoặc hết đĩa).
+#
+# Sau mỗi lần chạy: đọc digest trong job summary, ghim vào
+# ARG EDR_VECTOR_BIN_IMAGE của service.Dockerfile. "make vector-bin-check"
+# trong ci.yml báo đỏ khi công thức đổi mà ảnh ghim chưa đổi theo.
+name: vector-image
+
+on:
+  # Chạy tay từ tab Actions; chỉ dùng được khi tệp này đã có trên main.
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Build và đẩy lại cả khi tag của công thức đã có trên GHCR
+        type: boolean
+        default: false
+  # Push lên bất kỳ nhánh nào có đổi công thức hoặc cách build: chạy được từ
+  # nhánh chưa merge, như lần đầu tạo ảnh. Push không đổi các tệp này thì không
+  # chạy, nên không tốn phút runner cho mỗi commit.
+  push:
+    paths:
+      - deploy/docker/vector-bin.Dockerfile
+      - deploy/vector/kafka-source-delivery.patch
+      - scripts/vector-bin.sh
+      - .github/workflows/vector-image.yml
+
+# Quyền tối thiểu: đọc mã nguồn, ghi package GHCR. Không xin id-token và
+# attestations: GitHub artifact attestation (actions/attest-build-provenance)
+# chỉ hỗ trợ repo private trên GitHub Enterprise Cloud, repo này là repo
+# private của tài khoản cá nhân. Thay vào đó BuildKit gắn provenance SLSA vào
+# chính ảnh (provenance: mode=max ở bước build).
+permissions:
+  contents: read
+  packages: write
+
+# Mọi nhánh dùng chung một hàng: hai nhánh cùng công thức không đẩy cùng tag
+# một lúc. Không huỷ lượt đang chạy: build Rust dài, huỷ giữa chừng thì phí;
+# lượt sau thấy tag đã có thì bỏ qua.
+concurrency:
+  group: vector-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Biên dịch Vector trên runner 2 lõi mất khoảng một giờ khi chưa có cache;
+    # quá ba giờ là có bước treo.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+
+      # Tên image, tag và mã băm lấy từ cùng script mà CI dùng để kiểm, để
+      # quy tắc chỉ nằm ở một chỗ.
+      - name: Tính tag từ công thức
+        id: recipe
+        run: |
+          image="$(scripts/vector-bin.sh image)"
+          tag="$(scripts/vector-bin.sh tag)"
+          {
+            echo "image=$image"
+            echo "tag=$tag"
+            echo "ref=$image:$tag"
+            echo "hash=$(scripts/vector-bin.sh hash)"
+          } >> "$GITHUB_OUTPUT"
+
+      # GITHUB_TOKEN có packages: write ở trên; không cần PAT. Package tạo lần
+      # đầu từ workflow của repo được nối với repo, nên các job của ci.yml kéo
+      # được bằng GITHUB_TOKEN có packages: read.
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tag đã có nghĩa là công thức này đã được build: bỏ qua để tag luôn trỏ
+      # tới đúng một digest (digest đang ghim không bị tráo). rebuild=true khi
+      # chạy tay thì build lại; digest cũ vẫn kéo được theo digest.
+      - name: Kiểm tag đã có trên GHCR
+        id: existing
+        env:
+          REF: ${{ steps.recipe.outputs.ref }}
+          REBUILD: ${{ inputs.rebuild || false }}
+        run: |
+          if [[ $REBUILD != true ]] && docker buildx imagetools inspect "$REF" >/dev/null 2>&1; then
+            digest="$(docker buildx imagetools inspect "$REF" --format '{{json .Manifest}}' | jq -r .digest)"
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Runner chuẩn còn khoảng 20 GB trống; thư mục target của Vector cùng
+      # image Rust cần nhiều hơn. Gỡ các SDK runner cài sẵn mà build này không
+      # dùng (.NET, Android, Haskell, CodeQL, Boost) để có thêm khoảng 30 GB.
+      - name: Dọn đĩa runner
+        if: steps.existing.outputs.found != 'true'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      # Số tiến trình rustc song song theo RAM: khoảng 3 GB mỗi tiến trình
+      # cho các crate nặng của Vector, không quá số lõi, ít nhất 1. Để cargo
+      # tự chọn theo số lõi thì runner ít RAM có thể bị kill giữa chừng.
+      - name: Chọn số job của cargo
+        if: steps.existing.outputs.found != 'true'
+        id: cargo
+        run: |
+          mem_gb="$(free -g | awk '/^Mem:/ {print $2}')"
+          jobs=$(( mem_gb / 3 ))
+          if (( jobs > $(nproc) )); then jobs=$(nproc); fi
+          if (( jobs < 1 )); then jobs=1; fi
+          echo "RAM ${mem_gb} GB, $(nproc) lõi: cargo --jobs $jobs"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
+      # Builder docker-container: cần cho cache type=gha và provenance.
+      - uses: docker/setup-buildx-action@v4
+        if: steps.existing.outputs.found != 'true'
+
+      - name: Build và đẩy
+        if: steps.existing.outputs.found != 'true'
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          # Thư mục đã checkout (không phải Git context), để dùng đúng
+          # .dockerignore và tệp của commit này.
+          context: .
+          file: deploy/docker/vector-bin.Dockerfile
+          target: vector-bin
+          # Chỉ amd64: runner CI và máy lab đều amd64. Máy arm64 tự build bằng
+          # "make vector-bin".
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.recipe.outputs.ref }}
+          # RECIPE_SHA256: nhãn để make vector-bin-check so với công thức.
+          # SOURCE_*: nhãn nguồn OCI (nối package với repo). CARGO_JOBS: theo
+          # RAM của runner, không ảnh hưởng binary.
+          build-args: |
+            RECIPE_SHA256=${{ steps.recipe.outputs.hash }}
+            SOURCE_URL=${{ github.server_url }}/${{ github.repository }}
+            SOURCE_REVISION=${{ github.sha }}
+            CARGO_JOBS=${{ steps.cargo.outputs.jobs }}
+          # Cache tầng (apt, mã nguồn, kết quả cargo) trên cache Actions:
+          # lần chạy lại cùng công thức (rebuild=true) không biên dịch lại.
+          # Cache mount của cargo (thư mục target) không đi theo cache này.
+          cache-from: type=gha,scope=vector-bin
+          cache-to: type=gha,scope=vector-bin,mode=max
+          # Provenance SLSA của BuildKit đi kèm ảnh: Dockerfile, build arg,
+          # commit nguồn. Không cần SBOM cho một binary đơn lẻ.
+          provenance: mode=max
+          sbom: false
+
+      # Digest để ghim, in ra job summary cho người cập nhật service.Dockerfile.
+      - name: Ghi digest vào job summary
+        env:
+          REF: ${{ steps.recipe.outputs.ref }}
+          HASH: ${{ steps.recipe.outputs.hash }}
+          FOUND: ${{ steps.existing.outputs.found }}
+          EXISTING_DIGEST: ${{ steps.existing.outputs.digest }}
+          BUILT_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          if [[ $FOUND == true ]]; then
+            digest="$EXISTING_DIGEST"
+            note="Tag đã có trên GHCR, không build lại."
+          else
+            digest="$BUILT_DIGEST"
+            note="Vừa build và đẩy."
+          fi
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "không có digest: '$digest'" >&2; exit 1; }
+          {
+            echo "### edr-vector-bin"
+            echo
+            echo "$note"
+            echo
+            echo "- Tag: \`$REF\`"
+            echo "- Digest: \`$digest\`"
+            echo "- Mã băm công thức: \`$HASH\`"
+            echo
+            echo "Ghim trong \`deploy/docker/service.Dockerfile\`:"
+            echo
+            echo '```dockerfile'
+            echo "ARG EDR_VECTOR_BIN_IMAGE=$REF@$digest"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "ARG EDR_VECTOR_BIN_IMAGE=$REF@$digest"
