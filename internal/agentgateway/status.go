@@ -119,7 +119,15 @@ func (p *StatusPublisher) publish(kind amv1.AgentPresenceKind, observations []*a
 		p.log.Error("mã hoá trạng thái Agent", "kind", kind, "err", err)
 		return
 	}
-	p.client.TryProduce(context.Background(), &kgo.Record{Key: []byte(p.instanceID), Value: value}, func(_ *kgo.Record, err error) {
+	p.client.TryProduce(context.Background(), &kgo.Record{
+		Key:   []byte(p.instanceID),
+		Value: value,
+		// Header loại presence, phiên bản 1 (06.1 Q19): Agent Management
+		// tách bản tin này khỏi Status cùng topic. Agent Management đọc được
+		// header trước khi Gateway phát chúng, và vẫn coi tin thiếu cả hai
+		// header là bản tin kết nối Phase 1.
+		Headers: agentpresencecontract.PresenceHeaders(),
+	}, func(_ *kgo.Record, err error) {
 		if err != nil {
 			p.log.Warn("không phát được trạng thái Agent", "kind", kind, "err", err)
 		}

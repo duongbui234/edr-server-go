@@ -103,6 +103,9 @@ type Session struct {
 	// trước mỗi lô. OpenSession tạo bộ nhịp riêng cho phiên; Deliver thay
 	// bằng bộ nhịp dùng chung qua các lần nối lại.
 	pace *replayPacer
+	// hostname: tên Máy ReportStatus gửi trong Status, lấy từ
+	// Config.Hostname lúc mở phiên (như HostInfo khi đăng ký).
+	hostname string
 	// Hello: kết quả mở phiên (giờ server, chu kỳ heartbeat, mốc từng luồng).
 	Hello *uplinkv1.HelloResult
 }
@@ -141,7 +144,7 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		return nil, err
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	s := &Session{conn: conn, cancel: cancel, st: st, pace: newReplayPacer(cfg.clock())}
+	s := &Session{conn: conn, cancel: cancel, st: st, pace: newReplayPacer(cfg.clock()), hostname: cfg.Hostname}
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
 	if err == nil {
 		err = s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
@@ -305,8 +308,23 @@ type FlushResult struct {
 // không ghi dừng, khoảng giữ nguyên cho lần sau); *SessionClosedError; lỗi
 // của stream hay tệp trạng thái.
 func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
+	return s.flushStream(ctx, uplinkv1.Stream_STREAM_TELEMETRY, uplinkcontract.TelemetryPayloadV1)
+}
+
+// flushStream là thân của Flush cho một luồng bất kỳ: khai khoảng đã bỏ
+// (chỉ telemetry có), rồi gửi từng lô chờ Ack như Flush mô tả. ReportStatus
+// dùng nó cho STREAM_STATUS, vì Status cũng đi qua giữ chỗ, ghi bus và xác
+// nhận như lô sự kiện (06.1 "Phân loại trên bus").
+//
+// Tham số:
+//   - ctx:            huỷ thì dừng giữa chừng; bản ghi chưa Ack vẫn ở hàng đợi.
+//   - stream:         luồng cần gửi.
+//   - payloadVersion: payload_version của kiểu lô trên luồng đó
+//     (uplinkcontract.TelemetryPayloadV1, uplinkcontract.StatusPayloadV1).
+//
+// Trả và lỗi như Flush, với mốc và Ack của chính luồng stream.
+func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, payloadVersion uint32) (FlushResult, error) {
 	var res FlushResult
-	stream := uplinkv1.Stream_STREAM_TELEMETRY
 	progress, err := s.st.Progress(ctx, stream)
 	if err != nil {
 		return res, err
@@ -337,8 +355,10 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 			Stream:         stream,
 			FirstSeq:       first,
 			Count:          uint32(len(items)), // #nosec G115 -- tối đa MaxBatchRecords
-			PayloadVersion: uplinkcontract.TelemetryPayloadV1,
-			Payload:        telemetryPayload(items),
+			PayloadVersion: payloadVersion,
+			// TelemetryBatchV1 và StatusBatchV1 cùng giữ phần tử ở trường 1,
+			// nên một cách ghép dùng được cho cả hai luồng.
+			Payload: telemetryPayload(items),
 		}}})
 		if err != nil {
 			return res, err
@@ -356,7 +376,7 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 		}
 		ack := reply.GetAck()
 		if ack == nil || ack.GetReceived().GetStream() != stream {
-			return res, fmt.Errorf("cổng agent trả %T thay vì Ack của luồng telemetry", reply.GetBody())
+			return res, fmt.Errorf("cổng agent trả %T thay vì Ack của luồng %s", reply.GetBody(), stream)
 		}
 		acked := ack.GetReceived().GetAckedSeq()
 		// Ack lũy kế: số bản ghi mới nhận là phần mốc vượt qua đầu lô − 1.
