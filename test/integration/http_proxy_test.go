@@ -128,10 +128,8 @@ func TestAgentThroughHTTPConnect(t *testing.T) {
 					!strings.Contains(err.Error(), "nối HTTP proxy") {
 					t.Fatalf("mong đợi lỗi nối proxy khi tải gói: %v", err)
 				}
-				if acked, _ := telemetryCursor(t, id.AgentID); acked != 3 {
-					t.Fatalf("proxy tắt mà mốc Gateway đổi thành %d", acked)
-				}
-				t.Logf("CONNECT %s: đã tắt proxy, gRPC và HTTP đều lỗi, mốc Gateway giữ 3", proxyGatewayAddr)
+				// Mốc server giữ 3 được kiểm qua HelloResult khi nối lại bên dưới.
+				t.Logf("CONNECT %s: đã tắt proxy, gRPC và HTTP đều lỗi", proxyGatewayAddr)
 				proxy = startConnectProxy(t, proxy.server.Listener.Addr().String(), lab.gatewayAddr, 0)
 			}
 
@@ -244,19 +242,17 @@ func checkProxyTLS(t *testing.T, ctx context.Context, cfg agentsim.Config, id ag
 	t.Log("Enroll, Connect và GET từ chối sai CA hoặc tên Gateway. Thiếu chứng chỉ Agent nhận UNAUTHENTICATED và HTTP 401.")
 }
 
-// checkProxyFlush gửi lô còn lại của session và kiểm Ack của Agent cùng mốc
-// Gateway lưu dưới agentID. ctx làm hạn, want là mốc sau đúng một lô 3 bản
-// ghi. Dừng ca kiểm khi không gửi đủ hoặc hai mốc lệch nhau.
+// checkProxyFlush gửi lô còn lại của session và kiểm Ack của Agent. Gateway
+// chỉ Ack sau khi Agent Management commit mốc (ADR 0010); HelloResult khi nối
+// lại kiểm mốc đã lưu. ctx làm hạn, want là mốc sau đúng một lô 3 bản ghi.
+// Dừng ca kiểm khi không gửi đủ hoặc Ack lệch mốc.
 func checkProxyFlush(t *testing.T, ctx context.Context, session *agentsim.Session, agentID string, want int64) {
 	t.Helper()
 	got, err := session.Flush(ctx)
 	if err != nil || got != (agentsim.FlushResult{Batches: 1, Acked: 3, AckedSeq: want}) {
 		t.Fatalf("Flush đến mốc %d: %+v, lỗi=%v", want, got, err)
 	}
-	if acked, ok := telemetryCursor(t, agentID); !ok || acked != want {
-		t.Fatalf("mốc Gateway=%d, có mốc=%v, mong đợi %d", acked, ok, want)
-	}
-	t.Logf("Agent %s gửi %d–%d, nhận Ack %d, Gateway lưu mốc %d", agentID, want-2, want, got.AckedSeq, want)
+	t.Logf("Agent %s gửi %d–%d, nhận Ack %d", agentID, want-2, want, got.AckedSeq)
 }
 
 // checkProxyRange cắt kết nối giữa lúc tải từ lab rồi tải phần tiếp theo

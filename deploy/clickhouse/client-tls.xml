@@ -1,0 +1,20 @@
+<config>
+  <!-- Native client của migration và smoke phải kiểm CA lẫn tên kho. -->
+  <!-- Luôn nối bằng TLS; tắt thì mật khẩu đi không mã hoá. -->
+  <secure>true</secure>
+  <!-- Cổng native TLS (tls.xml); cổng native thường 9000 đã bị gỡ. -->
+  <port>9440</port>
+  <openSSL>
+    <client>
+      <!-- CA lab dùng để xác minh chứng chỉ của kho. -->
+      <caConfig>/etc/edr/store-tls/ca.crt</caConfig>
+      <!-- Không nạp kho CA hệ thống: chỉ tin CA lab, không tin mọi CA công khai. -->
+      <loadDefaultCAFile>false</loadDefaultCAFile>
+      <!-- strict: chứng chỉ server không hợp lệ thì dừng kết nối, không chỉ cảnh báo. -->
+      <verificationMode>strict</verificationMode>
+      <!-- Kiểm tên máy trong chứng chỉ khớp tên kho đang gọi; tắt thì chứng
+           chỉ hợp lệ của máy khác cũng được nhận. -->
+      <extendedVerification>true</extendedVerification>
+    </client>
+  </openSSL>
+</config>

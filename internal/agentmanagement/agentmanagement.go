@@ -83,19 +83,26 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 
 // Run là phần việc của service, chạy trong khung app.Run.
 //
-// Trình tự: đọc danh tính mTLS → mở PostgreSQL bằng role runtime → mở Agent CA → mở cổng gRPC nội bộ →
-// đăng ký kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu
-// dừng → dừng gRPC (chờ lời gọi đang chạy xong) → đóng database. Compose
-// chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.
+// Trình tự: kiểm cấu hình → đọc danh tính mTLS → mở PostgreSQL bằng role
+// runtime → mở Agent CA → dựng producer cảnh báo và consumer agent.status →
+// đăng ký các bộ đếm và số đo (giờ quan sát bị từ chối, quan sát bị bỏ, tin
+// agent.status sai dạng, chặng Agent, bằng chứng thu hồi khẩn cấp, phạm vi
+// chặn) → mở cổng gRPC nội bộ → đăng ký kiểm tra "postgres" cho /readyz →
+// báo sẵn sàng → chờ tín hiệu dừng → dừng gRPC (chờ lời gọi đang chạy xong)
+// → đóng consumer, producer và database. Compose chạy xong lệnh migrate
+// trước khi khởi động tiến trình phục vụ.
 //
 // Tham số:
-//   - ctx: huỷ khi service phải dừng.
-//   - rt:  logger, health, metric do khung chạy cấp.
-//   - cfg: cấu hình đã đọc.
+//   - ctx:       huỷ khi service phải dừng.
+//   - rt:        logger, health, metric do khung chạy cấp.
+//   - cfg:       cấu hình đã đọc.
+//   - kafkaOpts: TLS và danh tính SCRAM của Redpanda do lệnh chạy service nạp.
 //
-// Trả lỗi khi không mở được database, không mở được CA hay
+// Trả lỗi khi EDR_AGENT_MANAGEMENT_LOST_AFTER không dương, không đọc được
+// danh tính mTLS, không mở được database hay CA, cấu hình Kafka sai, một bộ
+// đếm hay số đo không đăng ký được vào registry (trùng tên), không mở được
 // cổng gRPC, hoặc gRPC dừng bất thường.
-func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	// Kiểm đúng như thông báo: 0 cũng không phải khoảng dương, và nếu cho qua
 	// thì NewGRPCServer âm thầm thay bằng 30 ngày.
 	if cfg.LostAfter <= 0 {
@@ -123,16 +130,16 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	producer, err := kgo.NewClient(
+	producer, err := kgo.NewClient(append([]kgo.Opt{
 		kgo.SeedBrokers(cfg.KafkaBrokers...),     // Broker tìm leader của topic alert đã tạo.
 		kgo.RequiredAcks(kgo.AllISRAcks()),       // Đợi xác nhận của mọi bản sao đồng bộ.
 		kgo.AllowIdempotentProduceCancellation(), // Huỷ khi dừng, outbox giữ ID để gửi lại.
-	)
+	}, kafkaOpts...)...)
 	if err != nil {
 		return fmt.Errorf("cấu hình gửi cảnh báo: %w", err)
 	}
 	defer producer.Close()
-	consumer, err := NewStatusConsumer(cfg.KafkaBrokers, agentpresencecontract.Topic)
+	consumer, err := NewStatusConsumer(cfg.KafkaBrokers, agentpresencecontract.Topic, kafkaOpts...)
 	if err != nil {
 		return fmt.Errorf("cấu hình đọc trạng thái Agent: %w", err)
 	}
@@ -151,9 +158,24 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if err := rt.Metrics.Register(skipped); err != nil {
 		return fmt.Errorf("đăng ký bộ đếm quan sát Agent bị bỏ: %w", err)
 	}
+	// Tin agent.status bị bỏ vì sai header, protobuf hay key (06.1 Q19).
+	invalidStatus := NewStatusRecordErrors()
+	if err := rt.Metrics.Register(invalidStatus); err != nil {
+		return fmt.Errorf("đăng ký bộ đếm tin agent.status sai dạng: %w", err)
+	}
+	// Chặng Agent của tình trạng thu thập: Prometheus scrape cổng quản trị,
+	// Event Search đọc lại theo nhóm (LLD 9.1 mục 5.2).
+	if err := rt.Metrics.Register(NewAgentStageCollector(db, time.Now, rt.Log)); err != nil {
+		return fmt.Errorf("đăng ký số đo chặng Agent: %w", err)
+	}
 	evidence := newRevocationEvidenceCounter()
 	if err := rt.Metrics.Register(evidence); err != nil {
 		return fmt.Errorf("đăng ký bộ đếm bằng chứng thu hồi khẩn cấp: %w", err)
+	}
+	// Số khoảng đang chặn sau khôi phục và tuổi khoảng lâu nhất (06.1 Q50
+	// bước 5; LLD 9.1 mục 5.2), đọc bảng chặn mỗi lần scrape.
+	if err := rt.Metrics.Register(NewReceiveHoldCollector(db, rt.Log)); err != nil {
+		return fmt.Errorf("đăng ký số đo phạm vi chặn: %w", err)
 	}
 	recorder := audit.New(mtls.AgentManagement, rt.Log, rt.Metrics)
 
@@ -182,7 +204,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		runAgentAlertPublisher(workerCtx, db, producer, rt.Log)
 	})
 	workers.Go(func() {
-		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, rt.Log)
+		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, rt.Log)
 	})
 	workers.Go(func() {
 		runRevocationAuditRecovery(workerCtx, db, recorder)

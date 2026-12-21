@@ -202,13 +202,14 @@ func TestUninstallSecretSessionAuthority(t *testing.T) {
 		AgentId: id.AgentID, CertificateSerialHex: agentmanagementcontract.SerialHex(cert.SerialNumber),
 		InstallId: id.InstallID, MachineGuid: l.storedAgent(t, id.AgentID).machineGUID,
 		GatewayInstanceId: "gateway-a", SupportsUninstallSecret: true,
+		QueueEpoch: newQueueEpoch(), // Các lần mở dùng chung một hàng đợi.
 	}
 	one, err := client.OpenSession(ctx, open)
 	require.NoError(t, err)
 	ref := &am.SessionRef{AgentId: id.AgentID, SessionId: one.GetSessionId()}
 
 	api := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(api.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(api.ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
 	request := &am.GetUninstallSecretRequest{GatewayInstanceId: "gateway-a", Session: ref}

@@ -1,0 +1,25 @@
+<clickhouse>
+  <!-- Chỉ mở HTTPS cho Vector/Event Search và native TLS cho migration. -->
+  <!-- Gỡ cổng HTTP thường 8123 của cấu hình mặc định: không client nào được nói chuyện không mã hoá. -->
+  <http_port remove="1"/>
+  <!-- Gỡ cổng native thường 9000. -->
+  <tcp_port remove="1"/>
+  <!-- Gỡ cổng giả MySQL và PostgreSQL: không dùng, mở thêm là thêm đường đăng nhập. -->
+  <mysql_port remove="1"/>
+  <postgresql_port remove="1"/>
+  <!-- Gỡ cổng sao chép giữa các node: lab một node. -->
+  <interserver_http_port remove="1"/>
+  <!-- HTTPS cho Event sink, Event Search và đối soát. -->
+  <https_port>8443</https_port>
+  <!-- Native TLS cho migration và smoke (client-tls.xml). -->
+  <tcp_port_secure>9440</tcp_port_secure>
+  <openSSL>
+    <server>
+      <!-- Chứng chỉ server do CA lab cấp (make lab-env) và khoá riêng đi kèm. -->
+      <certificateFile>/etc/edr/store-tls/server.crt</certificateFile>
+      <privateKeyFile>/etc/edr/store-tls/server.key</privateKeyFile>
+      <!-- Từ chối SSLv2/v3, TLS 1.0 và 1.1 (đã có lỗ hổng biết trước); chỉ nhận TLS 1.2 trở lên. -->
+      <disableProtocols>sslv2,sslv3,tlsv1,tlsv1_1</disableProtocols>
+    </server>
+  </openSSL>
+</clickhouse>

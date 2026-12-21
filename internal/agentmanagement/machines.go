@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	iam "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
@@ -210,6 +211,10 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		machine.AgentId, machine.Connection, machine.Lifecycle, machine.LastSeenAt = "", "", "", nil
 	}
 	out.Installations, err = machineInstallations(ctx, tx, scope, id)
+	if err == nil {
+		// Cùng snapshot với lịch sử: khoảng chỉ của bản cài người gọi được xem.
+		err = installationGaps(ctx, tx, out.Installations)
+	}
 	if err != nil || tx.Commit() != nil {
 		return nil, adminUnavailable()
 	}
@@ -284,12 +289,14 @@ func machineGroups(ctx context.Context, tx *sql.Tx, scope adminScope) ([]*am.Age
 	return groups, rows.Err()
 }
 
-// machineInstallations đọc lịch sử theo machineID, giới hạn bản cài và liên
-// kết thay thế theo nhóm thực. Chỉ đọc metadata chứng chỉ trong cùng snapshot.
+// machineInstallations đọc lịch sử theo machineID trong snapshot tx của
+// GetMachine. scope lọc bản cài và liên kết thay thế theo nhóm thực.
+// Trả metadata chứng chỉ và hai mốc của từng bản cài, hoặc lỗi đọc database.
 func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, machineID uuid.UUID) ([]*am.MachineInstallation, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT a.agent_id, a.install_id, a.group_id, a.enrolled_at, a.agent_version, a.lifecycle,
-		       COALESCE(replacement.agent_id::text, ''), cert.serial_hex, cert.not_before, cert.not_after, cert.revoked_at
+		       COALESCE(replacement.agent_id::text, ''), cert.serial_hex, cert.not_before, cert.not_after, cert.revoked_at,
+		       seen.last_seen_at, received.last_event_received_at
 		FROM agent a
 		LEFT JOIN agent replacement ON replacement.agent_id = a.replaced_by AND replacement.machine_id = a.machine_id
 			AND ($2 OR replacement.group_id = ANY($3::uuid[]))
@@ -299,6 +306,18 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, mac
 			ORDER BY (revoked_at IS NOT NULL), not_before DESC, serial_hex
 			LIMIT 1
 		) cert ON true
+		LEFT JOIN (
+			-- Giữ lần thấy cuối của bản cài cũ dù phiên đã thôi là hiện hành.
+			SELECT s.agent_id, max(s.last_seen_at) AS last_seen_at
+			FROM agent_session s JOIN agent owner USING (agent_id)
+			WHERE owner.machine_id = $1 AND ($2 OR owner.group_id = ANY($3::uuid[]))
+			GROUP BY s.agent_id
+		) seen ON seen.agent_id = a.agent_id
+		LEFT JOIN LATERAL (
+			-- Chỉ commit lô sự kiện cập nhật cột này. Mốc số thứ tự có thể đổi độc lập.
+			SELECT max(last_event_received_at) AS last_event_received_at
+			FROM agent_receive_cursor WHERE agent_id = a.agent_id
+		) received ON true
 		WHERE a.machine_id = $1 AND ($2 OR a.group_id = ANY($3::uuid[]))
 		ORDER BY a.enrolled_at DESC, a.agent_id`, machineID, scope.all, scope.groups)
 	if err != nil {
@@ -309,12 +328,15 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, mac
 	for rows.Next() {
 		var install am.MachineInstallation
 		var certSerial sql.NullString
-		var enrolled, notBefore, notAfter, revoked sql.NullTime
+		var enrolled, notBefore, notAfter, revoked, seen, received sql.NullTime
 		if err := rows.Scan(&install.AgentId, &install.InstallId, &install.GroupId, &enrolled,
-			&install.AgentVersion, &install.Lifecycle, &install.ReplacedBy, &certSerial, &notBefore, &notAfter, &revoked); err != nil {
+			&install.AgentVersion, &install.Lifecycle, &install.ReplacedBy, &certSerial, &notBefore, &notAfter, &revoked,
+			&seen, &received); err != nil {
 			return nil, err
 		}
 		install.EnrolledAt = machineTimestamp(enrolled)
+		install.LastSeenAt = machineTimestamp(seen)
+		install.LastEventReceivedAt = machineTimestamp(received)
 		if certSerial.Valid {
 			install.Certificate = &am.MachineCertificate{
 				SerialHex: certSerial.String, NotBefore: machineTimestamp(notBefore),
@@ -324,6 +346,69 @@ func machineInstallations(ctx context.Context, tx *sql.Tx, scope adminScope, mac
 		history = append(history, &install)
 	}
 	return history, rows.Err()
+}
+
+// machineGapLimit: số khoảng mất mới nhất trả cho mỗi bản cài trong chi tiết
+// Máy, để một Agent đổi hàng đợi liên tục không làm phản hồi lớn vô hạn. Đề
+// xuất của người viết, chưa chốt (LLD 9.1 mục 5.1 chưa ghi giới hạn).
+const machineGapLimit = 50
+
+// installationGaps đọc khoảng mất của các bản cài trong lịch sử Máy (06.1
+// bảng agent_receive_gap; LLD 9.1 mục 5.1) và gắn vào từng bản cài, mới ghi
+// trước, tối đa machineGapLimit khoảng mỗi bản cài.
+//
+// Tham số:
+//   - ctx:           hạn chờ của GetMachine.
+//   - tx:            snapshot chỉ đọc của GetMachine.
+//   - installations: lịch sử đã lọc theo phạm vi nhóm của người gọi; chỉ
+//     bản cài có trong đây được đọc khoảng.
+//
+// Trả lỗi database; phía gọi trả 503.
+func installationGaps(ctx context.Context, tx *sql.Tx, installations []*am.MachineInstallation) error {
+	if len(installations) == 0 {
+		return nil
+	}
+	byAgent := make(map[string]*am.MachineInstallation, len(installations))
+	agentIDs := make([]string, 0, len(installations))
+	for _, installation := range installations {
+		byAgent[installation.GetAgentId()] = installation
+		agentIDs = append(agentIDs, installation.GetAgentId())
+	}
+	// row_number theo từng bản cài để giới hạn mỗi bản cài, không giới hạn chung.
+	rows, err := tx.QueryContext(ctx, `
+		SELECT agent_id, stream, queue_epoch, kind, first_seq, last_seq, dropped_records,
+		       agent_reason, session_id, recorded_at
+		FROM (
+			SELECT g.*, row_number() OVER (PARTITION BY agent_id ORDER BY recorded_at DESC, gap_id DESC) AS n
+			FROM agent_receive_gap g WHERE agent_id = ANY($1::uuid[])
+		) ranked
+		WHERE n <= $2
+		ORDER BY agent_id, recorded_at DESC, gap_id DESC`, agentIDs, machineGapLimit)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var agentID string
+		var gap am.ReceiveGap
+		var stream, kind int16
+		var last, dropped sql.NullInt64
+		var reason sql.NullInt16
+		var recorded sql.NullTime
+		if err := rows.Scan(&agentID, &stream, &gap.QueueEpoch, &kind, &gap.FirstSeq, &last, &dropped,
+			&reason, &gap.SessionId, &recorded); err != nil {
+			return err
+		}
+		gap.Stream = uplink.Stream(stream)
+		gap.Kind = am.ReceiveGapKind(kind) // Cột kind và enum dùng cùng giá trị 1–3.
+		gap.LastSeq = last.Int64           // NULL (loại 2) thành 0 = chưa biết.
+		gap.DroppedRecords = dropped.Int64 // NULL thành 0 = không biết.
+		gap.AgentReason = uplink.GapReason(reason.Int16)
+		gap.RecordedAt = machineTimestamp(recorded)
+		installation := byAgent[agentID]
+		installation.ReceiveGaps = append(installation.ReceiveGaps, &gap)
+	}
+	return rows.Err()
 }
 
 // machineTimestamp giữ mốc vắng mặt là nil khi PostgreSQL trả NULL.

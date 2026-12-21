@@ -43,7 +43,7 @@ func TestAgentPresence(t *testing.T) {
 	startEnrollmentAlertService(t, cfg) // Chạy service đầy đủ để consumer thật đọc agent.status.
 
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	client := am.NewAgentAdministrationServiceClient(conn)
@@ -97,6 +97,11 @@ func TestAgentPresence(t *testing.T) {
 	require.Nil(t, waiting.GetMachine().GetLastSeenAt())
 	require.Nil(t, waiting.GetSessionOpenedAt())
 	require.Empty(t, itemsFor("online"))
+	// Một hàng đợi cũ của Agent, nghỉ khi A mở phiên bằng hàng đợi của tệp
+	// trạng thái; phiên C dưới đây mang lại hàng đợi này.
+	retiredEpoch := newQueueEpoch()
+	_, err = l.asGateway(t, "gateway-cu", id, retiredEpoch).open()
+	require.NoError(t, err)
 	enqueueKT05(t, state)
 	a := openSession(t, l, id, state)
 	require.EqualValues(t, 60, a.Hello.GetHeartbeatIntervalSeconds())
@@ -107,10 +112,16 @@ func TestAgentPresence(t *testing.T) {
 	flushed, err := a.Flush(ctx)
 	require.NoError(t, err)
 	require.EqualValues(t, 3, flushed.AckedSeq)
+	received := waitDetail("online", initial.GetObservedAtUnixMs()).GetInstallations()[0].GetLastEventReceivedAt()
+	require.NotNil(t, received)
 	require.NoError(t, a.Heartbeat())
 	_, latest := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_OBSERVATIONS, initial.GetObservedAtUnixMs())
 	require.True(t, proto.Equal(initial.GetSession(), latest.GetSession()))
-	waitDetail("online", latest.GetObservedAtUnixMs())
+	afterHeartbeat := waitDetail("online", latest.GetObservedAtUnixMs())
+	// Heartbeat làm mới quan sát phiên nhưng không nhận thêm lô sự kiện.
+	install := afterHeartbeat.GetInstallations()[0]
+	require.GreaterOrEqual(t, install.GetLastSeenAt().AsTime().UnixMilli(), latest.GetObservedAtUnixMs())
+	require.Equal(t, received, install.GetLastEventReceivedAt())
 
 	a.Close()
 	_, closed := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_DISCONNECTED, 0)
@@ -147,13 +158,13 @@ func TestAgentPresence(t *testing.T) {
 	waitDetail("online", observed)
 	b.Close()
 	_, closedB := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_DISCONNECTED, closed.GetObservedAtUnixMs())
-	waitDetail("offline", observed)
+	offlineB := waitDetail("offline", closedB.GetObservedAtUnixMs())
 
-	// Phiên C có đúng bản cài nhưng epoch khác mốc Gateway đã lưu. OpenSession
-	// thành công trước khi bước đọc mốc thất bại, nên C vẫn phải có tin ngắt.
-	epoch, err := state.QueueEpoch(ctx)
-	require.NoError(t, err)
-	epoch[0] ^= 1
+	// Phiên C có đúng bản cài nhưng mang hàng đợi đã nghỉ. Từ Phase 2 Agent
+	// Management đối chiếu epoch trong giao dịch OpenSession và rollback cả
+	// phiên C (06.1 "Mở phiên và đối chiếu mốc"); Gateway đóng
+	// QUEUE_EPOCH_RETIRED. Không có phiên C nên không có tin kết nối hay ngắt
+	// nào của C.
 	agentConn, err := grpc.NewClient(l.gatewayAddr, grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
 		RootCAs: l.caPool, ServerName: "localhost", MinVersion: tls.VersionTLS13,
 		Certificates: []tls.Certificate{id.TLSCertificate()}, // Dùng lại chứng chỉ của A và B.
@@ -165,16 +176,16 @@ func TestAgentPresence(t *testing.T) {
 	stream, err := uplink.NewAgentSessionClient(agentConn).Connect(openCtx)
 	require.NoError(t, err)
 	require.NoError(t, stream.Send(&uplink.AgentFrame{Body: &uplink.AgentFrame_Hello{Hello: &uplink.Hello{
-		InstallId: id.InstallID, MachineGuid: l.storedAgent(t, id.AgentID).machineGUID, QueueEpoch: epoch,
+		InstallId: id.InstallID, MachineGuid: l.storedAgent(t, id.AgentID).machineGUID, QueueEpoch: retiredEpoch,
 	}}}))
 	frame, err := stream.Recv()
 	require.NoError(t, err)
-	require.Equal(t, uplink.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, frame.GetSessionClosed().GetReason())
-	_, openedC := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_CONNECTED, closedB.GetObservedAtUnixMs())
-	_, closedC := readPresence(am.AgentPresenceKind_AGENT_PRESENCE_KIND_DISCONNECTED, closedB.GetObservedAtUnixMs())
-	require.True(t, proto.Equal(openedC.GetSession(), closedC.GetSession()))
-	require.NotEqual(t, closedB.GetSession().GetSessionId(), closedC.GetSession().GetSessionId())
-	waitDetail("offline", closedC.GetObservedAtUnixMs())
+	require.Equal(t, uplink.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED, frame.GetSessionClosed().GetReason())
+	// Máy vẫn offline với giờ mở phiên của B: C không được ghi.
+	afterC := waitDetail("offline", closedB.GetObservedAtUnixMs())
+	require.True(t, proto.Equal(offlineB.GetSessionOpenedAt(), afterC.GetSessionOpenedAt()), "Hello mang hàng đợi đã nghỉ đã ghi phiên C")
+	// Mốc giữ nguyên: phiên sau đúng epoch vẫn nhận mốc 3 trong HelloResult.
+	require.EqualValues(t, 3, helloTelemetry(t, l, reused, state))
 }
 
 // requireSinglePresenceMachine kiểm chỉ có Máy được chọn trong bộ lọc.

@@ -1,35 +1,61 @@
 # 06.1 – Giao tiếp agent ↔ server
 
-**HLD cha** [04.3 v0.7, mục 2–3, 7, 9.1–9.3, 9.5–9.7, 10–11 và 12.3](../03-kien-truc-backend-ban-01-04.html)  
+**HLD cha** [04.3 v0.13, mục 2–3, 7, 9.1–9.3, 9.5–9.7, 10–11 và 12.3](../03-kien-truc-backend-ban-01-04.html)<br>
 **Phía agent** [04.2 v0.11, mục 7.2, 8.1 và 11](../02-kien-truc-agent-windows-ban-01-04.html)  
-**Trạng thái** Bản nháp cho phần uplink. Thiết kế cần Techlead review và thử R9.  
+**Trạng thái** Phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026). Các đề xuất còn ghi “chưa chốt” trong thân và bảng việc mở vẫn chờ quyết định riêng; còn thử R9 với EDR Agent.  
 **Thay đổi 07/12/2026** Sửa theo việc còn mở 1–3 và 5–7; đề xuất của người viết, chưa chốt. (1) Đánh số theo bản ghi: lô mang `first_seq`, `count`; agent được chia lô lại khi gửi lại; bỏ fingerprint của lô đã xác nhận. (2) `queue_epoch` trong `Hello`; đối chiếu mốc khi mở phiên, gồm ca agent tạo lại hàng đợi và ca mốc server lùi. (3) `GapNotice` khai báo khoảng đã bỏ; bảng `agent_receive_gap`. (4) `Hello` gửi phiên bản từng mục policy. (5) `RejectCode`, `SessionClosed` kèm lý do đóng phiên; giữ chỗ số trường 10–19 cho chiều xuống. (6) Thêm mục "Một cổng cho đăng ký, phiên và tải gói"; chứng chỉ đã thu hồi qua được bắt tay để nhận `CERT_REVOKED`. (7) Thêm mục "Đối chiếu với các mục 06.1 được dẫn" cho việc mở 4. Sửa theo: mọi mục của tài liệu này. 06.4 (mục 2, 5, 6) và LLD 9.1 (mục 2–6) đã sửa theo trong cùng ngày, xem dòng thay đổi của từng tài liệu. Kế hoạch (mục 1, việc 2.1, 2.4, 7.3 và mục 4) cũng đã sửa theo. Chưa sửa theo: 04.3 mục 9.4 bước 5 (Agent Management bỏ trùng kết quả quét theo `(agent_id, số thứ tự)`; đề xuất theo `event_id` ở 06.4 việc mở 5).  
 **Thay đổi 09/12/2026** Đề xuất của người viết, chưa chốt. (1) Proto lab của mục "Protobuf tối thiểu cho lab" được đưa vào repo tại `proto/edr/lab/uplink/v1/uplink.proto`, giữ nguyên tên, số trường, enum và dải `reserved`; `buf lint` cần ba ngoại lệ cho tên đã có (việc mở 8). Sửa theo: mục "Protobuf tối thiểu cho lab", việc mở 8. Chưa sửa theo: không còn chỗ nào trong 06.1. (2) Comment dải `reserved 10 to 19` của `AgentFrame` ghi "chiều xuống" cho một frame đi lên; sửa thành "để agent báo đã nhận policy, lệnh được đẩy xuống", chỉ đổi comment, không đổi hợp đồng. Sửa theo: mục "Protobuf tối thiểu cho lab", `lab/mtls/uplink.proto`, proto của repo. Chưa sửa theo: không còn chỗ nào. (3) Ticket 06 của Phase 0 code phần phiên: `Hello` → `OpenSession` ở Agent Management → `HelloResult`, lô → `Ack` hoặc `Reject`, heartbeat. `Ack` trả sau khi kiểm lô và ghi mốc, chưa ghi Redpanda (việc 2.1). Bảng `agent_receive_cursor` nằm trong database của Agent Gateway theo spec Phase 0, khác mục "Phạm vi và quyết định" và "Tiến độ nhận PostgreSQL" (Agent Management sở hữu). Sửa theo: việc mở 9. Chưa sửa theo: hai mục vừa nêu, chờ việc mở 9 chốt. (4) Phase 0 chưa xử lý `GapNotice`, chưa đối chiếu `queue_epoch` và `last_seen_ack` (Phase 2): `HelloResult` trả mốc server; agent đổi epoch hoặc gửi `GapNotice` thì nhận `SessionClosed` `PROTOCOL_ERROR`. Hành vi tạm chỉ ở Phase 0: `PROTOCOL_ERROR` làm agent dừng nối lại, thay vì `SERVER_UNAVAILABLE` làm agent nối lại mãi mà không qua được. Sửa theo: không cần sửa thân tài liệu, vì Phase 2 làm đúng bảng "Mở phiên và đối chiếu mốc". Chưa sửa theo: không còn chỗ nào. (5) Gateway đóng phiên khi ba chu kỳ heartbeat không nhận frame nào, bằng status `DEADLINE_EXCEEDED` vì `CloseReason` không có lý do hợp; chu kỳ mặc định 30 giây, tối thiểu 1 giây vì `HelloResult` ghi theo giây. Agent giả lập gửi `Heartbeat` theo chu kỳ đó. Sửa theo: việc mở 10. Chưa sửa theo: bảng "Lỗi và hành vi reconnect", chờ việc mở 10 chốt. (6) Phase 0 chỉ nhận `TelemetryBatchV1` (`payload_version` 1) trên luồng telemetry; kiểu khác nhận `UNSUPPORTED_VERSION`. `first_seq` < 1, `count` 0, bản ghi không có `body` nhận `INVALID_BATCH`. Sửa theo: không cần sửa, khớp bảng "Lỗi và hành vi reconnect". Chưa sửa theo: không còn chỗ nào. (7) Code tải gói của việc 0.2 (điều kiện 5): `GET /pkg/agent/{version}/{file}` trên cùng listener, đọc từ thư mục gói Gateway mount qua `os.Root` nên không thoát ra ngoài thư mục; không có chứng chỉ agent trả `401`; tên có `..`, `/`, `\` hoặc bắt đầu bằng dấu chấm, và tệp không có, trả `404`. Gói Phase 0 là tệp lab, chưa ký. Agent giả lập tải vào tệp `.part`, tải tiếp bằng `Range: bytes=<đã có>-` kèm `If-Range` là `Last-Modified` của lần tải trước, nên gói đã đổi thì tải lại từ đầu. Sửa theo: mục "Một cổng cho đăng ký, phiên và tải gói" (thêm đường dẫn, mã `401`, `404` và `If-Range`, ghi là chưa chốt), việc mở 11. Chưa sửa theo: không còn chỗ nào. Chưa code: `503` kèm `Retry-After` khi quá giới hạn tải đồng thời (việc mở 11); `403` cho chứng chỉ đã thu hồi (cùng việc thu hồi chứng chỉ). (8) Code thu hồi chứng chỉ của việc 0.2 (điều kiện 4), giải quyết phần `403` còn thiếu ở mục (7): Gateway tra số sê-ri trong danh sách thu hồi giữ ở bộ nhớ, nạp và làm mới theo 06.11 mục "Danh sách thu hồi ở Gateway"; phiên đang mở nhận `SessionClosed` `CERT_REVOKED` trong một chu kỳ hỏi, `GET /pkg/…` nhận `403`, Enroll nhận `CERT_REVOKED`. Gateway chưa nạp danh sách lần đầu, hoặc không làm mới được quá tuổi tối đa của danh sách (06.11), thì tải gói trả `503` kèm `Retry-After`. Sửa theo: không cần sửa, khớp mục "Một cổng cho đăng ký, phiên và tải gói". Chưa sửa theo: không còn chỗ nào. (9) Test restart của agent giả lập (việc 0.4): bị giết giữa lúc ghi, tắt trước khi ghi `Ack`, xoá tệp trạng thái. Hai điều 06.1 yêu cầu chưa kiểm được qua seam ở Phase 0, ghi ở việc mở 12. Sửa theo: việc mở 12. Chưa sửa theo: không còn chỗ nào.
 
 **Thay đổi 19/12/2026** Đã chốt cho triển khai backend và Agent giả lập Phase 1 (người dùng, 19/12/2026). Sửa theo: [bổ sung Phase 1 đã duyệt](../../.scratch/phase-1-danh-tinh/ban-nhap-06-1-phien-agent.md) quy định mở và đối chiếu phiên, tình trạng Máy, bí mật mã gỡ và đường proxy của lab theo 04.3 v0.8. Chưa sửa theo: 04.2, hợp đồng dùng chung và bài kiểm R9. Cam kết ghi bền và thay đổi mốc nhận thuộc việc 2.1. Các khối Protobuf trong tài liệu này mô tả hợp đồng lab đang chạy ở Phase 0. Đọc phần bổ sung cho thiết kế Phase 1, kể cả khi hành vi Phase 0 trong tài liệu này khác với bản bổ sung.
 
+**Thay đổi 19/12/2026** Theo 04.3 v0.9 và [kế hoạch Phase 2](../04-ke-hoach-trien-khai-backend-va-console.md) đã chốt với người dùng (Q2–Q6, Q10–Q14, Q19–Q22, Q34, Q41, Q46–Q47, Q49–Q50). Sửa theo: hợp đồng gửi, tiến độ PostgreSQL, đối chiếu phiên, giữ chỗ, lỗi, kiểm thử, việc mở 1–3, 9–10, 12. Chưa sửa theo: mã và Protobuf của Phase 1, schema chung với EDR Agent và thử R9. Các khối Protobuf giữ hợp đồng hiện hành để kiểm `make proto-sync`. Thay đổi RPC dưới đây thuộc thiết kế Phase 2 chờ Techlead duyệt.
+
+**Thay đổi 19/12/2026** Theo yêu cầu của người dùng sau review Phase 2 (S1–S2, F1–F3, F9), 04.3 v0.10. Sửa theo: mở phiên, giữ chỗ, khôi phục, nâng cấp, agent.status, bảng đối chiếu 5.2, ca thử và việc mở 13–14. Chưa sửa theo: mã Go, hợp đồng 2B và đối chiếu với EDR Agent.
+
+**Thay đổi 19/12/2026** Theo review lần 2 và lần 3 của bộ LLD Phase 2 (người dùng, 19/12/2026: từ chối hàng đợi đã nghỉ; khôi phục PostgreSQL trong lab là bảo trì có kế hoạch, dừng dịch vụ trước khi restore), 04.3 v0.11. (1) Agent Management lưu mọi hàng đợi đã thấy của Agent và đóng phiên bằng `QUEUE_EPOCH_RETIRED` khi Agent quay lại hàng đợi đã nghỉ. Simulator tạo hàng đợi mới rồi nối lại theo lịch thử lại Q34. (2) Khi khôi phục, cận dưới của phạm vi chặn lấy từ mốc của bản sao, cận trên lấy từ dữ liệu còn trong kho; chỉ chặn epoch hiện hành và epoch chưa xác định, không chặn epoch đã nghỉ. (3) Phát hiện restore tự động, chụp bằng chứng và cách ly phần thiếu bằng chứng được đề xuất ở review lần 2 rồi chuyển sang Phase 7 ở review lần 3, nên không có trong DDL. (4) `Status` áp theo bản cài và hàng đợi, không đòi phiên còn hiệu lực lúc đọc. Tên Máy cắt ký tự trắng như `strings.TrimSpace`. (5) Thêm mục “Thay đổi hợp đồng Phase 2 chờ duyệt” và việc mở 15–16; việc mở 1–3 và 12 giữ nguyên nội dung gốc, nối thêm kết luận. Sửa theo: hợp đồng gửi, `agent.status`, tiến độ PostgreSQL, mở phiên, khôi phục, lỗi và reconnect, ca thử, bảng đối chiếu 5.2, việc mở 1–3, 12, 15–16. Dòng này cũng giải quyết phần “Chưa sửa theo” của dòng 07/12/2026: từ v0.9, 04.3 mục 9.4 bước 5 bỏ trùng theo `event_id`. Chưa sửa theo: mã Go, proto trong repo, 04.2 và cách EDR Agent xử lý hàng đợi đã nghỉ.
+
+**Thay đổi 20/12/2026** Ticket 03 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code mục “Mở phiên và đối chiếu mốc” và ca hàng đợi đã nghỉ. Tên, số trường, giá trị enum và mã lỗi là **đề xuất của người viết, chưa chốt** (việc mở 15). (1) Khối “Protobuf tối thiểu cho lab” thêm `CLOSE_REASON_QUEUE_EPOCH_RETIRED = 8` theo dòng `CloseReason` của bảng “Thay đổi hợp đồng Phase 2 chờ duyệt”; `proto/` và `lab/mtls/uplink.proto` đổi cùng. (2) Bảng `agent_receive_gap` vào migration `00015_khoang_mat.sql` của Agent Management, chép DDL của mục “Tiến độ nhận PostgreSQL”, thêm khoá ngoại tới `agent` và `agent_session`. (3) `OpenSession` báo hàng đợi đã nghỉ bằng `PERMISSION_DENIED` kèm `OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED` (06.11); Gateway đóng phiên `QUEUE_EPOCH_RETIRED`, không kèm `retry_after_ms`. (4) `last_seen_ack` có luồng không nhận, luồng trùng hoặc số âm là `Hello` sai khuôn dạng: Gateway đóng phiên `PROTOCOL_ERROR`, Agent Management trả `INVALID_ARGUMENT`. Luồng vắng trong `last_seen_ack` tính N = 0. (5) Mỗi lần đổi epoch ghi khoảng loại 2 cho cả năm luồng, kể cả luồng chưa gửi bản ghi nào (mốc cũ 0, khoảng từ 1), vì bảng chỉ miễn mốc MaxInt64. (6) Simulator làm theo đoạn “Simulator nhận `QUEUE_EPOCH_RETIRED`”, nhưng mới có bước đầu của lịch Q34 (1 giây ±20%, không ngắn hơn `retry_after_ms`) và chỉ nối lại một lần; lịch đầy đủ thuộc ticket 04. Sửa theo: khối “Protobuf tối thiểu cho lab”, việc mở 15. Dòng này giải quyết một phần “Chưa sửa theo” của dòng 19/12/2026 cuối: mã Go và proto trong repo cho từ chối hàng đợi đã nghỉ và đối chiếu mốc. Chưa sửa theo: `DeclareGap` (ticket 15 của Phase 2), `GetUplinkHolds` và phần khôi phục (ticket 13); hai ca thử cần bus của ticket 02 (“kho không có bản nào của 31–44 thuộc Nhân sự” và “bản ghi mới được ghi với định danh mới”); 04.2 và cách EDR Agent xử lý hàng đợi đã nghỉ (việc mở 16).
+
+**Thay đổi 20/12/2026** Ticket 04 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code giới hạn lô, lịch thử lại và chống quá tải theo đoạn “Hàng đợi simulator” và bảng “Lỗi và hành vi reconnect”. Các cách hiểu dưới đây là **đề xuất của người viết, chưa chốt**. (1) Hai giới hạn lô (256 bản ghi, 256 KiB) là hằng chung của simulator và Gateway; 256 KiB đo trên trường `payload` của `UplinkBatch`, không tính lớp bọc. Gateway kiểm hai giới hạn trước khi giải mã, rồi số thứ tự, kiểu lô, giải mã và số phần tử; sai thì `INVALID_BATCH` cho cả lô trước khi giữ chỗ. (2) Bản ghi đơn quá 256 KiB làm simulator từ chối cả lần xếp hàng chứa nó, trước khi cấp số; bộ đếm theo luồng và lý do nằm trong tệp trạng thái của simulator. (3) Với `SEQ_CONFLICT`, `INVALID_BATCH` và `UNSUPPORTED_VERSION`, simulator ghi luồng đã dừng (mã và số đầu của lô) vào tệp trạng thái, giữ nguyên bản ghi; các lần gửi sau, kể cả sau restart, báo luồng đã dừng. Chưa có thao tác có kiểm soát để bỏ lô và mở lại luồng. (4) Lịch Q34: lần thất bại thứ n của một đợt chờ min(1 giây × 2^(n−1), 60 giây) nhân hệ số jitter trong [0,8; 1,2), cắt lại ở 60 giây rồi nâng lên ít nhất `retry_after_ms`. Lần thứ 10 của đợt ghi log suy giảm và nghỉ 5 phút (hoặc `retry_after_ms` nếu dài hơn), không jitter, rồi bắt đầu đợt mới; lô được `Ack` cũng bắt đầu đợt mới. Tín hiệu mạng phục hồi đánh thức ở giờ tín hiệu cộng 1 giây ±20%, không sớm hơn `retry_after_ms` tính từ lúc bắt đầu chờ, không muộn hơn hạn ban đầu, và bắt đầu đợt mới. `RETRY_LATER` gửi lại trên cùng phiên; `SERVER_UNAVAILABLE`, `SERVER_SHUTDOWN`, `QUEUE_EPOCH_RETIRED`, stream đóng không có `SessionClosed` và lỗi gRPC tạm thời mở phiên mới. Đồng hồ và nguồn ngẫu nhiên thay được để test. (5) Nhịp 100 bản ghi/giây là chung cho mọi phiên của một lần gửi: lô n bản ghi giữ n × 10 ms trước lô kế tiếp, lô đầu gửi ngay. Mỗi luồng chỉ một lô chờ xác nhận vì simulator chờ trả lời trước khi gửi lô sau. Gateway không đo nhịp của Agent; nó xử lý tuần tự frame của một phiên nên một phiên chiếm tối đa một chỗ xử lý lô. (6) Gateway xử lý tối đa 64 lô cùng lúc trên mọi phiên (`EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES`, phải dương). Lô lấy chỗ trước khi kiểm khuôn dạng; hết chỗ thì trả ngay `RETRY_LATER` kèm đúng 1 giây, không xếp hàng chờ. Heartbeat và mở phiên không tính vào giới hạn. (7) Hai ca thử cần bus mà dòng ticket 03 để lại có test tích hợp và qua với mã hiện có: bản sao ảnh đĩa mốc 30 không ghi lại 31–43 của A lên `agent.events.raw`, và envelope mang bản ghi số 1 của hàng đợi mới mang `queue_epoch` mới. Sửa theo: không cần sửa thân tài liệu, các mục trên chỉ cụ thể hoá đoạn “Hàng đợi simulator” và bảng “Lỗi và hành vi reconnect”. Dòng này giải quyết phần bus trong “Chưa sửa theo” của dòng ticket 03 ngay trên. Chưa sửa theo: phần kho của ca hàng đợi đã nghỉ (“kho không có bản nào của 31–44 thuộc Nhân sự”, ticket 08); `GapNotice` và giới hạn một `GapNotice` chờ xác nhận mỗi luồng (ticket 15); bộ đếm bản ghi bị từ chối trong `Status` (ticket 16); Gateway vẫn để giới hạn frame gRPC mặc định 4 MiB, nên lô từ 256 KiB tới 4 MiB nhận `INVALID_BATCH`, lớn hơn thì gRPC từ chối thay vì `PROTOCOL_ERROR` như bảng ghi; hàng đợi đầy 64 MiB (ticket 15).
+
+**Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) triển khai DDL `agent_receive_hold`, quyền runtime chỉ đọc và RPC `GetUplinkHolds` theo 06.23 mục 3. Sửa theo: mục “Thay đổi hợp đồng Phase 2 chờ duyệt” và việc mở 15. Chưa sửa theo: công cụ phục hồi, quyền phục hồi và chặn lúc nhận (ticket 13).
+
+**Thay đổi 20/12/2026** Ticket 17 thêm tag TELEMETRY và payload ALERT v1, khớp hợp đồng lab trong repo, đề xuất của người viết, chưa chốt cho Agent sản phẩm. Sửa theo: Protobuf tối thiểu cho lab và quy tắc chọn kiểu tải lên. Chưa sửa theo: SCAN (ticket 18).
+
+**Thay đổi 20/12/2026** Theo ticket 18 của Phase 2. Sửa theo: hợp đồng lô ghi thêm payload SCAN v1 của lab theo 06.4. Chưa sửa theo: hợp đồng chính thức với đội EDR Agent (việc mở 4).
+
+**Thay đổi 20/12/2026** Ticket 15 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code mục “Khai báo khoảng đã bỏ” và phần hàng đợi đầy của đoạn “Hàng đợi simulator”. Các cách hiểu dưới đây là **đề xuất của người viết, chưa chốt**. (1) `DeclareGap` (hợp đồng tại 06.11) nhận phiên, `queue_epoch` của `Hello` và `GapNotice` chép nguyên; trả mốc mới hoặc `expected_seq`. “Số lượng khớp khoảng” là `dropped_records = last_seq − first_seq + 1`; lý do phải là `QUEUE_FULL`. Mọi khai báo sai (không bắt đầu ở mốc + 1, `last_seq < first_seq`, sai số lượng, sai lý do) nhận `INVALID_GAP` kèm mốc + 1, hoặc 0 khi mốc là MaxInt64, và không đổi gì. Luồng ngoài năm luồng nhận `INVALID_GAP` kèm 0 ngay tại Gateway. `DeclareGap` không đổi giờ nhận sự kiện cuối. (2) Gateway cho `GapNotice` lấy một chỗ xử lý lô như một lô: hết chỗ thì trả `RETRY_LATER` kèm 1 giây, chưa gọi Agent Management. Giới hạn một `GapNotice` chờ `Ack` mỗi luồng có sẵn vì Gateway xử lý frame của một phiên tuần tự và simulator chờ trả lời. Lỗi hạ tầng của `DeclareGap` đóng phiên `SERVER_UNAVAILABLE`, vì gửi lại sau khi đã commit sẽ nhận `INVALID_GAP`; Agent đọc mốc qua `HelloResult`. (3) Simulator đo trần bằng tổng byte bản ghi chiếm trong payload lô (tag, độ dài, nội dung), cộng mọi luồng, mặc định 64 MiB (`EDR_AGENT_SIM_QUEUE_LIMIT_BYTES`, phải dương); ghi log cảnh báo từ 80% và mức nghiêm trọng từ 95%; dung lượng tệp SQLite (tệp chính, `-wal`, `-shm`) đo riêng. Chỉ telemetry bị bỏ, cũ nhất trước và vừa đủ chỗ; mọi luồng khác được giữ. Bỏ hết telemetry vẫn thiếu chỗ thì không bỏ gì, từ chối cả lần xếp hàng trước khi cấp số và tăng bộ đếm `queue_full` của luồng. (4) Khoảng bỏ là một dòng mỗi luồng trong tệp trạng thái, ghi cùng giao dịch xoá; `Ack` và `HelloResult` cắt phần server đã có; hàng đợi mới xoá khoảng. `INVALID_GAP` kèm `expected_seq` lớn hơn `first_seq` được coi là mốc server: simulator cắt khoảng rồi khai lại phần còn lại. Trường hợp khác dừng lần gửi nhưng không ghi luồng dừng vào tệp, vì cột `stopped_code` chưa nhận `INVALID_GAP`. (5) Lệnh `queue-full` của simulator chạy ca “Hàng đợi đầy” (mốc 41, bỏ 42–1000) với trần 64 KiB; Playwright lab kiểm chi tiết Máy hiện “Dữ liệu đã bị bỏ”, luồng, giờ và 959 bản ghi. Sửa theo: không cần sửa thân tài liệu, các mục trên cụ thể hoá mục “Khai báo khoảng đã bỏ” và đoạn “Hàng đợi simulator”; việc mở 15. Dòng này giải quyết phần `GapNotice`, giới hạn một `GapNotice` chờ xác nhận và hàng đợi đầy 64 MiB trong “Chưa sửa theo” của dòng ticket 04, và phần `DeclareGap` của dòng ticket 03. Chưa sửa theo: kiểm phạm vi bị chặn sau khôi phục (Q50) trong `DeclareGap`, như `ReserveUplink` và `CommitUplink` (ticket 13); bộ đếm `queue_full` và mức dùng hàng đợi trong `Status` (ticket 16); simulator chưa gửi ALERT và SCAN qua phiên nên phần giữ cảnh báo và lịch sử bảo vệ mới được thử trên tệp trạng thái; 04.2 mục 11 và chính sách bỏ dữ liệu của EDR Agent (việc mở 1).
+
+**Thay đổi 20/12/2026** Ticket 16 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code mục “Protobuf: trạng thái kết nối Agent” (Q19) và tên Máy qua `Status` (Q41). Các cách hiểu dưới đây là **đề xuất của người viết, chưa chốt** (việc mở 14). (1) Payload `STREAM_STATUS` v1 là `StatusBatchV1` trong khối “Protobuf tối thiểu cho lab”: tên Máy là trường `optional`, hàng đợi có số bản ghi, byte payload chờ gửi, tuổi bản ghi chờ lâu nhất và bộ đếm bản ghi bị từ chối trước khi cấp số; ba trường hàng đợi chờ đội Agent xác nhận ([LLD 9.1 việc mở 6](09-01-xu-ly-su-kien.md)). (2) Gateway ghi `AgentStatus` bằng cùng producer acks=all của lô sự kiện, key `agent_id`, header `edr-type=status`, `edr-version=1`, rồi mới xác nhận lô; `received_at_unix_ms` là giờ Agent Management giữ chỗ lần đầu. Bản tin kết nối thêm header `edr-type=presence`, `edr-version=1`. Gateway không có chỗ ghi `Status` thì từ chối lô `STATUS` bằng `UNSUPPORTED_VERSION`; simulator ghi log rồi vẫn coi lần gửi sự kiện là xong. (3) Agent Management đếm tin bị bỏ ở `edr_agent_management_invalid_status_records_total{error_code}` với sáu mã `MISSING_HEADER`, `DUPLICATE_HEADER`, `UNKNOWN_TYPE`, `UNSUPPORTED_VERSION`, `INVALID_PAYLOAD`, `INVALID_KEY`; tin kết nối sai protobuf hay sai key cũng tính vào hai mã cuối. Nó lưu `Status` mới nhất của mỗi bản cài ở bảng `agent_status_report` (migration 00017) và đổi `agent.hostname`, không đụng `agent_session` hay `agent_receive_pending`. (4) Simulator gửi một `Status` sau khi gửi hết sự kiện trong mỗi lần `Deliver`, khi hàng đợi telemetry đã rỗng nên xếp `Status` không làm bỏ telemetry; `Status` không tính vào nhịp gửi bù. Tuổi bản ghi chờ lâu nhất đo bằng giờ xếp hàng lưu trong tệp trạng thái thay cho đồng hồ đơn điệu. Sửa theo: khối “Protobuf tối thiểu cho lab”, khối và đoạn “Protobuf: trạng thái kết nối Agent”, việc mở 14. Chưa sửa theo: 04.2 mục 11 (nội dung và chu kỳ gửi `Status` của EDR Agent).
+
+**Thay đổi 20/12/2026** Ticket 13 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code mục “Mất dữ liệu giữ chỗ sau khôi phục (Q50)” theo [ADR 0011](../adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md). Các cách hiểu dưới đây là **đề xuất của người viết, chưa chốt**. (1) `ReserveUplink`, `CommitUplink` và `DeclareGap` kiểm toàn bộ phần chưa xác nhận với khoảng chặn sau khi khoá tiến độ; giao nhau thì rollback và trả lý do mới `UPLINK_ERROR_REASON_RECEIVE_HELD = 7` (hợp đồng tại 06.11). Gateway trả `RETRY_LATER` kèm 60 giây (trần lịch Q34), phiên vẫn mở. (2) Lệnh phục hồi là `edr-agent-management receive-hold restore` và `receive-hold reconcile [--agent UUID]`, chạy bằng role thứ ba `agent_management_restore` (bước cấp quyền tạo role, migration `00018_quyen_phuc_hoi.sql` cấp quyền). Role chỉ đọc cột `agent_id` của `agent`, thêm epoch và chỗ giữ, ghi bảng chặn, thêm kiểm toán, không dời mốc. PostgreSQL đòi quyền `UPDATE` trên một cột để `SELECT … FOR UPDATE`, nên role có `UPDATE (retired_at)` trên `agent_queue_epoch` chỉ để khoá theo thứ tự khoá. Bảng chặn thêm cột `created_at`, `audit_events` thêm cột `details`. Compose có job `agent-management-restore` (profile `tools`) và `scripts/lab-restore.sh backup|restore` chạy đủ quy trình: dừng ba dịch vụ, `pg_restore` trong một giao dịch, migration, lập phạm vi, rồi mới khởi động lại. (3) `restore` từ chối khi role runtime còn phiên trong database (`pg_stat_activity`). Lệnh đọc thẳng mọi partition của bốn topic từ offset còn giữ sớm nhất tới high watermark lúc bắt đầu, không vào consumer group, và gom ClickHouse theo Agent, epoch, luồng bằng `edr_restore`. Lỗi đọc cả một kho (thiếu topic, sai danh tính, broker không trả bản ghi trong 30 giây) thì không ghi gì. Bản ghi có key (hoặc header `edr-agent-id` của DLQ) là UUID mà envelope hỏng, lệch Agent hay sai khoảng số coi là không đọc được kho cho Agent đó: chặn epoch NULL từ 1 tới MaxInt64 trên ba luồng sự kiện. Bản ghi không gắn được với Agent nào chỉ được đếm và báo. Agent có trong kho mà bản sao không có (đăng ký sau lần sao lưu) không có hàng `agent` để gắn epoch nên chỉ được báo, không lập khoảng theo epoch. Epoch chưa xác định là epoch có giờ nhận muộn nhất trong số epoch bản sao không có, bằng nhau thì so byte epoch; `first_seen_at` là giờ nhận sớm nhất thấy trong kho. Mọi Agent ghi trong một giao dịch có khoá advisory, sau commit đọc lại để kiểm từng khoảng; chạy lại không lập trùng. Kiểm toán `receive_hold.restore` ghi khoảng và epoch đã thêm vào `details`. (4) `reconcile` gom bản của từng số từ topic nguồn, DLQ (nhóm, tên Máy, giờ nhận, fingerprint tính từ byte gốc), ClickHouse (không có byte gốc) và chỗ giữ trong bản sao. “Nguồn đối chiếu đầy đủ” nghĩa là mọi partition của topic nguồn của luồng còn giữ từ offset 0. Bản mâu thuẫn thì giữ chặn. Epoch đã nghỉ, và số không vượt mốc của epoch hiện hành, được mở khi các bản khớp hoặc khi không có bản nào mà nguồn đầy đủ. Số sau mốc cần fingerprint từ chỗ giữ có sẵn hoặc từ envelope; lệnh dựng lại chỗ giữ với nhóm, tên Máy và giờ nhận gốc rồi mới mở. Chỉ có bản ClickHouse thì giữ chặn. Epoch chưa xác định, epoch hiện hành mà luồng chưa có mốc của nó, khoảng NULL, Agent có bản hỏng và khoảng dài hơn 2^20 số đều giữ nguyên. Mỗi Agent một giao dịch theo thứ tự khoá (epoch, mốc, hàng chặn theo `hold_id`); phần còn chặn giữ `created_at` của khoảng gốc; lỗi giao dịch thì rollback, lệnh báo lỗi và các Agent khác vẫn được xét. Kiểm toán `receive_hold.reconcile` ghi khoảng đã mở, đã dựng chỗ giữ và còn giữ. (5) Số đo `edr_agent_management_receive_holds` và `edr_agent_management_receive_hold_oldest_age_seconds` trên `/metrics` của Agent Management, tuổi tính bằng đồng hồ PostgreSQL; đọc lỗi thì không xuất số đo. Sửa theo: không cần sửa thân tài liệu, các mục trên cụ thể hoá mục “Mất dữ liệu giữ chỗ sau khôi phục (Q50)”; việc mở 15. Dòng này giải quyết “Chưa sửa theo” của dòng ticket 09 (công cụ phục hồi, quyền phục hồi, chặn lúc nhận) và phần Q50 của `DeclareGap` trong dòng ticket 15. Chưa sửa theo: thu hẹp khoảng NULL và cách ly phần thiếu bằng chứng (Phase 7, ADR 0011); Prometheus lab chưa scrape Agent Management và [LLD 9.1 mục 5.2](09-01-xu-ly-su-kien.md) chưa ghi tên hai số đo; [ADR 0009](../adr/0009-tach-role-migration-va-runtime.md) ghi mỗi database hai role, chưa nêu role phục hồi.
+
+**Thay đổi 20/12/2026** Ticket 20 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) ghi kết quả cuối Phase 2 vào bảng việc mở, không đổi thiết kế. Sửa theo: việc mở 1, 7, 12–16; thoát dấu `|` trong việc mở 15 để bảng giữ đủ cột. Chưa sửa theo: dòng **Trạng thái** và các chỗ còn ghi “chờ Techlead duyệt” sau khi Techlead duyệt bộ LLD Phase 2 (spec, Further Notes).
+
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo quyết định của người dùng cùng ngày (spec, Further Notes) và code review toàn nhánh. (1) Dòng **Trạng thái**: phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); giải quyết phần “Chưa sửa theo” của dòng ticket 20. (2) **Đã chốt** (người dùng, 20/12/2026): khoảng chặn mọi epoch của Agent không đọc được kho được thay ở Phase 2, không dời sang Phase 7. `receive-hold reconcile` đọc lại kho cho Agent đó khi đang phục vụ; đọc được thì thay bằng các khoảng theo epoch trong cùng giao dịch có khoá và kiểm toán `receive_hold.replace` (mục “Mất dữ liệu giữ chỗ sau khôi phục (Q50)” bước 1, việc mở 15). Migration `00019_phuc_hoi_doc_khoang_mat.sql` cho role phục hồi đọc các cột cần của `agent_receive_gap`. (3) Việc mở 17 ghi giới hạn số khoảng chặn trong một ảnh chụp `GetUplinkHolds`, **đề xuất của người viết, chưa chốt**. (4) Dòng này giải quyết phần “Chưa sửa theo” của dòng ticket 13: LLD 9.1 mục 5.2 đã ghi tên hai số đo phạm vi chặn, ADR 0009 đã nêu role `agent_management_restore`. (5) Lệnh phục hồi và lệnh đối soát đọc thêm `events.norm.dlq`, cho khớp spec (“topic nguồn, DLQ và ClickHouse”) và phát hiện a2 của review trục Spec; danh tính `restore` có thêm quyền READ trên topic này. (6) Simulator chỉ từ chối bản ghi đơn quá 256 KiB, không từ chối cả lần xếp hàng chứa nó; các bản hợp lệ cùng lần gọi vẫn được cấp số liền mạch, lỗi báo vị trí mọi bản bị loại. Theo spec (“bản ghi đơn quá 256 KiB bị từ chối”) và phát hiện c1 của review trục Spec; dòng này thay mục (2) của dòng ticket 04. (7) Đối soát không còn bỏ qua khoảng dài từ 2^20 số: mỗi lần chạy xét 2^20 số đầu của khoảng, phần sau giữ chặn tới lần sau (phát hiện c2 của review trục Spec). Dòng này thay phần “khoảng dài hơn 2^20 số … giữ nguyên” của dòng ticket 13. (8) Trần frame, **đề xuất của người viết, chưa chốt**: frame Agent gửi trên phiên dài tối đa 512 KiB (gấp đôi trần payload), dài hơn thì Gateway đóng phiên `PROTOCOL_ERROR` không kèm `retry_after_ms`; lô vượt 256 KiB payload mà frame còn trong trần vẫn nhận `INVALID_BATCH`. gRPC của Gateway đọc tối đa 1 MiB một message và từ chối message dài hơn trước khi cấp phát; grpc-go tự kết thúc stream khi đọc lỗi, nên frame vượt 1 MiB nhận status `RESOURCE_EXHAUSTED` thay vì `SessionClosed`. Dòng này giải quyết phần “giới hạn frame gRPC mặc định 4 MiB” trong “Chưa sửa theo” của dòng ticket 04. (9) Khôi phục chữ của ba dòng thay đổi cũ mà commit sau đã sửa thẳng (review tài liệu, trục E C3); phần bổ sung ghi lại ở đây. Dòng ticket 17: sau khi gộp ticket 18, `ScanBatchV1` theo cùng quy tắc chọn kiểu tải lên; dòng ticket 18 giải quyết phần “Chưa sửa theo: SCAN (ticket 18)” của dòng ticket 17. Dòng ticket 13: job `agent-management` của Prometheus lab giữ hai số đo phạm vi bị chặn, giải quyết phần “Prometheus lab chưa scrape Agent Management” của dòng đó; đối soát giữ nguyên cả khoảng lập sau lúc lệnh gom bằng chứng. Số migration của role phục hồi trong dòng ticket 13 được sửa tại chỗ thành 00018 (sửa số, không đổi nội dung). Dòng ticket 04: lệnh một lần `kt05` của simulator dừng phần gửi sau `EDR_AGENT_SIM_DELIVER_TIMEOUT` (mặc định 2 phút) để smoke không treo khi Gateway hỏng hẳn. (10) Việc mở 15 ghi thêm các đề xuất chưa chốt của ticket 04 và ticket 17 (review tài liệu, trục E C6). (11) HLD cha ghim 04.3 v0.13: bản 0.12 đổi mục 9.1 (offset khi đích từ chối hẳn) và 0.13 đổi mục 12.1 (DLQ, lùi offset); không mục nào 06.1 dẫn đổi nội dung giao tiếp Agent–server. Sửa theo: HLD cha, trạng thái, mục Q50 bước 1, việc mở 15 và 17, đoạn “Hàng đợi simulator”, mục Q50 bước 4, đoạn “Trình tự ghi lô” (trần frame), bảng “Lỗi và hành vi reconnect” (dòng frame quá lớn); [06.4 mục 1](04-luoc-do-su-kien.md). Chưa sửa theo: phát hiện restore tự động, chụp bằng chứng và cách ly phần thiếu bằng chứng (Phase 7, ADR 0011); tên trường và số enum của hợp đồng Phase 2 (việc mở 15).
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
 
-Bản nháp này đặc tả phần dùng cho [luồng 9.1](09-01-xu-ly-su-kien.md). CA, phát hành chứng chỉ và token thuộc 06.11. Payload đầy đủ của policy, lệnh, cập nhật và `agent.status` được mở rộng theo LLD của từng tính năng. Quy tắc số thứ tự, khoảng thiếu và đóng phiên ở đây là đề xuất của người viết, chưa chốt. Schema dùng chung với agent do Techlead giữ ([04.3, mục 3 và 12.3](../03-kien-truc-backend-ban-01-04.html)).
+Bản nháp này đặc tả phần dùng cho [luồng 9.1](09-01-xu-ly-su-kien.md). CA, phát hành chứng chỉ và token thuộc 06.11. Payload đầy đủ của policy, lệnh, cập nhật và `agent.status` được mở rộng theo LLD của từng tính năng. Quy tắc tiến độ áp dụng từ Phase 2 của lab theo [ADR 0010](../adr/0010-agent-management-so-huu-moc-nhan.md). Schema dùng chung với agent do Techlead giữ ([04.3, mục 3 và 12.3](../03-kien-truc-backend-ban-01-04.html)).
 
 ## Hợp đồng gửi và mở lại phiên
 
 | Dữ liệu | Nguồn sự thật và quy tắc |
 | --- | --- |
 | `agent_id` | Gateway trích từ chứng chỉ đã xác thực, rồi gọi Agent Management. Client không cấp danh tính bằng metadata hay nội dung batch. |
-| Nhóm | Agent Management cung cấp nhóm lúc giữ chỗ lần đầu. Lần gửi lại, kể cả khi agent chia lô khác, giữ nhóm và thời điểm nhận đã chụp vào envelope để dữ liệu và quyền đọc nhất quán. |
+| Nhóm, tên Máy và giờ nhận | Agent Management lấy nhóm và hostname từ hồ sơ Agent khi giữ chỗ lần đầu cho từng bản ghi. Gửi lại dùng đúng bộ ba đã giữ, kể cả khi Agent chuyển nhóm, đổi tên hoặc ghép lại lô. |
 | Phiên | `OpenSession` cấp ID phiên. Agent Management kiểm phiên hiện tại trước mỗi lần giữ chỗ và lưu tiến độ. Phiên thay thế làm ID cũ mất hiệu lực; phiên cũ nhận `SessionClosed` kèm lý do. |
-| Hàng đợi | `queue_epoch` là 16 byte ngẫu nhiên agent sinh khi tạo hàng đợi gửi, gửi trong `Hello`. Mọi luồng của một hàng đợi dùng chung epoch. Gateway gắn epoch vào envelope. Epoch mới nghĩa là hàng đợi cũ đã mất: số thứ tự bắt đầu lại từ 1 mà không bị coi là bản gửi lại. |
+| Hàng đợi | `queue_epoch` là 16 byte ngẫu nhiên agent sinh khi tạo hàng đợi gửi, gửi trong `Hello`. Mọi luồng của một hàng đợi dùng chung epoch. Gateway gắn epoch vào envelope. Số bắt đầu từ 1 khi tạo hàng đợi. Khi khôi phục, epoch khác còn có thể do server đang giữ bản sao cũ. Đối chiếu cả mốc Agent báo. Agent Management lưu mọi epoch đã thấy của Agent. Epoch đã nghỉ không được mở lại: `Hello` mang epoch đó nhận `SessionClosed` `QUEUE_EPOCH_RETIRED` (mục “Mở phiên và đối chiếu mốc”). |
 | Số thứ tự | Đánh theo từng bản ghi, mỗi luồng một dãy liền mạch bắt đầu từ 1. Khoá logic của một bản ghi là `(agent_id, queue_epoch, stream, record_seq)`. Lô mang `first_seq` và `count`; phần tử thứ i của lô có số `first_seq + i`. Agent giữ nguyên byte và số của từng bản ghi tới khi có `Ack`, nhưng được chia lô lại khi gửi lại. Mỗi luồng có tối đa một lô hoặc `GapNotice` chưa nhận `Ack` trong lab. |
 | `HelloResult` | Trả giờ server, chu kỳ heartbeat và mốc đã ghi bền liên tục của từng luồng, sau khi đối chiếu epoch và mốc agent báo (mục "Mở phiên và đối chiếu mốc"). Agent bỏ khỏi hàng đợi các bản ghi tới mốc đó và gửi tiếp từ bản ghi kế tiếp. |
-| `Ack` | Lũy kế theo từng luồng: số lớn nhất đã nhận liền mạch. Gateway chỉ trả mốc mới sau khi broker xác nhận ghi và mốc đã được lưu bền. ClickHouse và SOC có thể xử lý sau. |
-| Khoảng thiếu | Agent bỏ bản ghi đã cấp số, ví dụ khi hàng đợi đầy thì bỏ telemetry cũ nhất ([04.2, mục 11](../02-kien-truc-agent-windows-ban-01-04.html)), thì gửi `GapNotice` cho khoảng ngay sau mốc. Server ghi khoảng mất và dời mốc, nên không khoảng thiếu nào làm luồng đứng yên. Bản ghi đã khai báo bỏ không được gửi lại. |
+| `Ack` | Lũy kế theo từng luồng: số lớn nhất đã nhận liền mạch. Với lô mới, Gateway chỉ trả mốc sau khi broker xác nhận ghi đủ và Agent Management lưu bền mốc. Với `GapNotice`, xác nhận sau khi lưu khoảng và mốc, không ghi sự kiện giả. ClickHouse và SOC có thể xử lý sau. |
+| Khoảng thiếu | Agent bỏ bản ghi đã cấp số, ví dụ khi hàng đợi đầy thì bỏ telemetry cũ nhất ([04.2, mục 11](../02-kien-truc-agent-windows-ban-01-04.html)), thì gửi `GapNotice` cho khoảng ngay sau mốc. Server ghi khoảng mất và dời mốc. Nếu khoảng khai báo giao với phạm vi bị chặn sau khôi phục (Q50), server từ chối cả lần khai báo và trả `RETRY_LATER`. Bản ghi đã khai báo bỏ không được gửi lại. |
 
 ### Protobuf tối thiểu cho lab
 
-Các message dưới đây đủ đặc tả envelope, phát lại, khoảng thiếu, đóng phiên và một mẫu telemetry đăng nhập. Transport lab dùng gRPC hai chiều trên mTLS sau khi simulator có chứng chỉ CA lab. Các số trường của sản phẩm cần được đối chiếu theo 06.1 chính thức trước khi ghép agent thật. Bản nháp chưa có simulator nào dùng, nên số trường được sửa thẳng. Từ khi simulator dùng proto này, áp quy tắc tiến hoá protobuf cho mọi phiên bản lab, gồm giữ số trường cũ và đánh dấu `reserved` khi bỏ trường. [Protocol Buffers, cập nhật message](https://protobuf.dev/programming-guides/proto3/#updating)
+Các message dưới đây đủ đặc tả envelope, phát lại, khoảng thiếu, đóng phiên và một mẫu telemetry đăng nhập. Transport lab dùng gRPC hai chiều trên mTLS sau khi simulator có chứng chỉ CA lab. Các số trường của sản phẩm cần được đối chiếu theo 06.1 chính thức trước khi ghép agent thật. Simulator đang dùng proto này. Áp quy tắc tiến hoá protobuf cho mọi phiên bản lab, gồm giữ số trường cũ và đánh dấu `reserved` khi bỏ trường. [Protocol Buffers, cập nhật message](https://protobuf.dev/programming-guides/proto3/#updating)
 
 ```proto
 // Hợp đồng lab giữa EDR Agent (hoặc agent giả lập) và Agent Gateway: mở phiên,
@@ -263,6 +289,11 @@ enum CloseReason {
   CLOSE_REASON_SERVER_SHUTDOWN = 6;
   // Agent vi phạm giao thức (frame đầu không phải Hello, frame quá lớn…).
   CLOSE_REASON_PROTOCOL_ERROR = 7;
+  // queue_epoch của Hello thuộc hàng đợi đã nghỉ (Agent đã đổi hàng đợi, hoặc
+  // Máy khôi phục ảnh đĩa cũ). Server không đổi gì; agent không gửi lại hàng
+  // đợi đó, tạo hàng đợi mới đánh số từ 1 rồi nối lại theo lịch thử lại có
+  // jitter. Agent cũ chưa biết giá trị này xử lý như lý do không xác định.
+  CLOSE_REASON_QUEUE_EPOCH_RETIRED = 8;
 }
 
 // Frame cuối Gateway gửi trước khi đóng stream.
@@ -339,7 +370,175 @@ message TelemetryItemV1 {
   oneof body {
     // Đăng nhập, đăng xuất Windows.
     AuthenticationV1 authentication = 10;
+    // Tạo hoặc kết thúc tiến trình.
+    ProcessActivityV1 process = 11;
+    // Nạp một DLL.
+    ModuleLoadV1 module_load = 12;
+    // Mở một kết nối.
+    NetworkOpenV1 network_open = 13;
+    // Tạo tệp.
+    FileCreateV1 file_create = 14;
+    // Event Log 7045: tạo dịch vụ.
+    WindowsServiceCreateV1 windows_service_create = 15;
+    // Event Log 4698: tạo tác vụ theo lịch.
+    ScheduledTaskCreateV1 scheduled_task_create = 16;
   }
+}
+
+// Ảnh tiến trình, DLL hay tệp quan sát trên Máy. Tên lấy từ thành phần cuối của path.
+message FileObservationV1 {
+  // Đường dẫn được ghi ở nguồn, giữ nguyên kể cả dấu gạch chéo Windows.
+  string path = 1;
+  // Dấu vân tay dạng hex; rỗng nếu cảm biến chưa tính được.
+  string sha256 = 2;
+  // Dấu vân tay SHA-1 nếu có.
+  string sha1 = 3;
+  // Dấu vân tay MD5 nếu có.
+  string md5 = 4;
+  // Tên chủ thể chứng thư Authenticode nếu cảm biến có ghi nhận.
+  string signer_subject = 5;
+  // Kích thước byte; vắng khi chưa đo, 0 là tệp rỗng.
+  optional int64 size = 6;
+  // Tài khoản chủ sở hữu tệp theo nguồn.
+  string owner = 7;
+}
+
+// Tạo hoặc kết thúc tiến trình từ cảm biến ETW.
+message ProcessActivityV1 {
+  // Chọn activity của Process Activity OCSF (06.4).
+  enum Operation {
+    // Thiếu thao tác, không chuẩn hoá được.
+    OPERATION_UNSPECIFIED = 0;
+    // Tiến trình khởi chạy.
+    OPERATION_LAUNCH = 1;
+    // Tiến trình kết thúc.
+    OPERATION_TERMINATE = 2;
+  }
+  // Thao tác ETW ghi nhận.
+  Operation operation = 1;
+  // PID của tiến trình được quan sát.
+  uint32 pid = 2;
+  // PID cha, 0 nếu nguồn không ghi nhận.
+  uint32 parent_pid = 3;
+  // Giờ tiến trình khởi tạo, mili giây UTC; vắng khi nguồn không có.
+  int64 created_time_unix_ms = 4;
+  // Ảnh thực thi, kèm hash hoặc chữ ký nếu được thu.
+  FileObservationV1 image = 5;
+  // Dòng lệnh của tiến trình từ cảm biến.
+  string cmd_line = 6;
+  // Tài khoản của tiến trình.
+  string account = 7;
+  // SID của tài khoản tiến trình.
+  string sid = 8;
+  // Mức toàn vẹn đã đổi về mã OCSF v1.4.0, vắng khi chưa quan sát.
+  optional uint32 integrity_id = 9;
+}
+
+// Nạp DLL từ cảm biến ETW.
+message ModuleLoadV1 {
+  // Tiến trình đã nạp DLL.
+  uint32 pid = 1;
+  // DLL được nạp, gồm đường dẫn và thông tin thu được.
+  FileObservationV1 file = 2;
+}
+
+// Hai đầu của kết nối IP từ cảm biến ETW.
+message NetworkEndpointV1 {
+  // Địa chỉ IPv4 hoặc IPv6 từ cảm biến.
+  string ip = 1;
+  // Cổng từ nguồn, vắng nếu giao thức không mang cổng.
+  optional uint32 port = 2;
+}
+
+// Mở kết nối từ cảm biến ETW.
+message NetworkOpenV1 {
+  // Tiến trình trên Máy gắn với kết nối, 0 nếu chưa quan sát được.
+  uint32 pid = 1;
+  // Đầu khởi tạo kết nối.
+  NetworkEndpointV1 source = 2;
+  // Đầu đáp ứng kết nối.
+  NetworkEndpointV1 destination = 3;
+  // Số giao thức IP theo IANA, vắng nếu nguồn không xác định.
+  optional uint32 protocol_num = 4;
+  // Chiều theo OCSF v1.4.0 (0 chưa biết, 1 vào, 2 ra, 3 nội bộ).
+  uint32 direction_id = 5;
+}
+
+// Tệp mới ghi bởi cảm biến ETW.
+message FileCreateV1 {
+  // PID của tiến trình tạo tệp.
+  uint32 pid = 1;
+  // Tệp được tạo, có thể chưa băm được tại lúc tạo.
+  FileObservationV1 file = 2;
+}
+
+// Dữ liệu đã tách trường của Windows Event Log 7045.
+message WindowsServiceCreateV1 {
+  // Tên dịch vụ từ ServiceName.
+  string name = 1;
+  // ImagePath của dịch vụ, có thể kèm đối số.
+  string cmd_line = 2;
+  // Tài khoản dịch vụ chạy dưới đó, từ AccountName.
+  string service_account = 3;
+}
+
+// Dữ liệu đã tách trường của Windows Event Log 4698.
+message ScheduledTaskCreateV1 {
+  // Tên tác vụ từ TaskName.
+  string name = 1;
+  // Đường dẫn thực thi từ Exec/Command.
+  string executable_path = 2;
+  // Dòng lệnh gồm đường dẫn và đối số từ Exec, khi ghi nhận được.
+  string cmd_line = 3;
+  // Tên tài khoản tạo từ Subject; rỗng nếu nguồn không ghi.
+  string subject_account = 4;
+  // SID người tạo từ Subject; rỗng nếu nguồn không ghi.
+  string subject_sid = 5;
+  // Tài khoản hoặc nhóm chạy tác vụ lấy từ Principal.
+  string run_as = 6;
+}
+
+// Payload của STREAM_ALERT, payload_version = 1.
+message AlertBatchV1 {
+  // Trường 1 giữ byte từng phần tử cho Gateway và công cụ DLQ.
+  repeated AlertItemV1 events = 1;
+}
+
+// Một cảnh báo quan sát trên Máy, lưu vào kho sự kiện (06.4).
+message AlertItemV1 {
+  // Giờ phát hiện ở Máy, mili giây UTC.
+  int64 event_time_unix_ms = 1;
+  // Tag riêng, để không giải mã nhầm phần tử của TELEMETRY thành ALERT.
+  EndpointAlertV1 finding = 20;
+}
+
+// Phát hiện tổng hợp tại Máy cho schema lab.
+message EndpointAlertV1 {
+  // Hành động tại Máy, đổi sang security_control của OCSF ở Event normalize.
+  enum Action {
+    // Cảm biến không báo hành động.
+    ACTION_UNSPECIFIED = 0;
+    // Phát hiện, không can thiệp.
+    ACTION_DETECTED = 1;
+    // Đã chặn hoạt động.
+    ACTION_BLOCKED = 2;
+    // Đã cách ly tệp.
+    ACTION_QUARANTINED = 3;
+    // Đã xoá tệp.
+    ACTION_DELETED = 4;
+  }
+  // Định danh phát hiện do cảm biến cấp, tách với event_id của EDR Server.
+  string uid = 1;
+  // Loại phát hiện do cảm biến báo.
+  string detection_type = 2;
+  // Mức độ do nguồn quy về mã OCSF v1.4.0, 0 nếu chưa biết.
+  uint32 severity_id = 3;
+  // Đối tượng tệp do cảm biến ghi nhận.
+  FileObservationV1 file = 4;
+  // Hành động đã ghi nhận trên Máy.
+  Action action = 5;
+  // PID của tiến trình liên quan nếu nguồn có ghi nhận.
+  uint32 pid = 6;
 }
 
 // Sự kiện đăng nhập, đăng xuất (OCSF Authentication; 06.4).
@@ -379,23 +578,87 @@ message AuthenticationV1 {
   // Kiểu đăng nhập Windows (ví dụ "2" tại máy, "3" qua mạng, "10" RDP).
   string logon_type = 7;
 }
+
+// Payload của STREAM_STATUS, payload_version = 1 (06.1 việc mở 14, đề xuất
+// chưa chốt). Gateway phát từng phần tử lên agent.status, không qua OCSF.
+message StatusBatchV1 {
+  // Trường 1 giữ byte từng phần tử như các kiểu lô khác.
+  repeated StatusV1 events = 1;
+}
+
+// Thông tin Máy và hàng đợi gửi tại lúc Agent lập Status.
+message StatusV1 {
+  // Tên Máy hiện tại. Vắng hẳn: không đổi tên đã lưu; chuỗi rỗng hoặc toàn
+  // khoảng trắng: lưu rỗng, hiển thị "Chưa biết". optional để phân biệt hai
+  // trường hợp.
+  optional string hostname = 1;
+  // Hàng đợi gửi lúc lập Status; vắng khi Agent chưa đo được.
+  StatusQueueV1 queue = 2;
+}
+
+// Ba trường hàng đợi của chặng Agent (LLD 9.1 mục 5.2, việc mở 6) cùng bộ
+// đếm bản ghi bị từ chối trước khi cấp số. Chờ đội Agent xác nhận.
+message StatusQueueV1 {
+  // Số bản ghi chưa nhận Ack, cộng mọi luồng, không tính chính Status này.
+  uint64 pending_records = 1;
+  // Byte các bản ghi đó chiếm trong payload lô (tag, độ dài, nội dung).
+  uint64 pending_payload_bytes = 2;
+  // Tuổi bản ghi chờ lâu nhất theo đồng hồ đơn điệu của Agent; 0 khi trống.
+  uint64 oldest_pending_age_ms = 3;
+  // Bộ đếm tích luỹ từ lúc cài, chỉ tăng, theo luồng và lý do.
+  repeated StatusRejectedV1 rejected = 4;
+}
+
+// Lý do Agent từ chối bản ghi trước khi cấp số.
+enum StatusRejectReason {
+  // Giá trị mặc định của proto3, không hợp lệ khi gửi.
+  STATUS_REJECT_REASON_UNSPECIFIED = 0;
+  // Hàng đợi đầy và không còn telemetry để bỏ.
+  STATUS_REJECT_REASON_QUEUE_FULL = 1;
+  // Riêng bản ghi đã vượt giới hạn 256 KiB của một lô.
+  STATUS_REJECT_REASON_RECORD_TOO_LARGE = 2;
+}
+
+// Một bộ đếm bản ghi bị từ chối.
+message StatusRejectedV1 {
+  // Luồng của bản ghi bị từ chối.
+  Stream stream = 1;
+  // Vì sao từ chối.
+  StatusRejectReason reason = 2;
+  // Tổng số bản ghi đã từ chối.
+  uint64 records = 3;
+}
 ```
 
-`stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab v1 nhận `STREAM_TELEMETRY` và `TelemetryBatchV1` đầy đủ cho Authentication. Các loại khác giữ chỗ theo HLD và chỉ được bật khi có schema, descriptor và fixture tương ứng.
+`stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab nhận `TelemetryBatchV1` (Authentication và các tag TELEMETRY của ticket 17) và `AlertBatchV1` (ALERT) và `ScanBatchV1` (SCAN theo 06.4). Ba kiểu cùng số phiên bản 1 và dùng descriptor riêng. Gateway kiểm cặp luồng/phiên bản, cấu trúc và số phần tử; Event normalize kiểm dữ liệu từng phần tử theo [06.4 mục 3](04-luoc-do-su-kien.md). Các loại khác chỉ bật khi có schema, descriptor và fixture tương ứng.
 
-Phần tử thứ i của payload là bản ghi `first_seq + i`. `count` phải bằng số phần tử; Gateway giải mã payload của các phiên bản đã hỗ trợ để kiểm. `first_seq ≥ 1`, `count ≥ 1` và `first_seq + count − 1` nằm trong miền `int64`; mốc 0 nghĩa là chưa nhận bản ghi nào. Sau số tối đa, simulator dừng luồng và báo lỗi thay vì quay vòng số. Giới hạn khởi điểm cho lab là **256 KiB** payload và **256 bản ghi** mỗi lô, cần đo lại theo R6/R9. Lô vượt giới hạn bị từ chối bằng `INVALID_BATCH`. Gateway giới hạn kích thước frame trước khi cấp phát và đặt trần tổng số lô đang giữ qua các phiên.
+Phần tử thứ i của payload là bản ghi `first_seq + i`. `count` phải bằng số phần tử; Gateway giải mã payload của các phiên bản đã hỗ trợ để kiểm. `first_seq ≥ 1`, `count ≥ 1` và `first_seq + count − 1` nằm trong miền `int64`; mốc 0 nghĩa là chưa nhận bản ghi nào. Sau số tối đa, simulator dừng luồng và báo lỗi thay vì quay vòng số. Giới hạn lab Phase 2 là **256 KiB** payload và **256 bản ghi** mỗi lô, cần đo lại theo R6/R9. Lô vượt giới hạn bị từ chối bằng `INVALID_BATCH`. Gateway giới hạn kích thước frame trước khi cấp phát và đặt trần tổng số lô đang giữ qua các phiên. Đề xuất của người viết, chưa chốt: trần frame là 512 KiB (gấp đôi trần payload, để lô vượt trần payload vẫn tới bước kiểm lô và nhận `INVALID_BATCH`); gRPC của Gateway đọc tối đa 1 MiB một message, dài hơn thì từ chối trước khi cấp phát.
+
+**Khi hết số.** Kiểm `count - 1 ≤ MaxInt64 - first_seq` sau khi kiểm hai cận dưới, trước khi cộng. Tại `acked_seq = 9223372036854775807`, không tính số kế tiếp ở bất kỳ nhánh nào. Vẫn xác nhận lại lô cũ bằng mốc tối đa. Từ chối `GapNotice` bằng `INVALID_GAP`, để `expected_seq` bằng 0 vì không còn số kế tiếp. Simulator báo hết số và dừng luồng đó. Khi đổi hàng đợi, vẫn chuyển epoch và đối chiếu mốc mới, bỏ qua khoảng loại 2 trên luồng đã hết số.
 
 `queue_epoch` dài đúng 16 byte. `policy_versions` dùng tên mục policy của LLD luồng 9.3; lab gửi danh sách rỗng. Frame đầu của `Connect` là `Hello`; frame đầu khác hoặc `Hello` sai khuôn dạng thì Gateway đóng phiên bằng `PROTOCOL_ERROR`. Gateway hoàn tất `OpenSession` và gửi `HelloResult` trước khi nhận lô, `GapNotice` hoặc heartbeat. Bản dùng để sinh code nằm ở `proto/edr/lab/uplink/v1/uplink.proto` (thay đổi 09/12/2026; [ADR 0003](../adr/0003-hop-dong-lab-trong-buf-module-rieng.md)); `go_package` do `buf.gen.yaml` đặt, nên tệp `.proto` không có tuỳ chọn riêng của Go. Bản đó, khối proto ở đây và `lab/mtls/uplink.proto` phải khớp nhau; `make proto-sync` báo đỏ khi lệch. Đề xuất của người viết, chưa chốt: `buf lint` theo quy tắc STANDARD, trừ ba ngoại lệ ở việc mở 8. Descriptor dùng cho Vector chỉ cần các message và imports tương ứng.
 
+**Hàng đợi simulator (Q20–Q22, Q34, Q46–Q47).** Trước khi cấp số, đo cả payload protobuf của lô một phần tử. Nếu lớn hơn 256 KiB, từ chối riêng bản ghi đó, tăng bộ đếm và báo lỗi theo loại, không cắt hay tạo `GapNotice`. Các bản hợp lệ cùng lần xếp hàng vẫn được cấp số liền mạch. Hàng đợi giữ tối đa 64 MiB payload mỗi Agent, cảnh báo ở 80% và 95%. Đo riêng tệp SQLite. Khi đầy, bỏ telemetry cũ nhất trước, bảo toàn cảnh báo và bản ghi bảo vệ. Nếu vẫn thiếu chỗ thì từ chối bản ghi mới trước khi cấp số, tăng bộ đếm và báo lỗi. Thử riêng với 64 KiB.
+
+Mỗi Agent gửi bù tối đa 100 bản ghi/giây, mỗi Gateway xử lý đồng thời tối đa 64 lô. Hết chỗ trả `RETRY_LATER` với thời gian chờ ít nhất 1 giây, vẫn xử lý heartbeat và phiên. Lỗi tạm thời bắt đầu chờ 1 giây, tăng gấp đôi, jitter ±20%, trần 60 giây cho thời gian tự tính. Sau 10 lần thất bại báo suy giảm, nghỉ 5 phút rồi thử đợt mới. Tín hiệu mạng phục hồi có thể đánh thức sớm, thêm jitter trước khi nối lại. Luôn chờ đủ `retry_after_ms`. Giữ bản ghi chưa xác nhận qua restart.
+
 ### Protobuf: trạng thái kết nối Agent
 
-Agent Gateway ghi quan sát về phiên trên `agent.status`. Agent Management đối chiếu phiên và bản cài trước khi cập nhật trạng thái Máy.
+Agent Gateway ghi quan sát về phiên trên `agent.status`. Từ 2B, `Status` thông tin Máy dùng bản tin protobuf riêng trên cùng topic. Nâng bên đọc trước, phân biệt loại và phiên bản trước giải mã, vẫn đọc được `AgentPresence` Phase 1. `Status` không đặt phiên online và không đi qua OCSF. Agent Management đối chiếu phiên và bản cài trước khi cập nhật trạng thái Máy.
+
+**Phân loại trên bus (Q19).** Đề xuất cho lab 2B dùng hai header Kafka, mỗi tên xuất hiện đúng một lần, giá trị ASCII phân biệt hoa thường. `edr-type=presence` và `edr-version=1` chọn `AgentPresence`, key là ID Gateway. `edr-type=status` và `edr-version=1` chọn `Status`, key là `agent_id`. Chỉ khi thiếu cả hai mới dùng bộ giải mã và kiểm tra `AgentPresence` Phase 1. Thiếu một, lặp header, loại hoặc phiên bản lạ, sai protobuf hay sai key đều là lỗi vĩnh viễn. Ghi mã lỗi và toạ độ, tăng bộ đếm rồi bỏ qua, không thử bộ giải mã khác.
+
+`STREAM_STATUS` đi qua giữ chỗ, ghi bus và xác nhận như lô sự kiện. Gateway xuất từng `Status` lên `agent.status` theo thứ tự, mang Agent, bản cài, phiên, epoch và số gốc. Không bọc `RawUplinkBatch`. Agent Management áp `Status` khi bản cài trong tin vẫn là bản cài hiện hành của Agent và epoch của tin chưa nghỉ. Không đòi phiên gửi tin còn hiệu lực lúc đọc, vì Gateway đã kiểm phiên khi giữ chỗ và commit, còn consumer có thể đọc chậm sau khi Agent đã nối phiên mới (Q19). Bỏ số đã áp dụng hoặc cũ hơn trong cùng epoch. Tin của epoch đã nghỉ bị bỏ qua vì Agent sẽ gửi `Status` mới trên hàng đợi hiện hành. `Status` không đặt phiên online. Tin quan sát phiên Phase 1 vẫn dùng đường phát riêng, không dời mốc uplink.
+
+**`Status` trong lab (ticket 16, đề xuất của người viết, chưa chốt).** Payload `STREAM_STATUS` v1 là `StatusBatchV1`. Gateway ghi `AgentStatus` bằng producer acks=all như lô sự kiện rồi mới xác nhận. `received_at_unix_ms` là giờ Agent Management giữ chỗ lần đầu theo đồng hồ của nó, để consumer đọc chậm không làm số đo cũ trông như mới. Gateway chưa có chỗ ghi `Status` thì từ chối lô `STATUS` bằng `UNSUPPORTED_VERSION`; Agent bỏ `Status` mà vẫn gửi sự kiện. Agent Management lưu `Status` mới nhất của mỗi bản cài cùng giờ nhận (bảng `agent_status_report`) và đổi tên Máy khi tin có trường tên. Tin bị bỏ vì lỗi phân loại, protobuf hay key được đếm ở `edr_agent_management_invalid_status_records_total` theo mã lỗi; log ghi topic, partition và offset.
 
 ```proto
 // 06.1 bổ sung: trạng thái kết nối do Agent Gateway phát lên agent.status.
 syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
+
+import "edr/lab/uplink/v1/uplink.proto";
 
 // Khoá của stream đã được Agent Management chấp nhận.
 message SessionRef {
@@ -419,6 +682,20 @@ message AgentPresence {
   string gateway_instance_id = 1; // Tiến trình sở hữu stream, cũng là khoá Kafka.
   AgentPresenceKind kind = 2;
   repeated AgentPresenceObservation observations = 3; // Một mục cho nối/ngắt.
+}
+
+// Status thông tin Máy Gateway phát lên agent.status sau khi giữ chỗ, trước
+// khi xác nhận (Q19; việc mở 14, đề xuất chưa chốt). Header edr-type=status,
+// edr-version=1; key là agent_id. Không bọc RawUplinkBatch, không đặt phiên
+// online và không dời mốc phiên.
+message AgentStatus {
+  string gateway_instance_id = 1; // Gateway đã giữ chỗ và ghi bus.
+  SessionRef session = 2; // Agent từ chứng chỉ và phiên đã giữ chỗ.
+  string install_id = 3; // Bản cài trong Hello của phiên.
+  bytes queue_epoch = 4; // Hàng đợi của Hello, đúng 16 byte.
+  int64 record_seq = 5; // Số gốc trên luồng STATUS; bỏ số đã áp hoặc cũ hơn.
+  int64 received_at_unix_ms = 6; // Giờ Agent Management giữ chỗ lần đầu, theo đồng hồ của nó.
+  edr.lab.uplink.v1.StatusV1 status = 7; // Nội dung Agent gửi.
 }
 ```
 
@@ -477,96 +754,144 @@ message AgentDownlink {
 
 ## Tiến độ nhận PostgreSQL
 
-Đề xuất lab dùng một hàng mỗi cặp agent–luồng. Dữ liệu nằm ở Agent Management. Hai giao dịch ngắn giữ chỗ và xác nhận; lần ghi Redpanda nằm giữa hai giao dịch, nên khóa PostgreSQL được giải phóng trước khi gọi broker. Cách này giữ ổn định nhóm và thời điểm nhận khi mất phản hồi. Cần đo chi phí hai giao dịch mỗi lô. Kết quả R6/R9 quyết định có dùng cách này cho sản phẩm hay không.
+Từ Phase 2, Agent Management sở hữu mốc của từng cặp Agent và luồng. Khi bảo trì, dừng Gateway cũ, sao lưu và chép mốc bằng quyền migration riêng. Đối chiếu Agent, luồng, epoch và mốc. Giữ bảng cũ, không cấp quyền đọc chéo cho runtime. Chạy lại không ghi đè tiến độ mới. Nếu khác dữ liệu, dừng để đối soát trước khi mở Gateway mới. Mốc Phase 1 không tạo ra lịch sử sự kiện.
 
-Hàng tiến độ giữ epoch hiện tại, mốc và lô đang giữ chỗ. Không lưu fingerprint của lô đã xác nhận: lô nằm dưới mốc chỉ là bản gửi lại, còn trường hợp số bị dùng lại cho dữ liệu khác (hàng đợi tạo lại) được nhận ra bằng `queue_epoch`. Khoảng mất ghi ở bảng riêng để vận hành và console đọc.
+**Tên Máy cũ và mới (Q41).** Khi nâng cấp, thống kê hồ sơ thiếu tên, giữ nguyên dữ liệu Phase 1. Với hồ sơ cũ, Enroll mới và Status có trường tên Máy, dùng cùng quy tắc khi lấy tên để giữ chỗ. Bỏ khoảng trắng hai đầu theo `strings.TrimSpace`, lưu chuỗi rỗng nếu không còn ký tự. Đây là giá trị “Chưa biết” hợp lệ. Status thiếu hẳn trường tên không xoá tên đã có. Giữ nguyên giá trị lần đầu, kể cả rỗng, khi gửi lại. Tên rỗng không thay thế được một hàng giữ chỗ đã mất (Q50).
+
+Mẫu PostgreSQL 16 tách mốc khỏi từng bản ghi đang giữ chỗ. Hai giao dịch ngắn bao quanh lần ghi bus. Đo chi phí trước khi áp dụng cho sản phẩm.
 
 ```sql
+-- Mọi hàng đợi gửi đã thấy của một Agent. Hàng đợi đã nghỉ không được mở lại,
+-- để bản sao ảnh đĩa cũ của Agent không giữ chỗ lại các số đã nhận.
+CREATE TABLE agent_queue_epoch (
+  agent_id uuid NOT NULL,                       -- Agent từ chứng chỉ đã xác thực.
+  queue_epoch bytea NOT NULL CHECK (octet_length(queue_epoch) = 16), -- Epoch Agent gửi trong Hello.
+  state smallint NOT NULL CHECK (state BETWEEN 1 AND 3), -- 1 hiện hành, 2 đã nghỉ, 3 chưa xác định: epoch mới nhất thấy trong kho sau restore.
+  first_seen_at timestamptz NOT NULL,           -- Lần đầu server thấy epoch, dùng khi đối soát.
+  retired_at timestamptz,                       -- Giờ chuyển sang đã nghỉ, NULL khi chưa nghỉ.
+  PRIMARY KEY (agent_id, queue_epoch),        -- Một hàng cho mỗi hàng đợi; tạo lại hàng đợi chỉ thêm hàng mới.
+  CHECK ((state = 2) = (retired_at IS NOT NULL)) -- Chỉ hàng đã nghỉ mới có giờ nghỉ.
+);
+-- Mỗi Agent có tối đa một hàng đợi hiện hành; giao dịch đổi epoch phải nghỉ hàng cũ trước.
+CREATE UNIQUE INDEX agent_queue_epoch_current ON agent_queue_epoch (agent_id) WHERE state = 1;
+
+-- Mỗi luồng chỉ có một mốc hiện hành, kể cả sau khi Agent đổi hàng đợi.
 CREATE TABLE agent_receive_cursor (
-  agent_id                uuid        NOT NULL,
-  stream                  smallint    NOT NULL CHECK (stream BETWEEN 1 AND 5),
-  queue_epoch             bytea       NOT NULL CHECK (octet_length(queue_epoch) = 16),
-  acked_seq               bigint      NOT NULL DEFAULT 0 CHECK (acked_seq >= 0),
-  pending_first_seq       bigint,
-  pending_last_seq        bigint,
-  pending_fingerprint     bytea,
-  pending_group_id        uuid,
-  pending_received_at     timestamptz,
-  PRIMARY KEY (agent_id, stream),
-  CHECK (
-    (
-      pending_first_seq IS NULL AND pending_last_seq IS NULL
-      AND pending_fingerprint IS NULL
-      AND pending_group_id IS NULL AND pending_received_at IS NULL
-    )
-    OR (
-      pending_first_seq >= 1
-      AND pending_first_seq::numeric <= acked_seq::numeric + 1
-      AND pending_last_seq > acked_seq
-      AND pending_last_seq >= pending_first_seq
-      AND octet_length(pending_fingerprint) = 32
-      AND pending_group_id IS NOT NULL AND pending_received_at IS NOT NULL
-    )
-  )
+  agent_id uuid NOT NULL,                       -- Agent từ chứng chỉ đã xác thực.
+  stream smallint NOT NULL CHECK (stream BETWEEN 1 AND 5), -- Dãy số riêng của luồng.
+  queue_epoch bytea NOT NULL CHECK (octet_length(queue_epoch) = 16), -- Hàng đợi của Hello.
+  acked_seq bigint NOT NULL DEFAULT 0 CHECK (acked_seq >= 0), -- Số liên tục cuối, 0 khi chưa nhận.
+  last_event_received_at timestamptz,           -- Giờ nhận của phần sự kiện đã commit, không đổi do gap hay phục hồi.
+  PRIMARY KEY (agent_id, stream),              -- Mỗi luồng một mốc; đổi epoch là cập nhật hàng này, không thêm hàng.
+  UNIQUE (agent_id, stream, queue_epoch)       -- Đích của khoá ngoại từ chỗ giữ, ràng buộc chỗ giữ vào đúng hàng đợi.
+);
+
+-- Một hàng mỗi số chưa xác nhận để chia lại lô mà vẫn kiểm được nội dung.
+CREATE TABLE agent_receive_pending (
+  agent_id uuid NOT NULL,                       -- Cùng Agent với mốc, không lấy từ payload.
+  stream smallint NOT NULL,                     -- Luồng phải trùng hàng tiến độ.
+  queue_epoch bytea NOT NULL,                   -- Ngăn tái dùng chỗ giữ của epoch trước.
+  record_seq bigint NOT NULL CHECK (record_seq >= 1), -- Số của phần tử trước khi lọc.
+  fingerprint bytea NOT NULL CHECK (octet_length(fingerprint) = 32), -- SHA-256 của một phần tử.
+  group_id uuid NOT NULL,                       -- Phạm vi đọc tại lần nhận đầu.
+  hostname text NOT NULL CHECK (hostname = btrim(hostname, -- Rỗng nếu chưa biết lúc nhận, không tra lại khi gửi bù.
+    U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000')), -- Cùng tập ký tự trắng của strings.TrimSpace như internal/agentmanagement/migrations/00004_may_va_ket_qua_dang_ky.sql.
+  received_at timestamptz NOT NULL,             -- Giữ giờ nhận và hạn lưu khi gửi lại.
+  PRIMARY KEY (agent_id, stream, queue_epoch, record_seq), -- Mỗi số giữ chỗ một lần trong một hàng đợi.
+  -- Chỗ giữ chỉ tồn tại cho epoch đang nằm trong mốc của luồng. Vì vậy phải xoá chỗ giữ
+  -- trước khi đổi epoch của mốc; epoch chưa có mốc chưa thể có chỗ giữ.
+  FOREIGN KEY (agent_id, stream, queue_epoch)
+    REFERENCES agent_receive_cursor (agent_id, stream, queue_epoch)
 );
 
 -- kind: 1 agent khai báo bằng GapNotice; 2 agent đổi queue_epoch;
 --       3 mốc server thấp hơn mốc agent báo trong Hello.
 CREATE TABLE agent_receive_gap (
-  gap_id                  bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  agent_id                uuid        NOT NULL,
-  stream                  smallint    NOT NULL CHECK (stream BETWEEN 1 AND 5),
-  queue_epoch             bytea       NOT NULL CHECK (octet_length(queue_epoch) = 16),
-  kind                    smallint    NOT NULL CHECK (kind BETWEEN 1 AND 3),
-  first_seq               bigint      NOT NULL CHECK (first_seq >= 1),
-  last_seq                bigint      CHECK (last_seq >= first_seq),
-  dropped_records         bigint      CHECK (dropped_records >= 0),
-  agent_reason            smallint,
-  session_id              uuid        NOT NULL,
-  recorded_at             timestamptz NOT NULL DEFAULT now(),
-  CHECK ((kind = 1) = (agent_reason IS NOT NULL)),
-  CHECK (kind = 2 OR last_seq IS NOT NULL)
+  gap_id                  bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY, -- Định danh nội bộ để Console và kiểm toán trỏ tới.
+  agent_id                uuid        NOT NULL, -- Bản cài có khoảng mất.
+  stream                  smallint    NOT NULL CHECK (stream BETWEEN 1 AND 5), -- Luồng có khoảng mất.
+  queue_epoch             bytea       NOT NULL CHECK (octet_length(queue_epoch) = 16), -- Hàng đợi chứa khoảng; loại 2 là hàng đợi cũ.
+  kind                    smallint    NOT NULL CHECK (kind BETWEEN 1 AND 3), -- Loại khoảng theo chú thích trên bảng.
+  first_seq               bigint      NOT NULL CHECK (first_seq >= 1), -- Số đầu của khoảng, tính cả số này.
+  last_seq                bigint      CHECK (last_seq >= first_seq), -- Số cuối; NULL khi chưa biết hàng đợi cũ dừng ở đâu.
+  dropped_records         bigint      CHECK (dropped_records >= 0), -- Số bản ghi Agent báo đã bỏ, NULL khi không biết.
+  agent_reason            smallint, -- Lý do Agent khai báo trong GapNotice.
+  session_id              uuid        NOT NULL, -- Phiên đã ghi khoảng, để đối chiếu với log phiên.
+  recorded_at             timestamptz NOT NULL DEFAULT now(), -- Giờ server ghi khoảng, dùng để sắp trên chi tiết Máy.
+  CHECK ((kind = 1) = (agent_reason IS NOT NULL)), -- Chỉ khoảng do Agent khai báo mới có lý do của Agent.
+  CHECK (kind = 2 OR last_seq IS NOT NULL) -- Chỉ khoảng đổi epoch không biết số cuối của hàng đợi cũ.
 );
 
 CREATE INDEX agent_receive_gap_agent_time
   ON agent_receive_gap (agent_id, recorded_at DESC);
+
+-- Phạm vi bị chặn sau khôi phục: số có thể đã lên bus nhưng mất chỗ giữ khi restore.
+-- Tách khỏi cursor để không mất dấu khi đổi epoch.
+CREATE TABLE agent_receive_hold (
+  hold_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, -- Cố định hàng cần khoá khi tách khoảng.
+  agent_id uuid NOT NULL, -- Bản cài bị ảnh hưởng, kể cả khi không còn dòng tiến độ.
+  stream smallint NOT NULL CHECK (stream BETWEEN 1 AND 5), -- Không chặn luồng khác.
+  queue_epoch bytea CHECK (octet_length(queue_epoch) = 16), -- NULL áp dụng cho mọi epoch của luồng.
+  first_seq bigint NOT NULL CHECK (first_seq >= 1), -- Cận dưới tính cả số đầu.
+  last_seq bigint NOT NULL CHECK (last_seq >= first_seq) -- Cận trên tính cả số cuối, tối đa MaxInt64.
+);
+-- Tìm các khoảng cùng bản cài và luồng trước khi xét epoch và hai cận.
+CREATE INDEX agent_receive_hold_stream ON agent_receive_hold (agent_id, stream);
 ```
 
-Đây là DDL đề xuất cho tiến độ ingest. Với `kind = 2`, khoảng mất bắt đầu sau mốc cũ của epoch cũ và không biết điểm cuối, nên `last_seq` để trống. Bảng danh tính agent, phiên và CA thuộc thiết kế đăng ký/phiên. Migration cuối gắn khóa ngoại theo schema Agent Management được duyệt. Gateway gọi interface nội bộ của Agent Management. Quyền ghi bảng đi theo tài khoản service Agent Management.
+Đây là DDL đề xuất cho tiến độ nhận. Với `kind = 2`, khoảng mất bắt đầu sau mốc cũ của epoch cũ và không biết điểm cuối, nên `last_seq` để trống. `agent_queue_epoch` giữ mọi epoch đã thấy suốt vòng đời bản ghi Agent. Mỗi lần tạo lại hàng đợi chỉ thêm một hàng. Khi nâng cấp từ Phase 1, epoch của từng mốc được chuyển sang thành hàng hiện hành. Bảng danh tính agent, phiên và CA thuộc thiết kế đăng ký/phiên. Migration cuối gắn khóa ngoại theo schema Agent Management được duyệt. Gateway gọi interface nội bộ của Agent Management. Agent Management ghi mốc, trạng thái hàng đợi, chỗ giữ và khoảng mất. Runtime chỉ được đọc bảng chặn. Công cụ phục hồi thuộc Agent Management dùng quyền riêng để lập và thu hẹp phạm vi, không cấp quyền này cho hai Gateway.
 
-`OpenSession`, thay thế phiên, thu hồi, tiến độ nhận và `GapNotice` dùng chung khóa trên bản ghi phiên hiện hành của agent. Các giao dịch giữ chỗ, xác nhận và khai báo khoảng khóa bản ghi đó trước, rồi khóa hàng tiến độ nhận. Thứ tự khóa chung giúp cập nhật phiên và kiểm quyền ghi mốc không bị tách rời khi hai phiên chạy đồng thời. Giao dịch gửi broker vẫn ở ngoài các khóa này.
+`OpenSession`, thay thế phiên, thu hồi, tiến độ nhận và `GapNotice` dùng chung khóa trên bản ghi phiên hiện hành của agent. Khoá theo cùng thứ tự với `OpenSession` gồm Agent, chứng chỉ, phiên, các hàng `agent_queue_epoch` của Agent, tiếp đến hàng tiến độ, các bản ghi đang giữ chỗ theo số tăng dần và cuối cùng các hàng `agent_receive_hold` theo `hold_id`. Thứ tự khóa chung giúp cập nhật phiên và kiểm quyền ghi mốc không bị tách rời khi hai phiên chạy đồng thời. Giao dịch gửi broker vẫn ở ngoài các khóa này.
 
 ### Mở phiên và đối chiếu mốc
 
-Trong giao dịch `OpenSession`, Agent Management đối chiếu từng luồng với `queue_epoch` và `last_seen_ack` của `Hello`, rồi trả mốc trong `HelloResult`.
+Trong giao dịch `OpenSession`, Agent Management đối chiếu từng luồng với `queue_epoch` và `last_seen_ack` của `Hello`. Chỉ sau khi kiểm danh tính và thay phiên thành công, Gateway dùng các mốc trả về để dựng `HelloResult`. N là mốc không âm mà Agent đã xác thực báo cho luồng đang xét.
+
+**Từ chối hàng đợi đã nghỉ (người dùng, 19/12/2026).** Sau khi kiểm danh tính và trước khi thay phiên, khoá các hàng `agent_queue_epoch` của Agent rồi tra epoch của `Hello`. Nếu epoch đã nghỉ, rollback cả giao dịch. Phiên, mốc, chỗ giữ và khoảng mất đang có giữ nguyên. Gateway gửi `SessionClosed` `QUEUE_EPOCH_RETIRED` rồi đóng stream. Nếu epoch mới hoặc ở trạng thái chưa xác định sau khôi phục, epoch đó trở thành hiện hành. Mọi epoch hiện hành hoặc chưa xác định khác của Agent chuyển sang đã nghỉ trong cùng giao dịch, rồi mới đối chiếu từng luồng theo bảng dưới.
 
 | Tình huống | Xử lý | `HelloResult` trả |
 | --- | --- | --- |
-| Chưa có hàng tiến độ của luồng | Tạo hàng với epoch của `Hello`, mốc 0. | 0 |
-| Epoch khác epoch đang lưu: agent đã tạo lại hàng đợi | Ghi khoảng `kind = 2` cho epoch cũ, bắt đầu từ mốc cũ + 1. Đổi sang epoch mới, mốc 0, xoá giữ chỗ. | 0 |
-| Cùng epoch, mốc agent báo cao hơn mốc server | Ghi khoảng `kind = 3` từ mốc server + 1 tới mốc agent. Nhận mốc agent, xoá giữ chỗ. | Mốc agent |
-| Cùng epoch, mốc agent báo không cao hơn mốc server | Agent mất `Ack` trước đó. Giữ mốc server. | Mốc server |
+| Epoch của `Hello` đã nghỉ | Không đổi dữ liệu nào, kể cả phiên đang mở. | Không có. Gateway gửi `SessionClosed` `QUEUE_EPOCH_RETIRED`. |
+| Chưa có hàng tiến độ, Agent đã xác thực báo N | Tạo mốc N trên epoch của `Hello`. Nếu N dương, ghi khoảng loại 3 cho 1–N. | N |
+| Epoch khác epoch đang lưu | Nếu mốc cũ dưới MaxInt64, ghi khoảng loại 2 từ mốc cũ + 1 cho epoch cũ. Xoá giữ chỗ cũ trước khi đổi epoch, giữ nguyên phạm vi bị chặn. Epoch cũ đã chuyển sang đã nghỉ ở bước trên. Áp dụng hàng trên cho epoch mới, kể cả khi N dương (Q49). | N |
+| Cùng epoch, Agent báo N cao hơn mốc server | Ghi khoảng loại 3 từ mốc server + 1 tới N, nhận mốc N. Chỉ giải phóng phần đã xác nhận đến N. | N |
+| Cùng epoch, mốc agent báo không cao hơn mốc server | Giữ mốc server, kể cả khi Agent mất `Ack` trước đó. | Mốc server |
 
 Mốc agent cao hơn mốc server không xảy ra khi server chạy đúng, vì `Ack` chỉ gửi sau commit. Ca này báo trạng thái server đã lùi, ví dụ PostgreSQL được khôi phục từ bản sao lưu. Bản ghi trong khoảng `kind = 3` có thể vẫn có trong kho, vì Redpanda và ClickHouse không khôi phục cùng PostgreSQL. Nhận mốc agent là tin agent đã xác thực về chính dữ liệu của nó: trường hợp xấu nhất agent tự bỏ dữ liệu của mình, và dòng khoảng mất giữ lại dấu vết để kiểm.
 
+**Vì sao phải từ chối.** Ví dụ, epoch A có mốc 43 và bản ghi 44 đã lên bus với nhóm Kế toán. Agent tạo hàng đợi B, server ghi khoảng loại 2 cho A và xoá chỗ giữ của 44. Máy được chuyển sang nhóm Nhân sự rồi khôi phục ảnh đĩa cũ nên gửi lại A. Nếu coi A là epoch mới, server nhận mốc 43, giữ chỗ lại 44 với nhóm Nhân sự và cùng một `event_id` xuất hiện ở hai nhóm. Với ảnh đĩa có mốc 30, server còn nhận lại 31–43 đã xác nhận trước đó. Khi từ chối A, không có lần giữ chỗ mới nào cho số cũ.
+
+Simulator nhận `QUEUE_EPOCH_RETIRED` thì không gửi lại hàng đợi đó. Nó tạo hàng đợi mới với epoch mới, đánh số lại từ 1, ghi log số bản ghi bỏ lại, rồi nối lại theo lịch thử lại Q34 (chờ từ 1 giây, có jitter). Nối lại ngay có thể làm hai bản sao giống hệt nhau của Agent liên tục làm nghỉ hàng đợi của nhau. Bản ghi chưa xác nhận của hàng đợi cũ đã được tính trong khoảng loại 2 khi hàng đợi đó nghỉ. EDR Agent thật phát hiện khôi phục ảnh đĩa và xử lý bản ghi phát sinh sau đó như thế nào cần chốt với đội Agent (việc mở 16).
+
+### Mất dữ liệu giữ chỗ sau khôi phục (Q50)
+
+Ví dụ, 44 đã lên bus nhưng cả bản sao PostgreSQL và Agent đều có mốc 43. Không có khoảng loại 3. Phải kích hoạt đối soát từ thao tác khôi phục, ngay cả khi `Hello` không báo lệch. Q50 đã chốt mục tiêu. Trong lab, khôi phục PostgreSQL là bảo trì có kế hoạch: dừng dịch vụ trước khi restore và chỉ mở lại khi đã lập xong phạm vi chặn (người dùng, 19/12/2026, sau review lần 3). Khôi phục là chỉ tiêu B+ (TS-REL-08), chưa xếp Mốc M1 ([04.3 mục 16](../03-kien-truc-backend-ban-01-04.html)). Phát hiện restore tự động, chụp bằng chứng trước khi topic nguồn hết hạn và cách ly phần thiếu bằng chứng để sang Phase 7 (việc mở 15, [ADR 0011](../adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md)).
+
+1. **Trước khi mở lại.** Dừng Agent Gateway, Agent Management và Event Search trước khi restore, để không còn lô đang ghi dở, phiên cũ hay lượt đọc. Sau restore, khi các dịch vụ còn dừng, chạy lệnh phục hồi của Agent Management bằng quyền phục hồi riêng.
+   - Liệt kê epoch của từng Agent trong topic nguồn, DLQ và ClickHouse. DLQ gồm `events.raw.dlq`, `agent.scan.dlq` và `events.norm.dlq` của Event sink; topic cuối giữ 7 ngày, lâu hơn topic nguồn, nên một số Event sink từ chối có thể chỉ còn ở đó. Bản ghi `events.norm.dlq` là JSON chuẩn hoá: cho nhóm, tên Máy và giờ nhận của một số như bản ClickHouse, không có byte gốc. Nếu kho có epoch mà bản sao không có, epoch có lần nhận muộn nhất được thêm vào `agent_queue_epoch` ở trạng thái chưa xác định, các epoch còn lại được thêm ở trạng thái đã nghỉ. Nhờ vậy ảnh đĩa cũ mang hàng đợi trung gian không thể giành quyền hiện hành.
+   - Với epoch hiện hành và epoch chưa xác định của từng luồng, lập khoảng chặn từ mốc của epoch đó trong bản sao + 1 (bằng 1 nếu bản sao không có mốc của epoch này) đến số lớn nhất còn thấy trong ba kho. Số không vượt mốc trong bản sao đã được xác nhận trước khi sao lưu, nên không thể bị giữ chỗ lại. Số lớn hơn cận trên chưa có bản nào trong kho, nên nhận mới không làm lộ dữ liệu. Không suy ra cận trên từ mốc Agent báo. Epoch đã nghỉ không cần chặn, vì `OpenSession` từ chối nên số của nó không thể được giữ chỗ lại.
+   - Nếu không đọc được kho cho một Agent, chặn mọi epoch của Agent đó (epoch NULL) từ 1 đến MaxInt64; các Agent khác vẫn mở. Nếu cả một kho không đọc được, chưa mở dịch vụ. **Đã chốt** (người dùng, 20/12/2026): khi đang phục vụ, `receive-hold reconcile` đọc lại kho cho Agent đó. Đọc được thì thay khoảng mọi epoch bằng các khoảng theo epoch, tính như bước này với cận dưới là mốc lúc lập phạm vi; nếu `Hello` đã dời mốc trong lúc bị chặn, lệnh lấy lại mốc lúc lập phạm vi từ các khoảng loại 3 ghi khi dời mốc. Việc thay nằm trong cùng giao dịch có khoá hàng chặn và ghi kiểm toán `receive_hold.replace`. Các khoảng mới nằm trong khoảng cũ, nên đây là thu hẹp phạm vi. Kho vẫn không đọc được thì giữ nguyên khoảng mọi epoch.
+   - Ghi các khoảng vào `agent_receive_hold`, kiểm lại rồi mới khởi động dịch vụ. Khi đang phục vụ chỉ được thu hẹp phạm vi. Muốn mở rộng phải dừng dịch vụ và làm lại bước này.
+2. **Khi nhận.** Sau kiểm phiên, khoá tiến độ rồi kiểm các khoảng chặn cùng Agent, luồng và epoch tương ứng hoặc epoch NULL. Hai khoảng giao nhau nếu đầu mỗi khoảng không vượt cuối khoảng kia. Trước khi thêm, xoá chỗ giữ hoặc dời mốc do lô hay khai báo bỏ, `ReserveUplink`, `CommitUplink` và `DeclareGap` kiểm toàn bộ phần chưa xác nhận. Nếu giao với một khoảng chặn thì rollback, trả `RETRY_LATER` kèm thời gian chờ, không gửi thêm lên bus. Agent giữ dữ liệu trong hàng đợi. Các luồng khác vẫn hoạt động. `OpenSession` đối chiếu mốc như trên nhưng không gỡ chặn.
+3. **Khi đọc.** Mỗi lượt đọc, API Gateway lấy toàn bộ phạm vi chặn sự kiện từ Agent Management theo [06.23 mục 3](23-danh-tinh-va-quan-tri.md). Event Search loại bằng khoá nguồn trước khi áp nhóm theo [06.4 mục 5](04-luoc-do-su-kien.md). Bản sao đến muộn cũng bị loại. Không cấp quyền đọc PostgreSQL chéo.
+4. **Khi đối soát.** Đối chiếu mọi bản sao theo Agent, epoch, luồng và số gốc. Xác minh nhóm, tên Máy (kể cả giá trị chưa biết đã ghi nhận) và giờ nhận đầu. Với số còn có thể gửi lại, cần cả fingerprint đã lưu hoặc phiên bản và byte phần tử gốc từ envelope hay DLQ để tính lại. JSON chuẩn hoá không đủ để dựng fingerprint. Topic nguồn chỉ giữ 72 giờ, nên đối soát muộn hơn có thể thiếu byte gốc. Không dùng hồ sơ hiện tại hoặc lần gửi lại làm bằng chứng duy nhất. Chỉ xác nhận một số chưa từng nhận nếu chứng minh được nguồn đối chiếu đầy đủ. Mỗi lần chạy, lệnh đối soát xét tối đa 2^20 số đầu của mỗi khoảng theo epoch, để bộ nhớ và thời gian có trần; phần sau giữ chặn và được xét ở lần chạy kế tiếp, nên khoảng dài vẫn thu hẹp dần khi đủ bằng chứng.
+5. **Mở lại.** Theo thứ tự khoá của giao dịch tiến độ, khoá thêm các hàng chặn theo `hold_id`. Kiểm lại epoch và mốc. Dựng lại hàng pending cho số đã nhận còn cần gửi lại, tách hoặc xoá đúng phần đã xác minh của các khoảng chặn và ghi kiểm toán trong cùng giao dịch. Với epoch chưa xác định, chỉ dựng lại pending sau khi Agent đã mở phiên với epoch đó, vì chỗ giữ cần mốc của luồng. Với số đã xác nhận, chỉ mở đọc sau xác minh, không tạo pending. Thiếu chứng cứ, bản sao mâu thuẫn hoặc giao dịch lỗi thì giữ chặn và báo vận hành. Khởi động lại không tự bỏ chặn. Số khoảng đang chặn và tuổi của khoảng lâu nhất là số đo vận hành ([LLD 9.1 mục 5.2](09-01-xu-ly-su-kien.md)).
+
 ### Trình tự ghi lô
 
-1. Gateway đọc một lô trên phiên đã xác thực và kiểm giới hạn, framing, stream, version, cấu trúc và `count` khớp số phần tử. Tính fingerprint SHA-256 trên `first_seq` (int64 big-endian), `count` và `payload_version` (uint32 big-endian) nối với chính byte `payload`. Đặt `last = first_seq + count − 1`.
-2. Agent Management kiểm ID phiên hiện hành và hàng tiến độ trong giao dịch giữ chỗ:
-   - `last ≤ acked_seq`: lô đã nhận trọn. Trả mốc hiện tại, không ghi bus.
-   - `first_seq > acked_seq + 1`: khoảng thiếu. Trả `SEQ_GAP` với `expected_seq = acked_seq + 1`, giữ nguyên mốc.
-   - Còn lại, lô nối tiếp hoặc chồng lên mốc. Chưa giữ chỗ thì lưu `pending_*` với nhóm và thời điểm nhận hiện tại. Đã giữ chỗ cùng khoảng thì fingerprint phải khớp; khác fingerprint là `SEQ_CONFLICT`. Đã giữ chỗ khác khoảng, tức agent chia lô lại sau khi mất phản hồi, thì thay khoảng và fingerprint, giữ nhóm và thời điểm nhận của lần giữ chỗ đầu.
-3. Gateway ghi một record bao lô vào Redpanda với key `agent_id`, kèm nhóm, thời điểm nhận và `queue_epoch` từ bước 2. Phần của lô nằm dưới mốc vẫn được ghi lại; định danh tính theo từng bản ghi nên phía sau khử trùng được. Chỉ khi broker xác nhận thành công, Gateway gọi Agent Management để xác nhận. Theo đề xuất lab, dùng `acks=all`, producer idempotent và tắt write caching cho topic có cam kết này. M1 chạy một VM. Cam kết không mất sau lỗi tiến trình cần phân biệt với hỏng ổ đĩa hoặc mất VM. [Redpanda, cấu hình producer](https://docs.redpanda.com/streaming/current/develop/produce-data/configure-producers/)
-4. Trong giao dịch xác nhận, Agent Management kiểm lại phiên hiện tại, khoảng và fingerprint của pending, đặt `acked_seq = last` và xoá pending. Gateway gửi `Ack` sau commit. Nếu mất response từ PostgreSQL, Gateway đọc lại mốc hoặc để agent tiếp tục theo `HelloResult` khi reconnect.
-5. Nếu lô đã ghi bus nhưng chưa xác nhận được trong PostgreSQL, lần gửi sau có thể ghi cùng bản ghi lần nữa, có khi trong một lô chia khác. Event normalize dựng cùng `event_id` cho từng bản ghi và các consumer xử lý theo định danh ổn định. ID phiên chặn phiên cũ tiến mốc sau khi bị thay thế. Một ghi bus đã bắt đầu trước khi phiên bị thay thế vẫn có thể đến broker, nên xử lý trùng là phần bắt buộc của thiết kế.
+1. Gateway kiểm phiên, luồng, phiên bản, hai giới hạn trước khi giải mã payload, rồi kiểm số phần tử, cấu trúc và khoảng số không tràn. Lỗi cấu trúc từ chối cả lô. Đề xuất tính SHA-256 trên `payload_version` (uint32 big-endian) nối với byte protobuf gốc của từng phần tử, bỏ phần đóng gói của lô. Không băm lại cả lô hoặc dùng byte sau khi giải mã rồi mã hoá lại.
+2. `ReserveUplink` nhận Agent, phiên, epoch, luồng, khoảng và fingerprint từng số. Kiểm phiên và mốc cùng giao dịch. Nếu số cuối lô không vượt mốc thì trả mốc ngay. Kiểm phạm vi bị chặn sau khôi phục theo Q50 trước khi ghi. Bắt đầu sau mốc + 1 trả `SEQ_GAP` kèm số cần nhận. Bỏ tiền tố đã xác nhận. Nếu bất kỳ số đang giữ nào đổi nội dung, rollback cả lần giữ chỗ và trả `SEQ_CONFLICT` trước khi ghi bus. Chỉ thêm hàng còn thiếu, chụp cùng giờ cho các hàng mới. Trả các khoảng liên tiếp cùng nhóm, hostname và giờ nhận.
+3. Ngoài giao dịch PostgreSQL, Gateway ghi các luồng TELEMETRY, ALERT và SCAN bằng một `RawUplinkBatch` cho mỗi khoảng với key `agent_id`, `first_seq` và `count` tương ứng. Giữ thứ tự, byte từng phần tử và epoch. Dùng `acks=all`, chờ broker xác nhận đủ các phần. Nếu chỉ một phần thành công, giữ nguyên mốc và chỗ giữ. Gửi lại có thể trùng vật lý. Cam kết trên một VM không bao gồm hỏng đĩa.
+4. `CommitUplink` kiểm lại phiên, epoch, luồng, khoảng nối tiếp và từng fingerprint dưới khoá. Phiên cũ nhận `REPLACED`. Khi khớp, dời mốc và xoá đúng phần đã xác nhận cùng giao dịch. Chỉ lô sự kiện mới cập nhật giờ nhận sự kiện cuối từ giờ đã giữ, không dùng giờ thử lại. Gateway trả `Ack` sau commit. Mất phản hồi commit thì đóng phiên với `SERVER_UNAVAILABLE` để đối chiếu qua `HelloResult`.
+5. Ví dụ, sau khi giữ 42–44 rồi xác nhận đến 43, Máy đổi nhóm và đổi tên. Gửi lại 43–50 chỉ ghi 44 theo thông tin cũ và 45–50 theo thông tin mới. Nếu phần sau lỗi, mốc vẫn là 43. Bản sao của 44 giữ nguyên ID theo [06.4 mục 2](04-luoc-do-su-kien.md).
 
 ### Khai báo khoảng đã bỏ
 
 Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận `Ack`. Theo 04.2 mục 11, hàng đợi đầy thì agent bỏ telemetry cũ nhất, nên khoảng bị bỏ luôn nằm ngay sau mốc.
 
-1. `first_seq` phải bằng `acked_seq + 1` và `last_seq ≥ first_seq`. Sai thì trả `INVALID_GAP` kèm `expected_seq`. `GapNotice` tính vào giới hạn một lô chưa `Ack` của luồng.
-2. Trong một giao dịch, Agent Management kiểm phiên hiện hành, ghi khoảng `kind = 1` (số bản ghi, lý do), xoá giữ chỗ nếu có và đặt `acked_seq = last_seq`. Bản ghi của lô đang giữ chỗ có thể đã lên bus và vẫn được lưu bình thường.
-3. Gateway gửi `Ack` sau commit. Agent xoá các bản ghi đã khai báo khỏi hàng đợi và gửi tiếp từ `last_seq + 1`.
+1. Simulator lưu bền khoảng bỏ trong giao dịch xoá telemetry. Khi nối lại, trừ phần đã được server xác nhận. Xử lý hết số trước theo mục “Khi hết số”. Nếu còn số, `first_seq` phải bằng `acked_seq + 1` và `last_seq ≥ first_seq`. Sai thì trả `INVALID_GAP` kèm `expected_seq` nếu còn số kế tiếp. `GapNotice` tính vào giới hạn một lô chưa `Ack` của luồng.
+2. Trong một giao dịch, `DeclareGap` kiểm phiên, epoch, luồng, lý do và số lượng khớp khoảng, ghi `kind = 1`, chỉ xoá giữ chỗ thuộc khoảng này và đặt `acked_seq = last_seq`. Bản ghi đang giữ chỗ có thể đã lên bus và vẫn được lưu bình thường.
+3. Gateway gửi `Ack` sau commit. Agent xoá khai báo đã được xác nhận và gửi tiếp từ `last_seq + 1` nếu còn số kế tiếp.
 4. Khoảng mất hiện thành số liệu vận hành và trên chi tiết máy ([LLD 9.1, việc mở 3](09-01-xu-ly-su-kien.md)). Bộ đếm số bị bỏ trong `Status` (04.2 mục 11) vẫn giữ để đối soát.
 
 ### Lỗi và hành vi reconnect
@@ -575,19 +900,32 @@ Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận
 
 | Điều kiện | Trả về trong lab | Đầu việc của simulator |
 | --- | --- | --- |
-| Broker timeout, PostgreSQL tạm không dùng được | `Reject` `RETRY_LATER` kèm `retry_after_ms`, hoặc `SessionClosed` `SERVER_UNAVAILABLE`; không tăng mốc | Giữ bản ghi. Chờ theo backoff có jitter, không ngắn hơn `retry_after_ms`, và đọc lại mốc khi reconnect. |
+| Broker timeout hoặc PostgreSQL không dùng được trước commit | `Reject` `RETRY_LATER` kèm `retry_after_ms`, hoặc `SessionClosed` `SERVER_UNAVAILABLE`; không tăng mốc | Giữ bản ghi. Chờ theo backoff có jitter, không ngắn hơn `retry_after_ms`, và đọc lại mốc khi reconnect. |
 | Agent Management không trả lời lúc mở phiên | `SessionClosed` `SERVER_UNAVAILABLE` kèm `retry_after_ms` (04.3 mục 10.2) | Nối lại theo backoff, thử địa chỉ gateway kế tiếp nếu có. |
+| `Hello` mang epoch đã nghỉ | `SessionClosed` `QUEUE_EPOCH_RETIRED` (đề xuất, mục “Thay đổi hợp đồng Phase 2 chờ duyệt”) | Không gửi lại hàng đợi cũ. Tạo hàng đợi mới, đánh số từ 1, ghi log số bản ghi bỏ lại rồi nối lại theo lịch thử lại Q34. |
 | Lô bắt đầu sau mốc + 1 | `Reject` `SEQ_GAP` và `expected_seq` | Gửi từ `expected_seq`. Bản ghi đã bỏ thì gửi `GapNotice`, không giả lập `Ack`. |
-| `GapNotice` không bắt đầu ở mốc + 1 hoặc khoảng sai | `Reject` `INVALID_GAP` và `expected_seq` | Sửa khoảng theo `expected_seq`. Lặp lại là lỗi phần mềm. |
-| Cùng khoảng đang giữ chỗ, khác fingerprint | `Reject` `SEQ_CONFLICT` | Dừng luồng lỗi để đối soát. Dữ liệu chẩn đoán ghi mã lỗi, stream, khoảng số và định danh agent, tránh ghi payload. |
+| `GapNotice` không bắt đầu ở mốc + 1 hoặc khoảng sai | `Reject` `INVALID_GAP` và `expected_seq` nếu còn số | Hết số thì dừng luồng, còn số thì sửa khoảng theo `expected_seq`. Lặp lại là lỗi phần mềm. |
+| Cùng số đang giữ chỗ, khác fingerprint dù lô đổi khoảng | `Reject` `SEQ_CONFLICT` | Dừng luồng lỗi để đối soát. Dữ liệu chẩn đoán ghi mã lỗi, stream, khoảng số và định danh agent, tránh ghi payload. |
 | Kiểu lô chưa hỗ trợ, sai cấu trúc, `count` không khớp hoặc vượt giới hạn | `Reject` `UNSUPPORTED_VERSION` hoặc `INVALID_BATCH` | Giữ lô lỗi để chẩn đoán, báo lỗi phần mềm và cần thao tác có kiểm soát để bỏ lô trước khi tiếp tục. |
 | Phiên mới cùng `install_id` thay phiên này | `SessionClosed` `REPLACED` | Dừng phiên cũ, không nối lại từ phiên này. |
-| Phiên mới khác `install_id` hoặc `machine_guid` trong khi phiên khác còn sống (máy nhân bản) | `SessionClosed` `DUPLICATE_SESSION`; Agent Management tạo cảnh báo (04.3 mục 9.3 bước 3) | Ghi nhận và dừng nối lại tự động; hành vi của agent thật theo thiết kế phía agent. |
+| Sai `install_id` hoặc `machine_guid` kể cả khi offline, trừ ngoại lệ GUID ở 04.3 mục 9.3 | `SessionClosed` `DUPLICATE_SESSION`; Agent Management tạo cảnh báo (04.3 mục 9.3 bước 3) | Ghi nhận và dừng nối lại tự động; hành vi của agent thật theo thiết kế phía agent. |
 | Chứng chỉ bị thu hồi, Gateway nhận ra qua danh sách thu hồi hoặc Agent Management trả lúc mở phiên | `SessionClosed` `CERT_REVOKED` | Xử lý như nhận lệnh huỷ đăng ký (04.3 mục 9.7 bước 4). |
 | Agent đã huỷ đăng ký | `SessionClosed` `UNENROLLED` | Như trên. |
 | Gateway dừng có kế hoạch | `SessionClosed` `SERVER_SHUTDOWN`, có thể kèm `retry_after_ms` | Nối lại địa chỉ gateway khác, hoặc cùng địa chỉ sau thời gian chờ. |
-| Frame đầu không phải `Hello`, `Hello` sai khuôn dạng, frame quá lớn | `SessionClosed` `PROTOCOL_ERROR` | Báo lỗi phần mềm. |
+| Frame đầu không phải `Hello`, `Hello` sai khuôn dạng, frame quá lớn | `SessionClosed` `PROTOCOL_ERROR`; frame vượt cả trần đọc 1 MiB của gRPC nhận status `RESOURCE_EXHAUSTED` vì stream đã kết thúc trước khi Gateway gửi được `SessionClosed` | Báo lỗi phần mềm. |
 | Trong lô có một bản ghi hợp lệ về wire nhưng sai quy tắc ánh xạ | `Ack` theo kết quả ghi bus | Phần chuẩn hoá xử lý bản ghi đó qua DLQ, còn bản ghi hợp lệ đi tiếp. |
+
+### Thay đổi hợp đồng Phase 2 chờ duyệt
+
+Các khối Protobuf ở trên giữ hợp đồng đang chạy để `make proto-sync` còn khớp với `proto/` của repo. Bảng dưới liệt kê phần Phase 2 phải thêm vào proto và hợp đồng nội bộ ở việc 2.1 và 2.4. Tên, số trường và giá trị enum là đề xuất của người viết, chưa chốt (việc mở 15). Chỉ thêm giá trị và trường mới, không đổi số đã có.
+
+| Hợp đồng | Thay đổi | Nơi quy định hành vi |
+| --- | --- | --- |
+| `CloseReason` trong `uplink.proto` | Thêm `CLOSE_REASON_QUEUE_EPOCH_RETIRED = 8`: epoch của `Hello` đã nghỉ, Agent tạo hàng đợi mới rồi nối lại. Agent cũ chưa biết giá trị này xử lý như lý do không xác định. | Mục “Mở phiên và đối chiếu mốc” |
+| `OpenSession` trong `agent_management.proto` | Nhận thêm `queue_epoch` và `last_seen_ack` từng luồng. Trả mốc từng luồng hoặc kết quả “hàng đợi đã nghỉ” để Gateway đóng phiên. | Mục “Mở phiên và đối chiếu mốc” |
+| `ReserveUplink`, `CommitUplink`, `DeclareGap` | RPC mới của Agent Management cho Gateway: giữ chỗ từng bản ghi, xác nhận sau khi broker ghi đủ, khai báo khoảng đã bỏ. Lỗi tạm thời gồm cả phạm vi bị chặn sau khôi phục. | Mục “Trình tự ghi lô” và “Khai báo khoảng đã bỏ” |
+| `GetUplinkHolds` | RPC mới cho API Gateway, trả mọi khoảng chặn đọc của TELEMETRY, ALERT và SCAN kèm dấu hoàn tất; quá 1.024 khoảng trả lỗi cho cả ảnh chụp. | [06.23 mục 3](23-danh-tinh-va-quan-tri.md) |
+| Header `edr-type`, `edr-version` trên `agent.status` và bản tin `Status` | Phân loại tin trước khi giải mã. Tin thiếu cả hai header là `AgentPresence` Phase 1. Trường tên Máy trong `Status` khai báo `optional` để phân biệt thiếu hẳn với chuỗi rỗng. | Mục “Protobuf: trạng thái kết nối Agent”, việc mở 14 |
 
 ## Một cổng cho đăng ký, phiên và tải gói
 
@@ -608,10 +946,23 @@ Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận
 - Đổi nhóm của máy lúc lô đang pending. Retry lấy nhóm đã giữ chỗ. Lô kế tiếp lấy nhóm mới.
 - Gửi lô bắt đầu từ 43 khi mốc còn 41. Gateway báo cần 42. Sau khi 42 được nhận, lô từ 43 đi tiếp.
 - Agent chia lô lại: lô 42–44 mất phản hồi sau khi đã ghi bus, lần sau gửi 42–50. Mốc lên 50. Bản ghi 42–44 có thể có hai bản vật lý nhưng một bản logic, cùng nhóm và thời điểm nhận.
-- Lô chồng lên mốc: mốc 45, agent gửi 43–48. Gateway nhận, mốc lên 48. Lô 40–44 khi mốc 45 nhận `Ack` 45 và không ghi bus.
+- Lô chồng lên mốc: mốc 45, agent gửi 43–48. Gateway chỉ ghi 46–48, mốc lên 48. Lô 40–44 khi mốc 45 nhận `Ack` 45 và không ghi bus.
 - Hàng đợi đầy: mốc 41, agent bỏ 42–1000 rồi gửi `GapNotice` 42–1000. Mốc lên 1000, có một dòng khoảng `kind = 1`, lô từ 1001 đi tiếp. `GapNotice` bắt đầu từ 50 nhận `INVALID_GAP` với `expected_seq = 42`.
 - Agent tạo lại hàng đợi: epoch mới, số bắt đầu từ 1 trong khi mốc cũ là 5000. Server ghi khoảng `kind = 2`, mốc về 0, bản ghi mới được ghi với định danh mới và không bị coi là bản gửi lại.
 - Khôi phục PostgreSQL về bản sao lưu cũ: agent báo mốc 500, server có 300. Server nhận 500, ghi khoảng `kind = 3` từ 301 tới 500, luồng chạy tiếp mà không kẹt `SEQ_GAP`.
+- Khôi phục về epoch A khi Agent đã nhận 500 trên B. Mở lại hai lần chỉ có một khoảng loại 2 cho A và một khoảng loại 3 cho B từ 1–500. Nhận tiếp 501. Thử không có dòng tiến độ và mốc 0, không tạo khoảng rỗng.
+- Đặt mốc cũ bằng MaxInt64, thử lô trùng, khai báo bỏ và đổi epoch. Không cộng tràn, không sinh khoảng loại 2. Thử thêm MaxInt64 − 1 để kiểm khoảng bắt đầu đúng số cuối.
+- Nâng cấp hồ sơ tên rỗng và toàn khoảng trắng. Giữ 44, cập nhật tên rồi gửi lại. 44 vẫn chưa biết tên, 45 nhận tên mới.
+- Cùng mốc 43 sau restore, chặn 44 qua restart và đổi nhóm. Thử lô 44–50, khai báo bỏ 44, luồng khác, thiếu byte gốc và lỗi giữa giao dịch mở lại. Sau đối soát, 44 đổi nội dung phải trả `SEQ_CONFLICT`.
+- Hàng đợi đã nghỉ: A có mốc 43 và 44 đã giữ chỗ cho Kế toán. Agent chuyển sang B, Máy chuyển sang Nhân sự, rồi gửi lại A với mốc 43 và với mốc 30. Cả hai lần đều nhận `QUEUE_EPOCH_RETIRED`. Không tạo chỗ giữ, khoảng mất hay mốc mới, phiên đang mở giữ nguyên và kho không có bản nào của 31–44 thuộc Nhân sự. Simulator tạo C và gửi tiếp.
+- Sau restore, bản sao có A là hiện hành, còn kho có thêm B và C, C nhận muộn hơn. C được ghi ở trạng thái chưa xác định, B ở trạng thái đã nghỉ. Ảnh đĩa cũ mở phiên bằng B bị từ chối. Agent mở phiên bằng C thì A nghỉ.
+- Cận chặn: bản sao có mốc 43, kho còn tới 47. Khoảng chặn là 44–47, nên 48 trở đi nhận bình thường. Epoch đã nghỉ không có khoảng chặn và lịch sử của nó vẫn đọc được. Ẩn dữ liệu của một Agent: Agent đó bị chặn 1 đến MaxInt64 cho mọi epoch, Agent khác vẫn nhận. Ẩn cả một kho: lệnh phục hồi báo lỗi và dịch vụ chưa mở.
+- Thiếu bằng chứng: topic nguồn đã hết hạn, DLQ không có 45. Khoảng 45 giữ chặn, lô 44–50 nhận `RETRY_LATER`, số đo tuổi khoảng chặn tăng. Hai nhóm vẫn không thấy 45.
+- `Status` cũ: consumer đọc chậm một `Status` của phiên đã bị thay thế. Tin vẫn được áp nếu cùng bản cài và epoch hiện hành. Tin của epoch đã nghỉ bị bỏ qua.
+- Tên Máy có tab hoặc NBSP ở đầu, cuối: lưu sau khi cắt như `strings.TrimSpace`. Chèn trực tiếp tên chưa cắt bị PostgreSQL từ chối.
+- Xen kẽ bản gộp Phase 1, Status, ngắt kết nối và tin lỗi header. Kiểm không làm sống lại phiên, không áp lại tin cũ, bản hợp lệ tiếp theo vẫn được xử lý.
+- Giữ 42–44 rồi gửi lại 44–50 với nội dung 44 thay đổi. Kiểm `SEQ_CONFLICT` khi mốc là 43. Kiểm riêng mất hàng giữ chỗ sau khi ghi bus theo Q50.
+- Thử 256 và 257 phần tử, lô đơn đúng 256 KiB và vượt 1 byte. Kiểm phục hồi mạng ngay khi bắt đầu nghỉ và khi không có tín hiệu.
 - Máy nhân bản: phiên thứ hai khác `install_id` nhận `DUPLICATE_SESSION`, phiên đầu vẫn chạy, có cảnh báo.
 - Agent Management dừng lúc mở phiên: agent nhận `SERVER_UNAVAILABLE` kèm `retry_after_ms` và nối lại sau khi Agent Management chạy lại.
 - Một cổng: kết nối không chứng chỉ gọi được Enroll nhưng bị từ chối ở `Connect` và `GET /pkg/…`. Có chứng chỉ thì mở phiên và tải gói có `Range` trên cùng cổng. Lặp lại qua HTTP proxy lab. Chứng chỉ đã thu hồi: `Connect` nhận `CERT_REVOKED`, `GET /pkg/…` nhận `403`.
@@ -627,7 +978,7 @@ Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận
 | 3 | 04.3 mục 10.1 | Agent tự thử lần lượt danh sách địa chỉ gateway | Chưa có. Danh sách địa chỉ trả trong `EnrollResult` (06.11). |
 | 4.1 | 04.3 mục 9.2 | Giao thức đăng ký | Thuộc 06.11. Chỉ có quy tắc dùng chung cổng ở mục "Một cổng cho đăng ký, phiên và tải gói". |
 | 4.2, 4.4, 5 | 04.3 mục 9.3 | Giao thức của phiên: lấy phần còn thiếu lúc nối, nhận policy và lệnh mới, báo online, offline | Một phần: `Hello`, `HelloResult`, `Heartbeat`, `SessionClosed`, mục "Mở phiên và đối chiếu mốc" và "Lỗi và hành vi reconnect". Gửi xuống chưa có; giữ chỗ số trường 10–19. |
-| 5.2 | 04.3 mục 10.2 | Thử lại với thời gian chờ tăng dần; mã lỗi tạm thời | `SERVER_UNAVAILABLE`, `RETRY_LATER` kèm `retry_after_ms`. Công thức backoff chưa có. |
+| 5.2 | 04.3 mục 10.2 | Thử lại với thời gian chờ tăng dần; mã lỗi tạm thời | `SERVER_UNAVAILABLE`, `RETRY_LATER` kèm `retry_after_ms`. Tham số thử lại của simulator ở mục “Protobuf tối thiểu cho lab”, đoạn “Hàng đợi simulator”. Còn đối chiếu với EDR Agent. |
 | 7 | 04.2 mục 11 | Báo số telemetry bị bỏ khi hàng đợi đầy | `GapNotice`, mục "Khai báo khoảng đã bỏ". |
 | 9.2, 9.3 | 04.3 mục 9.7 | Vòng đời agent; cách tính mã gỡ từ `uninstall_secret` | Chưa có (LLD luồng 9.7). |
 | 11 | 04.3 mục 9.5 | Server nâng cấp trước agent | Chưa có. |
@@ -641,15 +992,20 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Khoảng thiếu do agent bỏ dữ liệu.** Hàng đợi đầy thì agent bỏ telemetry cũ nhất và báo số bị bỏ trong `Status`. Nếu agent đã cấp số cho phần bị bỏ, khoảng thiếu nằm ngay sau mốc đã nhận. Theo quy tắc hiện tại, Gateway giữ mốc cũ và trả `SEQ_GAP` mãi, luồng đứng yên đúng lúc máy vừa mất mạng lâu. Đề xuất: agent gửi bản tin khai báo khoảng đã bỏ (luồng, từ số, đến số, số bản ghi, lý do). Agent Management ghi khoảng mất, dời mốc, báo vận hành và hiện trên chi tiết máy. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `GapNotice`, bảng `agent_receive_gap`, mục "Khai báo khoảng đã bỏ", bảng lỗi. Còn chờ nhóm agent nhận gửi `GapNotice` khi bỏ bản ghi. | [04.2, mục 7.2 và 11](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead, nhóm agent, dev backend | Trước khi chốt mã lỗi (việc mở 6) và trước khi tích hợp agent thật |
-| 2 | **Số thứ tự theo lô hay theo bản ghi.** Thiết kế hiện tại cần agent giữ nguyên byte và cách chia lô qua restart. 04.2 chỉ ghi hàng đợi SQLite có số thứ tự và xác nhận, không nói số gắn với bản ghi hay với lô, và không cam kết giữ nguyên lô. Nếu agent chia lô lại khi gửi lại, fingerprint lệch thành `SEQ_CONFLICT` và `event_id` đổi theo, nên không còn nhận ra bản trùng. Đề xuất: đánh số từng bản ghi; lô mang `first_seq` và `count`; `Ack` là số lớn nhất đã nhận liền mạch; `event_id` tính từ `(agent_id, stream, record_seq)`. Nếu giữ số theo lô, cần nhóm agent cam kết bằng văn bản. Kết quả việc này đổi công thức định danh ở 06.4 mục 2. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `UplinkBatch` (`first_seq`, `count`), bảng `agent_receive_cursor`, mục "Trình tự ghi lô". 06.4 mục 2, 6 và LLD 9.1 mục 2, 3, 6 đã sửa theo. Kế hoạch mục 1, việc 2.1 và mục 4 đã sửa theo. | [04.2, mục 7.2 và 8.1](../02-kien-truc-agent-windows-ban-01-04.html) · [06.4, mục 2](04-luoc-do-su-kien.md) | Techlead, nhóm agent | Trước khi viết mã 2.1 |
-| 3 | **Số thứ tự bị lùi.** (a) Agent tạo lại hàng đợi, ví dụ khi SQLite hỏng, nên số đếm lại từ 1. Server đang có mốc N trả mốc cũ mà không ghi, vì chỉ giữ fingerprint của lô gần nhất, nên dữ liệu mới bị bỏ âm thầm. (b) Server khôi phục PostgreSQL từ bản sao lưu: mốc server lùi về sau mốc agent, trong khi agent đã xoá phần đã được `Ack`, nên luồng kẹt ở `SEQ_GAP`. Đề xuất: thêm `stream_epoch` (mã ngẫu nhiên sinh khi tạo hàng đợi) vào `Hello`, khoá tiến độ nhận và `event_id`. Quy định: mốc agent báo trong `Hello` cao hơn mốc server thì server nhận mốc agent và ghi khoảng mất. Thêm hai ca này vào mục "Ca kiểm thử xuyên qua interface". **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `Hello.queue_epoch` (tên thay cho `stream_epoch`, vì một hàng đợi chung cho mọi luồng), bảng tiến độ, mục "Mở phiên và đối chiếu mốc", hai ca kiểm thử. 06.4 mục 2 (envelope, `event_id`) đã sửa theo. Kế hoạch việc 7.3 đã sửa theo. | Mục "Trình tự ghi lô", bước 2 · [Kế hoạch, việc 7.3](../04-ke-hoach-trien-khai-backend-va-console.md) | Techlead, nhóm agent, dev backend | Trước khi viết mã 2.1 |
+| 1 | **Khoảng thiếu do agent bỏ dữ liệu.** Hàng đợi đầy thì agent bỏ telemetry cũ nhất và báo số bị bỏ trong `Status`. Nếu agent đã cấp số cho phần bị bỏ, khoảng thiếu nằm ngay sau mốc đã nhận. Theo quy tắc hiện tại, Gateway giữ mốc cũ và trả `SEQ_GAP` mãi, luồng đứng yên đúng lúc máy vừa mất mạng lâu. Đề xuất: agent gửi bản tin khai báo khoảng đã bỏ (luồng, từ số, đến số, số bản ghi, lý do). Agent Management ghi khoảng mất, dời mốc, báo vận hành và hiện trên chi tiết máy. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `GapNotice`, bảng `agent_receive_gap`, mục "Khai báo khoảng đã bỏ", bảng lỗi. Còn chờ nhóm agent nhận gửi `GapNotice` khi bỏ bản ghi. **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). `GapNotice` và khoảng loại 1. Còn đối chiếu chính sách bỏ dữ liệu với đội Agent. **Cuối Phase 2 (ticket 20, 20/12/2026):** Lab đã chạy `GapNotice` và khoảng loại 1 (ticket 15; `TestSimulatorQueueFullScenario`, `TestGapNoticeMovesCursorPastDroppedRecords`). Chính sách bỏ dữ liệu của EDR Agent vẫn mở, chuyển sang lúc tích hợp Agent thật (spec Phase 2, Out of Scope). | [04.2, mục 7.2 và 11](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead, nhóm agent, dev backend | Trước khi chốt mã lỗi (việc mở 6) và trước khi tích hợp agent thật |
+| 2 | **Số thứ tự theo lô hay theo bản ghi.** Thiết kế hiện tại cần agent giữ nguyên byte và cách chia lô qua restart. 04.2 chỉ ghi hàng đợi SQLite có số thứ tự và xác nhận, không nói số gắn với bản ghi hay với lô, và không cam kết giữ nguyên lô. Nếu agent chia lô lại khi gửi lại, fingerprint lệch thành `SEQ_CONFLICT` và `event_id` đổi theo, nên không còn nhận ra bản trùng. Đề xuất: đánh số từng bản ghi; lô mang `first_seq` và `count`; `Ack` là số lớn nhất đã nhận liền mạch; `event_id` tính từ `(agent_id, stream, record_seq)`. Nếu giữ số theo lô, cần nhóm agent cam kết bằng văn bản. Kết quả việc này đổi công thức định danh ở 06.4 mục 2. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `UplinkBatch` (`first_seq`, `count`), bảng `agent_receive_cursor`, mục "Trình tự ghi lô". 06.4 mục 2, 6 và LLD 9.1 mục 2, 3, 6 đã sửa theo. Kế hoạch mục 1, việc 2.1 và mục 4 đã sửa theo. **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). Đánh số và giữ chỗ từng bản ghi. Đổi lô giữ nguyên ID. | [04.2, mục 7.2 và 8.1](../02-kien-truc-agent-windows-ban-01-04.html) · [06.4, mục 2](04-luoc-do-su-kien.md) | Techlead, nhóm agent | Trước khi viết mã 2.1 |
+| 3 | **Số thứ tự bị lùi.** (a) Agent tạo lại hàng đợi, ví dụ khi SQLite hỏng, nên số đếm lại từ 1. Server đang có mốc N trả mốc cũ mà không ghi, vì chỉ giữ fingerprint của lô gần nhất, nên dữ liệu mới bị bỏ âm thầm. (b) Server khôi phục PostgreSQL từ bản sao lưu: mốc server lùi về sau mốc agent, trong khi agent đã xoá phần đã được `Ack`, nên luồng kẹt ở `SEQ_GAP`. Đề xuất: thêm `stream_epoch` (mã ngẫu nhiên sinh khi tạo hàng đợi) vào `Hello`, khoá tiến độ nhận và `event_id`. Quy định: mốc agent báo trong `Hello` cao hơn mốc server thì server nhận mốc agent và ghi khoảng mất. Thêm hai ca này vào mục "Ca kiểm thử xuyên qua interface". **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `Hello.queue_epoch` (tên thay cho `stream_epoch`, vì một hàng đợi chung cho mọi luồng), bảng tiến độ, mục "Mở phiên và đối chiếu mốc", hai ca kiểm thử. 06.4 mục 2 (envelope, `event_id`) đã sửa theo. Kế hoạch việc 7.3 đã sửa theo. **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). Phân biệt epoch mới, mất mốc và mốc lùi theo bảng mở phiên, gồm Q49–Q50. **Đã chốt** sau review lần 2 (người dùng, 19/12/2026, 04.3 v0.11): từ chối hàng đợi đã nghỉ. | Mục "Trình tự ghi lô", bước 2 · [Kế hoạch, việc 7.3](../04-ke-hoach-trien-khai-backend-va-console.md) | Techlead, nhóm agent, dev backend | Trước khi viết mã 2.1 |
 | 4 | **Hợp đồng dùng chung và mã tài liệu.** 04.3 và 04.2 quy định schema protobuf dùng chung với agent, do Techlead giữ; nhóm agent tự dựng server giả lập. Bản lab ở đây là hợp đồng riêng của backend, nên dễ lệch với bản nhóm agent dùng. Mã 06.1 cũng đã được dẫn với nội dung khác: 04.3 dẫn 06.1 mục 3, 4.1, 4.2, 4.4, 5, 5.2, 9.2, 9.3 và 11; 04.2 dẫn 06.1 mục 7 (báo số bị bỏ) và cột "Luồng (06.1)". Đề xuất: gửi tài liệu này cho Techlead như bản đề xuất của schema chung, kèm fixture byte để hai bên cùng kiểm. Hỏi Techlead nên đặt mã gì, hoặc dựng lại cấu trúc theo các mục đang được dẫn. **Đang làm (07/12/2026).** Thêm mục "Đối chiếu với các mục 06.1 được dẫn". Bảng thay đổi 0.7 của 04.3 mô tả nội dung hiện có của 06.1 chính thức (mục 4.1 "còn ghi gateway kiểm token"). 04.2 và 04.3 còn liên kết tới `../06-thiet-ke-chi-tiet/README.md`, và 04.2 liên kết tới `../06-thiet-ke-chi-tiet/03-edr-scan-adapter-sdk.md`, nên thư mục 06 gốc đã có tài liệu và 06.1 chính thức có thể đã có. Xin bản đó từ Techlead trước khi viết tiếp. | [04.3, mục 3, 9.2–9.7, 10 và 12.3](../03-kien-truc-backend-ban-01-04.html) · [04.2, mục 11 và 17](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead | Trước khi review bản nháp |
 | 5 | **`Hello` cần phiên bản từng mục policy.** 04.3 mục 9.3 bước 1 ghi agent gửi phiên bản từng mục policy. Bản lab chỉ có một `policy_version`. Đề xuất `repeated` cặp (mục, phiên bản). **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `Hello.policy_versions`, `PolicySectionVersion`. Tên mục policy chốt ở LLD luồng 9.3. | [04.3, mục 9.3](../03-kien-truc-backend-ban-01-04.html) | Dev backend, Techlead | Trước khi chốt proto lab |
 | 6 | **Mã lỗi và frame còn thiếu.** Thiếu `UNENROLLED`, `DUPLICATE_SESSION` (04.3 mục 9.3 bước 3) và mã lỗi tạm thời khi không gọi được Agent Management, mà 04.3 mục 10.2 ghi "06.1 cần thêm". `Reject.code` nên là enum để agent phân loại. Thêm frame đóng phiên kèm lý do: bị phiên mới thay, trùng phiên, chứng chỉ bị thu hồi, đã huỷ đăng ký. Giữ chỗ số trường trong `AgentFrame` và `GatewayFrame` cho `Status`, `CommandResult`, `PolicyUpdate`, `Command`, `PackageNotice` và `Ack` chiều xuống, để các LLD sau không dùng trùng số. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `RejectCode`, `CloseReason`, `SessionClosed`, `reserved 10 to 19`, bảng lỗi. `Status` và `CommandResult` đi trong `UplinkBatch` theo luồng `STATUS`, `COMMAND_RESULT`, nên không cần số trường riêng. Mã lỗi của Enroll thuộc 06.11. | [04.3, mục 9.3, 10.2 và 12.3](../03-kien-truc-backend-ban-01-04.html) | Dev backend, Techlead | Trước khi chốt proto lab |
-| 7 | **Một cổng cho phiên và tải gói.** Agent tải gói bằng `GET /pkg/…` qua mTLS, cùng cổng với phiên (04.3 mục 9.5 bước 7, mục 9.6 bước 5). Nếu phiên dùng gRPC, Gateway phải phục vụ cả gRPC lẫn HTTP tải tiếp trên một cổng. Đưa vào thử nghiệm R9, gồm cả đường qua HTTP proxy (`TS-COM-09`). **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: mục "Một cổng cho đăng ký, phiên và tải gói", ca kiểm thử một cổng. Còn đo ở R9. | [04.3, mục 9.5–9.6 và việc mở 1](../03-kien-truc-backend-ban-01-04.html) | Techlead, dev backend | Thử nghiệm R9 |
+| 7 | **Một cổng cho phiên và tải gói.** Agent tải gói bằng `GET /pkg/…` qua mTLS, cùng cổng với phiên (04.3 mục 9.5 bước 7, mục 9.6 bước 5). Nếu phiên dùng gRPC, Gateway phải phục vụ cả gRPC lẫn HTTP tải tiếp trên một cổng. Đưa vào thử nghiệm R9, gồm cả đường qua HTTP proxy (`TS-COM-09`). **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: mục "Một cổng cho đăng ký, phiên và tải gói", ca kiểm thử một cổng. Còn đo ở R9. **Cuối Phase 2 (ticket 20, 20/12/2026):** Thử tải 2B (ticket 19) đo phiên một cổng với 100 Agent: `Ack` p95 66 ms, p99 79 ms. Khi 99 Agent gửi bù cùng lúc, Gateway trả 5 771 `RETRY_LATER` vì trần 64 lô đồng thời, khoảng cách `Ack` lớn nhất 4,9 giây ([LLD 9.1 mục 6](09-01-xu-ly-su-kien.md)). Chưa đo tải gói đồng thời và đường proxy dưới tải; vẫn mở ở R9. | [04.3, mục 9.5–9.6 và việc mở 1](../03-kien-truc-backend-ban-01-04.html) | Techlead, dev backend | Thử nghiệm R9 |
 | 8 | **Tên trong proto lab khác quy tắc STANDARD của `buf lint`.** Quy tắc STANDARD đòi service có hậu tố `Service` (`AgentSessionService`) và RPC dùng message `ConnectRequest`, `ConnectResponse`. 06.1 đặt `AgentSession`, `AgentFrame`, `GatewayFrame`, và các tên này đã dùng trong lab mTLS và tài liệu phía agent. **Đã đưa vào bản nháp, chưa chốt (09/12/2026)**: giữ tên, `buf.yaml` bỏ các quy tắc `SERVICE_SUFFIX`, `RPC_REQUEST_STANDARD_NAME`, `RPC_RESPONSE_STANDARD_NAME` cho `proto/edr/lab/uplink`; ghi trong comment đầu tệp proto. Phương án khác: đổi tên trước khi phát proto cho đội agent. Cùng vấn đề với 06.11 việc mở 9. | [ADR 0003](../adr/0003-hop-dong-lab-trong-buf-module-rieng.md) · [06.11, việc mở 9](11-dang-ky-agent.md) | Techlead | Trước khi phát proto cho đội agent |
-| 9 | **Mốc đã nhận nằm ở Agent Management hay Agent Gateway.** 06.1 đặt `agent_receive_cursor` ở Agent Management, cùng khoá với bản ghi phiên. Spec Phase 0 đặt ở database của Gateway, và ticket 06 code theo spec. Ở việc 2.1, giữ chỗ và xác nhận cần kiểm phiên hiện hành trong cùng giao dịch, nên đề xuất của người viết, chưa chốt: chuyển về Agent Management khi làm việc 2.1, Gateway gọi qua hợp đồng nội bộ. **Đã đưa vào bản nháp, chưa chốt**: Phase 0 đặt ở Gateway. | Mục "Phạm vi và quyết định", "Tiến độ nhận PostgreSQL"; spec Phase 0 mục "Dữ liệu" | Backend, Techlead | Trước việc 2.1 |
-| 10 | **Chu kỳ heartbeat và cách đóng phiên im lặng.** 06.1 chỉ ghi `HelloResult` báo chu kỳ heartbeat. Lab đặt 30 giây và đóng phiên sau ba chu kỳ không có frame, bằng status `DEADLINE_EXCEEDED` không kèm `SessionClosed`. Cần chốt chu kỳ (băng thông của mọi máy so với độ trễ phát hiện mất máy, 04.3 mục 9.3) và có thêm `CLOSE_REASON_IDLE_TIMEOUT` hay không. **Đã đưa vào bản nháp, chưa chốt**: 30 giây, ba chu kỳ. | 04.3 mục 9.3; mục "Hợp đồng gửi và mở lại phiên" | Backend, nhóm agent | Trước Phase 2 |
+| 9 | **Mốc đã nhận nằm ở Agent Management hay Agent Gateway.** **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). Chuyển mốc của Gateway sang Agent Management trong thời gian bảo trì theo ADR 0010. | Mục "Phạm vi và quyết định", "Tiến độ nhận PostgreSQL"; spec Phase 0 mục "Dữ liệu" | Backend, Techlead | Trước việc 2.1 |
+| 10 | **Chu kỳ heartbeat và cách đóng phiên im lặng.** **Đã chốt** cho lab từ Phase 1 (người dùng, 19/12/2026, [bổ sung 06.1 mục 3](../../.scratch/phase-1-danh-tinh/ban-nhap-06-1-phien-agent.md)) mặc định 60 giây và ngắt sau 180 giây im lặng. Mã đóng phiên riêng và chu kỳ của Agent thật cần đối chiếu R9. | 04.3 mục 9.3; mục "Hợp đồng gửi và mở lại phiên" | Backend, nhóm agent | Trước Phase 2 |
 | 11 | **Đường dẫn, mã trả và cách tải tiếp gói.** 06.1 chỉ ghi `GET /pkg/…` và "bị từ chối". Lab dùng `/pkg/agent/{version}/{file}`, `401` khi không có chứng chỉ agent (`403` dành cho chứng chỉ đã thu hồi), `404` cho tên không hợp lệ hoặc tệp không có. Tải tiếp dùng `If-Range` theo `Last-Modified`, chính xác tới giây. Gói thật có chữ ký và băm (04.3 mục 9.5), nên có thể dùng `ETag` là băm của gói. Chưa code `503` kèm `Retry-After` khi quá giới hạn tải đồng thời, cũng chưa chốt giới hạn đó. **Đã đưa vào bản nháp, chưa chốt**: đường dẫn, `401`, `404` và `If-Range` theo `Last-Modified`. | 04.3 mục 9.5 bước 7; mục "Một cổng cho đăng ký, phiên và tải gói" | Backend, nhóm agent | Trước Phase 6 (gói cập nhật thật) |
-| 12 | **Phần restart agent chưa kiểm được ở Phase 0.** (a) Agent gửi `last_seen_ack` đã lưu trong `Hello`, nhưng Gateway Phase 0 chưa đối chiếu mốc agent báo (mục "Mở phiên và đối chiếu mốc"), nên gửi sai vẫn không lộ. (b) "Server nhận mỗi bản ghi một lần" Phase 0 chỉ suy ra từ mốc đã nhận, vì chưa ghi bản ghi vào Redpanda. (c) Chưa có ca agent chia lại lô cho phần đã gửi mà chưa có `Ack`, vì Phase 0 chưa giữ chỗ (`pending_*`). **Đã đưa vào bản nháp, chưa chốt:** thêm các test này khi có đối chiếu mốc (Phase 2) và khi có Redpanda, giữ chỗ (việc 2.1). | Ticket 09 của Phase 0; mục "Trình tự ghi lô" | Backend | Việc 2.1 và Phase 2 |
+| 12 | **Phần restart agent chưa kiểm được ở Phase 0.** (a) Agent gửi `last_seen_ack` đã lưu trong `Hello`, nhưng Gateway Phase 0 chưa đối chiếu mốc agent báo (mục "Mở phiên và đối chiếu mốc"), nên gửi sai vẫn không lộ. (b) "Server nhận mỗi bản ghi một lần" Phase 0 chỉ suy ra từ mốc đã nhận, vì chưa ghi bản ghi vào Redpanda. (c) Chưa có ca agent chia lại lô cho phần đã gửi mà chưa có `Ack`, vì Phase 0 chưa giữ chỗ (`pending_*`). **Đã đưa vào bản nháp, chưa chốt:** thêm các test này khi có đối chiếu mốc (Phase 2) và khi có Redpanda, giữ chỗ (việc 2.1). **Đã chốt** cho lab Phase 2 (người dùng, 19/12/2026, 04.3 v0.9). Kiểm `last_seen_ack`, chia lại lô và ID logic trên bus và kho. Còn chạy thử khi triển khai. **Cuối Phase 2 (ticket 20, 20/12/2026):** Đã chạy `TestPlanLostAckResendsOnlyUnconfirmed`, `TestLostCommitReplyClosesSessionAndAgentSendsOnlyUnconfirmed`, `TestEventSinkReplayInDifferentBatchesKeepsLogicalIDs` và ca 1–2 của `make lab-events` (ticket 14, 20). Phần chạy với EDR Agent thật chuyển sang lúc tích hợp Agent. | Ticket 09 của Phase 0; mục "Trình tự ghi lô" | Backend | Việc 2.1 và Phase 2 |
+| 13 | **Fingerprint của phần tử.** **Đã đưa vào bản nháp, chưa chốt** cách ghép phiên bản big-endian và byte protobuf gốc. Kiểm fixture khi chia lại lô và khôi phục. **Cuối Phase 2 (ticket 20, 20/12/2026):** Đã triển khai theo bản nháp (`uplinkcontract.Fingerprint`, fixture `TestKT05ElementFingerprints`) và kiểm khi chia lại lô, gửi lại sau khôi phục (`make lab-events` ca 1 và 6). Vẫn chờ Techlead chốt. | Mục “Trình tự ghi lô”, bước 1 | Techlead, backend | Trước việc 2.1 |
+| 14 | **Phân loại agent.status.** **Đã đưa vào bản nháp, chưa chốt** tên và giá trị hai header, schema Status và fixture tương thích Phase 1. Ticket 16 (20/12/2026) đưa vào mã lab hai header, `StatusBatchV1`, `AgentStatus` và bộ đếm theo mã lỗi; vẫn chờ Techlead và đội Agent chốt. **Cuối Phase 2 (ticket 20, 20/12/2026):** Mã lab chạy qua `make lab-events`, `make lab-console` và `make lab-upgrade`. Vẫn chờ Techlead và đội Agent chốt. | Mục “Protobuf: trạng thái kết nối Agent” | Techlead, backend | Trước việc 2.4 |
+| 15 | **Hợp đồng và cơ chế Phase 2 chưa có trong proto.** **Đã đưa vào bản nháp, chưa chốt** các thay đổi ở mục “Thay đổi hợp đồng Phase 2 chờ duyệt”: `QUEUE_EPOCH_RETIRED`, mở rộng `OpenSession`, `ReserveUplink`, `CommitUplink`, `DeclareGap`, `GetUplinkHolds`. Cũng chưa chốt lệnh phục hồi và cận chặn theo kho. **Đã chốt** (người dùng, 19/12/2026, sau review lần 3): khôi phục trong lab là bảo trì có kế hoạch; cờ bảo trì ngoài PostgreSQL, phát hiện restore tự động, chụp bằng chứng và cách ly phần thiếu bằng chứng để Phase 7. Thêm vào `proto/`, chạy `make proto-generate` và cập nhật khối proto ở đây trong cùng PR với mã 2.1. **Đã đưa vào bản nháp, chưa chốt** (ticket 03 của Phase 2, 20/12/2026): `QUEUE_EPOCH_RETIRED` đã vào `proto/` và khối proto, là `CloseReason` 8 ở đây và `OpenSessionErrorReason` 4 ở 06.11. **Đã đưa vào bản nháp, chưa chốt** (ticket 09): RPC `GetUplinkHolds` có hợp đồng tại 06.11 và đã dùng trên đường đọc kho. **Đã đưa vào bản nháp, chưa chốt** (ticket 15): RPC `DeclareGap` có hợp đồng tại 06.11; Gateway gọi khi nhận `GapNotice`. **Đã đưa vào bản nháp, chưa chốt** (ticket 13, 20/12/2026): lệnh phục hồi `receive-hold restore\|reconcile`, role `agent_management_restore`, cận chặn theo ba kho và lý do `UPLINK_ERROR_REASON_RECEIVE_HELD`, theo dòng “Thay đổi 20/12/2026” của ticket 13. **Cuối Phase 2 (ticket 20, 20/12/2026):** Mọi thay đổi ở mục “Thay đổi hợp đồng Phase 2 chờ duyệt” đã triển khai theo bản nháp và qua nghiệm thu 2A, 2B (ticket 14, 20). Vẫn chờ chốt tên trường và số enum trước khi phát proto cho đội Agent. **Đã chốt** (người dùng, 20/12/2026): thay khoảng chặn mọi epoch bằng khoảng theo epoch khi kho đọc lại được làm ở Phase 2 (`receive-hold reconcile`, mục Q50 bước 1), không dời sang Phase 7. **Đã đưa vào bản nháp, chưa chốt** (ticket 04, 20/12/2026): hai giới hạn lô đo trên trường `payload`, thứ tự kiểm trước `INVALID_BATCH`, simulator từ chối bản ghi đơn quá 256 KiB, cách dừng luồng sau `SEQ_CONFLICT` (dòng thay đổi của ticket 04 và mục (6) của dòng lượt sửa cuối). **Đã đưa vào bản nháp, chưa chốt** (ticket 17, 20/12/2026): tag TELEMETRY 11–16 và `AlertBatchV1` cho Agent sản phẩm; chờ hợp đồng với đội EDR Agent (việc mở 4). | Mục “Thay đổi hợp đồng Phase 2 chờ duyệt” và “Mất dữ liệu giữ chỗ sau khôi phục” · [ADR 0011](../adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md) | Techlead, backend | Trước việc 2.1 |
+| 16 | **EDR Agent và hàng đợi đã nghỉ.** 04.2 chưa định nghĩa `queue_epoch`. Hỏi đội Agent: Agent có thể quay lại hàng đợi cũ không (khôi phục ảnh đĩa, snapshot VM, sao chép thư mục dữ liệu), phát hiện bằng cách nào, và bản ghi phát sinh sau khi khôi phục được chuyển sang hàng đợi mới hay bị bỏ. Server từ chối hàng đợi đã nghỉ theo quyết định ngày 19/12/2026. Hỏi thêm ca khôi phục ảnh đĩa trong cùng hàng đợi: bộ đếm số của Agent lùi về 30 trong khi server có mốc 50, số 31–50 mới bị cấp lại rồi bị xoá sau `HelloResult`. **Cuối Phase 2 (ticket 20, 20/12/2026):** Chưa có trả lời của đội Agent; chuyển sang lúc tích hợp EDR Agent thật (spec Phase 2, Out of Scope). | Mục “Mở phiên và đối chiếu mốc” · [04.2, mục 11](../02-kien-truc-agent-windows-ban-01-04.html) | Techlead, nhóm agent | Trước khi tích hợp agent thật |
+| 17 | **Giới hạn số khoảng chặn trong một lượt đọc.** `GetUplinkHolds` trả toàn bộ phạm vi chặn cho mỗi lượt đọc sự kiện, và Event Search gửi các khoảng làm tham số truy vấn ClickHouse. **Đề xuất của người viết, chưa chốt:** tối đa 1024 khoảng (`MaxUplinkHolds` trong `internal/contract/agentmanagementcontract`), để ảnh chụp nằm dưới giới hạn thông điệp gRPC và dưới kích thước trường multipart ClickHouse 26.3 nhận. Vượt giới hạn thì cả lượt đọc trả 503, vì cắt ảnh chụp làm lộ dữ liệu lẽ ra phải ẩn. Mỗi Agent không đọc được kho tạo 3 khoảng mọi epoch, nên hơn khoảng 340 Agent như vậy là mọi lượt đọc trả 503 cho tới khi đối soát thay chúng. Khi cần nhiều hơn, chuyển sang bảng tham số ngoài của ClickHouse thay vì nâng giới hạn. | Mục “Mất dữ liệu giữ chỗ sau khôi phục (Q50)” · [06.23 mục 3](23-danh-tinh-va-quan-tri.md) | Techlead, backend | Trước Phase 7 |

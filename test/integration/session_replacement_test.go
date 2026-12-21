@@ -32,8 +32,9 @@ import (
 func TestCheckSessionsAuthority(t *testing.T) {
 	ctx := t.Context()
 	l := startLab(t)
-	id, _ := enrolledAgent(t, l, l.createToken(t, 1))
+	id, st := enrolledAgent(t, l, l.createToken(t, 1))
 	record := l.storedAgent(t, id.AgentID)
+	epoch := queueEpochOf(t, st) // Mọi lần mở dùng cùng hàng đợi của bản cài.
 	client := am.NewAgentManagementServiceClient(l.agentManagement)
 	const gatewayA, gatewayB = "gateway-a", "gateway-b"
 	open := func(gateway string) *am.SessionRef {
@@ -41,6 +42,7 @@ func TestCheckSessionsAuthority(t *testing.T) {
 		out, err := client.OpenSession(ctx, &am.OpenSessionRequest{
 			AgentId: id.AgentID, CertificateSerialHex: record.serialHex, // Dữ liệu từ chứng chỉ của bản cài thật.
 			GatewayInstanceId: gateway, InstallId: id.InstallID, MachineGuid: record.machineGUID,
+			QueueEpoch: epoch,
 		})
 		require.NoError(t, err)
 		return &am.SessionRef{AgentId: id.AgentID, SessionId: out.GetSessionId()}
@@ -67,7 +69,7 @@ func TestCheckSessionsAuthority(t *testing.T) {
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	_, err = am.NewAgentManagementServiceClient(conn).CheckSessions(ctx, &am.CheckSessionsRequest{GatewayInstanceId: gatewayB, Sessions: []*am.SessionRef{b}})
@@ -88,6 +90,7 @@ func TestCheckSessionsAuthority(t *testing.T) {
 			reply, err := client.OpenSession(ctx, &am.OpenSessionRequest{
 				AgentId: id.AgentID, CertificateSerialHex: record.serialHex,
 				GatewayInstanceId: gateway, InstallId: id.InstallID, MachineGuid: record.machineGUID,
+				QueueEpoch: epoch,
 			})
 			opened <- opening{gateway: gateway, reply: reply, err: err}
 		}()
@@ -243,7 +246,7 @@ func replacementGateway(t *testing.T, l *lab, opts agentgateway.Options, broker 
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.AgentGateway)
-	conn, err := agentgateway.DialAgentManagement(l.agentManagement.Target(), identity)
+	conn, err := agentgateway.DialAgentManagement(l.managementConfig.GRPCAddr, identity)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	switch rpc := opts.AgentManagement.(type) {
@@ -269,7 +272,7 @@ func replacementGateway(t *testing.T, l *lab, opts agentgateway.Options, broker 
 
 	consumer, err := agentgateway.NewDownlinkConsumer([]string{broker})
 	require.NoError(t, err)
-	opts.SessionChecks = agentgateway.NewSessionChecks(opts.AgentManagement, opts.InstanceID, opts.OpenSessionTimeout, opts.Log)
+	opts.SessionChecks = agentgateway.NewSessionChecks(opts.AgentManagement, opts.InstanceID, opts.AgentManagementTimeout, opts.Log)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -312,6 +315,23 @@ func requireReplacementAck(t *testing.T, stream uplink.AgentSession_ConnectClien
 	require.NoError(t, err)
 	require.NotNil(t, frame.GetAck())
 	require.EqualValues(t, 3, frame.GetAck().GetReceived().GetAckedSeq())
+}
+
+// requireReplacementAlive thăm stream còn mở mà không hỏi Agent Management:
+// lô sai count bị Gateway trả Reject INVALID_BATCH trước bước giữ chỗ, nên
+// phiên đã bị thay ở Agent Management vẫn trả lời nếu stream chưa bị đóng.
+//
+// Tham số:
+//   - stream: stream của phiên cần thăm.
+func requireReplacementAlive(t *testing.T, stream uplink.AgentSession_ConnectClient) {
+	t.Helper()
+	items, err := agentsim.KT05Records(kt05Seed)
+	require.NoError(t, err)
+	// count 4 với ba phần tử: sai cấu trúc, Gateway từ chối ở bước 1.
+	require.NoError(t, stream.Send(batchFrame(1, 4, mustPayload(t, items))))
+	frame, err := stream.Recv()
+	require.NoError(t, err)
+	require.Equal(t, uplink.RejectCode_REJECT_CODE_INVALID_BATCH, frame.GetReject().GetCode(), "stream đã đóng: %v", frame)
 }
 
 // checkRPC quan sát hay làm chậm đúng lời gọi qua kết nối mTLS thật.
@@ -409,7 +429,7 @@ func TestAgentReplacementReconciliation(t *testing.T) {
 	id, st := enrolledAgent(t, l, l.createToken(t, 1))
 	opts := l.gatewayOptions
 	opts.InstanceID = "fallback-a"
-	opts.OpenSessionTimeout = time.Second
+	opts.AgentManagementTimeout = time.Second
 	var phase atomic.Int32
 	const (
 		rpcFailure = iota
@@ -475,7 +495,10 @@ func TestAgentReplacementReconciliation(t *testing.T) {
 	for step := int32(rpcFailure); step <= expiredReply; step++ {
 		phase.Store(step)
 		waitCheck(step)
-		requireReplacementAck(t, a)
+		// A đã bị B thay ở Agent Management nên lô thật của A nhận REPLACED
+		// ngay khi giữ chỗ (06.1 bước 2). Bài này chỉ hỏi đối soát có đóng A
+		// không, nên thăm A bằng lô Gateway tự từ chối.
+		requireReplacementAlive(t, a)
 	}
 	requireReplacementAck(t, b)
 

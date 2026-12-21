@@ -5,7 +5,8 @@
 //   - "healthcheck": dùng cho HEALTHCHECK của image;
 //   - "ca init", "ca issue-gateway-cert", "token create": vận hành CA và
 //     token đăng ký (internal/agentmanagement.Command).
-//   - "migrate": áp dụng lược đồ bằng role migration trước khi chạy service.
+//   - "migrate": áp dụng lược đồ bằng role migration trước khi chạy service;
+//   - "receive-cursor import": chép mốc Phase 1 khi nâng cấp lên Phase 2 (Q14).
 package main
 
 import (
@@ -17,6 +18,7 @@ import (
 
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // main chạy lệnh con nếu có; nếu không thì giao cho khung chạy chung:
@@ -36,6 +38,11 @@ func main() {
 
 	var cfg agentmanagement.Config
 	app.Main("agent-management", &cfg, func(ctx context.Context, rt *app.Runtime) error {
-		return agentmanagement.Run(ctx, rt, cfg)
+		// Service chỉ mở kết nối Kafka khi có CA và danh tính riêng.
+		kafkaOpts, err := storetls.KafkaOptionsFromEnv()
+		if err != nil {
+			return err
+		}
+		return agentmanagement.Run(ctx, rt, cfg, kafkaOpts...)
 	})
 }

@@ -1,0 +1,113 @@
+#!/bin/sh
+# Cấp danh tính, topic và ACL Redpanda (06.4 mục 1). Job nhận các mật khẩu
+# từ Compose và gọi Admin API HTTPS chỉ ở loopback của broker.
+# Chạy lại cập nhật mật khẩu, không xoá topic, bản ghi hay consumer offset.
+# Thoát khác 0 khi broker từ chối cấu hình, cấp danh tính, topic hoặc ACL.
+set -eu
+
+# write_caching_default=false: ghi bền trước khi xác nhận (06.1 "Trình tự
+#   ghi lô" bước 3).
+# auto_create_topics_enabled=false: chỉ tạo topic có chủ đích.
+# kafka_enable_authorization=true: bật kiểm ACL trên cổng Kafka. Tắt thì mọi
+#   danh tính đã xác thực SCRAM đọc ghi được mọi topic, ACL bên dưới vô dụng.
+rpk cluster config set write_caching_default=false auto_create_topics_enabled=false kafka_enable_authorization=true
+# Chỉ danh tính cấp quyền là superuser (bỏ qua ACL), để job này tạo topic và
+# ACL; danh tính runtime chỉ có đúng quyền ACL cấp dưới đây.
+rpk cluster config set superusers '["edr_provision"]'
+# Prometheus cần số đo offset của từng partition và consumer group.
+rpk cluster config set enable_consumer_group_metrics '["group","partition"]'
+
+# provision_user nhận tên ($1) và mật khẩu ($2) của một danh tính từ biến
+# triển khai. Cập nhật nếu có, tạo nếu chưa có. Không in đầu ra có thể chứa
+# mật khẩu; nếu cả hai thất bại thì báo tên và để Compose chặn service.
+provision_user() {
+  if ! rpk security user update "$1" --new-password "$2" >/dev/null 2>&1 &&
+     ! rpk security user create "$1" --new-password "$2" >/dev/null 2>&1; then
+    echo "không cấp được danh tính Redpanda $1" >&2
+    exit 1
+  fi
+}
+provision_user edr_provision "$RPK_PASS"
+# Bật kiểm quyền HTTP trước khi Compose mở Prometheus. Chứng chỉ client của
+# Prometheus chỉ qua lớp mTLS, không cấp quyền Admin API cho nó.
+rpk cluster config set admin_api_require_auth true
+provision_user agent-gateway "$EDR_KAFKA_AGENT_GATEWAY_PASSWORD"
+provision_user agent-management "$EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD"
+provision_user identity-access "$EDR_KAFKA_IDENTITY_ACCESS_PASSWORD"
+provision_user event-normalize "$EDR_KAFKA_EVENT_NORMALIZE_PASSWORD"
+provision_user event-sink "$EDR_KAFKA_EVENT_SINK_PASSWORD"
+provision_user dlq "$EDR_KAFKA_DLQ_PASSWORD"
+provision_user dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD"
+provision_user restore "$EDR_KAFKA_RESTORE_PASSWORD"
+
+rpk topic create --if-not-exists --partitions 1 --replicas 1 alert
+# Topic trạng thái và lệnh của Phase 1, giữ dữ liệu trên volume cũ.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 agent.status
+rpk topic create --if-not-exists --partitions 1 --replicas 1 agent.downlink
+# Lô sự kiện Gateway ghi trước khi trả Ack (06.1 "Trình tự ghi lô"
+# bước 3), key agent_id, giữ 72 giờ = 259200000 ms (06.4 mục 1;
+# rawcontract.Retention). --if-not-exists không đổi cấu hình của topic
+# đã có trên volume cũ, nên alter-config đặt lại thời hạn mỗi lần dựng.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.events.raw
+rpk topic alter-config agent.events.raw --set retention.ms=259200000
+# SCAN giữ cùng hạn với lô telemetry trên topic riêng của lịch sử bảo vệ.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 agent.scan
+rpk topic alter-config agent.scan --set retention.ms=259200000
+# Sự kiện OCSF Event normalize ghi, key agent_id, Event sink đọc; giữ
+# 72 giờ để Event sink bắt kịp khi ClickHouse dừng lâu (06.4 mục 1;
+# normcontract.Retention). Đặt lại thời hạn mỗi lần dựng như trên.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=259200000 events.norm
+rpk topic alter-config events.norm --set retention.ms=259200000
+# DLQ của Event normalize cho agent.events.raw (06.4 mục 1, 3;
+# normcontract.DLQTopic): giá trị là nguyên byte envelope lỗi, giữ 7
+# ngày = 604800000 ms để còn phát lại sau khi nguồn hết hạn 72 giờ.
+# max.message.bytes 2 MiB = 2097152 (normcontract.DLQMaxMessageBytes):
+# gấp đôi giới hạn mặc định của nguồn, để broker không từ chối bản ghi
+# DLQ vì kích thước. Đặt lại cả hai mỗi lần dựng như trên.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 events.raw.dlq
+rpk topic alter-config events.raw.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
+# DLQ SCAN giữ nguyên envelope, thời hạn và giới hạn như DLQ sự kiện thô.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 agent.scan.dlq
+rpk topic alter-config agent.scan.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
+# DLQ của Event sink cho events.norm (06.4 mục 1, 3; sinkcontract.DLQTopic):
+# bản ghi sai lược đồ đích, giá trị là nguyên byte events.norm. Cùng
+# thời hạn và giới hạn kích thước với events.raw.dlq, đặt lại mỗi lần dựng.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c max.message.bytes=2097152 events.norm.dlq
+rpk topic alter-config events.norm.dlq --set retention.ms=604800000 --set max.message.bytes=2097152
+
+# grant nhận principal ($1), thao tác ($2) và tài nguyên chính xác (các
+# tham số còn lại). Kafka suy DESCRIBE từ READ/WRITE. Thất bại dừng cả job.
+grant() {
+  principal="$1"; operation="$2"; shift 2
+  rpk security acl create --allow-principal "User:$principal" --operation "$operation" "$@" >/dev/null
+}
+
+# Quyền idempotence chỉ cấp cho producer; quyền ghi vẫn kiểm từng topic.
+for producer in agent-gateway agent-management identity-access event-normalize event-sink dlq; do
+  grant "$producer" idempotentwrite --cluster
+done
+grant agent-gateway write --topic agent.status,agent.events.raw,agent.scan
+grant agent-gateway read --topic agent.downlink
+grant agent-management write --topic alert,agent.downlink
+grant agent-management read --topic agent.status
+grant agent-management read --group edr-agent-management-presence-v1
+grant identity-access write --topic alert
+grant event-normalize read --topic agent.events.raw,agent.scan
+grant event-normalize read --group edr-event-normalize,edr-event-normalize-scan
+grant event-normalize write --topic events.norm,events.raw.dlq,agent.scan.dlq
+grant event-sink read --topic events.norm
+grant event-sink read --group edr-event-sink
+grant event-sink write --topic events.norm.dlq
+grant dlq read --topic events.raw.dlq,events.norm.dlq,agent.scan.dlq
+grant dlq write --topic agent.events.raw,agent.scan
+# Lệnh phục hồi đọc hai topic nguồn và ba DLQ (recoveryTopics của Agent
+# Management). events.norm.dlq giữ 7 ngày, lâu hơn topic nguồn, nên một số
+# Event sink từ chối có thể chỉ còn ở đó.
+grant restore read --topic agent.events.raw,agent.scan,events.raw.dlq,agent.scan.dlq,events.norm.dlq
+
+# Preflight chỉ xem trần của đúng topic nó kiểm. Danh tính vận hành rewind
+# dùng OffsetCommit và kiểm vị trí trên các cặp group/topic nguồn đã duyệt.
+grant event-normalize describeconfigs --topic agent.events.raw,events.raw.dlq,agent.scan,agent.scan.dlq,events.norm
+grant event-sink describeconfigs --topic events.norm,events.norm.dlq
+grant dlq-rewind read --topic agent.events.raw,agent.scan,events.norm
+grant dlq-rewind read,describe --group edr-event-normalize,edr-event-normalize-scan,edr-event-sink

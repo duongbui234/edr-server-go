@@ -3,10 +3,11 @@ package integration
 // Agent giả lập chịu được restart (ticket 09, việc 0.4 "giữ khoá, danh tính
 // và hàng đợi qua lần restart"; 06.1 "Hợp đồng gửi và mở lại phiên").
 //
-// Giới hạn của Phase 0 (06.1 việc mở 12): "server nhận mỗi bản ghi một lần"
-// chỉ kiểm được qua mốc đã nhận (agent_receive_cursor), vì Gateway chưa ghi
-// bản ghi vào Redpanda; Gateway chưa đối chiếu last_seen_ack trong Hello nên
-// test không thấy được agent gửi mốc nào.
+// Giới hạn tới ticket 02 và 03 của Phase 2 (06.1 việc mở 12): "server nhận
+// mỗi bản ghi một lần" chỉ kiểm được qua mốc HelloResult báo (Agent
+// Management lưu, ADR 0010), vì Gateway chưa ghi bản ghi vào Redpanda; server
+// chưa đối chiếu last_seen_ack trong Hello nên test không thấy được agent gửi
+// mốc nào.
 
 import (
 	"bufio"
@@ -79,7 +80,7 @@ const killRounds = 8
 // nhiều lần liên tiếp: lúc đang ghi hàng đợi, lúc đang gửi lô, giữa lúc
 // server đã Ack và lúc ghi mốc vào tệp. Sau đó tệp trạng thái vẫn nguyên
 // vẹn, agent vẫn là agent cũ (không Enroll lại, cùng queue_epoch), và mọi số
-// thứ tự đã cấp đều tới server: mốc Gateway bằng mốc agent và số kế tiếp đứng
+// thứ tự đã cấp đều tới server: mốc HelloResult bằng mốc agent và số kế tiếp đứng
 // ngay sau mốc.
 func TestAgentSimSurvivesKill(t *testing.T) {
 	t.Parallel()
@@ -143,8 +144,8 @@ func TestAgentSimSurvivesKill(t *testing.T) {
 	if acked%perRun != 0 {
 		t.Fatalf("mốc %d không là bội của %d: có lần xếp hàng chỉ ghi một phần", acked, perRun)
 	}
-	if cursor, ok := telemetryCursor(t, id.AgentID); !ok || cursor != acked {
-		t.Fatalf("mốc Gateway lưu = %d (có dòng: %v), mong đợi %d", cursor, ok, acked)
+	if cursor := helloTelemetry(t, lab, id, st); cursor != acked {
+		t.Fatalf("HelloResult báo mốc %d, mong đợi %d", cursor, acked)
 	}
 	// Hàng đợi đã rỗng: bản ghi kế tiếp nhận số ngay sau mốc, tức không số
 	// nào đã cấp mà chưa tới server.
@@ -287,8 +288,9 @@ func TestAgentSimResendsOnlyUnackedRecordsAfterRestart(t *testing.T) {
 	if want := (agentsim.FlushResult{Batches: 1, Acked: 2, AckedSeq: 6}); res != want {
 		t.Fatalf("sau restart: %+v, mong đợi chỉ gửi 5–6: %+v", res, want)
 	}
-	if cursor, ok := telemetryCursor(t, id.AgentID); !ok || cursor != 6 {
-		t.Fatalf("mốc Gateway lưu = %d (có dòng: %v), mong đợi 6", cursor, ok)
+	session.Close()
+	if cursor := helloTelemetry(t, lab, again, st); cursor != 6 {
+		t.Fatalf("HelloResult báo mốc %d, mong đợi 6", cursor)
 	}
 }
 
@@ -303,6 +305,9 @@ func TestDeletedStateFileIsNewInstall(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent.db")
 	before := runKT05WithStateFile(t, lab.simConfig(token), path)
 	epochBefore := queueEpoch(t, path)
+	// Giữ bản sao tệp của bản cài cũ để cuối test đọc mốc của agent cũ qua
+	// HelloResult, như máy cũ được khôi phục từ ảnh đĩa.
+	oldInstall := copyStateFile(t, path)
 
 	if err := agentsim.RemoveState(path); err != nil {
 		t.Fatal(err)
@@ -330,9 +335,43 @@ func TestDeletedStateFileIsNewInstall(t *testing.T) {
 	if string(queueEpoch(t, path)) == string(epochBefore) {
 		t.Fatal("sau khi xoá tệp: queue_epoch giữ nguyên, mong đợi epoch mới")
 	}
-	if cursor, ok := telemetryCursor(t, before.AgentID); !ok || cursor != 3 {
-		t.Fatalf("mốc của agent cũ = %d (có dòng: %v), mong đợi giữ 3", cursor, ok)
+	old, err := agentsim.OpenState(context.Background(), oldInstall)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() { _ = old.Close() }()
+	oldID, _, err := agentsim.EnsureEnrolled(context.Background(), lab.simConfig(""), old)
+	if err != nil || oldID.AgentID != before.AgentID {
+		t.Fatalf("bản sao tệp cũ: agent %s, lỗi %v, mong đợi %s", oldID.AgentID, err, before.AgentID)
+	}
+	if cursor := helloTelemetry(t, lab, oldID, old); cursor != 3 {
+		t.Fatalf("HelloResult của agent cũ báo mốc %d, mong đợi giữ 3", cursor)
+	}
+}
+
+// copyStateFile chép tệp trạng thái đã đóng ở path (kèm -wal, -shm nếu còn)
+// sang thư mục tạm của test.
+//
+// Tham số:
+//   - path: tệp trạng thái; không State nào đang mở nó.
+//
+// Trả đường dẫn bản sao; dừng test khi đọc hay ghi lỗi.
+func copyStateFile(t *testing.T, path string) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), filepath.Base(path))
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		data, err := os.ReadFile(path + suffix)
+		if errors.Is(err, os.ErrNotExist) && suffix != "" {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst+suffix, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dst
 }
 
 // queueEpoch đọc queue_epoch trong tệp trạng thái path.

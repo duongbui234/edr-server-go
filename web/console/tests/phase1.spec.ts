@@ -63,6 +63,120 @@ async function authHeaders(context: BrowserContext, origin: string) {
   return { Origin: origin, "X-CSRF-Token": (await current.json()).csrf_token as string };
 }
 
+test("KT-05 qua chi tiết Máy, Xem sự kiện và chi tiết OCSF", async ({ page, context }) => {
+  test.skip(!project, "Cần lab Compose của make lab-console.");
+  test.setTimeout(130_000);
+  const group = "KT-05 Sự kiện";
+  await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", group]);
+  const token = (await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+    "token", "create", "--group", group, "--max-uses", "1"])).stdout.trim();
+  const guid = randomUUID();
+  const result = await compose(["run", "--rm", "-T", "--no-deps", ...simArgs("event-kt05"),
+    "-e", "EDR_AGENT_SIM_MACHINE_GUID", "-e", "EDR_AGENT_SIM_ENROLL_TOKEN", "agent-sim", "kt05"], {
+    EDR_AGENT_SIM_MACHINE_GUID: guid, EDR_AGENT_SIM_ENROLL_TOKEN: token,
+  });
+  const id = result.stdout.match(/kt05 agent_id=([a-f0-9-]{36}) batches=\d+ acked=3 acked_seq=3/)?.[1];
+  expect(id).toBeTruthy();
+
+  await page.goto("/login");
+  await page.getByLabel("Tên đăng nhập").fill(account.username!);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(account.password!);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page).toHaveURL("/machines");
+  const pageOfMachines = await context.request.get("/api/v1/machines?q=KT-05");
+  expect(pageOfMachines.status()).toBe(200);
+  const machineID = (await pageOfMachines.json()).items.find((item: { agent_id: string }) => item.agent_id === id).machine_id;
+  const row = page.locator(`button[data-machine-id="${machineID}"]`);
+  await row.click();
+  const panel = page.getByRole("dialog", { name: "KT-05", exact: true });
+  const clock = /\d{1,2}:\d{2}:\d{2}/;
+  await expect(panel.getByText("Lần thấy cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
+  await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
+
+  // Agent đã nhận Ack trên bus. Chờ riêng mốc kho qua HTTPS để kiểm cả sink.
+  await expect.poll(async () => {
+    const response = await context.request.get(`/api/v1/machines/${machineID}/installations/${id}/last-ingest`);
+    return response.ok() && (await response.json()).last_ingest_at !== null;
+  }, { timeout: 30_000 }).toBe(true);
+  await page.getByRole("button", { name: "Làm mới", exact: true }).first().click();
+  await expect(panel.getByText("Lần ghi kho cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
+  await panel.locator("summary").filter({ hasText: id }).click();
+  await panel.getByRole("link", { name: "Xem sự kiện" }).click();
+  expect(new URL(page.url()).searchParams.get("agent_id")).toBe(id);
+  // Fixture KT-05 dùng giờ phát sinh cố định. Giờ nhận mới đưa lô vào cửa sổ 24 giờ.
+  await page.getByLabel("Mốc thời gian").selectOption("received");
+  await page.getByRole("button", { name: "Tra cứu" }).click();
+  const failures = page.getByRole("row").filter({ hasText: "Thất bại" });
+  await expect(failures).toHaveCount(3);
+  await expect(failures.first()).toContainText("KT-05");
+  await failures.first().getByRole("link").click();
+  await expect(page.getByRole("heading", { name: "Chi tiết sự kiện" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "JSON OCSF" })).toContainText('"windows_event_id": 4625');
+
+  // Dừng kho của đúng project tạm rồi mở lại hồ sơ qua Console. Khởi động
+  // lại kho để các bài Playwright khác của cùng project tiếp tục dùng được.
+  await compose(["stop", "clickhouse"]);
+  try {
+    await page.goto("/machines");
+    await row.click();
+    await expect(panel.getByRole("alert")).toContainText("Chưa thể đọc lần ghi kho cuối", { timeout: 35_000 });
+    await expect(panel.getByText("Tình trạng kết nối", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).toHaveText(clock);
+  } finally {
+    await compose(["start", "--wait", "--wait-timeout", "40", "clickhouse"]);
+  }
+});
+
+// Ca "Hàng đợi đầy" của 06.1 chạy thật qua Agent giả lập, Agent Gateway và
+// Agent Management (ticket 15 Phase 2): trần 64 KiB, mốc 41, Agent bỏ
+// 42–1000, khai báo bằng GapNotice rồi gửi tiếp từ 1001. Chi tiết Máy hiện
+// khoảng "Dữ liệu đã bị bỏ" với luồng, giờ và 959 bản ghi.
+test("Hàng đợi đầy: chi tiết Máy hiện dữ liệu đã bị bỏ 42–1000", async ({ page, context, baseURL }) => {
+  test.skip(!project, "Cần lab Compose của make lab-console.");
+  test.setTimeout(130_000);
+  const group = "Hàng đợi đầy";
+  const hostname = "KT-15";
+  await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", group]);
+  const token = (await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+    "token", "create", "--group", group, "--max-uses", "1"])).stdout.trim();
+  const result = await compose(["run", "--rm", "-T", "--no-deps", ...simArgs("queue-full"),
+    "-e", "EDR_AGENT_SIM_MACHINE_GUID", "-e", "EDR_AGENT_SIM_ENROLL_TOKEN", "-e", "EDR_AGENT_SIM_HOSTNAME",
+    "-e", "EDR_AGENT_SIM_QUEUE_LIMIT_BYTES", "agent-sim", "queue-full"], {
+    EDR_AGENT_SIM_MACHINE_GUID: randomUUID(), EDR_AGENT_SIM_ENROLL_TOKEN: token,
+    EDR_AGENT_SIM_HOSTNAME: hostname, EDR_AGENT_SIM_QUEUE_LIMIT_BYTES: "65536",
+  });
+  const match = result.stdout.match(
+    /queue-full agent_id=([a-f0-9-]{36}) gap_first=42 gap_last=1000 dropped=959 level=critical batches=\d+ acked=\d+ acked_seq=(\d+)/);
+  expect(match, result.stdout).toBeTruthy();
+  const [, id, ackedSeq] = match!;
+  expect(Number(ackedSeq), "server nhận tiếp từ 1001").toBeGreaterThan(1000);
+
+  await page.goto("/login");
+  await page.getByLabel("Tên đăng nhập").fill(account.username!);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(account.password!);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page).toHaveURL("/machines");
+  // IAM giữ tối đa 3 phiên mỗi tài khoản: đăng xuất ở cuối để các ca sau
+  // của cùng project còn đăng nhập được.
+  try {
+    const pageOfMachines = await context.request.get(`/api/v1/machines?q=${hostname}`);
+    expect(pageOfMachines.status()).toBe(200);
+    const machineID = (await pageOfMachines.json()).items.find((item: { agent_id: string }) => item.agent_id === id).machine_id;
+    await page.locator(`button[data-machine-id="${machineID}"]`).click();
+    const panel = page.getByRole("dialog", { name: hostname, exact: true });
+    const dropped = panel.getByRole("listitem").filter({ hasText: "Dữ liệu đã bị bỏ" });
+    await expect(dropped).toHaveCount(1);
+    await expect(dropped).toContainText(/\d{1,2}:\d{2}:\d{2}.* · Telemetry/);
+    await expect(dropped).toContainText("Hàng đợi đầy. Số bản ghi đã bỏ 959.");
+    // Lô từ 1001 đặt lần nhận sự kiện cuối; khai báo khoảng thì không (test tích hợp kiểm phần đó).
+    await expect(panel.getByText("Lần nhận sự kiện cuối", { exact: true }).locator("+ dd")).toHaveText(/\d{1,2}:\d{2}:\d{2}/);
+  } finally {
+    const logout = await context.request.post("/api/v1/auth/logout", { headers: await authHeaders(context, new URL(baseURL!).origin) });
+    expect(logout.status()).toBe(204);
+  }
+});
+
 test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", async ({ page, context, browser, baseURL }) => {
   test.skip(!project, "Cần lab Compose của make lab-console.");
   test.setTimeout(410_000);
@@ -320,7 +434,10 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     expect(first.stdout).toContain("acked=3 acked_seq=3");
 
     await compose(["stop", "console-connect-proxy"]);
-    expect(await throughProxy("kt05").then(() => true, () => false)).toBe(false);
+    // Hạn gửi ngắn hơn hạn 65 giây của compose: lệnh tự thoát khi proxy tắt.
+    // Với hạn 2 phút mặc định, container còn chạy sau khi compose bị dừng,
+    // nối lại khi proxy bật và thay phiên của lệnh session bên dưới.
+    expect(await throughProxy("kt05", ["-e", "EDR_AGENT_SIM_DELIVER_TIMEOUT=20s"]).then(() => true, () => false)).toBe(false);
     await compose(["up", "-d", "console-connect-proxy"]);
     const name = `${project}-proxy-session`;
     await compose(["run", "-d", "--name", name, "-T", "--no-deps", ...simArgs("proxy"), "agent-sim-proxy", "session"]);
@@ -358,10 +475,19 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     expect((await execute("docker", ["inspect", "--format", "{{.State.Running}}", `${project}-proxy-session`])).stdout.trim()).toBe("true");
     const fresh = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
     try {
-      expect((await fresh.request.post("/api/v1/auth/login", { headers: { Origin: origin }, data: account })).status()).toBe(200);
+      const login = await fresh.request.post("/api/v1/auth/login", { headers: { Origin: origin }, data: account });
+      expect(login.status()).toBe(200);
       const detail = await fresh.request.get(`${machinesPath}/${machineID}`);
       expect(detail.status()).toBe(200);
       expect((await detail.json()).connection).toBe("online");
+      // Trả cấu hình bảo mật về như trước bước này (ticket 14 Phase 2): các ca
+      // Phase 2 chạy sau trên cùng project cần hạn idle bình thường. Ghi ngay
+      // sau khi đăng nhập, trước khi phiên 2 giây hết hạn.
+      const restored = await fresh.request.put("/api/v1/security-policy", {
+        headers: { Origin: origin, "X-CSRF-Token": (await login.json()).csrf_token },
+        data: { ...policy, version: (await updated.json()).version },
+      });
+      expect(restored.status()).toBe(200);
     } finally {
       await fresh.close();
     }

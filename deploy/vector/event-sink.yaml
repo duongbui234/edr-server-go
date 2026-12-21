@@ -1,0 +1,312 @@
+# Event sink (04.3; LLD 9.1 mục 3.2 và 4): đọc sự kiện OCSF trên events.norm,
+# kiểm từng bản ghi theo 06.4 và INSERT đồng bộ vào bảng edr.events_raw của
+# ClickHouse; materialized view chuyển sang edr.events với giờ ghi kho và hạn
+# lưu (06.4 mục 4, deploy/clickhouse/migrations). Bản ghi sai lược đồ đích
+# vào events.norm.dlq với nguyên byte nguồn (06.4 mục 3). Đích từ chối hẳn
+# có thể làm offset đi qua bản ghi lỗi (#24543); bản vá Kafka source báo toạ
+# độ nguồn để phục hồi. ClickHouse không truy cập
+# được thì sink thử lại tới khi đích trở lại, dữ liệu chờ trên broker.
+#
+# Tệp này, hai chương trình event-sink.vrl và event-sink-dlq.vrl được đóng gói
+# trong image edr-vector (deploy/docker/service.Dockerfile, target
+# edr-vector); lúc build, image chạy "vector test" với tests/event-sink.test.yaml.
+# Compose chạy service event-sink bằng "event-sink".
+#
+# Biến môi trường (biến bắt buộc thiếu hoặc rỗng thì Vector từ chối khởi
+# động; preflight edr-vector-preflight đọc cùng các biến này):
+#   EDR_EVENT_SINK_KAFKA_BROKERS         bắt buộc. Danh sách broker Kafka
+#                                        (host:port, cách nhau bằng dấu phẩy).
+#   EDR_KAFKA_USER, EDR_KAFKA_PASSWORD   bắt buộc. Danh tính SCRAM của Event
+#                                        sink trên Redpanda (06.4 mục 1).
+#   EDR_KAFKA_CA_FILE                    bắt buộc. CA lab để xác minh broker.
+#   EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT   bắt buộc. URL HTTPS của ClickHouse,
+#                                        ví dụ https://clickhouse:8443.
+#   EDR_EVENT_SINK_CLICKHOUSE_PASSWORD   bắt buộc. Mật khẩu tài khoản
+#                                        edr_event_sink (deploy/clickhouse/
+#                                        users.d), cùng giá trị ClickHouse đọc
+#                                        từ EDR_CLICKHOUSE_EVENT_SINK_PASSWORD.
+#   EDR_CLICKHOUSE_CA_FILE               bắt buộc. CA lab để xác minh chứng
+#                                        chỉ HTTPS của ClickHouse.
+#   EDR_VECTOR_KAFKA_SECURE              tuỳ chọn, mặc định true. Chỉ fixture
+#                                        test đặt false để tắt TLS và SCRAM
+#                                        của Kafka (và cho preflight nhận
+#                                        ClickHouse qua http); khi đó các biến
+#                                        CA vẫn phải có mặt nhưng Kafka không
+#                                        dùng.
+#   EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES   tuỳ chọn, mặc định 2097152 (2 MiB).
+#                                        Trần producer DLQ; preflight kiểm
+#                                        cùng giá trị.
+
+# API của Vector: healthcheck của Compose gọi GET /health. Chỉ lắng nghe
+# 127.0.0.1 trong container, nên không service nào khác gọi được API quản trị.
+api:
+  enabled: true
+  address: 127.0.0.1:8686
+
+# Thư mục dữ liệu của Vector (volume riêng trong Compose). Event sink không
+# dùng buffer đĩa: bản ghi chưa vào kho nằm lại trên broker, offset đã commit
+# nằm ở consumer group.
+data_dir: /var/lib/vector
+
+sources:
+  # Xuất số đo nội bộ cùng exporter DLQ, không đưa chúng vào luồng sự kiện.
+  pipeline_metrics:
+    type: internal_metrics
+    # Lấy số đo nội bộ mỗi giây, để Prometheus (scrape 15 giây) luôn đọc
+    # được giá trị mới.
+    scrape_interval_secs: 1
+    tags:
+      # Chuỗi rỗng: không thêm nhãn host (tên container), để dựng lại
+      # container không sinh chuỗi số đo mới.
+      host_key: ""
+  # Sự kiện OCSF Event normalize ghi, key agent_id (06.4 mục 1).
+  normalized_events:
+    type: kafka
+    bootstrap_servers: "${EDR_EVENT_SINK_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    # TLS tới broker (06.4 mục 1, ticket 12); anchor dùng lại cho sink DLQ.
+    tls: &kafka_tls
+      # Tắt thì kết nối broker không mã hoá và không xác minh broker. Chỉ
+      # fixture testcontainers đặt false cho broker tạm của nó.
+      enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      # CA lab dùng để xác minh chứng chỉ broker. Bắt buộc, không có mặc
+      # định: lùi về kho CA hệ thống thì Vector tin mọi CA công khai.
+      ca_file: "${EDR_KAFKA_CA_FILE:?đặt đường dẫn CA lab của Kafka}"
+    # Xác thực SCRAM với danh tính riêng của Event sink; ACL chỉ cho đọc
+    # events.norm và ghi events.norm.dlq.
+    sasl: &kafka_sasl
+      # Cùng công tắc với TLS: chỉ fixture tắt.
+      enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      # Redpanda của lab chỉ bật SCRAM-SHA-256 (redpanda.yaml).
+      mechanism: SCRAM-SHA-256
+      # Tên danh tính trên broker, ví dụ event-sink trong Compose.
+      username: "${EDR_KAFKA_USER:?đặt danh tính Kafka}"
+      # Mật khẩu SCRAM của danh tính trên.
+      password: "${EDR_KAFKA_PASSWORD:?đặt mật khẩu Kafka}"
+    topics: [events.norm]
+    # Consumer group ổn định riêng của Event sink (sinkcontract.ConsumerGroup):
+    # offset đã commit nằm ở broker, khởi động lại thì đọc tiếp từ đó. Event
+    # normalize có group riêng nên hai chặng tiến độ độc lập (04.3). Đổi tên
+    # là ghi lại kho từ bản ghi cũ nhất còn giữ.
+    group_id: edr-event-sink
+    # Group chưa có offset (lab mới) thì đọc từ bản ghi cũ nhất còn giữ, để
+    # không bỏ sự kiện đã nằm trên bus trước khi Event sink chạy lần đầu.
+    auto_offset_reset: earliest
+    # Giữ nguyên byte; checked_events tự giải mã để bắt JSON hỏng, giữ byte
+    # gốc cho cột raw và cho bản ghi DLQ.
+    decoding:
+      codec: bytes
+    # Toạ độ nguồn và key, ghi vào trường của sự kiện để VRL dựng bản ghi lỗi
+    # và đối chiếu key với agent_id. Ghi rõ dù trùng mặc định, vì VRL phụ
+    # thuộc đúng các tên này.
+    key_field: message_key
+    topic_key: topic
+    partition_key: partition
+    offset_key: offset
+    headers_key: headers
+
+  # Mốc 0 của bộ đếm DLQ cho từng mã lỗi (sinkcontract.ErrorCodes) của
+  # events.norm. Mỗi 15 giây cộng 0 vào từng chuỗi, để chuỗi có mặt từ khi
+  # khởi động và prometheus_exporter không xoá chuỗi lâu không có lỗi (cùng
+  # cách Event normalize, xem event-normalize.yaml).
+  dlq_counts_baseline:
+    type: static_metrics
+    interval_secs: 15
+    namespace: edr
+    metrics:
+      - {name: event_sink_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: events.norm, error_code: INVALID_EVENT_JSON}}
+      - {name: event_sink_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: events.norm, error_code: INVALID_SOURCE_KEY}}
+      - {name: event_sink_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: events.norm, error_code: EVENT_ID_MISMATCH}}
+      - {name: event_sink_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: events.norm, error_code: INVALID_EVENT_FIELD}}
+
+  # Chỉ xuất bộ đếm từ finalizer Kafka. Không thêm host/PID theo từng
+  # container; Prometheus nhận diện pipeline qua đích scrape.
+  delivery_metrics:
+    type: internal_metrics
+    # Như pipeline_metrics: số đo mới mỗi giây.
+    scrape_interval_secs: 1
+    namespace: edr
+    tags:
+      host_key: ""
+
+transforms:
+  delivery_failures:
+    type: filter
+    inputs: [delivery_metrics]
+    condition: '.name == "kafka_source_delivery_failures_total"'
+
+  # Kiểm từng bản ghi theo 06.4 và chiếu đúng cột events_raw; xem đầu tệp
+  # event-sink.vrl.
+  checked_events:
+    type: remap
+    inputs: [normalized_events]
+    file: /etc/edr/vector/event-sink.vrl
+    # Chương trình không dùng "!" và không abort, nên hai nhánh dưới chỉ để
+    # phòng lỗi lập trình: sự kiện lỗi đi ra cổng checked_events.dropped (tới
+    # halt_records, dừng partition) thay vì lặng lẽ bị bỏ, vì bỏ thì offset
+    # vẫn được commit và bản ghi mất.
+    drop_on_error: true
+    drop_on_abort: true
+    reroute_dropped: true
+
+  # Chia hai đích theo dạng checked_events trả về.
+  split_checked:
+    type: route
+    inputs: [checked_events]
+    route:
+      # Dòng events_raw hợp lệ.
+      valid: exists(.event_id) && !exists(.edr_failure)
+      # Bản ghi sai lược đồ, kèm mã lỗi và toạ độ nguồn.
+      failed: exists(.edr_failure)
+
+  # Dựng bản ghi DLQ (byte gốc, key, header); xem đầu tệp event-sink-dlq.vrl.
+  dlq_records:
+    type: remap
+    inputs: [split_checked.failed]
+    file: /etc/edr/vector/event-sink-dlq.vrl
+    drop_on_error: true
+    drop_on_abort: true
+    reroute_dropped: true
+
+  # Bản ghi DLQ hoàn chỉnh đi dead_letters; thiếu toạ độ hay mã lỗi lạ đi
+  # halt_records.
+  dlq_route:
+    type: route
+    inputs: [dlq_records]
+    route:
+      ready: exists(.dlq_key)
+      halt: exists(.halt_reason)
+
+  # Mỗi bản ghi đi DLQ tăng một lần edr_event_sink_dlq_records_total
+  # (sinkcontract.DLQRecordsMetric) với nhãn mã lỗi và topic nguồn. Hai nhãn
+  # đều thuộc tập cố định, không có Agent, số hay offset (LLD 9.1 mục 5.2).
+  dlq_counts:
+    type: log_to_metric
+    inputs: [dlq_route.ready]
+    metrics:
+      - type: counter
+        # Mọi bản ghi ở dlq_route.ready đều có trường này: đếm một mỗi bản ghi.
+        field: dlq_key
+        namespace: edr
+        name: event_sink_dlq_records_total
+        tags:
+          error_code: '{{ dlq_headers."edr-error-code" }}'
+          source_topic: '{{ dlq_headers."edr-source-topic" }}'
+
+  # Gom mọi đường dừng partition, chỉ giữ lý do: nội dung bản ghi không đi
+  # tiếp tới sink nào.
+  halt_records:
+    type: remap
+    inputs: [dlq_route.halt, dlq_route._unmatched, split_checked._unmatched, checked_events.dropped, dlq_records.dropped]
+    source: |
+      . = {"halt_reason": string(.halt_reason) ?? "PROGRAMMING_ERROR"}
+
+sinks:
+  # Kho sự kiện: INSERT vào edr.events_raw (bảng Null, eventstorecontract);
+  # materialized view events_raw_to_events ghi sang edr.events trong cùng
+  # INSERT.
+  event_store:
+    type: clickhouse
+    inputs: [split_checked.valid]
+    endpoint: "${EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT:?đặt URL HTTPS của ClickHouse}"
+    tls:
+      # CA lab để xác minh chứng chỉ HTTPS của ClickHouse. Bắt buộc, không
+      # lùi về kho CA hệ thống (khi đó Vector tin mọi CA công khai).
+      ca_file: "${EDR_CLICKHOUSE_CA_FILE:?đặt đường dẫn CA lab của ClickHouse}"
+    database: edr
+    table: events_raw
+    # Mỗi sự kiện một dòng JSON, khớp tên cột của events_raw.
+    format: json_each_row
+    # Trường lạ làm ClickHouse từ chối thay vì lặng lẽ bỏ: checked_events chỉ
+    # sinh đúng các cột, nên trường lạ nghĩa là lược đồ đích lệch với
+    # event-sink.vrl, phải dừng để sửa (LLD 9.1 mục 4). Profile của tài
+    # khoản edr_event_sink cũng đặt 0, phòng khi khoá này bị bỏ.
+    skip_unknown_fields: false
+    # Giờ đã ở dạng "YYYY-MM-DD hh:mm:ss.fff" UTC; không cho ClickHouse đoán
+    # dạng khác.
+    date_time_best_effort: false
+    # Tài khoản chỉ có quyền INSERT trên edr.events_raw (06.4 mục 4).
+    auth:
+      strategy: basic
+      user: edr_event_sink
+      password: "${EDR_EVENT_SINK_CLICKHOUSE_PASSWORD:?đặt mật khẩu tài khoản edr_event_sink}"
+    # Chỉ xác nhận cho nguồn (và commit offset events.norm) khi ClickHouse đã
+    # trả thành công cho INSERT. Tắt thì Vector commit ngay khi đọc, ClickHouse
+    # lỗi hay Event sink chết giữa chừng là mất sự kiện.
+    acknowledgements:
+      enabled: true
+    query_settings:
+      async_insert_settings:
+        # INSERT đồng bộ: ClickHouse chỉ trả thành công khi đã ghi part của
+        # edr.events. Bật async insert thì ClickHouse có thể trả thành công
+        # khi dữ liệu mới nằm trong bộ đệm của server. ClickHouse 26.3 bật
+        # async_insert mặc định, nên profile edr_event_sink cũng đặt 0.
+        enabled: false
+    # Cố ý không đặt request.retry_*: giữ thử lại không giới hạn mặc định của
+    # Vector 0.54.0 (retry_attempts MaxInt64, chờ khởi đầu 1 giây, giãn tới
+    # trần 30 giây, jitter Full) cho lỗi tạm thời của cả đích ClickHouse
+    # (mất kết nối, quá tải, 5xx). Đây là NGOẠI LỆ có ghi rõ với quy tắc thử
+    # lại có giới hạn của CODING_STANDARDS (LLD 9.1 mục 3.2 và 4, việc mở 5,
+    # đã chốt 19/12/2026): bản ghi hỏng đã được checked_events tách sang DLQ
+    # trước sink, nên lỗi còn lại thuộc cả đích chứ không thuộc bản ghi nào;
+    # bỏ request sau N lần thì mất dữ liệu hợp lệ, chờ đích phục hồi thì không
+    # mất gì trong 72 giờ events.norm giữ. 4xx (sai lược đồ đích, sai mật
+    # khẩu) Vector không thử lại: xem kết quả đo ở LLD 9.1 mục 4.
+
+  # Bản ghi DLQ trên events.norm.dlq (sinkcontract.DLQTopic): giá trị là byte
+  # events.norm gốc, key và header do event-sink-dlq.vrl dựng. Giữ xác nhận
+  # của broker; nếu DLQ từ chối hẳn thì áp dụng kiểm soát #24543.
+  dead_letters:
+    type: kafka
+    inputs: [dlq_route.ready]
+    bootstrap_servers: "${EDR_EVENT_SINK_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    topic: events.norm.dlq
+    key_field: .dlq_key
+    # Object chuỗi → header Kafka; mọi giá trị đã là chuỗi UTF-8.
+    headers_key: .dlq_headers
+    # raw_message: giá trị bản ghi đúng là byte của .message, không bọc JSON.
+    encoding:
+      codec: raw_message
+    acknowledgements:
+      enabled: true
+    tls: *kafka_tls
+    sasl: *kafka_sasl
+    librdkafka_options:
+      # Broker chỉ xác nhận khi mọi bản sao đồng bộ đã ghi.
+      acks: all
+      # Producer không tạo bản sao hay đảo thứ tự khi tự gửi lại sau lỗi mạng.
+      enable.idempotence: "true"
+      # 0 = không hết hạn: DLQ tạm thời không ghi được thì librdkafka giữ bản
+      # ghi và gửi lại, offset events.norm đứng lại, cùng lý do với ba sink
+      # Kafka của Event normalize. Quyết định của người dùng (20/12/2026)
+      # nêu ba sink đó là NGOẠI LỆ ĐÃ CHỐT với quy tắc thử lại có giới hạn;
+      # sink này áp cùng ngoại lệ theo LLD 9.1 việc mở 8 (đề xuất của người
+      # viết, chờ xác nhận gộp). Pipeline đứng thì tuổi chờ của chặng Ghi
+      # kho tăng và Tình trạng thu thập báo Chậm, Suy giảm (LLD 9.1 mục 5.2).
+      message.timeout.ms: "0"
+      # Bằng max.message.bytes của events.norm.dlq
+      # (sinkcontract.DLQMaxMessageBytes, 2 MiB).
+      message.max.bytes: "${EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES:-2097152}"
+
+  # Bộ đếm DLQ theo mã lỗi (LLD 9.1 mục 5.2). Cổng 9598 chỉ mở trong mạng
+  # data của Compose, không công bố ra máy chủ; Prometheus nội bộ (ticket 11)
+  # thu từ đây. Chỉ có số đếm, không có nội dung bản ghi.
+  sink_metrics:
+    type: prometheus_exporter
+    inputs: [dlq_counts, dlq_counts_baseline, pipeline_metrics, delivery_failures]
+    address: 0.0.0.0:9598
+
+  # Lỗi cấu hình hoặc lỗi lập trình: dừng partition và giữ offset, cùng cách
+  # Event normalize (xem halt_partition trong event-normalize.yaml): socket
+  # Unix trong thư mục chỉ đọc của image, không bao giờ nối được, nên sink giữ
+  # sự kiện và mọi offset từ bản ghi này trở đi không được commit.
+  halt_partition:
+    type: socket
+    inputs: [halt_records]
+    mode: unix
+    path: /etc/edr/vector/halt-partition.sock
+    encoding:
+      codec: json
+    healthcheck:
+      enabled: false
+    acknowledgements:
+      enabled: true

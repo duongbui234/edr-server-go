@@ -1,0 +1,203 @@
+# Event sink, remap checked_events (LLD 9.1 mục 3.2 và 4; 06.4 mục 3–4):
+# kiểm từng bản ghi events.norm và chiếu đúng cột của bảng edr.events_raw.
+#
+# Đầu vào là một bản ghi Kafka do source normalized_events (event-sink.yaml)
+# đọc với codec bytes: .message là byte JSON OCSF Event normalize ghi,
+# .message_key là key Kafka, .topic/.partition/.offset là toạ độ nguồn.
+#
+# Đầu ra là đúng một trong hai dạng:
+#   - một dòng events_raw: object chỉ có các cột của 06.4 mục 4, sink
+#     ClickHouse gửi dạng JSONEachRow. Không có cột nào ngoài danh sách đó,
+#     vì tài khoản ghi kho chạy với input_format_skip_unknown_fields = 0 và
+#     một trường thừa làm ClickHouse từ chối cả lô (400).
+#   - {"edr_failure": {...}}: bản ghi sai so với 06.4, kèm mã lỗi đầu tiên
+#     khớp và toạ độ nguồn; event-sink-dlq.vrl dựng bản ghi events.norm.dlq.
+#     Đây là lỗi vĩnh viễn của riêng bản ghi, nên tách ra trước sink: request
+#     tới ClickHouse chỉ còn bản ghi đúng lược đồ, và lỗi còn lại ở sink là lỗi
+#     của cả đích (LLD 9.1 mục 4 "Thử lại của Event sink").
+#
+# Mã lỗi (sinkcontract.ErrorCodes), kiểm theo thứ tự, lấy mã đầu tiên khớp:
+#   INVALID_EVENT_JSON   giá trị không phải object JSON.
+#   INVALID_SOURCE_KEY   khoá nguồn hỏng: agent_id, queue_epoch, stream hay
+#                        record_seq sai dạng, hoặc Kafka key khác agent_id.
+#                        Không tin định danh trong bản ghi.
+#   EVENT_ID_MISMATCH    event_id khác công thức 06.4 mục 2 tính lại từ khoá
+#                        nguồn. ID sai làm hỏng loại trùng khi đọc (06.4 mục 5).
+#   INVALID_EVENT_FIELD  trường khác thiếu, sai kiểu hay ngoài miền cột đích.
+#
+# Chương trình không dùng "!" và không abort: mọi lỗi dữ liệu thành
+# edr_failure. Lỗi chạy VRL còn lại là lỗi lập trình và đi halt_records
+# (event-sink.yaml). Không ghi nội dung bản ghi ra log.
+
+source_topic = string(.topic) ?? ""
+source_partition = int(.partition) ?? -1
+source_offset = int(.offset) ?? -1
+# Byte gốc của bản ghi: giữ nguyên trong cột raw (06.4 mục 4) và trong DLQ.
+raw = string(.message) ?? ""
+message_key = string(.message_key) ?? ""
+
+# Phần chung của mọi bản ghi lỗi; event-sink-dlq.vrl đọc đúng các tên này.
+failure = {
+  "source_topic": source_topic,
+  "source_partition": source_partition,
+  "source_offset": source_offset,
+  "raw": raw,
+}
+error_code = null
+
+# ---- 1. Giải mã JSON ----------------------------------------------------------
+event = {}
+parsed, parse_error = parse_json(raw)
+if parse_error != null || !is_object(parsed) {
+  error_code = "INVALID_EVENT_JSON"
+} else {
+  event = object(parsed) ?? {}
+}
+edr = object(event.edr) ?? {}
+
+# ---- 2. Khoá nguồn ---------------------------------------------------------------
+# Bốn thành phần của ID (06.4 mục 2) đúng dạng Event normalize ghi: UUID chữ
+# thường, epoch hex chữ thường 32 ký tự, tên luồng khớp nhãn Enum8 của cột
+# stream, record_seq là chuỗi thập phân chuẩn (không dấu, không số 0 đầu) từ
+# 1 tới MaxInt64. Chuỗi "042" vẫn đọc ra số 42 nhưng băm ra ID khác, nên coi
+# là sai dạng thay vì sửa hộ. Kafka key phải bằng agent_id (06.4 mục 1): lệch
+# nghĩa là bản ghi không do Event normalize ghi đúng quy ước.
+uuid_pattern = r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+agent_id = string(edr.agent_id) ?? ""
+queue_epoch = string(edr.queue_epoch) ?? ""
+stream_name = string(edr.stream) ?? ""
+record_seq_text = string(edr.record_seq) ?? ""
+# Số luồng của 06.1: giá trị lưu trong cột Enum8 và thành phần của chuỗi băm.
+stream_numbers = {"TELEMETRY": 1, "ALERT": 2, "SCAN": 3}
+stream_number = int(get(stream_numbers, [stream_name]) ?? 0) ?? 0
+# parse_int báo lỗi khi vượt Int64, nên 19 chữ số lớn hơn MaxInt64 thành -1.
+record_seq = -1
+if match(record_seq_text, r'^[1-9][0-9]{0,18}$') {
+  record_seq = parse_int(record_seq_text, 10) ?? -1
+}
+if error_code == null {
+  if !match(agent_id, uuid_pattern) || !match(queue_epoch, r'^[0-9a-f]{32}$') ||
+      stream_number == 0 || record_seq < 1 || message_key != agent_id {
+    error_code = "INVALID_SOURCE_KEY"
+  } else {
+    # Khoá nguồn đã kiểm: bản ghi DLQ dùng agent_id làm key (06.4 mục 3).
+    failure.agent_id = agent_id
+  }
+}
+
+# ---- 3. ID theo công thức 06.4 mục 2 ---------------------------------------------
+# SHA-256 hex chữ thường của edr-uplink-v1:<agent_id>:<epoch>:<số luồng>:<record_seq>,
+# cùng công thức Event normalize dùng. Chỉ chép ID vào bản ghi lỗi khi khớp.
+event_id = string(edr.event_id) ?? ""
+if error_code == null {
+  expected_id = sha2(
+    "edr-uplink-v1:" + agent_id + ":" + queue_epoch + ":" + to_string(stream_number) + ":" + to_string(record_seq),
+    variant: "SHA-256",
+  )
+  if event_id != expected_id {
+    error_code = "EVENT_ID_MISMATCH"
+  } else {
+    failure.event_id = event_id
+  }
+}
+
+# ---- 4. Các cột còn lại theo miền của cột đích (06.4 mục 4) -----------------------
+group_id = string(edr.group_id) ?? ""
+# Mili giây UTC. Miền DateTime64(3) của ClickHouse là 1900-01-01 tới
+# 2299-12-31 23:59:59.999; ngoài miền ClickHouse không báo lỗi mà ghi giá
+# trị khác, nên chặn ở đây. Giờ nhận do Agent Management ghi, phải sau 1970.
+event_time, event_time_error = int(event.time)
+received_at, received_at_error = int(edr.received_at)
+datetime_min = -2208988800000
+datetime_max = 10413791999999
+class_uid = int(event.class_uid) ?? -1
+activity_id = int(event.activity_id) ?? -1
+status_id = int(event.status_id) ?? -1
+severity_id = int(event.severity_id) ?? -1
+metadata = object(event.metadata) ?? {}
+ocsf_version = string(metadata.version) ?? ""
+# Trường tuỳ chọn (06.4 mục 3): vắng thì cột rỗng hoặc NULL; có mặt thì phải
+# đúng kiểu. device vắng nghĩa là tên Máy chưa biết.
+device = object(event.device) ?? {}
+hostname = ""
+hostname_ok = true
+if !is_null(event.device) {
+  # System Activity có thể chỉ ghi UID bản cài khi tên Máy chưa biết.
+  hostname_ok = is_object(event.device)
+  if exists(device.hostname) {
+    hostname, hostname_error = string(device.hostname)
+    hostname_ok = hostname_ok && hostname_error == null
+  }
+}
+user = object(event.user) ?? {}
+user_name = null
+user_name_ok = true
+if !is_null(user.name) {
+  user_name, user_name_error = string(user.name)
+  user_name_ok = user_name_error == null
+}
+src_endpoint = object(event.src_endpoint) ?? {}
+src_ip = null
+src_ip_ok = true
+if !is_null(src_endpoint.ip) {
+  # Cột src_ip là IPv6: IPv4 chuyển sang dạng IPv4-mapped (::ffff:a.b.c.d)
+  # để một bộ lọc tìm được cả hai họ địa chỉ; raw giữ giá trị gốc.
+  src_ip, src_ip_error = ip_to_ipv6(string(src_endpoint.ip) ?? "")
+  src_ip_ok = src_ip_error == null
+}
+
+if error_code == null {
+  if !match(group_id, uuid_pattern) ||
+      event_time_error != null || event_time < datetime_min || event_time > datetime_max ||
+      received_at_error != null || received_at <= 0 || received_at > datetime_max ||
+      class_uid < 0 || class_uid > 4294967295 ||
+      activity_id < 0 || activity_id > 65535 ||
+      status_id < 0 || status_id > 65535 ||
+      severity_id < 0 || severity_id > 255 ||
+      ocsf_version == "" || !hostname_ok || !user_name_ok || !src_ip_ok {
+    error_code = "INVALID_EVENT_FIELD"
+  }
+}
+
+if error_code != null {
+  failure.error_code = error_code
+  . = {"edr_failure": failure}
+} else {
+  # Giờ dạng "YYYY-MM-DD hh:mm:ss.fff" UTC: ClickHouse đọc được cho cột
+  # DateTime64(3, 'UTC') mà không cần date_time_best_effort.
+  time_text = ""
+  time_value, time_error = from_unix_timestamp(event_time, unit: "milliseconds")
+  if time_error == null {
+    time_text = format_timestamp(time_value, format: "%Y-%m-%d %H:%M:%S%.3f", timezone: "UTC") ?? ""
+  }
+  received_text = ""
+  received_value, received_error = from_unix_timestamp(received_at, unit: "milliseconds")
+  if received_error == null {
+    received_text = format_timestamp(received_value, format: "%Y-%m-%d %H:%M:%S%.3f", timezone: "UTC") ?? ""
+  }
+
+  # Đúng các cột của edr.events_raw, cùng tên. ClickHouse tự điền các cột
+  # ingest_time, ingest_attempt_id, expires_at, ioc_ids của bảng events qua
+  # materialized view, không nhận từ đây.
+  . = {
+    "event_id": event_id,
+    "agent_id": agent_id,
+    "group_id": group_id,
+    "hostname": hostname,
+    "queue_epoch": queue_epoch,
+    # Số, không phải chuỗi: cột Int64 đọc số JSON nguyên vẹn tới MaxInt64.
+    "record_seq": record_seq,
+    # Số của Enum8 (1, 2, 3), khớp số luồng của 06.1.
+    "stream": stream_number,
+    "time": time_text,
+    "received_at": received_text,
+    "class_uid": class_uid,
+    "activity_id": activity_id,
+    "status_id": status_id,
+    "severity_id": severity_id,
+    "ocsf_version": ocsf_version,
+    "user_name": user_name,
+    "src_ip": src_ip,
+    "raw": raw,
+  }
+}

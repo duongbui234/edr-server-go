@@ -31,7 +31,10 @@ const (
 	DefaultAdminLimit  = 50
 	MaxAdminLimit      = 100
 
-	GroupNameConflict  = "GROUP_NAME_CONFLICT"
+	GroupNameConflict = "GROUP_NAME_CONFLICT"
+	// ServiceUnavailable: reason duy nhất của domain agentmanagement.edr cho
+	// lỗi tạm thời (UNAVAILABLE): database hay kho tạm không trả lời. Bên
+	// gọi được thử lại sau thời gian chờ.
 	ServiceUnavailable = "SERVICE_UNAVAILABLE"
 )
 

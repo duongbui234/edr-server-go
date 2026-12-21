@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
-# Chạy Playwright trên image Console, IAM và đường Agent của cùng cây mã.
+# Chạy Playwright trên image Console, IAM và pipeline sự kiện của cùng cây mã.
 # Project và tệp môi trường tạm bảo vệ lab sẵn có trên máy chạy kiểm thử.
+#
+# Biến môi trường:
+#   EDR_CONSOLE_LAB_PROJECT  tên project Compose tạm (edr-console-<pid>); bị
+#                            dọn khi script kết thúc, nên tên trùng lab làm
+#                            việc (COMPOSE_PROJECT_NAME, mặc định edr-lab) bị
+#                            từ chối.
+#   EDR_CONSOLE_LAB_PORT     cổng HTTPS của Console trên 127.0.0.1 (443).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,7 +18,14 @@ export EDR_CONSOLE_TEST_SELF_SIGNED=1
 export EDR_PHASE1_COMPOSE_FILE="$root/deploy/compose/compose.yaml"
 export EDR_PHASE1_COMPOSE_OVERRIDE="$tmp/override.yaml"
 export EDR_PHASE1_COMPOSE_ENV="$tmp/deploy/compose/.env"
-export EDR_PHASE1_COMPOSE_PROJECT="edr-console-$$"
+export EDR_PHASE1_COMPOSE_PROJECT="${EDR_CONSOLE_LAB_PROJECT:-edr-console-$$}"
+# cleanup dọn project này: tên trùng lab làm việc sẽ xoá dữ liệu của nó, nên
+# dừng trước khi đụng Docker (review trục D, P1).
+if [[ "$EDR_PHASE1_COMPOSE_PROJECT" == "${COMPOSE_PROJECT_NAME:-edr-lab}" || "$EDR_PHASE1_COMPOSE_PROJECT" == edr-lab ]]; then
+  echo "EDR_CONSOLE_LAB_PROJECT=$EDR_PHASE1_COMPOSE_PROJECT trùng lab làm việc; chọn tên project khác" >&2
+  rmdir "$tmp"
+  exit 2
+fi
 compose=(docker compose -p "$EDR_PHASE1_COMPOSE_PROJECT" --env-file "$EDR_PHASE1_COMPOSE_ENV"
   -f "$EDR_PHASE1_COMPOSE_FILE" -f "$EDR_PHASE1_COMPOSE_OVERRIDE")
 
@@ -23,7 +37,14 @@ cleanup() {
     if ((status != 0)); then
       "${compose[@]}" logs --tail 80 --no-color >&2 || true
     fi
-    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    # Phiên Agent chạy bằng compose run có thể còn giữ volume sau compose down.
+    local -a oneoffs=()
+    mapfile -t oneoffs < <(docker ps -aq --filter "label=com.docker.compose.project=$EDR_PHASE1_COMPOSE_PROJECT" \
+      --filter "label=com.docker.compose.oneoff=True")
+    if ((${#oneoffs[@]})); then
+      docker rm -f "${oneoffs[@]}" >/dev/null 2>&1 || true
+    fi
+    "${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
   fi
   rm -rf "$tmp"
 }
@@ -33,6 +54,7 @@ mkdir -p "$tmp/scripts" "$tmp/deploy/compose"
 cp "$root/scripts/lab-env.sh" "$tmp/scripts/lab-env.sh"
 cp "$root/deploy/compose/.env.example" "$tmp/deploy/compose/.env.example"
 bash "$tmp/scripts/lab-env.sh"
+export EDR_STORE_TLS_DIR="$tmp/deploy/compose/store-tls"
 
 # Agent chỉ chạy từ mạng Compose. HTTPS duy nhất được mở trên loopback,
 # dùng origin chính xác để IAM kiểm Origin khi ghi.
@@ -47,6 +69,9 @@ services:
   identity-access:
     environment:
       EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN: '${EDR_CONSOLE_BASE_URL%:443}'
+      # Ca "Fixture giới hạn nhóm" của phase2.spec.ts ghi iam_user_group_scope;
+      # sản phẩm để tắt (06.23 việc mở 10).
+      EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE: 'true'
   agent-sim-proxy:
     extends:
       file: '$EDR_PHASE1_COMPOSE_FILE'
@@ -67,8 +92,11 @@ networks:
     internal: true
 YAML
 
-"${compose[@]}" build agent-sim
-"${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway
+# dlq: ca phát lại Phase 2 lùi offset Event normalize bằng job dlq-rewind.
+"${compose[@]}" build agent-sim dlq
+# API Gateway vẫn khởi động độc lập với kho; bài duyệt sự kiện cần đủ pipeline.
+# Prometheus cho Tình trạng thu thập và ca dừng Prometheus của Phase 2.
+"${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway event-normalize event-sink event-search prometheus
 export EDR_CONSOLE_TEST_USERNAME=edr-console-admin
 export EDR_CONSOLE_TEST_PASSWORD="console-$(head -c 24 /dev/urandom | base64)"
 "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init \
@@ -77,4 +105,6 @@ export EDR_CONSOLE_TEST_PASSWORD="console-$(head -c 24 /dev/urandom | base64)"
 cd "$root/web/console"
 if [[ ! -x node_modules/.bin/playwright ]]; then npm ci; fi
 npx playwright install chromium
-PLAYWRIGHT_LIST_PRINT_STEPS=1 npm run test:e2e -- --reporter=list --workers=1 --grep-invert '12. Nâng cấp'
+# Tham số của script đi tiếp tới Playwright, ví dụ --grep 'Phase 2' để chạy
+# riêng một nhóm ca khi sửa; make lab-console không truyền gì.
+PLAYWRIGHT_LIST_PRINT_STEPS=1 npm run test:e2e -- --reporter=list --workers=1 --grep-invert '12. Nâng cấp' "$@"

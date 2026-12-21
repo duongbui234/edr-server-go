@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -46,6 +46,8 @@ type Config struct {
 	AgentManagementAddr string `env:"EDR_API_GATEWAY_AGENT_MANAGEMENT_ADDR,required"`
 	// AgentManagementTimeout là hạn từng RPC quản trị; hết hạn trả 503.
 	AgentManagementTimeout time.Duration `env:"EDR_API_GATEWAY_AGENT_MANAGEMENT_TIMEOUT" envDefault:"5s"`
+	// EventSearchAddr là địa chỉ mTLS của Event Search, rỗng khi chỉ chạy Phase 1.
+	EventSearchAddr string `env:"EDR_API_GATEWAY_EVENT_SEARCH_ADDR"`
 	// InternalTLS* là danh tính client mTLS do Internal CA cấp cho API Gateway.
 	InternalTLSCAFile   string `env:"EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE,required"`
 	InternalTLSCertFile string `env:"EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE,required"`
@@ -65,11 +67,19 @@ func DialAgentManagement(addr string, id *mtls.Identity, timeout time.Duration) 
 	return dialInternal(addr, id, mtls.AgentManagement, timeout)
 }
 
-// dialInternal đặt hạn RPC và xác minh SAN server theo tên peer từ cấu hình
-// dịch vụ. Chỉ trả lỗi cấu hình khi tạo client, bắt tay ở lời gọi đầu tiên.
+// dialInternal tạo client gRPC nội bộ của API Gateway qua mtls.Identity.Dial
+// (passthrough, nối lại sau tối đa khoảng 2 s) và đặt hạn cho mỗi RPC.
+//
+// Tham số:
+//   - addr:    "host:port" của dịch vụ đích từ cấu hình.
+//   - id:      danh tính mTLS của API Gateway.
+//   - peer:    tên SAN của dịch vụ đích.
+//   - timeout: hạn của mỗi RPC qua kết nối này.
+//
+// Chỉ trả lỗi cấu hình (addr sai dạng) khi tạo client; bắt tay ở lời gọi
+// đầu tiên.
 func dialInternal(addr string, id *mtls.Identity, peer string, timeout time.Duration) (*grpc.ClientConn, error) {
-	return grpc.NewClient(addr,
-		grpc.WithTransportCredentials(credentials.NewTLS(id.ClientTLS(peer))),
+	return id.Dial(addr, peer,
 		// Mọi RPC có hạn chờ: dịch vụ nội bộ treo thì Gateway trả 503 thay vì giữ kết nối trình duyệt.
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any,
 			cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
@@ -109,7 +119,17 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		return fmt.Errorf("tạo kết nối tới Agent Management: %w", err)
 	}
 	defer func() { _ = adminConn.Close() }()
-	handler, err := NewHandler(iam.NewIdentityAccessServiceClient(conn), am.NewAgentAdministrationServiceClient(adminConn), cfg.Origin, cfg.ConsoleDir)
+	var events es.EventSearchServiceClient
+	if cfg.EventSearchAddr != "" {
+		// Event Search áp ngân sách QueryTimeout; xem eventSearchRPCTimeout.
+		searchConn, err := dialInternal(cfg.EventSearchAddr, identity, mtls.EventSearch, eventSearchRPCTimeout)
+		if err != nil {
+			return fmt.Errorf("tạo kết nối tới Event Search: %w", err)
+		}
+		defer func() { _ = searchConn.Close() }()
+		events = es.NewEventSearchServiceClient(searchConn)
+	}
+	handler, err := NewHandler(iam.NewIdentityAccessServiceClient(conn), am.NewAgentAdministrationServiceClient(adminConn), cfg.Origin, cfg.ConsoleDir, WithEventSearch(events))
 	if err != nil {
 		return err
 	}

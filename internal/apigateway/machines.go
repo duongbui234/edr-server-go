@@ -2,6 +2,7 @@ package apigateway
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -33,14 +34,26 @@ type machineCertificateJSON struct {
 }
 
 type machineInstallationJSON struct {
-	AgentID      string                  `json:"agent_id"`
-	InstallID    string                  `json:"install_id"`
-	GroupID      string                  `json:"group_id"`
-	EnrolledAt   time.Time               `json:"enrolled_at"`
-	AgentVersion string                  `json:"agent_version"`
-	Lifecycle    string                  `json:"lifecycle"`
-	ReplacedBy   *string                 `json:"replaced_by"`
-	Certificate  *machineCertificateJSON `json:"certificate"`
+	AgentID             string                  `json:"agent_id"`
+	InstallID           string                  `json:"install_id"`
+	GroupID             string                  `json:"group_id"`
+	EnrolledAt          time.Time               `json:"enrolled_at"`
+	AgentVersion        string                  `json:"agent_version"`
+	Lifecycle           string                  `json:"lifecycle"`
+	ReplacedBy          *string                 `json:"replaced_by"`
+	Certificate         *machineCertificateJSON `json:"certificate"`
+	LastSeenAt          *time.Time              `json:"last_seen_at"`           // null khi chưa thấy phiên hợp lệ.
+	LastEventReceivedAt *time.Time              `json:"last_event_received_at"` // null khi chưa xác nhận sự kiện.
+	ReceiveGaps         []machineGapJSON        `json:"receive_gaps"`           // Mảng rỗng khi chưa ghi khoảng thiếu.
+}
+
+// machineGapJSON chỉ chiếu thông tin cần xem trên Console.
+type machineGapJSON struct {
+	Kind        int32      `json:"kind"`         // Loại khoảng theo ReceiveGapKind.
+	Stream      int32      `json:"stream"`       // Luồng theo Stream của 06.1.
+	RecordedAt  *time.Time `json:"recorded_at"`  // Giờ Agent Management ghi khoảng.
+	AgentReason *int32     `json:"agent_reason"` // Lý do do Agent khai cho loại 1, null nếu vắng mặt.
+	RecordCount *string    `json:"record_count"` // Số bản ghi đã bỏ hoặc cần đối soát, dạng chuỗi để giữ đủ int64.
 }
 
 // listMachines nhận query sau Check và chuyển danh tính từ identity. Agent
@@ -111,10 +124,33 @@ func (g *gateway) getMachine(w http.ResponseWriter, r *http.Request, session *ia
 		Installations:         make([]machineInstallationJSON, 0, len(out.GetInstallations())),
 	}
 	for _, install := range out.GetInstallations() {
+		gaps := make([]machineGapJSON, 0, len(install.GetReceiveGaps()))
+		for _, gap := range install.GetReceiveGaps() {
+			item := machineGapJSON{
+				Kind: int32(gap.GetKind()), Stream: int32(gap.GetStream()), // Cùng giá trị enum trong hợp đồng nội bộ.
+				RecordedAt: optionalTime(gap.GetRecordedAt()), // Giữ nguyên giờ ghi khoảng.
+			}
+			if reason := int32(gap.GetAgentReason()); reason != 0 {
+				item.AgentReason = &reason
+			}
+			count := gap.GetDroppedRecords()
+			if gap.GetKind() == am.ReceiveGapKind_RECEIVE_GAP_KIND_SERVER_BEHIND {
+				// Hai cận đóng của khoảng loại 3 cho biết số cần đối soát.
+				count = gap.GetLastSeq() - gap.GetFirstSeq() + 1
+			}
+			if count > 0 {
+				value := strconv.FormatInt(count, 10)
+				item.RecordCount = &value
+			}
+			gaps = append(gaps, item)
+		}
 		detail.Installations = append(detail.Installations, machineInstallationJSON{
 			AgentID: install.GetAgentId(), InstallID: install.GetInstallId(), GroupID: install.GetGroupId(),
 			EnrolledAt: install.GetEnrolledAt().AsTime(), AgentVersion: install.GetAgentVersion(), Lifecycle: install.GetLifecycle(),
 			ReplacedBy: optionalMachineText(install.GetReplacedBy()), Certificate: toMachineCertificateJSON(install.GetCertificate()),
+			LastSeenAt:          optionalTime(install.GetLastSeenAt()),          // Mốc phiên của đúng bản cài.
+			LastEventReceivedAt: optionalTime(install.GetLastEventReceivedAt()), // Nguồn Agent Management, độc lập kho.
+			ReceiveGaps:         gaps,                                           // Lịch sử đã lọc theo nhóm ở Agent Management.
 		})
 	}
 	writeJSON(w, http.StatusOK, detail)

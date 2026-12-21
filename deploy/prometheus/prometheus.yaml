@@ -1,0 +1,67 @@
+global:
+  # Cùng chu kỳ dùng để ước lượng tuổi chờ và chuỗi lỗi trong 9.1 mục 5.2.
+  scrape_interval: 15s
+  # Một lượt scrape quá 5 giây thì bỏ mẫu đó thay vì chờ, để mẫu sau vẫn
+  # đúng chu kỳ 15 giây; mất mẫu thì Event Search xử lý như khoảng hở
+  # (LLD 9.1 mục 5.2), không đọc số cũ như số mới.
+  scrape_timeout: 5s
+scrape_configs:
+  - job_name: redpanda
+    metrics_path: /public_metrics
+    scheme: https
+    # Danh tính chỉ scrape. Prometheus không nhận mật khẩu quản trị của broker.
+    tls_config:
+      ca_file: /etc/edr/store-tls/ca.crt
+      cert_file: /etc/edr/store-tls/client.crt
+      key_file: /etc/edr/store-tls/client.key
+    honor_timestamps: false # Tuổi và chuỗi dùng cùng đồng hồ scrape của Prometheus.
+    static_configs:
+      - targets: ['redpanda:9645']
+    metric_relabel_configs:
+      # Chỉ giữ hai số đo offset cho các nhóm/chặng của đường sự kiện.
+      - source_labels: [__name__]
+        regex: redpanda_kafka_(max_offset|consumer_group_committed_offset)
+        action: keep
+      - source_labels: [redpanda_topic]
+        regex: agent\.events\.raw|agent\.scan|events\.norm
+        action: keep
+      - source_labels: [redpanda_group]
+        regex: '|edr-event-normalize|edr-event-normalize-scan|edr-event-sink'
+        action: keep
+  - job_name: event-normalize
+    honor_timestamps: false # Tuổi và chuỗi dùng cùng đồng hồ scrape của Prometheus.
+    static_configs:
+      - targets: ['event-normalize:9598']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: edr_event_normalize_dlq_records_total|edr_kafka_source_delivery_failures_total|vector_component_sent_events_total
+        action: keep
+      - source_labels: [__name__, component_id]
+        regex: '(edr_.*;.*|vector_component_sent_events_total;(raw_batches|normalized_events))'
+        action: keep
+  - job_name: event-sink
+    honor_timestamps: false # Tuổi và chuỗi dùng cùng đồng hồ scrape của Prometheus.
+    static_configs:
+      - targets: ['event-sink:9598']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: edr_event_sink_dlq_records_total|edr_kafka_source_delivery_failures_total|vector_http_client_(errors|responses)_total|vector_component_sent_events_total|vector_uptime_seconds
+        action: keep
+      - source_labels: [__name__, component_id]
+        regex: '((edr_.*|vector_http_client_(errors|responses)_total|vector_uptime_seconds);.*|vector_component_sent_events_total;event_store)'
+        action: keep
+  # Chặng Agent (ticket 16, LLD 9.1 mục 5.2): Agent Management xuất Status mới
+  # nhất của mỗi bản cài, gộp theo nhóm, trên cổng quản trị trong mạng data.
+  # Tuổi số đo tính từ giờ nhận Status ghi trong gauge, không từ giờ scrape.
+  - job_name: agent-management
+    honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
+    static_configs:
+      - targets: ['agent-management:9090']
+    metric_relabel_configs:
+      # Chỉ giữ năm gauge chặng Agent (bốn số đo và số bản cài có Status
+      # quá 90 giây bị bỏ khỏi tổng) và hai số đo phạm vi chặn sau khôi
+      # phục (06.1 Q50 bước 5: số khoảng đang chặn, tuổi khoảng lâu nhất);
+      # các số đo nội bộ khác của service không cần lưu ở đây.
+      - source_labels: [__name__]
+        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)
+        action: keep

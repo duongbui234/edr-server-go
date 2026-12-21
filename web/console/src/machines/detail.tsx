@@ -1,14 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
-import { useLayoutEffect, useRef, type MouseEventHandler, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
+import { Link } from "react-router";
 import { ApiError, apiErrorMessage } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import { EmergencyRevocation } from "./emergency-revocation";
 import {
-  connectionLabels, identityLabels, lifecycleLabels, machineDetailSchema, machineTime, uninstallSecretLabels,
-  type Machine, type MachineDetail,
+  connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineHostname, machineTime,
+  receiveGapLabels, uninstallSecretLabels, type Machine, type MachineDetail, type MachineInstallation,
 } from "./contracts";
 
 // Hiện các cặp nhãn và giá trị của API trong từng mục chi tiết.
@@ -32,13 +33,89 @@ function CertificateFields({ certificate }: { certificate: MachineDetail["certif
   ]} />;
 }
 
+// Nhãn năm luồng uplink theo enum Stream của 06.1 (1 Telemetry, 2 ALERT,
+// 3 SCAN, 4 Status, 5 kết quả lệnh), cho trường stream của khoảng mất.
+const streamLabels = { 1: "Telemetry", 2: "Cảnh báo tại máy", 3: "Lịch sử bảo vệ", 4: "Trạng thái Agent", 5: "Kết quả lệnh" };
+
+// Hiện hai mốc thu thập của installation. machineID đến từ chi tiết Máy,
+// dùng cùng agent_id để kho kiểm lại quyền. Khi kho lỗi, vẫn hiện mốc nhận và khoảng thiếu.
+function InstallationCollection({ machineID, installation }: { machineID: string; installation: MachineInstallation }) {
+  const { request } = useAuth();
+  const ingest = useQuery({
+    queryKey: ["machines", "last-ingest", machineID, installation.agent_id],
+    queryFn: async ({ signal }) => lastIngestSchema.parse(await request<unknown>(
+      `/machines/${machineID}/installations/${installation.agent_id}/last-ingest`, { signal },
+    )),
+  });
+  return <div className="space-y-2.5">
+    <DetailFields fields={[
+      ["Lần nhận sự kiện cuối", machineTime(installation.last_event_received_at)],
+      ["Lần ghi kho cuối", ingest.isError ? "Không đọc được" : ingest.isPending
+        ? <span role="status">Đang tải…</span> : machineTime(ingest.data.last_ingest_at)],
+    ]} />
+    {ingest.isError && <>
+      <FormAlert>Chưa thể đọc lần ghi kho cuối. {apiErrorMessage(ingest.error)}</FormAlert>
+      <Button variant="outline" onClick={() => void ingest.refetch()}>Thử lại lần ghi kho</Button>
+    </>}
+    <h4 className="text-xs font-semibold">Khoảng thiếu dữ liệu</h4>
+    {installation.receive_gaps.length === 0 ? <p className="text-sm text-muted-foreground">Chưa ghi nhận khoảng thiếu.</p>
+      : <ul className="space-y-2 text-sm">{installation.receive_gaps.map((gap, index) => <li
+        key={`${gap.recorded_at}/${gap.stream}/${index}`} className="rounded border border-border px-2.5 py-2"
+      >
+        <p className="font-semibold">{receiveGapLabels[gap.kind]}</p>
+        <p>{machineTime(gap.recorded_at)} · {streamLabels[gap.stream]}</p>
+        {gap.kind === 1 && <p>{gap.agent_reason === 1 ? "Hàng đợi đầy." : "Agent báo đã bỏ bản ghi."}
+          {gap.record_count && <> Số bản ghi đã bỏ {gap.record_count}.</>}</p>}
+        {gap.kind === 3 && <p>Mốc server lùi so với Agent.
+          {gap.record_count && <> Số bản ghi cần đối soát {gap.record_count}.</>}</p>}
+      </li>)}</ul>}
+  </div>;
+}
+
+// Dòng lịch sử chỉ tra kho khi được mở. current cho biết mốc của bản cài
+// đã hiện phía trên; href luôn dùng ID của chính dòng lịch sử.
+function InstallationHistory({ installation, machineID, groups, current }: {
+  installation: MachineInstallation;
+  machineID: string;
+  groups: ReadonlyMap<string, string>;
+  current: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const params = new URLSearchParams({ machine_id: machineID, agent_id: installation.agent_id });
+  return <details name={`installations-${machineID}`} className="rounded-lg border border-border bg-muted p-3"
+    onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer wrap-anywhere text-sm">
+      <code>{installation.agent_id}</code>
+      <span className="mt-1 block pl-4 text-xs text-muted-foreground">
+        {lifecycleLabels[installation.lifecycle]} · {machineTime(installation.enrolled_at)}
+      </span>
+    </summary>
+    <div className="mt-3 space-y-3">
+      <DetailFields fields={[
+        ["ID bản cài", <code>{installation.install_id}</code>],
+        ["Nhóm", groups.get(installation.group_id) ?? installation.group_id],
+        ["Phiên bản Agent", installation.agent_version || "Chưa có"],
+        ["Agent thay thế", installation.replaced_by ? <code>{installation.replaced_by}</code> : "Chưa có"],
+      ]} />
+      <CertificateFields certificate={installation.certificate} />
+      {!current && open && <>
+        <DetailFields fields={[["Lần thấy cuối", machineTime(installation.last_seen_at)]]} />
+        <InstallationCollection installation={installation} machineID={machineID} />
+      </>}
+      <Link className={buttonVariants({ variant: "outline" })} to={`/events?${params}`}>Xem sự kiện</Link>
+    </div>
+  </details>;
+}
+
 // Dùng chi tiết đã kiểm từ API và tên nhóm do trang danh sách trả về.
 function DetailContent({ detail, groups }: { detail: MachineDetail; groups: ReadonlyMap<string, string> }) {
+  const current = detail.installations.find((installation) => installation.agent_id === detail.agent_id);
   return <div className="divide-y divide-border [&>section]:space-y-2.5 [&>section]:px-4 [&>section]:py-4 [&_h3]:text-sm [&_h3]:font-semibold">
     <section>
       <h3>Tổng quan</h3>
       <DetailFields fields={[
-        ["Tên Máy", detail.hostname],
+        // Tên trống hiện "Chưa biết" (spec câu chuyện 16), cùng cách với danh sách và trang Sự kiện.
+        ["Tên Máy", machineHostname(detail.hostname)],
         ["Nhóm", groups.get(detail.group_id) ?? detail.group_id],
         ["Hệ điều hành", detail.os_version || "Chưa có"],
         ["Phiên bản Agent", detail.agent_version || "Chưa có"],
@@ -53,6 +130,10 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
         ["Mở phiên", machineTime(detail.session_opened_at)],
       ]} />
     </section>
+    {current && <section>
+      <h3>Thu thập sự kiện</h3>
+      <InstallationCollection installation={current} machineID={detail.machine_id} />
+    </section>}
     <section>
       <h3>Danh tính</h3>
       {detail.identity_status !== "verified" && <p className="text-sm font-semibold text-primary">{identityLabels[detail.identity_status]}</p>}
@@ -64,7 +145,7 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
       {detail.agent_id && detail.certificate && <EmergencyRevocation
         key={`${detail.machine_id}/${detail.agent_id}/${detail.certificate.serial_hex}`}
         machineID={detail.machine_id}
-        hostname={detail.hostname}
+        hostname={machineHostname(detail.hostname)}
         agentID={detail.agent_id}
         serial={detail.certificate.serial_hex}
         revoked={detail.certificate.revoked_at !== null}
@@ -73,23 +154,8 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
     <section>
       <h3>Lịch sử bản cài</h3>
       {detail.installations.length === 0 && <p className="text-sm text-muted-foreground">Chưa có bản cài.</p>}
-      {detail.installations.map((installation) => <details key={installation.agent_id} className="rounded-lg border border-border bg-muted p-3">
-        <summary className="cursor-pointer wrap-anywhere text-sm">
-          <code>{installation.agent_id}</code>
-          <span className="mt-1 block pl-4 text-xs text-muted-foreground">
-            {lifecycleLabels[installation.lifecycle]} · {machineTime(installation.enrolled_at)}
-          </span>
-        </summary>
-        <div className="mt-3 space-y-3">
-          <DetailFields fields={[
-            ["ID bản cài", <code>{installation.install_id}</code>],
-            ["Nhóm", groups.get(installation.group_id) ?? installation.group_id],
-            ["Phiên bản Agent", installation.agent_version || "Chưa có"],
-            ["Agent thay thế", installation.replaced_by ? <code>{installation.replaced_by}</code> : "Chưa có"],
-          ]} />
-          <CertificateFields certificate={installation.certificate} />
-        </div>
-      </details>)}
+      {detail.installations.map((installation) => <InstallationHistory key={installation.agent_id}
+        installation={installation} machineID={detail.machine_id} groups={groups} current={installation === current} />)}
     </section>
     <section>
       <h3>Trạng thái mã gỡ</h3>
@@ -153,7 +219,7 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
     }}
   >
     <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5 [--focus:var(--primary)]">
-      <h2 id="machine-detail-heading" className="wrap-anywhere text-base font-semibold">{machine.hostname}</h2>
+      <h2 id="machine-detail-heading" className="wrap-anywhere text-base font-semibold">{machineHostname(machine.hostname)}</h2>
       <div className="flex shrink-0 items-center gap-1">
         {/* Ngăn phủ khoá nút ở đầu trang nên đặt cùng thao tác trong ngăn trên màn hình hẹp. */}
         <Button variant="ghost" className="lg:hidden" aria-label="Làm mới" onClick={onRefresh}><RefreshCw aria-hidden="true" /></Button>

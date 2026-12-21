@@ -75,7 +75,7 @@ func TestSessionRecordsHelloVersionAndGateway(t *testing.T) {
 	// API Gateway có chứng chỉ nội bộ hợp lệ nhưng không được mở phiên Agent,
 	// kể cả khi tự khai đúng mọi trường như Agent Gateway.
 	api := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(credentials.NewTLS(api.ClientTLS(mtls.AgentManagement))))
+	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(api.ClientTLS(mtls.AgentManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	_, err = am.NewAgentManagementServiceClient(conn).OpenSession(t.Context(), &am.OpenSessionRequest{
@@ -118,6 +118,7 @@ func TestSessionRejectsUnrecordedCertificate(t *testing.T) {
 	_, err = am.NewAgentManagementServiceClient(l.agentManagement).OpenSession(t.Context(), &am.OpenSessionRequest{
 		AgentId: id.AgentID, CertificateSerialHex: contract.SerialHex(otherCert.SerialNumber),
 		GatewayInstanceId: "ticket19-serial", InstallId: id.InstallID, MachineGuid: guid,
+		QueueEpoch: newQueueEpoch(), // Khuôn dạng đúng để tới bước kiểm chứng chỉ.
 	})
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	require.Equal(t, "UNENROLLED", rpcerr.Reason(err))

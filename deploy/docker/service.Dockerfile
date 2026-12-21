@@ -5,6 +5,22 @@
 #   docker build -f deploy/docker/service.Dockerfile --target edr-agent-management \
 #     --build-arg SERVICE=edr-agent-management -t edr-agent-management .
 # Build context là gốc repo. Thêm service mới: thêm một target ở cuối tệp.
+# Target edr-vector là image Vector của Event normalize và Event sink: cùng
+# tệp để dùng chung tầng Go đã ghim khi sinh descriptor.
+
+# Image chỉ chứa binary Vector đã vá (ADR 0012), build một lần từ công thức
+# deploy/docker/vector-bin.Dockerfile bằng workflow vector-image rồi ghim theo
+# digest: build edr-vector chỉ kéo ảnh này, không biên dịch Rust. Package GHCR
+# public từ 21/12/2026, nên máy build kéo ảnh không cần đăng nhập.
+# Ghi đè khi offline hoặc máy arm64: "make vector-bin" build công
+# thức ở máy rồi đặt biến môi trường EDR_VECTOR_BIN_IMAGE theo lệnh đó in ra;
+# Makefile, Compose và test/integration chuyển biến này thành build arg.
+# Đổi công thức thì phải ghim lại dòng dưới; "make vector-bin-check" báo đỏ
+# nếu tag hoặc nhãn mã băm công thức của ảnh ghim không khớp. ARG đặt trước
+# FROM đầu tiên để dòng FROM của tầng vector-bin dùng được.
+# Ảnh đang ghim do workflow vector-image build (run 50673923068, 21/12/2026);
+# nó thay bản build ở máy dev (tag -local-20261220) ghim trước đó (ADR 0012).
+ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640@sha256:f080ba7862567bd1ed5dab84b2cfd12634395731392615494271942d26f5df79
 
 # ---- Tầng build Web Console: Node chỉ dùng lúc build, không đi vào image cuối. ----
 # Ghim tag và digest như tầng Go. Bản build là tệp tĩnh mà API Gateway phục vụ;
@@ -23,7 +39,9 @@ RUN npm run build
 # @sha256 để tag bị đẩy lại cũng không đổi image (build tái lập được, chặn
 # image bị tráo). Nâng phiên bản: đổi tag, lấy digest mới bằng
 # "docker buildx imagetools inspect <image:tag>", đổi cả hai go.mod (ADR 0003).
-FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
+FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS go
+
+FROM go AS build
 WORKDIR /src
 
 # Tải thư viện trước khi chép code: go.mod ít đổi, nên tầng này được cache
@@ -61,7 +79,8 @@ RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca /out/fs/var/lib/
     install -d -m 0755 -o 65532 -g 65532 /out/fs/etc/edr/ca-public /out/fs/etc/edr/gateway-tls && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/internal-ca \
       /out/fs/etc/edr/internal/agent-management /out/fs/etc/edr/internal/agent-gateway \
-      /out/fs/etc/edr/internal/identity-access /out/fs/etc/edr/internal/api-gateway && \
+      /out/fs/etc/edr/internal/identity-access /out/fs/etc/edr/internal/api-gateway \
+      /out/fs/etc/edr/internal/event-search && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr-agent-sim && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls
 
@@ -120,7 +139,104 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/app/edr-api-gateway", "healthcheck"]
 ENTRYPOINT ["/app/edr-api-gateway"]
 
+# Event Search chỉ nhận gRPC nội bộ, gọi /readyz bằng binary.
+FROM runtime AS edr-event-search
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/app/edr-event-search", "healthcheck"]
+ENTRYPOINT ["/app/edr-event-search"]
+
 # Agent giả lập: công cụ test, không phải service, nên không có HEALTHCHECK.
 FROM runtime AS edr-agent-sim
 COPY --from=build --chown=nonroot:nonroot /out/fs/var/lib/edr-agent-sim /var/lib/edr-agent-sim
 ENTRYPOINT ["/app/edr-agent-sim"]
+
+# Công cụ vận hành DLQ: chạy một lệnh rồi thoát, không lắng nghe cổng nào,
+# nên không có HEALTHCHECK. Không ghi đĩa: kết quả in ra stdout, kiểm toán
+# vào PostgreSQL.
+FROM runtime AS edr-dlq
+ENTRYPOINT ["/app/edr-dlq"]
+
+# ---- Descriptor protobuf cho Event normalize: chỉ dùng lúc build. ----
+# Vector giải mã envelope bằng descriptor set (LLD 9.1 mục 3.1), sinh từ
+# đúng proto/ của repo ở mỗi lần build thay vì một tệp nhị phân commit tay:
+# hợp đồng đổi thì descriptor đổi theo. buf đúng phiên bản ghim trong
+# tools/go.mod (ADR 0003), build bằng tầng Go đã ghim ở trên.
+FROM go AS descriptor
+WORKDIR /src
+COPY tools/go.mod tools/go.sum ./tools/
+# tools/go.mod là module riêng của công cụ: build buf từ trong thư mục đó,
+# đúng phiên bản và go.sum đã ghim.
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    cd tools && go build -o /out/buf github.com/bufbuild/buf/cmd/buf
+COPY buf.yaml ./
+COPY proto ./proto
+# Chọn raw.proto, tệp uplink mà nó import và schema SCAN riêng cho lab.
+# buf build giữ imports mặc định. --as-file-descriptor-set: dạng FileDescriptorSet chuẩn mà
+# parse_proto của Vector đọc. --exclude-source-info: bỏ chú thích và vị trí
+# dòng, Vector không cần.
+RUN /out/buf build --path proto/edr/lab/raw/v1/raw.proto --path proto/edr/lab/scan/v1/scan.proto \
+      --as-file-descriptor-set --exclude-source-info -o /out/uplink.desc
+
+# Binary Vector đã vá, lấy từ ảnh ghim ở đầu tệp. Tầng chỉ để COPY --from:
+# BuildKit chỉ kéo ảnh này khi build target edr-vector, các service Go khác
+# không phải kéo nó.
+FROM ${EDR_VECTOR_BIN_IMAGE} AS vector-bin
+
+# Binary tĩnh kiểm cấu hình lúc chạy dùng cùng thư viện Kafka của backend.
+# Tầng riêng thay vì tầng build chung: chỉ chép đúng các gói preflight dùng,
+# nên sửa code service khác không làm build lại image Vector. Cùng cờ build
+# với tầng build (binary tĩnh, bỏ đường dẫn máy build và ký hiệu gỡ lỗi).
+FROM go AS vector-preflight
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/edr-vector-preflight ./cmd/edr-vector-preflight
+COPY internal/platform/storetls ./internal/platform/storetls
+COPY internal/contract ./internal/contract
+COPY gen ./gen
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/edr-vector-preflight ./cmd/edr-vector-preflight
+
+# ---- Image Vector của chặng sự kiện (Event normalize và Event sink). ----
+# Ghim tag và digest như các tầng khác; cùng phiên bản 0.54.0 mà LLD 9.1 đã
+# kiểm (retry mặc định, parse_proto).
+FROM timberio/vector:0.54.0-debian@sha256:099732c890b095d5222f59bdc82a0579ae3d48b9e2407f3680586dd8d2f75f64 AS edr-vector
+# Binary Vector đã vá (tầng vector-bin), thay binary gốc của image nền; thư
+# viện chạy (glibc, chứng chỉ) lấy từ image nền cùng bản Debian.
+COPY --from=vector-bin /usr/bin/vector /usr/bin/vector
+COPY --from=vector-preflight /out/edr-vector-preflight /usr/bin/edr-vector-preflight
+COPY --from=descriptor /out/uplink.desc /etc/edr/vector/uplink.desc
+# Cấu hình, chương trình VRL và unit test của Vector (deploy/vector/).
+COPY deploy/vector/ /etc/edr/vector/
+# Chạy unit test của Vector với đúng descriptor và cấu hình vừa đóng gói:
+# ánh xạ sai hay descriptor thiếu message là build hỏng, image lỗi không ra
+# đời. Unit test không mở nguồn hay đích, nên địa chỉ broker và đường dẫn CA
+# chỉ cần có mặt để cấu hình đọc được (biến bắt buộc, không có mặc định).
+RUN EDR_EVENT_NORMALIZE_KAFKA_BROKERS=unit-test.invalid:9092 \
+    EDR_KAFKA_USER=unit-test EDR_KAFKA_PASSWORD=unit-test-not-a-secret \
+    EDR_KAFKA_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
+    vector test /etc/edr/vector/event-normalize.yaml \
+      /etc/edr/vector/tests/event-normalize.test.yaml \
+      /etc/edr/vector/tests/event-normalize-dlq.test.yaml \
+      /etc/edr/vector/tests/scan-history.test.yaml
+# Unit test của Event sink (ticket 08): kiểm và chiếu cột events_raw, nhánh
+# DLQ. Như trên, broker, URL ClickHouse, mật khẩu và CA chỉ cần có mặt để cấu
+# hình đọc được; unit test không mở kết nối nào, mật khẩu giả không phải bí
+# mật.
+RUN EDR_EVENT_SINK_KAFKA_BROKERS=unit-test.invalid:9092 \
+    EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT=https://unit-test.invalid:8443 \
+    EDR_EVENT_SINK_CLICKHOUSE_PASSWORD=unit-test-not-a-secret \
+    EDR_KAFKA_USER=unit-test EDR_KAFKA_PASSWORD=unit-test-not-a-secret \
+    EDR_KAFKA_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
+    EDR_CLICKHOUSE_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
+    vector test /etc/edr/vector/event-sink.yaml \
+      /etc/edr/vector/tests/event-sink.test.yaml
+# data_dir của Vector thuộc user nobody (65534) mà Compose chạy: volume có
+# tên mount lần đầu nhận quyền này, Vector ghi được khi cần buffer đĩa.
+RUN install -d -m 0700 -o 65534 -g 65534 /var/lib/vector
+# Không chạy bằng root; Compose cũng đặt cùng user.
+USER 65534:65534
+# Mỗi service chọn pipeline để kiểm tra trước khi Vector đọc Kafka.
+ENTRYPOINT ["/etc/edr/vector/start.sh"]

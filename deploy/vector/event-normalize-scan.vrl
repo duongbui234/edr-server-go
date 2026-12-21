@@ -1,0 +1,96 @@
+# Chuẩn hoá lịch sử bảo vệ (06.4 mục 3) trên agent.scan, chạy sau
+# event-normalize.vrl (transform scan_history, event-normalize.yaml).
+#
+# Đầu vào: mỗi sự kiện event-normalize.vrl xuất ra. Envelope, số thứ tự và ID
+# đã được kiểm ở bước trước. Phần tử SCAN có dạng
+#   .scan_item     phần tử ScanItem đã giải mã (scan_report, quarantine_event
+#                  hoặc tamper_event, kèm event_time_unix_ms);
+#   .scan_failure  bối cảnh dựng bản ghi lỗi: toạ độ nguồn, byte envelope,
+#                  item_index, record_seq, event_id, Agent, nhóm, tên Máy,
+#                  giờ nhận.
+# Sự kiện khác (TELEMETRY, ALERT, lỗi cấp envelope) đi qua nguyên dạng.
+#
+# Đầu ra: đúng một trong hai dạng như event-normalize.vrl:
+#   - sự kiện OCSF hợp lệ (có class_uid), đi events.norm;
+#   - {"edr_failure": {...}} với mã MISSING_EVENT_TIME, INVALID_SCAN_EVENT
+#     hoặc UNSUPPORTED_EVENT (normcontract.ScanErrorCodes), đi agent.scan.dlq.
+# Không dừng giữa chừng và không ghi nội dung bản ghi ra log.
+if exists(.scan_item) {
+  item = object(.scan_item) ?? {}
+  context = object(.scan_failure) ?? {}
+  event_time = int(item.event_time_unix_ms) ?? 0
+  event = {}
+  error_code = null
+
+  if event_time <= 0 {
+    error_code = "MISSING_EVENT_TIME"
+  } else if exists(item.scan_report) {
+    scan_id = string(item.scan_report.scan_id) ?? ""
+    if strip_whitespace(scan_id) == "" {
+      error_code = "INVALID_SCAN_EVENT"
+    }
+    # Scan Activity (Application Activity): Completed. Lab chưa gửi loại
+    # kích hoạt lần quét, nên type_id của đối tượng scan là Unknown.
+    event = {
+      "category_uid": 6, "class_uid": 6007, "activity_id": 2, "status_id": 1,
+      "scan": {"uid": scan_id, "type_id": 0},
+      "num_files": int(item.scan_report.num_files) ?? 0,
+      "num_detections": int(item.scan_report.num_detections) ?? 0,
+    }
+  } else if exists(item.quarantine_event) {
+    quarantine = object(item.quarantine_event) ?? {}
+    actions = {"ACTION_ISOLATE": 1, "ACTION_DELETE": 2, "ACTION_RESTORE": 3}
+    outcomes = {"OUTCOME_SUCCESS": 1, "OUTCOME_FAILURE": 2}
+    action = string(quarantine.action) ?? ""
+    outcome = string(quarantine.outcome) ?? ""
+    activity_id = int(get(actions, [action]) ?? 0) ?? 0
+    status_id = int(get(outcomes, [outcome]) ?? 0) ?? 0
+    item_id = string(quarantine.item_id) ?? ""
+    file_name = string(quarantine.file_name) ?? ""
+    operation_id = string(quarantine.operation_id) ?? ""
+    if activity_id == 0 || status_id == 0 || strip_whitespace(item_id) == "" ||
+        strip_whitespace(file_name) == "" || strip_whitespace(operation_id) == "" {
+      error_code = "INVALID_SCAN_EVENT"
+    }
+    # command_uid định danh thao tác đã xảy ra, item_id nối lịch sử của
+    # cùng mục cách ly. type_id 1 là tệp thường trong fixture lab.
+    event = {
+      "category_uid": 7, "class_uid": 7002, "activity_id": activity_id, "status_id": status_id,
+      "file": {"name": file_name, "type_id": 1}, "command_uid": operation_id,
+      "edr": {"item_id": item_id},
+    }
+  } else if exists(item.tamper_event) {
+    finding_id = string(item.tamper_event.finding_id) ?? ""
+    tamper_type = string(item.tamper_event.tamper_type) ?? ""
+    process_id = int(item.tamper_event.process_id) ?? 0
+    if strip_whitespace(finding_id) == "" || strip_whitespace(tamper_type) == "" {
+      error_code = "INVALID_SCAN_EVENT"
+    }
+    # Detection Finding: Create, New. Chỉ lưu phát hiện; xử lý cảnh báo
+    # thuộc Phase 3. PID lẻ do Agent báo nằm cùng loại can thiệp trong edr.
+    event = {
+      "category_uid": 2, "class_uid": 2004, "activity_id": 1, "status_id": 1,
+      "finding_info": {"uid": finding_id}, "edr": {"tamper_type": tamper_type},
+    }
+    if process_id > 0 { event.edr.tamper_process_id = process_id }
+  } else {
+    error_code = "UNSUPPORTED_EVENT"
+  }
+
+  if error_code != null {
+    . = {"edr_failure": merge(context, {"error_code": error_code})}
+  } else {
+    event.type_uid = (int(event.class_uid) ?? 0) * 100 + (int(event.activity_id) ?? 0)
+    event.severity_id = 1
+    event.time = event_time
+    event.metadata = {"version": "1.4.0", "product": {"name": "EDR Agent", "vendor_name": "EDR Server"}}
+    event.edr = merge(object(event.edr) ?? {}, {
+      "event_id": context.event_id, "agent_id": context.agent_id, "group_id": context.group_id,
+      "stream": "SCAN", "queue_epoch": context.queue_epoch, "record_seq": context.record_seq,
+      "received_at": context.received_at,
+    })
+    hostname = string(context.hostname) ?? ""
+    if hostname != "" { event.device = {"hostname": hostname, "type_id": 0} }
+    . = event
+  }
+}

@@ -23,8 +23,9 @@ import (
 const kt05Seed = 5
 
 // KT-05: agent giả lập đăng ký, gửi ba lần đăng nhập sai trong một lô và
-// nhận Ack; Gateway lưu mốc 3 cho đúng agent đó. Chạy lại (tiến trình mới,
-// cùng tệp trạng thái) thì gửi tiếp từ số 4, không gửi lại ba bản ghi đã Ack.
+// nhận Ack; server lưu mốc 3 cho đúng agent đó. Chạy lại (tiến trình mới,
+// cùng tệp trạng thái) thì HelloResult báo mốc 3 và agent gửi tiếp từ số 4,
+// không gửi lại ba bản ghi đã Ack.
 func TestKT05ReceivesAck(t *testing.T) {
 	t.Parallel()
 	lab := startLab(t)
@@ -36,28 +37,27 @@ func TestKT05ReceivesAck(t *testing.T) {
 		t.Fatal("lần chạy đầu phải Enroll")
 	}
 	want := agentsim.FlushResult{Batches: 1, Acked: 3, AckedSeq: 3}
-	if first.Flush != want {
-		t.Fatalf("lần chạy đầu: %+v, mong đợi %+v", first.Flush, want)
-	}
-	if acked, ok := telemetryCursor(t, first.AgentID); !ok || acked != 3 {
-		t.Fatalf("mốc Gateway lưu = %d (có dòng: %v), mong đợi 3", acked, ok)
+	if first.Received != 0 || first.Flush != want {
+		t.Fatalf("lần chạy đầu: HelloResult báo %d, %+v, mong đợi 0, %+v", first.Received, first.Flush, want)
 	}
 
 	second := runKT05WithStateFile(t, sim, path)
 	want = agentsim.FlushResult{Batches: 1, Acked: 3, AckedSeq: 6}
-	if second.Enrolled || second.AgentID != first.AgentID || second.Flush != want {
+	// Mốc 3 trong HelloResult của lần chạy hai là mốc server đã lưu bền.
+	if second.Enrolled || second.AgentID != first.AgentID || second.Received != 3 || second.Flush != want {
 		t.Fatalf("lần chạy hai: %+v, mong đợi cùng agent, %+v", second, want)
 	}
 }
 
 // agent_id chỉ lấy từ chứng chỉ: Hello khai install_id của B trên chứng chỉ
-// A bị từ chối. Phiên hợp lệ của A vẫn gửi được lô và B không có mốc nào.
+// A bị từ chối. Phiên hợp lệ của A vẫn gửi được lô; HelloResult của B vẫn
+// báo mốc 0.
 func TestSessionAgentIDComesFromCertificate(t *testing.T) {
 	t.Parallel()
 	lab := startLab(t)
 	token := lab.createToken(t, 2)
 	agentA, stA := enrolledAgent(t, lab, token)
-	agentB, _ := enrolledAgent(t, lab, token)
+	agentB, stB := enrolledAgent(t, lab, token)
 
 	session := openSession(t, lab, agentA, stA)
 	pretendB := agentA
@@ -76,11 +76,12 @@ func TestSessionAgentIDComesFromCertificate(t *testing.T) {
 	if _, err := session.Flush(context.Background()); err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
-	if acked, ok := telemetryCursor(t, agentA.AgentID); !ok || acked != 3 {
-		t.Fatalf("mốc của agent A = %d (có dòng: %v), mong đợi 3", acked, ok)
+	session.Close()
+	if acked := helloTelemetry(t, lab, agentA, stA); acked != 3 {
+		t.Fatalf("HelloResult của agent A báo mốc %d, mong đợi 3", acked)
 	}
-	if _, ok := telemetryCursor(t, agentB.AgentID); ok {
-		t.Fatal("Gateway ghi mốc cho agent B theo install_id trong Hello")
+	if acked := helloTelemetry(t, lab, agentB, stB); acked != 0 {
+		t.Fatalf("HelloResult của agent B báo mốc %d: server ghi theo install_id trong Hello", acked)
 	}
 }
 
@@ -181,9 +182,7 @@ func TestBatchAfterGapIsRejected(t *testing.T) {
 	if reject.GetCode() != uplinkv1.RejectCode_REJECT_CODE_SEQ_GAP || reject.GetExpectedSeq() != 1 {
 		t.Fatalf("lô từ 5 khi mốc 0: trả %v, mong đợi SEQ_GAP expected_seq=1", reply)
 	}
-	if acked, _ := telemetryCursor(t, id.AgentID); acked != 0 {
-		t.Fatalf("mốc sau SEQ_GAP = %d, mong đợi giữ 0", acked)
-	}
+	// Mốc giữ 0: gửi lại từ 1 được giữ chỗ và Ack đúng 3, không phải mốc khác.
 	reply, err = session.Send(batchFrame(1, 3, mustPayload(t, items)))
 	if err != nil {
 		t.Fatal(err)
@@ -330,6 +329,27 @@ func openSession(t *testing.T, lab *lab, id agentsim.Identity, st *agentsim.Stat
 	}
 	t.Cleanup(session.Close)
 	return session
+}
+
+// helloTelemetry mở một phiên mới bằng định danh và trạng thái của agent rồi
+// trả mốc telemetry server báo trong HelloResult (06.1: Agent đọc mốc của
+// server qua HelloResult; ADR 0010: mốc do Agent Management lưu). Phiên mới
+// thay phiên đang mở của agent, nên chỉ gọi khi phiên cũ đã xong việc.
+//
+// Tham số:
+//   - lab:   lab đang chạy.
+//   - id, st: định danh và trạng thái của agent giả lập.
+//
+// Trả mốc telemetry; dừng test khi không mở được phiên hay thiếu mốc.
+func helloTelemetry(t *testing.T, lab *lab, id agentsim.Identity, st *agentsim.State) int64 {
+	t.Helper()
+	session := openSession(t, lab, id, st)
+	defer session.Close()
+	acked, ok := agentsim.ReceivedOf(session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
+	if !ok {
+		t.Fatal("HelloResult thiếu mốc telemetry")
+	}
+	return acked
 }
 
 // enqueueKT05 xếp ba bản ghi KT-05 (seed kt05Seed) vào hàng đợi telemetry.

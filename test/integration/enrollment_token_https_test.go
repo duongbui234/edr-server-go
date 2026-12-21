@@ -57,7 +57,7 @@ func startTokenConsole(t *testing.T, l *lab) (*httptest.Server, func()) {
 	authConn, err := apigateway.DialIdentityAccess(listener.Addr().String(), gateway, 5*time.Second)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = authConn.Close() })
-	managementConn, err := apigateway.DialAgentManagement(l.agentManagement.Target(), gateway, 5*time.Second)
+	managementConn, err := apigateway.DialAgentManagement(l.managementConfig.GRPCAddr, gateway, 5*time.Second)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = managementConn.Close() })
 	dist := t.TempDir()

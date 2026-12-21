@@ -63,6 +63,14 @@ func startAdminTestConsole(t *testing.T) adminTestConsole {
 // startAdminTestConsoleWithClock cho phép kiểm mốc hạn phiên bằng giờ giả lập.
 func startAdminTestConsoleWithClock(t *testing.T, now func() time.Time) adminTestConsole {
 	t.Helper()
+	return startAdminTestConsoleWithOptions(t, now)
+}
+
+// startAdminTestConsoleWithOptions như startAdminTestConsoleWithClock, thêm
+// tuỳ chọn cấu hình của Identity & Access (opts), ví dụ bật fixture giới hạn
+// nhóm như lab nghiệm thu đặt. Không có opts là cấu hình mặc định của sản phẩm.
+func startAdminTestConsoleWithOptions(t *testing.T, now func() time.Time, opts ...identityaccess.Option) adminTestConsole {
+	t.Helper()
 	ctx := t.Context()
 	pg, err := tcpostgres.Run(ctx, "postgres:16.16-alpine", tcpostgres.BasicWaitStrategies())
 	testcontainers.CleanupContainer(t, pg)
@@ -103,7 +111,7 @@ func startAdminTestConsoleWithClock(t *testing.T, now func() time.Time) adminTes
 	// bufconn giữ serialization gRPC thật giữa Gateway và IAM trong cùng tiến trình.
 	listener := bufconn.Listen(1024 * 1024)
 	server := grpc.NewServer()
-	iam.RegisterIdentityAccessServiceServer(server, identityaccess.NewAuthServerWithClock(store, adminTestOrigin, now))
+	iam.RegisterIdentityAccessServiceServer(server, identityaccess.NewAuthServerWithClock(store, adminTestOrigin, now, opts...))
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient("passthrough:///iam",

@@ -16,6 +16,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"fmt"
+	"log/slog"
 	randv2 "math/rand/v2"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -57,6 +59,93 @@ type Config struct {
 	MachineGUID string
 	// SupportsUninstallSecret bật thương lượng trong Hello của Agent mới.
 	SupportsUninstallSecret bool
+	// Log: nơi Connect và Deliver ghi việc tạo hàng đợi mới (kèm số bản ghi
+	// bỏ lại) và báo suy giảm. nil thì dùng slog.Default() (stderr của lệnh
+	// edr-agent-sim).
+	Log *slog.Logger
+	// Clock: đồng hồ cho mọi lần chờ (lịch thử lại Q34, nhịp gửi bù 100 bản
+	// ghi/giây). nil thì dùng đồng hồ thật; test tiêm đồng hồ điều khiển được
+	// để không chờ thật và đọc được thời gian chờ đã chọn.
+	Clock Clock
+	// Random: nguồn số ngẫu nhiên trong [0, 1) cho jitter ±20%. nil thì dùng
+	// math/rand/v2; test tiêm giá trị cố định để so thời gian chờ chính xác.
+	Random func() float64
+	// NetworkUp: mỗi giá trị nhận được là một lần mạng hoạt động trở lại
+	// (kế hoạch Q46), đánh thức Agent sớm khỏi lần chờ đang dở. nil khi không
+	// có nguồn tín hiệu, như trong lab Compose. Không đóng kênh.
+	NetworkUp <-chan struct{}
+	// DeliverTimeout: hạn của phần gửi trong lệnh một lần RunKT05, tính bằng
+	// giờ thật từ lúc bắt đầu gửi (không tính Enroll, vốn có thể chờ duyệt
+	// lâu). Hết hạn thì RunKT05 trả context.DeadlineExceeded, bản ghi chưa Ack
+	// ở lại hàng đợi. 0 nghĩa là không giới hạn ngoài ctx của phía gọi, như
+	// vòng gửi của EDR Agent thật (Deliver thử lại theo Q34 mãi).
+	DeliverTimeout time.Duration
+	// ReplyTimeout: hạn chờ frame trả lời sau khi gửi Hello, lô hay
+	// GapNotice, tính cả lúc gửi bị nghẽn. Quá hạn thì phiên coi như đã hỏng:
+	// Session.Send trả ErrReplyTimeout, Deliver đóng phiên và nối lại theo
+	// lịch Q34, bản ghi chưa Ack vẫn ở hàng đợi. Cần khi mạng đứt mà TCP
+	// không báo lỗi (thử tải ngắt mạng, ticket 19 Phase 2): không có hạn thì
+	// Agent chờ Ack của lô đang bay tới khi hệ điều hành bỏ kết nối, thường
+	// hàng chục phút. 0 nghĩa là không giới hạn, như các lệnh một lần trước
+	// Phase 2B.
+	ReplyTimeout time.Duration
+	// OnAck: nếu khác nil, được gọi một lần cho mỗi lô telemetry hoặc Status
+	// nhận Ack hợp lệ, ngay sau khi mốc mới đã lưu, với thời gian từ lúc gửi
+	// lô tới lúc nhận Ack đo bằng Config.Clock (đồng hồ đơn điệu với đồng hồ
+	// thật). Chế độ tải dùng để đo Ack p50/p95/p99 và khoảng cách giữa hai Ack
+	// (kế hoạch Q33). Lô bị Reject hay hết hạn chờ không có quan sát. Gọi
+	// trên goroutine gửi của phiên; hàm phải trả nhanh và an toàn khi nhiều
+	// phiên cùng gọi.
+	OnAck func(AckObservation)
+}
+
+// AckObservation là một lô nhận Ack hợp lệ, cho Config.OnAck.
+type AckObservation struct {
+	// Stream: luồng của lô.
+	Stream uplinkv1.Stream
+	// FirstSeq, Records: số đầu và số bản ghi của lô đã gửi.
+	FirstSeq int64
+	Records  int
+	// AckedSeq: mốc server trả trong Ack.
+	AckedSeq int64
+	// Elapsed: thời gian từ ngay trước khi gửi lô tới lúc nhận Ack, đo bằng
+	// Config.Clock. Với đồng hồ thật, time.Time mang số đọc đơn điệu nên
+	// chỉnh giờ hệ thống giữa chừng không làm sai phép đo.
+	Elapsed time.Duration
+	// FirstElapsed: thời gian từ lần gửi đầu của lô bắt đầu ở FirstSeq tới
+	// lúc nhận Ack, gồm cả các lần gửi trước bị RETRY_LATER hay hết hạn chờ
+	// và thời gian chờ theo lịch Q34, kể cả khi lần gửi đầu ở phiên đã đóng
+	// (khi gửi qua Deliver hay chế độ tải). Đây là số đo của ngưỡng Ack kế
+	// hoạch Q33; Elapsed chỉ là lần gửi cuối. Bằng Elapsed khi lô được Ack
+	// ngay lần đầu.
+	FirstElapsed time.Duration
+	// At: giờ nhận Ack theo Config.Clock, để tính khoảng cách giữa hai Ack
+	// liên tiếp của một Máy.
+	At time.Time
+}
+
+// clock trả Config.Clock, hoặc đồng hồ thật khi chưa đặt.
+func (c Config) clock() Clock {
+	if c.Clock == nil {
+		return realClock{}
+	}
+	return c.Clock
+}
+
+// random trả Config.Random, hoặc math/rand/v2 khi chưa đặt.
+func (c Config) random() func() float64 {
+	if c.Random == nil {
+		return randv2.Float64 // #nosec G404 -- jitter thời điểm thử lại, không phải bí mật.
+	}
+	return c.Random
+}
+
+// logger trả Config.Log, hoặc slog.Default() khi chưa đặt.
+func (c Config) logger() *slog.Logger {
+	if c.Log == nil {
+		return slog.Default()
+	}
+	return c.Log
 }
 
 // Identity là định danh của máy giả lập sau khi đăng ký.

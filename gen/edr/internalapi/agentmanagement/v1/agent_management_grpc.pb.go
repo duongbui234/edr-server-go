@@ -33,6 +33,9 @@ const (
 	AgentManagementService_CheckSessions_FullMethodName           = "/edr.internal.agentmanagement.v1.AgentManagementService/CheckSessions"
 	AgentManagementService_GetUninstallSecret_FullMethodName      = "/edr.internal.agentmanagement.v1.AgentManagementService/GetUninstallSecret"
 	AgentManagementService_ReportUninstallSecret_FullMethodName   = "/edr.internal.agentmanagement.v1.AgentManagementService/ReportUninstallSecret"
+	AgentManagementService_ReserveUplink_FullMethodName           = "/edr.internal.agentmanagement.v1.AgentManagementService/ReserveUplink"
+	AgentManagementService_CommitUplink_FullMethodName            = "/edr.internal.agentmanagement.v1.AgentManagementService/CommitUplink"
+	AgentManagementService_DeclareGap_FullMethodName              = "/edr.internal.agentmanagement.v1.AgentManagementService/DeclareGap"
 )
 
 // AgentManagementServiceClient is the client API for AgentManagementService service.
@@ -48,9 +51,9 @@ type AgentManagementServiceClient interface {
 	ClassifyEnrollment(ctx context.Context, in *ClassifyEnrollmentRequest, opts ...grpc.CallOption) (*ClassifyEnrollmentResponse, error)
 	// Lấy danh sách thu hồi theo trang, từ mốc after_seq.
 	ListRevokedCertificates(ctx context.Context, in *ListRevokedCertificatesRequest, opts ...grpc.CallOption) (*ListRevokedCertificatesResponse, error)
-	// Mở phiên cho agent đã xác thực. Lỗi: PERMISSION_DENIED kèm
-	// OpenSessionErrorReason. Phần mốc, policy và lệnh trả kèm do 06.1 và LLD
-	// luồng 9.3 bổ sung.
+	// Mở phiên cho agent đã xác thực và trả mốc từng luồng. Lỗi:
+	// PERMISSION_DENIED kèm OpenSessionErrorReason. Phần policy và lệnh trả
+	// kèm do LLD luồng 9.3 bổ sung.
 	OpenSession(ctx context.Context, in *OpenSessionRequest, opts ...grpc.CallOption) (*OpenSessionResponse, error)
 	// Kiểm từng cặp thuộc Gateway gọi qua mTLS, theo dữ liệu đã commit.
 	CheckSessions(ctx context.Context, in *CheckSessionsRequest, opts ...grpc.CallOption) (*CheckSessionsResponse, error)
@@ -58,6 +61,16 @@ type AgentManagementServiceClient interface {
 	GetUninstallSecret(ctx context.Context, in *GetUninstallSecretRequest, opts ...grpc.CallOption) (*GetUninstallSecretResponse, error)
 	// Cập nhật xác nhận lưu hoặc báo mất của đúng phiên hỗ trợ.
 	ReportUninstallSecret(ctx context.Context, in *ReportUninstallSecretRequest, opts ...grpc.CallOption) (*ReportUninstallSecretResponse, error)
+	// Giữ chỗ từng bản ghi chưa xác nhận, kiểm phiên hiện hành trong cùng giao
+	// dịch (06.1 "Trình tự ghi lô" bước 2). Lỗi: UplinkErrorReason.
+	ReserveUplink(ctx context.Context, in *ReserveUplinkRequest, opts ...grpc.CallOption) (*ReserveUplinkResponse, error)
+	// Dời mốc và giải phóng đúng phần đã xác nhận sau khi bus nhận đủ (bước
+	// 4). Phiên cũ nhận REPLACED kể cả khi lô đã lên bus.
+	CommitUplink(ctx context.Context, in *CommitUplinkRequest, opts ...grpc.CallOption) (*CommitUplinkResponse, error)
+	// Ghi khoảng Agent đã bỏ (loại 1), xoá chỗ giữ trong khoảng và dời mốc
+	// trong cùng giao dịch kiểm phiên (06.1 "Khai báo khoảng đã bỏ"). Không
+	// ghi bus. Lỗi: UplinkErrorReason như ReserveUplink.
+	DeclareGap(ctx context.Context, in *DeclareGapRequest, opts ...grpc.CallOption) (*DeclareGapResponse, error)
 }
 
 type agentManagementServiceClient struct {
@@ -138,6 +151,36 @@ func (c *agentManagementServiceClient) ReportUninstallSecret(ctx context.Context
 	return out, nil
 }
 
+func (c *agentManagementServiceClient) ReserveUplink(ctx context.Context, in *ReserveUplinkRequest, opts ...grpc.CallOption) (*ReserveUplinkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReserveUplinkResponse)
+	err := c.cc.Invoke(ctx, AgentManagementService_ReserveUplink_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentManagementServiceClient) CommitUplink(ctx context.Context, in *CommitUplinkRequest, opts ...grpc.CallOption) (*CommitUplinkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CommitUplinkResponse)
+	err := c.cc.Invoke(ctx, AgentManagementService_CommitUplink_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentManagementServiceClient) DeclareGap(ctx context.Context, in *DeclareGapRequest, opts ...grpc.CallOption) (*DeclareGapResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeclareGapResponse)
+	err := c.cc.Invoke(ctx, AgentManagementService_DeclareGap_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentManagementServiceServer is the server API for AgentManagementService service.
 // All implementations must embed UnimplementedAgentManagementServiceServer
 // for forward compatibility.
@@ -151,9 +194,9 @@ type AgentManagementServiceServer interface {
 	ClassifyEnrollment(context.Context, *ClassifyEnrollmentRequest) (*ClassifyEnrollmentResponse, error)
 	// Lấy danh sách thu hồi theo trang, từ mốc after_seq.
 	ListRevokedCertificates(context.Context, *ListRevokedCertificatesRequest) (*ListRevokedCertificatesResponse, error)
-	// Mở phiên cho agent đã xác thực. Lỗi: PERMISSION_DENIED kèm
-	// OpenSessionErrorReason. Phần mốc, policy và lệnh trả kèm do 06.1 và LLD
-	// luồng 9.3 bổ sung.
+	// Mở phiên cho agent đã xác thực và trả mốc từng luồng. Lỗi:
+	// PERMISSION_DENIED kèm OpenSessionErrorReason. Phần policy và lệnh trả
+	// kèm do LLD luồng 9.3 bổ sung.
 	OpenSession(context.Context, *OpenSessionRequest) (*OpenSessionResponse, error)
 	// Kiểm từng cặp thuộc Gateway gọi qua mTLS, theo dữ liệu đã commit.
 	CheckSessions(context.Context, *CheckSessionsRequest) (*CheckSessionsResponse, error)
@@ -161,6 +204,16 @@ type AgentManagementServiceServer interface {
 	GetUninstallSecret(context.Context, *GetUninstallSecretRequest) (*GetUninstallSecretResponse, error)
 	// Cập nhật xác nhận lưu hoặc báo mất của đúng phiên hỗ trợ.
 	ReportUninstallSecret(context.Context, *ReportUninstallSecretRequest) (*ReportUninstallSecretResponse, error)
+	// Giữ chỗ từng bản ghi chưa xác nhận, kiểm phiên hiện hành trong cùng giao
+	// dịch (06.1 "Trình tự ghi lô" bước 2). Lỗi: UplinkErrorReason.
+	ReserveUplink(context.Context, *ReserveUplinkRequest) (*ReserveUplinkResponse, error)
+	// Dời mốc và giải phóng đúng phần đã xác nhận sau khi bus nhận đủ (bước
+	// 4). Phiên cũ nhận REPLACED kể cả khi lô đã lên bus.
+	CommitUplink(context.Context, *CommitUplinkRequest) (*CommitUplinkResponse, error)
+	// Ghi khoảng Agent đã bỏ (loại 1), xoá chỗ giữ trong khoảng và dời mốc
+	// trong cùng giao dịch kiểm phiên (06.1 "Khai báo khoảng đã bỏ"). Không
+	// ghi bus. Lỗi: UplinkErrorReason như ReserveUplink.
+	DeclareGap(context.Context, *DeclareGapRequest) (*DeclareGapResponse, error)
 	mustEmbedUnimplementedAgentManagementServiceServer()
 }
 
@@ -191,6 +244,15 @@ func (UnimplementedAgentManagementServiceServer) GetUninstallSecret(context.Cont
 }
 func (UnimplementedAgentManagementServiceServer) ReportUninstallSecret(context.Context, *ReportUninstallSecretRequest) (*ReportUninstallSecretResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportUninstallSecret not implemented")
+}
+func (UnimplementedAgentManagementServiceServer) ReserveUplink(context.Context, *ReserveUplinkRequest) (*ReserveUplinkResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReserveUplink not implemented")
+}
+func (UnimplementedAgentManagementServiceServer) CommitUplink(context.Context, *CommitUplinkRequest) (*CommitUplinkResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CommitUplink not implemented")
+}
+func (UnimplementedAgentManagementServiceServer) DeclareGap(context.Context, *DeclareGapRequest) (*DeclareGapResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeclareGap not implemented")
 }
 func (UnimplementedAgentManagementServiceServer) mustEmbedUnimplementedAgentManagementServiceServer() {
 }
@@ -340,6 +402,60 @@ func _AgentManagementService_ReportUninstallSecret_Handler(srv interface{}, ctx 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentManagementService_ReserveUplink_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReserveUplinkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentManagementServiceServer).ReserveUplink(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentManagementService_ReserveUplink_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentManagementServiceServer).ReserveUplink(ctx, req.(*ReserveUplinkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentManagementService_CommitUplink_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CommitUplinkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentManagementServiceServer).CommitUplink(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentManagementService_CommitUplink_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentManagementServiceServer).CommitUplink(ctx, req.(*CommitUplinkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentManagementService_DeclareGap_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeclareGapRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentManagementServiceServer).DeclareGap(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentManagementService_DeclareGap_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentManagementServiceServer).DeclareGap(ctx, req.(*DeclareGapRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentManagementService_ServiceDesc is the grpc.ServiceDesc for AgentManagementService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -374,6 +490,18 @@ var AgentManagementService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportUninstallSecret",
 			Handler:    _AgentManagementService_ReportUninstallSecret_Handler,
+		},
+		{
+			MethodName: "ReserveUplink",
+			Handler:    _AgentManagementService_ReserveUplink_Handler,
+		},
+		{
+			MethodName: "CommitUplink",
+			Handler:    _AgentManagementService_CommitUplink_Handler,
+		},
+		{
+			MethodName: "DeclareGap",
+			Handler:    _AgentManagementService_DeclareGap_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

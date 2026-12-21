@@ -98,7 +98,7 @@ func (s *service) ReportUninstallSecret(ctx context.Context, req *am.ReportUnins
 	kind := report.GetKind()
 	if version == 0 || version > math.MaxInt64 || kind != uplink.UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_STORED &&
 		kind != uplink.UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_LOST {
-		return nil, uninstallDeliveryError(codes.InvalidArgument, "INVALID_REQUEST")
+		return nil, uninstallDeliveryError(codes.InvalidArgument, agentmanagementcontract.InvalidRequest)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -153,7 +153,7 @@ func (s *service) lockUninstallDelivery(ctx context.Context, tx *sql.Tx, ref *am
 	sessionID, sessionErr := uuid.Parse(ref.GetSessionId())
 	if agentErr != nil || sessionErr != nil || agentID == uuid.Nil || sessionID == uuid.Nil ||
 		!agentpresencecontract.ValidGatewayInstanceID(gatewayID) {
-		return uninstallDelivery{}, uninstallDeliveryError(codes.InvalidArgument, "INVALID_REQUEST")
+		return uninstallDelivery{}, uninstallDeliveryError(codes.InvalidArgument, agentmanagementcontract.InvalidRequest)
 	}
 	d := uninstallDelivery{agentID: agentID, sessionID: sessionID}
 	var live bool
@@ -221,5 +221,5 @@ func uninstallDeliveryError(code codes.Code, reason string) error {
 // PostgreSQL có thể mang các cột từ hàng cấp phát.
 func uninstallUnavailable(ctx context.Context, s *service) error {
 	s.opts.Log.ErrorContext(ctx, "đường cấp bí mật mã gỡ tạm thời không sẵn sàng")
-	return uninstallDeliveryError(codes.Unavailable, "SERVER_UNAVAILABLE")
+	return uninstallDeliveryError(codes.Unavailable, agentmanagementcontract.ServiceUnavailable)
 }

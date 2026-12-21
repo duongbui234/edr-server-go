@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="614" viewBox="0 0 960 614" role="img" aria-labelledby="p2-hang-doi-title" aria-describedby="p2-hang-doi-desc">
+<title id="p2-hang-doi-title">Hàng đợi đầy và khai báo khoảng 42–1000</title>
+<desc id="p2-hang-doi-desc">Agent gửi tới mốc 41 rồi mất kết nối. Hàng đợi 64 KiB đầy nên bỏ telemetry cũ nhất 42–1000 và ghi khoảng cùng giao dịch xoá. Khi nối lại, Agent gửi GapNotice trước, server ghi khoảng loại 1, rồi nhận 1001 trở đi.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff;--warn:#a14a12}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:17px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:24px} .head {fill:var(--white);font-weight:700}
+  .sub {font-size:15px} .start {text-anchor:start} .end {text-anchor:end} .summary {font-size:16px;font-weight:700}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .fail {stroke:var(--warn)} .fail-tip {fill:var(--warn);stroke:none}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:14px;font-weight:700}
+  .sub, text:not([class]) {paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d;--warn:#ffb37a}
+  }
+</style>
+<defs><marker id="p2-hang-doi-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker><marker id="p2-hang-doi-fail-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path class="fail-tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="960" height="614" rx="14"/>
+<text x="480" y="38" class="heading">Hàng đợi đầy và khai báo khoảng 42–1000</text>
+<rect x="51" y="59" width="203" height="39" rx="8" class="head-box"/>
+<text x="152.5" y="84" class="head">SQLite</text>
+<path class="axis" d="M152.5 98 V546"/>
+<rect x="276" y="59" width="203" height="39" rx="8" class="head-box"/>
+<text x="377.5" y="84" class="head">Agent giả lập</text>
+<path class="axis" d="M377.5 98 V546"/>
+<rect x="501" y="59" width="203" height="39" rx="8" class="head-box"/>
+<text x="602.5" y="84" class="head">Agent Gateway</text>
+<path class="axis" d="M602.5 98 V546"/>
+<rect x="726" y="59" width="203" height="39" rx="8" class="head-box"/>
+<text x="827.5" y="84" class="head">Agent Management</text>
+<path class="axis" d="M827.5 98 V546"/>
+<circle class="step" cx="22" cy="139" r="11"/>
+<text x="22" y="144" class="number">1</text>
+<path class="wire" d="M380.5 139 H598.5" marker-end="url(#p2-hang-doi-tip)"/>
+<text x="490" y="127">Gửi 1–41</text>
+<text x="490" y="160" class="sub">Ack 41</text>
+<circle class="step" cx="22" cy="204" r="11"/>
+<text x="22" y="209" class="number">2</text>
+<path class="wire" d="M374.5 204 H156.5" marker-end="url(#p2-hang-doi-tip)"/>
+<text x="265" y="192">Mất kết nối, xếp tiếp</text>
+<text x="265" y="225" class="sub">trần lab 64 KiB, cảnh báo 80 %, 95 %</text>
+<circle class="step" cx="22" cy="269" r="11"/>
+<text x="22" y="274" class="number">3</text>
+<path class="wire fail" d="M155.5 269 H373.5" marker-end="url(#p2-hang-doi-fail-tip)"/>
+<text x="265" y="257">Bỏ 42–1000, ghi khoảng</text>
+<text x="265" y="290" class="sub">cùng giao dịch xoá</text>
+<circle class="step" cx="22" cy="334" r="11"/>
+<text x="22" y="339" class="number">4</text>
+<path class="wire" d="M380.5 334 H598.5" marker-end="url(#p2-hang-doi-tip)"/>
+<text x="490" y="322">GapNotice 42–1000</text>
+<text x="490" y="355" class="sub">trước mọi bản ghi sau khoảng</text>
+<circle class="step" cx="22" cy="399" r="11"/>
+<text x="22" y="404" class="number">5</text>
+<path class="wire" d="M605.5 399 H823.5" marker-end="url(#p2-hang-doi-tip)"/>
+<text x="715" y="387">DeclareGap</text>
+<text x="715" y="420" class="sub">ghi khoảng loại 1, dời mốc 1000</text>
+<circle class="step" cx="22" cy="464" r="11"/>
+<text x="22" y="469" class="number">6</text>
+<path class="wire reply" d="M599.5 464 H381.5" marker-end="url(#p2-hang-doi-tip)"/>
+<text x="490" y="452">Ack 1000</text>
+<circle class="step" cx="22" cy="529" r="11"/>
+<text x="22" y="534" class="number">7</text>
+<path class="wire" d="M380.5 529 H598.5" marker-end="url(#p2-hang-doi-tip)"/>
+<text x="490" y="517">Gửi 1001 trở đi</text>
+<text x="490" y="550" class="sub">Ack theo lô</text>
+<rect x="42" y="564" width="876" height="34" rx="8" class="note-box"/>
+<text x="480" y="586" class="summary">Chi tiết Máy hiện khoảng mất 42–1000 loại 1; ALERT và SCAN không bị bỏ.</text>
+</svg>

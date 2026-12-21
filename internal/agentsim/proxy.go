@@ -29,6 +29,13 @@ func dialGateway(cfg Config, cert *tls.Certificate) (*grpc.ClientConn, error) {
 		grpc.WithTransportCredentials(credentials.NewTLS(gatewayTLSConfig(cfg, cert))),
 		// Chỉ đọc thiết lập proxy của Agent giả lập, giống client tải gói.
 		grpc.WithNoProxy(),
+		// Không tra service config qua DNS: với địa chỉ là tên (container
+		// agent-sim nối "agent-gateway"), resolver DNS của gRPC tra thêm TXT
+		// "_grpc_config.<tên>" và chờ nó trước khi dùng địa chỉ. DNS nhúng của
+		// Docker chuyển truy vấn đó ra DNS của máy chủ; một gói mất làm lần
+		// đăng ký hay mở phiên đầu chờ ít nhất 5 giây. Agent Gateway không công
+		// bố service config (TestAgentSimulatorDoesNotWaitForDNSServiceConfig).
+		grpc.WithDisableServiceConfig(),
 	}
 	if cfg.ProxyURL != "" {
 		proxyAddr, err := httpProxyAddr(cfg.ProxyURL)

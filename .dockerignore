@@ -1,5 +1,5 @@
 # Chỉ gửi cho Docker những gì build cần (go.mod, go.sum, cmd/, internal/, gen/,
-# web/console/).
+# web/console/, và phần image edr-vector cần bên dưới).
 # Context nhỏ thì build nhanh, và không vô tình đưa tài liệu, khoá lab hay
 # tệp .env vào tầng build.
 *
@@ -8,6 +8,14 @@
 !cmd/
 !internal/
 !gen/
+# Hợp đồng protobuf, cấu hình buf và phiên bản buf ghim: tầng descriptor của
+# image edr-vector sinh uplink.desc từ đây.
+!proto/
+!buf.yaml
+!tools/go.mod
+!tools/go.sum
+# Cấu hình, VRL và unit test của Vector, đóng gói vào image edr-vector.
+!deploy/vector/
 # Mã nguồn Web Console cho tầng build Node; bỏ thư mục sinh ra trên máy dev.
 !web/console/
 web/console/node_modules/

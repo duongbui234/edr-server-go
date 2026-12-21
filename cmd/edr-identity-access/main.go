@@ -10,6 +10,7 @@ import (
 
 	"github.com/duongbui234/edr-server-go/internal/identityaccess"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // main giao lệnh vận hành cho Command, còn service và healthcheck dùng app.Main.
@@ -27,6 +28,13 @@ func main() {
 	}
 	var cfg identityaccess.Config
 	app.Main(identityaccess.Name, &cfg, func(ctx context.Context, rt *app.Runtime) error {
-		return identityaccess.Run(ctx, rt, cfg)
+		// Bắt buộc CA và danh tính SCRAM riêng (EDR_KAFKA_USER,
+		// EDR_KAFKA_PASSWORD, EDR_KAFKA_CA_FILE); thiếu thì service dừng ngay
+		// khi khởi động.
+		kafkaOpts, err := storetls.KafkaOptionsFromEnv()
+		if err != nil {
+			return err
+		}
+		return identityaccess.Run(ctx, rt, cfg, kafkaOpts...)
 	})
 }

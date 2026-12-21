@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Tạo dữ liệu bằng lab Phase 0 thật rồi dựng lại hai lần bằng code hiện tại.
 # Một project Compose riêng giữ cùng volume giữa các lần chạy; Gateway của
-# project thử nghiệm chỉ cần cổng trong mạng Compose.
+# project thử nghiệm chỉ cần cổng trong mạng Compose. Trước lần dựng đầu,
+# mốc nhận cũ được chép sang Agent Management như mọi lần nâng cấp lên
+# Phase 2 (scripts/receive-cursor-transfer.sh); ca Phase 1 lên Phase 2 nằm ở
+# scripts/lab-upgrade-phase1.sh.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,7 +27,11 @@ cleanup() {
     if ((status != 0)); then
       "${compose[@]}" logs --no-color >&2 || true
     fi
-    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    # --profile tools: volume chỉ công cụ dùng (agent-sim-data) mới bị xoá
+    # cùng project. Sau đó xoá nốt mọi volume còn nhãn của project (tệp
+    # compose cũ có thể khai báo volume khác), để lượt chạy không để sót gì.
+    "${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
+    docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
     for phase in phase0 phase1; do
       for svc in agent-management agent-gateway agent-sim; do
         docker image rm "$project/$svc:$phase" >/dev/null 2>&1 || true
@@ -88,7 +95,8 @@ for table in agent_group enrollment_token agent agent_certificate; do
 done
 
 # snapshot băm giá trị của từng cột Phase 0. Dữ liệu nhóm, token, Agent,
-# chứng chỉ và mốc nhận giữ nguyên khi migration thêm cột và bảng mới.
+# chứng chỉ và bảng mốc cũ của Gateway giữ nguyên khi migration thêm cột và
+# bảng mới; từ Phase 2 Gateway không ghi bảng mốc cũ nữa (Q14).
 snapshot() {
   local table
   for table in agent_group enrollment_token agent agent_certificate; do
@@ -134,12 +142,19 @@ cat >> "$tmp/override.yaml" <<YAML
       EDR_API_GATEWAY_ORIGIN: '$upgrade_origin'
     ports: !override ['127.0.0.1:$upgrade_port:8443']
 YAML
+export EDR_STORE_TLS_DIR="$tmp/deploy/compose/store-tls"
 active=new
 export UPGRADE_PHASE=phase1
 
-"${new[@]}" build agent-sim
+"${new[@]}" build agent-sim agent-management agent-gateway
+# Gateway Phase 0 đã dừng (down ở trên): chép mốc trước khi mở Gateway mới.
+"$root/scripts/receive-cursor-transfer.sh" "$tmp/transfer" "${new[@]}"
+# stream = 1 là STREAM_TELEMETRY của enum Stream (proto/edr/lab/uplink/v1).
+assert_equal 'Mốc Phase 0 đã chép sang Agent Management' \
+  "$(psql_admin edr_agent_management "SELECT acked_seq FROM agent_receive_cursor WHERE agent_id = '$agent_id' AND stream = 1")" 3
 for pass in 1 2; do
-  "${new[@]}" up -d --build --wait --wait-timeout 120 agent-gateway identity-access
+  # --remove-orphans: gỡ container của service mã cũ có mà mã mới không còn.
+  "${new[@]}" up -d --build --wait --wait-timeout 120 --remove-orphans agent-gateway identity-access
   assert_equal "Lượt $pass giữ nguyên dữ liệu PostgreSQL Phase 0" "$(snapshot)" "$before"
   for db in agent_management agent_gateway identity_access; do
     assert_equal "Lượt $pass có database edr_$db do role migration sở hữu" \

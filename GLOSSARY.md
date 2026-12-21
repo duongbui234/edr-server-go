@@ -49,8 +49,50 @@ Thao tác của Administrator nhằm vô hiệu hoá ngay chứng chỉ của m�
 **Telemetry**
 Dữ liệu quan sát mà **agent** thu từ **máy**, như hoạt động tiến trình, tệp và kết nối mạng.
 
+**Hàng đợi gửi**
+Nơi **Agent** giữ dữ liệu chờ gửi lên EDR Server, chia thành nhiều luồng. Khi **Agent** tạo hàng đợi mới, số thứ tự bắt đầu lại từ đầu và hàng đợi cũ trở thành **hàng đợi đã nghỉ**.
+
+**Hàng đợi đã nghỉ**
+**Hàng đợi gửi** đã được thay bằng hàng đợi mới. EDR Server không nhận dữ liệu của hàng đợi này nữa, kể cả khi **Máy** được khôi phục ảnh đĩa cũ; bản ghi chưa được xác nhận trong đó được tính là mất.
+
+**Bản ghi nguồn**
+Một mục dữ liệu được **Agent** đánh số trong một luồng của **hàng đợi gửi**. Bản ghi giữ nguyên số và nội dung khi **Agent** gửi lại, kể cả khi ghép vào lô khác.
+
+**Lô**
+Tập hợp các **bản ghi nguồn** có số thứ tự liên tiếp trên cùng một luồng mà **Agent** gửi trong một lần.
+
+**Mốc nhận**
+Số thứ tự cao nhất mà EDR Server đã xác nhận liên tục cho một luồng trong hàng đợi của **Agent**, kể cả các khoảng đã ghi nhận để đối soát. Mốc này cho biết **Agent** có thể gửi tiếp từ đâu.
+
+**Khoảng mất**
+Một đoạn số liên tiếp của một luồng trong **hàng đợi gửi** mà EDR Server ghi nhận là không nhận được: **Agent** khai báo đã bỏ khi hàng đợi đầy, hàng đợi bị thay bằng **hàng đợi đã nghỉ**, hoặc **mốc nhận** của server thấp hơn mốc **Agent** báo (khi đó gọi là **khoảng cần đối soát**). Không dùng "khoảng thiếu" cho khái niệm này.
+
+**Khoảng cần đối soát**
+Dải số thứ tự mà EDR Server từng xác nhận với **Agent** nhưng **mốc nhận** sau khi khôi phục không còn bao quát. Dữ liệu trong khoảng này có thể vẫn còn trong kho.
+
+**Phạm vi bị chặn sau khôi phục**
+Các **bản ghi nguồn** có thể đã được tiếp nhận nhưng EDR Server mất thông tin lúc nhận sau khi khôi phục dữ liệu. Trong lúc đối soát, server chặn cả nhận lại lẫn tra cứu cho đến khi xác minh xong. Ngay cả khi **mốc nhận** của hai bên khớp nhau, phạm vi này vẫn có thể tồn tại.
+
+**Lịch sử bảo vệ**
+Các **sự kiện** ghi lại kết quả từng lần quét, thao tác cách ly, khôi phục hoặc xoá tệp và hành vi can thiệp **Agent**.
+
 **Sự kiện**
-Bản ghi trong kho sự kiện. Nguồn của bản ghi có thể là **telemetry**, kết quả quét hoặc **cảnh báo tại máy**.
+Dữ liệu đã chuẩn hoá trong kho sự kiện, có thể đến từ **telemetry**, hoạt động bảo vệ trên **Máy** hoặc **cảnh báo tại máy**. Các bản sao của cùng một **bản ghi nguồn** chỉ tính là một **sự kiện** khi tra cứu và phát hiện.
+
+**Nhóm Máy lúc nhận**
+Nhóm của **Agent** khi EDR Server tiếp nhận **bản ghi nguồn** lần đầu. **Sự kiện** giữ nguyên nhóm này khi **Agent** chuyển nhóm hoặc gửi lại dữ liệu.
+
+**Tên Máy lúc nhận**
+Tên **Máy** trong hồ sơ **Agent** khi EDR Server tiếp nhận **bản ghi nguồn** lần đầu. Tên trống được ghi nhận là chưa biết. Đổi tên **Máy** sau đó không đổi tên hiển thị trên **sự kiện** cũ, kể cả khi gửi lại.
+
+**Giờ phát sinh**
+Thời điểm hoạt động xảy ra trên **Máy**, do **Agent** ghi nhận.
+
+**Giờ nhận**
+Thời điểm EDR Server tiếp nhận **bản ghi nguồn** lần đầu. Gửi lại cùng bản ghi không làm thay đổi giờ này.
+
+**Giờ ghi kho**
+Thời điểm kho ghi một bản của **sự kiện**. Các bản sao của cùng một **sự kiện** có thể có giờ ghi kho khác nhau.
 
 **Cảnh báo tại máy**
 Phát hiện do lớp bảo vệ trên **máy** báo lên. EDR Server tiếp nhận phát hiện này như một **sự kiện**.

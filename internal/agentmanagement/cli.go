@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,10 +24,20 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
+// commandGroups là các nhóm lệnh con của Agent Management (từ đầu của
+// os.Args[1:]); Command rẽ nhánh theo nhóm rồi theo lệnh. Thêm nhóm mới thì
+// thêm vào đây, vào Command và vào chuỗi hướng dẫn bên dưới.
+var commandGroups = []string{"ca", "group", "token", "cert", "migrate", "uninstall-key", "receive-cursor", "receive-hold"}
+
 // IsCommand báo args (os.Args[1:]) có phải lệnh con của Agent Management
 // không, để hàm main chọn chạy lệnh con thay cho service.
+//
+// Tham số:
+//   - args: os.Args[1:].
+//
+// Trả true khi từ đầu là một nhóm trong commandGroups.
 func IsCommand(args []string) bool {
-	return len(args) > 0 && (args[0] == "ca" || args[0] == "group" || args[0] == "token" || args[0] == "cert" || args[0] == "migrate" || args[0] == "uninstall-key")
+	return len(args) > 0 && slices.Contains(commandGroups, args[0])
 }
 
 // Command chạy một lệnh con vận hành của Agent Management theo 06.11:
@@ -41,6 +52,13 @@ func IsCommand(args []string) bool {
 //	                      in số sê-ri và thứ tự thu hồi.
 //	migrate               đổi lược đồ bằng role migration trước khi phục vụ.
 //	uninstall-key init    tạo khoá mã gỡ riêng khi chuẩn bị volume lab.
+//	receive-cursor import chép mốc Phase 1 từ stdin (tài liệu của
+//	                      "edr-agent-gateway receive-cursor export") khi nâng
+//	                      cấp lên Phase 2 (Q14); chạy bằng role migration.
+//	receive-hold restore  lập phạm vi chặn sau khi restore PostgreSQL, khi các
+//	                      dịch vụ còn dừng (06.1 Q50); role agent_management_restore.
+//	receive-hold reconcile
+//	                      đối soát và thu hẹp phạm vi chặn; --agent giới hạn Agent.
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -53,7 +71,10 @@ func Command(ctx context.Context, args []string, stdout io.Writer) error {
 		return postgres.RunMigrationCommand(ctx, "EDR_AGENT_MANAGEMENT_DATABASE_URL", Migrate)
 	}
 	if len(args) < 2 {
-		return errors.New("dùng: edr-agent-management migrate | ca init | ca issue-gateway-cert | group create | token create | cert revoke")
+		return errors.New("dùng: edr-agent-management migrate | ca init | ca issue-gateway-cert | group create | token create | cert revoke | receive-cursor import | receive-hold restore | receive-hold reconcile")
+	}
+	if args[0] == "receive-hold" {
+		return receiveHoldCommand(ctx, args[1:], stdout)
 	}
 	switch args[0] + " " + args[1] {
 	case "uninstall-key init":
@@ -77,6 +98,13 @@ func Command(ctx context.Context, args []string, stdout io.Writer) error {
 		return tokenCreateCommand(ctx, args[2:], stdout)
 	case "cert revoke":
 		return certRevokeCommand(ctx, args[2:], stdout)
+	case "receive-cursor import":
+		if len(args) != 2 {
+			return errors.New("dùng: edr-agent-management receive-cursor import < tài-liệu.json")
+		}
+		// Tài liệu đi qua stdin để người vận hành nối thẳng hai lệnh hoặc
+		// đọc từ tệp, không cần mount chung thư mục giữa hai container.
+		return importCommand(ctx, os.Stdin, stdout)
 	default:
 		return fmt.Errorf("không có lệnh con %q", args[0]+" "+args[1])
 	}

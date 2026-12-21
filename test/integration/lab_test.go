@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -29,12 +30,13 @@ import (
 	"google.golang.org/grpc"
 
 	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
-	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/packagecontract"
+	"github.com/duongbui234/edr-server-go/internal/dlq"
+	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 	"github.com/duongbui234/edr-server-go/internal/identityaccess"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
@@ -55,14 +57,33 @@ var managementRuntimeDSN string
 // managementRuntimeURL mở pool runtime mới khi bài thử chạy lại toàn bộ service.
 var managementRuntimeURL string
 
-// gatewayDB là database của Agent Gateway (mốc đã nhận), cùng instance
-// PostgreSQL nhưng database riêng như trong lab (spec Phase 0, "Dữ liệu").
-// Mốc khoá theo agent_id, mỗi test có agent riêng nên không đụng nhau.
-var gatewayDB *sql.DB
+// managementRestoreURL và managementRestoreDB dùng role agent_management_restore
+// của lệnh phục hồi sau khôi phục PostgreSQL (06.1 Q50; ticket 13).
+var (
+	managementRestoreURL string
+	managementRestoreDB  *sql.DB
+)
+
+// gatewayOwnerDB là database của Agent Gateway bằng role migration. Từ Phase
+// 2 Gateway runtime không mở database (ADR 0010); bảng mốc Phase 1 chỉ còn
+// cho bài thử nâng cấp (Q14) ghi dữ liệu cũ rồi chạy lệnh export.
+var gatewayOwnerDB *sql.DB
+
+// dlqRuntimeURL là chuỗi kết nối role runtime của database kiểm toán công cụ
+// DLQ (ticket 07), truyền cho dlq.Options như EDR_DLQ_DATABASE_URL.
+var dlqRuntimeURL string
+
+// dlqOwnerDB là pool role migration của database đó: role runtime chỉ được
+// thêm kiểm toán, nên test đọc bằng chứng bằng role sở hữu bảng.
+var dlqOwnerDB *sql.DB
 
 // identityDB là database riêng của Identity & Access, dùng role runtime khi
 // test HTTPS cấp phiên thật rồi gọi nghiệp vụ của Agent Management.
 var identityDB *sql.DB
+
+// Hai quyền riêng trên database Event Search để test audit qua runtime và
+// gây lỗi INSERT có kiểm soát bằng role sở hữu schema.
+var eventSearchRuntimeDB, eventSearchOwnerDB *sql.DB
 
 // TestMain dựng một PostgreSQL 16 thật bằng testcontainers-go (cùng phiên bản
 // với lab Compose), chạy migration của Agent Management và Agent Gateway,
@@ -74,6 +95,8 @@ func TestMain(m *testing.M) {
 	if os.Getenv(agentSimLoopEnv) != "" {
 		os.Exit(runAgentSimLoop())
 	}
+	// Trước mọi goroutine của test: các test DNS đổi resolver của tiến trình.
+	installTestDNS()
 	os.Exit(runWithPostgres(m))
 }
 
@@ -92,14 +115,20 @@ func runWithPostgres(m *testing.M) int {
 			"PGPASSWORD": password,
 			"EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD": password,
 			"EDR_AGENT_MANAGEMENT_DB_RUNTIME_PASSWORD":   password,
+			"EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD":   password,
 			"EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD":    password,
 			"EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD":      password,
 			"EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD":  password,
 			"EDR_IDENTITY_ACCESS_DB_RUNTIME_PASSWORD":    password,
+			"EDR_DLQ_DB_MIGRATION_PASSWORD":              password,
+			"EDR_DLQ_DB_RUNTIME_PASSWORD":                password,
+			"EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD":     password,
+			"EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD":       password,
 		}),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/provision.sh", ContainerFilePath: "/etc/edr/postgres/provision.sh", FileMode: 0o644},
 			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/service.sql", ContainerFilePath: "/etc/edr/postgres/service.sql", FileMode: 0o644},
+			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/restore-role.sql", ContainerFilePath: "/etc/edr/postgres/restore-role.sql", FileMode: 0o644},
 		),
 		// Chờ tới khi PostgreSQL thật sự nhận kết nối (image khởi động lại
 		// một lần sau khi init, nên chỉ chờ cổng mở là chưa đủ).
@@ -150,12 +179,31 @@ func runWithPostgres(m *testing.M) int {
 	defer func() { _ = managementOwnerDB.Close() }()
 	managementDSN.User = url.UserPassword("agent_management_runtime", password)
 	managementRuntimeDSN = managementDSN.String()
-	gatewayDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "agent_gateway", password, agentgateway.Migrate)
+	// Role phục hồi (ticket 13): lệnh lập và thu hẹp phạm vi chặn chạy bằng
+	// role này, không bằng runtime hay migration.
+	managementDSN.User = url.UserPassword("agent_management_restore", password)
+	managementRestoreURL = managementDSN.String()
+	managementRestoreDB, err = postgres.Open(ctx, managementRestoreURL)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	defer func() { _ = gatewayDB.Close() }()
+	defer func() { _ = managementRestoreDB.Close() }()
+	gatewayRuntimeDB, err := migrateAndOpenRuntime(ctx, *baseDSN, "agent_gateway", password, agentgateway.Migrate)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	_ = gatewayRuntimeDB.Close() // Chỉ cần migration đã chạy; runtime không dùng database.
+	gatewayDSN := *baseDSN
+	gatewayDSN.Path = "/edr_agent_gateway"
+	gatewayDSN.User = url.UserPassword("agent_gateway_migration", password)
+	gatewayOwnerDB, err = postgres.Open(ctx, gatewayDSN.String())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = gatewayOwnerDB.Close() }()
 	identityDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "identity_access", password, func(ctx context.Context, db *sql.DB) error {
 		return identityaccess.Migrate(ctx, db, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")})
 	})
@@ -164,6 +212,56 @@ func runWithPostgres(m *testing.M) int {
 		return 1
 	}
 	defer func() { _ = identityDB.Close() }()
+	// Database kiểm toán của công cụ DLQ (ticket 07): test chạy công cụ bằng
+	// role runtime (chỉ INSERT kiểm toán) và đọc bằng chứng bằng role migration.
+	dlqRuntimeDB, err := migrateAndOpenRuntime(ctx, *baseDSN, "dlq", password, dlq.Migrate)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	_ = dlqRuntimeDB.Close() // Công cụ tự mở kết nối theo dlqRuntimeURL.
+	dlqDSN := *baseDSN
+	dlqDSN.Path = "/edr_dlq"
+	dlqDSN.User = url.UserPassword("dlq_runtime", password)
+	dlqRuntimeURL = dlqDSN.String()
+	dlqDSN.User = url.UserPassword("dlq_migration", password)
+	dlqOwnerDB, err = postgres.Open(ctx, dlqDSN.String())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = dlqOwnerDB.Close() }()
+	eventSearchRuntimeDB, err = migrateAndOpenRuntime(ctx, *baseDSN, "event_search", password, eventsearch.Migrate)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = eventSearchRuntimeDB.Close() }()
+	eventSearchDSN := *baseDSN
+	eventSearchDSN.Path = "/edr_event_search"
+	eventSearchDSN.User = url.UserPassword("event_search_migration", password)
+	eventSearchOwnerDB, err = postgres.Open(ctx, eventSearchDSN.String())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = eventSearchOwnerDB.Close() }()
+	// Redpanda dùng chung: Gateway của mọi lab ghi lô lên đây trước khi trả
+	// Ack, như lab Compose (ticket 02 của Phase 2).
+	bus, stopBroker, err := startEventBroker(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dựng Redpanda cho test integration (cần Docker):", err)
+		return 1
+	}
+	defer stopBroker()
+	sharedEventBus = bus
+	eventBrokers = []string{bus.addr}
+	// Event normalize chỉ được dựng khi test đầu tiên cần nó (ticket 05);
+	// dừng trước broker (defer chạy ngược thứ tự) để gỡ được mạng chung.
+	defer stopEventNormalize()
+	// Kho và Event sink dùng chung (ticket 08) cũng dựng khi cần và dừng
+	// trước broker, cùng lý do.
+	defer stopEventSink()
 	return m.Run()
 }
 
@@ -227,6 +325,9 @@ type lab struct {
 	// packageFile: đường dẫn trên đĩa của gói labPackage, để test đổi gói
 	// giữa hai lần tải.
 	packageFile string
+	// rawWriter: bộ ghi bus thật, chưa bọc. Test dựng thêm Gateway "khởi
+	// động lại" bằng nó khi Gateway đầu dùng bộ ghi điều khiển được.
+	rawWriter agentgateway.RawBatchWriter
 }
 
 // labPackage là gói lab mà startLabWith đặt vào thư mục gói của Gateway.
@@ -300,6 +401,17 @@ type labOptions struct {
 	// revocationMaxStaleness: tuổi tối đa của danh sách thu hồi; mặc định 1
 	// phút như cấu hình. Test danh sách quá hạn đặt ngắn.
 	revocationMaxStaleness time.Duration
+	// rawWriter bọc bộ ghi bus thật của Gateway (adapter thay được, seam
+	// duy nhất spec Phase 2 thêm) để test dừng đúng trước hoặc sau khi broker
+	// xác nhận, hoặc giả broker lỗi. nil: Gateway dùng thẳng bộ ghi thật.
+	rawWriter func(agentgateway.RawBatchWriter) agentgateway.RawBatchWriter
+	// maxConcurrentBatches: trần số lô Gateway xử lý cùng lúc; 0 = mặc định
+	// 64 của Gateway. Test quá tải đặt nhỏ để không phải dựng 65 Agent.
+	maxConcurrentBatches int
+	// rawBrokers: broker Gateway ghi lô; rỗng thì dùng Redpanda dùng chung.
+	// Test khôi phục (ticket 13) đặt broker riêng để lệnh phục hồi chỉ thấy
+	// dữ liệu của test đó.
+	rawBrokers []string
 }
 
 // startLab dựng lab với tuỳ chọn mặc định (xem startLabWith).
@@ -459,18 +571,42 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		})
 		t.Cleanup(stopPublisher)
 	}
+	// Bộ ghi bus thật lên Redpanda dùng chung của gói test; test cần điều
+	// khiển thời điểm ghi thì bọc nó qua opts.rawWriter.
+	rawBrokers := eventBrokers
+	if len(opts.rawBrokers) != 0 {
+		rawBrokers = opts.rawBrokers
+	}
+	kafkaWriter, err := agentgateway.NewKafkaBusWriter(rawBrokers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(kafkaWriter.Close)
+	var rawWriter agentgateway.RawBatchWriter = kafkaWriter
+	if opts.rawWriter != nil {
+		rawWriter = opts.rawWriter(kafkaWriter)
+	}
+	// Bộ ghi Status: lên broker riêng của ca khi ca đọc agent.status
+	// (statusBrokers, cùng chỗ với tin kết nối), nếu không thì lên broker
+	// dùng chung. Không bọc qua opts.rawWriter: các ca giả broker lỗi chỉ
+	// nhắm luồng sự kiện.
+	statusWriter := kafkaWriter
+	if len(opts.statusBrokers) != 0 {
+		statusWriter, err = agentgateway.NewKafkaBusWriter(opts.statusBrokers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(statusWriter.Close)
+	}
 	gatewayOptions := agentgateway.Options{
 		ServerCertificate: serverCert,
 		ClientCAs:         pool,
 		AgentManagement:   amConn,
 		EnrollTimeout:     5 * time.Second,
-		// Database: database riêng của Gateway; mốc khoá theo agent_id nên
-		// các test chạy song song không đụng nhau.
-		Database: gatewayDB,
 		// HeartbeatInterval: 60 giây như mặc định, hoặc ngắn cho test heartbeat.
 		HeartbeatInterval: opts.heartbeat,
-		// OpenSessionTimeout: như mặc định của cấu hình.
-		OpenSessionTimeout: 5 * time.Second,
+		// AgentManagementTimeout: như mặc định của cấu hình.
+		AgentManagementTimeout: 5 * time.Second,
 		// InstanceID: tên test, để log phân biệt các lab chạy song song.
 		InstanceID:      instanceID,
 		StatusPublisher: publisher, // Chỉ các ca dùng broker mới phát tin trạng thái.
@@ -478,7 +614,15 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		Packages: packages,
 		// Revocations: danh sách thu hồi đã nạp ở trên.
 		Revocations: revocations,
-		Log:         log,
+		// RawWriter: ghi envelope lên agent.events.raw trước khi xác nhận lô.
+		RawWriter: rawWriter,
+		// StatusWriter: ghi Status lên agent.status trước khi xác nhận lô STATUS.
+		StatusWriter: statusWriter,
+		// BusWriteTimeout: như mặc định của cấu hình.
+		BusWriteTimeout: 5 * time.Second,
+		// MaxConcurrentBatches: 64 như mặc định của cấu hình; test quá tải đặt nhỏ.
+		MaxConcurrentBatches: cmp.Or(opts.maxConcurrentBatches, 64),
+		Log:                  log,
 	}
 	gatewayAddr, stopGateway, closeGateway := serveLabGatewayWithCrash(t, gatewayOptions)
 
@@ -512,6 +656,7 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		revocations:  revocations,
 		packageBytes: packageBytes,
 		packageFile:  packageFile,
+		rawWriter:    kafkaWriter,
 	}
 }
 
@@ -704,23 +849,4 @@ func (l *lab) enrollRaw(t *testing.T, req *enrollv1.EnrollRequest) (*enrollv1.En
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return enrollv1.NewAgentEnrollmentClient(conn).Enroll(ctx, req)
-}
-
-// telemetryCursor đọc mốc telemetry Gateway đã lưu cho agentID (spec Phase
-// 0: test kiểm "dữ liệu đã lưu trong PostgreSQL").
-//
-// Trả (mốc, true); (0, false) khi Gateway chưa có dòng mốc của agent.
-func telemetryCursor(t *testing.T, agentID string) (int64, bool) {
-	t.Helper()
-	var acked int64
-	err := gatewayDB.QueryRowContext(context.Background(),
-		`SELECT acked_seq FROM agent_receive_cursor WHERE agent_id = $1 AND stream = $2`,
-		agentID, int32(uplinkv1.Stream_STREAM_TELEMETRY)).Scan(&acked)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false
-	}
-	if err != nil {
-		t.Fatalf("đọc mốc của %s: %v", agentID, err)
-	}
-	return acked, true
 }

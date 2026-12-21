@@ -1,0 +1,760 @@
+#!/usr/bin/env bash
+# make lab-events: nghiệm thu luồng sự kiện của mốc 2A và 2B (ticket 14 và 20
+# Phase 2, kế hoạch "Nghiệm thu Phase 2" và bảng case mục 4).
+#
+# Phần 1 chạy trên một project Compose tạm (seam 1 của spec: Agent giả lập
+# vào, API Gateway HTTPS ra) với cổng riêng, rồi dọn đúng project đó; lab làm
+# việc edr-lab không bị đụng tới. Các ca:
+#   1. KT-05 dải 1–50 với mất Ack ở 44: HelloResult 44, Agent chỉ gửi 45–50;
+#      chín sự kiện 42–50 qua nửa đêm UTC, đúng ba lần đăng nhập sai, ID theo
+#      công thức 06.4 mục 2, phân trang khi trùng giờ.
+#   2. Phát lại qua nửa đêm UTC: lùi offset Event normalize; vẫn chín sự kiện,
+#      giữ giờ nhận và ID, kho có bản sao vật lý.
+#   3. Phục hồi kho: ClickHouse dừng trong khi Agent gửi, mở lại thì đủ 50 ID,
+#      mỗi ID một lần.
+#   4. Q15 nhánh Event sink (ticket 21): ClickHouse từ chối một bản ghi, log có
+#      toạ độ, lùi offset thì ID đó tra cứu thấy đúng một lần qua HTTPS.
+#   5. Hàng đợi đã nghỉ sau khôi phục ảnh đĩa (mốc 43 và 30) khi Máy đã đổi
+#      nhóm: QUEUE_EPOCH_RETIRED, không ghi gì cho A, 44 chỉ ở nhóm gốc.
+#   6. Khôi phục PostgreSQL (Q50) còn bằng chứng: chặn 44, gửi lại nhận
+#      RETRY_LATER, không ai thấy 44; đối soát rồi gửi bù 44–50 qua hai nhóm.
+#   7. Khôi phục về epoch cũ (Q49): B báo 500 và B báo 0.
+#   8. Thiếu bằng chứng: 44 vẫn bị chặn qua khởi động lại, Prometheus thấy.
+#   9. Mốc 2B: một cảnh báo tại máy (ALERT) và ba bản ghi lịch sử bảo vệ (SCAN)
+#      tra cứu được qua HTTPS theo loại, hạn 90 ngày tính từ giờ nhận đầu,
+#      phát lại agent.scan không nhân đôi ID và giữ giờ nhận.
+# Các ca nhóm dùng fixture giới hạn nhóm của Identity & Access (06.23 việc mở 10).
+#
+# Phần 2 chạy các test tích hợp đặt tên trên Redpanda, Vector, ClickHouse ghim
+# (seam 2 và 3) cho những lỗi cần điều khiển thời điểm mà lab Compose không
+# tạo được: mất phản hồi commit, Gateway dừng sau khi broker xác nhận, DLQ,
+# Q15 cả hai nhánh, TTL lịch sử bảo vệ. EDR_LAB_EVENTS_GO_TESTS=0 bỏ phần này.
+#
+# Biến môi trường:
+#   EDR_EVENTS_LAB_PROJECT  tên project Compose tạm (edr-events-<pid>). Project
+#                           này bị xoá cả volume khi script kết thúc, nên tên
+#                           trùng lab làm việc (COMPOSE_PROJECT_NAME, mặc định
+#                           edr-lab) bị từ chối.
+#   EDR_EVENTS_LAB_PORT     cổng HTTPS của API Gateway trên 127.0.0.1 (16443).
+#
+# Mỗi kiểm tra in ✔ hoặc ✘; có ✘ thì thoát mã 1 và in log của project.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"
+# Project và cổng riêng: override bên dưới bỏ cổng 8443 của Agent Gateway và
+# chỉ mở API Gateway ở 127.0.0.1:$port, nên không đụng dữ liệu hay cổng của
+# lab làm việc edr-lab. Mạng ingress của compose.yaml dùng dải IP cố định, nên
+# vẫn phải dừng lab đang chạy trước (make check dừng bằng lab-down).
+# Đổi EDR_EVENTS_LAB_PORT khi cổng mặc định đã có tiến trình khác giữ.
+project="${EDR_EVENTS_LAB_PROJECT:-edr-events-$$}"
+# cleanup xoá cả volume của project: tên trùng lab làm việc sẽ xoá dữ liệu
+# của nó, nên dừng trước khi đụng Docker (review trục D, P1).
+if [[ "$project" == "${COMPOSE_PROJECT_NAME:-edr-lab}" || "$project" == edr-lab ]]; then
+  echo "EDR_EVENTS_LAB_PROJECT=$project trùng lab làm việc; chọn tên project khác" >&2
+  rmdir "$tmp"
+  exit 2
+fi
+port="${EDR_EVENTS_LAB_PORT:-16443}"
+base="https://127.0.0.1:$port"
+env_file="$tmp/deploy/compose/.env"
+override="$tmp/override.yaml"
+sim_log="$tmp/sim.log"
+compose=(docker compose -p "$project" --env-file "$env_file" -f "$root/deploy/compose/compose.yaml" -f "$override")
+failed=0
+started=$SECONDS
+
+# cleanup dọn đúng project tạm, kể cả container one-off của compose run và
+# volume agent-sim-data mà "down -v" bỏ sót. Lỗi thì in log trước khi dọn.
+cleanup() {
+  local status=$?
+  if [[ -f "$override" && -f "$env_file" ]]; then
+    if ((status != 0)); then
+      "${compose[@]}" logs --tail 80 --no-color >&2 || true
+      [[ -f "$sim_log" ]] && tail -n 40 "$sim_log" >&2
+    fi
+    local -a oneoffs=()
+    mapfile -t oneoffs < <(docker ps -aq --filter "label=com.docker.compose.project=$project" \
+      --filter "label=com.docker.compose.oneoff=True")
+    if ((${#oneoffs[@]})); then
+      docker rm -f "${oneoffs[@]}" >/dev/null 2>&1 || true
+    fi
+    "${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
+    docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
+  fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+# check in kết quả một kiểm tra: $1 = mô tả, phần còn lại = lệnh thoát 0 khi đạt.
+check() {
+  local desc="$1"; shift
+  if "$@" >/dev/null 2>&1; then
+    echo "  ✔ $desc"
+  else
+    echo "  ✘ $desc"
+    failed=$((failed + 1))
+  fi
+}
+
+# require như check nhưng dừng cả bài khi không đạt: các bước sau cần kết quả này.
+require() {
+  local desc="$1"; shift
+  if ! "$@" >/dev/null 2>&1; then
+    echo "  ✘ $desc (dừng: các ca sau phụ thuộc bước này)"
+    exit 1
+  fi
+  echo "  ✔ $desc"
+}
+
+# eventually chạy lệnh (phần sau $1) mỗi giây tới khi đạt, tối đa $1 giây.
+eventually() {
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+}
+
+# same đạt khi hai chuỗi $1 và $2 bằng nhau (dùng trong check, eventually).
+same() { [[ "$1" == "$2" ]]; }
+
+# psql_super chạy câu SQL $2 trên database $1 bằng superuser của lab: chỉ
+# dùng cho bước dựng tình huống mà sản phẩm không có API (đổi nhóm Máy, fixture
+# phạm vi nhóm, gây lỗi ghi kiểm toán).
+psql_super() {
+  "${compose[@]}" exec -T -e PGPASSWORD="$EDR_POSTGRES_PASSWORD" postgres \
+    psql -h 127.0.0.1 -U postgres -d "$1" -v ON_ERROR_STOP=1 -tAc "$2"
+}
+
+# redpanda_rpk chạy rpk bằng danh tính cấp quyền của lab qua TLS và SCRAM.
+redpanda_rpk() {
+  timeout 60 "${compose[@]}" exec -T -e RPK_USER=edr_provision -e RPK_PASS="$EDR_KAFKA_PROVISION_PASSWORD" \
+    -e RPK_SASL_MECHANISM=SCRAM-SHA-256 -e RPK_TLS_CA=/etc/edr/store-tls/ca.crt \
+    -e RPK_ADMIN_TLS_CA=/etc/edr/store-tls/ca.crt -e RPK_ADMIN_HOSTS=127.0.0.1:9644 \
+    -e RPK_BROKERS=redpanda:9092 -e RPK_GLOBALS_COMMAND_TIMEOUT=30s redpanda rpk "$@"
+}
+
+# topic_offsets in offset các envelope key $2 (agent_id) trên topic $1 (một
+# partition trong lab), đọc từ đầu tới offset cuối lúc gọi.
+topic_offsets() {
+  redpanda_rpk topic consume "$1" --offset :end --format '%k %o\n' | awk -v key="$2" '$1 == key { print $2 }'
+}
+
+# raw_offsets in offset các envelope của Agent $1 trên agent.events.raw
+# (telemetry và cảnh báo tại máy).
+raw_offsets() { topic_offsets agent.events.raw "$1"; }
+
+# clickhouse_sql chạy câu SQL $1 bằng tài khoản quản trị của lab.
+clickhouse_sql() {
+  "${compose[@]}" exec -T -e CLICKHOUSE_PASSWORD="$EDR_CLICKHOUSE_PASSWORD" clickhouse \
+    clickhouse-client --host 127.0.0.1 --user "$EDR_CLICKHOUSE_USER" -q "$1"
+}
+
+# store_rows in số dòng vật lý (kể cả bản sao) của Agent $1 trong kho.
+store_rows() { clickhouse_sql "SELECT count() FROM edr.events WHERE agent_id = '$1'"; }
+
+# prom_has đạt khi truy vấn PromQL $1 trên Prometheus lab trả ít nhất một chuỗi.
+prom_has() {
+  local query="${1//=/%3D}"
+  query="${query//>/%3E}"
+  grep -q '"result":\[{' <<<"$("${compose[@]}" exec -T prometheus \
+    wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$query" 2>/dev/null)"
+}
+
+# rewind lùi group $1 về toạ độ nguồn $2 bằng job dlq-rewind (có kiểm toán).
+# Lệnh chỉ chạy khi group rỗng; consumer vừa dừng có thể chưa rời group ở
+# broker, nên thử lại tới 60 giây. In dòng kết quả hoặc lỗi cuối cùng.
+rewind() {
+  local out deadline=$((SECONDS + 60))
+  until out="$(timeout 120 "${compose[@]}" run --rm -T dlq-rewind rewind --group "$1" --source "$2" 2>&1)"; do
+    if ((SECONDS >= deadline)); then
+      echo "$out"
+      return 1
+    fi
+    sleep 3
+  done
+  echo "$out"
+}
+
+# wait_ready chờ /readyz của các service đọc và nhận dữ liệu, tối đa 90 giây.
+wait_ready() {
+  local deadline=$((SECONDS + 90)) svc
+  for svc in agent-management agent-gateway identity-access event-search api-gateway; do
+    until "${compose[@]}" exec -T "$svc" "/app/edr-$svc" healthcheck >/dev/null 2>&1; do
+      ((SECONDS < deadline)) || return 1
+      sleep 1
+    done
+  done
+}
+
+# am_cli chạy lệnh quản trị của Agent Management trong container.
+am_cli() { "${compose[@]}" exec -T agent-management /app/edr-agent-management "$@"; }
+
+# restore_tool chạy job phục hồi (lệnh con receive-hold) khi cần đối soát.
+restore_tool() { timeout 180 "${compose[@]}" run --rm -T agent-management-restore "$@" 2>&1; }
+
+# holds_of in phạm vi chặn của Agent $1 dạng "luồng:đầu-cuối", mỗi dòng một khoảng.
+holds_of() {
+  psql_super edr_agent_management \
+    "SELECT stream || ':' || first_seq || '-' || last_seq FROM agent_receive_hold WHERE agent_id = '$1' ORDER BY first_seq"
+}
+
+# Tên Máy gửi trong HostInfo và Status của từng tệp trạng thái. Status cập
+# nhật tên Máy ở Agent Management, nên mọi lần chạy cùng tệp dùng cùng tên;
+# SIM_HOSTNAME ghi đè sau khi đổi tên Máy (ca Q50).
+declare -A hostnames=(
+  [kt05]=KT-05 [store]=KT-STORE [q15]=KT-Q15 [image]=KT-IMAGE
+  [q50]=KT-05 [q50miss]=KT-MISS [q49]=KT-Q49 [q49zero]=KT-Q49-ZERO
+  [prot]=KT-PROT
+)
+
+# sim chạy agent giả lập trên mạng Compose. $1 = tệp trạng thái (tên ngắn),
+# $2 = lệnh con, phần còn lại = tham số "compose run" (-e …). Token đi qua môi
+# trường của lệnh docker, không nằm trong danh sách đối số. stderr (log của
+# simulator) ghi vào sim.log để in khi bài lỗi.
+sim() {
+  local state="$1" cmd="$2"
+  shift 2
+  EDR_AGENT_SIM_ENROLL_TOKEN="$token" "${compose[@]}" run --rm -T --no-deps \
+    -e EDR_AGENT_SIM_STATE_FILE="/var/lib/edr-agent-sim/$state.db" -e EDR_AGENT_SIM_ENROLL_TOKEN \
+    -e EDR_AGENT_SIM_HOSTNAME="${SIM_HOSTNAME:-${hostnames[$state]}}" "$@" agent-sim "$cmd" 2>>"$sim_log"
+}
+
+# plan chạy một bước của dải nghiệm thu (kt05-plan): máy $1 xếp tới số $2;
+# $3 = drop thì gửi một lô rồi bỏ Ack. In dòng kết quả.
+plan() {
+  local -a extra=(-e EDR_AGENT_SIM_PLAN_UNTIL="$2")
+  if [[ "${3:-}" == drop ]]; then extra+=(-e EDR_AGENT_SIM_DROP_ACK=true); fi
+  sim "$1" kt05-plan "${extra[@]}"
+}
+
+# plan_err như plan với Ack bỏ, nhưng in stderr: lô bị từ chối thì lỗi nằm ở đó.
+plan_err() {
+  { EDR_AGENT_SIM_ENROLL_TOKEN="$token" "${compose[@]}" run --rm -T --no-deps \
+    -e EDR_AGENT_SIM_STATE_FILE="/var/lib/edr-agent-sim/$1.db" -e EDR_AGENT_SIM_ENROLL_TOKEN \
+    -e EDR_AGENT_SIM_HOSTNAME="${SIM_HOSTNAME:-${hostnames[$1]}}" -e EDR_AGENT_SIM_PLAN_UNTIL="$2" \
+    -e EDR_AGENT_SIM_DROP_ACK=true agent-sim kt05-plan >/dev/null || true; } 2>&1
+}
+
+# field in giá trị khoá $1 trong dòng kết quả "khoá=giá trị …" $2.
+field() { sed -nE "s/.*[ ]$1=([^ ]+).*/\1/p" <<<"$2"; }
+
+# sim_image lưu ($1 = save) hoặc nạp lại ($1 = load) ảnh đĩa: tệp trạng thái
+# $2 và ảnh $3 (tên ngắn) trong volume agent-sim-data, gồm cả tệp -wal, -shm
+# của SQLite. Xoá đích trước để không còn WAL cũ ghép nhầm vào ảnh.
+sim_image() {
+  docker run --rm --user 0 --network none -v "${project}_agent-sim-data:/data" --entrypoint bash \
+    redpandadata/redpanda:v26.3.1 -c '
+      set -e
+      from="/data/$2.db"; to="/data/$3.db"
+      if [[ "$1" == load ]]; then swap="$from"; from="$to"; to="$swap"; fi
+      rm -f "$to" "$to-wal" "$to-shm"
+      for suffix in "" -wal -shm; do
+        if [[ -e "$from$suffix" ]]; then cp -p "$from$suffix" "$to$suffix"; fi
+      done' bash "$@"
+}
+
+# console_curl gọi API Gateway như trình duyệt cùng origin (-k: chứng chỉ tự ký của lab).
+console_curl() { curl -sk --max-time 30 -H "Origin: $base" "$@"; }
+
+# login đăng nhập tài khoản $1 bằng mật khẩu $2, lưu cookie vào jar $3 và in
+# token CSRF. JSON dựng bằng jq từ biến môi trường để mật khẩu không nằm trong
+# danh sách tiến trình.
+login() {
+  USERNAME="$1" PASSWORD="$2" jq -cn '{username: env.USERNAME, password: env.PASSWORD}' |
+    console_curl -c "$3" -H 'Content-Type: application/json' --data-binary @- "$base/api/v1/auth/login" |
+    jq -r '.csrf_token // empty'
+}
+
+# scoped_user tạo tài khoản $1 với vai trò $2 qua API của Administrator, đổi
+# mật khẩu tạm như người dùng thật, đăng nhập lại vào jar $3 và in user_id.
+scoped_user() {
+  local temporary="tam-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')" final user csrf
+  final="moi-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
+  user="$(USERNAME="$1" ROLE="$2" PASSWORD="$temporary" \
+    jq -cn '{username: env.USERNAME, role: env.ROLE, temporary_password: env.PASSWORD}' |
+    console_curl -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -H 'Content-Type: application/json' \
+      --data-binary @- "$base/api/v1/users" | jq -r '.user_id // empty')"
+  [[ -n "$user" ]] || return 1
+  csrf="$(login "$1" "$temporary" "$3")"
+  CURRENT="$temporary" NEW="$final" jq -cn '{current_password: env.CURRENT, new_password: env.NEW}' |
+    console_curl -b "$3" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data-binary @- \
+      -o /dev/null -w '%{http_code}' "$base/api/v1/auth/password/change" | grep -qx 204
+  [[ -n "$(login "$1" "$final" "$3")" ]] || return 1
+  echo "$user"
+}
+
+# event_id tính ID sự kiện theo 06.4 mục 2 (rawcontract.EventID): Agent $1,
+# epoch hex $2, số $3 của luồng $4 (giá trị enum Stream: 1 TELEMETRY, mặc
+# định; 2 ALERT; 3 SCAN).
+event_id() { printf 'edr-uplink-v1:%s:%s:%s:%s' "$1" "$2" "${4:-1}" "$3" | sha256sum | cut -d' ' -f1; }
+
+# ids_for in ID của các số $3–$4, sắp xếp, cho Agent $1 và epoch $2.
+ids_for() {
+  local seq
+  for ((seq = $3; seq <= $4; seq++)); do event_id "$1" "$2" "$seq"; done | sort
+}
+
+# Cửa sổ giờ phát sinh của dải nghiệm thu (internal/agentsim/plan.go): 1–41
+# từ 23:00:10 ngày 01/12/2026 UTC, 42–44 ba giây cuối trước nửa đêm, 45–50
+# đúng nửa đêm, từ 51 mỗi số một giây sau nửa đêm.
+window_all="from=2026-12-01T23:00:00.000Z&to=2026-12-02T00:10:00.000Z"
+window_nine="from=2026-12-01T23:59:57.000Z&to=2026-12-02T00:00:01.000Z"
+
+# list_items in mọi sự kiện (JSON một dòng mỗi sự kiện) phiên jar $1 thấy với
+# query $2, đi hết các trang theo next_cursor. Lỗi HTTP hay body sai thì trả 1.
+list_items() {
+  local cursor="" body
+  while :; do
+    body="$(console_curl -b "$1" "$base/api/v1/events?$2${cursor:+&cursor=$cursor}")" || return 1
+    jq -ce '.items[]' <<<"$body" 2>/dev/null || jq -e '.items == []' <<<"$body" >/dev/null || return 1
+    cursor="$(jq -r '.next_cursor // empty' <<<"$body")"
+    [[ -n "$cursor" ]] || return 0
+  done
+}
+
+# list_ids in ID (sắp xếp) phiên jar $1 thấy của Agent $2 trong cửa sổ $3.
+list_ids() { list_items "$1" "agent_id=$2&time_basis=event&$3&limit=200" | jq -r '.event_id' | sort; }
+
+# ids_are đạt khi phiên jar $1 thấy đúng tập ID $4 của Agent $2 trong cửa sổ $3.
+ids_are() { same "$(list_ids "$1" "$2" "$3")" "$4"; }
+
+# detail_code in mã HTTP của chi tiết sự kiện $2 với phiên jar $1.
+detail_code() { console_curl -b "$1" -o /dev/null -w '%{http_code}' "$base/api/v1/events/$2"; }
+
+# detail_is đạt khi chi tiết sự kiện $2 trả mã HTTP $3 cho phiên jar $1; gọi
+# lại mỗi lần để dùng được trong eventually.
+detail_is() { same "$(detail_code "$1" "$2")" "$3"; }
+
+# search_ready đạt khi API Gateway trả 200 cho một lượt tra cứu của
+# Administrator trên sự kiện của Agent $1: lượt này cần cả ảnh chụp khoảng
+# chặn của Agent Management lẫn Event Search. Dùng sau khi các service đó khởi
+# động lại mà API Gateway thì không, với hạn search_recovery. DNS nhúng của
+# Docker xoá tên container đang dừng; trước khi client nội bộ dùng target
+# passthrough (mtls.Identity.Dial), resolver DNS của gRPC trong API Gateway
+# nhận 0 địa chỉ và chỉ tra lại theo backoff mũ, nên API Gateway trả 503 thêm
+# 10–25 giây sau khi mọi service báo sẵn sàng (đo ngày 20/12/2026).
+search_ready() {
+  same "$(console_curl -b "$admin_jar" -o /dev/null -w '%{http_code}' \
+    "$base/api/v1/events?agent_id=$1&time_basis=event&$window_all&limit=1")" 200
+}
+
+# search_recovery: số giây tối đa từ lúc mọi service báo sẵn sàng tới khi
+# API Gateway tra cứu lại được. Client nội bộ nối lại sau tối đa khoảng 2,4 s
+# (backoff 2 s cộng jitter), cộng bắt tay TLS và một lượt tra cứu. Hồi quy về
+# backoff của resolver DNS gRPC (10–25 giây) vượt hạn này.
+search_recovery=6
+
+# machine_of in Machine ID của Agent $1 (đọc Agent Management bằng superuser).
+machine_of() { psql_super edr_agent_management "SELECT machine_id FROM agent WHERE agent_id = '$1'"; }
+
+# gaps_of in loại và số bản ghi của các khoảng thiếu luồng Telemetry (1) của
+# bản cài $2 trên chi tiết Máy $1 qua HTTPS, dạng "kind:record_count" sắp
+# xếp, mỗi dòng một khoảng. Khi đổi epoch, server ghi khoảng loại 2 cho cả năm
+# luồng của epoch cũ (06.1 "Mở phiên và đối chiếu mốc"); ca Q49 xét Telemetry.
+gaps_of() {
+  console_curl -b "$admin_jar" "$base/api/v1/machines/$1" |
+    jq -r --arg agent "$2" '.installations[] | select(.agent_id == $agent) | .receive_gaps[] | select(.stream == 1) | "\(.kind):\(.record_count // "-")"' | sort
+}
+
+for tool in jq curl sha256sum; do
+  command -v "$tool" >/dev/null || { echo "lab-events cần $tool" >&2; exit 1; }
+done
+
+# Môi trường tạm: .env với mật khẩu ngẫu nhiên và bộ chứng chỉ kho riêng.
+mkdir -p "$tmp/scripts" "$tmp/deploy/compose"
+cp "$root/scripts/lab-env.sh" "$tmp/scripts/lab-env.sh"
+cp "$root/deploy/compose/.env.example" "$tmp/deploy/compose/.env.example"
+bash "$tmp/scripts/lab-env.sh" >/dev/null
+export EDR_STORE_TLS_DIR="$tmp/deploy/compose/store-tls"
+: >"$sim_log"
+
+# Agent chỉ chạy từ mạng Compose; HTTPS duy nhất trên loopback với origin
+# chính xác để IAM kiểm Origin khi ghi.
+cat >"$override" <<YAML
+services:
+  agent-gateway:
+    ports: !reset []
+  api-gateway:
+    environment:
+      EDR_API_GATEWAY_ORIGIN: '$base'
+    ports: !override ['127.0.0.1:$port:8443']
+  identity-access:
+    environment:
+      EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN: '$base'
+      # Ca phạm vi nhóm của bài ghi iam_user_group_scope; sản phẩm để tắt
+      # (06.23 việc mở 10).
+      EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE: 'true'
+YAML
+
+set -a
+# shellcheck disable=SC1090 # đường dẫn tính lúc chạy
+source "$env_file"
+set +a
+
+echo "Dựng lab tạm $project…"
+# Build công cụ trước để log build không lẫn vào kết quả của lệnh chạy sau.
+"${compose[@]}" build agent-sim dlq >/dev/null
+"${compose[@]}" up -d --build --wait --wait-timeout 240 >/dev/null
+require "mọi service sẵn sàng" wait_ready
+
+echo "Chuẩn bị nhóm, token, Administrator và fixture giới hạn nhóm"
+am_cli group create --name "Kế toán" >/dev/null
+am_cli group create --name "Nhân sự" >/dev/null
+group_kt="$(psql_super edr_agent_management "SELECT group_id FROM agent_group WHERE name = 'Kế toán'")"
+group_ns="$(psql_super edr_agent_management "SELECT group_id FROM agent_group WHERE name = 'Nhân sự'")"
+token="$(am_cli token create --group "Kế toán" --max-uses 20 --ttl 2h)"
+admin_pw="events-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
+"${compose[@]}" exec -T identity-access /app/edr-identity-access admin init \
+  --username edr-events-admin --password-file /dev/stdin <<<"$admin_pw" >/dev/null
+admin_jar="$tmp/admin.jar"
+admin_csrf="$(login edr-events-admin "$admin_pw" "$admin_jar")"
+require "Administrator đăng nhập qua HTTPS" test -n "$admin_csrf"
+kt_jar="$tmp/kt.jar"
+ns_jar="$tmp/ns.jar"
+kt_user="$(scoped_user ke-toan-viewer read_only "$kt_jar")"
+ns_user="$(scoped_user nhan-su-analyst soc_analyst "$ns_jar")"
+require "tạo hai tài khoản đọc qua API, đổi mật khẩu tạm" test -n "$kt_user" -a -n "$ns_user"
+psql_super edr_identity_access "INSERT INTO iam_user_group_scope (user_id, group_id) VALUES ('$kt_user', '$group_kt'), ('$ns_user', '$group_ns')" >/dev/null
+echo "  ✔ fixture: ke-toan-viewer chỉ xem Kế toán, nhan-su-analyst chỉ xem Nhân sự"
+
+echo "1. KT-05 dải 1–50, mất Ack sau khi lưu mốc 44"
+out="$(plan kt05 41 || true)"
+kt05="$(field agent_id "$out")"
+kt05_epoch="$(field queue_epoch "$out")"
+require "gửi 1–41, nhận Ack 41 (${out:-không có kết quả})" grep -Eq 'received=0 batches=1 acked=41 acked_seq=41 ack_dropped=0$' <<<"$out"
+out="$(plan kt05 44 drop || true)"
+check "gửi 42–44, server lưu mốc 44 nhưng Agent mất Ack (${out:-không có kết quả})" \
+  grep -Eq 'received=41 batches=1 acked=0 acked_seq=41 ack_dropped=44$' <<<"$out"
+out="$(plan kt05 50 || true)"
+check "HelloResult báo 44, Agent chỉ gửi 45–50 (${out:-không có kết quả})" \
+  grep -Eq 'received=44 batches=1 acked=6 acked_seq=50 ack_dropped=0$' <<<"$out"
+check "đúng ba envelope trên agent.events.raw (1–41, 42–44, 45–50)" \
+  same "$(raw_offsets "$kt05" | wc -l)" 3
+nine="$(ids_for "$kt05" "$kt05_epoch" 42 50)"
+check "dải 42–50 qua nửa đêm UTC có đúng chín sự kiện, ID theo công thức 06.4" \
+  eventually 90 ids_are "$admin_jar" "$kt05" "$window_nine" "$nine"
+check "cả dải 1–50 tra cứu được, mỗi ID một lần" \
+  eventually 30 ids_are "$admin_jar" "$kt05" "$window_all" "$(ids_for "$kt05" "$kt05_epoch" 1 50)"
+items="$(list_items "$admin_jar" "agent_id=$kt05&time_basis=event&$window_nine&limit=200" || true)"
+check "chỉ ba lần đăng nhập sai (Xác thực 3002, Thất bại) trong chín sự kiện" \
+  same "$(jq -r 'select(.class_uid == 3002 and .status_id == 2) | .event_id' <<<"$items" | sort | paste -sd' ')" \
+  "$(ids_for "$kt05" "$kt05_epoch" 42 44 | paste -sd' ')"
+check "sáu sự kiện khác thuộc sáu loại Phase 2 (1001 1005 1006 1007 4001 201004)" \
+  same "$(jq -r 'select(.class_uid != 3002) | .class_uid' <<<"$items" | sort -n | paste -sd' ')" "1001 1005 1006 1007 4001 201004"
+paged="$(list_items "$admin_jar" "agent_id=$kt05&time_basis=event&$window_nine&limit=2" | jq -r '.event_id' || true)"
+check "phân trang hai sự kiện một trang khi sáu sự kiện trùng giờ: đủ chín, không lặp" \
+  same "$(sort <<<"$paged")" "$nine"
+check "trang có cùng thứ tự với trang 200" \
+  same "$paged" "$(jq -r '.event_id' <<<"$items")"
+received_before="$(jq -r '"\(.event_id) \(.received_at)"' <<<"$items" | sort)"
+
+echo "2. Phát lại qua nửa đêm UTC (lùi offset Event normalize)"
+first_offset="$(raw_offsets "$kt05" | head -1)"
+rows_before="$(store_rows "$kt05")"
+"${compose[@]}" stop event-normalize >/dev/null 2>&1
+rewound="$(rewind edr-event-normalize "agent.events.raw:0:${first_offset:-0}" || true)"
+"${compose[@]}" start event-normalize >/dev/null 2>&1
+check "lùi group edr-event-normalize về envelope đầu của KT-05 (offset ${first_offset:-?})" \
+  grep -q '^rewound .* group=edr-event-normalize ' <<<"$rewound"
+# store_doubled đúng khi kho có thêm ít nhất 50 dòng vật lý của KT-05 so với
+# trước lần lùi offset: Event sink đã ghi lại bản sao của 1–50.
+store_doubled() { (( $(store_rows "$kt05") >= rows_before + 50 )); }
+check "Event sink ghi bản sao vật lý của 1–50 sau khi phát lại" eventually 120 store_doubled
+after="$(list_items "$admin_jar" "agent_id=$kt05&time_basis=event&$window_nine&limit=200" | jq -r '"\(.event_id) \(.received_at)"' | sort || true)"
+check "sau phát lại vẫn đúng chín sự kiện, cùng ID và cùng giờ nhận" same "$after" "$received_before"
+check "sau phát lại cả dải 1–50 vẫn mỗi ID một lần" \
+  ids_are "$admin_jar" "$kt05" "$window_all" "$(ids_for "$kt05" "$kt05_epoch" 1 50)"
+check "fixture Kế toán thấy cả chín sự kiện của nhóm mình" ids_are "$kt_jar" "$kt05" "$window_nine" "$nine"
+check "fixture Nhân sự không thấy sự kiện của Kế toán" ids_are "$ns_jar" "$kt05" "$window_nine" ""
+check "fixture Nhân sự mở chi tiết theo ID ngoài phạm vi nhận 404" \
+  same "$(detail_code "$ns_jar" "$(head -1 <<<"$nine")")" 404
+
+echo "3. Phục hồi kho: ClickHouse dừng trong khi Agent gửi"
+"${compose[@]}" stop clickhouse >/dev/null 2>&1
+out="$(plan store 50 || true)"
+store_agent="$(field agent_id "$out")"
+store_epoch="$(field queue_epoch "$out")"
+check "ClickHouse dừng: Agent vẫn nhận Ack tới 50 (${out:-không có kết quả})" grep -q 'acked_seq=50 ' <<<"$out"
+"${compose[@]}" start clickhouse >/dev/null 2>&1
+check "ClickHouse trở lại: đủ 50 sự kiện, mỗi ID một lần" \
+  eventually 120 ids_are "$admin_jar" "$store_agent" "$window_all" "$(ids_for "$store_agent" "$store_epoch" 1 50)"
+
+echo "4. Q15 nhánh Event sink: ClickHouse từ chối một bản ghi rồi phục hồi"
+out="$(plan q15 1 || true)"
+q15="$(field agent_id "$out")"
+q15_epoch="$(field queue_epoch "$out")"
+check "bản ghi 1 vào kho" eventually 90 ids_are "$admin_jar" "$q15" "$window_all" "$(ids_for "$q15" "$q15_epoch" 1 1)"
+clickhouse_sql "RENAME TABLE edr.events_raw TO edr.events_raw_hidden"
+plan q15 2 >/dev/null || true
+# rejection in toạ độ nguồn của cảnh báo DELIVERY_REJECTED do bản vá Vector
+# ghi ở bước xác nhận Kafka (ticket 21); rỗng khi chưa có.
+rejection() {
+  "${compose[@]}" logs --no-color --no-log-prefix event-sink 2>/dev/null |
+    grep -F 'EDR Kafka source record was not delivered' |
+    jq -r 'select(.error_code == "DELIVERY_REJECTED") | "\(.topic):\(.partition):\(.offset)"' 2>/dev/null | tail -1
+}
+# has_rejection đúng khi log Event sink đã có cảnh báo DELIVERY_REJECTED.
+has_rejection() { [[ -n "$(rejection)" ]]; }
+check "Event sink cảnh báo bản ghi 2 bị từ chối kèm topic, partition, offset" eventually 90 has_rejection
+coordinate="$(rejection)"
+clickhouse_sql "RENAME TABLE edr.events_raw_hidden TO edr.events_raw"
+plan q15 3 >/dev/null || true
+check "bản ghi 3 vào kho, bản ghi 2 chưa có" \
+  eventually 90 ids_are "$admin_jar" "$q15" "$window_all" "$(printf '%s\n' "$(event_id "$q15" "$q15_epoch" 1)" "$(event_id "$q15" "$q15_epoch" 3)" | sort)"
+"${compose[@]}" stop event-sink >/dev/null 2>&1
+rewound="$(rewind edr-event-sink "${coordinate:-events.norm:0:0}" || true)"
+"${compose[@]}" start event-sink >/dev/null 2>&1
+check "lùi group edr-event-sink về toạ độ cảnh báo ${coordinate:-?}" grep -q '^rewound .* group=edr-event-sink ' <<<"$rewound"
+check "sau khi lùi offset, 1–3 tra cứu thấy đúng một lần qua HTTPS" \
+  eventually 120 ids_are "$admin_jar" "$q15" "$window_all" "$(ids_for "$q15" "$q15_epoch" 1 3)"
+check "chi tiết theo ID của bản ghi 2 trả 200" same "$(detail_code "$admin_jar" "$(event_id "$q15" "$q15_epoch" 2)")" 200
+
+echo "5. Hàng đợi đã nghỉ sau khôi phục ảnh đĩa (mốc 43 và 30)"
+out="$(plan image 30 || true)"
+image="$(field agent_id "$out")"
+image_a="$(field queue_epoch "$out")"
+require "KT-IMAGE gửi 1–30 trên hàng đợi A" grep -q 'acked_seq=30 ' <<<"$out"
+sim_image save image image-30
+check "KT-IMAGE gửi 31–43" grep -q 'acked_seq=43 ' <<<"$(plan image 43 || true)"
+sim_image save image image-43
+check "44 của A lên bus cho Kế toán, Agent mất Ack" grep -q 'ack_dropped=44$' <<<"$(plan image 44 drop || true)"
+out="$(sim image new-queue || true)"
+image_b="$(field queue_epoch "$out")"
+check "Agent chuyển sang hàng đợi B (${out:-không có kết quả})" test -n "$image_b" -a "$image_b" != "$image_a"
+check "B gửi 1–3 vào Kế toán" grep -q 'acked_seq=3 ' <<<"$(plan image 3 || true)"
+psql_super edr_agent_management "UPDATE agent SET group_id = '$group_ns' WHERE agent_id = '$image'" >/dev/null
+envelopes_before="$(raw_offsets "$image" | wc -l)"
+# retired_logs đếm dòng log simulator ghi khi nhận QUEUE_EPOCH_RETIRED.
+retired_logs() { grep -c 'server báo hàng đợi đã nghỉ' "$sim_log" || true; }
+for snapshot in 43 30; do
+  sim_image load image "image-$snapshot"
+  logged="$(retired_logs)"
+  out="$(plan image "$((snapshot + 1))" || true)"
+  epoch="$(field queue_epoch "$out")"
+  check "ảnh đĩa mốc $snapshot: server báo QUEUE_EPOCH_RETIRED, simulator bỏ A và tạo hàng đợi mới" \
+    test "$(retired_logs)" -gt "$logged"
+  check "ảnh đĩa mốc $snapshot: hàng đợi mới khác A và B (${epoch:-?})" \
+    test -n "$epoch" -a "$epoch" != "$image_a" -a "$epoch" != "$image_b"
+  out="$(plan image 2 || true)"
+  check "ảnh đĩa mốc $snapshot: hàng đợi mới đánh số từ 1, gửi 1–2 vào Nhân sự" grep -q 'acked_seq=2 ' <<<"$out"
+  last_epoch="$(field queue_epoch "$out")"
+done
+check "không có envelope nào của A sau khi Máy đổi nhóm (chỉ thêm hai lô của hai hàng đợi mới)" \
+  same "$(raw_offsets "$image" | wc -l)" "$((envelopes_before + 2))"
+id44="$(event_id "$image" "$image_a" 44)"
+check "44 của A chỉ thấy ở Kế toán" eventually 60 detail_is "$kt_jar" "$id44" 200
+check "44 của A không thấy ở Nhân sự (404)" same "$(detail_code "$ns_jar" "$id44")" 404
+check "Nhân sự thấy hai sự kiện của hàng đợi mới cuối cùng" \
+  eventually 60 detail_is "$ns_jar" "$(event_id "$image" "$last_epoch" 2)" 200
+check "Kế toán không thấy sự kiện của hàng đợi mới (404)" same "$(detail_code "$kt_jar" "$(event_id "$image" "$last_epoch" 2)")" 404
+
+echo "6–8. Khôi phục PostgreSQL có kế hoạch"
+out="$(plan q50 43 || true)"
+q50="$(field agent_id "$out")"
+q50_epoch="$(field queue_epoch "$out")"
+require "KT-05 (Q50) gửi 1–43" grep -q 'acked_seq=43 ' <<<"$out"
+out="$(plan q50miss 43 || true)"
+q50miss="$(field agent_id "$out")"
+q50miss_epoch="$(field queue_epoch "$out")"
+require "KT-MISS gửi 1–43" grep -q 'acked_seq=43 ' <<<"$out"
+out="$(plan q49 3 || true)"
+q49="$(field agent_id "$out")"
+require "KT-Q49 gửi 1–3 trên A" grep -q 'acked_seq=3 ' <<<"$out"
+out="$(plan q49zero 3 || true)"
+q49zero="$(field agent_id "$out")"
+require "KT-Q49-ZERO gửi 1–3 trên A" grep -q 'acked_seq=3 ' <<<"$out"
+backup="$tmp/edr_agent_management.dump"
+require "sao lưu Agent Management (mốc 43 của KT-05 và KT-MISS, A của KT-Q49)" \
+  "$root/scripts/lab-restore.sh" backup "$backup" "${compose[@]}"
+
+# Sau bản sao: KT-Q49 chuyển sang B và gửi tới 500; KT-Q49-ZERO chỉ tạo B.
+sim q49 new-queue >/dev/null
+out="$(plan q49 500 || true)"
+q49_b="$(field queue_epoch "$out")"
+check "KT-Q49 nhận Ack 500 trên B" grep -q 'acked_seq=500 ' <<<"$out"
+sim q49zero new-queue >/dev/null
+# q49_in_store đúng khi số lớn nhất của KT-Q49 trong kho là 500.
+q49_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q49'")" 500; }
+check "kho có 500 của KT-Q49 trước khi khôi phục" eventually 120 q49_in_store
+# KT-MISS: 44 lên bus rồi bị cắt khỏi topic nguồn, chỉ còn bản trong kho (thiếu byte gốc).
+check "KT-MISS: 44 lên bus, Agent mất Ack" grep -q 'ack_dropped=44$' <<<"$(plan q50miss 44 drop || true)"
+# miss_in_store đúng khi số lớn nhất của KT-MISS trong kho là 44.
+miss_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q50miss'")" 44; }
+check "kho có 44 của KT-MISS" eventually 90 miss_in_store
+miss_offset="$(raw_offsets "$q50miss" | tail -1)"
+check "cắt agent.events.raw tới sau envelope 44 của KT-MISS (offset ${miss_offset:-?})" \
+  redpanda_rpk topic trim-prefix agent.events.raw -p 0 -o "$((miss_offset + 1))" --no-confirm
+# KT-05 (Q50): 44 lên bus cho Kế toán sau lần cắt, còn đủ bằng chứng.
+check "KT-05 (Q50): 44 lên bus cho Kế toán, Agent mất Ack" grep -q 'ack_dropped=44$' <<<"$(plan q50 44 drop || true)"
+# q50_in_store đúng khi số lớn nhất của KT-05 (Q50) trong kho là 44.
+q50_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events WHERE agent_id = '$q50'")" 44; }
+check "kho có 44 của KT-05 (Q50)" eventually 90 q50_in_store
+restore_started="$(date -u +%s)"
+restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
+require "khôi phục: dừng ba dịch vụ, lập phạm vi chặn rồi mới mở lại" \
+  grep -q '✔ đã khởi động lại agent-gateway agent-management event-search' <<<"$restored"
+require "mọi service sẵn sàng sau khi khôi phục" wait_ready
+require "API Gateway tra cứu lại được trong ${search_recovery} giây sau khi khôi phục" eventually "$search_recovery" search_ready "$q50"
+check "phạm vi chặn KT-05 (Q50) là TELEMETRY 44–44" same "$(holds_of "$q50")" "1:44-44"
+check "phạm vi chặn KT-MISS là TELEMETRY 44–44" same "$(holds_of "$q50miss")" "1:44-44"
+check "phạm vi chặn KT-Q49 là epoch B 1–500 (chưa xác định)" same "$(holds_of "$q49")" "1:1-500"
+check "KT-Q49-ZERO không bị chặn (B chưa có gì trong kho)" same "$(holds_of "$q49zero")" ""
+
+echo "6. Q50 còn bằng chứng: gửi bù qua hai nhóm"
+psql_super edr_agent_management "UPDATE agent SET group_id = '$group_ns', hostname = 'KT-06' WHERE agent_id = '$q50'" >/dev/null
+check "đổi tên KT-06, chuyển Nhân sự rồi gửi lại 44: RETRY_LATER" \
+  grep -q 'RETRY_LATER' <<<"$(SIM_HOSTNAME=KT-06 plan_err q50 44)"
+id44="$(event_id "$q50" "$q50_epoch" 44)"
+check "trong lúc đối soát, Administrator chỉ thấy 1–43" \
+  ids_are "$admin_jar" "$q50" "$window_all" "$(ids_for "$q50" "$q50_epoch" 1 43)"
+check "trong lúc đối soát, chi tiết 44 trả 404 cho Kế toán và Nhân sự" \
+  same "$(detail_code "$kt_jar" "$id44") $(detail_code "$ns_jar" "$id44")" "404 404"
+reconciled="$(restore_tool reconcile --agent "$q50" || true)"
+check "đối soát gỡ 44, dựng lại chỗ giữ từ byte gốc ($(grep -o 'receive-hold reconcile .*' <<<"$reconciled" || true))" \
+  grep -q 'released=1 pending=1 kept=0 failed=0' <<<"$reconciled"
+envelopes_before="$(raw_offsets "$q50" | wc -l)"
+out="$(SIM_HOSTNAME=KT-06 plan q50 50 || true)"
+check "gửi lại 44–50 nhận Ack 50 (${out:-không có kết quả})" grep -Eq 'received=43 batches=1 acked=7 acked_seq=50 ' <<<"$out"
+check "lô 44–50 tách hai envelope: 44 theo chỗ giữ, 45–50 theo nhóm mới" \
+  same "$(raw_offsets "$q50" | wc -l)" "$((envelopes_before + 2))"
+check "Kế toán thấy 1–44" eventually 90 ids_are "$kt_jar" "$q50" "$window_all" "$(ids_for "$q50" "$q50_epoch" 1 44)"
+check "Nhân sự chỉ thấy 45–50" eventually 30 ids_are "$ns_jar" "$q50" "$window_all" "$(ids_for "$q50" "$q50_epoch" 45 50)"
+event44="$(console_curl -b "$kt_jar" "$base/api/v1/events/$id44")"
+check "44 mang tên KT-05 lúc nhận" same "$(jq -r '.hostname' <<<"$event44")" KT-05
+check "44 giữ giờ nhận ban đầu (trước lúc khôi phục)" \
+  test "$(date -u -d "$(jq -r '.received_at' <<<"$event44")" +%s)" -lt "$restore_started"
+check "45 mang tên KT-06" same "$(console_curl -b "$ns_jar" "$base/api/v1/events/$(event_id "$q50" "$q50_epoch" 45)" | jq -r '.hostname')" KT-06
+
+echo "7. Q49: khôi phục về epoch cũ"
+check "KT-Q49 mở phiên lần 1 với B báo 500" grep -q 'telemetry=500$' <<<"$(sim q49 hello || true)"
+check "KT-Q49 mở phiên lần 2 vẫn 500" grep -q 'telemetry=500$' <<<"$(sim q49 hello || true)"
+check "chi tiết Máy, Telemetry: đúng một khoảng loại 2 cho A và một khoảng loại 3 cho 1–500" \
+  same "$(gaps_of "$(machine_of "$q49")" "$q49" | paste -sd' ')" "2:- 3:500"
+check "KT-Q49 gửi tiếp 501 không gặp SEQ_GAP" grep -Eq 'received=500 batches=1 acked=1 acked_seq=501 ' <<<"$(plan q49 501 || true)"
+reconciled="$(restore_tool reconcile --agent "$q49" || true)"
+check "đối soát gỡ B 1–500 khi kho có bản ($(grep -o 'receive-hold reconcile .*' <<<"$reconciled" || true))" \
+  grep -q 'released=500 pending=0 kept=0 failed=0' <<<"$reconciled"
+check "KT-Q49-ZERO mở phiên với B báo 0" grep -q 'telemetry=0$' <<<"$(sim q49zero hello || true)"
+check "chi tiết Máy KT-Q49-ZERO, Telemetry: chỉ một khoảng loại 2, không có loại 3" \
+  same "$(gaps_of "$(machine_of "$q49zero")" "$q49zero" | paste -sd' ')" "2:-"
+check "KT-Q49-ZERO nhận từ 1" grep -q 'acked_seq=1 ' <<<"$(plan q49zero 1 || true)"
+
+echo "8. Thiếu bằng chứng: phạm vi giữ nguyên"
+reconciled="$(restore_tool reconcile --agent "$q50miss" || true)"
+check "đối soát giữ 44 của KT-MISS vì thiếu byte gốc ($(grep -o 'receive-hold reconcile .*' <<<"$reconciled" || true))" \
+  grep -q 'released=0 pending=0 kept=1' <<<"$reconciled"
+check "gửi lại 44 vẫn nhận RETRY_LATER" grep -q 'RETRY_LATER' <<<"$(plan_err q50miss 44)"
+"${compose[@]}" restart agent-management >/dev/null 2>&1
+require "Agent Management sẵn sàng sau khởi động lại" wait_ready
+require "API Gateway tra cứu lại được trong ${search_recovery} giây sau khi Agent Management khởi động lại" eventually "$search_recovery" search_ready "$q50miss"
+check "phạm vi chặn còn sau khởi động lại" same "$(holds_of "$q50miss")" "1:44-44"
+check "Prometheus thấy đúng một khoảng đang chặn" eventually 90 prom_has 'edr_agent_management_receive_holds==1'
+check "44 của KT-MISS không hiện ở danh sách và chi tiết" \
+  same "$(list_ids "$admin_jar" "$q50miss" "$window_all" | grep -c "$(event_id "$q50miss" "$q50miss_epoch" 44)") $(detail_code "$admin_jar" "$(event_id "$q50miss" "$q50miss_epoch" 44)")" "0 404"
+
+echo "9. Mốc 2B: cảnh báo tại máy và lịch sử bảo vệ qua HTTPS"
+out="$(sim prot protection || true)"
+prot="$(field agent_id "$out")"
+prot_epoch="$(field queue_epoch "$out")"
+require "KT-PROT gửi một cảnh báo (ALERT 1) và ba bản ghi lịch sử (SCAN 1–3) (${out:-không có kết quả})" \
+  grep -Eq 'alert_acked=1 scan_acked=3$' <<<"$out"
+# ID mong đợi theo luồng (06.4 mục 2): ALERT là luồng 2, SCAN là luồng 3; số
+# thứ tự theo internal/agentsim/protection.go (S1, Q1, T1).
+prot_alert="$(event_id "$prot" "$prot_epoch" 1 2)"
+prot_scan="$(event_id "$prot" "$prot_epoch" 1 3)"
+prot_quarantine="$(event_id "$prot" "$prot_epoch" 2 3)"
+prot_tamper="$(event_id "$prot" "$prot_epoch" 3 3)"
+prot_ids="$(printf '%s\n' "$prot_alert" "$prot_scan" "$prot_quarantine" "$prot_tamper" | sort)"
+# Mọi bản ghi phát sinh lúc 01:00:00 UTC ngày 02/12/2026, ngoài cửa sổ dải 1–50.
+window_prot="from=2026-12-02T00:59:00.000Z&to=2026-12-02T01:01:00.000Z"
+check "đúng bốn sự kiện tra cứu được qua HTTPS, ID theo luồng ALERT và SCAN" \
+  eventually 90 ids_are "$admin_jar" "$prot" "$window_prot" "$prot_ids"
+items="$(list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&limit=200" || true)"
+check "loại sự kiện: hai 2004 (cảnh báo, can thiệp), một 6007 (quét), một 7002 (cách ly)" \
+  same "$(jq -r '.class_uid' <<<"$items" | sort -n | paste -sd' ')" "2004 2004 6007 7002"
+# by_class in ID (sắp xếp) Administrator thấy của KT-PROT khi lọc class_uid $1.
+by_class() { list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&class_uid=$1&limit=200" | jq -r '.event_id' | sort; }
+check "lọc class_uid=6007 chỉ ra báo cáo quét" same "$(by_class 6007)" "$prot_scan"
+check "lọc class_uid=7002 chỉ ra lần cách ly" same "$(by_class 7002)" "$prot_quarantine"
+check "lọc class_uid=2004 ra cảnh báo tại máy và can thiệp" \
+  same "$(by_class 2004)" "$(printf '%s\n' "$prot_alert" "$prot_tamper" | sort)"
+# detail_field in giá trị jq $2 trong chi tiết sự kiện $1 mà Administrator thấy.
+detail_field() { console_curl -b "$admin_jar" "$base/api/v1/events/$1" | jq -r "$2"; }
+check "chi tiết cảnh báo tại máy: is_alert, finding_info.uid A1" \
+  same "$(detail_field "$prot_alert" '"\(.ocsf.is_alert) \(.ocsf.finding_info.uid)"')" "true A1"
+check "chi tiết báo cáo quét: scan.uid S1, 12 tệp, 1 phát hiện" \
+  same "$(detail_field "$prot_scan" '"\(.ocsf.scan.uid) \(.ocsf.num_files) \(.ocsf.num_detections)"')" "S1 12 1"
+check "chi tiết cách ly: edr.item_id Q1" same "$(detail_field "$prot_quarantine" '.ocsf.edr.item_id')" Q1
+check "chi tiết can thiệp: finding_info.uid T1, edr.tamper_type synthetic" \
+  same "$(detail_field "$prot_tamper" '"\(.ocsf.finding_info.uid) \(.ocsf.edr.tamper_type)"')" "T1 synthetic"
+check "fixture Kế toán thấy cả bốn, Nhân sự không thấy" \
+  same "$(list_ids "$kt_jar" "$prot" "$window_prot" | paste -sd' ')|$(list_ids "$ns_jar" "$prot" "$window_prot")" \
+  "$(paste -sd' ' <<<"$prot_ids")|"
+# Hạn lưu (06.4 mục 5): cảnh báo và lịch sử bảo vệ 90 ngày, telemetry 7 ngày,
+# đều tính từ giờ nhận đầu tiên (received_at).
+retention_of() { clickhouse_sql "SELECT DISTINCT dateDiff('second', received_at, expires_at) FROM edr.events WHERE agent_id = '$1'"; }
+check "hạn của cảnh báo và lịch sử bảo vệ là 90 ngày sau giờ nhận" same "$(retention_of "$prot")" 7776000
+check "hạn của telemetry KT-05 là 7 ngày sau giờ nhận" same "$(retention_of "$kt05")" 604800
+prot_received="$(jq -r '"\(.event_id) \(.received_at)"' <<<"$items" | sort)"
+scan_offset="$(topic_offsets agent.scan "$prot" | head -1)"
+check "một envelope SCAN của KT-PROT trên agent.scan, cảnh báo nằm trên agent.events.raw" \
+  same "$(topic_offsets agent.scan "$prot" | wc -l) $(raw_offsets "$prot" | wc -l)" "1 1"
+rows_before="$(store_rows "$prot")"
+"${compose[@]}" stop event-normalize >/dev/null 2>&1
+rewound="$(rewind edr-event-normalize-scan "agent.scan:0:${scan_offset:-0}" || true)"
+"${compose[@]}" start event-normalize >/dev/null 2>&1
+check "lùi group edr-event-normalize-scan về envelope SCAN của KT-PROT (offset ${scan_offset:-?})" \
+  grep -q '^rewound .* group=edr-event-normalize-scan ' <<<"$rewound"
+# scan_doubled đúng khi kho có thêm ít nhất ba dòng vật lý của KT-PROT sau
+# lần lùi offset SCAN: Event sink đã ghi lại bản sao của ba bản ghi lịch sử.
+scan_doubled() { (( $(store_rows "$prot") >= rows_before + 3 )); }
+check "Event sink ghi bản sao vật lý của ba bản ghi lịch sử sau khi phát lại" eventually 120 scan_doubled
+after="$(list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&limit=200" | jq -r '"\(.event_id) \(.received_at)"' | sort || true)"
+check "sau phát lại vẫn bốn sự kiện, cùng ID và cùng giờ nhận" same "$after" "$prot_received"
+check "sau phát lại hạn vẫn 90 ngày từ giờ nhận đầu" same "$(retention_of "$prot")" 7776000
+
+for jar in "$admin_jar" "$kt_jar" "$ns_jar"; do
+  console_curl -b "$jar" -o /dev/null -X POST -H "X-CSRF-Token: $(console_curl -b "$jar" "$base/api/v1/auth/session" | jq -r '.csrf_token // empty')" \
+    "$base/api/v1/auth/logout" || true
+done
+
+echo "Phần Compose chạy $((SECONDS - started)) giây."
+if ((failed > 0)); then
+  echo "$failed kiểm tra KHÔNG đạt"
+  exit 1
+fi
+
+if [[ "${EDR_LAB_EVENTS_GO_TESTS:-1}" != 0 ]]; then
+  echo "Test tích hợp trên kho ghim (seam 2 và 3)"
+  # Mỗi test tự dựng container riêng; không dùng project Compose ở trên.
+  tests=(
+    TestPlanLostAckResendsOnlyUnconfirmed
+    TestLostCommitReplyClosesSessionAndAgentSendsOnlyUnconfirmed
+    TestGatewayCrashAfterBrokerAckResendKeepsFirstReceivedInfo
+    TestBrokerTimeoutKeepsReservationAndResendSplitsByFirstReceivedInfo
+    TestPartialBusWriteKeepsCursorAndResendDuplicatesWrittenPart
+    TestEventNormalizeSendsRecord43ToDLQWithOriginalEnvelope
+    TestDLQToolReplaysAfterMappingFixWhenSourceExpired
+    TestEventSinkWritesEverythingAfterClickHouseOutage
+    TestEventSinkReplayInDifferentBatchesKeepsLogicalIDs
+    TestEventSinkRecoversRecordRejectedByClickHouse
+    TestEventNormalizeRecoversRecordRejectedByDLQ
+    TestDiskImageWithRetiredQueue
+    TestRestoreHoldsWhatStoresSawUntilReconciled
+    TestRestoreRetiresIntermediateQueueAndHoldsLatest
+    TestRestoreHoldsEveryEpochOfUnreadableAgent
+    TestReconcileKeepsHoldWithoutEvidence
+    TestOpenSessionWithNewQueueEpoch
+    TestEventSearchReadContract
+    TestScanHistoryUplink
+    TestScanHistoryRetentionReplay
+    TestScanHistoryRewindOnlyAllowsSourceGroupPair
+    TestVectorPreflightRejectsAnUndersizedScanDLQ
+  )
+  pattern="^($(IFS='|'; echo "${tests[*]}"))\$"
+  (cd "$root" && go test -race -count=1 -timeout 40m -run "$pattern" ./test/integration)
+fi
+echo "lab-events đạt sau $((SECONDS - started)) giây."

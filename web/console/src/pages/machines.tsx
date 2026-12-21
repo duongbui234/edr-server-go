@@ -7,7 +7,7 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { connectionLabels, identityLabels, lifecycleLabels, machineListSchema, machineTime, type Machine } from "../machines/contracts";
+import { connectionLabels, identityLabels, lifecycleLabels, machineHostname, machineListSchema, machineTime, type Machine } from "../machines/contracts";
 import { MachinePanel } from "../machines/detail";
 import { EnrollmentRequests } from "../machines/enrollment-requests";
 
@@ -32,7 +32,7 @@ const hostnameColumn: ColumnDef<Machine> = {
       className="inline-flex cursor-pointer items-center gap-2 rounded-sm text-left font-semibold text-primary"
     >
       <Monitor aria-hidden="true" className="size-4 shrink-0" />
-      <span className="wrap-anywhere">{row.original.hostname}<span className="sr-only"> · ID Máy {row.id}</span></span>
+      <span className="wrap-anywhere">{machineHostname(row.original.hostname)}<span className="sr-only"> · ID Máy {row.id}</span></span>
     </button>
     {row.original.identity_status !== "verified" && <p className="mt-1 text-xs text-muted-foreground">{identityLabels[row.original.identity_status]}</p>}
   </>,
@@ -54,6 +54,8 @@ export function MachinesPage() {
     const refresh = { refetchInterval: 30_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true };
     client.setQueryDefaults(["machines", "list"], refresh);
     client.setQueryDefaults(["machines", "detail"], refresh);
+    // "Lần ghi kho cuối" không theo nhịp: mỗi lần tải là một lượt đọc kho của Event Search, chiếm
+    // ngân sách truy vấn của người dùng và ghi kiểm toán. Chỉ tải khi mở chi tiết và khi bấm "Làm mới".
     return client;
   });
   return <QueryClientProvider client={queryClient}><MachineList /></QueryClientProvider>;
@@ -182,7 +184,7 @@ function MachineList() {
     await queryClient.refetchQueries({
       queryKey: ["machines"],
       type: "active",
-      predicate: ({ queryKey: [, view] }) => view === "list" || view === "detail",
+      predicate: ({ queryKey: [, view] }) => view === "list" || view === "detail" || view === "last-ingest",
     }, { cancelRefetch: false });
   }
 

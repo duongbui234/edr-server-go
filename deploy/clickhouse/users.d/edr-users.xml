@@ -1,0 +1,131 @@
+<?xml version="1.0"?>
+<!--
+  Tài khoản ClickHouse của kho sự kiện (06.4 mục 4; kế hoạch Q44–Q45; 04.3
+  mục 16 "Tách tài khoản migration, ghi và đọc ClickHouse").
+
+  Compose mount tệp này chỉ đọc vào /etc/clickhouse-server/users.d/. Tài khoản
+  khai báo bằng tệp (không bằng CREATE USER), vì user quản trị của lab tắt
+  quản lý tài khoản bằng SQL (CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=0): quyền
+  nằm trong repo, ai đọc cũng thấy, không đổi được lúc chạy. Mật khẩu không
+  nằm trong tệp: from_env đọc biến môi trường của tiến trình clickhouse-server
+  (Compose truyền từ deploy/compose/.env và từ chối chạy khi thiếu). ClickHouse
+  tự nạp lại tệp khi nó đổi.
+
+  Cấu hình TLS của server nằm trong deploy/clickhouse/tls.xml.
+-->
+<clickhouse>
+  <profiles>
+    <!--
+      Thiết lập của mọi INSERT do Event sink gửi, áp ở phía server nên đúng cả
+      khi client không gửi tham số.
+    -->
+    <edr_event_sink>
+      <!--
+        INSERT đồng bộ (LLD 9.1 mục 3.2): ClickHouse 26.3 bật async_insert mặc
+        định, tức gom INSERT của nhiều client vào bộ đệm rồi mới ghi part. Tắt
+        để thành công nghĩa là dòng đã nằm trong part của events, Event sink
+        mới được commit offset.
+      -->
+      <async_insert>0</async_insert>
+      <!--
+        Trường JSON không có cột tương ứng thì từ chối cả INSERT (lỗi lược đồ,
+        HTTP 400) thay vì lặng lẽ bỏ trường. Mặc định của 26.3 là bỏ qua, khi
+        đó cột đổi tên làm mất dữ liệu mà không ai biết.
+      -->
+      <input_format_skip_unknown_fields>0</input_format_skip_unknown_fields>
+    </edr_event_sink>
+    <!-- Giới hạn từ phía kho áp cả khi client không gửi hạn riêng. -->
+    <edr_event_search>
+      <!-- 1: chỉ đọc, không ghi và không đổi thiết lập trong phiên. Phòng
+           khi quyền GRANT bị nới nhầm. -->
+      <readonly>1</readonly>
+      <!-- 30 giây, bằng eventsearchcontract.QueryTimeout: kho tự huỷ truy
+           vấn khi Event Search đã thôi chờ, không chạy tiếp tốn tài nguyên. -->
+      <max_execution_time>30</max_execution_time>
+      <!-- Quá hạn thì báo lỗi; "break" sẽ trả kết quả cắt dở như thể đủ. -->
+      <timeout_overflow_mode>throw</timeout_overflow_mode>
+      <!-- Hai luồng mỗi truy vấn, để một truy vấn nặng không chiếm hết CPU
+           của máy lab dùng chung với ghi kho. Đề xuất của người viết, chưa
+           chốt; chưa đo. -->
+      <max_threads>2</max_threads>
+      <!-- 256 MiB mỗi truy vấn, cùng lý do và cùng trạng thái với max_threads. -->
+      <max_memory_usage>268435456</max_memory_usage>
+      <!-- 8, bằng giới hạn lượt tra cứu đồng thời của cả lab ở Event Search
+           (EVENT_GLOBAL_QUERY_LIMIT); kho chặn cả khi giới hạn phía service bị bỏ. -->
+      <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
+    </edr_event_search>
+  </profiles>
+
+  <users>
+    <!--
+      Tài khoản migration: chỉ deploy/clickhouse/migrate.sh dùng (service
+      event-store-migrate của Compose), không service chạy lâu nào có mật khẩu
+      này (ADR 0009 áp cho kho sự kiện). Đổi lược đồ trong database edr, điền
+      và sửa bảng thời hạn lưu. Materialized view events_raw_to_events chạy
+      bằng quyền của tài khoản này (SQL SECURITY DEFINER), nên Event sink không
+      cần quyền trên events hay event_retention.
+    -->
+    <edr_migration>
+      <password from_env="EDR_CLICKHOUSE_MIGRATION_PASSWORD"/>
+      <!-- Mọi địa chỉ, nhưng cổng ClickHouse chỉ mở trong mạng data của lab. -->
+      <networks><ip>::/0</ip></networks>
+      <profile>default</profile>
+      <quota>default</quota>
+      <grants>
+        <!--
+          CREATE DATABASE để tạo edr ở lần chạy đầu; ALTER gồm cả UPDATE dùng
+          khi đặt lại thời hạn lưu; DROP cho migration sau này cần bỏ đối
+          tượng. Không có quyền ngoài database edr, không quản lý tài khoản.
+        -->
+        <query>GRANT CREATE DATABASE, CREATE TABLE, CREATE VIEW, ALTER, DROP TABLE, DROP VIEW, SELECT, INSERT ON edr.*</query>
+      </grants>
+    </edr_migration>
+
+    <!--
+      Tài khoản Event sink (deploy/vector/event-sink.yaml): chỉ INSERT vào bảng
+      đầu vào events_raw (engine Null). Không đọc được kho, không ghi thẳng
+      events, không đổi lược đồ: Event sink bị chiếm cũng không đọc hay sửa
+      được sự kiện đã lưu.
+    -->
+    <edr_event_sink>
+      <password from_env="EDR_CLICKHOUSE_EVENT_SINK_PASSWORD"/>
+      <!-- Như edr_migration: mọi địa chỉ, cổng chỉ mở trong mạng data. -->
+      <networks><ip>::/0</ip></networks>
+      <!-- INSERT đồng bộ và từ chối trường lạ, ở trên. -->
+      <profile>edr_event_sink</profile>
+      <!-- Quota mặc định của ClickHouse (không giới hạn số truy vấn). -->
+      <quota>default</quota>
+      <grants>
+        <query>GRANT INSERT ON edr.events_raw</query>
+      </grants>
+    </edr_event_sink>
+    <!-- Chỉ đọc bảng lịch sử; không truy cập bảng đầu vào hoặc đổi schema. -->
+    <edr_event_search>
+      <password from_env="EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD"/>
+      <!-- Như edr_migration: mọi địa chỉ, cổng chỉ mở trong mạng data. -->
+      <networks><ip>::/0</ip></networks>
+      <!-- Chỉ đọc, hạn 30 giây và giới hạn tài nguyên ở trên. -->
+      <profile>edr_event_search</profile>
+      <!-- Quota mặc định; giới hạn lượt đồng thời nằm ở profile. -->
+      <quota>default</quota>
+      <grants>
+        <query>GRANT SELECT ON edr.events</query>
+      </grants>
+    </edr_event_search>
+    <!-- Đối soát sau restore cần cả bảng đầu vào lẫn bảng lịch sử. -->
+    <edr_restore>
+      <password from_env="EDR_CLICKHOUSE_RESTORE_PASSWORD"/>
+      <!-- Như edr_migration: mọi địa chỉ, cổng chỉ mở trong mạng data. -->
+      <networks><ip>::/0</ip></networks>
+      <!-- Dùng lại profile đọc của Event Search: đối soát cũng chỉ đọc, và
+           cùng giới hạn thời gian, luồng, bộ nhớ thì job bảo trì không làm
+           nghẽn kho đang phục vụ tra cứu. -->
+      <profile>edr_event_search</profile>
+      <quota>default</quota>
+      <grants>
+        <query>GRANT SELECT ON edr.events_raw</query>
+        <query>GRANT SELECT ON edr.events</query>
+      </grants>
+    </edr_restore>
+  </users>
+</clickhouse>

@@ -27,17 +27,18 @@ type StatusPublisher struct {
 
 // NewStatusPublisher tạo producer cho broker và topic cấu hình; instanceID
 // là ID gửi trong OpenSession. Trả lỗi nếu khuôn dạng cấu hình không hợp lệ.
-func NewStatusPublisher(brokers []string, topic, instanceID string, log *slog.Logger) (*StatusPublisher, error) {
+// kafkaOpts truyền cấu hình TLS và danh tính của service gọi.
+func NewStatusPublisher(brokers []string, topic, instanceID string, log *slog.Logger, kafkaOpts ...kgo.Opt) (*StatusPublisher, error) {
 	if !agentpresencecontract.ValidGatewayInstanceID(instanceID) || len(brokers) == 0 || topic == "" {
 		return nil, fmt.Errorf("cấu hình phát trạng thái Agent thiếu Kafka hoặc ID Gateway hợp lệ")
 	}
-	client, err := kgo.NewClient(
+	client, err := kgo.NewClient(append([]kgo.Opt{
 		kgo.SeedBrokers(brokers...), // Tìm leader của topic đã tạo.
 		kgo.DefaultProduceTopic(topic),
-		kgo.RequiredAcks(kgo.AllISRAcks()),        // Broker xác nhận theo số bản sao đồng bộ.
-		kgo.MaxBufferedRecords(4096),              // Giới hạn bộ nhớ nếu bus bị gián đoạn.
-		kgo.RecordDeliveryTimeout(15*time.Second), // Cho lần gửi sau cơ hội khi bus chập chờn.
-	)
+		kgo.RequiredAcks(kgo.AllISRAcks()),          // Broker xác nhận theo số bản sao đồng bộ.
+		kgo.MaxBufferedRecords(4096),                // Giới hạn bộ nhớ nếu bus bị gián đoạn.
+		kgo.RecordDeliveryTimeout(15 * time.Second), // Cho lần gửi sau cơ hội khi bus chập chờn.
+	}, kafkaOpts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("cấu hình phát trạng thái Agent: %w", err)
 	}
@@ -118,7 +119,15 @@ func (p *StatusPublisher) publish(kind amv1.AgentPresenceKind, observations []*a
 		p.log.Error("mã hoá trạng thái Agent", "kind", kind, "err", err)
 		return
 	}
-	p.client.TryProduce(context.Background(), &kgo.Record{Key: []byte(p.instanceID), Value: value}, func(_ *kgo.Record, err error) {
+	p.client.TryProduce(context.Background(), &kgo.Record{
+		Key:   []byte(p.instanceID),
+		Value: value,
+		// Header loại presence, phiên bản 1 (06.1 Q19): Agent Management
+		// tách bản tin này khỏi Status cùng topic. Agent Management đọc được
+		// header trước khi Gateway phát chúng, và vẫn coi tin thiếu cả hai
+		// header là bản tin kết nối Phase 1.
+		Headers: agentpresencecontract.PresenceHeaders(),
+	}, func(_ *kgo.Record, err error) {
 		if err != nil {
 			p.log.Warn("không phát được trạng thái Agent", "kind", kind, "err", err)
 		}

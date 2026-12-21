@@ -52,6 +52,8 @@ fails_with() {
 pg_connect_denied='permission denied for database'
 # Thông điệp khi ClickHouse từ chối đăng nhập (mã 516 AUTHENTICATION_FAILED).
 ch_auth_failed='Authentication failed'
+# Thông điệp khi ClickHouse từ chối truy vấn vì thiếu quyền (mã 497).
+ch_access_denied='ACCESS_DENIED'
 
 # container_id in ID container của service $1 trong lab.
 container_id() { "${compose[@]}" ps -q "$1"; }
@@ -59,9 +61,69 @@ container_id() { "${compose[@]}" ps -q "$1"; }
 # health in trạng thái healthcheck Docker của service $1 (healthy, unhealthy…).
 health() { docker inspect --format '{{.State.Health.Status}}' "$(container_id "$1")"; }
 
-# redpanda_rpk chạy rpk (client của Redpanda) trong container redpanda;
-# tham số chuyển nguyên cho rpk, ví dụ "topic create edr-smoke".
-redpanda_rpk() { "${compose[@]}" exec -T redpanda rpk "$@"; }
+# redpanda_as chạy rpk bằng danh tính $1 và mật khẩu $2; phần còn lại là
+# tham số rpk. Hạn chờ nằm trong rpk để hàm cũng dùng được trong pipeline.
+redpanda_as() {
+  local user="$1" password="$2"
+  shift 2
+  timeout 30 "${compose[@]}" exec -T -e RPK_USER="$user" -e RPK_PASS="$password" \
+    -e RPK_SASL_MECHANISM=SCRAM-SHA-256 -e RPK_TLS_CA=/etc/edr/store-tls/ca.crt \
+    -e RPK_ADMIN_TLS_CA=/etc/edr/store-tls/ca.crt -e RPK_ADMIN_HOSTS=127.0.0.1:9644 \
+    -e RPK_BROKERS=redpanda:9092 -e RPK_GLOBALS_COMMAND_TIMEOUT=30s redpanda rpk "$@"
+}
+# redpanda_rpk dùng danh tính cấp quyền của lab để cài và đọc fixture.
+redpanda_rpk() { redpanda_as edr_provision "$EDR_KAFKA_PROVISION_PASSWORD" "$@"; }
+
+# raw_records in số bản ghi trên agent.events.raw có key $1 (agent_id), đọc từ
+# đầu tới offset cuối lúc gọi (--offset :end) rồi thoát. Gateway chỉ trả Ack
+# sau khi broker xác nhận, nên mỗi lô đã Ack là một bản ghi ở đây. timeout:
+# rpk treo thì báo ✘ thay vì treo smoke.
+raw_records() {
+  redpanda_rpk topic consume agent.events.raw --offset :end --format '%k\n' |
+    grep -cxF "$1" || true
+}
+
+# norm_seqs in các record_seq của sự kiện trên events.norm có key $1
+# (agent_id), tăng dần, cách nhau một dấu cách; đọc từ đầu tới offset cuối lúc
+# gọi. Mỗi bản ghi Event normalize ghi là một sự kiện; số lặp lại nghĩa là
+# Event normalize đã xử lý lại envelope cũ.
+norm_seqs() {
+  redpanda_rpk topic consume events.norm --offset :end --format '%k %v\n' |
+    awk -v key="$1" '$1 == key' | grep -o '"record_seq":"[0-9]*"' | grep -o '[0-9][0-9]*' | sort -n | paste -sd' ' || true
+}
+
+# norm_failed_logons in số sự kiện Authentication (class 3002) đăng nhập thất
+# bại (status 2) trên events.norm có key $1. Vector ghi JSON gọn, khoá theo
+# thứ tự chữ cái, nên so được bằng chuỗi.
+norm_failed_logons() {
+  redpanda_rpk topic consume events.norm --offset :end --format '%k %v\n' |
+    awk -v key="$1" '$1 == key' | grep '"class_uid":3002' | grep -c '"status_id":2' || true
+}
+
+# eventually chạy lệnh (phần sau $1) mỗi giây tới khi đạt, tối đa $1 giây:
+# Event normalize xử lý bất đồng bộ sau khi Gateway trả Ack.
+eventually() {
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+}
+
+# norm_seqs_are đạt khi norm_seqs $1 in đúng $2.
+norm_seqs_are() { test "$(norm_seqs "$1")" = "$2"; }
+
+# dlq_has_key đạt khi events.raw.dlq có bản ghi key $1, đọc từ đầu tới offset
+# cuối lúc gọi. Chỉ in key, không in giá trị (byte envelope lỗi). Đếm bằng
+# grep -c thay vì grep -q: -q thoát sớm làm rpk nhận SIGPIPE, và pipefail
+# biến lần khớp thành thất bại.
+dlq_has_key() {
+  local found
+  found="$(redpanda_rpk topic consume events.raw.dlq --offset :end --format '%k\n' |
+    grep -cxF "$1" || true)"
+  ((found > 0))
+}
 
 # clickhouse_sql_as chạy một câu SQL trên ClickHouse trong container
 # clickhouse. $1 = user, $2 = mật khẩu, $3 = câu SQL. Mật khẩu đi qua biến
@@ -69,11 +131,24 @@ redpanda_rpk() { "${compose[@]}" exec -T redpanda rpk "$@"; }
 # dòng lệnh để không lộ trong danh sách tiến trình.
 clickhouse_sql_as() {
   "${compose[@]}" exec -T -e CLICKHOUSE_PASSWORD="$2" clickhouse \
-    clickhouse-client --user "$1" -q "$3"
+    clickhouse-client --host 127.0.0.1 --user "$1" -q "$3"
 }
 # clickhouse_sql chạy câu SQL $1 bằng user quản trị của lab (EDR_CLICKHOUSE_USER
 # và EDR_CLICKHOUSE_PASSWORD trong .env).
 clickhouse_sql() { clickhouse_sql_as "$EDR_CLICKHOUSE_USER" "$EDR_CLICKHOUSE_PASSWORD" "$1"; }
+
+# store_seqs in các record_seq của dòng vật lý trong edr.events có agent_id
+# $1, tăng dần, cách nhau một dấu cách. Số lặp lại nghĩa là Event sink đã ghi
+# lại bản ghi cũ (bản sao vật lý, 06.4 mục 5).
+store_seqs() {
+  clickhouse_sql "SELECT record_seq FROM edr.events WHERE agent_id = '$1' ORDER BY record_seq" | paste -sd' ' || true
+}
+
+# store_seqs_are đạt khi store_seqs $1 in đúng $2.
+store_seqs_are() { test "$(store_seqs "$1")" = "$2"; }
+
+# event_store_migrations in số phiên bản migration kho sự kiện đã ghi.
+event_store_migrations() { clickhouse_sql "SELECT count() FROM edr.schema_migrations"; }
 
 # Mỗi kho có một cặp hàm cho kiểm tra "dữ liệu còn sau khi dựng lại lab":
 # mark_<kho> ghi dấu $1 (xoá bản sót của lần smoke trước dừng giữa chừng),
@@ -94,7 +169,7 @@ mark_redpanda() {
 # Topic chỉ có một bản ghi; --num 1 cho rpk thoát sau khi đọc nó. timeout:
 # mất bản ghi thì rpk chờ mãi, nên báo ✘ sau 30 giây thay vì treo smoke.
 verify_redpanda() {
-  test "$(timeout 30 "${compose[@]}" exec -T redpanda rpk topic consume edr-smoke --offset start --num 1 --format '%v\n')" = "$1"
+  test "$(redpanda_rpk topic consume edr-smoke --offset start --num 1 --format '%v\n')" = "$1"
 }
 unmark_redpanda() { redpanda_rpk topic delete edr-smoke >/dev/null; }
 
@@ -119,6 +194,7 @@ wait_ready() {
   until "${compose[@]}" exec -T agent-management /app/edr-agent-management healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T agent-gateway /app/edr-agent-gateway healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T identity-access /app/edr-identity-access healthcheck >/dev/null 2>&1 &&
+    "${compose[@]}" exec -T event-search /app/edr-event-search healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck >/dev/null 2>&1; do
     ((SECONDS < deadline)) || return 1
     sleep 1
@@ -135,9 +211,12 @@ source "$env_file"
 set +a
 
 echo "Dựng lab…"
-# Profile tools không chạy khi up. Build trước để log build không lẫn vào kết quả Enroll.
-"${compose[@]}" build agent-sim
-"${compose[@]}" up -d --build --wait --wait-timeout 180
+# Profile tools không chạy khi up. Build trước để log build không lẫn vào kết
+# quả Enroll và kết quả của công cụ DLQ (dlq-migrate dùng cùng image edr-dlq).
+"${compose[@]}" build agent-sim dlq
+# --remove-orphans: lab làm việc dựng từ mã cũ còn container của service đã
+# đổi tên (vector → event-normalize); gỡ để nó không đọc cùng topic.
+"${compose[@]}" up -d --build --wait --wait-timeout 180 --remove-orphans
 
 echo "Service"
 check "mọi service sẵn sàng trong 60 giây sau khi dựng" wait_ready
@@ -150,39 +229,129 @@ check "identity-access /readyz đạt (gồm ping database riêng)" \
 check "api-gateway /readyz đạt (gồm gọi được Identity & Access qua mTLS)" \
   "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck
 
+check "Event Search /readyz đạt (gồm ping database kiểm toán)" \
+  "${compose[@]}" exec -T event-search /app/edr-event-search healthcheck
+
 echo "Kho dữ liệu (việc 0.2)"
-for svc in redpanda clickhouse vector; do
+for svc in redpanda clickhouse event-normalize event-sink; do
   check "$svc khoẻ theo healthcheck" test "$(health "$svc")" = healthy
+done
+# Dùng chính danh tính và cấu hình của pipeline, kiểm lại điều kiện đã chặn
+# trước khi Vector vào group. Các truy vấn preflight không ghi dữ liệu.
+for svc in event-normalize event-sink; do
+  check "$svc đủ topic, quyền, trần kích thước và lược đồ đích" \
+    "${compose[@]}" exec -T "$svc" /usr/bin/edr-vector-preflight "$svc"
 done
 # Cam kết ghi bền của 06.1 ("Trình tự ghi lô" bước 3); redpanda-config đặt.
 check "Redpanda tắt write caching mặc định" \
   test "$(redpanda_rpk cluster config get write_caching_default)" = '"false"'
 check "Redpanda không tự tạo topic" \
   test "$(redpanda_rpk cluster config get auto_create_topics_enabled)" = false
+# Topic lô sự kiện do redpanda-config tạo, giữ 72 giờ (06.4 mục 1).
+check "topic agent.events.raw có sẵn và giữ 72 giờ (retention.ms=259200000)" \
+  test "$(redpanda_rpk topic describe agent.events.raw -c | awk '$1 == "retention.ms" { print $2 }')" = 259200000
+# Topic Event normalize ghi, cũng giữ 72 giờ (06.4 mục 1).
+check "topic events.norm có sẵn và giữ 72 giờ (retention.ms=259200000)" \
+  test "$(redpanda_rpk topic describe events.norm -c | awk '$1 == "retention.ms" { print $2 }')" = 259200000
+# DLQ của Event normalize giữ 7 ngày và nhận bản ghi tới 2 MiB (06.4 mục 1;
+# normcontract.DLQRetention, DLQMaxMessageBytes).
+check "topic events.raw.dlq có sẵn và giữ 7 ngày (retention.ms=604800000)" \
+  test "$(redpanda_rpk topic describe events.raw.dlq -c | awk '$1 == "retention.ms" { print $2 }')" = 604800000
+check "topic events.raw.dlq nhận bản ghi tới 2 MiB (max.message.bytes=2097152)" \
+  test "$(redpanda_rpk topic describe events.raw.dlq -c | awk '$1 == "max.message.bytes" { print $2 }')" = 2097152
+check "topic agent.scan có sẵn và giữ 72 giờ" \
+  test "$(redpanda_rpk topic describe agent.scan -c | awk '$1 == "retention.ms" { print $2 }')" = 259200000
+check "topic agent.scan.dlq giữ 7 ngày và nhận bản ghi tới 2 MiB" \
+  test "$(redpanda_rpk topic describe agent.scan.dlq -c | awk '$1 == "retention.ms" || $1 == "max.message.bytes" { print $2 }' | sort | paste -sd:)" = 2097152:604800000
+# DLQ của Event sink, cùng thời hạn và giới hạn (sinkcontract.DLQRetention,
+# DLQMaxMessageBytes).
+check "topic events.norm.dlq có sẵn và giữ 7 ngày (retention.ms=604800000)" \
+  test "$(redpanda_rpk topic describe events.norm.dlq -c | awk '$1 == "retention.ms" { print $2 }')" = 604800000
+check "topic events.norm.dlq nhận bản ghi tới 2 MiB (max.message.bytes=2097152)" \
+  test "$(redpanda_rpk topic describe events.norm.dlq -c | awk '$1 == "max.message.bytes" { print $2 }')" = 2097152
 check "ClickHouse nhận truy vấn của $EDR_CLICKHOUSE_USER bằng mật khẩu trong .env" \
   test "$(clickhouse_sql "SELECT 1")" = 1
 check "ClickHouse từ chối $EDR_CLICKHOUSE_USER sai mật khẩu" \
   fails_with "$ch_auth_failed" clickhouse_sql_as "$EDR_CLICKHOUSE_USER" "sai-$EDR_CLICKHOUSE_PASSWORD" "SELECT 1"
 check "ClickHouse không còn user default không mật khẩu" \
   fails_with "$ch_auth_failed" clickhouse_sql_as default "" "SELECT 1"
+# Kho sự kiện (06.4 mục 4): event-store-migrate chạy đủ migration của repo
+# bằng tài khoản migration; Event sink chỉ ghi được bảng đầu vào, không đọc.
+ch_migrations="$(find "$root/deploy/clickhouse/migrations" -name '*.sql' | wc -l)"
+check "event-store-migrate chạy đủ $ch_migrations migration kho sự kiện" \
+  test "$(event_store_migrations)" = "$ch_migrations"
+check "ClickHouse có bảng edr.events_raw (Null), edr.events và view ghi" \
+  test "$(clickhouse_sql "SELECT count() FROM system.tables WHERE database = 'edr' AND name IN ('events_raw', 'events', 'events_raw_to_events')")" = 3
+check "tài khoản Event sink KHÔNG đọc được edr.events" \
+  fails_with "$ch_access_denied" clickhouse_sql_as edr_event_sink "$EDR_CLICKHOUSE_EVENT_SINK_PASSWORD" "SELECT count() FROM edr.events"
+check "tài khoản Event sink KHÔNG tạo được bảng" \
+  fails_with "$ch_access_denied" clickhouse_sql_as edr_event_sink "$EDR_CLICKHOUSE_EVENT_SINK_PASSWORD" "CREATE TABLE edr.smoke_denied (v UInt8) ENGINE = Memory"
 
-# Kho chỉ nằm trong mạng data. Dò từ một container tạm trên từng mạng, dùng
-# image Redpanda có sẵn (có curl): trên backend (nơi service và agent giả lập
-# chạy) không gọi được kho, trên data thì gọi được (đối chứng, để biết lần
-# dò đầu thất bại vì cô lập chứ không vì curl hỏng).
-# probe chạy curl tới URL $2 từ mạng $1 của lab; đạt khi trả HTTP 2xx.
+# probe gọi URL $2 từ mạng $1. Chỉ CA công khai vào container tạm.
 probe() {
-  docker run --rm --network "${project}_$1" --entrypoint curl redpandadata/redpanda:v26.3.1 \
-    -sf --max-time 5 -o /dev/null "$2"
+  docker run --rm --network "${project}_$1" \
+    -v "${EDR_STORE_TLS_DIR:-$root/deploy/compose/store-tls}/ca.crt:/ca.crt:ro" \
+    --entrypoint curl redpandadata/redpanda:v26.3.1 -sf --cacert /ca.crt --max-time 5 -o /dev/null "$2"
 }
-for target in redpanda:9644/v1/status/ready clickhouse:8123/ping; do
-  check "từ mạng data gọi được http://$target (đối chứng)" probe data "http://$target"
-  check "từ mạng backend KHÔNG gọi được http://$target" fails probe backend "http://$target"
-done
+check "ClickHouse dùng HTTPS trong mạng data" probe data https://clickhouse:8443/ping
+check "ClickHouse không có cổng HTTP thường" fails probe data http://clickhouse:8123/ping
+check "ClickHouse từ chối HTTP thường trên cổng TLS" fails probe data http://clickhouse:8443/ping
+check "ClickHouse tách khỏi mạng backend" fails probe backend https://clickhouse:8443/ping
+check "Admin API Redpanda chỉ ở loopback" fails probe data https://redpanda:9644/v1/status/ready
+check "Redpanda không phục vụ số đo qua HTTP thường" fails probe data http://redpanda:9645/public_metrics
+check "Redpanda không phục vụ số đo cho client thiếu chứng chỉ" fails probe data https://redpanda:9645/public_metrics
+# Mô phỏng client scrape có cert nhưng không có mật khẩu quản trị (HTTP 401/403).
+check "Danh tính Prometheus không đọc được cấu hình quản trị Redpanda" bash -c '
+  tls_dir="$1"; network="$2"
+  code="$(docker run --rm --network "$network" --entrypoint curl     -v "$tls_dir/ca.crt:/ca.crt:ro" -v "$tls_dir/prometheus.crt:/client.crt:ro"     -v "$tls_dir/prometheus.key:/client.key:ro" redpandadata/redpanda:v26.3.1     -sS --max-time 5 --cacert /ca.crt --cert /client.crt --key /client.key     -o /dev/null -w "%{http_code}" https://redpanda:9645/v1/cluster_config)" || exit
+  [[ "$code" == 401 || "$code" == 403 ]]
+' bash "${EDR_STORE_TLS_DIR:-$root/deploy/compose/store-tls}" "${project}_data"
+
 # Pandaproxy (8082) và Schema Registry (8081) của Redpanda tắt hẳn: cùng
 # mạng data, cùng container dò như lần đối chứng ở trên mà không gọi được.
 check "Redpanda không chạy Pandaproxy (8082)" fails probe data http://redpanda:8082/topics
 check "Redpanda không chạy Schema Registry (8081)" fails probe data http://redpanda:8081/subjects
+
+echo "Danh tính và quyền kho"
+check "Redpanda từ chối danh tính sai" fails_with 'SASL_AUTHENTICATION_FAILED|authentication failed|invalid credentials' \
+  redpanda_as restore sai topic describe agent.events.raw
+check "Redpanda từ chối client thiếu SCRAM" fails \
+  redpanda_as "" "" -X globals.command_timeout=5s topic describe agent.events.raw
+check "Redpanda từ chối client thiếu TLS" fails \
+  redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" -X tls.enabled=false -X tls.ca= -X globals.command_timeout=5s topic describe agent.events.raw
+check "Đối soát không đọc được alert" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic consume alert -n 1
+check "Gateway không đọc được topic nó ghi" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as agent-gateway "$EDR_KAFKA_AGENT_GATEWAY_PASSWORD" topic consume agent.events.raw -n 1
+check "Gateway không tạo được topic" fails_with 'CLUSTER_AUTHORIZATION_FAILED|TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as agent-gateway "$EDR_KAFKA_AGENT_GATEWAY_PASSWORD" topic create edr-smoke-denied
+check "Event sink không được ghi topic alert" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as event-sink "$EDR_KAFKA_EVENT_SINK_PASSWORD" topic produce alert <<<"edr-smoke"
+check "Đối soát không được ghi topic nguồn" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
+  redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic produce agent.events.raw <<<"edr-smoke"
+check "Đối soát không được xem tiến độ consumer group" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
+  redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" group describe edr-event-normalize
+check "Danh tính phát lại không được xem tiến độ consumer group" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
+  redpanda_as dlq "$EDR_KAFKA_DLQ_PASSWORD" group describe edr-event-normalize
+check "Danh tính lùi offset không được xem group Phase 1" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" group describe edr-agent-management-presence-v1
+check "Danh tính lùi offset không được ghi sự kiện" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" topic produce agent.events.raw <<<"edr-smoke"
+check "Event Search chỉ đọc bảng lịch sử" clickhouse_sql_as edr_event_search "$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD" "SELECT count() FROM edr.events"
+check "Event Search không đọc bảng đầu vào" fails_with "$ch_access_denied" \
+  clickhouse_sql_as edr_event_search "$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD" "SELECT count() FROM edr.events_raw"
+check "Đối soát đọc được cả hai bảng sự kiện" clickhouse_sql_as edr_restore "$EDR_CLICKHOUSE_RESTORE_PASSWORD" \
+  "SELECT (SELECT count() FROM edr.events_raw) + (SELECT count() FROM edr.events)"
+check "Đối soát không đọc bảng cấu hình hạn lưu" fails_with "$ch_access_denied" \
+  clickhouse_sql_as edr_restore "$EDR_CLICKHOUSE_RESTORE_PASSWORD" "SELECT count() FROM edr.event_retention"
+for identity in edr_event_search edr_restore; do
+  password="$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD"
+  if [[ "$identity" == edr_restore ]]; then password="$EDR_CLICKHOUSE_RESTORE_PASSWORD"; fi
+  check "$identity không được ghi bảng đầu vào" fails_with "$ch_access_denied|READONLY" \
+    clickhouse_sql_as "$identity" "$password" "INSERT INTO edr.events_raw (record_seq) VALUES (1)"
+done
+check "Event sink không được ghi trực tiếp bảng lịch sử" fails_with "$ch_access_denied" \
+  clickhouse_sql_as edr_event_sink "$EDR_CLICKHOUSE_EVENT_SINK_PASSWORD" "INSERT INTO edr.events (record_seq) VALUES (1)"
 
 echo "Khoá CA"
 # mounts in đích của các volume container đang mount, mỗi dòng một volume.
@@ -191,10 +360,10 @@ check "agent-management mount volume khoá CA" grep -qx "${project}_ca-key" <(mo
 check "agent-gateway KHÔNG mount volume khoá CA" fails grep -qx "${project}_ca-key" <(mounts agent-gateway)
 # Khoá ký Internal CA chỉ ở one-shot internal-ca-init; mọi service chạy lâu
 # chỉ có volume chứng chỉ nội bộ riêng của mình (ADR 0007, 0008).
-for svc in agent-management agent-gateway identity-access api-gateway; do
+for svc in agent-management agent-gateway identity-access api-gateway event-search; do
   check "$svc KHÔNG mount volume khoá Internal CA" fails grep -qx "${project}_internal-ca-key" <(mounts "$svc")
 done
-for svc in identity-access api-gateway; do
+for svc in identity-access api-gateway event-search; do
   check "$svc KHÔNG mount volume khoá Agent CA" fails grep -qx "${project}_ca-key" <(mounts "$svc")
 done
 
@@ -207,13 +376,6 @@ sim() {
   local cmd="$1"; shift
   "${compose[@]}" run --rm -T -e EDR_AGENT_SIM_STATE_FILE="$sim_state" "$@" agent-sim "$cmd" 2>/dev/null
 }
-# gateway_cursor đọc mốc telemetry Gateway lưu cho agent $1. stream = 1 là
-# STREAM_TELEMETRY của enum Stream trong proto/edr/lab/uplink/v1 (06.1);
-# script không import được hằng Go nên ghi số kèm nguồn ở đây.
-gateway_cursor() {
-  psql_as agent_gateway_runtime "$EDR_AGENT_GATEWAY_DB_RUNTIME_PASSWORD" edr_agent_gateway \
-    "SELECT acked_seq FROM agent_receive_cursor WHERE agent_id = '$1' AND stream = 1"
-}
 echo "Agent giả lập"
 check "CLI từ chối cấp token cho nhóm chưa tồn tại" \
   fails_with 'Không tìm thấy đối tượng' "${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group "smoke-missing-$RANDOM-$RANDOM"
@@ -223,7 +385,7 @@ if ! first="$(sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$token")"; then
   echo "  ✘ Lệnh Enroll của agent giả lập thất bại" >&2
   exit 1
 fi
-# Chỉ dùng UUID đã kiểm tra cho truy vấn mốc và lệnh thu hồi ở các bước sau.
+# Chỉ dùng UUID đã kiểm tra cho so khớp đầu ra và lệnh thu hồi ở các bước sau.
 if [[ ! "$first" =~ ^enrolled\ agent_id=([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$ ]]; then
   echo "  ✘ Agent giả lập không trả đúng định dạng enrolled agent_id=<UUID>" >&2
   exit 1
@@ -235,8 +397,86 @@ check "chạy lần hai dùng lại định danh, không Enroll" \
 kt05="$(sim kt05 || true)"
 check "kịch bản KT-05 gửi một lô ba bản ghi và nhận Ack (${kt05:-không có kết quả})" \
   test "$kt05" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=3"
-check "Gateway lưu mốc 3 cho agent $agent_id" \
-  test "$(gateway_cursor "$agent_id")" = 3
+# Mốc thuộc Agent Management (ADR 0010): đọc qua HelloResult của một phiên
+# mới như Agent thật, không đọc database.
+check "HelloResult báo mốc telemetry 3 cho agent $agent_id" \
+  test "$(sim hello || true)" = "hello agent_id=$agent_id telemetry=3"
+# Lô đã Ack nằm trên bus (06.1 "Trình tự ghi lô" bước 3): một envelope.
+check "lô KT-05 đã Ack có đúng một envelope key $agent_id trên agent.events.raw" \
+  test "$(raw_records "$agent_id")" = 1
+# Đối soát đọc thật bản ghi đã Ack bằng danh tính riêng, không vào group.
+check "Đối soát đọc được envelope trên topic nguồn" \
+  grep -Fxq "$agent_id" <(redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic consume agent.events.raw --offset :end --format '%k\n')
+# Event normalize tách envelope thành từng sự kiện OCSF (06.4 mục 2–3).
+check "Event normalize ghi bản ghi 1–3 của KT-05 lên events.norm, key $agent_id" \
+  eventually 60 norm_seqs_are "$agent_id" "1 2 3"
+check "Danh tính lùi offset xem được tiến độ group Event normalize" \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" group describe edr-event-normalize
+# Nhánh SCAN (ticket 18): đúng cặp group/topic đã duyệt, không rộng hơn.
+check "Danh tính lùi offset xem được tiến độ group SCAN" \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" group describe edr-event-normalize-scan
+check "Danh tính lùi offset không đọc được DLQ SCAN" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" topic consume agent.scan.dlq -n 1
+check "Event normalize không được ghi topic nguồn SCAN" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as event-normalize "$EDR_KAFKA_EVENT_NORMALIZE_PASSWORD" topic produce agent.scan <<<"edr-smoke"
+check "Danh tính phát lại không được ghi events.norm" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as dlq "$EDR_KAFKA_DLQ_PASSWORD" topic produce events.norm <<<"edr-smoke"
+check "ba sự kiện là Authentication 3002 đăng nhập thất bại" \
+  test "$(norm_failed_logons "$agent_id")" = 3
+# Event sink ghi ba sự kiện vào kho (06.4 mục 4), hạn lưu 7 ngày tính từ giờ
+# nhận lần đầu (luồng TELEMETRY).
+check "Event sink ghi bản ghi 1–3 của KT-05 vào edr.events" \
+  eventually 60 store_seqs_are "$agent_id" "1 2 3"
+check "ba dòng KT-05 hết hạn đúng 7 ngày sau giờ nhận lần đầu" \
+  test "$(clickhouse_sql "SELECT countIf(expires_at = received_at + INTERVAL 7 DAY) FROM edr.events WHERE agent_id = '$agent_id'")" = 3
+# Bản ghi không phải envelope trên agent.events.raw vào events.raw.dlq, key là
+# toạ độ nguồn "<topic>:<partition>:<offset>" (06.4 mục 3 và 6). Byte đầu
+# 0x6e là trường 13 với kiểu wire 6 không tồn tại, nên chắc chắn không giải
+# mã được. rpk in "<partition>:<offset>" của bản ghi vừa ghi.
+broken_at="$(printf 'edr-smoke-not-an-envelope\n' |
+  redpanda_rpk topic produce agent.events.raw -k edr-smoke -o '%p:%o\n' || true)"
+check "Event normalize đưa bản ghi không phải envelope vào events.raw.dlq, key agent.events.raw:${broken_at:-?}" \
+  eventually 60 dlq_has_key "agent.events.raw:$broken_at"
+
+echo "Công cụ vận hành DLQ (ticket 07 Phase 2)"
+# Chạy công cụ qua Compose như người vận hành: kiểm mạng (data tới Redpanda,
+# backend tới PostgreSQL), job dlq-migrate và quyền runtime của edr_dlq. Luồng
+# phát lại đầy đủ (rút ngắn hạn lưu, sửa ánh xạ, đúng ID sự kiện) nằm ở test
+# tích hợp TestDLQTool*. dlq_tool chạy một lệnh của công cụ; lần đầu Compose
+# chạy job dlq-migrate trước. timeout: broker treo thì báo ✘ thay vì treo smoke.
+dlq_tool() { timeout 120 "${compose[@]}" run --rm -T dlq "$@" 2>/dev/null; }
+dlq_shown="$(dlq_tool show --source "agent.events.raw:${broken_at:-0:0}" || true)"
+# Dòng đầu của mỗi bản ghi "show" in là "dlq=<topic>:<partition>:<offset>".
+dlq_at="$(sed -nE 's/^dlq=(events\.raw\.dlq:[0-9]+:[0-9]+)$/\1/p' <<<"$dlq_shown" | head -1)"
+check "công cụ DLQ tìm bản ghi theo toạ độ nguồn agent.events.raw:${broken_at:-?} (${dlq_at:-không thấy})" \
+  test -n "$dlq_at"
+check "công cụ DLQ đánh giá bản ghi không có danh tính là không phát lại được (NO_IDENTITY)" \
+  grep -q '^replay=refused reason=NO_IDENTITY ' <<<"$dlq_shown"
+check "công cụ DLQ thống kê mã INVALID_RAW_ENVELOPE theo nguồn agent.events.raw" \
+  grep -q '^source_topic=agent.events.raw error_code=INVALID_RAW_ENVELOPE ' <(dlq_tool stats || true)
+# Phát lại đúng bản ghi đó: công cụ bỏ qua nó (không có gì để ghi lại) nhưng
+# vẫn ghi đủ ba loại dòng kiểm toán bằng role runtime.
+dlq_offset="${dlq_at##*:}"
+dlq_partition="${dlq_at%:*}"
+dlq_partition="${dlq_partition##*:}"
+dlq_replayed="$(dlq_tool replay --partition "${dlq_partition:-0}" --from "${dlq_offset:-0}" --to "${dlq_offset:-0}" || true)"
+check "phát lại bản ghi đó bỏ qua nó, không ghi gì lên agent.events.raw (replayed=0 skipped=1)" \
+  grep -qE '^replay request_id=[0-9a-f-]{36} replayed=0 skipped=1 failed=0 filtered=0$' <<<"$dlq_replayed"
+dlq_request="$(sed -nE 's/^replay request_id=([0-9a-f-]{36}) .*/\1/p' <<<"$dlq_replayed")"
+# Đọc bằng role migration: role runtime chỉ được INSERT (ADR 0009).
+dlq_audit() {
+  psql_as dlq_migration "$EDR_DLQ_DB_MIGRATION_PASSWORD" edr_dlq \
+    "SELECT string_agg(action || ' ' || outcome || ' ' || coalesce(reason_code, '-'), ',' ORDER BY CASE action WHEN 'dlq.replay.start' THEN 0 WHEN 'dlq.replay.record' THEN 1 ELSE 2 END) FROM audit_events WHERE request_id = '${dlq_request:-00000000-0000-0000-0000-000000000000}'"
+}
+check "kiểm toán phát lại trong edr_dlq: start, bản ghi bị từ chối NO_IDENTITY, finish" \
+  test "$(dlq_audit)" = "dlq.replay.start success -,dlq.replay.record failure NO_IDENTITY,dlq.replay.finish success -"
+# Bản ghi DLQ giữ tới hạn lưu kể cả sau khi đã xử lý (ticket 07).
+check "bản ghi DLQ vẫn còn sau khi phát lại" dlq_has_key "agent.events.raw:$broken_at"
+dlq_runtime=(psql_as dlq_runtime "$EDR_DLQ_DB_RUNTIME_PASSWORD" edr_dlq)
+for sql in "SELECT count(*) FROM audit_events" "UPDATE audit_events SET outcome = outcome" \
+  "DELETE FROM audit_events" "TRUNCATE audit_events"; do
+  check "dlq_runtime bị chặn: $sql" fails_with 'permission denied' "${dlq_runtime[@]}" "$sql"
+done
 
 echo "Tải gói trên cùng cổng"
 # Gói lab Compose mount chỉ đọc vào Gateway; agent giả lập in sha256 của tệp
@@ -247,11 +487,14 @@ check "agent giả lập tải gói lab qua GET /pkg/… đúng băm (${fetched:
   test "${fetched##*sha256=}" = "$pkg_sha"
 # -k: chỉ kiểm Gateway từ chối, không gửi gì nhạy cảm; chứng chỉ Gateway cấp
 # cho tên trong mạng Compose nên không khớp 127.0.0.1.
+# Đọc cổng công bố của lab đang chạy, kể cả khi smoke dùng override riêng.
+agent_addr="$(docker port "$(container_id agent-gateway)" 8443/tcp | head -1)"
+agent_port="${agent_addr##*:}"
 check "tải gói không chứng chỉ từ máy chủ bị từ chối 401" \
-  test "$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/pkg/agent/0.0.0-lab/edr-agent-lab.bin)" = 401
+  test "$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$agent_port/pkg/agent/0.0.0-lab/edr-agent-lab.bin")" = 401
 
 echo "Cô lập dữ liệu giữa các service và quyền runtime"
-for db in agent_management agent_gateway identity_access; do
+for db in agent_management agent_gateway identity_access dlq; do
   pw_var="EDR_${db^^}_DB_RUNTIME_PASSWORD"
   psql_runtime=(psql_as "${db}_runtime" "${!pw_var}" "edr_$db")
   check "${db}_runtime kết nối được database của mình" "${psql_runtime[@]}" "SELECT 1"
@@ -259,7 +502,7 @@ for db in agent_management agent_gateway identity_access; do
     fails_with 'permission denied for schema public' "${psql_runtime[@]}" 'CREATE TABLE forbidden_ddl(id int)'
   check "${db}_runtime bị chặn đổi sang role migration" \
     fails_with 'permission denied to set role' "${psql_runtime[@]}" "SET ROLE ${db}_migration"
-  for other in agent_management agent_gateway identity_access; do
+  for other in agent_management agent_gateway identity_access dlq; do
     [[ "$db" != "$other" ]] || continue
     check "${db}_runtime bị chặn kết nối edr_$other" \
       fails_with "$pg_connect_denied" psql_as "${db}_runtime" "${!pw_var}" "edr_$other" 'SELECT 1'
@@ -315,6 +558,115 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   csrf="$(sed -nE 's/.*"csrf_token":"([A-Za-z0-9_-]{43})".*/\1/p' <<<"$login")"
   check "đăng nhập Administrator qua HTTPS nhận cookie __Host-edr_session và token CSRF" \
     test -n "$csrf" -a -n "$(grep -F __Host-edr_session "$jar")"
+  # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
+  # để chọn dữ liệu thử kể cả khi fixture có giờ phát sinh cố định.
+  event_url="$console_base/api/v1/events?agent_id=$agent_id&time_basis=received"
+  page="$(console_curl -b "$jar" "$event_url&limit=2")"
+  event_id="$(grep -oE '"event_id":"[a-f0-9]{64}"' <<<"$page" | head -1 | cut -d'"' -f4 || true)"
+  cursor="$(sed -nE 's/.*"next_cursor":"([A-Za-z0-9_-]+)".*/\1/p' <<<"$page")"
+  check "tra cứu KT-05 qua HTTPS trả trang đầu hai sự kiện và cursor" \
+    test "$(grep -oc '"items":' <<<"$page")" = 1 -a "$(grep -o '"event_id":' <<<"$page" | wc -l)" = 2 -a -n "$cursor"
+  page2="$(console_curl -b "$jar" "$event_url&limit=2&cursor=$cursor")"
+  check "trang kế tiếp của KT-05 trả sự kiện còn lại" \
+    test "$(grep -o '"event_id":' <<<"$page2" | wc -l)" = 1 -a "$(grep -c '"next_cursor":null' <<<"$page2")" = 1
+  detail="$(console_curl -b "$jar" "$console_base/api/v1/events/$event_id")"
+  check "mở chi tiết KT-05 trả JSON OCSF" grep -q '"ocsf":{' <<<"$detail"
+  machine_id="$(console_curl -b "$jar" "$console_base/api/v1/machines" |
+    grep -oE '"machine_id":"[a-f0-9-]{36}"' | head -1 | cut -d'"' -f4 || true)"
+  check "chi tiết bản cài có lần ghi kho cuối qua HTTPS" \
+    grep -q '"last_ingest_at":"[0-9]' <(console_curl -b "$jar" "$console_base/api/v1/machines/$machine_id/installations/$agent_id/last-ingest")
+  # Chờ Prometheus thu đúng offset và bộ đếm Vector trước khi thử mất nguồn.
+  collection_url="$console_base/api/v1/collection/status"
+  # Kiểm theo tên chặng: chặng Agent bình thường hay thiếu số liệu tuỳ
+  # Status gần nhất còn trong 90 giây hay không.
+  collection_ready() {
+    local body
+    body="$(console_curl -b "$jar" "$collection_url")"
+    grep -q '"normalize":{"status":"normal"' <<<"$body" &&
+      grep -q '"storage":{"status":"normal"' <<<"$body" &&
+      grep -q '"dlq":{"status":"normal"' <<<"$body" &&
+      grep -q '"error_code":"INVALID_RAW_ENVELOPE","count":"1"' <<<"$body" &&
+      grep -q '"error_code":"DELIVERY_REJECTED","count":"0"' <<<"$body"
+  }
+  check "Tình trạng thu thập đọc được offset và DLQ qua HTTPS" eventually 45 collection_ready
+  check "Tình trạng thu thập từ chối PromQL" \
+    test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" "$collection_url?query=up")" = 400
+  # Chặng Agent (ticket 16): KT-05 của một bản cài riêng gửi Status sau khi
+  # gửi hết sự kiện; Agent Management xuất gauge, Prometheus scrape, chặng
+  # Agent có số đo trong vòng 90 giây. Bản cài riêng để số lô của các bản
+  # cài khác giữ nguyên.
+  stage_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
+  stage_agent="$(sim_state="${sim_state%.db}-agent-stage.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$stage_token")"
+  stage_agent="${stage_agent#enrolled agent_id=}"
+  check "KT-05 của bản cài đo chặng Agent được Ack" \
+    test "$(sim_state="${sim_state%.db}-agent-stage.db" sim kt05 || true)" = "kt05 agent_id=$stage_agent batches=1 acked=3 acked_seq=3"
+  # agent_stage_measured đúng khi chặng Agent của trang Tình trạng thu thập
+  # đã Bình thường, không còn bản ghi hay byte chờ và có mốc lấy mẫu: Agent
+  # Management đã nhận Status của bản cài và Prometheus đã scrape.
+  agent_stage_measured() {
+    local agent
+    agent="$(console_curl -b "$jar" "$collection_url" | sed -nE 's/.*"agent":\{([^}]*)\}.*/\1/p')"
+    grep -q '"status":"normal"' <<<"$agent" &&
+      grep -q '"pending":"0"' <<<"$agent" &&
+      grep -q '"pending_payload_bytes":"0"' <<<"$agent" &&
+      grep -q '"sampled_at":"' <<<"$agent"
+  }
+  check "Chặng Agent có số đo từ Status: không còn bản ghi chờ gửi" eventually 45 agent_stage_measured
+
+  "${compose[@]}" stop prometheus
+  metrics_off="$(console_curl -b "$jar" "$collection_url")"
+  check "Prometheus dừng: các chặng báo Chưa có số liệu" \
+    test "$(grep -o '"status":"no_data"' <<<"$metrics_off" | wc -l)" = 4
+  # Dùng bản cài riêng để các ca đếm lô của bản cài chính sau restart giữ nguyên.
+  outage_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
+  outage_agent="$(sim_state="${sim_state%.db}-prometheus.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$outage_token")"
+  outage_agent="${outage_agent#enrolled agent_id=}"
+  check "Prometheus dừng: KT-05 mới vẫn được Ack" \
+    test "$(sim_state="${sim_state%.db}-prometheus.db" sim kt05 || true)" = "kt05 agent_id=$outage_agent batches=1 acked=3 acked_seq=3"
+  # outage_events đúng khi Event Search trả đúng $1 sự kiện của bản cài
+  # gửi lúc Prometheus dừng (lọc theo giờ nhận).
+  outage_events() {
+    local body
+    body="$(console_curl -b "$jar" "$console_base/api/v1/events?agent_id=$outage_agent&time_basis=received")"
+    [[ "$(grep -o '"event_id":' <<<"$body" | wc -l)" = "$1" ]]
+  }
+  check "Prometheus dừng: ghi kho và tra cứu đủ ba sự kiện mới" eventually 60 outage_events 3
+  # collection_fresh_since đạt khi chặng Ghi kho bình thường và mẫu nó dùng
+  # (lượt scrape Redpanda và Event sink cũ hơn) có sau mốc $1, giây Unix.
+  # collection_ready còn nhận mẫu tới 90 giây tuổi từ trước khi Prometheus
+  # dừng; dừng ClickHouse lúc ấy làm mốc commit rơi vào khoảng trống scrape,
+  # và API báo Chưa có số liệu thay vì Suy giảm.
+  collection_fresh_since() {
+    local sampled
+    sampled="$(console_curl -b "$jar" "$collection_url" |
+      sed -nE 's/.*"storage":\{[^}]*"sampled_at":"([^"]+)".*/\1/p')"
+    [[ -n "$sampled" ]] && (( $(date -u -d "$sampled" +%s) >= $1 )) && collection_ready
+  }
+  # Khởi động lại cũng chạy lại redpanda-config (Prometheus phụ thuộc nó), nên
+  # tính mốc trước lệnh start.
+  prometheus_started="$(date -u +%s)"
+  "${compose[@]}" start prometheus
+  check "Prometheus thu lại được số đo sau khi khởi động" eventually 75 collection_fresh_since "$prometheus_started"
+
+  # Dừng riêng kho sau khi đã có offset làm mốc. Chờ chuỗi thử lại dài đủ
+  # 60 giây theo số đo, rồi cho sink tiếp tục mà không khởi động lại.
+  "${compose[@]}" stop clickhouse
+  check "ClickHouse dừng: Agent vẫn nhận Ack tới số 6" \
+    test "$(sim_state="${sim_state%.db}-prometheus.db" sim kt05 || true)" = "kt05 agent_id=$outage_agent batches=1 acked=3 acked_seq=6"
+  # collection_degraded giữ phản hồi cuối trong collection_last để in khi trượt.
+  collection_degraded() {
+    collection_last="$(console_curl -b "$jar" "$collection_url")"
+    grep -Eq '"storage":\{"status":"degraded","pending":"3","oldest_age_ms":"[0-9]+","destination_error_ms":"[0-9]+"' \
+      <<<"$collection_last"
+  }
+  failed_before=$failed
+  check "ClickHouse dừng: Ghi kho báo Suy giảm, còn ba sự kiện chờ" eventually 105 collection_degraded
+  # Trượt thì in phản hồi cuối (chỉ số đo tổng hợp, không có bí mật): phân biệt
+  # chặng Ghi kho thiếu hẳn, còn Chậm hay đích chưa lỗi đủ 60 giây.
+  ((failed == failed_before)) || echo "    Tình trạng thu thập cuối: ${collection_last:-}" >&2
+  "${compose[@]}" start clickhouse
+  check "ClickHouse trở lại: đủ sáu sự kiện tra cứu được" eventually 90 outage_events 6
+  check "ClickHouse trở lại: Ghi kho về Bình thường" eventually 45 collection_ready
   # Tạo tài khoản thử rồi đăng nhập sai 5 lần: lần thứ 5 khoá tạm và ghi một
   # dòng outbox; worker phát lên topic alert của Redpanda.
   smoke_user="$(console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
@@ -330,8 +682,7 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   # tài khoản thử thay vì chỉ lấy bản ghi đầu. grep -q dừng ở dòng khớp đầu
   # tiên; timeout giới hạn thời gian chờ khi worker chưa gửi.
   check "khoá tạm sau lần sai thứ 5 phát cảnh báo lên topic alert" \
-    grep -q "\"user_id\":\"$smoke_user\"" <(timeout 30 "${compose[@]}" exec -T redpanda \
-      rpk topic consume alert --offset start --format '%v\n')
+    grep -q "\"user_id\":\"$smoke_user\"" <(redpanda_rpk topic consume alert --offset start --format '%v\n')
   check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \
     -H "X-CSRF-Token: $csrf" "$console_base/api/v1/auth/logout")" = 204
   rm -f "$jar"
@@ -372,17 +723,98 @@ done 3<<'EOS'
 agentmanagement agent_management_migration EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD edr_agent_management
 agentgateway agent_gateway_migration EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD edr_agent_gateway
 identityaccess identity_access_migration EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD edr_identity_access
+dlq dlq_migration EDR_DLQ_DB_MIGRATION_PASSWORD edr_dlq
+eventsearch event_search_migration EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD edr_event_search
 EOS
 check "mọi service sẵn sàng sau khi dựng lại (CA và chứng chỉ Gateway còn)" wait_ready
 check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \
   test "$(sim enroll || true)" = "reused agent_id=$agent_id"
-# Mốc còn trong database của Gateway và hàng đợi của agent giả lập còn trong
-# volume: lần KT-05 thứ hai gửi tiếp từ số 4.
+# Mốc còn trong database của Agent Management và hàng đợi của agent giả lập
+# còn trong volume: lần KT-05 thứ hai gửi tiếp từ số 4.
 check "KT-05 sau khi dựng lại gửi tiếp từ số 4, nhận Ack tới 6" \
   test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=6"
+# Envelope của lô đầu còn qua dựng lại (volume redpanda-data), thêm đúng
+# envelope của lô 4–6, không gửi lại 1–3.
+check "agent.events.raw có đúng hai envelope key $agent_id sau khi dựng lại" \
+  test "$(raw_records "$agent_id")" = 2
+# Consumer group ổn định (normcontract.ConsumerGroup): sau khi dựng lại, Event
+# normalize đọc tiếp từ offset đã commit, chỉ chuẩn hoá lô 4–6. Đọc lại từ đầu
+# thì 1–3 xuất hiện hai lần.
+check "Event normalize chỉ thêm 4–6 sau khi dựng lại, không xử lý lại 1–3" \
+  eventually 60 norm_seqs_are "$agent_id" "1 2 3 4 5 6"
+# Consumer group ổn định của Event sink (sinkcontract.ConsumerGroup): chỉ ghi
+# 4–6; ghi lại 1–3 thì kho có bản sao vật lý của 1–3.
+check "Event sink chỉ ghi thêm 4–6 sau khi dựng lại, không ghi lại 1–3" \
+  eventually 60 store_seqs_are "$agent_id" "1 2 3 4 5 6"
+check "migration kho sự kiện không chạy lại (đúng $ch_migrations phiên bản)" \
+  test "$(event_store_migrations)" = "$ch_migrations"
 for store in "${stores[@]}"; do
   "unmark_$store"
 done
+
+echo "Khôi phục PostgreSQL có kế hoạch (ticket 13 Phase 2)"
+# Quy trình của scripts/lab-restore.sh (06.1 Q50; ADR 0011): sao lưu lúc mốc
+# 6, gửi thêm 7–9, khôi phục bản sao. Lệnh phục hồi chạy khi ba dịch vụ còn
+# dừng, lập khoảng chặn 7–9 (mốc trong bản sao + 1 tới số lớn nhất kho thấy)
+# rồi mới mở lại dịch vụ. Đối soát đủ bằng chứng thì gỡ chặn.
+# restore_tool chạy lệnh phục hồi của Agent Management (service một lần
+# agent-management-restore) với các đối số $@, trần 180 giây; in cả stderr.
+restore_tool() { timeout 180 "${compose[@]}" run --rm -T agent-management-restore "$@" 2>&1; }
+# holds_of in các khoảng chặn của Agent $1 dạng "luồng:đầu-cuối", mỗi khoảng
+# một dòng theo thứ tự lập, đọc thẳng bảng agent_receive_hold.
+holds_of() {
+  psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management \
+    "SELECT stream || ':' || first_seq || '-' || last_seq FROM agent_receive_hold WHERE agent_id = '$1' ORDER BY hold_id"
+}
+# prom_has đạt khi truy vấn PromQL $1 trên Prometheus lab trả ít nhất một
+# chuỗi. Job agent-management giữ hai số đo phạm vi chặn (06.1 Q50 bước 5);
+# Prometheus scrape 15 giây một lần nên ca dùng hàm này chờ bằng eventually.
+# Truy vấn được mã hoá "=" và ">" để đi được trong query string.
+prom_has() {
+  local query="${1//=/%3D}"
+  query="${query//>/%3E}"
+  grep -q '"result":\[{' <<<"$("${compose[@]}" exec -T prometheus \
+    wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$query" 2>/dev/null)"
+}
+backup_dir="$(mktemp -d)"
+# Bản dump chứa toàn bộ database Agent Management của lab làm việc: xoá cả khi
+# set -e thoát giữa chừng (review trục D, P2). Bỏ trap sau khi đã tự xoá.
+trap 'rm -rf "$backup_dir"' EXIT
+backup="$backup_dir/edr_agent_management.dump"
+check "sao lưu database Agent Management lúc mốc 6" "$root/scripts/lab-restore.sh" backup "$backup" "${compose[@]}"
+check "KT-05 gửi tiếp 7–9 sau khi sao lưu" \
+  test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=9"
+check "Event sink ghi 7–9 vào kho trước khi khôi phục" \
+  eventually 60 store_seqs_are "$agent_id" "1 2 3 4 5 6 7 8 9"
+check "role phục hồi không đọc được hồ sơ Agent" fails_with 'permission denied' \
+  psql_as agent_management_restore "$EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD" edr_agent_management "SELECT hostname FROM agent LIMIT 1"
+check "lệnh lập phạm vi từ chối khi Agent Management đang chạy" fails_with 'agent_management_runtime' \
+  restore_tool restore
+restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
+check "khôi phục dừng ba dịch vụ, lập phạm vi chặn rồi mới mở lại" \
+  grep -q '✔ đã khởi động lại agent-gateway agent-management event-search' <<<"$restored"
+restore_line="$(grep -o 'receive-hold restore .*' <<<"$restored" || true)"
+check "khoảng chặn của agent $agent_id là TELEMETRY 7–9 (${restore_line:-không có kết quả})" \
+  test "$(holds_of "$agent_id")" = "1:7-9"
+check "mọi service sẵn sàng sau khi khôi phục" wait_ready
+# Agent báo mốc 9 còn bản sao có 6: Hello ghi khoảng loại 3 và nhận mốc 9,
+# không gỡ chặn; lô 10–12 không giao khoảng chặn nên nhận bình thường.
+check "KT-05 sau khi khôi phục nhận Ack tới 12 (10–12 không giao khoảng chặn)" \
+  test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=12"
+check "mở phiên không gỡ chặn" test "$(holds_of "$agent_id")" = "1:7-9"
+check "Prometheus thấy một khoảng đang chặn" \
+  eventually 60 prom_has 'edr_agent_management_receive_holds==1'
+check "Prometheus thấy tuổi của khoảng lâu nhất" \
+  prom_has 'edr_agent_management_receive_hold_oldest_age_seconds>0'
+reconciled="$(restore_tool reconcile --agent "$agent_id" || true)"
+reconcile_line="$(grep -o 'receive-hold reconcile .*' <<<"$reconciled" || true)"
+check "đối soát gỡ 7–9 khi topic nguồn và kho khớp (${reconcile_line:-không có kết quả})" \
+  grep -q 'receive-hold reconcile agents=1 released=3 pending=0 kept=0 failed=0' <<<"$reconciled"
+check "agent $agent_id không còn khoảng chặn" test -z "$(holds_of "$agent_id")"
+check "Prometheus thấy không còn khoảng chặn" \
+  eventually 60 prom_has 'edr_agent_management_receive_holds==0'
+rm -rf "$backup_dir"
+trap - EXIT
 
 echo "Thu hồi chứng chỉ"
 # Admin thu hồi bằng lệnh con của Agent Management. Phiên mới bị từ chối ngay

@@ -165,9 +165,11 @@ func enrollmentAlertBroker(t *testing.T) string {
 		testcontainers.WithExposedPorts("9092/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForMappedPort("9092/tcp")),
 		testcontainers.WithEntrypoint("/bin/sh", "-ec"),
+		// redpandaReactorFlag: broker này chạy cùng lúc với broker của các test
+		// song song khác; backend mặc định làm cạn slot AIO của kernel.
 		testcontainers.WithCmd(`
 			while [ ! -f /tmp/kafka-address ]; do sleep 0.1; done
-			exec rpk redpanda start --mode=dev-container --smp=1 --memory=512M --check=false \
+			exec rpk redpanda start --mode=dev-container --smp=1 --memory=512M --check=false `+redpandaReactorFlag+` \
 			  --kafka-addr 0.0.0.0:9092 --advertise-kafka-addr "$(cat /tmp/kafka-address)"
 		`),
 	)

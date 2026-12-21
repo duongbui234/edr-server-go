@@ -2,8 +2,11 @@
 # target này, nên "make check" xanh trên máy thì CI cũng xanh.
 #
 #   make check      đủ các bước của CI: hợp đồng protobuf, lint, test, quét bí
-#                   mật, lab mTLS, build image, smoke test lab (cần Docker)
+#                   mật, lab mTLS, build image, smoke test lab, nghiệm thu
+#                   luồng sự kiện, nâng cấp và Web Console (cần Docker)
 #   make proto-generate  sinh lại gen/ sau khi sửa proto/
+#   make vector-bin build binary Vector đã vá ở máy (offline, máy arm64);
+#                   make vector-bin-check  ảnh ghim khớp công thức
 #   make lab-up     dựng lab Compose        make lab-smoke  smoke test lab
 #   make lab-down   dừng lab, giữ dữ liệu   make lab-clean  dừng lab, xoá dữ liệu
 
@@ -13,10 +16,11 @@ GOLANGCI_LINT_VERSION := v2.15.0
 COMPOSE := scripts/compose.sh
 BIN := $(CURDIR)/bin
 
-.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-upgrade lab-down lab-clean
+.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync vector-bin vector-bin-check lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-load lab-upgrade lab-down lab-clean
 
-# Giải phóng mạng ingress và cổng HTTPS trước khi dựng hai lab tạm.
-check: proto lint test secrets console-check lab-mtls images lab-smoke lab-down lab-upgrade lab-console
+# Giải phóng mạng ingress và cổng HTTPS trước khi dựng các lab tạm; các lab
+# tạm chạy lần lượt vì cùng dùng dải IP cố định của mạng ingress.
+check: proto vector-bin-check lint test secrets console-check lab-mtls images lab-smoke lab-down lab-events lab-upgrade lab-console
 
 # buf và plugin sinh code chạy qua "go tool", phiên bản ghim trong tools/go.mod
 # (modfile riêng để module backend không kéo dependency của buf).
@@ -50,6 +54,27 @@ proto-generate-check:
 proto-sync:
 	BUF="$(BUF)" scripts/proto-sync.sh
 
+# Image binary Vector đã vá (ADR 0012). Ảnh dùng chung nằm trên GHCR, ghim
+# theo digest ở deploy/docker/service.Dockerfile; scripts/vector-bin.sh giữ
+# tên image, danh sách tệp công thức và cách tính mã băm.
+#
+# vector-bin: build công thức ở máy (lần đầu vài chục phút), in lệnh đặt
+# EDR_VECTOR_BIN_IMAGE để images, lab-* và test dùng ảnh vừa build.
+# VECTOR_BIN_FLAGS=--push đẩy thêm lên GHCR với tag <tag>-local-<YYYYMMDD> và
+# in dòng ghim; chỉ khi workflow vector-image không chạy được (ADR 0012).
+VECTOR_BIN_FLAGS ?=
+vector-bin:
+	scripts/vector-bin.sh build $(VECTOR_BIN_FLAGS)
+
+# Selftest chứng minh kiểm còn bắt được công thức đổi, rồi kiểm ảnh ghim thật:
+# tag mang mã băm công thức hiện tại và nhãn của đúng digest đó trên GHCR
+# khớp. Package public nên không cần đăng nhập; máy không tới được ghcr.io
+# (offline) đặt VECTOR_BIN_CHECK_FLAGS=--offline để chỉ so tag.
+VECTOR_BIN_CHECK_FLAGS ?=
+vector-bin-check:
+	scripts/vector-bin-selftest.sh
+	scripts/vector-bin.sh check $(VECTOR_BIN_CHECK_FLAGS)
+
 # golangci-lint cài vào ./bin (không dùng bản cài sẵn trên máy, có thể khác phiên bản).
 $(BIN)/golangci-lint:
 	GOBIN=$(BIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
@@ -58,8 +83,14 @@ lint: $(BIN)/golangci-lint
 	$(BIN)/golangci-lint run ./...
 
 # -race: bật bộ phát hiện truy cập dữ liệu đồng thời. -count=1: không dùng kết quả cache.
+# -timeout 30m: gói test/integration dựng hàng chục container, chạy khoảng 10
+# phút trên máy 20 CPU (21/12/2026, kể cả biên dịch) và chạy nối tiếp bảy test
+# khôi phục kho. Runner CI ít lõi hơn nhiều: lượt CI 50664850875 còn hai test
+# khôi phục đang chạy ở phút 20 (lúc đó rustc build Vector chiếm CPU cùng
+# máy). Hạn này chừa chỗ cho runner chậm; quá hạn vẫn là treo, go test dừng
+# cả gói và in stack của mọi goroutine.
 test:
-	go test -race -count=1 ./...
+	go test -race -count=1 -timeout 30m ./...
 
 # Dùng cùng lockfile như tầng build Console trong image API Gateway.
 console-check:
@@ -81,29 +112,62 @@ build:
 
 # Mỗi binary một image; tên image = tên binary
 # = target trong Dockerfile.
-SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-agent-sim
+SERVICES := edr-agent-management edr-agent-gateway edr-identity-access edr-api-gateway edr-event-search edr-agent-sim edr-dlq
+
+# Image Vector của Event normalize: không có binary Go, build từ cùng
+# Dockerfile (descriptor sinh từ proto/, "vector test" chạy lúc build).
+# Binary Vector lấy từ ảnh ghim trên GHCR; --build-arg không kèm giá trị
+# chuyển EDR_VECTOR_BIN_IMAGE của môi trường (make vector-bin) vào build,
+# biến không đặt thì Dockerfile dùng ảnh ghim.
+VECTOR_IMAGE := edr-vector
 
 images:
 	for s in $(SERVICES); do \
 	  docker build -f deploy/docker/service.Dockerfile --target $$s --build-arg SERVICE=$$s -t $$s:dev . || exit 1; \
 	done
+	docker build -f deploy/docker/service.Dockerfile --target $(VECTOR_IMAGE) --build-arg EDR_VECTOR_BIN_IMAGE -t $(VECTOR_IMAGE):dev .
+	docker build -t edr-prometheus:dev deploy/prometheus
 
 lab-env:
 	scripts/lab-env.sh
 
+# --remove-orphans: gỡ container của service đã đổi tên hay bỏ khỏi compose
+# (ví dụ vector → event-normalize ở Phase 2) khi lab cũ chạy mã mới; không
+# gỡ thì container cũ còn chạy, giữ cổng và nhóm consumer cũ.
 lab-up: lab-env
-	$(COMPOSE) up -d --build --wait --wait-timeout 180
+	$(COMPOSE) up -d --build --wait --wait-timeout 180 --remove-orphans
 
 lab-smoke: lab-env
 	scripts/lab-smoke.sh
 
-# Dựng Phase 0 trong project tạm, chạy nâng cấp rồi dọn project đó.
+# Nghiệm thu luồng sự kiện mốc 2A và 2B (ticket 14 và 20 Phase 2): các ca
+# KT-05, mất Ack, phát lại, phục hồi kho, Q15, hàng đợi đã nghỉ, khôi phục
+# PostgreSQL, cảnh báo tại máy và lịch sử bảo vệ trên project Compose tạm với
+# cổng riêng, rồi các test tích hợp đặt tên trên kho ghim. Dọn đúng project
+# tạm; không đụng lab làm việc.
+lab-events:
+	scripts/lab-events.sh
+
+# Thử tải mốc 2B (ticket 19 Phase 2, kế hoạch "Thử tải Phase 2B"): tải đều
+# 15 phút, ngắt mạng 99 Agent 5 phút, dừng ClickHouse 5 phút; mỗi bài một
+# project Compose tạm, tổng khoảng một giờ. Không nằm trong make check: bài
+# dài và kết quả là số đo, không phải kiểm tra nhanh. EDR_LOAD_TESTS chọn bài.
+lab-load:
+	scripts/lab-load.sh
+
+# Dựng Phase 0 rồi Phase 1 trong hai project tạm nối tiếp, chạy nâng cấp lên
+# code hiện tại (kể cả chép mốc nhận sang Agent Management, Q14) rồi dọn.
 lab-upgrade:
 	scripts/lab-upgrade.sh
+	scripts/lab-upgrade-phase1.sh
 
+# --profile tools: gỡ cả container của công cụ chạy theo yêu cầu. "run dlq"
+# để lại container đã thoát của job dlq-migrate; không gỡ thì nó còn trỏ vào
+# mạng vừa bị xoá. --remove-orphans như lab-up.
 lab-down:
-	$(COMPOSE) down
+	$(COMPOSE) --profile tools down --remove-orphans
 
 # Xoá cả volume: mất toàn bộ dữ liệu lab, script khởi tạo PostgreSQL chạy lại lần sau.
+# --profile tools để xoá cả volume chỉ công cụ dùng (agent-sim-data).
 lab-clean:
-	$(COMPOSE) down -v
+	$(COMPOSE) --profile tools down -v --remove-orphans

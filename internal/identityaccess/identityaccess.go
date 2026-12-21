@@ -15,6 +15,8 @@ import (
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
 
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	"github.com/twmb/franz-go/pkg/kgo"
+
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -43,12 +45,18 @@ type Config struct {
 	// KafkaBrokers là danh sách host:port của Redpanda, phân tách bởi dấu phẩy,
 	// nơi worker outbox gửi cảnh báo khoá tài khoản lên topic alert (ADR 0005).
 	KafkaBrokers []string `env:"EDR_IDENTITY_ACCESS_KAFKA_BROKERS,required" envSeparator:","`
+	// GroupScopeFixture bật đọc bảng fixture giới hạn nhóm iam_user_group_scope
+	// trong Check. Chỉ lab nghiệm thu (lab-events, lab-console) đặt true; mặc
+	// định false nên bộ cài sản phẩm không có đường thu hẹp phạm vi qua SQL
+	// (quyết định điều phối 20/12/2026, 06.23 việc mở 10).
+	GroupScopeFixture bool `env:"EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE" envDefault:"false"`
 }
 
 // Run mở DB, xác thực danh tính nội bộ, ghi mốc bật kiểm toán rồi mới báo
 // sẵn sàng. ctx do app huỷ khi dừng, rt cấp log/health/metric và cfg đã đọc
 // từ môi trường. Trả lỗi nếu DB, mTLS, listener, gRPC hoặc mốc kiểm toán lỗi.
-func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+// kafkaOpts chứa TLS và danh tính Redpanda do lệnh chạy service nạp.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -71,7 +79,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		return err
 	}
 	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
-	producer, err := newAlertProducer(cfg.KafkaBrokers)
+	producer, err := newAlertProducer(cfg.KafkaBrokers, kafkaOpts...)
 	if err != nil {
 		return fmt.Errorf("cấu hình gửi cảnh báo: %w", err)
 	}
@@ -101,7 +109,14 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	defer srv.Stop()
 	probes := health.NewServer()
 	healthv1.RegisterHealthServer(srv, probes)
-	iam.RegisterIdentityAccessServiceServer(srv, NewAuthServer(NewStore(db, recorder), cfg.ConsoleOrigin))
+	var opts []Option
+	if cfg.GroupScopeFixture {
+		// Ghi log để người vận hành thấy ngay khi cấu hình lab lọt vào môi
+		// trường khác: Check sẽ thu hẹp phạm vi theo bảng fixture.
+		rt.Log.Warn("đang bật fixture giới hạn nhóm của lab nghiệm thu")
+		opts = append(opts, WithGroupScopeFixture())
+	}
+	iam.RegisterIdentityAccessServiceServer(srv, NewAuthServer(NewStore(db, recorder), cfg.ConsoleOrigin, opts...))
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()

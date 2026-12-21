@@ -4,6 +4,27 @@
 
 **Thay đổi 19/12/2026** Người dùng duyệt bộ thiết kế cho Phase 1 theo 04.3 v0.8. Sửa theo: danh mục nền tảng, 06.23, phần bổ sung 06.1 và 06.11. Chưa sửa theo: LLD chính thức ngoài repo, hợp đồng với EDR Agent Windows và đối chiếu TCVN.
 
+**Thay đổi 19/12/2026** Theo xác nhận của người dùng về [04.3 v0.9](../03-kien-truc-backend-ban-01-04.html) và [Q1–Q51](../04-ke-hoach-trien-khai-backend-va-console.md). Sửa theo: 06.1, 06.4, 06.23, LLD 9.1 và kiểm tra bản nháp. Chưa sửa theo: mã triển khai, schema chung với EDR Agent Windows, tài liệu chính thức ngoài repo và số đo R6/R7/R9.
+
+**Thay đổi 19/12/2026** Theo yêu cầu của người dùng sau review Phase 2 (S1–S3, F1–F9), 04.3 v0.10. Sửa theo: phạm vi duyệt, kiểm mẫu và bốn LLD dưới đây. Chưa sửa theo: API và pipeline chạy thật, kết quả đo tải.
+
+**Thay đổi 19/12/2026** Theo review lần 2 và lần 3 bộ LLD Phase 2 (người dùng, 19/12/2026: từ chối hàng đợi đã nghỉ; khôi phục PostgreSQL trong lab là bảo trì có kế hoạch; Event sink giữ thử lại không giới hạn), 04.3 v0.11. Sửa theo: 06.1, 06.4, 06.23, LLD 9.1, ADR 0010–0011, phạm vi duyệt, kiểm tra bản nháp và kết quả kiểm mẫu. Chưa sửa theo: proto trong repo, mã triển khai và hợp đồng với EDR Agent về hàng đợi đã nghỉ.
+
+**Thay đổi 20/12/2026** Techlead đã duyệt bộ LLD Phase 2 (Techlead, theo người dùng, 20/12/2026; spec Phase 2, Further Notes). Sửa theo: phạm vi duyệt Phase 2; dòng trạng thái của 06.1, 06.4, 06.23 (phần Phase 2) và LLD 9.1. Chưa sửa theo: các đề xuất còn ghi “chưa chốt” trong từng LLD, chờ quyết định riêng.
+
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo review tài liệu (trục E C8). Mục “Kiểm tra bản nháp” liệt kê đủ mười khối Protobuf mà `make proto-sync` đối chiếu, gồm khối SCAN của 06.4 và khối Event Search của 06.23; mục “Phạm vi duyệt Phase 2” ghi phiên bản 04.3 mà từng LLD ghim sau lần duyệt. Sửa theo: kiểm tra bản nháp, phạm vi duyệt Phase 2. Chưa sửa theo: không có.
+
+## Phạm vi duyệt Phase 2
+
+Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
+
+| Đọc theo thứ tự | Phần cần duyệt |
+| --- | --- |
+| [06.1](01-giao-tiep-agent-server.md) | Phiên, chuyển mốc về Agent Management, giữ chỗ theo bản ghi, gửi lại, khai báo khoảng, khôi phục cả khi hai mốc bằng nhau và phân loại tin trên `agent.status`. |
+| [06.4](04-luoc-do-su-kien.md) | Envelope, ID, OCSF v1.4.0, ACL, DLQ khi envelope hỏng, lọc hạn và phạm vi bị chặn trước khi loại trùng, fixture 2B gồm Windows 4698. |
+| [06.23](23-danh-tinh-va-quan-tri.md) | Quyền của ba vai trò, chuyển phạm vi chặn qua mTLS, hợp đồng danh sách và chi tiết, kiểm toán và tải nền. |
+| [LLD 9.1](09-01-xu-ly-su-kien.md) | Từ KT-05 tới Console, kiểm offset, đồng hồ và các ngưỡng của Tình trạng thu thập, thử tải. Mục 5 gồm tra cứu tối thiểu. Pipe và xuất dữ liệu thuộc LLD 9.9 ở Phase 3. |
+
 ## Nền tảng
 
 | Tài liệu | Nội dung trong bản nháp |
@@ -11,7 +32,7 @@
 | [06.1 · Giao tiếp agent ↔ server](01-giao-tiep-agent-server.md) | Hợp đồng uplink cho lab, danh tính mTLS, framing, số thứ tự, `Ack`, bảng tiến độ PostgreSQL và reconnect. [Bổ sung Phase 1](../../.scratch/phase-1-danh-tinh/ban-nhap-06-1-phien-agent.md) quy định phiên Agent, trạng thái Máy, bí mật mã gỡ và proxy. |
 | [06.4 · Lược đồ sự kiện](04-luoc-do-su-kien.md) | Envelope trên bus, OCSF và trường `edr`, định danh sự kiện, schema ClickHouse và hợp đồng đọc. |
 | [06.11 · Đăng ký agent](11-dang-ky-agent.md) | Hợp đồng `Enroll` và hợp đồng nội bộ Gateway ↔ Agent Management, token, bảng agent và chứng chỉ, hồ sơ chứng chỉ của CA, mã lỗi, phạm vi Phase 0. [Bổ sung Phase 1](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) quy định lấy lại kết quả đăng ký và duyệt thay thế. |
-| [06.23 · Danh tính và quản trị](23-danh-tinh-va-quan-tri.md) | HTTPS, quyền, phiên người dùng, quản lý tài khoản, cấu hình, kiểm toán và outbox của Phase 1. |
+| [06.23 · Danh tính và quản trị](23-danh-tinh-va-quan-tri.md) | HTTPS, quyền, phiên người dùng, quản lý tài khoản, cấu hình, kiểm toán và outbox của Phase 1, bổ sung quyền tra cứu Phase 2. |
 
 ## Tính năng
 
@@ -25,8 +46,21 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 
 ## Kiểm tra bản nháp
 
-- Biên dịch hai mẫu Protobuf thành descriptor. Thử DDL PostgreSQL 16 với cập nhật mốc hợp lệ, khoảng thiếu và dữ liệu giữ chỗ không đầy đủ.
-- Chạy DDL và materialized view trên ClickHouse 26.3 với hai dòng vật lý có cùng ID. Thử mẫu giải mã VRL trên Vector 0.54.0 với envelope hợp lệ và byte protobuf lỗi.
+- Biên dịch hai mẫu Protobuf thành descriptor. Đặt khối Protobuf đầu tiên của 06.1 ở `edr/lab/uplink/v1/uplink.proto` và của 06.4 ở `edr/lab/raw/v1/raw.proto` dưới cùng một thư mục gốc, như trong `proto/` của repo, giữ imports khi sinh descriptor. `make proto-sync` (`scripts/proto-sync.sh`) so mười khối Protobuf với `proto/`: ba khối của 06.1 (Protobuf tối thiểu cho lab, trạng thái kết nối Agent, thông báo thay đổi và đối chiếu phiên), hai khối của 06.4 (envelope ở mục 2, lịch sử bảo vệ SCAN), ba khối của 06.11 và hai khối của 06.23. Thử DDL PostgreSQL 16 với cập nhật mốc, ba loại khoảng và dữ liệu giữ chỗ thiếu fingerprint. Kiểm tên rỗng sau chuẩn hoá, tên có tab hoặc NBSP ở hai đầu, mốc 43 còn hàng 44, rollback khi mở chặn 44 và hai mốc sát giới hạn Int64. Kiểm mỗi Agent chỉ có một epoch hiện hành, khoảng nào cũng có phiên, chỗ giữ chỉ gắn với epoch đang nằm trong mốc và khoảng chặn dùng được cho một epoch hoặc mọi epoch.
+- Chạy DDL và materialized view trên ClickHouse 26.3 với hai dòng vật lý có cùng ID, class 201004 và cả ba loại SCAN. Kiểm hạn 7 và 90 ngày từ `received_at`. Phát lại telemetry nhận 8 ngày trước rồi đếm với điều kiện ở 06.4 mục 5, truyền `{now}` làm tham số và thử hạn đúng bằng `now + maxClockSkew`. Chặn 44 có hai bản sao khác nhóm, kiểm 45 còn đọc được. Bỏ chặn, kiểm hai bản sao 44 khác nhóm chỉ hiện ở nhóm có `received_at` sớm hơn, kể cả khi hai bản sao cùng một khối INSERT. Kiểm mặc định thử lại của sink ClickHouse bằng `vector generate` và cú pháp mảnh YAML ở LLD 9.1 mục 3.2. Thử mẫu giải mã VRL trên Vector 0.54.0 với envelope hợp lệ và byte protobuf lỗi.
 - Kiểm tra pipeline từ simulator qua Redpanda, Vector và ClickHouse, gồm ca offset bị nhảy khi sink từ chối bản ghi, thuộc bước hiện thực và kiểm thử luồng 9.1.
-- 06.11: `make proto-sync` so hai khối Protobuf với `proto/` của repo; DDL chạy qua migration của Agent Management trong test integration (`make test`).
-- 06.23: kiểm OpenAPI 3.1, DDL và cấp quyền PostgreSQL 16 theo [mục 7](23-danh-tinh-va-quan-tri.md#7-kiểm-tra-bản-nháp-19122026).
+- 06.11: `make proto-sync` so ba khối Protobuf (agent ↔ Agent Gateway, Agent Gateway ↔ Agent Management, quản trị Agent) với `proto/` của repo; DDL chạy qua migration của Agent Management trong test integration (`make test`).
+- 06.23: `make proto-sync` so hai khối Protobuf (API Gateway ↔ Identity & Access, API Gateway ↔ Event Search) với `proto/`; kiểm OpenAPI 3.1, DDL và cấp quyền PostgreSQL 16 theo [mục 7](23-danh-tinh-va-quan-tri.md#7-kiểm-tra-bản-nháp-19122026).
+
+**Kết quả kiểm mẫu Phase 2 sau review (19/12/2026).** `make proto-sync` khớp hợp đồng hiện hành. Hai mẫu uplink và envelope biên dịch được, ba ID KT-05 khớp. Vector 0.54.0 giải mã được envelope KT-05 và báo `INVALID_RAW_ENVELOPE` cho byte lỗi.
+
+- PostgreSQL 16.16 chấp nhận ba loại khoảng, giữ bản ghi 44 sau khi mốc lên 43 và từ chối fingerprint thiếu hoặc sai độ dài. Tên rỗng sau chuẩn hoá lưu được. Rollback giữ dấu chặn 44. Khi thử tạo khoảng loại 2 với điều kiện `acked_seq < 9223372036854775807`, mốc tối đa không sinh hàng, mốc ngay trước đó sinh đúng số cuối.
+- ClickHouse 26.3 ghi 7 dòng vật lý, 6 ID, tính đúng 3 hạn 7 ngày và 4 hạn 90 ngày. Ở ca riêng, truy vấn loại telemetry đã quá hạn dù còn một dòng vật lý. Khi chặn 44, hai bản sao khác nhóm đều bị loại, chỉ còn 45 trong khoảng thử. Chưa đo thời gian dọn vật lý.
+- OpenAPI 3.1 với 15 thao tác và quyền thêm audit trên hai database mẫu của 06.23 thuộc Phase 1. Các ca trên kiểm mẫu riêng lẻ. Phục hồi xuyên dịch vụ, hợp đồng API Phase 2, offset khi gặp lỗi 4xx và tải 2B cần kiểm khi triển khai.
+
+**Kết quả kiểm mẫu sau review lần 2 và lần 3 (19/12/2026).** `make proto-sync` vẫn khớp vì thay đổi hợp đồng Phase 2 chỉ ghi ở bảng chờ duyệt của 06.1. `git diff --check` sạch, liên kết tương đối và 76 bảng Markdown đạt; năm liên kết tới bốn đích thiếu trong 04.3 trỏ sang thư mục anh em ngoài snapshot như trước.
+
+- PostgreSQL 16.16 chạy được DDL 06.1. Epoch hiện hành thứ hai của cùng Agent bị chỉ mục duy nhất từ chối. Nghỉ A rồi đặt B hiện hành trong một giao dịch thành công. Hàng đã nghỉ thiếu giờ nghỉ và hàng chưa xác định có giờ nghỉ bị từ chối. Tên Máy có tab, NBSP hoặc dấu cách toàn khổ ở hai đầu bị từ chối, tên rỗng và tên có dấu cách ở giữa được nhận. Chỗ giữ cho epoch không nằm trong mốc bị khoá ngoại từ chối. Khoảng loại 1–3 có phiên được nhận; loại 4, khoảng thiếu phiên, loại 3 thiếu số cuối và loại 1 thiếu lý do bị từ chối. Khoảng chặn 44–47 giao lô 46–50, không giao lô 48–50; khoảng chặn mọi epoch 1..MaxInt64 lưu được.
+- ClickHouse 26.3 với `now = 2026-12-21 10:00:00.000` và dung sai 5 giây: nhóm Kế toán thấy 44 (KT-05) và 48, không thấy 47 có hạn đúng `now + 5 s` và 49 nhận 8 ngày trước. Khi chặn 46, nhóm Nhân sự chỉ thấy 45: bản sao 44 của nhóm này nhận sau bản Kế toán. Hai bản sao của một ID khác nhóm trong cùng một khối INSERT có cùng `ingest_time`; chọn theo `received_at` trước thì 30 lần chạy, nhóm gốc thấy cả 30, nhóm kia không lần nào thấy. Trước khi sửa, nhóm kia thấy 13/30 lần.
+- Vector 0.54.0 sinh cấu hình mặc định với `request.retry_attempts` bằng MaxInt64, khoảng chờ khởi đầu 1 giây, trần 30 giây, jitter `Full`. Mảnh YAML có chú thích ở LLD 9.1 mục 3.2 phân tích được.
+- Container tạm chạy không mạng và đã xoá. Không dùng project Compose `edr-lab`.

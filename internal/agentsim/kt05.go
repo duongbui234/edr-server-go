@@ -80,6 +80,9 @@ type KT05Report struct {
 	AgentID string
 	// Enrolled: true nếu lần chạy này vừa Enroll (lần đầu của máy).
 	Enrolled bool
+	// Received: mốc telemetry server báo trong HelloResult của lần chạy
+	// này, trước khi gửi; cho thấy server đã lưu bao nhiêu từ các lần trước.
+	Received int64
 	// Flush: số lô gửi, số bản ghi nhận Ack, mốc telemetry.
 	Flush FlushResult
 }
@@ -96,10 +99,15 @@ type KT05Report struct {
 //   - st:   trạng thái của máy giả lập.
 //   - seed: hạt giống cho KT05Records.
 //
-// Trả báo cáo; lỗi của Enroll, phiên (*SessionClosedError), lô
-// (*RejectError) hay tệp trạng thái. Báo cáo vẫn có số đã làm khi lỗi.
-// Chứng chỉ bị thu hồi (errors.Is(err, ErrCertRevoked)) thì việc đó được ghi
-// vào tệp trạng thái, lần chạy sau dừng ngay.
+// Gửi bằng Deliver: lỗi tạm thời (broker hết hạn chờ, Gateway dừng, mất
+// kết nối, hàng đợi đã nghỉ) được thử lại theo lịch Q34 tới khi gửi xong,
+// hết cfg.DeliverTimeout (nếu dương) hoặc ctx bị huỷ.
+//
+// Trả báo cáo; lỗi của Enroll, lỗi vĩnh viễn của phiên (*SessionClosedError)
+// hay lô (*RejectError, *StreamStoppedError), lỗi tệp trạng thái,
+// context.DeadlineExceeded khi hết hạn gửi, hoặc ctx.Err(). Báo cáo vẫn có số đã làm khi lỗi. Chứng chỉ bị thu hồi
+// (errors.Is(err, ErrCertRevoked)) thì việc đó được ghi vào tệp trạng thái,
+// lần chạy sau dừng ngay.
 func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Report, error) {
 	id, enrolled, err := EnsureEnrolled(ctx, cfg, st)
 	if err != nil {
@@ -113,11 +121,21 @@ func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Repor
 	if _, _, err := st.Enqueue(ctx, uplinkv1.Stream_STREAM_TELEMETRY, items); err != nil {
 		return report, err
 	}
-	session, err := OpenSession(ctx, cfg, id, st)
-	if err != nil {
-		return report, rememberRevocation(ctx, st, err)
+	// Cảnh báo từ 80% trần trước khi phải bỏ telemetry (06.1 "Hàng đợi simulator").
+	if err := logQueueUsage(ctx, cfg, st, id); err != nil {
+		return report, err
 	}
-	defer session.Close()
-	report.Flush, err = session.Flush(ctx)
+	// Deliver: server báo hàng đợi đã nghỉ thì bỏ hàng đợi (cả ba bản ghi
+	// vừa xếp), tạo hàng đợi mới rồi nối lại; lần gửi đó gửi 0 bản ghi.
+	deliverCtx := ctx
+	if cfg.DeliverTimeout > 0 {
+		// Hạn chỉ bọc phần gửi: Enroll ở trên có thể chờ duyệt lâu hơn thế.
+		var cancel context.CancelFunc
+		deliverCtx, cancel = context.WithTimeout(ctx, cfg.DeliverTimeout)
+		defer cancel()
+	}
+	delivered, err := Deliver(deliverCtx, cfg, id, st)
+	report.Received = delivered.Received
+	report.Flush = delivered.Flush
 	return report, rememberRevocation(ctx, st, err)
 }

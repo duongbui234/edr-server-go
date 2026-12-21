@@ -5,10 +5,14 @@
 // agent đã đăng ký, phục vụ tải gói (06.1, 06.11). Gateway không giữ khoá CA
 // và không kiểm token; danh sách chứng chỉ thu hồi lấy từ Agent Management
 // và giữ trong bộ nhớ. Ở Phase 0 Gateway có Enroll, phiên (Hello, lô, Ack),
-// tải gói và thu hồi chứng chỉ.
+// tải gói và thu hồi chứng chỉ. Từ Phase 2, Gateway ghi mỗi lô đã giữ chỗ lên
+// agent.events.raw và chỉ trả Ack khi broker đã xác nhận (06.1 "Trình tự ghi
+// lô").
 package agentgateway
 
 import (
+	"github.com/twmb/franz-go/pkg/kgo"
+
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -24,8 +28,6 @@ import (
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/backoff"
-	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
@@ -69,21 +71,38 @@ type Config struct {
 	EnrollTotalPerMinute int `env:"EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE" envDefault:"600"`
 	// EnrollPerIPPerMinute: các Enroll chưa xác nhận là lượt hỏi, trên một IP.
 	EnrollPerIPPerMinute int `env:"EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE" envDefault:"60"`
-	// DatabaseURL: chuỗi kết nối tới database edr_agent_gateway bằng role
-	// agent_gateway_runtime, giữ mốc đã nhận (spec Phase 0, "Dữ liệu"). Bắt buộc.
-	DatabaseURL string `env:"EDR_AGENT_GATEWAY_DATABASE_URL,required"`
 	// HeartbeatInterval: chu kỳ heartbeat báo cho agent trong HelloResult.
 	// Ngắn thì Gateway phát hiện agent mất sớm nhưng tốn băng thông của mọi
 	// máy; mặc định 60 giây theo 06.1. Tối thiểu 1 giây, vì
 	// HelloResult ghi chu kỳ theo giây: ngắn hơn thì agent nhận 0.
 	HeartbeatInterval time.Duration `env:"EDR_AGENT_GATEWAY_HEARTBEAT_INTERVAL" envDefault:"60s"`
 	// KafkaBrokers: các địa chỉ Redpanda phân cách bằng dấu phẩy, để gửi
-	// trạng thái phiên lên agent.status đã được tạo trước.
+	// trạng thái phiên lên agent.status và ghi lô lên agent.events.raw, hai
+	// topic đã được tạo trước.
 	KafkaBrokers []string `env:"EDR_AGENT_GATEWAY_KAFKA_BROKERS,required" envSeparator:","`
-	// OpenSessionTimeout: hạn chờ Agent Management trả lời OpenSession. Thiếu
-	// hạn thì agent treo ở bước mở phiên khi Agent Management treo; quá hạn
-	// thì agent nhận SessionClosed SERVER_UNAVAILABLE và nối lại sau.
-	OpenSessionTimeout time.Duration `env:"EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT" envDefault:"5s"`
+	// BusWriteTimeout: hạn chờ Redpanda xác nhận (acks=all) mọi envelope của
+	// một lô trước khi Gateway xác nhận lô với Agent Management (06.1 "Trình
+	// tự ghi lô" bước 3). Quá hạn thì Agent nhận RETRY_LATER và giữ lô; chỗ
+	// giữ còn nguyên. Ngắn quá thì broker chỉ chậm cũng làm Agent gửi lại và
+	// tạo bản sao; dài quá thì một phiên chờ lâu, không đọc heartbeat trong
+	// lúc đó. Mặc định 5 giây (đề xuất của người viết, chưa chốt), nhỏ hơn
+	// nhiều so với 3 chu kỳ heartbeat. Phải dương.
+	BusWriteTimeout time.Duration `env:"EDR_AGENT_GATEWAY_BUS_WRITE_TIMEOUT" envDefault:"5s"`
+	// MaxConcurrentBatches: số lô tối đa bản Gateway này xử lý cùng lúc trên
+	// mọi phiên (06.1 "Hàng đợi simulator"; kế hoạch Q22: 64). Lô tới khi đã
+	// đủ chỗ nhận RETRY_LATER kèm 1 giây; heartbeat và mở phiên vẫn được
+	// phục vụ. Lớn quá thì một nhóm Máy nối lại đồng loạt chiếm hết kết nối
+	// tới Agent Management và broker; nhỏ quá thì Agent nhận RETRY_LATER cả
+	// khi hệ thống còn sức. Phải dương.
+	MaxConcurrentBatches int `env:"EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES" envDefault:"64"`
+	// AgentManagementTimeout: hạn chờ mỗi lời gọi tới Agent Management của
+	// phiên: OpenSession, ReserveUplink, CommitUplink, DeclareGap, đối soát
+	// phiên và RPC mã gỡ. Tên biến môi trường giữ từ Phase 1 (khi hạn chỉ
+	// dùng cho OpenSession) để cấu hình đã triển khai không đổi nghĩa ngầm.
+	// Thiếu hạn thì agent treo ở bước mở phiên hay chờ Ack mãi khi Agent
+	// Management treo; quá hạn thì mở phiên nhận SERVER_UNAVAILABLE, lô nhận
+	// RETRY_LATER. Phải dương: 0 làm mọi lô nhận RETRY_LATER.
+	AgentManagementTimeout time.Duration `env:"EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT" envDefault:"5s"`
 	// RevocationPollInterval: chu kỳ hỏi Agent Management phần mới của danh
 	// sách thu hồi. Đây là độ trễ tối đa từ lúc thu hồi tới lúc Gateway từ
 	// chối chứng chỉ, kể cả đóng phiên đang mở (06.11, "Danh sách thu hồi ở
@@ -127,24 +146,43 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 
 // Run là phần việc của service, chạy trong khung app.Run.
 //
-// Trình tự: đọc chứng chỉ và CA → mở PostgreSQL bằng role runtime → mở kết
-// nối gRPC tới Agent Management → đăng ký kiểm tra "postgres" và
-// "agent-management" cho /readyz → mở cổng agent → báo sẵn sàng → chờ tín
+// Trình tự: kiểm cấu hình → đọc chứng chỉ và CA → dựng publisher trạng thái
+// kết nối và bộ ghi lô lên bus (agent.events.raw, agent.scan, agent.status)
+// → mở kết nối gRPC tới Agent Management → nạp danh sách thu hồi → đăng ký
+// kiểm tra "agent-management" và danh sách thu hồi cho /readyz → chạy đối
+// soát phiên theo agent.downlink → mở cổng agent → báo sẵn sàng → chờ tín
 // hiệu dừng → đóng cổng agent (phiên đang mở nhận SERVER_SHUTDOWN, chờ
-// request đang chạy) → đóng kết nối nội bộ và database.
+// request đang chạy) → đóng bộ ghi bus, publisher và kết nối nội bộ. Gateway
+// không có database từ Phase 2 (ADR 0010): mốc nhận thuộc Agent Management.
 //
 // Tham số:
-//   - ctx: huỷ khi service phải dừng.
-//   - rt:  logger, health, metric do khung chạy cấp.
-//   - cfg: cấu hình đã đọc.
+//   - ctx:       huỷ khi service phải dừng.
+//   - rt:        logger, health, metric do khung chạy cấp.
+//   - cfg:       cấu hình đã đọc.
+//   - kafkaOpts: TLS và danh tính SCRAM của Redpanda do lệnh chạy service nạp.
 //
-// Trả lỗi khi chu kỳ heartbeat dưới 1 giây, chu kỳ làm mới danh sách thu
-// hồi sai, thư mục gói không mở được, chứng chỉ, CA đọc không được,
-// database lỗi, không mở được cổng, hoặc cổng dừng bất thường. Compose chạy
-// xong lệnh migrate trước khi khởi động tiến trình phục vụ.
-func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+// Trả lỗi khi hạn mức Enroll, hạn ghi bus, trần lô đồng thời hay hạn gọi
+// Agent Management không dương, chu kỳ heartbeat dưới 1 giây, chu kỳ làm
+// mới danh sách thu hồi sai, chứng chỉ hay CA đọc không được, không dựng được
+// publisher, bộ ghi bus (NewKafkaBusWriter) hay consumer agent.downlink,
+// thư mục gói không mở được, không mở được cổng, hoặc cổng dừng bất thường.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	if cfg.EnrollTotalPerMinute <= 0 || cfg.EnrollPerIPPerMinute <= 0 {
 		return errors.New("EDR_AGENT_GATEWAY_ENROLL_TOTAL_PER_MINUTE và EDR_AGENT_GATEWAY_ENROLL_PER_IP_PER_MINUTE phải dương")
+	}
+	// Hạn 0 hay âm làm mọi lần ghi bus hết hạn ngay: không lô nào được Ack.
+	if cfg.BusWriteTimeout <= 0 {
+		return fmt.Errorf("EDR_AGENT_GATEWAY_BUS_WRITE_TIMEOUT = %s, phải dương", cfg.BusWriteTimeout)
+	}
+	// 0 hay âm không có nghĩa "không giới hạn": NewServer sẽ lặng lẽ đổi sang
+	// 64, nên báo lỗi cấu hình thay vì chạy với giá trị khác giá trị đã đặt.
+	if cfg.MaxConcurrentBatches <= 0 {
+		return fmt.Errorf("EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES = %d, phải dương", cfg.MaxConcurrentBatches)
+	}
+	// Hạn 0 hay âm làm mọi lời gọi tới Agent Management hết hạn ngay: không
+	// phiên nào mở được, không lô nào được giữ chỗ.
+	if cfg.AgentManagementTimeout <= 0 {
+		return fmt.Errorf("EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT = %s, phải dương", cfg.AgentManagementTimeout)
 	}
 	identity, err := mtls.Load(cfg.InternalTLSCAFile, cfg.InternalTLSCertFile, cfg.InternalTLSKeyFile, mtls.AgentGateway)
 	if err != nil {
@@ -184,7 +222,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if cfg.InstanceID != "" {
 		instanceID = cfg.InstanceID + "-" + instanceID
 	}
-	publisher, err := NewStatusPublisher(cfg.KafkaBrokers, agentpresencecontract.Topic, instanceID, rt.Log)
+	publisher, err := NewStatusPublisher(cfg.KafkaBrokers, agentpresencecontract.Topic, instanceID, rt.Log, kafkaOpts...)
 	if err != nil {
 		return err
 	}
@@ -206,6 +244,15 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		}
 	}()
 
+	// Bộ ghi lô lên agent.events.raw. Đóng sau khi cổng agent đã dừng (defer
+	// chạy ngược thứ tự, hàm này khai báo trước srv.Shutdown), khi không còn
+	// phiên nào đang chờ broker.
+	rawWriter, err := NewKafkaBusWriter(cfg.KafkaBrokers, kafkaOpts...)
+	if err != nil {
+		return err
+	}
+	defer rawWriter.Close()
+
 	// os.Root giữ thư mục gói mở suốt đời service; mọi lần mở tệp gói đi
 	// qua nó nên không thoát ra ngoài thư mục (packageHandler). Thư mục không
 	// có thì dừng ngay, thay vì chạy rồi trả 404 cho mọi gói.
@@ -214,16 +261,6 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		return fmt.Errorf("mở thư mục gói: %w", err)
 	}
 	defer func() { _ = packages.Close() }()
-
-	db, err := postgres.Open(ctx, cfg.DatabaseURL)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			rt.Log.Warn("đóng PostgreSQL", "err", err)
-		}
-	}()
 
 	// Kết nối nội bộ xác minh hai đầu bằng Internal CA. grpc.NewClient không kết nối
 	// ngay: Agent Management chưa lên thì Gateway vẫn khởi động, /readyz báo 503.
@@ -235,7 +272,6 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	observeCtx, stopObserve := context.WithCancel(ctx)
 	defer stopObserve()
 	identity.ObserveExpiry(observeCtx, rt.Log, rt.Metrics)
-	rt.Health.Add("postgres", db.PingContext)
 	rt.Health.Add("agent-management", agentManagementReady(amConn))
 
 	// Danh sách thu hồi: nạp toàn bộ ngay và làm mới định kỳ trong một
@@ -263,11 +299,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	}()
 	rt.Health.Add("revocation-list", revocations.Ready)
 
-	downlink, err := NewDownlinkConsumer(cfg.KafkaBrokers)
+	downlink, err := NewDownlinkConsumer(cfg.KafkaBrokers, kafkaOpts...)
 	if err != nil {
 		return fmt.Errorf("cấu hình đọc thông báo Agent: %w", err)
 	}
-	checks := NewSessionChecks(amConn, instanceID, cfg.OpenSessionTimeout, rt.Log)
+	checks := NewSessionChecks(amConn, instanceID, cfg.AgentManagementTimeout, rt.Log)
 	checkCtx, stopChecks := context.WithCancel(ctx)
 	checksDone := make(chan struct{})
 	go func() {
@@ -292,15 +328,21 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		EnrollTimeout:        cfg.EnrollTimeout,
 		EnrollTotalPerMinute: cfg.EnrollTotalPerMinute, // Bảo vệ CPU kiểm chữ ký và truy vấn phân loại.
 		EnrollPerIPPerMinute: cfg.EnrollPerIPPerMinute, // Giữ suất đăng ký mới riêng theo IP.
-		Database:             db,
 		HeartbeatInterval:    cfg.HeartbeatInterval,
-		OpenSessionTimeout:   cfg.OpenSessionTimeout,
-		InstanceID:           instanceID,
-		StatusPublisher:      publisher, // Cùng ID với OpenSession để consumer đối chiếu chủ phiên.
-		SessionChecks:        checks,    // Cùng sổ stream mà worker downlink đối chiếu.
-		Packages:             packages,
-		Revocations:          revocations,
-		Log:                  rt.Log,
+		// Hạn của mọi lời gọi phiên tới Agent Management (mở phiên, giữ chỗ, xác nhận).
+		AgentManagementTimeout: cfg.AgentManagementTimeout,
+		InstanceID:             instanceID,
+		StatusPublisher:        publisher, // Cùng ID với OpenSession để consumer đối chiếu chủ phiên.
+		SessionChecks:          checks,    // Cùng sổ stream mà worker downlink đối chiếu.
+		Packages:               packages,
+		Revocations:            revocations,
+		RawWriter:              rawWriter,                // Lô lên bus trước khi Ack.
+		StatusWriter:           rawWriter,                // Status lên agent.status, cùng producer acks=all.
+		BusWriteTimeout:        cfg.BusWriteTimeout,      // Hạn chờ broker của mỗi lô.
+		MaxConcurrentBatches:   cfg.MaxConcurrentBatches, // Trần lô xử lý cùng lúc, quá thì RETRY_LATER.
+		// Xuất bộ đếm lỗi trái hợp đồng qua /metrics của service.
+		Metrics: rt.Metrics,
+		Log:     rt.Log,
 	})
 	serveErr := make(chan error, 1)
 	// Chứng chỉ đã nằm trong srv.TLSConfig nên hai tên tệp để trống.
@@ -328,41 +370,18 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 }
 
 // DialAgentManagement tạo kết nối gRPC nội bộ của Gateway tới Agent
-// Management (Run và test integration). Kết nối mTLS kiểm tên đích cố định
-// của Agent Management trong SAN. grpc.NewClient không nối ngay: Agent Management chưa
-// lên thì Gateway vẫn khởi động, /readyz báo 503.
+// Management (Run và test integration) qua mtls.Identity.Dial: mTLS kiểm tên
+// đích cố định của Agent Management trong SAN, nối lại sau tối đa khoảng 2 s
+// khi mất Agent Management, kể cả khi tên của nó tạm biến khỏi DNS. Không nối
+// ngay: Agent Management chưa lên thì Gateway vẫn khởi động, /readyz báo 503.
 //
 // Tham số:
 //   - addr: địa chỉ gRPC nội bộ của Agent Management, "host:port".
 //   - identity: cặp khoá riêng của Agent Gateway và Internal CA tin cậy.
 //
-// Trả kết nối; phía gọi Close khi dừng. Lỗi khi addr sai cú pháp.
+// Trả kết nối; phía gọi Close khi dừng. Lỗi khi addr không có dạng host:port.
 func DialAgentManagement(addr string, identity *mtls.Identity) (*grpc.ClientConn, error) {
-	return grpc.NewClient(addr,
-		grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))),
-		grpc.WithConnectParams(grpc.ConnectParams{
-			// Backoff nối lại khi mất Agent Management. Mặc định của gRPC
-			// tăng tới 120 s: Agent Management đã lên lại mà Gateway còn chờ
-			// tới 2 phút mới thử, trong lúc đó không agent nào Enroll hay mở
-			// phiên được. Một Gateway chỉ nối một Agent Management, nên thử
-			// dày hơn (tối đa khoảng 2 s một lần) không gây tải đáng kể.
-			Backoff: backoff.Config{
-				// BaseDelay: chờ trước lần thử lại đầu tiên.
-				BaseDelay: 500 * time.Millisecond,
-				// Multiplier: mỗi lần thất bại tiếp, khoảng chờ nhân lên.
-				Multiplier: 1.6,
-				// Jitter: lệch ngẫu nhiên ±20 %, để nhiều Gateway không thử
-				// cùng một lúc khi Agent Management vừa lên.
-				Jitter: 0.2,
-				// MaxDelay: trần khoảng chờ (trước jitter); quyết định Gateway
-				// phục vụ lại chậm nhất bao lâu sau khi Agent Management lên.
-				MaxDelay: 2 * time.Second,
-			},
-			// MinConnectTimeout: hạn cho một lần nối; Agent Management treo
-			// lúc bắt tay thì bỏ lần đó và thử lại theo backoff.
-			MinConnectTimeout: 5 * time.Second,
-		}),
-	)
+	return identity.Dial(addr, mtls.AgentManagement)
 }
 
 // agentManagementReady tạo kiểm tra cho /readyz: gọi dịch vụ health chuẩn

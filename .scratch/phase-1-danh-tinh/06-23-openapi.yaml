@@ -11,6 +11,173 @@ servers:
 security:
 - UserSession: []
 paths:
+  /events:
+    get:
+      summary: Tra cứu sự kiện
+      operationId: listEvents
+      x-internal-rpc: ReadEvents
+      x-edr-action: events.read
+      x-edr-activity: none
+      parameters:
+      - name: agent_id
+        in: query
+        description: ID của bản cài.
+        schema: {type: string, format: uuid}
+      - name: class_uid
+        in: query
+        description: Loại OCSF.
+        schema: {type: integer, minimum: 1, maximum: 4294967295}
+      - name: time_basis
+        in: query
+        description: Lọc và sắp theo giờ phát sinh hoặc giờ nhận.
+        schema: {type: string, enum: [event, received], default: event}
+      - name: from
+        in: query
+        description: Cận dưới đóng, mặc định 24 giờ trước cận trên.
+        schema: {type: string, format: date-time}
+      - name: to
+        in: query
+        description: Cận trên mở, mặc định giờ UTC lúc bắt đầu lượt đọc. Khoảng tối đa 30 ngày.
+        schema: {type: string, format: date-time}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      - name: cursor
+        in: query
+        description: Cursor từ trang trước với cùng mốc giờ. Từng trang kiểm lại phạm vi.
+        schema: {type: string, minLength: 1, maxLength: 512}
+      responses:
+        '200':
+          description: Các sự kiện được phép, giảm dần theo giờ đã chọn và event_id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EventItem'
+                  next_cursor: {type: [string, 'null']}
+        '400':
+          description: INVALID_REQUEST, EVENT_TIME_RANGE_LIMIT hoặc EVENT_PAGE_LIMIT.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/EventConcurrencyLimit'
+        '503':
+          $ref: '#/components/responses/EventUnavailable'
+  /events/{event_id}:
+    get:
+      summary: Xem chi tiết sự kiện
+      operationId: getEvent
+      x-internal-rpc: ReadEvents
+      x-edr-action: events.read
+      x-edr-activity: none
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+      responses:
+        '200':
+          description: Cùng dòng với danh sách, kèm đối tượng OCSF đã lọc.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/EventItem'
+                - type: object
+                  required: [ocsf]
+                  properties:
+                    ocsf: {type: object}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Không tìm thấy, kể cả ID hết hạn, bị chặn hoặc ngoài nhóm.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/EventConcurrencyLimit'
+        '503':
+          $ref: '#/components/responses/EventUnavailable'
+  /collection/status:
+    get:
+      summary: Xem Tình trạng thu thập
+      description: Truy vấn định sẵn qua Event Search, không nhận PromQL hay tham số nào. Phiên giới
+        hạn nhóm chỉ nhận chặng agent và khoảng thiếu của nhóm mình; số tổng của bus và kho bị bỏ
+        khỏi phản hồi (LLD 9.1 mục 5.2). Prometheus dừng hay Event Search bận quá 5 giây thì chặng
+        là no_data, không phải lỗi HTTP.
+      operationId: getCollectionStatus
+      x-internal-rpc: ReadCollection, GetReceiveGapCounts
+      x-edr-action: collection.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Bốn chặng và số khoảng thiếu theo loại.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /machines/{machine_id}/installations/{agent_id}/last-ingest:
+    get:
+      summary: Xem lần ghi kho cuối của bản cài
+      operationId: getInstallationLastIngest
+      x-internal-rpc: ReadEvents
+      x-edr-action: machines.read
+      x-edr-activity: none
+      parameters:
+      - name: machine_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: agent_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Mốc UTC của bản cài hoặc null khi không có sự kiện đọc được.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [last_ingest_at]
+                properties:
+                  last_ingest_at: {type: [string, 'null'], format: date-time}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/EventConcurrencyLimit'
+        '503':
+          $ref: '#/components/responses/EventUnavailable'
   /auth/login:
     post:
       summary: Đăng nhập
@@ -456,6 +623,77 @@ components:
         type: string
         minLength: 1
   schemas:
+    EventItem:
+      type: object
+      required: [event_id, agent_id, hostname, class_uid, status_id, ocsf_version, time, received_at, ingest_time]
+      properties:
+        event_id: {type: string, pattern: '^[a-f0-9]{64}$'}
+        agent_id: {type: string, format: uuid}
+        hostname:
+          type: string
+          description: Tên lúc nhận lần đầu; rỗng nếu chưa biết.
+        class_uid: {type: integer}
+        status_id: {type: integer}
+        ocsf_version: {type: string}
+        time: {type: string, format: date-time}
+        received_at: {type: string, format: date-time}
+        ingest_time: {type: string, format: date-time}
+    CollectionStage:
+      type: object
+      description: Một chặng của Tình trạng thu thập. Số nguyên 64 bit là chuỗi thập phân theo
+        Protobuf JSON; trường vắng là chặng không có số đo ấy.
+      required: [status]
+      properties:
+        status: {type: string, enum: [no_data, degraded, slow, normal]}
+        pending: {type: string, pattern: '^[0-9]+$', description: Bản ghi, lô hoặc sự kiện đang chờ.}
+        pending_payload_bytes: {type: string, pattern: '^[0-9]+$', description: Chỉ chặng agent.}
+        oldest_age_ms: {type: string, pattern: '^[0-9]+$'}
+        destination_error_ms: {type: string, pattern: '^[0-9]+$', description: Chỉ chặng storage.}
+        received_per_second: {type: number, minimum: 0, description: Chỉ chặng normalize.}
+        normalized_per_second: {type: number, minimum: 0, description: Chỉ chặng normalize.}
+        sampled_at: {type: string, format: date-time}
+        delivery_failures:
+          type: array
+          items:
+            type: object
+            required: [error_code, count]
+            properties:
+              error_code: {type: string, enum: [DELIVERY_REJECTED, DELIVERY_ERRORED]}
+              count: {type: string, pattern: '^[0-9]+$'}
+        errors:
+          type: array
+          description: Chỉ chặng dlq.
+          items:
+            type: object
+            required: [source_topic, error_code, count]
+            properties:
+              source_topic: {type: string}
+              error_code: {type: string, pattern: '^[A-Z][A-Z0-9_]*$'}
+              count: {type: string, pattern: '^[0-9]+$'}
+        stale_installations:
+          type: string
+          pattern: '^[0-9]+$'
+          description: Chỉ chặng agent. Bản cài có Status quá 90 giây, đã ra khỏi tổng; có cả khi
+            status là no_data.
+    CollectionStatus:
+      type: object
+      required: [agent, receive_gaps]
+      properties:
+        agent: {$ref: '#/components/schemas/CollectionStage'}
+        normalize: {$ref: '#/components/schemas/CollectionStage', description: Vắng với phiên giới hạn nhóm.}
+        storage: {$ref: '#/components/schemas/CollectionStage', description: Vắng với phiên giới hạn nhóm.}
+        dlq: {$ref: '#/components/schemas/CollectionStage', description: Vắng với phiên giới hạn nhóm.}
+        receive_gaps:
+          type: [array, 'null']
+          description: null khi chưa đọc được từ Agent Management; [] khi không có khoảng thiếu.
+          items:
+            type: object
+            required: [kind, gaps, known_records, unknown_gaps]
+            properties:
+              kind: {type: integer, enum: [1, 2, 3]}
+              gaps: {type: string, pattern: '^[0-9]+$'}
+              known_records: {type: string, pattern: '^[0-9]+$'}
+              unknown_gaps: {type: string, pattern: '^[0-9]+$'}
     Error:
       type: object
       required:
@@ -706,6 +944,18 @@ components:
       - allowed_admin_cidrs
       additionalProperties: false
   responses:
+    EventConcurrencyLimit:
+      description: EVENT_USER_QUERY_LIMIT (hai lượt mỗi người) hoặc EVENT_GLOBAL_QUERY_LIMIT (tám lượt trong lab).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    EventUnavailable:
+      description: TEMPORARILY_UNAVAILABLE khi thiếu phạm vi đầy đủ, lỗi kho hoặc kiểm toán, hay EVENT_QUERY_TIMEOUT sau hạn 30 giây.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     BadRequest:
       description: JSON, đường dẫn hoặc tham số sai (INVALID_REQUEST).
       content:

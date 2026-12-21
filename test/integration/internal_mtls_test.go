@@ -68,7 +68,7 @@ func TestInternalMTLS(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.cfg.NextProtos = []string{"h2"} // ALPN của cổng gRPC.
 			dialer := tls.Dialer{Config: tc.cfg}
-			conn, err := dialer.DialContext(ctx, "tcp", l.agentManagement.Target())
+			conn, err := dialer.DialContext(ctx, "tcp", l.managementConfig.GRPCAddr)
 			if err == nil {
 				defer func() { _ = conn.Close() }()
 				// TLS 1.3 có thể báo xong ở client trước khi nhận lỗi xác
@@ -92,7 +92,7 @@ func TestInternalMTLS(t *testing.T) {
 		{"API Gateway không có quyền mở phiên Agent", credentials.NewTLS(api.ClientTLS(mtls.AgentManagement)), codes.PermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			conn, err := grpc.NewClient(l.agentManagement.Target(), grpc.WithTransportCredentials(tc.cred))
+			conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(tc.cred))
 			if err != nil {
 				t.Fatal(err)
 			}

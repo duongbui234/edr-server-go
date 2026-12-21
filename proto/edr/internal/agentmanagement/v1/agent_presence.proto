@@ -3,6 +3,8 @@ syntax = "proto3";
 
 package edr.internal.agentmanagement.v1;
 
+import "edr/lab/uplink/v1/uplink.proto";
+
 // Khoá của stream đã được Agent Management chấp nhận.
 message SessionRef {
   string agent_id = 1; // Agent ID từ chứng chỉ mTLS đã xác minh.
@@ -25,4 +27,18 @@ message AgentPresence {
   string gateway_instance_id = 1; // Tiến trình sở hữu stream, cũng là khoá Kafka.
   AgentPresenceKind kind = 2;
   repeated AgentPresenceObservation observations = 3; // Một mục cho nối/ngắt.
+}
+
+// Status thông tin Máy Gateway phát lên agent.status sau khi giữ chỗ, trước
+// khi xác nhận (Q19; việc mở 14, đề xuất chưa chốt). Header edr-type=status,
+// edr-version=1; key là agent_id. Không bọc RawUplinkBatch, không đặt phiên
+// online và không dời mốc phiên.
+message AgentStatus {
+  string gateway_instance_id = 1; // Gateway đã giữ chỗ và ghi bus.
+  SessionRef session = 2; // Agent từ chứng chỉ và phiên đã giữ chỗ.
+  string install_id = 3; // Bản cài trong Hello của phiên.
+  bytes queue_epoch = 4; // Hàng đợi của Hello, đúng 16 byte.
+  int64 record_seq = 5; // Số gốc trên luồng STATUS; bỏ số đã áp hoặc cũ hơn.
+  int64 received_at_unix_ms = 6; // Giờ Agent Management giữ chỗ lần đầu, theo đồng hồ của nó.
+  edr.lab.uplink.v1.StatusV1 status = 7; // Nội dung Agent gửi.
 }

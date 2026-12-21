@@ -1,0 +1,75 @@
+# Event sink, nhánh DLQ: biến một bản ghi sai lược đồ ({"edr_failure": {...}}
+# do event-sink.vrl sinh) thành bản ghi Kafka của events.norm.dlq
+# (sinkcontract.DLQTopic; 06.4 mục 1 và 3; LLD 9.1 mục 4).
+#
+# Cùng định dạng với events.raw.dlq của Event normalize (06.4 mục 3, ticket
+# 06): giá trị là nguyên byte bản ghi nguồn, thông tin lỗi nằm trong header
+# Kafka, tên header dùng chung với internal/contract/normcontract để công cụ
+# DLQ (ticket 07) đọc cả hai topic bằng một bộ giải mã. Byte nguồn ở đây là
+# JSON OCSF, đọc được trực tiếp, nên không cần header dựng lại nhóm hay giờ
+# nhận như bên envelope.
+#
+# Đầu ra là đúng một trong hai dạng:
+#   - bản ghi DLQ, sink dead_letters ghi lên events.norm.dlq:
+#       .message      giá trị bản ghi Kafka: byte events.norm gốc, không đổi.
+#       .dlq_key      Kafka key: agent_id khi khoá nguồn đã kiểm được, ngược
+#                     lại "<topic>:<partition>:<offset>" của bản ghi nguồn
+#                     (06.4 mục 3, đề xuất chưa chốt, việc mở 9).
+#       .dlq_headers  header Kafka (chuỗi UTF-8): phiên bản, mã lỗi, toạ độ
+#                     nguồn, giờ phát hiện; thêm Agent và ID khi đã kiểm được.
+#   - {"halt_reason": "..."}: lỗi cấu hình hoặc lỗi lập trình (thiếu toạ độ
+#     nguồn, mã lỗi ngoài tập cố định). Sink halt_partition giữ bản ghi này
+#     mãi, nên offset nguồn không được xác nhận qua nó (06.4 mục 3).
+#
+# Không ghi nội dung bản ghi ra log.
+
+failure = object(.edr_failure) ?? {}
+
+# ---- 1. Toạ độ nguồn ----------------------------------------------------------
+# Lấy từ Kafka source trước transform. Thiếu hoặc sai kiểu nghĩa là cấu hình
+# source sai: không dựng được key, không đoán toạ độ, dừng partition.
+source_topic = string(failure.source_topic) ?? ""
+source_partition = int(failure.source_partition) ?? -1
+source_offset = int(failure.source_offset) ?? -1
+
+# ---- 2. Mã lỗi thuộc tập cố định --------------------------------------------------
+# Tập mã của event-sink.vrl (sinkcontract.ErrorCodes). Mã khác là lỗi lập
+# trình; chặn ở đây để nhãn error_code của bộ đếm luôn có giới hạn.
+error_codes = ["INVALID_EVENT_JSON", "INVALID_SOURCE_KEY", "EVENT_ID_MISMATCH", "INVALID_EVENT_FIELD"]
+error_code = string(failure.error_code) ?? ""
+
+if source_topic == "" || source_partition < 0 || source_offset < 0 {
+  . = {"halt_reason": "MISSING_SOURCE_COORDINATES"}
+} else if !includes(error_codes, error_code) {
+  . = {"halt_reason": "UNKNOWN_ERROR_CODE"}
+} else {
+  # ---- 3. Header chung của mọi bản ghi DLQ ----------------------------------------
+  coordinates = source_topic + ":" + to_string(source_partition) + ":" + to_string(source_offset)
+  headers = {
+    # Phiên bản định dạng: công cụ DLQ từ chối phiên bản lạ thay vì đọc sai.
+    "edr-dlq-version": "1",
+    "edr-error-code": error_code,
+    "edr-source-topic": source_topic,
+    "edr-source-partition": to_string(source_partition),
+    "edr-source-offset": to_string(source_offset),
+    # Giờ phát hiện: mili giây UTC theo đồng hồ của Event sink. Chỉ để vận
+    # hành đọc; không so với giờ của máy khác.
+    "edr-detected-at": to_string(to_unix_timestamp(now(), unit: "milliseconds")),
+  }
+  key = coordinates
+
+  # ---- 4. Agent và ID khi đã kiểm được ----------------------------------------------
+  # agent_id chỉ có khi khoá nguồn đúng dạng và khớp Kafka key; event_id chỉ
+  # có khi khớp công thức 06.4 mục 2. Không chép giá trị chưa kiểm vào header.
+  agent_id = string(failure.agent_id) ?? ""
+  if agent_id != "" {
+    key = agent_id
+    headers = merge(headers, {"edr-agent-id": agent_id})
+  }
+  event_id = string(failure.event_id) ?? ""
+  if event_id != "" {
+    headers = merge(headers, {"edr-event-id": event_id})
+  }
+
+  . = {"message": failure.raw, "dlq_key": key, "dlq_headers": headers}
+}

@@ -14,6 +14,7 @@ import (
 	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
 // OpenSession kiểm danh tính khi agent mở phiên (06.11, "Protobuf: Agent
@@ -22,20 +23,27 @@ import (
 // thông tin bản cài trong Hello khớp hồ sơ. Sai bản cài thì ghi cảnh báo
 // trước khi từ chối, để lần gửi cảnh báo sau dùng lại đúng ID phát sinh.
 //
-// Phiên hợp lệ được ghi cùng giờ mở và lần thấy cuối trước khi trả ID.
+// Phiên hợp lệ được ghi cùng giờ mở và lần thấy cuối trước khi trả ID. Mốc
+// nhận từng luồng do Agent Management sở hữu (ADR 0010) được đối chiếu với
+// epoch và mốc Agent báo trong cùng giao dịch, theo bảng "Mở phiên và đối
+// chiếu mốc" của 06.1, rồi trả cho HelloResult. Khoảng mất loại 2 và 3 ghi
+// trong giao dịch này gắn phiên vừa mở.
 //
 // Tham số:
 //   - ctx: hạn chờ do Gateway đặt.
 //   - req: Agent ID và số sê-ri từ chứng chỉ mTLS; định danh bản cài và dữ
 //     liệu quan sát từ Hello; ID tiến trình Gateway từ chính Gateway.
 //
-// Trả session_id và nhóm hiện tại của agent. Lỗi (ErrorInfo domain
-// "agentmanagement.edr"):
+// Trả session_id, nhóm hiện tại của agent và mốc năm luồng. Lỗi (ErrorInfo
+// domain "agentmanagement.edr"):
 //   - PERMISSION_DENIED CERT_REVOKED: chứng chỉ đã bị thu hồi;
 //   - PERMISSION_DENIED UNENROLLED: hồ sơ không khớp, chứng chỉ ngoài thời
 //     hạn, hoặc Agent đã kết thúc;
 //   - PERMISSION_DENIED DUPLICATE_SESSION: chứng chỉ hợp lệ, sai bản cài;
-//   - INVALID_ARGUMENT: Agent ID, install_id, số sê-ri hoặc ID Gateway sai dạng;
+//   - PERMISSION_DENIED QUEUE_EPOCH_RETIRED: Hello mang hàng đợi đã nghỉ;
+//     rollback, phiên đang mở, mốc, chỗ giữ và khoảng mất giữ nguyên;
+//   - INVALID_ARGUMENT: Agent ID, install_id, số sê-ri, ID Gateway sai dạng,
+//     queue_epoch không dài 16 byte hoặc last_seen_ack sai khuôn dạng;
 //   - INTERNAL: lỗi database; Gateway trả SERVER_UNAVAILABLE cho agent.
 func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest) (*amv1.OpenSessionResponse, error) {
 	agentID, err := uuid.Parse(req.GetAgentId())
@@ -53,6 +61,17 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	gatewayID := req.GetGatewayInstanceId()
 	if !agentpresencecontract.ValidGatewayInstanceID(gatewayID) {
 		return nil, status.Error(codes.InvalidArgument, "gateway_instance_id sai dạng")
+	}
+	// Bắt buộc từ Phase 2: Gateway cũ không gửi epoch thì không mở được
+	// phiên, nên không còn nơi thứ hai quyết định mốc (ADR 0010).
+	epoch := req.GetQueueEpoch()
+	if len(epoch) != uplinkcontract.QueueEpochBytes {
+		return nil, status.Error(codes.InvalidArgument, "queue_epoch phải dài 16 byte")
+	}
+	// Gateway đã kiểm khuôn dạng Hello; kiểm lại vì đây là đầu vào của mốc.
+	reported, err := uplinkcontract.ReportedAcks(req.GetLastSeenAck())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -117,6 +136,17 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
 			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION, "thông tin bản cài không khớp")
 	}
+	// Nhận hàng đợi trước khi thay phiên (06.1): epoch đã nghỉ thì rollback,
+	// phiên đang mở, mốc, chỗ giữ và khoảng mất giữ nguyên.
+	err = admitQueueEpoch(ctx, tx, agentID, epoch, now)
+	switch {
+	case errors.Is(err, errQueueEpochRetired):
+		return nil, agentmanagementcontract.OpenSessionError(codes.PermissionDenied,
+			amv1.OpenSessionErrorReason_OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED, "Hello mang hàng đợi đã nghỉ")
+	case err != nil:
+		s.opts.Log.ErrorContext(ctx, "nhận hàng đợi khi mở phiên", "err", err)
+		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	}
 	sessionID, err := uuid.NewRandom()
 	if err != nil {
 		return nil, status.Error(codes.Internal, "không sinh được session_id")
@@ -136,6 +166,14 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		s.opts.Log.ErrorContext(ctx, "lưu OpenSession", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}
+	// Đối chiếu sau khi lưu phiên: khoảng mất phải trỏ tới phiên đã có hàng
+	// (khoá ngoại agent_receive_gap.session_id). Cùng giao dịch nên lỗi ở đây
+	// cũng bỏ phiên mới.
+	received, err := reconcileReceiveCursors(ctx, tx, agentID, sessionID, epoch, reported, now)
+	if err != nil {
+		s.opts.Log.ErrorContext(ctx, "đối chiếu mốc khi mở phiên", "err", err)
+		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	}
 	if err := tx.Commit(); err != nil {
 		s.opts.Log.ErrorContext(ctx, "commit OpenSession", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
@@ -146,5 +184,6 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	return &amv1.OpenSessionResponse{
 		SessionId: sessionID.String(), // ID mới để Gateway nhận ra đúng lần mở.
 		GroupId:   groupID.String(),   // Nhóm từ hồ sơ cấp phát, dùng cho dữ liệu của phiên.
+		Received:  received,           // Mốc đã commit cùng phiên, Gateway chép vào HelloResult.
 	}, nil
 }

@@ -84,6 +84,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 	// API Gateway là bên gọi nội bộ cho các RPC quản trị. Cho bắt tay mTLS
 	// nhưng các RPC của Agent chỉ nằm trong quyền của Agent Gateway.
 	policy := mtls.RPCPolicy{
+		amv1.AgentAdministrationService_GetUplinkHolds_FullMethodName:             {mtls.APIGateway}, // Chỉ API Gateway lấy ảnh chụp cho lượt đọc kho.
 		amv1.AgentAdministrationService_EmergencyRevokeCertificate_FullMethodName: {mtls.APIGateway},
 		amv1.AgentAdministrationService_ListEnrollmentRequests_FullMethodName:     {mtls.APIGateway},
 		amv1.AgentAdministrationService_GetEnrollmentRequest_FullMethodName:       {mtls.APIGateway},
@@ -91,6 +92,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentAdministrationService_RejectEnrollmentRequest_FullMethodName:    {mtls.APIGateway},
 		amv1.AgentAdministrationService_ListMachines_FullMethodName:               {mtls.APIGateway},
 		amv1.AgentAdministrationService_GetMachine_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentAdministrationService_GetReceiveGapCounts_FullMethodName:        {mtls.APIGateway}, // Chỉ Gateway gửi phạm vi đã xác thực.
 		amv1.AgentAdministrationService_ListAgentGroups_FullMethodName:            {mtls.APIGateway},
 		amv1.AgentAdministrationService_CreateAgentGroup_FullMethodName:           {mtls.APIGateway},
 		amv1.AgentAdministrationService_ListEnrollmentTokens_FullMethodName:       {mtls.APIGateway},
@@ -103,6 +105,9 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentManagementService_GetUninstallSecret_FullMethodName:             {mtls.AgentGateway},
 		amv1.AgentManagementService_ReportUninstallSecret_FullMethodName:          {mtls.AgentGateway},
 		amv1.AgentManagementService_ListRevokedCertificates_FullMethodName:        {mtls.AgentGateway},
+		amv1.AgentManagementService_ReserveUplink_FullMethodName:                  {mtls.AgentGateway}, // Giữ chỗ lô trước khi ghi bus (06.1).
+		amv1.AgentManagementService_CommitUplink_FullMethodName:                   {mtls.AgentGateway}, // Dời mốc sau khi bus xác nhận (06.1).
+		amv1.AgentManagementService_DeclareGap_FullMethodName:                     {mtls.AgentGateway}, // Ghi khoảng Agent đã bỏ, dời mốc (06.1).
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(

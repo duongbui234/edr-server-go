@@ -14,6 +14,22 @@
 
 **Thay đổi 19/12/2026** Theo xác nhận của người dùng sau code review Phase 1. Sửa theo: (1) mục "Trình tự Enroll" bước 3: trần theo IP bằng một nửa giới hạn tổng, trừ trước giới hạn tổng; (2) đoạn xác thực bản cài khi mở phiên: tối đa một cảnh báo `agent.clone_suspected` mỗi Agent mỗi giờ. Chưa sửa theo: 04.3 mục 9.2 bước 3 và bảng giới hạn chỉ ghi 60 lượt mỗi phút theo IP.
 
+**Thay đổi 20/12/2026** Ticket 01 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code theo [ADR 0010](../adr/0010-agent-management-so-huu-moc-nhan.md) và 06.1 mục "Thay đổi hợp đồng Phase 2 chờ duyệt"; tên trường, giá trị enum và mã lỗi là **đề xuất của người viết, chưa chốt** (06.1 việc mở 15). Sửa theo: khối "Protobuf: Agent Gateway ↔ Agent Management" thêm `OpenSessionRequest.queue_epoch` và `last_seen_ack`, `OpenSessionResponse.received`, hai RPC `ReserveUplink`, `CommitUplink` cùng các message và enum `UplinkErrorReason`; chỉ thêm trường và giá trị. Chưa sửa theo: `DeclareGap`, `GetUplinkHolds` và giá trị `QUEUE_EPOCH_RETIRED` (ticket 03 và 13 của Phase 2); mục "Ca kiểm thử xuyên qua interface" chưa có ca giữ chỗ và xác nhận, các ca này nằm ở 06.1.
+
+**Thay đổi 20/12/2026** Ticket 03 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code đối chiếu mốc khi mở phiên và từ chối hàng đợi đã nghỉ theo 06.1 mục “Mở phiên và đối chiếu mốc”. Tên trường, giá trị enum và giới hạn là **đề xuất của người viết, chưa chốt** (06.1 việc mở 15). (1) Khối “Protobuf: Agent Gateway ↔ Agent Management” thêm `OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED = 4`, trả kèm `PERMISSION_DENIED` sau khi rollback; Gateway đổi thành `SessionClosed` `QUEUE_EPOCH_RETIRED` theo quy tắc cùng tên. `OpenSession` trả `INVALID_ARGUMENT` khi `last_seen_ack` có luồng không nhận, luồng trùng hoặc số âm. (2) Khối “Protobuf: quản trị Agent” thêm `MachineInstallation.receive_gaps`, message `ReceiveGap` và enum `ReceiveGapKind` (import `uplink.proto` cho `Stream` và `GapReason`): `GetMachine` trả tối đa 50 khoảng mới nhất của mỗi bản cài, theo LLD 9.1 mục 5.1 (khoảng mất hiện trên chi tiết máy). Con số 50 là đề xuất. Sửa theo: hai khối Protobuf vừa nêu. Dòng này giải quyết phần `QUEUE_EPOCH_RETIRED` trong “Chưa sửa theo” của dòng 20/12/2026 trước. Chưa sửa theo: `DeclareGap` (ticket 15 của Phase 2), `GetUplinkHolds` (ticket 13); API Gateway và Console chưa hiện `receive_gaps` (ticket 10 của Phase 2, 06.23).
+
+**Thay đổi 20/12/2026** Ticket 09 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) bổ sung `GetUplinkHolds` vào hợp đồng quản trị; chỉ danh tính API Gateway được lấy ảnh chụp phạm vi chặn cho lượt đọc kho. Sửa theo: khối “Protobuf: quản trị Agent”. Chưa sửa theo: công cụ lập và thu hẹp phạm vi (ticket 13).
+
+**Thay đổi 20/12/2026** Ticket 10 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: `MachineInstallation` thêm lần thấy cuối theo phiên và lần nhận sự kiện cuối theo lô đã commit. [06.11 mục 4](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) ghi các trường JSON gồm cả khoảng thiếu, giải quyết phần API Gateway và Console của ticket 03. Chưa sửa theo: `DeclareGap` thuộc ticket 15.
+
+**Thay đổi 20/12/2026** Ticket 11 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md). Sửa theo: hợp đồng quản trị Agent thêm `GetReceiveGapCounts` cho API Gateway, lấy số khoảng thiếu theo nhóm hiện tại của bản cài. Chưa sửa theo: số hàng đợi đo qua `Status` ở mốc 2B (ticket 16).
+
+**Thay đổi 20/12/2026** Ticket 15 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) code khai báo khoảng đã bỏ theo 06.1 mục “Khai báo khoảng đã bỏ”. Tên message, trường và cách trả kết quả là **đề xuất của người viết, chưa chốt** (06.1 việc mở 15). Sửa theo: khối “Protobuf: Agent Gateway ↔ Agent Management” thêm RPC `DeclareGap`, `DeclareGapRequest` (danh tính Gateway, phiên, `queue_epoch` của Hello, `GapNotice` chép nguyên) và `DeclareGapResponse` (mốc mới, hoặc `expected_seq` khi khai báo sai, 0 khi luồng đã hết số); lỗi phiên dùng chung `UplinkErrorReason`. Dòng này giải quyết phần `DeclareGap` trong “Chưa sửa theo” của các dòng 20/12/2026 cho ticket 01, 03 và 10. Chưa sửa theo: không còn chỗ nào trong tài liệu này.
+
+**Thay đổi 20/12/2026** Ticket 13 của [Phase 2](../../.scratch/phase-2-su-kien/spec.md) thêm `UPLINK_ERROR_REASON_RECEIVE_HELD = 7` vào `UplinkErrorReason`: `ReserveUplink`, `CommitUplink` hoặc `DeclareGap` giao một khoảng chặn sau khôi phục PostgreSQL (06.1 Q50 bước 2), đã rollback; Gateway trả `RETRY_LATER`. Tên và giá trị là **đề xuất của người viết, chưa chốt**. Sửa theo: khối Protobuf `UplinkErrorReason`; `proto/` đổi cùng. Chưa sửa theo: không có.
+
+**Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo code review toàn nhánh (review tài liệu, trục E). (1) Đóng các phần “Chưa sửa theo” mà dòng sau đã làm nhưng chưa nói rõ: dòng ticket 09 thêm `GetUplinkHolds`, giải quyết phần `GetUplinkHolds` của dòng ticket 01 và ticket 03. Lệnh `receive-hold restore|reconcile` của ticket 13 ([06.1](01-giao-tiep-agent-server.md) mục Q50 và dòng ticket 13 ở đó) giải quyết phần “công cụ lập và thu hẹp phạm vi (ticket 13)” của dòng ticket 09. (2) Khối “Protobuf: quản trị Agent” thêm chú thích cho `GetReceiveGapCounts`, ca lỗi của `GetUplinkHolds` (trần `MaxUplinkHolds` = 1024 khoảng mỗi ảnh chụp, **đề xuất của người viết, chưa chốt**, [06.1 việc mở 17](01-giao-tiep-agent-server.md)) và chú thích cấp message. Sửa theo: khối “Protobuf: quản trị Agent”. Chưa sửa theo: `ReceiveGapCount.kind` vẫn là `uint32` thay vì `ReceiveGapKind`; đổi kiểu là đổi hợp đồng giữa Agent Management, API Gateway và khối proto, để lại.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -283,6 +299,14 @@ message OpenSessionRequest {
   bool supports_uninstall_secret = 7;
   // Giờ UTC tính bằng mili giây khi Gateway nhận Hello hợp lệ.
   int64 hello_observed_at_unix_ms = 8;
+  // queue_epoch của Hello: 16 byte Agent sinh khi tạo hàng đợi gửi (06.1).
+  // Bắt buộc từ Phase 2: Agent Management đối chiếu với epoch đã lưu trong
+  // cùng giao dịch mở phiên rồi mới trả mốc. Gateway cũ không gửi trường
+  // này nhận INVALID_ARGUMENT, nên không mở được phiên sau nâng cấp (ADR 0010).
+  bytes queue_epoch = 9;
+  // Mốc từng luồng Agent báo trong Hello.last_seen_ack, chép nguyên văn.
+  // Đầu vào của bảng đối chiếu mốc (06.1 "Mở phiên và đối chiếu mốc").
+  repeated edr.lab.uplink.v1.Cursor last_seen_ack = 10;
 }
 
 // Kết quả mở phiên.
@@ -292,6 +316,10 @@ message OpenSessionResponse {
   // Nhóm hiện tại của agent; Gateway gắn vào envelope (06.4). Thiếu thì
   // sự kiện không lọc được theo nhóm.
   string group_id = 2;
+  // Mốc của cả năm luồng sau đối chiếu, theo thứ tự enum Stream. Agent
+  // Management quyết định trong cùng giao dịch mở phiên (ADR 0010); Gateway
+  // chép nguyên vào HelloResult.received.
+  repeated edr.lab.uplink.v1.Cursor received = 3;
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:
@@ -306,6 +334,10 @@ enum OpenSessionErrorReason {
   OPEN_SESSION_ERROR_REASON_UNENROLLED = 2;
   // Chứng chỉ còn hiệu lực nhưng thông tin bản cài khác hồ sơ đã cấp.
   OPEN_SESSION_ERROR_REASON_DUPLICATE_SESSION = 3;
+  // queue_epoch của Hello là hàng đợi đã nghỉ (06.1 "Mở phiên và đối chiếu
+  // mốc"). Agent Management rollback: phiên đang mở, mốc, chỗ giữ và khoảng
+  // mất giữ nguyên. Gateway đóng phiên QUEUE_EPOCH_RETIRED.
+  OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED = 4;
 }
 
 // Gateway xin dữ liệu bí mật cho một stream mTLS đã được chấp nhận.
@@ -330,6 +362,138 @@ message ReportUninstallSecretRequest {
 // OK chỉ khi cập nhật đã commit hoặc báo cáo đúng đã được ghi trước đó.
 message ReportUninstallSecretResponse {}
 
+// Gateway xin giữ chỗ cho một lô đã qua kiểm khuôn dạng (06.1 "Trình tự
+// ghi lô" bước 2). Agent, phiên và epoch lấy từ stream mTLS, không từ lô.
+message ReserveUplinkRequest {
+  // ID tiến trình Gateway; phải là chủ của phiên.
+  string gateway_instance_id = 1;
+  // Cặp Agent và phiên của stream đang nhận lô.
+  SessionRef session = 2;
+  // queue_epoch của Hello mở phiên này.
+  bytes queue_epoch = 3;
+  // Luồng của lô.
+  edr.lab.uplink.v1.Stream stream = 4;
+  // Số của phần tử đầu tiên trong lô, ≥ 1.
+  int64 first_seq = 5;
+  // Fingerprint 32 byte từng phần tử theo thứ tự; phần tử i mang số
+  // first_seq + i. Số phần tử là count của lô.
+  repeated bytes fingerprints = 6;
+}
+
+// Một khoảng số liên tiếp có cùng nhóm, tên Máy và giờ nhận lần đầu. Gateway
+// ghi mỗi khoảng thành một envelope riêng (06.4 mục 2).
+message UplinkRun {
+  // Số đầu của khoảng.
+  int64 first_seq = 1;
+  // Số cuối của khoảng, tính cả số này.
+  int64 last_seq = 2;
+  // Nhóm của Agent lúc giữ chỗ lần đầu, quyết định ai được đọc sự kiện.
+  string group_id = 3;
+  // Tên Máy lúc giữ chỗ lần đầu đã cắt khoảng trắng; chuỗi rỗng là
+  // "Chưa biết" (Q41).
+  string hostname = 4;
+  // Giờ nhận lần đầu, mili giây Unix UTC; hạn lưu tính từ giờ này.
+  int64 received_at_unix_ms = 5;
+}
+
+// Các khoảng cần ghi bus, từ mốc + 1 tới số cuối của lô.
+message UplinkReservation {
+  // Theo thứ tự số tăng dần, nối tiếp nhau.
+  repeated UplinkRun runs = 1;
+}
+
+// Kết quả giữ chỗ. Lỗi phiên trả qua status gRPC kèm UplinkErrorReason.
+message ReserveUplinkResponse {
+  // Đúng một kết quả.
+  oneof result {
+    // Số cuối của lô không vượt mốc: lô đã nhận trọn, Gateway trả Ack với
+    // mốc này và không ghi bus.
+    edr.lab.uplink.v1.Cursor received = 1;
+    // Lô bắt đầu sau mốc + 1: Gateway trả Reject SEQ_GAP với số này.
+    int64 expected_seq = 2;
+    // Số nhỏ nhất đang giữ chỗ mà đổi nội dung: Gateway trả Reject
+    // SEQ_CONFLICT cho cả lô, không ghi bus.
+    int64 conflict_seq = 3;
+    // Đã giữ chỗ phần chưa xác nhận: Gateway ghi bus theo từng khoảng.
+    UplinkReservation reservation = 4;
+  }
+}
+
+// Gateway xác nhận phần đã ghi bus đủ (06.1 "Trình tự ghi lô" bước 4).
+message CommitUplinkRequest {
+  // ID tiến trình Gateway; phải là chủ của phiên.
+  string gateway_instance_id = 1;
+  // Cặp Agent và phiên của stream đã giữ chỗ.
+  SessionRef session = 2;
+  // queue_epoch của Hello mở phiên này.
+  bytes queue_epoch = 3;
+  // Luồng của lô.
+  edr.lab.uplink.v1.Stream stream = 4;
+  // Số đầu của phần xác nhận; không vượt mốc + 1.
+  int64 first_seq = 5;
+  // Fingerprint từng số từ first_seq, so lại với phần đã giữ chỗ.
+  repeated bytes fingerprints = 6;
+}
+
+// Mốc sau khi commit, Gateway gửi trong Ack.
+message CommitUplinkResponse {
+  // Mốc của luồng đã lưu bền.
+  edr.lab.uplink.v1.Cursor received = 1;
+}
+
+// Gateway chuyển GapNotice của Agent (06.1 "Khai báo khoảng đã bỏ"). Agent,
+// phiên và epoch lấy từ stream mTLS, không từ frame.
+message DeclareGapRequest {
+  // ID tiến trình Gateway; phải là chủ của phiên.
+  string gateway_instance_id = 1;
+  // Cặp Agent và phiên của stream nhận GapNotice.
+  SessionRef session = 2;
+  // queue_epoch của Hello mở phiên này; khoảng ghi vào hàng đợi này.
+  bytes queue_epoch = 3;
+  // GapNotice Agent gửi, chép nguyên văn. Agent Management kiểm luồng, hai
+  // đầu khoảng, số lượng và lý do dưới khoá mốc.
+  edr.lab.uplink.v1.GapNotice gap = 4;
+}
+
+// Kết quả khai báo khoảng. Lỗi phiên trả qua status gRPC kèm UplinkErrorReason.
+message DeclareGapResponse {
+  // Đúng một kết quả.
+  oneof result {
+    // Đã ghi khoảng loại 1, xoá chỗ giữ trong khoảng và dời mốc tới
+    // last_seq trong cùng giao dịch: Gateway trả Ack với mốc này.
+    edr.lab.uplink.v1.Cursor received = 1;
+    // Khai báo sai (không bắt đầu ở mốc + 1, số cuối trước số đầu, số lượng
+    // khác last_seq − first_seq + 1, lý do chưa hỗ trợ): Gateway trả Reject
+    // INVALID_GAP với số server chờ; 0 khi luồng đã hết số (mốc MaxInt64).
+    // Không đổi gì.
+    int64 expected_seq = 2;
+  }
+}
+
+// Lý do lỗi của ReserveUplink, CommitUplink và DeclareGap, trong google.rpc.ErrorInfo
+// {reason, domain "agentmanagement.edr"}; reason bỏ tiền tố enum.
+enum UplinkErrorReason {
+  // Giá trị mặc định của proto3, không bao giờ được gửi.
+  UPLINK_ERROR_REASON_UNSPECIFIED = 0;
+  // PERMISSION_DENIED: phiên mới đã thay phiên này; Gateway đóng REPLACED.
+  UPLINK_ERROR_REASON_REPLACED = 1;
+  // PERMISSION_DENIED: phiên đã kết thúc vì lý do khác; Agent nối lại.
+  UPLINK_ERROR_REASON_SESSION_CLOSED = 2;
+  // PERMISSION_DENIED: chứng chỉ của phiên đã bị thu hồi.
+  UPLINK_ERROR_REASON_CERT_REVOKED = 3;
+  // PERMISSION_DENIED: Agent hoặc chứng chỉ đã hết hiệu lực.
+  UPLINK_ERROR_REASON_UNENROLLED = 4;
+  // PERMISSION_DENIED: phiên thuộc tiến trình Gateway khác.
+  UPLINK_ERROR_REASON_FORBIDDEN = 5;
+  // FAILED_PRECONDITION: phần xác nhận không khớp epoch, khoảng nối tiếp
+  // hoặc fingerprint đã giữ chỗ; mốc giữ nguyên.
+  UPLINK_ERROR_REASON_RESERVATION_MISMATCH = 6;
+  // FAILED_PRECONDITION: phần chưa xác nhận giao một khoảng chặn sau khôi
+  // phục PostgreSQL (06.1 Q50 bước 2); đã rollback, mốc và chỗ giữ giữ
+  // nguyên. Gateway trả Reject RETRY_LATER kèm thời gian chờ, phiên vẫn mở.
+  UPLINK_ERROR_REASON_RECEIVE_HELD = 7;
+}
+
 // Agent Management phục vụ Gateway. Chỉ Gateway gọi, qua mạng nội bộ.
 service AgentManagementService {
   // Chuyển Enroll của agent. Lỗi trả như AgentEnrollment.Enroll; Gateway
@@ -339,9 +503,9 @@ service AgentManagementService {
   rpc ClassifyEnrollment(ClassifyEnrollmentRequest) returns (ClassifyEnrollmentResponse);
   // Lấy danh sách thu hồi theo trang, từ mốc after_seq.
   rpc ListRevokedCertificates(ListRevokedCertificatesRequest) returns (ListRevokedCertificatesResponse);
-  // Mở phiên cho agent đã xác thực. Lỗi: PERMISSION_DENIED kèm
-  // OpenSessionErrorReason. Phần mốc, policy và lệnh trả kèm do 06.1 và LLD
-  // luồng 9.3 bổ sung.
+  // Mở phiên cho agent đã xác thực và trả mốc từng luồng. Lỗi:
+  // PERMISSION_DENIED kèm OpenSessionErrorReason. Phần policy và lệnh trả
+  // kèm do LLD luồng 9.3 bổ sung.
   rpc OpenSession(OpenSessionRequest) returns (OpenSessionResponse);
   // Kiểm từng cặp thuộc Gateway gọi qua mTLS, theo dữ liệu đã commit.
   rpc CheckSessions(CheckSessionsRequest) returns (CheckSessionsResponse);
@@ -349,6 +513,16 @@ service AgentManagementService {
   rpc GetUninstallSecret(GetUninstallSecretRequest) returns (GetUninstallSecretResponse);
   // Cập nhật xác nhận lưu hoặc báo mất của đúng phiên hỗ trợ.
   rpc ReportUninstallSecret(ReportUninstallSecretRequest) returns (ReportUninstallSecretResponse);
+  // Giữ chỗ từng bản ghi chưa xác nhận, kiểm phiên hiện hành trong cùng giao
+  // dịch (06.1 "Trình tự ghi lô" bước 2). Lỗi: UplinkErrorReason.
+  rpc ReserveUplink(ReserveUplinkRequest) returns (ReserveUplinkResponse);
+  // Dời mốc và giải phóng đúng phần đã xác nhận sau khi bus nhận đủ (bước
+  // 4). Phiên cũ nhận REPLACED kể cả khi lô đã lên bus.
+  rpc CommitUplink(CommitUplinkRequest) returns (CommitUplinkResponse);
+  // Ghi khoảng Agent đã bỏ (loại 1), xoá chỗ giữ trong khoảng và dời mốc
+  // trong cùng giao dịch kiểm phiên (06.1 "Khai báo khoảng đã bỏ"). Không
+  // ghi bus. Lỗi: UplinkErrorReason như ReserveUplink.
+  rpc DeclareGap(DeclareGapRequest) returns (DeclareGapResponse);
 }
 ```
 
@@ -369,12 +543,23 @@ syntax = "proto3";
 package edr.internal.agentmanagement.v1;
 
 import "google/protobuf/timestamp.proto";
+import "edr/lab/uplink/v1/uplink.proto";
 
 service AgentAdministrationService {
+  // Chỉ API Gateway lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+  // Event Search dùng ảnh chụp này để ẩn sự kiện thuộc phạm vi bị chặn
+  // sau khôi phục (06.1 mục Q50). Lỗi UNAVAILABLE khi đọc PostgreSQL lỗi
+  // hoặc khi số khoảng vượt trần MaxUplinkHolds = 1024 (06.1 việc mở 17,
+  // đề xuất chưa chốt): lượt đọc kho dừng thay vì trả sự kiện lẽ ra phải ẩn.
+  rpc GetUplinkHolds(GetUplinkHoldsRequest) returns (GetUplinkHoldsResponse);
   rpc EmergencyRevokeCertificate(EmergencyRevokeCertificateRequest) returns (EmergencyRevokeCertificateResponse);
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
+  // Trang Tình trạng thu thập lấy số khoảng mất theo loại, chỉ trên bản cài
+  // thuộc nhóm hiện tại trong phạm vi actor. Lỗi PERMISSION_DENIED khi actor
+  // thiếu quyền đọc Máy; UNAVAILABLE khi đọc PostgreSQL lỗi.
+  rpc GetReceiveGapCounts(GetReceiveGapCountsRequest) returns (GetReceiveGapCountsResponse);
   rpc ListAgentGroups(ListAgentGroupsRequest) returns (ListAgentGroupsResponse);
   rpc CreateAgentGroup(CreateAgentGroupRequest) returns (CreateAgentGroupResponse);
   rpc ListEnrollmentTokens(ListEnrollmentTokensRequest) returns (ListEnrollmentTokensResponse);
@@ -384,6 +569,25 @@ service AgentAdministrationService {
   rpc GetEnrollmentRequest(GetEnrollmentRequestRequest) returns (GetEnrollmentRequestResponse);
   rpc ApproveEnrollmentRequest(ApproveEnrollmentRequestRequest) returns (ApproveEnrollmentRequestResponse);
   rpc RejectEnrollmentRequest(RejectEnrollmentRequestRequest) returns (RejectEnrollmentRequestResponse);
+}
+
+// Không có tham số: luôn lấy toàn bộ, vì Event Search lọc theo phạm vi
+// của actor sau khi áp chặn.
+message GetUplinkHoldsRequest {}
+
+// Ảnh chụp mọi khoảng chặn của các luồng đi vào kho sự kiện.
+message GetUplinkHoldsResponse {
+  repeated UplinkHold holds = 1; // Toàn bộ phạm vi, không lọc theo nhóm.
+  bool complete = 2; // Bắt buộc bật cả khi tập rỗng; thiếu thì dừng lượt đọc.
+}
+
+// Một khoảng số bị chặn của một luồng, theo khoá nguồn của sự kiện.
+message UplinkHold {
+  string agent_id = 1; // Bản cài, kể cả khi không còn tiến độ.
+  edr.lab.uplink.v1.Stream stream = 2; // Luồng của khoá nguồn.
+  bytes queue_epoch = 3; // 16 byte hoặc rỗng để chặn mọi epoch.
+  int64 first_seq = 4; // Cận dưới tính cả số này.
+  int64 last_seq = 5; // Cận trên tính cả số này.
 }
 
 message EmergencyRevokeCertificateRequest {
@@ -443,6 +647,30 @@ message MachineInstallation {
   string lifecycle = 6; // Vòng đời của bản cài này.
   string replaced_by = 7; // Trống nếu chưa thay hoặc bản cài thay thế nằm ngoài phạm vi.
   MachineCertificate certificate = 8; // Vắng mặt khi không có hồ sơ chứng chỉ.
+  repeated ReceiveGap receive_gaps = 9; // Khoảng thiếu dữ liệu của bản cài, mới ghi trước, tối đa 50.
+  google.protobuf.Timestamp last_seen_at = 10; // Lần thấy cuối qua phiên của bản cài, kể cả phiên đã đóng.
+  google.protobuf.Timestamp last_event_received_at = 11; // Giờ nhận của sự kiện mới đã commit, vắng mặt nếu chưa nhận.
+}
+
+// Loại khoảng mất (bản ghi server không nhận được), cùng giá trị với cột kind của agent_receive_gap (06.1).
+enum ReceiveGapKind {
+  RECEIVE_GAP_KIND_UNSPECIFIED = 0; // Giá trị mặc định của proto3, không bao giờ được gửi.
+  RECEIVE_GAP_KIND_AGENT_DROPPED = 1; // Agent khai báo đã bỏ bằng GapNotice: "Dữ liệu đã bị bỏ".
+  RECEIVE_GAP_KIND_QUEUE_RECREATED = 2; // Agent đổi queue_epoch: "Tạo lại hàng đợi, số mất chưa biết".
+  RECEIVE_GAP_KIND_SERVER_BEHIND = 3; // Mốc server thấp hơn mốc Agent báo: "Cần đối soát".
+}
+
+// Một khoảng mất đã ghi (06.1 bảng agent_receive_gap; LLD 9.1 mục 5.1).
+message ReceiveGap {
+  edr.lab.uplink.v1.Stream stream = 1; // Luồng có khoảng.
+  ReceiveGapKind kind = 2; // Loại khoảng, quyết định cách hiển thị.
+  bytes queue_epoch = 3; // Hàng đợi chứa khoảng; loại 2 là hàng đợi cũ.
+  int64 first_seq = 4; // Số đầu, tính cả số này.
+  int64 last_seq = 5; // Số cuối, tính cả số này; 0 khi chưa biết hàng đợi cũ dừng ở đâu (loại 2).
+  int64 dropped_records = 6; // Số bản ghi Agent báo đã bỏ; 0 khi không biết.
+  edr.lab.uplink.v1.GapReason agent_reason = 7; // Lý do Agent khai, chỉ có ở loại 1.
+  string session_id = 8; // Phiên đã ghi khoảng, để đối chiếu với log phiên.
+  google.protobuf.Timestamp recorded_at = 9; // Giờ server ghi khoảng, dùng để sắp.
 }
 
 message ListMachinesRequest {
@@ -616,6 +844,26 @@ message RejectEnrollmentRequestRequest {
 
 message RejectEnrollmentRequestResponse {
   EnrollmentRequest request = 1;
+}
+
+// Lấy số khoảng mất từ bản cài thuộc nhóm thực tại lúc đọc.
+message GetReceiveGapCountsRequest {
+  AdminActor actor = 1; // API Gateway lấy danh tính và nhóm từ IAM Check.
+}
+
+// Số khoảng mất theo từng loại có ít nhất một khoảng trong phạm vi.
+message GetReceiveGapCountsResponse {
+  repeated ReceiveGapCount counts = 1; // Rỗng nếu không có khoảng trong phạm vi.
+}
+
+// Tổng của một loại khoảng mất.
+message ReceiveGapCount {
+  // Giá trị của ReceiveGapKind: 1 Agent khai báo, 2 đổi epoch, 3 mốc server
+  // lùi. Giữ uint32 như mã hiện có; đổi sang enum là đổi hợp đồng.
+  uint32 kind = 1;
+  uint64 gaps = 2; // Số khoảng loại này.
+  uint64 known_records = 3; // Số bản ghi trong các khoảng biết được độ dài.
+  uint64 unknown_gaps = 4; // Số khoảng chưa biết số bản ghi.
 }
 ```
 

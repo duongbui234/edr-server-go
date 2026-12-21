@@ -1,0 +1,115 @@
+// Hợp đồng nội bộ API Gateway ↔ Event Search (06.23 mục 3, "Phần bổ sung
+// Phase 2"; 09.1). API Gateway đã kiểm phiên và quyền qua Identity & Access,
+// lấy ảnh chụp phạm vi chặn từ Agent Management, rồi gọi Event Search qua
+// mTLS nội bộ. Event Search là nơi duy nhất đọc kho ClickHouse cho Web
+// Console. Lỗi trả kèm ErrorInfo domain "event-search.edr" và các reason ở
+// internal/contract/eventsearchcontract.
+syntax = "proto3";
+
+package edr.internal.eventsearch.v1;
+
+import "google/protobuf/timestamp.proto";
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+
+// Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
+service EventSearchService {
+  // ReadEvents đọc danh sách sự kiện, một sự kiện theo event_id, hoặc giờ
+  // ghi kho cuối của một bản cài, trong phạm vi nhóm của actor và ẩn các số
+  // nằm trong phạm vi chặn. Lỗi: INVALID_ARGUMENT (EVENT_TIME_RANGE_LIMIT,
+  // EVENT_PAGE_LIMIT, bộ lọc hay cursor sai), RESOURCE_EXHAUSTED
+  // (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT), NOT_FOUND (sự kiện
+  // không có hoặc ngoài phạm vi), UNAVAILABLE (EVENT_QUERY_TIMEOUT, kho
+  // không trả lời, ảnh chụp phạm vi chặn thiếu).
+  rpc ReadEvents(ReadEventsRequest) returns (ReadEventsResponse);
+  // ReadCollection đọc tình trạng thu thập theo chặng (chuẩn hoá, ghi kho,
+  // DLQ, Agent) từ Prometheus. Chặng thiếu số đo trả status no_data, không
+  // trả lỗi; chỉ trả UNAVAILABLE khi không đọc được Prometheus.
+  rpc ReadCollection(ReadCollectionRequest) returns (ReadCollectionResponse);
+}
+
+// Một lượt đọc sự kiện. API Gateway điền actor và holds; truy vấn chọn một
+// trong ba dạng đọc.
+message ReadEventsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi do IAM xác nhận.
+  edr.internal.agentmanagement.v1.GetUplinkHoldsResponse holds = 2; // Ảnh chụp riêng cho lượt đọc này.
+  oneof query {
+    EventFilters filters = 3; // Danh sách có giới hạn và phân trang.
+    string event_id = 4; // Chi tiết, ID hex thường đủ 64 ký tự.
+    string last_ingest_agent_id = 5; // Bản cài vừa qua kiểm machines.read.
+  }
+}
+
+// Bộ lọc của danh sách sự kiện (GET /api/v1/events).
+message EventFilters {
+  string agent_id = 1; // Bỏ trống để tra mọi bản cài trong phạm vi.
+  uint32 class_uid = 2; // 0 nghĩa là mọi loại.
+  string time_basis = 3; // event (mặc định) hoặc received.
+  google.protobuf.Timestamp from = 4; // Cận dưới đóng, mặc định 24 giờ trước cận trên.
+  google.protobuf.Timestamp to = 5; // Cận trên mở, mặc định giờ của Event Search.
+  uint32 limit = 6; // 0 dùng 50, tối đa 200.
+  string cursor = 7; // Mốc phân trang mờ, không cấp phạm vi nhóm.
+}
+
+// Kết quả của ReadEvents: danh sách, một sự kiện, hoặc giờ ghi kho cuối.
+message ReadEventsResponse {
+  repeated EventItem items = 1; // Tối đa một dòng cho chi tiết; rỗng cho lần ghi kho cuối.
+  string next_cursor = 2; // Trống khi hết trang.
+  google.protobuf.Timestamp last_ingest_at = 3; // Vắng mặt khi bản cài không có sự kiện đọc được.
+}
+
+// Một sự kiện đã chuẩn hoá OCSF như kho lưu, sau khi lọc trường nhạy cảm.
+message EventItem {
+  string event_id = 1; // Định danh logic từ kho.
+  string agent_id = 2; // Bản cài đã gửi sự kiện.
+  string hostname = 3; // Tên lúc nhận lần đầu, rỗng nếu chưa biết.
+  uint32 class_uid = 4; // Loại OCSF.
+  uint32 status_id = 5; // Kết quả OCSF.
+  string ocsf_version = 6; // Phiên bản lược đồ chuẩn hoá.
+  google.protobuf.Timestamp time = 7; // Giờ phát sinh.
+  google.protobuf.Timestamp received_at = 8; // Giờ nhận.
+  google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
+  bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
+}
+
+// Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.
+message ReadCollectionRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi giới hạn nhóm chỉ nhận chặng Agent của nhóm mình.
+}
+
+// Tình trạng bốn chặng thu thập; mỗi chặng tính độc lập theo 9.1 mục 5.2.
+message ReadCollectionResponse {
+  CollectionStage normalize = 1; // Đơn vị tồn đọng là lô trên bus.
+  CollectionStage storage = 2; // Đơn vị tồn đọng là sự kiện chuẩn hoá trên bus.
+  CollectionStage dlq = 3; // Số đếm theo nguồn và mã lỗi, không có dữ liệu gốc.
+  CollectionStage agent = 4; // Bản ghi chờ gửi tại Agent theo Status, trong phạm vi nhóm của actor.
+}
+
+// Số đo của một chặng. Trường optional vắng nghĩa là thiếu số đo, khác với
+// giá trị 0 đo được.
+message CollectionStage {
+  string status = 1; // no_data, degraded, slow hoặc normal theo thứ tự 9.1 mục 5.2.
+  optional uint64 pending = 2; // Vắng khi thiếu số đo, 0 khi hàng đo được đang trống.
+  optional int64 oldest_age_ms = 3; // Tuổi ước lượng theo đồng hồ Prometheus.
+  optional int64 destination_error_ms = 4; // Chỉ có trong một chuỗi lỗi đang diễn ra.
+  optional double received_per_second = 5; // Lô/giây, chỉ chặng chuẩn hoá.
+  optional double normalized_per_second = 6; // Sự kiện/giây, chỉ chặng chuẩn hoá.
+  google.protobuf.Timestamp sampled_at = 7; // Mẫu cũ nhất trong các nguồn cần thiết.
+  repeated CollectionError errors = 8; // Số đếm theo mã, chỉ chặng DLQ.
+  repeated CollectionDeliveryFailure delivery_failures = 9; // Vắng nếu bản Vector chưa xuất bộ đếm ticket 21.
+  optional uint64 pending_payload_bytes = 10; // Byte payload chờ gửi, chỉ chặng Agent.
+  optional uint64 stale_installations = 11; // Bản cài có Status quá 90 giây, ra khỏi tổng; chỉ chặng Agent.
+}
+
+// Số bản ghi vào DLQ theo topic nguồn và mã lỗi (chặng DLQ).
+message CollectionError {
+  string source_topic = 1; // Topic nguồn trong danh sách đã biết.
+  string error_code = 2; // Mã đã giới hạn trong hợp đồng chuẩn hoá/ghi kho.
+  uint64 count = 3; // Bộ đếm do Vector xuất, có thể đặt lại khi tiến trình khởi động.
+}
+
+
+// Chỉ có mã lỗi hữu hạn của patch Vector; toạ độ phục hồi giữ ở log vận hành.
+message CollectionDeliveryFailure {
+  string error_code = 1; // DELIVERY_REJECTED hoặc DELIVERY_ERRORED.
+  uint64 count = 2; // Số lần giao thất bại trong chặng của Vector.
+}

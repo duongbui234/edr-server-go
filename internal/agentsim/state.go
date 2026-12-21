@@ -29,6 +29,16 @@ var migrationFiles embed.FS
 // chưa ghi gì, nên không bao giờ có số thứ tự đã cấp mà mất bản ghi.
 type State struct {
 	db *sql.DB
+	// path: đường dẫn tệp SQLite chính, để QueueUsage đo dung lượng thật của
+	// tệp chính và hai tệp -wal, -shm cạnh nó.
+	path string
+	// queueLimit: trần byte payload chờ gửi của mọi luồng (06.1 "Hàng đợi
+	// simulator"); mặc định DefaultQueueLimitBytes, đổi bằng SetQueueLimit.
+	// Là cấu hình của tiến trình, không lưu trong tệp.
+	queueLimit int64
+	// clock: đồng hồ ghi giờ xếp hàng và tính tuổi bản ghi chờ lâu nhất trong
+	// Status; mặc định đồng hồ hệ thống, test thay bằng SetClock.
+	clock Clock
 }
 
 // OpenState mở (tạo nếu chưa có) tệp trạng thái ở path và chạy migration.
@@ -51,11 +61,16 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 	//     ký nằm ở tệp path-wal, đi cùng tệp chính;
 	//   synchronous(FULL): mỗi commit đẩy xuống đĩa, mất điện không mất
 	//     chứng chỉ vừa nhận;
-	//   busy_timeout(5000): chờ tối đa 5 giây nếu tệp đang bị khoá.
+	//   busy_timeout(5000): chờ tối đa 5 giây nếu tệp đang bị khoá;
+	//   temp_store(MEMORY): bảng tạm và nhật ký của từng câu lệnh (ví dụ
+	//     DELETE nhiều dòng có trigger trong giao dịch khi hàng đợi đầy) nằm
+	//     trong bộ nhớ. Container lab chạy read_only, không có thư mục tạm
+	//     ghi được; thiếu pragma này SQLite báo "disk I/O error (6410)".
 	q := url.Values{}
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(FULL)")
 	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "temp_store(MEMORY)")
 	db, err := sql.Open("sqlite", "file:"+path+"?"+q.Encode())
 	if err != nil {
 		return nil, fmt.Errorf("mở trạng thái %s: %w", path, err)
@@ -76,7 +91,18 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migration trạng thái %s: %w", path, err)
 	}
-	return &State{db: db}, nil
+	return &State{db: db, path: path, queueLimit: DefaultQueueLimitBytes, clock: realClock{}}, nil
+}
+
+// SetClock thay đồng hồ ghi giờ xếp hàng và tính tuổi trong Status (đồng
+// hồ tiêm vào theo CODING_STANDARDS). Gọi trước khi xếp bản ghi.
+//
+// Tham số:
+//   - clock: đồng hồ mới; nil giữ đồng hồ hiện tại.
+func (s *State) SetClock(clock Clock) {
+	if clock != nil {
+		s.clock = clock
+	}
 }
 
 // Close đóng tệp trạng thái.

@@ -58,11 +58,12 @@ func TestTask02MTLSConditions(t *testing.T) {
 		if _, err := session.Flush(context.Background()); err != nil {
 			t.Fatalf("Flush: %v", err)
 		}
-		// Mốc khoá theo agent_id Gateway đọc từ URI của chứng chỉ.
-		if acked, ok := telemetryCursor(t, id.AgentID); !ok || acked != 3 {
-			t.Fatalf("mốc của agent %s = %d (có dòng: %v), mong đợi 3", id.AgentID, acked, ok)
-		}
 		session.Close()
+		// Mốc khoá theo agent_id Gateway đọc từ URI của chứng chỉ; HelloResult
+		// của phiên sau báo đúng mốc đó.
+		if acked := helloTelemetry(t, lab, id, st); acked != 3 {
+			t.Fatalf("HelloResult của agent %s báo mốc %d, mong đợi 3", id.AgentID, acked)
+		}
 	})
 
 	t.Run("3 chứng chỉ không do CA lab ký bị từ chối khi bắt tay", func(t *testing.T) {

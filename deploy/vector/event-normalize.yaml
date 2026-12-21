@@ -1,0 +1,376 @@
+# Event normalize (04.3; LLD 9.1 mục 3.1): đọc envelope RawUplinkBatch trên
+# agent.events.raw, tách lô, chuẩn hoá từng bản ghi sang OCSF v1.4.0 và ghi
+# events.norm với key agent_id (06.4 mục 1–3). Phần không chuẩn hoá được vào
+# events.raw.dlq với nguyên byte envelope và index gốc (06.4 mục 3). Khi
+# một đích từ chối hẳn, Vector có thể commit qua offset lỗi (#24543); bản vá
+# Kafka source báo toạ độ nguồn để phục hồi. Lỗi cấu hình
+# hay lỗi lập trình dừng partition (sink halt_partition).
+#
+# Tệp này, các chương trình event-normalize*.vrl và
+# descriptor uplink.desc được đóng gói trong image edr-vector
+# (deploy/docker/service.Dockerfile, target edr-vector); lúc build, image chạy "vector test" với tests/ để chặn ánh xạ
+# sai trước khi image ra đời. Compose chạy service event-normalize bằng
+# "event-normalize".
+#
+# Biến môi trường (biến bắt buộc thiếu hoặc rỗng thì Vector từ chối khởi
+# động; preflight edr-vector-preflight đọc cùng các biến này):
+#   EDR_EVENT_NORMALIZE_KAFKA_BROKERS  bắt buộc. Danh sách broker Kafka
+#                                      (host:port, cách nhau bằng dấu phẩy).
+#   EDR_KAFKA_USER, EDR_KAFKA_PASSWORD bắt buộc. Danh tính SCRAM của Event
+#                                      normalize trên Redpanda (06.4 mục 1).
+#   EDR_KAFKA_CA_FILE                  bắt buộc. Đường dẫn CA lab trong
+#                                      container, dùng để xác minh chứng chỉ
+#                                      của broker.
+#   EDR_VECTOR_KAFKA_SECURE            tuỳ chọn, mặc định true. Chỉ fixture
+#                                      test đặt false để tắt TLS và SCRAM với
+#                                      broker tạm; khi đó CA, user và mật
+#                                      khẩu vẫn phải có mặt nhưng không dùng.
+#   EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES tuỳ chọn, mặc định 2097152 (2 MiB,
+#                                      normcontract.DLQMaxMessageBytes). Trần
+#                                      producer; preflight kiểm cùng giá trị.
+
+# API của Vector: healthcheck của Compose gọi GET /health. Chỉ lắng nghe
+# 127.0.0.1 trong container, nên không service nào khác gọi được API quản trị.
+api:
+  enabled: true
+  address: 127.0.0.1:8686
+
+# Thư mục dữ liệu của Vector (volume vector-data trong Compose). Event
+# normalize không dùng buffer đĩa: bản ghi chưa xử lý nằm lại trên broker,
+# offset đã commit nằm ở consumer group.
+data_dir: /var/lib/vector
+
+sources:
+  # Xuất số đo nội bộ cùng exporter DLQ, không đưa chúng vào luồng sự kiện.
+  pipeline_metrics:
+    type: internal_metrics
+    # Lấy số đo nội bộ mỗi giây, để Prometheus (scrape 15 giây) luôn đọc
+    # được giá trị mới; để mặc định thì số đo có thể trễ một chu kỳ.
+    scrape_interval_secs: 1
+    tags:
+      # Chuỗi rỗng: không thêm nhãn host (tên container) vào số đo. Có nhãn
+      # này thì mỗi lần dựng lại container sinh chuỗi mới; Prometheus đã
+      # nhận diện pipeline qua đích scrape.
+      host_key: ""
+  # Envelope Gateway ghi trước khi trả Ack (06.1 "Trình tự ghi lô" bước 3).
+  raw_batches:
+    type: kafka
+    bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    # TLS tới broker (06.4 mục 1, ticket 12). Anchor dùng lại cho mọi nguồn
+    # và đích Kafka trong tệp.
+    tls: &kafka_tls
+      # Tắt thì kết nối broker không mã hoá và không xác minh broker. Chỉ
+      # fixture testcontainers đặt false cho broker tạm của nó.
+      enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      # CA lab dùng để xác minh chứng chỉ broker. Bắt buộc, không có mặc
+      # định: lùi về kho CA hệ thống thì Vector tin mọi CA công khai thay vì
+      # chỉ CA lab.
+      ca_file: "${EDR_KAFKA_CA_FILE:?đặt đường dẫn CA lab của Kafka}"
+    # Xác thực SCRAM với danh tính riêng của Event normalize; ACL trên broker
+    # chỉ cho danh tính này đọc nguồn và ghi đích của nó.
+    sasl: &kafka_sasl
+      # Cùng công tắc với TLS: chỉ fixture tắt.
+      enabled: ${EDR_VECTOR_KAFKA_SECURE:-true}
+      # Redpanda của lab chỉ bật SCRAM-SHA-256 (redpanda.yaml); cơ chế khác
+      # bị từ chối khi bắt tay.
+      mechanism: SCRAM-SHA-256
+      # Tên danh tính trên broker, ví dụ event-normalize trong Compose.
+      username: "${EDR_KAFKA_USER:?đặt danh tính Kafka}"
+      # Mật khẩu SCRAM của danh tính trên, từ biến môi trường của Compose.
+      password: "${EDR_KAFKA_PASSWORD:?đặt mật khẩu Kafka}"
+    topics: [agent.events.raw]
+    # Consumer group ổn định riêng của Event normalize (normcontract.ConsumerGroup):
+    # offset đã commit nằm ở broker, khởi động lại thì đọc tiếp từ đó; Event
+    # sink có group riêng nên hai chặng tiến độ độc lập (04.3).
+    group_id: edr-event-normalize
+    # Group chưa có offset (lab mới) thì đọc từ bản ghi cũ nhất còn giữ, để
+    # không bỏ envelope đã nằm trên bus trước khi Event normalize chạy lần đầu.
+    auto_offset_reset: earliest
+    # Giữ nguyên byte envelope; VRL tự giải mã để bắt lỗi envelope và để bản
+    # ghi lỗi giữ đúng byte gốc.
+    decoding:
+      codec: bytes
+    # Toạ độ nguồn và key, ghi vào trường của sự kiện để VRL dựng bản ghi lỗi
+    # (06.4 mục 3) và đối chiếu key với agent_id. Ghi rõ dù trùng mặc định,
+    # vì VRL phụ thuộc đúng các tên này.
+    key_field: message_key
+    topic_key: topic
+    partition_key: partition
+    offset_key: offset
+    headers_key: headers
+
+  # Đọc lịch sử bảo vệ bằng group riêng, giữ nguyên toạ độ nguồn cho DLQ.
+  scan_batches:
+    type: kafka
+    bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    tls: *kafka_tls
+    sasl: *kafka_sasl
+    topics: [agent.scan]
+    # Mốc SCAN độc lập với mốc của topic sự kiện thô chung.
+    group_id: edr-event-normalize-scan
+    # Group chưa có offset (lab mới) thì đọc từ bản ghi cũ nhất còn giữ, để
+    # không bỏ envelope đã nằm trên bus trước khi Event normalize chạy lần đầu.
+    auto_offset_reset: earliest
+    # Giữ nguyên byte envelope; VRL tự giải mã để bắt lỗi envelope và để bản
+    # ghi lỗi giữ đúng byte gốc.
+    decoding:
+      codec: bytes
+    # Toạ độ nguồn và key, ghi vào trường của sự kiện để VRL dựng bản ghi lỗi
+    # (06.4 mục 3) và đối chiếu key với agent_id. Ghi rõ dù trùng mặc định,
+    # vì VRL phụ thuộc đúng các tên này.
+    key_field: message_key
+    topic_key: topic
+    partition_key: partition
+    offset_key: offset
+    headers_key: headers
+
+  # Mốc 0 của bộ đếm DLQ cho từng mã lỗi (normcontract.ErrorCodes) của
+  # từng topic. Mỗi 15 giây cộng 0 vào từng chuỗi, để (1) chuỗi có mặt
+  # từ khi khởi động, Prometheus tính được mức tăng từ bản ghi lỗi đầu tiên;
+  # (2) prometheus_exporter không xoá chuỗi lâu không có lỗi (nó xoá chuỗi
+  # không được cập nhật trong flush_period_secs, mặc định 60 giây).
+  dlq_counts_baseline:
+    type: static_metrics
+    interval_secs: 15
+    namespace: edr
+    metrics:
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: INVALID_RAW_ENVELOPE}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: UNSUPPORTED_PAYLOAD}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: INVALID_PAYLOAD}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: UNSUPPORTED_EVENT}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: MISSING_EVENT_TIME}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: AUTH_ACTIVITY_UNSUPPORTED}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: AUTH_STATUS_UNSUPPORTED}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: AUTH_USER_MISSING}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: INVALID_SOURCE_IP}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.events.raw, error_code: INVALID_EVENT_FIELD}}
+
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: INVALID_RAW_ENVELOPE}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: UNSUPPORTED_PAYLOAD}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: INVALID_PAYLOAD}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: UNSUPPORTED_EVENT}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: MISSING_EVENT_TIME}}
+      - {name: event_normalize_dlq_records_total, kind: incremental, value: {counter: {value: 0}}, tags: {source_topic: agent.scan, error_code: INVALID_SCAN_EVENT}}
+
+  # Chỉ xuất bộ đếm từ finalizer Kafka. Không thêm host/PID theo từng
+  # container; Prometheus nhận diện pipeline qua đích scrape.
+  delivery_metrics:
+    type: internal_metrics
+    # Như pipeline_metrics: số đo mới mỗi giây.
+    scrape_interval_secs: 1
+    namespace: edr
+    tags:
+      host_key: ""
+
+transforms:
+  delivery_failures:
+    type: filter
+    inputs: [delivery_metrics]
+    condition: '.name == "kafka_source_delivery_failures_total"'
+
+  # Tách lô và ánh xạ OCSF; xem đầu tệp event-normalize.vrl.
+  normalize:
+    type: remap
+    inputs: [raw_batches, scan_batches]
+    file: /etc/edr/vector/event-normalize.vrl
+    # Chương trình không dùng "!" và không abort, nên hai nhánh dưới chỉ để
+    # phòng lỗi lập trình: sự kiện lỗi đi ra cổng normalize.dropped (tới
+    # halt_records, dừng partition) thay vì lặng lẽ đi tiếp với nội dung chưa
+    # chuẩn hoá hay bị bỏ.
+    drop_on_error: true
+    drop_on_abort: true
+    reroute_dropped: true
+
+  # Ánh xạ phần tử SCAN đã kiểm envelope; giữ nguyên sự kiện các luồng khác.
+  scan_history:
+    type: remap
+    inputs: [normalize]
+    file: /etc/edr/vector/event-normalize-scan.vrl
+    drop_on_error: true
+    drop_on_abort: true
+    reroute_dropped: true
+
+  # Chia hai đích theo dạng phần tử VRL trả về.
+  split_results:
+    type: route
+    inputs: [scan_history]
+    route:
+      # Sự kiện OCSF hợp lệ.
+      normalized: exists(.class_uid) && !exists(.edr_failure)
+      # Phần không chuẩn hoá được, kèm mã lỗi và toạ độ nguồn.
+      failed: exists(.edr_failure)
+
+  # Dựng bản ghi DLQ (byte envelope gốc, key, header) từ phần lỗi; xem đầu
+  # tệp event-normalize-dlq.vrl.
+  dlq_records:
+    type: remap
+    inputs: [split_results.failed]
+    file: /etc/edr/vector/event-normalize-dlq.vrl
+    # Chương trình không dùng "!" và không abort; như normalize, nhánh lỗi
+    # chỉ phòng lỗi lập trình và đi halt_records thay vì bị bỏ.
+    drop_on_error: true
+    drop_on_abort: true
+    reroute_dropped: true
+
+  # Bản ghi DLQ hoàn chỉnh đi dead_letters; thiếu toạ độ hay mã lỗi lạ đi
+  # halt_records.
+  dlq_route:
+    type: route
+    inputs: [dlq_records]
+    route:
+      ready: exists(.dlq_key) && .dlq_headers."edr-source-topic" == "agent.events.raw"
+      ready_scan: exists(.dlq_key) && .dlq_headers."edr-source-topic" == "agent.scan"
+      halt: exists(.halt_reason)
+
+  # Mỗi bản ghi đi DLQ tăng một lần bộ đếm edr_event_normalize_dlq_records_total
+  # với nhãn mã lỗi và topic nguồn. Hai nhãn đều thuộc tập cố định (mã lỗi đã
+  # kiểm trong event-normalize-dlq.vrl, topic theo cấu hình nguồn), không có
+  # Agent, số hay offset, nên số chuỗi có giới hạn (LLD 9.1 mục 5.2).
+  dlq_counts:
+    type: log_to_metric
+    inputs: [dlq_route.ready, dlq_route.ready_scan]
+    metrics:
+      - type: counter
+        # Sự kiện có trường này thì đếm một; cả hai nhánh DLQ đều có.
+        field: dlq_key
+        namespace: edr
+        name: event_normalize_dlq_records_total
+        tags:
+          error_code: '{{ dlq_headers."edr-error-code" }}'
+          source_topic: '{{ dlq_headers."edr-source-topic" }}'
+
+  # Gom mọi đường dừng partition, chỉ giữ lý do: nội dung bản ghi không đi
+  # tiếp tới sink nào (kể cả byte .message của nhánh lỗi VRL).
+  halt_records:
+    type: remap
+    inputs: [dlq_route.halt, dlq_route._unmatched, split_results._unmatched, normalize.dropped, scan_history.dropped, dlq_records.dropped]
+    source: |
+      . = {"halt_reason": string(.halt_reason) ?? "PROGRAMMING_ERROR"}
+
+sinks:
+  # Mỗi sự kiện hợp lệ một bản ghi JSON trên events.norm (normcontract.Topic),
+  # key agent_id (06.4 mục 1).
+  normalized_events:
+    type: kafka
+    inputs: [split_results.normalized]
+    bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    topic: events.norm
+    key_field: .edr.agent_id
+    encoding:
+      codec: json
+    # Chỉ xác nhận cho nguồn (và commit offset agent.events.raw) khi broker
+    # đã ghi sự kiện. Tắt thì Vector commit ngay khi đọc, Event normalize
+    # chết giữa chừng là mất sự kiện.
+    acknowledgements:
+      enabled: true
+    tls: *kafka_tls
+    sasl: *kafka_sasl
+    librdkafka_options:
+      # Broker chỉ xác nhận khi mọi bản sao đồng bộ đã ghi (như Gateway ghi
+      # agent.events.raw).
+      acks: all
+      # Producer không tạo bản sao hay đảo thứ tự khi tự gửi lại sau lỗi mạng.
+      enable.idempotence: "true"
+      # 0 = không hết hạn. NGOẠI LỆ ĐÃ CHỐT với quy tắc "thử lại có giới
+      # hạn" của CODING_STANDARDS (người dùng, 20/12/2026; LLD 9.1 mục 3.1
+      # và việc mở 8), cùng cách sink ClickHouse của Event sink (việc mở 5).
+      # Khi events.norm tạm thời không ghi được (broker khởi động lại, leader
+      # chưa sẵn sàng), librdkafka giữ sự kiện và gửi lại tới khi broker
+      # nhận, nên offset agent.events.raw đứng ở bản ghi chưa ghi xong. Để
+      # mặc định 300000 ms thì sau 5 phút sự kiện hết hạn, Vector đánh dấu
+      # lỗi giao và Kafka source commit vượt qua chúng khi bản ghi sau ghi
+      # được (#24543): mất sự kiện mà không ai lùi offset. Lỗi thuộc cả đích,
+      # không thuộc bản ghi nào (bản ghi hỏng đã tách sang DLQ trước sink),
+      # nên đây không phải vòng thử lại vô hạn trên một bản ghi hỏng.
+      # Pipeline đứng thì tuổi chờ trên bus của chặng Chuẩn hoá tăng:
+      # Tình trạng thu thập báo Chậm từ 60 giây, Suy giảm từ 300 giây (LLD
+      # 9.1 mục 5.2). Test: TestEventNormalizeHoldsOffsetWhileEventsNormUnwritable.
+      message.timeout.ms: "0"
+      # Cùng trần producer mà preflight kiểm với nguồn và các đích Kafka.
+      message.max.bytes: "${EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES:-2097152}"
+
+  # Bản ghi DLQ trên events.raw.dlq (normcontract.DLQTopic; 06.4 mục 1, 3):
+  # giá trị là byte envelope gốc, key và header do event-normalize-dlq.vrl
+  # dựng. Bình thường cả nhánh hợp lệ và nhánh DLQ đều cần được broker ghi.
+  # Nếu đích từ chối hẳn, xem ngoại lệ #24543 ở đầu tệp.
+  dead_letters:
+    type: kafka
+    inputs: [dlq_route.ready]
+    bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    topic: events.raw.dlq
+    key_field: .dlq_key
+    # Object chuỗi → header Kafka; mọi giá trị đã là chuỗi UTF-8.
+    headers_key: .dlq_headers
+    # raw_message: giá trị bản ghi đúng là byte của .message (envelope gốc),
+    # không bọc JSON, không mã hoá lại.
+    encoding: &dlq_encoding
+      codec: raw_message
+    # Như events.norm: chỉ xác nhận cho nguồn khi broker đã ghi bản ghi DLQ.
+    acknowledgements: &dlq_acks
+      enabled: true
+    tls: *kafka_tls
+    sasl: *kafka_sasl
+    librdkafka_options: &dlq_producer
+      # Như normalized_events: broker chỉ xác nhận khi mọi bản sao đồng bộ
+      # đã ghi.
+      acks: all
+      # Như normalized_events: gửi lại không tạo bản sao hay đảo thứ tự.
+      enable.idempotence: "true"
+      # 0 = không hết hạn. NGOẠI LỆ ĐÃ CHỐT như normalized_events (người
+      # dùng, 20/12/2026; LLD 9.1 việc mở 8): DLQ tạm thời không ghi được
+      # (broker hay leader chưa sẵn sàng) thì librdkafka giữ bản ghi và gửi
+      # lại thay vì báo lỗi sau 5 phút mặc định, nên offset nguồn đứng lại ở
+      # bản ghi chưa vào DLQ (spec 2.2 "DLQ ghi lỗi thì giữ offset"). Lỗi của
+      # cả đích, không phải của bản ghi: bản ghi không được xử lý lại, nên
+      # không thành vòng thử lại vô hạn trên một bản ghi hỏng. Cảnh báo khi
+      # pipeline đứng: tuổi chờ của chặng Chuẩn hoá như trên.
+      message.timeout.ms: "0"
+      # Mặc định 2 MiB như events.raw.dlq. Preflight kiểm trần này và trần
+      # DLQ còn chỗ cho header ngoài kích thước nguồn.
+      message.max.bytes: "${EDR_VECTOR_KAFKA_MAX_MESSAGE_BYTES:-2097152}"
+
+  # Giữ đích SCAN riêng, cùng định dạng và giới hạn với DLQ sự kiện thô.
+  scan_dead_letters:
+    type: kafka
+    inputs: [dlq_route.ready_scan]
+    bootstrap_servers: "${EDR_EVENT_NORMALIZE_KAFKA_BROKERS:?đặt danh sách broker Kafka}"
+    tls: *kafka_tls
+    sasl: *kafka_sasl
+    topic: agent.scan.dlq
+    key_field: .dlq_key
+    headers_key: .dlq_headers
+    encoding: *dlq_encoding
+    acknowledgements: *dlq_acks
+    librdkafka_options: *dlq_producer
+
+  # Bộ đếm DLQ theo mã lỗi (LLD 9.1 mục 5.2) cho Tình trạng thu thập. Cổng
+  # 9598 chỉ mở trong mạng data của Compose, không công bố ra máy chủ;
+  # Prometheus nội bộ (ticket 11) thu từ đây. Chỉ có số đếm, không có nội dung
+  # bản ghi.
+  normalize_metrics:
+    type: prometheus_exporter
+    inputs: [dlq_counts, dlq_counts_baseline, pipeline_metrics, delivery_failures]
+    address: 0.0.0.0:9598
+
+  # Lỗi cấu hình hoặc lỗi lập trình (thiếu toạ độ nguồn, mã lỗi ngoài tập cố
+  # định, nhánh route không khớp, lỗi chạy VRL): dừng partition và giữ offset
+  # để sửa cấu hình (06.4 mục 3). Vector 0.54 không có cách dừng một partition
+  # Kafka từ transform, nên sink này cố ý không bao giờ giao được: socket Unix
+  # trong thư mục chỉ đọc của image, không tiến trình nào tạo được. Sink giữ
+  # sự kiện và thử nối lại mãi; xác nhận của Kafka source đi theo thứ tự
+  # offset, nên mọi offset từ bản ghi này trở đi không được commit. Bộ đệm
+  # đầy (500 sự kiện) thì chặn cả pipeline. Khởi động lại sau khi sửa cấu
+  # hình thì đọc lại từ bản ghi này. Lỗi nối socket hiện trong log của
+  # Vector, không kèm nội dung bản ghi.
+  halt_partition:
+    type: socket
+    inputs: [halt_records]
+    mode: unix
+    path: /etc/edr/vector/halt-partition.sock
+    encoding:
+      codec: json
+    # Không kiểm lúc khởi động: socket không bao giờ tồn tại theo thiết kế.
+    healthcheck:
+      enabled: false
+    acknowledgements:
+      enabled: true

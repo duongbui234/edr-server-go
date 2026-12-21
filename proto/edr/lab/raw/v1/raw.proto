@@ -1,0 +1,34 @@
+// Envelope Agent Gateway ghi lên topic agent.events.raw hoặc agent.scan:
+// một khoảng số liên tiếp của một lô, kèm nhóm, tên Máy và giờ nhận
+// lần đầu do Agent Management giữ chỗ.
+//
+// Nguồn: LLD 06.4 (docs/06-thiet-ke-chi-tiet/04-luoc-do-su-kien.md), mục 2
+// "Envelope nội bộ và định danh". Tên, số trường và kiểu giữ đúng 06.4; đổi ở
+// đây thì đổi khối Protobuf của 06.4 cùng lúc (make proto-sync so hai bản).
+// Package có chữ "lab" vì envelope dùng chung descriptor với hợp đồng uplink
+// của lab (06.4: "dùng chung descriptor với 06.1"); Event normalize giải mã nó
+// bằng descriptor đó (LLD 9.1 mục 3.1).
+//
+// Quy tắc tiến hoá như uplink.proto: không đổi số hay kiểu của trường đã có;
+// bỏ trường thì đánh dấu reserved.
+syntax = "proto3";
+
+package edr.lab.raw.v1;
+
+import "edr/lab/uplink/v1/uplink.proto";
+
+// Một khoảng liền số sau khi bỏ phần đã xác nhận, dùng để chuẩn hoá từng bản ghi.
+message RawUplinkBatch {
+  // Danh tính từ chứng chỉ, cũng là key trên bus.
+  string agent_id = 1;
+  // Nhóm khi nhận, dùng để giới hạn quyền đọc lịch sử.
+  string group_id = 2;
+  // Giờ nhận đầu ở server, tránh kéo dài TTL khi gửi lại.
+  int64 first_received_time_unix_ms = 3;
+  // Khoảng số và payload tương ứng để tính đúng ID.
+  edr.lab.uplink.v1.UplinkBatch batch = 4;
+  // 16 byte từ Hello, tách các lần tạo lại hàng đợi.
+  bytes queue_epoch = 5;
+  // Tên Máy từ hồ sơ Agent khi giữ chỗ, tránh đổi tên sự kiện cũ.
+  string hostname = 6;
+}

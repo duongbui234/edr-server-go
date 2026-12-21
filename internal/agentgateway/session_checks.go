@@ -52,12 +52,13 @@ func NewSessionChecks(conn grpc.ClientConnInterface, instanceID string, timeout 
 // offset nào có ích, chỉ để lại một group mồ côi trong Redpanda sau mỗi lần
 // khởi động. Bắt đầu ở cuối topic vì CheckSessions lúc mở kiểm cả thay đổi đã
 // commit trước khi đọc bus. Trả lỗi khi cấu hình client sai.
-func NewDownlinkConsumer(brokers []string) (*kgo.Client, error) {
-	return kgo.NewClient(
+// kafkaOpts truyền cấu hình TLS và danh tính của service gọi.
+func NewDownlinkConsumer(brokers []string, kafkaOpts ...kgo.Opt) (*kgo.Client, error) {
+	return kgo.NewClient(append([]kgo.Opt{
 		kgo.SeedBrokers(brokers...),
 		kgo.ConsumeTopics(agentpresencecontract.DownlinkTopic), // Không group: client tự đọc mọi partition.
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),        // Chỉ đọc bản tin phát sau khi tiến trình mở.
-	)
+	}, kafkaOpts...)...)
 }
 
 // Run xử lý tin từ client và chụp toàn bộ phiên theo interval. Hai đường
