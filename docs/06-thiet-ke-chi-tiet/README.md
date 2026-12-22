@@ -16,6 +16,8 @@
 
 **Thay đổi 22/12/2026** Thêm bản nháp 06.16 cho Phase 3. **Đã chốt** (người dùng, 22/12/2026): người dùng duyệt LLD của Phase 3, không cần Techlead. Sửa theo: danh mục tính năng, kiểm tra bản nháp. Chưa sửa theo: 04.3 và ADR theo bảy thay đổi ở 06.16 mục 1.3, chờ duyệt.
 
+**Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt 06.16 cùng bảy thay đổi 04.3. Sửa theo: danh mục tính năng, 04.3 v0.14, ADR 0001, 0011, 0013, 06.4. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: các việc còn mở ở 06.16 mục 15.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -41,7 +43,7 @@ Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.ht
 | Tài liệu | Nội dung trong bản nháp |
 | --- | --- |
 | [LLD luồng 9.1 · Xử lý sự kiện](09-01-xu-ly-su-kien.md) | Luồng hoàn chỉnh từ phiên agent đã xác thực đến kho sự kiện, module Go, Vector/VRL, lỗi, quan sát, cài đặt và hợp đồng với console. Mã 06.x của luồng 9.1 cần đối chiếu với danh mục 06 của dự án. |
-| [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Bản nháp chờ người dùng duyệt. Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi 04.3 đi kèm. |
+| [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
 
 04.3 còn dẫn **06.17** cho IoC, **06.19** cho Alert Management và console cảnh báo, **06.20** cho chữ ký Kaspersky và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 

@@ -97,8 +97,32 @@ Thời điểm kho ghi một bản của **sự kiện**. Các bản sao của c
 **Cảnh báo tại máy**
 Phát hiện do lớp bảo vệ trên **máy** báo lên. EDR Server tiếp nhận phát hiện này như một **sự kiện**.
 
+**Mốc đọc an toàn**
+Giờ ghi kho mà mọi **sự kiện** ghi trước đó đều đã đọc được. Việc phát hiện chỉ đọc tới mốc này để không bỏ sót **sự kiện** của một lần ghi chậm. Khác với **mốc nhận**, vốn đếm **bản ghi nguồn** của từng **Agent**.
+
+**Luật phát hiện**
+Điều kiện mà EDR Server so với các **sự kiện** đã lưu. Luật lọc xét từng **sự kiện**. Luật đếm xét số **sự kiện** có chung một **thực thể** trong một khoảng thời gian.
+
+**Chế độ luật**
+Cho biết **luật phát hiện** đang ở mức nào: Nháp (không chạy), Chạy thử (có **kết quả khớp luật** nhưng không tạo **cảnh báo**), Bật cảnh báo, hoặc Tạm dừng.
+
 **Kết quả khớp luật**
-Lần một hoặc nhiều **sự kiện** thỏa điều kiện của luật phát hiện. Luật ở chế độ chạy thử vẫn có thể tạo kết quả khớp.
+Lần một hoặc nhiều **sự kiện** thỏa điều kiện của **luật phát hiện**. Luật ở chế độ Chạy thử vẫn có thể tạo kết quả khớp.
+
+**Khoảng trống phát hiện**
+Một đoạn thời gian ghi kho mà một **luật phát hiện** chưa quét, hoặc quét chưa đủ. Dữ liệu vẫn có thể còn trong kho, khác với **khoảng mất** là dữ liệu chưa từng tới server.
+
+**Quét bù**
+Việc cho một **luật phát hiện** đọc lại một **khoảng trống phát hiện**. **Sự kiện** đã khớp trước đó không bị tính lần nữa.
+
+**Thực thể**
+Thứ mà các **kết quả khớp luật** trong một **cảnh báo** có chung, như một bản cài **Agent**, một địa chỉ IP hoặc một tài khoản.
+
+**Cửa sổ gộp**
+Khoảng thời gian mà các **kết quả khớp luật** của cùng một luật và cùng một **thực thể** được gộp vào một **cảnh báo**. Sang cửa sổ mới thì có **cảnh báo** mới.
+
+**Cooldown**
+Khoảng cách tối thiểu giữa hai lần cập nhật của cùng một **cảnh báo**. Kết quả tới trong lúc chờ được cộng dồn, không bị bỏ.
 
 **Cảnh báo**
 Hồ sơ về một phát hiện mà đội SOC có thể xem và xử lý trên console. Một cảnh báo có thể gộp nhiều **kết quả khớp luật**, có số lần xuất hiện và trạng thái xử lý.

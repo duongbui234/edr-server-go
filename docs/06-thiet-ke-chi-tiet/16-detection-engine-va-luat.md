@@ -1,10 +1,12 @@
 # 06.16 – Detection engine và luật phát hiện
 
-**HLD cha** [04.3 v0.13, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
+**HLD cha** [04.3 v0.14, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
 **Mã** 06.16<br>
-**Trạng thái** Bản nháp, chờ người dùng duyệt. Phase 3 do người dùng duyệt, không cần Techlead (người dùng, 22/12/2026). Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ, chưa có mã triển khai.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ, chưa có mã triển khai.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
+
+**Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt LLD này cùng bảy thay đổi 04.3 ở mục 1.3. (1) Kịch bản `mscfile`: lab chấp nhận giới hạn, bản nghiệm thu xin đội Agent thu thêm nhóm khoá registry này. (2) Cửa sổ gộp bắt đầu lúc 03:00 giờ Việt Nam thay cho 00:00 UTC. (3) Ngưỡng của luật đếm tối đa 500. (4) Lỗi danh sách sự kiện ở việc mở 2 sửa trong PR riêng, trước khi viết mã Phase 3. Sửa theo: mục 1.3, 3.4, 8.1, 12–14, việc mở 1, 2, 6, 10; 04.3 v0.14, ADR 0001, 0011, 0013, 06.4, GLOSSARY, kế hoạch và README của thư mục. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: 04.2 mục 11 (chờ đội Agent); 06.1, LLD 9.1 và `scripts/lab-restore.sh` về việc dừng Detection engine khi khôi phục (bước 4 của mục 14).
 
 ## 1. Mục tiêu và ranh giới
 
@@ -35,9 +37,9 @@ Việc khó không nằm ở câu so khớp. Nó nằm ở chỗ **không bỏ s
 
 ### 1.3 Thay đổi 04.3 đi kèm
 
-04.3 mục 18 yêu cầu sửa HLD trước khi LLD làm khác. Bảy thay đổi dưới đây cần bạn duyệt cùng LLD. Sau khi duyệt, 04.3 lên v0.14.
+04.3 mục 18 yêu cầu sửa HLD trước khi LLD làm khác. Bảy thay đổi dưới đây **đã chốt** cùng LLD (người dùng, 22/12/2026) và đã đưa vào 04.3 v0.14.
 
-| # | 04.3 đang ghi | Đề xuất | Lý do |
+| # | 04.3 v0.13 ghi | Từ v0.14 | Lý do |
 | --- | --- | --- | --- |
 | 1 | 9.10 phần B, 8.1, 12.2: mỗi luật tức thời là một materialized view trên `events`, ghi sang `signals`. | Bỏ view và `signals`. Luật tức thời là luật lọc quét mỗi giây bằng cùng đường đọc với luật theo lịch. | Thử trên ClickHouse 26.3: view luật gặp dữ liệu không ép kiểu được thì **INSERT của Event sink trả HTTP 400** dù dòng đã vào `events`, tức một luật sai làm tắc cả đường ghi. Thiết lập bỏ qua lỗi áp cho mọi view, kể cả view ghi chính. View cũng chạy trước khi loại bản sao và phạm vi chặn, nên vẫn phải đọc lại kho. Một lượt quét của 50 luật mất khoảng 0,1 giây (mục 4.7). |
 | 2 | 9.10 bước 12, 12.2: ghi kết quả khớp vào `events`. | Kết quả khớp chỉ nằm trong PostgreSQL của Detection engine. Console lấy ID từ đây rồi mở nội dung ở Event Search. | Bỏ trùng cần khoá duy nhất và giao dịch, ClickHouse không có. Ghi thêm bản thứ hai thì phải giữ hai nơi khớp nhau và cấp quyền ghi kho cho Detection engine. Giải quyết 06.4 việc mở 2. |
@@ -158,7 +160,7 @@ Chuyển thẳng cảnh báo tại máy cũng là một luật lọc, nên có s
 | --- | --- | --- |
 | `certutil -urlcache` | `class_uid=1007 activity_id=1 process.cmd_line="*certutil*" process.cmd_line="*urlcache*"` | Làm được. Không so dấu `-`, vì `certutil /urlcache` chạy như nhau. |
 | `schtasks /create` | `class_uid=1007 activity_id=1 process.cmd_line="*schtasks*" process.cmd_line="*/create*"` | Làm được. Sự kiện 4698 (class 1006) bắt thêm trường hợp tạo tác vụ không qua `schtasks`. |
-| Ghi khoá `mscfile\shell\open\command` | `class_uid=1007 activity_id=1 process.cmd_line="*mscfile*shell*open*command*"` | **Chỉ bắt được một phần.** Agent không thu registry ở bản 01/04 (04.2 mục 11), nên chỉ thấy khi khoá được ghi bằng dòng lệnh như `reg add`. Mã độc gọi thẳng API registry thì không thấy. Cần PO chốt (việc mở 1). |
+| Ghi khoá `mscfile\shell\open\command` | `class_uid=1007 activity_id=1 process.cmd_line="*mscfile*shell*open*command*"` | **Chỉ bắt được một phần.** Agent không thu registry ở bản 01/04 (04.2 mục 11), nên chỉ thấy khi khoá được ghi bằng dòng lệnh như `reg add`. Mã độc gọi thẳng API registry thì không thấy. Lab chấp nhận giới hạn này (việc mở 1). |
 
 ## 4. Đọc kho sự kiện
 
@@ -812,7 +814,17 @@ Người dùng cho luật chạy lại đúng lúc mốc an toàn còn nhỏ hơ
 alert_id = SHA-256("edr-alert-v1" \n rule_id \n đầu cửa sổ gộp (mili giây) \n thực thể)
 ```
 
-Thực thể đứng cuối vì nó là phần duy nhất có thể chứa ký tự xuống dòng. **Cửa sổ gộp** mặc định 24 giờ, tính từ 00:00 UTC, theo giờ phát sinh của sự kiện mới nhất trong lần ghi. Cuộc tấn công kéo dài qua ranh giới này thành hai cảnh báo.
+Thực thể đứng cuối vì nó là phần duy nhất có thể chứa ký tự xuống dòng. **Cửa sổ gộp** mặc định 24 giờ, tính từ **03:00 giờ Việt Nam** (20:00 UTC hôm trước), theo giờ phát sinh của sự kiện mới nhất trong lần ghi. Cuộc tấn công kéo dài qua ranh giới này thành hai cảnh báo, nên ranh giới đặt vào giờ ít việc, không phải giờ vào ca.
+
+```text
+gốc        = 1970-01-01 20:00 UTC          giờ trong ngày lấy từ EDR_DETECTION_ENGINE_GROUP_START
+đầu cửa sổ = gốc + floor((giờ phát sinh − gốc) / group_seconds) × group_seconds
+
+02:59 ngày 21/12 giờ Việt Nam  ──►  cửa sổ bắt đầu 03:00 ngày 20/12
+03:00 ngày 21/12 giờ Việt Nam  ──►  cửa sổ bắt đầu 03:00 ngày 21/12, cảnh báo mới
+```
+
+Đầu cửa sổ nằm trong `alert_id`. Đổi cấu hình này khi hệ thống đang chạy thì cảnh báo đang gộp dở tách thành hai một lần, không mất kết quả nào.
 
 **Cooldown** mặc định 5 phút. Bản tin đầu tiên của một cảnh báo gửi ngay. Kết quả tới sau được cộng vào `alert_group` và chờ tới `last_sent_at + cooldown`, nhưng không bao giờ xa hơn hiện tại cộng cooldown. Một goroutine gửi các cảnh báo tới giờ mỗi giây; giờ gửi xa hơn mức đó nghĩa là đồng hồ PostgreSQL vừa lùi, nên cũng coi như tới giờ. Ràng buộc trong bảng bắt phần chờ nào cũng phải có giờ gửi, nên không thể bị quên, kể cả khi luật bị tạm dừng hoặc xoá.
 
@@ -1282,6 +1294,7 @@ message Match {
 | `EDR_DETECTION_ENGINE_MAX_MATCHES` | `5000` | M của mục 4.2, phải dương |
 | `EDR_DETECTION_ENGINE_ALERT_MATCHES` | `1000` | Trần kết quả của một cảnh báo, ít nhất 1.000 (hai lần N lớn nhất, mục 3.3) |
 | `EDR_DETECTION_ENGINE_DAILY_MATCHES` | `50000` | Trần kết quả của một luật một ngày, phải dương. Trần cuối bằng hai lần số này |
+| `EDR_DETECTION_ENGINE_GROUP_START` | `20:00` | Giờ UTC bắt đầu cửa sổ gộp (mục 8.1), dạng `HH:MM`. Mặc định là 03:00 giờ Việt Nam. Sai khuôn thì dịch vụ không khởi động |
 
 | Metric | Cảnh báo vận hành khi |
 | --- | --- |
@@ -1309,6 +1322,7 @@ Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integrat
 | **Đối chiếu ngẫu nhiên** | Sinh ngẫu nhiên sự kiện gửi muộn và bản sao. Hợp kết quả của nhiều lát nhỏ, kết quả của một lát lớn và kết quả tính tay bằng Go phải bằng nhau. Làm lại với một phần sự kiện bị chặn rồi gỡ, cửa sổ 10, 90 và 180 phút: quét thường hợp với quét bù phải bằng tính tay |
 | Gỡ chặn | Cửa sổ gồm phần vừa gỡ và phần ghi kho sau đó; gỡ khi luật đang tạm dừng; 8 bản cùng thấy phạm vi đổi chỉ sinh một khoảng trống |
 | Lát quá nặng | Một IP dò 1.000 lần mỗi giây trong 10 phút: vẫn có cảnh báo, có khoảng trống `overflow`, các luật khác không trễ. 5 lát đọc gọn liền nhau chỉ sinh một khoảng trống |
+| Cửa sổ gộp | Hai sự kiện cùng thực thể lúc 02:59 và 03:00 giờ Việt Nam thành hai cảnh báo; lúc 03:00 và 02:59 hôm sau thành một; cửa sổ 1 giờ và 7 ngày; chạy lại cho cùng `alert_id` |
 | Trần lưu | Chạm trần mỗi cảnh báo thì có bản tin `count = 0` với giờ cuối mới; hết 50.000 thì thực thể mới vẫn có cảnh báo; hết 100.000 thì ghi `overflow`; quét bù không ăn vào trần ngày; dòng đã có trong sổ không chiếm chỗ của dòng mới |
 | Đồng hồ | INSERT kéo dài 4 giây trong khi luật chạy mỗi giây, không sót sự kiện nào; đồng hồ kho lùi 30 giây thì luật 60 giây và luật đang tạm dừng cũng được lùi mốc; đồng hồ PostgreSQL lùi 5 giờ thì luật vẫn chạy và cooldown vẫn gửi |
 | Gộp lô | 6 luật bật lệch nhau nhập một lô sau tối đa hai vòng; luật đang lỗi chạy riêng, luật còn lại vẫn chung lô |
@@ -1332,10 +1346,10 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 
 | Bước | Việc | Xong khi |
 | --- | --- | --- |
-| 1 | Sửa 04.3 lên v0.14, ADR 0001, ADR 0011, thêm ADR về bỏ view luật, GLOSSARY, 06.4 | Bạn duyệt |
-| 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, sửa lỗi ở việc mở 2 | Test Phase 2 giữ nguyên và xanh |
+| 1 | Sửa 04.3 lên v0.14, ADR 0001, ADR 0011, thêm ADR 0013 về bỏ view luật, GLOSSARY, 06.4 | **Đã xong** (22/12/2026) |
+| 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | Test Phase 2 giữ nguyên và xanh |
 | 3 | Migration `00002`, tài khoản `edr_detection` | Test quyền đạt |
-| 4 | Khung dịch vụ, DDL, `ledger` | Nhóm ca sổ khớp và tranh chấp đạt |
+| 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy |
 | 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed | Ca lab 1–3 đạt. **Hết việc 3.1** |
 | 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên đạt |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
@@ -1348,13 +1362,13 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. 06.19 cầ
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Kịch bản TCVN ghi khoá `mscfile`.** Agent không thu registry nên luật ở mục 3.4 chỉ bắt được khi khoá ghi bằng dòng lệnh. Ba hướng: (a) chấp nhận và công bố giới hạn; (b) nhờ đội Agent thu riêng nhóm khoá này; (c) bắt dấu hiệu kế tiếp là `eventvwr.exe` sinh tiến trình lạ, cần Agent gửi tên tiến trình cha, hiện chỉ có PID. **Đề xuất của người viết, chưa chốt:** (a) cho lab, xin (b) cho bản nghiệm thu. | [Kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md) · 04.2 mục 11 | PO, đội Agent | Trước bước 9 |
-| 2 | **Danh sách sự kiện hết bộ nhớ khi không lọc Agent.** Lỗi có từ Phase 2, tìm thấy khi đo cho LLD này. `readStore` chọn lần ghi đầu cho mọi sự kiện trong khoảng giờ rồi mới phân trang. 120.000 sự kiện dùng 157 MiB; 180.000 sự kiện vượt trần 256 MiB và console báo "chưa đọc được kho sự kiện". Mặc định 24 giờ thì chỉ cần hơn 2 sự kiện mỗi giây. Cách sửa đã đo: lấy trước số ứng viên vừa đủ một trang, 57 MiB và 1,1 giây trên 17 triệu dòng, kết quả giống hệt. | `internal/eventsearch/clickhouse.go`, hàm `readStore` | Dev backend | Bước 2, hoặc sửa riêng sớm hơn |
+| 1 | **Kịch bản TCVN ghi khoá `mscfile`.** Agent không thu registry nên luật ở mục 3.4 chỉ bắt được khi khoá ghi bằng dòng lệnh. Ba hướng: (a) chấp nhận và công bố giới hạn; (b) nhờ đội Agent thu riêng nhóm khoá này; (c) bắt dấu hiệu kế tiếp là `eventvwr.exe` sinh tiến trình lạ, cần Agent gửi tên tiến trình cha, hiện chỉ có PID. **Đã chốt** (người dùng, 22/12/2026): (a) cho lab, giới hạn ghi ở 04.3 mục 15; xin (b) cho bản nghiệm thu. Còn mở: đội Agent trả lời về (b). | [Kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md) · 04.2 mục 11 | PO, đội Agent | Trước bước 9 |
+| 2 | **Danh sách sự kiện hết bộ nhớ khi không lọc Agent.** Lỗi có từ Phase 2, tìm thấy khi đo cho LLD này. `readStore` chọn lần ghi đầu cho mọi sự kiện trong khoảng giờ rồi mới phân trang. 120.000 sự kiện dùng 157 MiB; 180.000 sự kiện vượt trần 256 MiB và console báo "chưa đọc được kho sự kiện". Mặc định 24 giờ thì chỉ cần hơn 2 sự kiện mỗi giây. Cách sửa đã đo: lấy trước số ứng viên vừa đủ một trang, 57 MiB và 1,1 giây trên 17 triệu dòng, kết quả giống hệt. **Đã chốt** (người dùng, 22/12/2026): sửa riêng ở PR #5, không chờ bước 2. | `internal/eventsearch/clickhouse.go`, hàm `readStore` | Dev backend | Bước 2, hoặc sửa riêng sớm hơn |
 | 3 | **Giới hạn thời gian INSERT của Event sink.** INSERT treo giữ mốc của mọi luật. `max_execution_time` dừng được INSERT và trả HTTP 408, nhưng chưa biết Vector coi 408 là lỗi tạm hay bỏ lô. Hiện chỉ cảnh báo khi mốc chậm. | Mục 4.1 · [LLD 9.1 mục 3.2](09-01-xu-ly-su-kien.md) | Dev backend | Bước 9 |
 | 4 | **Luật SQL của gói luật có ký.** Đã thử hướng hộp cát: Detection engine đọc sự kiện hợp lệ trước, đưa vào ClickHouse dạng bảng ngoài, rồi chạy SQL của luật bằng tài khoản không có quyền trên bảng nào. Tài khoản đó không đọc được `edr.events`, `system.query_log`, `url()`, `file()`. Cần gói luật và cách ký trước. | 04.3 mục 9.10, mục 17 việc mở 4 | Dev backend, PO | Khi có Update Service (06.20) |
 | 5 | **Đối chiếu lùi IoC.** Mục 7 có chỗ cho lý do `ioc`. Quét 500 IP trên 6 giờ dữ liệu mất 0,23 giây khi lọc theo cột `src_ip`. Hash và IP đích hiện chỉ có trong `raw`; 06.17 cần tách cột riêng trước khi quét lùi 7 ngày. | 04.3 mục 9.10–9.11 | Dev backend | Khi viết 06.17 |
-| 6 | **Ranh giới cửa sổ gộp.** Cửa sổ cố định bắt đầu 00:00 UTC, tức 07:00 giờ Việt Nam, ngay giờ vào ca. Cuộc tấn công qua giờ này thành hai cảnh báo. Có thể dời đầu cửa sổ sang giờ ít việc hơn, ví dụ 03:00 giờ Việt Nam, bằng một cấu hình của server. | Mục 8.1 | Người dùng | Trước bước 5 |
+| 6 | **Ranh giới cửa sổ gộp.** Cửa sổ cố định bắt đầu 00:00 UTC, tức 07:00 giờ Việt Nam, ngay giờ vào ca. Cuộc tấn công qua giờ này thành hai cảnh báo. Có thể dời đầu cửa sổ sang giờ ít việc hơn, ví dụ 03:00 giờ Việt Nam, bằng một cấu hình của server. **Đã chốt** (người dùng, 22/12/2026): 03:00 giờ Việt Nam, đặt được bằng `EDR_DETECTION_ENGINE_GROUP_START`. | Mục 8.1 | Người dùng | Trước bước 5 |
 | 7 | **Trường OCSF của bản tin.** `finding_info.analytic`, `attacks`, `related_events` và `risk_score` lấy theo trí nhớ về Detection Finding, chưa đối chiếu schema v1.4.0. Làm cùng 06.4 việc mở 14. | Mục 8.2 | Dev backend | Bước 5 |
 | 8 | **Bản cài và Máy.** Thực thể mặc định là bản cài, vì sự kiện chỉ có `agent_id`. Máy cài lại Agent trong ngày sẽ có hai cảnh báo. Alert Management có thể nối hai bản cài về một Máy khi hiển thị. | Mục 8.1 | Dev backend | Khi viết 06.19 |
 | 9 | **Trần số luật và kích thước thật.** Các trần ở mục 4.2 và 4.7 suy từ máy phát triển và dữ liệu tổng hợp. | R7 (03c) | Dev backend | Bước 9 |
-| 10 | **Ngưỡng đếm trên 500.** Câu đếm trả và lưu từng sự kiện của cửa sổ, nên N bị giới hạn ở 500. Luật cần ngưỡng hàng nghìn, ví dụ quét cổng, phải có cách đếm không lưu từng sự kiện. | Mục 3.3, 4.2 | Dev backend | Khi có luật cần tới |
+| 10 | **Ngưỡng đếm trên 500.** Câu đếm trả và lưu từng sự kiện của cửa sổ, nên N bị giới hạn ở 500. Luật cần ngưỡng hàng nghìn, ví dụ quét cổng, phải có cách đếm không lưu từng sự kiện. **Đã chốt** (người dùng, 22/12/2026): giữ trần 500 cho Phase 3. Còn mở: cách đếm cho ngưỡng lớn hơn. | Mục 3.3, 4.2 | Dev backend | Khi có luật cần tới |
