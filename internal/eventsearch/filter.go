@@ -12,20 +12,22 @@ import (
 
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // readQuery giữ bộ lọc đã kiểm dùng cho SQL và bằng chứng audit.
 type readQuery struct {
-	AgentID    string     `json:"agent_id,omitempty"`    // UUID chuẩn của bản cài, nếu lọc.
-	EventID    string     `json:"event_id,omitempty"`    // ID chuẩn cho chi tiết.
-	LastIngest bool       `json:"last_ingest,omitempty"` // Tìm mốc của bản cài trong toàn bộ lịch sử còn hạn.
-	ClassUID   uint32     `json:"class_uid,omitempty"`   // 0 bỏ lọc loại.
-	TimeBasis  string     `json:"time_basis,omitempty"`  // Giờ phát sinh hoặc nhận.
-	From       *time.Time `json:"from,omitempty"`        // Khoảng đã áp dụng, vắng ở chi tiết và lần ghi cuối.
-	To         *time.Time `json:"to,omitempty"`          // Cận trên (không gồm) của khoảng đã áp dụng; vắng cùng lúc với From.
-	Limit      uint32     `json:"limit,omitempty"`       // Số dòng công khai tối đa của trang.
-	cursor     pageCursor // Mốc trang đã kiểm, không vào bằng chứng bộ lọc.
+	AgentID    string           `json:"agent_id,omitempty"`    // UUID chuẩn của bản cài, nếu lọc.
+	EventID    string           `json:"event_id,omitempty"`    // ID chuẩn cho chi tiết.
+	LastIngest bool             `json:"last_ingest,omitempty"` // Tìm mốc của bản cài trong toàn bộ lịch sử còn hạn.
+	ClassUID   uint32           `json:"class_uid,omitempty"`   // 0 bỏ lọc loại.
+	TimeBasis  string           `json:"time_basis,omitempty"`  // Giờ phát sinh hoặc nhận.
+	From       *time.Time       `json:"from,omitempty"`        // Khoảng đã áp dụng, vắng ở chi tiết và lần ghi cuối.
+	To         *time.Time       `json:"to,omitempty"`          // Cận trên (không gồm) của khoảng đã áp dụng; vắng cùng lúc với From.
+	Limit      uint32           `json:"limit,omitempty"`       // Số dòng công khai tối đa của trang.
+	agent      uuid.UUID        // AgentID đã phân tích, cho đường đọc kho; uuid.Nil khi không lọc.
+	after      eventread.Cursor // Mốc trang đã kiểm, không vào bằng chứng bộ lọc.
 }
 
 // pageCursor mang khoá sắp xếp và khoảng gốc để trang sau giữ mặc định 24h.
@@ -61,7 +63,7 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 		if err != nil || id == uuid.Nil {
 			return q, invalid
 		}
-		q.LastIngest, q.AgentID = true, id.String()
+		q.LastIngest, q.AgentID, q.agent = true, id.String(), id
 		return q, nil
 	case *es.ReadEventsRequest_Filters:
 		// Đi tiếp sau switch để kiểm bộ lọc danh sách.
@@ -89,7 +91,7 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 		if err != nil || id == uuid.Nil {
 			return q, invalid
 		}
-		q.AgentID = id.String()
+		q.AgentID, q.agent = id.String(), id
 	}
 
 	to := now
@@ -100,16 +102,17 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 		to = t.AsTime()
 	}
 	cursor := f.GetCursor()
+	var page pageCursor
 	if cursor != "" {
 		if len(cursor) > maxCursorLength {
 			return q, invalid
 		}
 		raw, err := base64.RawURLEncoding.DecodeString(cursor)
-		if err != nil || json.Unmarshal(raw, &q.cursor) != nil || !contract.ValidEventID(q.cursor.EventID) || q.cursor.Basis != q.TimeBasis {
+		if err != nil || json.Unmarshal(raw, &page) != nil || !contract.ValidEventID(page.EventID) || page.Basis != q.TimeBasis {
 			return q, invalid
 		}
 		if f.GetTo() == nil {
-			to = time.UnixMilli(q.cursor.ToMS).UTC()
+			to = time.UnixMilli(page.ToMS).UTC()
 		}
 	}
 	from := to.Add(-contract.DefaultRange)
@@ -120,7 +123,7 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 		}
 		from = f.GetFrom().AsTime()
 	case cursor != "":
-		from = time.UnixMilli(q.cursor.FromMS).UTC()
+		from = time.UnixMilli(page.FromMS).UTC()
 	}
 	if !validReadTime(timestamppb.New(from)) || !validReadTime(timestamppb.New(to)) || !from.Before(to) {
 		return q, invalid
@@ -128,12 +131,28 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 	if to.Sub(from) > contract.MaxRange {
 		return q, rpcerr.New(codes.InvalidArgument, contract.Domain, contract.RangeLimitReason, "vượt giới hạn 30 ngày")
 	}
-	if cursor != "" && (q.cursor.FromMS != from.UnixMilli() || q.cursor.ToMS != to.UnixMilli() ||
-		q.cursor.TimeMS < q.cursor.FromMS || q.cursor.TimeMS >= q.cursor.ToMS) {
-		return q, invalid
+	if cursor != "" {
+		if page.FromMS != from.UnixMilli() || page.ToMS != to.UnixMilli() ||
+			page.TimeMS < page.FromMS || page.TimeMS >= page.ToMS {
+			return q, invalid
+		}
+		q.after = eventread.Cursor{Time: time.UnixMilli(page.TimeMS), EventID: page.EventID}
 	}
 	q.From, q.To = &from, &to
 	return q, nil
+}
+
+// encodeCursor mã hoá mốc next của trang vừa đọc cùng khoảng giờ của q thành
+// chuỗi Console gửi lại ở trang sau. Lỗi chỉ xảy ra khi JSON không mã hoá được.
+func (q readQuery) encodeCursor(next eventread.Cursor) (string, error) {
+	raw, err := json.Marshal(pageCursor{
+		TimeMS: next.Time.UnixMilli(), EventID: next.EventID, // Khoá cuối đã trả.
+		Basis: q.TimeBasis, FromMS: q.From.UnixMilli(), ToMS: q.To.UnixMilli(),
+	})
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 // validReadTime kiểm độ phân giải và miền DateTime64 của cận nhận từ RPC/cursor.
