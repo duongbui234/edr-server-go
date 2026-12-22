@@ -99,6 +99,26 @@ Issues and specs live as local Markdown files under `.scratch/<feature>/`. See `
 
 The five default triage roles, recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
 
+### Skills by code area
+
+Before editing or reviewing code in an area below, load its skill and work to it: the Skill tool in Claude Code, `.agents/skills/<name>/SKILL.md` elsewhere. Once per session is enough. One change often sits in several areas. Within a skill, the section "Quy ước của repo này" wins over the general part; `CODING_STANDARDS.md` and the ADRs win over both.
+
+| Code being touched | Skill |
+|---|---|
+| Go: returning, wrapping, matching or logging errors | `golang-error-handling` |
+| Go: goroutines, channels, locks, timers, consumer loops | `golang-concurrency` |
+| Go: PostgreSQL queries and transactions | `golang-database` |
+| Go: gRPC servers, clients, status codes; `.proto` files | `golang-grpc` |
+| Go: TLS, certificates, keys, tokens, passwords, cookies, authorization, input from an Agent or browser | `golang-security` |
+| Go: metrics, traces, logger setup; `deploy/prometheus/` | `golang-observability` |
+| `*_test.go` | `golang-testing` |
+| `internal/*/migrations/*.sql` | `database-migrations` |
+| `deploy/clickhouse/`; Go code that queries ClickHouse | `clickhouse-best-practices` |
+| `proto/`, `internal/contract/`, `deploy/vector/`, `deploy/clickhouse/migrations/`, a topic, an envelope or an `EDR_*` variable | `change-impact` |
+| `web/console/src/**/*.tsx` | `frontend-a11y` |
+
+In Claude Code, the hook `.claude/hooks/skill_trigger.py` names any skill an edit needed but the session has not loaded. Its `RULES` and this table change together; run `python3 .claude/hooks/skill_trigger_test.py` after editing either. `.agents/skills/README.md` records where each skill came from and what was changed.
+
 ### Code review
 
 Reviewing a diff: check it against every rule in `CODING_STANDARDS.md` (rate limits, cross-host clocks, retries, alert dedup, secrets in memory, config checks).
