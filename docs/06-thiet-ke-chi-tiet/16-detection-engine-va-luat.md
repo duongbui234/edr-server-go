@@ -160,9 +160,9 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
 | Can thiệp Agent | `class_uid=2004 edr.stream="SCAN"` | Bản cài và `edr.tamper_type` | Cao |
 | Tình trạng phát hiện | Không có truy vấn (`language = 'none'`). Dùng cho cảnh báo do chính Detection engine tạo (mục 8.3). Không có mốc, không tạm dừng được | Đối tượng gặp lỗi | Trung bình |
 
-Chuyển thẳng cảnh báo tại máy cũng là một luật lọc, nên có sẵn bỏ trùng, gộp và cooldown. Một máy nhiễm mã độc báo 1.000 tệp cùng loại sẽ thành một cảnh báo số lần 1.000. Mức độ OCSF 0–1 đổi thành 2 và 6 đổi thành 5, để khớp bốn mức của TS-ALT-03.
+Chuyển thẳng cảnh báo tại máy cũng là một luật lọc, nên có sẵn bỏ trùng, gộp và cooldown. Một máy nhiễm mã độc báo 1.000 tệp cùng loại sẽ thành một cảnh báo số lần 1.000. Mức độ OCSF 0–1 đổi thành 2 và 6 đổi thành 5, để khớp bốn mức độ của cảnh báo.
 
-**Ba kịch bản TCVN** ([kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md)):
+**Ba kịch bản tức thời** ([kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md)):
 
 | Kịch bản | Truy vấn đề xuất | Tình trạng |
 | --- | --- | --- |
@@ -544,7 +544,7 @@ CREATE TABLE rule_version (
   group_seconds integer NOT NULL CHECK (group_seconds BETWEEN 3600 AND 604800), -- Độ dài cửa sổ gộp.
   cooldown_seconds integer NOT NULL CHECK (cooldown_seconds BETWEEN 0 AND 86400), -- Khoảng cách tối thiểu giữa hai bản tin của một cảnh báo.
   severity_id smallint CHECK (severity_id BETWEEN 2 AND 5), -- OCSF: 2 thấp, 3 trung bình, 4 cao, 5 nghiêm trọng. NULL: lấy từ sự kiện.
-  risk_score smallint NOT NULL CHECK (risk_score BETWEEN 0 AND 100), -- Điểm TS-ALT-03.
+  risk_score smallint NOT NULL CHECK (risk_score BETWEEN 0 AND 100), -- Điểm rủi ro.
   attack text[] NOT NULL DEFAULT '{}', -- Mã kỹ thuật MITRE ATT&CK, ví dụ T1110.
   description text NOT NULL DEFAULT '' CHECK (length(description) <= 2000), -- Giải thích cho người xử lý cảnh báo. Trần bằng trần của finding_info.desc (06.19 mục 3.1).
   created_by text NOT NULL, -- user_id người tạo phiên bản, hoặc 'system'.
@@ -1389,7 +1389,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên đạt |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
 | 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |
-| 9 | Luật chuyển thẳng, ba kịch bản TCVN, đo tải | Ca lab 4–5 đạt |
+| 9 | Luật chuyển thẳng, ba kịch bản tức thời, đo tải | Ca lab 4–5 đạt |
 
 Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 mục 14](19-alert-management.md) có thứ tự của Alert Management; hai bên làm song song sau bước hợp đồng.
 
@@ -1397,7 +1397,7 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Kịch bản TCVN ghi khoá `mscfile`.** Agent không thu registry nên luật ở mục 3.4 chỉ bắt được khi khoá ghi bằng dòng lệnh. Ba hướng: (a) chấp nhận và công bố giới hạn; (b) nhờ đội Agent thu riêng nhóm khoá này; (c) bắt dấu hiệu kế tiếp là `eventvwr.exe` sinh tiến trình lạ, cần Agent gửi tên tiến trình cha, hiện chỉ có PID. **Đã chốt** (người dùng, 22/12/2026): (a) cho lab, giới hạn ghi ở 04.3 mục 15; xin (b) cho bản nghiệm thu. Còn mở: đội Agent trả lời về (b). | [Kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md) · 04.2 mục 11 | PO, đội Agent | Trước bước 9 |
+| 1 | **Kịch bản ghi khoá `mscfile`.** Agent không thu registry nên luật ở mục 3.4 chỉ bắt được khi khoá ghi bằng dòng lệnh. Ba hướng: (a) chấp nhận và công bố giới hạn; (b) nhờ đội Agent thu riêng nhóm khoá này; (c) bắt dấu hiệu kế tiếp là `eventvwr.exe` sinh tiến trình lạ, cần Agent gửi tên tiến trình cha, hiện chỉ có PID. **Đã chốt** (người dùng, 22/12/2026): (a) cho lab, giới hạn ghi ở 04.3 mục 15; xin (b) cho bản nghiệm thu. Còn mở: đội Agent trả lời về (b). | [Kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md) · 04.2 mục 11 | PO, đội Agent | Trước bước 9 |
 | 2 | **Danh sách sự kiện hết bộ nhớ khi không lọc Agent.** Lỗi có từ Phase 2, tìm thấy khi đo cho LLD này. `readStore` chọn lần ghi đầu cho mọi sự kiện trong khoảng giờ rồi mới phân trang. 120.000 sự kiện dùng 157 MiB; 180.000 sự kiện vượt trần 256 MiB và console báo "chưa đọc được kho sự kiện". Mặc định 24 giờ thì chỉ cần hơn 2 sự kiện mỗi giây. Cách sửa đã đo: lấy trước số ứng viên vừa đủ một trang, 57 MiB và 1,1 giây trên 17 triệu dòng, kết quả giống hệt. **Đã chốt** (người dùng, 22/12/2026): sửa riêng ở PR #5, không chờ bước 2. | `internal/eventsearch/clickhouse.go`, hàm `readStore` | Dev backend | Bước 2, hoặc sửa riêng sớm hơn |
 | 3 | **Giới hạn thời gian INSERT của Event sink.** INSERT treo giữ mốc của mọi luật. `max_execution_time` dừng được INSERT và trả HTTP 408, nhưng chưa biết Vector coi 408 là lỗi tạm hay bỏ lô. Hiện chỉ cảnh báo khi mốc chậm. | Mục 4.1 · [LLD 9.1 mục 3.2](09-01-xu-ly-su-kien.md) | Dev backend | Bước 9 |
 | 4 | **Luật SQL của gói luật có ký.** Đã thử hướng hộp cát: Detection engine đọc sự kiện hợp lệ trước, đưa vào ClickHouse dạng bảng ngoài, rồi chạy SQL của luật bằng tài khoản không có quyền trên bảng nào. Tài khoản đó không đọc được `edr.events`, `system.query_log`, `url()`, `file()`. Cần gói luật và cách ký trước. | 04.3 mục 9.10, mục 17 việc mở 4 | Dev backend, PO | Khi có Update Service (06.20) |

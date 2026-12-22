@@ -1,4 +1,4 @@
-// Package audit ghi bằng chứng TS-AUD-02 vào PostgreSQL của service sở hữu nghiệp vụ.
+// Package audit ghi bằng chứng kiểm toán (06.23 mục 4) vào PostgreSQL của service sở hữu nghiệp vụ.
 package audit
 
 import (
@@ -18,7 +18,7 @@ import (
 // ErrWrite báo chưa ghi được bằng chứng. Lỗi SQL gốc có thể chứa giá trị hàng.
 var ErrWrite = errors.New("không ghi được kiểm toán")
 
-// Event chỉ chứa các cột TS-AUD-02. Hành động, loại và lý do lấy từ hằng
+// Event chỉ chứa các cột của bảng kiểm toán. Hành động, loại và lý do lấy từ hằng
 // phía server; các ID đến từ dữ liệu đã xác thực hoặc do server cấp.
 type Event struct {
 	ID              uuid.UUID       // Đặt trước nếu cần dùng lại cùng ID khi phục hồi.

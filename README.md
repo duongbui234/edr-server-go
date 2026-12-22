@@ -4,7 +4,7 @@ Dự án cá nhân: phần server của một hệ thống phát hiện và ứn
 
 - Tài liệu: [`docs/`](docs/) — [kiến trúc backend](docs/03-kien-truc-backend.md) (đọc trước), [kế hoạch triển khai](docs/04-ke-hoach-trien-khai-backend-va-console.md), LLD nháp trong [`docs/06-thiet-ke-chi-tiet/`](docs/06-thiet-ke-chi-tiet/README.md), quyết định kiến trúc trong [`docs/adr/`](docs/adr/).
 - Thuật ngữ: [`GLOSSARY.md`](GLOSSARY.md).
-- Trích dẫn dạng "04.3 mục 9.6" trỏ tới mục 9.6 của [trang kiến trúc backend](docs/03-kien-truc-backend.md). "04.1", "04.2" hay "TS-DET-06" là mã của tài liệu cũ không nằm trong repo; [phụ lục của trang đó](docs/03-kien-truc-backend.md#phụ-lục-các-mã-cũ-còn-được-dẫn) cho biết đọc gì thay.
+- Trích dẫn dạng "04.3 mục 9.6" trỏ tới mục 9.6 của [trang kiến trúc backend](docs/03-kien-truc-backend.md). "04.1" hay "04.2" là mã của tài liệu cũ không nằm trong repo; [phụ lục của trang đó](docs/03-kien-truc-backend.md#phụ-lục-các-mã-cũ-còn-được-dẫn) cho biết đọc gì thay.
 - Spec và ticket đang làm: [`.scratch/`](.scratch/).
 - Hướng dẫn cho người và agent AI làm việc trong repo: [`AGENTS.md`](AGENTS.md).
 

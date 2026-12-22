@@ -40,7 +40,7 @@ type ServerOptions struct {
 	// Downlink phát gợi ý sau commit; lab không dựng Kafka có thể để nil.
 	Downlink *kgo.Client
 	// AgentCertTTL: hạn chứng chỉ agent cấp lúc Enroll. 04.3 mục 9.7: 10 năm;
-	// đặt ngắn hơn để thử chứng chỉ hết hạn (06.11, TS-COM-01–03).
+	// đặt ngắn hơn để thử chứng chỉ hết hạn (06.11).
 	AgentCertTTL time.Duration
 	// Log: logger của service. Không ghi token hay khoá vào đây.
 	Log *slog.Logger

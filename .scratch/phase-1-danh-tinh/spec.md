@@ -4,7 +4,7 @@ Status: ready-for-agent
 
 **Phạm vi đã thống nhất ngày 19/12/2026** theo Q1–Q47 trong [kế hoạch triển khai, Phase 1, việc 1.1–1.5](../../docs/04-ke-hoach-trien-khai-backend-va-console.md). Dùng [thuật ngữ EDR Server](../../GLOSSARY.md). Các số Q bên dưới dẫn về quyết định trong kế hoạch.
 
-**Duyệt thiết kế Phase 1 ngày 19/12/2026.** Người dùng chấp thuận các tài liệu nháp để triển khai backend, Web Console và Agent giả lập. Quyết định ở 04.3 v0.8, mục 17–18 và bộ LLD [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md), [bổ sung 06.11](ban-nhap-06-11-dang-ky-agent.md), [bổ sung 06.1](ban-nhap-06-1-phien-agent.md). Đợt triển khai trước hoàn thành đến ticket 12. Đợt tiếp theo triển khai các ticket 13–27 trên checkout `main`. Hợp đồng sản phẩm, đối chiếu TCVN và nghiệm thu EDR Agent Windows vẫn mở.
+**Duyệt thiết kế Phase 1 ngày 19/12/2026.** Người dùng chấp thuận các tài liệu nháp để triển khai backend, Web Console và Agent giả lập. Quyết định ở 04.3 v0.8, mục 17–18 và bộ LLD [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md), [bổ sung 06.11](ban-nhap-06-11-dang-ky-agent.md), [bổ sung 06.1](ban-nhap-06-1-phien-agent.md). Đợt triển khai trước hoàn thành đến ticket 12. Đợt tiếp theo triển khai các ticket 13–27 trên checkout `main`. Hợp đồng sản phẩm, đối chiếu tiêu chuẩn và nghiệm thu EDR Agent Windows vẫn mở.
 
 ## Problem Statement
 
@@ -129,7 +129,7 @@ CI build frontend và API Gateway từ cùng commit, rồi dùng bản đã đó
 
 ### Kiểm toán và cảnh báo từ việc 1.1 (Q8, Q9, Q34, Q35, Q44)
 
-Mỗi dịch vụ dùng thư viện ghi kiểm toán chung trong database của mình. Ghi các thao tác thay đổi dữ liệu, đăng nhập, kết thúc phiên, từ chối quyền, bật và tắt kiểm toán khi khởi động và tắt có kiểm soát. Theo TS-AUD-02, bản ghi có ID, giờ server tới giây, dịch vụ, loại sự kiện, người dùng, hệ thống hoặc Agent thực hiện, IP hoặc `agent_id`, hành động, đối tượng, kết quả và lý do thất bại. Chỉ ghi các trường cho phép. Loại mật khẩu, mã phiên, token, khoá và bí mật mã gỡ khỏi log và kiểm toán.
+Mỗi dịch vụ dùng thư viện ghi kiểm toán chung trong database của mình. Ghi các thao tác thay đổi dữ liệu, đăng nhập, kết thúc phiên, từ chối quyền, bật và tắt kiểm toán khi khởi động và tắt có kiểm soát. Bản ghi có ID, giờ server tới giây, dịch vụ, loại sự kiện, người dùng, hệ thống hoặc Agent thực hiện, IP hoặc `agent_id`, hành động, đối tượng, kết quả và lý do thất bại. Chỉ ghi các trường cho phép. Loại mật khẩu, mã phiên, token, khoá và bí mật mã gỡ khỏi log và kiểm toán.
 
 | Tình huống | Kết quả bắt buộc |
 | --- | --- |
@@ -193,7 +193,7 @@ Nếu chỉ offline do im lặng, bản gộp đến muộn có thể khôi ph�
 
 ### 1.5 · Kết nối trực tiếp và qua HTTP proxy
 
-Theo TS-COM-09, chạy cùng kịch bản trên hai lần cài độc lập, lần đầu trực tiếp và lần sau chỉ qua HTTP proxy lab bằng `CONNECT`. Kiểm riêng gRPC và HTTP tải gói với `Range`. Giữ kiểm tra tên Gateway, CA và chứng chỉ. Khi proxy ngắt, giữ hàng đợi, không nối thẳng dự phòng. Khi proxy trở lại, dùng cùng danh tính, đối chiếu mốc rồi gửi bù.
+Chạy cùng kịch bản trên hai lần cài độc lập, lần đầu trực tiếp và lần sau chỉ qua HTTP proxy lab bằng `CONNECT`. Kiểm riêng gRPC và HTTP tải gói với `Range`. Giữ kiểm tra tên Gateway, CA và chứng chỉ. Khi proxy ngắt, giữ hàng đợi, không nối thẳng dự phòng. Khi proxy trở lại, dùng cùng danh tính, đối chiếu mốc rồi gửi bù.
 
 ### Nâng cấp lab từ Phase 0 (Q18, Q29, Q32, Q35, Q37, Q43)
 
@@ -257,7 +257,7 @@ Với hàng đợi mới của KT-05, gửi bản ghi 1–3, ngắt, giữ 4–6
 
 | Mốc đối chiếu | Nội dung còn mở |
 | --- | --- |
-| Đối chiếu TCVN và doc 03 | So quyền từng thao tác, mặc định lab, phiên, kiểm toán và yêu cầu bằng chứng với tài liệu đúng phiên bản. Xem [06.23 mục 6](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#6-việc-còn-mở). |
+| Đối chiếu tiêu chuẩn và yêu cầu | So quyền từng thao tác, mặc định lab, phiên, kiểm toán và yêu cầu bằng chứng với tài liệu đúng phiên bản. Xem [06.23 mục 6](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#6-việc-còn-mở). |
 | Hợp đồng dùng chung | Đối chiếu 04.2 với đội Agent về nguồn GUID Windows, mã kết quả, nhịp hỏi, số trường Protobuf, lưu bí mật, xác nhận và báo mất, thay phiên và hành vi proxy. |
 | R9 và các việc sau | Đo tải khi nhiều Máy dùng cùng IP proxy. Chốt hợp đồng ID lần phát sinh trước việc 3.2 và quyền đọc, xoá kiểm toán giữa các database trước việc 3.5. |
 

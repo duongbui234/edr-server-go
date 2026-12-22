@@ -1,6 +1,6 @@
 # 26: Agent hoạt động qua HTTP proxy
 
-**What to build:** Người triển khai có thể đăng ký, mở phiên, tải tiếp gói và gửi bù từ mạng chỉ cho phép đi qua HTTP proxy. Dùng luồng Agent giả lập hiện có để kiểm độc lập với Web Console. Xem [spec Phase 1](../spec.md), nhu cầu 27, việc 1.5, TS-COM-09 và ca 11.
+**What to build:** Người triển khai có thể đăng ký, mở phiên, tải tiếp gói và gửi bù từ mạng chỉ cho phép đi qua HTTP proxy. Dùng luồng Agent giả lập hiện có để kiểm độc lập với Web Console. Xem [spec Phase 1](../spec.md), nhu cầu 27, việc 1.5 và ca 11.
 
 **Blocked by:** [04 · Cập nhật LLD 06.1 — Phiên Agent](04-lld-06-1-phien-agent.md), [06 · Bảo vệ giao tiếp nội bộ bằng mTLS](06-mtls-noi-bo.md)
 

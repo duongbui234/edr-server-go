@@ -45,7 +45,7 @@ LLD này giữ nguyên container, topic và luồng của 04.3 v0.14. Sáu thay 
 
 | # | Trước khi duyệt | Đã chốt | Lý do |
 | --- | --- | --- | --- |
-| 1 | 06.16 mục 8.2: bản tin có 20 sự kiện mẫu, không có danh sách Máy, không có tệp, hash hay hành động. | Thêm `edr.agents`, `observables`, `finding_info.desc`, đổi nghĩa `edr.source` (mục 3.1). | 04.3 mục 9.12 yêu cầu lọc theo Máy, tìm theo hash và IP. TS-INT-03 yêu cầu bản ghi gửi SIEM có đối tượng và hành động. 20 sự kiện mẫu không đủ để biết cuộc dò mật khẩu chạm bao nhiêu Máy. Detection engine chưa viết nên sửa lúc này rẻ nhất. |
+| 1 | 06.16 mục 8.2: bản tin có 20 sự kiện mẫu, không có danh sách Máy, không có tệp, hash hay hành động. | Thêm `edr.agents`, `observables`, `finding_info.desc`, đổi nghĩa `edr.source` (mục 3.1). | 04.3 mục 9.12 yêu cầu lọc theo Máy, tìm theo hash và IP. Bản ghi gửi SIEM cần có đối tượng và hành động. 20 sự kiện mẫu không đủ để biết cuộc dò mật khẩu chạm bao nhiêu Máy. Detection engine chưa viết nên sửa lúc này rẻ nhất. |
 | 2 | Agent Management và Identity & Access gửi bản tin khuôn Phase 1: chỉ có ID và loại. | Chuyển sang cùng khuôn OCSF 2004. Alert Management vẫn đọc được khuôn cũ (mục 3.2). | Khuôn cũ thiếu nhóm, tên Máy và mức độ, nên không phân quyền và không lọc được. 04.3 mục 12.1 vốn ghi topic này mang OCSF 2004. |
 | 3 | 06.23: `Check` trả `user_id` và vai trò, không trả tên đăng nhập. | Thêm `username` vào `CheckedIdentity` và `AdminActor`. | Lịch sử trạng thái phải cho SOC thấy ai đã đổi, mà chỉ Administrator đọc được danh sách tài khoản. |
 | 4 | 06.23: Event Search đọc từng sự kiện theo ID. | Thêm cách đọc tối đa 50 sự kiện theo ID kèm giờ phát sinh (mục 6.4). | Kho 118 triệu dòng: 50 sự kiện mất 6,3 giây khi chỉ có ID, còn 0,05 giây khi có thêm giờ phát sinh. |
@@ -311,7 +311,7 @@ CREATE TABLE alert (
   description text NOT NULL CHECK (length(description) <= 2000), -- Mô tả luật cho người xử lý. Chép vào đây để luật bị xoá vẫn đọc được.
   attack text[] NOT NULL, -- Mã kỹ thuật MITRE ATT&CK, ví dụ T1110.
   severity_id smallint NOT NULL CHECK (severity_id BETWEEN 2 AND 5), -- Mức cao nhất đã thấy: 2 thấp, 3 trung bình, 4 cao, 5 nghiêm trọng.
-  risk_score smallint NOT NULL CHECK (risk_score BETWEEN 0 AND 100), -- Điểm cao nhất đã thấy (TS-ALT-03).
+  risk_score smallint NOT NULL CHECK (risk_score BETWEEN 0 AND 100), -- Điểm cao nhất đã thấy để xếp ưu tiên.
   entity_fields text[] NOT NULL, -- Trường dùng để gộp, ví dụ {src_endpoint.ip}.
   entity_value text NOT NULL CHECK (length(entity_value) <= 1024), -- Giá trị của các trường đó.
   event_count bigint NOT NULL CHECK (event_count >= 0), -- Tổng count của mọi bản tin khác nhau. Bằng 0 khi mới chỉ nhận bản tin báo tấn công còn tiếp diễn.
@@ -557,7 +557,7 @@ Tìm chậm nhất vẫn dưới một giây nên không thêm `pg_trgm`.
 
 ### 6.3 Đếm
 
-`CountAlerts` trả số cảnh báo theo từng cặp trạng thái và mức độ, cùng số cảnh báo đã xử lý nhưng còn tiếp diễn, trong khoảng giờ và phạm vi của người gọi. Đây là số liệu "tình hình xử lý" (TS-RPT-07). Dashboard tổng quan đặt ở đâu vẫn theo 04.3 mục 17 việc mở 14; API này dùng được cho mọi cách bố trí.
+`CountAlerts` trả số cảnh báo theo từng cặp trạng thái và mức độ, cùng số cảnh báo đã xử lý nhưng còn tiếp diễn, trong khoảng giờ và phạm vi của người gọi. Đây là số liệu "tình hình xử lý". Dashboard tổng quan đặt ở đâu vẫn theo 04.3 mục 17 việc mở 14; API này dùng được cho mọi cách bố trí.
 
 ### 6.4 Chi tiết và sự kiện
 
@@ -717,7 +717,7 @@ enum AlertSource {
   ALERT_SOURCE_UNSPECIFIED = 0; // Không dùng trong phản hồi.
   ALERT_SOURCE_RULE = 1; // Luật trên server.
   ALERT_SOURCE_IOC = 2; // Khớp IoC (06.17).
-  ALERT_SOURCE_ENDPOINT = 3; // Lớp bảo vệ trên máy báo lên. Console ghi "Kaspersky".
+  ALERT_SOURCE_ENDPOINT = 3; // Lớp bảo vệ trên máy báo lên. Console ghi tên bộ máy quét.
   ALERT_SOURCE_SYSTEM = 4; // Chính EDR Server: đăng ký, nhân bản, khoá tài khoản, luật lỗi.
 }
 
@@ -1028,7 +1028,7 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 | --- | --- | --- | --- | --- |
 | 1 | **Agent mới đăng ký có nên là cảnh báo không.** Bản nháp giữ quyết định của Phase 1 (có), mức Thấp, gộp theo nhóm. Cách khác: chỉ ghi kiểm toán, và chỉ cảnh báo khi đăng ký ngoài khung giờ hoặc vượt số lượng dự kiến. **Đã chốt** (người dùng, 22/12/2026): giữ là cảnh báo như mục 3.2. | Mục 3.2 · Q9 Phase 1 | Người dùng | Trước bước 2 |
 | 2 | **Mức độ và điểm của bốn cảnh báo hệ thống.** Số ở mục 3.2 là đề xuất. **Đã chốt** (người dùng, 22/12/2026): đúng các số ở mục 3.2. | Mục 3.2 | Người dùng | Trước bước 2 |
-| 3 | **Cảnh báo chạm nhiều nhóm.** Người chỉ có một nhóm thấy số lần và đối tượng của cả cảnh báo, và đổi được trạng thái chung. Khi có quản trị theo đơn vị (TS-IAM-05) cần quyết: ẩn bớt, hay tách cảnh báo theo nhóm ngay từ `alert_id`. | Mục 6.1 | PO | Trước khi có TS-IAM-05 |
+| 3 | **Cảnh báo chạm nhiều nhóm.** Người chỉ có một nhóm thấy số lần và đối tượng của cả cảnh báo, và đổi được trạng thái chung. Khi có quản trị theo đơn vị cần quyết: ẩn bớt, hay tách cảnh báo theo nhóm ngay từ `alert_id`. | Mục 6.1 | PO | Trước khi có quản trị theo đơn vị |
 | 4 | **Ngoại lệ thử lại không giới hạn** khi PostgreSQL dừng, ghi vào `CODING_STANDARDS.md`. **Đã chốt** (người dùng, 22/12/2026): đồng ý, đã ghi. | Mục 3.5 | Người dùng | Trước bước 3 |
 | 5 | **STIX với TIP thật.** `pattern_type` của `indicator` là giá trị riêng của EDR. Chưa thử OpenCTI có nhận không. | Mục 7 | Dev backend | Bước 7 |
 | 6 | **Trường của IoC.** Nguồn và độ tin cậy của IoC trong chi tiết cảnh báo thêm khi viết 06.17. | 04.3 mục 9.12 bước 3 | Dev backend | Khi viết 06.17 |
