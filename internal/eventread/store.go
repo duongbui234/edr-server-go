@@ -87,8 +87,15 @@ type storeRow struct {
 	Raw         string `json:"raw"`            // JSON OCSF đầy đủ, chỉ có ở truy vấn một sự kiện.
 }
 
-// query gửi SQL cố định cùng tham số tới kho và đọc hết kết quả vào bộ nhớ.
+// query đọc các dòng sự kiện bằng readRows. Tham số và lỗi như hàm đó.
+func (s *Store) query(ctx context.Context, sql string, params map[string]string, maxRows int) ([]storeRow, error) {
+	return readRows[storeRow](ctx, s, sql, params, maxRows)
+}
+
+// readRows gửi SQL cố định cùng tham số tới kho và đọc hết kết quả vào bộ nhớ.
+// T là khuôn của một dòng JSONEachRow; tên JSON của T là bí danh cột trong sql.
 //
+//   - s: kho và tài khoản để nối.
 //   - sql: câu truy vấn của gói này, không bao giờ ghép giá trị từ ngoài.
 //   - params: giá trị cho các chỗ {tên:Kiểu} trong sql. Đi trong thân
 //     multipart vì danh sách phạm vi chặn có thể dài hơn giới hạn của URL.
@@ -98,7 +105,7 @@ type storeRow struct {
 // lỗi khi kho từ chối, trả thân hỏng, quá maxStoreResponse hay quá maxRows. Khi
 // lỗi không trả dòng nào: trang thiếu mà không báo sẽ bị hiểu là đủ. Thông điệp
 // lỗi không chép thân phản hồi của kho, vì nó có thể chứa giá trị của bộ lọc.
-func (s *Store) query(ctx context.Context, sql string, params map[string]string, maxRows int) ([]storeRow, error) {
+func readRows[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows int) ([]T, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	if err := form.WriteField("query", sql); err != nil {
@@ -136,9 +143,9 @@ func (s *Store) query(ctx context.Context, sql string, params map[string]string,
 	// Đọc chạm trần thì N về 0, và nhánh EOF bên dưới coi đó là lỗi.
 	reader := &io.LimitedReader{R: res.Body, N: maxStoreResponse}
 	decoder := json.NewDecoder(reader)
-	var rows []storeRow
+	var rows []T
 	for {
-		var row storeRow
+		var row T
 		if err := decoder.Decode(&row); err != nil {
 			if errors.Is(err, io.EOF) && reader.N > 0 {
 				return rows, nil

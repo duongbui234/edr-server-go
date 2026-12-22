@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 )
 
 // Tài khoản edr_detection chỉ đọc được bảng lịch sử và mốc đọc an toàn (06.16
@@ -35,6 +38,16 @@ func TestDetectionAccountReadsOnlyEventsAndHorizon(t *testing.T) {
 	// Thời hạn mặc định chép từ Q16/Q27/Q51: TELEMETRY 7 ngày, ALERT 90 ngày.
 	require.Equal(t, int64(7*24*3600), horizon.ShortestRetention)
 	require.Equal(t, int64(90*24*3600), horizon.LongestRetention)
+	// Detection engine đọc cùng mốc đó qua thư viện dùng chung.
+	endpoint, err := url.Parse(store.httpURL)
+	require.NoError(t, err)
+	got, err := eventread.NewStore(*endpoint, eventstorecontract.DetectionUser, store.detectionPassword, http.DefaultClient, 5*time.Second).Horizon(t.Context())
+	require.NoError(t, err)
+	require.False(t, got.Safe.Before(horizon.Horizon), "mốc đọc sau không được lùi")
+	require.Equal(t, got.StoreNow, got.Safe)
+	require.WithinDuration(t, horizon.StoreNow, got.StoreNow, time.Minute)
+	require.Equal(t, 7*24*time.Hour, got.ShortestRetention)
+	require.Equal(t, 90*24*time.Hour, got.LongestRetention)
 
 	// Kho chỉ tạo system.query_log ở lần xả nhật ký đầu tiên; chưa có bảng thì
 	// ca "nhật ký truy vấn" lỗi vì thiếu bảng, không phải vì thiếu quyền.

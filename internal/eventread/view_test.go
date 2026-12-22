@@ -38,7 +38,7 @@ func TestViewSendsScopeAndHolds(t *testing.T) {
 
 	require.Len(t, f.queries, 5, "trang và mốc cuối mỗi loại hai câu, chi tiết một câu")
 	for i, q := range f.queries {
-		require.Equal(t, "[('"+agent+"',1,'30313233343536373839616263646566',7,9),('"+agent+"',1,'',1,1)]", q.Get("param_holds"), "câu %d", i)
+		require.Equal(t, "[('"+agent+"',1,'',1,1),('"+agent+"',1,'30313233343536373839616263646566',7,9)]", q.Get("param_holds"), "câu %d", i)
 		require.Equal(t, "['"+groupA.String()+"','"+groupB.String()+"']", q.Get("param_groups"), "câu %d", i)
 		require.Equal(t, "false", q.Get("param_all_groups"), "câu %d", i)
 		require.Equal(t, "2026-12-22 10:00:00.123", q.Get("param_now"), "câu %d", i)
