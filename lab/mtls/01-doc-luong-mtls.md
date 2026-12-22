@@ -143,7 +143,7 @@ Bạn đọc thành lời thế này. “Nhờ CA đang có cấp cho mình mộ
 | `POST /session` | [g.handleFrame](gateway.go#L235) |
 | `GET /pkg/agent/{version}/{file}` | [g.handlePkg](gateway.go#L318) |
 
-Ở [dòng 96–110](gateway.go#L96), `net.Listen("tcp", "127.0.0.1:0")` mở cổng trên máy của bạn. Số 0 nhờ hệ điều hành chọn cổng trống. `Handler` trỏ tới mux, `TLSConfig` là cấu hình vừa đọc. `ReadHeaderTimeout` giới hạn thời gian chờ đọc header. [discardLogger](main.go#L437) bỏ log lỗi để những ca cố tình làm bắt tay thất bại không lấn át kết quả bài học.
+Ở [dòng 96–110](gateway.go#L96), `net.Listen("tcp", "127.0.0.1:0")` mở cổng trên máy của bạn. Số 0 nhờ hệ điều hành chọn cổng trống. `Handler` trỏ tới mux, `TLSConfig` là cấu hình vừa đọc. `ReadHeaderTimeout` giới hạn thời gian chờ đọc header. [refusals](main.go#L437) giữ lại log lỗi bắt tay thay vì in ra, để những ca cố tình làm bắt tay thất bại không lấn át kết quả bài học và để bước 5 đọc lại lý do.
 
 ```go
 go srv.ServeTLS(ln, "", "")
@@ -400,7 +400,7 @@ Quay lại [dòng 128](main.go#L128). Code kiểm tra loại phản hồi là re
 
 Chú ý sự khác nhau giữa bước 2 và bước 5. Nếu client không gửi chứng chỉ, Gateway cho kết nối đi tiếp và trả 401 ở hàm HTTP. Ca kiểm thử này dùng `GetClientCertificate` để bảo đảm thư viện thực sự trình chứng chỉ thử nghiệm. Gateway không tin bên ký nên kết nối bị từ chối ở TLS, trước khi handleFrame được gọi.
 
-Quay lại [dòng 135–144](main.go#L135). `_, err := fake.Post(...)` chỉ giữ lỗi. Có thể thấy lỗi TLS hoặc kết nối bị đóng tuỳ thời điểm. [short(err)](main.go#L425) rút ngắn câu in ra. Tên A có giống đến đâu cũng không thay thế được chữ ký của CA mà Gateway tin.
+Quay lại [dòng 135–144](main.go#L135). `_, err := fake.Post(...)` chỉ giữ lỗi. Có thể thấy lỗi TLS hoặc kết nối bị đóng tuỳ thời điểm, nên câu lỗi ở client không cho biết chắc lý do. Bài lab hỏi Gateway: `gw.refused.wait(...)` lấy dòng log mà server ghi khi cắt bắt tay, và luôn là `certificate signed by unknown authority`. Tên A có giống đến đâu cũng không thay thế được chữ ký của CA mà Gateway tin.
 
 ## 6. Đổi chiều, nếu Gateway do một CA khác cấp chứng chỉ?
 

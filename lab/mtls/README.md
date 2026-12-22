@@ -35,7 +35,7 @@ openssl x509 -in out/agent.pem -text -noout
 
 - **Khoá riêng không rời máy.** CSR chỉ mang khoá công khai. Ai lấy được chứng chỉ mà không có khoá riêng thì cũng không bắt tay được.
 - **Danh tính do server quyết.** Agent ghi `toi-tu-dat-ten` trong CSR, nhưng chứng chỉ mang `agent_id` do server chọn. Proto của 06.1 cũng không có trường `agent_id`.
-- **Client Go tự bỏ chứng chỉ "lạ".** Ở bước 5, nếu không ép gửi, client Go thấy chứng chỉ không do CA mà server yêu cầu ký và kết nối như máy chưa đăng ký (`401`). Bài thử ép gửi như kẻ tấn công sẽ làm, và TLS trả `unknown certificate authority`.
+- **Client Go tự bỏ chứng chỉ "lạ".** Ở bước 5, nếu không ép gửi, client Go thấy chứng chỉ không do CA mà server yêu cầu ký và kết nối như máy chưa đăng ký (`401`). Bài thử ép gửi như kẻ tấn công sẽ làm, và Gateway cắt kết nối với lý do `certificate signed by unknown authority`. Phía client có thể chỉ thấy kết nối bị đóng.
 - **Vì sao không chặn chứng chỉ đã thu hồi khi bắt tay.** Khi bắt tay thất bại, agent chỉ thấy lỗi TLS chung, không biết mình bị thu hồi để tự huỷ đăng ký. Cho qua bắt tay rồi trả `CERT_REVOKED` thì agent biết rõ lý do.
 - **Protobuf gọn hơn JSON.** Ba sự kiện đăng nhập: khoảng 140 byte protobuf so với khoảng 270 byte JSON.
 

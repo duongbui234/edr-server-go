@@ -136,12 +136,12 @@ func main() {
 	// Điều cần chứng minh: request KHÔNG tới được handler. Nếu tới, Gateway trả
 	// một phản hồi HTTP và err == nil. Ở TLS 1.3, client coi bắt tay là xong
 	// trước khi Gateway kiểm chứng chỉ client; Gateway từ chối rồi đóng kết nối.
-	// Tuỳ thời điểm, client thấy alert "tls: unknown certificate authority"
-	// (thường gặp) hoặc chỉ thấy "connection reset by peer" khi đang ghi request.
-	// Cả hai đều là kết nối bị cắt ở tầng TLS.
-	rejected := err != nil && (strings.Contains(err.Error(), "tls:") ||
-		strings.Contains(err.Error(), "connection reset"))
-	expect(rejected, "bị từ chối khi bắt tay: "+short(err))
+	// Tuỳ thời điểm, client thấy "tls: unknown certificate authority", "broken
+	// pipe" hay một lỗi khác của kết nối đã đóng, nên câu lỗi của client không
+	// nói chắc được lý do. Lý do lấy từ Gateway, bên ra quyết định.
+	why := gw.refused.wait("unknown authority", 5*time.Second)
+	rejected := err != nil && why != ""
+	expect(rejected, "Gateway cắt kết nối khi bắt tay: "+why)
 
 	step(6, "Server giả: agent chỉ tin CA lab",
 		"Một máy khác giả làm Gateway bằng CA riêng. Agent không gửi dữ liệu cho nó.")
@@ -433,5 +433,36 @@ func short(err error) string {
 	return s
 }
 
-// discardLogger trả một logger bỏ mọi dòng log, dùng cho ErrorLog của Gateway.
-func discardLogger() *log.Logger { return log.New(io.Discard, "", 0) }
+// refusals chứa các dòng log lỗi bắt tay TLS của một Gateway, mỗi phần tử một dòng.
+type refusals chan string
+
+// logger trả logger cho ErrorLog của http.Server, ghi mỗi dòng vào r.
+func (r refusals) logger() *log.Logger { return log.New(r, "", 0) }
+
+// Write nhận một dòng log (log.Logger gọi đúng một lần cho mỗi dòng). Hàng chờ
+// đầy thì bỏ dòng: chờ chỗ trống sẽ làm đứng goroutine đang phục vụ kết nối.
+// Luôn báo đã ghi đủ, không có lỗi.
+func (r refusals) Write(line []byte) (int, error) {
+	select {
+	case r <- string(line):
+	default:
+	}
+	return len(line), nil
+}
+
+// wait chờ tối đa limit tới khi có dòng chứa want, và trả phần từ "tls:" của
+// dòng đó. Trả chuỗi rỗng khi hết hạn: Gateway chưa từng từ chối vì lý do này.
+// Phải chờ vì Gateway ghi log ở goroutine khác, có thể sau khi client thấy lỗi.
+func (r refusals) wait(want string, limit time.Duration) string {
+	deadline := time.After(limit)
+	for {
+		select {
+		case line := <-r:
+			if strings.Contains(line, want) {
+				return strings.TrimSpace(line[max(strings.Index(line, "tls:"), 0):])
+			}
+		case <-deadline:
+			return ""
+		}
+	}
+}
