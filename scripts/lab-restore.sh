@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Sao lưu và khôi phục database Agent Management của lab theo quy trình bảo
-# trì có kế hoạch (06.1 "Mất dữ liệu giữ chỗ sau khôi phục (Q50)"; ADR 0011;
-# ticket 13 Phase 2).
+# Sao lưu và khôi phục một database PostgreSQL của lab theo quy trình bảo trì có
+# kế hoạch: Agent Management (06.1 "Mất dữ liệu giữ chỗ sau khôi phục (Q50)";
+# ADR 0011; ticket 13 Phase 2) hoặc Alert Management (06.19 mục 3.4 và 11).
 #
 # Dùng:
 #   scripts/lab-restore.sh backup  <tệp.dump> [lệnh compose…]
@@ -9,9 +9,18 @@
 # Lệnh compose mặc định là scripts/compose.sh (lab của người phát triển);
 # smoke truyền lệnh compose của project đang thử.
 #
-# backup: pg_dump database edr_agent_management (định dạng custom) ra tệp.
+# Biến môi trường:
+#   EDR_RESTORE_SERVICE  dịch vụ sở hữu database: agent-management (mặc định)
+#                        hoặc alert-management.
 #
-# restore, theo đúng thứ tự:
+# backup: pg_dump database của dịch vụ đó (định dạng custom) ra tệp.
+#
+# restore của Alert Management: dừng dịch vụ, nạp bản sao, chạy migration, chạy
+# lại. Không có phạm vi chặn: vị trí đọc nằm trong chính database nên lùi theo,
+# và dịch vụ tự đọc bù từ topic alert (giữ 7 ngày). Trạng thái SOC đổi sau lúc
+# sao lưu thì mất.
+#
+# restore của Agent Management, theo đúng thứ tự:
 #   1. Dừng Agent Gateway, Agent Management và Event Search: không còn lô
 #      đang ghi dở, phiên cũ hay lượt đọc.
 #   2. Khôi phục edr_agent_management từ tệp trong một giao dịch (pg_restore
@@ -40,9 +49,22 @@ if (($# == 0)); then
   set -- "$root/scripts/compose.sh"
 fi
 compose=("$@")
-db=edr_agent_management
-# Ba dịch vụ phải dừng trước khi restore (06.1 Q50 bước 1).
-services=(agent-gateway agent-management event-search)
+service="${EDR_RESTORE_SERVICE:-agent-management}"
+# services là các dịch vụ phải dừng trước khi restore.
+case "$service" in
+  agent-management)
+    db=edr_agent_management
+    services=(agent-gateway agent-management event-search) # 06.1 Q50 bước 1.
+    ;;
+  alert-management)
+    db=edr_alert_management
+    services=(alert-management) # Không dịch vụ nào khác đọc database này.
+    ;;
+  *)
+    echo "✘ EDR_RESTORE_SERVICE=$service: chỉ nhận agent-management hoặc alert-management" >&2
+    exit 2
+    ;;
+esac
 
 if [[ "$mode" == backup ]]; then
   "${compose[@]}" up -d --wait postgres
@@ -76,10 +98,12 @@ echo "✔ đã dừng ${services[*]}"
   sh "$db" <"$file"
 echo "✔ đã khôi phục $db từ $file"
 
-"${compose[@]}" run --rm -T agent-management-migrate
-# Dịch vụ còn dừng: lệnh lập và kiểm phạm vi chặn. Thoát khác 0 thì dừng ở đây.
-"${compose[@]}" run --rm -T agent-management-restore restore
-echo "✔ đã lập và kiểm phạm vi chặn"
+"${compose[@]}" run --rm -T "$service-migrate"
+if [[ "$service" == agent-management ]]; then
+  # Dịch vụ còn dừng: lệnh lập và kiểm phạm vi chặn. Thoát khác 0 thì dừng ở đây.
+  "${compose[@]}" run --rm -T agent-management-restore restore
+  echo "✔ đã lập và kiểm phạm vi chặn"
+fi
 
 "${compose[@]}" up -d --wait "${services[@]}"
 echo "✔ đã khởi động lại ${services[*]}"

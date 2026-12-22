@@ -58,6 +58,14 @@ x-event-search-build: &event-search-build
   args:
     SERVICE: edr-event-search
 
+# Cùng binary cho dịch vụ, job migration và lệnh "rejects" của Alert Management.
+x-alert-management-build: &alert-management-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-alert-management
+  args:
+    SERVICE: edr-alert-management
+
 # Công cụ vận hành DLQ (ticket 07 Phase 2), dùng chung cho job migrate và
 # lệnh của người vận hành: cùng image, lệnh con khác.
 x-dlq-build: &dlq-build
@@ -114,6 +122,8 @@ services:
       EDR_DLQ_DB_RUNTIME_PASSWORD: ${EDR_DLQ_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD: ${EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD: ${EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD: ${EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD: ${EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./postgres:/etc/edr/postgres:ro
     read_only: true
@@ -269,6 +279,7 @@ services:
       EDR_KAFKA_DLQ_PASSWORD: ${EDR_KAFKA_DLQ_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_DLQ_REWIND_PASSWORD: ${EDR_KAFKA_DLQ_REWIND_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_RESTORE_PASSWORD: ${EDR_KAFKA_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD: ${EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./redpanda/provision.sh:/etc/edr/provision.sh:ro
       - *store-ca
@@ -774,6 +785,59 @@ services:
     security_opt: ["no-new-privileges:true"]
     # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
     stop_grace_period: 20s
+    networks: [backend, data]
+
+  # Tạo lược đồ database cảnh báo (LLD 06.19 mục 4). Chạy bằng role migration,
+  # role sở hữu bảng; dịch vụ dùng role runtime không đổi được lược đồ.
+  alert-management-migrate:
+    build: *alert-management-build
+    image: edr-alert-management:dev
+    command: ["migrate"]
+    environment:
+      EDR_ALERT_MANAGEMENT_DATABASE_URL: postgres://alert_management_migration:${EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_alert_management?sslmode=disable
+    depends_on:
+      postgres-provision:
+        condition: service_completed_successfully
+    # Job chạy một lần rồi thoát: tắt healthcheck /readyz của image.
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  # Alert Management: đọc topic alert, loại trùng, gộp và ghi cảnh báo vào
+  # PostgreSQL (04.3 mục 8.1; LLD 06.19). Chưa mở cổng gRPC: danh tính mTLS và
+  # các RPC đến cùng trang Cảnh báo (LLD 06.19 mục 14 bước 4).
+  alert-management:
+    build: *alert-management-build
+    image: edr-alert-management:dev
+    environment:
+      EDR_ALERT_MANAGEMENT_DATABASE_URL: postgres://alert_management_runtime:${EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_alert_management?sslmode=disable
+      EDR_ALERT_MANAGEMENT_KAFKA_BROKERS: redpanda:9092
+      # Hạn giữ cảnh báo từ lần nhận bản tin cuối, 365 ngày (04.3 mục 12.2). Dịch
+      # vụ từ chối giá trị dưới 240h: phải dài hơn đời bản ghi trên topic, nếu
+      # không đọc lại topic sẽ dựng lại cảnh báo đã xoá (LLD 06.19 mục 12).
+      EDR_ALERT_MANAGEMENT_RETENTION: ${EDR_ALERT_MANAGEMENT_RETENTION:-8760h}
+      # Danh tính SCRAM chỉ đọc topic alert và group của chính nó.
+      EDR_KAFKA_USER: alert-management
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    depends_on:
+      alert-management-migrate:
+        condition: service_completed_successfully
+      redpanda-config:
+        condition: service_completed_successfully
+    volumes:
+      - *store-ca
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
+    stop_grace_period: 20s
+    # backend: PostgreSQL; data: Redpanda và cổng số đo cho Prometheus.
     networks: [backend, data]
 
   # Tạo chứng chỉ HTTPS tự ký cho Web Console nếu chưa có hoặc sắp hết hạn.

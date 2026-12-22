@@ -124,6 +124,8 @@ func runWithPostgres(m *testing.M) int {
 			"EDR_DLQ_DB_RUNTIME_PASSWORD":                password,
 			"EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD":     password,
 			"EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD":       password,
+			"EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD": password,
+			"EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD":   password,
 		}),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{HostFilePath: "../../deploy/compose/postgres/provision.sh", ContainerFilePath: "/etc/edr/postgres/provision.sh", FileMode: 0o644},

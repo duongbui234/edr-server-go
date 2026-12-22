@@ -23,6 +23,10 @@
 #   9. Mốc 2B: một cảnh báo tại máy (ALERT) và ba bản ghi lịch sử bảo vệ (SCAN)
 #      tra cứu được qua HTTPS theo loại, hạn 90 ngày tính từ giờ nhận đầu,
 #      phát lại agent.scan không nhân đôi ID và giữ giờ nhận.
+#  10. Cảnh báo (Phase 3, LLD 06.19 mục 13 ca 1 và 5): đăng nhập sai năm lần thì
+#      Alert Management có cảnh báo "Tài khoản quản trị bị khoá tạm". Khôi phục
+#      PostgreSQL về trước một cảnh báo thì cảnh báo đó xuất hiện lại, một lần có
+#      dừng dịch vụ và một lần quên dừng.
 # Các ca nhóm dùng fixture giới hạn nhóm của Identity & Access (06.23 việc mở 10).
 #
 # Phần 2 chạy các test tích hợp đặt tên trên Redpanda, Vector, ClickHouse ghim
@@ -181,7 +185,7 @@ rewind() {
 # wait_ready chờ /readyz của các service đọc và nhận dữ liệu, tối đa 90 giây.
 wait_ready() {
   local deadline=$((SECONDS + 90)) svc
-  for svc in agent-management agent-gateway identity-access event-search api-gateway; do
+  for svc in agent-management agent-gateway identity-access event-search alert-management api-gateway; do
     until "${compose[@]}" exec -T "$svc" "/app/edr-$svc" healthcheck >/dev/null 2>&1; do
       ((SECONDS < deadline)) || return 1
       sleep 1
@@ -715,6 +719,53 @@ check "Event sink ghi bản sao vật lý của ba bản ghi lịch sử sau khi
 after="$(list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&limit=200" | jq -r '"\(.event_id) \(.received_at)"' | sort || true)"
 check "sau phát lại vẫn bốn sự kiện, cùng ID và cùng giờ nhận" same "$after" "$prot_received"
 check "sau phát lại hạn vẫn 90 ngày từ giờ nhận đầu" same "$(retention_of "$prot")" 7776000
+
+echo "10. Cảnh báo khoá tạm tài khoản và khôi phục (LLD 06.19 mục 13 ca 1, 5)"
+# alerts chạy câu SQL $1 trên database của Alert Management. API cảnh báo chưa có
+# nên ca này đọc thẳng bảng.
+alerts() { psql_super edr_alert_management "$1"; }
+# lock_account tạo tài khoản $1, đăng nhập sai năm lần rồi in user_id.
+lock_account() {
+  scoped_user "$1" read_only "$tmp/locked.jar"
+  for _ in 1 2 3 4 5; do login "$1" sai-mat-khau "$tmp/wrong.jar" >/dev/null || true; done
+}
+# locked_once đạt khi tài khoản $1 (user_id) có đúng một cảnh báo khoá tạm, mức
+# Trung bình (3), trạng thái Mới, số lần 1.
+locked_once() {
+  same "$(alerts "SELECT title || '|' || source || '|' || severity_id || '|' || status || '|' || event_count FROM alert WHERE entity_value = '$1'")" \
+    "Tài khoản quản trị bị khoá tạm|system|3|new|1"
+}
+# alert_state in vị trí đọc, số cảnh báo và tổng số lần. Khôi phục rồi đọc bù
+# xong phải ra đúng chuỗi trước khi khôi phục.
+alert_state() {
+  alerts "SELECT (SELECT next_offset FROM alert_position WHERE topic = 'alert') || ':' || count(*) || ':' || sum(event_count) FROM alert"
+}
+caught_up() { same "$(alert_state)" "$state_before"; }
+locked_first="$(lock_account bi-khoa-1 || true)"
+check "sai mật khẩu năm lần: có đúng một cảnh báo khoá tạm (${locked_first:-không tạo được tài khoản})" \
+  eventually 30 locked_once "$locked_first"
+alert_backup="$tmp/edr_alert_management.dump"
+position_saved="$(alerts "SELECT next_offset FROM alert_position WHERE topic = 'alert'")"
+require "sao lưu Alert Management ở vị trí đọc ${position_saved:-?}" \
+  env EDR_RESTORE_SERVICE=alert-management "$root/scripts/lab-restore.sh" backup "$alert_backup" "${compose[@]}"
+locked_second="$(lock_account bi-khoa-2 || true)"
+check "cảnh báo thứ hai tới sau lúc sao lưu" eventually 30 locked_once "$locked_second"
+state_before="$(alert_state)"
+restored="$(EDR_RESTORE_SERVICE=alert-management "$root/scripts/lab-restore.sh" restore "$alert_backup" "${compose[@]}" 2>&1 || true)"
+check "khôi phục Alert Management theo quy trình" grep -q 'đã khởi động lại alert-management' <<<"$restored"
+check "dịch vụ đọc bù từ vị trí của bản sao" \
+  grep -q "\"stored_offset\":$position_saved,.*\"start_offset\":$position_saved" <<<"$("${compose[@]}" logs --no-log-prefix alert-management 2>/dev/null)"
+check "cảnh báo thứ hai xuất hiện lại, không cộng thừa ($state_before)" eventually 60 caught_up
+# Người vận hành quên dừng dịch vụ, và topic yên sau khi khôi phục: không có bản
+# ghi mới nào kích hoạt bước ghi vị trí, dịch vụ phải tự so lại (30 giây một lần).
+# shellcheck disable=SC2016
+check "khôi phục khi Alert Management đang chạy" "${compose[@]}" exec -T postgres sh -c \
+  'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U postgres --clean --if-exists --single-transaction --exit-on-error -d "$1"' \
+  sh edr_alert_management <"$alert_backup"
+check "kho đã lùi về trước cảnh báo thứ hai" same "$(alerts "SELECT count(*) FROM alert WHERE entity_value = '$locked_second'")" 0
+check "dịch vụ tự phát hiện và đọc bù khi topic yên" eventually 60 caught_up
+check "không có bản ghi cảnh báo hỏng" \
+  same "$("${compose[@]}" exec -T alert-management /app/edr-alert-management rejects list)" "total=0"
 
 for jar in "$admin_jar" "$kt_jar" "$ns_jar"; do
   console_curl -b "$jar" -o /dev/null -X POST -H "X-CSRF-Token: $(console_curl -b "$jar" "$base/api/v1/auth/session" | jq -r '.csrf_token // empty')" \
