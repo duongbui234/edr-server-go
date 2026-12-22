@@ -13,3 +13,11 @@ Backend EDR Server là microservices hướng sự kiện (04.3 mục 8): mỗi 
 
 - Thêm container mới phải thêm rule depguard cho `internal/<container>` và `cmd/<binary>` của nó (hướng dẫn trong `.golangci.yml`). Các rule cũ tự cấm container mới vì cấm theo tiền tố `internal/`.
 - Agent giả lập là công cụ test nhưng cũng tuân luật này: nó chỉ dùng hợp đồng, không import code server, để đóng đúng vai client bên ngoài.
+
+## Thư viện chỉ đọc dùng chung (người dùng, 22/12/2026)
+
+Từ Phase 3, Event Search và Detection engine cùng đọc kho sự kiện và cùng dịch ngôn ngữ pipe ([06.16 mục 9](../06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md)). Hai phần này nằm ở `internal/eventread` (đọc kho theo hợp đồng [06.4 mục 5](../06-thiet-ke-chi-tiet/04-luoc-do-su-kien.md)) và `internal/pipe` (phân tích, dịch truy vấn). Đây là **thư viện**, không phải container: không có binary, không giữ dữ liệu, không ghi kho.
+
+- Chỉ Event Search và Detection engine được import hai thư viện này; `depguard` có dòng cho phép riêng cho từng bên. Hai thư viện không import code của container nào.
+- Không gọi qua gRPC như giữa hai container, vì mỗi giây một lượt quét của Detection engine sẽ phải đi vòng qua Event Search, và Event Search dừng thì phát hiện dừng theo.
+- Không chép quy tắc đọc sang hai nơi. Sửa một bên mà quên bên kia thì dữ liệu đang bị chặn sau khôi phục có thể lộ ra hoặc sinh cảnh báo.
