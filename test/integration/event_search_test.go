@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -232,6 +234,87 @@ func TestEventSearchReadsReplayAcrossUTCMidnight(t *testing.T) {
 	require.Equal(t, first, item.GetIngestTime().AsTime(), "giờ ghi kho của bản đầu")
 }
 
+// TestEventSearchReadsBusyStoreWithinMemoryLimit kiểm trang danh sách và lần
+// ghi kho cuối khi khoảng đọc có nhiều sự kiện hơn mức một truy vấn giữ nổi.
+// Trước đây Event Search chọn lần ghi đầu cho mọi sự kiện trong khoảng rồi mới
+// lấy trang, nên từ khoảng 180.000 sự kiện là vượt trần 256 MiB của tài khoản
+// edr_event_search và người dùng nhận UNAVAILABLE.
+//
+// Kho có 300.000 sự kiện, cứ ba sự kiện chung một giờ. 3.000 sự kiện cũ được
+// nhận lại lần nữa, với giờ nhận xen giữa các sự kiện mới nhất. Bản nhận lại
+// không phải lần ghi đầu nên không được hiện ở giờ đó, nhưng chúng chiếm phần
+// lớn các dòng đọc trước. Event Search phải đọc tiếp cho đủ trang, không trả
+// trang ngắn như thể đã hết sự kiện.
+func TestEventSearchReadsBusyStoreWithinMemoryLimit(t *testing.T) {
+	t.Parallel()
+	store := startEventStore(t, eventStoreOptions{})
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	newest := now.Add(-time.Hour) // Giờ của ba sự kiện mới nhất; sự kiện thứ i lùi 30 ms mỗi ba sự kiện.
+	agent, group := uuid.NewString(), uuid.NewString()
+	insert := func(first, count int, hostname, receivedAt, ingestTime string) {
+		store.queryAsAdmin(t, fmt.Sprintf(`INSERT INTO edr.events (event_id, agent_id, group_id, hostname, queue_epoch,
+				record_seq, stream, time, received_at, class_uid, activity_id, status_id, severity_id, ocsf_version, raw,
+				ingest_time, ingest_attempt_id, expires_at)
+			WITH toDateTime64('%s', 3, 'UTC') AS newest, number + %d AS i,
+				newest - toIntervalMillisecond(30 * intDiv(i, 3)) AS event_time
+			SELECT lower(hex(SHA256(toString(i)))), '%s', '%s', '%s', repeat('0', 32), i + 1, 'TELEMETRY', event_time,
+				%s AS received, 3002, 1, 2, 1, '1.4.0', '{}', %s, generateUUIDv4(), received + INTERVAL 7 DAY
+			FROM numbers(%d)`, formatStoreTime(newest), first, agent, group, hostname, receivedAt, ingestTime, count))
+	}
+	insert(0, 300_000, "KT-05", "event_time", "event_time + INTERVAL 2 SECOND")
+	// Giờ nhận lại nằm trong khoảng 100–599 ms trước newest, lẫn với sự kiện 12–59.
+	insert(200_000, 3_000, "bản nhận lại", "newest - toIntervalMillisecond(100 + number % 500)", "newest + INTERVAL 30 MINUTE")
+
+	// Thứ tự mong đợi: giờ giảm dần, cùng giờ thì ID giảm dần.
+	want := make([]string, 0, 150)
+	for i := 0; i < 150; i += 3 {
+		var sameTime []string
+		for j := i; j < i+3; j++ {
+			sum := sha256.Sum256([]byte(strconv.Itoa(j)))
+			sameTime = append(sameTime, hex.EncodeToString(sum[:]))
+		}
+		slices.Sort(sameTime)
+		slices.Reverse(sameTime)
+		want = append(want, sameTime...)
+	}
+
+	srv, err := eventsearch.NewServer(store.httpURL, store.searchPassword, func() time.Time { return now }, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	request := func() *es.ReadEventsRequest {
+		return &es.ReadEventsRequest{
+			Actor: &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "127.0.0.1", GroupIds: []string{group}},
+			Holds: &am.GetUplinkHoldsResponse{Complete: true},
+		}
+	}
+	for _, basis := range []string{"event", "received"} {
+		t.Run("danh sách theo giờ "+basis, func(t *testing.T) {
+			filter := &es.EventFilters{TimeBasis: basis, Limit: 50} // Không lọc Agent, khoảng 24 giờ như mặc định của Console.
+			req := request()
+			req.Query = &es.ReadEventsRequest_Filters{Filters: filter}
+			var got []string
+			for range 3 {
+				page, err := srv.ReadEvents(t.Context(), req)
+				require.NoError(t, err)
+				require.Len(t, page.GetItems(), 50)
+				require.NotEmpty(t, page.GetNextCursor())
+				for _, item := range page.GetItems() {
+					require.Equal(t, "KT-05", item.GetHostname(), "lần ghi đầu, không phải bản nhận lại")
+					got = append(got, item.GetEventId())
+				}
+				filter.Cursor = page.GetNextCursor()
+			}
+			require.Equal(t, want, got)
+		})
+	}
+	t.Run("lần ghi kho cuối", func(t *testing.T) {
+		req := request()
+		req.Query = &es.ReadEventsRequest_LastIngestAgentId{LastIngestAgentId: agent}
+		out, err := srv.ReadEvents(t.Context(), req)
+		require.NoError(t, err)
+		require.Equal(t, newest.Add(2*time.Second), out.GetLastIngestAt().AsTime(), "không lấy giờ ghi của bản nhận lại")
+	})
+}
+
 // TestUplinkHoldSnapshot qua mTLS thật: chỉ API Gateway đọc đủ ảnh chụp,
 // runtime PostgreSQL của Agent Management không được tự bỏ khoảng.
 func TestUplinkHoldSnapshot(t *testing.T) {
@@ -342,7 +425,13 @@ func TestEventSearchQueryBudget(t *testing.T) {
 	waitCtx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	httpProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		entered <- struct{}{}
+		// Một lượt đọc danh sách gửi hai truy vấn nối tiếp. Chỉ báo khi còn
+		// đang giữ; sau khi thả thì không ai đọc kênh này nữa.
+		select {
+		case entered <- struct{}{}:
+		case <-release:
+		case <-waitCtx.Done():
+		}
 		select {
 		case <-waitCtx.Done():
 			w.WriteHeader(http.StatusServiceUnavailable)

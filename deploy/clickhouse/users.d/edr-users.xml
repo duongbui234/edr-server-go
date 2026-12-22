@@ -50,6 +50,12 @@
       <max_threads>2</max_threads>
       <!-- 256 MiB mỗi truy vấn, cùng lý do và cùng trạng thái với max_threads. -->
       <max_memory_usage>268435456</max_memory_usage>
+      <!-- 16 MiB. Khi lấy N dòng mới nhất, kho gom phần đầu của từng khối dữ
+           liệu rồi mới trộn lại để bỏ phần thừa. Mặc định đợi tới 1 GiB, tức
+           luôn vượt trần ở trên. Đặt thấp thì bộ nhớ theo N, không theo số dòng
+           đã đọc: tìm dòng thứ 64.000 trong 12 triệu dòng cần 60 MiB. Event
+           Search dựa vào đây để đọc theo cửa sổ (readNewest). -->
+      <max_bytes_before_remerge_sort>16777216</max_bytes_before_remerge_sort>
       <!-- 8, bằng giới hạn lượt tra cứu đồng thời của cả lab ở Event Search
            (EVENT_GLOBAL_QUERY_LIMIT); kho chặn cả khi giới hạn phía service bị bỏ. -->
       <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
