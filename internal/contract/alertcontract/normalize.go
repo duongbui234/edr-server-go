@@ -25,7 +25,8 @@ var (
 )
 
 // normalize đưa bản tin về dạng duy nhất trước khi gửi: cắt phần vượt giới
-// hạn, bỏ phần tử rỗng hoặc trùng, đưa giờ về mili giây UTC (06.19 mục 3.1).
+// hạn, bỏ phần tử rỗng, gộp phần tử trùng, đưa giờ về mili giây UTC (06.19
+// mục 3.1).
 //
 // Hàm này cắt chứ không báo lỗi, vì độ dài của dòng lệnh, tên Máy hay đường
 // dẫn là do kẻ tấn công quyết định. Báo lỗi thì chỉ cần một tên tệp dài là
@@ -35,6 +36,11 @@ var (
 // Gọi lần hai trên kết quả thì không đổi gì thêm.
 func normalize(m Message) Message {
 	m.Title = oneLine(clean(m.Title, MaxTitle))
+	if m.Title == "" {
+		// Tên chỉ có dấu cách hoặc ký tự điều khiển. Người tạo luật đặt được
+		// tên như vậy, và mất cảnh báo vì một cái tên thì tệ hơn tên khó đọc.
+		m.Title = "Luật " + m.RuleID.String()
+	}
 	m.Description = clean(m.Description, MaxDescription)
 	m.EntityValue = clean(m.EntityValue, MaxEntityValue)
 	m.FirstSeen, m.LastSeen, m.CreatedAt = toMilli(m.FirstSeen), toMilli(m.LastSeen), toMilli(m.CreatedAt)
@@ -49,12 +55,15 @@ func normalize(m Message) Message {
 	return m
 }
 
-// normalizeAttacks giữ tối đa MaxAttacks mã MITRE. Mã quá dài bị bỏ thay vì
-// cắt: nửa đầu của một mã là một mã khác, và SOC sẽ tra nhầm kỹ thuật.
+// normalizeAttacks giữ tối đa MaxAttacks mã MITRE khác nhau. Mã quá dài bị bỏ
+// thay vì cắt: nửa đầu của một mã là một mã khác, và SOC sẽ tra nhầm kỹ thuật.
+//
+// Luôn trả slice khác nil. Alert Management ghi thẳng slice này vào cột mảng
+// NOT NULL, mà slice nil vào PostgreSQL là NULL và cảnh báo sẽ bị từ chối.
 func normalizeAttacks(in []string) []string {
-	var out []string
+	out := []string{}
 	for _, code := range in {
-		if code == "" || badText(code, MaxAttackID) || !utf8.ValidString(code) {
+		if code == "" || badText(code, MaxAttackID) || !utf8.ValidString(code) || slices.Contains(out, code) {
 			continue
 		}
 		if len(out) == MaxAttacks {
@@ -81,8 +90,10 @@ func normalizeEntityFields(in []string) []string {
 	return out
 }
 
-// normalizeAgents gộp các dòng cùng bản cài và cùng nhóm, rồi giữ MaxAgents
-// bản cài thấy gần nhất.
+// normalizeAgents gộp các dòng cùng bản cài và cùng nhóm. Vượt MaxAgents thì
+// giữ bản cài mới nhất của từng nhóm trước, còn chỗ mới lấy tiếp các bản cài
+// thấy gần nhất. Chỉ lấy theo giờ thì một nhóm có thể mất hết bản cài, và
+// người phụ trách nhóm đó không thấy cảnh báo.
 //
 // Cùng bản cài nhưng khác nhóm là hai dòng: Máy vừa được chuyển nhóm thì
 // người xem của cả hai nhóm đều phải thấy cảnh báo.
@@ -103,17 +114,31 @@ func normalizeAgents(in []Agent) ([]Agent, bool) {
 			latest[k] = a
 		}
 	}
-	out := slices.SortedFunc(maps.Values(latest), func(a, b Agent) int {
+	newestFirst := func(a, b Agent) int {
 		return cmp.Or(
 			b.LastSeen.Compare(a.LastSeen), // Mới nhất đứng trước, để phần bị cắt là phần cũ nhất.
 			bytes.Compare(a.ID[:], b.ID[:]),
 			bytes.Compare(a.GroupID[:], b.GroupID[:]),
 		)
-	})
-	if len(out) > MaxAgents {
-		return out[:MaxAgents], true
 	}
-	return out, false
+	all := slices.SortedFunc(maps.Values(latest), newestFirst)
+	if len(all) <= MaxAgents {
+		return all, false
+	}
+
+	var first, rest []Agent // first: bản cài mới nhất của mỗi nhóm. rest: phần còn lại.
+	seen := make(map[uuid.UUID]bool)
+	for _, a := range all {
+		if seen[a.GroupID] {
+			rest = append(rest, a)
+			continue
+		}
+		seen[a.GroupID] = true
+		first = append(first, a)
+	}
+	kept := slices.Concat(first, rest)[:MaxAgents]
+	slices.SortFunc(kept, newestFirst) // Trả về đúng một thứ tự, dù có phải cắt hay không.
+	return kept, true
 }
 
 // normalizeEvidence giữ MaxEvidence sự kiện đầu tiên, mỗi sự kiện một lần.
@@ -205,6 +230,11 @@ func check(m Message, phase1 bool) error {
 	case len(m.Attacks) > MaxAttacks || len(m.Agents) > MaxAgents ||
 		len(m.Evidence) > MaxEvidence || len(m.Observables) > MaxObservables:
 		return errors.New("một danh sách có quá nhiều phần tử")
+	case len(m.Agents) == 0 && m.Source != SourceSystem:
+		// Không có bản cài thì chỉ người xem được mọi nhóm mới thấy cảnh báo.
+		// Luật, IoC và lớp bảo vệ trên máy đều bắt đầu từ sự kiện của một bản
+		// cài, nên danh sách rỗng chắc chắn là lỗi của bên gửi.
+		return errors.New("thiếu danh sách bản cài")
 	}
 	for i, name := range m.EntityFields {
 		if name == "" || badText(name, MaxEntityField) {

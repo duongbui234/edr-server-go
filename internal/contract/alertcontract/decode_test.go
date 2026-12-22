@@ -123,7 +123,7 @@ func TestDecodeRequiredFields(t *testing.T) {
 		"observables.name", "observables.type_id", "observables.value",
 		"metadata", "metadata.uid",
 		"edr", "edr.source", "edr.entity", "edr.entity.fields", "edr.entity.value", "edr.partial",
-		"edr.agents.agent_id", "edr.agents.group_id", "edr.agents.last_seen",
+		"edr.agents", "edr.agents.agent_id", "edr.agents.group_id", "edr.agents.last_seen",
 		"edr.evidence.event_id", "edr.evidence.agent_id", "edr.evidence.group_id", "edr.evidence.time", "edr.evidence.expires_at",
 	} {
 		t.Run(path, func(t *testing.T) {
@@ -147,7 +147,7 @@ func TestDecodeRequiredFields(t *testing.T) {
 // được. Từ chối ở đây là SOC mất cảnh báo trong lúc nâng cấp.
 func TestDecodeIgnoresOptionalAndUnknownFields(t *testing.T) {
 	want := sampleMessage()
-	want.Description, want.Attacks, want.Evidence[0].Disposition, want.Agents[0].Hostname = "", nil, 0, ""
+	want.Description, want.Attacks, want.Evidence[0].Disposition, want.Agents[0].Hostname = "", []string{}, 0, ""
 	got, err := Decode(NewRecord(want.AlertID, goldenWith(t, func(root map[string]any) {
 		for _, path := range []string{
 			"category_uid", "is_alert", "finding_info.desc", "finding_info.attacks", "finding_info.related_events",
@@ -290,6 +290,8 @@ func TestDecodePhase1(t *testing.T) {
 			require.Equal(t, tt.entity.String(), got.EntityValue)
 			require.Equal(t, seen, got.FirstSeen)
 			require.Equal(t, seen, got.LastSeen)
+			require.Equal(t, seen, got.CreatedAt)
+			require.NotNil(t, got.Attacks, "nil thành NULL khi ghi vào cột attack NOT NULL")
 			if tt.fields == "user.uid" {
 				require.Empty(t, got.Agents)
 			} else {
@@ -344,7 +346,7 @@ func TestDecodeErrorHidesContent(t *testing.T) {
 		require.NotContains(t, err.Error(), "BI-MAT", path)
 		require.Less(t, len(err.Error()), 300, path)
 	}
-	for _, field := range []string{"occurrence_id", "occurred_at", "machine_id"} {
+	for _, field := range []string{"occurrence_id", "occurred_at", "machine_id", "kind"} {
 		_, err := Decode(&kgo.Record{Value: []byte(`{"` + field + `":` + string(quoted) + `}`)})
 		requireRecordError(t, err, "INVALID_PAYLOAD")
 		require.NotContains(t, err.Error(), "BI-MAT", field)

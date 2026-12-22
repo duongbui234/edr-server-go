@@ -15,9 +15,8 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/recordcontract"
 )
 
-// messageType là giá trị hai header của khuôn hiện tại. Thêm trường mới thì
-// giữ nguyên phiên bản, vì Decode bỏ qua trường lạ. Đổi nghĩa hoặc bỏ một
-// trường thì tăng phiên bản, và nâng cấp Alert Management trước bên gửi.
+// messageType là giá trị hai header của khuôn hiện tại. Khi nào phải tăng
+// phiên bản, và bên nào nâng cấp trước, xem 06.19 mục 3.1 "Đổi khuôn về sau".
 var messageType = recordcontract.Type{Name: "ocsf-2004", Version: "1"}
 
 // Các số cố định của lớp Detection Finding trong OCSF 1.4.0.
@@ -277,7 +276,11 @@ func marshal(m Message) ([]byte, error) {
 }
 
 // NewRecord dựng bản ghi Kafka để gửi. Tách khỏi Encode vì outbox lưu value
-// đã mã hoá rồi mới gửi, và lần gửi lại phải giống hệt lần đầu.
+// đã mã hoá rồi mới gửi, và lần gửi lại phải mang đúng value của lần đầu.
+//
+// Header lấy theo phiên bản của mã đang chạy, không theo lúc Encode. Ngày có
+// phiên bản 2, outbox phải lưu thêm phiên bản của từng dòng; nếu không, value
+// khuôn 1 còn chờ gửi sẽ đi ra với header ghi phiên bản 2.
 //
 // Tham số:
 //   - id: cảnh báo của bản tin. Làm key, nên mọi bản tin của một cảnh báo vào

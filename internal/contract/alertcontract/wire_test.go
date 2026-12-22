@@ -1,6 +1,7 @@
 package alertcontract
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -60,7 +61,8 @@ func sendAndRead(t *testing.T, m Message) Message {
 
 // TestMessageMatchesGoldenFile giữ khuôn trên topic đúng như 06.16 mục 8.2.
 // Bản ghi khuôn này đang nằm trong topic và outbox lúc nâng cấp, nên tệp mẫu
-// không được sửa: đổi khuôn thì thêm tệp mẫu mới cho phiên bản mới.
+// không được sửa. Thêm trường thì thêm tệp mẫu mới để so với Encode; tệp cũ
+// giữ lại ở phần Decode, vì bản mới vẫn phải đọc được nó.
 func TestMessageMatchesGoldenFile(t *testing.T) {
 	golden, err := os.ReadFile("testdata/message-v1.json")
 	require.NoError(t, err)
@@ -131,6 +133,9 @@ func TestEncodeCutsOversizeData(t *testing.T) {
 		{"tên luật", func(m *Message) { m.Title = long }, func(t *testing.T, got Message) {
 			require.Equal(t, strings.Repeat("ế", 200), got.Title)
 		}},
+		{"tên luật chỉ có khoảng trắng", func(m *Message) { m.Title = " \n\u00a0" }, func(t *testing.T, got Message) {
+			require.Equal(t, "Luật 0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e5f", got.Title)
+		}},
 		{"tên luật nhiều dòng", func(m *Message) { m.Title = " Dò\r\nmật\u2028khẩu\u0085\t" }, func(t *testing.T, got Message) {
 			require.Equal(t, "Dò  mật khẩu", got.Title)
 		}},
@@ -149,8 +154,17 @@ func TestEncodeCutsOversizeData(t *testing.T) {
 		{"mã MITRE sai độ dài bị bỏ, không cắt", func(m *Message) { m.Attacks = []string{"", strings.Repeat("T", 33), "T\xff", "T1110"} }, func(t *testing.T, got Message) {
 			require.Equal(t, []string{"T1110"}, got.Attacks)
 		}},
-		{"quá nhiều mã MITRE", func(m *Message) { m.Attacks = slices.Repeat([]string{"T1110"}, 21) }, func(t *testing.T, got Message) {
+		{"quá nhiều mã MITRE", func(m *Message) {
+			for i := range 30 {
+				m.Attacks = append(m.Attacks, "T1110", fmt.Sprintf("T%04d", i)) // Mã lặp không được chiếm chỗ của mã sau.
+			}
+		}, func(t *testing.T, got Message) {
 			require.Len(t, got.Attacks, 20)
+			require.Equal(t, []string{"T1204.002", "T1110", "T0000", "T0001"}, got.Attacks[:4])
+		}},
+		{"không có mã MITRE", func(m *Message) { m.Attacks = nil }, func(t *testing.T, got Message) {
+			require.NotNil(t, got.Attacks, "nil thành NULL khi ghi vào cột attack NOT NULL")
+			require.Empty(t, got.Attacks)
 		}},
 		{"tên Máy", func(m *Message) { m.Agents[0].Hostname = long }, func(t *testing.T, got Message) {
 			require.Equal(t, strings.Repeat("ế", 255), got.Agents[0].Hostname)
@@ -161,6 +175,16 @@ func TestEncodeCutsOversizeData(t *testing.T) {
 			all := agents(1001)
 			require.Equal(t, all[1000], got.Agents[0], "giữ bản cài thấy gần nhất")
 			require.NotContains(t, got.Agents, all[0], "bỏ bản cài thấy lâu nhất")
+		}},
+		{"vượt giới hạn vẫn giữ mỗi nhóm một bản cài", func(m *Message) {
+			m.Agents = agents(1500)
+			m.Agents[3].GroupID, m.Agents[7].GroupID = uuid.Max, uuid.Max // Nhóm thứ hai chỉ có hai Máy, thấy lâu nhất.
+		}, func(t *testing.T, got Message) {
+			all := agents(1500)
+			require.Len(t, got.Agents, 1000)
+			require.Equal(t, uuid.Max, got.Agents[999].GroupID, "nhóm này vẫn phải thấy cảnh báo")
+			require.Equal(t, all[7].ID, got.Agents[999].ID, "lấy bản cài mới nhất của nhóm")
+			require.Equal(t, all[501].ID, got.Agents[998].ID, "phần còn lại theo thứ tự mới nhất")
 		}},
 		{"đúng 1.000 bản cài", func(m *Message) { m.Agents = agents(1000) }, func(t *testing.T, got Message) {
 			require.Len(t, got.Agents, 1000)
@@ -215,7 +239,9 @@ func TestEncodeCutsOversizeData(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := sampleMessage()
 			tt.edit(&m)
-			tt.want(t, sendAndRead(t, m))
+			got := sendAndRead(t, m)
+			tt.want(t, got)
+			require.Equal(t, normalize(m), got, "bên đọc nhận đúng phần bên gửi đã chuẩn hoá, kể cả thứ tự")
 		})
 	}
 }
@@ -275,11 +301,23 @@ func TestAlertIDUsesFullEntity(t *testing.T) {
 // đầy, mọi chuỗi dài hết mức và gồm toàn ký tự mà JSON ghi thành 6 byte. Bản
 // tin vượt giới hạn của Redpanda sẽ kẹt trong outbox mãi.
 func TestWorstCaseFitsRedpandaLimit(t *testing.T) {
-	wide := func(n int, tail int) string { return strings.Repeat("\x01", n-6) + fmt.Sprintf("%06d", tail) }
+	// wide trả chuỗi n ký tự điều khiển. Bốn ký tự cuối là id viết theo cơ số 7
+	// (từ \x01 tới \x07), để các chuỗi khác nhau mà không có ký tự nào ngắn hơn 6 byte.
+	wide := func(n int, id int) string {
+		out := bytes.Repeat([]byte{1}, n)
+		for i := range 4 {
+			out[n-1-i] += byte(id % 7)
+			id /= 7
+		}
+		return string(out)
+	}
 	m := sampleMessage()
 	m.Title, m.Description = strings.Repeat("\U0001F600", MaxTitle), wide(MaxDescription, 0)
 	m.EntityValue, m.EntityFields = wide(MaxEntityValue, 0), slices.Repeat([]string{wide(MaxEntityField, 0)}, MaxEntityFields)
-	m.Attacks = slices.Repeat([]string{wide(MaxAttackID, 0)}, MaxAttacks)
+	m.Attacks = nil
+	for i := range MaxAttacks {
+		m.Attacks = append(m.Attacks, wide(MaxAttackID, i))
+	}
 	m.RuleVersion, m.Count, m.Update, m.Partial = 1<<31-1, 1<<63-1, true, true
 	m.Agents, m.Evidence, m.Observables = nil, nil, nil
 	for i := range MaxAgents {
@@ -322,7 +360,6 @@ func TestEncodeRejectsMissingFields(t *testing.T) {
 		"ID luật":                 func(m *Message) { m.RuleID = uuid.Nil },
 		"phiên bản luật":          func(m *Message) { m.RuleVersion = 0 },
 		"phiên bản luật quá lớn":  func(m *Message) { m.RuleVersion = 1 << 31 },
-		"tên luật":                func(m *Message) { m.Title = " \n" },
 		"mức độ thấp hơn 2":       func(m *Message) { m.Severity = 1 },
 		"mức độ cao hơn 5":        func(m *Message) { m.Severity = 6 },
 		"điểm âm":                 func(m *Message) { m.RiskScore = -1 },
@@ -335,6 +372,7 @@ func TestEncodeRejectsMissingFields(t *testing.T) {
 		"giờ sau năm 2299":        func(m *Message) { m.LastSeen = maxTime.Add(time.Millisecond) },
 		"giờ đầu sau giờ cuối":    func(m *Message) { m.FirstSeen = m.LastSeen.Add(time.Millisecond) },
 		"ID bản cài":              func(m *Message) { m.Agents[0].ID = uuid.Nil },
+		"danh sách bản cài":       func(m *Message) { m.Agents = nil },
 		"nhóm của bản cài":        func(m *Message) { m.Agents[0].GroupID = uuid.Nil },
 		"giờ của bản cài":         func(m *Message) { m.Agents[0].LastSeen = time.Time{} },
 		"ID sự kiện mẫu":          func(m *Message) { m.Evidence[0].EventID = EventID{} },
@@ -374,7 +412,7 @@ func FuzzEncode(f *testing.F) {
 		require.Equal(t, want, normalize(want), "chuẩn hoá lần hai không được đổi gì")
 
 		body, err := Encode(m)
-		if want.Title == "" || badTime(m.LastSeen) || m.LastSeen.Before(m.FirstSeen) {
+		if badTime(m.LastSeen) || m.LastSeen.Before(m.FirstSeen) {
 			require.Error(t, err)
 			return
 		}

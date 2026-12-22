@@ -77,20 +77,20 @@ type SystemAlert struct {
 }
 
 // Message dựng bản tin cho một cảnh báo hệ thống, dùng cho cả bên gửi mới lẫn
-// việc đọc khuôn Phase 1. Hai đường dùng chung hàm này nên cùng một sự việc
-// luôn ra cùng AlertID.
+// việc đọc khuôn Phase 1. Hai đường ra cùng AlertID, trừ KindAgentEnrolled:
+// khuôn cũ không ghi nhóm nên phải gộp theo Máy thay vì theo nhóm.
 //
 // Trả lỗi khi Kind lạ hoặc thiếu ID bắt buộc của loại đó.
 func (a SystemAlert) Message() (Message, error) {
 	rule, ok := systemRules[a.Kind]
 	if !ok {
-		return Message{}, fmt.Errorf("loại cảnh báo hệ thống lạ: %.64q", a.Kind) // Cắt ở 64 ký tự: Kind có thể tới từ một bản ghi hỏng.
+		return Message{}, errors.New("loại cảnh báo hệ thống lạ") // Không chép Kind vào lỗi: nó có thể tới từ một bản ghi hỏng.
 	}
 	m := Message{
 		OccurrenceID: a.OccurrenceID,
 		Source:       SourceSystem,
 		RuleID:       rule.id,
-		RuleVersion:  1, // Nội dung bốn luật này nằm trong mã. Sửa tên hay mức độ thì tăng số này để hồ sơ cũ nhận nội dung mới.
+		RuleVersion:  1, // Nội dung bốn luật này nằm trong mã. Sửa tên hay mô tả thì tăng số này, nếu không cảnh báo đang gộp giữ lời cũ.
 		Title:        rule.title,
 		Description:  rule.description,
 		Severity:     rule.severity,

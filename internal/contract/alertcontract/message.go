@@ -86,11 +86,11 @@ type Message struct {
 	RuleVersion int       // Phiên bản luật, từ 1.
 	Title       string    // Tên luật, hiện ở danh sách cảnh báo.
 	Description string    // Giải thích cho người xử lý. Có thể rỗng.
-	Attacks     []string  // Mã kỹ thuật MITRE ATT&CK, ví dụ "T1110" (dò mật khẩu).
+	Attacks     []string  // Mã kỹ thuật MITRE ATT&CK, ví dụ "T1110" (dò mật khẩu). Decode luôn trả slice khác nil.
 	Severity    int       // SeverityLow tới SeverityCritical.
 	RiskScore   int       // 0–100, để xếp ưu tiên giữa các cảnh báo cùng mức độ.
 
-	EntityFields []string // Các trường tạo nên thực thể, ví dụ "src_endpoint.ip".
+	EntityFields []string // Các trường tạo nên thực thể, ví dụ "src_endpoint.ip". Không được rỗng: luật không khai trường nào thì ghi "edr.agent_id" (bảng ở 06.16 mục 8.1).
 	EntityValue  string   // Thứ mà các sự kiện trong cảnh báo có chung, ví dụ "192.0.2.10".
 
 	Count     int64     // Số sự kiện MỚI trong bản tin này, không phải tổng. 0: tấn công còn tiếp diễn nhưng cảnh báo đã chạm trần.

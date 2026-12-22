@@ -1,7 +1,6 @@
 package alertcontract
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -60,6 +59,8 @@ func TestSystemAlertMessage(t *testing.T) {
 			require.Equal(t, NewAlertID(rule, time.Date(2026, 12, 20, 20, 0, 0, 0, time.UTC), tt.entity.String()), m.AlertID)
 			require.Equal(t, tt.alert.OccurrenceID, m.OccurrenceID)
 			require.Equal(t, int64(1), m.Count)
+			require.Equal(t, 1, m.RuleVersion)
+			require.Equal(t, testTime, m.CreatedAt, "lấy giờ của outbox, để lần gửi lại giống hệt lần đầu")
 
 			if tt.alert.Kind == KindAccountLocked {
 				require.Empty(t, m.Agents)
@@ -103,7 +104,4 @@ func TestSystemAlertRejectsMissingFacts(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
-
-	_, err := SystemAlert{Kind: strings.Repeat("x", 1<<20)}.Message()
-	require.Less(t, len(err.Error()), 200, "kind dài của một bản ghi hỏng không được làm đầy log")
 }

@@ -8,7 +8,7 @@
 
 **Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt LLD này cùng sáu thay đổi kèm theo ở mục 1.3. (1) "Agent mới đăng ký" vẫn là cảnh báo, mức Thấp, gộp theo nhóm. (2) Mức độ và điểm của bốn cảnh báo hệ thống theo mục 3.2. (3) PostgreSQL dừng thì thử lại không giới hạn. (4) IP của Máy lấy từ IP nguồn của kết nối do Agent Gateway ghi. Sửa theo: mục 1.3, 3.5, 6.4, 14, việc mở 1, 2, 4, 9; 04.3 v0.15, 06.16, 06.23, 06.4, ADR 0001, 0005, `CODING_STANDARDS.md`, GLOSSARY, kế hoạch và README của thư mục. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: 06.1 (`agent.status` mang IP nguồn, trước bước 6); khối Protobuf và OpenAPI của 06.23, sửa cùng mã ở bước 4 và 6; `scripts/lab-restore.sh` (bước 3).
 
-**Thay đổi 22/12/2026** Triển khai bước 2 (`internal/contract/alertcontract`). Bảng giới hạn ở mục 3.1 thêm ba dòng mà bản đầu chưa nêu: trường thực thể, độ dài mã MITRE, và cỡ cả bản tin. Mục 3.1 thêm quy tắc đổi khuôn về sau. Mục 8 nêu `recordcontract`, phần header dùng chung với `agent.status`. Sửa theo: mục 3.1, 8, 14; [06.16 mục 14](16-detection-engine-va-luat.md). Chưa sửa theo: không có.
+**Thay đổi 22/12/2026** Triển khai bước 2 (`internal/contract/alertcontract`). Bảng giới hạn ở mục 3.1 thêm ba dòng mà bản đầu chưa nêu: trường thực thể, độ dài mã MITRE, và cỡ cả bản tin. Vượt 1.000 bản cài thì giữ mỗi nhóm một bản cài trước, để không nhóm nào mất cảnh báo. Tên luật toàn khoảng trắng được thay bằng ID luật. Cảnh báo không phải nguồn `system` mà thiếu bản cài thì bị từ chối. Mục 3.1 thêm quy tắc đổi khuôn về sau. Mục 8 nêu `recordcontract`, phần header dùng chung với `agent.status`. Sửa theo: mục 3.1, 4, 8, 14; [06.16 mục 5, 8.1, 14](16-detection-engine-va-luat.md). Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -107,7 +107,7 @@ Giới hạn, áp ở `Encode` và kiểm lại ở `Decode`:
 
 | Trường | Tối đa | Khi vượt |
 | --- | --- | --- |
-| `finding_info.title` | 200 ký tự, một dòng | Cắt, thay xuống dòng bằng dấu cách |
+| `finding_info.title` | 200 ký tự, một dòng | Cắt, thay xuống dòng bằng dấu cách. Không còn gì thì ghi "Luật" kèm ID luật |
 | `finding_info.desc` | 2.000 ký tự | Cắt |
 | `edr.entity.value` | 1.024 ký tự | Cắt. `alert_id` luôn tính từ giá trị đầy đủ, nên hai thực thể chỉ khác nhau ở đuôi vẫn là hai cảnh báo |
 | `edr.entity.fields` | 8 tên, mỗi tên 128 ký tự | Bỏ phần dư, cắt tên |
@@ -115,14 +115,24 @@ Giới hạn, áp ở `Encode` và kiểm lại ở `Decode`:
 | Mỗi giá trị `observables` | 512 ký tự | Cắt |
 | `observables`, `attacks`, `edr.evidence` | 50, 20, 20 phần tử | Bỏ phần dư |
 | Mỗi mã trong `attacks` | 32 ký tự | Bỏ cả mã. Nửa đầu của một mã MITRE là một mã khác, SOC sẽ tra nhầm |
-| `edr.agents` | 1.000 phần tử | Giữ các bản cài thấy gần nhất, đặt `partial` |
-| Cả bản tin | 900 KiB | Rút mọi `hostname` còn 63 ký tự, không bỏ bản cài nào. Đo bằng test, bản tin lớn nhất có thể khi đó là 747.417 byte |
+| `edr.agents` | 1.000 phần tử | Giữ bản cài mới nhất của mỗi nhóm, rồi tới các bản cài thấy gần nhất, và đặt `partial`. Chỉ lấy theo giờ thì một nhóm có thể mất hết bản cài và không thấy cảnh báo |
+| Cả bản tin | 900 KiB | Rút mọi `hostname` còn 63 ký tự, không bỏ bản cài nào. Đo bằng test, bản tin lớn nhất có thể khi đó là 752.817 byte |
 
 Ký tự NUL thành U+FFFD vì PostgreSQL không lưu được. Sau các bước đó, `Encode` chỉ còn báo lỗi khi bên gọi thiếu trường bắt buộc, tức là lỗi lập trình.
 
 Dòng cuối của bảng cần có vì Redpanda từ chối bản ghi trên 1 MiB. Bên gửi gửi lại mãi bản ghi đó, và mọi cảnh báo sau nó trong outbox không đi được. 1.000 bản cài với tên Máy dài 255 ký tự điều khiển đủ để vượt 1 MiB.
 
-**Đổi khuôn về sau.** `Decode` bỏ qua trường lạ và loại đối tượng lạ, nên thêm trường thì giữ `edr-version: 1` và nâng cấp bên nào trước cũng được. Bỏ trường hoặc đổi nghĩa một trường thì tăng `edr-version` và nâng cấp Alert Management trước bên gửi. Tệp mẫu `testdata/message-v1.json` giữ khuôn hiện tại và không được sửa.
+**Bản cài là bắt buộc**, trừ nguồn `system`. Cảnh báo không có bản cài chỉ hiện với người xem được mọi nhóm, nên nếu bên gửi quên danh sách này thì SOC của nhóm không hề biết. `Encode` báo lỗi ngay ở bên gửi; `Decode` chuyển bản ghi sang `alert_reject`.
+
+**Đổi khuôn về sau.**
+
+| Thay đổi | `edr-version` | Nâng cấp bên nào trước |
+| --- | --- | --- |
+| Thêm trường không bắt buộc, thêm loại đối tượng | Giữ nguyên, bên đọc cũ bỏ qua hoặc giữ nguyên giá trị | Bên nào cũng được |
+| Thêm giá trị `edr.source`, nâng một giới hạn | Giữ nguyên | Alert Management. Bản cũ sẽ từ chối bản tin mới |
+| Bỏ trường, thêm trường bắt buộc, đổi nghĩa một trường | Tăng | Alert Management. Cùng lúc đó outbox của bên gửi thêm cột phiên bản, dòng cũ mặc định là 1: header lấy theo mã đang chạy, nên thiếu cột này thì dòng cũ chưa gửi sẽ mang nhầm phiên bản mới |
+
+Tệp mẫu `testdata/message-v1.json` là khuôn hiện tại và không được sửa. Thêm trường thì thêm tệp mẫu mới; tệp cũ giữ lại để kiểm rằng bản mới vẫn đọc được bản ghi cũ.
 
 Ví dụ một cảnh báo tại máy, chỉ ghi các trường liên quan:
 
@@ -387,7 +397,7 @@ CREATE TABLE alert_reject (
   topic text NOT NULL,
   partition integer NOT NULL,
   record_offset bigint NOT NULL,
-  error_code text NOT NULL, -- Mã trong alertcontract, ví dụ INVALID_PAYLOAD.
+  error_code text NOT NULL, -- Mã trong recordcontract, ví dụ INVALID_PAYLOAD, hoặc DATABASE_REJECTED (mục 3.5).
   record_key bytea, -- NULL: bản ghi không có key.
   headers jsonb NOT NULL, -- Mảng {key, value}, value dạng base64. Cần để giải mã lại đúng khuôn.
   payload bytea NOT NULL,
