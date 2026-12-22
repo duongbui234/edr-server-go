@@ -40,6 +40,12 @@ ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640@sha256:f080ba7862567bd1ed
 
 **Đổi tên thành edr-server-go (người dùng, 22/12/2026).** Dự án chuyển sang repo mới, package đổi tên thành `edr-vector-bin`, tiền tố nhãn thành `io.github.duongbui234.edr`. Công thức vì vậy có mã băm mới, nên ảnh được build lại ở máy dev từ cùng commit Vector và cùng bản vá, rồi đẩy với tag `-local-20261222`. Các run và digest kể ở trên thuộc repo trước khi đổi tên. Repo mới được mở public cùng ngày để dùng CI, vì phút GitHub Actions miễn phí của repo private đã hết tới 01/01/2027. `ci.yml` kéo ảnh ẩn danh nên package mới cũng phải public (việc còn mở 6).
 
+Người dùng cấp vai trò Write cho repo ở trang package cùng ngày; run 51085150851 của workflow `vector-image` build và đẩy ảnh tag chuẩn, nay ghim ở `service.Dockerfile`:
+
+```
+ghcr.io/duongbui234/edr-vector-bin:0.54.0-d398530ad9ae@sha256:9ebd56073b551f516378a55c78bb9ee1175640f71f5484306ca3c1c0649cf495
+```
+
 **Việc còn mở.** Số giữ cố định để dẫn.
 
 1. **Đã chốt** (người dùng, 21/12/2026): repo `edr-server-go` có vai trò Write ở *Manage Actions access* của package; run 50673923068 đẩy được ảnh. Bước gốc: ở trang package (https://github.com/users/duongbui234/packages/container/package/edr-vector-bin), mục *Package settings*: *Manage Actions access* → *Add repository* → `duongbui234/edr-server-go`, vai trò **Write** (workflow `vector-image` đẩy version mới vào package đã có; `ci.yml` kéo ẩn danh vì package public). Có thể *Connect repository* để package hiện ở trang repo.
@@ -47,4 +53,4 @@ ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640@sha256:f080ba7862567bd1ed
 3. Chạy CI trên PR #1 (`phase2/integration` → `main`) tới khi xanh, rồi ghi kết quả vào ticket 20 của Phase 2 ([kế hoạch việc mở 30](../04-ke-hoach-trien-khai-backend-va-console.md)). Ảnh ghim mới chạy qua `ci.yml` trước trên PR nháp #2 (`phase2/ci-green` → `phase2/integration`, chỉ chạy CI); PR #1 và ticket 20 còn chờ.
 4. Giữ version `-local-20261220`: các commit đã ghim nó vẫn cần build lại được. Xoá version là quyết định riêng của người dùng.
 5. Thêm GitHub artifact attestation (`actions/attest-build-provenance`, quyền `id-token: write` và `attestations: write`) vào `vector-image.yml` cho ảnh build sau. **Đề xuất của người viết, chưa chốt.**
-6. **Package `edr-vector-bin` và CI của repo mới.** Package private thì các job kéo ảnh trong `ci.yml` lỗi. Hai cách: mở package public (ảnh chỉ chứa Vector mã nguồn mở, MPL-2.0), hoặc thêm bước đăng nhập và quyền `packages: read`. **Đã chốt một phần** (người dùng, 22/12/2026): mở public repo để dùng CI; package mở public theo, người dùng đổi ở trang package vì GitHub không có API cho việc này. Còn lại: chạy `vector-image` rồi ghim digest do CI build.
+6. **Package `edr-vector-bin` và CI của repo mới.** Package private thì các job kéo ảnh trong `ci.yml` lỗi. Hai cách: mở package public (ảnh chỉ chứa Vector mã nguồn mở, MPL-2.0), hoặc thêm bước đăng nhập và quyền `packages: read`. **Đã chốt** (người dùng, 22/12/2026): mở public repo để dùng CI; package mở public theo, người dùng đổi ở trang package vì GitHub không có API cho việc này. Người dùng cấp vai trò Write cho repo ở *Manage Actions access*; run 51085150851 đẩy ảnh tag chuẩn, digest ghi ở trên.
