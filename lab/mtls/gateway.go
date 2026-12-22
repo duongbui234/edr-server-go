@@ -35,18 +35,18 @@ type Gateway struct {
 	// URL: địa chỉ cổng, dạng "https://127.0.0.1:<cổng ngẫu nhiên>", cho agent gọi.
 	URL string
 
-	// mu khoá các map bên dưới. HTTP server xử lý nhiều request song song,
-	// không khoá thì hai request cùng sửa map sẽ làm hỏng dữ liệu.
+	// mu khoá các map bên dưới: nhiều request chạy song song cùng sửa map thì hỏng dữ liệu.
 	mu sync.Mutex
 	// tokens: token đăng ký → số lượt còn dùng được (04.3 mục 9.2 bước 0).
 	tokens map[string]int
 	// revoked: số sê-ri (dạng chuỗi) của chứng chỉ đã thu hồi (04.3 mục 9.7).
 	revoked map[string]bool
-	// acked: agent_id → số thứ tự bản ghi lớn nhất đã nhận của luồng TELEMETRY.
-	// Thật: bảng agent_receive_cursor trong PostgreSQL, tách theo luồng và queue_epoch.
+	// acked: agent_id → số bản ghi lớn nhất đã nhận (TELEMETRY). Thật: bảng agent_receive_cursor, tách theo luồng và queue_epoch.
 	acked map[string]int64
 	// pkg: nội dung "gói cài agent" giả, để thử tải gói có Range.
 	pkg []byte
+	// refused: lý do của những lần bắt tay TLS mà Gateway đã cắt; bước 5 đọc.
+	refused refusals
 }
 
 // StartGateway dựng và chạy Gateway ở nền trên một cổng ngẫu nhiên của 127.0.0.1.
@@ -60,7 +60,7 @@ type Gateway struct {
 // Trả về *Gateway, trong đó URL là địa chỉ để agent kết nối.
 func StartGateway(ca *CA, schema *Schema) *Gateway {
 	g := &Gateway{ca: ca, schema: schema,
-		tokens: map[string]int{}, revoked: map[string]bool{}, acked: map[string]int64{},
+		tokens: map[string]int{}, revoked: map[string]bool{}, acked: map[string]int64{}, refused: make(refusals, 8),
 		// Gói giả khoảng 1 KiB: chuỗi lặp 64 lần, đủ để thử tải một đoạn giữa.
 		pkg: bytes.Repeat([]byte("EDR-AGENT-PACKAGE "), 64)}
 
@@ -100,9 +100,9 @@ func StartGateway(ca *CA, schema *Schema) *Gateway {
 		// ReadHeaderTimeout: thời gian tối đa chờ client gửi xong header,
 		// chống client mở kết nối rồi gửi nhỏ giọt để giữ tài nguyên server.
 		ReadHeaderTimeout: 5 * time.Second,
-		// ErrorLog: bỏ log lỗi bắt tay. Bước 5–6 cố tình gây lỗi TLS, không
-		// tắt thì log làm rối phần in ra của lab.
-		ErrorLog: discardLogger(),
+		// ErrorLog: nơi server ghi lý do cắt bắt tay. Đưa vào refused cho bước 5
+		// đọc lại; để in thẳng ra thì làm rối kết quả của lab.
+		ErrorLog: g.refused.logger(),
 	}
 	// ServeTLS với certFile, keyFile rỗng: dùng chứng chỉ đã đặt trong TLSConfig.
 	go srv.ServeTLS(ln, "", "")
