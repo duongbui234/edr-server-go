@@ -14,7 +14,7 @@
 
 **Thay đổi 22/12/2026** Triển khai bước 2 của mục 14: `internal/eventread`, Event Search đọc kho qua gói này. (1) `ByID` nhận ID dạng chuỗi như hợp đồng Event Search đang dùng, không có kiểu riêng. (2) Thêm hai lỗi có tên: `ErrNotFound` và `ErrQueryTimeout`. (3) `Open` cũng từ chối phạm vi có giờ lấy nằm sau giờ của lượt đọc, vì đồng hồ máy vừa lùi thì không biết phạm vi cũ hay mới. Sửa theo: dòng trạng thái, mục 9, 14; hướng dẫn đọc Phase 2. Chưa sửa theo: `Slice`, `Scan`, `Horizon` làm ở bước 3–5.
 
-**Thay đổi 22/12/2026** Triển khai bước 3 của mục 14: migration `00002_phat_hien.sql` và tài khoản `edr_detection`, không đổi thiết kế. (1) Đo lại lúc kho đặt `ingest_time`, với lô một khối như Event sink gửi: sau khi nhận hết thân yêu cầu, lúc bắt đầu xử lý khối dữ liệu. Client gửi chậm không tạo ra dòng hiện muộn; kho ghi chậm thì có. (2) `internal/eventread.Horizon` chuyển sang bước 4, làm cùng mã đầu tiên dùng tới nó. Sửa theo: dòng trạng thái, mục 4.1, 4.3, 14; 06.4 mục 4. Chưa sửa theo: `Slice`, `Scan`, `Horizon` làm ở bước 4–5.
+**Thay đổi 22/12/2026** Triển khai bước 3 của mục 14: migration `00002_phat_hien.sql` và tài khoản `edr_detection`, không đổi thiết kế. (1) Đo lại lúc kho đặt `ingest_time`, với lô một khối như Event sink gửi: sau khi nhận hết thân yêu cầu, lúc bắt đầu xử lý khối dữ liệu. Client gửi chậm không tạo ra dòng hiện muộn; kho ghi chậm thì có. (2) View tính `horizon` từ `store_now` thay vì gọi `now64` lần nữa: hai lần gọi trong một câu lệch nhau 1 ms ở 168 trên 4.000 lần đọc thử, khi đó mốc muộn hơn giờ kho. (3) `internal/eventread.Horizon` chuyển sang bước 4, làm cùng mã đầu tiên dùng tới nó. Sửa theo: dòng trạng thái, mục 4.1, 4.3, 14; 06.4 mục 4. Chưa sửa theo: `Slice`, `Scan`, `Horizon` làm ở bước 4–5.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -241,7 +241,7 @@ DEFINER = CURRENT_USER SQL SECURITY DEFINER -- Đọc system.processes và event
 AS SELECT
   now64(3, 'UTC') AS store_now, -- Giờ ClickHouse, để đo mốc đang lùi bao xa.
   count() AS running_inserts, -- Số INSERT đang chạy.
-  now64(3, 'UTC') - toIntervalMillisecond(toInt64(ceil(maxOrDefault(elapsed) * 1000))) AS horizon,
+  store_now - toIntervalMillisecond(toInt64(ceil(maxOrDefault(elapsed) * 1000))) AS horizon,
   (SELECT min(retention_seconds) FROM event_retention) AS shortest_retention, -- Mốc cũ hơn số giây này thì có thể đã mất một phần dữ liệu (mục 7).
   (SELECT max(retention_seconds) FROM event_retention) AS longest_retention -- Cũ hơn số giây này thì chắc chắn không còn gì để quét.
 FROM system.processes
