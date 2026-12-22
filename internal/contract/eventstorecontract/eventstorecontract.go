@@ -28,6 +28,11 @@ const Table = "events"
 // View là materialized view chuyển mỗi khối INSERT của InputTable sang Table.
 const View = "events_raw_to_events"
 
+// HorizonView trả mốc đọc an toàn (06.16 mục 4.1): mọi dòng của Table có giờ
+// ghi kho nhỏ hơn cột horizon đều đã đọc được. Detection engine chỉ quét tới
+// mốc này, để không bỏ sót dòng của một INSERT chưa xong.
+const HorizonView = "ingest_horizon"
+
 // RetentionTable là bảng thời hạn lưu theo luồng (stream, retention_seconds)
 // mà View đọc ở mỗi khối INSERT để tính expires_at = received_at + thời hạn.
 // Migration điền giá trị mặc định bên dưới; migrate.sh đặt lại theo biến
@@ -55,10 +60,12 @@ const (
 // Event sink chỉ INSERT vào InputTable và Event Search chỉ SELECT trên Table.
 // TLS và tài khoản đối soát khôi phục thuộc ticket 12; RestoreUser chỉ đọc
 // events_raw và events cho lệnh phục hồi của Agent Management (ticket 13,
-// 06.1 Q50), không qua giới hạn nhóm của Event Search.
+// 06.1 Q50), không qua giới hạn nhóm của Event Search. DetectionUser chỉ
+// SELECT trên Table và HorizonView (06.16 mục 4.3).
 const (
 	MigrationUser   = "edr_migration"
 	EventSinkUser   = "edr_event_sink"
 	EventSearchUser = "edr_event_search"
 	RestoreUser     = "edr_restore"
+	DetectionUser   = "edr_detection"
 )

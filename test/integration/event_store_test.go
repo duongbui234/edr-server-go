@@ -273,6 +273,9 @@ type eventStore struct {
 	// restorePassword: mật khẩu edr_restore, danh tính chỉ đọc của lệnh phục
 	// hồi sau khôi phục PostgreSQL (ticket 13).
 	restorePassword string
+	// detectionPassword: mật khẩu edr_detection, danh tính chỉ đọc của
+	// Detection engine (06.16 mục 4.3).
+	detectionPassword string
 }
 
 // eventStoreOptions chỉnh một kho dựng riêng.
@@ -372,6 +375,7 @@ func startEventStoreContainer(ctx context.Context, opts eventStoreOptions) (*eve
 		sinkPassword:      uuid.NewString(),
 		searchPassword:    uuid.NewString(), // Danh tính chỉ đọc của kho test.
 		restorePassword:   uuid.NewString(), // Danh tính chỉ đọc của lệnh phục hồi.
+		detectionPassword: uuid.NewString(), // Danh tính chỉ đọc của Detection engine.
 	}
 	store.container, err = testcontainers.Run(ctx, eventStoreImage,
 		network.WithNetworkName([]string{store.alias}, netName),
@@ -387,6 +391,8 @@ func startEventStoreContainer(ctx context.Context, opts eventStoreOptions) (*eve
 			"EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD": store.searchPassword,
 			// Tài khoản của lệnh phục hồi; test khôi phục dùng, test khác bỏ qua.
 			"EDR_CLICKHOUSE_RESTORE_PASSWORD": store.restorePassword,
+			// Tài khoản của Detection engine; from_env đòi biến có mặt.
+			"EDR_CLICKHOUSE_DETECTION_PASSWORD": store.detectionPassword,
 		}),
 		testcontainers.WithFiles(files...),
 		// Cùng user với Compose.
