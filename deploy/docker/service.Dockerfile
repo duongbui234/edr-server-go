@@ -11,7 +11,7 @@
 # Image chỉ chứa binary Vector đã vá (ADR 0012), build một lần từ công thức
 # deploy/docker/vector-bin.Dockerfile bằng workflow vector-image rồi ghim theo
 # digest: build edr-vector chỉ kéo ảnh này, không biên dịch Rust. Package GHCR
-# đang private (22/12/2026), nên máy build phải "docker login ghcr.io" trước.
+# phải public để máy build kéo ảnh không cần đăng nhập.
 # Ghi đè khi offline hoặc máy arm64: "make vector-bin" build công
 # thức ở máy rồi đặt biến môi trường EDR_VECTOR_BIN_IMAGE theo lệnh đó in ra;
 # Makefile, Compose và test/integration chuyển biến này thành build arg.

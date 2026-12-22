@@ -19,7 +19,7 @@ Dự án cá nhân: phần server của một hệ thống phát hiện và ứn
 
 Cần Go (phiên bản trong `go.mod`), Docker có Compose v2, `make`.
 
-**Ảnh binary Vector đã vá.** Image `edr-vector` chép binary Vector đã vá từ package `ghcr.io/duongbui234/edr-vector-bin`, ghim theo digest ([ADR 0012](docs/adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)). `make images`, `make test`, `make check` và các lab `make lab-*` đều build image này và kéo ảnh từ `ghcr.io`. Package đang private (22/12/2026) nên máy cần `docker login ghcr.io` trước, hoặc build ảnh ở máy như dưới đây.
+**Ảnh binary Vector đã vá.** Image `edr-vector` chép binary Vector đã vá từ package `ghcr.io/duongbui234/edr-vector-bin`, ghim theo digest ([ADR 0012](docs/adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)). `make images`, `make test`, `make check` và các lab `make lab-*` đều build image này và kéo ảnh mà không cần đăng nhập GHCR, chỉ cần mạng tới `ghcr.io`.
 
 Máy arm64 hoặc làm việc offline: build công thức ở máy (lần đầu vài chục phút), rồi đặt biến mà lệnh in ra trước các lệnh trên. Makefile, Compose và `test/integration` dùng ảnh đó thay ảnh ghim. Với `make check`, thêm `VECTOR_BIN_CHECK_FLAGS=--offline` để bước kiểm ảnh ghim không hỏi GHCR.
 
