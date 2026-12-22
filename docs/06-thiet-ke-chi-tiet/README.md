@@ -1,6 +1,6 @@
 # 06 – Thiết kế chi tiết EDR Server
 
-Các LLD này viết theo một bản kiến trúc cũ (04.3) không nằm trong repo; ranh giới container và topic đang dùng nằm ở [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md) và trong từng LLD. Bộ tài liệu dưới đây phục vụ [kế hoạch backend và Web Console](../04-ke-hoach-trien-khai-backend-va-console.md). Trạng thái từng phần được ghi trong LLD.
+Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backend.md) (04.3). Ranh giới container trong mã theo [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md). "04.3 v0.N" trong các dòng thay đổi là phiên bản của trang trước, không nằm trong repo. Bộ tài liệu dưới đây phục vụ [kế hoạch backend và Web Console](../04-ke-hoach-trien-khai-backend-va-console.md). Trạng thái từng phần được ghi trong LLD.
 
 **Thay đổi 19/12/2026** Người dùng duyệt bộ thiết kế cho Phase 1 theo 04.3 v0.8. Sửa theo: danh mục nền tảng, 06.23, phần bổ sung 06.1 và 06.11. Chưa sửa theo: LLD chính thức ngoài repo, hợp đồng với EDR Agent Windows và đối chiếu TCVN.
 
@@ -29,6 +29,8 @@ Các LLD này viết theo một bản kiến trúc cũ (04.3) không nằm trong
 **Thay đổi 22/12/2026** Triển khai 06.16 bước 3 (migration `00002`, tài khoản `edr_detection`). Sửa theo: 06.16 mục 4.1, 4.3, 14; 06.4 mục 4. Chưa sửa theo: không có.
 
 **Thay đổi 22/12/2026** Dự án thành edr-server-go, dự án cá nhân (người dùng, 22/12/2026). (1) Tên sản phẩm, tiền tố binary, biến môi trường, topic header, trường mở rộng và tiền tố băm đổi sang `edr`. (2) Ba trang kiến trúc 04.1–04.3 không thuộc repo này nên các liên kết tới chúng thành chữ thường. Sửa theo: mọi LLD, kế hoạch, ADR, hướng dẫn phase, mã và fixture. Chưa sửa theo: chưa có trang kiến trúc riêng thay cho 04.3.
+
+**Thay đổi 22/12/2026** Thêm [trang kiến trúc backend](../03-kien-truc-backend.md) (04.3 v1.0) viết lại cho repo này, giữ số mục và số bước của trang trước. Sửa theo: đoạn mở đầu, README, AGENTS.md. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: dòng `HLD cha` của từng LLD còn ghim phiên bản của trang trước; đổi khi LLD đó được sửa lần tới.
 
 ## Phạm vi duyệt Phase 2
 
