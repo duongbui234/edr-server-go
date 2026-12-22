@@ -88,8 +88,16 @@ async function login(page: Page, username = account.username, password = account
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill(username);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+  // Chờ đúng phản hồi đăng nhập: trượt thì thông báo có mã HTTP và mã lỗi API.
+  // Chỉ nhìn địa chỉ trang thì bị từ chối, máy chủ chậm và mất phiên ngay sau
+  // khi đăng nhập trông giống hệt nhau.
+  const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/auth/login", { timeout: 30_000 });
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL("/machines");
+  const response = await answered;
+  // Chỉ lấy thân phản hồi khi lỗi: thân của lần thành công có mã CSRF.
+  const reason = response.ok() ? "" : await response.text();
+  expect(response.status(), `Đăng nhập ${username}: ${reason}`).toBe(200);
+  await expect(page, `Đăng nhập ${username} trả 200 nhưng trang không chuyển tới Máy`).toHaveURL("/machines");
 }
 
 // Dùng cookie thật của context, lấy CSRF từ đúng phiên rồi gửi Origin.
