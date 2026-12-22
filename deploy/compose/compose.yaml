@@ -307,6 +307,7 @@ services:
       EDR_CLICKHOUSE_EVENT_SINK_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SINK_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD: ${EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_CLICKHOUSE_RESTORE_PASSWORD: ${EDR_CLICKHOUSE_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_CLICKHOUSE_DETECTION_PASSWORD: ${EDR_CLICKHOUSE_DETECTION_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - *store-ca
       - ${EDR_STORE_TLS_DIR:-./store-tls}/clickhouse.crt:/etc/edr/store-tls/server.crt:ro

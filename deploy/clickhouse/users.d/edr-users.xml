@@ -60,6 +60,27 @@
            (EVENT_GLOBAL_QUERY_LIMIT); kho chặn cả khi giới hạn phía service bị bỏ. -->
       <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
     </edr_event_search>
+    <!-- Giới hạn của mọi truy vấn do Detection engine gửi (06.16 mục 4.3). -->
+    <edr_detection>
+      <!-- 1: chỉ đọc và không đổi được thiết lập, phòng khi quyền GRANT bị nới
+           nhầm. -->
+      <readonly>1</readonly>
+      <!-- Quá 30 giây thì kho tự dừng truy vấn; Detection engine chia nhỏ lát
+           quét rồi đọc lại (06.16 mục 4.2). -->
+      <max_execution_time>30</max_execution_time>
+      <!-- Quá hạn thì báo lỗi. "break" sẽ trả kết quả thiếu như thể đủ, tức là
+           luật bỏ sót mà không ai biết. -->
+      <timeout_overflow_mode>throw</timeout_overflow_mode>
+      <!-- Hai luồng mỗi truy vấn, chừa CPU cho việc ghi kho. -->
+      <max_threads>2</max_threads>
+      <!-- 512 MiB mỗi truy vấn. Luật đếm gặp cuộc dò mật khẩu 300 lần mỗi giây
+           cần 267 MiB. Vượt trần thì kho báo lỗi và Detection engine đọc gọn
+           (06.16 mục 4.2). -->
+      <max_memory_usage>536870912</max_memory_usage>
+      <!-- Mỗi bản Detection engine đọc tối đa bốn câu cùng lúc; tám đủ cho hai
+           bản chạy song song. -->
+      <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
+    </edr_detection>
   </profiles>
 
   <users>
@@ -84,6 +105,12 @@
           tượng. Không có quyền ngoài database edr, không quản lý tài khoản.
         -->
         <query>GRANT CREATE DATABASE, CREATE TABLE, CREATE VIEW, ALTER, DROP TABLE, DROP VIEW, SELECT, INSERT ON edr.*</query>
+        <!--
+          Ba cột mà view ingest_horizon đọc: loại câu, số giây đã chạy và tài
+          khoản. Cấp theo cột nên không xem được nội dung câu truy vấn của tài
+          khoản khác. View chạy bằng quyền của tài khoản này.
+        -->
+        <query>GRANT SELECT(query_kind, elapsed, user) ON system.processes</query>
       </grants>
     </edr_migration>
 
@@ -118,6 +145,24 @@
         <query>GRANT SELECT ON edr.events</query>
       </grants>
     </edr_event_search>
+    <!--
+      Tài khoản đọc của Detection engine (06.16 mục 4.3): bảng lịch sử và mốc
+      đọc an toàn. Không đọc bảng đầu vào hay bảng thời hạn lưu, không ghi:
+      luật sai hoặc dịch vụ bị chiếm cũng không sửa được sự kiện đã lưu.
+    -->
+    <edr_detection>
+      <password from_env="EDR_CLICKHOUSE_DETECTION_PASSWORD"/>
+      <!-- Như edr_migration: mọi địa chỉ, cổng chỉ mở trong mạng data. -->
+      <networks><ip>::/0</ip></networks>
+      <!-- Chỉ đọc, hạn 30 giây và giới hạn tài nguyên ở trên. -->
+      <profile>edr_detection</profile>
+      <!-- Quota mặc định; giới hạn lượt đồng thời nằm ở profile. -->
+      <quota>default</quota>
+      <grants>
+        <query>GRANT SELECT ON edr.events</query>
+        <query>GRANT SELECT ON edr.ingest_horizon</query>
+      </grants>
+    </edr_detection>
     <!-- Đối soát sau restore cần cả bảng đầu vào lẫn bảng lịch sử. -->
     <edr_restore>
       <password from_env="EDR_CLICKHOUSE_RESTORE_PASSWORD"/>

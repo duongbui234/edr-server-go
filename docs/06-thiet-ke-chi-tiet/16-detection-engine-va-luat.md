@@ -2,7 +2,7 @@
 
 **HLD cha** [04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 và 2 ở mục 14.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 3 ở mục 14.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -13,6 +13,8 @@
 **Thay đổi 22/12/2026** Theo hợp đồng bản tin vừa viết ([06.19 mục 3.1](19-alert-management.md)). (1) Bảng tên trường của thực thể: luật không khai trường nào thì bản tin vẫn phải ghi `edr.agent_id`. (2) `pending_agents` đầy thì giữ bản cài mới nhất của mỗi nhóm trước. Sửa theo: mục 5, 8.1, 14. Chưa sửa theo: không có.
 
 **Thay đổi 22/12/2026** Triển khai bước 2 của mục 14: `internal/eventread`, Event Search đọc kho qua gói này. (1) `ByID` nhận ID dạng chuỗi như hợp đồng Event Search đang dùng, không có kiểu riêng. (2) Thêm hai lỗi có tên: `ErrNotFound` và `ErrQueryTimeout`. (3) `Open` cũng từ chối phạm vi có giờ lấy nằm sau giờ của lượt đọc, vì đồng hồ máy vừa lùi thì không biết phạm vi cũ hay mới. Sửa theo: dòng trạng thái, mục 9, 14; hướng dẫn đọc Phase 2. Chưa sửa theo: `Slice`, `Scan`, `Horizon` làm ở bước 3–5.
+
+**Thay đổi 22/12/2026** Triển khai bước 3 của mục 14: migration `00002_phat_hien.sql` và tài khoản `edr_detection`, không đổi thiết kế. (1) Đo lại lúc kho đặt `ingest_time`, với lô một khối như Event sink gửi: sau khi nhận hết thân yêu cầu, lúc bắt đầu xử lý khối dữ liệu. Client gửi chậm không tạo ra dòng hiện muộn; kho ghi chậm thì có. (2) `internal/eventread.Horizon` chuyển sang bước 4, làm cùng mã đầu tiên dùng tới nó. Sửa theo: dòng trạng thái, mục 4.1, 4.3, 14; 06.4 mục 4. Chưa sửa theo: `Slice`, `Scan`, `Horizon` làm ở bước 4–5.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -187,6 +189,7 @@ mốc      10:00:00 ── đứng yên ── 10:00:00 ─► 10:00:04
 
 - Mốc và `ingest_time` cùng lấy đồng hồ ClickHouse, nên không cần dung sai lệch giờ giữa hai máy.
 - Mốc an toàn chưa qua mốc của luật thì lượt đó không đọc gì.
+- Kho đặt `ingest_time` lúc bắt đầu xử lý khối dữ liệu, tức sau khi đã nhận xong khối đó. Event sink gửi chậm thì giờ ghi kho cũng muộn theo nên không gây bỏ sót. Phần nguy hiểm là lúc kho ghi chậm sau khi đã đặt giờ.
 - INSERT bị treo giữ mốc đứng yên. Mốc chậm quá mức thì có cảnh báo hệ thống (mục 8.3).
 - **Đồng hồ kho bị chỉnh lùi** thì dòng mới mang giờ ghi kho nhỏ hơn mốc của luật và sẽ bị bỏ sót. Dấu hiệu là mốc an toàn nhỏ hơn mốc của luật quá 1 giây, vì bình thường mốc an toàn chỉ tiến. Chỉ cần một luật thấy dấu hiệu này, Detection engine đưa mốc của **mọi** luật về trước chỗ đồng hồ lùi tới (mục 6.4), đọc lại từ đó và báo cảnh báo hệ thống. Luật chu kỳ dài không tự thấy được: đồng hồ lùi 30 giây thì 60 giây sau mốc an toàn đã vượt mốc của nó. Phần đọc lại không bị tính hai lần nhờ sổ khớp.
 - Có ba trường hợp không tự xử lý đủ: bước lùi ngắn hơn một chu kỳ quét của luật chạy dày nhất; đồng hồ lùi rồi đuổi kịp trong lúc Detection engine đang dừng; và đồng hồ kho cùng đồng hồ PostgreSQL lùi một lượt (hai kho chung máy) rồi hơn 1 giờ sau mới đọc lại được kho. Máy chủ kho cần cấu hình NTP chỉnh dần thay vì nhảy. Biết đồng hồ đã nhảy thì quét lại đoạn đó bằng tay (mục 7).
@@ -245,7 +248,7 @@ FROM system.processes
 WHERE query_kind = 'Insert' AND user = 'edr_event_sink'; -- Chỉ Event sink ghi sự kiện. Thêm đường ghi mới thì phải thêm tài khoản ở đây.
 ```
 
-Không có chỉ mục này, một lát 1 giây phải đọc cả 7 ngày dữ liệu và mất khoảng 7 giây. `events` sắp theo nhóm rồi giờ phát sinh, nên không tự biết dòng nào mới ghi.
+Bản chạy thật có thêm chú thích, các câu lệnh giống hệt. Không có chỉ mục này, một lát 1 giây phải đọc cả 7 ngày dữ liệu và mất khoảng 7 giây. `events` sắp theo nhóm rồi giờ phát sinh, nên không tự biết dòng nào mới ghi.
 
 `edr_migration` cần thêm quyền đọc ba cột của `system.processes`. Quyền này không cho xem nội dung câu truy vấn của tài khoản khác. Thêm vào `deploy/clickhouse/users.d/edr-users.xml`:
 
@@ -1380,7 +1383,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | --- | --- | --- |
 | 1 | Sửa 04.3 lên v0.14, ADR 0001, ADR 0011, thêm ADR 0013 về bỏ view luật, GLOSSARY, 06.4 | **Đã xong** (22/12/2026) |
 | 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | **Đã xong** (22/12/2026). Test Phase 2 giữ nguyên và xanh; mã cũ và mã mới gửi cùng câu truy vấn, trả cùng kết quả trên 60 truy vấn đối chiếu |
-| 3 | Migration `00002`, tài khoản `edr_detection` | Test quyền đạt |
+| 3 | Migration `00002`, tài khoản `edr_detection` | **Đã xong** (22/12/2026). `test/integration/detection_store_test.go` kiểm quyền, mốc đứng yên khi có INSERT chậm, không dòng nào hiện ra dưới mốc đã công bố khi 6 INSERT chạy chồng nhau, và chỉ mục trên dữ liệu đã có |
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy |
 | 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
 | 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên đạt |

@@ -359,9 +359,16 @@ check "Đối soát đọc được cả hai bảng sự kiện" clickhouse_sql_
   "SELECT (SELECT count() FROM edr.events_raw) + (SELECT count() FROM edr.events)"
 check "Đối soát không đọc bảng cấu hình hạn lưu" fails_with "$ch_access_denied" \
   clickhouse_sql_as edr_restore "$EDR_CLICKHOUSE_RESTORE_PASSWORD" "SELECT count() FROM edr.event_retention"
-for identity in edr_event_search edr_restore; do
-  password="$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD"
-  if [[ "$identity" == edr_restore ]]; then password="$EDR_CLICKHOUSE_RESTORE_PASSWORD"; fi
+check "Detection engine đọc được bảng lịch sử và mốc đọc an toàn" clickhouse_sql_as edr_detection "$EDR_CLICKHOUSE_DETECTION_PASSWORD" \
+  "SELECT (SELECT count() FROM edr.events), horizon FROM edr.ingest_horizon"
+check "Detection engine không đọc bảng cấu hình hạn lưu" fails_with "$ch_access_denied" \
+  clickhouse_sql_as edr_detection "$EDR_CLICKHOUSE_DETECTION_PASSWORD" "SELECT count() FROM edr.event_retention"
+for identity in edr_event_search edr_restore edr_detection; do
+  case "$identity" in
+    edr_event_search) password="$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD" ;;
+    edr_restore) password="$EDR_CLICKHOUSE_RESTORE_PASSWORD" ;;
+    edr_detection) password="$EDR_CLICKHOUSE_DETECTION_PASSWORD" ;;
+  esac
   check "$identity không được ghi bảng đầu vào" fails_with "$ch_access_denied|READONLY" \
     clickhouse_sql_as "$identity" "$password" "INSERT INTO edr.events_raw (record_seq) VALUES (1)"
 done
