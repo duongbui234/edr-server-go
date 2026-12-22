@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { expect, test, type BrowserContext } from "@playwright/test";
+import { changesNetwork, networkSettled } from "./network";
 
 const execute = promisify(execFile);
 const env = process.env;
@@ -12,12 +13,18 @@ const machinesPath = "/api/v1/machines";
 
 // Chỉ gọi project tạm do lab-console tạo. Truyền token qua môi trường
 // để lỗi của execFile không ghi bí mật trong danh sách đối số.
+// Lệnh bật hoặc dừng container chỉ xong khi mạng của máy đã đứng yên.
 async function compose(args: string[], variables: NodeJS.ProcessEnv = {}) {
   const { EDR_PHASE1_COMPOSE_FILE: main, EDR_PHASE1_COMPOSE_OVERRIDE: override, EDR_PHASE1_COMPOSE_ENV: config } = env;
   if (!project || !main || !override || !config) throw new Error("Chạy test này qua make lab-console.");
-  return execute("docker", ["compose", "-p", project, "--env-file", config, "-f", main, "-f", override, ...args], {
-    env: { ...env, ...variables }, timeout: 65_000,
-  });
+  try {
+    return await execute("docker", ["compose", "-p", project, "--env-file", config, "-f", main, "-f", override, ...args], {
+      env: { ...env, ...variables }, timeout: 65_000,
+    });
+  } finally {
+    // Kể cả khi lệnh lỗi: container có thể đã kịp chạy rồi thoát.
+    if (changesNetwork(args[0])) await networkSettled();
+  }
 }
 
 // Tạo bản cài trong mạng Compose, dùng chung Machine GUID cho ca thay thế.
@@ -54,6 +61,7 @@ test("12. Nâng cấp hai lượt giữ Administrator, lịch sử và mã gỡ 
 async function stop(name: string) {
   await execute("docker", ["stop", "--time", "5", name], { timeout: 15_000 });
   await execute("docker", ["rm", name], { timeout: 15_000 });
+  await networkSettled();
 }
 
 // Dùng cookie thật của từng context, lấy CSRF từ đúng phiên rồi gửi Origin.

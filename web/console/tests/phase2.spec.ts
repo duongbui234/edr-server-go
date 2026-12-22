@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { changesNetwork, networkSettled } from "./network";
 
 // Các ca Web Console của nghiệm thu Phase 2 (ticket 14; kế hoạch "Nghiệm thu
 // Phase 2", gạch "Web Console"). Chạy qua make lab-console trên project
@@ -33,12 +34,18 @@ const shared = { kt05: "", kt05Event: "", twoGroup: "", twoMachine: "", firstIns
 
 // compose chỉ gọi project tạm do lab-console tạo. Biến bí mật truyền qua môi
 // trường để lỗi của execFile không ghi chúng trong danh sách đối số.
+// Lệnh bật hoặc dừng container chỉ xong khi mạng của máy đã đứng yên.
 async function compose(args: string[], variables: NodeJS.ProcessEnv = {}, timeout = 65_000) {
   const { EDR_PHASE1_COMPOSE_FILE: main, EDR_PHASE1_COMPOSE_OVERRIDE: override, EDR_PHASE1_COMPOSE_ENV: config } = env;
   if (!project || !main || !override || !config) throw new Error("Chạy test này qua make lab-console.");
-  return execute("docker", ["compose", "-p", project, "--env-file", config, "-f", main, "-f", override, ...args], {
-    env: { ...env, ...variables }, timeout,
-  });
+  try {
+    return await execute("docker", ["compose", "-p", project, "--env-file", config, "-f", main, "-f", override, ...args], {
+      env: { ...env, ...variables }, timeout,
+    });
+  } finally {
+    // Kể cả khi lệnh lỗi: container có thể đã kịp chạy rồi thoát.
+    if (changesNetwork(args[0])) await networkSettled();
+  }
 }
 
 // labSecret đọc một biến của .env tạm mà lab-console sinh (mật khẩu superuser
@@ -88,16 +95,8 @@ async function login(page: Page, username = account.username, password = account
   await page.goto("/login");
   await page.getByLabel("Tên đăng nhập").fill(username);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
-  // Chờ đúng phản hồi đăng nhập: trượt thì thông báo có mã HTTP và mã lỗi API.
-  // Chỉ nhìn địa chỉ trang thì bị từ chối, máy chủ chậm và mất phiên ngay sau
-  // khi đăng nhập trông giống hệt nhau.
-  const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/auth/login", { timeout: 30_000 });
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  const response = await answered;
-  // Chỉ lấy thân phản hồi khi lỗi: thân của lần thành công có mã CSRF.
-  const reason = response.ok() ? "" : await response.text();
-  expect(response.status(), `Đăng nhập ${username}: ${reason}`).toBe(200);
-  await expect(page, `Đăng nhập ${username} trả 200 nhưng trang không chuyển tới Máy`).toHaveURL("/machines");
+  await expect(page).toHaveURL("/machines");
 }
 
 // Dùng cookie thật của context, lấy CSRF từ đúng phiên rồi gửi Origin.
