@@ -69,7 +69,7 @@ tests:
                   "edr-payload-version": "1",
                   "edr-item-index": "1",
                   "edr-record-seq": "43",
-                  "edr-event-id": "7054b2588dd6d1c790d678176c40429e519fb5d41c13f0e7331dd3689aacb5bc",
+                  "edr-event-id": "976bb1acf991d69883cee1be49237a9e3128c55e53858dfeb25e279829a183b7",
                 } &&
                 # Giờ phát hiện là mili giây UTC của lúc chạy test: sau
                 # 01/12/2026 (giờ nhận của fixture) là đủ chặt cho unit test.

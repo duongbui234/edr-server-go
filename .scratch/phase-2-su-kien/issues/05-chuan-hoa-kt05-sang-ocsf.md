@@ -15,7 +15,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/05-chuan-hoa-kt05-sang-ocsf`, merge `06b2037` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/05-chuan-hoa-kt05-sang-ocsf`, merge `fdc654a` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -28,8 +28,8 @@ Bằng chứng theo tiêu chí:
 
 Lượt sửa cuối:
 
-- `d8300f1`: sink `events.norm` đặt `message.timeout.ms=0` (quyết định người dùng 20/12/2026, LLD 9.1 việc mở 8), CA bắt buộc. `TestEventNormalizeHoldsOffsetWhileEventsNormUnwritable` ngắt ghi 5 phút 20 giây, offset nguồn không vượt.
-- `67f656d`: `TestVectorErrorCodesMatchContracts` đối chiếu mã lỗi trong VRL với hợp đồng Go.
+- `07ba77b`: sink `events.norm` đặt `message.timeout.ms=0` (quyết định người dùng 20/12/2026, LLD 9.1 việc mở 8), CA bắt buộc. `TestEventNormalizeHoldsOffsetWhileEventsNormUnwritable` ngắt ghi 5 phút 20 giây, offset nguồn không vượt.
+- `9134320`: `TestVectorErrorCodesMatchContracts` đối chiếu mã lỗi trong VRL với hợp đồng Go.
 
 Lệch khỏi ticket: không có.
 

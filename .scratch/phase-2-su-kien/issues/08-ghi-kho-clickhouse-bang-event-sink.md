@@ -17,7 +17,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/08-ghi-kho-clickhouse-bang-event-sink`, merge `d974751` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/08-ghi-kho-clickhouse-bang-event-sink`, merge `8ec64d6` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -25,13 +25,13 @@ Bằng chứng theo tiêu chí:
 2. `TestEventSinkSendsInvalidRecordsToDLQAndStoresTheRest`: bản sai vào `events.norm.dlq` kèm mã lỗi, bản đúng vào kho, partition không bị chặn.
 3. `deploy/vector/event-sink.yaml`: INSERT đồng bộ, acknowledgements, group `edr-event-sink`, không đặt khoá `request.retry_*`, chú thích ngoại lệ với CODING_STANDARDS theo LLD 9.1 mục 3.2.
 4. **Để trống.** Phần ngắt sau INSERT trước commit đạt: `TestEventSinkReplaysAfterInterruptBeforeCommitKeepingLogicalIDs`, số ID logic không đổi. Phần "offset commit kế tiếp không vượt 101" không đạt: ClickHouse trả 404 cho offset 1 trong khi 0 và 2 vào kho, group vẫn commit tới 3 (Vector #24543). Đã ghi kết quả và trình phương án ở LLD 9.1 mục 4 (việc mở 5 và 7). Người dùng chốt ngày 20/12/2026 chấp nhận có kiểm soát; phần bù làm ở ticket 21 (`TestEventSinkRecoversRecordRejectedByClickHouse`, `make lab-events` ca 4).
-5. `TestEventSinkWritesEverythingAfterClickHouseOutage` (CI dừng 75 giây). Sai schema hoặc thiếu quyền: `TestEventSinkHaltsOnMissingTableAndResumesAfterFix`, `TestEventSinkRefusesStartupWithoutInsertGrant`, `TestEventSinkStallsWhenInsertGrantRevokedAndResumesAfterGrant` (36 giây, lượt sửa cuối `e4868da`): dừng, báo lỗi, không đưa bản hợp lệ vào DLQ, sửa xong đọc tiếp.
+5. `TestEventSinkWritesEverythingAfterClickHouseOutage` (CI dừng 75 giây). Sai schema hoặc thiếu quyền: `TestEventSinkHaltsOnMissingTableAndResumesAfterFix`, `TestEventSinkRefusesStartupWithoutInsertGrant`, `TestEventSinkStallsWhenInsertGrantRevokedAndResumesAfterGrant` (36 giây, lượt sửa cuối `9380f0c`): dừng, báo lỗi, không đưa bản hợp lệ vào DLQ, sửa xong đọc tiếp.
 6. `TestEventSinkReplayInDifferentBatchesKeepsLogicalIDs`: 20 dòng vật lý, 10 ID logic.
 
 Lượt sửa cuối:
 
-- ClickHouse dừng 15 phút, chạy tay một lần dưới lock với `EDR_IT_CLICKHOUSE_OUTAGE=15m`: **đạt**, 942 giây. Offset đứng yên, DLQ 0, ghi đủ 21 bản ghi 19 giây sau khi kho trở lại, Event sink không khởi động lại. Ghi ở LLD 9.1 mục 4 (`cf08959`). CI giữ 75 giây.
-- `e4868da`: thu quyền INSERT khi Event sink đang chạy rồi cấp lại.
+- ClickHouse dừng 15 phút, chạy tay một lần dưới lock với `EDR_IT_CLICKHOUSE_OUTAGE=15m`: **đạt**, 942 giây. Offset đứng yên, DLQ 0, ghi đủ 21 bản ghi 19 giây sau khi kho trở lại, Event sink không khởi động lại. Ghi ở LLD 9.1 mục 4 (`96a350a`). CI giữ 75 giây.
+- `9380f0c`: thu quyền INSERT khi Event sink đang chạy rồi cấp lại.
 
 Lệch khỏi ticket: tiêu chí 4 theo quyết định người dùng 20/12/2026 (spec Further Notes "Vector #24543").
 

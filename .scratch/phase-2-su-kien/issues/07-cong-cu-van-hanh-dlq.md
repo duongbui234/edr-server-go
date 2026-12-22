@@ -14,7 +14,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/07-cong-cu-van-hanh-dlq`, merge `384bc58` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/07-cong-cu-van-hanh-dlq`, merge `97743f6` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -24,8 +24,8 @@ Bằng chứng theo tiêu chí:
 
 Lượt sửa cuối:
 
-- `c86ea1a`: `stats` và `show` đọc `events.norm.dlq`; `replay` từ chối rõ cho topic này (kiểm trong `TestEventSinkSendsInvalidRecordsToDLQAndStoresTheRest`).
-- `82b49e7`: dòng finish của phát lại có hạn như lệnh lùi offset.
+- `526943b`: `stats` và `show` đọc `events.norm.dlq`; `replay` từ chối rõ cho topic này (kiểm trong `TestEventSinkSendsInvalidRecordsToDLQAndStoresTheRest`).
+- `48e0be9`: dòng finish của phát lại có hạn như lệnh lùi offset.
 
 Lệch khỏi ticket: không có.
 

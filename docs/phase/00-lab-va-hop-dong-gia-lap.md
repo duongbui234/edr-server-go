@@ -58,8 +58,8 @@ Mỗi nhóm bắt đầu từ câu hỏi nghiệp vụ. Đọc theo số thứ t
 | --- | --- | --- |
 | 1 | [README.md](../../README.md) | Bắt đầu từ cách dựng lab và ba lệnh của Agent giả lập để biết đầu ra cần quan sát. |
 | 2 | [GLOSSARY.md](../../GLOSSARY.md) | Phân biệt Máy với Agent, Telemetry với Sự kiện và Cảnh báo. |
-| 3 | [04.1](../../docs/01-kien-truc-tong-the.html) | Tìm luồng từ Máy lên Server trong 04.1. Đọc để biết các khối logic trước khi xem công nghệ triển khai. |
-| 4 | [04.3](../../docs/03-kien-truc-backend-ban-01-04.html) | Trong 04.3, tìm Agent Gateway và Agent Management, rồi đối chiếu các luồng ở mục 9 với chỉ tiêu mục 13. |
+| 3 | 04.1 | Tìm luồng từ Máy lên Server trong 04.1. Đọc để biết các khối logic trước khi xem công nghệ triển khai. |
+| 4 | 04.3 | Trong 04.3, tìm Agent Gateway và Agent Management, rồi đối chiếu các luồng ở mục 9 với chỉ tiêu mục 13. |
 | 5 | [Kế hoạch](../../docs/04-ke-hoach-trien-khai-backend-va-console.md) | Đọc mục 1, bảng việc 0.1–0.4 và đoạn ranh giới với phase sau. Đánh dấu các yêu cầu còn ở mức đề xuất. |
 | 6 | [spec.md](../../.scratch/phase-0-lab/spec.md) | Đọc Problem Statement và Solution để hiểu vì sao chọn một Agent giả lập và giới hạn của Ack. |
 | 7 | [ADR 0001](../../docs/adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md) | Xem vì sao dùng một Go module và cách linter ngăn các container gọi thẳng mã của nhau. |

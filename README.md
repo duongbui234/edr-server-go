@@ -1,9 +1,10 @@
-# EDR Server
+# edr-server-go
 
-Tài liệu thiết kế và mã nguồn EDR Server. Agent Windows (EDR Agent) do đội khác làm và không nằm trong repo này.
+Dự án cá nhân: phần server của một hệ thống phát hiện và ứng phó trên máy trạm (EDR), viết bằng Go, kèm tài liệu thiết kế tiếng Việt. Chưa có agent Windows thật; agent giả lập (`edr-agent-sim`) đóng vai này qua đúng hợp đồng công khai.
 
-- Tài liệu: [`docs/`](docs/) — kiến trúc tổng thể (04.1), agent (04.2), backend (04.3), [kế hoạch triển khai](docs/04-ke-hoach-trien-khai-backend-va-console.md), LLD nháp trong [`docs/06-thiet-ke-chi-tiet/`](docs/06-thiet-ke-chi-tiet/README.md), quyết định kiến trúc trong [`docs/adr/`](docs/adr/).
+- Tài liệu: [`docs/`](docs/) — [kế hoạch triển khai](docs/04-ke-hoach-trien-khai-backend-va-console.md), LLD nháp trong [`docs/06-thiet-ke-chi-tiet/`](docs/06-thiet-ke-chi-tiet/README.md), quyết định kiến trúc trong [`docs/adr/`](docs/adr/).
 - Thuật ngữ: [`GLOSSARY.md`](GLOSSARY.md).
+- Trích dẫn dạng "04.1", "04.2", "04.3 mục 9.6" hay "TS-DET-06" trỏ tới tài liệu kiến trúc cũ không nằm trong repo. Chúng chỉ ghi lại nguồn của quyết định; mã, ADR và LLD trong repo là bản đúng.
 - Spec và ticket đang làm: [`.scratch/`](.scratch/).
 - Hướng dẫn cho người và agent AI làm việc trong repo: [`AGENTS.md`](AGENTS.md).
 
@@ -89,12 +90,12 @@ Trong **Token đăng ký**, Administrator tạo nhóm Máy, chọn nhóm có s�
 
 | Thư mục | Nội dung |
 | --- | --- |
-| `cmd/edr-<container>/` | Điểm vào của từng binary; mỗi container của 04.3 một binary |
+| `cmd/edr-<container>/` | Điểm vào của từng binary; mỗi container một binary |
 | `internal/<container>/` | Code của một container; không import code container khác (ADR 0001) |
 | `internal/contract/` | Phần hợp đồng `.proto` không ghi được (domain lỗi, tiền tố token, URI agent, độ dài `queue_epoch`, phiên bản payload, đường dẫn gói, bản tin cảnh báo), dùng chung giữa các container (ADR 0003) |
 | `internal/agentsim/` | Agent giả lập (`edr-agent-sim`), công cụ test chỉ dùng hợp đồng, không import code server |
 | `internal/platform/` | Phần mọi service dùng chung: cấu hình, log, health, metric, trace, vòng đời, PostgreSQL |
-| `proto/` | Hợp đồng protobuf, một buf module (ADR 0003); đội agent lấy `.proto` ở đây |
+| `proto/` | Hợp đồng protobuf, một buf module (ADR 0003); bên viết agent lấy `.proto` ở đây |
 | `gen/` | Code Go sinh từ `proto/`, được commit; không sửa tay |
 | `tools/` | Phiên bản `buf` và plugin sinh code, chạy qua `go tool -modfile=tools/go.mod` |
 | `test/integration/` | Test xuyên qua cổng agent: hai service thật, PostgreSQL thật (testcontainers-go), client của agent giả lập; `identityaccess/` đi qua HTTPS của API Gateway tới Identity & Access |

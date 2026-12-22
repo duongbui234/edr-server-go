@@ -59,7 +59,7 @@ tests:
                 "logon_type_id": 3, "logon_type": "Network",
                 "device": {"hostname": "KT-05", "type_id": 0},
                 "edr": {
-                  "event_id": "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970",
+                  "event_id": "cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed",
                   "agent_id": "00000000-0000-4000-8000-000000000005",
                   "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
                   "stream": "TELEMETRY",
@@ -74,13 +74,13 @@ tests:
           - type: vrl
             source: |
               .edr.record_seq == "43" && .time == 1764576004000 &&
-                .edr.event_id == "7054b2588dd6d1c790d678176c40429e519fb5d41c13f0e7331dd3689aacb5bc"
+                .edr.event_id == "976bb1acf991d69883cee1be49237a9e3128c55e53858dfeb25e279829a183b7"
       - extract_from: split_results.normalized
         conditions:
           - type: vrl
             source: |
               .edr.record_seq == "44" && .time == 1764576009000 &&
-                .edr.event_id == "ff4e9727fe42670defd548034cf87c1dd8e90a8dae5c0147ce2cdc3c585c33ed"
+                .edr.event_id == "b7ea2c5ff4cfdbf73346f0dea241eef6175dc45dc3fd5533d1c17e9f66a5a887"
     no_outputs_from: [split_results.failed]
 
   # 06.4 mục 2: số theo vị trí trước khi lọc. 43 thiếu kết quả đăng nhập:
@@ -115,13 +115,13 @@ tests:
           - type: vrl
             source: |
               .edr.record_seq == "42" &&
-                .edr.event_id == "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970"
+                .edr.event_id == "cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed"
       - extract_from: split_results.normalized
         conditions:
           - type: vrl
             source: |
               .edr.record_seq == "44" &&
-                .edr.event_id == "ff4e9727fe42670defd548034cf87c1dd8e90a8dae5c0147ce2cdc3c585c33ed"
+                .edr.event_id == "b7ea2c5ff4cfdbf73346f0dea241eef6175dc45dc3fd5533d1c17e9f66a5a887"
       - extract_from: split_results.failed
         conditions:
           - type: vrl
@@ -130,7 +130,7 @@ tests:
               envelope = parse_proto!(failure.raw_envelope, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
               failure.error_code == "AUTH_STATUS_UNSUPPORTED" &&
                 failure.item_index == 1 && failure.record_seq == "43" &&
-                failure.event_id == "7054b2588dd6d1c790d678176c40429e519fb5d41c13f0e7331dd3689aacb5bc" &&
+                failure.event_id == "976bb1acf991d69883cee1be49237a9e3128c55e53858dfeb25e279829a183b7" &&
                 failure.source_topic == "agent.events.raw" && failure.source_partition == 0 && failure.source_offset == 8 &&
                 failure.agent_id == "00000000-0000-4000-8000-000000000005" &&
                 failure.group_id == "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11" &&
@@ -166,7 +166,7 @@ tests:
             source: |
               !exists(.device) && !exists(.src_endpoint) && !exists(.logon_type_id) &&
                 .user == {"uid": "S-1-5-21-1"} && .status_id == 1 &&
-                .edr.event_id == "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970"
+                .edr.event_id == "cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed"
 
   # Kiểu đăng nhập theo từ điển OCSF v1.4.0 và đăng xuất (Logoff 2).
   - name: kiểu đăng nhập Windows sang logon_type_id của OCSF

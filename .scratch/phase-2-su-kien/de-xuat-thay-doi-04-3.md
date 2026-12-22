@@ -1,10 +1,10 @@
 # Đề xuất cập nhật 04.3 cho Phase 2
 
-**Trạng thái** Người dùng đã chốt Q1–Q51 cho [kế hoạch Phase 2](../../docs/04-ke-hoach-trien-khai-backend-va-console.md) ngày 19/12/2026. Người dùng đã đồng ý cập nhật kiến trúc ngày 19/12/2026. Đã đưa vào [04.3 v0.9 mục 18](../../docs/03-kien-truc-backend-ban-01-04.html). Phạm vi là lab và Agent giả lập.
+**Trạng thái** Người dùng đã chốt Q1–Q51 cho [kế hoạch Phase 2](../../docs/04-ke-hoach-trien-khai-backend-va-console.md) ngày 19/12/2026. Người dùng đã đồng ý cập nhật kiến trúc ngày 19/12/2026. Đã đưa vào 04.3 v0.9 mục 18. Phạm vi là lab và Agent giả lập.
 
-**Thay đổi 19/12/2026** Sau review Phase 2 theo yêu cầu người dùng. Sửa theo: [04.3 v0.10](../../docs/03-kien-truc-backend-ban-01-04.html) mục 9.1, 9.9, 11.3, 12.1–12.3 và các LLD. Chưa sửa theo: triển khai và thử phục hồi trong lab.
+**Thay đổi 19/12/2026** Sau review Phase 2 theo yêu cầu người dùng. Sửa theo: 04.3 v0.10 mục 9.1, 9.9, 11.3, 12.1–12.3 và các LLD. Chưa sửa theo: triển khai và thử phục hồi trong lab.
 
-**Thay đổi 19/12/2026** Sau review lần 2 và lần 3 bộ LLD Phase 2 (người dùng, 19/12/2026). Sửa theo: [04.3 v0.11](../../docs/03-kien-truc-backend-ban-01-04.html) mục 9.1, 9.9, 11.3, 12.1, 12.3, 16 và các LLD. Chưa sửa theo: 04.2, hợp đồng với EDR Agent và thử phục hồi trong lab.
+**Thay đổi 19/12/2026** Sau review lần 2 và lần 3 bộ LLD Phase 2 (người dùng, 19/12/2026). Sửa theo: 04.3 v0.11 mục 9.1, 9.9, 11.3, 12.1, 12.3, 16 và các LLD. Chưa sửa theo: 04.2, hợp đồng với EDR Agent và thử phục hồi trong lab.
 
 ## Bổ sung sau review
 
@@ -12,7 +12,7 @@ Agent Management giữ phạm vi bị chặn dù mốc hai bên bằng nhau. API
 
 ## Bổ sung sau review lần 2
 
-Người dùng chọn từ chối hàng đợi đã nghỉ (19/12/2026). Đã đưa vào [04.3 v0.11](../../docs/03-kien-truc-backend-ban-01-04.html) mục 9.1, 9.9, 11.3, 12.1, 12.3 và 16, [ADR 0010](../../docs/adr/0010-agent-management-so-huu-moc-nhan.md) và [ADR 0011](../../docs/adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md).
+Người dùng chọn từ chối hàng đợi đã nghỉ (19/12/2026). Đã đưa vào 04.3 v0.11 mục 9.1, 9.9, 11.3, 12.1, 12.3 và 16, [ADR 0010](../../docs/adr/0010-agent-management-so-huu-moc-nhan.md) và [ADR 0011](../../docs/adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md).
 
 - Agent Management giữ mọi epoch đã thấy. `Hello` mang epoch đã nghỉ bị đóng phiên với `QUEUE_EPOCH_RETIRED`, Agent tạo hàng đợi mới. Không giữ chỗ lại số của hàng đợi cũ.
 - Sau khôi phục PostgreSQL, phạm vi chặn dừng ở số lớn nhất còn trên bus, DLQ hoặc ClickHouse. Bản review lần 2 còn đề xuất cờ bảo trì ngoài database, chụp bằng chứng và cách ly phần thiếu bằng chứng; review lần 3 hoãn các phần này (mục dưới).
@@ -21,7 +21,7 @@ Người dùng chọn từ chối hàng đợi đã nghỉ (19/12/2026). Đã đ
 
 ## Bổ sung sau review lần 3
 
-Người dùng chốt ngày 19/12/2026. Đã đưa vào [04.3 v0.11](../../docs/03-kien-truc-backend-ban-01-04.html) mục 9.9, 12.3 và 16, [ADR 0011](../../docs/adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md) và các LLD.
+Người dùng chốt ngày 19/12/2026. Đã đưa vào 04.3 v0.11 mục 9.9, 12.3 và 16, [ADR 0011](../../docs/adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md) và các LLD.
 
 - Khôi phục PostgreSQL trong lab là bảo trì có kế hoạch: dừng Agent Gateway, Agent Management và Event Search trước khi restore. Phần thiếu bằng chứng giữ chặn. Cờ bảo trì ngoài database, phát hiện restore tự động, chụp bằng chứng và cách ly để Phase 7, vì khôi phục là chỉ tiêu B+ (TS-REL-08) chưa xếp Mốc.
 - Event Search chọn lần ghi đầu theo `received_at` trước `ingest_time`, vì hai bản sao trong cùng khối INSERT có cùng `ingest_time`.

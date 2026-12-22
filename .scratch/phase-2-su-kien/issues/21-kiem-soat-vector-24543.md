@@ -16,7 +16,7 @@
 
 - **Chốt bổ sung (người dùng, 20/12/2026): “Giữ tọa độ chính xác, cho phép vá nhỏ Vector ở bước xác nhận Kafka”.** Thay quyết định loại bản vá riêng trước đó trong phạm vi bước xác nhận của Kafka source trên Vector 0.54. Giữ các biện pháp kiểm soát đã chốt và sink sẵn có của Vector.
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/21-kiem-soat-vector-24543`, merge `5f0b94b` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/21-kiem-soat-vector-24543`, merge `fc43d2a` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -28,9 +28,9 @@ Bằng chứng theo tiêu chí:
 
 Lượt sửa cuối:
 
-- `163dedc`: hai test phục hồi đếm thêm qua đường đọc loại trùng của Event Search, mỗi ID logic đúng một lần.
-- `cb2c6b8`: đọc toạ độ một lần, đặt tên các giá trị kiểm toán của lệnh lùi offset.
-- `d8300f1`: CA bắt buộc cho Vector.
+- `507b554`: hai test phục hồi đếm thêm qua đường đọc loại trùng của Event Search, mỗi ID logic đúng một lần.
+- `f8dc251`: đọc toạ độ một lần, đặt tên các giá trị kiểm toán của lệnh lùi offset.
+- `07ba77b`: CA bắt buộc cho Vector.
 
 Lệch khỏi ticket: không có.
 

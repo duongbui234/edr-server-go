@@ -6,7 +6,7 @@
 
 Ví dụ xuyên suốt là một máy KT-05 trong nhóm **Kế toán** có một bản cài EDR Agent đang hoạt động. Ghi lại bốn giá trị khi đọc code. **ID Máy** định danh Máy trong Console. **Agent ID** do Agent Management cấp cho từng Agent. **Install ID** do bản cài lưu trên máy. **ID phiên** đổi khi bản cài kết nối lại. Một lần cài lại được duyệt giữ ID Máy và tạo Agent ID mới. Một lần nối lại thông thường giữ cả ID Máy lẫn Agent ID. [Thuật ngữ EDR Server](../../GLOSSARY.md)
 
-Phạm vi gồm việc 1.1–1.5 và các quyết định Q1–Q47 đã duyệt ngày 19/12/2026 cho backend, Web Console và Agent giả lập. Thiết kế nháp của repo gồm 06.23 về danh tính, 06.11 về cấp phát và quản trị Agent, 06.1 về phiên và chiều gửi lên. [Kế hoạch Phase 1](../04-ke-hoach-trien-khai-backend-va-console.md#phase-1--danh-tính-agent-phiên-và-quản-trị-cơ-bản) · [Spec Phase 1](../../.scratch/phase-1-danh-tinh/spec.md) · [04.3](../03-kien-truc-backend-ban-01-04.html)
+Phạm vi gồm việc 1.1–1.5 và các quyết định Q1–Q47 đã duyệt ngày 19/12/2026 cho backend, Web Console và Agent giả lập. Thiết kế nháp của repo gồm 06.23 về danh tính, 06.11 về cấp phát và quản trị Agent, 06.1 về phiên và chiều gửi lên. [Kế hoạch Phase 1](../04-ke-hoach-trien-khai-backend-va-console.md#phase-1--danh-tính-agent-phiên-và-quản-trị-cơ-bản) · [Spec Phase 1](../../.scratch/phase-1-danh-tinh/spec.md) · 04.3
 
 **Nếu chỉ có 20 phút**, xem sơ đồ ở mục 2 rồi mở [kịch bản KT-05](../../web/console/tests/phase1.spec.ts). Đọc các bước 03, 06 và 08 cùng bảng sau. Mỗi lần quay lại trang **Máy**, tìm theo ID Máy, mở **Danh tính** và **Lịch sử bản cài**. So sánh với [giao dịch đăng ký](../../internal/agentmanagement/enroll.go) và [giao dịch mở phiên](../../internal/agentmanagement/session_state.go).
 
@@ -22,7 +22,7 @@ M, I1, A1 và S1 là ký hiệu để theo dõi ví dụ. **ID phiên** ở đâ
 
 ## 2. Những thành phần tham gia
 
-![Kiến trúc Phase 1 với hai điểm vào HTTPS, gRPC mTLS nội bộ, ba database PostgreSQL riêng và Redpanda.](01-kien-truc.svg)
+!Kiến trúc Phase 1 với hai điểm vào HTTPS, gRPC mTLS nội bộ, ba database PostgreSQL riêng và Redpanda.
 
 | Việc | Kết quả cần quan sát | Điểm giữ trạng thái |
 | --- | --- | --- |
@@ -290,7 +290,7 @@ Khi học xong, kiểm tra `echo "$COMPOSE_PROJECT_NAME"` vẫn in tên project 
 
 ### 5.2. Bộ kiểm thử có thể chạy lại
 
-Cần Go theo [go.mod](../../go.mod) cho kiểm thử Go, Node 24 và npm cho Console. Hai script lab tự cài Chromium qua Playwright và dọn project tạm khi kết thúc. Ca 05 đợi đủ 180 giây sau khi dừng đột ngột Agent Gateway để kiểm ngưỡng Offline. Bài nâng cấp dùng `git archive`, cần có commit Phase 0 `17088c7` trong lịch sử Git cục bộ. Có thể chạy riêng 12 ca Q47 khi lab chính đang chiếm cổng 443 bằng hai cổng trống khác.
+Cần Go theo [go.mod](../../go.mod) cho kiểm thử Go, Node 24 và npm cho Console. Hai script lab tự cài Chromium qua Playwright và dọn project tạm khi kết thúc. Ca 05 đợi đủ 180 giây sau khi dừng đột ngột Agent Gateway để kiểm ngưỡng Offline. Bài nâng cấp dùng `git archive`, cần có commit Phase 0 `daa08ce` trong lịch sử Git cục bộ. Có thể chạy riêng 12 ca Q47 khi lab chính đang chiếm cổng 443 bằng hai cổng trống khác.
 
 ```sh
 EDR_CONSOLE_LAB_PORT=24443 make lab-console

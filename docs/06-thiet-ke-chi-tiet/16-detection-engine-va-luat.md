@@ -1,6 +1,6 @@
 # 06.16 – Detection engine và luật phát hiện
 
-**HLD cha** [04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
+**HLD cha** 04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18<br>
 **Mã** 06.16<br>
 **Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 4 ở mục 14; chưa có luật nào chạy cho tới bước 5.
 

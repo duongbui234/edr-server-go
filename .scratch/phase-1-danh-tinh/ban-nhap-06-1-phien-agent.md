@@ -1,6 +1,6 @@
 # Bổ sung 06.1 · Phiên Agent Phase 1
 
-**HLD cha** [04.3 v0.8, mục 7, 9.2–9.3, 9.7, 10.2, 11.2–11.3, 12 và 18](../../docs/03-kien-truc-backend-ban-01-04.html)
+**HLD cha** 04.3 v0.8, mục 7, 9.2–9.3, 9.7, 10.2, 11.2–11.3, 12 và 18
 
 **Căn cứ** [Spec Phase 1, việc 1.4–1.5](spec.md) · [Ticket 04](issues/04-lld-06-1-phien-agent.md) · [Đề xuất sửa 04.3](de-xuat-thay-doi-04-3.md) · [Bản nháp bổ sung 06.11](ban-nhap-06-11-dang-ky-agent.md)
 
@@ -51,7 +51,7 @@ Các tên ngắn tương ứng `CLOSE_REASON_*` đã có trong `uplink.proto`. C
 4. Khi áp dụng kết quả, Gateway so lại đúng cặp và đúng tham chiếu stream trước khi dừng. Luồng ghi stream gửi một `SessionClosed` nếu còn gửi được, rồi đóng. `CLOSED` dùng `SERVER_UNAVAILABLE` để nối lại khi stream đó còn chạy và còn cần duy trì kết nối. Nếu lệnh kiểm A trả sau khi Gateway giữ B, chỉ A có thể bị đóng. Phát lại tin thay A khi chỉ còn B sẽ hỏi về B và nhận `CURRENT`.
 5. Mỗi 60 giây chụp các cặp còn giữ và chia lô hữu hạn. Đề xuất tối đa 256 cặp mỗi RPC, cùng RPC cho kiểm một cặp theo thông báo. Gateway đối chiếu kết quả theo cặp, độc lập với thứ tự trong đáp ứng. Bỏ qua phản hồi đã quá hạn. Khi timeout, mất mạng, lỗi quyền, RPC lỗi, thiếu kết quả, trùng cặp, cặp dư hay giá trị enum lạ, coi lô đó chưa đối chiếu được. Giữ stream đang chạy, ghi metric/log đã loại dữ liệu nhạy cảm, tiếp tục chu kỳ 60 giây và thử lại có backoff với hạn RPC hữu hạn. Lô khác vẫn kiểm độc lập. Lần thành công kế tiếp đóng đúng cặp đã hết hiệu lực. Kiểm khởi tạo ở mục 1 có thể trả `SERVER_UNAVAILABLE` trước `HelloResult` nếu chưa xác minh được phiên.
 
-Danh sách thu hồi đã nạp vẫn chặn stream với bằng chứng sê-ri cụ thể. `agent.downlink` chỉ là tín hiệu yêu cầu kiểm, không phải lệnh đóng. Nếu Agent Management gián đoạn, stream cũ có thể tồn tại lâu hơn một chu kỳ. Kiểm phiên hiện hành trong cùng giao dịch giữ chỗ và xác nhận mỗi lô thuộc việc 2.1. [04.3, mục 9.3 và 12.3](../../docs/03-kien-truc-backend-ban-01-04.html) · [Ticket 22](issues/22-thay-phien-giua-hai-agent-gateway.md)
+Danh sách thu hồi đã nạp vẫn chặn stream với bằng chứng sê-ri cụ thể. `agent.downlink` chỉ là tín hiệu yêu cầu kiểm, không phải lệnh đóng. Nếu Agent Management gián đoạn, stream cũ có thể tồn tại lâu hơn một chu kỳ. Kiểm phiên hiện hành trong cùng giao dịch giữ chỗ và xác nhận mỗi lô thuộc việc 2.1. 04.3, mục 9.3 và 12.3 · [Ticket 22](issues/22-thay-phien-giua-hai-agent-gateway.md)
 
 ## 3. Tình trạng kết nối và vòng đời
 
@@ -254,7 +254,7 @@ Kịch bản TS-COM-09 dùng hai lần cài độc lập, mỗi lần có trạn
 
 Đường tải gói qua mTLS xác thực riêng bằng chứng chỉ Agent. Gateway trả `401` khi thiếu chứng chỉ, `403` khi đã thu hồi và `503` kèm `Retry-After` nếu danh sách thu hồi chưa sẵn sàng hoặc quá cũ theo 06.11. `Last-Modified` có độ phân giải giây nên dùng gói bất biến trong ca tải tiếp và tách thời điểm khi thử gói thay đổi. Gói lab dùng đối chiếu byte/băm để đo tải tiếp. Xác minh chữ ký gói thật theo 04.3 mục 9.5. [Ticket 26](issues/26-agent-qua-http-proxy.md) · [Ticket 27](issues/27-nghiem-thu-phase-1.md)
 
-Trong Phase 1, Gateway giữ mốc nhận từ Phase 0, tính theo luồng và `queue_epoch` đã lưu. Server không tăng mốc từ `Hello.last_seen_ack`. Nếu mốc server lùi và phần thiếu vẫn còn tại Agent, gửi lại từ mốc server `+ 1`. Khi thiếu bản ghi cũ để gửi hoặc epoch đã đổi, đưa vào đối soát, giữ dữ liệu còn lại. Hợp đồng đổi epoch, ghi khoảng mất, giữ chỗ cùng phiên và chỉ `Ack` sau khi ghi bền Redpanda thuộc Phase 2, gồm việc 2.1. R9 còn thử framing sản phẩm với EDR Agent Windows, số kết nối một Gateway và tải nhiều Máy chung proxy. [Mốc nhận Phase 0](../../internal/agentgateway/cursor.go) · [04.3, mục 17 việc mở 1](../../docs/03-kien-truc-backend-ban-01-04.html)
+Trong Phase 1, Gateway giữ mốc nhận từ Phase 0, tính theo luồng và `queue_epoch` đã lưu. Server không tăng mốc từ `Hello.last_seen_ack`. Nếu mốc server lùi và phần thiếu vẫn còn tại Agent, gửi lại từ mốc server `+ 1`. Khi thiếu bản ghi cũ để gửi hoặc epoch đã đổi, đưa vào đối soát, giữ dữ liệu còn lại. Hợp đồng đổi epoch, ghi khoảng mất, giữ chỗ cùng phiên và chỉ `Ack` sau khi ghi bền Redpanda thuộc Phase 2, gồm việc 2.1. R9 còn thử framing sản phẩm với EDR Agent Windows, số kết nối một Gateway và tải nhiều Máy chung proxy. [Mốc nhận Phase 0](../../internal/agentgateway/cursor.go) · 04.3, mục 17 việc mở 1
 
 ## Việc còn mở
 

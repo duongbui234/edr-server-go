@@ -16,7 +16,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/13-khoi-phuc-postgresql-co-ke-hoach`, merge `ab47e41` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/13-khoi-phuc-postgresql-co-ke-hoach`, merge `8f75ea4` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -30,10 +30,10 @@ Bằng chứng theo tiêu chí:
 
 Lượt sửa cuối:
 
-- `8c57edd`: khoảng chặn 1..MaxInt64 được thay bằng các khoảng theo epoch khi `receive-hold reconcile` đọc lại được kho, trong cùng giao dịch có khoá và kiểm toán (quyết định người dùng 20/12/2026; `TestReconcileReplacesUnboundedHoldOnceStoresAreReadable`).
-- `28a8dc5`: restore đọc thêm `events.norm.dlq` (`TestRestoreReadsEventSinkDLQ`).
-- `b8b8ae6`: đối soát khoảng dài theo cửa sổ 2^20 số mỗi lần chạy (`TestReconcileNarrowsLongHoldOneWindowPerRun`).
-- `make lab-events` ca 6 đỏ ở `make check` lần 3 (`fd5b691`): API Gateway trả 503 thêm 10–25 giây sau khôi phục vì client gRPC nội bộ chờ backoff của resolver DNS, không phải khoảng chặn sai. Sửa ở `deeb55c`; sau đó `make lab-events` xanh (108 kiểm Compose, 22 test tích hợp, 359 giây).
+- `f2d021e`: khoảng chặn 1..MaxInt64 được thay bằng các khoảng theo epoch khi `receive-hold reconcile` đọc lại được kho, trong cùng giao dịch có khoá và kiểm toán (quyết định người dùng 20/12/2026; `TestReconcileReplacesUnboundedHoldOnceStoresAreReadable`).
+- `170aafe`: restore đọc thêm `events.norm.dlq` (`TestRestoreReadsEventSinkDLQ`).
+- `cc6966d`: đối soát khoảng dài theo cửa sổ 2^20 số mỗi lần chạy (`TestReconcileNarrowsLongHoldOneWindowPerRun`).
+- `make lab-events` ca 6 đỏ ở `make check` lần 3 (`e158788`): API Gateway trả 503 thêm 10–25 giây sau khôi phục vì client gRPC nội bộ chờ backoff của resolver DNS, không phải khoảng chặn sai. Sửa ở `0708c95`; sau đó `make lab-events` xanh (108 kiểm Compose, 22 test tích hợp, 359 giây).
 
 Lệch khỏi ticket: không có.
 

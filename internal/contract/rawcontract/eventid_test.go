@@ -14,9 +14,9 @@ func TestEventIDMatchesGoldenFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[int64]string{
-		42: "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970",
-		43: "7054b2588dd6d1c790d678176c40429e519fb5d41c13f0e7331dd3689aacb5bc",
-		44: "ff4e9727fe42670defd548034cf87c1dd8e90a8dae5c0147ce2cdc3c585c33ed",
+		42: "cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed",
+		43: "976bb1acf991d69883cee1be49237a9e3128c55e53858dfeb25e279829a183b7",
+		44: "b7ea2c5ff4cfdbf73346f0dea241eef6175dc45dc3fd5533d1c17e9f66a5a887",
 	}
 	for seq, id := range want {
 		if got := EventID("00000000-0000-4000-8000-000000000005", epoch, 1, seq); got != id {

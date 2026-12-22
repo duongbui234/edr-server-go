@@ -52,11 +52,11 @@ func TestNewAlertIDVectors(t *testing.T) {
 		entity string
 		want   string
 	}{
-		{"một IP", rule, window, "192.0.2.10", "909116c5cb6058f246298cff3151a73d8eb06cdee77c140234462d83ea19282c"},
-		{"nhiều trường ghép JSON", rule, window, `["7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11","EICAR-Test-File"]`, "d77b7e245224a37149e68e076e38b7483e3c03d4794936ec3ddc238a69f1038e"},
-		{"tiếng Việt và xuống dòng", rule, window, "ủa\nchuyện", "00de9716d0c80c2fb1398f158ca3f56607b389c876e9e0736a53c8e91022d936"},
-		{"luật hệ thống", systemRules[KindCloneSuspected].id, window, "7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11", "f47770fefc9cbd3e4450175b68dcf66008e311373a9fa80c30eec5dfdb389d19"},
-		{"thực thể rỗng, cửa sổ trước 1970", rule, time.Date(1969, 12, 31, 20, 0, 0, 0, time.UTC), "", "750a9332a0ccc9e1d07b295dd34f484708a1a2810675c46610f9063c0ca045c8"},
+		{"một IP", rule, window, "192.0.2.10", "f8093f336199719061e7e2920b7c03289fb2f9e594a7addbc46949a0dcfb7815"},
+		{"nhiều trường ghép JSON", rule, window, `["7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11","EICAR-Test-File"]`, "05b7295d519ea90b879df1406eb7dd41d2d200be2a09ea4d69a6dc7d44c973be"},
+		{"tiếng Việt và xuống dòng", rule, window, "ủa\nchuyện", "43242d0acdd0a50929a60d8e2ff4b2dde482f49025ef0ca3005f0610e6376979"},
+		{"luật hệ thống", systemRules[KindCloneSuspected].id, window, "7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11", "2b7f5b4f7a0671053194cc7063565c2ae3196f3b3e3553518dc847ccea90b1a9"},
+		{"thực thể rỗng, cửa sổ trước 1970", rule, time.Date(1969, 12, 31, 20, 0, 0, 0, time.UTC), "", "449aa9e3d09fb13dc6d62a9aee7ae5ec6c99316129dc8cc6f4f9f0ae8f4993c7"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			require.Equal(t, tt.want, NewAlertID(tt.rule, tt.window, tt.entity).String())

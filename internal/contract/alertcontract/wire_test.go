@@ -83,7 +83,7 @@ func TestNewRecord(t *testing.T) {
 	m := sampleMessage()
 	r := NewRecord(m.AlertID, []byte("{}"))
 	require.Equal(t, "alert", r.Topic)
-	require.Equal(t, "d77b7e245224a37149e68e076e38b7483e3c03d4794936ec3ddc238a69f1038e", string(r.Key))
+	require.Equal(t, "05b7295d519ea90b879df1406eb7dd41d2d200be2a09ea4d69a6dc7d44c973be", string(r.Key))
 	require.Equal(t, []kgo.RecordHeader{
 		{Key: "edr-type", Value: []byte("ocsf-2004")}, {Key: "edr-version", Value: []byte("1")},
 	}, r.Headers)

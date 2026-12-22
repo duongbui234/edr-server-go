@@ -20,7 +20,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/01-agent-management-so-huu-moc-nhan`, merge `a640b86` vào `phase2/integration`. Lượt sửa cuối sau code review (`phase2/final-review-fixes`) merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/01-agent-management-so-huu-moc-nhan`, merge `718fefb` vào `phase2/integration`. Lượt sửa cuối sau code review (`phase2/final-review-fixes`) merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -30,11 +30,11 @@ Bằng chứng theo tiêu chí:
 4. `TestReservationKeepsFirstReceivedInfo`, `TestReservationBlankHostname` (rỗng và toàn khoảng trắng), `TestReserveUplinkGapConflictAndMismatch` (`SEQ_GAP` kèm số cần nhận).
 5. `TestAckedCursorIsOwnedByAgentManagement`, `TestCommitRecordsLastEventTimeForEventStreams` (chỉ lô sự kiện cập nhật lần nhận sự kiện cuối). Gateway trả `Ack` sau commit: `TestKT05BatchesAreOnRawTopicBeforeAck`.
 6. `TestReplacedSessionCannotCommit` và, qua Gateway thật sau ticket 02, `TestReplacedSessionCannotAckAfterBrokerAck`. Ca 42–50: `TestReservationKeepsFirstReceivedInfo`, đọc lại từ Redpanda ở `TestBrokerTimeoutKeepsReservationAndResendSplitsByFirstReceivedInfo`.
-7. Ticket 01 giữ hành vi Phase 1 cho đổi epoch (rollback, `PROTOCOL_ERROR`). Ticket 03 (merge `f42c0f9`) đã thay bằng đối chiếu đầy đủ, nên tiêu chí tạm này đã xong.
-8. Lệnh export ở Gateway, import ở Agent Management, `scripts/receive-cursor-transfer.sh`; import dừng khi mốc ở Agent Management thấp hơn mốc chép; không có quyền đọc chéo database. `TestPhase1ReceiveCursorUpgrade`; `scripts/lab-upgrade-phase1.sh` có ca ngắt giữa chừng rồi chạy lại. `make lab-upgrade` 43 kiểm đạt ở `make check` lượt 3 của ticket 20 (`1ff2b5a`).
-9. Test KT-05, restart (`TestAgentSimResendsOnlyUnackedRecordsAfterRestart`) và `scripts/lab-smoke.sh` đối chiếu `HelloResult`, không đọc bảng mốc. `make check` xanh toàn bộ ở `1ff2b5a`.
+7. Ticket 01 giữ hành vi Phase 1 cho đổi epoch (rollback, `PROTOCOL_ERROR`). Ticket 03 (merge `2824e18`) đã thay bằng đối chiếu đầy đủ, nên tiêu chí tạm này đã xong.
+8. Lệnh export ở Gateway, import ở Agent Management, `scripts/receive-cursor-transfer.sh`; import dừng khi mốc ở Agent Management thấp hơn mốc chép; không có quyền đọc chéo database. `TestPhase1ReceiveCursorUpgrade`; `scripts/lab-upgrade-phase1.sh` có ca ngắt giữa chừng rồi chạy lại. `make lab-upgrade` 43 kiểm đạt ở `make check` lượt 3 của ticket 20 (`d98a90a`).
+9. Test KT-05, restart (`TestAgentSimResendsOnlyUnackedRecordsAfterRestart`) và `scripts/lab-smoke.sh` đối chiếu `HelloResult`, không đọc bảng mốc. `make check` xanh toàn bộ ở `d98a90a`.
 
-Lượt sửa cuối: `bbf6277` phân loại lỗi vĩnh viễn của Agent Management trên đường nhận. `make check` đầy đủ của đầu `e2f9d3e` chạy trên CI GitHub (PR #1).
+Lượt sửa cuối: `ec2cffd` phân loại lỗi vĩnh viễn của Agent Management trên đường nhận. `make check` đầy đủ của đầu `2669743` chạy trên CI GitHub (PR #1).
 
 Lệch khỏi ticket: không có.
 

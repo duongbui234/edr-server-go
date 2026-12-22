@@ -14,17 +14,17 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `t3/scan-history-ingestion`, merge `64d8c8d` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `t3/scan-history-ingestion`, merge `005c9ee` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
 1. Hợp đồng lab `scan.proto` (khối 06.4) và fixture tổng hợp cho `ScanReport`, `QuarantineEvent`, `TamperEvent`. Gateway ghi luồng SCAN lên `agent.scan` (72 giờ, key `agent_id`) trước `Ack`: `TestScanHistoryUplink`, `TestProtectionCommandSendsAlertAndScanHistory`.
 2. Event normalize đọc `agent.scan` bằng group `edr-event-normalize-scan`; bản ghi lỗi vào `agent.scan.dlq` (7 ngày, 2 MiB, byte envelope gốc và index): `TestScanHistoryUplink`, `TestVectorPreflightRejectsAnUndersizedScanDLQ`.
-3. `TestScanHistoryRetentionReplay`: cùng giờ nhận, telemetry hết hạn trước, lịch sử giữ 90 ngày từ giờ nhận đầu; phát lại trước và sau hạn; đọc ngay trước khi dọn vật lý, kể cả bằng ID (lượt sửa cuối `0828b68`).
+3. `TestScanHistoryRetentionReplay`: cùng giờ nhận, telemetry hết hạn trước, lịch sử giữ 90 ngày từ giờ nhận đầu; phát lại trước và sau hạn; đọc ngay trước khi dọn vật lý, kể cả bằng ID (lượt sửa cuối `9dd96c7`).
 4. `make lab-events` ca 9 qua HTTPS và Playwright "Mốc 2B" (lọc "Quét", chi tiết có `scan.uid`, `edr.item_id`, `edr.tamper_type`). Agent Management không đọc `agent.scan`.
 5. `make lab-events` chạy `TestScanHistoryRetentionReplay` (TTL rút ngắn) trong phần 2; ca 9 kiểm hạn 90 ngày trên Compose. TTL rút ngắn chỉ chạy bằng test tích hợp, ghi ở mục "Giới hạn của bằng chứng" của hướng dẫn đọc Phase 2.
 
-Lượt sửa cuối: `0828b68` đọc lịch sử theo ID ngay trước khi hết hạn.
+Lượt sửa cuối: `9dd96c7` đọc lịch sử theo ID ngay trước khi hết hạn.
 
 Lệch khỏi ticket: không có.
 

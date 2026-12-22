@@ -20,7 +20,7 @@ Bên dùng một hợp đồng ở repo này không chỉ là code Go. Với m�
 - `deploy/clickhouse/` (bảng, view, quyền), `deploy/prometheus/prometheus.yaml` (tên metric), `deploy/compose/` (biến `EDR_*`, topic, quyền).
 - `scripts/lab-*.sh` và `test/integration/`.
 - `web/console/src/**/contracts.ts`: khuôn zod của phản hồi API Gateway.
-- LLD trong `docs/06-thiet-ke-chi-tiet/`, `lab/mtls/uplink.proto` (`make proto-sync` so ba bản), 04.2 và 04.3. LLD cần container, topic hay luồng khác thì đề xuất sửa 04.3 trước.
+- LLD trong `docs/06-thiet-ke-chi-tiet/`, `lab/mtls/uplink.proto` (`make proto-sync` so ba bản), ADR. LLD cần container, topic hay luồng khác thì thêm hoặc sửa ADR trước.
 
 Dữ liệu đã ghi cũng là bên dùng: bản ghi đang nằm trong Redpanda, hàng đợi của Agent và outbox có khuôn dạng cũ khi bản mới bắt đầu chạy.
 

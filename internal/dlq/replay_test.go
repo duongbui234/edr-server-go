@@ -20,7 +20,7 @@ import (
 const (
 	goldenAgentID = "00000000-0000-4000-8000-000000000005"
 	goldenEpoch   = "00112233445566778899aabbccddeeff"
-	goldenID43    = "7054b2588dd6d1c790d678176c40429e519fb5d41c13f0e7331dd3689aacb5bc"
+	goldenID43    = "976bb1acf991d69883cee1be49237a9e3128c55e53858dfeb25e279829a183b7"
 )
 
 // Bối cảnh lúc giữ chỗ của lô 42–44 trong các test này.

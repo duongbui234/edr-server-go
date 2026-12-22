@@ -14,7 +14,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/15-hang-doi-day-va-khai-bao-khoang`, merge `71b69fa` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/15-hang-doi-day-va-khai-bao-khoang`, merge `a304e65` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 

@@ -14,7 +14,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/04-gioi-han-lo-thu-lai-va-qua-tai`, merge `4e5b082` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/04-gioi-han-lo-thu-lai-va-qua-tai`, merge `4e9e92e` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -26,9 +26,9 @@ Bằng chứng theo tiêu chí:
 
 Lượt sửa cuối:
 
-- `a26087f`: simulator chỉ từ chối bản ghi quá lớn (`TestEnqueueRejectsOnlyOversizedRecords`).
-- `9fd4b75`: frame trên 512 KiB nhận `PROTOCOL_ERROR` theo bảng 06.1 (`TestGatewayClosesSessionForOversizedFrame`). Trần đọc gRPC 1 MiB trả `RESOURCE_EXHAUSTED` vì grpc-go tự ghi status; ghi ở dòng thay đổi của 06.1.
-- `5c69dfd`: Agent giả lập không tra service config qua DNS (`TestAgentSimulatorDoesNotWaitForDNSServiceConfig`).
+- `be4b059`: simulator chỉ từ chối bản ghi quá lớn (`TestEnqueueRejectsOnlyOversizedRecords`).
+- `2378868`: frame trên 512 KiB nhận `PROTOCOL_ERROR` theo bảng 06.1 (`TestGatewayClosesSessionForOversizedFrame`). Trần đọc gRPC 1 MiB trả `RESOURCE_EXHAUSTED` vì grpc-go tự ghi status; ghi ở dòng thay đổi của 06.1.
+- `f841340`: Agent giả lập không tra service config qua DNS (`TestAgentSimulatorDoesNotWaitForDNSServiceConfig`).
 
 Lệch khỏi ticket: không có.
 

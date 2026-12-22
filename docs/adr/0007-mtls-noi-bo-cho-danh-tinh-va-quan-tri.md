@@ -1,6 +1,6 @@
 # Dùng mTLS nội bộ cho danh tính và quản trị từ Phase 1
 
-Status: accepted (người dùng, 19/12/2026, cho Phase 1). [04.3 v0.8 mục 5](../03-kien-truc-backend-ban-01-04.html) áp dụng mTLS nội bộ ngay trong lab một máy.
+Status: accepted (người dùng, 19/12/2026, cho Phase 1). 04.3 v0.8 mục 5 áp dụng mTLS nội bộ ngay trong lab một máy.
 
 Trong [lab Phase 0](../../internal/agentgateway/agentgateway.go), Agent Gateway kết thúc TLS của Agent rồi mở kết nối gRPC không mã hoá đến Agent Management trên mạng riêng của Compose. Sang Phase 1, các lời gọi nội bộ còn mang mật khẩu đăng nhập, mã phiên và [bí mật mã gỡ](0006-cap-bi-mat-ma-go-qua-mtls.md). Nếu chỉ dựa vào mạng riêng, bên nhận không thể dùng chứng chỉ để phân biệt hai Gateway.
 

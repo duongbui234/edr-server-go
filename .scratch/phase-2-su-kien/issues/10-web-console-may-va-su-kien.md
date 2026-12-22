@@ -15,7 +15,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/10-web-console-may-va-su-kien`, merge `624e28e` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/10-web-console-may-va-su-kien`, merge `1f57540` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -28,9 +28,9 @@ Bằng chứng theo tiêu chí:
 
 Lượt sửa cuối:
 
-- `c5f1da1`: tên Máy rỗng hiện "Chưa biết"; nhãn khoảng mất dùng chung giữa chi tiết Máy và Tình trạng thu thập.
-- `780b2ee`: `last-ingest` không tự làm mới.
-- `make lab-console` 11/11 ở `deeb55c`.
+- `ea61f44`: tên Máy rỗng hiện "Chưa biết"; nhãn khoảng mất dùng chung giữa chi tiết Máy và Tình trạng thu thập.
+- `2b5ac96`: `last-ingest` không tự làm mới.
+- `make lab-console` 11/11 ở `0708c95`.
 
 Lệch khỏi ticket: không có.
 

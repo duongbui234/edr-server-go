@@ -68,22 +68,22 @@
 - Phần 2 của `lab-events` chạy lại một phần `make test`. Ca TTL lịch sử bảo vệ trên Compose thuộc ticket 18; nay TTL chỉ có ở test tích hợp phần 2.
 - Ngoài phạm vi: thử tải 2B, nghiệm thu Phase 2 (ticket 19, 20).
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/14-nghiem-thu-2a`, merge `ee47903` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/14-nghiem-thu-2a`, merge `92d0362` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Đối chiếu tiêu chí với kết quả ở trên và lượt sửa cuối:
 
 1. **Để trống.** `make lab-events` chạy trên project tạm, cổng riêng, có trong `make check` và job CI `lab-events`. KT-05, mất `Ack`, chia lại lô, phục hồi kho, hàng đợi đã nghỉ, hai ca khôi phục PostgreSQL và ca thiếu bằng chứng chạy trên Compose. DLQ chưa có ca Compose: DLQ và Q15 nhánh Event normalize chạy bằng test tích hợp ở phần 2 của cùng lệnh (`TestEventNormalizeSendsRecord43ToDLQWithOriginalEnvelope`, `TestEventNormalizeRecoversRecordRejectedByDLQ`). Điều phối quyết định ở lượt sửa cuối: ghi rõ giới hạn trong hướng dẫn đọc Phase 2 ("Giới hạn của bằng chứng"), không thêm ca Compose. Ca Compose là đề xuất chưa chốt ở LLD 9.1 việc mở 7 (thêm vào `make lab-events` trước Phase 7).
-2. **Để trống.** Ca Playwright có đủ 1–41, 42–44, 45–50, phân trang khi trùng giờ, đúng ba lần sai trong chín sự kiện. Phát lại qua nửa đêm UTC trên Compose dùng giờ phát sinh cố định quanh 00:00 UTC và lùi offset Event normalize; server không chạy qua nửa đêm thật. Ca nhận trước nửa đêm, ghi kho sau nửa đêm kiểm ở seam 3: `TestEventSearchReadsReplayAcrossUTCMidnight` (lượt sửa cuối `9341e2d`). Theo quyết định seam ở spec Testing Decisions (người dùng, 20/12/2026), tổ hợp phụ thuộc đồng hồ dùng seam 3.
-3. Bảy ca Phase 2 của `phase2.spec.ts` đạt. Lượt sửa cuối thêm kiểm JSON chi tiết không có `"payload"`, `/api/v1/events/{id}/raw` trả 404, phiên giới hạn nhóm đọc `/api/v1/collection/status`. `make lab-console` 11/11 ở `deeb55c`.
-4. **Để trống.** `make lab-upgrade` chạy Phase 0 lên mã hiện tại (dựng lại hai lần) và Phase 1 lên mã hiện tại, không có chặng 0→1→2 qua mã Phase 1. Cách chia này theo phân bổ Q48 của spec ("`make lab-upgrade`: thêm Phase 1 lên 2 có dữ liệu…") và kế hoạch ("Giữ ca Phase 0 lên 1, thêm Phase 1 lên 2"). Lần xanh cuối ở máy: `1ff2b5a`. Sau `0d4b85d` chưa chạy ở máy; CI GitHub (PR #1) chạy.
+2. **Để trống.** Ca Playwright có đủ 1–41, 42–44, 45–50, phân trang khi trùng giờ, đúng ba lần sai trong chín sự kiện. Phát lại qua nửa đêm UTC trên Compose dùng giờ phát sinh cố định quanh 00:00 UTC và lùi offset Event normalize; server không chạy qua nửa đêm thật. Ca nhận trước nửa đêm, ghi kho sau nửa đêm kiểm ở seam 3: `TestEventSearchReadsReplayAcrossUTCMidnight` (lượt sửa cuối `4309170`). Theo quyết định seam ở spec Testing Decisions (người dùng, 20/12/2026), tổ hợp phụ thuộc đồng hồ dùng seam 3.
+3. Bảy ca Phase 2 của `phase2.spec.ts` đạt. Lượt sửa cuối thêm kiểm JSON chi tiết không có `"payload"`, `/api/v1/events/{id}/raw` trả 404, phiên giới hạn nhóm đọc `/api/v1/collection/status`. `make lab-console` 11/11 ở `0708c95`.
+4. **Để trống.** `make lab-upgrade` chạy Phase 0 lên mã hiện tại (dựng lại hai lần) và Phase 1 lên mã hiện tại, không có chặng 0→1→2 qua mã Phase 1. Cách chia này theo phân bổ Q48 của spec ("`make lab-upgrade`: thêm Phase 1 lên 2 có dữ liệu…") và kế hoạch ("Giữ ca Phase 0 lên 1, thêm Phase 1 lên 2"). Lần xanh cuối ở máy: `d98a90a`. Sau `bc26801` chưa chạy ở máy; CI GitHub (PR #1) chạy.
 5. Q15 nhánh Event sink đạt trên Compose (ca 4), cả hai nhánh đạt ở test tích hợp; 04.3 v0.12 ghi quyết định thay thế "chấp nhận có kiểm soát".
 6. Comments 20/12/2026 ở trên và đoạn này.
 
 Lượt sửa cuối:
 
-- `163dedc`: hai test phục hồi đếm qua đường đọc loại trùng của Event Search. `0d4b85d`: `lab-upgrade` kiểm bằng danh tính agent-management. `c5f1da1`: nhãn khoảng mất dùng chung.
-- Nguyên nhân gốc ca "Ba vai trò" trượt ở lượt 1: GET của Identity & Access khoá hàng phiên `FOR UPDATE`, các GET song song của một trang xếp hàng, mỗi commit chờ fsync; máy nghẽn I/O thì quá 5 giây. `bc26df1` đổi sang `FOR SHARE` (`TestReadChecksOfOneSessionRunTogether`; 06.23 mục 2.3, đề xuất chưa chốt).
-- `make check` lần 3 của lượt sửa cuối (`fd5b691`) đỏ ở `lab-events` ca 6: sau khôi phục, API Gateway trả 503 thêm 10–25 giây vì client gRPC nội bộ chờ backoff của resolver DNS. `deeb55c`: `mtls.Identity.Dial` dùng `passthrough:///`, backoff tối đa 2 giây (`TestInternalClientsRecoverWhenServiceNameReturns`). Sau sửa: `make lab-events` xanh (108 kiểm Compose, 22 test tích hợp, 359 giây), `make lab-console` 11/11.
+- `507b554`: hai test phục hồi đếm qua đường đọc loại trùng của Event Search. `bc26801`: `lab-upgrade` kiểm bằng danh tính agent-management. `ea61f44`: nhãn khoảng mất dùng chung.
+- Nguyên nhân gốc ca "Ba vai trò" trượt ở lượt 1: GET của Identity & Access khoá hàng phiên `FOR UPDATE`, các GET song song của một trang xếp hàng, mỗi commit chờ fsync; máy nghẽn I/O thì quá 5 giây. `ecfa481` đổi sang `FOR SHARE` (`TestReadChecksOfOneSessionRunTogether`; 06.23 mục 2.3, đề xuất chưa chốt).
+- `make check` lần 3 của lượt sửa cuối (`e158788`) đỏ ở `lab-events` ca 6: sau khôi phục, API Gateway trả 503 thêm 10–25 giây vì client gRPC nội bộ chờ backoff của resolver DNS. `0708c95`: `mtls.Identity.Dial` dùng `passthrough:///`, backoff tối đa 2 giây (`TestInternalClientsRecoverWhenServiceNameReturns`). Sau sửa: `make lab-events` xanh (108 kiểm Compose, 22 test tích hợp, 359 giây), `make lab-console` 11/11.
 - Chưa chạy lại ở máy sau bản sửa: `lab-upgrade`, `lab-smoke`, `lab-mtls`, `make check` đầy đủ. CI GitHub PR #1 chạy.
 
 Lệch khỏi ticket: tiêu chí 1 (quyết định điều phối ở lượt sửa cuối), tiêu chí 2 (quyết định seam của người dùng 20/12/2026), tiêu chí 4 (Q48).
