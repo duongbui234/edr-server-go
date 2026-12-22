@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { changesNetwork, networkSettled } from "./network";
 
 // Các ca Web Console của nghiệm thu Phase 2 (ticket 14; kế hoạch "Nghiệm thu
 // Phase 2", gạch "Web Console"). Chạy qua make lab-console trên project
@@ -33,12 +34,18 @@ const shared = { kt05: "", kt05Event: "", twoGroup: "", twoMachine: "", firstIns
 
 // compose chỉ gọi project tạm do lab-console tạo. Biến bí mật truyền qua môi
 // trường để lỗi của execFile không ghi chúng trong danh sách đối số.
+// Lệnh bật hoặc dừng container chỉ xong khi mạng của máy đã đứng yên.
 async function compose(args: string[], variables: NodeJS.ProcessEnv = {}, timeout = 65_000) {
   const { EDR_PHASE1_COMPOSE_FILE: main, EDR_PHASE1_COMPOSE_OVERRIDE: override, EDR_PHASE1_COMPOSE_ENV: config } = env;
   if (!project || !main || !override || !config) throw new Error("Chạy test này qua make lab-console.");
-  return execute("docker", ["compose", "-p", project, "--env-file", config, "-f", main, "-f", override, ...args], {
-    env: { ...env, ...variables }, timeout,
-  });
+  try {
+    return await execute("docker", ["compose", "-p", project, "--env-file", config, "-f", main, "-f", override, ...args], {
+      env: { ...env, ...variables }, timeout,
+    });
+  } finally {
+    // Kể cả khi lệnh lỗi: container có thể đã kịp chạy rồi thoát.
+    if (changesNetwork(args[0])) await networkSettled();
+  }
 }
 
 // labSecret đọc một biến của .env tạm mà lab-console sinh (mật khẩu superuser
@@ -195,8 +202,10 @@ test("Phase 2 · KT-05 1–50 mất Ack, phát lại qua nửa đêm UTC và ph�
     // Đường 1: mở trang Sự kiện từ thanh điều hướng rồi chọn Máy và bản cài.
     await page.getByRole("link", { name: "Sự kiện", exact: true }).click();
     await expect(page).toHaveURL("/events");
-    const classes = await page.getByLabel("Loại sự kiện").locator("option").allTextContents();
-    expect(classes.slice(1).sort()).toEqual([...classNames].sort());
+    // Địa chỉ đổi trước khi React vẽ trang mới, còn allTextContents đọc một lần
+    // rồi trả ngay: đọc thẳng có thể gặp trang Máy cũ và nhận danh sách rỗng.
+    const classes = page.getByLabel("Loại sự kiện").locator("option");
+    await expect.poll(async () => (await classes.allTextContents()).slice(1).sort()).toEqual([...classNames].sort());
     await page.getByRole("searchbox", { name: "Tìm Máy" }).fill(machineID);
     await expect(page.getByLabel("Máy", { exact: true }).locator(`option[value="${machineID}"]`)).toHaveCount(1);
     await page.getByLabel("Máy", { exact: true }).selectOption(machineID);
