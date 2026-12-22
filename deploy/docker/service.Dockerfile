@@ -21,7 +21,7 @@
 # Ảnh đang ghim build ở máy dev ngày 22/12/2026 (tag -local-20261222) khi dự
 # án đổi tên; thay bằng bản do workflow vector-image build khi CI chạy được
 # (ADR 0012, việc còn mở 6).
-ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-ee2ddf238640@sha256:f080ba7862567bd1ed5dab84b2cfd12634395731392615494271942d26f5df79
+ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-d398530ad9ae-local-20261222@sha256:aeaf0903659d73ebeeb9248183ff73814d4d2df12257973dd3612eb2c75fb5d8
 
 # ---- Tầng build Web Console: Node chỉ dùng lúc build, không đi vào image cuối. ----
 # Ghim tag và digest như tầng Go. Bản build là tệp tĩnh mà API Gateway phục vụ;
