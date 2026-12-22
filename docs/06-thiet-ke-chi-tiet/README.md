@@ -20,6 +20,8 @@
 
 **Thay đổi 22/12/2026** Thêm bản nháp 06.19 cho Phase 3, chờ người dùng duyệt. Sửa theo: danh mục tính năng, kiểm tra bản nháp, kết quả kiểm mẫu. Chưa sửa theo: 06.16, 06.23, 06.4, 04.3, ADR 0001 và 0005, GLOSSARY theo sáu thay đổi ở 06.19 mục 1.3, sửa sau khi duyệt.
 
+**Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt 06.19 cùng sáu thay đổi kèm theo. Sửa theo: danh mục tính năng, 04.3 v0.15, 06.16, 06.23, 06.4, ADR 0001 và 0005, GLOSSARY, `CODING_STANDARDS.md`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: các việc còn mở ở 06.19 mục 15 và những phần sửa cùng mã nêu trong từng LLD.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -46,7 +48,7 @@ Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.ht
 | --- | --- |
 | [LLD luồng 9.1 · Xử lý sự kiện](09-01-xu-ly-su-kien.md) | Luồng hoàn chỉnh từ phiên agent đã xác thực đến kho sự kiện, module Go, Vector/VRL, lỗi, quan sát, cài đặt và hợp đồng với console. Mã 06.x của luồng 9.1 cần đối chiếu với danh mục 06 của dự án. |
 | [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
-| [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | **Bản nháp, chờ người dùng duyệt.** Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi kèm theo ở tài liệu khác. |
+| [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | Đã duyệt (người dùng, 22/12/2026). Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi đã đưa vào 04.3 v0.15 và các LLD liên quan. |
 
 04.3 còn dẫn **06.17** cho IoC, **06.20** cho chữ ký Kaspersky và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 
@@ -81,6 +83,7 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 - PostgreSQL 16: 38 ca đạt, gồm đồng hồ kho và đồng hồ PostgreSQL lùi, trần lưu kết quả, trần riêng của quét bù, nối khoảng trống, gộp lô, gỡ chặn khi luật tạm dừng. Câu nhận việc, câu lùi mốc, DDL và quyền trích thẳng từ tài liệu; phần còn lại của giao dịch ghi là bản mẫu. Ca tranh chấp có 8 bản chạy, 12 luật, có bên sửa luật, đổi phạm vi chặn và gửi cooldown cùng lúc; số lần đã gửi bằng số dòng sổ khớp ở mọi luật, không có deadlock.
 - Hai vòng review độc lập. Vòng một tìm thấy 11 lỗi thiết kế, nặng nhất là luật đếm bỏ sót khi cửa sổ dài hơn 1 giờ và khi gỡ chặn. Vòng hai không còn lỗi nghiêm trọng, thêm 6 lỗi mức vừa về đồng hồ lùi, hết hạn lưu và trần của quét bù. Các lỗi đã sửa; ca thử tương ứng ở 06.16 mục 13. Phần ghi dòng `expired` chưa có bản mẫu, thử khi viết mã.
 - Protobuf đạt `buf lint` và biên dịch được. Chưa có mã Go, chưa thử với Redpanda, Event sink và Agent Management thật. Dữ liệu đo là dữ liệu tổng hợp.
+- DDL và quyền ở mục 5 chạy lại trên PostgreSQL 16 sau khi thêm nhóm vào sổ khớp và hai cột chờ gửi theo 06.19: không lỗi.
 
 **Kết quả kiểm mẫu 06.19 (22/12/2026).**
 

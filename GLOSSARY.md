@@ -127,6 +127,18 @@ Khoảng cách tối thiểu giữa hai lần cập nhật của cùng một **c
 **Cảnh báo**
 Hồ sơ về một phát hiện mà đội SOC có thể xem và xử lý trên console. Một cảnh báo có thể gộp nhiều **kết quả khớp luật**, có số lần xuất hiện và trạng thái xử lý.
 
+**Bản tin cảnh báo**
+Một lần cập nhật của **cảnh báo** gửi từ nơi phát hiện tới nơi lưu **cảnh báo**. Bản tin đầu tạo **cảnh báo**, các bản tin sau cộng thêm số lần. Gửi lại cùng một bản tin không làm số lần tăng.
+
+**Cảnh báo hệ thống**
+**Cảnh báo** do chính EDR Server sinh ra về Agent, tài khoản quản trị hoặc tình trạng phát hiện, không phải từ việc so **sự kiện** với **luật phát hiện** của đội SOC.
+
+**Đối tượng**
+Giá trị cụ thể có trong **cảnh báo** mà đội SOC tìm được, như địa chỉ IP, tài khoản, tên tệp hoặc hash. Khác với **thực thể**, vốn là thứ dùng để gộp.
+
+**Trạng thái xử lý**
+Mới, Đang xử lý, Đã xử lý hoặc Cảnh báo sai. **Cảnh báo** đã đóng mà còn nhận **bản tin cảnh báo** thì giữ nguyên trạng thái và hiện là còn tiếp diễn.
+
 **IoC**
 Chỉ dấu về nguy cơ xâm nhập, như hash tệp hoặc địa chỉ IP, dùng để đối chiếu với **sự kiện**.
 

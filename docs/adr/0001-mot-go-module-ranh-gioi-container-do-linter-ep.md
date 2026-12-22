@@ -12,6 +12,7 @@ Backend EDR Server là microservices hướng sự kiện (04.3 mục 8): mỗi 
 ## Consequences
 
 - Thêm container mới phải thêm rule depguard cho `internal/<container>` và `cmd/<binary>` của nó (hướng dẫn trong `.golangci.yml`). Các rule cũ tự cấm container mới vì cấm theo tiền tố `internal/`.
+- Phase 3 thêm hai container: Detection engine (`internal/detectionengine`, [06.16](../06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md)) và Alert Management (`internal/alertmanagement`, [06.19](../06-thiet-ke-chi-tiet/19-alert-management.md)). Alert Management chỉ import `internal/contract`, `internal/platform` và mã sinh từ proto. Hai bên trao đổi qua topic `alert` với hợp đồng `internal/contract/alertcontract`.
 - Agent giả lập là công cụ test nhưng cũng tuân luật này: nó chỉ dùng hợp đồng, không import code server, để đóng đúng vai client bên ngoài.
 
 ## Thư viện chỉ đọc dùng chung (người dùng, 22/12/2026)
