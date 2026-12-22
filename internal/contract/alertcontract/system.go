@@ -1,0 +1,135 @@
+package alertcontract
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Loại cảnh báo hệ thống, trùng giá trị cột kind trong outbox của Agent
+// Management (ba loại đầu) và Identity & Access (loại cuối).
+const (
+	KindCloneSuspected = "agent.clone_suspected"      // Hai máy cùng dùng danh tính của một Agent.
+	KindAgentReplaced  = "agent.replaced"             // Bản cài mới thay bản cài cũ của cùng Máy.
+	KindAgentEnrolled  = "agent.enrolled"             // Agent mới đăng ký.
+	KindAccountLocked  = "account_temporarily_locked" // Tài khoản quản trị nhập sai mật khẩu quá số lần.
+)
+
+// systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
+// có dòng trong bảng luật của Detection engine, nhưng SOC vẫn lọc và mở nó như
+// mọi luật khác, nên cũng cần ID, tên và mức độ.
+type systemRule struct {
+	id          uuid.UUID // ID cố định, là một phần của AlertID. Không được đổi: đổi thì cảnh báo đang gộp tách làm hai.
+	title       string    // Tên hiện cho SOC.
+	description string    // Giải thích việc gì đã xảy ra và cần xem gì.
+	severity    int       // Mức độ OCSF.
+	riskScore   int       // Điểm 0–100.
+}
+
+// systemRules theo bảng ở 06.19 mục 3.2. Tên, mức độ và điểm đã chốt (người
+// dùng, 22/12/2026).
+var systemRules = map[string]systemRule{
+	KindCloneSuspected: {
+		id:    uuid.MustParse("84fa1f64-31bf-42c3-94d2-557ab90bafa7"),
+		title: "Nghi Agent bị nhân bản",
+		description: "Một kết nối dùng chứng chỉ hợp lệ của Agent này nhưng mã cài đặt hoặc GUID của Máy khác với hồ sơ. " +
+			"Có thể ổ đĩa của Máy đã được sao chép sang máy khác, hoặc chứng chỉ đã bị lấy cắp. Server đã từ chối kết nối đó.",
+		severity: SeverityHigh, riskScore: 70,
+	},
+	KindAccountLocked: {
+		id:    uuid.MustParse("95cc45e3-2ee4-4615-ab55-058b2a4f2654"),
+		title: "Tài khoản quản trị bị khoá tạm",
+		description: "Tài khoản nhập sai mật khẩu nhiều lần liên tiếp nên bị khoá tạm. " +
+			"Hỏi chủ tài khoản. Nếu không phải họ nhập thì có người đang dò mật khẩu.",
+		severity: SeverityMedium, riskScore: 40,
+	},
+	KindAgentReplaced: {
+		id:    uuid.MustParse("0b161e30-34c1-404a-a85c-c566dba969d9"),
+		title: "Agent bị thay bằng bản cài mới",
+		description: "Quản trị viên đã duyệt cho một bản cài mới thay bản cài cũ của Máy này. " +
+			"Chứng chỉ của bản cài cũ đã bị thu hồi.",
+		severity: SeverityLow, riskScore: 20,
+	},
+	KindAgentEnrolled: {
+		id:    uuid.MustParse("cc71fce9-c65c-4873-baef-3e39b5d8a31b"),
+		title: "Agent mới đăng ký",
+		description: "Có Agent mới đăng ký bằng token của nhóm. " +
+			"Kiểm lại danh sách Máy nếu hôm nay không có đợt cài đặt nào.",
+		severity: SeverityLow, riskScore: 10,
+	},
+}
+
+// SystemAlert là các dữ kiện mà Agent Management hoặc Identity & Access biết
+// lúc ra quyết định. Bên gọi chỉ điền dữ kiện; tên, mức độ và cách gộp do
+// Message lấy từ systemRules.
+type SystemAlert struct {
+	Kind         string    // Một trong các hằng Kind….
+	OccurrenceID uuid.UUID // ID của dòng outbox. Gửi lại giữ nguyên.
+	OccurredAt   time.Time // Giờ ra quyết định, lấy từ PostgreSQL của bên gửi.
+
+	MachineID uuid.UUID // Máy liên quan. Bắt buộc với ba loại về Agent.
+	Agent     Agent     // Bản cài liên quan. Bắt buộc với ba loại về Agent. Message tự điền LastSeen.
+
+	UserID   uuid.UUID // Tài khoản bị khoá. Bắt buộc với KindAccountLocked.
+	Username string    // Tên đăng nhập, để SOC không phải tra UUID. Bản tin khuôn Phase 1 không có.
+}
+
+// Message dựng bản tin cho một cảnh báo hệ thống, dùng cho cả bên gửi mới lẫn
+// việc đọc khuôn Phase 1. Hai đường ra cùng AlertID, trừ KindAgentEnrolled:
+// khuôn cũ không ghi nhóm nên phải gộp theo Máy thay vì theo nhóm.
+//
+// Trả lỗi khi Kind lạ hoặc thiếu ID bắt buộc của loại đó.
+func (a SystemAlert) Message() (Message, error) {
+	rule, ok := systemRules[a.Kind]
+	if !ok {
+		return Message{}, errors.New("loại cảnh báo hệ thống lạ") // Không chép Kind vào lỗi: nó có thể tới từ một bản ghi hỏng.
+	}
+	m := Message{
+		OccurrenceID: a.OccurrenceID,
+		Source:       SourceSystem,
+		RuleID:       rule.id,
+		RuleVersion:  1, // Nội dung bốn luật này nằm trong mã. Sửa tên hay mô tả thì tăng số này, nếu không cảnh báo đang gộp giữ lời cũ.
+		Title:        rule.title,
+		Description:  rule.description,
+		Severity:     rule.severity,
+		RiskScore:    rule.riskScore,
+		Count:        1, // Mỗi dòng outbox là một lần xảy ra.
+		FirstSeen:    a.OccurredAt,
+		LastSeen:     a.OccurredAt,
+		CreatedAt:    a.OccurredAt, // Không lấy giờ hiện tại, để lần gửi lại giống hệt lần đầu.
+	}
+
+	var entity uuid.UUID
+	if a.Kind == KindAccountLocked {
+		if a.UserID == uuid.Nil {
+			return Message{}, errors.New("cảnh báo khoá tài khoản thiếu user_id")
+		}
+		m.EntityFields, entity = []string{"user.uid"}, a.UserID
+		if a.Username != "" {
+			m.Observables = []Observable{{Name: "user.name", Type: ObservableUser, Value: a.Username}}
+		}
+	} else {
+		if a.MachineID == uuid.Nil || a.Agent.ID == uuid.Nil {
+			return Message{}, fmt.Errorf("cảnh báo %s thiếu machine_id hoặc agent_id", a.Kind)
+		}
+		agent := a.Agent
+		agent.LastSeen = a.OccurredAt
+		m.Agents = []Agent{agent}
+		switch {
+		case a.Kind == KindCloneSuspected:
+			m.EntityFields, entity = []string{"edr.agent_id"}, a.Agent.ID
+		case a.Kind == KindAgentEnrolled && a.Agent.GroupID != uuid.Nil:
+			// Cài 1.000 Máy trong một ngày chỉ nên thành một dòng, nếu không
+			// các dòng này che mất cảnh báo thật.
+			m.EntityFields, entity = []string{"edr.group_id"}, a.Agent.GroupID
+		default:
+			// KindAgentReplaced, và KindAgentEnrolled khuôn cũ vốn không ghi nhóm.
+			m.EntityFields, entity = []string{"edr.machine_id"}, a.MachineID
+		}
+	}
+	m.EntityValue = entity.String()
+	m.AlertID = NewAlertID(rule.id, WindowStart(a.OccurredAt, DefaultGroupStart, DefaultGroupLength), m.EntityValue)
+	return m, nil
+}

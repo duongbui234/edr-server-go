@@ -19,6 +19,7 @@ import (
 
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/health"
 )
@@ -119,6 +120,14 @@ func TestEnrollOutboxResumesAfterBrokerAck(t *testing.T) {
 	require.Equal(t, machineID, alert.MachineID)
 	require.True(t, occurredAt.Equal(alert.OccurredAt))
 	require.Equal(t, "agent.enrolled", alert.Kind)
+	// Bản ghi thật của Agent Management phải đọc được qua hợp đồng chung, vì
+	// Alert Management nâng cấp trước và sẽ gặp khuôn này (06.19 mục 3.2).
+	message, err := alertcontract.Decode(first)
+	require.NoError(t, err)
+	require.Equal(t, occurrenceID, message.OccurrenceID.String())
+	require.Equal(t, "Agent mới đăng ký", message.Title)
+	require.Equal(t, id.AgentID, message.Agents[0].ID.String())
+	require.Equal(t, machineID, message.EntityValue, "khuôn cũ không ghi nhóm nên gộp theo Máy")
 	require.Eventually(t, func() bool {
 		return managementOwnerDB.QueryRowContext(ctx, `
 			SELECT published_at FROM agent_alert_outbox WHERE occurrence_id = $1`, occurrenceID).

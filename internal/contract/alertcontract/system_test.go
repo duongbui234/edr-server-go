@@ -1,0 +1,107 @@
+package alertcontract
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+// ID dùng chung cho các test về cảnh báo hệ thống.
+var (
+	testMachine = uuid.MustParse("1f2e3d4c-5b6a-4798-8190-a1b2c3d4e5f6")
+	testAgent   = uuid.MustParse("7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11")
+	testGroup   = uuid.MustParse("3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21")
+	testUser    = uuid.MustParse("9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a")
+	testTime    = time.Date(2026, 12, 21, 2, 15, 0, 0, time.UTC) // 09:15 giờ Việt Nam.
+)
+
+// TestSystemAlertMessage kiểm bảng bốn luật hệ thống ở 06.19 mục 3.2: tên,
+// mức độ, và mỗi loại gộp theo đúng thứ đã chốt.
+func TestSystemAlertMessage(t *testing.T) {
+	agent := Agent{ID: testAgent, GroupID: testGroup, Hostname: "KT-05"}
+	for _, tt := range []struct {
+		name     string
+		alert    SystemAlert
+		rule     string
+		title    string
+		severity int
+		risk     int
+		field    string
+		entity   uuid.UUID
+	}{
+		{"nhân bản gộp theo bản cài", SystemAlert{Kind: KindCloneSuspected, MachineID: testMachine, Agent: agent},
+			"84fa1f64-31bf-42c3-94d2-557ab90bafa7", "Nghi Agent bị nhân bản", 4, 70, "edr.agent_id", testAgent},
+		{"khoá tạm gộp theo tài khoản", SystemAlert{Kind: KindAccountLocked, UserID: testUser, Username: "an.nguyen"},
+			"95cc45e3-2ee4-4615-ab55-058b2a4f2654", "Tài khoản quản trị bị khoá tạm", 3, 40, "user.uid", testUser},
+		{"thay Agent gộp theo Máy", SystemAlert{Kind: KindAgentReplaced, MachineID: testMachine, Agent: agent},
+			"0b161e30-34c1-404a-a85c-c566dba969d9", "Agent bị thay bằng bản cài mới", 2, 20, "edr.machine_id", testMachine},
+		{"đăng ký mới gộp theo nhóm", SystemAlert{Kind: KindAgentEnrolled, MachineID: testMachine, Agent: agent},
+			"cc71fce9-c65c-4873-baef-3e39b5d8a31b", "Agent mới đăng ký", 2, 10, "edr.group_id", testGroup},
+		{"đăng ký mới không rõ nhóm gộp theo Máy", SystemAlert{Kind: KindAgentEnrolled, MachineID: testMachine, Agent: Agent{ID: testAgent}},
+			"cc71fce9-c65c-4873-baef-3e39b5d8a31b", "Agent mới đăng ký", 2, 10, "edr.machine_id", testMachine},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.alert.OccurrenceID, tt.alert.OccurredAt = uuid.New(), testTime
+			m, err := tt.alert.Message()
+			require.NoError(t, err)
+			require.NoError(t, check(m, tt.alert.Agent.GroupID == uuid.Nil), "tên và mô tả có sẵn phải nằm trong giới hạn")
+
+			rule := uuid.MustParse(tt.rule)
+			require.Equal(t, rule, m.RuleID)
+			require.Equal(t, SourceSystem, m.Source)
+			require.Equal(t, tt.title, m.Title)
+			require.Equal(t, tt.severity, m.Severity)
+			require.Equal(t, tt.risk, m.RiskScore)
+			require.Equal(t, []string{tt.field}, m.EntityFields)
+			require.Equal(t, tt.entity.String(), m.EntityValue)
+			require.Equal(t, NewAlertID(rule, time.Date(2026, 12, 20, 20, 0, 0, 0, time.UTC), tt.entity.String()), m.AlertID)
+			require.Equal(t, tt.alert.OccurrenceID, m.OccurrenceID)
+			require.Equal(t, int64(1), m.Count)
+			require.Equal(t, 1, m.RuleVersion)
+			require.Equal(t, testTime, m.CreatedAt, "lấy giờ của outbox, để lần gửi lại giống hệt lần đầu")
+
+			if tt.alert.Kind == KindAccountLocked {
+				require.Empty(t, m.Agents)
+				require.Equal(t, []Observable{{Name: "user.name", Type: ObservableUser, Value: "an.nguyen"}}, m.Observables)
+				return
+			}
+			want := tt.alert.Agent
+			want.LastSeen = testTime
+			require.Equal(t, []Agent{want}, m.Agents)
+		})
+	}
+}
+
+// TestSystemAlertGroupsMassEnrollment kiểm lý do gộp theo nhóm: cài 1.000 Máy
+// của một nhóm trong một ngày chỉ ra một cảnh báo.
+func TestSystemAlertGroupsMassEnrollment(t *testing.T) {
+	ids := map[AlertID]bool{}
+	for i := range 1000 {
+		m, err := SystemAlert{
+			Kind: KindAgentEnrolled, OccurrenceID: uuid.New(), OccurredAt: testTime.Add(time.Duration(i) * time.Second),
+			MachineID: uuid.New(), Agent: Agent{ID: uuid.New(), GroupID: testGroup},
+		}.Message()
+		require.NoError(t, err)
+		ids[m.AlertID] = true
+	}
+	require.Len(t, ids, 1)
+}
+
+// TestSystemAlertRejectsMissingFacts kiểm các trường hợp bên gọi điền thiếu.
+func TestSystemAlertRejectsMissingFacts(t *testing.T) {
+	agent := Agent{ID: testAgent, GroupID: testGroup}
+	for name, alert := range map[string]SystemAlert{
+		"loại lạ":                  {Kind: "agent.deleted", MachineID: testMachine, Agent: agent},
+		"thiếu loại":               {MachineID: testMachine, Agent: agent},
+		"thiếu Máy":                {Kind: KindCloneSuspected, Agent: agent},
+		"thiếu bản cài":            {Kind: KindAgentReplaced, MachineID: testMachine},
+		"khoá tạm thiếu tài khoản": {Kind: KindAccountLocked, MachineID: testMachine, Agent: agent},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := alert.Message()
+			require.Error(t, err)
+		})
+	}
+}

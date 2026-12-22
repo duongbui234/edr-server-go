@@ -19,6 +19,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
@@ -164,6 +165,12 @@ func TestAccountLockOutbox(t *testing.T) {
 		var event accountLockAlert
 		require.NoError(t, json.Unmarshal(record.Value, &event))
 		require.Equal(t, event.OccurrenceID, string(record.Key))
+		// Alert Management đọc bản ghi này qua hợp đồng chung (06.19 mục 3.2).
+		message, err := alertcontract.Decode(record)
+		require.NoError(t, err)
+		require.Equal(t, event.OccurrenceID, message.OccurrenceID.String())
+		require.Equal(t, "Tài khoản quản trị bị khoá tạm", message.Title)
+		require.Equal(t, event.UserID, message.EntityValue)
 		return record, event
 	}
 

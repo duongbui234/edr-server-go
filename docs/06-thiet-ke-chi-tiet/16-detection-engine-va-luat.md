@@ -10,6 +10,8 @@
 
 **Thay đổi 22/12/2026** Theo LLD [06.19](19-alert-management.md) đã duyệt (người dùng, 22/12/2026), 04.3 v0.15. (1) Bản tin `alert` thêm danh sách bản cài, đối tượng tìm được, mô tả luật; `edr.source` đổi nghĩa thành nơi phát hiện. (2) Sổ khớp lưu nhóm lúc nhận, `ListMatches` chỉ trả dòng thuộc phạm vi người gọi. (3) Bản cài mới vẫn được báo khi cảnh báo đã chạm trần 1.000 kết quả. Sửa theo: mục 4.2, 4.4, 5, 6.2, 8.1, 8.2, 10, 13, 14, việc mở 7, 8 và 11. Chưa sửa theo: câu lọc và câu đếm ở mục 4.4, 4.5 chưa trả đối tượng và `disposition_id`, sửa cùng mã ở bước 5 (việc mở 11).
 
+**Thay đổi 22/12/2026** Theo hợp đồng bản tin vừa viết ([06.19 mục 3.1](19-alert-management.md)). (1) Bảng tên trường của thực thể: luật không khai trường nào thì bản tin vẫn phải ghi `edr.agent_id`. (2) `pending_agents` đầy thì giữ bản cài mới nhất của mỗi nhóm trước. Sửa theo: mục 5, 8.1, 14. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -635,7 +637,7 @@ CREATE TABLE alert_group (
   pending_last timestamptz, -- Giờ phát sinh lớn nhất của phần chưa gửi. NULL: không còn gì chờ.
   pending_severity smallint, -- Mức độ cao nhất của phần chưa gửi.
   pending_evidence jsonb[] NOT NULL DEFAULT '{}', -- Tối đa 20 sự kiện làm bằng chứng.
-  pending_agents jsonb[] NOT NULL DEFAULT '{}', -- Tối đa 1.000 bản cài có kết quả chưa gửi, kèm nhóm, tên Máy và giờ muộn nhất. Vẫn cộng khi cảnh báo đã chạm trần, để Máy mới bị tấn công vẫn hiện ra.
+  pending_agents jsonb[] NOT NULL DEFAULT '{}', -- Tối đa 1.000 bản cài có kết quả chưa gửi, kèm nhóm, tên Máy và giờ muộn nhất. Đầy thì giữ bản cài mới nhất của mỗi nhóm trước, theo 06.19 mục 3.1. Vẫn cộng khi cảnh báo đã chạm trần, để Máy mới bị tấn công vẫn hiện ra.
   pending_observables jsonb[] NOT NULL DEFAULT '{}', -- Tối đa 50 đối tượng của phần chưa gửi: IP, tài khoản, tệp, hash.
   last_sent_at timestamptz, -- Lần gửi gần nhất, mốc tính cooldown.
   send_after timestamptz, -- Giờ được gửi. NULL: không còn gì chờ.
@@ -837,6 +839,16 @@ gốc        = 1970-01-01 20:00 UTC          giờ trong ngày lấy từ EDR_DE
 Cảnh báo đã chạm trần 1.000 kết quả (mục 4.2) thì không cộng thêm nữa, nhưng tấn công còn tiếp diễn thì mỗi cooldown vẫn có một bản tin với `count = 0`, giờ cuối mới và các bản cài vừa bị chạm tới. Thiếu bản tin này, SOC sẽ tưởng cuộc tấn công đã dừng từ lúc chạm trần.
 
 Mỗi sự kiện một cảnh báo (`group_by = 'event'`) thì thực thể là `event_id`.
+
+Bản tin phải ghi tên trường của thực thể, kể cả khi luật không khai trường nào:
+
+| Thực thể | `edr.entity.fields` |
+| --- | --- |
+| Luật khai `entity_fields`, luật đếm | Đúng các trường đã khai, hoặc trường sau `by` |
+| Mặc định (`entity_fields` rỗng) | `edr.agent_id` |
+| Mỗi sự kiện một cảnh báo | `edr.event_id` |
+| Tình trạng phát hiện, về một luật (mục 8.3) | `edr.rule_id` |
+| Tình trạng phát hiện, `horizon`, `clock`, `holds` (mục 8.3) | `edr.check` |
 
 ### 8.2 Bản tin trên topic `alert`
 
@@ -1362,7 +1374,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | Test Phase 2 giữ nguyên và xanh |
 | 3 | Migration `00002`, tài khoản `edr_detection` | Test quyền đạt |
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy |
-| 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed. Hợp đồng bản tin `alertcontract` dùng chung với [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
+| 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
 | 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên đạt |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
 | 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |

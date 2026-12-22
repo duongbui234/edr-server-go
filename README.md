@@ -84,7 +84,7 @@ Trong **Token đăng ký**, Administrator tạo nhóm Máy, chọn nhóm có s�
 | --- | --- |
 | `cmd/edr-<container>/` | Điểm vào của từng binary; mỗi container của 04.3 một binary |
 | `internal/<container>/` | Code của một container; không import code container khác (ADR 0001) |
-| `internal/contract/` | Phần hợp đồng `.proto` không ghi được (domain lỗi, tiền tố token, URI agent, độ dài `queue_epoch`, phiên bản payload, đường dẫn gói), dùng chung giữa các container (ADR 0003) |
+| `internal/contract/` | Phần hợp đồng `.proto` không ghi được (domain lỗi, tiền tố token, URI agent, độ dài `queue_epoch`, phiên bản payload, đường dẫn gói, bản tin cảnh báo), dùng chung giữa các container (ADR 0003) |
 | `internal/agentsim/` | Agent giả lập (`edr-agent-sim`), công cụ test chỉ dùng hợp đồng, không import code server |
 | `internal/platform/` | Phần mọi service dùng chung: cấu hình, log, health, metric, trace, vòng đời, PostgreSQL |
 | `proto/` | Hợp đồng protobuf, một buf module (ADR 0003); đội agent lấy `.proto` ở đây |
