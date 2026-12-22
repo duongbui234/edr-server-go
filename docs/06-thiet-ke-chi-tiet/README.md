@@ -14,6 +14,8 @@
 
 **Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo review tài liệu (trục E C8). Mục “Kiểm tra bản nháp” liệt kê đủ mười khối Protobuf mà `make proto-sync` đối chiếu, gồm khối SCAN của 06.4 và khối Event Search của 06.23; mục “Phạm vi duyệt Phase 2” ghi phiên bản 04.3 mà từng LLD ghim sau lần duyệt. Sửa theo: kiểm tra bản nháp, phạm vi duyệt Phase 2. Chưa sửa theo: không có.
 
+**Thay đổi 22/12/2026** Thêm bản nháp 06.16 cho Phase 3. **Đã chốt** (người dùng, 22/12/2026): người dùng duyệt LLD của Phase 3, không cần Techlead. Sửa theo: danh mục tính năng, kiểm tra bản nháp. Chưa sửa theo: 04.3 và ADR theo bảy thay đổi ở 06.16 mục 1.3, chờ duyệt.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -39,10 +41,11 @@ Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.ht
 | Tài liệu | Nội dung trong bản nháp |
 | --- | --- |
 | [LLD luồng 9.1 · Xử lý sự kiện](09-01-xu-ly-su-kien.md) | Luồng hoàn chỉnh từ phiên agent đã xác thực đến kho sự kiện, module Go, Vector/VRL, lỗi, quan sát, cài đặt và hợp đồng với console. Mã 06.x của luồng 9.1 cần đối chiếu với danh mục 06 của dự án. |
+| [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Bản nháp chờ người dùng duyệt. Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi 04.3 đi kèm. |
 
-04.3 còn dẫn **06.16** cho engine và luật, **06.17** cho IoC, **06.19** cho Alert Management và console cảnh báo, **06.20** cho chữ ký Kaspersky và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
+04.3 còn dẫn **06.17** cho IoC, **06.19** cho Alert Management và console cảnh báo, **06.20** cho chữ ký Kaspersky và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 
-Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai. Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. [04.3, mục 17–18](../03-kien-truc-backend-ban-01-04.html)
+Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai; riêng Phase 3 do người dùng duyệt (22/12/2026). Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. [04.3, mục 17–18](../03-kien-truc-backend-ban-01-04.html)
 
 ## Kiểm tra bản nháp
 
@@ -51,6 +54,7 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 - Kiểm tra pipeline từ simulator qua Redpanda, Vector và ClickHouse, gồm ca offset bị nhảy khi sink từ chối bản ghi, thuộc bước hiện thực và kiểm thử luồng 9.1.
 - 06.11: `make proto-sync` so ba khối Protobuf (agent ↔ Agent Gateway, Agent Gateway ↔ Agent Management, quản trị Agent) với `proto/` của repo; DDL chạy qua migration của Agent Management trong test integration (`make test`).
 - 06.23: `make proto-sync` so hai khối Protobuf (API Gateway ↔ Identity & Access, API Gateway ↔ Event Search) với `proto/`; kiểm OpenAPI 3.1, DDL và cấp quyền PostgreSQL 16 theo [mục 7](23-danh-tinh-va-quan-tri.md#7-kiểm-tra-bản-nháp-19122026).
+- 06.16: chạy migration `00001` rồi hai lần migration ở mục 4.3 trên ClickHouse 26.3 với `edr-users.xml` đã thêm tài khoản; thử quyền của `edr_detection`; chạy câu lọc và câu đếm trên các ca của mục 13, gồm đối chiếu ngẫu nhiên với kết quả tính tay. Chạy DDL và quyền ở mục 5, câu nhận việc ở mục 6.1 trên PostgreSQL 16 với một bản mẫu của giao dịch ở mục 6.2, gồm ca dừng trước commit và ca tranh chấp. Đặt khối Protobuf ở mục 10 cạnh `proto/` rồi chạy `buf lint` và `buf build`.
 
 **Kết quả kiểm mẫu Phase 2 sau review (19/12/2026).** `make proto-sync` khớp hợp đồng hiện hành. Hai mẫu uplink và envelope biên dịch được, ba ID KT-05 khớp. Vector 0.54.0 giải mã được envelope KT-05 và báo `INVALID_RAW_ENVELOPE` cho byte lỗi.
 
@@ -64,3 +68,10 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 - ClickHouse 26.3 với `now = 2026-12-21 10:00:00.000` và dung sai 5 giây: nhóm Kế toán thấy 44 (KT-05) và 48, không thấy 47 có hạn đúng `now + 5 s` và 49 nhận 8 ngày trước. Khi chặn 46, nhóm Nhân sự chỉ thấy 45: bản sao 44 của nhóm này nhận sau bản Kế toán. Hai bản sao của một ID khác nhóm trong cùng một khối INSERT có cùng `ingest_time`; chọn theo `received_at` trước thì 30 lần chạy, nhóm gốc thấy cả 30, nhóm kia không lần nào thấy. Trước khi sửa, nhóm kia thấy 13/30 lần.
 - Vector 0.54.0 sinh cấu hình mặc định với `request.retry_attempts` bằng MaxInt64, khoảng chờ khởi đầu 1 giây, trần 30 giây, jitter `Full`. Mảnh YAML có chú thích ở LLD 9.1 mục 3.2 phân tích được.
 - Container tạm chạy không mạng và đã xoá. Không dùng project Compose `edr-lab`.
+
+**Kết quả kiểm mẫu 06.16 (22/12/2026).**
+
+- ClickHouse 26.3.77.6: migration chạy lại được. `edr_detection` đọc được `events` và `ingest_horizon`, bị từ chối ở `events_raw`, `event_retention`, `system.processes`, ghi `events`, đổi thiết lập và `url()`. INSERT kéo dài 3 giây giữ mốc ở lúc INSERT bắt đầu. Các phép thử này chạy trước khi view có thêm hai cột thời hạn lưu; bản cuối của migration đã chạy lại hai lần bằng một tài khoản có đúng quyền của `edr_migration`. 39 ca ngữ nghĩa của câu lọc và câu đếm đạt, trích thẳng từ tài liệu. Trong đó có 12 bộ dữ liệu ngẫu nhiên so với phép tính tay, 6 bộ có chặn rồi gỡ với cửa sổ 10, 90 và 180 phút. Số đo hiệu năng ở 06.16 mục 4.7.
+- PostgreSQL 16: 38 ca đạt, gồm đồng hồ kho và đồng hồ PostgreSQL lùi, trần lưu kết quả, trần riêng của quét bù, nối khoảng trống, gộp lô, gỡ chặn khi luật tạm dừng. Câu nhận việc, câu lùi mốc, DDL và quyền trích thẳng từ tài liệu; phần còn lại của giao dịch ghi là bản mẫu. Ca tranh chấp có 8 bản chạy, 12 luật, có bên sửa luật, đổi phạm vi chặn và gửi cooldown cùng lúc; số lần đã gửi bằng số dòng sổ khớp ở mọi luật, không có deadlock.
+- Hai vòng review độc lập. Vòng một tìm thấy 11 lỗi thiết kế, nặng nhất là luật đếm bỏ sót khi cửa sổ dài hơn 1 giờ và khi gỡ chặn. Vòng hai không còn lỗi nghiêm trọng, thêm 6 lỗi mức vừa về đồng hồ lùi, hết hạn lưu và trần của quét bù. Các lỗi đã sửa; ca thử tương ứng ở 06.16 mục 13. Phần ghi dòng `expired` chưa có bản mẫu, thử khi viết mã.
+- Protobuf đạt `buf lint` và biên dịch được. Chưa có mã Go, chưa thử với Redpanda, Event sink và Agent Management thật. Dữ liệu đo là dữ liệu tổng hợp.

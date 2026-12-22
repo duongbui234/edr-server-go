@@ -1,0 +1,1360 @@
+# 06.16 – Detection engine và luật phát hiện
+
+**HLD cha** [04.3 v0.13, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
+**Mã** 06.16<br>
+**Trạng thái** Bản nháp, chờ người dùng duyệt. Phase 3 do người dùng duyệt, không cần Techlead (người dùng, 22/12/2026). Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ, chưa có mã triển khai.
+
+**Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
+
+## 1. Mục tiêu và ranh giới
+
+Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
+
+Việc khó không nằm ở câu so khớp. Nó nằm ở chỗ **không bỏ sót và không đếm lặp** khi Agent gửi bù, kho ghi chậm, tiến trình dừng giữa chừng hoặc ai đó sửa luật đúng lúc nó đang chạy. Một EDR lặng lẽ bỏ sót thì nguy hiểm hơn một EDR báo lỗi, vì SOC tưởng là không có gì.
+
+### 1.1 Cam kết
+
+| # | Cam kết | Nhờ đâu | Kiểm bằng |
+| --- | --- | --- | --- |
+| C1 | Sự kiện vào kho muộn vẫn được xét, dù Agent mất mạng nhiều ngày. | Quét theo giờ ghi kho, không theo giờ phát sinh (mục 4.2). | Ca gửi bù, mục 13 |
+| C2 | Sự kiện do một lần ghi chậm không lọt sau mốc. | Mốc đọc an toàn lấy từ chính kho (mục 4.1). | Ca ghi kho chậm |
+| C3 | Một sự kiện chỉ được tính một lần cho mỗi luật, kể cả khi lượt quét chạy lại. | Khoá chính của sổ khớp, ghi cùng giao dịch với việc dời mốc (mục 6.2). | Ca dừng trước commit, ca tranh chấp |
+| C4 | Phần chưa quét được luôn hiện ra cho người dùng. | Bảng việc quét có dòng cho từng khoảng trống (mục 7). | Ca luật lỗi lặp |
+| C5 | Cooldown chỉ hoãn cảnh báo, không làm mất. | Phần chờ gửi có giờ gửi bắt buộc trong PostgreSQL (mục 8.1). | Ca hết cooldown |
+| C6 | Sự kiện đang bị chặn sau khôi phục không sinh cảnh báo. Gỡ chặn thì được xét lại. | Mỗi lần ghi so số thứ tự của phạm vi chặn (mục 4.6). | Ca gỡ chặn giữa lượt đọc |
+| C7 | Luật không làm chậm hay chặn đường ghi sự kiện. | Luật chỉ đọc. Không có luật nào chạy bên trong lần INSERT (mục 1.3, dòng 1). | Ca luật lỗi khi đang ghi |
+
+### 1.2 Phạm vi
+
+| Trong 06.16 | Ngoài 06.16 |
+| --- | --- |
+| Luật lọc, luật đếm theo cửa sổ, chế độ, phiên bản, chạy thử | Văn phạm pipe đầy đủ, `sort`, `timechart`, truy vấn đã lưu: LLD 9.9 |
+| Chuyển thẳng cảnh báo tại máy và `TamperEvent` | Nhập IoC, gắn nhãn, đối chiếu lùi: 06.17. Mục 7 chừa sẵn chỗ cho việc quét lùi |
+| Gộp, cooldown, bản tin trên topic `alert` | Lưu cảnh báo, trạng thái, email, STIX/CEF: 06.19 |
+| gRPC cho trang Luật | Luật SQL của gói luật có ký: việc mở 4 |
+
+### 1.3 Thay đổi 04.3 đi kèm
+
+04.3 mục 18 yêu cầu sửa HLD trước khi LLD làm khác. Bảy thay đổi dưới đây cần bạn duyệt cùng LLD. Sau khi duyệt, 04.3 lên v0.14.
+
+| # | 04.3 đang ghi | Đề xuất | Lý do |
+| --- | --- | --- | --- |
+| 1 | 9.10 phần B, 8.1, 12.2: mỗi luật tức thời là một materialized view trên `events`, ghi sang `signals`. | Bỏ view và `signals`. Luật tức thời là luật lọc quét mỗi giây bằng cùng đường đọc với luật theo lịch. | Thử trên ClickHouse 26.3: view luật gặp dữ liệu không ép kiểu được thì **INSERT của Event sink trả HTTP 400** dù dòng đã vào `events`, tức một luật sai làm tắc cả đường ghi. Thiết lập bỏ qua lỗi áp cho mọi view, kể cả view ghi chính. View cũng chạy trước khi loại bản sao và phạm vi chặn, nên vẫn phải đọc lại kho. Một lượt quét của 50 luật mất khoảng 0,1 giây (mục 4.7). |
+| 2 | 9.10 bước 12, 12.2: ghi kết quả khớp vào `events`. | Kết quả khớp chỉ nằm trong PostgreSQL của Detection engine. Console lấy ID từ đây rồi mở nội dung ở Event Search. | Bỏ trùng cần khoá duy nhất và giao dịch, ClickHouse không có. Ghi thêm bản thứ hai thì phải giữ hai nơi khớp nhau và cấp quyền ghi kho cho Detection engine. Giải quyết 06.4 việc mở 2. |
+| 3 | 9.10 bước 12: ghi topic `alert` xong mới đánh dấu đã khớp. | Ghi sổ khớp, cảnh báo và mốc trong một giao dịch, rồi gửi qua outbox. | Dừng giữa lúc ghi topic và lúc đánh dấu thì lượt sau đếm lặp. Outbox là cách ADR 0005 đã dùng ở Phase 1. |
+| 4 | 9.10 bước 8: đọc tới "hiện tại trừ vài giây". | Đọc tới mốc an toàn do kho trả về. | Khoảng lùi đoán trước sẽ sai khi kho quá tải. Giải quyết 06.4 việc mở 4. |
+| 5 | 9.10 bước 9: vượt M kết quả thì lấy mỗi thực thể một đại diện. | Vượt M thì giảm nửa lát trước. Lát ngắn nhất vẫn vượt thì đọc gọn, đánh dấu cảnh báo "chưa đủ" và để lại khoảng trống phát hiện (mục 4.2). | Sau khi dịch vụ dừng lâu, lát đầu dài nên dễ vượt M dù không có gì bất thường. |
+| 6 | 12.3 và ADR 0011: khôi phục PostgreSQL của Agent Management thì dừng Agent Gateway, Agent Management và Event Search. | Thêm Detection engine vào danh sách dừng. | Phạm vi chặn được lập trong lúc dừng. Detection engine còn chạy sẽ kịp cảnh báo trên phần đáng lẽ bị chặn. |
+| 7 | 9.10 bước 15: bảng khoảng trống phát hiện cho cửa sổ không xử lý được. | Giữ bảng này, dùng cho mọi phần chưa quét đủ: luật lỗi, đọc gọn, vừa gỡ chặn, tạm dừng, quét lại bằng tay, chạy thử. | Một cơ chế quét bù thay cho nhiều nhánh riêng (mục 7). |
+
+Topic, container và ranh giới giữa các container giữ nguyên.
+
+## 2. Ví dụ xuyên suốt
+
+Hai luật chạy trên dữ liệu của máy KT-05 và một máy khác. Các mục sau dẫn lại ví dụ này.
+
+**Luật lọc**, tức thời: `certutil` tải tệp từ mạng.
+
+```text
+class_uid=1007 activity_id=1 process.cmd_line="*certutil*" process.cmd_line="*urlcache*"
+```
+
+**Luật đếm**, chạy mỗi 60 giây: một IP đăng nhập sai quá 10 lần trong 10 phút.
+
+```text
+class_uid=3002 activity_id=1 status_id=2 | stats count by src_endpoint.ip | where count > 10
+```
+
+IP `192.0.2.10` dò mật khẩu từ 09:00. KT-05 ghi nhận 10 lần sai và gửi ngay. Máy KT-07 ghi nhận 1 lần sai lúc 09:01:10 nhưng đang mất mạng, tới 09:07 mới gửi được.
+
+| Giờ ghi kho | Trong kho | Luật đếm làm gì |
+| --- | --- | --- |
+| 09:05 | 10 lần sai của KT-05 | Cửa sổ có 10 sự kiện, chưa vượt 10. Không khớp. Mốc dời lên 09:05. |
+| 09:07 | Thêm 1 lần sai của KT-07, giờ phát sinh 09:01:10 | Sự kiện này mới với kho, nên luật xét lại 10 phút quanh 09:01:10. Cửa sổ có 11. Khớp, trả cả 11 sự kiện. |
+| 09:07 | | Ghi 11 dòng sổ khớp, tạo một cảnh báo của thực thể `192.0.2.10`, số lần 11. |
+| 09:08 | Bản sao của sự kiện KT-07 do Event sink phát lại | Bản ghi đầu có giờ ghi kho 09:07, nằm ngoài lát này. Không tính lại. |
+| 09:10 | 2 lần sai mới | Cửa sổ vẫn vượt ngưỡng. Chỉ 2 sự kiện mới được trả về, số lần lên 13. Cooldown 5 phút chưa hết nên chờ tới 09:12 mới gửi bản tin thứ hai. |
+
+Nếu quét theo giờ phát sinh, lượt chạy lúc 09:07 chỉ nhìn sự kiện phát sinh sau 09:05 và **bỏ sót cuộc dò mật khẩu này**.
+
+## 3. Luật
+
+### 3.1 Hai loại luật
+
+| | Luật lọc | Luật đếm |
+| --- | --- | --- |
+| Trả lời câu hỏi | Sự kiện này có đáng ngờ không? | Có quá nhiều sự kiện giống nhau trong một khoảng thời gian không? |
+| Truy vấn | Chỉ có phần điều kiện | Điều kiện, rồi `stats count by <trường>`, rồi `where count > N` |
+| Chu kỳ | Từ 1 giây. Chu kỳ 1 giây gọi là **tức thời** | Từ 5 giây, mặc định 60 giây |
+| Cách chạy | Mọi luật lọc cùng mốc chạy chung một câu SQL | Mỗi luật một câu SQL |
+| Kết quả | Từng sự kiện khớp | Mọi sự kiện nằm trong cửa sổ vượt ngưỡng |
+
+Cửa sổ của luật đếm trượt theo **giờ phát sinh**, vì câu hỏi là kẻ tấn công thử bao nhiêu lần trong 10 phút thật, không phải kho nhận bao nhiêu dòng trong 10 phút.
+
+### 3.2 Chế độ và phiên bản
+
+```text
+          sửa: tạo phiên bản mới, dùng ngay từ lát kế tiếp
+                 ┌────────┐
+                 ▼        │
+ Nháp ──► Chạy thử ◄──► Bật cảnh báo
+             │  ▲          │  ▲
+             ▼  │          ▼  │
+             Tạm dừng (nhớ chế độ trước)
+```
+
+| Chế độ | Quét kho | Ghi sổ khớp | Gửi cảnh báo |
+| --- | --- | --- | --- |
+| Nháp | Không, trừ khi bấm chạy thử trên dữ liệu cũ | Chỉ kết quả chạy thử | Không |
+| Chạy thử | Có | Có, chế độ `trial` | Không |
+| Bật cảnh báo | Có | Có, chế độ `alert` | Có |
+| Tạm dừng | Không | Không | Phần đang chờ cooldown vẫn được gửi nốt |
+
+Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đã được xét (mục 4.2). Thao tác trên luật ảnh hưởng tới mốc như sau:
+
+| Thao tác | Mốc | Phần khác |
+| --- | --- | --- |
+| Nháp → Chạy thử, Nháp → Bật | Mốc an toàn hiện tại, nên sự kiện cũ không sinh cảnh báo hàng loạt | Tạo dòng `live`; `live_since` và `version_since` bằng mốc |
+| Chạy thử ↔ Bật | Giữ nguyên | `version_since` bằng mốc. Mỗi chế độ có sổ khớp riêng |
+| Sửa luật | Giữ nguyên, nên không có đoạn nào bị bỏ khi chuyển phiên bản | `version_since` bằng mốc. Sự kiện đã khớp ở phiên bản cũ không báo lại |
+| Tạm dừng | Đứng yên | Dòng `live` chuyển `stopped`. Khoảng trống của luật nằm chờ, không quét |
+| Chạy lại | Mốc an toàn hiện tại | Đoạn đã bỏ qua thành khoảng trống chờ người quyết (mục 7). `version_since` bằng mốc mới, `live_since` giữ nguyên |
+| Xoá luật SOC | Dừng hẳn | Dòng `live` chuyển `stopped`, khoảng trống chưa xong chuyển `skipped` |
+
+- Mọi thao tác tăng `change_seq`, đặt giờ chạy kế tiếp bằng hiện tại và ghi kiểm toán trong cùng giao dịch. Kết quả của lượt đang chạy bằng nội dung cũ bị bỏ (mục 6.2).
+- Bật luật và chạy lại cần đọc mốc an toàn từ kho. ClickHouse đang dừng thì hai thao tác này trả `UNAVAILABLE`.
+- **Chạy thử trên dữ liệu cũ** (1 đến 7 ngày) dùng cùng mã với chạy thật, ghi vào sổ riêng `preview:<mã lượt>` và dừng ở 10.000 kết quả. Kết quả giữ 7 ngày.
+- Luật nguồn `system` và `vendor` chỉ đổi được chế độ. Muốn sửa thì nhân bản thành luật SOC (04.3 mục 9.10 bước 3).
+
+### 3.3 Phần pipe luật được dùng
+
+`internal/pipe` là bộ phân tích và dịch chung với Event Search. Văn phạm đầy đủ thuộc LLD 9.9. Luật chỉ nhận phần sau:
+
+| Phần | Nhận | Từ chối khi lưu |
+| --- | --- | --- |
+| Điều kiện | `=`, `!=`, `>`, `<`, `>=`, `<=`, `IN (…)`, `AND`, `OR`, `NOT`, `*` trong chuỗi, CIDR cho trường IP. Tối đa 64 điều kiện | Từ khoá trần tìm trên mọi trường, vì phải đọc toàn bộ JSON của mọi sự kiện |
+| Sau điều kiện | Không có gì, hoặc đúng cặp `stats count by <một trường>` và `where count > N` (hoặc `>=`), N từ 1 tới 500 | Mọi lệnh khác |
+
+- **Chuỗi so khớp không phân biệt hoa thường.** Windows không phân biệt hoa thường trong tên tệp và lệnh, nên `CertUtil` và `certutil` phải khớp như nhau. `*` dịch thành `%` của `ILIKE`; `%`, `_` và `\` do người dùng gõ được thoát.
+- **N tối đa 500**, bằng nửa trần 1.000 kết quả của một cảnh báo (mục 4.2). Câu đếm trả mọi sự kiện của cửa sổ, nên ngưỡng lớn hơn thì cảnh báo nào cũng chạm trần ngay lần đầu.
+- **Trường gộp kiểu chữ đổi về chữ thường ngay trong SQL**, ở mọi bước của câu đếm. Đổi sau khi đếm thì kẻ tấn công xen kẽ `Admin` và `ADMIN` để mỗi nhóm nằm dưới ngưỡng.
+- **Trường vắng mặt thì mọi so sánh đều sai, kể cả `!=`.** Nếu không, luật `process.name!="svchost.exe"` khớp cả sự kiện đăng nhập, vốn không có tiến trình.
+- **Giá trị luôn đi bằng tham số**, không ghép vào SQL. Tên cột và đường dẫn JSON lấy từ danh mục trường trong mã. Riêng độ dài cửa sổ phải ghép thẳng, vì ClickHouse không nhận tham số trong khung `RANGE`; Go ghép số nguyên đã kiểm từ cột `window_seconds`.
+- Trường có cột riêng thì đọc cột (`class_uid`, `src_endpoint.ip`, `user.name`…). Trường khác đọc từ `raw` bằng `JSONExtract`. Danh mục trường có thêm `edr.stream` cho cột `stream`.
+
+### 3.4 Luật đi kèm server
+
+| Luật | Truy vấn | Gộp theo | Mức độ |
+| --- | --- | --- | --- |
+| Cảnh báo tại máy | `class_uid=2004 edr.stream="ALERT"` | Bản cài và `finding_info.types` | Lấy từ sự kiện |
+| Can thiệp Agent | `class_uid=2004 edr.stream="SCAN"` | Bản cài và `edr.tamper_type` | Cao |
+| Tình trạng phát hiện | Không có truy vấn (`language = 'none'`). Dùng cho cảnh báo do chính Detection engine tạo (mục 8.3). Không có mốc, không tạm dừng được | Đối tượng gặp lỗi | Trung bình |
+
+Chuyển thẳng cảnh báo tại máy cũng là một luật lọc, nên có sẵn bỏ trùng, gộp và cooldown. Một máy nhiễm mã độc báo 1.000 tệp cùng loại sẽ thành một cảnh báo số lần 1.000. Mức độ OCSF 0–1 đổi thành 2 và 6 đổi thành 5, để khớp bốn mức của TS-ALT-03.
+
+**Ba kịch bản TCVN** ([kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md)):
+
+| Kịch bản | Truy vấn đề xuất | Tình trạng |
+| --- | --- | --- |
+| `certutil -urlcache` | `class_uid=1007 activity_id=1 process.cmd_line="*certutil*" process.cmd_line="*urlcache*"` | Làm được. Không so dấu `-`, vì `certutil /urlcache` chạy như nhau. |
+| `schtasks /create` | `class_uid=1007 activity_id=1 process.cmd_line="*schtasks*" process.cmd_line="*/create*"` | Làm được. Sự kiện 4698 (class 1006) bắt thêm trường hợp tạo tác vụ không qua `schtasks`. |
+| Ghi khoá `mscfile\shell\open\command` | `class_uid=1007 activity_id=1 process.cmd_line="*mscfile*shell*open*command*"` | **Chỉ bắt được một phần.** Agent không thu registry ở bản 01/04 (04.2 mục 11), nên chỉ thấy khi khoá được ghi bằng dòng lệnh như `reg add`. Mã độc gọi thẳng API registry thì không thấy. Cần PO chốt (việc mở 1). |
+
+## 4. Đọc kho sự kiện
+
+Mọi lượt đọc theo hợp đồng [06.4 mục 5](04-luoc-do-su-kien.md): bỏ phạm vi bị chặn, bỏ dòng hết hạn, tìm ứng viên, chọn lần ghi đầu trên mọi nhóm, rồi áp lại điều kiện. Quy tắc này nằm trong một module dùng chung với Event Search (mục 9).
+
+### 4.1 Mốc đọc an toàn
+
+`ingest_time` được đặt lúc view ghi chạy, còn dòng chỉ đọc được khi cả lần INSERT xong. Một INSERT chạy 4 giây tạo ra các dòng có giờ ghi kho 4 giây trước lúc chúng hiện ra. Nếu lượt quét đã đi qua giờ đó thì các dòng này mất với mọi luật, và không có lỗi nào báo.
+
+Kho biết INSERT nào đang chạy và chạy từ lúc nào. View `ingest_horizon` trả **giờ bắt đầu của INSERT cũ nhất còn chạy**, hoặc giờ hiện tại của kho khi không có INSERT. Mọi dòng có giờ ghi kho nhỏ hơn mốc này đều đã đọc được.
+
+```text
+giờ kho  10:00:00        10:00:03   10:00:04
+             │ INSERT chậm bắt đầu │          │ xong, dòng hiện ra
+             ▼                     ▼          ▼
+mốc      10:00:00 ── đứng yên ── 10:00:00 ─► 10:00:04
+```
+
+- Mốc và `ingest_time` cùng lấy đồng hồ ClickHouse, nên không cần dung sai lệch giờ giữa hai máy.
+- Mốc an toàn chưa qua mốc của luật thì lượt đó không đọc gì.
+- INSERT bị treo giữ mốc đứng yên. Mốc chậm quá mức thì có cảnh báo hệ thống (mục 8.3).
+- **Đồng hồ kho bị chỉnh lùi** thì dòng mới mang giờ ghi kho nhỏ hơn mốc của luật và sẽ bị bỏ sót. Dấu hiệu là mốc an toàn nhỏ hơn mốc của luật quá 1 giây, vì bình thường mốc an toàn chỉ tiến. Chỉ cần một luật thấy dấu hiệu này, Detection engine đưa mốc của **mọi** luật về trước chỗ đồng hồ lùi tới (mục 6.4), đọc lại từ đó và báo cảnh báo hệ thống. Luật chu kỳ dài không tự thấy được: đồng hồ lùi 30 giây thì 60 giây sau mốc an toàn đã vượt mốc của nó. Phần đọc lại không bị tính hai lần nhờ sổ khớp.
+- Có ba trường hợp không tự xử lý đủ: bước lùi ngắn hơn một chu kỳ quét của luật chạy dày nhất; đồng hồ lùi rồi đuổi kịp trong lúc Detection engine đang dừng; và đồng hồ kho cùng đồng hồ PostgreSQL lùi một lượt (hai kho chung máy) rồi hơn 1 giờ sau mới đọc lại được kho. Máy chủ kho cần cấu hình NTP chỉnh dần thay vì nhảy. Biết đồng hồ đã nhảy thì quét lại đoạn đó bằng tay (mục 7).
+
+### 4.2 Lát quét
+
+Một lượt đọc **lát** từ mốc của luật tới mốc an toàn **cắt xuống giây chẵn**, dài tối đa 5 phút, rồi dời mốc tới cuối lát.
+
+- **Vì sao cắt xuống giây chẵn.** Các luật lọc cùng mốc chạy chung một câu truy vấn. Mốc an toàn lẻ tới mili giây, nên không cắt thì hai luật bật lệch nhau không bao giờ có cùng mốc. Khi thử, 6 luật bật lệch nhau nhập chung một lô ngay sau vòng đầu; không cắt thì cả 6 đi riêng mãi.
+- Bình thường lát dài đúng một chu kỳ. Dịch vụ dừng 2 giờ thì khi chạy lại đọc 24 lát 5 phút nối nhau, không chờ chu kỳ.
+- Kết quả của một lát không phụ thuộc lúc chạy, vì luật chỉ đọc dòng có giờ ghi kho trước cuối lát. Chạy lại cho cùng kết quả.
+
+**Khi lát quá nặng**, tức quá 30 giây, quá bộ nhớ, hoặc một luật khớp quá **M = 5.000** sự kiện:
+
+1. Đặt `slice_seconds` bằng nửa độ dài lát vừa đọc, ngắn nhất 1 giây, rồi trả việc. Giá trị nằm trong PostgreSQL nên lần nhận sau không dò lại từ đầu. Đọc xong dưới 5 giây thì tăng đôi trở lại. Trong một lô, chỉ luật vượt M ở lại; các luật khác vẫn ghi kết quả và dời mốc. Lô lấy `slice_seconds` nhỏ nhất của các luật.
+2. Lát 1 giây vẫn quá nặng thì **đọc gọn** cả đoạn còn lại, tối đa 5 phút. Luật lọc lấy 5 sự kiện mỗi thực thể. Luật đếm chỉ xét `max(200, 4 × N)` sự kiện ghi kho gần nhất của mỗi thực thể, rồi trả 5 sự kiện mỗi thực thể vượt ngưỡng.
+3. Đọc gọn vẫn báo được cuộc tấn công lớn nhưng không còn chắc là đủ. Vì vậy cảnh báo được đánh dấu "chưa đủ", và đoạn vừa đọc thành khoảng trống `overflow` chờ người quyết (mục 7).
+
+Thiếu bước 2 thì kẻ tấn công càng dò nhanh, luật càng dễ im lặng. Khi thử, một IP dò 1.000 lần mỗi giây làm câu đếm đầy đủ vượt trần 512 MiB; đọc gọn cần 141 MiB và 0,27 giây.
+
+**Trần lưu kết quả** giữ cho một luật viết quá rộng không làm đầy PostgreSQL:
+
+| Trần | Khi chạm |
+| --- | --- |
+| 1.000 kết quả một cảnh báo | Không lưu thêm cho cảnh báo này. Nó hiện "từ 1.000 lần trở lên" và vẫn nhận giờ cuối mới khi tấn công còn tiếp diễn |
+| 50.000 kết quả một luật một ngày UTC | Trần mỗi cảnh báo hạ còn 20. Thực thể mới vẫn có cảnh báo, nên gây ồn ở một máy không làm luật mù với các máy khác |
+| 100.000 kết quả một luật một ngày UTC | Không lưu thêm. Các lát sau thành khoảng trống `overflow`, kèm cảnh báo hệ thống |
+
+- Chế độ Chạy thử không tạo cảnh báo nên chỉ có trần cuối.
+- Hai trần theo ngày chỉ tính kết quả của luật đang chạy (`rule_day`). Quét bù có số đếm riêng cho từng khoảng trống (`scan_task.matches`) với cùng hai mức. Đếm chung thì quét lại một đoạn nhiều kết quả sẽ làm luật im lặng tới hết ngày.
+- Sự kiện đã có trong sổ khớp được loại trước khi tính trần, để dòng cũ không chiếm chỗ của dòng mới.
+
+### 4.3 Migration và tài khoản
+
+Migration `deploy/clickhouse/migrations/00002_phat_hien.sql`:
+
+```sql
+-- Chuẩn bị kho sự kiện cho Detection engine (06.16 mục 4.3).
+-- Chỉ mục giúp một lượt quét chỉ mở phần kho vừa ghi, thay vì đọc cả thời hạn lưu.
+ALTER TABLE events ADD INDEX IF NOT EXISTS ix_ingest ingest_time TYPE minmax GRANULARITY 1;
+-- Dựng chỉ mục cho phần đã có. Chạy nền, không chặn ghi; chưa xong thì lượt quét chậm hơn nhưng vẫn đúng.
+ALTER TABLE events MATERIALIZE INDEX ix_ingest;
+
+-- Mốc đọc an toàn: mọi dòng có ingest_time nhỏ hơn horizon đều đã đọc được.
+-- ingest_time là lúc view ghi chạy, còn dòng chỉ hiện khi cả INSERT xong. INSERT cũ nhất còn chạy
+-- bắt đầu từ lúc nào thì mốc dừng ở lúc đó.
+CREATE VIEW IF NOT EXISTS ingest_horizon
+DEFINER = CURRENT_USER SQL SECURITY DEFINER -- Đọc system.processes và event_retention bằng quyền của tài khoản migration; bên gọi không cần hai quyền đó.
+AS SELECT
+  now64(3, 'UTC') AS store_now, -- Giờ ClickHouse, để đo mốc đang lùi bao xa.
+  count() AS running_inserts, -- Số INSERT đang chạy.
+  now64(3, 'UTC') - toIntervalMillisecond(toInt64(ceil(maxOrDefault(elapsed) * 1000))) AS horizon,
+  (SELECT min(retention_seconds) FROM event_retention) AS shortest_retention, -- Mốc cũ hơn số giây này thì có thể đã mất một phần dữ liệu (mục 7).
+  (SELECT max(retention_seconds) FROM event_retention) AS longest_retention -- Cũ hơn số giây này thì chắc chắn không còn gì để quét.
+FROM system.processes
+WHERE query_kind = 'Insert' AND user = 'edr_event_sink'; -- Chỉ Event sink ghi sự kiện. Thêm đường ghi mới thì phải thêm tài khoản ở đây.
+```
+
+Không có chỉ mục này, một lát 1 giây phải đọc cả 7 ngày dữ liệu và mất khoảng 7 giây. `events` sắp theo nhóm rồi giờ phát sinh, nên không tự biết dòng nào mới ghi.
+
+`edr_migration` cần thêm quyền đọc ba cột của `system.processes`. Quyền này không cho xem nội dung câu truy vấn của tài khoản khác. Thêm vào `deploy/clickhouse/users.d/edr-users.xml`:
+
+```xml
+<!-- Trong <profiles>: giới hạn của mọi truy vấn do Detection engine gửi. -->
+<edr_detection>
+  <!-- 1: chỉ đọc và không đổi được thiết lập, phòng khi quyền bị nới nhầm. -->
+  <readonly>1</readonly>
+  <!-- Quá 30 giây thì kho tự dừng truy vấn; Detection engine chia nhỏ lát. -->
+  <max_execution_time>30</max_execution_time>
+  <!-- Báo lỗi khi quá hạn. "break" sẽ trả kết quả thiếu như thể đủ, tức bỏ sót. -->
+  <timeout_overflow_mode>throw</timeout_overflow_mode>
+  <!-- Hai luồng mỗi truy vấn, chừa CPU cho việc ghi kho. -->
+  <max_threads>2</max_threads>
+  <!-- 512 MiB. Cuộc dò mật khẩu 300 lần mỗi giây cần 267 MiB. Vượt trần thì đọc gọn (mục 4.2). -->
+  <max_memory_usage>536870912</max_memory_usage>
+  <!-- Mỗi bản Detection engine đọc tối đa bốn câu cùng lúc (mục 9). Tám đủ cho hai bản. -->
+  <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
+</edr_detection>
+
+<!-- Trong <users>: tài khoản đọc của Detection engine. -->
+<edr_detection>
+  <!-- Mật khẩu riêng, lấy từ biến môi trường của clickhouse-server. -->
+  <password from_env="EDR_CLICKHOUSE_DETECTION_PASSWORD"/>
+  <!-- Mọi địa chỉ, vì cổng ClickHouse chỉ mở trong mạng data. -->
+  <networks><ip>::/0</ip></networks>
+  <profile>edr_detection</profile>
+  <quota>default</quota>
+  <grants>
+    <query>GRANT SELECT ON edr.events</query>
+    <query>GRANT SELECT ON edr.ingest_horizon</query>
+  </grants>
+</edr_detection>
+
+<!-- Thêm vào <grants> của edr_migration: ba cột mà view ingest_horizon đọc. -->
+<query>GRANT SELECT(query_kind, elapsed, user) ON system.processes</query>
+```
+
+Tài khoản `edr_detection` chỉ đọc được `events` và `ingest_horizon`. Đã thử: đọc `events_raw`, `event_retention`, `system.processes`, ghi `events`, đổi thiết lập và gọi `url()` đều bị từ chối.
+
+### 4.4 Câu lọc
+
+Một câu chạy cho cả lô luật lọc có cùng mốc. Ví dụ lô gồm luật `certutil` và luật chuyển thẳng cảnh báo tại máy:
+
+```sql
+WITH
+-- Phạm vi bị chặn của lượt đọc, gom theo Agent và luồng (06.4 mục 5 bước 1).
+held AS (
+  SELECT h.1 AS agent_id, h.2 AS stream, groupArray((h.3, h.4, h.5)) AS ranges
+  FROM (SELECT arrayJoin({holds:Array(Tuple(UUID, UInt8, String, Int64, Int64))}) AS h)
+  GROUP BY agent_id, stream
+),
+-- Dòng được phép đọc: không bị chặn và còn hạn (bước 1 và 2).
+eligible AS (
+  SELECT e.*
+  FROM edr.events AS e
+  LEFT JOIN held ON e.agent_id = held.agent_id AND toUInt8(e.stream) = held.stream
+  WHERE NOT arrayExists(r -> (r.1 = '' OR r.1 = e.queue_epoch)
+      AND e.record_seq BETWEEN r.2 AND r.3, held.ranges)
+    AND e.expires_at > {now:DateTime64(3, 'UTC')} + toIntervalMillisecond({skew_ms:Int64})
+),
+-- Ứng viên: mọi bản ghi kho trong lát (bước 3). ix_ingest giúp chỉ mở phần kho vừa ghi.
+-- Lát dài của quét bù và chạy thử (một luật) thêm điều kiện của luật vào đây; lô nhiều luật thì không.
+cand AS (
+  SELECT event_id, time
+  FROM eligible
+  WHERE ingest_time >= {from:DateTime64(3, 'UTC')} AND ingest_time < {to:DateTime64(3, 'UTC')}
+),
+-- Lần ghi đầu trên mọi nhóm (bước 4). Các bản sao của một sự kiện có cùng giờ phát sinh,
+-- nên chỉ cần tìm trong những ô 10 phút có ứng viên thay vì cả thời hạn lưu.
+winner AS (
+  SELECT event_id, argMin(
+      tuple(agent_id, group_id, hostname, class_uid, activity_id, time, ingest_time, expires_at, raw, stream, severity_id),
+      tuple(received_at, ingest_time, ingest_attempt_id)) AS w
+  FROM eligible
+  WHERE toStartOfTenMinutes(time) IN (SELECT toStartOfTenMinutes(time) FROM cand)
+    AND event_id IN (SELECT event_id FROM cand)
+  GROUP BY event_id
+),
+matched AS (
+  SELECT event_id, w,
+    -- Bộ dịch pipe sinh một phần tử cho mỗi luật trong lô: số thứ tự luật khi khớp, 0 khi không.
+    -- arrayJoin tách mỗi luật đã khớp thành một dòng.
+    arrayJoin(arrayFilter(r -> r > 0, [
+      if(w.4 = 1007 AND w.5 = 1
+          AND JSONExtractString(w.9, 'process', 'cmd_line') ILIKE {p1:String}
+          AND JSONExtractString(w.9, 'process', 'cmd_line') ILIKE {p2:String}, 1, 0),
+      if(w.4 = 2004 AND w.10 = 'ALERT', 2, 0)
+    ])) AS rule_no
+  FROM winner
+  -- Áp lại lát trên bản được chọn: bản gửi lại của sự kiện cũ không thành sự kiện mới.
+  WHERE w.7 >= {from:DateTime64(3, 'UTC')} AND w.7 < {to:DateTime64(3, 'UTC')}
+)
+SELECT rule_no, event_id, w.1 AS agent_id, w.2 AS group_id, w.3 AS hostname,
+  toUnixTimestamp64Milli(w.6) AS time_ms, toUnixTimestamp64Milli(w.8) AS expires_ms,
+  w.11 AS severity_id,
+  -- Các giá trị tạo nên thực thể, chỉ tính cho dòng đã khớp. Các luật cùng cách gộp dùng chung một nhánh.
+  multiIf(
+    rule_no IN (1), [toString(w.1)],
+    rule_no IN (2), [toString(w.1), JSONExtractString(w.9, 'finding_info', 'types', 1)],
+    []) AS entity
+FROM matched
+ORDER BY rule_no, event_id
+LIMIT {max:UInt32} BY rule_no -- M + 1 dòng cho mỗi luật, để phân biệt "đúng M" với "bị cắt".
+FORMAT JSONEachRow
+```
+
+- **Vì sao tìm theo ô 10 phút.** `events` sắp theo nhóm rồi giờ phát sinh, nên tìm theo `event_id` thì phải đọc cả kho. Bản sao của một sự kiện giữ nguyên giờ phát sinh, nên chỉ cần mở các ô có ứng viên. Không giới hạn theo giờ nhận, vì 06.4 mục 5 yêu cầu xét mọi bản sao kể cả khi giờ nhận khác nhau.
+- Lô nhiều luật không thêm điều kiện vào `cand`: 50 điều kiện chạy hai lần tốn hơn phần tiết kiệm được (225 ms so với 95 ms khi thử lát 1 giây). Việc quét bù và chạy thử chỉ có một luật và lát dài, nên thêm điều kiện vào `cand`.
+- Thực thể tính ở bước cuối, chỉ cho dòng đã khớp. Tính ngay trong vòng của từng luật làm lô 50 luật chậm gấp ba (330 ms so với 105 ms).
+- Đọc gọn thay dòng `LIMIT` cuối bằng `LIMIT 5 BY rule_no, entity` rồi `LIMIT {max:UInt32}`.
+
+### 4.5 Câu đếm
+
+Câu này trả các sự kiện **vừa trở thành** một phần của cửa sổ vượt ngưỡng. Sự kiện đã trả ở lát trước thường không trả lại, nên một cuộc dò mật khẩu kéo dài không làm kết quả phình ra. Ví dụ là luật ở mục 2, cửa sổ 10 phút (600.000 mili giây).
+
+```sql
+WITH
+held AS (
+  SELECT h.1 AS agent_id, h.2 AS stream, groupArray((h.3, h.4, h.5)) AS ranges
+  FROM (SELECT arrayJoin({holds:Array(Tuple(UUID, UInt8, String, Int64, Int64))}) AS h)
+  GROUP BY agent_id, stream
+),
+eligible AS (
+  SELECT e.*
+  FROM edr.events AS e
+  LEFT JOIN held ON e.agent_id = held.agent_id AND toUInt8(e.stream) = held.stream
+  WHERE NOT arrayExists(r -> (r.1 = '' OR r.1 = e.queue_epoch)
+      AND e.record_seq BETWEEN r.2 AND r.3, held.ranges)
+    AND e.expires_at > {now:DateTime64(3, 'UTC')} + toIntervalMillisecond({skew_ms:Int64})
+),
+-- Sự kiện mới khớp bộ lọc: cho biết thực thể nào và khoảng giờ nào cần xét lại.
+fresh AS (
+  SELECT event_id, src_ip AS entity, time
+  FROM eligible
+  WHERE ingest_time >= {from:DateTime64(3, 'UTC')} AND ingest_time < {to:DateTime64(3, 'UTC')}
+    AND class_uid = 3002 AND activity_id = 1 AND status_id = 2 AND src_ip IS NOT NULL
+    -- Quét bù sau gỡ chặn thêm điều kiện ở mục 4.6 vào đây.
+),
+-- Mọi ô 10 phút cách sự kiện mới không quá một cửa sổ, về cả hai phía.
+slots AS (
+  SELECT DISTINCT arrayJoin(arrayMap(i -> slot + toIntervalMinute(10 * i),
+      range(-{reach:Int32}, {reach:Int32} + 1))) AS s
+  FROM (SELECT DISTINCT toStartOfTenMinutes(time) AS slot FROM fresh)
+),
+-- Ứng viên: sự kiện mới cộng ngữ cảnh. ingest_time < until: chưa tính phần của lát sau.
+near AS (
+  SELECT event_id
+  FROM eligible
+  WHERE toStartOfTenMinutes(time) IN (SELECT s FROM slots)
+    AND ingest_time < {until:DateTime64(3, 'UTC')}
+    AND class_uid = 3002 AND activity_id = 1 AND status_id = 2
+    AND src_ip IN (SELECT entity FROM fresh)
+  -- Đọc gọn thêm trần ngữ cảnh vào đây (xem dưới).
+),
+-- Lần ghi đầu của từng ứng viên trên mọi nhóm.
+winner AS (
+  SELECT event_id, argMin(
+      tuple(agent_id, group_id, hostname, src_ip, time, ingest_time, expires_at, class_uid, activity_id, status_id),
+      tuple(received_at, ingest_time, ingest_attempt_id)) AS w
+  FROM eligible
+  WHERE toStartOfTenMinutes(time) IN (SELECT s FROM slots)
+    AND event_id IN (SELECT event_id FROM near)
+  GROUP BY event_id
+),
+-- Với mỗi sự kiện, xét cửa sổ kết thúc ở nó: n sự kiện, trong đó new_n là mới và
+-- seen_n thuộc các lát trước mà phiên bản luật này đã quét (từ version_since).
+scored AS (
+  SELECT event_id, w.1 AS agent_id, w.2 AS group_id, w.3 AS hostname, w.4 AS entity,
+    toUnixTimestamp64Milli(w.5) AS time_ms, toUnixTimestamp64Milli(w.7) AS expires_ms,
+    w.6 >= {from:DateTime64(3, 'UTC')} AND w.6 < {to:DateTime64(3, 'UTC')}
+      AND event_id IN (SELECT event_id FROM fresh) AS is_new,
+    count() OVER back AS n,
+    countIf(is_new) OVER back AS new_n,
+    countIf(w.6 >= {since:DateTime64(3, 'UTC')} AND w.6 < {from:DateTime64(3, 'UTC')}) OVER back AS seen_n
+  FROM winner
+  -- Áp lại bộ lọc của luật trên bản được chọn.
+  WHERE w.8 = 3002 AND w.9 = 1 AND w.10 = 2 AND w.4 IS NOT NULL
+  WINDOW back AS (PARTITION BY entity ORDER BY time_ms RANGE BETWEEN 600000 PRECEDING AND CURRENT ROW)
+),
+-- hit: sự kiện nằm trong ít nhất một cửa sổ vượt ngưỡng có sự kiện mới.
+-- hit_before: cửa sổ đã vượt ngưỡng ở lát trước, tức sự kiện đã được trả về rồi.
+marked AS (
+  SELECT *,
+    max(n > {threshold:UInt64} AND new_n > 0) OVER fwd AS hit,
+    max(n - new_n > {threshold:UInt64} AND seen_n > 0) OVER fwd AS hit_before
+  FROM scored
+  WINDOW fwd AS (PARTITION BY entity ORDER BY time_ms RANGE BETWEEN CURRENT ROW AND 600000 FOLLOWING)
+)
+SELECT event_id, agent_id, group_id, hostname, toString(entity) AS entity, time_ms, expires_ms
+FROM marked
+WHERE hit AND (is_new OR NOT hit_before)
+ORDER BY entity, time_ms, event_id
+LIMIT {max:UInt32} -- M + 1.
+FORMAT JSONEachRow
+```
+
+- **Vì sao không sót.** Xét một cửa sổ có hơn N sự kiện. Trong đó có một sự kiện ghi kho sau cùng. Ở lát chứa sự kiện này, các sự kiện còn lại đã đọc được, nên `new_n > 0` và `n > N` cùng đúng.
+- **Ô 10 phút thay cho một khoảng giờ.** Một máy sai đồng hồ gửi sự kiện ghi năm 2020 kéo khoảng `min`–`max` dài ra 6 năm. Khi thử, chỉ 10 dòng như vậy làm câu đếm chậm từ 88 ms lên 12,4 giây. Tìm theo từng ô có sự kiện mới thì vẫn khoảng 0,14 giây.
+- `reach` là số ô ở mỗi phía, bằng độ dài cửa sổ chia 10 phút, làm tròn lên. Phải lấy **mọi** ô ở giữa: chỉ lấy ô ở hai đầu thì cửa sổ 6 giờ có 12 lần sai cách nhau 30 phút sẽ không bao giờ khớp.
+- `until` là cận ngữ cảnh, bằng `to` khi quét thường. Khoảng trống có `context_to` thì dùng giá trị đó (mục 4.6).
+- `since` là `version_since` của luật. Cửa sổ đã vượt ngưỡng trước khi phiên bản này chạy thì chưa ai được báo, nên vẫn trả đủ. Quét bù đặt `since = from` để trả hết; sổ khớp loại phần đã ghi.
+- Sự kiện ở rìa ngữ cảnh đôi khi được trả lại, vì câu truy vấn không thấy hết cửa sổ cũ của nó. Sổ khớp loại các dòng này.
+- Sự kiện thiếu trường gộp không được đếm.
+
+Đọc gọn (mục 4.2) đổi hai chỗ:
+
+```sql
+-- Trong near: mỗi thực thể chỉ giữ sự kiện của lát này trước, rồi tới phần ghi kho gần nhất.
+ORDER BY src_ip, ingest_time >= {from:DateTime64(3, 'UTC')} AND ingest_time < {to:DateTime64(3, 'UTC')} DESC, ingest_time DESC
+LIMIT {context:UInt32} BY src_ip
+-- Ở câu cuối: năm sự kiện mới nhất của mỗi thực thể vượt ngưỡng.
+ORDER BY entity, time_ms DESC, event_id
+LIMIT 5 BY entity
+LIMIT {max:UInt32}
+```
+
+### 4.6 Phạm vi bị chặn
+
+Trước mỗi lượt đọc, Detection engine gọi `GetUplinkHolds` của Agent Management qua mTLS ([06.23 mục 3](23-danh-tinh-va-quan-tri.md)), rồi so với ảnh chụp đang lưu ở bảng `hold_snapshot`:
+
+1. **Giống nhau.** Đọc kho bằng ảnh chụp này và nhớ `seq`.
+2. **Khác nhau.** Khoá dòng `hold_snapshot`, gọi lại RPC khi đang giữ khoá rồi so lần nữa. Nhờ gọi lại sau khi có khoá, hai bản chạy song song không ghi đè nhau bằng ảnh chụp cũ.
+3. **Có khoảng bị gỡ.** Với mỗi luật chưa xoá đã từng chạy, kể cả đang tạm dừng, ghi một khoảng trống `released` từ `live_since` tới mốc hiện tại, kèm danh sách khoảng vừa gỡ và `context_to` bằng mốc hiện tại. Đầu đoạn không sớm hơn thời hạn lưu dài nhất. Tăng `seq`.
+4. **Lúc ghi kết quả**, so `seq` với giá trị đã nhớ. Khác thì bỏ kết quả và đọc lại, vì phạm vi đã đổi giữa chừng.
+
+Không có bước 4 thì có một kẽ hở: lượt đọc dùng phạm vi cũ, phạm vi được gỡ, rồi lượt đọc mới ghi xong và dời mốc. Phần vừa gỡ nằm giữa hai mốc và không ai quét.
+
+**Quét bù phần vừa gỡ.** Chỉ dòng thuộc các khoảng vừa gỡ được coi là sự kiện mới. Điều kiện thêm vào `cand` (câu lọc) hoặc `fresh` (câu đếm):
+
+```sql
+AND arrayExists(h -> h.1 = agent_id AND h.2 = toUInt8(stream) AND (h.3 = '' OR h.3 = queue_epoch)
+  AND record_seq BETWEEN h.4 AND h.5, {only:Array(Tuple(UUID, UInt8, String, Int64, Int64))})
+```
+
+Luật đếm còn phải đặt `until` bằng **cuối khoảng trống** (`context_to`), không phải cuối lát. Ví dụ KT-05 có 6 lần sai bị chặn, ghi kho 09:00; KT-07 có 5 lần sai cùng IP, ghi kho 09:07. Khi gỡ chặn, lát 09:00 chỉ thấy 6 lần nếu ngữ cảnh dừng ở cuối lát, còn lát 09:05 không có dòng nào vừa gỡ. Cả hai lát đều im lặng dù cửa sổ có 11 lần. Đặt `until` ở cuối khoảng trống thì lát 09:00 thấy đủ 11.
+
+Không lấy được phạm vi thì không đọc kho và giữ mốc. Phạm vi chỉ thu hẹp khi đang phục vụ; mở rộng chỉ xảy ra khi khôi phục, lúc Detection engine đã dừng (mục 1.3 dòng 6).
+
+### 4.7 Số đo
+
+Đo ngày 22/12/2026 trên máy phát triển, ClickHouse 26.3.77.6, 2 luồng mỗi truy vấn, `events` 117 triệu dòng tổng hợp của 7 ngày ở 200 sự kiện mỗi giây. Đây là số của máy phát triển, chưa phải máy lab của R7.
+
+| Phép đo | Kết quả |
+| --- | --- |
+| Lát 1 giây, chưa có chỉ mục và giới hạn giờ | khoảng 7 giây |
+| Một luật lọc: lát 1 giây / 5 phút (60.000 sự kiện, JSON trung bình 862 byte) | 70 ms / 165 ms, 156 MiB |
+| Lô 50 luật lọc đọc JSON: lát 1 giây / 5 phút | 105 ms / 575 ms, 158 MiB |
+| Luật đếm cửa sổ 10 phút: lát 5 giây / 5 phút | 145 ms / 185 ms, 31 MiB |
+| Luật đếm lát 60 giây, cửa sổ 1 giờ / 6 giờ / 24 giờ | 0,19 / 0,45 / 1,4 giây, tối đa 138 MiB |
+| Một IP dò 300 lần mỗi giây, cửa sổ có 180.000 sự kiện | 750 ms, 267 MiB, trả 1.500 sự kiện mới |
+| Một IP dò 1.000 lần mỗi giây: câu đầy đủ / đọc gọn 5 phút | vượt 512 MiB / 270 ms, 141 MiB |
+| 400 IP cùng dò, tổng 1.000 lần mỗi giây, đọc gọn 5 phút | 380 ms, 181 MiB, trả 2.000 sự kiện |
+| Thêm 1.024 khoảng chặn: luật lọc lát 1 giây / luật đếm lát 5 giây | 85 ms / 260 ms |
+| Quét bù sau gỡ chặn, lát 6 giờ: luật lọc / luật đếm | 0,52 / 0,27 giây |
+| Một vòng nhận việc và dời mốc của 50 luật trên PostgreSQL | 5 ms |
+| Ghi 1.000 kết quả của 1.000 thực thể khác nhau | 0,3–0,8 giây |
+
+Gỡ chặn một Agent thì mỗi luật quét lại tối đa 7 ngày telemetry, tức 28 lát 6 giờ. Với 200 luật lọc và 50 luật đếm, việc này mất khoảng một giờ và chạy sau luật thường.
+
+Từ số này, trần đề xuất cho M1 là 200 luật lọc và 50 luật đếm đang chạy, trong đó tối đa 10 luật đếm có chu kỳ dưới 60 giây. Vượt trần thì từ chối bật thêm luật. Đo lại ở R7 trên máy lab.
+
+## 5. PostgreSQL
+
+Database riêng `edr_detection_engine`, role migration `detection_engine_migration` và role runtime `detection_engine_runtime` theo ADR 0002 và 0009.
+
+```sql
+-- Luật: phần thay đổi được. Nội dung nằm ở rule_version, không sửa sau khi tạo.
+CREATE TABLE rule (
+  rule_id uuid PRIMARY KEY, -- ID ổn định, giữ nguyên qua mọi phiên bản. Là thành phần của khoá bỏ trùng và alert_id.
+  source text NOT NULL CHECK (source IN ('system', 'vendor', 'soc')), -- system: đi kèm server; vendor: gói luật đã ký; soc: tạo trên console.
+  name text NOT NULL CHECK (length(name) BETWEEN 1 AND 200), -- Tên hiện ở danh sách luật và trong cảnh báo.
+  mode text NOT NULL CHECK (mode IN ('draft', 'trial', 'alert', 'paused')), -- Nháp, Chạy thử, Bật cảnh báo, Tạm dừng.
+  resume_mode text CHECK (resume_mode IN ('trial', 'alert')), -- Chế độ quay về khi hết tạm dừng.
+  version integer NOT NULL CHECK (version > 0), -- Phiên bản đang chạy.
+  change_seq bigint NOT NULL DEFAULT 1, -- Tăng mỗi lần đổi chế độ hoặc phiên bản. Lượt chạy mang số cũ thì bị bỏ kết quả.
+  created_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz, -- Xoá mềm, để cảnh báo cũ vẫn tra được tên luật. Luật đã xoá không được nhận việc nữa.
+  CHECK ((mode = 'paused') = (resume_mode IS NOT NULL)) -- Tạm dừng mà không nhớ chế độ cũ thì không biết quay về đâu.
+);
+
+-- Nội dung của một phiên bản luật. Chỉ thêm, không sửa: cảnh báo cũ dẫn về đúng nội dung đã sinh ra nó.
+CREATE TABLE rule_version (
+  rule_id uuid NOT NULL REFERENCES rule,
+  version integer NOT NULL CHECK (version > 0),
+  language text NOT NULL CHECK (language IN ('pipe', 'sql', 'none')), -- sql: chỉ cho nguồn vendor (việc mở 4). none: luật "Tình trạng phát hiện", không quét kho.
+  query text NOT NULL CHECK (length(query) <= 8192), -- Văn bản người dùng gõ. Mỗi lần chạy dịch lại từ đây.
+  every_seconds integer NOT NULL CHECK (every_seconds = 1 OR every_seconds BETWEEN 5 AND 86400), -- 1: tức thời. Từ 5: theo lịch.
+  window_seconds integer NOT NULL CHECK (window_seconds BETWEEN 0 AND 86400), -- Cửa sổ đếm theo giờ phát sinh. 0: luật lọc.
+  group_by text NOT NULL CHECK (group_by IN ('entity', 'event')), -- Gộp theo thực thể, hay mỗi sự kiện một cảnh báo.
+  entity_fields text[] NOT NULL DEFAULT '{}', -- Trường tạo nên thực thể. Rỗng: bản cài gửi sự kiện.
+  group_seconds integer NOT NULL CHECK (group_seconds BETWEEN 3600 AND 604800), -- Độ dài cửa sổ gộp.
+  cooldown_seconds integer NOT NULL CHECK (cooldown_seconds BETWEEN 0 AND 86400), -- Khoảng cách tối thiểu giữa hai bản tin của một cảnh báo.
+  severity_id smallint CHECK (severity_id BETWEEN 2 AND 5), -- OCSF: 2 thấp, 3 trung bình, 4 cao, 5 nghiêm trọng. NULL: lấy từ sự kiện.
+  risk_score smallint NOT NULL CHECK (risk_score BETWEEN 0 AND 100), -- Điểm TS-ALT-03.
+  attack text[] NOT NULL DEFAULT '{}', -- Mã kỹ thuật MITRE ATT&CK, ví dụ T1110.
+  description text NOT NULL DEFAULT '',
+  created_by text NOT NULL, -- user_id người tạo phiên bản, hoặc 'system'.
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (rule_id, version),
+  CHECK ((language = 'none') = (query = '')), -- Luật có quét kho thì phải có truy vấn.
+  CHECK (window_seconds = 0 OR severity_id IS NOT NULL), -- Luật đếm gộp nhiều sự kiện nên không có mức độ của sự kiện để lấy.
+  CHECK (window_seconds = 0 OR every_seconds >= 5) -- Luật đếm đọc nhiều hơn, không chạy mỗi giây.
+);
+
+-- Phạm vi bị chặn của lượt đọc gần nhất. Có đúng một dòng. Mọi lượt ghi kết quả so seq để không ghi kết quả đọc bằng phạm vi cũ.
+CREATE TABLE hold_snapshot (
+  only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row), -- Khoá chính chỉ nhận true, nên bảng không thể có dòng thứ hai.
+  seq bigint NOT NULL, -- Tăng khi phạm vi đổi.
+  ranges jsonb NOT NULL, -- Danh sách khoảng đã sắp thứ tự, để so hai ảnh chụp bằng phép bằng.
+  changed_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Việc quét. live: mốc của luật đang chạy. gap: khoảng trống phát hiện. preview: chạy thử trên dữ liệu cũ.
+-- Dòng live bị cập nhật mỗi giây. fillfactor chừa chỗ trong trang để cập nhật tại chỗ, và không cột nào thay đổi mỗi lượt có chỉ mục.
+CREATE TABLE scan_task (
+  task_id uuid PRIMARY KEY,
+  rule_id uuid NOT NULL REFERENCES rule,
+  kind text NOT NULL CHECK (kind IN ('live', 'gap', 'preview')),
+  reason text CHECK (reason IN ('failed', 'overflow', 'released', 'paused', 'expired', 'manual', 'ioc')), -- Chỉ gap: vì sao có khoảng trống (mục 7).
+  state text NOT NULL CHECK (state IN ('active', 'stopped', 'waiting', 'done', 'skipped', 'lost')), -- stopped: luật tạm dừng. waiting: chờ người quyết. skipped: người dùng chọn bỏ qua. lost: dữ liệu đã hết hạn lưu.
+  scan_from timestamptz NOT NULL, -- Đầu phần chưa quét, theo ingest_time (đồng hồ ClickHouse). Với live đây là mốc.
+  scan_to timestamptz, -- Cuối phần cần quét. NULL với live: đọc tới mốc an toàn hiện tại.
+  live_since timestamptz, -- Chỉ live: mốc lúc luật rời Nháp lần đầu. Giữ nguyên khi tạm dừng rồi chạy lại. Gỡ chặn thì xét lại từ đây.
+  version_since timestamptz, -- Chỉ live: mốc lúc phiên bản và chế độ hiện tại bắt đầu chạy. Câu đếm dùng để biết cửa sổ nào đã được trả về.
+  only_ranges jsonb, -- Có giá trị: chỉ dòng thuộc các khoảng vừa gỡ chặn được coi là mới (mục 4.6).
+  context_to timestamptz, -- Đi cùng only_ranges: cận ngữ cảnh của luật đếm. NULL: cuối lát.
+  matches bigint NOT NULL DEFAULT 0 CHECK (matches >= 0), -- Chỉ gap và preview: số kết quả mới đã ghi, để so với trần mà không ăn vào trần ngày của luật.
+  partial boolean NOT NULL DEFAULT false, -- Chỉ preview: có lát đọc gọn hoặc đã chạm trần 10.000 kết quả.
+  rule_version integer, -- Chỉ preview: phiên bản được thử. NULL: phiên bản đang chạy.
+  slice_seconds integer NOT NULL DEFAULT 300 CHECK (slice_seconds BETWEEN 1 AND 21600), -- Độ dài lát kế tiếp. Lát quá nặng thì giảm nửa, đọc nhanh thì tăng đôi. Lưu lại để lần nhận việc sau không dò lại từ đầu.
+  next_run_at timestamptz NOT NULL DEFAULT now(), -- Giờ đến hạn (đồng hồ PostgreSQL).
+  claim_id uuid, -- Thẻ của lần nhận việc hiện tại. Mỗi lần nhận sinh thẻ mới.
+  claimed_until timestamptz, -- Quá giờ này bản khác được nhận lại việc.
+  failures integer NOT NULL DEFAULT 0, -- Số lần lỗi liên tiếp, chỉ về 0 khi đọc thành công. Khác 0 thì luật chạy riêng, không vào lô.
+  last_error text, -- Mã lỗi, không có nội dung sự kiện.
+  last_ok_at timestamptz, -- Lần chạy xong gần nhất.
+  created_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  CHECK ((kind = 'gap') = (reason IS NOT NULL)),
+  CHECK ((kind = 'live') = (scan_to IS NULL)),
+  CHECK ((kind = 'live') = (live_since IS NOT NULL)),
+  CHECK ((kind = 'live') = (version_since IS NOT NULL)),
+  CHECK (scan_to IS NULL OR scan_from <= scan_to),
+  CHECK ((only_ranges IS NULL) = (context_to IS NULL)),
+  CHECK ((claim_id IS NULL) = (claimed_until IS NULL))
+) WITH (fillfactor = 50);
+CREATE UNIQUE INDEX scan_task_one_live ON scan_task (rule_id) WHERE kind = 'live'; -- Một luật chỉ có một mốc.
+
+-- Sổ khớp: khoá chính bảo đảm một sự kiện chỉ được tính một lần cho mỗi luật và chế độ.
+CREATE TABLE rule_match (
+  rule_id uuid NOT NULL REFERENCES rule,
+  scope text NOT NULL, -- 'alert', 'trial' hoặc 'preview:<task_id>'.
+  event_id bytea NOT NULL CHECK (octet_length(event_id) = 32), -- SHA-256 của 06.4 mục 2, lưu dạng byte thay vì 64 ký tự hex.
+  rule_version integer NOT NULL, -- Phiên bản đã khớp. Không nằm trong khoá: sửa luật không báo lại sự kiện cũ.
+  entity text NOT NULL,
+  agent_id uuid NOT NULL,
+  event_time timestamptz NOT NULL, -- Giờ phát sinh.
+  alert_id bytea CHECK (octet_length(alert_id) = 32), -- Cảnh báo chứa sự kiện này. NULL khi chạy thử.
+  matched_at timestamptz NOT NULL DEFAULT now(),
+  event_expires_at timestamptz NOT NULL, -- Hạn lưu của sự kiện. Quá hạn thì sự kiện không đọc được nữa nên dòng này xoá được.
+  PRIMARY KEY (rule_id, scope, event_id)
+);
+CREATE INDEX rule_match_recent ON rule_match (rule_id, scope, matched_at DESC); -- Trang "Kết quả khớp" của luật.
+CREATE INDEX rule_match_event ON rule_match (event_id); -- Chi tiết sự kiện: những luật nào đã khớp.
+CREATE INDEX rule_match_alert ON rule_match (alert_id) WHERE alert_id IS NOT NULL; -- Mọi sự kiện của một cảnh báo.
+CREATE INDEX rule_match_expiry ON rule_match (event_expires_at); -- Việc dọn dẹp.
+
+-- Số kết quả theo ngày của luật đang chạy, không gồm quét bù: hiện trên danh sách luật và tính trần ngày.
+CREATE TABLE rule_day (
+  rule_id uuid NOT NULL REFERENCES rule,
+  scope text NOT NULL,
+  day date NOT NULL, -- Ngày UTC của lúc khớp.
+  matches bigint NOT NULL CHECK (matches >= 0),
+  PRIMARY KEY (rule_id, scope, day)
+);
+
+-- Cảnh báo đang gộp: phần đã khớp nhưng chưa gửi vì còn cooldown.
+CREATE TABLE alert_group (
+  alert_id bytea PRIMARY KEY CHECK (octet_length(alert_id) = 32), -- SHA-256 của (luật, thực thể, đầu cửa sổ gộp).
+  rule_id uuid NOT NULL REFERENCES rule,
+  rule_version integer NOT NULL, -- Phiên bản của lần khớp mới nhất. Bản tin lấy tên, mức độ, MITRE từ đây.
+  entity text NOT NULL,
+  window_start timestamptz NOT NULL, -- Đầu cửa sổ gộp.
+  stored_count bigint NOT NULL DEFAULT 0 CHECK (stored_count >= 0), -- Số dòng sổ khớp của cảnh báo, để so với trần mỗi cảnh báo.
+  partial boolean NOT NULL DEFAULT false, -- true: số lần thật có thể lớn hơn (chạm trần, hoặc có lát đọc gọn).
+  pending_count bigint NOT NULL DEFAULT 0 CHECK (pending_count >= 0), -- Số sự kiện khớp chưa gửi. Bằng 0 khi chỉ báo cuộc tấn công còn tiếp diễn.
+  pending_first timestamptz, -- Giờ phát sinh nhỏ nhất của phần chưa gửi.
+  pending_last timestamptz, -- Giờ phát sinh lớn nhất của phần chưa gửi. NULL: không còn gì chờ.
+  pending_severity smallint, -- Mức độ cao nhất của phần chưa gửi.
+  pending_evidence jsonb[] NOT NULL DEFAULT '{}', -- Tối đa 20 sự kiện làm bằng chứng.
+  last_sent_at timestamptz, -- Lần gửi gần nhất, mốc tính cooldown.
+  send_after timestamptz, -- Giờ được gửi. NULL: không còn gì chờ.
+  CHECK (pending_count = 0 OR pending_last IS NOT NULL),
+  CHECK ((pending_last IS NULL) = (send_after IS NULL)) -- Có phần chờ thì phải có giờ gửi, nên không thể bị quên.
+);
+CREATE INDEX alert_group_due ON alert_group (send_after) WHERE send_after IS NOT NULL;
+
+-- Outbox (ADR 0005). payload giữ nguyên byte để lần gửi lại giống hệt lần đầu.
+CREATE TABLE alert_outbox (
+  occurrence_id uuid PRIMARY KEY, -- ID của bản tin. Alert Management bỏ bản tin có ID đã thấy.
+  alert_id bytea NOT NULL, -- Khoá Kafka, để các bản tin của một cảnh báo vào cùng partition.
+  payload bytea NOT NULL, -- JSON OCSF 2004 (mục 8).
+  created_at timestamptz NOT NULL DEFAULT now(),
+  published_at timestamptz -- NULL: chưa có ACK của Redpanda.
+);
+CREATE INDEX alert_outbox_waiting ON alert_outbox (created_at) WHERE published_at IS NULL;
+```
+
+Quyền của role runtime:
+
+```sql
+GRANT USAGE ON SCHEMA public TO detection_engine_runtime;
+GRANT SELECT, INSERT, UPDATE ON rule, scan_task, hold_snapshot, rule_day, alert_group TO detection_engine_runtime;
+GRANT SELECT, INSERT ON rule_version TO detection_engine_runtime; -- Không UPDATE: phiên bản đã tạo thì không sửa.
+GRANT SELECT, INSERT, DELETE ON rule_match TO detection_engine_runtime; -- Không UPDATE: đã khớp là sự thật đã ghi.
+GRANT SELECT, INSERT, DELETE, UPDATE (published_at) ON alert_outbox TO detection_engine_runtime; -- Không sửa được payload đã lưu.
+GRANT DELETE ON alert_group, rule_day, scan_task TO detection_engine_runtime; -- Dọn cửa sổ gộp cũ, thống kê cũ và việc đã xong.
+```
+
+Bảng `audit_events` và quyền chỉ thêm của nó theo thư viện kiểm toán chung (06.23).
+
+Dọn dẹp mỗi giờ, 5.000 dòng một giao dịch: `rule_match` khi `event_expires_at` đã qua 1 ngày (chạy thử: 7 ngày sau khi khớp), `alert_outbox` 7 ngày sau khi gửi, `alert_group` khi không còn phần chờ và cửa sổ gộp đã qua 90 ngày, `scan_task` đã `done`, `skipped` hoặc `lost` quá 90 ngày, `rule_day` quá 365 ngày. Xoá `rule_match` theo hạn lưu của sự kiện là an toàn: sự kiện hết hạn không đọc được nữa nên không thể khớp lại.
+
+## 6. Một lượt chạy
+
+```text
+ 1. nhận lô việc đến hạn ──► PostgreSQL (giữ việc 2 phút)
+ 2. lấy phạm vi bị chặn ───► Agent Management, so với hold_snapshot
+ 3. lấy mốc an toàn ───────► ClickHouse
+ 4. đọc lát ───────────────► ClickHouse
+ 5. ghi kết quả ───────────► PostgreSQL, một giao dịch:
+        sổ khớp + cảnh báo đang gộp + outbox + dời mốc
+ 6. gửi outbox ────────────► topic alert ──► Alert Management
+```
+
+Bước 1 đến 5 do một goroutine làm trọn. Dừng ở bất kỳ đâu trước khi giao dịch bước 5 commit thì không có gì được ghi, và lượt sau đọc lại đúng lát đó.
+
+### 6.1 Nhận việc
+
+Nhiều bản Detection engine chạy cùng lúc được. Mỗi lần nhận sinh một **thẻ** (`claim_id`) và giữ việc 2 phút. Bản bị chết thì hết 2 phút bản khác nhận lại. Mọi giờ dùng để so hạn đều lấy từ PostgreSQL.
+
+```sql
+-- lead: việc đến hạn sớm nhất của làn mà chưa bản nào giữ. SKIP LOCKED bỏ qua dòng bản khác đang nhận.
+-- "Chưa đến hạn" chỉ đúng khi next_run_at nằm trong khoảng chờ hợp lệ. Xa hơn thế nghĩa là đồng hồ
+-- PostgreSQL vừa bị chỉnh lùi; coi như đến hạn, nếu không mọi luật đứng yên. Hạn giữ việc cũng vậy.
+WITH lead AS (
+  SELECT t.task_id, t.scan_from, t.failures, v.window_seconds
+  FROM scan_task t JOIN rule r USING (rule_id) JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
+  WHERE t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL AND (v.window_seconds > 0) = $4
+    AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, 300))
+    AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3))
+  ORDER BY t.next_run_at, t.task_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED
+),
+-- lot: chính việc đó, cộng mọi luật lọc khác đến hạn và có cùng mốc. Luật đếm và luật đang lỗi luôn đi một mình.
+lot AS (
+  SELECT t.task_id
+  FROM scan_task t JOIN rule r USING (rule_id) JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version JOIN lead ON true
+  WHERE t.task_id = lead.task_id OR (lead.window_seconds = 0 AND v.window_seconds = 0 AND lead.failures = 0 AND t.failures = 0
+    AND t.scan_from = lead.scan_from AND t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL
+    AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, 300))
+    AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3)))
+  ORDER BY t.task_id LIMIT $1 FOR UPDATE OF t SKIP LOCKED
+)
+-- Đóng thẻ mới lên cả lô. change_seq và mode trả về để lúc ghi biết luật có bị sửa giữa chừng không.
+UPDATE scan_task t SET claim_id = $2, claimed_until = clock_timestamp() + make_interval(secs => $3)
+FROM lot, rule r WHERE t.task_id = lot.task_id AND r.rule_id = t.rule_id
+RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, t.scan_from, t.slice_seconds
+```
+
+`$1` là số luật tối đa của lô (100), `$2` là thẻ mới, `$3` là số giây giữ việc (120), `$4` là làn: `false` cho luật lọc, `true` cho luật đếm. Hai làn có goroutine riêng, để 50 luật đếm cùng đến hạn ở đầu phút không làm luật tức thời trễ theo.
+
+- Các luật lọc cùng mốc tự gộp thành một lô. Luật vừa bật có mốc khác nên chạy riêng một lượt, rồi nhập lô nhờ mốc được cắt xuống giây chẵn (mục 4.2).
+- Luật đang lỗi (`failures > 0`) chạy riêng cho tới khi đọc thành công, để không kéo cả lô lỗi theo.
+- **Mỗi lần giữ việc đọc kho tối đa hai câu** (một câu thường, một câu đọc gọn), mỗi câu tối đa 30 giây. Cộng thời gian lấy phạm vi chặn và ghi kết quả vẫn dưới 2 phút, nên thẻ không hết hạn giữa chừng.
+
+Việc quét bù và chạy thử dùng câu tương tự, mỗi lần một việc, và chỉ nhận khoảng trống của luật đang ở chế độ Chạy thử hoặc Bật cảnh báo.
+
+### 6.2 Ghi kết quả
+
+Một giao dịch cho cả lô, khoá theo thứ tự cố định để hai bản không khoá chéo nhau:
+
+| Bước | Việc | Không đạt thì |
+| --- | --- | --- |
+| 1 | `rule`: khoá `FOR SHARE` theo `rule_id`, so `change_seq` với lúc nhận việc. | Luật vừa bị sửa hoặc đổi chế độ. Bỏ kết quả của riêng luật đó, giữ mốc, chạy lại bằng nội dung mới. |
+| 2 | `hold_snapshot`: khoá `FOR SHARE`, so `seq`. | Bỏ cả lô và đọc lại (mục 4.6). |
+| 3 | `scan_task`: khoá `FOR UPDATE` theo `task_id`, so `claim_id`. | Đã quá hạn giữ và bản khác nhận mất. Bỏ kết quả của việc đó. |
+| 4 | Loại sự kiện đã có trong sổ khớp, rồi đọc số đã lưu và bỏ phần vượt trần (mục 4.2). Đọc không khoá, nên hai bản cùng ghi có thể vượt trần một chút. | |
+| 5 | `rule_match`: `INSERT … ON CONFLICT DO NOTHING RETURNING`. Chỉ dòng được trả về là kết quả mới. | |
+| 6 | Cộng số kết quả mới vào `rule_day`, hoặc vào `scan_task.matches` khi quét bù và chạy thử. | |
+| 7 | `alert_group`: với luật Bật cảnh báo, cộng kết quả mới vào cảnh báo, theo thứ tự `alert_id`. Phần vượt trần chỉ cập nhật giờ cuối và đánh dấu "chưa đủ". | |
+| 8 | `alert_outbox`: cảnh báo đã tới giờ gửi thì tạo bản tin. | |
+| 9 | `scan_task`: dời mốc, trả thẻ, đặt giờ chạy kế tiếp. Quét bù tới `scan_to` đọc dưới khoá ở bước 3 thì chuyển `done`. Lát đọc gọn hoặc chạm trần cuối thì ghi thêm khoảng trống `overflow`. | |
+
+Bước 5 và bước 9 nằm chung giao dịch là điểm mấu chốt. Mốc chỉ dời khi kết quả đã được lưu, và kết quả chỉ được lưu một lần.
+
+**Nối khoảng trống.** Các lát liền nhau có cùng lý do thì kéo dài một dòng thay vì sinh nhiều dòng. Chỉ nối vào dòng cùng lý do, cùng trạng thái, cùng `only_ranges` và `context_to`, kết thúc đúng ở đầu lát, và **không có bản nào đang giữ**. Không có dòng như vậy thì tạo dòng mới. Bỏ điều kiện cuối thì quét bù có thể báo xong một đoạn vừa được kéo dài.
+
+Còn phần chưa đọc thì chạy tiếp ngay. Hết việc thì hẹn **giờ tròn chu kỳ** kế tiếp: luật 60 giây chạy ở đầu mỗi phút, luật tức thời ở đầu mỗi giây. Các luật cùng chu kỳ nhờ vậy đến hạn cùng lúc và vào chung lô.
+
+Sửa luật khoá `rule` bằng `FOR NO KEY UPDATE`, tăng `change_seq`, đặt lại `version_since` bằng mốc hiện tại của `scan_task`, đặt `next_run_at` bằng hiện tại (chu kỳ cũ có thể còn cả ngày) và ghi kiểm toán trong cùng giao dịch.
+
+### 6.3 Phân loại lỗi
+
+| Lỗi | Ví dụ | Xử lý |
+| --- | --- | --- |
+| Hạ tầng | Không nối được ClickHouse, PostgreSQL, Agent Management; kho báo quá nhiều truy vấn | Giữ mốc, trả thẻ, thử lại sau 1, 2, 4… tới 30 giây có jitter. Không tính là lỗi của luật, không bỏ lát nào. |
+| Lát quá nặng | `TIMEOUT_EXCEEDED`, `MEMORY_LIMIT_EXCEEDED` của riêng truy vấn, vượt M | Giảm nửa lát, tới 1 giây thì đọc gọn (mục 4.2). Đọc gọn vẫn lỗi thì tính là lỗi của luật. |
+| Cả lô | Câu gộp nhiều luật lỗi, chưa biết do luật nào; hoặc cả lô quá nặng ở lát 1 giây | Tăng `failures` của mọi luật trong lô. Lần sau từng luật chạy riêng: luật tốt đọc xong thì về 0 và nhập lại lô, luật hỏng lộ ra. |
+| Luật | Lỗi kiểu dữ liệu, trường không còn trong danh mục | Thử lại 10 lần, chờ tăng dần tới 5 phút. Vẫn lỗi thì ghi khoảng trống `failed` cho lát đó rồi mới dời mốc, và gửi cảnh báo hệ thống. `failures` không về 0, nên các lát lỗi sau đó nối vào cùng khoảng trống ngay lần lỗi đầu. |
+| Ghi không hợp lệ | SQLSTATE lớp 22, 23 | Lỗi lập trình. Xử lý như lỗi của luật, ghi log mã lỗi, không ghi nội dung sự kiện. |
+
+Số lần thử có giới hạn ở mức luật để một luật hỏng không giữ mốc mãi. Lỗi hạ tầng thì không giới hạn số lần, vì bỏ qua lát khi kho đang dừng chính là bỏ sót; thay vào đó mốc đứng lâu thì có cảnh báo hệ thống (mục 8.3).
+
+### 6.4 Đồng hồ bị chỉnh lùi
+
+**Đồng hồ kho.** Khi mốc an toàn nhỏ hơn mốc của luật quá 1 giây (mục 4.1), mọi luật được đưa mốc về trước, kể cả luật đang tạm dừng:
+
+```sql
+-- Đồng hồ kho vừa bị chỉnh lùi. $1: thẻ của lô vừa thấy dấu hiệu, $2: mốc an toàn vừa đọc.
+-- live khoá mọi dòng live theo thứ tự cố định. back tính chung cho mọi luật: không biết đồng hồ lùi lúc nào
+-- kể từ lượt chạy tốt gần nhất, nên lùi thêm đúng khoảng đó, ít nhất một giờ.
+WITH live AS (
+  SELECT task_id, last_ok_at, claim_id FROM scan_task WHERE kind = 'live' ORDER BY task_id FOR UPDATE
+),
+target AS (
+  SELECT $2::timestamptz - greatest(interval '1 hour', clock_timestamp() - max(last_ok_at)) AS back
+  FROM live HAVING bool_or(claim_id = $1) -- Thẻ không còn thì bản khác đã xử lý, không lùi lần nữa.
+)
+-- Trả mọi thẻ, để lượt đang đọc bằng mốc cũ không ghi được và không kéo mốc lên lại.
+UPDATE scan_task t SET scan_from = target.back, live_since = least(t.live_since, target.back),
+  claim_id = NULL, claimed_until = NULL, next_run_at = clock_timestamp()
+FROM target, live
+WHERE t.task_id = live.task_id AND t.scan_from > target.back
+```
+
+Mốc về trước nên luật tiếp tục chạy ngay, không phải chờ đồng hồ kho đuổi kịp mốc cũ. Luật đếm có thể khớp muộn tới bằng khoảng lùi, vì nó chỉ tính phần ghi kho trước cuối lát.
+
+**Đồng hồ PostgreSQL.** `next_run_at` và `claimed_until` lưu giờ tuyệt đối. Đồng hồ lùi 1 giờ thì mọi việc trông như còn 1 giờ nữa mới đến hạn, và mọi luật đứng yên. Câu nhận việc chặn điều này: giờ hẹn xa hơn mức chờ hợp lệ thì coi như đã đến hạn. Cooldown của cảnh báo theo cùng quy tắc (mục 8.1).
+
+Người dùng cho luật chạy lại đúng lúc mốc an toàn còn nhỏ hơn mốc cũ thì đưa mốc về trước như trên rồi mới tạo khoảng trống `paused`.
+
+## 7. Khoảng trống phát hiện
+
+**Khoảng trống phát hiện** là một đoạn giờ ghi kho mà một luật chưa quét, hoặc quét chưa đủ. Mỗi khoảng là một dòng `scan_task` loại `gap`.
+
+| Lý do | Khi nào có | Trạng thái đầu | Quét gì |
+| --- | --- | --- | --- |
+| `failed` | Luật lỗi 10 lần ở một lát | `active` | Cả đoạn, thử lại thưa dần tới 1 giờ một lần |
+| `overflow` | Lát phải đọc gọn, hoặc luật chạm 100.000 kết quả trong ngày | `waiting` | Cả đoạn. Nên thu hẹp luật trước rồi mới quét lại |
+| `released` | Vừa gỡ chặn sau khôi phục | `active` | Các dòng vừa gỡ, cùng ngữ cảnh của chúng (mục 4.6) |
+| `paused` | Luật chạy lại sau tạm dừng | `waiting` | Cả đoạn, nếu người dùng chọn quét bù |
+| `manual` | Người dùng yêu cầu quét lại (`StartRescan`) | `active` | Đoạn được chọn |
+| `ioc` | IoC mới cần đối chiếu lùi | Do 06.17 quy định | Do 06.17 quy định |
+| `expired` | Lát vừa đọc cũ hơn thời hạn lưu ngắn nhất | `lost` | Không quét được phần đã hết hạn. Chỉ để người dùng biết |
+
+- Quét bù dùng cùng câu truy vấn, cùng bước ghi và cùng sổ khớp với quét thường, nên không báo lặp thứ đã báo.
+- Goroutine quét bù chạy riêng, mỗi lúc một việc, để không chiếm chỗ của luật đang chạy. Lát bắt đầu ở 5 phút, tăng đôi khi đọc dưới 5 giây, tối đa 6 giờ.
+- Phạm vi chặn lại đổi khi đang quét bù thì khoảng trống cũ vẫn đúng: câu truy vấn luôn loại phần đang bị chặn, và phần gỡ thêm có khoảng trống riêng.
+- Quét bù phải đọc gọn thì đoạn đó thành một dòng `overflow` mới, mang theo `only_ranges` và `context_to`; phần còn lại quét tiếp. Chạy thử phải đọc gọn thì chỉ đánh dấu `partial`.
+- Kết quả ghi theo chế độ của luật **lúc quét bù**: đang Bật thì có cảnh báo, đang Chạy thử thì không. Luật tạm dừng thì khoảng trống nằm chờ tới khi luật chạy lại.
+- **Hết hạn lưu.** Thời hạn khác nhau theo luồng (telemetry 7 ngày, cảnh báo tại máy 90 ngày). View `ingest_horizon` trả thời hạn ngắn nhất và dài nhất. Lát nào cũ hơn thời hạn ngắn nhất thì vẫn quét, vì luồng giữ lâu hơn còn đọc được, và ghi thêm một dòng `expired` cho đoạn đó. Quy tắc này áp cho cả quét bù: khoảng trống `failed` sửa xong sau 8 ngày không được kết thúc như thể đã quét đủ. Riêng `released` không ghi, vì đoạn này tính từ lúc bật luật nên phần đầu thường quá hạn mà không chứa dòng nào vừa gỡ. Khoảng trống chờ quyết cũ hơn thời hạn dài nhất thì tự chuyển thành `lost`.
+- Trang Luật hiện số khoảng trống chưa xong của từng luật, lý do và đoạn giờ. Bỏ qua một khoảng trống thì nó chuyển `skipped`, phải ghi lý do và vào kiểm toán.
+
+## 8. Cảnh báo
+
+### 8.1 Gộp và cooldown
+
+**Thực thể** là thứ mà các kết quả khớp có chung: một bản cài, một IP, một tài khoản. Mặc định là bản cài gửi sự kiện. Luật đếm luôn dùng trường sau `by`. Nhiều trường thì ghép thành mảng JSON theo thứ tự khai báo. IPv4 ghi dạng thường (`192.0.2.10`), tên tài khoản và tên tệp đổi về chữ thường, để cùng một thứ không thành hai thực thể.
+
+```text
+alert_id = SHA-256("edr-alert-v1" \n rule_id \n đầu cửa sổ gộp (mili giây) \n thực thể)
+```
+
+Thực thể đứng cuối vì nó là phần duy nhất có thể chứa ký tự xuống dòng. **Cửa sổ gộp** mặc định 24 giờ, tính từ 00:00 UTC, theo giờ phát sinh của sự kiện mới nhất trong lần ghi. Cuộc tấn công kéo dài qua ranh giới này thành hai cảnh báo.
+
+**Cooldown** mặc định 5 phút. Bản tin đầu tiên của một cảnh báo gửi ngay. Kết quả tới sau được cộng vào `alert_group` và chờ tới `last_sent_at + cooldown`, nhưng không bao giờ xa hơn hiện tại cộng cooldown. Một goroutine gửi các cảnh báo tới giờ mỗi giây; giờ gửi xa hơn mức đó nghĩa là đồng hồ PostgreSQL vừa lùi, nên cũng coi như tới giờ. Ràng buộc trong bảng bắt phần chờ nào cũng phải có giờ gửi, nên không thể bị quên, kể cả khi luật bị tạm dừng hoặc xoá.
+
+Cảnh báo đã chạm trần 1.000 kết quả (mục 4.2) thì không cộng thêm nữa, nhưng tấn công còn tiếp diễn thì mỗi cooldown vẫn có một bản tin với `count = 0` và giờ cuối mới. Thiếu bản tin này, SOC sẽ tưởng cuộc tấn công đã dừng từ lúc chạm trần.
+
+Mỗi sự kiện một cảnh báo (`group_by = 'event'`) thì thực thể là `event_id`.
+
+### 8.2 Bản tin trên topic `alert`
+
+Key Kafka là `alert_id` dạng hex. Header `edr-type: ocsf-2004` và `edr-version: 1`, cùng cách đặt tên với `agent.status`. Bản tin Phase 1 của Agent Management và Identity & Access không có header này; bên nhận đọc chúng theo khuôn cũ. Hợp đồng nằm ở `internal/contract/alertcontract`.
+
+```json
+{
+  "class_uid": 2004, "category_uid": 2, "type_uid": 200401,
+  "activity_id": 1, "is_alert": true, "severity_id": 4, "risk_score": 60,
+  "time": 1797757622000, "start_time": 1797757200000, "end_time": 1797757470000,
+  "count": 11,
+  "finding_info": {
+    "uid": "5f0c…",
+    "title": "IP đăng nhập sai quá 10 lần",
+    "analytic": {"uid": "0190f3c2-…", "name": "IP đăng nhập sai quá 10 lần", "type_id": 1, "version": "3"},
+    "attacks": [{"technique": {"uid": "T1110"}}],
+    "related_events": [{"uid": "017f60fb…"}]
+  },
+  "metadata": {"uid": "9b1d…", "version": "1.4.0", "product": {"name": "EDR Server", "vendor_name": "EDR Server"}},
+  "edr": {
+    "source": "soc",
+    "entity": {"fields": ["src_endpoint.ip"], "value": "192.0.2.10"},
+    "partial": false,
+    "evidence": [{"event_id": "017f60fb…", "agent_id": "…", "group_id": "…", "hostname": "KT-05", "time": 1797757200000}]
+  }
+}
+```
+
+| Trường | Nghĩa |
+| --- | --- |
+| `metadata.uid` | ID của **bản tin** (`occurrence_id`). Bên nhận bỏ bản tin có ID đã thấy. |
+| `finding_info.uid` | ID của **cảnh báo** (`alert_id`). Nhiều bản tin của một cảnh báo có chung giá trị này. |
+| `activity_id` | 1 ở bản tin đầu, 2 ở các bản tin sau. `type_uid` đổi theo. |
+| `count` | Số sự kiện **mới** của bản tin này. Bên nhận cộng dồn. Bằng 0 khi chỉ báo cuộc tấn công còn tiếp diễn; khi đó `start_time` bằng `end_time`. |
+| `start_time`, `end_time` | Giờ phát sinh nhỏ nhất và lớn nhất của phần mới. Bên nhận lấy nhỏ nhất và lớn nhất. |
+| `edr.evidence` | Tối đa 20 sự kiện, kèm bản cài, nhóm và tên Máy lúc nhận để phân quyền theo nhóm. Danh sách đủ lấy qua `ListMatches`. |
+| `edr.partial` | Cảnh báo đã chạm trần, hoặc có lát đọc gọn. Đã là `true` thì giữ `true`. Console hiện "từ N lần trở lên". |
+
+Các phép cộng, nhỏ nhất, lớn nhất và "đã từng `true`" không phụ thuộc thứ tự, nên bản tin tới sai thứ tự vẫn cho cùng kết quả. Bản tin không chứa dòng lệnh hay nội dung sự kiện, vì topic `alert` còn đi tới SIEM bên ngoài.
+
+### 8.3 Cảnh báo hệ thống
+
+Luật "Tình trạng phát hiện" không quét kho và luôn bật. Nó tạo cảnh báo khi:
+
+| Tình huống | Thực thể |
+| --- | --- |
+| Một luật lỗi tới mức phải bỏ lát | Luật đó |
+| Một luật phải đọc gọn, hoặc chạm trần 50.000 hay 100.000 kết quả trong ngày ("chưa phủ hết") | Luật đó |
+| Mốc của luật đang chạy chậm hơn giờ kho quá một chu kỳ của nó cộng 60 giây | `horizon` |
+| Đồng hồ kho bị chỉnh lùi (mục 6.4) | `clock` |
+| Không lấy được phạm vi bị chặn quá 5 phút | `holds` |
+| Có dữ liệu hết hạn trước khi được quét | Luật đó |
+
+Các cảnh báo này đi qua `alert_group` và outbox như mọi cảnh báo khác, nên có sẵn gộp và cooldown. Cooldown của luật này là 1 giờ. PostgreSQL dừng thì không gửi được; trường hợp đó chỉ thấy qua health check và metric.
+
+## 9. Module Go
+
+```text
+cmd/edr-detection-engine/        khởi động, đọc cấu hình, tắt êm
+internal/detectionengine/        vòng chạy, RPC, gửi outbox, dọn dẹp
+internal/detectionengine/ledger/ mọi SQL trên scan_task, rule_match, alert_group, alert_outbox
+internal/eventread/              đọc kho theo 06.4 mục 5, dùng chung với Event Search
+internal/pipe/                   phân tích và dịch pipe, dùng chung với Event Search
+internal/contract/alertcontract/ bản tin topic alert, dùng chung với Alert Management
+```
+
+Hai module dùng chung cần một dòng cho phép trong `depguard` của Event Search và Detection engine, và một đoạn bổ sung ADR 0001: `internal/eventread` và `internal/pipe` là thư viện chỉ đọc, không phải container. Chép quy tắc đọc sang hai nơi thì sửa một bên sẽ quên bên kia, và lỗi loại đó làm lộ dữ liệu đang bị chặn.
+
+**`eventread`** giấu bốn bước của hợp đồng đọc, việc chọn lần ghi đầu và cách giới hạn chỗ tìm. Bên gọi không tự viết SQL lên `events`.
+
+```go
+// NewHolds dựng phạm vi bị chặn từ phản hồi GetUplinkHolds lấy lúc takenAt.
+// Lỗi khi phản hồi thiếu dấu hoàn tất, có khoảng sai khuôn hoặc quá 1.024 khoảng:
+// đọc kho với phạm vi thiếu sẽ lộ dữ liệu lẽ ra phải ẩn.
+func NewHolds(resp *am.GetUplinkHoldsResponse, takenAt time.Time) (Holds, error)
+
+// Open mở một lượt đọc với giờ now và phạm vi holds cố định cho mọi truy vấn của lượt.
+// scope là nhóm được xem; Detection engine đọc mọi nhóm. Lỗi khi holds lấy quá 30 giây
+// trước, để bên gọi không giữ lại phạm vi cũ.
+func Open(store *Store, holds Holds, scope Scope, now time.Time) (*View, error)
+
+// Page, ByID và LastIngest phục vụ Event Search (06.23 mục 3).
+func (v *View) Page(ctx context.Context, f Filter, after Cursor, limit int) ([]Event, Cursor, error)
+func (v *View) ByID(ctx context.Context, id EventID) (Event, error)
+func (v *View) LastIngest(ctx context.Context, agent uuid.UUID) (time.Time, error)
+
+// Slice là một lát đọc theo giờ ghi kho, gồm From và không gồm To.
+type Slice struct {
+	From, To time.Time
+	Until    time.Time // Cận ngữ cảnh của luật đếm. Bằng To, trừ khoảng trống có context_to: đặt bằng To ở đó thì bỏ sót (mục 4.6).
+	Since    time.Time // Luật đếm coi phần từ Since tới From là đã quét, nên không trả lại.
+	Only     Holds     // Khác rỗng: chỉ dòng thuộc các khoảng vừa gỡ chặn được coi là mới.
+	Compact  bool      // Đọc gọn (mục 4.2): không hết bộ nhớ, nhưng kết quả có thể thiếu.
+}
+
+// Scan chạy một lô chương trình trên slice. Kết quả gồm các sự kiện khớp và danh sách
+// chương trình vượt M; kết quả của chương trình vượt M không dùng được. ErrTooHeavy khi
+// quá thời gian hoặc bộ nhớ, *ProgramError khi câu truy vấn hỏng, lỗi khác là lỗi hạ tầng.
+func (v *View) Scan(ctx context.Context, programs []pipe.Program, slice Slice) (Result, error)
+
+// Horizon trả mốc đọc an toàn, giờ hiện tại của kho, thời hạn lưu ngắn nhất và dài nhất (mục 4.3).
+func (s *Store) Horizon(ctx context.Context) (Horizon, error)
+```
+
+**`ledger`** giữ mọi bất biến của mục 6 và 7. Vòng chạy không thấy SQL, thẻ hay thứ tự khoá.
+
+```go
+// Claim nhận một lô việc đến hạn của làn: luật lọc, luật đếm, hoặc quét bù và chạy thử.
+// Trả nil khi không có việc.
+func (l *Ledger) Claim(ctx context.Context, lane Lane) (*Lot, error)
+
+// SyncHolds so phạm vi vừa lấy với bản đã lưu, ghi khoảng trống cho phần vừa gỡ
+// (mục 4.6) và trả phạm vi kèm số thứ tự để dùng ở Commit.
+func (l *Ledger) SyncHolds(ctx context.Context, fetch FetchHolds) (eventread.Holds, HoldSeq, error)
+
+// Commit ghi kết quả đọc slice của lô và dời mốc tới slice.To, trong một giao dịch (mục 6.2).
+// Tự áp các trần, và ghi khoảng trống overflow khi slice là lát đọc gọn. Phần của luật vừa
+// bị sửa, mất thẻ hoặc vượt M thì bỏ và giữ mốc. ErrHoldsChanged khi phạm vi đã đổi.
+func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventread.Slice, res eventread.Result) error
+
+// Fail ghi một lần đọc lỗi và tự quyết bước kế tiếp: giảm nửa lát, tách lô, thử lại, hay
+// ghi khoảng trống rồi đi tiếp (mục 6.3).
+func (l *Ledger) Fail(ctx context.Context, lot *Lot, slice eventread.Slice, cause error) error
+
+// Rewind đưa mốc của mọi luật về trước khi lô này thấy đồng hồ kho bị chỉnh lùi (mục 6.4).
+func (l *Ledger) Rewind(ctx context.Context, lot *Lot, horizon time.Time) error
+
+// FlushDue chuyển các cảnh báo hết cooldown sang outbox. Trả số cảnh báo đã chuyển.
+func (l *Ledger) FlushDue(ctx context.Context) (int, error)
+```
+
+**`pipe`** có hai hàm: `Parse(text)` trả cây truy vấn hoặc danh sách lỗi có vị trí, và `Compile(query, use)` trả `Program` cho luật lọc hoặc luật đếm. `Program` mang đoạn điều kiện SQL và tham số, không mang giá trị ghép sẵn.
+
+Mỗi tiến trình có 2 goroutine cho luật lọc, 1 cho luật đếm, 1 cho quét bù và chạy thử, 1 gửi cooldown, 1 gửi outbox, 1 dọn dẹp. Goroutine gửi outbox được đánh thức ngay sau mỗi lần ghi, và tự kiểm mỗi giây phòng khi lỡ tín hiệu. Tất cả dừng theo context của `app.Run`; lượt đang đọc bị huỷ thì mốc giữ nguyên.
+
+## 10. Hợp đồng gRPC, quyền và kiểm toán
+
+API Gateway gọi Detection engine qua mTLS nội bộ. Tệp dự kiến `proto/edr/internal/detectionengine/v1/detection_engine.proto`. Khối dưới đây đạt `buf lint`; chưa đưa vào `proto/`.
+
+```proto
+// Hợp đồng nội bộ API Gateway ↔ Detection engine (06.16 mục 10). API Gateway
+// đã kiểm phiên và quyền qua Identity & Access rồi gọi qua mTLS nội bộ. Lỗi
+// trả kèm ErrorInfo domain "detection-engine.edr".
+syntax = "proto3";
+
+package edr.internal.detectionengine.v1;
+
+import "google/protobuf/timestamp.proto";
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+
+service DetectionEngineService {
+  // ListRules trả mọi luật chưa xoá kèm tình trạng chạy, cho trang Luật.
+  rpc ListRules(ListRulesRequest) returns (ListRulesResponse);
+  // GetRule trả một luật với mọi phiên bản. Lỗi: NOT_FOUND.
+  rpc GetRule(GetRuleRequest) returns (GetRuleResponse);
+  // CreateRule tạo luật SOC ở chế độ Nháp với phiên bản 1. Lỗi:
+  // INVALID_ARGUMENT (QUERY_INVALID kèm vị trí lỗi, hoặc trường ngoài miền).
+  rpc CreateRule(CreateRuleRequest) returns (CreateRuleResponse);
+  // AddRuleVersion thêm phiên bản và dùng ngay. Lỗi: PERMISSION_DENIED khi
+  // luật không phải của SOC, ABORTED (RULE_CHANGED) khi người khác vừa sửa.
+  rpc AddRuleVersion(AddRuleVersionRequest) returns (AddRuleVersionResponse);
+  // SetRuleMode đổi chế độ, dùng được cho luật mọi nguồn. Lỗi: ABORTED
+  // (RULE_CHANGED); FAILED_PRECONDITION khi bật luật có truy vấn không dịch
+  // được, vượt trần số luật, hoặc đổi chế độ luật "Tình trạng phát hiện";
+  // UNAVAILABLE khi không đọc được mốc an toàn của kho.
+  rpc SetRuleMode(SetRuleModeRequest) returns (SetRuleModeResponse);
+  // DeleteRule xoá mềm luật SOC. Kết quả khớp và cảnh báo cũ giữ nguyên.
+  rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
+  // CheckQuery kiểm một truy vấn đang gõ, không lưu gì.
+  rpc CheckQuery(CheckQueryRequest) returns (CheckQueryResponse);
+  // StartPreview chạy thử một phiên bản trên dữ liệu cũ. Trả ngay; xem tiến
+  // độ bằng ListScans. Lỗi: RESOURCE_EXHAUSTED khi luật đang có lượt chạy thử.
+  rpc StartPreview(StartPreviewRequest) returns (StartPreviewResponse);
+  // ListScans trả khoảng trống phát hiện và lượt chạy thử.
+  rpc ListScans(ListScansRequest) returns (ListScansResponse);
+  // ResolveGap quyết một khoảng trống đang chờ: quét bù hoặc bỏ qua.
+  rpc ResolveGap(ResolveGapRequest) returns (ResolveGapResponse);
+  // StartRescan quét lại một đoạn đã qua bằng phiên bản đang chạy, ví dụ sau khi
+  // đồng hồ kho nhảy. Sự kiện đã khớp không báo lại. Lỗi: FAILED_PRECONDITION
+  // khi luật đang Nháp hoặc tạm dừng.
+  rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
+  // ListMatches trả kết quả khớp theo luật, theo cảnh báo hoặc theo sự kiện.
+  // Chỉ có ID và giờ; nội dung sự kiện lấy ở Event Search.
+  rpc ListMatches(ListMatchesRequest) returns (ListMatchesResponse);
+}
+
+// Chế độ luật, cùng nghĩa với cột rule.mode.
+enum RuleMode {
+  RULE_MODE_UNSPECIFIED = 0; // Không hợp lệ khi ghi.
+  RULE_MODE_DRAFT = 1; // Nháp: không chạy.
+  RULE_MODE_TRIAL = 2; // Chạy thử: ghi kết quả khớp, không tạo cảnh báo.
+  RULE_MODE_ALERT = 3; // Bật cảnh báo.
+  RULE_MODE_PAUSED = 4; // Tạm dừng, nhớ chế độ trước.
+}
+
+// Nội dung một phiên bản luật, tương ứng bảng rule_version.
+message RuleContent {
+  string query = 1; // Ngôn ngữ pipe, tối đa 8.192 ký tự.
+  uint32 every_seconds = 2; // 1 là tức thời, từ 5 là theo lịch.
+  uint32 window_seconds = 3; // Cửa sổ đếm; 0 với luật lọc.
+  bool alert_per_event = 4; // true: mỗi sự kiện một cảnh báo; false: gộp theo thực thể.
+  repeated string entity_fields = 5; // Trường tạo nên thực thể; rỗng là bản cài gửi sự kiện.
+  uint32 group_seconds = 6; // Độ dài cửa sổ gộp.
+  uint32 cooldown_seconds = 7; // Khoảng cách tối thiểu giữa hai bản tin của một cảnh báo.
+  uint32 severity_id = 8; // 2 đến 5 theo OCSF; 0 là lấy từ sự kiện.
+  uint32 risk_score = 9; // 0 đến 100.
+  repeated string attack = 10; // Mã MITRE ATT&CK.
+  string name = 11; // Tên luật.
+  string description = 12; // Giải thích cho người xử lý cảnh báo.
+}
+
+// Một luật và tình trạng chạy của nó.
+message Rule {
+  string rule_id = 1; // UUID ổn định qua mọi phiên bản.
+  string source = 2; // system, vendor hoặc soc.
+  RuleMode mode = 3; // Chế độ hiện tại.
+  uint32 version = 4; // Phiên bản đang chạy.
+  int64 change_seq = 5; // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
+  RuleContent content = 6; // Nội dung của phiên bản đang chạy.
+  RuleHealth health = 7; // Vắng mặt với luật Nháp.
+  uint64 matches_today = 8; // Số lần khớp trong ngày UTC, theo chế độ hiện tại, không gồm quét bù.
+}
+
+// Tình trạng chạy để console phân biệt chạy tốt, chậm lịch và lỗi.
+message RuleHealth {
+  google.protobuf.Timestamp last_ok_at = 1; // Lần chạy xong gần nhất; vắng mặt khi chưa chạy lần nào.
+  google.protobuf.Timestamp scanned_to = 2; // Đã xét hết sự kiện ghi kho trước giờ này.
+  uint32 failures = 3; // Số lần lỗi liên tiếp.
+  string last_error = 4; // Mã lỗi, không có nội dung sự kiện.
+  uint32 open_gaps = 5; // Số khoảng trống chưa quét xong.
+}
+
+// Yêu cầu danh sách luật.
+message ListRulesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+}
+
+// Danh sách luật.
+message ListRulesResponse {
+  repeated Rule rules = 1; // Sắp theo tên.
+}
+
+// Yêu cầu chi tiết một luật.
+message GetRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string rule_id = 2; // Luật cần xem.
+}
+
+// Chi tiết một luật.
+message GetRuleResponse {
+  Rule rule = 1; // Trạng thái hiện tại.
+  repeated RuleVersion versions = 2; // Mới nhất trước.
+}
+
+// Một phiên bản trong lịch sử.
+message RuleVersion {
+  uint32 version = 1; // Tăng từ 1.
+  RuleContent content = 2; // Không đổi sau khi tạo.
+  string created_by = 3; // user_id, hoặc system.
+  google.protobuf.Timestamp created_at = 4; // Giờ tạo.
+}
+
+// Tạo luật SOC.
+message CreateRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người tạo, ghi vào kiểm toán.
+  RuleContent content = 2; // Nội dung phiên bản 1.
+}
+
+// Kết quả tạo luật.
+message CreateRuleResponse {
+  Rule rule = 1; // Luật vừa tạo.
+}
+
+// Thêm phiên bản cho luật SOC.
+message AddRuleVersionRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người sửa, ghi vào kiểm toán.
+  string rule_id = 2; // Luật SOC.
+  int64 expected_change_seq = 3; // Giá trị người sửa đang nhìn thấy.
+  RuleContent content = 4; // Nội dung mới.
+}
+
+// Kết quả thêm phiên bản.
+message AddRuleVersionResponse {
+  Rule rule = 1; // Luật sau khi sửa.
+}
+
+// Đổi chế độ luật.
+message SetRuleModeRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đổi, ghi vào kiểm toán.
+  string rule_id = 2; // Luật cần đổi.
+  int64 expected_change_seq = 3; // Giá trị người đổi đang nhìn thấy.
+  RuleMode mode = 4; // Chế độ mới.
+}
+
+// Kết quả đổi chế độ.
+message SetRuleModeResponse {
+  Rule rule = 1; // Luật sau khi đổi.
+}
+
+// Xoá mềm luật SOC.
+message DeleteRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người xoá, ghi vào kiểm toán.
+  string rule_id = 2; // Luật SOC.
+  int64 expected_change_seq = 3; // Giá trị người xoá đang nhìn thấy.
+}
+
+// Xoá xong không có dữ liệu trả về.
+message DeleteRuleResponse {}
+
+// Kiểm truy vấn đang soạn.
+message CheckQueryRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đang soạn.
+  RuleContent content = 2; // Nội dung chưa lưu.
+}
+
+// Kết quả kiểm truy vấn.
+message CheckQueryResponse {
+  repeated QueryProblem problems = 1; // Rỗng khi hợp lệ.
+}
+
+// Một lỗi trong truy vấn.
+message QueryProblem {
+  string reason = 1; // Mã ổn định, ví dụ FIELD_UNKNOWN.
+  uint32 offset = 2; // Vị trí byte trong query, để console tô đỏ.
+  uint32 length = 3; // Độ dài phần sai.
+  string message = 4; // Câu giải thích tiếng Việt.
+}
+
+// Chạy thử trên dữ liệu cũ.
+message StartPreviewRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người chạy, ghi vào kiểm toán.
+  string rule_id = 2; // Luật cần thử.
+  uint32 version = 3; // Phiên bản cần thử, kể cả phiên bản chưa chạy.
+  uint32 days = 4; // Số ngày dữ liệu cũ, 1 đến 7.
+}
+
+// Kết quả tạo lượt chạy thử.
+message StartPreviewResponse {
+  string scan_id = 1; // Dùng với ListScans và ListMatches.
+}
+
+// Yêu cầu danh sách việc quét.
+message ListScansRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string rule_id = 2; // Rỗng là mọi luật.
+}
+
+// Danh sách việc quét.
+message ListScansResponse {
+  repeated Scan scans = 1; // Chưa xong trước, rồi mới nhất trước.
+}
+
+// Một khoảng trống phát hiện hoặc một lượt chạy thử (bảng scan_task).
+message Scan {
+  string scan_id = 1; // task_id.
+  string rule_id = 2; // Luật sở hữu.
+  string kind = 3; // gap hoặc preview.
+  string reason = 4; // Lý do của khoảng trống; rỗng với preview.
+  string state = 5; // active, waiting, done, skipped hoặc lost.
+  google.protobuf.Timestamp from = 6; // Đầu phần chưa quét, theo giờ ghi kho.
+  google.protobuf.Timestamp to = 7; // Cuối khoảng.
+  uint64 matches = 8; // Số kết quả khớp mới đã ghi.
+  bool partial = 9; // Chỉ preview: có lát đọc gọn, hoặc dừng vì chạm trần 10.000 kết quả.
+  string last_error = 10; // Mã lỗi gần nhất.
+}
+
+// Quyết định cho một khoảng trống đang chờ.
+message ResolveGapRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người quyết, ghi vào kiểm toán.
+  string scan_id = 2; // Khoảng trống ở trạng thái waiting.
+  bool scan = 3; // true: quét bù; false: bỏ qua, ghi lý do vào kiểm toán.
+  string note = 4; // Lý do, bắt buộc khi bỏ qua.
+}
+
+// Kết quả quyết định.
+message ResolveGapResponse {
+  Scan scan = 1; // Trạng thái mới.
+}
+
+// Quét lại một đoạn đã qua.
+message StartRescanRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người yêu cầu, ghi vào kiểm toán.
+  string rule_id = 2; // Luật đang Chạy thử hoặc Bật cảnh báo.
+  google.protobuf.Timestamp from = 3; // Đầu đoạn, theo giờ ghi kho.
+  google.protobuf.Timestamp to = 4; // Cuối đoạn, không sau mốc hiện tại của luật.
+}
+
+// Kết quả tạo việc quét lại.
+message StartRescanResponse {
+  Scan scan = 1; // Khoảng trống với lý do manual.
+}
+
+// Yêu cầu kết quả khớp.
+message ListMatchesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  oneof by {
+    string rule_id = 2; // Kết quả khớp của chế độ hiện tại.
+    string scan_id = 3; // Kết quả của một lượt chạy thử.
+    string alert_id = 4; // 64 ký tự hex: mọi sự kiện của một cảnh báo.
+    string event_id = 5; // 64 ký tự hex: các luật đã khớp một sự kiện.
+  }
+  uint32 limit = 6; // 0 dùng 50, tối đa 200.
+  string cursor = 7; // Mốc phân trang mờ.
+}
+
+// Một trang kết quả khớp.
+message ListMatchesResponse {
+  repeated Match matches = 1; // Mới khớp trước.
+  string next_cursor = 2; // Rỗng khi hết trang.
+}
+
+// Một dòng sổ khớp.
+message Match {
+  string rule_id = 1; // Luật đã khớp.
+  uint32 rule_version = 2; // Phiên bản lúc khớp.
+  string event_id = 3; // Mở chi tiết ở Event Search.
+  string agent_id = 4; // Bản cài gửi sự kiện.
+  string entity = 5; // Thực thể dùng để gộp.
+  google.protobuf.Timestamp event_time = 6; // Giờ phát sinh.
+  google.protobuf.Timestamp matched_at = 7; // Giờ luật khớp.
+  string alert_id = 8; // Rỗng khi chạy thử.
+}
+```
+
+| Thao tác | Administrator | SOC Analyst | Read-only | Kiểm toán |
+| --- | --- | --- | --- | --- |
+| Xem luật, phiên bản, khoảng trống, kết quả khớp (`rules.read`) | Có | Có | Có | Không |
+| Tạo, sửa, xoá luật SOC, đổi chế độ, chạy thử (`rules.write`) | Có | Có | Không | Có |
+| Quyết khoảng trống, quét lại bằng tay (`rules.write`) | Có | Có | Không | Có, kèm lý do khi bỏ qua |
+
+- Kiểm toán ghi `rule_id`, phiên bản và chế độ trước, sau, cùng giao dịch với thay đổi. Nội dung truy vấn nằm ở `rule_version`, không chép vào kiểm toán.
+- Luật chạy trên mọi nhóm. `ListMatches` lọc theo nhóm người gọi bằng cách để Event Search trả nội dung theo `event_id`; sự kiện ngoài phạm vi thì hiện là không xem được. Ở bản 01/04 mọi tài khoản thấy toàn bộ (04.3 mục 15).
+- **Danh tính mới** `edr-detection-engine` trong Internal CA. Agent Management nhận danh tính này cho đúng một RPC là `GetUplinkHolds`, từ chối mọi RPC quản trị khác. Tài khoản bus `detection-engine` chỉ có quyền ghi topic `alert`.
+
+## 11. Hành vi khi lỗi
+
+| Tình huống | Hành vi | Người dùng thấy |
+| --- | --- | --- |
+| Detection engine dừng 2 giờ | Chạy lại từ mốc, đọc bù khoảng 24 lát | Cảnh báo tới muộn, giờ phát sinh đúng |
+| Dừng giữa lúc ghi | Giao dịch không commit, lượt sau đọc lại lát | Không có gì khác |
+| Dừng sau khi ghi, trước khi gửi topic | Outbox gửi khi chạy lại | Cảnh báo muộn |
+| Redpanda dừng | Outbox giữ bản tin, luật vẫn chạy | Cảnh báo muộn |
+| ClickHouse dừng | Giữ mốc, thử lại. Không ghi khoảng trống | Trang Luật hiện "chậm lịch" |
+| Agent Management dừng | Không đọc kho vì thiếu phạm vi chặn. Giữ mốc | Cảnh báo hệ thống sau 5 phút |
+| Quá 1.024 khoảng chặn | `GetUplinkHolds` trả lỗi, như trên (06.1 việc mở 17) | Như trên |
+| Tấn công dồn dập làm lát quá nặng | Giảm nửa lát, rồi đọc gọn. Ghi khoảng trống `overflow` | Có cảnh báo "từ N lần trở lên", kèm cảnh báo "chưa phủ hết" |
+| Đồng hồ kho hoặc PostgreSQL bị chỉnh lùi | Mục 6.4 | Cảnh báo hệ thống; cảnh báo có thể tới muộn |
+| Một luật hỏng | Tách khỏi lô, thử 10 lần, ghi khoảng trống | Luật hiện "đang lỗi", các luật khác bình thường |
+| Hai người cùng sửa một luật | Người sau nhận `ABORTED` | "Luật vừa được người khác sửa, tải lại để xem" |
+| Khôi phục PostgreSQL của Detection engine từ bản sao cũ | Mốc và sổ khớp cùng lùi, nên các lát sau bản sao được quét lại | Không mất cảnh báo. Số lần có thể bị cộng thêm, vì Alert Management đã đếm trước đó |
+| Máy sai đồng hồ | Sự kiện vẫn được xét vì quét theo giờ ghi kho. Luật đếm gom nó theo giờ sai | Cảnh báo có giờ phát sinh sai, kèm giờ nhận |
+
+## 12. Cấu hình, số đo và vận hành
+
+| Biến | Mặc định | Nghĩa |
+| --- | --- | --- |
+| `EDR_DETECTION_ENGINE_DATABASE_URL` | bắt buộc | PostgreSQL của Detection engine, role runtime |
+| `EDR_DETECTION_ENGINE_CLICKHOUSE_URL`, `…_CLICKHOUSE_PASSWORD` | bắt buộc | Kho sự kiện, tài khoản `edr_detection` |
+| `EDR_DETECTION_ENGINE_AGENT_MANAGEMENT_ADDR` | bắt buộc | Nơi gọi `GetUplinkHolds` |
+| `EDR_DETECTION_ENGINE_MAX_SLICE` | `5m` | Lát dài nhất của luật đang chạy, từ 1 giây tới 15 phút |
+| `EDR_DETECTION_ENGINE_MAX_MATCHES` | `5000` | M của mục 4.2, phải dương |
+| `EDR_DETECTION_ENGINE_ALERT_MATCHES` | `1000` | Trần kết quả của một cảnh báo, ít nhất 1.000 (hai lần N lớn nhất, mục 3.3) |
+| `EDR_DETECTION_ENGINE_DAILY_MATCHES` | `50000` | Trần kết quả của một luật một ngày, phải dương. Trần cuối bằng hai lần số này |
+
+| Metric | Cảnh báo vận hành khi |
+| --- | --- |
+| `edr_detection_scan_lag_seconds` (giờ kho trừ mốc và trừ chu kỳ, lấy luật chậm nhất) | trên 60 giây |
+| `edr_detection_horizon_lag_seconds` (giờ kho trừ mốc an toàn) | trên 30 giây, dấu hiệu INSERT bị treo |
+| `edr_detection_scan_duration_seconds` theo loại luật | p95 trên 1 giây |
+| `edr_detection_rule_failures_total` theo mã lỗi | tăng liên tục |
+| `edr_detection_compact_reads_total` theo loại luật | khác 0: đang có tấn công lớn hoặc luật quá rộng |
+| `edr_detection_gaps` theo lý do và trạng thái | `failed` hoặc `lost` khác 0 |
+| `edr_detection_matches_total` theo chế độ | |
+| `edr_detection_outbox_waiting`, `edr_detection_outbox_oldest_seconds` | cũ hơn 60 giây |
+
+Metric không có nhãn `rule_id`: số luật thay đổi theo người dùng và làm phình Prometheus. Tình trạng từng luật xem ở trang Luật.
+
+**Độ trễ dự kiến** của luật tức thời: tối đa 1 giây chờ lượt quét, tối đa 1 giây do cắt mốc xuống giây chẵn khi đồng hồ kho và PostgreSQL lệch nhau, 0,1 giây đọc, rồi gửi topic ngay sau khi ghi. Mục tiêu nghiệm thu là p95 dưới 3 giây từ lúc vào kho tới lúc lên topic.
+
+## 13. Kiểm thử và điều kiện hoàn thành
+
+Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integration` hiện có. Đồng hồ được tiêm vào.
+
+| Nhóm | Ca |
+| --- | --- |
+| Đọc kho | Bản sao cùng nhóm và khác nhóm; bản gửi lại ở lát sau; hết hạn trong dung sai; chặn theo epoch và mọi epoch; nội dung theo lần ghi đầu; trần M tính riêng từng luật |
+| Luật đếm | Đúng ngưỡng và quá một; đủ ngưỡng nhờ sự kiện đến muộn; hai đầu cách đúng độ dài cửa sổ; cửa sổ vắt qua hai ô giờ; **cửa sổ 6 giờ với 12 lần cách nhau 30 phút**; gửi bù 3 giờ không cộng dồn; máy sai đồng hồ; luật bật giữa cuộc tấn công |
+| **Đối chiếu ngẫu nhiên** | Sinh ngẫu nhiên sự kiện gửi muộn và bản sao. Hợp kết quả của nhiều lát nhỏ, kết quả của một lát lớn và kết quả tính tay bằng Go phải bằng nhau. Làm lại với một phần sự kiện bị chặn rồi gỡ, cửa sổ 10, 90 và 180 phút: quét thường hợp với quét bù phải bằng tính tay |
+| Gỡ chặn | Cửa sổ gồm phần vừa gỡ và phần ghi kho sau đó; gỡ khi luật đang tạm dừng; 8 bản cùng thấy phạm vi đổi chỉ sinh một khoảng trống |
+| Lát quá nặng | Một IP dò 1.000 lần mỗi giây trong 10 phút: vẫn có cảnh báo, có khoảng trống `overflow`, các luật khác không trễ. 5 lát đọc gọn liền nhau chỉ sinh một khoảng trống |
+| Trần lưu | Chạm trần mỗi cảnh báo thì có bản tin `count = 0` với giờ cuối mới; hết 50.000 thì thực thể mới vẫn có cảnh báo; hết 100.000 thì ghi `overflow`; quét bù không ăn vào trần ngày; dòng đã có trong sổ không chiếm chỗ của dòng mới |
+| Đồng hồ | INSERT kéo dài 4 giây trong khi luật chạy mỗi giây, không sót sự kiện nào; đồng hồ kho lùi 30 giây thì luật 60 giây và luật đang tạm dừng cũng được lùi mốc; đồng hồ PostgreSQL lùi 5 giờ thì luật vẫn chạy và cooldown vẫn gửi |
+| Gộp lô | 6 luật bật lệch nhau nhập một lô sau tối đa hai vòng; luật đang lỗi chạy riêng, luật còn lại vẫn chung lô |
+| Sổ khớp | Dừng trước commit; mất thẻ; luật bị sửa giữa lượt; phạm vi chặn đổi giữa lượt; luật đã xoá không được nhận việc; quyền runtime không sửa được sổ khớp |
+| **Tranh chấp** | 8 bản chạy, 12 luật, có người sửa luật, đổi phạm vi chặn và gửi cooldown cùng lúc. Tổng số lần đã gửi bằng số dòng sổ khớp, không có deadlock |
+| Khoảng trống | Luật lỗi 10 lần rồi được sửa: khoảng trống tự quét xong và có đủ cảnh báo. Dịch vụ dừng, hoặc khoảng trống `failed` nằm chờ, quá thời hạn lưu ngắn nhất: có dòng `expired` và luồng 90 ngày vẫn được quét. Khoảng trống đang được quét thì lát lỗi mới tạo dòng riêng |
+| Pipe | Fuzz `Parse`; mọi giá trị người dùng đi bằng tham số; chuỗi chứa `%`, `_`, `\`, `'` khớp đúng nghĩa đen |
+| Đường ghi | Bật một luật hỏng trong khi Event sink ghi. Event sink không có lỗi nào |
+
+**Nghiệm thu trong lab** (thêm vào `make lab-events`):
+
+1. Chạy fixture KT-05 với luật "từ 3 lần đăng nhập sai". Topic `alert` có đúng một bản tin số lần 3.
+2. Phát lại cùng fixture. Không có bản tin mới.
+3. Dừng Detection engine, gửi thêm sự kiện, chạy lại. Đủ cảnh báo.
+4. Ngắt một Agent 5 phút, cho nối lại. Sự kiện gửi bù sinh cảnh báo.
+5. Tải 100 Agent, 200 sự kiện mỗi giây, 50 luật lọc và 10 luật đếm trong 15 phút: `scan_lag` dưới 10 giây, `Ack` và tra cứu vẫn đạt ngưỡng Phase 2 (kế hoạch, Q31).
+
+Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch.
+
+## 14. Thứ tự làm
+
+| Bước | Việc | Xong khi |
+| --- | --- | --- |
+| 1 | Sửa 04.3 lên v0.14, ADR 0001, ADR 0011, thêm ADR về bỏ view luật, GLOSSARY, 06.4 | Bạn duyệt |
+| 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, sửa lỗi ở việc mở 2 | Test Phase 2 giữ nguyên và xanh |
+| 3 | Migration `00002`, tài khoản `edr_detection` | Test quyền đạt |
+| 4 | Khung dịch vụ, DDL, `ledger` | Nhóm ca sổ khớp và tranh chấp đạt |
+| 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed | Ca lab 1–3 đạt. **Hết việc 3.1** |
+| 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên đạt |
+| 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
+| 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |
+| 9 | Luật chuyển thẳng, ba kịch bản TCVN, đo tải | Ca lab 4–5 đạt |
+
+Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. 06.19 cần có trước việc 3.2.
+
+## 15. Việc còn mở
+
+| # | Việc còn mở | Căn cứ | Ai | Khi nào |
+| --- | --- | --- | --- | --- |
+| 1 | **Kịch bản TCVN ghi khoá `mscfile`.** Agent không thu registry nên luật ở mục 3.4 chỉ bắt được khi khoá ghi bằng dòng lệnh. Ba hướng: (a) chấp nhận và công bố giới hạn; (b) nhờ đội Agent thu riêng nhóm khoá này; (c) bắt dấu hiệu kế tiếp là `eventvwr.exe` sinh tiến trình lạ, cần Agent gửi tên tiến trình cha, hiện chỉ có PID. **Đề xuất của người viết, chưa chốt:** (a) cho lab, xin (b) cho bản nghiệm thu. | [Kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md) · 04.2 mục 11 | PO, đội Agent | Trước bước 9 |
+| 2 | **Danh sách sự kiện hết bộ nhớ khi không lọc Agent.** Lỗi có từ Phase 2, tìm thấy khi đo cho LLD này. `readStore` chọn lần ghi đầu cho mọi sự kiện trong khoảng giờ rồi mới phân trang. 120.000 sự kiện dùng 157 MiB; 180.000 sự kiện vượt trần 256 MiB và console báo "chưa đọc được kho sự kiện". Mặc định 24 giờ thì chỉ cần hơn 2 sự kiện mỗi giây. Cách sửa đã đo: lấy trước số ứng viên vừa đủ một trang, 57 MiB và 1,1 giây trên 17 triệu dòng, kết quả giống hệt. | `internal/eventsearch/clickhouse.go`, hàm `readStore` | Dev backend | Bước 2, hoặc sửa riêng sớm hơn |
+| 3 | **Giới hạn thời gian INSERT của Event sink.** INSERT treo giữ mốc của mọi luật. `max_execution_time` dừng được INSERT và trả HTTP 408, nhưng chưa biết Vector coi 408 là lỗi tạm hay bỏ lô. Hiện chỉ cảnh báo khi mốc chậm. | Mục 4.1 · [LLD 9.1 mục 3.2](09-01-xu-ly-su-kien.md) | Dev backend | Bước 9 |
+| 4 | **Luật SQL của gói luật có ký.** Đã thử hướng hộp cát: Detection engine đọc sự kiện hợp lệ trước, đưa vào ClickHouse dạng bảng ngoài, rồi chạy SQL của luật bằng tài khoản không có quyền trên bảng nào. Tài khoản đó không đọc được `edr.events`, `system.query_log`, `url()`, `file()`. Cần gói luật và cách ký trước. | 04.3 mục 9.10, mục 17 việc mở 4 | Dev backend, PO | Khi có Update Service (06.20) |
+| 5 | **Đối chiếu lùi IoC.** Mục 7 có chỗ cho lý do `ioc`. Quét 500 IP trên 6 giờ dữ liệu mất 0,23 giây khi lọc theo cột `src_ip`. Hash và IP đích hiện chỉ có trong `raw`; 06.17 cần tách cột riêng trước khi quét lùi 7 ngày. | 04.3 mục 9.10–9.11 | Dev backend | Khi viết 06.17 |
+| 6 | **Ranh giới cửa sổ gộp.** Cửa sổ cố định bắt đầu 00:00 UTC, tức 07:00 giờ Việt Nam, ngay giờ vào ca. Cuộc tấn công qua giờ này thành hai cảnh báo. Có thể dời đầu cửa sổ sang giờ ít việc hơn, ví dụ 03:00 giờ Việt Nam, bằng một cấu hình của server. | Mục 8.1 | Người dùng | Trước bước 5 |
+| 7 | **Trường OCSF của bản tin.** `finding_info.analytic`, `attacks`, `related_events` và `risk_score` lấy theo trí nhớ về Detection Finding, chưa đối chiếu schema v1.4.0. Làm cùng 06.4 việc mở 14. | Mục 8.2 | Dev backend | Bước 5 |
+| 8 | **Bản cài và Máy.** Thực thể mặc định là bản cài, vì sự kiện chỉ có `agent_id`. Máy cài lại Agent trong ngày sẽ có hai cảnh báo. Alert Management có thể nối hai bản cài về một Máy khi hiển thị. | Mục 8.1 | Dev backend | Khi viết 06.19 |
+| 9 | **Trần số luật và kích thước thật.** Các trần ở mục 4.2 và 4.7 suy từ máy phát triển và dữ liệu tổng hợp. | R7 (03c) | Dev backend | Bước 9 |
+| 10 | **Ngưỡng đếm trên 500.** Câu đếm trả và lưu từng sự kiện của cửa sổ, nên N bị giới hạn ở 500. Luật cần ngưỡng hàng nghìn, ví dụ quét cổng, phải có cách đếm không lưu từng sự kiện. | Mục 3.3, 4.2 | Dev backend | Khi có luật cần tới |
