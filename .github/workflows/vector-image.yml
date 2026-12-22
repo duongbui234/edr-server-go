@@ -1,6 +1,6 @@
 # Build và đẩy image binary Vector đã vá (edr-vector-bin) lên GHCR (ADR 0012;
-# quyết định người dùng 21/12/2026). Package đang private (22/12/2026): muốn kéo
-# phải đăng nhập GHCR, tới khi mở public. Image edr-vector trong
+# quyết định người dùng 21/12/2026). Package phải public để CI và máy dev kéo
+# ảnh không cần đăng nhập. Image edr-vector trong
 # deploy/docker/service.Dockerfile chép binary từ ảnh này theo digest ghim,
 # nên CI và lab không phải biên dịch Rust (trước đây mỗi job mất hơn 15 phút
 # và hết hạn hoặc hết đĩa).

@@ -23,8 +23,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-# Image trên GHCR (package đang private, 22/12/2026: kéo và đọc nhãn cần
-# "docker login ghcr.io"). Chữ thường: tên image OCI không nhận chữ hoa.
+# Image trên GHCR (package phải public để kéo và đọc nhãn không cần đăng nhập).
+# Chữ thường: tên image OCI không nhận chữ hoa.
 image="ghcr.io/duongbui234/edr-vector-bin"
 # Dockerfile công thức; dòng ARG VECTOR_VERSION của nó cho phiên bản trong tag.
 recipe_dockerfile="deploy/docker/vector-bin.Dockerfile"
