@@ -2,13 +2,15 @@
 
 **HLD cha** [04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
 **Mã** 06.19<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2 ở mục 14, chưa có dịch vụ.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2 và 3 ở mục 14; chưa có API và trang Cảnh báo.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.2 và phần cảnh báo của việc 3.3 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: các tài liệu ở mục 1.3 (06.16, 06.23, 04.3), GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
 **Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt LLD này cùng sáu thay đổi kèm theo ở mục 1.3. (1) "Agent mới đăng ký" vẫn là cảnh báo, mức Thấp, gộp theo nhóm. (2) Mức độ và điểm của bốn cảnh báo hệ thống theo mục 3.2. (3) PostgreSQL dừng thì thử lại không giới hạn. (4) IP của Máy lấy từ IP nguồn của kết nối do Agent Gateway ghi. Sửa theo: mục 1.3, 3.5, 6.4, 14, việc mở 1, 2, 4, 9; 04.3 v0.15, 06.16, 06.23, 06.4, ADR 0001, 0005, `CODING_STANDARDS.md`, GLOSSARY, kế hoạch và README của thư mục. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: 06.1 (`agent.status` mang IP nguồn, trước bước 6); khối Protobuf và OpenAPI của 06.23, sửa cùng mã ở bước 4 và 6; `scripts/lab-restore.sh` (bước 3).
 
 **Thay đổi 22/12/2026** Triển khai bước 2 (`internal/contract/alertcontract`). Bảng giới hạn ở mục 3.1 thêm ba dòng mà bản đầu chưa nêu: trường thực thể, độ dài mã MITRE, và cỡ cả bản tin. Vượt 1.000 bản cài thì giữ mỗi nhóm một bản cài trước, để không nhóm nào mất cảnh báo. Tên luật toàn khoảng trắng được thay bằng ID luật. Cảnh báo không phải nguồn `system` mà thiếu bản cài thì bị từ chối. Mục 3.1 thêm quy tắc đổi khuôn về sau. Mục 8 nêu `recordcontract`, phần header dùng chung với `agent.status`. Sửa theo: mục 3.1, 4, 8, 14; [06.16 mục 5, 8.1, 14](16-detection-engine-va-luat.md). Chưa sửa theo: không có.
+
+**Thay đổi 22/12/2026** Triển khai bước 3 (`internal/alertmanagement`: nhận, lưu, vị trí đọc, bản ghi hỏng). Viết mã và thử lỗi cho thấy ba chỗ bản đầu chưa nêu. (1) Kho được khôi phục trong lúc dịch vụ chạy mà topic yên thì không có bản ghi nào kích hoạt bước 6, nên cảnh báo bị lùi mất có thể thiếu cả đêm. Dịch vụ so vị trí với kho mỗi 30 giây khi topic yên. (2) Topic bị xoá rồi tạo lại trong lúc dịch vụ chạy thì client Kafka giữ ID cũ và đứng mãi. Dịch vụ gặp `UNKNOWN_TOPIC_ID` thì tự vào lại group; bên gửi thì vẫn phải khởi động lại. (3) Không giao lại partition khi còn ghi dở. Một lượt review độc lập thêm năm chỗ, đều đã sửa. (4) Phải tìm khoảng mất ở mọi bản ghi, không chỉ bản ghi đầu tiên. (5) Kho có vị trí cao hơn không phải là kho bị khôi phục. (6) Broker treo thì client Kafka đóng không có hạn; dịch vụ cắt sau 3 giây. (7) Câu thêm sự kiện mẫu và đối tượng bỏ phần đã có trước khi tính chỗ còn lại. (8) Xoá theo hạn đi từ bản ghi hỏng tới cảnh báo, cùng thứ tự khoá với `rejects retry`, để hai việc không chờ nhau. Sửa theo: mục 3.3, 3.4, 4, 8, 11, 13, 14; `scripts/lab-restore.sh`; README của repo và của thư mục. Dòng này giải quyết phần `scripts/lab-restore.sh` của dòng duyệt ở trên. Chưa sửa theo: hướng dẫn đọc Phase 3 (`docs/phase/`), viết khi hết phase.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -228,13 +230,17 @@ ON CONFLICT (alert_id, agent_id, group_id) DO UPDATE SET
 
 -- (4) Sự kiện mẫu, dừng ở 50. Đếm không bị tranh chấp vì bước 2 đã khoá dòng alert.
 INSERT INTO alert_event (alert_id, event_id, agent_id, group_id, event_time, expires_at, disposition_id)
-SELECT $1, u.* FROM unnest($2::bytea[], $3::uuid[], $4::uuid[], $5::timestamptz[], $6::timestamptz[], $7::smallint[]) AS u
+SELECT $1, u.* FROM unnest($2::bytea[], $3::uuid[], $4::uuid[], $5::timestamptz[], $6::timestamptz[], $7::smallint[])
+  AS u (event_id, agent_id, group_id, event_time, expires_at, disposition_id)
+-- Bỏ phần đã có trước khi LIMIT tính chỗ, nếu không nó chiếm chỗ của phần mới.
+WHERE NOT EXISTS (SELECT FROM alert_event e WHERE e.alert_id = $1 AND e.event_id = u.event_id)
 LIMIT greatest(0, 50 - (SELECT count(*) FROM alert_event WHERE alert_id = $1))
 ON CONFLICT DO NOTHING;
 
 -- (5) Đối tượng, cùng cách, dừng ở 100.
 INSERT INTO alert_observable (alert_id, name, type_id, value)
-SELECT $1, u.* FROM unnest($2::text[], $3::smallint[], $4::text[]) AS u
+SELECT $1, u.* FROM unnest($2::text[], $3::smallint[], $4::text[]) AS u (name, type_id, value)
+WHERE NOT EXISTS (SELECT FROM alert_observable o WHERE o.alert_id = $1 AND o.name = u.name AND o.value = u.value)
 LIMIT greatest(0, 100 - (SELECT count(*) FROM alert_observable WHERE alert_id = $1))
 ON CONFLICT DO NOTHING;
 
@@ -268,9 +274,15 @@ SELECT next_offset FROM alert_position WHERE topic = $1 AND partition = $2;
 
 **Khôi phục khi dịch vụ đang chạy.** Alert Management chờ được PostgreSQL dừng (mục 3.5), nên có thể nó vẫn sống qua một lần khôi phục, giữ vị trí 500 trong bộ nhớ trong khi kho đã lùi về 320. Ghi đè 501 vào lúc đó là mất phần 320–499 vĩnh viễn. Đã thử với consumer thật: ghi đè thì còn 35 trên 85 bản tin. Bước 6 chỉ ghi khi vị trí trong kho đúng bằng giá trị đang giữ; lệch thì huỷ giao dịch, đóng consumer, vào lại group và chọn lại vị trí từ đầu. Hai bản chạy chồng nhau lúc chuyển giao cũng được chặn bằng cách này.
 
-Đọc lại luôn vô hại nhờ sổ bản tin, nên chọn vị trí thấp hơn không bao giờ sai, chỉ tốn thời gian. Bản sao cũ hơn 7 ngày (hạn lưu của topic) thì phần quá hạn mất: bản ghi đầu tiên nhận được có offset lớn hơn vị trí đã chọn. Khi đó Alert Management ghi log mức lỗi và tăng `edr_alert_position_gap_total`. Trạng thái do SOC đổi sau lúc sao lưu thì không lấy lại được.
+Bước 6 chỉ chạy khi có bản ghi mới. Topic yên thì không ai biết kho đã lùi, nên cứ 30 giây không có bản ghi nào, dịch vụ so vị trí đang giữ với `alert_position` một lần. Kho thấp hơn thì vào lại group như trên. Kho cao hơn nghĩa là partition đã sang bản khác và bản đó đọc tiếp, nên chỉ bỏ partition ra khỏi danh sách đang giữ; vào lại group ở đây thì hai bản sẽ thay nhau làm vậy mãi.
 
-Với franz-go, chỗ gắn là `kgo.AdjustFetchOffsetsFn`; hàm này thử lại tới khi đọc được PostgreSQL, group không bị mất trong lúc chờ. Group là `edr-alert-management-v1`, chỉ đánh dấu offset đã commit (`AutoCommitMarks`), giống consumer `agent.status`.
+Đọc lại luôn vô hại nhờ sổ bản tin, nên chọn vị trí thấp hơn không bao giờ sai, chỉ tốn thời gian. Bản sao cũ hơn 7 ngày (hạn lưu của topic) thì phần quá hạn mất. PostgreSQL kẹt hơn 7 ngày trong lúc dịch vụ vẫn chạy cũng vậy: franz-go tự nhảy tới bản ghi cũ nhất còn lại mà không báo lỗi. Vì thế mọi bản ghi, không riêng bản ghi đầu tiên, đều được so với offset nhỏ nhất chưa xử lý; lớn hơn thì Alert Management ghi log mức lỗi và tăng `edr_alert_position_gap_total`. Trạng thái do SOC đổi sau lúc sao lưu thì không lấy lại được.
+
+Với franz-go, chỗ gắn là `kgo.AdjustFetchOffsetsFn`; hàm này thử lại tới khi đọc được PostgreSQL, group không bị mất trong lúc chờ. Group là `edr-alert-management-v1`, chỉ đánh dấu offset đã commit (`AutoCommitMarks`), giống consumer `agent.status`. Ba chỗ khác consumer đó:
+
+- `BlockRebalanceOnPoll`: partition không bị giao cho bản khác khi còn ghi dở một lượt bản ghi. Mỗi lượt lấy nhiều nhất 64 bản ghi.
+- `ConsumeResetOffset(AtStart)`: broker mất dữ liệu ở đoạn không xác định được thì đọc lại từ đầu topic. Mặc định của franz-go chỉ lùi một phút. Chưa có test: Redpanda một nút không dựng lại được tình huống này.
+- Gặp `UNKNOWN_TOPIC_ID` thì đóng client và vào lại group. Mã lỗi này nghĩa là topic đã bị xoá rồi tạo lại cùng tên; franz-go giữ ID cũ suốt đời client nên chờ thêm không giúp gì.
 
 ### 3.5 Bản ghi hỏng và lỗi tạm thời
 
@@ -419,7 +431,7 @@ GRANT SELECT, INSERT, DELETE ON alert_reject TO alert_management_runtime; -- DEL
 
 Bảng `audit_events` có cột `details` và quyền chỉ thêm, theo thư viện kiểm toán chung (06.23), giống Event Search.
 
-**Hạn lưu.** Cảnh báo giữ 365 ngày (04.3 mục 12.2) tính từ `last_received_at`, không phân biệt trạng thái. Mỗi giờ xoá các dòng quá hạn, 500 dòng một giao dịch, dùng `FOR UPDATE SKIP LOCKED` để không chờ người đang xử lý. Mỗi đợt có xoá thì ghi một dòng kiểm toán với số lượng. Topic `alert` đặt `retention.ms` 7 ngày và `segment.ms` 1 ngày ở `provision.sh` (mục 1.3).
+**Hạn lưu.** Cảnh báo giữ 365 ngày (04.3 mục 12.2) tính từ `last_received_at`, không phân biệt trạng thái. Mỗi giờ xoá các dòng quá hạn, 500 dòng một giao dịch, dùng `FOR UPDATE SKIP LOCKED` để không chờ người đang xử lý. Mỗi đợt xoá `alert_reject` trước rồi tới `alert`, cùng thứ tự khoá với `rejects retry`. Mỗi đợt có xoá thì ghi một dòng kiểm toán với số lượng. Topic `alert` đặt `retention.ms` 7 ngày và `segment.ms` 1 ngày ở `provision.sh` (mục 1.3).
 
 ## 5. Xử lý cảnh báo
 
@@ -611,8 +623,9 @@ Alert sink của Phase 5 viết bằng VRL, còn chỗ này viết bằng Go ([k
 internal/contract/alertcontract   Message, Encode, NewRecord, Decode, công thức alert_id, bốn luật hệ thống
 internal/contract/recordcontract  hai header edr-type, edr-version và sáu mã lỗi, dùng chung với agent.status
 internal/alertmanagement
-  store.go       Apply, Reject, SetStatus, List, Get, Count, Purge, Position: nơi duy nhất có SQL
+  store.go       Apply, Reject, RetryReject, SetStatus, List, Get, Count, Purge, StoredPosition: nơi duy nhất có SQL
   consumer.go    vòng đọc topic, thử lại, chọn vị trí bắt đầu
+  metrics.go     số đo ở mục 12
   server.go      gRPC: kiểm vai trò và tham số, gọi store, đổi lỗi sang mã
   export.go      dựng CEF và STIX từ hồ sơ, không chạm mạng hay database
   cli.go         rejects list, rejects retry
@@ -935,12 +948,12 @@ Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ l�
 | Alert Management dừng 2 giờ | Chạy lại từ vị trí đọc, xử lý bù | Cảnh báo tới muộn, số đúng |
 | Dừng sau commit, trước khi báo offset | Bản tin được giao lại, sổ bản tin chặn | Không có gì khác |
 | PostgreSQL dừng | Thử lại, giữ vị trí. Đọc trả 503 | "Chưa đọc được cảnh báo", danh sách cũ còn trên màn hình |
-| Redpanda dừng | Đọc và đổi trạng thái vẫn chạy | Cảnh báo mới tới muộn |
+| Redpanda dừng | Đọc và đổi trạng thái vẫn chạy. Tắt dịch vụ lúc này mất nhiều nhất 3 giây chờ rời group | Cảnh báo mới tới muộn |
 | Bản ghi hỏng | Vào `alert_reject`, đọc tiếp | Không thấy cảnh báo đó tới khi `rejects retry`; có cảnh báo vận hành |
 | Detection engine hoặc Event Search dừng | Hồ sơ vẫn đọc được | Phần sự kiện báo "chưa đọc được", các phần khác bình thường |
 | Khôi phục PostgreSQL của Alert Management | Vị trí đọc lùi theo, đọc lại từ topic. Dịch vụ quên dừng cũng không ghi đè vị trí (mục 3.4) | Không mất cảnh báo trong 7 ngày. Trạng thái đổi sau lúc sao lưu bị mất |
 | Khôi phục PostgreSQL của Detection engine | Nó quét lại và sinh bản tin với ID mới | Số lần có thể bị cộng thêm (06.16 mục 11) |
-| Topic `alert` bị xoá và tạo lại | Khởi động lại Alert Management. Offset cũ không còn, đọc từ đầu topic mới | Không có gì khác |
+| Topic `alert` bị xoá và tạo lại | Alert Management tự vào lại group sau khoảng 15 giây (đã đo với cấu hình mặc định), đọc từ đầu topic mới. Phải khởi động lại bên gửi (Agent Management, Identity & Access): client của chúng báo `UNKNOWN_TOPIC_ID` cho tới lúc đó, bản tin nằm chờ trong outbox | Cảnh báo tới muộn. Bản tin chưa đọc của topic cũ thì mất |
 | Hai bản cùng đọc một partition lúc chuyển giao | Sổ bản tin chặn cộng hai lần. Bản nào thấy vị trí đã bị đổi thì huỷ giao dịch và vào lại group | Không có gì khác |
 | Máy sai đồng hồ | Giờ phát sinh sai, giờ nhận đúng | Danh sách vẫn đúng thứ tự |
 
@@ -975,7 +988,7 @@ Test chạy trên PostgreSQL và Redpanda thật như `test/integration` hiện 
 | **Thứ tự** | Xáo ngẫu nhiên một tập bản tin nhiều lần: mọi cột của `alert` và `alert_agent` trừ giờ nhận phải giống nhau, và tổng sổ bản tin bằng số lần |
 | Gộp | `count = 0` là bản tin đầu; luật lên phiên bản giữa cửa sổ; mức độ tăng rồi giảm; `partial`; 51 sự kiện; Máy đổi nhóm giữa cửa sổ; bản tin 1.000 bản cài; luật đổi trường gộp giữa cửa sổ |
 | Giới hạn của `Encode` | Mỗi hàng ở bảng mục 3.1 một ca: dữ liệu quá dài vẫn gửi được và `Decode` nhận được; hai thực thể chỉ khác nhau sau ký tự 1.024 có hai `alert_id`; fuzz: mọi chuỗi đưa vào `Encode` đều qua được `Decode` |
-| Vị trí đọc | Dừng sau commit trước khi báo offset; khôi phục PostgreSQL về giữa chừng rồi đọc bù ra đúng kết quả; **khôi phục khi consumer đang chạy**; hai consumer cùng giữ một partition; group bị xoá; topic bị tạo lại; vị trí đã bị xoá theo hạn của topic |
+| Vị trí đọc | Dừng sau commit trước khi báo offset; khôi phục PostgreSQL về giữa chừng rồi đọc bù ra đúng kết quả; **khôi phục khi consumer đang chạy**; hai consumer cùng giữ một partition; group bị xoá; topic bị tạo lại, cả khi consumer đang chạy; vị trí đã bị xoá theo hạn của topic; bản thứ hai vào group khi bản thứ nhất còn ghi dở; hai bản chia nhau hai partition mà topic yên; PostgreSQL kẹt lâu hơn hạn lưu của topic; broker treo lúc tắt dịch vụ |
 | Bản ghi hỏng | Mỗi mã lỗi một ca; ký tự NUL; PostgreSQL dừng 90 giây không bỏ bản tin nào; `rejects retry` sau khi sửa, và vị trí đọc không đổi; hai bản ghi hỏng khác nhau ở cùng offset sau khi tạo lại topic; bản ghi khuôn cũ thật của Phase 1 không vào `alert_reject` |
 | Trạng thái | Đủ 16 cặp trước, sau; hai SOC cùng bấm; bản tin tới giữa lúc xem và lúc bấm; 1 trong 100 cảnh báo bị người khác đổi thì không cái nào đổi; làm hỏng kiểm toán; yêu cầu bị từ chối có dòng kiểm toán `failure`; đủ 100 cảnh báo kèm lý do dài nhất qua được API Gateway; đóng rồi có bản tin `count = 0` |
 | **Tranh chấp** | 4 bản nhận, 4 SOC đổi hàng loạt theo thứ tự ngẫu nhiên và việc xoá theo hạn cùng chạy trên 20 cảnh báo: không deadlock, tổng sổ bản tin bằng số lần, lịch sử liền mạch |
@@ -1001,10 +1014,10 @@ Ca 1–4 là điều kiện hoàn thành của việc 3.2; ca 6 thuộc việc 3
 | --- | --- | --- |
 | 1 | Sửa 06.16, 06.23, 04.3 v0.15, GLOSSARY theo mục 1.3 | **Đã xong** (22/12/2026) |
 | 2 | `alertcontract`: bản tin, hai khuôn, công thức `alert_id`, luật hệ thống. Dùng chung với 06.16 bước 5 | **Đã xong** (22/12/2026): test đơn vị, fuzz hai chiều và bản ghi Phase 1 thật đều đạt |
-| 3 | Khung dịch vụ, DDL, giao dịch nhận, vị trí đọc, bản ghi hỏng | Nhóm loại trùng, thứ tự, vị trí đọc, bản ghi hỏng đạt; ca lab 1 đạt bằng khuôn cũ |
+| 3 | Khung dịch vụ, DDL, giao dịch nhận, vị trí đọc, bản ghi hỏng | **Đã xong** (22/12/2026): nhóm loại trùng, thứ tự, gộp, vị trí đọc, bản ghi hỏng đạt; ca lab 1 (bằng khuôn cũ) và ca lab 5 đạt |
 | 4 | gRPC, REST, quyền, danh sách và đổi trạng thái; trang Cảnh báo | Nhóm trạng thái, tranh chấp, phạm vi đạt; ca lab 2–4. **Hết việc 3.2** |
 | 5 | Agent Management và Identity & Access đổi sang khuôn mới | Cảnh báo hệ thống có tên Máy và nhóm; `make lab-upgrade` đạt |
-| 6 | Đọc sự kiện theo ID kèm giờ, trang chi tiết | Ca lab 5–6 đạt |
+| 6 | Đọc sự kiện theo ID kèm giờ, trang chi tiết | Ca lab 6 đạt |
 | 7 | Xuất CEF và STIX | Nhóm xuất đạt |
 
 Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh báo thật lên topic. Có thể làm trước hoặc song song với 06.16 bước 2–4.

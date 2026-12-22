@@ -39,8 +39,18 @@ provision_user event-sink "$EDR_KAFKA_EVENT_SINK_PASSWORD"
 provision_user dlq "$EDR_KAFKA_DLQ_PASSWORD"
 provision_user dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD"
 provision_user restore "$EDR_KAFKA_RESTORE_PASSWORD"
+provision_user alert-management "$EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD"
 
-rpk topic create --if-not-exists --partitions 1 --replicas 1 alert
+# Topic alert (LLD 06.19 mục 3.1): bản tin cảnh báo của Agent Management,
+# Identity & Access và Detection engine, Alert Management đọc. Giữ 7 ngày =
+# 604800000 ms: Alert Management dừng tới mức đó vẫn đọc tiếp được, và một
+# bản sao PostgreSQL cũ tới mức đó còn đọc lại được phần thiếu. segment.ms
+# 1 ngày = 86400000 ms: broker chỉ xoá theo hạn từng segment đã đóng, mà
+# topic ít bản tin có thể giữ một segment mở nhiều tuần. --if-not-exists
+# không đổi cấu hình topic có sẵn trên volume cũ, nên alter-config đặt lại
+# cả hai mỗi lần dựng.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c segment.ms=86400000 alert
+rpk topic alter-config alert --set retention.ms=604800000 --set segment.ms=86400000
 # Topic trạng thái và lệnh của Phase 1, giữ dữ liệu trên volume cũ.
 rpk topic create --if-not-exists --partitions 1 --replicas 1 agent.status
 rpk topic create --if-not-exists --partitions 1 --replicas 1 agent.downlink
@@ -92,6 +102,10 @@ grant agent-management write --topic alert,agent.downlink
 grant agent-management read --topic agent.status
 grant agent-management read --group edr-agent-management-presence-v1
 grant identity-access write --topic alert
+# Alert Management chỉ đọc: nó không ghi topic nào, kể cả DLQ (bản ghi hỏng
+# vào bảng alert_reject của nó, LLD 06.19 mục 3.5).
+grant alert-management read --topic alert
+grant alert-management read --group edr-alert-management-v1
 grant event-normalize read --topic agent.events.raw,agent.scan
 grant event-normalize read --group edr-event-normalize,edr-event-normalize-scan
 grant event-normalize write --topic events.norm,events.raw.dlq,agent.scan.dlq

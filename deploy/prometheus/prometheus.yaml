@@ -65,3 +65,13 @@ scrape_configs:
       - source_labels: [__name__]
         regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)
         action: keep
+  # Alert Management (LLD 06.19 mục 12): bản ghi hỏng đang chờ, độ trễ nhận,
+  # số lần thử lại và các lần lệch vị trí đọc topic alert.
+  - job_name: alert-management
+    honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
+    static_configs:
+      - targets: ['alert-management:9090']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: edr_alert_.*
+        action: keep

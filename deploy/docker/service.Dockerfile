@@ -146,6 +146,12 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/app/edr-event-search", "healthcheck"]
 ENTRYPOINT ["/app/edr-event-search"]
 
+# Alert Management ở bước đọc topic alert chưa mở cổng nào ngoài cổng quản trị.
+FROM runtime AS edr-alert-management
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/app/edr-alert-management", "healthcheck"]
+ENTRYPOINT ["/app/edr-alert-management"]
+
 # Agent giả lập: công cụ test, không phải service, nên không có HEALTHCHECK.
 FROM runtime AS edr-agent-sim
 COPY --from=build --chown=nonroot:nonroot /out/fs/var/lib/edr-agent-sim /var/lib/edr-agent-sim

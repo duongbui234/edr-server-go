@@ -122,6 +122,19 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        alert-management:
+          # Alert Management nhận cảnh báo qua hợp đồng topic alert, không
+          # import code của bên phát (LLD 06.19 mục 8).
+          files: ["**/internal/alertmanagement/**", "**/cmd/edr-alert-management/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: Alert Management không import code của container khác (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/alertmanagement
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
 
         dlq:
           # Công cụ vận hành DLQ của khối Xử lý log (04.3 mục 11.4 "Topic

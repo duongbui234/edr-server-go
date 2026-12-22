@@ -32,7 +32,7 @@ make check       # đủ các bước của CI: hợp đồng protobuf, ảnh Ve
 make proto-generate  # sinh lại gen/ sau khi sửa proto/
 make lab-smoke   # dựng lab Compose (PostgreSQL, Redpanda, ClickHouse, Vector và các service) và chạy smoke test
 make lab-upgrade # thử nâng cấp dữ liệu và danh tính KT-05 từ Phase 0 trong project Compose tạm
-make lab-events  # nghiệm thu luồng sự kiện Phase 2 (KT-05, phát lại, khôi phục, lịch sử bảo vệ) trong project Compose tạm
+make lab-events  # nghiệm thu luồng sự kiện Phase 2 (KT-05, phát lại, khôi phục, lịch sử bảo vệ) và nhận cảnh báo Phase 3 trong project Compose tạm
 make lab-load    # thử tải mốc 2B (100 Agent: tải đều, ngắt mạng, dừng ClickHouse), khoảng một giờ, không nằm trong make check
 make lab-down    # dừng lab, giữ dữ liệu (make lab-clean để xoá cả dữ liệu)
 ```
@@ -69,11 +69,18 @@ Web Console chạy trên HTTPS của API Gateway, mặc định chỉ nghe ở `
 scripts/compose.sh exec identity-access /app/edr-identity-access admin init --username admin   # nhập mật khẩu ẩn, tối thiểu 12 ký tự
 ```
 
-Administrator tạo người dùng, đổi vai trò, khoá, đặt lại mật khẩu, buộc đăng xuất và sửa cấu hình bảo mật trên màn **Người dùng**. Sai mật khẩu 5 lần liên tiếp khoá tạm tài khoản 15 phút và gửi cảnh báo lên topic `alert` của Redpanda. Khi không còn Administrator nào đăng nhập được, người có sudo trên máy chủ khôi phục tại chỗ (có kiểm toán, không tạo tài khoản mới):
+Administrator tạo người dùng, đổi vai trò, khoá, đặt lại mật khẩu, buộc đăng xuất và sửa cấu hình bảo mật trên màn **Người dùng**. Sai mật khẩu 5 lần liên tiếp khoá tạm tài khoản 15 phút và gửi cảnh báo lên topic `alert` của Redpanda. Alert Management đọc topic này và gộp cảnh báo vào PostgreSQL; trang Cảnh báo chưa có ([06.19](docs/06-thiet-ke-chi-tiet/19-alert-management.md)). Khi không còn Administrator nào đăng nhập được, người có sudo trên máy chủ khôi phục tại chỗ (có kiểm toán, không tạo tài khoản mới):
 
 ```sh
 sudo scripts/admin-recover.sh list                                              # in ID các Administrator
 sudo scripts/admin-recover.sh recover --user-id <ID> --reason access_lost       # hoặc --reason admin_ip_blocked --rescue-cidr <CIDR>
+```
+
+Bản tin cảnh báo sai khuôn, hoặc PostgreSQL không nhận, được giữ nguyên byte trong bảng `alert_reject` 30 ngày. `edr_alert_rejects_waiting` khác 0 nghĩa là có cảnh báo SOC chưa thấy:
+
+```sh
+scripts/compose.sh exec -T alert-management /app/edr-alert-management rejects list    # mỗi bản ghi hỏng một dòng, rồi total=N
+scripts/compose.sh exec -T alert-management /app/edr-alert-management rejects retry   # xử lý lại sau khi đã sửa mã hoặc nâng cấp
 ```
 
 Trong **Token đăng ký**, Administrator tạo nhóm Máy, chọn nhóm có sẵn để cấp token và sao chép bí mật ngay khi được cấp. Nút **Làm mới** cập nhật số lượt sau khi Agent đăng ký. Thu hồi theo ID chặn bản cài mới dùng token đó. Chứng chỉ đã cấp giữ hạn sử dụng riêng.

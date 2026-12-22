@@ -55,6 +55,14 @@ ch_auth_failed='Authentication failed'
 # Thông điệp khi ClickHouse từ chối truy vấn vì thiếu quyền (mã 497).
 ch_access_denied='ACCESS_DENIED'
 
+# locked_alert_counts đạt khi Alert Management có đúng một cảnh báo khoá tạm
+# của tài khoản $1 (user_id) với số lần $2 (LLD 06.19 mục 13, ca 1). Đọc thẳng
+# bảng vì API cảnh báo chưa có.
+locked_alert_counts() {
+  test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+    "SELECT title || ':' || event_count FROM alert WHERE entity_value = '$1'")" = "Tài khoản quản trị bị khoá tạm:$2"
+}
+
 # container_id in ID container của service $1 trong lab.
 container_id() { "${compose[@]}" ps -q "$1"; }
 
@@ -195,6 +203,7 @@ wait_ready() {
     "${compose[@]}" exec -T agent-gateway /app/edr-agent-gateway healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T identity-access /app/edr-identity-access healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T event-search /app/edr-event-search healthcheck >/dev/null 2>&1 &&
+    "${compose[@]}" exec -T alert-management /app/edr-alert-management healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck >/dev/null 2>&1; do
     ((SECONDS < deadline)) || return 1
     sleep 1
@@ -231,6 +240,8 @@ check "api-gateway /readyz đạt (gồm gọi được Identity & Access qua mT
 
 check "Event Search /readyz đạt (gồm ping database kiểm toán)" \
   "${compose[@]}" exec -T event-search /app/edr-event-search healthcheck
+check "Alert Management /readyz đạt (gồm ping database riêng và việc nhận cảnh báo)" \
+  "${compose[@]}" exec -T alert-management /app/edr-alert-management healthcheck
 
 echo "Kho dữ liệu (việc 0.2)"
 for svc in redpanda clickhouse event-normalize event-sink; do
@@ -327,6 +338,10 @@ check "Gateway không tạo được topic" fails_with 'CLUSTER_AUTHORIZATION_FA
   redpanda_as agent-gateway "$EDR_KAFKA_AGENT_GATEWAY_PASSWORD" topic create edr-smoke-denied
 check "Event sink không được ghi topic alert" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
   redpanda_as event-sink "$EDR_KAFKA_EVENT_SINK_PASSWORD" topic produce alert <<<"edr-smoke"
+check "Alert Management không được ghi topic nó đọc" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
+  redpanda_as alert-management "$EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD" topic produce alert <<<"edr-smoke"
+check "Alert Management không đọc được sự kiện thô" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as alert-management "$EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD" topic consume agent.events.raw -n 1
 check "Đối soát không được ghi topic nguồn" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
   redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic produce agent.events.raw <<<"edr-smoke"
 check "Đối soát không được xem tiến độ consumer group" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
@@ -360,10 +375,10 @@ check "agent-management mount volume khoá CA" grep -qx "${project}_ca-key" <(mo
 check "agent-gateway KHÔNG mount volume khoá CA" fails grep -qx "${project}_ca-key" <(mounts agent-gateway)
 # Khoá ký Internal CA chỉ ở one-shot internal-ca-init; mọi service chạy lâu
 # chỉ có volume chứng chỉ nội bộ riêng của mình (ADR 0007, 0008).
-for svc in agent-management agent-gateway identity-access api-gateway event-search; do
+for svc in agent-management agent-gateway identity-access api-gateway event-search alert-management; do
   check "$svc KHÔNG mount volume khoá Internal CA" fails grep -qx "${project}_internal-ca-key" <(mounts "$svc")
 done
-for svc in identity-access api-gateway event-search; do
+for svc in identity-access api-gateway event-search alert-management; do
   check "$svc KHÔNG mount volume khoá Agent CA" fails grep -qx "${project}_ca-key" <(mounts "$svc")
 done
 
@@ -683,6 +698,7 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   # tiên; timeout giới hạn thời gian chờ khi worker chưa gửi.
   check "khoá tạm sau lần sai thứ 5 phát cảnh báo lên topic alert" \
     grep -q "\"user_id\":\"$smoke_user\"" <(redpanda_rpk topic consume alert --offset start --format '%v\n')
+  check "Alert Management ghi thành một cảnh báo khoá tạm, số lần 1" eventually 30 locked_alert_counts "$smoke_user" 1
   check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \
     -H "X-CSRF-Token: $csrf" "$console_base/api/v1/auth/logout")" = 204
   rm -f "$jar"
@@ -725,6 +741,7 @@ agentgateway agent_gateway_migration EDR_AGENT_GATEWAY_DB_MIGRATION_PASSWORD edr
 identityaccess identity_access_migration EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD edr_identity_access
 dlq dlq_migration EDR_DLQ_DB_MIGRATION_PASSWORD edr_dlq
 eventsearch event_search_migration EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD edr_event_search
+alertmanagement alert_management_migration EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD edr_alert_management
 EOS
 check "mọi service sẵn sàng sau khi dựng lại (CA và chứng chỉ Gateway còn)" wait_ready
 check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \
@@ -746,6 +763,13 @@ check "Event normalize chỉ thêm 4–6 sau khi dựng lại, không xử lý l
 # 4–6; ghi lại 1–3 thì kho có bản sao vật lý của 1–3.
 check "Event sink chỉ ghi thêm 4–6 sau khi dựng lại, không ghi lại 1–3" \
   eventually 60 store_seqs_are "$agent_id" "1 2 3 4 5 6"
+# Alert Management đọc tiếp từ vị trí đã lưu, không cộng lại bản tin cũ, và mọi
+# bản ghi trên topic alert của lab đều đọc được.
+if [[ -n "${smoke_user:-}" ]]; then
+  check "cảnh báo khoá tạm vẫn có số lần 1 sau khi dựng lại" locked_alert_counts "$smoke_user" 1
+fi
+check "Alert Management không có bản ghi cảnh báo hỏng" \
+  test "$("${compose[@]}" exec -T alert-management /app/edr-alert-management rejects list)" = "total=0"
 check "migration kho sự kiện không chạy lại (đúng $ch_migrations phiên bản)" \
   test "$(event_store_migrations)" = "$ch_migrations"
 for store in "${stores[@]}"; do
@@ -811,6 +835,8 @@ reconcile_line="$(grep -o 'receive-hold reconcile .*' <<<"$reconciled" || true)"
 check "đối soát gỡ 7–9 khi topic nguồn và kho khớp (${reconcile_line:-không có kết quả})" \
   grep -q 'receive-hold reconcile agents=1 released=3 pending=0 kept=0 failed=0' <<<"$reconciled"
 check "agent $agent_id không còn khoảng chặn" test -z "$(holds_of "$agent_id")"
+check "Prometheus thấy số bản ghi cảnh báo hỏng là 0" \
+  eventually 60 prom_has 'edr_alert_rejects_waiting==0'
 check "Prometheus thấy không còn khoảng chặn" \
   eventually 60 prom_has 'edr_agent_management_receive_holds==0'
 rm -rf "$backup_dir"
