@@ -16,7 +16,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/02-ghi-lo-len-redpanda-truoc-khi-ack`, merge `750ada5` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/02-ghi-lo-len-redpanda-truoc-khi-ack`, merge `9b485e5` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -28,7 +28,7 @@ Bằng chứng theo tiêu chí:
 6. Gateway ghi lô bằng `KafkaBusWriter` (producer đồng bộ `acks=all`), tách khỏi `StatusPublisher` của tin trạng thái kết nối (cho phép mất tin).
 7. `TestKT05BatchesAreOnRawTopicBeforeAck` chạy KT-05 hai lần cùng tệp trạng thái: bus có đúng các bản ghi đã gửi, lần hai gửi tiếp sau mốc 3, không gửi lại phần đã `Ack`.
 
-Lượt sửa cuối: `bbf6277` gọn đường nhận; không đổi hành vi kiểm ở đây.
+Lượt sửa cuối: `ec2cffd` gọn đường nhận; không đổi hành vi kiểm ở đây.
 
 Lệch khỏi ticket: không có.
 

@@ -4,7 +4,7 @@ Status: ready-for-agent
 
 **Phạm vi đã thống nhất ngày 19/12/2026** theo Q1–Q47 trong [kế hoạch triển khai, Phase 1, việc 1.1–1.5](../../docs/04-ke-hoach-trien-khai-backend-va-console.md). Dùng [thuật ngữ EDR Server](../../GLOSSARY.md). Các số Q bên dưới dẫn về quyết định trong kế hoạch.
 
-**Duyệt thiết kế Phase 1 ngày 19/12/2026.** Người dùng chấp thuận các tài liệu nháp để triển khai backend, Web Console và Agent giả lập. Quyết định ở [04.3 v0.8, mục 17–18](../../docs/03-kien-truc-backend-ban-01-04.html) và bộ LLD [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md), [bổ sung 06.11](ban-nhap-06-11-dang-ky-agent.md), [bổ sung 06.1](ban-nhap-06-1-phien-agent.md). Đợt triển khai trước hoàn thành đến ticket 12. Đợt tiếp theo triển khai các ticket 13–27 trên checkout `main`. Hợp đồng sản phẩm, đối chiếu TCVN và nghiệm thu EDR Agent Windows vẫn mở.
+**Duyệt thiết kế Phase 1 ngày 19/12/2026.** Người dùng chấp thuận các tài liệu nháp để triển khai backend, Web Console và Agent giả lập. Quyết định ở 04.3 v0.8, mục 17–18 và bộ LLD [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md), [bổ sung 06.11](ban-nhap-06-11-dang-ky-agent.md), [bổ sung 06.1](ban-nhap-06-1-phien-agent.md). Đợt triển khai trước hoàn thành đến ticket 12. Đợt tiếp theo triển khai các ticket 13–27 trên checkout `main`. Hợp đồng sản phẩm, đối chiếu TCVN và nghiệm thu EDR Agent Windows vẫn mở.
 
 ## Problem Statement
 
@@ -258,7 +258,7 @@ Với hàng đợi mới của KT-05, gửi bản ghi 1–3, ngắt, giữ 4–6
 | Mốc đối chiếu | Nội dung còn mở |
 | --- | --- |
 | Đối chiếu TCVN và doc 03 | So quyền từng thao tác, mặc định lab, phiên, kiểm toán và yêu cầu bằng chứng với tài liệu đúng phiên bản. Xem [06.23 mục 6](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#6-việc-còn-mở). |
-| Hợp đồng dùng chung | Đối chiếu [04.2](../../docs/02-kien-truc-agent-windows-ban-01-04.html) với đội Agent về nguồn GUID Windows, mã kết quả, nhịp hỏi, số trường Protobuf, lưu bí mật, xác nhận và báo mất, thay phiên và hành vi proxy. |
+| Hợp đồng dùng chung | Đối chiếu 04.2 với đội Agent về nguồn GUID Windows, mã kết quả, nhịp hỏi, số trường Protobuf, lưu bí mật, xác nhận và báo mất, thay phiên và hành vi proxy. |
 | R9 và các việc sau | Đo tải khi nhiều Máy dùng cùng IP proxy. Chốt hợp đồng ID lần phát sinh trước việc 3.2 và quyền đọc, xoá kiểm toán giữa các database trước việc 3.5. |
 
 Theo dõi tiếp ở mục 7 của kế hoạch, các việc mở 1–3, 8, 10–12 và 15–20. Các con số mặc định trong spec dùng cho lab.

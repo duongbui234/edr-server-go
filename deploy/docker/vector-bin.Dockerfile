@@ -7,7 +7,7 @@
 #
 # Ai build:
 #   - Workflow .github/workflows/vector-image.yml build và đẩy lên
-#     ghcr.io/duongbui234/edr-vector-bin (private), tag
+#     ghcr.io/duongbui234/edr-vector-bin, tag
 #     <phiên bản Vector>-<12 ký tự đầu mã băm công thức>.
 #   - Dev không có quyền GHCR hoặc làm việc offline: "make vector-bin" build ở
 #     máy rồi đặt EDR_VECTOR_BIN_IMAGE theo lệnh đó in ra.

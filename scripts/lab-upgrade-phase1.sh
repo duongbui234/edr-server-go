@@ -11,7 +11,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 project="edr-upgrade-p1-$$"
 # Commit cuối của Phase 1, trước mọi thay đổi code của Phase 2.
-phase1_commit=1da2040ff393f1d1207c0811eaa07aed0cd903fe
+phase1_commit=4e83c3b738c1ad44928a7c0f56b30ed4c9e3a98a
 env_file="$tmp/deploy/compose/.env"
 base=(docker compose -p "$project" --env-file "$env_file")
 old=("${base[@]}" -f "$tmp/deploy/compose/compose.yaml" -f "$tmp/override.yaml")

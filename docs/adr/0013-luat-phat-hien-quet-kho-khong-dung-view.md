@@ -1,6 +1,6 @@
 # Luật phát hiện quét kho sự kiện, không gắn vào lần ghi
 
-Status: accepted (người dùng, 22/12/2026, khi duyệt [LLD 06.16](../06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md)). Thay thiết kế luật tức thời của [04.3 mục 9.10](../03-kien-truc-backend-ban-01-04.html) trước v0.14.
+Status: accepted (người dùng, 22/12/2026, khi duyệt [LLD 06.16](../06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md)). Thay thiết kế luật tức thời của 04.3 mục 9.10 trước v0.14.
 
 04.3 từng cho mỗi luật tức thời là một materialized view trên `events`, ghi dòng khớp sang bảng `signals`. View chạy bên trong lần `INSERT` của Event sink. Thử trên ClickHouse 26.3: view của luật gặp dữ liệu không ép kiểu được thì `INSERT` trả HTTP 400 dù dòng đã vào `events`. Một luật sai vì vậy làm hỏng đường ghi của mọi sự kiện.
 

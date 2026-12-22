@@ -17,7 +17,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/09-event-search-va-api-tra-cuu`, merge `f4c0e97` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/09-event-search-va-api-tra-cuu`, merge `9c7d011` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -32,11 +32,11 @@ Bằng chứng theo tiêu chí:
 
 Lượt sửa cuối:
 
-- `8f0d9e5`: bật kiểm toán thì bắt buộc database kiểm toán (`TestRunRequiresDatabaseWhenAuditEnabled`).
-- `9341e2d`: `TestEventSearchReadsReplayAcrossUTCMidnight`.
-- `bc26df1`: nguyên nhân gốc ca "Ba vai trò" trượt ở ticket 14 là GET khoá hàng phiên `FOR UPDATE` ở Identity & Access; đổi sang `FOR SHARE` (`TestReadChecksOfOneSessionRunTogether`; 06.23 mục 2.3, đề xuất chưa chốt).
-- `37f80ba`: fixture phạm vi nhóm chỉ bật bằng `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE`, mặc định tắt.
-- `deeb55c`: client gRPC nội bộ dùng `passthrough:///` và backoff tối đa 2 giây (`TestInternalClientsRecoverWhenServiceNameReturns`).
+- `780094e`: bật kiểm toán thì bắt buộc database kiểm toán (`TestRunRequiresDatabaseWhenAuditEnabled`).
+- `4309170`: `TestEventSearchReadsReplayAcrossUTCMidnight`.
+- `ecfa481`: nguyên nhân gốc ca "Ba vai trò" trượt ở ticket 14 là GET khoá hàng phiên `FOR UPDATE` ở Identity & Access; đổi sang `FOR SHARE` (`TestReadChecksOfOneSessionRunTogether`; 06.23 mục 2.3, đề xuất chưa chốt).
+- `d483b7b`: fixture phạm vi nhóm chỉ bật bằng `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE`, mặc định tắt.
+- `0708c95`: client gRPC nội bộ dùng `passthrough:///` và backoff tối đa 2 giây (`TestInternalClientsRecoverWhenServiceNameReturns`).
 
 Lệch khỏi ticket: tiêu chí 1, phần bộ cài offline, theo quyết định điều phối 20/12/2026.
 

@@ -1,6 +1,6 @@
 # 06.23 · Danh tính và quản trị
 
-**Trạng thái** Đã chốt cho triển khai backend và Web Console Phase 1 (người dùng, 19/12/2026). Phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); các đề xuất còn ghi “chưa chốt” vẫn chờ quyết định riêng. HLD cha là [04.3 v0.11, mục 9.8–9.9, 11.5 và 18](../03-kien-truc-backend-ban-01-04.html). Xem [hồ sơ cập nhật 04.3](../../.scratch/phase-1-danh-tinh/de-xuat-thay-doi-04-3.md).
+**Trạng thái** Đã chốt cho triển khai backend và Web Console Phase 1 (người dùng, 19/12/2026). Phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); các đề xuất còn ghi “chưa chốt” vẫn chờ quyết định riêng. HLD cha là 04.3 v0.11, mục 9.8–9.9, 11.5 và 18. Xem [hồ sơ cập nhật 04.3](../../.scratch/phase-1-danh-tinh/de-xuat-thay-doi-04-3.md).
 
 **Thay đổi 19/12/2026** Đề xuất thiết kế theo [spec Phase 1](../../.scratch/phase-1-danh-tinh/spec.md) và [kế hoạch Phase 1](../04-ke-hoach-trien-khai-backend-va-console.md), Q1–Q4, Q8–Q12, Q25, Q32–Q36, Q38, Q44–Q46. Sửa theo: luồng quản trị, quyền, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml) và [SQL minh hoạ](../../.scratch/phase-1-danh-tinh/06-23-postgresql.sql) trong thư mục chuẩn bị review. Chưa sửa theo: HLD, danh mục LLD, hợp đồng đang chạy và mã triển khai. Dùng [thuật ngữ EDR Server](../../.scratch/phase-1-danh-tinh/../../GLOSSARY.md).
 
@@ -126,7 +126,7 @@ Tên hành động Phase 2 là đề xuất cho hợp đồng. Quyền đọc ch
 | Hạn không hoạt động và hạn tối đa | 30 phút và 12 giờ. | TS-IAM-07, 08 |
 | IP | Danh sách CIDR do người triển khai đặt; phiên gắn IP lúc đăng nhập. | TS-IAM-08 |
 
-04.3 mục 3 viện dẫn TCVN 14106 cho server và TCVN 13468 cho yêu cầu App PP. Các mã TS và mức hỗ trợ 64 ký tự trên đây lấy từ HLD; các ngưỡng lab, tham số băm và chi tiết vòng đời là lựa chọn thiết kế. Cần bản tiêu chuẩn và doc 03 đúng phiên bản để đối chiếu điều khoản, giá trị và phương pháp nghiệm thu. [04.3 mục 3, 9.8, 11.5 và 15](../03-kien-truc-backend-ban-01-04.html)
+04.3 mục 3 viện dẫn TCVN 14106 cho server và TCVN 13468 cho yêu cầu App PP. Các mã TS và mức hỗ trợ 64 ký tự trên đây lấy từ HLD; các ngưỡng lab, tham số băm và chi tiết vòng đời là lựa chọn thiết kế. Cần bản tiêu chuẩn và doc 03 đúng phiên bản để đối chiếu điều khoản, giá trị và phương pháp nghiệm thu. 04.3 mục 3, 9.8, 11.5 và 15
 
 Tạo tài khoản hoặc đặt lại mật khẩu nhận giá trị tạm do Administrator đặt, kiểm theo chính sách rồi lưu hash và cờ `must_change_password`. Đổi mật khẩu của mình luôn so mật khẩu cũ, kể cả phiên hạn chế, rồi thay hash, ghi lịch sử nếu bật, xoá cờ tạm, tăng thế hệ xác thực và vô hiệu mọi phiên của tài khoản trong cùng giao dịch. Console quay về đăng nhập. Đổi vai trò, khoá thủ công, xoá mềm, set mật khẩu tạm hay buộc đăng xuất cũng vô hiệu mọi phiên của tài khoản. Mở khoá không khôi phục phiên cũ.
 

@@ -2,7 +2,7 @@
 
 Status: accepted (người dùng, 19/12/2026, cho backend và Agent giả lập Phase 1). Hợp đồng dùng chung qua cổng 8443 còn chờ Techlead và đội Agent đối chiếu.
 
-[04.3 mục 9.2](../03-kien-truc-backend-ban-01-04.html) v0.7 và bản Phase 0 của [06.11](../06-thiet-ke-chi-tiet/11-dang-ky-agent.md) từng dự kiến trả bí mật mã gỡ trong kết quả đăng ký. Nếu KT-05 mất phản hồi sau khi dùng lượt token cuối, server phải cho phép lấy lại kết quả. Người có bản sao yêu cầu có thể gửi lại cả CSR và chữ ký cũ. So nguyên CSR hay so khoá công khai đều chưa chứng minh người đang gửi giữ khoá riêng.
+04.3 mục 9.2 v0.7 và bản Phase 0 của [06.11](../06-thiet-ke-chi-tiet/11-dang-ky-agent.md) từng dự kiến trả bí mật mã gỡ trong kết quả đăng ký. Nếu KT-05 mất phản hồi sau khi dùng lượt token cuối, server phải cho phép lấy lại kết quả. Người có bản sao yêu cầu có thể gửi lại cả CSR và chữ ký cũ. So nguyên CSR hay so khoá công khai đều chưa chứng minh người đang gửi giữ khoá riêng.
 
 Tách việc nhận chứng chỉ khỏi việc nhận bí mật. Cả lần đầu và lần gửi lại, `Enroll` trả định danh và chứng chỉ, để trống `uninstall_secret`. Agent dùng chứng chỉ và khoá riêng để xác thực qua mTLS. Chỉ khi đó server mới được cấp bí mật của chính Agent đã xác thực. Không dùng `agent_id` tự khai để chọn bí mật.
 

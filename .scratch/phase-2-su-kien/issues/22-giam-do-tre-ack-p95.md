@@ -8,7 +8,7 @@
 
 ## Bối cảnh và số đo
 
-Lượt sửa cuối Phase 2 đo `Ack` theo Q33, từ lần gửi đầu của lô tới `Ack` hợp lệ (commit `bc26df1` và `dae48bf`, 100 Agent, 2 sự kiện/giây mỗi Agent, gom tối đa một giây, máy chủ 20 CPU dùng chung):
+Lượt sửa cuối Phase 2 đo `Ack` theo Q33, từ lần gửi đầu của lô tới `Ack` hợp lệ (commit `ecfa481` và `7f7bad7`, 100 Agent, 2 sự kiện/giây mỗi Agent, gom tối đa một giây, máy chủ 20 CPU dùng chung):
 
 | Bài | `Ack` từ lần gửi đầu p50 / p95 / p99 / lớn nhất | `Ack` lần gửi cuối p95 / p99 | Lần thử lại (Q34) | Khoảng `Ack` lớn nhất |
 | --- | --- | --- | --- | --- |

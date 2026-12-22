@@ -87,12 +87,12 @@ func EnsureSelfSigned(dir string, hosts []string, now time.Time) (bool, error) {
 		return false, err
 	}
 	template := &x509.Certificate{
-		SerialNumber:          serial,                                             // Số sê-ri ngẫu nhiên, không đoán được.
+		SerialNumber:          serial,                                                // Số sê-ri ngẫu nhiên, không đoán được.
 		Subject:               pkix.Name{CommonName: "EDR Server Web Console (lab)"}, // Tên hiển thị khi trình duyệt cảnh báo.
-		NotBefore:             now.Add(-time.Minute),                              // Chịu lệch đồng hồ nhỏ.
-		NotAfter:              now.AddDate(1, 0, 0),                               // Hạn một năm như chứng chỉ lab khác.
-		KeyUsage:              x509.KeyUsageDigitalSignature,                      // ECDSA chỉ ký trong bắt tay TLS.
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},     // Chỉ dùng làm server HTTPS.
+		NotBefore:             now.Add(-time.Minute),                                 // Chịu lệch đồng hồ nhỏ.
+		NotAfter:              now.AddDate(1, 0, 0),                                  // Hạn một năm như chứng chỉ lab khác.
+		KeyUsage:              x509.KeyUsageDigitalSignature,                         // ECDSA chỉ ký trong bắt tay TLS.
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},        // Chỉ dùng làm server HTTPS.
 		BasicConstraintsValid: true,
 		IsCA:                  false, // Không ký được chứng chỉ khác.
 		DNSNames:              dnsNames,

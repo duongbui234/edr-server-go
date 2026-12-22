@@ -79,7 +79,7 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Hạn không hoạt động và hạn tối đa | 30 phút và 12 giờ. | TS-IAM-07, 08 |
 | IP | Danh sách CIDR do người triển khai đặt; phiên gắn IP lúc đăng nhập. | TS-IAM-08 |
 
-04.3 mục 3 viện dẫn TCVN 14106 cho server và TCVN 13468 cho yêu cầu App PP. Các mã TS và mức hỗ trợ 64 ký tự trên đây lấy từ HLD; các ngưỡng lab, tham số băm và chi tiết vòng đời là lựa chọn thiết kế. Cần bản tiêu chuẩn và doc 03 đúng phiên bản để đối chiếu điều khoản, giá trị và phương pháp nghiệm thu. [04.3 mục 3, 9.8, 11.5 và 15](../../docs/03-kien-truc-backend-ban-01-04.html)
+04.3 mục 3 viện dẫn TCVN 14106 cho server và TCVN 13468 cho yêu cầu App PP. Các mã TS và mức hỗ trợ 64 ký tự trên đây lấy từ HLD; các ngưỡng lab, tham số băm và chi tiết vòng đời là lựa chọn thiết kế. Cần bản tiêu chuẩn và doc 03 đúng phiên bản để đối chiếu điều khoản, giá trị và phương pháp nghiệm thu. 04.3 mục 3, 9.8, 11.5 và 15
 
 Tạo tài khoản hoặc đặt lại mật khẩu nhận giá trị tạm do Administrator đặt, kiểm theo chính sách rồi lưu hash và cờ `must_change_password`. Đổi mật khẩu của mình luôn so mật khẩu cũ, kể cả phiên hạn chế, rồi thay hash, ghi lịch sử nếu bật, xoá cờ tạm, tăng thế hệ xác thực và vô hiệu mọi phiên của tài khoản trong cùng giao dịch. Console quay về đăng nhập. Đổi vai trò, khoá thủ công, xoá mềm, set mật khẩu tạm hay buộc đăng xuất cũng vô hiệu mọi phiên của tài khoản. Mở khoá không khôi phục phiên cũ.
 

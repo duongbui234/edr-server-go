@@ -1,10 +1,10 @@
 # 06 – Thiết kế chi tiết EDR Server
 
-[HLD cha 04.3](../03-kien-truc-backend-ban-01-04.html) quy định ranh giới container, topic, luồng và phạm vi M1. Bộ tài liệu dưới đây phục vụ [kế hoạch backend và Web Console](../04-ke-hoach-trien-khai-backend-va-console.md). Trạng thái từng phần được ghi trong LLD.
+Các LLD này viết theo một bản kiến trúc cũ (04.3) không nằm trong repo; ranh giới container và topic đang dùng nằm ở [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md) và trong từng LLD. Bộ tài liệu dưới đây phục vụ [kế hoạch backend và Web Console](../04-ke-hoach-trien-khai-backend-va-console.md). Trạng thái từng phần được ghi trong LLD.
 
 **Thay đổi 19/12/2026** Người dùng duyệt bộ thiết kế cho Phase 1 theo 04.3 v0.8. Sửa theo: danh mục nền tảng, 06.23, phần bổ sung 06.1 và 06.11. Chưa sửa theo: LLD chính thức ngoài repo, hợp đồng với EDR Agent Windows và đối chiếu TCVN.
 
-**Thay đổi 19/12/2026** Theo xác nhận của người dùng về [04.3 v0.9](../03-kien-truc-backend-ban-01-04.html) và [Q1–Q51](../04-ke-hoach-trien-khai-backend-va-console.md). Sửa theo: 06.1, 06.4, 06.23, LLD 9.1 và kiểm tra bản nháp. Chưa sửa theo: mã triển khai, schema chung với EDR Agent Windows, tài liệu chính thức ngoài repo và số đo R6/R7/R9.
+**Thay đổi 19/12/2026** Theo xác nhận của người dùng về 04.3 v0.9 và [Q1–Q51](../04-ke-hoach-trien-khai-backend-va-console.md). Sửa theo: 06.1, 06.4, 06.23, LLD 9.1 và kiểm tra bản nháp. Chưa sửa theo: mã triển khai, schema chung với EDR Agent Windows, tài liệu chính thức ngoài repo và số đo R6/R7/R9.
 
 **Thay đổi 19/12/2026** Theo yêu cầu của người dùng sau review Phase 2 (S1–S3, F1–F9), 04.3 v0.10. Sửa theo: phạm vi duyệt, kiểm mẫu và bốn LLD dưới đây. Chưa sửa theo: API và pipeline chạy thật, kết quả đo tải.
 
@@ -28,9 +28,11 @@
 
 **Thay đổi 22/12/2026** Triển khai 06.16 bước 3 (migration `00002`, tài khoản `edr_detection`). Sửa theo: 06.16 mục 4.1, 4.3, 14; 06.4 mục 4. Chưa sửa theo: không có.
 
+**Thay đổi 22/12/2026** Dự án thành edr-server-go, dự án cá nhân (người dùng, 22/12/2026). (1) Tên sản phẩm, tiền tố binary, biến môi trường, topic header, trường mở rộng và tiền tố băm đổi sang `edr`. (2) Ba trang kiến trúc 04.1–04.3 không thuộc repo này nên các liên kết tới chúng thành chữ thường. Sửa theo: mọi LLD, kế hoạch, ADR, hướng dẫn phase, mã và fixture. Chưa sửa theo: chưa có trang kiến trúc riêng thay cho 04.3.
+
 ## Phạm vi duyệt Phase 2
 
-Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
+Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
 
 | Đọc theo thứ tự | Phần cần duyệt |
 | --- | --- |
@@ -58,7 +60,7 @@ Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.ht
 
 04.3 còn dẫn **06.17** cho IoC, **06.20** cho chữ ký Kaspersky và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 
-Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai; riêng Phase 3 do người dùng duyệt (22/12/2026). Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. [04.3, mục 17–18](../03-kien-truc-backend-ban-01-04.html)
+Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai; riêng Phase 3 do người dùng duyệt (22/12/2026). Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. 04.3, mục 17–18
 
 ## Kiểm tra bản nháp
 

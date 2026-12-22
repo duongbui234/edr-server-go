@@ -2,44 +2,39 @@
 
 ## Project Structure
 
-This repository holds part of the EDR Server document set, written in Vietnamese, and the EDR Server backend code built from it.
+edr-server-go is a personal project: the backend (EDR Server) of an endpoint detection and response system, written in Go, with its design documents in Vietnamese. One person owns every decision; "người dùng" in a document means that owner.
 
-- `docs/` is folder 04. Pages are cited by code, not filename, and sections as "04.3 mục 9.6".
-  - `01-kien-truc-tong-the.html` = 04.1, the logical architecture: system components and data flows.
-  - `02-kien-truc-agent-windows-ban-01-04.html` = 04.2, the Windows agent for the 01/04 release.
-  - `03-kien-truc-backend-ban-01-04.html` = 04.3, the backend (EDR Server) for the same release.
-  - `04-ke-hoach-trien-khai-backend-va-console.md` is a Markdown plan for building the backend and Web Console, phase by phase. The official M1 implementation plan is `05-roadmap-estimate/04-implementation-plan-m1.html`, absent here.
-  - `06-thiet-ke-chi-tiet/` holds draft low-level designs (LLD) in Markdown for the EDR Server; its README lists them. It is not the official folder 06: 04.2 and 04.3 cite 06.1 and 06.4 with other content (see each file's `Việc còn mở`).
-- Other `../` links point to sibling folders absent from this snapshot: 00 (method), 02 (existing resources), 03 (technical requirements; 03c risks), 05 (roadmap, estimate, M1 implementation plan), 06 (the official LLDs; the pages' `../06-thiet-ke-chi-tiet/` links mean that folder, not `docs/06-thiet-ke-chi-tiet/`). Leave them as they are.
+- `docs/` holds the design documents.
+  - `04-ke-hoach-trien-khai-backend-va-console.md` is the plan for building the backend and Web Console, phase by phase.
+  - `06-thiet-ke-chi-tiet/` holds the low-level designs (LLD) of the EDR Server; its README lists them.
+  - `adr/` holds the architecture decisions, `phase/` the reading guide of each finished phase.
+- Citations of 00–03, 04.1, 04.2, 04.3 and 05 ("04.3 mục 9.6") point to earlier architecture documents that are not part of this repository. They stay as a record of where a decision came from. When a citation and this repository disagree, the code, the ADRs and the LLDs win. Do not add new citations of those documents; explain the reason in place, or write an ADR.
 - Backend code is one Go module. ADR 0001 gives its layout and the container boundaries `depguard` enforces; a new container needs its own rule in `.golangci.yml`. Contracts are one buf module in `proto/`. ADR 0003 gives its rules, including the hand-written contract parts in `internal/contract/` and the Go version pinned in three places that move together. After editing a `.proto`, run `make proto-generate` and commit `gen/` too.
 - `lab/` holds small Go learning labs, not product code. `lab/mtls/uplink.proto` is a copy of the 06.1 proto; `make proto-sync` fails when they drift apart.
-- The EDR Agent (Windows, C++) is another team's code and is not here.
+- There is no real Windows agent. `internal/agentsim/` simulates one through the public contract only.
 
 ## How the Documents Fit Together
 
-- 04.1 is the logical architecture, with no technology choices. 04.2 (agent) and 04.3 (backend) build on 04.1, on doc 03 and on each other. Each page's `Dựa trên` meta row pins the upstream versions it was written against.
-- LLDs name 04.3 as their parent (`HLD cha`). 04.3 mục 18: Techlead reviews an LLD before coding, and an LLD that needs different containers, topics or flows proposes a change to 04.3 first.
-- "bản 01/04" and M1 both mean the 01/04/2027 release.
-- Pages drift. 04.1 v0.3 (27/11/2026) predates the M1 decisions (PO, 29/11/2026) that moved behavioural detection and IoC matching from the agent to the server. When pages disagree, the newest dated PO decision governs. Bringing another page in line is a separate change, with its own version bump on that page.
+- The LLDs and ADRs are the source of truth for the design. An LLD that needs a different container, topic or flow than the ADRs describe adds or changes an ADR first. The owner reviews an LLD before coding.
+- "bản 01/04" and M1 in older text name the first planned release.
+- When pages disagree, the newest dated decision governs. Bringing another page in line is a separate change.
 
 ## Identifiers
 
-These are cited across pages and from folders 05 and 06.
+These are cited across documents and code.
 
-- A1–A8 (agent blocks), S1–S9 (server blocks) and L0–L5 (flows) are defined in 04.1. `TS-XXX-NN` are requirements from doc 03; `R#` are risks from 03c; ①–⑦ are the connections in 04.2 mục 7.3.
-- Headings in 04.2 and 04.3 have no `id`, so other documents cite them by section number. Keep the numbering stable. A retired number stays vacant (04.3 has no mục 6). If renumbering is unavoidable, record the old→new mapping in the change log.
-- Rows of the "Việc còn mở" tables are cited by number ("việc mở 13"). Mark a resolved row in place with `<b>Đã chốt</b>` (`**Đã chốt**` in Markdown) and its source; keep the row. A row whose proposal is written into the draft but not yet decided says so in place (`**Đã đưa vào bản nháp, chưa chốt**`) and stays open.
+- A1–A8 (agent blocks), S1–S9 (server blocks) and L0–L5 (flows) come from 04.1, `TS-XXX-NN` and `R#` from the older requirement and risk lists. They are labels only; the definitions are not in this repository.
+- LLD sections are cited by number from code comments. Keep the numbering stable; a retired number stays vacant. If renumbering is unavoidable, record the old→new mapping in the change log.
+- Rows of the "Việc còn mở" tables are cited by number ("việc mở 13"). Mark a resolved row in place with `**Đã chốt**` and its source; keep the row. A row whose proposal is written into the draft but not yet decided says so in place (`**Đã đưa vào bản nháp, chưa chốt**`) and stays open.
 
 ## Naming
 
-- The product is EDR Server and the agent is EDR Agent. Components and binaries use the `edr` prefix (`edr-agent.exe`, `edr-scan`, `edr-sus`).
-- 04.3 names containers by domain (Agent Gateway, Agent Management, API Gateway, …), not by service name.
+- The product is EDR Server and the agent is EDR Agent. Components and binaries use the `edr` prefix (`edr-agent-gateway`, `edr-agent-sim`).
+- Containers are named by domain (Agent Gateway, Agent Management, API Gateway, …), not by service name.
 
 ## Editing Conventions
 
-Write content in Vietnamese. When a shared interface changes, check the overview, agent and backend pages and the LLDs for matching terminology, diagrams and references.
-
-Before editing a `docs/*.html` page, read `docs/agents/html-pages.md`: one-line tables, shared SVG ids, the 04.1 flow tabs, brand blocks, preview and browser checks.
+Write content in Vietnamese. When a shared interface changes, check the LLDs, ADRs and phase guides for matching terminology, diagrams and references.
 
 For Markdown documents, check that relative links resolve and every table row keeps its column count. A formatter may re-pad tables after saving, so re-read a file before editing it by exact substring. Run an LLD's SQL, protobuf and VRL snippets as listed under "Kiểm tra bản nháp" in `docs/06-thiet-ke-chi-tiet/README.md`.
 
@@ -56,16 +51,9 @@ When you edit code, comment the lines you touch to this standard.
 
 ### Change log
 
-A substantive revision of an HTML page updates the meta table at the top of the page:
+Note a substantive revision of the plan or an LLD in a `**Thay đổi dd/mm/yyyy**` line under the title block: the decision source as `(người dùng, dd/mm/yyyy)`, then numbered items (1), (2), … In each item, list the sections already updated under `Sửa theo:` and those still inconsistent under `Chưa sửa theo:`. A later line that resolves those says so explicitly. Older lines are history: keep their wording. Track open items in the document's `Việc còn mở` table.
 
-1. Bump `Phiên bản` (`0.N (bản nháp)`) and set `Ngày` (dd/mm/yyyy).
-2. Add a `Thay đổi ở 0.N` row: decision source as `(PO, dd/mm/yyyy)`, then numbered items (1), (2), …
-3. In each item, list the sections already updated under `Sửa theo:` and the sections or pages still inconsistent under `Chưa sửa theo:`. A later item that resolves those says so explicitly.
-4. Older rows are history. Keep their wording and the names in use at the time, even after a rename.
-
-Decisions in the body follow the same split: `Đã chốt (PO, dd/mm/yyyy)` for decided items, "Đề xuất của người viết, chưa chốt" for author proposals.
-
-The Markdown plan and LLDs have no meta table. Note a substantive revision in a `**Thay đổi dd/mm/yyyy**` line under the title block, with the same `Sửa theo:` / `Chưa sửa theo:` split, and track open items in the document's `Việc còn mở` table.
+Decisions in the body follow the same split: `Đã chốt (người dùng, dd/mm/yyyy)` for decided items, "Đề xuất của người viết, chưa chốt" for author proposals. "PO" and "Techlead" in older lines are historical roles; the owner now decides both.
 
 ## Build, Test and Lab
 
@@ -87,7 +75,7 @@ Trước khi báo hoàn thành một phase, tạo hoặc cập nhật bản tóm
 
 ## Commits and Pull Requests
 
-Work is trunk-based: one ticket per branch and PR, merged to `main` when CI is green. Prefer a short commit subject that names the affected document and change, such as `Clarify Windows agent enrollment`. In a pull request, list the affected sections and preview checks, link the related issue or decision when available, and include screenshots for visual changes.
+Work is trunk-based: one ticket per branch and PR, merged to `main` when CI is green. Prefer a short commit subject that names the affected document and change, such as `Clarify agent enrollment`. In a pull request, list the affected sections, link the related issue or decision when available, and include screenshots for visual changes.
 
 ## Agent skills
 

@@ -14,14 +14,14 @@
 
 ## Comments
 
-**21/12/2026.** Nhánh `phase2/19-thu-tai-2b`, merge `17a1dd8` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`. **Chờ quyết định ngưỡng Ack p95.**
+**21/12/2026.** Nhánh `phase2/19-thu-tai-2b`, merge `beb2b4b` vào `phase2/integration`. Lượt sửa cuối merge `2669743`. **Chờ quyết định ngưỡng Ack p95.**
 
 Bằng chứng theo tiêu chí:
 
 1. `agent-sim` có `load-enroll`, `load`, `load-report`, dùng lại đăng ký, mở phiên, hàng đợi và gửi lô; mỗi Agent có danh tính, chứng chỉ và tệp SQLite riêng (`TestRunLoadSendsEveryAgentOnItsOwnSession`). Nội dung theo seed, giờ phát sinh lấy lúc chạy (`TestLoadContentIsSeededAndUsesRunTime`); KT-05 giữ thời gian cố định (`TestKT05RecordsAreFixedBySeed`).
 2. `make lab-load` chạy ba bài độc lập, mỗi bài một Compose project tạm; không nằm trong `make check`.
 3. `Ack` đo bằng đồng hồ đơn điệu, từ lần gửi đầu (`TestLoadReportAckThresholdsCountFromFirstSend`, `TestDeliverReconnectsWhenReplyTimesOut`); lấy mẫu ID và hỏi mỗi giây (`TestSampleProberPollsUntilVisible`); đối chiếu ID thực gửi với ID logic, tách dữ liệu lúc ngắt (`TestLoadReportFindsMissingAndWrongIDs`).
-4. **Để trống.** Lượt đo của ticket 19 (`74b405c`, `c15c418`) chỉ tính lần gửi được `Ack`: p95/p99 66/79 ms. Lượt sửa cuối đo lại theo Q33, từ lần gửi đầu của lô (`bc26df1`, `dae48bf`):
+4. **Để trống.** Lượt đo của ticket 19 (`4964638`, `a50ea2e`) chỉ tính lần gửi được `Ack`: p95/p99 66/79 ms. Lượt sửa cuối đo lại theo Q33, từ lần gửi đầu của lô (`ecfa481`, `7f7bad7`):
    - Tải đều 15 phút: `Ack` p50/p95/p99/lớn nhất 43/1.061/1.186/3.439 ms; lần gửi cuối p95/p99 72/88 ms; 6.952 lần thử lại trên 65.534 lô; khoảng `Ack` lớn nhất 4,9 giây; tra được p95 2,7 giây; trang 50 dòng p95 267 ms (một lần 503 trong 175 lần đọc).
    - Ngắt mạng 99 Agent 5 phút: Agent gửi đều 14/56/84/1.055 ms; khoảng `Ack` lớn nhất 2,0 giây; tra được p95 46,9 giây sau phục hồi; trang p95 231 ms; bắt kịp 65,2 giây.
    - Dừng ClickHouse 5 phút: 38/1.044/1.176/3.431 ms; bắt kịp 13,6 giây.

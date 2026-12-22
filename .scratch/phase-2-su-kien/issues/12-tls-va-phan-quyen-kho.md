@@ -14,20 +14,20 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `t3/phase2-store-tls-acls`, merge `ad759f6` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `t3/phase2-store-tls-acls`, merge `087cd2e` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
 1. Redpanda dùng SCRAM-SHA-256 trên TLS có xác minh CA và tên máy chủ, mỗi service một danh tính; ACL theo 06.4 mục 1, gồm `agent.status`, `agent.downlink` và `alert`. Cơ chế ghi ở dòng thay đổi 20/12/2026 (ticket 12) của 06.4. Gói `internal/platform/storetls` (`TestClientTrustsConfiguredCAAndHost`).
 2. ClickHouse chỉ mở HTTPS và native TLS; tài khoản migration, `edr_event_sink` chỉ INSERT vào `edr.events_raw`, `edr_event_search` chỉ đọc `edr.events`, `edr_restore` chỉ đọc cho công cụ đối soát (ticket 13).
 3. `scripts/lab-smoke.sh` có từng ca từ chối: thiếu TLS, sai danh tính, đọc và ghi trái quyền trên Redpanda và ClickHouse. `TestVectorPreflightChecksClickHouseUsingSinkCredentials` kiểm quyền của tài khoản sink.
-4. `scripts/lab-upgrade-phase1.sh` nâng Phase 1 lên 2 trên lab có dữ liệu, bật TLS và ACL, kiểm lại `agent.status`, `agent.downlink` và `alert` sau nâng cấp. `make lab-upgrade` 43 kiểm đạt ở `1ff2b5a`.
+4. `scripts/lab-upgrade-phase1.sh` nâng Phase 1 lên 2 trên lab có dữ liệu, bật TLS và ACL, kiểm lại `agent.status`, `agent.downlink` và `alert` sau nâng cấp. `make lab-upgrade` 43 kiểm đạt ở `d98a90a`.
 5. Smoke kiểm chỉ `agent-gateway` và `api-gateway` công bố cổng 8443/tcp. Mật khẩu do `make lab-env` sinh vào `.env` và truyền qua biến môi trường, không nằm trong image.
 
 Lượt sửa cuối:
 
-- `d8300f1`: Vector bắt buộc có CA (trước đó dùng CA hệ thống khi thiếu `EDR_KAFKA_CA_FILE`).
-- `0d4b85d`: kiểm `agent.status`, `agent.downlink`, `alert` sau nâng cấp bằng danh tính agent-management. Chưa chạy ở máy; `make lab-upgrade` chạy trên CI GitHub (PR #1).
+- `07ba77b`: Vector bắt buộc có CA (trước đó dùng CA hệ thống khi thiếu `EDR_KAFKA_CA_FILE`).
+- `bc26801`: kiểm `agent.status`, `agent.downlink`, `alert` sau nâng cấp bằng danh tính agent-management. Chưa chạy ở máy; `make lab-upgrade` chạy trên CI GitHub (PR #1).
 
 Lệch khỏi ticket: không có.
 

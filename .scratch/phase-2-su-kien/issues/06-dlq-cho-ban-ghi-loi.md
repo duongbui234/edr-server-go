@@ -16,17 +16,17 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/06-dlq-cho-ban-ghi-loi`, merge `f5cb20e` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/06-dlq-cho-ban-ghi-loi`, merge `38dcdbb` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
 1. `events.raw.dlq` giữ 7 ngày, tối đa 2 MiB; tên và key theo đề xuất của 06.4. 06.4 việc mở 9 chưa chốt nên chưa đánh dấu; tiêu chí chỉ yêu cầu đánh dấu khi chốt.
 2. `TestEventNormalizeSendsRecord43ToDLQWithOriginalEnvelope`: 42 và 44 giữ ID; value là byte envelope gốc, header có toạ độ nguồn, index 1, số 43, phiên bản, mã lỗi, giờ phát hiện và thông tin dựng lại; 43 không thành sự kiện; log không chứa nội dung bản ghi.
 3. `TestEventNormalizeKeepsBrokenEnvelopeBytesInDLQ` (Redpanda thật, toạ độ thật ở partition 0). Ca partition 2, offset 101 với key `agent.events.raw:2:101` chạy ở unit Vector `deploy/vector/tests/event-normalize-dlq.test.yaml`. Thiếu toạ độ: `TestEventNormalizeHaltsPartitionWhenSourceCoordinatesMissing`.
-4. DLQ không ghi được: `TestEventNormalizeHoldsOffsetWhileDLQUnwritable` (lượt sửa cuối, `d8300f1`) đọc offset đã commit từ broker, không vượt bản ghi lỗi; khi DLQ ghi lại được có đúng một bản ghi DLQ, không vòng lặp. Ca DLQ từ chối hẳn chuyển sang ticket 21 theo quyết định người dùng 20/12/2026 (`TestEventNormalizeRecoversRecordRejectedByDLQ`).
+4. DLQ không ghi được: `TestEventNormalizeHoldsOffsetWhileDLQUnwritable` (lượt sửa cuối, `07ba77b`) đọc offset đã commit từ broker, không vượt bản ghi lỗi; khi DLQ ghi lại được có đúng một bản ghi DLQ, không vòng lặp. Ca DLQ từ chối hẳn chuyển sang ticket 21 theo quyết định người dùng 20/12/2026 (`TestEventNormalizeRecoversRecordRejectedByDLQ`).
 5. `TestEventNormalizeCountsDLQRecordsByErrorCode`: `edr_event_normalize_dlq_records_total{error_code,source_topic}`, mọi mã có mẫu 0.
 
-Lượt sửa cuối: `d8300f1` thêm test lỗi tạm thời của DLQ mà ticket 06 còn thiếu.
+Lượt sửa cuối: `07ba77b` thêm test lỗi tạm thời của DLQ mà ticket 06 còn thiếu.
 
 Lệch khỏi ticket: không có.
 

@@ -1,6 +1,6 @@
 # 06.19 – Alert Management: lưu và xử lý cảnh báo
 
-**HLD cha** [04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
+**HLD cha** 04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18<br>
 **Mã** 06.19<br>
 **Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2 và 3 ở mục 14; chưa có API và trang Cảnh báo.
 

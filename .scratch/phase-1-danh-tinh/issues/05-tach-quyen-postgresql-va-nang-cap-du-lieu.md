@@ -14,4 +14,4 @@
 
 ## Comments
 
-**19/12/2026 (triển khai trên `main`, chưa commit).** `make lab-smoke` trên lab mới đạt toàn bộ, gồm kết nối, chặn DDL, chặn `SET ROLE` migration và chặn kết nối chéo cho cả ba role runtime, `token create` và `cert revoke` chạy bằng role runtime. `make lab-upgrade` dựng dữ liệu bằng commit Phase 0 `17088c7` rồi nâng cấp hai lượt: dữ liệu bảng giữ nguyên, ba database do role migration sở hữu, role cũ bị khoá đăng nhập, KT-05 tiếp tục từ mốc 3.
+**19/12/2026 (triển khai trên `main`, chưa commit).** `make lab-smoke` trên lab mới đạt toàn bộ, gồm kết nối, chặn DDL, chặn `SET ROLE` migration và chặn kết nối chéo cho cả ba role runtime, `token create` và `cert revoke` chạy bằng role runtime. `make lab-upgrade` dựng dữ liệu bằng commit Phase 0 `daa08ce` rồi nâng cấp hai lượt: dữ liệu bảng giữ nguyên, ba database do role migration sở hữu, role cũ bị khoá đăng nhập, KT-05 tiếp tục từ mốc 3.

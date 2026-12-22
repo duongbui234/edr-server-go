@@ -15,7 +15,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/03-doi-chieu-moc-va-hang-doi-da-nghi`, merge `f42c0f9` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/03-doi-chieu-moc-va-hang-doi-da-nghi`, merge `2824e18` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 

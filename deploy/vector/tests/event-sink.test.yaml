@@ -29,14 +29,14 @@ tests:
           .partition = 0
           .offset = 7
           .message_key = "00000000-0000-4000-8000-000000000005"
-          .message = s'{"activity_id":1,"category_uid":3,"class_uid":3002,"device":{"hostname":"KT-05","type_id":0},"logon_type":"Network","logon_type_id":3,"metadata":{"product":{"name":"EDR Agent","vendor_name":"EDR Server"},"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY","windows_event_id":4625},"severity_id":1,"src_endpoint":{"ip":"192.0.2.10"},"status_id":2,"time":1764576001000,"type_uid":300201,"user":{"name":"KT05\\administrator","uid":"S-1-0-0"}}'
+          .message = s'{"activity_id":1,"category_uid":3,"class_uid":3002,"device":{"hostname":"KT-05","type_id":0},"logon_type":"Network","logon_type_id":3,"metadata":{"product":{"name":"EDR Agent","vendor_name":"EDR Server"},"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY","windows_event_id":4625},"severity_id":1,"src_endpoint":{"ip":"192.0.2.10"},"status_id":2,"time":1764576001000,"type_uid":300201,"user":{"name":"KT05\\administrator","uid":"S-1-0-0"}}'
     outputs:
       - extract_from: split_checked.valid
         conditions:
           - type: vrl
             source: |
               . == {
-                "event_id": "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970",
+                "event_id": "cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed",
                 "agent_id": "00000000-0000-4000-8000-000000000005",
                 "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
                 "hostname": "KT-05",
@@ -52,7 +52,7 @@ tests:
                 "ocsf_version": "1.4.0",
                 "user_name": "KT05\\administrator",
                 "src_ip": "::ffff:192.0.2.10",
-                "raw": s'{"activity_id":1,"category_uid":3,"class_uid":3002,"device":{"hostname":"KT-05","type_id":0},"logon_type":"Network","logon_type_id":3,"metadata":{"product":{"name":"EDR Agent","vendor_name":"EDR Server"},"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY","windows_event_id":4625},"severity_id":1,"src_endpoint":{"ip":"192.0.2.10"},"status_id":2,"time":1764576001000,"type_uid":300201,"user":{"name":"KT05\\administrator","uid":"S-1-0-0"}}',
+                "raw": s'{"activity_id":1,"category_uid":3,"class_uid":3002,"device":{"hostname":"KT-05","type_id":0},"logon_type":"Network","logon_type_id":3,"metadata":{"product":{"name":"EDR Agent","vendor_name":"EDR Server"},"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY","windows_event_id":4625},"severity_id":1,"src_endpoint":{"ip":"192.0.2.10"},"status_id":2,"time":1764576001000,"type_uid":300201,"user":{"name":"KT05\\administrator","uid":"S-1-0-0"}}',
               }
     no_outputs_from: [dlq_route.ready, dlq_route.halt]
 
@@ -68,7 +68,7 @@ tests:
           .partition = 0
           .offset = 8
           .message_key = "00000000-0000-4000-8000-000000000005"
-          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
+          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
     outputs:
       - extract_from: split_checked.valid
         conditions:
@@ -87,7 +87,7 @@ tests:
           .partition = 0
           .offset = 9
           .message_key = "00000000-0000-4000-8000-000000000005"
-          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"user":{"uid":"S-1-0-0"}}'
+          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"user":{"uid":"S-1-0-0"}}'
     outputs:
       - extract_from: dlq_route.ready
         conditions:
@@ -103,7 +103,7 @@ tests:
                   "edr-source-partition": "0",
                   "edr-source-offset": "9",
                   "edr-agent-id": "00000000-0000-4000-8000-000000000005",
-                  "edr-event-id": "5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970",
+                  "edr-event-id": "cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed",
                 } &&
                 detected_at > 1764577800123
     no_outputs_from: [split_checked.valid, dlq_route.halt]
@@ -144,7 +144,7 @@ tests:
           .partition = 0
           .offset = 11
           .message_key = "00000000-0000-4000-8000-000000000005"
-          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"042","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
+          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"042","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
     outputs:
       - extract_from: dlq_route.ready
         conditions:
@@ -166,7 +166,7 @@ tests:
           .partition = 0
           .offset = 12
           .message_key = "00000000-0000-4000-8000-000000000006"
-          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"5d30a582d58671901763ffc1fe07e35059668694053547262ebcd5430f635970","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
+          .message = s'{"activity_id":1,"class_uid":3002,"metadata":{"version":"1.4.0"},"edr":{"agent_id":"00000000-0000-4000-8000-000000000005","event_id":"cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed","group_id":"6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11","queue_epoch":"00112233445566778899aabbccddeeff","received_at":1764577800123,"record_seq":"42","stream":"TELEMETRY"},"severity_id":1,"status_id":2,"time":1764576001000,"user":{"uid":"S-1-0-0"}}'
     outputs:
       - extract_from: dlq_route.ready
         conditions:

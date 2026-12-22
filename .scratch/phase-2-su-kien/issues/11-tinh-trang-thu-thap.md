@@ -15,7 +15,7 @@
 
 ## Comments
 
-**21/12/2026.** Đóng ticket. Nhánh `phase2/11-tinh-trang-thu-thap`, merge `3e07197` vào `phase2/integration`. Lượt sửa cuối merge `e2f9d3e`.
+**21/12/2026.** Đóng ticket. Nhánh `phase2/11-tinh-trang-thu-thap`, merge `27a8af1` vào `phase2/integration`. Lượt sửa cuối merge `2669743`.
 
 Bằng chứng theo tiêu chí:
 
@@ -28,9 +28,9 @@ Bằng chứng theo tiêu chí:
 
 Lượt sửa cuối:
 
-- `9af2099`: chờ chỗ đọc thay vì trả lỗi ngay (`TestCollectionWaitsForBusySlot`).
-- `4648af9`: chặng Agent bỏ bản cài quá 90 giây khỏi tổng và báo số (ticket 16).
-- `bc8e14c`: OpenAPI có `/api/v1/collection/status`.
+- `4ef52de`: chờ chỗ đọc thay vì trả lỗi ngay (`TestCollectionWaitsForBusySlot`).
+- `a686306`: chặng Agent bỏ bản cài quá 90 giây khỏi tổng và báo số (ticket 16).
+- `ae3e497`: OpenAPI có `/api/v1/collection/status`.
 
 Lệch khỏi ticket: tiêu chí 1, phần bộ cài offline, theo quyết định điều phối 20/12/2026.
 
