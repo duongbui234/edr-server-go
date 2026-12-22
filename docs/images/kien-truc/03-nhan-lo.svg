@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1000" height="672" viewBox="0 0 1000 672" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="nhan-lo-title nhan-lo-desc" id="d-03-nhan-lo-root">
+<title id="nhan-lo-title">Nhận một lô sự kiện và trả Ack</title>
+<desc id="nhan-lo-desc">Gateway giữ chỗ ở Agent Management, ghi bus, lưu mốc rồi mới trả Ack; Vector chuẩn hoá và ghi kho sau đó.</desc>
+<defs><marker id="d-03-nhan-lo-nhan-lo-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker><marker id="d-03-nhan-lo-nhan-lo-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker><marker id="d-03-nhan-lo-nhan-lo-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker></defs>
+<rect width="100%" height="100%" fill="#f5f5f5"/>
+<line x1="104" y1="72" x2="104" y2="600" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.28"/>
+<line x1="304" y1="72" x2="304" y2="600" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.28"/>
+<line x1="504" y1="72" x2="504" y2="600" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.28"/>
+<line x1="704" y1="72" x2="704" y2="600" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.28"/>
+<line x1="880" y1="72" x2="880" y2="600" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.28"/>
+<rect x="24" y="96" width="952" height="352" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" stroke-dasharray="4,3" fill-opacity="0.02" stroke-opacity="0.22"/>
+<rect x="24" y="464" width="952" height="128" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" stroke-dasharray="4,3" fill-opacity="0.02" stroke-opacity="0.22"/>
+<path d="M 104,144 L 304,144" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow-link)"/>
+<path d="M 304,184 L 504,184" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<path d="M 504,224 L 304,224" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<path d="M 304,264 L 704,264" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<path d="M 704,304 L 304,304" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<path d="M 304,344 L 504,344" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<path d="M 504,384 L 304,384" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<path d="M 304,424 L 104,424" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow-accent)"/>
+<path d="M 704,504 L 880,504" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<path d="M 880,544 L 704,544" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<path d="M 880,556 L 900,556 Q 908,556 908,564 L 908,568 Q 908,576 900,576 L 880,576" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<rect x="32" y="102" width="120" height="12" rx="2" fill="#f5f5f5"/><text x="36" y="111" fill="#5a6580" font-size="8.5" font-family="'Geist', sans-serif" letter-spacing="0.05em">TRƯỚC Ack · ĐỒNG BỘ</text>
+<rect x="160" y="127" width="88" height="12" rx="2" fill="#f5f5f5"/><text x="204.0" y="136" fill="#2e5aa8" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">1 GỬI LÔ 42–44</text>
+<rect x="374" y="167" width="60" height="12" rx="2" fill="#f5f5f5"/><text x="404.0" y="176" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">2 GIỮ CHỖ</text>
+<rect x="360" y="207" width="88" height="12" rx="2" fill="#f5f5f5"/><text x="404.0" y="216" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">NHÓM, GIỜ NHẬN</text>
+<rect x="438" y="247" width="132" height="12" rx="2" fill="#f5f5f5"/><text x="504.0" y="256" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">3 GHI BUS, ĐỦ MỌI PHẦN</text>
+<rect x="456" y="287" width="96" height="12" rx="2" fill="#f5f5f5"/><text x="504.0" y="296" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">BROKER XÁC NHẬN</text>
+<rect x="366" y="327" width="76" height="12" rx="2" fill="#f5f5f5"/><text x="404.0" y="336" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">4 LƯU MỐC 44</text>
+<rect x="374" y="367" width="60" height="12" rx="2" fill="#f5f5f5"/><text x="404.0" y="376" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">ĐÃ COMMIT</text>
+<rect x="176" y="407" width="56" height="12" rx="2" fill="#f5f5f5"/><text x="204.0" y="416" fill="#bf4520" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">5 Ack 44</text>
+<rect x="32" y="470" width="132" height="12" rx="2" fill="#f5f5f5"/><text x="36" y="479" fill="#5a6580" font-size="8.5" font-family="'Geist', sans-serif" letter-spacing="0.05em">SAU Ack · BẤT ĐỒNG BỘ</text>
+<rect x="756" y="487" width="72" height="12" rx="2" fill="#f5f5f5"/><text x="792.0" y="496" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">6 ĐỌC TOPIC</text>
+<rect x="740" y="527" width="104" height="12" rx="2" fill="#f5f5f5"/><text x="792.0" y="536" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle" letter-spacing="0.05em">7 GHI events.norm</text>
+<rect x="768" y="571" width="100" height="12" rx="2" fill="#f5f5f5"/><text x="864" y="580" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="end" letter-spacing="0.05em">8 GHI ClickHouse</text>
+<rect x="32" y="24" width="144" height="48" rx="6" fill="#f5f5f5"/><rect x="32" y="24" width="144" height="48" rx="6" fill="#4f5d75" stroke="#5a6580" stroke-width="1" fill-opacity="0.10"/><text x="104" y="46" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Agent</text><text x="104" y="61" fill="#4f5d75" font-size="10" font-family="'Geist', sans-serif" text-anchor="middle">hàng đợi gửi</text>
+<rect x="232" y="24" width="144" height="48" rx="6" fill="#f5f5f5"/><rect x="232" y="24" width="144" height="48" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.45"/><text x="304" y="46" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Agent Gateway</text><text x="304" y="61" fill="#4f5d75" font-size="10" font-family="'Geist', sans-serif" text-anchor="middle">giữ kết nối</text>
+<rect x="432" y="24" width="144" height="48" rx="6" fill="#f5f5f5"/><rect x="432" y="24" width="144" height="48" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.45"/><text x="504" y="46" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Agent Management</text><text x="504" y="61" fill="#4f5d75" font-size="10" font-family="'Geist', sans-serif" text-anchor="middle">giữ mốc nhận</text>
+<rect x="632" y="24" width="144" height="48" rx="6" fill="#f5f5f5"/><rect x="632" y="24" width="144" height="48" rx="6" fill="#ececec" stroke="#2d3142" stroke-width="1" stroke-opacity="0.45"/><text x="704" y="46" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Redpanda</text><text x="704" y="61" fill="#4f5d75" font-size="10" font-family="'Geist', sans-serif" text-anchor="middle">topic thô</text>
+<rect x="808" y="24" width="144" height="48" rx="6" fill="#f5f5f5"/><rect x="808" y="24" width="144" height="48" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.45"/><text x="880" y="46" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Vector</text><text x="880" y="61" fill="#4f5d75" font-size="10" font-family="'Geist', sans-serif" text-anchor="middle">normalize · sink</text>
+<line x1="40" y1="632" x2="960" y2="632" stroke="#2d3142" stroke-width="1" stroke-opacity="0.12"/>
+<line x1="40" y1="649" x2="60" y2="649" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow-link)"/>
+<text x="68" y="652" fill="#4f5d75" font-size="10" font-family="'Geist', sans-serif">từ Agent</text>
+<line x1="136" y1="649" x2="156" y2="649" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<text x="164" y="652" fill="#4f5d75" font-size="10" font-family="'Geist', sans-serif">gọi, ghi</text>
+<line x1="232" y1="649" x2="252" y2="649" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow)"/>
+<text x="260" y="652" fill="#4f5d75" font-size="10" font-family="'Geist', sans-serif">trả lời</text>
+<line x1="323" y1="649" x2="343" y2="649" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-03-nhan-lo-nhan-lo-arrow-accent)"/>
+<text x="351" y="652" fill="#4f5d75" font-size="10" font-family="'Geist', sans-serif">Agent được xoá bản ghi</text>
+</svg>
