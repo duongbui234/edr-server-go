@@ -1,10 +1,12 @@
 # 06.19 – Alert Management: lưu và xử lý cảnh báo
 
-**HLD cha** [04.3 v0.14, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
+**HLD cha** [04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
 **Mã** 06.19<br>
-**Trạng thái** Bản nháp, chờ người dùng duyệt. Phase 3 do người dùng duyệt, không cần Techlead (22/12/2026). DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)); chưa có mã triển khai.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)); chưa có mã triển khai.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.2 và phần cảnh báo của việc 3.3 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: các tài liệu ở mục 1.3 (06.16, 06.23, 04.3), GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
+
+**Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt LLD này cùng sáu thay đổi kèm theo ở mục 1.3. (1) "Agent mới đăng ký" vẫn là cảnh báo, mức Thấp, gộp theo nhóm. (2) Mức độ và điểm của bốn cảnh báo hệ thống theo mục 3.2. (3) PostgreSQL dừng thì thử lại không giới hạn. (4) IP của Máy lấy từ IP nguồn của kết nối do Agent Gateway ghi. Sửa theo: mục 1.3, 3.5, 6.4, 14, việc mở 1, 2, 4, 9; 04.3 v0.15, 06.16, 06.23, 06.4, ADR 0001, 0005, `CODING_STANDARDS.md`, GLOSSARY, kế hoạch và README của thư mục. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: 06.1 (`agent.status` mang IP nguồn, trước bước 6); khối Protobuf và OpenAPI của 06.23, sửa cùng mã ở bước 4 và 6; `scripts/lab-restore.sh` (bước 3).
 
 ## 1. Mục tiêu và ranh giới
 
@@ -35,9 +37,9 @@ Phần dễ sai là **con số và trạng thái**. Bus có thể giao một b�
 
 ### 1.3 Thay đổi kèm theo ở tài liệu khác
 
-LLD này giữ nguyên container, topic và luồng của 04.3 v0.14. Sáu thay đổi dưới đây cần duyệt cùng.
+LLD này giữ nguyên container, topic và luồng của 04.3 v0.14. Sáu thay đổi dưới đây **đã chốt** cùng LLD (người dùng, 22/12/2026).
 
-| # | Hiện nay | Đề xuất | Lý do |
+| # | Trước khi duyệt | Đã chốt | Lý do |
 | --- | --- | --- | --- |
 | 1 | 06.16 mục 8.2: bản tin có 20 sự kiện mẫu, không có danh sách Máy, không có tệp, hash hay hành động. | Thêm `edr.agents`, `observables`, `finding_info.desc`, đổi nghĩa `edr.source` (mục 3.1). | 04.3 mục 9.12 yêu cầu lọc theo Máy, tìm theo hash và IP. TS-INT-03 yêu cầu bản ghi gửi SIEM có đối tượng và hành động. 20 sự kiện mẫu không đủ để biết cuộc dò mật khẩu chạm bao nhiêu Máy. Detection engine chưa viết nên sửa lúc này rẻ nhất. |
 | 2 | Agent Management và Identity & Access gửi bản tin khuôn Phase 1: chỉ có ID và loại. | Chuyển sang cùng khuôn OCSF 2004. Alert Management vẫn đọc được khuôn cũ (mục 3.2). | Khuôn cũ thiếu nhóm, tên Máy và mức độ, nên không phân quyền và không lọc được. 04.3 mục 12.1 vốn ghi topic này mang OCSF 2004. |
@@ -46,12 +48,11 @@ LLD này giữ nguyên container, topic và luồng của 04.3 v0.14. Sáu thay 
 | 5 | 06.16: `rule_match` không có nhóm. `ListMatches` trả ID, bản cài và thực thể của mọi nhóm, chỉ nội dung sự kiện bị ẩn. | Thêm `rule_match.group_id`, `ListMatches` lọc theo phạm vi người gọi. | Người chỉ có nhóm A lật danh sách đủ của một cảnh báo sẽ thấy bản cài của nhóm B, trái cam kết C7. |
 | 6 | Topic `alert` chưa đặt hạn lưu. | Hạn 7 ngày, `segment.ms` 1 ngày. | Redpanda chỉ xoá phần (segment) đã đóng, mặc định 14 ngày mới đóng. Topic ít bản tin vì vậy giữ bản ghi tới khoảng 21 ngày. Đã thử: đặt `segment.ms` thì bản ghi bị xoá đúng hạn kể cả khi không có bản tin mới. |
 
-Sau khi duyệt, sửa các chỗ sau:
+Các chỗ đã sửa theo:
 
-- 04.3 lên v0.15: số cụ thể ở mục 9.10 bước 13 và 9.12, sổ bản tin và bản ghi bị loại ở mục 12.2, bỏ câu "Loại trùng phía nhận thuộc việc 3.2" ở mục 12.1.
-- 06.16 mục 4.2, 5, 8.2, 10 theo thay đổi 1 và 5. 06.23 mục 1, 3, 4 và việc mở về hợp đồng loại trùng theo thay đổi 2 và 3. 06.4 mục 2 theo thay đổi 4 và 6.
-- ADR 0005, câu cuối: hợp đồng nhận diện và loại trùng nay ở mục 3. ADR 0001: container mới.
-- `CODING_STANDARDS.md` theo việc mở 4, GLOSSARY, và `scripts/lab-restore.sh` thêm database của Alert Management (mục 11).
+- 04.3 v0.15: mục 8.1, 9.10 bước 13, 9.12, 12.1, 12.2.
+- 06.16 mục 4.2, 5, 6.2, 8.1, 8.2, 10. 06.23 mục 1, 3, 4. 06.4 mục 1 và 5.
+- ADR 0005 (hợp đồng nhận diện và loại trùng ở mục 3), ADR 0001 (container mới), `CODING_STANDARDS.md` (mục 3.5), GLOSSARY.
 
 ## 2. Ví dụ xuyên suốt
 
@@ -83,7 +84,7 @@ topic alert ──► giải mã, kiểm khuôn ──► một giao dịch Post
 
 Khuôn gốc ở [06.16 mục 8.2](16-detection-engine-va-luat.md). Hợp đồng Go nằm ở `internal/contract/alertcontract`, dùng chung cho mọi bên phát và bên nhận. `Encode` và `Decode` dùng chung một hàm kiểm, nên bên phát không gửi được bản tin mà bên nhận sẽ từ chối. Dữ liệu dài quá thì `Encode` **cắt, không từ chối** (bảng giới hạn bên dưới): kẻ tấn công kéo dài một dòng lệnh không được phép làm nghẽn hàng chờ cảnh báo.
 
-Các trường đề xuất thêm hoặc đổi, đã đối chiếu tên trường với lược đồ OCSF v1.4.0 (`detection_finding`, `finding_info`, `observable`):
+Các trường thêm hoặc đổi so với bản đầu của 06.16, đã đối chiếu tên trường với lược đồ OCSF v1.4.0 (`detection_finding`, `finding_info`, `observable`):
 
 | Trường | Nghĩa | Bên nhận dùng để |
 | --- | --- | --- |
@@ -260,7 +261,7 @@ Với franz-go, chỗ gắn là `kgo.AdjustFetchOffsetsFn`; hàm này thử lạ
 | PostgreSQL từ chối dữ liệu | SQLSTATE lớp 22, 23 | Như trên, mã `DATABASE_REJECTED`. |
 | Còn lại | Mất kết nối, hết pool, thiếu quyền, thiếu bảng | Thử lại sau 1, 2, 4… tới 30 giây, **không bỏ qua**, không giới hạn số lần. Quá 60 giây thì readiness báo chưa sẵn sàng. |
 
-`CODING_STANDARDS.md` yêu cầu vòng thử lại có giới hạn, để một bản ghi hỏng không chặn cả partition. Ở đây bản ghi hỏng đã được tách riêng ở hai dòng đầu. Lỗi ở dòng cuối làm hỏng mọi bản ghi như nhau, nên bỏ qua một bản ghi nghĩa là bỏ hết cảnh báo trong lúc PostgreSQL dừng. **Đề xuất** thêm chỗ này vào danh sách ngoại lệ của quy tắc đó, cạnh Event sink.
+`CODING_STANDARDS.md` yêu cầu vòng thử lại có giới hạn, để một bản ghi hỏng không chặn cả partition. Ở đây bản ghi hỏng đã được tách riêng ở hai dòng đầu. Lỗi ở dòng cuối làm hỏng mọi bản ghi như nhau, nên bỏ qua một bản ghi nghĩa là bỏ hết cảnh báo trong lúc PostgreSQL dừng. **Đã chốt** (người dùng, 22/12/2026): chỗ này là ngoại lệ của quy tắc đó, cạnh Event sink.
 
 `alert_reject` khác 0 là sự cố: có một cảnh báo SOC chưa thấy. Người vận hành xem bằng `edr-alert-management rejects list`. Khi đã sửa mã hoặc nâng cấp, `rejects retry` cho các bản ghi này đi lại bước 1–5 ở mục 3.3 và xoá dòng thành công trong cùng giao dịch. Nó không chạy bước 6: vị trí đọc là của consumer. Dòng quá 30 ngày thì xoá.
 
@@ -531,7 +532,7 @@ Tìm chậm nhất vẫn dưới một giây nên không thêm `pg_trgm`.
 
 Chi tiết trả hồ sơ, tối đa 1.000 bản cài, đối tượng, lịch sử trạng thái và nhịp xuất hiện (số lần theo từng bản tin, 200 bản tin gần nhất). Phiên bản, mô tả và mã MITRE đã có trong hồ sơ, không phải hỏi Detection engine.
 
-04.3 mục 9.12 bước 3 yêu cầu mỗi Máy có tên, IP, nhóm và người dùng. Tên và nhóm có trong hồ sơ, người dùng là đối tượng loại tài khoản. **IP của Máy** chưa có ở đâu trong hệ thống: Agent không khai và envelope không mang (việc mở 9).
+04.3 mục 9.12 bước 3 yêu cầu mỗi Máy có tên, IP, nhóm và người dùng. Tên và nhóm có trong hồ sơ, người dùng là đối tượng loại tài khoản. **IP của Máy** chưa có ở đâu trong hệ thống: Agent không khai và envelope không mang. **Đã chốt** (người dùng, 22/12/2026): Agent Gateway ghi IP nguồn của kết nối vào `agent.status`, console ghi rõ đây là "IP kết nối" vì sau NAT nó là IP của NAT (việc mở 9).
 
 Sự kiện đọc theo hai lượt:
 
@@ -992,12 +993,12 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Agent mới đăng ký có nên là cảnh báo không.** Bản nháp giữ quyết định của Phase 1 (có), mức Thấp, gộp theo nhóm. Cách khác: chỉ ghi kiểm toán, và chỉ cảnh báo khi đăng ký ngoài khung giờ hoặc vượt số lượng dự kiến. | Mục 3.2 · Q9 Phase 1 | Người dùng | Trước bước 2 |
-| 2 | **Mức độ và điểm của bốn cảnh báo hệ thống.** Số ở mục 3.2 là đề xuất. | Mục 3.2 | Người dùng | Trước bước 2 |
+| 1 | **Agent mới đăng ký có nên là cảnh báo không.** Bản nháp giữ quyết định của Phase 1 (có), mức Thấp, gộp theo nhóm. Cách khác: chỉ ghi kiểm toán, và chỉ cảnh báo khi đăng ký ngoài khung giờ hoặc vượt số lượng dự kiến. **Đã chốt** (người dùng, 22/12/2026): giữ là cảnh báo như mục 3.2. | Mục 3.2 · Q9 Phase 1 | Người dùng | Trước bước 2 |
+| 2 | **Mức độ và điểm của bốn cảnh báo hệ thống.** Số ở mục 3.2 là đề xuất. **Đã chốt** (người dùng, 22/12/2026): đúng các số ở mục 3.2. | Mục 3.2 | Người dùng | Trước bước 2 |
 | 3 | **Cảnh báo chạm nhiều nhóm.** Người chỉ có một nhóm thấy số lần và đối tượng của cả cảnh báo, và đổi được trạng thái chung. Khi có quản trị theo đơn vị (TS-IAM-05) cần quyết: ẩn bớt, hay tách cảnh báo theo nhóm ngay từ `alert_id`. | Mục 6.1 | PO | Trước khi có TS-IAM-05 |
-| 4 | **Ngoại lệ thử lại không giới hạn** khi PostgreSQL dừng, ghi vào `CODING_STANDARDS.md`. | Mục 3.5 | Người dùng | Trước bước 3 |
+| 4 | **Ngoại lệ thử lại không giới hạn** khi PostgreSQL dừng, ghi vào `CODING_STANDARDS.md`. **Đã chốt** (người dùng, 22/12/2026): đồng ý, đã ghi. | Mục 3.5 | Người dùng | Trước bước 3 |
 | 5 | **STIX với TIP thật.** `pattern_type` của `indicator` là giá trị riêng của EDR. Chưa thử OpenCTI có nhận không. | Mục 7 | Dev backend | Bước 7 |
 | 6 | **Trường của IoC.** Nguồn và độ tin cậy của IoC trong chi tiết cảnh báo thêm khi viết 06.17. | 04.3 mục 9.12 bước 3 | Dev backend | Khi viết 06.17 |
 | 7 | **Email** (việc 5.4). Hàng chờ gửi ghi ở bước 2 của mục 3.3 khi `created` là true. Cần quyết có gửi khi cảnh báo cũ tăng lên mức nghiêm trọng không. | 04.3 mục 9.12 bước 8–9 | PO | Phase 5 |
 | 8 | **Giờ phát sinh cho trang chi tiết sự kiện.** `GET /events/{event_id}` cũng mất 6 giây ở kho 118 triệu dòng vì chỉ có ID. Nhận thêm giờ phát sinh từ danh sách thì còn khoảng 0,05 giây. Làm cùng bước 6. | Mục 6.4 | Dev backend | Bước 6 |
-| 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |
+| 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. **Đã chốt** (người dùng, 22/12/2026): theo đề xuất. Còn mở: sửa 06.1 và làm trước bước 6. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |

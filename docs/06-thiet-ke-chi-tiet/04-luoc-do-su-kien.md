@@ -1,6 +1,6 @@
 # 06.4 – Lược đồ sự kiện backend
 
-**HLD cha** [04.3 v0.14, mục 9.1, 9.4, 9.9–9.11 và 12](../03-kien-truc-backend-ban-01-04.html)<br>
+**HLD cha** [04.3 v0.15, mục 9.1, 9.4, 9.9–9.11 và 12](../03-kien-truc-backend-ban-01-04.html)<br>
 **Nguồn trường của agent** [04.2, mục 11](../02-kien-truc-agent-windows-ban-01-04.html)  
 **Trạng thái** Thiết kế lab Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); các đề xuất còn ghi “chưa chốt” vẫn chờ quyết định riêng. Ánh xạ ngoài Authentication là đề xuất để thử với dữ liệu tổng hợp.<br>
 **Thay đổi 07/12/2026** Theo 06.1 bản cùng ngày (đánh số theo bản ghi, `queue_epoch`); đề xuất của người viết, chưa chốt. (1) `RawUplinkBatch` thêm `queue_epoch`. (2) `event_id` tính từ `(agent_id, queue_epoch, stream, record_seq)`, không còn phụ thuộc cách chia lô; fixture mới. (3) Metadata `edr.queue_epoch`, `edr.record_seq` thay `edr.seq`. (4) Bộ kiểm thử thêm ca agent chia lô lại và ca hàng đợi mới. Sửa theo: mục 2, 5 và 6; việc mở 6. Kế hoạch mục 1, việc 2.1 và mục 4 đã sửa theo cùng ngày.
@@ -41,6 +41,8 @@
 
 **Thay đổi 22/12/2026** Theo LLD 06.16 đã duyệt cho Phase 3 (người dùng, 22/12/2026), 04.3 v0.14. (1) Kết quả khớp luật không ghi vào `events`. (2) Luật đọc tới mốc đọc an toàn thay cho khoảng lùi đoán trước. (3) Detection engine đọc theo hợp đồng ở mục 5 qua module dùng chung với Event Search. Sửa theo: mục 5, việc mở 2, 4, 11. Chưa sửa theo: mục 4 (view `ingest_horizon`, chỉ mục theo giờ ghi kho và tài khoản `edr_detection` của [06.16 mục 4.3](16-detection-engine-va-luat.md)), sửa cùng migration.
 
+**Thay đổi 22/12/2026** Theo LLD [06.19](19-alert-management.md) đã duyệt cho Phase 3 (người dùng, 22/12/2026), 04.3 v0.15. (1) Topic `alert` giữ 7 ngày. (2) Hợp đồng đọc có thêm cách đọc nhiều sự kiện theo ID kèm giờ phát sinh. Sửa theo: mục 1 (bảng quyền trên bus), mục 5. Chưa sửa theo: `deploy/compose/redpanda/provision.sh`, sửa cùng mã ở 06.19 mục 14 bước 3.
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -67,7 +69,7 @@ Redpanda dùng TLS và danh tính riêng. Chỉ cấp quyền trên topic và co
 | `events.norm.dlq` | Event sink | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
 | `agent.status` | Agent Gateway | Agent Management | Giữ cấu hình hiện hành |
 | `agent.downlink` | Agent Management | Từng Agent Gateway | Giữ cấu hình hiện hành |
-| `alert` | Agent Management, Identity & Access | Consumer nghiệp vụ từ Phase 3 | Giữ cấu hình hiện hành |
+| `alert` | Agent Management, Identity & Access; Detection engine từ Phase 3 | Alert Management từ Phase 3; Alert sink ở Phase 5 | 7 ngày, `segment.ms` 1 ngày ([06.19 mục 1.3](19-alert-management.md)) |
 
 Công cụ phát lại cần quyền ghi riêng giới hạn theo đích được cấp. Lab (ticket 07, đề xuất của người viết, chưa chốt): đích được cấp của `events.raw.dlq` là topic nguồn `agent.events.raw`; ticket 18 bổ sung đích `agent.scan` cho `agent.scan.dlq`. Bản ghi phát lại đi qua Event normalize sau khi sửa ánh xạ. Công cụ đọc DLQ thẳng partition, không vào consumer group, không commit offset và không xoá bản ghi DLQ. Công cụ đối soát khôi phục thuộc Agent Management ([06.1](01-giao-tiep-agent-server.md), mục khôi phục) dùng danh tính riêng. Danh tính này chỉ đọc topic nguồn và DLQ, đọc thẳng partition, không vào consumer group và không commit offset, vì nó không được làm lệch tiến độ của Event normalize. Không cấp quyền ghi bus cho công cụ này. Giữ quyền tạo topic và cấp ACL ngoài tài khoản runtime. `Status` dùng hai header loại và phiên bản theo [06.1](01-giao-tiep-agent-server.md), không đi qua OCSF. Tin thiếu cả hai chỉ được giải mã như `AgentPresence` Phase 1.
 
@@ -440,6 +442,8 @@ MergeTree lưu theo lô. Khi retry vượt phạm vi dedup của broker hoặc C
 4. Với mỗi ID ứng viên, chọn lần ghi đầu theo `(received_at, ingest_time, ingest_attempt_id)` trên **mọi dòng còn lại sau bước 1–2, không giới hạn nhóm** (Q4). `received_at` đứng trước vì materialized view đặt cùng một `ingest_time` cho cả khối INSERT. Hai bản sao ghi trong cùng khối khi đó chỉ khác nhau ở UUID ngẫu nhiên; so `received_at` trước thì bản được giữ chỗ trước luôn thắng (sửa theo review lần 3, người dùng đồng ý 19/12/2026). Chỉ giữ ID khi dòng được chọn thuộc nhóm lúc nhận được phép và vẫn khớp bộ lọc. Nhờ vậy, nếu một bản sao sai nhóm vượt qua được phạm vi chặn, nhóm khác vẫn không thấy sự kiện có lần ghi đầu thuộc nhóm gốc. Đếm và phân trang sau bước này. Lấy cả dòng được chọn cho tên Máy, ba mốc giờ và JSON. Sắp theo giờ được chọn và `event_id`. Lần ghi kho cuối là `max(ingest_time)` trên các dòng được chọn còn thấy của bản cài, rỗng khi không có dòng.
 
    Event Search không chọn lần ghi đầu cho cả khoảng rồi mới phân trang, vì bộ nhớ khi đó tăng theo số sự kiện và vượt trần 256 MiB từ khoảng 180.000. Nó đọc theo cửa sổ: tìm khoá `(giờ, event_id)` của dòng vật lý thứ 1.000, chỉ xét các dòng có khoá không nhỏ hơn khoá đó, và đọc tiếp cửa sổ sau nếu chưa đủ trang. Lần ghi đầu của một sự kiện cũng là một dòng vật lý, nên kết quả giống hệt cách đọc cả khoảng.
+
+**Đọc nhiều sự kiện theo ID** (sự kiện của cảnh báo, [06.19 mục 6.4](19-alert-management.md)). Mỗi ID đi kèm giờ phát sinh, tối đa 50 cặp. Mọi bản sao của một sự kiện có cùng giờ phát sinh, nên tìm trong đúng các mốc giờ đó không bỏ sót lần ghi đầu; bước 1, 2 và 4 ở trên giữ nguyên. Chỉ có ID thì phải đọc cả kho: 6,3 giây so với 0,05 giây trên 118 triệu dòng.
 
 Với luật theo lịch, cửa sổ `ingest_time` tìm ID ứng viên, rồi phần đọc ngữ cảnh chọn bản ghi logic theo ID. Dedup phải xảy ra trước khi đếm các lần đăng nhập. Luật tức thời có thể sinh lại tín hiệu cho cùng event ID, do đó 06.16 cần khóa lần khớp ổn định cùng phiên bản luật.
 

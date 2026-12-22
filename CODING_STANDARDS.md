@@ -17,6 +17,7 @@ Báo vi phạm kèm tệp:dòng, kịch bản lỗi cụ thể và cách sửa. 
 
 - **Thử lại có giới hạn.** Mỗi vòng thử lại (consumer Redpanda, outbox, gọi RPC) có giới hạn số lần hoặc thời gian, và tách lỗi vĩnh viễn (SQLSTATE lớp 22/23, protobuf sai, ID sai định dạng) khỏi lỗi tạm thời. Lỗi vĩnh viễn được ghi log, đếm metric và bỏ qua, để một bản ghi hỏng không chặn cả partition.
   Ngoại lệ đã chốt (người dùng): sink ClickHouse của Event sink và các sink Kafka của Event normalize thử lại không giới hạn khi cả đích tạm thời không ghi được, để offset nguồn không vượt bản ghi chưa tới đích ([LLD 9.1 việc mở 5 và 8](docs/06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md)). Không báo vi phạm cho hai chỗ này; vẫn báo nếu bản ghi hỏng có thể giữ vòng thử lại.
+  Ngoại lệ thứ ba (người dùng, 22/12/2026): consumer topic `alert` của Alert Management thử lại không giới hạn khi PostgreSQL không ghi được, vì bỏ qua một bản tin là mất một cảnh báo ([06.19 mục 3.5](docs/06-thiet-ke-chi-tiet/19-alert-management.md)). Bản ghi sai khuôn và lỗi SQLSTATE lớp 22/23 phải được tách vào `alert_reject` trước vòng này.
 - **Kafka consumer group ổn định.** Tên group không chứa giá trị sinh ngẫu nhiên mỗi lần khởi động; nếu mỗi instance cần đọc mọi bản ghi, đọc partition trực tiếp không qua group.
 
 ## Cảnh báo và outbox

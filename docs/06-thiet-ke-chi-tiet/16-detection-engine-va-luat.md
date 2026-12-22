@@ -1,12 +1,14 @@
 # 06.16 – Detection engine và luật phát hiện
 
-**HLD cha** [04.3 v0.14, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
+**HLD cha** [04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
 **Mã** 06.16<br>
 **Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ, chưa có mã triển khai.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
 **Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt LLD này cùng bảy thay đổi 04.3 ở mục 1.3. (1) Kịch bản `mscfile`: lab chấp nhận giới hạn, bản nghiệm thu xin đội Agent thu thêm nhóm khoá registry này. (2) Cửa sổ gộp bắt đầu lúc 03:00 giờ Việt Nam thay cho 00:00 UTC. (3) Ngưỡng của luật đếm tối đa 500. (4) Lỗi danh sách sự kiện ở việc mở 2 sửa trong PR riêng, trước khi viết mã Phase 3. Sửa theo: mục 1.3, 3.4, 8.1, 12–14, việc mở 1, 2, 6, 10; 04.3 v0.14, ADR 0001, 0011, 0013, 06.4, GLOSSARY, kế hoạch và README của thư mục. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: 04.2 mục 11 (chờ đội Agent); 06.1, LLD 9.1 và `scripts/lab-restore.sh` về việc dừng Detection engine khi khôi phục (bước 4 của mục 14).
+
+**Thay đổi 22/12/2026** Theo LLD [06.19](19-alert-management.md) đã duyệt (người dùng, 22/12/2026), 04.3 v0.15. (1) Bản tin `alert` thêm danh sách bản cài, đối tượng tìm được, mô tả luật; `edr.source` đổi nghĩa thành nơi phát hiện. (2) Sổ khớp lưu nhóm lúc nhận, `ListMatches` chỉ trả dòng thuộc phạm vi người gọi. (3) Bản cài mới vẫn được báo khi cảnh báo đã chạm trần 1.000 kết quả. Sửa theo: mục 4.2, 4.4, 5, 6.2, 8.1, 8.2, 10, 13, 14, việc mở 7, 8 và 11. Chưa sửa theo: câu lọc và câu đếm ở mục 4.4, 4.5 chưa trả đối tượng và `disposition_id`, sửa cùng mã ở bước 5 (việc mở 11).
 
 ## 1. Mục tiêu và ranh giới
 
@@ -205,7 +207,7 @@ Thiếu bước 2 thì kẻ tấn công càng dò nhanh, luật càng dễ im l�
 
 | Trần | Khi chạm |
 | --- | --- |
-| 1.000 kết quả một cảnh báo | Không lưu thêm cho cảnh báo này. Nó hiện "từ 1.000 lần trở lên" và vẫn nhận giờ cuối mới khi tấn công còn tiếp diễn |
+| 1.000 kết quả một cảnh báo | Không lưu thêm cho cảnh báo này. Nó hiện "từ 1.000 lần trở lên" và vẫn nhận giờ cuối mới cùng bản cài mới khi tấn công còn tiếp diễn |
 | 50.000 kết quả một luật một ngày UTC | Trần mỗi cảnh báo hạ còn 20. Thực thể mới vẫn có cảnh báo, nên gây ồn ở một máy không làm luật mù với các máy khác |
 | 100.000 kết quả một luật một ngày UTC | Không lưu thêm. Các lát sau thành khoảng trống `overflow`, kèm cảnh báo hệ thống |
 
@@ -350,6 +352,7 @@ FORMAT JSONEachRow
 - **Vì sao tìm theo ô 10 phút.** `events` sắp theo nhóm rồi giờ phát sinh, nên tìm theo `event_id` thì phải đọc cả kho. Bản sao của một sự kiện giữ nguyên giờ phát sinh, nên chỉ cần mở các ô có ứng viên. Không giới hạn theo giờ nhận, vì 06.4 mục 5 yêu cầu xét mọi bản sao kể cả khi giờ nhận khác nhau.
 - Lô nhiều luật không thêm điều kiện vào `cand`: 50 điều kiện chạy hai lần tốn hơn phần tiết kiệm được (225 ms so với 95 ms khi thử lát 1 giây). Việc quét bù và chạy thử chỉ có một luật và lát dài, nên thêm điều kiện vào `cand`.
 - Thực thể tính ở bước cuối, chỉ cho dòng đã khớp. Tính ngay trong vòng của từng luật làm lô 50 luật chậm gấp ba (330 ms so với 105 ms).
+- Bước cuối còn trả `disposition_id` và các đối tượng của `edr.observables` (IP, tài khoản, tệp, SHA-256), cũng chỉ tính cho dòng đã khớp. Câu trên và câu ở mục 4.5 chưa có hai phần này (việc mở 11).
 - Đọc gọn thay dòng `LIMIT` cuối bằng `LIMIT 5 BY rule_no, entity` rồi `LIMIT {max:UInt32}`.
 
 ### 4.5 Câu đếm
@@ -536,7 +539,7 @@ CREATE TABLE rule_version (
   severity_id smallint CHECK (severity_id BETWEEN 2 AND 5), -- OCSF: 2 thấp, 3 trung bình, 4 cao, 5 nghiêm trọng. NULL: lấy từ sự kiện.
   risk_score smallint NOT NULL CHECK (risk_score BETWEEN 0 AND 100), -- Điểm TS-ALT-03.
   attack text[] NOT NULL DEFAULT '{}', -- Mã kỹ thuật MITRE ATT&CK, ví dụ T1110.
-  description text NOT NULL DEFAULT '',
+  description text NOT NULL DEFAULT '' CHECK (length(description) <= 2000), -- Giải thích cho người xử lý cảnh báo. Trần bằng trần của finding_info.desc (06.19 mục 3.1).
   created_by text NOT NULL, -- user_id người tạo phiên bản, hoặc 'system'.
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (rule_id, version),
@@ -597,6 +600,7 @@ CREATE TABLE rule_match (
   rule_version integer NOT NULL, -- Phiên bản đã khớp. Không nằm trong khoá: sửa luật không báo lại sự kiện cũ.
   entity text NOT NULL,
   agent_id uuid NOT NULL,
+  group_id uuid NOT NULL, -- Nhóm lúc nhận sự kiện. ListMatches lọc theo cột này để người của nhóm A không thấy bản cài của nhóm B.
   event_time timestamptz NOT NULL, -- Giờ phát sinh.
   alert_id bytea CHECK (octet_length(alert_id) = 32), -- Cảnh báo chứa sự kiện này. NULL khi chạy thử.
   matched_at timestamptz NOT NULL DEFAULT now(),
@@ -631,6 +635,8 @@ CREATE TABLE alert_group (
   pending_last timestamptz, -- Giờ phát sinh lớn nhất của phần chưa gửi. NULL: không còn gì chờ.
   pending_severity smallint, -- Mức độ cao nhất của phần chưa gửi.
   pending_evidence jsonb[] NOT NULL DEFAULT '{}', -- Tối đa 20 sự kiện làm bằng chứng.
+  pending_agents jsonb[] NOT NULL DEFAULT '{}', -- Tối đa 1.000 bản cài có kết quả chưa gửi, kèm nhóm, tên Máy và giờ muộn nhất. Vẫn cộng khi cảnh báo đã chạm trần, để Máy mới bị tấn công vẫn hiện ra.
+  pending_observables jsonb[] NOT NULL DEFAULT '{}', -- Tối đa 50 đối tượng của phần chưa gửi: IP, tài khoản, tệp, hash.
   last_sent_at timestamptz, -- Lần gửi gần nhất, mốc tính cooldown.
   send_after timestamptz, -- Giờ được gửi. NULL: không còn gì chờ.
   CHECK (pending_count = 0 OR pending_last IS NOT NULL),
@@ -730,7 +736,7 @@ Một giao dịch cho cả lô, khoá theo thứ tự cố định để hai b�
 | 4 | Loại sự kiện đã có trong sổ khớp, rồi đọc số đã lưu và bỏ phần vượt trần (mục 4.2). Đọc không khoá, nên hai bản cùng ghi có thể vượt trần một chút. | |
 | 5 | `rule_match`: `INSERT … ON CONFLICT DO NOTHING RETURNING`. Chỉ dòng được trả về là kết quả mới. | |
 | 6 | Cộng số kết quả mới vào `rule_day`, hoặc vào `scan_task.matches` khi quét bù và chạy thử. | |
-| 7 | `alert_group`: với luật Bật cảnh báo, cộng kết quả mới vào cảnh báo, theo thứ tự `alert_id`. Phần vượt trần chỉ cập nhật giờ cuối và đánh dấu "chưa đủ". | |
+| 7 | `alert_group`: với luật Bật cảnh báo, cộng kết quả mới vào cảnh báo, theo thứ tự `alert_id`. Phần vượt trần chỉ cập nhật giờ cuối, bản cài và đánh dấu "chưa đủ". | |
 | 8 | `alert_outbox`: cảnh báo đã tới giờ gửi thì tạo bản tin. | |
 | 9 | `scan_task`: dời mốc, trả thẻ, đặt giờ chạy kế tiếp. Quét bù tới `scan_to` đọc dưới khoá ở bước 3 thì chuyển `done`. Lát đọc gọn hoặc chạm trần cuối thì ghi thêm khoảng trống `overflow`. | |
 
@@ -828,13 +834,13 @@ gốc        = 1970-01-01 20:00 UTC          giờ trong ngày lấy từ EDR_DE
 
 **Cooldown** mặc định 5 phút. Bản tin đầu tiên của một cảnh báo gửi ngay. Kết quả tới sau được cộng vào `alert_group` và chờ tới `last_sent_at + cooldown`, nhưng không bao giờ xa hơn hiện tại cộng cooldown. Một goroutine gửi các cảnh báo tới giờ mỗi giây; giờ gửi xa hơn mức đó nghĩa là đồng hồ PostgreSQL vừa lùi, nên cũng coi như tới giờ. Ràng buộc trong bảng bắt phần chờ nào cũng phải có giờ gửi, nên không thể bị quên, kể cả khi luật bị tạm dừng hoặc xoá.
 
-Cảnh báo đã chạm trần 1.000 kết quả (mục 4.2) thì không cộng thêm nữa, nhưng tấn công còn tiếp diễn thì mỗi cooldown vẫn có một bản tin với `count = 0` và giờ cuối mới. Thiếu bản tin này, SOC sẽ tưởng cuộc tấn công đã dừng từ lúc chạm trần.
+Cảnh báo đã chạm trần 1.000 kết quả (mục 4.2) thì không cộng thêm nữa, nhưng tấn công còn tiếp diễn thì mỗi cooldown vẫn có một bản tin với `count = 0`, giờ cuối mới và các bản cài vừa bị chạm tới. Thiếu bản tin này, SOC sẽ tưởng cuộc tấn công đã dừng từ lúc chạm trần.
 
 Mỗi sự kiện một cảnh báo (`group_by = 'event'`) thì thực thể là `event_id`.
 
 ### 8.2 Bản tin trên topic `alert`
 
-Key Kafka là `alert_id` dạng hex. Header `edr-type: ocsf-2004` và `edr-version: 1`, cùng cách đặt tên với `agent.status`. Bản tin Phase 1 của Agent Management và Identity & Access không có header này; bên nhận đọc chúng theo khuôn cũ. Hợp đồng nằm ở `internal/contract/alertcontract`.
+Key Kafka là `alert_id` dạng hex. Header `edr-type: ocsf-2004` và `edr-version: 1`, cùng cách đặt tên với `agent.status`. Agent Management và Identity & Access chuyển sang cùng khuôn này; bản tin Phase 1 không có header thì bên nhận đọc theo khuôn cũ ([06.19 mục 3.2](19-alert-management.md)). Hợp đồng nằm ở `internal/contract/alertcontract`. Giới hạn độ dài và số phần tử của từng trường, và cách cắt khi vượt, ở [06.19 mục 3.1](19-alert-management.md).
 
 ```json
 {
@@ -845,16 +851,19 @@ Key Kafka là `alert_id` dạng hex. Header `edr-type: ocsf-2004` và `edr-versi
   "finding_info": {
     "uid": "5f0c…",
     "title": "IP đăng nhập sai quá 10 lần",
+    "desc": "Một địa chỉ IP dò mật khẩu trên một hoặc nhiều Máy.",
     "analytic": {"uid": "0190f3c2-…", "name": "IP đăng nhập sai quá 10 lần", "type_id": 1, "version": "3"},
     "attacks": [{"technique": {"uid": "T1110"}}],
     "related_events": [{"uid": "017f60fb…"}]
   },
+  "observables": [{"name": "src_endpoint.ip", "type_id": 2, "value": "192.0.2.10"}],
   "metadata": {"uid": "9b1d…", "version": "1.4.0", "product": {"name": "EDR Server", "vendor_name": "EDR Server"}},
   "edr": {
-    "source": "soc",
+    "source": "rule",
     "entity": {"fields": ["src_endpoint.ip"], "value": "192.0.2.10"},
     "partial": false,
-    "evidence": [{"event_id": "017f60fb…", "agent_id": "…", "group_id": "…", "hostname": "KT-05", "time": 1797757200000}]
+    "agents": [{"agent_id": "…", "group_id": "…", "hostname": "KT-05", "last_seen": 1797757470000}],
+    "evidence": [{"event_id": "017f60fb…", "agent_id": "…", "group_id": "…", "time": 1797757200000, "expires_at": 1798362000000}]
   }
 }
 ```
@@ -866,7 +875,10 @@ Key Kafka là `alert_id` dạng hex. Header `edr-type: ocsf-2004` và `edr-versi
 | `activity_id` | 1 ở bản tin đầu, 2 ở các bản tin sau. `type_uid` đổi theo. |
 | `count` | Số sự kiện **mới** của bản tin này. Bên nhận cộng dồn. Bằng 0 khi chỉ báo cuộc tấn công còn tiếp diễn; khi đó `start_time` bằng `end_time`. |
 | `start_time`, `end_time` | Giờ phát sinh nhỏ nhất và lớn nhất của phần mới. Bên nhận lấy nhỏ nhất và lớn nhất. |
-| `edr.evidence` | Tối đa 20 sự kiện, kèm bản cài, nhóm và tên Máy lúc nhận để phân quyền theo nhóm. Danh sách đủ lấy qua `ListMatches`. |
+| `edr.source` | Nơi phát hiện: `rule`, `ioc`, `endpoint` hoặc `system`. Luật của SOC và của gói luật có ký đều là `rule`. |
+| `edr.agents` | Mọi bản cài có kết quả mới, kể cả kết quả vượt trần, kèm nhóm và tên Máy lúc nhận. Bên nhận dùng để phân quyền và lọc theo Máy. |
+| `observables` | Tối đa 50 đối tượng của phần mới: IP, tài khoản, tệp, SHA-256. Dùng để tìm và gửi SIEM. |
+| `edr.evidence` | Tối đa 20 sự kiện mẫu, kèm hạn lưu; mỗi bản cài một sự kiện trước. Danh sách đủ lấy qua `ListMatches`. |
 | `edr.partial` | Cảnh báo đã chạm trần, hoặc có lát đọc gọn. Đã là `true` thì giữ `true`. Console hiện "từ N lần trở lên". |
 
 Các phép cộng, nhỏ nhất, lớn nhất và "đã từng `true`" không phụ thuộc thứ tự, nên bản tin tới sai thứ tự vẫn cho cùng kết quả. Bản tin không chứa dòng lệnh hay nội dung sự kiện, vì topic `alert` còn đi tới SIEM bên ngoài.
@@ -1238,7 +1250,7 @@ message ListMatchesRequest {
 
 // Một trang kết quả khớp.
 message ListMatchesResponse {
-  repeated Match matches = 1; // Mới khớp trước.
+  repeated Match matches = 1; // Mới khớp trước, chỉ gồm dòng thuộc phạm vi nhóm của người gọi.
   string next_cursor = 2; // Rỗng khi hết trang.
 }
 
@@ -1262,7 +1274,7 @@ message Match {
 | Quyết khoảng trống, quét lại bằng tay (`rules.write`) | Có | Có | Không | Có, kèm lý do khi bỏ qua |
 
 - Kiểm toán ghi `rule_id`, phiên bản và chế độ trước, sau, cùng giao dịch với thay đổi. Nội dung truy vấn nằm ở `rule_version`, không chép vào kiểm toán.
-- Luật chạy trên mọi nhóm. `ListMatches` lọc theo nhóm người gọi bằng cách để Event Search trả nội dung theo `event_id`; sự kiện ngoài phạm vi thì hiện là không xem được. Ở bản 01/04 mọi tài khoản thấy toàn bộ (04.3 mục 15).
+- Luật chạy trên mọi nhóm. `ListMatches` chỉ trả dòng có `rule_match.group_id` thuộc phạm vi người gọi. Nội dung sự kiện vẫn do Event Search kiểm phạm vi lần nữa. Ở bản 01/04 mọi tài khoản thấy toàn bộ (04.3 mục 15).
 - **Danh tính mới** `edr-detection-engine` trong Internal CA. Agent Management nhận danh tính này cho đúng một RPC là `GetUplinkHolds`, từ chối mọi RPC quản trị khác. Tài khoản bus `detection-engine` chỉ có quyền ghi topic `alert`.
 
 ## 11. Hành vi khi lỗi
@@ -1323,10 +1335,10 @@ Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integrat
 | Gỡ chặn | Cửa sổ gồm phần vừa gỡ và phần ghi kho sau đó; gỡ khi luật đang tạm dừng; 8 bản cùng thấy phạm vi đổi chỉ sinh một khoảng trống |
 | Lát quá nặng | Một IP dò 1.000 lần mỗi giây trong 10 phút: vẫn có cảnh báo, có khoảng trống `overflow`, các luật khác không trễ. 5 lát đọc gọn liền nhau chỉ sinh một khoảng trống |
 | Cửa sổ gộp | Hai sự kiện cùng thực thể lúc 02:59 và 03:00 giờ Việt Nam thành hai cảnh báo; lúc 03:00 và 02:59 hôm sau thành một; cửa sổ 1 giờ và 7 ngày; chạy lại cho cùng `alert_id` |
-| Trần lưu | Chạm trần mỗi cảnh báo thì có bản tin `count = 0` với giờ cuối mới; hết 50.000 thì thực thể mới vẫn có cảnh báo; hết 100.000 thì ghi `overflow`; quét bù không ăn vào trần ngày; dòng đã có trong sổ không chiếm chỗ của dòng mới |
+| Trần lưu | Chạm trần mỗi cảnh báo thì có bản tin `count = 0` với giờ cuối mới; hết 50.000 thì thực thể mới vẫn có cảnh báo; hết 100.000 thì ghi `overflow`; bản cài mới xuất hiện sau khi chạm trần vẫn có trong `edr.agents`; quét bù không ăn vào trần ngày; dòng đã có trong sổ không chiếm chỗ của dòng mới |
 | Đồng hồ | INSERT kéo dài 4 giây trong khi luật chạy mỗi giây, không sót sự kiện nào; đồng hồ kho lùi 30 giây thì luật 60 giây và luật đang tạm dừng cũng được lùi mốc; đồng hồ PostgreSQL lùi 5 giờ thì luật vẫn chạy và cooldown vẫn gửi |
 | Gộp lô | 6 luật bật lệch nhau nhập một lô sau tối đa hai vòng; luật đang lỗi chạy riêng, luật còn lại vẫn chung lô |
-| Sổ khớp | Dừng trước commit; mất thẻ; luật bị sửa giữa lượt; phạm vi chặn đổi giữa lượt; luật đã xoá không được nhận việc; quyền runtime không sửa được sổ khớp |
+| Sổ khớp | Dừng trước commit; mất thẻ; luật bị sửa giữa lượt; phạm vi chặn đổi giữa lượt; luật đã xoá không được nhận việc; quyền runtime không sửa được sổ khớp; `ListMatches` của người chỉ có một nhóm không trả bản cài của nhóm khác |
 | **Tranh chấp** | 8 bản chạy, 12 luật, có người sửa luật, đổi phạm vi chặn và gửi cooldown cùng lúc. Tổng số lần đã gửi bằng số dòng sổ khớp, không có deadlock |
 | Khoảng trống | Luật lỗi 10 lần rồi được sửa: khoảng trống tự quét xong và có đủ cảnh báo. Dịch vụ dừng, hoặc khoảng trống `failed` nằm chờ, quá thời hạn lưu ngắn nhất: có dòng `expired` và luồng 90 ngày vẫn được quét. Khoảng trống đang được quét thì lát lỗi mới tạo dòng riêng |
 | Pipe | Fuzz `Parse`; mọi giá trị người dùng đi bằng tham số; chuỗi chứa `%`, `_`, `\`, `'` khớp đúng nghĩa đen |
@@ -1350,13 +1362,13 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | Test Phase 2 giữ nguyên và xanh |
 | 3 | Migration `00002`, tài khoản `edr_detection` | Test quyền đạt |
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy |
-| 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed | Ca lab 1–3 đạt. **Hết việc 3.1** |
+| 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed. Hợp đồng bản tin `alertcontract` dùng chung với [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
 | 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên đạt |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
 | 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |
 | 9 | Luật chuyển thẳng, ba kịch bản TCVN, đo tải | Ca lab 4–5 đạt |
 
-Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. 06.19 cần có trước việc 3.2.
+Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 mục 14](19-alert-management.md) có thứ tự của Alert Management; hai bên làm song song sau bước hợp đồng.
 
 ## 15. Việc còn mở
 
@@ -1368,7 +1380,8 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. 06.19 cầ
 | 4 | **Luật SQL của gói luật có ký.** Đã thử hướng hộp cát: Detection engine đọc sự kiện hợp lệ trước, đưa vào ClickHouse dạng bảng ngoài, rồi chạy SQL của luật bằng tài khoản không có quyền trên bảng nào. Tài khoản đó không đọc được `edr.events`, `system.query_log`, `url()`, `file()`. Cần gói luật và cách ký trước. | 04.3 mục 9.10, mục 17 việc mở 4 | Dev backend, PO | Khi có Update Service (06.20) |
 | 5 | **Đối chiếu lùi IoC.** Mục 7 có chỗ cho lý do `ioc`. Quét 500 IP trên 6 giờ dữ liệu mất 0,23 giây khi lọc theo cột `src_ip`. Hash và IP đích hiện chỉ có trong `raw`; 06.17 cần tách cột riêng trước khi quét lùi 7 ngày. | 04.3 mục 9.10–9.11 | Dev backend | Khi viết 06.17 |
 | 6 | **Ranh giới cửa sổ gộp.** Cửa sổ cố định bắt đầu 00:00 UTC, tức 07:00 giờ Việt Nam, ngay giờ vào ca. Cuộc tấn công qua giờ này thành hai cảnh báo. Có thể dời đầu cửa sổ sang giờ ít việc hơn, ví dụ 03:00 giờ Việt Nam, bằng một cấu hình của server. **Đã chốt** (người dùng, 22/12/2026): 03:00 giờ Việt Nam, đặt được bằng `EDR_DETECTION_ENGINE_GROUP_START`. | Mục 8.1 | Người dùng | Trước bước 5 |
-| 7 | **Trường OCSF của bản tin.** `finding_info.analytic`, `attacks`, `related_events` và `risk_score` lấy theo trí nhớ về Detection Finding, chưa đối chiếu schema v1.4.0. Làm cùng 06.4 việc mở 14. | Mục 8.2 | Dev backend | Bước 5 |
-| 8 | **Bản cài và Máy.** Thực thể mặc định là bản cài, vì sự kiện chỉ có `agent_id`. Máy cài lại Agent trong ngày sẽ có hai cảnh báo. Alert Management có thể nối hai bản cài về một Máy khi hiển thị. | Mục 8.1 | Dev backend | Khi viết 06.19 |
+| 7 | **Trường OCSF của bản tin.** `finding_info.analytic`, `attacks`, `related_events` và `risk_score` lấy theo trí nhớ về Detection Finding, chưa đối chiếu schema v1.4.0. Làm cùng 06.4 việc mở 14. **Đã giải quyết** (22/12/2026): 06.19 đã đối chiếu tên trường với `detection_finding`, `finding_info` và `observable` của OCSF v1.4.0, không phải đổi tên trường nào. `related_events` lặp lại ID của `edr.evidence` cho bên chỉ đọc OCSF. Kiểm bằng JSON Schema trong CI vẫn thuộc 06.4 việc mở 14. | Mục 8.2 | Dev backend | Bước 5 |
+| 8 | **Bản cài và Máy.** Thực thể mặc định là bản cài, vì sự kiện chỉ có `agent_id`. Máy cài lại Agent trong ngày sẽ có hai cảnh báo. Alert Management có thể nối hai bản cài về một Máy khi hiển thị. **Đã giải quyết** (người dùng, 22/12/2026, khi duyệt 06.19): vẫn là hai cảnh báo; bộ lọc theo Máy của trang Cảnh báo hiện cả hai (06.19 mục 6.2). | Mục 8.1 | Dev backend | Khi viết 06.19 |
 | 9 | **Trần số luật và kích thước thật.** Các trần ở mục 4.2 và 4.7 suy từ máy phát triển và dữ liệu tổng hợp. | R7 (03c) | Dev backend | Bước 9 |
 | 10 | **Ngưỡng đếm trên 500.** Câu đếm trả và lưu từng sự kiện của cửa sổ, nên N bị giới hạn ở 500. Luật cần ngưỡng hàng nghìn, ví dụ quét cổng, phải có cách đếm không lưu từng sự kiện. **Đã chốt** (người dùng, 22/12/2026): giữ trần 500 cho Phase 3. Còn mở: cách đếm cho ngưỡng lớn hơn. | Mục 3.3, 4.2 | Dev backend | Khi có luật cần tới |
+| 11 | **Đối tượng theo từng lớp sự kiện.** Câu lọc và câu đếm phải trả đối tượng (`observables`) và `disposition_id`. Cần bảng trường nguồn của từng lớp OCSF, ví dụ tệp nằm ở `file` hay `process.file`, rồi đo lại thời gian của lô 50 luật. | Mục 4.4, 4.5, 8.2 | Dev backend | Bước 5 |
