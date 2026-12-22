@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
@@ -53,5 +54,26 @@ func TestClientTrustsConfiguredCAAndHost(t *testing.T) {
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("mã HTTP: %d", response.StatusCode)
+	}
+}
+
+// TestParseEndpointRejectsCredentialsAndPaths kiểm địa chỉ kho lấy từ cấu hình:
+// không mang mật khẩu, không đổi đường dẫn, và lỗi không chép lại địa chỉ.
+func TestParseEndpointRejectsCredentialsAndPaths(t *testing.T) {
+	for _, raw := range []string{"https://clickhouse:8443", "http://127.0.0.1:8123/"} {
+		if _, err := storetls.ParseEndpoint(raw); err != nil {
+			t.Errorf("từ chối %q: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		"", "clickhouse:8443", "https://", "ftp://clickhouse", "https://user:bi-mat@clickhouse:8443",
+		"https://clickhouse:8443/?password=bi-mat", "https://clickhouse:8443/#bi-mat", "https://clickhouse:8443/play", "://bi-mat",
+	} {
+		_, err := storetls.ParseEndpoint(raw)
+		if err == nil {
+			t.Errorf("chấp nhận %q", raw)
+		} else if strings.Contains(err.Error(), "bi-mat") {
+			t.Errorf("lỗi chép lại địa chỉ: %v", err)
+		}
 	}
 }

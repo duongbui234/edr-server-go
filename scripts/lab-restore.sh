@@ -21,8 +21,9 @@
 # sao lưu thì mất.
 #
 # restore của Agent Management, theo đúng thứ tự:
-#   1. Dừng Agent Gateway, Agent Management và Event Search: không còn lô
-#      đang ghi dở, phiên cũ hay lượt đọc.
+#   1. Dừng Agent Gateway, Agent Management, Event Search và Detection engine:
+#      không còn lô đang ghi dở, phiên cũ hay lượt đọc. Detection engine còn
+#      chạy sẽ báo động từ phần dữ liệu sắp bị chặn (ADR 0011).
 #   2. Khôi phục edr_agent_management từ tệp trong một giao dịch (pg_restore
 #      --clean --single-transaction): lỗi thì database giữ nguyên.
 #   3. Chạy migration của Agent Management: bản sao có thể ở phiên bản cũ hơn
@@ -31,7 +32,7 @@
 #      agent_management_restore, danh tính chỉ đọc của Redpanda và
 #      ClickHouse). Lệnh tự kiểm Agent Management đã dừng, đọc topic nguồn,
 #      DLQ và ClickHouse, ghi khoảng chặn và kiểm lại sau khi commit.
-#   5. Chỉ khi bước 4 thoát 0 mới khởi động lại ba dịch vụ. Lỗi ở bất kỳ bước
+#   5. Chỉ khi bước 4 thoát 0 mới khởi động lại các dịch vụ. Lỗi ở bất kỳ bước
 #      nào thì script dừng, dịch vụ vẫn dừng để người vận hành xử lý.
 # Sau đó chạy "scripts/compose.sh run --rm agent-management-restore reconcile"
 # để thu hẹp phạm vi khi đủ bằng chứng; phần thiếu bằng chứng còn chặn.
@@ -54,7 +55,7 @@ service="${EDR_RESTORE_SERVICE:-agent-management}"
 case "$service" in
   agent-management)
     db=edr_agent_management
-    services=(agent-gateway agent-management event-search) # 06.1 Q50 bước 1.
+    services=(agent-gateway agent-management event-search detection-engine) # 06.1 Q50 bước 1.
     ;;
   alert-management)
     db=edr_alert_management

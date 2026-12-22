@@ -46,8 +46,8 @@ const runtimeRole = "agent_management_runtime"
 // EDR_AGENT_MANAGEMENT_DATABASE_URL của job bảo trì).
 //
 //	restore    lập phạm vi chặn sau khi restore PostgreSQL, khi Agent
-//	           Gateway, Agent Management và Event Search còn dừng (06.1 Q50
-//	           bước 1). Từ chối khi Agent Management còn phiên PostgreSQL.
+//	           Gateway, Agent Management, Event Search và Detection engine còn
+//	           dừng (06.1 Q50 bước 1). Từ chối khi Agent Management còn phiên PostgreSQL.
 //	reconcile  đối soát và thu hẹp phạm vi (bước 4–5); chạy được khi dịch vụ
 //	           đang phục vụ. --agent (lặp được) giới hạn vào các Agent đó.
 //
@@ -137,7 +137,7 @@ func refuseWhileServing(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("kiểm Agent Management đã dừng: %w", err)
 	}
 	if sessions > 0 {
-		return fmt.Errorf("còn %d phiên PostgreSQL của %s: dừng Agent Gateway, Agent Management và Event Search trước khi lập phạm vi chặn", sessions, runtimeRole)
+		return fmt.Errorf("còn %d phiên PostgreSQL của %s: dừng Agent Gateway, Agent Management, Event Search và Detection engine trước khi lập phạm vi chặn", sessions, runtimeRole)
 	}
 	return nil
 }

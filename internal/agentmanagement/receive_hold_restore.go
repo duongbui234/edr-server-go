@@ -166,8 +166,8 @@ func (o RecoveryOptions) logger() *slog.Logger {
 
 // RestoreReceiveHolds là bước 1 của 06.1 "Mất dữ liệu giữ chỗ sau khôi phục
 // (Q50)": chạy sau khi restore PostgreSQL, khi Agent Gateway, Agent
-// Management và Event Search còn dừng, bằng role phục hồi riêng
-// agent_management_restore.
+// Management, Event Search và Detection engine còn dừng, bằng role phục hồi
+// riêng agent_management_restore.
 //
 // Lệnh đọc ba kho bằng danh tính chỉ đọc (topic nguồn và DLQ đọc thẳng
 // partition, ClickHouse bằng edr_restore), rồi trong một giao dịch:

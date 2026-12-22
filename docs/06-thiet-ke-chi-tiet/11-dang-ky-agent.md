@@ -30,6 +30,8 @@
 
 **Thay đổi 20/12/2026** Lượt sửa cuối Phase 2, theo code review toàn nhánh (review tài liệu, trục E). (1) Đóng các phần “Chưa sửa theo” mà dòng sau đã làm nhưng chưa nói rõ: dòng ticket 09 thêm `GetUplinkHolds`, giải quyết phần `GetUplinkHolds` của dòng ticket 01 và ticket 03. Lệnh `receive-hold restore|reconcile` của ticket 13 ([06.1](01-giao-tiep-agent-server.md) mục Q50 và dòng ticket 13 ở đó) giải quyết phần “công cụ lập và thu hẹp phạm vi (ticket 13)” của dòng ticket 09. (2) Khối “Protobuf: quản trị Agent” thêm chú thích cho `GetReceiveGapCounts`, ca lỗi của `GetUplinkHolds` (trần `MaxUplinkHolds` = 1024 khoảng mỗi ảnh chụp, **đề xuất của người viết, chưa chốt**, [06.1 việc mở 17](01-giao-tiep-agent-server.md)) và chú thích cấp message. Sửa theo: khối “Protobuf: quản trị Agent”. Chưa sửa theo: `ReceiveGapCount.kind` vẫn là `uint32` thay vì `ReceiveGapKind`; đổi kiểu là đổi hợp đồng giữa Agent Management, API Gateway và khối proto, để lại.
 
+**Thay đổi 22/12/2026** Theo [06.16 mục 10](16-detection-engine-va-luat.md): danh tính `detection-engine` được gọi đúng một RPC là `GetUplinkHolds`. Tên, số trường và lỗi giữ nguyên. Sửa theo: chú thích của RPC và của yêu cầu trong khối Protobuf quản trị. Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -546,7 +548,7 @@ import "google/protobuf/timestamp.proto";
 import "edr/lab/uplink/v1/uplink.proto";
 
 service AgentAdministrationService {
-  // Chỉ API Gateway lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+  // API Gateway và Detection engine lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
   // Event Search dùng ảnh chụp này để ẩn sự kiện thuộc phạm vi bị chặn
   // sau khôi phục (06.1 mục Q50). Lỗi UNAVAILABLE khi đọc PostgreSQL lỗi
   // hoặc khi số khoảng vượt trần MaxUplinkHolds = 1024 (06.1 việc mở 17,
@@ -572,7 +574,7 @@ service AgentAdministrationService {
 }
 
 // Không có tham số: luôn lấy toàn bộ, vì Event Search lọc theo phạm vi
-// của actor sau khi áp chặn.
+// của actor sau khi áp chặn, còn Detection engine đọc mọi nhóm.
 message GetUplinkHoldsRequest {}
 
 // Ảnh chụp mọi khoảng chặn của các luồng đi vào kho sự kiện.

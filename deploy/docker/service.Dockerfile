@@ -80,7 +80,7 @@ RUN install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/ca /out/fs/var/lib/
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr/internal-ca \
       /out/fs/etc/edr/internal/agent-management /out/fs/etc/edr/internal/agent-gateway \
       /out/fs/etc/edr/internal/identity-access /out/fs/etc/edr/internal/api-gateway \
-      /out/fs/etc/edr/internal/event-search && \
+      /out/fs/etc/edr/internal/event-search /out/fs/etc/edr/internal/detection-engine && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/var/lib/edr-agent-sim && \
     install -d -m 0700 -o 65532 -g 65532 /out/fs/etc/edr/console-tls
 
@@ -151,6 +151,12 @@ FROM runtime AS edr-alert-management
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/app/edr-alert-management", "healthcheck"]
 ENTRYPOINT ["/app/edr-alert-management"]
+
+# Detection engine chỉ gọi ra ngoài, chưa mở cổng nào ngoài cổng quản trị.
+FROM runtime AS edr-detection-engine
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/app/edr-detection-engine", "healthcheck"]
+ENTRYPOINT ["/app/edr-detection-engine"]
 
 # Agent giả lập: công cụ test, không phải service, nên không có HEALTHCHECK.
 FROM runtime AS edr-agent-sim

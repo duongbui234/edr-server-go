@@ -185,7 +185,7 @@ rewind() {
 # wait_ready chờ /readyz của các service đọc và nhận dữ liệu, tối đa 90 giây.
 wait_ready() {
   local deadline=$((SECONDS + 90)) svc
-  for svc in agent-management agent-gateway identity-access event-search alert-management api-gateway; do
+  for svc in agent-management agent-gateway identity-access event-search alert-management detection-engine api-gateway; do
     until "${compose[@]}" exec -T "$svc" "/app/edr-$svc" healthcheck >/dev/null 2>&1; do
       ((SECONDS < deadline)) || return 1
       sleep 1
@@ -598,8 +598,8 @@ q50_in_store() { same "$(clickhouse_sql "SELECT max(record_seq) FROM edr.events 
 check "kho có 44 của KT-05 (Q50)" eventually 90 q50_in_store
 restore_started="$(date -u +%s)"
 restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
-require "khôi phục: dừng ba dịch vụ, lập phạm vi chặn rồi mới mở lại" \
-  grep -q '✔ đã khởi động lại agent-gateway agent-management event-search' <<<"$restored"
+require "khôi phục: dừng bốn dịch vụ, lập phạm vi chặn rồi mới mở lại" \
+  grep -q '✔ đã khởi động lại agent-gateway agent-management event-search detection-engine' <<<"$restored"
 require "mọi service sẵn sàng sau khi khôi phục" wait_ready
 require "API Gateway tra cứu lại được trong ${search_recovery} giây sau khi khôi phục" eventually "$search_recovery" search_ready "$q50"
 check "phạm vi chặn KT-05 (Q50) là TELEMETRY 44–44" same "$(holds_of "$q50")" "1:44-44"

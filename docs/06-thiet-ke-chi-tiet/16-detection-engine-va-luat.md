@@ -2,7 +2,7 @@
 
 **HLD cha** [04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 3 và phần sổ khớp của bước 4 ở mục 14.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 4 ở mục 14; chưa có luật nào chạy cho tới bước 5.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -17,6 +17,8 @@
 **Thay đổi 22/12/2026** Triển khai bước 3 của mục 14: migration `00002_phat_hien.sql` và tài khoản `edr_detection`, không đổi thiết kế. (1) Đo lại lúc kho đặt `ingest_time`, với lô một khối như Event sink gửi: sau khi nhận hết thân yêu cầu, lúc bắt đầu xử lý khối dữ liệu. Client gửi chậm không tạo ra dòng hiện muộn; kho ghi chậm thì có. (2) View tính `horizon` từ `store_now` thay vì gọi `now64` lần nữa: hai lần gọi trong một câu lệch nhau 1 ms ở 168 trên 4.000 lần đọc thử, khi đó mốc muộn hơn giờ kho. (3) `internal/eventread.Horizon` chuyển sang bước 4, làm cùng mã đầu tiên dùng tới nó. Sửa theo: dòng trạng thái, mục 4.1, 4.3, 14; 06.4 mục 4. Chưa sửa theo: `Slice`, `Scan`, `Horizon` làm ở bước 4–5.
 
 **Thay đổi 22/12/2026** Triển khai sổ khớp, phần đầu bước 4 của mục 14: `internal/detectionengine/ledger` và migration PostgreSQL `00001_luat_va_so_khop.sql`. (1) Giờ gửi đã hẹn không bị tính lại khi có kết quả mới; tính lại mỗi lần thì khi đồng hồ PostgreSQL vừa lùi, cuộc tấn công có kết quả mỗi giây đẩy giờ gửi đi mãi. (2) Luật đã chạm trần cuối của ngày thì mọi lát sau đó, kể cả lát không có kết quả, vào cùng một khoảng trống `overflow`. (3) Mức độ OCSF ngoài 0–6, gồm 99, thành trung bình. (4) Bằng chứng lấy một sự kiện của mỗi bản cài trước. (5) Lát rỗng không xoá số lần lỗi. (6) `ledger` có thêm `Lot.Slice`, `Transient` và lỗi `ErrStoreClockBack`. (7) Giao dịch im lặng quá 30 giây thì PostgreSQL tự huỷ: review độc lập chỉ ra máy mất điện giữa giao dịch giữ khoá hơn 2 giờ, không phải 2 phút. (8) Mốc an toàn phải hỏi sau khi nhận lô. Sửa theo: dòng trạng thái, mục 3.4, 4.2, 4.7, 6.1, 6.2, 6.3, 8.1, 9, 11, 13, 14. Chưa sửa theo: khung dịch vụ và phần dừng khi khôi phục của bước 4.
+
+**Thay đổi 22/12/2026** Triển khai khung dịch vụ, phần cuối bước 4 của mục 14: `cmd/edr-detection-engine`, danh tính nội bộ, service trong lab, `scripts/lab-restore.sh` dừng Detection engine cùng ba dịch vụ kia. (1) `/readyz` kiểm PostgreSQL, mốc đọc của kho và `GetUplinkHolds`: thiếu một trong ba thì không luật nào chạy được. (2) Tên trong chứng chỉ là `detection-engine`, cùng kiểu với các dịch vụ khác, thay cho `edr-detection-engine`. (3) Bảng biến thêm `…_CLICKHOUSE_CA_FILE` và ba biến `…_INTERNAL_*`. Sửa theo: dòng trạng thái, mục 10, 12, 14, 15 (việc mở 12); 06.1, 06.11, 06.23, LLD 9.1 và hướng dẫn đọc Phase 2 về danh sách dừng và bên gọi `GetUplinkHolds`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên, và phần còn lại về `scripts/lab-restore.sh` của dòng duyệt LLD. Chưa sửa theo: `…_MAX_MATCHES` và các số đo khác của mục 12 làm cùng câu đọc kho ở bước 5; 04.2 mục 11 (chờ đội Agent).
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1315,7 +1317,7 @@ message Match {
 
 - Kiểm toán ghi `rule_id`, phiên bản và chế độ trước, sau, cùng giao dịch với thay đổi. Nội dung truy vấn nằm ở `rule_version`, không chép vào kiểm toán.
 - Luật chạy trên mọi nhóm. `ListMatches` chỉ trả dòng có `rule_match.group_id` thuộc phạm vi người gọi. Nội dung sự kiện vẫn do Event Search kiểm phạm vi lần nữa. Ở bản 01/04 mọi tài khoản thấy toàn bộ (04.3 mục 15).
-- **Danh tính mới** `edr-detection-engine` trong Internal CA. Agent Management nhận danh tính này cho đúng một RPC là `GetUplinkHolds`, từ chối mọi RPC quản trị khác. Tài khoản bus `detection-engine` chỉ có quyền ghi topic `alert`.
+- **Danh tính mới** `detection-engine` trong Internal CA. Agent Management nhận danh tính này cho đúng một RPC là `GetUplinkHolds`, từ chối mọi RPC quản trị khác. Tài khoản bus `detection-engine` chỉ có quyền ghi topic `alert`.
 
 ## 11. Hành vi khi lỗi
 
@@ -1341,8 +1343,9 @@ message Match {
 | Biến | Mặc định | Nghĩa |
 | --- | --- | --- |
 | `EDR_DETECTION_ENGINE_DATABASE_URL` | bắt buộc | PostgreSQL của Detection engine, role runtime |
-| `EDR_DETECTION_ENGINE_CLICKHOUSE_URL`, `…_CLICKHOUSE_PASSWORD` | bắt buộc | Kho sự kiện, tài khoản `edr_detection` |
+| `EDR_DETECTION_ENGINE_CLICKHOUSE_URL`, `…_CLICKHOUSE_PASSWORD`, `…_CLICKHOUSE_CA_FILE` | bắt buộc | Kho sự kiện qua https, tài khoản `edr_detection`, CA ký chứng chỉ của kho |
 | `EDR_DETECTION_ENGINE_AGENT_MANAGEMENT_ADDR` | bắt buộc | Nơi gọi `GetUplinkHolds` |
+| `EDR_DETECTION_ENGINE_INTERNAL_CA_FILE`, `…_INTERNAL_CERT_FILE`, `…_INTERNAL_KEY_FILE` | trong `/etc/edr/internal-tls/` | Internal CA và cặp khoá trình ra khi gọi Agent Management |
 | `EDR_DETECTION_ENGINE_MAX_SLICE` | `5m` | Lát dài nhất của luật đang chạy, từ 1 giây tới 15 phút |
 | `EDR_DETECTION_ENGINE_MAX_MATCHES` | `5000` | M của mục 4.2, phải dương |
 | `EDR_DETECTION_ENGINE_ALERT_MATCHES` | `1000` | Trần kết quả của một cảnh báo, ít nhất 1.000 (hai lần N lớn nhất, mục 3.3) |
@@ -1402,7 +1405,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 1 | Sửa 04.3 lên v0.14, ADR 0001, ADR 0011, thêm ADR 0013 về bỏ view luật, GLOSSARY, 06.4 | **Đã xong** (22/12/2026) |
 | 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | **Đã xong** (22/12/2026). Test Phase 2 giữ nguyên và xanh; mã cũ và mã mới gửi cùng câu truy vấn, trả cùng kết quả trên 60 truy vấn đối chiếu |
 | 3 | Migration `00002`, tài khoản `edr_detection` | **Đã xong** (22/12/2026). `test/integration/detection_store_test.go` kiểm quyền, mốc đứng yên khi có INSERT chậm, không dòng nào hiện ra dưới mốc đã công bố khi 6 INSERT chạy chồng nhau, và chỉ mục trên dữ liệu đã có |
-| 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy. **Đã xong phần sổ khớp** (22/12/2026): DDL, `ledger`, `eventread.Horizon`, database trong lab; `test/integration/detectionengine` kiểm hai nhóm ca đó. Còn khung dịch vụ và phần khôi phục |
+| 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy. **Đã xong** (22/12/2026). `test/integration/detectionengine` kiểm hai nhóm ca đó; `make lab-smoke` kiểm dịch vụ sẵn sàng, khôi phục rồi chạy lại |
 | 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
 | 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên đạt |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
@@ -1426,3 +1429,4 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 9 | **Trần số luật và kích thước thật.** Các trần ở mục 4.2 và 4.7 suy từ máy phát triển và dữ liệu tổng hợp. | R7 (03c) | Dev backend | Bước 9 |
 | 10 | **Ngưỡng đếm trên 500.** Câu đếm trả và lưu từng sự kiện của cửa sổ, nên N bị giới hạn ở 500. Luật cần ngưỡng hàng nghìn, ví dụ quét cổng, phải có cách đếm không lưu từng sự kiện. **Đã chốt** (người dùng, 22/12/2026): giữ trần 500 cho Phase 3. Còn mở: cách đếm cho ngưỡng lớn hơn. | Mục 3.3, 4.2 | Dev backend | Khi có luật cần tới |
 | 11 | **Đối tượng theo từng lớp sự kiện.** Câu lọc và câu đếm phải trả đối tượng (`observables`) và `disposition_id`. Cần bảng trường nguồn của từng lớp OCSF, ví dụ tệp nằm ở `file` hay `process.file`, rồi đo lại thời gian của lô 50 luật. | Mục 4.4, 4.5, 8.2 | Dev backend | Bước 5 |
+| 12 | **Chứng chỉ nội bộ hai chiều.** Từ bước 7, Detection engine vừa gọi Agent Management vừa nhận lời gọi của API Gateway. `internal/platform/mtls` chỉ nhận chứng chỉ có một mục đích: client hoặc server. **Đề xuất của người viết, chưa chốt:** cấp hai cặp khoá trong hai thư mục, giữ quy tắc một mục đích, để lộ khoá của phía nhận không dùng được để gọi Agent Management. | Mục 10 · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) | Dev backend | Bước 7 |

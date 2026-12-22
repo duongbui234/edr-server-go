@@ -204,6 +204,7 @@ wait_ready() {
     "${compose[@]}" exec -T identity-access /app/edr-identity-access healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T event-search /app/edr-event-search healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T alert-management /app/edr-alert-management healthcheck >/dev/null 2>&1 &&
+    "${compose[@]}" exec -T detection-engine /app/edr-detection-engine healthcheck >/dev/null 2>&1 &&
     "${compose[@]}" exec -T api-gateway /app/edr-api-gateway healthcheck >/dev/null 2>&1; do
     ((SECONDS < deadline)) || return 1
     sleep 1
@@ -242,6 +243,8 @@ check "Event Search /readyz đạt (gồm ping database kiểm toán)" \
   "${compose[@]}" exec -T event-search /app/edr-event-search healthcheck
 check "Alert Management /readyz đạt (gồm ping database riêng và việc nhận cảnh báo)" \
   "${compose[@]}" exec -T alert-management /app/edr-alert-management healthcheck
+check "Detection engine /readyz đạt (gồm đọc được mốc của kho và phạm vi chặn của Agent Management)" \
+  "${compose[@]}" exec -T detection-engine /app/edr-detection-engine healthcheck
 
 echo "Kho dữ liệu (việc 0.2)"
 for svc in redpanda clickhouse event-normalize event-sink; do
@@ -382,10 +385,10 @@ check "agent-management mount volume khoá CA" grep -qx "${project}_ca-key" <(mo
 check "agent-gateway KHÔNG mount volume khoá CA" fails grep -qx "${project}_ca-key" <(mounts agent-gateway)
 # Khoá ký Internal CA chỉ ở one-shot internal-ca-init; mọi service chạy lâu
 # chỉ có volume chứng chỉ nội bộ riêng của mình (ADR 0007, 0008).
-for svc in agent-management agent-gateway identity-access api-gateway event-search alert-management; do
+for svc in agent-management agent-gateway identity-access api-gateway event-search alert-management detection-engine; do
   check "$svc KHÔNG mount volume khoá Internal CA" fails grep -qx "${project}_internal-ca-key" <(mounts "$svc")
 done
-for svc in identity-access api-gateway event-search alert-management; do
+for svc in identity-access api-gateway event-search alert-management detection-engine; do
   check "$svc KHÔNG mount volume khoá Agent CA" fails grep -qx "${project}_ca-key" <(mounts "$svc")
 done
 
@@ -749,6 +752,7 @@ identityaccess identity_access_migration EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWO
 dlq dlq_migration EDR_DLQ_DB_MIGRATION_PASSWORD edr_dlq
 eventsearch event_search_migration EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD edr_event_search
 alertmanagement alert_management_migration EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD edr_alert_management
+detectionengine detection_engine_migration EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD edr_detection_engine
 EOS
 check "mọi service sẵn sàng sau khi dựng lại (CA và chứng chỉ Gateway còn)" wait_ready
 check "agent giả lập vẫn là agent $agent_id sau khi dựng lại" \
@@ -785,7 +789,7 @@ done
 
 echo "Khôi phục PostgreSQL có kế hoạch (ticket 13 Phase 2)"
 # Quy trình của scripts/lab-restore.sh (06.1 Q50; ADR 0011): sao lưu lúc mốc
-# 6, gửi thêm 7–9, khôi phục bản sao. Lệnh phục hồi chạy khi ba dịch vụ còn
+# 6, gửi thêm 7–9, khôi phục bản sao. Lệnh phục hồi chạy khi bốn dịch vụ còn
 # dừng, lập khoảng chặn 7–9 (mốc trong bản sao + 1 tới số lớn nhất kho thấy)
 # rồi mới mở lại dịch vụ. Đối soát đủ bằng chứng thì gỡ chặn.
 # restore_tool chạy lệnh phục hồi của Agent Management (service một lần
@@ -800,10 +804,11 @@ holds_of() {
 # prom_has đạt khi truy vấn PromQL $1 trên Prometheus lab trả ít nhất một
 # chuỗi. Job agent-management giữ hai số đo phạm vi chặn (06.1 Q50 bước 5);
 # Prometheus scrape 15 giây một lần nên ca dùng hàm này chờ bằng eventually.
-# Truy vấn được mã hoá "=" và ">" để đi được trong query string.
+# Truy vấn được mã hoá "=", ">" và "<" để đi được trong query string.
 prom_has() {
   local query="${1//=/%3D}"
   query="${query//>/%3E}"
+  query="${query//</%3C}"
   grep -q '"result":\[{' <<<"$("${compose[@]}" exec -T prometheus \
     wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$query" 2>/dev/null)"
 }
@@ -822,8 +827,8 @@ check "role phục hồi không đọc được hồ sơ Agent" fails_with 'perm
 check "lệnh lập phạm vi từ chối khi Agent Management đang chạy" fails_with 'agent_management_runtime' \
   restore_tool restore
 restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
-check "khôi phục dừng ba dịch vụ, lập phạm vi chặn rồi mới mở lại" \
-  grep -q '✔ đã khởi động lại agent-gateway agent-management event-search' <<<"$restored"
+check "khôi phục dừng bốn dịch vụ, lập phạm vi chặn rồi mới mở lại" \
+  grep -q '✔ đã khởi động lại agent-gateway agent-management event-search detection-engine' <<<"$restored"
 restore_line="$(grep -o 'receive-hold restore .*' <<<"$restored" || true)"
 check "khoảng chặn của agent $agent_id là TELEMETRY 7–9 (${restore_line:-không có kết quả})" \
   test "$(holds_of "$agent_id")" = "1:7-9"
@@ -844,6 +849,8 @@ check "đối soát gỡ 7–9 khi topic nguồn và kho khớp (${reconcile_lin
 check "agent $agent_id không còn khoảng chặn" test -z "$(holds_of "$agent_id")"
 check "Prometheus thấy số bản ghi cảnh báo hỏng là 0" \
   eventually 60 prom_has 'edr_alert_rejects_waiting==0'
+check "Prometheus thấy mốc đọc an toàn không chậm quá 30 giây" \
+  eventually 60 prom_has 'edr_detection_horizon_lag_seconds<30'
 check "Prometheus thấy không còn khoảng chặn" \
   eventually 60 prom_has 'edr_agent_management_receive_holds==0'
 rm -rf "$backup_dir"

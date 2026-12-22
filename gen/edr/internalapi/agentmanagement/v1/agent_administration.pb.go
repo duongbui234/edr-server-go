@@ -116,7 +116,7 @@ func (*GetUplinkHoldsRequest) Descriptor() ([]byte, []int) {
 }
 
 // Ảnh chụp mọi phạm vi chặn sau khôi phục (06.1 Q50) tại một thời điểm.
-// Event Search ẩn các số nằm trong phạm vi này khi đọc kho.
+// Event Search và Detection engine bỏ các số nằm trong phạm vi này khi đọc kho.
 type GetUplinkHoldsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Holds         []*UplinkHold          `protobuf:"bytes,1,rep,name=holds,proto3" json:"holds,omitempty"`        // Toàn bộ phạm vi, không lọc theo nhóm.

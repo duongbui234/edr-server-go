@@ -7,7 +7,7 @@ import "google/protobuf/timestamp.proto";
 import "edr/lab/uplink/v1/uplink.proto";
 
 service AgentAdministrationService {
-  // Chỉ API Gateway lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+  // API Gateway và Detection engine lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
   rpc GetUplinkHolds(GetUplinkHoldsRequest) returns (GetUplinkHoldsResponse);
   rpc EmergencyRevokeCertificate(EmergencyRevokeCertificateRequest) returns (EmergencyRevokeCertificateResponse);
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
@@ -33,7 +33,7 @@ service AgentAdministrationService {
 message GetUplinkHoldsRequest {}
 
 // Ảnh chụp mọi phạm vi chặn sau khôi phục (06.1 Q50) tại một thời điểm.
-// Event Search ẩn các số nằm trong phạm vi này khi đọc kho.
+// Event Search và Detection engine bỏ các số nằm trong phạm vi này khi đọc kho.
 message GetUplinkHoldsResponse {
   repeated UplinkHold holds = 1; // Toàn bộ phạm vi, không lọc theo nhóm.
   bool complete = 2; // Bắt buộc bật cả khi tập rỗng; thiếu thì dừng lượt đọc.

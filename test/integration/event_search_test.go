@@ -315,8 +315,8 @@ func TestEventSearchReadsBusyStoreWithinMemoryLimit(t *testing.T) {
 	})
 }
 
-// TestUplinkHoldSnapshot qua mTLS thật: chỉ API Gateway đọc đủ ảnh chụp,
-// runtime PostgreSQL của Agent Management không được tự bỏ khoảng.
+// TestUplinkHoldSnapshot qua mTLS thật: chỉ API Gateway và Detection engine đọc
+// đủ ảnh chụp, runtime PostgreSQL của Agent Management không được tự bỏ khoảng.
 func TestUplinkHoldSnapshot(t *testing.T) {
 	l := startLab(t)
 	dial := func(name string) am.AgentAdministrationServiceClient {
@@ -336,6 +336,18 @@ func TestUplinkHoldSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, out.GetComplete())
 	require.Empty(t, out.GetHolds())
+	// Detection engine cần đúng RPC này và không được gọi gì khác: chiếm được nó
+	// không cho phép xem Máy, cấp token hay thu hồi chứng chỉ (LLD 06.16 mục 10).
+	detection := dial(mtls.DetectionEngine)
+	out, err = detection.GetUplinkHolds(t.Context(), req)
+	require.NoError(t, err)
+	require.True(t, out.GetComplete())
+	_, err = detection.ListMachines(t.Context(), &am.ListMachinesRequest{})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	_, err = detection.CreateEnrollmentToken(t.Context(), &am.CreateEnrollmentTokenRequest{})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	_, err = detection.EmergencyRevokeCertificate(t.Context(), &am.EmergencyRevokeCertificateRequest{})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
 
 	agent := uuid.NewString() // Bản cài chỉ có trong phạm vi phục hồi, chưa có hồ sơ.
 	t.Cleanup(func() {
