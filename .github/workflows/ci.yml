@@ -9,8 +9,9 @@ on:
     branches: [main]
 
 # Chỉ cấp quyền đọc mã nguồn cho token của workflow (nguyên tắc quyền tối thiểu).
-# Không job nào cần packages: read hay đăng nhập ghcr.io: package binary Vector
-# đã vá (edr-vector-bin, ADR 0012) là public từ 21/12/2026, kéo ẩn danh được.
+# Chưa job nào xin packages: read hay đăng nhập ghcr.io, nên các job kéo binary
+# Vector đã vá (edr-vector-bin) chỉ chạy được khi package đó public. Package
+# mới tạo ngày 22/12/2026 đang private: ADR 0012, việc còn mở 6.
 # Chỉ workflow vector-image xin packages: write để đẩy ảnh.
 permissions:
   contents: read
@@ -39,8 +40,8 @@ jobs:
 
   # Ảnh binary Vector đang ghim phải khớp công thức (Dockerfile công thức, bản
   # vá): đổi bản vá mà quên build và ghim lại thì đỏ ở đây, trước khi các job
-  # dài kéo ảnh cũ. Chỉ đọc manifest và nhãn trên GHCR (ẩn danh, package
-  # public), không kéo layer.
+  # dài kéo ảnh cũ. Chỉ đọc manifest và nhãn trên GHCR (ẩn danh, cần
+  # package public), không kéo layer.
   vector-pin:
     runs-on: ubuntu-latest
     steps:
