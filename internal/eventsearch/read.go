@@ -18,10 +18,13 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	agents "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -30,9 +33,8 @@ import (
 type Server struct {
 	es.UnimplementedEventSearchServiceServer
 	collection *collectionReader // Số liệu ngoài đường đọc chính, nil khi chưa cấu hình.
-	store      url.URL           // Endpoint ClickHouse trong mạng dữ liệu.
-	password   string            // Mật khẩu của tài khoản chỉ đọc, không vào URL hoặc lỗi.
-	http       *http.Client      // Dùng chung kết nối kho, không theo chuyển hướng.
+	store      *eventread.Store  // Đường đọc kho sự kiện theo hợp đồng 06.4 mục 5.
+	http       *http.Client      // Dùng chung cho kho và Prometheus, không theo chuyển hướng.
 	now        func() time.Time  // Đồng hồ chụp một lần ở đầu lượt đọc.
 	skew       time.Duration     // Dung sai lệch đồng hồ (MaxClockSkew): hạn lưu trong kho, Prometheus và Status của Agent Management.
 	db         *sql.DB           // PostgreSQL runtime khi bật audit.
@@ -53,13 +55,14 @@ func NewServer(endpoint, password string, now func() time.Time, skew time.Durati
 	if now == nil || skew < 0 || skew%time.Millisecond != 0 || (db == nil) != (recorder == nil) {
 		return nil, status.Error(codes.InvalidArgument, "đồng hồ, dung sai hoặc cấu hình kiểm toán Event Search không hợp lệ")
 	}
+	client := &http.Client{
+		// Không chuyển tiếp truy vấn và thông tin đăng nhập sang endpoint khác.
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	return &Server{
-		store: u, password: password,
-		http: &http.Client{
-			// Không chuyển tiếp truy vấn và thông tin đăng nhập sang endpoint khác.
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
-		},
-		now: now, skew: skew, db: db, audit: recorder,
+		store: eventread.NewStore(u, eventstorecontract.EventSearchUser, password, client, skew),
+		http:  client, // Run gắn cấu hình TLS vào đây, và store dùng chung con trỏ này.
+		now:   now, skew: skew, db: db, audit: recorder,
 		byUser: make(map[uuid.UUID]int), // Giới hạn theo User ID đã được IAM kiểm.
 	}, nil
 }
@@ -100,7 +103,13 @@ func (s *Server) ReadEvents(ctx context.Context, req *es.ReadEventsRequest) (*es
 		(actor.GetAllGroups() && len(actor.GetGroupIds()) > 0) {
 		return nil, status.Error(codes.PermissionDenied, "thiếu phạm vi đã xác thực")
 	}
-	params, err := readParameters(req, now, s.skew)
+	// Phạm vi chặn do API Gateway lấy từ Agent Management ngay trước lời gọi này
+	// và gửi kèm yêu cầu, nên tuổi của nó tính từ lúc yêu cầu tới.
+	holds, err := eventread.NewHolds(req.GetHolds(), now)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "không áp dụng được ảnh chụp phạm vi chặn")
+	}
+	scope, err := readScope(actor)
 	if err != nil {
 		return nil, err
 	}
@@ -113,9 +122,13 @@ func (s *Server) ReadEvents(ctx context.Context, req *es.ReadEventsRequest) (*es
 	}
 	defer s.release(userID)
 
-	out, err := s.readStore(ctx, params, q)
+	view, err := eventread.Open(s.store, holds, scope, now)
 	if err != nil {
-		if ctx.Err() == context.DeadlineExceeded || status.Code(err) == codes.DeadlineExceeded {
+		return nil, status.Error(codes.Unavailable, "không áp dụng được ảnh chụp phạm vi chặn")
+	}
+	out, err := readView(ctx, view, q)
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded || errors.Is(err, eventread.ErrQueryTimeout) {
 			return nil, status.Error(codes.DeadlineExceeded, "tra cứu quá hạn")
 		}
 		return nil, status.Error(codes.Unavailable, "chưa đọc được kho sự kiện")
@@ -132,6 +145,88 @@ func (s *Server) ReadEvents(ctx context.Context, req *es.ReadEventsRequest) (*es
 		return nil, status.Error(codes.NotFound, "không tìm thấy sự kiện")
 	}
 	return out, nil
+}
+
+// readScope đổi phạm vi nhóm trong actor mà Identity & Access đã kiểm thành phạm
+// vi đọc kho. Trả PermissionDenied khi một ID nhóm sai khuôn: bỏ qua ID đó thì
+// kết quả thiếu mà người dùng không biết.
+func readScope(actor *am.AdminActor) (eventread.Scope, error) {
+	scope := eventread.Scope{All: actor.GetAllGroups()}
+	for _, group := range actor.GetGroupIds() {
+		id, err := uuid.Parse(group)
+		if err != nil || id == uuid.Nil {
+			return eventread.Scope{}, status.Error(codes.PermissionDenied, "phạm vi nhóm không hợp lệ")
+		}
+		scope.Groups = append(scope.Groups, id)
+	}
+	return scope, nil
+}
+
+// readView chạy truy vấn q đã kiểm trên lượt đọc view và dựng phản hồi RPC: mốc
+// ghi kho cuối, một sự kiện kèm OCSF đã chiếu, hoặc một trang danh sách kèm
+// cursor. Sự kiện không đọc được cho phản hồi rỗng, để ReadEvents ghi kiểm toán
+// rồi mới trả NotFound. Lỗi là lỗi của kho hoặc JSON OCSF hỏng.
+func readView(ctx context.Context, view *eventread.View, q readQuery) (*es.ReadEventsResponse, error) {
+	out := &es.ReadEventsResponse{}
+	switch {
+	case q.LastIngest:
+		at, err := view.LastIngest(ctx, q.agent)
+		if err != nil {
+			return nil, err
+		}
+		if !at.IsZero() { // Tập rỗng thì để trống mốc, không trả năm 1.
+			out.LastIngestAt = timestamppb.New(at)
+		}
+	case q.EventID != "":
+		event, err := view.ByID(ctx, q.EventID)
+		if errors.Is(err, eventread.ErrNotFound) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		item := eventItem(event)
+		if item.OcsfJson, err = projectOCSF(event.Raw); err != nil {
+			return nil, err
+		}
+		out.Items = []*es.EventItem{item}
+	default:
+		basis := eventread.Occurred
+		if q.TimeBasis == "received" {
+			basis = eventread.Received
+		}
+		events, next, err := view.Page(ctx, eventread.Filter{
+			Agent: q.agent, ClassUID: q.ClassUID, Basis: basis, From: *q.From, To: *q.To,
+		}, q.after, int(q.Limit))
+		if err != nil {
+			return nil, err
+		}
+		for _, event := range events {
+			out.Items = append(out.Items, eventItem(event))
+		}
+		if next.EventID != "" {
+			if out.NextCursor, err = q.encodeCursor(next); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// eventItem đổi một sự kiện của kho thành dòng danh sách (06.4 mục 5): định
+// danh, loại và ba mốc giờ. OCSF đầy đủ chỉ thêm ở truy vấn chi tiết.
+func eventItem(e eventread.Event) *es.EventItem {
+	return &es.EventItem{
+		EventId:     e.ID,                          // ID logic (06.4 mục 2), khoá của tuyến chi tiết.
+		AgentId:     e.AgentID,                     // Bản cài gửi sự kiện.
+		Hostname:    e.Hostname,                    // Tên máy lúc sự kiện phát sinh, do Agent ghi.
+		ClassUid:    e.ClassUID,                    // Loại OCSF, khớp bộ lọc class_uid.
+		StatusId:    e.StatusID,                    // Kết quả OCSF (thành công, thất bại...).
+		OcsfVersion: e.OCSFVersion,                 // Phiên bản OCSF của bản ghi (1.4.0 ở M1).
+		Time:        timestamppb.New(e.Time),       // Giờ phát sinh, theo đồng hồ máy cài Agent.
+		ReceivedAt:  timestamppb.New(e.ReceivedAt), // Giờ Agent Gateway nhận lô.
+		IngestTime:  timestamppb.New(e.IngestedAt), // Giờ Event sink ghi kho của lần ghi đầu.
+	}
 }
 
 // take giữ một lượt cho user đã chuẩn hoá. Trả lý do giới hạn cá nhân
@@ -194,9 +289,4 @@ func (s *Server) recordRead(ctx context.Context, user uuid.UUID, ip netip.Addr, 
 		Outcome: outcome, ReasonCode: reason, RequestID: requestID,
 		Details: details, // Chỉ bộ lọc đã kiểm và số dòng, không có dữ liệu sự kiện.
 	})
-}
-
-// millisecondStamp chuyển số mili giây UTC từ ClickHouse thành timestamp RPC.
-func millisecondStamp(ms int64) *timestamppb.Timestamp {
-	return timestamppb.New(time.UnixMilli(ms).UTC())
 }
