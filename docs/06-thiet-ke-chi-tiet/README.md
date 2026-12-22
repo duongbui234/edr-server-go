@@ -22,6 +22,8 @@
 
 **Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt 06.19 cùng sáu thay đổi kèm theo. Sửa theo: danh mục tính năng, 04.3 v0.15, 06.16, 06.23, 06.4, ADR 0001 và 0005, GLOSSARY, `CODING_STANDARDS.md`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: các việc còn mở ở 06.19 mục 15 và những phần sửa cùng mã nêu trong từng LLD.
 
+**Thay đổi 22/12/2026** Triển khai 06.19 bước 3. Sửa theo: 06.19 mục 3.4, 8, 11, 13, 14; kết quả kiểm mẫu 06.19. Chưa sửa theo: không có.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -90,4 +92,5 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 - PostgreSQL 16.16, SQL trích thẳng từ tài liệu, chạy bằng role runtime: 36 ca đạt. Gồm 8 bản cùng nhận một bản tin, 40 lần xáo thứ tự 12 bản tin, đủ 16 cặp trạng thái, một trong 100 cảnh báo xung đột, kiểm toán lỗi, phạm vi nhóm và tìm kiếm. Ca tranh chấp 8 giây có 4 bên nhận, 4 bên đổi trạng thái và việc xoá theo hạn trên 20 cảnh báo: không có deadlock, số lần luôn bằng tổng sổ bản tin.
 - Redpanda v26.3.1 với franz-go v1.22.4: 8 ca chọn vị trí bắt đầu đạt, gồm group bị xoá, topic tạo lại, vị trí đã hết hạn và PostgreSQL dừng 14 giây lúc chọn vị trí. Khôi phục PostgreSQL khi consumer đang chạy: ghi đè vị trí thì còn 35 trên 85 bản tin, cách ở mục 3.4 giữ đủ 85.
 - Một vòng review độc lập tìm thấy 2 lỗi nghiêm trọng (mất cảnh báo khi khôi phục mà dịch vụ vẫn chạy; dữ liệu dài làm nghẽn hàng chờ gửi), 12 lỗi mức vừa và 6 lỗi nhỏ. Tất cả đã sửa trong bản nháp hoặc ghi vào việc còn mở; ca thử tương ứng ở 06.19 mục 13.
-- Protobuf đạt `buf lint` và `buf build`. Chưa có mã Go. Chưa thử: `Encode` và `Decode`, xuất CEF và STIX, đọc sự kiện qua ba dịch vụ. Dữ liệu đo là dữ liệu tổng hợp.
+- Mã của bước 3 chạy các nhóm loại trùng, thứ tự, gộp, vị trí đọc, bản ghi hỏng, quyền database trong `test/integration/alertmanagement`. Khôi phục bằng `pg_dump` và `pg_restore` thật, ba trường hợp: dịch vụ dừng, đang chạy có bản tin mới, đang chạy mà topic yên.
+- Protobuf đạt `buf lint` và `buf build`. Chưa thử: xuất CEF và STIX, đọc sự kiện qua ba dịch vụ. Dữ liệu đo là dữ liệu tổng hợp.
