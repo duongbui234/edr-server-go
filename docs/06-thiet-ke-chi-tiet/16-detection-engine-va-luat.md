@@ -2,7 +2,7 @@
 
 **HLD cha** [04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ, chưa có mã triển khai.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 và 2 ở mục 14.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -11,6 +11,8 @@
 **Thay đổi 22/12/2026** Theo LLD [06.19](19-alert-management.md) đã duyệt (người dùng, 22/12/2026), 04.3 v0.15. (1) Bản tin `alert` thêm danh sách bản cài, đối tượng tìm được, mô tả luật; `edr.source` đổi nghĩa thành nơi phát hiện. (2) Sổ khớp lưu nhóm lúc nhận, `ListMatches` chỉ trả dòng thuộc phạm vi người gọi. (3) Bản cài mới vẫn được báo khi cảnh báo đã chạm trần 1.000 kết quả. Sửa theo: mục 4.2, 4.4, 5, 6.2, 8.1, 8.2, 10, 13, 14, việc mở 7, 8 và 11. Chưa sửa theo: câu lọc và câu đếm ở mục 4.4, 4.5 chưa trả đối tượng và `disposition_id`, sửa cùng mã ở bước 5 (việc mở 11).
 
 **Thay đổi 22/12/2026** Theo hợp đồng bản tin vừa viết ([06.19 mục 3.1](19-alert-management.md)). (1) Bảng tên trường của thực thể: luật không khai trường nào thì bản tin vẫn phải ghi `edr.agent_id`. (2) `pending_agents` đầy thì giữ bản cài mới nhất của mỗi nhóm trước. Sửa theo: mục 5, 8.1, 14. Chưa sửa theo: không có.
+
+**Thay đổi 22/12/2026** Triển khai bước 2 của mục 14: `internal/eventread`, Event Search đọc kho qua gói này. (1) `ByID` nhận ID dạng chuỗi như hợp đồng Event Search đang dùng, không có kiểu riêng. (2) Thêm hai lỗi có tên: `ErrNotFound` và `ErrQueryTimeout`. (3) `Open` cũng từ chối phạm vi có giờ lấy nằm sau giờ của lượt đọc, vì đồng hồ máy vừa lùi thì không biết phạm vi cũ hay mới. Sửa theo: dòng trạng thái, mục 9, 14; hướng dẫn đọc Phase 2. Chưa sửa theo: `Slice`, `Scan`, `Horizon` làm ở bước 3–5.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -916,7 +918,7 @@ Các cảnh báo này đi qua `alert_group` và outbox như mọi cảnh báo kh
 cmd/edr-detection-engine/        khởi động, đọc cấu hình, tắt êm
 internal/detectionengine/        vòng chạy, RPC, gửi outbox, dọn dẹp
 internal/detectionengine/ledger/ mọi SQL trên scan_task, rule_match, alert_group, alert_outbox
-internal/eventread/              đọc kho theo 06.4 mục 5, dùng chung với Event Search
+internal/eventread/              đọc kho theo 06.4 mục 5, dùng chung với Event Search (đã có phần của Event Search)
 internal/pipe/                   phân tích và dịch pipe, dùng chung với Event Search
 internal/contract/alertcontract/ bản tin topic alert, dùng chung với Alert Management
 ```
@@ -926,6 +928,10 @@ Hai module dùng chung cần một dòng cho phép trong `depguard` của Event 
 **`eventread`** giấu bốn bước của hợp đồng đọc, việc chọn lần ghi đầu và cách giới hạn chỗ tìm. Bên gọi không tự viết SQL lên `events`.
 
 ```go
+// NewStore giữ địa chỉ kho và tài khoản chỉ đọc của container; chưa mở kết nối. client
+// chứa cấu hình TLS và không được đi theo chuyển hướng.
+func NewStore(endpoint url.URL, user, password string, client *http.Client, skew time.Duration) *Store
+
 // NewHolds dựng phạm vi bị chặn từ phản hồi GetUplinkHolds lấy lúc takenAt.
 // Lỗi khi phản hồi thiếu dấu hoàn tất, có khoảng sai khuôn hoặc quá 1.024 khoảng:
 // đọc kho với phạm vi thiếu sẽ lộ dữ liệu lẽ ra phải ẩn.
@@ -933,12 +939,14 @@ func NewHolds(resp *am.GetUplinkHoldsResponse, takenAt time.Time) (Holds, error)
 
 // Open mở một lượt đọc với giờ now và phạm vi holds cố định cho mọi truy vấn của lượt.
 // scope là nhóm được xem; Detection engine đọc mọi nhóm. Lỗi khi holds lấy quá 30 giây
-// trước, để bên gọi không giữ lại phạm vi cũ.
+// trước hoặc nằm sau now, để bên gọi không giữ lại phạm vi cũ.
 func Open(store *Store, holds Holds, scope Scope, now time.Time) (*View, error)
 
-// Page, ByID và LastIngest phục vụ Event Search (06.23 mục 3).
+// Page, ByID và LastIngest phục vụ Event Search (06.23 mục 3). Cursor rỗng là hết trang;
+// ByID trả ErrNotFound khi không đọc được; LastIngest trả giờ rỗng khi chưa có sự kiện.
+// Kho dừng truy vấn vì quá hạn thì cả ba trả ErrQueryTimeout.
 func (v *View) Page(ctx context.Context, f Filter, after Cursor, limit int) ([]Event, Cursor, error)
-func (v *View) ByID(ctx context.Context, id EventID) (Event, error)
+func (v *View) ByID(ctx context.Context, id string) (Event, error)
 func (v *View) LastIngest(ctx context.Context, agent uuid.UUID) (time.Time, error)
 
 // Slice là một lát đọc theo giờ ghi kho, gồm From và không gồm To.
@@ -1371,7 +1379,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | Bước | Việc | Xong khi |
 | --- | --- | --- |
 | 1 | Sửa 04.3 lên v0.14, ADR 0001, ADR 0011, thêm ADR 0013 về bỏ view luật, GLOSSARY, 06.4 | **Đã xong** (22/12/2026) |
-| 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | Test Phase 2 giữ nguyên và xanh |
+| 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | **Đã xong** (22/12/2026). Test Phase 2 giữ nguyên và xanh; mã cũ và mã mới gửi cùng câu truy vấn, trả cùng kết quả trên 60 truy vấn đối chiếu |
 | 3 | Migration `00002`, tài khoản `edr_detection` | Test quyền đạt |
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy |
 | 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
