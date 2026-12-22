@@ -68,6 +68,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 22/12/2026** Theo LLD 06.16 đã duyệt (người dùng, 22/12/2026) và 04.3 v0.14. (1) Luật tức thời quét kho mỗi giây, bỏ materialized view và bảng `signals` ([ADR 0013](adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)). (2) Kết quả khớp luật nằm ở PostgreSQL của Detection engine, lưu cùng mốc trong một giao dịch rồi gửi `alert` qua outbox. (3) Khôi phục PostgreSQL của Agent Management dừng cả Detection engine. (4) Kịch bản `mscfile`: lab chấp nhận giới hạn, bản nghiệm thu xin đội Agent thu thêm nhóm khoá này. Sửa theo: việc 3.1, 3.4, đoạn khôi phục trong lab của Phase 2, việc mở 4, 5. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: `scripts/lab-restore.sh` (06.16 mục 14 bước 4).
 
+**Thay đổi 22/12/2026** Bản nháp [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) cho việc 3.2 và phần cảnh báo của việc 3.3, đề xuất của người viết, chưa chốt. Sửa theo: không có chỗ nào trong kế hoạch. Chưa sửa theo: việc 3.2, 3.3, việc mở 3 và 6, sửa sau khi 06.19 được duyệt.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
