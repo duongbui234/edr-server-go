@@ -28,6 +28,8 @@
 
 **Thay đổi 22/12/2026** Triển khai 06.16 bước 3 (migration `00002`, tài khoản `edr_detection`). Sửa theo: 06.16 mục 4.1, 4.3, 14; 06.4 mục 4. Chưa sửa theo: không có.
 
+**Thay đổi 22/12/2026** Triển khai phần sổ khớp của 06.16 bước 4 (`internal/detectionengine/ledger`). Sửa theo: 06.16 mục 3.4, 4.2, 4.7, 6.1, 6.2, 6.3, 8.1, 9, 11, 13, 14. Chưa sửa theo: không có.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.

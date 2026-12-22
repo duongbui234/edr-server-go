@@ -17,6 +17,7 @@ provision identity_access "$EDR_IDENTITY_ACCESS_DB_MIGRATION_PASSWORD" "$EDR_IDE
 provision dlq "$EDR_DLQ_DB_MIGRATION_PASSWORD" "$EDR_DLQ_DB_RUNTIME_PASSWORD"
 provision event_search "$EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD" "$EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD"
 provision alert_management "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" "$EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD"
+provision detection_engine "$EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD" "$EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD"
 
 # Role thứ ba của Agent Management, chỉ cho lệnh phục hồi sau khi khôi phục
 # PostgreSQL (06.1 Q50; ticket 13 Phase 2). Chạy sau khi database đã có; mật

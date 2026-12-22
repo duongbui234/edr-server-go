@@ -85,7 +85,7 @@ func run(m *testing.M) int {
 func startPostgres(ctx context.Context) error {
 	const scripts = "../../../deploy/compose/postgres/"
 	env := map[string]string{"PGPASSWORD": password}
-	for _, service := range []string{"AGENT_MANAGEMENT", "AGENT_GATEWAY", "IDENTITY_ACCESS", "DLQ", "EVENT_SEARCH", "ALERT_MANAGEMENT"} {
+	for _, service := range []string{"AGENT_MANAGEMENT", "AGENT_GATEWAY", "IDENTITY_ACCESS", "DLQ", "EVENT_SEARCH", "ALERT_MANAGEMENT", "DETECTION_ENGINE"} {
 		env["EDR_"+service+"_DB_MIGRATION_PASSWORD"] = password
 		env["EDR_"+service+"_DB_RUNTIME_PASSWORD"] = password
 	}

@@ -124,6 +124,8 @@ services:
       EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD: ${EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD: ${EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD: ${EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD: ${EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD: ${EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./postgres:/etc/edr/postgres:ro
     read_only: true
