@@ -18,6 +18,8 @@
 
 **Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt 06.16 cùng bảy thay đổi 04.3. Sửa theo: danh mục tính năng, 04.3 v0.14, ADR 0001, 0011, 0013, 06.4. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: các việc còn mở ở 06.16 mục 15.
 
+**Thay đổi 22/12/2026** Thêm bản nháp 06.19 cho Phase 3, chờ người dùng duyệt. Sửa theo: danh mục tính năng, kiểm tra bản nháp, kết quả kiểm mẫu. Chưa sửa theo: 06.16, 06.23, 06.4, 04.3, ADR 0001 và 0005, GLOSSARY theo sáu thay đổi ở 06.19 mục 1.3, sửa sau khi duyệt.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.html). Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -44,8 +46,9 @@ Bộ LLD được duyệt theo [04.3 v0.11](../03-kien-truc-backend-ban-01-04.ht
 | --- | --- |
 | [LLD luồng 9.1 · Xử lý sự kiện](09-01-xu-ly-su-kien.md) | Luồng hoàn chỉnh từ phiên agent đã xác thực đến kho sự kiện, module Go, Vector/VRL, lỗi, quan sát, cài đặt và hợp đồng với console. Mã 06.x của luồng 9.1 cần đối chiếu với danh mục 06 của dự án. |
 | [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
+| [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | **Bản nháp, chờ người dùng duyệt.** Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi kèm theo ở tài liệu khác. |
 
-04.3 còn dẫn **06.17** cho IoC, **06.19** cho Alert Management và console cảnh báo, **06.20** cho chữ ký Kaspersky và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
+04.3 còn dẫn **06.17** cho IoC, **06.20** cho chữ ký Kaspersky và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 
 Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai; riêng Phase 3 do người dùng duyệt (22/12/2026). Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. [04.3, mục 17–18](../03-kien-truc-backend-ban-01-04.html)
 
@@ -57,6 +60,7 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 - 06.11: `make proto-sync` so ba khối Protobuf (agent ↔ Agent Gateway, Agent Gateway ↔ Agent Management, quản trị Agent) với `proto/` của repo; DDL chạy qua migration của Agent Management trong test integration (`make test`).
 - 06.23: `make proto-sync` so hai khối Protobuf (API Gateway ↔ Identity & Access, API Gateway ↔ Event Search) với `proto/`; kiểm OpenAPI 3.1, DDL và cấp quyền PostgreSQL 16 theo [mục 7](23-danh-tinh-va-quan-tri.md#7-kiểm-tra-bản-nháp-19122026).
 - 06.16: chạy migration `00001` rồi hai lần migration ở mục 4.3 trên ClickHouse 26.3 với `edr-users.xml` đã thêm tài khoản; thử quyền của `edr_detection`; chạy câu lọc và câu đếm trên các ca của mục 13, gồm đối chiếu ngẫu nhiên với kết quả tính tay. Chạy DDL và quyền ở mục 5, câu nhận việc ở mục 6.1 trên PostgreSQL 16 với một bản mẫu của giao dịch ở mục 6.2, gồm ca dừng trước commit và ca tranh chấp. Đặt khối Protobuf ở mục 10 cạnh `proto/` rồi chạy `buf lint` và `buf build`.
+- 06.19: chạy DDL và quyền ở mục 4, sáu câu nhận ở mục 3.3, câu vị trí ở mục 3.4, hai câu ở mục 5.2 và câu danh sách ở mục 6.2 trên PostgreSQL 16 bằng role runtime. Thử cách chọn vị trí bắt đầu với Redpanda thật, gồm ca khôi phục PostgreSQL khi consumer đang chạy. Đặt khối Protobuf ở mục 9.1 cạnh `proto/` rồi chạy `buf lint` và `buf build`.
 
 **Kết quả kiểm mẫu Phase 2 sau review (19/12/2026).** `make proto-sync` khớp hợp đồng hiện hành. Hai mẫu uplink và envelope biên dịch được, ba ID KT-05 khớp. Vector 0.54.0 giải mã được envelope KT-05 và báo `INVALID_RAW_ENVELOPE` cho byte lỗi.
 
@@ -77,3 +81,10 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 - PostgreSQL 16: 38 ca đạt, gồm đồng hồ kho và đồng hồ PostgreSQL lùi, trần lưu kết quả, trần riêng của quét bù, nối khoảng trống, gộp lô, gỡ chặn khi luật tạm dừng. Câu nhận việc, câu lùi mốc, DDL và quyền trích thẳng từ tài liệu; phần còn lại của giao dịch ghi là bản mẫu. Ca tranh chấp có 8 bản chạy, 12 luật, có bên sửa luật, đổi phạm vi chặn và gửi cooldown cùng lúc; số lần đã gửi bằng số dòng sổ khớp ở mọi luật, không có deadlock.
 - Hai vòng review độc lập. Vòng một tìm thấy 11 lỗi thiết kế, nặng nhất là luật đếm bỏ sót khi cửa sổ dài hơn 1 giờ và khi gỡ chặn. Vòng hai không còn lỗi nghiêm trọng, thêm 6 lỗi mức vừa về đồng hồ lùi, hết hạn lưu và trần của quét bù. Các lỗi đã sửa; ca thử tương ứng ở 06.16 mục 13. Phần ghi dòng `expired` chưa có bản mẫu, thử khi viết mã.
 - Protobuf đạt `buf lint` và biên dịch được. Chưa có mã Go, chưa thử với Redpanda, Event sink và Agent Management thật. Dữ liệu đo là dữ liệu tổng hợp.
+
+**Kết quả kiểm mẫu 06.19 (22/12/2026).**
+
+- PostgreSQL 16.16, SQL trích thẳng từ tài liệu, chạy bằng role runtime: 36 ca đạt. Gồm 8 bản cùng nhận một bản tin, 40 lần xáo thứ tự 12 bản tin, đủ 16 cặp trạng thái, một trong 100 cảnh báo xung đột, kiểm toán lỗi, phạm vi nhóm và tìm kiếm. Ca tranh chấp 8 giây có 4 bên nhận, 4 bên đổi trạng thái và việc xoá theo hạn trên 20 cảnh báo: không có deadlock, số lần luôn bằng tổng sổ bản tin.
+- Redpanda v26.3.1 với franz-go v1.22.4: 8 ca chọn vị trí bắt đầu đạt, gồm group bị xoá, topic tạo lại, vị trí đã hết hạn và PostgreSQL dừng 14 giây lúc chọn vị trí. Khôi phục PostgreSQL khi consumer đang chạy: ghi đè vị trí thì còn 35 trên 85 bản tin, cách ở mục 3.4 giữ đủ 85.
+- Một vòng review độc lập tìm thấy 2 lỗi nghiêm trọng (mất cảnh báo khi khôi phục mà dịch vụ vẫn chạy; dữ liệu dài làm nghẽn hàng chờ gửi), 12 lỗi mức vừa và 6 lỗi nhỏ. Tất cả đã sửa trong bản nháp hoặc ghi vào việc còn mở; ca thử tương ứng ở 06.19 mục 13.
+- Protobuf đạt `buf lint` và `buf build`. Chưa có mã Go. Chưa thử: `Encode` và `Decode`, xuất CEF và STIX, đọc sự kiện qua ba dịch vụ. Dữ liệu đo là dữ liệu tổng hợp.
