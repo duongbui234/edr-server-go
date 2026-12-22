@@ -1,6 +1,10 @@
 package agentpresencecontract
 
-import "github.com/twmb/franz-go/pkg/kgo"
+import (
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/duongbui234/edr-server-go/internal/contract/recordcontract"
+)
 
 // Hai header Kafka phân loại tin trên agent.status trước khi giải mã (06.1
 // mục "Protobuf: trạng thái kết nối Agent", Q19; việc mở 14, đề xuất chưa
@@ -8,9 +12,9 @@ import "github.com/twmb/franz-go/pkg/kgo"
 // hoa thường.
 const (
 	// HeaderType: loại bản tin protobuf trong value.
-	HeaderType = "edr-type"
+	HeaderType = recordcontract.HeaderType
 	// HeaderVersion: phiên bản của loại đó.
-	HeaderVersion = "edr-version"
+	HeaderVersion = recordcontract.HeaderVersion
 	// TypePresence: value là AgentPresence, key là ID Gateway.
 	TypePresence = "presence"
 	// TypeStatus: value là AgentStatus, key là agent_id.
@@ -39,24 +43,21 @@ const (
 // error_code của bộ đếm bản ghi bị bỏ. Tập cố định nên nhãn có giới hạn.
 const (
 	// ErrorMissingHeader: có một trong hai header, thiếu header kia.
-	ErrorMissingHeader = "MISSING_HEADER"
+	ErrorMissingHeader = recordcontract.ErrorMissingHeader
 	// ErrorDuplicateHeader: một header xuất hiện quá một lần.
-	ErrorDuplicateHeader = "DUPLICATE_HEADER"
+	ErrorDuplicateHeader = recordcontract.ErrorDuplicateHeader
 	// ErrorUnknownType: edr-type không phải presence hay status.
-	ErrorUnknownType = "UNKNOWN_TYPE"
+	ErrorUnknownType = recordcontract.ErrorUnknownType
 	// ErrorUnsupportedVersion: edr-version khác phiên bản đã biết của loại.
-	ErrorUnsupportedVersion = "UNSUPPORTED_VERSION"
+	ErrorUnsupportedVersion = recordcontract.ErrorUnsupportedVersion
 	// ErrorInvalidPayload: value không giải mã được hoặc sai khuôn dạng.
-	ErrorInvalidPayload = "INVALID_PAYLOAD"
+	ErrorInvalidPayload = recordcontract.ErrorInvalidPayload
 	// ErrorInvalidKey: key không khớp nguồn (ID Gateway hoặc agent_id).
-	ErrorInvalidKey = "INVALID_KEY"
+	ErrorInvalidKey = recordcontract.ErrorInvalidKey
 )
 
 // ErrorCodes liệt kê mọi mã lỗi để bên đếm tạo sẵn chuỗi 0 cho từng mã.
-var ErrorCodes = []string{
-	ErrorMissingHeader, ErrorDuplicateHeader, ErrorUnknownType,
-	ErrorUnsupportedVersion, ErrorInvalidPayload, ErrorInvalidKey,
-}
+var ErrorCodes = recordcontract.ErrorCodes()
 
 // Classify đọc hai header phân loại của một bản ghi agent.status. Không thử
 // bộ giải mã khác khi header sai: lỗi là vĩnh viễn (06.1, Q19).
@@ -67,32 +68,15 @@ var ErrorCodes = []string{
 // Trả loại tin và "" khi hợp lệ; KindInvalid và một mã Error* khi thiếu một
 // header, lặp header, loại lạ (kể cả khác hoa thường) hoặc phiên bản lạ.
 func Classify(headers []kgo.RecordHeader) (MessageKind, string) {
-	var (
-		kind, version   string
-		hasKind, hasVer bool
-	)
-	for _, h := range headers {
-		switch h.Key {
-		case HeaderType:
-			if hasKind {
-				return KindInvalid, ErrorDuplicateHeader
-			}
-			kind, hasKind = string(h.Value), true
-		case HeaderVersion:
-			if hasVer {
-				return KindInvalid, ErrorDuplicateHeader
-			}
-			version, hasVer = string(h.Value), true
-		}
-	}
+	header, found, code := recordcontract.ReadType(headers)
 	switch {
-	case !hasKind && !hasVer:
+	case code != "":
+		return KindInvalid, code
+	case !found:
 		return KindPhase1Presence, ""
-	case !hasKind || !hasVer:
-		return KindInvalid, ErrorMissingHeader
 	}
 	var out MessageKind
-	switch kind {
+	switch header.Name {
 	case TypePresence:
 		out = KindPresence
 	case TypeStatus:
@@ -100,7 +84,7 @@ func Classify(headers []kgo.RecordHeader) (MessageKind, string) {
 	default:
 		return KindInvalid, ErrorUnknownType
 	}
-	if version != Version1 {
+	if header.Version != Version1 {
 		return KindInvalid, ErrorUnsupportedVersion
 	}
 	return out, ""
@@ -109,11 +93,11 @@ func Classify(headers []kgo.RecordHeader) (MessageKind, string) {
 // PresenceHeaders là header Gateway gắn vào mọi AgentPresence từ Phase 2.
 // Agent Management Phase 1 bỏ qua header nên vẫn đọc được tin này.
 func PresenceHeaders() []kgo.RecordHeader {
-	return []kgo.RecordHeader{{Key: HeaderType, Value: []byte(TypePresence)}, {Key: HeaderVersion, Value: []byte(Version1)}}
+	return recordcontract.Type{Name: TypePresence, Version: Version1}.Headers()
 }
 
 // StatusHeaders là header Gateway gắn vào mỗi AgentStatus. Chỉ phát sau khi
 // mọi Agent Management đã nâng lên bản đọc được header (nâng bên đọc trước).
 func StatusHeaders() []kgo.RecordHeader {
-	return []kgo.RecordHeader{{Key: HeaderType, Value: []byte(TypeStatus)}, {Key: HeaderVersion, Value: []byte(Version1)}}
+	return recordcontract.Type{Name: TypeStatus, Version: Version1}.Headers()
 }

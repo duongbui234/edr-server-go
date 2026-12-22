@@ -1362,7 +1362,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | Test Phase 2 giữ nguyên và xanh |
 | 3 | Migration `00002`, tài khoản `edr_detection` | Test quyền đạt |
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy |
-| 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed. Hợp đồng bản tin `alertcontract` dùng chung với [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
+| 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
 | 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên đạt |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
 | 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |

@@ -2,11 +2,13 @@
 
 **HLD cha** [04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18](../03-kien-truc-backend-ban-01-04.html)<br>
 **Mã** 06.19<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)); chưa có mã triển khai.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2 ở mục 14, chưa có dịch vụ.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.2 và phần cảnh báo của việc 3.3 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: các tài liệu ở mục 1.3 (06.16, 06.23, 04.3), GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
 **Thay đổi 22/12/2026** **Đã chốt** (người dùng, 22/12/2026): duyệt LLD này cùng sáu thay đổi kèm theo ở mục 1.3. (1) "Agent mới đăng ký" vẫn là cảnh báo, mức Thấp, gộp theo nhóm. (2) Mức độ và điểm của bốn cảnh báo hệ thống theo mục 3.2. (3) PostgreSQL dừng thì thử lại không giới hạn. (4) IP của Máy lấy từ IP nguồn của kết nối do Agent Gateway ghi. Sửa theo: mục 1.3, 3.5, 6.4, 14, việc mở 1, 2, 4, 9; 04.3 v0.15, 06.16, 06.23, 06.4, ADR 0001, 0005, `CODING_STANDARDS.md`, GLOSSARY, kế hoạch và README của thư mục. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: 06.1 (`agent.status` mang IP nguồn, trước bước 6); khối Protobuf và OpenAPI của 06.23, sửa cùng mã ở bước 4 và 6; `scripts/lab-restore.sh` (bước 3).
+
+**Thay đổi 22/12/2026** Triển khai bước 2 (`internal/contract/alertcontract`). Bảng giới hạn ở mục 3.1 thêm ba dòng mà bản đầu chưa nêu: trường thực thể, độ dài mã MITRE, và cỡ cả bản tin. Mục 3.1 thêm quy tắc đổi khuôn về sau. Mục 8 nêu `recordcontract`, phần header dùng chung với `agent.status`. Sửa theo: mục 3.1, 8, 14; [06.16 mục 14](16-detection-engine-va-luat.md). Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -108,12 +110,19 @@ Giới hạn, áp ở `Encode` và kiểm lại ở `Decode`:
 | `finding_info.title` | 200 ký tự, một dòng | Cắt, thay xuống dòng bằng dấu cách |
 | `finding_info.desc` | 2.000 ký tự | Cắt |
 | `edr.entity.value` | 1.024 ký tự | Cắt. `alert_id` luôn tính từ giá trị đầy đủ, nên hai thực thể chỉ khác nhau ở đuôi vẫn là hai cảnh báo |
+| `edr.entity.fields` | 8 tên, mỗi tên 128 ký tự | Bỏ phần dư, cắt tên |
 | `hostname` | 255 ký tự | Cắt. Enroll đang nhận tới 4.096 byte |
 | Mỗi giá trị `observables` | 512 ký tự | Cắt |
 | `observables`, `attacks`, `edr.evidence` | 50, 20, 20 phần tử | Bỏ phần dư |
+| Mỗi mã trong `attacks` | 32 ký tự | Bỏ cả mã. Nửa đầu của một mã MITRE là một mã khác, SOC sẽ tra nhầm |
 | `edr.agents` | 1.000 phần tử | Giữ các bản cài thấy gần nhất, đặt `partial` |
+| Cả bản tin | 900 KiB | Rút mọi `hostname` còn 63 ký tự, không bỏ bản cài nào. Đo bằng test, bản tin lớn nhất có thể khi đó là 747.417 byte |
 
 Ký tự NUL thành U+FFFD vì PostgreSQL không lưu được. Sau các bước đó, `Encode` chỉ còn báo lỗi khi bên gọi thiếu trường bắt buộc, tức là lỗi lập trình.
+
+Dòng cuối của bảng cần có vì Redpanda từ chối bản ghi trên 1 MiB. Bên gửi gửi lại mãi bản ghi đó, và mọi cảnh báo sau nó trong outbox không đi được. 1.000 bản cài với tên Máy dài 255 ký tự điều khiển đủ để vượt 1 MiB.
+
+**Đổi khuôn về sau.** `Decode` bỏ qua trường lạ và loại đối tượng lạ, nên thêm trường thì giữ `edr-version: 1` và nâng cấp bên nào trước cũng được. Bỏ trường hoặc đổi nghĩa một trường thì tăng `edr-version` và nâng cấp Alert Management trước bên gửi. Tệp mẫu `testdata/message-v1.json` giữ khuôn hiện tại và không được sửa.
 
 Ví dụ một cảnh báo tại máy, chỉ ghi các trường liên quan:
 
@@ -589,7 +598,8 @@ Alert sink của Phase 5 viết bằng VRL, còn chỗ này viết bằng Go ([k
 ## 8. Module Go
 
 ```text
-internal/contract/alertcontract   Message, Encode, Decode, công thức alert_id, bốn luật hệ thống, mã lỗi
+internal/contract/alertcontract   Message, Encode, NewRecord, Decode, công thức alert_id, bốn luật hệ thống
+internal/contract/recordcontract  hai header edr-type, edr-version và sáu mã lỗi, dùng chung với agent.status
 internal/alertmanagement
   store.go       Apply, Reject, SetStatus, List, Get, Count, Purge, Position: nơi duy nhất có SQL
   consumer.go    vòng đọc topic, thử lại, chọn vị trí bắt đầu
@@ -608,7 +618,7 @@ Hai giao diện giữ phần khó ở bên trong:
 // alert_id, value là JSON.
 //
 // Trả bản tin đã kiểm đủ mọi giới hạn, hoặc *RecordError mang một mã trong
-// ErrorCodes. Mọi lỗi của hàm này là vĩnh viễn: đọc lại cùng bản ghi vẫn lỗi.
+// recordcontract.ErrorCodes. Mọi lỗi của hàm này là vĩnh viễn: đọc lại cùng bản ghi vẫn lỗi.
 func Decode(r *kgo.Record) (Message, error)
 
 // Apply cộng một bản tin vào hồ sơ và ghi vị trí đọc trong một giao dịch
@@ -979,8 +989,8 @@ Ca 1–4 là điều kiện hoàn thành của việc 3.2; ca 6 thuộc việc 3
 
 | Bước | Việc | Xong khi |
 | --- | --- | --- |
-| 1 | Sửa 06.16, 06.23, 04.3 v0.15, GLOSSARY theo mục 1.3 | Các tài liệu khớp nhau |
-| 2 | `alertcontract`: bản tin, hai khuôn, công thức `alert_id`, luật hệ thống. Dùng chung với 06.16 bước 5 | Test đơn vị và fuzz `Decode` đạt |
+| 1 | Sửa 06.16, 06.23, 04.3 v0.15, GLOSSARY theo mục 1.3 | **Đã xong** (22/12/2026) |
+| 2 | `alertcontract`: bản tin, hai khuôn, công thức `alert_id`, luật hệ thống. Dùng chung với 06.16 bước 5 | **Đã xong** (22/12/2026): test đơn vị, fuzz hai chiều và bản ghi Phase 1 thật đều đạt |
 | 3 | Khung dịch vụ, DDL, giao dịch nhận, vị trí đọc, bản ghi hỏng | Nhóm loại trùng, thứ tự, vị trí đọc, bản ghi hỏng đạt; ca lab 1 đạt bằng khuôn cũ |
 | 4 | gRPC, REST, quyền, danh sách và đổi trạng thái; trang Cảnh báo | Nhóm trạng thái, tranh chấp, phạm vi đạt; ca lab 2–4. **Hết việc 3.2** |
 | 5 | Agent Management và Identity & Access đổi sang khuôn mới | Cảnh báo hệ thống có tên Máy và nhóm; `make lab-upgrade` đạt |
