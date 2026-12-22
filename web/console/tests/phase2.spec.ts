@@ -203,8 +203,10 @@ test("Phase 2 · KT-05 1–50 mất Ack, phát lại qua nửa đêm UTC và ph�
     // Đường 1: mở trang Sự kiện từ thanh điều hướng rồi chọn Máy và bản cài.
     await page.getByRole("link", { name: "Sự kiện", exact: true }).click();
     await expect(page).toHaveURL("/events");
-    const classes = await page.getByLabel("Loại sự kiện").locator("option").allTextContents();
-    expect(classes.slice(1).sort()).toEqual([...classNames].sort());
+    // Địa chỉ đổi trước khi React vẽ trang mới, còn allTextContents đọc một lần
+    // rồi trả ngay: đọc thẳng có thể gặp trang Máy cũ và nhận danh sách rỗng.
+    const classes = page.getByLabel("Loại sự kiện").locator("option");
+    await expect.poll(async () => (await classes.allTextContents()).slice(1).sort()).toEqual([...classNames].sort());
     await page.getByRole("searchbox", { name: "Tìm Máy" }).fill(machineID);
     await expect(page.getByLabel("Máy", { exact: true }).locator(`option[value="${machineID}"]`)).toHaveCount(1);
     await page.getByLabel("Máy", { exact: true }).selectOption(machineID);
