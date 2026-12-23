@@ -342,6 +342,21 @@ test("Tệp quá cỡ hoặc cảnh báo không còn thì trang nói rõ phải 
   await expect(page.getByRole("alert")).toContainText("Chưa xuất được.");
 });
 
+// Lượt tải tệp đi đường riêng (không đọc JSON) nhưng phải phản ứng với lỗi phiên như mọi lượt gọi khác.
+test("Phiên hết hạn đúng lúc xuất thì về trang đăng nhập và không tải tệp nào", async ({ page }) => {
+  await serve(page);
+  await serveExport(page, () => ({ status: 401, json: { code: "AUTHENTICATION_REQUIRED" } }));
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await page.goto("/alerts");
+  await select(page, 1).check();
+
+  await exportBar(page).getByRole("button", { name: "Xuất CEF" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByRole("status")).toHaveText("Phiên đã hết hạn. Vui lòng đăng nhập lại.");
+  expect(downloads).toBe(0);
+});
+
 test("Read-only không chọn được cảnh báo nên không có nút xuất", async ({ page }) => {
   await serve(page, "read_only");
   await page.goto("/alerts");
