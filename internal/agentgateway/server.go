@@ -420,8 +420,7 @@ func (p *enrollProxy) Enroll(ctx context.Context, req *enrollv1.EnrollRequest) (
 	// Nguồn từ kết nối TLS, cùng IP cho các Máy sau proxy. IP không đọc được
 	// thành giá trị rỗng và dùng chung một ngân sách.
 	ip := peerIP(ctx)
-	addr, _ := netip.ParseAddr(ip)
-	addr = addr.WithZone("").Unmap()
+	addr, _ := netip.ParseAddr(connectionIP(ctx)) // Lỗi parse để addr rỗng, dùng chung một ngân sách.
 	// Trần theo IP rồi giới hạn tổng, trước khi tốn RPC phân loại.
 	if wait := p.limits.takeAdmission(addr); wait > 0 {
 		return nil, enrollRateError(wait)
@@ -506,6 +505,20 @@ var infrastructureCodes = map[codes.Code]bool{
 	codes.ResourceExhausted: true,
 	codes.Aborted:           true,
 	codes.DataLoss:          true,
+}
+
+// connectionIP trả địa chỉ peer của kết nối ở dạng chuẩn: IPv4 ánh xạ trong
+// IPv6 đổi về IPv4, bỏ zone. Đây là "IP kết nối" của Máy (06.1); sau NAT hay bộ
+// chia tải thì là IP của thiết bị đó. Rỗng khi không đọc được.
+//
+// Tham số:
+//   - ctx: context của RPC, mang địa chỉ peer do thư viện gRPC gắn.
+func connectionIP(ctx context.Context) string {
+	addr, err := netip.ParseAddr(peerIP(ctx))
+	if err != nil {
+		return ""
+	}
+	return addr.WithZone("").Unmap().String()
 }
 
 // peerIP trả IP của agent mà Gateway thấy, để Agent Management ghi kiểm

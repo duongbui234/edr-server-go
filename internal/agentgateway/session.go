@@ -212,7 +212,8 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	revoked, stopWatch := s.revocations.watch(leaf)
 	defer stopWatch()
 	if s.presence != nil {
-		s.presence.opened(agentID.String(), sessionID, observedAt)
+		// IP lấy từ kết nối, không từ Hello: Agent không tự khai được địa chỉ của mình.
+		s.presence.opened(agentID.String(), sessionID, connectionIP(ctx), observedAt)
 		// Lỗi gửi HelloResult hay lỗi giữa phiên cũng phải báo ngắt đúng phiên.
 		defer s.presence.closed(sessionID)
 	}
