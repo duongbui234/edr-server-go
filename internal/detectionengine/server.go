@@ -52,6 +52,10 @@ func rpcPolicy() mtls.RPCPolicy {
 		dev1.DetectionEngineService_AddRuleVersion_FullMethodName: {mtls.APIGateway}, // Sửa luật SOC.
 		dev1.DetectionEngineService_CheckQuery_FullMethodName:     {mtls.APIGateway}, // Kiểm truy vấn đang gõ.
 		dev1.DetectionEngineService_SetRuleMode_FullMethodName:    {mtls.APIGateway}, // Đổi chế độ luật.
+		dev1.DetectionEngineService_StartPreview_FullMethodName:   {mtls.APIGateway}, // Chạy thử trên dữ liệu cũ.
+		dev1.DetectionEngineService_ListScans_FullMethodName:      {mtls.APIGateway}, // Lượt chạy thử và khoảng trống.
+		dev1.DetectionEngineService_ListMatches_FullMethodName:    {mtls.APIGateway}, // Kết quả khớp của lượt chạy thử.
+		dev1.DetectionEngineService_CancelPreview_FullMethodName:  {mtls.APIGateway}, // Huỷ lượt chạy thử.
 	}
 }
 

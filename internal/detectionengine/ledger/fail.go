@@ -29,6 +29,7 @@ const (
 //	lô nhiều luật                   tăng failures của mọi luật, lần sau chạy riêng từng luật
 //	một luật                        chờ tăng dần; lỗi lần thứ 10 thì ghi khoảng trống rồi đi tiếp
 //	quét bù                         chờ tăng dần tới 1 giờ, không bỏ lát nào
+//	chạy thử                        chờ tăng dần tới 5 phút; lỗi lần thứ 10 thì bỏ lượt thử
 //
 // Tham số:
 //   - ctx:   hạn của lần ghi. Không dùng lại ctx đã hết hạn của lần đọc.
@@ -72,6 +73,11 @@ func (l *Ledger) Fail(ctx context.Context, lot *Lot, slice eventread.Slice, caus
 func tooHeavy(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which standing, slice eventread.Slice, code string) (int, error) {
 	length := slice.To.Sub(slice.From)
 	if slice.Compact || length <= minSlice {
+		// Lượt chạy thử khớp quá nhiều ngay ở lát ngắn nhất: dừng và ghi là chưa đủ.
+		// Đó là câu trả lời cho người chạy thử, không phải lỗi của luật đang chạy.
+		if lot.preview && code == tooManyCode && held[0].state == which {
+			return 0, cutPreview(ctx, tx, lot.Rules[0])
+		}
 		return blame(ctx, tx, lot, held, which, slice, code)
 	}
 	tasks := tasksIn(lot, held, which)
@@ -102,6 +108,16 @@ func blame(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which stan
 		failures := held[i].failures + 1
 		var wait time.Duration // 0: chạy lại ngay.
 		switch {
+		case lot.preview && failures >= maxFailures:
+			// Thử lại có giới hạn: bỏ lượt thử kèm mã lỗi, người dùng sửa luật rồi chạy lại.
+			if err := abandonPreview(ctx, tx, r, code); err != nil {
+				return 0, err
+			}
+			blamed-- // Lỗi của lượt thử không vào số đo "luật lỗi": luật đang chạy không sao.
+			continue
+		case lot.preview:
+			wait = Backoff(failures, maxRuleBackoff)
+			blamed--
 		case lot.gap:
 			wait = Backoff(failures, maxGapBackoff)
 		case len(lot.Rules) > 1:

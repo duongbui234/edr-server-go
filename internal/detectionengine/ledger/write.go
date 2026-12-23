@@ -70,7 +70,7 @@ func (a Author) event(action string, id uuid.UUID) audit.Event {
 }
 
 // succeeded ghi bằng chứng thay đổi đã làm được bằng tx của chính thay đổi đó.
-func (a Author) succeeded(ctx context.Context, tx *sql.Tx, rec *audit.Recorder, action string, id uuid.UUID, details auditDetails) error {
+func (a Author) succeeded(ctx context.Context, tx *sql.Tx, rec *audit.Recorder, action string, id uuid.UUID, details any) error {
 	data, err := json.Marshal(details)
 	if err != nil {
 		return fmt.Errorf("đóng gói bằng chứng: %w", err)

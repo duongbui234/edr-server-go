@@ -55,8 +55,11 @@ func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventr
 		return err
 	}
 	// Chỉ đếm sau khi đã commit: giao dịch bị huỷ thì lát được đọc lại và đếm lần nữa.
-	for i, r := range lot.Rules {
-		l.matches.WithLabelValues(r.mode).Add(float64(w.stored[i]))
+	// Lượt chạy thử không vào số đo này: đó không phải kết quả khớp của luật đang chạy.
+	if !lot.preview {
+		for i, r := range lot.Rules {
+			l.matches.WithLabelValues(r.mode).Add(float64(w.stored[i]))
+		}
 	}
 	l.countFailures(tooManyCode, w.blamed)
 	return nil
@@ -75,7 +78,7 @@ const (
 // holding là một luật của lô sau khi đã khoá. Cùng thứ tự với Lot.Rules.
 type holding struct {
 	state    standing
-	matches  int64 // scan_task.matches: số kết quả đã ghi của khoảng trống.
+	matches  int64 // scan_task.matches: số kết quả đã ghi của khoảng trống hoặc lượt chạy thử.
 	failures int   // scan_task.failures: số lần lỗi liên tiếp.
 }
 
@@ -152,7 +155,7 @@ type write struct {
 	lot   *Lot
 	slice eventread.Slice
 	held  []holding // Tình trạng từng luật, theo thứ tự Lot.Rules.
-	over  []bool    // Luật có phần chưa được ghi đủ: lát đọc gọn, hoặc hết trần cuối của ngày. Lát này thành khoảng trống overflow.
+	over  []bool    // Luật có phần chưa được ghi đủ: lát đọc gọn, hoặc hết trần. Lát này thành khoảng trống overflow, riêng lượt chạy thử thì bị đánh dấu chưa đủ.
 
 	// Hai số cho số đo, chỉ được dùng sau khi giao dịch commit.
 	stored []int // Số kết quả mới đã vào sổ khớp của từng luật.
@@ -162,22 +165,26 @@ type write struct {
 // hit là một kết quả khớp sẽ được xét ghi.
 type hit struct {
 	eventread.Match
-	alert  alertcontract.AlertID // Cảnh báo chứa kết quả này. Rỗng khi luật đang Chạy thử.
-	entity string                // Thực thể đã cắt để lưu được. alert đã tính từ thực thể đầy đủ.
-	window time.Time             // Đầu cửa sổ gộp của cảnh báo.
-	capped bool                  // Cảnh báo đã đầy: không vào sổ khớp, chỉ báo rằng tấn công còn tiếp diễn.
+	alert alertcontract.AlertID // Cảnh báo chứa kết quả này. Rỗng khi luật đang Chạy thử.
+	// predicted chỉ có ở lượt chạy thử: ID của cảnh báo dự kiến, để đếm xem luật sẽ
+	// báo bao nhiêu cảnh báo. Nó tách khỏi alert để không đường ghi nào biến lượt thử
+	// thành cảnh báo thật.
+	predicted alertcontract.AlertID
+	entity    string    // Thực thể đã cắt để lưu được. alert đã tính từ thực thể đầy đủ.
+	window    time.Time // Đầu cửa sổ gộp của cảnh báo.
+	capped    bool      // Cảnh báo đã đầy: không vào sổ khớp, chỉ báo rằng tấn công còn tiếp diễn.
 }
 
 // ids chép ID của các hit thành mảng cho unnest: luật, chế độ, sự kiện.
 func (w *write) ids(hits []hit) (rules, scopes []string, events [][]byte) {
 	for _, h := range hits {
 		r := w.lot.Rules[h.Program]
-		rules, scopes, events = append(rules, r.ID.String()), append(scopes, r.mode), append(events, h.EventID[:])
+		rules, scopes, events = append(rules, r.ID.String()), append(scopes, r.scope), append(events, h.EventID[:])
 	}
 	return rules, scopes, events
 }
 
-// key nhận diện một dòng sổ khớp trong lô. Mỗi luật chỉ có một chế độ trong một
+// key nhận diện một dòng sổ khớp trong lô. Mỗi luật chỉ có một sổ trong một
 // lần ghi, nên không cần scope.
 type key struct {
 	rule  uuid.UUID
@@ -192,6 +199,9 @@ func (w *write) matches(ctx context.Context, found []eventread.Match) error {
 		return err
 	}
 	stop := int64(2 * w.opts.DailyMatches) // Trần cuối của một ngày (mục 4.2).
+	if w.lot.preview {
+		stop = previewLimit // Trần riêng của một lượt chạy thử (mục 3.2).
+	}
 	for i := range w.lot.Rules {
 		// Luật đã chạm trần từ trước thì cả lát này chưa phủ, kể cả khi không có kết
 		// quả nào. Chỉ đánh dấu lát có kết quả thì mỗi lát lẻ tẻ sinh một khoảng
@@ -224,13 +234,13 @@ const dayStartSQL = `((now() AT TIME ZONE 'UTC') - make_interval(secs => $3))::d
 // im lặng tới hết ngày.
 func (w *write) usage(ctx context.Context) ([]int64, error) {
 	used := make([]int64, len(w.lot.Rules))
-	if w.lot.gap {
-		used[0] = w.held[0].matches // Quét bù mỗi lần một luật.
+	if w.lot.bounded() {
+		used[0] = w.held[0].matches // Quét bù và chạy thử mỗi lần một luật.
 		return used, nil
 	}
 	rules, scopes, index := make([]string, 0, len(used)), make([]string, 0, len(used)), make(map[uuid.UUID]int, len(used))
 	for i, r := range w.lot.Rules {
-		rules, scopes, index[r.ID] = append(rules, r.ID.String()), append(scopes, r.mode), i
+		rules, scopes, index[r.ID] = append(rules, r.ID.String()), append(scopes, r.scope), i
 	}
 	err := each(ctx, w.tx, func(rows *sql.Rows) error {
 		var (
@@ -285,9 +295,17 @@ func (w *write) hits(found []eventread.Match) []hit {
 		// Tính ID từ thực thể đầy đủ: hai đường dẫn dài chỉ khác nhau ở đuôi là hai
 		// cảnh báo. Chỉ phần để hiển thị mới bị cắt.
 		h.entity = alertcontract.Clean(full, alertcontract.MaxEntityValue)
-		if r := w.lot.Rules[h.Program]; r.alerting() {
+		switch r := w.lot.Rules[h.Program]; {
+		case r.alerting():
 			h.window = alertcontract.WindowStart(latest[group{h.Program, full}], w.opts.GroupStart, r.groupLen)
 			h.alert = alertcontract.NewAlertID(r.ID, h.window, full)
+		case w.lot.preview:
+			// Cửa sổ lấy theo giờ của chính sự kiện, không theo sự kiện mới nhất của lát:
+			// lát chạy thử dài tới 6 giờ, còn luật đang chạy đọc từng giây, nên gộp theo
+			// lát sẽ đếm thiếu cảnh báo ở hai bên mốc đổi cửa sổ.
+			//
+			// ID tính bằng mã lượt thử thay cho mã luật, nên không trùng cảnh báo thật nào.
+			h.predicted = alertcontract.NewAlertID(r.task, alertcontract.WindowStart(h.Time, w.opts.GroupStart, r.groupLen), full)
 		}
 	}
 	slices.SortFunc(hits, func(a, b hit) int {
@@ -408,8 +426,11 @@ func (w *write) insert(ctx context.Context, hits []hit) ([]hit, error) {
 		versions[i], entities[i] = int64(w.lot.Rules[h.Program].Version), h.entity
 		agents[i], groups[i] = h.AgentID.String(), h.GroupID.String()
 		times[i], expires[i] = h.Time, h.ExpiresAt
-		if h.alert != (alertcontract.AlertID{}) {
-			alerts[i] = h.alert[:] // Để nil thì cột là NULL: kết quả Chạy thử không thuộc cảnh báo nào.
+		switch { // Để nil thì cột là NULL: kết quả Chạy thử không thuộc cảnh báo nào.
+		case h.alert != (alertcontract.AlertID{}):
+			alerts[i] = h.alert[:]
+		case h.predicted != (alertcontract.AlertID{}):
+			alerts[i] = h.predicted[:] // Lượt chạy thử: để đếm số cảnh báo dự kiến.
 		}
 	}
 	added := make(map[key]bool, n)
@@ -439,7 +460,7 @@ func (w *write) insert(ctx context.Context, hits []hit) ([]hit, error) {
 
 // count cộng số kết quả mới. Trang Luật hiện số này và usage đọc lại nó.
 func (w *write) count(ctx context.Context, fresh []hit) error {
-	if w.lot.gap {
+	if w.lot.bounded() {
 		n := 0
 		for _, h := range fresh {
 			if !h.capped {
@@ -447,7 +468,10 @@ func (w *write) count(ctx context.Context, fresh []hit) error {
 			}
 		}
 		if _, err := w.tx.ExecContext(ctx, `UPDATE scan_task SET matches = matches + $2 WHERE task_id = $1`, w.lot.Rules[0].task, n); err != nil {
-			return fmt.Errorf("cộng số kết quả của khoảng trống: %w", err)
+			return fmt.Errorf("cộng số kết quả của việc quét: %w", err)
+		}
+		if w.lot.preview {
+			return countPredicted(ctx, w.tx, w.lot.Rules[0])
 		}
 		return nil
 	}
@@ -490,11 +514,11 @@ WHERE t.task_id = ANY($1::uuid[]) AND r.rule_id = t.rule_id`
 func (w *write) advance(ctx context.Context, took time.Duration) error {
 	read := !w.slice.Empty()
 	longest := w.opts.MaxSlice
-	if w.lot.gap {
+	if w.lot.bounded() {
 		longest = maxBackfillSlice
 	}
 	if tasks := w.tasks(current); len(tasks) > 0 {
-		if _, err := w.tx.ExecContext(ctx, advanceSQL, tasks, w.slice.To, read, w.lot.gap || w.lot.full(w.slice),
+		if _, err := w.tx.ExecContext(ctx, advanceSQL, tasks, w.slice.To, read, w.lot.bounded() || w.lot.full(w.slice),
 			read && !w.slice.Compact && took < quickRead, int64(longest/time.Second)); err != nil {
 			return fmt.Errorf("dời mốc: %w", err)
 		}
@@ -507,7 +531,13 @@ func (w *write) advance(ctx context.Context, took time.Duration) error {
 		return err
 	}
 	for i, r := range w.lot.Rules {
-		if w.over[i] && read && w.held[i].state == current {
+		switch {
+		case w.held[i].state != current:
+		case w.lot.preview: // Lượt thử không sinh khoảng trống: chỉ tự ghi là chưa đủ, và có thể đã xong.
+			if err := settlePreview(ctx, w.tx, r, w.over[i]); err != nil {
+				return err
+			}
+		case w.over[i] && read:
 			if err := extendGap(ctx, w.tx, r, "overflow", "waiting", w.slice); err != nil {
 				return err
 			}

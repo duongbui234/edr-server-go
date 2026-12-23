@@ -57,6 +57,17 @@ const (
 	// FrequentCountingLimitReason: đã đủ số luật đếm đang chạy có chu kỳ dưới 60 giây
 	// (FAILED_PRECONDITION, HTTP 409).
 	FrequentCountingLimitReason = "RULE_LIMIT_FREQUENT_COUNTING"
+
+	// PreviewRunningReason: luật đang có một lượt chạy thử chưa xong (RESOURCE_EXHAUSTED,
+	// HTTP 409).
+	PreviewRunningReason = "PREVIEW_RUNNING"
+	// ScanNotFoundReason: không có lượt chạy thử đó (NOT_FOUND, HTTP 404).
+	ScanNotFoundReason = "SCAN_NOT_FOUND"
+	// PreviewNotRunningReason: lượt chạy thử đã xong hoặc đã huỷ (FAILED_PRECONDITION,
+	// HTTP 409).
+	PreviewNotRunningReason = "PREVIEW_NOT_RUNNING"
+	// MaxPreviewDays: số ngày dữ liệu cũ nhiều nhất của một lượt chạy thử (06.16 mục 3.2).
+	MaxPreviewDays = 7
 )
 
 // Tên chế độ luật: giá trị của cột rule.mode, cũng là tên ở REST.

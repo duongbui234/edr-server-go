@@ -1,7 +1,7 @@
 package detectionengine
 
 // Các RPC ghi của trang Luật: CreateRule, AddRuleVersion, CheckQuery và SetRuleMode
-// (06.16 mục 10).
+// (06.16 mục 10). Chạy thử trên dữ liệu cũ ở server_preview.go.
 // Mọi lời gọi ghi bị từ chối, dù vì quyền, vì sửa chồng hay vì nội dung sai, đều để
 // lại một dòng kiểm toán; lần ghi được thì kiểm toán nằm cùng giao dịch ở gói ledger.
 
@@ -220,9 +220,21 @@ func (s *server) writeFailure(ctx context.Context, by ledger.Author, action stri
 		s.refused(ctx, by, action, id, "query_invalid")
 		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.NotRunnableReason, "truy vấn của luật không chạy được")
 	case errors.Is(err, ledger.ErrHorizonUnknown) && ctx.Err() == nil:
-		s.log.WarnContext(ctx, "không đọc được mốc an toàn để đổi chế độ luật", "action", action, "err", err)
+		s.log.WarnContext(ctx, "không đọc được mốc an toàn của kho để đổi chế độ hay chạy thử", "action", action, "err", err)
 		s.refused(ctx, by, action, id, "store_unavailable")
 		return status.Error(codes.Unavailable, "chưa đọc được mốc an toàn của kho sự kiện")
+	case errors.Is(err, ledger.ErrVersionNotFound):
+		s.refused(ctx, by, action, id, "version_not_found")
+		return rpcerr.New(codes.NotFound, contract.Domain, contract.NotFoundReason, "không tìm thấy phiên bản của luật")
+	case errors.Is(err, ledger.ErrPreviewRunning):
+		s.refused(ctx, by, action, id, "preview_running")
+		return rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.PreviewRunningReason, "luật đang có lượt chạy thử")
+	case errors.Is(err, ledger.ErrScanNotFound):
+		s.refused(ctx, by, action, id, "scan_not_found")
+		return rpcerr.New(codes.NotFound, contract.Domain, contract.ScanNotFoundReason, "không tìm thấy lượt chạy thử")
+	case errors.Is(err, ledger.ErrPreviewNotRunning):
+		s.refused(ctx, by, action, id, "preview_not_running")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.PreviewNotRunningReason, "lượt chạy thử đã xong hoặc đã huỷ")
 	case errors.Is(err, audit.ErrWrite):
 		return status.Error(codes.Unavailable, "chưa ghi được kiểm toán") // Recorder đã ghi log và số đo.
 	case ctx.Err() != nil:

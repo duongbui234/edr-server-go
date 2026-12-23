@@ -18,11 +18,12 @@ import (
 // không làm trễ loại kia (LLD 06.16 mục 6.1).
 type Lane uint8
 
-// Ba làn việc.
+// Các làn việc.
 const (
 	Filters  Lane = iota // Luật lọc đang chạy. Các luật cùng mốc đi chung một lô.
 	Counts               // Luật đếm đang chạy, mỗi lần một luật.
 	Backfill             // Quét bù một khoảng trống phát hiện, mỗi lần một khoảng.
+	Previews             // Chạy thử trên dữ liệu cũ, mỗi lần một lượt thử.
 )
 
 // Rule là một luật trong lô, với nội dung của phiên bản lúc nhận việc. Phần không
@@ -37,14 +38,16 @@ type Rule struct {
 
 	task      uuid.UUID     // Dòng scan_task của việc này.
 	changeSeq int64         // rule.change_seq lúc nhận. Khác lúc ghi nghĩa là luật vừa bị sửa hoặc đổi chế độ.
-	mode      string        // trial hoặc alert, cũng là scope của sổ khớp.
+	mode      string        // Chế độ của luật lúc nhận.
+	scope     string        // Sổ khớp mà lượt này ghi vào: chế độ của luật, hoặc preview:<task_id> khi chạy thử.
 	perEvent  bool          // Mỗi sự kiện một cảnh báo (group_by = 'event').
 	severity  int           // Mức độ của luật. 0: lấy từ sự kiện.
 	groupLen  time.Duration // Độ dài cửa sổ gộp.
 }
 
-// alerting cho biết luật đang Bật cảnh báo. Chạy thử chỉ ghi sổ khớp.
-func (r Rule) alerting() bool { return r.mode == "alert" }
+// alerting cho biết lượt này sinh cảnh báo: luật đang Bật và đây không phải lượt chạy
+// thử trên dữ liệu cũ. Chế độ Chạy thử và lượt chạy thử chỉ ghi sổ khớp.
+func (r Rule) alerting() bool { return r.scope == "alert" }
 
 // Lot là một lô việc đang được giữ. Mọi luật trong lô có cùng mốc nên đọc chung
 // một lát. Lô hết giá trị sau Commit, Fail hoặc Rewind.
@@ -55,20 +58,22 @@ type Lot struct {
 	from      time.Time       // Mốc: mọi dòng ghi kho trước giờ này đã được xét.
 	top       time.Time       // Mốc cao nhất của mọi luật lúc nhận việc, để thấy đồng hồ kho lùi (mục 4.1).
 	length    time.Duration   // Độ dài lát nhiều nhất.
-	since     time.Time       // Mốc lúc phiên bản hiện tại bắt đầu chạy, cho luật đếm.
+	since     time.Time       // Mốc lúc phiên bản hiện tại bắt đầu chạy, hoặc đầu khoảng chạy thử, cho luật đếm.
 	gap       bool            // true: quét bù một khoảng trống.
+	preview   bool            // true: chạy thử trên dữ liệu cũ.
 	reason    string          // Lý do của khoảng trống.
 	to        time.Time       // Cuối khoảng trống.
 	only      eventread.Holds // Khác rỗng: khoảng trống chỉ gồm phần vừa gỡ chặn.
 	contextTo time.Time       // Cận ngữ cảnh của khoảng trống đó.
 }
 
-// claimedColumns là các cột Claim cần, giống nhau ở cả hai câu nhận việc. t là
-// việc, r là luật, v là phiên bản đang chạy của luật.
+// claimedColumns là các cột Claim cần, giống nhau ở mọi câu nhận việc. t là việc, r là
+// luật, v là phiên bản sẽ chạy: phiên bản đang chạy của luật, riêng lượt chạy thử là
+// phiên bản được thử.
 const claimedColumns = `
 RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, v.version, v.language, v.query, v.window_seconds,
   v.group_by, to_json(v.entity_fields), coalesce(v.severity_id, 0), v.group_seconds,
-  t.scan_from, t.slice_seconds, coalesce(t.version_since, t.scan_from), coalesce(t.reason, ''), coalesce(t.scan_to, t.scan_from), t.only_ranges, coalesce(t.context_to, t.scan_from),
+  t.scan_from, t.slice_seconds, coalesce(t.version_since, t.range_from, t.scan_from), coalesce(t.reason, ''), coalesce(t.scan_to, t.scan_from), t.only_ranges, coalesce(t.context_to, t.scan_from),
   -- Mốc cao nhất của mọi luật, kể cả luật tạm dừng hay đang bị giữ: không lượt nào đọc chúng, nên lượt
   -- này so mốc an toàn thay. Câu con không phụ thuộc dòng ngoài nên PostgreSQL chỉ chạy một lần.
   coalesce((SELECT max(m.scan_from) FROM scan_task m WHERE m.kind = 'live'), t.scan_from)`
@@ -114,6 +119,20 @@ WHERE r.rule_id = t.rule_id AND v.rule_id = r.rule_id AND v.version = r.version 
     AND (g.claimed_until IS NULL OR NOT g.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $2))
   ORDER BY g.next_run_at, g.task_id LIMIT 1 FOR UPDATE OF g SKIP LOCKED)` + claimedColumns
 
+// claimPreviewSQL nhận một lượt chạy thử, ở luật chế độ nào cũng được: người dùng
+// thường thử đúng lúc luật còn Nháp. Nội dung lấy theo phiên bản được thử, không theo
+// phiên bản đang chạy. Giờ hẹn xa hơn 5 phút (maxRuleBackoff, chờ lâu nhất sau một lần
+// lỗi) coi là đồng hồ PostgreSQL vừa lùi. $1: thẻ mới, $2: số giây giữ việc.
+const claimPreviewSQL = `
+UPDATE scan_task t SET claim_id = $1, claimed_until = clock_timestamp() + make_interval(secs => $2)
+FROM rule r, rule_version v
+WHERE r.rule_id = t.rule_id AND v.rule_id = r.rule_id AND v.version = t.rule_version AND t.task_id = (
+  SELECT p.task_id FROM scan_task p JOIN rule q USING (rule_id)
+  WHERE p.kind = 'preview' AND p.state = 'active' AND q.deleted_at IS NULL
+    AND NOT p.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + interval '5 minutes'
+    AND (p.claimed_until IS NULL OR NOT p.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $2))
+  ORDER BY p.next_run_at, p.task_id LIMIT 1 FOR UPDATE OF p SKIP LOCKED)` + claimedColumns
+
 // Claim nhận một lô việc đến hạn của làn và giữ nó 2 phút (LLD 06.16 mục 6.1).
 // Mọi giờ dùng để so hạn lấy từ PostgreSQL, nên nhiều bản Detection engine lệch
 // đồng hồ vẫn thấy cùng một lịch.
@@ -125,11 +144,16 @@ WHERE r.rule_id = t.rule_id AND v.rule_id = r.rule_id AND v.version = r.version 
 // Trả nil, nil khi không có việc. Lỗi chỉ là lỗi hạ tầng, hoặc phạm vi chặn đã
 // lưu của một khoảng trống bị hỏng.
 func (l *Ledger) Claim(ctx context.Context, lane Lane) (*Lot, error) {
-	lot := &Lot{claim: uuid.New(), gap: lane == Backfill, length: l.opts.MaxSlice}
+	lot := &Lot{claim: uuid.New(), gap: lane == Backfill, preview: lane == Previews, length: l.opts.MaxSlice}
 	query, args := claimLiveSQL, []any{lotSize, lot.claim, holdFor.Seconds(), lane == Counts}
-	if lane == Backfill {
+	switch lane {
+	case Backfill:
 		query, args = claimGapSQL, []any{lot.claim, holdFor.Seconds()}
-		lot.length = maxBackfillSlice
+	case Previews:
+		query, args = claimPreviewSQL, []any{lot.claim, holdFor.Seconds()}
+	}
+	if lot.bounded() {
+		lot.length = maxBackfillSlice // Đọc dữ liệu cũ: lát dài hơn lát của luật đang chạy.
 	}
 	if err := each(ctx, l.db, lot.scan, query, args...); err != nil {
 		return nil, fmt.Errorf("nhận việc: %w", err)
@@ -166,6 +190,10 @@ func (l *Lot) scan(rows *sql.Rows) error {
 			return fmt.Errorf("khoảng trống %s: %w", r.task, err)
 		}
 	}
+	r.scope = r.mode
+	if l.preview {
+		r.scope = previewScope(r.task) // Sổ riêng, không lẫn với kết quả của luật đang chạy.
+	}
 	r.Window, r.groupLen = time.Duration(window)*time.Second, time.Duration(groupLen)*time.Second
 	r.perEvent = groupBy == "event"
 	l.length = min(l.length, time.Duration(slice)*time.Second)
@@ -184,7 +212,7 @@ func (l *Lot) scan(rows *sql.Rows) error {
 // mọi luật lúc Claim, không chỉ mốc của lô: luật tạm dừng hoặc còn bị một tiến trình
 // đã chết giữ không được ai đọc để tự thấy.
 func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error) {
-	if l.gap {
+	if l.bounded() {
 		from := l.from
 		// Khoảng "vừa gỡ chặn" tính từ lúc bật luật, có thể đã nhiều tháng. Phần cũ
 		// hơn hạn lưu dài nhất không còn dòng nào, nên nhảy qua thay vì quét rỗng.
@@ -192,6 +220,9 @@ func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error) {
 			from = earlier(oldest, l.to)
 		}
 		s := eventread.Slice{From: from, To: earlier(from.Add(l.length), l.to), Since: from, Only: l.only}
+		if l.preview {
+			s.Since = l.since // Đầu khoảng: câu đếm không trả lại cửa sổ đã trả ở lát trước của lượt thử.
+		}
 		s.Until = s.To
 		if !l.only.Empty() {
 			s.Until = l.contextTo // Cửa sổ của phần vừa gỡ có thể gồm dòng ghi kho sau cuối lát (mục 4.6).
@@ -215,6 +246,10 @@ func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error) {
 	}
 	return eventread.Slice{From: l.from, To: to, Until: to, Since: l.since}, nil
 }
+
+// bounded cho biết lô đọc một đoạn dữ liệu cũ có điểm cuối (quét bù, chạy thử), thay
+// vì đi theo mốc an toàn như luật đang chạy.
+func (l *Lot) bounded() bool { return l.gap || l.preview }
 
 // earlier trả giờ sớm hơn trong hai giờ.
 func earlier(a, b time.Time) time.Time {

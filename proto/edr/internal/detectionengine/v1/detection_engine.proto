@@ -3,9 +3,9 @@
 // trả kèm ErrorInfo domain "detection-engine.edr" và các reason ở
 // internal/contract/detectionenginecontract.
 //
-// Tệp này có phần đọc của trang Luật, phần tạo, sửa luật và phần đổi chế độ. Các
-// RPC xoá luật, chạy thử trên dữ liệu cũ, khoảng trống và kết quả khớp thêm sau,
-// theo đúng tên và số trường đã ghi ở 06.16 mục 10.
+// Tệp này có phần đọc của trang Luật, phần tạo, sửa luật, phần đổi chế độ và phần
+// chạy thử trên dữ liệu cũ. Các RPC xoá luật, quyết khoảng trống và quét lại thêm
+// sau, theo đúng tên và số trường đã ghi ở 06.16 mục 10.
 syntax = "proto3";
 
 package edr.internal.detectionengine.v1;
@@ -53,6 +53,31 @@ service DetectionEngineService {
   // UNAVAILABLE khi không đọc được mốc an toàn của kho, hoặc không ghi được luật
   // hay kiểm toán. Lỗi nào thì chế độ cũng giữ nguyên.
   rpc SetRuleMode(SetRuleModeRequest) returns (SetRuleModeResponse);
+  // StartPreview chạy thử một phiên bản trên dữ liệu cũ. Trả ngay; xem tiến độ
+  // bằng ListScans. Luật ở chế độ nào cũng chạy thử được. Chỉ Administrator và SOC
+  // Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+  // rule_id không phải UUID hoặc days ngoài 1 đến 7; NOT_FOUND (RULE_NOT_FOUND)
+  // khi không có luật hoặc phiên bản đó; FAILED_PRECONDITION (RULE_NOT_RUNNABLE)
+  // khi phiên bản không quét kho hoặc truy vấn không dịch được; RESOURCE_EXHAUSTED
+  // (PREVIEW_RUNNING) khi luật đang có lượt chạy thử; UNAVAILABLE khi không đọc
+  // được mốc an toàn của kho, hoặc không ghi được lượt thử hay kiểm toán.
+  rpc StartPreview(StartPreviewRequest) returns (StartPreviewResponse);
+  // ListScans trả khoảng trống phát hiện và lượt chạy thử. Lỗi như ListRules, thêm
+  // INVALID_ARGUMENT khi rule_id không rỗng mà không phải UUID.
+  rpc ListScans(ListScansRequest) returns (ListScansResponse);
+  // ListMatches trả kết quả khớp theo luật, theo cảnh báo hoặc theo sự kiện. Chỉ
+  // có ID và giờ; nội dung sự kiện lấy ở Event Search. Chỉ trả dòng thuộc phạm vi
+  // nhóm của actor. Bản này mới nhận scan_id, chưa phân trang. Lỗi như ListRules,
+  // thêm INVALID_ARGUMENT khi scan_id không phải UUID, limit quá 200 hoặc có
+  // cursor; NOT_FOUND (SCAN_NOT_FOUND) khi không có lượt chạy thử đó;
+  // UNIMPLEMENTED với ba cách lọc còn lại.
+  rpc ListMatches(ListMatchesRequest) returns (ListMatchesResponse);
+  // Đề xuất của người viết, chưa chốt. CancelPreview huỷ một lượt chạy thử đang
+  // chạy. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
+  // được ghi; INVALID_ARGUMENT khi scan_id không phải UUID; NOT_FOUND
+  // (SCAN_NOT_FOUND); FAILED_PRECONDITION (PREVIEW_NOT_RUNNING) khi lượt đã xong
+  // hoặc đã huỷ; UNAVAILABLE khi không ghi được.
+  rpc CancelPreview(CancelPreviewRequest) returns (CancelPreviewResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -195,3 +220,85 @@ message SetRuleModeRequest {
 message SetRuleModeResponse {
   Rule rule = 1; // Luật sau khi đổi.
 }
+
+// Chạy thử trên dữ liệu cũ.
+message StartPreviewRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người chạy, ghi vào kiểm toán.
+  string rule_id = 2; // Luật cần thử.
+  uint32 version = 3; // Phiên bản cần thử, kể cả phiên bản chưa chạy. Đề xuất của người viết, chưa chốt: 0 là phiên bản đang chạy.
+  uint32 days = 4; // Số ngày dữ liệu cũ, 1 đến 7.
+}
+
+// Kết quả tạo lượt chạy thử.
+message StartPreviewResponse {
+  string scan_id = 1; // Dùng với ListScans và ListMatches.
+}
+
+// Yêu cầu danh sách việc quét.
+message ListScansRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string rule_id = 2; // Rỗng là mọi luật.
+}
+
+// Danh sách việc quét.
+message ListScansResponse {
+  repeated Scan scans = 1; // Chưa xong trước, rồi mới nhất trước. Tối đa 200.
+}
+
+// Một khoảng trống phát hiện hoặc một lượt chạy thử (bảng scan_task).
+message Scan {
+  string scan_id = 1; // task_id.
+  string rule_id = 2; // Luật sở hữu.
+  string kind = 3; // gap hoặc preview.
+  string reason = 4; // Lý do của khoảng trống; rỗng với preview.
+  string state = 5; // active, waiting, done, skipped hoặc lost.
+  google.protobuf.Timestamp from = 6; // Đầu phần chưa quét, theo giờ ghi kho.
+  google.protobuf.Timestamp to = 7; // Cuối khoảng.
+  uint64 matches = 8; // Số kết quả khớp mới đã ghi.
+  bool partial = 9; // Chỉ preview: có lát đọc gọn, hoặc dừng vì chạm trần 10.000 kết quả.
+  string last_error = 10; // Mã lỗi gần nhất.
+  // Ba trường sau là đề xuất của người viết, chưa chốt. Chỉ preview.
+  google.protobuf.Timestamp range_from = 11; // Đầu khoảng đã chọn. Cùng from và to cho biết tiến độ.
+  uint64 alerts = 12; // Số cảnh báo dự kiến trong phần đã quét.
+  uint32 rule_version = 13; // Phiên bản được thử.
+}
+
+// Yêu cầu kết quả khớp.
+message ListMatchesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  oneof by {
+    string rule_id = 2; // Kết quả khớp của chế độ hiện tại.
+    string scan_id = 3; // Kết quả của một lượt chạy thử.
+    string alert_id = 4; // 64 ký tự hex: mọi sự kiện của một cảnh báo.
+    string event_id = 5; // 64 ký tự hex: các luật đã khớp một sự kiện.
+  }
+  uint32 limit = 6; // 0 dùng 50, tối đa 200.
+  string cursor = 7; // Mốc phân trang mờ.
+}
+
+// Một trang kết quả khớp.
+message ListMatchesResponse {
+  repeated Match matches = 1; // Mới khớp trước, chỉ gồm dòng thuộc phạm vi nhóm của người gọi.
+  string next_cursor = 2; // Rỗng khi hết trang.
+}
+
+// Một dòng sổ khớp.
+message Match {
+  string rule_id = 1; // Luật đã khớp.
+  uint32 rule_version = 2; // Phiên bản lúc khớp.
+  string event_id = 3; // Mở chi tiết ở Event Search.
+  string agent_id = 4; // Bản cài gửi sự kiện.
+  string entity = 5; // Thực thể dùng để gộp.
+  google.protobuf.Timestamp event_time = 6; // Giờ phát sinh.
+  google.protobuf.Timestamp matched_at = 7; // Giờ luật khớp.
+  string alert_id = 8; // Rỗng khi chạy thử.
+}
+
+// Huỷ một lượt chạy thử.
+message CancelPreviewRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người huỷ, ghi vào kiểm toán.
+  string scan_id = 2; // Lượt chạy thử đang chạy.
+}
+
+// Huỷ xong không có dữ liệu trả về.
+message CancelPreviewResponse {}
