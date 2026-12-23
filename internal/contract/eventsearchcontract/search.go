@@ -68,6 +68,9 @@ const (
 	DefaultPage = 50
 	// MaxPage: cỡ trang lớn nhất; lớn hơn thì trả PageLimitReason.
 	MaxPage = 200
+	// MaxEventRefs: số sự kiện nhiều nhất của một lượt đọc theo ID (refs), bằng
+	// số sự kiện mẫu của một cảnh báo và cỡ một trang "Xem tất cả" (06.19 mục 6.4).
+	MaxEventRefs = 50
 	// MaxUserQueries: số lượt tra cứu một người dùng được chạy cùng lúc trên
 	// một instance Event Search (06.23 mục 3); lượt kế tiếp trả
 	// UserLimitReason thay vì xếp hàng.

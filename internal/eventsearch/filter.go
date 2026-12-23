@@ -28,6 +28,9 @@ type readQuery struct {
 	Limit      uint32           `json:"limit,omitempty"`       // Số dòng công khai tối đa của trang.
 	agent      uuid.UUID        // AgentID đã phân tích, cho đường đọc kho; uuid.Nil khi không lọc.
 	after      eventread.Cursor // Mốc trang đã kiểm, không vào bằng chứng bộ lọc.
+	EventIDs   []string         `json:"event_ids,omitempty"` // Các ID đọc theo refs, để kiểm toán biết sự kiện nào được xem.
+	refs       []eventread.Ref  // ID kèm giờ phát sinh đã kiểm, cho đường đọc kho.
+	eventTime  time.Time        // Giờ phát sinh đi kèm EventID; rỗng thì kho phải tìm ID trong cả bảng.
 }
 
 // pageCursor mang khoá sắp xếp và khoảng gốc để trang sau giữ mặc định 24h.
@@ -51,12 +54,35 @@ const maxCursorLength = 512
 func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 	var q readQuery
 	invalid := status.Error(codes.InvalidArgument, "bộ lọc tra cứu không hợp lệ")
+	// Giờ phát sinh chỉ có nghĩa khi đọc một event_id; đi kèm loại khác là gọi sai.
+	at := req.GetEventTime()
+	if at != nil {
+		if _, ok := req.GetQuery().(*es.ReadEventsRequest_EventId); !ok || at.CheckValid() != nil {
+			return q, invalid
+		}
+	}
 	switch selection := req.GetQuery().(type) {
 	case *es.ReadEventsRequest_EventId:
 		if !contract.ValidEventID(selection.EventId) {
 			return q, invalid
 		}
 		q.EventID = selection.EventId
+		if at != nil {
+			q.eventTime = at.AsTime().UTC().Truncate(time.Millisecond) // Cột kho có độ phân giải mili giây.
+		}
+		return q, nil
+	case *es.ReadEventsRequest_Refs:
+		items := selection.Refs.GetItems()
+		if len(items) == 0 || len(items) > contract.MaxEventRefs {
+			return q, invalid
+		}
+		for _, item := range items {
+			if !contract.ValidEventID(item.GetEventId()) || item.GetTime() == nil || item.GetTime().CheckValid() != nil {
+				return q, invalid
+			}
+			q.EventIDs = append(q.EventIDs, item.GetEventId())
+			q.refs = append(q.refs, eventread.Ref{EventID: item.GetEventId(), Time: item.GetTime().AsTime().UTC().Truncate(time.Millisecond)})
+		}
 		return q, nil
 	case *es.ReadEventsRequest_LastIngestAgentId:
 		id, err := uuid.Parse(selection.LastIngestAgentId)

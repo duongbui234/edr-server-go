@@ -6,7 +6,9 @@ package detectionengine
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -18,7 +20,10 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
@@ -98,52 +103,133 @@ const (
 	maxMatches     = 200 // Số dòng nhiều nhất một lần hỏi (06.16 mục 10).
 )
 
-// ListMatches trả kết quả khớp của một lượt chạy thử, chỉ gồm sự kiện thuộc phạm vi
-// nhóm của người gọi. Trả các mã lỗi ghi ở proto.
+// ListMatches trả kết quả khớp của một lượt chạy thử, của một cảnh báo hoặc của
+// một sự kiện, chỉ gồm sự kiện thuộc phạm vi nhóm của người gọi. Chỉ cách lọc
+// theo cảnh báo có phân trang. Trả các mã lỗi ghi ở proto.
 func (s *server) ListMatches(ctx context.Context, req *dev1.ListMatchesRequest) (*dev1.ListMatchesResponse, error) {
 	viewer, err := viewerScope(req.GetActor())
 	if err != nil {
 		return nil, err
 	}
-	by, ok := req.GetBy().(*dev1.ListMatchesRequest_ScanId)
-	switch {
-	case req.GetBy() == nil:
-		return nil, status.Error(codes.InvalidArgument, "thiếu cách lọc kết quả")
-	case !ok:
-		return nil, status.Error(codes.Unimplemented, "bản này mới xem được kết quả của một lượt chạy thử")
-	case req.GetCursor() != "":
-		return nil, status.Error(codes.InvalidArgument, "chưa phân trang được")
-	case req.GetLimit() > maxMatches:
+	if req.GetLimit() > maxMatches {
 		return nil, status.Error(codes.InvalidArgument, "limit quá lớn")
-	}
-	id, err := uuid.Parse(by.ScanId)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "ID lượt chạy thử không hợp lệ")
 	}
 	limit := int(req.GetLimit())
 	if limit == 0 {
 		limit = defaultMatches
 	}
-	matches, err := s.book.PreviewMatches(ctx, id, viewer, limit)
+	if _, paged := req.GetBy().(*dev1.ListMatchesRequest_AlertId); !paged && req.GetCursor() != "" {
+		return nil, status.Error(codes.InvalidArgument, "chỉ kết quả của một cảnh báo mới phân trang được")
+	}
+	var matches []ledger.Match
+	var next *ledger.MatchCursor
+	switch by := req.GetBy().(type) {
+	case nil:
+		return nil, status.Error(codes.InvalidArgument, "thiếu cách lọc kết quả")
+	case *dev1.ListMatchesRequest_ScanId:
+		id, parseErr := uuid.Parse(by.ScanId)
+		if parseErr != nil {
+			return nil, status.Error(codes.InvalidArgument, "ID lượt chạy thử không hợp lệ")
+		}
+		matches, err = s.book.PreviewMatches(ctx, id, viewer, limit)
+	case *dev1.ListMatchesRequest_AlertId:
+		if !alertmanagementcontract.ValidAlertID(by.AlertId) {
+			return nil, status.Error(codes.InvalidArgument, "ID cảnh báo không hợp lệ")
+		}
+		after, ok := decodeMatchCursor(req.GetCursor())
+		if !ok {
+			return nil, status.Error(codes.InvalidArgument, "cursor không hợp lệ")
+		}
+		var id alertcontract.AlertID
+		_, _ = hex.Decode(id[:], []byte(by.AlertId)) // ValidAlertID đã kiểm đủ 64 ký tự hex.
+		matches, next, err = s.book.AlertMatches(ctx, id, viewer, after, limit)
+	case *dev1.ListMatchesRequest_EventId:
+		if !eventsearchcontract.ValidEventID(by.EventId) {
+			return nil, status.Error(codes.InvalidArgument, "ID sự kiện không hợp lệ")
+		}
+		var id alertcontract.EventID
+		_, _ = hex.Decode(id[:], []byte(by.EventId)) // ValidEventID đã kiểm đủ 64 ký tự hex.
+		matches, err = s.book.EventMatches(ctx, id, viewer, limit)
+	default:
+		return nil, status.Error(codes.Unimplemented, "bản này chưa xem được kết quả theo luật")
+	}
 	if errors.Is(err, ledger.ErrScanNotFound) {
 		return nil, rpcerr.New(codes.NotFound, contract.Domain, contract.ScanNotFoundReason, "không tìm thấy lượt chạy thử")
 	}
 	if err != nil {
 		return nil, s.readFailure(ctx, err)
 	}
-	out := &dev1.ListMatchesResponse{}
+	out := &dev1.ListMatchesResponse{NextCursor: encodeMatchCursor(next)}
 	for _, m := range matches {
-		out.Matches = append(out.Matches, &dev1.Match{
-			RuleId:      m.Rule.String(),                // Luật đã khớp.
-			RuleVersion: m.Version,                      // Phiên bản lúc khớp.
-			EventId:     hex.EncodeToString(m.Event[:]), // 64 ký tự hex, như Event Search.
-			AgentId:     m.Agent.String(),               // Bản cài gửi sự kiện.
-			Entity:      m.Entity,                       // Thực thể dùng để gộp.
-			EventTime:   timestamppb.New(m.EventTime),   // Giờ phát sinh.
-			MatchedAt:   timestamppb.New(m.MatchedAt),   // Giờ luật khớp.
-		}) // alert_id để rỗng: chạy thử không có cảnh báo.
+		out.Matches = append(out.Matches, matchMessage(m))
 	}
 	return out, nil
+}
+
+// matchMessage đổi một dòng sổ khớp sang khuôn gRPC. Trường mà câu đọc không
+// lấy thì để trống: lượt chạy thử không có tên luật, hạn lưu và cảnh báo.
+func matchMessage(m ledger.Match) *dev1.Match {
+	out := &dev1.Match{
+		RuleId:      m.Rule.String(),                // Luật đã khớp.
+		RuleVersion: m.Version,                      // Phiên bản lúc khớp.
+		EventId:     hex.EncodeToString(m.Event[:]), // 64 ký tự hex, như Event Search.
+		AgentId:     m.Agent.String(),               // Bản cài gửi sự kiện.
+		Entity:      m.Entity,                       // Thực thể dùng để gộp.
+		EventTime:   timestamppb.New(m.EventTime),   // Giờ phát sinh.
+		MatchedAt:   timestamppb.New(m.MatchedAt),   // Giờ luật khớp.
+		RuleName:    m.RuleName,                     // Tên hiện tại của luật.
+	}
+	if m.Alert != (alertcontract.AlertID{}) {
+		out.AlertId = m.Alert.String()
+	}
+	if !m.ExpiresAt.IsZero() {
+		out.EventExpiresAt = timestamppb.New(m.ExpiresAt)
+	}
+	return out
+}
+
+// matchCursor là khuôn JSON của mốc trang. API Gateway và trình duyệt chỉ
+// chuyển tiếp nguyên văn, nên mọi trường được kiểm lại khi nhận về.
+type matchCursor struct {
+	MatchedUS int64  `json:"m"` // Giờ khớp, micro giây Unix: đúng độ phân giải của timestamptz.
+	EventUS   int64  `json:"t"` // Giờ phát sinh, micro giây Unix.
+	Event     string `json:"e"` // event_id dạng hex.
+}
+
+// maxMatchCursor là độ dài lớn nhất của cursor nhận vào. Một cursor hợp lệ dài
+// khoảng 160 ký tự.
+const maxMatchCursor = 512
+
+// encodeMatchCursor viết mốc thành chuỗi gửi cho người gọi; nil thành chuỗi rỗng.
+func encodeMatchCursor(c *ledger.MatchCursor) string {
+	if c == nil {
+		return ""
+	}
+	// Ba trường là số và chuỗi hex nên Marshal không thể lỗi.
+	raw, _ := json.Marshal(matchCursor{MatchedUS: c.MatchedAt.UnixMicro(), EventUS: c.EventTime.UnixMicro(), Event: hex.EncodeToString(c.Event[:])})
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// decodeMatchCursor đọc lại mốc trang. Chuỗi rỗng cho (nil, true): trang đầu.
+// Trả false khi chuỗi không phải mốc do encodeMatchCursor viết.
+func decodeMatchCursor(value string) (*ledger.MatchCursor, bool) {
+	if value == "" {
+		return nil, true
+	}
+	if len(value) > maxMatchCursor {
+		return nil, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(value)
+	if err != nil {
+		return nil, false
+	}
+	var c matchCursor
+	if json.Unmarshal(raw, &c) != nil || !eventsearchcontract.ValidEventID(c.Event) {
+		return nil, false
+	}
+	out := &ledger.MatchCursor{MatchedAt: time.UnixMicro(c.MatchedUS).UTC(), EventTime: time.UnixMicro(c.EventUS).UTC()}
+	_, _ = hex.Decode(out.Event[:], []byte(c.Event)) // ValidEventID đã kiểm đủ 64 ký tự hex.
+	return out, true
 }
 
 // viewerScope kiểm actor như checkActor và trả phạm vi nhóm được xem. Trả

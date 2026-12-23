@@ -31,6 +31,9 @@
 #      KT-05 với luật "từ 3 lần" thành đúng một bản tin và một cảnh báo số lần 3.
 #  12. Quét bù (Phase 3, LLD 06.16 mục 7): luật tạm dừng trong lúc có đăng nhập
 #      sai, chạy lại rồi chọn quét bù thì cảnh báo của đoạn đó vẫn tới.
+#  13. Sự kiện gốc của cảnh báo (Phase 3, LLD 06.19 mục 6.4): đặt hạn lưu
+#      telemetry 150 giây, sự kiện mẫu "đọc được" rồi thành "đã quá hạn lưu".
+#      Ca này đổi hạn lưu của cả kho nên phải đứng cuối.
 # Các ca nhóm dùng fixture giới hạn nhóm của Identity & Access (06.23 việc mở 10).
 #
 # Phần 2 chạy các test tích hợp đặt tên trên Redpanda, Vector, ClickHouse ghim
@@ -216,7 +219,7 @@ holds_of() {
 declare -A hostnames=(
   [kt05]=KT-05 [store]=KT-STORE [q15]=KT-Q15 [image]=KT-IMAGE
   [q50]=KT-05 [q50miss]=KT-MISS [q49]=KT-Q49 [q49zero]=KT-Q49-ZERO
-  [prot]=KT-PROT [count]=KT-COUNT [gap]=KT-GAP
+  [prot]=KT-PROT [count]=KT-COUNT [gap]=KT-GAP [han]=KT-HAN
 )
 
 # sim chạy agent giả lập trên mạng Compose. $1 = tệp trạng thái (tên ngắn),
@@ -899,6 +902,38 @@ backfilled() {
   same "$(paused_gap | jq -r '"\(.state) \(.matches)"')" "done 3" && same "$(gap_alerts)" 3
 }
 check "quét bù xong: đoạn đã quét và có một cảnh báo số lần 3" eventually 60 backfilled
+
+echo "13. Sự kiện gốc của cảnh báo: đọc được rồi đã quá hạn lưu (LLD 06.19 mục 6.4)"
+# Hạn mới chỉ áp cho dòng ghi sau đó (06.4 mục 4), nên các ca trước không đổi. 150
+# giây đủ cho luật quét mỗi 60 giây thấy sự kiện và còn lại một quãng đọc được. Biến
+# môi trường của lệnh docker thắng giá trị trong --env-file.
+require "đặt hạn lưu telemetry 150 giây" env EDR_EVENT_STORE_RETENTION_TELEMETRY_SECONDS=150 \
+  "${compose[@]}" run --rm -T event-store-migrate
+han_rule="$(rule_api /rules '{"name":"Ca 13: sự kiện quá hạn","description":"",
+  "query":"class_uid=3002 activity_id=1 status_id=2 device.hostname=KT-HAN","every_seconds":60,"window_seconds":0,
+  "alert_per_event":false,"entity_fields":[],"group_seconds":86400,"cooldown_seconds":300,"severity_id":3,
+  "risk_score":50,"attack":[]}' | jq -r '.rule_id // empty' || true)"
+require "tạo luật lọc của ca 13" test -n "$han_rule"
+require "bật luật của ca 13" set_mode "$han_rule" alert
+out="$(sim han kt05 || true)"
+require "KT-HAN gửi ba lần đăng nhập sai (${out:-không có kết quả})" grep -Eq 'acked=3 acked_seq=3$' <<<"$out"
+# han_alert in ID cảnh báo của luật ca 13 khi nó đã đủ số lần 3.
+han_alert() { alerts "SELECT encode(alert_id, 'hex') FROM alert WHERE rule_id = '$han_rule' AND event_count = 3"; }
+han_alerted() { [[ -n "$(han_alert)" ]]; }
+require "cảnh báo của KT-HAN tới, số lần 3" eventually 120 han_alerted
+han_id="$(han_alert)"
+# states in tình trạng đọc của các sự kiện ở tuyến $1 (events: sự kiện mẫu, matches:
+# mọi sự kiện lấy từ sổ khớp) của cảnh báo ca 13, cách nhau một dấu cách.
+states() { rule_get "/alerts/$han_id/$1" | jq -r '[.items[].state] | join(" ")'; }
+states_are() { same "$(states "$1")" "$2"; }
+check "ba sự kiện mẫu đọc được khi còn hạn" states_are events "readable readable readable"
+check "Xem tất cả đi qua đủ ba sự kiện" states_are matches "readable readable readable"
+han_event="$(rule_get "/alerts/$han_id/events" | jq -r '.items[0] | "\(.event_id)?time=\(.time)"' || true)"
+check "chi tiết sự kiện mở được và nói luật đã khớp" \
+  same "$(rule_get "/events/$han_event" | jq -r '.matched_rules[].rule_id' || true)" "$han_rule"
+check "hết hạn thì sự kiện mẫu báo đã quá hạn lưu" eventually 200 states_are events "expired expired expired"
+check "sổ khớp còn giữ một ngày và cũng báo đã quá hạn lưu" states_are matches "expired expired expired"
+check "chi tiết sự kiện đã quá hạn trả 404" same "$(detail_code "$admin_jar" "$han_event")" 404
 
 for jar in "$admin_jar" "$kt_jar" "$ns_jar"; do
   console_curl -b "$jar" -o /dev/null -X POST -H "X-CSRF-Token: $(console_curl -b "$jar" "$base/api/v1/auth/session" | jq -r '.csrf_token // empty')" \
