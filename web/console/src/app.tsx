@@ -7,6 +7,7 @@ import { useAuth } from "./auth/auth-provider";
 import { FormAlert } from "./components/auth-form";
 import { Header } from "./components/header";
 import { Button } from "./components/ui/button";
+import { AlertsPage } from "./pages/alerts";
 import { ChangePasswordPage } from "./pages/change-password";
 import { CollectionPage } from "./pages/collection";
 import { EventsPage } from "./pages/events";
@@ -63,6 +64,7 @@ export function App() {
             <Route path="/login" element={session ? <Navigate to={landing} replace /> : <LoginPage />} />
             <Route path="/change-password" element={session ? <ChangePasswordPage /> : <Navigate to="/login" replace />} />
             <Route element={<RequireFullSession />}>
+              <Route path="/alerts/:alertID?" element={<AlertsPage />} />
               <Route path="/machines" element={<MachinesPage />} />
               <Route path="/events/:eventID?" element={<EventsPage />} />
               <Route path="/collection" element={<CollectionPage />} />
