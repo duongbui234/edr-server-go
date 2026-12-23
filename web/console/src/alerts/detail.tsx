@@ -25,7 +25,11 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     ["Mức độ", <Severity id={detail.severity_id} />],
     ["Điểm rủi ro", detail.risk_score],
     ["Trạng thái", <><Status status={detail.status} />{closed && <span className="block text-xs">{closed}</span>}</>],
-    ["Thực thể", <>{entity.value}<span className="block text-xs text-muted-foreground">{entity.label}</span></>],
+    ["Thực thể", <>{entity.value}<span className="block text-xs text-muted-foreground">{entity.label}</span>
+      {/* Cảnh báo "Tình trạng phát hiện" về một luật ghi ID luật đang lỗi làm thực thể; rule_id của nó là
+          luật tình trạng, mở ra không giúp gì. Loại cảnh báo "Hệ thống" khác không dùng trường này. */}
+      {detail.source === "system" && detail.entity_fields.join() === "edr.rule_id" &&
+        <Link className="block text-primary underline" to={`/rules/${detail.entity_value}`}>Mở luật đang gặp sự cố</Link>}</>],
     ["Số lần", alertCount(detail.event_count, detail.partial)],
     ["Lần đầu", machineTime(detail.first_seen_at)],
     ["Lần cuối", machineTime(detail.last_seen_at)],

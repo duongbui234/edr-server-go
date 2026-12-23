@@ -158,7 +158,10 @@ export function roughly(seconds: number): string {
 }
 
 // Cách luật gộp kết quả khớp thành cảnh báo: theo thực thể nào, hay mỗi sự kiện một cảnh báo.
-export function groupedBy({ alert_per_event, entity_fields }: RuleContent): string {
+export function groupedBy({ query, alert_per_event, entity_fields }: RuleContent): string {
+  // Luật không quét kho (luật "Tình trạng phát hiện") không có sự kiện nào để gộp theo trường: mỗi cảnh
+  // báo của nó gộp theo đối tượng gặp lỗi (06.16 mục 3.4).
+  if (!query) return "Theo đối tượng gặp lỗi";
   if (alert_per_event) return "Mỗi sự kiện một cảnh báo";
   const fields = entity_fields.length ? entity_fields : ["edr.agent_id"]; // Rỗng là Máy gửi sự kiện.
   return `Theo ${fields.map((name) => entityLabels[name] ?? name).join(", ")}`;

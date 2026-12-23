@@ -281,6 +281,26 @@ test("chi tiết không tự tải lại, và nói đúng lý do khi không mở
   expect(calls).toBe(3);
 });
 
+test("cảnh báo tình trạng phát hiện mở được luật đang gặp sự cố", async ({ page }) => {
+  await authenticate(page);
+  const ruleID = "0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e5f";
+  const health = { source: "system" as const, attack: [], agent_count: 0, latest_hostname: "" };
+  const about = alert(1, { ...health, entity_fields: ["edr.rule_id"], entity_value: ruleID });
+  const system = alert(2, { ...health, entity_fields: ["edr.check"], entity_value: "holds" });
+  for (const item of [about, system]) {
+    await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) =>
+      route.fulfill({ json: detail(item, { agents: [], agents_outside_scope: false, observables: [] }) }));
+  }
+
+  await page.goto(`/alerts/${about.alert_id}`);
+  await expect(page.getByRole("link", { name: "Mở luật đang gặp sự cố" })).toHaveAttribute("href", `/rules/${ruleID}`);
+
+  // Sự cố không gắn với luật nào thì không có gì để mở.
+  await page.goto(`/alerts/${system.alert_id}`);
+  await expect(page.getByRole("region", { name: "Cảnh báo 2" })).toContainText("Phạm vi chặn");
+  await expect(page.getByRole("link", { name: "Mở luật đang gặp sự cố" })).toHaveCount(0);
+});
+
 // Đếm hàng cảnh báo, không kể hàng tiêu đề.
 const rows = (page: Page) => page.getByRole("region", { name: "Danh sách cảnh báo" }).locator("tbody tr");
 

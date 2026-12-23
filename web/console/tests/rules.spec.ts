@@ -585,6 +585,7 @@ test("Read-only và luật không quét kho không có nút đổi chế độ",
   await serveRule(page, noQuery);
   await page.goto(`/rules/${noQuery.rule_id}`);
   await expect(record(page, noQuery.name).region).toBeVisible();
+  await expect(record(page, noQuery.name).region).toContainText("Theo đối tượng gặp lỗi");
   await expect(page.getByRole("group", { name: "Đổi chế độ" })).toHaveCount(0);
 });
 

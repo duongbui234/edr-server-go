@@ -116,6 +116,17 @@ export const entityLabels: Readonly<Record<string, string>> = {
   "edr.agent_id": "Máy",
   "edr.machine_id": "Máy",
   "edr.group_id": "Nhóm",
+  // Hai trường dưới đây chỉ có ở cảnh báo "Tình trạng phát hiện" (06.16 mục 8.3): đối tượng gặp lỗi là một
+  // luật, hoặc một phần của cả hệ thống.
+  "edr.rule_id": "Luật",
+  "edr.check": "Phần gặp sự cố",
+};
+// Giá trị của edr.check là mã do Detection engine ghi; đổi mã phía backend thì sửa cả ở đây. Mã chưa biết
+// (server mới hơn console) hiện nguyên.
+const checkLabels: Readonly<Record<string, string>> = {
+  horizon: "Nhịp quét", // Có luật đang chạy chậm hơn giờ kho.
+  clock: "Đồng hồ của kho sự kiện", // Đồng hồ kho bị chỉnh lùi.
+  holds: "Phạm vi chặn", // Không hỏi được Agent Management dữ liệu nào đang bị chặn.
 };
 
 const number = new Intl.NumberFormat("vi-VN");
@@ -128,13 +139,15 @@ export function alertCount(events: number, partial: boolean): string {
 
 // Thực thể của cảnh báo dưới dạng nhãn và giá trị. Bản cài, Máy, nhóm và tài khoản được ghi bằng UUID
 // trong hồ sơ, nên thay bằng tên khi biết: tên Máy và tên đăng nhập lấy ở chính cảnh báo, tên nhóm lấy ở groups.
+// Mã của edr.check được thay bằng lời.
 export function alertEntity(alert: Alert, groups: GroupNames): { label: string; value: string } {
   const [field] = alert.entity_fields;
   const label = alert.entity_fields.map((name) => entityLabels[name] ?? name).join(", ");
   const name = alert.entity_fields.length > 1 ? undefined
     : field === "edr.agent_id" || field === "edr.machine_id" ? alert.latest_hostname
       : field === "edr.group_id" ? groups.get(alert.entity_value)
-        : field === "user.uid" ? alert.account_name : undefined;
+        : field === "edr.check" ? checkLabels[alert.entity_value]
+          : field === "user.uid" ? alert.account_name : undefined;
   return { label, value: name || alert.entity_value };
 }
 
