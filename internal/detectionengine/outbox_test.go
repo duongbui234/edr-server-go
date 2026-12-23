@@ -48,6 +48,7 @@ func TestPublisherDrainsBacklog(t *testing.T) {
 			return 20, nil
 		}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		require.Zero(t, time.Since(start))
+		require.Zero(t, left, "đã được bảo dừng thì không gửi thêm lô nào")
 	})
 }
 

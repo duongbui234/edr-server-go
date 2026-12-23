@@ -58,8 +58,13 @@ func runLane(ctx context.Context, turn func(context.Context) pace) {
 	for {
 		select {
 		case <-ctx.Done():
-			return
 		case <-timer.C:
+		}
+		// Kiểm riêng thay vì trả về trong select: còn việc thì hạn chờ bằng 0, đồng hồ và
+		// tín hiệu dừng cùng sẵn sàng, và select chọn bừa một bên. Chọn đồng hồ thì dịch
+		// vụ đang dừng lại mở thêm một lượt.
+		if ctx.Err() != nil {
+			return
 		}
 		var wait time.Duration
 		switch turn(ctx) {

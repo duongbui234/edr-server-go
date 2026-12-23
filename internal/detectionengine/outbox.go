@@ -53,9 +53,11 @@ func runPublisher(ctx context.Context, publish func(context.Context) (int, error
 		}
 		select {
 		case <-ctx.Done():
-			return
 		case <-timer.C:
 		case <-signal:
+		}
+		if ctx.Err() != nil { // Kiểm sau select, cùng lý do như runLane.
+			return
 		}
 		wait := publishInterval
 		sent, err := publishOnce(ctx, publish)
