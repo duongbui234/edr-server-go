@@ -30,6 +30,8 @@
 
 **Thay đổi 24/12/2026** Ticket 16 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Agent Management và Identity & Access đã gửi khuôn chung; chỉ dòng outbox do bản cũ ghi còn đi khuôn cũ. Cả hai dựng bản ghi bằng `SystemAlert.Record`. Sửa theo: mục 3.2, 8, 14 và 04.3 mục 12.1. Chưa sửa theo: chưa bỏ phần đọc khuôn cũ, làm khi mọi nơi đã nâng cấp quá 10 ngày (mục 3.2).
 
+**Thay đổi 24/12/2026** Ticket 17 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Chi tiết cảnh báo và chi tiết Máy hiện "IP kết nối". Alert Management không lưu IP: API Gateway hỏi Agent Management khi dựng chi tiết và trả `agents[].connection_ip`; cảnh báo vẫn mở được khi Agent Management dừng. Cách lưu và đọc là **đề xuất của người viết, chưa chốt**. Sửa theo: mục 6.4, 9.2, việc mở 9; 06.1, 06.11, 04.3 mục 9.12. Giải quyết phần "Chưa sửa theo: 06.1" của dòng duyệt 22/12/2026. Chưa sửa theo: Không.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -598,6 +600,8 @@ Bảng "Sự kiện mẫu" trên trang chi tiết nói lớp bảo vệ trên m�
 
 04.3 mục 9.12 bước 3 yêu cầu mỗi Máy có tên, IP, nhóm và người dùng. Tên và nhóm có trong hồ sơ, người dùng là đối tượng loại tài khoản. **IP của Máy** chưa có ở đâu trong hệ thống: Agent không khai và envelope không mang. **Đã chốt** (người dùng, 22/12/2026): Agent Gateway ghi IP nguồn của kết nối vào `agent.status`, console ghi rõ đây là "IP kết nối" vì sau NAT nó là IP của NAT (việc mở 9).
 
+Alert Management không lưu IP. Agent Management giữ IP kết nối gần nhất của từng bản cài (nguồn và hợp đồng ở [06.1](01-giao-tiep-agent-server.md), "IP kết nối của Máy"), API Gateway hỏi một lượt bằng `GetConnectionIps` cho các bản cài của chi tiết, rồi trả `agents[].connection_ip`. Vì vậy đó là IP của đường nối gần nhất, không phải IP lúc sự kiện xảy ra. Chuỗi rỗng là máy chủ chưa biết; `null` là lần này không đọc được (Agent Management dừng, hoặc quá 2 giây), và chi tiết vẫn mở như thường. Console hiện hai trường hợp bằng hai chữ khác nhau: "Chưa biết" và "Chưa đọc được". Cách lưu và đọc này, cùng hạn 2 giây, là **đề xuất của người viết, chưa chốt**.
+
 Sự kiện đọc theo hai lượt:
 
 ```text
@@ -987,6 +991,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 
 - Hai tuyến `POST` cần `X-CSRF-Token` như mọi thao tác ghi (06.23 mục 3). Đổi một cảnh báo hay nhiều cảnh báo đi cùng một tuyến. Thân yêu cầu của hai tuyến này tối đa 32 KiB: 100 cảnh báo chưa kể lý do đã là 9,3 KiB, vượt mức 8 KiB chung của API Gateway.
 - `GET /alerts` không có `status` thì trả mọi trạng thái. Tham số lạ, lặp, rỗng hoặc sai giá trị thì trả 400 `INVALID_REQUEST`: bỏ qua một bộ lọc gõ sai sẽ trả nhiều hơn điều người gọi tưởng. `limit` trên 100 thì trả 400 `ALERT_PAGE_LIMIT`.
+- `GET /alerts/{alert_id}` trả thêm `agents[].connection_ip`, do API Gateway ghép từ Agent Management (mục 6.4): chuỗi IP, `""` khi chưa biết, `null` khi không đọc được. Phạm vi nhóm do cả hai bên lọc.
 - Không có, đã xoá theo hạn và ngoài phạm vi trả cùng một phản hồi 404 `ALERT_NOT_FOUND`. Câu đọc quá 5 giây trả 503 `ALERT_QUERY_TIMEOUT`; Alert Management hoặc database của nó dừng thì trả 503 `TEMPORARILY_UNAVAILABLE`.
 - Thiếu lý do khi chọn "Cảnh báo sai" thì trả 400 với `code` là `ALERT_REASON_REQUIRED`.
 - `GET /alerts/summary` trả `{still_active, tallies: [{status, severity_id, count}]}` và không nhận tham số. `still_active` của `GET /alerts` chỉ nhận `true`.
@@ -1120,6 +1125,6 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 | 6 | **Trường của IoC.** Nguồn và độ tin cậy của IoC trong chi tiết cảnh báo thêm khi viết 06.17. | 04.3 mục 9.12 bước 3 | Dev backend | Khi viết 06.17 |
 | 7 | **Email** (việc 5.4). Hàng chờ gửi ghi ở bước 2 của mục 3.3 khi `created` là true. Cần quyết có gửi khi cảnh báo cũ tăng lên mức nghiêm trọng không. | 04.3 mục 9.12 bước 8–9 | PO | Phase 5 |
 | 8 | **Giờ phát sinh cho trang chi tiết sự kiện.** `GET /events/{event_id}` cũng mất 6 giây ở kho 118 triệu dòng vì chỉ có ID. Nhận thêm giờ phát sinh từ danh sách thì còn khoảng 0,05 giây. Làm cùng bước 6. | Mục 6.4 | Dev backend | Bước 6 |
-| 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. **Đã chốt** (người dùng, 22/12/2026): theo đề xuất. Còn mở: sửa 06.1 và làm trước bước 6. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |
+| 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. **Đã chốt** (người dùng, 22/12/2026): theo đề xuất. **Đã làm** (ticket 17 của Phase 3, 24/12/2026): [06.1](01-giao-tiep-agent-server.md) "IP kết nối của Máy", mục 6.4 ở đây. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |
 | 10 | **Lọc theo Máy sau khi Máy cài lại Agent sang nhóm khác.** Người chỉ có nhóm cũ vẫn thấy cảnh báo của bản cài cũ trong danh sách, nhưng Agent Management không cho họ mở Máy (Máy đang thuộc nhóm mới) nên lọc theo Máy ra rỗng. Đề xuất: giữ như vậy; nếu cần thì Agent Management thêm một lượt đọc chỉ trả các bản cài thuộc nhóm của người hỏi. **Đã chốt** (người dùng, 23/12/2026): giữ kết quả rỗng. | Mục 6.2 | Người dùng | Trước khi có quản trị theo đơn vị |
 | 11 | **Tên đăng nhập của cảnh báo tài khoản.** Bản tin khoá tạm chỉ có ID, nên trang hiện UUID. **Đã chốt** (người dùng, 23/12/2026): Identity & Access gửi kèm `username` trong bản tin (mục 3.2). Cách khác: API Gateway hỏi Identity & Access lúc đọc, là một lời gọi mới và cần quyết ai được xem tên tài khoản. | Mục 3.2 · [ticket 06](../../.scratch/phase-3-phat-hien/issues/06-doi-trang-thai-canh-bao.md) | Người dùng | Khi review Đợt 1 |

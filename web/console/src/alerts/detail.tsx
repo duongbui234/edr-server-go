@@ -92,11 +92,18 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     <AlertPulses pulses={detail.pulses} />
     <section aria-labelledby="alert-machines" className="space-y-3 rounded-lg border border-border bg-card p-4">
       <h2 id="alert-machines" className="text-base font-semibold">Máy</h2>
-      {detail.agents.length > 0 && <DetailTable label="Bảng các bản cài" columns={["Tên Máy", "Nhóm", "ID bản cài", "Lần thấy cuối"]}
+      {detail.agents.length > 0 && <DetailTable label="Bảng các bản cài"
+        columns={["Tên Máy", "Nhóm", "ID bản cài", "IP kết nối", "Lần thấy cuối"]}
         rows={detail.agents.map((agent) => ({ key: agent.agent_id, cells: [
           machineHostname(agent.hostname), groups.get(agent.group_id) ?? (agent.group_id || "Chưa biết"),
-          <code>{agent.agent_id}</code>, machineTime(agent.last_seen_at),
+          <code>{agent.agent_id}</code>,
+          // null: lần này không đọc được; rỗng: máy chủ chưa biết IP của bản cài.
+          agent.connection_ip === null ? "Chưa đọc được" : agent.connection_ip || "Chưa biết",
+          machineTime(agent.last_seen_at),
         ] }))} />}
+      {/* Nói rõ IP này từ đâu ra, để không ai đọc nó như IP trong mạng nội bộ của Máy. */}
+      {detail.agents.length > 0 && <p className="text-sm text-muted-foreground">IP kết nối là địa chỉ máy chủ thấy ở đường nối
+        gần nhất. Máy đứng sau NAT thì đây là IP của NAT.</p>}
       {detail.agents.length === 0 && !detail.agents_outside_scope && <p className="text-sm">Cảnh báo không gắn với Máy nào.</p>}
       {/* API trả tối đa 1.000 bản cài; phải nói ra, nếu không bảng trông như đã đủ. */}
       {detail.agent_count > detail.agents.length && <p className="text-sm">Hiện {detail.agents.length.toLocaleString("vi-VN")} Máy thấy gần nhất

@@ -94,6 +94,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentAdministrationService_RejectEnrollmentRequest_FullMethodName:    {mtls.APIGateway},
 		amv1.AgentAdministrationService_ListMachines_FullMethodName:               {mtls.APIGateway},
 		amv1.AgentAdministrationService_GetMachine_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentAdministrationService_GetConnectionIps_FullMethodName:           {mtls.APIGateway}, // IP kết nối cho chi tiết cảnh báo.
 		amv1.AgentAdministrationService_GetReceiveGapCounts_FullMethodName:        {mtls.APIGateway}, // Chỉ Gateway gửi phạm vi đã xác thực.
 		amv1.AgentAdministrationService_ListAgentGroups_FullMethodName:            {mtls.APIGateway},
 		amv1.AgentAdministrationService_CreateAgentGroup_FullMethodName:           {mtls.APIGateway},

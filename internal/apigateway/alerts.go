@@ -129,10 +129,16 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 			ChangedBy: h.GetChangedBy(), ChangedAt: eventTime(h.GetChangedAt()),
 		})
 	}
+	ips := g.connectionIPs(r.Context(), adminActor(actor), out.GetAgents())
 	for _, a := range out.GetAgents() {
-		detail.Agents = append(detail.Agents, alertAgentJSON{
+		item := alertAgentJSON{
 			AgentID: a.GetAgentId(), GroupID: a.GetGroupId(), Hostname: a.GetHostname(), LastSeenAt: eventTime(a.GetLastSeenAt()),
-		})
+		}
+		if ips != nil {
+			ip := ips[a.GetAgentId()] // Rỗng khi Agent Management chưa biết IP của bản cài.
+			item.ConnectionIP = &ip
+		}
+		detail.Agents = append(detail.Agents, item)
 	}
 	for _, o := range out.GetObservables() {
 		detail.Observables = append(detail.Observables, alertObservableJSON{Name: o.GetName(), TypeID: o.GetTypeId(), Value: o.GetValue()})
@@ -147,6 +153,47 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 		detail.Pulses = append(detail.Pulses, alertPulseJSON{ReceivedAt: eventTime(p.GetReceivedAt()), EventCount: p.GetEventCount()})
 	}
 	writeJSON(w, http.StatusOK, detail)
+}
+
+// connectionIPTimeout là hạn hỏi IP kết nối. IP chỉ là thông tin kèm theo, nên
+// Agent Management chậm không được làm trang chi tiết cảnh báo đứng theo.
+const connectionIPTimeout = 2 * time.Second
+
+// connectionIPs hỏi Agent Management IP kết nối của mọi bản cài trong một cảnh
+// báo bằng một lời gọi (06.1 "IP kết nối của Máy"). Agent Management lọc theo
+// phạm vi nhóm của actor.
+//
+// Tham số:
+//   - ctx:    hạn và tín hiệu huỷ của yêu cầu HTTP.
+//   - actor:  danh tính và phạm vi nhóm do Check trả.
+//   - agents: các dòng bản cài của hồ sơ; một bản cài đổi nhóm có hai dòng.
+//
+// Trả map agent_id tới IP; bản cài không có trong map là chưa biết IP. Trả nil
+// khi không hỏi được (chưa cấu hình, lỗi, quá hạn, Agent Management bản cũ), để
+// người xem phân biệt "chưa đọc được" với "chưa biết".
+func (g *gateway) connectionIPs(ctx context.Context, actor *am.AdminActor, agents []*alertsv1.AlertAgent) map[string]string {
+	ids := make([]string, 0, len(agents))
+	seen := make(map[string]bool, len(agents))
+	for _, a := range agents {
+		if !seen[a.GetAgentId()] {
+			seen[a.GetAgentId()] = true
+			ids = append(ids, a.GetAgentId())
+		}
+	}
+	if g.admin == nil || len(ids) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, connectionIPTimeout)
+	defer cancel()
+	out, err := g.admin.GetConnectionIps(ctx, &am.GetConnectionIpsRequest{Actor: actor, AgentIds: ids})
+	if err != nil {
+		return nil
+	}
+	ips := make(map[string]string, len(out.GetItems()))
+	for _, item := range out.GetItems() {
+		ips[item.GetAgentId()] = item.GetIp()
+	}
+	return ips
 }
 
 // machineAgents hỏi Agent Management mọi bản cài của một Máy mà người xem được
@@ -352,6 +399,9 @@ type alertAgentJSON struct {
 	GroupID    string `json:"group_id"`     // Nhóm lúc nhận sự kiện; rỗng khi bản tin không ghi.
 	Hostname   string `json:"hostname"`     // Tên Máy lúc đó; rỗng khi chưa biết.
 	LastSeenAt string `json:"last_seen_at"` // Lần thấy muộn nhất trên bản cài này.
+	// ConnectionIP là IP kết nối gần nhất của bản cài, không phải IP lúc sự kiện
+	// xảy ra. Rỗng khi chưa biết; null khi không đọc được từ Agent Management.
+	ConnectionIP *string `json:"connection_ip"`
 }
 
 // alertObservableJSON là một đối tượng: IP, tài khoản, tệp, hash.
