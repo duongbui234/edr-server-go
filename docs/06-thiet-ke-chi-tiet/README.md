@@ -42,6 +42,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 23/12/2026** Triển khai phần xem của 06.19 bước 4 (danh sách, chi tiết, trang Cảnh báo). Sửa theo: 06.19 mục 6.1, 6.4, 8, 9, 10, 12, 13, 14; 06.23 mục 3; cách kiểm khối Protobuf của 06.19 ở dưới. Chưa sửa theo: không có.
 
+**Thay đổi 23/12/2026** Triển khai phần xem của 06.16 bước 7 (trang Luật). `make proto-sync` so thêm khối Protobuf đầu của 06.16 mục 10, khối sau giữ phần chưa làm. Sửa theo: kiểm tra bản nháp; `scripts/proto-sync.sh`; 06.16 mục 10. Chưa sửa theo: không có.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -81,7 +83,7 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 - Kiểm tra pipeline từ simulator qua Redpanda, Vector và ClickHouse, gồm ca offset bị nhảy khi sink từ chối bản ghi, thuộc bước hiện thực và kiểm thử luồng 9.1.
 - 06.11: `make proto-sync` so ba khối Protobuf (agent ↔ Agent Gateway, Agent Gateway ↔ Agent Management, quản trị Agent) với `proto/` của repo; DDL chạy qua migration của Agent Management trong test integration (`make test`).
 - 06.23: `make proto-sync` so hai khối Protobuf (API Gateway ↔ Identity & Access, API Gateway ↔ Event Search) với `proto/`; kiểm OpenAPI 3.1, DDL và cấp quyền PostgreSQL 16 theo [mục 7](23-danh-tinh-va-quan-tri.md#7-kiểm-tra-bản-nháp-19122026).
-- 06.16: chạy migration `00001` rồi hai lần migration ở mục 4.3 trên ClickHouse 26.3 với `edr-users.xml` đã thêm tài khoản; thử quyền của `edr_detection`; chạy câu lọc và câu đếm trên các ca của mục 13, gồm đối chiếu ngẫu nhiên với kết quả tính tay. Chạy DDL và quyền ở mục 5, câu nhận việc ở mục 6.1 trên PostgreSQL 16 với một bản mẫu của giao dịch ở mục 6.2, gồm ca dừng trước commit và ca tranh chấp. Đặt khối Protobuf ở mục 10 cạnh `proto/` rồi chạy `buf lint` và `buf build`.
+- 06.16: chạy migration `00001` rồi hai lần migration ở mục 4.3 trên ClickHouse 26.3 với `edr-users.xml` đã thêm tài khoản; thử quyền của `edr_detection`; chạy câu lọc và câu đếm trên các ca của mục 13, gồm đối chiếu ngẫu nhiên với kết quả tính tay. Chạy DDL và quyền ở mục 5, câu nhận việc ở mục 6.1 trên PostgreSQL 16 với một bản mẫu của giao dịch ở mục 6.2, gồm ca dừng trước commit và ca tranh chấp. `make proto-sync` so khối Protobuf đầu của mục 10 với `proto/`; gộp khối thứ hai vào tệp đó, các RPC vào `service` đang có, rồi chạy `buf lint` và `buf build`.
 - 06.19: chạy DDL và quyền ở mục 4, sáu câu nhận ở mục 3.3, câu vị trí ở mục 3.4, hai câu ở mục 5.2 và câu danh sách ở mục 6.2 trên PostgreSQL 16 bằng role runtime. Thử cách chọn vị trí bắt đầu với Redpanda thật, gồm ca khôi phục PostgreSQL khi consumer đang chạy. `make proto-sync` so khối Protobuf đầu của mục 9.1 với `proto/`; ghép khối thứ hai vào tệp đó rồi chạy `buf lint` và `buf build`.
 
 **Kết quả kiểm mẫu Phase 2 sau review (19/12/2026).** `make proto-sync` khớp hợp đồng hiện hành. Hai mẫu uplink và envelope biên dịch được, ba ID KT-05 khớp. Vector 0.54.0 giải mã được envelope KT-05 và báo `INVALID_RAW_ENVELOPE` cho byte lỗi.

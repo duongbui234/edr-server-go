@@ -34,7 +34,7 @@
 
 **Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026), khi duyệt đợt 1. (1) Dọn dẹp mỗi giờ làm trong đợt 2 (ticket 12). Sửa theo: việc mở 13. Chưa sửa theo: mục 9 và 14, sửa cùng mã. (2) Vòng gửi outbox được thử lại không giới hạn với lỗi tạm thời. Sửa theo: việc mở 14, `CODING_STANDARDS.md`. (3) Đồng hồ kho lùi mà không luật nào đang quét thấy được sửa trước khi có nút tạm dừng (ticket 10). Sửa theo: việc mở 15. Chưa sửa theo: mục 4.1, 6.1 và 6.4, sửa cùng mã.
 
-**Thay đổi 23/12/2026** Triển khai phần xem của bước 7 ở mục 14 (ticket 08): RPC `ListRules` và `GetRule`, tuyến `/api/v1/rules`, trang Luật chỉ đọc, cặp khoá nội bộ thứ hai. Các lựa chọn dưới đây là **đề xuất của người viết, chưa chốt**: (1) `RuleHealth` thêm `behind = 6`, do Detection engine tính bằng đồng hồ kho, vì trình duyệt không có đồng hồ đó. Sửa theo: mục 10. (2) Cặp khoá nhận lời gọi nằm ở thư mục con `server/` của cùng volume, nên volume đang chạy nhận được khi `internal-ca-init` chạy lại, không phải thêm volume. Sửa theo: mục 12. (3) Trang cảnh báo chỉ mở luật từ cảnh báo có nơi phát hiện là luật hoặc lớp bảo vệ trên máy. Sửa theo: mục 10, việc mở 16. Dòng này giải quyết phần "Chưa sửa theo: mục 10 và 12" của dòng chốt hai cặp khoá. Sửa theo: dòng trạng thái, mục 10, 12–14, việc mở 12 và 16; 04.3, 06.23. Chưa sửa theo: các RPC ghi và kiểm toán của mục 10 (ticket 09, 10); lý do và đoạn giờ của từng khoảng trống trên trang Luật ở mục 7 (ticket 12).
+**Thay đổi 23/12/2026** Triển khai phần xem của bước 7 ở mục 14 (ticket 08): RPC `ListRules` và `GetRule`, tuyến `/api/v1/rules`, trang Luật chỉ đọc, cặp khoá nội bộ thứ hai. Các lựa chọn dưới đây là **đề xuất của người viết, chưa chốt**: (1) `RuleHealth` thêm `behind = 6`, do Detection engine tính bằng đồng hồ kho, vì trình duyệt không có đồng hồ đó. Sửa theo: mục 10. (2) Cặp khoá nhận lời gọi nằm ở thư mục con `server/` của cùng volume, nên volume đang chạy nhận được khi `internal-ca-init` chạy lại, không phải thêm volume. Sửa theo: mục 12. (3) Trang cảnh báo chỉ mở luật từ cảnh báo có nơi phát hiện là luật hoặc lớp bảo vệ trên máy. Sửa theo: mục 10, việc mở 16. Khối Protobuf của mục 10 tách làm hai: khối đầu chép từ `proto/` và được `make proto-sync` đối chiếu, khối sau giữ phần chưa làm. Dòng này giải quyết phần "Chưa sửa theo: mục 10 và 12" của dòng chốt hai cặp khoá. Sửa theo: dòng trạng thái, mục 10, 12–14, việc mở 12 và 16; 04.3, 06.23, README của thư mục. Chưa sửa theo: các RPC ghi và kiểm toán của mục 10 (ticket 09, 10); lý do và đoạn giờ của từng khoảng trống trên trang Luật ở mục 7 (ticket 12).
 
 **Thay đổi 23/12/2026** Sửa lỗi tìm được khi review nhánh tích hợp của đợt 1: bản tin mà Redpanda không bao giờ nhận được (quá lớn, bị broker coi là sai) giữ đầu outbox và được thử lại mãi. (1) Bản tin như vậy được ghi log, đếm và bỏ qua tới khi Detection engine khởi động lại; dòng outbox không bị xoá hay đánh dấu. Không đổi lược đồ, **đề xuất của người viết, chưa chốt**. Sửa theo: mục 9, 11, 12, việc mở 14. Chưa sửa theo: ngoại lệ ở `CODING_STANDARDS.md` cho vòng thử lại của lỗi tạm thời, chờ quyết ở việc mở 14.
 
@@ -1121,12 +1121,16 @@ Hiện đã có goroutine cho luật lọc, gửi cooldown và gửi outbox; lu�
 
 ## 10. Hợp đồng gRPC, quyền và kiểm toán
 
-API Gateway gọi Detection engine qua mTLS nội bộ. Hợp đồng ở `proto/edr/internal/detectionengine/v1/detection_engine.proto`. Khối dưới đây đạt `buf lint`; tệp trong `proto/` hiện có `ListRules`, `GetRule` và các message của hai RPC đó, phần còn lại đưa vào cùng mã của từng RPC, giữ nguyên tên và số trường.
+API Gateway gọi Detection engine qua mTLS nội bộ. Hợp đồng đang chạy, chép từ `proto/edr/internal/detectionengine/v1/detection_engine.proto`. `make proto-sync` so khối này với tệp đó.
 
 ```proto
 // Hợp đồng nội bộ API Gateway ↔ Detection engine (06.16 mục 10). API Gateway
 // đã kiểm phiên và quyền qua Identity & Access rồi gọi qua mTLS nội bộ. Lỗi
-// trả kèm ErrorInfo domain "detection-engine.edr".
+// trả kèm ErrorInfo domain "detection-engine.edr" và các reason ở
+// internal/contract/detectionenginecontract.
+//
+// Tệp này có phần đọc của trang Luật. Các RPC sửa luật, chạy thử, khoảng trống
+// và kết quả khớp thêm sau, theo đúng tên và số trường đã ghi ở 06.16 mục 10.
 syntax = "proto3";
 
 package edr.internal.detectionengine.v1;
@@ -1134,41 +1138,17 @@ package edr.internal.detectionengine.v1;
 import "google/protobuf/timestamp.proto";
 import "edr/internal/agentmanagement/v1/agent_administration.proto";
 
+// Luật chạy trên mọi nhóm máy, nên danh sách luật không lọc theo phạm vi nhóm
+// của actor.
 service DetectionEngineService {
-  // ListRules trả mọi luật chưa xoá kèm tình trạng chạy, cho trang Luật.
+  // ListRules trả mọi luật chưa xoá kèm tình trạng chạy, cho trang Luật. Lỗi:
+  // PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi PostgreSQL
+  // không trả lời.
   rpc ListRules(ListRulesRequest) returns (ListRulesResponse);
-  // GetRule trả một luật với mọi phiên bản. Lỗi: NOT_FOUND.
+  // GetRule trả một luật với mọi phiên bản. Lỗi như ListRules, thêm
+  // INVALID_ARGUMENT khi rule_id không phải UUID và NOT_FOUND (RULE_NOT_FOUND)
+  // khi không có hoặc đã xoá.
   rpc GetRule(GetRuleRequest) returns (GetRuleResponse);
-  // CreateRule tạo luật SOC ở chế độ Nháp với phiên bản 1. Lỗi:
-  // INVALID_ARGUMENT (QUERY_INVALID kèm vị trí lỗi, hoặc trường ngoài miền).
-  rpc CreateRule(CreateRuleRequest) returns (CreateRuleResponse);
-  // AddRuleVersion thêm phiên bản và dùng ngay. Lỗi: PERMISSION_DENIED khi
-  // luật không phải của SOC, ABORTED (RULE_CHANGED) khi người khác vừa sửa.
-  rpc AddRuleVersion(AddRuleVersionRequest) returns (AddRuleVersionResponse);
-  // SetRuleMode đổi chế độ, dùng được cho luật mọi nguồn. Lỗi: ABORTED
-  // (RULE_CHANGED); FAILED_PRECONDITION khi bật luật có truy vấn không dịch
-  // được, vượt trần số luật, đổi chế độ luật "Tình trạng phát hiện", hoặc
-  // bật luật chưa từng chạy thử mà thiếu confirm_untrialled (RULE_NOT_TRIALLED);
-  // UNAVAILABLE khi không đọc được mốc an toàn của kho.
-  rpc SetRuleMode(SetRuleModeRequest) returns (SetRuleModeResponse);
-  // DeleteRule xoá mềm luật SOC. Kết quả khớp và cảnh báo cũ giữ nguyên.
-  rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
-  // CheckQuery kiểm một truy vấn đang gõ, không lưu gì.
-  rpc CheckQuery(CheckQueryRequest) returns (CheckQueryResponse);
-  // StartPreview chạy thử một phiên bản trên dữ liệu cũ. Trả ngay; xem tiến
-  // độ bằng ListScans. Lỗi: RESOURCE_EXHAUSTED khi luật đang có lượt chạy thử.
-  rpc StartPreview(StartPreviewRequest) returns (StartPreviewResponse);
-  // ListScans trả khoảng trống phát hiện và lượt chạy thử.
-  rpc ListScans(ListScansRequest) returns (ListScansResponse);
-  // ResolveGap quyết một khoảng trống đang chờ: quét bù hoặc bỏ qua.
-  rpc ResolveGap(ResolveGapRequest) returns (ResolveGapResponse);
-  // StartRescan quét lại một đoạn đã qua bằng phiên bản đang chạy, ví dụ sau khi
-  // đồng hồ kho nhảy. Sự kiện đã khớp không báo lại. Lỗi: FAILED_PRECONDITION
-  // khi luật đang Nháp hoặc tạm dừng.
-  rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
-  // ListMatches trả kết quả khớp theo luật, theo cảnh báo hoặc theo sự kiện.
-  // Chỉ có ID và giờ; nội dung sự kiện lấy ở Event Search.
-  rpc ListMatches(ListMatchesRequest) returns (ListMatchesResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -1182,7 +1162,7 @@ enum RuleMode {
 
 // Nội dung một phiên bản luật, tương ứng bảng rule_version.
 message RuleContent {
-  string query = 1; // Ngôn ngữ pipe, tối đa 8.192 ký tự.
+  string query = 1; // Ngôn ngữ pipe, tối đa 8.192 ký tự. Rỗng với luật không quét kho.
   uint32 every_seconds = 2; // 1 là tức thời, từ 5 là theo lịch.
   uint32 window_seconds = 3; // Cửa sổ đếm; 0 với luật lọc.
   bool alert_per_event = 4; // true: mỗi sự kiện một cảnh báo; false: gộp theo thực thể.
@@ -1249,6 +1229,44 @@ message RuleVersion {
   RuleContent content = 2; // Không đổi sau khi tạo.
   string created_by = 3; // user_id, hoặc system.
   google.protobuf.Timestamp created_at = 4; // Giờ tạo.
+}
+```
+
+Phần chưa có trong `proto/`, thêm cùng mã của từng việc với đúng tên và số trường dưới đây. Lúc thêm thì chuyển sang khối trên.
+
+```proto
+// Các RPC thêm vào service đang có.
+service DetectionEngineService {
+  // CreateRule tạo luật SOC ở chế độ Nháp với phiên bản 1. Lỗi:
+  // INVALID_ARGUMENT (QUERY_INVALID kèm vị trí lỗi, hoặc trường ngoài miền).
+  rpc CreateRule(CreateRuleRequest) returns (CreateRuleResponse);
+  // AddRuleVersion thêm phiên bản và dùng ngay. Lỗi: PERMISSION_DENIED khi
+  // luật không phải của SOC, ABORTED (RULE_CHANGED) khi người khác vừa sửa.
+  rpc AddRuleVersion(AddRuleVersionRequest) returns (AddRuleVersionResponse);
+  // SetRuleMode đổi chế độ, dùng được cho luật mọi nguồn. Lỗi: ABORTED
+  // (RULE_CHANGED); FAILED_PRECONDITION khi bật luật có truy vấn không dịch
+  // được, vượt trần số luật, đổi chế độ luật "Tình trạng phát hiện", hoặc
+  // bật luật chưa từng chạy thử mà thiếu confirm_untrialled (RULE_NOT_TRIALLED);
+  // UNAVAILABLE khi không đọc được mốc an toàn của kho.
+  rpc SetRuleMode(SetRuleModeRequest) returns (SetRuleModeResponse);
+  // DeleteRule xoá mềm luật SOC. Kết quả khớp và cảnh báo cũ giữ nguyên.
+  rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
+  // CheckQuery kiểm một truy vấn đang gõ, không lưu gì.
+  rpc CheckQuery(CheckQueryRequest) returns (CheckQueryResponse);
+  // StartPreview chạy thử một phiên bản trên dữ liệu cũ. Trả ngay; xem tiến
+  // độ bằng ListScans. Lỗi: RESOURCE_EXHAUSTED khi luật đang có lượt chạy thử.
+  rpc StartPreview(StartPreviewRequest) returns (StartPreviewResponse);
+  // ListScans trả khoảng trống phát hiện và lượt chạy thử.
+  rpc ListScans(ListScansRequest) returns (ListScansResponse);
+  // ResolveGap quyết một khoảng trống đang chờ: quét bù hoặc bỏ qua.
+  rpc ResolveGap(ResolveGapRequest) returns (ResolveGapResponse);
+  // StartRescan quét lại một đoạn đã qua bằng phiên bản đang chạy, ví dụ sau khi
+  // đồng hồ kho nhảy. Sự kiện đã khớp không báo lại. Lỗi: FAILED_PRECONDITION
+  // khi luật đang Nháp hoặc tạm dừng.
+  rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
+  // ListMatches trả kết quả khớp theo luật, theo cảnh báo hoặc theo sự kiện.
+  // Chỉ có ID và giờ; nội dung sự kiện lấy ở Event Search.
+  rpc ListMatches(ListMatchesRequest) returns (ListMatchesResponse);
 }
 
 // Tạo luật SOC.
