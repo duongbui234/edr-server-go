@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
+import { eventItemSchema } from "../events/contracts";
 
 const utc = z.iso.datetime();
 const count = z.number().int().nonnegative();
@@ -73,6 +74,27 @@ export const alertDetailSchema = alertSchema.extend({
     changed_at: utc, // Giờ đổi.
   })), // Mới nhất trước.
 });
+// Một sự kiện của cảnh báo kèm tình trạng đọc (06.19 mục 6.4).
+const sourceEventSchema = z.object({
+  event_id: z.string().regex(/^[0-9a-f]{64}$/),
+  agent_id: z.uuid(),
+  time: utc,
+  expires_at: utc,
+  disposition_id: z.number().int().nullable(),
+  state: z.enum(["readable", "expired", "unreadable"]), // Nhãn ở sourceStateLabels.
+  event: eventItemSchema.nullable(), // Nội dung tóm tắt; null khi không đọc được.
+});
+// Phản hồi của GET /api/v1/alerts/{alert_id}/events: nội dung các sự kiện mẫu.
+export const alertEventsSchema = z.object({ items: z.array(sourceEventSchema) });
+// Phản hồi của GET /api/v1/alerts/{alert_id}/matches: một trang mọi sự kiện, null ở trang cuối.
+export const alertMatchesSchema = z.object({ items: z.array(sourceEventSchema), next_cursor: z.string().min(1).nullable() });
+export type SourceEvent = z.infer<typeof sourceEventSchema>;
+export const sourceStateLabels = {
+  readable: "Đọc được",
+  expired: "Đã quá hạn lưu",
+  unreadable: "Chưa đọc được",
+} as const;
+
 // Ô lý do khi đổi trạng thái trên trang. Trần 500 ký tự khớp MaxReason của alertmanagementcontract; đổi
 // phía backend thì sửa cả ở đây.
 export const reasonRequired = "Chọn Cảnh báo sai thì phải ghi lý do.";

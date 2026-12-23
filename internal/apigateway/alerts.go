@@ -21,6 +21,7 @@ import (
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	alerts "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
+	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -43,6 +44,9 @@ func (g *gateway) registerAlerts() {
 	g.protected(http.MethodGet, alerts.AlertSummaryPath, alerts.AlertsRead, g.withAlerts(g.summarizeAlerts)) // Cụ thể hơn AlertPath nên ServeMux chọn nó.
 	g.protected(http.MethodPost, alerts.AlertStatusPath, alerts.AlertsWrite, g.withAlerts(g.setAlertStatus))
 	g.protected(http.MethodGet, alerts.AlertPath, alerts.AlertsRead, g.withAlerts(g.getAlert))
+	// Hai tuyến đọc nội dung sự kiện nên đòi quyền đọc sự kiện.
+	g.protected(http.MethodGet, alerts.AlertEventsPath, events.EventsRead, g.withAlerts(g.getAlertEvents))
+	g.protected(http.MethodGet, alerts.AlertMatchesPath, events.EventsRead, g.withAlerts(g.getAlertMatches))
 }
 
 // withAlerts chỉ gọi next khi API Gateway đã được gắn client Alert Management; chưa

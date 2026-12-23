@@ -27,9 +27,16 @@ test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải
       ? { items: [{ ...item, event_id: "a".repeat(64), hostname: "KT-05" }], next_cursor: "trang-2" }
       : { items: [], next_cursor: null } });
   });
-  await page.route(`**/api/v1/events/${eventID}`, (route) => route.fulfill({ json: {
-    ...item, ocsf: { class_uid: 3002, status_id: 2 },
-  } }));
+  const asked: (string | null)[] = [];
+  await page.route(new RegExp(`/api/v1/events/${eventID}(\\?|$)`), (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get("time"));
+    return route.fulfill({ json: { ...item, ocsf: { class_uid: 3002, status_id: 2 }, matched_rules: [
+      { rule_id: "896b78b8-7a11-7c55-9d0e-2b6f0c1d4e5f", rule_name: "Dò mật khẩu", rule_version: 2,
+        alert_id: "e".repeat(64), matched_at: "2026-12-19T01:00:20.000Z" },
+      { rule_id: "2936248d-7a11-7c55-9d0e-2b6f0c1d4e5f", rule_name: "Luật đang thử", rule_version: 1,
+        alert_id: null, matched_at: "2026-12-19T01:00:21.000Z" },
+    ] } });
+  });
   await page.goto("/machines");
   await page.getByRole("link", { name: "Sự kiện", exact: true }).click();
   await expect(page.getByText("Không có sự kiện phù hợp.")).toBeVisible();
@@ -52,6 +59,13 @@ test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải
   await page.reload();
   await expect(page.getByRole("region", { name: "JSON OCSF" })).toContainText('"class_uid": 3002');
   await expect(page.getByText("Thất bại", { exact: true })).toBeVisible();
+  // Liên kết từ danh sách mang giờ phát sinh, giữ được qua tải lại.
+  expect(asked).toEqual([item.time, item.time]);
+  const rules = page.getByRole("region", { name: "Luật đã khớp" });
+  await expect(rules.getByRole("link", { name: "Dò mật khẩu" })).toHaveAttribute("href", "/rules/896b78b8-7a11-7c55-9d0e-2b6f0c1d4e5f");
+  await expect(rules.getByRole("row").nth(1).getByRole("link", { name: "Mở cảnh báo" })).toHaveAttribute("href", `/alerts/${"e".repeat(64)}`);
+  await expect(rules.getByRole("row").nth(2)).toContainText("Chạy thử");
+  await expect(page.getByRole("link", { name: "Về danh sách sự kiện" })).toHaveAttribute("href", "/events?class_uid=3002&time_basis=received&from=2026-12-19T01%3A00%3A00.000Z");
 });
 
 test("kho lỗi không hiện thành trang rỗng; thử lại và mở theo ID báo đúng lỗi", async ({ page }) => {

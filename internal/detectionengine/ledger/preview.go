@@ -259,6 +259,11 @@ type Match struct {
 	Entity    string                // Thực thể dùng để gộp.
 	EventTime time.Time             // Giờ phát sinh trên Máy.
 	MatchedAt time.Time             // Giờ luật khớp (đồng hồ PostgreSQL).
+
+	// Ba trường dưới chỉ AlertMatches và EventMatches điền.
+	RuleName  string                // Tên hiện tại của luật.
+	ExpiresAt time.Time             // Hạn lưu của sự kiện trong kho.
+	Alert     alertcontract.AlertID // Cảnh báo chứa lần khớp này; rỗng khi luật đang Chạy thử.
 }
 
 // groupIDs đổi các nhóm người xem được thấy sang mảng cho PostgreSQL. nil: không nhóm nào,

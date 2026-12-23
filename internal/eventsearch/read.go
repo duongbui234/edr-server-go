@@ -161,8 +161,16 @@ func readView(ctx context.Context, view *eventread.View, q readQuery) (*es.ReadE
 		if !at.IsZero() { // Tập rỗng thì để trống mốc, không trả năm 1.
 			out.LastIngestAt = timestamppb.New(at)
 		}
+	case len(q.refs) > 0:
+		events, err := view.ByRefs(ctx, q.refs, false) // Danh sách của một cảnh báo không cần OCSF.
+		if err != nil {
+			return nil, err
+		}
+		for _, event := range events {
+			out.Items = append(out.Items, eventItem(event))
+		}
 	case q.EventID != "":
-		event, err := view.ByID(ctx, q.EventID)
+		event, err := readOne(ctx, view, q)
 		if errors.Is(err, eventread.ErrNotFound) {
 			return out, nil
 		}
@@ -195,6 +203,23 @@ func readView(ctx context.Context, view *eventread.View, q readQuery) (*es.ReadE
 		}
 	}
 	return out, nil
+}
+
+// readOne đọc sự kiện q.EventID kèm OCSF. Có giờ phát sinh thì kho chỉ tìm ở
+// đúng giờ đó (06.19 việc mở 8). Trả eventread.ErrNotFound khi không đọc được,
+// hoặc lỗi của kho.
+func readOne(ctx context.Context, view *eventread.View, q readQuery) (eventread.Event, error) {
+	if q.eventTime.IsZero() {
+		return view.ByID(ctx, q.EventID)
+	}
+	found, err := view.ByRefs(ctx, []eventread.Ref{{EventID: q.EventID, Time: q.eventTime}}, true)
+	if err != nil {
+		return eventread.Event{}, err
+	}
+	if len(found) == 0 {
+		return eventread.Event{}, eventread.ErrNotFound
+	}
+	return found[0], nil
 }
 
 // eventItem đổi một sự kiện của kho thành dòng danh sách (06.4 mục 5): định

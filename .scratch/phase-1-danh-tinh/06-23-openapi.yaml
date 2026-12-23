@@ -88,18 +88,36 @@ paths:
         schema:
           type: string
           pattern: '^[a-f0-9]{64}$'
+      - name: time
+        in: query
+        description: Giờ phát sinh đã biết, đến mili giây, để khỏi tìm ID trong cả kho. Giờ sai thì không thấy sự kiện.
+        schema: {type: string, format: date-time}
       responses:
         '200':
-          description: Cùng dòng với danh sách, kèm đối tượng OCSF đã lọc.
+          description: Cùng dòng với danh sách, kèm đối tượng OCSF đã lọc và các luật đã khớp.
           content:
             application/json:
               schema:
                 allOf:
                 - $ref: '#/components/schemas/EventItem'
                 - type: object
-                  required: [ocsf]
+                  required: [ocsf, matched_rules]
                   properties:
                     ocsf: {type: object}
+                    matched_rules:
+                      type: [array, 'null']
+                      description: Chỉ gồm lần khớp thuộc nhóm người gọi được xem. null khi không hỏi được Detection engine.
+                      items:
+                        type: object
+                        required: [rule_id, rule_name, rule_version, alert_id, matched_at]
+                        properties:
+                          rule_id: {type: string, format: uuid}
+                          rule_name: {type: string}
+                          rule_version: {type: integer, minimum: 1}
+                          alert_id:
+                            type: [string, 'null']
+                            description: null khi luật đang Chạy thử.
+                          matched_at: {type: string, format: date-time}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -358,6 +376,97 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/AlertUnavailable'
+  /alerts/{alert_id}/events:
+    get:
+      summary: Sự kiện mẫu của một cảnh báo kèm tình trạng đọc
+      operationId: getAlertEvents
+      x-internal-rpc: GetAlert, ReadEvents
+      x-edr-action: events.read
+      x-edr-activity: none
+      parameters:
+      - name: alert_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+      responses:
+        '200':
+          description: Tối đa 50 sự kiện mẫu trong phạm vi người gọi, theo thứ tự của hồ sơ.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AlertSourceEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: ALERT_NOT_FOUND, như tuyến chi tiết cảnh báo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/EventConcurrencyLimit'
+        '503':
+          $ref: '#/components/responses/EventUnavailable'
+  /alerts/{alert_id}/matches:
+    get:
+      summary: Mọi sự kiện của một cảnh báo, 50 dòng một trang
+      operationId: getAlertMatches
+      x-internal-rpc: GetAlert, ListMatches, ReadEvents
+      x-edr-action: events.read
+      x-edr-activity: none
+      parameters:
+      - name: alert_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+      - name: cursor
+        in: query
+        description: next_cursor của trang trước.
+        schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Lấy từ sổ khớp, mới khớp trước. Sự kiện hết hạn lưu hơn một ngày không còn trong danh sách.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AlertSourceEvent'
+                  next_cursor: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: ALERT_NOT_FOUND, như tuyến chi tiết cảnh báo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/EventConcurrencyLimit'
+        '503':
+          $ref: '#/components/responses/EventUnavailable'
   /rules:
     get:
       summary: Danh sách luật phát hiện kèm tình trạng chạy
@@ -1450,6 +1559,26 @@ components:
         time: {type: string, format: date-time}
         received_at: {type: string, format: date-time}
         ingest_time: {type: string, format: date-time}
+    AlertSourceEvent:
+      type: object
+      required: [event_id, agent_id, time, expires_at, disposition_id, state, event]
+      properties:
+        event_id: {type: string, pattern: '^[a-f0-9]{64}$'}
+        agent_id: {type: string, format: uuid}
+        time: {type: string, format: date-time}
+        expires_at:
+          type: string
+          format: date-time
+          description: Hạn lưu của sự kiện trong kho.
+        disposition_id:
+          type: [integer, 'null']
+          description: Việc lớp bảo vệ trên máy đã làm; null khi không biết. Luôn null ở tuyến matches.
+        state: {type: string, enum: [readable, expired, unreadable]}
+        event:
+          description: Nội dung tóm tắt; null khi state khác readable.
+          oneOf:
+          - $ref: '#/components/schemas/EventItem'
+          - type: 'null'
     AlertItem:
       type: object
       required: [alert_id, source, rule_id, rule_version, title, attack, severity_id, risk_score, entity_fields, entity_value,

@@ -60,17 +60,20 @@ func (g *gateway) listEvents(w http.ResponseWriter, r *http.Request, session *ia
 	writeJSON(w, http.StatusOK, page)
 }
 
-// getEvent nhận ID từ tuyến đã khớp và chỉ trả chi tiết JSON chuẩn hoá từ RPC.
-// ID sai trả 400; không tìm thấy dòng được phép thì trả 404 chung.
+// getEvent nhận ID từ tuyến đã khớp, trả chi tiết JSON chuẩn hoá từ RPC kèm các
+// luật đã khớp. Tham số time tuỳ chọn là giờ phát sinh. ID hay giờ sai trả 400;
+// không tìm thấy dòng được phép thì trả 404 chung.
 func (g *gateway) getEvent(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	id := r.PathValue("event_id")
-	if !events.ValidEventID(id) || r.URL.RawQuery != "" {
+	at, ok := eventQueryTime(r.URL.RawQuery)
+	if !events.ValidEventID(id) || !ok {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
 	out, err := g.readEvents(r.Context(), &es.ReadEventsRequest{
-		Actor: adminActor(actor),
-		Query: &es.ReadEventsRequest_EventId{EventId: id}, // Kho kiểm quyền bằng nhóm của dòng đã chọn.
+		Actor:     adminActor(actor),
+		Query:     &es.ReadEventsRequest_EventId{EventId: id}, // Kho kiểm quyền bằng nhóm của dòng đã chọn.
+		EventTime: at,                                         // Chỉ thu hẹp chỗ tìm, không cấp quyền.
 	})
 	if err != nil {
 		writeEventError(w, session.GetRequestId(), err)
@@ -82,7 +85,11 @@ func (g *gateway) getEvent(w http.ResponseWriter, r *http.Request, session *iam.
 	}
 	item := publicEvent(out.GetItems()[0])
 	item.OCSF = out.GetItems()[0].GetOcsfJson() // Chỉ chi tiết mới có nội dung OCSF đã lọc.
-	writeJSON(w, http.StatusOK, item)
+	// Chỉ hỏi luật đã khớp sau khi Event Search cho đọc sự kiện.
+	writeJSON(w, http.StatusOK, struct {
+		eventJSON
+		MatchedRules []matchedRuleJSON `json:"matched_rules"` // null: chưa đọc được.
+	}{eventJSON: item, MatchedRules: g.matchedRules(r.Context(), actor, id)})
 }
 
 // getLastIngest kiểm bản cài thuộc chi tiết Máy mà actor được phép đọc, rồi

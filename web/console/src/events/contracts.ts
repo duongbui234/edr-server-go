@@ -7,8 +7,8 @@ const utc = z.iso.datetime();
 // ID logic của sự kiện (06.4 mục 2): 64 ký tự hex thường. Kiểm cả ID lấy từ
 // URL trước khi gọi tuyến chi tiết.
 export const eventIDSchema = z.string().regex(/^[0-9a-f]{64}$/);
-// Một dòng sự kiện công khai, cùng khuôn cho danh sách và chi tiết.
-const eventItemSchema = z.object({
+// Một dòng sự kiện công khai, cùng khuôn cho danh sách, chi tiết và sự kiện của cảnh báo.
+export const eventItemSchema = z.object({
   event_id: eventIDSchema, // Khoá của tuyến chi tiết.
   agent_id: z.uuid(), // Bản cài gửi sự kiện.
   hostname: z.string(), // Tên máy lúc sự kiện phát sinh; có thể rỗng.
@@ -21,8 +21,18 @@ const eventItemSchema = z.object({
 });
 // Phản hồi của GET /api/v1/events: một trang và cursor trang sau (null ở trang cuối).
 export const eventListSchema = z.object({ items: z.array(eventItemSchema), next_cursor: z.string().min(1).nullable() });
-// Phản hồi của GET /api/v1/events/{event_id}: dòng sự kiện kèm OCSF đã chiếu theo danh sách trường.
-export const eventDetailSchema = eventItemSchema.extend({ ocsf: z.record(z.string(), z.json()) });
+// Phản hồi của GET /api/v1/events/{event_id}: dòng sự kiện kèm OCSF đã chiếu theo danh sách trường và các
+// luật đã khớp.
+export const eventDetailSchema = eventItemSchema.extend({
+  ocsf: z.record(z.string(), z.json()),
+  matched_rules: z.array(z.object({
+    rule_id: z.uuid(),
+    rule_name: z.string(), // Tên hiện tại của luật.
+    rule_version: z.number().int().positive(), // Phiên bản lúc khớp.
+    alert_id: z.string().regex(/^[0-9a-f]{64}$/).nullable(), // null khi luật đang Chạy thử.
+    matched_at: utc,
+  })).nullable(), // null: lần này không đọc được; rỗng: không luật nào khớp.
+});
 // Kiểu TypeScript của một dòng sự kiện đã kiểm.
 export type EventItem = z.infer<typeof eventItemSchema>;
 
@@ -78,6 +88,25 @@ export function eventFilterParams({ agentID, classUID, basis, from, to }: {
   if (start !== undefined) params.set("from", new Date(start).toISOString());
   if (end !== undefined) params.set("to", new Date(end).toISOString());
   return params;
+}
+
+// Đường dẫn trang chi tiết một sự kiện, mang theo giờ phát sinh để server chỉ tìm ở đúng giờ đó thay vì cả
+// kho. filters là bộ lọc của trang danh sách cần giữ lại để quay về.
+export function eventDetailPath(eventID: string, time: string, filters = new URLSearchParams()) {
+  const search = new URLSearchParams(filters);
+  search.set("time", time);
+  return { pathname: `/events/${eventID}`, search: `?${search}` };
+}
+
+// Khoảng thêm vào hai đầu khi mở các sự kiện quanh một cảnh báo (06.19 mục 6.4).
+const aroundAlertMs = 15 * 60_000;
+
+// Bộ lọc của trang Sự kiện cho một bản cài quanh một cảnh báo: từ 15 phút trước firstSeen tới 15 phút sau
+// lastSeen. Cảnh báo dài hơn giới hạn tra cứu thì giữ phần gần lastSeen.
+export function eventsAround(agentID: string, firstSeen: string, lastSeen: string): URLSearchParams {
+  const to = Date.parse(lastSeen) + aroundAlertMs;
+  const from = Math.max(Date.parse(firstSeen) - aroundAlertMs, to - maxRangeDays * 24 * 60 * 60 * 1_000);
+  return new URLSearchParams({ agent_id: agentID, from: new Date(from).toISOString(), to: new Date(to).toISOString() });
 }
 
 // Trả giờ địa phương cho ô datetime-local từ cận UTC đã lưu trong URL.
