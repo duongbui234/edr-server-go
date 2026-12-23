@@ -46,6 +46,8 @@
 
 **Thay đổi 23/12/2026** Ticket 06 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): `GET /alerts/summary` (`alerts.read`) và `POST /alerts/status` (`alerts.write`, Administrator và SOC Analyst, có CSRF) chạy; `CheckedIdentity` trả `username`; bản tin khoá tạm mang thêm `username`, đọc từ bảng tài khoản lúc gửi (đề xuất của người viết, chưa chốt: [06.19 việc mở 10](19-alert-management.md)). Sửa theo: mục 3 (phần bổ sung Phase 3, khối Protobuf) và [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Dòng này giải quyết phần tên đăng nhập của dòng trên. Chưa sửa theo: các tuyến cảnh báo còn lại, sửa cùng mã ở ticket 05, 18 và 19.
 
+**Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026): bản tin khoá tạm mang `username` như dòng trên, đã ở [06.19 việc mở 11](19-alert-management.md) (dòng trên ghi nhầm là việc mở 10).
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.

@@ -13,3 +13,4 @@
 - [ ] Gỡ chặn sau khôi phục: phần vừa gỡ tự được quét, đủ cả ngữ cảnh của luật đếm.
 - [ ] Phần đã quá hạn lưu trước khi được quét hiện là đã mất, không hiện như đã quét đủ.
 - [ ] Yêu cầu quét lại một đoạn tự chọn được.
+- [ ] Dọn dữ liệu cũ mỗi giờ (`rule_match`, `alert_outbox`, `alert_group`, `scan_task`, `rule_day`) đúng hạn ở [06.16](../../../docs/06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) mục 5 (việc mở 13; người dùng, 23/12/2026).

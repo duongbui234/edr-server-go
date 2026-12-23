@@ -33,3 +33,5 @@ Bằng chứng theo từng tiêu chí:
 **Cần người dùng quyết:** 06.19 việc mở 10, lọc theo Máy của người chỉ có nhóm cũ sau khi Máy cài lại Agent sang nhóm khác. Hiện trả danh sách rỗng.
 
 Để lại cho ticket 06: số cảnh báo còn tiếp diễn ở đầu trang. Bộ lọc `still_active=true` đã có, nên số đó chỉ cần liên kết tới `/alerts?still_active=true`.
+
+**Đã chốt** (người dùng, 23/12/2026): giữ trang Cảnh báo là trang mở sau đăng nhập.
