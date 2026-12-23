@@ -51,7 +51,8 @@ func (s *server) StartPreview(ctx context.Context, req *dev1.StartPreviewRequest
 
 // ListScans trả khoảng trống phát hiện và lượt chạy thử. Trả các mã lỗi ghi ở proto.
 func (s *server) ListScans(ctx context.Context, req *dev1.ListScansRequest) (*dev1.ListScansResponse, error) {
-	if err := checkActor(req.GetActor()); err != nil {
+	viewer, err := viewerScope(req.GetActor())
+	if err != nil {
 		return nil, err
 	}
 	var rule uuid.NullUUID // Không hợp lệ (NULL) là mọi luật.
@@ -63,7 +64,7 @@ func (s *server) ListScans(ctx context.Context, req *dev1.ListScansRequest) (*de
 		// Valid: bằng chứng kiểm toán trỏ tới luật này.
 		rule = uuid.NullUUID{UUID: id, Valid: true}
 	}
-	scans, truncated, err := s.book.Scans(ctx, rule)
+	scans, truncated, err := s.book.Scans(ctx, rule, viewer)
 	if err != nil {
 		return nil, s.readFailure(ctx, err)
 	}
@@ -182,6 +183,10 @@ func scanMessage(s ledger.Scan) *dev1.Scan {
 		LastError:   s.LastError,             // Mã lỗi, không có nội dung sự kiện.
 		Alerts:      s.Alerts,                // Số cảnh báo dự kiến.
 		RuleVersion: s.Version,               // Phiên bản được thử.
+		AlertOnly:   s.AlertOnly,             // Khoảng trống chờ luật Bật cảnh báo mới được quét.
+		Scoped:      s.Scoped,                // Số đếm chỉ tính các nhóm người xem được thấy.
+
+		CountsHidden: s.CountsHidden, // Không còn tính được số theo nhóm.
 	}
 	if !s.RangeFrom.IsZero() {
 		out.RangeFrom = timestamppb.New(s.RangeFrom)

@@ -69,14 +69,18 @@ function Result({ scan }: { scan: Scan }) {
     <dl className="grid gap-4 sm:grid-cols-2">
       {[["Cảnh báo dự kiến", scan.alerts], ["Số lần khớp", scan.matches]].map(([label, value]) => <div key={label}>
         <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
-        <dd className="mt-1 text-lg font-semibold">{number.format(Number(value))}</dd>
+        <dd className="mt-1 text-lg font-semibold">{scan.counts_hidden ? "Không xem được" : number.format(Number(value))}</dd>
       </div>)}
     </dl>
+    {scan.scoped && <p className="text-sm text-muted-foreground">
+      {scan.counts_hidden ? "Lượt thử đã cũ nên không còn tính được số theo nhóm Máy của bạn. Chạy thử lại để xem."
+        : "Chỉ đếm Máy trong các nhóm bạn được xem. Luật chạy trên mọi nhóm, nên khi bật có thể báo nhiều hơn."}
+    </p>}
     {scan.partial && <p className="text-sm font-semibold">
       Chưa đủ: lượt thử không xét được hết kết quả trong khoảng này, nên số thật có thể cao hơn.
     </p>}
     {scan.matches > 0 ? <Samples scan={scan} />
-      : scan.state === "done" && !scan.partial && <p className="text-sm">Không sự kiện nào khớp.</p>}
+      : scan.state === "done" && !scan.partial && !scan.counts_hidden && <p className="text-sm">Không sự kiện nào khớp.</p>}
   </div>;
 }
 

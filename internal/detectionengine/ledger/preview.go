@@ -261,6 +261,16 @@ type Match struct {
 	MatchedAt time.Time             // Giờ luật khớp (đồng hồ PostgreSQL).
 }
 
+// groupIDs đổi các nhóm người xem được thấy sang mảng cho PostgreSQL. nil: không nhóm nào,
+// và phép so = ANY với NULL không khớp dòng nào.
+func groupIDs(viewer eventread.Scope) []string {
+	var groups []string
+	for _, g := range viewer.Groups {
+		groups = append(groups, g.String())
+	}
+	return groups
+}
+
 // previewMatchesSQL đọc kết quả của một sổ khớp, mới khớp trước; cùng một lát thì sự
 // kiện mới hơn trước. $1: luật, $2: sổ, $3: được xem mọi nhóm, $4: các nhóm được xem,
 // $5: số dòng nhiều nhất. $4 NULL (không nhóm nào) thì phép so cho NULL, tức không
@@ -285,10 +295,6 @@ func (l *Ledger) PreviewMatches(ctx context.Context, scan uuid.UUID, viewer even
 	case err != nil:
 		return nil, fmt.Errorf("đọc lượt chạy thử: %w", err)
 	}
-	var groups []string // nil: không nhóm nào.
-	for _, g := range viewer.Groups {
-		groups = append(groups, g.String())
-	}
 	var out []Match
 	if err := each(ctx, l.db, func(rows *sql.Rows) error {
 		var (
@@ -301,7 +307,7 @@ func (l *Ledger) PreviewMatches(ctx context.Context, scan uuid.UUID, viewer even
 		copy(m.Event[:], event) // Ràng buộc của bảng bảo đảm đúng 32 byte.
 		out = append(out, m)
 		return nil
-	}, previewMatchesSQL, rule, previewScope(scan), viewer.All, groups, limit); err != nil {
+	}, previewMatchesSQL, rule, previewScope(scan), viewer.All, groupIDs(viewer), limit); err != nil {
 		return nil, fmt.Errorf("đọc kết quả của lượt chạy thử: %w", err)
 	}
 	return out, nil

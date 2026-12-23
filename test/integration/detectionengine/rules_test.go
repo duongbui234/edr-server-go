@@ -82,7 +82,7 @@ func (a *rulesAPI) dial(t *testing.T, service string) dev1.DetectionEngineServic
 
 // actor là người dùng đã qua Check mà API Gateway gửi kèm.
 func actor() *am.AdminActor {
-	return &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "192.0.2.7"}
+	return &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "192.0.2.7", AllGroups: true} // Xem mọi nhóm, như tài khoản ở bản 01/04.
 }
 
 // list gọi ListRules và trả các luật theo tên hiện ở danh sách.

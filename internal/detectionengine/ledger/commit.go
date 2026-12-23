@@ -486,13 +486,28 @@ func (w *write) count(ctx context.Context, fresh []hit) error {
 		}
 		return nil
 	}
-	rules, scopes, _ := w.ids(slices.DeleteFunc(slices.Clone(fresh), func(h hit) bool { return h.capped }))
+	stored := slices.DeleteFunc(slices.Clone(fresh), func(h hit) bool { return h.capped })
+	rules, scopes, _ := w.ids(stored)
 	if _, err := w.tx.ExecContext(ctx, `
 		INSERT INTO rule_day AS d (rule_id, scope, day, matches)
 		SELECT rule_id, scope, `+dayStartSQL+`, count(*) FROM unnest($1::uuid[], $2::text[]) AS u(rule_id, scope)
 		GROUP BY rule_id, scope ORDER BY rule_id, scope
 		ON CONFLICT (rule_id, scope, day) DO UPDATE SET matches = d.matches + EXCLUDED.matches`, rules, scopes, w.opts.GroupStart.Seconds()); err != nil {
 		return fmt.Errorf("cộng số kết quả trong ngày: %w", err)
+	}
+	// Cùng số đó chia theo nhóm Máy, cho người chỉ được xem một số nhóm (mục 11).
+	groups := make([]string, len(stored))
+	for i, h := range stored {
+		groups[i] = h.GroupID.String()
+	}
+	if _, err := w.tx.ExecContext(ctx, `
+		INSERT INTO rule_day_group AS d (rule_id, scope, day, group_id, matches)
+		SELECT rule_id, scope, `+dayStartSQL+`, group_id, count(*)
+		FROM unnest($1::uuid[], $2::text[], $4::uuid[]) AS u(rule_id, scope, group_id)
+		GROUP BY rule_id, scope, group_id ORDER BY rule_id, scope, group_id
+		ON CONFLICT (rule_id, scope, day, group_id) DO UPDATE SET matches = d.matches + EXCLUDED.matches`,
+		rules, scopes, w.opts.GroupStart.Seconds(), groups); err != nil {
+		return fmt.Errorf("cộng số kết quả trong ngày theo nhóm: %w", err)
 	}
 	return nil
 }
@@ -673,7 +688,14 @@ func release(ctx context.Context, tx *sql.Tx, tasks []string) error {
 //   - reason, state: lý do và trạng thái đầu (mục 7). Khoảng 'lost' không còn gì để
 //     làm, nên mang luôn finished_at để việc dọn tính tuổi từ lần ghi cuối.
 //   - slice:         đoạn chưa được quét đủ.
+//
+// Đoạn sinh ra khi luật đang Bật cảnh báo (r.mode) được đánh dấu alert_only: chỉ quét khi
+// luật đang Bật (mục 7). Chỉ nối vào khoảng cùng dấu, để phần của lúc Chạy thử không kéo
+// theo phần của lúc Bật.
 func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, slice eventread.Slice) error {
+	// Khoảng 'lost' không ai quét nữa nên không giữ dấu, để các phần đã mất vẫn nối được
+	// với nhau dù bên ghi có biết chế độ hay không (lượt dọn thì không).
+	alertOnly := state != "lost" && r.mode == "alert"
 	nearest := slice.From // Khoảng được nối phải kết thúc trong đoạn [nearest, slice.From].
 	if slice.Compact {
 		nearest = slice.From.Add(-compactJoin)
@@ -683,7 +705,8 @@ func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, sl
 		  SELECT g.task_id FROM scan_task g JOIN scan_task s ON s.task_id = $1
 		  WHERE g.rule_id = s.rule_id AND g.kind = 'gap' AND g.reason = $2 AND g.state = $3 AND g.scan_to BETWEEN $6 AND $4 AND g.claim_id IS NULL
 		    AND g.only_ranges IS NOT DISTINCT FROM s.only_ranges AND g.context_to IS NOT DISTINCT FROM s.context_to
-		  ORDER BY g.scan_to DESC, g.task_id LIMIT 1 FOR UPDATE OF g)`, r.task, reason, state, slice.From, slice.To, nearest)
+		    AND g.alert_only = $7
+		  ORDER BY g.scan_to DESC, g.task_id LIMIT 1 FOR UPDATE OF g)`, r.task, reason, state, slice.From, slice.To, nearest, alertOnly)
 	if err != nil {
 		return fmt.Errorf("nối khoảng trống %s: %w", reason, err)
 	}
@@ -691,10 +714,10 @@ func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, sl
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to, finished_at)
-		SELECT $2, rule_id, 'gap', $3, $4::text, $5, $6, only_ranges, context_to, CASE WHEN $4::text = 'lost' THEN clock_timestamp() END
+		INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to, finished_at, alert_only)
+		SELECT $2, rule_id, 'gap', $3, $4::text, $5, $6, only_ranges, context_to, CASE WHEN $4::text = 'lost' THEN clock_timestamp() END, $7
 		FROM scan_task WHERE task_id = $1`,
-		r.task, uuid.New(), reason, state, slice.From, slice.To); err != nil {
+		r.task, uuid.New(), reason, state, slice.From, slice.To, alertOnly); err != nil {
 		return fmt.Errorf("ghi khoảng trống %s: %w", reason, err)
 	}
 	return nil

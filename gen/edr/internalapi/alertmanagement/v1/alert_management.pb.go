@@ -1358,7 +1358,7 @@ func (x *SetAlertStatusResponse) GetProblems() []*AlertProblem {
 type AlertProblem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AlertId       string                 `protobuf:"bytes,1,opt,name=alert_id,json=alertId,proto3" json:"alert_id,omitempty"` // Cảnh báo gặp vấn đề.
-	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`                  // ALERT_NOT_FOUND, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`                  // ALERT_NOT_FOUND, ALERT_VIEW_ONLY, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

@@ -105,7 +105,7 @@ type DetectionEngineServiceClient interface {
 	// cursor; NOT_FOUND (SCAN_NOT_FOUND) khi không có lượt chạy thử đó;
 	// UNIMPLEMENTED với ba cách lọc còn lại.
 	ListMatches(ctx context.Context, in *ListMatchesRequest, opts ...grpc.CallOption) (*ListMatchesResponse, error)
-	// Đề xuất của người viết, chưa chốt. CancelPreview huỷ một lượt chạy thử đang
+	// Đã chốt (người dùng, 24/12/2026). CancelPreview huỷ một lượt chạy thử đang
 	// chạy. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
 	// được ghi; INVALID_ARGUMENT khi scan_id không phải UUID; NOT_FOUND
 	// (SCAN_NOT_FOUND); FAILED_PRECONDITION (PREVIEW_NOT_RUNNING) khi lượt đã xong
@@ -320,7 +320,7 @@ type DetectionEngineServiceServer interface {
 	// cursor; NOT_FOUND (SCAN_NOT_FOUND) khi không có lượt chạy thử đó;
 	// UNIMPLEMENTED với ba cách lọc còn lại.
 	ListMatches(context.Context, *ListMatchesRequest) (*ListMatchesResponse, error)
-	// Đề xuất của người viết, chưa chốt. CancelPreview huỷ một lượt chạy thử đang
+	// Đã chốt (người dùng, 24/12/2026). CancelPreview huỷ một lượt chạy thử đang
 	// chạy. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
 	// được ghi; INVALID_ARGUMENT khi scan_id không phải UUID; NOT_FOUND
 	// (SCAN_NOT_FOUND); FAILED_PRECONDITION (PREVIEW_NOT_RUNNING) khi lượt đã xong

@@ -231,8 +231,8 @@ type Rule struct {
 	ChangeSeq    int64                  `protobuf:"varint,5,opt,name=change_seq,json=changeSeq,proto3" json:"change_seq,omitempty"`                    // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
 	Content      *RuleContent           `protobuf:"bytes,6,opt,name=content,proto3" json:"content,omitempty"`                                          // Nội dung của phiên bản đang chạy.
 	Health       *RuleHealth            `protobuf:"bytes,7,opt,name=health,proto3" json:"health,omitempty"`                                            // Vắng mặt với luật Nháp và luật không quét kho.
-	MatchesToday uint64                 `protobuf:"varint,8,opt,name=matches_today,json=matchesToday,proto3" json:"matches_today,omitempty"`           // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù.
-	// Đề xuất của người viết, chưa chốt: chế độ trước khi tạm dừng (Chạy thử hoặc
+	MatchesToday uint64                 `protobuf:"varint,8,opt,name=matches_today,json=matchesToday,proto3" json:"matches_today,omitempty"`           // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù, chỉ tính nhóm người gọi được xem.
+	// Đã chốt (người dùng, 24/12/2026): chế độ trước khi tạm dừng (Chạy thử hoặc
 	// Bật), để console biết "Chạy lại" đưa luật về đâu. UNSPECIFIED khi luật không
 	// tạm dừng.
 	ResumeMode    RuleMode `protobuf:"varint,9,opt,name=resume_mode,json=resumeMode,proto3,enum=edr.internal.detectionengine.v1.RuleMode" json:"resume_mode,omitempty"`
@@ -341,11 +341,11 @@ type RuleHealth struct {
 	Failures  uint32                 `protobuf:"varint,3,opt,name=failures,proto3" json:"failures,omitempty"`                   // Số lần lỗi liên tiếp.
 	LastError string                 `protobuf:"bytes,4,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"` // Mã lỗi, không có nội dung sự kiện.
 	OpenGaps  uint32                 `protobuf:"varint,5,opt,name=open_gaps,json=openGaps,proto3" json:"open_gaps,omitempty"`   // Số khoảng trống chưa quét xong.
-	// Đề xuất của người viết, chưa chốt: mốc trễ hơn đồng hồ kho quá một chu kỳ
+	// Đã chốt (người dùng, 24/12/2026): mốc trễ hơn đồng hồ kho quá một chu kỳ
 	// cộng 60 giây (cùng ngưỡng với cảnh báo vận hành ở mục 12). Dịch vụ tính
 	// sẵn vì trình duyệt không có đồng hồ kho để tự so. Luôn false khi tạm dừng.
 	Behind bool `protobuf:"varint,6,opt,name=behind,proto3" json:"behind,omitempty"`
-	// Đề xuất của người viết, chưa chốt: tổng số giây giờ ghi kho mà luật chưa xét,
+	// Đã chốt (người dùng, 24/12/2026): tổng số giây giờ ghi kho mà luật chưa xét,
 	// gộp các khoảng trống chồng nhau. Không tính quét lại bằng tay (đoạn đó đã xét
 	// một lần) và phần đã bỏ qua hay đã mất.
 	UnscannedSeconds uint64 `protobuf:"varint,7,opt,name=unscanned_seconds,json=unscannedSeconds,proto3" json:"unscanned_seconds,omitempty"`
@@ -1203,7 +1203,7 @@ type StartPreviewRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                 // Người chạy, ghi vào kiểm toán.
 	RuleId        string                 `protobuf:"bytes,2,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"` // Luật cần thử.
-	Version       uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`            // Phiên bản cần thử, kể cả phiên bản chưa chạy. Đề xuất của người viết, chưa chốt: 0 là phiên bản đang chạy.
+	Version       uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`            // Phiên bản cần thử, kể cả phiên bản chưa chạy. Đã chốt (người dùng, 24/12/2026): 0 là phiên bản đang chạy.
 	Days          uint32                 `protobuf:"varint,4,opt,name=days,proto3" json:"days,omitempty"`                  // Số ngày dữ liệu cũ, 1 đến 7.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1431,10 +1431,13 @@ type Scan struct {
 	Matches   uint64                 `protobuf:"varint,8,opt,name=matches,proto3" json:"matches,omitempty"`                      // Số kết quả khớp mới đã ghi.
 	Partial   bool                   `protobuf:"varint,9,opt,name=partial,proto3" json:"partial,omitempty"`                      // Chỉ preview: có lát đọc gọn, hoặc dừng vì chạm trần 10.000 kết quả.
 	LastError string                 `protobuf:"bytes,10,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"` // Mã lỗi gần nhất.
-	// Ba trường sau là đề xuất của người viết, chưa chốt. Chỉ preview.
-	RangeFrom     *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=range_from,json=rangeFrom,proto3" json:"range_from,omitempty"`        // Đầu khoảng đã chọn. Cùng from và to cho biết tiến độ.
-	Alerts        uint64                 `protobuf:"varint,12,opt,name=alerts,proto3" json:"alerts,omitempty"`                              // Số cảnh báo dự kiến trong phần đã quét.
-	RuleVersion   uint32                 `protobuf:"varint,13,opt,name=rule_version,json=ruleVersion,proto3" json:"rule_version,omitempty"` // Phiên bản được thử.
+	// Ba trường sau đã chốt (người dùng, 24/12/2026). Chỉ preview.
+	RangeFrom     *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=range_from,json=rangeFrom,proto3" json:"range_from,omitempty"`           // Đầu khoảng đã chọn. Cùng from và to cho biết tiến độ.
+	Alerts        uint64                 `protobuf:"varint,12,opt,name=alerts,proto3" json:"alerts,omitempty"`                                 // Số cảnh báo dự kiến trong phần đã quét.
+	RuleVersion   uint32                 `protobuf:"varint,13,opt,name=rule_version,json=ruleVersion,proto3" json:"rule_version,omitempty"`    // Phiên bản được thử.
+	AlertOnly     bool                   `protobuf:"varint,14,opt,name=alert_only,json=alertOnly,proto3" json:"alert_only,omitempty"`          // Chỉ gap: sinh ra lúc luật đang Bật, nên chỉ quét khi luật đang Bật.
+	Scoped        bool                   `protobuf:"varint,15,opt,name=scoped,proto3" json:"scoped,omitempty"`                                 // true: matches, alerts chỉ tính các nhóm Máy người gọi được xem.
+	CountsHidden  bool                   `protobuf:"varint,16,opt,name=counts_hidden,json=countsHidden,proto3" json:"counts_hidden,omitempty"` // Không tính được số theo nhóm, nên matches, alerts bằng 0 và không có nghĩa.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1558,6 +1561,27 @@ func (x *Scan) GetRuleVersion() uint32 {
 		return x.RuleVersion
 	}
 	return 0
+}
+
+func (x *Scan) GetAlertOnly() bool {
+	if x != nil {
+		return x.AlertOnly
+	}
+	return false
+}
+
+func (x *Scan) GetScoped() bool {
+	if x != nil {
+		return x.Scoped
+	}
+	return false
+}
+
+func (x *Scan) GetCountsHidden() bool {
+	if x != nil {
+		return x.CountsHidden
+	}
+	return false
 }
 
 // Yêu cầu kết quả khớp.
@@ -2294,7 +2318,7 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\arule_id\x18\x02 \x01(\tR\x06ruleId\"n\n" +
 	"\x11ListScansResponse\x12;\n" +
 	"\x05scans\x18\x01 \x03(\v2%.edr.internal.detectionengine.v1.ScanR\x05scans\x12\x1c\n" +
-	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"\x9f\x03\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"\xfb\x03\n" +
 	"\x04Scan\x12\x17\n" +
 	"\ascan_id\x18\x01 \x01(\tR\x06scanId\x12\x17\n" +
 	"\arule_id\x18\x02 \x01(\tR\x06ruleId\x12\x12\n" +
@@ -2311,7 +2335,11 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\n" +
 	"range_from\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\trangeFrom\x12\x16\n" +
 	"\x06alerts\x18\f \x01(\x04R\x06alerts\x12!\n" +
-	"\frule_version\x18\r \x01(\rR\vruleVersion\"\xfb\x01\n" +
+	"\frule_version\x18\r \x01(\rR\vruleVersion\x12\x1d\n" +
+	"\n" +
+	"alert_only\x18\x0e \x01(\bR\talertOnly\x12\x16\n" +
+	"\x06scoped\x18\x0f \x01(\bR\x06scoped\x12#\n" +
+	"\rcounts_hidden\x18\x10 \x01(\bR\fcountsHidden\"\xfb\x01\n" +
 	"\x12ListMatchesRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
 	"\arule_id\x18\x02 \x01(\tH\x00R\x06ruleId\x12\x19\n" +

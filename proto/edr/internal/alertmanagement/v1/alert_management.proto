@@ -201,5 +201,5 @@ message SetAlertStatusResponse {
 // Lý do một cảnh báo không đổi được.
 message AlertProblem {
   string alert_id = 1; // Cảnh báo gặp vấn đề.
-  string reason = 2; // ALERT_NOT_FOUND, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
+  string reason = 2; // ALERT_NOT_FOUND, ALERT_VIEW_ONLY, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
 }

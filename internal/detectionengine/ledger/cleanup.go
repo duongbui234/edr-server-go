@@ -108,6 +108,11 @@ DELETE FROM scan_task WHERE task_id IN (
 	purgeDaysSQL = `
 DELETE FROM rule_day WHERE ctid IN (
   SELECT ctid FROM rule_day WHERE day < (clock_timestamp() AT TIME ZONE 'utc')::date - 365 LIMIT $1)`
+
+	// Số đếm theo ngày chia theo nhóm: cùng hạn với số tổng.
+	purgeGroupDaysSQL = `
+DELETE FROM rule_day_group WHERE ctid IN (
+  SELECT ctid FROM rule_day_group WHERE day < (clock_timestamp() AT TIME ZONE 'utc')::date - 365 LIMIT $1)`
 )
 
 // Cleanup dọn mọi bảng một lượt, mỗi giao dịch nhiều nhất cleanupBatch dòng.
@@ -146,6 +151,7 @@ func (l *Ledger) Cleanup(ctx context.Context, horizon func(context.Context) (eve
 		{"cảnh báo đang gộp", &out.Groups, purge(purgeGroupsSQL), false},
 		{"việc quét", &out.Scans, purge(purgeScansSQL), false},
 		{"số đếm theo ngày", &out.Days, purge(purgeDaysSQL), false},
+		{"số đếm theo ngày của từng nhóm", &out.Days, purge(purgeGroupDaysSQL), false},
 	}
 	failed := []error{horizonErr} // errors.Join bỏ qua nil.
 	for _, step := range steps {

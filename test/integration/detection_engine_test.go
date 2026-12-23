@@ -270,7 +270,7 @@ func TestEngineServesRulesToAPIGateway(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	client := dev1.NewDetectionEngineServiceClient(conn)
-	actor := &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "192.0.2.7"}
+	actor := &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "192.0.2.7", AllGroups: true}
 
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		resp, err := client.ListRules(t.Context(), &dev1.ListRulesRequest{Actor: actor})
@@ -322,7 +322,7 @@ func TestEngineReportsWhenItFallsBehind(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	client := dev1.NewDetectionEngineServiceClient(conn)
-	actor := &am.AdminActor{UserId: uuid.NewString(), Role: "soc_analyst", Ip: "192.0.2.7"}
+	actor := &am.AdminActor{UserId: uuid.NewString(), Role: "soc_analyst", Ip: "192.0.2.7", AllGroups: true}
 	resp, err := client.GetRule(t.Context(), &dev1.GetRuleRequest{Actor: actor, RuleId: ledger.HealthRuleID.String()})
 	require.NoError(t, err)
 	health := resp.GetRule()

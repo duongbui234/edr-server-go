@@ -77,13 +77,14 @@ func TestPreviewRoutes(t *testing.T) {
 	get := ruleGateway(t, iam.CheckDecision_CHECK_DECISION_ALLOWED, client)
 	client.scans = []*dev1.Scan{
 		{
-			ScanId: scanID, RuleId: ruleID, Kind: "preview", State: "active", Matches: 12, Alerts: 4, Partial: true, RuleVersion: 2,
+			ScanId: scanID, RuleId: ruleID, Kind: "preview", State: "active", Matches: 12, Alerts: 4, Partial: true, RuleVersion: 2, Scoped: true,
 			RangeFrom: timestamppb.New(time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)),
 			From:      timestamppb.New(time.Date(2026, 12, 21, 6, 0, 0, 0, time.UTC)),
 			To:        timestamppb.New(time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)),
 		},
 		{
 			ScanId: ruleID, RuleId: ruleID, Kind: "gap", Reason: "failed", State: "waiting", LastError: "TOO_HEAVY",
+			AlertOnly: true, Scoped: true, CountsHidden: true,
 			From: timestamppb.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)),
 			To:   timestamppb.New(time.Date(2026, 12, 22, 1, 0, 0, 0, time.UTC)),
 		},
@@ -93,10 +94,10 @@ func TestPreviewRoutes(t *testing.T) {
 	require.JSONEq(t, `{"items":[
 		{"scan_id":"`+scanID+`","rule_id":"`+ruleID+`","kind":"preview","reason":"","state":"active","rule_version":2,
 		 "range_from":"2026-12-20T00:00:00.000Z","from":"2026-12-21T06:00:00.000Z","to":"2026-12-23T00:00:00.000Z",
-		 "matches":12,"alerts":4,"partial":true,"last_error":""},
+		 "matches":12,"alerts":4,"partial":true,"last_error":"","alert_only":false,"scoped":true,"counts_hidden":false},
 		{"scan_id":"`+ruleID+`","rule_id":"`+ruleID+`","kind":"gap","reason":"failed","state":"waiting","rule_version":0,
 		 "range_from":null,"from":"2026-12-22T00:00:00.000Z","to":"2026-12-22T01:00:00.000Z",
-		 "matches":0,"alerts":0,"partial":false,"last_error":"TOO_HEAVY"}]}`, w.Body.String())
+		 "matches":0,"alerts":0,"partial":false,"last_error":"TOO_HEAVY","alert_only":true,"scoped":true,"counts_hidden":true}]}`, w.Body.String())
 	require.Equal(t, ruleID, client.listed.GetRuleId())
 	require.Equal(t, "read_only", client.listed.GetActor().GetRole(), "Read-only xem được tiến độ")
 

@@ -150,7 +150,7 @@ func (l *Ledger) SetMode(ctx context.Context, rec *audit.Recorder, by Author, ch
 		if err := l.reportClockBack(ctx, tx, rewound); err != nil {
 			return err
 		}
-		if out, err = l.ruleIn(ctx, tx, change.Rule); err != nil {
+		if out, err = l.ruleIn(ctx, tx, change.Rule, by.View); err != nil {
 			return err
 		}
 		return by.succeeded(ctx, tx, rec, ModeAction(change.Mode), change.Rule, auditDetails{
@@ -300,18 +300,20 @@ func resumeRule(ctx context.Context, tx *sql.Tx, change ModeChange, horizon func
 		return false, err
 	}
 	var (
-		task uuid.UUID // Việc quét đang dừng của luật.
-		from time.Time // Mốc lúc dừng: chưa xét gì từ đó.
+		task   uuid.UUID // Việc quét đang dừng của luật.
+		from   time.Time // Mốc lúc dừng: chưa xét gì từ đó.
+		before string    // Chế độ trước khi dừng: đoạn bị bỏ lại thuộc về chế độ đó.
 	)
-	if err := tx.QueryRowContext(ctx, `SELECT task_id, scan_from FROM scan_task WHERE rule_id = $1 AND kind = 'live' FOR UPDATE`,
-		change.Rule).Scan(&task, &from); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT t.task_id, t.scan_from, coalesce(r.resume_mode, r.mode)
+		FROM scan_task t JOIN rule r USING (rule_id) WHERE t.rule_id = $1 AND t.kind = 'live' FOR UPDATE OF t`,
+		change.Rule).Scan(&task, &from, &before); err != nil {
 		return false, fmt.Errorf("khoá việc quét của luật: %w", err)
 	}
 	to := from // Mốc an toàn chưa qua mốc cũ thì không đoạn nào bị bỏ, và mốc không lùi.
 	if safe.After(from) {
 		to = safe
 		// ID, task: luật và mốc của nó; From, To: đoạn bị bỏ lại khi tạm dừng.
-		if err := extendGap(ctx, tx, Rule{ID: change.Rule, task: task}, "paused", "waiting", eventread.Slice{From: from, To: to}); err != nil {
+		if err := extendGap(ctx, tx, Rule{ID: change.Rule, task: task, mode: before}, "paused", "waiting", eventread.Slice{From: from, To: to}); err != nil {
 			return false, err
 		}
 	}

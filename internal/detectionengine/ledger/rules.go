@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 )
 
 // ErrRuleNotFound báo không có luật với ID đã hỏi, hoặc luật đã xoá.
@@ -105,7 +107,11 @@ SELECT r.rule_id, r.source, r.name, r.mode, coalesce(r.resume_mode, ''), r.versi
   (SELECT coalesce(floor(sum(extract(epoch FROM upper(part) - lower(part)))), 0)::bigint FROM unnest((
      SELECT range_agg(tstzrange(g.scan_from, g.scan_to)) FROM scan_task g
      WHERE g.rule_id = r.rule_id AND g.kind = 'gap' AND g.state = ANY($2::text[]) AND g.reason <> 'manual')) AS part),
-  coalesce(d.matches, 0)
+  -- Người xem được mọi nhóm ($4) lấy số tổng; người khác chỉ cộng các nhóm được cấp ($5), để không đọc
+  -- được số của nhóm khác bằng cách thử luật hẹp rồi xem số đếm (06.16 mục 11).
+  CASE WHEN $4::boolean THEN coalesce(d.matches, 0)
+    ELSE coalesce((SELECT sum(g.matches) FROM rule_day_group g WHERE g.rule_id = r.rule_id AND g.scope = coalesce(r.resume_mode, r.mode)
+      AND g.day = ` + dayStartSQL + ` AND g.group_id = ANY($5::uuid[])), 0)::bigint END
 FROM rule r
 JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
 LEFT JOIN scan_task t ON t.rule_id = r.rule_id AND t.kind = 'live' AND r.mode <> 'draft'
@@ -113,17 +119,18 @@ LEFT JOIN rule_day d ON d.rule_id = r.rule_id AND d.scope = coalesce(r.resume_mo
 WHERE r.deleted_at IS NULL AND ($1::uuid IS NULL OR r.rule_id = $1)
 ORDER BY r.name, r.rule_id`
 
-// Rules trả mọi luật chưa xoá, sắp theo tên. Trả lỗi khi PostgreSQL không trả
-// lời; khi đó không dòng nào dùng được.
-func (l *Ledger) Rules(ctx context.Context) ([]RuleStatus, error) {
-	return l.rules(ctx, l.db, uuid.NullUUID{})
+// Rules trả mọi luật chưa xoá, sắp theo tên. viewer là phạm vi nhóm người xem: số khớp
+// chỉ tính các nhóm đó. Trả lỗi khi PostgreSQL không trả lời; khi đó không dòng nào dùng
+// được.
+func (l *Ledger) Rules(ctx context.Context, viewer eventread.Scope) ([]RuleStatus, error) {
+	return l.rules(ctx, l.db, uuid.NullUUID{}, viewer)
 }
 
 // RuleHistory trả luật id và mọi phiên bản của nó, mới nhất trước. Trả
 // ErrRuleNotFound khi không có hoặc đã xoá.
-func (l *Ledger) RuleHistory(ctx context.Context, id uuid.UUID) (RuleStatus, []RuleVersion, error) {
+func (l *Ledger) RuleHistory(ctx context.Context, id uuid.UUID, viewer eventread.Scope) (RuleStatus, []RuleVersion, error) {
 	// Valid: chỉ đọc đúng luật này.
-	found, err := l.rules(ctx, l.db, uuid.NullUUID{UUID: id, Valid: true})
+	found, err := l.rules(ctx, l.db, uuid.NullUUID{UUID: id, Valid: true}, viewer)
 	if err != nil {
 		return RuleStatus{}, nil, err
 	}
@@ -152,8 +159,8 @@ func (l *Ledger) RuleHistory(ctx context.Context, id uuid.UUID) (RuleStatus, []R
 }
 
 // rules chạy rulesSQL cho một luật (only hợp lệ) hay mọi luật, trên pool hoặc trong
-// một giao dịch (q).
-func (l *Ledger) rules(ctx context.Context, q querier, only uuid.NullUUID) ([]RuleStatus, error) {
+// một giao dịch (q). viewer giới hạn số khớp.
+func (l *Ledger) rules(ctx context.Context, q querier, only uuid.NullUUID, viewer eventread.Scope) ([]RuleStatus, error) {
 	var out []RuleStatus
 	if err := each(ctx, q, func(rows *sql.Rows) error {
 		var (
@@ -177,7 +184,7 @@ func (l *Ledger) rules(ctx context.Context, q querier, only uuid.NullUUID) ([]Ru
 		}
 		out = append(out, r)
 		return nil
-	}, rulesSQL, only, []string{"active", "waiting"}, l.opts.GroupStart.Seconds()); err != nil {
+	}, rulesSQL, only, []string{"active", "waiting"}, l.opts.GroupStart.Seconds(), viewer.All, groupIDs(viewer)); err != nil {
 		return nil, fmt.Errorf("đọc luật: %w", err)
 	}
 	return out, nil

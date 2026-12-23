@@ -90,10 +90,11 @@ func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread
 // ListRules trả mọi luật chưa xoá kèm tình trạng chạy, sắp theo tên. Trả các mã
 // lỗi ghi ở proto.
 func (s *server) ListRules(ctx context.Context, req *dev1.ListRulesRequest) (*dev1.ListRulesResponse, error) {
-	if err := checkActor(req.GetActor()); err != nil {
+	viewer, err := viewerScope(req.GetActor()) // Luật hiện cho mọi người; phạm vi nhóm chỉ giới hạn số đếm.
+	if err != nil {
 		return nil, err
 	}
-	rules, err := s.book.Rules(ctx)
+	rules, err := s.book.Rules(ctx, viewer)
 	if err != nil {
 		return nil, s.readFailure(ctx, err)
 	}
@@ -108,14 +109,15 @@ func (s *server) ListRules(ctx context.Context, req *dev1.ListRulesRequest) (*de
 // GetRule trả một luật và mọi phiên bản, mới nhất trước. Trả các mã lỗi ghi ở
 // proto.
 func (s *server) GetRule(ctx context.Context, req *dev1.GetRuleRequest) (*dev1.GetRuleResponse, error) {
-	if err := checkActor(req.GetActor()); err != nil {
+	viewer, err := viewerScope(req.GetActor())
+	if err != nil {
 		return nil, err
 	}
 	id, err := uuid.Parse(req.GetRuleId())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "ID luật không hợp lệ")
 	}
-	rule, versions, err := s.book.RuleHistory(ctx, id)
+	rule, versions, err := s.book.RuleHistory(ctx, id, viewer)
 	if errors.Is(err, ledger.ErrRuleNotFound) {
 		return nil, rpcerr.New(codes.NotFound, contract.Domain, contract.NotFoundReason, "không tìm thấy luật")
 	}

@@ -27,7 +27,7 @@ import (
 
 // HealthRuleID là ID cố định của luật "Tình trạng phát hiện". Cố định để mọi tiến trình
 // và mọi lần khởi động dùng chung một luật.
-var HealthRuleID = uuid.MustParse("d6582ac4-34d3-48de-a001-b429bc0fdf1b")
+var HealthRuleID = uuid.MustParse(alertcontract.HealthRuleID)
 
 const (
 	healthName        = "Tình trạng phát hiện" // Tên ở trang Luật.

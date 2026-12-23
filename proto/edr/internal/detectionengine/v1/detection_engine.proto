@@ -72,7 +72,7 @@ service DetectionEngineService {
   // cursor; NOT_FOUND (SCAN_NOT_FOUND) khi không có lượt chạy thử đó;
   // UNIMPLEMENTED với ba cách lọc còn lại.
   rpc ListMatches(ListMatchesRequest) returns (ListMatchesResponse);
-  // Đề xuất của người viết, chưa chốt. CancelPreview huỷ một lượt chạy thử đang
+  // Đã chốt (người dùng, 24/12/2026). CancelPreview huỷ một lượt chạy thử đang
   // chạy. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
   // được ghi; INVALID_ARGUMENT khi scan_id không phải UUID; NOT_FOUND
   // (SCAN_NOT_FOUND); FAILED_PRECONDITION (PREVIEW_NOT_RUNNING) khi lượt đã xong
@@ -130,8 +130,8 @@ message Rule {
   int64 change_seq = 5; // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
   RuleContent content = 6; // Nội dung của phiên bản đang chạy.
   RuleHealth health = 7; // Vắng mặt với luật Nháp và luật không quét kho.
-  uint64 matches_today = 8; // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù.
-  // Đề xuất của người viết, chưa chốt: chế độ trước khi tạm dừng (Chạy thử hoặc
+  uint64 matches_today = 8; // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù, chỉ tính nhóm người gọi được xem.
+  // Đã chốt (người dùng, 24/12/2026): chế độ trước khi tạm dừng (Chạy thử hoặc
   // Bật), để console biết "Chạy lại" đưa luật về đâu. UNSPECIFIED khi luật không
   // tạm dừng.
   RuleMode resume_mode = 9;
@@ -144,11 +144,11 @@ message RuleHealth {
   uint32 failures = 3; // Số lần lỗi liên tiếp.
   string last_error = 4; // Mã lỗi, không có nội dung sự kiện.
   uint32 open_gaps = 5; // Số khoảng trống chưa quét xong.
-  // Đề xuất của người viết, chưa chốt: mốc trễ hơn đồng hồ kho quá một chu kỳ
+  // Đã chốt (người dùng, 24/12/2026): mốc trễ hơn đồng hồ kho quá một chu kỳ
   // cộng 60 giây (cùng ngưỡng với cảnh báo vận hành ở mục 12). Dịch vụ tính
   // sẵn vì trình duyệt không có đồng hồ kho để tự so. Luôn false khi tạm dừng.
   bool behind = 6;
-  // Đề xuất của người viết, chưa chốt: tổng số giây giờ ghi kho mà luật chưa xét,
+  // Đã chốt (người dùng, 24/12/2026): tổng số giây giờ ghi kho mà luật chưa xét,
   // gộp các khoảng trống chồng nhau. Không tính quét lại bằng tay (đoạn đó đã xét
   // một lần) và phần đã bỏ qua hay đã mất.
   uint64 unscanned_seconds = 7;
@@ -245,7 +245,7 @@ message SetRuleModeResponse {
 message StartPreviewRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người chạy, ghi vào kiểm toán.
   string rule_id = 2; // Luật cần thử.
-  uint32 version = 3; // Phiên bản cần thử, kể cả phiên bản chưa chạy. Đề xuất của người viết, chưa chốt: 0 là phiên bản đang chạy.
+  uint32 version = 3; // Phiên bản cần thử, kể cả phiên bản chưa chạy. Đã chốt (người dùng, 24/12/2026): 0 là phiên bản đang chạy.
   uint32 days = 4; // Số ngày dữ liệu cũ, 1 đến 7.
 }
 
@@ -278,10 +278,13 @@ message Scan {
   uint64 matches = 8; // Số kết quả khớp mới đã ghi.
   bool partial = 9; // Chỉ preview: có lát đọc gọn, hoặc dừng vì chạm trần 10.000 kết quả.
   string last_error = 10; // Mã lỗi gần nhất.
-  // Ba trường sau là đề xuất của người viết, chưa chốt. Chỉ preview.
+  // Ba trường sau đã chốt (người dùng, 24/12/2026). Chỉ preview.
   google.protobuf.Timestamp range_from = 11; // Đầu khoảng đã chọn. Cùng from và to cho biết tiến độ.
   uint64 alerts = 12; // Số cảnh báo dự kiến trong phần đã quét.
   uint32 rule_version = 13; // Phiên bản được thử.
+  bool alert_only = 14; // Chỉ gap: sinh ra lúc luật đang Bật, nên chỉ quét khi luật đang Bật.
+  bool scoped = 15; // true: matches, alerts chỉ tính các nhóm Máy người gọi được xem.
+  bool counts_hidden = 16; // Không tính được số theo nhóm, nên matches, alerts bằng 0 và không có nghĩa.
 }
 
 // Yêu cầu kết quả khớp.

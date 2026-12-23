@@ -117,7 +117,8 @@ FROM lot, rule r, rule_version v
 WHERE t.task_id = lot.task_id AND r.rule_id = t.rule_id AND v.rule_id = r.rule_id AND v.version = r.version` + claimedColumns
 
 // claimGapSQL nhận một khoảng trống. Khoảng trống của luật đang tạm dừng nằm chờ
-// tới khi luật chạy lại. $1: thẻ mới, $2: số giây giữ việc, $3: số giây chờ lâu nhất sau
+// tới khi luật chạy lại; khoảng sinh ra lúc luật đang Bật (alert_only) thì chờ tới khi
+// luật đang Bật (06.16 mục 7). $1: thẻ mới, $2: số giây giữ việc, $3: số giây chờ lâu nhất sau
 // một lần lỗi (maxGapBackoff); giờ hẹn xa hơn thế là đồng hồ PostgreSQL vừa lùi.
 const claimGapSQL = `
 UPDATE scan_task t SET claim_id = $1, claimed_until = clock_timestamp() + make_interval(secs => $2)
@@ -125,6 +126,7 @@ FROM rule r, rule_version v
 WHERE r.rule_id = t.rule_id AND v.rule_id = r.rule_id AND v.version = r.version AND t.task_id = (
   SELECT g.task_id FROM scan_task g JOIN rule q USING (rule_id)
   WHERE g.kind = 'gap' AND g.state = 'active' AND q.deleted_at IS NULL AND q.mode IN ('trial', 'alert')
+    AND (NOT g.alert_only OR q.mode = 'alert')
     AND NOT g.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3)
     AND (g.claimed_until IS NULL OR NOT g.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $2))
   ORDER BY g.next_run_at, g.task_id LIMIT 1 FOR UPDATE OF g SKIP LOCKED)` + claimedColumns

@@ -1,6 +1,6 @@
 -- +goose Up
 -- Chạy thử trên dữ liệu cũ (06.16 mục 3.2, 5): hai cột của việc loại preview mà bản
--- 00001 chưa có. Đề xuất của người viết, chưa chốt. Bảng scan_task đã có dữ liệu nên
+-- 00001 chưa có. Đã chốt (người dùng, 24/12/2026). Bảng scan_task đã có dữ liệu nên
 -- ALTER phải chờ khoá độc quyền; quá 5 giây thì bỏ, không chặn mọi lượt quét đang chờ
 -- sau nó.
 SET LOCAL lock_timeout = '5s';

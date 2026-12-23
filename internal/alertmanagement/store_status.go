@@ -51,7 +51,7 @@ type StatusChange struct {
 // StatusProblem là lý do một cảnh báo không đổi được.
 type StatusProblem struct {
 	ID     alertcontract.AlertID // Cảnh báo gặp vấn đề.
-	Reason string                // contract.NotFoundReason, ChangedReason hoặc TransitionReason.
+	Reason string                // contract.NotFoundReason, ViewOnlyReason, ChangedReason hoặc TransitionReason.
 }
 
 // StatusEntry là một lần đổi trạng thái đã ghi.
@@ -93,16 +93,17 @@ func (s *Store) SetStatus(ctx context.Context, scope Scope, change StatusChange)
 		type row struct {
 			status string
 			seq    int64
+			owned  bool // false: người đổi chỉ được xem cảnh báo này.
 		}
 		current := map[alertcontract.AlertID]row{}
 		if err := eachRow(ctx, tx, `
-			SELECT a.alert_id, a.status, a.status_seq FROM alert AS a
+			SELECT a.alert_id, a.status, a.status_seq, `+ownedAlert+` FROM alert AS a
 			WHERE `+visibleAlert+` AND a.alert_id = ANY ($3::bytea[])
 			ORDER BY a.alert_id
 			FOR NO KEY UPDATE OF a`, args, func(rows *sql.Rows) error {
 			var id []byte
 			var r row
-			if err := rows.Scan(&id, &r.status, &r.seq); err != nil {
+			if err := rows.Scan(&id, &r.status, &r.seq, &r.owned); err != nil {
 				return err
 			}
 			current[alertcontract.AlertID(id)] = r
@@ -122,6 +123,8 @@ func (s *Store) SetStatus(ctx context.Context, scope Scope, change StatusChange)
 			switch {
 			case !found:
 				problems = append(problems, StatusProblem{ID: target.ID, Reason: contract.NotFoundReason})
+			case !now.owned: // Xem được nhưng ngoài phạm vi: cảnh báo tình trạng.
+				problems = append(problems, StatusProblem{ID: target.ID, Reason: contract.ViewOnlyReason})
 			case now.seq != target.Seq:
 				problems = append(problems, StatusProblem{ID: target.ID, Reason: contract.ChangedReason})
 			case now.status == change.To: // Đã ở trạng thái đó: bỏ qua, không phải lỗi.

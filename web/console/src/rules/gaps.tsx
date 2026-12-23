@@ -22,15 +22,17 @@ function range({ from, to }: Scan): string {
   return `${machineTime(from)} đến ${machineTime(to)}`;
 }
 
-// Tình trạng của một khoảng trống. stopped: luật đang không chạy nên việc quét bù nằm chờ (06.16 mục 7).
-function gapState({ state, last_error }: Scan, stopped: boolean): string {
+// Tình trạng của một khoảng trống. mode là chế độ của luật: luật đang không chạy thì việc quét bù nằm chờ, và
+// đoạn sinh ra lúc luật đang bật (alert_only) còn chờ cả khi luật đang chạy thử (06.16 mục 7).
+function gapState({ state, last_error, alert_only }: Scan, mode: RuleDetail["mode"]): string {
   switch (state) {
     case "waiting": return "Chờ quyết";
     case "done": return "Đã quét";
     case "skipped": return "Đã bỏ qua";
     case "lost": return "Đã mất, không quét được nữa";
     case "active":
-      if (stopped) return "Chờ luật chạy lại";
+      if (mode !== "trial" && mode !== "alert") return "Chờ luật chạy lại";
+      if (alert_only && mode === "trial") return "Chờ luật bật cảnh báo";
       return last_error ? `Đang thử lại (${last_error})` : "Đang quét bù";
   }
 }
@@ -239,8 +241,12 @@ export function GapSection({ rule }: { rule: RuleDetail }) {
 
   function backfill(gap: Scan) {
     setNotice(undefined);
-    resolve.mutate({ gap, scan: true, note: "" }, { onSuccess: () => setNotice({ text: "Đã bắt đầu quét bù." }) });
+    const held = gap.alert_only && rule.mode !== "alert"; // Quyết được, nhưng chưa quét ngay.
+    resolve.mutate({ gap, scan: true, note: "" }, {
+      onSuccess: () => setNotice({ text: held ? "Đã ghi quyết định. Đoạn được quét khi luật bật cảnh báo." : "Đã bắt đầu quét bù." }),
+    });
   }
+  const undone = gaps.filter((gap) => gap.state === "waiting" || gap.state === "active");
 
   const columns = ["Lý do", "Phần chưa quét", "Tình trạng", ...(canWrite ? ["Quyết định"] : [])];
   return <section aria-labelledby={titleID} className="space-y-3 rounded-lg border border-border bg-card p-4">
@@ -257,7 +263,7 @@ export function GapSection({ rule }: { rule: RuleDetail }) {
               gapReasonLabels[gap.reason] ?? gap.reason,
               // Đoạn đã quét xong thì đầu đã đuổi kịp cuối, nên chỉ nói điểm cuối.
               gap.state === "done" ? `Đã quét hết đến ${machineTime(gap.to)}` : range(gap),
-              gapState(gap, !running),
+              gapState(gap, rule.mode),
               ...(canWrite ? [gap.state === "waiting" && <div className="flex flex-wrap gap-2">
                 <Button variant="outline" disabled={resolve.isPending} onClick={() => backfill(gap)}>Quét bù</Button>
                 <Button variant="outline" disabled={resolve.isPending} onClick={() => {
@@ -271,8 +277,11 @@ export function GapSection({ rule }: { rule: RuleDetail }) {
     {scans.data?.truncated && <p role="status" className="text-sm text-muted-foreground">
       Danh sách chưa đủ: chỉ hiện 200 việc quét, đoạn chưa xong đứng trước. Quyết bớt đoạn đang chờ thì đoạn sau hiện ra.
     </p>}
-    {rule.mode === "trial" && gaps.some((gap) => gap.state === "waiting" || gap.state === "active") && <p className="text-sm text-muted-foreground">
+    {rule.mode === "trial" && undone.some((gap) => !gap.alert_only) && <p className="text-sm text-muted-foreground">
       Luật đang chạy thử: đoạn được quét lúc này chỉ đếm kết quả khớp, không tạo cảnh báo, và không tự quét lại khi bật cảnh báo.
+    </p>}
+    {rule.mode === "trial" && undone.some((gap) => gap.alert_only) && <p className="text-sm text-muted-foreground">
+      Đoạn sinh ra lúc luật đang bật cảnh báo được giữ lại: chỉ quét khi luật bật cảnh báo trở lại.
     </p>}
     {gaps.some((gap) => gap.reason === "overflow" && gap.state === "waiting") && <p className="text-sm text-muted-foreground">
       Đoạn quá nhiều kết quả: nên thu hẹp luật trước rồi mới quét bù.

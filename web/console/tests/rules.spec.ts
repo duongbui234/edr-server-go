@@ -607,7 +607,8 @@ function scan(item: Rule, edit: Partial<Scan> = {}): Scan {
   return {
     scan_id: "0190f3c2-7a11-7c55-9d0e-00000000a001", rule_id: item.rule_id, kind: "preview", reason: "", state: "active",
     rule_version: item.version, range_from: "2026-12-21T03:00:00.000Z", from: "2026-12-22T03:00:00.000Z",
-    to: now, matches: 12, alerts: 4, partial: false, last_error: "", ...edit,
+    to: now, matches: 12, alerts: 4, partial: false, last_error: "",
+    alert_only: false, scoped: false, counts_hidden: false, ...edit,
   };
 }
 
@@ -829,6 +830,37 @@ test("chạy lại ở chế độ chạy thử thì hộp hỏi và mục kho�
   await expect(ask).not.toContainText("tạo cảnh báo còn thiếu");
   await ask.getByRole("button", { name: "Để sau" }).click();
   await expect(gapSection(page)).toContainText("Luật đang chạy thử: đoạn được quét lúc này chỉ đếm kết quả khớp");
+});
+
+test("đoạn của lúc luật bật được giữ lại khi luật đang chạy thử", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const item = rule(1, { name: "Luật đang sửa", mode: "trial" });
+  await serveRule(page, item);
+  await serveGaps(page, item, { scans: [gap(item, { reason: "failed", state: "active", alert_only: true })] });
+  await page.goto(`/rules/${item.rule_id}`);
+
+  await expect(gapSection(page).getByRole("row", { name: /Chờ luật bật cảnh báo/ })).toBeVisible();
+  await expect(gapSection(page)).toContainText("chỉ quét khi luật bật cảnh báo trở lại");
+  await expect(gapSection(page)).not.toContainText("chỉ đếm kết quả khớp");
+});
+
+test("người bị giới hạn nhóm được báo số đếm của lượt thử chỉ tính nhóm của họ", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const item = rule(1);
+  await serveRule(page, item);
+  await servePreviews(page, item, { scans: [scan(item, { scoped: true, matches: 2, alerts: 1 })] });
+  await page.goto(`/rules/${item.rule_id}`);
+  await expect(page.getByText("Chỉ đếm Máy trong các nhóm bạn được xem.")).toBeVisible();
+});
+
+test("lượt thử không còn tính được theo nhóm thì không hiện số nào", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const item = rule(1);
+  await serveRule(page, item);
+  await servePreviews(page, item, { scans: [scan(item, { state: "done", scoped: true, counts_hidden: true, matches: 0, alerts: 0 })] });
+  await page.goto(`/rules/${item.rule_id}`);
+  await expect(page.getByText("không còn tính được số theo nhóm Máy của bạn")).toBeVisible();
+  await expect(page.getByText("Không sự kiện nào khớp.")).toBeHidden();
 });
 
 test("danh sách việc quét bị cắt thì mục khoảng trống nói rõ còn đoạn không hiện", async ({ page }) => {

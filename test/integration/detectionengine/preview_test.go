@@ -181,7 +181,6 @@ func TestPreviewSamplesStayInTheViewersGroups(t *testing.T) {
 	l.previewStep(t, hit("a", 3))
 
 	viewer := actor() // Read-only xem được.
-	viewer.AllGroups = true
 	got := api.matchesOf(t, viewer, id, 0)
 
 	require.Len(t, got, 3)
@@ -197,12 +196,12 @@ func TestPreviewSamplesStayInTheViewersGroups(t *testing.T) {
 	require.Equal(t, "b", got[1].GetEntity(), "trong một lát, sự kiện mới hơn đứng trước")
 	require.Len(t, api.matchesOf(t, viewer, id, 2), 2)
 
-	limited := analyst()
-	limited.GroupIds = []string{groupB.String()}
-	got = api.matchesOf(t, limited, id, 0)
+	got = api.matchesOf(t, limitedTo(groupB), id, 0)
 	require.Len(t, got, 1)
 	require.Equal(t, agentID(2).String(), got[0].GetAgentId())
-	require.Empty(t, api.matchesOf(t, analyst(), id, 0), "không được xem nhóm nào thì không thấy dòng nào")
+	none := analyst()
+	none.AllGroups = false
+	require.Empty(t, api.matchesOf(t, none, id, 0), "không được xem nhóm nào thì không thấy dòng nào")
 }
 
 // total cộng mọi dòng của số đo name mà sổ khớp đếm.

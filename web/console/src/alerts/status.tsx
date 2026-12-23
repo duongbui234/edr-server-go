@@ -56,7 +56,8 @@ function Refused({ refused }: { refused: (StatusTarget & { code: string })[] }) 
         {item.label}: {item.code === "ALERT_CHANGED"
           ? changed.indexOf(item) < maxLookups ? <ChangedBy alertID={item.alert_id} sentSeq={item.status_seq} /> : "vừa được người khác đổi"
           : item.code === "ALERT_TRANSITION_INVALID" ? "đã đóng, hãy chuyển sang Đang xử lý trước"
-            : "không còn, hoặc nằm ngoài nhóm bạn được xem"}
+            : item.code === "ALERT_VIEW_ONLY" ? "chỉ tài khoản được xem mọi nhóm Máy mới đổi được trạng thái"
+              : "không còn, hoặc nằm ngoài nhóm bạn được xem"}
       </li>)}
     </ul>
   </div>;

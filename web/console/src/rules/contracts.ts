@@ -75,6 +75,10 @@ const scanSchema = z.object({
   alerts: count, // Số cảnh báo dự kiến trong phần đã xét.
   partial: z.boolean(), // true: kết quả chưa đủ.
   last_error: z.string(), // Mã lỗi; lượt bị bỏ (skipped) mà rỗng là người dùng huỷ.
+  // Ba cờ sau mặc định false, nên bản server chưa gửi vẫn đọc được.
+  alert_only: z.boolean().default(false), // Khoảng trống chỉ được quét khi luật đang bật cảnh báo.
+  scoped: z.boolean().default(false), // matches và alerts chỉ tính các nhóm Máy người xem được thấy.
+  counts_hidden: z.boolean().default(false), // Không tính được số theo nhóm: không hiện số.
 });
 // truncated: còn việc quét không nằm trong items vì quá 200. Server bỏ trường này khi danh sách đủ.
 export const scanListSchema = z.object({ items: z.array(scanSchema), truncated: z.boolean().default(false) });

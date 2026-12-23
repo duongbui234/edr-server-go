@@ -50,6 +50,10 @@ type scanJSON struct {
 	Alerts      uint64  `json:"alerts"`       // Số cảnh báo dự kiến trong phần đã quét.
 	Partial     bool    `json:"partial"`      // Kết quả chưa đủ.
 	LastError   string  `json:"last_error"`   // Mã lỗi gần nhất, không có nội dung sự kiện.
+	AlertOnly   bool    `json:"alert_only"`   // Khoảng trống chỉ được quét khi luật đang Bật cảnh báo.
+	Scoped      bool    `json:"scoped"`       // Số đếm chỉ tính các nhóm Máy người xem được thấy.
+
+	CountsHidden bool `json:"counts_hidden"` // Không tính được số theo nhóm: console không hiện số.
 }
 
 // matchListJSON là vài kết quả mẫu.
@@ -131,6 +135,10 @@ func publicScan(s *dev1.Scan) scanJSON {
 		Alerts:      s.GetAlerts(),          // Số cảnh báo dự kiến.
 		Partial:     s.GetPartial(),         // true thì con số trên chỉ là chặn dưới.
 		LastError:   s.GetLastError(),       // Mã lỗi gần nhất.
+		AlertOnly:   s.GetAlertOnly(),       // Đoạn chờ luật Bật.
+		Scoped:      s.GetScoped(),          // Console nói rõ số chỉ tính nhóm được xem.
+
+		CountsHidden: s.GetCountsHidden(), // Console hiện dấu gạch thay cho số 0.
 	}
 	if s.GetRangeFrom() != nil {
 		from := eventTime(s.GetRangeFrom())

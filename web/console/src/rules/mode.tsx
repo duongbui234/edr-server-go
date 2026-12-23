@@ -33,7 +33,7 @@ function choices({ mode, resume_mode }: Rule): Choice[] {
 
 // Câu nói trước hệ quả của việc đổi chế độ.
 const hints: Readonly<Record<Rule["mode"], string>> = {
-  draft: "Chạy thử đếm số lần khớp trên sự kiện mới mà không tạo cảnh báo. Luật vừa bật chỉ xét sự kiện từ lúc bật.",
+  draft: "Chạy thử đếm số lần khớp trên sự kiện mới mà không tạo cảnh báo. Luật vừa bật chỉ xét sự kiện từ lúc bật; luật đếm còn tính cả sự kiện trước đó còn trong cửa sổ đếm.",
   trial: "Đang chạy thử: kết quả khớp chỉ được đếm, chưa tạo cảnh báo.",
   alert: "Tạm dừng rồi chạy lại để lại một khoảng trống, chờ người quyết có quét bù không.",
   paused: "Chạy lại để lại một khoảng trống từ lúc tạm dừng, chờ người quyết có quét bù không.",

@@ -150,7 +150,11 @@ func (s *server) writer(ctx context.Context, actor *am.AdminActor, action string
 	if err != nil || ip.Zone() != "" {
 		return ledger.Author{}, status.Error(codes.PermissionDenied, "thiếu địa chỉ của người dùng")
 	}
-	by := ledger.Author{UserID: uuid.MustParse(actor.GetUserId()), IP: ip, Request: requestID(ctx)} // checkActor đã kiểm UUID.
+	view, err := viewerScope(actor) // Số đếm trong phản hồi của lần ghi cũng theo phạm vi nhóm.
+	if err != nil {
+		return ledger.Author{}, err
+	}
+	by := ledger.Author{UserID: uuid.MustParse(actor.GetUserId()), IP: ip, Request: requestID(ctx), View: view} // checkActor đã kiểm UUID.
 	if !canWrite(actor.GetRole()) {
 		s.refused(ctx, by, action, id, "forbidden")
 		return ledger.Author{}, status.Error(codes.PermissionDenied, "vai trò này không được viết luật")

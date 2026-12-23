@@ -24,7 +24,7 @@ import (
 
 // analyst là một SOC Analyst đã qua Check, người được viết luật.
 func analyst() *am.AdminActor {
-	return &am.AdminActor{UserId: uuid.NewString(), Role: "soc_analyst", Ip: "192.0.2.7"}
+	return &am.AdminActor{UserId: uuid.NewString(), Role: "soc_analyst", Ip: "192.0.2.7", AllGroups: true}
 }
 
 // filterRule là nội dung một luật lọc hợp lệ, có đủ mọi trường. Mỗi ca đổi đúng phần

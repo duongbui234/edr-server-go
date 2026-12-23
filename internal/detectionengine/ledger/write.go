@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
 
@@ -37,6 +38,9 @@ type Author struct {
 	UserID  uuid.UUID  // Ghi vào rule_version.created_by và kiểm toán.
 	IP      netip.Addr // Địa chỉ trình duyệt mà API Gateway thấy, cho kiểm toán.
 	Request uuid.UUID  // ID yêu cầu do API Gateway cấp, để nối kiểm toán với log.
+	// View là phạm vi nhóm người làm được xem. Số đếm trong phản hồi của lần ghi chỉ
+	// tính phần đó, như khi xem. Zero: không nhóm nào.
+	View eventread.Scope
 }
 
 // auditDetails là phiên bản và chế độ trước, sau thay đổi (06.16 mục 10). Truy vấn nằm
@@ -123,7 +127,7 @@ func (l *Ledger) CreateRule(ctx context.Context, rec *audit.Recorder, by Author,
 			return err
 		}
 		var err error
-		if out, err = l.ruleIn(ctx, tx, id); err != nil {
+		if out, err = l.ruleIn(ctx, tx, id, by.View); err != nil {
 			return err
 		}
 		// VersionAfter, ModeAfter vào kiểm toán: luật mới ra đời ở phiên bản và chế độ nào.
@@ -206,7 +210,7 @@ func (l *Ledger) AddVersion(ctx context.Context, rec *audit.Recorder, by Author,
 			WHERE rule_id = $1 AND kind = 'gap' AND state = 'active'`, id); err != nil {
 			return fmt.Errorf("đặt lại khoảng trống của luật: %w", err)
 		}
-		if out, err = l.ruleIn(ctx, tx, id); err != nil {
+		if out, err = l.ruleIn(ctx, tx, id, by.View); err != nil {
 			return err
 		}
 		return by.succeeded(ctx, tx, rec, ActionUpdate, id, auditDetails{
@@ -245,9 +249,10 @@ func insertVersion(ctx context.Context, tx *sql.Tx, id uuid.UUID, version uint32
 }
 
 // ruleIn đọc luật id trong tx, để phản hồi mang đúng trạng thái mà giao dịch vừa ghi.
-func (l *Ledger) ruleIn(ctx context.Context, tx *sql.Tx, id uuid.UUID) (RuleStatus, error) {
+// viewer giới hạn số khớp như ở Rules.
+func (l *Ledger) ruleIn(ctx context.Context, tx *sql.Tx, id uuid.UUID, viewer eventread.Scope) (RuleStatus, error) {
 	// Valid: chỉ đọc đúng luật này.
-	found, err := l.rules(ctx, tx, uuid.NullUUID{UUID: id, Valid: true})
+	found, err := l.rules(ctx, tx, uuid.NullUUID{UUID: id, Valid: true}, viewer)
 	if err != nil {
 		return RuleStatus{}, err
 	}

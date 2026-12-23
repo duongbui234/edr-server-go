@@ -627,7 +627,7 @@ Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đ�
 | 7 | Cooldown 5 phút, mỗi luật chỉnh được 0–24 giờ | 06.16 mục 8.1 |
 | 8 | Cảnh báo đã đóng thì giữ nguyên, hiện "còn N lần sau khi đóng"; số đếm luôn ở đầu trang Cảnh báo | 06.19 mục 5.3, 10 |
 | 9 | Không bắt buộc chạy thử; bật luật chưa từng thử thì phải xác nhận | 06.16 mục 3.2 |
-| 10 | Luật mới bật chỉ xét sự kiện lưu từ lúc đó. Quá khứ chỉ xem qua chạy thử 1–7 ngày | 06.16 mục 3.2 |
+| 10 | Luật mới bật chỉ xét sự kiện lưu từ lúc đó. Quá khứ chỉ xem qua chạy thử 1–7 ngày. **Làm rõ 24/12/2026 (người dùng):** luật đếm còn đếm sự kiện trước lúc bật đang nằm trong cửa sổ đếm | 06.16 mục 3.2 |
 | 11 | Administrator và SOC Analyst sửa luật, Read-only chỉ xem. Mọi thay đổi có phiên bản và kiểm toán | 06.16 mục 10, 06.23 mục 1.2 |
 | 12 | Trần 1.000 kết quả một cảnh báo; 50.000 một luật một ngày thì hạ còn 20; 100.000 thì ngừng tới hết ngày. Ngày bắt đầu 03:00 giờ Việt Nam | 06.16 mục 4.2 |
 | 13 | IoC đối chiếu bằng lượt quét, không gắn nhãn lúc ghi | ADR 0013, 04.3 mục 9.11 |

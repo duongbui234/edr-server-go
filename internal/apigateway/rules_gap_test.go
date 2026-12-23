@@ -35,7 +35,8 @@ var gapScan = &dev1.Scan{
 
 const gapScanJSON = `{"scan_id":"` + scanID + `","rule_id":"` + ruleID + `","kind":"gap","reason":"manual","state":"active",
 	"rule_version":0,"range_from":null,"from":"2026-12-22T00:00:00.000Z","to":"2026-12-22T01:00:00.000Z",
-	"matches":0,"alerts":0,"partial":false,"last_error":""}`
+	"matches":0,"alerts":0,"partial":false,"last_error":"",
+	"alert_only":false,"scoped":false,"counts_hidden":false}`
 
 // seenRange là hai trường đoạn đang thấy trong thân yêu cầu quyết, đúng đoạn của gapScan.
 const seenRange = `"from":"2026-12-22T00:00:00.000Z","to":"2026-12-22T01:00:00.000Z"`

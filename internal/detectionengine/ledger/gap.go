@@ -114,6 +114,9 @@ func (l *Ledger) ResolveGap(ctx context.Context, rec *audit.Recorder, by Author,
 		if out, err = readScan(ctx, tx, d.Gap); err != nil {
 			return err
 		}
+		if err := scopeCounts(ctx, tx, by.View, &out); err != nil {
+			return err
+		}
 		event := by.event(d.Action(), rule)
 		event.OperationReason = d.Note
 		// ScanID, From, To vào kiểm toán: đã quyết đoạn nào.
@@ -176,11 +179,16 @@ func (l *Ledger) StartRescan(ctx context.Context, rec *audit.Recorder, by Author
 		if !req.From.Before(req.To) || req.To.After(mark) || req.From.Before(h.StoreNow.Add(-h.LongestRetention)) {
 			return ErrRescanRange
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to)
-			VALUES ($1, $2, 'gap', 'manual', 'active', $3, $4)`, id, req.Rule, req.From, req.To); err != nil {
+		// alert_only: yêu cầu lúc đang Bật là muốn có cảnh báo, nên đoạn chờ nếu luật bị chuyển
+		// sang Chạy thử trước khi quét xong.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, alert_only)
+			VALUES ($1, $2, 'gap', 'manual', 'active', $3, $4, $5)`, id, req.Rule, req.From, req.To, r.mode == "alert"); err != nil {
 			return fmt.Errorf("tạo việc quét lại: %w", err)
 		}
 		if out, err = readScan(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := scopeCounts(ctx, tx, by.View, &out); err != nil {
 			return err
 		}
 		// ScanID, From, To vào kiểm toán: đã yêu cầu quét lại đoạn nào.

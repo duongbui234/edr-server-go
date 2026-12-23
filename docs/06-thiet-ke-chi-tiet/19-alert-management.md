@@ -24,6 +24,8 @@
 
 **Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026), khi duyệt đợt 1. (1) Đăng nhập xong mở trang Cảnh báo. Sửa theo: mục 9. (2) Cảnh báo tài khoản hiện tên đăng nhập, mọi vai thấy cảnh báo đều thấy tên. Sửa theo: mục 3.2, việc mở 11. (3) Lọc theo Máy sau khi Máy cài lại Agent sang nhóm khác giữ kết quả rỗng. Sửa theo: việc mở 10.
 
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026), khi duyệt đợt 2 của Phase 3. (1) Tài khoản bị giới hạn nhóm xem được cảnh báo tình trạng phát hiện nhưng không đổi được trạng thái; thêm mã `ALERT_VIEW_ONLY`. Sửa theo: mục 5.2, 6.1, khối Protobuf ở mục 10; [06.16](16-detection-engine-va-luat.md) mục 8.3, 10. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -493,6 +495,7 @@ Giữa hai câu, Go kiểm từng cảnh báo theo thứ tự:
 | Kiểm | Mã | Ví dụ |
 | --- | --- | --- |
 | Có trong kết quả câu (1) | `ALERT_NOT_FOUND` | Đã bị xoá theo hạn, hoặc ngoài phạm vi nhóm. Không nói rõ là trường hợp nào |
+| Người gọi được đổi, không chỉ được xem | `ALERT_VIEW_ONLY` | Người bị giới hạn nhóm bấm "Đang xử lý" trên cảnh báo tình trạng (mục 6.1) |
 | `status_seq` bằng số người dùng gửi | `ALERT_CHANGED` | Bình bấm sau An |
 | Trạng thái hiện tại khác trạng thái mới | Không phải lỗi | Bỏ qua cảnh báo đó, không ghi lịch sử |
 | Bước chuyển có trong bảng | `ALERT_TRANSITION_INVALID` | Đã xử lý sang Cảnh báo sai |
@@ -515,7 +518,9 @@ Mỗi cảnh báo trả về còn mang cờ `still_active`, tính bằng đúng 
 
 ### 6.1 Phạm vi nhóm
 
-Người có toàn bộ nhóm thấy mọi cảnh báo. Người có danh sách nhóm thấy cảnh báo có **ít nhất một** bản cài thuộc các nhóm đó. Cảnh báo không gắn bản cài nào, ví dụ khoá tài khoản hay luật bị lỗi, chỉ người có toàn bộ nhóm mới thấy.
+Người có toàn bộ nhóm thấy mọi cảnh báo. Người có danh sách nhóm thấy cảnh báo có **ít nhất một** bản cài thuộc các nhóm đó. Cảnh báo không gắn bản cài nào, ví dụ khoá tài khoản, chỉ người có toàn bộ nhóm mới thấy.
+
+**Ngoại lệ: cảnh báo tình trạng phát hiện** (**đã chốt**, người dùng, 24/12/2026). Cảnh báo nguồn `system`, không gắn bản cài và có `rule_id` là luật "Tình trạng phát hiện" ([06.16 mục 8.3](16-detection-engine-va-luat.md)) thì ai có `alerts.read` đều thấy, trong danh sách, số đếm và chi tiết: chúng không mang dữ liệu của Máy nào, và người trực cần biết luật đang lỗi hay chậm. Người bị giới hạn nhóm chỉ xem; đổi trạng thái thì trả `ALERT_VIEW_ONLY` và cả yêu cầu không đổi gì, vì trạng thái là chung cho mọi nhóm.
 
 Trong chi tiết, danh sách Máy và sự kiện chỉ gồm phần thuộc phạm vi, kèm câu "còn Máy ngoài phạm vi của bạn" khi có bản cài mà người xem không thấy dòng nào. Số lần và đối tượng là của cả cảnh báo. Ở bản 01/04 mọi tài khoản có toàn bộ nhóm (04.3 mục 15), nên chỗ này mới là khung; phần còn để ngỏ ở việc mở 3.
 
@@ -903,7 +908,7 @@ message SetAlertStatusResponse {
 // Lý do một cảnh báo không đổi được.
 message AlertProblem {
   string alert_id = 1; // Cảnh báo gặp vấn đề.
-  string reason = 2; // ALERT_NOT_FOUND, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
+  string reason = 2; // ALERT_NOT_FOUND, ALERT_VIEW_ONLY, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
 }
 ```
 
