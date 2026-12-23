@@ -230,7 +230,11 @@ func TestGetAlertJSON(t *testing.T) {
 		Alert: sampleAlert, Description: "Sai mật khẩu năm lần", AgentsOutsideScope: true,
 		Agents:      []*alertsv1.AlertAgent{{AgentId: "6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11", LastSeenAt: seen}},
 		Observables: []*alertsv1.AlertObservable{{Name: "src_endpoint.ip", TypeId: 2, Value: "198.51.100.7"}},
-		Pulses:      []*alertsv1.AlertPulse{{ReceivedAt: seen}, {ReceivedAt: seen, EventCount: 1000}},
+		Events: []*alertsv1.AlertEvent{
+			{EventId: "aa11", AgentId: "6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11", Time: seen, ExpiresAt: seen, DispositionId: proto.Uint32(3)},
+			{EventId: "bb22", AgentId: "6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11", Time: seen, ExpiresAt: seen},
+		},
+		Pulses: []*alertsv1.AlertPulse{{ReceivedAt: seen}, {ReceivedAt: seen, EventCount: 1000}},
 		History: []*alertsv1.AlertStatusChange{{
 			From: alertsv1.AlertStatus_ALERT_STATUS_NEW, To: alertsv1.AlertStatus_ALERT_STATUS_IN_PROGRESS,
 			Reason: "đang xem", ChangedBy: "an", ChangedAt: seen,
@@ -241,6 +245,8 @@ func TestGetAlertJSON(t *testing.T) {
 	require.JSONEq(t, `{`+sampleJSON+`,"description":"Sai mật khẩu năm lần","agents_outside_scope":true,
 		"agents":[{"agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","group_id":"","hostname":"","last_seen_at":"2026-12-23T02:30:00.000Z"}],
 		"observables":[{"name":"src_endpoint.ip","type_id":2,"value":"198.51.100.7"}],
+		"events":[{"event_id":"aa11","agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","time":"2026-12-23T02:30:00.000Z","expires_at":"2026-12-23T02:30:00.000Z","disposition_id":3},
+			{"event_id":"bb22","agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","time":"2026-12-23T02:30:00.000Z","expires_at":"2026-12-23T02:30:00.000Z","disposition_id":null}],
 		"pulses":[{"received_at":"2026-12-23T02:30:00.000Z","event_count":0},{"received_at":"2026-12-23T02:30:00.000Z","event_count":1000}],
 		"history":[{"from":"new","to":"in_progress","reason":"đang xem","changed_by":"an","changed_at":"2026-12-23T02:30:00.000Z"}]}`,
 		w.Body.String())

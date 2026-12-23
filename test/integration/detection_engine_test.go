@@ -41,6 +41,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/detectionengine"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/health"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
@@ -74,6 +75,7 @@ func TestCertutilOnKT05BecomesOneAlert(t *testing.T) {
 	require.NoError(t, detectionengine.Seed(t.Context()))
 	require.NoError(t, detectionengine.Seed(t.Context()), "Compose chạy lại lệnh này ở mỗi lần khởi động")
 	scale := lab.rule(t, certutilQuery)
+	lab.pauseForwardRules(t) // Cuối bài đếm matches_total của đúng hai luật certutil.
 	stop := lab.start(t)
 
 	kt05, second, marker := uuid.NewString(), uuid.NewString(), uuid.NewString()
@@ -274,8 +276,9 @@ func TestEngineServesRulesToAPIGateway(t *testing.T) {
 
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		resp, err := client.ListRules(t.Context(), &dev1.ListRulesRequest{Actor: actor})
-		// Hai luật của test và luật "Tình trạng phát hiện" do dịch vụ tự tạo.
-		if !assert.NoError(c, err) || !assert.Len(c, resp.GetRules(), 3) {
+		// Hai luật của test và ba luật đi kèm server do dịch vụ tự tạo: "Cảnh báo tại
+		// máy", "Can thiệp Agent" và "Tình trạng phát hiện".
+		if !assert.NoError(c, err) || !assert.Len(c, resp.GetRules(), 5) {
 			return
 		}
 		rules := map[string]*dev1.Rule{}
@@ -487,6 +490,24 @@ func (l *engineLab) rule(t *testing.T, query string) uuid.UUID {
 		require.NoError(t, err)
 	}
 	return id
+}
+
+// pauseForwardRules tạo trước hai luật chuyển điều Agent báo lên rồi tạm dừng chúng,
+// trước khi engine chạy. Kho dùng chung nhận cả phát hiện mà test chạy song song đẩy
+// vào, nên bài nào đếm số đo của engine không được để hai luật này khớp.
+func (l *engineLab) pauseForwardRules(t *testing.T) {
+	t.Helper()
+	recorder := audit.New(detectionengine.Name, slog.New(slog.NewTextHandler(t.Output(), nil)), prometheus.NewRegistry())
+	created, err := ledger.New(l.db, ledger.Options{}).EnsureForwardRules(t.Context(), l.store.horizon(t).Horizon, recorder)
+	require.NoError(t, err)
+	require.Equal(t, 2, created)
+	for _, stmt := range []string{
+		`UPDATE rule SET mode = 'paused', resume_mode = 'alert' WHERE source = 'system'`,
+		`UPDATE scan_task SET state = 'stopped' WHERE rule_id IN (SELECT rule_id FROM rule WHERE source = 'system')`,
+	} {
+		_, err := l.db.ExecContext(t.Context(), stmt)
+		require.NoError(t, err)
+	}
 }
 
 // alerts đọc mọi bản tin của luật rule trên topic từ lúc dựng lab, theo thứ tự ghi.

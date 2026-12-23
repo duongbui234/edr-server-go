@@ -113,6 +113,19 @@ func (s *Server) GetAlert(ctx context.Context, req *alertsv1.GetAlertRequest) (*
 			AgentId: a.ID.String(), GroupId: group, Hostname: a.Hostname, LastSeenAt: timestamppb.New(a.LastSeen),
 		})
 	}
+	for _, e := range d.Events {
+		event := &alertsv1.AlertEvent{
+			EventId:   e.EventID.String(),           // Mở nội dung ở Event Search.
+			AgentId:   e.AgentID.String(),           // Máy nào, đối chiếu với danh sách Máy.
+			Time:      timestamppb.New(e.Time),      // Event Search cần để không tìm ID trong cả kho.
+			ExpiresAt: timestamppb.New(e.ExpiresAt), // Qua giờ này trang ghi "đã quá hạn lưu".
+		}
+		if e.Disposition != 0 { // Vắng mặt khác "chỉ ghi nhận": trang phải ghi là chưa biết.
+			disposition := uint32(e.Disposition) // #nosec G115 -- cột smallint, bên ghi chỉ nhận giá trị dương.
+			event.DispositionId = &disposition
+		}
+		out.Events = append(out.Events, event)
+	}
 	for _, o := range d.Observables {
 		out.Observables = append(out.Observables, &alertsv1.AlertObservable{
 			Name: o.Name, TypeId: uint32(o.Type), Value: o.Value, // #nosec G115 -- cột smallint, bên ghi chỉ nhận giá trị dương.

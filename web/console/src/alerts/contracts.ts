@@ -51,6 +51,13 @@ export const alertDetailSchema = alertSchema.extend({
     type_id: z.number().int(), // Loại theo OCSF, nhãn ở observableLabels.
     value: z.string(),
   })),
+  events: z.array(z.object({
+    event_id: z.string().regex(/^[0-9a-f]{64}$/), // ID sự kiện ở kho, cùng dạng với ID cảnh báo.
+    agent_id: z.uuid(), // Bản cài gửi sự kiện.
+    time: utc, // Giờ phát sinh, theo đồng hồ của Máy.
+    expires_at: utc, // Hạn lưu của sự kiện trong kho.
+    disposition_id: z.number().int().nullable(), // Lớp bảo vệ trên máy đã làm gì; null khi không biết.
+  })), // Sự kiện mẫu trong phạm vi, theo giờ phát sinh, tối đa 50.
   pulses: z.array(z.object({
     received_at: utc, // Giờ nhận bản tin.
     event_count: count, // Số sự kiện mới; 0 khi bản tin chỉ báo còn tiếp diễn.
@@ -104,6 +111,15 @@ export const sourceLabels = {
   system: "Hệ thống",
 } as const;
 
+// Việc lớp bảo vệ trên máy đã làm, theo mã disposition_id của OCSF mà Vector ghi (deploy/vector/event-normalize.vrl).
+const dispositionLabels: Readonly<Record<number, string>> = { 2: "Đã chặn", 3: "Đã cách ly", 5: "Đã xoá", 15: "Chỉ ghi nhận" };
+
+// Lời cho disposition_id của một sự kiện mẫu. null là sự kiện không nói Agent đã làm gì: phải ghi là chưa biết,
+// vì đoán "chỉ ghi nhận" sẽ làm người trực tưởng mối đe doạ vẫn còn, hay ngược lại.
+export function dispositionLabel(id: number | null): string {
+  return id === null ? "Chưa biết" : dispositionLabels[id] ?? `OCSF ${id}`;
+}
+
 // Mức độ theo OCSF mà hợp đồng bản tin cho phép.
 export const severityLabels: Readonly<Record<number, string>> = { 2: "Thấp", 3: "Trung bình", 4: "Cao", 5: "Nghiêm trọng" };
 // Loại đối tượng theo OCSF. Loại 99 không có tên riêng nên trang hiện kèm tên trường.
@@ -116,6 +132,8 @@ export const entityLabels: Readonly<Record<string, string>> = {
   "edr.agent_id": "Máy",
   "edr.machine_id": "Máy",
   "edr.group_id": "Nhóm",
+  "finding_info.types": "Loại phát hiện", // Luật "Cảnh báo tại máy" (06.16 mục 3.4).
+  "edr.tamper_type": "Loại can thiệp", // Luật "Can thiệp Agent".
   // Hai trường dưới đây chỉ có ở cảnh báo "Tình trạng phát hiện" (06.16 mục 8.3): đối tượng gặp lỗi là một
   // luật, hoặc một phần của cả hệ thống.
   "edr.rule_id": "Luật",
@@ -139,16 +157,28 @@ export function alertCount(events: number, partial: boolean): string {
 
 // Thực thể của cảnh báo dưới dạng nhãn và giá trị. Bản cài, Máy, nhóm và tài khoản được ghi bằng UUID
 // trong hồ sơ, nên thay bằng tên khi biết: tên Máy và tên đăng nhập lấy ở chính cảnh báo, tên nhóm lấy ở groups.
-// Mã của edr.check được thay bằng lời.
+// Mã của edr.check được thay bằng lời. Thực thể nhiều trường thì thay từng phần rồi nối bằng " · ".
 export function alertEntity(alert: Alert, groups: GroupNames): { label: string; value: string } {
-  const [field] = alert.entity_fields;
   const label = alert.entity_fields.map((name) => entityLabels[name] ?? name).join(", ");
-  const name = alert.entity_fields.length > 1 ? undefined
-    : field === "edr.agent_id" || field === "edr.machine_id" ? alert.latest_hostname
-      : field === "edr.group_id" ? groups.get(alert.entity_value)
-        : field === "edr.check" ? checkLabels[alert.entity_value]
-          : field === "user.uid" ? alert.account_name : undefined;
-  return { label, value: name || alert.entity_value };
+  const named = (field: string, value: string) => (field === "edr.agent_id" || field === "edr.machine_id" ? alert.latest_hostname
+    : field === "edr.group_id" ? groups.get(value)
+      : field === "edr.check" ? checkLabels[value]
+        : field === "user.uid" ? alert.account_name : undefined) || value || "Không có";
+  if (alert.entity_fields.length < 2) return { label, value: named(alert.entity_fields[0] ?? "", alert.entity_value) };
+  const parts = entityParts(alert.entity_value, alert.entity_fields.length);
+  return { label, value: parts ? parts.map((part, index) => named(alert.entity_fields[index], part)).join(" · ") : alert.entity_value };
+}
+
+// Tách giá trị của thực thể nhiều trường: Detection engine ghi nó thành mảng JSON các chuỗi theo đúng thứ
+// tự trường (06.16 mục 8.1). Trả null khi không phải dạng đó, ví dụ cảnh báo của nguồn khác hoặc giá trị
+// đã bị cắt vì quá dài; khi đó trang hiện nguyên giá trị.
+function entityParts(value: string, fields: number): string[] | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) && parsed.length === fields && parsed.every((part) => typeof part === "string") ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 // Các trạng thái chuyển tới được từ from (06.19 mục 5.1). Chỉ để trang không mời chọn việc chắc chắn bị
