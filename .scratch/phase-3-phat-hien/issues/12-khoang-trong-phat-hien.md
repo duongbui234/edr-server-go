@@ -27,14 +27,20 @@ Bằng chứng (`-race`, PostgreSQL, ClickHouse, Redpanda thật; trang chạy b
 | --- | --- |
 | 1 · hỏi khi chạy lại, "còn 3 giờ chưa quét" | `TestBackfillOfAPausedGapReportsOnlyWhatWasMissed` (`unscanned_seconds` bằng 3 giờ), `rules.spec.ts` ca "chạy lại sau tạm dừng thì được hỏi…" và ca "trả lời Quét bù ngay…" |
 | 2 · quét bù đủ cảnh báo, không báo lặp | `TestBackfillOfAPausedGapReportsOnlyWhatWasMissed`, `TestRescanReadsAChosenRangeAgain`, `TestEngineBackfillsAGap` |
-| 3 · bỏ qua phải có lý do và kiểm toán | `TestSkippingAGapNeedsAReason`, `TestGapRouteRefusals`, `TestGapRoutesNeedRulesWrite`, `rules.spec.ts` ca "bỏ qua một đoạn phải ghi lý do" |
+| 3 · bỏ qua phải có lý do và kiểm toán | `TestSkippingAGapNeedsAReason`, `TestDecidingAGapThatGrewIsRefused`, `TestGapRouteRefusals`, `TestGapRoutesNeedRulesWrite`, `rules.spec.ts` ca "bỏ qua một đoạn phải ghi lý do" |
 | 4 · luật lỗi 10 lần để lại khoảng trống, sửa xong tự quét | `TestRuleIsSkippedAfterTenFailures` (có từ trước), `TestEditingAFailedRuleRetriesItsGapAtOnce`, `TestEngineBackfillsAFixedRule` |
 | 5 · gỡ chặn thì tự quét, đủ ngữ cảnh luật đếm | `TestEngineBackfillsReleasedRecordsWithTheirContext` |
-| 6 · quá hạn lưu hiện là đã mất | `TestDataExpiredBeforeItsScanIsLost`, `TestCleanupKeepsEachTableForItsOwnTime` (đoạn chờ quyết quá hạn thành `lost`), `rules.spec.ts` ca "Read-only thấy đoạn đã mất…" |
+| 6 · quá hạn lưu hiện là đã mất | `TestDataExpiredBeforeItsScanIsLost`, `TestCleanupRecordsDataThatExpiredWhileNothingReadIt`, `TestCleanupKeepsEachTableForItsOwnTime` (đoạn chờ quyết quá hạn thành `lost`), `rules.spec.ts` ca "Read-only thấy đoạn đã mất…" |
 | 7 · quét lại một đoạn tự chọn | `TestRescanReadsAChosenRangeAgain`, `TestRefusedRescans`, `TestGapRoutes`, `rules.spec.ts` ca "quét lại một đoạn tự chọn…" |
 | 8 · dọn mỗi giờ đúng hạn mục 5 | `TestCleanupKeepsEachTableForItsOwnTime`, `TestCleanupWorksThroughMoreThanOneBatch`, `TestCleanupStillDeletesWhenTheStoreIsDown`, `TestCleanupRunsHourly` |
 
-Chưa thêm ca lab nào và chưa chạy lab nào trên máy này.
+**Sau review đợt 2 (23/12/2026):**
+
+- Quyết một đoạn đã đổi từ lúc xem (đợt dò chưa dứt nên đoạn dài thêm) thì bị từ chối `GAP_CHANGED`; hộp hỏi hiện đoạn mới.
+- Phần quá hạn lưu của đoạn chưa ai quét (chờ quyết, đang đợi thử lại, luật tạm dừng) được lượt dọn ghi là đã mất và báo cảnh báo tình trạng. Một bước dọn lỗi không chặn các bước sau (`TestCleanupGoesOnAfterAStepFails`).
+- Luật Chạy thử thì hộp hỏi và mục Khoảng trống nói rõ quét bù không tạo cảnh báo; có đổi quy tắc này không là 06.16 việc mở 17.
+
+Ca lab: `make lab-events` ca 12 (tạm dừng, đăng nhập sai, chạy lại, quét bù, có cảnh báo) và `phase3.spec.ts` (hộp hỏi quét bù, giờ kiểm không điều kiện). Chưa chạy lab nào trên máy này.
 
 **Đề xuất của người viết, chưa chốt:** xem 06.16 dòng thay đổi của ticket 12 và hai phần "Phần khoảng trống đã làm" ở mục 7 và 10. Đáng xem nhất:
 

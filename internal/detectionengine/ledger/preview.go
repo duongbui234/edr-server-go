@@ -301,8 +301,11 @@ ORDER BY (t.state IN ('active', 'waiting')) DESC, t.created_at DESC, t.task_id
 LIMIT $2`
 
 // Scans trả khoảng trống và lượt chạy thử của luật rule, hoặc của mọi luật khi rule
-// không hợp lệ (NULL), nhiều nhất maxScans dòng. Trả lỗi của PostgreSQL.
-func (l *Ledger) Scans(ctx context.Context, rule uuid.NullUUID) ([]Scan, error) {
+// không hợp lệ (NULL), nhiều nhất maxScans dòng.
+//
+// Trả thêm true khi còn việc không nằm trong danh sách, để người xem không tưởng đã thấy
+// hết. Lỗi là lỗi của PostgreSQL.
+func (l *Ledger) Scans(ctx context.Context, rule uuid.NullUUID) ([]Scan, bool, error) {
 	var out []Scan
 	if err := each(ctx, l.db, func(rows *sql.Rows) error {
 		var (
@@ -315,10 +318,13 @@ func (l *Ledger) Scans(ctx context.Context, rule uuid.NullUUID) ([]Scan, error) 
 		s.RangeFrom = rangeFrom.Time
 		out = append(out, s)
 		return nil
-	}, scansSQL, rule, maxScans); err != nil {
-		return nil, fmt.Errorf("đọc việc quét: %w", err)
+	}, scansSQL, rule, maxScans+1); err != nil { // Dòng dư chỉ để biết còn việc nữa.
+		return nil, false, fmt.Errorf("đọc việc quét: %w", err)
 	}
-	return out, nil
+	if len(out) > maxScans {
+		return out[:maxScans], true, nil
+	}
+	return out, false, nil
 }
 
 // Match là một dòng sổ khớp để xem. Chỉ có ID và giờ: nội dung sự kiện lấy ở Event

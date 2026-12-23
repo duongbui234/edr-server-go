@@ -263,6 +263,7 @@ message ListScansRequest {
 // Danh sách việc quét.
 message ListScansResponse {
   repeated Scan scans = 1; // Chưa xong trước, rồi mới nhất trước. Tối đa 200.
+  bool truncated = 2; // true: còn việc quét không nằm trong danh sách vì quá 200.
 }
 
 // Một khoảng trống phát hiện hoặc một lượt chạy thử (bảng scan_task).

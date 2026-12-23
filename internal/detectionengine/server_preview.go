@@ -61,11 +61,11 @@ func (s *server) ListScans(ctx context.Context, req *dev1.ListScansRequest) (*de
 		}
 		rule = uuid.NullUUID{UUID: id, Valid: true}
 	}
-	scans, err := s.book.Scans(ctx, rule)
+	scans, truncated, err := s.book.Scans(ctx, rule)
 	if err != nil {
 		return nil, s.readFailure(ctx, err)
 	}
-	out := &dev1.ListScansResponse{}
+	out := &dev1.ListScansResponse{Truncated: truncated}
 	for _, scan := range scans {
 		out.Scans = append(out.Scans, scanMessage(scan))
 	}

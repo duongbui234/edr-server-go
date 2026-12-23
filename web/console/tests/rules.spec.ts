@@ -831,6 +831,15 @@ test("chạy lại ở chế độ chạy thử thì hộp hỏi và mục kho�
   await expect(gapSection(page)).toContainText("Luật đang chạy thử: đoạn được quét lúc này chỉ đếm kết quả khớp");
 });
 
+test("danh sách việc quét bị cắt thì mục khoảng trống nói rõ còn đoạn không hiện", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const item = rule(1, { name: "Luật ồn" });
+  await serveRule(page, item);
+  await page.route("**/api/v1/rules/*/scans", (route) => route.fulfill({ json: { items: [gap(item)], truncated: true } }));
+  await page.goto(`/rules/${item.rule_id}`);
+  await expect(gapSection(page)).toContainText("Danh sách chưa đủ");
+});
+
 test("bỏ qua một đoạn phải ghi lý do", async ({ page }) => {
   await authenticate(page, "soc_analyst");
   const item = rule(1, { name: "Luật ồn", health: health({ open_gaps: 1, unscanned_seconds: 10_800 }) });

@@ -31,6 +31,8 @@ type previewBody struct {
 // scanListJSON là lượt chạy thử và khoảng trống của một luật.
 type scanListJSON struct {
 	Items []scanJSON `json:"items"` // Chưa xong trước, rồi mới nhất trước.
+	// Truncated true: còn việc quét không nằm trong Items. Vắng mặt là false.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // scanJSON là một việc quét có điểm cuối.
@@ -102,7 +104,10 @@ func (g *gateway) listScans(w http.ResponseWriter, r *http.Request, session *iam
 		writeRuleError(w, session.GetRequestId(), err)
 		return
 	}
-	list := scanListJSON{Items: make([]scanJSON, 0, len(out.GetScans()))} // make thay vì nil để JSON là [] chứ không phải null.
+	list := scanListJSON{
+		Items:     make([]scanJSON, 0, len(out.GetScans())), // make thay vì nil để JSON là [] chứ không phải null.
+		Truncated: out.GetTruncated(),                       // Console nói rõ danh sách chưa đủ.
+	}
 	for _, s := range out.GetScans() {
 		list.Items = append(list.Items, publicScan(s))
 	}

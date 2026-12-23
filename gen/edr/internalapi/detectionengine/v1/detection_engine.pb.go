@@ -1368,7 +1368,8 @@ func (x *ListScansRequest) GetRuleId() string {
 // Danh sách việc quét.
 type ListScansResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Scans         []*Scan                `protobuf:"bytes,1,rep,name=scans,proto3" json:"scans,omitempty"` // Chưa xong trước, rồi mới nhất trước. Tối đa 200.
+	Scans         []*Scan                `protobuf:"bytes,1,rep,name=scans,proto3" json:"scans,omitempty"`          // Chưa xong trước, rồi mới nhất trước. Tối đa 200.
+	Truncated     bool                   `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"` // true: còn việc quét không nằm trong danh sách vì quá 200.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1408,6 +1409,13 @@ func (x *ListScansResponse) GetScans() []*Scan {
 		return x.Scans
 	}
 	return nil
+}
+
+func (x *ListScansResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
 }
 
 // Một khoảng trống phát hiện hoặc một lượt chạy thử (bảng scan_task).
@@ -2283,9 +2291,10 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\ascan_id\x18\x01 \x01(\tR\x06scanId\"n\n" +
 	"\x10ListScansRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x17\n" +
-	"\arule_id\x18\x02 \x01(\tR\x06ruleId\"P\n" +
+	"\arule_id\x18\x02 \x01(\tR\x06ruleId\"n\n" +
 	"\x11ListScansResponse\x12;\n" +
-	"\x05scans\x18\x01 \x03(\v2%.edr.internal.detectionengine.v1.ScanR\x05scans\"\x9f\x03\n" +
+	"\x05scans\x18\x01 \x03(\v2%.edr.internal.detectionengine.v1.ScanR\x05scans\x12\x1c\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"\x9f\x03\n" +
 	"\x04Scan\x12\x17\n" +
 	"\ascan_id\x18\x01 \x01(\tR\x06scanId\x12\x17\n" +
 	"\arule_id\x18\x02 \x01(\tR\x06ruleId\x12\x12\n" +

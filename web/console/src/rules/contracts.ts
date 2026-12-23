@@ -76,7 +76,8 @@ const scanSchema = z.object({
   partial: z.boolean(), // true: kết quả chưa đủ.
   last_error: z.string(), // Mã lỗi; lượt bị bỏ (skipped) mà rỗng là người dùng huỷ.
 });
-export const scanListSchema = z.object({ items: z.array(scanSchema) });
+// truncated: còn việc quét không nằm trong items vì quá 200. Server bỏ trường này khi danh sách đủ.
+export const scanListSchema = z.object({ items: z.array(scanSchema), truncated: z.boolean().default(false) });
 
 // Vài kết quả mẫu của một lượt thử. Nội dung sự kiện mở ở trang Sự kiện.
 export const matchListSchema = z.object({

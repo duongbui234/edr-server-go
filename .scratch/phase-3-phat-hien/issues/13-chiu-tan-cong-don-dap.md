@@ -6,7 +6,7 @@
 
 **Status:** resolved
 
-- [x] Một IP dò 1.000 lần mỗi giây trong 10 phút: có cảnh báo "từ N lần trở lên", có một khoảng trống, các luật khác không trễ.
+- [x] Một IP dò 1.000 lần mỗi giây trong 10 phút: có cảnh báo "từ N lần trở lên", có một khoảng trống, các luật khác chu kỳ nào cũng đọc tới mốc an toàn (đồng hồ mô phỏng; chưa đo độ trễ theo giờ thật).
 - [x] Cảnh báo dừng ở 1.000 kết quả nhưng vẫn cập nhật giờ cuối và Máy mới.
 - [x] Luật chạm 50.000 kết quả trong ngày: Máy mới vẫn có cảnh báo.
 - [x] Luật chạm 100.000 kết quả: ngừng lưu tới hết ngày, phần còn lại thành khoảng trống.
@@ -39,11 +39,11 @@ Số đo của bài dò dồn dập trên máy phát triển, chỉ ghi để th
 Giới hạn còn lại:
 
 - Đọc gọn chỉ giữ 5 sự kiện mỗi thực thể, nên Máy mới xuất hiện giữa đợt dò có thể chưa vào cảnh báo cho tới khi đoạn đó được quét lại.
-- Đoạn 5 phút có hơn 1.000 thực thể khớp thì đọc gọn vẫn vượt M và tính là một lần lỗi của luật, không chia nhỏ thêm.
+- Đoạn đọc gọn có nhiều thực thể hơn số dòng giữ được (M = 5.000, hoặc phần phản hồi của luật) thì một số thực thể không có cảnh báo trong đoạn đó; khoảng trống `overflow` phủ cả đoạn. (Review đợt 2: trước đó hơn 1.000 thực thể làm luật đọc lỗi và không ai được báo.) Kiểm bằng `TestScanCompactStaysWithinTheResponseLimit`, `TestScanReportsRulesThatMatchTooMuch`, `TestScanCountsUnderTheResultLimit`.
 - Cảnh báo hệ thống "chưa phủ hết" làm ở ticket 14.
 - Bài dò dồn dập mất khoảng 4 phút vì câu đếm thật đọc cả cửa sổ 10 phút ở mỗi chu kỳ.
 
-Chưa thêm ca lab nào và chưa chạy lab nào trên máy này.
+Không có ca lab cho đợt dò dồn dập (tốn nhiều phút CI): nó được kiểm ở `test/integration/detection_engine_flood_test.go` và `TestEngineReadsCompactWhenOneSecondMatchesTooMuch`. Chưa chạy lab nào trên máy này.
 
 **Đề xuất của người viết, chưa chốt** (06.16 mục 3.2, 4.2, 4.4, 6.1, 6.2, 7, 12):
 

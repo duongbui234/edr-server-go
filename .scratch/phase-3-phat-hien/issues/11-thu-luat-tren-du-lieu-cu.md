@@ -7,7 +7,7 @@
 **Status:** resolved
 
 - [x] Chọn khoảng 1–7 ngày, thấy tiến độ, số cảnh báo dự kiến và vài kết quả mẫu. Không có cảnh báo thật nào được tạo.
-- [x] Lượt thử chạy riêng, không làm chậm luật đang chạy; huỷ được giữa chừng.
+- [x] Lượt thử chạy ở làn riêng nên luật đang chạy không phải chờ nó; huỷ được giữa chừng.
 - [x] Đã chạy thử, kể cả không khớp gì, thì lần bật sau không hỏi xác nhận nữa.
 - [x] Lượt thử bị cắt vì quá nhiều kết quả thì ghi rõ là chưa đủ.
 - [x] Dừng Detection engine giữa lượt thử rồi chạy lại: lượt thử làm tiếp.
@@ -27,7 +27,7 @@ Bằng chứng (`-race`, PostgreSQL, ClickHouse, Redpanda thật; trang chạy b
 | 5 · dừng engine rồi chạy lại thì làm tiếp | `TestPreviewContinuesAfterTheEngineRestarts` (dừng hẳn service giữa lượt, chạy lại chỉ đọc lát còn lại), `TestPreviewResumesAfterTheEngineStops` |
 | Quyền và kiểm toán (spec nhu cầu 41) | `TestPreviewRouteRefusals`, `TestPreviewRoutesFollowTheRuleActions`, `TestRPCPolicyAllowsAPIGatewayOnEveryMethod`, `TestRefusedPreviewRequests` |
 
-Tiêu chí 2 được chứng minh bằng cách tách làn (một goroutine riêng, tối đa một câu truy vấn kho cho chạy thử), không bằng đo thời gian. Tải của lượt thử lên ClickHouse khi nhiều người thử cùng lúc thuộc bài thử tải của Đợt 3.
+Tiêu chí 2 được chứng minh bằng cách tách làn (một goroutine riêng, tối đa một câu truy vấn kho cho chạy thử), không bằng đo thời gian; chữ của tiêu chí đã sửa cho đúng như vậy (review đợt 2). Tải của lượt thử lên ClickHouse khi nhiều người thử cùng lúc thuộc bài thử tải của Đợt 3.
 
 **Chờ CI chạy lab**, chưa chạy lab nào trên máy này: ca mới cuối `phase3.spec.ts` (`make lab-console`) thử một luật nháp trên một ngày sự kiện thật, bật luật đó không phải xác nhận, và đếm dòng kiểm toán.
 

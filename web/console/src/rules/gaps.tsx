@@ -268,6 +268,9 @@ export function GapSection({ rule }: { rule: RuleDetail }) {
               </div>] : []),
             ],
           }))} />}
+    {scans.data?.truncated && <p role="status" className="text-sm text-muted-foreground">
+      Danh sách chưa đủ: chỉ hiện 200 việc quét, đoạn chưa xong đứng trước. Quyết bớt đoạn đang chờ thì đoạn sau hiện ra.
+    </p>}
     {rule.mode === "trial" && gaps.some((gap) => gap.state === "waiting" || gap.state === "active") && <p className="text-sm text-muted-foreground">
       Luật đang chạy thử: đoạn được quét lúc này chỉ đếm kết quả khớp, không tạo cảnh báo, và không tự quét lại khi bật cảnh báo.
     </p>}

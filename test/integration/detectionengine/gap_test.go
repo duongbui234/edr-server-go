@@ -394,3 +394,28 @@ func TestDataExpiredBeforeItsScanIsLost(t *testing.T) {
 	}
 	require.Equal(t, []string{"expired", "expired"}, lost, "trang Luật thấy được cả hai đoạn đã mất")
 }
+
+// TestScanListSaysWhenItIsCut: danh sách việc quét chỉ trả 200 dòng, đoạn chưa xong đứng
+// trước, và nói rõ khi còn việc không trả. Cắt lặng thì người trực tưởng đã thấy hết.
+func TestScanListSaysWhenItIsCut(t *testing.T) {
+	t.Parallel()
+	l := newLab(t, limits)
+	api := serveRules(t, l)
+	rule := l.rule(t, spec{})
+	l.addGap(t, rule, "overflow", "waiting", mark.Add(-time.Hour), mark)
+	l.exec(t, `INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to)
+		SELECT gen_random_uuid(), $1, 'gap', 'failed', 'done', $2, $2 FROM generate_series(1, 199)`, rule, mark)
+	list := func() *dev1.ListScansResponse {
+		resp, err := api.client.ListScans(t.Context(), &dev1.ListScansRequest{Actor: actor(), RuleId: rule.String()})
+		require.NoError(t, err)
+		return resp
+	}
+	require.Len(t, list().GetScans(), 200)
+	require.False(t, list().GetTruncated(), "đúng 200 dòng thì không thiếu gì")
+
+	l.addGap(t, rule, "failed", "done", mark, mark)
+
+	require.Len(t, list().GetScans(), 200)
+	require.True(t, list().GetTruncated())
+	require.Equal(t, "waiting", list().GetScans()[0].GetState(), "đoạn chưa xong đứng trước")
+}

@@ -39,7 +39,7 @@ Giới hạn còn lại:
 
 - Đoạn nối 5 phút trong `Run` (bọc hàm hỏi phạm vi, chạy vòng canh) không có bài kiểm đầu cuối, vì đồng hồ của `Run` không tiêm được và chờ thật mất 5 phút.
 - Chưa có lệnh xoá luật (`DeleteRule`). Khi làm, luật đi kèm phải bị từ chối như khi sửa.
-- Chưa thêm ca lab nào và chưa chạy lab nào trên máy này.
+- Không có ca lab cho cảnh báo tình trạng: sáu tình huống được kiểm ở `test/integration/detectionengine/health_test.go` và `TestEngineReportsWhenItFallsBehind`. Chưa chạy lab nào trên máy này.
 
 **Đề xuất của người viết, chưa chốt** (06.16 mục 3.4, 8.1, 8.3, 10):
 
