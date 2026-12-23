@@ -30,6 +30,8 @@
 
 **Thay đổi 23/12/2026** Triển khai phần (b) của bước 5 ở mục 14: vòng chạy luật lọc, gửi outbox, luật `certutil` và fixture của Agent giả lập; không đổi thiết kế. Các lựa chọn nhỏ mà bản trước chưa nói: (1) Luật mẫu do lệnh `seed` tạo, chạy bằng một job của Compose sau migration, vì mốc đầu của luật theo đồng hồ của kho. Luật đã có thì giữ nguyên. Sửa theo: mục 3.4, 12. (2) Mọi lỗi của `Parse` và `Compile` mang `pipe.ErrInvalid`, sổ khớp xếp vào lỗi của luật. Sửa theo: mục 6.3, 9. (3) `ledger` có thêm `Publish`, `Backlog`, `Seed`, `Collectors`, `FaultCode` và `Backoff`. Sửa theo: mục 9. (4) Vòng chạy hỏi việc lại sau 200 ms khi rảnh, mỗi lượt tối đa 90 giây. Sửa theo: mục 9. (5) Redpanda không nằm trong `/readyz`. Số đo trạng thái được tính lúc Prometheus hỏi. Sửa theo: mục 12. (6) Ca lab 1–3 nằm ở `make lab-smoke`. Sửa theo: mục 13, 14. (7) Dọn dẹp mỗi giờ ở mục 5 chưa thuộc bước nào của mục 14. Sửa theo: việc mở 13. Chưa sửa theo: goroutine cho luật đếm, quét bù và chạy thử ở mục 9, số đo `edr_detection_compact_reads_total` ở mục 12, làm ở bước 6 và 8.
 
+**Thay đổi 23/12/2026** Sửa lỗi tìm được khi review nhánh tích hợp của đợt 1: bản tin mà Redpanda không bao giờ nhận được (quá lớn, bị broker coi là sai) giữ đầu outbox và được thử lại mãi. (1) Bản tin như vậy được ghi log, đếm và bỏ qua tới khi Detection engine khởi động lại; dòng outbox không bị xoá hay đánh dấu. Không đổi lược đồ, **đề xuất của người viết, chưa chốt**. Sửa theo: mục 9, 11, 12, việc mở 14. Chưa sửa theo: ngoại lệ ở `CODING_STANDARDS.md` cho vòng thử lại của lỗi tạm thời, chờ quyết ở việc mở 14.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -1079,9 +1081,10 @@ func (l *Ledger) Rewind(ctx context.Context, lot *Lot, horizon time.Time) error
 func (l *Ledger) FlushDue(ctx context.Context) (int, error)
 
 // Publish gửi tối đa 20 bản tin cũ nhất của outbox và chỉ đánh dấu bản được Redpanda xác
-// nhận. Trả số bản đã xác nhận, có thể đi cùng lỗi của các bản còn lại. Nhiều bản gọi
-// cùng lúc được: mỗi bản khoá phần của mình.
-func (l *Ledger) Publish(ctx context.Context, produce Produce) (int, error)
+// nhận. Trả số bản đã xác nhận, có thể đi cùng lỗi của các bản sẽ thử lại. Bản tin mà
+// Redpanda không bao giờ nhận được thì báo qua reject rồi bỏ qua tới khi khởi động lại.
+// Nhiều bản gọi cùng lúc được: mỗi bản khoá phần của mình.
+func (l *Ledger) Publish(ctx context.Context, produce Produce, reject func(Rejected)) (int, error)
 
 // Backlog trả luật chậm nhất, số khoảng trống theo lý do và trạng thái, số bản tin chờ gửi
 // và tuổi của bản cũ nhất, cho số đo ở mục 12.
@@ -1103,6 +1106,8 @@ func Backoff(failures int, limit time.Duration) time.Duration
 ```
 
 **`pipe`** có ba hàm: `Parse(text)` trả cây truy vấn hoặc danh sách lỗi có vị trí; `Compile(query, entityFields)` trả `Program`, hoặc lỗi khi trường thực thể không có trong danh mục; `Fields()` trả tên mọi trường. Lỗi của `Parse` và `Compile` đều nhận ra được bằng `errors.Is(err, pipe.ErrInvalid)`. Bước 6 thêm tham số chọn luật lọc hay luật đếm. `Program.Where(bind)` sinh đoạn điều kiện SQL: mỗi giá trị đi qua hàm `bind` của `eventread`, hàm này giữ giá trị làm tham số và trả chỗ đặt `{pN:Kiểu}`, nên không giá trị nào nằm trong câu SQL.
+
+**Bản tin gửi không được.** Lỗi tạm thời (Redpanda dừng, thiếu quyền, sai topic, chính sách của broker) được thử lại mãi, chờ tăng dần tới 30 giây, vì bỏ một bản tin là mất một cảnh báo và người vận hành sửa được lỗi (việc mở 14). Hai lỗi của đúng những byte đã gửi, `MESSAGE_TOO_LARGE` và `INVALID_RECORD`, thì khác: thử lại không giúp gì mà bản tin giữ đầu hàng. Broker nhận hoặc từ chối cả lô ghi vào một partition, nên gặp hai lỗi này thì engine gửi riêng từng bản của lô để biết đúng bản hỏng. Bản đó được ghi một dòng log, đếm ở `edr_detection_outbox_rejected_total` và không được gửi nữa trong tiến trình này. Dòng `alert_outbox` còn nguyên: khởi động lại là thử lại, và `edr_detection_outbox_oldest_seconds` tiếp tục tăng cho tới khi nó đi được. Sửa cấu hình broker để nhận được bản tin đó thì cũng phải khởi động lại engine.
 
 Mỗi tiến trình có 2 goroutine cho luật lọc, 1 cho luật đếm, 1 cho quét bù và chạy thử, 1 gửi cooldown, 1 gửi outbox, 1 dọn dẹp. Goroutine gửi outbox được đánh thức ngay sau mỗi lần ghi, và tự kiểm mỗi giây phòng khi lỡ tín hiệu. Tất cả dừng theo context của `app.Run`; lượt đang đọc bị huỷ thì mốc giữ nguyên.
 
@@ -1418,6 +1423,7 @@ message Match {
 | Máy mất điện hoặc mất mạng giữa lúc ghi | PostgreSQL huỷ giao dịch sau 30 giây im lặng, bản khác nhận lại khi hết 2 phút giữ việc | Cảnh báo của vài luật muộn khoảng 2 phút |
 | Dừng sau khi ghi, trước khi gửi topic | Outbox gửi khi chạy lại | Cảnh báo muộn |
 | Redpanda dừng | Outbox giữ bản tin, luật vẫn chạy | Cảnh báo muộn |
+| Redpanda không bao giờ nhận một bản tin (quá lớn, bản ghi bị coi là sai) | Ghi log, đếm, bỏ qua tới khi khởi động lại; các bản tin khác vẫn đi (mục 9) | Cảnh báo đó chưa hiện; người vận hành thấy số đo |
 | ClickHouse dừng | Giữ mốc, thử lại. Không ghi khoảng trống | Trang Luật hiện "chậm lịch" |
 | Agent Management dừng | Không đọc kho vì thiếu phạm vi chặn. Giữ mốc | Cảnh báo hệ thống sau 5 phút |
 | Quá 1.024 khoảng chặn | `GetUplinkHolds` trả lỗi, như trên (06.1 việc mở 17) | Như trên |
@@ -1458,6 +1464,7 @@ Lệnh `migrate` chỉ cần địa chỉ PostgreSQL, chạy bằng role migrati
 | `edr_detection_gaps` theo lý do và trạng thái | `failed` hoặc `lost` khác 0 |
 | `edr_detection_matches_total` theo chế độ | |
 | `edr_detection_outbox_waiting`, `edr_detection_outbox_oldest_seconds` | cũ hơn 60 giây |
+| `edr_detection_outbox_rejected_total` theo mã lỗi Kafka | khác 0 |
 
 Metric không có nhãn `rule_id`: số luật thay đổi theo người dùng và làm phình Prometheus. Tình trạng từng luật xem ở trang Luật.
 
@@ -1531,3 +1538,4 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 11 | **Đối tượng theo từng lớp sự kiện.** Câu lọc và câu đếm phải trả đối tượng (`observables`) và `disposition_id`. Cần bảng trường nguồn của từng lớp OCSF, ví dụ tệp nằm ở `file` hay `process.file`, rồi đo lại thời gian của lô 50 luật. **Đã giải quyết** (23/12/2026) cho câu lọc: bảng ở mục 4.4, số đo ở mục 4.7. Câu đếm dùng lại bảng này ở bước 6. | Mục 4.4, 4.5, 8.2 | Dev backend | Bước 5 |
 | 12 | **Chứng chỉ nội bộ hai chiều.** Từ bước 7, Detection engine vừa gọi Agent Management vừa nhận lời gọi của API Gateway. `internal/platform/mtls` chỉ nhận chứng chỉ có một mục đích: client hoặc server. **Đề xuất của người viết, chưa chốt:** cấp hai cặp khoá trong hai thư mục, giữ quy tắc một mục đích, để lộ khoá của phía nhận không dùng được để gọi Agent Management. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất này. | Mục 10 · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) | Dev backend | Bước 7 |
 | 13 | **Dọn dẹp mỗi giờ chưa thuộc bước nào.** Mục 5 quy định xoá `rule_match`, `alert_outbox`, `alert_group`, `scan_task` và `rule_day` theo hạn, nhưng mục 14 và các ticket Phase 3 không giao việc này cho ai. Chưa có nó thì năm bảng chỉ tăng. **Đề xuất của người viết, chưa chốt:** làm ở bước 8, cùng khoảng trống và chạy thử, vì hạn xoá của `scan_task` và của kết quả chạy thử phụ thuộc hai phần đó. | Mục 5, 9, 14 | Người dùng | Trước khi chạy lab dài ngày |
+| 14 | **Vòng gửi outbox thử lại không giới hạn.** Với lỗi tạm thời, engine thử lại mãi vì bỏ một bản tin là mất một cảnh báo. `CODING_STANDARDS.md` mục "Thử lại và consumer" yêu cầu mỗi vòng thử lại có giới hạn, trừ các ngoại lệ đã chốt. **Đề xuất của người viết, chưa chốt:** thêm vòng này vào danh sách ngoại lệ đã chốt của `CODING_STANDARDS.md`, với điều kiện bản ghi không bao giờ gửi được đã tách ra trước vòng (mục 9). | Mục 9 | Người dùng | Khi review đợt 1 |

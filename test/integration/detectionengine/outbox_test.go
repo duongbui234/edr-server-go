@@ -3,10 +3,13 @@ package detectionengine_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
@@ -14,10 +17,13 @@ import (
 )
 
 // broker đóng vai Redpanda của vòng gửi outbox: nhớ mọi bản ghi nhận được, và chỉ xác
-// nhận các bản ghi mà accept cho qua.
+// nhận các bản ghi mà accept và whole cho qua.
 type broker struct {
 	received []*kgo.Record
 	accept   func(n int) error // n là số thứ tự của bản ghi trong lần gửi. nil: xác nhận hết.
+	// whole xét cả lô một lần gửi: trả lỗi thì mọi bản ghi của lô nhận lỗi đó, như
+	// broker thật từ chối một lô. nil: không xét.
+	whole func(records []*kgo.Record) error
 }
 
 // produce có khuôn của kgo.Client.ProduceSync. Kết quả trả ngược thứ tự gửi, vì
@@ -29,6 +35,11 @@ func (b *broker) produce(_ context.Context, records ...*kgo.Record) kgo.ProduceR
 		result := kgo.ProduceResult{Record: r}
 		if b.accept != nil {
 			result.Err = b.accept(i)
+		}
+		if b.whole != nil {
+			if err := b.whole(records); err != nil {
+				result.Err = err
+			}
 		}
 		out[len(records)-1-i] = result
 	}
@@ -54,6 +65,41 @@ func (l *lab) queue(t *testing.T, n int) {
 	require.Equal(t, n, l.number(t, `SELECT count(*) FROM alert_outbox WHERE published_at IS NULL`))
 }
 
+// noReject là hàm báo bỏ qua của test không chờ bản tin nào bị bỏ.
+func noReject(t *testing.T) func(ledger.Rejected) {
+	return func(r ledger.Rejected) {
+		t.Errorf("không được bỏ qua bản tin của cảnh báo %s: %v", r.AlertID, r.Err)
+	}
+}
+
+// oldestKeys trả key của n bản ghi đứng đầu hàng chờ.
+func (l *lab) oldestKeys(t *testing.T, n int) []string {
+	t.Helper()
+	rows, err := l.admin.QueryContext(t.Context(), `SELECT encode(alert_id, 'hex') FROM alert_outbox ORDER BY created_at, occurrence_id LIMIT $1`, n)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var id string
+		require.NoError(t, rows.Scan(&id))
+		out = append(out, id)
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
+// refusing trả phép xét lô của một broker từ chối cả lô bằng cause khi lô có một key trong bad.
+func refusing(cause error, bad ...string) func([]*kgo.Record) error {
+	return func(records []*kgo.Record) error {
+		for _, r := range records {
+			if slices.Contains(bad, string(r.Key)) {
+				return fmt.Errorf("%w (từ chối trong test)", cause)
+			}
+		}
+		return nil
+	}
+}
+
 // TestPublishSendsOldestFirstInBatches kiểm outbox được gửi hết theo từng lô, bản tin
 // cũ đi trước, và bản tin đã gửi không đi lại.
 func TestPublishSendsOldestFirstInBatches(t *testing.T) {
@@ -61,7 +107,7 @@ func TestPublishSendsOldestFirstInBatches(t *testing.T) {
 	l.queue(t, 25)
 	var b broker
 	for _, want := range []int{20, 5, 0} {
-		n, err := l.Publish(t.Context(), b.produce)
+		n, err := l.Publish(t.Context(), b.produce, noReject(t))
 		require.NoError(t, err)
 		require.Equal(t, want, n)
 	}
@@ -95,12 +141,12 @@ func TestPublishResendsOnlyWhatWasRefused(t *testing.T) {
 		}
 		return nil
 	}}
-	n, err := l.Publish(t.Context(), b.produce)
+	n, err := l.Publish(t.Context(), b.produce, noReject(t))
 	require.ErrorIs(t, err, refused)
 	require.Equal(t, 2, n)
 
 	b.accept = nil
-	n, err = l.Publish(t.Context(), b.produce)
+	n, err = l.Publish(t.Context(), b.produce, noReject(t))
 	require.NoError(t, err)
 	require.Equal(t, 2, n)
 	require.Len(t, b.received, 6)
@@ -122,10 +168,10 @@ func TestPublishKeepsOccurrenceIDWhenStoppedAfterAck(t *testing.T) {
 	n, err := l.Publish(ctx, func(ctx context.Context, records ...*kgo.Record) kgo.ProduceResults {
 		defer stop()
 		return b.produce(ctx, records...)
-	})
+	}, noReject(t))
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, n)
-	n, err = l.Publish(t.Context(), b.produce)
+	n, err = l.Publish(t.Context(), b.produce, noReject(t))
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 
@@ -144,14 +190,105 @@ func TestTwoInstancesNeverPublishTheSameMessage(t *testing.T) {
 	l.queue(t, 21)
 	var slow, quick broker
 	n, err := l.Publish(t.Context(), func(ctx context.Context, records ...*kgo.Record) kgo.ProduceResults {
-		got, err := l.Publish(ctx, quick.produce) // Bản thứ hai chạy trong lúc bản thứ nhất chờ Redpanda.
+		got, err := l.Publish(ctx, quick.produce, noReject(t)) // Bản thứ hai chạy trong lúc bản thứ nhất chờ Redpanda.
 		require.NoError(t, err)
 		require.Equal(t, 1, got)
 		return slow.produce(ctx, records...)
-	})
+	}, noReject(t))
 	require.NoError(t, err)
 	require.Equal(t, 20, n)
 	require.NotContains(t, slow.sentIDs(), quick.sentIDs()[0])
+}
+
+// TestPublishSkipsTheRecordTheBrokerCanNeverAccept kiểm bản tin mà Redpanda không bao
+// giờ nhận không giữ đầu hàng mãi (CODING_STANDARDS, "Thử lại có giới hạn"): các bản
+// cùng lô vẫn đi, bản hỏng được báo một lần, nằm lại trong outbox và được thử lại sau
+// khi khởi động lại.
+func TestPublishSkipsTheRecordTheBrokerCanNeverAccept(t *testing.T) {
+	for _, permanent := range []*kerr.Error{kerr.MessageTooLarge, kerr.InvalidRecord} {
+		t.Run(permanent.Message, func(t *testing.T) {
+			l := newLab(t, limits)
+			l.queue(t, 3)
+			poison := l.oldestKeys(t, 1)[0]
+			b := broker{whole: refusing(permanent, poison)}
+			var rejected []ledger.Rejected
+			reject := func(r ledger.Rejected) { rejected = append(rejected, r) }
+
+			n, err := l.Publish(t.Context(), b.produce, reject)
+			require.NoError(t, err)
+			require.Equal(t, 2, n, "hai bản cùng lô với bản hỏng vẫn đi")
+			require.Len(t, rejected, 1)
+			require.Equal(t, poison, rejected[0].AlertID.String())
+			require.Equal(t, permanent.Message, rejected[0].Code)
+			require.ErrorIs(t, rejected[0].Err, permanent)
+
+			b.received = nil
+			n, err = l.Publish(t.Context(), b.produce, reject)
+			require.NoError(t, err)
+			require.Zero(t, n)
+			require.Empty(t, b.received, "bản đã bỏ qua không được gửi lại")
+			require.Len(t, rejected, 1, "mỗi bản chỉ báo một lần")
+			backlog, err := l.Backlog(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, 1, backlog.Waiting, "dòng còn nguyên để số đo outbox thấy nó")
+
+			_, err = ledger.New(l.runtime, limits).Publish(t.Context(), b.produce, reject)
+			require.NoError(t, err)
+			require.Equal(t, []string{poison}, b.sentIDs(), "khởi động lại thì thử lại")
+		})
+	}
+}
+
+// TestPublishReachesPastABatchFullOfSkippedRecords kiểm cả một lô hỏng không che mất
+// bản tin xếp sau.
+func TestPublishReachesPastABatchFullOfSkippedRecords(t *testing.T) {
+	l := newLab(t, limits)
+	l.queue(t, 21)
+	b := broker{whole: refusing(kerr.InvalidRecord, l.oldestKeys(t, 20)...)}
+	rejected := 0
+	reject := func(ledger.Rejected) { rejected++ }
+	n, err := l.Publish(t.Context(), b.produce, reject)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Equal(t, 20, rejected)
+	n, err = l.Publish(t.Context(), b.produce, reject)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+}
+
+// TestPublishKeepsRecordsThatOnlyFailTogether kiểm lô bị chê quá lớn mà từng bản thì
+// vừa: không bản nào bị bỏ.
+func TestPublishKeepsRecordsThatOnlyFailTogether(t *testing.T) {
+	l := newLab(t, limits)
+	l.queue(t, 3)
+	b := broker{whole: func(records []*kgo.Record) error {
+		if len(records) > 1 {
+			return kerr.MessageTooLarge
+		}
+		return nil
+	}}
+	n, err := l.Publish(t.Context(), b.produce, noReject(t))
+	require.NoError(t, err)
+	require.Equal(t, 3, n)
+}
+
+// TestPublishRetriesWhatAnOperatorCanFix kiểm lỗi của cấu hình broker không làm mất
+// bản tin nào: sửa xong là bản tin đi, không cần khởi động lại.
+func TestPublishRetriesWhatAnOperatorCanFix(t *testing.T) {
+	for _, temporary := range []*kerr.Error{kerr.TopicAuthorizationFailed, kerr.UnknownTopicOrPartition, kerr.PolicyViolation} {
+		t.Run(temporary.Message, func(t *testing.T) {
+			l := newLab(t, limits)
+			l.queue(t, 2)
+			b := broker{whole: func([]*kgo.Record) error { return temporary }}
+			n, err := l.Publish(t.Context(), b.produce, noReject(t))
+			require.ErrorIs(t, err, temporary)
+			require.Zero(t, n)
+			b.whole = nil
+			n, err = l.Publish(t.Context(), b.produce, noReject(t))
+			require.NoError(t, err)
+			require.Equal(t, 2, n)
+		})
+	}
 }
 
 // TestBacklog kiểm các số tồn đọng mà Prometheus đọc: luật chậm nhất, khoảng trống

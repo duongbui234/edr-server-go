@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -76,6 +77,9 @@ type Ledger struct {
 
 	matches  *prometheus.CounterVec // Kết quả mới đã vào sổ khớp, theo chế độ của luật.
 	failures *prometheus.CounterVec // Lần luật bị tính lỗi, theo mã của FaultCode.
+
+	mu         sync.Mutex      // Giữ unsendable: nhiều goroutine gọi Publish được.
+	unsendable map[string]bool // ID dòng outbox không gửi nữa (outbox.go). Chỉ ở bộ nhớ, để khởi động lại là thử lại.
 }
 
 // New gắn pool và giới hạn.
@@ -86,14 +90,15 @@ type Ledger struct {
 func New(db *sql.DB, opts Options) *Ledger {
 	l := &Ledger{
 		db: db, opts: opts,
+		unsendable: map[string]bool{}, // Ghi vào map nil thì panic ở lần đầu bỏ qua một bản tin.
 		matches: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "edr_detection_matches_total",
-			Help: "Matches newly stored in the match ledger, by rule mode.",
-		}, []string{"mode"}),
+			Name: "edr_detection_matches_total",                             // Tên số đo; dashboard và cảnh báo tra theo tên này.
+			Help: "Matches newly stored in the match ledger, by rule mode.", // Lời giải thích hiện ở /metrics.
+		}, []string{"mode"}), // Nhãn chế độ: khớp của luật chạy thử không lẫn vào khớp sinh cảnh báo.
 		failures: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "edr_detection_rule_failures_total",
-			Help: "Failed runs charged to a rule, by error code.",
-		}, []string{"code"}),
+			Name: "edr_detection_rule_failures_total",             // Tên số đo mà cảnh báo "luật lỗi liên tục" đọc.
+			Help: "Failed runs charged to a rule, by error code.", // Lời giải thích hiện ở /metrics.
+		}, []string{"code"}), // Nhãn mã lỗi, ít giá trị; thiếu nó thì không biết luật lỗi vì sao.
 	}
 	for _, mode := range []string{"trial", "alert"} {
 		l.matches.WithLabelValues(mode) // Có mặt với giá trị 0 ngay từ đầu, để lần khớp đầu tiên cũng hiện trong rate().

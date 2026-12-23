@@ -88,6 +88,7 @@ type scanner struct {
 	book    *ledger.Ledger
 	store   *eventread.Store
 	holds   ledger.FetchHolds   // Lấy phạm vi bị chặn từ Agent Management.
+	now     func() time.Time    // Đồng hồ tiến trình: eventread dùng để xét ảnh chụp phạm vi chặn còn mới và bỏ dòng hết hạn. Cùng đồng hồ với fetchHolds.
 	limit   int                 // M của mục 4.2: số sự kiện nhiều nhất một luật được khớp trong một lát.
 	release time.Duration       // Hạn ghi lượt lỗi và trả việc, đã tính phần dành cho lúc dịch vụ dừng.
 	took    prometheus.Observer // edr_detection_scan_duration_seconds của luật lọc.
@@ -170,7 +171,7 @@ func (s *scanner) read(ctx context.Context, lot *ledger.Lot, holds eventread.Hol
 		programs[i] = program
 	}
 	// Luật chạy trên mọi nhóm; ai được xem cảnh báo thì Alert Management lọc.
-	view, err := eventread.Open(s.store, holds, eventread.Scope{All: true}, time.Now())
+	view, err := eventread.Open(s.store, holds, eventread.Scope{All: true}, s.now())
 	if err != nil {
 		return eventread.Result{}, fmt.Errorf("mở lượt đọc kho: %w", err)
 	}

@@ -23,10 +23,25 @@ const scrapeTimeout = 2 * time.Second
 // Cảnh báo: histogram_quantile(0.95, sum by (le, type) (rate(edr_detection_scan_duration_seconds_bucket[5m]))) > 1.
 func newScanDuration() *prometheus.HistogramVec {
 	return prometheus.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    "edr_detection_scan_duration_seconds",
-		Help:    "Time the event store took to run one scan slice, by rule type.",
-		Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30},
-	}, []string{"type"})
+		Name:    "edr_detection_scan_duration_seconds",                               // Tên mà cảnh báo ở trên tra.
+		Help:    "Time the event store took to run one scan slice, by rule type.",    // Lời giải thích hiện ở /metrics.
+		Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30}, // Ngưỡng các khoang (giây); thiếu khoang quanh 1 giây thì p95 của cảnh báo sai nhiều.
+	}, []string{"type"}) // Nhãn loại luật: luật lọc và luật đếm nặng nhẹ khác nhau.
+}
+
+// newRejectedCounter tạo edr_detection_outbox_rejected_total: bản tin bị bỏ qua vì
+// Redpanda không bao giờ nhận được byte của nó, theo tên lỗi Kafka (LLD 06.16 mục 12).
+//
+// Cảnh báo: sum(increase(edr_detection_outbox_rejected_total[15m])) > 0, có cảnh báo chưa tới được SOC.
+func newRejectedCounter() *prometheus.CounterVec {
+	counter := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "edr_detection_outbox_rejected_total",                              // Tên mà cảnh báo ở trên tra.
+		Help: "Alert messages skipped because the broker can never accept them.", // Lời giải thích hiện ở /metrics.
+	}, []string{"code"}) // Nhãn tên lỗi Kafka, chỉ các giá trị của ledger.RejectCodes.
+	for _, code := range ledger.RejectCodes() {
+		counter.WithLabelValues(code) // Có mặt với giá trị 0 từ đầu, để lần đầu tăng cũng hiện trong increase().
+	}
+	return counter
 }
 
 // stateCollector xuất các số đo tính lúc scrape (LLD 06.16 mục 12): độ chậm của mốc
@@ -76,16 +91,18 @@ func (c *stateCollector) Collect(ch chan<- prometheus.Metric) {
 	gauge := func(d *prometheus.Desc, value float64, labels ...string) {
 		ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, value, labels...)
 	}
-	h, storeErr := ask(c.horizon)
+	// Collector của Prometheus không nhận context, nên mỗi lần scrape bắt đầu từ một context rỗng.
+	ctx := context.Background()
+	h, storeErr := ask(ctx, c.horizon)
 	if storeErr != nil {
-		c.log.Warn("không đọc được mốc đọc an toàn", "err", storeErr)
+		c.log.WarnContext(ctx, "không đọc được mốc đọc an toàn", "err", storeErr)
 	} else {
 		// Hai giờ cùng lấy từ đồng hồ kho nên hiệu số không bao giờ âm.
 		gauge(c.horizonLag, h.StoreNow.Sub(h.Safe).Seconds())
 	}
-	b, bookErr := ask(c.backlog)
+	b, bookErr := ask(ctx, c.backlog)
 	if bookErr != nil {
-		c.log.Warn("không đọc được tồn đọng của sổ khớp", "err", bookErr)
+		c.log.WarnContext(ctx, "không đọc được tồn đọng của sổ khớp", "err", bookErr)
 		return
 	}
 	for kind, n := range b.Gaps {
@@ -99,10 +116,10 @@ func (c *stateCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
-// ask gọi query với hạn scrapeTimeout. Collector của Prometheus không nhận context,
+// ask gọi query với hạn scrapeTimeout tính trên ctx. Lần scrape không có hạn riêng,
 // nên hạn này là thứ duy nhất dừng được một lần hỏi bị treo.
-func ask[T any](query func(context.Context) (T, error)) (T, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), scrapeTimeout)
+func ask[T any](ctx context.Context, query func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, scrapeTimeout)
 	defer cancel()
 	return query(ctx)
 }

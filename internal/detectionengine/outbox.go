@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
@@ -74,6 +75,21 @@ func runPublisher(ctx context.Context, publish func(context.Context) (int, error
 			failures = 0
 		}
 		timer.Reset(wait)
+	}
+}
+
+// reportRejected trả hàm mà Ledger.Publish gọi cho mỗi bản tin Redpanda không bao
+// giờ nhận được (LLD 06.16 mục 9): đếm và ghi một dòng lỗi.
+//
+// Tham số:
+//   - ctx:     context của vòng gửi, để dòng log mang trace_id.
+//   - counter: bộ đếm của newRejectedCounter.
+//   - log:     logger của tiến trình.
+func reportRejected(ctx context.Context, counter *prometheus.CounterVec, log *slog.Logger) func(ledger.Rejected) {
+	return func(r ledger.Rejected) {
+		counter.WithLabelValues(r.Code).Inc()
+		log.ErrorContext(ctx, "Redpanda không nhận được bản tin cảnh báo này, bỏ qua tới khi khởi động lại",
+			"occurrence_id", r.OccurrenceID, "alert_id", r.AlertID.String(), "err", r.Err)
 	}
 }
 

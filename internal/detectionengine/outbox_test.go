@@ -10,7 +10,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
+
+	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 )
 
 // TestPublisherWakesAtOnce kiểm bản tin vừa ghi được gửi ngay khi có tín hiệu, và
@@ -81,4 +84,31 @@ func TestPublisherWaitsWhileBrokerIsDown(t *testing.T) {
 		require.LessOrEqual(t, runs, 9)
 		require.Equal(t, runs, strings.Count(out.String(), "gửi cảnh báo"), "mỗi lượt lỗi một dòng log")
 	})
+}
+
+// TestRejectedMessageIsLoggedAndCounted kiểm người vận hành thấy được bản tin bị bỏ
+// qua: số đo có mặt từ đầu và tăng theo mã lỗi, log nêu dòng outbox và cảnh báo.
+func TestRejectedMessageIsLoggedAndCounted(t *testing.T) {
+	counter := newRejectedCounter()
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(counter)
+	counts := func() map[string]float64 {
+		families, err := registry.Gather()
+		require.NoError(t, err)
+		require.Len(t, families, 1)
+		require.Equal(t, "edr_detection_outbox_rejected_total", families[0].GetName())
+		out := map[string]float64{}
+		for _, m := range families[0].GetMetric() {
+			out[m.GetLabel()[0].GetValue()] = m.GetCounter().GetValue()
+		}
+		return out
+	}
+	require.Equal(t, map[string]float64{"MESSAGE_TOO_LARGE": 0, "INVALID_RECORD": 0}, counts())
+
+	var out strings.Builder
+	report := reportRejected(t.Context(), counter, slog.New(slog.NewTextHandler(&out, nil)))
+	report(ledger.Rejected{OccurrenceID: "dong-1", Code: "INVALID_RECORD", Err: errors.New("broker chê bản ghi")})
+	require.Equal(t, map[string]float64{"MESSAGE_TOO_LARGE": 0, "INVALID_RECORD": 1}, counts())
+	require.Contains(t, out.String(), "level=ERROR")
+	require.Contains(t, out.String(), "occurrence_id=dong-1")
 }

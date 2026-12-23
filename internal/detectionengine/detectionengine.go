@@ -201,7 +201,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	defer func() { _ = agents.Close() }() // Dịch vụ sắp thoát, không còn lời gọi nào.
 
-	holds := fetchHolds(am.NewAgentAdministrationServiceClient(agents), time.Now)
+	now := time.Now // Một đồng hồ cho cả lúc chụp phạm vi chặn lẫn lúc xét ảnh chụp đó còn mới.
+	holds := fetchHolds(am.NewAgentAdministrationServiceClient(agents), now)
 
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -219,8 +220,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	defer producer.Close()
 
-	duration := newScanDuration()
-	for _, c := range append(book.Collectors(), duration, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
+	duration, rejected := newScanDuration(), newRejectedCounter()
+	for _, c := range append(book.Collectors(), duration, rejected, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
 		if err := rt.Metrics.Register(c); err != nil {
 			return fmt.Errorf("đăng ký số đo: %w", err)
 		}
@@ -251,7 +252,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		}
 	}
 	filters := &scanner{
-		book: book, store: store, holds: holds, limit: cfg.MaxMatches,
+		book: book, store: store, holds: holds, now: now, limit: cfg.MaxMatches,
 		// Lúc dừng, mọi vòng phải xong trong DrainTimeout để còn thời gian đóng các kết
 		// nối ở trên trước khi khung chạy báo quá hạn.
 		release: min(releaseTimeout, cfg.DrainTimeout()),
@@ -262,7 +263,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		loops.Go(func() { runLane(ctx, filters.turn) })
 	}
 	loops.Go(func() {
-		runPublisher(ctx, func(ctx context.Context) (int, error) { return book.Publish(ctx, producer.ProduceSync) }, wake, rt.Log)
+		report := reportRejected(ctx, rejected, rt.Log)
+		runPublisher(ctx, func(ctx context.Context) (int, error) { return book.Publish(ctx, producer.ProduceSync, report) }, wake, rt.Log)
 	})
 	loops.Go(func() {
 		runCooldown(ctx, func(ctx context.Context) (int, error) {
