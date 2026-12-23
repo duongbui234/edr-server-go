@@ -32,7 +32,8 @@
 # Phần 2 chạy các test tích hợp đặt tên trên Redpanda, Vector, ClickHouse ghim
 # (seam 2 và 3) cho những lỗi cần điều khiển thời điểm mà lab Compose không
 # tạo được: mất phản hồi commit, Gateway dừng sau khi broker xác nhận, DLQ,
-# Q15 cả hai nhánh, TTL lịch sử bảo vệ. EDR_LAB_EVENTS_GO_TESTS=0 bỏ phần này.
+# Q15 cả hai nhánh, TTL lịch sử bảo vệ. EDR_LAB_EVENTS_GO_TESTS=0 bỏ phần này;
+# make check và CI đặt như vậy, vì "make test" ở đó đã chạy chính các test này.
 #
 # Biến môi trường:
 #   EDR_EVENTS_LAB_PROJECT  tên project Compose tạm (edr-events-<pid>). Project
