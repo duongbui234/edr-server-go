@@ -26,6 +26,11 @@ const (
 	// đọc cả ngữ cảnh của cửa sổ, nặng hơn nhiều: chạy chung thì một luật đếm chậm làm
 	// cảnh báo tức thời tới muộn. Một goroutine giới hạn số câu nặng chạy cùng lúc.
 	countLanes = 1
+	// previewLanes là số goroutine chạy lượt chạy thử trên dữ liệu cũ (mục 9). Một
+	// goroutine: mỗi tiến trình chạy nhiều nhất một câu đọc dữ liệu cũ cùng lúc, nên
+	// tổng vẫn là 4 trong 8 câu của tài khoản kho. Quét bù (bước 8) dùng chung
+	// goroutine này thay vì thêm goroutine thứ năm.
+	previewLanes = 1
 	// idleWait là nhịp hỏi việc khi không có luật nào đến hạn. Luật tức thời đến hạn
 	// ở đầu mỗi giây, nên nhịp này cộng thẳng vào độ trễ của cảnh báo.
 	idleWait = 200 * time.Millisecond
@@ -93,7 +98,7 @@ func runLane(ctx context.Context, turn func(context.Context) pace) {
 // scanner chạy các lượt quét của một làn luật (LLD 06.16 mục 6, bước 1 tới 5).
 // Nhiều goroutine dùng chung một scanner được: mọi trạng thái nằm trong sổ khớp.
 type scanner struct {
-	lane    ledger.Lane // Làn việc được nhận: luật lọc hay luật đếm.
+	lane    ledger.Lane // Làn việc được nhận: luật lọc, luật đếm hay lượt chạy thử.
 	book    *ledger.Ledger
 	store   *eventread.Store
 	holds   ledger.FetchHolds   // Lấy phạm vi bị chặn từ Agent Management.

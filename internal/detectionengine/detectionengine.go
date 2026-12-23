@@ -287,7 +287,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		}
 	}
 	// lane dựng scanner của một làn. kind là giá trị nhãn type của số đo thời gian đọc,
-	// nên luật lọc và luật đếm có đường p95 riêng.
+	// nên luật lọc, luật đếm và lượt chạy thử có đường p95 riêng.
 	lane := func(which ledger.Lane, kind string) *scanner {
 		return &scanner{
 			lane: which, book: book, store: store, holds: holds, now: now, limit: cfg.MaxMatches,
@@ -298,12 +298,18 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		}
 	}
 	filters, counts := lane(ledger.Filters, "filter"), lane(ledger.Counts, "count")
+	// Lượt chạy thử đọc dữ liệu cũ bằng lát dài. Nó có làn riêng để không chiếm chỗ
+	// của goroutine nào đang chạy luật (mục 9).
+	previews := lane(ledger.Previews, "preview")
 	var loops sync.WaitGroup
 	for range filterLanes {
 		loops.Go(func() { runLane(ctx, filters.turn) })
 	}
 	for range countLanes {
 		loops.Go(func() { runLane(ctx, counts.turn) })
+	}
+	for range previewLanes {
+		loops.Go(func() { runLane(ctx, previews.turn) })
 	}
 	loops.Go(func() {
 		report := reportRejected(ctx, rejected, rt.Log)
