@@ -12,7 +12,7 @@ function alert(n: number, edit: Partial<Alert> = {}): Alert {
     title: `Cảnh báo ${n}`, attack: ["T1110"], severity_id: 4, risk_score: 70,
     entity_fields: ["src_endpoint.ip"], entity_value: `198.51.100.${n}`, event_count: 11, partial: false,
     first_seen_at: "2026-12-23T02:00:00.000Z", last_seen_at: "2026-12-23T02:41:00.000Z", last_received_at: "2026-12-23T02:41:05.000Z",
-    status: "new", agent_count: 1, latest_hostname: "KT-05", ...edit,
+    status: "new", status_seq: 1, events_after_close: null, account_name: "", agent_count: 1, latest_hostname: "KT-05", ...edit,
   };
 }
 
@@ -34,6 +34,7 @@ function detail(item: Alert, edit: Partial<AlertDetail> = {}): AlertDetail {
       { received_at: "2026-12-23T02:12:00.000Z", event_count: 200 },
       { received_at: "2026-12-23T02:07:00.000Z", event_count: 800 },
     ],
+    history: [],
     ...edit,
   };
 }
@@ -55,6 +56,7 @@ async function authenticate(page: Page) {
   await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: {
     items: [], next_cursor: null, groups: [{ group_id: groupID, name: "Kế toán", created_at: now }],
   } }));
+  await page.route("**/api/v1/alerts/summary", (route) => route.fulfill({ json: { still_active: 0, tallies: [] } }));
   return activity;
 }
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
-import { alertCount, alertEntity, alertErrorMessage, alertListPath, alertMachine, pulseBuckets, type Alert } from "./contracts";
+import {
+  alertCount, alertEntity, alertErrorMessage, alertListPath, alertMachine, nextStatuses, pulseBuckets, sinceClosed, statusChangeSchema, type Alert,
+} from "./contracts";
 
 const agentID = "7dcff4ce-88bf-463e-8482-e9bf56ed7af1";
 const groupID = "e0b8d3dd-70af-43d1-a947-2e649ff431fa";
@@ -9,7 +11,7 @@ const alert: Alert = {
   title: "Đăng nhập sai nhiều lần", attack: ["T1110"], severity_id: 3, risk_score: 40,
   entity_fields: ["src_endpoint.ip"], entity_value: "198.51.100.7", event_count: 11, partial: false,
   first_seen_at: "2026-12-23T02:00:00.000Z", last_seen_at: "2026-12-23T02:05:00.000Z", last_received_at: "2026-12-23T02:05:01.000Z",
-  status: "new", agent_count: 1, latest_hostname: "KT-05",
+  status: "new", status_seq: 1, events_after_close: null, agent_count: 1, latest_hostname: "KT-05", account_name: "",
 };
 
 describe("số lần xuất hiện", () => {
@@ -41,6 +43,33 @@ describe("thực thể", () => {
   });
 });
 
+describe("thực thể là tài khoản", () => {
+  const account = { ...alert, source: "system" as const, entity_fields: ["user.uid"], entity_value: agentID };
+
+  it("hiện tên đăng nhập khi server có, và giữ ID khi chưa có", () => {
+    expect(alertEntity({ ...account, account_name: "an.ke-toan" }, new Map())).toEqual({ label: "Tài khoản", value: "an.ke-toan" });
+    expect(alertEntity(account, new Map())).toEqual({ label: "Tài khoản", value: agentID });
+  });
+});
+
+describe("trạng thái chuyển tới được", () => {
+  it("theo đúng bảng bước chuyển: không về Mới, Đã xử lý và Cảnh báo sai chỉ mở lại", () => {
+    expect(nextStatuses("new")).toEqual(["in_progress", "resolved", "false_positive"]);
+    expect(nextStatuses("in_progress")).toEqual(["resolved", "false_positive"]);
+    expect(nextStatuses("resolved")).toEqual(["in_progress"]);
+    expect(nextStatuses("false_positive")).toEqual(["in_progress"]);
+  });
+});
+
+describe("sau khi đóng", () => {
+  it("nói còn bao nhiêu lần, hoặc còn tiếp diễn khi số đã chạm trần, và không nói gì khi đang mở", () => {
+    expect(sinceClosed(alert, false)).toBeNull();
+    expect(sinceClosed({ ...alert, status: "resolved", events_after_close: 0 }, false)).toBeNull();
+    expect(sinceClosed({ ...alert, status: "resolved", events_after_close: 1200 }, false)).toBe("còn 1.200 lần sau khi đóng");
+    expect(sinceClosed({ ...alert, status: "resolved", events_after_close: 0 }, true)).toBe("còn tiếp diễn sau khi đóng");
+  });
+});
+
 describe("tên Máy của một dòng", () => {
   it("nói còn bao nhiêu Máy khác, và phân biệt không gắn Máy với chưa biết tên", () => {
     expect(alertMachine(alert)).toBe("KT-05");
@@ -54,6 +83,11 @@ describe("địa chỉ đọc danh sách", () => {
   it("luôn lọc chưa đóng và chuyển nguyên mốc trang", () => {
     expect(alertListPath(null)).toBe("/alerts?status=new%2Cin_progress");
     expect(alertListPath("a_-b=")).toBe("/alerts?status=new%2Cin_progress&cursor=a_-b%3D");
+  });
+
+  it("danh sách còn tiếp diễn lọc theo điều kiện đó thay cho trạng thái", () => {
+    expect(alertListPath(null, true)).toBe("/alerts?still_active=true");
+    expect(alertListPath("m", true)).toBe("/alerts?still_active=true&cursor=m");
   });
 });
 
@@ -81,6 +115,23 @@ describe("nhịp xuất hiện", () => {
   it("một bản tin thì chỉ có một khoảng", () => {
     expect(pulseBuckets([at("02:07:00.000", 1)])).toHaveLength(1);
     expect(pulseBuckets([])).toEqual([]);
+  });
+});
+
+describe("ô đổi trạng thái", () => {
+  const reason = (status: string, text: string) => statusChangeSchema.safeParse({ status, reason: text });
+
+  it("chỉ Cảnh báo sai bắt buộc ghi lý do, và khoảng trắng không phải lý do", () => {
+    expect(reason("false_positive", " \t\u00a0 ").success).toBe(false);
+    expect(reason("false_positive", " \tcông cụ quản trị\t ").data).toEqual({ status: "false_positive", reason: "công cụ quản trị" });
+    expect(reason("resolved", "").success).toBe(true);
+    expect(reason("new", "").success).toBe(false);
+  });
+
+  it("đổi ký tự điều khiển thành khoảng trắng và đếm trần theo điểm mã", () => {
+    expect(reason("resolved", "bản\tdán\u2028hai dòng").data?.reason).toBe("bản dán hai dòng");
+    expect(reason("resolved", "🙂".repeat(500)).success).toBe(true);
+    expect(reason("resolved", "a".repeat(501)).success).toBe(false);
   });
 });
 

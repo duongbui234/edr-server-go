@@ -6,6 +6,8 @@ const count = z.number().int().nonnegative();
 // ID cảnh báo (06.19 mục 3.1): 64 ký tự hex thường. Kiểm cả ID lấy từ URL trước khi gọi tuyến chi tiết.
 export const alertIDSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
+const statusSchema = z.enum(["new", "in_progress", "resolved", "false_positive"]);
+
 // Một dòng của danh sách, cũng là phần đầu của chi tiết (06.19 mục 9.2). Chỉ khai báo trường mà trang
 // đang dùng; zod bỏ qua phần còn lại của phản hồi.
 const alertSchema = z.object({
@@ -24,7 +26,10 @@ const alertSchema = z.object({
   first_seen_at: utc, // Giờ phát sinh sớm nhất, theo đồng hồ của Máy nên có thể lệch.
   last_seen_at: utc, // Giờ phát sinh muộn nhất, cùng đồng hồ.
   last_received_at: utc, // Giờ server nhận bản tin gần nhất; danh sách sắp theo giờ này.
-  status: z.enum(["new", "in_progress", "resolved", "false_positive"]), // Trạng thái xử lý, nhãn ở statusLabels.
+  status: statusSchema, // Trạng thái xử lý, nhãn ở statusLabels.
+  status_seq: z.number().int().positive(), // Gửi lại khi đổi trạng thái, để server phát hiện hai người cùng sửa.
+  events_after_close: count.nullable(), // Số lần thêm sau khi đóng; null khi đang mở.
+  account_name: z.string(), // Tên đăng nhập khi thực thể là tài khoản; rỗng khi không phải hoặc chưa biết.
   agent_count: count, // Số bản cài trong phạm vi người xem.
   latest_hostname: z.string(), // Tên Máy thấy gần nhất trong phạm vi; rỗng khi không có hoặc chưa biết.
 });
@@ -49,7 +54,30 @@ export const alertDetailSchema = alertSchema.extend({
     received_at: utc, // Giờ nhận bản tin.
     event_count: count, // Số sự kiện mới; 0 khi bản tin chỉ báo còn tiếp diễn.
   })),
+  history: z.array(z.object({
+    from: statusSchema, // Trạng thái cũ.
+    to: statusSchema, // Trạng thái mới.
+    reason: z.string(), // Lý do người đổi ghi, có thể rỗng.
+    changed_by: z.string(), // Tên đăng nhập lúc đổi.
+    changed_at: utc, // Giờ đổi.
+  })), // Mới nhất trước.
 });
+// Ô lý do khi đổi trạng thái trên trang. Trần 500 ký tự khớp MaxReason của alertmanagementcontract; đổi
+// phía backend thì sửa cả ở đây.
+export const reasonRequired = "Chọn Cảnh báo sai thì phải ghi lý do.";
+export const statusChangeSchema = z.object({
+  status: z.enum(["in_progress", "resolved", "false_positive"]), // Trạng thái muốn chuyển tới; không có "Mới".
+  reason: z.string()
+    // Server từ chối ký tự điều khiển. Ô nhập một dòng vẫn nhận tab khi dán, nên đổi thành khoảng trắng.
+    .transform((value) => value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").trim())
+    .refine((value) => [...value].length <= 500, "Lý do tối đa 500 ký tự."), // Đếm điểm mã như server.
+}).refine(({ status, reason }) => status !== "false_positive" || reason !== "", { path: ["reason"], message: reasonRequired });
+export type StatusChange = z.infer<typeof statusChangeSchema>;
+
+// Phản hồi của GET /api/v1/alerts/summary. Chỉ khai báo số mà trang đang dùng.
+export const alertSummarySchema = z.object({ still_active: count });
+// Phản hồi của POST /api/v1/alerts/status khi đổi được: giá trị mới, đúng thứ tự yêu cầu.
+export const alertChangedSchema = z.object({ alerts: z.array(alertSchema) });
 // Tên nhóm người xem được phép thấy. Lấy từ phản hồi của GET /api/v1/machines, tuyến duy nhất trả tên
 // nhóm cho cả ba vai trò.
 export const groupNamesSchema = z.object({ groups: z.array(z.object({ group_id: z.uuid(), name: z.string() })) });
@@ -57,6 +85,7 @@ export const groupNamesSchema = z.object({ groups: z.array(z.object({ group_id: 
 export type Alert = z.infer<typeof alertSchema>;
 export type AlertDetail = z.infer<typeof alertDetailSchema>;
 export type AlertPulse = AlertDetail["pulses"][number];
+export type AlertStatus = Alert["status"];
 // Bảng ID nhóm → tên nhóm. Rỗng khi chưa đọc được; lúc đó trang hiện ID.
 export type GroupNames = ReadonlyMap<string, string>;
 
@@ -96,15 +125,31 @@ export function alertCount(events: number, partial: boolean): string {
   return partial ? `từ ${number.format(events)} lần trở lên` : `${number.format(events)} lần`;
 }
 
-// Thực thể của cảnh báo dưới dạng nhãn và giá trị. Bản cài, Máy và nhóm được ghi bằng UUID trong hồ sơ,
-// nên thay bằng tên khi biết: tên Máy lấy ở chính cảnh báo, tên nhóm lấy ở groups.
+// Thực thể của cảnh báo dưới dạng nhãn và giá trị. Bản cài, Máy, nhóm và tài khoản được ghi bằng UUID
+// trong hồ sơ, nên thay bằng tên khi biết: tên Máy và tên đăng nhập lấy ở chính cảnh báo, tên nhóm lấy ở groups.
 export function alertEntity(alert: Alert, groups: GroupNames): { label: string; value: string } {
   const [field] = alert.entity_fields;
   const label = alert.entity_fields.map((name) => entityLabels[name] ?? name).join(", ");
   const name = alert.entity_fields.length > 1 ? undefined
     : field === "edr.agent_id" || field === "edr.machine_id" ? alert.latest_hostname
-      : field === "edr.group_id" ? groups.get(alert.entity_value) : undefined;
+      : field === "edr.group_id" ? groups.get(alert.entity_value)
+        : field === "user.uid" ? alert.account_name : undefined;
   return { label, value: name || alert.entity_value };
+}
+
+// Các trạng thái chuyển tới được từ from (06.19 mục 5.1). Chỉ để trang không mời chọn việc chắc chắn bị
+// từ chối; server mới là nơi quyết định.
+export function nextStatuses(from: AlertStatus): StatusChange["status"][] {
+  if (from === "new") return ["in_progress", "resolved", "false_positive"];
+  return from === "in_progress" ? ["resolved", "false_positive"] : ["in_progress"];
+}
+
+// Lời "còn tiếp diễn" của cảnh báo đã đóng, null khi không có gì để nói. stillActive là cảnh báo đến từ
+// danh sách còn tiếp diễn: số lần có thể không tăng (cảnh báo đã chạm trần đếm) mà bản tin vẫn tới.
+export function sinceClosed({ events_after_close }: Alert, stillActive: boolean): string | null {
+  if (events_after_close === null) return null;
+  if (events_after_close > 0) return `còn ${number.format(events_after_close)} lần sau khi đóng`;
+  return stillActive ? "còn tiếp diễn sau khi đóng" : null;
 }
 
 // Tên Máy của một dòng danh sách: Máy thấy gần nhất và số Máy còn lại trong phạm vi người xem.
@@ -114,10 +159,11 @@ export function alertMachine({ agent_count, latest_hostname }: Alert): string {
   return agent_count > 1 ? `${name} và ${number.format(agent_count - 1)} Máy khác` : name;
 }
 
-// Đường dẫn đọc một trang danh sách với bộ lọc mở sẵn "chưa đóng". cursor là mốc API đã cấp cho trang
-// sau, null là trang đầu; nó là chuỗi mờ, chỉ chuyển lại nguyên vẹn.
-export function alertListPath(cursor: string | null): `/${string}` {
-  const query = new URLSearchParams({ status: "new,in_progress" });
+// Đường dẫn đọc một trang danh sách với bộ lọc mở sẵn "chưa đóng", hoặc danh sách cảnh báo đã xử lý mà
+// còn tiếp diễn khi stillActive. cursor là mốc API đã cấp cho trang sau, null là trang đầu; nó là chuỗi mờ,
+// chỉ chuyển lại nguyên vẹn.
+export function alertListPath(cursor: string | null, stillActive = false): `/${string}` {
+  const query = new URLSearchParams(stillActive ? { still_active: "true" } : { status: "new,in_progress" });
   if (cursor) query.set("cursor", cursor);
   return `/alerts?${query}`;
 }

@@ -1,17 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { machineHostname, machineTime } from "../machines/contracts";
 import {
-  alertCount, alertDetailSchema, alertEntity, alertErrorMessage, alertIDSchema, observableLabels, showsOldData, sourceLabels,
-  type AlertDetail as Detail, type GroupNames,
+  alertCount, alertEntity, alertErrorMessage, alertIDSchema, nextStatuses, observableLabels, showsOldData, sinceClosed, sourceLabels,
+  statusLabels, type AlertDetail as Detail, type GroupNames,
 } from "./contracts";
 import { Severity, Status } from "./labels";
 import { AlertPulses } from "./pulses";
+import { alertDetailQuery } from "./queries";
+import { ChangedNotice, StatusForm, useCanChangeStatus } from "./status";
 
 // Bảng của một phần chi tiết. Khung cuộn nhận tiêu điểm để cuộn được bằng bàn phím, vì cảnh báo lớn nhất
 // có 1.000 Máy.
@@ -28,14 +30,15 @@ function DetailTable({ label, columns, rows }: { label: string; columns: string[
   </div>;
 }
 
-// Hồ sơ đã đọc được: tóm tắt, nhịp xuất hiện, Máy và đối tượng. Mọi giá trị do Agent khai đều hiện dưới
-// dạng chữ.
-function AlertRecord({ detail, groups }: { detail: Detail; groups: GroupNames }) {
+// Hồ sơ đã đọc được: tóm tắt, biểu mẫu đổi trạng thái, lịch sử, nhịp xuất hiện, Máy và đối tượng. Mọi giá
+// trị do Agent khai đều hiện dưới dạng chữ. actions là phần ghi, không có với người chỉ được xem.
+function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: GroupNames; actions: ReactNode }) {
   const entity = alertEntity(detail, groups);
+  const closed = sinceClosed(detail, false);
   const fields: [string, ReactNode][] = [
     ["Mức độ", <Severity id={detail.severity_id} />],
     ["Điểm rủi ro", detail.risk_score],
-    ["Trạng thái", <Status status={detail.status} />],
+    ["Trạng thái", <><Status status={detail.status} />{closed && <span className="block text-xs">{closed}</span>}</>],
     ["Thực thể", <>{entity.value}<span className="block text-xs text-muted-foreground">{entity.label}</span></>],
     ["Số lần", alertCount(detail.event_count, detail.partial)],
     ["Lần đầu", machineTime(detail.first_seen_at)],
@@ -56,6 +59,16 @@ function AlertRecord({ detail, groups }: { detail: Detail; groups: GroupNames })
           <dd className="mt-1 text-sm wrap-anywhere">{value}</dd>
         </div>)}
       </dl>
+    </section>
+    {actions}
+    <section aria-labelledby="alert-history" className="space-y-3 rounded-lg border border-border bg-card p-4">
+      <h2 id="alert-history" className="text-base font-semibold">Lịch sử trạng thái</h2>
+      {detail.history.length === 0 ? <p className="text-sm">Chưa ai đổi trạng thái.</p>
+        : <DetailTable label="Bảng lịch sử" columns={["Lúc", "Người đổi", "Chuyển", "Lý do"]}
+          rows={detail.history.map((entry, index) => ({ key: `${detail.history.length - index}`, cells: [
+            machineTime(entry.changed_at), entry.changed_by, `${statusLabels[entry.from]} → ${statusLabels[entry.to]}`,
+            entry.reason || "Không ghi",
+          ] }))} />}
     </section>
     <AlertPulses pulses={detail.pulses} />
     <section aria-labelledby="alert-machines" className="space-y-3 rounded-lg border border-border bg-card p-4">
@@ -88,16 +101,10 @@ export function AlertDetail({ alertID, groups }: { alertID: string; groups: Grou
   const { request } = useAuth();
   const [params] = useSearchParams();
   const valid = alertIDSchema.safeParse(alertID).success;
-  const detail = useQuery({
-    queryKey: ["alert", alertID],
-    enabled: valid,
-    queryFn: async ({ signal }) => {
-      const item = alertDetailSchema.parse(await request<unknown>(`/alerts/${alertID}`, { signal }));
-      if (item.alert_id !== alertID) throw new Error("Chi tiết trả về sai ID cảnh báo.");
-      return item;
-    },
-  });
+  const detail = useQuery({ ...alertDetailQuery(request, alertID), enabled: valid });
   const record = showsOldData(detail.error) ? detail.data : undefined;
+  const canChange = useCanChangeStatus();
+  const [notice, setNotice] = useState<{ text: string } | null>(null);
 
   // Nút Thử lại biến mất khi đọc được, nên đưa tiêu điểm về tiêu đề trước.
   function retry() {
@@ -117,7 +124,16 @@ export function AlertDetail({ alertID, groups }: { alertID: string; groups: Grou
         <FormAlert>{alertErrorMessage(detail.error)}</FormAlert>
         {!record && <Button variant="outline" onClick={retry}>Thử lại</Button>}
       </div>}
-      {record && <AlertRecord detail={record} groups={groups} />}
+      {notice && <ChangedNotice notice={notice} />}
+      {record && <AlertRecord detail={record} groups={groups} actions={canChange && <StatusForm heading="Đổi trạng thái"
+        targets={[{ alert_id: record.alert_id, status_seq: record.status_seq, label: record.title }]}
+        options={nextStatuses(record.status)}
+        onSend={() => setNotice(null)}
+        onChanged={(_, status) => {
+          setNotice({ text: `Đã chuyển 1 cảnh báo sang ${statusLabels[status]}.` });
+          void detail.refetch(); // Trạng thái, số thứ tự và lịch sử mới.
+        }}
+        onRefused={() => void detail.refetch()} />} />}
     </>}
   </section>;
 }
