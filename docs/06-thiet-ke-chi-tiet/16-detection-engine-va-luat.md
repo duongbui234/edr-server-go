@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 6 ở mục 14: luật lọc và luật đếm chạy trọn tới topic `alert`. Của bước 7 đã có phần xem, phần viết và phần đổi chế độ: trang Luật cho xem, tạo, sửa, nhân bản luật, và chạy thử trên sự kiện mới, bật, tạm dừng, chạy lại. Của bước 8 đã có chạy thử trên dữ liệu cũ, khoảng trống phát hiện (quét bù, bỏ qua, quét lại) và dọn dữ liệu cũ. Chưa có đọc gọn và cảnh báo hệ thống.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 6 ở mục 14: luật lọc và luật đếm chạy trọn tới topic `alert`. Của bước 7 đã có phần xem, phần viết và phần đổi chế độ: trang Luật cho xem, tạo, sửa, nhân bản luật, và chạy thử trên sự kiện mới, bật, tạm dừng, chạy lại. Của bước 8 đã có chạy thử trên dữ liệu cũ, khoảng trống phát hiện (quét bù, bỏ qua, quét lại), dọn dữ liệu cũ và đọc gọn khi lát quá nặng. Chưa có cảnh báo hệ thống.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -47,6 +47,8 @@
 **Thay đổi 23/12/2026** Triển khai phần chạy thử trên dữ liệu cũ của bước 8 ở mục 14 (người dùng, 23/12/2026, giao ticket 11 của đợt 2): RPC `StartPreview`, `ListScans` và `ListMatches` (mới theo `scan_id`), làn chạy thử, bốn tuyến ở API Gateway, mục "Thử trên dữ liệu cũ" ở trang chi tiết luật, migration `00002_chay_thu.sql`. Những chỗ bản đã duyệt chưa nói là **đề xuất của người viết, chưa chốt**: (1) Khoảng thử, phiên bản và chế độ được thử, một lượt mỗi luật, cách đếm cảnh báo dự kiến. Sửa theo: mục 3.2. (2) RPC `CancelPreview`; khi nào lượt bị cắt, bị bỏ hay bị huỷ, và lượt nào tính là đã thử. Sửa theo: mục 3.2, 10, 11. (3) `scan_task` thêm `range_from` và `alerts`, `Scan` thêm ba trường 11–13; lượt thử ghi ID cảnh báo dự kiến vào `rule_match.alert_id`. Sửa theo: mục 5, 10. (4) Một goroutine riêng cho chạy thử, quét bù ở bước 8 dùng chung; số đo thời gian đọc thêm nhãn `type="preview"`. Sửa theo: mục 9, 12. Khối Protobuf đầu của mục 10 chép lại từ `proto/`. Sửa theo thêm: dòng trạng thái, mục 6.1, 13, 14; 04.3 mục 9.10. Chưa sửa theo: lát chạy thử đọc gọn (mục 4.2) làm cùng đọc gọn ở bước 8, hiện lát quá nặng ở mức 1 giây thì cắt lượt; `ListMatches` theo ba cách còn lại và phân trang; dọn kết quả và lượt thử cũ (ticket 12); 06.23 mục 3 và OpenAPI nháp chưa ghi bốn tuyến mới.
 
 **Thay đổi 23/12/2026** Triển khai khoảng trống phát hiện, quét lại và dọn dữ liệu cũ của bước 8 ở mục 14 (người dùng, 23/12/2026, giao ticket 12 của đợt 2): RPC `ResolveGap` và `StartRescan`, hai tuyến ở API Gateway, mục "Khoảng trống phát hiện" và hộp hỏi quét bù trên Console, quét bù chạy chung goroutine với chạy thử, việc dọn mỗi giờ; không đổi lược đồ. Dọn mỗi giờ theo việc mở 13 **đã chốt**. Những chỗ bản đã duyệt chưa nói là **đề xuất của người viết, chưa chốt**: (1) `RuleHealth` thêm `unscanned_seconds = 7` cho câu "còn 3 giờ chưa quét". Sửa theo: mục 7, 10. (2) Chỉ đoạn `waiting` quyết được; lý do bỏ qua tối đa 500 ký tự; quét lại chỉ cho luật Chạy thử và Bật, trong thời hạn lưu và trước mốc; mã lỗi, hành động kiểm toán. Sửa theo: mục 7, 10, 11. (3) Sửa luật thì khoảng trống đang chờ thử lại được chạy ngay. Sửa theo: mục 3.2. (4) Cách ghi `expired` và khi nào đoạn chờ thành `lost`. Sửa theo: mục 7. (5) Dọn lúc khởi động rồi mỗi giờ, mỗi lúc một tiến trình; lỗi thì thử lại sau 5 phút. Sửa theo: mục 5, 9. Khối Protobuf đầu của mục 10 chép lại từ `proto/`. Sửa theo thêm: dòng trạng thái, mục 12–14, việc mở 13; 04.3 mục 9.10. Dòng này giải quyết các phần "Chưa sửa theo" ghi ticket 12 của những dòng trên, phần quét bù khoảng trống của luật đếm, và phần dọn dẹp ở mục 9 và 14 của dòng duyệt đợt 1. Chưa sửa theo: quét bù phải đọc gọn thì tạo dòng `overflow` mới (mục 7), làm cùng đọc gọn; `DeleteRule`; 06.23 mục 3 và OpenAPI nháp chưa ghi hai tuyến mới.
+
+**Thay đổi 23/12/2026** Triển khai đọc gọn của bước 8 ở mục 14 và kiểm các trần khi bị tấn công dồn dập (người dùng, 23/12/2026, giao ticket 13 của đợt 2): đọc gọn cho luật đang chạy, quét bù và chạy thử, số đo `edr_detection_compact_reads_total`; không đổi lược đồ. Những chỗ bản đã duyệt chưa nói là **đề xuất của người viết, chưa chốt**: (1) Khi nào đọc gọn, áp cho loại việc nào, đoạn đọc kéo tới đâu, khi nào tính lỗi; sau đọc gọn `slice_seconds` còn 1, và luật ở lát 1 giây chạy riêng. Sửa theo: mục 3.2, 4.2, 6.1, 7. (2) Câu lọc đọc gọn lấy 5 sự kiện mới nhất của mỗi thực thể, không lấy theo `event_id`. Sửa theo: mục 4.4. (3) Nhãn `type` của số đo đọc gọn là làn. Sửa theo: mục 12. (4) Lát đọc gọn nối vào khoảng trống `overflow` kết thúc trước nó không quá 1 phút. Sửa theo: mục 6.2. Sửa theo thêm: dòng trạng thái, mục 14; 04.3 mục 9.10. Dòng này giải quyết hai phần "Chưa sửa theo" còn lại: lát chạy thử đọc gọn (dòng ticket 11) và quét bù phải đọc gọn thì tạo dòng `overflow` mới (dòng ticket 12). Chưa sửa theo: cảnh báo hệ thống "chưa phủ hết" khi đọc gọn (mục 8.3), làm ở ticket 14.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -173,7 +175,7 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
   - Phiên bản nào cũng thử được, kể cả bản chưa chạy; lượt giữ đúng phiên bản đó, sửa luật giữa chừng không đổi lượt đang chạy. Luật ở chế độ nào cũng thử được. Thử không đổi chế độ, mốc, số đếm trong ngày hay sổ khớp của luật đang chạy.
   - Mỗi luật một lượt chưa xong.
   - **Cảnh báo dự kiến** là số `alert_id` khác nhau, tính như cảnh báo thật trừ hai chỗ: mã lượt thay cho mã luật, nên không trùng cảnh báo nào; cửa sổ gộp theo giờ phát sinh của chính sự kiện, vì lát chạy thử dài tới 6 giờ còn luật đang chạy đọc từng giây. Lượt thử không áp trần mỗi cảnh báo hay trần ngày, không ghi cảnh báo, outbox, `rule_day` hay khoảng trống, và không cộng vào `edr_detection_matches_total`.
-  - Lượt **xong** khi đọc hết khoảng hoặc chạm 10.000 kết quả. Lát đã ngắn 1 giây mà vẫn quá M thì cũng xong. Hai trường hợp sau đánh dấu `partial`. Lượt xong, kể cả không khớp gì, ghi `trialled_at`.
+  - Lượt **xong** khi đọc hết khoảng hoặc chạm 10.000 kết quả. Lát đã ngắn 1 giây mà vẫn quá nặng thì đọc gọn (mục 4.2) rồi chạy tiếp, lượt đánh dấu `partial`; đọc gọn mà vẫn quá M thì lượt cũng xong ở đó. Chạm trần hay dừng sớm cũng đánh dấu `partial`. Lượt xong, kể cả không khớp gì, ghi `trialled_at`.
   - Lượt **bị bỏ** (`skipped`) khi người dùng huỷ, hoặc khi luật lỗi 10 lần liên tiếp (chờ tăng dần, tối đa 5 phút); trường hợp sau giữ `last_error`. Cả hai không ghi `trialled_at`. Lỗi hạ tầng chỉ trả việc, lượt chạy tiếp từ lát đang dở.
   - Xoá luật thì lượt thử của nó không được nhận nữa.
 - Luật nguồn `system` và `vendor` chỉ đổi được chế độ. Muốn sửa thì nhân bản thành luật SOC (04.3 mục 9.10 bước 3).
@@ -251,9 +253,19 @@ Một lượt đọc **lát** từ mốc của luật tới mốc an toàn **c�
 
 **Khi lát quá nặng**, tức quá 30 giây, quá bộ nhớ, hoặc một luật khớp quá **M = 5.000** sự kiện:
 
-1. Đặt `slice_seconds` bằng nửa độ dài lát vừa đọc, ngắn nhất 1 giây, rồi trả việc. Giá trị nằm trong PostgreSQL nên lần nhận sau không dò lại từ đầu. Đọc xong dưới 5 giây thì tăng đôi trở lại. Trong một lô, chỉ luật vượt M ở lại; các luật khác vẫn ghi kết quả và dời mốc. Lô lấy `slice_seconds` nhỏ nhất của các luật. Lát đã ngắn nhất, hoặc đã đọc gọn, mà vẫn vượt M thì tính là một lần lỗi của luật, mã `TOO_MANY` (mục 6.3).
+1. Đặt `slice_seconds` bằng nửa độ dài lát vừa đọc, ngắn nhất 1 giây, rồi trả việc. Giá trị nằm trong PostgreSQL nên lần nhận sau không dò lại từ đầu. Đọc xong dưới 5 giây thì tăng đôi trở lại. Trong một lô, chỉ luật vượt M ở lại; các luật khác vẫn ghi kết quả và dời mốc. Lô lấy `slice_seconds` nhỏ nhất của các luật. Lát đã đọc gọn mà vẫn vượt M thì tính là một lần lỗi của luật, mã `TOO_MANY` (mục 6.3). Lát 1 giây còn chung lô cũng vậy: luật tính một lần lỗi, rồi chạy riêng và đọc gọn (bước 2; **đề xuất của người viết, chưa chốt**).
 2. Lát 1 giây vẫn quá nặng thì **đọc gọn** cả đoạn còn lại, tối đa 5 phút. Luật lọc lấy 5 sự kiện mỗi thực thể. Luật đếm chỉ xét `max(200, 4 × (N + 1))` sự kiện ghi kho gần nhất của mỗi thực thể, rồi trả 5 sự kiện mỗi thực thể vượt ngưỡng.
 3. Đọc gọn vẫn báo được cuộc tấn công lớn nhưng không còn chắc là đủ. Vì vậy cảnh báo được đánh dấu "chưa đủ", và đoạn vừa đọc thành khoảng trống `overflow` chờ người quyết (mục 7).
+
+**Đọc gọn khi nào và ra sao** (ticket 13; **đề xuất của người viết, chưa chốt**):
+
+- "Lát 1 giây vẫn quá nặng" gồm cả hai dạng: kho không đọc nổi (quá giờ, quá bộ nhớ, quá 4 MiB), và một luật khớp quá M. Câu đọc gọn chạy ngay trong lần giữ việc đó, sau câu thường, đúng hai câu như mục 6.1.
+- Áp cho cả ba loại việc: luật đang chạy và quét bù thì ghi khoảng trống `overflow`, chạy thử thì chỉ đánh dấu `partial` (mục 7).
+- Đọc gọn chỉ cho lô một luật. Lô nhiều luật quá nặng ở 1 giây thì tính một lần lỗi cho từng luật (mục 6.3), rồi từng luật chạy riêng và đọc gọn nếu còn quá nặng.
+- Đoạn đọc gọn kéo tới mốc an toàn, tối đa 5 phút (quét bù: tới hết khoảng trống). Luật đang chạy vì vậy bắt kịp ngay; đọc kịp mốc an toàn thì chờ chu kỳ kế tiếp, không chạy lại liên tục.
+- Sau khi đọc gọn, `slice_seconds` còn 1 và luật chạy riêng, không chung lô, cho tới khi một lát 1 giây đọc thường được. Lúc đó lát tăng đôi trở lại. Nhờ vậy lát đầy đủ quá nặng của một luật không kéo cả lô lỗi theo.
+- Vì mỗi luật chỉ giữ 5 sự kiện mỗi thực thể, một Máy mới xuất hiện giữa đợt dò có thể không vào cảnh báo trong lúc đọc gọn. Khoảng trống `overflow` phủ đoạn đó, quét lại sau khi thu hẹp luật thì thấy đủ.
+- Đoạn 5 phút có hơn 1.000 thực thể khớp thì đọc gọn vẫn vượt M: tính một lần lỗi `TOO_MANY`, không chia nhỏ thêm; lỗi đủ 10 lần thì thành khoảng trống `failed` (mục 6.3).
 
 Thiếu bước 2 thì kẻ tấn công càng dò nhanh, luật càng dễ im lặng. Khi thử, một IP dò 1.000 lần mỗi giây làm câu đếm đầy đủ vượt trần 512 MiB; đọc gọn cần 141 MiB và 0,27 giây.
 
@@ -433,7 +445,7 @@ FORMAT JSONEachRow
 - Lô nhiều luật không thêm điều kiện vào `cand`: 50 điều kiện chạy hai lần tốn hơn phần tiết kiệm được (225 ms so với 95 ms khi thử lát 1 giây). Việc quét bù và chạy thử chỉ có một luật và lát dài, nên thêm điều kiện vào `cand`.
 - Thực thể tính ở bước cuối, chỉ cho dòng đã khớp. Tính ngay trong vòng của từng luật làm lô 50 luật chậm gấp ba (330 ms so với 105 ms).
 - **Vì sao luật vượt M chỉ gửi một dòng.** 5.001 dòng của một luật quá rộng đủ làm phản hồi vượt 4 MiB. Khi đó cả lô bị coi là quá nặng và phải đọc lại lát ngắn hơn, dù chỉ một luật có lỗi (mục 4.2).
-- Đọc gọn thay `LIMIT` trong `described` bằng `ORDER BY rule_no, entity, event_id LIMIT 5 BY rule_no, entity`; `LIMIT {max:UInt32} BY rule_no` bên ngoài giữ nguyên.
+- Đọc gọn thay `LIMIT` trong `described` bằng `ORDER BY rule_no, entity, time DESC, event_id LIMIT 5 BY rule_no, entity`; `LIMIT {max:UInt32} BY rule_no` bên ngoài giữ nguyên. Lấy 5 sự kiện **mới nhất** của mỗi thực thể, để "giờ cuối" của cảnh báo theo sát cuộc tấn công; xếp theo `event_id` (bản đã duyệt) thì giờ cuối là giờ của một sự kiện bất kỳ trong đoạn (**đề xuất của người viết, chưa chốt**).
 - Giá trị của `edr.observables` lấy ở chỗ khác nhau tuỳ lớp OCSF, theo ánh xạ của [06.4 mục 3](04-luoc-do-su-kien.md). Tên trong cảnh báo luôn như cột đầu của bảng, để SOC tìm một tệp hay một tài khoản không phải biết lớp sự kiện. Chuỗi cắt ở 512 ký tự ngay tại kho. Câu đếm ở mục 4.5 trả cùng phần này.
 
 | Tên trong cảnh báo | Lớp sự kiện | Đọc từ |
@@ -827,7 +839,7 @@ Nhiều bản Detection engine chạy cùng lúc được. Mỗi lần nhận si
 -- "Chưa đến hạn" chỉ đúng khi next_run_at nằm trong khoảng chờ hợp lệ. Xa hơn thế nghĩa là đồng hồ
 -- PostgreSQL vừa bị chỉnh lùi; coi như đến hạn, nếu không mọi luật đứng yên. Hạn giữ việc cũng vậy.
 WITH lead AS (
-  SELECT t.task_id, t.scan_from, t.failures, v.window_seconds
+  SELECT t.task_id, t.scan_from, t.slice_seconds, t.failures, v.window_seconds
   FROM scan_task t JOIN rule r USING (rule_id) JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
   WHERE t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL AND (v.window_seconds > 0) = $4
     AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, 300))
@@ -839,6 +851,7 @@ lot AS (
   SELECT t.task_id
   FROM scan_task t JOIN rule r USING (rule_id) JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version JOIN lead ON true
   WHERE t.task_id = lead.task_id OR (lead.window_seconds = 0 AND v.window_seconds = 0 AND lead.failures = 0 AND t.failures = 0
+    AND lead.slice_seconds > 1 AND t.slice_seconds > 1
     AND t.scan_from = lead.scan_from AND t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL
     AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, 300))
     AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3)))
@@ -855,7 +868,7 @@ RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, t.scan_from, t.slice_secon
 `$1` là số luật tối đa của lô (100), `$2` là thẻ mới, `$3` là số giây giữ việc (120), `$4` là làn: `false` cho luật lọc, `true` cho luật đếm. Hai làn có goroutine riêng, để 50 luật đếm cùng đến hạn ở đầu phút không làm luật tức thời trễ theo.
 
 - Các luật lọc cùng mốc tự gộp thành một lô. Luật vừa bật có mốc khác nên chạy riêng một lượt, rồi nhập lô nhờ mốc được cắt xuống giây chẵn (mục 4.2).
-- Luật đang lỗi (`failures > 0`) chạy riêng cho tới khi đọc thành công, để không kéo cả lô lỗi theo.
+- Luật đang lỗi (`failures > 0`) chạy riêng cho tới khi đọc thành công, để không kéo cả lô lỗi theo. Luật có lát đã ngắn nhất (`slice_seconds = 1`) cũng chạy riêng, vì đó là luật vừa làm lát quá nặng hoặc vừa đọc gọn (mục 4.2; **đề xuất của người viết, chưa chốt**).
 - **Mỗi lần giữ việc đọc kho tối đa hai câu** (một câu thường, một câu đọc gọn), mỗi câu tối đa 30 giây. Cộng thời gian lấy phạm vi chặn và ghi kết quả vẫn dưới 2 phút, nên thẻ không hết hạn giữa chừng.
 - **Mốc an toàn hỏi sau khi nhận lô**, rồi so với mốc cao nhất đọc lúc nhận. Dùng mốc an toàn hỏi từ trước thì bản khác có thể đã dời mốc của một luật qua nó, trông giống đồng hồ kho vừa lùi (mục 6.4), và mọi luật bị đưa về trước ít nhất một giờ.
 - **Máy mất điện giữa giao dịch.** PostgreSQL vẫn thấy kết nối còn mở và giữ khoá tới khi TCP báo chết, mặc định hơn 2 giờ. Trong lúc đó `SKIP LOCKED` bỏ qua các việc ấy dù thẻ đã hết hạn. Vì vậy mỗi giao dịch của `ledger` đặt `idle_in_transaction_session_timeout` 30 giây. Hạn chờ của `GetUplinkHolds` phải ngắn hơn số này, vì có lúc nó được gọi trong giao dịch (mục 4.6).
@@ -881,6 +894,8 @@ Một giao dịch cho cả lô, khoá theo thứ tự cố định để hai b�
 Bước 5 và bước 9 nằm chung giao dịch là điểm mấu chốt. Mốc chỉ dời khi kết quả đã được lưu, và kết quả chỉ được lưu một lần.
 
 **Nối khoảng trống.** Các lát liền nhau có cùng lý do thì kéo dài một dòng thay vì sinh nhiều dòng. Chỉ nối vào dòng cùng lý do, cùng trạng thái, cùng `only_ranges` và `context_to`, kết thúc đúng ở đầu lát, và **không có bản nào đang giữ**. Không có dòng như vậy thì tạo dòng mới. Bỏ điều kiện cuối thì quét bù có thể báo xong một đoạn vừa được kéo dài.
+
+Riêng lát đọc gọn còn nối vào dòng kết thúc trước đầu lát **không quá 1 phút** (ticket 13; **đề xuất của người viết, chưa chốt**). Agent gửi theo lô, nên trong một đợt dò, giữa hai lần đọc gọn thường có vài giây chưa có sự kiện mới và đọc thường được; đòi liền nhau thì gần như chu kỳ nào cũng thêm một dòng cho người dùng phải quyết. Dòng được nối phủ luôn mấy giây đã đọc đủ đó; quét bù đọc lại chúng và sổ khớp bỏ phần đã báo.
 
 Còn phần chưa đọc thì chạy tiếp ngay. Hết việc thì hẹn **giờ tròn chu kỳ** kế tiếp: luật 60 giây chạy ở đầu mỗi phút, luật tức thời ở đầu mỗi giây. Các luật cùng chu kỳ nhờ vậy đến hạn cùng lúc và vào chung lô.
 
@@ -960,7 +975,7 @@ Người dùng bật hay cho luật chạy lại đúng lúc mốc an toàn còn
 - **Hỏi khi chạy lại.** Đổi chế độ xong, console đọc lại danh sách việc quét; có đoạn `paused` đang chờ thì mở hộp hỏi cho đoạn mới nhất, với "Để sau" đứng đầu.
 - **Quét lại** (`manual`) chỉ cho luật Chạy thử hoặc Bật. Đoạn phải có `from` trước `to`, `to` không sau mốc của luật, `from` còn trong thời hạn lưu dài nhất. Không giới hạn số việc quét lại cùng lúc: chúng xếp hàng ở một goroutine nên không thêm tải cho kho.
 - **Sửa luật** thì khoảng trống `active` đang chờ giờ thử lại được chạy ngay, số lỗi về 0.
-- **Lát quét bù quá nặng** khi chưa có đọc gọn: chia đôi như luật đang chạy; lát 1 giây vẫn quá thì đoạn đó thử lại thưa dần (tối đa 1 giờ một lần) và giữ nguyên ở `active` cho tới khi luật được thu hẹp.
+- **Lát quét bù quá nặng**: chia đôi như luật đang chạy; lát 1 giây vẫn quá thì đọc gọn đoạn còn lại tối đa 5 phút, đoạn đó thành dòng `overflow` mới và quét bù chạy tiếp (mục 4.2). Đọc gọn vẫn vượt M thì đoạn đó thử lại thưa dần (tối đa 1 giờ một lần) và giữ nguyên ở `active` cho tới khi luật được thu hẹp (ticket 13).
 - **Hết hạn lưu.** Lát đọc cũ hơn thời hạn lưu ngắn nhất ghi thêm dòng `expired` ở trạng thái `lost`, kể cả lát quét bù và quét lại. Mốc so là giờ kho trừ thời hạn ngắn nhất, theo giờ ghi kho; `ingest_horizon` tính hạn theo giờ nhận, nên một dòng nhận sớm hơn giờ ghi kho nhiều có thể hết hạn trước mốc này.
 - **Đoạn chờ quyết** thành `lost` khi cả đoạn đã cũ hơn thời hạn lưu dài nhất, do việc dọn mỗi giờ làm (mục 5). Đoạn `active` để nguyên: lượt quét bù tự ghi phần đã mất.
 
@@ -1698,7 +1713,7 @@ Lệnh `migrate` chỉ cần địa chỉ PostgreSQL, chạy bằng role migrati
 | `edr_detection_horizon_lag_seconds` (giờ kho trừ mốc an toàn) | trên 30 giây, dấu hiệu INSERT bị treo |
 | `edr_detection_scan_duration_seconds` theo loại luật; `type="preview"` là lượt chạy thử, `type="backfill"` là quét bù và quét lại | p95 trên 1 giây, không tính `preview` và `backfill` |
 | `edr_detection_rule_failures_total` theo mã lỗi | tăng liên tục |
-| `edr_detection_compact_reads_total` theo loại luật (có từ bước 8, cùng đọc gọn) | khác 0: đang có tấn công lớn hoặc luật quá rộng |
+| `edr_detection_compact_reads_total` theo làn (`type`: `filter`, `count`, `backfill`, `preview`) | khác 0 ở làn `filter` hay `count`: đang có tấn công lớn hoặc luật quá rộng |
 | `edr_detection_gaps` theo lý do và trạng thái | `failed` hoặc `lost` khác 0 |
 | `edr_detection_matches_total` theo chế độ | |
 | `edr_detection_outbox_waiting`, `edr_detection_outbox_oldest_seconds` | cũ hơn 60 giây |
@@ -1757,7 +1772,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 5 | Luật lọc chạy trọn tới topic `alert`, luật `certutil` tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md). Chia hai PR: (a) điều kiện pipe và `eventread.Scan`; (b) vòng chạy, gửi outbox, seed, fixture `certutil` | (a) **Đã xong** (23/12/2026): `test/integration/detection_scan_test.go` kiểm nhóm ca đọc kho và pipe trên ClickHouse thật. (b) **Đã xong** (23/12/2026): `test/integration/detection_engine_test.go` kiểm đường đi từ lô thô tới topic `alert`, sự kiện tới muộn, ranh giới 03:00, kho dừng rồi chạy lại, luật hỏng, phạm vi chặn; `test/integration/detectionengine` kiểm outbox và seed. Ca lab 1–3 nằm ở `make lab-smoke` và đã đạt trong CI. **Hết việc 3.1** |
 | 6 | Luật đếm: phần `stats count by` của `internal/pipe`, câu đếm trong `eventread.Scan` | Đối chiếu ngẫu nhiên và ca lab 6 đạt. **Đã có mã** (23/12/2026): `test/integration/detection_count_test.go` và `detection_engine_count_test.go` đạt trên ClickHouse, PostgreSQL và Redpanda thật; ca lab 6 nằm ở `make lab-events`, CI xác nhận |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt. **Đã xong phần xem** (23/12/2026, ticket 08): `test/integration/detectionengine/rules_test.go`, `test/integration/identityaccess/rule_routes_test.go`, `web/console/tests/rules.spec.ts`. **Đã có mã phần viết** (23/12/2026, ticket 09): `test/integration/detectionengine/write_test.go`, `internal/apigateway/rules_test.go`, `web/console/tests/rules.spec.ts`; ca `make lab-console` nằm ở `web/console/tests/phase3.spec.ts`, CI xác nhận. **Đã có mã đổi chế độ** (23/12/2026, ticket 10): `test/integration/detectionengine/mode_test.go`, `internal/apigateway/rules_test.go`, `web/console/tests/rules.spec.ts`; ca `make lab-console` nằm ở `web/console/tests/phase3.spec.ts`, CI xác nhận |
-| 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt. **Đã có mã chạy thử dữ liệu cũ** (23/12/2026, ticket 11): `test/integration/detectionengine/preview_test.go`, `test/integration/detection_engine_preview_test.go`, `internal/apigateway/rules_preview_test.go`, `web/console/tests/rules.spec.ts`. **Đã có mã khoảng trống và dọn dẹp** (23/12/2026, ticket 12): `test/integration/detectionengine/gap_test.go` và `cleanup_test.go`, `test/integration/detection_engine_gap_test.go`, `internal/apigateway/rules_gap_test.go`, `web/console/tests/rules.spec.ts` |
+| 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt. **Đã có mã chạy thử dữ liệu cũ** (23/12/2026, ticket 11): `test/integration/detectionengine/preview_test.go`, `test/integration/detection_engine_preview_test.go`, `internal/apigateway/rules_preview_test.go`, `web/console/tests/rules.spec.ts`. **Đã có mã khoảng trống và dọn dẹp** (23/12/2026, ticket 12): `test/integration/detectionengine/gap_test.go` và `cleanup_test.go`, `test/integration/detection_engine_gap_test.go`, `internal/apigateway/rules_gap_test.go`, `web/console/tests/rules.spec.ts`. **Đã có mã đọc gọn và các ca dồn dập** (23/12/2026, ticket 13): `test/integration/detection_engine_flood_test.go`, `test/integration/detection_scan_test.go`, `test/integration/detectionengine/claim_test.go` và `commit_test.go` |
 | 9 | Luật chuyển thẳng, ba luật mẫu, đo tải | Ca lab 4–5 đạt |
 
 Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 mục 14](19-alert-management.md) có thứ tự của Alert Management; hai bên làm song song sau bước hợp đồng. Phase 3 ghép các bước này thành sáu đợt ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md); đợt 1 gồm bước 4–5.
