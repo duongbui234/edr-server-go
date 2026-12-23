@@ -6,7 +6,7 @@
 
 **Status:** resolved
 
-- [x] Mô tả khởi tạo, khôi phục tại chỗ, mật khẩu tạm, Argon2id, IP, phiên, khoá tạm, giới hạn đồng thời và bảo vệ Administrator cuối cùng. Phân biệt mặc định lab với yêu cầu TCVN và các điểm chưa có nguồn xác nhận.
+- [x] Mô tả khởi tạo, khôi phục tại chỗ, mật khẩu tạm, Argon2id, IP, phiên, khoá tạm, giới hạn đồng thời và bảo vệ Administrator cuối cùng. Phân biệt mặc định lab với yêu cầu tiêu chuẩn và các điểm chưa có nguồn xác nhận.
 - [x] Có bảng quyền từng thao tác cho ba vai trò, nguồn IP và danh tính, kiểm nhóm thật, mTLS từng cặp dịch vụ và hành vi khi kiểm quyền lỗi. Đối chiếu ADR 0004, 0007–0009.
 - [x] Đặc tả OpenAPI cho đăng nhập, phiên, người dùng và cấu hình. Nêu hợp đồng dùng chung cho các màn hình quản trị, cookie, CSRF, lỗi 401/403, cách phân biệt thao tác người dùng với tải nền và các lời gọi nội bộ tương ứng.
 - [x] Mô tả giao dịch kiểm toán thành công, thất bại, khoá tạm, outbox cảnh báo và ngoại lệ thu hồi khẩn cấp. Nêu cách chống ghi trùng khi phục hồi và quyền PostgreSQL. Tách quyền đọc, xoá ở việc 3.5 thành việc còn mở.
@@ -15,6 +15,6 @@
 
 ## Comments
 
-**19/12/2026.** Đã chuẩn bị [06.23](../ban-nhap-06-23-danh-tinh-va-quan-tri.md) kèm [OpenAPI](../06-23-openapi.yaml) và [SQL](../06-23-postgresql.sql). Đã kiểm OpenAPI và chạy mẫu quyền, giao dịch kiểm toán dự phòng trên PostgreSQL 16. Còn chờ Techlead duyệt và đối chiếu TCVN để đưa vào danh mục LLD.
+**19/12/2026.** Đã chuẩn bị [06.23](../ban-nhap-06-23-danh-tinh-va-quan-tri.md) kèm [OpenAPI](../06-23-openapi.yaml) và [SQL](../06-23-postgresql.sql). Đã kiểm OpenAPI và chạy mẫu quyền, giao dịch kiểm toán dự phòng trên PostgreSQL 16. Còn chờ Techlead duyệt và đối chiếu tiêu chuẩn để đưa vào danh mục LLD.
 
-Người dùng đã duyệt thiết kế Phase 1 ngày 19/12/2026. Bản [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) đã vào danh mục LLD và khối Protobuf đã đồng bộ với hợp đồng IAM. Việc đối chiếu TCVN được theo dõi trong LLD.
+Người dùng đã duyệt thiết kế Phase 1 ngày 19/12/2026. Bản [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) đã vào danh mục LLD và khối Protobuf đã đồng bộ với hợp đồng IAM. Việc đối chiếu tiêu chuẩn được theo dõi trong LLD.

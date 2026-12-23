@@ -26,7 +26,7 @@ edr-server-go is a personal project: the backend (EDR Server) of an endpoint det
 
 These are cited across documents and code.
 
-- S1–S8 (server blocks) are defined in 04.3 mục 1. A1–A8 (agent blocks), L0–L5 (flows) and `R#` have a one-line meaning in the appendix of 04.3. `TS-XXX-NN` is a label only.
+- S1–S8 (server blocks) are defined in 04.3 mục 1. A1–A8 (agent blocks), L0–L5 (flows) and `R#` have a one-line meaning in the appendix of 04.3. `TS-XXX-NN` survives only in comments of released migrations; do not add new ones.
 - Sections of 04.3 (and the steps inside its flows) and of the LLDs are cited by number from code comments. Keep the numbering stable; a retired number stays vacant. If renumbering is unavoidable, record the old→new mapping in the change log.
 - Rows of the "Việc còn mở" tables are cited by number ("việc mở 13"). Mark a resolved row in place with `**Đã chốt**` and its source; keep the row. A row whose proposal is written into the draft but not yet decided says so in place (`**Đã đưa vào bản nháp, chưa chốt**`) and stays open.
 

@@ -2,7 +2,7 @@
 
 Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backend.md) (04.3). Ranh giới container trong mã theo [ADR 0001](../adr/0001-mot-go-module-ranh-gioi-container-do-linter-ep.md). "04.3 v0.N" trong các dòng thay đổi là phiên bản của trang trước, không nằm trong repo. Bộ tài liệu dưới đây phục vụ [kế hoạch backend và Web Console](../04-ke-hoach-trien-khai-backend-va-console.md). Trạng thái từng phần được ghi trong LLD.
 
-**Thay đổi 19/12/2026** Người dùng duyệt bộ thiết kế cho Phase 1 theo 04.3 v0.8. Sửa theo: danh mục nền tảng, 06.23, phần bổ sung 06.1 và 06.11. Chưa sửa theo: LLD chính thức ngoài repo, hợp đồng với EDR Agent Windows và đối chiếu TCVN.
+**Thay đổi 19/12/2026** Người dùng duyệt bộ thiết kế cho Phase 1 theo 04.3 v0.8. Sửa theo: danh mục nền tảng, 06.23, phần bổ sung 06.1 và 06.11. Chưa sửa theo: LLD chính thức ngoài repo, hợp đồng với EDR Agent Windows và đối chiếu tiêu chuẩn.
 
 **Thay đổi 19/12/2026** Theo xác nhận của người dùng về 04.3 v0.9 và [Q1–Q51](../04-ke-hoach-trien-khai-backend-va-console.md). Sửa theo: 06.1, 06.4, 06.23, LLD 9.1 và kiểm tra bản nháp. Chưa sửa theo: mã triển khai, schema chung với EDR Agent Windows, tài liệu chính thức ngoài repo và số đo R6/R7/R9.
 
@@ -32,6 +32,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 22/12/2026** Thêm [trang kiến trúc backend](../03-kien-truc-backend.md) (04.3 v1.0) viết lại cho repo này, giữ số mục và số bước của trang trước. Sửa theo: đoạn mở đầu, README, AGENTS.md. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: dòng `HLD cha` của từng LLD còn ghim phiên bản của trang trước; đổi khi LLD đó được sửa lần tới.
 
+**Thay đổi 22/12/2026** Bỏ mã yêu cầu `TS-…`, tên tiêu chuẩn và tên bộ máy quét của dự án trước khỏi tài liệu (người dùng, 22/12/2026); lý do được viết thẳng tại chỗ. Không đổi thiết kế. Sửa theo: 06.1, 06.4, LLD 9.1, 06.11, 06.16, 06.19, 06.23, kế hoạch, ADR 0011, 04.3 phụ lục, bản nháp trong `.scratch/`, chú thích Go. Chưa sửa theo: chú thích trong năm tệp migration đã có trên `main`, vì migration đã phát hành thì không sửa.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -60,7 +62,7 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 | [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
 | [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | Đã duyệt (người dùng, 22/12/2026). Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi đã đưa vào 04.3 v0.15 và các LLD liên quan. |
 
-04.3 còn dẫn **06.17** cho IoC, **06.20** cho chữ ký Kaspersky và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
+04.3 còn dẫn **06.17** cho IoC, **06.20** cho chữ ký mã độc và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 
 Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai; riêng Phase 3 do người dùng duyệt (22/12/2026). Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. 04.3, mục 17–18
 

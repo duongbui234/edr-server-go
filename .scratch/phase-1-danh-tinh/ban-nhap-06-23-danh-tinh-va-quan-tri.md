@@ -72,14 +72,14 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 
 | Mục | Mặc định hoặc đề xuất lab | Đối chiếu HLD |
 | --- | --- | --- |
-| Độ dài và loại ký tự | Tối thiểu 12 ký tự, hỗ trợ ít nhất 64. Đề xuất đếm theo Unicode code point, cho cấu hình ngưỡng tối thiểu từ 12 đến 64 và nhận tối đa 256 code point với thân JSON bị chặn kích thước. Bốn tuỳ chọn bắt buộc chữ hoa, chữ thường, số, ký tự đặc biệt; mặc định tắt. | TS-IAM-03, 04.3 mục 9.8 và 11.5 |
-| Tuổi và lịch sử mật khẩu | Đề xuất `max_password_age_days=0` và `password_history_count=0` để cấu hình mặc định không bật. Khi bật, tự đổi và đặt lại đối chiếu mật khẩu hiện tại cùng số hash lịch sử được giữ. Mật khẩu hết tuổi chỉ mở phiên hạn chế để đổi sau khi xác thực đúng mật khẩu cũ. | TS-IAM-03 |
-| Ngưỡng sai và thời gian khoá | 5 lần liên tiếp và 15 phút. | TS-IAM-10 |
-| Phiên đồng thời | 3 phiên còn hiệu lực cho một tài khoản. | TS-IAM-08 |
-| Hạn không hoạt động và hạn tối đa | 30 phút và 12 giờ. | TS-IAM-07, 08 |
-| IP | Danh sách CIDR do người triển khai đặt; phiên gắn IP lúc đăng nhập. | TS-IAM-08 |
+| Độ dài và loại ký tự | Tối thiểu 12 ký tự, hỗ trợ ít nhất 64. Đề xuất đếm theo Unicode code point, cho cấu hình ngưỡng tối thiểu từ 12 đến 64 và nhận tối đa 256 code point với thân JSON bị chặn kích thước. Bốn tuỳ chọn bắt buộc chữ hoa, chữ thường, số, ký tự đặc biệt; mặc định tắt. | 04.3 mục 9.8 và 11.5 |
+| Tuổi và lịch sử mật khẩu | Đề xuất `max_password_age_days=0` và `password_history_count=0` để cấu hình mặc định không bật. Khi bật, tự đổi và đặt lại đối chiếu mật khẩu hiện tại cùng số hash lịch sử được giữ. Mật khẩu hết tuổi chỉ mở phiên hạn chế để đổi sau khi xác thực đúng mật khẩu cũ. | 04.3 mục 9.8 |
+| Ngưỡng sai và thời gian khoá | 5 lần liên tiếp và 15 phút. | 04.3 mục 9.8 |
+| Phiên đồng thời | 3 phiên còn hiệu lực cho một tài khoản. | 04.3 mục 9.8 |
+| Hạn không hoạt động và hạn tối đa | 30 phút và 12 giờ. | 04.3 mục 9.8 |
+| IP | Danh sách CIDR do người triển khai đặt; phiên gắn IP lúc đăng nhập. | 04.3 mục 9.8 |
 
-04.3 mục 3 viện dẫn TCVN 14106 cho server và TCVN 13468 cho yêu cầu App PP. Các mã TS và mức hỗ trợ 64 ký tự trên đây lấy từ HLD; các ngưỡng lab, tham số băm và chi tiết vòng đời là lựa chọn thiết kế. Cần bản tiêu chuẩn và doc 03 đúng phiên bản để đối chiếu điều khoản, giá trị và phương pháp nghiệm thu. 04.3 mục 3, 9.8, 11.5 và 15
+Mức hỗ trợ 64 ký tự trên đây lấy từ HLD; các ngưỡng lab, tham số băm và chi tiết vòng đời là lựa chọn thiết kế. Khi áp dụng một tiêu chuẩn cụ thể thì đối chiếu điều khoản, giá trị và phương pháp nghiệm thu với bản tiêu chuẩn đó. 04.3 mục 9.8, 11.5
 
 Tạo tài khoản hoặc đặt lại mật khẩu nhận giá trị tạm do Administrator đặt, kiểm theo chính sách rồi lưu hash và cờ `must_change_password`. Đổi mật khẩu của mình luôn so mật khẩu cũ, kể cả phiên hạn chế, rồi thay hash, ghi lịch sử nếu bật, xoá cờ tạm, tăng thế hệ xác thực và vô hiệu mọi phiên của tài khoản trong cùng giao dịch. Console quay về đăng nhập. Đổi vai trò, khoá thủ công, xoá mềm, set mật khẩu tạm hay buộc đăng xuất cũng vô hiệu mọi phiên của tài khoản. Mở khoá không khôi phục phiên cũ.
 
@@ -150,9 +150,9 @@ Bảng trên là ca nghiệm thu cần hiện thực ở các ticket phụ thu�
 | # | Nội dung và nơi xác nhận |
 | --- | --- |
 | 1 | **Đã đưa vào bản nháp, chưa chốt.** Techlead duyệt cập nhật 04.3 qua ticket 01, sau đó duyệt 06.23 cùng 06.11. Chỉ đưa vào danh mục LLD sau khi xử lý mốc duyệt này. |
-| 2 | Cần doc 03 và bản TCVN đúng phiên bản để đối chiếu quyền từng thao tác, tham số mật khẩu, IP, thời hạn phiên, chi tiết kiểm toán và yêu cầu bằng chứng. |
+| 2 | Cần tài liệu yêu cầu và tiêu chuẩn áp dụng để đối chiếu quyền từng thao tác, tham số mật khẩu, IP, thời hạn phiên, chi tiết kiểm toán và yêu cầu bằng chứng. |
 | 3 | Chốt cùng Techlead ánh xạ RPC/tuyến, cấu hình CSRF và hoạt động người dùng, mốc áp dụng thay đổi chính sách với phiên hiện tại, tham số Argon2id sau đo lab, cấp quyền OS cho khôi phục và hành vi đầu vào mật khẩu hết hạn. |
-| 4 | Quyền đọc, tìm, xuất, xoá kiểm toán qua Identity & Access khi mỗi service giữ database riêng, ghi kiểm toán cho thao tác xoá, thời hạn lưu 365 ngày theo 04.3 mục 12.2, và cảnh báo dung lượng TS-AUD-07 thuộc việc 3.5. |
+| 4 | Quyền đọc, tìm, xuất, xoá kiểm toán qua Identity & Access khi mỗi service giữ database riêng, ghi kiểm toán cho thao tác xoá, thời hạn lưu 365 ngày theo 04.3 mục 12.2, và cảnh báo dung lượng thuộc việc 3.5. |
 | 5 | Hợp đồng bên nhận dùng ID lần phát sinh để loại bản gửi lại chốt trước việc 3.2. |
 
 ## 7. Kiểm tra bản nháp 19/12/2026

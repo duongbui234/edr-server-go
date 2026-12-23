@@ -4,7 +4,7 @@
 
 **Thay đổi 19/12/2026** Đề xuất thiết kế theo [spec Phase 1](../../.scratch/phase-1-danh-tinh/spec.md) và [kế hoạch Phase 1](../04-ke-hoach-trien-khai-backend-va-console.md), Q1–Q4, Q8–Q12, Q25, Q32–Q36, Q38, Q44–Q46. Sửa theo: luồng quản trị, quyền, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml) và [SQL minh hoạ](../../.scratch/phase-1-danh-tinh/06-23-postgresql.sql) trong thư mục chuẩn bị review. Chưa sửa theo: HLD, danh mục LLD, hợp đồng đang chạy và mã triển khai. Dùng [thuật ngữ EDR Server](../../.scratch/phase-1-danh-tinh/../../GLOSSARY.md).
 
-**Thay đổi 19/12/2026** Theo phê duyệt của người dùng cho Phase 1. Sửa theo: quyết định lab trong mục 1–5 và danh mục LLD. Chưa sửa theo: đối chiếu TCVN và doc 03, tham số theo kết quả đo tải, quyền và luồng kiểm toán của các phase sau.
+**Thay đổi 19/12/2026** Theo phê duyệt của người dùng cho Phase 1. Sửa theo: quyết định lab trong mục 1–5 và danh mục LLD. Chưa sửa theo: đối chiếu tiêu chuẩn và tài liệu yêu cầu, tham số theo kết quả đo tải, quyền và luồng kiểm toán của các phase sau.
 
 **Thay đổi 19/12/2026** Khi triển khai ticket 05–12. Sửa theo: khối Protobuf mục 3 chép đủ 16 RPC đang chạy (thêm quản trị tài khoản và cấu hình bảo mật); mục 1.2 cho phiên hạn chế đăng xuất; mục 2.1 ghi cách lab xác minh người vận hành khi `admin recover`; mục 2.3 ghi Phase 1 chưa có lượt dọn phiên hết hạn chạy nền; mục 6 thêm việc mở 6–8 cho các đề xuất chưa chốt. Chưa sửa theo: [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml) chưa có giới hạn trên của cấu hình bảo mật (việc mở 7).
 
@@ -119,14 +119,14 @@ Tên hành động Phase 2 là đề xuất cho hợp đồng. Quyền đọc ch
 
 | Mục | Mặc định hoặc đề xuất lab | Đối chiếu HLD |
 | --- | --- | --- |
-| Độ dài và loại ký tự | Tối thiểu 12 ký tự, hỗ trợ ít nhất 64. Đề xuất đếm theo Unicode code point, cho cấu hình ngưỡng tối thiểu từ 12 đến 64 và nhận tối đa 256 code point với thân JSON bị chặn kích thước. Bốn tuỳ chọn bắt buộc chữ hoa, chữ thường, số, ký tự đặc biệt; mặc định tắt. | TS-IAM-03, 04.3 mục 9.8 và 11.5 |
-| Tuổi và lịch sử mật khẩu | Đề xuất `max_password_age_days=0` và `password_history_count=0` để cấu hình mặc định không bật. Khi bật, tự đổi và đặt lại đối chiếu mật khẩu hiện tại cùng số hash lịch sử được giữ. Mật khẩu hết tuổi chỉ mở phiên hạn chế để đổi sau khi xác thực đúng mật khẩu cũ. | TS-IAM-03 |
-| Ngưỡng sai và thời gian khoá | 5 lần liên tiếp và 15 phút. | TS-IAM-10 |
-| Phiên đồng thời | 3 phiên còn hiệu lực cho một tài khoản. | TS-IAM-08 |
-| Hạn không hoạt động và hạn tối đa | 30 phút và 12 giờ. | TS-IAM-07, 08 |
-| IP | Danh sách CIDR do người triển khai đặt; phiên gắn IP lúc đăng nhập. | TS-IAM-08 |
+| Độ dài và loại ký tự | Tối thiểu 12 ký tự, hỗ trợ ít nhất 64. Đề xuất đếm theo Unicode code point, cho cấu hình ngưỡng tối thiểu từ 12 đến 64 và nhận tối đa 256 code point với thân JSON bị chặn kích thước. Bốn tuỳ chọn bắt buộc chữ hoa, chữ thường, số, ký tự đặc biệt; mặc định tắt. | 04.3 mục 9.8 và 11.5 |
+| Tuổi và lịch sử mật khẩu | Đề xuất `max_password_age_days=0` và `password_history_count=0` để cấu hình mặc định không bật. Khi bật, tự đổi và đặt lại đối chiếu mật khẩu hiện tại cùng số hash lịch sử được giữ. Mật khẩu hết tuổi chỉ mở phiên hạn chế để đổi sau khi xác thực đúng mật khẩu cũ. | 04.3 mục 9.8 |
+| Ngưỡng sai và thời gian khoá | 5 lần liên tiếp và 15 phút. | 04.3 mục 9.8 |
+| Phiên đồng thời | 3 phiên còn hiệu lực cho một tài khoản. | 04.3 mục 9.8 |
+| Hạn không hoạt động và hạn tối đa | 30 phút và 12 giờ. | 04.3 mục 9.8 |
+| IP | Danh sách CIDR do người triển khai đặt; phiên gắn IP lúc đăng nhập. | 04.3 mục 9.8 |
 
-04.3 mục 3 viện dẫn TCVN 14106 cho server và TCVN 13468 cho yêu cầu App PP. Các mã TS và mức hỗ trợ 64 ký tự trên đây lấy từ HLD; các ngưỡng lab, tham số băm và chi tiết vòng đời là lựa chọn thiết kế. Cần bản tiêu chuẩn và doc 03 đúng phiên bản để đối chiếu điều khoản, giá trị và phương pháp nghiệm thu. 04.3 mục 3, 9.8, 11.5 và 15
+Mức hỗ trợ 64 ký tự trên đây lấy từ HLD; các ngưỡng lab, tham số băm và chi tiết vòng đời là lựa chọn thiết kế. Khi áp dụng một tiêu chuẩn cụ thể thì đối chiếu điều khoản, giá trị và phương pháp nghiệm thu với bản tiêu chuẩn đó. 04.3 mục 9.8, 11.5
 
 Tạo tài khoản hoặc đặt lại mật khẩu nhận giá trị tạm do Administrator đặt, kiểm theo chính sách rồi lưu hash và cờ `must_change_password`. Đổi mật khẩu của mình luôn so mật khẩu cũ, kể cả phiên hạn chế, rồi thay hash, ghi lịch sử nếu bật, xoá cờ tạm, tăng thế hệ xác thực và vô hiệu mọi phiên của tài khoản trong cùng giao dịch. Console quay về đăng nhập. Đổi vai trò, khoá thủ công, xoá mềm, set mật khẩu tạm hay buộc đăng xuất cũng vô hiệu mọi phiên của tài khoản. Mở khoá không khôi phục phiên cũ.
 
@@ -585,9 +585,9 @@ Bảng trên là ca nghiệm thu cần hiện thực ở các ticket phụ thu�
 | # | Nội dung và nơi xác nhận |
 | --- | --- |
 | 1 | **Đã chốt** (người dùng, 19/12/2026) 04.3, 06.23 và phần bổ sung 06.11, 06.1 cho Phase 1. Đã đưa 06.23 vào danh mục LLD. |
-| 2 | Cần doc 03 và bản TCVN đúng phiên bản để đối chiếu quyền từng thao tác, tham số mật khẩu, IP, thời hạn phiên, chi tiết kiểm toán và yêu cầu bằng chứng. |
+| 2 | Cần tài liệu yêu cầu và tiêu chuẩn áp dụng để đối chiếu quyền từng thao tác, tham số mật khẩu, IP, thời hạn phiên, chi tiết kiểm toán và yêu cầu bằng chứng. |
 | 3 | **Đã chốt** (người dùng, 19/12/2026) ánh xạ RPC/tuyến, CSRF, hoạt động người dùng, hành vi mật khẩu hết hạn, mốc áp dụng chính sách với phiên và mặc định lab. Đo Argon2id và đối chiếu cách giao quyền OS cho khôi phục trước khi dùng ở môi trường triển khai. |
-| 4 | Quyền đọc, tìm, xuất, xoá kiểm toán qua Identity & Access khi mỗi service giữ database riêng, ghi kiểm toán cho thao tác xoá, thời hạn lưu 365 ngày theo 04.3 mục 12.2, và cảnh báo dung lượng TS-AUD-07 thuộc việc 3.5. |
+| 4 | Quyền đọc, tìm, xuất, xoá kiểm toán qua Identity & Access khi mỗi service giữ database riêng, ghi kiểm toán cho thao tác xoá, thời hạn lưu 365 ngày theo 04.3 mục 12.2, và cảnh báo dung lượng thuộc việc 3.5. |
 | 5 | Hợp đồng bên nhận dùng ID lần phát sinh để loại bản gửi lại chốt trước việc 3.2. **Đã chốt** (người dùng, 22/12/2026): sổ bản tin của Alert Management, 06.19 mục 3. |
 | 6 | **Đã đưa vào bản nháp, chưa chốt** Phiên hạn chế được gọi `session.logout` ngoài `password.change_own` (mục 1.2). Techlead xác nhận khi review mã ticket 08. |
 | 7 | **Đã đưa vào bản nháp, chưa chốt** Giới hạn trên của cấu hình bảo mật do người viết đề xuất để chặn giá trị vô nghĩa: tuổi mật khẩu 3650 ngày, lịch sử 24, ngưỡng sai 100, khoá tạm 86400 giây, 100 phiên đồng thời, hạn phiên 604800 giây, 64 dải CIDR. Cần đối chiếu doc 03 rồi ghi vào OpenAPI. |

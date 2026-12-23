@@ -8,7 +8,7 @@ Agent Management lưu **phạm vi bị chặn sau khôi phục** riêng, độc 
 
 Trong lab, khôi phục PostgreSQL là **bảo trì có kế hoạch**: dừng Agent Gateway, Agent Management, Event Search và Detection engine trước khi restore, chạy lệnh phục hồi khi dịch vụ còn dừng, chỉ mở lại khi đã lập xong phạm vi. Detection engine còn chạy trong lúc đó sẽ kịp cảnh báo trên phần đáng lẽ bị chặn; quy trình của lab dừng nó từ khi nó có trong lab ([06.16 mục 14](../06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md)). Cận trên của phạm vi là số lớn nhất còn trên bus, DLQ hoặc ClickHouse, để không ẩn lịch sử đã xác nhận và không chặn số Agent gửi mới. Phần thiếu bằng chứng giữ chặn và báo vận hành; luồng bị ảnh hưởng dừng ở đầu phạm vi cho tới khi vận hành xử lý.
 
-**Phương án đã cân nhắc, để Phase 7.** Khôi phục là chỉ tiêu B+ (TS-REL-08), chưa xếp Mốc (04.3 mục 16), nên lab không làm các phần sau ([06.1 việc mở 15](../06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md)):
+**Phương án đã cân nhắc, để Phase 7.** Khôi phục chưa xếp Mốc (04.3 mục 16), nên lab không làm các phần sau ([06.1 việc mở 15](../06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md)):
 
 - Cờ bảo trì và bộ đếm giao dịch nằm ngoài PostgreSQL, để phát hiện lần restore không theo quy trình. Lab dựa vào quy trình dừng dịch vụ.
 - Chụp bằng chứng trước khi topic nguồn hết hạn 72 giờ. Lab đối soát sớm; quá hạn thì phần đó thiếu bằng chứng.

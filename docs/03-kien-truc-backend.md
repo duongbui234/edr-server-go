@@ -721,7 +721,7 @@ Mã, LLD và kế hoạch còn dẫn các tài liệu của dự án trước. C
 | S1–S8 | Các khối của server | Bảng ở mục 1. S9 đã bỏ |
 | A1–A8 | Các khối của Agent: thu sự kiện, quét, hành vi, phản ứng, tự bảo vệ, kênh truyền, policy và cập nhật, giao diện | Không có |
 | L0–L5 | Các luồng: L0 đăng ký và kết nối, L1 sự kiện tới cảnh báo, L2 quét, L3 phản ứng, L4 policy và cập nhật, L5 quản trị và báo cáo | L0: 9.2, 9.3. L1: 9.1, 9.10. L2: 9.4. L3: 9.12. L4: 9.5, 9.6. L5: 9.8 |
-| `TS-XXX-NN` | Mã yêu cầu | Chỉ còn là nhãn |
+| `TS-XXX-NN` | Mã yêu cầu của dự án trước | Không cần. Chỉ còn trong chú thích của vài migration đã có trên `main`, là tệp không sửa |
 | R6, R7, R9 | Ba phép thử rủi ro: lượng telemetry, tải kho sự kiện, khung truyền và số kết nối | Mục 13 và 17 |
 | Bản 01/04, M1, Mốc | Bản phát hành đầu tiên theo kế hoạch cũ | [Kế hoạch](04-ke-hoach-trien-khai-backend-va-console.md) |
 | 03, 03c, 05 | Yêu cầu, rủi ro, lộ trình | Không có |
