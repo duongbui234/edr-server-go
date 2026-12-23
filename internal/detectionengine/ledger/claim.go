@@ -53,6 +53,7 @@ type Lot struct {
 
 	claim     uuid.UUID       // Thẻ của lần nhận việc. Bản khác nhận lại thì thẻ đổi, và lô này không ghi được nữa.
 	from      time.Time       // Mốc: mọi dòng ghi kho trước giờ này đã được xét.
+	top       time.Time       // Mốc cao nhất của mọi luật lúc nhận việc, để thấy đồng hồ kho lùi (mục 4.1).
 	length    time.Duration   // Độ dài lát nhiều nhất.
 	since     time.Time       // Mốc lúc phiên bản hiện tại bắt đầu chạy, cho luật đếm.
 	gap       bool            // true: quét bù một khoảng trống.
@@ -67,7 +68,10 @@ type Lot struct {
 const claimedColumns = `
 RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, v.version, v.language, v.query, v.window_seconds,
   v.group_by, to_json(v.entity_fields), coalesce(v.severity_id, 0), v.group_seconds,
-  t.scan_from, t.slice_seconds, coalesce(t.version_since, t.scan_from), coalesce(t.reason, ''), coalesce(t.scan_to, t.scan_from), t.only_ranges, coalesce(t.context_to, t.scan_from)`
+  t.scan_from, t.slice_seconds, coalesce(t.version_since, t.scan_from), coalesce(t.reason, ''), coalesce(t.scan_to, t.scan_from), t.only_ranges, coalesce(t.context_to, t.scan_from),
+  -- Mốc cao nhất của mọi luật, kể cả luật tạm dừng hay đang bị giữ: không lượt nào đọc chúng, nên lượt
+  -- này so mốc an toàn thay. Câu con không phụ thuộc dòng ngoài nên PostgreSQL chỉ chạy một lần.
+  coalesce((SELECT max(m.scan_from) FROM scan_task m WHERE m.kind = 'live'), t.scan_from)`
 
 // claimLiveSQL nhận một lô luật đang chạy. $1: số luật nhiều nhất, $2: thẻ mới,
 // $3: số giây giữ việc, $4: true cho luật đếm.
@@ -151,7 +155,7 @@ func (l *Lot) scan(rows *sql.Rows) error {
 	)
 	if err := rows.Scan(&r.task, &r.ID, &r.changeSeq, &r.mode, &r.Version, &r.Language, &r.Query, &window,
 		&groupBy, &fields, &r.severity, &groupLen,
-		&l.from, &slice, &l.since, &l.reason, &l.to, &only, &l.contextTo); err != nil {
+		&l.from, &slice, &l.since, &l.reason, &l.to, &only, &l.contextTo, &l.top); err != nil {
 		return err
 	}
 	if err := json.Unmarshal(fields, &r.EntityFields); err != nil {
@@ -176,7 +180,9 @@ func (l *Lot) scan(rows *sql.Rows) error {
 // trước thì bản khác có thể đã dời mốc của luật qua nó, trông giống đồng hồ kho
 // vừa lùi: mọi luật bị đưa về trước ít nhất một giờ và đọc lại vô ích.
 //
-// Trả ErrStoreClockBack khi đồng hồ kho đã lùi quá 1 giây so với mốc của luật.
+// Trả ErrStoreClockBack khi đồng hồ kho đã lùi quá 1 giây so với mốc cao nhất của
+// mọi luật lúc Claim, không chỉ mốc của lô: luật tạm dừng hoặc còn bị một tiến trình
+// đã chết giữ không được ai đọc để tự thấy.
 func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error) {
 	if l.gap {
 		from := l.from
@@ -192,7 +198,13 @@ func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error) {
 		}
 		return s, nil
 	}
-	if h.Safe.Before(l.from.Add(-clockBackMargin)) {
+	// Mốc cao nhất được đọc trước khi hỏi h, nên mọi mốc trong đó lấy từ một mốc an toàn
+	// cũ hơn h: đồng hồ chạy đúng thì không mốc nào vượt h.
+	highest := l.from
+	if l.top.After(highest) {
+		highest = l.top
+	}
+	if h.Safe.Before(highest.Add(-clockBackMargin)) {
 		return eventread.Slice{}, ErrStoreClockBack
 	}
 	// Cắt xuống giây chẵn để các luật bật lệch nhau có cùng mốc sau một lượt, nhờ

@@ -30,6 +30,7 @@ func (g *gateway) registerRules() {
 	g.protected(http.MethodPost, rules.RulesPath, rules.RulesWrite, g.withRules(g.createRule))
 	g.protected(http.MethodPost, rules.RulesCheckPath, rules.RulesWrite, g.withRules(g.checkRule))
 	g.protected(http.MethodPost, rules.RuleVersionsPath, rules.RulesWrite, g.withRules(g.addRuleVersion))
+	g.protected(http.MethodPost, rules.RuleModePath, rules.RulesWrite, g.withRules(g.setRuleMode))
 }
 
 // withRules chỉ gọi next khi API Gateway đã được gắn client Detection engine;
@@ -117,13 +118,14 @@ type ruleContentJSON struct {
 // ruleJSON là một luật trong danh sách, cũng là phần đầu của chi tiết. Nội dung
 // của phiên bản đang chạy nằm cùng cấp.
 type ruleJSON struct {
-	RuleID       string          `json:"rule_id"`       // UUID ổn định.
-	Source       string          `json:"source"`        // system, vendor hoặc soc.
-	Mode         string          `json:"mode"`          // draft, trial, alert hoặc paused.
-	Version      uint32          `json:"version"`       // Phiên bản đang chạy.
-	ChangeSeq    int64           `json:"change_seq"`    // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
-	MatchesToday uint64          `json:"matches_today"` // Số khớp trong ngày phát hiện.
-	Health       *ruleHealthJSON `json:"health"`        // null: luật Nháp hoặc không quét kho.
+	RuleID       string          `json:"rule_id"`               // UUID ổn định.
+	Source       string          `json:"source"`                // system, vendor hoặc soc.
+	Mode         string          `json:"mode"`                  // draft, trial, alert hoặc paused.
+	ResumeMode   string          `json:"resume_mode,omitempty"` // Chế độ trước khi tạm dừng, cho nút "Chạy lại"; vắng mặt khi không tạm dừng.
+	Version      uint32          `json:"version"`               // Phiên bản đang chạy.
+	ChangeSeq    int64           `json:"change_seq"`            // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
+	MatchesToday uint64          `json:"matches_today"`         // Số khớp trong ngày phát hiện.
+	Health       *ruleHealthJSON `json:"health"`                // null: luật Nháp hoặc không quét kho.
 	ruleContentJSON
 }
 
@@ -154,7 +156,7 @@ type ruleVersionJSON struct {
 // publicRule chuyển một luật từ RPC sang JSON, dùng chung cho hai tuyến.
 func publicRule(r *dev1.Rule) ruleJSON {
 	out := ruleJSON{
-		RuleID: r.GetRuleId(), Source: r.GetSource(), Mode: rules.ModeName(r.GetMode()),
+		RuleID: r.GetRuleId(), Source: r.GetSource(), Mode: rules.ModeName(r.GetMode()), ResumeMode: rules.ModeName(r.GetResumeMode()),
 		Version: r.GetVersion(), ChangeSeq: r.GetChangeSeq(), MatchesToday: r.GetMatchesToday(),
 		ruleContentJSON: publicRuleContent(r.GetContent()),
 	}

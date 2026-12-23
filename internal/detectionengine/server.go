@@ -51,6 +51,7 @@ func rpcPolicy() mtls.RPCPolicy {
 		dev1.DetectionEngineService_CreateRule_FullMethodName:     {mtls.APIGateway}, // Tạo luật SOC.
 		dev1.DetectionEngineService_AddRuleVersion_FullMethodName: {mtls.APIGateway}, // Sửa luật SOC.
 		dev1.DetectionEngineService_CheckQuery_FullMethodName:     {mtls.APIGateway}, // Kiểm truy vấn đang gõ.
+		dev1.DetectionEngineService_SetRuleMode_FullMethodName:    {mtls.APIGateway}, // Đổi chế độ luật.
 	}
 }
 
@@ -174,6 +175,7 @@ func ruleMessage(r ledger.RuleStatus, now time.Time) *dev1.Rule {
 		ChangeSeq:    r.ChangeSeq,                       // Để bản sửa sau phát hiện hai người cùng sửa.
 		Content:      contentMessage(r.Name, r.Content), // Nội dung đang chạy.
 		MatchesToday: r.MatchesToday,                    // Số khớp trong ngày phát hiện.
+		ResumeMode:   contract.Mode(r.ResumeMode),       // Chế độ quay về; UNSPECIFIED khi không tạm dừng.
 	}
 	if scan := r.Scan; scan != nil {
 		out.Health = &dev1.RuleHealth{

@@ -46,6 +46,8 @@ type auditDetails struct {
 	VersionAfter  uint32 `json:"version_after"`            // Phiên bản chạy sau thay đổi.
 	ModeBefore    string `json:"mode_before,omitempty"`    // Vắng mặt khi tạo luật.
 	ModeAfter     string `json:"mode_after"`               // Chế độ sau thay đổi.
+	// Chỉ có khi luật được bật mà chưa từng chạy thử, sau khi người dùng xác nhận.
+	ConfirmedUntrialled bool `json:"confirmed_untrialled,omitempty"`
 }
 
 // event dựng phần chung của một dòng kiểm toán về luật id. id bằng uuid.Nil là chưa có
@@ -83,7 +85,7 @@ func (a Author) succeeded(ctx context.Context, tx *sql.Tx, rec *audit.Recorder, 
 // Tham số:
 //   - rec:    nơi ghi kiểm toán của dịch vụ.
 //   - by:     người đã thử.
-//   - action: ActionCreate hoặc ActionUpdate.
+//   - action: ActionCreate, ActionUpdate hoặc một hành động của ModeAction.
 //   - id:     luật bị thử sửa, uuid.Nil khi đang tạo.
 //   - reason: mã cố định, ví dụ "forbidden".
 //
@@ -138,7 +140,7 @@ func (l *Ledger) CreateRule(ctx context.Context, rec *audit.Recorder, by Author,
 //   - name, c:  tên và nội dung đã kiểm (checkContent).
 //
 // Trả luật sau khi sửa, hoặc ErrRuleNotFound, ErrRuleNotEditable, ErrRuleChanged,
-// audit.ErrWrite hay lỗi PostgreSQL. Lỗi nào thì cũng không có gì được lưu.
+// một trong ba lỗi trần của caps.go, audit.ErrWrite hay lỗi PostgreSQL. Lỗi nào thì cũng không có gì được lưu.
 func (l *Ledger) AddVersion(ctx context.Context, rec *audit.Recorder, by Author, id uuid.UUID, expected int64, name string, c RuleContent) (RuleStatus, error) {
 	var out RuleStatus
 	err := l.inTx(ctx, func(tx *sql.Tx) error {
@@ -146,11 +148,18 @@ func (l *Ledger) AddVersion(ctx context.Context, rec *audit.Recorder, by Author,
 			source, mode string
 			current      uint32
 			seq          int64
+			held         ruleShape // Loại và chu kỳ của phiên bản đang chạy.
 		)
+		// Sửa một luật đang chạy có thể đổi loại hay chu kỳ, nên trần cũng kiểm ở đây.
+		if err := lockCaps(ctx, tx); err != nil {
+			return err
+		}
 		// Khoá dòng luật: người sửa khác phải chờ rồi thấy change_seq mới, và lần ghi kết
 		// quả (FOR SHARE) không chen vào giữa. NO KEY để khoá ngoại rule_id vẫn thêm được dòng.
-		err := tx.QueryRowContext(ctx, `SELECT source, mode, version, change_seq FROM rule
-			WHERE rule_id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE`, id).Scan(&source, &mode, &current, &seq)
+		err := tx.QueryRowContext(ctx, `SELECT r.source, r.mode, r.version, r.change_seq, v.window_seconds, v.every_seconds
+			FROM rule r JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
+			WHERE r.rule_id = $1 AND r.deleted_at IS NULL FOR NO KEY UPDATE OF r`, id).
+			Scan(&source, &mode, &current, &seq, &held.window, &held.every)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return ErrRuleNotFound
@@ -160,6 +169,11 @@ func (l *Ledger) AddVersion(ctx context.Context, rec *audit.Recorder, by Author,
 			return ErrRuleNotEditable
 		case seq != expected:
 			return ErrRuleChanged
+		}
+		if mode == "trial" || mode == "alert" { // Luật Nháp và tạm dừng không chiếm chỗ.
+			if err := checkCaps(ctx, tx, id, ruleShape{window: c.WindowSeconds, every: c.EverySeconds}, &held); err != nil {
+				return err
+			}
 		}
 		var next uint32
 		if err := tx.QueryRowContext(ctx, `SELECT max(version) + 1 FROM rule_version WHERE rule_id = $1`, id).Scan(&next); err != nil {

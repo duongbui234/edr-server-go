@@ -210,3 +210,46 @@ func TestCooldownStopsQuietly(t *testing.T) {
 		require.Empty(t, out.String())
 	})
 }
+
+// TestClockWatch kiểm vòng canh đồng hồ: lượt đầu chạy ngay, các lượt sau cách nhau
+// một giây, lỗi thì chờ tăng dần, lùi mốc thì có một dòng cảnh báo, và dịch vụ dừng
+// giữa một lượt thì không ghi lỗi.
+func TestClockWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		var out strings.Builder
+		var runs atomic.Int64 // Hai goroutine cùng dùng.
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runClockWatch(ctx, func(ctx context.Context) (time.Time, bool, error) {
+				switch runs.Add(1) {
+				case 1:
+					return time.Time{}, true, nil // Đồng hồ kho vừa lùi.
+				case 2, 3:
+					return time.Time{}, false, errors.New("kho dừng")
+				case 5:
+					<-ctx.Done() // Dịch vụ dừng giữa lượt này.
+					return time.Time{}, false, ctx.Err()
+				}
+				return time.Time{}, false, nil
+			}, slog.New(slog.NewTextHandler(&out, nil)))
+		}()
+		synctest.Wait()
+		require.EqualValues(t, 1, runs.Load(), "lượt đầu chạy ngay khi dịch vụ lên")
+		time.Sleep(clockWatchInterval)
+		synctest.Wait()
+		require.EqualValues(t, 2, runs.Load())
+		// Thời gian chờ sau lỗi có phần ngẫu nhiên, nên chỉ kiểm rằng vòng vẫn đi tiếp:
+		// sau 10 giây thì hai lượt lỗi đã qua và lượt thứ năm đang đứng chờ tín hiệu dừng.
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		require.EqualValues(t, 5, runs.Load())
+		stop()
+		<-done // Vòng không dừng thì synctest báo bế tắc.
+		require.Equal(t, 1, strings.Count(out.String(), clockBackMessage))
+		require.Equal(t, 2, strings.Count(out.String(), "chưa so được mốc"))
+		require.NotContains(t, out.String(), "context canceled")
+	})
+}

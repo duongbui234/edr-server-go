@@ -21,6 +21,7 @@ type RuleStatus struct {
 	Source       string      // system, vendor hoặc soc.
 	Name         string      // Tên hiện ở danh sách và trong cảnh báo.
 	Mode         string      // draft, trial, alert hoặc paused.
+	ResumeMode   string      // Chế độ trước khi tạm dừng: trial hoặc alert. Rỗng khi luật không tạm dừng.
 	Version      uint32      // Phiên bản đang chạy.
 	ChangeSeq    int64       // Tăng mỗi lần đổi chế độ hoặc phiên bản.
 	Content      RuleContent // Nội dung của phiên bản đang chạy.
@@ -94,7 +95,7 @@ func decodeArrays(c *RuleContent, fields, attack []byte) error {
 // Luật Nháp không có việc quét: điều kiện ở JOIN bỏ nó, để trang không hiện tình
 // trạng chạy cho luật không chạy.
 const rulesSQL = `
-SELECT r.rule_id, r.source, r.name, r.mode, r.version, r.change_seq, ` + contentColumns + `,
+SELECT r.rule_id, r.source, r.name, r.mode, coalesce(r.resume_mode, ''), r.version, r.change_seq, ` + contentColumns + `,
   coalesce(t.state, ''), t.scan_from, t.last_ok_at, coalesce(t.failures, 0), coalesce(t.last_error, ''),
   (SELECT count(*) FROM scan_task g WHERE g.rule_id = r.rule_id AND g.kind = 'gap' AND g.state = ANY($2::text[])),
   coalesce(d.matches, 0)
@@ -154,7 +155,7 @@ func (l *Ledger) rules(ctx context.Context, q querier, only uuid.NullUUID) ([]Ru
 			from, lastOK   sql.NullTime
 			fields, attack []byte
 		)
-		targets := append([]any{&r.ID, &r.Source, &r.Name, &r.Mode, &r.Version, &r.ChangeSeq}, contentTargets(&r.Content, &fields, &attack)...)
+		targets := append([]any{&r.ID, &r.Source, &r.Name, &r.Mode, &r.ResumeMode, &r.Version, &r.ChangeSeq}, contentTargets(&r.Content, &fields, &attack)...)
 		targets = append(targets, &state, &from, &lastOK, &scan.Failures, &scan.LastError, &scan.OpenGaps, &r.MatchesToday)
 		if err := rows.Scan(targets...); err != nil {
 			return err

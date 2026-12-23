@@ -61,6 +61,13 @@ const (
 	cooldownRetry = 10 * time.Second
 	// cooldownTimeout chặn một lượt treo khi mạng tới PostgreSQL đứt mà không báo lỗi.
 	cooldownTimeout = 30 * time.Second
+
+	// clockWatchInterval là nhịp so mốc an toàn với mốc cao nhất của mọi luật khi
+	// không lượt quét nào làm việc đó (06.16 mục 4.1). Đồng hồ kho lùi một đoạn ngắn
+	// hơn nhịp này rồi đuổi kịp thì không thấy được.
+	clockWatchInterval = time.Second
+	// clockWatchTimeout chặn một lượt so bị treo ở kho hay ở PostgreSQL.
+	clockWatchTimeout = 20 * time.Second
 )
 
 // StoreConfig là cách nối tới hai kho của Detection engine. Dịch vụ và lệnh seed cùng
@@ -182,7 +189,7 @@ func (c Config) limits() (ledger.Options, error) {
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp
 // hai danh tính → mở PostgreSQL, kho sự kiện, Agent Management và Redpanda → đăng
 // ký số đo và kiểm tra sẵn sàng → mở cổng gRPC và chạy các vòng quét, gửi outbox,
-// cooldown tới khi có tín hiệu dừng.
+// cooldown và canh đồng hồ kho tới khi có tín hiệu dừng.
 //
 // Tham số:
 //   - ctx:       huỷ khi dịch vụ phải dừng.
@@ -312,6 +319,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		}, rt.Log)
 	})
 	loops.Go(func() {
+		runClockWatch(ctx, func(ctx context.Context) (time.Time, bool, error) {
+			return book.RewindIfBehind(ctx, store.Horizon)
+		}, rt.Log)
+	})
+	loops.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout()) // Chạy song song với các vòng, nên không cộng thêm vào thời gian dừng.
 	})
@@ -385,6 +397,46 @@ func runCooldown(ctx context.Context, flush func(context.Context) (int, error), 
 		if err := flushOnce(ctx, flush); err != nil && ctx.Err() == nil {
 			log.ErrorContext(ctx, "chuyển cảnh báo hết cooldown", "err", err)
 			next = cooldownRetry
+		}
+		timer.Reset(next)
+	}
+}
+
+// runClockWatch mỗi giây so mốc an toàn của kho với mốc cao nhất của mọi luật, tới
+// khi ctx bị huỷ. Lượt quét nào cũng làm việc này khi nhận việc; vòng này dành cho
+// lúc không có việc để nhận, ví dụ mọi luật đang tạm dừng hoặc bị một tiến trình đã
+// chết giữ. Không có nó thì đồng hồ kho lùi trong lúc đó, rồi đuổi kịp, là các dòng
+// ghi trong khoảng ấy không ai xét.
+//
+// Tham số:
+//   - check: Ledger.RewindIfBehind. Trả mốc an toàn đã đọc và true khi vừa đưa mốc
+//     về trước.
+//   - log:   logger của tiến trình.
+func runClockWatch(ctx context.Context, check func(context.Context) (time.Time, bool, error), log *slog.Logger) {
+	timer := time.NewTimer(0) // Lượt đầu chạy ngay: đồng hồ có thể đã lùi trong lúc dịch vụ dừng.
+	defer timer.Stop()
+	failures := 0 // Số lượt lỗi liên tiếp, quyết định thời gian chờ.
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		turn, cancel := context.WithTimeout(ctx, clockWatchTimeout)
+		safe, rewound, err := check(turn)
+		cancel()
+		next := clockWatchInterval
+		switch {
+		case err != nil && ctx.Err() != nil: // Dịch vụ đang dừng thì lỗi huỷ là bình thường.
+		case err != nil:
+			failures++
+			next = ledger.Backoff(failures, maxRetryWait) // Kho dừng lâu thì log không đầy.
+			log.WarnContext(ctx, "chưa so được mốc với đồng hồ kho, sẽ thử lại", "err", err)
+		default:
+			failures = 0
+			if rewound {
+				log.WarnContext(ctx, clockBackMessage, "horizon", safe)
+			}
 		}
 		timer.Reset(next)
 	}

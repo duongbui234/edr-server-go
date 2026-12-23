@@ -35,7 +35,7 @@ func TestEveryRoleMayReadRules(t *testing.T) {
 	}
 }
 
-// TestOnlyAdministratorsAndAnalystsMayWriteRules: ba tuyến ghi luật đi qua Identity &
+// TestOnlyAdministratorsAndAnalystsMayWriteRules: bốn tuyến ghi luật đi qua Identity &
 // Access với hành động rules.write. Read-only nhận 403 và lần thử có trong kiểm toán;
 // hai vai trò còn lại qua được Check và chỉ dừng ở chỗ test này không gắn Detection
 // engine (503).
@@ -44,9 +44,9 @@ func TestOnlyAdministratorsAndAnalystsMayWriteRules(t *testing.T) {
 	admin := c.login(t, "primary", "primary-password")
 	analyst := c.createActiveUser(t, admin, "rules-analyst", "soc_analyst")
 	viewer := c.createActiveUser(t, admin, "rules-viewer", "read_only")
-	rule := "/rules/" + uuid.NewString() + "/versions"
+	rule := "/rules/" + uuid.NewString()
 
-	for _, path := range []string{"/rules", rule, "/rules/check"} {
+	for _, path := range []string{"/rules", rule + "/versions", "/rules/check", rule + "/mode"} {
 		for role, allowed := range map[string]adminTestSession{"administrator": admin, "soc_analyst": analyst} {
 			reply, err := c.call(t.Context(), allowed, "POST", path, `{}`)
 			require.NoError(t, err, "%s %s", role, path)
@@ -61,5 +61,5 @@ func TestOnlyAdministratorsAndAnalystsMayWriteRules(t *testing.T) {
 	var denied int
 	require.NoError(t, c.owner.QueryRowContext(t.Context(), `SELECT count(*) FROM audit_events
 		WHERE event_type = 'access_denied' AND action = 'rules.write' AND outcome = 'failure' AND actor_id = $1`, viewer.userID).Scan(&denied))
-	require.Equal(t, 3, denied, "mỗi lần Read-only thử ghi có một dòng kiểm toán")
+	require.Equal(t, 4, denied, "mỗi lần Read-only thử ghi có một dòng kiểm toán")
 }

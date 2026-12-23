@@ -1,6 +1,7 @@
 package detectionengine
 
-// Ba RPC ghi của trang Luật: CreateRule, AddRuleVersion và CheckQuery (06.16 mục 10).
+// Các RPC ghi của trang Luật: CreateRule, AddRuleVersion, CheckQuery và SetRuleMode
+// (06.16 mục 10).
 // Mọi lời gọi ghi bị từ chối, dù vì quyền, vì sửa chồng hay vì nội dung sai, đều để
 // lại một dòng kiểm toán; lần ghi được thì kiểm toán nằm cùng giao dịch ở gói ledger.
 
@@ -22,6 +23,7 @@ import (
 	contract "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -62,6 +64,57 @@ func (s *server) AddRuleVersion(ctx context.Context, req *dev1.AddRuleVersionReq
 		return nil, s.writeFailure(ctx, by, ledger.ActionUpdate, id, err)
 	}
 	return &dev1.AddRuleVersionResponse{Rule: ruleMessage(rule, s.storeNow(ctx))}, nil
+}
+
+// SetRuleMode đổi chế độ một luật (06.16 mục 3.2). Trả các mã lỗi ghi ở proto.
+func (s *server) SetRuleMode(ctx context.Context, req *dev1.SetRuleModeRequest) (*dev1.SetRuleModeResponse, error) {
+	id, parseErr := uuid.Parse(req.GetRuleId()) // Như AddRuleVersion: ID sai khuôn thì uuid.Nil.
+	mode := contract.ModeName(req.GetMode())    // Rỗng khi giá trị lạ hoặc UNSPECIFIED.
+	action := ledger.ModeAction(mode)           // Hành động theo chế độ được yêu cầu, cho kiểm toán.
+	by, err := s.writer(ctx, req.GetActor(), action, id)
+	if err != nil {
+		return nil, err
+	}
+	if parseErr != nil {
+		return nil, status.Error(codes.InvalidArgument, "ID luật không hợp lệ")
+	}
+	if action == ledger.ActionSetMode { // Nháp hoặc giá trị lạ: không luật nào đặt được.
+		s.refused(ctx, by, action, id, "mode_invalid")
+		return nil, status.Error(codes.InvalidArgument, "chế độ không đặt được")
+	}
+	change := ledger.ModeChange{
+		Rule:     id,                         // Luật cần đổi.
+		Expected: req.GetExpectedChangeSeq(), // Bản người đổi đang thấy.
+		Mode:     mode,                       // Chế độ muốn có.
+
+		ConfirmUntrialled: req.GetConfirmUntrialled(), // Chỉ có nghĩa khi bật luật chưa từng thử.
+	}
+	rule, rewound, err := s.book.SetMode(ctx, s.audit, by, change, runnable, s.safeHorizon)
+	if err != nil {
+		return nil, s.writeFailure(ctx, by, action, id, err)
+	}
+	if rewound {
+		s.log.WarnContext(ctx, clockBackMessage)
+	}
+	return &dev1.SetRuleModeResponse{Rule: ruleMessage(rule, s.storeNow(ctx))}, nil
+}
+
+// runnable cho biết truy vấn của r dịch được không, bằng đúng hàm vòng quét dùng.
+func runnable(r ledger.Rule) error {
+	_, err := compile(r)
+	return err
+}
+
+// modeHorizonTimeout là hạn hỏi mốc an toàn khi đổi chế độ. Ngắn hơn hạn 5 giây của
+// API Gateway, để kho treo vẫn kịp ghi kiểm toán và trả lỗi nói rõ; SetMode cũng gọi
+// nó khi đang giữ khoá trong một giao dịch.
+const modeHorizonTimeout = 3 * time.Second
+
+// safeHorizon đọc mốc an toàn của kho với hạn modeHorizonTimeout.
+func (s *server) safeHorizon(ctx context.Context) (eventread.Horizon, error) {
+	ctx, cancel := context.WithTimeout(ctx, modeHorizonTimeout)
+	defer cancel()
+	return s.horizon(ctx)
 }
 
 // CheckQuery kiểm câu truy vấn của một nội dung đang soạn, không lưu gì và không ghi
@@ -148,6 +201,28 @@ func (s *server) writeFailure(ctx context.Context, by ledger.Author, action stri
 	case errors.Is(err, ledger.ErrRuleChanged):
 		s.refused(ctx, by, action, id, "rule_changed")
 		return rpcerr.New(codes.Aborted, contract.Domain, contract.ChangedReason, "người khác vừa sửa luật")
+	case errors.Is(err, ledger.ErrModeNotAllowed):
+		s.refused(ctx, by, action, id, "mode_not_allowed")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.ModeNotAllowedReason, "không đổi được sang chế độ này")
+	case errors.Is(err, ledger.ErrRuleNotTrialled):
+		s.refused(ctx, by, action, id, "not_trialled")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.NotTrialledReason, "luật chưa từng chạy thử, cần xác nhận")
+	case errors.Is(err, ledger.ErrFilterLimit):
+		s.refused(ctx, by, action, id, "limit_filter")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.FilterLimitReason, "đã đủ số luật lọc đang chạy")
+	case errors.Is(err, ledger.ErrCountingLimit):
+		s.refused(ctx, by, action, id, "limit_counting")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.CountingLimitReason, "đã đủ số luật đếm đang chạy")
+	case errors.Is(err, ledger.ErrFrequentCountingLimit):
+		s.refused(ctx, by, action, id, "limit_frequent_counting")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.FrequentCountingLimitReason, "đã đủ số luật đếm chạy dày đang chạy")
+	case errors.Is(err, ledger.ErrRuleNotRunnable):
+		s.refused(ctx, by, action, id, "query_invalid")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.NotRunnableReason, "truy vấn của luật không chạy được")
+	case errors.Is(err, ledger.ErrHorizonUnknown) && ctx.Err() == nil:
+		s.log.WarnContext(ctx, "không đọc được mốc an toàn để đổi chế độ luật", "action", action, "err", err)
+		s.refused(ctx, by, action, id, "store_unavailable")
+		return status.Error(codes.Unavailable, "chưa đọc được mốc an toàn của kho sự kiện")
 	case errors.Is(err, audit.ErrWrite):
 		return status.Error(codes.Unavailable, "chưa ghi được kiểm toán") // Recorder đã ghi log và số đo.
 	case ctx.Err() != nil:

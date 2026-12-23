@@ -14,6 +14,10 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/pipe"
 )
 
+// clockBackMessage là dòng log khi mốc của mọi luật được đưa về trước, dùng chung
+// cho vòng quét, vòng canh đồng hồ và việc đổi chế độ.
+const clockBackMessage = "đồng hồ kho sự kiện vừa bị chỉnh lùi, đưa mốc của mọi luật về trước"
+
 const (
 	// filterLanes là số goroutine chạy luật lọc (LLD 06.16 mục 9). Hai goroutine để
 	// một luật đang đọc bù hoặc đang lỗi không làm trễ các luật còn lại.
@@ -147,7 +151,7 @@ func (s *scanner) scan(ctx context.Context, lot *ledger.Lot) (eventread.Slice, e
 	}
 	slice, err := lot.Slice(horizon)
 	if errors.Is(err, ledger.ErrStoreClockBack) {
-		s.log.WarnContext(ctx, "đồng hồ kho sự kiện vừa bị chỉnh lùi, đưa mốc của mọi luật về trước", "horizon", horizon.Safe)
+		s.log.WarnContext(ctx, clockBackMessage, "horizon", horizon.Safe)
 		return eventread.Slice{}, s.book.Rewind(ctx, lot, horizon.Safe)
 	}
 	if err != nil {

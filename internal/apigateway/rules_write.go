@@ -1,7 +1,7 @@
 package apigateway
 
-// Ba tuyến ghi của trang Luật (06.16 mục 10): tạo luật, thêm phiên bản và kiểm một luật
-// đang soạn. Identity & Access đã kiểm vai trò (rules.write), Origin và CSRF trước khi
+// Các tuyến ghi của trang Luật (06.16 mục 10): tạo luật, thêm phiên bản, kiểm một luật
+// đang soạn và đổi chế độ. Identity & Access đã kiểm vai trò (rules.write), Origin và CSRF trước khi
 // tới đây; Detection engine kiểm lại vai trò và kiểm nội dung.
 
 import (
@@ -25,6 +25,13 @@ import (
 type ruleEditBody struct {
 	ChangeSeq int64 `json:"change_seq"` // change_seq của luật lúc mở để sửa.
 	ruleContentJSON
+}
+
+// ruleModeBody là thân của POST /rules/{rule_id}/mode.
+type ruleModeBody struct {
+	ChangeSeq         int64  `json:"change_seq"`         // change_seq của luật mà người đổi đang thấy.
+	Mode              string `json:"mode"`               // trial, alert hoặc paused.
+	ConfirmUntrialled bool   `json:"confirm_untrialled"` // Người dùng đã xác nhận bật luật chưa từng chạy thử.
 }
 
 // queryProblemJSON là một chỗ sai của truy vấn. Vị trí tính bằng byte UTF-8 của đúng
@@ -99,6 +106,26 @@ func (g *gateway) addRuleVersion(w http.ResponseWriter, r *http.Request, session
 	writeJSON(w, http.StatusOK, publicRule(out.GetRule()))
 }
 
+// setRuleMode đổi chế độ một luật và trả luật sau khi đổi. Chế độ lạ vẫn được gửi đi:
+// Detection engine từ chối và ghi kiểm toán. Tham số như listRules.
+func (g *gateway) setRuleMode(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	id := r.PathValue("rule_id")
+	var body ruleModeBody
+	if uuid.Validate(id) != nil || !readRuleBody(w, r, &body) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.rules.SetRuleMode(r.Context(), &dev1.SetRuleModeRequest{
+		Actor: adminActor(actor), RuleId: id, ExpectedChangeSeq: body.ChangeSeq,
+		Mode: rules.Mode(body.Mode), ConfirmUntrialled: body.ConfirmUntrialled,
+	})
+	if err != nil {
+		writeRuleError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, publicRule(out.GetRule()))
+}
+
 // checkRule kiểm truy vấn của một luật đang soạn mà không lưu. Tuyến là POST vì nội
 // dung dài và không đi vào URL hay log truy cập. Tham số như listRules.
 func (g *gateway) checkRule(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
@@ -124,6 +151,17 @@ func publicProblem(p *dev1.QueryProblem) queryProblemJSON {
 	return queryProblemJSON{Reason: p.GetReason(), Offset: p.GetOffset(), Length: p.GetLength(), Message: p.GetMessage()}
 }
 
+// modeRefusals là câu cho người dùng của từng lý do Detection engine từ chối bật, đổi
+// chế độ hay sửa một luật đang chạy. Console rẽ nhánh theo code, còn câu này nói vì sao.
+var modeRefusals = map[string]string{
+	rules.NotTrialledReason:           "Luật này chưa từng chạy thử. Xác nhận nếu vẫn muốn bật cảnh báo.",
+	rules.ModeNotAllowedReason:        "Không đổi được luật sang chế độ này.",
+	rules.NotRunnableReason:           "Truy vấn của luật không chạy được. Hãy sửa luật trước khi bật.",
+	rules.FilterLimitReason:           "Đã đủ 200 luật lọc đang chạy. Tạm dừng một luật lọc khác trước.",
+	rules.CountingLimitReason:         "Đã đủ 50 luật đếm đang chạy. Tạm dừng một luật đếm khác trước.",
+	rules.FrequentCountingLimitReason: "Đã đủ 10 luật đếm chạy dưới 60 giây một lần. Đặt chu kỳ từ 60 giây, hoặc tạm dừng một luật đếm chạy dày khác.",
+}
+
 // writeRuleError đổi lỗi của Detection engine sang lỗi HTTPS với mã cố định; thông điệp
 // nội bộ không ra ngoài. PERMISSION_DENIED không kèm lý do biết trước rơi vào nhánh 503:
 // Check đã cho phép, nên bị từ chối ở đây là lỗi triển khai chứ không phải lỗi của người
@@ -139,6 +177,8 @@ func writeRuleError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusForbidden, reason, "Luật đi kèm server không sửa được. Hãy nhân bản luật để sửa.")
 	case code == codes.Aborted && reason == rules.ChangedReason:
 		writeError(w, id, http.StatusConflict, reason, "Người khác vừa sửa luật này. Thay đổi của bạn chưa được lưu.")
+	case code == codes.FailedPrecondition && modeRefusals[reason] != "":
+		writeError(w, id, http.StatusConflict, reason, modeRefusals[reason])
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
 	default:

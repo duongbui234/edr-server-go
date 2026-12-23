@@ -17,6 +17,8 @@ const (
 	// RuleVersionsPath: tuyến REST thêm phiên bản cho một luật, chuyển sang
 	// AddRuleVersion. Tạo luật là POST vào RulesPath.
 	RuleVersionsPath = RulePath + "/versions"
+	// RuleModePath: tuyến REST đổi chế độ một luật, chuyển sang SetRuleMode.
+	RuleModePath = RulePath + "/mode"
 	// RulesWrite: hành động phân quyền của các tuyến ghi. Chỉ Administrator và SOC
 	// Analyst.
 	RulesWrite = "rules.write"
@@ -39,6 +41,22 @@ const (
 	NotEditableReason = "RULE_NOT_EDITABLE"
 	// ChangedReason: người khác vừa đổi luật (ABORTED, HTTP 409).
 	ChangedReason = "RULE_CHANGED"
+	// NotTrialledReason: bật cảnh báo một luật Nháp chưa từng chạy thử mà chưa xác
+	// nhận (FAILED_PRECONDITION, HTTP 409). Console hỏi lại rồi gửi kèm xác nhận.
+	NotTrialledReason = "RULE_NOT_TRIALLED"
+	// ModeNotAllowedReason: bước đổi chế độ không được làm (FAILED_PRECONDITION,
+	// HTTP 409).
+	ModeNotAllowedReason = "RULE_MODE_NOT_ALLOWED"
+	// NotRunnableReason: truy vấn của luật không dịch được nên không bật được
+	// (FAILED_PRECONDITION, HTTP 409).
+	NotRunnableReason = "RULE_NOT_RUNNABLE"
+	// FilterLimitReason: đã đủ số luật lọc đang chạy (FAILED_PRECONDITION, HTTP 409).
+	FilterLimitReason = "RULE_LIMIT_FILTER"
+	// CountingLimitReason: đã đủ số luật đếm đang chạy (FAILED_PRECONDITION, HTTP 409).
+	CountingLimitReason = "RULE_LIMIT_COUNTING"
+	// FrequentCountingLimitReason: đã đủ số luật đếm đang chạy có chu kỳ dưới 60 giây
+	// (FAILED_PRECONDITION, HTTP 409).
+	FrequentCountingLimitReason = "RULE_LIMIT_FREQUENT_COUNTING"
 )
 
 // Tên chế độ luật: giá trị của cột rule.mode, cũng là tên ở REST.

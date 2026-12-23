@@ -8,6 +8,8 @@ import (
 	"math/rand/v2"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 )
 
@@ -151,23 +153,47 @@ func Backoff(failures int, limit time.Duration) time.Duration {
 	return wait/2 + rand.N(wait/2)                       // #nosec G404 -- chỉ để rải đều giờ thử lại, không phải giá trị bí mật.
 }
 
-// rewindSQL là câu ở LLD 06.16 mục 6.4. $1: thẻ của lô vừa thấy dấu hiệu, $2: mốc
-// an toàn vừa đọc.
+// rewindSQL là câu ở LLD 06.16 mục 6.4. $1: thẻ của lô vừa thấy dấu hiệu, NULL khi
+// người thấy không cầm lô nào; $2: mốc an toàn vừa đọc; $3: số giây lệch được coi là
+// bình thường.
 const rewindSQL = `
 -- live khoá mọi dòng live theo thứ tự cố định. back tính chung cho mọi luật: không biết đồng hồ lùi lúc nào
 -- kể từ lượt chạy tốt gần nhất, nên lùi thêm đúng khoảng đó, ít nhất một giờ.
 WITH live AS (
-  SELECT task_id, last_ok_at, claim_id FROM scan_task WHERE kind = 'live' ORDER BY task_id FOR UPDATE
+  SELECT task_id, last_ok_at, claim_id, scan_from FROM scan_task WHERE kind = 'live' ORDER BY task_id FOR UPDATE
 ),
 target AS (
   SELECT $2::timestamptz - greatest(interval '1 hour', clock_timestamp() - max(last_ok_at)) AS back
-  FROM live HAVING bool_or(claim_id = $1) -- Thẻ không còn thì bản khác đã xử lý, không lùi lần nữa.
+  FROM live
+  -- Không còn mốc nào vượt đồng hồ, hoặc thẻ không còn, thì bản khác đã xử lý: không lùi lần nữa.
+  HAVING max(scan_from) > $2::timestamptz + make_interval(secs => $3) AND ($1::uuid IS NULL OR bool_or(claim_id = $1))
 )
 -- Trả mọi thẻ, để lượt đang đọc bằng mốc cũ không ghi được và không kéo mốc lên lại.
 UPDATE scan_task t SET scan_from = target.back, live_since = least(t.live_since, target.back),
   claim_id = NULL, claimed_until = NULL, next_run_at = clock_timestamp()
 FROM target, live
 WHERE t.task_id = live.task_id AND t.scan_from > target.back`
+
+// execer là phần chung của *sql.DB và *sql.Tx để chạy một câu không trả dòng.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// rewind chạy rewindSQL trên q. claim không hợp lệ (NULL) là người thấy đồng hồ lùi
+// không cầm lô nào.
+//
+// Trả true khi có mốc được đưa về trước, hoặc lỗi của PostgreSQL.
+func rewind(ctx context.Context, q execer, claim uuid.NullUUID, horizon time.Time) (bool, error) {
+	result, err := q.ExecContext(ctx, rewindSQL, claim, horizon, clockBackMargin.Seconds())
+	if err != nil {
+		return false, fmt.Errorf("lùi mốc sau khi đồng hồ kho lùi: %w", err)
+	}
+	moved, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("đếm mốc vừa lùi: %w", err)
+	}
+	return moved > 0, nil
+}
 
 // Rewind đưa mốc của mọi luật về trước sau khi đồng hồ kho bị chỉnh lùi (LLD
 // 06.16 mục 6.4), kể cả luật đang tạm dừng. Không làm vậy thì mọi dòng ghi kho
@@ -178,10 +204,50 @@ WHERE t.task_id = live.task_id AND t.scan_from > target.back`
 //   - lot:     lô mà Slice vừa trả ErrStoreClockBack. Không dùng lại sau lời gọi này.
 //   - horizon: mốc an toàn vừa đọc (Horizon.Safe).
 //
-// Bản khác đã lùi mốc trước thì không làm gì. Lỗi chỉ là lỗi của PostgreSQL.
+// Bản khác đã lùi mốc trước thì không lùi nữa. Lỗi chỉ là lỗi của PostgreSQL.
 func (l *Ledger) Rewind(ctx context.Context, lot *Lot, horizon time.Time) error {
-	if _, err := l.db.ExecContext(ctx, rewindSQL, lot.claim, horizon); err != nil {
-		return fmt.Errorf("lùi mốc sau khi đồng hồ kho lùi: %w", err)
+	return l.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := rewind(ctx, tx, uuid.NullUUID{UUID: lot.claim, Valid: true}, horizon); err != nil {
+			return err
+		}
+		// Mốc cao nhất có thể thuộc về luật ngoài lô, còn mốc của lô đã đủ cũ nên câu
+		// trên không đụng tới. Trả các việc đó ở đây, không thì chúng chờ hết hạn giữ.
+		if _, err := tx.ExecContext(ctx, `UPDATE scan_task SET claim_id = NULL, claimed_until = NULL, next_run_at = clock_timestamp()
+			WHERE claim_id = $1`, lot.claim); err != nil {
+			return fmt.Errorf("trả việc của lô: %w", err)
+		}
+		return nil
+	})
+}
+
+// topMarkSQL là mốc cao nhất của mọi luật, NULL khi chưa luật nào chạy.
+const topMarkSQL = `SELECT max(scan_from) FROM scan_task WHERE kind = 'live'`
+
+// RewindIfBehind so mốc an toàn với mốc cao nhất của mọi luật, và đưa mốc về trước
+// như Rewind khi đồng hồ kho đã lùi. Dùng khi không có lượt quét nào làm việc đó:
+// mọi luật đang tạm dừng hoặc bị giữ (06.16 mục 4.1).
+//
+// Tham số horizon đọc mốc an toàn của kho. Nó được gọi sau khi đã đọc mốc cao nhất,
+// vì hỏi trước thì một lượt quét có thể dời mốc qua nó, trông giống đồng hồ lùi.
+// Chưa có luật nào thì không gọi.
+//
+// Trả mốc an toàn đã đọc và true khi có mốc được đưa về trước, hoặc lỗi của horizon
+// hay của PostgreSQL.
+func (l *Ledger) RewindIfBehind(ctx context.Context, horizon func(context.Context) (eventread.Horizon, error)) (time.Time, bool, error) {
+	var top sql.NullTime
+	if err := l.db.QueryRowContext(ctx, topMarkSQL).Scan(&top); err != nil {
+		return time.Time{}, false, fmt.Errorf("đọc mốc cao nhất: %w", err)
 	}
-	return nil
+	if !top.Valid {
+		return time.Time{}, false, nil
+	}
+	h, err := horizon(ctx)
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("đọc mốc an toàn: %w", err)
+	}
+	if !h.Safe.Before(top.Time.Add(-clockBackMargin)) {
+		return h.Safe, false, nil
+	}
+	rewound, err := rewind(ctx, l.db, uuid.NullUUID{}, h.Safe)
+	return h.Safe, rewound, err
 }

@@ -3,9 +3,9 @@
 // trả kèm ErrorInfo domain "detection-engine.edr" và các reason ở
 // internal/contract/detectionenginecontract.
 //
-// Tệp này có phần đọc của trang Luật và phần tạo, sửa luật. Các RPC đổi chế độ,
-// chạy thử, khoảng trống và kết quả khớp thêm sau, theo đúng tên và số trường đã
-// ghi ở 06.16 mục 10.
+// Tệp này có phần đọc của trang Luật, phần tạo, sửa luật và phần đổi chế độ. Các
+// RPC xoá luật, chạy thử trên dữ liệu cũ, khoảng trống và kết quả khớp thêm sau,
+// theo đúng tên và số trường đã ghi ở 06.16 mục 10.
 syntax = "proto3";
 
 package edr.internal.detectionengine.v1;
@@ -33,12 +33,26 @@ service DetectionEngineService {
   // AddRuleVersion thêm phiên bản cho luật SOC và dùng ngay, giữ chế độ. Lỗi như
   // CreateRule, thêm NOT_FOUND (RULE_NOT_FOUND); PERMISSION_DENIED
   // (RULE_NOT_EDITABLE) khi luật không phải của SOC; ABORTED (RULE_CHANGED) khi
-  // người khác vừa sửa.
+  // người khác vừa sửa; FAILED_PRECONDITION (các reason RULE_LIMIT_*) khi bản sửa
+  // đổi loại hay chu kỳ của luật đang chạy làm vượt trần số luật.
   rpc AddRuleVersion(AddRuleVersionRequest) returns (AddRuleVersionResponse);
   // CheckQuery kiểm một nội dung đang soạn, không lưu gì. Lỗi: PERMISSION_DENIED
   // khi actor không được ghi. Truy vấn sai không phải lỗi gRPC: chỗ sai nằm trong
   // problems.
   rpc CheckQuery(CheckQueryRequest) returns (CheckQueryResponse);
+  // SetRuleMode đổi chế độ, dùng được cho luật mọi nguồn. Chỉ Administrator và
+  // SOC Analyst. Các bước được làm: Nháp sang Chạy thử hoặc Bật; Chạy thử và Bật
+  // đổi qua lại; hai chế độ đó sang Tạm dừng; Tạm dừng sang Chạy thử hoặc Bật.
+  // Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi rule_id
+  // không phải UUID hoặc mode không phải Chạy thử, Bật hay Tạm dừng; NOT_FOUND
+  // (RULE_NOT_FOUND); ABORTED (RULE_CHANGED) khi người khác vừa đổi;
+  // FAILED_PRECONDITION khi bước đổi không được làm (RULE_MODE_NOT_ALLOWED), truy
+  // vấn không dịch được (RULE_NOT_RUNNABLE), vượt trần số luật đang chạy
+  // (RULE_LIMIT_FILTER, RULE_LIMIT_COUNTING, RULE_LIMIT_FREQUENT_COUNTING), hoặc
+  // bật luật chưa từng chạy thử mà thiếu confirm_untrialled (RULE_NOT_TRIALLED);
+  // UNAVAILABLE khi không đọc được mốc an toàn của kho, hoặc không ghi được luật
+  // hay kiểm toán. Lỗi nào thì chế độ cũng giữ nguyên.
+  rpc SetRuleMode(SetRuleModeRequest) returns (SetRuleModeResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -76,6 +90,10 @@ message Rule {
   RuleContent content = 6; // Nội dung của phiên bản đang chạy.
   RuleHealth health = 7; // Vắng mặt với luật Nháp và luật không quét kho.
   uint64 matches_today = 8; // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù.
+  // Đề xuất của người viết, chưa chốt: chế độ trước khi tạm dừng (Chạy thử hoặc
+  // Bật), để console biết "Chạy lại" đưa luật về đâu. UNSPECIFIED khi luật không
+  // tạm dừng.
+  RuleMode resume_mode = 9;
 }
 
 // Tình trạng chạy để console phân biệt chạy tốt, chậm lịch và lỗi.
@@ -162,4 +180,18 @@ message QueryProblem {
   uint32 offset = 2; // Vị trí byte trong query, để console tô đỏ.
   uint32 length = 3; // Số byte của đoạn sai; 0 khi thiếu thứ gì đó ở cuối câu.
   string message = 4; // Câu giải thích tiếng Việt.
+}
+
+// Đổi chế độ luật.
+message SetRuleModeRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đổi, ghi vào kiểm toán.
+  string rule_id = 2; // Luật cần đổi.
+  int64 expected_change_seq = 3; // Giá trị người đổi đang nhìn thấy.
+  RuleMode mode = 4; // Chế độ mới.
+  bool confirm_untrialled = 5; // Người dùng đã xác nhận bật luật chưa từng chạy thử. Bị bỏ qua ở mọi trường hợp khác.
+}
+
+// Kết quả đổi chế độ.
+message SetRuleModeResponse {
+  Rule rule = 1; // Luật sau khi đổi.
 }

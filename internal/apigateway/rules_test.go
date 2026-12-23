@@ -165,6 +165,7 @@ type ruleWriter struct {
 	created                           *dev1.CreateRuleRequest     // Yêu cầu tạo gần nhất.
 	edited                            *dev1.AddRuleVersionRequest // Yêu cầu sửa gần nhất.
 	checked                           *dev1.CheckQueryRequest     // Yêu cầu kiểm gần nhất.
+	moved                             *dev1.SetRuleModeRequest    // Yêu cầu đổi chế độ gần nhất.
 }
 
 // CreateRule lưu yêu cầu rồi trả sampleRule.
@@ -294,4 +295,81 @@ func TestRuleWriteErrors(t *testing.T) {
 			require.NotContains(t, w.Body.String(), "chi tiết nội bộ")
 		})
 	}
+}
+
+// SetRuleMode lưu yêu cầu rồi trả sampleRule.
+func (c *ruleWriter) SetRuleMode(_ context.Context, in *dev1.SetRuleModeRequest, _ ...grpc.CallOption) (*dev1.SetRuleModeResponse, error) {
+	c.calls++
+	c.moved = in
+	return &dev1.SetRuleModeResponse{Rule: sampleRule}, c.err
+}
+
+// TestRuleModeRoute: tuyến đổi chế độ chuyển đúng luật, số lần đổi, chế độ, xác nhận
+// và danh tính, rồi trả luật sau khi đổi.
+func TestRuleModeRoute(t *testing.T) {
+	client := &ruleWriter{}
+	path := "/api/v1/rules/" + ruleID + "/mode"
+
+	w := postRules(t, client, path, "", `{"change_seq":3,"mode":"alert","confirm_untrialled":true}`)
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{`+sampleRuleJSON+`}`, w.Body.String())
+	require.Equal(t, ruleID, client.moved.GetRuleId())
+	require.Equal(t, int64(3), client.moved.GetExpectedChangeSeq())
+	require.Equal(t, dev1.RuleMode_RULE_MODE_ALERT, client.moved.GetMode())
+	require.True(t, client.moved.GetConfirmUntrialled())
+	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.moved.GetActor().GetUserId())
+
+	w = postRules(t, client, path, "", `{"change_seq":4,"mode":"paused"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, dev1.RuleMode_RULE_MODE_PAUSED, client.moved.GetMode())
+	require.False(t, client.moved.GetConfirmUntrialled(), "không gửi là chưa xác nhận")
+
+	for name, tt := range map[string]struct{ path, body string }{
+		"ID sai khuôn": {"/api/v1/rules/abc/mode", `{}`},
+		"trường lạ":    {path, `{"mode":"trial","query":"x"}`},
+	} {
+		silent := &ruleWriter{}
+		w = postRules(t, silent, tt.path, "", tt.body)
+		require.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", name, w.Body.String())
+		require.Zero(t, silent.calls, name)
+	}
+}
+
+// TestRuleModeRefusals: mỗi lý do từ chối của Detection engine đi ra thành 409 với mã
+// cố định để console rẽ nhánh, và một câu nói được vì sao. Sửa luật làm vượt trần
+// cũng đi đường này.
+func TestRuleModeRefusals(t *testing.T) {
+	for _, reason := range []string{
+		"RULE_NOT_TRIALLED", "RULE_MODE_NOT_ALLOWED", "RULE_NOT_RUNNABLE",
+		"RULE_LIMIT_FILTER", "RULE_LIMIT_COUNTING", "RULE_LIMIT_FREQUENT_COUNTING",
+	} {
+		for _, path := range []string{"/api/v1/rules/" + ruleID + "/mode", "/api/v1/rules/" + ruleID + "/versions"} {
+			err := rpcerr.New(codes.FailedPrecondition, "detection-engine.edr", reason, "chi tiết nội bộ")
+
+			w := postRules(t, &ruleWriter{err: err}, path, "", `{}`)
+
+			require.Equal(t, http.StatusConflict, w.Code, "%s: %s", reason, w.Body.String())
+			require.Contains(t, w.Body.String(), `"code":"`+reason+`"`)
+			require.NotContains(t, w.Body.String(), "chi tiết nội bộ")
+		}
+	}
+	// FAILED_PRECONDITION không kèm lý do biết trước vẫn là 503 như mọi lỗi lạ.
+	err := status.Error(codes.FailedPrecondition, "chi tiết nội bộ")
+	w := postRules(t, &ruleWriter{err: err}, "/api/v1/rules/"+ruleID+"/mode", "", `{}`)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+}
+
+// TestPausedRuleSaysWhereItResumes: luật tạm dừng cho console biết chế độ trước.
+func TestPausedRuleSaysWhereItResumes(t *testing.T) {
+	paused := &dev1.Rule{
+		RuleId: ruleID, Source: "soc", Mode: dev1.RuleMode_RULE_MODE_PAUSED, ResumeMode: dev1.RuleMode_RULE_MODE_TRIAL,
+		Version: 1, ChangeSeq: 2, Content: &dev1.RuleContent{Name: "Dừng", EverySeconds: 60},
+	}
+	get := ruleGateway(t, iam.CheckDecision_CHECK_DECISION_ALLOWED, &ruleClient{list: &dev1.ListRulesResponse{Rules: []*dev1.Rule{paused}}})
+
+	w := get("/api/v1/rules")
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"resume_mode":"trial"`)
 }
