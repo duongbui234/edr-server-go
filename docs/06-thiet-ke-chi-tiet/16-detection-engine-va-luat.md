@@ -58,6 +58,8 @@
 
 **Thay đổi 24/12/2026** Ticket 15 của đợt 3, phần đầu bước 9 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Engine tự tạo hai luật chuyển thẳng; các giá trị bản trước chưa nói là **đề xuất của người viết, chưa chốt**. (2) `seed` tạo đủ ba luật mẫu; mô tả luật `mscfile` ghi giới hạn chỉ bắt được một phần. (3) Nơi phát hiện `endpoint` gắn với đúng luật "Cảnh báo tại máy", không còn với mọi luật `system` có truy vấn. Sửa theo: mục 3.4, 14; 06.19 mục 6.4, 9.1; 04.3 mục 9.10, 9.12. Chưa sửa theo: đo tải.
 
+**Thay đổi 24/12/2026** Ticket 18 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) `ListMatches` nhận thêm `alert_id` (có phân trang) và `event_id`; `Match` thêm `rule_name`, `event_expires_at`. Sửa theo: mục 10; 06.19 mục 6.4, 06.23 mục 3, 04.3 mục 9.12. Chưa sửa theo: đo tải.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -1597,6 +1599,8 @@ message Match {
   google.protobuf.Timestamp event_time = 6; // Giờ phát sinh.
   google.protobuf.Timestamp matched_at = 7; // Giờ luật khớp.
   string alert_id = 8; // Rỗng khi chạy thử.
+  string rule_name = 9; // Tên hiện tại của luật, để hiện mà không phải hỏi thêm.
+  google.protobuf.Timestamp event_expires_at = 10; // Hạn lưu của sự kiện trong kho.
 }
 
 // Huỷ một lượt chạy thử.
@@ -1716,6 +1720,12 @@ message DeleteRuleResponse {}
 - API Gateway mở `POST /api/v1/scans/{scan_id}/resolve` (thân `{"scan", "note"}`, `scan` bắt buộc; trả 200 việc quét sau khi đổi) và `POST /api/v1/rules/{rule_id}/rescans` (thân `{"from", "to"}` theo RFC 3339; trả 201 việc quét vừa tạo), cả hai đòi `rules.write`, Origin và CSRF. Danh sách khoảng trống đi cùng `GET /api/v1/rules/{rule_id}/scans`.
 - Lỗi ra trình duyệt: 400 khi thân sai, `GAP_NOTE_REQUIRED` hoặc `RESCAN_RANGE_INVALID`; 404 `GAP_NOT_FOUND` hoặc `RULE_NOT_FOUND`; 409 `GAP_NOT_WAITING` hoặc `RULE_NOT_RUNNING`; 503 khi không đọc được mốc an toàn của kho hay PostgreSQL.
 - Kiểm toán: `rule.gap_scan`, `rule.gap_skip`, `rule.rescan`, `details` gồm `scan_id`, `from`, `to`. Bị từ chối thì ghi cùng `action`, kết quả `failure`, lý do `forbidden`, `note_required`, `note_invalid`, `gap_not_found`, `gap_not_waiting`, `rule_not_found`, `rule_not_running`, `range_invalid` hoặc `store_unavailable`.
+
+**Phần đọc sổ khớp cho cảnh báo và sự kiện đã làm** (ticket 18). Các lựa chọn dưới đây là **đề xuất của người viết, chưa chốt**:
+
+- `ListMatches` theo `alert_id` trả mọi sự kiện của một cảnh báo, sắp giảm dần theo giờ khớp, giờ phát sinh, `event_id`, mỗi trang tối đa 200 dòng; cursor là vị trí của dòng cuối, không cấp quyền. Theo `event_id` trả một trang các lần khớp của luật đang chạy (Bật và Chạy thử), không lấy sổ của lượt thử. Cả hai chỉ lấy dòng có `group_id` thuộc phạm vi người gọi. `Match` thêm `rule_name` (tên hiện tại) và `event_expires_at`. Lọc theo `rule_id` chưa làm.
+- Hai cách lọc không ghi kiểm toán: chúng chỉ trả ID, giờ và tên luật, còn lượt đọc nội dung đã do Event Search ghi.
+- API Gateway dùng cách đầu cho "Xem tất cả" ở chi tiết cảnh báo ([06.19 mục 6.4](19-alert-management.md)) và cách sau cho mục "Luật đã khớp" ở chi tiết sự kiện, với hạn 2 giây và tối đa 200 lần khớp.
 
 ## 11. Hành vi khi lỗi
 

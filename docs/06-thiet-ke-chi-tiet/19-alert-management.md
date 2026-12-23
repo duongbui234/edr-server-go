@@ -32,6 +32,8 @@
 
 **Thay đổi 24/12/2026** Ticket 17 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Chi tiết cảnh báo và chi tiết Máy hiện "IP kết nối". Alert Management không lưu IP: API Gateway hỏi Agent Management khi dựng chi tiết và trả `agents[].connection_ip`; cảnh báo vẫn mở được khi Agent Management dừng. Cách lưu và đọc là **đề xuất của người viết, chưa chốt**. Sửa theo: mục 6.4, 9.2, việc mở 9; 06.1, 06.11, 04.3 mục 9.12. Giải quyết phần "Chưa sửa theo: 06.1" của dòng duyệt 22/12/2026. Chưa sửa theo: Không.
 
+**Thay đổi 24/12/2026** Ticket 18 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Từ chi tiết cảnh báo mở được sự kiện gốc: hai tuyến đọc, ba tình trạng, "Xem tất cả" và "Mở trong Sự kiện". Trường `state` và dung sai 1 phút là **đề xuất của người viết, chưa chốt**. (2) Chi tiết sự kiện nhận giờ phát sinh và hiện các luật đã khớp. (3) Thêm việc mở 12: phát hiện của Agent không mang tên bộ máy quét. Sửa theo: mục 6.4, 9.2, việc mở 8 và 12; 06.16, 06.23, 04.3 mục 9.12. Chưa sửa theo: mục 9.1 vẫn ghi Console hiện tên bộ máy quét (việc mở 12).
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -602,13 +604,15 @@ Bảng "Sự kiện mẫu" trên trang chi tiết nói lớp bảo vệ trên m�
 
 Alert Management không lưu IP. Agent Management giữ IP kết nối gần nhất của từng bản cài (nguồn và hợp đồng ở [06.1](01-giao-tiep-agent-server.md), "IP kết nối của Máy"), API Gateway hỏi một lượt bằng `GetConnectionIps` cho các bản cài của chi tiết, rồi trả `agents[].connection_ip`. Vì vậy đó là IP của đường nối gần nhất, không phải IP lúc sự kiện xảy ra. Chuỗi rỗng là máy chủ chưa biết; `null` là lần này không đọc được (Agent Management dừng, hoặc quá 2 giây), và chi tiết vẫn mở như thường. Console hiện hai trường hợp bằng hai chữ khác nhau: "Chưa biết" và "Chưa đọc được". Cách lưu và đọc này, cùng hạn 2 giây, là **đề xuất của người viết, chưa chốt**.
 
-Sự kiện đọc theo hai lượt:
+Sự kiện đọc riêng, sau chi tiết, qua `GET /alerts/{alert_id}/events`:
 
 ```text
 Console ──► API Gateway ──► Alert Management: cảnh báo có trong phạm vi không, sự kiện mẫu nào
                         ──► Agent Management: phạm vi bị chặn sau khôi phục
                         ──► Event Search:     nội dung của tối đa 50 sự kiện, theo ID kèm giờ phát sinh
 ```
+
+Chi tiết cảnh báo vẫn mở được khi kho sự kiện hay Agent Management dừng: lỗi chỉ hiện ở bảng sự kiện, kèm nút đọc lại.
 
 Event Search áp nguyên hợp đồng đọc của [06.4 mục 5](04-luoc-do-su-kien.md), phạm vi nhóm và kiểm toán đọc như mọi lượt tra cứu. Giờ phát sinh chỉ để thu hẹp chỗ tìm, không phải điều kiện cấp quyền: các bản sao của một sự kiện có cùng giờ phát sinh nên lần ghi đầu không bị sót.
 
@@ -618,9 +622,11 @@ Event Search áp nguyên hợp đồng đọc của [06.4 mục 5](04-luoc-do-su
 | ID kèm giờ phát sinh, sự kiện liền nhau | 0,04 giây | 18 MiB |
 | ID kèm giờ phát sinh, sự kiện rải nhiều ngày | 0,05 giây | 24 MiB |
 
-Mỗi sự kiện mẫu hiện một trong ba tình trạng: đọc được; **đã quá hạn lưu** khi `expires_at` đã qua; hoặc **chưa đọc được** khi còn hạn mà Event Search không trả, thường do đang bị chặn sau khôi phục. Hồ sơ cảnh báo vẫn còn đủ các trường chính trong cả ba trường hợp.
+Mỗi sự kiện mẫu hiện một trong ba tình trạng: đọc được; **đã quá hạn lưu** khi Event Search không trả và `expires_at` đã qua; hoặc **chưa đọc được** khi còn hạn mà Event Search không trả, thường do đang bị chặn sau khôi phục. Hồ sơ cảnh báo vẫn còn đủ các trường chính trong cả ba trường hợp. API Gateway kết luận tình trạng và trả ở trường `state` (`readable`, `expired`, `unreadable`). Vì Event Search ẩn dòng sớm hơn hạn một khoảng lệch đồng hồ, Gateway coi là đã quá hạn khi `expires_at` còn dưới 1 phút (**đề xuất của người viết, chưa chốt**).
 
-Cảnh báo có hơn 50 sự kiện thì nút "Xem tất cả" gọi `GET /alerts/{alert_id}/matches`: API Gateway kiểm cảnh báo có trong phạm vi, lấy một trang 50 dòng từ `ListMatches` của Detection engine (06.16 mục 10) rồi đọc nội dung cùng cách trên. `ListMatches` chỉ trả dòng thuộc phạm vi người gọi (mục 1.3, thay đổi 5). Nút "Mở trong Sự kiện" điền sẵn bản cài và khoảng từ 15 phút trước lần đầu tới 15 phút sau lần cuối.
+Cảnh báo có số lần lớn hơn số sự kiện mẫu thì nút "Xem tất cả" gọi `GET /alerts/{alert_id}/matches`: API Gateway kiểm cảnh báo có trong phạm vi, lấy một trang 50 dòng từ `ListMatches` của Detection engine (06.16 mục 10) rồi đọc nội dung cùng cách trên. `ListMatches` chỉ trả dòng thuộc phạm vi người gọi (mục 1.3, thay đổi 5). Sổ khớp dọn dòng một ngày sau khi sự kiện hết hạn lưu, và cảnh báo không do luật sinh ra không có dòng nào; Console nói rõ điều đầu.
+
+Mỗi dòng ở bảng Máy có liên kết "Mở trong Sự kiện", điền sẵn bản cài và khoảng từ 15 phút trước lần đầu tới 15 phút sau lần cuối; khoảng dài hơn 30 ngày thì giữ 30 ngày gần lần cuối.
 
 ## 7. Xuất STIX và CEF
 
@@ -973,11 +979,11 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 | --- | --- |
 | `identityaccess/v1/auth.proto` | `CheckedIdentity.username` |
 | `agentmanagement/v1/agent_administration.proto` | `AdminActor.username`. `ListMachines` tìm được cả theo Agent ID, để từ cảnh báo mở đúng Máy |
-| `eventsearch/v1/event_search.proto` | Một nhánh `EventRefs` trong `ReadEventsRequest.query`: tối đa 50 cặp `event_id` và `time` |
+| `eventsearch/v1/event_search.proto` | Một nhánh `EventRefs` trong `ReadEventsRequest.query`: tối đa 50 cặp `event_id` và `time`; trường `event_time` đi cùng `event_id` |
 
 ### 9.2 REST và quyền
 
-Đã chạy: `GET /alerts` với đủ bộ lọc ở mục 6.2, `limit`, `cursor`; `GET /alerts/summary`; `GET /alerts/{alert_id}`; `POST /alerts/status`. Các tuyến còn lại chưa có.
+Đã chạy: `GET /alerts` với đủ bộ lọc ở mục 6.2, `limit`, `cursor`; `GET /alerts/summary`; `GET /alerts/{alert_id}`; `GET /alerts/{alert_id}/events`; `GET /alerts/{alert_id}/matches`; `POST /alerts/status`. Còn thiếu `POST /alerts/export`.
 
 | Tuyến sau `/api/v1` | Hành động | Ai được | Ghi chú |
 | --- | --- | --- | --- |
@@ -1124,7 +1130,8 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 | 5 | **STIX với TIP thật.** `pattern_type` của `indicator` là giá trị riêng của EDR. Chưa thử OpenCTI có nhận không. | Mục 7 | Dev backend | Bước 7 |
 | 6 | **Trường của IoC.** Nguồn và độ tin cậy của IoC trong chi tiết cảnh báo thêm khi viết 06.17. | 04.3 mục 9.12 bước 3 | Dev backend | Khi viết 06.17 |
 | 7 | **Email** (việc 5.4). Hàng chờ gửi ghi ở bước 2 của mục 3.3 khi `created` là true. Cần quyết có gửi khi cảnh báo cũ tăng lên mức nghiêm trọng không. | 04.3 mục 9.12 bước 8–9 | PO | Phase 5 |
-| 8 | **Giờ phát sinh cho trang chi tiết sự kiện.** `GET /events/{event_id}` cũng mất 6 giây ở kho 118 triệu dòng vì chỉ có ID. Nhận thêm giờ phát sinh từ danh sách thì còn khoảng 0,05 giây. Làm cùng bước 6. | Mục 6.4 | Dev backend | Bước 6 |
+| 8 | **Giờ phát sinh cho trang chi tiết sự kiện.** `GET /events/{event_id}` cũng mất 6 giây ở kho 118 triệu dòng vì chỉ có ID. Nhận thêm giờ phát sinh từ danh sách thì còn khoảng 0,05 giây. Làm cùng bước 6. **Đã làm** (ticket 18 của Phase 3, 24/12/2026): tuyến nhận `time`, `ReadEventsRequest` thêm `event_time`; liên kết từ danh sách và từ cảnh báo đều mang giờ. | Mục 6.4 | Dev backend | Bước 6 |
 | 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. **Đã chốt** (người dùng, 22/12/2026): theo đề xuất. **Đã làm** (ticket 17 của Phase 3, 24/12/2026): [06.1](01-giao-tiep-agent-server.md) "IP kết nối của Máy", mục 6.4 ở đây. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |
 | 10 | **Lọc theo Máy sau khi Máy cài lại Agent sang nhóm khác.** Người chỉ có nhóm cũ vẫn thấy cảnh báo của bản cài cũ trong danh sách, nhưng Agent Management không cho họ mở Máy (Máy đang thuộc nhóm mới) nên lọc theo Máy ra rỗng. Đề xuất: giữ như vậy; nếu cần thì Agent Management thêm một lượt đọc chỉ trả các bản cài thuộc nhóm của người hỏi. **Đã chốt** (người dùng, 23/12/2026): giữ kết quả rỗng. | Mục 6.2 | Người dùng | Trước khi có quản trị theo đơn vị |
 | 11 | **Tên đăng nhập của cảnh báo tài khoản.** Bản tin khoá tạm chỉ có ID, nên trang hiện UUID. **Đã chốt** (người dùng, 23/12/2026): Identity & Access gửi kèm `username` trong bản tin (mục 3.2). Cách khác: API Gateway hỏi Identity & Access lúc đọc, là một lời gọi mới và cần quyết ai được xem tên tài khoản. | Mục 3.2 · [ticket 06](../../.scratch/phase-3-phat-hien/issues/06-doi-trang-thai-canh-bao.md) | Người dùng | Khi review Đợt 1 |
+| 12 | **Tên bộ máy quét của nguồn `ENDPOINT`.** Mục 9.1 nói Console ghi tên này, nhưng phát hiện Agent gửi lên (`EndpointAlertV1`) không có trường tên bộ máy quét, chỉ có `detection_type`. Đề xuất: đội Agent thêm trường vào hợp đồng, Event normalize chuyển sang `finding_info`; tới lúc đó Console chỉ ghi "lớp bảo vệ trên máy". | Mục 9.1 · ticket 18 của Phase 3 | Người dùng, đội Agent | Khi chốt hợp đồng Agent thật |

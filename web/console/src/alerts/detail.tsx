@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -6,36 +6,17 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
+import { eventsAround } from "../events/contracts";
 import { machineHostname, machineTime } from "../machines/contracts";
 import {
-  alertCount, alertEntity, alertErrorMessage, alertIDSchema, dispositionLabel, nextStatuses, observableLabels, showsOldData, sinceClosed,
+  alertCount, alertEntity, alertErrorMessage, alertIDSchema, nextStatuses, observableLabels, showsOldData, sinceClosed,
   sourceLabels, statusLabels, type AlertDetail as Detail, type GroupNames,
 } from "./contracts";
 import { Severity, Status } from "./labels";
 import { AlertPulses } from "./pulses";
 import { alertDetailQuery } from "./queries";
+import { SampleEvents } from "./source-events";
 import { ChangedNotice, StatusForm, useCanChangeStatus } from "./status";
-
-// Sự kiện mẫu của cảnh báo, kèm việc lớp bảo vệ trên máy đã làm với từng sự kiện. Không có gì để bày khi
-// cảnh báo không có sự kiện trong phạm vi người xem, ví dụ cảnh báo về tài khoản quản trị.
-function SampleEvents({ detail }: { detail: Detail }) {
-  if (detail.events.length === 0) return null;
-  // Telemetry không nói gì về việc xử lý: bày cột đó chỉ để toàn "Chưa biết". Phát hiện do Agent báo thì luôn
-  // bày, vì "chưa biết" ở đó là thông tin người trực cần.
-  const handled = detail.source === "endpoint" || detail.events.some((event) => event.disposition_id !== null);
-  const hostnames = new Map(detail.agents.map((agent) => [agent.agent_id, agent.hostname]));
-  return <section aria-labelledby="alert-events" className="space-y-3 rounded-lg border border-border bg-card p-4">
-    <h2 id="alert-events" className="text-base font-semibold">Sự kiện mẫu</h2>
-    <DetailTable label="Bảng sự kiện mẫu" columns={["Phát sinh lúc", "Máy", ...(handled ? ["Xử lý tại máy"] : []), "ID sự kiện"]}
-      rows={detail.events.map((event) => ({ key: event.event_id, cells: [
-        machineTime(event.time), machineHostname(hostnames.get(event.agent_id) ?? ""),
-        ...(handled ? [dispositionLabel(event.disposition_id)] : []), <code>{event.event_id}</code>,
-      ] }))} />
-    {/* Cảnh báo chỉ giữ vài sự kiện mẫu; phải nói ra, nếu không bảng trông như đã đủ. */}
-    {detail.event_count > detail.events.length && <p className="text-sm">Hiện {detail.events.length.toLocaleString("vi-VN")} sự kiện mẫu
-      trong {detail.event_count.toLocaleString("vi-VN")} lần.</p>}
-  </section>;
-}
 
 // Hồ sơ đã đọc được: tóm tắt, biểu mẫu đổi trạng thái, lịch sử, nhịp xuất hiện, Máy và đối tượng. Mọi giá
 // trị do Agent khai đều hiện dưới dạng chữ. actions là phần ghi, không có với người chỉ được xem.
@@ -93,13 +74,15 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     <section aria-labelledby="alert-machines" className="space-y-3 rounded-lg border border-border bg-card p-4">
       <h2 id="alert-machines" className="text-base font-semibold">Máy</h2>
       {detail.agents.length > 0 && <DetailTable label="Bảng các bản cài"
-        columns={["Tên Máy", "Nhóm", "ID bản cài", "IP kết nối", "Lần thấy cuối"]}
+        columns={["Tên Máy", "Nhóm", "ID bản cài", "IP kết nối", "Lần thấy cuối", "Sự kiện"]}
         rows={detail.agents.map((agent) => ({ key: agent.agent_id, cells: [
           machineHostname(agent.hostname), groups.get(agent.group_id) ?? (agent.group_id || "Chưa biết"),
           <code>{agent.agent_id}</code>,
           // null: lần này không đọc được; rỗng: máy chủ chưa biết IP của bản cài.
           agent.connection_ip === null ? "Chưa đọc được" : agent.connection_ip || "Chưa biết",
           machineTime(agent.last_seen_at),
+          <Link className="text-primary underline"
+            to={`/events?${eventsAround(agent.agent_id, detail.first_seen_at, detail.last_seen_at)}`}>Mở trong Sự kiện</Link>,
         ] }))} />}
       {/* Nói rõ IP này từ đâu ra, để không ai đọc nó như IP trong mạng nội bộ của Máy. */}
       {detail.agents.length > 0 && <p className="text-sm text-muted-foreground">IP kết nối là địa chỉ máy chủ thấy ở đường nối
@@ -128,6 +111,7 @@ export function AlertDetail({ alertID, groups }: { alertID: string; groups: Grou
   const [params] = useSearchParams();
   const valid = alertIDSchema.safeParse(alertID).success;
   const detail = useQuery({ ...alertDetailQuery(request, alertID), enabled: valid });
+  const client = useQueryClient();
   const record = showsOldData(detail.error) ? detail.data : undefined;
   const canChange = useCanChangeStatus();
   const [notice, setNotice] = useState<{ text: string } | null>(null);
@@ -142,7 +126,9 @@ export function AlertDetail({ alertID, groups }: { alertID: string; groups: Grou
     <Link className="text-sm text-primary underline" to={{ pathname: "/alerts", search: params.toString() }}>Về danh sách cảnh báo</Link>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 id="page-heading" tabIndex={-1} className="page-title">Chi tiết cảnh báo</h1>
-      {record && <Button variant="outline" onClick={() => void detail.refetch()}><RefreshCw aria-hidden="true" />Làm mới</Button>}
+      {/* Làm mới cả hồ sơ lẫn sự kiện: hạn lưu và phạm vi chặn đổi theo giờ dù hồ sơ không đổi. */}
+      {record && <Button variant="outline" onClick={() => void client.invalidateQueries({ queryKey: alertDetailQuery(request, alertID).queryKey })}>
+        <RefreshCw aria-hidden="true" />Làm mới</Button>}
     </div>
     {!valid ? <FormAlert>Mã cảnh báo không hợp lệ.</FormAlert> : <>
       {detail.isPending && <p role="status">Đang tải chi tiết cảnh báo…</p>}

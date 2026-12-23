@@ -466,3 +466,90 @@ test("lọc theo Máy và giờ, và báo ô sai mà không gửi đi", async ({
   await form.getByRole("button", { name: "Đặt lại" }).click();
   await expect(rows(page)).toHaveCount(1);
 });
+
+// Một sự kiện mẫu thứ n trong hồ sơ và dòng tương ứng của tuyến đọc nội dung.
+const sampleEvent = (n: number, expires_at = "2027-01-23T02:00:00.000Z") => ({
+  event_id: String(n).padStart(64, "0"), agent_id: agentID, time: "2026-12-23T02:00:00.000Z", expires_at, disposition_id: null,
+});
+const sourceEvent = (n: number, state: "readable" | "expired" | "unreadable") => ({
+  ...sampleEvent(n), state,
+  event: state !== "readable" ? null : {
+    event_id: sampleEvent(n).event_id, agent_id: agentID, hostname: "KT-05", class_uid: 3002, status_id: 2, ocsf_version: "1.4.0",
+    time: "2026-12-23T02:00:00.000Z", received_at: "2026-12-23T02:00:01.000Z", ingest_time: "2026-12-23T02:00:02.000Z",
+  },
+});
+
+test("sự kiện mẫu nói tình trạng đọc, mở được từng sự kiện, và Xem tất cả đi qua các trang", async ({ page }) => {
+  await authenticate(page);
+  const item = alert(1, { event_count: 120 });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) =>
+    route.fulfill({ json: detail(item, { events: [sampleEvent(1), sampleEvent(2), sampleEvent(3)] }) }));
+  let reads = 0;
+  await page.route(`**/api/v1/alerts/${item.alert_id}/events`, (route) => {
+    reads++;
+    return route.fulfill({ json: { items: [sourceEvent(1, "readable"), sourceEvent(2, "expired"), sourceEvent(3, "unreadable")] } });
+  });
+  const cursors: (string | null)[] = [];
+  await page.route(new RegExp(`/api/v1/alerts/${item.alert_id}/matches(\\?|$)`), (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    cursors.push(cursor);
+    return route.fulfill({ json: cursor ? { items: [sourceEvent(5, "expired")], next_cursor: null }
+      : { items: [sourceEvent(4, "readable")], next_cursor: "trang-2" } });
+  });
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  const row = (n: number) => events.getByRole("row").nth(n);
+  await expect(row(2)).toContainText("Đã quá hạn lưu");
+  await expect(row(3)).toContainText("Chưa đọc được");
+  // Đường dẫn mang giờ phát sinh, để server khỏi tìm ID trong cả kho.
+  await expect(row(1).getByRole("link", { name: "Mở sự kiện Xác thực" }))
+    .toHaveAttribute("href", `/events/${sampleEvent(1).event_id}?time=2026-12-23T02%3A00%3A00.000Z`);
+  await expect(row(2).getByRole("link")).toHaveCount(0);
+
+  await events.getByRole("button", { name: "Xem tất cả" }).click();
+  const all = page.getByRole("region", { name: "Tất cả sự kiện" });
+  await expect(all.getByRole("row")).toHaveCount(2); // Dòng tiêu đề và một sự kiện.
+  await all.getByRole("button", { name: "Tải thêm" }).click();
+  await expect(all.getByRole("row")).toHaveCount(3);
+  await expect(all.getByRole("row").nth(2)).toContainText("Đã quá hạn lưu");
+  await expect(all.getByRole("button", { name: "Tải thêm" })).toHaveCount(0);
+  expect(cursors).toEqual([null, "trang-2"]);
+
+  // Làm mới đọc lại cả tình trạng sự kiện: hạn lưu và phạm vi chặn đổi theo giờ.
+  expect(reads).toBe(1);
+  await page.getByRole("button", { name: "Làm mới" }).click();
+  await expect.poll(() => reads).toBe(2);
+
+  // Điền sẵn bản cài và khoảng từ 15 phút trước lần đầu tới 15 phút sau lần cuối.
+  const link = page.getByRole("region", { name: "Máy" }).getByRole("row").nth(1).getByRole("link", { name: "Mở trong Sự kiện" });
+  const href = new URL((await link.getAttribute("href"))!, "http://console");
+  expect(href.pathname).toBe("/events");
+  expect(Object.fromEntries(href.searchParams)).toEqual({
+    agent_id: agentID, from: "2026-12-23T01:45:00.000Z", to: "2026-12-23T02:56:00.000Z",
+  });
+});
+
+test("không đọc được nội dung sự kiện thì bảng vẫn nói cái nào đã quá hạn, và thử lại được", async ({ page }) => {
+  await authenticate(page);
+  const item = alert(1, { event_count: 2 });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) =>
+    route.fulfill({ json: detail(item, { events: [sampleEvent(1), sampleEvent(2, "2020-01-01T00:00:00.000Z")] }) }));
+  let calls = 0;
+  await page.route(`**/api/v1/alerts/${item.alert_id}/events`, (route) => {
+    calls++;
+    return calls === 1 ? route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } })
+      : route.fulfill({ json: { items: [sourceEvent(1, "readable"), sourceEvent(2, "expired")] } });
+  });
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  await expect(events.getByRole("alert")).toBeVisible();
+  await expect(events.getByRole("row").nth(1)).toContainText("Chưa đọc được");
+  await expect(events.getByRole("row").nth(2)).toContainText("Đã quá hạn lưu");
+  // Đủ mẫu rồi thì không mời xem tất cả.
+  await expect(events.getByRole("button", { name: "Xem tất cả" })).toHaveCount(0);
+  await events.getByRole("button", { name: "Đọc lại sự kiện" }).click();
+  await expect(events.getByRole("link", { name: "Mở sự kiện Xác thực" })).toBeVisible();
+  await expect(events.getByRole("alert")).toHaveCount(0);
+});

@@ -41,7 +41,11 @@ type ReadEventsRequest struct {
 	//	*ReadEventsRequest_Filters
 	//	*ReadEventsRequest_EventId
 	//	*ReadEventsRequest_LastIngestAgentId
-	Query         isReadEventsRequest_Query `protobuf_oneof:"query"`
+	//	*ReadEventsRequest_Refs
+	Query isReadEventsRequest_Query `protobuf_oneof:"query"`
+	// Giờ phát sinh của event_id, để kho chỉ tìm ở đúng giờ đó thay vì cả bảng.
+	// Chỉ đi cùng event_id. Vắng mặt vẫn đọc được, chỉ chậm hơn.
+	EventTime     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=event_time,json=eventTime,proto3" json:"event_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -124,6 +128,22 @@ func (x *ReadEventsRequest) GetLastIngestAgentId() string {
 	return ""
 }
 
+func (x *ReadEventsRequest) GetRefs() *EventRefs {
+	if x != nil {
+		if x, ok := x.Query.(*ReadEventsRequest_Refs); ok {
+			return x.Refs
+		}
+	}
+	return nil
+}
+
+func (x *ReadEventsRequest) GetEventTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EventTime
+	}
+	return nil
+}
+
 type isReadEventsRequest_Query interface {
 	isReadEventsRequest_Query()
 }
@@ -140,11 +160,116 @@ type ReadEventsRequest_LastIngestAgentId struct {
 	LastIngestAgentId string `protobuf:"bytes,5,opt,name=last_ingest_agent_id,json=lastIngestAgentId,proto3,oneof"` // Bản cài vừa qua kiểm machines.read.
 }
 
+type ReadEventsRequest_Refs struct {
+	Refs *EventRefs `protobuf:"bytes,6,opt,name=refs,proto3,oneof"` // Sự kiện của một cảnh báo, biết trước ID và giờ (06.19 mục 6.4).
+}
+
 func (*ReadEventsRequest_Filters) isReadEventsRequest_Query() {}
 
 func (*ReadEventsRequest_EventId) isReadEventsRequest_Query() {}
 
 func (*ReadEventsRequest_LastIngestAgentId) isReadEventsRequest_Query() {}
+
+func (*ReadEventsRequest_Refs) isReadEventsRequest_Query() {}
+
+// Tối đa 50 sự kiện đọc theo ID. Trả những sự kiện đọc được, không theo thứ tự
+// nào; ID thiếu trong phản hồi là không đọc được.
+type EventRefs struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*EventRef            `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"` // Từ 1 tới 50.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EventRefs) Reset() {
+	*x = EventRefs{}
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EventRefs) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EventRefs) ProtoMessage() {}
+
+func (x *EventRefs) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EventRefs.ProtoReflect.Descriptor instead.
+func (*EventRefs) Descriptor() ([]byte, []int) {
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *EventRefs) GetItems() []*EventRef {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// Một sự kiện cần đọc.
+type EventRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	EventId       string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"` // ID hex thường đủ 64 ký tự.
+	Time          *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=time,proto3" json:"time,omitempty"`                      // Giờ phát sinh. Chỉ thu hẹp chỗ tìm, không cấp quyền.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EventRef) Reset() {
+	*x = EventRef{}
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EventRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EventRef) ProtoMessage() {}
+
+func (x *EventRef) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EventRef.ProtoReflect.Descriptor instead.
+func (*EventRef) Descriptor() ([]byte, []int) {
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *EventRef) GetEventId() string {
+	if x != nil {
+		return x.EventId
+	}
+	return ""
+}
+
+func (x *EventRef) GetTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Time
+	}
+	return nil
+}
 
 // Bộ lọc của danh sách sự kiện (GET /api/v1/events).
 type EventFilters struct {
@@ -162,7 +287,7 @@ type EventFilters struct {
 
 func (x *EventFilters) Reset() {
 	*x = EventFilters{}
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[1]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -174,7 +299,7 @@ func (x *EventFilters) String() string {
 func (*EventFilters) ProtoMessage() {}
 
 func (x *EventFilters) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[1]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -187,7 +312,7 @@ func (x *EventFilters) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventFilters.ProtoReflect.Descriptor instead.
 func (*EventFilters) Descriptor() ([]byte, []int) {
-	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{1}
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *EventFilters) GetAgentId() string {
@@ -242,7 +367,7 @@ func (x *EventFilters) GetCursor() string {
 // Kết quả của ReadEvents: danh sách, một sự kiện, hoặc giờ ghi kho cuối.
 type ReadEventsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Items         []*EventItem           `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`                                     // Tối đa một dòng cho chi tiết; rỗng cho lần ghi kho cuối.
+	Items         []*EventItem           `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`                                     // Tối đa một dòng cho chi tiết, 50 dòng cho refs; rỗng cho lần ghi kho cuối.
 	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`         // Trống khi hết trang.
 	LastIngestAt  *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=last_ingest_at,json=lastIngestAt,proto3" json:"last_ingest_at,omitempty"` // Vắng mặt khi bản cài không có sự kiện đọc được.
 	unknownFields protoimpl.UnknownFields
@@ -251,7 +376,7 @@ type ReadEventsResponse struct {
 
 func (x *ReadEventsResponse) Reset() {
 	*x = ReadEventsResponse{}
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[2]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -263,7 +388,7 @@ func (x *ReadEventsResponse) String() string {
 func (*ReadEventsResponse) ProtoMessage() {}
 
 func (x *ReadEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[2]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -276,7 +401,7 @@ func (x *ReadEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadEventsResponse.ProtoReflect.Descriptor instead.
 func (*ReadEventsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{2}
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ReadEventsResponse) GetItems() []*EventItem {
@@ -319,7 +444,7 @@ type EventItem struct {
 
 func (x *EventItem) Reset() {
 	*x = EventItem{}
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[3]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -331,7 +456,7 @@ func (x *EventItem) String() string {
 func (*EventItem) ProtoMessage() {}
 
 func (x *EventItem) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[3]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -344,7 +469,7 @@ func (x *EventItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventItem.ProtoReflect.Descriptor instead.
 func (*EventItem) Descriptor() ([]byte, []int) {
-	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{3}
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *EventItem) GetEventId() string {
@@ -427,7 +552,7 @@ type ReadCollectionRequest struct {
 
 func (x *ReadCollectionRequest) Reset() {
 	*x = ReadCollectionRequest{}
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[4]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -439,7 +564,7 @@ func (x *ReadCollectionRequest) String() string {
 func (*ReadCollectionRequest) ProtoMessage() {}
 
 func (x *ReadCollectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[4]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -452,7 +577,7 @@ func (x *ReadCollectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadCollectionRequest.ProtoReflect.Descriptor instead.
 func (*ReadCollectionRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{4}
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ReadCollectionRequest) GetActor() *v1.AdminActor {
@@ -475,7 +600,7 @@ type ReadCollectionResponse struct {
 
 func (x *ReadCollectionResponse) Reset() {
 	*x = ReadCollectionResponse{}
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[5]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -487,7 +612,7 @@ func (x *ReadCollectionResponse) String() string {
 func (*ReadCollectionResponse) ProtoMessage() {}
 
 func (x *ReadCollectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[5]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -500,7 +625,7 @@ func (x *ReadCollectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadCollectionResponse.ProtoReflect.Descriptor instead.
 func (*ReadCollectionResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{5}
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ReadCollectionResponse) GetNormalize() *CollectionStage {
@@ -552,7 +677,7 @@ type CollectionStage struct {
 
 func (x *CollectionStage) Reset() {
 	*x = CollectionStage{}
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[6]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +689,7 @@ func (x *CollectionStage) String() string {
 func (*CollectionStage) ProtoMessage() {}
 
 func (x *CollectionStage) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[6]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +702,7 @@ func (x *CollectionStage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectionStage.ProtoReflect.Descriptor instead.
 func (*CollectionStage) Descriptor() ([]byte, []int) {
-	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{6}
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CollectionStage) GetStatus() string {
@@ -669,7 +794,7 @@ type CollectionError struct {
 
 func (x *CollectionError) Reset() {
 	*x = CollectionError{}
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[7]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -681,7 +806,7 @@ func (x *CollectionError) String() string {
 func (*CollectionError) ProtoMessage() {}
 
 func (x *CollectionError) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[7]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -694,7 +819,7 @@ func (x *CollectionError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectionError.ProtoReflect.Descriptor instead.
 func (*CollectionError) Descriptor() ([]byte, []int) {
-	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{7}
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CollectionError) GetSourceTopic() string {
@@ -729,7 +854,7 @@ type CollectionDeliveryFailure struct {
 
 func (x *CollectionDeliveryFailure) Reset() {
 	*x = CollectionDeliveryFailure{}
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[8]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -741,7 +866,7 @@ func (x *CollectionDeliveryFailure) String() string {
 func (*CollectionDeliveryFailure) ProtoMessage() {}
 
 func (x *CollectionDeliveryFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[8]
+	mi := &file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -754,7 +879,7 @@ func (x *CollectionDeliveryFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectionDeliveryFailure.ProtoReflect.Descriptor instead.
 func (*CollectionDeliveryFailure) Descriptor() ([]byte, []int) {
-	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{8}
+	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CollectionDeliveryFailure) GetErrorCode() string {
@@ -775,14 +900,22 @@ var File_edr_internal_eventsearch_v1_event_search_proto protoreflect.FileDescrip
 
 const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"\n" +
-	".edr/internal/eventsearch/v1/event_search.proto\x12\x1bedr.internal.eventsearch.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a:edr/internal/agentmanagement/v1/agent_administration.proto\"\xc5\x02\n" +
+	".edr/internal/eventsearch/v1/event_search.proto\x12\x1bedr.internal.eventsearch.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a:edr/internal/agentmanagement/v1/agent_administration.proto\"\xbe\x03\n" +
 	"\x11ReadEventsRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12M\n" +
 	"\x05holds\x18\x02 \x01(\v27.edr.internal.agentmanagement.v1.GetUplinkHoldsResponseR\x05holds\x12E\n" +
 	"\afilters\x18\x03 \x01(\v2).edr.internal.eventsearch.v1.EventFiltersH\x00R\afilters\x12\x1b\n" +
 	"\bevent_id\x18\x04 \x01(\tH\x00R\aeventId\x121\n" +
-	"\x14last_ingest_agent_id\x18\x05 \x01(\tH\x00R\x11lastIngestAgentIdB\a\n" +
-	"\x05query\"\xef\x01\n" +
+	"\x14last_ingest_agent_id\x18\x05 \x01(\tH\x00R\x11lastIngestAgentId\x12<\n" +
+	"\x04refs\x18\x06 \x01(\v2&.edr.internal.eventsearch.v1.EventRefsH\x00R\x04refs\x129\n" +
+	"\n" +
+	"event_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\teventTimeB\a\n" +
+	"\x05query\"H\n" +
+	"\tEventRefs\x12;\n" +
+	"\x05items\x18\x01 \x03(\v2%.edr.internal.eventsearch.v1.EventRefR\x05items\"U\n" +
+	"\bEventRef\x12\x19\n" +
+	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12.\n" +
+	"\x04time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\"\xef\x01\n" +
 	"\fEventFilters\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1b\n" +
 	"\tclass_uid\x18\x02 \x01(\rR\bclassUid\x12\x1d\n" +
@@ -867,49 +1000,55 @@ func file_edr_internal_eventsearch_v1_event_search_proto_rawDescGZIP() []byte {
 	return file_edr_internal_eventsearch_v1_event_search_proto_rawDescData
 }
 
-var file_edr_internal_eventsearch_v1_event_search_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_edr_internal_eventsearch_v1_event_search_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_edr_internal_eventsearch_v1_event_search_proto_goTypes = []any{
 	(*ReadEventsRequest)(nil),         // 0: edr.internal.eventsearch.v1.ReadEventsRequest
-	(*EventFilters)(nil),              // 1: edr.internal.eventsearch.v1.EventFilters
-	(*ReadEventsResponse)(nil),        // 2: edr.internal.eventsearch.v1.ReadEventsResponse
-	(*EventItem)(nil),                 // 3: edr.internal.eventsearch.v1.EventItem
-	(*ReadCollectionRequest)(nil),     // 4: edr.internal.eventsearch.v1.ReadCollectionRequest
-	(*ReadCollectionResponse)(nil),    // 5: edr.internal.eventsearch.v1.ReadCollectionResponse
-	(*CollectionStage)(nil),           // 6: edr.internal.eventsearch.v1.CollectionStage
-	(*CollectionError)(nil),           // 7: edr.internal.eventsearch.v1.CollectionError
-	(*CollectionDeliveryFailure)(nil), // 8: edr.internal.eventsearch.v1.CollectionDeliveryFailure
-	(*v1.AdminActor)(nil),             // 9: edr.internal.agentmanagement.v1.AdminActor
-	(*v1.GetUplinkHoldsResponse)(nil), // 10: edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
-	(*timestamppb.Timestamp)(nil),     // 11: google.protobuf.Timestamp
+	(*EventRefs)(nil),                 // 1: edr.internal.eventsearch.v1.EventRefs
+	(*EventRef)(nil),                  // 2: edr.internal.eventsearch.v1.EventRef
+	(*EventFilters)(nil),              // 3: edr.internal.eventsearch.v1.EventFilters
+	(*ReadEventsResponse)(nil),        // 4: edr.internal.eventsearch.v1.ReadEventsResponse
+	(*EventItem)(nil),                 // 5: edr.internal.eventsearch.v1.EventItem
+	(*ReadCollectionRequest)(nil),     // 6: edr.internal.eventsearch.v1.ReadCollectionRequest
+	(*ReadCollectionResponse)(nil),    // 7: edr.internal.eventsearch.v1.ReadCollectionResponse
+	(*CollectionStage)(nil),           // 8: edr.internal.eventsearch.v1.CollectionStage
+	(*CollectionError)(nil),           // 9: edr.internal.eventsearch.v1.CollectionError
+	(*CollectionDeliveryFailure)(nil), // 10: edr.internal.eventsearch.v1.CollectionDeliveryFailure
+	(*v1.AdminActor)(nil),             // 11: edr.internal.agentmanagement.v1.AdminActor
+	(*v1.GetUplinkHoldsResponse)(nil), // 12: edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
+	(*timestamppb.Timestamp)(nil),     // 13: google.protobuf.Timestamp
 }
 var file_edr_internal_eventsearch_v1_event_search_proto_depIdxs = []int32{
-	9,  // 0: edr.internal.eventsearch.v1.ReadEventsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	10, // 1: edr.internal.eventsearch.v1.ReadEventsRequest.holds:type_name -> edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
-	1,  // 2: edr.internal.eventsearch.v1.ReadEventsRequest.filters:type_name -> edr.internal.eventsearch.v1.EventFilters
-	11, // 3: edr.internal.eventsearch.v1.EventFilters.from:type_name -> google.protobuf.Timestamp
-	11, // 4: edr.internal.eventsearch.v1.EventFilters.to:type_name -> google.protobuf.Timestamp
-	3,  // 5: edr.internal.eventsearch.v1.ReadEventsResponse.items:type_name -> edr.internal.eventsearch.v1.EventItem
-	11, // 6: edr.internal.eventsearch.v1.ReadEventsResponse.last_ingest_at:type_name -> google.protobuf.Timestamp
-	11, // 7: edr.internal.eventsearch.v1.EventItem.time:type_name -> google.protobuf.Timestamp
-	11, // 8: edr.internal.eventsearch.v1.EventItem.received_at:type_name -> google.protobuf.Timestamp
-	11, // 9: edr.internal.eventsearch.v1.EventItem.ingest_time:type_name -> google.protobuf.Timestamp
-	9,  // 10: edr.internal.eventsearch.v1.ReadCollectionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	6,  // 11: edr.internal.eventsearch.v1.ReadCollectionResponse.normalize:type_name -> edr.internal.eventsearch.v1.CollectionStage
-	6,  // 12: edr.internal.eventsearch.v1.ReadCollectionResponse.storage:type_name -> edr.internal.eventsearch.v1.CollectionStage
-	6,  // 13: edr.internal.eventsearch.v1.ReadCollectionResponse.dlq:type_name -> edr.internal.eventsearch.v1.CollectionStage
-	6,  // 14: edr.internal.eventsearch.v1.ReadCollectionResponse.agent:type_name -> edr.internal.eventsearch.v1.CollectionStage
-	11, // 15: edr.internal.eventsearch.v1.CollectionStage.sampled_at:type_name -> google.protobuf.Timestamp
-	7,  // 16: edr.internal.eventsearch.v1.CollectionStage.errors:type_name -> edr.internal.eventsearch.v1.CollectionError
-	8,  // 17: edr.internal.eventsearch.v1.CollectionStage.delivery_failures:type_name -> edr.internal.eventsearch.v1.CollectionDeliveryFailure
-	0,  // 18: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:input_type -> edr.internal.eventsearch.v1.ReadEventsRequest
-	4,  // 19: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:input_type -> edr.internal.eventsearch.v1.ReadCollectionRequest
-	2,  // 20: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:output_type -> edr.internal.eventsearch.v1.ReadEventsResponse
-	5,  // 21: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:output_type -> edr.internal.eventsearch.v1.ReadCollectionResponse
-	20, // [20:22] is the sub-list for method output_type
-	18, // [18:20] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	11, // 0: edr.internal.eventsearch.v1.ReadEventsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	12, // 1: edr.internal.eventsearch.v1.ReadEventsRequest.holds:type_name -> edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
+	3,  // 2: edr.internal.eventsearch.v1.ReadEventsRequest.filters:type_name -> edr.internal.eventsearch.v1.EventFilters
+	1,  // 3: edr.internal.eventsearch.v1.ReadEventsRequest.refs:type_name -> edr.internal.eventsearch.v1.EventRefs
+	13, // 4: edr.internal.eventsearch.v1.ReadEventsRequest.event_time:type_name -> google.protobuf.Timestamp
+	2,  // 5: edr.internal.eventsearch.v1.EventRefs.items:type_name -> edr.internal.eventsearch.v1.EventRef
+	13, // 6: edr.internal.eventsearch.v1.EventRef.time:type_name -> google.protobuf.Timestamp
+	13, // 7: edr.internal.eventsearch.v1.EventFilters.from:type_name -> google.protobuf.Timestamp
+	13, // 8: edr.internal.eventsearch.v1.EventFilters.to:type_name -> google.protobuf.Timestamp
+	5,  // 9: edr.internal.eventsearch.v1.ReadEventsResponse.items:type_name -> edr.internal.eventsearch.v1.EventItem
+	13, // 10: edr.internal.eventsearch.v1.ReadEventsResponse.last_ingest_at:type_name -> google.protobuf.Timestamp
+	13, // 11: edr.internal.eventsearch.v1.EventItem.time:type_name -> google.protobuf.Timestamp
+	13, // 12: edr.internal.eventsearch.v1.EventItem.received_at:type_name -> google.protobuf.Timestamp
+	13, // 13: edr.internal.eventsearch.v1.EventItem.ingest_time:type_name -> google.protobuf.Timestamp
+	11, // 14: edr.internal.eventsearch.v1.ReadCollectionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	8,  // 15: edr.internal.eventsearch.v1.ReadCollectionResponse.normalize:type_name -> edr.internal.eventsearch.v1.CollectionStage
+	8,  // 16: edr.internal.eventsearch.v1.ReadCollectionResponse.storage:type_name -> edr.internal.eventsearch.v1.CollectionStage
+	8,  // 17: edr.internal.eventsearch.v1.ReadCollectionResponse.dlq:type_name -> edr.internal.eventsearch.v1.CollectionStage
+	8,  // 18: edr.internal.eventsearch.v1.ReadCollectionResponse.agent:type_name -> edr.internal.eventsearch.v1.CollectionStage
+	13, // 19: edr.internal.eventsearch.v1.CollectionStage.sampled_at:type_name -> google.protobuf.Timestamp
+	9,  // 20: edr.internal.eventsearch.v1.CollectionStage.errors:type_name -> edr.internal.eventsearch.v1.CollectionError
+	10, // 21: edr.internal.eventsearch.v1.CollectionStage.delivery_failures:type_name -> edr.internal.eventsearch.v1.CollectionDeliveryFailure
+	0,  // 22: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:input_type -> edr.internal.eventsearch.v1.ReadEventsRequest
+	6,  // 23: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:input_type -> edr.internal.eventsearch.v1.ReadCollectionRequest
+	4,  // 24: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:output_type -> edr.internal.eventsearch.v1.ReadEventsResponse
+	7,  // 25: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:output_type -> edr.internal.eventsearch.v1.ReadCollectionResponse
+	24, // [24:26] is the sub-list for method output_type
+	22, // [22:24] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_eventsearch_v1_event_search_proto_init() }
@@ -921,15 +1060,16 @@ func file_edr_internal_eventsearch_v1_event_search_proto_init() {
 		(*ReadEventsRequest_Filters)(nil),
 		(*ReadEventsRequest_EventId)(nil),
 		(*ReadEventsRequest_LastIngestAgentId)(nil),
+		(*ReadEventsRequest_Refs)(nil),
 	}
-	file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[6].OneofWrappers = []any{}
+	file_edr_internal_eventsearch_v1_event_search_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_eventsearch_v1_event_search_proto_rawDesc), len(file_edr_internal_eventsearch_v1_event_search_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
