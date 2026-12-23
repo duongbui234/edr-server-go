@@ -722,18 +722,26 @@ check "sau phát lại vẫn bốn sự kiện, cùng ID và cùng giờ nhận"
 check "sau phát lại hạn vẫn 90 ngày từ giờ nhận đầu" same "$(retention_of "$prot")" 7776000
 
 echo "10. Cảnh báo khoá tạm tài khoản và khôi phục (LLD 06.19 mục 13 ca 1, 5)"
-# alerts chạy câu SQL $1 trên database của Alert Management. API cảnh báo chưa có
-# nên ca này đọc thẳng bảng.
+# alerts chạy câu SQL $1 trên database của Alert Management: chỉ cho vị trí đọc và
+# tổng số lần, hai thứ API không trả.
 alerts() { psql_super edr_alert_management "$1"; }
+# alert_of in cảnh báo (JSON một dòng) của tài khoản $2 (user_id) mà phiên jar $1
+# thấy trong danh sách "chưa đóng", như trang Cảnh báo gọi. Trống khi không thấy.
+alert_of() {
+  console_curl -b "$1" "$base/api/v1/alerts?status=new,in_progress" |
+    jq -c --arg user "$2" '.items[]? | select(.entity_value == $user)'
+}
+# alert_code in mã HTTP khi phiên jar $1 mở thẳng chi tiết cảnh báo $2 theo ID.
+alert_code() { console_curl -b "$1" -o /dev/null -w '%{http_code}' "$base/api/v1/alerts/$2"; }
 # lock_account tạo tài khoản $1, đăng nhập sai năm lần rồi in user_id.
 lock_account() {
   scoped_user "$1" read_only "$tmp/locked.jar"
   for _ in 1 2 3 4 5; do login "$1" sai-mat-khau "$tmp/wrong.jar" >/dev/null || true; done
 }
 # locked_once đạt khi tài khoản $1 (user_id) có đúng một cảnh báo khoá tạm, mức
-# Trung bình (3), trạng thái Mới, số lần 1.
+# Trung bình (3), trạng thái Mới, số lần 1, trên API mà trang Cảnh báo dùng.
 locked_once() {
-  same "$(alerts "SELECT title || '|' || source || '|' || severity_id || '|' || status || '|' || event_count FROM alert WHERE entity_value = '$1'")" \
+  same "$(alert_of "$admin_jar" "$1" | jq -r '"\(.title)|\(.source)|\(.severity_id)|\(.status)|\(.event_count)"')" \
     "Tài khoản quản trị bị khoá tạm|system|3|new|1"
 }
 # alert_state in vị trí đọc, số cảnh báo và tổng số lần. Khôi phục rồi đọc bù
@@ -751,12 +759,24 @@ require "sao lưu Alert Management ở vị trí đọc ${position_saved:-?}" \
   env EDR_RESTORE_SERVICE=alert-management "$root/scripts/lab-restore.sh" backup "$alert_backup" "${compose[@]}"
 locked_second="$(lock_account bi-khoa-2 || true)"
 check "cảnh báo thứ hai tới sau lúc sao lưu" eventually 30 locked_once "$locked_second"
+# Cảnh báo khoá tạm không gắn với Máy nào, nên chỉ tài khoản xem mọi nhóm thấy
+# (LLD 06.19 mục 9.2). Biết ID cũng không mở được: phải là 404, không phải 403.
+second_id="$(alert_of "$admin_jar" "$locked_second" | jq -r '.alert_id' || true)"
+check "Administrator mở được chi tiết theo ID" same "$(alert_code "$admin_jar" "${second_id:-khong-co}")" 200
+check "tài khoản chỉ có nhóm Kế toán không thấy cảnh báo trong danh sách" same "$(alert_of "$kt_jar" "$locked_second")" ""
+check "tài khoản chỉ có nhóm Kế toán mở bằng ID nhận 404" same "$(alert_code "$kt_jar" "${second_id:-khong-co}")" 404
 state_before="$(alert_state)"
 restored="$(EDR_RESTORE_SERVICE=alert-management "$root/scripts/lab-restore.sh" restore "$alert_backup" "${compose[@]}" 2>&1 || true)"
 check "khôi phục Alert Management theo quy trình" grep -q 'đã khởi động lại alert-management' <<<"$restored"
 check "dịch vụ đọc bù từ vị trí của bản sao" \
   grep -q "\"stored_offset\":$position_saved,.*\"start_offset\":$position_saved" <<<"$("${compose[@]}" logs --no-log-prefix alert-management 2>/dev/null)"
-check "cảnh báo thứ hai xuất hiện lại, không cộng thừa ($state_before)" eventually 60 caught_up
+check "vị trí đọc và tổng số lần về như trước, không cộng thừa ($state_before)" eventually 60 caught_up
+# second_back đạt khi API lại trả cảnh báo thứ hai với ID cũ. Thử lại vì API Gateway
+# phải nối lại tới Alert Management vừa khởi động.
+second_back() {
+  [[ -n "$second_id" ]] && same "$(alert_of "$admin_jar" "$locked_second" | jq -r '.alert_id')" "$second_id"
+}
+check "cảnh báo thứ hai xuất hiện lại trên API, cùng ID" eventually 90 second_back
 # Người vận hành quên dừng dịch vụ, và topic yên sau khi khôi phục: không có bản
 # ghi mới nào kích hoạt bước ghi vị trí, dịch vụ phải tự so lại (30 giây một lần).
 # shellcheck disable=SC2016
