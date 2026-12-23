@@ -42,6 +42,8 @@
 
 **Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026, Q19 Phase 3): bản ghi kiểm toán của mọi service được gom một bản về Identity & Access, chỉ Administrator xem và xuất ([ADR 0014](../adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)). Sửa theo: bảng quyền mục 1.2, việc mở 4. Chưa sửa theo: mục 3 (tuyến và RPC), mục 4 (outbox và topic kiểm toán), mục 5 (ca kiểm thử), viết thành phần bổ sung sau một vòng hỏi ngắn, trước khi làm trang Kiểm toán.
 
+**Thay đổi 23/12/2026** Ticket 04 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): hai tuyến đọc `GET /alerts` và `GET /alerts/{alert_id}` chạy với hành động `alerts.read` cho cả ba vai trò. Sửa theo: mục 3 (phần bổ sung Phase 3) và [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml) cho hai tuyến này. Chưa sửa theo: tên đăng nhập trong hai khối Protobuf và các tuyến cảnh báo còn lại, sửa cùng mã ở ticket 05, 06, 18 và 19.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -192,7 +194,7 @@ Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho 
 
 ### Phần bổ sung Phase 3
 
-Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Phần chung với các tuyến khác:
+Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts` và `GET /alerts/{alert_id}`. Phần chung với các tuyến khác:
 
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện.

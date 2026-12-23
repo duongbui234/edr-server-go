@@ -116,6 +116,94 @@ paths:
           $ref: '#/components/responses/EventConcurrencyLimit'
         '503':
           $ref: '#/components/responses/EventUnavailable'
+  /alerts:
+    get:
+      summary: Danh sách cảnh báo trong phạm vi nhóm, mới nhận trước
+      operationId: listAlerts
+      x-internal-rpc: ListAlerts
+      x-edr-action: alerts.read
+      x-edr-activity: none
+      parameters:
+      - name: status
+        in: query
+        description: Một hoặc nhiều trạng thái cách nhau bằng dấu phẩy, không lặp. Thiếu là không lọc.
+        style: form
+        explode: false
+        schema:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string, enum: [new, in_progress, resolved, false_positive]}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: cursor
+        in: query
+        description: Cursor từ trang trước. Từng trang kiểm lại phạm vi nhóm.
+        schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Các cảnh báo được phép xem, giảm dần theo giờ nhận bản tin gần nhất và alert_id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AlertItem'
+                  next_cursor: {type: [string, 'null']}
+        '400':
+          description: INVALID_REQUEST hoặc ALERT_PAGE_LIMIT.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/AlertUnavailable'
+  /alerts/{alert_id}:
+    get:
+      summary: Xem hồ sơ một cảnh báo
+      operationId: getAlert
+      x-internal-rpc: GetAlert
+      x-edr-action: alerts.read
+      x-edr-activity: none
+      parameters:
+      - name: alert_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+      responses:
+        '200':
+          description: Các trường của danh sách, kèm mô tả luật, bản cài trong phạm vi, đối tượng và nhịp xuất hiện.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/AlertItem'
+                - $ref: '#/components/schemas/AlertRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: ALERT_NOT_FOUND. Không có, đã xoá theo hạn hoặc ngoài phạm vi nhóm; không nói rõ là trường hợp nào.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/AlertUnavailable'
   /collection/status:
     get:
       summary: Xem Tình trạng thu thập
@@ -638,6 +726,74 @@ components:
         time: {type: string, format: date-time}
         received_at: {type: string, format: date-time}
         ingest_time: {type: string, format: date-time}
+    AlertItem:
+      type: object
+      required: [alert_id, source, rule_id, rule_version, title, attack, severity_id, risk_score, entity_fields, entity_value,
+        event_count, partial, first_seen_at, last_seen_at, last_received_at, status, status_seq, events_after_close,
+        agent_count, latest_hostname]
+      properties:
+        alert_id: {type: string, pattern: '^[a-f0-9]{64}$'}
+        source: {type: string, enum: [rule, ioc, endpoint, system]}
+        rule_id: {type: string, format: uuid}
+        rule_version: {type: integer, minimum: 1}
+        title: {type: string}
+        attack:
+          type: array
+          description: Mã MITRE ATT&CK.
+          items: {type: string}
+        severity_id: {type: integer, minimum: 2, maximum: 5}
+        risk_score: {type: integer, minimum: 0, maximum: 100}
+        entity_fields:
+          type: array
+          items: {type: string}
+        entity_value: {type: string}
+        event_count: {type: integer, minimum: 0, description: Số lần của cả cảnh báo, kể cả phần ngoài phạm vi.}
+        partial: {type: boolean, description: true nghĩa là số lần chỉ là mức tối thiểu.}
+        first_seen_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        last_received_at: {type: string, format: date-time}
+        status: {type: string, enum: [new, in_progress, resolved, false_positive]}
+        status_seq: {type: integer, minimum: 1}
+        events_after_close: {type: [integer, 'null'], minimum: 0, description: null khi cảnh báo đang mở.}
+        agent_count: {type: integer, minimum: 0, description: Số bản cài trong phạm vi người xem.}
+        latest_hostname: {type: string, description: Rỗng khi không có hoặc chưa biết.}
+    AlertRecord:
+      type: object
+      required: [description, agents, agents_outside_scope, observables, pulses]
+      properties:
+        description: {type: string}
+        agents:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            required: [agent_id, group_id, hostname, last_seen_at]
+            properties:
+              agent_id: {type: string, format: uuid}
+              group_id: {type: string, description: Nhóm lúc nhận sự kiện; rỗng khi bản tin không ghi.}
+              hostname: {type: string, description: Rỗng khi chưa biết.}
+              last_seen_at: {type: string, format: date-time}
+        agents_outside_scope: {type: boolean, description: true khi còn Máy mà người xem không có quyền.}
+        observables:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [name, type_id, value]
+            properties:
+              name: {type: string}
+              type_id: {type: integer}
+              value: {type: string}
+        pulses:
+          type: array
+          maxItems: 200
+          description: Các bản tin gần nhất, mới trước.
+          items:
+            type: object
+            required: [received_at, event_count]
+            properties:
+              received_at: {type: string, format: date-time}
+              event_count: {type: integer, minimum: 0}
     CollectionStage:
       type: object
       description: Một chặng của Tình trạng thu thập. Số nguyên 64 bit là chuỗi thập phân theo
@@ -952,6 +1108,13 @@ components:
             $ref: '#/components/schemas/Error'
     EventUnavailable:
       description: TEMPORARILY_UNAVAILABLE khi thiếu phạm vi đầy đủ, lỗi kho hoặc kiểm toán, hay EVENT_QUERY_TIMEOUT sau hạn 30 giây.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    AlertUnavailable:
+      description: TEMPORARILY_UNAVAILABLE khi Alert Management, database hoặc kiểm toán không sẵn sàng, hay ALERT_QUERY_TIMEOUT
+        sau hạn 5 giây.
       content:
         application/json:
           schema:

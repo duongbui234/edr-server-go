@@ -26,7 +26,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | S1 Tiếp nhận, quản lý Agent | Cấp danh tính, giữ kết nối, nhận sự kiện không mất không trùng | Đã có; policy và lệnh ở Phase 4 |
 | S2 Lưu trữ, tìm kiếm | Chuẩn hoá theo OCSF, ghi ClickHouse, tra cứu | Đã có; ngôn ngữ truy vấn ở Phase 3 |
 | S3 Phát hiện | Chạy luật trên sự kiện đã lưu, sinh cảnh báo | Phase 3, đang làm |
-| S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã nhận và gộp; phần cho SOC thao tác ở Phase 3 |
+| S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã nhận, gộp và xem được trên Console; lọc, đổi trạng thái và xuất ở Phase 3 |
 | S5 Quản trị, kiểm toán | Tài khoản, phiên, quyền, kiểm toán | Đã có |
 | S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Phase 5 và 6 |
 | S7 Kho cập nhật | Gói Agent, chữ ký, gói luật | Phase 6; Gateway đã phục vụ tải tệp |
@@ -119,7 +119,7 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Event sink | Vector: ghi sự kiện vào ClickHouse; tuỳ chọn chuyển sự kiện sang SIEM, mặc định tắt | Offset trên bus | Ghi kho đã có; nhánh SIEM ở Phase 5 |
 | Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập | PostgreSQL cho kiểm toán; đọc ClickHouse | Đã có; truy vấn dạng pipe ở Phase 3 |
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Phase 3, đang làm |
-| Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; API và trang Cảnh báo ở Phase 3 |
+| Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem cảnh báo. Lọc, đổi trạng thái, xuất ở Phase 3 |
 | Alert sink | Vector: gửi cảnh báo tới SIEM dạng CEF hoặc LEEF | Offset trên bus | Phase 5 |
 | Integration Service | Kéo IoC, gửi email | PostgreSQL | Phase 5 |
 | Update Service | Kiểm và phát hành gói Agent, chữ ký, gói luật | PostgreSQL, kho tệp | Phase 6 |
@@ -416,7 +416,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.12 Xử lý cảnh báo trên Console
 
-**Hiện trạng:** Phase 3, chưa có API và trang. Bảng dữ liệu và ràng buộc trạng thái đã có. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** Phase 3, đang làm. Đã có phần xem của bước 1 và 3: danh sách cảnh báo chưa đóng, mới nhận trước, và trang chi tiết với các Máy, đối tượng, nhịp xuất hiện. Phần còn lại của bước 1 và 3 (số còn tiếp diễn, bộ lọc, tìm, lịch sử, IP và người dùng) cùng bước 2, 4, 5, 7 chưa có; bảng dữ liệu và ràng buộc trạng thái đã có. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -548,7 +548,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | --- | --- | --- |
 | API Gateway | REST, phiên, CSRF, giới hạn đăng nhập, phục vụ tệp tĩnh của Console. Viết bằng Go ([ADR 0004](adr/0004-api-gateway-bang-go.md)) | Đã có |
 | Identity & Access | Tài khoản nội bộ, Argon2id, ba vai trò, chính sách | Đã có |
-| Alert Management | Danh sách, chi tiết, trạng thái, xuất, quy tắc email | Nhận và lưu đã có; phần còn lại ở Phase 3 và 5 |
+| Alert Management | Danh sách, chi tiết, trạng thái, xuất, quy tắc email | Nhận, lưu, danh sách và chi tiết đã có; phần còn lại ở Phase 3 và 5 |
 | Event Search | Tra cứu, Tình trạng thu thập | Đã có; pipe ở Phase 3 |
 | Dashboard | Tình trạng bảo vệ, cài đặt Agent, đối tượng nguy hại, tình hình xử lý | Phase 6 |
 | Báo cáo | Năm mẫu: tình trạng bảo vệ, thiết bị không đạt, sự kiện phát hiện, phiên bản Agent, trạng thái cập nhật | Phase 6, chưa chốt đặt ở service nào (việc mở 14) |

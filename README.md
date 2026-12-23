@@ -71,7 +71,7 @@ Web Console chạy trên HTTPS của API Gateway, mặc định chỉ nghe ở `
 scripts/compose.sh exec identity-access /app/edr-identity-access admin init --username admin   # nhập mật khẩu ẩn, tối thiểu 12 ký tự
 ```
 
-Administrator tạo người dùng, đổi vai trò, khoá, đặt lại mật khẩu, buộc đăng xuất và sửa cấu hình bảo mật trên màn **Người dùng**. Sai mật khẩu 5 lần liên tiếp khoá tạm tài khoản 15 phút và gửi cảnh báo lên topic `alert` của Redpanda. Alert Management đọc topic này và gộp cảnh báo vào PostgreSQL; trang Cảnh báo chưa có ([06.19](docs/06-thiet-ke-chi-tiet/19-alert-management.md)). Khi không còn Administrator nào đăng nhập được, người có sudo trên máy chủ khôi phục tại chỗ (có kiểm toán, không tạo tài khoản mới):
+Administrator tạo người dùng, đổi vai trò, khoá, đặt lại mật khẩu, buộc đăng xuất và sửa cấu hình bảo mật trên màn **Người dùng**. Sai mật khẩu 5 lần liên tiếp khoá tạm tài khoản 15 phút và gửi cảnh báo lên topic `alert` của Redpanda. Alert Management đọc topic này và gộp cảnh báo vào PostgreSQL; cả ba vai trò xem được ở trang **Cảnh báo** ([06.19](docs/06-thiet-ke-chi-tiet/19-alert-management.md)). Khi không còn Administrator nào đăng nhập được, người có sudo trên máy chủ khôi phục tại chỗ (có kiểm toán, không tạo tài khoản mới):
 
 ```sh
 sudo scripts/admin-recover.sh list                                              # in ID các Administrator

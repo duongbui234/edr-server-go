@@ -13,7 +13,7 @@
 <path d="M 300,120 L 300,200" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-01-tong-quan-tong-quan-arrow)"/>
 <path d="M 512,120 L 512,200" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-01-tong-quan-tong-quan-arrow)"/>
 <path d="M 724,120 L 724,200" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-01-tong-quan-tong-quan-arrow)"/>
-<path d="M 804,104 L 928,104 Q 936,104 936,112 L 936,200" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-01-tong-quan-tong-quan-arrow)"/>
+<path d="M 804,104 L 928,104 Q 936,104 936,112 L 936,200" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-01-tong-quan-tong-quan-arrow)"/>
 <path d="M 300,360 L 300,288" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-01-tong-quan-tong-quan-arrow)"/>
 <path d="M 936,288 L 936,360" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-01-tong-quan-tong-quan-arrow)"/>
 <path d="M 856,396 L 772,396" fill="none" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-01-tong-quan-tong-quan-arrow-link)"/>
