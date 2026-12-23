@@ -119,7 +119,7 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Event sink | Vector: ghi sự kiện vào ClickHouse; tuỳ chọn chuyển sự kiện sang SIEM, mặc định tắt | Offset trên bus | Ghi kho đã có; nhánh SIEM ở Phase 5 |
 | Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập | PostgreSQL cho kiểm toán; đọc ClickHouse | Đã có; truy vấn dạng pipe ở Phase 3 |
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc và gửi cảnh báo; luật đếm, quản lý luật và IoC ở Phase 3 |
-| Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem cảnh báo. Lọc, đổi trạng thái, xuất ở Phase 3 |
+| Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, đổi trạng thái cảnh báo. Lọc, xuất ở Phase 3 |
 | Alert sink | Vector: gửi cảnh báo tới SIEM dạng CEF hoặc LEEF | Offset trên bus | Phase 5 |
 | Integration Service | Kéo IoC, gửi email | PostgreSQL | Phase 5 |
 | Update Service | Kiểm và phát hành gói Agent, chữ ký, gói luật | PostgreSQL, kho tệp | Phase 6 |
@@ -416,7 +416,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.12 Xử lý cảnh báo trên Console
 
-**Hiện trạng:** Phase 3, đang làm. Đã có phần xem của bước 1 và 3: danh sách cảnh báo chưa đóng, mới nhận trước, và trang chi tiết với các Máy, đối tượng, nhịp xuất hiện. Phần còn lại của bước 1 và 3 (số còn tiếp diễn, bộ lọc, tìm, lịch sử, IP và người dùng) cùng bước 2, 4, 5, 7 chưa có; bảng dữ liệu và ràng buộc trạng thái đã có. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** Phase 3, đang làm. Đã có: danh sách cảnh báo chưa đóng, mới nhận trước, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy, đối tượng, nhịp xuất hiện và lịch sử trạng thái (bước 3); đổi trạng thái một hoặc nhiều cảnh báo (bước 5). Chưa có: bộ lọc và tìm của bước 1, IP và người dùng của bước 3, bước 4 và 7. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

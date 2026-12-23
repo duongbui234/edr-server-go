@@ -134,6 +134,10 @@ paths:
           minItems: 1
           uniqueItems: true
           items: {type: string, enum: [new, in_progress, resolved, false_positive]}
+      - name: still_active
+        in: query
+        description: true chỉ lấy cảnh báo đã xử lý mà còn tiếp diễn. Chỉ nhận true.
+        schema: {type: boolean, enum: [true]}
       - name: limit
         in: query
         schema: {type: integer, minimum: 1, maximum: 100, default: 50}
@@ -165,6 +169,105 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/AlertUnavailable'
+  /alerts/summary:
+    get:
+      summary: Đếm cảnh báo trong phạm vi nhóm
+      operationId: summarizeAlerts
+      x-internal-rpc: CountAlerts
+      x-edr-action: alerts.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Số đã xử lý mà còn tiếp diễn và số theo từng cặp trạng thái, mức độ.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [still_active, tallies]
+                properties:
+                  still_active: {type: integer, minimum: 0}
+                  tallies:
+                    type: array
+                    items:
+                      type: object
+                      required: [status, severity_id, count]
+                      properties:
+                        status: {type: string, enum: [new, in_progress, resolved, false_positive]}
+                        severity_id: {type: integer, minimum: 2, maximum: 5}
+                        count: {type: integer, minimum: 0}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/AlertUnavailable'
+  /alerts/status:
+    post:
+      summary: Đổi trạng thái tối đa 100 cảnh báo, được cả hoặc không cái nào
+      operationId: setAlertStatus
+      x-internal-rpc: SetAlertStatus
+      x-edr-action: alerts.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 32 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [alerts, status]
+              additionalProperties: false
+              properties:
+                alerts:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [alert_id, status_seq]
+                    additionalProperties: false
+                    properties:
+                      alert_id: {type: string, pattern: '^[a-f0-9]{64}$'}
+                      status_seq: {type: integer, minimum: 1}
+                status: {type: string, enum: [in_progress, resolved, false_positive]}
+                reason: {type: string, maxLength: 500, description: Một dòng. Bắt buộc khi status là false_positive.}
+      responses:
+        '200':
+          description: Giá trị mới của từng cảnh báo, theo thứ tự yêu cầu.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts]
+                properties:
+                  alerts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AlertItem'
+        '400':
+          description: INVALID_REQUEST hoặc ALERT_REASON_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: ALERTS_NOT_UPDATED. fields ánh xạ alert_id sang ALERT_NOT_FOUND, ALERT_CHANGED hoặc
+            ALERT_TRANSITION_INVALID; không cảnh báo nào đổi.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/AlertUnavailable'
   /alerts/{alert_id}:
@@ -730,7 +833,7 @@ components:
       type: object
       required: [alert_id, source, rule_id, rule_version, title, attack, severity_id, risk_score, entity_fields, entity_value,
         event_count, partial, first_seen_at, last_seen_at, last_received_at, status, status_seq, events_after_close,
-        agent_count, latest_hostname]
+        agent_count, latest_hostname, account_name]
       properties:
         alert_id: {type: string, pattern: '^[a-f0-9]{64}$'}
         source: {type: string, enum: [rule, ioc, endpoint, system]}
@@ -757,9 +860,11 @@ components:
         events_after_close: {type: [integer, 'null'], minimum: 0, description: null khi cảnh báo đang mở.}
         agent_count: {type: integer, minimum: 0, description: Số bản cài trong phạm vi người xem.}
         latest_hostname: {type: string, description: Rỗng khi không có hoặc chưa biết.}
+        account_name: {type: string, description: Tên đăng nhập khi thực thể là tài khoản; rỗng khi không phải
+            hoặc chưa biết.}
     AlertRecord:
       type: object
-      required: [description, agents, agents_outside_scope, observables, pulses]
+      required: [description, agents, agents_outside_scope, observables, pulses, history]
       properties:
         description: {type: string}
         agents:
@@ -794,6 +899,19 @@ components:
             properties:
               received_at: {type: string, format: date-time}
               event_count: {type: integer, minimum: 0}
+        history:
+          type: array
+          maxItems: 200
+          description: Lịch sử trạng thái, mới trước.
+          items:
+            type: object
+            required: [from, to, reason, changed_by, changed_at]
+            properties:
+              from: {type: string, enum: [new, in_progress, resolved, false_positive]}
+              to: {type: string, enum: [new, in_progress, resolved, false_positive]}
+              reason: {type: string}
+              changed_by: {type: string, description: Tên đăng nhập lúc đổi.}
+              changed_at: {type: string, format: date-time}
     CollectionStage:
       type: object
       description: Một chặng của Tình trạng thu thập. Số nguyên 64 bit là chuỗi thập phân theo

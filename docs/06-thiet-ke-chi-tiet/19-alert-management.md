@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18<br>
 **Mã** 06.19<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2, 3 và phần xem của bước 4 ở mục 14 (danh sách, chi tiết, trang Cảnh báo); chưa có lọc, tìm, đếm, đổi trạng thái và xuất.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2, 3 và ở bước 4 của mục 14 có phần xem, đếm, đổi trạng thái (danh sách, chi tiết, trang Cảnh báo); chưa có lọc, tìm và xuất.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.2 và phần cảnh báo của việc 3.3 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: các tài liệu ở mục 1.3 (06.16, 06.23, 04.3), GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -15,6 +15,8 @@
 **Thay đổi 23/12/2026** Theo grill Phase 3 (người dùng, 23/12/2026; bảng Q1–Q22 ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md)). **Đã chốt:** (1) Chuyển sang "Cảnh báo sai" phải có lý do; "Đã xử lý" thì tuỳ (Q16). Sửa theo: mục 4, 5.2, 9.1, 9.2, 10, 13. (2) Số cảnh báo đã xử lý mà còn tiếp diễn luôn hiện ở đầu trang Cảnh báo, không chỉ cạnh bộ lọc (Q8). Sửa theo: mục 5.3, 10. (3) Ca lab 2 dùng fixture `certutil`, vì lát đầu chưa có luật đếm (Q1). Sửa theo: mục 13. Mã lỗi và ràng buộc trong bảng **đã chốt** (người dùng, 23/12/2026, khi duyệt PR #5). Chưa sửa theo: migration `00001` đã có trên `main` nên ràng buộc mới đi bằng migration `00002`, làm ở bước 4.
 
 **Thay đổi 23/12/2026** Triển khai phần xem của bước 4 ([ticket 04](../../.scratch/phase-3-phat-hien/issues/04-trang-canh-bao-danh-sach-va-chi-tiet.md)): `ListAlerts`, `GetAlert`, hai tuyến REST và trang Cảnh báo. Không đổi thiết kế; những chỗ bản đầu chưa nêu thì chọn cách đơn giản nhất, **đề xuất của người viết, chưa chốt**. (1) Một bản cài đổi nhóm giữa chừng vẫn là một dòng trong chi tiết, lấy lần thấy muộn nhất trong phạm vi; nó chỉ tính là "ngoài phạm vi" khi không có dòng nào thuộc phạm vi. (2) Mã lỗi `ALERT_PAGE_LIMIT`, `ALERT_QUERY_TIMEOUT`; tên bản ghi kiểm toán là `alert.read`. (3) Tham số REST lạ, lặp hoặc rỗng bị từ chối 400. Thiếu `status` nghĩa là không lọc; bộ lọc "chưa đóng" do Console gửi lên. (4) Console giữ mốc trang trên URL, chi tiết không tự làm mới, tên nhóm lấy từ `GET /machines`, nhịp xuất hiện vẽ thành cột kèm bảng số. (5) Đăng nhập xong vẫn vào trang Máy như trước. (6) Thực thể là tài khoản tạm hiện ID, tới khi bản tin mang tên đăng nhập. (7) Mục 9.1 tách khối Protobuf thành phần đang chạy, có `make proto-sync` so với `proto/`, và phần thêm sau; tên và số trường không đổi. Sửa theo: mục 6.1, 6.4, 8, 9.1, 9.2, 10, 12, 13, 14; [06.23](23-danh-tinh-va-quan-tri.md), 04.3 mục 1, 8, 9.12, 11.5. Chưa sửa theo: migration `00002` của dòng trên, đi cùng phần đổi trạng thái (ticket 06).
+
+**Thay đổi 23/12/2026** Triển khai phần đổi trạng thái của bước 4 ([ticket 06](../../.scratch/phase-3-phat-hien/issues/06-doi-trang-thai-canh-bao.md)): `SetAlertStatus`, `CountAlerts`, hai tuyến REST, migration `00002` và phần ghi của trang Cảnh báo. Những chỗ bản đầu chưa nêu thì chọn cách đơn giản nhất, **đề xuất của người viết, chưa chốt**. (1) Ràng buộc lý do liệt kê đủ bộ khoảng trắng mà Go cắt, vì `btrim(reason)` chỉ cắt dấu cách nên lý do toàn tab hay xuống dòng vẫn lọt. (2) `still_active` của `GET /alerts` chỉ nhận `true`; `GET /alerts/summary` không nhận tham số nào; chi tiết trả 200 lần đổi trạng thái gần nhất. (3) Cảnh báo tài khoản hiện tên đăng nhập: Identity & Access gửi `username` kèm bản tin khoá tạm (mục 3.2, việc mở 10). (4) Cách làm của trang: đang chọn thì bảng đứng yên, biểu mẫu nằm dưới bảng, số còn tiếp diễn là liên kết sang `?still_active=true`. (5) Ca lab 4 chạy bằng trình duyệt ở `make lab-console`, nơi nay chạy thêm Detection engine; `make lab-events` không lặp lại. Sửa theo: mục 3.2, 4, 9.1, 9.2, 10, 13, 14, 15; [06.23](23-danh-tinh-va-quan-tri.md), [06.11](11-dang-ky-agent.md), [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), 04.3 mục 8.1 và 9.12. Dòng này giải quyết phần "Chưa sửa theo" về migration `00002` của hai dòng trên. Chưa sửa theo: bộ lọc và tìm (ticket 05); hướng dẫn đọc Phase 3 (`docs/phase/`), viết khi hết phase.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -185,6 +187,8 @@ Bốn loại cảnh báo của Phase 1 thành bốn **luật hệ thống** vớ
 **Khuôn cũ.** Bản ghi không có cả hai header `edr-type` và `edr-version` là khuôn Phase 1. `Decode` tự điền tên, mức độ và cách gộp theo bảng trên. Khuôn cũ không có nhóm và tên Máy, nên hồ sơ để trống nhóm và chỉ người có quyền trên toàn bộ nhóm mới thấy; "Agent mới đăng ký" khi đó gộp theo Máy. Key của khuôn cũ là ID bản tin, không phải `alert_id`, nên `Decode` so key theo từng khuôn. ID bản tin giữ nguyên qua hai khuôn, nên một dòng outbox đã gửi bằng khuôn cũ rồi gửi lại bằng khuôn mới vẫn chỉ được cộng một lần.
 
 **Thứ tự nâng cấp.** Alert Management và Identity & Access (hành động mới, `username`) lên trước API Gateway; ngược lại thì các tuyến cảnh báo trả 503. Sau đó Agent Management và Identity & Access đổi khuôn: thêm `group_id`, `hostname` vào `agent_alert_outbox` và `username` vào `iam_alert_outbox`, lưu ngay trong giao dịch ra quyết định. Dòng outbox cũ chưa gửi có các cột này rỗng và vẫn gửi theo khuôn cũ. Bỏ phần đọc khuôn cũ khi mọi nơi đã nâng cấp quá 10 ngày: bản ghi sống tối đa 7 ngày hạn lưu cộng 1 ngày chờ đóng segment, phần còn lại là dự phòng.
+
+**Tên đăng nhập của cảnh báo tài khoản.** Đề xuất của người viết, chưa chốt (việc mở 10). Bản tin khoá tạm khuôn Phase 1 mang thêm trường `username`; publisher của Identity & Access đọc tên từ bảng tài khoản lúc gửi, nên không cần migration và không thêm lời gọi nào giữa các service. `Decode` ghi tên thành đối tượng `user.name`, và Alert Management trả nó ở `account_name` khi thực thể là `user.uid`. Tên đăng nhập không đổi được và không dùng lại, nên đọc lúc gửi cho cùng kết quả. Bên đọc cũ bỏ qua trường lạ, nên nâng cấp theo thứ tự nào cũng được. Cảnh báo đã ghi từ trước hiện ID cho tới khi nhận thêm một bản tin có tên.
 
 ### 3.3 Giao dịch nhận
 
@@ -394,7 +398,7 @@ CREATE TABLE alert_status_change (
   changed_by_name text NOT NULL, -- Tên đăng nhập lúc đổi, để vẫn đọc được khi tài khoản đã bị xoá.
   changed_at timestamptz NOT NULL,
   PRIMARY KEY (alert_id, status_seq),
-  CHECK (to_status <> 'false_positive' OR btrim(reason) <> ''), -- Lý do của "Cảnh báo sai" dùng để sửa luật, nên không được trống (mục 5.2). Thêm bằng migration 00002.
+  CHECK (to_status <> 'false_positive' OR btrim(reason, E' \t\n\u000B\f\r\u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000') <> ''), -- Lý do của "Cảnh báo sai" dùng để sửa luật, nên không được trống (mục 5.2). Chuỗi là mọi khoảng trắng mà Go cắt; btrim không tham số chỉ cắt dấu cách. Thêm bằng migration 00002.
   CHECK ((from_status, to_status) IN ( -- Các bước chuyển của 04.3 mục 9.12. Không có đường về Mới.
     ('new', 'in_progress'), ('new', 'resolved'), ('new', 'false_positive'),
     ('in_progress', 'resolved'), ('in_progress', 'false_positive'),
@@ -685,8 +689,9 @@ Hợp đồng đang chạy, chép từ `proto/edr/internal/alertmanagement/v1/al
 // trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
 // internal/contract/alertmanagementcontract.
 //
-// Tệp này mới có phần đọc danh sách và chi tiết. Đếm, đổi trạng thái, xuất tệp
-// và các bộ lọc còn lại thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+// Tệp này có phần đọc danh sách, chi tiết, đếm và đổi trạng thái. Sự kiện mẫu,
+// xuất tệp và các bộ lọc còn lại thêm sau, theo đúng số trường đã ghi ở 06.19
+// mục 9.1.
 syntax = "proto3";
 
 package edr.internal.alertmanagement.v1;
@@ -706,6 +711,16 @@ service AlertManagementService {
   // nói rõ là trường hợp nào. Mỗi lần trả NOT_FOUND ghi một dòng kiểm toán,
   // không ghi được thì trả UNAVAILABLE.
   rpc GetAlert(GetAlertRequest) returns (GetAlertResponse);
+  // CountAlerts đếm theo trạng thái và mức độ cho dashboard, và đếm cảnh báo đã
+  // xử lý còn tiếp diễn cho đầu trang Cảnh báo. Lỗi như ListAlerts.
+  rpc CountAlerts(CountAlertsRequest) returns (CountAlertsResponse);
+  // SetAlertStatus đổi trạng thái 1 tới 100 cảnh báo, hoặc không đổi cái nào.
+  // Có cảnh báo không đổi được thì trả OK với problems khác rỗng và không ghi
+  // gì. Lỗi: PERMISSION_DENIED khi vai trò là Read-only, INVALID_ARGUMENT khi
+  // danh sách rỗng, quá 100, trùng ID, lý do sai khuôn, thiếu lý do khi chuyển
+  // sang FALSE_POSITIVE (ALERT_REASON_REQUIRED) hoặc actor thiếu tên đăng nhập,
+  // UNAVAILABLE khi không ghi được kiểm toán.
+  rpc SetAlertStatus(SetAlertStatusRequest) returns (SetAlertStatusResponse);
 }
 
 // Trạng thái xử lý, cùng nghĩa với cột alert.status.
@@ -729,6 +744,7 @@ enum AlertSource {
 // Bộ lọc của danh sách. Danh sách rỗng nghĩa là không lọc.
 message AlertFilter {
   repeated AlertStatus statuses = 1; // Trạng thái cần lấy.
+  bool still_active = 4; // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn.
 }
 
 // Yêu cầu một trang cảnh báo.
@@ -767,6 +783,7 @@ message Alert {
   optional uint64 events_after_close = 18; // Số lần thêm sau khi đóng; vắng mặt khi đang mở.
   uint32 agent_count = 19; // Số bản cài khác nhau trong phạm vi người xem.
   string latest_hostname = 20; // Tên Máy thấy gần nhất trong phạm vi; rỗng khi không có hoặc chưa biết.
+  string account_name = 21; // Tên đăng nhập khi thực thể là một tài khoản; rỗng khi không phải hoặc chưa biết.
 }
 
 // Yêu cầu hồ sơ một cảnh báo.
@@ -775,14 +792,14 @@ message GetAlertRequest {
   string alert_id = 2; // 64 ký tự hex.
 }
 
-// Hồ sơ đầy đủ. Số 5 dành cho sự kiện mẫu, số 7 cho lịch sử trạng thái (06.19
-// mục 9.1).
+// Hồ sơ đầy đủ. Số 5 dành cho sự kiện mẫu (06.19 mục 9.1).
 message GetAlertResponse {
   Alert alert = 1; // Các trường như ở danh sách.
   string description = 2; // Mô tả luật.
   repeated AlertAgent agents = 3; // Trong phạm vi, thấy gần nhất trước, tối đa 1.000. Tổng số ở alert.agent_count.
   bool agents_outside_scope = 4; // true: còn Máy mà người xem không có quyền.
   repeated AlertObservable observables = 6; // Tối đa 100, của cả cảnh báo.
+  repeated AlertStatusChange history = 7; // Mới nhất trước.
   repeated AlertPulse pulses = 8; // 200 bản tin gần nhất, mới trước, để vẽ nhịp xuất hiện.
 }
 
@@ -807,47 +824,6 @@ message AlertPulse {
   google.protobuf.Timestamp received_at = 1; // Giờ nhận bản tin.
   uint64 event_count = 2; // Số sự kiện mới của bản tin; 0 khi chỉ báo còn tiếp diễn.
 }
-```
-
-Phần chưa có trong `proto/`, thêm cùng mã của từng việc với đúng tên và số trường dưới đây. Lúc thêm thì chuyển sang khối trên.
-
-```proto
-// Ba RPC thêm vào service đang có.
-service AlertManagementService {
-  // CountAlerts đếm theo trạng thái và mức độ cho dashboard.
-  rpc CountAlerts(CountAlertsRequest) returns (CountAlertsResponse);
-  // SetAlertStatus đổi trạng thái 1 tới 100 cảnh báo, hoặc không đổi cái nào.
-  // Có cảnh báo không đổi được thì trả OK với problems khác rỗng và không ghi
-  // gì. Lỗi: PERMISSION_DENIED khi vai trò là Read-only, INVALID_ARGUMENT khi
-  // danh sách rỗng, quá 100, trùng ID, lý do sai khuôn, thiếu lý do khi chuyển
-  // sang FALSE_POSITIVE (ALERT_REASON_REQUIRED) hoặc actor thiếu tên đăng nhập,
-  // UNAVAILABLE khi không ghi được kiểm toán.
-  rpc SetAlertStatus(SetAlertStatusRequest) returns (SetAlertStatusResponse);
-  // ExportAlerts dựng tệp STIX 2.1 hoặc CEF của tối đa 100 cảnh báo. Lỗi như
-  // SetAlertStatus, thêm NOT_FOUND khi có cảnh báo ngoài phạm vi và
-  // FAILED_PRECONDITION với EXPORT_TOO_LARGE khi tệp quá 8 MiB.
-  rpc ExportAlerts(ExportAlertsRequest) returns (ExportAlertsResponse);
-}
-
-// Mười trường lọc thêm vào AlertFilter. Khi đó bộ lọc dùng chung cho danh sách và đếm.
-message AlertFilter {
-  repeated uint32 severity_ids = 2; // 2 đến 5 theo OCSF.
-  repeated AlertSource sources = 3; // Nguồn phát hiện.
-  bool still_active = 4; // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn.
-  string rule_id = 5; // UUID luật, rỗng là mọi luật.
-  repeated string agent_ids = 6; // Mọi bản cài của một Máy, do API Gateway lấy từ Agent Management.
-  string group_id = 7; // Nhóm lúc nhận sự kiện. Ngoài phạm vi thì kết quả rỗng.
-  bool by_event_time = 8; // false: theo giờ nhận bản tin; true: theo giờ phát sinh.
-  google.protobuf.Timestamp from = 9; // Cận dưới đóng, vắng mặt là không giới hạn.
-  google.protobuf.Timestamp to = 10; // Cận trên mở, vắng mặt là không giới hạn.
-  string query = 11; // Ô tìm, 2 tới 200 ký tự; rỗng là không tìm.
-}
-
-// Hai trường thêm vào GetAlertResponse.
-message GetAlertResponse {
-  repeated AlertEvent events = 5; // Sự kiện mẫu trong phạm vi, tối đa 50, theo giờ phát sinh.
-  repeated AlertStatusChange history = 7; // Mới nhất trước.
-}
 
 // Yêu cầu số liệu đếm.
 message CountAlertsRequest {
@@ -866,15 +842,6 @@ message AlertTally {
   AlertStatus status = 1; // Hàng.
   uint32 severity_id = 2; // Cột.
   uint64 count = 3; // Số cảnh báo.
-}
-
-// Một sự kiện mẫu. Nội dung lấy ở Event Search.
-message AlertEvent {
-  string event_id = 1; // 64 ký tự hex.
-  string agent_id = 2; // Bản cài gửi sự kiện.
-  google.protobuf.Timestamp time = 3; // Giờ phát sinh, truyền cho Event Search để tìm nhanh.
-  google.protobuf.Timestamp expires_at = 4; // Hạn lưu của sự kiện trong kho.
-  optional uint32 disposition_id = 5; // Kết quả xử lý tại máy; vắng mặt với telemetry.
 }
 
 // Một lần đổi trạng thái.
@@ -911,6 +878,45 @@ message AlertProblem {
   string alert_id = 1; // Cảnh báo gặp vấn đề.
   string reason = 2; // ALERT_NOT_FOUND, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
 }
+```
+
+Phần chưa có trong `proto/`, thêm cùng mã của từng việc với đúng tên và số trường dưới đây. Lúc thêm thì chuyển sang khối trên.
+
+```proto
+// Một RPC thêm vào service đang có.
+service AlertManagementService {
+  // ExportAlerts dựng tệp STIX 2.1 hoặc CEF của tối đa 100 cảnh báo. Lỗi như
+  // SetAlertStatus, thêm NOT_FOUND khi có cảnh báo ngoài phạm vi và
+  // FAILED_PRECONDITION với EXPORT_TOO_LARGE khi tệp quá 8 MiB.
+  rpc ExportAlerts(ExportAlertsRequest) returns (ExportAlertsResponse);
+}
+
+// Chín trường lọc thêm vào AlertFilter. Bộ lọc dùng chung cho danh sách và đếm.
+message AlertFilter {
+  repeated uint32 severity_ids = 2; // 2 đến 5 theo OCSF.
+  repeated AlertSource sources = 3; // Nguồn phát hiện.
+  string rule_id = 5; // UUID luật, rỗng là mọi luật.
+  repeated string agent_ids = 6; // Mọi bản cài của một Máy, do API Gateway lấy từ Agent Management.
+  string group_id = 7; // Nhóm lúc nhận sự kiện. Ngoài phạm vi thì kết quả rỗng.
+  bool by_event_time = 8; // false: theo giờ nhận bản tin; true: theo giờ phát sinh.
+  google.protobuf.Timestamp from = 9; // Cận dưới đóng, vắng mặt là không giới hạn.
+  google.protobuf.Timestamp to = 10; // Cận trên mở, vắng mặt là không giới hạn.
+  string query = 11; // Ô tìm, 2 tới 200 ký tự; rỗng là không tìm.
+}
+
+// Một trường thêm vào GetAlertResponse.
+message GetAlertResponse {
+  repeated AlertEvent events = 5; // Sự kiện mẫu trong phạm vi, tối đa 50, theo giờ phát sinh.
+}
+
+// Một sự kiện mẫu. Nội dung lấy ở Event Search.
+message AlertEvent {
+  string event_id = 1; // 64 ký tự hex.
+  string agent_id = 2; // Bản cài gửi sự kiện.
+  google.protobuf.Timestamp time = 3; // Giờ phát sinh, truyền cho Event Search để tìm nhanh.
+  google.protobuf.Timestamp expires_at = 4; // Hạn lưu của sự kiện trong kho.
+  optional uint32 disposition_id = 5; // Kết quả xử lý tại máy; vắng mặt với telemetry.
+}
 
 // Khuôn tệp xuất.
 enum ExportFormat {
@@ -945,7 +951,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 
 ### 9.2 REST và quyền
 
-Đã chạy: `GET /alerts` với `status`, `limit`, `cursor`, và `GET /alerts/{alert_id}`. Các tuyến và bộ lọc còn lại chưa có.
+Đã chạy: `GET /alerts` với `status`, `still_active`, `limit`, `cursor`; `GET /alerts/summary`; `GET /alerts/{alert_id}`; `POST /alerts/status`. Các tuyến và bộ lọc còn lại chưa có.
 
 | Tuyến sau `/api/v1` | Hành động | Ai được | Ghi chú |
 | --- | --- | --- | --- |
@@ -961,6 +967,8 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 - `GET /alerts` không có `status` thì trả mọi trạng thái. Tham số lạ, lặp, rỗng hoặc sai giá trị thì trả 400 `INVALID_REQUEST`: bỏ qua một bộ lọc gõ sai sẽ trả nhiều hơn điều người gọi tưởng. `limit` trên 100 thì trả 400 `ALERT_PAGE_LIMIT`.
 - Không có, đã xoá theo hạn và ngoài phạm vi trả cùng một phản hồi 404 `ALERT_NOT_FOUND`. Câu đọc quá 5 giây trả 503 `ALERT_QUERY_TIMEOUT`; Alert Management hoặc database của nó dừng thì trả 503 `TEMPORARILY_UNAVAILABLE`.
 - Thiếu lý do khi chọn "Cảnh báo sai" thì trả 400 với `code` là `ALERT_REASON_REQUIRED`.
+- `GET /alerts/summary` trả `{still_active, tallies: [{status, severity_id, count}]}` và không nhận tham số. `still_active` của `GET /alerts` chỉ nhận `true`.
+- `POST /alerts/status` đổi được thì trả `{alerts: [...]}`, giá trị mới của từng cảnh báo theo đúng thứ tự yêu cầu.
 - `problems` khác rỗng thì trả 409 với `code` là `ALERTS_NOT_UPDATED` và `fields` ánh xạ `alert_id` sang mã. Console tải lại đúng các cảnh báo đó.
 - Read-only gọi thẳng tuyến ghi thì `Check` từ chối 403 và Identity & Access ghi kiểm toán, là cơ chế đang có. Alert Management kiểm lại vai trò lần nữa.
 - **Danh tính mới** `edr-alert-management` trong Internal CA. Alert Management chỉ nhận gRPC từ danh tính API Gateway. Tài khoản bus `alert-management` chỉ đọc topic `alert` bằng group `edr-alert-management-v1`.
@@ -982,6 +990,8 @@ Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ l�
 - Tự làm mới 30 giây khi tab đang hiện và đang ở trang đầu. Không gia hạn phiên, như trang Máy. Đang chọn cảnh báo thì chỉ báo "có dữ liệu mới", không thay dòng dưới tay người dùng.
 - Đầu trang luôn hiện số cảnh báo đã xử lý còn tiếp diễn, kể cả khi bằng 0, để phân biệt với lúc chưa đếm được.
 - Chọn nhiều cảnh báo, đổi trạng thái kèm lý do. Chọn "Cảnh báo sai" thì ô lý do là bắt buộc. Bị 409 thì giữ lại lựa chọn, đọc lại và đánh dấu các dòng vừa bị đổi. Tên người đổi lấy từ lịch sử ở chi tiết cảnh báo.
+- Biểu mẫu đổi trạng thái nằm dưới bảng và dính đáy màn hình, để hiện ra không đẩy dòng nào đi. Lời "Có dữ liệu mới" đứng ở chỗ giờ cập nhật, kèm nút hiện dữ liệu mới. Đổi trang hay bộ lọc thì bỏ lựa chọn.
+- Lời giải thích xung đột đọc chi tiết của tối đa 10 cảnh báo bị đổi để nói ai đổi. Cảnh báo không tìm thấy thì không đọc chi tiết, vì lượt đọc đó ghi kiểm toán. Chi tiết chỉ mời chọn các bước chuyển hợp lệ.
 - Chi tiết ở `/alerts/{alert_id}`: tóm tắt, nhịp xuất hiện, Máy, đối tượng, sự kiện, lịch sử. Read-only không thấy nút ghi. Trang này không tự làm mới, vì mỗi lần hỏi một ID không thấy được đều ghi kiểm toán; có nút Làm mới.
 - Mốc trang nằm trên URL, nên nút quay lại của trình duyệt và liên kết từ chi tiết về đúng trang đang xem. Có "Trang sau" và "Về trang đầu".
 - Nhịp xuất hiện chia khoảng giờ nhận của các bản tin thành tối đa 48 phần bằng nhau, mỗi phần một cột, kèm bảng số cho người dùng bàn phím và trình đọc màn hình.
@@ -1048,7 +1058,7 @@ Test chạy trên PostgreSQL và Redpanda thật như `test/integration` hiện 
 | Tìm | `%`, `_`, `\` khớp nghĩa đen; hash viết hoa; tên Máy ngoài phạm vi không tìm ra gì, kể cả trong cảnh báo chạm hai nhóm |
 | Xuất | 100 cảnh báo, mỗi cảnh báo 1.000 Máy; quá 8 MiB; bộ mẫu CEF chung; kiểm bundle bằng JSON Schema STIX 2.1; xuất hai lần cho cùng ID |
 
-**Nghiệm thu trong lab** (thêm vào `make lab-events`):
+**Nghiệm thu trong lab** (thêm vào `make lab-events`; ca 2 chạy ở `make lab-smoke`, ca 4 ở `make lab-console`):
 
 1. Đăng nhập sai năm lần: có cảnh báo "Tài khoản quản trị bị khoá tạm", trên API và trên trang Cảnh báo (`make lab-console`). Chạy được trước khi có Detection engine.
 2. Fixture `certutil` của 06.16 bước 5: một cảnh báo số lần 3. Phát lại fixture, số lần vẫn 3. Có luật đếm (06.16 bước 6) thì thêm ca KT-05 với cùng kết quả.
@@ -1066,7 +1076,7 @@ Ca 1–4 là điều kiện hoàn thành của việc 3.2; ca 6 thuộc việc 3
 | 1 | Sửa 06.16, 06.23, 04.3 v0.15, GLOSSARY theo mục 1.3 | **Đã xong** (22/12/2026) |
 | 2 | `alertcontract`: bản tin, hai khuôn, công thức `alert_id`, luật hệ thống. Dùng chung với 06.16 bước 5 | **Đã xong** (22/12/2026): test đơn vị, fuzz hai chiều và bản ghi Phase 1 thật đều đạt |
 | 3 | Khung dịch vụ, DDL, giao dịch nhận, vị trí đọc, bản ghi hỏng | **Đã xong** (22/12/2026): nhóm loại trùng, thứ tự, gộp, vị trí đọc, bản ghi hỏng đạt; ca lab 1 (bằng khuôn cũ) và ca lab 5 đạt |
-| 4 | gRPC, REST, quyền, danh sách và đổi trạng thái; trang Cảnh báo | Nhóm trạng thái, tranh chấp, phạm vi đạt; ca lab 2–4. **Hết việc 3.2**. Phần xem **đã xong** (23/12/2026): danh sách, chi tiết và trang, nhóm phạm vi của hai lượt đọc này đạt. Còn lọc, tìm, đếm (ticket 05) và đổi trạng thái (ticket 06) |
+| 4 | gRPC, REST, quyền, danh sách và đổi trạng thái; trang Cảnh báo | Nhóm trạng thái, tranh chấp, phạm vi đạt; ca lab 2–4. **Hết việc 3.2**. Phần xem **đã xong** (23/12/2026): danh sách, chi tiết và trang, nhóm phạm vi của hai lượt đọc này đạt. Phần đếm và đổi trạng thái **đã xong** (23/12/2026): nhóm trạng thái và phạm vi đạt trên PostgreSQL thật; ca lab 4 chờ CI. Còn lọc, tìm (ticket 05) |
 | 5 | Agent Management và Identity & Access đổi sang khuôn mới | Cảnh báo hệ thống có tên Máy và nhóm; `make lab-upgrade` đạt |
 | 6 | Đọc sự kiện theo ID kèm giờ, trang chi tiết | Ca lab 6 đạt |
 | 7 | Xuất CEF và STIX | Nhóm xuất đạt |
@@ -1086,3 +1096,4 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 | 7 | **Email** (việc 5.4). Hàng chờ gửi ghi ở bước 2 của mục 3.3 khi `created` là true. Cần quyết có gửi khi cảnh báo cũ tăng lên mức nghiêm trọng không. | 04.3 mục 9.12 bước 8–9 | PO | Phase 5 |
 | 8 | **Giờ phát sinh cho trang chi tiết sự kiện.** `GET /events/{event_id}` cũng mất 6 giây ở kho 118 triệu dòng vì chỉ có ID. Nhận thêm giờ phát sinh từ danh sách thì còn khoảng 0,05 giây. Làm cùng bước 6. | Mục 6.4 | Dev backend | Bước 6 |
 | 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. **Đã chốt** (người dùng, 22/12/2026): theo đề xuất. Còn mở: sửa 06.1 và làm trước bước 6. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |
+| 10 | **Tên đăng nhập của cảnh báo tài khoản.** Bản tin khoá tạm chỉ có ID, nên trang hiện UUID. **Đã đưa vào bản nháp, chưa chốt**: Identity & Access gửi kèm `username` trong bản tin (mục 3.2). Cách khác: API Gateway hỏi Identity & Access lúc đọc, là một lời gọi mới và cần quyết ai được xem tên tài khoản. | Mục 3.2 · [ticket 06](../../.scratch/phase-3-phat-hien/issues/06-doi-trang-thai-canh-bao.md) | Người dùng | Khi review Đợt 1 |

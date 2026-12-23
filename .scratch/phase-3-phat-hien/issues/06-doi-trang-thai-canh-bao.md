@@ -4,11 +4,34 @@
 
 **Blocked by:** [03 · `certutil -urlcache` trên KT-05 thành một cảnh báo](03-certutil-thanh-canh-bao.md), [04 · Trang Cảnh báo: danh sách và chi tiết](04-trang-canh-bao-danh-sach-va-chi-tiet.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Đủ 16 cặp trạng thái trước và sau: chỉ các bước chuyển hợp lệ được nhận.
-- [ ] "Cảnh báo sai" thiếu lý do hoặc lý do chỉ có khoảng trắng bị từ chối ở API và ở database. "Đã xử lý" thì lý do để trống được.
-- [ ] Hai người cùng đổi: người sau nhận thông báo xung đột. Một trong 100 cảnh báo vừa bị đổi thì không cảnh báo nào trong lô bị đổi.
-- [ ] Lịch sử, trạng thái và kiểm toán ghi cùng nhau; kiểm toán lỗi thì không đổi gì. Read-only bị từ chối và có dòng kiểm toán.
-- [ ] Lần khớp mới không mở lại cảnh báo đã đóng. Đầu trang luôn hiện số cảnh báo đã xử lý còn tiếp diễn, kể cả khi bằng 0.
+- [x] Đủ 16 cặp trạng thái trước và sau: chỉ các bước chuyển hợp lệ được nhận.
+- [x] "Cảnh báo sai" thiếu lý do hoặc lý do chỉ có khoảng trắng bị từ chối ở API và ở database. "Đã xử lý" thì lý do để trống được.
+- [x] Hai người cùng đổi: người sau nhận thông báo xung đột. Một trong 100 cảnh báo vừa bị đổi thì không cảnh báo nào trong lô bị đổi.
+- [x] Lịch sử, trạng thái và kiểm toán ghi cùng nhau; kiểm toán lỗi thì không đổi gì. Read-only bị từ chối và có dòng kiểm toán.
+- [x] Lần khớp mới không mở lại cảnh báo đã đóng. Đầu trang luôn hiện số cảnh báo đã xử lý còn tiếp diễn, kể cả khi bằng 0.
 - [ ] **Nghiệm thu Đợt 1 trong lab:** KT-05 chạy `certutil` ba lần, trang Cảnh báo có một cảnh báo số lần 3, phát lại vẫn 3, SOC Analyst đổi được trạng thái.
+
+## Comments
+
+**23/12/2026.** Đủ các tầng: `SetAlertStatus` và `CountAlerts` trên gRPC mTLS, `POST /api/v1/alerts/status` và `GET /api/v1/alerts/summary`, migration `00002`, phần ghi của trang `/alerts` và trang chi tiết. Quyền được kiểm ở Identity & Access (hành động `alerts.write`, CSRF) và lại ở Alert Management (vai trò, phạm vi nhóm).
+
+Tiêu chí cuối **chờ CI chạy lab**, chưa chạy lab nào trên máy này:
+
+- KT-05 chạy `certutil` ba lần thành một cảnh báo số lần 3, phát lại vẫn 3: `make lab-smoke`, mục "Luật certutil", ca 1–3 (đã có từ ticket 03).
+- Trang Cảnh báo hiện cảnh báo đó và SOC Analyst đổi được trạng thái: `make lab-console`, `phase3.spec.ts`. Cùng bài kiểm thêm ca 4 của 06.19: phiên đổi sau thấy thông báo, Read-only bị 403 và có dòng kiểm toán. `lab-console.sh` nay chạy thêm Detection engine. Bài này mới được kiểm kiểu (`tsc`) và `bash -n`, chưa chạy với lab thật.
+
+Bằng chứng của các tiêu chí đã đánh dấu (PostgreSQL thật, `-race`):
+
+- 16 cặp trạng thái: `TestSetAlertStatusAllowsOnlyListedTransitions`.
+- Lý do: `TestSetAlertStatusRequiresReasonForFalsePositive` (API), `TestStatusHistoryRefusesBlankReasonInDatabase` (database), `TestConsoleChangesAlertStatus` (REST), `contracts.test.ts` và `alert-status.spec.ts` (trang).
+- Xung đột và được cả hoặc không: `TestSetAlertStatusRefusesStaleViews` (gồm lô 100), `TestConsoleChangesAlertStatus` (409), `alert-status.spec.ts`.
+- Kiểm toán và quyền: `TestSetAlertStatusRecordsWhoChanged`, `TestSetAlertStatusNeedsAuditEvidence`, `TestSetAlertStatusRefusesReadOnly`, `TestSetAlertStatusStaysInsideGroupScope`, `TestSetAlertStatusRefusesBadRequests`.
+- Không tự mở lại, số còn tiếp diễn: `TestStillActiveAlerts`, `alert-status.spec.ts` (đầu trang, cả số 0 và lúc chưa đếm được).
+
+Thêm theo yêu cầu, **đề xuất của người viết, chưa chốt** (06.19 việc mở 10): cảnh báo tài khoản hiện tên đăng nhập thay cho UUID. Identity & Access gửi `username` kèm bản tin khoá tạm, đọc từ bảng tài khoản lúc gửi; không có migration, không có lời gọi mới giữa các service. Kiểm bằng `TestDecodePhase1KeepsUsername`, `TestAccountLockOutbox`, `TestAccountAlertShowsLoginName`, `TestConsoleShowsAccountName`. Cảnh báo ghi từ trước còn hiện UUID tới khi nhận thêm bản tin.
+
+Đã thử bằng cách phá mã: đổi thứ tự phép kiểm `status_seq` và bỏ phạm vi nhóm ở câu khoá dòng thì `TestSetAlertStatusRefusesStaleViews` và `TestSetAlertStatusStaysInsideGroupScope` hỏng.
+
+Ngoài ticket: ba bài của `alerts.spec.ts` hỏng khi chạy Playwright với Vite dev server (StrictMode gọi API hai lần), cả ở commit trước ticket này. `make console-check` và CI chạy trên bản build, nên không bị.

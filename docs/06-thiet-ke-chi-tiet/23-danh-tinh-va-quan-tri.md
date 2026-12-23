@@ -44,6 +44,8 @@
 
 **Thay đổi 23/12/2026** Ticket 04 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): hai tuyến đọc `GET /alerts` và `GET /alerts/{alert_id}` chạy với hành động `alerts.read` cho cả ba vai trò. Sửa theo: mục 3 (phần bổ sung Phase 3) và [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml) cho hai tuyến này. Chưa sửa theo: tên đăng nhập trong hai khối Protobuf và các tuyến cảnh báo còn lại, sửa cùng mã ở ticket 05, 06, 18 và 19.
 
+**Thay đổi 23/12/2026** Ticket 06 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): `GET /alerts/summary` (`alerts.read`) và `POST /alerts/status` (`alerts.write`, Administrator và SOC Analyst, có CSRF) chạy; `CheckedIdentity` trả `username`; bản tin khoá tạm mang thêm `username`, đọc từ bảng tài khoản lúc gửi (đề xuất của người viết, chưa chốt: [06.19 việc mở 10](19-alert-management.md)). Sửa theo: mục 3 (phần bổ sung Phase 3, khối Protobuf) và [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Dòng này giải quyết phần tên đăng nhập của dòng trên. Chưa sửa theo: các tuyến cảnh báo còn lại, sửa cùng mã ở ticket 05, 18 và 19.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -194,7 +196,7 @@ Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho 
 
 ### Phần bổ sung Phase 3
 
-Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts` và `GET /alerts/{alert_id}`. Phần chung với các tuyến khác:
+Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts`, `GET /alerts/summary`, `GET /alerts/{alert_id}` và `POST /alerts/status`. Phần chung với các tuyến khác:
 
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện.
@@ -403,6 +405,7 @@ message CheckedIdentity {
   string ip = 4;
   string action = 5; // Identity & Access suy ra từ phương thức và mẫu tuyến.
   repeated string group_ids = 6; // Phạm vi cụ thể khi all_groups là false.
+  string username = 7; // Tên đăng nhập của phiên, chỉ để hiển thị và ghi lịch sử; không cấp quyền.
 }
 
 message GetSessionRequest {
