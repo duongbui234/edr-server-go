@@ -266,3 +266,56 @@ test("Phase 3 · Nhân bản luật certutil, câu sai được gạch chân, s�
     expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
   }
 });
+
+// Đổi chế độ đi đúng đường Console → API Gateway → Detection engine (ticket 10). Truy vấn khớp một tiến trình
+// không Máy nào trong lab chạy, nên luật đang bật cũng không sinh cảnh báo cho ca khác.
+test("Phase 3 · Luật mới chạy thử, tạm dừng, chạy lại; bật luật chưa chạy thử phải xác nhận", async ({ page, context, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(120_000);
+  const origin = new URL(baseURL!).origin;
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  try {
+    const headers = await writeHeaders(context, origin);
+    const create = async (name: string) => {
+      const created = await context.request.post("/api/v1/rules", { headers, data: {
+        name, description: "", query: 'class_uid=1007 process.name="khong-may-nao-chay.exe"', every_seconds: 60,
+        window_seconds: 0, alert_per_event: false, entity_fields: [], group_seconds: 86_400, cooldown_seconds: 300,
+        severity_id: 2, risk_score: 10, attack: [],
+      } });
+      expect(created.status()).toBe(201);
+      return (await created.json()).rule_id as string;
+    };
+    const mode = page.locator("dt", { hasText: /^Chế độ$/ }).locator("+ dd");
+    const actions = page.getByRole("group", { name: "Đổi chế độ" });
+    const press = async (button: string, expected: string) => {
+      await actions.getByRole("button", { name: button, exact: true }).click();
+      await expect(mode).toHaveText(expected, { timeout: 15_000 });
+    };
+
+    const trialled = await create("p3 chạy thử");
+    await page.goto(`/rules/${trialled}`);
+    await press("Chạy thử", "Chạy thử");
+    await press("Tạm dừng", "Tạm dừng");
+    await press("Chạy lại (Chạy thử)", "Chạy thử");
+    await press("Bật cảnh báo", "Bật cảnh báo"); // Đã chạy thử nên không hỏi gì.
+    await press("Tạm dừng", "Tạm dừng"); // Không để luật của ca này chạy tiếp.
+
+    const untrialled = await create("p3 bật thẳng");
+    await page.goto(`/rules/${untrialled}`);
+    await actions.getByRole("button", { name: "Bật cảnh báo" }).click();
+    const dialog = page.getByRole("dialog", { name: "Bật luật chưa chạy thử?" });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(mode).toHaveText("Nháp");
+    await dialog.getByRole("button", { name: "Vẫn bật" }).click();
+    await expect(mode).toHaveText("Bật cảnh báo", { timeout: 15_000 });
+    await press("Tạm dừng", "Tạm dừng");
+
+    const audit = (where: string) => auditRows(where, "edr_detection_engine");
+    expect(await audit(`action = 'rule.enable' AND outcome = 'failure' AND reason_code = 'not_trialled' AND object_id = '${untrialled}'`)).toBe("1");
+    expect(await audit(`action = 'rule.enable' AND outcome = 'success' AND details->>'confirmed_untrialled' = 'true' AND object_id = '${untrialled}'`)).toBe("1");
+    expect(await audit(`action = 'rule.enable' AND outcome = 'success' AND details->>'confirmed_untrialled' IS NULL AND object_id = '${trialled}'`)).toBe("1");
+  } finally {
+    // IAM giữ tối đa 3 phiên mỗi tài khoản.
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});

@@ -37,6 +37,8 @@ export const ruleSchema = z.object({
   rule_id: ruleIDSchema, // Ổn định qua mọi phiên bản; cảnh báo dẫn về ID này.
   source: z.enum(["system", "vendor", "soc"]), // Ai sở hữu luật, nhãn ở sourceLabels.
   mode: z.enum(["draft", "trial", "alert", "paused"]), // Chế độ luật, nhãn ở modeLabels.
+  // Chỉ có khi mode là paused: chế độ mà “Chạy lại” đưa luật về.
+  resume_mode: z.enum(["trial", "alert"]).optional(),
   version: count, // Phiên bản đang chạy.
   change_seq: count, // Số lần đổi; trang sửa luật (ticket 09) gửi lại để phát hiện sửa chồng.
   matches_today: count, // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại.
@@ -105,8 +107,21 @@ export function schedule({ query, every_seconds, window_seconds }: RuleContent):
   return window_seconds ? `${every} · đếm trong ${duration(window_seconds)}` : every;
 }
 
+// Lời cho các mã từ chối khi đổi chế độ (06.16 mục 10). Lưu phiên bản mới làm luật đang chạy vượt trần cũng trả
+// các mã RULE_LIMIT_*, nên trang soạn luật dùng chung. Server không gửi câu chữ cho console, chỉ gửi mã.
+const refusals: Readonly<Record<string, string>> = {
+  RULE_CHANGED: "Luật vừa được đổi ở nơi khác. Xem lại bản mới rồi bấm lại.",
+  RULE_MODE_NOT_ALLOWED: "Không đổi được luật sang chế độ này.",
+  RULE_NOT_RUNNABLE: "Truy vấn của luật không chạy được. Hãy sửa luật trước khi bật.",
+  RULE_LIMIT_FILTER: "Đã đủ 200 luật lọc đang chạy. Tạm dừng một luật lọc khác trước.",
+  RULE_LIMIT_COUNTING: "Đã đủ 50 luật đếm đang chạy. Tạm dừng một luật đếm khác trước.",
+  RULE_LIMIT_FREQUENT_COUNTING:
+    "Đã đủ 10 luật đếm chạy dưới 60 giây một lần. Đặt chu kỳ từ 60 giây, hoặc tạm dừng một luật đếm chạy dày khác.",
+};
+
 // Lời báo lỗi của trang Luật. 404 riêng vì luật đã xoá vẫn còn được cảnh báo cũ dẫn tới.
 export function ruleErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 404) return "Không tìm thấy luật. Luật có thể đã bị xoá.";
+  if (error instanceof ApiError && Object.hasOwn(refusals, error.code)) return refusals[error.code];
   return apiErrorMessage(error);
 }

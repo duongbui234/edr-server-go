@@ -13,6 +13,7 @@ import {
   duration, groupedBy, modeLabels, ruleDetailSchema, ruleErrorMessage, ruleIDSchema, schedule, sourceLabels,
   type RuleContent, type RuleDetail as Detail,
 } from "./contracts";
+import { RuleModeActions } from "./mode";
 import { RuleStateBadge } from "./state";
 
 const versionColumns = ["Phiên bản", "Tạo lúc", "Người tạo", "Truy vấn", "Lịch chạy", "Cách gộp", "Mức độ",
@@ -63,6 +64,8 @@ function RuleRecord({ rule }: { rule: Detail }) {
           <dd className="mt-1 text-sm wrap-anywhere">{value}</dd>
         </div>)}
       </dl>
+      {/* Luật nào có truy vấn đều đổi chế độ được, kể cả luật đi kèm server. */}
+      {canWrite && rule.query && <RuleModeActions rule={rule} />}
       <div className="flex flex-wrap items-center gap-3">
         {/* Luật đi kèm server chỉ nhân bản được; luật không có truy vấn thì không có gì để nhân bản. */}
         {canWrite && rule.source === "soc" && <Link className={buttonVariants()} to={`/rules/${rule.rule_id}/edit`}>Sửa luật</Link>}

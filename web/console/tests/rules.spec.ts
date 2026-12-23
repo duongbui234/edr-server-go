@@ -462,3 +462,136 @@ test("phiên bản cũ xem được đủ cửa sổ gộp, giãn cách cập nh
   const first = page.getByRole("group", { name: "Các phiên bản" }).getByRole("row").nth(2);
   for (const text of ["2 giờ", "Không giãn cách", "15", "T1140", "Mô tả bản đầu."]) await expect(first).toContainText(text);
 });
+
+// Giả tuyến chi tiết và tuyến đổi chế độ của một luật, nhớ chế độ như server. refuse trả mã từ chối cho một lời
+// gọi, hay undefined để đổi thật. replace đổi luật đang lưu, như khi người khác vừa đổi.
+async function serveModes(page: Page, start: Rule, refuse: (body: Record<string, unknown>) => string | undefined = () => undefined) {
+  let current = start;
+  const sent: Sent[] = [];
+  await page.route("**/api/v1/rules/*", (route) => route.fulfill({ json: detail(current) }));
+  await page.route("**/api/v1/rules/*/mode", (route) => {
+    const request = route.request();
+    const body = request.postDataJSON() as Record<string, unknown>;
+    sent.push({ path: new URL(request.url()).pathname, body, csrf: request.headers()["x-csrf-token"] });
+    const code = refuse(body);
+    if (code) return route.fulfill({ status: 409, json: { code, message: "x", request_id: "r-3" } });
+    const mode = body.mode as Rule["mode"];
+    current = {
+      ...current, mode, change_seq: current.change_seq + 1, health: health(),
+      resume_mode: mode === "paused" ? current.mode as Rule["resume_mode"] : undefined,
+    };
+    return route.fulfill({ json: current });
+  });
+  return { sent, replace: (next: Rule) => { current = next; } };
+}
+
+// Hồ sơ của luật tên name, ô "Chế độ" và nhóm nút đổi chế độ trong đó.
+function record(page: Page, name: string) {
+  const region = page.getByRole("region", { name });
+  return {
+    region, mode: region.locator("dt", { hasText: /^Chế độ$/ }).locator("+ dd"),
+    actions: region.getByRole("group", { name: "Đổi chế độ" }),
+  };
+}
+
+test("bật luật chưa chạy thử phải xác nhận: huỷ thì giữ nguyên, đồng ý mới bật", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const start = rule(1, { name: "Luật mới viết", mode: "draft", health: null });
+  const { sent } = await serveModes(page, start,
+    (body) => body.mode === "alert" && !body.confirm_untrialled ? "RULE_NOT_TRIALLED" : undefined);
+  await page.goto(`/rules/${start.rule_id}`);
+  const { mode, actions } = record(page, start.name);
+  await expect(actions.getByRole("button")).toHaveText(["Chạy thử", "Bật cảnh báo"]);
+  const enable = actions.getByRole("button", { name: "Bật cảnh báo" });
+  const dialog = page.getByRole("dialog", { name: "Bật luật chưa chạy thử?" });
+
+  await enable.click();
+  // Lựa chọn an toàn nhận tiêu điểm, Escape đóng hộp và trả tiêu điểm về nút đã mở.
+  await expect(dialog.getByRole("button", { name: "Huỷ" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(enable).toBeFocused();
+  await enable.click();
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(mode).toHaveText("Nháp");
+
+  await enable.click();
+  await dialog.getByRole("button", { name: "Vẫn bật" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(mode).toHaveText("Bật cảnh báo");
+  await expect(page.getByRole("status").filter({ hasText: "Đã chuyển" })).toHaveText("Đã chuyển sang Bật cảnh báo.");
+  await expect(page.locator(":focus")).toHaveText("Đã chuyển sang Bật cảnh báo.");
+  expect(sent.map(({ body }) => body.confirm_untrialled)).toEqual([false, false, false, true]);
+  expect(sent[3]).toEqual({
+    path: `/api/v1/rules/${start.rule_id}/mode`, csrf: "a".repeat(43),
+    body: { change_seq: 1, mode: "alert", confirm_untrialled: true },
+  });
+});
+
+test("tạm dừng rồi chạy lại về đúng chế độ trước, nút theo chế độ đang có", async ({ page }) => {
+  await authenticate(page, "administrator");
+  const start = rule(1, { name: "Luật đang bật" });
+  const { sent } = await serveModes(page, start);
+  await page.goto(`/rules/${start.rule_id}`);
+  const { mode, actions } = record(page, start.name);
+  await expect(actions.getByRole("button")).toHaveText(["Chuyển sang chạy thử", "Tạm dừng"]);
+  await actions.getByRole("button", { name: "Tạm dừng" }).click();
+  await expect(mode).toHaveText("Tạm dừng");
+  await expect(actions.getByRole("button")).toHaveText(["Chạy lại (Bật cảnh báo)"]);
+  await actions.getByRole("button", { name: "Chạy lại (Bật cảnh báo)" }).click();
+  await expect(mode).toHaveText("Bật cảnh báo");
+  await actions.getByRole("button", { name: "Chuyển sang chạy thử" }).click();
+  await expect(mode).toHaveText("Chạy thử");
+  await expect(actions.getByRole("button")).toHaveText(["Bật cảnh báo", "Tạm dừng"]);
+  expect(sent.map(({ body }) => [body.change_seq, body.mode])).toEqual([[1, "paused"], [2, "alert"], [3, "trial"]]);
+});
+
+test("server từ chối đổi chế độ thì nói lý do; luật vừa đổi ở nơi khác thì tải bản mới", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const start = rule(1, { name: "Luật đếm", mode: "draft", health: null, window_seconds: 600 });
+  let code = "RULE_LIMIT_COUNTING";
+  const { replace } = await serveModes(page, start, () => code);
+  await page.goto(`/rules/${start.rule_id}`);
+  const { mode, actions } = record(page, start.name);
+  const trial = actions.getByRole("button", { name: "Chạy thử" });
+  await trial.click();
+  const refused = "Đã đủ 50 luật đếm đang chạy. Tạm dừng một luật đếm khác trước.";
+  await expect(page.getByRole("alert")).toHaveText(refused);
+  await expect(page.locator(":focus")).toHaveText(refused);
+  await expect(mode).toHaveText("Nháp");
+
+  code = "RULE_CHANGED";
+  replace({ ...start, mode: "trial", change_seq: 2, health: health() });
+  await trial.click();
+  await expect(page.getByRole("alert")).toHaveText("Luật vừa được đổi ở nơi khác. Xem lại bản mới rồi bấm lại.");
+  await expect(mode).toHaveText("Chạy thử");
+  await expect(actions.getByRole("button")).toHaveText(["Bật cảnh báo", "Tạm dừng"]);
+});
+
+test("Read-only và luật không quét kho không có nút đổi chế độ", async ({ page }) => {
+  await authenticate(page);
+  await serveRule(page, certutil);
+  await page.goto(`/rules/${certutil.rule_id}`);
+  await expect(record(page, certutil.name).region).toBeVisible();
+  await expect(page.getByRole("group", { name: "Đổi chế độ" })).toHaveCount(0);
+
+  await page.unroute("**/api/v1/auth/session");
+  await authenticate(page, "administrator");
+  const noQuery = rule(2, { name: "Tài khoản bị khoá", source: "system", query: "", health: null });
+  await serveRule(page, noQuery);
+  await page.goto(`/rules/${noQuery.rule_id}`);
+  await expect(record(page, noQuery.name).region).toBeVisible();
+  await expect(page.getByRole("group", { name: "Đổi chế độ" })).toHaveCount(0);
+});
+
+test("lưu phiên bản mới làm vượt trần luật đang chạy thì nói lý do", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await page.route("**/api/v1/rules/*", (route) => route.request().method() === "GET"
+    ? route.fulfill({ json: detail(rule(1)) }) : route.fallback());
+  await serveWrites(page, { save: () => ({ status: 409, json: { code: "RULE_LIMIT_FREQUENT_COUNTING" } }) });
+  await page.goto(`/rules/${rule(1).rule_id}/edit`);
+  await page.getByRole("button", { name: "Lưu phiên bản mới" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Đã đủ 10 luật đếm chạy dưới 60 giây một lần. Đặt chu kỳ từ 60 giây, hoặc tạm dừng một luật đếm chạy dày khác.");
+});
