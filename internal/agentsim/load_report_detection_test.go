@@ -79,7 +79,7 @@ func TestLoadReportDetectionPasses(t *testing.T) {
 	for _, name := range []string{checkAckP95, checkAckP99, checkQuery, checkPage, checkNoLoss, checkAPI} {
 		require.True(t, check(t, r, name).Pass, name)
 	}
-	require.Equal(t, "8.5 s (11 mẫu, quãng thiếu số lâu nhất 10.0 s)", check(t, r, checkScanLag).Value)
+	require.Equal(t, "8.50 s (11 mẫu, quãng thiếu số lâu nhất 10.0 s)", check(t, r, checkScanLag).Value)
 	require.True(t, check(t, r, checkScanLag).Pass)
 	require.Equal(t, "55 luật lọc, 10 luật đếm", check(t, r, checkRulesLive).Value)
 	require.True(t, check(t, r, checkRulesLive).Pass)
@@ -87,6 +87,10 @@ func TestLoadReportDetectionPasses(t *testing.T) {
 	require.Equal(t, "1.7 s (3 kết quả)", check(t, r, checkStoreMatch).Value)
 	require.True(t, check(t, r, checkStoreMatch).Pass)
 	require.True(t, r.Passed())
+	edge := detectionReport(t, map[string]string{"lag.tsv": "1000000\t0\t0\t0\t0\n1010000\t9.967\t0\t0\t0\n1030000\t0\t0\t0\t0\n" +
+		"1060000\t0\t0\t0\t0\n1090000\t0\t0\t0\t0\n"})
+	require.True(t, check(t, edge, checkScanLag).Pass)
+	require.Contains(t, check(t, edge, checkScanLag).Value, "9.97 s", "làm tròn một số lẻ thì đọc thành 10.0 s, như đã vi phạm ngưỡng")
 	require.Contains(t, r.Markdown, "| filter | 100 | 500 ms |", "p95 thời gian đọc theo làn, lấy ngưỡng khoang")
 	require.Contains(t, r.Markdown, "| 1234 |", "số kết quả khớp")
 }

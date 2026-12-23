@@ -179,8 +179,9 @@ func analyzeDetection(in loadReportInput, w loadWindow, add func(name, value str
 		add(checkNameScanLag, "không có số đo", false)
 	} else {
 		worst := lags.p(1)
+		// Hai số lẻ: 9,97 giây làm tròn một số lẻ thành "10.0 s", đọc như đã vi phạm ngưỡng.
 		add(checkNameScanLag,
-			fmt.Sprintf("%s (%d mẫu, quãng thiếu số lâu nhất %s)", fmtSec(worst), len(lags), fmtSec(float64(widest))),
+			fmt.Sprintf("%.2f s (%d mẫu, quãng thiếu số lâu nhất %s)", worst/1000, len(lags), fmtSec(float64(widest))),
 			worst < float64(scanLagLimit.Milliseconds()) && widest <= lagSampleGapLimit.Milliseconds())
 	}
 

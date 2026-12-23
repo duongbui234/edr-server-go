@@ -35,7 +35,7 @@ make proto-generate  # sinh lại gen/ sau khi sửa proto/
 make lab-smoke   # dựng lab Compose (PostgreSQL, Redpanda, ClickHouse, Vector và các service) và chạy smoke test
 make lab-upgrade # thử nâng cấp dữ liệu và danh tính KT-05 từ Phase 0 trong project Compose tạm
 make lab-events  # nghiệm thu luồng sự kiện Phase 2 (KT-05, phát lại, khôi phục, lịch sử bảo vệ) và nhận cảnh báo Phase 3 trong project Compose tạm
-make lab-load    # thử tải mốc 2B (100 Agent: tải đều, ngắt mạng, dừng ClickHouse), khoảng một giờ, không nằm trong make check
+make lab-load    # thử tải 100 Agent: mốc 2B (tải đều, ngắt mạng, dừng ClickHouse) và phát hiện với 60 luật, khoảng một giờ, không nằm trong make check
 make lab-down    # dừng lab, giữ dữ liệu (make lab-clean để xoá cả dữ liệu)
 ```
 
