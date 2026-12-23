@@ -19,7 +19,7 @@ import (
 func TestSeedCreatesRunningRuleOnce(t *testing.T) {
 	l := newLab(t, limits)
 	rec := audit.New("detection-engine", slog.New(slog.DiscardHandler), prometheus.NewRegistry())
-	sample := ledger.SampleRule{
+	sample := ledger.PresetRule{
 		ID: uuid.New(), Name: "Luật mẫu", Description: "Xem dòng lệnh.", Query: "class_uid=1007", Severity: 4, RiskScore: 70,
 		Attacks: []string{"T1105"}, Group: 24 * time.Hour, Cooldown: 5 * time.Minute,
 	}

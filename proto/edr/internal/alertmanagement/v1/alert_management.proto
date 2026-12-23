@@ -3,8 +3,8 @@
 // trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
 // internal/contract/alertmanagementcontract.
 //
-// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết, đếm và đổi trạng thái.
-// Sự kiện mẫu và xuất tệp thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết kèm sự kiện mẫu, đếm và đổi
+// trạng thái. Xuất tệp thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
 syntax = "proto3";
 
 package edr.internal.alertmanagement.v1;
@@ -117,12 +117,13 @@ message GetAlertRequest {
   string alert_id = 2; // 64 ký tự hex.
 }
 
-// Hồ sơ đầy đủ. Số 5 dành cho sự kiện mẫu (06.19 mục 9.1).
+// Hồ sơ đầy đủ.
 message GetAlertResponse {
   Alert alert = 1; // Các trường như ở danh sách.
   string description = 2; // Mô tả luật.
   repeated AlertAgent agents = 3; // Trong phạm vi, thấy gần nhất trước, tối đa 1.000. Tổng số ở alert.agent_count.
   bool agents_outside_scope = 4; // true: còn Máy mà người xem không có quyền.
+  repeated AlertEvent events = 5; // Sự kiện mẫu trong phạm vi, tối đa 50, theo giờ phát sinh.
   repeated AlertObservable observables = 6; // Tối đa 100, của cả cảnh báo.
   repeated AlertStatusChange history = 7; // Mới nhất trước.
   repeated AlertPulse pulses = 8; // 200 bản tin gần nhất, mới trước, để vẽ nhịp xuất hiện.
@@ -148,6 +149,16 @@ message AlertObservable {
 message AlertPulse {
   google.protobuf.Timestamp received_at = 1; // Giờ nhận bản tin.
   uint64 event_count = 2; // Số sự kiện mới của bản tin; 0 khi chỉ báo còn tiếp diễn.
+}
+
+// Một sự kiện mẫu. Chỉ có ID và vài thông tin để mở được nó; nội dung lấy ở Event
+// Search.
+message AlertEvent {
+  string event_id = 1; // 64 ký tự hex.
+  string agent_id = 2; // Bản cài gửi sự kiện.
+  google.protobuf.Timestamp time = 3; // Giờ phát sinh, truyền cho Event Search để tìm nhanh.
+  google.protobuf.Timestamp expires_at = 4; // Hạn lưu của sự kiện trong kho.
+  optional uint32 disposition_id = 5; // Lớp bảo vệ trên máy đã làm gì, theo OCSF; vắng mặt khi không biết.
 }
 
 // Yêu cầu số liệu đếm.

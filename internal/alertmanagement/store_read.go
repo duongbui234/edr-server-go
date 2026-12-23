@@ -108,6 +108,7 @@ type Detail struct {
 	Description  string                     // Mô tả luật cho người xử lý.
 	Agents       []alertcontract.Agent      // Mỗi bản cài trong phạm vi một dòng, thấy gần nhất trước, tối đa contract.MaxAgents.
 	OutsideScope bool                       // true: còn bản cài mà người xem không có quyền.
+	Events       []alertcontract.Evidence   // Sự kiện mẫu trong phạm vi, theo giờ phát sinh; kho giữ tối đa 50 cho một cảnh báo. Disposition 0: không có thông tin.
 	Observables  []alertcontract.Observable // Đối tượng của cả cảnh báo.
 	Pulses       []Pulse                    // Các bản tin gần nhất, mới trước, tối đa contract.MaxPulses.
 	History      []StatusEntry              // Các lần đổi trạng thái, mới trước, tối đa contract.MaxHistory.
@@ -215,6 +216,21 @@ func (s *Store) Get(ctx context.Context, scope Scope, id alertcontract.AlertID) 
 			SELECT EXISTS (SELECT 1 FROM alert_agent AS m WHERE m.alert_id = $3
 				GROUP BY m.agent_id HAVING NOT bool_or(coalesce(`+inScope+`, false)))`, args...).Scan(&d.OutsideScope); err != nil {
 			return fmt.Errorf("đếm Máy ngoài phạm vi: %w", err)
+		}
+		if err := eachRow(ctx, tx, `
+			SELECT m.event_id, m.agent_id, m.group_id, m.event_time, m.expires_at, coalesce(m.disposition_id, 0)
+			FROM alert_event AS m WHERE m.alert_id = $3 AND `+inScope+`
+			ORDER BY m.event_time, m.event_id`, args, func(rows *sql.Rows) error {
+			var e alertcontract.Evidence
+			var id []byte // 32 byte, ràng buộc của bảng.
+			if err := rows.Scan(&id, &e.AgentID, &e.GroupID, &e.Time, &e.ExpiresAt, &e.Disposition); err != nil {
+				return err
+			}
+			copy(e.EventID[:], id)
+			d.Events = append(d.Events, e)
+			return nil
+		}); err != nil {
+			return fmt.Errorf("sự kiện mẫu: %w", err)
 		}
 		if err := eachRow(ctx, tx, `
 			SELECT name, type_id, value FROM alert_observable WHERE alert_id = $1 ORDER BY type_id, name, value`, []any{id[:]}, func(rows *sql.Rows) error {

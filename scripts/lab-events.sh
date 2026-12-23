@@ -699,6 +699,26 @@ check "chi tiết báo cáo quét: scan.uid S1, 12 tệp, 1 phát hiện" \
 check "chi tiết cách ly: edr.item_id Q1" same "$(detail_field "$prot_quarantine" '.ocsf.edr.item_id')" Q1
 check "chi tiết can thiệp: finding_info.uid T1, edr.tamper_type synthetic" \
   same "$(detail_field "$prot_tamper" '"\(.ocsf.finding_info.uid) \(.ocsf.edr.tamper_type)"')" "T1 synthetic"
+# Hai luật đi kèm server đưa chính phát hiện và lần can thiệp đó lên trang Cảnh
+# báo (06.16 mục 3.4). forwarded in "tiêu đề|nguồn|mức|số lần" của cảnh báo thuộc
+# KT-PROT do luật $1 tạo; thực thể của nó chứa Agent ID.
+device_rule=896b78b8-55da-4fc1-8227-80b163c876aa
+tamper_rule=2936248d-3caf-4a03-a53f-209002431695
+forwarded_alert() {
+  console_curl -b "$admin_jar" "$base/api/v1/alerts?rule_id=$1" |
+    jq -c --arg agent "$prot" '.items[]? | select(.entity_value | contains($agent))'
+}
+forwarded_is() {
+  same "$(forwarded_alert "$1" | jq -r '"\(.title)|\(.source)|\(.severity_id)|\(.event_count)"')" "$2"
+}
+check "phát hiện tại máy thành một cảnh báo mức Cao, nguồn lớp bảo vệ trên máy" \
+  eventually 90 forwarded_is "$device_rule" "Cảnh báo tại máy|endpoint|4|1"
+check "can thiệp Agent thành một cảnh báo mức Cao, nguồn hệ thống" \
+  eventually 90 forwarded_is "$tamper_rule" "Can thiệp Agent|system|4|1"
+# Sự kiện mẫu nói Agent đã làm gì: 3 là đã cách ly.
+prot_device_alert="$(forwarded_alert "$device_rule" | jq -r '.alert_id' || true)"
+check "chi tiết cảnh báo nói Agent đã cách ly tệp" \
+  same "$(console_curl -b "$admin_jar" "$base/api/v1/alerts/$prot_device_alert" | jq -r '.events[] | "\(.event_id) \(.disposition_id)"' || true)" "$prot_alert 3"
 check "fixture Kế toán thấy cả bốn, Nhân sự không thấy" \
   same "$(list_ids "$kt_jar" "$prot" "$window_prot" | paste -sd' ')|$(list_ids "$ns_jar" "$prot" "$window_prot")" \
   "$(paste -sd' ' <<<"$prot_ids")|"

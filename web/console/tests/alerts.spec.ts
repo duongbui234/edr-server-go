@@ -29,6 +29,7 @@ function detail(item: Alert, edit: Partial<AlertDetail> = {}): AlertDetail {
       { name: "src_endpoint.ip", type_id: 2, value: "198.51.100.1" },
       { name: "process.file.path", type_id: 99, value: "C:\\Windows\\System32\\certutil.exe" },
     ],
+    events: [],
     pulses: [
       { received_at: "2026-12-23T02:41:05.000Z", event_count: 0 },
       { received_at: "2026-12-23T02:12:00.000Z", event_count: 200 },
@@ -279,6 +280,38 @@ test("chi tiết không tự tải lại, và nói đúng lý do khi không mở
   await expect(page.getByText("Không có đối tượng nào.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Nhịp xuất hiện" }).getByRole("img")).toHaveCount(0);
   expect(calls).toBe(3);
+});
+
+test("cảnh báo do Agent báo nói Agent đã làm gì, và can thiệp Agent mở được luật của nó", async ({ page }) => {
+  await authenticate(page);
+  const forwarded = alert(1, {
+    source: "endpoint", title: "Cảnh báo tại máy", entity_fields: ["edr.agent_id", "finding_info.types"],
+    entity_value: JSON.stringify([agentID, "trojan"]), event_count: 1000,
+  });
+  const tamper = alert(2, {
+    source: "system", title: "Can thiệp Agent", entity_fields: ["edr.agent_id", "edr.tamper_type"], entity_value: JSON.stringify([agentID, "synthetic"]),
+  });
+  const sample = (n: number, disposition_id: number | null) => ({
+    event_id: String(n).padStart(64, "0"), agent_id: agentID, time: "2026-12-23T02:00:00.000Z", expires_at: "2027-01-23T02:00:00.000Z", disposition_id,
+  });
+  await page.route(`**/api/v1/alerts/${forwarded.alert_id}`, (route) => route.fulfill({ json: detail(forwarded, { events: [sample(1, 3), sample(2, null)] }) }));
+  await page.route(`**/api/v1/alerts/${tamper.alert_id}`, (route) => route.fulfill({ json: detail(tamper, { events: [sample(3, null)] }) }));
+
+  await page.goto(`/alerts/${forwarded.alert_id}`);
+  const summary = page.getByRole("region", { name: "Cảnh báo tại máy" });
+  await expect(summary).toContainText("KT-05 · trojan");
+  await expect(summary).toContainText("Máy, Loại phát hiện");
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  await expect(events.getByRole("columnheader", { name: "Xử lý tại máy" })).toBeVisible();
+  await expect(events.getByRole("row").nth(1)).toContainText("Đã cách ly");
+  await expect(events.getByRole("row").nth(1)).toContainText("KT-05");
+  await expect(events.getByRole("row").nth(2)).toContainText("Chưa biết");
+  await expect(events).toContainText("Hiện 2 sự kiện mẫu trong 1.000 lần.");
+
+  await page.goto(`/alerts/${tamper.alert_id}`);
+  await expect(page.getByRole("link", { name: "Mở luật này" })).toHaveAttribute("href", `/rules/${tamper.rule_id}`);
+  // Can thiệp không có kết quả xử lý, nên bảng không bày cột toàn "Chưa biết".
+  await expect(page.getByRole("region", { name: "Sự kiện mẫu" }).getByRole("columnheader", { name: "Xử lý tại máy" })).toHaveCount(0);
 });
 
 test("cảnh báo tình trạng phát hiện mở được luật đang gặp sự cố", async ({ page }) => {
