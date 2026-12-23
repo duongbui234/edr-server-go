@@ -3,8 +3,8 @@
 // trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
 // internal/contract/alertmanagementcontract.
 //
-// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết kèm sự kiện mẫu, đếm và đổi
-// trạng thái. Xuất tệp thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết kèm sự kiện mẫu, đếm, đổi
+// trạng thái và xuất tệp (06.19 mục 9.1).
 syntax = "proto3";
 
 package edr.internal.alertmanagement.v1;
@@ -34,6 +34,15 @@ service AlertManagementService {
   // sang FALSE_POSITIVE (ALERT_REASON_REQUIRED) hoặc actor thiếu tên đăng nhập,
   // UNAVAILABLE khi không ghi được kiểm toán.
   rpc SetAlertStatus(SetAlertStatusRequest) returns (SetAlertStatusResponse);
+  // ExportAlerts dựng tệp CEF hoặc STIX 2.1 của 1 tới 100 cảnh báo và ghi kiểm
+  // toán trước khi trả. Lỗi: PERMISSION_DENIED khi vai trò là Read-only,
+  // INVALID_ARGUMENT khi danh sách rỗng, quá 100, trùng ID hoặc khuôn sai,
+  // NOT_FOUND (ALERT_NOT_FOUND) khi có cảnh báo không có hoặc ngoài phạm vi (cả
+  // yêu cầu bị từ chối), FAILED_PRECONDITION (EXPORT_TOO_LARGE) khi tệp quá 8
+  // MiB, DEADLINE_EXCEEDED (ALERT_QUERY_TIMEOUT), UNAVAILABLE khi không đọc được
+  // kho hoặc không ghi được kiểm toán. Câu trả lời tới 9 MiB, nên bên gọi phải
+  // nới trần nhận của riêng lời gọi này.
+  rpc ExportAlerts(ExportAlertsRequest) returns (ExportAlertsResponse);
 }
 
 // Trạng thái xử lý, cùng nghĩa với cột alert.status.
@@ -213,4 +222,24 @@ message SetAlertStatusResponse {
 message AlertProblem {
   string alert_id = 1; // Cảnh báo gặp vấn đề.
   string reason = 2; // ALERT_NOT_FOUND, ALERT_VIEW_ONLY, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
+}
+
+// Khuôn tệp xuất.
+enum ExportFormat {
+  EXPORT_FORMAT_UNSPECIFIED = 0; // Không hợp lệ.
+  EXPORT_FORMAT_CEF = 1; // Mỗi cảnh báo một dòng.
+  EXPORT_FORMAT_STIX = 2; // Một bundle STIX 2.1 dạng JSON.
+}
+
+// Xuất cảnh báo ra tệp.
+message ExportAlertsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người xuất, ghi vào kiểm toán.
+  repeated string alert_ids = 2; // 1 tới 100, 64 ký tự hex, không trùng.
+  ExportFormat format = 3; // Khuôn tệp.
+}
+
+// Tệp đã dựng.
+message ExportAlertsResponse {
+  bytes content = 1; // UTF-8, tối đa 8 MiB.
+  string content_type = 2; // text/plain; charset=utf-8 hoặc application/stix+json;version=2.1.
 }

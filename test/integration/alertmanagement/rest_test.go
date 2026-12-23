@@ -54,6 +54,7 @@ type reply struct {
 	status int
 	body   string
 	cookie *http.Cookie // Cookie đầu tiên; chỉ có ở lượt đăng nhập.
+	header http.Header  // Header của phản hồi, cho các tuyến trả tệp tải về.
 }
 
 // startConsole dựng Identity & Access trên một database riêng và API Gateway trên
@@ -122,7 +123,7 @@ func (c console) call(t *testing.T, who account, method, path, body string) repl
 	defer func() { _ = response.Body.Close() }()
 	data, err := io.ReadAll(response.Body)
 	require.NoError(t, err)
-	out := reply{status: response.StatusCode, body: string(data)}
+	out := reply{status: response.StatusCode, body: string(data), header: response.Header}
 	if cookies := response.Cookies(); len(cookies) > 0 {
 		out.cookie = cookies[0]
 	}
