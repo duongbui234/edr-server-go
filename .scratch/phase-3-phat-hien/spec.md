@@ -148,7 +148,7 @@ Phase 3 giao theo sáu đợt, mỗi đợt dùng được ngay:
 - **Detection engine** sở hữu luật, mốc quét, sổ khớp và khoảng trống trong PostgreSQL riêng, và chỉ đọc kho sự kiện. **Alert Management** sở hữu cảnh báo và trạng thái. Hai bên chỉ nói chuyện qua topic `alert`.
 - **Bản tin `alert`** theo khuôn OCSF 2004 chung cho cả ba nguồn: Detection engine, Agent Management, Identity & Access. Mỗi bản tin có một ID ổn định; mọi bản tin đi qua outbox.
 - **Đường đọc kho** dùng chung một thư viện với Event Search, nên mọi lượt quét áp cùng hợp đồng đọc: loại phần bị chặn, loại dòng hết hạn, chọn lần ghi đầu trên mọi nhóm.
-- **Bộ phân tích pipe** cũng dùng chung: Đợt 2 làm phần cho luật, Đợt 5 mở rộng cho tra cứu.
+- **Bộ phân tích pipe** cũng dùng chung: Đợt 1 làm phần điều kiện cho luật lọc, Đợt 2 thêm phần đếm, Đợt 5 mở rộng cho tra cứu.
 - **Hợp đồng gRPC mới** của Detection engine và Alert Management theo 06.16 mục 10 và 06.19 mục 9. API Gateway kiểm phiên, quyền và nhóm trước khi gọi.
 
 ### Quét và gộp
@@ -252,5 +252,6 @@ Quy tắc thuần có unit test riêng: phân tích pipe (có fuzz), mã hoá v�
 - **Agent giả lập chưa có sự kiện `certutil`.** Đợt 1 phải thêm.
 - **Ràng buộc lý do** cần một migration mới của Alert Management, vì migration đầu đã nằm trên `main`. Chưa API nào ghi lịch sử trạng thái nên không có dữ liệu cũ vi phạm.
 - **Phụ thuộc đội Agent:** thu nhóm khoá registry của kịch bản `mscfile` (06.16 việc mở 1). Không chặn Phase 3. IP của Máy do Agent Gateway ghi từ kết nối, không cần đội Agent; phải sửa 06.1 trước Đợt 3 (06.19 việc mở 9).
-- **Merge** (Q22): PR của Phase 3 tự merge khi CI xanh, trừ thiết kế mới, đổi thiết kế và thay đổi khó lùi.
+- **Merge** (người dùng, 23/12/2026, thay Q22): ticket gộp vào nhánh chung `phase3/dot-N` của đợt, không chờ CI. CI chạy nền trên PR nháp của nhánh đó. Cuối mỗi đợt người dùng xem PR rồi mới vào `main`.
+- **Ticket** của Đợt 1–3 nằm ở [`issues/`](issues/). Đợt 4–6 chia sau khi có thiết kế được duyệt.
 - Khi hoàn thành phase, viết `docs/phase/03-…` theo hướng dẫn phase guide và thêm liên kết vào README.
