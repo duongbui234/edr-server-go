@@ -33,7 +33,7 @@ const contentShape = {
   attack: z.array(z.string()), // Mã MITRE ATT&CK.
 };
 
-const ruleSchema = z.object({
+export const ruleSchema = z.object({
   rule_id: ruleIDSchema, // Ổn định qua mọi phiên bản; cảnh báo dẫn về ID này.
   source: z.enum(["system", "vendor", "soc"]), // Ai sở hữu luật, nhãn ở sourceLabels.
   mode: z.enum(["draft", "trial", "alert", "paused"]), // Chế độ luật, nhãn ở modeLabels.

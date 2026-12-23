@@ -71,6 +71,8 @@ export function App() {
               <Route path="/machines" element={<MachinesPage />} />
               <Route path="/events/:eventID?" element={<EventsPage />} />
               <Route path="/rules/:ruleID?" element={<RulesPage />} />
+              <Route path="/rules/new" element={<RulesPage editing />} />
+              <Route path="/rules/:ruleID/edit" element={<RulesPage editing />} />
               <Route path="/collection" element={<CollectionPage />} />
               <Route element={<RequireAdministrator />}>
                 {adminRoutes.map(({ path, component: Component }) => <Route key={path} path={path} element={<Component />} />)}

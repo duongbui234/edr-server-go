@@ -1,18 +1,20 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import { Severity } from "../alerts/labels";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import { machineTime } from "../machines/contracts";
+import { useCanWriteRules } from "../rules/access";
 import {
   duration, groupedBy, modeLabels, problemsFirst, ruleErrorMessage, ruleListSchema, ruleState, schedule, sourceLabels, type Rule,
 } from "../rules/contracts";
 import { RuleDetail } from "../rules/detail";
+import { RuleEditor } from "../rules/editor";
 import { RuleStateBadge, stateRowClasses } from "../rules/state";
 
 const columns = ["Tình trạng", "Luật", "Chế độ", "Truy vấn", "Cách gộp", "Mức độ", "Lần chạy cuối", "Khớp hôm nay"];
@@ -25,9 +27,10 @@ function lastRun({ health }: Rule): string {
 }
 
 // Mọi luật hệ thống đang canh (06.16 mục 10). Luật đang lỗi và chậm lịch đứng đầu, có nhãn và nền riêng,
-// để không lẫn với luật chạy tốt. Trang chỉ đọc nên mọi vai trò thấy như nhau.
+// để không lẫn với luật chạy tốt. Mọi vai trò xem như nhau; chỉ người được viết luật thấy nút tạo.
 function RuleList() {
   const { request } = useAuth();
+  const canWrite = useCanWriteRules();
   const list = useQuery({
     queryKey: ["rules"],
     queryFn: async ({ signal }) => ruleListSchema.parse(await request<unknown>("/rules", { signal })),
@@ -51,6 +54,7 @@ function RuleList() {
           Danh sách cập nhật lúc {updated ? <time dateTime={updated}>{machineTime(updated)}</time> : "—"}
         </p>
         <Button variant="outline" onClick={() => void list.refetch()}><RefreshCw aria-hidden="true" />Làm mới</Button>
+        {canWrite && <Link className={buttonVariants()} to="/rules/new">Tạo luật</Link>}
       </div>
     </div>
     {list.isError && <div className="space-y-2">
@@ -98,15 +102,18 @@ function RuleList() {
   </section>;
 }
 
-// Bộ đệm chỉ sống khi trang có phiên. Không tự thử lại: lỗi phải hiện ngay.
-export function RulesPage() {
+// Bộ đệm chỉ sống khi trang có phiên. Không tự thử lại: lỗi phải hiện ngay. editing: đường dẫn tạo, sửa hay
+// nhân bản.
+export function RulesPage({ editing = false }: { editing?: boolean }) {
   const { ruleID } = useParams();
+  const { search } = useLocation();
   const { signalActivity } = useSessionActivity();
   const [client] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false } },
   }));
   // Bấm bằng chuột hay phím đều phát sự kiện click, nên một chỗ này đủ cho mọi thao tác của trang.
   return <QueryClientProvider client={client}><div onClick={signalActivity}>
-    {ruleID ? <RuleDetail key={ruleID} ruleID={ruleID} /> : <RuleList />}
+    {editing ? <RuleEditor key={`${ruleID ?? "new"}${search}`} ruleID={ruleID} />
+      : ruleID ? <RuleDetail key={ruleID} ruleID={ruleID} /> : <RuleList />}
   </div></QueryClientProvider>;
 }

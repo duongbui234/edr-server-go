@@ -24,10 +24,10 @@ function rule(n: number, edit: Partial<Rule> = {}): Rule {
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
 
-// Dựng phiên Read-only, vai trò ít quyền nhất vẫn phải xem được luật.
-async function authenticate(page: Page) {
+// Dựng phiên. Mặc định là Read-only, vai trò ít quyền nhất vẫn phải xem được luật.
+async function authenticate(page: Page, role = "read_only") {
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
-    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role: "read_only",
+    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role,
     password_change_required: false, csrf_token: "a".repeat(43),
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
@@ -239,4 +239,226 @@ test("từ cảnh báo mở được luật đã sinh ra nó", async ({ page }) 
   await page.goto(`/alerts/${alertOf({}).alert_id}`);
   await expect(page.getByRole("link", { name: "Cảnh báo cùng luật này" })).toBeVisible();
   await expect(open).toHaveCount(0);
+});
+
+// Một lời gọi ghi mà trang đã gửi.
+type Sent = { path: string; body: Record<string, unknown>; csrf: string | undefined };
+
+// Giả ba tuyến ghi của trang Luật. Mặc định câu nào cũng đúng và lưu được thành luật saved; check và save
+// đổi câu trả lời. Trả danh sách lời gọi lưu, không gồm lời gọi kiểm.
+async function serveWrites(page: Page, {
+  saved = rule(7), check = () => [] as object[], save,
+}: { saved?: Rule; check?: (query: string) => object[]; save?: () => { status: number; json: object } } = {}) {
+  const sent: Sent[] = [];
+  await page.route(/\/api\/v1\/rules(\/[^/]+\/versions|\/check)?(?:\?|$)/, async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback(); // Để serveRules trả danh sách.
+    const path = new URL(request.url()).pathname;
+    const body = request.postDataJSON() as Record<string, unknown>;
+    if (path.endsWith("/check")) return route.fulfill({ json: { problems: check(String(body.query)) } });
+    sent.push({ path, body, csrf: request.headers()["x-csrf-token"] });
+    return route.fulfill(save?.() ?? { status: path.endsWith("/versions") ? 200 : 201, json: saved });
+  });
+  return sent;
+}
+
+// Vị trí tính bằng byte UTF-8, như server trả.
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+const unknownField = (before: string, field: string) => ({
+  reason: "FIELD_UNKNOWN", offset: bytes(before), length: bytes(field), message: `không có trường "${field}"`,
+});
+
+test("câu sai được gạch chân đúng chỗ kể cả khi có chữ có dấu, sửa xong thì hết", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveRules(page, () => ({ items: [] }));
+  const before = 'process.cmd_line="*tải về 🔒*" ';
+  await serveWrites(page, { check: (query) => query === `${before}đâu=1` ? [unknownField(before, "đâu")] : [] });
+
+  await page.goto("/rules");
+  await page.getByRole("link", { name: "Tạo luật" }).click();
+  await expect(page).toHaveURL("/rules/new");
+  await expect(page.getByRole("heading", { name: "Tạo luật", level: 1 })).toBeFocused();
+
+  const query = page.getByRole("textbox", { name: "Truy vấn" });
+  await query.fill(`${before}đâu=1`);
+  await expect(page.locator("mark")).toHaveText("đâu");
+  await expect(query).toHaveAttribute("aria-invalid", "true");
+  await expect(query).toHaveAccessibleDescription(/«đâu»: không có trường "đâu"/);
+
+  await query.fill("class_uid=1007");
+  await expect(page.locator("mark")).toHaveCount(0);
+  await expect(query).toHaveAttribute("aria-invalid", "false");
+});
+
+test("tạo luật lọc và luật đếm gửi đúng nội dung rồi mở luật vừa lưu", async ({ page }) => {
+  await authenticate(page, "administrator");
+  await serveRules(page, () => ({ items: [] }));
+  const saved = rule(7, { name: "Dò mật khẩu", mode: "draft", health: null });
+  await serveRule(page, saved);
+  const sent = await serveWrites(page, { saved });
+  await page.goto("/rules/new");
+
+  await page.getByLabel("Tên luật").fill("Dò mật khẩu");
+  await page.getByLabel("Mô tả").fill("Một IP thử quá nhiều lần.");
+  const query = "class_uid=3002 status_id=2 | stats count by src_endpoint.ip | where count>=10";
+  await page.getByRole("textbox", { name: "Truy vấn" }).fill(query);
+  await page.getByLabel("Gộp theo trường").fill("user.name");
+  await page.getByLabel("Cửa sổ đếm", { exact: true }).fill("10");
+  // Luật đếm gộp theo thứ được đếm, nên hai lựa chọn gộp bị khoá.
+  await expect(page.getByLabel("Gộp theo trường")).toBeDisabled();
+  await expect(page.getByLabel("Mỗi sự kiện một cảnh báo")).toBeDisabled();
+  await page.getByLabel("Cửa sổ gộp", { exact: true }).fill("2");
+  await page.getByLabel("Đơn vị của cửa sổ gộp").selectOption("d");
+  await page.getByLabel("Giãn cách cập nhật", { exact: true }).fill("0");
+  await page.getByLabel("Mức độ").selectOption("4");
+  await page.getByLabel("Điểm rủi ro").fill("60");
+  await page.getByLabel("Mã MITRE ATT&CK").fill("T1110, T1110.003");
+  await page.getByRole("button", { name: "Lưu luật" }).click();
+
+  await expect(page).toHaveURL(`/rules/${saved.rule_id}`);
+  await expect(page.getByRole("region", { name: "Dò mật khẩu" })).toBeVisible();
+  expect(sent).toEqual([{ path: "/api/v1/rules", csrf: "a".repeat(43), body: {
+    name: "Dò mật khẩu", description: "Một IP thử quá nhiều lần.", query, every_seconds: 60, window_seconds: 600,
+    alert_per_event: false, entity_fields: [], group_seconds: 172_800, cooldown_seconds: 0, severity_id: 4, risk_score: 60,
+    attack: ["T1110", "T1110.003"],
+  } }]);
+});
+
+test("cửa sổ gộp và thời gian chờ ngoài khoảng bị chặn ngay, không gửi gì", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const sent = await serveWrites(page);
+  await page.goto("/rules/new");
+  await page.getByLabel("Tên luật").fill("Luật");
+  await page.getByRole("textbox", { name: "Truy vấn" }).fill("class_uid=1007");
+  const group = page.getByLabel("Cửa sổ gộp", { exact: true });
+  const cooldown = page.getByLabel("Giãn cách cập nhật", { exact: true });
+  await group.fill("8");
+  await cooldown.fill("25");
+  await page.getByLabel("Đơn vị của giãn cách cập nhật").selectOption("h");
+  await page.getByRole("button", { name: "Lưu luật" }).click();
+
+  await expect(group).toHaveAttribute("aria-invalid", "true");
+  await expect(group).toHaveAccessibleDescription(/Cửa sổ gộp phải từ 1 giờ tới 7 ngày/);
+  await expect(cooldown).toHaveAttribute("aria-invalid", "true");
+  await expect(cooldown).toHaveAccessibleDescription(/phải từ 0 tới 24 giờ/);
+  expect(sent).toEqual([]);
+});
+
+test("server từ chối khi lưu thì gạch chân, báo cạnh ô và giữ nguyên chữ đã gõ", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const before = 'user.name="Người dùng" ';
+  const typed = `${before}proces.name=a`;
+  await serveWrites(page, { save: () => ({ status: 400, json: {
+    code: "QUERY_INVALID", message: "x", request_id: "r-1",
+    fields: { entity_fields: "UNKNOWN_FIELD" }, problems: [unknownField(before, "proces.name")],
+  } }) });
+  await page.goto("/rules/new");
+  await page.getByLabel("Tên luật").fill("Luật");
+  await page.getByRole("textbox", { name: "Truy vấn" }).fill(typed);
+  await page.getByLabel("Gộp theo trường").fill("khong.co");
+  await page.getByRole("button", { name: "Lưu luật" }).click();
+
+  await expect(page.getByRole("alert")).toHaveText("Chưa lưu được luật. Sửa các chỗ được đánh dấu rồi lưu lại.");
+  await expect(page.locator(":focus")).toHaveText("Chưa lưu được luật. Sửa các chỗ được đánh dấu rồi lưu lại.");
+  await expect(page.locator("mark")).toHaveText("proces.name");
+  await expect(page.getByLabel("Gộp theo trường")).toHaveAccessibleDescription(/Có tên trường không dùng được/);
+  await expect(page.getByRole("textbox", { name: "Truy vấn" })).toHaveValue(typed);
+  await expect(page).toHaveURL("/rules/new");
+});
+
+test("người khác vừa sửa: báo xung đột, không ghi đè, tải bản mới rồi sửa tiếp được", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  let current = rule(1, { name: "Bản tôi mở" });
+  await page.route("**/api/v1/rules/*", (route) => route.request().method() === "GET"
+    ? route.fulfill({ json: detail(current) }) : route.fallback());
+  let conflict = true;
+  const sent = await serveWrites(page, { save: () => conflict
+    ? { status: 409, json: { code: "RULE_CHANGED", message: "x", request_id: "r-2" } }
+    : { status: 200, json: current } });
+
+  await page.goto(`/rules/${current.rule_id}`);
+  await page.getByRole("link", { name: "Sửa luật" }).click();
+  await expect(page).toHaveURL(`/rules/${current.rule_id}/edit`);
+  const name = page.getByLabel("Tên luật");
+  await expect(name).toHaveValue("Bản tôi mở");
+  await name.fill("Tên tôi đặt");
+  current = rule(1, { name: "Bản người khác vừa lưu", change_seq: 2, version: 2 });
+  await page.getByRole("button", { name: "Lưu phiên bản mới" }).click();
+
+  await expect(page.getByRole("alert")).toContainText("Người khác vừa sửa luật này. Thay đổi của bạn chưa được lưu.");
+  await expect(name).toHaveValue("Tên tôi đặt");
+  await expect(page).toHaveURL(`/rules/${current.rule_id}/edit`);
+  await page.getByRole("button", { name: "Tải bản mới nhất (bỏ thay đổi của tôi)" }).click();
+  await expect(name).toHaveValue("Bản người khác vừa lưu");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  conflict = false;
+  await page.getByRole("button", { name: "Lưu phiên bản mới" }).click();
+  await expect(page).toHaveURL(`/rules/${current.rule_id}`);
+  expect(sent.map(({ path, body }) => [path, body.change_seq, body.name])).toEqual([
+    [`/api/v1/rules/${current.rule_id}/versions`, 1, "Tên tôi đặt"],
+    [`/api/v1/rules/${current.rule_id}/versions`, 2, "Bản người khác vừa lưu"],
+  ]);
+});
+
+test("luật đi kèm server không sửa được, nhưng nhân bản thành luật mới để sửa", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const builtIn = rule(1, {
+    name: "Tải tệp bằng certutil", source: "system", description: "Xem dòng lệnh.", severity_id: 4, risk_score: 70,
+    query: 'class_uid=1007 process.cmd_line="*urlcache*"', entity_fields: [], attack: ["T1105"], every_seconds: 1,
+  });
+  await serveRule(page, builtIn);
+  const sent = await serveWrites(page);
+
+  await page.goto(`/rules/${builtIn.rule_id}`);
+  await expect(page.getByRole("link", { name: "Nhân bản" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sửa luật" })).toHaveCount(0);
+  // Gõ thẳng địa chỉ sửa cũng không mở được biểu mẫu.
+  await page.goto(`/rules/${builtIn.rule_id}/edit`);
+  await expect(page.getByRole("alert")).toHaveText("Luật đi kèm server không sửa được. Hãy nhân bản để sửa bản sao.");
+  await expect(page.getByLabel("Tên luật")).toHaveCount(0);
+
+  await page.goto(`/rules/${builtIn.rule_id}`);
+  await page.getByRole("link", { name: "Nhân bản" }).click();
+  await expect(page).toHaveURL(`/rules/new?from=${builtIn.rule_id}`);
+  await expect(page.getByLabel("Tên luật")).toHaveValue("Tải tệp bằng certutil (bản sao)");
+  await expect(page.getByRole("textbox", { name: "Truy vấn" })).toHaveValue(builtIn.query);
+  await page.getByRole("button", { name: "Lưu luật" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].path).toBe("/api/v1/rules");
+  expect(sent[0].body).toEqual({
+    name: "Tải tệp bằng certutil (bản sao)", description: "Xem dòng lệnh.", query: builtIn.query, every_seconds: 1,
+    window_seconds: 0, alert_per_event: false, entity_fields: [], group_seconds: 86_400, cooldown_seconds: 300,
+    severity_id: 4, risk_score: 70, attack: ["T1105"],
+  });
+});
+
+test("Read-only không có nút tạo, sửa, nhân bản; gõ thẳng địa chỉ soạn thì bị báo không có quyền", async ({ page }) => {
+  await authenticate(page);
+  await serveRules(page, () => ({ items: [certutil] }));
+  await serveRule(page, certutil);
+  await page.goto("/rules");
+  await expect(page.getByRole("link", { name: certutil.name })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Tạo luật" })).toHaveCount(0);
+  await page.getByRole("link", { name: certutil.name }).click();
+  await expect(page.getByRole("region", { name: certutil.name })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sửa luật" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Nhân bản" })).toHaveCount(0);
+  for (const path of ["/rules/new", `/rules/${certutil.rule_id}/edit`]) {
+    await page.goto(path);
+    await expect(page.getByRole("alert")).toHaveText("Bạn không có quyền thực hiện thao tác này.");
+    await expect(page.getByLabel("Tên luật")).toHaveCount(0);
+  }
+});
+
+test("phiên bản cũ xem được đủ cửa sổ gộp, giãn cách cập nhật, điểm rủi ro, mã ATT&CK và mô tả", async ({ page }) => {
+  await authenticate(page);
+  const record = detail(certutil);
+  Object.assign(record.versions[1], {
+    group_seconds: 7_200, cooldown_seconds: 0, risk_score: 15, attack: ["T1140"], description: "Mô tả bản đầu.",
+  });
+  await page.route("**/api/v1/rules/*", (route) => route.fulfill({ json: record }));
+  await page.goto(`/rules/${certutil.rule_id}`);
+  const first = page.getByRole("group", { name: "Các phiên bản" }).getByRole("row").nth(2);
+  for (const text of ["2 giờ", "Không giãn cách", "15", "T1140", "Mô tả bản đầu."]) await expect(first).toContainText(text);
 });
