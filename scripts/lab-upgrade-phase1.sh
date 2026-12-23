@@ -33,7 +33,7 @@ cleanup() {
     "${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
     docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
     for phase in phase1 phase2; do
-      for svc in agent-management agent-gateway agent-sim; do
+      for svc in agent-management agent-gateway agent-sim alert-management; do
         docker image rm "$project/$svc:$phase" >/dev/null 2>&1 || true
       done
     done
@@ -73,6 +73,10 @@ services:
     ports: !reset []
   agent-sim:
     image: ${UPGRADE_IMAGE_PREFIX}/agent-sim:${UPGRADE_PHASE}
+  alert-management-migrate:
+    image: ${UPGRADE_IMAGE_PREFIX}/alert-management:${UPGRADE_PHASE}
+  alert-management:
+    image: ${UPGRADE_IMAGE_PREFIX}/alert-management:${UPGRADE_PHASE}
 YAML
 export UPGRADE_IMAGE_PREFIX="$project" UPGRADE_PHASE=phase1
 
@@ -129,6 +133,13 @@ done
 # </dev/null đóng stdin; timeout biến một lần kẹt khác thành lỗi rõ ràng.
 timeout 60 "${old[@]}" exec -T clickhouse clickhouse-client --host 127.0.0.1 --multiquery -q \
   "CREATE TABLE default.upgrade_marker (id UInt8) ENGINE = MergeTree ORDER BY id; INSERT INTO default.upgrade_marker VALUES (12)" </dev/null
+# Một cảnh báo còn nằm trong outbox lúc nâng cấp (06.19 mục 3.2): dừng worker
+# gửi rồi ghi dòng đúng như Phase 1 ghi. Cảnh báo "đăng ký mới" ở trên đã được
+# Phase 1 gửi lên topic bằng khuôn cũ, và Phase 1 chưa có bên đọc.
+"${old[@]}" stop agent-management
+psql_admin edr_agent_management "
+  INSERT INTO agent_alert_outbox (occurrence_id, kind, machine_id, agent_id, occurred_at)
+  SELECT gen_random_uuid(), 'agent.clone_suspected', machine_id, agent_id, now() FROM agent" >/dev/null
 # Dừng mọi Gateway cũ cùng phần còn lại; volume giữ nguyên.
 "${old[@]}" down
 
@@ -224,3 +235,23 @@ fi
 "${new[@]}" up -d --wait --wait-timeout 120 agent-gateway
 assert_equal 'Chạy lại giữ mốc 6 đã tiến' "$("${new[@]}" run --rm -T agent-sim hello)" \
   "hello agent_id=$agent_id telemetry=6"
+
+echo "Cảnh báo khuôn cũ còn trong topic và outbox"
+"${new[@]}" up -d --build --wait --wait-timeout 180 alert-management
+# phase1_alerts in "tên:số lần" của mọi cảnh báo, xếp theo tên. Hai chuỗi marker
+# trên topic không phải bản tin nên chỉ vào alert_reject, không thành cảnh báo.
+phase1_alerts() {
+  psql_admin edr_alert_management \
+    "SELECT string_agg(title || ':' || event_count, ', ' ORDER BY title COLLATE \"C\") FROM alert"
+}
+# Hai cảnh báo: một đã nằm sẵn trên topic, một do Agent Management mới gửi từ
+# dòng outbox cũ.
+want='Agent mới đăng ký:1, Nghi Agent bị nhân bản:1'
+for _ in $(seq 60); do
+  [[ "$(phase1_alerts)" == "$want" ]] && break
+  sleep 1
+done
+assert_equal 'Bản tin khuôn cũ trên topic và trong outbox đều thành cảnh báo, mỗi cái đếm một lần' \
+  "$(phase1_alerts)" "$want"
+assert_equal 'Dòng outbox cũ đã được đánh dấu gửi' \
+  "$(psql_admin edr_agent_management 'SELECT count(*) FROM agent_alert_outbox WHERE published_at IS NULL')" 0

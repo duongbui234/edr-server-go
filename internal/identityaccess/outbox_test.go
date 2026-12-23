@@ -154,7 +154,9 @@ func TestAccountLockOutbox(t *testing.T) {
 	}))
 	require.NoError(t, err)
 	t.Cleanup(consumer.Close)
-	readRecord := func() (*kgo.Record, accountLockAlert) {
+	// readRecord đọc bản ghi kế tiếp như Alert Management đọc, qua hợp đồng
+	// chung (06.19 mục 3.2).
+	readRecord := func() (*kgo.Record, alertcontract.Message) {
 		t.Helper()
 		fetch, stop := context.WithTimeout(ctx, 10*time.Second)
 		defer stop()
@@ -162,16 +164,22 @@ func TestAccountLockOutbox(t *testing.T) {
 		require.NoError(t, batch.Err())
 		require.Len(t, batch.Records(), 1)
 		record := batch.Records()[0]
-		var event accountLockAlert
-		require.NoError(t, json.Unmarshal(record.Value, &event))
-		require.Equal(t, event.OccurrenceID, string(record.Key))
-		// Alert Management đọc bản ghi này qua hợp đồng chung (06.19 mục 3.2).
 		message, err := alertcontract.Decode(record)
 		require.NoError(t, err)
-		require.Equal(t, event.OccurrenceID, message.OccurrenceID.String())
 		require.Equal(t, "Tài khoản quản trị bị khoá tạm", message.Title)
-		require.Equal(t, event.UserID, message.EntityValue)
-		return record, event
+		return record, message
+	}
+	// checkCommon kiểm bản tin khuôn chung của lần khoá tài khoản admin-outbox.
+	checkCommon := func(record *kgo.Record, message alertcontract.Message) {
+		t.Helper()
+		require.NotEmpty(t, record.Headers, "phải là khuôn chung")
+		require.Equal(t, message.AlertID.String(), string(record.Key))
+		require.Equal(t, alertcontract.SourceSystem, message.Source)
+		require.Empty(t, message.Agents, "cảnh báo tài khoản không gắn Máy nào")
+		require.Equal(t, []string{"user.uid"}, message.EntityFields)
+		require.Equal(t, userID.String(), message.EntityValue)
+		require.Equal(t, []alertcontract.Observable{{Name: "user.name", Type: alertcontract.ObservableUser, Value: "admin-outbox"}},
+			message.Observables, "cảnh báo mang tên đăng nhập để người đọc không phải tra ID")
 	}
 
 	// Giữ quyền khoá hàng bằng một cột khác, chỉ chặn UPDATE published_at.
@@ -192,11 +200,9 @@ func TestAccountLockOutbox(t *testing.T) {
 	require.Equal(t, "42501", pgErr.Code)
 	checkPublished(false)
 	first, event := readRecord() // Broker đã nhận dù mốc DB vẫn trống.
-	require.Equal(t, id, event.OccurrenceID)
-	require.Equal(t, userID.String(), event.UserID)
-	require.Equal(t, "account_temporarily_locked", event.Kind)
-	require.Equal(t, "admin-outbox", event.Username, "cảnh báo mang tên đăng nhập để người đọc không phải tra ID")
-	require.Equal(t, now.Add(15*time.Minute), event.LockedUntil)
+	checkCommon(first, event)
+	require.Equal(t, id, event.OccurrenceID.String())
+	require.Equal(t, now, event.FirstSeen)
 
 	_, err = owner.ExecContext(ctx, `GRANT UPDATE (published_at) ON iam_alert_outbox TO identity_access_runtime`)
 	require.NoError(t, err)
@@ -225,9 +231,26 @@ func TestAccountLockOutbox(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	require.NoError(t, enqueueAccountLock(ctx, tx, userID, now.Add(16*time.Minute), now.Add(31*time.Minute)))
 	require.NoError(t, tx.Commit())
-	_, next := readRecord()
-	require.Equal(t, event.UserID, next.UserID)
+	record, next := readRecord()
+	checkCommon(record, next)
 	require.NotEqual(t, event.OccurrenceID, next.OccurrenceID)
+
+	// Dòng do bản Identity & Access cũ ghi không có username. Còn chờ gửi lúc
+	// nâng cấp thì đi theo khuôn cũ, tên đọc từ bảng tài khoản lúc gửi.
+	legacyID := uuid.New()
+	_, err = owner.ExecContext(ctx, `
+		INSERT INTO iam_alert_outbox (occurrence_id, user_id, kind, occurred_at, locked_until)
+		VALUES ($1, $2, 'account_temporarily_locked', $3, $4)
+	`, legacyID, userID, now.Add(32*time.Minute), now.Add(47*time.Minute))
+	require.NoError(t, err)
+	record, old := readRecord()
+	require.Empty(t, record.Headers, "dòng cũ phải đi theo khuôn cũ")
+	require.Equal(t, legacyID.String(), string(record.Key))
+	require.Equal(t, legacyID, old.OccurrenceID)
+	require.Equal(t, event.Observables, old.Observables)
+	var wire accountLockAlert
+	require.NoError(t, json.Unmarshal(record.Value, &wire))
+	require.Equal(t, now.Add(47*time.Minute), wire.LockedUntil)
 	stopWorker()
 	select {
 	case <-done:

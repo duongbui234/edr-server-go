@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/twmb/franz-go/pkg/kgo"
 )
 
 // Loại cảnh báo hệ thống, trùng giá trị cột kind trong outbox của Agent
@@ -138,4 +139,23 @@ func (a SystemAlert) Message() (Message, error) {
 	m.EntityValue = entity.String()
 	m.AlertID = NewAlertID(rule.id, WindowStart(a.OccurredAt, DefaultGroupStart, DefaultGroupLength), m.EntityValue)
 	return m, nil
+}
+
+// Record dựng bản ghi Kafka khuôn hiện tại cho cảnh báo hệ thống, để Agent
+// Management và Identity & Access gửi từ outbox của mình. Cùng một SystemAlert
+// luôn cho cùng key và value, nên gửi lại không sinh cảnh báo mới.
+//
+// Trả lỗi khi Kind lạ hoặc thiếu ID bắt buộc của loại đó (xem Message), hoặc
+// khi không mã hoá được. Bên gửi điền từ các cột NOT NULL nên lỗi chỉ xảy ra
+// khi bản mã ghi dòng outbox mới hơn bản đang gửi.
+func (a SystemAlert) Record() (*kgo.Record, error) {
+	m, err := a.Message()
+	if err != nil {
+		return nil, fmt.Errorf("dựng bản tin cảnh báo: %w", err)
+	}
+	value, err := Encode(m)
+	if err != nil {
+		return nil, err
+	}
+	return NewRecord(m.AlertID, value), nil
 }
