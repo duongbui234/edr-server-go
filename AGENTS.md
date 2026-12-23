@@ -60,7 +60,9 @@ Decisions in the body follow the same split: `Đã chốt (người dùng, dd/mm
 
 ## Build, Test and Lab
 
-`make check` runs every CI step; the `check` target in `Makefile` lists them, and `.github/workflows/ci.yml` runs the same targets. `test` (for `test/integration/`), `secrets` and the `lab-*`/`images` targets need Docker.
+Before each push, run `make check-fast` (protobuf contract, lint, unit tests; about 20 seconds with a warm cache) and leave the rest to CI. `make check` runs every CI step in about 25 minutes; run it when you change the lab, Compose or a migration and want the failure before CI does. The `check` target in `Makefile` lists the steps, and `.github/workflows/ci.yml` runs the same ones, with `test` split over several machines by `scripts/test-shard.sh`. `check-fast` (for the outbox test of `internal/identityaccess`), `test`, `secrets` and the `lab-*`/`images` targets need Docker.
+
+A pull request that touches only documents (`*.md`, `docs/**/*.svg`, `.scratch/`) runs only `changes`, `proto`, `vector-pin` and `secrets`; the other jobs show as skipped, which counts as passed. `scripts/ci-scope.sh` decides this. When a build, test or lab starts reading a file it lists as a document, change the script and its selftest in the same commit. A push to `main` always runs every job.
 
 The `edr-vector` image copies a patched Vector binary from the package `ghcr.io/duongbui234/edr-vector-bin`, pinned by digest in `ARG EDR_VECTOR_BIN_IMAGE` of `deploy/docker/service.Dockerfile` (ADR 0012); every target that builds it (`images`, `test`, `lab-*`, `check`) pulls it anonymously, so the package must stay public. Offline, or on arm64, run `make vector-bin` and export the `EDR_VECTOR_BIN_IMAGE` it prints; Makefile, Compose and `test/integration` pass it as a build arg, and `VECTOR_BIN_CHECK_FLAGS=--offline` keeps `make vector-bin-check` off the registry. The recipe is `deploy/docker/vector-bin.Dockerfile` plus `deploy/vector/kafka-source-delivery.patch`; changing a byte of either, comments included, means running the `vector-image` workflow and pinning the digest from its job summary, or `make vector-bin-check` fails in CI.
 

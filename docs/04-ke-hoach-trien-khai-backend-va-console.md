@@ -72,6 +72,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 22/12/2026** Theo LLD [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) đã duyệt (người dùng, 22/12/2026) và 04.3 v0.15. (1) Loại bản tin trùng bằng sổ bản tin, vị trí đọc lưu cùng giao dịch với cảnh báo. (2) Agent Management và Identity & Access gửi bản tin theo khuôn chung với Detection engine. (3) Đổi trạng thái và xuất tối đa 100 cảnh báo mỗi lần. (4) Bộ mẫu CEF dùng chung giữa Go và VRL. Sửa theo: việc 3.2, 3.3, việc mở 3 và 6. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: không có.
 
+**Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026): rút ngắn CI, không bỏ bước kiểm nào. (1) PR chỉ sửa tài liệu bỏ qua lint, test và các lab; push lên `main` vẫn chạy đủ. (2) `make test` và các lab chia ra nhiều máy chạy song song; các test Go của `make lab-events` và lượt build image riêng không chạy lặp lần hai. (3) Thêm `make check-fast` để chạy trước mỗi lần đẩy code. Sửa theo: bảng phân bổ kiểm thử (Q48) ở mục Nghiệm thu Phase 2, [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) mục 6. Chưa sửa theo: không còn chỗ nào trong kế hoạch.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
@@ -548,7 +550,7 @@ Dùng lại bộ thư viện của việc 1.1. Mở rộng **Máy** và thêm ha
 
 | Lệnh | Phạm vi | Khi chạy |
 | --- | --- | --- |
-| `make check` | Giữ các bước hiện có, bổ sung kiểm thử đơn vị, hợp đồng, tích hợp Phase 2 và đưa `lab-events` vào cùng các bài Console và nâng cấp. | Mỗi PR, đồng bộ với CI |
+| `make check` | Giữ các bước hiện có, bổ sung kiểm thử đơn vị, hợp đồng, tích hợp Phase 2 và đưa `lab-events` vào cùng các bài Console và nâng cấp. | CI chạy đủ các bước này trên mỗi PR có mã và mỗi lần merge vào `main`; PR chỉ sửa tài liệu bỏ qua lint, test và các lab. Trên máy: trước khi đẩy code chạy `make check-fast`, chạy cả `make check` khi sửa lab, Compose hay migration |
 | `make lab-events` (mới) | KT-05, mất `Ack`, chia lại lô, DLQ, phục hồi kho, hàng đợi đã nghỉ, hai ca khôi phục PostgreSQL ở mục 4, phần thiếu bằng chứng giữ chặn và TTL lịch sử bảo vệ | CI Phase 2 |
 | `make lab-console` | Giữ 12 ca Phase 1 và bổ sung các ca Web Console Phase 2 | CI Phase 2 |
 | `make lab-upgrade` | Giữ ca Phase 0 lên 1, thêm Phase 1 lên 2 với dữ liệu có sẵn, chuyển mốc và bật TLS, phân quyền | CI Phase 2 |

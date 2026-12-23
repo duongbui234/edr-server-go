@@ -29,7 +29,8 @@ export EDR_VECTOR_BIN_IMAGE=edr-vector-bin:<tag lệnh trên in ra>
 ```
 
 ```sh
-make check       # đủ các bước của CI: hợp đồng protobuf, ảnh Vector ghim, lint, test, quét bí mật, kiểm Console, lab mTLS, image, smoke test, lab-events, lab-upgrade, lab-console
+make check-fast  # trước mỗi lần đẩy code: hợp đồng protobuf, lint, unit test; khoảng 20 giây khi đã có cache
+make check       # đủ các bước của CI, khoảng 25 phút: thêm ảnh Vector ghim, test tích hợp, quét bí mật, kiểm Console, lab mTLS, smoke test, lab-events, lab-upgrade, lab-console
 make proto-generate  # sinh lại gen/ sau khi sửa proto/
 make lab-smoke   # dựng lab Compose (PostgreSQL, Redpanda, ClickHouse, Vector và các service) và chạy smoke test
 make lab-upgrade # thử nâng cấp dữ liệu và danh tính KT-05 từ Phase 0 trong project Compose tạm

@@ -1,9 +1,12 @@
 # Lệnh phát triển của EDR Server. CI (.github/workflows/ci.yml) gọi đúng các
 # target này, nên "make check" xanh trên máy thì CI cũng xanh.
 #
-#   make check      đủ các bước của CI: hợp đồng protobuf, lint, test, quét bí
-#                   mật, lab mTLS, build image, smoke test lab, nghiệm thu
-#                   luồng sự kiện, nâng cấp và Web Console (cần Docker)
+#   make check-fast chạy trước mỗi lần đẩy code: hợp đồng protobuf, lint, unit
+#                   test (cần Docker); khoảng 20 giây khi đã có cache
+#   make check      đủ các bước của CI: thêm test tích hợp, quét bí mật, lab
+#                   mTLS, smoke test lab, nghiệm thu luồng sự kiện, nâng cấp và
+#                   Web Console (khoảng 25 phút). Dùng khi sửa lab,
+#                   Compose hay migration và muốn thấy lỗi trước khi CI chạy
 #   make proto-generate  sinh lại gen/ sau khi sửa proto/
 #   make vector-bin build binary Vector đã vá ở máy (offline, máy arm64);
 #                   make vector-bin-check  ảnh ghim khớp công thức
@@ -16,11 +19,26 @@ GOLANGCI_LINT_VERSION := v2.15.0
 COMPOSE := scripts/compose.sh
 BIN := $(CURDIR)/bin
 
-.PHONY: check proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync vector-bin vector-bin-check lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-load lab-upgrade lab-down lab-clean
+.PHONY: check check-fast ci-scope-selftest test-unit test-shard proto proto-lint proto-breaking proto-breaking-selftest proto-generate proto-generate-check proto-sync vector-bin vector-bin-check lint test secrets console-check lab-console lab-mtls build images lab-env lab-up lab-smoke lab-events lab-load lab-upgrade lab-down lab-clean
 
 # Giải phóng mạng ingress và cổng HTTPS trước khi dựng các lab tạm; các lab
 # tạm chạy lần lượt vì cùng dùng dải IP cố định của mạng ingress.
-check: proto vector-bin-check lint test secrets console-check lab-mtls images lab-smoke lab-down lab-events lab-upgrade lab-console
+#
+# Không có images: lab-smoke dựng lab bằng "up --build", tức đã build đủ các
+# image đó.
+check: ci-scope-selftest proto vector-bin-check lint test secrets console-check lab-mtls lab-smoke lab-down lab-events lab-upgrade lab-console
+
+# Các test Go mà lab-events chạy ở phần 2 nằm trong test/integration, và "test"
+# ở trên đã chạy chúng. Biến này chỉ có hiệu lực khi chạy qua "make check";
+# "make lab-events" chạy riêng vẫn đủ hai phần.
+check: export EDR_LAB_EVENTS_GO_TESTS := 0
+
+# Phần nhanh của check, để chạy trước mỗi lần đẩy code.
+check-fast: proto lint test-unit
+
+# Chứng minh bộ lọc "PR chỉ sửa tài liệu" của CI không xếp nhầm mã thành tài liệu.
+ci-scope-selftest:
+	scripts/ci-scope.sh selftest
 
 # buf và plugin sinh code chạy qua "go tool", phiên bản ghim trong tools/go.mod
 # (modfile riêng để module backend không kéo dependency của buf).
@@ -91,6 +109,17 @@ lint: $(BIN)/golangci-lint
 # cả gói và in stack của mọi goroutine.
 test:
 	go test -race -count=1 -timeout 30m ./...
+
+# Mọi gói trừ test/integration và các gói con. Vẫn cần Docker: test outbox của
+# internal/identityaccess dựng PostgreSQL và Redpanda tạm, vài giây.
+test-unit:
+	go test -race -count=1 $$(go list ./... | grep -v /test/integration)
+
+# Một phần của "make test", để CI chạy các phần trên nhiều máy cùng lúc:
+# SHARD=K/N là phần K trong N phần của gói test/integration, SHARD=rest là mọi
+# gói còn lại.
+test-shard:
+	scripts/test-shard.sh $(SHARD)
 
 # Dùng cùng lockfile như tầng build Console trong image API Gateway.
 console-check:
