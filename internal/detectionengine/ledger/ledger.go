@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/pipe"
@@ -72,6 +73,9 @@ type Options struct {
 type Ledger struct {
 	db   *sql.DB // Pool role runtime. Role này không sửa được sổ khớp và phiên bản luật.
 	opts Options // Các trần, cố định từ lúc khởi động.
+
+	matches  *prometheus.CounterVec // Kết quả mới đã vào sổ khớp, theo chế độ của luật.
+	failures *prometheus.CounterVec // Lần luật bị tính lỗi, theo mã của FaultCode.
 }
 
 // New gắn pool và giới hạn.
@@ -79,7 +83,38 @@ type Ledger struct {
 // Tham số:
 //   - db:   pool tới edr_detection_engine bằng role runtime. Bên gọi đóng.
 //   - opts: giới hạn đã kiểm lúc đọc cấu hình.
-func New(db *sql.DB, opts Options) *Ledger { return &Ledger{db: db, opts: opts} }
+func New(db *sql.DB, opts Options) *Ledger {
+	l := &Ledger{
+		db: db, opts: opts,
+		matches: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "edr_detection_matches_total",
+			Help: "Matches newly stored in the match ledger, by rule mode.",
+		}, []string{"mode"}),
+		failures: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "edr_detection_rule_failures_total",
+			Help: "Failed runs charged to a rule, by error code.",
+		}, []string{"code"}),
+	}
+	for _, mode := range []string{"trial", "alert"} {
+		l.matches.WithLabelValues(mode) // Có mặt với giá trị 0 ngay từ đầu, để lần khớp đầu tiên cũng hiện trong rate().
+	}
+	return l
+}
+
+// Collectors trả các bộ đếm của sổ khớp, để bên gọi đăng ký vào registry của tiến
+// trình. Chúng nằm ở đây vì chỉ giao dịch ghi mới biết kết quả nào thật sự mới và
+// lượt lỗi nào bị tính cho luật.
+func (l *Ledger) Collectors() []prometheus.Collector {
+	return []prometheus.Collector{l.matches, l.failures}
+}
+
+// countFailures cộng n lần luật bị tính lỗi với mã code. n bằng 0 thì không làm gì,
+// để mã chưa từng xảy ra không hiện thành một đường toàn số 0.
+func (l *Ledger) countFailures(code string, n int) {
+	if n > 0 {
+		l.failures.WithLabelValues(code).Add(float64(n))
+	}
+}
 
 // abandonedAfterSQL cho PostgreSQL tự huỷ giao dịch khi bên gọi im lặng quá 30
 // giây. Máy chạy dịch vụ mất điện hay mất mạng giữa giao dịch thì PostgreSQL vẫn
@@ -152,35 +187,32 @@ type querier interface {
 // đọc kho phải trả đúng eventread.ErrTooHeavy và *eventread.ProgramError: lỗi của
 // luật mà trả dạng khác thì luật đứng yên ở lát đó và không có khoảng trống nào.
 func Transient(cause error) bool {
-	return !errors.Is(cause, ErrHoldsChanged) && !errors.Is(cause, eventread.ErrTooHeavy) && !ruleFault(cause)
+	return !errors.Is(cause, ErrHoldsChanged) && FaultCode(cause) == ""
 }
 
-// ruleFault cho biết lỗi nằm ở chính luật hoặc dữ liệu của nó, nên làm lại vẫn
-// lỗi: câu truy vấn không dịch được (pipe.ErrInvalid), kho từ chối câu đã dịch, hoặc
-// PostgreSQL từ chối dữ liệu (SQLSTATE lớp 22 và 23). Lỗi khoá, mất kết nối hay
-// thiếu quyền không thuộc loại này.
-func ruleFault(cause error) bool {
-	if errors.Is(cause, pipe.ErrInvalid) {
-		return true
-	}
-	if _, ok := errors.AsType[*eventread.ProgramError](cause); ok {
-		return true
-	}
-	pg, ok := errors.AsType[*pgconn.PgError](cause)
-	return ok && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23"))
-}
-
-// faultCode trả mã ngắn của lỗi cho cột scan_task.last_error. Không trả thông
-// điệp gốc, vì nó có thể chép giá trị trong sự kiện.
-func faultCode(cause error) string {
+// FaultCode trả mã ngắn khi cause là lỗi của luật, của dữ liệu của nó hoặc của lát,
+// tức là làm lại y như cũ vẫn lỗi:
+//
+//	QUERY_INVALID    câu truy vấn hoặc trường thực thể không dịch được
+//	CLICKHOUSE_<mã>  kho từ chối câu đã dịch
+//	SQLSTATE_<mã>    PostgreSQL từ chối dữ liệu, chỉ lớp 22 và 23
+//	TOO_HEAVY        kho không đọc nổi lát; chia nhỏ lát thì có thể được
+//
+// Trả rỗng với mọi lỗi khác, gồm lỗi khoá, mất kết nối và thiếu quyền. Mã này vào
+// cột scan_task.last_error, số đo và log. Thông điệp gốc của các lỗi trên không
+// được ghi ra đó, vì nó có thể chép giá trị trong sự kiện hoặc câu người dùng gõ.
+func FaultCode(cause error) string {
 	if errors.Is(cause, pipe.ErrInvalid) {
 		return invalidQueryCode
 	}
 	if program, ok := errors.AsType[*eventread.ProgramError](cause); ok {
 		return "CLICKHOUSE_" + program.Code
 	}
-	if pg, ok := errors.AsType[*pgconn.PgError](cause); ok {
+	if pg, ok := errors.AsType[*pgconn.PgError](cause); ok && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23")) {
 		return "SQLSTATE_" + pg.Code
 	}
-	return tooHeavyCode // Loại lỗi còn lại được tính cho luật.
+	if errors.Is(cause, eventread.ErrTooHeavy) {
+		return tooHeavyCode
+	}
+	return ""
 }

@@ -1,0 +1,233 @@
+package detectionengine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
+	"github.com/duongbui234/edr-server-go/internal/pipe"
+)
+
+const (
+	// filterLanes là số goroutine chạy luật lọc (LLD 06.16 mục 9). Hai goroutine để
+	// một luật đang đọc bù hoặc đang lỗi không làm trễ các luật còn lại.
+	filterLanes = 2
+	// idleWait là nhịp hỏi việc khi không có luật nào đến hạn. Luật tức thời đến hạn
+	// ở đầu mỗi giây, nên nhịp này cộng thẳng vào độ trễ của cảnh báo.
+	idleWait = 200 * time.Millisecond
+	// maxRetryWait là thời gian chờ dài nhất giữa hai lần thử khi hạ tầng lỗi (mục 6.3).
+	maxRetryWait = 30 * time.Second
+
+	// claimTimeout là hạn của lần nhận việc: một câu SQL ngắn.
+	claimTimeout = 10 * time.Second
+	// turnTimeout là hạn từ lúc nhận việc tới lúc ghi xong. Cộng releaseTimeout vẫn
+	// phải dưới 2 phút giữ việc của sổ khớp: quá mức đó thì bản khác nhận lại lô và
+	// lượt này đọc kho cho không. Câu đọc kho tự dừng sau 30 giây ở phía kho, nên hạn
+	// này chỉ chạm tới khi có kết nối treo.
+	turnTimeout = 90 * time.Second
+	// horizonTimeout là hạn hỏi mốc an toàn, lời gọi đầu tiên của lượt tới kho. Ngắn
+	// để kho đứt mạng được nhận ra sớm, không phải sau cả turnTimeout.
+	horizonTimeout = 10 * time.Second
+	// releaseTimeout là hạn ghi lượt lỗi và trả việc.
+	releaseTimeout = 10 * time.Second
+)
+
+// pace cho vòng quét biết làm gì sau một lượt.
+type pace uint8
+
+// Ba kết quả của một lượt.
+const (
+	rest pace = iota // Không có việc đến hạn: nghỉ idleWait rồi hỏi lại.
+	next             // Xong một lượt, kể cả lượt lỗi vì chính luật: có thể còn việc, hỏi ngay.
+	down             // Kho, PostgreSQL hoặc Agent Management đang lỗi: việc nào cũng sẽ lỗi như nhau nên chờ tăng dần.
+)
+
+// runLane gọi turn liên tục tới khi ctx bị huỷ. Đây là nhịp của một goroutine quét.
+//
+// Tham số turn chạy trọn một lượt rồi trả về; nó tự ghi log lỗi của mình.
+func runLane(ctx context.Context, turn func(context.Context) pace) {
+	timer := time.NewTimer(0) // Lượt đầu chạy ngay.
+	defer timer.Stop()
+	failures := 0 // Số lượt lỗi hạ tầng liên tiếp, quyết định thời gian chờ.
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		var wait time.Duration
+		switch turn(ctx) {
+		case rest:
+			// Không đặt lại failures: PostgreSQL trả lời được chưa có nghĩa là kho sự
+			// kiện đã sống lại. Hai goroutine cùng làn cũng thường giữ việc của nhau.
+			wait = idleWait
+		case next:
+			failures = 0
+		case down:
+			failures++
+			wait = ledger.Backoff(failures, maxRetryWait)
+		}
+		timer.Reset(wait)
+	}
+}
+
+// scanner chạy các lượt quét luật lọc (LLD 06.16 mục 6, bước 1 tới 5). Nhiều
+// goroutine dùng chung một scanner được: mọi trạng thái nằm trong sổ khớp.
+type scanner struct {
+	book    *ledger.Ledger
+	store   *eventread.Store
+	holds   ledger.FetchHolds   // Lấy phạm vi bị chặn từ Agent Management.
+	limit   int                 // M của mục 4.2: số sự kiện nhiều nhất một luật được khớp trong một lát.
+	release time.Duration       // Hạn ghi lượt lỗi và trả việc, đã tính phần dành cho lúc dịch vụ dừng.
+	took    prometheus.Observer // edr_detection_scan_duration_seconds của luật lọc.
+	wake    func()              // Báo vòng gửi outbox có thể vừa có bản tin mới. Không được chặn.
+	log     *slog.Logger
+}
+
+// turn nhận một lô luật đến hạn, đọc lát kế tiếp của lô và ghi kết quả.
+//
+// Lỗi sau khi nhận việc đi qua Ledger.Fail: nó giữ mốc, trả việc và tự quyết có
+// tính lỗi cho luật không. Dịch vụ dừng giữa lượt cũng đi đường này, để lần chạy
+// sau nhận lại việc ngay thay vì chờ hết 2 phút giữ việc.
+func (s *scanner) turn(ctx context.Context) pace {
+	claimCtx, cancel := context.WithTimeout(ctx, claimTimeout)
+	lot, err := s.book.Claim(claimCtx, ledger.Filters)
+	cancel()
+	if err != nil {
+		if ctx.Err() == nil { // Dịch vụ đang dừng thì lỗi huỷ là bình thường.
+			s.log.WarnContext(ctx, "chưa nhận được việc quét, sẽ thử lại", "err", err)
+		}
+		return down
+	}
+	if lot == nil {
+		return rest
+	}
+	turnCtx, cancel := context.WithTimeout(ctx, turnTimeout)
+	defer cancel()
+	slice, err := s.scan(turnCtx, lot)
+	if err == nil {
+		s.wake()
+		return next
+	}
+	return s.fail(ctx, lot, slice, err)
+}
+
+// scan chạy bước 2 tới 5 cho lô vừa nhận: phạm vi bị chặn, mốc an toàn, đọc lát,
+// ghi kết quả.
+//
+// Trả lát đã chọn (rỗng khi lỗi trước bước đó) và lỗi để turn đưa vào Ledger.Fail.
+// Đồng hồ kho vừa lùi thì đưa mốc của mọi luật về trước và coi như xong lượt.
+func (s *scanner) scan(ctx context.Context, lot *ledger.Lot) (eventread.Slice, error) {
+	holds, seq, err := s.book.SyncHolds(ctx, s.holds)
+	if err != nil {
+		return eventread.Slice{}, err
+	}
+	horizonCtx, cancel := context.WithTimeout(ctx, horizonTimeout)
+	horizon, err := s.store.Horizon(horizonCtx) // Sau Claim: hỏi trước thì trông giống đồng hồ kho vừa lùi (mục 6.1).
+	cancel()
+	if err != nil {
+		return eventread.Slice{}, err
+	}
+	slice, err := lot.Slice(horizon)
+	if errors.Is(err, ledger.ErrStoreClockBack) {
+		s.log.WarnContext(ctx, "đồng hồ kho sự kiện vừa bị chỉnh lùi, đưa mốc của mọi luật về trước", "horizon", horizon.Safe)
+		return eventread.Slice{}, s.book.Rewind(ctx, lot, horizon.Safe)
+	}
+	if err != nil {
+		return eventread.Slice{}, err
+	}
+	var res eventread.Result
+	if !slice.Empty() { // Lát rỗng thì không dịch luật: chưa đọc kho thì chưa tính lỗi cho luật nào.
+		if res, err = s.read(ctx, lot, holds, slice); err != nil {
+			return slice, err
+		}
+	}
+	return slice, s.book.Commit(ctx, lot, seq, slice, res)
+}
+
+// read dịch mọi luật của lô rồi chạy chúng trên lát bằng một câu truy vấn.
+//
+// Trả lỗi bọc pipe.ErrInvalid khi có luật không dịch được, hoặc lỗi của
+// eventread.View.Scan. Lỗi không chứa câu truy vấn của người dùng.
+func (s *scanner) read(ctx context.Context, lot *ledger.Lot, holds eventread.Holds, slice eventread.Slice) (eventread.Result, error) {
+	programs := make([]pipe.Program, len(lot.Rules))
+	for i, r := range lot.Rules {
+		program, err := compile(r)
+		if err != nil {
+			return eventread.Result{}, fmt.Errorf("luật %s phiên bản %d: %w", r.ID, r.Version, err)
+		}
+		programs[i] = program
+	}
+	// Luật chạy trên mọi nhóm; ai được xem cảnh báo thì Alert Management lọc.
+	view, err := eventread.Open(s.store, holds, eventread.Scope{All: true}, time.Now())
+	if err != nil {
+		return eventread.Result{}, fmt.Errorf("mở lượt đọc kho: %w", err)
+	}
+	start := time.Now()
+	res, err := view.Scan(ctx, programs, slice, s.limit)
+	if err == nil || errors.Is(err, eventread.ErrTooHeavy) {
+		// Tính cả lát quá nặng. Bỏ nó ra thì đúng lúc kho chậm nhất, số đo lại đẹp nhất.
+		s.took.Observe(time.Since(start).Seconds())
+	}
+	return res, err
+}
+
+// compile dịch truy vấn của luật r. Lỗi nào cũng bọc pipe.ErrInvalid, tức lỗi của
+// luật, và chỉ nêu vị trí: thông điệp của pipe chép phần người dùng gõ, không được
+// vào log.
+func compile(r ledger.Rule) (pipe.Program, error) {
+	if r.Language != "pipe" {
+		return pipe.Program{}, fmt.Errorf("%w: ngôn ngữ %s chưa chạy được", pipe.ErrInvalid, r.Language)
+	}
+	query, err := pipe.Parse(r.Query)
+	if bad, ok := errors.AsType[*pipe.Error](err); ok {
+		return pipe.Program{}, fmt.Errorf("%w: sai ở ký tự %d", pipe.ErrInvalid, bad.Problems[0].Pos+1)
+	}
+	if err != nil {
+		return pipe.Program{}, pipe.ErrInvalid
+	}
+	program, err := pipe.Compile(query, r.EntityFields)
+	if err != nil {
+		return pipe.Program{}, fmt.Errorf("%w: có trường thực thể không dịch được", pipe.ErrInvalid)
+	}
+	return program, nil
+}
+
+// fail ghi lượt lỗi vào sổ khớp, ghi log và chọn nhịp kế tiếp.
+//
+// Tham số:
+//   - ctx:   ctx của vòng quét. Có thể đã bị huỷ vì dịch vụ dừng.
+//   - lot:   lô đang giữ.
+//   - slice: lát đang đọc, rỗng khi lỗi trước bước chọn lát.
+//   - cause: lỗi của lượt.
+func (s *scanner) fail(ctx context.Context, lot *ledger.Lot, slice eventread.Slice, cause error) pace {
+	// Tách khỏi tín hiệu dừng: ctx đã huỷ thì câu trả việc không chạy được.
+	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.release)
+	defer cancel()
+	if err := s.book.Fail(releaseCtx, lot, slice, cause); err != nil {
+		s.log.ErrorContext(ctx, "không trả được việc quét, việc tự về hàng chờ sau 2 phút", "err", err)
+		return down
+	}
+	if ctx.Err() != nil {
+		return down // Dịch vụ đang dừng, lượt bị huỷ giữa chừng là bình thường.
+	}
+	if errors.Is(cause, ledger.ErrHoldsChanged) {
+		s.log.InfoContext(ctx, "phạm vi bị chặn vừa đổi, đọc lại lát")
+		return next
+	}
+	if code := ledger.FaultCode(cause); code != "" {
+		// Chỉ ghi mã: thông điệp gốc có thể chép giá trị trong sự kiện. Lô nhiều luật
+		// thì chưa biết luật nào hỏng, sổ khớp cho từng luật chạy riêng ở lượt sau.
+		s.log.WarnContext(ctx, "lượt quét lỗi vì luật hoặc lát quá nặng", "code", code, "rules", len(lot.Rules),
+			"first_rule_id", lot.Rules[0].ID, "from", slice.From, "to", slice.To)
+		return next
+	}
+	s.log.WarnContext(ctx, "chưa quét được, giữ mốc và thử lại", "err", cause)
+	return down
+}

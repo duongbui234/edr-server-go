@@ -7,45 +7,102 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 )
 
-// horizonScrapeTimeout là hạn hỏi kho trong một lần scrape, ngắn hơn
-// scrape_timeout 5 giây của Prometheus để scrape không treo khi kho chậm.
-const horizonScrapeTimeout = 2 * time.Second
+// scrapeTimeout là hạn của mỗi lần hỏi kho và PostgreSQL trong một lần scrape. Hai
+// lần nối tiếp vẫn ngắn hơn scrape_timeout 5 giây của Prometheus, để một bên treo
+// không làm mất số đo của bên kia.
+const scrapeTimeout = 2 * time.Second
 
-// horizonCollector xuất edr_detection_horizon_lag_seconds: giờ kho trừ mốc đọc an
-// toàn (LLD 06.16 mục 4.1). Hỏi kho mỗi lần scrape thay vì lấy số của vòng quét,
-// vì số này phải có cả khi chưa bật luật nào.
+// newScanDuration tạo edr_detection_scan_duration_seconds: thời gian kho chạy một
+// lát, theo loại luật (LLD 06.16 mục 12). Khoang cuối là 30 giây vì kho tự dừng câu
+// truy vấn ở mức đó.
 //
-// Cảnh báo: max(edr_detection_horizon_lag_seconds) > 30. Một INSERT đang treo giữ
-// mốc đứng yên, và mọi luật dừng theo.
-type horizonCollector struct {
+// Cảnh báo: histogram_quantile(0.95, sum by (le, type) (rate(edr_detection_scan_duration_seconds_bucket[5m]))) > 1.
+func newScanDuration() *prometheus.HistogramVec {
+	return prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "edr_detection_scan_duration_seconds",
+		Help:    "Time the event store took to run one scan slice, by rule type.",
+		Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30},
+	}, []string{"type"})
+}
+
+// stateCollector xuất các số đo tính lúc scrape (LLD 06.16 mục 12): độ chậm của mốc
+// an toàn và của luật, khoảng trống phát hiện, outbox. Hỏi kho và sổ khớp mỗi lần
+// scrape thay vì lấy số của vòng quét, vì các số này phải có cả khi vòng quét đứng.
+//
+// Cảnh báo vận hành:
+//
+//	max(edr_detection_horizon_lag_seconds) > 30     một INSERT đang treo giữ mốc đứng yên, mọi luật dừng theo
+//	max(edr_detection_scan_lag_seconds) > 60        có luật chậm lịch
+//	max(edr_detection_outbox_oldest_seconds) > 60   Redpanda không nhận bản tin
+//	max(edr_detection_gaps{reason="failed"}) > 0 or max(edr_detection_gaps{state="lost"}) > 0
+type stateCollector struct {
 	horizon func(context.Context) (eventread.Horizon, error) // Store.Horizon.
+	backlog func(context.Context) (ledger.Backlog, error)    // Ledger.Backlog.
 	log     *slog.Logger                                     // Báo lỗi đọc.
-	lag     *prometheus.Desc                                 // Mô tả số đo.
+
+	horizonLag, scanLag, gaps, waiting, oldest *prometheus.Desc // Mô tả từng số đo.
 }
 
-// newHorizonCollector tạo collector hỏi mốc bằng horizon và báo lỗi qua log. Run
-// đăng ký nó vào registry của tiến trình.
-func newHorizonCollector(horizon func(context.Context) (eventread.Horizon, error), log *slog.Logger) *horizonCollector {
-	return &horizonCollector{horizon: horizon, log: log, lag: prometheus.NewDesc("edr_detection_horizon_lag_seconds",
-		"Event store clock minus the safe read horizon.", nil, nil)}
+// newStateCollector tạo collector hỏi kho bằng horizon, hỏi sổ khớp bằng backlog và
+// báo lỗi qua log. Run đăng ký nó vào registry của tiến trình.
+func newStateCollector(horizon func(context.Context) (eventread.Horizon, error), backlog func(context.Context) (ledger.Backlog, error), log *slog.Logger) *stateCollector {
+	desc := func(name, help string, labels ...string) *prometheus.Desc {
+		return prometheus.NewDesc("edr_detection_"+name, help, labels, nil)
+	}
+	return &stateCollector{
+		horizon: horizon, backlog: backlog, log: log,
+		horizonLag: desc("horizon_lag_seconds", "Event store clock minus the safe read horizon."),
+		scanLag:    desc("scan_lag_seconds", "Event store clock minus the slowest live rule's position and period."),
+		gaps:       desc("gaps", "Unfinished or lost detection gaps, by reason and state.", "reason", "state"),
+		waiting:    desc("outbox_waiting", "Alert messages not yet acknowledged by the broker."),
+		oldest:     desc("outbox_oldest_seconds", "Age of the oldest alert message not yet acknowledged."),
+	}
 }
 
-// Describe gửi mô tả số đo cho registry.
-func (c *horizonCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.lag }
+// Describe gửi mô tả các số đo cho registry.
+func (c *stateCollector) Describe(ch chan<- *prometheus.Desc) {
+	for _, d := range []*prometheus.Desc{c.horizonLag, c.scanLag, c.gaps, c.waiting, c.oldest} {
+		ch <- d
+	}
+}
 
-// Collect hỏi mốc rồi gửi độ chậm. Không hỏi được kho thì không gửi số nào: gửi 0
-// sẽ tắt nhầm cảnh báo đang bật.
-func (c *horizonCollector) Collect(ch chan<- prometheus.Metric) {
-	ctx, cancel := context.WithTimeout(context.Background(), horizonScrapeTimeout)
-	defer cancel()
-	h, err := c.horizon(ctx)
-	if err != nil {
-		c.log.WarnContext(ctx, "không đọc được mốc đọc an toàn", "err", err)
+// Collect hỏi kho và sổ khớp rồi gửi số đo. Bên nào không trả lời thì không gửi số
+// của bên đó: gửi 0 sẽ tắt nhầm cảnh báo đang bật.
+func (c *stateCollector) Collect(ch chan<- prometheus.Metric) {
+	gauge := func(d *prometheus.Desc, value float64, labels ...string) {
+		ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, value, labels...)
+	}
+	h, storeErr := ask(c.horizon)
+	if storeErr != nil {
+		c.log.Warn("không đọc được mốc đọc an toàn", "err", storeErr)
+	} else {
+		// Hai giờ cùng lấy từ đồng hồ kho nên hiệu số không bao giờ âm.
+		gauge(c.horizonLag, h.StoreNow.Sub(h.Safe).Seconds())
+	}
+	b, bookErr := ask(c.backlog)
+	if bookErr != nil {
+		c.log.Warn("không đọc được tồn đọng của sổ khớp", "err", bookErr)
 		return
 	}
-	// Hai giờ cùng lấy từ đồng hồ kho nên hiệu số không bao giờ âm.
-	ch <- prometheus.MustNewConstMetric(c.lag, prometheus.GaugeValue, h.StoreNow.Sub(h.Safe).Seconds())
+	for kind, n := range b.Gaps {
+		gauge(c.gaps, float64(n), kind.Reason, kind.State)
+	}
+	gauge(c.waiting, float64(b.Waiting))
+	gauge(c.oldest, b.Oldest.Seconds())
+	if storeErr == nil && !b.Due.IsZero() {
+		// Mốc của luật cũng theo đồng hồ kho. Âm nghĩa là chưa tới lượt kế tiếp.
+		gauge(c.scanLag, max(h.StoreNow.Sub(b.Due).Seconds(), 0))
+	}
+}
+
+// ask gọi query với hạn scrapeTimeout. Collector của Prometheus không nhận context,
+// nên hạn này là thứ duy nhất dừng được một lần hỏi bị treo.
+func ask[T any](query func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), scrapeTimeout)
+	defer cancel()
+	return query(ctx)
 }

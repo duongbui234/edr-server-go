@@ -12,7 +12,7 @@ import (
 )
 
 // Mã lỗi trong scan_task.last_error mà chính server đặt. Mã của kho và của
-// PostgreSQL do faultCode ghép.
+// PostgreSQL do FaultCode ghép.
 const (
 	tooHeavyCode     = "TOO_HEAVY"     // Kho không đọc nổi lát.
 	tooManyCode      = "TOO_MANY"      // Luật khớp quá nhiều sự kiện trong lát.
@@ -36,7 +36,8 @@ const (
 //
 // Trả lỗi khi chính lần ghi này lỗi. Khi đó thẻ tự hết hạn sau 2 phút.
 func (l *Ledger) Fail(ctx context.Context, lot *Lot, slice eventread.Slice, cause error) error {
-	return l.inTx(ctx, func(tx *sql.Tx) error {
+	blamed := 0
+	if err := l.inTx(ctx, func(tx *sql.Tx) error {
 		held, err := lockLot(ctx, tx, lot, nil)
 		if err != nil {
 			return err
@@ -48,11 +49,16 @@ func (l *Ledger) Fail(ctx context.Context, lot *Lot, slice eventread.Slice, caus
 		case errors.Is(cause, ErrHoldsChanged) || Transient(cause):
 			return release(ctx, tx, tasksIn(lot, held, current))
 		case errors.Is(cause, eventread.ErrTooHeavy):
-			return tooHeavy(ctx, tx, lot, held, current, slice, tooHeavyCode)
+			blamed, err = tooHeavy(ctx, tx, lot, held, current, slice, tooHeavyCode)
 		default:
-			return blame(ctx, tx, lot, held, current, slice, faultCode(cause))
+			blamed, err = blame(ctx, tx, lot, held, current, slice, FaultCode(cause))
 		}
-	})
+		return err
+	}); err != nil {
+		return err
+	}
+	l.countFailures(FaultCode(cause), blamed)
+	return nil
 }
 
 // tooHeavy xử lý các luật ở tình trạng which mà lát của chúng quá nặng: đặt lát
@@ -60,21 +66,21 @@ func (l *Ledger) Fail(ctx context.Context, lot *Lot, slice eventread.Slice, caus
 // nằm trong PostgreSQL nên lần nhận sau không dò lại từ đầu.
 //
 // Lát đã ngắn nhất, hoặc đọc gọn mà vẫn quá nặng, thì chia nữa không giúp gì nên
-// tính là lỗi của luật với mã code.
-func tooHeavy(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which standing, slice eventread.Slice, code string) error {
+// tính là lỗi của luật với mã code. Trả số luật bị tính lỗi, như blame.
+func tooHeavy(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which standing, slice eventread.Slice, code string) (int, error) {
 	length := slice.To.Sub(slice.From)
 	if slice.Compact || length <= minSlice {
 		return blame(ctx, tx, lot, held, which, slice, code)
 	}
 	tasks := tasksIn(lot, held, which)
 	if len(tasks) == 0 {
-		return nil
+		return 0, nil
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE scan_task SET slice_seconds = $2, claim_id = NULL, claimed_until = NULL, next_run_at = clock_timestamp()
 		WHERE task_id = ANY($1::uuid[])`, tasks, int64(max(length/2, minSlice)/time.Second)); err != nil {
-		return fmt.Errorf("giảm độ dài lát: %w", err)
+		return 0, fmt.Errorf("giảm độ dài lát: %w", err)
 	}
-	return nil
+	return 0, nil
 }
 
 // blame tính một lần lỗi cho mỗi luật ở tình trạng which và trả việc của chúng.
@@ -82,35 +88,39 @@ func tooHeavy(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which s
 // Tham số:
 //   - slice: lát bị lỗi, thành khoảng trống khi luật đã lỗi đủ số lần.
 //   - code:  mã lỗi cho cột last_error.
-func blame(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which standing, slice eventread.Slice, code string) error {
+//
+// Trả số luật bị tính lỗi, để cộng vào số đo sau khi giao dịch commit.
+func blame(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which standing, slice eventread.Slice, code string) (int, error) {
+	blamed := 0
 	for i, r := range lot.Rules {
 		if held[i].state != which {
 			continue
 		}
+		blamed++
 		failures := held[i].failures + 1
 		var wait time.Duration // 0: chạy lại ngay.
 		switch {
 		case lot.gap:
-			wait = backoff(failures, maxGapBackoff)
+			wait = Backoff(failures, maxGapBackoff)
 		case len(lot.Rules) > 1:
 			// Chưa biết luật nào hỏng. failures khác 0 làm Claim cho từng luật chạy
 			// riêng: luật tốt đọc xong thì về 0 và nhập lại lô, luật hỏng lộ ra.
 		case failures >= maxFailures && !slice.Empty():
 			if err := skip(ctx, tx, lot, r, slice, code); err != nil {
-				return err
+				return 0, err
 			}
 			continue
 		default:
-			wait = backoff(failures, maxRuleBackoff)
+			wait = Backoff(failures, maxRuleBackoff)
 		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE scan_task SET failures = failures + 1, last_error = $2, claim_id = NULL, claimed_until = NULL,
 			  next_run_at = clock_timestamp() + make_interval(secs => $3)
 			WHERE task_id = $1`, r.task, code, wait.Seconds()); err != nil {
-			return fmt.Errorf("ghi lần lỗi của luật: %w", err)
+			return 0, fmt.Errorf("ghi lần lỗi của luật: %w", err)
 		}
 	}
-	return nil
+	return blamed, nil
 }
 
 // skip ghi khoảng trống cho lát mà luật r đã lỗi nhiều lần, rồi dời mốc qua lát
@@ -130,10 +140,13 @@ func skip(ctx context.Context, tx *sql.Tx, lot *Lot, r Rule, slice eventread.Sli
 	return nil
 }
 
-// backoff trả thời gian chờ trước lần thử kế tiếp: 1, 2, 4… giây, không quá limit.
+// Backoff trả thời gian chờ trước lần thử kế tiếp: 1, 2, 4… giây, không quá limit.
 // Phần ngẫu nhiên rút ngắn tối đa một nửa, để nhiều luật cùng lỗi không cùng gọi
 // kho lại một lúc. Chỉ rút ngắn: Claim coi giờ hẹn xa hơn limit là đồng hồ lùi.
-func backoff(failures int, limit time.Duration) time.Duration {
+//
+// Tham số failures là số lần lỗi liên tiếp, từ 1. Vòng quét và vòng gửi outbox cũng
+// dùng hàm này để chờ khi hạ tầng lỗi.
+func Backoff(failures int, limit time.Duration) time.Duration {
 	wait := min(time.Second<<min(failures-1, 12), limit) // Chặn số lần dịch bit: luật lỗi cả tháng có failures rất lớn, dịch quá thì tràn số.
 	return wait/2 + rand.N(wait/2)                       // #nosec G404 -- chỉ để rải đều giờ thử lại, không phải giá trị bí mật.
 }
