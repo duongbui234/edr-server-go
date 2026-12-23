@@ -3,8 +3,9 @@
 // trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
 // internal/contract/alertmanagementcontract.
 //
-// Tệp này mới có phần đọc danh sách và chi tiết. Đếm, đổi trạng thái, xuất tệp
-// và các bộ lọc còn lại thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+// Tệp này có phần đọc danh sách, chi tiết, đếm và đổi trạng thái. Sự kiện mẫu,
+// xuất tệp và các bộ lọc còn lại thêm sau, theo đúng số trường đã ghi ở 06.19
+// mục 9.1.
 syntax = "proto3";
 
 package edr.internal.alertmanagement.v1;
@@ -24,6 +25,16 @@ service AlertManagementService {
   // nói rõ là trường hợp nào. Mỗi lần trả NOT_FOUND ghi một dòng kiểm toán,
   // không ghi được thì trả UNAVAILABLE.
   rpc GetAlert(GetAlertRequest) returns (GetAlertResponse);
+  // CountAlerts đếm theo trạng thái và mức độ cho dashboard, và đếm cảnh báo đã
+  // xử lý còn tiếp diễn cho đầu trang Cảnh báo. Lỗi như ListAlerts.
+  rpc CountAlerts(CountAlertsRequest) returns (CountAlertsResponse);
+  // SetAlertStatus đổi trạng thái 1 tới 100 cảnh báo, hoặc không đổi cái nào.
+  // Có cảnh báo không đổi được thì trả OK với problems khác rỗng và không ghi
+  // gì. Lỗi: PERMISSION_DENIED khi vai trò là Read-only, INVALID_ARGUMENT khi
+  // danh sách rỗng, quá 100, trùng ID, lý do sai khuôn, thiếu lý do khi chuyển
+  // sang FALSE_POSITIVE (ALERT_REASON_REQUIRED) hoặc actor thiếu tên đăng nhập,
+  // UNAVAILABLE khi không ghi được kiểm toán.
+  rpc SetAlertStatus(SetAlertStatusRequest) returns (SetAlertStatusResponse);
 }
 
 // Trạng thái xử lý, cùng nghĩa với cột alert.status.
@@ -47,6 +58,7 @@ enum AlertSource {
 // Bộ lọc của danh sách. Danh sách rỗng nghĩa là không lọc.
 message AlertFilter {
   repeated AlertStatus statuses = 1; // Trạng thái cần lấy.
+  bool still_active = 4; // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn.
 }
 
 // Yêu cầu một trang cảnh báo.
@@ -85,6 +97,7 @@ message Alert {
   optional uint64 events_after_close = 18; // Số lần thêm sau khi đóng; vắng mặt khi đang mở.
   uint32 agent_count = 19; // Số bản cài khác nhau trong phạm vi người xem.
   string latest_hostname = 20; // Tên Máy thấy gần nhất trong phạm vi; rỗng khi không có hoặc chưa biết.
+  string account_name = 21; // Tên đăng nhập khi thực thể là một tài khoản; rỗng khi không phải hoặc chưa biết.
 }
 
 // Yêu cầu hồ sơ một cảnh báo.
@@ -93,14 +106,14 @@ message GetAlertRequest {
   string alert_id = 2; // 64 ký tự hex.
 }
 
-// Hồ sơ đầy đủ. Số 5 dành cho sự kiện mẫu, số 7 cho lịch sử trạng thái (06.19
-// mục 9.1).
+// Hồ sơ đầy đủ. Số 5 dành cho sự kiện mẫu (06.19 mục 9.1).
 message GetAlertResponse {
   Alert alert = 1; // Các trường như ở danh sách.
   string description = 2; // Mô tả luật.
   repeated AlertAgent agents = 3; // Trong phạm vi, thấy gần nhất trước, tối đa 1.000. Tổng số ở alert.agent_count.
   bool agents_outside_scope = 4; // true: còn Máy mà người xem không có quyền.
   repeated AlertObservable observables = 6; // Tối đa 100, của cả cảnh báo.
+  repeated AlertStatusChange history = 7; // Mới nhất trước.
   repeated AlertPulse pulses = 8; // 200 bản tin gần nhất, mới trước, để vẽ nhịp xuất hiện.
 }
 
@@ -124,4 +137,58 @@ message AlertObservable {
 message AlertPulse {
   google.protobuf.Timestamp received_at = 1; // Giờ nhận bản tin.
   uint64 event_count = 2; // Số sự kiện mới của bản tin; 0 khi chỉ báo còn tiếp diễn.
+}
+
+// Yêu cầu số liệu đếm.
+message CountAlertsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  AlertFilter filter = 2; // Dùng chung bộ lọc; thường chỉ đặt khoảng giờ.
+}
+
+// Số cảnh báo theo trạng thái và mức độ.
+message CountAlertsResponse {
+  repeated AlertTally tallies = 1; // Chỉ các cặp có ít nhất một cảnh báo.
+  uint64 still_active = 2; // Đã xử lý nhưng còn tiếp diễn.
+}
+
+// Một ô của bảng đếm.
+message AlertTally {
+  AlertStatus status = 1; // Hàng.
+  uint32 severity_id = 2; // Cột.
+  uint64 count = 3; // Số cảnh báo.
+}
+
+// Một lần đổi trạng thái.
+message AlertStatusChange {
+  AlertStatus from = 1; // Trạng thái cũ.
+  AlertStatus to = 2; // Trạng thái mới.
+  string reason = 3; // Lý do, có thể rỗng.
+  string changed_by = 4; // Tên đăng nhập lúc đổi.
+  google.protobuf.Timestamp changed_at = 5; // Giờ đổi.
+}
+
+// Đổi trạng thái nhiều cảnh báo.
+message SetAlertStatusRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đổi, ghi vào lịch sử và kiểm toán.
+  repeated AlertRef alerts = 2; // 1 tới 100 cảnh báo, không trùng ID.
+  AlertStatus status = 3; // Trạng thái mới, khác NEW.
+  string reason = 4; // Một dòng tối đa 500 ký tự. Bắt buộc khi status là FALSE_POSITIVE, còn lại có thể rỗng.
+}
+
+// Một cảnh báo và số thứ tự trạng thái người dùng đang nhìn thấy.
+message AlertRef {
+  string alert_id = 1; // 64 ký tự hex.
+  int64 status_seq = 2; // Khác giá trị hiện tại thì trả ALERT_CHANGED.
+}
+
+// Kết quả đổi trạng thái.
+message SetAlertStatusResponse {
+  repeated Alert alerts = 1; // Giá trị sau khi đổi, đúng thứ tự yêu cầu; rỗng khi có problems.
+  repeated AlertProblem problems = 2; // Khác rỗng: không cảnh báo nào được đổi.
+}
+
+// Lý do một cảnh báo không đổi được.
+message AlertProblem {
+  string alert_id = 1; // Cảnh báo gặp vấn đề.
+  string reason = 2; // ALERT_NOT_FOUND, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
 }

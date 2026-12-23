@@ -80,7 +80,8 @@ const sampleJSON = `"alert_id":"0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f
 	"entity_fields":["user.uid"],"entity_value":"8767b332-a783-46d3-a8b8-1a2755469109",
 	"event_count":1000,"partial":true,"first_seen_at":"2026-12-23T02:00:00.000Z",
 	"last_seen_at":"2026-12-23T02:30:00.123Z","last_received_at":"2026-12-23T02:30:01.000Z",
-	"status":"in_progress","status_seq":2,"events_after_close":null,"agent_count":0,"latest_hostname":""`
+	"status":"in_progress","status_seq":2,"events_after_close":null,"agent_count":0,"latest_hostname":"",
+	"account_name":""`
 
 // TestListAlertsJSON kiểm danh sách qua HTTP: bộ lọc và trang được chuyển đúng, danh
 // tính lấy từ phiên đã kiểm, và khuôn JSON mà Web Console đọc.
@@ -117,13 +118,18 @@ func TestGetAlertJSON(t *testing.T) {
 		Agents:      []*alertsv1.AlertAgent{{AgentId: "6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11", LastSeenAt: seen}},
 		Observables: []*alertsv1.AlertObservable{{Name: "src_endpoint.ip", TypeId: 2, Value: "198.51.100.7"}},
 		Pulses:      []*alertsv1.AlertPulse{{ReceivedAt: seen}, {ReceivedAt: seen, EventCount: 1000}},
+		History: []*alertsv1.AlertStatusChange{{
+			From: alertsv1.AlertStatus_ALERT_STATUS_NEW, To: alertsv1.AlertStatus_ALERT_STATUS_IN_PROGRESS,
+			Reason: "đang xem", ChangedBy: "an", ChangedAt: seen,
+		}},
 	}}
 	w := alertGateway(t, "alerts.read", client)("/api/v1/alerts/" + sampleID)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{`+sampleJSON+`,"description":"Sai mật khẩu năm lần","agents_outside_scope":true,
 		"agents":[{"agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","group_id":"","hostname":"","last_seen_at":"2026-12-23T02:30:00.000Z"}],
 		"observables":[{"name":"src_endpoint.ip","type_id":2,"value":"198.51.100.7"}],
-		"pulses":[{"received_at":"2026-12-23T02:30:00.000Z","event_count":0},{"received_at":"2026-12-23T02:30:00.000Z","event_count":1000}]}`,
+		"pulses":[{"received_at":"2026-12-23T02:30:00.000Z","event_count":0},{"received_at":"2026-12-23T02:30:00.000Z","event_count":1000}],
+		"history":[{"from":"new","to":"in_progress","reason":"đang xem","changed_by":"an","changed_at":"2026-12-23T02:30:00.000Z"}]}`,
 		w.Body.String())
 	require.Equal(t, sampleID, client.get.GetAlertId())
 	require.Equal(t, "read_only", client.get.GetActor().GetRole())
@@ -140,6 +146,7 @@ func TestAlertRoutesRefuseBadInput(t *testing.T) {
 		"/api/v1/alerts?status=new&status=resolved", "/api/v1/alerts?severity=3", "/api/v1/alerts?limit=0",
 		"/api/v1/alerts?limit=-1", "/api/v1/alerts?limit=nhiều", "/api/v1/alerts?cursor=", "/api/v1/alerts?%zz",
 		"/api/v1/alerts/" + strings.ToUpper(sampleID), "/api/v1/alerts/123", "/api/v1/alerts/" + sampleID + "?format=stix",
+		"/api/v1/alerts?still_active=false", "/api/v1/alerts?still_active=", "/api/v1/alerts/summary?status=new",
 	} {
 		w := get(path)
 		require.Equal(t, http.StatusBadRequest, w.Code, path)

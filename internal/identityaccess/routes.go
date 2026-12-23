@@ -15,6 +15,8 @@ import (
 var routeActions = map[string]string{
 	"GET " + alerts.AlertsPath:                alerts.AlertsRead,     // Danh sách cảnh báo trong nhóm đã cấp.
 	"GET " + alerts.AlertPath:                 alerts.AlertsRead,     // Biết ID vẫn phải Check phiên và nhóm.
+	"GET " + alerts.AlertSummaryPath:          alerts.AlertsRead,     // Số đếm trong nhóm đã cấp.
+	"POST " + alerts.AlertStatusPath:          alerts.AlertsWrite,    // Đổi trạng thái; tuyến ghi nên Check đòi Origin và CSRF.
 	"GET " + events.CollectionPath:            events.CollectionRead, // GET thụ động, kiểm lại phiên và phạm vi.
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.
@@ -52,9 +54,10 @@ var everyRole = []string{contract.RoleAdministrator, contract.RoleSOCAnalyst, co
 
 // actionRoles là bảng quyền 06.23 mục 1.2 cho phiên đầy đủ.
 var actionRoles = map[string][]string{
-	alerts.AlertsRead:                  everyRole, // Ba vai trò xem cảnh báo trong phạm vi được cấp.
-	events.EventsRead:                  everyRole, // Ba vai trò tra cứu trong phạm vi được cấp.
-	events.CollectionRead:              everyRole, // Ba vai trò chỉ nhận số liệu trong phạm vi.
+	alerts.AlertsRead:                  everyRole,                                             // Ba vai trò xem cảnh báo trong phạm vi được cấp.
+	alerts.AlertsWrite:                 {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không xử lý cảnh báo.
+	events.EventsRead:                  everyRole,                                             // Ba vai trò tra cứu trong phạm vi được cấp.
+	events.CollectionRead:              everyRole,                                             // Ba vai trò chỉ nhận số liệu trong phạm vi.
 	am.EmergencyRevokeAction:           {contract.RoleAdministrator},
 	am.EnrollmentReadAction:            {contract.RoleAdministrator},
 	am.EnrollmentDecideAction:          {contract.RoleAdministrator},

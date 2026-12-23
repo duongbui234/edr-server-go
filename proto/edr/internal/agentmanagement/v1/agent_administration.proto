@@ -67,6 +67,7 @@ message AdminActor {
   bool all_groups = 3;
   repeated string group_ids = 4;
   string ip = 5;
+  string username = 6; // Tên đăng nhập, để bên nhận ghi lịch sử đọc được; không cấp quyền.
 }
 
 message AgentGroup {

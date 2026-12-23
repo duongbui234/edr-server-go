@@ -368,6 +368,7 @@ type AdminActor struct {
 	AllGroups     bool                   `protobuf:"varint,3,opt,name=all_groups,json=allGroups,proto3" json:"all_groups,omitempty"`
 	GroupIds      []string               `protobuf:"bytes,4,rep,name=group_ids,json=groupIds,proto3" json:"group_ids,omitempty"`
 	Ip            string                 `protobuf:"bytes,5,opt,name=ip,proto3" json:"ip,omitempty"`
+	Username      string                 `protobuf:"bytes,6,opt,name=username,proto3" json:"username,omitempty"` // Tên đăng nhập, để bên nhận ghi lịch sử đọc được; không cấp quyền.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -433,6 +434,13 @@ func (x *AdminActor) GetGroupIds() []string {
 func (x *AdminActor) GetIp() string {
 	if x != nil {
 		return x.Ip
+	}
+	return ""
+}
+
+func (x *AdminActor) GetUsername() string {
+	if x != nil {
+		return x.Username
 	}
 	return ""
 }
@@ -2775,7 +2783,7 @@ const file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc = 
 	"\n" +
 	"serial_hex\x18\x04 \x01(\tR\tserialHex\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\"$\n" +
-	"\"EmergencyRevokeCertificateResponse\"\x85\x01\n" +
+	"\"EmergencyRevokeCertificateResponse\"\xa1\x01\n" +
 	"\n" +
 	"AdminActor\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
@@ -2783,7 +2791,8 @@ const file_edr_internal_agentmanagement_v1_agent_administration_proto_rawDesc = 
 	"\n" +
 	"all_groups\x18\x03 \x01(\bR\tallGroups\x12\x1b\n" +
 	"\tgroup_ids\x18\x04 \x03(\tR\bgroupIds\x12\x0e\n" +
-	"\x02ip\x18\x05 \x01(\tR\x02ip\"v\n" +
+	"\x02ip\x18\x05 \x01(\tR\x02ip\x12\x1a\n" +
+	"\busername\x18\x06 \x01(\tR\busername\"v\n" +
 	"\n" +
 	"AgentGroup\x12\x19\n" +
 	"\bgroup_id\x18\x01 \x01(\tR\agroupId\x12\x12\n" +

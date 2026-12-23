@@ -38,19 +38,15 @@ func NewServer(store *Store, log *slog.Logger) *Server {
 }
 
 // ListAlerts trả một trang cảnh báo trong phạm vi của actor, mới nhận trước.
-// Danh sách trạng thái rỗng nghĩa là không lọc. Trả các mã lỗi ghi ở proto.
+// Bộ lọc vắng mặt nghĩa là không lọc. Trả các mã lỗi ghi ở proto.
 func (s *Server) ListAlerts(ctx context.Context, req *alertsv1.ListAlertsRequest) (*alertsv1.ListAlertsResponse, error) {
 	who, err := newViewer(req.GetActor())
 	if err != nil {
 		return nil, err
 	}
-	var statuses []string
-	for _, value := range req.GetFilter().GetStatuses() {
-		name := contract.StatusName(value)
-		if name == "" {
-			return nil, status.Error(codes.InvalidArgument, "trạng thái trong bộ lọc không hợp lệ")
-		}
-		statuses = append(statuses, name)
+	filter, err := listFilter(req.GetFilter())
+	if err != nil {
+		return nil, err
 	}
 	limit := req.GetLimit()
 	if limit == 0 {
@@ -63,7 +59,7 @@ func (s *Server) ListAlerts(ctx context.Context, req *alertsv1.ListAlertsRequest
 	if err != nil {
 		return nil, err
 	}
-	alerts, next, err := s.store.List(ctx, who.scope, statuses, after, int(limit))
+	alerts, next, err := s.store.List(ctx, who.scope, filter, after, int(limit))
 	if err != nil {
 		return nil, s.readFailure(ctx, err)
 	}
@@ -75,6 +71,21 @@ func (s *Server) ListAlerts(ctx context.Context, req *alertsv1.ListAlertsRequest
 		if out.NextCursor, err = encodeCursor(next); err != nil {
 			return nil, status.Error(codes.Internal, "không dựng được mốc trang sau")
 		}
+	}
+	return out, nil
+}
+
+// listFilter đổi bộ lọc của hợp đồng sang bộ lọc của kho, dùng chung cho danh
+// sách và đếm. Trả INVALID_ARGUMENT khi có giá trị ngoài hợp đồng: bỏ qua nó sẽ
+// trả nhiều hơn điều người gọi tưởng.
+func listFilter(in *alertsv1.AlertFilter) (Filter, error) {
+	out := Filter{StillActive: in.GetStillActive()}
+	for _, value := range in.GetStatuses() {
+		name := contract.StatusName(value)
+		if name == "" {
+			return Filter{}, status.Error(codes.InvalidArgument, "trạng thái trong bộ lọc không hợp lệ")
+		}
+		out.Statuses = append(out.Statuses, name)
 	}
 	return out, nil
 }
@@ -102,9 +113,10 @@ func (s *Server) GetAlert(ctx context.Context, req *alertsv1.GetAlertRequest) (*
 	}
 
 	out := &alertsv1.GetAlertResponse{
-		Alert:              alertMessage(d.Alert), // Cùng khuôn với dòng danh sách.
-		Description:        d.Description,         // Mô tả luật.
-		AgentsOutsideScope: d.OutsideScope,        // Để trang nói rõ danh sách Máy chưa đủ.
+		Alert:              alertMessage(d.Alert),      // Cùng khuôn với dòng danh sách.
+		Description:        d.Description,              // Mô tả luật.
+		AgentsOutsideScope: d.OutsideScope,             // Để trang nói rõ danh sách Máy chưa đủ.
+		History:            historyMessages(d.History), // Ai đã đổi trạng thái, lúc nào, vì sao.
 	}
 	for _, a := range d.Agents {
 		group := ""
@@ -270,5 +282,6 @@ func alertMessage(a Alert) *alertsv1.Alert {
 		EventsAfterClose: a.EventsAfterClose,
 		AgentCount:       a.AgentCount,
 		LatestHostname:   a.LatestHostname,
+		AccountName:      a.AccountName,
 	}
 }

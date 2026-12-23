@@ -195,6 +195,7 @@ func TestAccountLockOutbox(t *testing.T) {
 	require.Equal(t, id, event.OccurrenceID)
 	require.Equal(t, userID.String(), event.UserID)
 	require.Equal(t, "account_temporarily_locked", event.Kind)
+	require.Equal(t, "admin-outbox", event.Username, "cảnh báo mang tên đăng nhập để người đọc không phải tra ID")
 	require.Equal(t, now.Add(15*time.Minute), event.LockedUntil)
 
 	_, err = owner.ExecContext(ctx, `GRANT UPDATE (published_at) ON iam_alert_outbox TO identity_access_runtime`)

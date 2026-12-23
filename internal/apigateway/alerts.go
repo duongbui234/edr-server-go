@@ -30,10 +30,12 @@ func WithAlertManagement(client alertsv1.AlertManagementServiceClient) Option {
 	return func(g *gateway) { g.alerts = client }
 }
 
-// registerAlerts nối hai tuyến đọc cảnh báo (06.19 mục 9.2) với hành động mà
+// registerAlerts nối các tuyến cảnh báo (06.19 mục 9.2) với hành động mà
 // Identity & Access phải trả về cho đúng mẫu tuyến đó.
 func (g *gateway) registerAlerts() {
 	g.protected(http.MethodGet, alerts.AlertsPath, alerts.AlertsRead, g.listAlerts)
+	g.protected(http.MethodGet, alerts.AlertSummaryPath, alerts.AlertsRead, g.summarizeAlerts) // Cụ thể hơn AlertPath nên ServeMux chọn nó.
+	g.protected(http.MethodPost, alerts.AlertStatusPath, alerts.AlertsWrite, g.setAlertStatus)
 	g.protected(http.MethodGet, alerts.AlertPath, alerts.AlertsRead, g.getAlert)
 }
 
@@ -90,6 +92,13 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 		AgentsOutsideScope: out.GetAgentsOutsideScope(),
 		Observables:        make([]alertObservableJSON, 0, len(out.GetObservables())),
 		Pulses:             make([]alertPulseJSON, 0, len(out.GetPulses())),
+		History:            make([]alertHistoryJSON, 0, len(out.GetHistory())),
+	}
+	for _, h := range out.GetHistory() {
+		detail.History = append(detail.History, alertHistoryJSON{
+			From: alerts.StatusName(h.GetFrom()), To: alerts.StatusName(h.GetTo()), Reason: h.GetReason(),
+			ChangedBy: h.GetChangedBy(), ChangedAt: eventTime(h.GetChangedAt()),
+		})
 	}
 	for _, a := range out.GetAgents() {
 		detail.Agents = append(detail.Agents, alertAgentJSON{
@@ -108,6 +117,7 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 // alertListQuery chuyển query của trình duyệt thành yêu cầu danh sách:
 //
 //   - status: các trạng thái cách nhau bằng dấu phẩy, không lặp. Thiếu là không lọc.
+//   - still_active: chỉ nhận "true", lấy cảnh báo đã xử lý nhưng còn tiếp diễn.
 //   - limit:  cỡ trang, từ 1. Trần do Alert Management kiểm.
 //   - cursor: mốc của trang trước, chuyển nguyên vẹn.
 //
@@ -131,6 +141,11 @@ func alertListQuery(raw string) (*alertsv1.ListAlertsRequest, bool) {
 				}
 				in.Filter.Statuses = append(in.Filter.Statuses, status)
 			}
+		case "still_active":
+			if values[0] != "true" { // Muốn không lọc thì bỏ tham số; giá trị khác là gõ sai.
+				return nil, false
+			}
+			in.Filter.StillActive = true
 		case "limit":
 			n, err := strconv.ParseUint(values[0], 10, 32)
 			if err != nil || n == 0 {
@@ -168,6 +183,7 @@ type alertJSON struct {
 	EventsAfterClose *uint64  `json:"events_after_close"` // Số lần thêm sau khi đóng; null khi đang mở.
 	AgentCount       uint32   `json:"agent_count"`        // Số bản cài trong phạm vi người xem.
 	LatestHostname   string   `json:"latest_hostname"`    // Tên Máy thấy gần nhất trong phạm vi; rỗng khi không có hoặc chưa biết.
+	AccountName      string   `json:"account_name"`       // Tên đăng nhập khi thực thể là một tài khoản; rỗng khi không phải hoặc chưa biết.
 }
 
 // alertDetailJSON là hồ sơ đầy đủ. Các trường của alertJSON nằm cùng cấp trong JSON.
@@ -178,6 +194,16 @@ type alertDetailJSON struct {
 	AgentsOutsideScope bool                  `json:"agents_outside_scope"` // true: còn Máy mà người xem không có quyền.
 	Observables        []alertObservableJSON `json:"observables"`          // Đối tượng tìm được.
 	Pulses             []alertPulseJSON      `json:"pulses"`               // Bản tin gần nhất, mới trước.
+	History            []alertHistoryJSON    `json:"history"`              // Các lần đổi trạng thái, mới trước.
+}
+
+// alertHistoryJSON là một lần đổi trạng thái.
+type alertHistoryJSON struct {
+	From      string `json:"from"`       // Trạng thái cũ.
+	To        string `json:"to"`         // Trạng thái mới.
+	Reason    string `json:"reason"`     // Lý do người đổi ghi, có thể rỗng.
+	ChangedBy string `json:"changed_by"` // Tên đăng nhập lúc đổi.
+	ChangedAt string `json:"changed_at"` // Giờ đổi, UTC ba chữ số mili giây.
 }
 
 // alertAgentJSON là một bản cài trong cảnh báo.
@@ -214,6 +240,7 @@ func publicAlert(a *alertsv1.Alert) alertJSON {
 		Status: alerts.StatusName(a.GetStatus()), StatusSeq: a.GetStatusSeq(),
 		EventsAfterClose: a.EventsAfterClose, // Con trỏ: vắng mặt khác với 0.
 		AgentCount:       a.GetAgentCount(), LatestHostname: a.GetLatestHostname(),
+		AccountName: a.GetAccountName(),
 	}
 }
 
@@ -227,6 +254,8 @@ func writeAlertError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusNotFound, alerts.NotFoundReason, "Không tìm thấy cảnh báo.")
 	case code == codes.InvalidArgument && reason == alerts.PageLimitReason:
 		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Mỗi trang tối đa %d cảnh báo.", alerts.MaxPage))
+	case code == codes.InvalidArgument && reason == alerts.ReasonRequiredReason:
+		writeError(w, id, http.StatusBadRequest, reason, "Chọn Cảnh báo sai thì phải ghi lý do.")
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
 	case code == codes.DeadlineExceeded && reason == alerts.TimeoutReason:

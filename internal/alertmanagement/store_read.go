@@ -53,7 +53,13 @@ const alertColumns = `a.alert_id, a.source, a.rule_id, a.rule_version, a.title, 
 	-- DISTINCT vì một bản cài đổi nhóm giữa cửa sổ, hoặc có cả bản tin khuôn cũ, thì có hai dòng.
 	(SELECT count(DISTINCT m.agent_id) FROM alert_agent AS m WHERE m.alert_id = a.alert_id AND ` + inScope + `),
 	coalesce((SELECT m.hostname FROM alert_agent AS m WHERE m.alert_id = a.alert_id AND ` + inScope + `
-		ORDER BY m.last_seen_at DESC, m.agent_id LIMIT 1), '')`
+		ORDER BY m.last_seen_at DESC, m.agent_id LIMIT 1), ''),
+	-- Chỉ cảnh báo hệ thống gộp theo tài khoản: đối tượng user.name của nó chính là
+	-- tài khoản đó. Luật khác có thể gộp nhiều tên vào một cảnh báo.
+	CASE WHEN a.source = 'system' AND a.entity_fields = '{user.uid}' THEN
+		coalesce((SELECT o.value FROM alert_observable AS o WHERE o.alert_id = a.alert_id AND o.name = 'user.name'
+			ORDER BY o.value LIMIT 1), '')
+	ELSE '' END`
 
 // Alert là một dòng danh sách, cũng là phần đầu của hồ sơ. Số lần là của cả cảnh
 // báo; AgentCount và LatestHostname chỉ tính phần trong phạm vi người xem.
@@ -78,6 +84,7 @@ type Alert struct {
 	EventsAfterClose *uint64               // Số lần thêm sau khi đóng, nil khi đang mở.
 	AgentCount       uint32                // Số bản cài khác nhau trong phạm vi.
 	LatestHostname   string                // Tên Máy thấy gần nhất trong phạm vi, rỗng khi không có hoặc chưa biết.
+	AccountName      string                // Tên đăng nhập khi thực thể là một tài khoản, rỗng khi không phải hoặc chưa biết.
 }
 
 // Detail là hồ sơ đầy đủ của một cảnh báo.
@@ -88,6 +95,7 @@ type Detail struct {
 	OutsideScope bool                       // true: còn bản cài mà người xem không có quyền.
 	Observables  []alertcontract.Observable // Đối tượng của cả cảnh báo.
 	Pulses       []Pulse                    // Các bản tin gần nhất, mới trước, tối đa contract.MaxPulses.
+	History      []StatusEntry              // Các lần đổi trạng thái, mới trước, tối đa contract.MaxHistory.
 }
 
 // Pulse là một bản tin đã cộng vào cảnh báo, để vẽ nhịp xuất hiện.
@@ -103,29 +111,50 @@ type Cursor struct {
 	ID           alertcontract.AlertID
 }
 
-// List đọc một trang cảnh báo trong phạm vi, mới nhận trước (06.19 mục 6.2).
-//
-// Tham số:
-//   - ctx:      hạn và tín hiệu huỷ của lời gọi.
-//   - scope:    phạm vi đã kiểm của người gọi.
-//   - statuses: các trạng thái cần lấy, theo tên ở cột alert.status. Rỗng: mọi
-//     trạng thái.
-//   - after:    dòng cuối của trang trước, zero cho trang đầu.
-//   - limit:    số dòng của trang, từ 1.
-//
-// Trả các dòng và mốc của trang sau, mốc zero khi đã hết. Trả ErrQueryTimeout khi
-// câu đọc quá hạn; lỗi khác là PostgreSQL không đọc được.
-func (s *Store) List(ctx context.Context, scope Scope, statuses []string, after Cursor, limit int) ([]Alert, Cursor, error) {
+// Filter là bộ lọc người dùng chọn, dùng chung cho danh sách và đếm (06.19 mục
+// 9.1). Giá trị zero không lọc gì. Phạm vi nhóm không nằm ở đây.
+type Filter struct {
+	Statuses    []string // Các trạng thái cần lấy, theo tên ở cột alert.status. Rỗng: mọi trạng thái.
+	StillActive bool     // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn (mục 5.3).
+}
+
+// stillActive là điều kiện "đã xử lý nhưng còn tiếp diễn" (06.19 mục 5.3). So số
+// bản tin chứ không so giờ: bản tin bắt đầu giao dịch trước nhưng commit sau lúc
+// đóng sẽ bị bỏ sót. Đúng điều kiện của chỉ mục alert_still_active.
+const stillActive = `a.status = 'resolved' AND a.message_count > a.messages_at_close`
+
+// where dựng mệnh đề WHERE của cảnh báo a thuộc phạm vi và khớp bộ lọc, cùng các
+// tham số của nó. Danh sách và đếm cùng dùng nên hai nơi luôn nói về một tập.
+func (f Filter) where(scope Scope) (string, []any) {
 	where, args := visibleAlert, scope.args()
-	if len(statuses) > 0 {
-		args = append(args, statuses)
+	if len(f.Statuses) > 0 {
+		args = append(args, f.Statuses)
 		where += fmt.Sprintf(" AND a.status = ANY ($%d::text[])", len(args))
-		if !slices.ContainsFunc(statuses, func(s string) bool { return s != "new" && s != "in_progress" }) {
+		if !slices.ContainsFunc(f.Statuses, func(s string) bool { return s != "new" && s != "in_progress" }) {
 			// Lặp lại điều kiện của chỉ mục alert_open bằng hằng: PostgreSQL chỉ
 			// dùng được chỉ mục một phần khi thấy điều kiện ngay trong câu.
 			where += " AND a.status IN ('new', 'in_progress')"
 		}
 	}
+	if f.StillActive {
+		where += " AND " + stillActive
+	}
+	return where, args
+}
+
+// List đọc một trang cảnh báo trong phạm vi, mới nhận trước (06.19 mục 6.2).
+//
+// Tham số:
+//   - ctx:    hạn và tín hiệu huỷ của lời gọi.
+//   - scope:  phạm vi đã kiểm của người gọi.
+//   - filter: bộ lọc người dùng chọn.
+//   - after:  dòng cuối của trang trước, zero cho trang đầu.
+//   - limit:  số dòng của trang, từ 1.
+//
+// Trả các dòng và mốc của trang sau, mốc zero khi đã hết. Trả ErrQueryTimeout khi
+// câu đọc quá hạn; lỗi khác là PostgreSQL không đọc được.
+func (s *Store) List(ctx context.Context, scope Scope, filter Filter, after Cursor, limit int) ([]Alert, Cursor, error) {
+	where, args := filter.where(scope)
 	if after != (Cursor{}) {
 		args = append(args, after.LastReceived, after.ID[:])
 		where += fmt.Sprintf(" AND (a.last_received_at, a.alert_id) < ($%d::timestamptz, $%d::bytea)", len(args)-1, len(args))
@@ -226,6 +255,18 @@ func (s *Store) Get(ctx context.Context, scope Scope, id alertcontract.AlertID) 
 		}); err != nil {
 			return fmt.Errorf("nhịp xuất hiện: %w", err)
 		}
+		if err := eachRow(ctx, tx, `
+			SELECT from_status, to_status, reason, changed_by_name, changed_at FROM alert_status_change
+			WHERE alert_id = $1 ORDER BY status_seq DESC LIMIT $2`, []any{id[:], contract.MaxHistory}, func(rows *sql.Rows) error {
+			var h StatusEntry
+			if err := rows.Scan(&h.From, &h.To, &h.Reason, &h.ChangedBy, &h.ChangedAt); err != nil {
+				return err
+			}
+			d.History = append(d.History, h)
+			return nil
+		}); err != nil {
+			return fmt.Errorf("lịch sử trạng thái: %w", err)
+		}
 		return nil
 	})
 	if err != nil {
@@ -306,7 +347,7 @@ func scanAlert(row interface{ Scan(dest ...any) error }, extra ...any) (Alert, e
 	dest := []any{
 		&id, &a.Source, &a.RuleID, &a.RuleVersion, &a.Title, (*textArray)(&a.Attacks), &a.Severity, &a.RiskScore,
 		(*textArray)(&a.EntityFields), &a.EntityValue, &a.EventCount, &a.Partial, &a.FirstSeen, &a.LastSeen, &a.LastReceived,
-		&a.Status, &a.StatusSeq, &a.EventsAfterClose, &a.AgentCount, &a.LatestHostname,
+		&a.Status, &a.StatusSeq, &a.EventsAfterClose, &a.AgentCount, &a.LatestHostname, &a.AccountName,
 	}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		return Alert{}, err

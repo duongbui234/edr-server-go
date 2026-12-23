@@ -341,7 +341,13 @@ func (g *gateway) admitLogin(ip string) bool {
 // Giá trị trả về false gồm lỗi đọc, mã hoá, cú pháp hoặc JSON thừa.
 func readJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	// 8 KiB đủ cho 384 ký tự Unicode kể cả khi dùng escape surrogate pair.
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<10))
+	return readJSONWithin(w, r, out, 8<<10)
+}
+
+// readJSONWithin như readJSON nhưng thân tối đa limit byte, cho tuyến có thân lớn
+// hơn mức chung.
+func readJSONWithin(w http.ResponseWriter, r *http.Request, out any, limit int64) bool {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil || !utf8.Valid(data) {
 		return false
 	}
