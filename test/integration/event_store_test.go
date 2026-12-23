@@ -486,18 +486,26 @@ func (s *eventStore) queryAsAdmin(t *testing.T, sql string) string {
 // JSONEachRow như sink ClickHouse của Vector; test dừng khi ClickHouse từ chối.
 func (s *eventStore) insertAsSink(t *testing.T, rows ...eventStoreRow) {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	require.NoError(t, s.insertRows(ctx, rows...))
+}
+
+// insertRows là insertAsSink trả lỗi thay vì dừng test, cho lời gọi từ goroutine
+// khác, nơi require không dừng được test.
+func (s *eventStore) insertRows(ctx context.Context, rows ...eventStoreRow) error {
 	var body bytes.Buffer
 	body.WriteString("INSERT INTO edr.events_raw FORMAT JSONEachRow\n")
 	for _, row := range rows {
 		line, err := json.Marshal(row)
-		require.NoError(t, err)
+		if err != nil {
+			return err
+		}
 		body.Write(line)
 		body.WriteByte('\n')
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
 	_, err := s.query(ctx, eventstorecontract.EventSinkUser, s.sinkPassword, body.String())
-	require.NoError(t, err)
+	return err
 }
 
 // storedRows đọc mọi dòng vật lý của agentID trong events (kể cả bản sao),

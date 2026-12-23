@@ -82,6 +82,7 @@ message CheckedIdentity {
   string ip = 4;
   string action = 5; // Identity & Access suy ra từ phương thức và mẫu tuyến.
   repeated string group_ids = 6; // Phạm vi cụ thể khi all_groups là false.
+  string username = 7; // Tên đăng nhập của phiên, chỉ để hiển thị và ghi lịch sử; không cấp quyền.
 }
 
 message GetSessionRequest {

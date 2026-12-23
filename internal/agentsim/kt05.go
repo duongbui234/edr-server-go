@@ -74,7 +74,7 @@ func KT05Records(seed uint64) ([][]byte, error) {
 	return items, nil
 }
 
-// KT05Report là kết quả một lần chạy KT-05, in ra để smoke test đọc.
+// KT05Report là kết quả một lần chạy KT-05 hoặc certutil, in ra để smoke test đọc.
 type KT05Report struct {
 	// AgentID: agent đã gửi.
 	AgentID string
@@ -109,15 +109,24 @@ type KT05Report struct {
 // (errors.Is(err, ErrCertRevoked)) thì việc đó được ghi vào tệp trạng thái,
 // lần chạy sau dừng ngay.
 func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Report, error) {
+	items, err := KT05Records(seed)
+	if err != nil {
+		return KT05Report{}, err
+	}
+	return sendTelemetry(ctx, cfg, st, items)
+}
+
+// sendTelemetry đăng ký nếu chưa, xếp items vào hàng đợi TELEMETRY rồi gửi tới khi
+// nhận Ack. Đây là phần chung của RunKT05 và RunCertutil.
+//
+// Tham số items là các bản ghi TelemetryItemV1 đã mã hoá; các tham số còn lại, báo
+// cáo và lỗi như RunKT05.
+func sendTelemetry(ctx context.Context, cfg Config, st *State, items [][]byte) (KT05Report, error) {
 	id, enrolled, err := EnsureEnrolled(ctx, cfg, st)
 	if err != nil {
 		return KT05Report{}, err
 	}
 	report := KT05Report{AgentID: id.AgentID, Enrolled: enrolled}
-	items, err := KT05Records(seed)
-	if err != nil {
-		return report, err
-	}
 	if _, _, err := st.Enqueue(ctx, uplinkv1.Stream_STREAM_TELEMETRY, items); err != nil {
 		return report, err
 	}
@@ -125,7 +134,7 @@ func RunKT05(ctx context.Context, cfg Config, st *State, seed uint64) (KT05Repor
 	if err := logQueueUsage(ctx, cfg, st, id); err != nil {
 		return report, err
 	}
-	// Deliver: server báo hàng đợi đã nghỉ thì bỏ hàng đợi (cả ba bản ghi
+	// Deliver: server báo hàng đợi đã nghỉ thì bỏ hàng đợi (cả các bản ghi
 	// vừa xếp), tạo hàng đợi mới rồi nối lại; lần gửi đó gửi 0 bản ghi.
 	deliverCtx := ctx
 	if cfg.DeliverTimeout > 0 {

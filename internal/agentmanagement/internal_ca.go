@@ -57,6 +57,7 @@ func ProvisionInternalCA(caDir, outDir string, now time.Time) error {
 		{mtls.IdentityAccess, x509.ExtKeyUsageServerAuth},
 		{mtls.APIGateway, x509.ExtKeyUsageClientAuth},
 		{mtls.EventSearch, x509.ExtKeyUsageServerAuth},     // Chỉ nhận RPC đọc từ API Gateway.
+		{mtls.AlertManagement, x509.ExtKeyUsageServerAuth}, // Chỉ nhận RPC từ API Gateway (06.19 mục 9.2).
 		{mtls.DetectionEngine, x509.ExtKeyUsageClientAuth}, // Gọi Agent Management lấy phạm vi bị chặn.
 	} {
 		if err := ca.ensureInternalCert(filepath.Join(outDir, service.name), service.name, service.usage, now); err != nil {

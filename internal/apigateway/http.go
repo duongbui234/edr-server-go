@@ -27,6 +27,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
@@ -34,7 +35,8 @@ import (
 )
 
 type gateway struct {
-	events es.EventSearchServiceClient // Kho sự kiện nội bộ, vắng khi chưa cấu hình.
+	alerts alertsv1.AlertManagementServiceClient // Cảnh báo qua mTLS, vắng khi chưa cấu hình.
+	events es.EventSearchServiceClient           // Kho sự kiện nội bộ, vắng khi chưa cấu hình.
 	auth   iam.IdentityAccessServiceClient
 	admin  am.AgentAdministrationServiceClient // RPC quản trị qua mTLS đến Agent Management.
 	origin string
@@ -108,6 +110,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 
 	g.registerAgentAdministration()
 	g.registerEventSearch()
+	g.registerAlerts()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đường dẫn.")
@@ -338,7 +341,13 @@ func (g *gateway) admitLogin(ip string) bool {
 // Giá trị trả về false gồm lỗi đọc, mã hoá, cú pháp hoặc JSON thừa.
 func readJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	// 8 KiB đủ cho 384 ký tự Unicode kể cả khi dùng escape surrogate pair.
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<10))
+	return readJSONWithin(w, r, out, 8<<10)
+}
+
+// readJSONWithin như readJSON nhưng thân tối đa limit byte, cho tuyến có thân lớn
+// hơn mức chung.
+func readJSONWithin(w http.ResponseWriter, r *http.Request, out any, limit int64) bool {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil || !utf8.Valid(data) {
 		return false
 	}
@@ -483,8 +492,24 @@ func writeAuthError(w http.ResponseWriter, id, reason string) {
 
 // writeError trả cấu trúc lỗi chung, không chuyển thông báo thô từ hệ thống.
 func writeError(w http.ResponseWriter, id string, code int, reason, message string) {
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, code, map[string]string{"code": reason, "message": message, "request_id": id})
+	writeFieldError(w, id, code, reason, message, nil)
+}
+
+// writeFieldError như writeError, thêm "fields" khi lỗi chỉ rõ được phần nào sai.
+//
+// Tham số:
+//   - id:      ID của yêu cầu, để người dùng báo lại và tra log.
+//   - code:    mã HTTP.
+//   - reason:  mã máy đọc được mà Console rẽ nhánh theo.
+//   - message: thông báo tiếng Việt an toàn cho người dùng.
+//   - fields:  ánh xạ phần sai (tên trường hay ID đối tượng) sang mã; nil thì không gửi.
+func writeFieldError(w http.ResponseWriter, id string, code int, reason, message string, fields map[string]string) {
+	w.Header().Set("Cache-Control", "no-store") // Phản hồi lỗi gắn với một phiên, không để proxy hay trình duyệt giữ lại.
+	body := map[string]any{"code": reason, "message": message, "request_id": id}
+	if fields != nil {
+		body["fields"] = fields
+	}
+	writeJSON(w, code, body)
 }
 
 // writeJSON viết JSON sau khi đặt status; lỗi ghi chỉ có thể do kết nối đã đóng.

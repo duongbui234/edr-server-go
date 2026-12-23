@@ -2,8 +2,13 @@
 // 06.16): định kỳ chạy các luật phát hiện trên kho sự kiện, ghi kết quả vào sổ
 // khớp, rồi gửi cảnh báo lên topic alert.
 //
-// Hiện có khung dịch vụ và sổ khớp (gói ledger). Đọc kho theo luật và gửi topic
-// là bước 5 của LLD mục 14, nên dịch vụ chưa phát cảnh báo nào.
+// Mỗi tiến trình chạy các goroutine sau, tất cả dừng khi dịch vụ dừng:
+//
+//	runLane        2 goroutine quét luật lọc: nhận việc, đọc kho, ghi sổ khớp (scan.go)
+//	runPublisher   gửi outbox lên topic alert (outbox.go)
+//	runCooldown    chuyển cảnh báo hết cooldown sang outbox (tệp này)
+//
+// Luật đếm, quét bù khoảng trống và dọn dẹp chưa có (LLD mục 14).
 package detectionengine
 
 import (
@@ -12,7 +17,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
+
+	"github.com/twmb/franz-go/pkg/kgo"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
@@ -49,10 +57,9 @@ const (
 	cooldownTimeout = 30 * time.Second
 )
 
-// Config là cấu hình của Detection engine (LLD 06.16 mục 12): phần chung cộng
-// biến riêng. app.Run đọc struct này trước khi mở cổng nào.
-type Config struct {
-	config.Base
+// StoreConfig là cách nối tới hai kho của Detection engine. Dịch vụ và lệnh seed cùng
+// cần phần này.
+type StoreConfig struct {
 	// DatabaseURL: chuỗi kết nối tới edr_detection_engine bằng role runtime. Bắt buộc.
 	DatabaseURL string `env:"EDR_DETECTION_ENGINE_DATABASE_URL,required"`
 	// ClickHouseURL: địa chỉ https của kho sự kiện trong mạng data. Bắt buộc.
@@ -61,9 +68,45 @@ type Config struct {
 	ClickHousePassword string `env:"EDR_DETECTION_ENGINE_CLICKHOUSE_PASSWORD,required"`
 	// ClickHouseCAFile: CA mà triển khai dùng để ký chứng chỉ của kho. Bắt buộc.
 	ClickHouseCAFile string `env:"EDR_DETECTION_ENGINE_CLICKHOUSE_CA_FILE,required"`
+}
+
+// openStore dựng đường đọc kho sự kiện bằng tài khoản edr_detection. Chưa nối tới
+// kho.
+//
+// Trả đường đọc và hàm đóng các kết nối đang rảnh. Lỗi khi địa chỉ không phải https
+// hoặc không đọc được CA.
+func (c StoreConfig) openStore() (*eventread.Store, func(), error) {
+	endpoint, err := storetls.ParseEndpoint(c.ClickHouseURL)
+	if err != nil || endpoint.Scheme != "https" {
+		// Không in giá trị: người vận hành có thể đã gõ nhầm mật khẩu vào URL.
+		return nil, nil, errors.New("EDR_DETECTION_ENGINE_CLICKHOUSE_URL phải là địa chỉ https, không kèm tài khoản hay đường dẫn")
+	}
+	tlsConfig, err := storetls.ClientConfig(c.ClickHouseCAFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Transport không khai Proxy nên luôn nối thẳng tới kho, kể cả khi máy có biến
+	// HTTPS_PROXY: truy vấn mang mật khẩu không đi qua bên thứ ba.
+	transport := &http.Transport{TLSClientConfig: tlsConfig}
+	return eventread.NewStore(endpoint, eventstorecontract.DetectionUser, c.ClickHousePassword, &http.Client{
+		Transport: transport,
+		// Kho trả chuyển hướng thì dừng ở đó, không gửi truy vấn và mật khẩu sang máy khác.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}, clockSkew), transport.CloseIdleConnections, nil
+}
+
+// Config là cấu hình của Detection engine (LLD 06.16 mục 12): phần chung cộng
+// biến riêng. app.Run đọc struct này trước khi mở cổng nào.
+type Config struct {
+	config.Base
+	StoreConfig
 	// AgentManagementAddr: "host:port" gRPC của Agent Management, nơi lấy phạm vi
 	// bị chặn sau khôi phục. Bắt buộc.
 	AgentManagementAddr string `env:"EDR_DETECTION_ENGINE_AGENT_MANAGEMENT_ADDR,required"`
+	// KafkaBrokers: danh sách host:port của Redpanda, phân tách bởi dấu phẩy, nơi gửi
+	// topic alert. Bắt buộc. Tên, mật khẩu và CA đọc từ EDR_KAFKA_* chung của mọi
+	// dịch vụ.
+	KafkaBrokers []string `env:"EDR_DETECTION_ENGINE_KAFKA_BROKERS,required" envSeparator:","`
 	// InternalCAFile, InternalCertFile, InternalKeyFile: Internal CA và cặp khoá mà
 	// dịch vụ trình ra khi gọi Agent Management, từ volume riêng của nó.
 	InternalCAFile   string `env:"EDR_DETECTION_ENGINE_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
@@ -71,6 +114,9 @@ type Config struct {
 	InternalKeyFile  string `env:"EDR_DETECTION_ENGINE_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
 	// MaxSlice: lát đọc dài nhất của luật đang chạy, tròn giây, từ 1 giây tới 15 phút.
 	MaxSlice time.Duration `env:"EDR_DETECTION_ENGINE_MAX_SLICE" envDefault:"5m"`
+	// MaxMatches: số sự kiện nhiều nhất một luật được khớp trong một lát. Vượt thì lát
+	// được chia nhỏ. Phải dương.
+	MaxMatches int `env:"EDR_DETECTION_ENGINE_MAX_MATCHES" envDefault:"5000"`
 	// AlertMatches: số kết quả lưu nhiều nhất cho một cảnh báo, ít nhất minAlertMatches.
 	AlertMatches int `env:"EDR_DETECTION_ENGINE_ALERT_MATCHES" envDefault:"1000"`
 	// DailyMatches: số kết quả một ngày của một luật trước khi sổ khớp hạ trần. Phải dương.
@@ -98,6 +144,9 @@ func (c Config) limits() (ledger.Options, error) {
 	if c.MaxSlice < minSlice || c.MaxSlice > maxSlice || c.MaxSlice%time.Second != 0 {
 		errs = append(errs, fmt.Errorf("EDR_DETECTION_ENGINE_MAX_SLICE phải tròn giây, từ %v tới %v, đang là %v", minSlice, maxSlice, c.MaxSlice))
 	}
+	if c.MaxMatches <= 0 {
+		errs = append(errs, fmt.Errorf("EDR_DETECTION_ENGINE_MAX_MATCHES phải dương, đang là %d", c.MaxMatches))
+	}
 	if c.AlertMatches < minAlertMatches {
 		errs = append(errs, fmt.Errorf("EDR_DETECTION_ENGINE_ALERT_MATCHES phải từ %d trở lên, đang là %d", minAlertMatches, c.AlertMatches))
 	}
@@ -118,31 +167,30 @@ func (c Config) limits() (ledger.Options, error) {
 }
 
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp
-// danh tính → mở PostgreSQL, kho sự kiện và Agent Management → đăng ký số đo và
-// kiểm tra sẵn sàng → chuyển cảnh báo hết cooldown tới khi có tín hiệu dừng.
+// danh tính → mở PostgreSQL, kho sự kiện, Agent Management và Redpanda → đăng ký số
+// đo và kiểm tra sẵn sàng → chạy các vòng quét, gửi outbox và cooldown tới khi có
+// tín hiệu dừng.
 //
 // Tham số:
-//   - ctx: huỷ khi dịch vụ phải dừng.
-//   - rt:  logger, health, registry metric do khung chạy cấp.
-//   - cfg: cấu hình đã đọc.
+//   - ctx:       huỷ khi dịch vụ phải dừng.
+//   - rt:        logger, health, registry metric do khung chạy cấp.
+//   - cfg:       cấu hình đã đọc.
+//   - kafkaOpts: TLS và danh tính Redpanda do lệnh chạy dịch vụ nạp từ EDR_KAFKA_*.
 //
 // Trả lỗi khi cấu hình sai, không đọc được danh tính hay CA, hoặc không mở được
 // PostgreSQL. Kho sự kiện hay Agent Management chưa lên thì dịch vụ vẫn chạy và
-// /readyz nêu tên phần còn thiếu.
-func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+// /readyz nêu tên phần còn thiếu. Redpanda chưa lên thì luật vẫn chạy và cảnh báo
+// nằm chờ trong outbox.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	limits, err := cfg.limits()
 	if err != nil {
 		return err
 	}
-	endpoint, err := storetls.ParseEndpoint(cfg.ClickHouseURL)
-	if err != nil || endpoint.Scheme != "https" {
-		// Không in giá trị: người vận hành có thể đã gõ nhầm mật khẩu vào URL.
-		return errors.New("EDR_DETECTION_ENGINE_CLICKHOUSE_URL phải là địa chỉ https, không kèm tài khoản hay đường dẫn")
-	}
-	storeTLS, err := storetls.ClientConfig(cfg.ClickHouseCAFile)
+	store, closeStore, err := cfg.openStore()
 	if err != nil {
 		return err
 	}
+	defer closeStore()
 	id, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
 	if err != nil {
 		return err
@@ -153,16 +201,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	}
 	defer func() { _ = agents.Close() }() // Dịch vụ sắp thoát, không còn lời gọi nào.
 
-	// Transport không khai Proxy nên luôn nối thẳng tới kho, kể cả khi máy có biến
-	// HTTPS_PROXY: truy vấn mang mật khẩu không đi qua bên thứ ba.
-	transport := &http.Transport{TLSClientConfig: storeTLS}
-	defer transport.CloseIdleConnections()
-	store := eventread.NewStore(endpoint, eventstorecontract.DetectionUser, cfg.ClickHousePassword, &http.Client{
-		Transport: transport,
-		// Kho trả chuyển hướng thì dừng ở đó, không gửi truy vấn và mật khẩu sang máy khác.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, clockSkew)
-	holds := fetchHolds(am.NewAgentAdministrationServiceClient(agents), time.Now)
+	now := time.Now // Một đồng hồ cho cả lúc chụp phạm vi chặn lẫn lúc xét ảnh chụp đó còn mới.
+	holds := fetchHolds(am.NewAgentAdministrationServiceClient(agents), now)
 
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -174,14 +214,24 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		}
 	}()
 	book := ledger.New(db, limits)
+	producer, err := newProducer(cfg.KafkaBrokers, kafkaOpts...)
+	if err != nil {
+		return fmt.Errorf("tạo client Redpanda: %w", err)
+	}
+	defer producer.Close()
 
-	if err := rt.Metrics.Register(newHorizonCollector(store.Horizon, rt.Log)); err != nil {
-		return fmt.Errorf("đăng ký số đo mốc đọc: %w", err)
+	duration, rejected := newScanDuration(), newRejectedCounter()
+	for _, c := range append(book.Collectors(), duration, rejected, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
+		if err := rt.Metrics.Register(c); err != nil {
+			return fmt.Errorf("đăng ký số đo: %w", err)
+		}
 	}
 	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
 	// Thiếu một trong ba thì không luật nào chạy được, nên cả ba đều quyết định
-	// trạng thái sẵn sàng. Hỏi đúng câu mà vòng quét sẽ hỏi: ping thành công không
-	// cho biết tài khoản có quyền đọc mốc hay chứng chỉ có được gọi RPC đó không.
+	// trạng thái sẵn sàng. Redpanda không nằm trong đó: nó dừng thì luật vẫn chạy, và
+	// edr_detection_outbox_oldest_seconds báo cảnh báo đang ứ. Hỏi đúng câu mà vòng
+	// quét sẽ hỏi: ping thành công không cho biết tài khoản có quyền đọc mốc hay
+	// chứng chỉ có được gọi RPC đó không.
 	rt.Health.Add("postgres", db.PingContext)
 	rt.Health.Add("event-store", func(ctx context.Context) error {
 		_, err := store.Horizon(ctx)
@@ -194,7 +244,38 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	rt.Health.MarkReady()
 	rt.Log.Info("Detection engine sẵn sàng", "max_slice", cfg.MaxSlice.String(), "group_start", cfg.GroupStart)
 
-	runCooldown(ctx, book.FlushDue, rt.Log)
+	wake := make(chan struct{}, 1) // Một chỗ là đủ: vòng gửi luôn đọc hết outbox, nên hai tín hiệu liền nhau có nghĩa như một.
+	notify := func() {
+		select {
+		case wake <- struct{}{}:
+		default: // Tín hiệu trước chưa được nhận.
+		}
+	}
+	filters := &scanner{
+		book: book, store: store, holds: holds, now: now, limit: cfg.MaxMatches,
+		// Lúc dừng, mọi vòng phải xong trong DrainTimeout để còn thời gian đóng các kết
+		// nối ở trên trước khi khung chạy báo quá hạn.
+		release: min(releaseTimeout, cfg.DrainTimeout()),
+		took:    duration.WithLabelValues("filter"), wake: notify, log: rt.Log,
+	}
+	var loops sync.WaitGroup
+	for range filterLanes {
+		loops.Go(func() { runLane(ctx, filters.turn) })
+	}
+	loops.Go(func() {
+		report := reportRejected(ctx, rejected, rt.Log)
+		runPublisher(ctx, func(ctx context.Context) (int, error) { return book.Publish(ctx, producer.ProduceSync, report) }, wake, rt.Log)
+	})
+	loops.Go(func() {
+		runCooldown(ctx, func(ctx context.Context) (int, error) {
+			n, err := book.FlushDue(ctx)
+			if n > 0 {
+				notify()
+			}
+			return n, err
+		}, rt.Log)
+	})
+	loops.Wait() // Mọi vòng dừng theo ctx. Chờ hết rồi mới đóng PostgreSQL và client Redpanda.
 	return nil
 }
 

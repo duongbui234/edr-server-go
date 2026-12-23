@@ -257,6 +257,17 @@ func TestDecodeAcceptsNewObservableType(t *testing.T) {
 	require.Equal(t, want, sendAndRead(t, want))
 }
 
+// TestDecodePhase1KeepsUsername kiểm tên đăng nhập Identity & Access gửi kèm thành
+// đối tượng user.name, để trang Cảnh báo hiện tên thay cho ID tài khoản.
+func TestDecodePhase1KeepsUsername(t *testing.T) {
+	const occurrence = "0d9c8b7a-6f5e-4d3c-8b2a-190817263544"
+	got, err := Decode(&kgo.Record{Topic: Topic, Key: []byte(occurrence), Value: []byte(`{"occurrence_id":"` + occurrence +
+		`","user_id":"` + testUser.String() + `","username":"an.ke-toan","kind":"account_temporarily_locked",` +
+		`"occurred_at":"2026-12-21T02:15:00.123456Z"}`)})
+	require.NoError(t, err)
+	require.Equal(t, []Observable{{Name: "user.name", Type: ObservableUser, Value: "an.ke-toan"}}, got.Observables)
+}
+
 // TestDecodePhase1 kiểm khuôn cũ của Agent Management và Identity & Access.
 // Bản ghi khuôn này còn trong topic và outbox lúc nâng cấp.
 func TestDecodePhase1(t *testing.T) {

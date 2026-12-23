@@ -77,6 +77,7 @@ func adminActor(identity *iam.CheckedIdentity) *am.AdminActor {
 	return &am.AdminActor{
 		UserId: identity.GetUserId(), Role: identity.GetRole(), Ip: identity.GetIp(),
 		AllGroups: identity.GetAllGroups(), GroupIds: identity.GetGroupIds(),
+		Username: identity.GetUsername(), // Alert Management ghi vào lịch sử trạng thái.
 	}
 }
 

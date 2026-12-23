@@ -40,6 +40,7 @@ provision_user dlq "$EDR_KAFKA_DLQ_PASSWORD"
 provision_user dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD"
 provision_user restore "$EDR_KAFKA_RESTORE_PASSWORD"
 provision_user alert-management "$EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD"
+provision_user detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD"
 
 # Topic alert (LLD 06.19 mục 3.1): bản tin cảnh báo của Agent Management,
 # Identity & Access và Detection engine, Alert Management đọc. Giữ 7 ngày =
@@ -93,7 +94,7 @@ grant() {
 }
 
 # Quyền idempotence chỉ cấp cho producer; quyền ghi vẫn kiểm từng topic.
-for producer in agent-gateway agent-management identity-access event-normalize event-sink dlq; do
+for producer in agent-gateway agent-management identity-access detection-engine event-normalize event-sink dlq; do
   grant "$producer" idempotentwrite --cluster
 done
 grant agent-gateway write --topic agent.status,agent.events.raw,agent.scan
@@ -102,6 +103,9 @@ grant agent-management write --topic alert,agent.downlink
 grant agent-management read --topic agent.status
 grant agent-management read --group edr-agent-management-presence-v1
 grant identity-access write --topic alert
+# Detection engine chỉ ghi cảnh báo. Sự kiện nó đọc từ ClickHouse, không từ topic
+# (LLD 06.16 mục 4), nên không có quyền đọc nào ở đây.
+grant detection-engine write --topic alert
 # Alert Management chỉ đọc: nó không ghi topic nào, kể cả DLQ (bản ghi hỏng
 # vào bảng alert_reject của nó, LLD 06.19 mục 3.5).
 grant alert-management read --topic alert

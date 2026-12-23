@@ -137,6 +137,7 @@ type phase1Alert struct {
 	MachineID    uuid.UUID `json:"machine_id"`
 	AgentID      uuid.UUID `json:"agent_id"`
 	UserID       uuid.UUID `json:"user_id"`
+	Username     string    `json:"username"` // Tên đăng nhập của user_id; rỗng ở bản tin của Identity & Access bản cũ.
 }
 
 // decodePhase1 đọc value của khuôn Phase 1 rồi điền tên, mức độ và cách gộp
@@ -151,6 +152,7 @@ func decodePhase1(value []byte) (Message, error) {
 	return SystemAlert{
 		Kind: a.Kind, OccurrenceID: a.OccurrenceID, OccurredAt: a.OccurredAt,
 		MachineID: a.MachineID, Agent: Agent{ID: a.AgentID}, UserID: a.UserID,
+		Username: a.Username, // Thành đối tượng user.name của cảnh báo khoá tài khoản.
 	}.Message()
 }
 

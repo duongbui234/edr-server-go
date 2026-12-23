@@ -73,7 +73,7 @@ Redpanda dùng TLS và danh tính riêng. Chỉ cấp quyền trên topic và co
 | `events.norm.dlq` | Event sink | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
 | `agent.status` | Agent Gateway | Agent Management | Giữ cấu hình hiện hành |
 | `agent.downlink` | Agent Management | Từng Agent Gateway | Giữ cấu hình hiện hành |
-| `alert` | Agent Management, Identity & Access; Detection engine từ Phase 3 | Alert Management từ Phase 3; Alert sink ở Phase 5 | 7 ngày, `segment.ms` 1 ngày ([06.19 mục 1.3](19-alert-management.md)) |
+| `alert` | Agent Management, Identity & Access, Detection engine | Alert Management từ Phase 3; Alert sink ở Phase 5 | 7 ngày, `segment.ms` 1 ngày ([06.19 mục 1.3](19-alert-management.md)) |
 
 Công cụ phát lại cần quyền ghi riêng giới hạn theo đích được cấp. Lab (ticket 07, đề xuất của người viết, chưa chốt): đích được cấp của `events.raw.dlq` là topic nguồn `agent.events.raw`; ticket 18 bổ sung đích `agent.scan` cho `agent.scan.dlq`. Bản ghi phát lại đi qua Event normalize sau khi sửa ánh xạ. Công cụ đọc DLQ thẳng partition, không vào consumer group, không commit offset và không xoá bản ghi DLQ. Công cụ đối soát khôi phục thuộc Agent Management ([06.1](01-giao-tiep-agent-server.md), mục khôi phục) dùng danh tính riêng. Danh tính này chỉ đọc topic nguồn và DLQ, đọc thẳng partition, không vào consumer group và không commit offset, vì nó không được làm lệch tiến độ của Event normalize. Không cấp quyền ghi bus cho công cụ này. Giữ quyền tạo topic và cấp ACL ngoài tài khoản runtime. `Status` dùng hai header loại và phiên bản theo [06.1](01-giao-tiep-agent-server.md), không đi qua OCSF. Tin thiếu cả hai chỉ được giải mã như `AgentPresence` Phase 1.
 

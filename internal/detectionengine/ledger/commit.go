@@ -33,12 +33,13 @@ import (
 // Trả ErrHoldsChanged khi phạm vi chặn đã đổi, hoặc lỗi của PostgreSQL. Cả hai
 // trường hợp không có gì được ghi; bên gọi đưa lỗi vào Fail.
 func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventread.Slice, res eventread.Result) error {
-	return l.inTx(ctx, func(tx *sql.Tx) error {
+	var w *write
+	if err := l.inTx(ctx, func(tx *sql.Tx) error {
 		held, err := lockLot(ctx, tx, lot, &seq)
 		if err != nil {
 			return err
 		}
-		w := &write{tx: tx, opts: l.opts, lot: lot, slice: slice, held: held, over: make([]bool, len(lot.Rules))}
+		w = &write{tx: tx, opts: l.opts, lot: lot, slice: slice, held: held, over: make([]bool, len(lot.Rules)), stored: make([]int, len(lot.Rules))}
 		for _, i := range res.TooMany {
 			if held[i].state == current {
 				held[i].state = tooMany
@@ -50,7 +51,15 @@ func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventr
 			}
 		}
 		return w.advance(ctx, res.Took)
-	})
+	}); err != nil {
+		return err
+	}
+	// Chỉ đếm sau khi đã commit: giao dịch bị huỷ thì lát được đọc lại và đếm lần nữa.
+	for i, r := range lot.Rules {
+		l.matches.WithLabelValues(r.mode).Add(float64(w.stored[i]))
+	}
+	l.countFailures(tooManyCode, w.blamed)
+	return nil
 }
 
 // standing là tình trạng của một luật trong lô tại lúc ghi.
@@ -144,6 +153,10 @@ type write struct {
 	slice eventread.Slice
 	held  []holding // Tình trạng từng luật, theo thứ tự Lot.Rules.
 	over  []bool    // Luật có phần chưa được ghi đủ: lát đọc gọn, hoặc hết trần cuối của ngày. Lát này thành khoảng trống overflow.
+
+	// Hai số cho số đo, chỉ được dùng sau khi giao dịch commit.
+	stored []int // Số kết quả mới đã vào sổ khớp của từng luật.
+	blamed int   // Số luật bị tính lỗi vì khớp quá nhiều ở lát ngắn nhất.
 }
 
 // hit là một kết quả khớp sẽ được xét ghi.
@@ -413,6 +426,11 @@ func (w *write) insert(ctx context.Context, hits []hit) ([]hit, error) {
 		return nil, fmt.Errorf("ghi sổ khớp: %w", err)
 	}
 	fresh := slices.DeleteFunc(hits, func(h hit) bool { return !h.capped && !added[key{w.lot.Rules[h.Program].ID, h.EventID}] })
+	for _, h := range fresh {
+		if !h.capped {
+			w.stored[h.Program]++
+		}
+	}
 	if len(added) == 0 {
 		return fresh, nil
 	}
@@ -481,7 +499,8 @@ func (w *write) advance(ctx context.Context, took time.Duration) error {
 			return fmt.Errorf("dời mốc: %w", err)
 		}
 	}
-	if err := tooHeavy(ctx, w.tx, w.lot, w.held, tooMany, w.slice, tooManyCode); err != nil {
+	var err error
+	if w.blamed, err = tooHeavy(ctx, w.tx, w.lot, w.held, tooMany, w.slice, tooManyCode); err != nil {
 		return err
 	}
 	if err := release(ctx, w.tx, w.tasks(changed)); err != nil {

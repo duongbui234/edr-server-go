@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
@@ -124,6 +125,46 @@ func TestCommitCountsEachEventOnce(t *testing.T) {
 
 	l.step(t, ledger.Filters, hits("KT-01", 0, 12)...)
 	require.Zero(t, l.passCooldown(t), "không có gì mới thì không có bản tin")
+}
+
+// counts trả giá trị các bộ đếm của sổ khớp, theo nhãn của từng dòng.
+func (l *lab) counts(t *testing.T) map[string]float64 {
+	t.Helper()
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(l.Collectors()...)
+	families, err := registry.Gather()
+	require.NoError(t, err)
+	out := map[string]float64{}
+	for _, f := range families {
+		for _, m := range f.GetMetric() {
+			out[m.GetLabel()[0].GetValue()] = m.GetCounter().GetValue()
+		}
+	}
+	return out
+}
+
+// TestCountersFollowTheLedger kiểm số đo chỉ tính kết quả thật sự mới và đã commit, và
+// chỉ tính lỗi cho luật khi luật có lỗi.
+func TestCountersFollowTheLedger(t *testing.T) {
+	l := newLab(t, limits)
+	l.rule(t, spec{})
+	require.Equal(t, map[string]float64{"alert": 0, "trial": 0}, l.counts(t), "có mặt từ đầu, để lần đầu tăng cũng thấy")
+	l.step(t, ledger.Filters, hits("KT-01", 0, 3)...)
+	l.step(t, ledger.Filters, hits("KT-01", 0, 5)...) // Ba sự kiện cũ, hai mới.
+	require.Equal(t, map[string]float64{"alert": 5, "trial": 0}, l.counts(t))
+
+	lot := l.claim(t, ledger.Filters)
+	stale := l.slice(t, lot)
+	l.exec(t, `UPDATE scan_task SET claim_id = gen_random_uuid()`) // Bản khác đã nhận lại việc.
+	require.NoError(t, l.Commit(t.Context(), lot, 1, stale, eventread.Result{Matches: hits("KT-01", 5, 9)}))
+	require.Equal(t, map[string]float64{"alert": 5, "trial": 0}, l.counts(t), "kết quả bị bỏ thì không đếm")
+
+	l.exec(t, `UPDATE scan_task SET claim_id = NULL, claimed_until = NULL`)
+	l.fail(t, ledger.Filters, errors.New("dial tcp: connection refused"))
+	l.fail(t, ledger.Filters, eventread.ErrTooHeavy) // Chỉ chia nhỏ lát, chưa phải lỗi của luật.
+	require.Len(t, l.counts(t), 2)
+	l.fail(t, ledger.Filters, broken)
+	require.Equal(t, map[string]float64{"alert": 5, "trial": 0, "CLICKHOUSE_53": 1}, l.counts(t))
 }
 
 // TestCommitSkipsRowsAnotherInstanceJustStored kiểm hai bản cùng ghi một sự kiện,

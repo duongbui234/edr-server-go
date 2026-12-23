@@ -19,6 +19,7 @@ const alertTopic = "alert" // Topic được tạo trước ở Redpanda theo AD
 type accountLockAlert struct {
 	OccurrenceID string    `json:"occurrence_id"` // ID giữ nguyên qua mọi lần gửi lại.
 	UserID       string    `json:"user_id"`       // ID tài khoản bị khoá lấy từ DB.
+	Username     string    `json:"username"`      // Tên đăng nhập của user_id, để người đọc cảnh báo không phải tra ID. Bên đọc bản cũ bỏ qua.
 	Kind         string    `json:"kind"`          // Loại cảnh báo cố định trong schema IAM.
 	OccurredAt   time.Time `json:"occurred_at"`   // Giờ server áp dụng lần khoá.
 	LockedUntil  time.Time `json:"locked_until"`  // Hạn của chính lần khoá đó.
@@ -56,11 +57,15 @@ func publishNextAlert(ctx context.Context, db *sql.DB, producer *kgo.Client) (bo
 	defer func() { _ = tx.Rollback() }()
 	var event accountLockAlert
 	// Giữ khoá tới khi đánh dấu. Worker khác có thể lấy dòng tiếp theo trong lúc chờ broker.
+	// Tên đọc lúc gửi chứ không lúc khoá: tên đăng nhập không đổi được và không cấp
+	// lại cho tài khoản khác. Câu con không bị FOR UPDATE khoá, nên việc gửi không
+	// chặn đăng nhập của tài khoản đó.
 	err = tx.QueryRowContext(ctx, `
-		SELECT occurrence_id, user_id, kind, occurred_at, locked_until
-		FROM iam_alert_outbox WHERE published_at IS NULL
-		ORDER BY occurred_at, occurrence_id LIMIT 1 FOR UPDATE SKIP LOCKED
-	`).Scan(&event.OccurrenceID, &event.UserID, &event.Kind, &event.OccurredAt, &event.LockedUntil)
+		SELECT o.occurrence_id, o.user_id, o.kind, o.occurred_at, o.locked_until,
+			coalesce((SELECT u.username FROM iam_users AS u WHERE u.id = o.user_id), '')
+		FROM iam_alert_outbox AS o WHERE o.published_at IS NULL
+		ORDER BY o.occurred_at, o.occurrence_id LIMIT 1 FOR UPDATE SKIP LOCKED
+	`).Scan(&event.OccurrenceID, &event.UserID, &event.Kind, &event.OccurredAt, &event.LockedUntil, &event.Username)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

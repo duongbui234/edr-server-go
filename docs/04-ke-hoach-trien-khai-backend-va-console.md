@@ -639,7 +639,7 @@ Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đ�
 | 19 | Gom kiểm toán về Identity & Access qua topic mới, bản gốc giữ tại chỗ. Chỉ Administrator xem và xuất | ADR 0014 |
 | 20 | Thứ tự sáu đợt như bảng dưới | Bảng dưới |
 | 21 | Giữ nhánh `phase3/detection-engine`: đổi ngày sang 03:00, chạy lại test và lab rồi mở PR | Đợt 1 |
-| 22 | Tự merge khi CI xanh, trừ thiết kế mới hoặc đổi thiết kế và thay đổi khó lùi | — |
+| 22 | Tự merge khi CI xanh, trừ thiết kế mới hoặc đổi thiết kế và thay đổi khó lùi. **Đổi 23/12/2026 (người dùng):** ticket gộp vào nhánh chung của đợt, không chờ CI; cuối mỗi đợt người dùng xem PR rồi mới vào `main` | `AGENTS.md`, mục Commits and Pull Requests |
 
 | Đợt | Kết quả thấy được | Gồm | Cần trước |
 | --- | --- | --- | --- |

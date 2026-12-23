@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,8 +43,12 @@ type storedEvent struct {
 }
 
 const (
-	storeSpeed   = 1000            // Đồng hồ kho nhanh gấp bao nhiêu lần đồng hồ thật.
-	disturbedFor = 4 * time.Second // Giai đoạn gây rối, tức hơn một giờ của kho.
+	storeSpeed     = 1000                   // Đồng hồ kho nhanh gấp bao nhiêu lần đồng hồ thật.
+	disturbedFor   = 4 * time.Second        // Giai đoạn gây rối ngắn nhất, tức hơn một giờ của kho.
+	disturbedLimit = time.Minute            // Giai đoạn gây rối dài nhất, khi máy chậm chưa tạo đủ tình huống.
+	stepEvery      = 900 * time.Millisecond // Khoảng cách giữa hai lần đồng hồ kho bị chỉnh lùi.
+	clockStep      = 10 * time.Minute       // Một lần lùi, theo đồng hồ kho nên chỉ là 0,6 giây thật.
+	minSteps       = 3                      // Số lần lùi ít nhất để giai đoạn gây rối được coi là đủ.
 )
 
 // now trả giờ của kho. Bên gọi giữ mu.
@@ -75,7 +80,29 @@ func (s *fakeStore) insert(hold time.Duration) {
 func (s *fakeStore) horizon() eventread.Horizon {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.horizonAt(s.now())
+}
+
+// stepBack chỉnh lùi đồng hồ kho ít nhất by, và đủ để nó nằm dưới below một phút.
+// Đọc giờ, tính độ lùi và lùi trong cùng một lần khoá: đồng hồ kho nhanh gấp 1.000
+// lần, nên tính trước rồi lùi sau thì bên gọi bị chen ngang 60 ms là hết biên.
+//
+// Tham số:
+//   - below: mốc đồng hồ phải lùi qua.
+//   - by:    độ lùi ít nhất.
+//
+// Trả mốc an toàn đúng tại lúc lùi.
+func (s *fakeStore) stepBack(below time.Time, by time.Duration) eventread.Horizon {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	now := s.now()
+	by = max(by, now.Sub(below)+time.Minute)
+	s.back += by
+	return s.horizonAt(now.Add(-by).Truncate(time.Millisecond))
+}
+
+// horizonAt là horizon khi đồng hồ kho đang chỉ now. Bên gọi giữ mu.
+func (s *fakeStore) horizonAt(now time.Time) eventread.Horizon {
 	safe := now
 	for _, since := range s.writing {
 		if h := now.Add(-time.Since(since)*storeSpeed - time.Millisecond); h.Before(safe) {
@@ -125,6 +152,10 @@ type model struct {
 	rules    []uuid.UUID // Bốn luật lọc rồi hai luật đếm.
 	mu       sync.Mutex
 	problems map[string]int // Lỗi không được phép có, và số lần gặp.
+	// clock được giữ bởi việc nào sai khi đồng hồ kho lùi hoặc thẻ giữ việc đổi chủ
+	// ngay giữa chừng: stepClockBack, resume và goroutine làm thẻ hết hạn.
+	clock sync.Mutex
+	steps atomic.Int32 // Số lần đã lùi đồng hồ kho.
 }
 
 // check ghi lại lỗi không được phép có. Lỗi do test tự huỷ context thì bỏ qua.
@@ -184,6 +215,10 @@ func (m *model) pause(rule uuid.UUID) {
 // resume cho luật đang tạm dừng chạy lại từ mốc an toàn và ghi khoảng trống
 // "paused" cho đoạn đã nghỉ. Kho vừa lùi đồng hồ thì để lần sau.
 func (m *model) resume(rule uuid.UUID) {
+	// Mốc an toàn lấy trước giao dịch ghi nó. Đồng hồ kho lùi ở giữa hai việc thì
+	// luật nhận mốc của đồng hồ cũ sau khi Rewind đã chạy, và không ai lùi mốc đó nữa.
+	m.clock.Lock()
+	defer m.clock.Unlock()
 	safe := m.store.horizon().Safe
 	m.change("chạy lại", func(tx *sql.Tx) error {
 		var from time.Time
@@ -241,11 +276,12 @@ func (m *model) turn(lane ledger.Lane, fault func(n int) bool) bool {
 	var res eventread.Result
 	if !slice.Empty() {
 		found := m.store.scan(holds, slice)
-		// Luật 2 và luật 5 hỏng trong nửa đầu, đủ lâu để lỗi mười lần liền và bị bỏ qua
-		// lát, rồi tự khỏi.
-		if fault(1) && time.Since(m.store.began) < disturbedFor/2 {
+		// Luật 2 và luật 5 hỏng trong nửa đầu rồi tự khỏi. Máy chậm chưa đủ mười lần lỗi
+		// liền trong nửa đó thì chúng hỏng tiếp, tới khi lát đầu tiên bị bỏ qua.
+		if fault(1) {
+			early := time.Since(m.store.began) < disturbedFor/2
 			for _, r := range lot.Rules {
-				if r.ID == m.rules[2] || r.ID == m.rules[5] {
+				if (r.ID == m.rules[2] || r.ID == m.rules[5]) && (early || !m.skipped(r.ID)) {
 					return fail(slice, broken)
 				}
 			}
@@ -287,6 +323,71 @@ func (m *model) turn(lane ledger.Lane, fault func(n int) bool) bool {
 	return true
 }
 
+// skipped cho biết luật đã có lát bị bỏ qua vì lỗi đủ số lần.
+func (m *model) skipped(rule uuid.UUID) bool {
+	var found bool
+	err := m.admin.QueryRowContext(m.ctx, `SELECT EXISTS (SELECT 1 FROM scan_task WHERE rule_id = $1 AND reason = 'failed')`, rule).Scan(&found)
+	m.check("đọc khoảng trống của luật", err)
+	return found
+}
+
+// stepClockBack chỉnh lùi đồng hồ kho theo đúng trường hợp server tự xử lý được
+// (LLD 06.16 mục 4.1): một lượt quét đang chạy thấy bước lùi trước khi đồng hồ
+// đuổi kịp mốc. Nó nhận một lô, lùi đồng hồ về trước mốc của lô, rồi gọi Rewind
+// bằng chính lô đó, trong khi các bản khác vẫn đang chạy.
+//
+// Lùi theo giờ mà không xem ai đang quét thì trên máy chậm, 0,6 giây thật có thể
+// trôi hết trước khi lượt nào nhìn vào: các bản đang bận, luật có mốc cao đang tạm
+// dừng hoặc bị một tiến trình đã chết giữ, hay giai đoạn gây rối vừa hết. Đó là
+// bước lùi mà mục 4.1 nói server không tự thấy được, nên sự kiện ghi sau đó bị
+// sót đúng theo thiết kế và phép đối chiếu cuối test hỏng.
+//
+// Tham số patient: còn chờ được một lô đã đuổi kịp đồng hồ, để bước lùi đúng bằng
+// clockStep. Khi false thì lô nào cũng được và bước lùi dài thêm cho đủ thấy, để
+// máy chậm, nơi luật luôn tụt sau đồng hồ, vẫn có bước lùi.
+//
+// Trả true khi đã lùi.
+func (m *model) stepClockBack(patient bool) bool {
+	m.clock.Lock()
+	defer m.clock.Unlock()
+	lot, err := m.Claim(m.ctx, ledger.Filters) // Chỉ luật đang chạy mới so mốc với mốc an toàn.
+	m.check("nhận việc", err)
+	if lot == nil {
+		lot, err = m.Claim(m.ctx, ledger.Counts)
+		m.check("nhận việc", err)
+	}
+	if lot == nil {
+		return false
+	}
+	var from time.Time // Mốc của lô. Mọi luật trong lô có cùng mốc.
+	err = m.admin.QueryRowContext(m.ctx, `SELECT scan_from FROM scan_task WHERE rule_id = $1 AND kind = 'live'`, lot.Rules[0].ID).Scan(&from)
+	lag := m.store.horizon().StoreNow.Sub(from) // Lô đang tụt sau đồng hồ kho bao nhiêu.
+	if err != nil || patient && lag > clockStep/2 {
+		m.check("đọc mốc của lô", err)
+		// context.Canceled là lỗi hạ tầng với sổ khớp: trả việc, giữ mốc, không tính lỗi cho luật.
+		m.check("trả việc", m.Fail(m.ctx, lot, eventread.Slice{}, context.Canceled))
+		return false
+	}
+	horizon := m.store.stepBack(from, clockStep) // Đồng hồ kho về dưới mốc của lô ít nhất một phút.
+	if _, err := lot.Slice(horizon); !errors.Is(err, ledger.ErrStoreClockBack) {
+		m.check("thấy bước lùi", fmt.Errorf("lô mốc %v không thấy đồng hồ lùi: %w", from, err))
+	}
+	// Đồng hồ đã lùi thì Rewind phải chạy xong, kể cả khi giai đoạn gây rối vừa hết.
+	m.check("lùi mốc", m.Rewind(context.WithoutCancel(m.ctx), lot, horizon.Safe))
+	m.steps.Add(1)
+	return true
+}
+
+// disturbedEnough cho biết giai đoạn gây rối đã tạo đủ tình huống TestModel phải
+// kiểm: đủ số lần lùi đồng hồ, cả hai luật hỏng đã bị bỏ qua lát, và đã có khoảng
+// vừa gỡ chặn.
+func (m *model) disturbedEnough(t *testing.T) bool {
+	t.Helper()
+	return m.steps.Load() >= minSteps &&
+		m.number(t, `SELECT count(DISTINCT rule_id) FROM scan_task WHERE reason = 'failed' AND rule_id IN ($1, $2)`, m.rules[2], m.rules[5]) == 2 &&
+		m.number(t, `SELECT count(*) FROM scan_task WHERE reason = 'released'`) > 0
+}
+
 // disturb gây rối trong lúc các bản đang chạy, tới khi context bị huỷ.
 func (m *model) disturb(background *sync.WaitGroup) {
 	every := func(pause time.Duration, work func(random *rand.Rand)) {
@@ -308,10 +409,12 @@ func (m *model) disturb(background *sync.WaitGroup) {
 		m.store.held = random.IntN(1 << heldGroups)
 		m.store.mu.Unlock()
 	})
-	every(900*time.Millisecond, func(*rand.Rand) {
-		m.store.mu.Lock()
-		m.store.back += 10 * time.Minute
-		m.store.mu.Unlock()
+	stepped := time.Now() // Lần lùi đồng hồ gần nhất. Chỉ goroutine ngay dưới đọc và ghi.
+	every(50*time.Millisecond, func(*rand.Rand) {
+		// Chưa lùi được thì 50 ms sau thử lại. Quá hai chu kỳ thì không chờ lô đã đuổi kịp nữa.
+		if since := time.Since(stepped); since >= stepEvery && m.stepClockBack(since < 2*stepEvery) {
+			stepped = time.Now()
+		}
 	})
 	every(15*time.Millisecond, func(*rand.Rand) { _, err := m.FlushDue(m.ctx); m.check("gửi cooldown", err) })
 	every(12*time.Millisecond, func(random *rand.Rand) { m.edit(m.rules[random.IntN(len(m.rules))]) })
@@ -324,14 +427,21 @@ func (m *model) disturb(background *sync.WaitGroup) {
 	})
 	sqlEvery(5*time.Millisecond, "làm việc đến hạn", `UPDATE scan_task SET next_run_at = clock_timestamp()
 		WHERE task_id IN (SELECT task_id FROM scan_task WHERE claim_id IS NULL AND state = 'active' FOR UPDATE SKIP LOCKED)`)
-	sqlEvery(25*time.Millisecond, "làm thẻ hết hạn", `UPDATE scan_task SET claimed_until = clock_timestamp() - interval '1 second'
-		WHERE task_id IN (SELECT task_id FROM scan_task WHERE claim_id IS NOT NULL AND random() < 0.3 FOR UPDATE SKIP LOCKED)`)
+	every(25*time.Millisecond, func(*rand.Rand) {
+		m.clock.Lock() // Thẻ đổi chủ giữa lúc stepClockBack nhận lô và gọi Rewind thì Rewind không làm gì.
+		defer m.clock.Unlock()
+		_, err := m.admin.ExecContext(m.ctx, `UPDATE scan_task SET claimed_until = clock_timestamp() - interval '1 second'
+			WHERE task_id IN (SELECT task_id FROM scan_task WHERE claim_id IS NOT NULL AND random() < 0.3 FOR UPDATE SKIP LOCKED)`)
+		m.check("làm thẻ hết hạn", err)
+	})
 }
 
 // TestModel chạy 10 bản trên cả ba làn, trong khi kho ghi chậm và lùi đồng hồ, phạm
 // vi chặn đổi, luật bị sửa, tạm dừng và hỏng, thẻ hết hạn, tiến trình chết giữa
-// chừng. Sau đó mọi khoảng trống được quét bù, và hai cam kết ở LLD 06.16 mục 1.1
-// phải đúng với từng sự kiện:
+// chừng. Đồng hồ kho chỉ lùi khi một lượt đang chạy thấy được (stepClockBack), và
+// giai đoạn gây rối dài thêm trên máy chậm cho tới khi mọi tình huống đã xảy ra
+// (disturbedEnough). Sau đó mọi khoảng trống được quét bù, và hai cam kết ở LLD
+// 06.16 mục 1.1 phải đúng với từng sự kiện:
 //
 //   - Không bỏ sót: mỗi luật có đủ mọi sự kiện trong sổ khớp.
 //   - Không báo lặp: tổng số lần đã gửi bằng số dòng sổ khớp.
@@ -364,25 +474,35 @@ func TestModel(t *testing.T) {
 			}
 
 			var background, workers sync.WaitGroup
+			var quit atomic.Bool // Bật khi giai đoạn gây rối đã đủ, để các bản dừng.
 			m.disturb(&background)
 			lanes := []ledger.Lane{ledger.Filters, ledger.Filters, ledger.Counts, ledger.Backfill, ledger.Backfill}
 			for w := range 2 * len(lanes) {
 				workers.Go(func() {
 					random := rand.New(rand.NewPCG(uint64(w), 99)) // #nosec G404 -- như trên.
-					for time.Since(m.store.began) < disturbedFor {
+					for !quit.Load() {
 						if !m.turn(lanes[w%len(lanes)], func(n int) bool { return random.IntN(n) == 0 }) {
 							time.Sleep(2 * time.Millisecond)
 						}
 					}
 				})
 			}
+			// Kết quả không được phụ thuộc tốc độ máy: hết disturbedFor mà chưa đủ tình huống
+			// thì gây rối tiếp. Quá disturbedLimit thì dừng và các require bên dưới báo thiếu gì.
+			for since := time.Duration(0); since < disturbedFor || since < disturbedLimit && !m.disturbedEnough(t); since = time.Since(m.store.began) {
+				time.Sleep(20 * time.Millisecond) // Chờ thật: các bản đang chạy trên PostgreSQL thật.
+			}
+			quit.Store(true)
 			workers.Wait()
+			// In ra để một lần hỏng trên CI cho biết máy đã kéo giai đoạn gây rối dài tới đâu.
+			t.Logf("gây rối %v, đồng hồ kho bị lùi %d lần", time.Since(m.store.began).Round(time.Millisecond), m.steps.Load())
 			stop()
 			background.Wait()
 			m.ctx = t.Context()
 			require.Empty(t, m.problems)
 			require.Positive(t, m.number(t, `SELECT count(*) FROM scan_task WHERE reason = 'failed'`), "phải có lát bị bỏ qua, nếu không test không kiểm được gì")
 			require.Positive(t, m.number(t, `SELECT count(*) FROM scan_task WHERE reason = 'released'`))
+			require.GreaterOrEqual(t, m.steps.Load(), int32(minSteps), "phải lùi đồng hồ đủ số lần, nếu không test không kiểm được gì")
 			m.finish(t)
 			require.Empty(t, m.problems)
 
@@ -402,7 +522,9 @@ func TestModel(t *testing.T) {
 func (m *model) finish(t *testing.T) {
 	t.Helper()
 	m.store.held = 0
-	time.Sleep(700 * time.Millisecond) // Đồng hồ kho chạy thêm hơn 11 phút, qua lần lùi cuối.
+	// Đồng hồ kho chạy thêm hơn 11 phút, qua lần lùi cuối, để resume bên dưới không bị
+	// hoãn. Chờ ở đây không che mất lần lùi nào: lần nào cũng đã được Rewind.
+	time.Sleep(700 * time.Millisecond)
 	for _, rule := range m.rules {
 		m.resume(rule)
 	}

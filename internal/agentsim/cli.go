@@ -96,9 +96,11 @@ const (
 	// cmdProtection: gửi một cảnh báo tại máy (ALERT) và ba bản ghi lịch sử
 	// bảo vệ (SCAN) cố định, cho ca 2B của lab-events (RunProtection).
 	cmdProtection = "protection"
+	// cmdCertutil: chạy kịch bản certutil tới khi nhận Ack (RunCertutil).
+	cmdCertutil = "certutil"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
-		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
+		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -127,6 +129,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdKT05Plan:     runKT05PlanCommand,
 	cmdNewQueue:     runNewQueueCommand,
 	cmdProtection:   runProtectionCommand,
+	cmdCertutil:     runCertutilCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -152,6 +155,9 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         đăng ký nếu chưa, gửi một cảnh báo tại máy trên luồng ALERT và
 //	         ba bản ghi lịch sử bảo vệ trên luồng SCAN (RunProtection). Chạy
 //	         lại không gửi thêm số nào.
+//	certutil đăng ký nếu chưa, gửi ba lần chạy certutil -urlcache trong một lô
+//	         (RunCertutil), để thử luật mẫu của Detection engine. Mỗi lần chạy
+//	         là ba sự kiện mới.
 //	load-enroll
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
@@ -175,6 +181,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     "new-queue agent_id=… queue_epoch=… dropped=…" (new-queue);
 //     "protection agent_id=… queue_epoch=… alert_acked=… scan_acked=…"
 //     (protection);
+//     "certutil agent_id=… batches=… acked=… acked_seq=…" (certutil);
 //     "load-enroll agents=…" (load-enroll);
 //     "load agents=… generated=… acked=… failed=… acks=… samples=…
 //     pages=…" (load);
@@ -184,7 +191,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 // EDR_AGENT_SIM_QUEUE_LIMIT_BYTES hay EDR_AGENT_SIM_PLAN_UNTIL không dương,
 // hoặc biến của chế độ tải sai (LoadConfig.validate); CA hay tệp trạng thái
 // đọc không được; Enroll thất bại; với kt05, kt05-plan, queue-full,
-// new-queue, protection khi phiên hay lô thất bại; với fetch-package khi tên
+// new-queue, protection, certutil khi phiên hay lô thất bại; với fetch-package khi tên
 // tệp gói không hợp lệ, không tạo được thư mục tải, hay tải gói lỗi (xem
 // DownloadPackage); với load khi đăng ký hay bài thử lỗi (RunLoad); với
 // load-report khi không đọc được kết quả thô hoặc có phép kiểm không đạt.
@@ -356,6 +363,18 @@ func runKT05Command(ctx context.Context, env cliEnv) error {
 		return fmt.Errorf("KT-05 (đã gửi %d lô, %d bản ghi nhận Ack): %w", report.Flush.Batches, report.Flush.Acked, err)
 	}
 	_, err = fmt.Fprintf(env.stdout, "kt05 agent_id=%s batches=%d acked=%d acked_seq=%d\n",
+		report.AgentID, report.Flush.Batches, report.Flush.Acked, report.Flush.AckedSeq)
+	return err
+}
+
+// runCertutilCommand là lệnh con certutil: gửi ba lần chạy certutil tới Ack.
+// Tham số và lỗi như runKT05Command.
+func runCertutilCommand(ctx context.Context, env cliEnv) error {
+	report, err := RunCertutil(ctx, env.sim, env.st)
+	if err != nil {
+		return fmt.Errorf("certutil (đã gửi %d lô, %d bản ghi nhận Ack): %w", report.Flush.Batches, report.Flush.Acked, err)
+	}
+	_, err = fmt.Fprintf(env.stdout, "certutil agent_id=%s batches=%d acked=%d acked_seq=%d\n",
 		report.AgentID, report.Flush.Batches, report.Flush.Acked, report.Flush.AckedSeq)
 	return err
 }

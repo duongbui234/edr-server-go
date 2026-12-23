@@ -483,6 +483,7 @@ type CheckedIdentity struct {
 	Ip            string                 `protobuf:"bytes,4,opt,name=ip,proto3" json:"ip,omitempty"`
 	Action        string                 `protobuf:"bytes,5,opt,name=action,proto3" json:"action,omitempty"`                     // Identity & Access suy ra từ phương thức và mẫu tuyến.
 	GroupIds      []string               `protobuf:"bytes,6,rep,name=group_ids,json=groupIds,proto3" json:"group_ids,omitempty"` // Phạm vi cụ thể khi all_groups là false.
+	Username      string                 `protobuf:"bytes,7,opt,name=username,proto3" json:"username,omitempty"`                 // Tên đăng nhập của phiên, chỉ để hiển thị và ghi lịch sử; không cấp quyền.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -557,6 +558,13 @@ func (x *CheckedIdentity) GetGroupIds() []string {
 		return x.GroupIds
 	}
 	return nil
+}
+
+func (x *CheckedIdentity) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
 }
 
 type GetSessionRequest struct {
@@ -2145,7 +2153,7 @@ const file_edr_internal_identityaccess_v1_auth_proto_rawDesc = "" +
 	"\asession\x18\x01 \x01(\v2..edr.internal.identityaccess.v1.SessionRequestR\asession\"\xa7\x01\n" +
 	"\rCheckResponse\x12I\n" +
 	"\bdecision\x18\x01 \x01(\x0e2-.edr.internal.identityaccess.v1.CheckDecisionR\bdecision\x12K\n" +
-	"\bidentity\x18\x02 \x01(\v2/.edr.internal.identityaccess.v1.CheckedIdentityR\bidentity\"\xa2\x01\n" +
+	"\bidentity\x18\x02 \x01(\v2/.edr.internal.identityaccess.v1.CheckedIdentityR\bidentity\"\xbe\x01\n" +
 	"\x0fCheckedIdentity\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1d\n" +
@@ -2153,7 +2161,8 @@ const file_edr_internal_identityaccess_v1_auth_proto_rawDesc = "" +
 	"all_groups\x18\x03 \x01(\bR\tallGroups\x12\x0e\n" +
 	"\x02ip\x18\x04 \x01(\tR\x02ip\x12\x16\n" +
 	"\x06action\x18\x05 \x01(\tR\x06action\x12\x1b\n" +
-	"\tgroup_ids\x18\x06 \x03(\tR\bgroupIds\"]\n" +
+	"\tgroup_ids\x18\x06 \x03(\tR\bgroupIds\x12\x1a\n" +
+	"\busername\x18\a \x01(\tR\busername\"]\n" +
 	"\x11GetSessionRequest\x12H\n" +
 	"\asession\x18\x01 \x01(\v2..edr.internal.identityaccess.v1.SessionRequestR\asession\"W\n" +
 	"\x12GetSessionResponse\x12A\n" +

@@ -1,0 +1,193 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { promisify } from "node:util";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { changesNetwork, networkSettled } from "./network";
+
+// Các ca Web Console của Phase 3 trên lab thật. Chạy qua make lab-console, sau phase2.spec.ts.
+
+const execute = promisify(execFile);
+const env = process.env;
+
+// compose chỉ gọi project tạm do lab-console tạo, như ở phase2.spec.ts. variables đi qua môi trường để token
+// không hiện trong danh sách đối số khi lệnh lỗi.
+async function compose(args: string[], variables: NodeJS.ProcessEnv = {}) {
+  const { EDR_PHASE1_COMPOSE_PROJECT: project, EDR_PHASE1_COMPOSE_FILE: main, EDR_PHASE1_COMPOSE_OVERRIDE: override,
+    EDR_PHASE1_COMPOSE_ENV: config } = env;
+  if (!project || !main || !override || !config) throw new Error("Chạy test này qua make lab-console.");
+  try {
+    return (await execute("docker", ["compose", "-p", project, "--env-file", config, "-f", main, "-f", override, ...args], {
+      env: { ...env, ...variables }, timeout: 65_000,
+    })).stdout.trim();
+  } finally {
+    if (changesNetwork(args[0])) await networkSettled();
+  }
+}
+
+// auditRows chạy câu đếm trên database của Identity & Access bằng superuser của lab: nhật ký kiểm toán không
+// có API đọc.
+function auditRows(where: string) {
+  const line = readFileSync(env.EDR_PHASE1_COMPOSE_ENV!, "utf8").split("\n").find((entry) => entry.startsWith("EDR_POSTGRES_PASSWORD="));
+  return compose(["exec", "-T", "-e", "PGPASSWORD", "postgres", "psql", "-h", "127.0.0.1", "-U", "postgres",
+    "-d", "edr_identity_access", "-v", "ON_ERROR_STOP=1", "-tAc", `SELECT count(*) FROM audit_events WHERE ${where}`],
+  { PGPASSWORD: line!.slice("EDR_POSTGRES_PASSWORD=".length).replace(/^['"]|['"]$/g, "") });
+}
+
+async function login(page: Page, username: string, password: string) {
+  await page.goto("/login");
+  await page.getByLabel("Tên đăng nhập").fill(username);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page).toHaveURL("/alerts"); // Đăng nhập xong Console mở trang Cảnh báo.
+}
+
+// Header cho lệnh ghi gọi thẳng API bằng cookie của context.
+async function writeHeaders(context: BrowserContext, origin: string) {
+  const session = await (await context.request.get("/api/v1/auth/session")).json();
+  return { Origin: origin, "X-CSRF-Token": session.csrf_token as string };
+}
+
+// newUser để Administrator tạo tài khoản rồi đổi mật khẩu tạm như người dùng thật. Trả context còn trống của
+// người đó, user_id và mật khẩu dùng được.
+async function newUser(admin: BrowserContext, browser: Browser, baseURL: string, username: string, role: string) {
+  const origin = new URL(baseURL).origin;
+  const temporary = `tam-${randomUUID()}`, password = `moi-${randomUUID()}`;
+  const created = await admin.request.post("/api/v1/users", { headers: await writeHeaders(admin, origin),
+    data: { username, role, temporary_password: temporary } });
+  expect(created.status()).toBe(201);
+  const userID = (await created.json()).user_id as string;
+  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const first = await context.request.post("/api/v1/auth/login", { headers: { Origin: origin }, data: { username, password: temporary } });
+  expect(first.status()).toBe(200);
+  const changed = await context.request.post("/api/v1/auth/password/change", { headers: {
+    Origin: origin, "X-CSRF-Token": (await first.json()).csrf_token,
+  }, data: { current_password: temporary, new_password: password } });
+  expect(changed.status()).toBe(204);
+  return { context, userID, password };
+}
+
+// Cả đường của một cảnh báo hệ thống: Identity & Access ghi outbox, phát lên topic alert, Alert Management
+// ghi thành cảnh báo, trang đọc qua API Gateway.
+test("Phase 3 · Đăng nhập sai năm lần: trang Cảnh báo có “Tài khoản quản trị bị khoá tạm”", async ({ page, context, browser, baseURL }) => {
+  test.skip(!process.env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(120_000);
+  const origin = new URL(baseURL!).origin;
+  await page.goto("/login");
+  await page.getByLabel("Tên đăng nhập").fill(process.env.EDR_CONSOLE_TEST_USERNAME!);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(process.env.EDR_CONSOLE_TEST_PASSWORD!);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expect(page).toHaveURL("/alerts");
+  const session = await (await context.request.get("/api/v1/auth/session")).json();
+  const headers = { Origin: origin, "X-CSRF-Token": session.csrf_token as string };
+  try {
+    const created = await context.request.post("/api/v1/users", { headers, data: {
+      username: "p3-khoa-tam", role: "read_only", temporary_password: `tam-${randomUUID()}`,
+    } });
+    expect(created.status()).toBe(201);
+    // Người đoán mật khẩu không có phiên nào, nên dùng context riêng.
+    const stranger = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+    try {
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        const denied = await stranger.request.post("/api/v1/auth/login", {
+          headers: { Origin: origin }, data: { username: "p3-khoa-tam", password: "sai-mat-khau" },
+        });
+        expect(denied.status(), `lần sai thứ ${attempt}`).toBe(401);
+      }
+    } finally {
+      await stranger.close();
+    }
+
+    // Dòng của đúng tài khoản này: cột Thực thể hiện tên đăng nhập.
+    const row = page.getByRole("region", { name: "Danh sách cảnh báo" }).getByRole("row").filter({ hasText: "p3-khoa-tam" });
+    // Outbox và topic là bất đồng bộ nên bấm Làm mới tới khi cảnh báo tới.
+    await expect(async () => {
+      await page.getByRole("button", { name: "Làm mới" }).click();
+      await expect(row).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 45_000 });
+    await expect(row).toContainText("Tài khoản quản trị bị khoá tạm");
+    await expect(row).toContainText("Trung bình");
+    await expect(row).toContainText("Mới");
+
+    await row.getByRole("link").press("Enter");
+    await expect(page.getByRole("heading", { name: "Chi tiết cảnh báo" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Tài khoản quản trị bị khoá tạm" })).toBeVisible();
+    await expect(page.getByText("Cảnh báo không gắn với Máy nào.")).toBeVisible();
+  } finally {
+    // IAM giữ tối đa 3 phiên mỗi tài khoản.
+    expect((await context.request.post("/api/v1/auth/logout", { headers })).status()).toBe(204);
+  }
+});
+
+// Nghiệm thu Đợt 1. Agent giả lập KT-05 chạy certutil -urlcache ba lần; cảnh báo đi hết đường thật (Gateway,
+// Event normalize, Event sink, Detection engine, topic alert, Alert Management) rồi SOC Analyst nhận xử lý
+// trên trang. Phát lại vẫn số lần 3 do make lab-smoke kiểm (luật certutil, ca 2).
+test("Phase 3 · certutil ba lần thành một cảnh báo số lần 3, SOC Analyst đổi được trạng thái", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(240_000);
+  const origin = new URL(baseURL!).origin;
+
+  await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", "p3-certutil"]);
+  const token = await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+    "token", "create", "--group", "p3-certutil", "--max-uses", "1"]);
+  // Tệp trạng thái riêng để lệnh này là một bản cài mới, không dùng lại Agent của ca Phase 2.
+  const sim = (command: string, ...names: string[]) => compose(["run", "--rm", "-T", "--no-deps",
+    "-e", "EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p3-certutil.db", ...names.flatMap((name) => ["-e", name]),
+    "agent-sim", command], { EDR_AGENT_SIM_ENROLL_TOKEN: token });
+  await sim("enroll", "EDR_AGENT_SIM_ENROLL_TOKEN");
+  expect(await sim("certutil")).toContain("batches=1 acked=3");
+
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const soc = await newUser(context, browser, baseURL!, "p3-soc", "soc_analyst");
+  const reader = await newUser(context, browser, baseURL!, "p3-chi-xem", "read_only");
+  try {
+    const socPage = await soc.context.newPage();
+    await login(socPage, "p3-soc", soc.password);
+    const open = async (target: Page) => {
+      await target.getByRole("link", { name: "Cảnh báo", exact: true }).click();
+      const row = target.getByRole("region", { name: "Danh sách cảnh báo" }).getByRole("row")
+        .filter({ hasText: "Tải tệp bằng certutil -urlcache" });
+      await expect(async () => {
+        await target.getByRole("button", { name: "Làm mới" }).click();
+        await expect(row).toHaveCount(1, { timeout: 2_000 });
+      }).toPass({ timeout: 90_000 });
+      return row;
+    };
+    const row = await open(socPage);
+    await expect(row).toContainText("3 lần");
+    await expect(row).toContainText("KT-05");
+    await expect(row).toContainText("Mới");
+
+    // Administrator chọn cùng cảnh báo trước khi SOC Analyst đổi: phiên đổi sau phải được báo.
+    const late = await open(page);
+    await late.getByRole("checkbox").check();
+
+    await row.getByRole("checkbox").check();
+    const socForm = socPage.getByRole("form", { name: "Đổi trạng thái" });
+    await socForm.getByRole("button", { name: "Đổi trạng thái" }).click();
+    await expect(socPage.getByText("Đã chuyển 1 cảnh báo sang Đang xử lý.")).toBeVisible();
+    await expect(row).toContainText("Đang xử lý");
+
+    await page.getByRole("form", { name: "Đổi trạng thái" }).getByRole("button", { name: "Đổi trạng thái" }).click();
+    await expect(page.getByRole("alert")).toContainText("Không cảnh báo nào được đổi.");
+    await expect(page.getByRole("alert")).toContainText("p3-soc vừa chuyển sang Đang xử lý");
+    await expect(late).toContainText("Vừa bị đổi");
+
+    await row.getByRole("link").click();
+    await expect(socPage.getByRole("region", { name: "Lịch sử trạng thái" })).toContainText("p3-soc");
+    const alertID = new URL(socPage.url()).pathname.split("/").at(-1)!;
+
+    // Read-only gọi thẳng API: bị từ chối và Identity & Access ghi một dòng kiểm toán.
+    await reader.context.request.post("/api/v1/auth/login", { headers: { Origin: origin },
+      data: { username: "p3-chi-xem", password: reader.password } });
+    const denied = await reader.context.request.post("/api/v1/alerts/status", { headers: await writeHeaders(reader.context, origin),
+      data: { alerts: [{ alert_id: alertID, status_seq: 2 }], status: "resolved", reason: "" } });
+    expect(denied.status()).toBe(403);
+    expect(await auditRows(`event_type = 'access_denied' AND action = 'alerts.write' AND actor_id = '${reader.userID}' AND outcome = 'failure'`)).toBe("1");
+  } finally {
+    await soc.context.close();
+    await reader.context.close();
+    // IAM giữ tối đa 3 phiên mỗi tài khoản.
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});

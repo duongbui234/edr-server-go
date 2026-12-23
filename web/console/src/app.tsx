@@ -7,6 +7,7 @@ import { useAuth } from "./auth/auth-provider";
 import { FormAlert } from "./components/auth-form";
 import { Header } from "./components/header";
 import { Button } from "./components/ui/button";
+import { AlertsPage } from "./pages/alerts";
 import { ChangePasswordPage } from "./pages/change-password";
 import { CollectionPage } from "./pages/collection";
 import { EventsPage } from "./pages/events";
@@ -29,7 +30,9 @@ function RequireAdministrator() {
 export function App() {
   const { status, session, error, retryBootstrap } = useAuth();
   const { pathname } = useLocation();
-  const landing = !session ? "/login" : session.password_change_required ? "/change-password" : "/machines";
+  // Đăng nhập xong mở trang Cảnh báo, việc đầu tiên của người trực. Đề xuất của người viết, chưa chốt (06.19
+  // mục 10); muốn mở lại trang Máy thì đổi đúng đường dẫn này.
+  const landing = !session ? "/login" : session.password_change_required ? "/change-password" : "/alerts";
   const formLayout = !session || pathname === "/change-password";
 
   useEffect(() => {
@@ -63,6 +66,7 @@ export function App() {
             <Route path="/login" element={session ? <Navigate to={landing} replace /> : <LoginPage />} />
             <Route path="/change-password" element={session ? <ChangePasswordPage /> : <Navigate to="/login" replace />} />
             <Route element={<RequireFullSession />}>
+              <Route path="/alerts/:alertID?" element={<AlertsPage />} />
               <Route path="/machines" element={<MachinesPage />} />
               <Route path="/events/:eventID?" element={<EventsPage />} />
               <Route path="/collection" element={<CollectionPage />} />

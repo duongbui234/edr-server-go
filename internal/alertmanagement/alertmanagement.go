@@ -1,30 +1,38 @@
 // Package alertmanagement là container Alert Management (04.3 mục 8.1, LLD
 // 06.19): đọc topic alert, gộp các bản tin của cùng một cảnh báo vào một hồ sơ
-// trong PostgreSQL, và giữ lại bản ghi hỏng để xử lý sau.
+// trong PostgreSQL, giữ lại bản ghi hỏng để xử lý sau, và trả danh sách cùng hồ
+// sơ cảnh báo cho API Gateway qua gRPC.
 //
-// Phần đọc danh sách, đổi trạng thái và xuất cảnh báo qua gRPC là bước 4 tới 7
-// của LLD, chưa có ở đây.
+// Nó cũng đổi trạng thái và đếm cảnh báo theo yêu cầu từ cùng cổng đó.
+//
+// Xuất cảnh báo (STIX, CEF) chưa có ở đây.
 package alertmanagement
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 
+	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
 const (
-	// Name là tên dịch vụ trong log, metric và kiểm toán.
-	Name = "alert-management"
+	// Name là tên dịch vụ trong log, metric, kiểm toán và SAN của chứng chỉ nội bộ.
+	Name = mtls.AlertManagement
 	// DatabaseEnv là biến môi trường giữ chuỗi kết nối, dùng cho cả dịch vụ
 	// (role runtime), lệnh migrate (role migration) và lệnh rejects (role runtime).
 	DatabaseEnv = "EDR_ALERT_MANAGEMENT_DATABASE_URL"
@@ -50,11 +58,19 @@ type Config struct {
 	// Retention: hạn lưu cảnh báo tính từ lần nhận bản tin gần nhất. Mặc định 365
 	// ngày (04.3 mục 12.2), không được ngắn hơn minRetention.
 	Retention time.Duration `env:"EDR_ALERT_MANAGEMENT_RETENTION" envDefault:"8760h"`
+	// GRPCAddr: cổng gRPC nội bộ, chỉ API Gateway được gọi.
+	GRPCAddr string `env:"EDR_ALERT_MANAGEMENT_GRPC_ADDR" envDefault:":8080"`
+	// InternalCAFile, InternalCertFile, InternalKeyFile: CA nội bộ và chứng chỉ
+	// server của dịch vụ, lấy từ volume danh tính riêng.
+	InternalCAFile   string `env:"EDR_ALERT_MANAGEMENT_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
+	InternalCertFile string `env:"EDR_ALERT_MANAGEMENT_INTERNAL_CERT_FILE" envDefault:"/etc/edr/internal-tls/tls.crt"`
+	InternalKeyFile  string `env:"EDR_ALERT_MANAGEMENT_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
 }
 
-// Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → mở
-// PostgreSQL → dựng vòng đọc topic → đăng ký số đo và kiểm tra sẵn sàng → chạy
-// vòng đọc và việc xoá theo hạn tới khi có tín hiệu dừng.
+// Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp
+// danh tính mTLS → mở PostgreSQL → dựng vòng đọc topic → mở cổng gRPC → đăng ký số
+// đo và kiểm tra sẵn sàng → chạy vòng đọc, việc xoá theo hạn và cổng gRPC tới khi có
+// tín hiệu dừng.
 //
 // Tham số:
 //   - ctx:       huỷ khi dịch vụ phải dừng.
@@ -62,11 +78,17 @@ type Config struct {
 //   - cfg:       cấu hình đã đọc.
 //   - kafkaOpts: TLS và danh tính SCRAM của tài khoản bus alert-management.
 //
-// Trả lỗi khi hạn lưu quá ngắn, không mở được PostgreSQL, hoặc cấu hình Kafka
-// sai. Lỗi sau khi đã khởi động không làm dịch vụ thoát: vòng đọc tự thử lại.
+// Trả lỗi khi hạn lưu quá ngắn, chứng chỉ nội bộ không dùng được, không mở được
+// PostgreSQL hay cổng gRPC, hoặc cấu hình Kafka sai. Sau khi đã khởi động, lỗi của
+// Redpanda và PostgreSQL không làm dịch vụ thoát vì vòng đọc tự thử lại; chỉ cổng
+// gRPC dừng bất thường mới trả lỗi, để tiến trình được khởi động lại.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	if cfg.Retention < minRetention {
 		return fmt.Errorf("EDR_ALERT_MANAGEMENT_RETENTION phải từ %v trở lên, đang là %v", minRetention, cfg.Retention)
+	}
+	identity, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
+	if err != nil {
+		return err
 	}
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -93,18 +115,88 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err := rt.Metrics.Register(newRejectsCollector(store, rt.Log)); err != nil {
 		return fmt.Errorf("đăng ký số đo bản ghi hỏng: %w", err)
 	}
+	var lc net.ListenConfig
+	listener, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
+	if err != nil {
+		return fmt.Errorf("mở cổng gRPC Alert Management: %w", err)
+	}
+	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
+	server := NewGRPCServer(store, identity, rt.Log)
+
+	// Cổng gRPC dừng bất thường thì hai việc nền cũng phải dừng để Run trả về được.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	identity.ObserveExpiry(ctx, rt.Log, rt.Metrics)
 	rt.Health.Add("postgres", db.PingContext)
 	rt.Health.Add("alert-intake", consumer.Check) // Bắt cả lỗi mà ping không thấy, ví dụ thiếu quyền.
-	rt.Health.MarkReady()
-	rt.Log.Info("Alert Management sẵn sàng", "retention", cfg.Retention.String())
 
-	// Hai việc nền cùng dừng khi ctx bị huỷ. Chờ cả hai xong rồi mới đóng pool ở
+	// Các việc nền cùng dừng khi ctx bị huỷ. Chờ tất cả xong rồi mới đóng pool ở
 	// defer phía trên.
 	var workers sync.WaitGroup
 	workers.Go(func() { consumer.Run(ctx) })
 	workers.Go(func() { runRetention(ctx, store, cfg.Retention, rt.Log) })
+	workers.Go(func() {
+		<-ctx.Done()
+		drain(server, cfg.DrainTimeout())
+	})
+	rt.Health.MarkReady()
+	rt.Log.Info("Alert Management sẵn sàng", "retention", cfg.Retention.String(), "grpc_addr", listener.Addr().String())
+
+	serveErr := server.Serve(listener) // Chạy tới khi drain dừng server.
+	stopping := ctx.Err() != nil       // Phải đọc trước khi tự gọi stop.
+	stop()
 	workers.Wait()
+	if serveErr != nil && !errors.Is(serveErr, grpc.ErrServerStopped) || !stopping {
+		return fmt.Errorf("cổng gRPC Alert Management dừng bất thường: %w", serveErr)
+	}
 	return nil
+}
+
+// rpcPolicy là bảng RPC nào được dịch vụ nội bộ nào gọi. Chỉ API Gateway được gọi:
+// nó là nơi duy nhất kiểm phiên và gắn phạm vi nhóm vào yêu cầu. RPC mới phải thêm
+// vào bảng này, nếu không sẽ bị từ chối; test đơn vị của gói này báo khi thiếu.
+func rpcPolicy() mtls.RPCPolicy {
+	return mtls.RPCPolicy{
+		alertsv1.AlertManagementService_ListAlerts_FullMethodName:     {mtls.APIGateway}, // Danh sách, lọc và tìm.
+		alertsv1.AlertManagementService_GetAlert_FullMethodName:       {mtls.APIGateway}, // Hồ sơ một cảnh báo.
+		alertsv1.AlertManagementService_CountAlerts_FullMethodName:    {mtls.APIGateway}, // Số đếm đầu trang Cảnh báo.
+		alertsv1.AlertManagementService_SetAlertStatus_FullMethodName: {mtls.APIGateway}, // Đổi trạng thái, một hay nhiều cảnh báo.
+	}
+}
+
+// NewGRPCServer dựng cổng gRPC mTLS của Alert Management. Run và test tích hợp
+// cùng dùng hàm này, để test đi qua đúng phép kiểm quyền của bản chạy thật.
+//
+// Tham số:
+//   - store:    kho cảnh báo, đã chạy migration.
+//   - identity: chứng chỉ server của dịch vụ và Internal CA, từ mtls.Load.
+//   - log:      logger của tiến trình, ghi chi tiết lỗi kho.
+//
+// Trả server chưa lắng nghe; phía gọi gọi Serve và Stop hoặc GracefulStop.
+func NewGRPCServer(store *Store, identity *mtls.Identity, log *slog.Logger) *grpc.Server {
+	policy := rpcPolicy()
+	server := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
+		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
+		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
+	)
+	alertsv1.RegisterAlertManagementServiceServer(server, NewServer(store, log))
+	return server
+}
+
+// drain dừng server: chờ các lời gọi đang chạy xong trong limit, rồi cắt. limit là
+// phần dành cho việc này trong EDR_SHUTDOWN_TIMEOUT.
+func drain(server *grpc.Server, limit time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		server.GracefulStop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		server.Stop() // Cũng làm GracefulStop ở trên trả về.
+	}
 }
 
 // runRetention xoá cảnh báo và bản ghi hỏng quá hạn: một lần lúc khởi động, sau

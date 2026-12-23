@@ -178,6 +178,7 @@ type caller struct {
 	userID     uuid.UUID  // Tài khoản của phiên.
 	role       string     // Vai trò hiện hành, đọc lại ở mỗi lần kiểm.
 	ip         netip.Addr // IP Gateway quan sát, đã khớp IP lúc đăng nhập.
+	username   string     // Tên đăng nhập, để dịch vụ đích ghi lịch sử đọc được. Không dùng để cấp quyền.
 	restricted bool       // Phiên chỉ được đổi mật khẩu.
 	csrf       []byte     // Token CSRF của phiên, trả lại cho GetSession.
 	idle       time.Time  // Hạn không hoạt động hiện tại.
@@ -234,9 +235,9 @@ func (s *AuthServer) authorize(ctx context.Context, tx *sql.Tx, req *iam.Session
 	var mustChange, manuallyLocked, deleted bool
 	var lockedUntil sql.NullTime
 	if err := tx.QueryRowContext(ctx, `
-		SELECT role, credential_version, must_change_password, manually_locked, locked_until, deleted_at IS NOT NULL
+		SELECT role, username, credential_version, must_change_password, manually_locked, locked_until, deleted_at IS NOT NULL
 		FROM iam_users WHERE id = $1 `+l.user,
-		c.userID).Scan(&c.role, &credentialVersion, &mustChange, &manuallyLocked, &lockedUntil, &deleted); err != nil {
+		c.userID).Scan(&c.role, &c.username, &credentialVersion, &mustChange, &manuallyLocked, &lockedUntil, &deleted); err != nil {
 		return nil, verdict{}, err
 	}
 	var sessionVersion int64
@@ -474,7 +475,7 @@ func (s *AuthServer) Check(ctx context.Context, in *iam.CheckRequest) (*iam.Chec
 		return nil, s.systemError(ctx, req, err)
 	}
 	return &iam.CheckResponse{Decision: iam.CheckDecision_CHECK_DECISION_ALLOWED, Identity: &iam.CheckedIdentity{
-		UserId: c.userID.String(), Role: c.role, Ip: c.ip.String(), Action: c.action,
+		UserId: c.userID.String(), Role: c.role, Ip: c.ip.String(), Action: c.action, Username: c.username,
 		// all_groups chỉ khi tài khoản không có dòng fixture nào (mặc định M1).
 		AllGroups: len(groups) == 0, GroupIds: groups,
 	}}, nil

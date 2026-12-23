@@ -73,7 +73,7 @@ type SystemAlert struct {
 	Agent     Agent     // Bản cài liên quan. Bắt buộc với ba loại về Agent. Message tự điền LastSeen.
 
 	UserID   uuid.UUID // Tài khoản bị khoá. Bắt buộc với KindAccountLocked.
-	Username string    // Tên đăng nhập, để SOC không phải tra UUID. Bản tin khuôn Phase 1 không có.
+	Username string    // Tên đăng nhập, để SOC không phải tra UUID. Bản tin của Identity & Access bản cũ không có.
 }
 
 // Message dựng bản tin cho một cảnh báo hệ thống, dùng cho cả bên gửi mới lẫn

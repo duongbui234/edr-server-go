@@ -24,7 +24,7 @@ import (
 // setEnv đặt các biến bắt buộc của Config, để test chỉ khai biến nó quan tâm.
 func setEnv(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{"DATABASE_URL", "CLICKHOUSE_URL", "CLICKHOUSE_PASSWORD", "CLICKHOUSE_CA_FILE", "AGENT_MANAGEMENT_ADDR"} {
+	for _, name := range []string{"DATABASE_URL", "CLICKHOUSE_URL", "CLICKHOUSE_PASSWORD", "CLICKHOUSE_CA_FILE", "AGENT_MANAGEMENT_ADDR", "KAFKA_BROKERS"} {
 		t.Setenv("EDR_DETECTION_ENGINE_"+name, "x")
 	}
 }
@@ -41,12 +41,13 @@ func TestConfigDefaultsMatchLLD(t *testing.T) {
 		MaxSlice: 5 * time.Minute, AlertMatches: 1000, DailyMatches: 50000,
 		GroupStart: 20 * time.Hour, // 03:00 giờ Việt Nam.
 	}, limits)
+	require.Equal(t, 5000, cfg.MaxMatches)
 }
 
 // TestConfigRejectsBadLimits kiểm mỗi giới hạn sai làm dịch vụ không khởi động,
 // với lỗi nêu đúng tên biến.
 func TestConfigRejectsBadLimits(t *testing.T) {
-	good := Config{MaxSlice: time.Minute, AlertMatches: 1000, DailyMatches: 1, GroupStart: "00:00"}
+	good := Config{MaxSlice: time.Minute, MaxMatches: 1, AlertMatches: 1000, DailyMatches: 1, GroupStart: "00:00"}
 	_, err := good.limits()
 	require.NoError(t, err)
 	for _, tt := range []struct {
@@ -57,6 +58,8 @@ func TestConfigRejectsBadLimits(t *testing.T) {
 		{"lát bằng 0", func(c *Config) { c.MaxSlice = 0 }, "MAX_SLICE"},
 		{"lát quá 15 phút", func(c *Config) { c.MaxSlice = 15*time.Minute + time.Second }, "MAX_SLICE"},
 		{"lát lẻ giây", func(c *Config) { c.MaxSlice = 1500 * time.Millisecond }, "MAX_SLICE"},
+		{"trần mỗi lát bằng 0", func(c *Config) { c.MaxMatches = 0 }, "MAX_MATCHES"},
+		{"trần mỗi lát âm", func(c *Config) { c.MaxMatches = -1 }, "MAX_MATCHES"},
 		{"trần cảnh báo dưới hai lần ngưỡng đếm", func(c *Config) { c.AlertMatches = 999 }, "ALERT_MATCHES"},
 		{"trần ngày bằng 0", func(c *Config) { c.DailyMatches = 0 }, "DAILY_MATCHES"},
 		{"giờ gộp không phải giờ", func(c *Config) { c.GroupStart = "24:00" }, "GROUP_START"},
@@ -72,7 +75,7 @@ func TestConfigRejectsBadLimits(t *testing.T) {
 		})
 	}
 	_, err = Config{}.limits()
-	for _, name := range []string{"MAX_SLICE", "ALERT_MATCHES", "DAILY_MATCHES", "GROUP_START"} {
+	for _, name := range []string{"MAX_SLICE", "MAX_MATCHES", "ALERT_MATCHES", "DAILY_MATCHES", "GROUP_START"} {
 		require.ErrorContains(t, err, name, "báo mọi biến sai trong một lần")
 	}
 }
@@ -82,7 +85,8 @@ func TestConfigRejectsBadLimits(t *testing.T) {
 func TestRunRejectsInsecureStore(t *testing.T) {
 	for _, address := range []string{"http://clickhouse:8123", "https://edr_detection:bi-mat@clickhouse:8443", "clickhouse:8443", ""} {
 		err := Run(t.Context(), nil, Config{
-			MaxSlice: time.Minute, AlertMatches: 1000, DailyMatches: 1, GroupStart: "00:00", ClickHouseURL: address,
+			MaxSlice: time.Minute, MaxMatches: 1, AlertMatches: 1000, DailyMatches: 1, GroupStart: "00:00",
+			StoreConfig: StoreConfig{ClickHouseURL: address},
 		})
 		require.ErrorContains(t, err, "EDR_DETECTION_ENGINE_CLICKHOUSE_URL", address)
 		require.NotContains(t, err.Error(), "bi-mat")
