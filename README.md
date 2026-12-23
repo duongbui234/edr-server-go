@@ -49,6 +49,7 @@ token=$(scripts/compose.sh exec -T agent-management /app/edr-agent-management to
 scripts/compose.sh run --rm -e EDR_AGENT_SIM_ENROLL_TOKEN="$token" agent-sim enroll   # in "enrolled agent_id=…"
 scripts/compose.sh run --rm agent-sim enroll                                          # chạy lại: "reused agent_id=…"
 scripts/compose.sh run --rm agent-sim kt05                                            # KT-05: gửi ba lần đăng nhập sai, nhận Ack; bị tắt giữa chừng thì lần sau gửi tiếp
+scripts/compose.sh run --rm agent-sim certutil                                        # ba lần certutil -urlcache: luật mẫu tạo một cảnh báo số lần 3 trên topic alert
 scripts/compose.sh run --rm agent-sim fetch-package                                   # tải gói lab qua GET /pkg/…, có Range
 ```
 
