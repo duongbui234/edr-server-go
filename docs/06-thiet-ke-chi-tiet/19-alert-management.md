@@ -34,6 +34,8 @@
 
 **Thay đổi 24/12/2026** Ticket 18 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Từ chi tiết cảnh báo mở được sự kiện gốc: hai tuyến đọc, ba tình trạng, "Xem tất cả" và "Mở trong Sự kiện". Trường `state` và dung sai 1 phút là **đề xuất của người viết, chưa chốt**. (2) Chi tiết sự kiện nhận giờ phát sinh và hiện các luật đã khớp. (3) Thêm việc mở 12: phát hiện của Agent không mang tên bộ máy quét. Sửa theo: mục 6.4, 9.2, việc mở 8 và 12; 06.16, 06.23, 04.3 mục 9.12. Chưa sửa theo: mục 9.1 vẫn ghi Console hiện tên bộ máy quét (việc mở 12).
 
+**Thay đổi 24/12/2026** Ticket 19 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Xuất CEF và STIX chạy: `ExportAlerts`, `POST /alerts/export`, nút "Xuất CEF", "Xuất STIX" trên trang Cảnh báo, bộ mẫu CEF dùng chung. (2) Quy tắc lấy giá trị của hai khuôn tệp được viết rõ, là đề xuất của người viết, chưa chốt. (3) Thêm `github.com/santhosh-tekuri/jsonschema/v6` chỉ cho test, để kiểm bundle bằng JSON Schema của OASIS chép vào `internal/alertmanagement/testdata/stix-schema/`. (4) Read-only bị Identity & Access chặn trước khi tới Alert Management, nên dòng kiểm toán của lần đó là `access_denied` với hành động `alerts.export`, không mang khuôn và danh sách cảnh báo. (5) Mục 9.1 gộp phần proto còn để riêng vào khối đang chạy. Sửa theo: mục 7, 8, 9.1, 9.2, 10, 14; 06.23; 04.3 mục 9.12; OpenAPI nháp. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -630,7 +632,7 @@ Mỗi dòng ở bảng Máy có liên kết "Mở trong Sự kiện", điền s�
 
 ## 7. Xuất STIX và CEF
 
-Người dùng chọn tối đa 100 cảnh báo và một khuôn. Alert Management đọc hồ sơ theo phạm vi, dựng tệp, ghi kiểm toán (khuôn, số lượng, danh sách `alert_id`) rồi mới trả. Có cảnh báo ngoài phạm vi thì từ chối cả yêu cầu với `ALERT_NOT_FOUND`. Tệp quá 8 MiB thì trả `EXPORT_TOO_LARGE` và console đề nghị chọn ít cảnh báo hơn; giới hạn gRPC của riêng RPC này đặt 9 MiB ở cả hai đầu, vì mặc định 4 MiB sẽ cắt trước với mã lỗi khó hiểu.
+Người dùng chọn tối đa 100 cảnh báo và một khuôn. Alert Management đọc hồ sơ theo phạm vi trong một ảnh chụp kho, dựng tệp theo đúng thứ tự người dùng chọn, ghi kiểm toán (khuôn, số lượng, danh sách `alert_id`) rồi mới trả. Tên Máy và kết quả xử lý tại máy chỉ lấy từ phần người xuất được xem; đối tượng là của cả cảnh báo, giống trang chi tiết. Có cảnh báo ngoài phạm vi thì từ chối cả yêu cầu với `ALERT_NOT_FOUND`. Tệp quá 8 MiB thì trả `EXPORT_TOO_LARGE` và console đề nghị chọn ít cảnh báo hơn; giới hạn gRPC của riêng RPC này đặt 9 MiB ở cả hai đầu, vì mặc định 4 MiB sẽ cắt trước với mã lỗi khó hiểu.
 
 **CEF**, mỗi cảnh báo một dòng:
 
@@ -642,9 +644,12 @@ CEF:0|EDR Server|EDR Server|1.0|0190f3c2-…|IP đăng nhập sai quá 10 lần|
 | --- | --- |
 | Mức độ 0–10 | OCSF 2, 3, 4, 5 thành 3, 5, 8, 10 |
 | `cs1` | `alert_id`. Không dùng `externalId` vì trường đó chỉ nhận 40 ký tự |
-| `src`, `suser`, `fname`, `filePath`, `fileHash` | Đối tượng đầu tiên của loại tương ứng. IPv6 vào `c6a2` |
-| `act` | `disposition_id` của cảnh báo tại máy |
-| Thoát ký tự | Phần đầu: `\` và dấu gạch đứng; xuống dòng thành dấu cách. Phần sau: `\`, `=` và xuống dòng. Sót xuống dòng thì tên luật chèn được một dòng CEF giả |
+| `src`, `suser`, `fname`, `filePath`, `fileHash` | Đối tượng `src_endpoint.ip`, `user.name`, `file.name`, `file.path`, `file.hash.sha256`. Nhiều giá trị cùng tên thì lấy giá trị nhỏ nhất khi so từng byte, để xuất hai lần ra cùng dòng. `src` chỉ nhận IPv4, IPv6 vào `c6a2`; địa chỉ đích không vào `src` |
+| `dhost` | Tên Máy thấy gần nhất trong phạm vi |
+| `act` | `disposition_id` của sự kiện mẫu muộn nhất trong phạm vi có giá trị này; chỉ cảnh báo tại máy mới có |
+| Thoát ký tự | Phần đầu: `\` và dấu gạch đứng; xuống dòng và ký tự điều khiển thành dấu cách. Phần sau: `\`, `=`, xuống dòng viết thành `\r`, `\n`; ký tự điều khiển khác thành dấu cách. Sót xuống dòng thì tên luật chèn được một dòng CEF giả |
+
+Trường không có giá trị thì bỏ cả khoá lẫn nhãn. Các quy tắc lấy giá trị trong bảng là **đề xuất của người viết, chưa chốt**.
 
 Alert sink của Phase 5 viết bằng VRL, còn chỗ này viết bằng Go ([kế hoạch, việc mở 6](../04-ke-hoach-trien-khai-backend-va-console.md)). Hai bên dùng chung một bộ mẫu ở `internal/contract/alertcontract/testdata/cef/`: mỗi mẫu gồm một bản tin và dòng CEF phải ra. Mẫu có tên luật chứa dấu gạch đứng và xuống dòng, đường dẫn Windows, IPv6 và tiếng Việt.
 
@@ -657,6 +662,14 @@ Alert sink của Phase 5 viết bằng VRL, còn chỗ này viết bằng Go ([k
 | `attack-pattern`, `relationship` kiểu `indicates` | Mã MITRE của luật | Mã MITRE; cặp luật và mã |
 | `identity` loại `system` | Máy, trong `where_sighted_refs`. Tối đa 100 Máy thấy gần nhất mỗi cảnh báo | `agent_id` |
 | `observed-data` cùng `ipv4-addr`, `ipv6-addr`, `file`, `user-account` | Đối tượng của cảnh báo. Không có đối tượng nào thì bỏ `observed-data`, vì STIX bắt nó phải có ít nhất một | `alert_id`; giá trị đối tượng |
+
+Quy tắc dựng đối tượng (**đề xuất của người viết, chưa chốt**):
+
+- ID là UUIDv5. Đối tượng quan sát được dùng không gian do STIX 2.1 quy định trên JSON chuẩn hoá của thuộc tính nhận diện, nên công cụ khác tính ra cùng ID; các đối tượng còn lại dùng một không gian riêng của EDR Server.
+- `indicator` tên "Luật EDR <rule_id> phiên bản <n>", `pattern_type` là `edr-rule`. Không mang tên luật, để cùng ID, cùng `modified` thì cùng nội dung.
+- `identity` lấy tên Máy theo cảnh báo nhận bản tin muộn nhất trong lần xuất và lấy giờ đó làm `modified`; Máy chưa có tên thì dùng ID bản cài.
+- `observed-data` gồm `ipv4-addr`, `ipv6-addr` (cả nguồn lẫn đích), `user-account` và `file` theo tên tệp hoặc SHA-256. Đường dẫn và đối tượng khác không có khuôn STIX tương ứng thì bỏ.
+- `count` chặn ở 999.999.999 và `number_observed` ít nhất là 1, theo giới hạn của STIX.
 
 `labels` của `sighting` mang mức độ và trạng thái; `external_references` mang `alert_id`. ID sinh cố định (UUIDv5) nên xuất hai lần rồi nạp vào TIP không thành hai bản, và 100 cảnh báo của một luật dùng chung một `indicator`. STIX coi cùng ID, cùng `modified` là cùng nội dung, nên `modified` của `sighting` và `observed-data` là lần muộn hơn giữa bản tin cuối và lần đổi trạng thái cuối. `indicator`, `attack-pattern` và `relationship` không đổi nội dung nên dùng một mốc cố định.
 
@@ -677,6 +690,8 @@ internal/alertmanagement
   server.go         gRPC đọc: kiểm vai trò và tham số, gọi store, đổi lỗi sang mã
   server_status.go  gRPC SetAlertStatus
   server_count.go   gRPC CountAlerts
+  server_export.go  gRPC ExportAlerts: kiểm vai trò và tham số, giới hạn cỡ tệp, kiểm toán
+  store_export.go   Export: đọc hồ sơ để xuất; kiểm toán của việc xuất
   export.go         dựng CEF và STIX từ hồ sơ, không chạm mạng hay database
   cli.go            rejects list, rejects retry
 ```
@@ -726,8 +741,8 @@ Hợp đồng đang chạy, chép từ `proto/edr/internal/alertmanagement/v1/al
 // trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
 // internal/contract/alertmanagementcontract.
 //
-// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết kèm sự kiện mẫu, đếm và đổi
-// trạng thái. Xuất tệp thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết kèm sự kiện mẫu, đếm, đổi
+// trạng thái và xuất tệp (06.19 mục 9.1).
 syntax = "proto3";
 
 package edr.internal.alertmanagement.v1;
@@ -757,6 +772,15 @@ service AlertManagementService {
   // sang FALSE_POSITIVE (ALERT_REASON_REQUIRED) hoặc actor thiếu tên đăng nhập,
   // UNAVAILABLE khi không ghi được kiểm toán.
   rpc SetAlertStatus(SetAlertStatusRequest) returns (SetAlertStatusResponse);
+  // ExportAlerts dựng tệp CEF hoặc STIX 2.1 của 1 tới 100 cảnh báo và ghi kiểm
+  // toán trước khi trả. Lỗi: PERMISSION_DENIED khi vai trò là Read-only,
+  // INVALID_ARGUMENT khi danh sách rỗng, quá 100, trùng ID hoặc khuôn sai,
+  // NOT_FOUND (ALERT_NOT_FOUND) khi có cảnh báo không có hoặc ngoài phạm vi (cả
+  // yêu cầu bị từ chối), FAILED_PRECONDITION (EXPORT_TOO_LARGE) khi tệp quá 8
+  // MiB, DEADLINE_EXCEEDED (ALERT_QUERY_TIMEOUT), UNAVAILABLE khi không đọc được
+  // kho hoặc không ghi được kiểm toán. Câu trả lời tới 9 MiB, nên bên gọi phải
+  // nới trần nhận của riêng lời gọi này.
+  rpc ExportAlerts(ExportAlertsRequest) returns (ExportAlertsResponse);
 }
 
 // Trạng thái xử lý, cùng nghĩa với cột alert.status.
@@ -937,18 +961,6 @@ message AlertProblem {
   string alert_id = 1; // Cảnh báo gặp vấn đề.
   string reason = 2; // ALERT_NOT_FOUND, ALERT_VIEW_ONLY, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
 }
-```
-
-Phần chưa có trong `proto/`, thêm cùng mã của từng việc với đúng tên và số trường dưới đây. Lúc thêm thì chuyển sang khối trên.
-
-```proto
-// Một RPC thêm vào service đang có.
-service AlertManagementService {
-  // ExportAlerts dựng tệp STIX 2.1 hoặc CEF của tối đa 100 cảnh báo. Lỗi như
-  // SetAlertStatus, thêm NOT_FOUND khi có cảnh báo ngoài phạm vi và
-  // FAILED_PRECONDITION với EXPORT_TOO_LARGE khi tệp quá 8 MiB.
-  rpc ExportAlerts(ExportAlertsRequest) returns (ExportAlertsResponse);
-}
 
 // Khuôn tệp xuất.
 enum ExportFormat {
@@ -960,14 +972,14 @@ enum ExportFormat {
 // Xuất cảnh báo ra tệp.
 message ExportAlertsRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người xuất, ghi vào kiểm toán.
-  repeated string alert_ids = 2; // 1 tới 100, không trùng.
+  repeated string alert_ids = 2; // 1 tới 100, 64 ký tự hex, không trùng.
   ExportFormat format = 3; // Khuôn tệp.
 }
 
 // Tệp đã dựng.
 message ExportAlertsResponse {
   bytes content = 1; // UTF-8, tối đa 8 MiB.
-  string content_type = 2; // text/plain hoặc application/stix+json;version=2.1.
+  string content_type = 2; // text/plain; charset=utf-8 hoặc application/stix+json;version=2.1.
 }
 ```
 
@@ -983,7 +995,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 
 ### 9.2 REST và quyền
 
-Đã chạy: `GET /alerts` với đủ bộ lọc ở mục 6.2, `limit`, `cursor`; `GET /alerts/summary`; `GET /alerts/{alert_id}`; `GET /alerts/{alert_id}/events`; `GET /alerts/{alert_id}/matches`; `POST /alerts/status`. Còn thiếu `POST /alerts/export`.
+Đã chạy: `GET /alerts` với đủ bộ lọc ở mục 6.2, `limit`, `cursor`; `GET /alerts/summary`; `GET /alerts/{alert_id}`; `GET /alerts/{alert_id}/events`; `GET /alerts/{alert_id}/matches`; `POST /alerts/status`; `POST /alerts/export`.
 
 | Tuyến sau `/api/v1` | Hành động | Ai được | Ghi chú |
 | --- | --- | --- | --- |
@@ -993,7 +1005,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 | `GET /alerts/{alert_id}/events` | `events.read` | Cả ba vai trò | Mục 6.4. Event Search ghi kiểm toán đọc như hiện nay |
 | `GET /alerts/{alert_id}/matches` | `events.read` | Cả ba vai trò | Mọi sự kiện của cảnh báo, 50 dòng một trang. Detection engine dừng thì trả 503, tuyến trên vẫn chạy |
 | `POST /alerts/status` | `alerts.write` | Administrator, SOC Analyst | `{alerts: [{alert_id, status_seq}], status, reason}` |
-| `POST /alerts/export` | `alerts.export` | Administrator, SOC Analyst | `{alert_ids, format}`, trả tệp tải về |
+| `POST /alerts/export` | `alerts.export` | Administrator, SOC Analyst | `{alert_ids, format}` với `format` là `cef` hoặc `stix`, trả tệp tải về, tên tệp do server đặt |
 
 - Hai tuyến `POST` cần `X-CSRF-Token` như mọi thao tác ghi (06.23 mục 3). Đổi một cảnh báo hay nhiều cảnh báo đi cùng một tuyến. Thân yêu cầu của hai tuyến này tối đa 32 KiB: 100 cảnh báo chưa kể lý do đã là 9,3 KiB, vượt mức 8 KiB chung của API Gateway.
 - `GET /alerts` không có `status` thì trả mọi trạng thái. Tham số lạ, lặp, rỗng hoặc sai giá trị thì trả 400 `INVALID_REQUEST`: bỏ qua một bộ lọc gõ sai sẽ trả nhiều hơn điều người gọi tưởng. `limit` trên 100 thì trả 400 `ALERT_PAGE_LIMIT`.
@@ -1002,6 +1014,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 - Thiếu lý do khi chọn "Cảnh báo sai" thì trả 400 với `code` là `ALERT_REASON_REQUIRED`.
 - `GET /alerts/summary` trả `{still_active, tallies: [{status, severity_id, count}]}` và không nhận tham số. `still_active` của `GET /alerts` chỉ nhận `true`.
 - `POST /alerts/status` đổi được thì trả `{alerts: [...]}`, giá trị mới của từng cảnh báo theo đúng thứ tự yêu cầu.
+- `POST /alerts/export` trả `text/plain; charset=utf-8` (CEF) hoặc `application/stix+json;version=2.1` (STIX). Thân sai khuôn trả 400 `INVALID_REQUEST`; có cảnh báo không có hoặc ngoài phạm vi trả 404 `ALERT_NOT_FOUND` và không có tệp; tệp quá 8 MiB trả 422 `EXPORT_TOO_LARGE`.
 - `problems` khác rỗng thì trả 409 với `code` là `ALERTS_NOT_UPDATED` và `fields` ánh xạ `alert_id` sang mã. Console tải lại đúng các cảnh báo đó.
 - Read-only gọi thẳng tuyến ghi thì `Check` từ chối 403 và Identity & Access ghi kiểm toán, là cơ chế đang có. Alert Management kiểm lại vai trò lần nữa.
 - **Danh tính mới** `edr-alert-management` trong Internal CA. Alert Management chỉ nhận gRPC từ danh tính API Gateway. Tài khoản bus `alert-management` chỉ đọc topic `alert` bằng group `edr-alert-management-v1`.
@@ -1010,7 +1023,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 | --- | --- |
 | Đổi trạng thái | Một dòng mỗi cảnh báo: `alert.set_status`, đối tượng `alert_id`, `details` gồm trạng thái trước, sau và `status_seq` |
 | Đổi trạng thái không thành | Một dòng cho cả yêu cầu, kết quả `failure`, `details` ánh xạ `alert_id` sang mã. Người dùng dò cảnh báo của nhóm khác để lại dấu ở đây |
-| Xuất, kể cả khi bị từ chối | Một dòng: `alert.export`, `details` gồm khuôn và danh sách `alert_id` |
+| Xuất, kể cả khi bị từ chối | Một dòng: `alert.export`, `details` gồm khuôn, số lượng và danh sách `alert_id`. Bị từ chối vì quyền, phạm vi hay cỡ tệp thì `failure` với mã `forbidden`, `ALERT_NOT_FOUND` hay `EXPORT_TOO_LARGE`. Không ghi được thì không trả tệp. Yêu cầu sai khuôn không ghi |
 | Xoá theo hạn, xử lý lại bản ghi hỏng | Một dòng mỗi đợt, người thực hiện là `system` hoặc `operator` |
 | Mở một cảnh báo không có hoặc ngoài phạm vi | Một dòng `alert.read`, kết quả `failure`, mã `ALERT_NOT_FOUND`. Không ghi được thì trả 503 thay cho 404 |
 | Xem danh sách, chi tiết | Không. Đọc nội dung sự kiện thì Event Search đã ghi |
@@ -1027,6 +1040,7 @@ Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ l�
 - Chọn nhiều cảnh báo, đổi trạng thái kèm lý do. Chọn "Cảnh báo sai" thì ô lý do là bắt buộc. Bị 409 thì giữ lại lựa chọn, đọc lại và đánh dấu các dòng vừa bị đổi. Tên người đổi lấy từ lịch sử ở chi tiết cảnh báo.
 - Biểu mẫu đổi trạng thái nằm dưới bảng và dính đáy màn hình, để hiện ra không đẩy dòng nào đi. Lời "Có dữ liệu mới" đứng ở chỗ giờ cập nhật, kèm nút hiện dữ liệu mới. Đổi trang hay bộ lọc thì bỏ lựa chọn.
 - Lời giải thích xung đột đọc chi tiết của tối đa 10 cảnh báo bị đổi để nói ai đổi. Cảnh báo không tìm thấy thì không đọc chi tiết, vì lượt đọc đó ghi kiểm toán. Chi tiết chỉ mời chọn các bước chuyển hợp lệ.
+- Đang chọn cảnh báo thì có thêm "Xuất CEF" và "Xuất STIX" (Read-only không thấy). Tải xong vẫn giữ lựa chọn. Quá 8 MiB thì trang đề nghị chọn ít cảnh báo hơn; cảnh báo không còn hoặc ngoài phạm vi thì đề nghị làm mới rồi chọn lại.
 - Chi tiết ở `/alerts/{alert_id}`: tóm tắt, nhịp xuất hiện, Máy, đối tượng, sự kiện, lịch sử. Read-only không thấy nút ghi. Trang này không tự làm mới, vì mỗi lần hỏi một ID không thấy được đều ghi kiểm toán; có nút Làm mới.
 - Mốc trang nằm trên URL, nên nút quay lại của trình duyệt và liên kết từ chi tiết về đúng trang đang xem. Có "Trang sau" và "Về trang đầu".
 - Nhịp xuất hiện chia khoảng giờ nhận của các bản tin thành tối đa 48 phần bằng nhau, mỗi phần một cột, kèm bảng số cho người dùng bàn phím và trình đọc màn hình.
@@ -1115,7 +1129,7 @@ Ca 1–4 là điều kiện hoàn thành của việc 3.2; ca 6 thuộc việc 3
 | 4 | gRPC, REST, quyền, danh sách và đổi trạng thái; trang Cảnh báo | Nhóm trạng thái, tranh chấp, phạm vi đạt; ca lab 2–4. **Hết việc 3.2**. Phần xem **đã xong** (23/12/2026): danh sách, chi tiết và trang, nhóm phạm vi của hai lượt đọc này đạt. Lọc và tìm **đã xong** (23/12/2026, ticket 05): nhóm lọc, tìm và phạm vi của chúng đạt. Đếm và đổi trạng thái **đã xong** (23/12/2026, ticket 06): nhóm trạng thái và phạm vi đạt trên PostgreSQL thật. Nhóm tranh chấp **đã đạt** (23/12/2026). Ca lab 2 (`make lab-smoke`) và ca lab 4 (`make lab-console`) **đã đạt** trong CI (23/12/2026); ca lab 3 đã thêm vào `make lab-events`, chờ CI |
 | 5 | Agent Management và Identity & Access đổi sang khuôn mới | Cảnh báo hệ thống có tên Máy và nhóm; `make lab-upgrade` đạt. **Đã xong** (24/12/2026, ticket 16): ba cảnh báo về Agent mang tên Máy và nhóm, cảnh báo khoá tạm mang tên đăng nhập; `lab-upgrade-phase1` kiểm một bản tin cũ trên topic và một dòng outbox cũ đều thành cảnh báo đếm một lần |
 | 6 | Đọc sự kiện theo ID kèm giờ, trang chi tiết | Ca lab 6 đạt |
-| 7 | Xuất CEF và STIX | Nhóm xuất đạt |
+| 7 | Xuất CEF và STIX | Nhóm xuất đạt. **Đã xong** (24/12/2026, ticket 19): nhóm xuất đạt trên PostgreSQL thật, bundle qua được JSON Schema STIX 2.1 |
 
 Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh báo thật lên topic. Có thể làm trước hoặc song song với 06.16 bước 2–4.
 

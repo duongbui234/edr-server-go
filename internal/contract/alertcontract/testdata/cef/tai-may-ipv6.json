@@ -1,0 +1,96 @@
+{
+  "class_uid": 2004,
+  "category_uid": 2,
+  "type_uid": 200401,
+  "activity_id": 1,
+  "is_alert": true,
+  "severity_id": 2,
+  "risk_score": 50,
+  "time": 1797757204000,
+  "start_time": 1797757200000,
+  "end_time": 1797757203000,
+  "count": 3,
+  "finding_info": {
+    "uid": "6d157c325beb2c297b0a98dd435dce19761e52bd12e1ff615a2cd2938777ce7b",
+    "title": "Mã độc trên máy",
+    "analytic": {
+      "uid": "0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e5f",
+      "name": "Mã độc trên máy",
+      "type_id": 1,
+      "version": "3"
+    }
+  },
+  "observables": [
+    {
+      "name": "dst_endpoint.ip",
+      "type_id": 2,
+      "value": "203.0.113.9"
+    },
+    {
+      "name": "src_endpoint.ip",
+      "type_id": 2,
+      "value": "2001:db8::10"
+    },
+    {
+      "name": "file.name",
+      "type_id": 7,
+      "value": "eicar.com"
+    },
+    {
+      "name": "file.hash.sha256",
+      "type_id": 8,
+      "value": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"
+    }
+  ],
+  "metadata": {
+    "uid": "33333333-3333-4333-8333-333333333333",
+    "version": "1.4.0",
+    "product": {
+      "name": "EDR Server",
+      "vendor_name": "EDR Server"
+    }
+  },
+  "edr": {
+    "source": "endpoint",
+    "entity": {
+      "fields": [
+        "edr.agent_id"
+      ],
+      "value": "7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11"
+    },
+    "partial": false,
+    "agents": [
+      {
+        "agent_id": "7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "",
+        "last_seen": 1797757203000
+      }
+    ],
+    "evidence": [
+      {
+        "event_id": "017f60fb00000000000000000000000000000000000000000000000000000001",
+        "agent_id": "7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "time": 1797757201000,
+        "expires_at": 1805533200000,
+        "disposition_id": 15
+      },
+      {
+        "event_id": "017f60fb00000000000000000000000000000000000000000000000000000002",
+        "agent_id": "7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "time": 1797757202000,
+        "expires_at": 1805533200000,
+        "disposition_id": 3
+      },
+      {
+        "event_id": "017f60fb00000000000000000000000000000000000000000000000000000003",
+        "agent_id": "7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "time": 1797757203000,
+        "expires_at": 1805533200000
+      }
+    ]
+  }
+}
