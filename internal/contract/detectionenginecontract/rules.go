@@ -117,6 +117,11 @@ const (
 	FrequentBelowSeconds = 60  // Luật đếm có chu kỳ dưới số giây này là chạy dày.
 )
 
+// MaxListMatches là số lần khớp nhiều nhất một lượt ListMatches trả (06.16 mục 10).
+// Detection engine từ chối limit lớn hơn; API Gateway hỏi đúng con số này khi cần
+// đủ mọi luật đã khớp một sự kiện.
+const MaxListMatches = 200
+
 // Tên chế độ luật: giá trị của cột rule.mode, cũng là tên ở REST.
 var modeByName = map[string]dev1.RuleMode{
 	"draft":  dev1.RuleMode_RULE_MODE_DRAFT,  // Nháp: không chạy.

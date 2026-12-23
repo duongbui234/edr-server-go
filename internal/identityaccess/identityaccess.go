@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
@@ -84,12 +85,19 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return fmt.Errorf("cấu hình gửi cảnh báo: %w", err)
 	}
 	defer producer.Close()
+	unsendable := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "edr_identity_access_unsendable_alerts_total", // Dòng outbox cảnh báo bị bỏ qua vì không dựng được bản tin.
+		Help: "Number of alert outbox rows skipped because no message could be built from them.",
+	})
+	if err := rt.Metrics.Register(unsendable); err != nil {
+		return fmt.Errorf("đăng ký bộ đếm cảnh báo không gửi được: %w", err)
+	}
 	// Worker gửi bù chạy tới khi ctx bị huỷ; dòng chưa gửi nằm lại trong DB.
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
-		runAlertPublisher(workerCtx, db, producer, rt.Log)
+		runAlertPublisher(workerCtx, db, producer, rt.Log, unsendable)
 	}()
 	defer func() {
 		stopWorker()
