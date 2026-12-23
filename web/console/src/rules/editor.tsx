@@ -29,9 +29,9 @@ function useSettled(value: string, delay: number): string {
   return settled;
 }
 
-// aria-describedby của một ô: lời giải thích và lỗi, nếu có.
-function describedBy(id: string, help?: string, error?: string): string | undefined {
-  return [help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+// aria-describedby của một ô: lời giải thích (hasHelp: ô có đoạn <id>-help) và lỗi, nếu có.
+function describedBy(id: string, hasHelp: boolean, error?: string): string | undefined {
+  return [hasHelp && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
 }
 
 // Một khoảng thời gian: số và đơn vị, mỗi thứ là một ô của biểu mẫu.
@@ -47,7 +47,7 @@ function DurationField({ id, label, help, error, amount, unit, disabled }: {
   return <FormField id={id} label={label} error={error}>
     <div className="flex gap-2">
       <Input id={id} inputMode="numeric" autoComplete="off" disabled={disabled} aria-invalid={Boolean(error)}
-        aria-describedby={describedBy(id, help, error)} {...amount} />
+        aria-describedby={describedBy(id, true, error)} {...amount} />
       <select aria-label={`Đơn vị của ${label.toLowerCase()}`} className={control} {...unit}>
         {units.map((value) => <option key={value} value={value}>{unitLabels[value]}</option>)}
       </select>
@@ -74,8 +74,8 @@ function RuleForm({ initial, target, onReload }: {
   const failureBox = useRef<HTMLDivElement>(null);
   const { register, handleSubmit, control: form, setError, formState: { errors, isSubmitting } } =
     useForm<RuleFormValues, unknown, RuleContent>({ resolver: zodResolver(ruleFormSchema), defaultValues: initial });
-  const [query, window, alertPerEvent] = useWatch({ control: form, name: ["query", "window", "alert_per_event"] });
-  const counting = /[1-9]/.test(window); // Có cửa sổ đếm thì là luật đếm (06.16 mục 3.3).
+  const [query, windowAmount, alertPerEvent] = useWatch({ control: form, name: ["query", "window", "alert_per_event"] });
+  const counting = /[1-9]/.test(windowAmount); // Có cửa sổ đếm thì là luật đếm (06.16 mục 3.3).
 
   // Kiểm truy vấn khi người dùng ngừng gõ. Vị trí chỗ sai chỉ đúng với câu đã gửi, nên câu đổi thì bỏ.
   const settled = useSettled(query, 500);
@@ -124,11 +124,11 @@ function RuleForm({ initial, target, onReload }: {
     className="space-y-4 rounded-lg border border-border bg-card p-4">
     <FormField id="rule-name" label="Tên luật" error={errors.name?.message}>
       <Input id="rule-name" autoComplete="off" required aria-invalid={Boolean(errors.name)}
-        aria-describedby={describedBy("rule-name", undefined, errors.name?.message)} {...register("name")} />
+        aria-describedby={describedBy("rule-name", false, errors.name?.message)} {...register("name")} />
     </FormField>
     <FormField id="rule-description" label="Mô tả" error={errors.description?.message}>
       <textarea id="rule-description" rows={3} maxLength={2000} aria-invalid={Boolean(errors.description)}
-        aria-describedby={describedBy("rule-description", undefined, errors.description?.message)}
+        aria-describedby={describedBy("rule-description", false, errors.description?.message)}
         className={`${control} w-full py-2`} {...register("description")} />
     </FormField>
     <QueryField query={query} problems={problems} error={errors.query?.message} {...register("query")} />
@@ -147,7 +147,7 @@ function RuleForm({ initial, target, onReload }: {
         error={errors.cooldown?.message} amount={register("cooldown")} unit={register("cooldown_unit")} />
       <FormField id="rule-severity" label="Mức độ" error={errors.severity_id?.message}>
         <select id="rule-severity" aria-invalid={Boolean(errors.severity_id)}
-          aria-describedby={describedBy("rule-severity", undefined, errors.severity_id?.message)} className={control}
+          aria-describedby={describedBy("rule-severity", false, errors.severity_id?.message)} className={control}
           {...register("severity_id")}>
           <option value="0">Lấy từ sự kiện</option>
           {Object.entries(severityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -155,18 +155,18 @@ function RuleForm({ initial, target, onReload }: {
       </FormField>
       <FormField id="rule-risk" label="Điểm rủi ro" error={errors.risk_score?.message}>
         <Input id="rule-risk" inputMode="numeric" autoComplete="off" aria-invalid={Boolean(errors.risk_score)}
-          aria-describedby={describedBy("rule-risk", "0", errors.risk_score?.message)} {...register("risk_score")} />
+          aria-describedby={describedBy("rule-risk", true, errors.risk_score?.message)} {...register("risk_score")} />
         <p id="rule-risk-help" className="text-xs text-muted-foreground">Từ 0 tới 100.</p>
       </FormField>
       <FormField id="rule-attack" label="Mã MITRE ATT&CK" error={errors.attack?.message}>
         <Input id="rule-attack" autoComplete="off" aria-invalid={Boolean(errors.attack)}
-          aria-describedby={describedBy("rule-attack", "0", errors.attack?.message)} {...register("attack")} />
+          aria-describedby={describedBy("rule-attack", true, errors.attack?.message)} {...register("attack")} />
         <p id="rule-attack-help" className="text-xs text-muted-foreground">Ví dụ T1105, T1059.001.</p>
       </FormField>
       <FormField id="rule-entity" label="Gộp theo trường" error={errors.entity_fields?.message}>
         <Input id="rule-entity" autoComplete="off" spellCheck={false} disabled={counting || alertPerEvent}
           aria-invalid={Boolean(errors.entity_fields)}
-          aria-describedby={describedBy("rule-entity", "0", errors.entity_fields?.message)} {...register("entity_fields")} />
+          aria-describedby={describedBy("rule-entity", true, errors.entity_fields?.message)} {...register("entity_fields")} />
         <p id="rule-entity-help" className="text-xs text-muted-foreground">
           {counting ? "Luật đếm luôn gộp theo trường đứng sau by." : "Ví dụ user.name, src_endpoint.ip. Để trống thì gộp theo Máy."}
         </p>

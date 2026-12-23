@@ -85,7 +85,8 @@ RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, v.version, v.language, v.q
   coalesce((SELECT max(m.scan_from) FROM scan_task m WHERE m.kind = 'live'), t.scan_from)`
 
 // claimLiveSQL nhận một lô luật đang chạy. $1: số luật nhiều nhất, $2: thẻ mới,
-// $3: số giây giữ việc, $4: true cho luật đếm.
+// $3: số giây giữ việc, $4: true cho luật đếm, $5: số giây chờ lâu nhất sau một lần lỗi
+// (maxRuleBackoff).
 const claimLiveSQL = `
 -- lead: việc đến hạn sớm nhất của làn mà chưa bản nào giữ. SKIP LOCKED bỏ qua dòng bản khác đang nhận.
 -- "Chưa đến hạn" chỉ đúng khi next_run_at nằm trong khoảng chờ hợp lệ. Xa hơn thế nghĩa là đồng hồ
@@ -94,7 +95,7 @@ WITH lead AS (
   SELECT t.task_id, t.scan_from, t.failures, t.slice_seconds, v.window_seconds
   FROM scan_task t JOIN rule r USING (rule_id) JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
   WHERE t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL AND (v.window_seconds > 0) = $4
-    AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, 300))
+    AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, $5))
     AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3))
   ORDER BY t.next_run_at, t.task_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED
 ),
@@ -106,7 +107,7 @@ lot AS (
   WHERE t.task_id = lead.task_id OR (lead.window_seconds = 0 AND v.window_seconds = 0 AND lead.failures = 0 AND t.failures = 0
     AND t.scan_from = lead.scan_from AND t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL
     AND lead.slice_seconds > 1 AND t.slice_seconds > 1
-    AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, 300))
+    AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, $5))
     AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3)))
   ORDER BY t.task_id LIMIT $1 FOR UPDATE OF t SKIP LOCKED
 )
@@ -116,28 +117,29 @@ FROM lot, rule r, rule_version v
 WHERE t.task_id = lot.task_id AND r.rule_id = t.rule_id AND v.rule_id = r.rule_id AND v.version = r.version` + claimedColumns
 
 // claimGapSQL nhận một khoảng trống. Khoảng trống của luật đang tạm dừng nằm chờ
-// tới khi luật chạy lại. $1: thẻ mới, $2: số giây giữ việc.
+// tới khi luật chạy lại. $1: thẻ mới, $2: số giây giữ việc, $3: số giây chờ lâu nhất sau
+// một lần lỗi (maxGapBackoff); giờ hẹn xa hơn thế là đồng hồ PostgreSQL vừa lùi.
 const claimGapSQL = `
 UPDATE scan_task t SET claim_id = $1, claimed_until = clock_timestamp() + make_interval(secs => $2)
 FROM rule r, rule_version v
 WHERE r.rule_id = t.rule_id AND v.rule_id = r.rule_id AND v.version = r.version AND t.task_id = (
   SELECT g.task_id FROM scan_task g JOIN rule q USING (rule_id)
   WHERE g.kind = 'gap' AND g.state = 'active' AND q.deleted_at IS NULL AND q.mode IN ('trial', 'alert')
-    AND NOT g.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + interval '1 hour'
+    AND NOT g.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3)
     AND (g.claimed_until IS NULL OR NOT g.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $2))
   ORDER BY g.next_run_at, g.task_id LIMIT 1 FOR UPDATE OF g SKIP LOCKED)` + claimedColumns
 
 // claimPreviewSQL nhận một lượt chạy thử, ở luật chế độ nào cũng được: người dùng
 // thường thử đúng lúc luật còn Nháp. Nội dung lấy theo phiên bản được thử, không theo
-// phiên bản đang chạy. Giờ hẹn xa hơn 5 phút (maxRuleBackoff, chờ lâu nhất sau một lần
-// lỗi) coi là đồng hồ PostgreSQL vừa lùi. $1: thẻ mới, $2: số giây giữ việc.
+// phiên bản đang chạy. $1: thẻ mới, $2: số giây giữ việc, $3: số giây chờ lâu nhất sau một
+// lần lỗi (maxRuleBackoff); giờ hẹn xa hơn thế là đồng hồ PostgreSQL vừa lùi.
 const claimPreviewSQL = `
 UPDATE scan_task t SET claim_id = $1, claimed_until = clock_timestamp() + make_interval(secs => $2)
 FROM rule r, rule_version v
 WHERE r.rule_id = t.rule_id AND v.rule_id = r.rule_id AND v.version = t.rule_version AND t.task_id = (
   SELECT p.task_id FROM scan_task p JOIN rule q USING (rule_id)
   WHERE p.kind = 'preview' AND p.state = 'active' AND q.deleted_at IS NULL
-    AND NOT p.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + interval '5 minutes'
+    AND NOT p.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3)
     AND (p.claimed_until IS NULL OR NOT p.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $2))
   ORDER BY p.next_run_at, p.task_id LIMIT 1 FOR UPDATE OF p SKIP LOCKED)` + claimedColumns
 
@@ -158,12 +160,12 @@ func (l *Ledger) Claim(ctx context.Context, lane Lane) (*Lot, error) {
 		preview: lane == Previews, // Lô chạy thử: ghi vào phạm vi riêng, không tạo cảnh báo.
 		length:  l.opts.MaxSlice,  // Trần độ dài lát của luật đang chạy; đổi bên dưới khi đọc dữ liệu cũ.
 	}
-	query, args := claimLiveSQL, []any{lotSize, lot.claim, holdFor.Seconds(), lane == Counts}
+	query, args := claimLiveSQL, []any{lotSize, lot.claim, holdFor.Seconds(), lane == Counts, int(maxRuleBackoff / time.Second)}
 	switch lane {
 	case Backfill:
-		query, args = claimGapSQL, []any{lot.claim, holdFor.Seconds()}
+		query, args = claimGapSQL, []any{lot.claim, holdFor.Seconds(), maxGapBackoff.Seconds()}
 	case Previews:
-		query, args = claimPreviewSQL, []any{lot.claim, holdFor.Seconds()}
+		query, args = claimPreviewSQL, []any{lot.claim, holdFor.Seconds(), maxRuleBackoff.Seconds()}
 	}
 	if lot.bounded() {
 		lot.length = maxBackfillSlice // Đọc dữ liệu cũ: lát dài hơn lát của luật đang chạy.

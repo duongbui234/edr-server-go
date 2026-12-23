@@ -50,8 +50,8 @@ const (
 	maxScans          = 200    // Số việc quét nhiều nhất Scans trả, để phản hồi không lớn mãi.
 
 	maxFailures     = 10              // Số lần lỗi liên tiếp trước khi bỏ qua lát và ghi khoảng trống (mục 6.3).
-	maxRuleBackoff  = 5 * time.Minute // Chờ lâu nhất giữa hai lần thử của luật đang chạy. Không được dài hơn: câu nhận việc coi giờ hẹn xa hơn 5 phút là đồng hồ PostgreSQL vừa lùi.
-	maxGapBackoff   = time.Hour       // Chờ lâu nhất giữa hai lần thử của một khoảng trống, cùng lý do.
+	maxRuleBackoff  = 5 * time.Minute // Chờ lâu nhất giữa hai lần thử của luật đang chạy. Câu nhận việc coi giờ hẹn xa hơn mức này là đồng hồ PostgreSQL vừa lùi.
+	maxGapBackoff   = time.Hour       // Chờ lâu nhất giữa hai lần thử của một khoảng trống; câu nhận việc dùng như trên.
 	clockBackMargin = time.Second     // Mốc an toàn thấp hơn mốc của luật quá mức này là đồng hồ kho vừa bị chỉnh lùi (mục 4.1).
 )
 
