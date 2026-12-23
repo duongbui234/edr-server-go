@@ -57,7 +57,7 @@ ch_access_denied='ACCESS_DENIED'
 
 # locked_alert_counts đạt khi Alert Management có đúng một cảnh báo khoá tạm
 # của tài khoản $1 (user_id) với số lần $2 (LLD 06.19 mục 13, ca 1). Đọc thẳng
-# bảng vì API cảnh báo chưa có.
+# bảng: lần gọi sau khi dựng lại lab không còn phiên Administrator để gọi API.
 locked_alert_counts() {
   test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
     "SELECT title || ':' || event_count FROM alert WHERE entity_value = '$1'")" = "Tài khoản quản trị bị khoá tạm:$2"
@@ -780,6 +780,16 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "khoá tạm sau lần sai thứ 5 phát cảnh báo lên topic alert" \
     grep -q "\"user_id\":\"$smoke_user\"" <(redpanda_rpk topic consume alert --offset start --format '%v\n')
   check "Alert Management ghi thành một cảnh báo khoá tạm, số lần 1" eventually 30 locked_alert_counts "$smoke_user" 1
+  # Cùng cảnh báo đó phải ra tới trình duyệt: API Gateway → IAM → Alert Management
+  # qua mTLS, với đúng bộ lọc "chưa đóng" mà trang Cảnh báo gửi. Mỗi cảnh báo trong
+  # JSON không chứa object con, nên tách theo dấu { là được một dòng mỗi cảnh báo.
+  locked_alert="$(console_curl -b "$jar" "$console_base/api/v1/alerts?status=new,in_progress" | tr '{' '\n' |
+    grep -F "\"entity_value\":\"$smoke_user\"" || true)"
+  check "API cảnh báo trả cảnh báo khoá tạm trong danh sách chưa đóng" \
+    grep -qF '"title":"Tài khoản quản trị bị khoá tạm"' <<<"$locked_alert"
+  locked_alert_id="$(grep -oE '"alert_id":"[a-f0-9]{64}"' <<<"$locked_alert" | cut -d'"' -f4 || true)"
+  check "mở chi tiết cảnh báo khoá tạm theo ID" \
+    grep -qF "\"alert_id\":\"$locked_alert_id\"" <(console_curl -b "$jar" "$console_base/api/v1/alerts/${locked_alert_id:-khong-co}")
   check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \
     -H "X-CSRF-Token: $csrf" "$console_base/api/v1/auth/logout")" = 204
   rm -f "$jar"

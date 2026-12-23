@@ -13,6 +13,7 @@ import (
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
@@ -48,6 +49,9 @@ type Config struct {
 	AgentManagementTimeout time.Duration `env:"EDR_API_GATEWAY_AGENT_MANAGEMENT_TIMEOUT" envDefault:"5s"`
 	// EventSearchAddr là địa chỉ mTLS của Event Search, rỗng khi chỉ chạy Phase 1.
 	EventSearchAddr string `env:"EDR_API_GATEWAY_EVENT_SEARCH_ADDR"`
+	// AlertManagementAddr là địa chỉ mTLS của Alert Management. Rỗng thì các tuyến
+	// cảnh báo trả 503, để nâng cấp API Gateway trước cũng không hỏng phần khác.
+	AlertManagementAddr string `env:"EDR_API_GATEWAY_ALERT_MANAGEMENT_ADDR"`
 	// InternalTLS* là danh tính client mTLS do Internal CA cấp cho API Gateway.
 	InternalTLSCAFile   string `env:"EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE,required"`
 	InternalTLSCertFile string `env:"EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE,required"`
@@ -129,7 +133,18 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		defer func() { _ = searchConn.Close() }()
 		events = es.NewEventSearchServiceClient(searchConn)
 	}
-	handler, err := NewHandler(iam.NewIdentityAccessServiceClient(conn), am.NewAgentAdministrationServiceClient(adminConn), cfg.Origin, cfg.ConsoleDir, WithEventSearch(events))
+	var alerts alertsv1.AlertManagementServiceClient
+	if cfg.AlertManagementAddr != "" {
+		// Alert Management áp hạn QueryTimeout cho mỗi câu đọc; xem alertRPCTimeout.
+		alertConn, err := dialInternal(cfg.AlertManagementAddr, identity, mtls.AlertManagement, alertRPCTimeout)
+		if err != nil {
+			return fmt.Errorf("tạo kết nối tới Alert Management: %w", err)
+		}
+		defer func() { _ = alertConn.Close() }()
+		alerts = alertsv1.NewAlertManagementServiceClient(alertConn)
+	}
+	handler, err := NewHandler(iam.NewIdentityAccessServiceClient(conn), am.NewAgentAdministrationServiceClient(adminConn), cfg.Origin, cfg.ConsoleDir,
+		WithEventSearch(events), WithAlertManagement(alerts))
 	if err != nil {
 		return err
 	}

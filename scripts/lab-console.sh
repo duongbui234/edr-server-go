@@ -96,7 +96,9 @@ YAML
 "${compose[@]}" build agent-sim dlq
 # API Gateway vẫn khởi động độc lập với kho; bài duyệt sự kiện cần đủ pipeline.
 # Prometheus cho Tình trạng thu thập và ca dừng Prometheus của Phase 2.
-"${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway event-normalize event-sink event-search prometheus
+# Alert Management cho trang Cảnh báo của Phase 3.
+"${compose[@]}" up -d --build --wait --wait-timeout 180 api-gateway agent-gateway event-normalize event-sink event-search \
+  alert-management prometheus
 export EDR_CONSOLE_TEST_USERNAME=edr-console-admin
 export EDR_CONSOLE_TEST_PASSWORD="console-$(head -c 24 /dev/urandom | base64)"
 "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init \

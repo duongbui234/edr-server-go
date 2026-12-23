@@ -3,6 +3,7 @@ import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type RowSel
 import { Monitor, RefreshCw, Search } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ApiError, apiErrorMessage } from "../api";
+import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
@@ -64,6 +65,7 @@ export function MachinesPage() {
 // Tải danh sách theo bộ lọc và cursor của API, giữ lựa chọn bằng machine_id.
 function MachineList() {
   const { request, session } = useAuth();
+  const { recordActivity, signalActivity } = useSessionActivity();
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState(emptyFilters);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -76,7 +78,6 @@ function MachineList() {
   const tableRegion = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef<string>(null);
   const focusedRow = useRef<string>(null);
-  const activity = useRef({ lastAttempt: -Infinity, pending: null as Promise<void> | null });
   const q = filters.q.trim();
 
   const list = useInfiniteQuery({
@@ -153,22 +154,6 @@ function MachineList() {
   useLayoutEffect(() => {
     if (reviewing) reviewTab.current?.focus({ preventScroll: true });
   }, [reviewing]);
-
-  // Gộp gõ và bấm liên tiếp bằng mốc trong tab, không hẹn gửi POST sau khi người dùng đã rời.
-  function recordActivity(force = false) {
-    if (activity.current.pending) return activity.current.pending;
-    const now = performance.now();
-    if (!force && now - activity.current.lastAttempt < 1_000) return;
-    activity.current.lastAttempt = now;
-    activity.current.pending = request<void>("/auth/session/activity", { method: "POST" })
-      .finally(() => { activity.current.pending = null; });
-    return activity.current.pending;
-  }
-
-  // Chỉ chuyển tương tác do trình duyệt phát thành tín hiệu hoạt động cho server.
-  function signalActivity(event: { isTrusted: boolean }) {
-    if (event.isTrusted) void recordActivity()?.catch(() => {});
-  }
 
   // Ghi thao tác bấm trước, rồi làm mới các truy vấn Máy đang mở bằng GET thụ động.
   async function refresh(event: MouseEvent<HTMLButtonElement>) {

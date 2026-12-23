@@ -580,6 +580,7 @@ services:
       - identity-access-internal-tls:/etc/edr/internal/identity-access
       - api-gateway-internal-tls:/etc/edr/internal/api-gateway
       - event-search-internal-tls:/etc/edr/internal/event-search
+      - alert-management-internal-tls:/etc/edr/internal/alert-management
       - detection-engine-internal-tls:/etc/edr/internal/detection-engine
     read_only: true
     cap_drop: [ALL]
@@ -820,8 +821,8 @@ services:
     networks: [backend]
 
   # Alert Management: đọc topic alert, loại trùng, gộp và ghi cảnh báo vào
-  # PostgreSQL (04.3 mục 8.1; LLD 06.19). Chưa mở cổng gRPC: danh tính mTLS và
-  # các RPC đến cùng trang Cảnh báo (LLD 06.19 mục 14 bước 4).
+  # PostgreSQL (04.3 mục 8.1; LLD 06.19). Phục vụ gRPC đọc cảnh báo cho API
+  # Gateway trên cổng 8080 trong mạng backend, chỉ qua mTLS nội bộ.
   alert-management:
     build: *alert-management-build
     image: edr-alert-management:dev
@@ -842,15 +843,23 @@ services:
         condition: service_completed_successfully
       redpanda-config:
         condition: service_completed_successfully
+      # Chứng chỉ mTLS phải có trước khi dịch vụ mở cổng gRPC: thiếu thì dịch vụ
+      # thoát với lỗi cấu hình. Cấp lại chứng chỉ thì khởi động lại để đọc bản mới.
+      internal-ca-init:
+        condition: service_completed_successfully
+        restart: true
     volumes:
       - *store-ca
+      # Danh tính server mTLS riêng của Alert Management; không có khoá ký CA.
+      - alert-management-internal-tls:/etc/edr/internal-tls:ro
     restart: "no"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
     stop_grace_period: 20s
-    # backend: PostgreSQL; data: Redpanda và cổng số đo cho Prometheus.
+    # backend: PostgreSQL và gRPC cho API Gateway; data: Redpanda và cổng số đo
+    # cho Prometheus.
     networks: [backend, data]
 
   # Tạo lược đồ luật và sổ khớp (LLD 06.16 mục 5). Chạy bằng role migration, role
@@ -990,6 +999,8 @@ services:
       EDR_API_GATEWAY_IDENTITY_ACCESS_ADDR: identity-access:8080
       EDR_API_GATEWAY_AGENT_MANAGEMENT_ADDR: agent-management:8080
       EDR_API_GATEWAY_EVENT_SEARCH_ADDR: event-search:8080
+      # Trống thì /api/v1/alerts trả 503, các trang khác vẫn chạy.
+      EDR_API_GATEWAY_ALERT_MANAGEMENT_ADDR: alert-management:8080
       EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE: /etc/edr/internal-tls/ca.crt
       EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE: /etc/edr/internal-tls/tls.crt
       EDR_API_GATEWAY_INTERNAL_TLS_KEY_FILE: /etc/edr/internal-tls/tls.key
@@ -1182,6 +1193,7 @@ volumes:
   identity-access-internal-tls: {}
   api-gateway-internal-tls: {}
   event-search-internal-tls: {}
+  alert-management-internal-tls: {}
   detection-engine-internal-tls: {}
   # Chứng chỉ và khoá HTTPS tự ký của Web Console.
   console-tls: {}

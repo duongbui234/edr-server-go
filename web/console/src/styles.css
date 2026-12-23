@@ -11,6 +11,7 @@
   --color-input: var(--input);
   --color-primary: var(--primary);
   --color-destructive: var(--destructive);
+  --color-chart: var(--chart);
   --color-header: var(--header);
   --color-header-muted: #c7d7ef;
 }
@@ -26,6 +27,7 @@
   --input: #8193ab;
   --primary: #155acb;
   --destructive: #b52c3d;
+  --chart: #155acb;
   --header: #102342;
   --focus: #256de0;
 }
@@ -41,6 +43,7 @@
   --input: #788ba4;
   --primary: #8bbaff;
   --destructive: #ff939e;
+  --chart: #5a94ee;
   --header: #0a1628;
   --focus: #84baff;
 }
