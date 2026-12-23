@@ -43,6 +43,7 @@ func (g *gateway) registerAlerts() {
 	g.protected(http.MethodGet, alerts.AlertsPath, alerts.AlertsRead, g.withAlerts(g.listAlerts))
 	g.protected(http.MethodGet, alerts.AlertSummaryPath, alerts.AlertsRead, g.withAlerts(g.summarizeAlerts)) // Cụ thể hơn AlertPath nên ServeMux chọn nó.
 	g.protected(http.MethodPost, alerts.AlertStatusPath, alerts.AlertsWrite, g.withAlerts(g.setAlertStatus))
+	g.protected(http.MethodPost, alerts.AlertExportPath, alerts.AlertsExport, g.withAlerts(g.exportAlerts))
 	g.protected(http.MethodGet, alerts.AlertPath, alerts.AlertsRead, g.withAlerts(g.getAlert))
 	// Hai tuyến đọc nội dung sự kiện nên đòi quyền đọc sự kiện.
 	g.protected(http.MethodGet, alerts.AlertEventsPath, events.EventsRead, g.withAlerts(g.getAlertEvents))
@@ -453,6 +454,8 @@ func writeAlertError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusBadRequest, reason, "Chọn Cảnh báo sai thì phải ghi lý do.")
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
+	case code == codes.FailedPrecondition && reason == alerts.ExportTooLargeReason:
+		writeError(w, id, http.StatusUnprocessableEntity, reason, fmt.Sprintf("Tệp xuất quá %d MiB. Hãy chọn ít cảnh báo hơn.", alerts.MaxExportBytes>>20))
 	case code == codes.DeadlineExceeded && reason == alerts.TimeoutReason:
 		writeError(w, id, http.StatusServiceUnavailable, reason, fmt.Sprintf("Lượt đọc cảnh báo vượt quá %d giây.", int(alerts.QueryTimeout.Seconds())))
 	default:

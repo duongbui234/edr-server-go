@@ -37,13 +37,16 @@ export type ApiOptions = {
 
 export type ApiRequest = <T>(path: `/${string}`, options?: ApiOptions) => Promise<T>;
 
-// Gọi API cùng origin. AuthProvider truyền token của phiên hiện tại cho các thao tác ghi.
-export async function apiRequest<T>(
+export type ApiDownload = (path: `/${string}`, options?: ApiOptions) => Promise<void>;
+
+// Gửi một yêu cầu tới API cùng origin. Trả phản hồi thành công; phản hồi lỗi thành ApiError theo hợp đồng.
+async function send(
   path: `/${string}`,
-  { method = "GET", body, signal }: ApiOptions = {},
+  { method = "GET", body, signal }: ApiOptions,
+  accept: string,
   csrfToken?: string,
-): Promise<T> {
-  const headers = new Headers({ Accept: "application/json" });
+): Promise<Response> {
+  const headers = new Headers({ Accept: accept });
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (method !== "GET" && csrfToken) headers.set("X-CSRF-Token", csrfToken);
 
@@ -65,9 +68,29 @@ export async function apiRequest<T>(
     }
     throw new ApiError(response.status, "UNEXPECTED_RESPONSE");
   }
+  return response;
+}
 
+// Gọi API cùng origin. AuthProvider truyền token của phiên hiện tại cho các thao tác ghi.
+export async function apiRequest<T>(path: `/${string}`, options: ApiOptions = {}, csrfToken?: string): Promise<T> {
+  const response = await send(path, options, "application/json", csrfToken);
   if (response.status === 204) return undefined as T;
   return response.json();
+}
+
+// Tải một tệp do server dựng rồi đưa cho trình duyệt lưu, với tên server đặt ở Content-Disposition.
+export async function apiDownload(path: `/${string}`, options: ApiOptions = {}, csrfToken?: string): Promise<void> {
+  const response = await send(path, options, "*/*", csrfToken);
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "tep-xuat";
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Trình duyệt đọc URL sau khi click trả về, nên thu hồi muộn một chút.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 // Chuyển lỗi hợp đồng sang lời nhắn dùng chung mà không hiển thị dữ liệu thô từ máy chủ.
