@@ -99,8 +99,8 @@ func (s *server) CancelPreview(ctx context.Context, req *dev1.CancelPreviewReque
 }
 
 const (
-	defaultMatches = 50  // Số dòng ListMatches trả khi limit bằng 0.
-	maxMatches     = 200 // Số dòng nhiều nhất một lần hỏi (06.16 mục 10).
+	defaultMatches = 50                      // Số dòng ListMatches trả khi limit bằng 0.
+	maxMatches     = contract.MaxListMatches // Số dòng nhiều nhất một lần hỏi, hằng dùng chung với API Gateway.
 )
 
 // ListMatches trả kết quả khớp của một lượt chạy thử, của một cảnh báo hoặc của

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
@@ -88,8 +89,11 @@ func enqueueCloneSuspectedAlert(ctx context.Context, tx *sql.Tx, machineID, agen
 }
 
 // publishNextAgentAlert lấy một dòng đã commit từ db và gửi bằng producer.
-// Trả true sau ACK và commit mốc đã gửi. Trả false nếu hết dòng hoặc lỗi.
-func publishNextAgentAlert(ctx context.Context, db *sql.DB, producer *kgo.Client) (bool, error) {
+// skipped là ID các dòng không dựng được bản tin mà vòng gửi đã bỏ qua; phải khác
+// nil, vì nil thành NULL trong SQL và "<> ALL(NULL)" không chọn dòng nào.
+// Trả true sau ACK và commit mốc đã gửi. Trả false nếu hết dòng hoặc lỗi; dòng
+// không dựng được bản tin thì lỗi là *alertcontract.UnsendableError.
+func publishNextAgentAlert(ctx context.Context, db *sql.DB, producer *kgo.Client, skipped []string) (bool, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, fmt.Errorf("mở giao dịch gửi cảnh báo: %w", err)
@@ -103,8 +107,8 @@ func publishNextAgentAlert(ctx context.Context, db *sql.DB, producer *kgo.Client
 	// Bản Agent Management khác có thể gửi dòng khác trong lúc chờ ACK.
 	err = tx.QueryRowContext(ctx, `
 		SELECT occurrence_id, kind, machine_id, agent_id, occurred_at, group_id, hostname
-		FROM agent_alert_outbox WHERE published_at IS NULL
-		ORDER BY occurred_at, occurrence_id LIMIT 1 FOR UPDATE SKIP LOCKED`).
+		FROM agent_alert_outbox WHERE published_at IS NULL AND occurrence_id <> ALL($1::uuid[])
+		ORDER BY occurred_at, occurrence_id LIMIT 1 FOR UPDATE SKIP LOCKED`, skipped).
 		Scan(&alert.OccurrenceID, &alert.Kind, &alert.MachineID, &alert.AgentID, &alert.OccurredAt, &groupID, &hostname)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -165,14 +169,24 @@ func legacyAgentAlertRecord(alert agentAlert) (*kgo.Record, error) {
 
 // runAgentAlertPublisher gửi các dòng đã commit từ db lên Redpanda qua
 // producer. log báo lỗi vận hành, ctx huỷ thì dừng và để lại dòng chưa đánh dấu.
-func runAgentAlertPublisher(ctx context.Context, db *sql.DB, producer *kgo.Client, log *slog.Logger) {
+// Lỗi của DB hay broker thì thử lại; dòng không dựng được bản tin thì bỏ qua tới
+// khi khởi động lại, giữ nguyên trong bảng, và cộng unsendable một lần.
+func runAgentAlertPublisher(ctx context.Context, db *sql.DB, producer *kgo.Client, log *slog.Logger, unsendable prometheus.Counter) {
+	skipped := []string{} // ID các dòng đã bỏ qua; chỉ goroutine này dùng.
 	for ctx.Err() == nil {
 		// Hạn này cũng giới hạn thời gian giữ khoá SQL khi broker chậm.
 		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
-		sent, err := publishNextAgentAlert(attempt, db, producer)
+		sent, err := publishNextAgentAlert(attempt, db, producer, skipped)
 		cancel()
 		if sent {
 			continue
+		}
+		var bad *alertcontract.UnsendableError
+		if errors.As(err, &bad) {
+			skipped = append(skipped, bad.OccurrenceID.String())
+			unsendable.Inc()
+			log.ErrorContext(ctx, "bỏ qua cảnh báo không dựng được bản tin tới khi khởi động lại", "err", err)
+			continue // Dòng này không còn được chọn, nên đi tiếp ngay không quay tại chỗ.
 		}
 		if err != nil && ctx.Err() == nil {
 			log.ErrorContext(ctx, "chưa gửi xong cảnh báo", "err", err)

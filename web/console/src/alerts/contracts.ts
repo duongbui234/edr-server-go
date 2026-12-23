@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
-import { eventItemSchema } from "../events/contracts";
+import { eventIDSchema, eventItemSchema } from "../events/contracts";
 
 const utc = z.iso.datetime();
 const count = z.number().int().nonnegative();
@@ -37,6 +37,16 @@ const alertSchema = z.object({
 });
 // Phản hồi của GET /api/v1/alerts: một trang và mốc của trang sau, null ở trang cuối.
 export const alertListSchema = z.object({ items: z.array(alertSchema), next_cursor: z.string().min(1).nullable() });
+// Một sự kiện của cảnh báo như hồ sơ và sổ khớp ghi, chưa kèm nội dung đọc từ kho.
+const sampleEventSchema = z.object({
+  event_id: eventIDSchema, // ID sự kiện ở kho; dùng để đọc nội dung và làm khoá của dòng.
+  agent_id: z.uuid(), // Bản cài gửi sự kiện.
+  time: utc, // Giờ phát sinh, theo đồng hồ của Máy; đi kèm ID để server khỏi tìm cả kho.
+  expires_at: utc, // Hạn lưu của sự kiện trong kho.
+  disposition_id: z.number().int().nullable(), // Lớp bảo vệ trên máy đã làm gì; null khi không biết.
+});
+export type SampleEvent = z.infer<typeof sampleEventSchema>;
+
 // Phản hồi của GET /api/v1/alerts/{alert_id}.
 export const alertDetailSchema = alertSchema.extend({
   description: z.string(), // Mô tả luật, có thể rỗng.
@@ -55,13 +65,7 @@ export const alertDetailSchema = alertSchema.extend({
     type_id: z.number().int(), // Loại theo OCSF, nhãn ở observableLabels.
     value: z.string(),
   })),
-  events: z.array(z.object({
-    event_id: z.string().regex(/^[0-9a-f]{64}$/), // ID sự kiện ở kho, cùng dạng với ID cảnh báo.
-    agent_id: z.uuid(), // Bản cài gửi sự kiện.
-    time: utc, // Giờ phát sinh, theo đồng hồ của Máy.
-    expires_at: utc, // Hạn lưu của sự kiện trong kho.
-    disposition_id: z.number().int().nullable(), // Lớp bảo vệ trên máy đã làm gì; null khi không biết.
-  })), // Sự kiện mẫu trong phạm vi, theo giờ phát sinh, tối đa 50.
+  events: z.array(sampleEventSchema), // Sự kiện mẫu trong phạm vi, theo giờ phát sinh, tối đa 50.
   pulses: z.array(z.object({
     received_at: utc, // Giờ nhận bản tin.
     event_count: count, // Số sự kiện mới; 0 khi bản tin chỉ báo còn tiếp diễn.
@@ -75,12 +79,7 @@ export const alertDetailSchema = alertSchema.extend({
   })), // Mới nhất trước.
 });
 // Một sự kiện của cảnh báo kèm tình trạng đọc (06.19 mục 6.4).
-const sourceEventSchema = z.object({
-  event_id: z.string().regex(/^[0-9a-f]{64}$/),
-  agent_id: z.uuid(),
-  time: utc,
-  expires_at: utc,
-  disposition_id: z.number().int().nullable(),
+const sourceEventSchema = sampleEventSchema.extend({
   state: z.enum(["readable", "expired", "unreadable"]), // Nhãn ở sourceStateLabels.
   event: eventItemSchema.nullable(), // Nội dung tóm tắt; null khi không đọc được.
 });
@@ -117,6 +116,12 @@ export const groupNamesSchema = z.object({ groups: z.array(z.object({ group_id: 
 
 export type Alert = z.infer<typeof alertSchema>;
 export type AlertDetail = z.infer<typeof alertDetailSchema>;
+// Cảnh báo do một luật quét kho sinh ra: có luật trên trang Luật và có dòng trong sổ khớp. Cảnh báo "Hệ thống"
+// về Agent hay tài khoản mang ID cố định của một loại cảnh báo nằm trong mã nên không có cả hai. Riêng "Can
+// thiệp Agent" là nguồn "Hệ thống" mà có luật, nhận ra qua trường gộp của nó.
+export function hasRule(alert: Pick<Alert, "source" | "entity_fields">): boolean {
+  return alert.source === "rule" || alert.source === "endpoint" || alert.entity_fields.includes("edr.tamper_type");
+}
 export type AlertPulse = AlertDetail["pulses"][number];
 export type AlertStatus = Alert["status"];
 // Bảng ID nhóm → tên nhóm. Rỗng khi chưa đọc được; lúc đó trang hiện ID.

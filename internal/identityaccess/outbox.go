@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
@@ -67,8 +68,11 @@ func newAlertProducer(brokers []string, kafkaOpts ...kgo.Opt) (*kgo.Client, erro
 }
 
 // publishNextAlert dùng db runtime và producer của worker để gửi một dòng.
-// Trả true sau khi đánh dấu đã gửi và commit, false nếu hết việc hoặc DB/broker lỗi.
-func publishNextAlert(ctx context.Context, db *sql.DB, producer *kgo.Client) (bool, error) {
+// skipped là ID các dòng không dựng được bản tin mà vòng gửi đã bỏ qua; phải khác
+// nil, vì nil thành NULL trong SQL và "<> ALL(NULL)" không chọn dòng nào.
+// Trả true sau khi đánh dấu đã gửi và commit, false nếu hết việc hoặc lỗi; dòng
+// không dựng được bản tin thì lỗi là *alertcontract.UnsendableError.
+func publishNextAlert(ctx context.Context, db *sql.DB, producer *kgo.Client, skipped []string) (bool, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, fmt.Errorf("mở giao dịch gửi cảnh báo: %w", err)
@@ -85,9 +89,9 @@ func publishNextAlert(ctx context.Context, db *sql.DB, producer *kgo.Client) (bo
 	err = tx.QueryRowContext(ctx, `
 		SELECT o.occurrence_id, o.user_id, o.kind, o.occurred_at, o.locked_until, o.username,
 			coalesce((SELECT u.username FROM iam_users AS u WHERE u.id = o.user_id), '')
-		FROM iam_alert_outbox AS o WHERE o.published_at IS NULL
+		FROM iam_alert_outbox AS o WHERE o.published_at IS NULL AND o.occurrence_id <> ALL($1::uuid[])
 		ORDER BY o.occurred_at, o.occurrence_id LIMIT 1 FOR UPDATE SKIP LOCKED
-	`).Scan(&event.OccurrenceID, &event.UserID, &event.Kind, &event.OccurredAt, &event.LockedUntil, &username, &event.Username)
+	`, skipped).Scan(&event.OccurrenceID, &event.UserID, &event.Kind, &event.OccurredAt, &event.LockedUntil, &username, &event.Username)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -142,15 +146,25 @@ func legacyAccountLockRecord(event accountLockAlert) (*kgo.Record, error) {
 }
 
 // runAlertPublisher lấy cảnh báo đã commit từ db và gửi bằng producer. Sau
-// lỗi ghi log bằng log của service rồi thử lại. Khi ctx bị huỷ thì trả về.
-func runAlertPublisher(ctx context.Context, db *sql.DB, producer *kgo.Client, log *slog.Logger) {
+// lỗi ghi log bằng log của service rồi thử lại. Dòng không dựng được bản tin thì
+// bỏ qua tới khi khởi động lại, giữ nguyên trong bảng, và cộng unsendable một
+// lần. Khi ctx bị huỷ thì trả về.
+func runAlertPublisher(ctx context.Context, db *sql.DB, producer *kgo.Client, log *slog.Logger, unsendable prometheus.Counter) {
+	skipped := []string{} // ID các dòng đã bỏ qua; chỉ goroutine này dùng.
 	for ctx.Err() == nil {
 		// Giới hạn thời gian giữ khoá khi broker hoặc DB chậm.
 		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
-		sent, err := publishNextAlert(attempt, db, producer)
+		sent, err := publishNextAlert(attempt, db, producer, skipped)
 		cancel()
 		if sent {
 			continue
+		}
+		var bad *alertcontract.UnsendableError
+		if errors.As(err, &bad) {
+			skipped = append(skipped, bad.OccurrenceID.String())
+			unsendable.Inc()
+			log.ErrorContext(ctx, "bỏ qua cảnh báo không dựng được bản tin tới khi khởi động lại", "err", err)
+			continue // Dòng này không còn được chọn, nên đi tiếp ngay không quay tại chỗ.
 		}
 		if err != nil && ctx.Err() == nil {
 			log.ErrorContext(ctx, "chưa gửi xong cảnh báo", "err", err)

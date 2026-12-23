@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -141,7 +142,7 @@ func TestAccountLockOutbox(t *testing.T) {
 	require.NoError(t, err)
 	// Broker chưa có topic và không tự tạo. Lần gửi thất bại phải giữ dòng chờ.
 	attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
-	sent, err := publishNextAlert(attempt, workerDB, producer)
+	sent, err := publishNextAlert(attempt, workerDB, producer, []string{})
 	cancel()
 	producer.Close()
 	require.Error(t, err)
@@ -191,7 +192,7 @@ func TestAccountLockOutbox(t *testing.T) {
 	producer, err = newAlertProducer([]string{addr})
 	require.NoError(t, err)
 	attempt, cancel = context.WithTimeout(ctx, 10*time.Second)
-	sent, err = publishNextAlert(attempt, workerDB, producer)
+	sent, err = publishNextAlert(attempt, workerDB, producer, []string{})
 	cancel()
 	producer.Close()
 	require.False(t, sent)
@@ -215,7 +216,8 @@ func TestAccountLockOutbox(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		runAlertPublisher(workerCtx, workerDB, producer, slog.New(slog.DiscardHandler))
+		runAlertPublisher(workerCtx, workerDB, producer, slog.New(slog.DiscardHandler),
+			prometheus.NewCounter(prometheus.CounterOpts{Name: "unsendable_test_total", Help: "Test."}))
 	}()
 	t.Cleanup(stopWorker)
 	retry, _ := readRecord()
