@@ -15,6 +15,7 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	enroll "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
@@ -226,5 +227,5 @@ func (s *administrationService) replaceEnrollmentAgent(ctx context.Context, tx *
 	if err := s.audit.Write(ctx, tx, event); err != nil {
 		return err
 	}
-	return enqueueAgentAlert(ctx, tx, "agent.replaced", machineID, agentID, token.now)
+	return enqueueAgentAlert(ctx, tx, alertcontract.KindAgentReplaced, machineID, agentID, token.now)
 }

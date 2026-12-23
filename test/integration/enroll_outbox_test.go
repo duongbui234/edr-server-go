@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -34,12 +33,12 @@ func TestEnrollOutboxResumesAfterBrokerAck(t *testing.T) {
 	// rồi khởi động service đầy đủ với cùng database và khoá.
 	l.stopAgentManagement()
 
-	var occurrenceID, machineID string
+	var occurrenceID string
 	var occurredAt time.Time
 	var publishedAt sql.NullTime
 	require.NoError(t, managementOwnerDB.QueryRowContext(ctx, `
-		SELECT occurrence_id, machine_id, occurred_at, published_at FROM agent_alert_outbox
-		WHERE agent_id = $1 AND kind = 'agent.enrolled'`, id.AgentID).Scan(&occurrenceID, &machineID, &occurredAt, &publishedAt))
+		SELECT occurrence_id, occurred_at, published_at FROM agent_alert_outbox
+		WHERE agent_id = $1 AND kind = 'agent.enrolled'`, id.AgentID).Scan(&occurrenceID, &occurredAt, &publishedAt))
 	require.False(t, publishedAt.Valid)
 
 	broker := enrollmentAlertBroker(t)
@@ -48,6 +47,8 @@ func TestEnrollOutboxResumesAfterBrokerAck(t *testing.T) {
 	}))
 	require.NoError(t, err)
 	t.Cleanup(consumer.Close)
+	// readAlert đọc tới bản ghi của đúng lần phát sinh đang thử. Key là ID cảnh
+	// báo, nên phải giải mã mới biết ID lần phát sinh.
 	readAlert := func() *kgo.Record {
 		t.Helper()
 		readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -57,7 +58,9 @@ func TestEnrollOutboxResumesAfterBrokerAck(t *testing.T) {
 			require.NoError(t, batch.Err())
 			require.Len(t, batch.Records(), 1)
 			record := batch.Records()[0]
-			if string(record.Key) == occurrenceID {
+			message, err := alertcontract.Decode(record)
+			require.NoError(t, err)
+			if message.OccurrenceID.String() == occurrenceID {
 				return record
 			}
 		}
@@ -105,29 +108,13 @@ func TestEnrollOutboxResumesAfterBrokerAck(t *testing.T) {
 	require.Greater(t, retry.Offset, first.Offset)
 	require.Equal(t, first.Key, retry.Key)
 	require.True(t, bytes.Equal(first.Value, retry.Value), "hai lần gửi có payload khác nhau")
-	var alert struct {
-		OccurrenceID string    `json:"occurrence_id"`
-		AgentID      string    `json:"agent_id"`
-		MachineID    string    `json:"machine_id"`
-		OccurredAt   time.Time `json:"occurred_at"`
-		Kind         string    `json:"kind"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(first.Value))
-	decoder.DisallowUnknownFields() // Nhận đúng các trường cảnh báo cho phép.
-	require.NoError(t, decoder.Decode(&alert))
-	require.Equal(t, occurrenceID, alert.OccurrenceID)
-	require.Equal(t, id.AgentID, alert.AgentID)
-	require.Equal(t, machineID, alert.MachineID)
-	require.True(t, occurredAt.Equal(alert.OccurredAt))
-	require.Equal(t, "agent.enrolled", alert.Kind)
-	// Bản ghi thật của Agent Management phải đọc được qua hợp đồng chung, vì
-	// Alert Management nâng cấp trước và sẽ gặp khuôn này (06.19 mục 3.2).
+	// Bản ghi thật của Agent Management phải đọc được qua hợp đồng chung mà
+	// Alert Management dùng (06.19 mục 3.1).
 	message, err := alertcontract.Decode(first)
 	require.NoError(t, err)
-	require.Equal(t, occurrenceID, message.OccurrenceID.String())
 	require.Equal(t, "Agent mới đăng ký", message.Title)
 	require.Equal(t, id.AgentID, message.Agents[0].ID.String())
-	require.Equal(t, machineID, message.EntityValue, "khuôn cũ không ghi nhóm nên gộp theo Máy")
+	require.True(t, occurredAt.Truncate(time.Millisecond).Equal(message.FirstSeen), "giờ phát sinh là giờ quyết định")
 	require.Eventually(t, func() bool {
 		return managementOwnerDB.QueryRowContext(ctx, `
 			SELECT published_at FROM agent_alert_outbox WHERE occurrence_id = $1`, occurrenceID).
