@@ -147,6 +147,9 @@ func (l *Ledger) SetMode(ctx context.Context, rec *audit.Recorder, by Author, ch
 		if err != nil {
 			return err
 		}
+		if err := l.reportClockBack(ctx, tx, rewound); err != nil {
+			return err
+		}
 		if out, err = l.ruleIn(ctx, tx, change.Rule); err != nil {
 			return err
 		}

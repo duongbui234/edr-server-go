@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
+	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
@@ -199,8 +201,10 @@ func TestPreviewOfACountRuleOnTheRealStore(t *testing.T) {
 	// tự bật luật: lượt đổi chế độ dưới đây vẫn đi từ Nháp.
 	rules, err := client.ListRules(t.Context(), &dev1.ListRulesRequest{Actor: actor})
 	require.NoError(t, err)
-	require.Len(t, rules.GetRules(), 2)
-	for _, r := range rules.GetRules() {
+	// Luật "Tình trạng phát hiện" do dịch vụ tự tạo, không thử và không đổi chế độ được.
+	own := slices.DeleteFunc(rules.GetRules(), func(r *dev1.Rule) bool { return r.GetRuleId() == ledger.HealthRuleID.String() })
+	require.Len(t, own, 2)
+	for _, r := range own {
 		require.Equal(t, dev1.RuleMode_RULE_MODE_DRAFT, r.GetMode(), "chạy thử không bật luật")
 		_, err := client.SetRuleMode(t.Context(), &dev1.SetRuleModeRequest{
 			Actor: actor, RuleId: r.GetRuleId(), ExpectedChangeSeq: r.GetChangeSeq(), Mode: dev1.RuleMode_RULE_MODE_ALERT,

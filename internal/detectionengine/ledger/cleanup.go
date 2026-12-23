@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 )
@@ -37,7 +38,8 @@ type Swept struct {
 // dòng nhiều nhất.
 const lostWaitingSQL = `
 UPDATE scan_task SET state = 'lost', finished_at = clock_timestamp() WHERE task_id IN (
-  SELECT task_id FROM scan_task WHERE kind = 'gap' AND state = 'waiting' AND scan_to <= $1 LIMIT $2 FOR UPDATE SKIP LOCKED)`
+  SELECT task_id FROM scan_task WHERE kind = 'gap' AND state = 'waiting' AND scan_to <= $1 LIMIT $2 FOR UPDATE SKIP LOCKED)
+RETURNING rule_id`
 
 // Mỗi câu dưới đây xoá một lô. $1: số dòng nhiều nhất. Chúng chọn theo ctid thay vì FOR
 // UPDATE, vì role runtime không có quyền UPDATE trên rule_match.
@@ -100,24 +102,23 @@ func (l *Ledger) Cleanup(ctx context.Context, horizon func(context.Context) (eve
 	// quét còn đó.
 	steps := []struct {
 		name  string
-		count *int64 // Cộng số dòng vào đâu.
-		query string
-		args  []any // Đứng trước tham số số dòng nhiều nhất.
+		count *int64   // Cộng số dòng vào đâu.
+		batch batchJob // Một lô, trong một giao dịch.
 		skip  bool
 	}{
-		{"khoảng chờ quyết quá hạn lưu", &out.Lost, lostWaitingSQL, []any{h.StoreNow.Add(-h.LongestRetention)}, horizonErr != nil},
-		{"kết quả chạy thử", &out.Matches, purgePreviewMatchesSQL, nil, false},
-		{"sổ khớp", &out.Matches, purgeMatchesSQL, nil, false},
-		{"outbox", &out.Outbox, purgeOutboxSQL, nil, false},
-		{"cảnh báo đang gộp", &out.Groups, purgeGroupsSQL, nil, false},
-		{"việc quét", &out.Scans, purgeScansSQL, nil, false},
-		{"số đếm theo ngày", &out.Days, purgeDaysSQL, nil, false},
+		{"khoảng chờ quyết quá hạn lưu", &out.Lost, l.loseWaiting(h.StoreNow.Add(-h.LongestRetention)), horizonErr != nil},
+		{"kết quả chạy thử", &out.Matches, purge(purgePreviewMatchesSQL), false},
+		{"sổ khớp", &out.Matches, purge(purgeMatchesSQL), false},
+		{"outbox", &out.Outbox, purge(purgeOutboxSQL), false},
+		{"cảnh báo đang gộp", &out.Groups, purge(purgeGroupsSQL), false},
+		{"việc quét", &out.Scans, purge(purgeScansSQL), false},
+		{"số đếm theo ngày", &out.Days, purge(purgeDaysSQL), false},
 	}
 	for _, step := range steps {
 		if step.skip {
 			continue
 		}
-		n, err := l.inBatches(ctx, step.query, step.args)
+		n, err := l.inBatches(ctx, step.batch)
 		*step.count += n
 		if err != nil {
 			return out, errors.Join(horizonErr, fmt.Errorf("dọn %s: %w", step.name, err))
@@ -126,12 +127,46 @@ func (l *Ledger) Cleanup(ctx context.Context, horizon func(context.Context) (eve
 	return out, horizonErr
 }
 
-// inBatches chạy query, mỗi giao dịch nhiều nhất cleanupBatch dòng, tới khi một lô không
-// đầy. args đứng trước tham số số dòng. Tiến trình khác đang dọn thì dừng ngay. Trả số
-// dòng đã commit và lỗi PostgreSQL.
-func (l *Ledger) inBatches(ctx context.Context, query string, args []any) (int64, error) {
+// batchJob dọn nhiều nhất cleanupBatch dòng trong tx. Trả số dòng đã đụng và lỗi
+// PostgreSQL.
+type batchJob func(ctx context.Context, tx *sql.Tx) (int64, error)
+
+// purge là lô của một câu xoá có đúng một tham số: số dòng nhiều nhất.
+func purge(query string) batchJob {
+	return func(ctx context.Context, tx *sql.Tx) (int64, error) {
+		result, err := tx.ExecContext(ctx, query, cleanupBatch)
+		if err != nil {
+			return 0, err
+		}
+		return result.RowsAffected()
+	}
+}
+
+// loseWaiting là lô chuyển khoảng chờ quyết đã quá hạn lưu thành 'lost'. Đó là dữ liệu
+// hết hạn trước khi được quét, nên báo cảnh báo tình trạng cho luật trong cùng giao dịch.
+//
+// Tham số cutoff: đoạn kết thúc trước giờ ghi kho này không còn dữ liệu ở luồng nào.
+func (l *Ledger) loseWaiting(cutoff time.Time) batchJob {
+	return func(ctx context.Context, tx *sql.Tx) (int64, error) {
+		var found []problem // Một dòng mỗi khoảng; reportHealth gộp các khoảng cùng luật.
+		if err := each(ctx, tx, func(rows *sql.Rows) error {
+			p := problem{what: ruleExpired}
+			if err := rows.Scan(&p.rule); err != nil {
+				return err
+			}
+			found = append(found, p)
+			return nil
+		}, lostWaitingSQL, cutoff, cleanupBatch); err != nil {
+			return 0, err
+		}
+		return int64(len(found)), l.reportHealth(ctx, tx, found)
+	}
+}
+
+// inBatches chạy batch, mỗi lô một giao dịch, tới khi một lô không đầy. Tiến trình khác
+// đang dọn thì dừng ngay. Trả số dòng đã commit và lỗi PostgreSQL.
+func (l *Ledger) inBatches(ctx context.Context, batch batchJob) (int64, error) {
 	var total int64
-	args = append(args, cleanupBatch)
 	for {
 		var n int64
 		if err := l.inTx(ctx, func(tx *sql.Tx) error {
@@ -139,11 +174,8 @@ func (l *Ledger) inBatches(ctx context.Context, query string, args []any) (int64
 			if err := tx.QueryRowContext(ctx, cleanupLockSQL).Scan(&mine); err != nil || !mine {
 				return err // !mine và không lỗi: bản khác đang dọn, n bằng 0 nên vòng dừng.
 			}
-			result, err := tx.ExecContext(ctx, query, args...)
-			if err != nil {
-				return err
-			}
-			n, err = result.RowsAffected()
+			var err error
+			n, err = batch(ctx, tx)
 			return err
 		}); err != nil {
 			return total, err

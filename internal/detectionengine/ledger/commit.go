@@ -39,7 +39,7 @@ func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventr
 		if err != nil {
 			return err
 		}
-		w = &write{tx: tx, opts: l.opts, lot: lot, slice: slice, held: held, over: make([]bool, len(lot.Rules)), stored: make([]int, len(lot.Rules))}
+		w = &write{tx: tx, opts: l.opts, lot: lot, slice: slice, held: held, over: make([]bool, len(lot.Rules)), noisy: make([]bool, len(lot.Rules)), stored: make([]int, len(lot.Rules))}
 		for _, i := range res.TooMany {
 			if held[i].state == current {
 				held[i].state = tooMany
@@ -50,7 +50,10 @@ func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventr
 				return err
 			}
 		}
-		return w.advance(ctx, res.Took)
+		if err := w.advance(ctx, res.Took); err != nil {
+			return err
+		}
+		return l.reportHealth(ctx, tx, w.found)
 	}); err != nil {
 		return err
 	}
@@ -156,6 +159,8 @@ type write struct {
 	slice eventread.Slice
 	held  []holding // Tình trạng từng luật, theo thứ tự Lot.Rules.
 	over  []bool    // Luật có phần chưa được ghi đủ: lát đọc gọn, hoặc hết trần. Lát này thành khoảng trống overflow, riêng lượt chạy thử thì bị đánh dấu chưa đủ.
+	noisy []bool    // Luật đang Bật có kết quả mới lúc đã chạm trần thứ nhất của ngày: mỗi cảnh báo chỉ còn giữ ít bằng chứng.
+	found []problem // Sự cố thấy trong lần ghi này, báo cảnh báo tình trạng ở cuối giao dịch.
 
 	// Hai số cho số đo, chỉ được dùng sau khi giao dịch commit.
 	stored []int // Số kết quả mới đã vào sổ khớp của từng luật.
@@ -214,6 +219,12 @@ func (w *write) matches(ctx context.Context, found []eventread.Match) error {
 	}
 	if hits, err = w.applyLimits(ctx, hits, used, stop); err != nil {
 		return err
+	}
+	// Chỉ tính khi lát này có kết quả mới: hết tấn công thì không còn gì bị hạn chế.
+	for _, h := range hits {
+		if w.lot.Rules[h.Program].alerting() && used[h.Program] >= int64(w.opts.DailyMatches) {
+			w.noisy[h.Program] = true
+		}
 	}
 	fresh, err := w.insert(ctx, hits)
 	if err != nil {
@@ -527,7 +538,7 @@ func (w *write) advance(ctx context.Context, took time.Duration) error {
 		}
 	}
 	var err error
-	if w.blamed, err = tooHeavy(ctx, w.tx, w.lot, w.held, tooMany, w.slice, tooManyCode); err != nil {
+	if w.blamed, err = tooHeavy(ctx, w.tx, w.lot, w.held, tooMany, w.slice, tooManyCode, &w.found); err != nil {
 		return err
 	}
 	if err := release(ctx, w.tx, w.tasks(changed)); err != nil {
@@ -546,6 +557,9 @@ func (w *write) advance(ctx context.Context, took time.Duration) error {
 					return err
 				}
 			}
+			if w.over[i] || w.noisy[i] {
+				w.found = append(w.found, problem{what: ruleUncovered, rule: r.ID})
+			}
 			if err := w.lose(ctx, r); err != nil {
 				return err
 			}
@@ -563,6 +577,10 @@ func (w *write) advance(ctx context.Context, took time.Duration) error {
 func (w *write) lose(ctx context.Context, r Rule) error {
 	if w.lot.reason == "released" || !w.slice.From.Before(w.lot.expiredBefore) {
 		return nil
+	}
+	// Đoạn người dùng xin quét lại đã được xét một lần, nên quá hạn không làm sót gì.
+	if w.lot.reason != "manual" {
+		w.found = append(w.found, problem{what: ruleExpired, rule: r.ID})
 	}
 	return extendGap(ctx, w.tx, r, "expired", "lost", eventread.Slice{From: w.slice.From, To: earlier(w.slice.To, w.lot.expiredBefore)})
 }

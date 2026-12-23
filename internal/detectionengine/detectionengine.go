@@ -236,7 +236,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	defer func() { _ = agents.Close() }() // Dịch vụ sắp thoát, không còn lời gọi nào.
 
 	now := time.Now // Một đồng hồ cho cả lúc chụp phạm vi chặn lẫn lúc xét ảnh chụp đó còn mới.
-	holds := fetchHolds(am.NewAgentAdministrationServiceClient(agents), now)
+	// Mọi lần lấy phạm vi đi qua holdsSeen, để thấy lỗi kéo dài (mục 8.3).
+	holdsSeen := &holdsWatch{now: now}
+	holds := holdsSeen.wrap(fetchHolds(am.NewAgentAdministrationServiceClient(agents), now))
 
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -282,6 +284,14 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	defer func() { _ = listener.Close() }()         // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
 	recorder := audit.New(Name, rt.Log, rt.Metrics) // Kiểm toán của các RPC ghi luật; đăng ký số đo lỗi ghi một lần.
+	// Thiếu luật này thì mọi cảnh báo về tình trạng phát hiện bị bỏ, nên không chạy tiếp.
+	created, err := book.EnsureHealthRule(ctx, recorder)
+	if err != nil {
+		return err
+	}
+	if created {
+		rt.Log.Info("đã tạo luật Tình trạng phát hiện", "rule_id", ledger.HealthRuleID)
+	}
 	server := NewGRPCServer(book, store.Horizon, inbound, recorder, rt.Log)
 	// Cổng gRPC dừng bất thường thì các vòng nền cũng phải dừng để Run trả về được.
 	ctx, stop := context.WithCancel(ctx)
@@ -338,9 +348,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	})
 	loops.Go(func() {
 		runClockWatch(ctx, func(ctx context.Context) (time.Time, bool, error) {
-			return book.RewindIfBehind(ctx, store.Horizon)
+			return book.WatchMarks(ctx, store.Horizon)
 		}, rt.Log)
 	})
+	loops.Go(func() { runHoldsWatch(ctx, holdsSeen, holds, book.ReportHoldsDown, rt.Log) })
 	loops.Go(func() {
 		runCleanup(ctx, func(ctx context.Context) (ledger.Swept, error) { return book.Cleanup(ctx, store.Horizon) }, rt.Log)
 	})
@@ -427,10 +438,11 @@ func runCooldown(ctx context.Context, flush func(context.Context) (int, error), 
 // khi ctx bị huỷ. Lượt quét nào cũng làm việc này khi nhận việc; vòng này dành cho
 // lúc không có việc để nhận, ví dụ mọi luật đang tạm dừng hoặc bị một tiến trình đã
 // chết giữ. Không có nó thì đồng hồ kho lùi trong lúc đó, rồi đuổi kịp, là các dòng
-// ghi trong khoảng ấy không ai xét.
+// ghi trong khoảng ấy không ai xét. Cùng nhịp đó nó xét mốc nào đang chậm so với giờ
+// kho, để báo cả khi không lượt quét nào chạy được.
 //
 // Tham số:
-//   - check: Ledger.RewindIfBehind. Trả mốc an toàn đã đọc và true khi vừa đưa mốc
+//   - check: Ledger.WatchMarks. Trả mốc an toàn đã đọc và true khi vừa đưa mốc
 //     về trước.
 //   - log:   logger của tiến trình.
 func runClockWatch(ctx context.Context, check func(context.Context) (time.Time, bool, error), log *slog.Logger) {

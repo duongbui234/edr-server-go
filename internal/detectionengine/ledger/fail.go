@@ -48,15 +48,19 @@ func (l *Ledger) Fail(ctx context.Context, lot *Lot, slice eventread.Slice, caus
 		if err := release(ctx, tx, tasksIn(lot, held, changed)); err != nil {
 			return err
 		}
+		var found []problem // Sự cố vừa thấy, để báo ở cuối giao dịch.
 		switch {
 		case errors.Is(cause, ErrHoldsChanged) || Transient(cause):
 			return release(ctx, tx, tasksIn(lot, held, current))
 		case errors.Is(cause, eventread.ErrTooHeavy):
-			blamed, err = tooHeavy(ctx, tx, lot, held, current, slice, tooHeavyCode)
+			blamed, err = tooHeavy(ctx, tx, lot, held, current, slice, tooHeavyCode, &found)
 		default:
-			blamed, err = blame(ctx, tx, lot, held, current, slice, FaultCode(cause))
+			blamed, err = blame(ctx, tx, lot, held, current, slice, FaultCode(cause), &found)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return l.reportHealth(ctx, tx, found)
 	}); err != nil {
 		return err
 	}
@@ -69,8 +73,9 @@ func (l *Ledger) Fail(ctx context.Context, lot *Lot, slice eventread.Slice, caus
 // nằm trong PostgreSQL nên lần nhận sau không dò lại từ đầu.
 //
 // Lát đã ngắn nhất, hoặc đọc gọn mà vẫn quá nặng, thì chia nữa không giúp gì nên
-// tính là lỗi của luật với mã code. Trả số luật bị tính lỗi, như blame.
-func tooHeavy(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which standing, slice eventread.Slice, code string) (int, error) {
+// tính là lỗi của luật với mã code. Trả số luật bị tính lỗi, như blame; found cũng
+// được điền như ở blame.
+func tooHeavy(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which standing, slice eventread.Slice, code string, found *[]problem) (int, error) {
 	length := slice.To.Sub(slice.From)
 	if slice.Compact || length <= minSlice {
 		// Lượt chạy thử khớp quá nhiều ngay ở lát ngắn nhất: dừng và ghi là chưa đủ.
@@ -78,7 +83,7 @@ func tooHeavy(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which s
 		if lot.preview && code == tooManyCode && held[0].state == which {
 			return 0, cutPreview(ctx, tx, lot.Rules[0])
 		}
-		return blame(ctx, tx, lot, held, which, slice, code)
+		return blame(ctx, tx, lot, held, which, slice, code, found)
 	}
 	tasks := tasksIn(lot, held, which)
 	if len(tasks) == 0 {
@@ -96,9 +101,11 @@ func tooHeavy(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which s
 // Tham số:
 //   - slice: lát bị lỗi, thành khoảng trống khi luật đã lỗi đủ số lần.
 //   - code:  mã lỗi cho cột last_error.
+//   - found: thêm vào đó mỗi luật vừa phải bỏ lát, để bên gọi báo cảnh báo tình
+//     trạng trong cùng giao dịch.
 //
 // Trả số luật bị tính lỗi, để cộng vào số đo sau khi giao dịch commit.
-func blame(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which standing, slice eventread.Slice, code string) (int, error) {
+func blame(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which standing, slice eventread.Slice, code string, found *[]problem) (int, error) {
 	blamed := 0
 	for i, r := range lot.Rules {
 		if held[i].state != which {
@@ -127,6 +134,7 @@ func blame(ctx context.Context, tx *sql.Tx, lot *Lot, held []holding, which stan
 			if err := skip(ctx, tx, lot, r, slice, code); err != nil {
 				return 0, err
 			}
+			*found = append(*found, problem{what: ruleSkipped, rule: r.ID})
 			continue
 		default:
 			wait = Backoff(failures, maxRuleBackoff)
@@ -190,17 +198,12 @@ UPDATE scan_task t SET scan_from = target.back, live_since = least(t.live_since,
 FROM target, live
 WHERE t.task_id = live.task_id AND t.scan_from > target.back`
 
-// execer là phần chung của *sql.DB và *sql.Tx để chạy một câu không trả dòng.
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-// rewind chạy rewindSQL trên q. claim không hợp lệ (NULL) là người thấy đồng hồ lùi
+// rewind chạy rewindSQL trong tx. claim không hợp lệ (NULL) là người thấy đồng hồ lùi
 // không cầm lô nào.
 //
 // Trả true khi có mốc được đưa về trước, hoặc lỗi của PostgreSQL.
-func rewind(ctx context.Context, q execer, claim uuid.NullUUID, horizon time.Time) (bool, error) {
-	result, err := q.ExecContext(ctx, rewindSQL, claim, horizon, clockBackMargin.Seconds())
+func rewind(ctx context.Context, tx *sql.Tx, claim uuid.NullUUID, horizon time.Time) (bool, error) {
+	result, err := tx.ExecContext(ctx, rewindSQL, claim, horizon, clockBackMargin.Seconds())
 	if err != nil {
 		return false, fmt.Errorf("lùi mốc sau khi đồng hồ kho lùi: %w", err)
 	}
@@ -223,7 +226,9 @@ func rewind(ctx context.Context, q execer, claim uuid.NullUUID, horizon time.Tim
 // Bản khác đã lùi mốc trước thì không lùi nữa. Lỗi chỉ là lỗi của PostgreSQL.
 func (l *Ledger) Rewind(ctx context.Context, lot *Lot, horizon time.Time) error {
 	return l.inTx(ctx, func(tx *sql.Tx) error {
-		if _, err := rewind(ctx, tx, uuid.NullUUID{UUID: lot.claim, Valid: true}, horizon); err != nil {
+		// Trả việc trước khi báo: báo cảnh báo khoá alert_group, thứ luôn khoá sau scan_task.
+		rewound, err := rewind(ctx, tx, uuid.NullUUID{UUID: lot.claim, Valid: true}, horizon)
+		if err != nil {
 			return err
 		}
 		// Mốc cao nhất có thể thuộc về luật ngoài lô, còn mốc của lô đã đủ cũ nên câu
@@ -232,8 +237,17 @@ func (l *Ledger) Rewind(ctx context.Context, lot *Lot, horizon time.Time) error 
 			WHERE claim_id = $1`, lot.claim); err != nil {
 			return fmt.Errorf("trả việc của lô: %w", err)
 		}
-		return nil
+		return l.reportClockBack(ctx, tx, rewound)
 	})
+}
+
+// reportClockBack báo cảnh báo tình trạng trong tx khi rewound cho biết tx vừa đưa mốc
+// về trước. Trả lỗi của reportHealth.
+func (l *Ledger) reportClockBack(ctx context.Context, tx *sql.Tx, rewound bool) error {
+	if !rewound {
+		return nil // Bản khác đã lùi mốc và đã báo.
+	}
+	return l.reportHealth(ctx, tx, []problem{{what: storeClockBack}})
 }
 
 // topMarkSQL là mốc cao nhất của mọi luật, NULL khi chưa luật nào chạy.
@@ -264,6 +278,14 @@ func (l *Ledger) RewindIfBehind(ctx context.Context, horizon func(context.Contex
 	if !h.Safe.Before(top.Time.Add(-clockBackMargin)) {
 		return h.Safe, false, nil
 	}
-	rewound, err := rewind(ctx, l.db, uuid.NullUUID{}, h.Safe)
-	return h.Safe, rewound, err
+	var rewound bool
+	if err := l.inTx(ctx, func(tx *sql.Tx) (err error) {
+		if rewound, err = rewind(ctx, tx, uuid.NullUUID{}, h.Safe); err != nil {
+			return err
+		}
+		return l.reportClockBack(ctx, tx, rewound)
+	}); err != nil {
+		return h.Safe, false, err // Giao dịch huỷ nên mốc cũng không lùi; nhịp sau làm lại.
+	}
+	return h.Safe, rewound, nil
 }

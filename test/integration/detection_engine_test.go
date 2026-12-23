@@ -39,10 +39,12 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine"
+	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/health"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // Seam của ticket 03 Phase 3: đầu vào là sự kiện trong kho (do Event sink ghi, hoặc
@@ -272,7 +274,8 @@ func TestEngineServesRulesToAPIGateway(t *testing.T) {
 
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		resp, err := client.ListRules(t.Context(), &dev1.ListRulesRequest{Actor: actor})
-		if !assert.NoError(c, err) || !assert.Len(c, resp.GetRules(), 2) {
+		// Hai luật của test và luật "Tình trạng phát hiện" do dịch vụ tự tạo.
+		if !assert.NoError(c, err) || !assert.Len(c, resp.GetRules(), 3) {
 			return
 		}
 		rules := map[string]*dev1.Rule{}
@@ -286,6 +289,49 @@ func TestEngineServesRulesToAPIGateway(t *testing.T) {
 		assert.Positive(c, failing.GetFailures())
 		assert.Equal(c, "QUERY_INVALID", failing.GetLastError())
 	}, 30*time.Second, 100*time.Millisecond)
+}
+
+// Dịch vụ chạy thật tự báo khi việc phát hiện gặp sự cố (mục 8.3): lúc khởi động nó
+// tạo luật "Tình trạng phát hiện", thấy mốc của một luật chậm hơn giờ kho và đưa cảnh
+// báo tới topic alert. Luật đó hiện trên trang Luật và không tạm dừng được.
+func TestEngineReportsWhenItFallsBehind(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.rule(t, certutilQuery+" edr.agent_id="+uuid.NewString())
+	// Như thể dịch vụ vừa dừng 10 phút.
+	_, err := lab.db.ExecContext(t.Context(), `UPDATE scan_task SET scan_from = scan_from - interval '10 minutes',
+		live_since = live_since - interval '10 minutes', version_since = version_since - interval '10 minutes'`)
+	require.NoError(t, err)
+	lab.start(t)
+
+	// Mọi engine của gói test dùng chung topic, và cùng tình huống thì cùng alert_id, nên
+	// tìm bản tin của lab này qua ID trong outbox của chính nó.
+	var occurrence uuid.UUID
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.NoError(c, lab.db.QueryRowContext(t.Context(), `SELECT o.occurrence_id FROM alert_outbox o JOIN alert_group g USING (alert_id)
+			WHERE g.rule_id = $1 AND g.entity = 'horizon' AND o.published_at IS NOT NULL`, ledger.HealthRuleID).Scan(&occurrence))
+	}, 30*time.Second, 100*time.Millisecond)
+	messages := lab.alerts(t, ledger.HealthRuleID)
+	i := slices.IndexFunc(messages, func(m alertcontract.Message) bool { return m.OccurrenceID == occurrence })
+	require.GreaterOrEqual(t, i, 0, "bản tin phải tới topic alert")
+	require.Equal(t, alertcontract.SourceSystem, messages[i].Source)
+	require.Equal(t, []string{"edr.check"}, messages[i].EntityFields)
+
+	conn, err := loadInternalIdentity(t, lab.identities, mtls.APIGateway).Dial(lab.cfg.GRPCAddr, mtls.DetectionEngine)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	client := dev1.NewDetectionEngineServiceClient(conn)
+	actor := &am.AdminActor{UserId: uuid.NewString(), Role: "soc_analyst", Ip: "192.0.2.7"}
+	resp, err := client.GetRule(t.Context(), &dev1.GetRuleRequest{Actor: actor, RuleId: ledger.HealthRuleID.String()})
+	require.NoError(t, err)
+	health := resp.GetRule()
+	require.Equal(t, "system", health.GetSource())
+	require.Equal(t, dev1.RuleMode_RULE_MODE_ALERT, health.GetMode(), "luôn bật")
+	_, err = client.SetRuleMode(t.Context(), &dev1.SetRuleModeRequest{
+		Actor: actor, RuleId: health.GetRuleId(), ExpectedChangeSeq: health.GetChangeSeq(), Mode: dev1.RuleMode_RULE_MODE_PAUSED,
+	})
+	require.Equal(t, "RULE_MODE_NOT_ALLOWED", rpcerr.Reason(err))
 }
 
 // Dữ liệu bị chặn sau khôi phục (ADR 0008) không sinh cảnh báo nào cho tới khi người

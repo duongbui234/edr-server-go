@@ -190,6 +190,15 @@ func (s *scanner) scan(ctx context.Context, lot *ledger.Lot) (eventread.Slice, e
 	if err != nil {
 		return eventread.Slice{}, err
 	}
+	// Xét độ chậm trước khi đọc bù: sau một đợt kho dừng, lượt này có thể đuổi kịp mốc
+	// trước khi vòng canh mốc kịp nhìn thấy.
+	if lot.MayLag(horizon.StoreNow) {
+		// Chỉ ghi log khi lỗi: trả lỗi ra thì Ledger.Fail có thể tính nó cho luật đang quét, và
+		// một lần báo không được không đáng làm lượt quét dừng. Vòng canh mốc sẽ báo lại.
+		if err := s.book.ReportLag(ctx, horizon); err != nil {
+			s.log.WarnContext(ctx, "chưa báo được việc quét đang chậm", "err", err)
+		}
+	}
 	// Read không gọi hàm đọc khi lát rỗng, nên không luật nào bị dịch và tính lỗi khi
 	// chưa đọc kho. Lát 1 giây vẫn quá nặng thì nó gọi thêm một lần với lát đọc gọn, và
 	// trả lát đó để ghi.
