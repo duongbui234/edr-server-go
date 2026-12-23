@@ -86,11 +86,16 @@ DELETE FROM rule_match WHERE ctid IN (
 DELETE FROM alert_outbox WHERE ctid IN (
   SELECT ctid FROM alert_outbox WHERE published_at < clock_timestamp() - interval '7 days' LIMIT $1)`
 
-	// Cảnh báo đang gộp: không còn phần chờ, và cửa sổ gộp đã đóng quá 90 ngày.
+	// Cảnh báo đang gộp: không còn phần chờ, và bản tin cuối đã gửi quá 90 ngày. Mốc là
+	// last_sent_at (PostgreSQL ghi), không phải window_start: window_start tính từ giờ của
+	// Máy, Máy chạy lùi đồng hồ sẽ làm dòng bị xoá ngay sau khi gửi (mất cooldown và trần
+	// mỗi cảnh báo), Máy chạy trước thì dòng nằm mãi. Chỉ dòng chưa gửi lần nào mới lùi về
+	// giờ hết cửa sổ.
 	purgeGroupsSQL = `
 DELETE FROM alert_group WHERE alert_id IN (
   SELECT g.alert_id FROM alert_group g JOIN rule_version v ON v.rule_id = g.rule_id AND v.version = g.rule_version
-  WHERE g.pending_last IS NULL AND g.window_start + make_interval(secs => v.group_seconds) < clock_timestamp() - interval '90 days' LIMIT $1)`
+  WHERE g.pending_last IS NULL
+    AND coalesce(g.last_sent_at, g.window_start + make_interval(secs => v.group_seconds)) < clock_timestamp() - interval '90 days' LIMIT $1)`
 
 	// Việc quét đã đóng: 90 ngày sau khi xong. Dòng không có finished_at thì tính từ lúc
 	// tạo. Mốc của luật ('live') không bao giờ ở ba trạng thái này.

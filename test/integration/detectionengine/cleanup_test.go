@@ -82,16 +82,28 @@ func TestCleanupKeepsEachTableForItsOwnTime(t *testing.T) {
 			uuid.New(), row.name, row.created.Seconds(), row.sentAgo.Seconds())
 	}
 
-	// Cảnh báo đang gộp: cửa sổ (24 giờ) đã qua 90 ngày và không còn phần chờ.
+	// Cảnh báo đang gộp: không còn phần chờ và bản tin cuối đã gửi quá 90 ngày; chưa gửi lần
+	// nào thì tính từ khi hết cửa sổ (24 giờ). Đầu cửa sổ là giờ của Máy: Máy chạy lùi đồng hồ
+	// cả năm vẫn phải giữ cooldown và trần của cảnh báo vừa gửi, Máy chạy trước cả năm không
+	// được để dòng nằm mãi.
 	for _, row := range []struct {
 		name    string
-		started time.Duration // Đầu cửa sổ gộp, tính lùi từ bây giờ.
+		started time.Duration // Đầu cửa sổ gộp, tính lùi từ bây giờ. Âm: ở tương lai.
+		sent    time.Duration // Lần gửi gần nhất, tính lùi từ bây giờ. 0: chưa gửi lần nào.
 		pending bool
-	}{{"cửa sổ qua 91 ngày", 92 * day, false}, {"cửa sổ qua 89 ngày", 90 * day, false}, {"cũ nhưng còn chờ gửi", 100 * day, true}} {
-		l.exec(t, `INSERT INTO alert_group (alert_id, rule_id, rule_version, entity, window_start, pending_last, send_after)
+	}{
+		{"gửi 91 ngày trước", 92 * day, 91 * day, false},
+		{"gửi 89 ngày trước", 92 * day, 89 * day, false},
+		{"cũ nhưng còn chờ gửi", 100 * day, 100 * day, true},
+		{"chưa gửi, cửa sổ qua 91 ngày", 92 * day, 0, false},
+		{"Máy lùi đồng hồ một năm, vừa gửi", 365 * day, time.Minute, false},
+		{"Máy chạy trước một năm, gửi đã 91 ngày", -365 * day, 91 * day, false},
+	} {
+		l.exec(t, `INSERT INTO alert_group (alert_id, rule_id, rule_version, entity, window_start, pending_last, send_after, last_sent_at)
 			VALUES (sha256(convert_to($2, 'UTF8')), $1, 1, $2, clock_timestamp() - make_interval(secs => $3),
-			  CASE WHEN $4 THEN clock_timestamp() END, CASE WHEN $4 THEN clock_timestamp() + interval '1 hour' END)`,
-			rule, row.name, row.started.Seconds(), row.pending)
+			  CASE WHEN $4 THEN clock_timestamp() END, CASE WHEN $4 THEN clock_timestamp() + interval '1 hour' END,
+			  CASE WHEN $5::float8 > 0 THEN clock_timestamp() - make_interval(secs => $5) END)`,
+			rule, row.name, row.started.Seconds(), row.pending, row.sent.Seconds())
 	}
 
 	// Việc quét: done, skipped, lost giữ 90 ngày. Khoảng chờ quyết giữ, trừ khi đã quá
@@ -123,10 +135,11 @@ func TestCleanupKeepsEachTableForItsOwnTime(t *testing.T) {
 
 	swept := l.sweep(t)
 
-	require.Equal(t, ledger.Swept{Lost: 1, Expired: 2, Matches: 2, Outbox: 1, Groups: 1, Scans: 2, Days: 1}, swept)
+	require.Equal(t, ledger.Swept{Lost: 1, Expired: 2, Matches: 2, Outbox: 1, Groups: 3, Scans: 2, Days: 1}, swept)
 	require.ElementsMatch(t, []string{"mới hết hạn", "khớp lâu nhưng còn hạn", "lượt thử 6 ngày"}, l.kept(t, `SELECT entity FROM rule_match`))
 	require.ElementsMatch(t, []string{"gửi 6 ngày trước", "chưa gửi"}, l.kept(t, `SELECT convert_from(payload, 'UTF8') FROM alert_outbox`))
-	require.ElementsMatch(t, []string{"cửa sổ qua 89 ngày", "cũ nhưng còn chờ gửi"}, l.kept(t, `SELECT entity FROM alert_group`))
+	require.ElementsMatch(t, []string{"gửi 89 ngày trước", "cũ nhưng còn chờ gửi", "Máy lùi đồng hồ một năm, vừa gửi"},
+		l.kept(t, `SELECT entity FROM alert_group WHERE rule_id <> '`+ledger.HealthRuleID.String()+`'`))
 	require.ElementsMatch(t, []string{
 		"skipped 89 ngày skipped", "chờ quyết còn dữ liệu waiting", "chờ quyết đã quá hạn lưu lost", "đang quét, tạo lâu active",
 	}, l.kept(t, `SELECT last_error || ' ' || state FROM scan_task WHERE kind = 'gap' AND reason = 'paused'`))
