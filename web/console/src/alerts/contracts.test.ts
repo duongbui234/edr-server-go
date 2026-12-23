@@ -11,7 +11,7 @@ const alert: Alert = {
   title: "Đăng nhập sai nhiều lần", attack: ["T1110"], severity_id: 3, risk_score: 40,
   entity_fields: ["src_endpoint.ip"], entity_value: "198.51.100.7", event_count: 11, partial: false,
   first_seen_at: "2026-12-23T02:00:00.000Z", last_seen_at: "2026-12-23T02:05:00.000Z", last_received_at: "2026-12-23T02:05:01.000Z",
-  status: "new", status_seq: 1, events_after_close: null, agent_count: 1, latest_hostname: "KT-05", account_name: "",
+  status: "new", status_seq: 1, events_after_close: null, still_active: false, agent_count: 1, latest_hostname: "KT-05", account_name: "",
 };
 
 describe("số lần xuất hiện", () => {
@@ -63,10 +63,11 @@ describe("trạng thái chuyển tới được", () => {
 
 describe("sau khi đóng", () => {
   it("nói còn bao nhiêu lần, hoặc còn tiếp diễn khi số đã chạm trần, và không nói gì khi đang mở", () => {
-    expect(sinceClosed(alert, false)).toBeNull();
-    expect(sinceClosed({ ...alert, status: "resolved", events_after_close: 0 }, false)).toBeNull();
-    expect(sinceClosed({ ...alert, status: "resolved", events_after_close: 1200 }, false)).toBe("còn 1.200 lần sau khi đóng");
-    expect(sinceClosed({ ...alert, status: "resolved", events_after_close: 0 }, true)).toBe("còn tiếp diễn sau khi đóng");
+    expect(sinceClosed(alert)).toBeNull();
+    expect(sinceClosed({ ...alert, status: "resolved", events_after_close: 0 })).toBeNull();
+    expect(sinceClosed({ ...alert, status: "resolved", events_after_close: 1200, still_active: true })).toBe("còn 1.200 lần sau khi đóng");
+    // Cảnh báo đã chạm trần: bản tin vẫn tới mà số lần đứng yên, chỉ still_active nói ra, ở bất kỳ danh sách nào.
+    expect(sinceClosed({ ...alert, status: "resolved", events_after_close: 0, still_active: true })).toBe("còn tiếp diễn sau khi đóng");
   });
 });
 

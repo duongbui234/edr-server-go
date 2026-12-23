@@ -12,7 +12,7 @@ function alert(n: number, edit: Partial<Alert> = {}): Alert {
     title: `Cảnh báo ${n}`, attack: ["T1110"], severity_id: 4, risk_score: 70,
     entity_fields: ["src_endpoint.ip"], entity_value: `198.51.100.${n}`, event_count: 11, partial: false,
     first_seen_at: "2026-12-23T02:00:00.000Z", last_seen_at: "2026-12-23T02:41:00.000Z", last_received_at: "2026-12-23T02:41:05.000Z",
-    status: "new", status_seq: 1, events_after_close: null, account_name: "", agent_count: 1, latest_hostname: "KT-05", ...edit,
+    status: "new", status_seq: 1, events_after_close: null, still_active: false, account_name: "", agent_count: 1, latest_hostname: "KT-05", ...edit,
   };
 }
 

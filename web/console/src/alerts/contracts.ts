@@ -29,6 +29,7 @@ const alertSchema = z.object({
   status: statusSchema, // Trạng thái xử lý, nhãn ở statusLabels.
   status_seq: z.number().int().positive(), // Gửi lại khi đổi trạng thái, để server phát hiện hai người cùng sửa.
   events_after_close: count.nullable(), // Số lần thêm sau khi đóng; null khi đang mở.
+  still_active: z.boolean(), // true: đã xử lý mà còn bản tin mới, kể cả khi số lần không tăng.
   account_name: z.string(), // Tên đăng nhập khi thực thể là tài khoản; rỗng khi không phải hoặc chưa biết.
   agent_count: count, // Số bản cài trong phạm vi người xem.
   latest_hostname: z.string(), // Tên Máy thấy gần nhất trong phạm vi; rỗng khi không có hoặc chưa biết.
@@ -144,12 +145,12 @@ export function nextStatuses(from: AlertStatus): StatusChange["status"][] {
   return from === "in_progress" ? ["resolved", "false_positive"] : ["in_progress"];
 }
 
-// Lời "còn tiếp diễn" của cảnh báo đã đóng, null khi không có gì để nói. stillActive là cảnh báo đến từ
-// danh sách còn tiếp diễn: số lần có thể không tăng (cảnh báo đã chạm trần đếm) mà bản tin vẫn tới.
-export function sinceClosed({ events_after_close }: Alert, stillActive: boolean): string | null {
+// Lời "còn tiếp diễn" của cảnh báo đã đóng, null khi không có gì để nói. Số lần có thể không tăng (cảnh báo
+// đã chạm trần đếm) mà bản tin vẫn tới; lúc đó chỉ còn still_active của server nói ra.
+export function sinceClosed({ events_after_close, still_active }: Alert): string | null {
   if (events_after_close === null) return null;
   if (events_after_close > 0) return `còn ${number.format(events_after_close)} lần sau khi đóng`;
-  return stillActive ? "còn tiếp diễn sau khi đóng" : null;
+  return still_active ? "còn tiếp diễn sau khi đóng" : null;
 }
 
 // Tên Máy của một dòng danh sách: Máy thấy gần nhất và số Máy còn lại trong phạm vi người xem.

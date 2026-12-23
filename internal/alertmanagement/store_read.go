@@ -59,7 +59,9 @@ const alertColumns = `a.alert_id, a.source, a.rule_id, a.rule_version, a.title, 
 	CASE WHEN a.source = 'system' AND a.entity_fields = '{user.uid}' THEN
 		coalesce((SELECT o.value FROM alert_observable AS o WHERE o.alert_id = a.alert_id AND o.name = 'user.name'
 			ORDER BY o.value LIMIT 1), '')
-	ELSE '' END`
+	ELSE '' END,
+	-- Đúng điều kiện của bộ lọc và phép đếm "còn tiếp diễn", để cờ, danh sách và con số không lệch nhau.
+	(` + stillActive + `)`
 
 // Alert là một dòng danh sách, cũng là phần đầu của hồ sơ. Số lần là của cả cảnh
 // báo; AgentCount và LatestHostname chỉ tính phần trong phạm vi người xem.
@@ -85,6 +87,7 @@ type Alert struct {
 	AgentCount       uint32                // Số bản cài khác nhau trong phạm vi.
 	LatestHostname   string                // Tên Máy thấy gần nhất trong phạm vi, rỗng khi không có hoặc chưa biết.
 	AccountName      string                // Tên đăng nhập khi thực thể là một tài khoản, rỗng khi không phải hoặc chưa biết.
+	StillActive      bool                  // true: đã xử lý mà còn bản tin mới, kể cả khi số lần không tăng (06.19 mục 5.3).
 }
 
 // Detail là hồ sơ đầy đủ của một cảnh báo.
@@ -316,7 +319,7 @@ func scanAlert(row interface{ Scan(dest ...any) error }, extra ...any) (Alert, e
 	dest := []any{
 		&id, &a.Source, &a.RuleID, &a.RuleVersion, &a.Title, (*textArray)(&a.Attacks), &a.Severity, &a.RiskScore,
 		(*textArray)(&a.EntityFields), &a.EntityValue, &a.EventCount, &a.Partial, &a.FirstSeen, &a.LastSeen, &a.LastReceived,
-		&a.Status, &a.StatusSeq, &a.EventsAfterClose, &a.AgentCount, &a.LatestHostname, &a.AccountName,
+		&a.Status, &a.StatusSeq, &a.EventsAfterClose, &a.AgentCount, &a.LatestHostname, &a.AccountName, &a.StillActive,
 	}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		return Alert{}, err

@@ -34,7 +34,7 @@ function DetailTable({ label, columns, rows }: { label: string; columns: string[
 // trị do Agent khai đều hiện dưới dạng chữ. actions là phần ghi, không có với người chỉ được xem.
 function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: GroupNames; actions: ReactNode }) {
   const entity = alertEntity(detail, groups);
-  const closed = sinceClosed(detail, false);
+  const closed = sinceClosed(detail);
   const fields: [string, ReactNode][] = [
     ["Mức độ", <Severity id={detail.severity_id} />],
     ["Điểm rủi ro", detail.risk_score],

@@ -50,7 +50,6 @@ function AlertList({ groups }: { groups: GroupNames }) {
   const canChange = useCanChangeStatus();
   const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
-  const stillActive = params.get("still_active") === "true";
   const filters = new URLSearchParams(params); // Bộ lọc không kèm mốc trang.
   filters.delete("cursor");
   const filtered = filters.size > 0;
@@ -180,7 +179,7 @@ function AlertList({ groups }: { groups: GroupNames }) {
         <tbody>
           {page.items.map((item) => {
             const entity = alertEntity(item, groups);
-            const closed = sinceClosed(item, stillActive);
+            const closed = sinceClosed(item);
             const checked = selected.includes(item);
             return <tr key={item.alert_id} className="border-t border-border align-top hover:bg-muted">
               {canChange && <td className="px-3 py-2.5">

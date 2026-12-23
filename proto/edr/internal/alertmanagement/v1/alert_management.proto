@@ -108,6 +108,7 @@ message Alert {
   uint32 agent_count = 19; // Số bản cài khác nhau trong phạm vi người xem.
   string latest_hostname = 20; // Tên Máy thấy gần nhất trong phạm vi; rỗng khi không có hoặc chưa biết.
   string account_name = 21; // Tên đăng nhập khi thực thể là một tài khoản; rỗng khi không phải hoặc chưa biết.
+  bool still_active = 22; // true: đã xử lý mà còn bản tin mới, kể cả khi số lần không tăng (06.19 mục 5.3).
 }
 
 // Yêu cầu hồ sơ một cảnh báo.

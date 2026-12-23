@@ -248,26 +248,27 @@ func decodeCursor(text string) (Cursor, error) {
 // alertMessage đổi một dòng của kho sang message của hợp đồng.
 func alertMessage(a Alert) *alertsv1.Alert {
 	return &alertsv1.Alert{
-		AlertId:          a.ID.String(),
-		Source:           contract.ParseSource(a.Source),
-		RuleId:           a.RuleID.String(),
-		RuleVersion:      a.RuleVersion,
-		Title:            a.Title,
-		Attack:           a.Attacks,
-		SeverityId:       a.Severity,
-		RiskScore:        a.RiskScore,
-		EntityFields:     a.EntityFields,
-		EntityValue:      a.EntityValue,
-		EventCount:       a.EventCount,
-		Partial:          a.Partial,
-		FirstSeenAt:      timestamppb.New(a.FirstSeen),
-		LastSeenAt:       timestamppb.New(a.LastSeen),
-		LastReceivedAt:   timestamppb.New(a.LastReceived),
-		Status:           contract.ParseStatus(a.Status),
-		StatusSeq:        a.StatusSeq,
-		EventsAfterClose: a.EventsAfterClose,
-		AgentCount:       a.AgentCount,
-		LatestHostname:   a.LatestHostname,
-		AccountName:      a.AccountName,
+		AlertId:          a.ID.String(),                   // 64 ký tự hex, khoá của tuyến chi tiết.
+		Source:           contract.ParseSource(a.Source),  // Nơi phát hiện; thiếu thì Console không biết nhãn nguồn.
+		RuleId:           a.RuleID.String(),               // Luật đã tạo cảnh báo, để lọc các cảnh báo cùng luật.
+		RuleVersion:      a.RuleVersion,                   // Phiên bản cao nhất đã góp vào.
+		Title:            a.Title,                         // Tên luật, chữ chính của dòng danh sách.
+		Attack:           a.Attacks,                       // Mã MITRE ATT&CK.
+		SeverityId:       a.Severity,                      // Mức độ OCSF 2 tới 5.
+		RiskScore:        a.RiskScore,                     // Điểm rủi ro 0 tới 100.
+		EntityFields:     a.EntityFields,                  // Trường dùng để gộp, cho Console đặt nhãn thực thể.
+		EntityValue:      a.EntityValue,                   // Giá trị của các trường đó.
+		EventCount:       a.EventCount,                    // Số lần của cả cảnh báo.
+		Partial:          a.Partial,                       // Thiếu thì người xem tưởng số lần là số đúng.
+		FirstSeenAt:      timestamppb.New(a.FirstSeen),    // Giờ phát sinh sớm nhất.
+		LastSeenAt:       timestamppb.New(a.LastSeen),     // Giờ phát sinh muộn nhất.
+		LastReceivedAt:   timestamppb.New(a.LastReceived), // Khoá sắp xếp của danh sách.
+		Status:           contract.ParseStatus(a.Status),  // Trạng thái xử lý hiện tại.
+		StatusSeq:        a.StatusSeq,                     // Người dùng gửi lại khi đổi; thiếu thì không phát hiện được hai người cùng sửa.
+		EventsAfterClose: a.EventsAfterClose,              // nil khi đang mở; con trỏ giữ khác biệt giữa "vắng" và 0.
+		AgentCount:       a.AgentCount,                    // Số bản cài trong phạm vi người xem.
+		LatestHostname:   a.LatestHostname,                // Tên Máy thấy gần nhất trong phạm vi.
+		AccountName:      a.AccountName,                   // Tên đăng nhập khi thực thể là tài khoản.
+		StillActive:      a.StillActive,                   // Thiếu thì cảnh báo đã chạm trần mà còn tiếp diễn trông như đã yên.
 	}
 }

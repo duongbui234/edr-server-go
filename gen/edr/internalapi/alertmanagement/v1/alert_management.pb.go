@@ -416,6 +416,7 @@ type Alert struct {
 	AgentCount       uint32                 `protobuf:"varint,19,opt,name=agent_count,json=agentCount,proto3" json:"agent_count,omitempty"`                           // Số bản cài khác nhau trong phạm vi người xem.
 	LatestHostname   string                 `protobuf:"bytes,20,opt,name=latest_hostname,json=latestHostname,proto3" json:"latest_hostname,omitempty"`                // Tên Máy thấy gần nhất trong phạm vi; rỗng khi không có hoặc chưa biết.
 	AccountName      string                 `protobuf:"bytes,21,opt,name=account_name,json=accountName,proto3" json:"account_name,omitempty"`                         // Tên đăng nhập khi thực thể là một tài khoản; rỗng khi không phải hoặc chưa biết.
+	StillActive      bool                   `protobuf:"varint,22,opt,name=still_active,json=stillActive,proto3" json:"still_active,omitempty"`                        // true: đã xử lý mà còn bản tin mới, kể cả khi số lần không tăng (06.19 mục 5.3).
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -595,6 +596,13 @@ func (x *Alert) GetAccountName() string {
 		return x.AccountName
 	}
 	return ""
+}
+
+func (x *Alert) GetStillActive() bool {
+	if x != nil {
+		return x.StillActive
+	}
+	return false
 }
 
 // Yêu cầu hồ sơ một cảnh báo.
@@ -1425,7 +1433,7 @@ const file_edr_internal_alertmanagement_v1_alert_management_proto_rawDesc = "" +
 	"\x12ListAlertsResponse\x12>\n" +
 	"\x06alerts\x18\x01 \x03(\v2&.edr.internal.alertmanagement.v1.AlertR\x06alerts\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\"\xf5\x06\n" +
+	"nextCursor\"\x98\a\n" +
 	"\x05Alert\x12\x19\n" +
 	"\balert_id\x18\x01 \x01(\tR\aalertId\x12D\n" +
 	"\x06source\x18\x02 \x01(\x0e2,.edr.internal.alertmanagement.v1.AlertSourceR\x06source\x12\x17\n" +
@@ -1454,7 +1462,8 @@ const file_edr_internal_alertmanagement_v1_alert_management_proto_rawDesc = "" +
 	"\vagent_count\x18\x13 \x01(\rR\n" +
 	"agentCount\x12'\n" +
 	"\x0flatest_hostname\x18\x14 \x01(\tR\x0elatestHostname\x12!\n" +
-	"\faccount_name\x18\x15 \x01(\tR\vaccountNameB\x15\n" +
+	"\faccount_name\x18\x15 \x01(\tR\vaccountName\x12!\n" +
+	"\fstill_active\x18\x16 \x01(\bR\vstillActiveB\x15\n" +
 	"\x13_events_after_close\"o\n" +
 	"\x0fGetAlertRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +

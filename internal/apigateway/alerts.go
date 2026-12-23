@@ -296,6 +296,7 @@ type alertJSON struct {
 	Status           string   `json:"status"`             // new, in_progress, resolved hoặc false_positive.
 	StatusSeq        int64    `json:"status_seq"`         // Số thứ tự của trạng thái, để phát hiện hai người cùng sửa.
 	EventsAfterClose *uint64  `json:"events_after_close"` // Số lần thêm sau khi đóng; null khi đang mở.
+	StillActive      bool     `json:"still_active"`       // true: đã xử lý mà còn bản tin mới, kể cả khi số lần không tăng.
 	AgentCount       uint32   `json:"agent_count"`        // Số bản cài trong phạm vi người xem.
 	LatestHostname   string   `json:"latest_hostname"`    // Tên Máy thấy gần nhất trong phạm vi; rỗng khi không có hoặc chưa biết.
 	AccountName      string   `json:"account_name"`       // Tên đăng nhập khi thực thể là một tài khoản; rỗng khi không phải hoặc chưa biết.
@@ -354,6 +355,7 @@ func publicAlert(a *alertsv1.Alert) alertJSON {
 		FirstSeenAt: eventTime(a.GetFirstSeenAt()), LastSeenAt: eventTime(a.GetLastSeenAt()), LastReceivedAt: eventTime(a.GetLastReceivedAt()),
 		Status: alerts.StatusName(a.GetStatus()), StatusSeq: a.GetStatusSeq(),
 		EventsAfterClose: a.EventsAfterClose, // Con trỏ: vắng mặt khác với 0.
+		StillActive:      a.GetStillActive(), // Alert Management tính; Gateway không suy ra từ số lần.
 		AgentCount:       a.GetAgentCount(), LatestHostname: a.GetLatestHostname(),
 		AccountName: a.GetAccountName(),
 	}

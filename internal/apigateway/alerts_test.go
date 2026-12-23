@@ -101,20 +101,22 @@ const sampleJSON = `"alert_id":"0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f
 	"entity_fields":["user.uid"],"entity_value":"8767b332-a783-46d3-a8b8-1a2755469109",
 	"event_count":1000,"partial":true,"first_seen_at":"2026-12-23T02:00:00.000Z",
 	"last_seen_at":"2026-12-23T02:30:00.123Z","last_received_at":"2026-12-23T02:30:01.000Z",
-	"status":"in_progress","status_seq":2,"events_after_close":null,"agent_count":0,"latest_hostname":"",
+	"status":"in_progress","status_seq":2,"events_after_close":null,"still_active":false,"agent_count":0,"latest_hostname":"",
 	"account_name":""`
 
 // TestListAlertsJSON kiểm danh sách qua HTTP: bộ lọc và trang được chuyển đúng, danh
 // tính lấy từ phiên đã kiểm, và khuôn JSON mà Web Console đọc.
 func TestListAlertsJSON(t *testing.T) {
+	// Cảnh báo đã chạm trần rồi mới đóng: số lần không tăng nữa nhưng bản tin vẫn tới.
 	closed := proto.CloneOf(sampleAlert)
-	closed.Status, closed.EventsAfterClose = alertsv1.AlertStatus_ALERT_STATUS_RESOLVED, proto.Uint64(0)
+	closed.Status, closed.EventsAfterClose, closed.StillActive = alertsv1.AlertStatus_ALERT_STATUS_RESOLVED, proto.Uint64(0), true
 	client := &alertClient{page: &alertsv1.ListAlertsResponse{Alerts: []*alertsv1.Alert{sampleAlert, closed}, NextCursor: "trang-2"}}
 	get := alertGateway(t, "alerts.read", client)
 
 	w := get("/api/v1/alerts?status=new,in_progress&limit=20&cursor=trang-1")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	closedJSON := strings.NewReplacer(`"in_progress"`, `"resolved"`, `"events_after_close":null`, `"events_after_close":0`).Replace(sampleJSON)
+	closedJSON := strings.NewReplacer(`"in_progress"`, `"resolved"`, `"events_after_close":null`, `"events_after_close":0`,
+		`"still_active":false`, `"still_active":true`).Replace(sampleJSON)
 	require.JSONEq(t, `{"items":[{`+sampleJSON+`},{`+closedJSON+`}],"next_cursor":"trang-2"}`, w.Body.String())
 	require.Equal(t, []alertsv1.AlertStatus{alertsv1.AlertStatus_ALERT_STATUS_NEW, alertsv1.AlertStatus_ALERT_STATUS_IN_PROGRESS},
 		client.list.GetFilter().GetStatuses())

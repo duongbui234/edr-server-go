@@ -11,7 +11,7 @@ function alert(n: number, edit: Partial<Alert> = {}): Alert {
     title: `Cảnh báo ${n}`, attack: [], severity_id: 4, risk_score: 70,
     entity_fields: ["src_endpoint.ip"], entity_value: `198.51.100.${n}`, event_count: 3, partial: false,
     first_seen_at: "2026-12-23T02:00:00.000Z", last_seen_at: "2026-12-23T02:41:00.000Z", last_received_at: "2026-12-23T02:41:05.000Z",
-    status: "new", status_seq: 1, events_after_close: null, account_name: "", agent_count: 1, latest_hostname: "KT-05", ...edit,
+    status: "new", status_seq: 1, events_after_close: null, still_active: false, account_name: "", agent_count: 1, latest_hostname: "KT-05", ...edit,
   };
 }
 
@@ -206,8 +206,8 @@ test("đầu trang luôn hiện số còn tiếp diễn, kể cả số 0, và b
 
   server.stillActive = 2;
   server.closed = [
-    alert(7, { status: "resolved", status_seq: 2, events_after_close: 1200 }),
-    alert(8, { status: "resolved", status_seq: 2, events_after_close: 0 }),
+    alert(7, { status: "resolved", status_seq: 2, events_after_close: 1200, still_active: true }),
+    alert(8, { status: "resolved", status_seq: 2, events_after_close: 0, still_active: true }), // Đã chạm trần đếm.
   ];
   await page.clock.fastForward(30_000);
   await expect(count).toHaveText("Đã xử lý còn tiếp diễn: 2");
@@ -216,6 +216,12 @@ test("đầu trang luôn hiện số còn tiếp diễn, kể cả số 0, và b
   await expect(count).toHaveText("Đã xử lý còn tiếp diễn: 2");
   await expect(page.getByRole("row").nth(1)).toContainText("còn 1.200 lần sau khi đóng");
   await expect(page.getByRole("row").nth(2)).toContainText("còn tiếp diễn sau khi đóng");
+  // Trang chi tiết cũng nói ra, dù số lần sau khi đóng vẫn là 0.
+  server.details.set(server.closed[1].alert_id, detail(server.closed[1]));
+  await page.getByRole("link", { name: "Cảnh báo 8" }).click();
+  await expect(page.getByRole("heading", { name: "Cảnh báo 8" })).toBeVisible();
+  await expect(page.getByText("còn tiếp diễn sau khi đóng")).toBeVisible();
+  await page.goBack();
   await page.getByRole("button", { name: "Đặt lại" }).click();
   await expect(page.getByText("Đang lọc: Chưa đóng")).toBeVisible();
 

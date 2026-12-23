@@ -138,6 +138,57 @@ paths:
         in: query
         description: true chỉ lấy cảnh báo đã xử lý mà còn tiếp diễn; false như không truyền.
         schema: {type: boolean}
+      - name: severity
+        in: query
+        description: Một hoặc nhiều mức độ OCSF cách nhau bằng dấu phẩy, không lặp. Thiếu là không lọc.
+        style: form
+        explode: false
+        schema:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: integer, enum: [2, 3, 4, 5]}
+      - name: source
+        in: query
+        description: Một hoặc nhiều nguồn cách nhau bằng dấu phẩy, không lặp. Thiếu là không lọc.
+        style: form
+        explode: false
+        schema:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string, enum: [rule, ioc, endpoint, system]}
+      - name: rule_id
+        in: query
+        description: Một luật, kể cả luật hệ thống (06.19 mục 3.2). Khác UUID toàn số 0.
+        schema: {type: string, format: uuid}
+      - name: group_id
+        in: query
+        description: Nhóm lúc nhận sự kiện. Nhóm ngoài phạm vi cho trang rỗng. Khác UUID toàn số 0.
+        schema: {type: string, format: uuid}
+      - name: machine_id
+        in: query
+        description: >-
+          Lọc theo mọi bản cài của một Máy, chỉ tính các dòng trong phạm vi. Máy không mở được, không có hoặc
+          chưa có bản cài cho trang rỗng. Khác UUID toàn số 0.
+        schema: {type: string, format: uuid}
+      - name: time_basis
+        in: query
+        description: >-
+          from và to áp cho giờ nào: received là giờ cảnh báo nhận bản tin, event là giờ phát sinh sự kiện.
+        schema: {type: string, enum: [received, event], default: received}
+      - name: from
+        in: query
+        description: Đầu khoảng giờ (RFC3339, tối đa tới mili giây). Phải trước to khi truyền cả hai.
+        schema: {type: string, format: date-time}
+      - name: to
+        in: query
+        description: Cuối khoảng giờ (RFC3339, tối đa tới mili giây).
+        schema: {type: string, format: date-time}
+      - name: q
+        in: query
+        description: Một phần tên luật hoặc tên Máy, hoặc đúng cả IP, hash, tài khoản, thực thể.
+        schema: {type: string, minLength: 2, maxLength: 200}
       - name: limit
         in: query
         schema: {type: integer, minimum: 1, maximum: 100, default: 50}
@@ -833,7 +884,7 @@ components:
       type: object
       required: [alert_id, source, rule_id, rule_version, title, attack, severity_id, risk_score, entity_fields, entity_value,
         event_count, partial, first_seen_at, last_seen_at, last_received_at, status, status_seq, events_after_close,
-        agent_count, latest_hostname, account_name]
+        still_active, agent_count, latest_hostname, account_name]
       properties:
         alert_id: {type: string, pattern: '^[a-f0-9]{64}$'}
         source: {type: string, enum: [rule, ioc, endpoint, system]}
@@ -858,6 +909,8 @@ components:
         status: {type: string, enum: [new, in_progress, resolved, false_positive]}
         status_seq: {type: integer, minimum: 1}
         events_after_close: {type: [integer, 'null'], minimum: 0, description: null khi cảnh báo đang mở.}
+        still_active: {type: boolean, description: 'true khi cảnh báo đã xử lý mà còn bản tin mới, kể cả khi số lần
+            không tăng (06.19 mục 5.3).'}
         agent_count: {type: integer, minimum: 0, description: Số bản cài trong phạm vi người xem.}
         latest_hostname: {type: string, description: Rỗng khi không có hoặc chưa biết.}
         account_name: {type: string, description: Tên đăng nhập khi thực thể là tài khoản; rỗng khi không phải
@@ -1232,7 +1285,7 @@ components:
             $ref: '#/components/schemas/Error'
     AlertUnavailable:
       description: TEMPORARILY_UNAVAILABLE khi Alert Management, database hoặc kiểm toán không sẵn sàng, hay ALERT_QUERY_TIMEOUT
-        sau hạn 5 giây.
+        sau hạn 5 giây. Danh sách lọc theo machine_id còn trả TEMPORARILY_UNAVAILABLE khi không hỏi được Agent Management.
       content:
         application/json:
           schema:

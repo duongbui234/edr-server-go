@@ -452,6 +452,22 @@ func TestStillActiveAlerts(t *testing.T) {
 	require.EqualValues(t, 3, client.detail(t, 1).GetAlert().GetEventsAfterClose())
 	require.ElementsMatch(t, []int{1, 2}, listStillActive())
 
+	// Cờ still_active đi cùng từng cảnh báo, để trang nói ra ở mọi danh sách và ở chi
+	// tiết. Cảnh báo 2 đã chạm trần: số lần sau khi đóng vẫn bằng 0 nhưng vẫn còn
+	// tiếp diễn.
+	want := map[int]bool{1: true, 2: true, 3: false, 4: false}
+	page, err := client.ListAlerts(t.Context(), &alertsv1.ListAlertsRequest{Actor: everyGroup()})
+	require.NoError(t, err)
+	listed := map[int]bool{}
+	for i, n := range alertNumbers(page.GetAlerts()) {
+		listed[n] = page.GetAlerts()[i].GetStillActive()
+	}
+	require.Equal(t, want, listed)
+	for n, active := range want {
+		require.Equal(t, active, client.detail(t, n).GetAlert().GetStillActive(), "chi tiết cảnh báo %d", n)
+	}
+	require.Zero(t, client.detail(t, 2).GetAlert().GetEventsAfterClose())
+
 	all := count(everyGroup())
 	require.EqualValues(t, 2, all.GetStillActive())
 	var tallies []string
