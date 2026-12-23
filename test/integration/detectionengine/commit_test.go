@@ -3,6 +3,7 @@ package detectionengine_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -447,6 +448,75 @@ func TestDailyLimitsResetAtGroupStart(t *testing.T) {
 	l.step(t, ledger.Filters, hits("KT-02", 100, 105)...)
 	require.Equal(t, 25, l.matched(t, id), "sang ngày phát hiện mới thì luật lại được lưu")
 }
+
+// TestNoisyRuleGivesFullAlertsAgainOnTheNextDay kiểm trần đầu của ngày (20 kết quả
+// mỗi cảnh báo khi luật đã ồn) cũng về 0 lúc sang ngày phát hiện mới, không chỉ trần
+// cuối. Cách dời giờ bắt đầu ngày như TestDailyLimitsResetAtGroupStart.
+func TestNoisyRuleGivesFullAlertsAgainOnTheNextDay(t *testing.T) {
+	opts := limits
+	opts.DailyMatches = 40
+	l := newLab(t, opts)
+	id := l.rule(t, spec{})
+	sinceMidnight := time.Duration(l.number(t, `SELECT extract(epoch FROM (now() AT TIME ZONE 'UTC')::time)::int`)) * time.Second
+	startAt := func(start time.Duration) {
+		opts.GroupStart = start
+		l.Ledger = ledger.New(l.runtime, opts)
+	}
+	stored := func(entity string) int {
+		return l.number(t, `SELECT stored_count FROM alert_group WHERE rule_id = $1 AND entity = $2`, id, entity)
+	}
+
+	startAt(sinceMidnight + time.Hour)
+	l.step(t, ledger.Filters, hits("ồn", 0, 40)...)
+	l.step(t, ledger.Filters, hits("tối", 100, 125)...)
+	require.Equal(t, 20, stored("tối"), "luật đã ồn trong ngày")
+
+	startAt(sinceMidnight - time.Hour)
+	l.step(t, ledger.Filters, hits("sáng", 200, 225)...)
+	require.Equal(t, 25, stored("sáng"), "ngày mới: cảnh báo lại được lưu đủ")
+}
+
+// TestNewMachineStillAlertsAfterFiftyThousandMatches kiểm ở đúng trần mặc định: luật
+// đã lưu 50.000 kết quả trong ngày thì Máy bị tấn công sau đó vẫn hiện ra, cả khi nó
+// mở cảnh báo mới lẫn khi nó nhập vào cảnh báo đã đầy.
+func TestNewMachineStillAlertsAfterFiftyThousandMatches(t *testing.T) {
+	l := newLab(t, limits)
+	id := l.rule(t, spec{})
+	const perAlert = 1000
+	for n := 0; n < limits.DailyMatches; n += 5 * perAlert { // 50 cảnh báo đầy, mỗi lát 5.000 kết quả (mức M).
+		var found []eventread.Match
+		for alert := range 5 {
+			first := n + alert*perAlert
+			found = append(found, hits(fmt.Sprintf("thực thể %d", first/perAlert), first, first+perAlert)...)
+		}
+		l.step(t, ledger.Filters, found...)
+	}
+	require.Equal(t, limits.DailyMatches, l.number(t, `SELECT matches FROM rule_day`))
+	l.passCooldown(t)
+
+	fresh := hits("KT-02", 60000, 60025) // Máy mới, cảnh báo mới.
+	joining := hit("thực thể 0", 61000)  // Máy mới khác, vào cảnh báo đã đầy 1.000.
+	for i := range fresh {
+		fresh[i].AgentID, fresh[i].Hostname = agentID(2), "KT-02"
+	}
+	joining.AgentID, joining.Hostname = agentID(3), "KT-03"
+	before := len(l.messages(t, id))
+	l.step(t, ledger.Filters, append(fresh, joining)...)
+	l.passCooldown(t)
+
+	require.Equal(t, noisyPerAlert, l.number(t, `SELECT stored_count FROM alert_group WHERE entity = 'KT-02' AND partial`))
+	var seen []uuid.UUID
+	for _, m := range l.messages(t, id)[before:] {
+		for _, a := range m.Agents {
+			seen = append(seen, a.ID)
+		}
+	}
+	require.ElementsMatch(t, []uuid.UUID{agentID(2), agentID(3)}, seen)
+	require.Empty(t, l.tasks(t, id, "gap"), "chưa tới trần cuối nên chưa có khoảng trống")
+}
+
+// noisyPerAlert là trần mỗi cảnh báo khi luật đã ồn (LLD 06.16 mục 4.2).
+const noisyPerAlert = 20
 
 // TestTrialHasOnlyTheFinalLimit kiểm Chạy thử không bị trần mỗi cảnh báo hay ngân
 // sách ngày, vì nó không tạo cảnh báo.

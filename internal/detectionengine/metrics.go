@@ -20,13 +20,30 @@ const scrapeTimeout = 2 * time.Second
 // lát, theo loại luật (LLD 06.16 mục 12). Khoang cuối là 30 giây vì kho tự dừng câu
 // truy vấn ở mức đó.
 //
-// Cảnh báo: histogram_quantile(0.95, sum by (le, type) (rate(edr_detection_scan_duration_seconds_bucket[5m]))) > 1.
+// Nhãn type="preview" là lượt chạy thử trên dữ liệu cũ và type="backfill" là quét bù
+// khoảng trống: lát của chúng dài tới 6 giờ và không ai chờ cảnh báo tức thời từ chúng,
+// nên cảnh báo vận hành bỏ cả hai ra.
+//
+// Cảnh báo: histogram_quantile(0.95, sum by (le, type) (rate(edr_detection_scan_duration_seconds_bucket{type!~"preview|backfill"}[5m]))) > 1.
 func newScanDuration() *prometheus.HistogramVec {
 	return prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "edr_detection_scan_duration_seconds",                               // Tên mà cảnh báo ở trên tra.
 		Help:    "Time the event store took to run one scan slice, by rule type.",    // Lời giải thích hiện ở /metrics.
 		Buckets: []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30}, // Ngưỡng các khoang (giây); thiếu khoang quanh 1 giây thì p95 của cảnh báo sai nhiều.
-	}, []string{"type"}) // Nhãn loại luật: luật lọc và luật đếm nặng nhẹ khác nhau.
+	}, []string{"type"}) // Nhãn filter, count, backfill hoặc preview: bốn loại lượt đọc nặng nhẹ khác nhau.
+}
+
+// newCompactCounter tạo edr_detection_compact_reads_total: số lần đọc gọn (LLD 06.16
+// mục 4.2 và 12), theo loại lượt đọc như số đo thời gian đọc: filter, count, backfill
+// hoặc preview. Khác 0 nghĩa là đang có tấn công lớn hoặc luật quá rộng, và cảnh báo
+// của đoạn đó chưa đủ.
+//
+// Cảnh báo: sum by (type) (increase(edr_detection_compact_reads_total{type!~"preview|backfill"}[15m])) > 0.
+func newCompactCounter() *prometheus.CounterVec {
+	return prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "edr_detection_compact_reads_total",                                     // Tên mà cảnh báo ở trên tra.
+		Help: "Compact reads of slices too heavy to read in full, by scan lane type.", // Lời giải thích hiện ở /metrics.
+	}, []string{"type"}) // Nhãn như của thời gian đọc; chạy thử và quét bù đọc dữ liệu cũ nên cảnh báo trên bỏ ra.
 }
 
 // newRejectedCounter tạo edr_detection_outbox_rejected_total: bản tin bị bỏ qua vì

@@ -27,6 +27,10 @@
 #      Alert Management có cảnh báo "Tài khoản quản trị bị khoá tạm". Khôi phục
 #      PostgreSQL về trước một cảnh báo thì cảnh báo đó xuất hiện lại, một lần có
 #      dừng dịch vụ và một lần quên dừng.
+#  11. Luật đếm (Phase 3, LLD 06.16 mục 13 ca 6): ba lần đăng nhập sai của kịch bản
+#      KT-05 với luật "từ 3 lần" thành đúng một bản tin và một cảnh báo số lần 3.
+#  12. Quét bù (Phase 3, LLD 06.16 mục 7): luật tạm dừng trong lúc có đăng nhập
+#      sai, chạy lại rồi chọn quét bù thì cảnh báo của đoạn đó vẫn tới.
 # Các ca nhóm dùng fixture giới hạn nhóm của Identity & Access (06.23 việc mở 10).
 #
 # Phần 2 chạy các test tích hợp đặt tên trên Redpanda, Vector, ClickHouse ghim
@@ -212,7 +216,7 @@ holds_of() {
 declare -A hostnames=(
   [kt05]=KT-05 [store]=KT-STORE [q15]=KT-Q15 [image]=KT-IMAGE
   [q50]=KT-05 [q50miss]=KT-MISS [q49]=KT-Q49 [q49zero]=KT-Q49-ZERO
-  [prot]=KT-PROT
+  [prot]=KT-PROT [count]=KT-COUNT [gap]=KT-GAP
 )
 
 # sim chạy agent giả lập trên mạng Compose. $1 = tệp trạng thái (tên ngắn),
@@ -801,6 +805,80 @@ check "kho đã lùi về trước cảnh báo thứ hai" same "$(alerts "SELECT
 check "dịch vụ tự phát hiện và đọc bù khi topic yên" eventually 60 caught_up
 check "không có bản ghi cảnh báo hỏng" \
   same "$("${compose[@]}" exec -T alert-management /app/edr-alert-management rejects list)" "total=0"
+
+echo "11. Luật đếm: dò mật khẩu trên KT-05 thành một cảnh báo (LLD 06.16 mục 13 ca 6)"
+# Chưa có API tạo luật, nên bài ghi thẳng một luật đếm vào database của Detection
+# engine: cửa sổ 10 phút, chu kỳ 5 giây, gộp theo IP nguồn. Điều kiện tên Máy tách nó
+# khỏi các lần đăng nhập sai của những ca trước. Mốc đầu lùi một phút để chắc chắn
+# không đi trước mốc an toàn của kho; sự kiện của ca này được gửi sau đó.
+count_rule="$(psql_super edr_detection_engine "SELECT gen_random_uuid()")"
+require "ghi luật đếm vào database của Detection engine" psql_super edr_detection_engine "
+  INSERT INTO rule (rule_id, source, name, mode, version) VALUES ('$count_rule', 'soc', 'Ca 6: dò mật khẩu', 'alert', 1);
+  INSERT INTO rule_version (rule_id, version, language, query, every_seconds, window_seconds, group_by, entity_fields,
+      group_seconds, cooldown_seconds, severity_id, risk_score, created_by)
+    VALUES ('$count_rule', 1, 'pipe',
+      'class_uid=3002 activity_id=1 status_id=2 device.hostname=KT-COUNT | stats count by src_endpoint.ip | where count >= 3',
+      5, 600, 'entity', ARRAY['src_endpoint.ip'], 86400, 300, 3, 50, 'lab-events');
+  INSERT INTO scan_task (task_id, rule_id, kind, state, scan_from, live_since, version_since)
+    SELECT gen_random_uuid(), '$count_rule', 'live', 'active', t, t, t
+    FROM (SELECT date_trunc('second', now()) - interval '1 minute' AS t) AS moc;"
+out="$(sim count kt05 || true)"
+require "KT-COUNT gửi ba lần đăng nhập sai của kịch bản KT-05 (${out:-không có kết quả})" grep -Eq 'acked=3 acked_seq=3$' <<<"$out"
+# count_messages in số lần của từng bản tin của luật trên topic alert, cách nhau một
+# dấu cách. "3" là đúng một bản tin ghi ba lần.
+count_messages() {
+  redpanda_rpk topic consume alert --offset :end --format '%v\n' |
+    grep -F "\"uid\":\"$count_rule\"" | grep -o '"count":[0-9]*' | cut -d: -f2 | paste -sd' ' || true
+}
+# count_once đạt khi có đúng một bản tin số lần 3, một cảnh báo số lần 3, và sổ khớp
+# giữ ba kết quả mà không còn phần nào chờ gửi: không có bản tin thứ hai đang nằm chờ
+# hết cooldown.
+count_once() {
+  same "$(count_messages)" 3 &&
+    same "$(alerts "SELECT string_agg(event_count::text, ' ') FROM alert WHERE rule_id = '$count_rule'")" 3 &&
+    same "$(psql_super edr_detection_engine "SELECT string_agg(stored_count || ':' || pending_count, ' ') FROM alert_group WHERE rule_id = '$count_rule'")" 3:0
+}
+check "đúng một bản tin số lần 3 trên topic alert và một cảnh báo số lần 3" eventually 90 count_once
+
+echo "12. Quét bù đoạn tạm dừng: đăng nhập sai lúc luật dừng vẫn thành cảnh báo (LLD 06.16 mục 7)"
+# rule_api gửi một yêu cầu ghi của Administrator tới trang Luật: $1 = đường dẫn sau
+# /api/v1, $2 = thân JSON. In thân trả lời; mã từ 400 trở lên thì lỗi.
+rule_api() {
+  console_curl -f -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -H 'Content-Type: application/json' \
+    --data-binary "$2" "$base/api/v1$1"
+}
+# rule_get đọc $1 (đường dẫn sau /api/v1) bằng phiên Administrator.
+rule_get() { console_curl -f -b "$admin_jar" "$base/api/v1$1"; }
+# set_mode đổi chế độ luật $1 sang $2 theo change_seq đang lưu.
+set_mode() {
+  local seq
+  seq="$(rule_get "/rules/$1" | jq -r '.change_seq')" || return 1
+  rule_api "/rules/$1/mode" "{\"change_seq\":$seq,\"mode\":\"$2\",\"confirm_untrialled\":true}" >/dev/null
+}
+gap_rule="$(rule_api /rules '{"name":"Ca 12: quét bù đoạn tạm dừng","description":"",
+  "query":"class_uid=3002 activity_id=1 status_id=2 device.hostname=KT-GAP","every_seconds":60,"window_seconds":0,
+  "alert_per_event":false,"entity_fields":[],"group_seconds":86400,"cooldown_seconds":300,"severity_id":3,
+  "risk_score":50,"attack":[]}' | jq -r '.rule_id // empty' || true)"
+require "tạo luật lọc qua API" test -n "$gap_rule"
+require "bật luật" set_mode "$gap_rule" alert
+require "tạm dừng luật" set_mode "$gap_rule" paused
+out="$(sim gap kt05 || true)"
+require "KT-GAP gửi ba lần đăng nhập sai trong lúc luật dừng (${out:-không có kết quả})" grep -Eq 'acked=3 acked_seq=3$' <<<"$out"
+# Chạy lại chỉ sau khi ba sự kiện đã vào kho, để đoạn tạm dừng phủ chúng.
+gap_stored() { same "$(clickhouse_sql "SELECT uniqExact(event_id) FROM edr.events WHERE hostname = 'KT-GAP' AND class_uid = 3002")" 3; }
+require "ba sự kiện đã vào kho" eventually 60 gap_stored
+gap_alerts() { alerts "SELECT coalesce(string_agg(event_count::text, ' '), '') FROM alert WHERE rule_id = '$gap_rule'"; }
+check "luật đang dừng nên chưa có cảnh báo" same "$(gap_alerts)" ""
+require "chạy lại luật" set_mode "$gap_rule" alert
+# paused_gap in (JSON một dòng) đoạn tạm dừng của luật, như mục Khoảng trống phát hiện đọc.
+paused_gap() { rule_get "/rules/$gap_rule/scans" | jq -c '.items[] | select(.kind == "gap" and .reason == "paused")'; }
+gap="$(paused_gap || true)"
+require "trang Luật có một đoạn tạm dừng đang chờ quyết" same "$(jq -r '.state' <<<"$gap")" waiting
+require "chọn quét bù" rule_api "/scans/$(jq -r '.scan_id' <<<"$gap")/resolve" "$(jq -c '{scan: true, note: "", from, to}' <<<"$gap")"
+backfilled() {
+  same "$(paused_gap | jq -r '"\(.state) \(.matches)"')" "done 3" && same "$(gap_alerts)" 3
+}
+check "quét bù xong: đoạn đã quét và có một cảnh báo số lần 3" eventually 60 backfilled
 
 for jar in "$admin_jar" "$kt_jar" "$ns_jar"; do
   console_curl -b "$jar" -o /dev/null -X POST -H "X-CSRF-Token: $(console_curl -b "$jar" "$base/api/v1/auth/session" | jq -r '.csrf_token // empty')" \

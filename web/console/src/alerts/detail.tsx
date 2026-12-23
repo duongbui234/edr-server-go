@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
+import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
 import { machineHostname, machineTime } from "../machines/contracts";
 import {
@@ -15,21 +16,6 @@ import { AlertPulses } from "./pulses";
 import { alertDetailQuery } from "./queries";
 import { ChangedNotice, StatusForm, useCanChangeStatus } from "./status";
 
-// Bảng của một phần chi tiết. Khung cuộn nhận tiêu điểm để cuộn được bằng bàn phím, vì cảnh báo lớn nhất
-// có 1.000 Máy.
-function DetailTable({ label, columns, rows }: { label: string; columns: string[]; rows: { key: string; cells: ReactNode[] }[] }) {
-  return <div role="group" aria-label={label} tabIndex={0} className="max-h-96 overflow-auto rounded-lg border border-border">
-    <table className="w-full min-w-[36rem] text-left text-sm">
-      <thead className="sticky top-0 bg-muted text-muted-foreground"><tr>
-        {columns.map((column) => <th key={column} scope="col" className="px-3 py-2 text-xs font-semibold">{column}</th>)}
-      </tr></thead>
-      <tbody>{rows.map(({ key, cells }) => <tr key={key} className="border-t border-border align-top">
-        {cells.map((cell, index) => <td key={columns[index]} className="px-3 py-2 wrap-anywhere">{cell}</td>)}
-      </tr>)}</tbody>
-    </table>
-  </div>;
-}
-
 // Hồ sơ đã đọc được: tóm tắt, biểu mẫu đổi trạng thái, lịch sử, nhịp xuất hiện, Máy và đối tượng. Mọi giá
 // trị do Agent khai đều hiện dưới dạng chữ. actions là phần ghi, không có với người chỉ được xem.
 function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: GroupNames; actions: ReactNode }) {
@@ -39,7 +25,11 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     ["Mức độ", <Severity id={detail.severity_id} />],
     ["Điểm rủi ro", detail.risk_score],
     ["Trạng thái", <><Status status={detail.status} />{closed && <span className="block text-xs">{closed}</span>}</>],
-    ["Thực thể", <>{entity.value}<span className="block text-xs text-muted-foreground">{entity.label}</span></>],
+    ["Thực thể", <>{entity.value}<span className="block text-xs text-muted-foreground">{entity.label}</span>
+      {/* Cảnh báo "Tình trạng phát hiện" về một luật ghi ID luật đang lỗi làm thực thể; rule_id của nó là
+          luật tình trạng, mở ra không giúp gì. Loại cảnh báo "Hệ thống" khác không dùng trường này. */}
+      {detail.source === "system" && detail.entity_fields.join() === "edr.rule_id" &&
+        <Link className="block text-primary underline" to={`/rules/${detail.entity_value}`}>Mở luật đang gặp sự cố</Link>}</>],
     ["Số lần", alertCount(detail.event_count, detail.partial)],
     ["Lần đầu", machineTime(detail.first_seen_at)],
     ["Lần cuối", machineTime(detail.last_seen_at)],
@@ -47,6 +37,10 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     ["Nơi phát hiện", sourceLabels[detail.source]],
     ["MITRE ATT&CK", detail.attack.join(", ") || "Không có"],
     ["ID luật", <><code>{detail.rule_id}</code> · phiên bản {detail.rule_version}
+      {/* Chỉ cảnh báo do một luật quét kho sinh ra mới có luật trên trang Luật. Cảnh báo "Hệ thống" về Agent
+          hay tài khoản mang ID cố định của một loại cảnh báo nằm trong mã, mở ra sẽ không thấy gì. */}
+      {(detail.source === "rule" || detail.source === "endpoint") &&
+        <Link className="block text-primary underline" to={`/rules/${detail.rule_id}`}>Mở luật này</Link>}
       <Link className="block text-primary underline" to={`/alerts?${new URLSearchParams({ rule_id: detail.rule_id, status: "all" })}`}>
         Cảnh báo cùng luật này</Link></>],
     ["ID cảnh báo", <code>{detail.alert_id}</code>],

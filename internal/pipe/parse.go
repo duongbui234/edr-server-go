@@ -1,6 +1,7 @@
 package pipe
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -11,6 +12,7 @@ type token struct {
 	kind tokenKind
 	text string // Chữ của từ, chuỗi đã bỏ nháy, hoặc chính ký hiệu.
 	pos  int    // Vị trí bắt đầu, tính bằng ký tự.
+	size int    // Số ký tự token chiếm trong câu, gồm cả nháy. 0 ở token end.
 }
 
 // tokenKind là loại token.
@@ -29,6 +31,14 @@ func (t token) is(s string) bool { return t.kind == symbol && t.text == s }
 // keyword cho biết token là từ khoá s. Chuỗi trong nháy không bao giờ là từ khoá.
 func (t token) keyword(s string) bool { return t.kind == word && t.text == s }
 
+// problem tạo một chỗ sai nằm đúng trên token t.
+//
+//   - code:    một trong các hằng Code…, cố định để bên gọi rẽ nhánh.
+//   - message: câu giải thích tiếng Việt cho người viết luật.
+func (t token) problem(code, message string) *Problem {
+	return &Problem{Pos: t.pos, Len: t.size, Code: code, Message: message}
+}
+
 // symbols là các ký hiệu, dài trước để ">=" không bị đọc thành ">".
 var symbols = []string{"!=", ">=", "<=", "=", ">", "<", "(", ")", ",", "|"}
 
@@ -39,7 +49,7 @@ func scan(input string) ([]token, *Problem) {
 		r, size := utf8.DecodeRuneInString(input[i:])
 		// Kho chỉ có UTF-8 hợp lệ, và PostgreSQL không lưu được NUL.
 		if r == 0 || (r == utf8.RuneError && size == 1) {
-			return nil, &Problem{pos, "có ký tự không hợp lệ"}
+			return nil, &Problem{Pos: pos, Len: 1, Code: CodeCharacterInvalid, Message: "có ký tự không hợp lệ"}
 		}
 		i += size
 	}
@@ -54,7 +64,8 @@ func scan(input string) ([]token, *Problem) {
 			var value strings.Builder
 			for i++; ; i++ {
 				if i == len(runes) {
-					return nil, &Problem{start, `thiếu dấu nháy đóng`}
+					// Gạch từ dấu nháy mở tới hết câu: cả đoạn đó đang bị đọc là chuỗi.
+					return nil, &Problem{Pos: start, Len: len(runes) - start, Code: CodeQuoteUnclosed, Message: `thiếu dấu nháy đóng`}
 				}
 				if runes[i] == '"' {
 					if i+1 == len(runes) || runes[i+1] != '"' {
@@ -65,7 +76,7 @@ func scan(input string) ([]token, *Problem) {
 				value.WriteRune(runes[i])
 			}
 			i++
-			tokens = append(tokens, token{quoted, value.String(), start})
+			tokens = append(tokens, token{quoted, value.String(), start, i - start})
 		case !inWord(r):
 			text := "!" // Dấu ! đứng một mình không phải ký hiệu nào; phần đọc điều kiện sẽ báo.
 			for _, s := range symbols {
@@ -75,15 +86,15 @@ func scan(input string) ([]token, *Problem) {
 				}
 			}
 			i += len(text) // Mọi ký hiệu là ASCII, một byte một ký tự.
-			tokens = append(tokens, token{symbol, text, start})
+			tokens = append(tokens, token{symbol, text, start, len(text)})
 		default:
 			for i < len(runes) && inWord(runes[i]) {
 				i++
 			}
-			tokens = append(tokens, token{word, string(runes[start:i]), start})
+			tokens = append(tokens, token{word, string(runes[start:i]), start, i - start})
 		}
 	}
-	return append(tokens, token{end, "", len(runes)}), nil
+	return append(tokens, token{end, "", len(runes), 0}), nil
 }
 
 // inWord cho biết ký tự nằm được trong một từ không có nháy.
@@ -109,16 +120,15 @@ func Parse(input string) (Query, error) {
 	}
 	p := &parser{tokens: tokens}
 	if t := p.peek(); t.kind == end {
-		return Query{}, &Error{[]Problem{{t.pos, "cần ít nhất một điều kiện"}}}
+		return Query{}, &Error{[]Problem{*t.problem(CodeQueryEmpty, "cần ít nhất một điều kiện")}}
 	}
 	where, bad := p.either()
-	if bad == nil {
-		switch t := p.peek(); {
-		case t.is("|"):
-			bad = &Problem{t.pos, "luật lọc chỉ có phần điều kiện, chưa nhận lệnh sau dấu |"}
-		case t.kind != end: // Ví dụ dấu ) không có dấu mở.
-			bad = &Problem{t.pos, `không hiểu "` + t.text + `" ở đây`}
-		}
+	var count *countStage
+	if bad == nil && p.peek().is("|") {
+		count, bad = p.countStage(p.take())
+	}
+	if t := p.peek(); bad == nil && t.kind != end { // Ví dụ dấu ) không có dấu mở, hay lệnh thứ ba.
+		bad = t.problem(CodeSyntaxInvalid, `không hiểu "`+t.text+`" ở đây`)
 	}
 	if bad != nil {
 		p.problems = append(p.problems, *bad)
@@ -126,7 +136,56 @@ func Parse(input string) (Query, error) {
 	if len(p.problems) > 0 {
 		return Query{}, &Error{p.problems}
 	}
-	return Query{where: where}, nil
+	return Query{where: where, count: count}, nil
+}
+
+// countStage đọc phần "stats count by <trường> | where count > N" của luật đếm, sau
+// dấu | đầu tiên. Đây là phần duy nhất được đứng sau điều kiện (LLD 06.16 mục 3.3).
+//
+// Tham số bar là token của dấu | vừa đi qua, để báo đúng chỗ khi sau nó là lệnh
+// khác.
+//
+// Trả chỗ sai khi văn phạm hỏng hoặc N nằm ngoài 1 tới 500. Trường đếm lạ thì chỉ
+// ghi vào p.problems rồi đọc tiếp, như trường lạ ở phần điều kiện.
+func (p *parser) countStage(bar token) (*countStage, *Problem) {
+	if t := p.take(); !t.keyword("stats") {
+		return nil, bar.problem(CodeStatsInvalid, `sau dấu | chỉ nhận "stats count by <trường> | where count > N"`)
+	}
+	for _, want := range []string{"count", "by"} {
+		if t := p.take(); !t.keyword(want) {
+			return nil, t.problem(CodeStatsInvalid, `cần viết đúng "stats count by <trường>"`)
+		}
+	}
+	name := p.take()
+	if name.kind != word {
+		return nil, name.problem(CodeStatsInvalid, `sau by cần tên một trường: "stats count by <trường>"`)
+	}
+	if _, ok := fields[name.text]; !ok {
+		p.problems = append(p.problems, *name.problem(CodeFieldUnknown, `không có trường "`+name.text+`"`))
+	}
+	// Dấu phẩy rơi vào đây: chỉ đếm theo một trường.
+	const after = `cần "| where count > N" ngay sau "stats count by <một trường>"`
+	if t := p.take(); !t.is("|") {
+		return nil, t.problem(CodeStatsInvalid, after)
+	}
+	for _, want := range []string{"where", "count"} {
+		if t := p.take(); !t.keyword(want) {
+			return nil, t.problem(CodeStatsInvalid, after)
+		}
+	}
+	op := p.take()
+	if !op.is(">") && !op.is(">=") {
+		return nil, op.problem(CodeStatsInvalid, `chỉ nhận "where count > N" hoặc "where count >= N"`)
+	}
+	value := p.take()
+	n, err := strconv.Atoi(value.text)
+	if value.kind != word || err != nil || n < 1 || n > maxThreshold {
+		return nil, value.problem(CodeThresholdInvalid, "N trong where count phải là số nguyên từ 1 tới "+strconv.Itoa(maxThreshold))
+	}
+	if op.is(">=") {
+		n-- // Phần còn lại chỉ biết một phép: số sự kiện lớn hơn moreThan.
+	}
+	return &countStage{by: name.text, moreThan: n}, nil
 }
 
 // peek trả token kế tiếp mà không đi qua nó. Token end không bao giờ bị đi qua.
@@ -195,7 +254,7 @@ func (p *parser) single() (node, *Problem) {
 		return p.condition()
 	}
 	if p.depth++; p.depth > maxDepth {
-		return nil, &Problem{t.pos, "ngoặc và NOT lồng nhau quá nhiều tầng"}
+		return nil, t.problem(CodeTooComplex, "ngoặc và NOT lồng nhau quá nhiều tầng")
 	}
 	defer func() { p.depth-- }()
 	p.take()
@@ -208,7 +267,7 @@ func (p *parser) single() (node, *Problem) {
 		return nil, bad
 	}
 	if closing := p.take(); !closing.is(")") {
-		return nil, &Problem{closing.pos, "thiếu dấu ) đóng ngoặc"}
+		return nil, closing.problem(CodeSyntaxInvalid, "thiếu dấu ) đóng ngoặc")
 	}
 	return inside, nil
 }
@@ -217,7 +276,7 @@ func (p *parser) single() (node, *Problem) {
 func (p *parser) condition() (node, *Problem) {
 	name := p.take()
 	if name.kind != word {
-		return nil, &Problem{name.pos, "cần một tên trường, ví dụ process.name"}
+		return nil, name.problem(CodeSyntaxInvalid, "cần một tên trường, ví dụ process.name")
 	}
 	op := p.take()
 	switch {
@@ -227,17 +286,17 @@ func (p *parser) condition() (node, *Problem) {
 		return p.compare(name, op, p.take())
 	}
 	if upper := strings.ToUpper(name.text); upper == "AND" || upper == "OR" || upper == "NOT" {
-		return nil, &Problem{name.pos, "từ nối phải viết hoa: " + upper}
+		return nil, name.problem(CodeKeywordCase, "từ nối phải viết hoa: "+upper)
 	}
-	return nil, &Problem{name.pos, `"` + name.text + `" cần đi với tên trường và phép so, ví dụ process.cmd_line="*` + strings.Trim(name.text, "*") + `*"`}
+	return nil, name.problem(CodeSyntaxInvalid, `"`+name.text+`" cần đi với tên trường và phép so, ví dụ process.cmd_line="*`+strings.Trim(name.text, "*")+`*"`)
 }
 
 // list đọc phần "(giá-trị, …)" của phép IN. name là tên trường đứng trước IN.
 func (p *parser) list(name token) (node, *Problem) {
 	if t := p.take(); !t.is("(") {
-		return nil, &Problem{t.pos, "sau IN cần dấu ( và danh sách giá trị"}
+		return nil, t.problem(CodeSyntaxInvalid, "sau IN cần dấu ( và danh sách giá trị")
 	}
-	equal := token{symbol, "=", name.pos}
+	equal := token{symbol, "=", name.pos, name.size} // Phép "=" ngầm của IN; lỗi của phép này chỉ vào tên trường.
 	var parts []node
 	for {
 		part, bad := p.compare(name, equal, p.take())
@@ -249,7 +308,7 @@ func (p *parser) list(name token) (node, *Problem) {
 		case t.is(")"):
 			return join(" OR ", parts), nil
 		case !t.is(","):
-			return nil, &Problem{t.pos, "giữa các giá trị cần dấu phẩy, cuối danh sách cần dấu )"}
+			return nil, t.problem(CodeSyntaxInvalid, "giữa các giá trị cần dấu phẩy, cuối danh sách cần dấu )")
 		}
 	}
 }
@@ -258,29 +317,29 @@ func (p *parser) list(name token) (node, *Problem) {
 // và việc đọc đi tiếp; câu có problems thì không bao giờ được chạy.
 func (p *parser) compare(name, op, value token) (node, *Problem) {
 	if value.kind != word && value.kind != quoted {
-		return nil, &Problem{value.pos, "thiếu giá trị để so"}
+		return nil, value.problem(CodeValueMissing, "thiếu giá trị để so")
 	}
 	if p.conditions++; p.conditions > maxConditions {
-		return nil, &Problem{name.pos, "một truy vấn có tối đa 64 điều kiện, mỗi giá trị trong IN tính là một"}
+		return nil, name.problem(CodeTooComplex, "một truy vấn có tối đa 64 điều kiện, mỗi giá trị trong IN tính là một")
 	}
 	f, ok := fields[name.text]
 	if !ok {
 		if n := len(p.problems); n == 0 || p.problems[n-1].Pos != name.pos { // IN có nhiều giá trị nhưng tên trường chỉ sai một chỗ.
-			p.problems = append(p.problems, Problem{name.pos, `không có trường "` + name.text + `"`})
+			p.problems = append(p.problems, *name.problem(CodeFieldUnknown, `không có trường "`+name.text+`"`))
 		}
 		return comparison{}, nil
 	}
 	if value.text == "" {
-		p.problems = append(p.problems, Problem{value.pos, `giá trị rỗng không khớp sự kiện nào; muốn tìm sự kiện không có trường này thì viết NOT ` + name.text + `="*"`})
+		p.problems = append(p.problems, *value.problem(CodeValueMissing, `giá trị rỗng không khớp sự kiện nào; muốn tìm sự kiện không có trường này thì viết NOT `+name.text+`="*"`))
 		return comparison{}, nil
 	}
 	c, badOp, err := f.compare(op.text, value.text)
 	if err != nil {
-		pos := value.pos
+		wrong, code := value, CodeValueInvalid // Chỗ gạch chân và mã lỗi: giá trị sai kiểu…
 		if badOp {
-			pos = op.pos
+			wrong, code = op, CodeOperatorInvalid // …hoặc phép so không dùng được cho trường này.
 		}
-		p.problems = append(p.problems, Problem{pos, err.Error()})
+		p.problems = append(p.problems, *wrong.problem(code, err.Error()))
 	}
 	return c, nil
 }

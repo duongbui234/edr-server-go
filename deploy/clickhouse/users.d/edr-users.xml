@@ -77,9 +77,13 @@
            cần 267 MiB. Vượt trần thì kho báo lỗi và Detection engine đọc gọn
            (06.16 mục 4.2). -->
       <max_memory_usage>536870912</max_memory_usage>
-      <!-- Mỗi bản Detection engine đọc tối đa bốn câu cùng lúc; tám đủ cho hai
-           bản chạy song song. -->
-      <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
+      <!-- Mỗi bản Detection engine chạy nhiều nhất năm câu cùng lúc: bốn goroutine
+           quét, mỗi goroutine một câu, và một câu hỏi mốc an toàn (eventread.Store
+           chỉ cho một câu chạy một lúc, vì vòng canh, health check, số đo và
+           Console cùng hỏi). 12 đủ cho hai bản chạy song song, dư cho lệnh seed
+           và câu bị bỏ dở lúc một bản dừng. TestStoreQuotaCoversTwoEngines giữ
+           mức sàn này. -->
+      <max_concurrent_queries_for_user>12</max_concurrent_queries_for_user>
     </edr_detection>
   </profiles>
 

@@ -40,14 +40,18 @@ const (
 	holdFor = 2 * time.Minute // Thời gian giữ việc (LLD 06.16 mục 6.1). Dài hơn hai lần đọc kho 30 giây cộng lần ghi; bản đã chết thì sau chừng này bản khác nhận lại.
 
 	minSlice         = time.Second     // Lát ngắn nhất. Vẫn quá nặng thì phải đọc gọn, không chia nhỏ thêm.
+	compactSlice     = 5 * time.Minute // Đoạn dài nhất một lần đọc gọn (LLD 06.16 mục 4.2).
+	compactJoin      = time.Minute     // Hai lần đọc gọn cách nhau không quá chừng này thuộc cùng một khoảng trống (mục 6.2).
 	maxBackfillSlice = 6 * time.Hour   // Lát dài nhất của quét bù.
 	quickRead        = 5 * time.Second // Đọc nhanh hơn mức này thì lát kế tiếp dài gấp đôi.
 
-	noisyAlertMatches = 20 // Trần mỗi cảnh báo khi luật đã hết ngân sách ngày (mục 4.2).
+	noisyAlertMatches = 20     // Trần mỗi cảnh báo khi luật đã hết ngân sách ngày (mục 4.2).
+	previewLimit      = 10_000 // Số kết quả nhiều nhất của một lượt chạy thử (mục 3.2).
+	maxScans          = 200    // Số việc quét nhiều nhất Scans trả, để phản hồi không lớn mãi.
 
 	maxFailures     = 10              // Số lần lỗi liên tiếp trước khi bỏ qua lát và ghi khoảng trống (mục 6.3).
-	maxRuleBackoff  = 5 * time.Minute // Chờ lâu nhất giữa hai lần thử của luật đang chạy. Không được dài hơn: câu nhận việc coi giờ hẹn xa hơn 5 phút là đồng hồ PostgreSQL vừa lùi.
-	maxGapBackoff   = time.Hour       // Chờ lâu nhất giữa hai lần thử của một khoảng trống, cùng lý do.
+	maxRuleBackoff  = 5 * time.Minute // Chờ lâu nhất giữa hai lần thử của luật đang chạy. Câu nhận việc coi giờ hẹn xa hơn mức này là đồng hồ PostgreSQL vừa lùi.
+	maxGapBackoff   = time.Hour       // Chờ lâu nhất giữa hai lần thử của một khoảng trống; câu nhận việc dùng như trên.
 	clockBackMargin = time.Second     // Mốc an toàn thấp hơn mốc của luật quá mức này là đồng hồ kho vừa bị chỉnh lùi (mục 4.1).
 )
 

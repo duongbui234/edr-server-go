@@ -14,6 +14,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
@@ -52,6 +53,9 @@ type Config struct {
 	// AlertManagementAddr là địa chỉ mTLS của Alert Management. Rỗng thì các tuyến
 	// cảnh báo trả 503, để nâng cấp API Gateway trước cũng không hỏng phần khác.
 	AlertManagementAddr string `env:"EDR_API_GATEWAY_ALERT_MANAGEMENT_ADDR"`
+	// DetectionEngineAddr là địa chỉ mTLS của Detection engine. Rỗng thì các tuyến
+	// luật trả 503, để nâng cấp API Gateway trước cũng không hỏng phần khác.
+	DetectionEngineAddr string `env:"EDR_API_GATEWAY_DETECTION_ENGINE_ADDR"`
 	// InternalTLS* là danh tính client mTLS do Internal CA cấp cho API Gateway.
 	InternalTLSCAFile   string `env:"EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE,required"`
 	InternalTLSCertFile string `env:"EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE,required"`
@@ -143,8 +147,17 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		defer func() { _ = alertConn.Close() }()
 		alerts = alertsv1.NewAlertManagementServiceClient(alertConn)
 	}
+	var detection dev1.DetectionEngineServiceClient
+	if cfg.DetectionEngineAddr != "" {
+		detectionConn, err := dialInternal(cfg.DetectionEngineAddr, identity, mtls.DetectionEngine, ruleRPCTimeout)
+		if err != nil {
+			return fmt.Errorf("tạo kết nối tới Detection engine: %w", err)
+		}
+		defer func() { _ = detectionConn.Close() }()
+		detection = dev1.NewDetectionEngineServiceClient(detectionConn)
+	}
 	handler, err := NewHandler(iam.NewIdentityAccessServiceClient(conn), am.NewAgentAdministrationServiceClient(adminConn), cfg.Origin, cfg.ConsoleDir,
-		WithEventSearch(events), WithAlertManagement(alerts))
+		WithEventSearch(events), WithAlertManagement(alerts), WithDetectionEngine(detection))
 	if err != nil {
 		return err
 	}

@@ -21,6 +21,10 @@ const (
 	AlertManagement = "alert-management"
 	DetectionEngine = "detection-engine"
 
+	// ServerPairDir là thư mục con giữ cặp khoá nhận lời gọi của dịch vụ vừa
+	// gọi vừa nhận (nay chỉ Detection engine). Cặp để gọi vẫn nằm ở gốc volume.
+	ServerPairDir = "server"
+
 	// RenewBefore là ngưỡng cảnh báo và cấp lại chứng chỉ nội bộ khi dựng lab.
 	RenewBefore = 30 * 24 * time.Hour
 )

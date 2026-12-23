@@ -41,10 +41,22 @@ func (s Scope) args() []any { return []any{s.All, append([]uuid.UUID{}, s.Groups
 // để quên. Dòng thiếu nhóm (bản tin khuôn cũ) cho NULL, tức không khớp.
 const inScope = `($1::boolean OR m.group_id = ANY ($2::uuid[]))`
 
-// visibleAlert là điều kiện "người xem được thấy cảnh báo a". Vế $1 đứng ngoài
-// EXISTS vì cảnh báo không gắn bản cài nào vẫn phải hiện với người có toàn bộ nhóm.
-const visibleAlert = `($1::boolean OR EXISTS (
+// ownedAlert là điều kiện "cảnh báo a thuộc phạm vi người xem": quyền đổi trạng thái của
+// nó. Vế $1 đứng ngoài EXISTS vì cảnh báo không gắn bản cài nào vẫn phải hiện với người có
+// toàn bộ nhóm.
+const ownedAlert = `($1::boolean OR EXISTS (
 	SELECT 1 FROM alert_agent AS m WHERE m.alert_id = a.alert_id AND ` + inScope + `))`
+
+// healthAlert là điều kiện "cảnh báo a là cảnh báo tình trạng phát hiện" (06.16 mục 8.3).
+// Phép NOT EXISTS giữ ngoại lệ đúng với lý do của nó: chỉ cảnh báo không mang dữ liệu của
+// Máy nào mới hiện cho người bị giới hạn nhóm.
+const healthAlert = `(a.source = 'system' AND a.rule_id = '` + alertcontract.HealthRuleID + `'
+	AND NOT EXISTS (SELECT 1 FROM alert_agent AS m WHERE m.alert_id = a.alert_id))`
+
+// visibleAlert là điều kiện "người xem được thấy cảnh báo a": thuộc phạm vi của họ, hoặc
+// là cảnh báo tình trạng, để người trực bị giới hạn nhóm vẫn biết luật đang lỗi hay chậm.
+// Mọi vai trò xem được cảnh báo cũng xem được luật (rules.read), nên không xét quyền riêng.
+const visibleAlert = `(` + ownedAlert + ` OR ` + healthAlert + `)`
 
 // alertColumns là các cột của Alert, đúng thứ tự mà scanAlert đọc.
 const alertColumns = `a.alert_id, a.source, a.rule_id, a.rule_version, a.title, to_json(a.attack), a.severity_id, a.risk_score,

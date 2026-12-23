@@ -64,6 +64,14 @@ func ProvisionInternalCA(caDir, outDir string, now time.Time) error {
 			return fmt.Errorf("cấp danh tính nội bộ %s: %w", service.name, err)
 		}
 	}
+	// Detection engine vừa gọi Agent Management vừa nhận lời gọi của API
+	// Gateway, mà một chứng chỉ nội bộ chỉ có một mục đích TLS. Cặp thứ hai,
+	// chỉ để nhận, nằm ở thư mục con server/ của cùng volume: volume đã có từ
+	// bản trước được thêm cặp này ở lần cấp kế tiếp mà không phải sửa Compose.
+	// Lộ khoá này không cho ai gọi được Agent Management (06.16 việc mở 12).
+	if err := ca.ensureInternalCert(filepath.Join(outDir, mtls.DetectionEngine, mtls.ServerPairDir), mtls.DetectionEngine, x509.ExtKeyUsageServerAuth, now); err != nil {
+		return fmt.Errorf("cấp danh tính nhận lời gọi của %s: %w", mtls.DetectionEngine, err)
+	}
 	return nil
 }
 

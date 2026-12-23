@@ -43,6 +43,22 @@ describe("thực thể", () => {
   });
 });
 
+describe("cảnh báo tình trạng phát hiện", () => {
+  const health = { ...alert, source: "system" as const, agent_count: 0, latest_hostname: "" };
+
+  it("gọi tên đối tượng gặp lỗi bằng lời đội SOC đọc được", () => {
+    expect(alertEntity({ ...health, entity_fields: ["edr.rule_id"], entity_value: agentID }, new Map()))
+      .toEqual({ label: "Luật", value: agentID });
+    for (const [check, value] of [["horizon", "Nhịp quét"], ["clock", "Đồng hồ của kho sự kiện"], ["holds", "Phạm vi chặn"]]) {
+      expect(alertEntity({ ...health, entity_fields: ["edr.check"], entity_value: check }, new Map()))
+        .toEqual({ label: "Phần gặp sự cố", value });
+    }
+    // Bản server mới hơn có thể thêm một phép kiểm mà console chưa biết: hiện nguyên mã, không để trống.
+    expect(alertEntity({ ...health, entity_fields: ["edr.check"], entity_value: "disk" }, new Map()))
+      .toEqual({ label: "Phần gặp sự cố", value: "disk" });
+  });
+});
+
 describe("thực thể là tài khoản", () => {
   const account = { ...alert, source: "system" as const, entity_fields: ["user.uid"], entity_value: agentID };
 

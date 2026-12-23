@@ -1,0 +1,359 @@
+// Hợp đồng nội bộ API Gateway ↔ Detection engine (06.16 mục 10). API Gateway
+// đã kiểm phiên và quyền qua Identity & Access rồi gọi qua mTLS nội bộ. Lỗi
+// trả kèm ErrorInfo domain "detection-engine.edr" và các reason ở
+// internal/contract/detectionenginecontract.
+//
+// Tệp này có phần đọc của trang Luật, phần tạo, sửa luật, phần đổi chế độ, phần
+// chạy thử trên dữ liệu cũ, và phần quyết khoảng trống cùng quét lại. RPC xoá luật
+// thêm sau, theo đúng tên và số trường đã ghi ở 06.16 mục 10.
+syntax = "proto3";
+
+package edr.internal.detectionengine.v1;
+
+import "google/protobuf/timestamp.proto";
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+
+// Luật chạy trên mọi nhóm máy, nên danh sách luật không lọc theo phạm vi nhóm
+// của actor.
+service DetectionEngineService {
+  // ListRules trả mọi luật chưa xoá kèm tình trạng chạy, cho trang Luật. Lỗi:
+  // PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi PostgreSQL
+  // không trả lời.
+  rpc ListRules(ListRulesRequest) returns (ListRulesResponse);
+  // GetRule trả một luật với mọi phiên bản. Lỗi như ListRules, thêm
+  // INVALID_ARGUMENT khi rule_id không phải UUID và NOT_FOUND (RULE_NOT_FOUND)
+  // khi không có hoặc đã xoá.
+  rpc GetRule(GetRuleRequest) returns (GetRuleResponse);
+  // CreateRule tạo luật SOC ở chế độ Nháp với phiên bản 1. Chỉ Administrator và
+  // SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT
+  // (QUERY_INVALID kèm một detail QueryProblem cho mỗi chỗ sai, hoặc
+  // CONTENT_INVALID kèm BadRequest nêu trường ngoài miền); UNAVAILABLE khi không
+  // ghi được luật hoặc kiểm toán, khi đó không có gì được lưu.
+  rpc CreateRule(CreateRuleRequest) returns (CreateRuleResponse);
+  // AddRuleVersion thêm phiên bản cho luật SOC và dùng ngay, giữ chế độ. Lỗi như
+  // CreateRule, thêm NOT_FOUND (RULE_NOT_FOUND); PERMISSION_DENIED
+  // (RULE_NOT_EDITABLE) khi luật không phải của SOC; ABORTED (RULE_CHANGED) khi
+  // người khác vừa sửa; FAILED_PRECONDITION (các reason RULE_LIMIT_*) khi bản sửa
+  // đổi loại hay chu kỳ của luật đang chạy làm vượt trần số luật.
+  rpc AddRuleVersion(AddRuleVersionRequest) returns (AddRuleVersionResponse);
+  // CheckQuery kiểm một nội dung đang soạn, không lưu gì. Lỗi: PERMISSION_DENIED
+  // khi actor không được ghi. Truy vấn sai không phải lỗi gRPC: chỗ sai nằm trong
+  // problems.
+  rpc CheckQuery(CheckQueryRequest) returns (CheckQueryResponse);
+  // SetRuleMode đổi chế độ, dùng được cho luật mọi nguồn. Chỉ Administrator và
+  // SOC Analyst. Các bước được làm: Nháp sang Chạy thử hoặc Bật; Chạy thử và Bật
+  // đổi qua lại; hai chế độ đó sang Tạm dừng; Tạm dừng sang Chạy thử hoặc Bật.
+  // Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi rule_id
+  // không phải UUID hoặc mode không phải Chạy thử, Bật hay Tạm dừng; NOT_FOUND
+  // (RULE_NOT_FOUND); ABORTED (RULE_CHANGED) khi người khác vừa đổi;
+  // FAILED_PRECONDITION khi bước đổi không được làm (RULE_MODE_NOT_ALLOWED), truy
+  // vấn không dịch được (RULE_NOT_RUNNABLE), vượt trần số luật đang chạy
+  // (RULE_LIMIT_FILTER, RULE_LIMIT_COUNTING, RULE_LIMIT_FREQUENT_COUNTING), hoặc
+  // bật luật chưa từng chạy thử mà thiếu confirm_untrialled (RULE_NOT_TRIALLED);
+  // UNAVAILABLE khi không đọc được mốc an toàn của kho, hoặc không ghi được luật
+  // hay kiểm toán. Lỗi nào thì chế độ cũng giữ nguyên.
+  rpc SetRuleMode(SetRuleModeRequest) returns (SetRuleModeResponse);
+  // StartPreview chạy thử một phiên bản trên dữ liệu cũ. Trả ngay; xem tiến độ
+  // bằng ListScans. Luật ở chế độ nào cũng chạy thử được. Chỉ Administrator và SOC
+  // Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+  // rule_id không phải UUID hoặc days ngoài 1 đến 7; NOT_FOUND (RULE_NOT_FOUND)
+  // khi không có luật hoặc phiên bản đó; FAILED_PRECONDITION (RULE_NOT_RUNNABLE)
+  // khi phiên bản không quét kho hoặc truy vấn không dịch được; RESOURCE_EXHAUSTED
+  // (PREVIEW_RUNNING) khi luật đang có lượt chạy thử; UNAVAILABLE khi không đọc
+  // được mốc an toàn của kho, hoặc không ghi được lượt thử hay kiểm toán.
+  rpc StartPreview(StartPreviewRequest) returns (StartPreviewResponse);
+  // ListScans trả khoảng trống phát hiện và lượt chạy thử. Lỗi như ListRules, thêm
+  // INVALID_ARGUMENT khi rule_id không rỗng mà không phải UUID.
+  rpc ListScans(ListScansRequest) returns (ListScansResponse);
+  // ListMatches trả kết quả khớp theo luật, theo cảnh báo hoặc theo sự kiện. Chỉ
+  // có ID và giờ; nội dung sự kiện lấy ở Event Search. Chỉ trả dòng thuộc phạm vi
+  // nhóm của actor. Bản này mới nhận scan_id, chưa phân trang. Lỗi như ListRules,
+  // thêm INVALID_ARGUMENT khi scan_id không phải UUID, limit quá 200 hoặc có
+  // cursor; NOT_FOUND (SCAN_NOT_FOUND) khi không có lượt chạy thử đó;
+  // UNIMPLEMENTED với ba cách lọc còn lại.
+  rpc ListMatches(ListMatchesRequest) returns (ListMatchesResponse);
+  // Đã chốt (người dùng, 24/12/2026). CancelPreview huỷ một lượt chạy thử đang
+  // chạy. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
+  // được ghi; INVALID_ARGUMENT khi scan_id không phải UUID; NOT_FOUND
+  // (SCAN_NOT_FOUND); FAILED_PRECONDITION (PREVIEW_NOT_RUNNING) khi lượt đã xong
+  // hoặc đã huỷ; UNAVAILABLE khi không ghi được.
+  rpc CancelPreview(CancelPreviewRequest) returns (CancelPreviewResponse);
+  // ResolveGap quyết một khoảng trống đang chờ: quét bù hoặc bỏ qua. Chỉ
+  // Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi;
+  // INVALID_ARGUMENT khi scan_id không phải UUID, note quá 500 ký tự, hoặc bỏ qua
+  // mà thiếu lý do (GAP_NOTE_REQUIRED); NOT_FOUND (GAP_NOT_FOUND) khi không có
+  // khoảng trống đó; FAILED_PRECONDITION (GAP_NOT_WAITING) khi khoảng trống không
+  // còn chờ quyết; UNAVAILABLE khi không ghi được khoảng trống hay kiểm toán.
+  rpc ResolveGap(ResolveGapRequest) returns (ResolveGapResponse);
+  // StartRescan quét lại một đoạn đã qua bằng phiên bản đang chạy, ví dụ sau khi
+  // đồng hồ kho nhảy. Sự kiện đã khớp không báo lại. Chỉ Administrator và SOC
+  // Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+  // rule_id không phải UUID, hoặc đoạn không dùng được (RESCAN_RANGE_INVALID: rỗng,
+  // cuối đoạn sau mốc hiện tại của luật, hoặc đầu đoạn cũ hơn thời hạn lưu dài
+  // nhất); NOT_FOUND (RULE_NOT_FOUND); FAILED_PRECONDITION (RULE_NOT_RUNNING) khi
+  // luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
+  // kho, hoặc không ghi được.
+  rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
+}
+
+// Chế độ luật, cùng nghĩa với cột rule.mode.
+enum RuleMode {
+  RULE_MODE_UNSPECIFIED = 0; // Không hợp lệ khi ghi.
+  RULE_MODE_DRAFT = 1; // Nháp: không chạy.
+  RULE_MODE_TRIAL = 2; // Chạy thử: ghi kết quả khớp, không tạo cảnh báo.
+  RULE_MODE_ALERT = 3; // Bật cảnh báo.
+  RULE_MODE_PAUSED = 4; // Tạm dừng, nhớ chế độ trước.
+}
+
+// Nội dung một phiên bản luật, tương ứng bảng rule_version.
+message RuleContent {
+  string query = 1; // Ngôn ngữ pipe, tối đa 8.192 ký tự. Rỗng với luật không quét kho.
+  uint32 every_seconds = 2; // 1 là tức thời, từ 5 là theo lịch.
+  uint32 window_seconds = 3; // Cửa sổ đếm; 0 với luật lọc.
+  bool alert_per_event = 4; // true: mỗi sự kiện một cảnh báo; false: gộp theo thực thể.
+  repeated string entity_fields = 5; // Trường tạo nên thực thể; rỗng là bản cài gửi sự kiện.
+  uint32 group_seconds = 6; // Độ dài cửa sổ gộp.
+  uint32 cooldown_seconds = 7; // Khoảng cách tối thiểu giữa hai bản tin của một cảnh báo.
+  uint32 severity_id = 8; // 2 đến 5 theo OCSF; 0 là lấy từ sự kiện.
+  uint32 risk_score = 9; // 0 đến 100.
+  repeated string attack = 10; // Mã MITRE ATT&CK.
+  string name = 11; // Tên luật.
+  string description = 12; // Giải thích cho người xử lý cảnh báo.
+}
+
+// Một luật và tình trạng chạy của nó.
+message Rule {
+  string rule_id = 1; // UUID ổn định qua mọi phiên bản.
+  string source = 2; // system, vendor hoặc soc.
+  RuleMode mode = 3; // Chế độ hiện tại.
+  uint32 version = 4; // Phiên bản đang chạy.
+  int64 change_seq = 5; // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
+  RuleContent content = 6; // Nội dung của phiên bản đang chạy.
+  RuleHealth health = 7; // Vắng mặt với luật Nháp và luật không quét kho.
+  uint64 matches_today = 8; // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù, chỉ tính nhóm người gọi được xem.
+  // Đã chốt (người dùng, 24/12/2026): chế độ trước khi tạm dừng (Chạy thử hoặc
+  // Bật), để console biết "Chạy lại" đưa luật về đâu. UNSPECIFIED khi luật không
+  // tạm dừng.
+  RuleMode resume_mode = 9;
+}
+
+// Tình trạng chạy để console phân biệt chạy tốt, chậm lịch và lỗi.
+message RuleHealth {
+  google.protobuf.Timestamp last_ok_at = 1; // Lần chạy xong gần nhất; vắng mặt khi chưa chạy lần nào.
+  google.protobuf.Timestamp scanned_to = 2; // Đã xét hết sự kiện ghi kho trước giờ này.
+  uint32 failures = 3; // Số lần lỗi liên tiếp.
+  string last_error = 4; // Mã lỗi, không có nội dung sự kiện.
+  uint32 open_gaps = 5; // Số khoảng trống chưa quét xong.
+  // Đã chốt (người dùng, 24/12/2026): mốc trễ hơn đồng hồ kho quá một chu kỳ
+  // cộng 60 giây (cùng ngưỡng với cảnh báo vận hành ở mục 12). Dịch vụ tính
+  // sẵn vì trình duyệt không có đồng hồ kho để tự so. Luôn false khi tạm dừng.
+  bool behind = 6;
+  // Đã chốt (người dùng, 24/12/2026): tổng số giây giờ ghi kho mà luật chưa xét,
+  // gộp các khoảng trống chồng nhau. Không tính quét lại bằng tay (đoạn đó đã xét
+  // một lần) và phần đã bỏ qua hay đã mất.
+  uint64 unscanned_seconds = 7;
+}
+
+// Yêu cầu danh sách luật.
+message ListRulesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+}
+
+// Danh sách luật.
+message ListRulesResponse {
+  repeated Rule rules = 1; // Sắp theo tên.
+}
+
+// Yêu cầu chi tiết một luật.
+message GetRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string rule_id = 2; // Luật cần xem.
+}
+
+// Chi tiết một luật.
+message GetRuleResponse {
+  Rule rule = 1; // Trạng thái hiện tại.
+  repeated RuleVersion versions = 2; // Mới nhất trước.
+}
+
+// Một phiên bản trong lịch sử.
+message RuleVersion {
+  uint32 version = 1; // Tăng từ 1.
+  RuleContent content = 2; // Không đổi sau khi tạo.
+  string created_by = 3; // user_id, hoặc system.
+  google.protobuf.Timestamp created_at = 4; // Giờ tạo.
+}
+
+// Tạo luật SOC.
+message CreateRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người tạo, ghi vào kiểm toán.
+  RuleContent content = 2; // Nội dung phiên bản 1.
+}
+
+// Kết quả tạo luật.
+message CreateRuleResponse {
+  Rule rule = 1; // Luật vừa tạo.
+}
+
+// Thêm phiên bản cho luật SOC.
+message AddRuleVersionRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người sửa, ghi vào kiểm toán.
+  string rule_id = 2; // Luật SOC.
+  int64 expected_change_seq = 3; // Giá trị người sửa đang nhìn thấy.
+  RuleContent content = 4; // Nội dung mới.
+}
+
+// Kết quả thêm phiên bản.
+message AddRuleVersionResponse {
+  Rule rule = 1; // Luật sau khi sửa.
+}
+
+// Kiểm truy vấn đang soạn.
+message CheckQueryRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đang soạn.
+  RuleContent content = 2; // Nội dung chưa lưu.
+}
+
+// Kết quả kiểm truy vấn.
+message CheckQueryResponse {
+  repeated QueryProblem problems = 1; // Rỗng khi hợp lệ.
+}
+
+// Một lỗi trong truy vấn.
+message QueryProblem {
+  string reason = 1; // Mã ổn định, ví dụ FIELD_UNKNOWN.
+  uint32 offset = 2; // Vị trí byte trong query, để console tô đỏ.
+  uint32 length = 3; // Số byte của đoạn sai; 0 khi thiếu thứ gì đó ở cuối câu.
+  string message = 4; // Câu giải thích tiếng Việt.
+}
+
+// Đổi chế độ luật.
+message SetRuleModeRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đổi, ghi vào kiểm toán.
+  string rule_id = 2; // Luật cần đổi.
+  int64 expected_change_seq = 3; // Giá trị người đổi đang nhìn thấy.
+  RuleMode mode = 4; // Chế độ mới.
+  bool confirm_untrialled = 5; // Người dùng đã xác nhận bật luật chưa từng chạy thử. Bị bỏ qua ở mọi trường hợp khác.
+}
+
+// Kết quả đổi chế độ.
+message SetRuleModeResponse {
+  Rule rule = 1; // Luật sau khi đổi.
+}
+
+// Chạy thử trên dữ liệu cũ.
+message StartPreviewRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người chạy, ghi vào kiểm toán.
+  string rule_id = 2; // Luật cần thử.
+  uint32 version = 3; // Phiên bản cần thử, kể cả phiên bản chưa chạy. Đã chốt (người dùng, 24/12/2026): 0 là phiên bản đang chạy.
+  uint32 days = 4; // Số ngày dữ liệu cũ, 1 đến 7.
+}
+
+// Kết quả tạo lượt chạy thử.
+message StartPreviewResponse {
+  string scan_id = 1; // Dùng với ListScans và ListMatches.
+}
+
+// Yêu cầu danh sách việc quét.
+message ListScansRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string rule_id = 2; // Rỗng là mọi luật.
+}
+
+// Danh sách việc quét.
+message ListScansResponse {
+  repeated Scan scans = 1; // Chưa xong trước, rồi mới nhất trước. Tối đa 200.
+  bool truncated = 2; // true: còn việc quét không nằm trong danh sách vì quá 200.
+}
+
+// Một khoảng trống phát hiện hoặc một lượt chạy thử (bảng scan_task).
+message Scan {
+  string scan_id = 1; // task_id.
+  string rule_id = 2; // Luật sở hữu.
+  string kind = 3; // gap hoặc preview.
+  string reason = 4; // Lý do của khoảng trống; rỗng với preview.
+  string state = 5; // active, waiting, done, skipped hoặc lost.
+  google.protobuf.Timestamp from = 6; // Đầu phần chưa quét, theo giờ ghi kho.
+  google.protobuf.Timestamp to = 7; // Cuối khoảng.
+  uint64 matches = 8; // Số kết quả khớp mới đã ghi.
+  bool partial = 9; // Chỉ preview: có lát đọc gọn, hoặc dừng vì chạm trần 10.000 kết quả.
+  string last_error = 10; // Mã lỗi gần nhất.
+  // Ba trường sau đã chốt (người dùng, 24/12/2026). Chỉ preview.
+  google.protobuf.Timestamp range_from = 11; // Đầu khoảng đã chọn. Cùng from và to cho biết tiến độ.
+  uint64 alerts = 12; // Số cảnh báo dự kiến trong phần đã quét.
+  uint32 rule_version = 13; // Phiên bản được thử.
+  bool alert_only = 14; // Chỉ gap: sinh ra lúc luật đang Bật, nên chỉ quét khi luật đang Bật.
+  bool scoped = 15; // true: matches, alerts chỉ tính các nhóm Máy người gọi được xem.
+  bool counts_hidden = 16; // Không tính được số theo nhóm, nên matches, alerts bằng 0 và không có nghĩa.
+}
+
+// Yêu cầu kết quả khớp.
+message ListMatchesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  oneof by {
+    string rule_id = 2; // Kết quả khớp của chế độ hiện tại.
+    string scan_id = 3; // Kết quả của một lượt chạy thử.
+    string alert_id = 4; // 64 ký tự hex: mọi sự kiện của một cảnh báo.
+    string event_id = 5; // 64 ký tự hex: các luật đã khớp một sự kiện.
+  }
+  uint32 limit = 6; // 0 dùng 50, tối đa 200.
+  string cursor = 7; // Mốc phân trang mờ.
+}
+
+// Một trang kết quả khớp.
+message ListMatchesResponse {
+  repeated Match matches = 1; // Mới khớp trước, chỉ gồm dòng thuộc phạm vi nhóm của người gọi.
+  string next_cursor = 2; // Rỗng khi hết trang.
+}
+
+// Một dòng sổ khớp.
+message Match {
+  string rule_id = 1; // Luật đã khớp.
+  uint32 rule_version = 2; // Phiên bản lúc khớp.
+  string event_id = 3; // Mở chi tiết ở Event Search.
+  string agent_id = 4; // Bản cài gửi sự kiện.
+  string entity = 5; // Thực thể dùng để gộp.
+  google.protobuf.Timestamp event_time = 6; // Giờ phát sinh.
+  google.protobuf.Timestamp matched_at = 7; // Giờ luật khớp.
+  string alert_id = 8; // Rỗng khi chạy thử.
+}
+
+// Huỷ một lượt chạy thử.
+message CancelPreviewRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người huỷ, ghi vào kiểm toán.
+  string scan_id = 2; // Lượt chạy thử đang chạy.
+}
+
+// Huỷ xong không có dữ liệu trả về.
+message CancelPreviewResponse {}
+
+// Quyết định cho một khoảng trống đang chờ.
+message ResolveGapRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người quyết, ghi vào kiểm toán.
+  string scan_id = 2; // Khoảng trống ở trạng thái waiting.
+  bool scan = 3; // true: quét bù; false: bỏ qua, ghi lý do vào kiểm toán.
+  string note = 4; // Lý do, bắt buộc khi bỏ qua.
+  // Đoạn người quyết đang thấy, lấy từ Scan.from và Scan.to của lần đọc gần nhất. Bắt
+  // buộc. Khoảng chờ quyết còn dài thêm khi đợt dò chưa dứt; không gửi đoạn đã thấy thì
+  // một lần "bỏ qua" bỏ cả phần người quyết chưa từng thấy.
+  google.protobuf.Timestamp from = 5;
+  google.protobuf.Timestamp to = 6;
+}
+
+// Kết quả quyết định.
+message ResolveGapResponse {
+  Scan scan = 1; // Trạng thái mới.
+}
+
+// Quét lại một đoạn đã qua.
+message StartRescanRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người yêu cầu, ghi vào kiểm toán.
+  string rule_id = 2; // Luật đang Chạy thử hoặc Bật cảnh báo.
+  google.protobuf.Timestamp from = 3; // Đầu đoạn, theo giờ ghi kho.
+  google.protobuf.Timestamp to = 4; // Cuối đoạn, không sau mốc hiện tại của luật.
+}
+
+// Kết quả tạo việc quét lại.
+message StartRescanResponse {
+  Scan scan = 1; // Khoảng trống với lý do manual.
+}

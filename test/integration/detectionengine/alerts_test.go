@@ -32,7 +32,10 @@ func TestAlertWindow(t *testing.T) {
 		alerts   int
 	}{
 		{"hai bên ranh giới, hai lát", 86400, [][]eventread.Match{{at("a", 1, before)}, {at("a", 2, after)}}, 2},
-		{"hai bên ranh giới, cùng một lát", 86400, [][]eventread.Match{{at("a", 1, before), at("a", 2, after)}}, 1}, // Cùng một lần ghi thì theo sự kiện mới nhất.
+		// Một lát quét bù dài tới 6 giờ, nên cửa sổ tính theo giờ của từng sự kiện: tính theo
+		// cả lát thì tấn công hôm qua chỉ làm tăng số lần của cảnh báo hôm nay.
+		{"hai bên ranh giới, cùng một lát", 86400, [][]eventread.Match{{at("a", 1, before), at("a", 2, after)}}, 2},
+		{"ba cửa sổ 1 giờ trong một lát", 3600, [][]eventread.Match{{at("a", 1, after), at("a", 2, after.Add(time.Hour)), at("a", 3, after.Add(2*time.Hour))}}, 3},
 		{"cách nhau gần một ngày trong một cửa sổ", 86400, [][]eventread.Match{{at("a", 1, after)}, {at("a", 2, after.Add(24*time.Hour-time.Minute))}}, 1},
 		{"cửa sổ 1 giờ", 3600, [][]eventread.Match{{at("a", 1, after)}, {at("a", 2, after.Add(time.Hour))}}, 2},
 		{"hai thực thể", 86400, [][]eventread.Match{{at("a", 1, after), at("b", 2, after)}}, 2},

@@ -28,6 +28,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
@@ -36,6 +37,7 @@ import (
 
 type gateway struct {
 	alerts alertsv1.AlertManagementServiceClient // Cảnh báo qua mTLS, vắng khi chưa cấu hình.
+	rules  dev1.DetectionEngineServiceClient     // Luật phát hiện qua mTLS, vắng khi chưa cấu hình.
 	events es.EventSearchServiceClient           // Kho sự kiện nội bộ, vắng khi chưa cấu hình.
 	auth   iam.IdentityAccessServiceClient
 	admin  am.AgentAdministrationServiceClient // RPC quản trị qua mTLS đến Agent Management.
@@ -111,6 +113,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerAgentAdministration()
 	g.registerEventSearch()
 	g.registerAlerts()
+	g.registerRules()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đường dẫn.")

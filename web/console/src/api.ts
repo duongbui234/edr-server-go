@@ -1,9 +1,19 @@
 import { z } from "zod";
 
+// Một chỗ sai của truy vấn luật (06.16 mục 10). offset và length tính bằng byte UTF-8 của chuỗi đã gửi.
+export const queryProblemSchema = z.object({
+  reason: z.string(), // Mã ổn định, ví dụ FIELD_UNKNOWN.
+  offset: z.number().int().nonnegative(), // Byte đầu của đoạn sai.
+  length: z.number().int().nonnegative(), // 0: thiếu thứ gì đó tại offset.
+  message: z.string(), // Câu giải thích tiếng Việt do server viết.
+});
+export type QueryProblem = z.infer<typeof queryProblemSchema>;
+
 const errorSchema = z.object({
   code: z.string(),
   request_id: z.string().optional(),
   fields: z.record(z.string(), z.string()).optional(),
+  problems: z.array(queryProblemSchema).optional(), // Chỉ lỗi lưu luật có truy vấn sai.
 });
 
 export class ApiError extends Error {
@@ -12,6 +22,7 @@ export class ApiError extends Error {
     public readonly code: string,
     public readonly fields: Readonly<Record<string, string>> = {},
     public readonly requestId?: string,
+    public readonly problems: readonly QueryProblem[] = [],
   ) {
     super(code);
     this.name = "ApiError";
@@ -49,8 +60,8 @@ export async function apiRequest<T>(
   if (!response.ok) {
     const problem = errorSchema.safeParse(await response.json().catch(() => undefined));
     if (problem.success) {
-      const { code, fields, request_id } = problem.data;
-      throw new ApiError(response.status, code, fields, request_id);
+      const { code, fields, request_id, problems } = problem.data;
+      throw new ApiError(response.status, code, fields, request_id, problems);
     }
     throw new ApiError(response.status, "UNEXPECTED_RESPONSE");
   }

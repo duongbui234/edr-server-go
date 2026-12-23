@@ -58,3 +58,36 @@ func TestLaneBacksOffWhileStoresAreDown(t *testing.T) {
 		require.LessOrEqual(t, at[11]-at[10], time.Second, "một lượt chạy được thì tính lại từ đầu")
 	})
 }
+
+// TestSharedGoroutineTakesTurns kiểm goroutine dùng chung cho hai loại việc (quét bù và
+// chạy thử): cả hai còn việc thì luân phiên, để một lượt thử 7 ngày không giữ quét bù
+// đứng chờ và ngược lại; một loại hết việc thì loại kia chạy liền; kho đang lỗi thì không
+// hỏi thêm loại thứ hai, vì nó đọc cùng kho.
+func TestSharedGoroutineTakesTurns(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		backfill, preview pace     // Kết quả mỗi lần loại việc đó được hỏi.
+		ran               []string // Những loại được hỏi qua hai lượt liền.
+		want              pace     // Kết quả của lượt thứ hai.
+	}{
+		{name: "cả hai còn việc thì luân phiên", backfill: next, preview: next, ran: []string{"quét bù", "chạy thử"}, want: next},
+		{name: "quét bù hết việc thì chạy thử chạy liền", backfill: rest, preview: next, ran: []string{"quét bù", "chạy thử", "quét bù", "chạy thử"}, want: next},
+		{name: "chạy thử hết việc thì quét bù chạy liền", backfill: next, preview: rest, ran: []string{"quét bù", "chạy thử", "quét bù"}, want: next},
+		{name: "cả hai hết việc thì nghỉ", backfill: rest, preview: rest, ran: []string{"quét bù", "chạy thử", "quét bù", "chạy thử"}, want: rest},
+		{name: "kho lỗi thì không hỏi loại còn lại", backfill: down, preview: down, ran: []string{"quét bù", "chạy thử"}, want: down},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var ran []string
+			kind := func(name string, result pace) func(context.Context) pace {
+				return func(context.Context) pace {
+					ran = append(ran, name)
+					return result
+				}
+			}
+			turn := takeTurns(kind("quét bù", tc.backfill), kind("chạy thử", tc.preview))
+			turn(t.Context())
+			require.Equal(t, tc.want, turn(t.Context()))
+			require.Equal(t, tc.ran, ran)
+		})
+	}
+}

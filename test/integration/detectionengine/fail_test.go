@@ -211,3 +211,94 @@ func TestRewind(t *testing.T) {
 	l.step(t, ledger.Filters, hits("KT-01", 0, 12)...)
 	require.Equal(t, 12, l.matched(t, seen))
 }
+
+// TestRewindSeesTheHighestMark: đồng hồ kho lùi trong lúc luật có mốc cao nhất đang
+// tạm dừng, hoặc còn bị một tiến trình đã chết giữ (06.16 việc mở 15). Không lượt
+// quét nào đọc luật đó, nên lượt của luật khác phải so mốc an toàn với mốc cao nhất
+// của mọi luật, không chỉ với mốc của chính nó.
+func TestRewindSeesTheHighestMark(t *testing.T) {
+	t.Parallel()
+	for name, keep := range map[string]string{
+		"luật tạm dừng":       `UPDATE scan_task SET state = 'stopped' WHERE rule_id = $1`,
+		"tiến trình chết giữ": `UPDATE scan_task SET claim_id = gen_random_uuid(), claimed_until = clock_timestamp() + interval '2 minutes' WHERE rule_id = $1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := newLab(t, limits)
+			ahead, behind := l.rule(t, spec{}), l.rule(t, spec{})
+			at := mark.Add(5 * time.Minute)
+			l.exec(t, `UPDATE scan_task SET scan_from = $2 WHERE rule_id = $1`, ahead, at)
+			l.exec(t, `UPDATE scan_task SET scan_from = $2 WHERE rule_id = $1`, behind, at.Add(-time.Minute))
+			l.exec(t, keep, ahead)
+			l.safeAt(at.Add(-30 * time.Second)) // Đồng hồ lùi: dưới mốc của ahead, vẫn trên mốc của behind.
+
+			lot := l.claim(t, ledger.Filters)
+			require.Len(t, lot.Rules, 1, "chỉ nhận được luật không dừng, không bị giữ")
+			_, err := lot.Slice(l.horizon)
+			require.ErrorIs(t, err, ledger.ErrStoreClockBack)
+			require.NoError(t, l.Rewind(t.Context(), lot, l.horizon.Safe))
+
+			back := at.Add(-30*time.Second - time.Hour)
+			require.WithinDuration(t, back, l.live(t, ahead).From, time.Second)
+			require.WithinDuration(t, back, l.live(t, behind).From, time.Second)
+			require.False(t, l.live(t, behind).Held)
+		})
+	}
+}
+
+// TestRewindReleasesTheWholeLot: luật trong lô đang cầm có mốc cũ hơn chỗ lùi tới thì
+// mốc giữ nguyên, nhưng việc vẫn phải được trả ngay, không chờ hết hạn giữ.
+func TestRewindReleasesTheWholeLot(t *testing.T) {
+	t.Parallel()
+	l := newLab(t, limits)
+	ahead, lagging := l.rule(t, spec{}), l.rule(t, spec{})
+	l.exec(t, `UPDATE scan_task SET scan_from = $2, state = 'stopped' WHERE rule_id = $1`, ahead, mark.Add(5*time.Minute))
+	l.exec(t, `UPDATE scan_task SET scan_from = $2, live_since = $2 WHERE rule_id = $1`, lagging, mark.Add(-3*time.Hour))
+	l.safeAt(mark)
+	lot := l.claim(t, ledger.Filters)
+	_, err := lot.Slice(l.horizon)
+	require.ErrorIs(t, err, ledger.ErrStoreClockBack)
+
+	require.NoError(t, l.Rewind(t.Context(), lot, l.horizon.Safe))
+
+	require.Equal(t, mark.Add(-3*time.Hour), l.live(t, lagging).From)
+	require.False(t, l.live(t, lagging).Held)
+}
+
+// TestRewindIfBehind: không luật nào đang chạy thì không có lượt quét nào so mốc, nên
+// vòng canh đồng hồ làm việc đó. Lùi một lần rồi thôi, và không có luật nào thì không
+// cần hỏi kho.
+func TestRewindIfBehind(t *testing.T) {
+	t.Parallel()
+	l := newLab(t, limits)
+	var storeErr error
+	horizon := func(context.Context) (eventread.Horizon, error) { return l.horizon, storeErr }
+	check := func() bool {
+		_, rewound, err := l.RewindIfBehind(t.Context(), horizon)
+		require.NoError(t, err)
+		return rewound
+	}
+	storeErr = errors.New("kho dừng")
+	require.False(t, check(), "chưa có luật nào thì không hỏi kho")
+	storeErr = nil
+	id := l.rule(t, spec{})
+	l.exec(t, `UPDATE scan_task SET state = 'stopped'`)
+
+	l.safeAt(mark.Add(-clockMargin))
+	require.False(t, check(), "lệch trong dung sai")
+	require.Equal(t, mark, l.live(t, id).From)
+
+	l.safeAt(mark.Add(-30 * time.Second))
+	require.True(t, check())
+	back := mark.Add(-30*time.Second - time.Hour)
+	require.WithinDuration(t, back, l.live(t, id).From, time.Second)
+	require.False(t, check(), "đã lùi rồi thì không lùi nữa")
+	require.WithinDuration(t, back, l.live(t, id).From, time.Second)
+
+	storeErr = errors.New("kho dừng")
+	_, _, err := l.RewindIfBehind(t.Context(), horizon)
+	require.ErrorIs(t, err, storeErr)
+}
+
+// clockMargin là độ lệch mà mục 4.1 coi là bình thường.
+const clockMargin = time.Second

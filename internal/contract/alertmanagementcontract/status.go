@@ -17,6 +17,9 @@ const (
 	ChangedReason = "ALERT_CHANGED"
 	// TransitionReason: bước chuyển không có trong bảng của 06.19 mục 5.1.
 	TransitionReason = "ALERT_TRANSITION_INVALID"
+	// ViewOnlyReason: cảnh báo tình trạng phát hiện mà người bị giới hạn nhóm xem được
+	// nhưng không đổi trạng thái được (06.19 mục 6.1).
+	ViewOnlyReason = "ALERT_VIEW_ONLY"
 	// ReasonRequiredReason: chuyển sang Cảnh báo sai mà lý do rỗng
 	// (INVALID_ARGUMENT, HTTP 400).
 	ReasonRequiredReason = "ALERT_REASON_REQUIRED"

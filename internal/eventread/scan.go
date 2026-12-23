@@ -52,7 +52,7 @@ func (s Slice) Empty() bool { return !s.To.After(s.From) }
 // bằng số thứ tự trong lô, tính từ 0.
 type Result struct {
 	Matches []Match       // Sự kiện khớp của mọi chương trình không vượt trần. Một sự kiện khớp hai luật thì có hai phần tử.
-	TooMany []int         // Chương trình khớp quá nhiều sự kiện trong một lát. Kết quả của chúng thiếu nên không nằm trong Matches.
+	TooMany []int         // Chương trình khớp quá nhiều sự kiện trong một lát. Kết quả của chúng thiếu nên không nằm trong Matches. Đọc gọn không bao giờ điền.
 	Took    time.Duration // Thời gian kho chạy truy vấn, để biết lát kế tiếp nên dài hay ngắn.
 }
 
@@ -93,14 +93,35 @@ SELECT toUnixTimestamp64Milli(horizon) AS safe_ms, toUnixTimestamp64Milli(store_
 FROM ` + eventstorecontract.Database + "." + eventstorecontract.HorizonView + `
 FORMAT JSONEachRow`
 
+// horizonQueryTimeout là thời gian nhiều nhất một câu hỏi mốc an toàn giữ lượt của nó.
+// Không có hạn riêng thì câu treo giữ lượt theo hạn của bên gọi (việc dọn cho 10 phút),
+// và suốt lúc đó không bên nào khác hỏi được mốc. Câu đọc một view nhỏ nên 5 giây là dư,
+// và bằng nửa hạn của vòng quét, để lượt quét chờ sau một câu treo vẫn còn giờ hỏi.
+const horizonQueryTimeout = 5 * time.Second
+
 // Horizon hỏi kho mốc đọc an toàn. Tài khoản của Store phải có quyền đọc view
 // ingest_horizon; tài khoản của Event Search không có.
 //
-//   - ctx: hạn của lượt hỏi.
+// Mỗi lúc chỉ một câu hỏi mốc của Store chạy ở kho; bên gọi khác chờ tới lượt rồi hỏi
+// câu của riêng mình, không dùng chung câu trả lời, nên mốc luôn mới hơn lúc gọi. Vòng
+// quét, vòng canh, health check, số đo và mỗi lời gọi của Console đều hỏi mốc; để chúng
+// song song thì vượt trần truy vấn đồng thời của tài khoản và chính lượt quét bị từ chối
+// (06.16 mục 4.3).
 //
-// Trả lỗi khi không đọc được kho, hoặc kho chưa có hạn lưu nào: đoán một mốc thay
-// vì báo lỗi sẽ làm luật bỏ qua các dòng chưa hiện ra.
+//   - ctx: hạn của lượt hỏi, gồm cả lúc chờ tới lượt. Câu đã tới lượt chạy không quá
+//     horizonQueryTimeout dù ctx còn dài hơn.
+//
+// Trả lỗi khi hết hạn lúc chờ, không đọc được kho, hoặc kho chưa có hạn lưu nào: đoán
+// một mốc thay vì báo lỗi sẽ làm luật bỏ qua các dòng chưa hiện ra.
 func (s *Store) Horizon(ctx context.Context) (Horizon, error) {
+	select {
+	case s.horizon <- struct{}{}:
+		defer func() { <-s.horizon }() // Trả chỗ cho người đang chờ.
+	case <-ctx.Done():
+		return Horizon{}, fmt.Errorf("chờ tới lượt đọc mốc an toàn: %w", ctx.Err())
+	}
+	ctx, cancel := context.WithTimeout(ctx, horizonQueryTimeout) // Tính từ lúc tới lượt, không tính lúc chờ.
+	defer cancel()
 	rows, err := readRows[horizonRow](ctx, s, horizonSQL, nil, 1)
 	if err != nil {
 		return Horizon{}, fmt.Errorf("đọc mốc an toàn: %w", err)
@@ -116,17 +137,34 @@ func (s *Store) Horizon(ctx context.Context) (Horizon, error) {
 	}, nil
 }
 
-// compactPerEntity là số sự kiện mỗi thực thể khi đọc gọn (LLD 06.16 mục 4.2).
-const compactPerEntity = 5
+const (
+	// compactPerEntity là số sự kiện nhiều nhất của mỗi thực thể khi đọc gọn (LLD 06.16
+	// mục 4.2).
+	compactPerEntity = 5
+	// compactBytes là phần của trần phản hồi mà một lần đọc gọn được dùng, chia đều cho
+	// các luật. Chừa một phần tư vì độ dài dòng chỉ được ước tính trong kho.
+	compactBytes = maxStoreResponse * 3 / 4
+	// compactRowOverhead là số byte một dòng kết quả tốn ngoài các chuỗi lấy từ sự kiện:
+	// tên cột, ba ID, hai giờ và các số. Thiếu phần này thì hàng nghìn dòng ngắn vượt
+	// trần mà ước tính vẫn báo còn chỗ.
+	compactRowOverhead = 512
+)
 
-// Scan chạy một lô luật lọc trên một lát (LLD 06.16 mục 4.4). Mọi luật chạy chung
-// một câu truy vấn, nên 50 luật chỉ đọc kho một lần.
+// Scan chạy một lô luật trên một lát. Lô hoặc gồm toàn luật lọc (LLD 06.16 mục
+// 4.4), chạy chung một câu truy vấn nên 50 luật chỉ đọc kho một lần, hoặc đúng một
+// luật đếm (mục 4.5).
 //
 // Tham số:
 //   - ctx:      hạn của lượt đọc.
 //   - programs: truy vấn đã dịch của từng luật. Match.Program là vị trí trong đây.
-//   - slice:    lát cần đọc, theo giờ ghi kho. Lát rỗng thì không hỏi kho.
+//   - slice:    lát cần đọc, theo giờ ghi kho. Lát rỗng thì không hỏi kho. Luật đếm
+//     còn đọc slice.Until và slice.Since.
 //   - limit:    M của mục 4.2, số sự kiện nhiều nhất một luật được khớp trong lát.
+//
+// Lát đọc gọn (slice.Compact) không bao giờ báo luật khớp quá nhiều: đó là đường đọc
+// cuối, nên nó trả tối đa limit kết quả và vừa một phản hồi, mỗi thực thể một sự kiện
+// trước khi thực thể nào được sự kiện thứ hai. Phần không trả nằm trong đoạn mà bên
+// gọi ghi thành khoảng trống.
 //
 // Trả ErrTooHeavy khi lát vượt thời gian, bộ nhớ của truy vấn hoặc cỡ phản hồi;
 // *ProgramError khi câu truy vấn hỏng. Lỗi khác là của ctx hoặc của kho: đọc lại
@@ -138,7 +176,24 @@ func (v *View) Scan(ctx context.Context, programs []pipe.Program, slice Slice, l
 	params := maps.Clone(v.base)
 	params["from"], params["to"] = slice.From.UTC().Format(storeTime), slice.To.UTC().Format(storeTime)
 	params["max"] = strconv.Itoa(limit + 1) // Dư một dòng để phân biệt đúng trần với bị cắt.
-	sql := filterSQL(programs, slice, params)
+	if slice.Compact {
+		params["keep"] = strconv.Itoa(limit)                          // Đọc gọn trả đúng M dòng, không cần dòng dư.
+		params["budget"] = strconv.Itoa(compactBytes / len(programs)) // Số byte mỗi luật được dùng trong phản hồi.
+	}
+	var sql string
+	for _, p := range programs {
+		window, _ := p.Counting()
+		switch {
+		case window == 0:
+		case len(programs) == 1:
+			sql = countSQL(p, slice, params)
+		default: // Sổ khớp luôn giao luật đếm một mình; tới đây là lỗi lập trình của bên gọi.
+			return Result{}, errors.New("luật đếm không chạy chung lô với luật khác")
+		}
+	}
+	if sql == "" {
+		sql = filterSQL(programs, slice, params)
+	}
 	start := time.Now()
 	rows, err := readRows[scanRow](ctx, v.store, sql, params, (limit+1)*len(programs))
 	if err != nil {
@@ -183,6 +238,19 @@ func scanFault(err error) error {
 	return fmt.Errorf("đọc lát của luật: %w", err)
 }
 
+// binder trả hàm đưa một giá trị vào params và cho chỗ giữ của nó trong câu SQL.
+func binder(params map[string]string) pipe.Bind {
+	return func(typ, value string) string {
+		name := "p" + strconv.Itoa(len(params)) // params chỉ thêm, không bớt, nên tên không trùng.
+		params[name] = value
+		return "{" + name + ":" + typ + "}"
+	}
+}
+
+// inReleased giữ dòng thuộc các khoảng vừa gỡ chặn, cho quét bù (LLD 06.16 mục 4.6).
+const inReleased = `arrayExists(h -> h.1 = agent_id AND h.2 = toUInt8(stream) AND (h.3 = '' OR h.3 = queue_epoch)
+      AND record_seq >= h.4 AND record_seq <= h.5, {only:Array(Tuple(UUID, UInt8, String, Int64, Int64))})`
+
 // carried là các cột của lần ghi đầu mà điều kiện luật, thực thể và kết quả dùng.
 // Cùng tên cột ở mọi bước, nên một điều kiện chạy được ở cả bước tìm ứng viên lẫn
 // bước áp lại.
@@ -196,11 +264,7 @@ var carried = []string{
 // Phần chữ ghép vào câu chỉ gồm hằng trong mã, số thứ tự luật và biểu thức của gói
 // pipe; giá trị do người dùng gõ luôn đi qua params.
 func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) string {
-	bind := func(typ, value string) string {
-		name := "p" + strconv.Itoa(len(params)) // params chỉ thêm, không bớt, nên tên không trùng.
-		params[name] = value
-		return "{" + name + ":" + typ + "}"
-	}
+	bind := binder(params)
 	conditions, numbers := make([]string, len(programs)), make([]string, len(programs))
 	byEntity := make(map[string][]string) // Biểu thức thực thể và các luật dùng nó: các luật gộp giống nhau chung một nhánh.
 	for i, p := range programs {
@@ -219,8 +283,7 @@ func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) s
 	candidate := fresh
 	if !slice.Only.Empty() {
 		params["only"] = slice.Only.param()
-		candidate += ` AND arrayExists(h -> h.1 = agent_id AND h.2 = toUInt8(stream) AND (h.3 = '' OR h.3 = queue_epoch)
-      AND record_seq >= h.4 AND record_seq <= h.5, {only:Array(Tuple(UUID, UInt8, String, Int64, Int64))})`
+		candidate += " AND " + inReleased
 	}
 	if len(programs) == 1 {
 		// Một luật thì lọc ngay từ đầu, để lát dài của quét bù ít ứng viên. Với lô nhiều
@@ -230,8 +293,10 @@ func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) s
 	// Cắt trước khi đọc JSON để lấy đối tượng. Không cần sắp: luật bị cắt thì bỏ hết kết quả.
 	source := "(SELECT * FROM matched LIMIT {max:UInt32} BY rule_no)"
 	if slice.Compact {
-		// Phải có thực thể mới cắt được. Sắp để đọc lại cho cùng kết quả; raw không đi theo tới bước sắp.
-		source = "matched ORDER BY rule_no, entity, event_id LIMIT " + strconv.Itoa(compactPerEntity) + " BY rule_no, entity"
+		// Phải có thực thể mới cắt được. Giữ những sự kiện phát sinh mới nhất, như câu đếm:
+		// cảnh báo lấy "giờ cuối" và Máy mới từ chúng. event_id phân thứ tự khi trùng giờ,
+		// để đọc lại cho cùng kết quả. raw không đi theo tới bước sắp.
+		source = "matched ORDER BY rule_no, entity, time DESC, event_id LIMIT " + strconv.Itoa(compactPerEntity) + " BY rule_no, entity"
 	}
 	columns := make([]string, len(carried))
 	for i, name := range carried {
@@ -255,13 +320,18 @@ func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) s
     FROM chosen
     -- Áp lại lát trên lần ghi đầu: bản gửi lại của sự kiện cũ không thành sự kiện mới.
     WHERE ` + inScope + ` AND ` + fresh + `
-), described AS (
-    SELECT rule_no, event_id, toString(agent_id) AS agent, toString(group_id) AS agent_group, leftUTF8(hostname, ` + strconv.Itoa(alertcontract.MaxHostname) + `) AS host,
-        toUnixTimestamp64Milli(time) AS time_ms, toUnixTimestamp64Milli(expires_at) AS expires_ms,
-        severity_id AS severity, JSONExtractInt(raw, 'disposition_id') AS disposition,
-        ` + entity + ` AS entity, ` + observableSQL + `
-    FROM ` + source + `
-)
+)` + describeSQL(entity, source, slice.Compact)
+}
+
+// describeSQL là phần cuối chung của câu lọc và câu đếm: từ các dòng đã khớp dựng
+// những cột mà một cảnh báo cần (LLD 06.16 mục 4.4), rồi cắt kết quả của luật vượt
+// trần.
+//
+//   - entity: biểu thức mảng String của thực thể, đọc được trên các dòng của source.
+//   - source: bảng hoặc câu con có cột rule_no, event_id và các cột của carried.
+//   - compact: lát đọc gọn, cắt bằng compactCutSQL thay vì báo luật vượt trần.
+func describeSQL(entity, source string, compact bool) string {
+	cut := `
 SELECT * EXCEPT (file), count() OVER (PARTITION BY rule_no) AS total
 FROM (SELECT * FROM described ORDER BY rule_no, event_id LIMIT {max:UInt32} BY rule_no)
 -- Luật vượt trần chỉ gửi một dòng để báo. Gửi hết thì phản hồi quá dài, và cả lô phải
@@ -269,7 +339,40 @@ FROM (SELECT * FROM described ORDER BY rule_no, event_id LIMIT {max:UInt32} BY r
 QUALIFY total < {max:UInt32} OR row_number() OVER (PARTITION BY rule_no ORDER BY event_id) = 1
 ORDER BY rule_no, event_id
 FORMAT JSONEachRow`
+	if compact {
+		cut = compactCutSQL
+	}
+	return `, described AS (
+    SELECT rule_no, event_id, toString(agent_id) AS agent, toString(group_id) AS agent_group, leftUTF8(hostname, ` + strconv.Itoa(alertcontract.MaxHostname) + `) AS host,
+        toUnixTimestamp64Milli(time) AS time_ms, toUnixTimestamp64Milli(expires_at) AS expires_ms,
+        severity_id AS severity, JSONExtractInt(raw, 'disposition_id') AS disposition,
+        ` + entity + ` AS entity, ` + observableSQL + `
+    FROM ` + source + `
+)` + cut
 }
+
+// compactCutSQL cắt kết quả đọc gọn: tối đa M dòng mỗi luật và vừa phần phản hồi của
+// luật đó, chia đều theo lượt giữa các thực thể. Cắt thay vì báo vượt trần, vì sau đọc
+// gọn không còn cách đọc nào khác: báo vượt trần thì đợt dò từ hàng nghìn nguồn không
+// sinh cảnh báo nào.
+var compactCutSQL = `, turns AS (
+    -- turn: thứ tự của sự kiện trong thực thể của nó, 1 là sự kiện phát sinh mới nhất.
+    SELECT * EXCEPT (file), row_number() OVER (PARTITION BY rule_no, entity ORDER BY time_ms DESC, event_id) AS turn
+    FROM described
+), shared AS (
+    -- Mọi thực thể được sự kiện mới nhất trước, rồi mới tới sự kiện thứ hai.
+    SELECT * FROM turns ORDER BY rule_no, turn, time_ms DESC, event_id LIMIT {keep:UInt32} BY rule_no
+), sized AS (
+    -- used: số byte phản hồi tính tới dòng này. Đo bằng chính cách kho viết JSON, nên
+    -- đường dẫn đầy ký tự phải thoát không làm phản hồi dài hơn ước tính.
+    SELECT *, sum(length(toJSONString(tuple(host, entity, file_name, file_path, file_sha256, account, source_ip, destination_ip))) + ` + strconv.Itoa(compactRowOverhead) + `)
+        OVER (PARTITION BY rule_no ORDER BY turn, time_ms DESC, event_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS used
+    FROM shared
+)
+SELECT * EXCEPT (turn, used), count() OVER (PARTITION BY rule_no) AS total
+FROM sized WHERE used <= {budget:UInt64}
+ORDER BY rule_no, event_id
+FORMAT JSONEachRow`
 
 // observableSQL lấy các đối tượng của một sự kiện đã khớp. Mỗi lớp OCSF để tệp và
 // tài khoản ở một chỗ (LLD 06.16 mục 4.4); lớp không có thì cho chuỗi rỗng. Cắt theo

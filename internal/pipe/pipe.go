@@ -4,28 +4,33 @@
 //
 //	class_uid=1007 activity_id=1 process.cmd_line="*certutil*" process.cmd_line="*urlcache*"
 //
-// Hiện có phần điều kiện, đủ cho luật lọc. Phần sau dấu | (stats, where) vào cùng
-// luật đếm ở bước 6 của LLD.
+// Một câu có phần điều kiện. Luật đếm thêm đúng một cặp lệnh sau dấu |, ví dụ luật
+// bắt dò mật khẩu:
+//
+//	class_uid=3002 activity_id=1 status_id=2 | stats count by src_endpoint.ip | where count > 10
 //
 // Đây là thư viện, không phải container (ADR 0001): không nối kho, không giữ dữ
 // liệu. Gói eventread chạy kết quả dịch trên kho.
 //
 // Văn phạm:
 //
+//	câu       = điều kiện [ "|" stats count by trường "|" where count ( ">" | ">=" ) N ]
 //	điều kiện = vế { OR vế }
 //	vế        = đơn { [AND] đơn }           hai điều kiện đứng cạnh nhau là AND
 //	đơn       = NOT đơn | ( điều kiện ) | trường phép giá-trị | trường IN ( giá-trị {, giá-trị} )
 //	phép      = "=" | "!=" | ">" | "<" | ">=" | "<="
 //	giá-trị   = từ không có dấu cách, hoặc chuỗi trong "…"
 //
-// NOT chặt hơn AND, AND chặt hơn OR. Trong nháy kép, dấu \ là ký tự thường vì
+// N là số nguyên từ 1 tới 500. NOT chặt hơn AND, AND chặt hơn OR. Trong nháy kép, dấu \ là ký tự thường vì
 // đường dẫn Windows đầy dấu này; muốn có dấu nháy thì gõ hai lần "".
 package pipe
 
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -35,6 +40,10 @@ const (
 	// maxDepth là số tầng ngoặc và NOT lồng nhau. ClickHouse có trần độ sâu riêng;
 	// chặn ở đây để người viết luật biết ngay lúc lưu, không phải lúc luật chạy.
 	maxDepth = 32
+	// maxThreshold là N lớn nhất của "where count": nửa trần 1.000 kết quả của một cảnh
+	// báo (LLD 06.16 mục 3.3). Câu đếm trả mọi sự kiện của cửa sổ, nên ngưỡng lớn hơn
+	// thì cảnh báo nào cũng chạm trần ngay lần đầu.
+	maxThreshold = 500
 )
 
 // ErrInvalid nằm trong mọi lỗi của Parse và Compile (so bằng errors.Is): câu truy
@@ -42,10 +51,52 @@ const (
 // khi có người sửa luật, nên bên chạy luật tính là lỗi của luật, không phải của kho.
 var ErrInvalid = errors.New("truy vấn không dùng được")
 
+// Mã của một chỗ sai. Cố định qua các bản để bên gọi rẽ nhánh và test khoá lại; câu chữ
+// cho người đọc nằm ở Problem.Message và được đổi tự do (06.16 mục 10, QueryProblem).
+const (
+	CodeCharacterInvalid = "CHARACTER_INVALID" // Có ký tự NUL hoặc byte không phải UTF-8.
+	CodeQuoteUnclosed    = "QUOTE_UNCLOSED"    // Thiếu dấu nháy đóng.
+	CodeQueryEmpty       = "QUERY_EMPTY"       // Không có điều kiện nào.
+	CodeSyntaxInvalid    = "SYNTAX_INVALID"    // Phần điều kiện sai văn phạm.
+	CodeKeywordCase      = "KEYWORD_CASE"      // and, or, not viết thường.
+	CodeFieldUnknown     = "FIELD_UNKNOWN"     // Tên trường không có trong danh mục.
+	CodeOperatorInvalid  = "OPERATOR_INVALID"  // Phép so không dùng được cho trường.
+	CodeValueMissing     = "VALUE_MISSING"     // Thiếu giá trị, hoặc giá trị rỗng.
+	CodeValueInvalid     = "VALUE_INVALID"     // Giá trị sai kiểu của trường.
+	CodeStatsInvalid     = "STATS_INVALID"     // Phần sau dấu | sai văn phạm.
+	CodeThresholdInvalid = "THRESHOLD_INVALID" // N của where count ngoài 1 tới 500.
+	CodeTooComplex       = "QUERY_TOO_COMPLEX" // Quá nhiều điều kiện, hoặc lồng quá sâu.
+)
+
 // Problem là một chỗ sai trong câu truy vấn, để console gạch chân.
 type Problem struct {
 	Pos     int    // Vị trí bắt đầu, tính bằng ký tự Unicode từ 0.
+	Len     int    // Số ký tự của đoạn sai. 0 khi thiếu thứ gì đó ở cuối câu.
+	Code    string // Một trong các hằng Code… ở trên.
 	Message string // Giải thích cho người viết luật, bằng tiếng Việt.
+}
+
+// Span đổi vị trí và độ dài của chỗ sai từ ký tự sang byte UTF-8, đúng đơn vị của
+// message QueryProblem (06.16 mục 10). Chữ có dấu chiếm nhiều byte hơn một ký tự, nên
+// đưa thẳng Pos cho bên đếm byte thì gạch lệch.
+//
+// Tham số query phải là chính câu đã đưa cho Parse; câu khác cho kết quả vô nghĩa.
+//
+// Trả vị trí byte đầu đoạn sai và số byte của đoạn. Chỗ sai nằm sau ký tự cuối thì
+// offset bằng độ dài câu và length bằng 0.
+func (p Problem) Span(query string) (offset, length int) {
+	offset, end := len(query), len(query) // Giữ nguyên khi chỗ sai nằm ở cuối câu.
+	index := 0                            // Số thứ tự của ký tự đang xét.
+	for at := range query {               // at là vị trí byte của từng ký tự; byte hỏng tính là một ký tự, như Parse đếm.
+		if index == p.Pos {
+			offset = at
+		}
+		if index == p.Pos+p.Len {
+			end = at
+		}
+		index++
+	}
+	return offset, end - offset
 }
 
 // Error là lỗi của Parse: câu truy vấn không dùng được. Thông điệp có thể chép
@@ -64,7 +115,24 @@ func (e *Error) Unwrap() error { return ErrInvalid }
 
 // Query là câu truy vấn đã phân tích và kiểm. Chỉ Parse tạo được giá trị dùng được.
 type Query struct {
-	where node // Phần điều kiện. nil: chưa phân tích, Compile từ chối.
+	where node        // Phần điều kiện. nil: chưa phân tích, Compile từ chối.
+	count *countStage // Phần sau dấu |. nil: câu của luật lọc.
+}
+
+// countStage là cặp "stats count by … | where count …" của luật đếm.
+type countStage struct {
+	by       string // Tên trường sau by, đã có trong danh mục.
+	moreThan int    // Cửa sổ khớp khi số sự kiện lớn hơn số này: "> 10" là 10, ">= 10" là 9.
+}
+
+// GroupBy trả tên trường sau "stats count by", hoặc chuỗi rỗng khi câu là của luật
+// lọc. Bên lưu luật (LLD 06.16 mục 8.1) dùng nó để biết câu cần cửa sổ đếm, và ghi
+// đúng một trường này vào rule_version.entity_fields.
+func (q Query) GroupBy() string {
+	if q.count == nil {
+		return ""
+	}
+	return q.count.by
 }
 
 // Bind đưa một giá trị vào danh sách tham số của câu SQL và trả chỗ giữ của nó, ví
@@ -76,26 +144,45 @@ type Bind func(typ, value string) string
 
 // Program là truy vấn đã dịch, chạy được trên các dòng có cột như bảng events.
 type Program struct {
-	where  node
-	entity []field // Trường tạo nên thực thể, theo thứ tự khai báo.
+	where    node
+	entity   []field       // Trường tạo nên thực thể, theo thứ tự khai báo.
+	window   time.Duration // Cửa sổ đếm theo giờ phát sinh. 0: chương trình của luật lọc.
+	moreThan int           // Luật đếm khớp khi một cửa sổ có nhiều hơn số này sự kiện.
 }
 
-// Compile dịch câu truy vấn của một luật lọc.
+// Compile dịch câu truy vấn của một luật.
 //
 //   - q:            kết quả của Parse.
 //   - entityFields: trường tạo nên thực thể, tức thứ mà các kết quả của một cảnh
-//     báo có chung (LLD 06.16 mục 8.1). Rỗng: bản cài gửi sự kiện.
+//     báo có chung (LLD 06.16 mục 8.1). Luật lọc để rỗng là bản cài gửi sự kiện.
+//     Luật đếm phải khai đúng một trường, là trường sau "stats count by": bản tin
+//     cảnh báo ghi tên trường từ danh sách này.
+//   - window:       cửa sổ đếm của luật (rule_version.window_seconds). 0 chọn luật
+//     lọc, lớn hơn 0 chọn luật đếm.
 //
-// Trả lỗi bọc ErrInvalid khi q rỗng hoặc có trường thực thể không nằm trong danh
-// mục. Luật được kiểm lúc lưu, nên lỗi ở đây nghĩa là danh mục đã đổi sau đó.
-func Compile(q Query, entityFields []string) (Program, error) {
-	if q.where == nil {
+// Trả lỗi bọc ErrInvalid khi q rỗng, khi câu không đúng loại luật, hoặc khi trường
+// thực thể không dùng được. Luật được kiểm lúc lưu, nên lỗi ở đây nghĩa là danh
+// mục đã đổi sau đó, hoặc dòng luật được ghi sai.
+func Compile(q Query, entityFields []string, window time.Duration) (Program, error) {
+	switch {
+	case q.where == nil:
 		return Program{}, fmt.Errorf("%w: truy vấn chưa được phân tích", ErrInvalid)
+	case window < 0:
+		return Program{}, fmt.Errorf("%w: cửa sổ đếm âm", ErrInvalid)
+	case window == 0 && q.count != nil:
+		return Program{}, fmt.Errorf("%w: câu có stats count by cần cửa sổ đếm", ErrInvalid)
+	case window > 0 && q.count == nil:
+		return Program{}, fmt.Errorf("%w: luật đếm cần câu có stats count by", ErrInvalid)
+	case window > 0 && !slices.Equal(entityFields, []string{q.count.by}):
+		return Program{}, fmt.Errorf("%w: trường thực thể của luật đếm phải là đúng %q", ErrInvalid, q.count.by)
 	}
 	if len(entityFields) == 0 {
 		entityFields = []string{"edr.agent_id"}
 	}
-	p := Program{where: q.where}
+	p := Program{where: q.where, window: window}
+	if q.count != nil {
+		p.moreThan = q.count.moreThan
+	}
 	for _, name := range entityFields {
 		f, ok := fields[name]
 		if !ok {
@@ -105,6 +192,11 @@ func Compile(q Query, entityFields []string) (Program, error) {
 	}
 	return p, nil
 }
+
+// Counting trả cửa sổ đếm của chương trình và ngưỡng: một cửa sổ khớp khi có nhiều
+// hơn moreThan sự kiện cùng thực thể. window bằng 0 nghĩa là chương trình của luật
+// lọc, khi đó moreThan không dùng.
+func (p Program) Counting() (window time.Duration, moreThan int) { return p.window, p.moreThan }
 
 // Where trả biểu thức SQL cho 1 khi dòng khớp và 0 khi không, không bao giờ NULL.
 // Các giá trị đi qua bind.

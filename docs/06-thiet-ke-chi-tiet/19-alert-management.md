@@ -22,6 +22,10 @@
 
 **Thay đổi 23/12/2026** Sửa lỗi tìm được khi review nhánh tích hợp của đợt 1. (1) Danh sách RPC được phép gọi của Alert Management thiếu `CountAlerts` và `SetAlertStatus`, nên `GET /alerts/summary` và `POST /alerts/status` trả 503 trên dịch vụ thật; test nay đi qua đúng server gRPC của dịch vụ. (2) Cảnh báo trả thêm cờ `still_active` để trang danh sách và chi tiết chỉ ra được cảnh báo đã chạm trần kết quả mà vẫn còn bản tin tới, **đề xuất của người viết, chưa chốt**. (3) Thêm bài thử tranh chấp của mục 13. (4) Mục 8 nêu đúng tệp giữ phần đổi trạng thái và phần đếm. Sửa theo: mục 5.3, 6.2, 8, 9.1, 10, 14; [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
 
+**Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026), khi duyệt đợt 1. (1) Đăng nhập xong mở trang Cảnh báo. Sửa theo: mục 9. (2) Cảnh báo tài khoản hiện tên đăng nhập, mọi vai thấy cảnh báo đều thấy tên. Sửa theo: mục 3.2, việc mở 11. (3) Lọc theo Máy sau khi Máy cài lại Agent sang nhóm khác giữ kết quả rỗng. Sửa theo: việc mở 10.
+
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026), khi duyệt đợt 2 của Phase 3. (1) Tài khoản bị giới hạn nhóm xem được cảnh báo tình trạng phát hiện nhưng không đổi được trạng thái; thêm mã `ALERT_VIEW_ONLY`. Sửa theo: mục 5.2, 6.1, khối Protobuf ở mục 10; [06.16](16-detection-engine-va-luat.md) mục 8.3, 10. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -192,7 +196,7 @@ Bốn loại cảnh báo của Phase 1 thành bốn **luật hệ thống** vớ
 
 **Thứ tự nâng cấp.** Alert Management và Identity & Access (hành động mới, `username`) lên trước API Gateway; ngược lại thì các tuyến cảnh báo trả 503. Sau đó Agent Management và Identity & Access đổi khuôn: thêm `group_id`, `hostname` vào `agent_alert_outbox` và `username` vào `iam_alert_outbox`, lưu ngay trong giao dịch ra quyết định. Dòng outbox cũ chưa gửi có các cột này rỗng và vẫn gửi theo khuôn cũ. Bỏ phần đọc khuôn cũ khi mọi nơi đã nâng cấp quá 10 ngày: bản ghi sống tối đa 7 ngày hạn lưu cộng 1 ngày chờ đóng segment, phần còn lại là dự phòng.
 
-**Tên đăng nhập của cảnh báo tài khoản.** Đề xuất của người viết, chưa chốt (việc mở 11). Bản tin khoá tạm khuôn Phase 1 mang thêm trường `username`; publisher của Identity & Access đọc tên từ bảng tài khoản lúc gửi, nên không cần migration và không thêm lời gọi nào giữa các service. `Decode` ghi tên thành đối tượng `user.name`, và Alert Management trả nó ở `account_name` khi thực thể là `user.uid`. Tên đăng nhập không đổi được và không dùng lại, nên đọc lúc gửi cho cùng kết quả. Bên đọc cũ bỏ qua trường lạ, nên nâng cấp theo thứ tự nào cũng được. Cảnh báo đã ghi từ trước hiện ID cho tới khi nhận thêm một bản tin có tên.
+**Tên đăng nhập của cảnh báo tài khoản.** **Đã chốt** (người dùng, 23/12/2026); việc mở 11. Bản tin khoá tạm khuôn Phase 1 mang thêm trường `username`; publisher của Identity & Access đọc tên từ bảng tài khoản lúc gửi, nên không cần migration và không thêm lời gọi nào giữa các service. `Decode` ghi tên thành đối tượng `user.name`, và Alert Management trả nó ở `account_name` khi thực thể là `user.uid`. Tên đăng nhập không đổi được và không dùng lại, nên đọc lúc gửi cho cùng kết quả. Bên đọc cũ bỏ qua trường lạ, nên nâng cấp theo thứ tự nào cũng được. Cảnh báo đã ghi từ trước hiện ID cho tới khi nhận thêm một bản tin có tên.
 
 ### 3.3 Giao dịch nhận
 
@@ -491,6 +495,7 @@ Giữa hai câu, Go kiểm từng cảnh báo theo thứ tự:
 | Kiểm | Mã | Ví dụ |
 | --- | --- | --- |
 | Có trong kết quả câu (1) | `ALERT_NOT_FOUND` | Đã bị xoá theo hạn, hoặc ngoài phạm vi nhóm. Không nói rõ là trường hợp nào |
+| Người gọi được đổi, không chỉ được xem | `ALERT_VIEW_ONLY` | Người bị giới hạn nhóm bấm "Đang xử lý" trên cảnh báo tình trạng (mục 6.1) |
 | `status_seq` bằng số người dùng gửi | `ALERT_CHANGED` | Bình bấm sau An |
 | Trạng thái hiện tại khác trạng thái mới | Không phải lỗi | Bỏ qua cảnh báo đó, không ghi lịch sử |
 | Bước chuyển có trong bảng | `ALERT_TRANSITION_INVALID` | Đã xử lý sang Cảnh báo sai |
@@ -513,7 +518,9 @@ Mỗi cảnh báo trả về còn mang cờ `still_active`, tính bằng đúng 
 
 ### 6.1 Phạm vi nhóm
 
-Người có toàn bộ nhóm thấy mọi cảnh báo. Người có danh sách nhóm thấy cảnh báo có **ít nhất một** bản cài thuộc các nhóm đó. Cảnh báo không gắn bản cài nào, ví dụ khoá tài khoản hay luật bị lỗi, chỉ người có toàn bộ nhóm mới thấy.
+Người có toàn bộ nhóm thấy mọi cảnh báo. Người có danh sách nhóm thấy cảnh báo có **ít nhất một** bản cài thuộc các nhóm đó. Cảnh báo không gắn bản cài nào, ví dụ khoá tài khoản, chỉ người có toàn bộ nhóm mới thấy.
+
+**Ngoại lệ: cảnh báo tình trạng phát hiện** (**đã chốt**, người dùng, 24/12/2026). Cảnh báo nguồn `system`, không gắn bản cài và có `rule_id` là luật "Tình trạng phát hiện" ([06.16 mục 8.3](16-detection-engine-va-luat.md)) thì ai có `alerts.read` đều thấy, trong danh sách, số đếm và chi tiết: chúng không mang dữ liệu của Máy nào, và người trực cần biết luật đang lỗi hay chậm. Người bị giới hạn nhóm chỉ xem; đổi trạng thái thì trả `ALERT_VIEW_ONLY` và cả yêu cầu không đổi gì, vì trạng thái là chung cho mọi nhóm.
 
 Trong chi tiết, danh sách Máy và sự kiện chỉ gồm phần thuộc phạm vi, kèm câu "còn Máy ngoài phạm vi của bạn" khi có bản cài mà người xem không thấy dòng nào. Số lần và đối tượng là của cả cảnh báo. Ở bản 01/04 mọi tài khoản có toàn bộ nhóm (04.3 mục 15), nên chỗ này mới là khung; phần còn để ngỏ ở việc mở 3.
 
@@ -901,7 +908,7 @@ message SetAlertStatusResponse {
 // Lý do một cảnh báo không đổi được.
 message AlertProblem {
   string alert_id = 1; // Cảnh báo gặp vấn đề.
-  string reason = 2; // ALERT_NOT_FOUND, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
+  string reason = 2; // ALERT_NOT_FOUND, ALERT_VIEW_ONLY, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
 }
 ```
 
@@ -996,7 +1003,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 
 ## 10. Console
 
-Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ lọc "chưa đóng". Đăng nhập xong mở trang này (**đề xuất của người viết, chưa chốt**; trước đó là trang Máy).
+Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ lọc "chưa đóng". Đăng nhập xong mở trang này (**Đã chốt** (người dùng, 23/12/2026); trước đó là trang Máy).
 
 - Bộ lọc nằm trên danh sách: ô tìm, tìm và chọn Máy, nhóm, trạng thái, mức độ, nơi phát hiện, "Đã xử lý còn tiếp diễn", ID luật, mốc giờ (giờ nhận hay giờ phát sinh), từ giờ, đến giờ. Bấm "Áp dụng" mới gọi API; ô sai báo tại chỗ và không gửi. Bộ lọc nằm trên địa chỉ nên gửi liên kết, lật trang và quay lại từ chi tiết giữ nguyên; dòng "Đang lọc" nói đang xem phần nào. Chi tiết cảnh báo có liên kết "Cảnh báo cùng luật này".
 - Mỗi dòng: mức độ, điểm, tên luật, thực thể, tên Máy (thêm "và N Máy khác"), số lần, lần đầu, lần cuối, trạng thái. Thực thể là bản cài thì hiện tên Máy thay cho UUID. `partial` hiện "từ 1.000 lần trở lên".
@@ -1111,5 +1118,5 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 | 7 | **Email** (việc 5.4). Hàng chờ gửi ghi ở bước 2 của mục 3.3 khi `created` là true. Cần quyết có gửi khi cảnh báo cũ tăng lên mức nghiêm trọng không. | 04.3 mục 9.12 bước 8–9 | PO | Phase 5 |
 | 8 | **Giờ phát sinh cho trang chi tiết sự kiện.** `GET /events/{event_id}` cũng mất 6 giây ở kho 118 triệu dòng vì chỉ có ID. Nhận thêm giờ phát sinh từ danh sách thì còn khoảng 0,05 giây. Làm cùng bước 6. | Mục 6.4 | Dev backend | Bước 6 |
 | 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. **Đã chốt** (người dùng, 22/12/2026): theo đề xuất. Còn mở: sửa 06.1 và làm trước bước 6. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |
-| 10 | **Lọc theo Máy sau khi Máy cài lại Agent sang nhóm khác.** Người chỉ có nhóm cũ vẫn thấy cảnh báo của bản cài cũ trong danh sách, nhưng Agent Management không cho họ mở Máy (Máy đang thuộc nhóm mới) nên lọc theo Máy ra rỗng. Đề xuất: giữ như vậy; nếu cần thì Agent Management thêm một lượt đọc chỉ trả các bản cài thuộc nhóm của người hỏi. **Đã đưa vào bản nháp, chưa chốt** (kết quả rỗng). | Mục 6.2 | Người dùng | Trước khi có quản trị theo đơn vị |
-| 11 | **Tên đăng nhập của cảnh báo tài khoản.** Bản tin khoá tạm chỉ có ID, nên trang hiện UUID. **Đã đưa vào bản nháp, chưa chốt**: Identity & Access gửi kèm `username` trong bản tin (mục 3.2). Cách khác: API Gateway hỏi Identity & Access lúc đọc, là một lời gọi mới và cần quyết ai được xem tên tài khoản. | Mục 3.2 · [ticket 06](../../.scratch/phase-3-phat-hien/issues/06-doi-trang-thai-canh-bao.md) | Người dùng | Khi review Đợt 1 |
+| 10 | **Lọc theo Máy sau khi Máy cài lại Agent sang nhóm khác.** Người chỉ có nhóm cũ vẫn thấy cảnh báo của bản cài cũ trong danh sách, nhưng Agent Management không cho họ mở Máy (Máy đang thuộc nhóm mới) nên lọc theo Máy ra rỗng. Đề xuất: giữ như vậy; nếu cần thì Agent Management thêm một lượt đọc chỉ trả các bản cài thuộc nhóm của người hỏi. **Đã chốt** (người dùng, 23/12/2026): giữ kết quả rỗng. | Mục 6.2 | Người dùng | Trước khi có quản trị theo đơn vị |
+| 11 | **Tên đăng nhập của cảnh báo tài khoản.** Bản tin khoá tạm chỉ có ID, nên trang hiện UUID. **Đã chốt** (người dùng, 23/12/2026): Identity & Access gửi kèm `username` trong bản tin (mục 3.2). Cách khác: API Gateway hỏi Identity & Access lúc đọc, là một lời gọi mới và cần quyết ai được xem tên tài khoản. | Mục 3.2 · [ticket 06](../../.scratch/phase-3-phat-hien/issues/06-doi-trang-thai-canh-bao.md) | Người dùng | Khi review Đợt 1 |

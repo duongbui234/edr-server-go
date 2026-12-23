@@ -49,6 +49,10 @@ func TestLiveSlice(t *testing.T) {
 	lot := &Lot{from: at(0), length: 5 * time.Minute}
 	_, err := lot.Slice(horizonAt(at(-time.Second - time.Millisecond)))
 	require.ErrorIs(t, err, ErrStoreClockBack)
+	// Mốc của lô vẫn dưới mốc an toàn, nhưng một luật khác có mốc cao hơn.
+	lot = &Lot{from: at(0), top: at(time.Minute), length: 5 * time.Minute}
+	_, err = lot.Slice(horizonAt(at(30 * time.Second)))
+	require.ErrorIs(t, err, ErrStoreClockBack)
 }
 
 // TestGapSlice kiểm lát của khoảng trống: dừng ở cuối khoảng, và khoảng vừa gỡ chặn

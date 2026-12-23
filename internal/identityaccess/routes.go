@@ -5,6 +5,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	alerts "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
+	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 )
@@ -17,6 +18,18 @@ var routeActions = map[string]string{
 	"GET " + alerts.AlertPath:                 alerts.AlertsRead,     // Biết ID vẫn phải Check phiên và nhóm.
 	"GET " + alerts.AlertSummaryPath:          alerts.AlertsRead,     // Số đếm trong nhóm đã cấp.
 	"POST " + alerts.AlertStatusPath:          alerts.AlertsWrite,    // Đổi trạng thái; tuyến ghi nên Check đòi Origin và CSRF.
+	"GET " + rules.RulesPath:                  rules.RulesRead,       // Danh sách luật phát hiện.
+	"GET " + rules.RulePath:                   rules.RulesRead,       // Một luật và các phiên bản.
+	"POST " + rules.RulesPath:                 rules.RulesWrite,      // Tạo luật SOC.
+	"POST " + rules.RuleVersionsPath:          rules.RulesWrite,      // Sửa luật SOC.
+	"POST " + rules.RulesCheckPath:            rules.RulesWrite,      // Kiểm truy vấn đang gõ; là POST vì nội dung dài.
+	"POST " + rules.RuleModePath:              rules.RulesWrite,      // Đổi chế độ luật: chạy thử, bật, tạm dừng, chạy lại.
+	"POST " + rules.RulePreviewsPath:          rules.RulesWrite,      // Chạy thử luật trên dữ liệu cũ; tốn tài nguyên kho nên cần quyền ghi.
+	"GET " + rules.RuleScansPath:              rules.RulesRead,       // Tiến độ lượt chạy thử và khoảng trống.
+	"GET " + rules.ScanMatchesPath:            rules.RulesRead,       // Kết quả mẫu, Detection engine lọc theo nhóm được cấp.
+	"POST " + rules.ScanCancelPath:            rules.RulesWrite,      // Huỷ lượt chạy thử.
+	"POST " + rules.ScanResolvePath:           rules.RulesWrite,      // Quét bù hay bỏ qua một khoảng trống phát hiện.
+	"POST " + rules.RuleRescansPath:           rules.RulesWrite,      // Quét lại một đoạn tự chọn.
 	"GET " + events.CollectionPath:            events.CollectionRead, // GET thụ động, kiểm lại phiên và phạm vi.
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.
@@ -56,6 +69,8 @@ var everyRole = []string{contract.RoleAdministrator, contract.RoleSOCAnalyst, co
 var actionRoles = map[string][]string{
 	alerts.AlertsRead:                  everyRole,                                             // Ba vai trò xem cảnh báo trong phạm vi được cấp.
 	alerts.AlertsWrite:                 {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không xử lý cảnh báo.
+	rules.RulesRead:                    everyRole,                                             // Ba vai trò xem hệ thống đang canh những gì.
+	rules.RulesWrite:                   {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không viết luật.
 	events.EventsRead:                  everyRole,                                             // Ba vai trò tra cứu trong phạm vi được cấp.
 	events.CollectionRead:              everyRole,                                             // Ba vai trò chỉ nhận số liệu trong phạm vi.
 	am.EmergencyRevokeAction:           {contract.RoleAdministrator},

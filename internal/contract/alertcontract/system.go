@@ -17,6 +17,12 @@ const (
 	KindAccountLocked  = "account_temporarily_locked" // Tài khoản quản trị nhập sai mật khẩu quá số lần.
 )
 
+// HealthRuleID là ID cố định của luật "Tình trạng phát hiện" (06.16 mục 8.3). Detection
+// engine phát cảnh báo dưới ID này; Alert Management dựa vào nó để cho mọi tài khoản xem
+// cảnh báo tình trạng (06.19 mục 6.1). Không được đổi: đổi thì cảnh báo đang gộp tách làm
+// hai.
+const HealthRuleID = "d6582ac4-34d3-48de-a001-b429bc0fdf1b"
+
 // systemRule là phần cố định của một loại cảnh báo hệ thống. Loại này không
 // có dòng trong bảng luật của Detection engine, nhưng SOC vẫn lọc và mở nó như
 // mọi luật khác, nên cũng cần ID, tên và mức độ.

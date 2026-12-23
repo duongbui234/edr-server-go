@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -31,16 +32,19 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine"
+	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/health"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // Seam của ticket 03 Phase 3: đầu vào là sự kiện trong kho (do Event sink ghi, hoặc
@@ -115,9 +119,11 @@ func TestCertutilOnKT05BecomesOneAlert(t *testing.T) {
 	require.Equal(t, later[0].AlertID, later[1].AlertID, "cùng một cảnh báo, thêm ba lần")
 	require.True(t, later[1].Update)
 
-	// Mọi số đo của mục 12 có mặt. compact_reads thuộc phần đọc gọn, chưa làm.
+	// Mọi số đo của mục 12 có mặt. compact_reads_total có ngay từ đầu với giá trị 0 ở
+	// từng làn, để cảnh báo trên số đo này không phải chờ lần đọc gọn đầu tiên.
 	for _, name := range []string{
 		"horizon_lag_seconds", "scan_lag_seconds", "scan_duration_seconds", "matches_total", "outbox_waiting", "outbox_oldest_seconds",
+		"compact_reads_total",
 	} {
 		_, ok := lab.metric(t, "edr_detection_"+name, nil)
 		require.True(t, ok, name)
@@ -249,8 +255,88 @@ func TestBrokenRuleOnlyStopsItself(t *testing.T) {
 	lab.waitCount(t, broken, 3)
 }
 
+// Dịch vụ chạy thật trả danh sách luật cho API Gateway qua cổng gRPC, với tình
+// trạng chạy lấy từ lượt quét thật và đồng hồ kho: luật chạy tốt không bị báo
+// chậm, luật hỏng hiện mã lỗi.
+func TestEngineServesRulesToAPIGateway(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	good := lab.rule(t, certutilQuery+" edr.agent_id="+uuid.NewString())
+	broken := lab.rule(t, `process.cmd_line="*certutil`) // Thiếu dấu nháy đóng: không dịch được.
+	lab.start(t)
+
+	conn, err := loadInternalIdentity(t, lab.identities, mtls.APIGateway).Dial(lab.cfg.GRPCAddr, mtls.DetectionEngine)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	client := dev1.NewDetectionEngineServiceClient(conn)
+	actor := &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "192.0.2.7", AllGroups: true}
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		resp, err := client.ListRules(t.Context(), &dev1.ListRulesRequest{Actor: actor})
+		// Hai luật của test và luật "Tình trạng phát hiện" do dịch vụ tự tạo.
+		if !assert.NoError(c, err) || !assert.Len(c, resp.GetRules(), 3) {
+			return
+		}
+		rules := map[string]*dev1.Rule{}
+		for _, r := range resp.GetRules() {
+			rules[r.GetRuleId()] = r
+		}
+		ok, failing := rules[good.String()].GetHealth(), rules[broken.String()].GetHealth()
+		assert.NotNil(c, ok.GetLastOkAt(), "luật tốt đã chạy")
+		assert.Zero(c, ok.GetFailures())
+		assert.False(c, ok.GetBehind())
+		assert.Positive(c, failing.GetFailures())
+		assert.Equal(c, "QUERY_INVALID", failing.GetLastError())
+	}, 30*time.Second, 100*time.Millisecond)
+}
+
+// Dịch vụ chạy thật tự báo khi việc phát hiện gặp sự cố (mục 8.3): lúc khởi động nó
+// tạo luật "Tình trạng phát hiện", thấy mốc của một luật chậm hơn giờ kho và đưa cảnh
+// báo tới topic alert. Luật đó hiện trên trang Luật và không tạm dừng được.
+func TestEngineReportsWhenItFallsBehind(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.rule(t, certutilQuery+" edr.agent_id="+uuid.NewString())
+	// Như thể dịch vụ vừa dừng 10 phút.
+	_, err := lab.db.ExecContext(t.Context(), `UPDATE scan_task SET scan_from = scan_from - interval '10 minutes',
+		live_since = live_since - interval '10 minutes', version_since = version_since - interval '10 minutes'`)
+	require.NoError(t, err)
+	lab.start(t)
+
+	// Mọi engine của gói test dùng chung topic, và cùng tình huống thì cùng alert_id, nên
+	// tìm bản tin của lab này qua ID trong outbox của chính nó.
+	var occurrence uuid.UUID
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.NoError(c, lab.db.QueryRowContext(t.Context(), `SELECT o.occurrence_id FROM alert_outbox o JOIN alert_group g USING (alert_id)
+			WHERE g.rule_id = $1 AND g.entity = 'horizon' AND o.published_at IS NOT NULL`, ledger.HealthRuleID).Scan(&occurrence))
+	}, 30*time.Second, 100*time.Millisecond)
+	messages := lab.alerts(t, ledger.HealthRuleID)
+	i := slices.IndexFunc(messages, func(m alertcontract.Message) bool { return m.OccurrenceID == occurrence })
+	require.GreaterOrEqual(t, i, 0, "bản tin phải tới topic alert")
+	require.Equal(t, alertcontract.SourceSystem, messages[i].Source)
+	require.Equal(t, []string{"edr.check"}, messages[i].EntityFields)
+
+	conn, err := loadInternalIdentity(t, lab.identities, mtls.APIGateway).Dial(lab.cfg.GRPCAddr, mtls.DetectionEngine)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	client := dev1.NewDetectionEngineServiceClient(conn)
+	actor := &am.AdminActor{UserId: uuid.NewString(), Role: "soc_analyst", Ip: "192.0.2.7", AllGroups: true}
+	resp, err := client.GetRule(t.Context(), &dev1.GetRuleRequest{Actor: actor, RuleId: ledger.HealthRuleID.String()})
+	require.NoError(t, err)
+	health := resp.GetRule()
+	require.Equal(t, "system", health.GetSource())
+	require.Equal(t, dev1.RuleMode_RULE_MODE_ALERT, health.GetMode(), "luôn bật")
+	_, err = client.SetRuleMode(t.Context(), &dev1.SetRuleModeRequest{
+		Actor: actor, RuleId: health.GetRuleId(), ExpectedChangeSeq: health.GetChangeSeq(), Mode: dev1.RuleMode_RULE_MODE_PAUSED,
+	})
+	require.Equal(t, "RULE_MODE_NOT_ALLOWED", rpcerr.Reason(err))
+}
+
 // Dữ liệu bị chặn sau khôi phục (ADR 0008) không sinh cảnh báo nào cho tới khi người
-// quản trị gỡ chặn. Lúc gỡ, sổ khớp ghi lại khoảng chưa xét để quét bù (mục 4.6).
+// quản trị gỡ chặn. Lúc gỡ, sổ khớp ghi lại khoảng chưa xét và engine tự quét bù nó
+// (mục 4.6, 7).
 func TestEngineIgnoresHeldRecordsUntilReleased(t *testing.T) {
 	t.Parallel()
 	store := requireEventSink(t).store
@@ -271,12 +357,16 @@ func TestEngineIgnoresHeldRecordsUntilReleased(t *testing.T) {
 	require.Equal(t, eventIDFor(held, "00112233445566778899aabbccddeeff", 1, 11), messages[0].Evidence[0].EventID.String())
 
 	lab.agents.set()
+	lab.waitCount(t, rule, 4) // Số 1 và số 10 vừa gỡ được quét bù.
+	// Số đo edr_detection_gaps bỏ khoảng đã quét xong, nên đọc thẳng việc quét.
 	require.Eventually(t, func() bool {
-		gaps, _ := lab.metric(t, "edr_detection_gaps", map[string]string{"reason": "released"})
-		return gaps == 1
-	}, 30*time.Second, 100*time.Millisecond, "phần vừa gỡ phải nằm trong danh sách quét bù")
+		var done int
+		err := lab.db.QueryRowContext(t.Context(), `SELECT count(*) FROM scan_task WHERE rule_id = $1 AND reason = 'released' AND state = 'done'`,
+			rule).Scan(&done)
+		return err == nil && done == 1
+	}, 30*time.Second, 100*time.Millisecond, "phần vừa gỡ phải thành đúng một khoảng trống, quét xong")
 	store.insertAsSink(t, processRow(held, 5, time.Now(), "certutil -urlcache")) // Cùng dải số, tới sau khi gỡ.
-	lab.waitCount(t, rule, 3)
+	lab.waitCount(t, rule, 5)
 }
 
 // engineLab là môi trường của một Detection engine: database riêng, và một cầu ngắt
@@ -289,6 +379,8 @@ type engineLab struct {
 	from   int64 // Offset của topic alert lúc dựng lab; bản tin cũ hơn là của test khác.
 
 	storeLink, databaseLink, brokerLink *breaker
+
+	identities string // Thư mục chứng chỉ nội bộ, để test dựng bên gọi cổng gRPC của engine.
 
 	metrics *prometheus.Registry // Số đo của lần chạy gần nhất.
 }
@@ -321,7 +413,14 @@ func newEngineLab(t *testing.T, store *eventStore) *engineLab {
 
 	identities := t.TempDir()
 	require.NoError(t, agentmanagement.ProvisionInternalCA(t.TempDir(), identities, time.Now()))
+	l.identities = identities
 	mine := filepath.Join(identities, mtls.DetectionEngine)
+	inbound := filepath.Join(mine, mtls.ServerPairDir) // Cặp nhận lời gọi của API Gateway.
+	// Cổng gRPC của engine phải biết trước để test gọi tới: xin một cổng trống rồi
+	// trả lại cho Run mở.
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	require.NoError(t, free.Close())
 	l.cfg = detectionengine.Config{
 		StoreConfig: detectionengine.StoreConfig{
 			DatabaseURL: runtime.String(), ClickHouseURL: "https://" + l.storeLink.addr,
@@ -333,6 +432,9 @@ func newEngineLab(t *testing.T, store *eventStore) *engineLab {
 		InternalCertFile:    filepath.Join(mine, "tls.crt"),
 		InternalKeyFile:     filepath.Join(mine, "tls.key"),
 		MaxSlice:            5 * time.Minute, MaxMatches: 5000, AlertMatches: 1000, DailyMatches: 50000, GroupStart: "20:00", // Mặc định của mục 12.
+		InternalServerCertFile: filepath.Join(inbound, "tls.crt"),
+		InternalServerKeyFile:  filepath.Join(inbound, "tls.key"),
+		GRPCAddr:               free.Addr().String(),
 	}
 	l.cfg.ShutdownTimeout = 15 * time.Second
 	return l

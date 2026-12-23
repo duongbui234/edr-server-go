@@ -1,14 +1,18 @@
 // Package detectionengine là container Detection engine (04.3 mục 8.1, LLD
 // 06.16): định kỳ chạy các luật phát hiện trên kho sự kiện, ghi kết quả vào sổ
-// khớp, rồi gửi cảnh báo lên topic alert.
+// khớp, rồi gửi cảnh báo lên topic alert. API Gateway đọc luật qua cổng gRPC của
+// nó (server.go).
 //
 // Mỗi tiến trình chạy các goroutine sau, tất cả dừng khi dịch vụ dừng:
 //
-//	runLane        2 goroutine quét luật lọc: nhận việc, đọc kho, ghi sổ khớp (scan.go)
+//	gRPC           trả danh sách luật và tình trạng chạy cho API Gateway (server.go)
+//	runLane        2 goroutine quét luật lọc, 1 goroutine quét luật đếm, 1 goroutine
+//	               chia phiên giữa quét bù và chạy thử: nhận việc, đọc kho, ghi sổ
+//	               khớp (scan.go)
 //	runPublisher   gửi outbox lên topic alert (outbox.go)
 //	runCooldown    chuyển cảnh báo hết cooldown sang outbox (tệp này)
-//
-// Luật đếm, quét bù khoảng trống và dọn dẹp chưa có (LLD mục 14).
+//	runClockWatch  đưa mốc về trước khi đồng hồ kho lùi (tệp này)
+//	runCleanup     mỗi giờ dọn dữ liệu cũ (tệp này)
 package detectionengine
 
 import (
@@ -16,17 +20,20 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
+	"google.golang.org/grpc"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
@@ -55,6 +62,22 @@ const (
 	cooldownRetry = 10 * time.Second
 	// cooldownTimeout chặn một lượt treo khi mạng tới PostgreSQL đứt mà không báo lỗi.
 	cooldownTimeout = 30 * time.Second
+
+	// cleanupInterval là chu kỳ dọn dữ liệu cũ (LLD 06.16 mục 5).
+	cleanupInterval = time.Hour
+	// cleanupRetry là khoảng chờ sau một lượt dọn lỗi: đủ lâu để log không đầy khi
+	// PostgreSQL dừng, đủ ngắn để một lỗi thoáng qua không làm lỡ cả giờ.
+	cleanupRetry = 5 * time.Minute
+	// cleanupTimeout chặn một lượt dọn bị treo. Lượt bị cắt giữa chừng thì lượt sau dọn
+	// tiếp, vì mỗi lô đã commit riêng.
+	cleanupTimeout = 10 * time.Minute
+
+	// clockWatchInterval là nhịp so mốc an toàn với mốc cao nhất của mọi luật khi
+	// không lượt quét nào làm việc đó (06.16 mục 4.1). Đồng hồ kho lùi một đoạn ngắn
+	// hơn nhịp này rồi đuổi kịp thì không thấy được.
+	clockWatchInterval = time.Second
+	// clockWatchTimeout chặn một lượt so bị treo ở kho hay ở PostgreSQL.
+	clockWatchTimeout = 20 * time.Second
 )
 
 // StoreConfig là cách nối tới hai kho của Detection engine. Dịch vụ và lệnh seed cùng
@@ -112,6 +135,13 @@ type Config struct {
 	InternalCAFile   string `env:"EDR_DETECTION_ENGINE_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
 	InternalCertFile string `env:"EDR_DETECTION_ENGINE_INTERNAL_CERT_FILE" envDefault:"/etc/edr/internal-tls/tls.crt"`
 	InternalKeyFile  string `env:"EDR_DETECTION_ENGINE_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
+	// InternalServerCertFile, InternalServerKeyFile: cặp khoá thứ hai, chỉ để nhận
+	// lời gọi của API Gateway (06.16 việc mở 12). Một chứng chỉ nội bộ chỉ có một
+	// mục đích TLS, nên lộ cặp này không cho ai gọi được Agent Management.
+	InternalServerCertFile string `env:"EDR_DETECTION_ENGINE_INTERNAL_SERVER_CERT_FILE" envDefault:"/etc/edr/internal-tls/server/tls.crt"`
+	InternalServerKeyFile  string `env:"EDR_DETECTION_ENGINE_INTERNAL_SERVER_KEY_FILE" envDefault:"/etc/edr/internal-tls/server/tls.key"`
+	// GRPCAddr: địa chỉ nghe của cổng gRPC mà API Gateway gọi.
+	GRPCAddr string `env:"EDR_DETECTION_ENGINE_GRPC_ADDR" envDefault:":8080"`
 	// MaxSlice: lát đọc dài nhất của luật đang chạy, tròn giây, từ 1 giây tới 15 phút.
 	MaxSlice time.Duration `env:"EDR_DETECTION_ENGINE_MAX_SLICE" envDefault:"5m"`
 	// MaxMatches: số sự kiện nhiều nhất một luật được khớp trong một lát. Vượt thì lát
@@ -167,9 +197,9 @@ func (c Config) limits() (ledger.Options, error) {
 }
 
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp
-// danh tính → mở PostgreSQL, kho sự kiện, Agent Management và Redpanda → đăng ký số
-// đo và kiểm tra sẵn sàng → chạy các vòng quét, gửi outbox và cooldown tới khi có
-// tín hiệu dừng.
+// hai danh tính → mở PostgreSQL, kho sự kiện, Agent Management và Redpanda → đăng
+// ký số đo và kiểm tra sẵn sàng → mở cổng gRPC và chạy các vòng quét, gửi outbox,
+// cooldown và canh đồng hồ kho tới khi có tín hiệu dừng.
 //
 // Tham số:
 //   - ctx:       huỷ khi dịch vụ phải dừng.
@@ -177,8 +207,8 @@ func (c Config) limits() (ledger.Options, error) {
 //   - cfg:       cấu hình đã đọc.
 //   - kafkaOpts: TLS và danh tính Redpanda do lệnh chạy dịch vụ nạp từ EDR_KAFKA_*.
 //
-// Trả lỗi khi cấu hình sai, không đọc được danh tính hay CA, hoặc không mở được
-// PostgreSQL. Kho sự kiện hay Agent Management chưa lên thì dịch vụ vẫn chạy và
+// Trả lỗi khi cấu hình sai, không đọc được danh tính hay CA, không mở được
+// PostgreSQL hay cổng gRPC, hoặc cổng gRPC dừng bất thường. Kho sự kiện hay Agent Management chưa lên thì dịch vụ vẫn chạy và
 // /readyz nêu tên phần còn thiếu. Redpanda chưa lên thì luật vẫn chạy và cảnh báo
 // nằm chờ trong outbox.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
@@ -195,6 +225,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	inbound, err := mtls.Load(cfg.InternalCAFile, cfg.InternalServerCertFile, cfg.InternalServerKeyFile, Name)
+	if err != nil {
+		return fmt.Errorf("cặp khoá nhận lời gọi (ca provision-internal cấp): %w", err)
+	}
 	agents, err := id.Dial(cfg.AgentManagementAddr, mtls.AgentManagement)
 	if err != nil {
 		return fmt.Errorf("EDR_DETECTION_ENGINE_AGENT_MANAGEMENT_ADDR: %w", err)
@@ -202,7 +236,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	defer func() { _ = agents.Close() }() // Dịch vụ sắp thoát, không còn lời gọi nào.
 
 	now := time.Now // Một đồng hồ cho cả lúc chụp phạm vi chặn lẫn lúc xét ảnh chụp đó còn mới.
-	holds := fetchHolds(am.NewAgentAdministrationServiceClient(agents), now)
+	// Mọi lần lấy phạm vi đi qua holdsSeen, để thấy lỗi kéo dài (mục 8.3).
+	holdsSeen := &holdsWatch{now: now}
+	holds := holdsSeen.wrap(fetchHolds(am.NewAgentAdministrationServiceClient(agents), now))
 
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -220,13 +256,13 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	defer producer.Close()
 
-	duration, rejected := newScanDuration(), newRejectedCounter()
-	for _, c := range append(book.Collectors(), duration, rejected, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
+	duration, compact, rejected := newScanDuration(), newCompactCounter(), newRejectedCounter()
+	for _, c := range append(book.Collectors(), duration, compact, rejected, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
 		if err := rt.Metrics.Register(c); err != nil {
 			return fmt.Errorf("đăng ký số đo: %w", err)
 		}
 	}
-	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
+	id.ObserveExpiry(ctx, rt.Log, rt.Metrics, inbound) // Cặp nào hết hạn trước thì số đo báo cặp đó.
 	// Thiếu một trong ba thì không luật nào chạy được, nên cả ba đều quyết định
 	// trạng thái sẵn sàng. Redpanda không nằm trong đó: nó dừng thì luật vẫn chạy, và
 	// edr_detection_outbox_oldest_seconds báo cảnh báo đang ứ. Hỏi đúng câu mà vòng
@@ -241,8 +277,27 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		_, err := holds(ctx)
 		return err
 	})
+	var lc net.ListenConfig
+	listener, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
+	if err != nil {
+		return fmt.Errorf("mở cổng gRPC Detection engine: %w", err)
+	}
+	defer func() { _ = listener.Close() }()         // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
+	recorder := audit.New(Name, rt.Log, rt.Metrics) // Kiểm toán của các RPC ghi luật; đăng ký số đo lỗi ghi một lần.
+	// Thiếu luật này thì mọi cảnh báo về tình trạng phát hiện bị bỏ, nên không chạy tiếp.
+	created, err := book.EnsureHealthRule(ctx, recorder)
+	if err != nil {
+		return err
+	}
+	if created {
+		rt.Log.Info("đã tạo luật Tình trạng phát hiện", "rule_id", ledger.HealthRuleID)
+	}
+	server := NewGRPCServer(book, store.Horizon, time.Now, inbound, recorder, rt.Log)
+	// Cổng gRPC dừng bất thường thì các vòng nền cũng phải dừng để Run trả về được.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	rt.Health.MarkReady()
-	rt.Log.Info("Detection engine sẵn sàng", "max_slice", cfg.MaxSlice.String(), "group_start", cfg.GroupStart)
+	rt.Log.Info("Detection engine sẵn sàng", "max_slice", cfg.MaxSlice.String(), "group_start", cfg.GroupStart, "grpc_addr", listener.Addr().String())
 
 	wake := make(chan struct{}, 1) // Một chỗ là đủ: vòng gửi luôn đọc hết outbox, nên hai tín hiệu liền nhau có nghĩa như một.
 	notify := func() {
@@ -251,16 +306,32 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		default: // Tín hiệu trước chưa được nhận.
 		}
 	}
-	filters := &scanner{
-		book: book, store: store, holds: holds, now: now, limit: cfg.MaxMatches,
-		// Lúc dừng, mọi vòng phải xong trong DrainTimeout để còn thời gian đóng các kết
-		// nối ở trên trước khi khung chạy báo quá hạn.
-		release: min(releaseTimeout, cfg.DrainTimeout()),
-		took:    duration.WithLabelValues("filter"), wake: notify, log: rt.Log,
+	// lane dựng scanner của một làn. kind là giá trị nhãn type của số đo thời gian đọc,
+	// nên luật lọc, luật đếm và lượt chạy thử có đường p95 riêng.
+	lane := func(which ledger.Lane, kind string) *scanner {
+		return &scanner{
+			lane: which, book: book, store: store, holds: holds, now: now, limit: cfg.MaxMatches,
+			// Lúc dừng, mọi vòng phải xong trong DrainTimeout để còn thời gian đóng các kết
+			// nối ở trên trước khi khung chạy báo quá hạn.
+			release: min(releaseTimeout, cfg.DrainTimeout()),
+			took:    duration.WithLabelValues(kind), wake: notify, log: rt.Log,
+			compact: compact.WithLabelValues(kind), // Gọi ngay để nhãn có mặt với 0: lần đọc gọn đầu tiên cũng hiện trong increase().
+		}
 	}
+	filters, counts := lane(ledger.Filters, "filter"), lane(ledger.Counts, "count")
+	// Quét bù và chạy thử đọc dữ liệu cũ bằng lát dài. Chúng có goroutine riêng để không
+	// chiếm chỗ của goroutine nào đang chạy luật (mục 9).
+	backfills, previews := lane(ledger.Backfill, "backfill"), lane(ledger.Previews, "preview")
 	var loops sync.WaitGroup
 	for range filterLanes {
 		loops.Go(func() { runLane(ctx, filters.turn) })
+	}
+	for range countLanes {
+		loops.Go(func() { runLane(ctx, counts.turn) })
+	}
+	for range historyLanes {
+		turn := takeTurns(backfills.turn, previews.turn) // Mỗi goroutine một phiên riêng.
+		loops.Go(func() { runLane(ctx, turn) })
 	}
 	loops.Go(func() {
 		report := reportRejected(ctx, rejected, rt.Log)
@@ -275,8 +346,42 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 			return n, err
 		}, rt.Log)
 	})
+	loops.Go(func() {
+		runClockWatch(ctx, func(ctx context.Context) (time.Time, bool, error) {
+			return book.WatchMarks(ctx, store.Horizon)
+		}, rt.Log)
+	})
+	loops.Go(func() { runHoldsWatch(ctx, holdsSeen, holds, book.ReportHoldsDown, rt.Log) })
+	loops.Go(func() {
+		runCleanup(ctx, func(ctx context.Context) (ledger.Swept, error) { return book.Cleanup(ctx, store.Horizon) }, rt.Log)
+	})
+	loops.Go(func() {
+		<-ctx.Done()
+		drain(server, cfg.DrainTimeout()) // Chạy song song với các vòng, nên không cộng thêm vào thời gian dừng.
+	})
+	serveErr := server.Serve(listener) // Chạy tới khi drain dừng server.
+	stopping := ctx.Err() != nil       // Phải đọc trước khi tự gọi stop.
+	stop()
 	loops.Wait() // Mọi vòng dừng theo ctx. Chờ hết rồi mới đóng PostgreSQL và client Redpanda.
+	if serveErr != nil && !errors.Is(serveErr, grpc.ErrServerStopped) || !stopping {
+		return fmt.Errorf("cổng gRPC Detection engine dừng bất thường: %w", serveErr)
+	}
 	return nil
+}
+
+// drain dừng cổng gRPC: chờ các lời gọi đang chạy xong trong limit, rồi cắt.
+// limit là phần dành cho việc này trong EDR_SHUTDOWN_TIMEOUT.
+func drain(server *grpc.Server, limit time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		server.GracefulStop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		server.Stop() // Cũng làm GracefulStop ở trên trả về.
+	}
 }
 
 // fetchHolds trả hàm lấy phạm vi bị chặn sau khôi phục từ Agent Management. Sổ
@@ -324,6 +429,79 @@ func runCooldown(ctx context.Context, flush func(context.Context) (int, error), 
 		if err := flushOnce(ctx, flush); err != nil && ctx.Err() == nil {
 			log.ErrorContext(ctx, "chuyển cảnh báo hết cooldown", "err", err)
 			next = cooldownRetry
+		}
+		timer.Reset(next)
+	}
+}
+
+// runClockWatch mỗi giây so mốc an toàn của kho với mốc cao nhất của mọi luật, tới
+// khi ctx bị huỷ. Lượt quét nào cũng làm việc này khi nhận việc; vòng này dành cho
+// lúc không có việc để nhận, ví dụ mọi luật đang tạm dừng hoặc bị một tiến trình đã
+// chết giữ. Không có nó thì đồng hồ kho lùi trong lúc đó, rồi đuổi kịp, là các dòng
+// ghi trong khoảng ấy không ai xét. Cùng nhịp đó nó xét mốc nào đang chậm so với giờ
+// kho, để báo cả khi không lượt quét nào chạy được.
+//
+// Tham số:
+//   - check: Ledger.WatchMarks. Trả mốc an toàn đã đọc và true khi vừa đưa mốc
+//     về trước.
+//   - log:   logger của tiến trình.
+func runClockWatch(ctx context.Context, check func(context.Context) (time.Time, bool, error), log *slog.Logger) {
+	timer := time.NewTimer(0) // Lượt đầu chạy ngay: đồng hồ có thể đã lùi trong lúc dịch vụ dừng.
+	defer timer.Stop()
+	failures := 0 // Số lượt lỗi liên tiếp, quyết định thời gian chờ.
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		turn, cancel := context.WithTimeout(ctx, clockWatchTimeout)
+		safe, rewound, err := check(turn)
+		cancel()
+		next := clockWatchInterval
+		switch {
+		case err != nil && ctx.Err() != nil: // Dịch vụ đang dừng thì lỗi huỷ là bình thường.
+		case err != nil:
+			failures++
+			next = ledger.Backoff(failures, maxRetryWait) // Kho dừng lâu thì log không đầy.
+			log.WarnContext(ctx, "chưa so được mốc với đồng hồ kho, sẽ thử lại", "err", err)
+		default:
+			failures = 0
+			if rewound {
+				log.WarnContext(ctx, clockBackMessage, "horizon", safe)
+			}
+		}
+		timer.Reset(next)
+	}
+}
+
+// runCleanup dọn dữ liệu cũ ngay khi dịch vụ lên rồi mỗi giờ, tới khi ctx bị huỷ (LLD
+// 06.16 mục 5). Lượt lỗi chỉ được ghi log và thử lại sau cleanupRetry: phần chưa dọn
+// còn nguyên, và không luật nào phụ thuộc vào việc dọn.
+//
+// Tham số:
+//   - sweep: Ledger.Cleanup. Trả số dòng đã đụng, kể cả khi kèm lỗi.
+//   - log:   logger của tiến trình.
+func runCleanup(ctx context.Context, sweep func(context.Context) (ledger.Swept, error), log *slog.Logger) {
+	timer := time.NewTimer(0) // Lượt đầu chạy ngay: dịch vụ khởi động lại mỗi giờ thì vẫn được dọn.
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		turn, cancel := context.WithTimeout(ctx, cleanupTimeout)
+		swept, err := sweep(turn)
+		cancel()
+		if swept != (ledger.Swept{}) {
+			log.InfoContext(ctx, "đã dọn dữ liệu cũ", "lost", swept.Lost, "expired", swept.Expired, "matches", swept.Matches,
+				"outbox", swept.Outbox, "groups", swept.Groups, "scans", swept.Scans, "days", swept.Days)
+		}
+		next := cleanupInterval
+		if err != nil && ctx.Err() == nil { // Dịch vụ đang dừng thì lỗi huỷ là bình thường.
+			log.WarnContext(ctx, "chưa dọn xong dữ liệu cũ, sẽ thử lại", "err", err)
+			next = cleanupRetry
 		}
 		timer.Reset(next)
 	}

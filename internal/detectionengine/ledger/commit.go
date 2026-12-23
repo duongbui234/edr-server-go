@@ -39,7 +39,16 @@ func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventr
 		if err != nil {
 			return err
 		}
-		w = &write{tx: tx, opts: l.opts, lot: lot, slice: slice, held: held, over: make([]bool, len(lot.Rules)), stored: make([]int, len(lot.Rules))}
+		w = &write{
+			tx:     tx,                           // Mọi phần ghi của lát nằm trong một giao dịch.
+			opts:   l.opts,                       // Trần và gốc cửa sổ gộp của sổ.
+			lot:    lot,                          // Lô đang ghi.
+			slice:  slice,                        // Đoạn giờ ghi kho vừa đọc; mốc dời tới cuối đoạn này.
+			held:   held,                         // Luật nào còn giữ được việc sau khi khoá lại.
+			over:   make([]bool, len(lot.Rules)), // Luật chạm trần ở lát này.
+			noisy:  make([]bool, len(lot.Rules)), // Luật khớp quá nhiều, đã có khoảng trống.
+			stored: make([]int, len(lot.Rules)),  // Số dòng sổ mới của từng luật, cho số đo.
+		}
 		for _, i := range res.TooMany {
 			if held[i].state == current {
 				held[i].state = tooMany
@@ -50,13 +59,19 @@ func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventr
 				return err
 			}
 		}
-		return w.advance(ctx, res.Took)
+		if err := w.advance(ctx, res.Took); err != nil {
+			return err
+		}
+		return l.reportHealth(ctx, tx, w.found)
 	}); err != nil {
 		return err
 	}
 	// Chỉ đếm sau khi đã commit: giao dịch bị huỷ thì lát được đọc lại và đếm lần nữa.
-	for i, r := range lot.Rules {
-		l.matches.WithLabelValues(r.mode).Add(float64(w.stored[i]))
+	// Lượt chạy thử không vào số đo này: đó không phải kết quả khớp của luật đang chạy.
+	if !lot.preview {
+		for i, r := range lot.Rules {
+			l.matches.WithLabelValues(r.mode).Add(float64(w.stored[i]))
+		}
 	}
 	l.countFailures(tooManyCode, w.blamed)
 	return nil
@@ -75,7 +90,7 @@ const (
 // holding là một luật của lô sau khi đã khoá. Cùng thứ tự với Lot.Rules.
 type holding struct {
 	state    standing
-	matches  int64 // scan_task.matches: số kết quả đã ghi của khoảng trống.
+	matches  int64 // scan_task.matches: số kết quả đã ghi của khoảng trống hoặc lượt chạy thử.
 	failures int   // scan_task.failures: số lần lỗi liên tiếp.
 }
 
@@ -152,7 +167,9 @@ type write struct {
 	lot   *Lot
 	slice eventread.Slice
 	held  []holding // Tình trạng từng luật, theo thứ tự Lot.Rules.
-	over  []bool    // Luật có phần chưa được ghi đủ: lát đọc gọn, hoặc hết trần cuối của ngày. Lát này thành khoảng trống overflow.
+	over  []bool    // Luật có phần chưa được ghi đủ: lát đọc gọn, hoặc hết trần. Lát này thành khoảng trống overflow, riêng lượt chạy thử thì bị đánh dấu chưa đủ.
+	noisy []bool    // Luật đang Bật có kết quả mới lúc đã chạm trần thứ nhất của ngày: mỗi cảnh báo chỉ còn giữ ít bằng chứng.
+	found []problem // Sự cố thấy trong lần ghi này, báo cảnh báo tình trạng ở cuối giao dịch.
 
 	// Hai số cho số đo, chỉ được dùng sau khi giao dịch commit.
 	stored []int // Số kết quả mới đã vào sổ khớp của từng luật.
@@ -162,22 +179,26 @@ type write struct {
 // hit là một kết quả khớp sẽ được xét ghi.
 type hit struct {
 	eventread.Match
-	alert  alertcontract.AlertID // Cảnh báo chứa kết quả này. Rỗng khi luật đang Chạy thử.
-	entity string                // Thực thể đã cắt để lưu được. alert đã tính từ thực thể đầy đủ.
-	window time.Time             // Đầu cửa sổ gộp của cảnh báo.
-	capped bool                  // Cảnh báo đã đầy: không vào sổ khớp, chỉ báo rằng tấn công còn tiếp diễn.
+	alert alertcontract.AlertID // Cảnh báo chứa kết quả này. Rỗng khi luật đang Chạy thử.
+	// predicted chỉ có ở lượt chạy thử: ID của cảnh báo dự kiến, để đếm xem luật sẽ
+	// báo bao nhiêu cảnh báo. Nó tách khỏi alert để không đường ghi nào biến lượt thử
+	// thành cảnh báo thật.
+	predicted alertcontract.AlertID
+	entity    string    // Thực thể đã cắt để lưu được. alert đã tính từ thực thể đầy đủ.
+	window    time.Time // Đầu cửa sổ gộp của cảnh báo.
+	capped    bool      // Cảnh báo đã đầy: không vào sổ khớp, chỉ báo rằng tấn công còn tiếp diễn.
 }
 
 // ids chép ID của các hit thành mảng cho unnest: luật, chế độ, sự kiện.
 func (w *write) ids(hits []hit) (rules, scopes []string, events [][]byte) {
 	for _, h := range hits {
 		r := w.lot.Rules[h.Program]
-		rules, scopes, events = append(rules, r.ID.String()), append(scopes, r.mode), append(events, h.EventID[:])
+		rules, scopes, events = append(rules, r.ID.String()), append(scopes, r.scope), append(events, h.EventID[:])
 	}
 	return rules, scopes, events
 }
 
-// key nhận diện một dòng sổ khớp trong lô. Mỗi luật chỉ có một chế độ trong một
+// key nhận diện một dòng sổ khớp trong lô. Mỗi luật chỉ có một sổ trong một
 // lần ghi, nên không cần scope.
 type key struct {
 	rule  uuid.UUID
@@ -192,6 +213,9 @@ func (w *write) matches(ctx context.Context, found []eventread.Match) error {
 		return err
 	}
 	stop := int64(2 * w.opts.DailyMatches) // Trần cuối của một ngày (mục 4.2).
+	if w.lot.preview {
+		stop = previewLimit // Trần riêng của một lượt chạy thử (mục 3.2).
+	}
 	for i := range w.lot.Rules {
 		// Luật đã chạm trần từ trước thì cả lát này chưa phủ, kể cả khi không có kết
 		// quả nào. Chỉ đánh dấu lát có kết quả thì mỗi lát lẻ tẻ sinh một khoảng
@@ -204,6 +228,12 @@ func (w *write) matches(ctx context.Context, found []eventread.Match) error {
 	}
 	if hits, err = w.applyLimits(ctx, hits, used, stop); err != nil {
 		return err
+	}
+	// Chỉ tính khi lát này có kết quả mới: hết tấn công thì không còn gì bị hạn chế.
+	for _, h := range hits {
+		if w.lot.Rules[h.Program].alerting() && used[h.Program] >= int64(w.opts.DailyMatches) {
+			w.noisy[h.Program] = true
+		}
 	}
 	fresh, err := w.insert(ctx, hits)
 	if err != nil {
@@ -224,13 +254,13 @@ const dayStartSQL = `((now() AT TIME ZONE 'UTC') - make_interval(secs => $3))::d
 // im lặng tới hết ngày.
 func (w *write) usage(ctx context.Context) ([]int64, error) {
 	used := make([]int64, len(w.lot.Rules))
-	if w.lot.gap {
-		used[0] = w.held[0].matches // Quét bù mỗi lần một luật.
+	if w.lot.bounded() {
+		used[0] = w.held[0].matches // Quét bù và chạy thử mỗi lần một luật.
 		return used, nil
 	}
 	rules, scopes, index := make([]string, 0, len(used)), make([]string, 0, len(used)), make(map[uuid.UUID]int, len(used))
 	for i, r := range w.lot.Rules {
-		rules, scopes, index[r.ID] = append(rules, r.ID.String()), append(scopes, r.mode), i
+		rules, scopes, index[r.ID] = append(rules, r.ID.String()), append(scopes, r.scope), i
 	}
 	err := each(ctx, w.tx, func(rows *sql.Rows) error {
 		var (
@@ -251,18 +281,15 @@ func (w *write) usage(ctx context.Context) ([]int64, error) {
 }
 
 // hits giữ kết quả của các luật ghi được, tính cảnh báo cho từng kết quả và sắp
-// theo khoá chính của sổ khớp để hai giao dịch chèn theo cùng thứ tự.
+// theo khoá chính của sổ khớp để hai giao dịch chèn theo cùng thứ tự. found là kết
+// quả đọc được của lát đang ghi; trả các kết quả còn phải ghi, không có lỗi.
 //
-// Mọi kết quả cùng luật và cùng thực thể trong một lần ghi vào chung cửa sổ gộp
-// của sự kiện mới nhất (mục 8.1): cuộc tấn công vắt qua 03:00 mà tới cùng một lát
-// thì vẫn là một cảnh báo.
+// Cửa sổ gộp lấy theo giờ phát sinh của chính sự kiện, nên mỗi luật, thực thể và cửa
+// sổ có đúng một cảnh báo (mục 8.1), dù một lần ghi ôm bao nhiêu cửa sổ: lát quét bù
+// dài tới 6 giờ, dồn mọi kết quả vào cửa sổ của sự kiện mới nhất thì người xử lý chỉ
+// thấy một cảnh báo cho nhiều đợt cách nhau hàng giờ.
 func (w *write) hits(found []eventread.Match) []hit {
-	type group struct {
-		rule   int
-		entity string
-	}
 	var hits []hit
-	latest := make(map[group]time.Time)
 	entity := func(m eventread.Match) string {
 		if w.lot.Rules[m.Program].perEvent {
 			return m.EventID.String() // Mỗi sự kiện một cảnh báo.
@@ -270,14 +297,11 @@ func (w *write) hits(found []eventread.Match) []hit {
 		return m.Entity
 	}
 	for _, m := range found {
+		// Luật đã đổi giữa lúc đọc và lúc ghi: kết quả đọc bằng phiên bản cũ thì bỏ.
 		if w.held[m.Program].state != current {
 			continue
 		}
 		hits = append(hits, hit{Match: m})
-		g := group{m.Program, entity(m)}
-		if at, ok := latest[g]; !ok || m.Time.After(at) {
-			latest[g] = m.Time
-		}
 	}
 	for i := range hits {
 		h := &hits[i]
@@ -285,9 +309,14 @@ func (w *write) hits(found []eventread.Match) []hit {
 		// Tính ID từ thực thể đầy đủ: hai đường dẫn dài chỉ khác nhau ở đuôi là hai
 		// cảnh báo. Chỉ phần để hiển thị mới bị cắt.
 		h.entity = alertcontract.Clean(full, alertcontract.MaxEntityValue)
-		if r := w.lot.Rules[h.Program]; r.alerting() {
-			h.window = alertcontract.WindowStart(latest[group{h.Program, full}], w.opts.GroupStart, r.groupLen)
+		switch r := w.lot.Rules[h.Program]; {
+		case r.alerting():
+			h.window = alertcontract.WindowStart(h.Time, w.opts.GroupStart, r.groupLen)
 			h.alert = alertcontract.NewAlertID(r.ID, h.window, full)
+		case w.lot.preview:
+			// ID tính bằng mã lượt thử thay cho mã luật, nên không trùng cảnh báo thật nào.
+			// Cửa sổ tính như luật đang Bật, để số cảnh báo dự đoán đúng với số sẽ sinh.
+			h.predicted = alertcontract.NewAlertID(r.task, alertcontract.WindowStart(h.Time, w.opts.GroupStart, r.groupLen), full)
 		}
 	}
 	slices.SortFunc(hits, func(a, b hit) int {
@@ -408,8 +437,11 @@ func (w *write) insert(ctx context.Context, hits []hit) ([]hit, error) {
 		versions[i], entities[i] = int64(w.lot.Rules[h.Program].Version), h.entity
 		agents[i], groups[i] = h.AgentID.String(), h.GroupID.String()
 		times[i], expires[i] = h.Time, h.ExpiresAt
-		if h.alert != (alertcontract.AlertID{}) {
-			alerts[i] = h.alert[:] // Để nil thì cột là NULL: kết quả Chạy thử không thuộc cảnh báo nào.
+		switch { // Để nil thì cột là NULL: kết quả Chạy thử không thuộc cảnh báo nào.
+		case h.alert != (alertcontract.AlertID{}):
+			alerts[i] = h.alert[:]
+		case h.predicted != (alertcontract.AlertID{}):
+			alerts[i] = h.predicted[:] // Lượt chạy thử: để đếm số cảnh báo dự kiến.
 		}
 	}
 	added := make(map[key]bool, n)
@@ -439,7 +471,7 @@ func (w *write) insert(ctx context.Context, hits []hit) ([]hit, error) {
 
 // count cộng số kết quả mới. Trang Luật hiện số này và usage đọc lại nó.
 func (w *write) count(ctx context.Context, fresh []hit) error {
-	if w.lot.gap {
+	if w.lot.bounded() {
 		n := 0
 		for _, h := range fresh {
 			if !h.capped {
@@ -447,17 +479,35 @@ func (w *write) count(ctx context.Context, fresh []hit) error {
 			}
 		}
 		if _, err := w.tx.ExecContext(ctx, `UPDATE scan_task SET matches = matches + $2 WHERE task_id = $1`, w.lot.Rules[0].task, n); err != nil {
-			return fmt.Errorf("cộng số kết quả của khoảng trống: %w", err)
+			return fmt.Errorf("cộng số kết quả của việc quét: %w", err)
+		}
+		if w.lot.preview {
+			return countPredicted(ctx, w.tx, w.lot.Rules[0])
 		}
 		return nil
 	}
-	rules, scopes, _ := w.ids(slices.DeleteFunc(slices.Clone(fresh), func(h hit) bool { return h.capped }))
+	stored := slices.DeleteFunc(slices.Clone(fresh), func(h hit) bool { return h.capped })
+	rules, scopes, _ := w.ids(stored)
 	if _, err := w.tx.ExecContext(ctx, `
 		INSERT INTO rule_day AS d (rule_id, scope, day, matches)
 		SELECT rule_id, scope, `+dayStartSQL+`, count(*) FROM unnest($1::uuid[], $2::text[]) AS u(rule_id, scope)
 		GROUP BY rule_id, scope ORDER BY rule_id, scope
 		ON CONFLICT (rule_id, scope, day) DO UPDATE SET matches = d.matches + EXCLUDED.matches`, rules, scopes, w.opts.GroupStart.Seconds()); err != nil {
 		return fmt.Errorf("cộng số kết quả trong ngày: %w", err)
+	}
+	// Cùng số đó chia theo nhóm Máy, cho người chỉ được xem một số nhóm (mục 11).
+	groups := make([]string, len(stored))
+	for i, h := range stored {
+		groups[i] = h.GroupID.String()
+	}
+	if _, err := w.tx.ExecContext(ctx, `
+		INSERT INTO rule_day_group AS d (rule_id, scope, day, group_id, matches)
+		SELECT rule_id, scope, `+dayStartSQL+`, group_id, count(*)
+		FROM unnest($1::uuid[], $2::text[], $4::uuid[]) AS u(rule_id, scope, group_id)
+		GROUP BY rule_id, scope, group_id ORDER BY rule_id, scope, group_id
+		ON CONFLICT (rule_id, scope, day, group_id) DO UPDATE SET matches = d.matches + EXCLUDED.matches`,
+		rules, scopes, w.opts.GroupStart.Seconds(), groups); err != nil {
+		return fmt.Errorf("cộng số kết quả trong ngày theo nhóm: %w", err)
 	}
 	return nil
 }
@@ -470,7 +520,7 @@ const nextRunSQL = `CASE WHEN $4 THEN clock_timestamp()
 
 // advanceSQL dời mốc, trả việc và hẹn giờ chạy kế tiếp. $1: các việc, $2: mốc mới,
 // $3: có đọc kho hay không, $4: chạy tiếp ngay, $5: tăng đôi lát hay không, $6: trần
-// độ dài lát (giây).
+// độ dài lát (giây), $7: lát 1 giây vừa quá nặng nên đưa lát của việc về 1 giây.
 const advanceSQL = `
 UPDATE scan_task t SET scan_from = $2,
   state = CASE WHEN t.scan_to <= $2 THEN 'done' ELSE t.state END, -- scan_to là NULL với luật đang chạy, nên luôn giữ nguyên.
@@ -478,7 +528,7 @@ UPDATE scan_task t SET scan_from = $2,
   -- Lát rỗng chưa chứng minh luật đọc được, nên không xoá số lần lỗi.
   failures = CASE WHEN $3 THEN 0 ELSE t.failures END,
   last_error = CASE WHEN $3 THEN NULL ELSE t.last_error END,
-  slice_seconds = CASE WHEN $5 THEN greatest(t.slice_seconds, least(t.slice_seconds * 2, $6::integer)) ELSE t.slice_seconds END,
+  slice_seconds = CASE WHEN $7 THEN 1 WHEN $5 THEN greatest(t.slice_seconds, least(t.slice_seconds * 2, $6::integer)) ELSE t.slice_seconds END,
   claim_id = NULL, claimed_until = NULL, last_ok_at = clock_timestamp(), next_run_at = ` + nextRunSQL + `
 FROM rule r JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
 WHERE t.task_id = ANY($1::uuid[]) AND r.rule_id = t.rule_id`
@@ -490,30 +540,108 @@ WHERE t.task_id = ANY($1::uuid[]) AND r.rule_id = t.rule_id`
 func (w *write) advance(ctx context.Context, took time.Duration) error {
 	read := !w.slice.Empty()
 	longest := w.opts.MaxSlice
-	if w.lot.gap {
+	if w.lot.bounded() {
 		longest = maxBackfillSlice
 	}
 	if tasks := w.tasks(current); len(tasks) > 0 {
-		if _, err := w.tx.ExecContext(ctx, advanceSQL, tasks, w.slice.To, read, w.lot.gap || w.lot.full(w.slice),
-			read && !w.slice.Compact && took < quickRead, int64(longest/time.Second)); err != nil {
+		// Trần ít nhất 2 giây: EDR_DETECTION_ENGINE_MAX_SLICE = 1s thì lát vẫn phải lớn lại
+		// được khỏi 1 giây, không thì luật từng quá nặng đi một mình mãi. Lát đọc thật vẫn
+		// bị MaxSlice chặn ở Claim.
+		if _, err := w.tx.ExecContext(ctx, advanceSQL, tasks, w.slice.To, read, w.lot.bounded() || w.lot.full(w.slice),
+			read && !w.slice.Compact && took < quickRead, int64(max(longest, 2*minSlice)/time.Second), w.lot.narrowed); err != nil {
 			return fmt.Errorf("dời mốc: %w", err)
 		}
 	}
 	var err error
-	if w.blamed, err = tooHeavy(ctx, w.tx, w.lot, w.held, tooMany, w.slice, tooManyCode); err != nil {
+	if w.blamed, err = tooHeavy(ctx, w.tx, w.lot, w.held, tooMany, w.slice, tooManyCode, &w.found); err != nil {
 		return err
 	}
 	if err := release(ctx, w.tx, w.tasks(changed)); err != nil {
 		return err
 	}
 	for i, r := range w.lot.Rules {
-		if w.over[i] && read && w.held[i].state == current {
-			if err := extendGap(ctx, w.tx, r, "overflow", "waiting", w.slice); err != nil {
+		switch {
+		case w.held[i].state != current:
+		case w.lot.preview: // Lượt thử không sinh khoảng trống: chỉ tự ghi là chưa đủ, và có thể đã xong.
+			if err := settlePreview(ctx, w.tx, r, w.over[i]); err != nil {
+				return err
+			}
+		case read:
+			if w.over[i] {
+				if err := extendGap(ctx, w.tx, r, "overflow", "waiting", w.slice); err != nil {
+					return err
+				}
+			}
+			if w.over[i] || w.noisy[i] {
+				w.found = append(w.found, problem{what: ruleUncovered, rule: r.ID})
+			}
+			if err := w.lose(ctx, r); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// lose ghi phần của lát đã quá hạn lưu trước khi được đọc thành khoảng trống 'lost' của
+// luật r (06.16 mục 7). Lát vẫn được đọc và dời mốc như thường, vì luồng giữ lâu hơn
+// còn đọc được; dòng này để người dùng không tưởng đoạn đó đã được quét đủ.
+//
+// Khoảng 'released' không ghi: nó tính từ lúc bật luật, nên phần đầu thường quá hạn mà
+// không chứa dòng nào vừa gỡ. Trả lỗi PostgreSQL.
+func (w *write) lose(ctx context.Context, r Rule) error {
+	if w.lot.reason == "released" || !w.slice.From.Before(w.lot.expiredBefore) {
+		return nil
+	}
+	// Đoạn người dùng xin quét lại đã được xét một lần, nên quá hạn không làm sót gì.
+	if w.lot.reason != "manual" {
+		w.found = append(w.found, problem{what: ruleExpired, rule: r.ID})
+	}
+	_, err := recordExpired(ctx, w.tx, r, w.slice.From, earlier(w.slice.To, w.lot.expiredBefore))
+	return err
+}
+
+// unrecordedSQL trả các phần của đoạn [$2, $3) chưa có dòng 'expired' nào của cùng luật
+// phủ tới. $1: việc đang ghi, để lấy luật, only_ranges và context_to của nó. Các phần trả
+// về là phép trừ tập đoạn (multirange) của PostgreSQL, nên rỗng khi cả đoạn đã ghi.
+const unrecordedSQL = `
+SELECT lower(part), upper(part) FROM scan_task s CROSS JOIN LATERAL unnest(
+  tstzmultirange(tstzrange($2, $3)) - coalesce((
+    SELECT range_agg(tstzrange(e.scan_from, e.scan_to)) FROM scan_task e
+    WHERE e.rule_id = s.rule_id AND e.kind = 'gap' AND e.reason = 'expired' AND e.scan_to > $2 AND e.scan_from < $3
+      AND e.only_ranges IS NOT DISTINCT FROM s.only_ranges AND e.context_to IS NOT DISTINCT FROM s.context_to
+  ), '{}'::tstzmultirange)) AS part
+WHERE s.task_id = $1
+ORDER BY 1`
+
+// recordExpired ghi đoạn [from, to) của luật r là đã mất vì quá hạn lưu, bỏ những phần đã
+// ghi. Lượt dọn ghi phần quá hạn của đoạn chưa ai quét, rồi lượt quét bù đọc lại đúng đoạn
+// đó: không bỏ phần đã ghi thì trang Luật hiện hai dòng "đã mất" chồng nhau.
+//
+// Tham số:
+//   - r:        luật và việc mang phạm vi của đoạn (only_ranges, context_to).
+//   - from, to: đoạn giờ ghi kho đã quá hạn; from trước to.
+//
+// Trả số đoạn vừa ghi (0: đã ghi từ trước) và lỗi PostgreSQL.
+func recordExpired(ctx context.Context, tx *sql.Tx, r Rule, from, to time.Time) (int, error) {
+	var parts []eventread.Slice
+	// Đọc hết rồi mới ghi: một kết nối PostgreSQL không chạy được câu ghi khi câu đọc còn mở.
+	if err := each(ctx, tx, func(rows *sql.Rows) error {
+		var part eventread.Slice
+		if err := rows.Scan(&part.From, &part.To); err != nil {
+			return err
+		}
+		parts = append(parts, part)
+		return nil
+	}, unrecordedSQL, r.task, from, to); err != nil {
+		return 0, fmt.Errorf("đọc phần đã ghi là mất: %w", err)
+	}
+	for _, part := range parts {
+		if err := extendGap(ctx, tx, r, "expired", "lost", part); err != nil {
+			return 0, err
+		}
+	}
+	return len(parts), nil
 }
 
 // tasks trả ID các việc đang ở tình trạng s.
@@ -548,19 +676,37 @@ func release(ctx context.Context, tx *sql.Tx, tasks []string) error {
 // Chỉ nối vào khoảng không có bản nào đang giữ. Kéo dài một khoảng đang được quét
 // thì bản quét nó có thể báo xong cả phần vừa thêm mà chưa đọc.
 //
+// Lát đọc gọn còn nối vào khoảng kết thúc trước nó không quá compactJoin. Trong một
+// đợt dò, giữa hai lần đọc gọn thường có vài giây chưa có lô nào của Agent nên đọc
+// thường được; đòi liền nhau thì gần như chu kỳ nào cũng thêm một dòng. Khoảng nối
+// phủ luôn mấy giây đã đọc đủ đó: quét bù đọc lại chúng và sổ khớp bỏ phần đã báo.
+//
 // Tham số:
 //   - r:             luật và việc đang ghi. Khoảng mới mang theo only_ranges và
 //     context_to của việc đó, để phần còn lại của một lượt quét bù sau gỡ chặn
 //     vẫn chỉ xét phần vừa gỡ.
-//   - reason, state: lý do và trạng thái đầu (mục 7).
+//   - reason, state: lý do và trạng thái đầu (mục 7). Khoảng 'lost' không còn gì để
+//     làm, nên mang luôn finished_at để việc dọn tính tuổi từ lần ghi cuối.
 //   - slice:         đoạn chưa được quét đủ.
+//
+// Đoạn sinh ra khi luật đang Bật cảnh báo (r.mode) được đánh dấu alert_only: chỉ quét khi
+// luật đang Bật (mục 7). Chỉ nối vào khoảng cùng dấu, để phần của lúc Chạy thử không kéo
+// theo phần của lúc Bật.
 func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, slice eventread.Slice) error {
+	// Khoảng 'lost' không ai quét nữa nên không giữ dấu, để các phần đã mất vẫn nối được
+	// với nhau dù bên ghi có biết chế độ hay không (lượt dọn thì không).
+	alertOnly := state != "lost" && r.mode == "alert"
+	nearest := slice.From // Khoảng được nối phải kết thúc trong đoạn [nearest, slice.From].
+	if slice.Compact {
+		nearest = slice.From.Add(-compactJoin)
+	}
 	result, err := tx.ExecContext(ctx, `
-		UPDATE scan_task SET scan_to = $5 WHERE task_id = (
+		UPDATE scan_task SET scan_to = $5, finished_at = CASE WHEN state = 'lost' THEN clock_timestamp() END WHERE task_id = (
 		  SELECT g.task_id FROM scan_task g JOIN scan_task s ON s.task_id = $1
-		  WHERE g.rule_id = s.rule_id AND g.kind = 'gap' AND g.reason = $2 AND g.state = $3 AND g.scan_to = $4 AND g.claim_id IS NULL
+		  WHERE g.rule_id = s.rule_id AND g.kind = 'gap' AND g.reason = $2 AND g.state = $3 AND g.scan_to BETWEEN $6 AND $4 AND g.claim_id IS NULL
 		    AND g.only_ranges IS NOT DISTINCT FROM s.only_ranges AND g.context_to IS NOT DISTINCT FROM s.context_to
-		  ORDER BY g.task_id LIMIT 1 FOR UPDATE OF g)`, r.task, reason, state, slice.From, slice.To)
+		    AND g.alert_only = $7
+		  ORDER BY g.scan_to DESC, g.task_id LIMIT 1 FOR UPDATE OF g)`, r.task, reason, state, slice.From, slice.To, nearest, alertOnly)
 	if err != nil {
 		return fmt.Errorf("nối khoảng trống %s: %w", reason, err)
 	}
@@ -568,9 +714,10 @@ func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, sl
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to)
-		SELECT $2, rule_id, 'gap', $3, $4, $5, $6, only_ranges, context_to FROM scan_task WHERE task_id = $1`,
-		r.task, uuid.New(), reason, state, slice.From, slice.To); err != nil {
+		INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to, finished_at, alert_only)
+		SELECT $2, rule_id, 'gap', $3, $4::text, $5, $6, only_ranges, context_to, CASE WHEN $4::text = 'lost' THEN clock_timestamp() END, $7
+		FROM scan_task WHERE task_id = $1`,
+		r.task, uuid.New(), reason, state, slice.From, slice.To, alertOnly); err != nil {
 		return fmt.Errorf("ghi khoảng trống %s: %w", reason, err)
 	}
 	return nil
