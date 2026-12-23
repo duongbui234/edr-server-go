@@ -1,9 +1,9 @@
 package detectionengine
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"sync/atomic"
 	"testing"
@@ -37,11 +37,12 @@ func TestHoldsWatchReportsAfterFiveMinutes(t *testing.T) {
 			}
 			return eventread.Holds{}, nil
 		})
+		var log bytes.Buffer // Chỉ vòng canh ghi; đọc sau khi nó đã dừng.
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			runHoldsWatch(ctx, watch, fetch, func(context.Context) error { reports.Add(1); return nil },
-				slog.New(slog.NewTextHandler(io.Discard, nil)))
+				slog.New(slog.NewTextHandler(&log, nil)))
 		}()
 		sleep := func(d time.Duration) {
 			time.Sleep(d)
@@ -65,6 +66,8 @@ func TestHoldsWatchReportsAfterFiveMinutes(t *testing.T) {
 		require.Equal(t, seen, reports.Load(), "chuỗi lỗi mới phải đủ 5 phút")
 		stop()
 		<-done // Vòng không dừng thì synctest báo bế tắc.
+		// Không lượt quét nào hỏi, nên chỉ vòng canh ghi được vì sao không lấy được.
+		require.Contains(t, log.String(), errNoHolds.Error())
 	})
 }
 

@@ -88,7 +88,11 @@ func runHoldsWatch(ctx context.Context, watch *holdsWatch, fetch ledger.FetchHol
 		case <-ticker.C:
 		}
 		if watch.idle() {
-			_, _ = fetch(ctx) // Kết quả đã được watch ghi; lượt quét là bên ghi log lỗi này.
+			// Không lượt quét nào đang hỏi nên không ai khác ghi vì sao hỏng. Nhiều nhất một
+			// dòng mỗi holdsProbeIdle. Đang dừng thì lời gọi bị huỷ là chuyện thường.
+			if _, err := fetch(ctx); err != nil && ctx.Err() == nil {
+				log.WarnContext(ctx, "không lấy được phạm vi bị chặn", "err", err)
+			}
 		}
 		if !watch.down() {
 			continue
