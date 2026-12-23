@@ -297,6 +297,16 @@ test("Phase 3 · Luật mới chạy thử, tạm dừng, chạy lại; bật lu
     await press("Chạy thử", "Chạy thử");
     await press("Tạm dừng", "Tạm dừng");
     await press("Chạy lại (Chạy thử)", "Chạy thử");
+    // Chạy lại để lại khoảng trống chờ quyết, và console hỏi ngay có quét bù không (ticket 12). Hỏi server trước
+    // khi chờ hộp: ba bước trên xong trong cùng một giây thì đoạn rỗng và không có gì để hỏi.
+    const scans = await (await context.request.get(`/api/v1/rules/${trialled}/scans`)).json() as
+      { items: { reason: string; state: string }[] };
+    if (scans.items.some((s) => s.reason === "paused" && s.state === "waiting")) {
+      await page.getByRole("dialog", { name: "Quét bù đoạn vừa tạm dừng?" }).getByRole("button", { name: "Để sau" })
+        .click({ timeout: 15_000 });
+      await expect(page.getByRole("region", { name: "Khoảng trống phát hiện" }).getByRole("row", { name: /Tạm dừng/ }))
+        .toContainText("Chờ quyết");
+    }
     await press("Bật cảnh báo", "Bật cảnh báo"); // Đã chạy thử nên không hỏi gì.
     await press("Tạm dừng", "Tạm dừng"); // Không để luật của ca này chạy tiếp.
 

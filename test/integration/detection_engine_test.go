@@ -287,7 +287,8 @@ func TestEngineServesRulesToAPIGateway(t *testing.T) {
 }
 
 // Dữ liệu bị chặn sau khôi phục (ADR 0008) không sinh cảnh báo nào cho tới khi người
-// quản trị gỡ chặn. Lúc gỡ, sổ khớp ghi lại khoảng chưa xét để quét bù (mục 4.6).
+// quản trị gỡ chặn. Lúc gỡ, sổ khớp ghi lại khoảng chưa xét và engine tự quét bù nó
+// (mục 4.6, 7).
 func TestEngineIgnoresHeldRecordsUntilReleased(t *testing.T) {
 	t.Parallel()
 	store := requireEventSink(t).store
@@ -308,12 +309,16 @@ func TestEngineIgnoresHeldRecordsUntilReleased(t *testing.T) {
 	require.Equal(t, eventIDFor(held, "00112233445566778899aabbccddeeff", 1, 11), messages[0].Evidence[0].EventID.String())
 
 	lab.agents.set()
+	lab.waitCount(t, rule, 4) // Số 1 và số 10 vừa gỡ được quét bù.
+	// Số đo edr_detection_gaps bỏ khoảng đã quét xong, nên đọc thẳng việc quét.
 	require.Eventually(t, func() bool {
-		gaps, _ := lab.metric(t, "edr_detection_gaps", map[string]string{"reason": "released"})
-		return gaps == 1
-	}, 30*time.Second, 100*time.Millisecond, "phần vừa gỡ phải nằm trong danh sách quét bù")
+		var done int
+		err := lab.db.QueryRowContext(t.Context(), `SELECT count(*) FROM scan_task WHERE rule_id = $1 AND reason = 'released' AND state = 'done'`,
+			rule).Scan(&done)
+		return err == nil && done == 1
+	}, 30*time.Second, 100*time.Millisecond, "phần vừa gỡ phải thành đúng một khoảng trống, quét xong")
 	store.insertAsSink(t, processRow(held, 5, time.Now(), "certutil -urlcache")) // Cùng dải số, tới sau khi gỡ.
-	lab.waitCount(t, rule, 3)
+	lab.waitCount(t, rule, 5)
 }
 
 // engineLab là môi trường của một Detection engine: database riêng, và một cầu ngắt
