@@ -759,18 +759,20 @@ check "sai mật khẩu năm lần: có đúng một cảnh báo khoá tạm (${
   eventually 30 locked_once "$locked_first"
 # Ca 3: tắt đột ngột ngay sau khi cảnh báo vào kho. Lúc này offset thường chưa tới
 # Redpanda (client gửi vài giây một lần), nên chạy lại thì bản tin được giao lần nữa
-# và sổ bản tin phải chặn nó cộng lần hai. Độ trễ về 0 rồi mới đếm, để phép đếm
-# không chạy trước bản giao lại; bản cũ còn trong group tới khi hết hạn phiên (45 giây).
+# và sổ bản tin phải chặn nó cộng lần hai. Kết luận nằm sau cảnh báo thứ hai: bản bị
+# tắt còn tên trong group tới khi hết hạn phiên (45 giây), trước đó bản mới chưa được
+# đọc gì, nên đếm ngay lúc này là đếm khi chưa có gì được giao lại.
 "${compose[@]}" kill alert-management
 "${compose[@]}" start alert-management
-check "ca 3: tắt đột ngột rồi chạy lại, group đọc hết topic alert" eventually 120 alerts_read
-check "ca 3: số lần của cảnh báo khoá tạm vẫn là 1" eventually 30 locked_once "$locked_first"
 alert_backup="$tmp/edr_alert_management.dump"
 position_saved="$(alerts "SELECT next_offset FROM alert_position WHERE topic = 'alert'")"
 require "sao lưu Alert Management ở vị trí đọc ${position_saved:-?}" \
   env EDR_RESTORE_SERVICE=alert-management "$root/scripts/lab-restore.sh" backup "$alert_backup" "${compose[@]}"
 locked_second="$(lock_account bi-khoa-2 || true)"
-check "cảnh báo thứ hai tới sau lúc sao lưu" eventually 30 locked_once "$locked_second"
+check "cảnh báo thứ hai tới sau lúc sao lưu" eventually 120 locked_once "$locked_second"
+# Bản mới đã đọc được cảnh báo thứ hai, nên đọc hết topic thì bản giao lại cũng đã xử lý.
+check "ca 3: tắt đột ngột rồi chạy lại, group đọc hết topic alert" eventually 30 alerts_read
+check "ca 3: số lần của cảnh báo thứ nhất vẫn là 1" locked_once "$locked_first"
 # Cảnh báo khoá tạm không gắn với Máy nào, nên chỉ tài khoản xem mọi nhóm thấy
 # (LLD 06.19 mục 9.2). Biết ID cũng không mở được: phải là 404, không phải 403.
 second_id="$(alert_of "$admin_jar" "$locked_second" | jq -r '.alert_id' || true)"
