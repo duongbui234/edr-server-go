@@ -55,7 +55,7 @@ func TestSliceEmpty(t *testing.T) {
 func TestScanSortsStoreErrors(t *testing.T) {
 	query, err := pipe.Parse("class_uid=1007")
 	require.NoError(t, err)
-	program, err := pipe.Compile(query, nil)
+	program, err := pipe.Compile(query, nil, 0)
 	require.NoError(t, err)
 	const (
 		heavy = "quá nặng"

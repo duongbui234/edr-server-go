@@ -119,13 +119,15 @@ func (s *Store) Horizon(ctx context.Context) (Horizon, error) {
 // compactPerEntity là số sự kiện mỗi thực thể khi đọc gọn (LLD 06.16 mục 4.2).
 const compactPerEntity = 5
 
-// Scan chạy một lô luật lọc trên một lát (LLD 06.16 mục 4.4). Mọi luật chạy chung
-// một câu truy vấn, nên 50 luật chỉ đọc kho một lần.
+// Scan chạy một lô luật trên một lát. Lô hoặc gồm toàn luật lọc (LLD 06.16 mục
+// 4.4), chạy chung một câu truy vấn nên 50 luật chỉ đọc kho một lần, hoặc đúng một
+// luật đếm (mục 4.5).
 //
 // Tham số:
 //   - ctx:      hạn của lượt đọc.
 //   - programs: truy vấn đã dịch của từng luật. Match.Program là vị trí trong đây.
-//   - slice:    lát cần đọc, theo giờ ghi kho. Lát rỗng thì không hỏi kho.
+//   - slice:    lát cần đọc, theo giờ ghi kho. Lát rỗng thì không hỏi kho. Luật đếm
+//     còn đọc slice.Until và slice.Since.
 //   - limit:    M của mục 4.2, số sự kiện nhiều nhất một luật được khớp trong lát.
 //
 // Trả ErrTooHeavy khi lát vượt thời gian, bộ nhớ của truy vấn hoặc cỡ phản hồi;
@@ -138,7 +140,20 @@ func (v *View) Scan(ctx context.Context, programs []pipe.Program, slice Slice, l
 	params := maps.Clone(v.base)
 	params["from"], params["to"] = slice.From.UTC().Format(storeTime), slice.To.UTC().Format(storeTime)
 	params["max"] = strconv.Itoa(limit + 1) // Dư một dòng để phân biệt đúng trần với bị cắt.
-	sql := filterSQL(programs, slice, params)
+	var sql string
+	for _, p := range programs {
+		window, _ := p.Counting()
+		switch {
+		case window == 0:
+		case len(programs) == 1:
+			sql = countSQL(p, slice, params)
+		default: // Sổ khớp luôn giao luật đếm một mình; tới đây là lỗi lập trình của bên gọi.
+			return Result{}, errors.New("luật đếm không chạy chung lô với luật khác")
+		}
+	}
+	if sql == "" {
+		sql = filterSQL(programs, slice, params)
+	}
 	start := time.Now()
 	rows, err := readRows[scanRow](ctx, v.store, sql, params, (limit+1)*len(programs))
 	if err != nil {
@@ -183,6 +198,19 @@ func scanFault(err error) error {
 	return fmt.Errorf("đọc lát của luật: %w", err)
 }
 
+// binder trả hàm đưa một giá trị vào params và cho chỗ giữ của nó trong câu SQL.
+func binder(params map[string]string) pipe.Bind {
+	return func(typ, value string) string {
+		name := "p" + strconv.Itoa(len(params)) // params chỉ thêm, không bớt, nên tên không trùng.
+		params[name] = value
+		return "{" + name + ":" + typ + "}"
+	}
+}
+
+// inReleased giữ dòng thuộc các khoảng vừa gỡ chặn, cho quét bù (LLD 06.16 mục 4.6).
+const inReleased = `arrayExists(h -> h.1 = agent_id AND h.2 = toUInt8(stream) AND (h.3 = '' OR h.3 = queue_epoch)
+      AND record_seq >= h.4 AND record_seq <= h.5, {only:Array(Tuple(UUID, UInt8, String, Int64, Int64))})`
+
 // carried là các cột của lần ghi đầu mà điều kiện luật, thực thể và kết quả dùng.
 // Cùng tên cột ở mọi bước, nên một điều kiện chạy được ở cả bước tìm ứng viên lẫn
 // bước áp lại.
@@ -196,11 +224,7 @@ var carried = []string{
 // Phần chữ ghép vào câu chỉ gồm hằng trong mã, số thứ tự luật và biểu thức của gói
 // pipe; giá trị do người dùng gõ luôn đi qua params.
 func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) string {
-	bind := func(typ, value string) string {
-		name := "p" + strconv.Itoa(len(params)) // params chỉ thêm, không bớt, nên tên không trùng.
-		params[name] = value
-		return "{" + name + ":" + typ + "}"
-	}
+	bind := binder(params)
 	conditions, numbers := make([]string, len(programs)), make([]string, len(programs))
 	byEntity := make(map[string][]string) // Biểu thức thực thể và các luật dùng nó: các luật gộp giống nhau chung một nhánh.
 	for i, p := range programs {
@@ -219,8 +243,7 @@ func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) s
 	candidate := fresh
 	if !slice.Only.Empty() {
 		params["only"] = slice.Only.param()
-		candidate += ` AND arrayExists(h -> h.1 = agent_id AND h.2 = toUInt8(stream) AND (h.3 = '' OR h.3 = queue_epoch)
-      AND record_seq >= h.4 AND record_seq <= h.5, {only:Array(Tuple(UUID, UInt8, String, Int64, Int64))})`
+		candidate += " AND " + inReleased
 	}
 	if len(programs) == 1 {
 		// Một luật thì lọc ngay từ đầu, để lát dài của quét bù ít ứng viên. Với lô nhiều
@@ -255,7 +278,17 @@ func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) s
     FROM chosen
     -- Áp lại lát trên lần ghi đầu: bản gửi lại của sự kiện cũ không thành sự kiện mới.
     WHERE ` + inScope + ` AND ` + fresh + `
-), described AS (
+)` + describeSQL(entity, source)
+}
+
+// describeSQL là phần cuối chung của câu lọc và câu đếm: từ các dòng đã khớp dựng
+// những cột mà một cảnh báo cần (LLD 06.16 mục 4.4), rồi cắt kết quả của luật vượt
+// trần.
+//
+//   - entity: biểu thức mảng String của thực thể, đọc được trên các dòng của source.
+//   - source: bảng hoặc câu con có cột rule_no, event_id và các cột của carried.
+func describeSQL(entity, source string) string {
+	return `, described AS (
     SELECT rule_no, event_id, toString(agent_id) AS agent, toString(group_id) AS agent_group, leftUTF8(hostname, ` + strconv.Itoa(alertcontract.MaxHostname) + `) AS host,
         toUnixTimestamp64Milli(time) AS time_ms, toUnixTimestamp64Milli(expires_at) AS expires_ms,
         severity_id AS severity, JSONExtractInt(raw, 'disposition_id') AS disposition,

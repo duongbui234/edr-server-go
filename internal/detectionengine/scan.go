@@ -198,7 +198,7 @@ func compile(r ledger.Rule) (pipe.Program, error) {
 	if err != nil {
 		return pipe.Program{}, pipe.ErrInvalid
 	}
-	program, err := pipe.Compile(query, r.EntityFields)
+	program, err := pipe.Compile(query, r.EntityFields, r.Window)
 	if err != nil {
 		return pipe.Program{}, fmt.Errorf("%w: có trường thực thể không dịch được", pipe.ErrInvalid)
 	}
