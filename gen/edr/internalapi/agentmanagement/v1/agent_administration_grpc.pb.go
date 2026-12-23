@@ -25,6 +25,7 @@ const (
 	AgentAdministrationService_EmergencyRevokeCertificate_FullMethodName = "/edr.internal.agentmanagement.v1.AgentAdministrationService/EmergencyRevokeCertificate"
 	AgentAdministrationService_ListMachines_FullMethodName               = "/edr.internal.agentmanagement.v1.AgentAdministrationService/ListMachines"
 	AgentAdministrationService_GetMachine_FullMethodName                 = "/edr.internal.agentmanagement.v1.AgentAdministrationService/GetMachine"
+	AgentAdministrationService_GetConnectionIps_FullMethodName           = "/edr.internal.agentmanagement.v1.AgentAdministrationService/GetConnectionIps"
 	AgentAdministrationService_GetReceiveGapCounts_FullMethodName        = "/edr.internal.agentmanagement.v1.AgentAdministrationService/GetReceiveGapCounts"
 	AgentAdministrationService_ListAgentGroups_FullMethodName            = "/edr.internal.agentmanagement.v1.AgentAdministrationService/ListAgentGroups"
 	AgentAdministrationService_CreateAgentGroup_FullMethodName           = "/edr.internal.agentmanagement.v1.AgentAdministrationService/CreateAgentGroup"
@@ -47,6 +48,11 @@ type AgentAdministrationServiceClient interface {
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
 	ListMachines(ctx context.Context, in *ListMachinesRequest, opts ...grpc.CallOption) (*ListMachinesResponse, error)
 	GetMachine(ctx context.Context, in *GetMachineRequest, opts ...grpc.CallOption) (*GetMachineResponse, error)
+	// Chi tiết cảnh báo lấy IP kết nối của nhiều bản cài trong một lời gọi (06.1
+	// "IP kết nối của Máy"). Cùng quyền đọc Máy. Bản cài ngoài phạm vi, không tồn
+	// tại hoặc chưa có IP thì không có trong kết quả. Lỗi INVALID_ARGUMENT khi quá
+	// 1000 ID hoặc ID sai dạng; UNAVAILABLE khi đọc PostgreSQL lỗi.
+	GetConnectionIps(ctx context.Context, in *GetConnectionIpsRequest, opts ...grpc.CallOption) (*GetConnectionIpsResponse, error)
 	// GetReceiveGapCounts đếm khoảng mất (agent_receive_gap) theo loại, chỉ
 	// trên bản cài thuộc nhóm trong phạm vi actor, cho trang Tình trạng thu
 	// thập. Lỗi: PERMISSION_DENIED khi actor thiếu quyền, UNAVAILABLE khi
@@ -105,6 +111,16 @@ func (c *agentAdministrationServiceClient) GetMachine(ctx context.Context, in *G
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetMachineResponse)
 	err := c.cc.Invoke(ctx, AgentAdministrationService_GetMachine_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentAdministrationServiceClient) GetConnectionIps(ctx context.Context, in *GetConnectionIpsRequest, opts ...grpc.CallOption) (*GetConnectionIpsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetConnectionIpsResponse)
+	err := c.cc.Invoke(ctx, AgentAdministrationService_GetConnectionIps_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -221,6 +237,11 @@ type AgentAdministrationServiceServer interface {
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
 	ListMachines(context.Context, *ListMachinesRequest) (*ListMachinesResponse, error)
 	GetMachine(context.Context, *GetMachineRequest) (*GetMachineResponse, error)
+	// Chi tiết cảnh báo lấy IP kết nối của nhiều bản cài trong một lời gọi (06.1
+	// "IP kết nối của Máy"). Cùng quyền đọc Máy. Bản cài ngoài phạm vi, không tồn
+	// tại hoặc chưa có IP thì không có trong kết quả. Lỗi INVALID_ARGUMENT khi quá
+	// 1000 ID hoặc ID sai dạng; UNAVAILABLE khi đọc PostgreSQL lỗi.
+	GetConnectionIps(context.Context, *GetConnectionIpsRequest) (*GetConnectionIpsResponse, error)
 	// GetReceiveGapCounts đếm khoảng mất (agent_receive_gap) theo loại, chỉ
 	// trên bản cài thuộc nhóm trong phạm vi actor, cho trang Tình trạng thu
 	// thập. Lỗi: PERMISSION_DENIED khi actor thiếu quyền, UNAVAILABLE khi
@@ -256,6 +277,9 @@ func (UnimplementedAgentAdministrationServiceServer) ListMachines(context.Contex
 }
 func (UnimplementedAgentAdministrationServiceServer) GetMachine(context.Context, *GetMachineRequest) (*GetMachineResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetMachine not implemented")
+}
+func (UnimplementedAgentAdministrationServiceServer) GetConnectionIps(context.Context, *GetConnectionIpsRequest) (*GetConnectionIpsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetConnectionIps not implemented")
 }
 func (UnimplementedAgentAdministrationServiceServer) GetReceiveGapCounts(context.Context, *GetReceiveGapCountsRequest) (*GetReceiveGapCountsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetReceiveGapCounts not implemented")
@@ -377,6 +401,24 @@ func _AgentAdministrationService_GetMachine_Handler(srv interface{}, ctx context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentAdministrationServiceServer).GetMachine(ctx, req.(*GetMachineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentAdministrationService_GetConnectionIps_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetConnectionIpsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentAdministrationServiceServer).GetConnectionIps(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentAdministrationService_GetConnectionIps_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentAdministrationServiceServer).GetConnectionIps(ctx, req.(*GetConnectionIpsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -583,6 +625,10 @@ var AgentAdministrationService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetMachine",
 			Handler:    _AgentAdministrationService_GetMachine_Handler,
+		},
+		{
+			MethodName: "GetConnectionIps",
+			Handler:    _AgentAdministrationService_GetConnectionIps_Handler,
 		},
 		{
 			MethodName: "GetReceiveGapCounts",

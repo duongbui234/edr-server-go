@@ -77,11 +77,14 @@ func (p *StatusPublisher) Close(ctx context.Context) error {
 }
 
 // opened giữ đúng cặp do OpenSession chấp nhận, dùng giờ nhận Hello hợp lệ.
-// Bên gọi phải defer closed trước khi đọc mốc hoặc gửi HelloResult.
-func (p *StatusPublisher) opened(agentID, sessionID string, observedAt int64) {
+// connectionIP là địa chỉ peer của kết nối (connectionIP(ctx)), rỗng khi không
+// đọc được; mọi quan sát sau của phiên mang lại giá trị này. Bên gọi phải defer
+// closed trước khi đọc mốc hoặc gửi HelloResult.
+func (p *StatusPublisher) opened(agentID, sessionID, connectionIP string, observedAt int64) {
 	observation := &amv1.AgentPresenceObservation{
 		Session:          &amv1.SessionRef{AgentId: agentID, SessionId: sessionID},
 		ObservedAtUnixMs: observedAt,
+		ConnectionIp:     connectionIP, // Đi cùng cả bản gộp, để bản tin nối bị mất vẫn được bù.
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -95,7 +98,10 @@ func (p *StatusPublisher) observed(sessionID string, observedAt int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if previous := p.active[sessionID]; previous != nil && observedAt > previous.GetObservedAtUnixMs() {
-		p.active[sessionID] = &amv1.AgentPresenceObservation{Session: previous.GetSession(), ObservedAtUnixMs: observedAt}
+		p.active[sessionID] = &amv1.AgentPresenceObservation{
+			Session: previous.GetSession(), ObservedAtUnixMs: observedAt,
+			ConnectionIp: previous.GetConnectionIp(), // IP của kết nối không đổi trong một phiên.
+		}
 	}
 }
 

@@ -112,6 +112,7 @@ func (g *gateway) getMachine(w http.ResponseWriter, r *http.Request, session *ia
 	}
 	detail := struct {
 		machineJSON
+		ConnectionIP          *string                   `json:"connection_ip"` // IP nguồn Gateway thấy ở lần kết nối gần nhất; null khi chưa biết.
 		OSVersion             string                    `json:"os_version"`
 		SessionOpenedAt       *time.Time                `json:"session_opened_at"`
 		Certificate           *machineCertificateJSON   `json:"certificate"`
@@ -119,6 +120,7 @@ func (g *gateway) getMachine(w http.ResponseWriter, r *http.Request, session *ia
 		Installations         []machineInstallationJSON `json:"installations"`
 	}{
 		machineJSON: toMachineJSON(out.GetMachine()), OSVersion: out.GetOsVersion(),
+		ConnectionIP:    optionalMachineText(out.GetConnectionIp()),
 		SessionOpenedAt: optionalTime(out.GetSessionOpenedAt()), Certificate: toMachineCertificateJSON(out.GetCertificate()),
 		UninstallSecretStatus: optionalMachineText(out.GetUninstallSecretStatus()),
 		Installations:         make([]machineInstallationJSON, 0, len(out.GetInstallations())),

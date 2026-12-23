@@ -52,6 +52,7 @@ function detail(machine: Machine, serial_hex: string): MachineDetail {
   return {
     ...machine,
     os_version: "Windows 11 Pro",
+    connection_ip: "10.20.30.40",
     session_opened_at: null,
     certificate,
     uninstall_secret_status: "pending_confirmation",
@@ -825,6 +826,7 @@ test("bảng mặc định có sáu cột, ngăn chi tiết có mục thu thập
 
   const connection = detailSection(panel, "Kết nối");
   await expect(fieldValue(connection, "Tình trạng kết nối")).toHaveText("Online");
+  await expect(fieldValue(connection, "IP kết nối")).toHaveText("10.20.30.40");
   await expect(fieldValue(connection, "Vòng đời Agent")).toHaveText("Đang hoạt động");
   // Hai mốc khác nhau trong fixture; nếu ngăn lấy nhầm một trường cho cả hai, một trong hai dòng sau sẽ sai.
   expect(shownTime(sessionOpenedAt)).not.toBe(shownTime(seen.last_seen_at!));

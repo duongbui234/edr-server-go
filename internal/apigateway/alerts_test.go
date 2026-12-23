@@ -2,6 +2,7 @@ package apigateway_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -44,13 +45,21 @@ func (c *alertClient) GetAlert(_ context.Context, in *alertsv1.GetAlertRequest, 
 	return c.detail, c.err
 }
 
-// machineClient giả Agent Management cho bộ lọc theo Máy: ghi lại yêu cầu cuối và
-// trả câu trả lời đặt sẵn.
+// machineClient giả Agent Management cho bộ lọc theo Máy và cho IP kết nối: ghi
+// lại yêu cầu cuối và trả câu trả lời đặt sẵn.
 type machineClient struct {
-	am.AgentAdministrationServiceClient                        // Nhúng để các RPC khác vẫn thoả interface.
-	machine                             *am.GetMachineResponse // Hồ sơ Máy trả về.
-	err                                 error                  // Lỗi trả thay cho hồ sơ, nếu có.
-	get                                 *am.GetMachineRequest  // Yêu cầu gần nhất; nil là Gateway chưa hỏi.
+	am.AgentAdministrationServiceClient                              // Nhúng để các RPC khác vẫn thoả interface.
+	machine                             *am.GetMachineResponse       // Hồ sơ Máy trả về.
+	err                                 error                        // Lỗi trả thay cho hồ sơ, nếu có.
+	get                                 *am.GetMachineRequest        // Yêu cầu gần nhất; nil là Gateway chưa hỏi.
+	ips                                 *am.GetConnectionIpsResponse // IP trả cho GetConnectionIps.
+	askedIPs                            *am.GetConnectionIpsRequest  // Yêu cầu IP gần nhất; nil là Gateway chưa hỏi.
+}
+
+// GetConnectionIps lưu yêu cầu rồi trả ips và err đã đặt.
+func (c *machineClient) GetConnectionIps(_ context.Context, in *am.GetConnectionIpsRequest, _ ...grpc.CallOption) (*am.GetConnectionIpsResponse, error) {
+	c.askedIPs = in
+	return c.ips, c.err
 }
 
 // GetMachine lưu yêu cầu rồi trả machine và err đã đặt.
@@ -243,7 +252,7 @@ func TestGetAlertJSON(t *testing.T) {
 	w := alertGateway(t, "alerts.read", client)("/api/v1/alerts/" + sampleID)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{`+sampleJSON+`,"description":"Sai mật khẩu năm lần","agents_outside_scope":true,
-		"agents":[{"agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","group_id":"","hostname":"","last_seen_at":"2026-12-23T02:30:00.000Z"}],
+		"agents":[{"agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","group_id":"","hostname":"","last_seen_at":"2026-12-23T02:30:00.000Z","connection_ip":null}],
 		"observables":[{"name":"src_endpoint.ip","type_id":2,"value":"198.51.100.7"}],
 		"events":[{"event_id":"aa11","agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","time":"2026-12-23T02:30:00.000Z","expires_at":"2026-12-23T02:30:00.000Z","disposition_id":3},
 			{"event_id":"bb22","agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","time":"2026-12-23T02:30:00.000Z","expires_at":"2026-12-23T02:30:00.000Z","disposition_id":null}],
@@ -252,6 +261,72 @@ func TestGetAlertJSON(t *testing.T) {
 		w.Body.String())
 	require.Equal(t, sampleID, client.get.GetAlertId())
 	require.Equal(t, "read_only", client.get.GetActor().GetRole())
+}
+
+// TestGetAlertConnectionIPs kiểm cột IP kết nối của chi tiết cảnh báo (06.1 "IP
+// kết nối của Máy"): một lời gọi cho mọi bản cài, chuỗi rỗng khi chưa biết, null
+// khi không hỏi được Agent Management. Hồ sơ vẫn mở trong cả ba trường hợp.
+func TestGetAlertConnectionIPs(t *testing.T) {
+	const known, unknown = "6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11", "9a2d4c7e-1b3f-4e8a-b6c5-2f0e8d7a9c14"
+	detail := &alertsv1.GetAlertResponse{
+		Alert: sampleAlert,
+		// Bản cài đầu đổi nhóm giữa cửa sổ nên có hai dòng.
+		Agents: []*alertsv1.AlertAgent{{AgentId: known, GroupId: "a"}, {AgentId: known, GroupId: "b"}, {AgentId: unknown}},
+	}
+	for _, tc := range []struct {
+		name  string
+		admin *machineClient
+		want  []any // connection_ip của từng dòng bản cài.
+	}{
+		{"đọc được", &machineClient{ips: &am.GetConnectionIpsResponse{Items: []*am.ConnectionIp{{AgentId: known, Ip: "198.51.100.7"}}}},
+			[]any{"198.51.100.7", "198.51.100.7", ""}},
+		{"Agent Management dừng", &machineClient{err: status.Error(codes.Unavailable, "bí mật")}, []any{nil, nil, nil}},
+		{"Agent Management bản cũ", &machineClient{err: status.Error(codes.Unimplemented, "")}, []any{nil, nil, nil}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := alertGateway(t, "alerts.read", &alertClient{detail: detail}, tc.admin)("/api/v1/alerts/" + sampleID)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var body struct {
+				Agents []map[string]any `json:"agents"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			got := make([]any, 0, len(body.Agents))
+			for _, agent := range body.Agents {
+				got = append(got, agent["connection_ip"])
+			}
+			require.Equal(t, tc.want, got)
+			require.Equal(t, []string{known, unknown}, tc.admin.askedIPs.GetAgentIds(), "mỗi bản cài hỏi một lần")
+			require.Equal(t, "read_only", tc.admin.askedIPs.GetActor().GetRole(), "Agent Management lọc theo phạm vi người xem")
+			require.NotContains(t, w.Body.String(), "bí mật")
+		})
+	}
+}
+
+// TestGetAlertWithoutMachinesAsksNothing kiểm cảnh báo không gắn Máy nào (ví dụ
+// khoá tài khoản) không gọi Agent Management.
+func TestGetAlertWithoutMachinesAsksNothing(t *testing.T) {
+	admin := &machineClient{}
+	w := alertGateway(t, "alerts.read", &alertClient{detail: &alertsv1.GetAlertResponse{Alert: sampleAlert}}, admin)("/api/v1/alerts/" + sampleID)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Nil(t, admin.askedIPs)
+}
+
+// TestGetMachineConnectionIP kiểm chi tiết Máy mang IP kết nối, null khi chưa biết.
+func TestGetMachineConnectionIP(t *testing.T) {
+	for _, tc := range []struct {
+		name, ip string
+		want     any
+	}{{"đã biết", "2001:db8::7", "2001:db8::7"}, {"chưa biết", "", nil}} {
+		t.Run(tc.name, func(t *testing.T) {
+			admin := &machineClient{machine: &am.GetMachineResponse{Machine: &am.Machine{}, ConnectionIp: tc.ip}}
+			w := alertGateway(t, "machines.read", nil, admin)("/api/v1/machines/6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11")
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			require.Contains(t, body, "connection_ip")
+			require.Equal(t, tc.want, body["connection_ip"])
+		})
+	}
 }
 
 // TestAlertRoutesRefuseBadInput kiểm tham số lạ, lặp, rỗng hay sai kiểu bị trả 400

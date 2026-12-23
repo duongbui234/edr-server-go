@@ -21,6 +21,7 @@ enum AgentPresenceKind {
 message AgentPresenceObservation {
   SessionRef session = 1; // Cặp được giữ tại lúc nhận frame hợp lệ.
   int64 observed_at_unix_ms = 2; // Giờ Gateway nhận frame, giữ nguyên khi phát lại.
+  string connection_ip = 3; // IP nguồn của kết nối do Gateway đọc; rỗng khi không đọc được hoặc Gateway bản cũ.
 }
 
 message AgentPresence {

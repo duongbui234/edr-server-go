@@ -75,6 +75,8 @@ export const machineDetailSchema = machineSchema.extend({
   connection: connection.nullable(),
   lifecycle: lifecycle.nullable(),
   os_version: z.string(),
+  // IP mà Gateway thấy ở đường nối gần nhất của bản cài hiện hành; null khi chưa biết.
+  connection_ip: z.string().nullable(),
   session_opened_at: time.nullable(),
   certificate: certificate.nullable(),
   uninstall_secret_status: z.enum(["unsupported", "pending_confirmation", "stored", "needs_attention"]).nullable(),
