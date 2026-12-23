@@ -253,3 +253,51 @@ func TestClockWatch(t *testing.T) {
 		require.NotContains(t, out.String(), "context canceled")
 	})
 }
+
+// TestCleanupRunsHourly kiểm việc dọn: lượt đầu chạy ngay, sau đó mỗi giờ; lượt lỗi
+// được thử lại sớm hơn với đúng một dòng log; lượt có dọn thì ghi số dòng; lượt treo tự
+// dừng; và dịch vụ dừng giữa một lượt thì không ghi lỗi.
+func TestCleanupRunsHourly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		var out strings.Builder
+		var runs atomic.Int64 // Hai goroutine cùng dùng.
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runCleanup(ctx, func(ctx context.Context) (ledger.Swept, error) {
+				switch runs.Add(1) {
+				case 1:
+					return ledger.Swept{Matches: 7}, nil
+				case 2:
+					return ledger.Swept{}, errors.New("mất kết nối")
+				case 3, 5:
+					<-ctx.Done() // Lượt 3 chờ tới hạn của lượt, lượt 5 chờ tới lúc dịch vụ dừng.
+					return ledger.Swept{}, ctx.Err()
+				}
+				return ledger.Swept{}, nil
+			}, slog.New(slog.NewTextHandler(&out, nil)))
+		}()
+		synctest.Wait()
+		require.EqualValues(t, 1, runs.Load(), "lượt đầu chạy ngay khi dịch vụ lên")
+		time.Sleep(cleanupInterval)
+		synctest.Wait()
+		require.EqualValues(t, 2, runs.Load())
+		time.Sleep(cleanupRetry)
+		synctest.Wait()
+		require.EqualValues(t, 3, runs.Load(), "lỗi thì không chờ cả giờ")
+		time.Sleep(cleanupTimeout + cleanupRetry)
+		synctest.Wait()
+		require.EqualValues(t, 4, runs.Load(), "lượt treo tự dừng rồi có lượt sau")
+		time.Sleep(cleanupInterval)
+		synctest.Wait()
+		require.EqualValues(t, 5, runs.Load())
+		stop()
+		<-done // Vòng không dừng thì synctest báo bế tắc.
+		require.Equal(t, 1, strings.Count(out.String(), "đã dọn dữ liệu cũ"), "lượt không dọn gì thì không ghi log")
+		require.Contains(t, out.String(), "matches=7")
+		require.Equal(t, 2, strings.Count(out.String(), "chưa dọn xong dữ liệu cũ"))
+		require.NotContains(t, out.String(), "context canceled")
+	})
+}

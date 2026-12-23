@@ -6,12 +6,13 @@
 // Mỗi tiến trình chạy các goroutine sau, tất cả dừng khi dịch vụ dừng:
 //
 //	gRPC           trả danh sách luật và tình trạng chạy cho API Gateway (server.go)
-//	runLane        2 goroutine quét luật lọc, 1 goroutine quét luật đếm: nhận việc,
-//	               đọc kho, ghi sổ khớp (scan.go)
+//	runLane        2 goroutine quét luật lọc, 1 goroutine quét luật đếm, 1 goroutine
+//	               chia phiên giữa quét bù và chạy thử: nhận việc, đọc kho, ghi sổ
+//	               khớp (scan.go)
 //	runPublisher   gửi outbox lên topic alert (outbox.go)
 //	runCooldown    chuyển cảnh báo hết cooldown sang outbox (tệp này)
-//
-// Quét bù khoảng trống và dọn dẹp chưa có (LLD mục 14).
+//	runClockWatch  đưa mốc về trước khi đồng hồ kho lùi (tệp này)
+//	runCleanup     mỗi giờ dọn dữ liệu cũ (tệp này)
 package detectionengine
 
 import (
@@ -61,6 +62,15 @@ const (
 	cooldownRetry = 10 * time.Second
 	// cooldownTimeout chặn một lượt treo khi mạng tới PostgreSQL đứt mà không báo lỗi.
 	cooldownTimeout = 30 * time.Second
+
+	// cleanupInterval là chu kỳ dọn dữ liệu cũ (LLD 06.16 mục 5).
+	cleanupInterval = time.Hour
+	// cleanupRetry là khoảng chờ sau một lượt dọn lỗi: đủ lâu để log không đầy khi
+	// PostgreSQL dừng, đủ ngắn để một lỗi thoáng qua không làm lỡ cả giờ.
+	cleanupRetry = 5 * time.Minute
+	// cleanupTimeout chặn một lượt dọn bị treo. Lượt bị cắt giữa chừng thì lượt sau dọn
+	// tiếp, vì mỗi lô đã commit riêng.
+	cleanupTimeout = 10 * time.Minute
 
 	// clockWatchInterval là nhịp so mốc an toàn với mốc cao nhất của mọi luật khi
 	// không lượt quét nào làm việc đó (06.16 mục 4.1). Đồng hồ kho lùi một đoạn ngắn
@@ -331,6 +341,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		}, rt.Log)
 	})
 	loops.Go(func() {
+		runCleanup(ctx, func(ctx context.Context) (ledger.Swept, error) { return book.Cleanup(ctx, store.Horizon) }, rt.Log)
+	})
+	loops.Go(func() {
 		<-ctx.Done()
 		drain(server, cfg.DrainTimeout()) // Chạy song song với các vòng, nên không cộng thêm vào thời gian dừng.
 	})
@@ -444,6 +457,38 @@ func runClockWatch(ctx context.Context, check func(context.Context) (time.Time, 
 			if rewound {
 				log.WarnContext(ctx, clockBackMessage, "horizon", safe)
 			}
+		}
+		timer.Reset(next)
+	}
+}
+
+// runCleanup dọn dữ liệu cũ ngay khi dịch vụ lên rồi mỗi giờ, tới khi ctx bị huỷ (LLD
+// 06.16 mục 5). Lượt lỗi chỉ được ghi log và thử lại sau cleanupRetry: phần chưa dọn
+// còn nguyên, và không luật nào phụ thuộc vào việc dọn.
+//
+// Tham số:
+//   - sweep: Ledger.Cleanup. Trả số dòng đã đụng, kể cả khi kèm lỗi.
+//   - log:   logger của tiến trình.
+func runCleanup(ctx context.Context, sweep func(context.Context) (ledger.Swept, error), log *slog.Logger) {
+	timer := time.NewTimer(0) // Lượt đầu chạy ngay: dịch vụ khởi động lại mỗi giờ thì vẫn được dọn.
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		turn, cancel := context.WithTimeout(ctx, cleanupTimeout)
+		swept, err := sweep(turn)
+		cancel()
+		if swept != (ledger.Swept{}) {
+			log.InfoContext(ctx, "đã dọn dữ liệu cũ", "lost", swept.Lost, "matches", swept.Matches, "outbox", swept.Outbox,
+				"groups", swept.Groups, "scans", swept.Scans, "days", swept.Days)
+		}
+		next := cleanupInterval
+		if err != nil && ctx.Err() == nil { // Dịch vụ đang dừng thì lỗi huỷ là bình thường.
+			log.WarnContext(ctx, "chưa dọn xong dữ liệu cũ, sẽ thử lại", "err", err)
+			next = cleanupRetry
 		}
 		timer.Reset(next)
 	}
