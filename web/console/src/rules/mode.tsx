@@ -118,7 +118,7 @@ export function RuleModeActions({ rule }: { rule: Rule }) {
       {failed && <FormAlert>{ruleErrorMessage(change.error)}</FormAlert>}
       {backfilling && <FormNotice>Đã bắt đầu quét bù.</FormNotice>}
     </div>
-    {offer && <BackfillOffer key={offer.scan_id} ruleID={rule.rule_id} gap={offer} onClose={(started) => {
+    {offer && <BackfillOffer key={offer.scan_id} ruleID={rule.rule_id} gap={offer} trial={change.variables?.mode === "trial"} onClose={(started) => {
       setOffer(undefined);
       setBackfilling(started);
       outcome.current?.focus();

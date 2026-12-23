@@ -810,9 +810,25 @@ test("trả lời Quét bù ngay trong hộp hỏi thì gửi quyết định v�
   await record(page, paused.name).actions.getByRole("button", { name: "Chạy lại (Bật cảnh báo)" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Quét bù" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
-  expect(sent).toEqual([{ path: `/api/v1/scans/${current.scans[0].scan_id}/resolve`, csrf: "a".repeat(43), body: { scan: true, note: "" } }]);
+  const { from, to } = gap(paused); // Đoạn đang thấy đi kèm quyết định.
+  expect(sent).toEqual([{ path: `/api/v1/scans/${current.scans[0].scan_id}/resolve`, csrf: "a".repeat(43), body: { scan: true, note: "", from, to } }]);
   await expect(gapSection(page).getByRole("row", { name: /Tạm dừng/ })).toContainText("Đang quét bù");
   await expect(page.locator(":focus")).toContainText("Đã bắt đầu quét bù.");
+});
+
+test("chạy lại ở chế độ chạy thử thì hộp hỏi và mục khoảng trống nói quét bù không tạo cảnh báo", async ({ page }) => {
+  await authenticate(page, "administrator");
+  const paused = rule(1, { name: "Luật tạm dừng", mode: "paused", resume_mode: "trial" });
+  await serveModes(page, paused);
+  await serveGaps(page, paused, { scans: [gap(paused)] });
+  await page.goto(`/rules/${paused.rule_id}`);
+
+  await record(page, paused.name).actions.getByRole("button", { name: "Chạy lại (Chạy thử)" }).click();
+  const ask = page.getByRole("dialog");
+  await expect(ask).toContainText("không tạo cảnh báo");
+  await expect(ask).not.toContainText("tạo cảnh báo còn thiếu");
+  await ask.getByRole("button", { name: "Để sau" }).click();
+  await expect(gapSection(page)).toContainText("Luật đang chạy thử: đoạn được quét lúc này chỉ đếm kết quả khớp");
 });
 
 test("bỏ qua một đoạn phải ghi lý do", async ({ page }) => {
@@ -837,11 +853,43 @@ test("bỏ qua một đoạn phải ghi lý do", async ({ page }) => {
   await dialog.getByRole("button", { name: "Bỏ qua đoạn" }).click();
   await expect(dialog).toBeHidden();
   expect(sent).toEqual([{
-    path: `/api/v1/scans/${current.scans[0].scan_id}/resolve`, csrf: "a".repeat(43), body: { scan: false, note: "Luật đã thu hẹp" },
+    path: `/api/v1/scans/${current.scans[0].scan_id}/resolve`, csrf: "a".repeat(43),
+    body: { scan: false, note: "Luật đã thu hẹp", from: gap(item).from, to: gap(item).to },
   }]);
   await expect(row).toContainText("Đã bỏ qua");
   await expect(row.getByRole("button")).toHaveCount(0);
   await expect(page.locator(":focus")).toContainText("Đã bỏ qua đoạn.");
+});
+
+test("đoạn vừa dài thêm thì không bỏ qua: hộp hiện đoạn mới và lần bấm sau gửi đúng đoạn đó", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const item = rule(1, { name: "Luật ồn" });
+  await serveRule(page, item);
+  const short = "2026-12-23T02:00:00.000Z"; // 09:00 giờ Việt Nam; đoạn đang lưu đã tới 10:00.
+  const current = { scans: [gap(item, { reason: "overflow", to: short })] };
+  await serveGaps(page, item, current);
+  const sent: unknown[] = [];
+  await page.route("**/api/v1/scans/*/resolve", (route) => {
+    const body = route.request().postDataJSON() as { to: string };
+    sent.push(body.to);
+    if (body.to === short) {
+      current.scans = [gap(item, { reason: "overflow" })];
+      return route.fulfill({ status: 409, json: { code: "GAP_CHANGED", message: "x", request_id: "r-6" } });
+    }
+    return route.fulfill({ json: current.scans[0] });
+  });
+  await page.goto(`/rules/${item.rule_id}`);
+  await gapSection(page).getByRole("button", { name: "Bỏ qua…" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("09:00:00");
+  await dialog.getByLabel("Lý do bỏ qua").fill("đợt dò đã biết");
+  await dialog.getByRole("button", { name: "Bỏ qua đoạn" }).click();
+
+  await expect(dialog.getByRole("alert")).toHaveText("Đoạn này vừa đổi so với lúc bạn xem. Xem lại đoạn mới rồi bấm lại.");
+  await expect(dialog).toContainText("10:00:00");
+  await dialog.getByRole("button", { name: "Bỏ qua đoạn" }).click();
+  await expect(dialog).toBeHidden();
+  expect(sent).toEqual([short, gap(item).to]);
 });
 
 test("người khác đã quyết trước thì hộp bỏ qua nói rõ", async ({ page }) => {

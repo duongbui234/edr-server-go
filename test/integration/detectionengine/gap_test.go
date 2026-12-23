@@ -5,6 +5,8 @@ package detectionengine_test
 // API Gateway gọi; kết quả đọc kho do test đóng vai goroutine quét bù.
 
 import (
+	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -30,14 +32,28 @@ func rejected(t *testing.T, err error, code codes.Code, reason string) {
 }
 
 // resolve gọi ResolveGap như console: người who quyết khoảng trống gap, scan true là
-// quét bù, note là lý do.
+// quét bù, note là lý do. Đoạn gửi kèm là đoạn đang lưu, như người vừa mở trang.
 func (a *rulesAPI) resolve(t *testing.T, who *am.AdminActor, gap string, scan bool, note string) (*dev1.Scan, error) {
 	t.Helper()
+	from, to := mark.Add(-time.Hour), mark // Dùng khi không có khoảng trống đó: server phải trả lời như thường.
+	err := a.lab.admin.QueryRowContext(t.Context(), `SELECT scan_from, coalesce(scan_to, scan_from) FROM scan_task
+		WHERE task_id::text = $1`, gap).Scan(&from, &to)
+	if !errors.Is(err, sql.ErrNoRows) {
+		require.NoError(t, err)
+	}
+	return a.resolveSeen(t, who, gap, scan, note, from, to)
+}
+
+// resolveSeen như resolve, với đoạn from tới to mà người quyết đang thấy trên trang.
+func (a *rulesAPI) resolveSeen(t *testing.T, who *am.AdminActor, gap string, scan bool, note string, from, to time.Time) (*dev1.Scan, error) {
+	t.Helper()
 	resp, err := a.client.ResolveGap(t.Context(), &dev1.ResolveGapRequest{
-		Actor:  who,  // Ai quyết.
-		ScanId: gap,  // Khoảng trống nào.
-		Scan:   scan, // Quét bù hay bỏ qua.
-		Note:   note, // Vì sao.
+		Actor:  who,                   // Ai quyết.
+		ScanId: gap,                   // Khoảng trống nào.
+		Scan:   scan,                  // Quét bù hay bỏ qua.
+		Note:   note,                  // Vì sao.
+		From:   timestamppb.New(from), // Đầu đoạn đang thấy.
+		To:     timestamppb.New(to),   // Cuối đoạn đang thấy.
 	})
 	return resp.GetScan(), err
 }
@@ -187,6 +203,31 @@ func TestSkippingAGapNeedsAReason(t *testing.T) {
 		"rule.gap_scan failure gap_not_waiting", "rule.gap_scan failure gap_not_found", "rule.gap_skip failure gap_not_found",
 		"rule.gap_scan failure forbidden",
 	}, l.auditTrail(t))
+}
+
+// TestDecidingAGapThatGrewIsRefused: đoạn dài thêm sau khi người quyết mở trang thì cả
+// bỏ qua lẫn quét bù đều bị từ chối, để không ai quyết phần mình chưa từng thấy (spec
+// Phase 3, nhu cầu 43 và 46).
+func TestDecidingAGapThatGrewIsRefused(t *testing.T) {
+	t.Parallel()
+	l := newLab(t, limits)
+	api := serveRules(t, l)
+	rule := l.rule(t, spec{})
+	gap := l.addGap(t, rule, "overflow", "waiting", mark.Add(-3*time.Hour), mark).String()
+	seenFrom, seenTo := mark.Add(-3*time.Hour), mark.Add(-time.Hour) // Lúc mở trang đoạn còn ngắn hơn.
+
+	for _, scan := range []bool{false, true} {
+		_, err := api.resolveSeen(t, analyst(), gap, scan, "Đang bị dò", seenFrom, seenTo)
+		rejected(t, err, codes.FailedPrecondition, "GAP_CHANGED")
+	}
+	require.Equal(t, "waiting", api.gapsOf(t, rule.String())[0].GetState())
+	require.Equal(t, []string{"rule.gap_skip failure gap_changed", "rule.gap_scan failure gap_changed"}, l.auditTrail(t))
+	_, err := api.client.ResolveGap(t.Context(), &dev1.ResolveGapRequest{Actor: analyst(), ScanId: gap, Scan: true})
+	require.Equal(t, codes.InvalidArgument, status.Code(err), "không nói đang thấy đoạn nào thì không quyết: %v", err)
+
+	got, err := api.resolve(t, analyst(), gap, false, "Đang bị dò")
+	require.NoError(t, err)
+	require.Equal(t, "skipped", got.GetState())
 }
 
 // TestRescanReadsAChosenRangeAgain: người dùng chọn một đoạn đã qua để quét lại. Sự

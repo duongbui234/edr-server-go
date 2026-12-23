@@ -1937,11 +1937,16 @@ func (*CancelPreviewResponse) Descriptor() ([]byte, []int) {
 
 // Quyết định cho một khoảng trống đang chờ.
 type ResolveGapRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                 // Người quyết, ghi vào kiểm toán.
-	ScanId        string                 `protobuf:"bytes,2,opt,name=scan_id,json=scanId,proto3" json:"scan_id,omitempty"` // Khoảng trống ở trạng thái waiting.
-	Scan          bool                   `protobuf:"varint,3,opt,name=scan,proto3" json:"scan,omitempty"`                  // true: quét bù; false: bỏ qua, ghi lý do vào kiểm toán.
-	Note          string                 `protobuf:"bytes,4,opt,name=note,proto3" json:"note,omitempty"`                   // Lý do, bắt buộc khi bỏ qua.
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Actor  *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                 // Người quyết, ghi vào kiểm toán.
+	ScanId string                 `protobuf:"bytes,2,opt,name=scan_id,json=scanId,proto3" json:"scan_id,omitempty"` // Khoảng trống ở trạng thái waiting.
+	Scan   bool                   `protobuf:"varint,3,opt,name=scan,proto3" json:"scan,omitempty"`                  // true: quét bù; false: bỏ qua, ghi lý do vào kiểm toán.
+	Note   string                 `protobuf:"bytes,4,opt,name=note,proto3" json:"note,omitempty"`                   // Lý do, bắt buộc khi bỏ qua.
+	// Đoạn người quyết đang thấy, lấy từ Scan.from và Scan.to của lần đọc gần nhất. Bắt
+	// buộc. Khoảng chờ quyết còn dài thêm khi đợt dò chưa dứt; không gửi đoạn đã thấy thì
+	// một lần "bỏ qua" bỏ cả phần người quyết chưa từng thấy.
+	From          *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=from,proto3" json:"from,omitempty"`
+	To            *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=to,proto3" json:"to,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2002,6 +2007,20 @@ func (x *ResolveGapRequest) GetNote() string {
 		return x.Note
 	}
 	return ""
+}
+
+func (x *ResolveGapRequest) GetFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.From
+	}
+	return nil
+}
+
+func (x *ResolveGapRequest) GetTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.To
+	}
+	return nil
 }
 
 // Kết quả quyết định.
@@ -2311,12 +2330,14 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x14CancelPreviewRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x17\n" +
 	"\ascan_id\x18\x02 \x01(\tR\x06scanId\"\x17\n" +
-	"\x15CancelPreviewResponse\"\x97\x01\n" +
+	"\x15CancelPreviewResponse\"\xf3\x01\n" +
 	"\x11ResolveGapRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x17\n" +
 	"\ascan_id\x18\x02 \x01(\tR\x06scanId\x12\x12\n" +
 	"\x04scan\x18\x03 \x01(\bR\x04scan\x12\x12\n" +
-	"\x04note\x18\x04 \x01(\tR\x04note\"O\n" +
+	"\x04note\x18\x04 \x01(\tR\x04note\x12.\n" +
+	"\x04from\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
+	"\x02to\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\"O\n" +
 	"\x12ResolveGapResponse\x129\n" +
 	"\x04scan\x18\x01 \x01(\v2%.edr.internal.detectionengine.v1.ScanR\x04scan\"\xcc\x01\n" +
 	"\x12StartRescanRequest\x12A\n" +
@@ -2438,40 +2459,42 @@ var file_edr_internal_detectionengine_v1_detection_engine_proto_depIdxs = []int3
 	32, // 34: edr.internal.detectionengine.v1.Match.matched_at:type_name -> google.protobuf.Timestamp
 	33, // 35: edr.internal.detectionengine.v1.CancelPreviewRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
 	33, // 36: edr.internal.detectionengine.v1.ResolveGapRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	22, // 37: edr.internal.detectionengine.v1.ResolveGapResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
-	33, // 38: edr.internal.detectionengine.v1.StartRescanRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	32, // 39: edr.internal.detectionengine.v1.StartRescanRequest.from:type_name -> google.protobuf.Timestamp
-	32, // 40: edr.internal.detectionengine.v1.StartRescanRequest.to:type_name -> google.protobuf.Timestamp
-	22, // 41: edr.internal.detectionengine.v1.StartRescanResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
-	4,  // 42: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:input_type -> edr.internal.detectionengine.v1.ListRulesRequest
-	6,  // 43: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:input_type -> edr.internal.detectionengine.v1.GetRuleRequest
-	9,  // 44: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:input_type -> edr.internal.detectionengine.v1.CreateRuleRequest
-	11, // 45: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:input_type -> edr.internal.detectionengine.v1.AddRuleVersionRequest
-	13, // 46: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:input_type -> edr.internal.detectionengine.v1.CheckQueryRequest
-	16, // 47: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:input_type -> edr.internal.detectionengine.v1.SetRuleModeRequest
-	18, // 48: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:input_type -> edr.internal.detectionengine.v1.StartPreviewRequest
-	20, // 49: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:input_type -> edr.internal.detectionengine.v1.ListScansRequest
-	23, // 50: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:input_type -> edr.internal.detectionengine.v1.ListMatchesRequest
-	26, // 51: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:input_type -> edr.internal.detectionengine.v1.CancelPreviewRequest
-	28, // 52: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:input_type -> edr.internal.detectionengine.v1.ResolveGapRequest
-	30, // 53: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:input_type -> edr.internal.detectionengine.v1.StartRescanRequest
-	5,  // 54: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:output_type -> edr.internal.detectionengine.v1.ListRulesResponse
-	7,  // 55: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:output_type -> edr.internal.detectionengine.v1.GetRuleResponse
-	10, // 56: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:output_type -> edr.internal.detectionengine.v1.CreateRuleResponse
-	12, // 57: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:output_type -> edr.internal.detectionengine.v1.AddRuleVersionResponse
-	14, // 58: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:output_type -> edr.internal.detectionengine.v1.CheckQueryResponse
-	17, // 59: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:output_type -> edr.internal.detectionengine.v1.SetRuleModeResponse
-	19, // 60: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:output_type -> edr.internal.detectionengine.v1.StartPreviewResponse
-	21, // 61: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:output_type -> edr.internal.detectionengine.v1.ListScansResponse
-	24, // 62: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:output_type -> edr.internal.detectionengine.v1.ListMatchesResponse
-	27, // 63: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:output_type -> edr.internal.detectionengine.v1.CancelPreviewResponse
-	29, // 64: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:output_type -> edr.internal.detectionengine.v1.ResolveGapResponse
-	31, // 65: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:output_type -> edr.internal.detectionengine.v1.StartRescanResponse
-	54, // [54:66] is the sub-list for method output_type
-	42, // [42:54] is the sub-list for method input_type
-	42, // [42:42] is the sub-list for extension type_name
-	42, // [42:42] is the sub-list for extension extendee
-	0,  // [0:42] is the sub-list for field type_name
+	32, // 37: edr.internal.detectionengine.v1.ResolveGapRequest.from:type_name -> google.protobuf.Timestamp
+	32, // 38: edr.internal.detectionengine.v1.ResolveGapRequest.to:type_name -> google.protobuf.Timestamp
+	22, // 39: edr.internal.detectionengine.v1.ResolveGapResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
+	33, // 40: edr.internal.detectionengine.v1.StartRescanRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	32, // 41: edr.internal.detectionengine.v1.StartRescanRequest.from:type_name -> google.protobuf.Timestamp
+	32, // 42: edr.internal.detectionengine.v1.StartRescanRequest.to:type_name -> google.protobuf.Timestamp
+	22, // 43: edr.internal.detectionengine.v1.StartRescanResponse.scan:type_name -> edr.internal.detectionengine.v1.Scan
+	4,  // 44: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:input_type -> edr.internal.detectionengine.v1.ListRulesRequest
+	6,  // 45: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:input_type -> edr.internal.detectionengine.v1.GetRuleRequest
+	9,  // 46: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:input_type -> edr.internal.detectionengine.v1.CreateRuleRequest
+	11, // 47: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:input_type -> edr.internal.detectionengine.v1.AddRuleVersionRequest
+	13, // 48: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:input_type -> edr.internal.detectionengine.v1.CheckQueryRequest
+	16, // 49: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:input_type -> edr.internal.detectionengine.v1.SetRuleModeRequest
+	18, // 50: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:input_type -> edr.internal.detectionengine.v1.StartPreviewRequest
+	20, // 51: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:input_type -> edr.internal.detectionengine.v1.ListScansRequest
+	23, // 52: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:input_type -> edr.internal.detectionengine.v1.ListMatchesRequest
+	26, // 53: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:input_type -> edr.internal.detectionengine.v1.CancelPreviewRequest
+	28, // 54: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:input_type -> edr.internal.detectionengine.v1.ResolveGapRequest
+	30, // 55: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:input_type -> edr.internal.detectionengine.v1.StartRescanRequest
+	5,  // 56: edr.internal.detectionengine.v1.DetectionEngineService.ListRules:output_type -> edr.internal.detectionengine.v1.ListRulesResponse
+	7,  // 57: edr.internal.detectionengine.v1.DetectionEngineService.GetRule:output_type -> edr.internal.detectionengine.v1.GetRuleResponse
+	10, // 58: edr.internal.detectionengine.v1.DetectionEngineService.CreateRule:output_type -> edr.internal.detectionengine.v1.CreateRuleResponse
+	12, // 59: edr.internal.detectionengine.v1.DetectionEngineService.AddRuleVersion:output_type -> edr.internal.detectionengine.v1.AddRuleVersionResponse
+	14, // 60: edr.internal.detectionengine.v1.DetectionEngineService.CheckQuery:output_type -> edr.internal.detectionengine.v1.CheckQueryResponse
+	17, // 61: edr.internal.detectionengine.v1.DetectionEngineService.SetRuleMode:output_type -> edr.internal.detectionengine.v1.SetRuleModeResponse
+	19, // 62: edr.internal.detectionengine.v1.DetectionEngineService.StartPreview:output_type -> edr.internal.detectionengine.v1.StartPreviewResponse
+	21, // 63: edr.internal.detectionengine.v1.DetectionEngineService.ListScans:output_type -> edr.internal.detectionengine.v1.ListScansResponse
+	24, // 64: edr.internal.detectionengine.v1.DetectionEngineService.ListMatches:output_type -> edr.internal.detectionengine.v1.ListMatchesResponse
+	27, // 65: edr.internal.detectionengine.v1.DetectionEngineService.CancelPreview:output_type -> edr.internal.detectionengine.v1.CancelPreviewResponse
+	29, // 66: edr.internal.detectionengine.v1.DetectionEngineService.ResolveGap:output_type -> edr.internal.detectionengine.v1.ResolveGapResponse
+	31, // 67: edr.internal.detectionengine.v1.DetectionEngineService.StartRescan:output_type -> edr.internal.detectionengine.v1.StartRescanResponse
+	56, // [56:68] is the sub-list for method output_type
+	44, // [44:56] is the sub-list for method input_type
+	44, // [44:44] is the sub-list for extension type_name
+	44, // [44:44] is the sub-list for extension extendee
+	0,  // [0:44] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_detectionengine_v1_detection_engine_proto_init() }

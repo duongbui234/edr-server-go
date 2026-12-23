@@ -295,18 +295,19 @@ test("Phase 3 · Luật mới chạy thử, tạm dừng, chạy lại; bật lu
     const trialled = await create("p3 chạy thử");
     await page.goto(`/rules/${trialled}`);
     await press("Chạy thử", "Chạy thử");
-    await press("Tạm dừng", "Tạm dừng");
-    await press("Chạy lại (Chạy thử)", "Chạy thử");
-    // Chạy lại để lại khoảng trống chờ quyết, và console hỏi ngay có quét bù không (ticket 12). Hỏi server trước
-    // khi chờ hộp: ba bước trên xong trong cùng một giây thì đoạn rỗng và không có gì để hỏi.
-    const scans = await (await context.request.get(`/api/v1/rules/${trialled}/scans`)).json() as
-      { items: { reason: string; state: string }[] };
-    if (scans.items.some((s) => s.reason === "paused" && s.state === "waiting")) {
-      await page.getByRole("dialog", { name: "Quét bù đoạn vừa tạm dừng?" }).getByRole("button", { name: "Để sau" })
-        .click({ timeout: 15_000 });
-      await expect(page.getByRole("region", { name: "Khoảng trống phát hiện" }).getByRole("row", { name: /Tạm dừng/ }))
-        .toContainText("Chờ quyết");
-    }
+    // Chạy lại để lại khoảng trống chờ quyết, và console hỏi ngay có quét bù không (ticket 12). Khoảng trống chỉ có
+    // khi mốc an toàn của kho đã qua mốc lúc tạm dừng, mà một INSERT đang chạy giữ mốc an toàn lại. Vì vậy dừng rồi
+    // chạy lại tới khi có đoạn, thay vì tin rằng một lần là đủ trên mọi máy.
+    const offer = page.getByRole("dialog", { name: "Quét bù đoạn vừa tạm dừng?" });
+    await expect(async () => {
+      await press("Tạm dừng", "Tạm dừng");
+      await page.waitForTimeout(2_000); // Mốc cắt tới giây chẵn: cho đoạn tạm dừng dài hơn một giây.
+      await press("Chạy lại (Chạy thử)", "Chạy thử");
+      await expect(offer).toBeVisible({ timeout: 5_000 });
+    }).toPass({ timeout: 60_000 });
+    await offer.getByRole("button", { name: "Để sau" }).click();
+    await expect(page.getByRole("region", { name: "Khoảng trống phát hiện" }).getByRole("row", { name: /Tạm dừng/ }).first())
+      .toContainText("Chờ quyết");
     await press("Bật cảnh báo", "Bật cảnh báo"); // Đã chạy thử nên không hỏi gì.
     await press("Tạm dừng", "Tạm dừng"); // Không để luật của ca này chạy tiếp.
 

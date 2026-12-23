@@ -24,6 +24,8 @@ var (
 	// ErrGapNotWaiting báo khoảng trống không chờ người quyết: đang quét, đã xong, đã bỏ
 	// qua hoặc đã mất.
 	ErrGapNotWaiting = errors.New("khoảng trống không chờ quyết")
+	// ErrGapChanged báo đoạn của khoảng trống không còn như người quyết đang thấy.
+	ErrGapChanged = errors.New("khoảng trống đã đổi")
 	// ErrRuleNotRunning báo luật không ở chế độ Chạy thử hay Bật, nên không ai quét lại
 	// cho nó.
 	ErrRuleNotRunning = errors.New("luật không chạy")
@@ -52,6 +54,8 @@ type GapDecision struct {
 	Gap  uuid.UUID // Khoảng trống.
 	Scan bool      // true: quét bù. false: bỏ qua.
 	Note string    // Lý do, đã cắt khoảng trắng và kiểm độ dài. Bỏ qua thì không được rỗng.
+	// From, To là đoạn người quyết đang thấy. Khác đoạn đang lưu thì từ chối.
+	From, To time.Time
 }
 
 // Action trả hành động kiểm toán của quyết định, cho cả lần làm được lẫn lần bị từ chối.
@@ -73,7 +77,7 @@ func (d GapDecision) Action() string {
 //
 // Trả ID luật của khoảng trống (uuid.Nil khi không tìm được, để bên gọi ghi lần bị từ
 // chối) và khoảng trống sau khi đổi. Lỗi là ErrGapNotFound, ErrGapNotWaiting,
-// audit.ErrWrite hay lỗi PostgreSQL; lỗi nào thì cũng không có gì được lưu.
+// ErrGapChanged, audit.ErrWrite hay lỗi PostgreSQL; lỗi nào thì cũng không có gì được lưu.
 func (l *Ledger) ResolveGap(ctx context.Context, rec *audit.Recorder, by Author, d GapDecision) (uuid.UUID, Scan, error) {
 	var (
 		rule uuid.UUID
@@ -94,6 +98,9 @@ func (l *Ledger) ResolveGap(ctx context.Context, rec *audit.Recorder, by Author,
 			return fmt.Errorf("khoá khoảng trống: %w", err)
 		case state != "waiting":
 			return ErrGapNotWaiting
+		case !sameShown(from, d.From) || !sameShown(to, d.To):
+			// Lượt dò chưa dứt thì đoạn còn dài thêm; quyết tiếp là quyết cả phần chưa ai thấy.
+			return ErrGapChanged
 		}
 		// Quét bù: đến hạn ngay, số lỗi về 0. Bỏ qua: đóng việc, finished_at để việc dọn
 		// tính tuổi của dòng.
@@ -115,6 +122,12 @@ func (l *Ledger) ResolveGap(ctx context.Context, rec *audit.Recorder, by Author,
 		return rule, Scan{}, err
 	}
 	return rule, out, nil
+}
+
+// sameShown cho biết giờ đang lưu (stored) và giờ người quyết gửi lên (seen) là một. So tới
+// mili giây, vì trang chỉ nhận giờ tới đó còn PostgreSQL giữ tới micro giây.
+func sameShown(stored, seen time.Time) bool {
+	return stored.Truncate(time.Millisecond).Equal(seen.Truncate(time.Millisecond))
 }
 
 // RescanRequest là một yêu cầu quét lại một đoạn đã qua của một luật.

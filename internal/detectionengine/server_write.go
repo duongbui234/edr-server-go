@@ -241,6 +241,9 @@ func (s *server) writeFailure(ctx context.Context, by ledger.Author, action stri
 	case errors.Is(err, ledger.ErrGapNotWaiting):
 		s.refused(ctx, by, action, id, "gap_not_waiting")
 		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.GapNotWaitingReason, "khoảng trống không còn chờ quyết")
+	case errors.Is(err, ledger.ErrGapChanged):
+		s.refused(ctx, by, action, id, "gap_changed")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.GapChangedReason, "khoảng trống đã đổi từ lúc người quyết xem")
 	case errors.Is(err, ledger.ErrRuleNotRunning):
 		s.refused(ctx, by, action, id, "rule_not_running")
 		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.RuleNotRunningReason, "luật không chạy nên không quét lại được")

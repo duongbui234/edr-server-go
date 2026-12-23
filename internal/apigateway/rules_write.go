@@ -189,6 +189,8 @@ func writeRuleError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusNotFound, reason, "Không tìm thấy khoảng trống.")
 	case code == codes.FailedPrecondition && reason == rules.GapNotWaitingReason:
 		writeError(w, id, http.StatusConflict, reason, "Khoảng trống này không còn chờ quyết. Tải lại để xem trạng thái mới.")
+	case code == codes.FailedPrecondition && reason == rules.GapChangedReason:
+		writeError(w, id, http.StatusConflict, reason, "Đoạn này đã đổi từ lúc bạn xem. Xem lại đoạn mới rồi quyết.")
 	case code == codes.InvalidArgument && reason == rules.GapNoteRequiredReason:
 		writeError(w, id, http.StatusBadRequest, reason, "Bỏ qua khoảng trống phải ghi lý do.")
 	case code == codes.InvalidArgument && reason == rules.RescanRangeInvalidReason:

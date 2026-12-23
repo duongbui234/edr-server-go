@@ -329,6 +329,11 @@ message ResolveGapRequest {
   string scan_id = 2; // Khoảng trống ở trạng thái waiting.
   bool scan = 3; // true: quét bù; false: bỏ qua, ghi lý do vào kiểm toán.
   string note = 4; // Lý do, bắt buộc khi bỏ qua.
+  // Đoạn người quyết đang thấy, lấy từ Scan.from và Scan.to của lần đọc gần nhất. Bắt
+  // buộc. Khoảng chờ quyết còn dài thêm khi đợt dò chưa dứt; không gửi đoạn đã thấy thì
+  // một lần "bỏ qua" bỏ cả phần người quyết chưa từng thấy.
+  google.protobuf.Timestamp from = 5;
+  google.protobuf.Timestamp to = 6;
 }
 
 // Kết quả quyết định.

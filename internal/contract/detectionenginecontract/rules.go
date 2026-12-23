@@ -92,6 +92,9 @@ const (
 	// GapNotWaitingReason: khoảng trống không chờ người quyết, ví dụ người khác vừa
 	// quyết (FAILED_PRECONDITION, HTTP 409).
 	GapNotWaitingReason = "GAP_NOT_WAITING"
+	// GapChangedReason: đoạn của khoảng trống không còn như người quyết đang thấy, ví dụ
+	// nó dài thêm khi đợt dò chưa dứt (FAILED_PRECONDITION, HTTP 409).
+	GapChangedReason = "GAP_CHANGED"
 	// GapNoteRequiredReason: bỏ qua khoảng trống mà không ghi lý do (INVALID_ARGUMENT,
 	// HTTP 400).
 	GapNoteRequiredReason = "GAP_NOTE_REQUIRED"

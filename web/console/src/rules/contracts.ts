@@ -189,6 +189,7 @@ const refusals: Readonly<Record<string, string>> = {
   SCAN_NOT_FOUND: "Không tìm thấy lượt thử. Hãy tải lại trang.",
   GAP_NOT_FOUND: "Không tìm thấy đoạn này. Hãy tải lại trang.",
   GAP_NOT_WAITING: "Đoạn này không còn chờ quyết. Đóng hộp để xem trạng thái mới.",
+  GAP_CHANGED: "Đoạn này vừa đổi so với lúc bạn xem. Xem lại đoạn mới rồi bấm lại.",
   GAP_NOTE_REQUIRED: "Phải ghi lý do khi bỏ qua.",
   RESCAN_RANGE_INVALID:
     "Đoạn không quét lại được. Giờ cuối phải trước giờ luật đã quét tới, và giờ đầu còn trong thời hạn lưu.",

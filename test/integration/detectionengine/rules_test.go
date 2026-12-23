@@ -34,13 +34,14 @@ type rulesAPI struct {
 	identity string                            // Thư mục chứng chỉ, để test dựng bên gọi khác.
 	address  string                            // Địa chỉ cổng gRPC.
 	storeErr error                             // Khác nil: kho sự kiện không trả lời.
+	lab      *lab                              // Sổ khớp phía sau, để helper đọc đoạn đang lưu.
 }
 
 // serveRules mở cổng gRPC trên l. Đồng hồ kho là l.horizon, nên test chỉnh giờ
 // bằng l.safeAt thay vì chờ.
 func serveRules(t *testing.T, l *lab) *rulesAPI {
 	t.Helper()
-	api := &rulesAPI{identity: t.TempDir()}
+	api := &rulesAPI{identity: t.TempDir(), lab: l}
 	require.NoError(t, agentmanagement.ProvisionInternalCA(t.TempDir(), api.identity, time.Now()))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)

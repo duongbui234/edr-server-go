@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { ApiError } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField, FormNotice } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
@@ -12,7 +13,7 @@ import { useCanWriteRules } from "./access";
 import {
   gapReasonLabels, rescanSchema, roughly, ruleErrorMessage, skipSchema, type Rescan, type RuleDetail, type Scan, type Skip,
 } from "./contracts";
-import { ruleScansKey, useRuleScans } from "./scans";
+import { ruleScansKey, useRuleScans, type ScanList } from "./scans";
 
 const dialogClass = "m-auto max-h-[90dvh] w-[min(92vw,28rem)] overflow-y-auto rounded-lg border border-border bg-card p-5 text-foreground backdrop:bg-black/45";
 
@@ -44,21 +45,43 @@ function useReload(ruleID: string) {
   ]);
 }
 
-// Quyết định về một khoảng trống đang chờ: scan true là quét bù, false là bỏ qua và phải có note.
+// Quyết định về một khoảng trống đang chờ: scan true là quét bù, false là bỏ qua và phải có note. gap là đoạn
+// người quyết đang thấy; from và to của nó gửi kèm để server từ chối khi đoạn đã đổi.
 function useResolveGap(ruleID: string) {
   const { request } = useAuth();
   const reload = useReload(ruleID);
   return useMutation({
-    mutationFn: ({ gapID, scan, note }: { gapID: string; scan: boolean; note: string }) =>
-      request<unknown>(`/scans/${gapID}/resolve`, { method: "POST", body: { scan, note } }),
+    mutationFn: ({ gap, scan, note }: { gap: Scan; scan: boolean; note: string }) =>
+      request<unknown>(`/scans/${gap.scan_id}/resolve`, { method: "POST", body: { scan, note, from: gap.from, to: gap.to } }),
     onSettled: reload,
   });
 }
 
+// Đoạn mà một hộp hỏi đang hiện. Hộp giữ nguyên đoạn lúc mở, để người quyết không quyết thứ đổi ngay dưới tay
+// mình. Chỉ khi server từ chối vì đoạn đã đổi (GAP_CHANGED) thì refresh mới thay bằng bản vừa đọc lại, kèm lời báo.
+function useSeenGap(ruleID: string, gap: Scan) {
+  const client = useQueryClient();
+  const [seen, setSeen] = useState(gap);
+  function refresh(error: unknown) {
+    if (!(error instanceof ApiError) || error.code !== "GAP_CHANGED") return;
+    // onSettled của lời gọi đã đọc lại danh sách xong trước khi tới đây.
+    const fresh = client.getQueryData<ScanList>(ruleScansKey(ruleID))?.items.find((s) => s.scan_id === gap.scan_id);
+    if (fresh) setSeen(fresh);
+  }
+  return [seen, refresh] as const;
+}
+
 // Hỏi ngay sau khi luật chạy lại: có quét bù đoạn vừa tạm dừng không. Chưa trả lời ("Để sau") thì đoạn vẫn
-// chờ ở mục Khoảng trống phát hiện. onClose nhận true khi đã bắt đầu quét bù.
-export function BackfillOffer({ ruleID, gap, onClose }: { ruleID: string; gap: Scan; onClose: (started: boolean) => void }) {
+// chờ ở mục Khoảng trống phát hiện. trial: luật vừa chạy lại ở chế độ Chạy thử, nên quét bù không sinh cảnh
+// báo (06.16 mục 7). onClose nhận true khi đã bắt đầu quét bù.
+export function BackfillOffer({ ruleID, gap, trial, onClose }: {
+  ruleID: string;
+  gap: Scan;
+  trial: boolean;
+  onClose: (started: boolean) => void;
+}) {
   const resolve = useResolveGap(ruleID);
+  const [seen, refresh] = useSeenGap(ruleID, gap);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleID = useId();
   const textID = useId();
@@ -79,15 +102,17 @@ export function BackfillOffer({ ruleID, gap, onClose }: { ruleID: string; gap: S
     }}>
     <h3 id={titleID} className="text-base font-semibold">Quét bù đoạn vừa tạm dừng?</h3>
     <p id={textID} className="my-3 text-sm">
-      Luật chưa quét sự kiện lưu từ {range(gap)} ({roughly((Date.parse(gap.to) - Date.parse(gap.from)) / 1000)}).
-      Quét bù xét đoạn này và tạo cảnh báo còn thiếu, không báo lặp thứ đã báo.
+      Luật chưa quét sự kiện lưu từ {range(seen)} ({roughly((Date.parse(seen.to) - Date.parse(seen.from)) / 1000)}).
+      {trial
+        ? " Luật đang chạy thử: quét bù chỉ đếm kết quả khớp của đoạn này, không tạo cảnh báo, và đoạn được coi là đã quét."
+        : " Quét bù xét đoạn này và tạo cảnh báo còn thiếu, không báo lặp thứ đã báo."}
     </p>
     {resolve.isError && <FormAlert>{ruleErrorMessage(resolve.error)}</FormAlert>}
     <div className="mt-3 flex flex-wrap justify-end gap-2">
       {/* Để sau đứng đầu để nhận tiêu điểm khi hộp mở. */}
       <Button variant="outline" disabled={resolve.isPending} onClick={() => close(false)}>Để sau</Button>
       <Button disabled={resolve.isPending}
-        onClick={() => resolve.mutate({ gapID: gap.scan_id, scan: true, note: "" }, { onSuccess: () => close(true) })}>
+        onClick={() => resolve.mutate({ gap: seen, scan: true, note: "" }, { onSuccess: () => close(true), onError: refresh })}>
         Quét bù
       </Button>
     </div>
@@ -97,6 +122,7 @@ export function BackfillOffer({ ruleID, gap, onClose }: { ruleID: string; gap: S
 // Hộp bỏ qua một khoảng trống. Lý do bắt buộc và vào nhật ký kiểm toán. onClose nhận true khi đã bỏ qua.
 function SkipDialog({ ruleID, gap, onClose }: { ruleID: string; gap: Scan; onClose: (skipped: boolean) => void }) {
   const resolve = useResolveGap(ruleID);
+  const [seen, refresh] = useSeenGap(ruleID, gap);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleID = useId();
   const noteID = useId();
@@ -119,9 +145,9 @@ function SkipDialog({ ruleID, gap, onClose }: { ruleID: string; gap: Scan; onClo
       if (!resolve.isPending) close(false);
     }}>
     <h3 id={titleID} className="text-base font-semibold">Bỏ qua đoạn này?</h3>
-    <p className="my-3 text-sm">Sự kiện lưu từ {range(gap)} sẽ không được luật này quét.</p>
+    <p className="my-3 text-sm">Sự kiện lưu từ {range(seen)} sẽ không được luật này quét.</p>
     <form noValidate className="space-y-3"
-      onSubmit={handleSubmit(({ note }) => resolve.mutate({ gapID: gap.scan_id, scan: false, note }, { onSuccess: () => close(true) }))}>
+      onSubmit={handleSubmit(({ note }) => resolve.mutate({ gap: seen, scan: false, note }, { onSuccess: () => close(true), onError: refresh }))}>
       <FormField id={noteID} label="Lý do bỏ qua" error={errors.note?.message}>
         <textarea id={noteID} rows={3} {...register("note")} aria-invalid={Boolean(errors.note)}
           aria-describedby={errors.note ? `${noteID}-error` : undefined}
@@ -213,7 +239,7 @@ export function GapSection({ rule }: { rule: RuleDetail }) {
 
   function backfill(gap: Scan) {
     setNotice(undefined);
-    resolve.mutate({ gapID: gap.scan_id, scan: true, note: "" }, { onSuccess: () => setNotice({ text: "Đã bắt đầu quét bù." }) });
+    resolve.mutate({ gap, scan: true, note: "" }, { onSuccess: () => setNotice({ text: "Đã bắt đầu quét bù." }) });
   }
 
   const columns = ["Lý do", "Phần chưa quét", "Tình trạng", ...(canWrite ? ["Quyết định"] : [])];
@@ -242,6 +268,9 @@ export function GapSection({ rule }: { rule: RuleDetail }) {
               </div>] : []),
             ],
           }))} />}
+    {rule.mode === "trial" && gaps.some((gap) => gap.state === "waiting" || gap.state === "active") && <p className="text-sm text-muted-foreground">
+      Luật đang chạy thử: đoạn được quét lúc này chỉ đếm kết quả khớp, không tạo cảnh báo, và không tự quét lại khi bật cảnh báo.
+    </p>}
     {gaps.some((gap) => gap.reason === "overflow" && gap.state === "waiting") && <p className="text-sm text-muted-foreground">
       Đoạn quá nhiều kết quả: nên thu hẹp luật trước rồi mới quét bù.
     </p>}

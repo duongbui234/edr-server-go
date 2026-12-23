@@ -23,6 +23,10 @@ type gapDecisionBody struct {
 	// một thân thiếu trường thành lệnh bỏ qua.
 	Scan *bool  `json:"scan"` // true: quét bù. false: bỏ qua.
 	Note string `json:"note"` // Lý do; bắt buộc khi bỏ qua.
+	// From, To là đoạn người quyết đang thấy, chép nguyên từ danh sách việc quét. Bắt
+	// buộc: đoạn đã đổi thì Detection engine từ chối.
+	From string `json:"from"` // Đầu đoạn, RFC 3339.
+	To   string `json:"to"`   // Cuối đoạn.
 }
 
 // rescanBody là thân của POST /rules/{rule_id}/rescans.
@@ -40,7 +44,15 @@ func (g *gateway) resolveGap(w http.ResponseWriter, r *http.Request, session *ia
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
-	out, err := g.rules.ResolveGap(r.Context(), &dev1.ResolveGapRequest{Actor: adminActor(actor), ScanId: id, Scan: *body.Scan, Note: body.Note})
+	from, fromErr := time.Parse(time.RFC3339Nano, body.From)
+	to, toErr := time.Parse(time.RFC3339Nano, body.To)
+	if fromErr != nil || toErr != nil {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.rules.ResolveGap(r.Context(), &dev1.ResolveGapRequest{
+		Actor: adminActor(actor), ScanId: id, Scan: *body.Scan, Note: body.Note, From: timestamppb.New(from), To: timestamppb.New(to),
+	})
 	if err != nil {
 		writeRuleError(w, session.GetRequestId(), err)
 		return

@@ -28,6 +28,8 @@ func (s *server) ResolveGap(ctx context.Context, req *dev1.ResolveGapRequest) (*
 		Gap:  id,                               // Khoảng trống cần quyết.
 		Scan: req.GetScan(),                    // Quét bù hay bỏ qua.
 		Note: strings.TrimSpace(req.GetNote()), // Lý do người quyết gõ.
+		From: req.GetFrom().AsTime(),           // Đầu đoạn người quyết đang thấy.
+		To:   req.GetTo().AsTime(),             // Cuối đoạn người quyết đang thấy.
 	}
 	// Chưa đọc khoảng trống nên dòng "forbidden" và lỗi đầu vào để trống ô đối tượng.
 	by, err := s.writer(ctx, req.GetActor(), decision.Action(), uuid.Nil)
@@ -36,6 +38,11 @@ func (s *server) ResolveGap(ctx context.Context, req *dev1.ResolveGapRequest) (*
 	}
 	if parseErr != nil {
 		return nil, status.Error(codes.InvalidArgument, "ID khoảng trống không hợp lệ")
+	}
+	// CheckValid từ chối cả giờ để trống, giờ mà AsTime sẽ lặng lẽ đổi thành năm 1970.
+	if req.GetFrom().CheckValid() != nil || req.GetTo().CheckValid() != nil {
+		s.refused(ctx, by, decision.Action(), uuid.Nil, "range_missing")
+		return nil, status.Error(codes.InvalidArgument, "thiếu đoạn người quyết đang thấy")
 	}
 	if !decision.Scan && decision.Note == "" {
 		s.refused(ctx, by, decision.Action(), uuid.Nil, "note_required")
