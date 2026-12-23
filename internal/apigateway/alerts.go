@@ -39,10 +39,25 @@ func WithAlertManagement(client alertsv1.AlertManagementServiceClient) Option {
 // registerAlerts nối các tuyến cảnh báo (06.19 mục 9.2) với hành động mà
 // Identity & Access phải trả về cho đúng mẫu tuyến đó.
 func (g *gateway) registerAlerts() {
-	g.protected(http.MethodGet, alerts.AlertsPath, alerts.AlertsRead, g.listAlerts)
-	g.protected(http.MethodGet, alerts.AlertSummaryPath, alerts.AlertsRead, g.summarizeAlerts) // Cụ thể hơn AlertPath nên ServeMux chọn nó.
-	g.protected(http.MethodPost, alerts.AlertStatusPath, alerts.AlertsWrite, g.setAlertStatus)
-	g.protected(http.MethodGet, alerts.AlertPath, alerts.AlertsRead, g.getAlert)
+	g.protected(http.MethodGet, alerts.AlertsPath, alerts.AlertsRead, g.withAlerts(g.listAlerts))
+	g.protected(http.MethodGet, alerts.AlertSummaryPath, alerts.AlertsRead, g.withAlerts(g.summarizeAlerts)) // Cụ thể hơn AlertPath nên ServeMux chọn nó.
+	g.protected(http.MethodPost, alerts.AlertStatusPath, alerts.AlertsWrite, g.withAlerts(g.setAlertStatus))
+	g.protected(http.MethodGet, alerts.AlertPath, alerts.AlertsRead, g.withAlerts(g.getAlert))
+}
+
+// withAlerts chỉ gọi next khi API Gateway đã được gắn client Alert Management; chưa
+// gắn thì trả 503. Kiểm lúc có yêu cầu, sau Check, nên người không có quyền vẫn nhận
+// 401 hay 403 như thường.
+//
+// Tham số next là handler của một tuyến cảnh báo, dùng g.alerts mà không kiểm lại.
+func (g *gateway) withAlerts(next protectedHandler) protectedHandler {
+	return func(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+		if g.alerts == nil {
+			writeAuthError(w, session.GetRequestId(), auth.Unavailable)
+			return
+		}
+		next(w, r, session, actor)
+	}
 }
 
 // listAlerts trả một trang cảnh báo trong phạm vi nhóm của người xem, khớp bộ lọc,
@@ -56,10 +71,6 @@ func (g *gateway) listAlerts(w http.ResponseWriter, r *http.Request, session *ia
 	in, machineID, ok := alertListQuery(r.URL.RawQuery)
 	if !ok {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
-		return
-	}
-	if g.alerts == nil {
-		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
 		return
 	}
 	in.Actor = adminActor(actor)
@@ -95,10 +106,6 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 	id := r.PathValue("alert_id")
 	if !alerts.ValidAlertID(id) || r.URL.RawQuery != "" {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
-		return
-	}
-	if g.alerts == nil {
-		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
 		return
 	}
 	out, err := g.alerts.GetAlert(r.Context(), &alertsv1.GetAlertRequest{Actor: adminActor(actor), AlertId: id})

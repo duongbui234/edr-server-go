@@ -38,10 +38,6 @@ func (g *gateway) setAlertStatus(w http.ResponseWriter, r *http.Request, session
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
-	if g.alerts == nil {
-		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
-		return
-	}
 	in := &alertsv1.SetAlertStatusRequest{
 		Actor:  adminActor(actor),               // Người đổi, từ Check.
 		Status: alerts.ParseStatus(body.Status), // Tên lạ thành UNSPECIFIED, Alert Management từ chối.
@@ -60,11 +56,7 @@ func (g *gateway) setAlertStatus(w http.ResponseWriter, r *http.Request, session
 		for _, p := range out.GetProblems() {
 			fields[p.GetAlertId()] = p.GetReason()
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"code": alerts.NotUpdatedCode, "message": "Không cảnh báo nào được đổi trạng thái.",
-			"request_id": session.GetRequestId(), "fields": fields,
-		})
+		writeFieldError(w, session.GetRequestId(), http.StatusConflict, alerts.NotUpdatedCode, "Không cảnh báo nào được đổi trạng thái.", fields)
 		return
 	}
 	changed := alertChangedJSON{Alerts: make([]alertJSON, 0, len(out.GetAlerts()))}
@@ -93,10 +85,6 @@ type alertTallyJSON struct {
 func (g *gateway) summarizeAlerts(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	if r.URL.RawQuery != "" {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
-		return
-	}
-	if g.alerts == nil {
-		writeAuthError(w, session.GetRequestId(), auth.Unavailable)
 		return
 	}
 	out, err := g.alerts.CountAlerts(r.Context(), &alertsv1.CountAlertsRequest{Actor: adminActor(actor)})

@@ -492,8 +492,24 @@ func writeAuthError(w http.ResponseWriter, id, reason string) {
 
 // writeError trả cấu trúc lỗi chung, không chuyển thông báo thô từ hệ thống.
 func writeError(w http.ResponseWriter, id string, code int, reason, message string) {
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, code, map[string]string{"code": reason, "message": message, "request_id": id})
+	writeFieldError(w, id, code, reason, message, nil)
+}
+
+// writeFieldError như writeError, thêm "fields" khi lỗi chỉ rõ được phần nào sai.
+//
+// Tham số:
+//   - id:      ID của yêu cầu, để người dùng báo lại và tra log.
+//   - code:    mã HTTP.
+//   - reason:  mã máy đọc được mà Console rẽ nhánh theo.
+//   - message: thông báo tiếng Việt an toàn cho người dùng.
+//   - fields:  ánh xạ phần sai (tên trường hay ID đối tượng) sang mã; nil thì không gửi.
+func writeFieldError(w http.ResponseWriter, id string, code int, reason, message string, fields map[string]string) {
+	w.Header().Set("Cache-Control", "no-store") // Phản hồi lỗi gắn với một phiên, không để proxy hay trình duyệt giữ lại.
+	body := map[string]any{"code": reason, "message": message, "request_id": id}
+	if fields != nil {
+		body["fields"] = fields
+	}
+	writeJSON(w, code, body)
 }
 
 // writeJSON viết JSON sau khi đặt status; lỗi ghi chỉ có thể do kết nối đã đóng.

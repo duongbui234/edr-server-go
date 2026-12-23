@@ -308,6 +308,7 @@ func TestAlertErrorsMapToHTTP(t *testing.T) {
 		get := alertGateway(t, "alerts.read", nil)
 		require.Equal(t, http.StatusServiceUnavailable, get("/api/v1/alerts").Code)
 		require.Equal(t, http.StatusServiceUnavailable, get("/api/v1/alerts/"+sampleID).Code)
+		require.Equal(t, http.StatusServiceUnavailable, get("/api/v1/alerts/summary").Code)
 	})
 	t.Run("Identity & Access cấp hành động khác", func(t *testing.T) {
 		client := &alertClient{page: &alertsv1.ListAlertsResponse{}}
