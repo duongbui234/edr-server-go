@@ -578,7 +578,7 @@ Phase 5. Hai việc: kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5) và g�
 | `agent.downlink` | Agent Management | Mọi Agent Gateway | Chỉ `agent_id` và loại thay đổi | Mặc định của broker |
 | `alert` | Agent Management, Identity & Access; Detection engine từ Phase 3 | Alert Management; Alert sink từ Phase 5 | Cảnh báo OCSF 2004, key là `alert_id` | 7 ngày |
 | `agent.cmdresult` | Agent Gateway | Agent Management | Kết quả lệnh | Phase 4, chưa tạo |
-| `audit` (tên đề xuất) | Mọi service có ghi kiểm toán | Identity & Access | Bản sao bản ghi kiểm toán, key là ID bản ghi | Phase 3, chưa tạo ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)) |
+| `audit` | Mọi service có ghi kiểm toán | Identity & Access | Bản sao bản ghi kiểm toán, key là ID bản ghi | Phase 3, chưa tạo ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)) |
 
 Topic mang sự kiện dùng `agent_id` làm key, nên sự kiện của một Agent giữ đúng thứ tự trong một topic. Mỗi service một tài khoản SCRAM với quyền đúng theo bảng. Tạo topic tự động bị tắt: gõ sai tên thì lỗi ngay chứ không lặng lẽ sinh topic mới.
 

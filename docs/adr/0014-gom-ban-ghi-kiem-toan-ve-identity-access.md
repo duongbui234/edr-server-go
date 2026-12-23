@@ -1,6 +1,6 @@
 # Gom bản ghi kiểm toán về Identity & Access, giữ bản gốc tại chỗ
 
-Status: accepted (người dùng, 23/12/2026, grill Phase 3, Q19). Tên topic, khuôn bản tin và cách đối soát ở cuối trang là đề xuất của người viết, chưa chốt.
+Status: accepted (người dùng, 23/12/2026, grill Phase 3, Q19). Tên topic `audit` cũng đã chốt (người dùng, 23/12/2026, khi duyệt PR #5). Khuôn bản tin và các điểm ở cuối trang là đề xuất của người viết, chưa chốt.
 
 Mỗi service ghi kiểm toán vào database của chính nó, cùng giao dịch với thao tác (04.3 mục 9.8 bước 12). Nhờ vậy không có thao tác nhạy cảm nào thành công mà thiếu bằng chứng. Đổi lại, bằng chứng nằm rải ở năm database: Agent Management, Identity & Access, Event Search, Alert Management và công cụ DLQ. Phase 3 thêm Detection engine là sáu. Câu hỏi thường gặp nhất, "người này đã làm gì hôm qua", vì vậy phải hỏi sáu nơi.
 
@@ -28,6 +28,6 @@ Bản sao đi bằng Transactional Outbox như [ADR 0005](0005-outbox-cho-canh-b
 
 Làm rõ trong phần bổ sung của [06.23](../06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) trước khi viết mã, sau một vòng hỏi ngắn:
 
-- Topic tên `audit`, key là ID bản ghi kiểm toán, giữ 7 ngày như `alert`.
+- Topic `audit` dùng key là ID bản ghi kiểm toán, giữ 7 ngày như `alert`.
 - Bản tin mang đúng các cột của bảng kiểm toán hiện có, không thêm nội dung sự kiện hay dữ liệu người dùng tự gõ.
 - Mỗi service có số đo cho dòng chờ gửi cũ nhất, để biết bản gom đang chậm bao lâu.

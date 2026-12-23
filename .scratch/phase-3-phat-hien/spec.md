@@ -163,7 +163,7 @@ Phase 3 giao theo sáu đợt, mỗi đợt dùng được ngay:
 ### Vòng đời luật
 
 - Bốn chế độ: Nháp, Chạy thử, Bật cảnh báo, Tạm dừng. Mỗi lần sửa tạo phiên bản mới; bản cũ giữ lại.
-- Bật luật chưa từng chạy thử cần cờ xác nhận trong yêu cầu; server từ chối khi thiếu (Q9). Server giữ giờ chạy thử đầu tiên của luật. **Tên cờ, tên cột và mã lỗi là đề xuất, chưa chốt.**
+- Bật luật chưa từng chạy thử cần cờ xác nhận trong yêu cầu; server từ chối khi thiếu (Q9). Server giữ giờ chạy thử đầu tiên của luật. Tên cờ, tên cột và mã lỗi theo 06.16 mục 3.2, 5 và 10, **đã chốt** (người dùng, 23/12/2026, khi duyệt PR #5).
 - Luật mới bật bắt đầu từ mốc hiện tại (Q10). Luật chạy lại sau tạm dừng để lại một khoảng trống chờ người quyết (Q14).
 - Luật đi kèm server và luật từ gói chỉ đổi được chế độ. Nguồn "gói có ký" có chỗ trong lược đồ nhưng chưa dùng tới Phase 6 (Q6).
 
@@ -195,14 +195,14 @@ Quyền của tra cứu nâng cao và IoC chốt ở vòng hỏi của từng đ
 
 - Tra cứu mở rộng Event Search, không thêm container.
 - IoC đối chiếu bằng cùng đường quét với luật lọc (Q13) và dùng lại cơ chế khoảng trống cho đối chiếu lùi tối đa 7 ngày (Q18).
-- Đề xuất, chưa chốt: Phase 3 nhập tệp đi thẳng từ API Gateway tới Detection engine; Integration Service chỉ xuất hiện ở Phase 5 khi cần gọi ra ngoài.
+- **Đã chốt** (người dùng, 23/12/2026, khi duyệt PR #5): Phase 3 nhập tệp đi thẳng từ API Gateway tới Detection engine; Integration Service chỉ xuất hiện ở Phase 5 khi cần gọi ra ngoài.
 - Còn phải chốt ở 06.17: nơi giữ danh sách, cách tách mã băm và IP đích thành cột riêng để quét lùi đủ nhanh.
 
 ## Testing Decisions
 
 **Thế nào là test tốt.** Test quan sát hành vi qua interface công khai: bản tin trên `alert`, phản hồi API, nội dung Web Console. Không đọc bảng nội bộ khi interface cho thấy được. Đồng hồ được tiêm vào, không `sleep` dài. PostgreSQL, Redpanda, Vector và ClickHouse là bản thật theo phiên bản ghim.
 
-**Seam kiểm thử** (seam là chỗ test chạm vào hệ thống). Đề xuất của người viết, **chờ người dùng xác nhận**. Ba seam đầu đã có hoặc nối từ seam của Phase 2; seam 4 đã có trên nhánh `phase3/detection-engine`.
+**Seam kiểm thử** (seam là chỗ test chạm vào hệ thống). **Đã chốt** (người dùng, 23/12/2026). Ba seam đầu đã có hoặc nối từ seam của Phase 2; seam 4 đã có trên nhánh `phase3/detection-engine`.
 
 1. **Biên lab: Agent giả lập vào, API Gateway và Web Console ra.** Seam chính. Mọi ca nghiệm thu đi qua đây: `certutil` thành cảnh báo, phát lại không tăng số, dừng rồi chạy lại, đổi trạng thái theo vai trò, khôi phục, nâng cấp từ Phase 2. Tiền lệ: `lab-events`, `lab-console`, `lab-upgrade`.
 2. **Biên của từng service: topic `alert` và gRPC.** Với Detection engine: đặt sự kiện vào kho thật, đọc bản tin trên `alert`. Với Alert Management: đưa bản tin vào `alert`, đọc qua gRPC. Dùng khi cần điều khiển đồng hồ hoặc dừng đúng một thời điểm: ranh giới 02:59 và 03:00, cooldown, ba trần, xáo thứ tự bản tin, dừng sau commit. Tiền lệ: test tích hợp của Alert Management.

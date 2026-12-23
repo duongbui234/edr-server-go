@@ -101,8 +101,8 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 3 · Xuất cảnh báo ra STIX, CEF | `alerts.export` | Có | Có | Không |
 | Phase 3 · Xem luật, khoảng trống phát hiện, kết quả khớp | `rules.read` | Có | Có | Có |
 | Phase 3 · Sửa luật, đổi chế độ, quét lại | `rules.write` | Có | Có | Không |
-| Phase 3 · Xem, tìm bản ghi kiểm toán | `audit.read` (tên đề xuất) | Có | Không | Không |
-| Phase 3 · Xuất bản ghi kiểm toán | `audit.export` (tên đề xuất) | Có | Không | Không |
+| Phase 3 · Xem, tìm bản ghi kiểm toán | `audit.read` | Có | Không | Không |
+| Phase 3 · Xuất bản ghi kiểm toán | `audit.export` | Có | Không | Không |
 
 Tên hành động Phase 2 là đề xuất cho hợp đồng. Quyền đọc chỉ có hiệu lực trong phạm vi nhóm được cấp. Tài khoản vận hành DLQ là danh tính riêng trên bus theo [06.4 mục 1](04-luoc-do-su-kien.md).
 
