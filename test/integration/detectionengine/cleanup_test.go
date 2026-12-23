@@ -95,7 +95,8 @@ func TestCleanupKeepsEachTableForItsOwnTime(t *testing.T) {
 	}
 
 	// Việc quét: done, skipped, lost giữ 90 ngày. Khoảng chờ quyết giữ, trừ khi đã quá
-	// thời hạn lưu dài nhất thì thành lost.
+	// thời hạn lưu dài nhất thì thành lost. Đoạn chưa quét đã quá thời hạn ngắn nhất (kho
+	// giả: 30 ngày) còn có thêm một dòng 'expired'.
 	oldest := l.horizon.StoreNow.Add(-l.horizon.LongestRetention)
 	for _, row := range []struct {
 		name, state       string
@@ -122,13 +123,15 @@ func TestCleanupKeepsEachTableForItsOwnTime(t *testing.T) {
 
 	swept := l.sweep(t)
 
-	require.Equal(t, ledger.Swept{Lost: 1, Matches: 2, Outbox: 1, Groups: 1, Scans: 2, Days: 1}, swept)
+	require.Equal(t, ledger.Swept{Lost: 1, Expired: 2, Matches: 2, Outbox: 1, Groups: 1, Scans: 2, Days: 1}, swept)
 	require.ElementsMatch(t, []string{"mới hết hạn", "khớp lâu nhưng còn hạn", "lượt thử 6 ngày"}, l.kept(t, `SELECT entity FROM rule_match`))
 	require.ElementsMatch(t, []string{"gửi 6 ngày trước", "chưa gửi"}, l.kept(t, `SELECT convert_from(payload, 'UTF8') FROM alert_outbox`))
 	require.ElementsMatch(t, []string{"cửa sổ qua 89 ngày", "cũ nhưng còn chờ gửi"}, l.kept(t, `SELECT entity FROM alert_group`))
 	require.ElementsMatch(t, []string{
 		"skipped 89 ngày skipped", "chờ quyết còn dữ liệu waiting", "chờ quyết đã quá hạn lưu lost", "đang quét, tạo lâu active",
-	}, l.kept(t, `SELECT last_error || ' ' || state FROM scan_task WHERE kind = 'gap'`))
+	}, l.kept(t, `SELECT last_error || ' ' || state FROM scan_task WHERE kind = 'gap' AND reason = 'paused'`))
+	require.Equal(t, 2, l.number(t, `SELECT count(*) FROM scan_task WHERE reason = 'expired' AND state = 'lost'`),
+		"hai đoạn chưa quét (chờ quyết, đang quét) đã quá thời hạn ngắn nhất")
 	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM scan_task WHERE kind = 'live'`), "mốc của luật không bao giờ bị dọn")
 	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM scan_task WHERE kind = 'preview'`), "lượt thử xong 8 ngày còn giữ")
 	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM rule_day`))
@@ -165,4 +168,70 @@ func TestCleanupStillDeletesWhenTheStoreIsDown(t *testing.T) {
 	require.ErrorIs(t, err, down)
 	require.Equal(t, ledger.Swept{Matches: 1}, swept)
 	require.Equal(t, "waiting", l.tasks(t, rule, "gap")[0].State)
+}
+
+// TestCleanupRecordsDataThatExpiredWhileNothingReadIt: đoạn chưa quét mà không lượt nào đọc
+// (chờ người quyết, hoặc đang đợi thử lại) vẫn phải hiện phần đã quá hạn lưu ngắn nhất là
+// đã mất, kèm cảnh báo, thay vì đợi tới khi cả đoạn cũ hơn thời hạn dài nhất (06.16 mục 7, 13).
+func TestCleanupRecordsDataThatExpiredWhileNothingReadIt(t *testing.T) {
+	t.Parallel()
+	l := newHealthLab(t, limits)
+	const week = 7 * 24 * time.Hour
+	from := mark.Add(-time.Hour)
+	waiting, broken, seen := l.rule(t, spec{}), l.rule(t, spec{}), l.rule(t, spec{})
+	l.addGap(t, waiting, "paused", "waiting", from, mark)
+	l.addGap(t, broken, "failed", "active", from, mark)
+	// Đoạn xin quét lại đã được xét một lần; đoạn vừa gỡ chặn thường quá hạn mà rỗng.
+	l.addGap(t, seen, "manual", "active", from, mark)
+	l.addGap(t, seen, "released", "active", from, mark)
+
+	// lost trả các đoạn đã ghi là mất vì quá hạn của một luật.
+	lost := func(rule uuid.UUID) [][2]time.Time {
+		var out [][2]time.Time
+		for _, g := range l.tasks(t, rule, "gap") {
+			if g.Reason == "expired" {
+				require.Equal(t, "lost", g.State)
+				out = append(out, [2]time.Time{g.From, g.To})
+			}
+		}
+		return out
+	}
+	// keepAt đặt đồng hồ kho và thời hạn ngắn nhất một tuần: phần trước at-week đã hết hạn.
+	keepAt := func(at time.Time) {
+		l.safeAt(at)
+		l.horizon.ShortestRetention = week
+	}
+
+	keepAt(mark.Add(week - 30*time.Minute))
+	l.sweep(t)
+	l.sweep(t) // Chạy lại ngay thì không ghi lặp.
+
+	for _, rule := range []uuid.UUID{waiting, broken} {
+		require.Equal(t, [][2]time.Time{{from, mark.Add(-30 * time.Minute)}}, lost(rule))
+	}
+	require.Empty(t, lost(seen))
+	require.Len(t, l.healthTitled(t, "hết hạn"), 2)
+
+	// Sau đó phần hết hạn dài thêm: vẫn một dòng, không vượt quá cuối đoạn.
+	keepAt(mark.Add(week + time.Hour))
+	l.sweep(t)
+
+	for _, rule := range []uuid.UUID{waiting, broken} {
+		require.Equal(t, [][2]time.Time{{from, mark}}, lost(rule))
+	}
+}
+
+// TestCleanupGoesOnAfterAStepFails: một bước dọn hỏng (ở đây role mất quyền xoá outbox)
+// không được chặn các bước sau, và lỗi vẫn được trả để ghi log.
+func TestCleanupGoesOnAfterAStepFails(t *testing.T) {
+	t.Parallel()
+	l := newLab(t, limits)
+	rule := l.rule(t, spec{})
+	l.exec(t, `INSERT INTO rule_day (rule_id, scope, day, matches) VALUES ($1, 'alert', (now() AT TIME ZONE 'utc')::date - 366, 1)`, rule)
+	l.exec(t, `REVOKE DELETE ON alert_outbox FROM detection_engine_runtime`)
+
+	swept, err := l.Cleanup(t.Context(), func(context.Context) (eventread.Horizon, error) { return l.horizon, nil })
+
+	require.ErrorContains(t, err, "outbox")
+	require.EqualValues(t, 1, swept.Days, "bước sau bước hỏng vẫn chạy")
 }

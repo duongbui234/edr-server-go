@@ -1,7 +1,7 @@
 package ledger
 
 // Dọn dữ liệu cũ của Detection engine (06.16 mục 5). Hạn của từng bảng tính theo đồng hồ
-// PostgreSQL, vì các cột giờ đó do PostgreSQL ghi; riêng khoảng trống chờ quyết tính theo
+// PostgreSQL, vì các cột giờ đó do PostgreSQL ghi; riêng khoảng trống chưa quét tính theo
 // đồng hồ kho, vì đoạn của nó là giờ ghi kho. Bằng chứng kiểm toán không bị dọn ở đây:
 // role runtime không xoá được nó.
 
@@ -26,6 +26,7 @@ const cleanupLockSQL = `SELECT pg_try_advisory_xact_lock(hashtextextended('edr-d
 // Swept là số dòng một lượt dọn đã đụng tới.
 type Swept struct {
 	Lost    int64 // Khoảng trống chờ quyết vừa chuyển thành đã mất.
+	Expired int64 // Khoảng trống chưa ai quét vừa có thêm phần quá hạn ghi là đã mất.
 	Matches int64 // Dòng rule_match đã xoá.
 	Outbox  int64 // Dòng alert_outbox đã xoá.
 	Groups  int64 // Dòng alert_group đã xoá.
@@ -40,6 +41,28 @@ const lostWaitingSQL = `
 UPDATE scan_task SET state = 'lost', finished_at = clock_timestamp() WHERE task_id IN (
   SELECT task_id FROM scan_task WHERE kind = 'gap' AND state = 'waiting' AND scan_to <= $1 LIMIT $2 FOR UPDATE SKIP LOCKED)
 RETURNING rule_id`
+
+// expiredUnreadSQL tìm việc có đoạn đã quá thời hạn lưu ngắn nhất mà chưa lượt quét nào
+// đọc tới: đoạn chờ người quyết, đoạn đợi thử lại của luật đang lỗi, đoạn của luật tạm
+// dừng. Lượt quét tự ghi phần đã mất lúc đọc (lose), nhưng những đoạn này có thể không
+// bao giờ được đọc (06.16 mục 7, 13).
+//
+// 'manual' đã được xét một lần, 'released' thường quá hạn mà rỗng, như ở lose. Việc đang
+// có bản giữ thì bỏ qua: lượt đó tự ghi. Chỉ chọn việc còn phần chưa ghi, để chạy lại không
+// đụng gì và vòng theo lô dừng được. $1: giờ ghi kho cũ nhất chắc còn đủ dữ liệu, $2: số
+// dòng nhiều nhất.
+const expiredUnreadSQL = `
+SELECT g.task_id, g.rule_id, g.scan_from, least(g.scan_to, $1)
+FROM scan_task g JOIN rule r ON r.rule_id = g.rule_id
+WHERE g.kind = 'gap' AND g.state IN ('waiting', 'active') AND g.reason NOT IN ('manual', 'released')
+  AND g.scan_from < $1 AND r.deleted_at IS NULL
+  AND (g.claimed_until IS NULL OR g.claimed_until <= clock_timestamp())
+  AND NOT tstzmultirange(tstzrange(g.scan_from, least(g.scan_to, $1))) <@ coalesce((
+    SELECT range_agg(tstzrange(e.scan_from, e.scan_to)) FROM scan_task e
+    WHERE e.rule_id = g.rule_id AND e.kind = 'gap' AND e.reason = 'expired'
+      AND e.only_ranges IS NOT DISTINCT FROM g.only_ranges AND e.context_to IS NOT DISTINCT FROM g.context_to
+  ), '{}'::tstzmultirange)
+ORDER BY g.task_id LIMIT $2`
 
 // Mỗi câu dưới đây xoá một lô. $1: số dòng nhiều nhất. Chúng chọn theo ctid thay vì FOR
 // UPDATE, vì role runtime không có quyền UPDATE trên rule_match.
@@ -86,12 +109,13 @@ DELETE FROM rule_day WHERE ctid IN (
 //
 // Tham số:
 //   - ctx:     huỷ thì dừng giữa chừng; lô đã commit thì giữ nguyên.
-//   - horizon: đọc thời hạn lưu của kho (Store.Horizon), để biết khoảng chờ quyết nào đã
+//   - horizon: đọc thời hạn lưu của kho (Store.Horizon), để biết đoạn chưa quét nào đã
 //     không còn dữ liệu. Phải tự có hạn ngắn.
 //
-// Trả số dòng đã đụng, kể cả khi có lỗi. Kho không trả lời thì các bảng vẫn được dọn và
-// lỗi của kho được trả ở cuối; lỗi PostgreSQL thì dừng ngay. Lượt sau làm tiếp phần còn
-// lại, vì mọi câu chỉ chọn dòng đã quá hạn.
+// Trả số dòng đã đụng, kể cả khi có lỗi. Một bước lỗi (kho không trả lời, hay PostgreSQL
+// từ chối) không chặn các bước sau: một bảng hỏng quyền không được làm mọi bảng khác phình
+// mãi. Lỗi của mọi bước được gộp lại và trả ở cuối. Lượt sau làm tiếp phần còn lại, vì mọi
+// câu chỉ chọn dòng đã quá hạn.
 func (l *Ledger) Cleanup(ctx context.Context, horizon func(context.Context) (eventread.Horizon, error)) (Swept, error) {
 	var out Swept
 	h, horizonErr := horizon(ctx)
@@ -107,6 +131,10 @@ func (l *Ledger) Cleanup(ctx context.Context, horizon func(context.Context) (eve
 		skip  bool
 	}{
 		{"khoảng chờ quyết quá hạn lưu", &out.Lost, l.loseWaiting(h.StoreNow.Add(-h.LongestRetention)), horizonErr != nil},
+		// Sau bước trên, để đoạn đã cũ hơn mọi thời hạn chỉ thành một dòng đã mất.
+		// Cắt xuống giây chẵn như Lot.cut; kho không cho biết thời hạn thì bỏ bước này.
+		{"đoạn chưa quét đã quá hạn lưu", &out.Expired, l.loseExpired(h.StoreNow.Add(-h.ShortestRetention).Truncate(time.Second)),
+			horizonErr != nil || h.ShortestRetention <= 0},
 		{"kết quả chạy thử", &out.Matches, purge(purgePreviewMatchesSQL), false},
 		{"sổ khớp", &out.Matches, purge(purgeMatchesSQL), false},
 		{"outbox", &out.Outbox, purge(purgeOutboxSQL), false},
@@ -114,6 +142,7 @@ func (l *Ledger) Cleanup(ctx context.Context, horizon func(context.Context) (eve
 		{"việc quét", &out.Scans, purge(purgeScansSQL), false},
 		{"số đếm theo ngày", &out.Days, purge(purgeDaysSQL), false},
 	}
+	failed := []error{horizonErr} // errors.Join bỏ qua nil.
 	for _, step := range steps {
 		if step.skip {
 			continue
@@ -121,10 +150,10 @@ func (l *Ledger) Cleanup(ctx context.Context, horizon func(context.Context) (eve
 		n, err := l.inBatches(ctx, step.batch)
 		*step.count += n
 		if err != nil {
-			return out, errors.Join(horizonErr, fmt.Errorf("dọn %s: %w", step.name, err))
+			failed = append(failed, fmt.Errorf("dọn %s: %w", step.name, err))
 		}
 	}
-	return out, horizonErr
+	return out, errors.Join(failed...)
 }
 
 // batchJob dọn nhiều nhất cleanupBatch dòng trong tx. Trả số dòng đã đụng và lỗi
@@ -160,6 +189,44 @@ func (l *Ledger) loseWaiting(cutoff time.Time) batchJob {
 			return 0, err
 		}
 		return int64(len(found)), l.reportHealth(ctx, tx, found)
+	}
+}
+
+// loseExpired là lô ghi phần đã quá thời hạn lưu ngắn nhất của các đoạn chưa ai quét
+// thành dòng 'expired', kèm cảnh báo tình trạng cho luật, trong cùng giao dịch. Đoạn gốc
+// giữ nguyên trạng thái: luồng giữ lâu hơn còn đọc được.
+//
+// Tham số cutoff: trước giờ ghi kho này, luồng giữ ngắn nhất không còn dữ liệu.
+func (l *Ledger) loseExpired(cutoff time.Time) batchJob {
+	return func(ctx context.Context, tx *sql.Tx) (int64, error) {
+		type unread struct {
+			rule     Rule
+			from, to time.Time
+		}
+		var due []unread
+		if err := each(ctx, tx, func(rows *sql.Rows) error {
+			var u unread
+			if err := rows.Scan(&u.rule.task, &u.rule.ID, &u.from, &u.to); err != nil {
+				return err
+			}
+			due = append(due, u)
+			return nil
+		}, expiredUnreadSQL, cutoff, cleanupBatch); err != nil {
+			return 0, err
+		}
+		var found []problem
+		for _, u := range due {
+			// Hai việc chồng đoạn: việc sau thấy phần việc trước vừa ghi và bỏ qua.
+			n, err := recordExpired(ctx, tx, u.rule, u.from, u.to)
+			if err != nil {
+				return 0, err
+			}
+			if n > 0 {
+				found = append(found, problem{what: ruleExpired, rule: u.rule.ID})
+			}
+		}
+		// Trả số việc đã xét, không phải số đoạn đã ghi: vòng theo lô dừng khi lô không đầy.
+		return int64(len(due)), l.reportHealth(ctx, tx, found)
 	}
 }
 

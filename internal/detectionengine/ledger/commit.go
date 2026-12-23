@@ -272,18 +272,15 @@ func (w *write) usage(ctx context.Context) ([]int64, error) {
 }
 
 // hits giữ kết quả của các luật ghi được, tính cảnh báo cho từng kết quả và sắp
-// theo khoá chính của sổ khớp để hai giao dịch chèn theo cùng thứ tự.
+// theo khoá chính của sổ khớp để hai giao dịch chèn theo cùng thứ tự. found là kết
+// quả đọc được của lát đang ghi; trả các kết quả còn phải ghi, không có lỗi.
 //
-// Mọi kết quả cùng luật và cùng thực thể trong một lần ghi vào chung cửa sổ gộp
-// của sự kiện mới nhất (mục 8.1): cuộc tấn công vắt qua 03:00 mà tới cùng một lát
-// thì vẫn là một cảnh báo.
+// Cửa sổ gộp lấy theo giờ phát sinh của chính sự kiện, nên mỗi luật, thực thể và cửa
+// sổ có đúng một cảnh báo (mục 8.1), dù một lần ghi ôm bao nhiêu cửa sổ: lát quét bù
+// dài tới 6 giờ, dồn mọi kết quả vào cửa sổ của sự kiện mới nhất thì người xử lý chỉ
+// thấy một cảnh báo cho nhiều đợt cách nhau hàng giờ.
 func (w *write) hits(found []eventread.Match) []hit {
-	type group struct {
-		rule   int
-		entity string
-	}
 	var hits []hit
-	latest := make(map[group]time.Time)
 	entity := func(m eventread.Match) string {
 		if w.lot.Rules[m.Program].perEvent {
 			return m.EventID.String() // Mỗi sự kiện một cảnh báo.
@@ -291,14 +288,11 @@ func (w *write) hits(found []eventread.Match) []hit {
 		return m.Entity
 	}
 	for _, m := range found {
+		// Luật đã đổi giữa lúc đọc và lúc ghi: kết quả đọc bằng phiên bản cũ thì bỏ.
 		if w.held[m.Program].state != current {
 			continue
 		}
 		hits = append(hits, hit{Match: m})
-		g := group{m.Program, entity(m)}
-		if at, ok := latest[g]; !ok || m.Time.After(at) {
-			latest[g] = m.Time
-		}
 	}
 	for i := range hits {
 		h := &hits[i]
@@ -308,14 +302,11 @@ func (w *write) hits(found []eventread.Match) []hit {
 		h.entity = alertcontract.Clean(full, alertcontract.MaxEntityValue)
 		switch r := w.lot.Rules[h.Program]; {
 		case r.alerting():
-			h.window = alertcontract.WindowStart(latest[group{h.Program, full}], w.opts.GroupStart, r.groupLen)
+			h.window = alertcontract.WindowStart(h.Time, w.opts.GroupStart, r.groupLen)
 			h.alert = alertcontract.NewAlertID(r.ID, h.window, full)
 		case w.lot.preview:
-			// Cửa sổ lấy theo giờ của chính sự kiện, không theo sự kiện mới nhất của lát:
-			// lát chạy thử dài tới 6 giờ, còn luật đang chạy đọc từng giây, nên gộp theo
-			// lát sẽ đếm thiếu cảnh báo ở hai bên mốc đổi cửa sổ.
-			//
 			// ID tính bằng mã lượt thử thay cho mã luật, nên không trùng cảnh báo thật nào.
+			// Cửa sổ tính như luật đang Bật, để số cảnh báo dự đoán đúng với số sẽ sinh.
 			h.predicted = alertcontract.NewAlertID(r.task, alertcontract.WindowStart(h.Time, w.opts.GroupStart, r.groupLen), full)
 		}
 	}
@@ -582,7 +573,51 @@ func (w *write) lose(ctx context.Context, r Rule) error {
 	if w.lot.reason != "manual" {
 		w.found = append(w.found, problem{what: ruleExpired, rule: r.ID})
 	}
-	return extendGap(ctx, w.tx, r, "expired", "lost", eventread.Slice{From: w.slice.From, To: earlier(w.slice.To, w.lot.expiredBefore)})
+	_, err := recordExpired(ctx, w.tx, r, w.slice.From, earlier(w.slice.To, w.lot.expiredBefore))
+	return err
+}
+
+// unrecordedSQL trả các phần của đoạn [$2, $3) chưa có dòng 'expired' nào của cùng luật
+// phủ tới. $1: việc đang ghi, để lấy luật, only_ranges và context_to của nó. Các phần trả
+// về là phép trừ tập đoạn (multirange) của PostgreSQL, nên rỗng khi cả đoạn đã ghi.
+const unrecordedSQL = `
+SELECT lower(part), upper(part) FROM scan_task s CROSS JOIN LATERAL unnest(
+  tstzmultirange(tstzrange($2, $3)) - coalesce((
+    SELECT range_agg(tstzrange(e.scan_from, e.scan_to)) FROM scan_task e
+    WHERE e.rule_id = s.rule_id AND e.kind = 'gap' AND e.reason = 'expired' AND e.scan_to > $2 AND e.scan_from < $3
+      AND e.only_ranges IS NOT DISTINCT FROM s.only_ranges AND e.context_to IS NOT DISTINCT FROM s.context_to
+  ), '{}'::tstzmultirange)) AS part
+WHERE s.task_id = $1
+ORDER BY 1`
+
+// recordExpired ghi đoạn [from, to) của luật r là đã mất vì quá hạn lưu, bỏ những phần đã
+// ghi. Lượt dọn ghi phần quá hạn của đoạn chưa ai quét, rồi lượt quét bù đọc lại đúng đoạn
+// đó: không bỏ phần đã ghi thì trang Luật hiện hai dòng "đã mất" chồng nhau.
+//
+// Tham số:
+//   - r:        luật và việc mang phạm vi của đoạn (only_ranges, context_to).
+//   - from, to: đoạn giờ ghi kho đã quá hạn; from trước to.
+//
+// Trả số đoạn vừa ghi (0: đã ghi từ trước) và lỗi PostgreSQL.
+func recordExpired(ctx context.Context, tx *sql.Tx, r Rule, from, to time.Time) (int, error) {
+	var parts []eventread.Slice
+	// Đọc hết rồi mới ghi: một kết nối PostgreSQL không chạy được câu ghi khi câu đọc còn mở.
+	if err := each(ctx, tx, func(rows *sql.Rows) error {
+		var part eventread.Slice
+		if err := rows.Scan(&part.From, &part.To); err != nil {
+			return err
+		}
+		parts = append(parts, part)
+		return nil
+	}, unrecordedSQL, r.task, from, to); err != nil {
+		return 0, fmt.Errorf("đọc phần đã ghi là mất: %w", err)
+	}
+	for _, part := range parts {
+		if err := extendGap(ctx, tx, r, "expired", "lost", part); err != nil {
+			return 0, err
+		}
+	}
+	return len(parts), nil
 }
 
 // tasks trả ID các việc đang ở tình trạng s.
