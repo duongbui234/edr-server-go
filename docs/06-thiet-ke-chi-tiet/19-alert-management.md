@@ -12,6 +12,8 @@
 
 **Thay đổi 22/12/2026** Triển khai bước 3 (`internal/alertmanagement`: nhận, lưu, vị trí đọc, bản ghi hỏng). Viết mã và thử lỗi cho thấy ba chỗ bản đầu chưa nêu. (1) Kho được khôi phục trong lúc dịch vụ chạy mà topic yên thì không có bản ghi nào kích hoạt bước 6, nên cảnh báo bị lùi mất có thể thiếu cả đêm. Dịch vụ so vị trí với kho mỗi 30 giây khi topic yên. (2) Topic bị xoá rồi tạo lại trong lúc dịch vụ chạy thì client Kafka giữ ID cũ và đứng mãi. Dịch vụ gặp `UNKNOWN_TOPIC_ID` thì tự vào lại group; bên gửi thì vẫn phải khởi động lại. (3) Không giao lại partition khi còn ghi dở. Một lượt review độc lập thêm năm chỗ, đều đã sửa. (4) Phải tìm khoảng mất ở mọi bản ghi, không chỉ bản ghi đầu tiên. (5) Kho có vị trí cao hơn không phải là kho bị khôi phục. (6) Broker treo thì client Kafka đóng không có hạn; dịch vụ cắt sau 3 giây. (7) Câu thêm sự kiện mẫu và đối tượng bỏ phần đã có trước khi tính chỗ còn lại. (8) Xoá theo hạn đi từ bản ghi hỏng tới cảnh báo, cùng thứ tự khoá với `rejects retry`, để hai việc không chờ nhau. Sửa theo: mục 3.3, 3.4, 4, 8, 11, 13, 14; `scripts/lab-restore.sh`; README của repo và của thư mục. Dòng này giải quyết phần `scripts/lab-restore.sh` của dòng duyệt ở trên. Chưa sửa theo: hướng dẫn đọc Phase 3 (`docs/phase/`), viết khi hết phase.
 
+**Thay đổi 23/12/2026** Theo grill Phase 3 (người dùng, 23/12/2026; bảng Q1–Q22 ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md)). **Đã chốt:** (1) Chuyển sang "Cảnh báo sai" phải có lý do; "Đã xử lý" thì tuỳ (Q16). Sửa theo: mục 4, 5.2, 9.1, 9.2, 10, 13. (2) Số cảnh báo đã xử lý mà còn tiếp diễn luôn hiện ở đầu trang Cảnh báo, không chỉ cạnh bộ lọc (Q8). Sửa theo: mục 5.3, 10. (3) Ca lab 2 dùng fixture `certutil`, vì lát đầu chưa có luật đếm (Q1). Sửa theo: mục 13. Mã lỗi và ràng buộc trong bảng **đã chốt** (người dùng, 23/12/2026, khi duyệt PR #5). Chưa sửa theo: migration `00001` đã có trên `main` nên ràng buộc mới đi bằng migration `00002`, làm ở bước 4.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -390,6 +392,7 @@ CREATE TABLE alert_status_change (
   changed_by_name text NOT NULL, -- Tên đăng nhập lúc đổi, để vẫn đọc được khi tài khoản đã bị xoá.
   changed_at timestamptz NOT NULL,
   PRIMARY KEY (alert_id, status_seq),
+  CHECK (to_status <> 'false_positive' OR btrim(reason) <> ''), -- Lý do của "Cảnh báo sai" dùng để sửa luật, nên không được trống (mục 5.2). Thêm bằng migration 00002.
   CHECK ((from_status, to_status) IN ( -- Các bước chuyển của 04.3 mục 9.12. Không có đường về Mới.
     ('new', 'in_progress'), ('new', 'resolved'), ('new', 'false_positive'),
     ('in_progress', 'resolved'), ('in_progress', 'false_positive'),
@@ -471,6 +474,8 @@ WHERE alert_id = ANY ($1::bytea[])
 RETURNING alert_id, status_seq;
 ```
 
+**Lý do.** Chuyển sang "Cảnh báo sai" bắt buộc có lý do, vì đó là căn cứ để sửa luật. Bỏ khoảng trắng hai đầu mà rỗng thì trả `INVALID_ARGUMENT` (`ALERT_REASON_REQUIRED`) trước khi mở giao dịch. Các bước chuyển khác thì lý do để trống được. **Đã chốt** (người dùng, 23/12/2026, Q16).
+
 Giữa hai câu, Go kiểm từng cảnh báo theo thứ tự:
 
 | Kiểm | Mã | Ví dụ |
@@ -488,7 +493,7 @@ Sau đó, trong cùng giao dịch, ghi một dòng `alert_status_change` và m�
 
 04.3 quy định hệ thống không tự mở lại. Hệ quả là một cuộc tấn công chưa dứt có thể nằm khuất trong danh sách đã đóng, tới khi cửa sổ gộp mới bắt đầu và sinh cảnh báo mới, mặc định tối đa 24 giờ.
 
-Điều kiện "còn tiếp diễn" là `status = 'resolved'` và `message_count > messages_at_close`. Console hiện số đếm này cạnh bộ lọc trạng thái, bấm vào thì ra danh sách. Không so giờ nhận với giờ đóng, vì một bản tin bắt đầu giao dịch trước nhưng commit sau lúc đóng sẽ bị bỏ sót.
+Điều kiện "còn tiếp diễn" là `status = 'resolved'` và `message_count > messages_at_close`. Console luôn hiện số đếm này ở đầu trang Cảnh báo, kể cả khi đang lọc theo cách khác, bấm vào thì ra danh sách (người dùng, 23/12/2026, Q8). Để riêng trong một bộ lọc thì không ai nhìn tới. Không so giờ nhận với giờ đóng, vì một bản tin bắt đầu giao dịch trước nhưng commit sau lúc đóng sẽ bị bỏ sót.
 
 "Cảnh báo sai" không vào danh sách này: luật còn khớp tiếp là điều đã biết trước. Trang chi tiết vẫn hiện số lần tăng thêm.
 
@@ -693,9 +698,9 @@ service AlertManagementService {
   // SetAlertStatus đổi trạng thái 1 tới 100 cảnh báo, hoặc không đổi cái nào.
   // Có cảnh báo không đổi được thì trả OK với problems khác rỗng và không ghi
   // gì. Lỗi: PERMISSION_DENIED khi vai trò là Read-only, INVALID_ARGUMENT khi
-  // danh sách rỗng, quá 100, trùng ID, lý do sai khuôn hoặc actor thiếu tên
-  // đăng nhập, UNAVAILABLE khi
-  // không ghi được kiểm toán.
+  // danh sách rỗng, quá 100, trùng ID, lý do sai khuôn, thiếu lý do khi chuyển
+  // sang FALSE_POSITIVE (ALERT_REASON_REQUIRED) hoặc actor thiếu tên đăng nhập,
+  // UNAVAILABLE khi không ghi được kiểm toán.
   rpc SetAlertStatus(SetAlertStatusRequest) returns (SetAlertStatusResponse);
   // ExportAlerts dựng tệp STIX 2.1 hoặc CEF của tối đa 100 cảnh báo. Lỗi như
   // SetAlertStatus, thêm NOT_FOUND khi có cảnh báo ngoài phạm vi và
@@ -855,7 +860,7 @@ message SetAlertStatusRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đổi, ghi vào lịch sử và kiểm toán.
   repeated AlertRef alerts = 2; // 1 tới 100 cảnh báo, không trùng ID.
   AlertStatus status = 3; // Trạng thái mới, khác NEW.
-  string reason = 4; // Một dòng tối đa 500 ký tự, có thể rỗng.
+  string reason = 4; // Một dòng tối đa 500 ký tự. Bắt buộc khi status là FALSE_POSITIVE, còn lại có thể rỗng.
 }
 
 // Một cảnh báo và số thứ tự trạng thái người dùng đang nhìn thấy.
@@ -918,6 +923,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 | `POST /alerts/export` | `alerts.export` | Administrator, SOC Analyst | `{alert_ids, format}`, trả tệp tải về |
 
 - Hai tuyến `POST` cần `X-CSRF-Token` như mọi thao tác ghi (06.23 mục 3). Đổi một cảnh báo hay nhiều cảnh báo đi cùng một tuyến. Thân yêu cầu của hai tuyến này tối đa 32 KiB: 100 cảnh báo chưa kể lý do đã là 9,3 KiB, vượt mức 8 KiB chung của API Gateway.
+- Thiếu lý do khi chọn "Cảnh báo sai" thì trả 400 với `code` là `ALERT_REASON_REQUIRED`.
 - `problems` khác rỗng thì trả 409 với `code` là `ALERTS_NOT_UPDATED` và `fields` ánh xạ `alert_id` sang mã. Console tải lại đúng các cảnh báo đó.
 - Read-only gọi thẳng tuyến ghi thì `Check` từ chối 403 và Identity & Access ghi kiểm toán, là cơ chế đang có. Alert Management kiểm lại vai trò lần nữa.
 - **Danh tính mới** `edr-alert-management` trong Internal CA. Alert Management chỉ nhận gRPC từ danh tính API Gateway. Tài khoản bus `alert-management` chỉ đọc topic `alert` bằng group `edr-alert-management-v1`.
@@ -937,7 +943,8 @@ Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ l�
 
 - Mỗi dòng: mức độ, điểm, tên luật, thực thể, tên Máy (thêm "và N Máy khác"), số lần, lần đầu, lần cuối, trạng thái. Thực thể là bản cài thì hiện tên Máy thay cho UUID. `partial` hiện "từ 1.000 lần trở lên".
 - Tự làm mới 30 giây khi tab đang hiện và đang ở trang đầu. Không gia hạn phiên, như trang Máy. Đang chọn cảnh báo thì chỉ báo "có dữ liệu mới", không thay dòng dưới tay người dùng.
-- Chọn nhiều cảnh báo, đổi trạng thái kèm lý do. Bị 409 thì giữ lại lựa chọn, đọc lại và đánh dấu các dòng vừa bị đổi. Tên người đổi lấy từ lịch sử ở chi tiết cảnh báo.
+- Đầu trang luôn hiện số cảnh báo đã xử lý còn tiếp diễn, kể cả khi bằng 0, để phân biệt với lúc chưa đếm được.
+- Chọn nhiều cảnh báo, đổi trạng thái kèm lý do. Chọn "Cảnh báo sai" thì ô lý do là bắt buộc. Bị 409 thì giữ lại lựa chọn, đọc lại và đánh dấu các dòng vừa bị đổi. Tên người đổi lấy từ lịch sử ở chi tiết cảnh báo.
 - Chi tiết ở `/alerts/{alert_id}`: tóm tắt, nhịp xuất hiện, Máy, đối tượng, sự kiện, lịch sử. Read-only không thấy nút ghi.
 - Trang chi tiết Máy có liên kết "Cảnh báo của Máy này". Trang chi tiết sự kiện hiện các luật đã khớp (06.16).
 
@@ -990,7 +997,7 @@ Test chạy trên PostgreSQL và Redpanda thật như `test/integration` hiện 
 | Giới hạn của `Encode` | Mỗi hàng ở bảng mục 3.1 một ca: dữ liệu quá dài vẫn gửi được và `Decode` nhận được; hai thực thể chỉ khác nhau sau ký tự 1.024 có hai `alert_id`; fuzz: mọi chuỗi đưa vào `Encode` đều qua được `Decode` |
 | Vị trí đọc | Dừng sau commit trước khi báo offset; khôi phục PostgreSQL về giữa chừng rồi đọc bù ra đúng kết quả; **khôi phục khi consumer đang chạy**; hai consumer cùng giữ một partition; group bị xoá; topic bị tạo lại, cả khi consumer đang chạy; vị trí đã bị xoá theo hạn của topic; bản thứ hai vào group khi bản thứ nhất còn ghi dở; hai bản chia nhau hai partition mà topic yên; PostgreSQL kẹt lâu hơn hạn lưu của topic; broker treo lúc tắt dịch vụ |
 | Bản ghi hỏng | Mỗi mã lỗi một ca; ký tự NUL; PostgreSQL dừng 90 giây không bỏ bản tin nào; `rejects retry` sau khi sửa, và vị trí đọc không đổi; hai bản ghi hỏng khác nhau ở cùng offset sau khi tạo lại topic; bản ghi khuôn cũ thật của Phase 1 không vào `alert_reject` |
-| Trạng thái | Đủ 16 cặp trước, sau; hai SOC cùng bấm; bản tin tới giữa lúc xem và lúc bấm; 1 trong 100 cảnh báo bị người khác đổi thì không cái nào đổi; làm hỏng kiểm toán; yêu cầu bị từ chối có dòng kiểm toán `failure`; đủ 100 cảnh báo kèm lý do dài nhất qua được API Gateway; đóng rồi có bản tin `count = 0` |
+| Trạng thái | Đủ 16 cặp trước, sau; "Cảnh báo sai" không có lý do, hoặc lý do chỉ có khoảng trắng, bị từ chối ở API và ở bảng; hai SOC cùng bấm; bản tin tới giữa lúc xem và lúc bấm; 1 trong 100 cảnh báo bị người khác đổi thì không cái nào đổi; làm hỏng kiểm toán; yêu cầu bị từ chối có dòng kiểm toán `failure`; đủ 100 cảnh báo kèm lý do dài nhất qua được API Gateway; đóng rồi có bản tin `count = 0` |
 | **Tranh chấp** | 4 bản nhận, 4 SOC đổi hàng loạt theo thứ tự ngẫu nhiên và việc xoá theo hạn cùng chạy trên 20 cảnh báo: không deadlock, tổng sổ bản tin bằng số lần, lịch sử liền mạch |
 | Phạm vi | Ba loại người xem trên danh sách, đếm, chi tiết, đổi trạng thái, xuất; cảnh báo không có bản cài; bản tin khuôn cũ thiếu nhóm; cursor cũ sau khi đổi quyền |
 | Quyền database | Role runtime không sửa, không xoá được sổ bản tin và lịch sử; xoá cảnh báo thì bảng con đi theo |
@@ -1000,7 +1007,7 @@ Test chạy trên PostgreSQL và Redpanda thật như `test/integration` hiện 
 **Nghiệm thu trong lab** (thêm vào `make lab-events`):
 
 1. Đăng nhập sai năm lần: có cảnh báo "Tài khoản quản trị bị khoá tạm". Chạy được trước khi có Detection engine.
-2. Fixture KT-05: một cảnh báo số lần 3. Phát lại fixture, số lần vẫn 3.
+2. Fixture `certutil` của 06.16 bước 5: một cảnh báo số lần 3. Phát lại fixture, số lần vẫn 3. Có luật đếm (06.16 bước 6) thì thêm ca KT-05 với cùng kết quả.
 3. `docker kill` Alert Management ngay sau khi commit. Chạy lại, số lần không tăng.
 4. SOC Analyst đổi trạng thái được, Read-only bị 403 và có dòng kiểm toán. Hai phiên cùng sửa, phiên sau thấy thông báo.
 5. Sao lưu, tạo thêm cảnh báo, khôi phục: cảnh báo tạo sau lúc sao lưu xuất hiện lại. Làm hai lần, lần sau không dừng Alert Management.

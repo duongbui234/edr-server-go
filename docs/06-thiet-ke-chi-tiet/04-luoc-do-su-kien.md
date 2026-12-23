@@ -45,6 +45,8 @@
 
 **Thay đổi 22/12/2026** Theo 06.16 bước 3: thêm migration `00002_phat_hien.sql` (chỉ mục theo `ingest_time`, view mốc đọc an toàn) và tài khoản `edr_detection`. Bảng, cột và hợp đồng đọc giữ nguyên. Sửa theo: mục 4. Chưa sửa theo: không có.
 
+**Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026, Q13 Phase 3): IoC đối chiếu bằng lượt quét, view ghi không tra danh sách IoC ([ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)). Cột `ioc_ids` không ai ghi và luôn rỗng. Sửa theo: mục 4. Chưa sửa theo: DDL còn cột `ioc_ids`; 06.17 quyết định bỏ hay giữ, vì bỏ cột là một migration trên kho đã có dữ liệu.
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -353,7 +355,7 @@ Lệnh `rewind` chạy qua service `dlq-rewind`, mang danh tính broker riêng `
 
 ## 4. DDL ClickHouse đề xuất cho lab
 
-Mẫu dưới đây dùng `events_raw` làm bảng nhận INSERT và materialized view ghi sang `events`. Bảng `events_raw` dùng Null engine theo ý định HLD là không giữ lịch sử. TTL lab tính từ `received_at` đầu tiên. Luồng TELEMETRY giữ 7 ngày, ALERT và ba loại SCAN ở 2B giữ 90 ngày. Giá trị mẫu thay được khi triển khai. HLD mục 12.2 nêu các thời hạn đề xuất và cần chốt theo loại dữ liệu/gói sản phẩm. Nhãn IoC ở mẫu còn rỗng vì dictionary thuộc 06.17.
+Mẫu dưới đây dùng `events_raw` làm bảng nhận INSERT và materialized view ghi sang `events`. Bảng `events_raw` dùng Null engine theo ý định HLD là không giữ lịch sử. TTL lab tính từ `received_at` đầu tiên. Luồng TELEMETRY giữ 7 ngày, ALERT và ba loại SCAN ở 2B giữ 90 ngày. Giá trị mẫu thay được khi triển khai. HLD mục 12.2 nêu các thời hạn đề xuất và cần chốt theo loại dữ liệu/gói sản phẩm. Cột `ioc_ids` luôn rỗng: IoC đối chiếu lúc quét, không gắn nhãn lúc ghi (ADR 0013).
 
 Lab chạy đúng DDL này qua migration có phiên bản `deploy/clickhouse/migrations/00001_kho_su_kien.sql` (ticket 08), bằng tài khoản migration, trong database `edr`. Đề xuất của người viết, chưa chốt: thời hạn theo luồng nằm trong bảng `event_retention` mà view đọc ở mỗi khối INSERT, script migration đặt lại theo cấu hình triển khai. Đổi thời hạn chỉ áp cho dòng ghi sau đó; phát lại không dời hạn của dòng cũ. Luồng thiếu thời hạn làm cả INSERT lỗi để Event sink dừng và thử lại, thay vì ghi dòng hết hạn ngay. View chạy bằng quyền của tài khoản tạo nó (`SQL SECURITY DEFINER`), nên Event sink chỉ cần INSERT trên `events_raw`; không ghi rõ thì ClickHouse 26.3 chạy view bằng quyền của người INSERT. Mọi câu chạy lại được vì ClickHouse không có giao dịch cho DDL.
 
@@ -451,7 +453,7 @@ Với luật theo lịch, cửa sổ `ingest_time` tìm ID ứng viên, rồi ph
 
 06.16 đã chốt khoá này là luật và `event_id`. Phiên bản luật lưu kèm nhưng không nằm trong khoá, để sửa luật không làm sự kiện cũ bị báo lại ([06.16 mục 5](16-detection-engine-va-luat.md)).
 
-Thử cả retry cùng block và retry chia lô khác, ở hai tầng: agent chia lô khác khi gửi lại (06.1), và Event sink gom block ClickHouse khác khi replay. Rule gắn nhãn theo phiên bản dictionary lúc ghi, bản ghi logic ưu tiên lần ghi đầu. Nếu có IoC mới, chạy đối chiếu lùi theo 9.10–9.11. Bước 4 tra mọi bản sao theo `event_id`, trong khi `events` sắp theo `group_id` trước. Đo chi phí với chỉ mục bỏ qua hoặc projection theo `event_id`. Nếu cách đọc khử trùng làm vượt ngưỡng truy vấn của R7, so sánh phương án insert dedup và cấu hình materialized view trước khi chốt. Giữ cùng cam kết truy vấn đối với ID. [ClickHouse, khử trùng khi retry và materialized view](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries)
+Thử cả retry cùng block và retry chia lô khác, ở hai tầng: agent chia lô khác khi gửi lại (06.1), và Event sink gom block ClickHouse khác khi replay. Bản ghi logic ưu tiên lần ghi đầu. IoC mới thì đối chiếu lùi theo 04.3 mục 9.10–9.11. Bước 4 tra mọi bản sao theo `event_id`, trong khi `events` sắp theo `group_id` trước. Đo chi phí với chỉ mục bỏ qua hoặc projection theo `event_id`. Nếu cách đọc khử trùng làm vượt ngưỡng truy vấn của R7, so sánh phương án insert dedup và cấu hình materialized view trước khi chốt. Giữ cùng cam kết truy vấn đối với ID. [ClickHouse, khử trùng khi retry và materialized view](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries)
 
 ## 6. Bộ kiểm thử schema tối thiểu
 
