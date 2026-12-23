@@ -28,6 +28,8 @@
 
 **Thay đổi 24/12/2026** Ticket 15 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) `GetAlertResponse.events` và `AlertEvent` đã có trong `proto/`, REST chi tiết trả `events`, trang chi tiết có bảng "Sự kiện mẫu" với cột xử lý tại máy. Sửa theo: mục 6.4, 9.1. Chưa sửa theo: đọc nội dung sự kiện (bước 6), mục 9.2 sửa cùng mã đó.
 
+**Thay đổi 24/12/2026** Ticket 16 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Agent Management và Identity & Access đã gửi khuôn chung; chỉ dòng outbox do bản cũ ghi còn đi khuôn cũ. Cả hai dựng bản ghi bằng `SystemAlert.Record`. Sửa theo: mục 3.2, 8, 14 và 04.3 mục 12.1. Chưa sửa theo: chưa bỏ phần đọc khuôn cũ, làm khi mọi nơi đã nâng cấp quá 10 ngày (mục 3.2).
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -196,7 +198,7 @@ Bốn loại cảnh báo của Phase 1 thành bốn **luật hệ thống** vớ
 
 **Khuôn cũ.** Bản ghi không có cả hai header `edr-type` và `edr-version` là khuôn Phase 1. `Decode` tự điền tên, mức độ và cách gộp theo bảng trên. Khuôn cũ không có nhóm và tên Máy, nên hồ sơ để trống nhóm và chỉ người có quyền trên toàn bộ nhóm mới thấy; "Agent mới đăng ký" khi đó gộp theo Máy. Key của khuôn cũ là ID bản tin, không phải `alert_id`, nên `Decode` so key theo từng khuôn. ID bản tin giữ nguyên qua hai khuôn, nên một dòng outbox đã gửi bằng khuôn cũ rồi gửi lại bằng khuôn mới vẫn chỉ được cộng một lần.
 
-**Thứ tự nâng cấp.** Alert Management và Identity & Access (hành động mới, `username`) lên trước API Gateway; ngược lại thì các tuyến cảnh báo trả 503. Sau đó Agent Management và Identity & Access đổi khuôn: thêm `group_id`, `hostname` vào `agent_alert_outbox` và `username` vào `iam_alert_outbox`, lưu ngay trong giao dịch ra quyết định. Dòng outbox cũ chưa gửi có các cột này rỗng và vẫn gửi theo khuôn cũ. Bỏ phần đọc khuôn cũ khi mọi nơi đã nâng cấp quá 10 ngày: bản ghi sống tối đa 7 ngày hạn lưu cộng 1 ngày chờ đóng segment, phần còn lại là dự phòng.
+**Thứ tự nâng cấp.** Alert Management và Identity & Access (hành động mới, `username`) lên trước API Gateway; ngược lại thì các tuyến cảnh báo trả 503. Sau đó Agent Management và Identity & Access đổi khuôn: thêm `group_id`, `hostname` vào `agent_alert_outbox` và `username` vào `iam_alert_outbox`, lưu ngay trong giao dịch ra quyết định. Dòng outbox cũ chưa gửi có các cột này rỗng và vẫn gửi theo khuôn cũ. **Đã làm** (24/12/2026, ticket 16): ba cột nằm ở migration `00020` của Agent Management và `00004` của Identity & Access. Bỏ phần đọc khuôn cũ khi mọi nơi đã nâng cấp quá 10 ngày: bản ghi sống tối đa 7 ngày hạn lưu cộng 1 ngày chờ đóng segment, phần còn lại là dự phòng.
 
 **Tên đăng nhập của cảnh báo tài khoản.** **Đã chốt** (người dùng, 23/12/2026); việc mở 11. Bản tin khoá tạm khuôn Phase 1 mang thêm trường `username`; publisher của Identity & Access đọc tên từ bảng tài khoản lúc gửi, nên không cần migration và không thêm lời gọi nào giữa các service. `Decode` ghi tên thành đối tượng `user.name`, và Alert Management trả nó ở `account_name` khi thực thể là `user.uid`. Tên đăng nhập không đổi được và không dùng lại, nên đọc lúc gửi cho cùng kết quả. Bên đọc cũ bỏ qua trường lạ, nên nâng cấp theo thứ tự nào cũng được. Cảnh báo đã ghi từ trước hiện ID cho tới khi nhận thêm một bản tin có tên.
 
@@ -651,7 +653,7 @@ Alert sink của Phase 5 viết bằng VRL, còn chỗ này viết bằng Go ([k
 ## 8. Module Go
 
 ```text
-internal/contract/alertcontract   Message, Encode, NewRecord, Decode, công thức alert_id, bốn luật hệ thống
+internal/contract/alertcontract   Message, Encode, NewRecord, Decode, công thức alert_id, bốn luật hệ thống (SystemAlert.Record cho bên gửi)
 internal/contract/recordcontract  hai header edr-type, edr-version và sáu mã lỗi, dùng chung với agent.status
 internal/contract/alertmanagementcontract  tuyến REST, mã lỗi, trần trang, tên trạng thái và nguồn, dùng chung với API Gateway và Identity & Access
 internal/alertmanagement
@@ -1100,7 +1102,7 @@ Ca 1–4 là điều kiện hoàn thành của việc 3.2; ca 6 thuộc việc 3
 | 2 | `alertcontract`: bản tin, hai khuôn, công thức `alert_id`, luật hệ thống. Dùng chung với 06.16 bước 5 | **Đã xong** (22/12/2026): test đơn vị, fuzz hai chiều và bản ghi Phase 1 thật đều đạt |
 | 3 | Khung dịch vụ, DDL, giao dịch nhận, vị trí đọc, bản ghi hỏng | **Đã xong** (22/12/2026): nhóm loại trùng, thứ tự, gộp, vị trí đọc, bản ghi hỏng đạt; ca lab 1 (bằng khuôn cũ) và ca lab 5 đạt |
 | 4 | gRPC, REST, quyền, danh sách và đổi trạng thái; trang Cảnh báo | Nhóm trạng thái, tranh chấp, phạm vi đạt; ca lab 2–4. **Hết việc 3.2**. Phần xem **đã xong** (23/12/2026): danh sách, chi tiết và trang, nhóm phạm vi của hai lượt đọc này đạt. Lọc và tìm **đã xong** (23/12/2026, ticket 05): nhóm lọc, tìm và phạm vi của chúng đạt. Đếm và đổi trạng thái **đã xong** (23/12/2026, ticket 06): nhóm trạng thái và phạm vi đạt trên PostgreSQL thật. Nhóm tranh chấp **đã đạt** (23/12/2026). Ca lab 2 (`make lab-smoke`) và ca lab 4 (`make lab-console`) **đã đạt** trong CI (23/12/2026); ca lab 3 đã thêm vào `make lab-events`, chờ CI |
-| 5 | Agent Management và Identity & Access đổi sang khuôn mới | Cảnh báo hệ thống có tên Máy và nhóm; `make lab-upgrade` đạt |
+| 5 | Agent Management và Identity & Access đổi sang khuôn mới | Cảnh báo hệ thống có tên Máy và nhóm; `make lab-upgrade` đạt. **Đã xong** (24/12/2026, ticket 16): ba cảnh báo về Agent mang tên Máy và nhóm, cảnh báo khoá tạm mang tên đăng nhập; `lab-upgrade-phase1` kiểm một bản tin cũ trên topic và một dòng outbox cũ đều thành cảnh báo đếm một lần |
 | 6 | Đọc sự kiện theo ID kèm giờ, trang chi tiết | Ca lab 6 đạt |
 | 7 | Xuất CEF và STIX | Nhóm xuất đạt |
 
