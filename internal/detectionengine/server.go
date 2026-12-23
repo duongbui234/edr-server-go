@@ -56,6 +56,8 @@ func rpcPolicy() mtls.RPCPolicy {
 		dev1.DetectionEngineService_ListScans_FullMethodName:      {mtls.APIGateway}, // Lượt chạy thử và khoảng trống.
 		dev1.DetectionEngineService_ListMatches_FullMethodName:    {mtls.APIGateway}, // Kết quả khớp của lượt chạy thử.
 		dev1.DetectionEngineService_CancelPreview_FullMethodName:  {mtls.APIGateway}, // Huỷ lượt chạy thử.
+		dev1.DetectionEngineService_ResolveGap_FullMethodName:     {mtls.APIGateway}, // Quét bù hay bỏ qua khoảng trống.
+		dev1.DetectionEngineService_StartRescan_FullMethodName:    {mtls.APIGateway}, // Quét lại một đoạn tự chọn.
 	}
 }
 
@@ -187,6 +189,8 @@ func ruleMessage(r ledger.RuleStatus, now time.Time) *dev1.Rule {
 			Failures:  scan.Failures,                   // Số lần lỗi liên tiếp.
 			LastError: scan.LastError,                  // Mã lỗi, không có nội dung sự kiện.
 			OpenGaps:  scan.OpenGaps,                   // Khoảng trống chưa quét xong.
+
+			UnscannedSeconds: scan.UnscannedSeconds, // Còn bao nhiêu giây ghi kho chưa ai xét.
 			// Luật tạm dừng đứng yên là đúng ý người dùng, không phải chậm lịch.
 			Behind: scan.Active && now.Sub(scan.ScannedTo) > time.Duration(r.Content.EverySeconds)*time.Second+behindAfter,
 		}

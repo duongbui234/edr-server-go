@@ -71,11 +71,18 @@ func (a Author) event(action string, id uuid.UUID) audit.Event {
 
 // succeeded ghi bằng chứng thay đổi đã làm được bằng tx của chính thay đổi đó.
 func (a Author) succeeded(ctx context.Context, tx *sql.Tx, rec *audit.Recorder, action string, id uuid.UUID, details any) error {
+	return recordSuccess(ctx, tx, rec, a.event(action, id), details)
+}
+
+// recordSuccess hoàn thiện event thành bằng chứng một thay đổi đã làm được (kết quả và
+// details) rồi ghi bằng tx. Bên nào cần thêm trường vào dòng kiểm toán, ví dụ lý do
+// người làm gõ, thì gọi hàm này thay cho succeeded. Trả lỗi đóng gói JSON hoặc
+// audit.ErrWrite.
+func recordSuccess(ctx context.Context, tx *sql.Tx, rec *audit.Recorder, event audit.Event, details any) error {
 	data, err := json.Marshal(details)
 	if err != nil {
 		return fmt.Errorf("đóng gói bằng chứng: %w", err)
 	}
-	event := a.event(action, id)
 	event.Outcome, event.Details = "success", data
 	return rec.Write(ctx, tx, event)
 }
@@ -129,6 +136,8 @@ func (l *Ledger) CreateRule(ctx context.Context, rec *audit.Recorder, by Author,
 //   - đặt version_since bằng mốc hiện tại, để luật đếm coi mọi cửa sổ là chưa trả;
 //   - đến hạn ngay, vì chu kỳ cũ có thể còn cả ngày;
 //   - xoá số lần lỗi và mã lỗi, vì chúng thuộc về phiên bản cũ.
+//
+// Khoảng trống đang quét bù của luật cũng đến hạn ngay và xoá số lần lỗi.
 //
 // Lượt quét đang đọc bằng phiên bản cũ không ghi được gì: change_seq đã đổi.
 //
@@ -189,6 +198,12 @@ func (l *Ledger) AddVersion(ctx context.Context, rec *audit.Recorder, by Author,
 		if _, err := tx.ExecContext(ctx, `UPDATE scan_task SET version_since = scan_from, next_run_at = clock_timestamp(),
 			failures = 0, last_error = NULL WHERE rule_id = $1 AND kind = 'live'`, id); err != nil {
 			return fmt.Errorf("đặt lại việc quét của luật: %w", err)
+		}
+		// Khoảng trống đang quét bù dùng phiên bản mới ngay. Khoảng lỗi có thể đang hẹn tới
+		// một giờ sau, và người vừa sửa luật lỗi không nên chờ tới lúc đó (mục 7).
+		if _, err := tx.ExecContext(ctx, `UPDATE scan_task SET next_run_at = clock_timestamp(), failures = 0, last_error = NULL
+			WHERE rule_id = $1 AND kind = 'gap' AND state = 'active'`, id); err != nil {
+			return fmt.Errorf("đặt lại khoảng trống của luật: %w", err)
 		}
 		if out, err = l.ruleIn(ctx, tx, id); err != nil {
 			return err

@@ -3,9 +3,9 @@
 // trả kèm ErrorInfo domain "detection-engine.edr" và các reason ở
 // internal/contract/detectionenginecontract.
 //
-// Tệp này có phần đọc của trang Luật, phần tạo, sửa luật, phần đổi chế độ và phần
-// chạy thử trên dữ liệu cũ. Các RPC xoá luật, quyết khoảng trống và quét lại thêm
-// sau, theo đúng tên và số trường đã ghi ở 06.16 mục 10.
+// Tệp này có phần đọc của trang Luật, phần tạo, sửa luật, phần đổi chế độ, phần
+// chạy thử trên dữ liệu cũ, và phần quyết khoảng trống cùng quét lại. RPC xoá luật
+// thêm sau, theo đúng tên và số trường đã ghi ở 06.16 mục 10.
 syntax = "proto3";
 
 package edr.internal.detectionengine.v1;
@@ -78,6 +78,22 @@ service DetectionEngineService {
   // (SCAN_NOT_FOUND); FAILED_PRECONDITION (PREVIEW_NOT_RUNNING) khi lượt đã xong
   // hoặc đã huỷ; UNAVAILABLE khi không ghi được.
   rpc CancelPreview(CancelPreviewRequest) returns (CancelPreviewResponse);
+  // ResolveGap quyết một khoảng trống đang chờ: quét bù hoặc bỏ qua. Chỉ
+  // Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi;
+  // INVALID_ARGUMENT khi scan_id không phải UUID, note quá 500 ký tự, hoặc bỏ qua
+  // mà thiếu lý do (GAP_NOTE_REQUIRED); NOT_FOUND (GAP_NOT_FOUND) khi không có
+  // khoảng trống đó; FAILED_PRECONDITION (GAP_NOT_WAITING) khi khoảng trống không
+  // còn chờ quyết; UNAVAILABLE khi không ghi được khoảng trống hay kiểm toán.
+  rpc ResolveGap(ResolveGapRequest) returns (ResolveGapResponse);
+  // StartRescan quét lại một đoạn đã qua bằng phiên bản đang chạy, ví dụ sau khi
+  // đồng hồ kho nhảy. Sự kiện đã khớp không báo lại. Chỉ Administrator và SOC
+  // Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+  // rule_id không phải UUID, hoặc đoạn không dùng được (RESCAN_RANGE_INVALID: rỗng,
+  // cuối đoạn sau mốc hiện tại của luật, hoặc đầu đoạn cũ hơn thời hạn lưu dài
+  // nhất); NOT_FOUND (RULE_NOT_FOUND); FAILED_PRECONDITION (RULE_NOT_RUNNING) khi
+  // luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
+  // kho, hoặc không ghi được.
+  rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -132,6 +148,10 @@ message RuleHealth {
   // cộng 60 giây (cùng ngưỡng với cảnh báo vận hành ở mục 12). Dịch vụ tính
   // sẵn vì trình duyệt không có đồng hồ kho để tự so. Luôn false khi tạm dừng.
   bool behind = 6;
+  // Đề xuất của người viết, chưa chốt: tổng số giây giờ ghi kho mà luật chưa xét,
+  // gộp các khoảng trống chồng nhau. Không tính quét lại bằng tay (đoạn đó đã xét
+  // một lần) và phần đã bỏ qua hay đã mất.
+  uint64 unscanned_seconds = 7;
 }
 
 // Yêu cầu danh sách luật.
@@ -302,3 +322,29 @@ message CancelPreviewRequest {
 
 // Huỷ xong không có dữ liệu trả về.
 message CancelPreviewResponse {}
+
+// Quyết định cho một khoảng trống đang chờ.
+message ResolveGapRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người quyết, ghi vào kiểm toán.
+  string scan_id = 2; // Khoảng trống ở trạng thái waiting.
+  bool scan = 3; // true: quét bù; false: bỏ qua, ghi lý do vào kiểm toán.
+  string note = 4; // Lý do, bắt buộc khi bỏ qua.
+}
+
+// Kết quả quyết định.
+message ResolveGapResponse {
+  Scan scan = 1; // Trạng thái mới.
+}
+
+// Quét lại một đoạn đã qua.
+message StartRescanRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người yêu cầu, ghi vào kiểm toán.
+  string rule_id = 2; // Luật đang Chạy thử hoặc Bật cảnh báo.
+  google.protobuf.Timestamp from = 3; // Đầu đoạn, theo giờ ghi kho.
+  google.protobuf.Timestamp to = 4; // Cuối đoạn, không sau mốc hiện tại của luật.
+}
+
+// Kết quả tạo việc quét lại.
+message StartRescanResponse {
+  Scan scan = 1; // Khoảng trống với lý do manual.
+}

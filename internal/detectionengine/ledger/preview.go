@@ -264,11 +264,37 @@ type Scan struct {
 	Version   uint32    // Phiên bản được thử. 0 với khoảng trống.
 }
 
+// scanColumns là các cột của một Scan (bảng scan_task tên t), theo đúng thứ tự mà
+// scanTargets quét.
+const scanColumns = `t.task_id, t.rule_id, t.kind, coalesce(t.reason, ''), t.state, t.scan_from, t.scan_to, t.range_from,
+  t.matches, t.alerts, t.partial, coalesce(t.last_error, ''), coalesce(t.rule_version, 0)`
+
+// scanTargets trả chỗ quét của scanColumns vào s. range_from là NULL với khoảng trống,
+// nên quét vào rangeFrom rồi bên gọi chép sang s.
+func scanTargets(s *Scan, rangeFrom *sql.NullTime) []any {
+	return []any{&s.ID, &s.Rule, &s.Kind, &s.Reason, &s.State, &s.From, &s.To, rangeFrom,
+		&s.Matches, &s.Alerts, &s.Partial, &s.LastError, &s.Version}
+}
+
+// readScan đọc việc quét id trong tx, để phản hồi mang đúng trạng thái mà giao dịch vừa
+// ghi. Trả lỗi của PostgreSQL, gồm sql.ErrNoRows khi không có dòng đó.
+func readScan(ctx context.Context, tx *sql.Tx, id uuid.UUID) (Scan, error) {
+	var (
+		s         Scan
+		rangeFrom sql.NullTime
+	)
+	if err := tx.QueryRowContext(ctx, `SELECT `+scanColumns+` FROM scan_task t WHERE t.task_id = $1`, id).
+		Scan(scanTargets(&s, &rangeFrom)...); err != nil {
+		return Scan{}, fmt.Errorf("đọc việc quét: %w", err)
+	}
+	s.RangeFrom = rangeFrom.Time
+	return s, nil
+}
+
 // scansSQL đọc việc quét không phải của luật đang chạy: chưa xong trước, rồi mới nhất
 // trước. $1: ID một luật, NULL là mọi luật. $2: số dòng nhiều nhất.
 const scansSQL = `
-SELECT t.task_id, t.rule_id, t.kind, coalesce(t.reason, ''), t.state, t.scan_from, t.scan_to, t.range_from,
-  t.matches, t.alerts, t.partial, coalesce(t.last_error, ''), coalesce(t.rule_version, 0)
+SELECT ` + scanColumns + `
 FROM scan_task t JOIN rule r USING (rule_id)
 WHERE t.kind <> 'live' AND r.deleted_at IS NULL AND ($1::uuid IS NULL OR t.rule_id = $1)
 ORDER BY (t.state IN ('active', 'waiting')) DESC, t.created_at DESC, t.task_id
@@ -283,8 +309,7 @@ func (l *Ledger) Scans(ctx context.Context, rule uuid.NullUUID) ([]Scan, error) 
 			s         Scan
 			rangeFrom sql.NullTime // NULL với khoảng trống.
 		)
-		if err := rows.Scan(&s.ID, &s.Rule, &s.Kind, &s.Reason, &s.State, &s.From, &s.To, &rangeFrom,
-			&s.Matches, &s.Alerts, &s.Partial, &s.LastError, &s.Version); err != nil {
+		if err := rows.Scan(scanTargets(&s, &rangeFrom)...); err != nil {
 			return err
 		}
 		s.RangeFrom = rangeFrom.Time

@@ -220,7 +220,7 @@ func (s *server) writeFailure(ctx context.Context, by ledger.Author, action stri
 		s.refused(ctx, by, action, id, "query_invalid")
 		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.NotRunnableReason, "truy vấn của luật không chạy được")
 	case errors.Is(err, ledger.ErrHorizonUnknown) && ctx.Err() == nil:
-		s.log.WarnContext(ctx, "không đọc được mốc an toàn của kho để đổi chế độ hay chạy thử", "action", action, "err", err)
+		s.log.WarnContext(ctx, "không đọc được mốc an toàn của kho để đổi chế độ, chạy thử hay quét lại", "action", action, "err", err)
 		s.refused(ctx, by, action, id, "store_unavailable")
 		return status.Error(codes.Unavailable, "chưa đọc được mốc an toàn của kho sự kiện")
 	case errors.Is(err, ledger.ErrVersionNotFound):
@@ -235,6 +235,18 @@ func (s *server) writeFailure(ctx context.Context, by ledger.Author, action stri
 	case errors.Is(err, ledger.ErrPreviewNotRunning):
 		s.refused(ctx, by, action, id, "preview_not_running")
 		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.PreviewNotRunningReason, "lượt chạy thử đã xong hoặc đã huỷ")
+	case errors.Is(err, ledger.ErrGapNotFound):
+		s.refused(ctx, by, action, id, "gap_not_found")
+		return rpcerr.New(codes.NotFound, contract.Domain, contract.GapNotFoundReason, "không tìm thấy khoảng trống")
+	case errors.Is(err, ledger.ErrGapNotWaiting):
+		s.refused(ctx, by, action, id, "gap_not_waiting")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.GapNotWaitingReason, "khoảng trống không còn chờ quyết")
+	case errors.Is(err, ledger.ErrRuleNotRunning):
+		s.refused(ctx, by, action, id, "rule_not_running")
+		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.RuleNotRunningReason, "luật không chạy nên không quét lại được")
+	case errors.Is(err, ledger.ErrRescanRange):
+		s.refused(ctx, by, action, id, "range_invalid")
+		return rpcerr.New(codes.InvalidArgument, contract.Domain, contract.RescanRangeInvalidReason, "đoạn quét lại không dùng được")
 	case errors.Is(err, audit.ErrWrite):
 		return status.Error(codes.Unavailable, "chưa ghi được kiểm toán") // Recorder đã ghi log và số đo.
 	case ctx.Err() != nil:

@@ -53,6 +53,9 @@ type ScanState struct {
 	Failures  uint32    // Số lần lỗi liên tiếp.
 	LastError string    // Mã lỗi của lần lỗi gần nhất, rỗng khi lần đọc gần nhất thành công.
 	OpenGaps  uint32    // Số khoảng trống chưa quét xong.
+	// Số giây ghi kho chưa được xét: tổng các khoảng trống chưa xong, phần chồng nhau
+	// tính một lần. Không gồm đoạn người dùng xin quét lại, vì đoạn đó đã xét một lần.
+	UnscannedSeconds uint64
 }
 
 // RuleVersion là một phiên bản trong lịch sử của luật.
@@ -98,6 +101,10 @@ const rulesSQL = `
 SELECT r.rule_id, r.source, r.name, r.mode, coalesce(r.resume_mode, ''), r.version, r.change_seq, ` + contentColumns + `,
   coalesce(t.state, ''), t.scan_from, t.last_ok_at, coalesce(t.failures, 0), coalesce(t.last_error, ''),
   (SELECT count(*) FROM scan_task g WHERE g.rule_id = r.rule_id AND g.kind = 'gap' AND g.state = ANY($2::text[])),
+  -- range_agg gộp các đoạn chồng nhau thành một, nên một phút thiếu vì hai lý do vẫn là một phút.
+  (SELECT coalesce(floor(sum(extract(epoch FROM upper(part) - lower(part)))), 0)::bigint FROM unnest((
+     SELECT range_agg(tstzrange(g.scan_from, g.scan_to)) FROM scan_task g
+     WHERE g.rule_id = r.rule_id AND g.kind = 'gap' AND g.state = ANY($2::text[]) AND g.reason <> 'manual')) AS part),
   coalesce(d.matches, 0)
 FROM rule r
 JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
@@ -156,7 +163,7 @@ func (l *Ledger) rules(ctx context.Context, q querier, only uuid.NullUUID) ([]Ru
 			fields, attack []byte
 		)
 		targets := append([]any{&r.ID, &r.Source, &r.Name, &r.Mode, &r.ResumeMode, &r.Version, &r.ChangeSeq}, contentTargets(&r.Content, &fields, &attack)...)
-		targets = append(targets, &state, &from, &lastOK, &scan.Failures, &scan.LastError, &scan.OpenGaps, &r.MatchesToday)
+		targets = append(targets, &state, &from, &lastOK, &scan.Failures, &scan.LastError, &scan.OpenGaps, &scan.UnscannedSeconds, &r.MatchesToday)
 		if err := rows.Scan(targets...); err != nil {
 			return err
 		}

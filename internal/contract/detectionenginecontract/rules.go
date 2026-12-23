@@ -31,6 +31,12 @@ const (
 	// ScanCancelPath: tuyến REST huỷ một lượt chạy thử đang chạy, chuyển sang
 	// CancelPreview.
 	ScanCancelPath = "/api/v1/scans/{scan_id}/cancel"
+	// ScanResolvePath: tuyến REST quyết quét bù hay bỏ qua một khoảng trống đang chờ,
+	// chuyển sang ResolveGap.
+	ScanResolvePath = "/api/v1/scans/{scan_id}/resolve"
+	// RuleRescansPath: tuyến REST yêu cầu quét lại một đoạn đã qua của một luật, chuyển
+	// sang StartRescan.
+	RuleRescansPath = RulePath + "/rescans"
 	// RulesWrite: hành động phân quyền của các tuyến ghi. Chỉ Administrator và SOC
 	// Analyst.
 	RulesWrite = "rules.write"
@@ -80,6 +86,23 @@ const (
 	PreviewNotRunningReason = "PREVIEW_NOT_RUNNING"
 	// MaxPreviewDays: số ngày dữ liệu cũ nhiều nhất của một lượt chạy thử (06.16 mục 3.2).
 	MaxPreviewDays = 7
+
+	// GapNotFoundReason: không có khoảng trống đó (NOT_FOUND, HTTP 404).
+	GapNotFoundReason = "GAP_NOT_FOUND"
+	// GapNotWaitingReason: khoảng trống không chờ người quyết, ví dụ người khác vừa
+	// quyết (FAILED_PRECONDITION, HTTP 409).
+	GapNotWaitingReason = "GAP_NOT_WAITING"
+	// GapNoteRequiredReason: bỏ qua khoảng trống mà không ghi lý do (INVALID_ARGUMENT,
+	// HTTP 400).
+	GapNoteRequiredReason = "GAP_NOTE_REQUIRED"
+	// RescanRangeInvalidReason: đoạn quét lại rỗng, luật chưa xét tới, hoặc cũ hơn mọi
+	// thời hạn lưu (INVALID_ARGUMENT, HTTP 400).
+	RescanRangeInvalidReason = "RESCAN_RANGE_INVALID"
+	// RuleNotRunningReason: luật Nháp hoặc đang tạm dừng nên không quét lại được
+	// (FAILED_PRECONDITION, HTTP 409).
+	RuleNotRunningReason = "RULE_NOT_RUNNING"
+	// MaxGapNote: số ký tự nhiều nhất của lý do khi quyết một khoảng trống.
+	MaxGapNote = 500
 )
 
 // Tên chế độ luật: giá trị của cột rule.mode, cũng là tên ở REST.
