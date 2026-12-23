@@ -1,0 +1,106 @@
+// Hợp đồng nội bộ API Gateway ↔ Detection engine (06.16 mục 10). API Gateway
+// đã kiểm phiên và quyền qua Identity & Access rồi gọi qua mTLS nội bộ. Lỗi
+// trả kèm ErrorInfo domain "detection-engine.edr" và các reason ở
+// internal/contract/detectionenginecontract.
+//
+// Tệp này có phần đọc của trang Luật. Các RPC sửa luật, chạy thử, khoảng trống
+// và kết quả khớp thêm sau, theo đúng tên và số trường đã ghi ở 06.16 mục 10.
+syntax = "proto3";
+
+package edr.internal.detectionengine.v1;
+
+import "google/protobuf/timestamp.proto";
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+
+// Luật chạy trên mọi nhóm máy, nên danh sách luật không lọc theo phạm vi nhóm
+// của actor.
+service DetectionEngineService {
+  // ListRules trả mọi luật chưa xoá kèm tình trạng chạy, cho trang Luật. Lỗi:
+  // PERMISSION_DENIED khi actor thiếu hoặc sai, UNAVAILABLE khi PostgreSQL
+  // không trả lời.
+  rpc ListRules(ListRulesRequest) returns (ListRulesResponse);
+  // GetRule trả một luật với mọi phiên bản. Lỗi như ListRules, thêm
+  // INVALID_ARGUMENT khi rule_id không phải UUID và NOT_FOUND (RULE_NOT_FOUND)
+  // khi không có hoặc đã xoá.
+  rpc GetRule(GetRuleRequest) returns (GetRuleResponse);
+}
+
+// Chế độ luật, cùng nghĩa với cột rule.mode.
+enum RuleMode {
+  RULE_MODE_UNSPECIFIED = 0; // Không hợp lệ khi ghi.
+  RULE_MODE_DRAFT = 1; // Nháp: không chạy.
+  RULE_MODE_TRIAL = 2; // Chạy thử: ghi kết quả khớp, không tạo cảnh báo.
+  RULE_MODE_ALERT = 3; // Bật cảnh báo.
+  RULE_MODE_PAUSED = 4; // Tạm dừng, nhớ chế độ trước.
+}
+
+// Nội dung một phiên bản luật, tương ứng bảng rule_version.
+message RuleContent {
+  string query = 1; // Ngôn ngữ pipe, tối đa 8.192 ký tự. Rỗng với luật không quét kho.
+  uint32 every_seconds = 2; // 1 là tức thời, từ 5 là theo lịch.
+  uint32 window_seconds = 3; // Cửa sổ đếm; 0 với luật lọc.
+  bool alert_per_event = 4; // true: mỗi sự kiện một cảnh báo; false: gộp theo thực thể.
+  repeated string entity_fields = 5; // Trường tạo nên thực thể; rỗng là bản cài gửi sự kiện.
+  uint32 group_seconds = 6; // Độ dài cửa sổ gộp.
+  uint32 cooldown_seconds = 7; // Khoảng cách tối thiểu giữa hai bản tin của một cảnh báo.
+  uint32 severity_id = 8; // 2 đến 5 theo OCSF; 0 là lấy từ sự kiện.
+  uint32 risk_score = 9; // 0 đến 100.
+  repeated string attack = 10; // Mã MITRE ATT&CK.
+  string name = 11; // Tên luật.
+  string description = 12; // Giải thích cho người xử lý cảnh báo.
+}
+
+// Một luật và tình trạng chạy của nó.
+message Rule {
+  string rule_id = 1; // UUID ổn định qua mọi phiên bản.
+  string source = 2; // system, vendor hoặc soc.
+  RuleMode mode = 3; // Chế độ hiện tại.
+  uint32 version = 4; // Phiên bản đang chạy.
+  int64 change_seq = 5; // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
+  RuleContent content = 6; // Nội dung của phiên bản đang chạy.
+  RuleHealth health = 7; // Vắng mặt với luật Nháp và luật không quét kho.
+  uint64 matches_today = 8; // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù.
+}
+
+// Tình trạng chạy để console phân biệt chạy tốt, chậm lịch và lỗi.
+message RuleHealth {
+  google.protobuf.Timestamp last_ok_at = 1; // Lần chạy xong gần nhất; vắng mặt khi chưa chạy lần nào.
+  google.protobuf.Timestamp scanned_to = 2; // Đã xét hết sự kiện ghi kho trước giờ này.
+  uint32 failures = 3; // Số lần lỗi liên tiếp.
+  string last_error = 4; // Mã lỗi, không có nội dung sự kiện.
+  uint32 open_gaps = 5; // Số khoảng trống chưa quét xong.
+  // Đề xuất của người viết, chưa chốt: mốc trễ hơn đồng hồ kho quá một chu kỳ
+  // cộng 60 giây (cùng ngưỡng với cảnh báo vận hành ở mục 12). Dịch vụ tính
+  // sẵn vì trình duyệt không có đồng hồ kho để tự so. Luôn false khi tạm dừng.
+  bool behind = 6;
+}
+
+// Yêu cầu danh sách luật.
+message ListRulesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+}
+
+// Danh sách luật.
+message ListRulesResponse {
+  repeated Rule rules = 1; // Sắp theo tên.
+}
+
+// Yêu cầu chi tiết một luật.
+message GetRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string rule_id = 2; // Luật cần xem.
+}
+
+// Chi tiết một luật.
+message GetRuleResponse {
+  Rule rule = 1; // Trạng thái hiện tại.
+  repeated RuleVersion versions = 2; // Mới nhất trước.
+}
+
+// Một phiên bản trong lịch sử.
+message RuleVersion {
+  uint32 version = 1; // Tăng từ 1.
+  RuleContent content = 2; // Không đổi sau khi tạo.
+  string created_by = 3; // user_id, hoặc system.
+  google.protobuf.Timestamp created_at = 4; // Giờ tạo.
+}

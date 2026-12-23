@@ -1,0 +1,204 @@
+package detectionengine
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
+	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+)
+
+// behindAfter là phần mốc của luật được trễ thêm ngoài một chu kỳ trước khi
+// trang Luật báo "chậm lịch". Cùng ngưỡng với cảnh báo vận hành
+// edr_detection_scan_lag_seconds (LLD 06.16 mục 12).
+//
+// Khi kho không trả lời, mốc (đồng hồ ClickHouse) được so với giờ của tiến trình
+// này, nên ngưỡng này cũng là dung sai lệch đồng hồ giữa hai máy.
+const behindAfter = time.Minute
+
+// server trả lời API Gateway về luật (LLD 06.16 mục 10): kiểm người gọi và tham
+// số, đọc sổ khớp, đổi lỗi sang mã gRPC. Không có SQL ở đây.
+type server struct {
+	dev1.UnimplementedDetectionEngineServiceServer
+	book    *ledger.Ledger                                   // Nơi đọc luật và tình trạng chạy.
+	horizon func(context.Context) (eventread.Horizon, error) // Đồng hồ kho, để biết luật có chậm lịch không.
+	log     *slog.Logger                                     // Ghi chi tiết lỗi kho, vì phản hồi gRPC chỉ mang câu chung.
+}
+
+// rpcPolicy là bảng quyền gọi của cổng gRPC: chỉ API Gateway, ở mọi RPC. RPC
+// thiếu trong bảng bị từ chối.
+func rpcPolicy() mtls.RPCPolicy {
+	return mtls.RPCPolicy{
+		dev1.DetectionEngineService_ListRules_FullMethodName: {mtls.APIGateway}, // Danh sách luật.
+		dev1.DetectionEngineService_GetRule_FullMethodName:   {mtls.APIGateway}, // Một luật và các phiên bản.
+	}
+}
+
+// NewGRPCServer dựng cổng gRPC mTLS của Detection engine. Run và test tích hợp
+// cùng dùng hàm này, để test đi qua đúng phép kiểm quyền của bản chạy thật.
+//
+// Tham số:
+//   - book:     sổ khớp trên database đã chạy migration.
+//   - horizon:  Store.Horizon của kho sự kiện.
+//   - identity: chứng chỉ server của dịch vụ (cặp nhận lời gọi, không phải cặp
+//     dùng để gọi Agent Management) và Internal CA, từ mtls.Load.
+//   - log:      logger của tiến trình.
+//
+// Trả server chưa lắng nghe; phía gọi gọi Serve và Stop hoặc GracefulStop.
+func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread.Horizon, error), identity *mtls.Identity, log *slog.Logger) *grpc.Server {
+	policy := rpcPolicy()
+	srv := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
+		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
+		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
+	)
+	dev1.RegisterDetectionEngineServiceServer(srv, &server{book: book, horizon: horizon, log: log})
+	return srv
+}
+
+// ListRules trả mọi luật chưa xoá kèm tình trạng chạy, sắp theo tên. Trả các mã
+// lỗi ghi ở proto.
+func (s *server) ListRules(ctx context.Context, req *dev1.ListRulesRequest) (*dev1.ListRulesResponse, error) {
+	if err := checkActor(req.GetActor()); err != nil {
+		return nil, err
+	}
+	rules, err := s.book.Rules(ctx)
+	if err != nil {
+		return nil, s.readFailure(ctx, err)
+	}
+	now := s.storeNow(ctx)
+	out := &dev1.ListRulesResponse{}
+	for _, r := range rules {
+		out.Rules = append(out.Rules, ruleMessage(r, now))
+	}
+	return out, nil
+}
+
+// GetRule trả một luật và mọi phiên bản, mới nhất trước. Trả các mã lỗi ghi ở
+// proto.
+func (s *server) GetRule(ctx context.Context, req *dev1.GetRuleRequest) (*dev1.GetRuleResponse, error) {
+	if err := checkActor(req.GetActor()); err != nil {
+		return nil, err
+	}
+	id, err := uuid.Parse(req.GetRuleId())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "ID luật không hợp lệ")
+	}
+	rule, versions, err := s.book.RuleHistory(ctx, id)
+	if errors.Is(err, ledger.ErrRuleNotFound) {
+		return nil, rpcerr.New(codes.NotFound, contract.Domain, contract.NotFoundReason, "không tìm thấy luật")
+	}
+	if err != nil {
+		return nil, s.readFailure(ctx, err)
+	}
+	out := &dev1.GetRuleResponse{Rule: ruleMessage(rule, s.storeNow(ctx))}
+	for _, v := range versions {
+		out.Versions = append(out.Versions, &dev1.RuleVersion{
+			Version:   v.Version,                            // Số phiên bản; cảnh báo cũ ghi số này.
+			Content:   contentMessage(rule.Name, v.Content), // Tên thuộc về luật, không theo phiên bản.
+			CreatedBy: v.CreatedBy,                          // user_id, hoặc system.
+			CreatedAt: timestamppb.New(v.CreatedAt),         // Giờ tạo.
+		})
+	}
+	return out, nil
+}
+
+// checkActor kiểm người dùng mà API Gateway chuyển sau khi Identity & Access đã
+// xác nhận phiên. Kiểm lại ở đây để lỗi ở Gateway không thành lộ luật. Trả
+// PERMISSION_DENIED khi vai trò lạ hoặc thiếu ID người dùng.
+func checkActor(actor *am.AdminActor) error {
+	denied := status.Error(codes.PermissionDenied, "thiếu danh tính đã xác thực")
+	switch actor.GetRole() {
+	case auth.RoleAdministrator, auth.RoleSOCAnalyst, auth.RoleReadOnly:
+	default:
+		return denied
+	}
+	if id, err := uuid.Parse(actor.GetUserId()); err != nil || id == uuid.Nil {
+		return denied
+	}
+	return nil
+}
+
+// storeNow trả giờ hiện tại của kho sự kiện. Kho không trả lời thì dùng giờ của
+// tiến trình: trang Luật phải mở được và báo "chậm lịch" đúng lúc kho dừng
+// (LLD 06.16 mục 11).
+func (s *server) storeNow(ctx context.Context) time.Time {
+	ctx, cancel := context.WithTimeout(ctx, scrapeTimeout)
+	defer cancel()
+	h, err := s.horizon(ctx)
+	if err != nil {
+		s.log.WarnContext(ctx, "không hỏi được đồng hồ kho, dùng đồng hồ của dịch vụ", "err", err)
+		return time.Now()
+	}
+	return h.StoreNow
+}
+
+// readFailure đổi lỗi đọc sổ khớp sang lỗi gRPC và ghi chi tiết vào log. Bên gọi
+// chỉ biết là chưa đọc được, không thấy câu SQL hay tên bảng.
+func (s *server) readFailure(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return status.FromContextError(ctx.Err()).Err() // Bên gọi huỷ hoặc hết hạn, không phải lỗi của dịch vụ.
+	}
+	s.log.ErrorContext(ctx, "không đọc được luật", "err", err)
+	return status.Error(codes.Unavailable, "chưa đọc được luật")
+}
+
+// ruleMessage đổi một luật sang khuôn gRPC. now là giờ kho, để tính "chậm lịch".
+func ruleMessage(r ledger.RuleStatus, now time.Time) *dev1.Rule {
+	out := &dev1.Rule{
+		RuleId:       r.ID.String(),                     // ID ổn định.
+		Source:       r.Source,                          // system, vendor hoặc soc.
+		Mode:         contract.Mode(r.Mode),             // Chế độ hiện tại.
+		Version:      r.Version,                         // Phiên bản đang chạy.
+		ChangeSeq:    r.ChangeSeq,                       // Để bản sửa sau phát hiện hai người cùng sửa.
+		Content:      contentMessage(r.Name, r.Content), // Nội dung đang chạy.
+		MatchesToday: r.MatchesToday,                    // Số khớp trong ngày phát hiện.
+	}
+	if scan := r.Scan; scan != nil {
+		out.Health = &dev1.RuleHealth{
+			ScannedTo: timestamppb.New(scan.ScannedTo), // Đã xét tới đâu.
+			Failures:  scan.Failures,                   // Số lần lỗi liên tiếp.
+			LastError: scan.LastError,                  // Mã lỗi, không có nội dung sự kiện.
+			OpenGaps:  scan.OpenGaps,                   // Khoảng trống chưa quét xong.
+			// Luật tạm dừng đứng yên là đúng ý người dùng, không phải chậm lịch.
+			Behind: scan.Active && now.Sub(scan.ScannedTo) > time.Duration(r.Content.EverySeconds)*time.Second+behindAfter,
+		}
+		if !scan.LastOKAt.IsZero() {
+			out.Health.LastOkAt = timestamppb.New(scan.LastOKAt)
+		}
+	}
+	return out
+}
+
+// contentMessage đổi nội dung một phiên bản sang khuôn gRPC. name là tên luật.
+func contentMessage(name string, c ledger.RuleContent) *dev1.RuleContent {
+	return &dev1.RuleContent{
+		Query:           c.Query,           // Truy vấn pipe.
+		EverySeconds:    c.EverySeconds,    // Chu kỳ chạy.
+		WindowSeconds:   c.WindowSeconds,   // Cửa sổ đếm; 0 là luật lọc.
+		AlertPerEvent:   c.AlertPerEvent,   // Cách gộp: mỗi sự kiện hay theo thực thể.
+		EntityFields:    c.EntityFields,    // Trường tạo nên thực thể.
+		GroupSeconds:    c.GroupSeconds,    // Độ dài cửa sổ gộp.
+		CooldownSeconds: c.CooldownSeconds, // Khoảng cách tối thiểu giữa hai bản tin.
+		SeverityId:      c.SeverityID,      // Mức độ; 0 là theo sự kiện.
+		RiskScore:       c.RiskScore,       // Điểm rủi ro.
+		Attack:          c.Attack,          // Mã MITRE ATT&CK.
+		Name:            name,              // Tên luật.
+		Description:     c.Description,     // Giải thích cho người xử lý.
+	}
+}

@@ -1,9 +1,11 @@
 // Package detectionengine là container Detection engine (04.3 mục 8.1, LLD
 // 06.16): định kỳ chạy các luật phát hiện trên kho sự kiện, ghi kết quả vào sổ
-// khớp, rồi gửi cảnh báo lên topic alert.
+// khớp, rồi gửi cảnh báo lên topic alert. API Gateway đọc luật qua cổng gRPC của
+// nó (server.go).
 //
 // Mỗi tiến trình chạy các goroutine sau, tất cả dừng khi dịch vụ dừng:
 //
+//	gRPC           trả danh sách luật và tình trạng chạy cho API Gateway (server.go)
 //	runLane        2 goroutine quét luật lọc: nhận việc, đọc kho, ghi sổ khớp (scan.go)
 //	runPublisher   gửi outbox lên topic alert (outbox.go)
 //	runCooldown    chuyển cảnh báo hết cooldown sang outbox (tệp này)
@@ -16,11 +18,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
+	"google.golang.org/grpc"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
@@ -112,6 +116,13 @@ type Config struct {
 	InternalCAFile   string `env:"EDR_DETECTION_ENGINE_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
 	InternalCertFile string `env:"EDR_DETECTION_ENGINE_INTERNAL_CERT_FILE" envDefault:"/etc/edr/internal-tls/tls.crt"`
 	InternalKeyFile  string `env:"EDR_DETECTION_ENGINE_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
+	// InternalServerCertFile, InternalServerKeyFile: cặp khoá thứ hai, chỉ để nhận
+	// lời gọi của API Gateway (06.16 việc mở 12). Một chứng chỉ nội bộ chỉ có một
+	// mục đích TLS, nên lộ cặp này không cho ai gọi được Agent Management.
+	InternalServerCertFile string `env:"EDR_DETECTION_ENGINE_INTERNAL_SERVER_CERT_FILE" envDefault:"/etc/edr/internal-tls/server/tls.crt"`
+	InternalServerKeyFile  string `env:"EDR_DETECTION_ENGINE_INTERNAL_SERVER_KEY_FILE" envDefault:"/etc/edr/internal-tls/server/tls.key"`
+	// GRPCAddr: địa chỉ nghe của cổng gRPC mà API Gateway gọi.
+	GRPCAddr string `env:"EDR_DETECTION_ENGINE_GRPC_ADDR" envDefault:":8080"`
 	// MaxSlice: lát đọc dài nhất của luật đang chạy, tròn giây, từ 1 giây tới 15 phút.
 	MaxSlice time.Duration `env:"EDR_DETECTION_ENGINE_MAX_SLICE" envDefault:"5m"`
 	// MaxMatches: số sự kiện nhiều nhất một luật được khớp trong một lát. Vượt thì lát
@@ -167,9 +178,9 @@ func (c Config) limits() (ledger.Options, error) {
 }
 
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp
-// danh tính → mở PostgreSQL, kho sự kiện, Agent Management và Redpanda → đăng ký số
-// đo và kiểm tra sẵn sàng → chạy các vòng quét, gửi outbox và cooldown tới khi có
-// tín hiệu dừng.
+// hai danh tính → mở PostgreSQL, kho sự kiện, Agent Management và Redpanda → đăng
+// ký số đo và kiểm tra sẵn sàng → mở cổng gRPC và chạy các vòng quét, gửi outbox,
+// cooldown tới khi có tín hiệu dừng.
 //
 // Tham số:
 //   - ctx:       huỷ khi dịch vụ phải dừng.
@@ -177,8 +188,8 @@ func (c Config) limits() (ledger.Options, error) {
 //   - cfg:       cấu hình đã đọc.
 //   - kafkaOpts: TLS và danh tính Redpanda do lệnh chạy dịch vụ nạp từ EDR_KAFKA_*.
 //
-// Trả lỗi khi cấu hình sai, không đọc được danh tính hay CA, hoặc không mở được
-// PostgreSQL. Kho sự kiện hay Agent Management chưa lên thì dịch vụ vẫn chạy và
+// Trả lỗi khi cấu hình sai, không đọc được danh tính hay CA, không mở được
+// PostgreSQL hay cổng gRPC, hoặc cổng gRPC dừng bất thường. Kho sự kiện hay Agent Management chưa lên thì dịch vụ vẫn chạy và
 // /readyz nêu tên phần còn thiếu. Redpanda chưa lên thì luật vẫn chạy và cảnh báo
 // nằm chờ trong outbox.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
@@ -194,6 +205,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	id, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
 	if err != nil {
 		return err
+	}
+	inbound, err := mtls.Load(cfg.InternalCAFile, cfg.InternalServerCertFile, cfg.InternalServerKeyFile, Name)
+	if err != nil {
+		return fmt.Errorf("cặp khoá nhận lời gọi (ca provision-internal cấp): %w", err)
 	}
 	agents, err := id.Dial(cfg.AgentManagementAddr, mtls.AgentManagement)
 	if err != nil {
@@ -226,7 +241,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 			return fmt.Errorf("đăng ký số đo: %w", err)
 		}
 	}
-	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
+	id.ObserveExpiry(ctx, rt.Log, rt.Metrics, inbound) // Cặp nào hết hạn trước thì số đo báo cặp đó.
 	// Thiếu một trong ba thì không luật nào chạy được, nên cả ba đều quyết định
 	// trạng thái sẵn sàng. Redpanda không nằm trong đó: nó dừng thì luật vẫn chạy, và
 	// edr_detection_outbox_oldest_seconds báo cảnh báo đang ứ. Hỏi đúng câu mà vòng
@@ -241,8 +256,18 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		_, err := holds(ctx)
 		return err
 	})
+	var lc net.ListenConfig
+	listener, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
+	if err != nil {
+		return fmt.Errorf("mở cổng gRPC Detection engine: %w", err)
+	}
+	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
+	server := NewGRPCServer(book, store.Horizon, inbound, rt.Log)
+	// Cổng gRPC dừng bất thường thì các vòng nền cũng phải dừng để Run trả về được.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	rt.Health.MarkReady()
-	rt.Log.Info("Detection engine sẵn sàng", "max_slice", cfg.MaxSlice.String(), "group_start", cfg.GroupStart)
+	rt.Log.Info("Detection engine sẵn sàng", "max_slice", cfg.MaxSlice.String(), "group_start", cfg.GroupStart, "grpc_addr", listener.Addr().String())
 
 	wake := make(chan struct{}, 1) // Một chỗ là đủ: vòng gửi luôn đọc hết outbox, nên hai tín hiệu liền nhau có nghĩa như một.
 	notify := func() {
@@ -275,8 +300,33 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 			return n, err
 		}, rt.Log)
 	})
+	loops.Go(func() {
+		<-ctx.Done()
+		drain(server, cfg.DrainTimeout()) // Chạy song song với các vòng, nên không cộng thêm vào thời gian dừng.
+	})
+	serveErr := server.Serve(listener) // Chạy tới khi drain dừng server.
+	stopping := ctx.Err() != nil       // Phải đọc trước khi tự gọi stop.
+	stop()
 	loops.Wait() // Mọi vòng dừng theo ctx. Chờ hết rồi mới đóng PostgreSQL và client Redpanda.
+	if serveErr != nil && !errors.Is(serveErr, grpc.ErrServerStopped) || !stopping {
+		return fmt.Errorf("cổng gRPC Detection engine dừng bất thường: %w", serveErr)
+	}
 	return nil
+}
+
+// drain dừng cổng gRPC: chờ các lời gọi đang chạy xong trong limit, rồi cắt.
+// limit là phần dành cho việc này trong EDR_SHUTDOWN_TIMEOUT.
+func drain(server *grpc.Server, limit time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		server.GracefulStop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		server.Stop() // Cũng làm GracefulStop ở trên trả về.
+	}
 }
 
 // fetchHolds trả hàm lấy phạm vi bị chặn sau khôi phục từ Agent Management. Sổ

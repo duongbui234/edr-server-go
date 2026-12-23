@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -31,6 +32,7 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
@@ -249,6 +251,41 @@ func TestBrokenRuleOnlyStopsItself(t *testing.T) {
 	lab.waitCount(t, broken, 3)
 }
 
+// Dịch vụ chạy thật trả danh sách luật cho API Gateway qua cổng gRPC, với tình
+// trạng chạy lấy từ lượt quét thật và đồng hồ kho: luật chạy tốt không bị báo
+// chậm, luật hỏng hiện mã lỗi.
+func TestEngineServesRulesToAPIGateway(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	good := lab.rule(t, certutilQuery+" edr.agent_id="+uuid.NewString())
+	broken := lab.rule(t, `process.cmd_line="*certutil`) // Thiếu dấu nháy đóng: không dịch được.
+	lab.start(t)
+
+	conn, err := loadInternalIdentity(t, lab.identities, mtls.APIGateway).Dial(lab.cfg.GRPCAddr, mtls.DetectionEngine)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	client := dev1.NewDetectionEngineServiceClient(conn)
+	actor := &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "192.0.2.7"}
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		resp, err := client.ListRules(t.Context(), &dev1.ListRulesRequest{Actor: actor})
+		if !assert.NoError(c, err) || !assert.Len(c, resp.GetRules(), 2) {
+			return
+		}
+		rules := map[string]*dev1.Rule{}
+		for _, r := range resp.GetRules() {
+			rules[r.GetRuleId()] = r
+		}
+		ok, failing := rules[good.String()].GetHealth(), rules[broken.String()].GetHealth()
+		assert.NotNil(c, ok.GetLastOkAt(), "luật tốt đã chạy")
+		assert.Zero(c, ok.GetFailures())
+		assert.False(c, ok.GetBehind())
+		assert.Positive(c, failing.GetFailures())
+		assert.Equal(c, "QUERY_INVALID", failing.GetLastError())
+	}, 30*time.Second, 100*time.Millisecond)
+}
+
 // Dữ liệu bị chặn sau khôi phục (ADR 0008) không sinh cảnh báo nào cho tới khi người
 // quản trị gỡ chặn. Lúc gỡ, sổ khớp ghi lại khoảng chưa xét để quét bù (mục 4.6).
 func TestEngineIgnoresHeldRecordsUntilReleased(t *testing.T) {
@@ -290,6 +327,8 @@ type engineLab struct {
 
 	storeLink, databaseLink, brokerLink *breaker
 
+	identities string // Thư mục chứng chỉ nội bộ, để test dựng bên gọi cổng gRPC của engine.
+
 	metrics *prometheus.Registry // Số đo của lần chạy gần nhất.
 }
 
@@ -321,7 +360,14 @@ func newEngineLab(t *testing.T, store *eventStore) *engineLab {
 
 	identities := t.TempDir()
 	require.NoError(t, agentmanagement.ProvisionInternalCA(t.TempDir(), identities, time.Now()))
+	l.identities = identities
 	mine := filepath.Join(identities, mtls.DetectionEngine)
+	inbound := filepath.Join(mine, mtls.ServerPairDir) // Cặp nhận lời gọi của API Gateway.
+	// Cổng gRPC của engine phải biết trước để test gọi tới: xin một cổng trống rồi
+	// trả lại cho Run mở.
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	require.NoError(t, free.Close())
 	l.cfg = detectionengine.Config{
 		StoreConfig: detectionengine.StoreConfig{
 			DatabaseURL: runtime.String(), ClickHouseURL: "https://" + l.storeLink.addr,
@@ -333,6 +379,9 @@ func newEngineLab(t *testing.T, store *eventStore) *engineLab {
 		InternalCertFile:    filepath.Join(mine, "tls.crt"),
 		InternalKeyFile:     filepath.Join(mine, "tls.key"),
 		MaxSlice:            5 * time.Minute, MaxMatches: 5000, AlertMatches: 1000, DailyMatches: 50000, GroupStart: "20:00", // Mặc định của mục 12.
+		InternalServerCertFile: filepath.Join(inbound, "tls.crt"),
+		InternalServerKeyFile:  filepath.Join(inbound, "tls.key"),
+		GRPCAddr:               free.Addr().String(),
 	}
 	l.cfg.ShutdownTimeout = 15 * time.Second
 	return l
