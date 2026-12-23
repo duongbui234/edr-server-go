@@ -18,6 +18,10 @@ const (
 	// filterLanes là số goroutine chạy luật lọc (LLD 06.16 mục 9). Hai goroutine để
 	// một luật đang đọc bù hoặc đang lỗi không làm trễ các luật còn lại.
 	filterLanes = 2
+	// countLanes là số goroutine chạy luật đếm (mục 9). Tách khỏi luật lọc vì câu đếm
+	// đọc cả ngữ cảnh của cửa sổ, nặng hơn nhiều: chạy chung thì một luật đếm chậm làm
+	// cảnh báo tức thời tới muộn. Một goroutine giới hạn số câu nặng chạy cùng lúc.
+	countLanes = 1
 	// idleWait là nhịp hỏi việc khi không có luật nào đến hạn. Luật tức thời đến hạn
 	// ở đầu mỗi giây, nên nhịp này cộng thẳng vào độ trễ của cảnh báo.
 	idleWait = 200 * time.Millisecond
@@ -82,16 +86,17 @@ func runLane(ctx context.Context, turn func(context.Context) pace) {
 	}
 }
 
-// scanner chạy các lượt quét luật lọc (LLD 06.16 mục 6, bước 1 tới 5). Nhiều
-// goroutine dùng chung một scanner được: mọi trạng thái nằm trong sổ khớp.
+// scanner chạy các lượt quét của một làn luật (LLD 06.16 mục 6, bước 1 tới 5).
+// Nhiều goroutine dùng chung một scanner được: mọi trạng thái nằm trong sổ khớp.
 type scanner struct {
+	lane    ledger.Lane // Làn việc được nhận: luật lọc hay luật đếm.
 	book    *ledger.Ledger
 	store   *eventread.Store
 	holds   ledger.FetchHolds   // Lấy phạm vi bị chặn từ Agent Management.
 	now     func() time.Time    // Đồng hồ tiến trình: eventread dùng để xét ảnh chụp phạm vi chặn còn mới và bỏ dòng hết hạn. Cùng đồng hồ với fetchHolds.
 	limit   int                 // M của mục 4.2: số sự kiện nhiều nhất một luật được khớp trong một lát.
 	release time.Duration       // Hạn ghi lượt lỗi và trả việc, đã tính phần dành cho lúc dịch vụ dừng.
-	took    prometheus.Observer // edr_detection_scan_duration_seconds của luật lọc.
+	took    prometheus.Observer // edr_detection_scan_duration_seconds, nhãn type theo làn.
 	wake    func()              // Báo vòng gửi outbox có thể vừa có bản tin mới. Không được chặn.
 	log     *slog.Logger
 }
@@ -103,7 +108,7 @@ type scanner struct {
 // sau nhận lại việc ngay thay vì chờ hết 2 phút giữ việc.
 func (s *scanner) turn(ctx context.Context) pace {
 	claimCtx, cancel := context.WithTimeout(ctx, claimTimeout)
-	lot, err := s.book.Claim(claimCtx, ledger.Filters)
+	lot, err := s.book.Claim(claimCtx, s.lane)
 	cancel()
 	if err != nil {
 		if ctx.Err() == nil { // Dịch vụ đang dừng thì lỗi huỷ là bình thường.
@@ -198,9 +203,10 @@ func compile(r ledger.Rule) (pipe.Program, error) {
 	if err != nil {
 		return pipe.Program{}, pipe.ErrInvalid
 	}
-	program, err := pipe.Compile(query, r.EntityFields)
-	if err != nil {
-		return pipe.Program{}, fmt.Errorf("%w: có trường thực thể không dịch được", pipe.ErrInvalid)
+	// r.Window chọn loại luật: 0 là luật lọc, khác 0 là luật đếm.
+	program, err := pipe.Compile(query, r.EntityFields, r.Window)
+	if err != nil { // Thông điệp gốc có thể chép tên trường do người dùng gõ.
+		return pipe.Program{}, fmt.Errorf("%w: câu không hợp với loại luật hoặc trường thực thể của nó", pipe.ErrInvalid)
 	}
 	return program, nil
 }

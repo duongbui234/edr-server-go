@@ -42,6 +42,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 23/12/2026** Triển khai phần xem của 06.19 bước 4 (danh sách, chi tiết, trang Cảnh báo). Sửa theo: 06.19 mục 6.1, 6.4, 8, 9, 10, 12, 13, 14; 06.23 mục 3; cách kiểm khối Protobuf của 06.19 ở dưới. Chưa sửa theo: không có.
 
+**Thay đổi 23/12/2026** Triển khai 06.16 bước 6 (luật đếm). Sửa theo: 06.16 mục 3.3, 4.2, 4.4, 4.5, 4.7, 9, 13, 14, việc mở 11. Chưa sửa theo: không có.
+
 **Thay đổi 23/12/2026** Triển khai phần xem của 06.16 bước 7 (trang Luật). `make proto-sync` so thêm khối Protobuf đầu của 06.16 mục 10, khối sau giữ phần chưa làm. Sửa theo: kiểm tra bản nháp; `scripts/proto-sync.sh`; 06.16 mục 10. Chưa sửa theo: không có.
 
 ## Phạm vi duyệt Phase 2

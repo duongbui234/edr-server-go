@@ -6,11 +6,12 @@
 // Mỗi tiến trình chạy các goroutine sau, tất cả dừng khi dịch vụ dừng:
 //
 //	gRPC           trả danh sách luật và tình trạng chạy cho API Gateway (server.go)
-//	runLane        2 goroutine quét luật lọc: nhận việc, đọc kho, ghi sổ khớp (scan.go)
+//	runLane        2 goroutine quét luật lọc, 1 goroutine quét luật đếm: nhận việc,
+//	               đọc kho, ghi sổ khớp (scan.go)
 //	runPublisher   gửi outbox lên topic alert (outbox.go)
 //	runCooldown    chuyển cảnh báo hết cooldown sang outbox (tệp này)
 //
-// Luật đếm, quét bù khoảng trống và dọn dẹp chưa có (LLD mục 14).
+// Quét bù khoảng trống và dọn dẹp chưa có (LLD mục 14).
 package detectionengine
 
 import (
@@ -276,16 +277,24 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		default: // Tín hiệu trước chưa được nhận.
 		}
 	}
-	filters := &scanner{
-		book: book, store: store, holds: holds, now: now, limit: cfg.MaxMatches,
-		// Lúc dừng, mọi vòng phải xong trong DrainTimeout để còn thời gian đóng các kết
-		// nối ở trên trước khi khung chạy báo quá hạn.
-		release: min(releaseTimeout, cfg.DrainTimeout()),
-		took:    duration.WithLabelValues("filter"), wake: notify, log: rt.Log,
+	// lane dựng scanner của một làn. kind là giá trị nhãn type của số đo thời gian đọc,
+	// nên luật lọc và luật đếm có đường p95 riêng.
+	lane := func(which ledger.Lane, kind string) *scanner {
+		return &scanner{
+			lane: which, book: book, store: store, holds: holds, now: now, limit: cfg.MaxMatches,
+			// Lúc dừng, mọi vòng phải xong trong DrainTimeout để còn thời gian đóng các kết
+			// nối ở trên trước khi khung chạy báo quá hạn.
+			release: min(releaseTimeout, cfg.DrainTimeout()),
+			took:    duration.WithLabelValues(kind), wake: notify, log: rt.Log,
+		}
 	}
+	filters, counts := lane(ledger.Filters, "filter"), lane(ledger.Counts, "count")
 	var loops sync.WaitGroup
 	for range filterLanes {
 		loops.Go(func() { runLane(ctx, filters.turn) })
+	}
+	for range countLanes {
+		loops.Go(func() { runLane(ctx, counts.turn) })
 	}
 	loops.Go(func() {
 		report := reportRejected(ctx, rejected, rt.Log)

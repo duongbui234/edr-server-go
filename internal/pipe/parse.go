@@ -1,6 +1,7 @@
 package pipe
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -112,13 +113,12 @@ func Parse(input string) (Query, error) {
 		return Query{}, &Error{[]Problem{{t.pos, "cần ít nhất một điều kiện"}}}
 	}
 	where, bad := p.either()
-	if bad == nil {
-		switch t := p.peek(); {
-		case t.is("|"):
-			bad = &Problem{t.pos, "luật lọc chỉ có phần điều kiện, chưa nhận lệnh sau dấu |"}
-		case t.kind != end: // Ví dụ dấu ) không có dấu mở.
-			bad = &Problem{t.pos, `không hiểu "` + t.text + `" ở đây`}
-		}
+	var count *countStage
+	if bad == nil && p.peek().is("|") {
+		count, bad = p.countStage(p.take())
+	}
+	if t := p.peek(); bad == nil && t.kind != end { // Ví dụ dấu ) không có dấu mở, hay lệnh thứ ba.
+		bad = &Problem{t.pos, `không hiểu "` + t.text + `" ở đây`}
 	}
 	if bad != nil {
 		p.problems = append(p.problems, *bad)
@@ -126,7 +126,56 @@ func Parse(input string) (Query, error) {
 	if len(p.problems) > 0 {
 		return Query{}, &Error{p.problems}
 	}
-	return Query{where: where}, nil
+	return Query{where: where, count: count}, nil
+}
+
+// countStage đọc phần "stats count by <trường> | where count > N" của luật đếm, sau
+// dấu | đầu tiên. Đây là phần duy nhất được đứng sau điều kiện (LLD 06.16 mục 3.3).
+//
+// Tham số bar là token của dấu | vừa đi qua, để báo đúng chỗ khi sau nó là lệnh
+// khác.
+//
+// Trả chỗ sai khi văn phạm hỏng hoặc N nằm ngoài 1 tới 500. Trường đếm lạ thì chỉ
+// ghi vào p.problems rồi đọc tiếp, như trường lạ ở phần điều kiện.
+func (p *parser) countStage(bar token) (*countStage, *Problem) {
+	if t := p.take(); !t.keyword("stats") {
+		return nil, &Problem{bar.pos, `sau dấu | chỉ nhận "stats count by <trường> | where count > N"`}
+	}
+	for _, want := range []string{"count", "by"} {
+		if t := p.take(); !t.keyword(want) {
+			return nil, &Problem{t.pos, `cần viết đúng "stats count by <trường>"`}
+		}
+	}
+	name := p.take()
+	if name.kind != word {
+		return nil, &Problem{name.pos, `sau by cần tên một trường: "stats count by <trường>"`}
+	}
+	if _, ok := fields[name.text]; !ok {
+		p.problems = append(p.problems, Problem{name.pos, `không có trường "` + name.text + `"`})
+	}
+	// Dấu phẩy rơi vào đây: chỉ đếm theo một trường.
+	const after = `cần "| where count > N" ngay sau "stats count by <một trường>"`
+	if t := p.take(); !t.is("|") {
+		return nil, &Problem{t.pos, after}
+	}
+	for _, want := range []string{"where", "count"} {
+		if t := p.take(); !t.keyword(want) {
+			return nil, &Problem{t.pos, after}
+		}
+	}
+	op := p.take()
+	if !op.is(">") && !op.is(">=") {
+		return nil, &Problem{op.pos, `chỉ nhận "where count > N" hoặc "where count >= N"`}
+	}
+	value := p.take()
+	n, err := strconv.Atoi(value.text)
+	if value.kind != word || err != nil || n < 1 || n > maxThreshold {
+		return nil, &Problem{value.pos, "N trong where count phải là số nguyên từ 1 tới " + strconv.Itoa(maxThreshold)}
+	}
+	if op.is(">=") {
+		n-- // Phần còn lại chỉ biết một phép: số sự kiện lớn hơn moreThan.
+	}
+	return &countStage{by: name.text, moreThan: n}, nil
 }
 
 // peek trả token kế tiếp mà không đi qua nó. Token end không bao giờ bị đi qua.

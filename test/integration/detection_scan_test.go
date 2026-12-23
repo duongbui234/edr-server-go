@@ -135,7 +135,7 @@ func program(t *testing.T, query string, entity ...string) pipe.Program {
 	t.Helper()
 	q, err := pipe.Parse(query)
 	require.NoError(t, err, query)
-	p, err := pipe.Compile(q, entity)
+	p, err := pipe.Compile(q, entity, 0)
 	require.NoError(t, err)
 	return p
 }

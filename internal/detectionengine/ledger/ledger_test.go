@@ -59,6 +59,6 @@ func compileError(entity string) error {
 	if err != nil {
 		return nil // Câu mẫu hỏng: trả nil để bài kiểm báo sai thay vì đạt nhầm.
 	}
-	_, err = pipe.Compile(query, []string{entity})
+	_, err = pipe.Compile(query, []string{entity}, 0)
 	return err
 }
