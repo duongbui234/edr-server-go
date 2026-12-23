@@ -75,8 +75,8 @@ scrape_configs:
       - source_labels: [__name__]
         regex: edr_alert_.*
         action: keep
-  # Detection engine (LLD 06.16 mục 12): độ chậm của mốc đọc an toàn; các số đo
-  # của vòng quét vào sau cùng bước 5.
+  # Detection engine (LLD 06.16 mục 12): độ chậm của mốc đọc an toàn và của từng luật,
+  # số lần khớp, lỗi luật, khoảng trống phát hiện và bản tin còn chờ gửi.
   - job_name: detection-engine
     honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
     static_configs:

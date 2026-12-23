@@ -290,6 +290,7 @@ services:
       EDR_KAFKA_DLQ_REWIND_PASSWORD: ${EDR_KAFKA_DLQ_REWIND_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_RESTORE_PASSWORD: ${EDR_KAFKA_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD: ${EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_DETECTION_ENGINE_PASSWORD: ${EDR_KAFKA_DETECTION_ENGINE_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./redpanda/provision.sh:/etc/edr/provision.sh:ro
       - *store-ca
@@ -871,9 +872,39 @@ services:
     security_opt: ["no-new-privileges:true"]
     networks: [backend]
 
-  # Detection engine: chạy luật phát hiện trên kho sự kiện, ghi sổ khớp và gửi
-  # cảnh báo (04.3 mục 8.1; LLD 06.16). Hiện có khung dịch vụ và sổ khớp, chưa
-  # đọc luật và chưa nối Redpanda (LLD 06.16 mục 14 bước 5).
+  # Tạo luật mẫu còn thiếu, hiện là luật certutil (LLD 06.16 mục 3.4). Tách khỏi job
+  # migration vì mốc đọc đầu tiên của luật theo đồng hồ của kho sự kiện. Luật đã có thì
+  # giữ nguyên, nên dựng lại lab không ghi đè luật người dùng đã sửa.
+  detection-engine-seed:
+    build: *detection-engine-build
+    image: edr-detection-engine:dev
+    command: ["seed"]
+    environment:
+      # Role runtime là đủ: seed chỉ thêm dòng vào các bảng luật.
+      EDR_DETECTION_ENGINE_DATABASE_URL: postgres://detection_engine_runtime:${EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_detection_engine?sslmode=disable
+      EDR_DETECTION_ENGINE_CLICKHOUSE_URL: https://clickhouse:8443
+      EDR_DETECTION_ENGINE_CLICKHOUSE_CA_FILE: /etc/edr/store-tls/ca.crt
+      EDR_DETECTION_ENGINE_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_DETECTION_PASSWORD:?đặt trong deploy/compose/.env}
+    depends_on:
+      detection-engine-migrate:
+        condition: service_completed_successfully
+      # Mốc đọc an toàn là view do migration kho tạo.
+      event-store-migrate:
+        condition: service_completed_successfully
+    volumes:
+      - *store-ca
+    # Job chạy một lần rồi thoát: tắt healthcheck /readyz của image.
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # backend: PostgreSQL; data: ClickHouse.
+    networks: [backend, data]
+
+  # Detection engine: chạy luật phát hiện trên kho sự kiện, ghi sổ khớp và gửi cảnh
+  # báo lên topic alert (04.3 mục 8.1; LLD 06.16). Hiện chạy luật lọc; luật đếm và các
+  # RPC quản lý luật chưa có (LLD 06.16 mục 14 bước 6 trở đi).
   # scripts/lab-restore.sh dừng dịch vụ này khi khôi phục Agent Management: còn
   # chạy thì nó đọc kho trước khi có phạm vi chặn, và báo động từ dữ liệu phải ẩn.
   detection-engine:
@@ -887,8 +918,14 @@ services:
       EDR_DETECTION_ENGINE_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_DETECTION_PASSWORD:?đặt trong deploy/compose/.env}
       # Hỏi phạm vi bị chặn sau khôi phục (GetUplinkHolds) qua mTLS nội bộ.
       EDR_DETECTION_ENGINE_AGENT_MANAGEMENT_ADDR: agent-management:8080
+      EDR_DETECTION_ENGINE_KAFKA_BROKERS: redpanda:9092
+      # Danh tính SCRAM chỉ ghi được topic alert, không đọc topic nào.
+      EDR_KAFKA_USER: detection-engine
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_DETECTION_ENGINE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       # Các giới hạn của LLD 06.16 mục 12. Giá trị sai thì dịch vụ không khởi động.
       EDR_DETECTION_ENGINE_MAX_SLICE: ${EDR_DETECTION_ENGINE_MAX_SLICE:-5m}
+      EDR_DETECTION_ENGINE_MAX_MATCHES: ${EDR_DETECTION_ENGINE_MAX_MATCHES:-5000}
       EDR_DETECTION_ENGINE_ALERT_MATCHES: ${EDR_DETECTION_ENGINE_ALERT_MATCHES:-1000}
       EDR_DETECTION_ENGINE_DAILY_MATCHES: ${EDR_DETECTION_ENGINE_DAILY_MATCHES:-50000}
       # Giờ UTC bắt đầu cửa sổ gộp và ngày của trần ở trên, tức 03:00 giờ Việt Nam.
@@ -897,8 +934,15 @@ services:
     depends_on:
       detection-engine-migrate:
         condition: service_completed_successfully
+      # Chờ cả luật mẫu, để "up --wait" xong là luật đã có. Nhờ có bên chờ, Compose
+      # cũng không coi job đã thoát là lỗi.
+      detection-engine-seed:
+        condition: service_completed_successfully
       # Mốc đọc an toàn là view do migration kho tạo.
       event-store-migrate:
+        condition: service_completed_successfully
+      # Danh tính và quyền ghi topic alert.
+      redpanda-config:
         condition: service_completed_successfully
       internal-ca-init:
         condition: service_completed_successfully
@@ -915,8 +959,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
     stop_grace_period: 20s
-    # backend: PostgreSQL và Agent Management; data: ClickHouse và cổng số đo cho
-    # Prometheus.
+    # backend: PostgreSQL và Agent Management; data: ClickHouse, Redpanda và cổng số
+    # đo cho Prometheus.
     networks: [backend, data]
 
   # Tạo chứng chỉ HTTPS tự ký cho Web Console nếu chưa có hoặc sắp hết hạn.

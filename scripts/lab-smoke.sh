@@ -345,6 +345,12 @@ check "Alert Management không được ghi topic nó đọc" fails_with 'TOPIC_
   redpanda_as alert-management "$EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD" topic produce alert <<<"edr-smoke"
 check "Alert Management không đọc được sự kiện thô" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
   redpanda_as alert-management "$EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD" topic consume agent.events.raw -n 1
+check "Detection engine không đọc được topic nó ghi" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD" topic consume alert -n 1
+check "Detection engine không đọc được sự kiện thô" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD" topic consume agent.events.raw -n 1
+check "Detection engine không được ghi sự kiện" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD" topic produce events.norm <<<"edr-smoke"
 check "Đối soát không được ghi topic nguồn" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
   redpanda_as restore "$EDR_KAFKA_RESTORE_PASSWORD" topic produce agent.events.raw <<<"edr-smoke"
 check "Đối soát không được xem tiến độ consumer group" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
@@ -462,6 +468,71 @@ broken_at="$(printf 'edr-smoke-not-an-envelope\n' |
   redpanda_rpk topic produce agent.events.raw -k edr-smoke -o '%p:%o\n' || true)"
 check "Event normalize đưa bản ghi không phải envelope vào events.raw.dlq, key agent.events.raw:${broken_at:-?}" \
   eventually 60 dlq_has_key "agent.events.raw:$broken_at"
+
+echo "Luật certutil (LLD 06.16 mục 13, ca 1–3)"
+# Luật mẫu do job detection-engine-seed tạo (internal/detectionengine/seed.go).
+certutil_rule="6f1c2b7e-0d5a-4e39-9b64-2c8d71a5e301"
+
+# certutil_agent đăng ký một bản cài mới có tệp trạng thái riêng tên $1 và in
+# agent_id. Mỗi ca dùng một bản cài: cảnh báo gộp theo bản cài, và trong 5 phút sau
+# bản tin đầu (cooldown) luật chỉ cộng dồn chứ chưa gửi tiếp.
+certutil_agent() {
+  local token enrolled
+  token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group smoke --max-uses 1 --ttl 10m)"
+  enrolled="$(sim_state="${sim_state%.db}-$1.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$token")"
+  echo "${enrolled#enrolled agent_id=}"
+}
+
+# certutil_sent gửi ba sự kiện certutil -urlcache trong một lô từ bản cài $2 (tệp
+# trạng thái $1); đạt khi Agent nhận Ack cho cả ba.
+certutil_sent() {
+  test "$(sim_state="${sim_state%.db}-$1.db" sim certutil || true)" = "certutil agent_id=$2 batches=1 acked=3 acked_seq=3"
+}
+
+# certutil_messages in số lần của từng bản tin certutil về bản cài $1 trên topic
+# alert, cách nhau một dấu cách. "3" là đúng một bản tin ghi ba lần.
+certutil_messages() {
+  redpanda_rpk topic consume alert --offset :end --format '%v\n' |
+    grep -F "\"uid\":\"$certutil_rule\"" | grep -F "\"agent_id\":\"$1\"" |
+    grep -o '"count":[0-9]*' | cut -d: -f2 | paste -sd' ' || true
+}
+
+# certutil_once đạt khi bản cài $1 có đúng một bản tin số lần 3, Alert Management có
+# đúng một cảnh báo số lần 3, và sổ khớp giữ ba kết quả mà không còn phần nào chờ gửi.
+# Thiếu vế cuối thì một lần đếm trùng sẽ lọt, vì nó nằm chờ hết cooldown mới gửi.
+certutil_once() {
+  test "$(certutil_messages "$1")" = 3 &&
+    test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT string_agg(event_count::text, ' ') FROM alert WHERE rule_id = '$certutil_rule' AND entity_value = '$1'")" = 3 &&
+    test "$(psql_as detection_engine_migration "$EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD" edr_detection_engine \
+      "SELECT string_agg(stored_count || ':' || pending_count, ' ') FROM alert_group WHERE rule_id = '$certutil_rule' AND entity = '$1'")" = 3:0
+}
+
+certutil_first="$(certutil_agent certutil)"
+check "ca 1: Agent gửi ba sự kiện certutil -urlcache trong một lô" certutil_sent certutil "$certutil_first"
+check "ca 1: đúng một bản tin số lần 3 trên topic alert và một cảnh báo số lần 3" \
+  eventually 60 certutil_once "$certutil_first"
+
+# Ca 2: ghi lại nguyên byte envelope lên topic nguồn, như khi Gateway hay Vector gửi
+# lại. Hex vì envelope là protobuf nhị phân.
+certutil_raw="$(redpanda_rpk topic consume agent.events.raw --offset :end --format '%k %v{hex}\n' |
+  awk -v key="$certutil_first" '$1 == key { print $2 }')"
+check "ca 2: ghi lại envelope certutil lên agent.events.raw" \
+  redpanda_rpk topic produce agent.events.raw -k "$certutil_first" -f '%v{hex}\n' <<<"$certutil_raw"
+check "ca 2: kho sự kiện có bản sao vật lý của cả ba sự kiện" \
+  eventually 60 store_seqs_are "$certutil_first" "1 1 2 2 3 3"
+
+# Ca 3: sự kiện tới lúc Detection engine dừng. Cảnh báo của nó cũng chứng minh luật đã
+# đọc qua các bản sao ở ca 2, nên ca 2 kết luận sau ca này thay vì chờ một khoảng cố định.
+"${compose[@]}" stop detection-engine
+certutil_second="$(certutil_agent certutil-stopped)"
+check "ca 3: Detection engine dừng, Agent vẫn gửi được và nhận Ack" certutil_sent certutil-stopped "$certutil_second"
+check "ca 3: ba sự kiện nằm trong kho khi chưa có luật nào đọc" \
+  eventually 60 store_seqs_are "$certutil_second" "1 2 3"
+"${compose[@]}" start detection-engine
+check "ca 3: chạy lại thì đủ một bản tin số lần 3 và một cảnh báo số lần 3" \
+  eventually 60 certutil_once "$certutil_second"
+check "ca 2: envelope ghi lại không sinh bản tin mới, số lần vẫn là 3" certutil_once "$certutil_first"
 
 echo "Công cụ vận hành DLQ (ticket 07 Phase 2)"
 # Chạy công cụ qua Compose như người vận hành: kiểm mạng (data tới Redpanda,
@@ -779,6 +850,8 @@ check "Event sink chỉ ghi thêm 4–6 sau khi dựng lại, không ghi lại 1
 if [[ -n "${smoke_user:-}" ]]; then
   check "cảnh báo khoá tạm vẫn có số lần 1 sau khi dựng lại" locked_alert_counts "$smoke_user" 1
 fi
+# Detection engine đọc tiếp từ mốc đã lưu: dựng lại không làm bản tin nào gửi lần hai.
+check "cảnh báo certutil vẫn có một bản tin số lần 3 sau khi dựng lại" certutil_once "$certutil_first"
 check "Alert Management không có bản ghi cảnh báo hỏng" \
   test "$("${compose[@]}" exec -T alert-management /app/edr-alert-management rejects list)" = "total=0"
 check "migration kho sự kiện không chạy lại (đúng $ch_migrations phiên bản)" \
@@ -851,6 +924,10 @@ check "Prometheus thấy số bản ghi cảnh báo hỏng là 0" \
   eventually 60 prom_has 'edr_alert_rejects_waiting==0'
 check "Prometheus thấy mốc đọc an toàn không chậm quá 30 giây" \
   eventually 60 prom_has 'edr_detection_horizon_lag_seconds<30'
+check "Prometheus thấy luật đang chạy không trễ quá 30 giây" \
+  eventually 60 prom_has 'edr_detection_scan_lag_seconds<30'
+check "Prometheus thấy không có bản tin cảnh báo nào chờ gửi" \
+  eventually 60 prom_has 'edr_detection_outbox_waiting==0'
 check "Prometheus thấy không còn khoảng chặn" \
   eventually 60 prom_has 'edr_agent_management_receive_holds==0'
 rm -rf "$backup_dir"
