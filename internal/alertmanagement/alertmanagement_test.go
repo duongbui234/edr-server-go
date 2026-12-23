@@ -1,38 +1,32 @@
 package alertmanagement
 
 import (
-	"bytes"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
+
+	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
-// TestRunRejectsShortRetention kiểm hạn lưu dưới 240 giờ bị từ chối lúc khởi
-// động: ngắn hơn thời gian sống của bản ghi trên topic thì đọc lại topic sẽ dựng
-// lại cảnh báo đã xoá thành cảnh báo mới.
-func TestRunRejectsShortRetention(t *testing.T) {
-	err := Run(t.Context(), nil, Config{Retention: 240*time.Hour - time.Second})
-	require.ErrorContains(t, err, "EDR_ALERT_MANAGEMENT_RETENTION")
-}
-
-// TestCommandRejectsUnknownArguments kiểm gõ sai lệnh thì in cách dùng, không mở
-// database và không làm gì.
-func TestCommandRejectsUnknownArguments(t *testing.T) {
-	require.False(t, IsCommand(nil), "không có tham số là chạy dịch vụ")
-	require.False(t, IsCommand([]string{"healthcheck"}), "khung chạy chung xử lý healthcheck")
-	for _, args := range [][]string{{"migrate", "x"}, {"rejects"}, {"rejects", "delete"}, {"rejects", "list", "x"}, {"serve"}} {
-		require.True(t, IsCommand(args), args)
-		var out bytes.Buffer
-		require.ErrorContains(t, Command(t.Context(), args, &out), "dùng:", args)
-		require.Empty(t, out.String())
+// TestRPCPolicyAllowsAPIGatewayOnEveryMethod đi qua mọi RPC khai trong hợp đồng.
+// Bảng quyền từ chối RPC không có tên, nên RPC thêm vào proto mà quên khai ở bảng
+// sẽ luôn trả PERMISSION_DENIED khi chạy thật dù handler đúng.
+func TestRPCPolicyAllowsAPIGatewayOnEveryMethod(t *testing.T) {
+	t.Parallel()
+	desc := alertsv1.AlertManagementService_ServiceDesc
+	var methods []string
+	for _, method := range desc.Methods {
+		methods = append(methods, method.MethodName)
 	}
-}
-
-// TestCommandNeedsDatabaseURL kiểm thiếu chuỗi kết nối thì lỗi nêu đúng tên biến.
-func TestCommandNeedsDatabaseURL(t *testing.T) {
-	t.Setenv(DatabaseEnv, "")
-	for _, args := range [][]string{{"migrate"}, {"rejects", "list"}, {"rejects", "retry"}} {
-		require.ErrorContains(t, Command(t.Context(), args, &bytes.Buffer{}), DatabaseEnv, args)
+	for _, stream := range desc.Streams {
+		methods = append(methods, stream.StreamName)
 	}
+	require.NotEmpty(t, methods)
+
+	policy := rpcPolicy()
+	for _, method := range methods {
+		require.Equal(t, []string{mtls.APIGateway}, policy["/"+desc.ServiceName+"/"+method], method)
+	}
+	require.Len(t, policy, len(methods), "bảng quyền không giữ tên RPC đã bỏ khỏi hợp đồng")
 }

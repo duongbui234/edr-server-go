@@ -15,7 +15,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
@@ -26,22 +26,24 @@ import (
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/alertmanagement"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // client mở cổng gRPC của Alert Management trên kho của test và trả client gọi
-// vào đó. bufconn giữ nguyên việc mã hoá message và metadata như chạy thật; mTLS
-// có bài riêng (TestServiceServesOnlyAPIGateway).
+// vào đó. Server dựng bằng đúng hàm của dịch vụ và client trình chứng chỉ API
+// Gateway, nên mọi lời gọi đi qua mTLS và bảng quyền RPC như chạy thật; bufconn chỉ
+// thay đường mạng.
 func (l *lab) client(t *testing.T) alertsv1.AlertManagementServiceClient {
 	t.Helper()
+	_, load := internalIdentities(t)
 	listener := bufconn.Listen(1 << 20)
-	server := grpc.NewServer()
-	alertsv1.RegisterAlertManagementServiceServer(server, alertmanagement.NewServer(l.store, logger(t)))
+	server := alertmanagement.NewGRPCServer(l.store, load(mtls.AlertManagement), logger(t))
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient("passthrough:///alert-management",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
+		grpc.WithTransportCredentials(credentials.NewTLS(load(mtls.APIGateway).ClientTLS(mtls.AlertManagement))))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return alertsv1.NewAlertManagementServiceClient(conn)

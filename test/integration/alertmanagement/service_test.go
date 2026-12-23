@@ -90,6 +90,9 @@ func (l *lab) startService(t *testing.T, dir string) string {
 // TestServiceServesOnlyAPIGateway chạy cả dịch vụ như trong lab: cảnh báo khoá tài
 // khoản khuôn Phase 1 đi từ topic vào kho rồi ra gRPC, và chỉ chứng chỉ của API
 // Gateway gọi được cổng này. Chiếm được dịch vụ nội bộ khác không đọc được cảnh báo.
+//
+// Bài gọi cả RPC đếm và đổi trạng thái: bảng quyền RPC của dịch vụ chạy thật phải
+// cho Gateway gọi mọi việc mà trang Cảnh báo dùng.
 func TestServiceServesOnlyAPIGateway(t *testing.T) {
 	l := newLab(t)
 	l.topic = alertcontract.Topic // Dịch vụ đọc đúng topic của lab, không phải topic riêng của test.
@@ -98,25 +101,45 @@ func TestServiceServesOnlyAPIGateway(t *testing.T) {
 	address := l.startService(t, dir)
 	l.send(t, phase1Lock(uuid.New(), uuid.New()))
 
-	call := func(config *tls.Config) (*alertsv1.ListAlertsResponse, error) {
+	// dial mở client tới cổng của dịch vụ với cấu hình TLS đã cho.
+	dial := func(config *tls.Config) alertsv1.AlertManagementServiceClient {
 		t.Helper()
 		conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(config)))
 		require.NoError(t, err)
-		defer func() { _ = conn.Close() }()
-		return alertsv1.NewAlertManagementServiceClient(conn).ListAlerts(t.Context(), &alertsv1.ListAlertsRequest{Actor: everyGroup()})
+		t.Cleanup(func() { _ = conn.Close() })
+		return alertsv1.NewAlertManagementServiceClient(conn)
+	}
+	list := func(client alertsv1.AlertManagementServiceClient) (*alertsv1.ListAlertsResponse, error) {
+		return client.ListAlerts(t.Context(), &alertsv1.ListAlertsRequest{Actor: everyGroup()})
 	}
 	gateway := load(mtls.APIGateway).ClientTLS(mtls.AlertManagement)
+	client := dial(gateway)
+	var alert *alertsv1.Alert
 	eventually(t, func() bool {
-		page, err := call(gateway)
-		return err == nil && len(page.GetAlerts()) == 1 && page.GetAlerts()[0].GetTitle() == "Tài khoản quản trị bị khoá tạm"
+		page, err := list(client)
+		if err != nil || len(page.GetAlerts()) != 1 {
+			return false
+		}
+		alert = page.GetAlerts()[0]
+		return alert.GetTitle() == "Tài khoản quản trị bị khoá tạm"
 	}, "cảnh báo khoá tài khoản đọc được qua gRPC")
 
+	_, err := client.CountAlerts(t.Context(), &alertsv1.CountAlertsRequest{Actor: everyGroup()})
+	require.NoError(t, err, "API Gateway đếm được cảnh báo")
+	changed, err := client.SetAlertStatus(t.Context(), &alertsv1.SetAlertStatusRequest{
+		Actor:  operator("soc-an"),
+		Alerts: []*alertsv1.AlertRef{{AlertId: alert.GetAlertId(), StatusSeq: alert.GetStatusSeq()}},
+		Status: statusInProgress,
+	})
+	require.NoError(t, err, "API Gateway đổi được trạng thái")
+	require.Equal(t, statusInProgress, changed.GetAlerts()[0].GetStatus())
+
 	for _, name := range []string{mtls.AgentGateway, mtls.DetectionEngine} {
-		_, err := call(load(name).ClientTLS(mtls.AlertManagement))
+		_, err := list(dial(load(name).ClientTLS(mtls.AlertManagement)))
 		require.Equal(t, codes.Unavailable, status.Code(err), "%s phải bị từ chối ở bước bắt tay TLS: %v", name, err)
 	}
 	anonymous := gateway.Clone()
 	anonymous.Certificates = nil
-	_, err := call(anonymous)
+	_, err = list(dial(anonymous))
 	require.Equal(t, codes.Unavailable, status.Code(err), "không có chứng chỉ thì không vào được")
 }

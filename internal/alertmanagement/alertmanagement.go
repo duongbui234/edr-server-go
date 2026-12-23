@@ -3,7 +3,9 @@
 // trong PostgreSQL, giữ lại bản ghi hỏng để xử lý sau, và trả danh sách cùng hồ
 // sơ cảnh báo cho API Gateway qua gRPC.
 //
-// Đổi trạng thái, đếm và xuất cảnh báo chưa có ở đây.
+// Nó cũng đổi trạng thái và đếm cảnh báo theo yêu cầu từ cùng cổng đó.
+//
+// Xuất cảnh báo (STIX, CEF) chưa có ở đây.
 package alertmanagement
 
 import (
@@ -119,18 +121,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return fmt.Errorf("mở cổng gRPC Alert Management: %w", err)
 	}
 	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
-	// Chỉ API Gateway được gọi: nó là nơi duy nhất kiểm phiên và gắn phạm vi nhóm
-	// vào yêu cầu. RPC mới phải thêm vào bảng này, nếu không sẽ bị từ chối.
-	policy := mtls.RPCPolicy{
-		alertsv1.AlertManagementService_ListAlerts_FullMethodName: {mtls.APIGateway},
-		alertsv1.AlertManagementService_GetAlert_FullMethodName:   {mtls.APIGateway},
-	}
-	server := grpc.NewServer(
-		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
-		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
-		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
-	)
-	alertsv1.RegisterAlertManagementServiceServer(server, NewServer(store, rt.Log))
+	server := NewGRPCServer(store, identity, rt.Log)
 
 	// Cổng gRPC dừng bất thường thì hai việc nền cũng phải dừng để Run trả về được.
 	ctx, stop := context.WithCancel(ctx)
@@ -159,6 +150,38 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return fmt.Errorf("cổng gRPC Alert Management dừng bất thường: %w", serveErr)
 	}
 	return nil
+}
+
+// rpcPolicy là bảng RPC nào được dịch vụ nội bộ nào gọi. Chỉ API Gateway được gọi:
+// nó là nơi duy nhất kiểm phiên và gắn phạm vi nhóm vào yêu cầu. RPC mới phải thêm
+// vào bảng này, nếu không sẽ bị từ chối; test đơn vị của gói này báo khi thiếu.
+func rpcPolicy() mtls.RPCPolicy {
+	return mtls.RPCPolicy{
+		alertsv1.AlertManagementService_ListAlerts_FullMethodName:     {mtls.APIGateway}, // Danh sách, lọc và tìm.
+		alertsv1.AlertManagementService_GetAlert_FullMethodName:       {mtls.APIGateway}, // Hồ sơ một cảnh báo.
+		alertsv1.AlertManagementService_CountAlerts_FullMethodName:    {mtls.APIGateway}, // Số đếm đầu trang Cảnh báo.
+		alertsv1.AlertManagementService_SetAlertStatus_FullMethodName: {mtls.APIGateway}, // Đổi trạng thái, một hay nhiều cảnh báo.
+	}
+}
+
+// NewGRPCServer dựng cổng gRPC mTLS của Alert Management. Run và test tích hợp
+// cùng dùng hàm này, để test đi qua đúng phép kiểm quyền của bản chạy thật.
+//
+// Tham số:
+//   - store:    kho cảnh báo, đã chạy migration.
+//   - identity: chứng chỉ server của dịch vụ và Internal CA, từ mtls.Load.
+//   - log:      logger của tiến trình, ghi chi tiết lỗi kho.
+//
+// Trả server chưa lắng nghe; phía gọi gọi Serve và Stop hoặc GracefulStop.
+func NewGRPCServer(store *Store, identity *mtls.Identity, log *slog.Logger) *grpc.Server {
+	policy := rpcPolicy()
+	server := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
+		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
+		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
+	)
+	alertsv1.RegisterAlertManagementServiceServer(server, NewServer(store, log))
+	return server
 }
 
 // drain dừng server: chờ các lời gọi đang chạy xong trong limit, rồi cắt. limit là
