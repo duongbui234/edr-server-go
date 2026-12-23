@@ -34,6 +34,7 @@ type rulesAPI struct {
 	identity string                            // Thư mục chứng chỉ, để test dựng bên gọi khác.
 	address  string                            // Địa chỉ cổng gRPC.
 	storeErr error                             // Khác nil: kho sự kiện không trả lời.
+	now      func() time.Time                  // Đồng hồ của tiến trình; server chỉ dùng khi kho không trả lời.
 	lab      *lab                              // Sổ khớp phía sau, để helper đọc đoạn đang lưu.
 }
 
@@ -41,7 +42,7 @@ type rulesAPI struct {
 // bằng l.safeAt thay vì chờ.
 func serveRules(t *testing.T, l *lab) *rulesAPI {
 	t.Helper()
-	api := &rulesAPI{identity: t.TempDir(), lab: l}
+	api := &rulesAPI{identity: t.TempDir(), lab: l, now: time.Now}
 	require.NoError(t, agentmanagement.ProvisionInternalCA(t.TempDir(), api.identity, time.Now()))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -49,7 +50,8 @@ func serveRules(t *testing.T, l *lab) *rulesAPI {
 	horizon := func(context.Context) (eventread.Horizon, error) { return l.horizon, api.storeErr }
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	recorder := audit.New(detectionengine.Name, log, prometheus.NewRegistry())
-	server := detectionengine.NewGRPCServer(l.Ledger, horizon, api.load(t, mtls.DetectionEngine, mtls.ServerPairDir), recorder, log)
+	now := func() time.Time { return api.now() } // Đọc qua api để test đổi đồng hồ sau khi cổng đã mở.
+	server := detectionengine.NewGRPCServer(l.Ledger, horizon, now, api.load(t, mtls.DetectionEngine, mtls.ServerPairDir), recorder, log)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	t.Cleanup(func() {
@@ -191,6 +193,18 @@ func TestListRulesShowsHowARuleIsRunning(t *testing.T) {
 		l.exec(t, `UPDATE scan_task SET scan_from = clock_timestamp() - interval '1 hour'`)
 		api := serveRules(t, l)
 		api.storeErr = errors.New("kho đang dừng")
+		require.True(t, api.only(t).GetHealth().GetBehind())
+	})
+
+	t.Run("giờ của dịch vụ là đồng hồ được tiêm vào", func(t *testing.T) {
+		t.Parallel()
+		l := newLab(t, limits)
+		l.rule(t, spec{every: 60})
+		api := serveRules(t, l)
+		api.storeErr = errors.New("kho đang dừng")
+		api.now = func() time.Time { return mark.Add(2 * time.Minute) } // Đúng một chu kỳ cộng 60 giây sau mốc.
+		require.False(t, api.only(t).GetHealth().GetBehind())
+		api.now = func() time.Time { return mark.Add(2*time.Minute + time.Second) }
 		require.True(t, api.only(t).GetHealth().GetBehind())
 	})
 

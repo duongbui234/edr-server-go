@@ -39,6 +39,7 @@ type server struct {
 	book    *ledger.Ledger                                   // Nơi đọc và ghi luật, đọc tình trạng chạy.
 	audit   *audit.Recorder                                  // Ghi bằng chứng kiểm toán của mọi thay đổi luật.
 	horizon func(context.Context) (eventread.Horizon, error) // Đồng hồ kho, để biết luật có chậm lịch không.
+	now     func() time.Time                                 // Đồng hồ của tiến trình, chỉ dùng khi kho không trả lời.
 	log     *slog.Logger                                     // Ghi chi tiết lỗi kho, vì phản hồi gRPC chỉ mang câu chung.
 }
 
@@ -67,20 +68,22 @@ func rpcPolicy() mtls.RPCPolicy {
 // Tham số:
 //   - book:     sổ khớp trên database đã chạy migration.
 //   - horizon:  Store.Horizon của kho sự kiện.
+//   - now:      đồng hồ của tiến trình (time.Now khi chạy thật). Chỉ dùng để tính
+//     "chậm lịch" khi kho không trả lời.
 //   - recorder: nơi ghi kiểm toán của các RPC ghi luật.
 //   - identity: chứng chỉ server của dịch vụ (cặp nhận lời gọi, không phải cặp
 //     dùng để gọi Agent Management) và Internal CA, từ mtls.Load.
 //   - log:      logger của tiến trình.
 //
 // Trả server chưa lắng nghe; phía gọi gọi Serve và Stop hoặc GracefulStop.
-func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread.Horizon, error), identity *mtls.Identity, recorder *audit.Recorder, log *slog.Logger) *grpc.Server {
+func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread.Horizon, error), now func() time.Time, identity *mtls.Identity, recorder *audit.Recorder, log *slog.Logger) *grpc.Server {
 	policy := rpcPolicy()
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
 		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
 		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
 	)
-	dev1.RegisterDetectionEngineServiceServer(srv, &server{book: book, audit: recorder, horizon: horizon, log: log})
+	dev1.RegisterDetectionEngineServiceServer(srv, &server{book: book, audit: recorder, horizon: horizon, now: now, log: log})
 	return srv
 }
 
@@ -156,7 +159,7 @@ func (s *server) storeNow(ctx context.Context) time.Time {
 	h, err := s.horizon(ctx)
 	if err != nil {
 		s.log.WarnContext(ctx, "không hỏi được đồng hồ kho, dùng đồng hồ của dịch vụ", "err", err)
-		return time.Now()
+		return s.now()
 	}
 	return h.StoreNow
 }
