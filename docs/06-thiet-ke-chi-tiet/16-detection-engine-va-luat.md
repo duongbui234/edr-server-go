@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 5 ở mục 14: luật lọc chạy trọn tới topic `alert`. Chưa có luật đếm, trang Luật, quét bù và chạy thử.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 6 ở mục 14: luật lọc và luật đếm chạy trọn tới topic `alert`. Chưa có trang Luật, quét bù và chạy thử.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -35,6 +35,8 @@
 **Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026), khi duyệt đợt 1. (1) Dọn dẹp mỗi giờ làm trong đợt 2 (ticket 12). Sửa theo: việc mở 13. Chưa sửa theo: mục 9 và 14, sửa cùng mã. (2) Vòng gửi outbox được thử lại không giới hạn với lỗi tạm thời. Sửa theo: việc mở 14, `CODING_STANDARDS.md`. (3) Đồng hồ kho lùi mà không luật nào đang quét thấy được sửa trước khi có nút tạm dừng (ticket 10). Sửa theo: việc mở 15. Chưa sửa theo: mục 4.1, 6.1 và 6.4, sửa cùng mã.
 
 **Thay đổi 23/12/2026** Sửa lỗi tìm được khi review nhánh tích hợp của đợt 1: bản tin mà Redpanda không bao giờ nhận được (quá lớn, bị broker coi là sai) giữ đầu outbox và được thử lại mãi. (1) Bản tin như vậy được ghi log, đếm và bỏ qua tới khi Detection engine khởi động lại; dòng outbox không bị xoá hay đánh dấu. Không đổi lược đồ, **đề xuất của người viết, chưa chốt**. Sửa theo: mục 9, 11, 12, việc mở 14. Chưa sửa theo: ngoại lệ ở `CODING_STANDARDS.md` cho vòng thử lại của lỗi tạm thời, chờ quyết ở việc mở 14.
+
+**Thay đổi 23/12/2026** Triển khai bước 6 của mục 14, luật đếm (người dùng, 23/12/2026, giao ticket 07 của đợt 2): phần `stats count by` của `internal/pipe`, câu đếm trong `eventread.Scan`, goroutine cho làn luật đếm. Những chỗ khác bản đã duyệt là **đề xuất của người viết, chưa chốt**. (1) `Compile` nhận cửa sổ thay cho tham số chọn loại luật; cửa sổ 0 là luật lọc. Luật đếm phải có cửa sổ, đúng một đoạn `stats`, và trường thực thể đúng là trường sau `by`. Sửa theo: mục 3.3, 9. (2) Câu đếm gộp theo đúng biểu thức thực thể của `pipe` (chữ thường, địa chỉ bỏ tiền tố `::ffff:`), không theo cột thô. Sự kiện được trả mang đối tượng và `disposition_id` như câu lọc, đọc ở bước riêng sau khi đã chọn. Trần ngữ cảnh khi đọc gọn tính theo số sự kiện ít nhất làm luật khớp, tức N + 1. Sửa theo: mục 4.4, 4.5, 4.7, việc mở 11. (3) Một lô chỉ có một luật đếm. Sửa theo: mục 9. (4) Ca lab 6 chèn luật bằng SQL, vì chưa có API tạo luật. Sửa theo: mục 13. Sửa theo thêm: dòng trạng thái, mục 4.2, 14; README của thư mục; 04.3 mục 1, 8.1, 9.10 và sơ đồ luồng phát hiện. Chưa sửa theo: sổ khớp chưa đặt `Slice.Compact` nên vòng chạy chưa đọc gọn (bước 8); quét bù khoảng trống của luật đếm làm ở bước 8.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -167,6 +169,7 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
 | Sau điều kiện | Không có gì, hoặc đúng cặp `stats count by <một trường>` và `where count > N` (hoặc `>=`), N từ 1 tới 500 | Mọi lệnh khác |
 
 - **Chuỗi so khớp không phân biệt hoa thường.** Windows không phân biệt hoa thường trong tên tệp và lệnh, nên `CertUtil` và `certutil` phải khớp như nhau. `*` dịch thành `%` của `ILIKE`; `%`, `_` và `\` do người dùng gõ được thoát.
+- **Luật đếm là luật có cửa sổ.** `window_seconds` bằng 0 là luật lọc và câu không được có `stats`. Khác 0 là luật đếm: câu phải có đúng một đoạn `stats`, và `entity_fields` đúng một phần tử là trường sau `by`, vì thứ được đếm cũng là thứ cảnh báo gộp theo (mục 8.1). Sai một trong hai thì `Compile` trả lỗi.
 - **N tối đa 500**, bằng nửa trần 1.000 kết quả của một cảnh báo (mục 4.2). Câu đếm trả mọi sự kiện của cửa sổ, nên ngưỡng lớn hơn thì cảnh báo nào cũng chạm trần ngay lần đầu.
 - **Trường gộp kiểu chữ đổi về chữ thường ngay trong SQL**, ở mọi bước của câu đếm. Đổi sau khi đếm thì kẻ tấn công xen kẽ `Admin` và `ADMIN` để mỗi nhóm nằm dưới ngưỡng.
 - **Trường vắng mặt thì mọi so sánh đều sai, kể cả `!=`.** Nếu không, luật `process.name!="svchost.exe"` khớp cả sự kiện đăng nhập, vốn không có tiến trình. `NOT` thì đảo kết quả của phép so, nên `NOT process.name="svchost.exe"` khớp cả sự kiện không có trường này. Splunk cũng phân biệt hai cách viết như vậy.
@@ -230,7 +233,7 @@ Một lượt đọc **lát** từ mốc của luật tới mốc an toàn **c�
 **Khi lát quá nặng**, tức quá 30 giây, quá bộ nhớ, hoặc một luật khớp quá **M = 5.000** sự kiện:
 
 1. Đặt `slice_seconds` bằng nửa độ dài lát vừa đọc, ngắn nhất 1 giây, rồi trả việc. Giá trị nằm trong PostgreSQL nên lần nhận sau không dò lại từ đầu. Đọc xong dưới 5 giây thì tăng đôi trở lại. Trong một lô, chỉ luật vượt M ở lại; các luật khác vẫn ghi kết quả và dời mốc. Lô lấy `slice_seconds` nhỏ nhất của các luật. Lát đã ngắn nhất, hoặc đã đọc gọn, mà vẫn vượt M thì tính là một lần lỗi của luật, mã `TOO_MANY` (mục 6.3).
-2. Lát 1 giây vẫn quá nặng thì **đọc gọn** cả đoạn còn lại, tối đa 5 phút. Luật lọc lấy 5 sự kiện mỗi thực thể. Luật đếm chỉ xét `max(200, 4 × N)` sự kiện ghi kho gần nhất của mỗi thực thể, rồi trả 5 sự kiện mỗi thực thể vượt ngưỡng.
+2. Lát 1 giây vẫn quá nặng thì **đọc gọn** cả đoạn còn lại, tối đa 5 phút. Luật lọc lấy 5 sự kiện mỗi thực thể. Luật đếm chỉ xét `max(200, 4 × (N + 1))` sự kiện ghi kho gần nhất của mỗi thực thể, rồi trả 5 sự kiện mỗi thực thể vượt ngưỡng.
 3. Đọc gọn vẫn báo được cuộc tấn công lớn nhưng không còn chắc là đủ. Vì vậy cảnh báo được đánh dấu "chưa đủ", và đoạn vừa đọc thành khoảng trống `overflow` chờ người quyết (mục 7).
 
 Thiếu bước 2 thì kẻ tấn công càng dò nhanh, luật càng dễ im lặng. Khi thử, một IP dò 1.000 lần mỗi giây làm câu đếm đầy đủ vượt trần 512 MiB; đọc gọn cần 141 MiB và 0,27 giây.
@@ -412,7 +415,7 @@ FORMAT JSONEachRow
 - Thực thể tính ở bước cuối, chỉ cho dòng đã khớp. Tính ngay trong vòng của từng luật làm lô 50 luật chậm gấp ba (330 ms so với 105 ms).
 - **Vì sao luật vượt M chỉ gửi một dòng.** 5.001 dòng của một luật quá rộng đủ làm phản hồi vượt 4 MiB. Khi đó cả lô bị coi là quá nặng và phải đọc lại lát ngắn hơn, dù chỉ một luật có lỗi (mục 4.2).
 - Đọc gọn thay `LIMIT` trong `described` bằng `ORDER BY rule_no, entity, event_id LIMIT 5 BY rule_no, entity`; `LIMIT {max:UInt32} BY rule_no` bên ngoài giữ nguyên.
-- Giá trị của `edr.observables` lấy ở chỗ khác nhau tuỳ lớp OCSF, theo ánh xạ của [06.4 mục 3](04-luoc-do-su-kien.md). Tên trong cảnh báo luôn như cột đầu của bảng, để SOC tìm một tệp hay một tài khoản không phải biết lớp sự kiện. Chuỗi cắt ở 512 ký tự ngay tại kho. Câu đếm ở mục 4.5 chưa trả phần này, thêm ở bước 6.
+- Giá trị của `edr.observables` lấy ở chỗ khác nhau tuỳ lớp OCSF, theo ánh xạ của [06.4 mục 3](04-luoc-do-su-kien.md). Tên trong cảnh báo luôn như cột đầu của bảng, để SOC tìm một tệp hay một tài khoản không phải biết lớp sự kiện. Chuỗi cắt ở 512 ký tự ngay tại kho. Câu đếm ở mục 4.5 trả cùng phần này.
 
 | Tên trong cảnh báo | Lớp sự kiện | Đọc từ |
 | --- | --- | --- |
@@ -442,7 +445,10 @@ held AS (
   GROUP BY agent_id, stream
 ),
 eligible AS (
-  SELECT e.*
+  SELECT e.*,
+    -- Thực thể, là trường sau "by": địa chỉ về dạng thường, chữ về chữ thường, thiếu thì
+    -- chuỗi rỗng. Mã ghép biểu thức này ở từng chỗ dùng; ở đây đặt tên cho gọn.
+    ifNull(replaceRegexpOne(toString(e.src_ip), '^::ffff:([0-9.]+)$', '\\1'), '') AS ip_key
   FROM edr.events AS e
   LEFT JOIN held ON e.agent_id = held.agent_id AND toUInt8(e.stream) = held.stream
   WHERE NOT arrayExists(r -> (r.1 = '' OR r.1 = e.queue_epoch)
@@ -451,10 +457,10 @@ eligible AS (
 ),
 -- Sự kiện mới khớp bộ lọc: cho biết thực thể nào và khoảng giờ nào cần xét lại.
 fresh AS (
-  SELECT event_id, src_ip AS entity, time
+  SELECT event_id, ip_key AS entity, time
   FROM eligible
   WHERE ingest_time >= {from:DateTime64(3, 'UTC')} AND ingest_time < {to:DateTime64(3, 'UTC')}
-    AND class_uid = 3002 AND activity_id = 1 AND status_id = 2 AND src_ip IS NOT NULL
+    AND class_uid = 3002 AND activity_id = 1 AND status_id = 2 AND ip_key != ''
     -- Quét bù sau gỡ chặn thêm điều kiện ở mục 4.6 vào đây.
 ),
 -- Mọi ô 10 phút cách sự kiện mới không quá một cửa sổ, về cả hai phía.
@@ -470,32 +476,36 @@ near AS (
   WHERE toStartOfTenMinutes(time) IN (SELECT s FROM slots)
     AND ingest_time < {until:DateTime64(3, 'UTC')}
     AND class_uid = 3002 AND activity_id = 1 AND status_id = 2
-    AND src_ip IN (SELECT entity FROM fresh)
+    AND ip_key IN (SELECT entity FROM fresh)
   -- Đọc gọn thêm trần ngữ cảnh vào đây (xem dưới).
 ),
--- Lần ghi đầu của từng ứng viên trên mọi nhóm.
+-- Lần ghi đầu của từng ứng viên trên mọi nhóm. Bộ lọc và thực thể được tính trên từng
+-- bản ghi rồi mới gộp, để JSON của cả cửa sổ không nằm trong bộ nhớ.
 winner AS (
   SELECT event_id, argMin(
-      tuple(agent_id, group_id, hostname, src_ip, time, ingest_time, expires_at, class_uid, activity_id, status_id),
+      tuple(class_uid = 3002 AND activity_id = 1 AND status_id = 2, ip_key, group_id, time, ingest_time),
       tuple(received_at, ingest_time, ingest_attempt_id)) AS w
   FROM eligible
   WHERE toStartOfTenMinutes(time) IN (SELECT s FROM slots)
     AND event_id IN (SELECT event_id FROM near)
   GROUP BY event_id
 ),
+counted AS (
+  SELECT event_id, w.1 AS matches, w.2 AS entity, w.3 AS group_id, w.4 AS time, w.5 AS ingest_time
+  FROM winner
+),
 -- Với mỗi sự kiện, xét cửa sổ kết thúc ở nó: n sự kiện, trong đó new_n là mới và
 -- seen_n thuộc các lát trước mà phiên bản luật này đã quét (từ version_since).
 scored AS (
-  SELECT event_id, w.1 AS agent_id, w.2 AS group_id, w.3 AS hostname, w.4 AS entity,
-    toUnixTimestamp64Milli(w.5) AS time_ms, toUnixTimestamp64Milli(w.7) AS expires_ms,
-    w.6 >= {from:DateTime64(3, 'UTC')} AND w.6 < {to:DateTime64(3, 'UTC')}
+  SELECT event_id, entity, toUnixTimestamp64Milli(time) AS time_ms,
+    ingest_time >= {from:DateTime64(3, 'UTC')} AND ingest_time < {to:DateTime64(3, 'UTC')}
       AND event_id IN (SELECT event_id FROM fresh) AS is_new,
     count() OVER back AS n,
     countIf(is_new) OVER back AS new_n,
-    countIf(w.6 >= {since:DateTime64(3, 'UTC')} AND w.6 < {from:DateTime64(3, 'UTC')}) OVER back AS seen_n
-  FROM winner
-  -- Áp lại bộ lọc của luật trên bản được chọn.
-  WHERE w.8 = 3002 AND w.9 = 1 AND w.10 = 2 AND w.4 IS NOT NULL
+    countIf(ingest_time >= {since:DateTime64(3, 'UTC')} AND ingest_time < {from:DateTime64(3, 'UTC')}) OVER back AS seen_n
+  FROM counted
+  -- Áp lại bộ lọc của luật và phạm vi nhóm trên lần ghi đầu.
+  WHERE matches AND entity != '' AND ({all_groups:Bool} OR group_id IN {groups:Array(UUID)})
   WINDOW back AS (PARTITION BY entity ORDER BY time_ms RANGE BETWEEN 600000 PRECEDING AND CURRENT ROW)
 ),
 -- hit: sự kiện nằm trong ít nhất một cửa sổ vượt ngưỡng có sự kiện mới.
@@ -506,12 +516,29 @@ marked AS (
     max(n - new_n > {threshold:UInt64} AND seen_n > 0) OVER fwd AS hit_before
   FROM scored
   WINDOW fwd AS (PARTITION BY entity ORDER BY time_ms RANGE BETWEEN CURRENT ROW AND 600000 FOLLOWING)
+),
+picked AS (
+  SELECT event_id FROM marked
+  WHERE hit AND (is_new OR NOT hit_before)
+  ORDER BY entity, time_ms, event_id
+  LIMIT {max:UInt32} -- M + 1.
+),
+-- Chỉ sự kiện được trả mới đọc đủ cột, từ cùng lần ghi đầu.
+chosen AS (
+  SELECT event_id, argMin(
+      tuple(agent_id, group_id, hostname, ip_key, time, expires_at, severity_id, raw),
+      tuple(received_at, ingest_time, ingest_attempt_id)) AS w
+  FROM eligible
+  WHERE toStartOfTenMinutes(time) IN (SELECT s FROM slots)
+    AND event_id IN (SELECT event_id FROM picked)
+  GROUP BY event_id
 )
-SELECT event_id, agent_id, group_id, hostname, toString(entity) AS entity, time_ms, expires_ms
-FROM marked
-WHERE hit AND (is_new OR NOT hit_before)
+-- Mã nối phần cuối của câu lọc (mục 4.4) vào sau chosen để trả đối tượng và báo luật vượt M.
+SELECT event_id, w.1 AS agent_id, w.2 AS group_id, w.3 AS hostname, w.4 AS entity,
+  toUnixTimestamp64Milli(w.5) AS time_ms, toUnixTimestamp64Milli(w.6) AS expires_ms,
+  w.7 AS severity_id, JSONExtractInt(w.8, 'disposition_id') AS disposition_id
+FROM chosen
 ORDER BY entity, time_ms, event_id
-LIMIT {max:UInt32} -- M + 1.
 FORMAT JSONEachRow
 ```
 
@@ -522,14 +549,15 @@ FORMAT JSONEachRow
 - `since` là `version_since` của luật. Cửa sổ đã vượt ngưỡng trước khi phiên bản này chạy thì chưa ai được báo, nên vẫn trả đủ. Quét bù đặt `since = from` để trả hết; sổ khớp loại phần đã ghi.
 - Sự kiện ở rìa ngữ cảnh đôi khi được trả lại, vì câu truy vấn không thấy hết cửa sổ cũ của nó. Sổ khớp loại các dòng này.
 - Sự kiện thiếu trường gộp không được đếm.
+- Thực thể của luật đếm là biểu thức mà câu lọc cũng dùng, nên `::ffff:192.0.2.10` và `192.0.2.10` là một, và cảnh báo mang đúng thực thể đã đếm. Kết quả mang đối tượng và `disposition_id` như câu lọc. Ba chỗ này và bước `chosen` là **đề xuất của người viết, chưa chốt**.
 
 Đọc gọn (mục 4.2) đổi hai chỗ:
 
 ```sql
 -- Trong near: mỗi thực thể chỉ giữ sự kiện của lát này trước, rồi tới phần ghi kho gần nhất.
-ORDER BY src_ip, ingest_time >= {from:DateTime64(3, 'UTC')} AND ingest_time < {to:DateTime64(3, 'UTC')} DESC, ingest_time DESC
-LIMIT {context:UInt32} BY src_ip
--- Ở câu cuối: năm sự kiện mới nhất của mỗi thực thể vượt ngưỡng.
+ORDER BY ip_key, (ingest_time >= {from:DateTime64(3, 'UTC')} AND ingest_time < {to:DateTime64(3, 'UTC')}) DESC, ingest_time DESC
+LIMIT {context:UInt32} BY ip_key
+-- Trong picked: năm sự kiện mới nhất của mỗi thực thể vượt ngưỡng.
 ORDER BY entity, time_ms DESC, event_id
 LIMIT 5 BY entity
 LIMIT {max:UInt32}
@@ -572,6 +600,7 @@ Không lấy được phạm vi thì không đọc kho và giữ mốc. Phạm v
 | Luật đếm cửa sổ 10 phút: lát 5 giây / 5 phút | 145 ms / 185 ms, 31 MiB |
 | Luật đếm lát 60 giây, cửa sổ 1 giờ / 6 giờ / 24 giờ | 0,19 / 0,45 / 1,4 giây, tối đa 138 MiB |
 | Một IP dò 300 lần mỗi giây, cửa sổ có 180.000 sự kiện | 750 ms, 267 MiB, trả 1.500 sự kiện mới |
+| Bản triển khai (23/12/2026), cùng ca: lát 5 giây / đọc gọn 5 phút | 0,71 giây, 239 MiB, trả 1.500 sự kiện mới / 0,25 giây, 55 MiB |
 | Một IP dò 1.000 lần mỗi giây: câu đầy đủ / đọc gọn 5 phút | vượt 512 MiB / 270 ms, 141 MiB |
 | 400 IP cùng dò, tổng 1.000 lần mỗi giây, đọc gọn 5 phút | 380 ms, 181 MiB, trả 2.000 sự kiện |
 | Thêm 1.024 khoảng chặn: luật lọc lát 1 giây / luật đếm lát 5 giây | 85 ms / 260 ms |
@@ -1109,13 +1138,13 @@ func FaultCode(cause error) string
 func Backoff(failures int, limit time.Duration) time.Duration
 ```
 
-**`pipe`** có ba hàm: `Parse(text)` trả cây truy vấn hoặc danh sách lỗi có vị trí; `Compile(query, entityFields)` trả `Program`, hoặc lỗi khi trường thực thể không có trong danh mục; `Fields()` trả tên mọi trường. Lỗi của `Parse` và `Compile` đều nhận ra được bằng `errors.Is(err, pipe.ErrInvalid)`. Bước 6 thêm tham số chọn luật lọc hay luật đếm. `Program.Where(bind)` sinh đoạn điều kiện SQL: mỗi giá trị đi qua hàm `bind` của `eventread`, hàm này giữ giá trị làm tham số và trả chỗ đặt `{pN:Kiểu}`, nên không giá trị nào nằm trong câu SQL.
+**`pipe`** có ba hàm: `Parse(text)` trả cây truy vấn hoặc danh sách lỗi có vị trí; `Compile(query, entityFields, window)` trả `Program`, hoặc lỗi khi trường thực thể không có trong danh mục, hay khi câu không hợp với loại luật (mục 3.3); `Fields()` trả tên mọi trường. Lỗi của `Parse` và `Compile` đều nhận ra được bằng `errors.Is(err, pipe.ErrInvalid)`. `Program.Counting()` trả cửa sổ và ngưỡng; cửa sổ 0 là luật lọc. `Program.Where(bind)` sinh đoạn điều kiện SQL: mỗi giá trị đi qua hàm `bind` của `eventread`, hàm này giữ giá trị làm tham số và trả chỗ đặt `{pN:Kiểu}`, nên không giá trị nào nằm trong câu SQL.
 
 **Bản tin gửi không được.** Lỗi tạm thời (Redpanda dừng, thiếu quyền, sai topic, chính sách của broker) được thử lại mãi, chờ tăng dần tới 30 giây, vì bỏ một bản tin là mất một cảnh báo và người vận hành sửa được lỗi (việc mở 14). Hai lỗi của đúng những byte đã gửi, `MESSAGE_TOO_LARGE` và `INVALID_RECORD`, thì khác: thử lại không giúp gì mà bản tin giữ đầu hàng. Broker nhận hoặc từ chối cả lô ghi vào một partition, nên gặp hai lỗi này thì engine gửi riêng từng bản của lô để biết đúng bản hỏng. Bản đó được ghi một dòng log, đếm ở `edr_detection_outbox_rejected_total` và không được gửi nữa trong tiến trình này. Dòng `alert_outbox` còn nguyên: khởi động lại là thử lại, và `edr_detection_outbox_oldest_seconds` tiếp tục tăng cho tới khi nó đi được. Sửa cấu hình broker để nhận được bản tin đó thì cũng phải khởi động lại engine.
 
 Mỗi tiến trình có 2 goroutine cho luật lọc, 1 cho luật đếm, 1 cho quét bù và chạy thử, 1 gửi cooldown, 1 gửi outbox, 1 dọn dẹp. Goroutine gửi outbox được đánh thức ngay sau mỗi lần ghi, và tự kiểm mỗi giây phòng khi lỡ tín hiệu. Tất cả dừng theo context của `app.Run`; lượt đang đọc bị huỷ thì mốc giữ nguyên.
 
-Hiện đã có goroutine cho luật lọc, gửi cooldown và gửi outbox; luật đếm vào ở bước 6, quét bù và chạy thử ở bước 8, dọn dẹp theo việc mở 13. Goroutine luật lọc hết việc thì hỏi lại sau 200 ms. Cả lượt có hạn 90 giây, cộng tối đa 10 giây để trả việc khi lỗi, nên luôn xong trước khi hết 2 phút giữ việc.
+Hiện đã có goroutine cho luật lọc, luật đếm, gửi cooldown và gửi outbox; quét bù và chạy thử vào ở bước 8, dọn dẹp theo việc mở 13. Làn luật đếm nhận mỗi lượt một luật, và `Scan` từ chối lô trộn luật đếm với luật khác, vì mỗi luật đếm đọc ngữ cảnh theo thực thể của riêng nó. Goroutine luật lọc và luật đếm hết việc thì hỏi lại sau 200 ms. Cả lượt có hạn 90 giây, cộng tối đa 10 giây để trả việc khi lỗi, nên luôn xong trước khi hết 2 phút giữ việc.
 
 ## 10. Hợp đồng gRPC, quyền và kiểm toán
 
@@ -1505,7 +1534,7 @@ Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integrat
 3. Dừng Detection engine, gửi thêm sự kiện, chạy lại. Đủ cảnh báo. Lab dùng một bản cài khác, để bản tin không phải chờ cooldown của ca 1.
 4. Ngắt một Agent 5 phút, cho nối lại. Sự kiện gửi bù sinh cảnh báo.
 5. Tải 100 Agent, 200 sự kiện mỗi giây, 50 luật lọc và 10 luật đếm trong 15 phút: `scan_lag` dưới 10 giây, `Ack` và tra cứu vẫn đạt ngưỡng Phase 2 (kế hoạch, Q31).
-6. Chạy fixture KT-05 với luật đếm "từ 3 lần đăng nhập sai". Topic `alert` có đúng một bản tin số lần 3. Thêm ở bước 6, khi có luật đếm.
+6. Chạy fixture KT-05 với luật đếm "từ 3 lần đăng nhập sai". Topic `alert` có đúng một bản tin số lần 3. Lab chèn luật bằng SQL cho tới khi có API tạo luật.
 
 Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch.
 
@@ -1518,7 +1547,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 3 | Migration `00002`, tài khoản `edr_detection` | **Đã xong** (22/12/2026). `test/integration/detection_store_test.go` kiểm quyền, mốc đứng yên khi có INSERT chậm, không dòng nào hiện ra dưới mốc đã công bố khi 6 INSERT chạy chồng nhau, và chỉ mục trên dữ liệu đã có |
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy. **Đã xong** (22/12/2026). `test/integration/detectionengine` kiểm hai nhóm ca đó; `make lab-smoke` kiểm dịch vụ sẵn sàng, khôi phục rồi chạy lại |
 | 5 | Luật lọc chạy trọn tới topic `alert`, luật `certutil` tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md). Chia hai PR: (a) điều kiện pipe và `eventread.Scan`; (b) vòng chạy, gửi outbox, seed, fixture `certutil` | (a) **Đã xong** (23/12/2026): `test/integration/detection_scan_test.go` kiểm nhóm ca đọc kho và pipe trên ClickHouse thật. (b) **Đã xong** (23/12/2026): `test/integration/detection_engine_test.go` kiểm đường đi từ lô thô tới topic `alert`, sự kiện tới muộn, ranh giới 03:00, kho dừng rồi chạy lại, luật hỏng, phạm vi chặn; `test/integration/detectionengine` kiểm outbox và seed. Ca lab 1–3 nằm ở `make lab-smoke` và đã đạt trong CI. **Hết việc 3.1** |
-| 6 | Luật đếm: phần `stats count by` của `internal/pipe`, câu đếm trong `eventread.Scan` | Đối chiếu ngẫu nhiên và ca lab 6 đạt |
+| 6 | Luật đếm: phần `stats count by` của `internal/pipe`, câu đếm trong `eventread.Scan` | Đối chiếu ngẫu nhiên và ca lab 6 đạt. **Đã có mã** (23/12/2026): `test/integration/detection_count_test.go` và `detection_engine_count_test.go` đạt trên ClickHouse, PostgreSQL và Redpanda thật; ca lab 6 nằm ở `make lab-events`, CI xác nhận |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
 | 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |
 | 9 | Luật chuyển thẳng, ba luật mẫu, đo tải | Ca lab 4–5 đạt |
@@ -1539,7 +1568,7 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 8 | **Bản cài và Máy.** Thực thể mặc định là bản cài, vì sự kiện chỉ có `agent_id`. Máy cài lại Agent trong ngày sẽ có hai cảnh báo. Alert Management có thể nối hai bản cài về một Máy khi hiển thị. **Đã giải quyết** (người dùng, 22/12/2026, khi duyệt 06.19): vẫn là hai cảnh báo; bộ lọc theo Máy của trang Cảnh báo hiện cả hai (06.19 mục 6.2). | Mục 8.1 | Dev backend | Khi viết 06.19 |
 | 9 | **Trần số luật và kích thước thật.** Các trần ở mục 4.2 và 4.7 suy từ máy phát triển và dữ liệu tổng hợp. | R7 (03c) | Dev backend | Bước 9 |
 | 10 | **Ngưỡng đếm trên 500.** Câu đếm trả và lưu từng sự kiện của cửa sổ, nên N bị giới hạn ở 500. Luật cần ngưỡng hàng nghìn, ví dụ quét cổng, phải có cách đếm không lưu từng sự kiện. **Đã chốt** (người dùng, 22/12/2026): giữ trần 500 cho Phase 3. Còn mở: cách đếm cho ngưỡng lớn hơn. | Mục 3.3, 4.2 | Dev backend | Khi có luật cần tới |
-| 11 | **Đối tượng theo từng lớp sự kiện.** Câu lọc và câu đếm phải trả đối tượng (`observables`) và `disposition_id`. Cần bảng trường nguồn của từng lớp OCSF, ví dụ tệp nằm ở `file` hay `process.file`, rồi đo lại thời gian của lô 50 luật. **Đã giải quyết** (23/12/2026) cho câu lọc: bảng ở mục 4.4, số đo ở mục 4.7. Câu đếm dùng lại bảng này ở bước 6. | Mục 4.4, 4.5, 8.2 | Dev backend | Bước 5 |
+| 11 | **Đối tượng theo từng lớp sự kiện.** Câu lọc và câu đếm phải trả đối tượng (`observables`) và `disposition_id`. Cần bảng trường nguồn của từng lớp OCSF, ví dụ tệp nằm ở `file` hay `process.file`, rồi đo lại thời gian của lô 50 luật. **Đã giải quyết** (23/12/2026) cho câu lọc: bảng ở mục 4.4, số đo ở mục 4.7. Câu đếm dùng chung bảng này (23/12/2026, bước 6). | Mục 4.4, 4.5, 8.2 | Dev backend | Bước 5 |
 | 12 | **Chứng chỉ nội bộ hai chiều.** Từ bước 7, Detection engine vừa gọi Agent Management vừa nhận lời gọi của API Gateway. `internal/platform/mtls` chỉ nhận chứng chỉ có một mục đích: client hoặc server. **Đề xuất của người viết, chưa chốt:** cấp hai cặp khoá trong hai thư mục, giữ quy tắc một mục đích, để lộ khoá của phía nhận không dùng được để gọi Agent Management. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất này. | Mục 10 · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) | Dev backend | Bước 7 |
 | 13 | **Dọn dẹp mỗi giờ chưa thuộc bước nào.** Mục 5 quy định xoá `rule_match`, `alert_outbox`, `alert_group`, `scan_task` và `rule_day` theo hạn, nhưng mục 14 và các ticket Phase 3 không giao việc này cho ai. Chưa có nó thì năm bảng chỉ tăng. **Đề xuất của người viết, chưa chốt:** làm ở bước 8, cùng khoảng trống và chạy thử, vì hạn xoá của `scan_task` và của kết quả chạy thử phụ thuộc hai phần đó. **Đã chốt** (người dùng, 23/12/2026): làm trong đợt 2, ở ticket 12. | Mục 5, 9, 14 | Người dùng | Trước khi chạy lab dài ngày |
 | 14 | **Vòng gửi outbox thử lại không giới hạn.** Với lỗi tạm thời, engine thử lại mãi vì bỏ một bản tin là mất một cảnh báo. `CODING_STANDARDS.md` mục "Thử lại và consumer" yêu cầu mỗi vòng thử lại có giới hạn, trừ các ngoại lệ đã chốt. **Đề xuất của người viết, chưa chốt:** thêm vòng này vào danh sách ngoại lệ đã chốt của `CODING_STANDARDS.md`, với điều kiện bản ghi không bao giờ gửi được đã tách ra trước vòng (mục 9). **Đã chốt** (người dùng, 23/12/2026): theo đề xuất, đã thêm vào `CODING_STANDARDS.md`. | Mục 9 | Người dùng | Khi review đợt 1 |
