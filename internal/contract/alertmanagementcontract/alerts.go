@@ -41,6 +41,10 @@ const (
 	MaxAgents = 1000
 	// MaxPulses: số bản tin gần nhất trả về để vẽ nhịp xuất hiện.
 	MaxPulses = 200
+	// MinQuery, MaxQuery: số ký tự ít nhất và nhiều nhất của chuỗi tìm (06.19 mục
+	// 6.2). Một ký tự khớp gần hết kho; chuỗi quá dài chỉ làm câu đọc nặng thêm.
+	MinQuery = 2
+	MaxQuery = 200
 )
 
 // Tên giá trị dùng ở cột database và ở REST. Hai bên cùng tên nên chỉ có một bảng.

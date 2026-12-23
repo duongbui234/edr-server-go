@@ -37,20 +37,17 @@ func NewServer(store *Store, log *slog.Logger) *Server {
 	return &Server{store: store, log: log}
 }
 
-// ListAlerts trả một trang cảnh báo trong phạm vi của actor, mới nhận trước.
-// Danh sách trạng thái rỗng nghĩa là không lọc. Trả các mã lỗi ghi ở proto.
+// ListAlerts trả một trang cảnh báo trong phạm vi của actor, khớp bộ lọc, mới
+// nhận trước. Trường lọc vắng mặt nghĩa là không lọc. Trả các mã lỗi ghi ở proto.
 func (s *Server) ListAlerts(ctx context.Context, req *alertsv1.ListAlertsRequest) (*alertsv1.ListAlertsResponse, error) {
 	who, err := newViewer(req.GetActor())
 	if err != nil {
 		return nil, err
 	}
-	var statuses []string
-	for _, value := range req.GetFilter().GetStatuses() {
-		name := contract.StatusName(value)
-		if name == "" {
-			return nil, status.Error(codes.InvalidArgument, "trạng thái trong bộ lọc không hợp lệ")
-		}
-		statuses = append(statuses, name)
+	// Bộ lọc kiểm lại ở mọi trang: mốc trang không mang theo bộ lọc hay phạm vi.
+	filter, err := newFilter(req.GetFilter())
+	if err != nil {
+		return nil, err
 	}
 	limit := req.GetLimit()
 	if limit == 0 {
@@ -63,7 +60,7 @@ func (s *Server) ListAlerts(ctx context.Context, req *alertsv1.ListAlertsRequest
 	if err != nil {
 		return nil, err
 	}
-	alerts, next, err := s.store.List(ctx, who.scope, statuses, after, int(limit))
+	alerts, next, err := s.store.List(ctx, who.scope, filter, after, int(limit))
 	if err != nil {
 		return nil, s.readFailure(ctx, err)
 	}

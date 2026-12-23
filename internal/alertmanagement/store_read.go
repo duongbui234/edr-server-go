@@ -106,26 +106,16 @@ type Cursor struct {
 // List đọc một trang cảnh báo trong phạm vi, mới nhận trước (06.19 mục 6.2).
 //
 // Tham số:
-//   - ctx:      hạn và tín hiệu huỷ của lời gọi.
-//   - scope:    phạm vi đã kiểm của người gọi.
-//   - statuses: các trạng thái cần lấy, theo tên ở cột alert.status. Rỗng: mọi
-//     trạng thái.
-//   - after:    dòng cuối của trang trước, zero cho trang đầu.
-//   - limit:    số dòng của trang, từ 1.
+//   - ctx:    hạn và tín hiệu huỷ của lời gọi.
+//   - scope:  phạm vi đã kiểm của người gọi.
+//   - filter: bộ lọc đã kiểm, zero là không lọc.
+//   - after:  dòng cuối của trang trước, zero cho trang đầu.
+//   - limit:  số dòng của trang, từ 1.
 //
 // Trả các dòng và mốc của trang sau, mốc zero khi đã hết. Trả ErrQueryTimeout khi
 // câu đọc quá hạn; lỗi khác là PostgreSQL không đọc được.
-func (s *Store) List(ctx context.Context, scope Scope, statuses []string, after Cursor, limit int) ([]Alert, Cursor, error) {
-	where, args := visibleAlert, scope.args()
-	if len(statuses) > 0 {
-		args = append(args, statuses)
-		where += fmt.Sprintf(" AND a.status = ANY ($%d::text[])", len(args))
-		if !slices.ContainsFunc(statuses, func(s string) bool { return s != "new" && s != "in_progress" }) {
-			// Lặp lại điều kiện của chỉ mục alert_open bằng hằng: PostgreSQL chỉ
-			// dùng được chỉ mục một phần khi thấy điều kiện ngay trong câu.
-			where += " AND a.status IN ('new', 'in_progress')"
-		}
-	}
+func (s *Store) List(ctx context.Context, scope Scope, filter Filter, after Cursor, limit int) ([]Alert, Cursor, error) {
+	where, args := filter.where(scope)
 	if after != (Cursor{}) {
 		args = append(args, after.LastReceived, after.ID[:])
 		where += fmt.Sprintf(" AND (a.last_received_at, a.alert_id) < ($%d::timestamptz, $%d::bytea)", len(args)-1, len(args))

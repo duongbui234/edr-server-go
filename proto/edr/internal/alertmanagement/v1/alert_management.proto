@@ -3,8 +3,9 @@
 // trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
 // internal/contract/alertmanagementcontract.
 //
-// Tệp này mới có phần đọc danh sách và chi tiết. Đếm, đổi trạng thái, xuất tệp
-// và các bộ lọc còn lại thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+// Tệp này mới có phần đọc danh sách (đủ bộ lọc) và chi tiết. Đếm, đổi trạng
+// thái, sự kiện mẫu và xuất tệp thêm sau, theo đúng số trường đã ghi ở 06.19
+// mục 9.1.
 syntax = "proto3";
 
 package edr.internal.alertmanagement.v1;
@@ -44,9 +45,21 @@ enum AlertSource {
   ALERT_SOURCE_SYSTEM = 4; // Chính EDR Server: đăng ký, nhân bản, khoá tài khoản, luật lỗi.
 }
 
-// Bộ lọc của danh sách. Danh sách rỗng nghĩa là không lọc.
+// Bộ lọc của danh sách (06.19 mục 6.2). Trường vắng mặt nghĩa là không lọc theo
+// nó. Cảnh báo phải khớp mọi trường được đặt; trường có nhiều giá trị thì khớp
+// một giá trị là đủ. Bộ lọc chỉ thu hẹp phạm vi của actor, không mở rộng được.
 message AlertFilter {
   repeated AlertStatus statuses = 1; // Trạng thái cần lấy.
+  repeated uint32 severity_ids = 2; // 2 đến 5 theo OCSF.
+  repeated AlertSource sources = 3; // Nguồn phát hiện.
+  bool still_active = 4; // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn.
+  string rule_id = 5; // UUID luật, rỗng là mọi luật.
+  repeated string agent_ids = 6; // Mọi bản cài của một Máy, do API Gateway lấy từ Agent Management.
+  string group_id = 7; // Nhóm lúc nhận sự kiện. Ngoài phạm vi thì kết quả rỗng.
+  bool by_event_time = 8; // false: theo giờ nhận bản tin; true: theo giờ phát sinh.
+  google.protobuf.Timestamp from = 9; // Cận dưới đóng, vắng mặt là không giới hạn.
+  google.protobuf.Timestamp to = 10; // Cận trên mở, vắng mặt là không giới hạn.
+  string query = 11; // Ô tìm, 2 tới 200 ký tự; rỗng là không tìm.
 }
 
 // Yêu cầu một trang cảnh báo.
