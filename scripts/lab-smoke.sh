@@ -397,6 +397,10 @@ done
 for svc in identity-access api-gateway event-search alert-management detection-engine; do
   check "$svc KHÔNG mount volume khoá Agent CA" fails grep -qx "${project}_ca-key" <(mounts "$svc")
 done
+# Detection engine vừa gọi vừa nhận nên có hai cặp khoá (06.16 việc mở 12). docker
+# cp đọc được cả container không có shell.
+check "detection-engine có cặp khoá nhận lời gọi riêng trong volume của nó" \
+  docker cp "$(container_id detection-engine):/etc/edr/internal-tls/server/tls.crt" -
 
 # Agent giả lập dùng tệp trạng thái riêng cho mỗi lần smoke, để lần chạy
 # trước (volume còn giữ) không làm lần này thành "dùng lại".
@@ -793,6 +797,19 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   locked_alert_id="$(grep -oE '"alert_id":"[a-f0-9]{64}"' <<<"$locked_alert" | cut -d'"' -f4 || true)"
   check "mở chi tiết cảnh báo khoá tạm theo ID" \
     grep -qF "\"alert_id\":\"$locked_alert_id\"" <(console_curl -b "$jar" "$console_base/api/v1/alerts/${locked_alert_id:-khong-co}")
+  # Trang Luật: API Gateway → IAM → Detection engine qua mTLS, tới cặp khoá nhận
+  # lời gọi. Luật certutil là luật mẫu của lab, ID cố định.
+  check "API luật trả luật mẫu certutil trong danh sách" \
+    grep -qF "\"rule_id\":\"$certutil_rule\"" <(console_curl -b "$jar" "$console_base/api/v1/rules")
+  # certutil_running đạt khi hồ sơ luật certutil cho biết nó đang bật, không lỗi,
+  # không chậm lịch và có phiên bản do seed tạo. Mở theo ID như khi đi từ cảnh báo.
+  certutil_running() {
+    local detail
+    detail="$(console_curl -b "$jar" "$console_base/api/v1/rules/$certutil_rule")"
+    grep -qF '"mode":"alert"' <<<"$detail" && grep -qF '"failures":0' <<<"$detail" &&
+      grep -qF '"behind":false' <<<"$detail" && grep -qF '"created_by":"system"' <<<"$detail"
+  }
+  check "mở luật certutil theo ID: đang bật, không lỗi, không chậm lịch" eventually 60 certutil_running
   check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \
     -H "X-CSRF-Token: $csrf" "$console_base/api/v1/auth/logout")" = 204
   rm -f "$jar"

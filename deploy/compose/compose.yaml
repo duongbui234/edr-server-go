@@ -960,7 +960,8 @@ services:
         condition: service_healthy
     volumes:
       - *store-ca
-      # Danh tính client của riêng Detection engine, không có khoá ký CA.
+      # Hai danh tính của riêng Detection engine, không có khoá ký CA: cặp ở gốc để
+      # gọi Agent Management, cặp ở server/ để nhận lời gọi của API Gateway.
       - detection-engine-internal-tls:/etc/edr/internal-tls:ro
     restart: "no"
     read_only: true
@@ -1001,6 +1002,8 @@ services:
       EDR_API_GATEWAY_EVENT_SEARCH_ADDR: event-search:8080
       # Trống thì /api/v1/alerts trả 503, các trang khác vẫn chạy.
       EDR_API_GATEWAY_ALERT_MANAGEMENT_ADDR: alert-management:8080
+      # Trống thì /api/v1/rules trả 503, các trang khác vẫn chạy.
+      EDR_API_GATEWAY_DETECTION_ENGINE_ADDR: detection-engine:8080
       EDR_API_GATEWAY_INTERNAL_TLS_CA_FILE: /etc/edr/internal-tls/ca.crt
       EDR_API_GATEWAY_INTERNAL_TLS_CERT_FILE: /etc/edr/internal-tls/tls.crt
       EDR_API_GATEWAY_INTERNAL_TLS_KEY_FILE: /etc/edr/internal-tls/tls.key

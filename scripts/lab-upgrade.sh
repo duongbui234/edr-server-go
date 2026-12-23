@@ -155,6 +155,11 @@ assert_equal 'Mốc Phase 0 đã chép sang Agent Management' \
 for pass in 1 2; do
   # --remove-orphans: gỡ container của service mã cũ có mà mã mới không còn.
   "${new[@]}" up -d --build --wait --wait-timeout 120 --remove-orphans agent-gateway identity-access
+  # Lab được nâng cấp giữ volume cũ, nên cặp khoá nhận lời gọi của Detection
+  # engine (06.16 việc mở 12) phải do lần chạy internal-ca-init này thêm vào.
+  # docker cp đọc được volume qua container one-shot đã thoát.
+  assert_equal "Lượt $pass có cặp khoá nhận lời gọi của Detection engine" \
+    "$(docker cp "$("${new[@]}" ps -aq internal-ca-init):/etc/edr/internal/detection-engine/server/tls.crt" - | tar -tf -)" tls.crt
   assert_equal "Lượt $pass giữ nguyên dữ liệu PostgreSQL Phase 0" "$(snapshot)" "$before"
   for db in agent_management agent_gateway identity_access; do
     assert_equal "Lượt $pass có database edr_$db do role migration sở hữu" \

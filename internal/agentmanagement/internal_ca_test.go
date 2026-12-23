@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -128,4 +129,28 @@ func TestDetectionEngineServerPairCannotCallAgentManagement(t *testing.T) {
 			require.Equal(t, tc.want, status.Code(err), "lỗi: %v", err)
 		})
 	}
+}
+
+// TestProvisionInternalCAAddsServerPairToExistingVolume: lab đã chạy bản trước
+// giữ volume chỉ có cặp để gọi. Lần cấp kế tiếp phải thêm cặp nhận lời gọi mà
+// không đổi cặp đang dùng.
+func TestProvisionInternalCAAddsServerPairToExistingVolume(t *testing.T) {
+	t.Parallel()
+	caDir, outDir := t.TempDir(), t.TempDir()
+	now := time.Now()
+	require.NoError(t, agentmanagement.ProvisionInternalCA(caDir, outDir, now))
+	server := filepath.Join(outDir, mtls.DetectionEngine, mtls.ServerPairDir)
+	require.NoError(t, os.RemoveAll(server)) // Volume như bản trước để lại.
+	read := func() []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(outDir, mtls.DetectionEngine, "tls.crt"))
+		require.NoError(t, err)
+		return data
+	}
+	before := read()
+
+	require.NoError(t, agentmanagement.ProvisionInternalCA(caDir, outDir, now.Add(time.Hour)))
+	require.Equal(t, before, read(), "cặp để gọi giữ nguyên")
+	_, err := mtls.Load(filepath.Join(server, "ca.crt"), filepath.Join(server, "tls.crt"), filepath.Join(server, "tls.key"), mtls.DetectionEngine)
+	require.NoError(t, err)
 }

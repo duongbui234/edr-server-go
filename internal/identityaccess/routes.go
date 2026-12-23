@@ -5,6 +5,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	alerts "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
+	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 )
@@ -17,6 +18,8 @@ var routeActions = map[string]string{
 	"GET " + alerts.AlertPath:                 alerts.AlertsRead,     // Biết ID vẫn phải Check phiên và nhóm.
 	"GET " + alerts.AlertSummaryPath:          alerts.AlertsRead,     // Số đếm trong nhóm đã cấp.
 	"POST " + alerts.AlertStatusPath:          alerts.AlertsWrite,    // Đổi trạng thái; tuyến ghi nên Check đòi Origin và CSRF.
+	"GET " + rules.RulesPath:                  rules.RulesRead,       // Danh sách luật phát hiện.
+	"GET " + rules.RulePath:                   rules.RulesRead,       // Một luật và các phiên bản.
 	"GET " + events.CollectionPath:            events.CollectionRead, // GET thụ động, kiểm lại phiên và phạm vi.
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.
@@ -56,6 +59,7 @@ var everyRole = []string{contract.RoleAdministrator, contract.RoleSOCAnalyst, co
 var actionRoles = map[string][]string{
 	alerts.AlertsRead:                  everyRole,                                             // Ba vai trò xem cảnh báo trong phạm vi được cấp.
 	alerts.AlertsWrite:                 {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không xử lý cảnh báo.
+	rules.RulesRead:                    everyRole,                                             // Ba vai trò xem hệ thống đang canh những gì.
 	events.EventsRead:                  everyRole,                                             // Ba vai trò tra cứu trong phạm vi được cấp.
 	events.CollectionRead:              everyRole,                                             // Ba vai trò chỉ nhận số liệu trong phạm vi.
 	am.EmergencyRevokeAction:           {contract.RoleAdministrator},
