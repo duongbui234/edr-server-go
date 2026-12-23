@@ -20,6 +20,7 @@ import (
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	alerts "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
+	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 )
@@ -47,7 +48,7 @@ type sourceEventJSON struct {
 	AgentID       string     `json:"agent_id"`       // Bản cài gửi sự kiện.
 	Time          string     `json:"time"`           // Giờ phát sinh.
 	ExpiresAt     string     `json:"expires_at"`     // Hạn lưu trong kho.
-	DispositionID *uint32    `json:"disposition_id"` // Lớp bảo vệ trên máy đã làm gì; null khi không biết.
+	DispositionID *uint32    `json:"disposition_id"` // Lớp bảo vệ trên máy đã làm gì; null khi không biết. "Xem tất cả" luôn null: sổ khớp không lưu (06.19 mục 6.4).
 	State         string     `json:"state"`          // readable, expired hoặc unreadable.
 	Event         *eventJSON `json:"event"`          // Nội dung tóm tắt; null khi không đọc được.
 }
@@ -89,6 +90,7 @@ func (g *gateway) getAlertEvents(w http.ResponseWriter, r *http.Request, session
 			EventID: e.GetEventId(), AgentID: e.GetAgentId(), Time: eventTime(e.GetTime()), ExpiresAt: eventTime(e.GetExpiresAt()),
 			DispositionID: e.DispositionId, // nil thành null: chưa biết, khác "chỉ ghi nhận".
 		})
+		// ID kèm giờ phát sinh để Event Search khỏi tìm cả kho.
 		refs = append(refs, &es.EventRef{EventId: e.GetEventId(), Time: e.GetTime()})
 		expires = append(expires, e.GetExpiresAt())
 	}
@@ -138,8 +140,10 @@ func (g *gateway) getAlertMatches(w http.ResponseWriter, r *http.Request, sessio
 	expires := make([]*timestamppb.Timestamp, 0, len(out.GetMatches()))
 	for _, m := range out.GetMatches() {
 		items = append(items, sourceEventJSON{
-			EventID: m.GetEventId(), AgentID: m.GetAgentId(), Time: eventTime(m.GetEventTime()), ExpiresAt: eventTime(m.GetEventExpiresAt()),
+			EventID: m.GetEventId(), AgentID: m.GetAgentId(), // Sự kiện nào, của bản cài nào.
+			Time: eventTime(m.GetEventTime()), ExpiresAt: eventTime(m.GetEventExpiresAt()), // Giờ phát sinh và hạn lưu, có cả khi không đọc được nội dung.
 		})
+		// Như tuyến sự kiện mẫu: ID kèm giờ phát sinh.
 		refs = append(refs, &es.EventRef{EventId: m.GetEventId(), Time: m.GetEventTime()})
 		expires = append(expires, m.GetEventExpiresAt())
 	}
@@ -185,21 +189,16 @@ func (g *gateway) readSources(ctx context.Context, actor *iam.CheckedIdentity, i
 
 // matchedRuleJSON là một luật đã khớp sự kiện.
 type matchedRuleJSON struct {
-	RuleID      string  `json:"rule_id"`
-	RuleName    string  `json:"rule_name"`
+	RuleID      string  `json:"rule_id"`      // Để Console mở trang luật.
+	RuleName    string  `json:"rule_name"`    // Tên hiện cho người xem.
 	RuleVersion uint32  `json:"rule_version"` // Phiên bản lúc khớp.
 	AlertID     *string `json:"alert_id"`     // Cảnh báo chứa lần khớp; null khi luật đang Chạy thử.
-	MatchedAt   string  `json:"matched_at"`
+	MatchedAt   string  `json:"matched_at"`   // Giờ Detection engine ghi lần khớp.
 }
 
 // matchedRulesTimeout là hạn hỏi sổ khớp. Danh sách luật chỉ là thông tin kèm
 // theo, nên Detection engine chậm không được làm trang sự kiện đứng theo.
 const matchedRulesTimeout = 2 * time.Second
-
-// matchedRulesLimit là số lần khớp nhiều nhất hỏi cho một sự kiện, bằng trần của
-// ListMatches. Bỏ trống thì Detection engine trả 50, ít hơn số luật được bật, và
-// danh sách bị cắt mà người xem không biết.
-const matchedRulesLimit = 200
 
 // matchedRules trả các luật đã khớp sự kiện event trong phạm vi của actor. Trả
 // nil khi không hỏi được, để người xem phân biệt "chưa đọc được" với "không luật
@@ -213,20 +212,25 @@ func (g *gateway) matchedRules(ctx context.Context, actor *iam.CheckedIdentity, 
 	out, err := g.rules.ListMatches(ctx, &dev1.ListMatchesRequest{
 		Actor: adminActor(actor), // Detection engine chỉ trả lần khớp thuộc phạm vi nhóm này.
 		By:    &dev1.ListMatchesRequest_EventId{EventId: event},
-		Limit: matchedRulesLimit,
+		// Hỏi đúng trần: bỏ trống thì Detection engine trả 50, ít hơn số luật được bật,
+		// và danh sách bị cắt mà người xem không biết.
+		Limit: rules.MaxListMatches,
 	})
 	if err != nil {
 		return nil
 	}
-	rules := make([]matchedRuleJSON, 0, len(out.GetMatches()))
+	matched := make([]matchedRuleJSON, 0, len(out.GetMatches()))
 	for _, m := range out.GetMatches() {
-		item := matchedRuleJSON{RuleID: m.GetRuleId(), RuleName: m.GetRuleName(), RuleVersion: m.GetRuleVersion(), MatchedAt: eventTime(m.GetMatchedAt())}
-		if id := m.GetAlertId(); id != "" {
+		item := matchedRuleJSON{
+			RuleID: m.GetRuleId(), RuleName: m.GetRuleName(), // Luật nào, để hiện và mở được.
+			RuleVersion: m.GetRuleVersion(), MatchedAt: eventTime(m.GetMatchedAt()), // Bản nào của luật khớp và lúc nào.
+		}
+		if id := m.GetAlertId(); id != "" { // Rỗng là lần khớp của Chạy thử: không có cảnh báo để mở.
 			item.AlertID = &id
 		}
-		rules = append(rules, item)
+		matched = append(matched, item)
 	}
-	return rules
+	return matched
 }
 
 // eventQueryTime đọc tham số time của tuyến chi tiết sự kiện: giờ phát sinh mà

@@ -29,3 +29,5 @@
 Chốt lúc làm, **đề xuất của người viết, chưa chốt:** hai tuyến `GET /alerts/{alert_id}/events` và `/matches` đòi `events.read`; Gateway gọi "đã quá hạn lưu" khi hạn còn dưới 1 phút; chi tiết sự kiện chờ luật đã khớp tối đa 2 giây, lấy tối đa 200 lần khớp.
 
 Còn lại: phát hiện của Agent không mang tên bộ máy quét nên Console chưa ghi được ([06.19 việc mở 12](../../../docs/06-thiet-ke-chi-tiet/19-alert-management.md)).
+
+**24/12/2026** Sửa sau review cuối đợt: người bị giới hạn nhóm không còn sự kiện mẫu nào vẫn mở được "Xem tất cả" (`alerts.spec.ts` "người bị giới hạn nhóm…"). Trước đó cả mục sự kiện bị ẩn.

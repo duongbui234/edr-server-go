@@ -145,17 +145,34 @@ func (a SystemAlert) Message() (Message, error) {
 // Management và Identity & Access gửi từ outbox của mình. Cùng một SystemAlert
 // luôn cho cùng key và value, nên gửi lại không sinh cảnh báo mới.
 //
-// Trả lỗi khi Kind lạ hoặc thiếu ID bắt buộc của loại đó (xem Message), hoặc
-// khi không mã hoá được. Bên gửi điền từ các cột NOT NULL nên lỗi chỉ xảy ra
-// khi bản mã ghi dòng outbox mới hơn bản đang gửi.
+// Lỗi luôn là *UnsendableError: Kind lạ, thiếu ID bắt buộc của loại đó (xem
+// Message), hoặc không mã hoá được. Bên gửi điền từ các cột NOT NULL nên lỗi
+// chỉ xảy ra khi bản mã ghi dòng outbox mới hơn bản đang gửi.
 func (a SystemAlert) Record() (*kgo.Record, error) {
 	m, err := a.Message()
 	if err != nil {
-		return nil, fmt.Errorf("dựng bản tin cảnh báo: %w", err)
+		return nil, &UnsendableError{OccurrenceID: a.OccurrenceID, Err: err}
 	}
 	value, err := Encode(m)
 	if err != nil {
-		return nil, err
+		return nil, &UnsendableError{OccurrenceID: a.OccurrenceID, Err: err}
 	}
 	return NewRecord(m.AlertID, value), nil
 }
+
+// UnsendableError là lỗi vĩnh viễn của một dòng outbox không dựng được thành bản
+// tin: đọc lại bao nhiêu lần cũng vậy. Vòng gửi phải bỏ qua dòng đó, nếu không
+// dòng cũ nhất chặn mọi cảnh báo sau nó (CODING_STANDARDS.md, "Thử lại và
+// consumer").
+type UnsendableError struct {
+	OccurrenceID uuid.UUID // Khoá của dòng outbox, để bên gửi loại đúng dòng và người vận hành tìm được nó.
+	Err          error     // Vì sao không dựng được, để ghi log.
+}
+
+// Error trả mô tả lỗi kèm ID của dòng.
+func (e *UnsendableError) Error() string {
+	return fmt.Sprintf("dựng bản tin cảnh báo %s: %v", e.OccurrenceID, e.Err)
+}
+
+// Unwrap trả lỗi gốc, để errors.Is và errors.As đi tiếp được.
+func (e *UnsendableError) Unwrap() error { return e.Err }

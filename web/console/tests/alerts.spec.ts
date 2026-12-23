@@ -553,3 +553,45 @@ test("không đọc được nội dung sự kiện thì bảng vẫn nói cái 
   await expect(events.getByRole("link", { name: "Mở sự kiện Xác thực" })).toBeVisible();
   await expect(events.getByRole("alert")).toHaveCount(0);
 });
+
+test("người bị giới hạn nhóm không còn sự kiện mẫu nào vẫn xem được sự kiện của mình qua Xem tất cả", async ({ page }) => {
+  await authenticate(page);
+  // Hồ sơ chỉ giữ 50 sự kiện mẫu, tính trên mọi nhóm: có thể không mẫu nào thuộc nhóm của người xem.
+  const item = alert(1, { event_count: 120 });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) => route.fulfill({ json: detail(item, { events: [] }) }));
+  await page.route(new RegExp(`/api/v1/alerts/${item.alert_id}/matches(\\?|$)`), (route) =>
+    route.fulfill({ json: { items: [sourceEvent(60, "readable")], next_cursor: null } }));
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  await expect(events).toContainText("Không có sự kiện mẫu nào trong phạm vi của bạn");
+  await expect(events.getByRole("table")).toHaveCount(0);
+  await events.getByRole("button", { name: "Xem tất cả" }).click();
+  await expect(page.getByRole("region", { name: "Tất cả sự kiện" }).getByRole("row")).toHaveCount(2);
+});
+
+test("cảnh báo không do luật sinh ra và không có sự kiện thì không bày mục sự kiện", async ({ page }) => {
+  await authenticate(page);
+  // Khoá tài khoản: sổ khớp không có dòng nào, mời xem tất cả chỉ dẫn tới một danh sách rỗng.
+  const item = alert(1, { source: "system", event_count: 3, entity_fields: ["user.uid"] });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) => route.fulfill({ json: detail(item, { events: [] }) }));
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  await expect(page.getByRole("heading", { name: item.title })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Sự kiện mẫu" })).toHaveCount(0);
+});
+
+test("trình duyệt lệch đồng hồ ít phút không kết luận sự kiện đã quá hạn lưu", async ({ page }) => {
+  await authenticate(page);
+  // Hạn lưu vừa qua hai phút theo giờ trình duyệt: có thể chỉ là đồng hồ máy người xem chạy nhanh.
+  const expires = new Date(Date.now() - 2 * 60_000).toISOString();
+  const item = alert(1, { event_count: 1 });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) => route.fulfill({ json: detail(item, { events: [sampleEvent(1, expires)] }) }));
+  await page.route(`**/api/v1/alerts/${item.alert_id}/events`, (route) =>
+    route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } }));
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  await expect(events.getByRole("alert")).toBeVisible();
+  await expect(events.getByRole("row").nth(1)).toContainText("Chưa đọc được");
+});

@@ -24,6 +24,10 @@ import (
 // có nhóm và tên Máy): dòng đó còn chờ gửi lúc nâng cấp và phải đi theo khuôn
 // cũ.
 //
+// Và một dòng mà bản đang chạy không dựng được bản tin (loại cảnh báo lạ, như
+// dòng do bản mới hơn ghi rồi lùi phiên bản). Nó cũ nhất nên được lấy trước,
+// không được chặn các cảnh báo sau nó.
+//
 // Không chạy song song: worker gửi lấy mọi dòng chưa gửi trong database dùng
 // chung, kể cả dòng của ca khác đang kiểm "chưa gửi".
 func TestAgentAlertsCarryMachineNameAndGroup(t *testing.T) {
@@ -60,6 +64,18 @@ func TestAgentAlertsCarryMachineNameAndGroup(t *testing.T) {
 		INSERT INTO agent_alert_outbox (occurrence_id, kind, machine_id, agent_id, occurred_at)
 		VALUES ($1, 'agent.clone_suspected', $2, $3, clock_timestamp())`, legacy, machineID, newAgent)
 	require.NoError(t, err)
+
+	// Dòng hỏng, cũ hơn mọi dòng còn lại nên worker lấy nó đầu tiên.
+	broken := uuid.New()
+	_, err = managementOwnerDB.ExecContext(ctx, `
+		INSERT INTO agent_alert_outbox (occurrence_id, kind, machine_id, agent_id, occurred_at, group_id, hostname)
+		VALUES ($1, 'agent.unknown_kind', $2, $3, clock_timestamp() - interval '1 hour', $4, 'KT-05')`,
+		broken, machineID, newAgent, groupID)
+	require.NoError(t, err)
+	t.Cleanup(func() { // Database dùng chung: không để dòng hỏng lại cho ca khác.
+		_, err := managementOwnerDB.ExecContext(context.Background(), `DELETE FROM agent_alert_outbox WHERE occurrence_id = $1`, broken)
+		require.NoError(t, err)
+	})
 
 	// Lab chỉ chạy gRPC. Khởi động service đầy đủ để worker gửi outbox.
 	l.stopAgentManagement()
@@ -130,4 +146,10 @@ func TestAgentAlertsCarryMachineNameAndGroup(t *testing.T) {
 	require.Equal(t, legacy.String(), string(got.record.Key))
 	require.Len(t, got.message.Agents, 1)
 	require.Equal(t, uuid.Nil, got.message.Agents[0].GroupID)
+
+	// Dòng hỏng được bỏ qua chứ không bị đánh dấu đã gửi: người vận hành còn thấy nó.
+	var published bool
+	require.NoError(t, managementOwnerDB.QueryRowContext(ctx,
+		`SELECT published_at IS NOT NULL FROM agent_alert_outbox WHERE occurrence_id = $1`, broken).Scan(&published))
+	require.False(t, published)
 }
