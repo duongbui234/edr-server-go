@@ -32,7 +32,7 @@
 
 Làm hỏng có chủ đích ba chỗ (đọc quá mốc an toàn, bỏ phạm vi chặn, không coi câu không dịch được là lỗi của luật) thì đúng ba bài tương ứng báo đỏ.
 
-**Chờ CI xác nhận**, vì chưa chạy lab ở máy này: ca 1–3 của 06.16 mục 13 trong `make lab-smoke`, gồm Alert Management lưu một cảnh báo số lần 3, quyền Redpanda của `detection-engine`, job seed trong Compose và số đo trên Prometheus. Đã kiểm trước phần làm được: `bash -n`, ShellCheck, `docker compose config`, và chạy `provision.sh` trên một Redpanda riêng để thử quyền ghi và quyền đọc.
+**CI đã xác nhận** (23/12/2026, PR #7 xanh ở commit `ae0dc02`): ca 1–3 của 06.16 mục 13 trong `make lab-smoke`, gồm Alert Management lưu một cảnh báo số lần 3, quyền Redpanda của `detection-engine`, job seed trong Compose và số đo trên Prometheus. Đã kiểm trước phần làm được: `bash -n`, ShellCheck, `docker compose config`, và chạy `provision.sh` trên một Redpanda riêng để thử quyền ghi và quyền đọc.
 
 **Giới hạn:**
 
