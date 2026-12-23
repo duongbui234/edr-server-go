@@ -39,7 +39,16 @@ func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventr
 		if err != nil {
 			return err
 		}
-		w = &write{tx: tx, opts: l.opts, lot: lot, slice: slice, held: held, over: make([]bool, len(lot.Rules)), noisy: make([]bool, len(lot.Rules)), stored: make([]int, len(lot.Rules))}
+		w = &write{
+			tx:     tx,                           // Mọi phần ghi của lát nằm trong một giao dịch.
+			opts:   l.opts,                       // Trần và gốc cửa sổ gộp của sổ.
+			lot:    lot,                          // Lô đang ghi.
+			slice:  slice,                        // Đoạn giờ ghi kho vừa đọc; mốc dời tới cuối đoạn này.
+			held:   held,                         // Luật nào còn giữ được việc sau khi khoá lại.
+			over:   make([]bool, len(lot.Rules)), // Luật chạm trần ở lát này.
+			noisy:  make([]bool, len(lot.Rules)), // Luật khớp quá nhiều, đã có khoảng trống.
+			stored: make([]int, len(lot.Rules)),  // Số dòng sổ mới của từng luật, cho số đo.
+		}
 		for _, i := range res.TooMany {
 			if held[i].state == current {
 				held[i].state = tooMany

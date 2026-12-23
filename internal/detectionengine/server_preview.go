@@ -60,6 +60,7 @@ func (s *server) ListScans(ctx context.Context, req *dev1.ListScansRequest) (*de
 		if err != nil {
 			return nil, status.Error(codes.InvalidArgument, "ID luật không hợp lệ")
 		}
+		// Valid: bằng chứng kiểm toán trỏ tới luật này.
 		rule = uuid.NullUUID{UUID: id, Valid: true}
 	}
 	scans, truncated, err := s.book.Scans(ctx, rule)

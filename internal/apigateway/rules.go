@@ -85,6 +85,7 @@ func (g *gateway) getRule(w http.ResponseWriter, r *http.Request, session *iam.S
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
+	// Actor cho kiểm quyền ở Detection engine; RuleId là luật cần xem.
 	out, err := g.rules.GetRule(r.Context(), &dev1.GetRuleRequest{Actor: adminActor(actor), RuleId: id})
 	if err != nil {
 		writeRuleError(w, session.GetRequestId(), err)
@@ -93,8 +94,10 @@ func (g *gateway) getRule(w http.ResponseWriter, r *http.Request, session *iam.S
 	detail := ruleDetailJSON{ruleJSON: publicRule(out.GetRule()), Versions: make([]ruleVersionJSON, 0, len(out.GetVersions()))}
 	for _, v := range out.GetVersions() {
 		detail.Versions = append(detail.Versions, ruleVersionJSON{
-			Version: v.GetVersion(), CreatedBy: v.GetCreatedBy(), CreatedAt: eventTime(v.GetCreatedAt()),
-			ruleContentJSON: publicRuleContent(v.GetContent()),
+			Version:         v.GetVersion(),                    // Số phiên bản; cảnh báo cũ ghi số này.
+			CreatedBy:       v.GetCreatedBy(),                  // Ai tạo, để lịch sử trả lời được ai đã đổi luật.
+			CreatedAt:       eventTime(v.GetCreatedAt()),       // Cùng khuôn giờ với mọi tuyến khác.
+			ruleContentJSON: publicRuleContent(v.GetContent()), // Truy vấn và cách gộp đúng của phiên bản đó.
 		})
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -164,14 +167,23 @@ type ruleVersionJSON struct {
 // publicRule chuyển một luật từ RPC sang JSON, dùng chung cho hai tuyến.
 func publicRule(r *dev1.Rule) ruleJSON {
 	out := ruleJSON{
-		RuleID: r.GetRuleId(), Source: r.GetSource(), Mode: rules.ModeName(r.GetMode()), ResumeMode: rules.ModeName(r.GetResumeMode()),
-		Version: r.GetVersion(), ChangeSeq: r.GetChangeSeq(), MatchesToday: r.GetMatchesToday(),
-		ruleContentJSON: publicRuleContent(r.GetContent()),
+		RuleID:          r.GetRuleId(),                     // Console dùng để mở, sửa và đổi chế độ.
+		Source:          r.GetSource(),                     // Chỉ luật soc sửa được.
+		Mode:            rules.ModeName(r.GetMode()),       // Tên chế độ của REST, không phải số của gRPC.
+		ResumeMode:      rules.ModeName(r.GetResumeMode()), // Rỗng khi luật không tạm dừng, nên bị bỏ khỏi JSON.
+		Version:         r.GetVersion(),                    // Phiên bản đang chạy.
+		ChangeSeq:       r.GetChangeSeq(),                  // Thiếu nó thì hai người sửa sẽ ghi đè nhau.
+		MatchesToday:    r.GetMatchesToday(),               // Để thấy luật có đang khớp gì không.
+		ruleContentJSON: publicRuleContent(r.GetContent()), // Nội dung của phiên bản đang chạy.
 	}
 	if h := r.GetHealth(); h != nil {
-		out.Health = &ruleHealthJSON{
-			ScannedTo: eventTime(h.GetScannedTo()), Failures: h.GetFailures(), LastError: h.GetLastError(),
-			OpenGaps: h.GetOpenGaps(), UnscannedSeconds: h.GetUnscannedSeconds(), Behind: h.GetBehind(),
+		out.Health = &ruleHealthJSON{ // LastOKAt điền bên dưới, vì luật chưa chạy lần nào phải ra null.
+			ScannedTo:        eventTime(h.GetScannedTo()), // Mốc đã xét, để thấy luật chậm bao nhiêu.
+			Failures:         h.GetFailures(),             // Khác 0 là luật đang lỗi.
+			LastError:        h.GetLastError(),            // Mã lỗi để biết vì sao.
+			OpenGaps:         h.GetOpenGaps(),             // Còn đoạn chưa quét thì phát hiện chưa đủ.
+			UnscannedSeconds: h.GetUnscannedSeconds(),     // Tổng độ dài phần chưa ai xét.
+			Behind:           h.GetBehind(),               // Detection engine đã tính bằng đồng hồ kho.
 		}
 		if h.GetLastOkAt() != nil {
 			at := eventTime(h.GetLastOkAt())
@@ -184,11 +196,17 @@ func publicRule(r *dev1.Rule) ruleJSON {
 // publicRuleContent chuyển nội dung một phiên bản từ RPC sang JSON.
 func publicRuleContent(c *dev1.RuleContent) ruleContentJSON {
 	return ruleContentJSON{
-		Name: c.GetName(), Description: c.GetDescription(), Query: c.GetQuery(),
-		EverySeconds: c.GetEverySeconds(), WindowSeconds: c.GetWindowSeconds(), AlertPerEvent: c.GetAlertPerEvent(),
-		EntityFields: append([]string{}, c.GetEntityFields()...), // Bắt đầu từ mảng rỗng để JSON là [] khi luật gộp theo Máy.
-		GroupSeconds: c.GetGroupSeconds(), CooldownSeconds: c.GetCooldownSeconds(),
-		SeverityID: c.GetSeverityId(), RiskScore: c.GetRiskScore(),
-		Attack: append([]string{}, c.GetAttack()...), // Như trên, khi luật không ghi mã nào.
+		Name:            c.GetName(),                                // Tên luật.
+		Description:     c.GetDescription(),                         // Giải thích cho người xử lý cảnh báo.
+		Query:           c.GetQuery(),                               // Truy vấn pipe, nguyên văn.
+		EverySeconds:    c.GetEverySeconds(),                        // Chu kỳ chạy.
+		WindowSeconds:   c.GetWindowSeconds(),                       // Cửa sổ đếm; 0 là luật lọc.
+		AlertPerEvent:   c.GetAlertPerEvent(),                       // Cách gộp.
+		EntityFields:    append([]string{}, c.GetEntityFields()...), // Bắt đầu từ mảng rỗng để JSON là [] khi luật gộp theo Máy.
+		GroupSeconds:    c.GetGroupSeconds(),                        // Độ dài cửa sổ gộp.
+		CooldownSeconds: c.GetCooldownSeconds(),                     // Khoảng cách tối thiểu giữa hai bản tin.
+		SeverityID:      c.GetSeverityId(),                          // Mức độ; 0 là theo sự kiện.
+		RiskScore:       c.GetRiskScore(),                           // Điểm rủi ro.
+		Attack:          append([]string{}, c.GetAttack()...),       // Như EntityFields, khi luật không ghi mã nào.
 	}
 }

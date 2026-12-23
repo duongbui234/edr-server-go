@@ -172,6 +172,7 @@ func (s *server) refuseContent(ctx context.Context, by ledger.Author, action str
 		reason, audited = contract.QueryInvalidReason, "query_invalid"
 	}
 	s.refused(ctx, by, action, id, audited)
+	// Reason, Domain: bên gọi rẽ nhánh theo cặp này, không theo câu chữ.
 	details := []protoadapt.MessageV1{&errdetails.ErrorInfo{Reason: reason, Domain: contract.Domain}}
 	if len(in.violations) > 0 {
 		details = append(details, &errdetails.BadRequest{FieldViolations: in.violations})

@@ -126,6 +126,7 @@ func (l *Ledger) CreateRule(ctx context.Context, rec *audit.Recorder, by Author,
 		if out, err = l.ruleIn(ctx, tx, id); err != nil {
 			return err
 		}
+		// VersionAfter, ModeAfter vào kiểm toán: luật mới ra đời ở phiên bản và chế độ nào.
 		return by.succeeded(ctx, tx, rec, ActionCreate, id, auditDetails{VersionAfter: 1, ModeAfter: out.Mode})
 	})
 	return out, err
@@ -245,6 +246,7 @@ func insertVersion(ctx context.Context, tx *sql.Tx, id uuid.UUID, version uint32
 
 // ruleIn đọc luật id trong tx, để phản hồi mang đúng trạng thái mà giao dịch vừa ghi.
 func (l *Ledger) ruleIn(ctx context.Context, tx *sql.Tx, id uuid.UUID) (RuleStatus, error) {
+	// Valid: chỉ đọc đúng luật này.
 	found, err := l.rules(ctx, tx, uuid.NullUUID{UUID: id, Valid: true})
 	if err != nil {
 		return RuleStatus{}, err

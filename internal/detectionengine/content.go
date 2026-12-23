@@ -83,19 +83,19 @@ func (c *checked) ok() bool { return len(c.problems) == 0 && len(c.violations) =
 // đều là dữ liệu chưa tin được.
 func checkContent(in *dev1.RuleContent) checked {
 	out := checked{
-		name: strings.TrimSpace(in.GetName()),
+		name: strings.TrimSpace(in.GetName()), // Bỏ khoảng trắng hai đầu để hai tên trông giống nhau không cùng tồn tại.
 		content: ledger.RuleContent{
-			Query:           in.GetQuery(), // Giữ nguyên văn: vị trí lỗi lần sau tính trên đúng câu này.
-			Description:     strings.TrimSpace(in.GetDescription()),
-			EverySeconds:    in.GetEverySeconds(),
-			WindowSeconds:   in.GetWindowSeconds(),
-			AlertPerEvent:   in.GetAlertPerEvent(),
+			Query:           in.GetQuery(),                               // Giữ nguyên văn: vị trí lỗi lần sau tính trên đúng câu này.
+			Description:     strings.TrimSpace(in.GetDescription()),      // Lời cho người xử lý cảnh báo.
+			EverySeconds:    in.GetEverySeconds(),                        // Chu kỳ chạy, kiểm ở checkNumbers.
+			WindowSeconds:   in.GetWindowSeconds(),                       // Cửa sổ đếm; 0 là luật lọc.
+			AlertPerEvent:   in.GetAlertPerEvent(),                       // Mỗi sự kiện một cảnh báo.
 			EntityFields:    append([]string{}, in.GetEntityFields()...), // Không nil, để kho ghi mảng rỗng.
-			GroupSeconds:    in.GetGroupSeconds(),
-			CooldownSeconds: in.GetCooldownSeconds(),
-			SeverityID:      in.GetSeverityId(),
-			RiskScore:       in.GetRiskScore(),
-			Attack:          append([]string{}, in.GetAttack()...),
+			GroupSeconds:    in.GetGroupSeconds(),                        // Độ dài cửa sổ gộp.
+			CooldownSeconds: in.GetCooldownSeconds(),                     // Khoảng cách tối thiểu giữa hai bản tin.
+			SeverityID:      in.GetSeverityId(),                          // Mức độ; 0 là theo sự kiện.
+			RiskScore:       in.GetRiskScore(),                           // Điểm rủi ro.
+			Attack:          append([]string{}, in.GetAttack()...),       // Không nil, như EntityFields.
 		},
 	}
 	out.checkTexts()
@@ -182,6 +182,7 @@ func (c *checked) checkQuery() {
 	if utf8.RuneCountInString(c.content.Query) > maxQueryRunes {
 		// Câu quá dài thì không phân tích: trần này cũng giữ công phân tích có hạn. Báo
 		// như một lỗi của truy vấn để CheckQuery cũng thấy.
+		// Reason là mã ổn định; Message nói trần độ dài cho người viết.
 		c.problems = append(c.problems, &dev1.QueryProblem{Reason: queryTooLong, Message: "truy vấn dài quá 8.192 ký tự"})
 		return
 	}

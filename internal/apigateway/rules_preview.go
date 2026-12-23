@@ -78,6 +78,7 @@ func (g *gateway) startPreview(w http.ResponseWriter, r *http.Request, session *
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
+	// Actor cho kiểm quyền và kiểm toán; RuleId, Version chọn câu truy vấn được thử; Days là khoảng dữ liệu cũ.
 	out, err := g.rules.StartPreview(r.Context(), &dev1.StartPreviewRequest{Actor: adminActor(actor), RuleId: id, Days: body.Days, Version: body.Version})
 	// Cùng lý do với lúc bật luật, nhưng câu của modeRefusals nói về việc bật.
 	if status.Code(err) == codes.FailedPrecondition && rpcerr.Reason(err) == rules.NotRunnableReason {
@@ -99,6 +100,7 @@ func (g *gateway) listScans(w http.ResponseWriter, r *http.Request, session *iam
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
+	// Actor cho kiểm quyền; RuleId là luật đang xem.
 	out, err := g.rules.ListScans(r.Context(), &dev1.ListScansRequest{Actor: adminActor(actor), RuleId: id})
 	if err != nil {
 		writeRuleError(w, session.GetRequestId(), err)
@@ -116,10 +118,19 @@ func (g *gateway) listScans(w http.ResponseWriter, r *http.Request, session *iam
 
 // publicScan chuyển một việc quét từ RPC sang JSON.
 func publicScan(s *dev1.Scan) scanJSON {
-	out := scanJSON{
-		ScanID: s.GetScanId(), RuleID: s.GetRuleId(), Kind: s.GetKind(), Reason: s.GetReason(), State: s.GetState(),
-		RuleVersion: s.GetRuleVersion(), From: eventTime(s.GetFrom()), To: eventTime(s.GetTo()),
-		Matches: s.GetMatches(), Alerts: s.GetAlerts(), Partial: s.GetPartial(), LastError: s.GetLastError(),
+	out := scanJSON{ // RangeFrom điền bên dưới, vì khoảng trống không có và phải ra null.
+		ScanID:      s.GetScanId(),          // Console gửi lại khi quyết, huỷ hay xem kết quả mẫu.
+		RuleID:      s.GetRuleId(),          // Luật sở hữu.
+		Kind:        s.GetKind(),            // preview hay gap, hai bảng khác nhau trên trang.
+		Reason:      s.GetReason(),          // Vì sao có khoảng trống.
+		State:       s.GetState(),           // Quyết định nút nào hiện.
+		RuleVersion: s.GetRuleVersion(),     // Phiên bản được thử.
+		From:        eventTime(s.GetFrom()), // Đầu phần chưa quét; gửi lại nguyên văn khi quyết.
+		To:          eventTime(s.GetTo()),   // Cuối đoạn; gửi lại nguyên văn khi quyết.
+		Matches:     s.GetMatches(),         // Số kết quả khớp.
+		Alerts:      s.GetAlerts(),          // Số cảnh báo dự kiến.
+		Partial:     s.GetPartial(),         // true thì con số trên chỉ là chặn dưới.
+		LastError:   s.GetLastError(),       // Mã lỗi gần nhất.
 	}
 	if s.GetRangeFrom() != nil {
 		from := eventTime(s.GetRangeFrom())
@@ -137,7 +148,9 @@ func (g *gateway) scanMatches(w http.ResponseWriter, r *http.Request, session *i
 		return
 	}
 	out, err := g.rules.ListMatches(r.Context(), &dev1.ListMatchesRequest{
-		Actor: adminActor(actor), By: &dev1.ListMatchesRequest_ScanId{ScanId: id}, Limit: sampleMatches,
+		Actor: adminActor(actor),                           // Detection engine lọc nhóm máy theo người này.
+		By:    &dev1.ListMatchesRequest_ScanId{ScanId: id}, // Kết quả của đúng lượt chạy thử.
+		Limit: sampleMatches,                               // Chỉ xin vài kết quả mẫu.
 	})
 	if err != nil {
 		writeRuleError(w, session.GetRequestId(), err)
@@ -146,8 +159,13 @@ func (g *gateway) scanMatches(w http.ResponseWriter, r *http.Request, session *i
 	list := matchListJSON{Items: make([]matchJSON, 0, len(out.GetMatches()))} // Như listScans.
 	for _, m := range out.GetMatches() {
 		list.Items = append(list.Items, matchJSON{
-			RuleID: m.GetRuleId(), RuleVersion: m.GetRuleVersion(), EventID: m.GetEventId(), AgentID: m.GetAgentId(),
-			Entity: m.GetEntity(), EventTime: eventTime(m.GetEventTime()), MatchedAt: eventTime(m.GetMatchedAt()),
+			RuleID:      m.GetRuleId(),               // Luật đã khớp.
+			RuleVersion: m.GetRuleVersion(),          // Phiên bản lúc khớp.
+			EventID:     m.GetEventId(),              // Mở chi tiết ở trang Sự kiện.
+			AgentID:     m.GetAgentId(),              // Máy nào.
+			Entity:      m.GetEntity(),               // Thực thể dùng để gộp.
+			EventTime:   eventTime(m.GetEventTime()), // Giờ phát sinh trên Máy.
+			MatchedAt:   eventTime(m.GetMatchedAt()), // Giờ luật khớp.
 		})
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -161,6 +179,7 @@ func (g *gateway) cancelPreview(w http.ResponseWriter, r *http.Request, session 
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
+	// Actor cho kiểm quyền và kiểm toán; ScanId là lượt cần dừng.
 	if _, err := g.rules.CancelPreview(r.Context(), &dev1.CancelPreviewRequest{Actor: adminActor(actor), ScanId: id}); err != nil {
 		writeRuleError(w, session.GetRequestId(), err)
 		return

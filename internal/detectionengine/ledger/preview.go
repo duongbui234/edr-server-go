@@ -130,6 +130,7 @@ func (l *Ledger) StartPreview(ctx context.Context, rec *audit.Recorder, by Autho
 // Trả ErrVersionNotFound khi không có, hoặc lỗi PostgreSQL.
 func readVersion(ctx context.Context, tx *sql.Tx, id uuid.UUID, version uint32) (Rule, error) {
 	var (
+		// ID, Version: luật và phiên bản được thử.
 		out    = Rule{ID: id, Version: int(version)}
 		window int64  // Giây.
 		fields []byte // entity_fields dạng JSON.
@@ -178,6 +179,7 @@ func (l *Ledger) CancelPreview(ctx context.Context, rec *audit.Recorder, by Auth
 			claim_id = NULL, claimed_until = NULL WHERE task_id = $1`, scan); err != nil {
 			return fmt.Errorf("huỷ lượt chạy thử: %w", err)
 		}
+		// ScanID, Version vào kiểm toán: đã huỷ lượt nào, của phiên bản nào.
 		return by.succeeded(ctx, tx, rec, ActionPreviewCancel, rule, previewDetails{ScanID: scan.String(), Version: version})
 	})
 	return rule, err

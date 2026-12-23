@@ -51,7 +51,12 @@ func (g *gateway) resolveGap(w http.ResponseWriter, r *http.Request, session *ia
 		return
 	}
 	out, err := g.rules.ResolveGap(r.Context(), &dev1.ResolveGapRequest{
-		Actor: adminActor(actor), ScanId: id, Scan: *body.Scan, Note: body.Note, From: timestamppb.New(from), To: timestamppb.New(to),
+		Actor:  adminActor(actor),     // Người quyết, cho kiểm quyền và kiểm toán.
+		ScanId: id,                    // Khoảng trống cần quyết.
+		Scan:   *body.Scan,            // Quét bù hay bỏ qua.
+		Note:   body.Note,             // Lý do, vào kiểm toán.
+		From:   timestamppb.New(from), // Đoạn người quyết đang thấy; đã đổi thì bị từ chối.
+		To:     timestamppb.New(to),   // Như From.
 	})
 	if err != nil {
 		writeRuleError(w, session.GetRequestId(), err)
@@ -76,7 +81,10 @@ func (g *gateway) startRescan(w http.ResponseWriter, r *http.Request, session *i
 		return
 	}
 	out, err := g.rules.StartRescan(r.Context(), &dev1.StartRescanRequest{
-		Actor: adminActor(actor), RuleId: id, From: timestamppb.New(from), To: timestamppb.New(to),
+		Actor:  adminActor(actor),     // Người yêu cầu, cho kiểm quyền và kiểm toán.
+		RuleId: id,                    // Luật cần quét lại.
+		From:   timestamppb.New(from), // Đầu đoạn giờ ghi kho.
+		To:     timestamppb.New(to),   // Cuối đoạn, không tính chính nó.
 	})
 	if err != nil {
 		writeRuleError(w, session.GetRequestId(), err)

@@ -152,7 +152,12 @@ WHERE r.rule_id = t.rule_id AND v.rule_id = r.rule_id AND v.version = t.rule_ver
 // Trả nil, nil khi không có việc. Lỗi chỉ là lỗi hạ tầng, hoặc phạm vi chặn đã
 // lưu của một khoảng trống bị hỏng.
 func (l *Ledger) Claim(ctx context.Context, lane Lane) (*Lot, error) {
-	lot := &Lot{claim: uuid.New(), gap: lane == Backfill, preview: lane == Previews, length: l.opts.MaxSlice}
+	lot := &Lot{
+		claim:   uuid.New(),       // Mã của bản giữ: Commit và Fail chỉ ghi khi việc còn mang đúng mã này.
+		gap:     lane == Backfill, // Lô của khoảng trống: chỉ đọc đoạn của nó, không dời mốc của luật.
+		preview: lane == Previews, // Lô chạy thử: ghi vào phạm vi riêng, không tạo cảnh báo.
+		length:  l.opts.MaxSlice,  // Trần độ dài lát của luật đang chạy; đổi bên dưới khi đọc dữ liệu cũ.
+	}
 	query, args := claimLiveSQL, []any{lotSize, lot.claim, holdFor.Seconds(), lane == Counts}
 	switch lane {
 	case Backfill:
@@ -279,6 +284,7 @@ func (l *Lot) cut(h eventread.Horizon, length time.Duration) (eventread.Slice, e
 		if oldest := h.StoreNow.Add(-h.LongestRetention).Truncate(time.Second); l.reason == "released" && from.Before(oldest) {
 			from = earlier(oldest, l.to)
 		}
+		// From, To: đoạn đọc; Since: mốc dưới của đoạn khớp; Only: phạm vi được đọc lại của khoảng trống.
 		s := eventread.Slice{From: from, To: earlier(from.Add(length), l.to), Since: from, Only: l.only}
 		if l.preview {
 			s.Since = l.since // Đầu khoảng: câu đếm không trả lại cửa sổ đã trả ở lát trước của lượt thử.

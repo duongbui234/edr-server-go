@@ -65,11 +65,19 @@ func readRuleBody(w http.ResponseWriter, r *http.Request, out any) bool {
 // message đổi nội dung nhận từ trình duyệt sang message gửi Detection engine. Mọi phép
 // kiểm nằm ở Detection engine, nơi giữ luật.
 func (c ruleContentJSON) message() *dev1.RuleContent {
-	return &dev1.RuleContent{
-		Name: c.Name, Description: c.Description, Query: c.Query,
-		EverySeconds: c.EverySeconds, WindowSeconds: c.WindowSeconds, AlertPerEvent: c.AlertPerEvent,
-		EntityFields: c.EntityFields, GroupSeconds: c.GroupSeconds, CooldownSeconds: c.CooldownSeconds,
-		SeverityId: c.SeverityID, RiskScore: c.RiskScore, Attack: c.Attack,
+	return &dev1.RuleContent{ // Thiếu trường nào thì Detection engine nhận giá trị rỗng và từ chối hoặc lưu sai.
+		Name:            c.Name,            // Tên luật.
+		Description:     c.Description,     // Giải thích cho người xử lý cảnh báo.
+		Query:           c.Query,           // Truy vấn pipe người dùng gõ.
+		EverySeconds:    c.EverySeconds,    // Chu kỳ chạy.
+		WindowSeconds:   c.WindowSeconds,   // Cửa sổ đếm; 0 là luật lọc.
+		AlertPerEvent:   c.AlertPerEvent,   // Mỗi sự kiện một cảnh báo.
+		EntityFields:    c.EntityFields,    // Trường dùng để gộp.
+		GroupSeconds:    c.GroupSeconds,    // Độ dài cửa sổ gộp.
+		CooldownSeconds: c.CooldownSeconds, // Khoảng cách tối thiểu giữa hai bản tin.
+		SeverityId:      c.SeverityID,      // Mức độ; 0 là theo sự kiện.
+		RiskScore:       c.RiskScore,       // Điểm rủi ro.
+		Attack:          c.Attack,          // Mã MITRE ATT&CK.
 	}
 }
 
@@ -80,6 +88,7 @@ func (g *gateway) createRule(w http.ResponseWriter, r *http.Request, session *ia
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
+	// Actor cho kiểm quyền và kiểm toán; Content là luật người dùng soạn.
 	out, err := g.rules.CreateRule(r.Context(), &dev1.CreateRuleRequest{Actor: adminActor(actor), Content: body.message()})
 	if err != nil {
 		writeRuleError(w, session.GetRequestId(), err)
@@ -117,8 +126,11 @@ func (g *gateway) setRuleMode(w http.ResponseWriter, r *http.Request, session *i
 		return
 	}
 	out, err := g.rules.SetRuleMode(r.Context(), &dev1.SetRuleModeRequest{
-		Actor: adminActor(actor), RuleId: id, ExpectedChangeSeq: body.ChangeSeq,
-		Mode: rules.Mode(body.Mode), ConfirmUntrialled: body.ConfirmUntrialled,
+		Actor:             adminActor(actor),      // Người đổi, cho kiểm quyền và kiểm toán.
+		RuleId:            id,                     // Luật cần đổi.
+		ExpectedChangeSeq: body.ChangeSeq,         // Bản người đổi đang thấy.
+		Mode:              rules.Mode(body.Mode),  // Tên lạ thành UNSPECIFIED và bị từ chối ở Detection engine.
+		ConfirmUntrialled: body.ConfirmUntrialled, // Đã xác nhận bật luật chưa từng chạy thử.
 	})
 	if err != nil {
 		writeRuleError(w, session.GetRequestId(), err)
@@ -135,6 +147,7 @@ func (g *gateway) checkRule(w http.ResponseWriter, r *http.Request, session *iam
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
+	// Actor cho kiểm quyền; Content là bản đang soạn, không được lưu.
 	out, err := g.rules.CheckQuery(r.Context(), &dev1.CheckQueryRequest{Actor: adminActor(actor), Content: body.message()})
 	if err != nil {
 		writeRuleError(w, session.GetRequestId(), err)
@@ -149,6 +162,7 @@ func (g *gateway) checkRule(w http.ResponseWriter, r *http.Request, session *iam
 
 // publicProblem chuyển một chỗ sai từ RPC sang JSON.
 func publicProblem(p *dev1.QueryProblem) queryProblemJSON {
+	// Reason là mã ổn định; Offset, Length để console gạch chân đúng đoạn; Message là lời cho người viết.
 	return queryProblemJSON{Reason: p.GetReason(), Offset: p.GetOffset(), Length: p.GetLength(), Message: p.GetMessage()}
 }
 
@@ -210,6 +224,7 @@ func writeRuleError(w http.ResponseWriter, id string, err error) {
 // writeRuleContentError trả 400 với các trường sai và chỗ sai của truy vấn lấy từ
 // detail của lỗi. reason là QUERY_INVALID hoặc CONTENT_INVALID.
 func writeRuleContentError(w http.ResponseWriter, id, reason string, err error) {
+	// Code để console rẽ nhánh; Message cho người dùng; RequestID để tra log.
 	out := ruleErrorJSON{Code: reason, Message: "Nội dung luật chưa dùng được.", RequestID: id}
 	for _, detail := range status.Convert(err).Details() {
 		switch d := detail.(type) {

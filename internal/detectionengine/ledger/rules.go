@@ -122,6 +122,7 @@ func (l *Ledger) Rules(ctx context.Context) ([]RuleStatus, error) {
 // RuleHistory trả luật id và mọi phiên bản của nó, mới nhất trước. Trả
 // ErrRuleNotFound khi không có hoặc đã xoá.
 func (l *Ledger) RuleHistory(ctx context.Context, id uuid.UUID) (RuleStatus, []RuleVersion, error) {
+	// Valid: chỉ đọc đúng luật này.
 	found, err := l.rules(ctx, l.db, uuid.NullUUID{UUID: id, Valid: true})
 	if err != nil {
 		return RuleStatus{}, nil, err

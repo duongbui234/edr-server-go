@@ -116,6 +116,7 @@ func (l *Ledger) ResolveGap(ctx context.Context, rec *audit.Recorder, by Author,
 		}
 		event := by.event(d.Action(), rule)
 		event.OperationReason = d.Note
+		// ScanID, From, To vào kiểm toán: đã quyết đoạn nào.
 		return recordSuccess(ctx, tx, rec, event, scanDetails{ScanID: d.Gap.String(), From: from.UTC(), To: to.UTC()})
 	})
 	if err != nil {
@@ -182,6 +183,7 @@ func (l *Ledger) StartRescan(ctx context.Context, rec *audit.Recorder, by Author
 		if out, err = readScan(ctx, tx, id); err != nil {
 			return err
 		}
+		// ScanID, From, To vào kiểm toán: đã yêu cầu quét lại đoạn nào.
 		return by.succeeded(ctx, tx, rec, ActionRescan, req.Rule, scanDetails{ScanID: id.String(), From: req.From.UTC(), To: req.To.UTC()})
 	})
 	if err != nil {

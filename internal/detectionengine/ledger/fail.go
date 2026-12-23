@@ -227,6 +227,7 @@ func rewind(ctx context.Context, tx *sql.Tx, claim uuid.NullUUID, horizon time.T
 func (l *Ledger) Rewind(ctx context.Context, lot *Lot, horizon time.Time) error {
 	return l.inTx(ctx, func(tx *sql.Tx) error {
 		// Trả việc trước khi báo: báo cảnh báo khoá alert_group, thứ luôn khoá sau scan_task.
+		// Valid: chỉ lùi mốc của các việc mang đúng bản giữ này.
 		rewound, err := rewind(ctx, tx, uuid.NullUUID{UUID: lot.claim, Valid: true}, horizon)
 		if err != nil {
 			return err

@@ -310,6 +310,7 @@ func resumeRule(ctx context.Context, tx *sql.Tx, change ModeChange, horizon func
 	to := from // Mốc an toàn chưa qua mốc cũ thì không đoạn nào bị bỏ, và mốc không lùi.
 	if safe.After(from) {
 		to = safe
+		// ID, task: luật và mốc của nó; From, To: đoạn bị bỏ lại khi tạm dừng.
 		if err := extendGap(ctx, tx, Rule{ID: change.Rule, task: task}, "paused", "waiting", eventread.Slice{From: from, To: to}); err != nil {
 			return false, err
 		}
