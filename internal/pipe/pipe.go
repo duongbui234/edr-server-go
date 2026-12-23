@@ -23,6 +23,7 @@
 package pipe
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -35,6 +36,11 @@ const (
 	// chặn ở đây để người viết luật biết ngay lúc lưu, không phải lúc luật chạy.
 	maxDepth = 32
 )
+
+// ErrInvalid nằm trong mọi lỗi của Parse và Compile (so bằng errors.Is): câu truy
+// vấn hoặc trường thực thể của luật không dịch được. Làm lại vẫn lỗi như cũ cho tới
+// khi có người sửa luật, nên bên chạy luật tính là lỗi của luật, không phải của kho.
+var ErrInvalid = errors.New("truy vấn không dùng được")
 
 // Problem là một chỗ sai trong câu truy vấn, để console gạch chân.
 type Problem struct {
@@ -52,6 +58,9 @@ type Error struct {
 func (e *Error) Error() string {
 	return fmt.Sprintf("truy vấn sai ở ký tự %d: %s", e.Problems[0].Pos+1, e.Problems[0].Message)
 }
+
+// Unwrap cho errors.Is nhận ra ErrInvalid ở mọi lỗi của Parse.
+func (e *Error) Unwrap() error { return ErrInvalid }
 
 // Query là câu truy vấn đã phân tích và kiểm. Chỉ Parse tạo được giá trị dùng được.
 type Query struct {
@@ -77,11 +86,11 @@ type Program struct {
 //   - entityFields: trường tạo nên thực thể, tức thứ mà các kết quả của một cảnh
 //     báo có chung (LLD 06.16 mục 8.1). Rỗng: bản cài gửi sự kiện.
 //
-// Trả lỗi khi q rỗng hoặc có trường thực thể không nằm trong danh mục. Luật được
-// kiểm lúc lưu, nên lỗi ở đây nghĩa là danh mục đã đổi sau đó.
+// Trả lỗi bọc ErrInvalid khi q rỗng hoặc có trường thực thể không nằm trong danh
+// mục. Luật được kiểm lúc lưu, nên lỗi ở đây nghĩa là danh mục đã đổi sau đó.
 func Compile(q Query, entityFields []string) (Program, error) {
 	if q.where == nil {
-		return Program{}, fmt.Errorf("truy vấn chưa được phân tích")
+		return Program{}, fmt.Errorf("%w: truy vấn chưa được phân tích", ErrInvalid)
 	}
 	if len(entityFields) == 0 {
 		entityFields = []string{"edr.agent_id"}
@@ -90,7 +99,7 @@ func Compile(q Query, entityFields []string) (Program, error) {
 	for _, name := range entityFields {
 		f, ok := fields[name]
 		if !ok {
-			return Program{}, fmt.Errorf("trường thực thể %q không có trong danh mục", name)
+			return Program{}, fmt.Errorf("%w: trường thực thể %q không có trong danh mục", ErrInvalid, name)
 		}
 		p.entity = append(p.entity, f)
 	}

@@ -11,10 +11,12 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 )
 
-// Mã lỗi của lát quá nặng trong scan_task.last_error.
+// Mã lỗi trong scan_task.last_error mà chính server đặt. Mã của kho và của
+// PostgreSQL do faultCode ghép.
 const (
-	tooHeavyCode = "TOO_HEAVY" // Kho không đọc nổi lát.
-	tooManyCode  = "TOO_MANY"  // Luật khớp quá nhiều sự kiện trong lát.
+	tooHeavyCode     = "TOO_HEAVY"     // Kho không đọc nổi lát.
+	tooManyCode      = "TOO_MANY"      // Luật khớp quá nhiều sự kiện trong lát.
+	invalidQueryCode = "QUERY_INVALID" // Câu truy vấn hoặc trường thực thể của luật không dịch được.
 )
 
 // Fail ghi một lượt chạy lỗi và chọn bước kế tiếp (LLD 06.16 mục 6.3). Gọi cho

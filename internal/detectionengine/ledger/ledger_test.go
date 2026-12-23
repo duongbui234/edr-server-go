@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/duongbui234/edr-server-go/internal/eventread"
+	"github.com/duongbui234/edr-server-go/internal/pipe"
 )
 
 // TestErrorKinds kiểm bảng phân loại của mục 6.3. Xếp nhầm lỗi hạ tầng thành lỗi
@@ -33,6 +34,8 @@ func TestErrorKinds(t *testing.T) {
 		{"truy vấn hỏng", &eventread.ProgramError{Code: "53"}, false, true, "CLICKHOUSE_53"},
 		{"dữ liệu không hợp lệ", &pgconn.PgError{Code: "22P05"}, false, true, "SQLSTATE_22P05"},
 		{"trái ràng buộc", &pgconn.PgError{Code: "23514"}, false, true, "SQLSTATE_23514"},
+		{"câu truy vấn sai cú pháp", parseError(`process.name=`), false, true, "QUERY_INVALID"},
+		{"trường thực thể không còn trong danh mục", compileError("process.khong_co"), false, true, "QUERY_INVALID"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,4 +47,22 @@ func TestErrorKinds(t *testing.T) {
 			}
 		})
 	}
+}
+
+// parseError trả lỗi thật của pipe.Parse với câu truy vấn hỏng query, nil nếu câu
+// lại hợp lệ (khi đó bài kiểm phân loại sẽ báo sai).
+func parseError(query string) error {
+	_, err := pipe.Parse(query)
+	return err
+}
+
+// compileError trả lỗi thật của pipe.Compile khi trường thực thể entity không có
+// trong danh mục, tức danh mục đã đổi sau khi luật được lưu.
+func compileError(entity string) error {
+	query, err := pipe.Parse(`class_uid=1007`)
+	if err != nil {
+		return nil // Câu mẫu hỏng: trả nil để bài kiểm báo sai thay vì đạt nhầm.
+	}
+	_, err = pipe.Compile(query, []string{entity})
+	return err
 }

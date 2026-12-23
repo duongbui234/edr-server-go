@@ -30,6 +30,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/duongbui234/edr-server-go/internal/eventread"
+	"github.com/duongbui234/edr-server-go/internal/pipe"
 )
 
 const (
@@ -155,9 +156,13 @@ func Transient(cause error) bool {
 }
 
 // ruleFault cho biết lỗi nằm ở chính luật hoặc dữ liệu của nó, nên làm lại vẫn
-// lỗi: truy vấn hỏng, hoặc PostgreSQL từ chối dữ liệu (SQLSTATE lớp 22 và 23).
-// Lỗi khoá, mất kết nối hay thiếu quyền không thuộc loại này.
+// lỗi: câu truy vấn không dịch được (pipe.ErrInvalid), kho từ chối câu đã dịch, hoặc
+// PostgreSQL từ chối dữ liệu (SQLSTATE lớp 22 và 23). Lỗi khoá, mất kết nối hay
+// thiếu quyền không thuộc loại này.
 func ruleFault(cause error) bool {
+	if errors.Is(cause, pipe.ErrInvalid) {
+		return true
+	}
 	if _, ok := errors.AsType[*eventread.ProgramError](cause); ok {
 		return true
 	}
@@ -168,6 +173,9 @@ func ruleFault(cause error) bool {
 // faultCode trả mã ngắn của lỗi cho cột scan_task.last_error. Không trả thông
 // điệp gốc, vì nó có thể chép giá trị trong sự kiện.
 func faultCode(cause error) string {
+	if errors.Is(cause, pipe.ErrInvalid) {
+		return invalidQueryCode
+	}
 	if program, ok := errors.AsType[*eventread.ProgramError](cause); ok {
 		return "CLICKHOUSE_" + program.Code
 	}
