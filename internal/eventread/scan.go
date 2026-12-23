@@ -253,8 +253,10 @@ func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) s
 	// Cắt trước khi đọc JSON để lấy đối tượng. Không cần sắp: luật bị cắt thì bỏ hết kết quả.
 	source := "(SELECT * FROM matched LIMIT {max:UInt32} BY rule_no)"
 	if slice.Compact {
-		// Phải có thực thể mới cắt được. Sắp để đọc lại cho cùng kết quả; raw không đi theo tới bước sắp.
-		source = "matched ORDER BY rule_no, entity, event_id LIMIT " + strconv.Itoa(compactPerEntity) + " BY rule_no, entity"
+		// Phải có thực thể mới cắt được. Giữ những sự kiện phát sinh mới nhất, như câu đếm:
+		// cảnh báo lấy "giờ cuối" và Máy mới từ chúng. event_id phân thứ tự khi trùng giờ,
+		// để đọc lại cho cùng kết quả. raw không đi theo tới bước sắp.
+		source = "matched ORDER BY rule_no, entity, time DESC, event_id LIMIT " + strconv.Itoa(compactPerEntity) + " BY rule_no, entity"
 	}
 	columns := make([]string, len(carried))
 	for i, name := range carried {

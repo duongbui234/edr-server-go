@@ -254,8 +254,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	defer producer.Close()
 
-	duration, rejected := newScanDuration(), newRejectedCounter()
-	for _, c := range append(book.Collectors(), duration, rejected, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
+	duration, compact, rejected := newScanDuration(), newCompactCounter(), newRejectedCounter()
+	for _, c := range append(book.Collectors(), duration, compact, rejected, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
 		if err := rt.Metrics.Register(c); err != nil {
 			return fmt.Errorf("đăng ký số đo: %w", err)
 		}
@@ -305,6 +305,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 			// nối ở trên trước khi khung chạy báo quá hạn.
 			release: min(releaseTimeout, cfg.DrainTimeout()),
 			took:    duration.WithLabelValues(kind), wake: notify, log: rt.Log,
+			compact: compact.WithLabelValues(kind), // Gọi ngay để nhãn có mặt với 0: lần đọc gọn đầu tiên cũng hiện trong increase().
 		}
 	}
 	filters, counts := lane(ledger.Filters, "filter"), lane(ledger.Counts, "count")

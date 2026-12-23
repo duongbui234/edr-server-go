@@ -40,6 +40,8 @@ const (
 	holdFor = 2 * time.Minute // Thời gian giữ việc (LLD 06.16 mục 6.1). Dài hơn hai lần đọc kho 30 giây cộng lần ghi; bản đã chết thì sau chừng này bản khác nhận lại.
 
 	minSlice         = time.Second     // Lát ngắn nhất. Vẫn quá nặng thì phải đọc gọn, không chia nhỏ thêm.
+	compactSlice     = 5 * time.Minute // Đoạn dài nhất một lần đọc gọn (LLD 06.16 mục 4.2).
+	compactJoin      = time.Minute     // Hai lần đọc gọn cách nhau không quá chừng này thuộc cùng một khoảng trống (mục 6.2).
 	maxBackfillSlice = 6 * time.Hour   // Lát dài nhất của quét bù.
 	quickRead        = 5 * time.Second // Đọc nhanh hơn mức này thì lát kế tiếp dài gấp đôi.
 

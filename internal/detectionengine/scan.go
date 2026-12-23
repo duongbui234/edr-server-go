@@ -133,6 +133,7 @@ type scanner struct {
 	limit   int                 // M của mục 4.2: số sự kiện nhiều nhất một luật được khớp trong một lát.
 	release time.Duration       // Hạn ghi lượt lỗi và trả việc, đã tính phần dành cho lúc dịch vụ dừng.
 	took    prometheus.Observer // edr_detection_scan_duration_seconds, nhãn type theo làn.
+	compact prometheus.Counter  // edr_detection_compact_reads_total, nhãn type theo làn.
 	wake    func()              // Báo vòng gửi outbox có thể vừa có bản tin mới. Không được chặn.
 	log     *slog.Logger
 }
@@ -189,11 +190,14 @@ func (s *scanner) scan(ctx context.Context, lot *ledger.Lot) (eventread.Slice, e
 	if err != nil {
 		return eventread.Slice{}, err
 	}
-	var res eventread.Result
-	if !slice.Empty() { // Lát rỗng thì không dịch luật: chưa đọc kho thì chưa tính lỗi cho luật nào.
-		if res, err = s.read(ctx, lot, holds, slice); err != nil {
-			return slice, err
-		}
+	// Read không gọi hàm đọc khi lát rỗng, nên không luật nào bị dịch và tính lỗi khi
+	// chưa đọc kho. Lát 1 giây vẫn quá nặng thì nó gọi thêm một lần với lát đọc gọn, và
+	// trả lát đó để ghi.
+	slice, res, err := lot.Read(horizon, slice, func(part eventread.Slice) (eventread.Result, error) {
+		return s.read(ctx, lot, holds, part)
+	})
+	if err != nil {
+		return slice, err
 	}
 	return slice, s.book.Commit(ctx, lot, seq, slice, res)
 }
@@ -215,6 +219,9 @@ func (s *scanner) read(ctx context.Context, lot *ledger.Lot, holds eventread.Hol
 	view, err := eventread.Open(s.store, holds, eventread.Scope{All: true}, s.now())
 	if err != nil {
 		return eventread.Result{}, fmt.Errorf("mở lượt đọc kho: %w", err)
+	}
+	if slice.Compact {
+		s.compact.Inc() // Đếm mọi lần đọc gọn, kể cả lần lỗi: số này báo đang có tấn công lớn hoặc luật quá rộng.
 	}
 	start := time.Now()
 	res, err := view.Scan(ctx, programs, slice, s.limit)

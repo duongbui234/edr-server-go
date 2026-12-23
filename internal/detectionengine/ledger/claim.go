@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -65,6 +66,7 @@ type Lot struct {
 	to        time.Time       // Cuối khoảng trống.
 	only      eventread.Holds // Khác rỗng: khoảng trống chỉ gồm phần vừa gỡ chặn.
 	contextTo time.Time       // Cận ngữ cảnh của khoảng trống đó.
+	narrowed  bool            // Read đặt: lát 1 giây vẫn quá nặng nên phải đọc gọn. Commit ghi lát của việc về 1 giây, để luật đi một mình.
 	// expiredBefore do Slice đặt: sự kiện ghi kho trước giờ này có thể đã bị kho xoá vì
 	// quá hạn lưu của luồng giữ ngắn nhất, nên Commit ghi phần đó là đã mất (mục 7).
 	// Zero: chưa gọi Slice, hoặc kho không cho biết thời hạn.
@@ -89,19 +91,21 @@ const claimLiveSQL = `
 -- "Chưa đến hạn" chỉ đúng khi next_run_at nằm trong khoảng chờ hợp lệ. Xa hơn thế nghĩa là đồng hồ
 -- PostgreSQL vừa bị chỉnh lùi; coi như đến hạn, nếu không mọi luật đứng yên. Hạn giữ việc cũng vậy.
 WITH lead AS (
-  SELECT t.task_id, t.scan_from, t.failures, v.window_seconds
+  SELECT t.task_id, t.scan_from, t.failures, t.slice_seconds, v.window_seconds
   FROM scan_task t JOIN rule r USING (rule_id) JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
   WHERE t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL AND (v.window_seconds > 0) = $4
     AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, 300))
     AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3))
   ORDER BY t.next_run_at, t.task_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED
 ),
--- lot: chính việc đó, cộng mọi luật lọc khác đến hạn và có cùng mốc. Luật đếm và luật đang lỗi luôn đi một mình.
+-- lot: chính việc đó, cộng mọi luật lọc khác đến hạn và có cùng mốc. Luật đếm, luật đang lỗi và luật đang ở lát
+-- 1 giây (quá nặng tới mức phải chia nhỏ hết cỡ) luôn đi một mình: chung lô thì nó kéo cả lô quá nặng theo.
 lot AS (
   SELECT t.task_id
   FROM scan_task t JOIN rule r USING (rule_id) JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version JOIN lead ON true
   WHERE t.task_id = lead.task_id OR (lead.window_seconds = 0 AND v.window_seconds = 0 AND lead.failures = 0 AND t.failures = 0
     AND t.scan_from = lead.scan_from AND t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL
+    AND lead.slice_seconds > 1 AND t.slice_seconds > 1
     AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, 300))
     AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3)))
   ORDER BY t.task_id LIMIT $1 FOR UPDATE OF t SKIP LOCKED
@@ -216,6 +220,54 @@ func (l *Lot) scan(rows *sql.Rows) error {
 // mọi luật lúc Claim, không chỉ mốc của lô: luật tạm dừng hoặc còn bị một tiến trình
 // đã chết giữ không được ai đọc để tự thấy.
 func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error) {
+	return l.cut(h, l.length)
+}
+
+// Read đọc lát s của lô bằng hàm read, và khi lát quá nặng tới mức không chia nhỏ
+// được nữa thì đọc gọn ngay trong lần giữ việc này (LLD 06.16 mục 4.2 và 6.1): tối
+// đa hai câu, một câu thường và một câu đọc gọn. Đây là bước đọc kho của một lượt,
+// giữa Slice và Commit.
+//
+// Tham số:
+//   - h:    mốc an toàn đã dùng cho Slice; lát đọc gọn cắt theo đúng mốc đó.
+//   - s:    lát từ Slice. Lát rỗng thì không gọi read.
+//   - read: đọc kho một lát bằng mọi luật của lô. Lát đọc gọn có Compact = true.
+//
+// Trả lát đã đọc lần cuối, để đưa vào Commit hoặc Fail cùng kết quả và lỗi của lần
+// đọc đó. Lỗi là lỗi của read, hoặc của việc cắt lát đọc gọn.
+func (l *Lot) Read(h eventread.Horizon, s eventread.Slice, read func(eventread.Slice) (eventread.Result, error)) (eventread.Slice, eventread.Result, error) {
+	if s.Empty() {
+		return s, eventread.Result{}, nil // Chưa có gì để đọc: không hỏi kho.
+	}
+	res, err := read(s)
+	// Chỉ đọc gọn khi không còn cách nào khác, vì nó bỏ bớt kết quả. Lát còn dài hơn 1
+	// giây thì chia đôi (Commit, Fail). Lô nhiều luật thì chưa biết kho nghẹn vì luật
+	// nào: từng luật chạy riêng trước (mục 6.3). Luật đếm, quét bù và chạy thử vốn
+	// luôn đi một mình.
+	if !heavy(res, err) || len(l.Rules) > 1 || s.To.Sub(s.From) > minSlice {
+		return s, res, err
+	}
+	compact, cutErr := l.cut(h, compactSlice)
+	if cutErr != nil {
+		return s, eventread.Result{}, cutErr
+	}
+	compact.Compact = true // Kho chỉ lấy một phần mỗi thực thể, nên không hết bộ nhớ.
+	l.narrowed = true      // Lát tự nhiên có thể đã ngắn hơn 1 giây mà slice_seconds còn lớn; ghi lại để luật đi một mình.
+	res, err = read(compact)
+	return compact, res, err
+}
+
+// heavy cho biết lần đọc vừa rồi quá nặng theo mục 4.2: kho không đọc nổi (quá thời
+// gian, bộ nhớ hay cỡ phản hồi), hoặc có luật khớp quá trần của một lát.
+func heavy(res eventread.Result, err error) bool {
+	if err != nil {
+		return errors.Is(err, eventread.ErrTooHeavy) // Lỗi khác: đọc gọn cũng không chữa được.
+	}
+	return len(res.TooMany) > 0
+}
+
+// cut cắt lát dài nhiều nhất length từ mốc của lô. Kết quả và lỗi như Slice.
+func (l *Lot) cut(h eventread.Horizon, length time.Duration) (eventread.Slice, error) {
 	if h.ShortestRetention > 0 {
 		// Cắt xuống giây chẵn: ranh giới lệch dưới một giây không đáng một dòng "đã mất".
 		l.expiredBefore = h.StoreNow.Add(-h.ShortestRetention).Truncate(time.Second)
@@ -227,7 +279,7 @@ func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error) {
 		if oldest := h.StoreNow.Add(-h.LongestRetention).Truncate(time.Second); l.reason == "released" && from.Before(oldest) {
 			from = earlier(oldest, l.to)
 		}
-		s := eventread.Slice{From: from, To: earlier(from.Add(l.length), l.to), Since: from, Only: l.only}
+		s := eventread.Slice{From: from, To: earlier(from.Add(length), l.to), Since: from, Only: l.only}
 		if l.preview {
 			s.Since = l.since // Đầu khoảng: câu đếm không trả lại cửa sổ đã trả ở lát trước của lượt thử.
 		}
@@ -248,7 +300,7 @@ func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error) {
 	}
 	// Cắt xuống giây chẵn để các luật bật lệch nhau có cùng mốc sau một lượt, nhờ
 	// đó đi chung một câu truy vấn.
-	to := earlier(l.from.Add(l.length), h.Safe).Truncate(time.Second)
+	to := earlier(l.from.Add(length), h.Safe).Truncate(time.Second)
 	if to.Before(l.from) {
 		to = l.from
 	}
@@ -271,6 +323,14 @@ func earlier(a, b time.Time) time.Time {
 // và việc phải chạy tiếp ngay thay vì chờ chu kỳ. So với cuối lát đã cắt xuống
 // giây chẵn: mốc lẻ sau khi lùi đồng hồ làm lát đầu ngắn hơn mức cho phép vài
 // phần giây, và luật chạy mỗi ngày một lần sẽ phải chờ thêm một ngày.
+//
+// Lát đọc gọn đo theo độ dài của đọc gọn, không theo lát 1 giây của lô. Đo theo 1
+// giây thì luật đang bị dò đã đọc tới mốc an toàn vẫn chạy lại ngay, không ngừng, và
+// chiếm goroutine của làn.
 func (l *Lot) full(s eventread.Slice) bool {
-	return !s.To.Before(l.from.Add(l.length).Truncate(time.Second))
+	length := l.length
+	if s.Compact {
+		length = compactSlice
+	}
+	return !s.To.Before(l.from.Add(length).Truncate(time.Second))
 }

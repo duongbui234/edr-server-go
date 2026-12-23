@@ -494,7 +494,7 @@ const nextRunSQL = `CASE WHEN $4 THEN clock_timestamp()
 
 // advanceSQL dời mốc, trả việc và hẹn giờ chạy kế tiếp. $1: các việc, $2: mốc mới,
 // $3: có đọc kho hay không, $4: chạy tiếp ngay, $5: tăng đôi lát hay không, $6: trần
-// độ dài lát (giây).
+// độ dài lát (giây), $7: lát 1 giây vừa quá nặng nên đưa lát của việc về 1 giây.
 const advanceSQL = `
 UPDATE scan_task t SET scan_from = $2,
   state = CASE WHEN t.scan_to <= $2 THEN 'done' ELSE t.state END, -- scan_to là NULL với luật đang chạy, nên luôn giữ nguyên.
@@ -502,7 +502,7 @@ UPDATE scan_task t SET scan_from = $2,
   -- Lát rỗng chưa chứng minh luật đọc được, nên không xoá số lần lỗi.
   failures = CASE WHEN $3 THEN 0 ELSE t.failures END,
   last_error = CASE WHEN $3 THEN NULL ELSE t.last_error END,
-  slice_seconds = CASE WHEN $5 THEN greatest(t.slice_seconds, least(t.slice_seconds * 2, $6::integer)) ELSE t.slice_seconds END,
+  slice_seconds = CASE WHEN $7 THEN 1 WHEN $5 THEN greatest(t.slice_seconds, least(t.slice_seconds * 2, $6::integer)) ELSE t.slice_seconds END,
   claim_id = NULL, claimed_until = NULL, last_ok_at = clock_timestamp(), next_run_at = ` + nextRunSQL + `
 FROM rule r JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
 WHERE t.task_id = ANY($1::uuid[]) AND r.rule_id = t.rule_id`
@@ -518,8 +518,11 @@ func (w *write) advance(ctx context.Context, took time.Duration) error {
 		longest = maxBackfillSlice
 	}
 	if tasks := w.tasks(current); len(tasks) > 0 {
+		// Trần ít nhất 2 giây: EDR_DETECTION_ENGINE_MAX_SLICE = 1s thì lát vẫn phải lớn lại
+		// được khỏi 1 giây, không thì luật từng quá nặng đi một mình mãi. Lát đọc thật vẫn
+		// bị MaxSlice chặn ở Claim.
 		if _, err := w.tx.ExecContext(ctx, advanceSQL, tasks, w.slice.To, read, w.lot.bounded() || w.lot.full(w.slice),
-			read && !w.slice.Compact && took < quickRead, int64(longest/time.Second)); err != nil {
+			read && !w.slice.Compact && took < quickRead, int64(max(longest, 2*minSlice)/time.Second), w.lot.narrowed); err != nil {
 			return fmt.Errorf("dời mốc: %w", err)
 		}
 	}
@@ -596,6 +599,11 @@ func release(ctx context.Context, tx *sql.Tx, tasks []string) error {
 // Chỉ nối vào khoảng không có bản nào đang giữ. Kéo dài một khoảng đang được quét
 // thì bản quét nó có thể báo xong cả phần vừa thêm mà chưa đọc.
 //
+// Lát đọc gọn còn nối vào khoảng kết thúc trước nó không quá compactJoin. Trong một
+// đợt dò, giữa hai lần đọc gọn thường có vài giây chưa có lô nào của Agent nên đọc
+// thường được; đòi liền nhau thì gần như chu kỳ nào cũng thêm một dòng. Khoảng nối
+// phủ luôn mấy giây đã đọc đủ đó: quét bù đọc lại chúng và sổ khớp bỏ phần đã báo.
+//
 // Tham số:
 //   - r:             luật và việc đang ghi. Khoảng mới mang theo only_ranges và
 //     context_to của việc đó, để phần còn lại của một lượt quét bù sau gỡ chặn
@@ -604,12 +612,16 @@ func release(ctx context.Context, tx *sql.Tx, tasks []string) error {
 //     làm, nên mang luôn finished_at để việc dọn tính tuổi từ lần ghi cuối.
 //   - slice:         đoạn chưa được quét đủ.
 func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, slice eventread.Slice) error {
+	nearest := slice.From // Khoảng được nối phải kết thúc trong đoạn [nearest, slice.From].
+	if slice.Compact {
+		nearest = slice.From.Add(-compactJoin)
+	}
 	result, err := tx.ExecContext(ctx, `
 		UPDATE scan_task SET scan_to = $5, finished_at = CASE WHEN state = 'lost' THEN clock_timestamp() END WHERE task_id = (
 		  SELECT g.task_id FROM scan_task g JOIN scan_task s ON s.task_id = $1
-		  WHERE g.rule_id = s.rule_id AND g.kind = 'gap' AND g.reason = $2 AND g.state = $3 AND g.scan_to = $4 AND g.claim_id IS NULL
+		  WHERE g.rule_id = s.rule_id AND g.kind = 'gap' AND g.reason = $2 AND g.state = $3 AND g.scan_to BETWEEN $6 AND $4 AND g.claim_id IS NULL
 		    AND g.only_ranges IS NOT DISTINCT FROM s.only_ranges AND g.context_to IS NOT DISTINCT FROM s.context_to
-		  ORDER BY g.task_id LIMIT 1 FOR UPDATE OF g)`, r.task, reason, state, slice.From, slice.To)
+		  ORDER BY g.scan_to DESC, g.task_id LIMIT 1 FOR UPDATE OF g)`, r.task, reason, state, slice.From, slice.To, nearest)
 	if err != nil {
 		return fmt.Errorf("nối khoảng trống %s: %w", reason, err)
 	}

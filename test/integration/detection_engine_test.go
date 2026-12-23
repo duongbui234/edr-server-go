@@ -117,9 +117,11 @@ func TestCertutilOnKT05BecomesOneAlert(t *testing.T) {
 	require.Equal(t, later[0].AlertID, later[1].AlertID, "cùng một cảnh báo, thêm ba lần")
 	require.True(t, later[1].Update)
 
-	// Mọi số đo của mục 12 có mặt. compact_reads thuộc phần đọc gọn, chưa làm.
+	// Mọi số đo của mục 12 có mặt. compact_reads_total có ngay từ đầu với giá trị 0 ở
+	// từng làn, để cảnh báo trên số đo này không phải chờ lần đọc gọn đầu tiên.
 	for _, name := range []string{
 		"horizon_lag_seconds", "scan_lag_seconds", "scan_duration_seconds", "matches_total", "outbox_waiting", "outbox_oldest_seconds",
+		"compact_reads_total",
 	} {
 		_, ok := lab.metric(t, "edr_detection_"+name, nil)
 		require.True(t, ok, name)

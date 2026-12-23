@@ -405,6 +405,24 @@ func TestScanReportsRulesThatMatchTooMuch(t *testing.T) {
 	require.Empty(t, lab.scan(t, noHolds(), empty, 11, noise).Matches, "lát rỗng không đọc kho")
 }
 
+// Đọc gọn giữ năm sự kiện phát sinh mới nhất của mỗi thực thể (LLD 06.16 mục 4.2),
+// như câu đếm: cảnh báo đang bị dò dồn dập lấy "giờ cuối" từ đó. Lấy năm sự kiện bất
+// kỳ thì giờ cuối là một lúc ngẫu nhiên giữa cuộc tấn công.
+func TestScanCompactKeepsTheNewestEventsOfEachEntity(t *testing.T) {
+	t.Parallel()
+	lab := newScanLab(t)
+	var rows []scanRow
+	for i := range 40 {
+		rows = append(rows, lab.process(t, "noise", func(r *scanRow) { r.Time = formatStoreTime(lab.start.Add(time.Duration(i) * time.Second)) }))
+	}
+	lab.put(t, rows...)
+
+	slice := lab.second(0)
+	slice.Compact = true
+	compact := lab.scan(t, noHolds(), slice, 100, program(t, `process.cmd_line=noise`))
+	require.Equal(t, eventIDs(rows[35:]...), matched(compact, 1)[0])
+}
+
 // Luật quá rộng khớp hàng nghìn sự kiện có đường dẫn dài. Gửi hết phần đó về thì
 // phản hồi vượt 4 MiB, cả lát bị coi là quá nặng và mọi luật cùng lô đứng lại theo.
 func TestScanKeepsOtherRulesWhenOneFloods(t *testing.T) {
