@@ -177,6 +177,13 @@ test("Phase 3 · certutil ba lần thành một cảnh báo số lần 3, SOC An
     await expect(socPage.getByRole("region", { name: "Lịch sử trạng thái" })).toContainText("p3-soc");
     const alertID = new URL(socPage.url()).pathname.split("/").at(-1)!;
 
+    // Từ cảnh báo mở được luật đã sinh ra nó, với đúng truy vấn đang chạy.
+    await socPage.getByRole("link", { name: "Mở luật này" }).click();
+    await expect(socPage.getByRole("heading", { name: "Chi tiết luật" })).toBeVisible();
+    const record = socPage.getByRole("region", { name: "Tải tệp bằng certutil -urlcache" });
+    await expect(record).toContainText('process.cmd_line="*certutil*"');
+    await expect(record).toContainText("Bật cảnh báo");
+
     // Read-only gọi thẳng API: bị từ chối và Identity & Access ghi một dòng kiểm toán.
     await reader.context.request.post("/api/v1/auth/login", { headers: { Origin: origin },
       data: { username: "p3-chi-xem", password: reader.password } });
@@ -184,6 +191,13 @@ test("Phase 3 · certutil ba lần thành một cảnh báo số lần 3, SOC An
       data: { alerts: [{ alert_id: alertID, status_seq: 2 }], status: "resolved", reason: "" } });
     expect(denied.status()).toBe(403);
     expect(await auditRows(`event_type = 'access_denied' AND action = 'alerts.write' AND actor_id = '${reader.userID}' AND outcome = 'failure'`)).toBe("1");
+
+    // Cùng phiên đó vẫn xem được trang Luật: Read-only xem mà không sửa.
+    const readerPage = await reader.context.newPage();
+    await readerPage.goto("/rules");
+    const ruleRow = readerPage.getByRole("row", { name: /Tải tệp bằng certutil -urlcache/ });
+    await expect(ruleRow).toContainText("Bật cảnh báo");
+    await expect(ruleRow).not.toContainText("Đang lỗi");
   } finally {
     await soc.context.close();
     await reader.context.close();

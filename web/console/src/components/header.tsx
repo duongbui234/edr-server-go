@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Activity, ChevronDown, KeyRound, List, LogOut, Monitor, Moon, ShieldAlert, Sun, UserRound } from "lucide-react";
+import { Activity, ChevronDown, KeyRound, List, ListChecks, LogOut, Monitor, Moon, ShieldAlert, Sun, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { adminRoutes } from "../admin-routes";
@@ -121,6 +121,7 @@ export function Header() {
         <Brand />
         {role && <nav aria-label="Điều hướng chính" className="order-last flex w-full flex-wrap gap-1 sm:order-none sm:w-auto">
           <NavLink to="/alerts" className={navClass}><ShieldAlert aria-hidden="true" size={16} />Cảnh báo</NavLink>
+          <NavLink to="/rules" className={navClass}><ListChecks aria-hidden="true" size={16} />Luật</NavLink>
           <NavLink to="/machines" className={navClass}><Monitor aria-hidden="true" size={16} />Máy</NavLink>
           <NavLink to="/events" className={navClass}><List aria-hidden="true" size={16} />Sự kiện</NavLink>
           <NavLink to="/collection" className={navClass}><Activity aria-hidden="true" size={16} />Tình trạng thu thập</NavLink>

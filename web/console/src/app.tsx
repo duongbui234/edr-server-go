@@ -13,6 +13,7 @@ import { CollectionPage } from "./pages/collection";
 import { EventsPage } from "./pages/events";
 import { LoginPage } from "./pages/login";
 import { MachinesPage } from "./pages/machines";
+import { RulesPage } from "./pages/rules";
 
 function RequireFullSession() {
   const { session } = useAuth();
@@ -69,6 +70,7 @@ export function App() {
               <Route path="/alerts/:alertID?" element={<AlertsPage />} />
               <Route path="/machines" element={<MachinesPage />} />
               <Route path="/events/:eventID?" element={<EventsPage />} />
+              <Route path="/rules/:ruleID?" element={<RulesPage />} />
               <Route path="/collection" element={<CollectionPage />} />
               <Route element={<RequireAdministrator />}>
                 {adminRoutes.map(({ path, component: Component }) => <Route key={path} path={path} element={<Component />} />)}

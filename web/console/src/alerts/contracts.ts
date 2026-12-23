@@ -109,7 +109,7 @@ export const severityLabels: Readonly<Record<number, string>> = { 2: "Thấp", 3
 // Loại đối tượng theo OCSF. Loại 99 không có tên riêng nên trang hiện kèm tên trường.
 export const observableLabels: Readonly<Record<number, string>> = { 2: "Địa chỉ IP", 4: "Tài khoản", 7: "Tên tệp", 8: "Hash", 99: "Khác" };
 // Tên dễ đọc của các trường hay dùng để gộp. Trường không có ở đây hiện nguyên tên OCSF.
-const entityLabels: Readonly<Record<string, string>> = {
+export const entityLabels: Readonly<Record<string, string>> = {
   "src_endpoint.ip": "IP nguồn",
   "user.name": "Tài khoản",
   "user.uid": "Tài khoản",
