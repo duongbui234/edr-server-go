@@ -267,21 +267,27 @@ func addSighting(bundle *stixBundle, r exportRecord, machines map[uuid.UUID]stix
 	// Indicator chỉ ghi ID và phiên bản luật: truy vấn của luật không được rời hệ
 	// thống, vì kẻ tấn công đọc được sẽ biết cách né.
 	indicator := bundle.add(stixObject{
+		// type, spec_version và id là ba trường mọi đối tượng STIX 2.1 phải có. ID tính
+		// từ luật và phiên bản nên xuất lại cho cùng đối tượng, bên nhận không bị trùng.
 		"type": "indicator", "spec_version": "2.1", "id": stixID("indicator", rule),
+		// Giờ cố định: luật không có mốc riêng ở đây, lấy giờ xuất thì hai lần xuất khác nhau.
 		"created": stixFixedTime, "modified": stixFixedTime, "valid_from": stixFixedTime,
-		"name":         fmt.Sprintf("Luật EDR %s phiên bản %d", r.RuleID, r.RuleVersion),
-		"pattern":      fmt.Sprintf("rule_id=%s rule_version=%d", r.RuleID, r.RuleVersion),
-		"pattern_type": "edr-rule",
+		"name":         fmt.Sprintf("Luật EDR %s phiên bản %d", r.RuleID, r.RuleVersion),   // Để người đọc nhận ra luật.
+		"pattern":      fmt.Sprintf("rule_id=%s rule_version=%d", r.RuleID, r.RuleVersion), // Indicator bắt buộc có pattern; chỉ ghi mã luật.
+		"pattern_type": "edr-rule",                                                         // Loại riêng, để công cụ khác không chạy chuỗi trên như một mẫu STIX.
 	})
 	for _, code := range r.Attacks {
 		technique := bundle.add(stixObject{
+			// ID tính từ mã kỹ thuật nên mọi cảnh báo dùng chung một đối tượng.
 			"type": "attack-pattern", "spec_version": "2.1", "id": stixID("attack-pattern", code),
 			"created": stixFixedTime, "modified": stixFixedTime, "name": code,
+			// Cách STIX nối tới MITRE ATT&CK; thiếu thì mã chỉ là một cái tên.
 			"external_references": []stixObject{{"source_name": "mitre-attack", "external_id": code}},
 		})
 		bundle.add(stixObject{
 			"type": "relationship", "spec_version": "2.1", "id": stixID("relationship", rule+":"+code),
 			"created": stixFixedTime, "modified": stixFixedTime,
+			// Luật "chỉ ra" kỹ thuật; thiếu quan hệ thì bên nhận không biết hai đối tượng liên quan.
 			"relationship_type": "indicates", "source_ref": indicator, "target_ref": technique,
 		})
 	}
@@ -290,14 +296,15 @@ func addSighting(bundle *stixBundle, r exportRecord, machines map[uuid.UUID]stix
 	// không bao giờ trước "created".
 	modified := slices.MaxFunc([]time.Time{r.CreatedAt, r.LastReceived, r.StatusChangedAt}, time.Time.Compare)
 	sighting := stixObject{
+		// Một cảnh báo là một sighting, ID tính từ ID cảnh báo.
 		"type": "sighting", "spec_version": "2.1", "id": stixID("sighting", r.ID.String()),
-		"created": stixTime(r.CreatedAt), "modified": stixTime(modified),
-		"first_seen": stixTime(r.FirstSeen), "last_seen": stixTime(r.LastSeen),
-		"count":               min(r.EventCount, stixMaxCount),
-		"sighting_of_ref":     indicator,
-		"description":         r.Title,
-		"labels":              []string{"severity:" + stixSeverity[r.Severity], "status:" + r.Status},
-		"external_references": []stixObject{{"source_name": "EDR Server", "external_id": r.ID.String()}},
+		"created": stixTime(r.CreatedAt), "modified": stixTime(modified), // Bên nhận giữ bản có modified muộn hơn.
+		"first_seen": stixTime(r.FirstSeen), "last_seen": stixTime(r.LastSeen), // Khoảng giờ phát sinh, theo đồng hồ của Máy.
+		"count":               min(r.EventCount, stixMaxCount),                                           // Số lần xuất hiện, cắt ở trần của STIX.
+		"sighting_of_ref":     indicator,                                                                 // Thấy cái gì: luật đã khớp. Trường bắt buộc.
+		"description":         r.Title,                                                                   // Tên cảnh báo cho người đọc.
+		"labels":              []string{"severity:" + stixSeverity[r.Severity], "status:" + r.Status},    // STIX không có trường mức độ và trạng thái.
+		"external_references": []stixObject{{"source_name": "EDR Server", "external_id": r.ID.String()}}, // Để tra ngược về cảnh báo.
 	}
 
 	var sightedOn []string
@@ -308,9 +315,10 @@ func addSighting(bundle *stixBundle, r exportRecord, machines map[uuid.UUID]stix
 			modified = stixFixedTime
 		}
 		sightedOn = append(sightedOn, bundle.add(stixObject{
+			// Mỗi bản cài một identity, ID tính từ ID bản cài nên đổi tên Máy không sinh đối tượng mới.
 			"type": "identity", "spec_version": "2.1", "id": stixID("identity", a.ID.String()),
 			"created": stixFixedTime, "modified": modified,
-			"name": machine.name, "identity_class": "system",
+			"name": machine.name, "identity_class": "system", // "system": một máy, không phải người hay tổ chức.
 		}))
 	}
 	if len(sightedOn) > 0 { // STIX không cho mảng rỗng.
@@ -323,11 +331,12 @@ func addSighting(bundle *stixBundle, r exportRecord, machines map[uuid.UUID]stix
 	}
 	if len(observed) > 0 { // observed-data phải trỏ tới ít nhất một đối tượng.
 		sighting["observed_data_refs"] = []string{bundle.add(stixObject{
+			// Gom đối tượng quan sát của cảnh báo này.
 			"type": "observed-data", "spec_version": "2.1", "id": stixID("observed-data", r.ID.String()),
 			"created": stixTime(r.CreatedAt), "modified": stixTime(modified),
-			"first_observed": stixTime(r.FirstSeen), "last_observed": stixTime(r.LastSeen),
+			"first_observed": stixTime(r.FirstSeen), "last_observed": stixTime(r.LastSeen), // Hai trường bắt buộc.
 			"number_observed": max(1, min(r.EventCount, stixMaxCount)), // STIX bắt từ 1.
-			"object_refs":     observed,
+			"object_refs":     observed,                                // Địa chỉ, tài khoản, tệp đã thấy.
 		})}
 	}
 	bundle.add(sighting)

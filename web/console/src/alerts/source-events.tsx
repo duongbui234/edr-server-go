@@ -8,15 +8,16 @@ import { Button } from "../components/ui/button";
 import { eventClasses, eventDetailPath, eventErrorMessage } from "../events/contracts";
 import { machineHostname, machineTime } from "../machines/contracts";
 import {
-  alertEventsSchema, alertMatchesSchema, dispositionLabel, sourceStateLabels, type AlertDetail as Detail, type SourceEvent,
+  alertEventsSchema, alertMatchesSchema, dispositionLabel, hasRule, sourceStateLabels, type AlertDetail as Detail, type SampleEvent, type SourceEvent,
 } from "./contracts";
 
-// Một dòng sự kiện của cảnh báo, dù nguồn là hồ sơ hay sổ khớp.
-type Row = { event_id: string; agent_id: string; time: string; expires_at: string; disposition_id: number | null };
+// Dung sai khi so hạn lưu (giờ server) với đồng hồ của trình duyệt. Chỉ dùng lúc chưa đọc được nội dung: trong
+// khoảng này nói "chưa đọc được", không kết luận dữ liệu đã hết hạn chỉ vì đồng hồ máy người xem chạy nhanh.
+const expirySkewMs = 5 * 60_000;
 
 // Ô "Nội dung": đọc được thì mở được, không thì nói đúng lý do. content vắng mặt khi chưa đọc được tuyến nội
 // dung: lúc đó chỉ hạn lưu trong hồ sơ cho biết được gì thêm.
-function content(row: Row, content: SourceEvent | undefined, pending: boolean): ReactNode {
+function content(row: SampleEvent, content: SourceEvent | undefined, pending: boolean): ReactNode {
   if (content?.event) {
     return <Link className="text-primary underline" to={eventDetailPath(row.event_id, row.time)}>
       Mở sự kiện {eventClasses[content.event.class_uid] ?? `OCSF ${content.event.class_uid}`}
@@ -24,12 +25,12 @@ function content(row: Row, content: SourceEvent | undefined, pending: boolean): 
   }
   if (content) return sourceStateLabels[content.state];
   if (pending) return "Đang đọc…";
-  return Date.parse(row.expires_at) <= Date.now() ? sourceStateLabels.expired : sourceStateLabels.unreadable;
+  return Date.parse(row.expires_at) <= Date.now() - expirySkewMs ? sourceStateLabels.expired : sourceStateLabels.unreadable;
 }
 
 // Bảng dùng chung cho sự kiện mẫu và "Xem tất cả". handled bật cột việc lớp bảo vệ trên máy đã làm.
 function SourceTable({ label, rows, contents, pending, handled, hostnames }: {
-  label: string; rows: Row[]; contents: ReadonlyMap<string, SourceEvent>; pending: boolean; handled: boolean;
+  label: string; rows: SampleEvent[]; contents: ReadonlyMap<string, SourceEvent>; pending: boolean; handled: boolean;
   hostnames: ReadonlyMap<string, string>;
 }) {
   return <DetailTable label={label} columns={["Phát sinh lúc", "Máy", ...(handled ? ["Xử lý tại máy"] : []), "Nội dung", "ID sự kiện"]}
@@ -73,8 +74,9 @@ function AllEvents({ alertID, hostnames }: { alertID: string; hostnames: Readonl
   </section>;
 }
 
-// Sự kiện mẫu của cảnh báo, kèm tình trạng đọc và việc lớp bảo vệ trên máy đã làm với từng sự kiện. Không có
-// gì để bày khi cảnh báo không có sự kiện trong phạm vi người xem, ví dụ cảnh báo về tài khoản quản trị.
+// Sự kiện mẫu của cảnh báo, kèm tình trạng đọc và việc lớp bảo vệ trên máy đã làm với từng sự kiện. Không bày
+// gì khi cảnh báo không có sự kiện nào, ví dụ cảnh báo về tài khoản quản trị. Hồ sơ giữ tối đa 50 mẫu tính
+// trên mọi nhóm, nên người bị giới hạn nhóm có thể không thấy mẫu nào: cảnh báo có luật vẫn mời "Xem tất cả".
 export function SampleEvents({ detail }: { detail: Detail }) {
   const { request } = useAuth();
   const [all, setAll] = useState(false);
@@ -84,7 +86,8 @@ export function SampleEvents({ detail }: { detail: Detail }) {
     enabled: detail.events.length > 0,
     queryFn: async ({ signal }) => alertEventsSchema.parse(await request<unknown>(`/alerts/${detail.alert_id}/events`, { signal })),
   });
-  if (detail.events.length === 0) return null;
+  const sampled = detail.events.length > 0;
+  if (!sampled && !(hasRule(detail) && detail.event_count > 0)) return null;
   // Telemetry không nói gì về việc xử lý: bày cột đó chỉ để toàn "Chưa biết". Phát hiện do Agent báo thì luôn
   // bày, vì "chưa biết" ở đó là thông tin người trực cần.
   const handled = detail.source === "endpoint" || detail.events.some((event) => event.disposition_id !== null);
@@ -95,12 +98,12 @@ export function SampleEvents({ detail }: { detail: Detail }) {
       <FormAlert>{eventErrorMessage(read.error)}</FormAlert>
       <Button variant="outline" onClick={() => void read.refetch()}>Đọc lại sự kiện</Button>
     </div>}
-    <SourceTable label="Bảng sự kiện mẫu" rows={detail.events} contents={byID(read.data?.items ?? [])}
-      pending={read.isFetching} handled={handled} hostnames={hostnames} />
+    {sampled && <SourceTable label="Bảng sự kiện mẫu" rows={detail.events} contents={byID(read.data?.items ?? [])}
+      pending={read.isFetching} handled={handled} hostnames={hostnames} />}
     {/* Cảnh báo chỉ giữ vài sự kiện mẫu; phải nói ra, nếu không bảng trông như đã đủ. */}
     {detail.event_count > detail.events.length && <>
-      <p className="text-sm">Hiện {detail.events.length.toLocaleString("vi-VN")} sự kiện mẫu
-        trong {detail.event_count.toLocaleString("vi-VN")} lần.</p>
+      <p className="text-sm">{sampled ? `Hiện ${detail.events.length.toLocaleString("vi-VN")} sự kiện mẫu`
+        : "Không có sự kiện mẫu nào trong phạm vi của bạn,"} trong {detail.event_count.toLocaleString("vi-VN")} lần.</p>
       {!all && <Button variant="outline" onClick={() => setAll(true)}>Xem tất cả</Button>}
       {all && <AllEvents alertID={detail.alert_id} hostnames={hostnames} />}
     </>}

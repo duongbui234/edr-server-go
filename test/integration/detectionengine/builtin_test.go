@@ -72,3 +72,21 @@ func TestForwardRulesTurnAgentReportsIntoAlerts(t *testing.T) {
 	require.Equal(t, 2, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'rule.seed' AND actor_type = 'system'`))
 	require.Equal(t, 2, l.number(t, `SELECT count(*) FROM rule WHERE source = 'system'`), "nguồn system làm server từ chối sửa")
 }
+
+// TestForwardRulesOneFailureDoesNotBlockTheOther kiểm một luật đi kèm không tạo
+// được thì luật còn lại vẫn được tạo: mất cả hai là không phát hiện nào của Agent
+// thành cảnh báo, chỉ vì lỗi của một luật.
+func TestForwardRulesOneFailureDoesNotBlockTheOther(t *testing.T) {
+	l := newLab(t, limits)
+	rec := audit.New("detection-engine", slog.New(slog.DiscardHandler), prometheus.NewRegistry())
+	// Database từ chối đúng luật đầu tiên trong danh sách.
+	l.exec(t, `CREATE FUNCTION reject_device_rule() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'từ chối để thử' USING ERRCODE = '23514'; END $$`)
+	l.exec(t, `CREATE TRIGGER reject_device_rule BEFORE INSERT ON rule FOR EACH ROW
+		WHEN (NEW.rule_id = '`+ledger.DeviceAlertRuleID.String()+`') EXECUTE FUNCTION reject_device_rule()`)
+
+	created, err := l.EnsureForwardRules(t.Context(), mark, rec)
+	require.ErrorContains(t, err, "Cảnh báo tại máy")
+	require.Equal(t, 1, created)
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM rule WHERE rule_id = $1`, ledger.TamperRuleID))
+}

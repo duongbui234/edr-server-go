@@ -9,7 +9,7 @@ import { Button } from "../components/ui/button";
 import { eventsAround } from "../events/contracts";
 import { machineHostname, machineTime } from "../machines/contracts";
 import {
-  alertCount, alertEntity, alertErrorMessage, alertIDSchema, nextStatuses, observableLabels, showsOldData, sinceClosed,
+  alertCount, alertEntity, alertErrorMessage, alertIDSchema, hasRule, nextStatuses, observableLabels, showsOldData, sinceClosed,
   sourceLabels, statusLabels, type AlertDetail as Detail, type GroupNames,
 } from "./contracts";
 import { Severity, Status } from "./labels";
@@ -39,10 +39,7 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     ["Nơi phát hiện", sourceLabels[detail.source]],
     ["MITRE ATT&CK", detail.attack.join(", ") || "Không có"],
     ["ID luật", <><code>{detail.rule_id}</code> · phiên bản {detail.rule_version}
-      {/* Chỉ cảnh báo do một luật quét kho sinh ra mới có luật trên trang Luật. Cảnh báo "Hệ thống" về Agent
-          hay tài khoản mang ID cố định của một loại cảnh báo nằm trong mã, mở ra sẽ không thấy gì. Riêng
-          "Can thiệp Agent" là nguồn "Hệ thống" mà có luật, nhận ra qua trường gộp của nó. */}
-      {(detail.source === "rule" || detail.source === "endpoint" || detail.entity_fields.includes("edr.tamper_type")) &&
+      {hasRule(detail) &&
         <Link className="block text-primary underline" to={`/rules/${detail.rule_id}`}>Mở luật này</Link>}
       <Link className="block text-primary underline" to={`/alerts?${new URLSearchParams({ rule_id: detail.rule_id, status: "all" })}`}>
         Cảnh báo cùng luật này</Link></>],
