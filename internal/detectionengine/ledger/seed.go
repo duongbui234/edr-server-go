@@ -70,8 +70,14 @@ func (l *Ledger) Seed(ctx context.Context, r SampleRule, from time.Time, rec *au
 		}
 		created = true
 		return rec.Write(ctx, tx, audit.Event{
-			EventType: "rule_change", ActorType: "system", ActorID: "detection-engine",
-			Action: "rule.seed", ObjectType: "rule", ObjectID: r.ID.String(), Outcome: "success", RequestID: uuid.New(),
+			EventType:  "rule_change",      // Loại bằng chứng, để lọc mọi thay đổi luật.
+			ActorType:  "system",           // Không người dùng nào làm việc này; thiếu thì không phân biệt được với thao tác trên console.
+			ActorID:    "detection-engine", // Dịch vụ đã tạo luật.
+			Action:     "rule.seed",        // Tách luật mẫu khỏi luật do người tạo.
+			ObjectType: "rule",             // Đối tượng bị tác động là một luật.
+			ObjectID:   r.ID.String(),      // Luật nào; thiếu thì bằng chứng không nối được với luật.
+			Outcome:    "success",          // Lỗi thì cả giao dịch huỷ, nên chỉ ghi được lần thành công.
+			RequestID:  uuid.New(),         // Lệnh seed không có yêu cầu từ ngoài, nên tự sinh một ID cho lần ghi.
 		})
 	})
 	return created && err == nil, err

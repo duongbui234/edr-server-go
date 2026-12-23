@@ -110,8 +110,8 @@ type Pulse struct {
 // Cursor là khoá sắp xếp của dòng cuối trang trước. Không mang bộ lọc hay phạm
 // vi: hai thứ đó lấy lại từ yêu cầu ở mọi trang. Giá trị zero là trang đầu.
 type Cursor struct {
-	LastReceived time.Time
-	ID           alertcontract.AlertID
+	LastReceived time.Time             // last_received_at của dòng cuối trang trước; trang sau bắt đầu ngay sau mốc này.
+	ID           alertcontract.AlertID // alert_id của dòng đó, để phân biệt các cảnh báo trùng giờ nhận mà không sót hay lặp.
 }
 
 // List đọc một trang cảnh báo trong phạm vi, mới nhận trước (06.19 mục 6.2).

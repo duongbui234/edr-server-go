@@ -302,31 +302,35 @@ var observableSQL = func() string {
 
 // scanRow là một dòng kết quả của filterSQL.
 type scanRow struct {
-	RuleNo        int      `json:"rule_no"`  // Số thứ tự luật trong lô, từ 1.
-	EventID       string   `json:"event_id"` // Hex.
-	Agent         string   `json:"agent"`
-	Group         string   `json:"agent_group"`
-	Host          string   `json:"host"`
-	TimeMS        int64    `json:"time_ms"`
-	ExpiresMS     int64    `json:"expires_ms"`
-	Severity      int      `json:"severity"`
-	Disposition   int      `json:"disposition"`
-	Entity        []string `json:"entity"` // Từng phần của thực thể, đã chuẩn hoá.
-	FileName      string   `json:"file_name"`
-	FilePath      string   `json:"file_path"`
-	FileSHA256    string   `json:"file_sha256"`
-	Account       string   `json:"account"`
-	SourceIP      string   `json:"source_ip"`
-	DestinationIP string   `json:"destination_ip"`
-	Total         int      `json:"total"` // Số sự kiện luật này khớp, đếm tới limit + 1.
+	RuleNo        int      `json:"rule_no"`        // Số thứ tự luật trong lô, từ 1.
+	EventID       string   `json:"event_id"`       // ID logic của sự kiện, dạng hex.
+	Agent         string   `json:"agent"`          // UUID bản cài gửi sự kiện.
+	Group         string   `json:"agent_group"`    // UUID nhóm lúc nhận, dùng để phân quyền.
+	Host          string   `json:"host"`           // Tên Máy do Agent tự khai.
+	TimeMS        int64    `json:"time_ms"`        // Giờ phát sinh theo đồng hồ của Máy, mili giây từ 1970.
+	ExpiresMS     int64    `json:"expires_ms"`     // Hạn lưu của sự kiện, mili giây từ 1970.
+	Severity      int      `json:"severity"`       // Mức độ OCSF của sự kiện.
+	Disposition   int      `json:"disposition"`    // Lớp bảo vệ trên máy đã làm gì, theo OCSF.
+	Entity        []string `json:"entity"`         // Từng phần của thực thể, đã chuẩn hoá.
+	FileName      string   `json:"file_name"`      // Tên tệp trong sự kiện; rỗng khi không có. Các trường đối tượng dưới đây cũng vậy.
+	FilePath      string   `json:"file_path"`      // Đường dẫn tệp.
+	FileSHA256    string   `json:"file_sha256"`    // Hash SHA-256 của tệp.
+	Account       string   `json:"account"`        // Tên tài khoản.
+	SourceIP      string   `json:"source_ip"`      // IP nguồn của kết nối.
+	DestinationIP string   `json:"destination_ip"` // IP đích của kết nối.
+	Total         int      `json:"total"`          // Số sự kiện luật này khớp, đếm tới limit + 1.
 }
 
 // match đổi dòng kho thành Match. programs là số luật của lô. Trả lỗi khi dòng
 // không thể do filterSQL sinh ra: đoán tiếp thì cảnh báo dẫn tới sự kiện sai.
 func (r scanRow) match(programs int) (Match, error) {
 	m := Match{
-		Program: r.RuleNo - 1, Hostname: r.Host, Time: utcMilli(r.TimeMS), ExpiresAt: utcMilli(r.ExpiresMS),
-		Severity: r.Severity, Disposition: r.Disposition,
+		Program:     r.RuleNo - 1,          // Kho đếm luật từ 1, bên gọi đếm từ 0; lệch thì cảnh báo mang nhầm luật.
+		Hostname:    r.Host,                // Để SOC nhận ra Máy; thiếu thì cảnh báo chỉ có UUID.
+		Time:        utcMilli(r.TimeMS),    // Giờ phát sinh, cho "lần đầu, lần cuối" của cảnh báo.
+		ExpiresAt:   utcMilli(r.ExpiresMS), // Sổ khớp giữ dòng tới sau hạn này, để đọc lại không đếm hai lần.
+		Severity:    r.Severity,            // Mức của chính sự kiện.
+		Disposition: r.Disposition,         // Cho biết sự kiện đã bị chặn hay chưa.
 	}
 	id, badID := hex.DecodeString(r.EventID)
 	var badAgent, badGroup, badEntity error
@@ -337,6 +341,7 @@ func (r scanRow) match(programs int) (Match, error) {
 		return Match{}, errors.New("dòng kết quả của ClickHouse sai khuôn")
 	}
 	m.EventID = alertcontract.EventID(id)
+	// Name là tên trường OCSF, Type là loại đối tượng để console và bên xuất hiểu giá trị, Value lấy từ dòng kho.
 	for _, o := range []alertcontract.Observable{
 		{Name: "file.name", Type: alertcontract.ObservableFileName, Value: r.FileName},
 		{Name: "file.path", Type: alertcontract.ObservableOther, Value: r.FilePath},
