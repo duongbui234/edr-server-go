@@ -93,3 +93,25 @@ func TestPreviewRoutesFollowTheRuleActions(t *testing.T) {
 		require.Equal(t, "FORBIDDEN", reply.code, path)
 	}
 }
+
+// TestGapRoutesNeedRulesWrite: quyết khoảng trống và quét lại một đoạn đòi rules.write.
+// Read-only nhận 403; hai vai trò còn lại qua được Check và dừng ở 503 vì không gắn
+// Detection engine.
+func TestGapRoutesNeedRulesWrite(t *testing.T) {
+	c := startAdminTestConsole(t)
+	admin := c.login(t, "primary", "primary-password")
+	analyst := c.createActiveUser(t, admin, "gap-analyst", "soc_analyst")
+	viewer := c.createActiveUser(t, admin, "gap-viewer", "read_only")
+
+	for _, path := range []string{"/scans/" + uuid.NewString() + "/resolve", "/rules/" + uuid.NewString() + "/rescans"} {
+		for role, user := range map[string]adminTestSession{"administrator": admin, "soc_analyst": analyst} {
+			reply, err := c.call(t.Context(), user, "POST", path, `{}`)
+			require.NoError(t, err, "%s %s", role, path)
+			require.Equal(t, http.StatusServiceUnavailable, reply.status, "%s %s: %s", role, path, reply.body)
+		}
+		reply, err := c.call(t.Context(), viewer, "POST", path, `{}`)
+		require.NoError(t, err, path)
+		require.Equal(t, http.StatusForbidden, reply.status, "%s: %s", path, reply.body)
+		require.Equal(t, "FORBIDDEN", reply.code, path)
+	}
+}

@@ -73,7 +73,7 @@ var sampleRule = &dev1.Rule{
 	},
 	Health: &dev1.RuleHealth{
 		ScannedTo: timestamppb.New(time.Date(2026, 12, 23, 2, 0, 0, 123_456_789, time.UTC)),
-		Failures:  2, LastError: "QUERY_INVALID", OpenGaps: 1, Behind: true,
+		Failures:  2, LastError: "QUERY_INVALID", OpenGaps: 1, Behind: true, UnscannedSeconds: 10800,
 	},
 }
 
@@ -81,7 +81,7 @@ const sampleRuleJSON = `"rule_id":"6f1c2b7e-0d5a-4e39-9b64-2c8d71a5e301","source
 	"name":"Tải tệp bằng certutil -urlcache","description":"Xem dòng lệnh.","query":"process.cmd_line=\"*certutil*\"",
 	"every_seconds":1,"window_seconds":0,"alert_per_event":false,"entity_fields":[],"group_seconds":86400,"cooldown_seconds":300,
 	"severity_id":4,"risk_score":70,"attack":["T1105"],
-	"health":{"last_ok_at":null,"scanned_to":"2026-12-23T02:00:00.123Z","failures":2,"last_error":"QUERY_INVALID","open_gaps":1,"behind":true}`
+	"health":{"last_ok_at":null,"scanned_to":"2026-12-23T02:00:00.123Z","failures":2,"last_error":"QUERY_INVALID","open_gaps":1,"unscanned_seconds":10800,"behind":true}`
 
 // TestRulesJSON kiểm hai tuyến đọc luật qua HTTP: danh tính lấy từ phiên đã
 // kiểm, và khuôn JSON mà Web Console đọc.

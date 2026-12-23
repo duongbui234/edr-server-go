@@ -28,6 +28,8 @@ var routeActions = map[string]string{
 	"GET " + rules.RuleScansPath:              rules.RulesRead,       // Tiến độ lượt chạy thử và khoảng trống.
 	"GET " + rules.ScanMatchesPath:            rules.RulesRead,       // Kết quả mẫu, Detection engine lọc theo nhóm được cấp.
 	"POST " + rules.ScanCancelPath:            rules.RulesWrite,      // Huỷ lượt chạy thử.
+	"POST " + rules.ScanResolvePath:           rules.RulesWrite,      // Quét bù hay bỏ qua một khoảng trống phát hiện.
+	"POST " + rules.RuleRescansPath:           rules.RulesWrite,      // Quét lại một đoạn tự chọn.
 	"GET " + events.CollectionPath:            events.CollectionRead, // GET thụ động, kiểm lại phiên và phạm vi.
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.

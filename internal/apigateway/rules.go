@@ -35,6 +35,8 @@ func (g *gateway) registerRules() {
 	g.protected(http.MethodGet, rules.RuleScansPath, rules.RulesRead, g.withRules(g.listScans))
 	g.protected(http.MethodGet, rules.ScanMatchesPath, rules.RulesRead, g.withRules(g.scanMatches))
 	g.protected(http.MethodPost, rules.ScanCancelPath, rules.RulesWrite, g.withRules(g.cancelPreview))
+	g.protected(http.MethodPost, rules.ScanResolvePath, rules.RulesWrite, g.withRules(g.resolveGap))
+	g.protected(http.MethodPost, rules.RuleRescansPath, rules.RulesWrite, g.withRules(g.startRescan))
 }
 
 // withRules chỉ gọi next khi API Gateway đã được gắn client Detection engine;
@@ -140,7 +142,9 @@ type ruleHealthJSON struct {
 	Failures  uint32  `json:"failures"`   // Số lần lỗi liên tiếp.
 	LastError string  `json:"last_error"` // Mã lỗi, không có nội dung sự kiện.
 	OpenGaps  uint32  `json:"open_gaps"`  // Khoảng trống chưa quét xong.
-	Behind    bool    `json:"behind"`     // Chậm lịch.
+	// Số giây ghi kho chưa ai xét, không gồm đoạn đang được quét lại theo yêu cầu.
+	UnscannedSeconds uint64 `json:"unscanned_seconds"`
+	Behind           bool   `json:"behind"` // Chậm lịch.
 }
 
 // ruleDetailJSON là một luật kèm mọi phiên bản.
@@ -167,7 +171,7 @@ func publicRule(r *dev1.Rule) ruleJSON {
 	if h := r.GetHealth(); h != nil {
 		out.Health = &ruleHealthJSON{
 			ScannedTo: eventTime(h.GetScannedTo()), Failures: h.GetFailures(), LastError: h.GetLastError(),
-			OpenGaps: h.GetOpenGaps(), Behind: h.GetBehind(),
+			OpenGaps: h.GetOpenGaps(), UnscannedSeconds: h.GetUnscannedSeconds(), Behind: h.GetBehind(),
 		}
 		if h.GetLastOkAt() != nil {
 			at := eventTime(h.GetLastOkAt())

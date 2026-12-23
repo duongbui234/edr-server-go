@@ -185,6 +185,17 @@ func writeRuleError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusNotFound, reason, "Không tìm thấy lượt chạy thử.")
 	case code == codes.FailedPrecondition && reason == rules.PreviewNotRunningReason:
 		writeError(w, id, http.StatusConflict, reason, "Lượt chạy thử đã xong hoặc đã huỷ.")
+	case code == codes.NotFound && reason == rules.GapNotFoundReason:
+		writeError(w, id, http.StatusNotFound, reason, "Không tìm thấy khoảng trống.")
+	case code == codes.FailedPrecondition && reason == rules.GapNotWaitingReason:
+		writeError(w, id, http.StatusConflict, reason, "Khoảng trống này không còn chờ quyết. Tải lại để xem trạng thái mới.")
+	case code == codes.InvalidArgument && reason == rules.GapNoteRequiredReason:
+		writeError(w, id, http.StatusBadRequest, reason, "Bỏ qua khoảng trống phải ghi lý do.")
+	case code == codes.InvalidArgument && reason == rules.RescanRangeInvalidReason:
+		writeError(w, id, http.StatusBadRequest, reason,
+			"Đoạn quét lại không dùng được. Đầu đoạn phải trước cuối đoạn, cuối đoạn không mới hơn phần luật đã quét, và đầu đoạn không cũ hơn thời hạn lưu.")
+	case code == codes.FailedPrecondition && reason == rules.RuleNotRunningReason:
+		writeError(w, id, http.StatusConflict, reason, "Luật đang không chạy nên không quét lại được. Hãy chạy luật trước.")
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
 	default:
