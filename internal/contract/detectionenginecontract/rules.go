@@ -108,6 +108,15 @@ const (
 	MaxGapNote = 500
 )
 
+// Trần số luật đang chạy (06.16 mục 4.7). Detection engine áp khi bật hay sửa luật; API
+// Gateway nói đúng con số đó cho người dùng khi từ chối, nên hai bên dùng chung hằng này.
+const (
+	MaxRunningFilters    = 200 // Luật lọc đang chạy: đi chung lô nên nhẹ.
+	MaxRunningCounts     = 50  // Luật đếm đang chạy: mỗi luật một câu truy vấn riêng.
+	MaxFrequentCounts    = 10  // Trong số luật đếm, số luật chạy dày.
+	FrequentBelowSeconds = 60  // Luật đếm có chu kỳ dưới số giây này là chạy dày.
+)
+
 // Tên chế độ luật: giá trị của cột rule.mode, cũng là tên ở REST.
 var modeByName = map[string]dev1.RuleMode{
 	"draft":  dev1.RuleMode_RULE_MODE_DRAFT,  // Nháp: không chạy.

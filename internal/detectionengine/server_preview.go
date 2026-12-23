@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,7 +36,7 @@ func (s *server) StartPreview(ctx context.Context, req *dev1.StartPreviewRequest
 	}
 	if days := req.GetDays(); days < 1 || days > contract.MaxPreviewDays {
 		s.refused(ctx, by, ledger.ActionPreview, id, "days_invalid")
-		return nil, status.Error(codes.InvalidArgument, "chỉ chạy thử được trên 1 đến 7 ngày")
+		return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("chỉ chạy thử được trên 1 đến %d ngày", contract.MaxPreviewDays))
 	}
 	scan, err := s.book.StartPreview(ctx, s.audit, by, ledger.PreviewRequest{
 		Rule:    id,                                            // Luật cần thử.

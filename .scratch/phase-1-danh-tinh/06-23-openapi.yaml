@@ -388,6 +388,41 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/RuleUnavailable'
+    post:
+      summary: Tạo một luật SOC ở chế độ Nháp
+      operationId: createRule
+      x-internal-rpc: CreateRule
+      x-edr-action: rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB. Trường lạ bị từ chối.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleContent'
+      responses:
+        '201':
+          description: Luật vừa tạo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          description: INVALID_REQUEST, CONTENT_INVALID hoặc QUERY_INVALID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleContentError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
   /rules/{rule_id}:
     get:
       summary: Xem một luật và mọi phiên bản
@@ -430,6 +465,463 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           description: RULE_NOT_FOUND. Không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rules/check:
+    post:
+      summary: Kiểm một luật đang soạn mà không lưu
+      description: Là POST vì truy vấn dài và không được đi vào URL hay log truy cập.
+      operationId: checkRule
+      x-internal-rpc: CheckQuery
+      x-edr-action: rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB. Trường lạ bị từ chối.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleContent'
+      responses:
+        '200':
+          description: Chỗ sai của truy vấn; mảng rỗng là dùng được.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [problems]
+                properties:
+                  problems:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QueryProblem'
+        '400':
+          description: INVALID_REQUEST hoặc CONTENT_INVALID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleContentError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rules/{rule_id}/versions:
+    post:
+      summary: Sửa một luật SOC bằng cách thêm phiên bản
+      operationId: addRuleVersion
+      x-internal-rpc: AddRuleVersion
+      x-edr-action: rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB. Trường lạ bị từ chối.
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/RuleContent'
+              - type: object
+                required: [change_seq]
+                properties:
+                  change_seq: {type: integer, description: change_seq của luật lúc mở để sửa.}
+      responses:
+        '200':
+          description: Luật sau khi sửa.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          description: INVALID_REQUEST, CONTENT_INVALID hoặc QUERY_INVALID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleContentError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: Như Forbidden, hoặc RULE_NOT_EDITABLE với luật đi kèm server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: RULE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: RULE_CHANGED (người khác vừa sửa), RULE_LIMIT_FILTER, RULE_LIMIT_COUNTING hoặc RULE_LIMIT_FREQUENT_COUNTING.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rules/{rule_id}/mode:
+    post:
+      summary: Đổi chế độ một luật
+      operationId: setRuleMode
+      x-internal-rpc: SetRuleMode
+      x-edr-action: rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB. Trường lạ bị từ chối.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [change_seq, mode]
+              additionalProperties: false
+              properties:
+                change_seq: {type: integer, description: change_seq của luật mà người đổi đang thấy.}
+                mode: {type: string, enum: [trial, alert, paused]}
+                confirm_untrialled: {type: boolean, description: Xác nhận bật cảnh báo một luật Nháp chưa từng chạy thử.}
+      responses:
+        '200':
+          description: Luật sau khi đổi.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: RULE_CHANGED, RULE_NOT_TRIALLED, RULE_MODE_NOT_ALLOWED, RULE_NOT_RUNNABLE, RULE_LIMIT_FILTER, RULE_LIMIT_COUNTING hoặc RULE_LIMIT_FREQUENT_COUNTING.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rules/{rule_id}/previews:
+    post:
+      summary: Chạy thử một phiên bản trên dữ liệu cũ
+      description: Không tạo cảnh báo. Mỗi luật một lượt đang chạy.
+      operationId: startPreview
+      x-internal-rpc: StartPreview
+      x-edr-action: rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB. Trường lạ bị từ chối.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              additionalProperties: false
+              properties:
+                days: {type: integer, minimum: 1, maximum: 7}
+                version: {type: integer, minimum: 0, description: 0 hoặc vắng mặt là phiên bản đang chạy.}
+      responses:
+        '201':
+          description: Lượt chạy thử vừa tạo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scan_id]
+                properties:
+                  scan_id: {type: string, format: uuid}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: PREVIEW_RUNNING hoặc RULE_NOT_RUNNABLE.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rules/{rule_id}/scans:
+    get:
+      summary: Lượt chạy thử và khoảng trống của một luật
+      description: Chưa xong trước, rồi mới nhất trước. Nhiều nhất 200 việc.
+      operationId: listScans
+      x-internal-rpc: ListScans
+      x-edr-action: rules.read
+      x-edr-activity: none
+      parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Danh sách việc quét.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 200
+                    items:
+                      $ref: '#/components/schemas/Scan'
+                  truncated: {type: boolean, description: true là còn việc không nằm trong items. Vắng mặt là false.}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rules/{rule_id}/rescans:
+    post:
+      summary: Quét lại một đoạn đã qua
+      operationId: startRescan
+      x-internal-rpc: StartRescan
+      x-edr-action: rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB. Trường lạ bị từ chối.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              additionalProperties: false
+              properties:
+                from: {type: string, format: date-time, description: Đầu đoạn giờ ghi kho.}
+                to: {type: string, format: date-time, description: Cuối đoạn, không tính chính nó.}
+      responses:
+        '201':
+          description: Việc quét vừa tạo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scan'
+        '400':
+          description: INVALID_REQUEST hoặc RESCAN_RANGE_INVALID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: RULE_NOT_RUNNING.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /scans/{scan_id}/matches:
+    get:
+      summary: Vài kết quả mẫu của một lượt chạy thử
+      description: Nhiều nhất 20 kết quả, chỉ gồm nhóm máy được cấp. Nội dung sự kiện đọc ở GET /events/{event_id}.
+      operationId: listScanMatches
+      x-internal-rpc: ListMatches
+      x-edr-action: rules.read
+      x-edr-activity: none
+      parameters:
+      - name: scan_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Mới khớp trước.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      $ref: '#/components/schemas/RuleMatch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: SCAN_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /scans/{scan_id}/cancel:
+    post:
+      summary: Huỷ một lượt chạy thử đang chạy
+      operationId: cancelPreview
+      x-internal-rpc: CancelPreview
+      x-edr-action: rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: scan_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Đã huỷ. Yêu cầu không có thân.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: SCAN_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: PREVIEW_NOT_RUNNING.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /scans/{scan_id}/resolve:
+    post:
+      summary: Quét bù hay bỏ qua một khoảng trống đang chờ
+      operationId: resolveGap
+      x-internal-rpc: ResolveGap
+      x-edr-action: rules.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: scan_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB. Trường lạ bị từ chối.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scan, from, to]
+              additionalProperties: false
+              properties:
+                scan: {type: boolean, description: true là quét bù, false là bỏ qua.}
+                note: {type: string, maxLength: 500, description: Lý do; bắt buộc khi bỏ qua.}
+                from: {type: string, format: date-time, description: Đầu đoạn người quyết đang thấy.}
+                to: {type: string, format: date-time, description: Cuối đoạn người quyết đang thấy.}
+      responses:
+        '200':
+          description: Khoảng trống sau khi đổi.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scan'
+        '400':
+          description: INVALID_REQUEST hoặc GAP_NOTE_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: GAP_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: GAP_NOT_WAITING, hoặc GAP_CHANGED khi đoạn đã đổi từ lúc người quyết xem.
           content:
             application/json:
               schema:
@@ -1128,6 +1620,7 @@ components:
           version: {type: integer, minimum: 1}
           change_seq: {type: integer, minimum: 0}
           matches_today: {type: integer, minimum: 0, description: Trong ngày phát hiện, theo chế độ hiện tại.}
+          resume_mode: {type: string, enum: [trial, alert], description: Chế độ trước khi tạm dừng; vắng mặt khi không tạm dừng.}
           health:
             type: [object, 'null']
             description: null với luật Nháp và luật không quét kho.
@@ -1138,7 +1631,59 @@ components:
               failures: {type: integer, minimum: 0}
               last_error: {type: string}
               open_gaps: {type: integer, minimum: 0}
+              unscanned_seconds: {type: integer, minimum: 0, description: Số giây ghi kho chưa ai xét.}
               behind: {type: boolean}
+    RuleContentError:
+      type: object
+      description: Lỗi chung, thêm trường sai và chỗ sai của truy vấn.
+      required: [code, message, request_id]
+      properties:
+        code: {type: string, pattern: '^[A-Z][A-Z0-9_]*$'}
+        message: {type: string}
+        request_id: {type: string, format: uuid}
+        fields:
+          type: object
+          additionalProperties: {type: string, pattern: '^[A-Z][A-Z0-9_]*$'}
+        problems:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryProblem'
+    QueryProblem:
+      type: object
+      required: [reason, offset, length, message]
+      properties:
+        reason: {type: string}
+        offset: {type: integer, minimum: 0, description: Byte UTF-8 đầu của đoạn sai.}
+        length: {type: integer, minimum: 0, description: 0 khi thiếu thứ gì đó ở cuối câu.}
+        message: {type: string}
+    Scan:
+      type: object
+      required: [scan_id, rule_id, kind, reason, state, rule_version, range_from, from, to, matches, alerts, partial, last_error]
+      properties:
+        scan_id: {type: string, format: uuid}
+        rule_id: {type: string, format: uuid}
+        kind: {type: string, enum: [preview, gap]}
+        reason: {type: string, enum: ['', failed, overflow, released, paused, expired, manual, ioc], description: Lý do của khoảng trống; rỗng với preview.}
+        state: {type: string, enum: [active, waiting, done, skipped, lost]}
+        rule_version: {type: integer, minimum: 1}
+        range_from: {type: [string, 'null'], format: date-time, description: Đầu khoảng đã chọn; null với khoảng trống.}
+        from: {type: string, format: date-time, description: Đầu phần chưa quét.}
+        to: {type: string, format: date-time}
+        matches: {type: integer, minimum: 0}
+        alerts: {type: integer, minimum: 0}
+        partial: {type: boolean}
+        last_error: {type: string}
+    RuleMatch:
+      type: object
+      required: [rule_id, rule_version, event_id, agent_id, entity, event_time, matched_at]
+      properties:
+        rule_id: {type: string, format: uuid}
+        rule_version: {type: integer, minimum: 1}
+        event_id: {type: string, pattern: '^[a-f0-9]{64}$'}
+        agent_id: {type: string, format: uuid}
+        entity: {type: string}
+        event_time: {type: string, format: date-time}
+        matched_at: {type: string, format: date-time}
     Error:
       type: object
       required:

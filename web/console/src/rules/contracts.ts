@@ -176,7 +176,9 @@ export function schedule({ query, every_seconds, window_seconds }: RuleContent):
 }
 
 // Lời cho các mã từ chối khi đổi chế độ (06.16 mục 10). Lưu phiên bản mới làm luật đang chạy vượt trần cũng trả
-// các mã RULE_LIMIT_*, nên trang soạn luật dùng chung. Server không gửi câu chữ cho console, chỉ gửi mã.
+// các mã RULE_LIMIT_*, nên trang soạn luật dùng chung. API Gateway có gửi kèm một câu tiếng Việt, nhưng
+// console không đọc câu đó mà tra mã ở bảng này, để lời khớp với nút và hộp thoại của trang. Đổi trần ở server
+// (detectionenginecontract) thì sửa cả ba câu RULE_LIMIT_* dưới đây.
 const refusals: Readonly<Record<string, string>> = {
   RULE_CHANGED: "Luật vừa được đổi ở nơi khác. Xem lại bản mới rồi bấm lại.",
   RULE_MODE_NOT_ALLOWED: "Không đổi được luật sang chế độ này.",

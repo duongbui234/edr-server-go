@@ -5,6 +5,7 @@ package apigateway
 // tới đây; Detection engine kiểm lại vai trò và kiểm nội dung.
 
 import (
+	"fmt"
 	"mime"
 	"net/http"
 
@@ -154,12 +155,13 @@ func publicProblem(p *dev1.QueryProblem) queryProblemJSON {
 // modeRefusals là câu cho người dùng của từng lý do Detection engine từ chối bật, đổi
 // chế độ hay sửa một luật đang chạy. Console rẽ nhánh theo code, còn câu này nói vì sao.
 var modeRefusals = map[string]string{
-	rules.NotTrialledReason:           "Luật này chưa từng chạy thử. Xác nhận nếu vẫn muốn bật cảnh báo.",
-	rules.ModeNotAllowedReason:        "Không đổi được luật sang chế độ này.",
-	rules.NotRunnableReason:           "Truy vấn của luật không chạy được. Hãy sửa luật trước khi bật.",
-	rules.FilterLimitReason:           "Đã đủ 200 luật lọc đang chạy. Tạm dừng một luật lọc khác trước.",
-	rules.CountingLimitReason:         "Đã đủ 50 luật đếm đang chạy. Tạm dừng một luật đếm khác trước.",
-	rules.FrequentCountingLimitReason: "Đã đủ 10 luật đếm chạy dưới 60 giây một lần. Đặt chu kỳ từ 60 giây, hoặc tạm dừng một luật đếm chạy dày khác.",
+	rules.NotTrialledReason:    "Luật này chưa từng chạy thử. Xác nhận nếu vẫn muốn bật cảnh báo.",
+	rules.ModeNotAllowedReason: "Không đổi được luật sang chế độ này.",
+	rules.NotRunnableReason:    "Truy vấn của luật không chạy được. Hãy sửa luật trước khi bật.",
+	rules.FilterLimitReason:    fmt.Sprintf("Đã đủ %d luật lọc đang chạy. Tạm dừng một luật lọc khác trước.", rules.MaxRunningFilters),
+	rules.CountingLimitReason:  fmt.Sprintf("Đã đủ %d luật đếm đang chạy. Tạm dừng một luật đếm khác trước.", rules.MaxRunningCounts),
+	rules.FrequentCountingLimitReason: fmt.Sprintf("Đã đủ %d luật đếm chạy dưới %d giây một lần. Đặt chu kỳ từ %d giây, hoặc tạm dừng một luật đếm chạy dày khác.",
+		rules.MaxFrequentCounts, rules.FrequentBelowSeconds, rules.FrequentBelowSeconds),
 }
 
 // writeRuleError đổi lỗi của Detection engine sang lỗi HTTPS với mã cố định; thông điệp

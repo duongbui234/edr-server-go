@@ -12,13 +12,8 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
-)
 
-const (
-	maxRunningFilters  = 200 // Luật lọc đang chạy: đi chung lô nên nhẹ.
-	maxRunningCounts   = 50  // Luật đếm đang chạy: mỗi luật một câu truy vấn riêng.
-	maxFrequentCounts  = 10  // Trong số luật đếm, số luật chạy dày.
-	frequentBelowEvery = 60  // Chu kỳ dưới số giây này là chạy dày.
+	contract "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 )
 
 var (
@@ -53,7 +48,7 @@ type ruleShape struct {
 func (s ruleShape) filter() bool { return s.window == 0 }
 
 // frequent cho biết đây là luật đếm chạy dày.
-func (s ruleShape) frequent() bool { return !s.filter() && s.every < frequentBelowEvery }
+func (s ruleShape) frequent() bool { return !s.filter() && s.every < contract.FrequentBelowSeconds }
 
 // checkCaps kiểm luật id còn chỗ để chạy với hình dạng next không. Gọi sau lockCaps.
 //
@@ -78,15 +73,15 @@ func checkCaps(ctx context.Context, tx *sql.Tx, id uuid.UUID, next ruleShape, ho
 		  count(*) FILTER (WHERE v.window_seconds > 0 AND v.every_seconds < $2)
 		FROM rule r JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
 		WHERE r.deleted_at IS NULL AND r.mode IN ('trial', 'alert') AND v.language <> 'none' AND r.rule_id <> $1`,
-		id, frequentBelowEvery).Scan(&filters, &counting, &frequent); err != nil {
+		id, contract.FrequentBelowSeconds).Scan(&filters, &counting, &frequent); err != nil {
 		return fmt.Errorf("đếm luật đang chạy: %w", err)
 	}
 	switch {
-	case needFilter && filters >= maxRunningFilters:
+	case needFilter && filters >= contract.MaxRunningFilters:
 		return ErrFilterLimit
-	case needCounting && counting >= maxRunningCounts:
+	case needCounting && counting >= contract.MaxRunningCounts:
 		return ErrCountingLimit
-	case needFrequent && frequent >= maxFrequentCounts:
+	case needFrequent && frequent >= contract.MaxFrequentCounts:
 		return ErrFrequentCountingLimit
 	}
 	return nil
