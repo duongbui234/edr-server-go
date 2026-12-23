@@ -156,7 +156,7 @@ Ví dụ một cảnh báo tại máy, chỉ ghi các trường liên quan:
   "metadata": {"uid": "5e1f…", "version": "1.4.0", "product": {"name": "EDR Server", "vendor_name": "EDR Server"}},
   "edr": {
     "source": "endpoint", "partial": false,
-    "entity": {"fields": ["edr.agent_id", "finding_info.types"], "value": "[\"7dcff4ce-…\",\"EICAR-Test-File\"]"},
+    "entity": {"fields": ["edr.agent_id", "finding_info.types"], "value": "[\"7dcff4ce-…\",\"eicar-test-file\"]"},
     "agents": [{"agent_id": "7dcff4ce-…", "group_id": "3b0e…", "hostname": "KT-05", "last_seen": 1797757260000}],
     "evidence": [{"event_id": "017f60fb…", "agent_id": "7dcff4ce-…", "group_id": "3b0e…", "time": 1797757200000, "expires_at": 1805533200000, "disposition_id": 3}]
   }

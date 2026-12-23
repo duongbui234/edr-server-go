@@ -38,6 +38,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 22/12/2026** Bỏ mã yêu cầu `TS-…`, tên tiêu chuẩn và tên bộ máy quét của dự án trước khỏi tài liệu (người dùng, 22/12/2026); lý do được viết thẳng tại chỗ. Không đổi thiết kế. Sửa theo: 06.1, 06.4, LLD 9.1, 06.11, 06.16, 06.19, 06.23, kế hoạch, ADR 0011, 04.3 phụ lục, bản nháp trong `.scratch/`, chú thích Go. Chưa sửa theo: chú thích trong năm tệp migration đã có trên `main`, vì migration đã phát hành thì không sửa.
 
+**Thay đổi 23/12/2026** Triển khai phần đọc kho của 06.16 bước 5 (`internal/pipe`, `eventread.Scan`). Sửa theo: 06.16 mục 3.3, 4.4, 4.7, 9, 14, việc mở 11; ví dụ ở 06.19 mục 3.1. Chưa sửa theo: không có.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.

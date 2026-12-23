@@ -22,6 +22,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
@@ -39,14 +40,35 @@ const storeTime = "2006-01-02 15:04:05.000"
 // không nhận được, nên cắt sớm thay vì giữ cả phản hồi trong bộ nhớ.
 const maxStoreResponse = 4 << 20
 
-// timeoutCode là mã lỗi TIMEOUT_EXCEEDED của ClickHouse, trả trong header
-// X-ClickHouse-Exception-Code khi truy vấn vượt max_execution_time của tài khoản.
-const timeoutCode = "159"
+// Mã lỗi của ClickHouse, trả trong header X-ClickHouse-Exception-Code.
+const (
+	timeoutCode = "159" // TIMEOUT_EXCEEDED: truy vấn vượt max_execution_time của tài khoản.
+	memoryCode  = "241" // MEMORY_LIMIT_EXCEEDED: vượt trần của truy vấn, hoặc cả kho hết bộ nhớ.
+)
 
 // ErrQueryTimeout báo kho tự dừng truy vấn vì vượt giới hạn thời gian của tài
 // khoản. Tách riêng để bên gọi trả "quá hạn" thay vì "kho hỏng": người dùng
 // thu hẹp khoảng lọc là chạy được, còn kho hỏng thì phải chờ.
 var ErrQueryTimeout = errors.New("kho dừng truy vấn quá hạn")
+
+// errTooLong báo phản hồi dài hơn maxStoreResponse.
+var errTooLong = errors.New("phản hồi ClickHouse vượt giới hạn")
+
+// refusal là lỗi khi kho nhận truy vấn rồi từ chối hoặc dừng giữa chừng.
+type refusal struct {
+	status   int    // Mã HTTP.
+	code     string // Mã lỗi của ClickHouse; rỗng khi kho không gửi.
+	perQuery bool   // Chỉ với memoryCode: truy vấn này vượt trần của chính nó, không phải cả kho hết bộ nhớ.
+}
+
+// Error chỉ nêu mã. Thân phản hồi của kho có thể chép giá trị của bộ lọc.
+func (e *refusal) Error() string {
+	return fmt.Sprintf("ClickHouse trả HTTP %d (mã lỗi %q)", e.status, e.code)
+}
+
+// escapeParam viết giá trị theo cách ClickHouse đọc tham số HTTP: dạng văn bản có
+// dấu \ thoát. Không thoát thì đường dẫn Windows và mẫu ILIKE bị đọc thành chuỗi khác.
+var escapeParam = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`, "\r", `\r`)
 
 // Store là đường nối tới kho sự kiện bằng một tài khoản ClickHouse chỉ đọc.
 // Dùng chung được cho nhiều goroutine; tạo một lần lúc khởi động.
@@ -101,10 +123,11 @@ func (s *Store) query(ctx context.Context, sql string, params map[string]string,
 //     multipart vì danh sách phạm vi chặn có thể dài hơn giới hạn của URL.
 //   - maxRows: số dòng nhiều nhất mà LIMIT trong sql cho phép; kho gửi nhiều hơn là lỗi.
 //
-// Trả ErrQueryTimeout khi kho dừng vì quá hạn, lỗi của ctx hay của mạng, hoặc
-// lỗi khi kho từ chối, trả thân hỏng, quá maxStoreResponse hay quá maxRows. Khi
-// lỗi không trả dòng nào: trang thiếu mà không báo sẽ bị hiểu là đủ. Thông điệp
-// lỗi không chép thân phản hồi của kho, vì nó có thể chứa giá trị của bộ lọc.
+// Trả ErrQueryTimeout khi kho dừng vì quá hạn, *refusal khi kho từ chối, errTooLong
+// khi phản hồi quá maxStoreResponse, lỗi của ctx hay của mạng, hoặc lỗi khi thân
+// hỏng hay quá maxRows. Khi lỗi không trả dòng nào: trang thiếu mà không báo sẽ bị
+// hiểu là đủ. Thông điệp lỗi không chép thân phản hồi của kho, vì nó có thể chứa
+// giá trị của bộ lọc.
 func readRows[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows int) ([]T, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
@@ -112,7 +135,7 @@ func readRows[T any](ctx context.Context, s *Store, sql string, params map[strin
 		return nil, err
 	}
 	for name, value := range params {
-		if err := form.WriteField("param_"+name, value); err != nil {
+		if err := form.WriteField("param_"+name, escapeParam.Replace(value)); err != nil {
 			return nil, err
 		}
 	}
@@ -134,23 +157,32 @@ func readRows[T any](ctx context.Context, s *Store, sql string, params map[strin
 		return nil, err
 	}
 	defer func() { _ = res.Body.Close() }() // Chỉ đọc: lỗi đóng thân không đổi kết quả đã kiểm.
-	if res.Header.Get("X-ClickHouse-Exception-Code") == timeoutCode {
+	code := res.Header.Get("X-ClickHouse-Exception-Code")
+	if code == timeoutCode {
 		return nil, ErrQueryTimeout
 	}
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ClickHouse trả HTTP %d", res.StatusCode)
+	if code != "" || res.StatusCode != http.StatusOK {
+		// Mã 241 dùng chung cho truy vấn quá nặng và cho cả kho hết bộ nhớ; chỉ câu
+		// chữ cho biết là loại nào. Đọc một đoạn đầu là đủ, lỗi đọc thì coi như cả kho.
+		head, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
+		return nil, &refusal{status: res.StatusCode, code: code, perQuery: code == memoryCode && bytes.Contains(head, []byte("Query memory limit exceeded"))}
 	}
-	// Đọc chạm trần thì N về 0, và nhánh EOF bên dưới coi đó là lỗi.
+	// Đọc chạm trần thì N về 0, và nhánh lỗi bên dưới phân biệt được với thân hỏng.
 	reader := &io.LimitedReader{R: res.Body, N: maxStoreResponse}
 	decoder := json.NewDecoder(reader)
 	var rows []T
 	for {
 		var row T
 		if err := decoder.Decode(&row); err != nil {
-			if errors.Is(err, io.EOF) && reader.N > 0 {
+			switch {
+			case reader.N <= 0:
+				return nil, errTooLong
+			case errors.Is(err, io.EOF):
 				return rows, nil
+			case ctx.Err() != nil:
+				return nil, ctx.Err() // Bên gọi dừng giữa lúc đọc thân, kho không có lỗi.
 			}
-			return nil, errors.New("phản hồi ClickHouse lỗi hoặc vượt giới hạn")
+			return nil, errors.New("phản hồi ClickHouse hỏng")
 		}
 		rows = append(rows, row)
 		if len(rows) > maxRows {

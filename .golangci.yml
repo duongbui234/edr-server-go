@@ -120,9 +120,20 @@ linters:
               desc: thư viện đọc kho chỉ dùng hợp đồng, nền tảng chung và code sinh (ADR 0001)
           allow:
             - github.com/duongbui234/edr-server-go/internal/eventread
+            - github.com/duongbui234/edr-server-go/internal/pipe # chạy truy vấn mà gói này dịch
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        pipe:
+          # Thư viện phân tích và dịch ngôn ngữ truy vấn, không phải container
+          # (ADR 0001): không biết kho, không biết container nào.
+          files: ["**/internal/pipe/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: thư viện dịch truy vấn không dùng gói nào khác của repo (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/pipe
         event-search:
           # Event Search chỉ dùng RPC nội bộ, hợp đồng và thư viện nền.
           files: ["**/internal/eventsearch/**", "**/cmd/edr-event-search/**"]
@@ -160,6 +171,7 @@ linters:
           allow:
             - github.com/duongbui234/edr-server-go/internal/detectionengine
             - github.com/duongbui234/edr-server-go/internal/eventread # thư viện chỉ đọc dùng chung với Event Search
+            - github.com/duongbui234/edr-server-go/internal/pipe # dịch truy vấn của luật
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen

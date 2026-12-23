@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 4 ở mục 14; chưa có luật nào chạy cho tới bước 5.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 4 và phần đọc kho của bước 5 ở mục 14; chưa có luật nào chạy cho tới khi xong bước 5.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -23,6 +23,10 @@
 **Thay đổi 23/12/2026** Theo grill Phase 3 (người dùng, 23/12/2026; bảng Q1–Q22 ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md)). **Đã chốt:** (1) "Ngày" của hai trần theo ngày bắt đầu 03:00 giờ Việt Nam như cửa sổ gộp, thay cho ngày UTC (Q12). Sửa theo: mục 4.2, 5, 10, 12, 13. (2) Bật một luật chưa từng chạy thử phải xác nhận (Q9). Sửa theo: mục 3.2, 5, 10, 13. (3) Chạy lại luật đang tạm dừng thì hỏi ngay có quét bù không; chưa trả lời thì khoảng trống vẫn hiện (Q14). Sửa theo: mục 3.2. (4) IoC đối chiếu bằng lượt quét, đối chiếu lùi tối đa 7 ngày, tạo cảnh báo thật (Q13, Q18). Sửa theo: mục 1.2, 7, việc mở 5. (5) Ba kịch bản tức thời là luật mẫu, không phải điều kiện nghiệm thu; luật SQL của gói có ký chờ Phase 6 (Q6). Sửa theo: mục 3.4, 14, việc mở 4. (6) Ca lab của bước 5 dùng luật `certutil`, vì bước này chưa có luật đếm (Q1). Sửa theo: mục 13, 14. Cách làm của (1) và (2) **đã chốt** (người dùng, 23/12/2026, khi duyệt PR #5). Chưa sửa theo: mã trên nhánh `phase3/detection-engine` còn tính ngày UTC và chưa có cột `trialled_at`.
 
 **Thay đổi 23/12/2026** Sổ khớp tính trần ngày theo ngày phát hiện bắt đầu 03:00 giờ Việt Nam, bảng `rule` có cột `trialled_at`; không đổi thiết kế. Sửa migration `00001_luat_va_so_khop.sql` tại chỗ, vì tệp này chưa có trên `main`. Ca kiểm: `TestDailyLimitsResetAtGroupStart`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: chưa có mã nào ghi `trialled_at`, làm ở bước 7 và 8.
+
+**Thay đổi 23/12/2026** Triển khai phần đọc kho của bước 5 ở mục 14: `internal/pipe` phần điều kiện và `eventread.Scan` cho luật lọc. (1) Mục 3.3 ghi rõ thứ tự ưu tiên của `NOT`, `AND`, `OR`, cách viết dấu nháy và khác biệt giữa `!=` với `NOT`. (2) `Compile` nhận danh sách trường thực thể; tham số `use` thêm vào ở bước 6, khi có luật đếm. `Scan` nhận trần M làm tham số. (3) Câu lọc trả `disposition_id` và đối tượng theo từng lớp sự kiện, chốt bảng trường nguồn của việc mở 11. (4) Luật vượt M chỉ gửi về một dòng. Trước đó, khi đo lại, 5.001 dòng của một luật quá rộng đã vượt 4 MiB và làm cả lô bị coi là quá nặng. Sửa theo: dòng trạng thái, mục 3.3, 4.4, 4.7, 9, 14, việc mở 11; ví dụ ở 06.19 mục 3.1; spec Phase 3. Chưa sửa theo: câu đếm ở mục 4.5 chưa trả đối tượng và `disposition_id`, sửa cùng mã ở bước 6.
+
+**Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026): Detection engine dùng hai cặp khoá nội bộ riêng, một để gọi service khác và một để nhận lời gọi. Sửa theo: việc mở 12. Chưa sửa theo: mục 10 và 12, sửa cùng mã ở bước 7.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -157,7 +161,9 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
 - **Chuỗi so khớp không phân biệt hoa thường.** Windows không phân biệt hoa thường trong tên tệp và lệnh, nên `CertUtil` và `certutil` phải khớp như nhau. `*` dịch thành `%` của `ILIKE`; `%`, `_` và `\` do người dùng gõ được thoát.
 - **N tối đa 500**, bằng nửa trần 1.000 kết quả của một cảnh báo (mục 4.2). Câu đếm trả mọi sự kiện của cửa sổ, nên ngưỡng lớn hơn thì cảnh báo nào cũng chạm trần ngay lần đầu.
 - **Trường gộp kiểu chữ đổi về chữ thường ngay trong SQL**, ở mọi bước của câu đếm. Đổi sau khi đếm thì kẻ tấn công xen kẽ `Admin` và `ADMIN` để mỗi nhóm nằm dưới ngưỡng.
-- **Trường vắng mặt thì mọi so sánh đều sai, kể cả `!=`.** Nếu không, luật `process.name!="svchost.exe"` khớp cả sự kiện đăng nhập, vốn không có tiến trình.
+- **Trường vắng mặt thì mọi so sánh đều sai, kể cả `!=`.** Nếu không, luật `process.name!="svchost.exe"` khớp cả sự kiện đăng nhập, vốn không có tiến trình. `NOT` thì đảo kết quả của phép so, nên `NOT process.name="svchost.exe"` khớp cả sự kiện không có trường này. Splunk cũng phân biệt hai cách viết như vậy.
+- **`NOT` chặt hơn `AND`, `AND` chặt hơn `OR`.** Hai điều kiện viết liền nhau là `AND`. Ba từ khoá này và `IN` chỉ nhận chữ hoa, để `and` hay `in` trong giá trị không thành phép nối.
+- **Giá trị có dấu cách hoặc ký tự riêng thì đặt trong dấu nháy kép.** Trong nháy, `\` là ký tự thường, vì đường dẫn Windows đầy dấu này; muốn viết dấu nháy thì gõ hai lần: `""`. `*` luôn là ký tự đại diện, kể cả trong nháy. Ngoặc và `NOT` lồng nhau tối đa 32 tầng.
 - **Giá trị luôn đi bằng tham số**, không ghép vào SQL. Tên cột và đường dẫn JSON lấy từ danh mục trường trong mã. Riêng độ dài cửa sổ phải ghép thẳng, vì ClickHouse không nhận tham số trong khung `RANGE`; Go ghép số nguyên đã kiểm từ cột `window_seconds`.
 - Trường có cột riêng thì đọc cột (`class_uid`, `src_endpoint.ip`, `user.name`…). Trường khác đọc từ `raw` bằng `JSONExtract`. Danh mục trường có thêm `edr.stream` cho cột `stream`.
 
@@ -331,46 +337,88 @@ cand AS (
 -- nên chỉ cần tìm trong những ô 10 phút có ứng viên thay vì cả thời hạn lưu.
 winner AS (
   SELECT event_id, argMin(
-      tuple(agent_id, group_id, hostname, class_uid, activity_id, time, ingest_time, expires_at, raw, stream, severity_id),
+      tuple(agent_id, group_id, hostname, stream, class_uid, activity_id, status_id, severity_id,
+        user_name, src_ip, time, ingest_time, expires_at, raw),
       tuple(received_at, ingest_time, ingest_attempt_id)) AS w
   FROM eligible
   WHERE toStartOfTenMinutes(time) IN (SELECT toStartOfTenMinutes(time) FROM cand)
     AND event_id IN (SELECT event_id FROM cand)
   GROUP BY event_id
 ),
-matched AS (
-  SELECT event_id, w,
-    -- Bộ dịch pipe sinh một phần tử cho mỗi luật trong lô: số thứ tự luật khi khớp, 0 khi không.
-    -- arrayJoin tách mỗi luật đã khớp thành một dòng.
-    arrayJoin(arrayFilter(r -> r > 0, [
-      if(w.4 = 1007 AND w.5 = 1
-          AND JSONExtractString(w.9, 'process', 'cmd_line') ILIKE {p1:String}
-          AND JSONExtractString(w.9, 'process', 'cmd_line') ILIKE {p2:String}, 1, 0),
-      if(w.4 = 2004 AND w.10 = 'ALERT', 2, 0)
-    ])) AS rule_no
+-- Trả lại tên cột cũ, để một điều kiện của bộ dịch pipe chạy được ở cả cand lẫn matched.
+chosen AS (
+  SELECT event_id, w.1 AS agent_id, w.2 AS group_id, w.3 AS hostname, w.4 AS stream, w.5 AS class_uid,
+    w.6 AS activity_id, w.7 AS status_id, w.8 AS severity_id, w.9 AS user_name, w.10 AS src_ip,
+    w.11 AS time, w.12 AS ingest_time, w.13 AS expires_at, w.14 AS raw
   FROM winner
-  -- Áp lại lát trên bản được chọn: bản gửi lại của sự kiện cũ không thành sự kiện mới.
-  WHERE w.7 >= {from:DateTime64(3, 'UTC')} AND w.7 < {to:DateTime64(3, 'UTC')}
+),
+matched AS (
+  SELECT *,
+    -- Bộ dịch pipe sinh một phần tử cho mỗi luật trong lô: số thứ tự luật khi khớp, 0 khi không.
+    -- arrayJoin tách mỗi luật đã khớp thành một dòng. ifNull: trường vắng mặt thì phép so là sai.
+    arrayJoin(arrayFilter(r -> r > 0, [
+      if((ifNull(class_uid = {p1:Int64}, 0) AND ifNull(activity_id = {p2:Int64}, 0)
+          AND ifNull(JSONExtract(raw, 'process', 'cmd_line', 'Nullable(String)') ILIKE {p3:String}, 0)
+          AND ifNull(JSONExtract(raw, 'process', 'cmd_line', 'Nullable(String)') ILIKE {p4:String}, 0)), 1, 0),
+      if((ifNull(class_uid = {p5:Int64}, 0) AND ifNull(toString(stream) ILIKE {p6:String}, 0)), 2, 0)
+    ])) AS rule_no
+  FROM chosen
+  -- Áp lại phạm vi nhóm và lát trên bản được chọn: bản gửi lại của sự kiện cũ không thành sự kiện mới.
+  WHERE ({all_groups:Bool} OR group_id IN {groups:Array(UUID)})
+    AND ingest_time >= {from:DateTime64(3, 'UTC')} AND ingest_time < {to:DateTime64(3, 'UTC')}
+),
+described AS (
+  SELECT rule_no, event_id, toString(agent_id) AS agent, toString(group_id) AS agent_group,
+    leftUTF8(hostname, 255) AS host,
+    toUnixTimestamp64Milli(time) AS time_ms, toUnixTimestamp64Milli(expires_at) AS expires_ms,
+    severity_id AS severity, JSONExtractInt(raw, 'disposition_id') AS disposition,
+    -- Các giá trị tạo nên thực thể, chỉ tính cho dòng đã khớp. Các luật cùng cách gộp dùng chung một nhánh.
+    multiIf(
+      rule_no IN (1), [ifNull(lowerUTF8(toString(agent_id)), '')],
+      rule_no IN (2), [ifNull(lowerUTF8(toString(agent_id)), ''),
+        ifNull(lowerUTF8(JSONExtract(raw, 'finding_info', 'types', 1, 'Nullable(String)')), '')],
+      []) AS entity,
+    -- Đối tượng theo bảng bên dưới; hash, tài khoản và hai địa chỉ IP làm tương tự.
+    multiIf(
+      class_uid = 1007, JSONExtractRaw(raw, 'process', 'file'),
+      class_uid = 1005, JSONExtractRaw(raw, 'module', 'file'),
+      class_uid = 1006, JSONExtractRaw(raw, 'job', 'file'),
+      class_uid = 2004, JSONExtractRaw(raw, 'evidences', 1, 'file'),
+      JSONExtractRaw(raw, 'file')) AS file,
+    leftUTF8(JSONExtractString(file, 'path'), 512) AS file_path
+  -- Cắt trước khi đọc JSON lấy đối tượng. {max} là M + 1, để phân biệt "đúng M" với "bị cắt".
+  FROM (SELECT * FROM matched LIMIT {max:UInt32} BY rule_no)
 )
-SELECT rule_no, event_id, w.1 AS agent_id, w.2 AS group_id, w.3 AS hostname,
-  toUnixTimestamp64Milli(w.6) AS time_ms, toUnixTimestamp64Milli(w.8) AS expires_ms,
-  w.11 AS severity_id,
-  -- Các giá trị tạo nên thực thể, chỉ tính cho dòng đã khớp. Các luật cùng cách gộp dùng chung một nhánh.
-  multiIf(
-    rule_no IN (1), [toString(w.1)],
-    rule_no IN (2), [toString(w.1), JSONExtractString(w.9, 'finding_info', 'types', 1)],
-    []) AS entity
-FROM matched
+SELECT * EXCEPT (file), count() OVER (PARTITION BY rule_no) AS total
+FROM (SELECT * FROM described ORDER BY rule_no, event_id LIMIT {max:UInt32} BY rule_no)
+-- Luật vượt M chỉ gửi một dòng để báo, vì kết quả của nó đằng nào cũng bỏ.
+QUALIFY total < {max:UInt32} OR row_number() OVER (PARTITION BY rule_no ORDER BY event_id) = 1
 ORDER BY rule_no, event_id
-LIMIT {max:UInt32} BY rule_no -- M + 1 dòng cho mỗi luật, để phân biệt "đúng M" với "bị cắt".
 FORMAT JSONEachRow
 ```
 
 - **Vì sao tìm theo ô 10 phút.** `events` sắp theo nhóm rồi giờ phát sinh, nên tìm theo `event_id` thì phải đọc cả kho. Bản sao của một sự kiện giữ nguyên giờ phát sinh, nên chỉ cần mở các ô có ứng viên. Không giới hạn theo giờ nhận, vì 06.4 mục 5 yêu cầu xét mọi bản sao kể cả khi giờ nhận khác nhau.
 - Lô nhiều luật không thêm điều kiện vào `cand`: 50 điều kiện chạy hai lần tốn hơn phần tiết kiệm được (225 ms so với 95 ms khi thử lát 1 giây). Việc quét bù và chạy thử chỉ có một luật và lát dài, nên thêm điều kiện vào `cand`.
 - Thực thể tính ở bước cuối, chỉ cho dòng đã khớp. Tính ngay trong vòng của từng luật làm lô 50 luật chậm gấp ba (330 ms so với 105 ms).
-- Bước cuối còn trả `disposition_id` và các đối tượng của `edr.observables` (IP, tài khoản, tệp, SHA-256), cũng chỉ tính cho dòng đã khớp. Câu trên và câu ở mục 4.5 chưa có hai phần này (việc mở 11).
-- Đọc gọn thay dòng `LIMIT` cuối bằng `LIMIT 5 BY rule_no, entity` rồi `LIMIT {max:UInt32}`.
+- **Vì sao luật vượt M chỉ gửi một dòng.** 5.001 dòng của một luật quá rộng đủ làm phản hồi vượt 4 MiB. Khi đó cả lô bị coi là quá nặng và phải đọc lại lát ngắn hơn, dù chỉ một luật có lỗi (mục 4.2).
+- Đọc gọn thay `LIMIT` trong `described` bằng `ORDER BY rule_no, entity, event_id LIMIT 5 BY rule_no, entity`; `LIMIT {max:UInt32} BY rule_no` bên ngoài giữ nguyên.
+- Giá trị của `edr.observables` lấy ở chỗ khác nhau tuỳ lớp OCSF, theo ánh xạ của [06.4 mục 3](04-luoc-do-su-kien.md). Tên trong cảnh báo luôn như cột đầu của bảng, để SOC tìm một tệp hay một tài khoản không phải biết lớp sự kiện. Chuỗi cắt ở 512 ký tự ngay tại kho. Câu đếm ở mục 4.5 chưa trả phần này, thêm ở bước 6.
+
+| Tên trong cảnh báo | Lớp sự kiện | Đọc từ |
+| --- | --- | --- |
+| `file.name`, `file.path`, `file.hash.sha256` | 1007 tiến trình | `process.file` |
+| | 1005 nạp DLL | `module.file` |
+| | 1006 tác vụ hẹn giờ | `job.file` |
+| | 2004 cảnh báo tại máy | `evidences[0].file` |
+| | Lớp khác, gồm 1001 tạo tệp và 7002 cách ly | `file` |
+| `user.name` | 1007 tiến trình | `process.user.name` |
+| | 1006 tác vụ hẹn giờ | `job.user.name` |
+| | 201004 dịch vụ Windows | `win_service.service_start_name` |
+| | Lớp khác, gồm 3002 đăng nhập | Cột `user_name` |
+| `src_endpoint.ip` | Mọi lớp | Cột `src_ip` |
+| `dst_endpoint.ip` | Mọi lớp | `dst_endpoint.ip` |
+
+SHA-256 là phần tử của `hashes` có `algorithm_id` bằng 3.
 
 ### 4.5 Câu đếm
 
@@ -508,6 +556,9 @@ Không lấy được phạm vi thì không đọc kho và giữ mốc. Phạm v
 | Lát 1 giây, chưa có chỉ mục và giới hạn giờ | khoảng 7 giây |
 | Một luật lọc: lát 1 giây / 5 phút (60.000 sự kiện, JSON trung bình 862 byte) | 70 ms / 165 ms, 156 MiB |
 | Lô 50 luật lọc đọc JSON: lát 1 giây / 5 phút | 105 ms / 575 ms, 158 MiB |
+| Bản triển khai (23/12/2026), 1,44 triệu dòng, lô 50 luật có trả đối tượng: lát 1 giây / 5 phút | 76 ms / 1,0 giây |
+| Như trên, câu không trả đối tượng và chưa cắt sớm: lát 1 giây / 5 phút | 65 ms / 1,1 giây |
+| Bản triển khai, một luật khớp cả 60.000 sự kiện của lát 5 phút | 0,18 giây, tối đa 162 MiB |
 | Luật đếm cửa sổ 10 phút: lát 5 giây / 5 phút | 145 ms / 185 ms, 31 MiB |
 | Luật đếm lát 60 giây, cửa sổ 1 giờ / 6 giờ / 24 giờ | 0,19 / 0,45 / 1,4 giây, tối đa 138 MiB |
 | Một IP dò 300 lần mỗi giây, cửa sổ có 180.000 sự kiện | 750 ms, 267 MiB, trả 1.500 sự kiện mới |
@@ -978,10 +1029,11 @@ type Slice struct {
 	Compact  bool      // Đọc gọn (mục 4.2): không hết bộ nhớ, nhưng kết quả có thể thiếu.
 }
 
-// Scan chạy một lô chương trình trên slice. Kết quả gồm các sự kiện khớp và danh sách
-// chương trình vượt M; kết quả của chương trình vượt M không dùng được. ErrTooHeavy khi
-// quá thời gian hoặc bộ nhớ, *ProgramError khi câu truy vấn hỏng, lỗi khác là lỗi hạ tầng.
-func (v *View) Scan(ctx context.Context, programs []pipe.Program, slice Slice) (Result, error)
+// Scan chạy một lô chương trình trên slice. limit là M của mục 4.2. Kết quả gồm các sự
+// kiện khớp và danh sách chương trình vượt M; chương trình vượt M không có kết quả nào.
+// ErrTooHeavy khi quá thời gian, bộ nhớ hoặc 4 MiB phản hồi, *ProgramError khi câu truy
+// vấn hỏng, lỗi khác là lỗi hạ tầng.
+func (v *View) Scan(ctx context.Context, programs []pipe.Program, slice Slice, limit int) (Result, error)
 
 // Horizon trả mốc đọc an toàn, giờ hiện tại của kho, thời hạn lưu ngắn nhất và dài nhất (mục 4.3).
 func (s *Store) Horizon(ctx context.Context) (Horizon, error)
@@ -1023,7 +1075,7 @@ func (l *Ledger) Rewind(ctx context.Context, lot *Lot, horizon time.Time) error
 func (l *Ledger) FlushDue(ctx context.Context) (int, error)
 ```
 
-**`pipe`** có hai hàm: `Parse(text)` trả cây truy vấn hoặc danh sách lỗi có vị trí, và `Compile(query, use)` trả `Program` cho luật lọc hoặc luật đếm. `Program` mang đoạn điều kiện SQL và tham số, không mang giá trị ghép sẵn.
+**`pipe`** có ba hàm: `Parse(text)` trả cây truy vấn hoặc danh sách lỗi có vị trí; `Compile(query, entityFields)` trả `Program`, hoặc lỗi khi trường thực thể không có trong danh mục; `Fields()` trả tên mọi trường. Bước 6 thêm tham số chọn luật lọc hay luật đếm. `Program.Where(bind)` sinh đoạn điều kiện SQL: mỗi giá trị đi qua hàm `bind` của `eventread`, hàm này giữ giá trị làm tham số và trả chỗ đặt `{pN:Kiểu}`, nên không giá trị nào nằm trong câu SQL.
 
 Mỗi tiến trình có 2 goroutine cho luật lọc, 1 cho luật đếm, 1 cho quét bù và chạy thử, 1 gửi cooldown, 1 gửi outbox, 1 dọn dẹp. Goroutine gửi outbox được đánh thức ngay sau mỗi lần ghi, và tự kiểm mỗi giây phòng khi lỡ tín hiệu. Tất cả dừng theo context của `app.Run`; lượt đang đọc bị huỷ thì mốc giữ nguyên.
 
@@ -1417,8 +1469,8 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | **Đã xong** (22/12/2026). Test Phase 2 giữ nguyên và xanh; mã cũ và mã mới gửi cùng câu truy vấn, trả cùng kết quả trên 60 truy vấn đối chiếu |
 | 3 | Migration `00002`, tài khoản `edr_detection` | **Đã xong** (22/12/2026). `test/integration/detection_store_test.go` kiểm quyền, mốc đứng yên khi có INSERT chậm, không dòng nào hiện ra dưới mốc đã công bố khi 6 INSERT chạy chồng nhau, và chỉ mục trên dữ liệu đã có |
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy. **Đã xong** (22/12/2026). `test/integration/detectionengine` kiểm hai nhóm ca đó; `make lab-smoke` kiểm dịch vụ sẵn sàng, khôi phục rồi chạy lại |
-| 5 | Luật lọc chạy trọn tới topic `alert`, luật `certutil` tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
-| 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên và ca lab 6 đạt |
+| 5 | Luật lọc chạy trọn tới topic `alert`, luật `certutil` tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md). Chia hai PR: (a) điều kiện pipe và `eventread.Scan`; (b) vòng chạy, gửi outbox, seed, fixture `certutil` | (a) **Đã xong** (23/12/2026): `test/integration/detection_scan_test.go` kiểm nhóm ca đọc kho và pipe trên ClickHouse thật. (b) Ca lab 1–3 đạt. **Hết việc 3.1** |
+| 6 | Luật đếm: phần `stats count by` của `internal/pipe`, câu đếm trong `eventread.Scan` | Đối chiếu ngẫu nhiên và ca lab 6 đạt |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
 | 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |
 | 9 | Luật chuyển thẳng, ba luật mẫu, đo tải | Ca lab 4–5 đạt |
@@ -1439,5 +1491,5 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 8 | **Bản cài và Máy.** Thực thể mặc định là bản cài, vì sự kiện chỉ có `agent_id`. Máy cài lại Agent trong ngày sẽ có hai cảnh báo. Alert Management có thể nối hai bản cài về một Máy khi hiển thị. **Đã giải quyết** (người dùng, 22/12/2026, khi duyệt 06.19): vẫn là hai cảnh báo; bộ lọc theo Máy của trang Cảnh báo hiện cả hai (06.19 mục 6.2). | Mục 8.1 | Dev backend | Khi viết 06.19 |
 | 9 | **Trần số luật và kích thước thật.** Các trần ở mục 4.2 và 4.7 suy từ máy phát triển và dữ liệu tổng hợp. | R7 (03c) | Dev backend | Bước 9 |
 | 10 | **Ngưỡng đếm trên 500.** Câu đếm trả và lưu từng sự kiện của cửa sổ, nên N bị giới hạn ở 500. Luật cần ngưỡng hàng nghìn, ví dụ quét cổng, phải có cách đếm không lưu từng sự kiện. **Đã chốt** (người dùng, 22/12/2026): giữ trần 500 cho Phase 3. Còn mở: cách đếm cho ngưỡng lớn hơn. | Mục 3.3, 4.2 | Dev backend | Khi có luật cần tới |
-| 11 | **Đối tượng theo từng lớp sự kiện.** Câu lọc và câu đếm phải trả đối tượng (`observables`) và `disposition_id`. Cần bảng trường nguồn của từng lớp OCSF, ví dụ tệp nằm ở `file` hay `process.file`, rồi đo lại thời gian của lô 50 luật. | Mục 4.4, 4.5, 8.2 | Dev backend | Bước 5 |
-| 12 | **Chứng chỉ nội bộ hai chiều.** Từ bước 7, Detection engine vừa gọi Agent Management vừa nhận lời gọi của API Gateway. `internal/platform/mtls` chỉ nhận chứng chỉ có một mục đích: client hoặc server. **Đề xuất của người viết, chưa chốt:** cấp hai cặp khoá trong hai thư mục, giữ quy tắc một mục đích, để lộ khoá của phía nhận không dùng được để gọi Agent Management. | Mục 10 · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) | Dev backend | Bước 7 |
+| 11 | **Đối tượng theo từng lớp sự kiện.** Câu lọc và câu đếm phải trả đối tượng (`observables`) và `disposition_id`. Cần bảng trường nguồn của từng lớp OCSF, ví dụ tệp nằm ở `file` hay `process.file`, rồi đo lại thời gian của lô 50 luật. **Đã giải quyết** (23/12/2026) cho câu lọc: bảng ở mục 4.4, số đo ở mục 4.7. Câu đếm dùng lại bảng này ở bước 6. | Mục 4.4, 4.5, 8.2 | Dev backend | Bước 5 |
+| 12 | **Chứng chỉ nội bộ hai chiều.** Từ bước 7, Detection engine vừa gọi Agent Management vừa nhận lời gọi của API Gateway. `internal/platform/mtls` chỉ nhận chứng chỉ có một mục đích: client hoặc server. **Đề xuất của người viết, chưa chốt:** cấp hai cặp khoá trong hai thư mục, giữ quy tắc một mục đích, để lộ khoá của phía nhận không dùng được để gọi Agent Management. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất này. | Mục 10 · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) | Dev backend | Bước 7 |
