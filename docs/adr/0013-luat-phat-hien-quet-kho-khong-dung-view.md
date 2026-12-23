@@ -6,6 +6,8 @@ Status: accepted (người dùng, 22/12/2026, khi duyệt [LLD 06.16](../06-thie
 
 Từ 04.3 v0.14, luật chỉ đọc. Detection engine quét phần mới của `events` theo giờ ghi kho, luật tức thời mỗi giây, luật theo lịch theo chu kỳ của nó. Cả hai đi chung một đường đọc: tới mốc đọc an toàn do ClickHouse trả về, bỏ phạm vi bị chặn sau khôi phục, bỏ dòng hết hạn và bản sao. Kết quả khớp, cảnh báo đang gộp, bản tin chờ gửi và mốc của luật nằm trong một giao dịch PostgreSQL của Detection engine. Nhờ vậy lượt quét dừng giữa chừng không làm mất và cũng không đếm lặp.
 
+**Mở rộng 23/12/2026** (người dùng, grill Phase 3, Q13): IoC cũng đối chiếu bằng lượt quét, không gắn nhãn trong lần ghi. Lý do như trên: bảng tra IoC nằm trong view ghi mà lỗi thì mọi lần ghi sự kiện dừng theo.
+
 ## Considered Options
 
 - **Giữ view, bật thiết lập bỏ qua lỗi của view.** Thiết lập này áp cho mọi view của lần `INSERT`, kể cả view ghi chính. Sự kiện hỏng sẽ mất mà không ai biết.

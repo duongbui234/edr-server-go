@@ -6,7 +6,7 @@
 BEGIN;
 SET LOCAL ROLE :"migration_role";
 
--- Bằng chứng TS-AUD-02. Service cấp UUID trước giao dịch để dùng lại khi phục hồi.
+-- Bằng chứng kiểm toán. Service cấp UUID trước giao dịch để dùng lại khi phục hồi.
 CREATE TABLE audit_events (
   id           uuid PRIMARY KEY,                 -- UUID bằng chứng của đúng một lần thao tác.
   occurred_at  timestamptz(0) NOT NULL,           -- Giờ quyết định theo server, tới giây.

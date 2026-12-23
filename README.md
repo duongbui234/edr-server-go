@@ -2,9 +2,9 @@
 
 Dự án cá nhân: phần server của một hệ thống phát hiện và ứng phó trên máy trạm (EDR), viết bằng Go, kèm tài liệu thiết kế tiếng Việt. Chưa có agent Windows thật; agent giả lập (`edr-agent-sim`) đóng vai này qua đúng hợp đồng công khai.
 
-- Tài liệu: [`docs/`](docs/) — [kế hoạch triển khai](docs/04-ke-hoach-trien-khai-backend-va-console.md), LLD nháp trong [`docs/06-thiet-ke-chi-tiet/`](docs/06-thiet-ke-chi-tiet/README.md), quyết định kiến trúc trong [`docs/adr/`](docs/adr/).
+- Tài liệu: [`docs/`](docs/) — [kiến trúc backend](docs/03-kien-truc-backend.md) (đọc trước), [kế hoạch triển khai](docs/04-ke-hoach-trien-khai-backend-va-console.md), LLD nháp trong [`docs/06-thiet-ke-chi-tiet/`](docs/06-thiet-ke-chi-tiet/README.md), quyết định kiến trúc trong [`docs/adr/`](docs/adr/).
 - Thuật ngữ: [`GLOSSARY.md`](GLOSSARY.md).
-- Trích dẫn dạng "04.1", "04.2", "04.3 mục 9.6" hay "TS-DET-06" trỏ tới tài liệu kiến trúc cũ không nằm trong repo. Chúng chỉ ghi lại nguồn của quyết định; mã, ADR và LLD trong repo là bản đúng.
+- Trích dẫn dạng "04.3 mục 9.6" trỏ tới mục 9.6 của [trang kiến trúc backend](docs/03-kien-truc-backend.md). "04.1" hay "04.2" là mã của tài liệu cũ không nằm trong repo; [phụ lục của trang đó](docs/03-kien-truc-backend.md#phụ-lục-các-mã-cũ-còn-được-dẫn) cho biết đọc gì thay.
 - Spec và ticket đang làm: [`.scratch/`](.scratch/).
 - Hướng dẫn cho người và agent AI làm việc trong repo: [`AGENTS.md`](AGENTS.md).
 
@@ -19,7 +19,7 @@ Dự án cá nhân: phần server của một hệ thống phát hiện và ứn
 
 Cần Go (phiên bản trong `go.mod`), Docker có Compose v2, `make`.
 
-**Ảnh binary Vector đã vá.** Image `edr-vector` chép binary Vector đã vá từ package public `ghcr.io/duongbui234/edr-vector-bin`, ghim theo digest ([ADR 0012](docs/adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)). `make images`, `make test`, `make check` và các lab `make lab-*` đều build image này và kéo ảnh mà không cần đăng nhập GHCR, chỉ cần mạng tới `ghcr.io`.
+**Ảnh binary Vector đã vá.** Image `edr-vector` chép binary Vector đã vá từ package `ghcr.io/duongbui234/edr-vector-bin`, ghim theo digest ([ADR 0012](docs/adr/0012-binary-vector-da-va-qua-ghcr-ghim-digest.md)). `make images`, `make test`, `make check` và các lab `make lab-*` đều build image này và kéo ảnh mà không cần đăng nhập GHCR, chỉ cần mạng tới `ghcr.io`.
 
 Máy arm64 hoặc làm việc offline: build công thức ở máy (lần đầu vài chục phút), rồi đặt biến mà lệnh in ra trước các lệnh trên. Makefile, Compose và `test/integration` dùng ảnh đó thay ảnh ghim. Với `make check`, thêm `VECTOR_BIN_CHECK_FLAGS=--offline` để bước kiểm ảnh ghim không hỏi GHCR.
 
@@ -29,7 +29,8 @@ export EDR_VECTOR_BIN_IMAGE=edr-vector-bin:<tag lệnh trên in ra>
 ```
 
 ```sh
-make check       # đủ các bước của CI: hợp đồng protobuf, ảnh Vector ghim, lint, test, quét bí mật, kiểm Console, lab mTLS, image, smoke test, lab-events, lab-upgrade, lab-console
+make check-fast  # trước mỗi lần đẩy code: hợp đồng protobuf, lint, unit test; khoảng 20 giây khi đã có cache
+make check       # đủ các bước của CI, khoảng 25 phút: thêm ảnh Vector ghim, test tích hợp, quét bí mật, kiểm Console, lab mTLS, smoke test, lab-events, lab-upgrade, lab-console
 make proto-generate  # sinh lại gen/ sau khi sửa proto/
 make lab-smoke   # dựng lab Compose (PostgreSQL, Redpanda, ClickHouse, Vector và các service) và chạy smoke test
 make lab-upgrade # thử nâng cấp dữ liệu và danh tính KT-05 từ Phase 0 trong project Compose tạm

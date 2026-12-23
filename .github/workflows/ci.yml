@@ -1,6 +1,9 @@
 # CI của EDR Server. Chạy trên mọi PR và mọi lần push lên main.
-# Mỗi job gọi một target của Makefile; "make check" chạy đủ các target đó trên máy.
+# Mỗi job gọi một target của Makefile; "make check" chạy đủ các bước đó trên máy.
 # PR chỉ được merge khi mọi job xanh (quy ước trunk-based, spec Phase 0).
+#
+# PR chỉ sửa tài liệu chỉ chạy changes, proto, vector-pin và secrets. Các job còn
+# lại hiện "skipped", GitHub tính là đạt. Push lên main luôn chạy đủ mọi job.
 name: ci
 
 on:
@@ -9,8 +12,9 @@ on:
     branches: [main]
 
 # Chỉ cấp quyền đọc mã nguồn cho token của workflow (nguyên tắc quyền tối thiểu).
-# Không job nào cần packages: read hay đăng nhập ghcr.io: package binary Vector
-# đã vá (edr-vector-bin, ADR 0012) là public từ 21/12/2026, kéo ẩn danh được.
+# Không job nào xin packages: read hay đăng nhập ghcr.io: các job kéo binary
+# Vector đã vá (edr-vector-bin) ẩn danh, nên package đó phải public (ADR 0012,
+# việc còn mở 6).
 # Chỉ workflow vector-image xin packages: write để đẩy ảnh.
 permissions:
   contents: read
@@ -21,6 +25,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Quyết định các job dài có phải chạy không. Job này đỏ thì các job chờ nó bị
+  # bỏ qua, nhưng cả lượt CI vẫn đỏ.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      # "true" khi lượt này phải chạy đủ, "false" khi PR chỉ sửa tài liệu.
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Trên PR, HEAD là commit merge thử của GitHub; HEAD^1 là main. Hai
+          # commit đủ để so ra danh sách tệp của PR.
+          fetch-depth: 2
+      - run: make ci-scope-selftest
+      - id: scope
+        # "shell: bash" bật pipefail: git diff lỗi thì job đỏ, không thành danh
+        # sách rỗng.
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | tee /dev/stderr | scripts/ci-scope.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "code=true" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  # Chạy cả trên PR chỉ sửa tài liệu: proto-sync so khối protobuf trong LLD 06.1
+  # với proto/.
   proto:
     runs-on: ubuntu-latest
     steps:
@@ -39,46 +72,15 @@ jobs:
 
   # Ảnh binary Vector đang ghim phải khớp công thức (Dockerfile công thức, bản
   # vá): đổi bản vá mà quên build và ghim lại thì đỏ ở đây, trước khi các job
-  # dài kéo ảnh cũ. Chỉ đọc manifest và nhãn trên GHCR (ẩn danh, package
-  # public), không kéo layer.
+  # dài kéo ảnh cũ. Chỉ đọc manifest và nhãn trên GHCR (ẩn danh, cần
+  # package public), không kéo layer.
   vector-pin:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - run: make vector-bin-check
 
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: make lint
-
-  test:
-    runs-on: ubuntu-latest
-    # go test tự dừng ở 30 phút (Makefile, kèm stack goroutine); hạn job
-    # chừa thêm cho setup-go và kéo image của testcontainers.
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - run: make test
-
-  console:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.22.1
-          cache: npm
-          cache-dependency-path: web/console/package-lock.json
-      - run: make console-check lab-console
-
+  # Chạy trên mọi PR: tài liệu cũng có thể lỡ chứa bí mật, và repo này public.
   secrets:
     runs-on: ubuntu-latest
     steps:
@@ -88,7 +90,55 @@ jobs:
           fetch-depth: 0
       - run: make secrets
 
+  lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make lint
+
+  # "make test" chia ra năm máy: bốn phần của gói test/integration (gói này
+  # chiếm gần hết thời gian) và mọi gói còn lại. scripts/test-shard.sh bảo đảm
+  # mỗi test nằm trong đúng một phần.
+  test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      # Một phần đỏ thì các phần khác vẫn chạy hết, để thấy đủ lỗi trong một lượt.
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4, rest]
+    # go test tự dừng ở 30 phút (scripts/test-shard.sh, kèm stack goroutine); hạn
+    # job chừa thêm cho setup-go và kéo image của testcontainers.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make test-shard SHARD=${{ matrix.shard }}
+
+  console-check:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - run: make console-check
+
   lab-mtls:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -97,27 +147,41 @@ jobs:
           go-version-file: lab/mtls/go.mod
       - run: make lab-mtls
 
-  images:
+  # Bốn lab dưới đây dùng cùng dải IP cố định của mạng ingress, nhưng mỗi job có
+  # máy riêng nên chạy song song được. Không có job build image riêng: lab-smoke
+  # build đủ các image đó bằng "up --build".
+  lab-console:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # Build image rồi chạy Playwright trên lab thật. Quá hạn này là treo.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: make images
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      - run: make lab-console
 
   lab-events:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # Phần Compose vài phút sau khi build image; các test tích hợp đặt tên
-    # dựng container riêng và có ca chờ hạn lưu rút ngắn. Quá hạn này là treo.
-    timeout-minutes: 45
+    # Build image rồi vài phút phần Compose. Quá hạn này là treo.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      # Phần 2 của lab-events chạy go test trên Redpanda, Vector, ClickHouse ghim.
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
       # Project Compose tạm tự dọn khi xong, kể cả khi lỗi (in log trước khi dọn).
       - run: make lab-events
+        env:
+          # Bỏ phần 2: các test Go đó nằm trong test/integration, job test đã chạy.
+          EDR_LAB_EVENTS_GO_TESTS: "0"
 
   lab-smoke:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # Smoke thường chạy vài phút (build image, kéo image kho, dựng lab hai
     # lần). Quá hạn này là có bước treo: dừng job để log khi lỗi còn đọc được,
@@ -125,22 +189,30 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with:
-          # lab-upgrade lấy mã Phase 0 bằng git archive.
-          fetch-depth: 0
       # lab-smoke tự tạo .env với mật khẩu ngẫu nhiên, build image, dựng lab và kiểm.
       - run: make lab-smoke
-      # Lab nâng cấp cần dùng lại dải IP cố định của mạng ingress.
-      - run: make lab-down
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.22.1
-          cache: npm
-          cache-dependency-path: web/console/package-lock.json
-      - run: make lab-upgrade
       - name: Log của lab khi lỗi
         if: failure()
         run: scripts/compose.sh logs --no-color
       - name: Dọn lab
         if: always()
         run: make lab-clean
+
+  lab-upgrade:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    # Build image của ba đời mã rồi nâng cấp lần lượt. Quá hạn này là treo.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # lab-upgrade lấy mã của các phase trước bằng git archive.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+      # Project Compose tạm tự dọn khi xong, kể cả khi lỗi.
+      - run: make lab-upgrade

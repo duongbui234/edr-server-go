@@ -1,6 +1,6 @@
 # Build và đẩy image binary Vector đã vá (edr-vector-bin) lên GHCR (ADR 0012;
-# quyết định người dùng 21/12/2026). Package public từ 21/12/2026: CI và máy
-# dev kéo ảnh không cần đăng nhập. Image edr-vector trong
+# quyết định người dùng 21/12/2026). Package phải public để CI và máy dev kéo
+# ảnh không cần đăng nhập. Image edr-vector trong
 # deploy/docker/service.Dockerfile chép binary từ ảnh này theo digest ghim,
 # nên CI và lab không phải biên dịch Rust (trước đây mỗi job mất hơn 15 phút
 # và hết hạn hoặc hết đĩa).
@@ -30,10 +30,9 @@ on:
 
 # Quyền tối thiểu: đọc mã nguồn, ghi package GHCR. Không xin id-token và
 # attestations: provenance SLSA do BuildKit gắn vào chính ảnh (provenance:
-# mode=max ở bước build). Khi tệp này được viết, repo còn private nên GitHub
-# artifact attestation (actions/attest-build-provenance) cần Enterprise Cloud;
-# repo public từ 21/12/2026 thì dùng được, thêm vào là việc còn mở của ADR
-# 0012, chưa chốt.
+# mode=max ở bước build). GitHub artifact attestation
+# (actions/attest-build-provenance) ở repo private cần Enterprise Cloud, repo
+# public thì không; thêm vào là việc còn mở 5 của ADR 0012, chưa chốt.
 permissions:
   contents: read
   packages: write

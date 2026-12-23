@@ -1079,7 +1079,7 @@ Hạn chứng chỉ CA và chứng chỉ agent theo 04.3 mục 9.7. Đề xuất
 | Khoá | ECDSA P-384 | ECDSA P-384 | ECDSA P-384 (của agent) |
 | Subject CN | `EDR Server Internal CA` | tên dịch vụ gateway | `agent_id` |
 | SAN | — | DNS và IP của gateway | URI `urn:edr:agent:<agent_id>` |
-| Hạn | 20 năm | 1 năm | 10 năm (đặt được trong cấu hình để thử `TS-COM-01`–`03`) |
+| Hạn | 20 năm | 1 năm | 10 năm (đặt được trong cấu hình để thử chứng chỉ hết hạn) |
 | `BasicConstraints` | `CA:TRUE, pathlen:0` | `CA:FALSE` | `CA:FALSE` |
 | `KeyUsage` | `keyCertSign`, `cRLSign` | `digitalSignature` | `digitalSignature` |
 | `ExtKeyUsage` | — | `serverAuth` | `clientAuth` |
@@ -1166,7 +1166,7 @@ Rà soát ngày 09/12/2026 theo 04.3 v0.7, 04.2 v0.11 và 06.1 bản nháp 07/12
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
 | 1 | **Gọi lại cùng `install_id` với khoá khác.** 04.3 mục 10.2 chỉ yêu cầu cùng `install_id` thì trả kết quả cũ. `EnrollResponse` có bí mật mã gỡ, nên chỉ kiểm `install_id` thì ai biết `install_id` cũng lấy được bí mật này. Kế hoạch việc mở 11 đề xuất so **cùng CSR**; bản nháp so **cùng khoá công khai** (SHA-256 của SubjectPublicKeyInfo). Chỉ người giữ khoá riêng mới ký được CSR có khoá đó, nên hai cách chặn như nhau; so khoá thì agent gửi lại được CSR tạo lại từ cùng khoá (ví dụ sau khi đổi tên máy). **Đã đưa vào bản nháp, chưa chốt**: mục "Giao dịch đăng ký" bước 2, mã `INSTALL_ID_CONFLICT`. Đề nghị Techlead đưa quy tắc vào 04.3. | 04.3, mục 9.2 và 10.2 · [kế hoạch việc mở 11](../04-ke-hoach-trien-khai-backend-va-console.md) | Techlead | Trước việc 1.3 |
-| 2 | **Giới hạn Enroll theo IP.** Ngưỡng, cửa sổ, đếm chung giữa các bản Gateway hay riêng (04.3 mục 10.2 để LLD 1.0 chốt). Qua HTTP proxy (`TS-COM-09`), mọi máy sau proxy chung một IP (06.1). | 04.3, mục 9.2 bước 3 và 10.2 | Dev backend | Trước việc 1.3 |
+| 2 | **Giới hạn Enroll theo IP.** Ngưỡng, cửa sổ, đếm chung giữa các bản Gateway hay riêng (04.3 mục 10.2 để LLD 1.0 chốt). Qua HTTP proxy, mọi máy sau proxy chung một IP (06.1). | 04.3, mục 9.2 bước 3 và 10.2 | Dev backend | Trước việc 1.3 |
 | 3 | **Thứ tự thu hồi và giao dịch commit muộn.** Đọc theo `revocation_seq > after_seq` có thể bỏ qua một dòng lấy số nhỏ nhưng commit sau. **Đã đưa vào bản nháp, chưa chốt**: dựa vào nạp lại toàn bộ mỗi 5 phút. Phương án chặt hơn: cấp số trong một bảng đếm khoá dòng, hoặc Gateway đọc lùi một khoảng an toàn. | 04.3, mục 9.7 bước 8 | Dev backend | Trước ticket 08 |
 | 4 | **Vị trí giao thức Enroll.** 04.3 mục 9.2 dẫn "06.1 mục 4.1"; 06.1 ghi mã lỗi Enroll thuộc 06.11. **Đã đưa vào bản nháp, chưa chốt**: giao thức đặt ở 06.11. Chốt nơi đặt khi đối chiếu với thư mục 06 chính thức. | 04.3, mục 9.2 · [06.1, việc mở 4](01-giao-tiep-agent-server.md) | Techlead | Khi đối chiếu 06 chính thức |
 | 5 | **Giữ chỗ `RenewCert`.** 04.3 mục 9.2 ghi `.proto` giữ chỗ cho gia hạn. Chọn: thêm RPC trả `UNIMPLEMENTED` ngay, hoặc chỉ ghi chú và để `buf breaking` bảo vệ khi thêm sau. | 04.3, mục 9.2 và 9.7 | Techlead | Trước khi phát proto cho đội agent |

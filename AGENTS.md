@@ -5,17 +5,20 @@
 edr-server-go is a personal project: the backend (EDR Server) of an endpoint detection and response system, written in Go, with its design documents in Vietnamese. One person owns every decision; "người dùng" in a document means that owner.
 
 - `docs/` holds the design documents.
+  - `03-kien-truc-backend.md` = 04.3, the backend architecture: containers, topics, flows, data stores. Its diagrams are the SVG files in `images/kien-truc/`.
   - `04-ke-hoach-trien-khai-backend-va-console.md` is the plan for building the backend and Web Console, phase by phase.
   - `06-thiet-ke-chi-tiet/` holds the low-level designs (LLD) of the EDR Server; its README lists them.
   - `adr/` holds the architecture decisions, `phase/` the reading guide of each finished phase.
-- Citations of 00–03, 04.1, 04.2, 04.3 and 05 ("04.3 mục 9.6") point to earlier architecture documents that are not part of this repository. They stay as a record of where a decision came from. When a citation and this repository disagree, the code, the ADRs and the LLDs win. Do not add new citations of those documents; explain the reason in place, or write an ADR.
+- "04.3 mục 9.6" cites section 9.6 of `docs/03-kien-truc-backend.md`. "04.3 v0.N" names a version of the page it replaced, which is not in this repository.
+- Citations of 00–03, 04.1, 04.2 and 05 point to earlier documents that are not part of this repository. They stay as a record of where a decision came from; the appendix of 04.3 says what to read instead. Do not add new citations of those documents; explain the reason in place, or write an ADR.
 - Backend code is one Go module. ADR 0001 gives its layout and the container boundaries `depguard` enforces; a new container needs its own rule in `.golangci.yml`. Contracts are one buf module in `proto/`. ADR 0003 gives its rules, including the hand-written contract parts in `internal/contract/` and the Go version pinned in three places that move together. After editing a `.proto`, run `make proto-generate` and commit `gen/` too.
 - `lab/` holds small Go learning labs, not product code. `lab/mtls/uplink.proto` is a copy of the 06.1 proto; `make proto-sync` fails when they drift apart.
 - There is no real Windows agent. `internal/agentsim/` simulates one through the public contract only.
 
 ## How the Documents Fit Together
 
-- The LLDs and ADRs are the source of truth for the design. An LLD that needs a different container, topic or flow than the ADRs describe adds or changes an ADR first. The owner reviews an LLD before coding.
+- 04.3 is the overview; the LLDs hold the detail of each part and the ADRs the reasons for the decisions. An LLD that needs a different container, topic or flow changes 04.3 first, with an ADR when the decision is hard to reverse. The owner reviews an LLD before coding.
+- Each flow in 04.3 mục 9 opens with a `Hiện trạng` line saying what runs on `main`. A change that finishes or adds part of a flow updates that line, and the matching diagram when a dashed box becomes real.
 - "bản 01/04" and M1 in older text name the first planned release.
 - When pages disagree, the newest dated decision governs. Bringing another page in line is a separate change.
 
@@ -23,8 +26,8 @@ edr-server-go is a personal project: the backend (EDR Server) of an endpoint det
 
 These are cited across documents and code.
 
-- A1–A8 (agent blocks), S1–S9 (server blocks) and L0–L5 (flows) come from 04.1, `TS-XXX-NN` and `R#` from the older requirement and risk lists. They are labels only; the definitions are not in this repository.
-- LLD sections are cited by number from code comments. Keep the numbering stable; a retired number stays vacant. If renumbering is unavoidable, record the old→new mapping in the change log.
+- S1–S8 (server blocks) are defined in 04.3 mục 1. A1–A8 (agent blocks), L0–L5 (flows) and `R#` have a one-line meaning in the appendix of 04.3. `TS-XXX-NN` survives only in comments of released migrations; do not add new ones.
+- Sections of 04.3 (and the steps inside its flows) and of the LLDs are cited by number from code comments. Keep the numbering stable; a retired number stays vacant. If renumbering is unavoidable, record the old→new mapping in the change log.
 - Rows of the "Việc còn mở" tables are cited by number ("việc mở 13"). Mark a resolved row in place with `**Đã chốt**` and its source; keep the row. A row whose proposal is written into the draft but not yet decided says so in place (`**Đã đưa vào bản nháp, chưa chốt**`) and stays open.
 
 ## Naming
@@ -57,9 +60,11 @@ Decisions in the body follow the same split: `Đã chốt (người dùng, dd/mm
 
 ## Build, Test and Lab
 
-`make check` runs every CI step; the `check` target in `Makefile` lists them, and `.github/workflows/ci.yml` runs the same targets. `test` (for `test/integration/`), `secrets` and the `lab-*`/`images` targets need Docker.
+Before each push, run `make check-fast` (protobuf contract, lint, unit tests; about 20 seconds with a warm cache) and leave the rest to CI. `make check` runs every CI step in about 25 minutes; run it when you change the lab, Compose or a migration and want the failure before CI does. The `check` target in `Makefile` lists the steps, and `.github/workflows/ci.yml` runs the same ones, with `test` split over several machines by `scripts/test-shard.sh`. `check-fast` (for the outbox test of `internal/identityaccess`), `test`, `secrets` and the `lab-*`/`images` targets need Docker.
 
-The `edr-vector` image copies a patched Vector binary from the public package `ghcr.io/duongbui234/edr-vector-bin`, pinned by digest in `ARG EDR_VECTOR_BIN_IMAGE` of `deploy/docker/service.Dockerfile` (ADR 0012); every target that builds it (`images`, `test`, `lab-*`, `check`) pulls it anonymously. Offline, or on arm64, run `make vector-bin` and export the `EDR_VECTOR_BIN_IMAGE` it prints; Makefile, Compose and `test/integration` pass it as a build arg, and `VECTOR_BIN_CHECK_FLAGS=--offline` keeps `make vector-bin-check` off the registry. The recipe is `deploy/docker/vector-bin.Dockerfile` plus `deploy/vector/kafka-source-delivery.patch`; changing a byte of either, comments included, means running the `vector-image` workflow and pinning the digest from its job summary, or `make vector-bin-check` fails in CI.
+A pull request that touches only documents (`*.md`, `docs/**/*.svg`, `.scratch/`) runs only `changes`, `proto`, `vector-pin` and `secrets`; the other jobs show as skipped, which counts as passed. `scripts/ci-scope.sh` decides this. When a build, test or lab starts reading a file it lists as a document, change the script and its selftest in the same commit. A push to `main` always runs every job.
+
+The `edr-vector` image copies a patched Vector binary from the package `ghcr.io/duongbui234/edr-vector-bin`, pinned by digest in `ARG EDR_VECTOR_BIN_IMAGE` of `deploy/docker/service.Dockerfile` (ADR 0012); every target that builds it (`images`, `test`, `lab-*`, `check`) pulls it anonymously, so the package must stay public. Offline, or on arm64, run `make vector-bin` and export the `EDR_VECTOR_BIN_IMAGE` it prints; Makefile, Compose and `test/integration` pass it as a build arg, and `VECTOR_BIN_CHECK_FLAGS=--offline` keeps `make vector-bin-check` off the registry. The recipe is `deploy/docker/vector-bin.Dockerfile` plus `deploy/vector/kafka-source-delivery.patch`; changing a byte of either, comments included, means running the `vector-image` workflow and pinning the digest from its job summary, or `make vector-bin-check` fails in CI.
 
 `make lab-smoke` builds the images, starts the Compose lab and checks it; `scripts/lab-smoke.sh` is the list of what it checks. Run any other compose command against the lab with `scripts/compose.sh <args>`. Gotchas the scripts do not explain: stores (Redpanda, ClickHouse, Vector) sit on an internal `data` network apart from `backend`, and a service joins `data` only in the phase that first uses a store. Redpanda reads cluster properties from a file only when the cluster is first created, so the one-shot `redpanda-config` service sets them on every `up`. The PostgreSQL init script runs only on an empty volume. Run the simulated agent with `scripts/compose.sh run --rm -e EDR_AGENT_SIM_ENROLL_TOKEN=<token> agent-sim enroll` (or `kt05`, `fetch-package`), after `scripts/compose.sh exec agent-management /app/edr-agent-management token create`.
 

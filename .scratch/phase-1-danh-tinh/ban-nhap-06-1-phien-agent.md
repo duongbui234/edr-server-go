@@ -238,7 +238,7 @@ Ràng buộc dữ liệu thiết kế gồm một con trỏ phiên hiện hành 
 
 ## 6. Hai đường kết nối và ca nghiệm thu
 
-Kịch bản TS-COM-09 dùng hai lần cài độc lập, mỗi lần có trạng thái cài đặt, danh tính và hàng đợi riêng. Lần một nối trực tiếp, lần hai chỉ được nối HTTP proxy lab. Agent gửi `CONNECT <gateway-host>:8443` tới proxy. Sau khi proxy chấp nhận đường hầm, Agent bắt tay TLS tới chính Gateway, kiểm DNS/SAN và Agent CA giống đường trực tiếp. Proxy chuyển byte đường hầm. Đăng ký dùng TLS chỉ xác thực server. gRPC `Connect` qua HTTP/2 và `GET /pkg/agent/{version}/{file}` đều cần mTLS. Các client đăng ký, gRPC phiên và tải gói áp dụng cùng chính sách proxy. Khi proxy lỗi, giữ dữ liệu và thử lại qua proxy. [06.1, “Một cổng cho đăng ký, phiên và tải gói”](../../docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md) · [Agent giả lập, tải gói](../../internal/agentsim/package.go)
+Kịch bản qua HTTP proxy dùng hai lần cài độc lập, mỗi lần có trạng thái cài đặt, danh tính và hàng đợi riêng. Lần một nối trực tiếp, lần hai chỉ được nối HTTP proxy lab. Agent gửi `CONNECT <gateway-host>:8443` tới proxy. Sau khi proxy chấp nhận đường hầm, Agent bắt tay TLS tới chính Gateway, kiểm DNS/SAN và Agent CA giống đường trực tiếp. Proxy chuyển byte đường hầm. Đăng ký dùng TLS chỉ xác thực server. gRPC `Connect` qua HTTP/2 và `GET /pkg/agent/{version}/{file}` đều cần mTLS. Các client đăng ký, gRPC phiên và tải gói áp dụng cùng chính sách proxy. Khi proxy lỗi, giữ dữ liệu và thử lại qua proxy. [06.1, “Một cổng cho đăng ký, phiên và tải gói”](../../docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md) · [Agent giả lập, tải gói](../../internal/agentsim/package.go)
 
 | Ca thử dự kiến | Dữ kiện cần quan sát qua interface |
 | --- | --- |

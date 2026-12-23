@@ -11,17 +11,16 @@
 # Image chỉ chứa binary Vector đã vá (ADR 0012), build một lần từ công thức
 # deploy/docker/vector-bin.Dockerfile bằng workflow vector-image rồi ghim theo
 # digest: build edr-vector chỉ kéo ảnh này, không biên dịch Rust. Package GHCR
-# public từ 21/12/2026, nên máy build kéo ảnh không cần đăng nhập.
+# phải public để máy build kéo ảnh không cần đăng nhập.
 # Ghi đè khi offline hoặc máy arm64: "make vector-bin" build công
 # thức ở máy rồi đặt biến môi trường EDR_VECTOR_BIN_IMAGE theo lệnh đó in ra;
 # Makefile, Compose và test/integration chuyển biến này thành build arg.
 # Đổi công thức thì phải ghim lại dòng dưới; "make vector-bin-check" báo đỏ
 # nếu tag hoặc nhãn mã băm công thức của ảnh ghim không khớp. ARG đặt trước
 # FROM đầu tiên để dòng FROM của tầng vector-bin dùng được.
-# Ảnh đang ghim build ở máy dev ngày 22/12/2026 (tag -local-20261222) khi dự
-# án đổi tên; thay bằng bản do workflow vector-image build khi CI chạy được
-# (ADR 0012, việc còn mở 6).
-ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-d398530ad9ae-local-20261222@sha256:aeaf0903659d73ebeeb9248183ff73814d4d2df12257973dd3612eb2c75fb5d8
+# Ảnh đang ghim do workflow vector-image build ngày 22/12/2026 (run
+# 51085150851, ADR 0012).
+ARG EDR_VECTOR_BIN_IMAGE=ghcr.io/duongbui234/edr-vector-bin:0.54.0-d398530ad9ae@sha256:9ebd56073b551f516378a55c78bb9ee1175640f71f5484306ca3c1c0649cf495
 
 # ---- Tầng build Web Console: Node chỉ dùng lúc build, không đi vào image cuối. ----
 # Ghim tag và digest như tầng Go. Bản build là tệp tĩnh mà API Gateway phục vụ;

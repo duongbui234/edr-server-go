@@ -23,7 +23,7 @@ Người dùng chọn từ chối hàng đợi đã nghỉ (19/12/2026). Đã đ
 
 Người dùng chốt ngày 19/12/2026. Đã đưa vào 04.3 v0.11 mục 9.9, 12.3 và 16, [ADR 0011](../../docs/adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md) và các LLD.
 
-- Khôi phục PostgreSQL trong lab là bảo trì có kế hoạch: dừng Agent Gateway, Agent Management và Event Search trước khi restore. Phần thiếu bằng chứng giữ chặn. Cờ bảo trì ngoài database, phát hiện restore tự động, chụp bằng chứng và cách ly để Phase 7, vì khôi phục là chỉ tiêu B+ (TS-REL-08) chưa xếp Mốc.
+- Khôi phục PostgreSQL trong lab là bảo trì có kế hoạch: dừng Agent Gateway, Agent Management và Event Search trước khi restore. Phần thiếu bằng chứng giữ chặn. Cờ bảo trì ngoài database, phát hiện restore tự động, chụp bằng chứng và cách ly để Phase 7, vì khôi phục chưa xếp Mốc.
 - Event Search chọn lần ghi đầu theo `received_at` trước `ingest_time`, vì hai bản sao trong cùng khối INSERT có cùng `ingest_time`.
 - Event sink giữ thử lại không giới hạn mặc định của Vector khi cả ClickHouse lỗi tạm thời, ghi là ngoại lệ với CODING_STANDARDS. Bản ghi sai lược đồ tách sang DLQ trước khi ghi kho.
 

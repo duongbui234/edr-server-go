@@ -8,7 +8,7 @@
 
 - [x] Lệnh admin init nhận tên và mật khẩu nhập ẩn hoặc đọc mật khẩu từ tệp bí mật trong lab tự động. Không có mật khẩu mặc định. Lưu mật khẩu bằng Argon2id, kiểm độ dài tối thiểu 12 và chấp nhận mật khẩu dài 64 ký tự.
 - [x] Thử khởi tạo hai lần, đồng thời và sau restart. Chỉ tạo một Administrator đầu tiên và giữ nguyên mật khẩu đã đặt.
-- [x] Thư viện ghi kiểm toán dùng giao dịch của bên gọi, chỉ lưu các trường TS-AUD-02 được phép. Kiểm bản ghi khởi tạo, bật và tắt kiểm toán khi khởi động và tắt có kiểm soát. Không lộ mật khẩu, mã phiên, token, khoá hoặc bí mật mã gỡ.
+- [x] Thư viện ghi kiểm toán dùng giao dịch của bên gọi, chỉ lưu các trường được phép ở 06.23 mục 4. Kiểm bản ghi khởi tạo, bật và tắt kiểm toán khi khởi động và tắt có kiểm soát. Không lộ mật khẩu, mã phiên, token, khoá hoặc bí mật mã gỡ.
 - [x] Gây lỗi ghi kiểm toán thì không tạo tài khoản, có log và metric vận hành. Khi nghiệp vụ thất bại, ghi lý do bằng giao dịch riêng sau khi huỷ giao dịch chính.
 - [x] Thử bằng role runtime trên bảng kiểm toán thật. Thêm bản ghi được, đọc, sửa, xoá, làm trống và đổi cấu trúc đều bị chặn. Kiểm cả trên volume nâng cấp.
 - [x] Identity & Access chạy được trong lab theo ranh giới container, cấu hình, kiểm tra sẵn sàng và quy tắc import chung của backend.
