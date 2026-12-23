@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { phase2EventClasses } from "./class-labels";
-import { eventClasses, eventFilterParams, eventHostname, slowIngest } from "./contracts";
+import { eventClasses, eventFilterParams, eventHostname, eventsAround, slowIngest } from "./contracts";
 
 const defaults = { agentID: "", classUID: "", basis: "event", from: "", to: "" };
 
@@ -22,6 +22,21 @@ describe("bộ lọc tra cứu sự kiện", () => {
       .toThrow("Giờ kết thúc phải sau giờ bắt đầu.");
     expect(() => eventFilterParams({ ...defaults, from: "2026-10-19T12:00", to: "2026-12-19T12:00" }))
       .toThrow("Khoảng tra cứu tối đa 30 ngày.");
+  });
+});
+
+describe("Mở trong Sự kiện từ một cảnh báo", () => {
+  const agent = "7dcff4ce-88bf-463e-8482-e9bf56ed7af1";
+
+  it("điền bản cài và khoảng từ 15 phút trước lần đầu tới 15 phút sau lần cuối", () => {
+    expect(Object.fromEntries(eventsAround(agent, "2026-12-23T02:00:00.000Z", "2026-12-23T02:41:00.000Z")))
+      .toEqual({ agent_id: agent, from: "2026-12-23T01:45:00.000Z", to: "2026-12-23T02:56:00.000Z" });
+  });
+
+  it("cảnh báo kéo dài hơn giới hạn tra cứu thì giữ 30 ngày gần lần cuối nhất", () => {
+    const params = eventsAround(agent, "2026-09-01T00:00:00.000Z", "2026-12-23T00:00:00.000Z");
+    expect(params.get("to")).toBe("2026-12-23T00:15:00.000Z");
+    expect(params.get("from")).toBe("2026-11-23T00:15:00.000Z");
   });
 });
 

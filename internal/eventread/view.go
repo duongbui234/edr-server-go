@@ -193,6 +193,49 @@ func (v *View) ByID(ctx context.Context, id string) (Event, error) {
 	return rows[0].event()
 }
 
+// Ref chỉ một sự kiện đã biết trước ID và giờ phát sinh, ví dụ sự kiện mẫu của
+// một cảnh báo.
+type Ref struct {
+	EventID string    // ID logic 64 ký tự hex. Bên gọi phải đã kiểm khuôn.
+	Time    time.Time // Giờ phát sinh. Kho chỉ tìm ở đúng giờ này nên không phải quét cả bảng; sai giờ thì không thấy.
+}
+
+// ByRefs trả lần ghi đầu của các sự kiện trong refs mà lượt đọc được xem, không
+// theo thứ tự nào. Sự kiện thiếu, đang chặn, hết hạn hay ngoài nhóm thì không có
+// trong kết quả. Giờ chỉ thu hẹp chỗ tìm: các bản sao của một sự kiện có cùng
+// giờ phát sinh, nên lần ghi đầu không bị sót (06.19 mục 6.4).
+//
+//   - refs: các sự kiện cần đọc; rỗng thì trả rỗng mà không chạm kho.
+//   - withRaw: thêm JSON OCSF đầy đủ, chỉ cho chi tiết một sự kiện.
+//
+// Trả lỗi của kho hoặc của ctx; khi lỗi không trả sự kiện nào.
+func (v *View) ByRefs(ctx context.Context, refs []Ref, withRaw bool) ([]Event, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	ids, times := make([]string, len(refs)), make([]string, len(refs))
+	for i, ref := range refs {
+		ids[i] = "'" + ref.EventID + "'" // ID đã kiểm là hex, không thoát được khỏi dấu nháy.
+		times[i] = "'" + ref.Time.UTC().Format(storeTime) + "'"
+	}
+	params := maps.Clone(v.base)
+	params["ids"] = "[" + strings.Join(ids, ",") + "]"
+	params["times"] = "[" + strings.Join(times, ",") + "]"
+	rows, err := v.store.query(ctx, pickedSQL(withRaw)+" FORMAT JSONEachRow", params, len(refs))
+	if err != nil {
+		return nil, err
+	}
+	events := make([]Event, 0, len(rows))
+	for _, row := range rows {
+		e, err := row.event()
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	return events, nil
+}
+
 // LastIngest trả giờ ghi kho của sự kiện mới nhất của một bản cài, để Console
 // cho biết máy còn gửi dữ liệu hay không. Trả giờ rỗng của Go khi bản cài chưa
 // có sự kiện nào đọc được, hoặc lỗi của kho.
@@ -212,17 +255,32 @@ func (v *View) LastIngest(ctx context.Context, agent uuid.UUID) (time.Time, erro
 // khớp trong khi lần ghi đầu thì không. withRaw thêm JSON OCSF, chỉ cho chi tiết:
 // danh sách không trả cột này và đọc nó tốn bộ nhớ.
 func chosenSQL(where string, withRaw bool) string {
+	return eligibleSQL + `, candidates AS (
+    SELECT DISTINCT event_id FROM eligible WHERE ` + where + `
+)` + firstWriteSQL("eligible WHERE event_id IN candidates", where, withRaw)
+}
+
+// pickedSQL trả câu chọn lần ghi đầu của các sự kiện trong tham số ids, chỉ tìm
+// ở các giờ phát sinh trong tham số times. Điều kiện giờ phải nằm ngay ở bước
+// chọn lần ghi đầu: lọc theo event_id một mình không dùng được khoá sắp xếp của
+// bảng, nên kho sẽ quét hết.
+func pickedSQL(withRaw bool) string {
+	return eligibleSQL + firstWriteSQL(`eligible WHERE time IN {times:Array(DateTime64(3, 'UTC'))} AND event_id IN {ids:Array(FixedString(64))}`, inScope, withRaw)
+}
+
+// firstWriteSQL trả phần đuôi chung của chosenSQL và pickedSQL: chọn lần ghi đầu
+// của mỗi event_id trên nguồn source (tên bảng tạm kèm điều kiện), rồi áp where
+// lên bản thắng.
+func firstWriteSQL(source, where string, withRaw bool) string {
 	raw, firstRaw := "", ""
 	if withRaw {
 		raw, firstRaw = ", raw", ", first.10 AS raw"
 	}
-	return eligibleSQL + `, candidates AS (
-    SELECT DISTINCT event_id FROM eligible WHERE ` + where + `
-), first_write AS (
+	return `, first_write AS (
     SELECT event_id, argMin(
         tuple(agent_id, group_id, hostname, class_uid, status_id, ocsf_version, time, received_at, ingest_time` + raw + `),
         tuple(received_at, ingest_time, ingest_attempt_id)) AS first
-    FROM eligible WHERE event_id IN candidates GROUP BY event_id
+    FROM ` + source + ` GROUP BY event_id
 ), chosen AS (
     SELECT event_id, first.1 AS agent_id, first.2 AS group_id, first.3 AS hostname, first.4 AS class_uid,
            first.5 AS status_id, first.6 AS ocsf_version, first.7 AS time, first.8 AS received_at, first.9 AS ingest_time` + firstRaw + `

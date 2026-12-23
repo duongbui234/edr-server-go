@@ -36,10 +36,13 @@ const (
 //
 // Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
 type EventSearchServiceClient interface {
-	// ReadEvents đọc danh sách sự kiện, một sự kiện theo event_id, hoặc giờ
-	// ghi kho cuối của một bản cài, trong phạm vi nhóm của actor và ẩn các số
-	// nằm trong phạm vi chặn. Lỗi: INVALID_ARGUMENT (EVENT_TIME_RANGE_LIMIT,
-	// EVENT_PAGE_LIMIT, bộ lọc hay cursor sai), RESOURCE_EXHAUSTED
+	// ReadEvents đọc danh sách sự kiện, một sự kiện theo event_id, nhiều sự kiện
+	// theo ID kèm giờ (refs), hoặc giờ ghi kho cuối của một bản cài, trong phạm vi
+	// nhóm của actor và ẩn các số nằm trong phạm vi chặn. Với refs, ID không đọc
+	// được chỉ vắng mặt trong kết quả, không thành NOT_FOUND. Lỗi: INVALID_ARGUMENT
+	// (EVENT_TIME_RANGE_LIMIT, EVENT_PAGE_LIMIT, bộ lọc hay cursor sai, refs rỗng,
+	// quá 50 hoặc có ID, giờ sai, event_time đi với loại khác event_id),
+	// RESOURCE_EXHAUSTED
 	// (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT), NOT_FOUND (sự kiện
 	// không có hoặc ngoài phạm vi), UNAVAILABLE (EVENT_QUERY_TIMEOUT, kho
 	// không trả lời, ảnh chụp phạm vi chặn thiếu).
@@ -84,10 +87,13 @@ func (c *eventSearchServiceClient) ReadCollection(ctx context.Context, in *ReadC
 //
 // Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
 type EventSearchServiceServer interface {
-	// ReadEvents đọc danh sách sự kiện, một sự kiện theo event_id, hoặc giờ
-	// ghi kho cuối của một bản cài, trong phạm vi nhóm của actor và ẩn các số
-	// nằm trong phạm vi chặn. Lỗi: INVALID_ARGUMENT (EVENT_TIME_RANGE_LIMIT,
-	// EVENT_PAGE_LIMIT, bộ lọc hay cursor sai), RESOURCE_EXHAUSTED
+	// ReadEvents đọc danh sách sự kiện, một sự kiện theo event_id, nhiều sự kiện
+	// theo ID kèm giờ (refs), hoặc giờ ghi kho cuối của một bản cài, trong phạm vi
+	// nhóm của actor và ẩn các số nằm trong phạm vi chặn. Với refs, ID không đọc
+	// được chỉ vắng mặt trong kết quả, không thành NOT_FOUND. Lỗi: INVALID_ARGUMENT
+	// (EVENT_TIME_RANGE_LIMIT, EVENT_PAGE_LIMIT, bộ lọc hay cursor sai, refs rỗng,
+	// quá 50 hoặc có ID, giờ sai, event_time đi với loại khác event_id),
+	// RESOURCE_EXHAUSTED
 	// (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT), NOT_FOUND (sự kiện
 	// không có hoặc ngoài phạm vi), UNAVAILABLE (EVENT_QUERY_TIMEOUT, kho
 	// không trả lời, ảnh chụp phạm vi chặn thiếu).

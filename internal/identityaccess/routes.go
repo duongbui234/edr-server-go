@@ -34,6 +34,8 @@ var routeActions = map[string]string{
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.
 	"GET " + events.LastIngestPath:            am.MachinesReadAction, // Kiểm quyền với bản cài của Máy.
+	"GET " + alerts.AlertEventsPath:           events.EventsRead,     // Nội dung sự kiện mẫu của một cảnh báo.
+	"GET " + alerts.AlertMatchesPath:          events.EventsRead,     // Mọi sự kiện của một cảnh báo.
 	"POST " + am.RevokeCertificatePath:        am.EmergencyRevokeAction,
 	"GET " + am.EnrollmentRequestsPath:        am.EnrollmentReadAction,
 	"GET " + am.EnrollmentRequestPath:         am.EnrollmentReadAction,

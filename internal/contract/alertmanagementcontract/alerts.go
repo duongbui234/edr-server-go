@@ -15,6 +15,12 @@ const (
 	AlertsPath = "/api/v1/alerts"
 	// AlertPath: tuyến REST đọc hồ sơ một cảnh báo, chuyển sang GetAlert.
 	AlertPath = AlertsPath + "/{alert_id}"
+	// AlertEventsPath: tuyến REST đọc nội dung các sự kiện mẫu của một cảnh báo.
+	// Đòi quyền đọc sự kiện.
+	AlertEventsPath = AlertPath + "/events"
+	// AlertMatchesPath: tuyến REST đọc mọi sự kiện của một cảnh báo, 50 dòng một
+	// trang. Đòi quyền đọc sự kiện.
+	AlertMatchesPath = AlertPath + "/matches"
 	// AlertsRead: hành động phân quyền của hai tuyến đọc. Cả ba vai trò được làm;
 	// phạm vi nhóm do Alert Management áp.
 	AlertsRead = "alerts.read"

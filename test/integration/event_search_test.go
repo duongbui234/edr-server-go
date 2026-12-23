@@ -408,6 +408,19 @@ func TestEventSearchAuditCommit(t *testing.T) {
 	require.Contains(t, details, `"from":`)
 	require.Contains(t, details, `"to":`)
 	require.NotContains(t, details, "synthetic-content-not-for-audit")
+
+	// Đọc sự kiện của một cảnh báo: kiểm toán ghi từng ID đã hỏi.
+	byRefs := &es.ReadEventsRequest{Actor: req.Actor, Holds: req.Holds, Query: &es.ReadEventsRequest_Refs{Refs: &es.EventRefs{
+		Items: []*es.EventRef{{EventId: event.EventID, Time: timestamppb.New(now.Add(-time.Hour - time.Minute))}},
+	}}}
+	out, err = srv.ReadEvents(t.Context(), byRefs)
+	require.NoError(t, err)
+	require.Len(t, out.GetItems(), 1)
+	err = eventSearchOwnerDB.QueryRowContext(t.Context(), `
+		SELECT details FROM audit_events WHERE actor_id = $1 AND details ? 'event_ids'`, user).Scan(&details)
+	require.NoError(t, err)
+	require.Contains(t, details, event.EventID)
+	require.Contains(t, details, `"rows": 1`)
 	_, err = eventSearchRuntimeDB.ExecContext(t.Context(), "SELECT details FROM audit_events")
 	require.ErrorContains(t, err, "permission denied")
 	_, err = eventSearchOwnerDB.ExecContext(t.Context(), "REVOKE INSERT ON audit_events FROM event_search_runtime")
@@ -490,4 +503,115 @@ func TestEventSearchQueryBudget(t *testing.T) {
 	lateCtx, cancelLate := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancelLate()
 	require.Equal(t, codes.DeadlineExceeded, status.Code(read(lateCtx, user)))
+}
+
+// TestEventSearchReadsByRefs đọc sự kiện của một cảnh báo theo ID kèm giờ phát
+// sinh (06.19 mục 6.4): chỉ trả sự kiện đọc được trong phạm vi nhóm, không lộ
+// phần đang chặn hay đã hết hạn, và không quét cả kho.
+func TestEventSearchReadsByRefs(t *testing.T) {
+	t.Parallel()
+	store := startEventStore(t, eventStoreOptions{})
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	agent, groupA, groupB := uuid.NewString(), uuid.NewString(), uuid.NewString()
+
+	// 200.000 dòng nền của cùng nhóm, giờ phát sinh trải đều 6 ngày, tức khoảng
+	// 25 khối 8.192 dòng. Một lượt đọc quét cả bảng sẽ đọc đủ 200.000 dòng.
+	store.queryAsAdmin(t, fmt.Sprintf(`INSERT INTO edr.events
+		(event_id, agent_id, group_id, queue_epoch, record_seq, stream, time, received_at, ingest_time, expires_at, raw)
+		SELECT lower(hex(SHA256(toString(number)))), generateUUIDv4(), '%s', repeat('0', 32), number, 'TELEMETRY',
+			now64(3, 'UTC') - INTERVAL 6 DAY + toIntervalMillisecond(number * 2592) AS at, now64(3, 'UTC'), at,
+			now64(3, 'UTC') + INTERVAL 7 DAY, '{}'
+		FROM numbers(200000)`, groupA))
+	store.queryAsAdmin(t, "OPTIMIZE TABLE edr.events FINAL")
+
+	row := func(seq int64, group string, received time.Time) eventStoreRow {
+		return testStoreRow(agent, group, 1, seq, received)
+	}
+	first := row(1, groupA, now.Add(-time.Hour))
+	first.Hostname = "KT-05"
+	replay := first // Bản nhận lại muộn hơn, khác tên: lần ghi đầu phải thắng.
+	replay.Hostname, replay.ReceivedAt = "Tên sau", formatStoreTime(now.Add(-time.Minute))
+	old := row(2, groupA, now.Add(-72*time.Hour))
+	otherGroup := row(3, groupB, now.Add(-2*time.Hour))
+	held := row(4, groupA, now.Add(-3*time.Hour))
+	expired := row(5, groupA, now.Add(-7*24*time.Hour+time.Second))
+	store.insertAsSink(t, first, replay, old, otherGroup, held, expired)
+
+	srv, err := eventsearch.NewServer(store.httpURL, store.searchPassword, func() time.Time { return now }, 5*time.Second, nil, nil)
+	require.NoError(t, err)
+	ref := func(r eventStoreRow) *es.EventRef {
+		at, err := time.Parse("2006-01-02 15:04:05.000", r.Time)
+		require.NoError(t, err)
+		return &es.EventRef{EventId: r.EventID, Time: timestamppb.New(at)}
+	}
+	request := func(refs ...*es.EventRef) *es.ReadEventsRequest {
+		return &es.ReadEventsRequest{
+			Actor: &am.AdminActor{UserId: uuid.NewString(), Role: "read_only", Ip: "127.0.0.1", GroupIds: []string{groupA}},
+			Holds: &am.GetUplinkHoldsResponse{Complete: true, Holds: []*am.UplinkHold{{
+				AgentId: agent, Stream: uplink.Stream_STREAM_TELEMETRY, FirstSeq: 4, LastSeq: 4,
+			}}},
+			Query: &es.ReadEventsRequest_Refs{Refs: &es.EventRefs{Items: refs}},
+		}
+	}
+
+	wrongTime := ref(old)
+	wrongTime.Time = timestamppb.New(now)
+	out, err := srv.ReadEvents(t.Context(), request(ref(first), ref(old), ref(otherGroup), ref(held), ref(expired),
+		&es.EventRef{EventId: strings.Repeat("f", 64), Time: timestamppb.New(now)}))
+	require.NoError(t, err)
+	byID := map[string]*es.EventItem{}
+	for _, item := range out.GetItems() {
+		byID[item.GetEventId()] = item
+	}
+	require.Len(t, byID, 2, "khác nhóm, đang chặn, hết hạn và không có đều không trả")
+	require.Equal(t, "KT-05", byID[first.EventID].GetHostname(), "lần ghi đầu, không phải bản nhận lại")
+	require.Contains(t, byID, old.EventID)
+	require.Empty(t, byID[first.EventID].GetOcsfJson(), "đọc theo ID không kèm OCSF")
+
+	out, err = srv.ReadEvents(t.Context(), request(wrongTime))
+	require.NoError(t, err)
+	require.Empty(t, out.GetItems(), "giờ sai thì không tìm thấy, và không báo lỗi")
+
+	// Đọc số dòng kho đã quét cho đúng câu này.
+	store.queryAsAdmin(t, "SYSTEM FLUSH LOGS")
+	store.queryAsAdmin(t, "TRUNCATE TABLE system.query_log SETTINGS mutations_sync = 1")
+	_, err = srv.ReadEvents(t.Context(), request(ref(first), ref(old)))
+	require.NoError(t, err)
+	store.queryAsAdmin(t, "SYSTEM FLUSH LOGS")
+	read, err := strconv.Atoi(strings.TrimSpace(store.queryAsAdmin(t,
+		"SELECT max(read_rows) FROM system.query_log WHERE user = 'edr_event_search' AND type = 'QueryFinish'")))
+	require.NoError(t, err)
+	require.Positive(t, read)
+	require.Less(t, read, 60_000, "đọc hai sự kiện không được quét cả 200.000 dòng")
+
+	// Một sự kiện đọc theo ID kèm giờ: có OCSF, và cũng chỉ tìm ở giờ đó.
+	byEvent := request()
+	byEvent.Query = &es.ReadEventsRequest_EventId{EventId: first.EventID}
+	byEvent.EventTime = ref(first).GetTime()
+	store.queryAsAdmin(t, "TRUNCATE TABLE system.query_log SETTINGS mutations_sync = 1")
+	out, err = srv.ReadEvents(t.Context(), byEvent)
+	require.NoError(t, err)
+	require.Len(t, out.GetItems(), 1)
+	require.NotEmpty(t, out.GetItems()[0].GetOcsfJson())
+	store.queryAsAdmin(t, "SYSTEM FLUSH LOGS")
+	read, err = strconv.Atoi(strings.TrimSpace(store.queryAsAdmin(t,
+		"SELECT max(read_rows) FROM system.query_log WHERE user = 'edr_event_search' AND type = 'QueryFinish'")))
+	require.NoError(t, err)
+	require.Less(t, read, 60_000)
+	byEvent.EventTime = timestamppb.New(now)
+	_, err = srv.ReadEvents(t.Context(), byEvent)
+	require.Equal(t, codes.NotFound, status.Code(err))
+
+	// Số lượng và khuôn của ref được kiểm trước khi chạm kho.
+	for name, req := range map[string]*es.ReadEventsRequest{
+		"rỗng":      request(),
+		"quá 50":    request(slices.Repeat([]*es.EventRef{ref(first)}, 51)...),
+		"ID sai":    request(&es.EventRef{EventId: "abc", Time: timestamppb.New(now)}),
+		"thiếu giờ": request(&es.EventRef{EventId: first.EventID}),
+		"giờ đi kèm danh sách": {Actor: request().Actor, Holds: request().Holds, EventTime: timestamppb.New(now),
+			Query: &es.ReadEventsRequest_Filters{Filters: &es.EventFilters{}}},
+	} {
+		_, err := srv.ReadEvents(t.Context(), req)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), name)
+	}
 }

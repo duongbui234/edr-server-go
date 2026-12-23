@@ -3,9 +3,10 @@ import { useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
+import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
 import {
-  eventClasses, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventListSchema, eventStatuses, slowIngest,
+  eventClasses, eventDetailPath, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventListSchema, eventStatuses, slowIngest,
   type EventItem,
 } from "../events/contracts";
 import { EventFilters } from "../events/filters";
@@ -75,7 +76,7 @@ function EventList() {
                   {items.map((item) => <tr key={item.event_id} className="border-t border-border align-top">
                     {eventFields(item).map(([label, value]) => <td key={label} className="px-3 py-2.5">{value}</td>)}
                     <td className="max-w-48 px-3 py-2.5 wrap-anywhere">
-                      <Link className="text-primary underline" to={{ pathname: `/events/${item.event_id}`, search: params.toString() }}>
+                      <Link className="text-primary underline" to={eventDetailPath(item.event_id, item.time, params)}>
                         <code>{item.event_id}</code>
                       </Link>
                     </td>
@@ -96,17 +97,22 @@ function EventDetail({ eventID }: { eventID: string }) {
   const { request } = useAuth();
   const [params] = useSearchParams();
   const valid = eventIDSchema.safeParse(eventID).success;
+  // time chỉ thuộc trang chi tiết: gửi cho API, và bỏ khỏi bộ lọc khi quay về danh sách.
+  const time = params.get("time");
+  const filters = new URLSearchParams(params);
+  filters.delete("time");
   const detail = useQuery({
-    queryKey: ["event", eventID],
+    queryKey: ["event", eventID, time],
     enabled: valid,
     queryFn: async ({ signal }) => {
-      const item = eventDetailSchema.parse(await request<unknown>(`/events/${eventID}`, { signal }));
+      const query = time ? `?${new URLSearchParams({ time })}` : "";
+      const item = eventDetailSchema.parse(await request<unknown>(`/events/${eventID}${query}`, { signal }));
       if (item.event_id !== eventID) throw new Error("Chi tiết trả về sai ID sự kiện.");
       return item;
     },
   });
   return <section aria-labelledby="page-heading" className="space-y-4">
-    <Link className="text-sm text-primary underline" to={{ pathname: "/events", search: params.toString() }}>Về danh sách sự kiện</Link>
+    <Link className="text-sm text-primary underline" to={{ pathname: "/events", search: filters.toString() }}>Về danh sách sự kiện</Link>
     <h1 id="page-heading" tabIndex={-1} className="page-title">Chi tiết sự kiện</h1>
     {!valid ? <FormAlert>Mã sự kiện không hợp lệ.</FormAlert> : detail.isPending ? <p role="status">Đang tải chi tiết sự kiện…</p>
       : detail.isError ? <div className="space-y-2">
@@ -119,6 +125,17 @@ function EventDetail({ eventID }: { eventID: string }) {
             <dd className="mt-1 text-sm wrap-anywhere">{value}</dd>
           </div>)}
         </dl>
+        <section aria-labelledby="event-rules" className="space-y-2">
+          <h2 id="event-rules" className="text-base font-semibold">Luật đã khớp</h2>
+          {detail.data.matched_rules === null ? <p className="text-sm">Chưa đọc được các luật đã khớp.</p>
+            : detail.data.matched_rules.length === 0 ? <p className="text-sm">Không luật nào khớp sự kiện này.</p>
+              : <DetailTable label="Bảng luật đã khớp" columns={["Luật", "Phiên bản", "Khớp lúc", "Cảnh báo"]}
+                rows={detail.data.matched_rules.map((match) => ({ key: match.rule_id, cells: [
+                  <Link className="text-primary underline" to={`/rules/${match.rule_id}`}>{match.rule_name}</Link>,
+                  match.rule_version, machineTime(match.matched_at),
+                  match.alert_id ? <Link className="text-primary underline" to={`/alerts/${match.alert_id}`}>Mở cảnh báo</Link> : "Chạy thử",
+                ] }))} />}
+        </section>
         <div className="space-y-2">
           <h2 id="event-ocsf" className="text-base font-semibold">JSON OCSF</h2>
           <pre role="region" aria-labelledby="event-ocsf" tabIndex={0} className="max-h-[55dvh] overflow-auto rounded-lg border border-border bg-card p-4 text-sm">
