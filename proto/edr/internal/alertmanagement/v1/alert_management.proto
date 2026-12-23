@@ -1,0 +1,127 @@
+// Hợp đồng nội bộ API Gateway ↔ Alert Management (06.19 mục 9). API Gateway
+// đã kiểm phiên và quyền qua Identity & Access rồi gọi qua mTLS nội bộ. Lỗi
+// trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
+// internal/contract/alertmanagementcontract.
+//
+// Tệp này mới có phần đọc danh sách và chi tiết. Đếm, đổi trạng thái, xuất tệp
+// và các bộ lọc còn lại thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+syntax = "proto3";
+
+package edr.internal.alertmanagement.v1;
+
+import "google/protobuf/timestamp.proto";
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+
+// Mọi RPC áp phạm vi nhóm của actor: không có trong phạm vi thì coi như không có.
+service AlertManagementService {
+  // ListAlerts trả một trang cảnh báo trong phạm vi, mới nhận trước. Lỗi:
+  // PERMISSION_DENIED khi actor thiếu hoặc sai, INVALID_ARGUMENT khi bộ lọc hay
+  // cursor sai hoặc trang quá lớn (ALERT_PAGE_LIMIT), DEADLINE_EXCEEDED sau 5
+  // giây (ALERT_QUERY_TIMEOUT), UNAVAILABLE khi PostgreSQL không trả lời.
+  rpc ListAlerts(ListAlertsRequest) returns (ListAlertsResponse);
+  // GetAlert trả hồ sơ đầy đủ. Lỗi như ListAlerts, thêm NOT_FOUND
+  // (ALERT_NOT_FOUND) khi không có, đã xoá theo hạn hoặc ngoài phạm vi; không
+  // nói rõ là trường hợp nào. Mỗi lần trả NOT_FOUND ghi một dòng kiểm toán,
+  // không ghi được thì trả UNAVAILABLE.
+  rpc GetAlert(GetAlertRequest) returns (GetAlertResponse);
+}
+
+// Trạng thái xử lý, cùng nghĩa với cột alert.status.
+enum AlertStatus {
+  ALERT_STATUS_UNSPECIFIED = 0; // Không hợp lệ trong bộ lọc, không có trong phản hồi.
+  ALERT_STATUS_NEW = 1; // Mới: chưa ai nhận.
+  ALERT_STATUS_IN_PROGRESS = 2; // Đang xử lý.
+  ALERT_STATUS_RESOLVED = 3; // Đã xử lý.
+  ALERT_STATUS_FALSE_POSITIVE = 4; // Cảnh báo sai.
+}
+
+// Nơi phát hiện, cùng nghĩa với cột alert.source.
+enum AlertSource {
+  ALERT_SOURCE_UNSPECIFIED = 0; // Không dùng trong phản hồi.
+  ALERT_SOURCE_RULE = 1; // Luật trên server.
+  ALERT_SOURCE_IOC = 2; // Khớp IoC (06.17).
+  ALERT_SOURCE_ENDPOINT = 3; // Lớp bảo vệ trên máy báo lên.
+  ALERT_SOURCE_SYSTEM = 4; // Chính EDR Server: đăng ký, nhân bản, khoá tài khoản, luật lỗi.
+}
+
+// Bộ lọc của danh sách. Danh sách rỗng nghĩa là không lọc.
+message AlertFilter {
+  repeated AlertStatus statuses = 1; // Trạng thái cần lấy.
+}
+
+// Yêu cầu một trang cảnh báo.
+message ListAlertsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check, kèm phạm vi nhóm.
+  AlertFilter filter = 2; // Bộ lọc do người dùng chọn.
+  uint32 limit = 3; // 0 dùng 50, tối đa 100.
+  string cursor = 4; // Mốc phân trang mờ, không cấp quyền.
+}
+
+// Một trang cảnh báo.
+message ListAlertsResponse {
+  repeated Alert alerts = 1; // Mới nhận trước.
+  string next_cursor = 2; // Rỗng khi hết trang.
+}
+
+// Các trường của một dòng danh sách.
+message Alert {
+  string alert_id = 1; // 64 ký tự hex.
+  AlertSource source = 2; // Nơi phát hiện.
+  string rule_id = 3; // Luật, hoặc luật hệ thống ở 06.19 mục 3.2.
+  uint32 rule_version = 4; // Phiên bản cao nhất đã góp vào.
+  string title = 5; // Tên luật.
+  repeated string attack = 6; // Mã MITRE ATT&CK.
+  uint32 severity_id = 7; // 2 đến 5 theo OCSF.
+  uint32 risk_score = 8; // 0 đến 100.
+  repeated string entity_fields = 9; // Trường dùng để gộp.
+  string entity_value = 10; // Giá trị của các trường đó.
+  uint64 event_count = 11; // Số lần xuất hiện của cả cảnh báo, kể cả phần ngoài phạm vi.
+  bool partial = 12; // true: hiện "từ N lần trở lên".
+  google.protobuf.Timestamp first_seen_at = 13; // Giờ phát sinh sớm nhất.
+  google.protobuf.Timestamp last_seen_at = 14; // Giờ phát sinh muộn nhất.
+  google.protobuf.Timestamp last_received_at = 15; // Giờ nhận bản tin gần nhất, khoá sắp xếp.
+  AlertStatus status = 16; // Trạng thái hiện tại.
+  int64 status_seq = 17; // Gửi lại khi đổi trạng thái, để phát hiện hai người cùng sửa.
+  optional uint64 events_after_close = 18; // Số lần thêm sau khi đóng; vắng mặt khi đang mở.
+  uint32 agent_count = 19; // Số bản cài khác nhau trong phạm vi người xem.
+  string latest_hostname = 20; // Tên Máy thấy gần nhất trong phạm vi; rỗng khi không có hoặc chưa biết.
+}
+
+// Yêu cầu hồ sơ một cảnh báo.
+message GetAlertRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người gọi đã qua Check.
+  string alert_id = 2; // 64 ký tự hex.
+}
+
+// Hồ sơ đầy đủ. Số 5 dành cho sự kiện mẫu, số 7 cho lịch sử trạng thái (06.19
+// mục 9.1).
+message GetAlertResponse {
+  Alert alert = 1; // Các trường như ở danh sách.
+  string description = 2; // Mô tả luật.
+  repeated AlertAgent agents = 3; // Trong phạm vi, thấy gần nhất trước, tối đa 1.000. Tổng số ở alert.agent_count.
+  bool agents_outside_scope = 4; // true: còn Máy mà người xem không có quyền.
+  repeated AlertObservable observables = 6; // Tối đa 100, của cả cảnh báo.
+  repeated AlertPulse pulses = 8; // 200 bản tin gần nhất, mới trước, để vẽ nhịp xuất hiện.
+}
+
+// Một bản cài trong cảnh báo. Mỗi bản cài một dòng, kể cả khi nó đổi nhóm giữa
+// chừng: khi đó lấy lần thấy muộn nhất trong phạm vi.
+message AlertAgent {
+  string agent_id = 1; // Bản cài.
+  string group_id = 2; // Nhóm lúc nhận sự kiện; rỗng khi bản tin khuôn cũ không ghi.
+  string hostname = 3; // Tên lúc nhận sự kiện, rỗng nếu chưa biết.
+  google.protobuf.Timestamp last_seen_at = 4; // Giờ phát sinh muộn nhất trên bản cài này.
+}
+
+// Một đối tượng tìm được: IP, tài khoản, tệp, hash.
+message AlertObservable {
+  string name = 1; // Tên trường OCSF.
+  uint32 type_id = 2; // Loại theo OCSF.
+  string value = 3; // Giá trị, đã cắt ở 512 ký tự.
+}
+
+// Một bản tin đã cộng vào cảnh báo.
+message AlertPulse {
+  google.protobuf.Timestamp received_at = 1; // Giờ nhận bản tin.
+  uint64 event_count = 2; // Số sự kiện mới của bản tin; 0 khi chỉ báo còn tiếp diễn.
+}
