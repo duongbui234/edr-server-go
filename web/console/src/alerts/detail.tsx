@@ -8,13 +8,34 @@ import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
 import { machineHostname, machineTime } from "../machines/contracts";
 import {
-  alertCount, alertEntity, alertErrorMessage, alertIDSchema, nextStatuses, observableLabels, showsOldData, sinceClosed, sourceLabels,
-  statusLabels, type AlertDetail as Detail, type GroupNames,
+  alertCount, alertEntity, alertErrorMessage, alertIDSchema, dispositionLabel, nextStatuses, observableLabels, showsOldData, sinceClosed,
+  sourceLabels, statusLabels, type AlertDetail as Detail, type GroupNames,
 } from "./contracts";
 import { Severity, Status } from "./labels";
 import { AlertPulses } from "./pulses";
 import { alertDetailQuery } from "./queries";
 import { ChangedNotice, StatusForm, useCanChangeStatus } from "./status";
+
+// Sự kiện mẫu của cảnh báo, kèm việc lớp bảo vệ trên máy đã làm với từng sự kiện. Không có gì để bày khi
+// cảnh báo không có sự kiện trong phạm vi người xem, ví dụ cảnh báo về tài khoản quản trị.
+function SampleEvents({ detail }: { detail: Detail }) {
+  if (detail.events.length === 0) return null;
+  // Telemetry không nói gì về việc xử lý: bày cột đó chỉ để toàn "Chưa biết". Phát hiện do Agent báo thì luôn
+  // bày, vì "chưa biết" ở đó là thông tin người trực cần.
+  const handled = detail.source === "endpoint" || detail.events.some((event) => event.disposition_id !== null);
+  const hostnames = new Map(detail.agents.map((agent) => [agent.agent_id, agent.hostname]));
+  return <section aria-labelledby="alert-events" className="space-y-3 rounded-lg border border-border bg-card p-4">
+    <h2 id="alert-events" className="text-base font-semibold">Sự kiện mẫu</h2>
+    <DetailTable label="Bảng sự kiện mẫu" columns={["Phát sinh lúc", "Máy", ...(handled ? ["Xử lý tại máy"] : []), "ID sự kiện"]}
+      rows={detail.events.map((event) => ({ key: event.event_id, cells: [
+        machineTime(event.time), machineHostname(hostnames.get(event.agent_id) ?? ""),
+        ...(handled ? [dispositionLabel(event.disposition_id)] : []), <code>{event.event_id}</code>,
+      ] }))} />
+    {/* Cảnh báo chỉ giữ vài sự kiện mẫu; phải nói ra, nếu không bảng trông như đã đủ. */}
+    {detail.event_count > detail.events.length && <p className="text-sm">Hiện {detail.events.length.toLocaleString("vi-VN")} sự kiện mẫu
+      trong {detail.event_count.toLocaleString("vi-VN")} lần.</p>}
+  </section>;
+}
 
 // Hồ sơ đã đọc được: tóm tắt, biểu mẫu đổi trạng thái, lịch sử, nhịp xuất hiện, Máy và đối tượng. Mọi giá
 // trị do Agent khai đều hiện dưới dạng chữ. actions là phần ghi, không có với người chỉ được xem.
@@ -38,8 +59,9 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     ["MITRE ATT&CK", detail.attack.join(", ") || "Không có"],
     ["ID luật", <><code>{detail.rule_id}</code> · phiên bản {detail.rule_version}
       {/* Chỉ cảnh báo do một luật quét kho sinh ra mới có luật trên trang Luật. Cảnh báo "Hệ thống" về Agent
-          hay tài khoản mang ID cố định của một loại cảnh báo nằm trong mã, mở ra sẽ không thấy gì. */}
-      {(detail.source === "rule" || detail.source === "endpoint") &&
+          hay tài khoản mang ID cố định của một loại cảnh báo nằm trong mã, mở ra sẽ không thấy gì. Riêng
+          "Can thiệp Agent" là nguồn "Hệ thống" mà có luật, nhận ra qua trường gộp của nó. */}
+      {(detail.source === "rule" || detail.source === "endpoint" || detail.entity_fields.includes("edr.tamper_type")) &&
         <Link className="block text-primary underline" to={`/rules/${detail.rule_id}`}>Mở luật này</Link>}
       <Link className="block text-primary underline" to={`/alerts?${new URLSearchParams({ rule_id: detail.rule_id, status: "all" })}`}>
         Cảnh báo cùng luật này</Link></>],
@@ -57,6 +79,7 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
       </dl>
     </section>
     {actions}
+    <SampleEvents detail={detail} />
     <section aria-labelledby="alert-history" className="space-y-3 rounded-lg border border-border bg-card p-4">
       <h2 id="alert-history" className="text-base font-semibold">Lịch sử trạng thái</h2>
       {detail.history.length === 0 ? <p className="text-sm">Chưa ai đổi trạng thái.</p>

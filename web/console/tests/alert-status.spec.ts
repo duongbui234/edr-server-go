@@ -16,7 +16,7 @@ function alert(n: number, edit: Partial<Alert> = {}): Alert {
 }
 
 function detail(item: Alert, history: AlertDetail["history"] = []): AlertDetail {
-  return { ...item, description: "", agents: [], agents_outside_scope: false, observables: [], pulses: [], history };
+  return { ...item, description: "", agents: [], agents_outside_scope: false, observables: [], events: [], pulses: [], history };
 }
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });

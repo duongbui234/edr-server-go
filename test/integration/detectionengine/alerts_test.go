@@ -79,7 +79,7 @@ func TestRulePerEvent(t *testing.T) {
 // máy: nguồn là endpoint và mức độ theo sự kiện.
 func TestForwardedEndpointAlert(t *testing.T) {
 	l := newLab(t, limits)
-	id := l.rule(t, spec{source: "system", severity: fromEvent})
+	id := l.rule(t, spec{id: ledger.DeviceAlertRuleID, source: "system", severity: fromEvent})
 	matches := hits("KT-01", 0, 3)
 	matches[0].Severity, matches[1].Severity, matches[2].Severity = 1, 4, 0
 	l.step(t, ledger.Filters, matches...)

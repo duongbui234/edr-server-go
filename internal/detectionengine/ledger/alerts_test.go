@@ -21,10 +21,11 @@ func TestSeverityOf(t *testing.T) {
 
 // TestSourceOf kiểm nơi phát hiện theo nguồn của luật.
 func TestSourceOf(t *testing.T) {
-	require.Equal(t, alertcontract.SourceRule, sourceOf("soc", "pipe"))
-	require.Equal(t, alertcontract.SourceRule, sourceOf("vendor", "sql"))
-	require.Equal(t, alertcontract.SourceEndpoint, sourceOf("system", "pipe"))
-	require.Equal(t, alertcontract.SourceSystem, sourceOf("system", "none"))
+	require.Equal(t, alertcontract.SourceRule, sourceOf(uuid.New(), "soc"))
+	require.Equal(t, alertcontract.SourceRule, sourceOf(uuid.New(), "vendor"))
+	require.Equal(t, alertcontract.SourceEndpoint, sourceOf(DeviceAlertRuleID, "system"))
+	require.Equal(t, alertcontract.SourceSystem, sourceOf(TamperRuleID, "system"), "can thiệp Agent là server báo")
+	require.Equal(t, alertcontract.SourceSystem, sourceOf(HealthRuleID, "system"))
 }
 
 // TestPendingPartFormat giữ nguyên khuôn JSON của phần chưa gửi trong alert_group.
