@@ -329,8 +329,8 @@ Bản chạy thật có thêm chú thích, các câu lệnh giống hệt. Khôn
   <max_threads>2</max_threads>
   <!-- 512 MiB. Cuộc dò mật khẩu 300 lần mỗi giây cần 267 MiB. Vượt trần thì đọc gọn (mục 4.2). -->
   <max_memory_usage>536870912</max_memory_usage>
-  <!-- Mỗi bản Detection engine đọc tối đa bốn câu cùng lúc (mục 9). Tám đủ cho hai bản. -->
-  <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
+  <!-- Mỗi bản nhiều nhất năm câu cùng lúc: bốn goroutine quét (mục 9) và một câu hỏi mốc an toàn. 12 đủ cho hai bản. -->
+  <max_concurrent_queries_for_user>12</max_concurrent_queries_for_user>
 </edr_detection>
 
 <!-- Trong <users>: tài khoản đọc của Detection engine. -->
@@ -350,6 +350,8 @@ Bản chạy thật có thêm chú thích, các câu lệnh giống hệt. Khôn
 <!-- Thêm vào <grants> của edr_migration: ba cột mà view ingest_horizon đọc. -->
 <query>GRANT SELECT(query_kind, elapsed, user) ON system.processes</query>
 ```
+
+**Câu hỏi mốc an toàn** không chỉ đến từ vòng quét: vòng canh mốc, health check, số đo, việc dọn và mỗi lời gọi của Console cũng hỏi. Trong một tiến trình mỗi lúc chỉ một câu hỏi mốc chạy ở kho; bên gọi khác chờ tới lượt, trong hạn của chính nó, rồi hỏi câu của mình; câu đã tới lượt chạy không quá 5 giây, để một kết nối treo không giữ lượt theo hạn 10 phút của việc dọn. Nhờ vậy một bản dùng nhiều nhất năm truy vấn đồng thời dù Console gọi bao nhiêu (**Đề xuất của người viết, chưa chốt**).
 
 Tài khoản `edr_detection` chỉ đọc được `events` và `ingest_horizon`. Đã thử: đọc `events_raw`, `event_retention`, `system.processes`, ghi `events`, đổi thiết lập và gọi `url()` đều bị từ chối.
 

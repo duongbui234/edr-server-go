@@ -1,9 +1,15 @@
 package eventread_test
 
 import (
+	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -40,6 +46,75 @@ func TestHorizonReadsStoreAnswer(t *testing.T) {
 			require.Zero(t, got)
 		})
 	}
+}
+
+// stuckStore là kho giả đứng giữa chừng một câu hỏi: đếm số câu đang chạy và giữ mỗi
+// câu tới khi test nhả một lần, hoặc bên gọi bỏ đi.
+type stuckStore struct {
+	running atomic.Int32  // Số câu kho đang chạy.
+	release chan struct{} // Mỗi giá trị gửi vào cho một câu trả lời.
+}
+
+// RoundTrip đóng vai HTTP tới ClickHouse, không mở kết nối thật nên chạy được trong synctest.
+func (s *stuckStore) RoundTrip(req *http.Request) (*http.Response, error) {
+	s.running.Add(1)
+	defer s.running.Add(-1)
+	select {
+	case <-s.release:
+	case <-req.Context().Done():
+		return nil, req.Context().Err()
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK, // Kho trả lời được.
+		Header:     http.Header{}, // Không có mã lỗi ClickHouse.
+		Body:       io.NopCloser(strings.NewReader(`{"safe_ms":1797757200123,"now_ms":1797757204000,"shortest":604800,"longest":7776000}`)),
+	}, nil
+}
+
+// TestHorizonAsksStoreOneAtATime: mốc an toàn được hỏi từ vòng quét, vòng canh, health
+// check, số đo và mỗi lời gọi của Console. Để chúng chạy song song thì một bản Detection
+// engine đã dùng hết số truy vấn đồng thời của tài khoản, và lượt quét bị kho từ chối.
+func TestHorizonAsksStoreOneAtATime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		kho := &stuckStore{release: make(chan struct{})}
+		store := eventread.NewStore(url.URL{Scheme: "http", Host: "kho.invalid"}, "nguoi-doc", "mat-khau",
+			&http.Client{Transport: kho}, time.Second)
+		results := make(chan error, 3)
+		for range cap(results) {
+			go func() {
+				_, err := store.Horizon(t.Context())
+				results <- err
+			}()
+		}
+		synctest.Wait()
+		require.Equal(t, int32(1), kho.running.Load(), "các câu còn lại chờ tới lượt")
+
+		// Đang chờ tới lượt thì vẫn theo hạn của chính mình.
+		impatient, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		_, err := store.Horizon(impatient)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+
+		for range cap(results) { // Câu này xong thì câu sau mới tới kho.
+			kho.release <- struct{}{}
+			require.NoError(t, <-results)
+		}
+	})
+}
+
+// TestHorizonDoesNotHoldItsTurnForever: việc dọn hỏi mốc với hạn 10 phút. Câu hỏi mốc
+// giữ lượt có hạn riêng, để một kết nối treo không làm mọi bên khác chờ theo hạn đó.
+func TestHorizonDoesNotHoldItsTurnForever(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		kho := &stuckStore{release: make(chan struct{})}
+		store := eventread.NewStore(url.URL{Scheme: "http", Host: "kho.invalid"}, "nguoi-doc", "mat-khau",
+			&http.Client{Transport: kho}, time.Second)
+		start := time.Now()
+		_, err := store.Horizon(t.Context()) // Không hạn, kho không bao giờ trả lời.
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Equal(t, 5*time.Second, time.Since(start))
+		require.Zero(t, kho.running.Load(), "câu bị cắt thì lượt được trả")
+	})
 }
 
 // TestSliceEmpty kiểm lát rỗng: hai đầu bằng nhau, hoặc mốc an toàn còn ở sau.

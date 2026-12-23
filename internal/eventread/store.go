@@ -78,6 +78,9 @@ type Store struct {
 	password string        // Chỉ đi trong header Authorization, không vào URL hay thông điệp lỗi.
 	http     *http.Client  // Do bên gọi dựng: chứa cấu hình TLS và cách xử lý chuyển hướng.
 	skew     time.Duration // Dung sai lệch đồng hồ khi so hạn lưu của dòng với giờ của lượt đọc.
+	// horizon có đúng một chỗ: mỗi lúc chỉ một câu hỏi mốc an toàn của Store này tới kho
+	// (Horizon). Thiếu nó thì số câu đồng thời lớn theo số người mở Console.
+	horizon chan struct{}
 }
 
 // NewStore giữ thông tin nối kho, chưa mở kết nối nào.
@@ -90,7 +93,14 @@ type Store struct {
 //   - skew: dung sai không âm, tròn mili giây, giữa đồng hồ container này và
 //     đồng hồ của bên ghi hạn lưu.
 func NewStore(endpoint url.URL, user, password string, client *http.Client, skew time.Duration) *Store {
-	return &Store{endpoint: endpoint, user: user, password: password, http: client, skew: skew}
+	return &Store{
+		endpoint: endpoint,               // Nơi gửi mọi câu truy vấn.
+		user:     user,                   // Tài khoản chỉ đọc của container.
+		password: password,               // Chỉ đi trong header Authorization.
+		http:     client,                 // Cấu hình TLS và chuyển hướng của bên gọi.
+		skew:     skew,                   // Dung sai khi so hạn lưu.
+		horizon:  make(chan struct{}, 1), // Một chỗ cho câu hỏi mốc an toàn.
+	}
 }
 
 // storeRow chỉ đọc các cột đã chiếu; cột câu truy vấn không chọn thì giữ giá trị 0.

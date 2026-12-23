@@ -6,11 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -502,7 +504,12 @@ func requireEventSink(t *testing.T) sharedSinkStack {
 	eventSinkShared.once.Do(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
-		store, err := startEventStoreContainer(ctx, eventStoreOptions{})
+		users, err := sharedStoreUsers()
+		if err != nil {
+			eventSinkShared.err = err
+			return
+		}
+		store, err := startEventStoreContainer(ctx, eventStoreOptions{usersXML: users})
 		eventSinkShared.store = store
 		if err != nil {
 			eventSinkShared.err = err
@@ -518,6 +525,24 @@ func requireEventSink(t *testing.T) sharedSinkStack {
 		t.Fatalf("dựng Event sink dùng chung: %v", eventSinkShared.err)
 	}
 	return sharedSinkStack{store: eventSinkShared.store, sink: eventSinkShared.sink}
+}
+
+// sharedStoreUsers là users.d của repo với trần truy vấn đồng thời của edr_detection nới
+// rộng. Kho dùng chung phục vụ Detection engine của mọi test chạy song song, nhiều hơn hai
+// bản mà trần của repo tính cho (TestStoreQuotaCoversTwoEngines giữ mức đó); không nới thì
+// bài hỏng hay không tuỳ số CPU của máy chạy.
+//
+// Trả lỗi khi không đọc được tệp, hoặc trần trong tệp đã đổi mà hàm này chưa đổi theo.
+func sharedStoreUsers() (string, error) {
+	content, err := os.ReadFile(filepath.Join("..", "..", "deploy", "clickhouse", "users.d", "edr-users.xml"))
+	if err != nil {
+		return "", err
+	}
+	const limit = "<max_concurrent_queries_for_user>12</max_concurrent_queries_for_user>"
+	if strings.Count(string(content), limit) != 1 {
+		return "", errors.New("edr-users.xml không còn đúng một trần 12 của edr_detection")
+	}
+	return strings.Replace(string(content), limit, "<max_concurrent_queries_for_user>200</max_concurrent_queries_for_user>", 1), nil
 }
 
 // stopEventSink dọn Event sink và kho dùng chung nếu đã dựng. TestMain gọi

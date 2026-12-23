@@ -2,9 +2,11 @@ package detectionengine
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -300,4 +302,21 @@ func TestCleanupRunsHourly(t *testing.T) {
 		require.Equal(t, 2, strings.Count(out.String(), "chưa dọn xong dữ liệu cũ"))
 		require.NotContains(t, out.String(), "context canceled")
 	})
+}
+
+// TestStoreQuotaCoversTwoEngines: trần truy vấn đồng thời của tài khoản edr_detection phải
+// đủ cho hai bản Detection engine chạy song song. Thiếu thì kho từ chối lượt quét (mã 202)
+// và việc phát hiện trễ.
+func TestStoreQuotaCoversTwoEngines(t *testing.T) {
+	data, err := os.ReadFile("../../deploy/clickhouse/users.d/edr-users.xml")
+	require.NoError(t, err)
+	var config struct {
+		Limit int `xml:"profiles>edr_detection>max_concurrent_queries_for_user"` // Trần của profile Detection engine dùng.
+	}
+	require.NoError(t, xml.Unmarshal(data, &config))
+
+	// Mỗi bản: mỗi goroutine quét chạy một câu, cộng một câu hỏi mốc an toàn (Store.Horizon
+	// chỉ cho một câu chạy một lúc).
+	perEngine := filterLanes + countLanes + historyLanes + 1
+	require.GreaterOrEqual(t, config.Limit, 2*perEngine)
 }

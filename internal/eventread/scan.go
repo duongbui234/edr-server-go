@@ -93,14 +93,35 @@ SELECT toUnixTimestamp64Milli(horizon) AS safe_ms, toUnixTimestamp64Milli(store_
 FROM ` + eventstorecontract.Database + "." + eventstorecontract.HorizonView + `
 FORMAT JSONEachRow`
 
+// horizonQueryTimeout là thời gian nhiều nhất một câu hỏi mốc an toàn giữ lượt của nó.
+// Không có hạn riêng thì câu treo giữ lượt theo hạn của bên gọi (việc dọn cho 10 phút),
+// và suốt lúc đó không bên nào khác hỏi được mốc. Câu đọc một view nhỏ nên 5 giây là dư,
+// và bằng nửa hạn của vòng quét, để lượt quét chờ sau một câu treo vẫn còn giờ hỏi.
+const horizonQueryTimeout = 5 * time.Second
+
 // Horizon hỏi kho mốc đọc an toàn. Tài khoản của Store phải có quyền đọc view
 // ingest_horizon; tài khoản của Event Search không có.
 //
-//   - ctx: hạn của lượt hỏi.
+// Mỗi lúc chỉ một câu hỏi mốc của Store chạy ở kho; bên gọi khác chờ tới lượt rồi hỏi
+// câu của riêng mình, không dùng chung câu trả lời, nên mốc luôn mới hơn lúc gọi. Vòng
+// quét, vòng canh, health check, số đo và mỗi lời gọi của Console đều hỏi mốc; để chúng
+// song song thì vượt trần truy vấn đồng thời của tài khoản và chính lượt quét bị từ chối
+// (06.16 mục 4.3).
 //
-// Trả lỗi khi không đọc được kho, hoặc kho chưa có hạn lưu nào: đoán một mốc thay
-// vì báo lỗi sẽ làm luật bỏ qua các dòng chưa hiện ra.
+//   - ctx: hạn của lượt hỏi, gồm cả lúc chờ tới lượt. Câu đã tới lượt chạy không quá
+//     horizonQueryTimeout dù ctx còn dài hơn.
+//
+// Trả lỗi khi hết hạn lúc chờ, không đọc được kho, hoặc kho chưa có hạn lưu nào: đoán
+// một mốc thay vì báo lỗi sẽ làm luật bỏ qua các dòng chưa hiện ra.
 func (s *Store) Horizon(ctx context.Context) (Horizon, error) {
+	select {
+	case s.horizon <- struct{}{}:
+		defer func() { <-s.horizon }() // Trả chỗ cho người đang chờ.
+	case <-ctx.Done():
+		return Horizon{}, fmt.Errorf("chờ tới lượt đọc mốc an toàn: %w", ctx.Err())
+	}
+	ctx, cancel := context.WithTimeout(ctx, horizonQueryTimeout) // Tính từ lúc tới lượt, không tính lúc chờ.
+	defer cancel()
 	rows, err := readRows[horizonRow](ctx, s, horizonSQL, nil, 1)
 	if err != nil {
 		return Horizon{}, fmt.Errorf("đọc mốc an toàn: %w", err)
