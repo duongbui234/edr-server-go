@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18<br>
 **Mã** 06.19<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2, 3 và 4 của mục 14 (danh sách, lọc, tìm, đếm, chi tiết, đổi trạng thái và trang Cảnh báo); chưa có xuất.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2, 3 và 4 của mục 14 (danh sách, lọc, tìm, đếm, chi tiết, đổi trạng thái và trang Cảnh báo), và phần sự kiện mẫu của bước 6; chưa có đọc nội dung sự kiện và xuất.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.2 và phần cảnh báo của việc 3.3 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: các tài liệu ở mục 1.3 (06.16, 06.23, 04.3), GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -25,6 +25,8 @@
 **Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026), khi duyệt đợt 1. (1) Đăng nhập xong mở trang Cảnh báo. Sửa theo: mục 9. (2) Cảnh báo tài khoản hiện tên đăng nhập, mọi vai thấy cảnh báo đều thấy tên. Sửa theo: mục 3.2, việc mở 11. (3) Lọc theo Máy sau khi Máy cài lại Agent sang nhóm khác giữ kết quả rỗng. Sửa theo: việc mở 10.
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026), khi duyệt đợt 2 của Phase 3. (1) Tài khoản bị giới hạn nhóm xem được cảnh báo tình trạng phát hiện nhưng không đổi được trạng thái; thêm mã `ALERT_VIEW_ONLY`. Sửa theo: mục 5.2, 6.1, khối Protobuf ở mục 10; [06.16](16-detection-engine-va-luat.md) mục 8.3, 10. Chưa sửa theo: không có.
+
+**Thay đổi 24/12/2026** Ticket 15 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) `GetAlertResponse.events` và `AlertEvent` đã có trong `proto/`, REST chi tiết trả `events`, trang chi tiết có bảng "Sự kiện mẫu" với cột xử lý tại máy. Sửa theo: mục 6.4, 9.1. Chưa sửa theo: đọc nội dung sự kiện (bước 6), mục 9.2 sửa cùng mã đó.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -588,7 +590,9 @@ Tìm chậm nhất vẫn dưới một giây nên không thêm `pg_trgm`.
 
 ### 6.4 Chi tiết và sự kiện
 
-Chi tiết trả hồ sơ, tối đa 1.000 bản cài, đối tượng, lịch sử trạng thái và nhịp xuất hiện (số lần theo từng bản tin, 200 bản tin gần nhất). Mỗi bản cài một dòng, theo lần thấy muộn nhất trong phạm vi, kể cả khi nó đổi nhóm giữa cửa sổ gộp. Các câu đọc của một chi tiết chạy trong cùng một ảnh chụp database, nên số lần khớp với nhịp xuất hiện dù bản tin mới tới giữa chừng. Phiên bản, mô tả và mã MITRE đã có trong hồ sơ, không phải hỏi Detection engine.
+Chi tiết trả hồ sơ, tối đa 1.000 bản cài, tối đa 50 sự kiện mẫu trong phạm vi người xem (ID, bản cài, giờ phát sinh, hạn lưu và `disposition_id`), đối tượng, lịch sử trạng thái và nhịp xuất hiện (số lần theo từng bản tin, 200 bản tin gần nhất). Mỗi bản cài một dòng, theo lần thấy muộn nhất trong phạm vi, kể cả khi nó đổi nhóm giữa cửa sổ gộp. Các câu đọc của một chi tiết chạy trong cùng một ảnh chụp database, nên số lần khớp với nhịp xuất hiện dù bản tin mới tới giữa chừng. Phiên bản, mô tả và mã MITRE đã có trong hồ sơ, không phải hỏi Detection engine.
+
+Bảng "Sự kiện mẫu" trên trang chi tiết nói lớp bảo vệ trên máy đã làm gì với từng sự kiện: 2 "Đã chặn", 3 "Đã cách ly", 5 "Đã xoá", 15 "Chỉ ghi nhận"; sự kiện không ghi thì "Chưa biết". Cột này hiện với cảnh báo nguồn `ENDPOINT` và với cảnh báo khác có ít nhất một sự kiện mang giá trị.
 
 04.3 mục 9.12 bước 3 yêu cầu mỗi Máy có tên, IP, nhóm và người dùng. Tên và nhóm có trong hồ sơ, người dùng là đối tượng loại tài khoản. **IP của Máy** chưa có ở đâu trong hệ thống: Agent không khai và envelope không mang. **Đã chốt** (người dùng, 22/12/2026): Agent Gateway ghi IP nguồn của kết nối vào `agent.status`, console ghi rõ đây là "IP kết nối" vì sau NAT nó là IP của NAT (việc mở 9).
 
@@ -710,8 +714,8 @@ Hợp đồng đang chạy, chép từ `proto/edr/internal/alertmanagement/v1/al
 // trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
 // internal/contract/alertmanagementcontract.
 //
-// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết, đếm và đổi trạng thái.
-// Sự kiện mẫu và xuất tệp thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết kèm sự kiện mẫu, đếm và đổi
+// trạng thái. Xuất tệp thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
 syntax = "proto3";
 
 package edr.internal.alertmanagement.v1;
@@ -824,12 +828,13 @@ message GetAlertRequest {
   string alert_id = 2; // 64 ký tự hex.
 }
 
-// Hồ sơ đầy đủ. Số 5 dành cho sự kiện mẫu (06.19 mục 9.1).
+// Hồ sơ đầy đủ.
 message GetAlertResponse {
   Alert alert = 1; // Các trường như ở danh sách.
   string description = 2; // Mô tả luật.
   repeated AlertAgent agents = 3; // Trong phạm vi, thấy gần nhất trước, tối đa 1.000. Tổng số ở alert.agent_count.
   bool agents_outside_scope = 4; // true: còn Máy mà người xem không có quyền.
+  repeated AlertEvent events = 5; // Sự kiện mẫu trong phạm vi, tối đa 50, theo giờ phát sinh.
   repeated AlertObservable observables = 6; // Tối đa 100, của cả cảnh báo.
   repeated AlertStatusChange history = 7; // Mới nhất trước.
   repeated AlertPulse pulses = 8; // 200 bản tin gần nhất, mới trước, để vẽ nhịp xuất hiện.
@@ -855,6 +860,16 @@ message AlertObservable {
 message AlertPulse {
   google.protobuf.Timestamp received_at = 1; // Giờ nhận bản tin.
   uint64 event_count = 2; // Số sự kiện mới của bản tin; 0 khi chỉ báo còn tiếp diễn.
+}
+
+// Một sự kiện mẫu. Chỉ có ID và vài thông tin để mở được nó; nội dung lấy ở Event
+// Search.
+message AlertEvent {
+  string event_id = 1; // 64 ký tự hex.
+  string agent_id = 2; // Bản cài gửi sự kiện.
+  google.protobuf.Timestamp time = 3; // Giờ phát sinh, truyền cho Event Search để tìm nhanh.
+  google.protobuf.Timestamp expires_at = 4; // Hạn lưu của sự kiện trong kho.
+  optional uint32 disposition_id = 5; // Lớp bảo vệ trên máy đã làm gì, theo OCSF; vắng mặt khi không biết.
 }
 
 // Yêu cầu số liệu đếm.
@@ -921,20 +936,6 @@ service AlertManagementService {
   // SetAlertStatus, thêm NOT_FOUND khi có cảnh báo ngoài phạm vi và
   // FAILED_PRECONDITION với EXPORT_TOO_LARGE khi tệp quá 8 MiB.
   rpc ExportAlerts(ExportAlertsRequest) returns (ExportAlertsResponse);
-}
-
-// Một trường thêm vào GetAlertResponse.
-message GetAlertResponse {
-  repeated AlertEvent events = 5; // Sự kiện mẫu trong phạm vi, tối đa 50, theo giờ phát sinh.
-}
-
-// Một sự kiện mẫu. Nội dung lấy ở Event Search.
-message AlertEvent {
-  string event_id = 1; // 64 ký tự hex.
-  string agent_id = 2; // Bản cài gửi sự kiện.
-  google.protobuf.Timestamp time = 3; // Giờ phát sinh, truyền cho Event Search để tìm nhanh.
-  google.protobuf.Timestamp expires_at = 4; // Hạn lưu của sự kiện trong kho.
-  optional uint32 disposition_id = 5; // Kết quả xử lý tại máy; vắng mặt với telemetry.
 }
 
 // Khuôn tệp xuất.

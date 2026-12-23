@@ -519,3 +519,48 @@ func TestReadGivesUpAfterFiveSeconds(t *testing.T) {
 	require.Equal(t, "ALERT_QUERY_TIMEOUT", rpcerr.Reason(err))
 	require.InDelta(t, 5, time.Since(started).Seconds(), 3)
 }
+
+// TestGetAlertReturnsSampleEventsInScope kiểm chi tiết cảnh báo cho biết lớp bảo vệ
+// trên máy đã làm gì với từng sự kiện mẫu, không biết thì để trống, và người chỉ có
+// một nhóm không thấy sự kiện của nhóm khác.
+func TestGetAlertReturnsSampleEventsInScope(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	quarantined := alertcontract.Evidence{
+		EventID: alertcontract.EventID{1}, AgentID: agentID(1), GroupID: groupA,
+		Time: baseDay.Add(time.Minute), ExpiresAt: baseDay.AddDate(0, 1, 0), Disposition: 3,
+	}
+	unknown := alertcontract.Evidence{
+		EventID: alertcontract.EventID{2}, AgentID: agentID(2), GroupID: groupB,
+		Time: baseDay, ExpiresAt: baseDay.AddDate(0, 3, 0),
+	}
+	l.apply(t, newMessage(t, 1, func(m *alertcontract.Message) {
+		m.Source, m.Count, m.LastSeen = alertcontract.SourceEndpoint, 2, quarantined.Time
+		m.Agents = []alertcontract.Agent{
+			{ID: agentID(1), GroupID: groupA, Hostname: "KT-01", LastSeen: quarantined.Time},
+			{ID: agentID(2), GroupID: groupB, Hostname: "KT-02", LastSeen: unknown.Time},
+		}
+		m.Evidence = []alertcontract.Evidence{quarantined, unknown}
+	}))
+	client := l.client(t)
+	events := func(actor *am.AdminActor) []*alertsv1.AlertEvent {
+		t.Helper()
+		out, err := client.GetAlert(t.Context(), &alertsv1.GetAlertRequest{Actor: actor, AlertId: alertID(1).String()})
+		require.NoError(t, err)
+		return out.GetEvents()
+	}
+
+	all := events(everyGroup())
+	require.Len(t, all, 2)
+	require.Equal(t, unknown.EventID.String(), all[0].GetEventId(), "theo giờ phát sinh")
+	require.Nil(t, all[0].DispositionId, "không có thông tin thì không được đoán")
+	require.Equal(t, quarantined.EventID.String(), all[1].GetEventId())
+	require.Equal(t, agentID(1).String(), all[1].GetAgentId())
+	require.Equal(t, quarantined.Time, all[1].GetTime().AsTime())
+	require.Equal(t, quarantined.ExpiresAt, all[1].GetExpiresAt().AsTime())
+	require.EqualValues(t, 3, all[1].GetDispositionId())
+
+	own := events(inGroups(groupA))
+	require.Len(t, own, 1)
+	require.Equal(t, quarantined.EventID.String(), own[0].GetEventId())
+}

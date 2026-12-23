@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
 import {
-  alertCount, alertEntity, alertErrorMessage, alertListPath, alertMachine, nextStatuses, pulseBuckets, sinceClosed, statusChangeSchema, type Alert,
+  alertCount, alertEntity, alertErrorMessage, alertListPath, alertMachine, dispositionLabel, nextStatuses, pulseBuckets, sinceClosed,
+  statusChangeSchema, type Alert,
 } from "./contracts";
 
 const agentID = "7dcff4ce-88bf-463e-8482-e9bf56ed7af1";
@@ -40,6 +41,30 @@ describe("thực thể", () => {
     const group = { ...alert, entity_fields: ["edr.group_id"], entity_value: groupID };
     expect(alertEntity(group, groups)).toEqual({ label: "Nhóm", value: "Kế toán" });
     expect(alertEntity(group, new Map())).toEqual({ label: "Nhóm", value: groupID });
+  });
+});
+
+describe("phát hiện và can thiệp do Agent báo", () => {
+  const forwarded = { ...alert, entity_fields: ["edr.agent_id", "finding_info.types"], entity_value: JSON.stringify([agentID, "trojan"]) };
+
+  it("đọc thực thể nhiều trường thành tên Máy và loại, không hiện mảng JSON", () => {
+    expect(alertEntity(forwarded, new Map())).toEqual({ label: "Máy, Loại phát hiện", value: "KT-05 · trojan" });
+    expect(alertEntity({ ...forwarded, entity_fields: ["edr.agent_id", "edr.tamper_type"], entity_value: JSON.stringify([agentID, "service_stop"]) },
+      new Map())).toEqual({ label: "Máy, Loại can thiệp", value: "KT-05 · service_stop" });
+    // Chưa biết tên Máy thì giữ ID; phần không có giá trị thì nói là không có.
+    expect(alertEntity({ ...forwarded, latest_hostname: "", entity_value: JSON.stringify([agentID, ""]) }, new Map()).value)
+      .toBe(`${agentID} · Không có`);
+  });
+
+  it("giữ nguyên giá trị không phải mảng khớp số trường", () => {
+    for (const entity_value of ["không phải JSON", `["chỉ một phần"]`, `[1,2]`, `{"a":1}`]) {
+      expect(alertEntity({ ...forwarded, entity_value }, new Map()).value).toBe(entity_value);
+    }
+  });
+
+  it("nói Agent đã làm gì, và nói chưa biết khi không có thông tin", () => {
+    expect([2, 3, 5, 15, null].map(dispositionLabel)).toEqual(["Đã chặn", "Đã cách ly", "Đã xoá", "Chỉ ghi nhận", "Chưa biết"]);
+    expect(dispositionLabel(99)).toBe("OCSF 99");
   });
 });
 

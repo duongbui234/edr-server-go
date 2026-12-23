@@ -119,6 +119,7 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 		Agents:             make([]alertAgentJSON, 0, len(out.GetAgents())), // make thay vì nil để JSON là [] chứ không phải null.
 		AgentsOutsideScope: out.GetAgentsOutsideScope(),
 		Observables:        make([]alertObservableJSON, 0, len(out.GetObservables())),
+		Events:             make([]alertEventJSON, 0, len(out.GetEvents())),
 		Pulses:             make([]alertPulseJSON, 0, len(out.GetPulses())),
 		History:            make([]alertHistoryJSON, 0, len(out.GetHistory())),
 	}
@@ -135,6 +136,12 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 	}
 	for _, o := range out.GetObservables() {
 		detail.Observables = append(detail.Observables, alertObservableJSON{Name: o.GetName(), TypeID: o.GetTypeId(), Value: o.GetValue()})
+	}
+	for _, e := range out.GetEvents() {
+		detail.Events = append(detail.Events, alertEventJSON{
+			EventID: e.GetEventId(), AgentID: e.GetAgentId(), Time: eventTime(e.GetTime()), ExpiresAt: eventTime(e.GetExpiresAt()),
+			DispositionID: e.DispositionId, // nil thành null: chưa biết, khác "chỉ ghi nhận".
+		})
 	}
 	for _, p := range out.GetPulses() {
 		detail.Pulses = append(detail.Pulses, alertPulseJSON{ReceivedAt: eventTime(p.GetReceivedAt()), EventCount: p.GetEventCount()})
@@ -316,8 +323,18 @@ type alertDetailJSON struct {
 	Agents             []alertAgentJSON      `json:"agents"`               // Bản cài trong phạm vi, thấy gần nhất trước.
 	AgentsOutsideScope bool                  `json:"agents_outside_scope"` // true: còn Máy mà người xem không có quyền.
 	Observables        []alertObservableJSON `json:"observables"`          // Đối tượng tìm được.
+	Events             []alertEventJSON      `json:"events"`               // Sự kiện mẫu trong phạm vi, theo giờ phát sinh.
 	Pulses             []alertPulseJSON      `json:"pulses"`               // Bản tin gần nhất, mới trước.
 	History            []alertHistoryJSON    `json:"history"`              // Các lần đổi trạng thái, mới trước.
+}
+
+// alertEventJSON là một sự kiện mẫu của cảnh báo. Nội dung lấy riêng ở trang Sự kiện.
+type alertEventJSON struct {
+	EventID       string  `json:"event_id"`       // 64 ký tự hex.
+	AgentID       string  `json:"agent_id"`       // Bản cài gửi sự kiện.
+	Time          string  `json:"time"`           // Giờ phát sinh theo đồng hồ của Máy.
+	ExpiresAt     string  `json:"expires_at"`     // Hạn lưu của sự kiện trong kho.
+	DispositionID *uint32 `json:"disposition_id"` // Lớp bảo vệ trên máy đã làm gì; null khi không biết.
 }
 
 // alertHistoryJSON là một lần đổi trạng thái.

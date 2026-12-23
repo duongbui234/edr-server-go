@@ -213,10 +213,11 @@ func (l *lab) waiting(t *testing.T, n int) {
 
 // spec là các phần của luật mà test muốn khác mặc định.
 type spec struct {
-	mode     string // Mặc định "alert".
-	source   string // Mặc định "soc".
-	every    int    // Giây, mặc định 1.
-	window   int    // Giây. Khác 0 là luật đếm.
+	id       uuid.UUID // Mặc định ID ngẫu nhiên; đặt khi test cần đúng một luật đi kèm server.
+	mode     string    // Mặc định "alert".
+	source   string    // Mặc định "soc".
+	every    int       // Giây, mặc định 1.
+	window   int       // Giây. Khác 0 là luật đếm.
 	perEvent bool
 	fields   []string
 	severity any // Mặc định 3. nil không được hiểu là mặc định: đặt fromEvent.
@@ -230,7 +231,7 @@ var fromEvent = sql.NullInt64{}
 // rule tạo một luật đang chạy có mốc là mark và trả ID của nó.
 func (l *lab) rule(t *testing.T, s spec) uuid.UUID {
 	t.Helper()
-	id, every := uuid.New(), cmp.Or(s.every, 1)
+	id, every := cmp.Or(s.id, uuid.New()), cmp.Or(s.every, 1)
 	if s.window > 0 {
 		every = max(every, 5)
 	}
