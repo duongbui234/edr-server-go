@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import { expect, test, type BrowserContext } from "@playwright/test";
+import { openMachines } from "./navigation";
 import { changesNetwork, networkSettled } from "./network";
 
 const execute = promisify(execFile);
@@ -50,7 +51,7 @@ test("12. Nâng cấp hai lượt giữ Administrator, lịch sử và mã gỡ 
   await page.getByLabel("Tên đăng nhập").fill(account.username!);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(account.password!);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL("/machines");
+  await openMachines(page);
   await page.getByRole("button", { name: /KT-05 · ID Máy/ }).click();
   const panel = page.getByRole("dialog", { name: "KT-05", exact: true });
   await expect(panel.getByText(id!, { exact: true }).first()).toBeVisible();
@@ -90,7 +91,7 @@ test("KT-05 qua chi tiết Máy, Xem sự kiện và chi tiết OCSF", async ({ 
   await page.getByLabel("Tên đăng nhập").fill(account.username!);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(account.password!);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL("/machines");
+  await openMachines(page);
   const pageOfMachines = await context.request.get("/api/v1/machines?q=KT-05");
   expect(pageOfMachines.status()).toBe(200);
   const machineID = (await pageOfMachines.json()).items.find((item: { agent_id: string }) => item.agent_id === id).machine_id;
@@ -164,7 +165,7 @@ test("Hàng đợi đầy: chi tiết Máy hiện dữ liệu đã bị bỏ 42�
   await page.getByLabel("Tên đăng nhập").fill(account.username!);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(account.password!);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL("/machines");
+  await openMachines(page);
   // IAM giữ tối đa 3 phiên mỗi tài khoản: đăng xuất ở cuối để các ca sau
   // của cùng project còn đăng nhập được.
   try {
@@ -207,7 +208,7 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     await page.getByLabel("Tên đăng nhập").fill(account.username!);
     await page.getByLabel("Mật khẩu", { exact: true }).fill(account.password!);
     await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-    await expect(page).toHaveURL("/machines");
+    await openMachines(page);
     await expect(table).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });

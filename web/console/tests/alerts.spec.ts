@@ -278,3 +278,118 @@ test("chi tiết không tự tải lại, và nói đúng lý do khi không mở
   await expect(page.getByRole("region", { name: "Nhịp xuất hiện" }).getByRole("img")).toHaveCount(0);
   expect(calls).toBe(3);
 });
+
+// Đếm hàng cảnh báo, không kể hàng tiêu đề.
+const rows = (page: Page) => page.getByRole("region", { name: "Danh sách cảnh báo" }).locator("tbody tr");
+
+test("lọc và tìm: địa chỉ và API cùng bộ lọc, giữ qua lật trang, chi tiết và liên kết lạ", async ({ page }) => {
+  await authenticate(page);
+  const item = alert(1);
+  const queries = await serveList(page, (cursor) => ({ items: [cursor ? alert(2) : item], next_cursor: cursor ? null : "trang-2" }));
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) => route.fulfill({ json: detail(item) }));
+  const last = () => Object.fromEntries(queries.at(-1)!);
+  const form = page.getByRole("form", { name: "Bộ lọc cảnh báo" });
+
+  await page.goto("/alerts");
+  await expect(form.getByRole("group", { name: "Trạng thái" }).getByRole("checkbox", { checked: true })).toHaveCount(2);
+  await form.getByRole("checkbox", { name: "Cao" }).check();
+  await form.getByRole("checkbox", { name: "Nghiêm trọng" }).check();
+  await form.getByRole("checkbox", { name: "IoC" }).check();
+  await form.getByLabel("Nhóm").selectOption({ label: "Kế toán" });
+  await form.getByLabel("Tìm cảnh báo").fill("  certutil ");
+  await form.getByLabel("Tìm cảnh báo").press("Enter");
+
+  const chosen = { severity: "4,5", source: "ioc", group_id: groupID, q: "certutil" };
+  await expect.poll(last).toEqual({ ...chosen, status: "new,in_progress" });
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(chosen);
+  await expect(page.getByText("Đang lọc:")).toContainText("Chưa đóng (Mới và Đang xử lý) · Mức Cao, Nghiêm trọng · Nơi phát hiện: IoC · Tìm “certutil” · Nhóm Kế toán");
+  await expect(page.getByRole("region", { name: "Danh sách cảnh báo" })).toBeFocused();
+
+  // Trang sau, chi tiết rồi quay lại đều giữ bộ lọc.
+  await page.getByRole("link", { name: "Trang sau" }).click();
+  await expect.poll(last).toEqual({ ...chosen, status: "new,in_progress", cursor: "trang-2" });
+  await page.getByRole("link", { name: "Về trang đầu" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("cursor")).toBeNull();
+  await page.getByRole("link", { name: "Cảnh báo 1" }).click();
+  await page.getByRole("link", { name: "Về danh sách cảnh báo" }).click();
+  await expect(form.getByLabel("Tìm cảnh báo")).toHaveValue("certutil");
+  await expect(form.getByRole("checkbox", { name: "Cao" })).toBeChecked();
+
+  // Bỏ hết đánh dấu trạng thái là mọi trạng thái: không gửi status.
+  await form.getByRole("checkbox", { name: "Mới" }).uncheck();
+  await form.getByRole("checkbox", { name: "Đang xử lý" }).uncheck();
+  await form.getByRole("button", { name: "Áp dụng" }).click();
+  await expect.poll(last).toEqual(chosen);
+  await expect(page).toHaveURL(/status=all/);
+
+  await form.getByRole("checkbox", { name: "Đã xử lý còn tiếp diễn" }).check();
+  await expect(form.getByRole("group", { name: "Trạng thái" }).getByRole("checkbox", { name: "Mới" })).toBeDisabled();
+  await form.getByRole("button", { name: "Áp dụng" }).click();
+  await expect.poll(last).toEqual({ ...chosen, still_active: "true" });
+
+  await form.getByRole("button", { name: "Đặt lại" }).click();
+  await expect(page).toHaveURL(/\/alerts$/);
+  await expect.poll(last).toEqual({ status: "new,in_progress" });
+  await expect(form.getByLabel("Tìm cảnh báo")).toHaveValue("");
+
+  // Liên kết "cùng luật" ở chi tiết mở danh sách mọi trạng thái của luật đó, và form hiện đúng.
+  await page.getByRole("link", { name: "Cảnh báo 1" }).click();
+  await page.getByRole("link", { name: "Cảnh báo cùng luật này" }).click();
+  await expect.poll(last).toEqual({ rule_id: item.rule_id });
+  await expect(form.getByLabel("ID luật")).toHaveValue(item.rule_id);
+  await expect(form.getByRole("group", { name: "Trạng thái" }).getByRole("checkbox", { checked: true })).toHaveCount(0);
+});
+
+test("lọc theo Máy và giờ, và báo ô sai mà không gửi đi", async ({ page }) => {
+  await authenticate(page);
+  const machineID = "c0c9a2f6-5b0e-4a55-9d1a-1d3b8a0f9e21";
+  const machine = {
+    machine_id: machineID, identity_status: "verified", agent_id: agentID, group_id: groupID, hostname: "KT-07",
+    connection: "online", lifecycle: "active", agent_version: "1.0.0", last_seen_at: now,
+  };
+  // Đăng ký sau authenticate nên hai tuyến này được xét trước tuyến trả tên nhóm.
+  await page.route(/\/api\/v1\/machines\?q=/, (route) => route.fulfill({ json: {
+    items: [machine], next_cursor: null, groups: [{ group_id: groupID, name: "Kế toán", created_at: now }],
+  } }));
+  await page.route(`**/api/v1/machines/${machineID}`, (route) => route.fulfill({ json: {
+    ...machine, os_version: "Windows 11", session_opened_at: now, certificate: null, uninstall_secret_status: null, installations: [],
+  } }));
+  const queries = await serveList(page, () => ({ items: [], next_cursor: null }));
+  const form = page.getByRole("form", { name: "Bộ lọc cảnh báo" });
+
+  await page.goto("/alerts");
+  await expect(page.getByText("Không có cảnh báo nào chưa đóng.")).toBeVisible();
+
+  await form.getByLabel("Tìm cảnh báo").fill("K");
+  await form.getByLabel("ID luật").fill("T1110");
+  await form.getByRole("button", { name: "Áp dụng" }).click();
+  await expect(form.getByLabel("Tìm cảnh báo")).toHaveAttribute("aria-invalid", "true");
+  await expect(form.getByLabel("Tìm cảnh báo")).toHaveAccessibleDescription("Chuỗi tìm cần từ 2 tới 200 ký tự.");
+  await expect(form.getByLabel("Tìm cảnh báo")).toBeFocused();
+  await expect(form.getByLabel("ID luật")).toHaveAccessibleDescription(/ID luật không đúng dạng/);
+  expect(queries).toHaveLength(1);
+
+  await form.getByRole("button", { name: "Đặt lại" }).click();
+  await form.getByLabel("Tìm Máy").fill("KT-07");
+  await form.getByLabel("Máy", { exact: true }).selectOption(machineID);
+  await form.getByLabel("Mốc thời gian").selectOption("event");
+  await form.getByLabel("Từ giờ").fill("2026-12-21T09:00");
+  await form.getByLabel("Đến giờ").fill("2026-12-22T09:00");
+  await form.getByRole("button", { name: "Áp dụng" }).click();
+  await expect.poll(() => Object.fromEntries(queries.at(-1)!)).toEqual({
+    status: "new,in_progress", machine_id: machineID, time_basis: "event",
+    from: "2026-12-21T02:00:00.000Z", to: "2026-12-22T02:00:00.000Z",
+  });
+  await expect(page.getByText("Đang lọc:")).toContainText("Máy KT-07");
+  await expect(page.getByText("Đang lọc:")).toContainText("Có sự kiện từ ");
+  await expect(page.getByText("Không có cảnh báo nào khớp bộ lọc.")).toBeVisible();
+
+  // Địa chỉ sai do sửa tay: lời nhắn chỉ cách thoát, form vẫn dùng được.
+  await page.route(/\/api\/v1\/alerts(?:\?|$)/, (route) => new URL(route.request().url()).searchParams.has("severity")
+    ? route.fulfill({ status: 400, json: { code: "INVALID_REQUEST" } })
+    : route.fulfill({ json: { items: [alert(1)], next_cursor: null } }));
+  await page.goto("/alerts?severity=9");
+  await expect(page.getByRole("alert")).toContainText("Hãy đặt lại bộ lọc.");
+  await form.getByRole("button", { name: "Đặt lại" }).click();
+  await expect(rows(page)).toHaveCount(1);
+});

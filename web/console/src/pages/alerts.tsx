@@ -7,6 +7,8 @@ import {
   type GroupNames,
 } from "../alerts/contracts";
 import { AlertDetail } from "../alerts/detail";
+import { alertFilterSummary } from "../alerts/filter-params";
+import { AlertFilters, useMachineName } from "../alerts/filters";
 import { Severity, Status } from "../alerts/labels";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
@@ -16,18 +18,23 @@ import { machineTime } from "../machines/contracts";
 
 const columns = ["Mức độ", "Điểm", "Cảnh báo", "Thực thể", "Máy", "Số lần", "Lần đầu", "Lần cuối", "Trạng thái"];
 
-// Danh sách cảnh báo chưa đóng, đúng thứ tự API trả: mới nhận trước. Mốc trang nằm trên URL để nút quay
-// lại của trình duyệt và đường dẫn từ chi tiết về đúng trang đang xem.
+// Danh sách cảnh báo theo bộ lọc, đúng thứ tự API trả: mới nhận trước. Mở sẵn "chưa đóng". Bộ lọc và mốc
+// trang nằm trên URL để nút quay lại của trình duyệt và đường dẫn từ chi tiết về đúng trang đang xem.
 function AlertList({ groups }: { groups: GroupNames }) {
   const { request } = useAuth();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
+  const filters = new URLSearchParams(params); // Bộ lọc không kèm mốc trang.
+  filters.delete("cursor");
+  const filtered = filters.size > 0;
+  const view = params.toString(); // Đổi bộ lọc hoặc trang thì chuỗi này đổi.
   const region = useRef<HTMLDivElement>(null);
   const focusedAlert = useRef<string>(null);
-  const shownCursor = useRef(cursor);
+  const shownView = useRef(view);
+  const machineName = useMachineName(filters.get("machine_id") ?? "");
   const list = useQuery({
-    queryKey: ["alerts", cursor],
-    queryFn: async ({ signal }) => alertListSchema.parse(await request<unknown>(alertListPath(cursor), { signal })),
+    queryKey: ["alerts", view],
+    queryFn: async ({ signal }) => alertListSchema.parse(await request<unknown>(alertListPath(params), { signal })),
     // Chỉ trang đầu tự làm mới, khi tab đang hiện: ở trang sau, cảnh báo mới đẩy lên đầu nên tải lại
     // không cho thêm gì mà làm các dòng đang đọc đổi chỗ.
     refetchInterval: cursor ? false : 30_000,
@@ -36,13 +43,20 @@ function AlertList({ groups }: { groups: GroupNames }) {
   });
   const page = showsOldData(list.error) ? list.data : undefined;
 
-  // Sang trang khác thì nút vừa bấm có thể biến mất, nên đưa tiêu điểm về đầu danh sách mới.
+  // Sang trang khác hoặc áp dụng bộ lọc mới thì đưa tiêu điểm về đầu danh sách mới: nút vừa bấm có thể biến
+  // mất, và người dùng bàn phím cần biết kết quả đã đổi.
   useEffect(() => {
-    if (shownCursor.current === cursor) return;
-    shownCursor.current = cursor;
+    if (shownView.current === view) return;
+    shownView.current = view;
     region.current?.scrollTo(0, 0);
     region.current?.focus();
-  }, [cursor]);
+  }, [view]);
+
+  // Áp dụng đúng bộ lọc đang xem là muốn đọc lại.
+  function apply(next: URLSearchParams) {
+    if (next.toString() === view) void list.refetch();
+    else setParams(next);
+  }
 
   // Lúc làm mới, trình duyệt bỏ tiêu điểm của dòng bị chuyển chỗ hoặc bị xoá. Trả lại đúng cảnh báo đó,
   // hoặc khung danh sách khi cảnh báo không còn, mà không cuộn bảng.
@@ -73,12 +87,14 @@ function AlertList({ groups }: { groups: GroupNames }) {
         <Button variant="outline" onClick={() => void list.refetch()}><RefreshCw aria-hidden="true" />Làm mới</Button>
       </div>
     </div>
-    <p className="text-sm">Đang lọc: Chưa đóng <span className="text-muted-foreground">(Mới và Đang xử lý), mới nhận trước</span></p>
+    <AlertFilters params={filters} groups={groups} onApply={apply} />
+    <p className="text-sm wrap-anywhere">Đang lọc: {alertFilterSummary(filters, groups, machineName).join(" · ")}
+      <span className="text-muted-foreground">, mới nhận trước</span></p>
     {list.isError && page && <FormAlert>{alertErrorMessage(list.error)} Danh sách bên dưới là lần đọc trước.</FormAlert>}
     <div ref={region} role="region" aria-label="Danh sách cảnh báo" tabIndex={0}
       className="max-h-[min(70dvh,48rem)] overflow-auto rounded-lg border border-border bg-card [overflow-anchor:none]">
       {page && page.items.length > 0 ? <table className="w-full min-w-[68rem] text-left text-sm">
-        <caption className="sr-only">Danh sách cảnh báo chưa đóng</caption>
+        <caption className="sr-only">{filtered ? "Danh sách cảnh báo theo bộ lọc" : "Danh sách cảnh báo chưa đóng"}</caption>
         <thead className="sticky top-0 z-1 bg-muted text-muted-foreground"><tr>
           {columns.map((column) => <th key={column} scope="col" className="px-3 py-3 text-xs font-semibold">{column}</th>)}
         </tr></thead>
@@ -107,7 +123,9 @@ function AlertList({ groups }: { groups: GroupNames }) {
       </table> : <div className="flex min-h-44 flex-col items-center justify-center gap-3 px-4 py-6 text-center">
         {page ? <>
           <ShieldCheck aria-hidden="true" className="size-6 text-muted-foreground" />
-          <p role="status" className="font-semibold">{cursor ? "Trang này không còn cảnh báo nào chưa đóng." : "Không có cảnh báo nào chưa đóng."}</p>
+          <p role="status" className="font-semibold">
+            {cursor ? "Trang này không còn" : "Không có"} cảnh báo nào {filtered ? "khớp bộ lọc." : "chưa đóng."}
+          </p>
         </> : list.isError ? <>
           <FormAlert>{alertErrorMessage(list.error)}</FormAlert>
           <Button variant="outline" onClick={retry}>Thử lại</Button>
@@ -115,9 +133,10 @@ function AlertList({ groups }: { groups: GroupNames }) {
       </div>}
     </div>
     {(cursor || page?.next_cursor) && <nav aria-label="Trang của danh sách" className="flex flex-wrap gap-2">
-      {cursor && <Link className={buttonVariants({ variant: "outline" })} to="/alerts">Về trang đầu</Link>}
+      {cursor && <Link className={buttonVariants({ variant: "outline" })}
+        to={{ pathname: "/alerts", search: filters.toString() }}>Về trang đầu</Link>}
       {page?.next_cursor && <Link className={buttonVariants({ variant: "outline" })}
-        to={{ pathname: "/alerts", search: new URLSearchParams({ cursor: page.next_cursor }).toString() }}>Trang sau</Link>}
+        to={{ pathname: "/alerts", search: new URLSearchParams([...filters, ["cursor", page.next_cursor]]).toString() }}>Trang sau</Link>}
     </nav>}
   </section>;
 }

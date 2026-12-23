@@ -43,7 +43,9 @@ function AlertRecord({ detail, groups }: { detail: Detail; groups: GroupNames })
     ["Nhận gần nhất", machineTime(detail.last_received_at)],
     ["Nơi phát hiện", sourceLabels[detail.source]],
     ["MITRE ATT&CK", detail.attack.join(", ") || "Không có"],
-    ["ID luật", <><code>{detail.rule_id}</code> · phiên bản {detail.rule_version}</>],
+    ["ID luật", <><code>{detail.rule_id}</code> · phiên bản {detail.rule_version}
+      <Link className="block text-primary underline" to={`/alerts?${new URLSearchParams({ rule_id: detail.rule_id, status: "all" })}`}>
+        Cảnh báo cùng luật này</Link></>],
     ["ID cảnh báo", <code>{detail.alert_id}</code>],
   ];
   return <>

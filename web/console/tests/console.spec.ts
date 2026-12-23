@@ -6,6 +6,7 @@ const refreshedToken = "b".repeat(43);
 const cookie = "__Host-edr_session=fixture; Path=/; Secure; HttpOnly; SameSite=Strict";
 const clearCookie = `${cookie}; Max-Age=0`;
 const emptyMachines = { items: [], groups: [], next_cursor: null };
+const emptyAlerts = { items: [], next_cursor: null };
 
 function session(csrf_token: string, password_change_required = false) {
   return {
@@ -53,6 +54,7 @@ test("đăng nhập, khôi phục phiên với CSRF mới và đăng xuất", as
       return route.fulfill({ json: session(token), headers: { "set-cookie": cookie } });
     }
     if (path === "/api/v1/machines") return route.fulfill({ json: emptyMachines });
+    if (path === "/api/v1/alerts") return route.fulfill({ json: emptyAlerts });
     expect(path).toBe("/api/v1/auth/logout");
     expect(request.method()).toBe("POST");
     expect(request.headers()["x-csrf-token"]).toBe(refreshedToken);
@@ -69,7 +71,9 @@ test("đăng nhập, khôi phục phiên với CSRF mới và đăng xuất", as
   await expect(page.getByRole("alert")).toContainText("Đăng nhập không thành công");
   await expect(page.getByRole("alert")).not.toContainText("Chi tiết nội bộ");
   await fillLogin(page);
-  await expect(page).toHaveURL("/machines");
+  await expect(page).toHaveURL("/alerts");
+  await expect(page.getByRole("heading", { name: "Cảnh báo", exact: true })).toBeFocused();
+  await page.getByRole("link", { name: "Máy", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Máy", exact: true })).toBeFocused();
   await expect(page.getByRole("table", { name: "Danh sách Máy" })).toBeVisible();
   expect(await context.cookies()).toEqual(expect.arrayContaining([
@@ -131,6 +135,7 @@ test("phiên hạn chế chỉ mở đổi mật khẩu, tải lại yêu cầu 
       return route.fulfill({ json: session(token, restricted) });
     }
     if (path === "/api/v1/machines") return route.fulfill({ json: emptyMachines });
+    if (path === "/api/v1/alerts") return route.fulfill({ json: emptyAlerts });
     expect(path).toBe("/api/v1/auth/password/change");
     expect(request.headers()["x-csrf-token"]).toBe(token);
     const body = request.postDataJSON();
@@ -166,7 +171,7 @@ test("phiên hạn chế chỉ mở đổi mật khẩu, tải lại yêu cầu 
   await expect(page).toHaveURL("/login");
   await expect(page.getByRole("status")).toHaveText("Đã đổi mật khẩu. Vui lòng đăng nhập lại.");
   await fillLogin(page, newPassword);
-  await expect(page).toHaveURL("/machines");
+  await expect(page).toHaveURL("/alerts");
 });
 
 test("thử lại bootstrap và đổi giao diện bằng bàn phím trên màn hình hẹp", async ({ page }) => {

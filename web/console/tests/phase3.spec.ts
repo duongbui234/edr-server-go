@@ -13,7 +13,7 @@ test("Phase 3 · Đăng nhập sai năm lần: trang Cảnh báo có “Tài kho
   await page.getByLabel("Tên đăng nhập").fill(process.env.EDR_CONSOLE_TEST_USERNAME!);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(process.env.EDR_CONSOLE_TEST_PASSWORD!);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL("/machines");
+  await expect(page).toHaveURL("/alerts");
   const session = await (await context.request.get("/api/v1/auth/session")).json();
   const headers = { Origin: origin, "X-CSRF-Token": session.csrf_token as string };
   try {
@@ -35,7 +35,6 @@ test("Phase 3 · Đăng nhập sai năm lần: trang Cảnh báo có “Tài kho
       await stranger.close();
     }
 
-    await page.getByRole("link", { name: "Cảnh báo", exact: true }).click();
     // Dòng của đúng tài khoản này: cột Thực thể hiện user_id.
     const row = page.getByRole("region", { name: "Danh sách cảnh báo" }).getByRole("row").filter({ hasText: userID });
     // Outbox và topic là bất đồng bộ nên bấm Làm mới tới khi cảnh báo tới.

@@ -120,6 +120,9 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
         ["Hệ điều hành", detail.os_version || "Chưa có"],
         ["Phiên bản Agent", detail.agent_version || "Chưa có"],
       ]} />
+      {/* Gồm cả cảnh báo của các bản cài cũ khi Máy đã cài lại Agent, và cả cảnh báo đã đóng. */}
+      <Link className={buttonVariants({ variant: "outline" })}
+        to={`/alerts?${new URLSearchParams({ machine_id: detail.machine_id, status: "all" })}`}>Cảnh báo của Máy này</Link>
     </section>
     <section>
       <h3>Kết nối</h3>

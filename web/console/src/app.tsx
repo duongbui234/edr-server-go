@@ -30,7 +30,9 @@ function RequireAdministrator() {
 export function App() {
   const { status, session, error, retryBootstrap } = useAuth();
   const { pathname } = useLocation();
-  const landing = !session ? "/login" : session.password_change_required ? "/change-password" : "/machines";
+  // Đăng nhập xong mở trang Cảnh báo, việc đầu tiên của người trực. Đề xuất của người viết, chưa chốt (06.19
+  // mục 10); muốn mở lại trang Máy thì đổi đúng đường dẫn này.
+  const landing = !session ? "/login" : session.password_change_required ? "/change-password" : "/alerts";
   const formLayout = !session || pathname === "/change-password";
 
   useEffect(() => {

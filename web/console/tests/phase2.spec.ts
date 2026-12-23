@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { openMachines } from "./navigation";
 import { changesNetwork, networkSettled } from "./network";
 
 // Các ca Web Console của nghiệm thu Phase 2 (ticket 14; kế hoạch "Nghiệm thu
@@ -96,7 +97,7 @@ async function login(page: Page, username = account.username, password = account
   await page.getByLabel("Tên đăng nhập").fill(username);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL("/machines");
+  await openMachines(page);
 }
 
 // Dùng cookie thật của context, lấy CSRF từ đúng phiên rồi gửi Origin.
