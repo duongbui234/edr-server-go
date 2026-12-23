@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { AlertDetail } from "../src/alerts/contracts";
-import type { Rule, RuleDetail, RuleHealth } from "../src/rules/contracts";
+import type { Rule, RuleDetail, RuleHealth, Scan } from "../src/rules/contracts";
 
 const now = "2026-12-23T03:00:00.000Z";
 
@@ -33,6 +33,9 @@ async function authenticate(page: Page, role = "read_only") {
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
   await page.route("**/api/v1/alerts/summary", (route) => route.fulfill({ json: { still_active: 0, tallies: [] } }));
+  // Trang chi tiết luật hỏi cả lượt thử trên dữ liệu cũ. Mặc định là chưa có lượt nào; ca cần thì đăng ký
+  // tuyến khác sau, Playwright ưu tiên tuyến đăng ký sau cùng.
+  await page.route("**/api/v1/rules/*/scans", (route) => route.fulfill({ json: { items: [] } }));
 }
 
 // Giả tuyến danh sách luật. answer trả JSON, hoặc một số là mã lỗi HTTP.
@@ -594,4 +597,133 @@ test("lưu phiên bản mới làm vượt trần luật đang chạy thì nói 
   await page.getByRole("button", { name: "Lưu phiên bản mới" }).click();
   await expect(page.getByRole("alert")).toHaveText(
     "Đã đủ 10 luật đếm chạy dưới 60 giây một lần. Đặt chu kỳ từ 60 giây, hoặc tạm dừng một luật đếm chạy dày khác.");
+});
+
+const eventID = "ab".repeat(32);
+
+// Một lượt thử đang chạy được nửa khoảng hai ngày; edit đổi phần mà từng ca cần.
+function scan(item: Rule, edit: Partial<Scan> = {}): Scan {
+  return {
+    scan_id: "0190f3c2-7a11-7c55-9d0e-00000000a001", rule_id: item.rule_id, kind: "preview", reason: "", state: "active",
+    rule_version: item.version, range_from: "2026-12-21T03:00:00.000Z", from: "2026-12-22T03:00:00.000Z",
+    to: now, matches: 12, alerts: 4, partial: false, last_error: "", ...edit,
+  };
+}
+
+// Giả bốn tuyến chạy thử của một luật. current là các lượt server đang có, đổi được giữa ca; refuse trả mã lỗi
+// thay cho việc tạo lượt. Trả danh sách lời gọi ghi.
+async function servePreviews(page: Page, item: Rule, current: { scans: Scan[] }, refuse?: string) {
+  const sent: { path: string; body: unknown; csrf: string | undefined }[] = [];
+  await page.route("**/api/v1/rules/*/scans", (route) => route.fulfill({ json: { items: current.scans } }));
+  await page.route("**/api/v1/rules/*/previews", (route) => {
+    const request = route.request();
+    sent.push({ path: new URL(request.url()).pathname, body: request.postDataJSON(), csrf: request.headers()["x-csrf-token"] });
+    if (refuse) return route.fulfill({ status: 409, json: { code: refuse, message: "x", request_id: "r-4" } });
+    current.scans = [scan(item)];
+    return route.fulfill({ status: 201, json: { scan_id: current.scans[0].scan_id } });
+  });
+  await page.route("**/api/v1/scans/*/cancel", (route) => {
+    const request = route.request();
+    sent.push({ path: new URL(request.url()).pathname, body: request.postData(), csrf: request.headers()["x-csrf-token"] });
+    current.scans = current.scans.map((s) => ({ ...s, state: "skipped" }));
+    return route.fulfill({ status: 204 });
+  });
+  await page.route("**/api/v1/scans/*/matches", (route) => route.fulfill({ json: { items: [{
+    rule_id: item.rule_id, rule_version: item.version, event_id: eventID, agent_id: "7dcff4ce-88bf-463e-8482-e9bf56ed7af1",
+    entity: "may-ke-toan", event_time: "2026-12-22T01:30:00.000Z", matched_at: "2026-12-23T03:00:01.000Z",
+  }] } }));
+  return sent;
+}
+
+test("thử luật trên dữ liệu cũ: chọn số ngày, thấy tiến độ, cảnh báo dự kiến và kết quả mẫu", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const draft = rule(1, { name: "Luật mới viết", mode: "draft", health: null, version: 2 });
+  await serveRule(page, draft);
+  const current = { scans: [] as Scan[] };
+  const sent = await servePreviews(page, draft, current);
+  await page.goto(`/rules/${draft.rule_id}`);
+  const section = page.getByRole("region", { name: "Thử trên dữ liệu cũ" });
+  await expect(section).toContainText("Không tạo cảnh báo.");
+
+  const days = section.getByLabel("Số ngày dữ liệu cũ");
+  await expect(days).toHaveValue("1");
+  await expect(days.locator("option")).toHaveCount(7);
+  await days.selectOption("2");
+  await section.getByRole("button", { name: "Bắt đầu thử" }).click();
+
+  await expect(section.getByRole("progressbar", { name: "Tiến độ lượt thử" })).toHaveAttribute("value", "50");
+  await expect(section).toContainText("Đang chạy");
+  await expect(section).toContainText("Đã xét 50%");
+  const count = (label: string) => section.locator("dt", { hasText: new RegExp(`^${label}$`) }).locator("+ dd");
+  await expect(count("Cảnh báo dự kiến")).toHaveText("4");
+  await expect(count("Số lần khớp")).toHaveText("12");
+  await expect(section.getByRole("button", { name: "Bắt đầu thử" })).toBeDisabled();
+  await expect(page.locator(":focus")).toContainText("Đã bắt đầu lượt thử.");
+
+  const sample = section.getByRole("row", { name: /may-ke-toan/ });
+  await expect(sample).toContainText("08:30:00"); // 01:30Z theo giờ Việt Nam.
+  await expect(sample.getByRole("link", { name: "Mở sự kiện" })).toHaveAttribute("href", `/events/${eventID}`);
+  expect(sent).toEqual([{ path: `/api/v1/rules/${draft.rule_id}/previews`, csrf: "a".repeat(43), body: { days: 2, version: 2 } }]);
+
+  // Trang tự hỏi lại khi lượt còn chạy; lượt bị cắt vì quá nhiều kết quả thì nói rõ là chưa đủ.
+  current.scans = [scan(draft, { state: "done", from: now, matches: 10_000, alerts: 31, partial: true })];
+  await expect(section).toContainText("Đã xong");
+  await expect(section).toContainText("Chưa đủ");
+  await expect(count("Số lần khớp")).toHaveText("10.000");
+  await expect(section.getByRole("button", { name: "Bắt đầu thử" })).toBeEnabled();
+  await expect(section.getByRole("button", { name: "Huỷ lượt thử" })).toHaveCount(0);
+});
+
+test("huỷ lượt thử giữa chừng; lượt không khớp gì và lượt dừng vì lỗi nói rõ", async ({ page }) => {
+  await authenticate(page, "administrator");
+  const item = rule(1, { name: "Luật đang bật" });
+  await serveRule(page, item);
+  const current = { scans: [scan(item)] };
+  const sent = await servePreviews(page, item, current);
+  await page.goto(`/rules/${item.rule_id}`);
+  const section = page.getByRole("region", { name: "Thử trên dữ liệu cũ" });
+
+  await section.getByRole("button", { name: "Huỷ lượt thử" }).click();
+  await expect(section).toContainText("Đã huỷ");
+  await expect(section.getByRole("button", { name: "Huỷ lượt thử" })).toHaveCount(0);
+  await expect(page.locator(":focus")).toContainText("Đã huỷ lượt thử.");
+  expect(sent).toEqual([{ path: `/api/v1/scans/${current.scans[0].scan_id}/cancel`, csrf: "a".repeat(43), body: null }]);
+
+  current.scans = [scan(item, { state: "done", from: now, matches: 0, alerts: 0 })];
+  await page.reload();
+  await expect(section).toContainText("Không sự kiện nào khớp.");
+  await expect(section).not.toContainText("Chưa đủ");
+
+  current.scans = [scan(item, { state: "skipped", partial: true, last_error: "TOO_HEAVY" })];
+  await page.reload();
+  await expect(section).toContainText("Dừng vì lỗi (TOO_HEAVY)");
+  await expect(section).toContainText("Chưa đủ");
+});
+
+test("Read-only xem được lượt thử nhưng không bắt đầu hay huỷ; server từ chối thì nói lý do", async ({ page }) => {
+  await authenticate(page);
+  await serveRule(page, certutil);
+  const current = { scans: [scan(certutil)] };
+  await servePreviews(page, certutil, current);
+  await page.goto(`/rules/${certutil.rule_id}`);
+  const section = page.getByRole("region", { name: "Thử trên dữ liệu cũ" });
+  await expect(section).toContainText("Đang chạy");
+  await expect(section.getByRole("button")).toHaveCount(0);
+
+  await page.unroute("**/api/v1/auth/session");
+  await authenticate(page, "soc_analyst");
+  const refused = await servePreviews(page, certutil, { scans: [] }, "PREVIEW_RUNNING");
+  await page.reload();
+  await section.getByRole("button", { name: "Bắt đầu thử" }).click();
+  await expect(section.getByRole("alert")).toHaveText("Luật này đang có một lượt thử chưa xong. Chờ nó xong hoặc huỷ trước.");
+  expect(refused).toHaveLength(1);
+});
+
+test("luật không quét kho không có mục thử trên dữ liệu cũ", async ({ page }) => {
+  await authenticate(page, "administrator");
+  const noQuery = rule(2, { name: "Tài khoản bị khoá", source: "system", query: "", health: null });
+  await serveRule(page, noQuery);
+  await page.goto(`/rules/${noQuery.rule_id}`);
+  await expect(record(page, noQuery.name).region).toBeVisible();
+  await expect(page.getByRole("region", { name: "Thử trên dữ liệu cũ" })).toHaveCount(0);
 });

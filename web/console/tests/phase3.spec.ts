@@ -319,3 +319,44 @@ test("Phase 3 · Luật mới chạy thử, tạm dừng, chạy lại; bật lu
     expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
   }
 });
+
+// Thử luật trên dữ liệu cũ đi đúng đường Console → API Gateway → Detection engine → kho (ticket 11). Kho đã có
+// sự kiện certutil của ca nghiệm thu ở trên; luật ở Nháp nên mọi kết quả chỉ có thể tới từ lượt thử.
+test("Phase 3 · Thử luật nháp trên một ngày dữ liệu cũ, rồi bật không phải xác nhận", async ({ page, context, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(180_000);
+  const origin = new URL(baseURL!).origin;
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  try {
+    const created = await context.request.post("/api/v1/rules", { headers: await writeHeaders(context, origin), data: {
+      name: "p3 thử dữ liệu cũ", description: "", query: 'class_uid=1007 process.cmd_line="*urlcache*"',
+      every_seconds: 60, window_seconds: 0, alert_per_event: false, entity_fields: [], group_seconds: 86_400,
+      cooldown_seconds: 300, severity_id: 2, risk_score: 10, attack: [],
+    } });
+    expect(created.status()).toBe(201);
+    const ruleID = (await created.json()).rule_id as string;
+
+    await page.goto(`/rules/${ruleID}`);
+    const preview = page.getByRole("region", { name: "Thử trên dữ liệu cũ" });
+    await preview.getByRole("button", { name: "Bắt đầu thử" }).click();
+    // Lượt một ngày gồm khoảng chục lát; hạn rộng để máy CI chậm vẫn kịp.
+    await expect(preview.getByText("Đã xong", { exact: true })).toBeVisible({ timeout: 120_000 });
+    await expect(preview.locator("dt", { hasText: /^Cảnh báo dự kiến$/ }).locator("+ dd")).toHaveText(/^[1-9]/);
+    await expect(preview.getByRole("link", { name: "Mở sự kiện" }).first()).toBeVisible();
+
+    const mode = page.locator("dt", { hasText: /^Chế độ$/ }).locator("+ dd");
+    const actions = page.getByRole("group", { name: "Đổi chế độ" });
+    await actions.getByRole("button", { name: "Bật cảnh báo" }).click();
+    await expect(mode).toHaveText("Bật cảnh báo", { timeout: 15_000 }); // Đã thử nên không hỏi gì.
+    await actions.getByRole("button", { name: "Tạm dừng" }).click(); // Không để luật của ca này chạy tiếp.
+    await expect(mode).toHaveText("Tạm dừng", { timeout: 15_000 });
+
+    for (const where of ["action = 'rule.preview' AND outcome = 'success'",
+      "action = 'rule.enable' AND outcome = 'success' AND details->>'confirmed_untrialled' IS NULL"]) {
+      expect(await auditRows(`${where} AND object_id = '${ruleID}'`, "edr_detection_engine"), where).toBe("1");
+    }
+  } finally {
+    // IAM giữ tối đa 3 phiên mỗi tài khoản.
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});

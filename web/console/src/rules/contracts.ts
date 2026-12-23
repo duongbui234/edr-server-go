@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
 import { entityLabels } from "../alerts/contracts";
+import { eventIDSchema } from "../events/contracts";
 
 // Khuôn phản hồi của GET /api/v1/rules và /api/v1/rules/{rule_id} (06.16 mục 10).
 const utc = z.iso.datetime();
@@ -57,6 +58,38 @@ export const ruleDetailSchema = ruleSchema.extend({
   })), // Mới nhất trước.
 });
 
+// Một việc quét có điểm cuối của luật: lượt thử trên dữ liệu cũ (preview), hoặc khoảng trống phát hiện (gap).
+const scanSchema = z.object({
+  scan_id: z.uuid(), // Dùng để xem kết quả mẫu và huỷ.
+  rule_id: ruleIDSchema, // Luật sở hữu.
+  kind: z.enum(["preview", "gap"]),
+  reason: z.string(), // Lý do của khoảng trống; rỗng với preview.
+  state: z.enum(["active", "waiting", "done", "skipped", "lost"]),
+  rule_version: count, // Phiên bản được thử; 0 với khoảng trống.
+  range_from: utc.nullable(), // Đầu khoảng đã chọn của lượt thử; null với khoảng trống.
+  from: utc, // Đầu phần chưa xét, theo giờ ghi kho.
+  to: utc, // Cuối khoảng.
+  matches: count, // Số lần khớp đã ghi.
+  alerts: count, // Số cảnh báo dự kiến trong phần đã xét.
+  partial: z.boolean(), // true: kết quả chưa đủ.
+  last_error: z.string(), // Mã lỗi; lượt bị bỏ (skipped) mà rỗng là người dùng huỷ.
+});
+export const scanListSchema = z.object({ items: z.array(scanSchema) });
+
+// Vài kết quả mẫu của một lượt thử. Nội dung sự kiện mở ở trang Sự kiện.
+export const matchListSchema = z.object({
+  items: z.array(z.object({
+    rule_id: ruleIDSchema,
+    rule_version: count, // Phiên bản lúc khớp.
+    event_id: eventIDSchema, // Khoá của trang chi tiết sự kiện.
+    agent_id: z.uuid(), // Bản cài gửi sự kiện.
+    entity: z.string(), // Thực thể mà cảnh báo dự kiến gộp theo.
+    event_time: utc, // Giờ phát sinh trên Máy.
+    matched_at: utc, // Giờ luật khớp.
+  })),
+});
+
+export type Scan = z.infer<typeof scanSchema>;
 export type Rule = z.infer<typeof ruleSchema>;
 export type RuleHealth = z.infer<typeof healthSchema>;
 export type RuleDetail = z.infer<typeof ruleDetailSchema>;
@@ -117,11 +150,15 @@ const refusals: Readonly<Record<string, string>> = {
   RULE_LIMIT_COUNTING: "Đã đủ 50 luật đếm đang chạy. Tạm dừng một luật đếm khác trước.",
   RULE_LIMIT_FREQUENT_COUNTING:
     "Đã đủ 10 luật đếm chạy dưới 60 giây một lần. Đặt chu kỳ từ 60 giây, hoặc tạm dừng một luật đếm chạy dày khác.",
+  PREVIEW_RUNNING: "Luật này đang có một lượt thử chưa xong. Chờ nó xong hoặc huỷ trước.",
+  PREVIEW_NOT_RUNNING: "Lượt thử đã xong hoặc đã huỷ.",
+  SCAN_NOT_FOUND: "Không tìm thấy lượt thử. Hãy tải lại trang.",
 };
 
 // Lời báo lỗi của trang Luật. 404 riêng vì luật đã xoá vẫn còn được cảnh báo cũ dẫn tới.
 export function ruleErrorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.status === 404) return "Không tìm thấy luật. Luật có thể đã bị xoá.";
+  // Mã được xét trước: SCAN_NOT_FOUND cũng là 404 nhưng không phải luật bị xoá.
   if (error instanceof ApiError && Object.hasOwn(refusals, error.code)) return refusals[error.code];
+  if (error instanceof ApiError && error.status === 404) return "Không tìm thấy luật. Luật có thể đã bị xoá.";
   return apiErrorMessage(error);
 }

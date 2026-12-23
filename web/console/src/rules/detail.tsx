@@ -14,6 +14,7 @@ import {
   type RuleContent, type RuleDetail as Detail,
 } from "./contracts";
 import { RuleModeActions } from "./mode";
+import { PreviewSection } from "./preview";
 import { RuleStateBadge } from "./state";
 
 const versionColumns = ["Phiên bản", "Tạo lúc", "Người tạo", "Truy vấn", "Lịch chạy", "Cách gộp", "Mức độ",
@@ -75,6 +76,8 @@ function RuleRecord({ rule }: { rule: Detail }) {
         </Link>
       </div>
     </section>
+    {/* Chỉ luật có quét kho mới thử được. */}
+    {rule.query && <PreviewSection key={rule.rule_id} rule={rule} />}
     <h2 className="text-base font-semibold">Các phiên bản</h2>
     <DetailTable label="Các phiên bản" columns={versionColumns} rows={rule.versions.map((version) => ({
       key: String(version.version),
