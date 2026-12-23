@@ -35,3 +35,9 @@ Thêm theo yêu cầu, **đề xuất của người viết, chưa chốt** (06.
 Đã thử bằng cách phá mã: đổi thứ tự phép kiểm `status_seq` và bỏ phạm vi nhóm ở câu khoá dòng thì `TestSetAlertStatusRefusesStaleViews` và `TestSetAlertStatusStaysInsideGroupScope` hỏng.
 
 Ngoài ticket: vài bài của `alerts.spec.ts` hỏng khi chạy Playwright với Vite dev server (StrictMode gọi API hai lần), kể cả trên `phase3/dot-1` không có thay đổi của ticket này. `make console-check` và CI chạy trên bản build, nên không bị.
+
+**23/12/2026, sau khi review.** Khi các ô ở trên được đánh dấu, đổi trạng thái và đếm cảnh báo **không chạy được trên dịch vụ thật**: danh sách RPC được phép gọi của Alert Management chỉ có `ListAlerts` và `GetAlert`, nên `SetAlertStatus` và `CountAlerts` luôn bị `PermissionDenied`, còn `POST /api/v1/alerts/status` và `GET /api/v1/alerts/summary` trả 503. Test không thấy vì dựng server gRPC trơ, không có policy. Các bằng chứng liệt kê ở trên vì thế chỉ chứng minh tầng kho, handler và trang riêng rẽ, chưa chứng minh đường đi qua dịch vụ.
+
+Đã sửa: policy có đủ bốn RPC; `Run` và test dùng chung một hàm dựng server gRPC, nên test đi qua policy; `TestRPCPolicyAllowsAPIGatewayOnEveryMethod` hỏng khi một RPC mới thiếu trong policy; `TestServiceServesOnlyAPIGateway` gọi thêm hai RPC này. Cũng bổ sung bài thử tranh chấp của 06.19 mục 13 (`TestIntakeStatusChangesAndPurgeUnderContention`) và cờ `still_active`, để cảnh báo đã chạm trần đếm mà vẫn còn bản tin không trông như đã yên.
+
+Tiêu chí nghiệm thu trong lab vẫn để trống tới khi `make lab-console` của CI đạt: đó là chỗ đầu tiên đường đi này chạy với các dịch vụ thật.
