@@ -416,7 +416,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.12 Xử lý cảnh báo trên Console
 
-**Hiện trạng:** Phase 3, đang làm. Đã có phần xem của bước 1 và 3: danh sách cảnh báo chưa đóng, mới nhận trước, và trang chi tiết với các Máy, đối tượng, nhịp xuất hiện. Phần còn lại của bước 1 và 3 (số còn tiếp diễn, bộ lọc, tìm, lịch sử, IP và người dùng) cùng bước 2, 4, 5, 7 chưa có; bảng dữ liệu và ràng buộc trạng thái đã có. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** Phase 3, đang làm. Đã có phần xem của bước 1 và 3: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm của bước 1, và trang chi tiết với các Máy, đối tượng, nhịp xuất hiện. Phần còn lại của bước 1 và 3 (số còn tiếp diễn, lịch sử, IP và người dùng) cùng bước 2, 4, 5, 7 chưa có; bảng dữ liệu và ràng buộc trạng thái đã có. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

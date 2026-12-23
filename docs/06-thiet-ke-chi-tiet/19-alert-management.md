@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.8, 9.10 bước 13–14, 9.12, 11.5, 12, 15–18<br>
 **Mã** 06.19<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2, 3 và phần xem của bước 4 ở mục 14 (danh sách, chi tiết, trang Cảnh báo); chưa có lọc, tìm, đếm, đổi trạng thái và xuất.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. DDL, SQL, cách chọn vị trí đọc và Protobuf đã chạy thử ([kết quả](README.md)). Mã: đã có bước 2, 3 và phần xem, lọc, tìm của bước 4 ở mục 14 (danh sách, chi tiết, trang Cảnh báo); chưa có đếm, đổi trạng thái và xuất.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.2 và phần cảnh báo của việc 3.3 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: các tài liệu ở mục 1.3 (06.16, 06.23, 04.3), GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -15,6 +15,8 @@
 **Thay đổi 23/12/2026** Theo grill Phase 3 (người dùng, 23/12/2026; bảng Q1–Q22 ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md)). **Đã chốt:** (1) Chuyển sang "Cảnh báo sai" phải có lý do; "Đã xử lý" thì tuỳ (Q16). Sửa theo: mục 4, 5.2, 9.1, 9.2, 10, 13. (2) Số cảnh báo đã xử lý mà còn tiếp diễn luôn hiện ở đầu trang Cảnh báo, không chỉ cạnh bộ lọc (Q8). Sửa theo: mục 5.3, 10. (3) Ca lab 2 dùng fixture `certutil`, vì lát đầu chưa có luật đếm (Q1). Sửa theo: mục 13. Mã lỗi và ràng buộc trong bảng **đã chốt** (người dùng, 23/12/2026, khi duyệt PR #5). Chưa sửa theo: migration `00001` đã có trên `main` nên ràng buộc mới đi bằng migration `00002`, làm ở bước 4.
 
 **Thay đổi 23/12/2026** Triển khai phần xem của bước 4 ([ticket 04](../../.scratch/phase-3-phat-hien/issues/04-trang-canh-bao-danh-sach-va-chi-tiet.md)): `ListAlerts`, `GetAlert`, hai tuyến REST và trang Cảnh báo. Không đổi thiết kế; những chỗ bản đầu chưa nêu thì chọn cách đơn giản nhất, **đề xuất của người viết, chưa chốt**. (1) Một bản cài đổi nhóm giữa chừng vẫn là một dòng trong chi tiết, lấy lần thấy muộn nhất trong phạm vi; nó chỉ tính là "ngoài phạm vi" khi không có dòng nào thuộc phạm vi. (2) Mã lỗi `ALERT_PAGE_LIMIT`, `ALERT_QUERY_TIMEOUT`; tên bản ghi kiểm toán là `alert.read`. (3) Tham số REST lạ, lặp hoặc rỗng bị từ chối 400. Thiếu `status` nghĩa là không lọc; bộ lọc "chưa đóng" do Console gửi lên. (4) Console giữ mốc trang trên URL, chi tiết không tự làm mới, tên nhóm lấy từ `GET /machines`, nhịp xuất hiện vẽ thành cột kèm bảng số. (5) Đăng nhập xong vẫn vào trang Máy như trước. (6) Thực thể là tài khoản tạm hiện ID, tới khi bản tin mang tên đăng nhập. (7) Mục 9.1 tách khối Protobuf thành phần đang chạy, có `make proto-sync` so với `proto/`, và phần thêm sau; tên và số trường không đổi. Sửa theo: mục 6.1, 6.4, 8, 9.1, 9.2, 10, 12, 13, 14; [06.23](23-danh-tinh-va-quan-tri.md), 04.3 mục 1, 8, 9.12, 11.5. Chưa sửa theo: migration `00002` của dòng trên, đi cùng phần đổi trạng thái (ticket 06).
+
+**Thay đổi 23/12/2026** Triển khai lọc và tìm của bước 4 ([ticket 05](../../.scratch/phase-3-phat-hien/issues/05-loc-va-tim-canh-bao.md)): đủ bộ lọc ở mục 6.2 qua `ListAlerts`, `GET /alerts` và trang Cảnh báo, cùng liên kết "Cảnh báo của Máy này". Không đổi thiết kế; những chỗ bản trước chưa nêu thì chọn cách đơn giản nhất, **đề xuất của người viết, chưa chốt**. (1) Đăng nhập xong mở trang Cảnh báo thay cho trang Máy; muốn quay lại thì đổi một đường dẫn trong `web/console/src/app.tsx`. Điểm này thay điểm (5) của dòng trên. (2) Lọc theo Máy mà người xem không mở được, Máy không có hoặc chưa có bản cài thì danh sách rỗng, không phải 403 hay 404: phản hồi không cho biết ID Máy đó có thật không (việc mở 10). (3) API Gateway nhận `still_active` là `true` hoặc `false`, `time_basis` là `received` hoặc `event`, `from` và `to` theo RFC 3339 tới mili giây, ID là UUID 36 ký tự khác toàn số 0; `from` không trước `to` thì 400. (4) Console giữ bộ lọc trên địa chỉ bằng đúng tên tham số của API, thêm `status=all` nghĩa là mọi trạng thái. Địa chỉ thiếu `status` thì lọc "chưa đóng", trừ khi có `still_active=true`. Liên kết "Cảnh báo của Máy này" và "Cảnh báo cùng luật này" lấy mọi trạng thái. Console bỏ khoảng trắng hai đầu chuỗi tìm, server tìm đúng chuỗi nhận được. (5) Tìm theo thực thể và đối tượng xét cả cảnh báo, như trang chi tiết đã hiện cho mọi người xem được cảnh báo (mục 6.1); tên Máy chỉ xét các dòng trong phạm vi. (6) Mười trường lọc của `AlertFilter` chuyển sang khối đang chạy ở mục 9.1; tên và số trường không đổi. Sửa theo: mục 6.2, 8, 9.1, 9.2, 10, 13, 14, việc mở 10; 04.3 mục 9.12. Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -516,10 +518,12 @@ Sắp theo `last_received_at`, mới nhất trước. Không sắp theo giờ ph
 | `status`, `severity`, `source` | Một hoặc nhiều giá trị, cách nhau bằng dấu phẩy |
 | `still_active` | `true`: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn |
 | `rule_id` | Một luật, kể cả luật hệ thống ở mục 3.2 |
-| `machine_id` | API Gateway hỏi Agent Management các bản cài của Máy rồi lọc theo mọi bản cài đó, chỉ tính các dòng thuộc phạm vi. Máy cài lại Agent trong ngày có hai cảnh báo thì cả hai cùng hiện ([06.16 việc mở 8](16-detection-engine-va-luat.md)) |
+| `machine_id` | API Gateway hỏi Agent Management các bản cài của Máy rồi lọc theo mọi bản cài đó, chỉ tính các dòng thuộc phạm vi. Máy cài lại Agent trong ngày có hai cảnh báo thì cả hai cùng hiện ([06.16 việc mở 8](16-detection-engine-va-luat.md)). Máy mà người xem không mở được, không có hoặc chưa có bản cài thì kết quả rỗng (việc mở 10) |
 | `group_id` | Nhóm lúc nhận sự kiện, phải thuộc phạm vi |
 | `time_basis`, `from`, `to` | `received` (mặc định): cảnh báo nhận bản tin trong khoảng. `event`: có sự kiện phát sinh trong khoảng. Cả hai tính theo phần giao nhau. Không truyền thì không giới hạn giờ |
 | `q` | Từ 2 tới 200 ký tự. Một phần tên luật hoặc tên Máy, hoặc **đúng cả** IP, hash, tài khoản, thực thể |
+
+Cảnh báo phải khớp mọi bộ lọc được đặt. Bộ lọc chỉ thu hẹp phạm vi nhóm của người gọi: `machine_id`, `group_id` và phần tên Máy của `q` chỉ nhìn các dòng `alert_agent` thuộc phạm vi.
 
 Câu đọc khi lọc trạng thái chưa đóng, có tìm và ở trang thứ hai. Go chỉ nối đoạn `AND` của bộ lọc được dùng; tên cột và phép so là hằng trong mã, giá trị luôn đi bằng tham số. Điều kiện phạm vi luôn có mặt với cùng một dạng `$1 OR nhóm`, kể cả cho người có toàn bộ nhóm, nên không có nhánh nào để quên.
 
@@ -633,6 +637,7 @@ internal/contract/alertmanagementcontract  tuyến REST, mã lỗi, trần trang
 internal/alertmanagement
   store.go       Apply, Reject, RetryReject, SetStatus, Purge, StoredPosition: SQL của phần ghi
   store_read.go  List, Get, Count và điều kiện phạm vi nhóm: SQL của phần đọc
+  filter.go      kiểm bộ lọc và dựng điều kiện WHERE của mục 6.2
   consumer.go    vòng đọc topic, thử lại, chọn vị trí bắt đầu
   metrics.go     số đo ở mục 12
   server.go      gRPC: kiểm vai trò và tham số, gọi store, đổi lỗi sang mã
@@ -685,8 +690,9 @@ Hợp đồng đang chạy, chép từ `proto/edr/internal/alertmanagement/v1/al
 // trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
 // internal/contract/alertmanagementcontract.
 //
-// Tệp này mới có phần đọc danh sách và chi tiết. Đếm, đổi trạng thái, xuất tệp
-// và các bộ lọc còn lại thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+// Tệp này mới có phần đọc danh sách (đủ bộ lọc) và chi tiết. Đếm, đổi trạng
+// thái, sự kiện mẫu và xuất tệp thêm sau, theo đúng số trường đã ghi ở 06.19
+// mục 9.1.
 syntax = "proto3";
 
 package edr.internal.alertmanagement.v1;
@@ -726,9 +732,21 @@ enum AlertSource {
   ALERT_SOURCE_SYSTEM = 4; // Chính EDR Server: đăng ký, nhân bản, khoá tài khoản, luật lỗi.
 }
 
-// Bộ lọc của danh sách. Danh sách rỗng nghĩa là không lọc.
+// Bộ lọc của danh sách (06.19 mục 6.2). Trường vắng mặt nghĩa là không lọc theo
+// nó. Cảnh báo phải khớp mọi trường được đặt; trường có nhiều giá trị thì khớp
+// một giá trị là đủ. Bộ lọc chỉ thu hẹp phạm vi của actor, không mở rộng được.
 message AlertFilter {
   repeated AlertStatus statuses = 1; // Trạng thái cần lấy.
+  repeated uint32 severity_ids = 2; // 2 đến 5 theo OCSF.
+  repeated AlertSource sources = 3; // Nguồn phát hiện.
+  bool still_active = 4; // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn.
+  string rule_id = 5; // UUID luật, rỗng là mọi luật.
+  repeated string agent_ids = 6; // Mọi bản cài của một Máy, do API Gateway lấy từ Agent Management.
+  string group_id = 7; // Nhóm lúc nhận sự kiện. Ngoài phạm vi thì kết quả rỗng.
+  bool by_event_time = 8; // false: theo giờ nhận bản tin; true: theo giờ phát sinh.
+  google.protobuf.Timestamp from = 9; // Cận dưới đóng, vắng mặt là không giới hạn.
+  google.protobuf.Timestamp to = 10; // Cận trên mở, vắng mặt là không giới hạn.
+  string query = 11; // Ô tìm, 2 tới 200 ký tự; rỗng là không tìm.
 }
 
 // Yêu cầu một trang cảnh báo.
@@ -827,20 +845,6 @@ service AlertManagementService {
   // SetAlertStatus, thêm NOT_FOUND khi có cảnh báo ngoài phạm vi và
   // FAILED_PRECONDITION với EXPORT_TOO_LARGE khi tệp quá 8 MiB.
   rpc ExportAlerts(ExportAlertsRequest) returns (ExportAlertsResponse);
-}
-
-// Mười trường lọc thêm vào AlertFilter. Khi đó bộ lọc dùng chung cho danh sách và đếm.
-message AlertFilter {
-  repeated uint32 severity_ids = 2; // 2 đến 5 theo OCSF.
-  repeated AlertSource sources = 3; // Nguồn phát hiện.
-  bool still_active = 4; // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn.
-  string rule_id = 5; // UUID luật, rỗng là mọi luật.
-  repeated string agent_ids = 6; // Mọi bản cài của một Máy, do API Gateway lấy từ Agent Management.
-  string group_id = 7; // Nhóm lúc nhận sự kiện. Ngoài phạm vi thì kết quả rỗng.
-  bool by_event_time = 8; // false: theo giờ nhận bản tin; true: theo giờ phát sinh.
-  google.protobuf.Timestamp from = 9; // Cận dưới đóng, vắng mặt là không giới hạn.
-  google.protobuf.Timestamp to = 10; // Cận trên mở, vắng mặt là không giới hạn.
-  string query = 11; // Ô tìm, 2 tới 200 ký tự; rỗng là không tìm.
 }
 
 // Hai trường thêm vào GetAlertResponse.
@@ -945,7 +949,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 
 ### 9.2 REST và quyền
 
-Đã chạy: `GET /alerts` với `status`, `limit`, `cursor`, và `GET /alerts/{alert_id}`. Các tuyến và bộ lọc còn lại chưa có.
+Đã chạy: `GET /alerts` với đủ bộ lọc ở mục 6.2, `limit`, `cursor`, và `GET /alerts/{alert_id}`. Các tuyến còn lại chưa có.
 
 | Tuyến sau `/api/v1` | Hành động | Ai được | Ghi chú |
 | --- | --- | --- | --- |
@@ -976,8 +980,9 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 
 ## 10. Console
 
-Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ lọc "chưa đóng".
+Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ lọc "chưa đóng". Đăng nhập xong mở trang này (**đề xuất của người viết, chưa chốt**; trước đó là trang Máy).
 
+- Bộ lọc nằm trên danh sách: ô tìm, tìm và chọn Máy, nhóm, trạng thái, mức độ, nơi phát hiện, "Đã xử lý còn tiếp diễn", ID luật, mốc giờ (giờ nhận hay giờ phát sinh), từ giờ, đến giờ. Bấm "Áp dụng" mới gọi API; ô sai báo tại chỗ và không gửi. Bộ lọc nằm trên địa chỉ nên gửi liên kết, lật trang và quay lại từ chi tiết giữ nguyên; dòng "Đang lọc" nói đang xem phần nào. Chi tiết cảnh báo có liên kết "Cảnh báo cùng luật này".
 - Mỗi dòng: mức độ, điểm, tên luật, thực thể, tên Máy (thêm "và N Máy khác"), số lần, lần đầu, lần cuối, trạng thái. Thực thể là bản cài thì hiện tên Máy thay cho UUID. `partial` hiện "từ 1.000 lần trở lên".
 - Tự làm mới 30 giây khi tab đang hiện và đang ở trang đầu. Không gia hạn phiên, như trang Máy. Đang chọn cảnh báo thì chỉ báo "có dữ liệu mới", không thay dòng dưới tay người dùng.
 - Đầu trang luôn hiện số cảnh báo đã xử lý còn tiếp diễn, kể cả khi bằng 0, để phân biệt với lúc chưa đếm được.
@@ -987,7 +992,7 @@ Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ l�
 - Nhịp xuất hiện chia khoảng giờ nhận của các bản tin thành tối đa 48 phần bằng nhau, mỗi phần một cột, kèm bảng số cho người dùng bàn phím và trình đọc màn hình.
 - Hồ sơ chỉ có ID nhóm. Tên nhóm lấy từ `GET /machines`, tuyến duy nhất trả tên nhóm cho cả ba vai trò; không đọc được thì hiện ID.
 - Lỗi tạm thời giữ danh sách cũ trên màn hình kèm thông báo. Bị từ chối quyền hoặc hết phiên thì bỏ dữ liệu cũ.
-- Trang chi tiết Máy có liên kết "Cảnh báo của Máy này". Trang chi tiết sự kiện hiện các luật đã khớp (06.16).
+- Trang chi tiết Máy có liên kết "Cảnh báo của Máy này", lấy mọi trạng thái. Trang chi tiết sự kiện hiện các luật đã khớp (06.16).
 
 ## 11. Hành vi khi lỗi
 
@@ -1045,6 +1050,7 @@ Test chạy trên PostgreSQL và Redpanda thật như `test/integration` hiện 
 | **Tranh chấp** | 4 bản nhận, 4 SOC đổi hàng loạt theo thứ tự ngẫu nhiên và việc xoá theo hạn cùng chạy trên 20 cảnh báo: không deadlock, tổng sổ bản tin bằng số lần, lịch sử liền mạch |
 | Phạm vi | Ba loại người xem trên danh sách, đếm, chi tiết, đổi trạng thái, xuất; cảnh báo không có bản cài; bản tin khuôn cũ thiếu nhóm; cursor cũ sau khi đổi quyền |
 | Quyền database | Role runtime không sửa, không xoá được sổ bản tin và lịch sử; xoá cảnh báo thì bảng con đi theo |
+| Lọc | Từng bộ lọc và kết hợp; Máy đã cài lại Agent; cảnh báo trải qua mép khoảng giờ; giá trị sai bị từ chối, không bị bỏ qua; mọi trang giữ bộ lọc; đổi quyền giữa hai trang |
 | Tìm | `%`, `_`, `\` khớp nghĩa đen; hash viết hoa; tên Máy ngoài phạm vi không tìm ra gì, kể cả trong cảnh báo chạm hai nhóm |
 | Xuất | 100 cảnh báo, mỗi cảnh báo 1.000 Máy; quá 8 MiB; bộ mẫu CEF chung; kiểm bundle bằng JSON Schema STIX 2.1; xuất hai lần cho cùng ID |
 
@@ -1066,7 +1072,7 @@ Ca 1–4 là điều kiện hoàn thành của việc 3.2; ca 6 thuộc việc 3
 | 1 | Sửa 06.16, 06.23, 04.3 v0.15, GLOSSARY theo mục 1.3 | **Đã xong** (22/12/2026) |
 | 2 | `alertcontract`: bản tin, hai khuôn, công thức `alert_id`, luật hệ thống. Dùng chung với 06.16 bước 5 | **Đã xong** (22/12/2026): test đơn vị, fuzz hai chiều và bản ghi Phase 1 thật đều đạt |
 | 3 | Khung dịch vụ, DDL, giao dịch nhận, vị trí đọc, bản ghi hỏng | **Đã xong** (22/12/2026): nhóm loại trùng, thứ tự, gộp, vị trí đọc, bản ghi hỏng đạt; ca lab 1 (bằng khuôn cũ) và ca lab 5 đạt |
-| 4 | gRPC, REST, quyền, danh sách và đổi trạng thái; trang Cảnh báo | Nhóm trạng thái, tranh chấp, phạm vi đạt; ca lab 2–4. **Hết việc 3.2**. Phần xem **đã xong** (23/12/2026): danh sách, chi tiết và trang, nhóm phạm vi của hai lượt đọc này đạt. Còn lọc, tìm, đếm (ticket 05) và đổi trạng thái (ticket 06) |
+| 4 | gRPC, REST, quyền, danh sách và đổi trạng thái; trang Cảnh báo | Nhóm trạng thái, tranh chấp, phạm vi đạt; ca lab 2–4. **Hết việc 3.2**. Phần xem **đã xong** (23/12/2026): danh sách, chi tiết và trang, nhóm phạm vi của hai lượt đọc này đạt. Lọc và tìm **đã xong** (23/12/2026, ticket 05): nhóm lọc, tìm và phạm vi của chúng đạt. Còn đếm và đổi trạng thái (ticket 06) |
 | 5 | Agent Management và Identity & Access đổi sang khuôn mới | Cảnh báo hệ thống có tên Máy và nhóm; `make lab-upgrade` đạt |
 | 6 | Đọc sự kiện theo ID kèm giờ, trang chi tiết | Ca lab 6 đạt |
 | 7 | Xuất CEF và STIX | Nhóm xuất đạt |
@@ -1086,3 +1092,4 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 | 7 | **Email** (việc 5.4). Hàng chờ gửi ghi ở bước 2 của mục 3.3 khi `created` là true. Cần quyết có gửi khi cảnh báo cũ tăng lên mức nghiêm trọng không. | 04.3 mục 9.12 bước 8–9 | PO | Phase 5 |
 | 8 | **Giờ phát sinh cho trang chi tiết sự kiện.** `GET /events/{event_id}` cũng mất 6 giây ở kho 118 triệu dòng vì chỉ có ID. Nhận thêm giờ phát sinh từ danh sách thì còn khoảng 0,05 giây. Làm cùng bước 6. | Mục 6.4 | Dev backend | Bước 6 |
 | 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. **Đã chốt** (người dùng, 22/12/2026): theo đề xuất. Còn mở: sửa 06.1 và làm trước bước 6. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |
+| 10 | **Lọc theo Máy sau khi Máy cài lại Agent sang nhóm khác.** Người chỉ có nhóm cũ vẫn thấy cảnh báo của bản cài cũ trong danh sách, nhưng Agent Management không cho họ mở Máy (Máy đang thuộc nhóm mới) nên lọc theo Máy ra rỗng. Đề xuất: giữ như vậy; nếu cần thì Agent Management thêm một lượt đọc chỉ trả các bản cài thuộc nhóm của người hỏi. **Đã đưa vào bản nháp, chưa chốt** (kết quả rỗng). | Mục 6.2 | Người dùng | Trước khi có quản trị theo đơn vị |
