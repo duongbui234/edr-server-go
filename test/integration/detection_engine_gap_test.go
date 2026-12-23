@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 )
 
@@ -84,4 +86,42 @@ func TestEngineBackfillsReleasedRecordsWithTheirContext(t *testing.T) {
 	require.Len(t, about, 1)
 	require.Equal(t, int64(3), about[0].Count, "hai lần vừa gỡ và một lần làm ngữ cảnh")
 	require.Len(t, about[0].Agents, 2)
+}
+
+// Luật lỗi 10 lần để lại khoảng trống; người viết sửa luật qua API thì engine tự quét
+// lại đoạn đó bằng bản mới, không ai phải bấm gì và không chờ hết giờ thử lại (06.16
+// mục 13, ticket 12). Trạng thái "đã lỗi 10 lần" được ghi thẳng vào sổ, vì chờ đủ 10
+// lần thật mất nhiều phút; TestRuleIsSkippedAfterTenFailures kiểm chính bước đó.
+func TestEngineBackfillsAFixedRule(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	agent := uuid.NewString()
+	began := store.horizon(t).Horizon.Truncate(time.Second) // Trước mọi dòng ghi ở dưới.
+	for seq := range int64(3) {
+		store.insertAsSink(t, processRow(agent, seq+1, time.Now(), "certutil -urlcache"))
+	}
+	indexed(t, store)
+	rule := lab.rule(t, `process.cmd_line="*certutil`) // Thiếu dấu nháy đóng: không dịch được.
+	gap := lab.gap(t, rule, "failed", "active", began)
+	_, err := lab.db.ExecContext(t.Context(), `UPDATE scan_task SET failures = 10, last_error = 'QUERY_INVALID',
+		next_run_at = clock_timestamp() + interval '59 minutes' WHERE task_id = $1`, gap)
+	require.NoError(t, err)
+	lab.start(t)
+	client, actor := lab.previewClient(t) // Cùng cổng gRPC mà API Gateway gọi.
+	var seq int64                         // change_seq người sửa đang thấy.
+	require.NoError(t, lab.db.QueryRowContext(t.Context(), `SELECT change_seq FROM rule WHERE rule_id = $1`, rule).Scan(&seq))
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) { // Cổng gRPC mở sau khi engine khởi động.
+		_, err := client.AddRuleVersion(t.Context(), &dev1.AddRuleVersionRequest{
+			Actor: actor, RuleId: rule.String(), ExpectedChangeSeq: seq,
+			Content: &dev1.RuleContent{
+				Name: "Luật thử", Query: certutilQuery + " edr.agent_id=" + agent, EverySeconds: 1,
+				GroupSeconds: 86_400, SeverityId: 3, RiskScore: 50,
+			},
+		})
+		assert.NoError(c, err)
+	}, 30*time.Second, 200*time.Millisecond)
+
+	lab.waitCount(t, rule, 3)
 }

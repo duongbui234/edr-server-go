@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 6 ở mục 14: luật lọc và luật đếm chạy trọn tới topic `alert`. Của bước 7 đã có phần xem, phần viết và phần đổi chế độ: trang Luật cho xem, tạo, sửa, nhân bản luật, và chạy thử trên sự kiện mới, bật, tạm dừng, chạy lại. Của bước 8 đã có phần chạy thử trên dữ liệu cũ. Chưa có quét bù, đọc gọn và dọn dẹp.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 6 ở mục 14: luật lọc và luật đếm chạy trọn tới topic `alert`. Của bước 7 đã có phần xem, phần viết và phần đổi chế độ: trang Luật cho xem, tạo, sửa, nhân bản luật, và chạy thử trên sự kiện mới, bật, tạm dừng, chạy lại. Của bước 8 đã có chạy thử trên dữ liệu cũ, khoảng trống phát hiện (quét bù, bỏ qua, quét lại) và dọn dữ liệu cũ. Chưa có đọc gọn và cảnh báo hệ thống.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -45,6 +45,8 @@
 **Thay đổi 23/12/2026** Triển khai phần đổi chế độ của bước 7 ở mục 14 (người dùng, 23/12/2026, giao ticket 10 của đợt 2): RPC `SetRuleMode`, tuyến `POST /api/v1/rules/{rule_id}/mode`, nút đổi chế độ ở trang chi tiết luật; không đổi lược đồ. Phát hiện đồng hồ kho lùi bằng mốc cao nhất của mọi luật làm theo việc mở 15 **đã chốt**. Những chỗ bản đã duyệt chưa nói là **đề xuất của người viết, chưa chốt**: (1) Các bước đổi chế độ được làm; chạy lại đặt `failures`, `last_error` về rỗng; không có khoảng trống khi mốc an toàn chưa qua mốc cũ. Sửa theo: mục 3.2. (2) Ngoài lúc nhận việc, so mốc cả ở một vòng canh mỗi giây (cho lúc không lô nào được nhận) và trước khi bật hay chạy lại luật; lùi mốc xong thì trả việc của lô. Sửa theo: mục 4.1, 6.1, 6.4, 9, việc mở 15. (3) Luật nào chiếm chỗ trong trần, kiểm lúc nào, xếp hàng bằng khoá gì. Sửa theo: mục 4.7, 11. (4) Mã lỗi và hành động kiểm toán của việc đổi chế độ; hạn 3 giây khi đọc mốc an toàn; `Rule` thêm `resume_mode = 9`. Sửa theo: mục 10, 11. Sửa theo thêm: dòng trạng thái, mục 13, 14; 04.3 mục 9.10. Chưa sửa theo: chạy thử trên dữ liệu cũ (ticket 11); quét bù và việc console hỏi ngay có quét bù không khi chạy lại (mục 3.2, ticket 12); xoá luật; ca lab 6 ở mục 13 vẫn chèn luật bằng SQL.
 
 **Thay đổi 23/12/2026** Triển khai phần chạy thử trên dữ liệu cũ của bước 8 ở mục 14 (người dùng, 23/12/2026, giao ticket 11 của đợt 2): RPC `StartPreview`, `ListScans` và `ListMatches` (mới theo `scan_id`), làn chạy thử, bốn tuyến ở API Gateway, mục "Thử trên dữ liệu cũ" ở trang chi tiết luật, migration `00002_chay_thu.sql`. Những chỗ bản đã duyệt chưa nói là **đề xuất của người viết, chưa chốt**: (1) Khoảng thử, phiên bản và chế độ được thử, một lượt mỗi luật, cách đếm cảnh báo dự kiến. Sửa theo: mục 3.2. (2) RPC `CancelPreview`; khi nào lượt bị cắt, bị bỏ hay bị huỷ, và lượt nào tính là đã thử. Sửa theo: mục 3.2, 10, 11. (3) `scan_task` thêm `range_from` và `alerts`, `Scan` thêm ba trường 11–13; lượt thử ghi ID cảnh báo dự kiến vào `rule_match.alert_id`. Sửa theo: mục 5, 10. (4) Một goroutine riêng cho chạy thử, quét bù ở bước 8 dùng chung; số đo thời gian đọc thêm nhãn `type="preview"`. Sửa theo: mục 9, 12. Khối Protobuf đầu của mục 10 chép lại từ `proto/`. Sửa theo thêm: dòng trạng thái, mục 6.1, 13, 14; 04.3 mục 9.10. Chưa sửa theo: lát chạy thử đọc gọn (mục 4.2) làm cùng đọc gọn ở bước 8, hiện lát quá nặng ở mức 1 giây thì cắt lượt; `ListMatches` theo ba cách còn lại và phân trang; dọn kết quả và lượt thử cũ (ticket 12); 06.23 mục 3 và OpenAPI nháp chưa ghi bốn tuyến mới.
+
+**Thay đổi 23/12/2026** Triển khai khoảng trống phát hiện, quét lại và dọn dữ liệu cũ của bước 8 ở mục 14 (người dùng, 23/12/2026, giao ticket 12 của đợt 2): RPC `ResolveGap` và `StartRescan`, hai tuyến ở API Gateway, mục "Khoảng trống phát hiện" và hộp hỏi quét bù trên Console, quét bù chạy chung goroutine với chạy thử, việc dọn mỗi giờ; không đổi lược đồ. Dọn mỗi giờ theo việc mở 13 **đã chốt**. Những chỗ bản đã duyệt chưa nói là **đề xuất của người viết, chưa chốt**: (1) `RuleHealth` thêm `unscanned_seconds = 7` cho câu "còn 3 giờ chưa quét". Sửa theo: mục 7, 10. (2) Chỉ đoạn `waiting` quyết được; lý do bỏ qua tối đa 500 ký tự; quét lại chỉ cho luật Chạy thử và Bật, trong thời hạn lưu và trước mốc; mã lỗi, hành động kiểm toán. Sửa theo: mục 7, 10, 11. (3) Sửa luật thì khoảng trống đang chờ thử lại được chạy ngay. Sửa theo: mục 3.2. (4) Cách ghi `expired` và khi nào đoạn chờ thành `lost`. Sửa theo: mục 7. (5) Dọn lúc khởi động rồi mỗi giờ, mỗi lúc một tiến trình; lỗi thì thử lại sau 5 phút. Sửa theo: mục 5, 9. Khối Protobuf đầu của mục 10 chép lại từ `proto/`. Sửa theo thêm: dòng trạng thái, mục 12–14, việc mở 13; 04.3 mục 9.10. Dòng này giải quyết các phần "Chưa sửa theo" ghi ticket 12 của những dòng trên, phần quét bù khoảng trống của luật đếm, và phần dọn dẹp ở mục 9 và 14 của dòng duyệt đợt 1. Chưa sửa theo: quét bù phải đọc gọn thì tạo dòng `overflow` mới (mục 7), làm cùng đọc gọn; `DeleteRule`; 06.23 mục 3 và OpenAPI nháp chưa ghi hai tuyến mới.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -156,7 +158,7 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
 | --- | --- | --- |
 | Nháp → Chạy thử, Nháp → Bật | Mốc an toàn hiện tại, nên sự kiện cũ không sinh cảnh báo hàng loạt | Tạo dòng `live`; `live_since` và `version_since` bằng mốc. Bật luật chưa từng chạy thử thì phải xác nhận |
 | Chạy thử ↔ Bật | Giữ nguyên | `version_since` bằng mốc. Mỗi chế độ có sổ khớp riêng |
-| Sửa luật | Giữ nguyên, nên không có đoạn nào bị bỏ khi chuyển phiên bản | `version_since` bằng mốc. Sự kiện đã khớp ở phiên bản cũ không báo lại. `failures` và `last_error` về rỗng (**đề xuất của người viết, chưa chốt**) |
+| Sửa luật | Giữ nguyên, nên không có đoạn nào bị bỏ khi chuyển phiên bản | `version_since` bằng mốc. Sự kiện đã khớp ở phiên bản cũ không báo lại. `failures` và `last_error` về rỗng; khoảng trống đang chờ thử lại được chạy ngay (**đề xuất của người viết, chưa chốt**) |
 | Tạm dừng | Đứng yên | Dòng `live` chuyển `stopped`. Khoảng trống của luật nằm chờ, không quét |
 | Chạy lại | Mốc an toàn hiện tại | Đoạn đã bỏ qua thành khoảng trống chờ người quyết (mục 7). Console hỏi ngay có quét bù không; chưa trả lời thì trang Luật vẫn hiện "còn 3 giờ chưa quét". `version_since` bằng mốc mới, `live_since` giữ nguyên. `failures` và `last_error` về rỗng; mốc an toàn chưa qua mốc cũ thì mốc đứng yên và không có khoảng trống (**đề xuất của người viết, chưa chốt**) |
 | Xoá luật SOC | Dừng hẳn | Dòng `live` chuyển `stopped`, khoảng trống chưa xong chuyển `skipped` |
@@ -800,7 +802,7 @@ GRANT DELETE ON alert_group, rule_day, scan_task TO detection_engine_runtime; --
 
 Bảng `audit_events` và quyền chỉ thêm của nó theo thư viện kiểm toán chung (06.23).
 
-Dọn dẹp mỗi giờ, 5.000 dòng một giao dịch: `rule_match` khi `event_expires_at` đã qua 1 ngày (chạy thử: 7 ngày sau khi khớp), `alert_outbox` 7 ngày sau khi gửi, `alert_group` khi không còn phần chờ và cửa sổ gộp đã qua 90 ngày, `scan_task` đã `done`, `skipped` hoặc `lost` quá 90 ngày, `rule_day` quá 365 ngày. Xoá `rule_match` theo hạn lưu của sự kiện là an toàn: sự kiện hết hạn không đọc được nữa nên không thể khớp lại.
+Dọn dẹp mỗi giờ, 5.000 dòng một giao dịch: `rule_match` khi `event_expires_at` đã qua 1 ngày (chạy thử: 7 ngày sau khi khớp), `alert_outbox` 7 ngày sau khi gửi, `alert_group` khi không còn phần chờ và cửa sổ gộp đã qua 90 ngày, `scan_task` đã `done`, `skipped` hoặc `lost` quá 90 ngày, `rule_day` quá 365 ngày. Xoá `rule_match` theo hạn lưu của sự kiện là an toàn: sự kiện hết hạn không đọc được nữa nên không thể khớp lại. **Đề xuất của người viết, chưa chốt:** tiến trình dọn một lượt lúc khởi động rồi mỗi giờ, lượt lỗi thì thử lại sau 5 phút. Một khoá tư vấn (advisory lock) của PostgreSQL để hai tiến trình không dọn cùng lúc. Lượt dọn cũng chuyển khoảng trống chờ quyết đã cũ hơn thời hạn lưu dài nhất thành `lost` (mục 7); kho không trả lời thì bỏ riêng bước này, phần xoá vẫn chạy. Tuổi của một việc quét tính từ `finished_at`, không có thì từ `created_at`.
 
 ## 6. Một lượt chạy
 
@@ -950,6 +952,17 @@ Người dùng bật hay cho luật chạy lại đúng lúc mốc an toàn còn
 - Kết quả ghi theo chế độ của luật **lúc quét bù**: đang Bật thì có cảnh báo, đang Chạy thử thì không. Luật tạm dừng thì khoảng trống nằm chờ tới khi luật chạy lại.
 - **Hết hạn lưu.** Thời hạn khác nhau theo luồng (telemetry 7 ngày, cảnh báo tại máy 90 ngày). View `ingest_horizon` trả thời hạn ngắn nhất và dài nhất. Lát nào cũ hơn thời hạn ngắn nhất thì vẫn quét, vì luồng giữ lâu hơn còn đọc được, và ghi thêm một dòng `expired` cho đoạn đó. Quy tắc này áp cho cả quét bù: khoảng trống `failed` sửa xong sau 8 ngày không được kết thúc như thể đã quét đủ. Riêng `released` không ghi, vì đoạn này tính từ lúc bật luật nên phần đầu thường quá hạn mà không chứa dòng nào vừa gỡ. Khoảng trống chờ quyết cũ hơn thời hạn dài nhất thì tự chuyển thành `lost`.
 - Trang Luật hiện số khoảng trống chưa xong của từng luật, lý do và đoạn giờ. Bỏ qua một khoảng trống thì nó chuyển `skipped`, phải ghi lý do và vào kiểm toán.
+
+**Phần khoảng trống đã làm** (ticket 12). Các lựa chọn dưới đây là **đề xuất của người viết, chưa chốt**:
+
+- **Thời gian chưa quét.** `unscanned_seconds` là tổng độ dài phần còn lại của các khoảng `active` và `waiting`, gộp phần chồng nhau. Không tính `manual` (đoạn đó đã quét một lần), phần đã bỏ qua và phần đã mất. Trang Luật hiện "Còn 3 giờ chưa quét" cạnh số đoạn, làm tròn tới phút.
+- **Quyết một đoạn.** Chỉ đoạn `waiting` quyết được. Quét bù chuyển nó sang `active`, chạy ngay. Bỏ qua phải có lý do tối đa 500 ký tự; lý do nằm ở cột lý do của dòng kiểm toán. Quét bù không đòi lý do.
+- **Hỏi khi chạy lại.** Đổi chế độ xong, console đọc lại danh sách việc quét; có đoạn `paused` đang chờ thì mở hộp hỏi cho đoạn mới nhất, với "Để sau" đứng đầu.
+- **Quét lại** (`manual`) chỉ cho luật Chạy thử hoặc Bật. Đoạn phải có `from` trước `to`, `to` không sau mốc của luật, `from` còn trong thời hạn lưu dài nhất. Không giới hạn số việc quét lại cùng lúc: chúng xếp hàng ở một goroutine nên không thêm tải cho kho.
+- **Sửa luật** thì khoảng trống `active` đang chờ giờ thử lại được chạy ngay, số lỗi về 0.
+- **Lát quét bù quá nặng** khi chưa có đọc gọn: chia đôi như luật đang chạy; lát 1 giây vẫn quá thì đoạn đó thử lại thưa dần (tối đa 1 giờ một lần) và giữ nguyên ở `active` cho tới khi luật được thu hẹp.
+- **Hết hạn lưu.** Lát đọc cũ hơn thời hạn lưu ngắn nhất ghi thêm dòng `expired` ở trạng thái `lost`, kể cả lát quét bù và quét lại. Mốc so là giờ kho trừ thời hạn ngắn nhất, theo giờ ghi kho; `ingest_horizon` tính hạn theo giờ nhận, nên một dòng nhận sớm hơn giờ ghi kho nhiều có thể hết hạn trước mốc này.
+- **Đoạn chờ quyết** thành `lost` khi cả đoạn đã cũ hơn thời hạn lưu dài nhất, do việc dọn mỗi giờ làm (mục 5). Đoạn `active` để nguyên: lượt quét bù tự ghi phần đã mất.
 
 ## 8. Cảnh báo
 
@@ -1198,7 +1211,7 @@ func Backoff(failures int, limit time.Duration) time.Duration
 
 Mỗi tiến trình có 2 goroutine cho luật lọc, 1 cho luật đếm, 1 cho quét bù và chạy thử, 1 gửi cooldown, 1 gửi outbox, 1 canh đồng hồ kho (mỗi giây, mục 4.1), 1 dọn dẹp. Goroutine gửi outbox được đánh thức ngay sau mỗi lần ghi, và tự kiểm mỗi giây phòng khi lỡ tín hiệu. Tất cả dừng theo context của `app.Run`; lượt đang đọc bị huỷ thì mốc giữ nguyên.
 
-Hiện đã có goroutine cho luật lọc, luật đếm, chạy thử, gửi cooldown, gửi outbox và canh đồng hồ kho. Quét bù vào ở bước 8 và dùng chung goroutine của chạy thử, để mỗi tiến trình vẫn đọc kho nhiều nhất 4 câu cùng lúc (**đề xuất của người viết, chưa chốt**); dọn dẹp theo việc mở 13. Làn luật đếm nhận mỗi lượt một luật, và `Scan` từ chối lô trộn luật đếm với luật khác, vì mỗi luật đếm đọc ngữ cảnh theo thực thể của riêng nó. Goroutine luật lọc và luật đếm hết việc thì hỏi lại sau 200 ms. Cả lượt có hạn 90 giây, cộng tối đa 10 giây để trả việc khi lỗi, nên luôn xong trước khi hết 2 phút giữ việc.
+Đã có đủ các goroutine đó. Quét bù và chạy thử dùng chung một goroutine, lần lượt nhận mỗi làn một việc nên bên này không chặn bên kia, và mỗi tiến trình vẫn đọc kho nhiều nhất 4 câu cùng lúc (**đề xuất của người viết, chưa chốt**). Làn luật đếm nhận mỗi lượt một luật, và `Scan` từ chối lô trộn luật đếm với luật khác, vì mỗi luật đếm đọc ngữ cảnh theo thực thể của riêng nó. Goroutine luật lọc và luật đếm hết việc thì hỏi lại sau 200 ms. Cả lượt có hạn 90 giây, cộng tối đa 10 giây để trả việc khi lỗi, nên luôn xong trước khi hết 2 phút giữ việc.
 
 ## 10. Hợp đồng gRPC, quyền và kiểm toán
 
@@ -1210,9 +1223,9 @@ API Gateway gọi Detection engine qua mTLS nội bộ. Hợp đồng đang ch�
 // trả kèm ErrorInfo domain "detection-engine.edr" và các reason ở
 // internal/contract/detectionenginecontract.
 //
-// Tệp này có phần đọc của trang Luật, phần tạo, sửa luật, phần đổi chế độ và phần
-// chạy thử trên dữ liệu cũ. Các RPC xoá luật, quyết khoảng trống và quét lại thêm
-// sau, theo đúng tên và số trường đã ghi ở 06.16 mục 10.
+// Tệp này có phần đọc của trang Luật, phần tạo, sửa luật, phần đổi chế độ, phần
+// chạy thử trên dữ liệu cũ, và phần quyết khoảng trống cùng quét lại. RPC xoá luật
+// thêm sau, theo đúng tên và số trường đã ghi ở 06.16 mục 10.
 syntax = "proto3";
 
 package edr.internal.detectionengine.v1;
@@ -1285,6 +1298,22 @@ service DetectionEngineService {
   // (SCAN_NOT_FOUND); FAILED_PRECONDITION (PREVIEW_NOT_RUNNING) khi lượt đã xong
   // hoặc đã huỷ; UNAVAILABLE khi không ghi được.
   rpc CancelPreview(CancelPreviewRequest) returns (CancelPreviewResponse);
+  // ResolveGap quyết một khoảng trống đang chờ: quét bù hoặc bỏ qua. Chỉ
+  // Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi;
+  // INVALID_ARGUMENT khi scan_id không phải UUID, note quá 500 ký tự, hoặc bỏ qua
+  // mà thiếu lý do (GAP_NOTE_REQUIRED); NOT_FOUND (GAP_NOT_FOUND) khi không có
+  // khoảng trống đó; FAILED_PRECONDITION (GAP_NOT_WAITING) khi khoảng trống không
+  // còn chờ quyết; UNAVAILABLE khi không ghi được khoảng trống hay kiểm toán.
+  rpc ResolveGap(ResolveGapRequest) returns (ResolveGapResponse);
+  // StartRescan quét lại một đoạn đã qua bằng phiên bản đang chạy, ví dụ sau khi
+  // đồng hồ kho nhảy. Sự kiện đã khớp không báo lại. Chỉ Administrator và SOC
+  // Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi
+  // rule_id không phải UUID, hoặc đoạn không dùng được (RESCAN_RANGE_INVALID: rỗng,
+  // cuối đoạn sau mốc hiện tại của luật, hoặc đầu đoạn cũ hơn thời hạn lưu dài
+  // nhất); NOT_FOUND (RULE_NOT_FOUND); FAILED_PRECONDITION (RULE_NOT_RUNNING) khi
+  // luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
+  // kho, hoặc không ghi được.
+  rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -1339,6 +1368,10 @@ message RuleHealth {
   // cộng 60 giây (cùng ngưỡng với cảnh báo vận hành ở mục 12). Dịch vụ tính
   // sẵn vì trình duyệt không có đồng hồ kho để tự so. Luôn false khi tạm dừng.
   bool behind = 6;
+  // Đề xuất của người viết, chưa chốt: tổng số giây giờ ghi kho mà luật chưa xét,
+  // gộp các khoảng trống chồng nhau. Không tính quét lại bằng tay (đoạn đó đã xét
+  // một lần) và phần đã bỏ qua hay đã mất.
+  uint64 unscanned_seconds = 7;
 }
 
 // Yêu cầu danh sách luật.
@@ -1509,32 +1542,6 @@ message CancelPreviewRequest {
 
 // Huỷ xong không có dữ liệu trả về.
 message CancelPreviewResponse {}
-```
-
-Phần chưa có trong `proto/`, thêm cùng mã của từng việc với đúng tên và số trường dưới đây. Lúc thêm thì chuyển sang khối trên.
-
-```proto
-// Các RPC thêm vào service đang có.
-service DetectionEngineService {
-  // DeleteRule xoá mềm luật SOC. Kết quả khớp và cảnh báo cũ giữ nguyên.
-  rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
-  // ResolveGap quyết một khoảng trống đang chờ: quét bù hoặc bỏ qua.
-  rpc ResolveGap(ResolveGapRequest) returns (ResolveGapResponse);
-  // StartRescan quét lại một đoạn đã qua bằng phiên bản đang chạy, ví dụ sau khi
-  // đồng hồ kho nhảy. Sự kiện đã khớp không báo lại. Lỗi: FAILED_PRECONDITION
-  // khi luật đang Nháp hoặc tạm dừng.
-  rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
-}
-
-// Xoá mềm luật SOC.
-message DeleteRuleRequest {
-  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người xoá, ghi vào kiểm toán.
-  string rule_id = 2; // Luật SOC.
-  int64 expected_change_seq = 3; // Giá trị người xoá đang nhìn thấy.
-}
-
-// Xoá xong không có dữ liệu trả về.
-message DeleteRuleResponse {}
 
 // Quyết định cho một khoảng trống đang chờ.
 message ResolveGapRequest {
@@ -1561,6 +1568,27 @@ message StartRescanRequest {
 message StartRescanResponse {
   Scan scan = 1; // Khoảng trống với lý do manual.
 }
+```
+
+Phần chưa có trong `proto/`, thêm cùng mã của từng việc với đúng tên và số trường dưới đây. Lúc thêm thì chuyển sang khối trên.
+
+```proto
+// Các RPC thêm vào service đang có.
+service DetectionEngineService {
+  // DeleteRule xoá mềm luật SOC. Kết quả khớp và cảnh báo cũ giữ nguyên.
+  rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
+}
+
+// Xoá mềm luật SOC.
+message DeleteRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người xoá, ghi vào kiểm toán.
+  string rule_id = 2; // Luật SOC.
+  int64 expected_change_seq = 3; // Giá trị người xoá đang nhìn thấy.
+}
+
+// Xoá xong không có dữ liệu trả về.
+message DeleteRuleResponse {}
+
 ```
 
 | Thao tác | Administrator | SOC Analyst | Read-only | Kiểm toán |
@@ -1609,6 +1637,12 @@ message StartRescanResponse {
 - Số đếm của lượt thử (`matches`, `alerts`) tính trên mọi nhóm Máy; chỉ kết quả mẫu của `ListMatches` lọc theo phạm vi người gọi.
 - Trang chi tiết luật có mục "Thử trên dữ liệu cũ" cho luật có truy vấn: chọn 1 đến 7 ngày và phiên bản, thấy tiến độ, số cảnh báo dự kiến, số lần khớp, kết quả mẫu và nút huỷ. Trang hỏi lại mỗi 2 giây khi lượt đang chạy. Read-only chỉ xem.
 
+**Phần khoảng trống đã làm** (ticket 12). Các lựa chọn dưới đây là **đề xuất của người viết, chưa chốt**:
+
+- API Gateway mở `POST /api/v1/scans/{scan_id}/resolve` (thân `{"scan", "note"}`, `scan` bắt buộc; trả 200 việc quét sau khi đổi) và `POST /api/v1/rules/{rule_id}/rescans` (thân `{"from", "to"}` theo RFC 3339; trả 201 việc quét vừa tạo), cả hai đòi `rules.write`, Origin và CSRF. Danh sách khoảng trống đi cùng `GET /api/v1/rules/{rule_id}/scans`.
+- Lỗi ra trình duyệt: 400 khi thân sai, `GAP_NOTE_REQUIRED` hoặc `RESCAN_RANGE_INVALID`; 404 `GAP_NOT_FOUND` hoặc `RULE_NOT_FOUND`; 409 `GAP_NOT_WAITING` hoặc `RULE_NOT_RUNNING`; 503 khi không đọc được mốc an toàn của kho hay PostgreSQL.
+- Kiểm toán: `rule.gap_scan`, `rule.gap_skip`, `rule.rescan`, `details` gồm `scan_id`, `from`, `to`. Bị từ chối thì ghi cùng `action`, kết quả `failure`, lý do `forbidden`, `note_required`, `note_invalid`, `gap_not_found`, `gap_not_waiting`, `rule_not_found`, `rule_not_running`, `range_invalid` hoặc `store_unavailable`.
+
 ## 11. Hành vi khi lỗi
 
 | Tình huống | Hành vi | Người dùng thấy |
@@ -1626,6 +1660,9 @@ message StartRescanResponse {
 | Đồng hồ kho hoặc PostgreSQL bị chỉnh lùi | Mục 6.4 | Cảnh báo hệ thống; cảnh báo có thể tới muộn |
 | Một luật hỏng | Tách khỏi lô, thử 10 lần, ghi khoảng trống | Luật hiện "đang lỗi", các luật khác bình thường |
 | Dừng giữa lượt chạy thử | Lát dở không commit; chạy lại thì đọc tiếp từ đó | Lượt thử làm tiếp |
+| Luật được sửa sau khi để lại khoảng trống `failed` | Khoảng trống được quét lại ngay bằng phiên bản mới | Đoạn chuyển "Đã quét" |
+| Khoảng trống chờ quyết quá thời hạn lưu | Lượt dọn chuyển thành `lost` | "Đã mất, không quét được nữa" |
+| Hai người cùng quyết một đoạn | Người sau nhận `GAP_NOT_WAITING` | "Đoạn này không còn chờ quyết" |
 | Lượt chạy thử lỗi 10 lần liên tiếp | Bỏ lượt, giữ mã lỗi, không tính là đã thử | "Dừng vì lỗi", số hiện có ghi chưa đủ |
 | Hai người cùng sửa một luật | Người sau nhận `ABORTED` | "Luật vừa được người khác sửa, tải lại để xem" |
 | Bật hay chạy lại luật khi ClickHouse đang dừng | Không đổi gì, trả `UNAVAILABLE`; kiểm toán ghi `store_unavailable`. Tạm dừng vẫn làm được | "Chưa thể kết nối với EDR Server" |
@@ -1659,7 +1696,7 @@ Lệnh `migrate` chỉ cần địa chỉ PostgreSQL, chạy bằng role migrati
 | --- | --- |
 | `edr_detection_scan_lag_seconds` (giờ kho trừ mốc và trừ chu kỳ, lấy luật chậm nhất) | trên 60 giây |
 | `edr_detection_horizon_lag_seconds` (giờ kho trừ mốc an toàn) | trên 30 giây, dấu hiệu INSERT bị treo |
-| `edr_detection_scan_duration_seconds` theo loại luật; `type="preview"` là lượt chạy thử | p95 trên 1 giây, không tính `preview` |
+| `edr_detection_scan_duration_seconds` theo loại luật; `type="preview"` là lượt chạy thử, `type="backfill"` là quét bù và quét lại | p95 trên 1 giây, không tính `preview` và `backfill` |
 | `edr_detection_rule_failures_total` theo mã lỗi | tăng liên tục |
 | `edr_detection_compact_reads_total` theo loại luật (có từ bước 8, cùng đọc gọn) | khác 0: đang có tấn công lớn hoặc luật quá rộng |
 | `edr_detection_gaps` theo lý do và trạng thái | `failed` hoặc `lost` khác 0 |
@@ -1720,7 +1757,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 5 | Luật lọc chạy trọn tới topic `alert`, luật `certutil` tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md). Chia hai PR: (a) điều kiện pipe và `eventread.Scan`; (b) vòng chạy, gửi outbox, seed, fixture `certutil` | (a) **Đã xong** (23/12/2026): `test/integration/detection_scan_test.go` kiểm nhóm ca đọc kho và pipe trên ClickHouse thật. (b) **Đã xong** (23/12/2026): `test/integration/detection_engine_test.go` kiểm đường đi từ lô thô tới topic `alert`, sự kiện tới muộn, ranh giới 03:00, kho dừng rồi chạy lại, luật hỏng, phạm vi chặn; `test/integration/detectionengine` kiểm outbox và seed. Ca lab 1–3 nằm ở `make lab-smoke` và đã đạt trong CI. **Hết việc 3.1** |
 | 6 | Luật đếm: phần `stats count by` của `internal/pipe`, câu đếm trong `eventread.Scan` | Đối chiếu ngẫu nhiên và ca lab 6 đạt. **Đã có mã** (23/12/2026): `test/integration/detection_count_test.go` và `detection_engine_count_test.go` đạt trên ClickHouse, PostgreSQL và Redpanda thật; ca lab 6 nằm ở `make lab-events`, CI xác nhận |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt. **Đã xong phần xem** (23/12/2026, ticket 08): `test/integration/detectionengine/rules_test.go`, `test/integration/identityaccess/rule_routes_test.go`, `web/console/tests/rules.spec.ts`. **Đã có mã phần viết** (23/12/2026, ticket 09): `test/integration/detectionengine/write_test.go`, `internal/apigateway/rules_test.go`, `web/console/tests/rules.spec.ts`; ca `make lab-console` nằm ở `web/console/tests/phase3.spec.ts`, CI xác nhận. **Đã có mã đổi chế độ** (23/12/2026, ticket 10): `test/integration/detectionengine/mode_test.go`, `internal/apigateway/rules_test.go`, `web/console/tests/rules.spec.ts`; ca `make lab-console` nằm ở `web/console/tests/phase3.spec.ts`, CI xác nhận |
-| 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt. **Đã có mã chạy thử dữ liệu cũ** (23/12/2026, ticket 11): `test/integration/detectionengine/preview_test.go`, `test/integration/detection_engine_preview_test.go`, `internal/apigateway/rules_preview_test.go`, `web/console/tests/rules.spec.ts` |
+| 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt. **Đã có mã chạy thử dữ liệu cũ** (23/12/2026, ticket 11): `test/integration/detectionengine/preview_test.go`, `test/integration/detection_engine_preview_test.go`, `internal/apigateway/rules_preview_test.go`, `web/console/tests/rules.spec.ts`. **Đã có mã khoảng trống và dọn dẹp** (23/12/2026, ticket 12): `test/integration/detectionengine/gap_test.go` và `cleanup_test.go`, `test/integration/detection_engine_gap_test.go`, `internal/apigateway/rules_gap_test.go`, `web/console/tests/rules.spec.ts` |
 | 9 | Luật chuyển thẳng, ba luật mẫu, đo tải | Ca lab 4–5 đạt |
 
 Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 mục 14](19-alert-management.md) có thứ tự của Alert Management; hai bên làm song song sau bước hợp đồng. Phase 3 ghép các bước này thành sáu đợt ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md); đợt 1 gồm bước 4–5.
@@ -1741,7 +1778,7 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 10 | **Ngưỡng đếm trên 500.** Câu đếm trả và lưu từng sự kiện của cửa sổ, nên N bị giới hạn ở 500. Luật cần ngưỡng hàng nghìn, ví dụ quét cổng, phải có cách đếm không lưu từng sự kiện. **Đã chốt** (người dùng, 22/12/2026): giữ trần 500 cho Phase 3. Còn mở: cách đếm cho ngưỡng lớn hơn. | Mục 3.3, 4.2 | Dev backend | Khi có luật cần tới |
 | 11 | **Đối tượng theo từng lớp sự kiện.** Câu lọc và câu đếm phải trả đối tượng (`observables`) và `disposition_id`. Cần bảng trường nguồn của từng lớp OCSF, ví dụ tệp nằm ở `file` hay `process.file`, rồi đo lại thời gian của lô 50 luật. **Đã giải quyết** (23/12/2026) cho câu lọc: bảng ở mục 4.4, số đo ở mục 4.7. Câu đếm dùng chung bảng này (23/12/2026, bước 6). | Mục 4.4, 4.5, 8.2 | Dev backend | Bước 5 |
 | 12 | **Chứng chỉ nội bộ hai chiều.** Từ bước 7, Detection engine vừa gọi Agent Management vừa nhận lời gọi của API Gateway. `internal/platform/mtls` chỉ nhận chứng chỉ có một mục đích: client hoặc server. **Đề xuất của người viết, chưa chốt:** cấp hai cặp khoá trong hai thư mục, giữ quy tắc một mục đích, để lộ khoá của phía nhận không dùng được để gọi Agent Management. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất này. Đã có mã (ticket 08). | Mục 10 · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) | Dev backend | Bước 7 |
-| 13 | **Dọn dẹp mỗi giờ chưa thuộc bước nào.** Mục 5 quy định xoá `rule_match`, `alert_outbox`, `alert_group`, `scan_task` và `rule_day` theo hạn, nhưng mục 14 và các ticket Phase 3 không giao việc này cho ai. Chưa có nó thì năm bảng chỉ tăng. **Đề xuất của người viết, chưa chốt:** làm ở bước 8, cùng khoảng trống và chạy thử, vì hạn xoá của `scan_task` và của kết quả chạy thử phụ thuộc hai phần đó. **Đã chốt** (người dùng, 23/12/2026): làm trong đợt 2, ở ticket 12. | Mục 5, 9, 14 | Người dùng | Trước khi chạy lab dài ngày |
+| 13 | **Dọn dẹp mỗi giờ chưa thuộc bước nào.** Mục 5 quy định xoá `rule_match`, `alert_outbox`, `alert_group`, `scan_task` và `rule_day` theo hạn, nhưng mục 14 và các ticket Phase 3 không giao việc này cho ai. Chưa có nó thì năm bảng chỉ tăng. **Đề xuất của người viết, chưa chốt:** làm ở bước 8, cùng khoảng trống và chạy thử, vì hạn xoá của `scan_task` và của kết quả chạy thử phụ thuộc hai phần đó. **Đã chốt** (người dùng, 23/12/2026): làm trong đợt 2, ở ticket 12. Đã có mã (23/12/2026, ticket 12): `cleanup_test.go`. | Mục 5, 9, 14 | Người dùng | Trước khi chạy lab dài ngày |
 | 14 | **Vòng gửi outbox thử lại không giới hạn.** Với lỗi tạm thời, engine thử lại mãi vì bỏ một bản tin là mất một cảnh báo. `CODING_STANDARDS.md` mục "Thử lại và consumer" yêu cầu mỗi vòng thử lại có giới hạn, trừ các ngoại lệ đã chốt. **Đề xuất của người viết, chưa chốt:** thêm vòng này vào danh sách ngoại lệ đã chốt của `CODING_STANDARDS.md`, với điều kiện bản ghi không bao giờ gửi được đã tách ra trước vòng (mục 9). **Đã chốt** (người dùng, 23/12/2026): theo đề xuất, đã thêm vào `CODING_STANDARDS.md`. | Mục 9 | Người dùng | Khi review đợt 1 |
 | 15 | **Đồng hồ kho lùi mà không luật nào đang quét thấy.** Mỗi lượt chỉ so mốc an toàn với mốc của lô mình nhận. Luật đang tạm dừng, hoặc còn bị tiến trình đã chết giữ, có mốc cao hơn các luật đang chạy thì bước lùi trôi qua mà không ai lùi mốc, và luật đó bỏ sót sự kiện ghi trong khoảng ấy. **Đề xuất của người viết, chưa chốt:** khi nhận việc, so mốc an toàn với mốc cao nhất của mọi luật, không chỉ mốc của lô. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất, sửa trước khi làm nút tạm dừng, ở ticket 10. Đã sửa (23/12/2026, ticket 10): `TestRewindSeesTheHighestMark`. Vòng canh đồng hồ và phép so trước khi bật hay chạy lại là **đề xuất của người viết, chưa chốt**. | Mục 4.1, 6.1, 6.4 | Người dùng | Trước khi có nút tạm dừng luật |
 | 16 | **Cảnh báo không mở được luật.** Hai trường hợp: (a) luật SOC đã xoá không còn trong `ListRules`, `GetRule` trả `NOT_FOUND`, nên cảnh báo cũ của nó mở ra báo không tìm thấy; (b) cảnh báo "Hệ thống" không có liên kết, gồm cả cảnh báo của luật "Tình trạng phát hiện" khi có ở ticket 14. **Đề xuất của người viết, chưa chốt:** (a) `GetRule` trả cả luật đã xoá kèm dấu đã xoá, vì cảnh báo cũ cần truy vấn đã sinh ra nó; (b) ticket 14 cho bản tin một cách phân biệt cảnh báo có luật trong Detection engine. | Mục 3.2, 10 | Người dùng | (a) trước ticket 09; (b) ticket 14 |
