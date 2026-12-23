@@ -5,14 +5,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
-	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // ruleRPCTimeout là hạn của mỗi RPC tới Detection engine: lượt đọc PostgreSQL
@@ -25,11 +22,14 @@ func WithDetectionEngine(client dev1.DetectionEngineServiceClient) Option {
 	return func(g *gateway) { g.rules = client }
 }
 
-// registerRules nối hai tuyến đọc luật (06.16 mục 10) với hành động mà Identity
-// & Access phải trả về cho đúng mẫu tuyến đó.
+// registerRules nối các tuyến luật (06.16 mục 10) với hành động mà Identity &
+// Access phải trả về cho đúng mẫu tuyến đó.
 func (g *gateway) registerRules() {
 	g.protected(http.MethodGet, rules.RulesPath, rules.RulesRead, g.withRules(g.listRules))
 	g.protected(http.MethodGet, rules.RulePath, rules.RulesRead, g.withRules(g.getRule))
+	g.protected(http.MethodPost, rules.RulesPath, rules.RulesWrite, g.withRules(g.createRule))
+	g.protected(http.MethodPost, rules.RulesCheckPath, rules.RulesWrite, g.withRules(g.checkRule))
+	g.protected(http.MethodPost, rules.RuleVersionsPath, rules.RulesWrite, g.withRules(g.addRuleVersion))
 }
 
 // withRules chỉ gọi next khi API Gateway đã được gắn client Detection engine;
@@ -91,22 +91,6 @@ func (g *gateway) getRule(w http.ResponseWriter, r *http.Request, session *iam.S
 		})
 	}
 	writeJSON(w, http.StatusOK, detail)
-}
-
-// writeRuleError đổi lỗi của Detection engine sang lỗi HTTPS với mã cố định;
-// thông điệp nội bộ không ra ngoài. PERMISSION_DENIED rơi vào nhánh 503: Check
-// đã cho phép, nên bị từ chối ở đây là lỗi triển khai chứ không phải lỗi của
-// người dùng.
-func writeRuleError(w http.ResponseWriter, id string, err error) {
-	code, reason := status.Code(err), rpcerr.Reason(err)
-	switch {
-	case code == codes.NotFound && reason == rules.NotFoundReason:
-		writeError(w, id, http.StatusNotFound, reason, "Không tìm thấy luật.")
-	case code == codes.InvalidArgument:
-		writeAuthError(w, id, auth.InvalidRequest)
-	default:
-		writeAuthError(w, id, auth.Unavailable)
-	}
 }
 
 // ruleListJSON là danh sách luật. Số luật nhỏ nên không phân trang.

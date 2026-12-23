@@ -1,0 +1,166 @@
+package apigateway
+
+// Ba tuyến ghi của trang Luật (06.16 mục 10): tạo luật, thêm phiên bản và kiểm một luật
+// đang soạn. Identity & Access đã kiểm vai trò (rules.write), Origin và CSRF trước khi
+// tới đây; Detection engine kiểm lại vai trò và kiểm nội dung.
+
+import (
+	"mime"
+	"net/http"
+
+	"github.com/google/uuid"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
+	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
+	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+)
+
+// ruleEditBody là thân của POST /rules/{rule_id}/versions: nội dung mới, cùng khuôn với
+// phần nội dung của GET, và số lần đổi mà người sửa đang thấy.
+type ruleEditBody struct {
+	ChangeSeq int64 `json:"change_seq"` // change_seq của luật lúc mở để sửa.
+	ruleContentJSON
+}
+
+// queryProblemJSON là một chỗ sai của truy vấn. Vị trí tính bằng byte UTF-8 của đúng
+// chuỗi query đã gửi.
+type queryProblemJSON struct {
+	Reason  string `json:"reason"`  // Mã ổn định, ví dụ FIELD_UNKNOWN.
+	Offset  uint32 `json:"offset"`  // Byte đầu của đoạn sai.
+	Length  uint32 `json:"length"`  // Số byte của đoạn sai; 0 khi thiếu thứ gì đó ở cuối câu.
+	Message string `json:"message"` // Câu giải thích tiếng Việt.
+}
+
+// ruleErrorJSON là lỗi của một nội dung luật: cấu trúc lỗi chung, thêm chỗ sai trong câu
+// truy vấn để console gạch chân ngay mà không gọi thêm lần nữa.
+type ruleErrorJSON struct {
+	Code      string             `json:"code"`               // QUERY_INVALID hoặc CONTENT_INVALID.
+	Message   string             `json:"message"`            // Thông báo tiếng Việt cho người dùng.
+	RequestID string             `json:"request_id"`         // Để tra log.
+	Fields    map[string]string  `json:"fields,omitempty"`   // Tên trường sang mã lỗi của trường.
+	Problems  []queryProblemJSON `json:"problems,omitempty"` // Chỗ sai của truy vấn.
+}
+
+// readRuleBody đọc thân JSON của một tuyến ghi luật vào out. Trả false khi không phải
+// JSON, quá trần, có trường lạ hoặc URL có tham số.
+func readRuleBody(w http.ResponseWriter, r *http.Request, out any) bool {
+	contentType, _, err := mime.ParseMediaType(singleHeader(r, "Content-Type"))
+	return err == nil && contentType == "application/json" && r.URL.RawQuery == "" &&
+		readJSONWithin(w, r, out, rules.MaxRuleBody)
+}
+
+// message đổi nội dung nhận từ trình duyệt sang message gửi Detection engine. Mọi phép
+// kiểm nằm ở Detection engine, nơi giữ luật.
+func (c ruleContentJSON) message() *dev1.RuleContent {
+	return &dev1.RuleContent{
+		Name: c.Name, Description: c.Description, Query: c.Query,
+		EverySeconds: c.EverySeconds, WindowSeconds: c.WindowSeconds, AlertPerEvent: c.AlertPerEvent,
+		EntityFields: c.EntityFields, GroupSeconds: c.GroupSeconds, CooldownSeconds: c.CooldownSeconds,
+		SeverityId: c.SeverityID, RiskScore: c.RiskScore, Attack: c.Attack,
+	}
+}
+
+// createRule tạo luật SOC ở chế độ Nháp và trả nó với mã 201. Tham số như listRules.
+func (g *gateway) createRule(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var body ruleContentJSON
+	if !readRuleBody(w, r, &body) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.rules.CreateRule(r.Context(), &dev1.CreateRuleRequest{Actor: adminActor(actor), Content: body.message()})
+	if err != nil {
+		writeRuleError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, publicRule(out.GetRule()))
+}
+
+// addRuleVersion sửa một luật SOC: thêm phiên bản và dùng ngay. Người khác vừa sửa thì
+// trả 409 và không ghi đè. Tham số như listRules.
+func (g *gateway) addRuleVersion(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	id := r.PathValue("rule_id")
+	var body ruleEditBody
+	if uuid.Validate(id) != nil || !readRuleBody(w, r, &body) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.rules.AddRuleVersion(r.Context(), &dev1.AddRuleVersionRequest{
+		Actor: adminActor(actor), RuleId: id, ExpectedChangeSeq: body.ChangeSeq, Content: body.message(),
+	})
+	if err != nil {
+		writeRuleError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, publicRule(out.GetRule()))
+}
+
+// checkRule kiểm truy vấn của một luật đang soạn mà không lưu. Tuyến là POST vì nội
+// dung dài và không đi vào URL hay log truy cập. Tham số như listRules.
+func (g *gateway) checkRule(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var body ruleContentJSON
+	if !readRuleBody(w, r, &body) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.rules.CheckQuery(r.Context(), &dev1.CheckQueryRequest{Actor: adminActor(actor), Content: body.message()})
+	if err != nil {
+		writeRuleError(w, session.GetRequestId(), err)
+		return
+	}
+	problems := make([]queryProblemJSON, 0, len(out.GetProblems())) // [] chứ không phải null khi câu dùng được.
+	for _, p := range out.GetProblems() {
+		problems = append(problems, publicProblem(p))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"problems": problems})
+}
+
+// publicProblem chuyển một chỗ sai từ RPC sang JSON.
+func publicProblem(p *dev1.QueryProblem) queryProblemJSON {
+	return queryProblemJSON{Reason: p.GetReason(), Offset: p.GetOffset(), Length: p.GetLength(), Message: p.GetMessage()}
+}
+
+// writeRuleError đổi lỗi của Detection engine sang lỗi HTTPS với mã cố định; thông điệp
+// nội bộ không ra ngoài. PERMISSION_DENIED không kèm lý do biết trước rơi vào nhánh 503:
+// Check đã cho phép, nên bị từ chối ở đây là lỗi triển khai chứ không phải lỗi của người
+// dùng.
+func writeRuleError(w http.ResponseWriter, id string, err error) {
+	code, reason := status.Code(err), rpcerr.Reason(err)
+	switch {
+	case code == codes.NotFound && reason == rules.NotFoundReason:
+		writeError(w, id, http.StatusNotFound, reason, "Không tìm thấy luật.")
+	case code == codes.InvalidArgument && (reason == rules.QueryInvalidReason || reason == rules.ContentInvalidReason):
+		writeRuleContentError(w, id, reason, err)
+	case code == codes.PermissionDenied && reason == rules.NotEditableReason:
+		writeError(w, id, http.StatusForbidden, reason, "Luật đi kèm server không sửa được. Hãy nhân bản luật để sửa.")
+	case code == codes.Aborted && reason == rules.ChangedReason:
+		writeError(w, id, http.StatusConflict, reason, "Người khác vừa sửa luật này. Thay đổi của bạn chưa được lưu.")
+	case code == codes.InvalidArgument:
+		writeAuthError(w, id, auth.InvalidRequest)
+	default:
+		writeAuthError(w, id, auth.Unavailable)
+	}
+}
+
+// writeRuleContentError trả 400 với các trường sai và chỗ sai của truy vấn lấy từ
+// detail của lỗi. reason là QUERY_INVALID hoặc CONTENT_INVALID.
+func writeRuleContentError(w http.ResponseWriter, id, reason string, err error) {
+	out := ruleErrorJSON{Code: reason, Message: "Nội dung luật chưa dùng được.", RequestID: id}
+	for _, detail := range status.Convert(err).Details() {
+		switch d := detail.(type) {
+		case *errdetails.BadRequest:
+			out.Fields = map[string]string{}
+			for _, v := range d.GetFieldViolations() {
+				out.Fields[v.GetField()] = v.GetReason()
+			}
+		case *dev1.QueryProblem:
+			out.Problems = append(out.Problems, publicProblem(d))
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store") // Như writeFieldError: phản hồi lỗi gắn với một phiên.
+	writeJSON(w, http.StatusBadRequest, out)
+}

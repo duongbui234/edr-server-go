@@ -1,16 +1,20 @@
 package apigateway_test
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
@@ -144,6 +148,147 @@ func TestRulesErrors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := ruleGateway(t, tt.decision, tt.client)(tt.path)
+			require.Equal(t, tt.status, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), `"code":"`+tt.code+`"`)
+			require.NotContains(t, w.Body.String(), "chi tiết nội bộ")
+		})
+	}
+}
+
+// ruleWriter giả ba RPC ghi của Detection engine: ghi lại yêu cầu cuối và trả câu trả lời
+// đặt sẵn.
+type ruleWriter struct {
+	dev1.DetectionEngineServiceClient                             // Nhúng để các RPC không dùng vẫn thoả interface.
+	err                               error                       // Lỗi trả thay cho câu trả lời, nếu có.
+	problems                          []*dev1.QueryProblem        // Chỗ sai CheckQuery trả về.
+	calls                             int                         // Số lần được gọi; 0 là Gateway chặn trước.
+	created                           *dev1.CreateRuleRequest     // Yêu cầu tạo gần nhất.
+	edited                            *dev1.AddRuleVersionRequest // Yêu cầu sửa gần nhất.
+	checked                           *dev1.CheckQueryRequest     // Yêu cầu kiểm gần nhất.
+}
+
+// CreateRule lưu yêu cầu rồi trả sampleRule.
+func (c *ruleWriter) CreateRule(_ context.Context, in *dev1.CreateRuleRequest, _ ...grpc.CallOption) (*dev1.CreateRuleResponse, error) {
+	c.calls++
+	c.created = in
+	return &dev1.CreateRuleResponse{Rule: sampleRule}, c.err
+}
+
+// AddRuleVersion lưu yêu cầu rồi trả sampleRule.
+func (c *ruleWriter) AddRuleVersion(_ context.Context, in *dev1.AddRuleVersionRequest, _ ...grpc.CallOption) (*dev1.AddRuleVersionResponse, error) {
+	c.calls++
+	c.edited = in
+	return &dev1.AddRuleVersionResponse{Rule: sampleRule}, c.err
+}
+
+// CheckQuery lưu yêu cầu rồi trả problems.
+func (c *ruleWriter) CheckQuery(_ context.Context, in *dev1.CheckQueryRequest, _ ...grpc.CallOption) (*dev1.CheckQueryResponse, error) {
+	c.calls++
+	c.checked = in
+	return &dev1.CheckQueryResponse{Problems: c.problems}, c.err
+}
+
+// postRules dựng Gateway cho phép rules.write rồi gửi một POST. contentType rỗng là
+// application/json.
+func postRules(t *testing.T, client dev1.DetectionEngineServiceClient, path, contentType, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	dist := t.TempDir()
+	writeConsoleIndex(t, dist)
+	auth := eventAuth{decision: iam.CheckDecision_CHECK_DECISION_ALLOWED, role: "soc_analyst", action: "rules.write"}
+	handler, err := apigateway.NewHandler(auth, nil, "https://console.test", dist, apigateway.WithDetectionEngine(client))
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", cmp.Or(contentType, "application/json"))
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	return w
+}
+
+// ruleBody là thân mà Web Console gửi cho một luật, viết tay để đổi tên trường ở một
+// phía thì test hỏng.
+const ruleBody = `"name":"Tải tệp","description":"Xem.","query":"class_uid=1007","every_seconds":5,"window_seconds":60,
+	"alert_per_event":true,"entity_fields":["user.name"],"group_seconds":3600,"cooldown_seconds":60,"severity_id":2,"risk_score":9,"attack":["T1105"]`
+
+// TestRuleWritesPassContentAndIdentity: ba tuyến ghi chuyển đúng mọi trường, danh tính
+// lấy từ phiên đã kiểm, và trả luật hoặc chỗ sai.
+func TestRuleWritesPassContentAndIdentity(t *testing.T) {
+	client := &ruleWriter{}
+	want := &dev1.RuleContent{
+		Name: "Tải tệp", Description: "Xem.", Query: "class_uid=1007", EverySeconds: 5, WindowSeconds: 60, AlertPerEvent: true,
+		EntityFields: []string{"user.name"}, GroupSeconds: 3600, CooldownSeconds: 60, SeverityId: 2, RiskScore: 9, Attack: []string{"T1105"},
+	}
+
+	w := postRules(t, client, "/api/v1/rules", "", `{`+ruleBody+`}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	require.JSONEq(t, `{`+sampleRuleJSON+`}`, w.Body.String())
+	require.True(t, proto.Equal(want, client.created.GetContent()), "%v", client.created.GetContent())
+	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.created.GetActor().GetUserId())
+
+	w = postRules(t, client, "/api/v1/rules/"+ruleID+"/versions", "application/json; charset=utf-8", `{"change_seq":3,`+ruleBody+`}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, ruleID, client.edited.GetRuleId())
+	require.Equal(t, int64(3), client.edited.GetExpectedChangeSeq())
+	require.True(t, proto.Equal(want, client.edited.GetContent()), "%v", client.edited.GetContent())
+
+	w = postRules(t, client, "/api/v1/rules/check", "", `{`+ruleBody+`}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"problems":[]}`, w.Body.String())
+	require.True(t, proto.Equal(want, client.checked.GetContent()))
+
+	client.problems = []*dev1.QueryProblem{{Reason: "FIELD_UNKNOWN", Offset: 12, Length: 5, Message: "không có trường"}}
+	w = postRules(t, client, "/api/v1/rules/check", "", `{`+ruleBody+`}`)
+	require.JSONEq(t, `{"problems":[{"reason":"FIELD_UNKNOWN","offset":12,"length":5,"message":"không có trường"}]}`, w.Body.String())
+}
+
+// TestRuleWriteErrors: thân sai khuôn không tới Detection engine; lỗi của Detection
+// engine đổi sang mã HTTP cố định, thông điệp nội bộ không ra ngoài.
+func TestRuleWriteErrors(t *testing.T) {
+	edit := "/api/v1/rules/" + ruleID + "/versions"
+	for _, tt := range []struct{ name, path, contentType, body string }{
+		{"không phải JSON", "/api/v1/rules", "text/plain", `{}`},
+		{"trường lạ", "/api/v1/rules", "", `{"mode":"alert"}`},
+		{"thân quá trần", "/api/v1/rules", "", `{"description":"` + strings.Repeat("a", 70_000) + `"}`},
+		{"tham số lạ", "/api/v1/rules/check?x=1", "", `{}`},
+		{"ID sai khuôn", "/api/v1/rules/abc/versions", "", `{}`},
+		{"số âm", edit, "", `{"every_seconds":-1}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &ruleWriter{}
+			w := postRules(t, client, tt.path, tt.contentType, tt.body)
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), `"code":"INVALID_REQUEST"`)
+			require.Zero(t, client.calls)
+		})
+	}
+
+	invalid, err := status.New(codes.InvalidArgument, "chi tiết nội bộ").WithDetails(
+		&errdetails.ErrorInfo{Reason: "QUERY_INVALID", Domain: "detection-engine.edr"},
+		&errdetails.BadRequest{FieldViolations: []*errdetails.BadRequest_FieldViolation{{Field: "group_seconds", Reason: "OUT_OF_RANGE"}}},
+		&dev1.QueryProblem{Reason: "VALUE_INVALID", Offset: 10, Length: 3, Message: "trường này cần một số nguyên"},
+	)
+	require.NoError(t, err)
+	w := postRules(t, &ruleWriter{err: invalid.Err()}, edit, "", `{}`)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"code":"QUERY_INVALID"`)
+	require.Contains(t, w.Body.String(), `"fields":{"group_seconds":"OUT_OF_RANGE"}`)
+	require.Contains(t, w.Body.String(), `"problems":[{"reason":"VALUE_INVALID","offset":10,"length":3,"message":"trường này cần một số nguyên"}]`)
+	require.NotContains(t, w.Body.String(), "chi tiết nội bộ")
+
+	domain := "detection-engine.edr"
+	for _, tt := range []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{
+		{"người khác vừa sửa", rpcerr.New(codes.Aborted, domain, "RULE_CHANGED", "chi tiết nội bộ"), http.StatusConflict, "RULE_CHANGED"},
+		{"luật đi kèm", rpcerr.New(codes.PermissionDenied, domain, "RULE_NOT_EDITABLE", "chi tiết nội bộ"), http.StatusForbidden, "RULE_NOT_EDITABLE"},
+		{"không có luật", rpcerr.New(codes.NotFound, domain, "RULE_NOT_FOUND", "chi tiết nội bộ"), http.StatusNotFound, "RULE_NOT_FOUND"},
+		{"bị từ chối ở đường nội bộ", status.Error(codes.PermissionDenied, "chi tiết nội bộ"), http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE"},
+		{"dịch vụ dừng", status.Error(codes.Unavailable, "chi tiết nội bộ"), http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := postRules(t, &ruleWriter{err: tt.err}, edit, "", `{}`)
 			require.Equal(t, tt.status, w.Code, w.Body.String())
 			require.Contains(t, w.Body.String(), `"code":"`+tt.code+`"`)
 			require.NotContains(t, w.Body.String(), "chi tiết nội bộ")

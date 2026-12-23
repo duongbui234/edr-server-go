@@ -20,6 +20,9 @@ var routeActions = map[string]string{
 	"POST " + alerts.AlertStatusPath:          alerts.AlertsWrite,    // Đổi trạng thái; tuyến ghi nên Check đòi Origin và CSRF.
 	"GET " + rules.RulesPath:                  rules.RulesRead,       // Danh sách luật phát hiện.
 	"GET " + rules.RulePath:                   rules.RulesRead,       // Một luật và các phiên bản.
+	"POST " + rules.RulesPath:                 rules.RulesWrite,      // Tạo luật SOC.
+	"POST " + rules.RuleVersionsPath:          rules.RulesWrite,      // Sửa luật SOC.
+	"POST " + rules.RulesCheckPath:            rules.RulesWrite,      // Kiểm truy vấn đang gõ; là POST vì nội dung dài.
 	"GET " + events.CollectionPath:            events.CollectionRead, // GET thụ động, kiểm lại phiên và phạm vi.
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.
@@ -60,6 +63,7 @@ var actionRoles = map[string][]string{
 	alerts.AlertsRead:                  everyRole,                                             // Ba vai trò xem cảnh báo trong phạm vi được cấp.
 	alerts.AlertsWrite:                 {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không xử lý cảnh báo.
 	rules.RulesRead:                    everyRole,                                             // Ba vai trò xem hệ thống đang canh những gì.
+	rules.RulesWrite:                   {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không viết luật.
 	events.EventsRead:                  everyRole,                                             // Ba vai trò tra cứu trong phạm vi được cấp.
 	events.CollectionRead:              everyRole,                                             // Ba vai trò chỉ nhận số liệu trong phạm vi.
 	am.EmergencyRevokeAction:           {contract.RoleAdministrator},
