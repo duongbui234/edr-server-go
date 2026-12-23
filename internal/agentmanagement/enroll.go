@@ -30,6 +30,7 @@ import (
 	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
@@ -488,7 +489,7 @@ func (s *service) enrollNewAgent(ctx context.Context, tx *sql.Tx, in checkedEnro
 	}); err != nil {
 		return nil, err
 	}
-	if err := enqueueAgentAlert(ctx, tx, "agent.enrolled", machineID, agentID, token.now); err != nil {
+	if err := enqueueAgentAlert(ctx, tx, alertcontract.KindAgentEnrolled, machineID, agentID, token.now); err != nil {
 		return nil, fmt.Errorf("lưu cảnh báo Enroll: %w", err)
 	}
 	return response, nil

@@ -582,7 +582,7 @@ Phase 5. Hai việc: kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5) và g�
 
 Topic mang sự kiện dùng `agent_id` làm key, nên sự kiện của một Agent giữ đúng thứ tự trong một topic. Mỗi service một tài khoản SCRAM với quyền đúng theo bảng. Tạo topic tự động bị tắt: gõ sai tên thì lỗi ngay chứ không lặng lẽ sinh topic mới.
 
-Agent Management và Identity & Access hiện gửi `alert` theo khuôn cũ, chưa theo OCSF. Alert Management đọc được cả hai; hai service đó đổi sang khuôn chung ở Phase 3 ([06.19 mục 3.2](06-thiet-ke-chi-tiet/19-alert-management.md)).
+Mọi bên gửi `alert` theo khuôn chung OCSF 2004, nên cảnh báo về Agent có tên Máy và nhóm như cảnh báo của luật. Alert Management vẫn đọc khuôn cũ của Phase 1, dành cho bản ghi còn trên topic và dòng outbox do bản cũ ghi mà chưa gửi lúc nâng cấp ([06.19 mục 3.2](06-thiet-ke-chi-tiet/19-alert-management.md)).
 
 ### 12.2 Kho và thời hạn lưu
 
