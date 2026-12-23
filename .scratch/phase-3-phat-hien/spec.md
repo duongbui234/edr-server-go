@@ -249,7 +249,7 @@ Quy tắc thuần có unit test riêng: phân tích pipe (có fuzz), mã hoá v�
 
 - **Đã có trên `main`:** đường đọc kho dùng chung, mốc đọc an toàn của kho, hợp đồng bản tin `alert`, Alert Management nhận và lưu cảnh báo. Chưa có API hay trang nào hiện cảnh báo.
 - **Nhánh `phase3/detection-engine`** có khung dịch vụ và sổ khớp (06.16 bước 4), chưa merge. Đợt 1 bắt đầu từ nhánh này: đổi ngày sang 03:00, xử lý xung đột ở 06.16, chạy lại test và lab (Q21).
-- **Agent giả lập chưa có sự kiện `certutil`.** Đợt 1 phải thêm.
+- **Agent giả lập chưa có sự kiện `certutil`.** Đợt 1 phải thêm. Đã thêm ở ticket 03 (23/12/2026): lệnh `edr-agent-sim certutil`.
 - **Ràng buộc lý do** cần một migration mới của Alert Management, vì migration đầu đã nằm trên `main`. Chưa API nào ghi lịch sử trạng thái nên không có dữ liệu cũ vi phạm.
 - **Phụ thuộc đội Agent:** thu nhóm khoá registry của kịch bản `mscfile` (06.16 việc mở 1). Không chặn Phase 3. IP của Máy do Agent Gateway ghi từ kết nối, không cần đội Agent; phải sửa 06.1 trước Đợt 3 (06.19 việc mở 9).
 - **Merge** (người dùng, 23/12/2026, thay Q22): ticket gộp vào nhánh chung `phase3/dot-N` của đợt, không chờ CI. CI chạy nền trên PR nháp của nhánh đó. Cuối mỗi đợt người dùng xem PR rồi mới vào `main`.
