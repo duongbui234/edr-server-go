@@ -299,3 +299,57 @@ func TestEditingAFailedRuleRetriesItsGapAtOnce(t *testing.T) {
 	require.Zero(t, gap.Failures)
 	require.Empty(t, gap.LastError)
 }
+
+// TestDataExpiredBeforeItsScanIsLost: đoạn đã quá hạn lưu ngắn nhất lúc được đọc thì
+// ghi thành khoảng trống "đã mất", dù lượt quét vẫn đọc và xong phần còn lại. Khoảng
+// 'released' không ghi, vì phần đầu của nó thường quá hạn mà không chứa dòng nào vừa gỡ
+// (06.16 mục 7, ticket 12).
+func TestDataExpiredBeforeItsScanIsLost(t *testing.T) {
+	t.Parallel()
+	l := newLab(t, limits)
+	api := serveRules(t, l)
+	rule := l.rule(t, spec{})
+	released := l.rule(t, spec{})
+	const week = 7 * 24 * time.Hour
+	l.safeAt(mark.Add(week - 30*time.Minute))
+	l.horizon.ShortestRetention = week // Luồng ngắn nhất chỉ còn từ mark-30m.
+	l.addGap(t, rule, "failed", "active", mark.Add(-time.Hour), mark)
+	l.addGap(t, released, "released", "active", mark.Add(-time.Hour), mark)
+
+	l.finishBackfill(t)
+
+	type gap struct {
+		state, reason string
+		from, to      time.Time
+	}
+	gapsOf := func(id uuid.UUID) []gap {
+		var out []gap
+		for _, g := range l.tasks(t, id, "gap") {
+			out = append(out, gap{g.State, g.Reason, g.From, g.To})
+		}
+		return out
+	}
+	require.Equal(t, []gap{
+		{"lost", "expired", mark.Add(-time.Hour), mark.Add(-30 * time.Minute)}, // Nhiều lát nối thành một dòng.
+		{"done", "failed", mark, mark},
+	}, gapsOf(rule))
+	require.Equal(t, []gap{{"done", "released", mark, mark}}, gapsOf(released))
+
+	// Luật đang chạy bị bỏ lại quá một tuần cũng mất phần cũ như vậy.
+	l.safeAt(mark.Add(week + 24*time.Hour))
+	l.horizon.ShortestRetention = week
+	l.step(t, ledger.Filters)
+	l.step(t, ledger.Filters)
+
+	require.Equal(t, []gap{{"done", "released", mark, mark}, {"lost", "expired", mark, mark.Add(10 * time.Minute)}}, gapsOf(released))
+	health := api.health(t, rule.String())
+	require.Zero(t, health.GetOpenGaps(), "đã mất thì không còn gì để quét")
+	require.Zero(t, health.GetUnscannedSeconds())
+	var lost []string
+	for _, g := range api.gapsOf(t, rule.String()) {
+		if g.GetState() == "lost" {
+			lost = append(lost, g.GetReason())
+		}
+	}
+	require.Equal(t, []string{"expired", "expired"}, lost, "trang Luật thấy được cả hai đoạn đã mất")
+}

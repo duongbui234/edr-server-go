@@ -65,6 +65,10 @@ type Lot struct {
 	to        time.Time       // Cuối khoảng trống.
 	only      eventread.Holds // Khác rỗng: khoảng trống chỉ gồm phần vừa gỡ chặn.
 	contextTo time.Time       // Cận ngữ cảnh của khoảng trống đó.
+	// expiredBefore do Slice đặt: sự kiện ghi kho trước giờ này có thể đã bị kho xoá vì
+	// quá hạn lưu của luồng giữ ngắn nhất, nên Commit ghi phần đó là đã mất (mục 7).
+	// Zero: chưa gọi Slice, hoặc kho không cho biết thời hạn.
+	expiredBefore time.Time
 }
 
 // claimedColumns là các cột Claim cần, giống nhau ở mọi câu nhận việc. t là việc, r là
@@ -212,6 +216,10 @@ func (l *Lot) scan(rows *sql.Rows) error {
 // mọi luật lúc Claim, không chỉ mốc của lô: luật tạm dừng hoặc còn bị một tiến trình
 // đã chết giữ không được ai đọc để tự thấy.
 func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error) {
+	if h.ShortestRetention > 0 {
+		// Cắt xuống giây chẵn: ranh giới lệch dưới một giây không đáng một dòng "đã mất".
+		l.expiredBefore = h.StoreNow.Add(-h.ShortestRetention).Truncate(time.Second)
+	}
 	if l.bounded() {
 		from := l.from
 		// Khoảng "vừa gỡ chặn" tính từ lúc bật luật, có thể đã nhiều tháng. Phần cũ

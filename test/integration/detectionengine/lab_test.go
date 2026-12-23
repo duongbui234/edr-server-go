@@ -159,8 +159,12 @@ func newLab(t *testing.T, opts ledger.Options) *lab {
 }
 
 // safeAt đặt mốc an toàn mà kho giả trả về.
+//
+// Thời hạn ngắn nhất đặt 30 ngày, dài hơn hạn thật của telemetry, vì kho giả đứng ở
+// mark+10 ngày: với 7 ngày thì lát nào từ mark cũng là "đã quá hạn" và sinh khoảng trống
+// 'lost' trong mọi test. Test về hết hạn tự đặt ShortestRetention.
 func (l *lab) safeAt(at time.Time) {
-	l.horizon = eventread.Horizon{Safe: at, StoreNow: at, ShortestRetention: 7 * 24 * time.Hour, LongestRetention: 90 * 24 * time.Hour}
+	l.horizon = eventread.Horizon{Safe: at, StoreNow: at, ShortestRetention: 30 * 24 * time.Hour, LongestRetention: 90 * 24 * time.Hour}
 }
 
 // exec chạy một câu SQL bằng superuser trên database của test.

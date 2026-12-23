@@ -537,13 +537,31 @@ func (w *write) advance(ctx context.Context, took time.Duration) error {
 			if err := settlePreview(ctx, w.tx, r, w.over[i]); err != nil {
 				return err
 			}
-		case w.over[i] && read:
-			if err := extendGap(ctx, w.tx, r, "overflow", "waiting", w.slice); err != nil {
+		case read:
+			if w.over[i] {
+				if err := extendGap(ctx, w.tx, r, "overflow", "waiting", w.slice); err != nil {
+					return err
+				}
+			}
+			if err := w.lose(ctx, r); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// lose ghi phần của lát đã quá hạn lưu trước khi được đọc thành khoảng trống 'lost' của
+// luật r (06.16 mục 7). Lát vẫn được đọc và dời mốc như thường, vì luồng giữ lâu hơn
+// còn đọc được; dòng này để người dùng không tưởng đoạn đó đã được quét đủ.
+//
+// Khoảng 'released' không ghi: nó tính từ lúc bật luật, nên phần đầu thường quá hạn mà
+// không chứa dòng nào vừa gỡ. Trả lỗi PostgreSQL.
+func (w *write) lose(ctx context.Context, r Rule) error {
+	if w.lot.reason == "released" || !w.slice.From.Before(w.lot.expiredBefore) {
+		return nil
+	}
+	return extendGap(ctx, w.tx, r, "expired", "lost", eventread.Slice{From: w.slice.From, To: earlier(w.slice.To, w.lot.expiredBefore)})
 }
 
 // tasks trả ID các việc đang ở tình trạng s.
@@ -582,11 +600,12 @@ func release(ctx context.Context, tx *sql.Tx, tasks []string) error {
 //   - r:             luật và việc đang ghi. Khoảng mới mang theo only_ranges và
 //     context_to của việc đó, để phần còn lại của một lượt quét bù sau gỡ chặn
 //     vẫn chỉ xét phần vừa gỡ.
-//   - reason, state: lý do và trạng thái đầu (mục 7).
+//   - reason, state: lý do và trạng thái đầu (mục 7). Khoảng 'lost' không còn gì để
+//     làm, nên mang luôn finished_at để việc dọn tính tuổi từ lần ghi cuối.
 //   - slice:         đoạn chưa được quét đủ.
 func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, slice eventread.Slice) error {
 	result, err := tx.ExecContext(ctx, `
-		UPDATE scan_task SET scan_to = $5 WHERE task_id = (
+		UPDATE scan_task SET scan_to = $5, finished_at = CASE WHEN state = 'lost' THEN clock_timestamp() END WHERE task_id = (
 		  SELECT g.task_id FROM scan_task g JOIN scan_task s ON s.task_id = $1
 		  WHERE g.rule_id = s.rule_id AND g.kind = 'gap' AND g.reason = $2 AND g.state = $3 AND g.scan_to = $4 AND g.claim_id IS NULL
 		    AND g.only_ranges IS NOT DISTINCT FROM s.only_ranges AND g.context_to IS NOT DISTINCT FROM s.context_to
@@ -598,8 +617,9 @@ func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, sl
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to)
-		SELECT $2, rule_id, 'gap', $3, $4, $5, $6, only_ranges, context_to FROM scan_task WHERE task_id = $1`,
+		INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to, finished_at)
+		SELECT $2, rule_id, 'gap', $3, $4::text, $5, $6, only_ranges, context_to, CASE WHEN $4::text = 'lost' THEN clock_timestamp() END
+		FROM scan_task WHERE task_id = $1`,
 		r.task, uuid.New(), reason, state, slice.From, slice.To); err != nil {
 		return fmt.Errorf("ghi khoảng trống %s: %w", reason, err)
 	}
