@@ -308,6 +308,12 @@ func TestScanCountsUnderTheResultLimit(t *testing.T) {
 	result := lab.scan(t, noHolds(), compact, 35, rule)
 	require.Empty(t, result.TooMany)
 	require.Equal(t, eventIDs(append(slices.Clone(loud[25:]), second[1:]...)...), matched(result, 1)[0])
+
+	// Trần nhỏ hơn số kết quả của đọc gọn: vẫn trả đủ M, mỗi thực thể một sự kiện mới
+	// nhất trước rồi mới tới sự kiện thứ hai. Đợt dò từ hàng nghìn IP vì thế vẫn báo ngay.
+	tight := lab.scan(t, noHolds(), compact, 3, rule)
+	require.Empty(t, tight.TooMany)
+	require.Equal(t, eventIDs(loud[29], second[5], loud[28]), matched(tight, 1)[0])
 }
 
 // fact là một lần đăng nhập mà test đối chiếu tự biết, để tính tay bằng Go.

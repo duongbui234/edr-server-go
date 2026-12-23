@@ -398,7 +398,18 @@ func TestScanReportsRulesThatMatchTooMuch(t *testing.T) {
 		}
 	}
 	require.Equal(t, map[string]int{lab.agent: 5, "00000000-0000-4000-8000-000000000001": 3}, agents)
-	require.Equal(t, []int{0}, lab.scan(t, noHolds(), slice, 7, noise, quiet).TooMany)
+
+	// Đọc gọn là đường cuối: vượt trần thì vẫn trả M kết quả, chia đều cho các thực thể,
+	// không báo "khớp quá nhiều". Báo thế thì luật không có cảnh báo nào (Q15).
+	capped := lab.scan(t, noHolds(), slice, 7, noise, quiet)
+	require.Empty(t, capped.TooMany)
+	clear(agents)
+	for _, m := range capped.Matches {
+		if m.Program == 0 {
+			agents[m.Entity]++
+		}
+	}
+	require.Equal(t, map[string]int{lab.agent: 4, "00000000-0000-4000-8000-000000000001": 3}, agents, "mỗi vòng mỗi thực thể thêm một sự kiện")
 
 	empty := lab.second(0)
 	empty.To = empty.From
@@ -438,6 +449,30 @@ func TestScanKeepsOtherRulesWhenOneFloods(t *testing.T) {
 	result := lab.scan(t, noHolds(), lab.second(0), 5000, program(t, `process.cmd_line=noise`), program(t, `process.cmd_line=rare`))
 	require.Equal(t, []int{0}, result.TooMany)
 	require.Equal(t, [][]string{nil, eventIDs(rare)}, matched(result, 2))
+}
+
+// Đợt dò từ rất nhiều nguồn khớp nhiều thực thể hơn mức một phản hồi chứa nổi. Đọc
+// gọn vẫn phải trả kết quả: mỗi thực thể trong phần giữ lại có một sự kiện, và phản
+// hồi không vượt 4 MiB. Trả lỗi "quá nặng" ở đây thì không còn cách đọc nào khác.
+func TestScanCompactStaysWithinTheResponseLimit(t *testing.T) {
+	t.Parallel()
+	lab := newScanLab(t)
+	const agents = 4000 // Mỗi dòng kết quả khoảng 1,5 KB, nên 4000 thực thể là quá 4 MiB.
+	lab.queryAsAdmin(t, fmt.Sprintf(`INSERT INTO edr.events (event_id, agent_id, group_id, stream, record_seq, queue_epoch, time, received_at, class_uid, raw, ingest_time, expires_at)
+		SELECT lower(hex(SHA256(toString(number)))), toUUID(concat('00000000-0000-4000-8000-', leftPad(hex(number), 12, '0'))), '%s', 'TELEMETRY', number, '%s', '%s', '%[3]s', 1007,
+		  '{"process":{"cmd_line":"noise","file":{"name":"' || repeat('n', 500) || '","path":"' || repeat('p', 500) || '"}}}', '%[3]s', '%[4]s' FROM numbers(%[5]d)`,
+		lab.group, strings.Repeat("0", 32), formatStoreTime(lab.start), formatStoreTime(lab.start.Add(24*time.Hour)), agents))
+
+	slice := lab.second(0)
+	slice.Compact = true
+	result := lab.scan(t, noHolds(), slice, 5000, program(t, `process.cmd_line=noise`))
+	require.Empty(t, result.TooMany)
+	entities := map[string]bool{}
+	for _, m := range result.Matches {
+		entities[m.Entity] = true
+	}
+	require.Len(t, entities, len(result.Matches), "chưa thực thể nào được hai sự kiện khi còn thực thể chưa được một")
+	require.Greater(t, len(entities), 1000, "phần giữ lại phải đủ lớn để còn dùng được")
 }
 
 // Vòng chạy xử lý khác nhau cho lát quá nặng, luật hỏng và kho hỏng (LLD 06.16 mục

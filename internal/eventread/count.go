@@ -58,12 +58,23 @@ func countSQL(p pipe.Program, slice Slice, params map[string]string) string {
 		fresh += " AND " + inReleased
 	}
 	// Đọc gọn: mỗi thực thể giữ sự kiện của lát này trước, rồi tới phần ghi kho gần
-	// nhất. Sự kiện được trả là năm cái mới nhất theo giờ phát sinh.
-	context, order := "", "ORDER BY entity, time_ms, event_id"
+	// nhất. Sự kiện được trả là tối đa năm cái mới nhất theo giờ phát sinh, và M kết quả
+	// chia đều giữa các thực thể như câu lọc.
+	context, picked := "", `), picked AS (
+    SELECT event_id FROM marked WHERE hit AND (is_new OR NOT hit_before)
+    ORDER BY entity, time_ms, event_id LIMIT {max:UInt32}`
 	if slice.Compact {
 		params["context"] = strconv.Itoa(max(minCompactContext, compactPerThreshold*(moreThan+1)))
 		context = "\n    ORDER BY " + key + ", (" + inSlice + ") DESC, ingest_time DESC LIMIT {context:UInt32} BY " + key
-		order = "ORDER BY entity, time_ms DESC, event_id LIMIT " + strconv.Itoa(compactPerEntity) + " BY entity"
+		picked = `), reported AS (
+    -- turn: thứ tự của sự kiện trong thực thể của nó, 1 là mới nhất.
+    SELECT event_id, time_ms, row_number() OVER (PARTITION BY entity ORDER BY time_ms DESC, event_id) AS turn
+    FROM marked WHERE hit AND (is_new OR NOT hit_before)
+), picked AS (
+    -- Nhiều thực thể hơn M thì mỗi thực thể được giữ một sự kiện: không trả "quá nhiều",
+    -- vì sau đọc gọn không còn cách đọc nào khác.
+    SELECT event_id FROM reported WHERE turn <= ` + strconv.Itoa(compactPerEntity) + `
+    ORDER BY turn, time_ms DESC, event_id LIMIT {keep:UInt32}`
 	}
 	columns := make([]string, len(carried))
 	for i, name := range carried {
@@ -113,9 +124,7 @@ func countSQL(p pipe.Program, slice Slice, params map[string]string) string {
         max(n - new_n > {threshold:UInt64} AND seen_n > 0) OVER fwd AS hit_before
     FROM scored
     WINDOW fwd AS (PARTITION BY entity ORDER BY time_ms RANGE BETWEEN CURRENT ROW AND ` + width + ` FOLLOWING)
-), picked AS (
-    SELECT event_id FROM marked WHERE hit AND (is_new OR NOT hit_before)
-    ` + order + ` LIMIT {max:UInt32}
+` + picked + `
 ), chosen AS (
     -- Chỉ sự kiện được trả mới đọc đủ cột, từ cùng lần ghi đầu.
     SELECT event_id, ` + strings.Join(columns, ", ") + ` FROM (
@@ -124,5 +133,5 @@ func countSQL(p pipe.Program, slice Slice, params map[string]string) string {
         WHERE ` + inSlots + ` AND event_id IN (SELECT event_id FROM picked)
         GROUP BY event_id
     )
-)` + describeSQL("["+key+"]", "(SELECT *, 1 AS rule_no FROM chosen)")
+)` + describeSQL("["+key+"]", "(SELECT *, 1 AS rule_no FROM chosen)", slice.Compact)
 }
