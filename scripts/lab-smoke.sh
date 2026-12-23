@@ -667,8 +667,11 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     test "$(grep -o '"event_id":' <<<"$page2" | wc -l)" = 1 -a "$(grep -c '"next_cursor":null' <<<"$page2")" = 1
   detail="$(console_curl -b "$jar" "$console_base/api/v1/events/$event_id")"
   check "mở chi tiết KT-05 trả JSON OCSF" grep -q '"ocsf":{' <<<"$detail"
-  machine_id="$(console_curl -b "$jar" "$console_base/api/v1/machines" |
-    grep -oE '"machine_id":"[a-f0-9-]{36}"' | head -1 | cut -d'"' -f4 || true)"
+  # Lấy đúng Máy của bản cài KT-05. Không lấy dòng đầu danh sách Máy: phần luật
+  # certutil đăng ký thêm hai bản cài cùng tên KT-05, và các Máy trùng tên được xếp
+  # theo machine_id ngẫu nhiên nên dòng đầu có thể là Máy khác.
+  machine_id="$(psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_agent_management \
+    "SELECT machine_id FROM agent WHERE agent_id = '$agent_id'")"
   check "chi tiết bản cài có lần ghi kho cuối qua HTTPS" \
     grep -q '"last_ingest_at":"[0-9]' <(console_curl -b "$jar" "$console_base/api/v1/machines/$machine_id/installations/$agent_id/last-ingest")
   # Chờ Prometheus thu đúng offset và bộ đếm Vector trước khi thử mất nguồn.
