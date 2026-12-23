@@ -11,7 +11,7 @@
 - [x] Hai người cùng đổi: người sau nhận thông báo xung đột. Một trong 100 cảnh báo vừa bị đổi thì không cảnh báo nào trong lô bị đổi.
 - [x] Lịch sử, trạng thái và kiểm toán ghi cùng nhau; kiểm toán lỗi thì không đổi gì. Read-only bị từ chối và có dòng kiểm toán.
 - [x] Lần khớp mới không mở lại cảnh báo đã đóng. Đầu trang luôn hiện số cảnh báo đã xử lý còn tiếp diễn, kể cả khi bằng 0.
-- [ ] **Nghiệm thu Đợt 1 trong lab:** KT-05 chạy `certutil` ba lần, trang Cảnh báo có một cảnh báo số lần 3, phát lại vẫn 3, SOC Analyst đổi được trạng thái.
+- [x] **Nghiệm thu Đợt 1 trong lab:** KT-05 chạy `certutil` ba lần, trang Cảnh báo có một cảnh báo số lần 3, phát lại vẫn 3, SOC Analyst đổi được trạng thái.
 
 ## Comments
 
@@ -40,4 +40,6 @@ Ngoài ticket: vài bài của `alerts.spec.ts` hỏng khi chạy Playwright v�
 
 Đã sửa: policy có đủ bốn RPC; `Run` và test dùng chung một hàm dựng server gRPC, nên test đi qua policy; `TestRPCPolicyAllowsAPIGatewayOnEveryMethod` hỏng khi một RPC mới thiếu trong policy; `TestServiceServesOnlyAPIGateway` gọi thêm hai RPC này. Cũng bổ sung bài thử tranh chấp của 06.19 mục 13 (`TestIntakeStatusChangesAndPurgeUnderContention`) và cờ `still_active`, để cảnh báo đã chạm trần đếm mà vẫn còn bản tin không trông như đã yên.
 
-Tiêu chí nghiệm thu trong lab vẫn để trống tới khi `make lab-console` của CI đạt: đó là chỗ đầu tiên đường đi này chạy với các dịch vụ thật.
+Tiêu chí nghiệm thu trong lab được để trống tới khi `make lab-console` của CI đạt, vì đó là chỗ đầu tiên đường đi này chạy với các dịch vụ thật. CI của `d2877d8` đạt cả `lab-console` (13 bài, gồm `certutil` ba lần thành số lần 3 và SOC Analyst đổi trạng thái) và `lab-smoke` (mục "Luật certutil", ca 1–3), nên ô đã được đánh dấu.
+
+Ra thêm một thiếu sót mà review không nêu: ca lab 3 của 06.19 mục 13 (tắt đột ngột Alert Management, chạy lại thì số lần không tăng) chưa có trong lab nào và không ticket nào nhận. Đã thêm vào `make lab-events`, mục 10.

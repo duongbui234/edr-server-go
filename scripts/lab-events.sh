@@ -23,7 +23,7 @@
 #   9. Mốc 2B: một cảnh báo tại máy (ALERT) và ba bản ghi lịch sử bảo vệ (SCAN)
 #      tra cứu được qua HTTPS theo loại, hạn 90 ngày tính từ giờ nhận đầu,
 #      phát lại agent.scan không nhân đôi ID và giữ giờ nhận.
-#  10. Cảnh báo (Phase 3, LLD 06.19 mục 13 ca 1 và 5): đăng nhập sai năm lần thì
+#  10. Cảnh báo (Phase 3, LLD 06.19 mục 13 ca 1, 3 và 5): đăng nhập sai năm lần thì
 #      Alert Management có cảnh báo "Tài khoản quản trị bị khoá tạm". Khôi phục
 #      PostgreSQL về trước một cảnh báo thì cảnh báo đó xuất hiện lại, một lần có
 #      dừng dịch vụ và một lần quên dừng.
@@ -721,7 +721,7 @@ after="$(list_items "$admin_jar" "agent_id=$prot&time_basis=event&$window_prot&l
 check "sau phát lại vẫn bốn sự kiện, cùng ID và cùng giờ nhận" same "$after" "$prot_received"
 check "sau phát lại hạn vẫn 90 ngày từ giờ nhận đầu" same "$(retention_of "$prot")" 7776000
 
-echo "10. Cảnh báo khoá tạm tài khoản và khôi phục (LLD 06.19 mục 13 ca 1, 5)"
+echo "10. Cảnh báo khoá tạm tài khoản và khôi phục (LLD 06.19 mục 13 ca 1, 3, 5)"
 # alerts chạy câu SQL $1 trên database của Alert Management: chỉ cho vị trí đọc và
 # tổng số lần, hai thứ API không trả.
 alerts() { psql_super edr_alert_management "$1"; }
@@ -750,15 +750,29 @@ alert_state() {
   alerts "SELECT (SELECT next_offset FROM alert_position WHERE topic = 'alert') || ':' || count(*) || ':' || sum(event_count) FROM alert"
 }
 caught_up() { same "$(alert_state)" "$state_before"; }
+# alerts_read đạt khi group đọc topic alert không còn bản ghi nào chưa báo offset, tức
+# bản tin bị giao lại (nếu có) đã được xử lý xong. Tên group là hằng Group của
+# internal/alertmanagement; rpk in dòng TOTAL-LAG cộng độ trễ của mọi partition.
+alerts_read() { grep -qE '^TOTAL-LAG +0$' <<<"$(redpanda_rpk group describe edr-alert-management-v1)"; }
 locked_first="$(lock_account bi-khoa-1 || true)"
 check "sai mật khẩu năm lần: có đúng một cảnh báo khoá tạm (${locked_first:-không tạo được tài khoản})" \
   eventually 30 locked_once "$locked_first"
+# Ca 3: tắt đột ngột ngay sau khi cảnh báo vào kho. Lúc này offset thường chưa tới
+# Redpanda (client gửi vài giây một lần), nên chạy lại thì bản tin được giao lần nữa
+# và sổ bản tin phải chặn nó cộng lần hai. Kết luận nằm sau cảnh báo thứ hai: bản bị
+# tắt còn tên trong group tới khi hết hạn phiên (45 giây), trước đó bản mới chưa được
+# đọc gì, nên đếm ngay lúc này là đếm khi chưa có gì được giao lại.
+"${compose[@]}" kill alert-management
+"${compose[@]}" start alert-management
 alert_backup="$tmp/edr_alert_management.dump"
 position_saved="$(alerts "SELECT next_offset FROM alert_position WHERE topic = 'alert'")"
 require "sao lưu Alert Management ở vị trí đọc ${position_saved:-?}" \
   env EDR_RESTORE_SERVICE=alert-management "$root/scripts/lab-restore.sh" backup "$alert_backup" "${compose[@]}"
 locked_second="$(lock_account bi-khoa-2 || true)"
-check "cảnh báo thứ hai tới sau lúc sao lưu" eventually 30 locked_once "$locked_second"
+check "cảnh báo thứ hai tới sau lúc sao lưu" eventually 120 locked_once "$locked_second"
+# Bản mới đã đọc được cảnh báo thứ hai, nên đọc hết topic thì bản giao lại cũng đã xử lý.
+check "ca 3: tắt đột ngột rồi chạy lại, group đọc hết topic alert" eventually 30 alerts_read
+check "ca 3: số lần của cảnh báo thứ nhất vẫn là 1" locked_once "$locked_first"
 # Cảnh báo khoá tạm không gắn với Máy nào, nên chỉ tài khoản xem mọi nhóm thấy
 # (LLD 06.19 mục 9.2). Biết ID cũng không mở được: phải là 404, không phải 403.
 second_id="$(alert_of "$admin_jar" "$locked_second" | jq -r '.alert_id' || true)"
