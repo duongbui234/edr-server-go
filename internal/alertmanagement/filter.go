@@ -62,7 +62,7 @@ func (f Filter) where(scope Scope) (string, []any) {
 	}
 	if len(f.Statuses) > 0 {
 		where += " AND a.status = ANY (" + param(f.Statuses) + "::text[])"
-		if !slices.ContainsFunc(f.Statuses, func(s string) bool { return s != "new" && s != "in_progress" }) {
+		if !slices.ContainsFunc(f.Statuses, func(s string) bool { return !contract.Open(s) }) {
 			// Lặp lại điều kiện của chỉ mục alert_open bằng hằng: PostgreSQL chỉ
 			// dùng được chỉ mục một phần khi thấy điều kiện ngay trong câu.
 			where += " AND a.status IN ('new', 'in_progress')"

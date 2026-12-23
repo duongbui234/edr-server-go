@@ -21,10 +21,10 @@ import (
 // trạng thái đang có. Không có đường về Mới, và Đã xử lý không đi thẳng sang Cảnh
 // báo sai. Ràng buộc của bảng alert_status_change nêu cùng bảy cặp này.
 var transitions = map[string][]string{
-	"new":            {"in_progress", "resolved", "false_positive"},
-	"in_progress":    {"resolved", "false_positive"},
-	"resolved":       {"in_progress"},
-	"false_positive": {"in_progress"},
+	contract.StatusNew:           {contract.StatusInProgress, contract.StatusResolved, contract.StatusFalsePositive},
+	contract.StatusInProgress:    {contract.StatusResolved, contract.StatusFalsePositive},
+	contract.StatusResolved:      {contract.StatusInProgress},
+	contract.StatusFalsePositive: {contract.StatusInProgress},
 }
 
 // errRefused huỷ giao dịch đổi trạng thái khi có cảnh báo không đổi được, để cả

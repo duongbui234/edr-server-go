@@ -3,6 +3,7 @@ package alertmanagement
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -71,11 +72,11 @@ func statusChange(req *alertsv1.SetAlertStatusRequest) (StatusChange, error) {
 	if change.ByName == "" {
 		return invalid("thiếu tên đăng nhập của người đổi")
 	}
-	if change.To == "" || change.To == "new" {
+	if change.To == "" || change.To == contract.StatusNew {
 		return invalid("trạng thái mới không hợp lệ")
 	}
 	if n := len(req.GetAlerts()); n == 0 || n > contract.MaxStatusBatch {
-		return invalid("số cảnh báo phải từ 1 tới 100")
+		return invalid(fmt.Sprintf("số cảnh báo phải từ 1 tới %d", contract.MaxStatusBatch))
 	}
 	seen := map[alertcontract.AlertID]bool{}
 	for _, alert := range req.GetAlerts() {
@@ -94,9 +95,9 @@ func statusChange(req *alertsv1.SetAlertStatusRequest) (StatusChange, error) {
 	change.Reason = strings.TrimSpace(req.GetReason())
 	if utf8.RuneCountInString(change.Reason) > contract.MaxReason ||
 		strings.ContainsFunc(change.Reason, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) {
-		return invalid("lý do phải là một dòng tối đa 500 ký tự")
+		return invalid(fmt.Sprintf("lý do phải là một dòng tối đa %d ký tự", contract.MaxReason))
 	}
-	if change.To == "false_positive" && change.Reason == "" {
+	if change.To == contract.StatusFalsePositive && change.Reason == "" {
 		return StatusChange{}, rpcerr.New(codes.InvalidArgument, contract.Domain, contract.ReasonRequiredReason, "cảnh báo sai phải có lý do")
 	}
 	return change, nil

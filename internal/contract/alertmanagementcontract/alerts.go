@@ -47,13 +47,26 @@ const (
 	MaxQuery = 200
 )
 
+// Trạng thái của một cảnh báo (06.19 mục 5.1): giá trị của cột alert.status, cũng là
+// tên ở REST.
+const (
+	StatusNew           = "new"            // Chưa ai nhận.
+	StatusInProgress    = "in_progress"    // Đang có người xử lý.
+	StatusResolved      = "resolved"       // Đã xử lý.
+	StatusFalsePositive = "false_positive" // Cảnh báo sai; đổi sang giá trị này phải kèm lý do.
+)
+
+// Open cho biết cảnh báo ở trạng thái status còn chưa đóng: Mới hoặc Đang xử lý.
+// Chỉ mục alert_open của PostgreSQL mang đúng điều kiện này. Tên lạ trả false.
+func Open(status string) bool { return status == StatusNew || status == StatusInProgress }
+
 // Tên giá trị dùng ở cột database và ở REST. Hai bên cùng tên nên chỉ có một bảng.
 var (
 	statusByName = map[string]alertsv1.AlertStatus{
-		"new":            alertsv1.AlertStatus_ALERT_STATUS_NEW,
-		"in_progress":    alertsv1.AlertStatus_ALERT_STATUS_IN_PROGRESS,
-		"resolved":       alertsv1.AlertStatus_ALERT_STATUS_RESOLVED,
-		"false_positive": alertsv1.AlertStatus_ALERT_STATUS_FALSE_POSITIVE,
+		StatusNew:           alertsv1.AlertStatus_ALERT_STATUS_NEW,
+		StatusInProgress:    alertsv1.AlertStatus_ALERT_STATUS_IN_PROGRESS,
+		StatusResolved:      alertsv1.AlertStatus_ALERT_STATUS_RESOLVED,
+		StatusFalsePositive: alertsv1.AlertStatus_ALERT_STATUS_FALSE_POSITIVE,
 	}
 	sourceByName = map[string]alertsv1.AlertSource{
 		"rule":     alertsv1.AlertSource_ALERT_SOURCE_RULE,
