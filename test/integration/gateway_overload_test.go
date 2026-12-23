@@ -24,7 +24,16 @@ func TestGatewayOverloadAnswersRetryLaterAndKeepsServingSessions(t *testing.T) {
 	t.Parallel()
 	writer := newBlockingWriter()
 	heartbeat := time.Second // Phiên im lặng 3 giây thì bị đóng.
-	l := startLabWith(t, labOptions{rawWriter: writer.wrap, maxConcurrentBatches: 2, heartbeat: heartbeat})
+	l := startLabWith(t, labOptions{
+		rawWriter:            writer.wrap, // Giữ hai lô đầu trước broker tới khi test gọi release.
+		maxConcurrentBatches: 2,           // Hai lô đang giữ là hết chỗ, lô thứ ba bị hẹn lại.
+		heartbeat:            heartbeat,   // Ngắn để ba chu kỳ heartbeat chỉ mất 3 giây.
+		// Hai lô bị giữ suốt lúc Agent thứ ba đăng ký rồi thêm 3,5 giây, sát
+		// hạn ghi bus 5 giây mặc định: máy chậm thì Gateway hết hạn trước và
+		// trả RETRY_LATER thay vì Ack. Đặt bằng hạn sống của phiên, nên hạn
+		// ghi bus không bao giờ hết trước chính phiên đang chờ Ack.
+		busWriteTimeout: sessionTimeout,
+	})
 	token := l.createToken(t, 3)
 	items := telemetryItems(t, 1, 3)
 
