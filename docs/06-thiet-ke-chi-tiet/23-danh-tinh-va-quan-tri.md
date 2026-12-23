@@ -38,6 +38,8 @@
 
 **Thay đổi 22/12/2026** Theo LLD [06.19](19-alert-management.md) đã duyệt cho Phase 3 (người dùng, 22/12/2026), 04.3 v0.15. (1) `Check` trả thêm tên đăng nhập để lịch sử cảnh báo ghi được ai đã đổi. (2) Ba hành động mới cho cảnh báo. (3) Event Search đọc được nhiều sự kiện theo ID kèm giờ phát sinh. (4) Bản tin `alert` của Identity & Access và Agent Management chuyển sang khuôn OCSF 2004. Sửa theo: mục 1.1, 1.2, 3 (phần bổ sung Phase 3), 4, việc mở 5. Chưa sửa theo: hai khối Protobuf ở mục 3 và OpenAPI, sửa cùng mã ở 06.19 mục 14 bước 4 và 6, vì `make proto-sync` so các khối này với `proto/`.
 
+**Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026, Q19 Phase 3): bản ghi kiểm toán của mọi service được gom một bản về Identity & Access, chỉ Administrator xem và xuất ([ADR 0014](../adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)). Sửa theo: bảng quyền mục 1.2, việc mở 4. Chưa sửa theo: mục 3 (tuyến và RPC), mục 4 (outbox và topic kiểm toán), mục 5 (ca kiểm thử), viết thành phần bổ sung sau một vòng hỏi ngắn, trước khi làm trang Kiểm toán.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -99,6 +101,8 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 3 · Xuất cảnh báo ra STIX, CEF | `alerts.export` | Có | Có | Không |
 | Phase 3 · Xem luật, khoảng trống phát hiện, kết quả khớp | `rules.read` | Có | Có | Có |
 | Phase 3 · Sửa luật, đổi chế độ, quét lại | `rules.write` | Có | Có | Không |
+| Phase 3 · Xem, tìm bản ghi kiểm toán | `audit.read` (tên đề xuất) | Có | Không | Không |
+| Phase 3 · Xuất bản ghi kiểm toán | `audit.export` (tên đề xuất) | Có | Không | Không |
 
 Tên hành động Phase 2 là đề xuất cho hợp đồng. Quyền đọc chỉ có hiệu lực trong phạm vi nhóm được cấp. Tài khoản vận hành DLQ là danh tính riêng trên bus theo [06.4 mục 1](04-luoc-do-su-kien.md).
 
@@ -587,7 +591,7 @@ Bảng trên là ca nghiệm thu cần hiện thực ở các ticket phụ thu�
 | 1 | **Đã chốt** (người dùng, 19/12/2026) 04.3, 06.23 và phần bổ sung 06.11, 06.1 cho Phase 1. Đã đưa 06.23 vào danh mục LLD. |
 | 2 | Cần tài liệu yêu cầu và tiêu chuẩn áp dụng để đối chiếu quyền từng thao tác, tham số mật khẩu, IP, thời hạn phiên, chi tiết kiểm toán và yêu cầu bằng chứng. |
 | 3 | **Đã chốt** (người dùng, 19/12/2026) ánh xạ RPC/tuyến, CSRF, hoạt động người dùng, hành vi mật khẩu hết hạn, mốc áp dụng chính sách với phiên và mặc định lab. Đo Argon2id và đối chiếu cách giao quyền OS cho khôi phục trước khi dùng ở môi trường triển khai. |
-| 4 | Quyền đọc, tìm, xuất, xoá kiểm toán qua Identity & Access khi mỗi service giữ database riêng, ghi kiểm toán cho thao tác xoá, thời hạn lưu 365 ngày theo 04.3 mục 12.2, và cảnh báo dung lượng thuộc việc 3.5. |
+| 4 | Quyền đọc, tìm, xuất, xoá kiểm toán qua Identity & Access khi mỗi service giữ database riêng, ghi kiểm toán cho thao tác xoá, thời hạn lưu 365 ngày theo 04.3 mục 12.2, và cảnh báo dung lượng thuộc việc 3.5. **Đã chốt** (người dùng, 23/12/2026, Q19 Phase 3): gom một bản về Identity & Access qua topic riêng, bản gốc giữ tại chỗ, chỉ Administrator xem và xuất ([ADR 0014](../adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)). Còn mở: khuôn bản tin, bản ghi có trước nâng cấp, xoá theo hạn và ghi kiểm toán việc xoá; viết thành phần bổ sung của tài liệu này trước khi làm. |
 | 5 | Hợp đồng bên nhận dùng ID lần phát sinh để loại bản gửi lại chốt trước việc 3.2. **Đã chốt** (người dùng, 22/12/2026): sổ bản tin của Alert Management, 06.19 mục 3. |
 | 6 | **Đã đưa vào bản nháp, chưa chốt** Phiên hạn chế được gọi `session.logout` ngoài `password.change_own` (mục 1.2). Techlead xác nhận khi review mã ticket 08. |
 | 7 | **Đã đưa vào bản nháp, chưa chốt** Giới hạn trên của cấu hình bảo mật do người viết đề xuất để chặn giá trị vô nghĩa: tuổi mật khẩu 3650 ngày, lịch sử 24, ngưỡng sai 100, khoá tạm 86400 giây, 100 phiên đồng thời, hạn phiên 604800 giây, 64 dải CIDR. Cần đối chiếu doc 03 rồi ghi vào OpenAPI. |

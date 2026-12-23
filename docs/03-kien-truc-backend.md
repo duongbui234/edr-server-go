@@ -3,15 +3,17 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.0 |
-| Ngày | 22/12/2026 |
-| Dựa trên | Mã trên `main`, [ADR 0001–0013](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
+| Phiên bản | 1.1 |
+| Ngày | 23/12/2026 |
+| Dựa trên | Mã trên `main`, [ADR 0001–0014](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
 EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm dấu hiệu tấn công và đưa cảnh báo cho người trực SOC. Trang này cho biết hệ thống gồm những khối nào, dữ liệu đi qua chúng ra sao và vì sao chia như vậy. Chi tiết từng phần nằm ở LLD được dẫn trong mỗi mục.
 
 **Ai đọc phần nào.** Người mới: mục 1, 7, 8 rồi 9.1. Người sửa một service: dòng của service đó ở mục 8.1, luồng liên quan ở mục 9 và mô tả ở mục 11. Người vận hành: mục 10, 12.2 và 16.
 
 **Cách ghi hiện trạng.** Mỗi luồng ở mục 9 mở đầu bằng một dòng **Hiện trạng**. "Đã có" nghĩa là chạy được trên `main` và có kiểm thử. "Phase N" nghĩa là mới có thiết kế, làm ở phase đó của kế hoạch. Trong sơ đồ, khung nét đứt là phần chưa có.
+
+**Thay đổi 23/12/2026 (v1.1).** Theo grill Phase 3 (người dùng, 23/12/2026; bảng Q1–Q22 ở [kế hoạch](04-ke-hoach-trien-khai-backend-va-console.md)). (1) IoC đối chiếu bằng lượt quét, không gắn nhãn lúc ghi; nhập từ tệp chuyển sang Phase 3. Sửa theo: mục 1, 7, 9.1, 9.10 bước 10, 9.11, 11.4, 11.7, việc mở 16. (2) Bản ghi kiểm toán được gom một bản về Identity & Access qua một topic mới ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)). Sửa theo: mục 8.1, 9.8, 12.1, 12.2. (3) "Cảnh báo sai" phải có lý do; số cảnh báo còn tiếp diễn luôn hiện ở đầu trang. Sửa theo: mục 9.12. (4) Ba kịch bản tức thời là luật mẫu; luật từ gói có ký chờ Phase 6. Sửa theo: mục 9.10. Sơ đồ chưa đổi: topic kiểm toán vẽ thêm khi đã có trong mã.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -26,7 +28,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | S3 Phát hiện | Chạy luật trên sự kiện đã lưu, sinh cảnh báo | Phase 3, đang làm |
 | S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã nhận và gộp; phần cho SOC thao tác ở Phase 3 |
 | S5 Quản trị, kiểm toán | Tài khoản, phiên, quyền, kiểm toán | Đã có |
-| S6 Báo cáo, tích hợp | Gửi SIEM, email, nhận IoC từ TIP, báo cáo | Phase 5 và 6 |
+| S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Phase 5 và 6 |
 | S7 Kho cập nhật | Gói Agent, chữ ký, gói luật | Phase 6; Gateway đã phục vụ tải tệp |
 | S8 Web Console | Giao diện của SOC và quản trị viên | Đã có đăng nhập, Máy, Sự kiện, Tình trạng thu thập, quản trị |
 
@@ -92,7 +94,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | ② Trình duyệt của SOC, quản trị viên | API Gateway, cổng 443 | HTTPS | Đã có |
 | ③ SIEM | Alert sink gửi ra | Syslog qua TLS, CEF hoặc LEEF | Phase 5 |
 | ④ Máy chủ email | Integration Service gửi ra | SMTP qua TLS | Phase 5 |
-| ⑤ TIP (nguồn IoC) | Integration Service kéo về, hoặc nhập tệp | TAXII 2.1, STIX 2.1 | Phase 5 |
+| ⑤ TIP (nguồn IoC) | Integration Service kéo về, hoặc nhập tệp | TAXII 2.1, STIX 2.1 | Nhập tệp ở Phase 3, kéo về ở Phase 5 |
 | ⑥ Nguồn gói cập nhật | Update Service, hoặc người vận hành nhập tệp | HTTPS hoặc tệp có ký | Phase 6 |
 
 Agent luôn là bên mở kết nối. Server không cần mở cổng nào trên máy trạm, nên Agent sau tường lửa hay HTTP proxy vẫn dùng được. Mọi việc của Agent đi vào một cổng duy nhất (kênh ①).
@@ -112,11 +114,11 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Agent Gateway | Giữ kết nối của Agent, ghi sự kiện lên bus, phục vụ tải tệp | Không giữ dữ liệu nghiệp vụ | Đã có |
 | Agent Management | Danh tính Agent, Máy, nhóm, phiên, mốc nhận, thu hồi, khoá Agent CA | PostgreSQL | Đã có; policy và lệnh ở Phase 4 |
 | API Gateway | Cửa vào của Console: REST, cookie, CSRF, chuyển tới service | Không | Đã có |
-| Identity & Access | Người dùng, mật khẩu, phiên, quyền, kiểm toán của phần này | PostgreSQL | Đã có |
+| Identity & Access | Người dùng, mật khẩu, phiên, quyền, kiểm toán của phần này; giữ bản gom kiểm toán của mọi service | PostgreSQL | Đã có; bản gom ở Phase 3 |
 | Event normalize | Vector: đọc bản gốc, đổi sang OCSF | Offset trên bus | Đã có |
 | Event sink | Vector: ghi sự kiện vào ClickHouse; tuỳ chọn chuyển sự kiện sang SIEM, mặc định tắt | Offset trên bus | Ghi kho đã có; nhánh SIEM ở Phase 5 |
 | Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập | PostgreSQL cho kiểm toán; đọc ClickHouse | Đã có; truy vấn dạng pipe ở Phase 3 |
-| Detection engine | Luật, lượt quét, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Phase 3, đang làm |
+| Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Phase 3, đang làm |
 | Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; API và trang Cảnh báo ở Phase 3 |
 | Alert sink | Vector: gửi cảnh báo tới SIEM dạng CEF hoặc LEEF | Offset trên bus | Phase 5 |
 | Integration Service | Kéo IoC, gửi email | PostgreSQL | Phase 5 |
@@ -132,7 +134,7 @@ Ngoài các container chạy thường trực còn có công cụ chạy theo l�
 
 ### 9.1 Xử lý sự kiện
 
-**Hiện trạng:** đã có, trừ nhãn IoC ở bước 7 (Phase 5). Chi tiết: [06.1](06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md), [06.4](06-thiet-ke-chi-tiet/04-luoc-do-su-kien.md), [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md).
+**Hiện trạng:** đã có. Chi tiết: [06.1](06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md), [06.4](06-thiet-ke-chi-tiet/04-luoc-do-su-kien.md), [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md).
 
 Ví dụ chạy suốt mục này: ai đó gõ sai mật khẩu ba lần trên máy KT-05. Ba sự kiện đăng nhập phải tới được trang Sự kiện, đúng ba dòng, kể cả khi mạng đứt giữa chừng.
 
@@ -306,7 +308,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.8 Đăng nhập, phân quyền, kiểm toán
 
-**Hiện trạng:** đã có. Trang xem kiểm toán ở Phase 3. Chi tiết: [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md).
+**Hiện trạng:** đã có bước 1–13. Trang xem kiểm toán và bản gom (bước 14) ở Phase 3. Chi tiết: [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -323,7 +325,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 | 11 | Identity & Access | Ba vai trò cố định: Administrator, SOC Analyst, Read-only. Xoá người dùng chỉ đánh dấu, để kiểm toán cũ còn tra ra tên. |
 | 12 | Mọi service | Ghi kiểm toán qua thư viện chung, **cùng giao dịch** với thao tác. Không ghi được kiểm toán thì thao tác nhạy cảm không xảy ra. |
 | 13 | PostgreSQL | Role chạy chỉ được thêm vào bảng kiểm toán, không sửa, không xoá. |
-| 14 | Console | Tìm, xem, xuất kiểm toán (Phase 3). |
+| 14 | Mọi service → Identity & Access → Console | Mỗi service gửi một bản sao của bản ghi kiểm toán qua outbox và topic riêng; Identity & Access giữ bản gom. Chỉ Administrator tìm, xem, xuất. Bản gốc vẫn nằm tại chỗ ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md), Phase 3). |
 
 ### 9.9 Tra cứu sự kiện
 
@@ -356,7 +358,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 1 | SOC, gói luật, server | Luật có ba nguồn: SOC tự viết, gói luật có ký, luật đi kèm server. |
+| 1 | SOC, gói luật, server | Luật có ba nguồn: SOC tự viết, luật đi kèm server, và gói luật có ký (Phase 6). |
 | 2 | Detection engine | Kiểm cú pháp, trường và giới hạn khi lưu. Mỗi lần sửa tạo một phiên bản. |
 | 3 | SOC | Chọn chế độ: Nháp, Chạy thử (ghi kết quả, không báo), Bật cảnh báo, Tạm dừng. Luật đi kèm server và luật trong gói chỉ đổi được chế độ; muốn sửa thì nhân bản. |
 
@@ -364,7 +366,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 4 | Detection engine | **Luật lọc** hỏi "sự kiện này có đáng ngờ không". Chu kỳ ngắn nhất 1 giây, khi đó gọi là luật tức thời. Tối đa 100 luật đi chung một lượt đọc. Mẫu gồm `certutil -urlcache`, `schtasks /create` và ghi khoá `mscfile\shell\open\command`. |
+| 4 | Detection engine | **Luật lọc** hỏi "sự kiện này có đáng ngờ không". Chu kỳ ngắn nhất 1 giây, khi đó gọi là luật tức thời. Tối đa 100 luật đi chung một lượt đọc. Luật mẫu gồm `certutil -urlcache`, `schtasks /create` và ghi khoá `mscfile\shell\open\command`. |
 
 Bước 5 và 6 để trống.
 
@@ -375,7 +377,7 @@ Bước 5 và 6 để trống.
 | 7 | Detection engine | Nhận việc đến hạn trong PostgreSQL, giữ 120 giây. Nhiều bản chạy song song không giẫm nhau nhờ `SKIP LOCKED`. |
 | 8 | Detection engine → ClickHouse | Đọc từ mốc của luật tới **mốc đọc an toàn** do kho trả về, mỗi lát tối đa 5 phút. |
 | 9 | Detection engine | Quá nhiều kết quả hoặc quá chậm thì chia đôi lát. Chia hết mức vẫn quá thì **đọc gọn**, đánh dấu cảnh báo "chưa đủ" và để lại khoảng trống phát hiện. |
-| 10 | Detection engine | Có IoC mới thì đối chiếu lùi với sự kiện đã lưu (Phase 5). |
+| 10 | Detection engine | Đối chiếu IoC với sự kiện mới mỗi giây như luật lọc. Có IoC mới thì **đối chiếu lùi** tối đa 7 ngày và tạo cảnh báo thật. |
 
 **D. Gộp và gửi**
 
@@ -393,21 +395,24 @@ Bước 5 và 6 để trống.
 
 ### 9.11 Nhập IoC
 
-**Hiện trạng:** Phase 5. IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
+**Hiện trạng:** chưa có. Phase 3 làm nhập từ tệp, đối chiếu và trang IoC (bước 2, 4, 7–9); Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5). LLD 06.17 chưa viết. IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 1 | Quản trị viên → Integration Service | Khai nguồn: TAXII 2.1 hoặc nhập tệp, lịch kéo, bí mật truy cập (lưu mã hoá). |
-| 2 | Integration Service | Kéo phần mới, kiểm khuôn dạng, chuẩn hoá. |
+| 1 | Quản trị viên → Integration Service | Khai nguồn TAXII 2.1, lịch kéo, bí mật truy cập (lưu mã hoá). |
+| 2 | Detection engine; Integration Service từ Phase 5 | Nhận tệp do người dùng nhập, hoặc phần mới kéo về. Kiểm khuôn dạng, chuẩn hoá. |
 | 3 | Integration Service → Detection engine | Gửi theo lô qua gRPC. |
-| 4 | Detection engine → ClickHouse | Ghi trọn danh sách thành phiên bản mới, xong mới đánh dấu đã chốt. Đứt giữa chừng thì bản cũ vẫn dùng. |
+| 4 | Detection engine | Ghi trọn danh sách thành phiên bản mới, xong mới đánh dấu đã chốt. Đứt giữa chừng thì bản cũ vẫn dùng. |
 | 5 | Integration Service | Mỗi đêm kéo lại toàn bộ để bắt các IoC đã bị nguồn xoá. |
-| 6 | ClickHouse | Làm mới bảng IoC đang hiệu lực theo chu kỳ. |
-| 7 | ClickHouse, Detection engine | Sự kiện mới được gắn nhãn lúc ghi. Sự kiện cũ được đối chiếu lùi (9.10 bước 10). |
-| 8 | ClickHouse, Detection engine | IoC hết hạn tự rơi khỏi bảng; dọn phiên bản cũ. |
+| 7 | Detection engine | Sự kiện mới được đối chiếu bằng lượt quét mỗi giây. Sự kiện cũ được đối chiếu lùi tối đa 7 ngày (9.10 bước 10). |
+| 8 | Detection engine | IoC hết hạn thôi được đối chiếu; dọn phiên bản cũ. |
 | 9 | SOC | Xem, tìm, thêm, thu hồi IoC nhập tay. |
 
-**Quy tắc.** Bảng tra IoC lỗi thì view ghi cũng lỗi và mọi lần ghi sự kiện dừng lại. Vì vậy IoC mới chỉ vào bảng tra sau khi đã kiểm trọn danh sách. Có nên giữ cách gắn nhãn lúc ghi, hay để luật tự đối chiếu như [ADR 0013](adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md), là việc mở 16.
+Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng để gắn nhãn.
+
+**Quy tắc.** Danh sách IoC không nằm trong đường ghi sự kiện. Gắn nhãn lúc ghi thì bảng tra lỗi sẽ làm mọi lần ghi dừng lại, nên IoC đi cùng đường quét với luật ([ADR 0013](adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)). Danh sách mới chỉ có hiệu lực sau khi đã kiểm trọn. Danh sách đặt ở PostgreSQL của Detection engine hay ở ClickHouse là việc mở 17.
+
+**Khác với luật mới.** Luật vừa bật không xét dữ liệu cũ. IoC thì có, vì chỉ dấu thường được công bố sau khi cuộc tấn công đã xảy ra.
 
 ### 9.12 Xử lý cảnh báo trên Console
 
@@ -415,11 +420,11 @@ Bước 5 và 6 để trống.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 1 | Console → Alert Management | Danh sách, mới nhất trước. Lọc theo thời gian, mức độ, trạng thái, nguồn, Máy, nhóm; tìm theo luật, tên máy, mã băm, IP. |
+| 1 | Console → Alert Management | Danh sách, mới nhất trước. Đầu trang luôn hiện số cảnh báo đã xử lý mà còn tiếp diễn. Lọc theo thời gian, mức độ, trạng thái, nguồn, Máy, nhóm; tìm theo luật, tên máy, mã băm, IP. |
 | 2 | Alert Management | Đếm theo mức độ và trạng thái cho dashboard. |
 | 3 | Alert Management | Chi tiết: luật, mức độ, số lần, lần đầu, lần cuối, lịch sử trạng thái, các Máy kèm tên, IP, nhóm và người dùng. |
 | 4 | Console → Event Search | Mở tối đa 50 sự kiện của cảnh báo theo `event_id` kèm giờ phát sinh, xem cây tiến trình. |
-| 5 | Console → Alert Management | Đổi trạng thái một hoặc nhiều cảnh báo, tối đa 100, được cả hoặc không cái nào. Kèm lý do. Lịch sử và kiểm toán ghi cùng giao dịch. |
+| 5 | Console → Alert Management | Đổi trạng thái một hoặc nhiều cảnh báo, tối đa 100, được cả hoặc không cái nào. Chọn "Cảnh báo sai" thì phải ghi lý do, "Đã xử lý" thì tuỳ. Lịch sử và kiểm toán ghi cùng giao dịch. |
 | 6 | Console → Agent Management | Ra lệnh trên Máy ngay từ cảnh báo: quét, khôi phục tệp cách ly. |
 | 7 | Alert Management | Xuất STIX 2.1 hoặc CEF, tối đa 100 cảnh báo và 8 MiB. Bộ mẫu CEF dùng chung với Alert sink đặt ở `internal/contract/alertcontract/testdata/cef/`. |
 | 8 | Quản trị viên | Đặt quy tắc email: mức độ tối thiểu, nhóm, nguồn, người nhận. |
@@ -533,7 +538,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | Event normalize | Giải mã, tách lô, kiểm, ánh xạ sang OCSF | Đã có |
 | Event sink | Ghi kho theo lô, chỉ dời mốc đọc sau khi ghi xong | Đã có |
 | Detection engine | Luật, lượt quét, gộp, khoảng trống phát hiện | Phase 3 |
-| Danh sách IoC | Phiên bản, loại trừ, đối chiếu lùi. Không đẩy xuống Agent | Phase 5 |
+| Danh sách IoC | Phiên bản, loại trừ, đối chiếu khi quét, đối chiếu lùi. Không đẩy xuống Agent | Phase 3; nguồn ngoài ở Phase 5 |
 | Alert sink | Đổi cảnh báo sang CEF hoặc LEEF, gửi syslog qua TLS | Phase 5 |
 | Topic lỗi | Bản ghi lỗi vào `*.dlq`. Công cụ `edr-dlq` xem, phát lại và lùi mốc đọc bằng **quyền riêng**, có ghi kiểm toán. Công cụ này không có API, nên không có đường nào từ Console tới nó | Đã có |
 
@@ -556,7 +561,7 @@ Phase 6. Giữ ba loại gói: bản cài Agent, chữ ký, gói luật. Mỗi g
 
 ### 11.7 Integration Service
 
-Phase 5. Hai việc: kéo IoC (9.11) và gửi email theo yêu cầu của Alert Management (9.12 bước 9). Service này là nơi duy nhất chủ động gọi ra ngoài qua HTTP và SMTP, nên việc mở tường lửa và giữ bí mật kết nối gom về một chỗ. Gửi SIEM không đi qua đây mà do Alert sink làm.
+Phase 5. Hai việc: kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5) và gửi email theo yêu cầu của Alert Management (9.12 bước 9). Service này là nơi duy nhất chủ động gọi ra ngoài qua HTTP và SMTP, nên việc mở tường lửa và giữ bí mật kết nối gom về một chỗ. Gửi SIEM không đi qua đây mà do Alert sink làm.
 
 ## 12. Dữ liệu và giao tiếp
 
@@ -573,6 +578,7 @@ Phase 5. Hai việc: kéo IoC (9.11) và gửi email theo yêu cầu của Alert
 | `agent.downlink` | Agent Management | Mọi Agent Gateway | Chỉ `agent_id` và loại thay đổi | Mặc định của broker |
 | `alert` | Agent Management, Identity & Access; Detection engine từ Phase 3 | Alert Management; Alert sink từ Phase 5 | Cảnh báo OCSF 2004, key là `alert_id` | 7 ngày |
 | `agent.cmdresult` | Agent Gateway | Agent Management | Kết quả lệnh | Phase 4, chưa tạo |
+| `audit` (tên đề xuất) | Mọi service có ghi kiểm toán | Identity & Access | Bản sao bản ghi kiểm toán, key là ID bản ghi | Phase 3, chưa tạo ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)) |
 
 Topic mang sự kiện dùng `agent_id` làm key, nên sự kiện của một Agent giữ đúng thứ tự trong một topic. Mỗi service một tài khoản SCRAM với quyền đúng theo bảng. Tạo topic tự động bị tắt: gõ sai tên thì lỗi ngay chứ không lặng lẽ sinh topic mới.
 
@@ -585,7 +591,7 @@ Agent Management và Identity & Access hiện gửi `alert` theo khuôn cũ, ch�
 | ClickHouse, telemetry | Đăng nhập, tiến trình, mạng, tệp, DLL, dịch vụ, tác vụ | 7 ngày |
 | ClickHouse, cảnh báo tại máy và lịch sử bảo vệ | Cảnh báo của Agent, quét, cách ly, can thiệp | 90 ngày |
 | PostgreSQL, cảnh báo | Hồ sơ, sổ bản tin, lịch sử trạng thái | 365 ngày từ bản tin gần nhất |
-| PostgreSQL, kiểm toán | Trong database của từng service | Mục tiêu 365 ngày. Chưa có việc dọn tự động nên hiện giữ mãi (06.23 việc mở 4) |
+| PostgreSQL, kiểm toán | Bản gốc trong database của từng service; từ Phase 3 thêm bản gom ở Identity & Access | Mục tiêu 365 ngày. Chưa có việc dọn tự động nên hiện giữ mãi (06.23 việc mở 4) |
 | PostgreSQL, danh tính | Agent, Máy, người dùng | Không tự xoá |
 | Kho tệp | Gói Agent, chữ ký | Bản hiện hành và bản trước |
 | Prometheus | Số đo | 7 ngày |
@@ -687,10 +693,11 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | 4 | Cách đưa gói có ký (luật, bản cài Agent) tới server: kéo trực tuyến hay chỉ nhập tệp, và ai giữ khoá ký. | Trước Phase 6 |
 | 8 | Nơi cài không cho chạy container thì có làm gói cài thẳng không. | Phase 7 |
 | 9 | Ngôn ngữ viết luật. **Đã chốt** ngôn ngữ pipe, dùng chung với tra cứu ([06.16 mục 3.3](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md)). | Phase 3 |
-| 11 | Danh sách IoC thực tế lớn cỡ nào; ảnh hưởng bảng tra và thời gian đối chiếu lùi. | Trước 06.17 |
+| 11 | Danh sách IoC thực tế lớn cỡ nào; ảnh hưởng thời gian mỗi lượt quét và thời gian đối chiếu lùi. | Trước 06.17 |
 | 14 | Báo cáo và dashboard đặt ở service nào: service riêng, hay mỗi service tự trả phần của mình. | Trước Phase 6 |
 | 15 | API Gateway. **Đã chốt** viết bằng Go (người dùng, 19/12/2026, [ADR 0004](adr/0004-api-gateway-bang-go.md)). | Phase 1 |
-| 16 | Gắn nhãn IoC lúc ghi kho hay để luật đối chiếu lúc quét. Gắn lúc ghi thì bảng tra lỗi sẽ làm dừng đường ghi, đúng rủi ro mà ADR 0013 đã tránh cho luật. | Trước 06.17 |
+| 16 | Gắn nhãn IoC lúc ghi kho hay để luật đối chiếu lúc quét. **Đã chốt** đối chiếu lúc quét (người dùng, 23/12/2026, Q13 Phase 3, [ADR 0013](adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)). | Trước 06.17 |
+| 17 | Danh sách IoC đang hiệu lực đặt ở PostgreSQL của Detection engine rồi gửi kèm câu truy vấn, hay đặt ở ClickHouse. Đặt ở ClickHouse thì Detection engine cần quyền ghi vào kho, hiện nó chỉ đọc. Phụ thuộc việc mở 11. | Trước 06.17 |
 
 ## 18. Thiết kế chi tiết
 
@@ -704,7 +711,7 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) | Danh tính, quản trị, API | 9.8 |
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
 
-Chưa viết: 06.17 (IoC), 06.20 (chữ ký), 06.21 (nâng cấp Agent), LLD tra cứu nâng cao (9.9), policy và lệnh (9.3), báo cáo.
+Chưa viết: 06.17 (IoC, Phase 3), 06.20 (chữ ký), 06.21 (nâng cấp Agent), LLD tra cứu nâng cao (9.9), policy và lệnh (9.3), báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 

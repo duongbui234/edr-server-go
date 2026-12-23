@@ -119,7 +119,10 @@ Việc cho một **luật phát hiện** đọc lại một **khoảng trống p
 Thứ mà các **kết quả khớp luật** trong một **cảnh báo** có chung, như một bản cài **Agent**, một địa chỉ IP hoặc một tài khoản.
 
 **Cửa sổ gộp**
-Khoảng thời gian mà các **kết quả khớp luật** của cùng một luật và cùng một **thực thể** được gộp vào một **cảnh báo**. Sang cửa sổ mới thì có **cảnh báo** mới.
+Khoảng thời gian mà các **kết quả khớp luật** của cùng một luật và cùng một **thực thể** được gộp vào một **cảnh báo**. Sang cửa sổ mới thì có **cảnh báo** mới. Mặc định dài một **ngày phát hiện**.
+
+**Ngày phát hiện**
+Khoảng 24 giờ bắt đầu lúc 03:00 giờ Việt Nam. Dùng cho **cửa sổ gộp** mặc định và cho các trần kết quả trong ngày của một **luật phát hiện**.
 
 **Cooldown**
 Khoảng cách tối thiểu giữa hai lần cập nhật của cùng một **cảnh báo**. Kết quả tới trong lúc chờ được cộng dồn, không bị bỏ.
@@ -141,6 +144,12 @@ Mới, Đang xử lý, Đã xử lý hoặc Cảnh báo sai. **Cảnh báo** đ�
 
 **IoC**
 Chỉ dấu về nguy cơ xâm nhập, như hash tệp hoặc địa chỉ IP, dùng để đối chiếu với **sự kiện**.
+
+**Đối chiếu lùi**
+Việc so một **IoC** vừa nhập với các **sự kiện** đã lưu từ trước. Kết quả khớp tạo **cảnh báo** thật. **Luật phát hiện** mới bật thì không xét lại dữ liệu cũ theo cách này.
+
+**Bản ghi kiểm toán**
+Bằng chứng về một thao tác: ai làm, làm gì, lên đối tượng nào, lúc nào, kết quả ra sao. Bản gốc nằm ở nơi thực hiện thao tác. **Bản gom kiểm toán** là bản sao của mọi nơi đặt chung một chỗ để tra cứu.
 
 **Policy đích**
 Chính sách có hiệu lực mà server tính cho **agent**, dựa trên cấu hình và quy tắc kế thừa của nhóm máy.

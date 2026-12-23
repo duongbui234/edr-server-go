@@ -62,7 +62,7 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 | [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
 | [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | Đã duyệt (người dùng, 22/12/2026). Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi đã đưa vào 04.3 v0.15 và các LLD liên quan. |
 
-04.3 còn dẫn **06.17** cho IoC, **06.20** cho chữ ký mã độc và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
+04.3 còn dẫn **06.17** cho IoC (viết trong Phase 3, sau một vòng hỏi ngắn), **06.20** cho chữ ký mã độc và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 
 Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai; riêng Phase 3 do người dùng duyệt (22/12/2026). Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. 04.3, mục 17–18
 

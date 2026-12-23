@@ -16,6 +16,8 @@
 
 **Thay đổi 22/12/2026** Triển khai bước 3 của mục 14: migration `00002_phat_hien.sql` và tài khoản `edr_detection`, không đổi thiết kế. (1) Đo lại lúc kho đặt `ingest_time`, với lô một khối như Event sink gửi: sau khi nhận hết thân yêu cầu, lúc bắt đầu xử lý khối dữ liệu. Client gửi chậm không tạo ra dòng hiện muộn; kho ghi chậm thì có. (2) View tính `horizon` từ `store_now` thay vì gọi `now64` lần nữa: hai lần gọi trong một câu lệch nhau 1 ms ở 168 trên 4.000 lần đọc thử, khi đó mốc muộn hơn giờ kho. (3) `internal/eventread.Horizon` chuyển sang bước 4, làm cùng mã đầu tiên dùng tới nó. Sửa theo: dòng trạng thái, mục 4.1, 4.3, 14; 06.4 mục 4. Chưa sửa theo: `Slice`, `Scan`, `Horizon` làm ở bước 4–5.
 
+**Thay đổi 23/12/2026** Theo grill Phase 3 (người dùng, 23/12/2026; bảng Q1–Q22 ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md)). **Đã chốt:** (1) "Ngày" của hai trần theo ngày bắt đầu 03:00 giờ Việt Nam như cửa sổ gộp, thay cho ngày UTC (Q12). Sửa theo: mục 4.2, 5, 10, 12, 13. (2) Bật một luật chưa từng chạy thử phải xác nhận (Q9). Sửa theo: mục 3.2, 5, 10, 13. (3) Chạy lại luật đang tạm dừng thì hỏi ngay có quét bù không; chưa trả lời thì khoảng trống vẫn hiện (Q14). Sửa theo: mục 3.2. (4) IoC đối chiếu bằng lượt quét, đối chiếu lùi tối đa 7 ngày, tạo cảnh báo thật (Q13, Q18). Sửa theo: mục 1.2, 7, việc mở 5. (5) Ba kịch bản tức thời là luật mẫu, không phải điều kiện nghiệm thu; luật SQL của gói có ký chờ Phase 6 (Q6). Sửa theo: mục 3.4, 14, việc mở 4. (6) Ca lab của bước 5 dùng luật `certutil`, vì bước này chưa có luật đếm (Q1). Sửa theo: mục 13, 14. Cách làm của (1) và (2) là đề xuất của người viết. Chưa sửa theo: mã trên nhánh `phase3/detection-engine` còn tính ngày UTC và chưa có cột `trialled_at`.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -39,8 +41,8 @@ Việc khó không nằm ở câu so khớp. Nó nằm ở chỗ **không bỏ s
 | Trong 06.16 | Ngoài 06.16 |
 | --- | --- |
 | Luật lọc, luật đếm theo cửa sổ, chế độ, phiên bản, chạy thử | Văn phạm pipe đầy đủ, `sort`, `timechart`, truy vấn đã lưu: LLD 9.9 |
-| Chuyển thẳng cảnh báo tại máy và `TamperEvent` | Nhập IoC, gắn nhãn, đối chiếu lùi: 06.17. Mục 7 chừa sẵn chỗ cho việc quét lùi |
-| Gộp, cooldown, bản tin trên topic `alert` | Lưu cảnh báo, trạng thái, email, STIX/CEF: 06.19 |
+| Chuyển thẳng cảnh báo tại máy và `TamperEvent` | Nhập và đối chiếu IoC: 06.17, cũng trong Phase 3. IoC đi cùng đường quét với luật lọc; mục 7 chừa sẵn chỗ cho đối chiếu lùi |
+| Gộp, cooldown, bản tin trên topic `alert` | Lưu cảnh báo, trạng thái, email, STIX/CEF: 06.19. Luật chuỗi "việc A rồi tới việc B trên cùng một Máy": chưa làm ở Phase 3 (Q3) |
 | gRPC cho trang Luật | Luật SQL của gói luật có ký: việc mở 4 |
 
 ### 1.3 Thay đổi 04.3 đi kèm
@@ -124,14 +126,15 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
 
 | Thao tác | Mốc | Phần khác |
 | --- | --- | --- |
-| Nháp → Chạy thử, Nháp → Bật | Mốc an toàn hiện tại, nên sự kiện cũ không sinh cảnh báo hàng loạt | Tạo dòng `live`; `live_since` và `version_since` bằng mốc |
+| Nháp → Chạy thử, Nháp → Bật | Mốc an toàn hiện tại, nên sự kiện cũ không sinh cảnh báo hàng loạt | Tạo dòng `live`; `live_since` và `version_since` bằng mốc. Bật luật chưa từng chạy thử thì phải xác nhận |
 | Chạy thử ↔ Bật | Giữ nguyên | `version_since` bằng mốc. Mỗi chế độ có sổ khớp riêng |
 | Sửa luật | Giữ nguyên, nên không có đoạn nào bị bỏ khi chuyển phiên bản | `version_since` bằng mốc. Sự kiện đã khớp ở phiên bản cũ không báo lại |
 | Tạm dừng | Đứng yên | Dòng `live` chuyển `stopped`. Khoảng trống của luật nằm chờ, không quét |
-| Chạy lại | Mốc an toàn hiện tại | Đoạn đã bỏ qua thành khoảng trống chờ người quyết (mục 7). `version_since` bằng mốc mới, `live_since` giữ nguyên |
+| Chạy lại | Mốc an toàn hiện tại | Đoạn đã bỏ qua thành khoảng trống chờ người quyết (mục 7). Console hỏi ngay có quét bù không; chưa trả lời thì trang Luật vẫn hiện "còn 3 giờ chưa quét". `version_since` bằng mốc mới, `live_since` giữ nguyên |
 | Xoá luật SOC | Dừng hẳn | Dòng `live` chuyển `stopped`, khoảng trống chưa xong chuyển `skipped` |
 
 - Mọi thao tác tăng `change_seq`, đặt giờ chạy kế tiếp bằng hiện tại và ghi kiểm toán trong cùng giao dịch. Kết quả của lượt đang chạy bằng nội dung cũ bị bỏ (mục 6.2).
+- **Bật luật chưa từng chạy thử** (Q9) không bị cấm, vì lúc đang bị tấn công cần bật ngay. Server trả `FAILED_PRECONDITION` (`RULE_NOT_TRIALLED`) cho tới khi yêu cầu có `confirm_untrialled`; console hỏi lại rồi mới gửi cờ này. Đặt ở server để lời gọi API trực tiếp cũng phải xác nhận. Cột `trialled_at` ghi lần đầu luật vào Chạy thử hoặc có một lượt chạy thử trên dữ liệu cũ xong; sửa luật không xoá cột này. Chỉ bước Nháp → Bật mới hỏi, chạy lại sau tạm dừng thì không.
 - Bật luật và chạy lại cần đọc mốc an toàn từ kho. ClickHouse đang dừng thì hai thao tác này trả `UNAVAILABLE`.
 - **Chạy thử trên dữ liệu cũ** (1 đến 7 ngày) dùng cùng mã với chạy thật, ghi vào sổ riêng `preview:<mã lượt>` và dừng ở 10.000 kết quả. Kết quả giữ 7 ngày.
 - Luật nguồn `system` và `vendor` chỉ đổi được chế độ. Muốn sửa thì nhân bản thành luật SOC (04.3 mục 9.10 bước 3).
@@ -162,7 +165,7 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
 
 Chuyển thẳng cảnh báo tại máy cũng là một luật lọc, nên có sẵn bỏ trùng, gộp và cooldown. Một máy nhiễm mã độc báo 1.000 tệp cùng loại sẽ thành một cảnh báo số lần 1.000. Mức độ OCSF 0–1 đổi thành 2 và 6 đổi thành 5, để khớp bốn mức độ của cảnh báo.
 
-**Ba kịch bản tức thời** ([kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md)):
+**Ba kịch bản tức thời** là luật mẫu đi kèm lab, không phải điều kiện nghiệm thu (người dùng, 23/12/2026, Q6; [kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md)):
 
 | Kịch bản | Truy vấn đề xuất | Tình trạng |
 | --- | --- | --- |
@@ -215,9 +218,10 @@ Thiếu bước 2 thì kẻ tấn công càng dò nhanh, luật càng dễ im l�
 | Trần | Khi chạm |
 | --- | --- |
 | 1.000 kết quả một cảnh báo | Không lưu thêm cho cảnh báo này. Nó hiện "từ 1.000 lần trở lên" và vẫn nhận giờ cuối mới cùng bản cài mới khi tấn công còn tiếp diễn |
-| 50.000 kết quả một luật một ngày UTC | Trần mỗi cảnh báo hạ còn 20. Thực thể mới vẫn có cảnh báo, nên gây ồn ở một máy không làm luật mù với các máy khác |
-| 100.000 kết quả một luật một ngày UTC | Không lưu thêm. Các lát sau thành khoảng trống `overflow`, kèm cảnh báo hệ thống |
+| 50.000 kết quả một luật một **ngày phát hiện** | Trần mỗi cảnh báo hạ còn 20. Thực thể mới vẫn có cảnh báo, nên gây ồn ở một máy không làm luật mù với các máy khác |
+| 100.000 kết quả một luật một ngày phát hiện | Không lưu thêm. Các lát sau thành khoảng trống `overflow`, kèm cảnh báo hệ thống |
 
+- **Ngày phát hiện** bắt đầu 03:00 giờ Việt Nam, cùng giờ với cửa sổ gộp và cùng cấu hình `EDR_DETECTION_ENGINE_GROUP_START` (người dùng, 23/12/2026, Q12). Tính theo giờ PostgreSQL lúc ghi, không theo giờ phát sinh: `((now() AT TIME ZONE 'UTC') - giờ bắt đầu)::date`. 02:59 ngày 21/12 còn thuộc ngày cũ, 03:00 sang ngày mới và số đếm về 0.
 - Chế độ Chạy thử không tạo cảnh báo nên chỉ có trần cuối.
 - Hai trần theo ngày chỉ tính kết quả của luật đang chạy (`rule_day`). Quét bù có số đếm riêng cho từng khoảng trống (`scan_task.matches`) với cùng hai mức. Đếm chung thì quét lại một đoạn nhiều kết quả sẽ làm luật im lặng tới hết ngày.
 - Sự kiện đã có trong sổ khớp được loại trước khi tính trần, để dòng cũ không chiếm chỗ của dòng mới.
@@ -527,6 +531,7 @@ CREATE TABLE rule (
   version integer NOT NULL CHECK (version > 0), -- Phiên bản đang chạy.
   change_seq bigint NOT NULL DEFAULT 1, -- Tăng mỗi lần đổi chế độ hoặc phiên bản. Lượt chạy mang số cũ thì bị bỏ kết quả.
   created_at timestamptz NOT NULL DEFAULT now(),
+  trialled_at timestamptz, -- Lần đầu vào Chạy thử, hoặc xong một lượt chạy thử trên dữ liệu cũ. NULL: chưa từng thử, bật phải xác nhận (mục 3.2).
   deleted_at timestamptz, -- Xoá mềm, để cảnh báo cũ vẫn tra được tên luật. Luật đã xoá không được nhận việc nữa.
   CHECK ((mode = 'paused') = (resume_mode IS NOT NULL)) -- Tạm dừng mà không nhớ chế độ cũ thì không biết quay về đâu.
 );
@@ -623,7 +628,7 @@ CREATE INDEX rule_match_expiry ON rule_match (event_expires_at); -- Việc dọn
 CREATE TABLE rule_day (
   rule_id uuid NOT NULL REFERENCES rule,
   scope text NOT NULL,
-  day date NOT NULL, -- Ngày UTC của lúc khớp.
+  day date NOT NULL, -- Ngày phát hiện của lúc khớp, ghi bằng ngày UTC mà nó bắt đầu (mục 4.2).
   matches bigint NOT NULL CHECK (matches >= 0),
   PRIMARY KEY (rule_id, scope, day)
 );
@@ -806,7 +811,7 @@ Người dùng cho luật chạy lại đúng lúc mốc an toàn còn nhỏ hơ
 | `released` | Vừa gỡ chặn sau khôi phục | `active` | Các dòng vừa gỡ, cùng ngữ cảnh của chúng (mục 4.6) |
 | `paused` | Luật chạy lại sau tạm dừng | `waiting` | Cả đoạn, nếu người dùng chọn quét bù |
 | `manual` | Người dùng yêu cầu quét lại (`StartRescan`) | `active` | Đoạn được chọn |
-| `ioc` | IoC mới cần đối chiếu lùi | Do 06.17 quy định | Do 06.17 quy định |
+| `ioc` | IoC mới cần đối chiếu lùi | Do 06.17 quy định | Tối đa 7 ngày trước lúc IoC có hiệu lực. Kết quả tạo cảnh báo thật (Q18); chi tiết ở 06.17 |
 | `expired` | Lát vừa đọc cũ hơn thời hạn lưu ngắn nhất | `lost` | Không quét được phần đã hết hạn. Chỉ để người dùng biết |
 
 - Quét bù dùng cùng câu truy vấn, cùng bước ghi và cùng sổ khớp với quét thường, nên không báo lặp thứ đã báo.
@@ -1029,7 +1034,8 @@ service DetectionEngineService {
   rpc AddRuleVersion(AddRuleVersionRequest) returns (AddRuleVersionResponse);
   // SetRuleMode đổi chế độ, dùng được cho luật mọi nguồn. Lỗi: ABORTED
   // (RULE_CHANGED); FAILED_PRECONDITION khi bật luật có truy vấn không dịch
-  // được, vượt trần số luật, hoặc đổi chế độ luật "Tình trạng phát hiện";
+  // được, vượt trần số luật, đổi chế độ luật "Tình trạng phát hiện", hoặc
+  // bật luật chưa từng chạy thử mà thiếu confirm_untrialled (RULE_NOT_TRIALLED);
   // UNAVAILABLE khi không đọc được mốc an toàn của kho.
   rpc SetRuleMode(SetRuleModeRequest) returns (SetRuleModeResponse);
   // DeleteRule xoá mềm luật SOC. Kết quả khớp và cảnh báo cũ giữ nguyên.
@@ -1086,7 +1092,7 @@ message Rule {
   int64 change_seq = 5; // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
   RuleContent content = 6; // Nội dung của phiên bản đang chạy.
   RuleHealth health = 7; // Vắng mặt với luật Nháp.
-  uint64 matches_today = 8; // Số lần khớp trong ngày UTC, theo chế độ hiện tại, không gồm quét bù.
+  uint64 matches_today = 8; // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù.
 }
 
 // Tình trạng chạy để console phân biệt chạy tốt, chậm lịch và lỗi.
@@ -1158,6 +1164,7 @@ message SetRuleModeRequest {
   string rule_id = 2; // Luật cần đổi.
   int64 expected_change_seq = 3; // Giá trị người đổi đang nhìn thấy.
   RuleMode mode = 4; // Chế độ mới.
+  bool confirm_untrialled = 5; // Người dùng đã xác nhận bật luật chưa từng chạy thử. Bị bỏ qua ở mọi trường hợp khác.
 }
 
 // Kết quả đổi chế độ.
@@ -1329,7 +1336,7 @@ message Match {
 | `EDR_DETECTION_ENGINE_MAX_MATCHES` | `5000` | M của mục 4.2, phải dương |
 | `EDR_DETECTION_ENGINE_ALERT_MATCHES` | `1000` | Trần kết quả của một cảnh báo, ít nhất 1.000 (hai lần N lớn nhất, mục 3.3) |
 | `EDR_DETECTION_ENGINE_DAILY_MATCHES` | `50000` | Trần kết quả của một luật một ngày, phải dương. Trần cuối bằng hai lần số này |
-| `EDR_DETECTION_ENGINE_GROUP_START` | `20:00` | Giờ UTC bắt đầu cửa sổ gộp (mục 8.1), dạng `HH:MM`. Mặc định là 03:00 giờ Việt Nam. Sai khuôn thì dịch vụ không khởi động |
+| `EDR_DETECTION_ENGINE_GROUP_START` | `20:00` | Giờ UTC bắt đầu cửa sổ gộp (mục 8.1) và ngày phát hiện của hai trần theo ngày (mục 4.2), dạng `HH:MM`. Mặc định là 03:00 giờ Việt Nam. Sai khuôn thì dịch vụ không khởi động |
 
 | Metric | Cảnh báo vận hành khi |
 | --- | --- |
@@ -1358,8 +1365,9 @@ Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integrat
 | Gỡ chặn | Cửa sổ gồm phần vừa gỡ và phần ghi kho sau đó; gỡ khi luật đang tạm dừng; 8 bản cùng thấy phạm vi đổi chỉ sinh một khoảng trống |
 | Lát quá nặng | Một IP dò 1.000 lần mỗi giây trong 10 phút: vẫn có cảnh báo, có khoảng trống `overflow`, các luật khác không trễ. 5 lát đọc gọn liền nhau chỉ sinh một khoảng trống |
 | Cửa sổ gộp | Hai sự kiện cùng thực thể lúc 02:59 và 03:00 giờ Việt Nam thành hai cảnh báo; lúc 03:00 và 02:59 hôm sau thành một; cửa sổ 1 giờ và 7 ngày; chạy lại cho cùng `alert_id` |
-| Trần lưu | Chạm trần mỗi cảnh báo thì có bản tin `count = 0` với giờ cuối mới; hết 50.000 thì thực thể mới vẫn có cảnh báo; hết 100.000 thì ghi `overflow`; bản cài mới xuất hiện sau khi chạm trần vẫn có trong `edr.agents`; quét bù không ăn vào trần ngày; dòng đã có trong sổ không chiếm chỗ của dòng mới |
+| Trần lưu | Chạm trần mỗi cảnh báo thì có bản tin `count = 0` với giờ cuối mới; hết 50.000 thì thực thể mới vẫn có cảnh báo; hết 100.000 thì ghi `overflow`; số đếm về 0 lúc 03:00 giờ Việt Nam, không phải 07:00; bản cài mới xuất hiện sau khi chạm trần vẫn có trong `edr.agents`; quét bù không ăn vào trần ngày; dòng đã có trong sổ không chiếm chỗ của dòng mới |
 | Đồng hồ | INSERT kéo dài 4 giây trong khi luật chạy mỗi giây, không sót sự kiện nào; đồng hồ kho lùi 30 giây thì luật 60 giây và luật đang tạm dừng cũng được lùi mốc; đồng hồ PostgreSQL lùi 5 giờ thì luật vẫn chạy và cooldown vẫn gửi |
+| Bật luật | Luật chưa từng chạy thử: thiếu xác nhận thì bị từ chối và chế độ giữ nguyên, có xác nhận thì bật và kiểm toán ghi rõ; luật đã chạy thử trên dữ liệu cũ mà không khớp gì vẫn tính là đã thử |
 | Gộp lô | 6 luật bật lệch nhau nhập một lô sau tối đa hai vòng; luật đang lỗi chạy riêng, luật còn lại vẫn chung lô |
 | Sổ khớp | Dừng trước commit; mất thẻ; luật bị sửa giữa lượt; phạm vi chặn đổi giữa lượt; luật đã xoá không được nhận việc; quyền runtime không sửa được sổ khớp; `ListMatches` của người chỉ có một nhóm không trả bản cài của nhóm khác |
 | **Tranh chấp** | 8 bản chạy, 12 luật, có người sửa luật, đổi phạm vi chặn và gửi cooldown cùng lúc. Tổng số lần đã gửi bằng số dòng sổ khớp, không có deadlock |
@@ -1369,11 +1377,12 @@ Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integrat
 
 **Nghiệm thu trong lab** (thêm vào `make lab-events`):
 
-1. Chạy fixture KT-05 với luật "từ 3 lần đăng nhập sai". Topic `alert` có đúng một bản tin số lần 3.
+1. Agent giả lập gửi ba sự kiện tiến trình `certutil -urlcache` trong một lô, luật `certutil` đang bật. Topic `alert` có đúng một bản tin số lần 3. Fixture này chưa có, thêm ở bước 5.
 2. Phát lại cùng fixture. Không có bản tin mới.
 3. Dừng Detection engine, gửi thêm sự kiện, chạy lại. Đủ cảnh báo.
 4. Ngắt một Agent 5 phút, cho nối lại. Sự kiện gửi bù sinh cảnh báo.
 5. Tải 100 Agent, 200 sự kiện mỗi giây, 50 luật lọc và 10 luật đếm trong 15 phút: `scan_lag` dưới 10 giây, `Ack` và tra cứu vẫn đạt ngưỡng Phase 2 (kế hoạch, Q31).
+6. Chạy fixture KT-05 với luật đếm "từ 3 lần đăng nhập sai". Topic `alert` có đúng một bản tin số lần 3. Thêm ở bước 6, khi có luật đếm.
 
 Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch.
 
@@ -1385,13 +1394,13 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 2 | `internal/eventread`: chuyển đường đọc của Event Search sang, giữ cách đọc danh sách theo cửa sổ khoá của việc mở 2 | **Đã xong** (22/12/2026). Test Phase 2 giữ nguyên và xanh; mã cũ và mã mới gửi cùng câu truy vấn, trả cùng kết quả trên 60 truy vấn đối chiếu |
 | 3 | Migration `00002`, tài khoản `edr_detection` | **Đã xong** (22/12/2026). `test/integration/detection_store_test.go` kiểm quyền, mốc đứng yên khi có INSERT chậm, không dòng nào hiện ra dưới mốc đã công bố khi 6 INSERT chạy chồng nhau, và chỉ mục trên dữ liệu đã có |
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy |
-| 5 | Luật lọc chạy trọn tới topic `alert`, luật tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
-| 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên đạt |
+| 5 | Luật lọc chạy trọn tới topic `alert`, luật `certutil` tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md) | Ca lab 1–3 đạt. **Hết việc 3.1** |
+| 6 | Luật đếm, `internal/pipe` phần của luật | Đối chiếu ngẫu nhiên và ca lab 6 đạt |
 | 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
 | 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |
-| 9 | Luật chuyển thẳng, ba kịch bản tức thời, đo tải | Ca lab 4–5 đạt |
+| 9 | Luật chuyển thẳng, ba luật mẫu, đo tải | Ca lab 4–5 đạt |
 
-Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 mục 14](19-alert-management.md) có thứ tự của Alert Management; hai bên làm song song sau bước hợp đồng.
+Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 mục 14](19-alert-management.md) có thứ tự của Alert Management; hai bên làm song song sau bước hợp đồng. Phase 3 ghép các bước này thành sáu đợt ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md); đợt 1 gồm bước 4–5.
 
 ## 15. Việc còn mở
 
@@ -1400,8 +1409,8 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 1 | **Kịch bản ghi khoá `mscfile`.** Agent không thu registry nên luật ở mục 3.4 chỉ bắt được khi khoá ghi bằng dòng lệnh. Ba hướng: (a) chấp nhận và công bố giới hạn; (b) nhờ đội Agent thu riêng nhóm khoá này; (c) bắt dấu hiệu kế tiếp là `eventvwr.exe` sinh tiến trình lạ, cần Agent gửi tên tiến trình cha, hiện chỉ có PID. **Đã chốt** (người dùng, 22/12/2026): (a) cho lab, giới hạn ghi ở 04.3 mục 15; xin (b) cho bản nghiệm thu. Còn mở: đội Agent trả lời về (b). | [Kế hoạch, việc mở 4](../04-ke-hoach-trien-khai-backend-va-console.md) · 04.2 mục 11 | PO, đội Agent | Trước bước 9 |
 | 2 | **Danh sách sự kiện hết bộ nhớ khi không lọc Agent.** Lỗi có từ Phase 2, tìm thấy khi đo cho LLD này. `readStore` chọn lần ghi đầu cho mọi sự kiện trong khoảng giờ rồi mới phân trang. 120.000 sự kiện dùng 157 MiB; 180.000 sự kiện vượt trần 256 MiB và console báo "chưa đọc được kho sự kiện". Mặc định 24 giờ thì chỉ cần hơn 2 sự kiện mỗi giây. Cách sửa đã đo: lấy trước số ứng viên vừa đủ một trang, 57 MiB và 1,1 giây trên 17 triệu dòng, kết quả giống hệt. **Đã chốt** (người dùng, 22/12/2026): sửa riêng ở PR #5, không chờ bước 2. | `internal/eventsearch/clickhouse.go`, hàm `readStore` | Dev backend | Bước 2, hoặc sửa riêng sớm hơn |
 | 3 | **Giới hạn thời gian INSERT của Event sink.** INSERT treo giữ mốc của mọi luật. `max_execution_time` dừng được INSERT và trả HTTP 408, nhưng chưa biết Vector coi 408 là lỗi tạm hay bỏ lô. Hiện chỉ cảnh báo khi mốc chậm. | Mục 4.1 · [LLD 9.1 mục 3.2](09-01-xu-ly-su-kien.md) | Dev backend | Bước 9 |
-| 4 | **Luật SQL của gói luật có ký.** Đã thử hướng hộp cát: Detection engine đọc sự kiện hợp lệ trước, đưa vào ClickHouse dạng bảng ngoài, rồi chạy SQL của luật bằng tài khoản không có quyền trên bảng nào. Tài khoản đó không đọc được `edr.events`, `system.query_log`, `url()`, `file()`. Cần gói luật và cách ký trước. | 04.3 mục 9.10, mục 17 việc mở 4 | Dev backend, PO | Khi có Update Service (06.20) |
-| 5 | **Đối chiếu lùi IoC.** Mục 7 có chỗ cho lý do `ioc`. Quét 500 IP trên 6 giờ dữ liệu mất 0,23 giây khi lọc theo cột `src_ip`. Hash và IP đích hiện chỉ có trong `raw`; 06.17 cần tách cột riêng trước khi quét lùi 7 ngày. | 04.3 mục 9.10–9.11 | Dev backend | Khi viết 06.17 |
+| 4 | **Luật SQL của gói luật có ký.** Đã thử hướng hộp cát: Detection engine đọc sự kiện hợp lệ trước, đưa vào ClickHouse dạng bảng ngoài, rồi chạy SQL của luật bằng tài khoản không có quyền trên bảng nào. Tài khoản đó không đọc được `edr.events`, `system.query_log`, `url()`, `file()`. Cần gói luật và cách ký trước. **Đã chốt** (người dùng, 23/12/2026, Q6): để tới Phase 6. | 04.3 mục 9.10, mục 17 việc mở 4 | Dev backend, PO | Khi có Update Service (06.20) |
+| 5 | **Đối chiếu lùi IoC.** Mục 7 có chỗ cho lý do `ioc`. Quét 500 IP trên 6 giờ dữ liệu mất 0,23 giây khi lọc theo cột `src_ip`. Hash và IP đích hiện chỉ có trong `raw`; 06.17 cần tách cột riêng trước khi quét lùi 7 ngày. **Đã chốt** (người dùng, 23/12/2026, Q13, Q18): đối chiếu bằng lượt quét, lùi tối đa 7 ngày, tạo cảnh báo thật. Còn mở: cột riêng và nơi giữ danh sách (04.3 việc mở 17). | 04.3 mục 9.10–9.11 | Dev backend | Khi viết 06.17 |
 | 6 | **Ranh giới cửa sổ gộp.** Cửa sổ cố định bắt đầu 00:00 UTC, tức 07:00 giờ Việt Nam, ngay giờ vào ca. Cuộc tấn công qua giờ này thành hai cảnh báo. Có thể dời đầu cửa sổ sang giờ ít việc hơn, ví dụ 03:00 giờ Việt Nam, bằng một cấu hình của server. **Đã chốt** (người dùng, 22/12/2026): 03:00 giờ Việt Nam, đặt được bằng `EDR_DETECTION_ENGINE_GROUP_START`. | Mục 8.1 | Người dùng | Trước bước 5 |
 | 7 | **Trường OCSF của bản tin.** `finding_info.analytic`, `attacks`, `related_events` và `risk_score` lấy theo trí nhớ về Detection Finding, chưa đối chiếu schema v1.4.0. Làm cùng 06.4 việc mở 14. **Đã giải quyết** (22/12/2026): 06.19 đã đối chiếu tên trường với `detection_finding`, `finding_info` và `observable` của OCSF v1.4.0, không phải đổi tên trường nào. `related_events` lặp lại ID của `edr.evidence` cho bên chỉ đọc OCSF. Kiểm bằng JSON Schema trong CI vẫn thuộc 06.4 việc mở 14. | Mục 8.2 | Dev backend | Bước 5 |
 | 8 | **Bản cài và Máy.** Thực thể mặc định là bản cài, vì sự kiện chỉ có `agent_id`. Máy cài lại Agent trong ngày sẽ có hai cảnh báo. Alert Management có thể nối hai bản cài về một Máy khi hiển thị. **Đã giải quyết** (người dùng, 22/12/2026, khi duyệt 06.19): vẫn là hai cảnh báo; bộ lọc theo Máy của trang Cảnh báo hiện cả hai (06.19 mục 6.2). | Mục 8.1 | Dev backend | Khi viết 06.19 |
