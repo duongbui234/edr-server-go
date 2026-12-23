@@ -19,6 +19,7 @@ import (
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -35,7 +36,8 @@ const behindAfter = time.Minute
 // số, đọc sổ khớp, đổi lỗi sang mã gRPC. Không có SQL ở đây.
 type server struct {
 	dev1.UnimplementedDetectionEngineServiceServer
-	book    *ledger.Ledger                                   // Nơi đọc luật và tình trạng chạy.
+	book    *ledger.Ledger                                   // Nơi đọc và ghi luật, đọc tình trạng chạy.
+	audit   *audit.Recorder                                  // Ghi bằng chứng kiểm toán của mọi thay đổi luật.
 	horizon func(context.Context) (eventread.Horizon, error) // Đồng hồ kho, để biết luật có chậm lịch không.
 	log     *slog.Logger                                     // Ghi chi tiết lỗi kho, vì phản hồi gRPC chỉ mang câu chung.
 }
@@ -44,8 +46,11 @@ type server struct {
 // thiếu trong bảng bị từ chối.
 func rpcPolicy() mtls.RPCPolicy {
 	return mtls.RPCPolicy{
-		dev1.DetectionEngineService_ListRules_FullMethodName: {mtls.APIGateway}, // Danh sách luật.
-		dev1.DetectionEngineService_GetRule_FullMethodName:   {mtls.APIGateway}, // Một luật và các phiên bản.
+		dev1.DetectionEngineService_ListRules_FullMethodName:      {mtls.APIGateway}, // Danh sách luật.
+		dev1.DetectionEngineService_GetRule_FullMethodName:        {mtls.APIGateway}, // Một luật và các phiên bản.
+		dev1.DetectionEngineService_CreateRule_FullMethodName:     {mtls.APIGateway}, // Tạo luật SOC.
+		dev1.DetectionEngineService_AddRuleVersion_FullMethodName: {mtls.APIGateway}, // Sửa luật SOC.
+		dev1.DetectionEngineService_CheckQuery_FullMethodName:     {mtls.APIGateway}, // Kiểm truy vấn đang gõ.
 	}
 }
 
@@ -55,19 +60,20 @@ func rpcPolicy() mtls.RPCPolicy {
 // Tham số:
 //   - book:     sổ khớp trên database đã chạy migration.
 //   - horizon:  Store.Horizon của kho sự kiện.
+//   - recorder: nơi ghi kiểm toán của các RPC ghi luật.
 //   - identity: chứng chỉ server của dịch vụ (cặp nhận lời gọi, không phải cặp
 //     dùng để gọi Agent Management) và Internal CA, từ mtls.Load.
 //   - log:      logger của tiến trình.
 //
 // Trả server chưa lắng nghe; phía gọi gọi Serve và Stop hoặc GracefulStop.
-func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread.Horizon, error), identity *mtls.Identity, log *slog.Logger) *grpc.Server {
+func NewGRPCServer(book *ledger.Ledger, horizon func(context.Context) (eventread.Horizon, error), identity *mtls.Identity, recorder *audit.Recorder, log *slog.Logger) *grpc.Server {
 	policy := rpcPolicy()
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
 		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
 		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
 	)
-	dev1.RegisterDetectionEngineServiceServer(srv, &server{book: book, horizon: horizon, log: log})
+	dev1.RegisterDetectionEngineServiceServer(srv, &server{book: book, audit: recorder, horizon: horizon, log: log})
 	return srv
 }
 

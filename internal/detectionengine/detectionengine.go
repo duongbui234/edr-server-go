@@ -32,6 +32,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
@@ -262,8 +263,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return fmt.Errorf("mở cổng gRPC Detection engine: %w", err)
 	}
-	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
-	server := NewGRPCServer(book, store.Horizon, inbound, rt.Log)
+	defer func() { _ = listener.Close() }()         // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
+	recorder := audit.New(Name, rt.Log, rt.Metrics) // Kiểm toán của các RPC ghi luật; đăng ký số đo lỗi ghi một lần.
+	server := NewGRPCServer(book, store.Horizon, inbound, recorder, rt.Log)
 	// Cổng gRPC dừng bất thường thì các vòng nền cũng phải dừng để Run trả về được.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()

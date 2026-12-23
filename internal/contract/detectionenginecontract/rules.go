@@ -12,11 +12,33 @@ const (
 	RulePath = RulesPath + "/{rule_id}"
 	// RulesRead: hành động phân quyền của hai tuyến đọc. Cả ba vai trò được làm.
 	RulesRead = "rules.read"
+	// RulesCheckPath: tuyến REST kiểm một luật đang soạn, chuyển sang CheckQuery.
+	RulesCheckPath = RulesPath + "/check"
+	// RuleVersionsPath: tuyến REST thêm phiên bản cho một luật, chuyển sang
+	// AddRuleVersion. Tạo luật là POST vào RulesPath.
+	RuleVersionsPath = RulePath + "/versions"
+	// RulesWrite: hành động phân quyền của các tuyến ghi. Chỉ Administrator và SOC
+	// Analyst.
+	RulesWrite = "rules.write"
+	// MaxRuleBody: trần byte của thân yêu cầu ghi luật. Truy vấn 8.192 ký tự và mô tả
+	// 2.000 ký tự tiếng Việt, dạng JSON, còn cách trần này xa.
+	MaxRuleBody = 64 << 10
 
 	// Domain: domain của ErrorInfo trong lỗi Detection engine trả API Gateway.
 	Domain = "detection-engine.edr"
 	// NotFoundReason: không có luật, hoặc luật đã xoá (NOT_FOUND, HTTP 404).
 	NotFoundReason = "RULE_NOT_FOUND"
+	// QueryInvalidReason: câu truy vấn sai; mỗi chỗ sai là một detail QueryProblem
+	// (INVALID_ARGUMENT, HTTP 400).
+	QueryInvalidReason = "QUERY_INVALID"
+	// ContentInvalidReason: trường ngoài miền, nêu trong detail BadRequest
+	// (INVALID_ARGUMENT, HTTP 400).
+	ContentInvalidReason = "CONTENT_INVALID"
+	// NotEditableReason: luật system hoặc vendor, chỉ nhân bản được (PERMISSION_DENIED,
+	// HTTP 403).
+	NotEditableReason = "RULE_NOT_EDITABLE"
+	// ChangedReason: người khác vừa đổi luật (ABORTED, HTTP 409).
+	ChangedReason = "RULE_CHANGED"
 )
 
 // Tên chế độ luật: giá trị của cột rule.mode, cũng là tên ở REST.

@@ -3,8 +3,9 @@
 // trả kèm ErrorInfo domain "detection-engine.edr" và các reason ở
 // internal/contract/detectionenginecontract.
 //
-// Tệp này có phần đọc của trang Luật. Các RPC sửa luật, chạy thử, khoảng trống
-// và kết quả khớp thêm sau, theo đúng tên và số trường đã ghi ở 06.16 mục 10.
+// Tệp này có phần đọc của trang Luật và phần tạo, sửa luật. Các RPC đổi chế độ,
+// chạy thử, khoảng trống và kết quả khớp thêm sau, theo đúng tên và số trường đã
+// ghi ở 06.16 mục 10.
 syntax = "proto3";
 
 package edr.internal.detectionengine.v1;
@@ -23,6 +24,21 @@ service DetectionEngineService {
   // INVALID_ARGUMENT khi rule_id không phải UUID và NOT_FOUND (RULE_NOT_FOUND)
   // khi không có hoặc đã xoá.
   rpc GetRule(GetRuleRequest) returns (GetRuleResponse);
+  // CreateRule tạo luật SOC ở chế độ Nháp với phiên bản 1. Chỉ Administrator và
+  // SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT
+  // (QUERY_INVALID kèm một detail QueryProblem cho mỗi chỗ sai, hoặc
+  // CONTENT_INVALID kèm BadRequest nêu trường ngoài miền); UNAVAILABLE khi không
+  // ghi được luật hoặc kiểm toán, khi đó không có gì được lưu.
+  rpc CreateRule(CreateRuleRequest) returns (CreateRuleResponse);
+  // AddRuleVersion thêm phiên bản cho luật SOC và dùng ngay, giữ chế độ. Lỗi như
+  // CreateRule, thêm NOT_FOUND (RULE_NOT_FOUND); PERMISSION_DENIED
+  // (RULE_NOT_EDITABLE) khi luật không phải của SOC; ABORTED (RULE_CHANGED) khi
+  // người khác vừa sửa.
+  rpc AddRuleVersion(AddRuleVersionRequest) returns (AddRuleVersionResponse);
+  // CheckQuery kiểm một nội dung đang soạn, không lưu gì. Lỗi: PERMISSION_DENIED
+  // khi actor không được ghi. Truy vấn sai không phải lỗi gRPC: chỗ sai nằm trong
+  // problems.
+  rpc CheckQuery(CheckQueryRequest) returns (CheckQueryResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -103,4 +119,47 @@ message RuleVersion {
   RuleContent content = 2; // Không đổi sau khi tạo.
   string created_by = 3; // user_id, hoặc system.
   google.protobuf.Timestamp created_at = 4; // Giờ tạo.
+}
+
+// Tạo luật SOC.
+message CreateRuleRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người tạo, ghi vào kiểm toán.
+  RuleContent content = 2; // Nội dung phiên bản 1.
+}
+
+// Kết quả tạo luật.
+message CreateRuleResponse {
+  Rule rule = 1; // Luật vừa tạo.
+}
+
+// Thêm phiên bản cho luật SOC.
+message AddRuleVersionRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người sửa, ghi vào kiểm toán.
+  string rule_id = 2; // Luật SOC.
+  int64 expected_change_seq = 3; // Giá trị người sửa đang nhìn thấy.
+  RuleContent content = 4; // Nội dung mới.
+}
+
+// Kết quả thêm phiên bản.
+message AddRuleVersionResponse {
+  Rule rule = 1; // Luật sau khi sửa.
+}
+
+// Kiểm truy vấn đang soạn.
+message CheckQueryRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đang soạn.
+  RuleContent content = 2; // Nội dung chưa lưu.
+}
+
+// Kết quả kiểm truy vấn.
+message CheckQueryResponse {
+  repeated QueryProblem problems = 1; // Rỗng khi hợp lệ.
+}
+
+// Một lỗi trong truy vấn.
+message QueryProblem {
+  string reason = 1; // Mã ổn định, ví dụ FIELD_UNKNOWN.
+  uint32 offset = 2; // Vị trí byte trong query, để console tô đỏ.
+  uint32 length = 3; // Số byte của đoạn sai; 0 khi thiếu thứ gì đó ở cuối câu.
+  string message = 4; // Câu giải thích tiếng Việt.
 }

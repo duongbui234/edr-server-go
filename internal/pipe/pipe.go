@@ -51,10 +51,52 @@ const (
 // khi có người sửa luật, nên bên chạy luật tính là lỗi của luật, không phải của kho.
 var ErrInvalid = errors.New("truy vấn không dùng được")
 
+// Mã của một chỗ sai. Cố định qua các bản để bên gọi rẽ nhánh và test khoá lại; câu chữ
+// cho người đọc nằm ở Problem.Message và được đổi tự do (06.16 mục 10, QueryProblem).
+const (
+	CodeCharacterInvalid = "CHARACTER_INVALID" // Có ký tự NUL hoặc byte không phải UTF-8.
+	CodeQuoteUnclosed    = "QUOTE_UNCLOSED"    // Thiếu dấu nháy đóng.
+	CodeQueryEmpty       = "QUERY_EMPTY"       // Không có điều kiện nào.
+	CodeSyntaxInvalid    = "SYNTAX_INVALID"    // Phần điều kiện sai văn phạm.
+	CodeKeywordCase      = "KEYWORD_CASE"      // and, or, not viết thường.
+	CodeFieldUnknown     = "FIELD_UNKNOWN"     // Tên trường không có trong danh mục.
+	CodeOperatorInvalid  = "OPERATOR_INVALID"  // Phép so không dùng được cho trường.
+	CodeValueMissing     = "VALUE_MISSING"     // Thiếu giá trị, hoặc giá trị rỗng.
+	CodeValueInvalid     = "VALUE_INVALID"     // Giá trị sai kiểu của trường.
+	CodeStatsInvalid     = "STATS_INVALID"     // Phần sau dấu | sai văn phạm.
+	CodeThresholdInvalid = "THRESHOLD_INVALID" // N của where count ngoài 1 tới 500.
+	CodeTooComplex       = "QUERY_TOO_COMPLEX" // Quá nhiều điều kiện, hoặc lồng quá sâu.
+)
+
 // Problem là một chỗ sai trong câu truy vấn, để console gạch chân.
 type Problem struct {
 	Pos     int    // Vị trí bắt đầu, tính bằng ký tự Unicode từ 0.
+	Len     int    // Số ký tự của đoạn sai. 0 khi thiếu thứ gì đó ở cuối câu.
+	Code    string // Một trong các hằng Code… ở trên.
 	Message string // Giải thích cho người viết luật, bằng tiếng Việt.
+}
+
+// Span đổi vị trí và độ dài của chỗ sai từ ký tự sang byte UTF-8, đúng đơn vị của
+// message QueryProblem (06.16 mục 10). Chữ có dấu chiếm nhiều byte hơn một ký tự, nên
+// đưa thẳng Pos cho bên đếm byte thì gạch lệch.
+//
+// Tham số query phải là chính câu đã đưa cho Parse; câu khác cho kết quả vô nghĩa.
+//
+// Trả vị trí byte đầu đoạn sai và số byte của đoạn. Chỗ sai nằm sau ký tự cuối thì
+// offset bằng độ dài câu và length bằng 0.
+func (p Problem) Span(query string) (offset, length int) {
+	offset, end := len(query), len(query) // Giữ nguyên khi chỗ sai nằm ở cuối câu.
+	index := 0                            // Số thứ tự của ký tự đang xét.
+	for at := range query {               // at là vị trí byte của từng ký tự; byte hỏng tính là một ký tự, như Parse đếm.
+		if index == p.Pos {
+			offset = at
+		}
+		if index == p.Pos+p.Len {
+			end = at
+		}
+		index++
+	}
+	return offset, end - offset
 }
 
 // Error là lỗi của Parse: câu truy vấn không dùng được. Thông điệp có thể chép

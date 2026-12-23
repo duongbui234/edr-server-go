@@ -202,6 +202,13 @@ func FuzzParse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, text string) {
 		q, err := Parse(text)
 		if err != nil {
+			// Đoạn gạch chân luôn nằm trong câu, để console cắt chuỗi không vỡ.
+			if bad, ok := errors.AsType[*Error](err); ok {
+				for _, problem := range bad.Problems {
+					offset, length := problem.Span(text)
+					require.Truef(t, offset >= 0 && length >= 0 && offset+length <= len(text), "đoạn %d+%d ngoài câu dài %d", offset, length, len(text))
+				}
+			}
 			return
 		}
 		var program Program
@@ -229,4 +236,45 @@ func exprs() map[string]string {
 		out[name] = f.expr
 	}
 	return out
+}
+
+// Mỗi chỗ sai mang một mã cố định và đúng đoạn cần gạch chân, tính bằng byte UTF-8 của
+// câu (06.16 mục 10, message QueryProblem). Chữ có dấu chiếm nhiều byte hơn một ký tự, nên
+// mọi ca đặt chữ như vậy trước chỗ sai.
+func TestProblemPointsAtTheWrongPartOfTheQuery(t *testing.T) {
+	const counted = `user.name=ạ | stats count by user.name | where count > `
+	for _, tt := range []struct {
+		name  string
+		text  string
+		code  string
+		wrong string // Đoạn bị gạch chân. Rỗng: thiếu thứ gì đó ở cuối câu.
+	}{
+		{"trường lạ sau chữ có dấu", `user.name="Người dùng" proces.name=a`, "FIELD_UNKNOWN", "proces.name"},
+		{"chữ có dấu tách rời", "user.name=\"Ngu\u031bo\u031bi du\u0300ng\" proces.name=a", "FIELD_UNKNOWN", "proces.name"},
+		{"ký tự ngoài mặt phẳng cơ bản", `process.cmd_line="*🔒*" proces.name=a`, "FIELD_UNKNOWN", "proces.name"},
+		{"giá trị sai kiểu viết có dấu", `user.name=a class_uid="một nghìn"`, "VALUE_INVALID", `"một nghìn"`},
+		{"phép không dùng được", `process.name>á`, "OPERATOR_INVALID", ">"},
+		{"giá trị rỗng", `user.name="ạ" process.name=""`, "VALUE_MISSING", `""`},
+		{"thiếu giá trị", `user.name="ạ" process.name=`, "VALUE_MISSING", ""},
+		{"nháy chưa đóng", `user.name="Người dùng`, "QUOTE_UNCLOSED", `"Người dùng`},
+		{"từ nối viết thường", `user.name=đặng and class_uid=1`, "KEYWORD_CASE", "and"},
+		{"chỉ có dấu cách", "   ", "QUERY_EMPTY", ""},
+		{"ký tự NUL", "user.name=ạ\x00", "CHARACTER_INVALID", "\x00"},
+		{"ngoặc thừa", `user.name=ạ)`, "SYNTAX_INVALID", ")"},
+		{"lệnh khác sau dấu gạch", `user.name=ạ | sort time`, "STATS_INVALID", "|"},
+		{"ngưỡng quá lớn", counted + "501", "THRESHOLD_INVALID", "501"},
+		{"đếm theo trường lạ", `user.name=ạ | stats count by người | where count > 1`, "FIELD_UNKNOWN", "người"},
+		{"lồng quá sâu", strings.Repeat("(", maxDepth+1) + "class_uid=1", "QUERY_TOO_COMPLEX", "("},
+		{"quá nhiều điều kiện", strings.Repeat("class_uid=1 ", maxConditions) + "user.uid=ạ", "QUERY_TOO_COMPLEX", "user.uid"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := problems(t, tt.text)
+			require.Len(t, got, 1)
+			require.Equal(t, tt.code, got[0].Code, got[0].Message)
+			offset, length := got[0].Span(tt.text)
+			// Chỗ sai của mọi ca đều là lần xuất hiện cuối của đoạn đó; đoạn rỗng nằm ở cuối câu.
+			require.Equal(t, strings.LastIndex(tt.text, tt.wrong), offset, got[0].Message)
+			require.Equal(t, len(tt.wrong), length, got[0].Message)
+		})
+	}
 }

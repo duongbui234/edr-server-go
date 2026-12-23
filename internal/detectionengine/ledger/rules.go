@@ -108,13 +108,13 @@ ORDER BY r.name, r.rule_id`
 // Rules trả mọi luật chưa xoá, sắp theo tên. Trả lỗi khi PostgreSQL không trả
 // lời; khi đó không dòng nào dùng được.
 func (l *Ledger) Rules(ctx context.Context) ([]RuleStatus, error) {
-	return l.rules(ctx, uuid.NullUUID{})
+	return l.rules(ctx, l.db, uuid.NullUUID{})
 }
 
 // RuleHistory trả luật id và mọi phiên bản của nó, mới nhất trước. Trả
 // ErrRuleNotFound khi không có hoặc đã xoá.
 func (l *Ledger) RuleHistory(ctx context.Context, id uuid.UUID) (RuleStatus, []RuleVersion, error) {
-	found, err := l.rules(ctx, uuid.NullUUID{UUID: id, Valid: true})
+	found, err := l.rules(ctx, l.db, uuid.NullUUID{UUID: id, Valid: true})
 	if err != nil {
 		return RuleStatus{}, nil, err
 	}
@@ -142,10 +142,11 @@ func (l *Ledger) RuleHistory(ctx context.Context, id uuid.UUID) (RuleStatus, []R
 	return found[0], versions, nil
 }
 
-// rules chạy rulesSQL cho một luật (only hợp lệ) hay mọi luật.
-func (l *Ledger) rules(ctx context.Context, only uuid.NullUUID) ([]RuleStatus, error) {
+// rules chạy rulesSQL cho một luật (only hợp lệ) hay mọi luật, trên pool hoặc trong
+// một giao dịch (q).
+func (l *Ledger) rules(ctx context.Context, q querier, only uuid.NullUUID) ([]RuleStatus, error) {
 	var out []RuleStatus
-	if err := each(ctx, l.db, func(rows *sql.Rows) error {
+	if err := each(ctx, q, func(rows *sql.Rows) error {
 		var (
 			r              RuleStatus
 			scan           ScanState

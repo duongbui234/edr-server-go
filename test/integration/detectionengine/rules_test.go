@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -21,6 +22,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/detectionengine"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -44,7 +46,9 @@ func serveRules(t *testing.T, l *lab) *rulesAPI {
 	require.NoError(t, err)
 	api.address = listener.Addr().String()
 	horizon := func(context.Context) (eventread.Horizon, error) { return l.horizon, api.storeErr }
-	server := detectionengine.NewGRPCServer(l.Ledger, horizon, api.load(t, mtls.DetectionEngine, mtls.ServerPairDir), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	recorder := audit.New(detectionengine.Name, log, prometheus.NewRegistry())
+	server := detectionengine.NewGRPCServer(l.Ledger, horizon, api.load(t, mtls.DetectionEngine, mtls.ServerPairDir), recorder, log)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	t.Cleanup(func() {
