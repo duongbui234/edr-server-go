@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
@@ -195,6 +196,11 @@ func TestListAlertsFiltersStatus(t *testing.T) {
 	require.Zero(t, closed[1].GetEventsAfterClose())
 }
 
+// badFilter đặt filter vào yêu cầu, cho bảng các yêu cầu sai.
+func badFilter(filter *alertsv1.AlertFilter) func(*alertsv1.ListAlertsRequest) {
+	return func(r *alertsv1.ListAlertsRequest) { r.Filter = filter }
+}
+
 // TestListAlertsRefusesBadRequests kiểm yêu cầu thiếu danh tính, sai bộ lọc hay
 // sai mốc trang bị từ chối thay vì trả một danh sách rộng hơn hoặc thiếu.
 func TestListAlertsRefusesBadRequests(t *testing.T) {
@@ -223,6 +229,18 @@ func TestListAlertsRefusesBadRequests(t *testing.T) {
 		{"trạng thái ngoài hợp đồng", func(r *alertsv1.ListAlertsRequest) {
 			r.Filter = &alertsv1.AlertFilter{Statuses: []alertsv1.AlertStatus{99}}
 		}, codes.InvalidArgument, ""},
+		{"mức độ ngoài OCSF", badFilter(&alertsv1.AlertFilter{SeverityIds: []uint32{6}}), codes.InvalidArgument, ""},
+		{"mức thông tin", badFilter(&alertsv1.AlertFilter{SeverityIds: []uint32{1}}), codes.InvalidArgument, ""},
+		{"nguồn không rõ", badFilter(&alertsv1.AlertFilter{Sources: []alertsv1.AlertSource{alertsv1.AlertSource_ALERT_SOURCE_UNSPECIFIED}}), codes.InvalidArgument, ""},
+		{"ID luật sai", badFilter(&alertsv1.AlertFilter{RuleId: "T1110"}), codes.InvalidArgument, ""},
+		{"ID nhóm lọc sai", badFilter(&alertsv1.AlertFilter{GroupId: "kế toán"}), codes.InvalidArgument, ""},
+		{"ID bản cài rỗng", badFilter(&alertsv1.AlertFilter{AgentIds: []string{""}}), codes.InvalidArgument, ""},
+		{"ID bản cài toàn số 0", badFilter(&alertsv1.AlertFilter{AgentIds: []string{uuid.Nil.String()}}), codes.InvalidArgument, ""},
+		{"giờ ngoài miền", badFilter(&alertsv1.AlertFilter{From: &timestamppb.Timestamp{Seconds: 1 << 60}}), codes.InvalidArgument, ""},
+		{"khoảng giờ ngược", badFilter(&alertsv1.AlertFilter{From: timestamppb.New(baseDay), To: timestamppb.New(baseDay)}), codes.InvalidArgument, ""},
+		{"chuỗi tìm một ký tự", badFilter(&alertsv1.AlertFilter{Query: "đ"}), codes.InvalidArgument, ""},
+		{"chuỗi tìm quá dài", badFilter(&alertsv1.AlertFilter{Query: strings.Repeat("a", 201)}), codes.InvalidArgument, ""},
+		{"chuỗi tìm có byte 0", badFilter(&alertsv1.AlertFilter{Query: "ab\x00"}), codes.InvalidArgument, ""},
 		{"trang quá lớn", func(r *alertsv1.ListAlertsRequest) { r.Limit = 101 }, codes.InvalidArgument, "ALERT_PAGE_LIMIT"},
 		{"mốc trang không phải base64", func(r *alertsv1.ListAlertsRequest) { r.Cursor = "trang 2" }, codes.InvalidArgument, ""},
 		{"mốc trang không phải JSON", func(r *alertsv1.ListAlertsRequest) { r.Cursor = cursor("trang 2") }, codes.InvalidArgument, ""},

@@ -14,7 +14,7 @@ func (s *Server) CountAlerts(ctx context.Context, req *alertsv1.CountAlertsReque
 	if err != nil {
 		return nil, err
 	}
-	filter, err := listFilter(req.GetFilter())
+	filter, err := newFilter(req.GetFilter())
 	if err != nil {
 		return nil, err
 	}

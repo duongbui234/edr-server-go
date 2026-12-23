@@ -80,15 +80,20 @@ describe("tên Máy của một dòng", () => {
 });
 
 describe("địa chỉ đọc danh sách", () => {
-  it("luôn lọc chưa đóng và chuyển nguyên mốc trang", () => {
-    expect(alertListPath(null)).toBe("/alerts?status=new%2Cin_progress");
-    expect(alertListPath("a_-b=")).toBe("/alerts?status=new%2Cin_progress&cursor=a_-b%3D");
+  const path = (page: string) => alertListPath(new URLSearchParams(page));
+
+  it("mở sẵn bộ lọc chưa đóng và chuyển nguyên mốc trang", () => {
+    expect(path("")).toBe("/alerts?status=new%2Cin_progress");
+    expect(path("cursor=a_-b%3D")).toBe("/alerts?cursor=a_-b%3D&status=new%2Cin_progress");
+    expect(path("severity=4&q=KT")).toBe("/alerts?severity=4&q=KT&status=new%2Cin_progress");
   });
 
-  it("danh sách còn tiếp diễn lọc theo điều kiện đó thay cho trạng thái", () => {
-    expect(alertListPath(null, true)).toBe("/alerts?still_active=true");
-    expect(alertListPath("m", true)).toBe("/alerts?still_active=true&cursor=m");
+  it("không thêm trạng thái khi người dùng chọn mọi trạng thái, một trạng thái khác hay còn tiếp diễn", () => {
+    expect(path("status=all&rule_id=x")).toBe("/alerts?rule_id=x");
+    expect(path("status=resolved")).toBe("/alerts?status=resolved");
+    expect(path("still_active=true")).toBe("/alerts?still_active=true");
   });
+
 });
 
 describe("nhịp xuất hiện", () => {

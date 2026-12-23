@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openMachines } from "./navigation";
 
 test("Console đóng gói đăng nhập và đăng xuất qua API Gateway HTTPS", async ({ page, context, baseURL }) => {
   const { EDR_CONSOLE_TEST_USERNAME: username, EDR_CONSOLE_TEST_PASSWORD: password } = process.env;
@@ -23,7 +24,7 @@ test("Console đóng gói đăng nhập và đăng xuất qua API Gateway HTTPS"
   const login = page.waitForResponse((response) => response.url() === `${origin}/api/v1/auth/login`);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
   expect((await login).status()).toBe(200);
-  await expect(page).toHaveURL("/machines");
+  await openMachines(page);
   await expect(page.getByRole("table", { name: "Danh sách Máy" })).toBeVisible();
 
   const cookie = (await context.cookies()).find((item) => item.name === "__Host-edr_session");

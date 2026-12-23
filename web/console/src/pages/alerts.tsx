@@ -7,6 +7,8 @@ import {
   showsOldData, sinceClosed, statusLabels, type GroupNames, type StatusChange,
 } from "../alerts/contracts";
 import { AlertDetail } from "../alerts/detail";
+import { alertFilterSummary } from "../alerts/filter-params";
+import { AlertFilters, useMachineName } from "../alerts/filters";
 import { Severity, Status } from "../alerts/labels";
 import { ChangedNotice, StatusForm, useCanChangeStatus } from "../alerts/status";
 import { useSessionActivity } from "../auth/activity";
@@ -23,7 +25,7 @@ type AlertPage = ReturnType<typeof alertListSchema.parse>;
 // lượt đọc đang hiện, ids là các cảnh báo đang chọn, changed là những cảnh báo vừa bị xung đột.
 type Held = { view: string; data: AlertPage; ids: string[]; changed: string[] };
 
-// Số cảnh báo đã xử lý mà còn tiếp diễn, luôn ở đầu trang kể cả khi bằng 0, để khác với lúc chưa đếm được
+// Số cảnh báo đã xử lý còn tiếp diễn, luôn ở đầu trang kể cả khi bằng 0, để khác với lúc chưa đếm được
 // (06.19 mục 10). Bấm vào ra đúng danh sách đó.
 function StillActiveCount() {
   const { request } = useAuth();
@@ -36,28 +38,32 @@ function StillActiveCount() {
   });
   const value = summary.isError ? "chưa đếm được" : summary.data ? number.format(summary.data.still_active) : "đang đếm…";
   return <Link className="text-sm font-semibold text-primary underline" to="/alerts?still_active=true">
-    Đã xử lý mà còn tiếp diễn: {value}
+    Đã xử lý còn tiếp diễn: {value}
   </Link>;
 }
 
-// Danh sách cảnh báo chưa đóng, hoặc đã xử lý mà còn tiếp diễn, đúng thứ tự API trả: mới nhận trước. Bộ
-// lọc và mốc trang nằm trên URL để nút quay lại của trình duyệt và đường dẫn từ chi tiết về đúng chỗ.
+// Danh sách cảnh báo theo bộ lọc, đúng thứ tự API trả: mới nhận trước. Mở sẵn "chưa đóng". Bộ lọc và mốc
+// trang nằm trên URL để nút quay lại của trình duyệt và đường dẫn từ chi tiết về đúng trang đang xem.
 function AlertList({ groups }: { groups: GroupNames }) {
   const { request } = useAuth();
   const client = useQueryClient();
   const canChange = useCanChangeStatus();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const cursor = params.get("cursor");
   const stillActive = params.get("still_active") === "true";
-  const view = `${stillActive}|${cursor ?? ""}`;
+  const filters = new URLSearchParams(params); // Bộ lọc không kèm mốc trang.
+  filters.delete("cursor");
+  const filtered = filters.size > 0;
+  const view = params.toString(); // Đổi bộ lọc hoặc trang thì chuỗi này đổi.
   const region = useRef<HTMLDivElement>(null);
   const focused = useRef<string>(null); // data-focus của phần tử trong bảng đang có tiêu điểm.
   const shownView = useRef(view);
   const [held, setHeld] = useState<Held | null>(null);
   const [notice, setNotice] = useState<{ text: string } | null>(null);
+  const machineName = useMachineName(filters.get("machine_id") ?? "");
   const list = useQuery({
-    queryKey: ["alerts", stillActive, cursor],
-    queryFn: async ({ signal }) => alertListSchema.parse(await request<unknown>(alertListPath(cursor, stillActive), { signal })),
+    queryKey: ["alerts", view],
+    queryFn: async ({ signal }) => alertListSchema.parse(await request<unknown>(alertListPath(params), { signal })),
     // Chỉ trang đầu tự làm mới, khi tab đang hiện: ở trang sau, cảnh báo mới đẩy lên đầu nên tải lại
     // không cho thêm gì mà làm các dòng đang đọc đổi chỗ.
     refetchInterval: cursor ? false : 30_000,
@@ -71,8 +77,8 @@ function AlertList({ groups }: { groups: GroupNames }) {
   const selected = current && page ? page.items.filter((item) => current.ids.includes(item.alert_id)) : [];
   const allSelected = Boolean(page?.items.length) && selected.length === page?.items.length;
 
-  // Đổi bộ lọc hay sang trang khác thì bỏ lựa chọn. Nút vừa bấm có thể biến mất, nên đưa tiêu điểm về đầu
-  // danh sách mới.
+  // Đổi bộ lọc hay sang trang khác thì bỏ lựa chọn. Nút vừa bấm có thể biến mất, và người dùng bàn phím cần
+  // biết kết quả đã đổi, nên đưa tiêu điểm về đầu danh sách mới.
   useEffect(() => {
     if (shownView.current === view) return;
     shownView.current = view;
@@ -81,6 +87,12 @@ function AlertList({ groups }: { groups: GroupNames }) {
     region.current?.scrollTo(0, 0);
     region.current?.focus();
   }, [view]);
+
+  // Áp dụng đúng bộ lọc đang xem là muốn đọc lại.
+  function apply(next: URLSearchParams) {
+    if (next.toString() === view) void refresh();
+    else setParams(next);
+  }
 
   // Lúc làm mới, trình duyệt bỏ tiêu điểm của dòng bị chuyển chỗ hoặc bị xoá. Trả lại đúng phần tử đó,
   // hoặc khung danh sách khi cảnh báo không còn, mà không cuộn bảng.
@@ -126,14 +138,6 @@ function AlertList({ groups }: { groups: GroupNames }) {
 
   // Giờ này chỉ hiện khi bảng khớp lượt đọc mới nhất, nên luôn là giờ của dữ liệu đang xem.
   const updated = list.dataUpdatedAt ? new Date(list.dataUpdatedAt).toISOString() : null;
-  const caption = stillActive ? "Danh sách cảnh báo đã xử lý mà còn tiếp diễn" : "Danh sách cảnh báo chưa đóng";
-  const empty = stillActive
-    ? cursor ? "Trang này không còn cảnh báo nào còn tiếp diễn." : "Không có cảnh báo đã xử lý nào còn tiếp diễn."
-    : cursor ? "Trang này không còn cảnh báo nào chưa đóng." : "Không có cảnh báo nào chưa đóng.";
-  const listPath = (next?: string) => ({
-    pathname: "/alerts",
-    search: new URLSearchParams({ ...(stillActive && { still_active: "true" }), ...(next && { cursor: next }) }).toString(),
-  });
   return <section aria-labelledby="page-heading" className="space-y-4" onFocus={(event) => {
     focused.current = (event.target as HTMLElement).dataset.focus ?? null;
   }} onBlur={(event) => {
@@ -153,11 +157,10 @@ function AlertList({ groups }: { groups: GroupNames }) {
         <Button variant="outline" onClick={() => void refresh()}><RefreshCw aria-hidden="true" />Làm mới</Button>
       </div>
     </div>
+    <AlertFilters params={filters} groups={groups} onApply={apply} />
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm">
-        {stillActive ? <>Đang lọc: Đã xử lý mà còn tiếp diễn, mới nhận trước · <Link className="text-primary underline" to="/alerts">Về danh sách chưa đóng</Link></>
-          : <>Đang lọc: Chưa đóng <span className="text-muted-foreground">(Mới và Đang xử lý), mới nhận trước</span></>}
-      </p>
+      <p className="text-sm wrap-anywhere">Đang lọc: {alertFilterSummary(filters, groups, machineName).join(" · ")}
+        <span className="text-muted-foreground">, mới nhận trước</span></p>
       <StillActiveCount />
     </div>
     {notice && <ChangedNotice notice={notice} />}
@@ -165,7 +168,7 @@ function AlertList({ groups }: { groups: GroupNames }) {
     <div ref={region} role="region" aria-label="Danh sách cảnh báo" tabIndex={0}
       className="max-h-[min(70dvh,48rem)] overflow-auto rounded-lg border border-border bg-card [overflow-anchor:none]">
       {page && page.items.length > 0 ? <table className="w-full min-w-[68rem] text-left text-sm">
-        <caption className="sr-only">{caption}</caption>
+        <caption className="sr-only">{filtered ? "Danh sách cảnh báo theo bộ lọc" : "Danh sách cảnh báo chưa đóng"}</caption>
         <thead className="sticky top-0 z-1 bg-muted text-muted-foreground"><tr>
           {canChange && <th scope="col" className="w-10 px-3 py-3">
             <input type="checkbox" aria-label="Chọn tất cả cảnh báo trong trang" data-focus="all" checked={allSelected}
@@ -211,7 +214,9 @@ function AlertList({ groups }: { groups: GroupNames }) {
       </table> : <div className="flex min-h-44 flex-col items-center justify-center gap-3 px-4 py-6 text-center">
         {page ? <>
           <ShieldCheck aria-hidden="true" className="size-6 text-muted-foreground" />
-          <p role="status" className="font-semibold">{empty}</p>
+          <p role="status" className="font-semibold">
+            {cursor ? "Trang này không còn" : "Không có"} cảnh báo nào {filtered ? "khớp bộ lọc." : "chưa đóng."}
+          </p>
         </> : list.isError ? <>
           <FormAlert>{alertErrorMessage(list.error)}</FormAlert>
           <Button variant="outline" onClick={retry}>Thử lại</Button>
@@ -233,8 +238,10 @@ function AlertList({ groups }: { groups: GroupNames }) {
       }}
       onClear={() => choose([])} /></div>}
     {(cursor || page?.next_cursor) && <nav aria-label="Trang của danh sách" className="flex flex-wrap gap-2">
-      {cursor && <Link className={buttonVariants({ variant: "outline" })} to={listPath()}>Về trang đầu</Link>}
-      {page?.next_cursor && <Link className={buttonVariants({ variant: "outline" })} to={listPath(page.next_cursor)}>Trang sau</Link>}
+      {cursor && <Link className={buttonVariants({ variant: "outline" })}
+        to={{ pathname: "/alerts", search: filters.toString() }}>Về trang đầu</Link>}
+      {page?.next_cursor && <Link className={buttonVariants({ variant: "outline" })}
+        to={{ pathname: "/alerts", search: new URLSearchParams([...filters, ["cursor", page.next_cursor]]).toString() }}>Trang sau</Link>}
     </nav>}
   </section>;
 }

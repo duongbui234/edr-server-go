@@ -111,43 +111,12 @@ type Cursor struct {
 	ID           alertcontract.AlertID
 }
 
-// Filter là bộ lọc người dùng chọn, dùng chung cho danh sách và đếm (06.19 mục
-// 9.1). Giá trị zero không lọc gì. Phạm vi nhóm không nằm ở đây.
-type Filter struct {
-	Statuses    []string // Các trạng thái cần lấy, theo tên ở cột alert.status. Rỗng: mọi trạng thái.
-	StillActive bool     // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn (mục 5.3).
-}
-
-// stillActive là điều kiện "đã xử lý nhưng còn tiếp diễn" (06.19 mục 5.3). So số
-// bản tin chứ không so giờ: bản tin bắt đầu giao dịch trước nhưng commit sau lúc
-// đóng sẽ bị bỏ sót. Đúng điều kiện của chỉ mục alert_still_active.
-const stillActive = `a.status = 'resolved' AND a.message_count > a.messages_at_close`
-
-// where dựng mệnh đề WHERE của cảnh báo a thuộc phạm vi và khớp bộ lọc, cùng các
-// tham số của nó. Danh sách và đếm cùng dùng nên hai nơi luôn nói về một tập.
-func (f Filter) where(scope Scope) (string, []any) {
-	where, args := visibleAlert, scope.args()
-	if len(f.Statuses) > 0 {
-		args = append(args, f.Statuses)
-		where += fmt.Sprintf(" AND a.status = ANY ($%d::text[])", len(args))
-		if !slices.ContainsFunc(f.Statuses, func(s string) bool { return s != "new" && s != "in_progress" }) {
-			// Lặp lại điều kiện của chỉ mục alert_open bằng hằng: PostgreSQL chỉ
-			// dùng được chỉ mục một phần khi thấy điều kiện ngay trong câu.
-			where += " AND a.status IN ('new', 'in_progress')"
-		}
-	}
-	if f.StillActive {
-		where += " AND " + stillActive
-	}
-	return where, args
-}
-
 // List đọc một trang cảnh báo trong phạm vi, mới nhận trước (06.19 mục 6.2).
 //
 // Tham số:
 //   - ctx:    hạn và tín hiệu huỷ của lời gọi.
 //   - scope:  phạm vi đã kiểm của người gọi.
-//   - filter: bộ lọc người dùng chọn.
+//   - filter: bộ lọc đã kiểm, zero là không lọc.
 //   - after:  dòng cuối của trang trước, zero cho trang đầu.
 //   - limit:  số dòng của trang, từ 1.
 //

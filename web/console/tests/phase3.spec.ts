@@ -39,7 +39,7 @@ async function login(page: Page, username: string, password: string) {
   await page.getByLabel("Tên đăng nhập").fill(username);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL("/machines");
+  await expect(page).toHaveURL("/alerts"); // Đăng nhập xong Console mở trang Cảnh báo.
 }
 
 // Header cho lệnh ghi gọi thẳng API bằng cookie của context.
@@ -77,7 +77,7 @@ test("Phase 3 · Đăng nhập sai năm lần: trang Cảnh báo có “Tài kho
   await page.getByLabel("Tên đăng nhập").fill(process.env.EDR_CONSOLE_TEST_USERNAME!);
   await page.getByLabel("Mật khẩu", { exact: true }).fill(process.env.EDR_CONSOLE_TEST_PASSWORD!);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page).toHaveURL("/machines");
+  await expect(page).toHaveURL("/alerts");
   const session = await (await context.request.get("/api/v1/auth/session")).json();
   const headers = { Origin: origin, "X-CSRF-Token": session.csrf_token as string };
   try {
@@ -98,7 +98,6 @@ test("Phase 3 · Đăng nhập sai năm lần: trang Cảnh báo có “Tài kho
       await stranger.close();
     }
 
-    await page.getByRole("link", { name: "Cảnh báo", exact: true }).click();
     // Dòng của đúng tài khoản này: cột Thực thể hiện tên đăng nhập.
     const row = page.getByRole("region", { name: "Danh sách cảnh báo" }).getByRole("row").filter({ hasText: "p3-khoa-tam" });
     // Outbox và topic là bất đồng bộ nên bấm Làm mới tới khi cảnh báo tới.

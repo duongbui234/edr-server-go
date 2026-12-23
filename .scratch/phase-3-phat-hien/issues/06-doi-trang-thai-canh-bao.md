@@ -30,8 +30,8 @@ Bằng chứng của các tiêu chí đã đánh dấu (PostgreSQL thật, `-rac
 - Kiểm toán và quyền: `TestSetAlertStatusRecordsWhoChanged`, `TestSetAlertStatusNeedsAuditEvidence`, `TestSetAlertStatusRefusesReadOnly`, `TestSetAlertStatusStaysInsideGroupScope`, `TestSetAlertStatusRefusesBadRequests`.
 - Không tự mở lại, số còn tiếp diễn: `TestStillActiveAlerts`, `alert-status.spec.ts` (đầu trang, cả số 0 và lúc chưa đếm được).
 
-Thêm theo yêu cầu, **đề xuất của người viết, chưa chốt** (06.19 việc mở 10): cảnh báo tài khoản hiện tên đăng nhập thay cho UUID. Identity & Access gửi `username` kèm bản tin khoá tạm, đọc từ bảng tài khoản lúc gửi; không có migration, không có lời gọi mới giữa các service. Kiểm bằng `TestDecodePhase1KeepsUsername`, `TestAccountLockOutbox`, `TestAccountAlertShowsLoginName`, `TestConsoleShowsAccountName`. Cảnh báo ghi từ trước còn hiện UUID tới khi nhận thêm bản tin.
+Thêm theo yêu cầu, **đề xuất của người viết, chưa chốt** (06.19 việc mở 11): cảnh báo tài khoản hiện tên đăng nhập thay cho UUID. Identity & Access gửi `username` kèm bản tin khoá tạm, đọc từ bảng tài khoản lúc gửi; không có migration, không có lời gọi mới giữa các service. Kiểm bằng `TestDecodePhase1KeepsUsername`, `TestAccountLockOutbox`, `TestAccountAlertShowsLoginName`, `TestConsoleShowsAccountName`. Cảnh báo ghi từ trước còn hiện UUID tới khi nhận thêm bản tin.
 
 Đã thử bằng cách phá mã: đổi thứ tự phép kiểm `status_seq` và bỏ phạm vi nhóm ở câu khoá dòng thì `TestSetAlertStatusRefusesStaleViews` và `TestSetAlertStatusStaysInsideGroupScope` hỏng.
 
-Ngoài ticket: ba bài của `alerts.spec.ts` hỏng khi chạy Playwright với Vite dev server (StrictMode gọi API hai lần), cả ở commit trước ticket này. `make console-check` và CI chạy trên bản build, nên không bị.
+Ngoài ticket: vài bài của `alerts.spec.ts` hỏng khi chạy Playwright với Vite dev server (StrictMode gọi API hai lần), kể cả trên `phase3/dot-1` không có thay đổi của ticket này. `make console-check` và CI chạy trên bản build, nên không bị.

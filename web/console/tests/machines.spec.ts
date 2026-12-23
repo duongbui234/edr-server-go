@@ -845,6 +845,14 @@ test("bảng mặc định có sáu cột, ngăn chi tiết có mục thu thập
   await expect(history.nth(1)).toContainText(oldAgent);
   await expect(history.nth(1)).toContainText("Đã thay thế");
   await expect(detailSection(panel, "Trạng thái mã gỡ").locator("p")).toHaveText("Đã xác nhận lưu");
+
+  // Ticket 05 Phase 3: từ Máy mở thẳng danh sách cảnh báo của nó. Liên kết lọc theo ID Máy (gồm cả bản cài cũ)
+  // và lấy mọi trạng thái, nên yêu cầu gửi đi không kèm bộ lọc trạng thái mặc định.
+  await page.route(/\/api\/v1\/alerts(\?.*)?$/, (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
+  const asked = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/alerts");
+  await overview.getByRole("link", { name: "Cảnh báo của Máy này" }).click();
+  await expect(page).toHaveURL(`/alerts?machine_id=${seen.machine_id}&status=all`);
+  expect(new URL((await asked).url()).search).toBe(`?machine_id=${seen.machine_id}`);
 });
 
 // Ticket 23 việc 2 và 4: Agent Phase 0 hiện "Chưa hỗ trợ mã gỡ"; Agent báo mất

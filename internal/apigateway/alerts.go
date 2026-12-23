@@ -1,6 +1,8 @@
 package apigateway
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -8,10 +10,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	alerts "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
@@ -39,14 +45,15 @@ func (g *gateway) registerAlerts() {
 	g.protected(http.MethodGet, alerts.AlertPath, alerts.AlertsRead, g.getAlert)
 }
 
-// listAlerts trả một trang cảnh báo trong phạm vi nhóm của người xem, mới nhận
-// trước. Tham số sai trả 400; Alert Management không trả lời được thì trả 503.
+// listAlerts trả một trang cảnh báo trong phạm vi nhóm của người xem, khớp bộ lọc,
+// mới nhận trước. Tham số sai trả 400; Alert Management, hoặc Agent Management khi
+// lọc theo Máy, không trả lời được thì trả 503.
 //
 // Tham số:
 //   - session: yêu cầu đã gửi Check, cho ID của yêu cầu trong lỗi.
 //   - actor:   danh tính và phạm vi nhóm do Check trả, không lấy gì từ trình duyệt.
 func (g *gateway) listAlerts(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
-	in, ok := alertListQuery(r.URL.RawQuery)
+	in, machineID, ok := alertListQuery(r.URL.RawQuery)
 	if !ok {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
@@ -56,6 +63,20 @@ func (g *gateway) listAlerts(w http.ResponseWriter, r *http.Request, session *ia
 		return
 	}
 	in.Actor = adminActor(actor)
+	if machineID != "" {
+		// Hỏi lại ở mọi trang: quyền có thể vừa đổi và Máy có thể vừa cài lại Agent.
+		installations, err := g.machineAgents(r.Context(), in.Actor, machineID)
+		if err != nil {
+			writeAuthError(w, session.GetRequestId(), auth.Unavailable)
+			return
+		}
+		if len(installations) == 0 {
+			// Không gọi Alert Management: danh sách bản cài rỗng ở đó nghĩa là không lọc.
+			writeJSON(w, http.StatusOK, adminPageJSON[alertJSON]{Items: []alertJSON{}})
+			return
+		}
+		in.Filter.AgentIds = installations
+	}
 	out, err := g.alerts.ListAlerts(r.Context(), in)
 	if err != nil {
 		writeAlertError(w, session.GetRequestId(), err)
@@ -114,51 +135,145 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 	writeJSON(w, http.StatusOK, detail)
 }
 
-// alertListQuery chuyển query của trình duyệt thành yêu cầu danh sách:
+// machineAgents hỏi Agent Management mọi bản cài của một Máy mà người xem được
+// thấy, để lọc cảnh báo theo cả những bản cài cũ (06.19 mục 6.2).
 //
-//   - status: các trạng thái cách nhau bằng dấu phẩy, không lặp. Thiếu là không lọc.
-//   - still_active: chỉ nhận "true", lấy cảnh báo đã xử lý nhưng còn tiếp diễn.
-//   - limit:  cỡ trang, từ 1. Trần do Alert Management kiểm.
+// Tham số:
+//   - ctx:       hạn và tín hiệu huỷ của yêu cầu HTTP.
+//   - actor:     danh tính và phạm vi nhóm do Check trả.
+//   - machineID: UUID Máy đã kiểm khuôn.
+//
+// Trả danh sách rỗng khi Máy không có, ngoài phạm vi hoặc chưa có bản cài nào: ba
+// trường hợp cho cùng một trang rỗng. Trả lỗi khi chưa hỏi được, để người xem
+// không tưởng Máy không có cảnh báo.
+func (g *gateway) machineAgents(ctx context.Context, actor *am.AdminActor, machineID string) ([]string, error) {
+	if g.admin == nil {
+		return nil, errors.New("chưa cấu hình Agent Management")
+	}
+	out, err := g.admin.GetMachine(ctx, &am.GetMachineRequest{Actor: actor, MachineId: machineID})
+	// Chỉ đúng hai cặp mã và lý do này là "người xem không thấy Máy". Lỗi khác,
+	// kể cả PERMISSION_DENIED không có lý do, là sự cố triển khai.
+	code, reason := status.Code(err), rpcerr.Reason(err)
+	if code == codes.PermissionDenied && reason == auth.Forbidden || code == codes.NotFound && reason == auth.NotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var installations []string
+	for _, installation := range out.GetInstallations() { // Agent Management chỉ trả bản cài trong phạm vi.
+		installations = append(installations, installation.GetAgentId())
+	}
+	return installations, nil
+}
+
+// alertListQuery chuyển query của trình duyệt thành yêu cầu danh sách (06.19 mục
+// 6.2). Mọi tham số đều tuỳ chọn:
+//
+//   - status, severity, source: một hoặc nhiều giá trị cách nhau bằng dấu phẩy, không lặp.
+//   - still_active: "true" hoặc "false".
+//   - rule_id, group_id, machine_id: UUID dạng 36 ký tự, khác toàn số 0.
+//   - time_basis: "received" (mặc định) hoặc "event".
+//   - from, to: RFC3339, chính xác tới mili giây.
+//   - q: chuỗi tìm, UTF-8. Độ dài do Alert Management kiểm.
+//   - limit: cỡ trang, từ 1. Trần do Alert Management kiểm.
 //   - cursor: mốc của trang trước, chuyển nguyên vẹn.
 //
-// Trả false khi có tham số lạ, lặp, rỗng hoặc sai kiểu.
-func alertListQuery(raw string) (*alertsv1.ListAlertsRequest, bool) {
+// Trả yêu cầu, ID Máy cần lọc (rỗng là không lọc theo Máy) và false khi có tham
+// số lạ, lặp, rỗng hoặc sai giá trị.
+func alertListQuery(raw string) (*alertsv1.ListAlertsRequest, string, bool) {
 	query, err := url.ParseQuery(raw)
 	if err != nil {
-		return nil, false
+		return nil, "", false
 	}
-	in := &alertsv1.ListAlertsRequest{Filter: &alertsv1.AlertFilter{}}
+	filter := &alertsv1.AlertFilter{}
+	in := &alertsv1.ListAlertsRequest{Filter: filter}
+	machineID := ""
 	for key, values := range query {
 		if len(values) != 1 || values[0] == "" {
-			return nil, false
+			return nil, "", false
 		}
+		value, ok := values[0], true
 		switch key {
 		case "status":
-			for name := range strings.SplitSeq(values[0], ",") {
-				status := alerts.ParseStatus(name)
-				if status == alertsv1.AlertStatus_ALERT_STATUS_UNSPECIFIED || slices.Contains(in.Filter.Statuses, status) {
-					return nil, false
-				}
-				in.Filter.Statuses = append(in.Filter.Statuses, status)
-			}
+			filter.Statuses, ok = enumList(value, alerts.ParseStatus)
+		case "severity":
+			filter.SeverityIds, ok = enumList(value, parseSeverity)
+		case "source":
+			filter.Sources, ok = enumList(value, alerts.ParseSource)
 		case "still_active":
-			if values[0] != "true" { // Muốn không lọc thì bỏ tham số; giá trị khác là gõ sai.
-				return nil, false
-			}
-			in.Filter.StillActive = true
+			filter.StillActive, ok = value == "true", value == "true" || value == "false"
+		case "rule_id":
+			filter.RuleId, ok = value, queryUUID(value)
+		case "group_id":
+			filter.GroupId, ok = value, queryUUID(value)
+		case "machine_id":
+			machineID, ok = value, queryUUID(value)
+		case "time_basis":
+			filter.ByEventTime, ok = value == "event", value == "event" || value == "received"
+		case "from":
+			filter.From, ok = queryTime(value)
+		case "to":
+			filter.To, ok = queryTime(value)
+		case "q":
+			// Byte sai UTF-8 làm việc mã hoá message gRPC hỏng và thành lỗi 503.
+			filter.Query, ok = value, utf8.ValidString(value)
 		case "limit":
-			n, err := strconv.ParseUint(values[0], 10, 32)
-			if err != nil || n == 0 {
-				return nil, false
-			}
-			in.Limit = uint32(n)
+			n, err := strconv.ParseUint(value, 10, 32)
+			in.Limit, ok = uint32(n), err == nil && n != 0
 		case "cursor":
-			in.Cursor = values[0]
+			in.Cursor = value
 		default:
-			return nil, false
+			ok = false
+		}
+		if !ok {
+			return nil, "", false
 		}
 	}
-	return in, true
+	return in, machineID, true
+}
+
+// enumList đọc danh sách giá trị cách nhau bằng dấu phẩy. parse trả giá trị zero
+// khi tên lạ. Trả false khi có tên lạ, tên rỗng hoặc lặp.
+func enumList[T comparable](text string, parse func(string) T) ([]T, bool) {
+	var out []T
+	var zero T
+	for name := range strings.SplitSeq(text, ",") {
+		value := parse(name)
+		if value == zero || slices.Contains(out, value) {
+			return nil, false
+		}
+		out = append(out, value)
+	}
+	return out, true
+}
+
+// parseSeverity đổi "2" tới "5" (mức độ theo OCSF) sang số. Trả 0 với chuỗi khác,
+// kể cả "02".
+func parseSeverity(text string) uint32 {
+	switch text {
+	case "2", "3", "4", "5":
+		return uint32(text[0] - '0')
+	default:
+		return 0
+	}
+}
+
+// queryUUID kiểm một ID trên địa chỉ: đúng dạng 36 ký tự có gạch nối và khác UUID
+// toàn số 0, là giá trị Alert Management hiểu là sai.
+func queryUUID(text string) bool {
+	id, err := uuid.Parse(text)
+	return len(text) == 36 && err == nil && id != uuid.Nil
+}
+
+// queryTime đọc một mốc giờ RFC3339. Trả false khi sai khuôn hoặc mịn hơn mili
+// giây, độ chính xác mà Web Console gửi và hiển thị.
+func queryTime(text string) (*timestamppb.Timestamp, bool) {
+	t, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil || t.Nanosecond()%int(time.Millisecond) != 0 {
+		return nil, false
+	}
+	return timestamppb.New(t), true
 }
 
 // alertJSON là một dòng của danh sách cảnh báo, cũng là phần đầu của chi tiết.

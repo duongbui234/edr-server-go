@@ -136,8 +136,8 @@ paths:
           items: {type: string, enum: [new, in_progress, resolved, false_positive]}
       - name: still_active
         in: query
-        description: true chỉ lấy cảnh báo đã xử lý mà còn tiếp diễn. Chỉ nhận true.
-        schema: {type: boolean, enum: [true]}
+        description: true chỉ lấy cảnh báo đã xử lý mà còn tiếp diễn; false như không truyền.
+        schema: {type: boolean}
       - name: limit
         in: query
         schema: {type: integer, minimum: 1, maximum: 100, default: 50}

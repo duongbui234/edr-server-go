@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	"github.com/duongbui234/edr-server-go/internal/apigateway"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
@@ -57,8 +58,13 @@ type reply struct {
 
 // startConsole dựng Identity & Access trên một database riêng và API Gateway trên
 // HTTPS. Phạm vi nhóm bật bằng bảng fixture, đúng cách lab nghiệm thu làm.
-func (l *lab) startConsole(t *testing.T) console {
+// inventory là Agent Management cho bộ lọc theo Máy; không truyền là không có.
+func (l *lab) startConsole(t *testing.T, inventory ...am.AgentAdministrationServiceClient) console {
 	t.Helper()
+	var machines am.AgentAdministrationServiceClient
+	if len(inventory) > 0 {
+		machines = inventory[0]
+	}
 	database := "iam_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	_, err := serverDB.ExecContext(t.Context(), "CREATE DATABASE "+database+" TEMPLATE edr_identity_access OWNER identity_access_migration")
 	require.NoError(t, err)
@@ -89,7 +95,7 @@ func (l *lab) startConsole(t *testing.T) console {
 	// Đồng hồ tiến một giây mỗi lần đọc, để các lượt đăng nhập của test không bị
 	// ngân sách đăng nhập theo giây chặn.
 	var second atomic.Int64
-	handler, err := apigateway.NewHandler(iam.NewIdentityAccessServiceClient(conn), nil, consoleOrigin, dist,
+	handler, err := apigateway.NewHandler(iam.NewIdentityAccessServiceClient(conn), machines, consoleOrigin, dist,
 		apigateway.WithClock(func() time.Time { return time.Unix(second.Add(1), 0) }),
 		apigateway.WithAlertManagement(l.client(t)))
 	require.NoError(t, err)

@@ -164,7 +164,7 @@ func TestConsoleChangesAlertStatus(t *testing.T) {
 	require.EqualValues(t, 1, active)
 	listed, _ := c.list(t, reader, "?still_active=true")
 	require.Equal(t, []string{ids[2]}, listed)
-	for _, query := range []string{"/alerts/summary?status=new", "/alerts?still_active=false", "/alerts?still_active=1"} {
+	for _, query := range []string{"/alerts/summary?status=new", "/alerts?still_active=1"} {
 		out = c.call(t, reader, http.MethodGet, query, "")
 		require.Equal(t, http.StatusBadRequest, out.status, "%s: %s", query, out.body)
 	}

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	"github.com/duongbui234/edr-server-go/internal/apigateway"
@@ -43,14 +44,34 @@ func (c *alertClient) GetAlert(_ context.Context, in *alertsv1.GetAlertRequest, 
 	return c.detail, c.err
 }
 
+// machineClient giả Agent Management cho bộ lọc theo Máy: ghi lại yêu cầu cuối và
+// trả câu trả lời đặt sẵn.
+type machineClient struct {
+	am.AgentAdministrationServiceClient                        // Nhúng để các RPC khác vẫn thoả interface.
+	machine                             *am.GetMachineResponse // Hồ sơ Máy trả về.
+	err                                 error                  // Lỗi trả thay cho hồ sơ, nếu có.
+	get                                 *am.GetMachineRequest  // Yêu cầu gần nhất; nil là Gateway chưa hỏi.
+}
+
+// GetMachine lưu yêu cầu rồi trả machine và err đã đặt.
+func (c *machineClient) GetMachine(_ context.Context, in *am.GetMachineRequest, _ ...grpc.CallOption) (*am.GetMachineResponse, error) {
+	c.get = in
+	return c.machine, c.err
+}
+
 // alertGateway dựng Gateway với Identity & Access giả cho phép action và Alert
 // Management giả, rồi trả hàm gọi GET. client nil là chưa cấu hình Alert Management.
-func alertGateway(t *testing.T, action string, client alertsv1.AlertManagementServiceClient) func(path string) *httptest.ResponseRecorder {
+// admin là Agent Management giả cho bộ lọc theo Máy; không truyền là chưa cấu hình.
+func alertGateway(t *testing.T, action string, client alertsv1.AlertManagementServiceClient, admin ...am.AgentAdministrationServiceClient) func(path string) *httptest.ResponseRecorder {
 	t.Helper()
 	dist := t.TempDir()
 	writeConsoleIndex(t, dist)
 	auth := eventAuth{decision: iam.CheckDecision_CHECK_DECISION_ALLOWED, role: "read_only", action: action}
-	handler, err := apigateway.NewHandler(auth, nil, "https://console.test", dist, apigateway.WithAlertManagement(client))
+	var machines am.AgentAdministrationServiceClient
+	if len(admin) > 0 {
+		machines = admin[0]
+	}
+	handler, err := apigateway.NewHandler(auth, machines, "https://console.test", dist, apigateway.WithAlertManagement(client))
 	require.NoError(t, err)
 	return func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -109,6 +130,96 @@ func TestListAlertsJSON(t *testing.T) {
 	require.Empty(t, client.list.GetFilter().GetStatuses())
 }
 
+// TestListAlertsPassesFilters kiểm mọi tham số lọc của 06.19 mục 6.2 tới Alert
+// Management đúng trường, đúng giá trị.
+func TestListAlertsPassesFilters(t *testing.T) {
+	client := &alertClient{page: &alertsv1.ListAlertsResponse{}}
+	get := alertGateway(t, "alerts.read", client)
+
+	w := get("/api/v1/alerts?status=resolved&severity=4,5&source=rule,ioc&still_active=true" +
+		"&rule_id=95cc45e3-2ee4-4615-ab55-058b2a4f2654&group_id=fa20ef1f-b339-4a30-a6bf-674c8416b2e2" +
+		"&time_basis=event&from=2026-12-21T09:00:00%2B07:00&to=2026-12-22T00:00:00.000Z&q=KT+01%25")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.True(t, proto.Equal(&alertsv1.AlertFilter{
+		Statuses:    []alertsv1.AlertStatus{alertsv1.AlertStatus_ALERT_STATUS_RESOLVED},
+		SeverityIds: []uint32{4, 5},
+		Sources:     []alertsv1.AlertSource{alertsv1.AlertSource_ALERT_SOURCE_RULE, alertsv1.AlertSource_ALERT_SOURCE_IOC},
+		StillActive: true,
+		RuleId:      "95cc45e3-2ee4-4615-ab55-058b2a4f2654",
+		GroupId:     "fa20ef1f-b339-4a30-a6bf-674c8416b2e2",
+		ByEventTime: true,
+		From:        timestamppb.New(time.Date(2026, 12, 21, 2, 0, 0, 0, time.UTC)),
+		To:          timestamppb.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)),
+		Query:       "KT 01%",
+	}, client.list.GetFilter()), client.list.GetFilter())
+
+	w = get("/api/v1/alerts?still_active=false&time_basis=received")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.True(t, proto.Equal(&alertsv1.AlertFilter{}, client.list.GetFilter()), client.list.GetFilter())
+}
+
+// TestListAlertsByMachine kiểm bộ lọc theo Máy: Gateway hỏi Agent Management các
+// bản cài trong phạm vi người xem rồi lọc theo đủ số đó, và không gọi Alert
+// Management với danh sách rỗng, vì rỗng nghĩa là không lọc.
+func TestListAlertsByMachine(t *testing.T) {
+	const machineID = "c0c9a2f6-5b0e-4a55-9d1a-1d3b8a0f9e21"
+	const path = "/api/v1/alerts?machine_id=" + machineID
+	const empty = `{"items":[],"next_cursor":null}`
+	installed := &am.GetMachineResponse{Installations: []*am.MachineInstallation{
+		{AgentId: "6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11"}, // Bản cài đang dùng.
+		{AgentId: "0c6f2b7d-9a51-4e3e-b0c4-5f2d8e1a7c33"}, // Bản cài trước khi cài lại Agent.
+	}}
+
+	t.Run("mọi bản cài của Máy, theo quyền của người xem", func(t *testing.T) {
+		client := &alertClient{page: &alertsv1.ListAlertsResponse{Alerts: []*alertsv1.Alert{sampleAlert}}}
+		admin := &machineClient{machine: installed}
+		w := alertGateway(t, "alerts.read", client, admin)(path)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), sampleID)
+		require.Equal(t, machineID, admin.get.GetMachineId())
+		require.Equal(t, []string{"fa20ef1f-b339-4a30-a6bf-674c8416b2e2"}, admin.get.GetActor().GetGroupIds())
+		require.Equal(t, []string{"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11", "0c6f2b7d-9a51-4e3e-b0c4-5f2d8e1a7c33"},
+			client.list.GetFilter().GetAgentIds())
+	})
+
+	// Máy không có, ngoài phạm vi hay chưa có bản cài nào đều cho cùng một trang rỗng.
+	for _, tt := range []struct {
+		name  string
+		admin *machineClient
+	}{
+		{"Máy ngoài phạm vi", &machineClient{err: rpcerr.New(codes.PermissionDenied, "agent-management.edr", "FORBIDDEN", "bí mật")}},
+		{"không có Máy", &machineClient{err: rpcerr.New(codes.NotFound, "agent-management.edr", "NOT_FOUND", "bí mật")}},
+		{"không có bản cài nào", &machineClient{machine: &am.GetMachineResponse{}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &alertClient{page: &alertsv1.ListAlertsResponse{Alerts: []*alertsv1.Alert{sampleAlert}}}
+			w := alertGateway(t, "alerts.read", client, tt.admin)(path)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			require.JSONEq(t, empty, w.Body.String())
+			require.Nil(t, client.list)
+		})
+	}
+
+	// Chưa hỏi được thì báo lỗi: trang rỗng sẽ khiến người xem tưởng Máy không có cảnh báo.
+	for _, tt := range []struct {
+		name  string
+		admin []am.AgentAdministrationServiceClient
+	}{
+		{"Agent Management dừng", []am.AgentAdministrationServiceClient{&machineClient{err: status.Error(codes.Unavailable, "bí mật")}}},
+		{"từ chối vì lý do khác", []am.AgentAdministrationServiceClient{&machineClient{err: status.Error(codes.PermissionDenied, "bí mật")}}},
+		{"chưa cấu hình Agent Management", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &alertClient{page: &alertsv1.ListAlertsResponse{}}
+			w := alertGateway(t, "alerts.read", client, tt.admin...)(path)
+			require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), `"code":"TEMPORARILY_UNAVAILABLE"`)
+			require.NotContains(t, w.Body.String(), "bí mật")
+			require.Nil(t, client.list)
+		})
+	}
+}
+
 // TestGetAlertJSON kiểm khuôn JSON của trang chi tiết, gồm chỗ chưa biết nhóm hay
 // tên Máy và bản tin chỉ báo còn tiếp diễn.
 func TestGetAlertJSON(t *testing.T) {
@@ -143,10 +254,16 @@ func TestAlertRoutesRefuseBadInput(t *testing.T) {
 	get := alertGateway(t, "alerts.read", client)
 	for _, path := range []string{
 		"/api/v1/alerts?status=", "/api/v1/alerts?status=open", "/api/v1/alerts?status=new,", "/api/v1/alerts?status=new,new",
-		"/api/v1/alerts?status=new&status=resolved", "/api/v1/alerts?severity=3", "/api/v1/alerts?limit=0",
+		"/api/v1/alerts?status=new&status=resolved", "/api/v1/alerts?risk_score=40", "/api/v1/alerts?limit=0",
+		"/api/v1/alerts?severity=1", "/api/v1/alerts?severity=6", "/api/v1/alerts?severity=high", "/api/v1/alerts?severity=3,3",
+		"/api/v1/alerts?source=agent", "/api/v1/alerts?source=rule,rule", "/api/v1/alerts?still_active=1",
+		"/api/v1/alerts?rule_id=T1110", "/api/v1/alerts?rule_id=00000000-0000-0000-0000-000000000000",
+		"/api/v1/alerts?group_id=ke-toan", "/api/v1/alerts?machine_id=KT-01", "/api/v1/alerts?agent_id=6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11",
+		"/api/v1/alerts?time_basis=created", "/api/v1/alerts?from=2026-12-21", "/api/v1/alerts?to=2026-12-21T00:00:00.000001Z",
+		"/api/v1/alerts?q=", "/api/v1/alerts?q=%ff%fe", "/api/v1/alerts?q=ab&q=cd",
 		"/api/v1/alerts?limit=-1", "/api/v1/alerts?limit=nhiều", "/api/v1/alerts?cursor=", "/api/v1/alerts?%zz",
 		"/api/v1/alerts/" + strings.ToUpper(sampleID), "/api/v1/alerts/123", "/api/v1/alerts/" + sampleID + "?format=stix",
-		"/api/v1/alerts?still_active=false", "/api/v1/alerts?still_active=", "/api/v1/alerts/summary?status=new",
+		"/api/v1/alerts?still_active=", "/api/v1/alerts/summary?status=new",
 	} {
 		w := get(path)
 		require.Equal(t, http.StatusBadRequest, w.Code, path)

@@ -37,14 +37,15 @@ func NewServer(store *Store, log *slog.Logger) *Server {
 	return &Server{store: store, log: log}
 }
 
-// ListAlerts trả một trang cảnh báo trong phạm vi của actor, mới nhận trước.
-// Bộ lọc vắng mặt nghĩa là không lọc. Trả các mã lỗi ghi ở proto.
+// ListAlerts trả một trang cảnh báo trong phạm vi của actor, khớp bộ lọc, mới
+// nhận trước. Trường lọc vắng mặt nghĩa là không lọc. Trả các mã lỗi ghi ở proto.
 func (s *Server) ListAlerts(ctx context.Context, req *alertsv1.ListAlertsRequest) (*alertsv1.ListAlertsResponse, error) {
 	who, err := newViewer(req.GetActor())
 	if err != nil {
 		return nil, err
 	}
-	filter, err := listFilter(req.GetFilter())
+	// Bộ lọc kiểm lại ở mọi trang: mốc trang không mang theo bộ lọc hay phạm vi.
+	filter, err := newFilter(req.GetFilter())
 	if err != nil {
 		return nil, err
 	}
@@ -71,21 +72,6 @@ func (s *Server) ListAlerts(ctx context.Context, req *alertsv1.ListAlertsRequest
 		if out.NextCursor, err = encodeCursor(next); err != nil {
 			return nil, status.Error(codes.Internal, "không dựng được mốc trang sau")
 		}
-	}
-	return out, nil
-}
-
-// listFilter đổi bộ lọc của hợp đồng sang bộ lọc của kho, dùng chung cho danh
-// sách và đếm. Trả INVALID_ARGUMENT khi có giá trị ngoài hợp đồng: bỏ qua nó sẽ
-// trả nhiều hơn điều người gọi tưởng.
-func listFilter(in *alertsv1.AlertFilter) (Filter, error) {
-	out := Filter{StillActive: in.GetStillActive()}
-	for _, value := range in.GetStatuses() {
-		name := contract.StatusName(value)
-		if name == "" {
-			return Filter{}, status.Error(codes.InvalidArgument, "trạng thái trong bộ lọc không hợp lệ")
-		}
-		out.Statuses = append(out.Statuses, name)
 	}
 	return out, nil
 }

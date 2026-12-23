@@ -159,12 +159,14 @@ export function alertMachine({ agent_count, latest_hostname }: Alert): string {
   return agent_count > 1 ? `${name} và ${number.format(agent_count - 1)} Máy khác` : name;
 }
 
-// Đường dẫn đọc một trang danh sách với bộ lọc mở sẵn "chưa đóng", hoặc danh sách cảnh báo đã xử lý mà
-// còn tiếp diễn khi stillActive. cursor là mốc API đã cấp cho trang sau, null là trang đầu; nó là chuỗi mờ,
-// chỉ chuyển lại nguyên vẹn.
-export function alertListPath(cursor: string | null, stillActive = false): `/${string}` {
-  const query = new URLSearchParams(stillActive ? { still_active: "true" } : { status: "new,in_progress" });
-  if (cursor) query.set("cursor", cursor);
+// Đường dẫn API đọc trang danh sách ứng với địa chỉ của trang Cảnh báo: cùng tên tham số, trừ hai điểm chỉ
+// Console hiểu (xem filter-params.ts): không nói trạng thái là "chưa đóng", status=all là mọi trạng thái.
+// Tham số khác, kể cả cursor, chuyển nguyên vẹn để API trả lỗi khi địa chỉ sai thay vì bỏ qua một bộ lọc.
+export function alertListPath(page: URLSearchParams): `/${string}` {
+  const query = new URLSearchParams(page);
+  const status = query.get("status");
+  if (status === "all") query.delete("status");
+  else if (status === null && query.get("still_active") !== "true") query.set("status", "new,in_progress");
   return `/alerts?${query}`;
 }
 
@@ -206,7 +208,7 @@ export function pulseBuckets(pulses: readonly AlertPulse[]): PulseBucket[] {
 const alertErrors: Readonly<Record<string, string>> = {
   ALERT_NOT_FOUND: "Không tìm thấy cảnh báo. Cảnh báo có thể đã hết hạn lưu hoặc nằm ngoài nhóm bạn được xem.",
   ALERT_QUERY_TIMEOUT: "Chưa đọc được cảnh báo. Lượt đọc vượt quá 5 giây, hãy thử lại.",
-  INVALID_REQUEST: "Địa chỉ trang không hợp lệ. Hãy về trang đầu của danh sách.",
+  INVALID_REQUEST: "Bộ lọc hoặc địa chỉ trang không hợp lệ. Hãy đặt lại bộ lọc.",
 };
 
 // Ánh xạ lỗi sang lời nhắn. Lỗi máy chủ và phản hồi sai khuôn mở đầu bằng "Chưa đọc được cảnh báo" để

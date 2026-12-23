@@ -189,7 +189,8 @@ test("Read-only không có ô chọn và không có nút ghi nào", async ({ pag
   const server = await serve(page, "read_only");
   await page.goto("/alerts");
   await expect(page.getByRole("link", { name: "Cảnh báo 1" })).toBeVisible();
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  // Form lọc vẫn có ô đánh dấu; bảng thì không có ô chọn nào.
+  await expect(page.getByRole("region", { name: "Danh sách cảnh báo" }).getByRole("checkbox")).toHaveCount(0);
   await page.getByRole("link", { name: "Cảnh báo 1" }).click();
   await expect(page.getByRole("heading", { name: "Lịch sử trạng thái" })).toBeVisible();
   await expect(form(page)).toHaveCount(0);
@@ -200,8 +201,8 @@ test("đầu trang luôn hiện số còn tiếp diễn, kể cả số 0, và b
   await page.clock.install({ time: new Date(now) });
   const server = await serve(page);
   await page.goto("/alerts");
-  const count = page.getByRole("link", { name: /Đã xử lý mà còn tiếp diễn/ });
-  await expect(count).toHaveText("Đã xử lý mà còn tiếp diễn: 0");
+  const count = page.getByRole("link", { name: /Đã xử lý còn tiếp diễn/ });
+  await expect(count).toHaveText("Đã xử lý còn tiếp diễn: 0");
 
   server.stillActive = 2;
   server.closed = [
@@ -209,18 +210,18 @@ test("đầu trang luôn hiện số còn tiếp diễn, kể cả số 0, và b
     alert(8, { status: "resolved", status_seq: 2, events_after_close: 0 }),
   ];
   await page.clock.fastForward(30_000);
-  await expect(count).toHaveText("Đã xử lý mà còn tiếp diễn: 2");
+  await expect(count).toHaveText("Đã xử lý còn tiếp diễn: 2");
   await count.click();
-  await expect(page.getByText("Đang lọc: Đã xử lý mà còn tiếp diễn")).toBeVisible();
-  await expect(count).toHaveText("Đã xử lý mà còn tiếp diễn: 2");
+  await expect(page.getByText("Đang lọc: Đã xử lý còn tiếp diễn")).toBeVisible();
+  await expect(count).toHaveText("Đã xử lý còn tiếp diễn: 2");
   await expect(page.getByRole("row").nth(1)).toContainText("còn 1.200 lần sau khi đóng");
   await expect(page.getByRole("row").nth(2)).toContainText("còn tiếp diễn sau khi đóng");
-  await page.getByRole("link", { name: "Về danh sách chưa đóng" }).click();
+  await page.getByRole("button", { name: "Đặt lại" }).click();
   await expect(page.getByText("Đang lọc: Chưa đóng")).toBeVisible();
 
   server.stillActive = null;
   await page.reload();
-  await expect(count).toHaveText("Đã xử lý mà còn tiếp diễn: chưa đếm được");
+  await expect(count).toHaveText("Đã xử lý còn tiếp diễn: chưa đếm được");
 });
 
 test("chi tiết kể ai đã đổi, và mở lại được cảnh báo đã đóng", async ({ page }) => {
