@@ -41,7 +41,7 @@ Giới hạn còn lại:
 - Đọc gọn chỉ giữ 5 sự kiện mỗi thực thể, nên Máy mới xuất hiện giữa đợt dò có thể chưa vào cảnh báo cho tới khi đoạn đó được quét lại.
 - Đoạn đọc gọn có nhiều thực thể hơn số dòng giữ được (M = 5.000, hoặc phần phản hồi của luật) thì một số thực thể không có cảnh báo trong đoạn đó; khoảng trống `overflow` phủ cả đoạn. (Review đợt 2: trước đó hơn 1.000 thực thể làm luật đọc lỗi và không ai được báo.) Kiểm bằng `TestScanCompactStaysWithinTheResponseLimit`, `TestScanReportsRulesThatMatchTooMuch`, `TestScanCountsUnderTheResultLimit`.
 - Cảnh báo hệ thống "chưa phủ hết" làm ở ticket 14.
-- Bài dò dồn dập mất khoảng 4 phút vì câu đếm thật đọc cả cửa sổ 10 phút ở mỗi chu kỳ.
+- Bài dò dồn dập mất khoảng 3,5 phút trên máy phát triển. Đo khi sửa review đợt 2: ClickHouse chiếm khoảng 4/5 thời gian, vì câu đếm thật đọc cả cửa sổ 10 phút ở mỗi chu kỳ; nạp dữ liệu dần theo phút không nhanh hơn đáng kể. Muốn ngắn hơn nhiều thì phải bỏ bớt chu kỳ, hoặc giảm tốc độ dò, độ dài cuộc dò hay trần bộ nhớ, tức làm yếu tiêu chí 1, nên bài giữ nguyên.
 
 Không có ca lab cho đợt dò dồn dập (tốn nhiều phút CI): nó được kiểm ở `test/integration/detection_engine_flood_test.go` và `TestEngineReadsCompactWhenOneSecondMatchesTooMuch`. Chưa chạy lab nào trên máy này.
 

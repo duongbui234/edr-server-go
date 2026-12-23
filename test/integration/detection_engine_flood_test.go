@@ -78,6 +78,11 @@ func TestEngineReadsCompactWhenOneSecondMatchesTooMuch(t *testing.T) {
 // chạy hết việc của làn lọc và làn đếm bằng đúng các bước của vòng quét (nhận việc,
 // lát, Read, ghi hoặc trả lỗi). Vì vậy kết quả không phụ thuộc máy chạy nhanh chậm;
 // thời gian và bộ nhớ chỉ được ghi ra để tham khảo, không kiểm.
+//
+// Bài mất vài phút và không rút ngắn được mà không bỏ bớt điều nó kiểm: khoảng bốn
+// phần năm thời gian là câu đếm thật đọc cả cửa sổ 10 phút ở mỗi chu kỳ, và kho chỉ
+// vượt trần bộ nhớ thật sau khoảng 8 phút dò. Đừng giảm tốc độ dò, độ dài cuộc dò,
+// trần bộ nhớ hay số chu kỳ để chạy nhanh hơn.
 func TestFloodOfFailedLogonsAlertsAtOnceAndLeavesOneGap(t *testing.T) {
 	t.Parallel()
 	const (
@@ -272,7 +277,7 @@ func TestFloodOfFailedLogonsAlertsAtOnceAndLeavesOneGap(t *testing.T) {
 	require.Equal(t, from.Add(seconds*time.Second), gapTo.UTC(), "khoảng trống kéo tới hết cuộc dò")
 
 	store.queryAsAdmin(t, `SYSTEM FLUSH LOGS`)
-	memory := store.queryAsAdmin(t, `SELECT type, query LIKE '%LIMIT 5 BY%' AS compact, count(), formatReadableSize(max(memory_usage)), max(query_duration_ms)
+	memory := store.queryAsAdmin(t, `SELECT type, (query LIKE '%LIMIT 5 BY%' OR query LIKE '%reported AS%') AS compact, count(), formatReadableSize(max(memory_usage)), max(query_duration_ms)
 		FROM system.query_log WHERE user = 'edr_detection' AND type != 'QueryStart' GROUP BY type, compact ORDER BY type, compact FORMAT TSV`)
 	t.Logf("cả %d chu kỳ: %v; khoảng trống từ giây %v; %d lần đọc gọn; lâu nhất: đọc thường %v, đọc gọn %v\nquery_log (loại, đọc gọn, số câu, bộ nhớ lớn nhất, ms lâu nhất):\n%s",
 		seconds/int(cycle/time.Second)+2, elapsed.Round(time.Second), gapFrom.Sub(from), compactReads, slowest[false], slowest[true], memory)
