@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 6 ở mục 14: luật lọc và luật đếm chạy trọn tới topic `alert`. Của bước 7 đã có phần xem và phần viết: trang Luật cho xem, tạo, sửa và nhân bản luật. Chưa có đổi chế độ luật, quét bù và chạy thử.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 6 ở mục 14: luật lọc và luật đếm chạy trọn tới topic `alert`. Của bước 7 đã có phần xem, phần viết và phần đổi chế độ: trang Luật cho xem, tạo, sửa, nhân bản luật, và chạy thử trên sự kiện mới, bật, tạm dừng, chạy lại. Chưa có quét bù và chạy thử trên dữ liệu cũ.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -41,6 +41,8 @@
 **Thay đổi 23/12/2026** Triển khai phần xem của bước 7 ở mục 14 (ticket 08): RPC `ListRules` và `GetRule`, tuyến `/api/v1/rules`, trang Luật chỉ đọc, cặp khoá nội bộ thứ hai. Các lựa chọn dưới đây là **đề xuất của người viết, chưa chốt**: (1) `RuleHealth` thêm `behind = 6`, do Detection engine tính bằng đồng hồ kho, vì trình duyệt không có đồng hồ đó. Sửa theo: mục 10. (2) Cặp khoá nhận lời gọi nằm ở thư mục con `server/` của cùng volume, nên volume đang chạy nhận được khi `internal-ca-init` chạy lại, không phải thêm volume. Sửa theo: mục 12. (3) Trang cảnh báo chỉ mở luật từ cảnh báo có nơi phát hiện là luật hoặc lớp bảo vệ trên máy. Sửa theo: mục 10, việc mở 16. Khối Protobuf của mục 10 tách làm hai: khối đầu chép từ `proto/` và được `make proto-sync` đối chiếu, khối sau giữ phần chưa làm. Dòng này giải quyết phần "Chưa sửa theo: mục 10 và 12" của dòng chốt hai cặp khoá. Sửa theo: dòng trạng thái, mục 10, 12–14, việc mở 12 và 16; 04.3, 06.23, README của thư mục. Chưa sửa theo: các RPC ghi và kiểm toán của mục 10 (ticket 09, 10); lý do và đoạn giờ của từng khoảng trống trên trang Luật ở mục 7 (ticket 12).
 
 **Thay đổi 23/12/2026** Triển khai phần viết của bước 7 ở mục 14 (người dùng, 23/12/2026, giao ticket 09): RPC `CreateRule`, `AddRuleVersion`, `CheckQuery`, ba tuyến ghi ở API Gateway và trang soạn luật; không đổi lược đồ. Những chỗ bản đã duyệt chưa nói là **đề xuất của người viết, chưa chốt**: (1) Nội dung sai trả `QUERY_INVALID` hoặc `CONTENT_INVALID` kèm mọi chỗ sai một lượt; truy vấn quá 8.192 ký tự cũng là một chỗ sai (`QUERY_TOO_LONG`). Sửa theo: mục 10. (2) Ba tuyến REST và mã HTTP của từng lỗi. Sửa theo: mục 10. (3) Mọi yêu cầu ghi bị từ chối có một dòng kiểm toán kèm lý do, `CheckQuery` thì không. Sửa theo: mục 10. (4) Luật đếm không nhận "mỗi sự kiện một cảnh báo", nên không lưu được `group_by = 'event'`; trường thực thể để trống thì server điền trường sau `by`. Sửa theo: mục 10. (5) Sửa luật đặt lại `failures` và `last_error`, để bản sửa chạy ngay chứ không chờ giờ thử lại. Sửa theo: mục 3.2. (6) Giá trị mặc định của luật mới trên Console. Sửa theo: mục 10. Khối Protobuf đầu của mục 10 chép lại từ `proto/`. Sửa theo thêm: dòng trạng thái, mục 13, 14; 04.3 mục 1, 8.1, 9.10 và 11. Chưa sửa theo: đổi chế độ (ticket 10); `DeleteRule` chưa thuộc ticket nào; quét bù phần đã lỗi sau khi sửa luật (ticket 12).
+
+**Thay đổi 23/12/2026** Triển khai phần đổi chế độ của bước 7 ở mục 14 (người dùng, 23/12/2026, giao ticket 10 của đợt 2): RPC `SetRuleMode`, tuyến `POST /api/v1/rules/{rule_id}/mode`, nút đổi chế độ ở trang chi tiết luật; không đổi lược đồ. Phát hiện đồng hồ kho lùi bằng mốc cao nhất của mọi luật làm theo việc mở 15 **đã chốt**. Những chỗ bản đã duyệt chưa nói là **đề xuất của người viết, chưa chốt**: (1) Các bước đổi chế độ được làm; chạy lại đặt `failures`, `last_error` về rỗng; không có khoảng trống khi mốc an toàn chưa qua mốc cũ. Sửa theo: mục 3.2. (2) Ngoài lúc nhận việc, so mốc cả ở một vòng canh mỗi giây (cho lúc không lô nào được nhận) và trước khi bật hay chạy lại luật; lùi mốc xong thì trả việc của lô. Sửa theo: mục 4.1, 6.1, 6.4, 9, việc mở 15. (3) Luật nào chiếm chỗ trong trần, kiểm lúc nào, xếp hàng bằng khoá gì. Sửa theo: mục 4.7, 11. (4) Mã lỗi và hành động kiểm toán của việc đổi chế độ; hạn 3 giây khi đọc mốc an toàn; `Rule` thêm `resume_mode = 9`. Sửa theo: mục 10, 11. Sửa theo thêm: dòng trạng thái, mục 13, 14; 04.3 mục 9.10. Chưa sửa theo: chạy thử trên dữ liệu cũ (ticket 11); quét bù và việc console hỏi ngay có quét bù không khi chạy lại (mục 3.2, ticket 12); xoá luật; ca lab 6 ở mục 13 vẫn chèn luật bằng SQL.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -154,10 +156,11 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
 | Chạy thử ↔ Bật | Giữ nguyên | `version_since` bằng mốc. Mỗi chế độ có sổ khớp riêng |
 | Sửa luật | Giữ nguyên, nên không có đoạn nào bị bỏ khi chuyển phiên bản | `version_since` bằng mốc. Sự kiện đã khớp ở phiên bản cũ không báo lại. `failures` và `last_error` về rỗng (**đề xuất của người viết, chưa chốt**) |
 | Tạm dừng | Đứng yên | Dòng `live` chuyển `stopped`. Khoảng trống của luật nằm chờ, không quét |
-| Chạy lại | Mốc an toàn hiện tại | Đoạn đã bỏ qua thành khoảng trống chờ người quyết (mục 7). Console hỏi ngay có quét bù không; chưa trả lời thì trang Luật vẫn hiện "còn 3 giờ chưa quét". `version_since` bằng mốc mới, `live_since` giữ nguyên |
+| Chạy lại | Mốc an toàn hiện tại | Đoạn đã bỏ qua thành khoảng trống chờ người quyết (mục 7). Console hỏi ngay có quét bù không; chưa trả lời thì trang Luật vẫn hiện "còn 3 giờ chưa quét". `version_since` bằng mốc mới, `live_since` giữ nguyên. `failures` và `last_error` về rỗng; mốc an toàn chưa qua mốc cũ thì mốc đứng yên và không có khoảng trống (**đề xuất của người viết, chưa chốt**) |
 | Xoá luật SOC | Dừng hẳn | Dòng `live` chuyển `stopped`, khoảng trống chưa xong chuyển `skipped` |
 
 - Mọi thao tác tăng `change_seq`, đặt giờ chạy kế tiếp bằng hiện tại và ghi kiểm toán trong cùng giao dịch. Kết quả của lượt đang chạy bằng nội dung cũ bị bỏ (mục 6.2).
+- **Bước đổi chế độ được làm** (**đề xuất của người viết, chưa chốt**): Nháp → Chạy thử hoặc Bật; Chạy thử ↔ Bật; Chạy thử, Bật → Tạm dừng; Tạm dừng → Chạy thử hoặc Bật, console mặc định về chế độ trước. Đổi sang chế độ đang có, đưa về Nháp, tạm dừng luật Nháp, hay đổi chế độ luật `language = 'none'` đều bị từ chối.
 - **Bật luật chưa từng chạy thử** (Q9) không bị cấm, vì lúc đang bị tấn công cần bật ngay. Server trả `FAILED_PRECONDITION` (`RULE_NOT_TRIALLED`) cho tới khi yêu cầu có `confirm_untrialled`; console hỏi lại rồi mới gửi cờ này. Đặt ở server để lời gọi API trực tiếp cũng phải xác nhận. Cột `trialled_at` ghi lần đầu luật vào Chạy thử hoặc có một lượt chạy thử trên dữ liệu cũ xong; sửa luật không xoá cột này. Chỉ bước Nháp → Bật mới hỏi, chạy lại sau tạm dừng thì không.
 - Bật luật và chạy lại cần đọc mốc an toàn từ kho. ClickHouse đang dừng thì hai thao tác này trả `UNAVAILABLE`.
 - **Chạy thử trên dữ liệu cũ** (1 đến 7 ngày) dùng cùng mã với chạy thật, ghi vào sổ riêng `preview:<mã lượt>` và dừng ở 10.000 kết quả. Kết quả giữ 7 ngày.
@@ -223,8 +226,8 @@ mốc      10:00:00 ── đứng yên ── 10:00:00 ─► 10:00:04
 - Mốc an toàn chưa qua mốc của luật thì lượt đó không đọc gì.
 - Kho đặt `ingest_time` lúc bắt đầu xử lý khối dữ liệu, tức sau khi đã nhận xong khối đó. Event sink gửi chậm thì giờ ghi kho cũng muộn theo nên không gây bỏ sót. Phần nguy hiểm là lúc kho ghi chậm sau khi đã đặt giờ.
 - INSERT bị treo giữ mốc đứng yên. Mốc chậm quá mức thì có cảnh báo hệ thống (mục 8.3).
-- **Đồng hồ kho bị chỉnh lùi** thì dòng mới mang giờ ghi kho nhỏ hơn mốc của luật và sẽ bị bỏ sót. Dấu hiệu là mốc an toàn nhỏ hơn mốc của luật quá 1 giây, vì bình thường mốc an toàn chỉ tiến. Chỉ cần một luật thấy dấu hiệu này, Detection engine đưa mốc của **mọi** luật về trước chỗ đồng hồ lùi tới (mục 6.4), đọc lại từ đó và báo cảnh báo hệ thống. Luật chu kỳ dài không tự thấy được: đồng hồ lùi 30 giây thì 60 giây sau mốc an toàn đã vượt mốc của nó. Phần đọc lại không bị tính hai lần nhờ sổ khớp.
-- Có bốn trường hợp không tự xử lý đủ: bước lùi ngắn hơn một chu kỳ quét của luật chạy dày nhất; đồng hồ lùi rồi đuổi kịp trong lúc Detection engine đang dừng; đồng hồ kho cùng đồng hồ PostgreSQL lùi một lượt (hai kho chung máy) rồi hơn 1 giờ sau mới đọc lại được kho; và chỉ luật đang tạm dừng, hoặc còn bị một tiến trình đã chết giữ, có mốc trước đồng hồ mới, nên không lượt quét nào so với mốc đó trước khi đồng hồ đuổi kịp (việc mở 15). Máy chủ kho cần cấu hình NTP chỉnh dần thay vì nhảy. Biết đồng hồ đã nhảy thì quét lại đoạn đó bằng tay (mục 7).
+- **Đồng hồ kho bị chỉnh lùi** thì dòng mới mang giờ ghi kho nhỏ hơn mốc của luật và sẽ bị bỏ sót. Dấu hiệu là mốc an toàn nhỏ hơn **mốc cao nhất của mọi luật** quá 1 giây, vì bình thường mốc an toàn chỉ tiến. Mốc cao nhất gồm cả luật đang tạm dừng và luật còn bị một tiến trình đã chết giữ, vốn không lượt quét nào đọc (**đã chốt**, người dùng, 23/12/2026, việc mở 15). Mốc được so ở ba chỗ: lúc nhận việc; mỗi giây một lần bởi vòng canh đồng hồ, cho lúc không có việc nào nhận được; và trước khi bật hay chạy lại một luật. Hai chỗ sau là **đề xuất của người viết, chưa chốt**. Thấy dấu hiệu thì Detection engine đưa mốc của **mọi** luật về trước chỗ đồng hồ lùi tới (mục 6.4), đọc lại từ đó và báo cảnh báo hệ thống. Luật chu kỳ dài không tự thấy được: đồng hồ lùi 30 giây thì 60 giây sau mốc an toàn đã vượt mốc của nó. Phần đọc lại không bị tính hai lần nhờ sổ khớp.
+- Có ba trường hợp không tự xử lý đủ: bước lùi ngắn hơn một chu kỳ quét của luật chạy dày nhất; đồng hồ lùi rồi đuổi kịp trong lúc Detection engine đang dừng; và đồng hồ kho cùng đồng hồ PostgreSQL lùi một lượt (hai kho chung máy) rồi hơn 1 giờ sau mới đọc lại được kho. Máy chủ kho cần cấu hình NTP chỉnh dần thay vì nhảy. Biết đồng hồ đã nhảy thì quét lại đoạn đó bằng tay (mục 7).
 
 ### 4.2 Lát quét
 
@@ -618,6 +621,8 @@ Gỡ chặn một Agent thì mỗi luật quét lại tối đa 7 ngày telemetr
 
 Từ số này, trần đề xuất cho M1 là 200 luật lọc và 50 luật đếm đang chạy, trong đó tối đa 10 luật đếm có chu kỳ dưới 60 giây. Vượt trần thì từ chối bật thêm luật. Đo lại ở R7 trên máy lab.
 
+**Cách giữ trần** (**đề xuất của người viết, chưa chốt**): luật Chạy thử và Bật cùng chiếm chỗ; luật tạm dừng, luật đã xoá và luật `language = 'none'` không. Trần được kiểm khi bật, chạy lại, và khi sửa một luật đang chạy làm nó chiếm thêm loại chỗ (luật lọc thành luật đếm, luật đếm thành chạy dày). Sửa một luật vẫn giữ nguyên loại thì không bị chặn, dù trần đã đầy. Mọi lần bật và sửa xếp hàng bằng một khoá advisory theo giao dịch, để hai người không cùng chiếm chỗ cuối. Lệnh `seed` không kiểm.
+
 ## 5. PostgreSQL
 
 Database riêng `edr_detection_engine`, role migration `detection_engine_migration` và role runtime `detection_engine_runtime` theo ADR 0002 và 0009.
@@ -827,7 +832,9 @@ lot AS (
 -- Đóng thẻ mới lên cả lô. change_seq và mode trả về để lúc ghi biết luật có bị sửa giữa chừng không.
 UPDATE scan_task t SET claim_id = $2, claimed_until = clock_timestamp() + make_interval(secs => $3)
 FROM lot, rule r WHERE t.task_id = lot.task_id AND r.rule_id = t.rule_id
-RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, t.scan_from, t.slice_seconds
+RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, t.scan_from, t.slice_seconds,
+  -- Mốc cao nhất của mọi luật, để thấy đồng hồ kho lùi (mục 6.4). Câu con không phụ thuộc dòng ngoài.
+  coalesce((SELECT max(m.scan_from) FROM scan_task m WHERE m.kind = 'live'), t.scan_from)
 ```
 
 `$1` là số luật tối đa của lô (100), `$2` là thẻ mới, `$3` là số giây giữ việc (120), `$4` là làn: `false` cho luật lọc, `true` cho luật đếm. Hai làn có goroutine riêng, để 50 luật đếm cùng đến hạn ở đầu phút không làm luật tức thời trễ theo.
@@ -835,7 +842,7 @@ RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, t.scan_from, t.slice_secon
 - Các luật lọc cùng mốc tự gộp thành một lô. Luật vừa bật có mốc khác nên chạy riêng một lượt, rồi nhập lô nhờ mốc được cắt xuống giây chẵn (mục 4.2).
 - Luật đang lỗi (`failures > 0`) chạy riêng cho tới khi đọc thành công, để không kéo cả lô lỗi theo.
 - **Mỗi lần giữ việc đọc kho tối đa hai câu** (một câu thường, một câu đọc gọn), mỗi câu tối đa 30 giây. Cộng thời gian lấy phạm vi chặn và ghi kết quả vẫn dưới 2 phút, nên thẻ không hết hạn giữa chừng.
-- **Mốc an toàn hỏi sau khi nhận lô.** Dùng mốc hỏi từ trước thì bản khác có thể đã dời mốc của luật qua nó, trông giống đồng hồ kho vừa lùi (mục 6.4), và mọi luật bị đưa về trước ít nhất một giờ.
+- **Mốc an toàn hỏi sau khi nhận lô**, rồi so với mốc cao nhất đọc lúc nhận. Dùng mốc an toàn hỏi từ trước thì bản khác có thể đã dời mốc của một luật qua nó, trông giống đồng hồ kho vừa lùi (mục 6.4), và mọi luật bị đưa về trước ít nhất một giờ.
 - **Máy mất điện giữa giao dịch.** PostgreSQL vẫn thấy kết nối còn mở và giữ khoá tới khi TCP báo chết, mặc định hơn 2 giờ. Trong lúc đó `SKIP LOCKED` bỏ qua các việc ấy dù thẻ đã hết hạn. Vì vậy mỗi giao dịch của `ledger` đặt `idle_in_transaction_session_timeout` 30 giây. Hạn chờ của `GetUplinkHolds` phải ngắn hơn số này, vì có lúc nó được gọi trong giao dịch (mục 4.6).
 
 Việc quét bù và chạy thử dùng câu tương tự, mỗi lần một việc, và chỉ nhận khoảng trống của luật đang ở chế độ Chạy thử hoặc Bật cảnh báo.
@@ -878,18 +885,21 @@ Số lần thử có giới hạn ở mức luật để một luật hỏng kh�
 
 ### 6.4 Đồng hồ bị chỉnh lùi
 
-**Đồng hồ kho.** Khi mốc an toàn nhỏ hơn mốc của luật quá 1 giây (mục 4.1), mọi luật được đưa mốc về trước, kể cả luật đang tạm dừng:
+**Đồng hồ kho.** Khi mốc an toàn nhỏ hơn mốc cao nhất của mọi luật quá 1 giây (mục 4.1), mọi luật được đưa mốc về trước, kể cả luật đang tạm dừng:
 
 ```sql
--- Đồng hồ kho vừa bị chỉnh lùi. $1: thẻ của lô vừa thấy dấu hiệu, $2: mốc an toàn vừa đọc.
+-- Đồng hồ kho vừa bị chỉnh lùi. $1: thẻ của lô vừa thấy dấu hiệu, NULL khi người thấy không cầm lô nào
+-- (vòng canh, đổi chế độ). $2: mốc an toàn vừa đọc. $3: số giây lệch được coi là bình thường (1).
 -- live khoá mọi dòng live theo thứ tự cố định. back tính chung cho mọi luật: không biết đồng hồ lùi lúc nào
 -- kể từ lượt chạy tốt gần nhất, nên lùi thêm đúng khoảng đó, ít nhất một giờ.
 WITH live AS (
-  SELECT task_id, last_ok_at, claim_id FROM scan_task WHERE kind = 'live' ORDER BY task_id FOR UPDATE
+  SELECT task_id, last_ok_at, claim_id, scan_from FROM scan_task WHERE kind = 'live' ORDER BY task_id FOR UPDATE
 ),
 target AS (
   SELECT $2::timestamptz - greatest(interval '1 hour', clock_timestamp() - max(last_ok_at)) AS back
-  FROM live HAVING bool_or(claim_id = $1) -- Thẻ không còn thì bản khác đã xử lý, không lùi lần nữa.
+  FROM live
+  -- Không còn mốc nào vượt đồng hồ, hoặc thẻ không còn, thì bản khác đã xử lý: không lùi lần nữa.
+  HAVING max(scan_from) > $2::timestamptz + make_interval(secs => $3) AND ($1::uuid IS NULL OR bool_or(claim_id = $1))
 )
 -- Trả mọi thẻ, để lượt đang đọc bằng mốc cũ không ghi được và không kéo mốc lên lại.
 UPDATE scan_task t SET scan_from = target.back, live_since = least(t.live_since, target.back),
@@ -898,11 +908,13 @@ FROM target, live
 WHERE t.task_id = live.task_id AND t.scan_from > target.back
 ```
 
+Mốc cao nhất có thể thuộc về một luật ngoài lô, khi đó mốc của lô đã đủ cũ và câu trên không đụng tới việc của nó; cùng giao dịch, việc của lô được trả để khỏi chờ hết hạn giữ.
+
 Mốc về trước nên luật tiếp tục chạy ngay, không phải chờ đồng hồ kho đuổi kịp mốc cũ. Luật đếm có thể khớp muộn tới bằng khoảng lùi, vì nó chỉ tính phần ghi kho trước cuối lát.
 
 **Đồng hồ PostgreSQL.** `next_run_at` và `claimed_until` lưu giờ tuyệt đối. Đồng hồ lùi 1 giờ thì mọi việc trông như còn 1 giờ nữa mới đến hạn, và mọi luật đứng yên. Câu nhận việc chặn điều này: giờ hẹn xa hơn mức chờ hợp lệ thì coi như đã đến hạn. Cooldown của cảnh báo theo cùng quy tắc (mục 8.1).
 
-Người dùng cho luật chạy lại đúng lúc mốc an toàn còn nhỏ hơn mốc cũ thì đưa mốc về trước như trên rồi mới tạo khoảng trống `paused`.
+Người dùng bật hay cho luật chạy lại đúng lúc mốc an toàn còn nhỏ hơn mốc cao nhất thì đưa mốc về trước như trên, trong cùng giao dịch, rồi mới đặt mốc đầu hay tạo khoảng trống `paused`.
 
 ## 7. Khoảng trống phát hiện
 
@@ -1090,7 +1102,8 @@ func (s *Store) Horizon(ctx context.Context) (Horizon, error)
 func (l *Ledger) Claim(ctx context.Context, lane Lane) (*Lot, error)
 
 // Slice trả lát kế tiếp của lô theo mốc an toàn h (mục 4.2). Lát rỗng: bỏ qua việc đọc
-// kho nhưng vẫn gọi Commit để trả việc. ErrStoreClockBack: gọi Rewind (mục 6.4).
+// kho nhưng vẫn gọi Commit để trả việc. ErrStoreClockBack khi h nhỏ hơn mốc cao nhất
+// của mọi luật lúc Claim: gọi Rewind (mục 6.4).
 func (l *Lot) Slice(h eventread.Horizon) (eventread.Slice, error)
 
 // SyncHolds so phạm vi vừa lấy với bản đã lưu, ghi khoảng trống cho phần vừa gỡ
@@ -1112,6 +1125,17 @@ func Transient(cause error) bool
 
 // Rewind đưa mốc của mọi luật về trước khi lô này thấy đồng hồ kho bị chỉnh lùi (mục 6.4).
 func (l *Ledger) Rewind(ctx context.Context, lot *Lot, horizon time.Time) error
+
+// RewindIfBehind so mốc an toàn với mốc cao nhất của mọi luật và lùi mốc như Rewind,
+// cho vòng canh đồng hồ: lúc đó không lô nào được nhận. Trả mốc an toàn đã đọc và true
+// khi có mốc được lùi.
+func (l *Ledger) RewindIfBehind(ctx context.Context, horizon func(context.Context) (eventread.Horizon, error)) (time.Time, bool, error)
+
+// SetMode đổi chế độ luật cùng kiểm toán trong một giao dịch (mục 3.2): kiểm change_seq,
+// bước đổi, truy vấn (runnable), trần số luật và xác nhận bật luật chưa thử; tạo, dừng
+// hay chạy lại việc quét. Trả true khi phải lùi mốc vì đồng hồ kho.
+func (l *Ledger) SetMode(ctx context.Context, rec *audit.Recorder, by Author, change ModeChange,
+	runnable func(Rule) error, horizon func(context.Context) (eventread.Horizon, error)) (RuleStatus, bool, error)
 
 // FlushDue chuyển các cảnh báo hết cooldown sang outbox. Trả số cảnh báo đã chuyển; lỗi có
 // thể đi cùng số khác 0 khi vài bản tin không mã hoá được, và phần chờ của chúng còn nguyên.
@@ -1146,9 +1170,9 @@ func Backoff(failures int, limit time.Duration) time.Duration
 
 **Bản tin gửi không được.** Lỗi tạm thời (Redpanda dừng, thiếu quyền, sai topic, chính sách của broker) được thử lại mãi, chờ tăng dần tới 30 giây, vì bỏ một bản tin là mất một cảnh báo và người vận hành sửa được lỗi (việc mở 14). Hai lỗi của đúng những byte đã gửi, `MESSAGE_TOO_LARGE` và `INVALID_RECORD`, thì khác: thử lại không giúp gì mà bản tin giữ đầu hàng. Broker nhận hoặc từ chối cả lô ghi vào một partition, nên gặp hai lỗi này thì engine gửi riêng từng bản của lô để biết đúng bản hỏng. Bản đó được ghi một dòng log, đếm ở `edr_detection_outbox_rejected_total` và không được gửi nữa trong tiến trình này. Dòng `alert_outbox` còn nguyên: khởi động lại là thử lại, và `edr_detection_outbox_oldest_seconds` tiếp tục tăng cho tới khi nó đi được. Sửa cấu hình broker để nhận được bản tin đó thì cũng phải khởi động lại engine.
 
-Mỗi tiến trình có 2 goroutine cho luật lọc, 1 cho luật đếm, 1 cho quét bù và chạy thử, 1 gửi cooldown, 1 gửi outbox, 1 dọn dẹp. Goroutine gửi outbox được đánh thức ngay sau mỗi lần ghi, và tự kiểm mỗi giây phòng khi lỡ tín hiệu. Tất cả dừng theo context của `app.Run`; lượt đang đọc bị huỷ thì mốc giữ nguyên.
+Mỗi tiến trình có 2 goroutine cho luật lọc, 1 cho luật đếm, 1 cho quét bù và chạy thử, 1 gửi cooldown, 1 gửi outbox, 1 canh đồng hồ kho (mỗi giây, mục 4.1), 1 dọn dẹp. Goroutine gửi outbox được đánh thức ngay sau mỗi lần ghi, và tự kiểm mỗi giây phòng khi lỡ tín hiệu. Tất cả dừng theo context của `app.Run`; lượt đang đọc bị huỷ thì mốc giữ nguyên.
 
-Hiện đã có goroutine cho luật lọc, luật đếm, gửi cooldown và gửi outbox; quét bù và chạy thử vào ở bước 8, dọn dẹp theo việc mở 13. Làn luật đếm nhận mỗi lượt một luật, và `Scan` từ chối lô trộn luật đếm với luật khác, vì mỗi luật đếm đọc ngữ cảnh theo thực thể của riêng nó. Goroutine luật lọc và luật đếm hết việc thì hỏi lại sau 200 ms. Cả lượt có hạn 90 giây, cộng tối đa 10 giây để trả việc khi lỗi, nên luôn xong trước khi hết 2 phút giữ việc.
+Hiện đã có goroutine cho luật lọc, luật đếm, gửi cooldown, gửi outbox và canh đồng hồ kho; quét bù và chạy thử vào ở bước 8, dọn dẹp theo việc mở 13. Làn luật đếm nhận mỗi lượt một luật, và `Scan` từ chối lô trộn luật đếm với luật khác, vì mỗi luật đếm đọc ngữ cảnh theo thực thể của riêng nó. Goroutine luật lọc và luật đếm hết việc thì hỏi lại sau 200 ms. Cả lượt có hạn 90 giây, cộng tối đa 10 giây để trả việc khi lỗi, nên luôn xong trước khi hết 2 phút giữ việc.
 
 ## 10. Hợp đồng gRPC, quyền và kiểm toán
 
@@ -1160,9 +1184,9 @@ API Gateway gọi Detection engine qua mTLS nội bộ. Hợp đồng đang ch�
 // trả kèm ErrorInfo domain "detection-engine.edr" và các reason ở
 // internal/contract/detectionenginecontract.
 //
-// Tệp này có phần đọc của trang Luật và phần tạo, sửa luật. Các RPC đổi chế độ,
-// chạy thử, khoảng trống và kết quả khớp thêm sau, theo đúng tên và số trường đã
-// ghi ở 06.16 mục 10.
+// Tệp này có phần đọc của trang Luật, phần tạo, sửa luật và phần đổi chế độ. Các
+// RPC xoá luật, chạy thử trên dữ liệu cũ, khoảng trống và kết quả khớp thêm sau,
+// theo đúng tên và số trường đã ghi ở 06.16 mục 10.
 syntax = "proto3";
 
 package edr.internal.detectionengine.v1;
@@ -1190,12 +1214,26 @@ service DetectionEngineService {
   // AddRuleVersion thêm phiên bản cho luật SOC và dùng ngay, giữ chế độ. Lỗi như
   // CreateRule, thêm NOT_FOUND (RULE_NOT_FOUND); PERMISSION_DENIED
   // (RULE_NOT_EDITABLE) khi luật không phải của SOC; ABORTED (RULE_CHANGED) khi
-  // người khác vừa sửa.
+  // người khác vừa sửa; FAILED_PRECONDITION (các reason RULE_LIMIT_*) khi bản sửa
+  // đổi loại hay chu kỳ của luật đang chạy làm vượt trần số luật.
   rpc AddRuleVersion(AddRuleVersionRequest) returns (AddRuleVersionResponse);
   // CheckQuery kiểm một nội dung đang soạn, không lưu gì. Lỗi: PERMISSION_DENIED
   // khi actor không được ghi. Truy vấn sai không phải lỗi gRPC: chỗ sai nằm trong
   // problems.
   rpc CheckQuery(CheckQueryRequest) returns (CheckQueryResponse);
+  // SetRuleMode đổi chế độ, dùng được cho luật mọi nguồn. Chỉ Administrator và
+  // SOC Analyst. Các bước được làm: Nháp sang Chạy thử hoặc Bật; Chạy thử và Bật
+  // đổi qua lại; hai chế độ đó sang Tạm dừng; Tạm dừng sang Chạy thử hoặc Bật.
+  // Lỗi: PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi rule_id
+  // không phải UUID hoặc mode không phải Chạy thử, Bật hay Tạm dừng; NOT_FOUND
+  // (RULE_NOT_FOUND); ABORTED (RULE_CHANGED) khi người khác vừa đổi;
+  // FAILED_PRECONDITION khi bước đổi không được làm (RULE_MODE_NOT_ALLOWED), truy
+  // vấn không dịch được (RULE_NOT_RUNNABLE), vượt trần số luật đang chạy
+  // (RULE_LIMIT_FILTER, RULE_LIMIT_COUNTING, RULE_LIMIT_FREQUENT_COUNTING), hoặc
+  // bật luật chưa từng chạy thử mà thiếu confirm_untrialled (RULE_NOT_TRIALLED);
+  // UNAVAILABLE khi không đọc được mốc an toàn của kho, hoặc không ghi được luật
+  // hay kiểm toán. Lỗi nào thì chế độ cũng giữ nguyên.
+  rpc SetRuleMode(SetRuleModeRequest) returns (SetRuleModeResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -1233,6 +1271,10 @@ message Rule {
   RuleContent content = 6; // Nội dung của phiên bản đang chạy.
   RuleHealth health = 7; // Vắng mặt với luật Nháp và luật không quét kho.
   uint64 matches_today = 8; // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù.
+  // Đề xuất của người viết, chưa chốt: chế độ trước khi tạm dừng (Chạy thử hoặc
+  // Bật), để console biết "Chạy lại" đưa luật về đâu. UNSPECIFIED khi luật không
+  // tạm dừng.
+  RuleMode resume_mode = 9;
 }
 
 // Tình trạng chạy để console phân biệt chạy tốt, chậm lịch và lỗi.
@@ -1320,6 +1362,20 @@ message QueryProblem {
   uint32 length = 3; // Số byte của đoạn sai; 0 khi thiếu thứ gì đó ở cuối câu.
   string message = 4; // Câu giải thích tiếng Việt.
 }
+
+// Đổi chế độ luật.
+message SetRuleModeRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đổi, ghi vào kiểm toán.
+  string rule_id = 2; // Luật cần đổi.
+  int64 expected_change_seq = 3; // Giá trị người đổi đang nhìn thấy.
+  RuleMode mode = 4; // Chế độ mới.
+  bool confirm_untrialled = 5; // Người dùng đã xác nhận bật luật chưa từng chạy thử. Bị bỏ qua ở mọi trường hợp khác.
+}
+
+// Kết quả đổi chế độ.
+message SetRuleModeResponse {
+  Rule rule = 1; // Luật sau khi đổi.
+}
 ```
 
 Phần chưa có trong `proto/`, thêm cùng mã của từng việc với đúng tên và số trường dưới đây. Lúc thêm thì chuyển sang khối trên.
@@ -1327,12 +1383,6 @@ Phần chưa có trong `proto/`, thêm cùng mã của từng việc với đún
 ```proto
 // Các RPC thêm vào service đang có.
 service DetectionEngineService {
-  // SetRuleMode đổi chế độ, dùng được cho luật mọi nguồn. Lỗi: ABORTED
-  // (RULE_CHANGED); FAILED_PRECONDITION khi bật luật có truy vấn không dịch
-  // được, vượt trần số luật, đổi chế độ luật "Tình trạng phát hiện", hoặc
-  // bật luật chưa từng chạy thử mà thiếu confirm_untrialled (RULE_NOT_TRIALLED);
-  // UNAVAILABLE khi không đọc được mốc an toàn của kho.
-  rpc SetRuleMode(SetRuleModeRequest) returns (SetRuleModeResponse);
   // DeleteRule xoá mềm luật SOC. Kết quả khớp và cảnh báo cũ giữ nguyên.
   rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
   // StartPreview chạy thử một phiên bản trên dữ liệu cũ. Trả ngay; xem tiến
@@ -1349,20 +1399,6 @@ service DetectionEngineService {
   // ListMatches trả kết quả khớp theo luật, theo cảnh báo hoặc theo sự kiện.
   // Chỉ có ID và giờ; nội dung sự kiện lấy ở Event Search.
   rpc ListMatches(ListMatchesRequest) returns (ListMatchesResponse);
-}
-
-// Đổi chế độ luật.
-message SetRuleModeRequest {
-  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người đổi, ghi vào kiểm toán.
-  string rule_id = 2; // Luật cần đổi.
-  int64 expected_change_seq = 3; // Giá trị người đổi đang nhìn thấy.
-  RuleMode mode = 4; // Chế độ mới.
-  bool confirm_untrialled = 5; // Người dùng đã xác nhận bật luật chưa từng chạy thử. Bị bỏ qua ở mọi trường hợp khác.
-}
-
-// Kết quả đổi chế độ.
-message SetRuleModeResponse {
-  Rule rule = 1; // Luật sau khi đổi.
 }
 
 // Xoá mềm luật SOC.
@@ -1499,6 +1535,15 @@ message Match {
 - Yêu cầu ghi phải kèm user_id, vai trò được ghi và IP người dùng hợp lệ; Detection engine kiểm lại, không dựa vào việc API Gateway đã kiểm.
 - Console kiểm truy vấn khi người dùng ngừng gõ 0,5 giây và gạch chân chỗ sai bằng một lớp chữ chồng lên ô nhập. Người khác vừa sửa thì chữ đang gõ được giữ nguyên, kèm nút tải bản mới. Nhân bản đặt tên "<tên> (bản sao)". Luật mới mặc định chạy mỗi phút, gộp 1 ngày, giãn cách 5 phút, mức Trung bình, điểm 50.
 
+**Phần đổi chế độ đã làm** (ticket 10). Các lựa chọn dưới đây là **đề xuất của người viết, chưa chốt**:
+
+- API Gateway mở `POST /api/v1/rules/{rule_id}/mode`, đòi `rules.write`, Origin và CSRF. Thân là `{"change_seq", "mode", "confirm_untrialled"}` với `mode` bằng `trial`, `alert` hoặc `paused`; trả luật sau khi đổi. `Rule` thêm `resume_mode`: luật tạm dừng sẽ chạy lại ở chế độ nào.
+- Lỗi ra trình duyệt: 400 khi thân sai hay `mode` là Nháp; 404 `RULE_NOT_FOUND`; 409 với `RULE_CHANGED`, `RULE_MODE_NOT_ALLOWED`, `RULE_NOT_TRIALLED`, `RULE_NOT_RUNNABLE`, `RULE_LIMIT_FILTER`, `RULE_LIMIT_COUNTING` hoặc `RULE_LIMIT_FREQUENT_COUNTING`; 503 khi không đọc được mốc an toàn của kho hay PostgreSQL. Sửa luật đang chạy làm vượt trần trả cùng ba mã `RULE_LIMIT_*`.
+- Thứ tự kiểm: `change_seq`, bước đổi, truy vấn dịch được, trần, rồi mới tới xác nhận, để người dùng không xác nhận xong rồi bị từ chối. Tạm dừng không kiểm truy vấn hay trần.
+- Kiểm toán: `rule.trial`, `rule.enable`, `rule.pause` theo chế độ đích; chạy lại là `rule.trial` hay `rule.enable` với `mode_before` là `paused`. `details` có `confirmed_untrialled: true` khi việc xác nhận đã cho qua. Bị từ chối thì ghi cùng `action`, kết quả `failure`, lý do `forbidden`, `rule_not_found`, `rule_changed`, `mode_not_allowed`, `mode_invalid` (chế độ đích không đặt được, `action` là `rule.set_mode`), `query_invalid`, `limit_filter`, `limit_counting`, `limit_frequent_counting`, `not_trialled` hoặc `store_unavailable`.
+- Đọc mốc an toàn trong giao dịch có hạn 3 giây, ngắn hơn hạn 5 giây API Gateway chờ Detection engine.
+- Trang chi tiết luật hiện nút theo chế độ cho Administrator và SOC Analyst, với mọi luật có truy vấn: Nháp có "Chạy thử", "Bật cảnh báo"; Chạy thử có "Bật cảnh báo", "Tạm dừng"; Bật có "Chuyển sang chạy thử", "Tạm dừng"; Tạm dừng có "Chạy lại (chế độ trước)". Hộp xác nhận chỉ mở khi server trả `RULE_NOT_TRIALLED`.
+
 ## 11. Hành vi khi lỗi
 
 | Tình huống | Hành vi | Người dùng thấy |
@@ -1516,6 +1561,8 @@ message Match {
 | Đồng hồ kho hoặc PostgreSQL bị chỉnh lùi | Mục 6.4 | Cảnh báo hệ thống; cảnh báo có thể tới muộn |
 | Một luật hỏng | Tách khỏi lô, thử 10 lần, ghi khoảng trống | Luật hiện "đang lỗi", các luật khác bình thường |
 | Hai người cùng sửa một luật | Người sau nhận `ABORTED` | "Luật vừa được người khác sửa, tải lại để xem" |
+| Bật hay chạy lại luật khi ClickHouse đang dừng | Không đổi gì, trả `UNAVAILABLE`; kiểm toán ghi `store_unavailable`. Tạm dừng vẫn làm được | "Chưa thể kết nối với EDR Server" |
+| Bật, chạy lại hay sửa làm vượt trần số luật | Không đổi gì, trả `FAILED_PRECONDITION` với mã `RULE_LIMIT_*` | Lời báo nêu trần đã đầy và cách lấy chỗ |
 | Khôi phục PostgreSQL của Detection engine từ bản sao cũ | Mốc và sổ khớp cùng lùi, nên các lát sau bản sao được quét lại | Không mất cảnh báo. Số lần có thể bị cộng thêm, vì Alert Management đã đếm trước đó |
 | Máy sai đồng hồ | Sự kiện vẫn được xét vì quét theo giờ ghi kho. Luật đếm gom nó theo giờ sai | Cảnh báo có giờ phát sinh sai, kèm giờ nhận |
 
@@ -1572,8 +1619,8 @@ Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integrat
 | Lát quá nặng | Một IP dò 1.000 lần mỗi giây trong 10 phút: vẫn có cảnh báo, có khoảng trống `overflow`, các luật khác không trễ. 5 lát đọc gọn liền nhau chỉ sinh một khoảng trống |
 | Cửa sổ gộp | Hai sự kiện cùng thực thể lúc 02:59 và 03:00 giờ Việt Nam thành hai cảnh báo; lúc 03:00 và 02:59 hôm sau thành một; cửa sổ 1 giờ và 7 ngày; chạy lại cho cùng `alert_id` |
 | Trần lưu | Chạm trần mỗi cảnh báo thì có bản tin `count = 0` với giờ cuối mới; hết 50.000 thì thực thể mới vẫn có cảnh báo; hết 100.000 thì ghi `overflow`; số đếm về 0 lúc 03:00 giờ Việt Nam, không phải 07:00; bản cài mới xuất hiện sau khi chạm trần vẫn có trong `edr.agents`; quét bù không ăn vào trần ngày; dòng đã có trong sổ không chiếm chỗ của dòng mới |
-| Đồng hồ | INSERT kéo dài 4 giây trong khi luật chạy mỗi giây, không sót sự kiện nào; đồng hồ kho lùi 30 giây thì luật 60 giây và luật đang tạm dừng cũng được lùi mốc; đồng hồ PostgreSQL lùi 5 giờ thì luật vẫn chạy và cooldown vẫn gửi |
-| Bật luật | Luật chưa từng chạy thử: thiếu xác nhận thì bị từ chối và chế độ giữ nguyên, có xác nhận thì bật và kiểm toán ghi rõ; luật đã chạy thử trên dữ liệu cũ mà không khớp gì vẫn tính là đã thử |
+| Đồng hồ | INSERT kéo dài 4 giây trong khi luật chạy mỗi giây, không sót sự kiện nào; đồng hồ kho lùi 30 giây thì luật 60 giây và luật đang tạm dừng cũng được lùi mốc; đồng hồ kho lùi khi luật mang mốc cao nhất đang tạm dừng hoặc bị tiến trình đã chết giữ thì lượt nhận việc và vòng canh vẫn thấy; đồng hồ PostgreSQL lùi 5 giờ thì luật vẫn chạy và cooldown vẫn gửi |
+| Bật luật | Luật chưa từng chạy thử: thiếu xác nhận thì bị từ chối và chế độ giữ nguyên, có xác nhận thì bật và kiểm toán ghi rõ; luật đã chạy thử trên dữ liệu cũ mà không khớp gì vẫn tính là đã thử; chạy thử đếm mà không tạo cảnh báo; luật vừa bật không xét sự kiện cũ; đổi chế độ giữa lượt quét không mất, không đếm lặp; tạm dừng rồi chạy lại để lại khoảng trống chờ; mỗi trần ở đúng biên và quá một, hai người cùng bật khi còn một chỗ |
 | Gộp lô | 6 luật bật lệch nhau nhập một lô sau tối đa hai vòng; luật đang lỗi chạy riêng, luật còn lại vẫn chung lô |
 | Sổ khớp | Dừng trước commit; mất thẻ; luật bị sửa giữa lượt; phạm vi chặn đổi giữa lượt; luật đã xoá không được nhận việc; quyền runtime không sửa được sổ khớp; `ListMatches` của người chỉ có một nhóm không trả bản cài của nhóm khác |
 | **Tranh chấp** | 8 bản chạy, 12 luật, có người sửa luật, đổi phạm vi chặn và gửi cooldown cùng lúc. Tổng số lần đã gửi bằng số dòng sổ khớp, không có deadlock. Bài mô phỏng `TestModel` chạy 10 bản trên ba làn cùng kho ghi chậm, đồng hồ lùi, thẻ hết hạn, luật tạm dừng và luật hỏng, rồi đối chiếu từng sự kiện với từng luật |
@@ -1604,7 +1651,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy. **Đã xong** (22/12/2026). `test/integration/detectionengine` kiểm hai nhóm ca đó; `make lab-smoke` kiểm dịch vụ sẵn sàng, khôi phục rồi chạy lại |
 | 5 | Luật lọc chạy trọn tới topic `alert`, luật `certutil` tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md). Chia hai PR: (a) điều kiện pipe và `eventread.Scan`; (b) vòng chạy, gửi outbox, seed, fixture `certutil` | (a) **Đã xong** (23/12/2026): `test/integration/detection_scan_test.go` kiểm nhóm ca đọc kho và pipe trên ClickHouse thật. (b) **Đã xong** (23/12/2026): `test/integration/detection_engine_test.go` kiểm đường đi từ lô thô tới topic `alert`, sự kiện tới muộn, ranh giới 03:00, kho dừng rồi chạy lại, luật hỏng, phạm vi chặn; `test/integration/detectionengine` kiểm outbox và seed. Ca lab 1–3 nằm ở `make lab-smoke` và đã đạt trong CI. **Hết việc 3.1** |
 | 6 | Luật đếm: phần `stats count by` của `internal/pipe`, câu đếm trong `eventread.Scan` | Đối chiếu ngẫu nhiên và ca lab 6 đạt. **Đã có mã** (23/12/2026): `test/integration/detection_count_test.go` và `detection_engine_count_test.go` đạt trên ClickHouse, PostgreSQL và Redpanda thật; ca lab 6 nằm ở `make lab-events`, CI xác nhận |
-| 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt. **Đã xong phần xem** (23/12/2026, ticket 08): `test/integration/detectionengine/rules_test.go`, `test/integration/identityaccess/rule_routes_test.go`, `web/console/tests/rules.spec.ts`. **Đã có mã phần viết** (23/12/2026, ticket 09): `test/integration/detectionengine/write_test.go`, `internal/apigateway/rules_test.go`, `web/console/tests/rules.spec.ts`; ca `make lab-console` nằm ở `web/console/tests/phase3.spec.ts`, CI xác nhận. Còn đổi chế độ (ticket 10) |
+| 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt. **Đã xong phần xem** (23/12/2026, ticket 08): `test/integration/detectionengine/rules_test.go`, `test/integration/identityaccess/rule_routes_test.go`, `web/console/tests/rules.spec.ts`. **Đã có mã phần viết** (23/12/2026, ticket 09): `test/integration/detectionengine/write_test.go`, `internal/apigateway/rules_test.go`, `web/console/tests/rules.spec.ts`; ca `make lab-console` nằm ở `web/console/tests/phase3.spec.ts`, CI xác nhận. **Đã có mã đổi chế độ** (23/12/2026, ticket 10): `test/integration/detectionengine/mode_test.go`, `internal/apigateway/rules_test.go`, `web/console/tests/rules.spec.ts`; ca `make lab-console` nằm ở `web/console/tests/phase3.spec.ts`, CI xác nhận |
 | 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |
 | 9 | Luật chuyển thẳng, ba luật mẫu, đo tải | Ca lab 4–5 đạt |
 
@@ -1628,5 +1675,5 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 12 | **Chứng chỉ nội bộ hai chiều.** Từ bước 7, Detection engine vừa gọi Agent Management vừa nhận lời gọi của API Gateway. `internal/platform/mtls` chỉ nhận chứng chỉ có một mục đích: client hoặc server. **Đề xuất của người viết, chưa chốt:** cấp hai cặp khoá trong hai thư mục, giữ quy tắc một mục đích, để lộ khoá của phía nhận không dùng được để gọi Agent Management. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất này. Đã có mã (ticket 08). | Mục 10 · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) | Dev backend | Bước 7 |
 | 13 | **Dọn dẹp mỗi giờ chưa thuộc bước nào.** Mục 5 quy định xoá `rule_match`, `alert_outbox`, `alert_group`, `scan_task` và `rule_day` theo hạn, nhưng mục 14 và các ticket Phase 3 không giao việc này cho ai. Chưa có nó thì năm bảng chỉ tăng. **Đề xuất của người viết, chưa chốt:** làm ở bước 8, cùng khoảng trống và chạy thử, vì hạn xoá của `scan_task` và của kết quả chạy thử phụ thuộc hai phần đó. **Đã chốt** (người dùng, 23/12/2026): làm trong đợt 2, ở ticket 12. | Mục 5, 9, 14 | Người dùng | Trước khi chạy lab dài ngày |
 | 14 | **Vòng gửi outbox thử lại không giới hạn.** Với lỗi tạm thời, engine thử lại mãi vì bỏ một bản tin là mất một cảnh báo. `CODING_STANDARDS.md` mục "Thử lại và consumer" yêu cầu mỗi vòng thử lại có giới hạn, trừ các ngoại lệ đã chốt. **Đề xuất của người viết, chưa chốt:** thêm vòng này vào danh sách ngoại lệ đã chốt của `CODING_STANDARDS.md`, với điều kiện bản ghi không bao giờ gửi được đã tách ra trước vòng (mục 9). **Đã chốt** (người dùng, 23/12/2026): theo đề xuất, đã thêm vào `CODING_STANDARDS.md`. | Mục 9 | Người dùng | Khi review đợt 1 |
-| 15 | **Đồng hồ kho lùi mà không luật nào đang quét thấy.** Mỗi lượt chỉ so mốc an toàn với mốc của lô mình nhận. Luật đang tạm dừng, hoặc còn bị tiến trình đã chết giữ, có mốc cao hơn các luật đang chạy thì bước lùi trôi qua mà không ai lùi mốc, và luật đó bỏ sót sự kiện ghi trong khoảng ấy. **Đề xuất của người viết, chưa chốt:** khi nhận việc, so mốc an toàn với mốc cao nhất của mọi luật, không chỉ mốc của lô. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất, sửa trước khi làm nút tạm dừng, ở ticket 10. | Mục 4.1, 6.1, 6.4 | Người dùng | Trước khi có nút tạm dừng luật |
+| 15 | **Đồng hồ kho lùi mà không luật nào đang quét thấy.** Mỗi lượt chỉ so mốc an toàn với mốc của lô mình nhận. Luật đang tạm dừng, hoặc còn bị tiến trình đã chết giữ, có mốc cao hơn các luật đang chạy thì bước lùi trôi qua mà không ai lùi mốc, và luật đó bỏ sót sự kiện ghi trong khoảng ấy. **Đề xuất của người viết, chưa chốt:** khi nhận việc, so mốc an toàn với mốc cao nhất của mọi luật, không chỉ mốc của lô. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất, sửa trước khi làm nút tạm dừng, ở ticket 10. Đã sửa (23/12/2026, ticket 10): `TestRewindSeesTheHighestMark`. Vòng canh đồng hồ và phép so trước khi bật hay chạy lại là **đề xuất của người viết, chưa chốt**. | Mục 4.1, 6.1, 6.4 | Người dùng | Trước khi có nút tạm dừng luật |
 | 16 | **Cảnh báo không mở được luật.** Hai trường hợp: (a) luật SOC đã xoá không còn trong `ListRules`, `GetRule` trả `NOT_FOUND`, nên cảnh báo cũ của nó mở ra báo không tìm thấy; (b) cảnh báo "Hệ thống" không có liên kết, gồm cả cảnh báo của luật "Tình trạng phát hiện" khi có ở ticket 14. **Đề xuất của người viết, chưa chốt:** (a) `GetRule` trả cả luật đã xoá kèm dấu đã xoá, vì cảnh báo cũ cần truy vấn đã sinh ra nó; (b) ticket 14 cho bản tin một cách phân biệt cảnh báo có luật trong Detection engine. | Mục 3.2, 10 | Người dùng | (a) trước ticket 09; (b) ticket 14 |

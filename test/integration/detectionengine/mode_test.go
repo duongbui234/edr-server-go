@@ -114,11 +114,14 @@ func TestEnablingAnUntrialledRuleNeedsConfirmation(t *testing.T) {
 	require.Equal(t, dev1.RuleMode_RULE_MODE_DRAFT, mode, "chế độ giữ nguyên")
 	require.Equal(t, draft.GetChangeSeq(), seq)
 	require.Zero(t, l.number(t, `SELECT count(*) FROM scan_task`), "chưa chạy")
+	enabled := mark.Add(time.Hour) // Mốc an toàn lúc người dùng xác nhận bật.
+	l.safeAt(enabled)
 
 	rule, err := api.confirm(t, who, draft, dev1.RuleMode_RULE_MODE_ALERT)
 
 	require.NoError(t, err)
 	require.Equal(t, dev1.RuleMode_RULE_MODE_ALERT, rule.GetMode())
+	require.Equal(t, enabled, rule.GetHealth().GetScannedTo().AsTime(), "bật thẳng cũng chỉ xét sự kiện từ lúc bật (tiêu chí 3)")
 	require.Equal(t, []string{"rule.create success", "rule.enable failure not_trialled", "rule.enable success"}, l.auditTrail(t))
 	require.Equal(t, 1, l.modeAudit(t, who, draft, "rule.enable",
 		`{"version_before": 1, "version_after": 1, "mode_before": "draft", "mode_after": "alert", "confirmed_untrialled": true}`))
