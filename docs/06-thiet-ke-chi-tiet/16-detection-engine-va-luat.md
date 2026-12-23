@@ -1606,6 +1606,7 @@ message StartRescanResponse {
 - Lỗi ra trình duyệt: 400 khi thân sai hay `days` ngoài 1 đến 7; 404 `RULE_NOT_FOUND` hoặc `SCAN_NOT_FOUND`; 409 `PREVIEW_RUNNING`, `PREVIEW_NOT_RUNNING` hoặc `RULE_NOT_RUNNABLE`; 503 khi không đọc được mốc an toàn của kho hay PostgreSQL.
 - Kiểm toán: `rule.preview`, `rule.preview_cancel`, `details` gồm `scan_id`, phiên bản và số ngày (huỷ không có số ngày). Bị từ chối thì ghi cùng `action`, kết quả `failure`, lý do `forbidden`, `days_invalid`, `rule_not_found`, `version_not_found`, `query_invalid`, `preview_running`, `scan_not_found`, `preview_not_running` hoặc `store_unavailable`.
 - `ListScans` trả tối đa 200 việc, chưa xong trước rồi mới nhất trước. `ListMatches` mới nhận `scan_id` và chưa phân trang.
+- Số đếm của lượt thử (`matches`, `alerts`) tính trên mọi nhóm Máy; chỉ kết quả mẫu của `ListMatches` lọc theo phạm vi người gọi.
 - Trang chi tiết luật có mục "Thử trên dữ liệu cũ" cho luật có truy vấn: chọn 1 đến 7 ngày và phiên bản, thấy tiến độ, số cảnh báo dự kiến, số lần khớp, kết quả mẫu và nút huỷ. Trang hỏi lại mỗi 2 giây khi lượt đang chạy. Read-only chỉ xem.
 
 ## 11. Hành vi khi lỗi

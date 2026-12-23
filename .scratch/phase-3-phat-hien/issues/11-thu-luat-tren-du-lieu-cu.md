@@ -35,6 +35,7 @@ Tiêu chí 2 được chứng minh bằng cách tách làn (một goroutine riê
 
 - Số cảnh báo dự kiến đếm theo cửa sổ gộp của giờ phát sinh từng sự kiện; luật đang chạy gộp theo giờ mới nhất của cả lô ghi, nên hai số có thể lệch ở ranh cửa sổ. Lượt thử cũng không áp trần cảnh báo.
 - Thêm RPC và tuyến huỷ (`CancelPreview`). Mỗi luật một lượt thử cùng lúc.
+- Số lần khớp và số cảnh báo dự kiến đếm trên mọi nhóm Máy, kể cả với người chỉ được cấp vài nhóm; chỉ kết quả mẫu lọc theo nhóm. Bản 01/04 mọi tài khoản thấy toàn bộ nên chưa lộ gì.
 - Lượt bị cắt (quá 10.000 kết quả, hay một giây đã quá nhiều) tính là đã thử; lượt bị huỷ hay bỏ vì lỗi thì không.
 - Một lượt thử chạy tại một thời điểm trên mỗi bản engine; quét bù của ticket 12 dùng chung goroutine này, nên lượt thử dài sẽ chia phiên với quét bù.
 
