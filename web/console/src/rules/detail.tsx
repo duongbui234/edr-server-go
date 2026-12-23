@@ -13,6 +13,7 @@ import {
   duration, groupedBy, modeLabels, ruleDetailSchema, ruleErrorMessage, ruleIDSchema, schedule, sourceLabels,
   type RuleContent, type RuleDetail as Detail,
 } from "./contracts";
+import { GapSection } from "./gaps";
 import { RuleModeActions } from "./mode";
 import { PreviewSection } from "./preview";
 import { RuleStateBadge } from "./state";
@@ -76,7 +77,8 @@ function RuleRecord({ rule }: { rule: Detail }) {
         </Link>
       </div>
     </section>
-    {/* Chỉ luật có quét kho mới thử được. */}
+    {/* Chỉ luật có quét kho mới có khoảng trống và mới thử được. */}
+    {rule.query && <GapSection key={`gaps-${rule.rule_id}`} rule={rule} />}
     {rule.query && <PreviewSection key={rule.rule_id} rule={rule} />}
     <h2 className="text-base font-semibold">Các phiên bản</h2>
     <DetailTable label="Các phiên bản" columns={versionColumns} rows={rule.versions.map((version) => ({

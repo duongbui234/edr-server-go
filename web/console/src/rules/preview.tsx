@@ -8,7 +8,8 @@ import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
 import { machineTime } from "../machines/contracts";
 import { useCanWriteRules } from "./access";
-import { matchListSchema, ruleErrorMessage, scanListSchema, type RuleDetail, type Scan } from "./contracts";
+import { matchListSchema, ruleErrorMessage, type RuleDetail, type Scan } from "./contracts";
+import { ruleScansKey, useRuleScans } from "./scans";
 
 const dayChoices = [1, 2, 3, 4, 5, 6, 7]; // Một lượt thử đọc tối đa 7 ngày (06.16 mục 3.2).
 const sampleColumns = ["Giờ phát sinh", "Thực thể", "Sự kiện"];
@@ -95,21 +96,13 @@ export function PreviewSection({ rule }: { rule: RuleDetail }) {
   const daysID = useId();
   const versionID = useId();
 
-  const key = ["rule-scans", rule.rule_id];
-  const scans = useQuery({
-    queryKey: key,
-    queryFn: async ({ signal }) => scanListSchema.parse(await request<unknown>(`/rules/${rule.rule_id}/scans`, { signal })),
-    // Lượt đang chạy thì hỏi dày để tiến độ nhúc nhích; không thì như các trang khác.
-    refetchInterval: (query) => query.state.data?.items.some((s) => s.kind === "preview" && s.state === "active") ? 2_000 : 30_000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-  });
+  const scans = useRuleScans(rule.rule_id);
   // Server xếp việc chưa xong trước rồi mới nhất trước, nên lượt thử đầu tiên là lượt cần xem.
   const latest = scans.data?.items.find((s) => s.kind === "preview");
   const running = latest?.state === "active";
 
   // Trả Promise để nút còn khoá tới khi có danh sách mới.
-  const reload = () => client.invalidateQueries({ queryKey: key });
+  const reload = () => client.invalidateQueries({ queryKey: ruleScansKey(rule.rule_id) });
   const start = useMutation({
     mutationFn: () => request<unknown>(`/rules/${rule.rule_id}/previews`, { method: "POST", body: { days, version } }),
     onSettled: reload,

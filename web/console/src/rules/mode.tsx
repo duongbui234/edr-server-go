@@ -1,16 +1,19 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { ApiError } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormNotice } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { modeLabels, ruleErrorMessage, type Rule } from "./contracts";
+import { modeLabels, ruleErrorMessage, type Rule, type Scan } from "./contracts";
+import { BackfillOffer } from "./gaps";
+import { ruleScansKey, type ScanList } from "./scans";
 
 type Target = Exclude<Rule["mode"], "draft">; // Chế độ đích; không quay về Nháp được.
 type Choice = { mode: Target; label: string };
 // Một lời gọi đổi chế độ. changeSeq là change_seq của bản người dùng đang xem lúc bấm, để server phát hiện đổi
-// chồng; confirm xác nhận bật một luật chưa từng chạy thử.
-type Change = { mode: Target; changeSeq: number; confirm: boolean };
+// chồng; confirm xác nhận bật một luật chưa từng chạy thử; resume là luật đang tạm dừng lúc bấm, nên đổi xong
+// thì hỏi có quét bù không.
+type Change = { mode: Target; changeSeq: number; confirm: boolean; resume: boolean };
 
 const trial: Choice = { mode: "trial", label: "Chạy thử" };
 const alert: Choice = { mode: "alert", label: "Bật cảnh báo" };
@@ -46,13 +49,19 @@ export function RuleModeActions({ rule }: { rule: Rule }) {
   const outcome = useRef<HTMLDivElement>(null); // Chỗ báo kết quả.
   const titleID = useId();
   const textID = useId();
+  const [offer, setOffer] = useState<Scan>(); // Đoạn vừa tạm dừng, đang hỏi có quét bù không.
+  const [backfilling, setBackfilling] = useState(false); // Đã nhận lời quét bù ở hộp hỏi.
 
   const change = useMutation({
     mutationFn: ({ mode, changeSeq, confirm }: Change) => request<unknown>(`/rules/${rule.rule_id}/mode`, {
       method: "POST", body: { change_seq: changeSeq, mode, confirm_untrialled: confirm },
     }),
-    // Trả Promise để nút còn khoá tới khi có bản mới: bấm tiếp với change_seq cũ sẽ bị báo đổi chồng.
-    onSettled: () => client.invalidateQueries({ queryKey: ["rule", rule.rule_id] }),
+    // Trả Promise để nút còn khoá tới khi có bản mới: bấm tiếp với change_seq cũ sẽ bị báo đổi chồng. Đổi chế
+    // độ có thể sinh khoảng trống, nên đọc lại cả danh sách việc quét.
+    onSettled: () => Promise.all([
+      client.invalidateQueries({ queryKey: ["rule", rule.rule_id] }),
+      client.invalidateQueries({ queryKey: ruleScansKey(rule.rule_id) }),
+    ]),
   });
   // Server đòi xác nhận: không phải lỗi để báo, mà là câu hỏi mở bằng hộp thoại.
   const untrialled = change.error instanceof ApiError && change.error.code === "RULE_NOT_TRIALLED";
@@ -66,9 +75,23 @@ export function RuleModeActions({ rule }: { rule: Rule }) {
     if (change.isSuccess || failed) outcome.current?.focus();
   }, [change.isSuccess, failed]);
 
+  // Gửi một lần đổi. Luật vừa chạy lại thì hỏi quét bù đoạn tạm dừng mới nhất đang chờ.
+  function send(next: Change) {
+    setOffer(undefined);
+    setBackfilling(false);
+    change.mutate(next, {
+      onSuccess: () => {
+        if (!next.resume) return;
+        // onSettled ở trên đã đọc lại xong trước khi hàm này chạy. Server xếp đoạn đang chờ mới nhất lên trước.
+        const scans = client.getQueryData<ScanList>(ruleScansKey(rule.rule_id));
+        setOffer(scans?.items.find((s) => s.kind === "gap" && s.reason === "paused" && s.state === "waiting"));
+      },
+    });
+  }
+
   function choose(event: MouseEvent<HTMLButtonElement>, mode: Target) {
     opener.current = event.currentTarget;
-    change.mutate({ mode, changeSeq: rule.change_seq, confirm: false });
+    send({ mode, changeSeq: rule.change_seq, confirm: false, resume: rule.mode === "paused" });
   }
 
   // Đóng hộp xác nhận mà không bật.
@@ -81,7 +104,7 @@ export function RuleModeActions({ rule }: { rule: Rule }) {
   function confirm() {
     dialog.current?.close();
     // Giữ change_seq của lần bấm đầu: người dùng xác nhận đúng bản họ đã thấy.
-    if (change.variables) change.mutate({ ...change.variables, confirm: true });
+    if (change.variables) send({ ...change.variables, confirm: true });
   }
 
   return <div className="space-y-2">
@@ -93,7 +116,13 @@ export function RuleModeActions({ rule }: { rule: Rule }) {
     <div ref={outcome} tabIndex={-1}>
       {change.isSuccess && <FormNotice>Đã chuyển sang {modeLabels[change.variables.mode]}.</FormNotice>}
       {failed && <FormAlert>{ruleErrorMessage(change.error)}</FormAlert>}
+      {backfilling && <FormNotice>Đã bắt đầu quét bù.</FormNotice>}
     </div>
+    {offer && <BackfillOffer key={offer.scan_id} ruleID={rule.rule_id} gap={offer} onClose={(started) => {
+      setOffer(undefined);
+      setBackfilling(started);
+      outcome.current?.focus();
+    }} />}
     <dialog ref={dialog} aria-labelledby={titleID} aria-describedby={textID}
       className="m-auto w-[min(92vw,28rem)] rounded-lg border border-border bg-card p-5 text-foreground backdrop:bg-black/45"
       onCancel={(event) => {

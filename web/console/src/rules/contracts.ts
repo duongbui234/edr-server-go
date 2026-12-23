@@ -15,6 +15,8 @@ const healthSchema = z.object({
   failures: count, // Số lần lỗi liên tiếp.
   last_error: z.string(), // Lỗi gần nhất, rỗng khi chạy được.
   open_gaps: count, // Số đoạn thời gian chưa quét xong (khoảng trống phát hiện).
+  // Tổng thời gian các đoạn chưa xong còn chưa quét, tính bằng giây. Đoạn người dùng yêu cầu quét lại không tính.
+  unscanned_seconds: count,
   behind: z.boolean(), // true: chậm lịch. Server tự so với đồng hồ kho, console không tính lại.
 });
 
@@ -89,6 +91,19 @@ export const matchListSchema = z.object({
   })),
 });
 
+// Lý do bỏ qua một khoảng trống. Server đếm tối đa 500 ký tự và từ chối chuỗi trống.
+export const skipSchema = z.object({
+  note: z.string().trim().min(1, "Phải ghi lý do.").max(500, "Lý do dài quá 500 ký tự."),
+});
+
+// Hai đầu của đoạn quét lại, là chuỗi của ô datetime-local (giờ của máy người dùng, chưa có múi giờ).
+export const rescanSchema = z.object({
+  from: z.string().min(1, "Chọn giờ đầu."),
+  to: z.string().min(1, "Chọn giờ cuối."),
+}).refine(({ from, to }) => Date.parse(from) < Date.parse(to), { path: ["to"], message: "Giờ cuối phải sau giờ đầu." });
+
+export type Skip = z.infer<typeof skipSchema>;
+export type Rescan = z.infer<typeof rescanSchema>;
 export type Scan = z.infer<typeof scanSchema>;
 export type Rule = z.infer<typeof ruleSchema>;
 export type RuleHealth = z.infer<typeof healthSchema>;
@@ -99,6 +114,11 @@ export const modeLabels: Readonly<Record<Rule["mode"], string>> = {
   draft: "Nháp", trial: "Chạy thử", alert: "Bật cảnh báo", paused: "Tạm dừng",
 };
 export const sourceLabels: Readonly<Record<Rule["source"], string>> = { system: "Hệ thống", vendor: "Nhà cung cấp", soc: "SOC" };
+// Vì sao có một khoảng trống phát hiện (06.16 mục 7).
+export const gapReasonLabels: Readonly<Record<string, string>> = {
+  failed: "Luật lỗi", overflow: "Quá nhiều kết quả", released: "Vừa gỡ chặn", paused: "Tạm dừng",
+  manual: "Yêu cầu quét lại", expired: "Quá hạn lưu", ioc: "IoC mới",
+};
 
 // Tình trạng chạy gọn lại một giá trị: "error" đang lỗi, "behind" chậm lịch, "ok" chạy bình thường,
 // "gaps" chạy được nhưng còn đoạn chưa quét, "idle" không quét (Nháp, Tạm dừng, luật không có truy vấn).
@@ -124,6 +144,17 @@ export function duration(seconds: number): string {
   if (seconds && seconds % 3_600 === 0) return `${seconds / 3_600} giờ`;
   if (seconds && seconds % 60 === 0) return `${seconds / 60} phút`;
   return `${seconds} giây`;
+}
+
+// Một khoảng thời gian bất kỳ, làm tròn tới phút (từ một ngày thì tới giờ) và đọc bằng hai đơn vị lớn nhất:
+// 10.803 giây là "3 giờ".
+export function roughly(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)} giây`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} phút`;
+  if (minutes < 1_440) return [`${Math.floor(minutes / 60)} giờ`, minutes % 60 ? `${minutes % 60} phút` : ""].join(" ").trim();
+  const hours = Math.round(minutes / 60);
+  return [`${Math.floor(hours / 24)} ngày`, hours % 24 ? `${hours % 24} giờ` : ""].join(" ").trim();
 }
 
 // Cách luật gộp kết quả khớp thành cảnh báo: theo thực thể nào, hay mỗi sự kiện một cảnh báo.
@@ -153,6 +184,12 @@ const refusals: Readonly<Record<string, string>> = {
   PREVIEW_RUNNING: "Luật này đang có một lượt thử chưa xong. Chờ nó xong hoặc huỷ trước.",
   PREVIEW_NOT_RUNNING: "Lượt thử đã xong hoặc đã huỷ.",
   SCAN_NOT_FOUND: "Không tìm thấy lượt thử. Hãy tải lại trang.",
+  GAP_NOT_FOUND: "Không tìm thấy đoạn này. Hãy tải lại trang.",
+  GAP_NOT_WAITING: "Đoạn này không còn chờ quyết. Đóng hộp để xem trạng thái mới.",
+  GAP_NOTE_REQUIRED: "Phải ghi lý do khi bỏ qua.",
+  RESCAN_RANGE_INVALID:
+    "Đoạn không quét lại được. Giờ cuối phải trước giờ luật đã quét tới, và giờ đầu còn trong thời hạn lưu.",
+  RULE_NOT_RUNNING: "Luật đang không chạy nên không quét lại được. Bật hoặc chạy thử luật trước.",
 };
 
 // Lời báo lỗi của trang Luật. 404 riêng vì luật đã xoá vẫn còn được cảnh báo cũ dẫn tới.

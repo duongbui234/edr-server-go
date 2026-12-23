@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import type { AlertDetail } from "../src/alerts/contracts";
 import type { Rule, RuleDetail, RuleHealth, Scan } from "../src/rules/contracts";
 
@@ -8,7 +8,7 @@ const now = "2026-12-23T03:00:00.000Z";
 function health(edit: Partial<RuleHealth> = {}): RuleHealth {
   return {
     last_ok_at: "2026-12-23T02:59:50.000Z", scanned_to: "2026-12-23T02:59:45.000Z",
-    failures: 0, last_error: "", open_gaps: 0, behind: false, ...edit,
+    failures: 0, last_error: "", open_gaps: 0, unscanned_seconds: 0, behind: false, ...edit,
   };
 }
 
@@ -726,4 +726,179 @@ test("luật không quét kho không có mục thử trên dữ liệu cũ", asy
   await page.goto(`/rules/${noQuery.rule_id}`);
   await expect(record(page, noQuery.name).region).toBeVisible();
   await expect(page.getByRole("region", { name: "Thử trên dữ liệu cũ" })).toHaveCount(0);
+});
+
+// Một khoảng trống của luật item: tạm dừng ba giờ (07:00 đến 10:00 giờ Việt Nam), đang chờ quyết.
+function gap(item: Rule, edit: Partial<Scan> = {}): Scan {
+  return scan(item, {
+    scan_id: "0190f3c2-7a11-7c55-9d0e-00000000b001", kind: "gap", reason: "paused", state: "waiting",
+    rule_version: 0, range_from: null, from: "2026-12-23T00:00:00.000Z", to: now, matches: 0, alerts: 0, ...edit,
+  });
+}
+
+// Giả ba tuyến khoảng trống của một luật. current là các dòng server đang có, đổi được giữa ca; quyết định và
+// yêu cầu quét lại sửa current như server. refuse trả mã lỗi thay cho việc ghi. Trả danh sách lời gọi ghi.
+async function serveGaps(page: Page, item: Rule, current: { scans: Scan[] }, refuse?: string) {
+  const sent: Sent[] = [];
+  const record = (route: Route) => {
+    const request = route.request();
+    const body = request.postDataJSON() as Record<string, unknown>;
+    sent.push({ path: new URL(request.url()).pathname, body, csrf: request.headers()["x-csrf-token"] });
+    return body;
+  };
+  const refused = (route: Route) => route.fulfill({ status: 400, json: { code: refuse, message: "x", request_id: "r-5" } });
+  await page.route("**/api/v1/rules/*/scans", (route) => route.fulfill({ json: { items: current.scans } }));
+  await page.route("**/api/v1/scans/*/resolve", (route) => {
+    const body = record(route);
+    if (refuse) return refused(route);
+    const state = body.scan ? "active" : "skipped";
+    current.scans = current.scans.map((s) => route.request().url().includes(s.scan_id) ? { ...s, state } : s);
+    return route.fulfill({ json: current.scans[0] });
+  });
+  await page.route("**/api/v1/rules/*/rescans", (route) => {
+    const body = record(route);
+    if (refuse) return refused(route);
+    current.scans = [gap(item, { reason: "manual", state: "active", from: body.from as string, to: body.to as string })];
+    return route.fulfill({ status: 201, json: current.scans[0] });
+  });
+  return sent;
+}
+
+// Mục "Khoảng trống phát hiện" của trang chi tiết.
+const gapSection = (page: Page) => page.getByRole("region", { name: "Khoảng trống phát hiện" });
+
+test("chạy lại sau tạm dừng thì được hỏi có quét bù không; chưa trả lời thì trang Luật vẫn hiện còn 3 giờ chưa quét", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const paused = rule(1, { name: "Luật tạm dừng", mode: "paused", resume_mode: "alert" });
+  const { sent: modes } = await serveModes(page, paused);
+  const current = { scans: [] as Scan[] };
+  const sent = await serveGaps(page, paused, current);
+  // Khoảng trống chỉ có sau khi luật chạy lại.
+  await page.route("**/api/v1/rules/*/scans", (route) => route.fulfill({ json: { items: modes.length ? [gap(paused)] : [] } }));
+  await serveRules(page, () => ({ items: [
+    rule(1, { name: "Luật tạm dừng", health: health({ open_gaps: 1, unscanned_seconds: 10_803 }) }),
+  ] }));
+  await page.goto(`/rules/${paused.rule_id}`);
+
+  await record(page, paused.name).actions.getByRole("button", { name: "Chạy lại (Bật cảnh báo)" }).click();
+  const ask = page.getByRole("dialog", { name: "Quét bù đoạn vừa tạm dừng?" });
+  await expect(ask).toContainText("07:00:00");
+  await expect(ask).toContainText("10:00:00");
+  await expect(ask).toContainText("3 giờ");
+  await expect(ask.getByRole("button", { name: "Để sau" })).toBeFocused();
+  await ask.getByRole("button", { name: "Để sau" }).click();
+  await expect(ask).toBeHidden();
+  expect(sent).toEqual([]);
+
+  const row = gapSection(page).getByRole("row", { name: /Tạm dừng/ });
+  await expect(row).toContainText("Chờ quyết");
+  await expect(row.getByRole("button", { name: "Quét bù" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Về danh sách luật" }).click();
+  await expect(page.getByRole("row", { name: /Luật tạm dừng/ })).toContainText("Còn 3 giờ chưa quét");
+});
+
+test("trả lời Quét bù ngay trong hộp hỏi thì gửi quyết định và đoạn chuyển sang đang quét bù", async ({ page }) => {
+  await authenticate(page, "administrator");
+  const paused = rule(1, { name: "Luật tạm dừng", mode: "paused", resume_mode: "alert" });
+  await serveModes(page, paused);
+  const current = { scans: [gap(paused)] };
+  const sent = await serveGaps(page, paused, current);
+  await page.goto(`/rules/${paused.rule_id}`);
+
+  await record(page, paused.name).actions.getByRole("button", { name: "Chạy lại (Bật cảnh báo)" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Quét bù" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  expect(sent).toEqual([{ path: `/api/v1/scans/${current.scans[0].scan_id}/resolve`, csrf: "a".repeat(43), body: { scan: true, note: "" } }]);
+  await expect(gapSection(page).getByRole("row", { name: /Tạm dừng/ })).toContainText("Đang quét bù");
+  await expect(page.locator(":focus")).toContainText("Đã bắt đầu quét bù.");
+});
+
+test("bỏ qua một đoạn phải ghi lý do", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const item = rule(1, { name: "Luật ồn", health: health({ open_gaps: 1, unscanned_seconds: 10_800 }) });
+  await serveRule(page, item);
+  const current = { scans: [gap(item, { reason: "overflow" })] };
+  const sent = await serveGaps(page, item, current);
+  await page.goto(`/rules/${item.rule_id}`);
+  await expect(record(page, item.name).region).toContainText("Còn 3 giờ chưa quét");
+
+  const row = gapSection(page).getByRole("row", { name: /Quá nhiều kết quả/ });
+  await row.getByRole("button", { name: "Bỏ qua…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Bỏ qua đoạn này?" });
+  const reason = dialog.getByLabel("Lý do bỏ qua");
+  await dialog.getByRole("button", { name: "Bỏ qua đoạn" }).click();
+  await expect(reason).toHaveAttribute("aria-invalid", "true");
+  await expect(reason).toHaveAccessibleDescription("Phải ghi lý do.");
+  expect(sent).toEqual([]);
+
+  await reason.fill("  Luật đã thu hẹp  ");
+  await dialog.getByRole("button", { name: "Bỏ qua đoạn" }).click();
+  await expect(dialog).toBeHidden();
+  expect(sent).toEqual([{
+    path: `/api/v1/scans/${current.scans[0].scan_id}/resolve`, csrf: "a".repeat(43), body: { scan: false, note: "Luật đã thu hẹp" },
+  }]);
+  await expect(row).toContainText("Đã bỏ qua");
+  await expect(row.getByRole("button")).toHaveCount(0);
+  await expect(page.locator(":focus")).toContainText("Đã bỏ qua đoạn.");
+});
+
+test("người khác đã quyết trước thì hộp bỏ qua nói rõ", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const item = rule(1, { name: "Luật ồn" });
+  await serveRule(page, item);
+  await serveGaps(page, item, { scans: [gap(item)] }, "GAP_NOT_WAITING");
+  await page.goto(`/rules/${item.rule_id}`);
+  await gapSection(page).getByRole("button", { name: "Bỏ qua…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Lý do bỏ qua").fill("trùng");
+  await dialog.getByRole("button", { name: "Bỏ qua đoạn" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Đoạn này không còn chờ quyết. Đóng hộp để xem trạng thái mới.");
+});
+
+test("Read-only thấy đoạn đã mất và đoạn đang chờ nhưng không quyết, không quét lại được", async ({ page }) => {
+  await authenticate(page);
+  await serveRule(page, certutil);
+  await serveGaps(page, certutil, { scans: [
+    gap(certutil, { reason: "failed", state: "active", last_error: "TOO_HEAVY" }),
+    gap(certutil, { scan_id: "0190f3c2-7a11-7c55-9d0e-00000000b002", reason: "expired", state: "lost" }),
+  ] });
+  await page.goto(`/rules/${certutil.rule_id}`);
+  const section = gapSection(page);
+  await expect(section.getByRole("row", { name: /Luật lỗi/ })).toContainText("Đang thử lại (TOO_HEAVY)");
+  await expect(section.getByRole("row", { name: /Quá hạn lưu/ })).toContainText("Đã mất, không quét được nữa");
+  await expect(section.getByRole("button")).toHaveCount(0);
+  await expect(section.getByLabel("Từ")).toHaveCount(0);
+});
+
+test("quét lại một đoạn tự chọn: giờ nhập là giờ máy người dùng, server từ chối thì nói lý do", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const item = rule(1, { name: "Luật đang bật" });
+  await serveRule(page, item);
+  const current = { scans: [] as Scan[] };
+  const sent = await serveGaps(page, item, current);
+  await page.goto(`/rules/${item.rule_id}`);
+  const section = gapSection(page);
+  await expect(section).toContainText("Không có đoạn nào.");
+
+  await section.getByLabel("Từ").fill("2026-12-23T09:00");
+  await section.getByLabel("Đến").fill("2026-12-23T08:00");
+  await section.getByRole("button", { name: "Quét lại" }).click();
+  await expect(section.getByLabel("Đến")).toHaveAccessibleDescription("Giờ cuối phải sau giờ đầu.");
+  expect(sent).toEqual([]);
+
+  await section.getByLabel("Từ").fill("2026-12-23T08:00");
+  await section.getByLabel("Đến").fill("2026-12-23T09:00");
+  await section.getByRole("button", { name: "Quét lại" }).click();
+  await expect(section.getByRole("row", { name: /Yêu cầu quét lại/ })).toContainText("Đang quét bù");
+  await expect(page.locator(":focus")).toContainText("Đã tạo việc quét lại.");
+  expect(sent).toEqual([{
+    path: `/api/v1/rules/${item.rule_id}/rescans`, csrf: "a".repeat(43),
+    body: { from: "2026-12-23T01:00:00.000Z", to: "2026-12-23T02:00:00.000Z" },
+  }]);
+
+  await serveGaps(page, item, current, "RESCAN_RANGE_INVALID");
+  await section.getByRole("button", { name: "Quét lại" }).click();
+  await expect(section.getByRole("alert")).toHaveText(
+    "Đoạn không quét lại được. Giờ cuối phải trước giờ luật đã quét tới, và giờ đầu còn trong thời hạn lưu.");
 });

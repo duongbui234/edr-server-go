@@ -1,14 +1,14 @@
 import { CircleAlert, CircleCheck, CircleSlash, Clock } from "lucide-react";
 import { machineTime } from "../machines/contracts";
-import { ruleState, type Rule, type RuleState } from "./contracts";
+import { roughly, ruleState, type Rule, type RuleState } from "./contracts";
 
 // Nền của dòng có vấn đề. Nhãn chữ và icon luôn nói rõ tình trạng, nên màu không phải nguồn tin duy nhất.
 export const stateRowClasses: Readonly<Record<RuleState, string>> = {
   error: "bg-destructive/10", behind: "bg-amber-500/10", gaps: "", ok: "", idle: "",
 };
 
-// Tình trạng chạy của một luật, dùng chung cho danh sách và chi tiết. Mã lỗi và số đoạn chưa quét đi kèm
-// nhãn, để người xem không phải mở luật mới biết nó hỏng thế nào.
+// Tình trạng chạy của một luật, dùng chung cho danh sách và chi tiết. Mã lỗi, số đoạn và thời gian chưa quét đi
+// kèm nhãn, để người xem không phải mở luật mới biết nó hỏng thế nào.
 export function RuleStateBadge({ rule }: { rule: Pick<Rule, "mode" | "health"> }) {
   const state = ruleState(rule);
   const health = rule.health;
@@ -31,5 +31,9 @@ export function RuleStateBadge({ rule }: { rule: Pick<Rule, "mode" | "health"> }
     </span>}
     {state === "behind" && health?.scanned_to && <span className="block text-xs">Mới quét tới {machineTime(health.scanned_to)}</span>}
     {gaps && <span className={`block text-xs ${state === "gaps" ? "font-semibold" : ""}`}>{gaps}</span>}
+    {/* 0 khi chỉ còn đoạn người dùng tự yêu cầu quét lại: dữ liệu đó đã được xét một lần. */}
+    {Boolean(health?.unscanned_seconds) && <span className="block text-xs">
+      Còn {roughly(health?.unscanned_seconds ?? 0)} chưa quét
+    </span>}
   </span>;
 }
