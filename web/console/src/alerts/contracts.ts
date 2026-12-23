@@ -44,6 +44,9 @@ export const alertDetailSchema = alertSchema.extend({
     group_id: z.string(), // Nhóm lúc nhận sự kiện; rỗng khi bản tin không ghi.
     hostname: z.string(), // Tên Máy lúc đó; rỗng khi chưa biết.
     last_seen_at: utc, // Lần thấy muộn nhất trên bản cài này.
+    // IP mà Gateway thấy ở đường nối của Máy. Rỗng khi máy chủ chưa biết; null khi lần mở này không đọc
+    // được từ Agent Management. Hai trường hợp phải hiện khác nhau.
+    connection_ip: z.string().nullable(),
   })),
   agents_outside_scope: z.boolean(), // true: còn Máy mà người xem không có quyền.
   observables: z.array(z.object({

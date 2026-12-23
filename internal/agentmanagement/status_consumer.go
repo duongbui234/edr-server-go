@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -268,6 +269,9 @@ func applyObservation(ctx context.Context, db *sql.DB, now func() time.Time, rej
 	if err != nil {
 		return err
 	}
+	if err := applyConnectionIP(ctx, tx, event.GetGatewayInstanceId(), agentID, observation); err != nil {
+		return err
+	}
 	at := now()
 	observed := observationTime(observation.GetObservedAtUnixMs(), at, rejected)
 	disconnected := event.GetKind() == amv1.AgentPresenceKind_AGENT_PRESENCE_KIND_DISCONNECTED
@@ -296,6 +300,37 @@ func applyObservation(ctx context.Context, db *sql.DB, now func() time.Time, rej
 		return fmt.Errorf("áp dụng quan sát của phiên: %w", err)
 	}
 	return tx.Commit()
+}
+
+// applyConnectionIP lưu IP kết nối mới nhất của bản cài (06.1 "IP kết nối của
+// Máy"). Không xét giờ quan sát: bản tin nối mang giờ Gateway nhận Hello,
+// thường sớm hơn giờ Agent Management ghi phiên.
+//
+// Tham số:
+//   - tx: giao dịch của quan sát, đang khoá hàng agent.
+//   - gatewayID: Gateway phát bản tin; phải là Gateway đang giữ phiên.
+//   - agentID: bản cài đã khoá.
+//   - observation: quan sát chứa phiên và IP.
+//
+// IP vắng (Gateway bản cũ), sai dạng hoặc thuộc phiên không còn hiện hành thì
+// giữ giá trị đã lưu. Trả lỗi khi ghi PostgreSQL hỏng.
+func applyConnectionIP(ctx context.Context, tx *sql.Tx, gatewayID, agentID string, observation *amv1.AgentPresenceObservation) error {
+	// Parse ở đây thay vì để PostgreSQL ép kiểu inet: chuỗi hỏng sẽ làm cả
+	// quan sát bị bỏ, kéo theo trạng thái online.
+	ip, err := netip.ParseAddr(observation.GetConnectionIp())
+	if err != nil || ip.Zone() != "" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE agent AS a SET connection_ip = $5::inet
+		WHERE a.agent_id = $1 AND a.connection_ip IS DISTINCT FROM $5::inet
+		  AND EXISTS (SELECT 1 FROM agent_session AS s
+		              WHERE s.agent_id = a.agent_id AND s.session_id = $2 AND s.is_current
+		                AND s.gateway_service = $3 AND s.gateway_instance_id = $4)`,
+		agentID, observation.GetSession().GetSessionId(), mtls.AgentGateway, gatewayID, ip.String()); err != nil {
+		return fmt.Errorf("lưu IP kết nối: %w", err)
+	}
+	return nil
 }
 
 // applyStatus ghi một Status đã kiểm khuôn dạng (06.1 "Phân loại trên bus",

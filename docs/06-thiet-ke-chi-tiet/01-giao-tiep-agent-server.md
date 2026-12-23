@@ -36,6 +36,8 @@
 
 **Thay đổi 22/12/2026** Theo [06.16](16-detection-engine-va-luat.md) bước 4 và [ADR 0011](../adr/0011-chan-nhan-va-doc-sau-khoi-phuc.md): khôi phục PostgreSQL của Agent Management thì dừng cả Detection engine; dịch vụ này được gọi `GetUplinkHolds`. Sửa theo: "Mất dữ liệu giữ chỗ sau khôi phục (Q50)" bước 1 và 3, bảng thay đổi hợp đồng Phase 2. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 17 của Phase 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt 3 và duyệt trước thay đổi LLD đi kèm). (1) `agent.status` mang IP nguồn của kết nối ở `AgentPresenceObservation.connection_ip`; ghi rõ nguồn, nơi lưu, đường đọc và thứ tự nâng cấp. Sửa theo: mục "Protobuf: trạng thái kết nối Agent", [06.11](11-dang-ky-agent.md) mục "Protobuf: quản trị Agent", 06.19 mục 6.4 và việc mở 9. Chưa sửa theo: PROXY protocol cho bộ chia tải.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -654,6 +656,14 @@ Agent Gateway ghi quan sát về phiên trên `agent.status`. Từ 2B, `Status` 
 
 **`Status` trong lab (ticket 16, đề xuất của người viết, chưa chốt).** Payload `STREAM_STATUS` v1 là `StatusBatchV1`. Gateway ghi `AgentStatus` bằng producer acks=all như lô sự kiện rồi mới xác nhận. `received_at_unix_ms` là giờ Agent Management giữ chỗ lần đầu theo đồng hồ của nó, để consumer đọc chậm không làm số đo cũ trông như mới. Gateway chưa có chỗ ghi `Status` thì từ chối lô `STATUS` bằng `UNSUPPORTED_VERSION`; Agent bỏ `Status` mà vẫn gửi sự kiện. Agent Management lưu `Status` mới nhất của mỗi bản cài cùng giờ nhận (bảng `agent_status_report`) và đổi tên Máy khi tin có trường tên. Tin bị bỏ vì lỗi phân loại, protobuf hay key được đếm ở `edr_agent_management_invalid_status_records_total` theo mã lỗi; log ghi topic, partition và offset.
 
+**IP kết nối của Máy (ticket 17 của Phase 3).** **Đã chốt** (người dùng, 22/12/2026, [06.19 việc mở 9](19-alert-management.md)): Agent Gateway ghi IP nguồn của kết nối vào `agent.status`, console gọi nó là "IP kết nối". Phần còn lại là **đề xuất của người viết, chưa chốt**:
+
+- **Nguồn.** Địa chỉ peer của kết nối mTLS mà Gateway đang giữ, cùng chỗ Gateway lấy IP cho Enroll. IPv4 ánh xạ trong IPv6 đổi về IPv4, bỏ zone. Không đọc từ `Hello`, `Status` hay metadata do Agent gửi. Sau NAT hoặc bộ chia tải thì đây là IP của thiết bị đó; muốn thấy IP thật sau bộ chia tải phải bật PROXY protocol ([06.11](11-dang-ky-agent.md)), lab chưa có bộ chia tải.
+- **Hợp đồng.** Trường `connection_ip` của `AgentPresenceObservation`, đi cùng mọi bản tin nối, ngắt và bản gộp 60 giây, nên mất bản tin nối thì bản gộp kế tiếp bù lại. `AgentStatus` không mang trường này: IP thuộc kết nối, không thuộc báo cáo của Agent.
+- **Lưu.** Agent Management ghi IP mới nhất vào `agent.connection_ip`, chỉ khi quan sát thuộc phiên hiện hành của Agent và đúng Gateway đang giữ phiên. Không đòi giờ quan sát mới hơn lần thấy cuối: bản tin nối mang giờ Gateway nhận `Hello`, thường sớm hơn giờ Agent Management ghi phiên. Trường vắng, rỗng hoặc không phải địa chỉ IP thì giữ giá trị đã có, phần còn lại của quan sát vẫn áp.
+- **Đọc.** `GetMachine` trả `connection_ip`. Chi tiết cảnh báo: API Gateway hỏi `GetConnectionIps` một lần cho mọi bản cài trong cảnh báo, Agent Management chỉ trả bản cài thuộc nhóm trong phạm vi người xem ([06.11](11-dang-ky-agent.md)). Không hỏi được thì chi tiết cảnh báo vẫn mở và cột IP ghi "Chưa đọc được". Giá trị là IP của lần kết nối gần nhất, không phải IP lúc sự kiện xảy ra.
+- **Thứ tự nâng cấp.** Agent Management (migration, bên đọc, RPC mới), rồi Agent Gateway, rồi API Gateway và Console. Bản tin cũ thiếu trường vẫn áp được. Bên đọc bản cũ bỏ qua trường lạ, nên nâng Gateway trước chỉ làm chưa có IP cho tới khi Agent Management lên. API Gateway mới gặp Agent Management cũ nhận `UNIMPLEMENTED` và hiện "Chưa đọc được".
+
 ```proto
 // 06.1 bổ sung: trạng thái kết nối do Agent Gateway phát lên agent.status.
 syntax = "proto3";
@@ -678,6 +688,7 @@ enum AgentPresenceKind {
 message AgentPresenceObservation {
   SessionRef session = 1; // Cặp được giữ tại lúc nhận frame hợp lệ.
   int64 observed_at_unix_ms = 2; // Giờ Gateway nhận frame, giữ nguyên khi phát lại.
+  string connection_ip = 3; // IP nguồn của kết nối do Gateway đọc; rỗng khi không đọc được hoặc Gateway bản cũ.
 }
 
 message AgentPresence {

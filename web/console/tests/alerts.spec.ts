@@ -21,8 +21,9 @@ function detail(item: Alert, edit: Partial<AlertDetail> = {}): AlertDetail {
   return {
     ...item, description: "Một IP đăng nhập sai nhiều lần.",
     agents: [
-      { agent_id: agentID, group_id: groupID, hostname: "KT-05", last_seen_at: "2026-12-23T02:41:00.000Z" },
-      { agent_id: "552c71c8-f1ae-497d-9b1a-2d686d140fe5", group_id: "", hostname: "", last_seen_at: "2026-12-23T02:07:00.000Z" },
+      { agent_id: agentID, group_id: groupID, hostname: "KT-05", last_seen_at: "2026-12-23T02:41:00.000Z", connection_ip: "198.51.100.23" },
+      // Server chưa biết IP của bản cài này.
+      { agent_id: "552c71c8-f1ae-497d-9b1a-2d686d140fe5", group_id: "", hostname: "", last_seen_at: "2026-12-23T02:07:00.000Z", connection_ip: "" },
     ],
     agents_outside_scope: true,
     observables: [
@@ -235,6 +236,10 @@ test("mở chi tiết bằng bàn phím: tóm tắt, thực thể, Máy, đối 
   await expect(machines.getByRole("row").nth(1)).toContainText("KT-05");
   await expect(machines.getByRole("row").nth(1)).toContainText("Kế toán");
   await expect(machines.getByRole("row").nth(2)).toContainText("Chưa biết");
+  await expect(machines.getByRole("columnheader", { name: "IP kết nối" })).toBeVisible();
+  await expect(machines.getByRole("row").nth(1)).toContainText("198.51.100.23");
+  // Nhãn phải nói đúng đây là IP của đường nối, không phải IP trong mạng của Máy.
+  await expect(machines).toContainText("sau NAT");
   await expect(machines).toContainText("Còn Máy ngoài phạm vi của bạn.");
 
   const observables = page.getByRole("region", { name: "Đối tượng" });
@@ -250,6 +255,19 @@ test("mở chi tiết bằng bàn phím: tóm tắt, thực thể, Máy, đối 
 
   await page.getByRole("link", { name: "Về danh sách cảnh báo" }).press("Enter");
   await expect(page).toHaveURL(/\/alerts\?cursor=trang-2$/);
+});
+
+test("chi tiết vẫn mở khi không đọc được IP kết nối, và nói rõ là chưa đọc được", async ({ page }) => {
+  await authenticate(page);
+  const item = alert(1);
+  const loaded = detail(item);
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) =>
+    route.fulfill({ json: { ...loaded, agents: loaded.agents.map((agent) => ({ ...agent, connection_ip: null })) } }));
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const machines = page.getByRole("region", { name: "Máy" });
+  await expect(machines.getByRole("row").nth(1)).toContainText("KT-05");
+  await expect(machines.getByRole("row").nth(1)).toContainText("Chưa đọc được");
 });
 
 test("chi tiết không tự tải lại, và nói đúng lý do khi không mở được", async ({ page }) => {
@@ -407,7 +425,7 @@ test("lọc theo Máy và giờ, và báo ô sai mà không gửi đi", async ({
     items: [machine], next_cursor: null, groups: [{ group_id: groupID, name: "Kế toán", created_at: now }],
   } }));
   await page.route(`**/api/v1/machines/${machineID}`, (route) => route.fulfill({ json: {
-    ...machine, os_version: "Windows 11", session_opened_at: now, certificate: null, uninstall_secret_status: null, installations: [],
+    ...machine, os_version: "Windows 11", session_opened_at: now, certificate: null, uninstall_secret_status: null, installations: [], connection_ip: null,
   } }));
   const queries = await serveList(page, () => ({ items: [], next_cursor: null }));
   const form = page.getByRole("form", { name: "Bộ lọc cảnh báo" });
