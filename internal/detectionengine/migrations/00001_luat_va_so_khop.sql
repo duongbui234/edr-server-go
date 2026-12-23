@@ -12,6 +12,7 @@ CREATE TABLE rule (
   version integer NOT NULL CHECK (version > 0), -- Phiên bản đang chạy.
   change_seq bigint NOT NULL DEFAULT 1, -- Tăng mỗi lần đổi chế độ hoặc phiên bản. Lượt chạy mang số cũ thì bị bỏ kết quả.
   created_at timestamptz NOT NULL DEFAULT now(),
+  trialled_at timestamptz, -- Lần đầu vào Chạy thử, hoặc xong một lượt chạy thử trên dữ liệu cũ. NULL: chưa từng thử, bật phải xác nhận (mục 3.2).
   deleted_at timestamptz, -- Xoá mềm, để cảnh báo cũ vẫn tra được tên luật. Luật đã xoá không được nhận việc nữa.
   CHECK ((mode = 'paused') = (resume_mode IS NOT NULL)) -- Tạm dừng mà không nhớ chế độ cũ thì không biết quay về đâu.
 );
@@ -29,7 +30,7 @@ CREATE TABLE rule_version (
   group_seconds integer NOT NULL CHECK (group_seconds BETWEEN 3600 AND 604800), -- Độ dài cửa sổ gộp.
   cooldown_seconds integer NOT NULL CHECK (cooldown_seconds BETWEEN 0 AND 86400), -- Khoảng cách tối thiểu giữa hai bản tin của một cảnh báo.
   severity_id smallint CHECK (severity_id BETWEEN 2 AND 5), -- OCSF: 2 thấp, 3 trung bình, 4 cao, 5 nghiêm trọng. NULL: lấy từ sự kiện.
-  risk_score smallint NOT NULL CHECK (risk_score BETWEEN 0 AND 100), -- Điểm TS-ALT-03.
+  risk_score smallint NOT NULL CHECK (risk_score BETWEEN 0 AND 100), -- Điểm rủi ro.
   attack text[] NOT NULL DEFAULT '{}', -- Mã kỹ thuật MITRE ATT&CK, ví dụ T1110.
   description text NOT NULL DEFAULT '' CHECK (length(description) <= 2000), -- Giải thích cho người xử lý cảnh báo. Trần bằng trần của finding_info.desc (06.19 mục 3.1).
   created_by text NOT NULL, -- user_id người tạo phiên bản, hoặc 'system'.
@@ -108,7 +109,7 @@ CREATE INDEX rule_match_expiry ON rule_match (event_expires_at); -- Việc dọn
 CREATE TABLE rule_day (
   rule_id uuid NOT NULL REFERENCES rule,
   scope text NOT NULL,
-  day date NOT NULL, -- Ngày UTC của lúc khớp.
+  day date NOT NULL, -- Ngày phát hiện của lúc khớp, ghi bằng ngày UTC mà nó bắt đầu (mục 4.2).
   matches bigint NOT NULL CHECK (matches >= 0),
   PRIMARY KEY (rule_id, scope, day)
 );
@@ -150,7 +151,7 @@ CREATE INDEX alert_outbox_waiting ON alert_outbox (created_at) WHERE published_a
 -- rồi tự cập nhật, nên giá trị này không bao giờ được dùng để đọc kho.
 INSERT INTO hold_snapshot (seq, ranges) VALUES (1, '[]');
 
--- Bằng chứng TS-AUD-02 theo 06.23 mục 4, cùng khuôn với các dịch vụ khác. Bước 7
+-- Bằng chứng kiểm toán theo 06.23 mục 4, cùng khuôn với các dịch vụ khác. Bước 7
 -- của LLD ghi việc tạo, sửa, đổi chế độ và xoá luật.
 CREATE TABLE audit_events (
   id           uuid PRIMARY KEY, -- UUID bằng chứng của đúng một lần thao tác.
@@ -166,7 +167,7 @@ CREATE TABLE audit_events (
   object_id    text, -- ID đối tượng. NULL khi một dòng ghi cho cả đợt.
   outcome      text NOT NULL CHECK (outcome IN ('success', 'failure')), -- Kết quả.
   reason_code  text, -- Mã lỗi cố định, chỉ có khi thất bại.
-  operation_reason text, -- Giữ để cùng khuôn bảng TS-AUD-02.
+  operation_reason text, -- Lý do người vận hành ghi. Giữ để cùng khuôn với bảng kiểm toán của các dịch vụ khác.
   request_id   uuid NOT NULL, -- Nối các dòng của cùng một lần gọi.
   details      jsonb, -- Bằng chứng riêng của từng việc, ví dụ phiên bản cũ và mới của luật.
   CHECK ((actor_type = 'anonymous') = (actor_id IS NULL)),

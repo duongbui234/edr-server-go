@@ -199,6 +199,13 @@ func (w *write) matches(ctx context.Context, found []eventread.Match) error {
 	return w.alerts(ctx, fresh)
 }
 
+// dayStartSQL là ngày phát hiện của giao dịch đang chạy (LLD 06.16 mục 4.2), ghi bằng
+// ngày UTC mà nó bắt đầu. $3 là giờ bắt đầu ngày, tính bằng giây từ 00:00 UTC: lùi giờ
+// hiện tại đi chừng ấy thì 03:00 giờ Việt Nam thành 00:00, và phép lấy ngày cắt đúng
+// chỗ. Giờ lấy từ now() của PostgreSQL, cố định trong một giao dịch, nên usage và
+// count của cùng một lần ghi luôn thấy cùng một ngày.
+const dayStartSQL = `((now() AT TIME ZONE 'UTC') - make_interval(secs => $3))::date`
+
 // usage trả số kết quả đã tính vào trần ngày của từng luật. Quét bù có số đếm
 // riêng trên khoảng trống: đếm chung thì quét lại một đoạn nhiều kết quả làm luật
 // im lặng tới hết ngày.
@@ -223,7 +230,7 @@ func (w *write) usage(ctx context.Context) ([]int64, error) {
 		used[index[id]] = n
 		return nil
 	}, `SELECT d.rule_id, d.matches FROM rule_day d JOIN unnest($1::uuid[], $2::text[]) AS u(rule_id, scope) USING (rule_id, scope)
-		WHERE d.day = (now() AT TIME ZONE 'UTC')::date`, rules, scopes)
+		WHERE d.day = `+dayStartSQL, rules, scopes, w.opts.GroupStart.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("đọc số kết quả trong ngày: %w", err)
 	}
@@ -429,9 +436,9 @@ func (w *write) count(ctx context.Context, fresh []hit) error {
 	rules, scopes, _ := w.ids(slices.DeleteFunc(slices.Clone(fresh), func(h hit) bool { return h.capped }))
 	if _, err := w.tx.ExecContext(ctx, `
 		INSERT INTO rule_day AS d (rule_id, scope, day, matches)
-		SELECT rule_id, scope, (now() AT TIME ZONE 'UTC')::date, count(*) FROM unnest($1::uuid[], $2::text[]) AS u(rule_id, scope)
+		SELECT rule_id, scope, `+dayStartSQL+`, count(*) FROM unnest($1::uuid[], $2::text[]) AS u(rule_id, scope)
 		GROUP BY rule_id, scope ORDER BY rule_id, scope
-		ON CONFLICT (rule_id, scope, day) DO UPDATE SET matches = d.matches + EXCLUDED.matches`, rules, scopes); err != nil {
+		ON CONFLICT (rule_id, scope, day) DO UPDATE SET matches = d.matches + EXCLUDED.matches`, rules, scopes, w.opts.GroupStart.Seconds()); err != nil {
 		return fmt.Errorf("cộng số kết quả trong ngày: %w", err)
 	}
 	return nil

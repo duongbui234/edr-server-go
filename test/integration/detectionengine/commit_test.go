@@ -379,6 +379,34 @@ func TestDailyLimits(t *testing.T) {
 	require.Equal(t, last.To.UTC(), l.live(t, id).From, "mốc vẫn đi tiếp")
 }
 
+// TestDailyLimitsResetAtGroupStart kiểm số đếm của trần ngày về 0 đúng giờ bắt đầu
+// ngày phát hiện, không phải lúc 00:00 UTC (07:00 giờ Việt Nam).
+//
+// Ngày được tính theo đồng hồ PostgreSQL nên test không chỉnh được giờ hiện tại.
+// Thay vào đó test dời giờ bắt đầu ngày: đặt sau hiện tại 1 giờ thì lần ghi thuộc
+// ngày cũ, đặt trước hiện tại 1 giờ thì ngày mới đã sang. Giữa hai lần ghi không có
+// nửa đêm UTC nào, nên cách tính theo ngày UTC sẽ giữ nguyên số đếm và test đỏ.
+func TestDailyLimitsResetAtGroupStart(t *testing.T) {
+	opts := limits
+	opts.DailyMatches = 10 // Trần cuối là 20.
+	l := newLab(t, opts)
+	id := l.rule(t, spec{})
+	sinceMidnight := time.Duration(l.number(t, `SELECT extract(epoch FROM (now() AT TIME ZONE 'UTC')::time)::int`)) * time.Second
+	startAt := func(start time.Duration) {
+		opts.GroupStart = start
+		l.Ledger = ledger.New(l.runtime, opts)
+	}
+
+	startAt(sinceMidnight + time.Hour) // Như 02:00 giờ Việt Nam: một giờ nữa mới sang ngày.
+	l.step(t, ledger.Filters, hits("KT-01", 0, 20)...)
+	l.step(t, ledger.Filters, hits("KT-01", 20, 25)...)
+	require.Equal(t, 20, l.matched(t, id), "đã hết trần cuối của ngày cũ")
+
+	startAt(sinceMidnight - time.Hour) // Như 04:00 giờ Việt Nam: ngày mới bắt đầu được một giờ.
+	l.step(t, ledger.Filters, hits("KT-02", 100, 105)...)
+	require.Equal(t, 25, l.matched(t, id), "sang ngày phát hiện mới thì luật lại được lưu")
+}
+
 // TestTrialHasOnlyTheFinalLimit kiểm Chạy thử không bị trần mỗi cảnh báo hay ngân
 // sách ngày, vì nó không tạo cảnh báo.
 func TestTrialHasOnlyTheFinalLimit(t *testing.T) {

@@ -22,6 +22,8 @@
 
 **Thay đổi 23/12/2026** Theo grill Phase 3 (người dùng, 23/12/2026; bảng Q1–Q22 ở [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md)). **Đã chốt:** (1) "Ngày" của hai trần theo ngày bắt đầu 03:00 giờ Việt Nam như cửa sổ gộp, thay cho ngày UTC (Q12). Sửa theo: mục 4.2, 5, 10, 12, 13. (2) Bật một luật chưa từng chạy thử phải xác nhận (Q9). Sửa theo: mục 3.2, 5, 10, 13. (3) Chạy lại luật đang tạm dừng thì hỏi ngay có quét bù không; chưa trả lời thì khoảng trống vẫn hiện (Q14). Sửa theo: mục 3.2. (4) IoC đối chiếu bằng lượt quét, đối chiếu lùi tối đa 7 ngày, tạo cảnh báo thật (Q13, Q18). Sửa theo: mục 1.2, 7, việc mở 5. (5) Ba kịch bản tức thời là luật mẫu, không phải điều kiện nghiệm thu; luật SQL của gói có ký chờ Phase 6 (Q6). Sửa theo: mục 3.4, 14, việc mở 4. (6) Ca lab của bước 5 dùng luật `certutil`, vì bước này chưa có luật đếm (Q1). Sửa theo: mục 13, 14. Cách làm của (1) và (2) **đã chốt** (người dùng, 23/12/2026, khi duyệt PR #5). Chưa sửa theo: mã trên nhánh `phase3/detection-engine` còn tính ngày UTC và chưa có cột `trialled_at`.
 
+**Thay đổi 23/12/2026** Sổ khớp tính trần ngày theo ngày phát hiện bắt đầu 03:00 giờ Việt Nam, bảng `rule` có cột `trialled_at`; không đổi thiết kế. Sửa migration `00001_luat_va_so_khop.sql` tại chỗ, vì tệp này chưa có trên `main`. Ca kiểm: `TestDailyLimitsResetAtGroupStart`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: chưa có mã nào ghi `trialled_at`, làm ở bước 7 và 8.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).

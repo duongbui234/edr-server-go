@@ -75,7 +75,8 @@ type Config struct {
 	AlertMatches int `env:"EDR_DETECTION_ENGINE_ALERT_MATCHES" envDefault:"1000"`
 	// DailyMatches: số kết quả một ngày của một luật trước khi sổ khớp hạ trần. Phải dương.
 	DailyMatches int `env:"EDR_DETECTION_ENGINE_DAILY_MATCHES" envDefault:"50000"`
-	// GroupStart: giờ UTC bắt đầu cửa sổ gộp, dạng HH:MM. Mặc định là 03:00 giờ Việt Nam.
+	// GroupStart: giờ UTC bắt đầu cửa sổ gộp và ngày phát hiện của trần ngày, dạng
+	// HH:MM. Mặc định là 03:00 giờ Việt Nam.
 	GroupStart string `env:"EDR_DETECTION_ENGINE_GROUP_START" envDefault:"20:00"`
 }
 

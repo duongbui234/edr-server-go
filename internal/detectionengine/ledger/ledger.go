@@ -62,8 +62,8 @@ var ErrStoreClockBack = errors.New("đồng hồ kho bị chỉnh lùi")
 type Options struct {
 	MaxSlice     time.Duration // Lát dài nhất của luật đang chạy, tròn giây. Dài thì đọc bù nhanh hơn nhưng dễ quá nặng.
 	AlertMatches int           // Số kết quả lưu nhiều nhất cho một cảnh báo.
-	DailyMatches int           // Số kết quả một ngày của một luật trước khi hạ trần mỗi cảnh báo. Gấp đôi số này thì ngừng lưu.
-	GroupStart   time.Duration // Giờ trong ngày (UTC) bắt đầu cửa sổ gộp, thường là alertcontract.DefaultGroupStart.
+	DailyMatches int           // Số kết quả một ngày phát hiện của một luật trước khi hạ trần mỗi cảnh báo. Gấp đôi số này thì ngừng lưu.
+	GroupStart   time.Duration // Giờ trong ngày (UTC) bắt đầu cửa sổ gộp và ngày phát hiện của DailyMatches, thường là alertcontract.DefaultGroupStart.
 }
 
 // Ledger ghi và đọc kho của Detection engine. Dùng chung giữa nhiều goroutine và
