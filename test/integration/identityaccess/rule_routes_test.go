@@ -63,3 +63,33 @@ func TestOnlyAdministratorsAndAnalystsMayWriteRules(t *testing.T) {
 		WHERE event_type = 'access_denied' AND action = 'rules.write' AND outcome = 'failure' AND actor_id = $1`, viewer.userID).Scan(&denied))
 	require.Equal(t, 4, denied, "mỗi lần Read-only thử ghi có một dòng kiểm toán")
 }
+
+// TestPreviewRoutesFollowTheRuleActions: hai tuyến đọc của lượt chạy thử mở cho cả ba
+// vai trò; tạo và huỷ lượt đòi rules.write, vì một lượt đọc nhiều ngày dữ liệu của kho.
+// Như test ghi luật ở trên, không gắn Detection engine nên người có quyền dừng ở 503.
+func TestPreviewRoutesFollowTheRuleActions(t *testing.T) {
+	c := startAdminTestConsole(t)
+	admin := c.login(t, "primary", "primary-password")
+	analyst := c.createActiveUser(t, admin, "preview-analyst", "soc_analyst")
+	viewer := c.createActiveUser(t, admin, "preview-viewer", "read_only")
+	rule, scan := "/rules/"+uuid.NewString(), "/scans/"+uuid.NewString()
+
+	for _, path := range []string{rule + "/scans", scan + "/matches"} {
+		for role, user := range map[string]adminTestSession{"administrator": admin, "soc_analyst": analyst, "read_only": viewer} {
+			reply, err := c.call(t.Context(), user, "GET", path, "")
+			require.NoError(t, err, "%s %s", role, path)
+			require.Equal(t, http.StatusServiceUnavailable, reply.status, "%s %s: %s", role, path, reply.body)
+		}
+	}
+	for _, path := range []string{rule + "/previews", scan + "/cancel"} {
+		for role, user := range map[string]adminTestSession{"administrator": admin, "soc_analyst": analyst} {
+			reply, err := c.call(t.Context(), user, "POST", path, `{}`)
+			require.NoError(t, err, "%s %s", role, path)
+			require.Equal(t, http.StatusServiceUnavailable, reply.status, "%s %s: %s", role, path, reply.body)
+		}
+		reply, err := c.call(t.Context(), viewer, "POST", path, `{}`)
+		require.NoError(t, err, path)
+		require.Equal(t, http.StatusForbidden, reply.status, "%s: %s", path, reply.body)
+		require.Equal(t, "FORBIDDEN", reply.code, path)
+	}
+}

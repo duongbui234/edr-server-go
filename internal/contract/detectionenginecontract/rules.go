@@ -19,6 +19,18 @@ const (
 	RuleVersionsPath = RulePath + "/versions"
 	// RuleModePath: tuyến REST đổi chế độ một luật, chuyển sang SetRuleMode.
 	RuleModePath = RulePath + "/mode"
+	// RulePreviewsPath: tuyến REST tạo một lượt chạy thử trên dữ liệu cũ của một luật,
+	// chuyển sang StartPreview.
+	RulePreviewsPath = RulePath + "/previews"
+	// RuleScansPath: tuyến REST đọc lượt chạy thử và khoảng trống của một luật, chuyển
+	// sang ListScans.
+	RuleScansPath = RulePath + "/scans"
+	// ScanMatchesPath: tuyến REST đọc vài kết quả mẫu của một lượt chạy thử, chuyển
+	// sang ListMatches.
+	ScanMatchesPath = "/api/v1/scans/{scan_id}/matches"
+	// ScanCancelPath: tuyến REST huỷ một lượt chạy thử đang chạy, chuyển sang
+	// CancelPreview.
+	ScanCancelPath = "/api/v1/scans/{scan_id}/cancel"
 	// RulesWrite: hành động phân quyền của các tuyến ghi. Chỉ Administrator và SOC
 	// Analyst.
 	RulesWrite = "rules.write"

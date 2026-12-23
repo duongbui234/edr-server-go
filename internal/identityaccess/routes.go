@@ -24,6 +24,10 @@ var routeActions = map[string]string{
 	"POST " + rules.RuleVersionsPath:          rules.RulesWrite,      // Sửa luật SOC.
 	"POST " + rules.RulesCheckPath:            rules.RulesWrite,      // Kiểm truy vấn đang gõ; là POST vì nội dung dài.
 	"POST " + rules.RuleModePath:              rules.RulesWrite,      // Đổi chế độ luật: chạy thử, bật, tạm dừng, chạy lại.
+	"POST " + rules.RulePreviewsPath:          rules.RulesWrite,      // Chạy thử luật trên dữ liệu cũ; tốn tài nguyên kho nên cần quyền ghi.
+	"GET " + rules.RuleScansPath:              rules.RulesRead,       // Tiến độ lượt chạy thử và khoảng trống.
+	"GET " + rules.ScanMatchesPath:            rules.RulesRead,       // Kết quả mẫu, Detection engine lọc theo nhóm được cấp.
+	"POST " + rules.ScanCancelPath:            rules.RulesWrite,      // Huỷ lượt chạy thử.
 	"GET " + events.CollectionPath:            events.CollectionRead, // GET thụ động, kiểm lại phiên và phạm vi.
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.

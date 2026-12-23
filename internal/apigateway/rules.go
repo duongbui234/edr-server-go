@@ -31,6 +31,10 @@ func (g *gateway) registerRules() {
 	g.protected(http.MethodPost, rules.RulesCheckPath, rules.RulesWrite, g.withRules(g.checkRule))
 	g.protected(http.MethodPost, rules.RuleVersionsPath, rules.RulesWrite, g.withRules(g.addRuleVersion))
 	g.protected(http.MethodPost, rules.RuleModePath, rules.RulesWrite, g.withRules(g.setRuleMode))
+	g.protected(http.MethodPost, rules.RulePreviewsPath, rules.RulesWrite, g.withRules(g.startPreview))
+	g.protected(http.MethodGet, rules.RuleScansPath, rules.RulesRead, g.withRules(g.listScans))
+	g.protected(http.MethodGet, rules.ScanMatchesPath, rules.RulesRead, g.withRules(g.scanMatches))
+	g.protected(http.MethodPost, rules.ScanCancelPath, rules.RulesWrite, g.withRules(g.cancelPreview))
 }
 
 // withRules chỉ gọi next khi API Gateway đã được gắn client Detection engine;

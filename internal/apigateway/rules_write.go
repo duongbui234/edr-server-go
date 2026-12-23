@@ -179,6 +179,12 @@ func writeRuleError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusConflict, reason, "Người khác vừa sửa luật này. Thay đổi của bạn chưa được lưu.")
 	case code == codes.FailedPrecondition && modeRefusals[reason] != "":
 		writeError(w, id, http.StatusConflict, reason, modeRefusals[reason])
+	case code == codes.ResourceExhausted && reason == rules.PreviewRunningReason:
+		writeError(w, id, http.StatusConflict, reason, "Luật này đang có một lượt chạy thử. Chờ nó xong hoặc huỷ trước.")
+	case code == codes.NotFound && reason == rules.ScanNotFoundReason:
+		writeError(w, id, http.StatusNotFound, reason, "Không tìm thấy lượt chạy thử.")
+	case code == codes.FailedPrecondition && reason == rules.PreviewNotRunningReason:
+		writeError(w, id, http.StatusConflict, reason, "Lượt chạy thử đã xong hoặc đã huỷ.")
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
 	default:
