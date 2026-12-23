@@ -358,6 +358,84 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/AlertUnavailable'
+  /rules:
+    get:
+      summary: Danh sách luật phát hiện kèm tình trạng chạy
+      description: Mọi luật chưa xoá, sắp theo tên, không phân trang và không nhận tham số nào. Luật chạy trên mọi
+        nhóm máy nên không lọc theo phạm vi nhóm.
+      operationId: listRules
+      x-internal-rpc: ListRules
+      x-edr-action: rules.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Mọi luật.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /rules/{rule_id}:
+    get:
+      summary: Xem một luật và mọi phiên bản
+      operationId: getRule
+      x-internal-rpc: GetRule
+      x-edr-action: rules.read
+      x-edr-activity: none
+      parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Các trường của danh sách, kèm mọi phiên bản, mới nhất trước.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Rule'
+                - type: object
+                  required: [versions]
+                  properties:
+                    versions:
+                      type: array
+                      items:
+                        allOf:
+                        - $ref: '#/components/schemas/RuleContent'
+                        - type: object
+                          required: [version, created_by, created_at]
+                          properties:
+                            version: {type: integer, minimum: 1}
+                            created_by: {type: string, description: user_id, hoặc system.}
+                            created_at: {type: string, format: date-time}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: RULE_NOT_FOUND. Không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
   /collection/status:
     get:
       summary: Xem Tình trạng thu thập
@@ -1021,6 +1099,46 @@ components:
               gaps: {type: string, pattern: '^[0-9]+$'}
               known_records: {type: string, pattern: '^[0-9]+$'}
               unknown_gaps: {type: string, pattern: '^[0-9]+$'}
+    RuleContent:
+      type: object
+      required: [name, description, query, every_seconds, window_seconds, alert_per_event, entity_fields, group_seconds,
+        cooldown_seconds, severity_id, risk_score, attack]
+      properties:
+        name: {type: string}
+        description: {type: string}
+        query: {type: string, description: Ngôn ngữ pipe; rỗng với luật không quét kho.}
+        every_seconds: {type: integer, minimum: 1, description: 1 là tức thời.}
+        window_seconds: {type: integer, minimum: 0, description: 0 với luật lọc.}
+        alert_per_event: {type: boolean}
+        entity_fields: {type: array, items: {type: string}, description: Rỗng là bản cài gửi sự kiện.}
+        group_seconds: {type: integer, minimum: 3600}
+        cooldown_seconds: {type: integer, minimum: 0}
+        severity_id: {type: integer, minimum: 0, maximum: 5, description: 0 là lấy từ sự kiện.}
+        risk_score: {type: integer, minimum: 0, maximum: 100}
+        attack: {type: array, items: {type: string}}
+    Rule:
+      allOf:
+      - $ref: '#/components/schemas/RuleContent'
+      - type: object
+        required: [rule_id, source, mode, version, change_seq, matches_today, health]
+        properties:
+          rule_id: {type: string, format: uuid}
+          source: {type: string, enum: [system, vendor, soc]}
+          mode: {type: string, enum: [draft, trial, alert, paused]}
+          version: {type: integer, minimum: 1}
+          change_seq: {type: integer, minimum: 0}
+          matches_today: {type: integer, minimum: 0, description: Trong ngày phát hiện, theo chế độ hiện tại.}
+          health:
+            type: [object, 'null']
+            description: null với luật Nháp và luật không quét kho.
+            required: [last_ok_at, scanned_to, failures, last_error, open_gaps, behind]
+            properties:
+              last_ok_at: {type: [string, 'null'], format: date-time}
+              scanned_to: {type: [string, 'null'], format: date-time}
+              failures: {type: integer, minimum: 0}
+              last_error: {type: string}
+              open_gaps: {type: integer, minimum: 0}
+              behind: {type: boolean}
     Error:
       type: object
       required:
@@ -1286,6 +1404,12 @@ components:
     AlertUnavailable:
       description: TEMPORARILY_UNAVAILABLE khi Alert Management, database hoặc kiểm toán không sẵn sàng, hay ALERT_QUERY_TIMEOUT
         sau hạn 5 giây. Danh sách lọc theo machine_id còn trả TEMPORARILY_UNAVAILABLE khi không hỏi được Agent Management.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RuleUnavailable:
+      description: TEMPORARILY_UNAVAILABLE khi Detection engine hoặc database của nó không sẵn sàng.
       content:
         application/json:
           schema:

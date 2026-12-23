@@ -2,7 +2,7 @@
 
 **HLD cha** 04.3 v0.15, mục 8.1, 9.1, 9.4 bước 4, 9.8–9.10, 12, 15–18<br>
 **Mã** 06.16<br>
-**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 5 ở mục 14: luật lọc chạy trọn tới topic `alert`. Chưa có luật đếm, trang Luật, quét bù và chạy thử.
+**Trạng thái** Đã duyệt (người dùng, 22/12/2026). Phase 3 do người dùng duyệt, không cần Techlead. Việc còn mở ở mục 15 vẫn chờ quyết định riêng. Các đoạn SQL, DDL và Protobuf đã chạy thử riêng lẻ. Đã có mã của bước 1 tới 5 ở mục 14: luật lọc chạy trọn tới topic `alert`. Của bước 7 đã có phần xem: trang Luật chỉ đọc. Chưa có luật đếm, sửa và đổi chế độ luật, quét bù và chạy thử.
 
 **Thay đổi 22/12/2026** Bản đầu, cho việc 3.1 và phần luật của việc 3.4 trong [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md). Đã sửa theo hai vòng review độc lập cùng ngày; các ca do review nêu nằm trong mục 13. Mọi lựa chọn trong tài liệu là **đề xuất của người viết, chưa chốt**, trừ chỗ ghi nguồn khác. Sửa theo: README của thư mục. Chưa sửa theo: 04.3 (bảy thay đổi ở mục 1.3), ADR 0011, 06.4 việc mở 2, 4 và 11, GLOSSARY. Các chỗ này sửa sau khi bản nháp được duyệt.
 
@@ -33,6 +33,8 @@
 **Thay đổi 23/12/2026** Tìm được khi điều tra bài test mô hình của sổ khớp (`TestModel`): test lùi đồng hồ kho giả mà không xét có lượt quét nào thấy được, nên hỏng ngẫu nhiên; lỗi ở test, không đổi mã sản phẩm và không đổi thiết kế. (1) Mục 4.1 ghi thêm trường hợp thứ tư mà bước lùi đồng hồ không tự xử lý đủ. Sửa theo: mục 4.1, việc mở 15. Chưa sửa theo: cách phát hiện đồng hồ lùi, chờ quyết ở việc mở 15.
 
 **Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026), khi duyệt đợt 1. (1) Dọn dẹp mỗi giờ làm trong đợt 2 (ticket 12). Sửa theo: việc mở 13. Chưa sửa theo: mục 9 và 14, sửa cùng mã. (2) Vòng gửi outbox được thử lại không giới hạn với lỗi tạm thời. Sửa theo: việc mở 14, `CODING_STANDARDS.md`. (3) Đồng hồ kho lùi mà không luật nào đang quét thấy được sửa trước khi có nút tạm dừng (ticket 10). Sửa theo: việc mở 15. Chưa sửa theo: mục 4.1, 6.1 và 6.4, sửa cùng mã.
+
+**Thay đổi 23/12/2026** Triển khai phần xem của bước 7 ở mục 14 (ticket 08): RPC `ListRules` và `GetRule`, tuyến `/api/v1/rules`, trang Luật chỉ đọc, cặp khoá nội bộ thứ hai. Các lựa chọn dưới đây là **đề xuất của người viết, chưa chốt**: (1) `RuleHealth` thêm `behind = 6`, do Detection engine tính bằng đồng hồ kho, vì trình duyệt không có đồng hồ đó. Sửa theo: mục 10. (2) Cặp khoá nhận lời gọi nằm ở thư mục con `server/` của cùng volume, nên volume đang chạy nhận được khi `internal-ca-init` chạy lại, không phải thêm volume. Sửa theo: mục 12. (3) Trang cảnh báo chỉ mở luật từ cảnh báo có nơi phát hiện là luật hoặc lớp bảo vệ trên máy. Sửa theo: mục 10, việc mở 16. Dòng này giải quyết phần "Chưa sửa theo: mục 10 và 12" của dòng chốt hai cặp khoá. Sửa theo: dòng trạng thái, mục 10, 12–14, việc mở 12 và 16; 04.3, 06.23. Chưa sửa theo: các RPC ghi và kiểm toán của mục 10 (ticket 09, 10); lý do và đoạn giờ của từng khoảng trống trên trang Luật ở mục 7 (ticket 12).
 
 **Thay đổi 23/12/2026** Sửa lỗi tìm được khi review nhánh tích hợp của đợt 1: bản tin mà Redpanda không bao giờ nhận được (quá lớn, bị broker coi là sai) giữ đầu outbox và được thử lại mãi. (1) Bản tin như vậy được ghi log, đếm và bỏ qua tới khi Detection engine khởi động lại; dòng outbox không bị xoá hay đánh dấu. Không đổi lược đồ, **đề xuất của người viết, chưa chốt**. Sửa theo: mục 9, 11, 12, việc mở 14. Chưa sửa theo: ngoại lệ ở `CODING_STANDARDS.md` cho vòng thử lại của lỗi tạm thời, chờ quyết ở việc mở 14.
 
@@ -1119,7 +1121,7 @@ Hiện đã có goroutine cho luật lọc, gửi cooldown và gửi outbox; lu�
 
 ## 10. Hợp đồng gRPC, quyền và kiểm toán
 
-API Gateway gọi Detection engine qua mTLS nội bộ. Tệp dự kiến `proto/edr/internal/detectionengine/v1/detection_engine.proto`. Khối dưới đây đạt `buf lint`; chưa đưa vào `proto/`.
+API Gateway gọi Detection engine qua mTLS nội bộ. Hợp đồng ở `proto/edr/internal/detectionengine/v1/detection_engine.proto`. Khối dưới đây đạt `buf lint`; tệp trong `proto/` hiện có `ListRules`, `GetRule` và các message của hai RPC đó, phần còn lại đưa vào cùng mã của từng RPC, giữ nguyên tên và số trường.
 
 ```proto
 // Hợp đồng nội bộ API Gateway ↔ Detection engine (06.16 mục 10). API Gateway
@@ -1202,7 +1204,7 @@ message Rule {
   uint32 version = 4; // Phiên bản đang chạy.
   int64 change_seq = 5; // Gửi lại khi sửa, để phát hiện hai người cùng sửa.
   RuleContent content = 6; // Nội dung của phiên bản đang chạy.
-  RuleHealth health = 7; // Vắng mặt với luật Nháp.
+  RuleHealth health = 7; // Vắng mặt với luật Nháp và luật không quét kho.
   uint64 matches_today = 8; // Số lần khớp trong ngày phát hiện, theo chế độ hiện tại, không gồm quét bù.
 }
 
@@ -1213,6 +1215,10 @@ message RuleHealth {
   uint32 failures = 3; // Số lần lỗi liên tiếp.
   string last_error = 4; // Mã lỗi, không có nội dung sự kiện.
   uint32 open_gaps = 5; // Số khoảng trống chưa quét xong.
+  // Đề xuất của người viết, chưa chốt: mốc trễ hơn đồng hồ kho quá một chu kỳ
+  // cộng 60 giây (cùng ngưỡng với cảnh báo vận hành ở mục 12). Dịch vụ tính
+  // sẵn vì trình duyệt không có đồng hồ kho để tự so. Luôn false khi tạm dừng.
+  bool behind = 6;
 }
 
 // Yêu cầu danh sách luật.
@@ -1417,6 +1423,14 @@ message Match {
 - Kiểm toán ghi `rule_id`, phiên bản và chế độ trước, sau, cùng giao dịch với thay đổi. Nội dung truy vấn nằm ở `rule_version`, không chép vào kiểm toán.
 - Luật chạy trên mọi nhóm. `ListMatches` chỉ trả dòng có `rule_match.group_id` thuộc phạm vi người gọi. Nội dung sự kiện vẫn do Event Search kiểm phạm vi lần nữa. Ở bản 01/04 mọi tài khoản thấy toàn bộ (04.3 mục 15).
 - **Danh tính mới** `detection-engine` trong Internal CA. Agent Management nhận danh tính này cho đúng một RPC là `GetUplinkHolds`, từ chối mọi RPC quản trị khác. Tài khoản bus `detection-engine` chỉ có quyền ghi topic `alert`.
+- **Hai cặp khoá** (việc mở 12). Cặp gọi đi có mục đích client. Cặp nhận lời gọi có mục đích server, cùng tên `detection-engine`, nên lộ khoá này thì không gọi được Agent Management. Trên cổng nhận, `ListRules` và `GetRule` chỉ cho danh tính `api-gateway`; RPC chưa có trong chính sách thì bị từ chối, và một unit test fail khi service descriptor có RPC mà chính sách thiếu.
+
+**Phần xem đã làm** (ticket 08):
+
+- API Gateway mở `GET /api/v1/rules` (không tham số, không phân trang, sắp theo tên) và `GET /api/v1/rules/{rule_id}` (kèm mọi phiên bản, mới nhất trước), cả hai đòi `rules.read`. Chưa cấu hình địa chỉ Detection engine hoặc Detection engine không trả lời thì 503.
+- `matches_today` đếm sổ khớp của chế độ hiện tại, luật tạm dừng thì của chế độ trước khi dừng. `open_gaps` đếm việc khoảng trống đang chạy hoặc đang chờ.
+- Trang Luật đưa luật đang lỗi (`failures > 0` hoặc có `last_error`) lên đầu, rồi luật chậm lịch (`behind`), mỗi loại có nhãn riêng. Luật tạm dừng không tính là lỗi hay chậm.
+- Chi tiết cảnh báo có liên kết tới luật khi nơi phát hiện là luật hoặc lớp bảo vệ trên máy. Cảnh báo "Hệ thống" không có: các loại của Agent Management và Identity & Access mang ID cố định trong mã, không có dòng trong bảng `rule` (việc mở 16).
 
 ## 11. Hành vi khi lỗi
 
@@ -1448,6 +1462,8 @@ message Match {
 | `EDR_DETECTION_ENGINE_KAFKA_BROKERS` | bắt buộc | Redpanda, nơi gửi topic `alert` |
 | `EDR_KAFKA_USER`, `EDR_KAFKA_PASSWORD`, `EDR_KAFKA_CA_FILE` | bắt buộc | Danh tính SCRAM `detection-engine`, chỉ ghi được topic `alert`, và CA của Redpanda. Tên biến chung cho mọi service Go |
 | `EDR_DETECTION_ENGINE_INTERNAL_CA_FILE`, `…_INTERNAL_CERT_FILE`, `…_INTERNAL_KEY_FILE` | trong `/etc/edr/internal-tls/` | Internal CA và cặp khoá trình ra khi gọi Agent Management |
+| `EDR_DETECTION_ENGINE_INTERNAL_SERVER_CERT_FILE`, `…_INTERNAL_SERVER_KEY_FILE` | `/etc/edr/internal-tls/server/tls.crt`, `tls.key` | Cặp khoá trình ra khi nhận lời gọi của API Gateway (việc mở 12) |
+| `EDR_DETECTION_ENGINE_GRPC_ADDR` | `:8080` | Nơi nghe gRPC cho API Gateway. API Gateway trỏ tới bằng `EDR_API_GATEWAY_DETECTION_ENGINE_ADDR`; bỏ trống thì các tuyến luật trả 503 |
 | `EDR_DETECTION_ENGINE_MAX_SLICE` | `5m` | Lát dài nhất của luật đang chạy, từ 1 giây tới 15 phút |
 | `EDR_DETECTION_ENGINE_MAX_MATCHES` | `5000` | M của mục 4.2, phải dương |
 | `EDR_DETECTION_ENGINE_ALERT_MATCHES` | `1000` | Trần kết quả của một cảnh báo, ít nhất 1.000 (hai lần N lớn nhất, mục 3.3) |
@@ -1497,6 +1513,7 @@ Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integrat
 | Khoảng trống | Luật lỗi 10 lần rồi được sửa: khoảng trống tự quét xong và có đủ cảnh báo. Dịch vụ dừng, hoặc khoảng trống `failed` nằm chờ, quá thời hạn lưu ngắn nhất: có dòng `expired` và luồng 90 ngày vẫn được quét. Khoảng trống đang được quét thì lát lỗi mới tạo dòng riêng |
 | Pipe | Fuzz `Parse`; mọi giá trị người dùng đi bằng tham số; chuỗi chứa `%`, `_`, `\`, `'` khớp đúng nghĩa đen |
 | Đường ghi | Bật một luật hỏng trong khi Event sink ghi. Event sink không có lỗi nào |
+| Xem luật | Chỉ API Gateway gọi được `ListRules`, `GetRule`; cặp khoá nhận lời gọi không gọi được Agent Management; cả ba vai trò xem được; luật lỗi, chậm lịch, tạm dừng và Nháp trả đúng tình trạng |
 
 **Nghiệm thu trong lab** (ca 1–3 ở `make lab-smoke`, các ca sau thêm vào `make lab-events`):
 
@@ -1519,7 +1536,7 @@ Ba ca đầu là điều kiện hoàn thành của việc 3.1 trong kế hoạch
 | 4 | Khung dịch vụ, DDL, `ledger`; `scripts/lab-restore.sh`, 06.1 và LLD 9.1 thêm Detection engine vào danh sách dừng | Nhóm ca sổ khớp và tranh chấp đạt; `make lab-smoke` khôi phục được khi Detection engine đang chạy. **Đã xong** (22/12/2026). `test/integration/detectionengine` kiểm hai nhóm ca đó; `make lab-smoke` kiểm dịch vụ sẵn sàng, khôi phục rồi chạy lại |
 | 5 | Luật lọc chạy trọn tới topic `alert`, luật `certutil` tạo bằng seed. Hợp đồng bản tin `alertcontract` đã có, làm ở [06.19 bước 2](19-alert-management.md). Chia hai PR: (a) điều kiện pipe và `eventread.Scan`; (b) vòng chạy, gửi outbox, seed, fixture `certutil` | (a) **Đã xong** (23/12/2026): `test/integration/detection_scan_test.go` kiểm nhóm ca đọc kho và pipe trên ClickHouse thật. (b) **Đã xong** (23/12/2026): `test/integration/detection_engine_test.go` kiểm đường đi từ lô thô tới topic `alert`, sự kiện tới muộn, ranh giới 03:00, kho dừng rồi chạy lại, luật hỏng, phạm vi chặn; `test/integration/detectionengine` kiểm outbox và seed. Ca lab 1–3 nằm ở `make lab-smoke` và đã đạt trong CI. **Hết việc 3.1** |
 | 6 | Luật đếm: phần `stats count by` của `internal/pipe`, câu đếm trong `eventread.Scan` | Đối chiếu ngẫu nhiên và ca lab 6 đạt |
-| 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt |
+| 7 | gRPC, quyền, kiểm toán, trang Luật tối thiểu | Ca quyền đạt. **Đã xong phần xem** (23/12/2026, ticket 08): `test/integration/detectionengine/rules_test.go`, `test/integration/identityaccess/rule_routes_test.go`, `web/console/tests/rules.spec.ts`. Còn các RPC ghi và kiểm toán |
 | 8 | Đọc gọn, trần lưu, khoảng trống, chạy thử, cảnh báo hệ thống | Các nhóm ca lát quá nặng, trần lưu, khoảng trống đạt |
 | 9 | Luật chuyển thẳng, ba luật mẫu, đo tải | Ca lab 4–5 đạt |
 
@@ -1540,7 +1557,8 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 9 | **Trần số luật và kích thước thật.** Các trần ở mục 4.2 và 4.7 suy từ máy phát triển và dữ liệu tổng hợp. | R7 (03c) | Dev backend | Bước 9 |
 | 10 | **Ngưỡng đếm trên 500.** Câu đếm trả và lưu từng sự kiện của cửa sổ, nên N bị giới hạn ở 500. Luật cần ngưỡng hàng nghìn, ví dụ quét cổng, phải có cách đếm không lưu từng sự kiện. **Đã chốt** (người dùng, 22/12/2026): giữ trần 500 cho Phase 3. Còn mở: cách đếm cho ngưỡng lớn hơn. | Mục 3.3, 4.2 | Dev backend | Khi có luật cần tới |
 | 11 | **Đối tượng theo từng lớp sự kiện.** Câu lọc và câu đếm phải trả đối tượng (`observables`) và `disposition_id`. Cần bảng trường nguồn của từng lớp OCSF, ví dụ tệp nằm ở `file` hay `process.file`, rồi đo lại thời gian của lô 50 luật. **Đã giải quyết** (23/12/2026) cho câu lọc: bảng ở mục 4.4, số đo ở mục 4.7. Câu đếm dùng lại bảng này ở bước 6. | Mục 4.4, 4.5, 8.2 | Dev backend | Bước 5 |
-| 12 | **Chứng chỉ nội bộ hai chiều.** Từ bước 7, Detection engine vừa gọi Agent Management vừa nhận lời gọi của API Gateway. `internal/platform/mtls` chỉ nhận chứng chỉ có một mục đích: client hoặc server. **Đề xuất của người viết, chưa chốt:** cấp hai cặp khoá trong hai thư mục, giữ quy tắc một mục đích, để lộ khoá của phía nhận không dùng được để gọi Agent Management. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất này. | Mục 10 · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) | Dev backend | Bước 7 |
+| 12 | **Chứng chỉ nội bộ hai chiều.** Từ bước 7, Detection engine vừa gọi Agent Management vừa nhận lời gọi của API Gateway. `internal/platform/mtls` chỉ nhận chứng chỉ có một mục đích: client hoặc server. **Đề xuất của người viết, chưa chốt:** cấp hai cặp khoá trong hai thư mục, giữ quy tắc một mục đích, để lộ khoá của phía nhận không dùng được để gọi Agent Management. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất này. Đã có mã (ticket 08). | Mục 10 · [ADR 0008](../adr/0008-tach-ca-agent-va-ca-noi-bo.md) | Dev backend | Bước 7 |
 | 13 | **Dọn dẹp mỗi giờ chưa thuộc bước nào.** Mục 5 quy định xoá `rule_match`, `alert_outbox`, `alert_group`, `scan_task` và `rule_day` theo hạn, nhưng mục 14 và các ticket Phase 3 không giao việc này cho ai. Chưa có nó thì năm bảng chỉ tăng. **Đề xuất của người viết, chưa chốt:** làm ở bước 8, cùng khoảng trống và chạy thử, vì hạn xoá của `scan_task` và của kết quả chạy thử phụ thuộc hai phần đó. **Đã chốt** (người dùng, 23/12/2026): làm trong đợt 2, ở ticket 12. | Mục 5, 9, 14 | Người dùng | Trước khi chạy lab dài ngày |
 | 14 | **Vòng gửi outbox thử lại không giới hạn.** Với lỗi tạm thời, engine thử lại mãi vì bỏ một bản tin là mất một cảnh báo. `CODING_STANDARDS.md` mục "Thử lại và consumer" yêu cầu mỗi vòng thử lại có giới hạn, trừ các ngoại lệ đã chốt. **Đề xuất của người viết, chưa chốt:** thêm vòng này vào danh sách ngoại lệ đã chốt của `CODING_STANDARDS.md`, với điều kiện bản ghi không bao giờ gửi được đã tách ra trước vòng (mục 9). **Đã chốt** (người dùng, 23/12/2026): theo đề xuất, đã thêm vào `CODING_STANDARDS.md`. | Mục 9 | Người dùng | Khi review đợt 1 |
 | 15 | **Đồng hồ kho lùi mà không luật nào đang quét thấy.** Mỗi lượt chỉ so mốc an toàn với mốc của lô mình nhận. Luật đang tạm dừng, hoặc còn bị tiến trình đã chết giữ, có mốc cao hơn các luật đang chạy thì bước lùi trôi qua mà không ai lùi mốc, và luật đó bỏ sót sự kiện ghi trong khoảng ấy. **Đề xuất của người viết, chưa chốt:** khi nhận việc, so mốc an toàn với mốc cao nhất của mọi luật, không chỉ mốc của lô. **Đã chốt** (người dùng, 23/12/2026): theo đề xuất, sửa trước khi làm nút tạm dừng, ở ticket 10. | Mục 4.1, 6.1, 6.4 | Người dùng | Trước khi có nút tạm dừng luật |
+| 16 | **Cảnh báo không mở được luật.** Hai trường hợp: (a) luật SOC đã xoá không còn trong `ListRules`, `GetRule` trả `NOT_FOUND`, nên cảnh báo cũ của nó mở ra báo không tìm thấy; (b) cảnh báo "Hệ thống" không có liên kết, gồm cả cảnh báo của luật "Tình trạng phát hiện" khi có ở ticket 14. **Đề xuất của người viết, chưa chốt:** (a) `GetRule` trả cả luật đã xoá kèm dấu đã xoá, vì cảnh báo cũ cần truy vấn đã sinh ra nó; (b) ticket 14 cho bản tin một cách phân biệt cảnh báo có luật trong Detection engine. | Mục 3.2, 10 | Người dùng | (a) trước ticket 09; (b) ticket 14 |
