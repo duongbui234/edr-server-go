@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"sync"
 	"time"
 
@@ -27,6 +26,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // Server đọc kho cho đúng một API Gateway client đã qua mTLS tại server gRPC.
@@ -48,7 +48,7 @@ type Server struct {
 // chỉ đọc, now/skew cho hạn lưu và db/recorder của kiểm toán (cùng nil để
 // tắt). Trả lỗi cấu hình trước khi mở RPC.
 func NewServer(endpoint, password string, now func() time.Time, skew time.Duration, db *sql.DB, recorder *audit.Recorder) (*Server, error) {
-	u, err := parseEndpoint(endpoint)
+	u, err := storetls.ParseEndpoint(endpoint)
 	if err != nil || password == "" {
 		return nil, status.Error(codes.InvalidArgument, "endpoint hoặc mật khẩu ClickHouse của Event Search không hợp lệ")
 	}
@@ -65,22 +65,6 @@ func NewServer(endpoint, password string, now func() time.Time, skew time.Durati
 		now:   now, skew: skew, db: db, audit: recorder,
 		byUser: make(map[uuid.UUID]int), // Giới hạn theo User ID đã được IAM kiểm.
 	}, nil
-}
-
-// parseEndpoint kiểm một endpoint HTTP nội bộ lấy từ cấu hình khởi động:
-// ClickHouse của NewServer và Prometheus của newCollectionReader. raw là
-// chuỗi URL trong biến môi trường. Chỉ nhận http hoặc https có host, không
-// có thông tin đăng nhập, query, fragment hay đường dẫn khác "/": mật khẩu
-// không nằm trong URL (nơi nó có thể lọt vào log lỗi), và đường dẫn mỗi nơi
-// gọi tự đặt không bị cấu hình đổi. Trả URL đã phân tích, hoặc lỗi khi raw
-// không phân tích được hay vi phạm một trong các điều kiện trên.
-func parseEndpoint(raw string) (url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" ||
-		u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
-		return url.URL{}, errors.New("endpoint không hợp lệ")
-	}
-	return *u, nil
 }
 
 // ReadEvents nhận actor đã kiểm, ảnh chụp hoàn tất và đúng một loại truy

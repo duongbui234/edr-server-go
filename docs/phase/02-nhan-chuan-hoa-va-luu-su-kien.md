@@ -137,7 +137,7 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, tìm ai giữ trạng thá
 
 ### 3.5. Khôi phục PostgreSQL có kế hoạch
 
-62. [Script khôi phục lab](../../scripts/lab-restore.sh) đọc thứ tự: sao lưu, dừng ba dịch vụ, restore, lập phạm vi chặn rồi mới khởi động lại.
+62. [Script khôi phục lab](../../scripts/lab-restore.sh) đọc thứ tự: sao lưu, dừng các dịch vụ, restore, lập phạm vi chặn rồi mới khởi động lại.
 63. [Lệnh `receive-hold`](../../internal/agentmanagement/receive_hold_cli.go) đọc kiểm "không còn phiên runtime" trước khi chạy.
 64. [Lập phạm vi chặn](../../internal/agentmanagement/receive_hold_restore.go) đọc `RestoreReceiveHolds`, `restoreEpochs` và `verifyHolds`.
 65. [Đọc ba kho](../../internal/agentmanagement/receive_hold_stores.go) đọc `summarizeStores`, `scanBus` và `clickhouseRows` bằng danh tính chỉ đọc.
@@ -249,7 +249,7 @@ Khi Agent đổi epoch hợp lệ, server ghi khoảng loại 2 cho mọi luồn
 
 ![Người vận hành dừng dịch vụ, nạp bản sao, receive-hold restore đọc bus và kho rồi ghi phạm vi chặn; Agent gửi lại nhận RETRY_LATER cho tới khi đối soát gỡ chặn.](02-khoi-phuc.svg)
 
-[`lab-restore.sh restore`](../../scripts/lab-restore.sh) dừng Agent Gateway, Agent Management và Event Search, nạp bản sao, rồi chạy `receive-hold restore` bằng quyền phục hồi riêng. [`RestoreReceiveHolds`](../../internal/agentmanagement/receive_hold_restore.go) liệt kê epoch của từng Agent trên topic nguồn, DLQ và ClickHouse qua danh tính chỉ đọc ([`summarizeStores`](../../internal/agentmanagement/receive_hold_stores.go)). Epoch nhận muộn nhất mà bản sao không biết thành "chưa xác định", các epoch khác thành "đã nghỉ". Với epoch hiện hành và chưa xác định, lệnh lập phạm vi chặn từ mốc trong bản sao + 1 tới số lớn nhất còn thấy trong ba kho. Không đọc được kho cho một Agent thì chặn mọi epoch của Agent đó; không đọc được cả một kho thì không mở dịch vụ.
+[`lab-restore.sh restore`](../../scripts/lab-restore.sh) dừng Agent Gateway, Agent Management và Event Search (từ Phase 3 cả Detection engine), nạp bản sao, rồi chạy `receive-hold restore` bằng quyền phục hồi riêng. [`RestoreReceiveHolds`](../../internal/agentmanagement/receive_hold_restore.go) liệt kê epoch của từng Agent trên topic nguồn, DLQ và ClickHouse qua danh tính chỉ đọc ([`summarizeStores`](../../internal/agentmanagement/receive_hold_stores.go)). Epoch nhận muộn nhất mà bản sao không biết thành "chưa xác định", các epoch khác thành "đã nghỉ". Với epoch hiện hành và chưa xác định, lệnh lập phạm vi chặn từ mốc trong bản sao + 1 tới số lớn nhất còn thấy trong ba kho. Không đọc được kho cho một Agent thì chặn mọi epoch của Agent đó; không đọc được cả một kho thì không mở dịch vụ.
 
 Khi dịch vụ chạy lại, `ReserveUplink`, `CommitUplink` và `DeclareGap` giao với phạm vi chặn sẽ rollback và trả `RETRY_LATER`. Mỗi lượt đọc cũng loại phạm vi chặn, nên không nhóm nào thấy 44. `receive-hold reconcile` ([`ReconcileReceiveHolds`](../../internal/agentmanagement/receive_hold_reconcile.go)) so byte gốc trên topic nguồn với kho: đủ bằng chứng thì gỡ chặn, và số còn chờ xác nhận được dựng lại chỗ giữ từ byte gốc cùng giờ nhận đầu; thiếu bằng chứng (topic nguồn đã bị cắt) thì giữ chặn qua cả khởi động lại. Prometheus thấy `edr_agent_management_receive_holds`. Ca 6–8 của `lab-events` kiểm cả ba nhánh, cùng ca Q49 (khôi phục về epoch cũ, B báo 500 và B báo 0).
 

@@ -149,6 +149,20 @@ linters:
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen
+        detection-engine:
+          # Detection engine đọc kho qua thư viện chung và phát cảnh báo qua hợp
+          # đồng topic alert, không import code của bên nhận (LLD 06.16 mục 9).
+          files: ["**/internal/detectionengine/**", "**/cmd/edr-detection-engine/**"]
+          list-mode: lax
+          deny:
+            - pkg: github.com/duongbui234/edr-server-go/internal
+              desc: Detection engine không import code của container khác (ADR 0001)
+          allow:
+            - github.com/duongbui234/edr-server-go/internal/detectionengine
+            - github.com/duongbui234/edr-server-go/internal/eventread # thư viện chỉ đọc dùng chung với Event Search
+            - github.com/duongbui234/edr-server-go/internal/contract
+            - github.com/duongbui234/edr-server-go/internal/platform
+            - github.com/duongbui234/edr-server-go/gen
 
         dlq:
           # Công cụ vận hành DLQ của khối Xử lý log (04.3 mục 11.4 "Topic

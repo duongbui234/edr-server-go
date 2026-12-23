@@ -25,6 +25,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 const (
@@ -108,7 +109,7 @@ func newCollectionReader(endpoint string, client *http.Client, reg prometheus.Re
 	if endpoint == "" {
 		return nil, nil
 	}
-	u, err := parseEndpoint(endpoint)
+	u, err := storetls.ParseEndpoint(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("endpoint Prometheus không hợp lệ")
 	}

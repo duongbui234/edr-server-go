@@ -95,7 +95,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		return err
 	}
 	// NewServer nhận cả http để test nối thẳng kho; dịch vụ thật thì không.
-	if endpoint, err := parseEndpoint(cfg.ClickHouseURL); err != nil || endpoint.Scheme != "https" {
+	if endpoint, err := storetls.ParseEndpoint(cfg.ClickHouseURL); err != nil || endpoint.Scheme != "https" {
 		return errors.New("EDR_EVENT_SEARCH_CLICKHOUSE_URL phải dùng https")
 	}
 	tlsConfig, err := storetls.ClientConfig(cfg.ClickHouseCAFile)

@@ -48,7 +48,7 @@ func Open(store *Store, holds Holds, scope Scope, now time.Time) (*View, error) 
 		groups = append(groups, "'"+id.String()+"'")
 	}
 	return &View{store: store, base: map[string]string{
-		"holds":      holds.ranges,
+		"holds":      holds.param(),
 		"now":        now.UTC().Format(storeTime),
 		"skew_ms":    strconv.FormatInt(store.skew.Milliseconds(), 10),
 		"all_groups": strconv.FormatBool(scope.All),

@@ -66,6 +66,14 @@ x-alert-management-build: &alert-management-build
   args:
     SERVICE: edr-alert-management
 
+# Cùng binary cho dịch vụ và job migration của Detection engine.
+x-detection-engine-build: &detection-engine-build
+  context: ../..
+  dockerfile: deploy/docker/service.Dockerfile
+  target: edr-detection-engine
+  args:
+    SERVICE: edr-detection-engine
+
 # Công cụ vận hành DLQ (ticket 07 Phase 2), dùng chung cho job migrate và
 # lệnh của người vận hành: cùng image, lệnh con khác.
 x-dlq-build: &dlq-build
@@ -124,6 +132,8 @@ services:
       EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD: ${EDR_EVENT_SEARCH_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD: ${EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD: ${EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD: ${EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD: ${EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./postgres:/etc/edr/postgres:ro
     read_only: true
@@ -569,6 +579,7 @@ services:
       - identity-access-internal-tls:/etc/edr/internal/identity-access
       - api-gateway-internal-tls:/etc/edr/internal/api-gateway
       - event-search-internal-tls:/etc/edr/internal/event-search
+      - detection-engine-internal-tls:/etc/edr/internal/detection-engine
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -841,6 +852,73 @@ services:
     # backend: PostgreSQL; data: Redpanda và cổng số đo cho Prometheus.
     networks: [backend, data]
 
+  # Tạo lược đồ luật và sổ khớp (LLD 06.16 mục 5). Chạy bằng role migration, role
+  # sở hữu bảng; dịch vụ dùng role runtime không sửa được dòng sổ khớp đã ghi.
+  detection-engine-migrate:
+    build: *detection-engine-build
+    image: edr-detection-engine:dev
+    command: ["migrate"]
+    environment:
+      EDR_DETECTION_ENGINE_DATABASE_URL: postgres://detection_engine_migration:${EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_detection_engine?sslmode=disable
+    depends_on:
+      postgres-provision:
+        condition: service_completed_successfully
+    # Job chạy một lần rồi thoát: tắt healthcheck /readyz của image.
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  # Detection engine: chạy luật phát hiện trên kho sự kiện, ghi sổ khớp và gửi
+  # cảnh báo (04.3 mục 8.1; LLD 06.16). Hiện có khung dịch vụ và sổ khớp, chưa
+  # đọc luật và chưa nối Redpanda (LLD 06.16 mục 14 bước 5).
+  # scripts/lab-restore.sh dừng dịch vụ này khi khôi phục Agent Management: còn
+  # chạy thì nó đọc kho trước khi có phạm vi chặn, và báo động từ dữ liệu phải ẩn.
+  detection-engine:
+    build: *detection-engine-build
+    image: edr-detection-engine:dev
+    environment:
+      EDR_DETECTION_ENGINE_DATABASE_URL: postgres://detection_engine_runtime:${EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD:?đặt trong deploy/compose/.env}@postgres:5432/edr_detection_engine?sslmode=disable
+      # ClickHouse qua HTTPS 8443, xác minh bằng CA lab, tài khoản chỉ đọc edr_detection.
+      EDR_DETECTION_ENGINE_CLICKHOUSE_URL: https://clickhouse:8443
+      EDR_DETECTION_ENGINE_CLICKHOUSE_CA_FILE: /etc/edr/store-tls/ca.crt
+      EDR_DETECTION_ENGINE_CLICKHOUSE_PASSWORD: ${EDR_CLICKHOUSE_DETECTION_PASSWORD:?đặt trong deploy/compose/.env}
+      # Hỏi phạm vi bị chặn sau khôi phục (GetUplinkHolds) qua mTLS nội bộ.
+      EDR_DETECTION_ENGINE_AGENT_MANAGEMENT_ADDR: agent-management:8080
+      # Các giới hạn của LLD 06.16 mục 12. Giá trị sai thì dịch vụ không khởi động.
+      EDR_DETECTION_ENGINE_MAX_SLICE: ${EDR_DETECTION_ENGINE_MAX_SLICE:-5m}
+      EDR_DETECTION_ENGINE_ALERT_MATCHES: ${EDR_DETECTION_ENGINE_ALERT_MATCHES:-1000}
+      EDR_DETECTION_ENGINE_DAILY_MATCHES: ${EDR_DETECTION_ENGINE_DAILY_MATCHES:-50000}
+      # Giờ UTC bắt đầu cửa sổ gộp và ngày của trần ở trên, tức 03:00 giờ Việt Nam.
+      EDR_DETECTION_ENGINE_GROUP_START: ${EDR_DETECTION_ENGINE_GROUP_START:-20:00}
+      EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
+    depends_on:
+      detection-engine-migrate:
+        condition: service_completed_successfully
+      # Mốc đọc an toàn là view do migration kho tạo.
+      event-store-migrate:
+        condition: service_completed_successfully
+      internal-ca-init:
+        condition: service_completed_successfully
+        restart: true
+      agent-management:
+        condition: service_healthy
+    volumes:
+      - *store-ca
+      # Danh tính client của riêng Detection engine, không có khoá ký CA.
+      - detection-engine-internal-tls:/etc/edr/internal-tls:ro
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Lớn hơn EDR_SHUTDOWN_TIMEOUT (15s) để service kịp dừng êm trước khi bị kill.
+    stop_grace_period: 20s
+    # backend: PostgreSQL và Agent Management; data: ClickHouse và cổng số đo cho
+    # Prometheus.
+    networks: [backend, data]
+
   # Tạo chứng chỉ HTTPS tự ký cho Web Console nếu chưa có hoặc sắp hết hạn.
   # Trình duyệt sẽ cảnh báo vì CA không được tin; lab chấp nhận điều đó.
   api-gateway-tls:
@@ -1060,6 +1138,7 @@ volumes:
   identity-access-internal-tls: {}
   api-gateway-internal-tls: {}
   event-search-internal-tls: {}
+  detection-engine-internal-tls: {}
   # Chứng chỉ và khoá HTTPS tự ký của Web Console.
   console-tls: {}
   # Trạng thái SQLite của agent giả lập.

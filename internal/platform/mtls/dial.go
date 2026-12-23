@@ -35,7 +35,7 @@ var internalConnectParams = grpc.ConnectParams{
 }
 
 // Dial tạo client gRPC nội bộ mTLS từ danh tính id tới dịch vụ peer, dùng
-// chung cho mọi bên gọi nội bộ (API Gateway, Agent Gateway). Không nối ngay:
+// chung cho mọi bên gọi nội bộ (API Gateway, Agent Gateway, Detection engine). Không nối ngay:
 // dịch vụ đích chưa lên thì bên gọi vẫn khởi động, lời gọi đầu tiên mới nối.
 //
 // Tham số:

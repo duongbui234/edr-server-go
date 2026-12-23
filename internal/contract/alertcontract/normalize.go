@@ -35,23 +35,23 @@ var (
 // Trả bản tin mới. Các slice của m không bị sửa, nên bên gọi dùng tiếp được.
 // Gọi lần hai trên kết quả thì không đổi gì thêm.
 func normalize(m Message) Message {
-	m.Title = oneLine(clean(m.Title, MaxTitle))
+	m.Title = oneLine(Clean(m.Title, MaxTitle))
 	if m.Title == "" {
 		// Tên chỉ có dấu cách hoặc ký tự điều khiển. Người tạo luật đặt được
 		// tên như vậy, và mất cảnh báo vì một cái tên thì tệ hơn tên khó đọc.
 		m.Title = "Luật " + m.RuleID.String()
 	}
-	m.Description = clean(m.Description, MaxDescription)
-	m.EntityValue = clean(m.EntityValue, MaxEntityValue)
+	m.Description = Clean(m.Description, MaxDescription)
+	m.EntityValue = Clean(m.EntityValue, MaxEntityValue)
 	m.FirstSeen, m.LastSeen, m.CreatedAt = toMilli(m.FirstSeen), toMilli(m.LastSeen), toMilli(m.CreatedAt)
 
 	m.Attacks = normalizeAttacks(m.Attacks)
 	m.EntityFields = normalizeEntityFields(m.EntityFields)
 	var dropped bool
-	m.Agents, dropped = normalizeAgents(m.Agents)
+	m.Agents, dropped = MergeAgents(m.Agents)
 	m.Partial = m.Partial || dropped // Thiếu bản cài thì hồ sơ phải nói rõ là chưa đủ.
 	m.Evidence = normalizeEvidence(m.Evidence)
-	m.Observables = normalizeObservables(m.Observables)
+	m.Observables = MergeObservables(m.Observables)
 	return m
 }
 
@@ -79,7 +79,7 @@ func normalizeAttacks(in []string) []string {
 func normalizeEntityFields(in []string) []string {
 	var out []string
 	for _, name := range in {
-		if name = clean(name, MaxEntityField); name == "" {
+		if name = Clean(name, MaxEntityField); name == "" {
 			continue
 		}
 		if len(out) == MaxEntityFields {
@@ -90,7 +90,7 @@ func normalizeEntityFields(in []string) []string {
 	return out
 }
 
-// normalizeAgents gộp các dòng cùng bản cài và cùng nhóm. Vượt MaxAgents thì
+// MergeAgents gộp các dòng cùng bản cài và cùng nhóm. Vượt MaxAgents thì
 // giữ bản cài mới nhất của từng nhóm trước, còn chỗ mới lấy tiếp các bản cài
 // thấy gần nhất. Chỉ lấy theo giờ thì một nhóm có thể mất hết bản cài, và
 // người phụ trách nhóm đó không thấy cảnh báo.
@@ -98,12 +98,15 @@ func normalizeEntityFields(in []string) []string {
 // Cùng bản cài nhưng khác nhóm là hai dòng: Máy vừa được chuyển nhóm thì
 // người xem của cả hai nhóm đều phải thấy cảnh báo.
 //
+// Detection engine cũng gọi hàm này khi cộng dồn phần chưa gửi, để phần giữ lại
+// trong kho và phần giữ lại lúc gửi theo cùng một quy tắc.
+//
 // Trả danh sách mới và true khi có bản cài bị bỏ vì vượt giới hạn.
-func normalizeAgents(in []Agent) ([]Agent, bool) {
+func MergeAgents(in []Agent) ([]Agent, bool) {
 	type key struct{ agent, group uuid.UUID }
 	latest := make(map[key]Agent, len(in))
 	for _, a := range in {
-		a.Hostname = clean(a.Hostname, MaxHostname)
+		a.Hostname = Clean(a.Hostname, MaxHostname)
 		a.LastSeen = toMilli(a.LastSeen)
 		k := key{agent: a.ID, group: a.GroupID}
 		old, seen := latest[k]
@@ -163,14 +166,15 @@ func normalizeEvidence(in []Evidence) []Evidence {
 	return out
 }
 
-// normalizeObservables giữ MaxObservables đối tượng khác nhau đầu tiên. So
-// trùng sau khi cắt, vì Alert Management lưu và so giá trị đã cắt.
-func normalizeObservables(in []Observable) []Observable {
+// MergeObservables giữ MaxObservables đối tượng khác nhau đầu tiên. So
+// trùng sau khi cắt, vì Alert Management lưu và so giá trị đã cắt. Detection
+// engine cũng gọi hàm này khi cộng dồn phần chưa gửi.
+func MergeObservables(in []Observable) []Observable {
 	type key struct{ name, value string }
 	var out []Observable
 	seen := make(map[key]bool, MaxObservables)
 	for _, o := range in {
-		o.Name, o.Value = clean(o.Name, MaxObservableName), clean(o.Value, MaxObservableValue)
+		o.Name, o.Value = Clean(o.Name, MaxObservableName), Clean(o.Value, MaxObservableValue)
 		k := key{name: o.Name, value: o.Value}
 		if o.Name == "" || o.Value == "" || seen[k] {
 			continue
@@ -266,10 +270,12 @@ func check(m Message, phase1 bool) error {
 	return nil
 }
 
-// clean trả s đã cắt còn tối đa limit ký tự và lưu được vào PostgreSQL. Byte
+// Clean trả s đã cắt còn tối đa limit ký tự và lưu được vào PostgreSQL. Byte
 // không phải UTF-8 và ký tự NUL thành U+FFFD (hiện là dấu hỏi trong hình
-// thoi), vì PostgreSQL từ chối cả hai.
-func clean(s string, limit int) string {
+// thoi), vì PostgreSQL từ chối cả hai. Bên lưu chuỗi lấy từ sự kiện phải gọi
+// hàm này trước: kẻ tấn công đặt được NUL vào tên tài khoản, và một lần ghi bị
+// từ chối là cả lát của luật bị bỏ.
+func Clean(s string, limit int) string {
 	// Cắt trước để không phải quét hết một chuỗi dài hàng MB.
 	s = strings.ToValidUTF8(cut(s, limit), "\uFFFD")
 	return strings.ReplaceAll(s, "\x00", "\uFFFD")
