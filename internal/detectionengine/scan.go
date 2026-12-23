@@ -26,11 +26,10 @@ const (
 	// đọc cả ngữ cảnh của cửa sổ, nặng hơn nhiều: chạy chung thì một luật đếm chậm làm
 	// cảnh báo tức thời tới muộn. Một goroutine giới hạn số câu nặng chạy cùng lúc.
 	countLanes = 1
-	// previewLanes là số goroutine chạy lượt chạy thử trên dữ liệu cũ (mục 9). Một
-	// goroutine: mỗi tiến trình chạy nhiều nhất một câu đọc dữ liệu cũ cùng lúc, nên
-	// tổng vẫn là 4 trong 8 câu của tài khoản kho. Quét bù (bước 8) dùng chung
-	// goroutine này thay vì thêm goroutine thứ năm.
-	previewLanes = 1
+	// historyLanes là số goroutine đọc dữ liệu cũ: quét bù khoảng trống và chạy thử
+	// (mục 9). Một goroutine dùng chung cho cả hai (takeTurns): mỗi tiến trình chạy nhiều
+	// nhất một câu đọc dữ liệu cũ cùng lúc, nên tổng vẫn là 4 trong 8 câu của tài khoản kho.
+	historyLanes = 1
 	// idleWait là nhịp hỏi việc khi không có luật nào đến hạn. Luật tức thời đến hạn
 	// ở đầu mỗi giây, nên nhịp này cộng thẳng vào độ trễ của cảnh báo.
 	idleWait = 200 * time.Millisecond
@@ -92,6 +91,34 @@ func runLane(ctx context.Context, turn func(context.Context) pace) {
 			wait = ledger.Backoff(failures, maxRetryWait)
 		}
 		timer.Reset(wait)
+	}
+}
+
+// takeTurns gộp hai loại việc vào một goroutine: quét bù khoảng trống và chạy thử cùng
+// đọc dữ liệu cũ bằng lát dài, nên dùng chung một chỗ để mỗi tiến trình vẫn đọc kho
+// nhiều nhất 4 câu cùng lúc (06.16 mục 9).
+//
+// Mỗi lượt hỏi loại đến phiên trước; loại đó hết việc thì hỏi luôn loại kia. Sau mỗi
+// lần hỏi, phiên chuyển sang loại còn lại, nên một lượt thử dài không giữ quét bù đứng
+// chờ và ngược lại.
+//
+// Tham số first và second chạy trọn một lượt của loại việc đó, như scanner.turn.
+//
+// Trả hàm lượt cho runLane. Hàm này giữ phiên trong biến của nó nên chỉ được một
+// goroutine gọi.
+func takeTurns(first, second func(context.Context) pace) func(context.Context) pace {
+	turns := [2]func(context.Context) pace{first, second}
+	due := 0 // Loại đến phiên.
+	return func(ctx context.Context) pace {
+		for range turns {
+			turn := turns[due]
+			due = 1 - due
+			// Kho đang lỗi (down) thì dừng ở đây: loại kia đọc cùng kho, hỏi thêm chỉ lỗi nữa.
+			if result := turn(ctx); result != rest {
+				return result
+			}
+		}
+		return rest
 	}
 }
 

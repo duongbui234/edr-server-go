@@ -298,9 +298,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		}
 	}
 	filters, counts := lane(ledger.Filters, "filter"), lane(ledger.Counts, "count")
-	// Lượt chạy thử đọc dữ liệu cũ bằng lát dài. Nó có làn riêng để không chiếm chỗ
-	// của goroutine nào đang chạy luật (mục 9).
-	previews := lane(ledger.Previews, "preview")
+	// Quét bù và chạy thử đọc dữ liệu cũ bằng lát dài. Chúng có goroutine riêng để không
+	// chiếm chỗ của goroutine nào đang chạy luật (mục 9).
+	backfills, previews := lane(ledger.Backfill, "backfill"), lane(ledger.Previews, "preview")
 	var loops sync.WaitGroup
 	for range filterLanes {
 		loops.Go(func() { runLane(ctx, filters.turn) })
@@ -308,8 +308,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	for range countLanes {
 		loops.Go(func() { runLane(ctx, counts.turn) })
 	}
-	for range previewLanes {
-		loops.Go(func() { runLane(ctx, previews.turn) })
+	for range historyLanes {
+		turn := takeTurns(backfills.turn, previews.turn) // Mỗi goroutine một phiên riêng.
+		loops.Go(func() { runLane(ctx, turn) })
 	}
 	loops.Go(func() {
 		report := reportRejected(ctx, rejected, rt.Log)
