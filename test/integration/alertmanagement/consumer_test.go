@@ -109,6 +109,22 @@ func TestConsumerStartsAtLowerPosition(t *testing.T) {
 	}
 }
 
+// dump sao lưu database của test bằng pg_dump và trả đường dẫn tệp trong container.
+func (l *lab) dump(t *testing.T) string {
+	t.Helper()
+	path := "/tmp/" + l.database + ".dump"
+	require.NoError(t, execIn(t.Context(), pgContainer, "pg_dump", "-U", "postgres", "-Fc", "-f", path, l.database))
+	return path
+}
+
+// restore đưa database của test về bản sao lưu ở path, đúng lệnh của
+// scripts/lab-restore.sh.
+func (l *lab) restore(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, execIn(t.Context(), pgContainer, "pg_restore", "-U", "postgres", "--clean", "--if-exists",
+		"--single-transaction", "--exit-on-error", "-d", l.database, path))
+}
+
 // TestConsumerCatchesUpAfterRestore khôi phục PostgreSQL bằng pg_dump và
 // pg_restore thật, đúng lệnh của scripts/lab-restore.sh, về một bản sao cũ hơn
 // offset của group. Mọi cảnh báo tới sau lúc sao lưu phải xuất hiện lại.
@@ -128,13 +144,12 @@ func TestConsumerCatchesUpAfterRestore(t *testing.T) {
 			t.Parallel()
 			l := newLab(t)
 			l.createTopic(t, 1)
-			dump := "/tmp/" + l.database + ".dump"
 			quickCheck := func(o *alertmanagement.ConsumerOptions) { o.Check = 200 * time.Millisecond }
 
 			l.sendMessages(t, before)
 			c := l.startConsumer(t, quickCheck)
 			l.waitForPosition(t, before)
-			require.NoError(t, execIn(t.Context(), pgContainer, "pg_dump", "-U", "postgres", "-Fc", "-f", dump, l.database))
+			backup := l.dump(t)
 			l.sendMessages(t, after)
 			l.waitForPosition(t, before+after)
 			want := l.snapshot(t)
@@ -142,8 +157,7 @@ func TestConsumerCatchesUpAfterRestore(t *testing.T) {
 			if !tt.running {
 				c.stop()
 			}
-			require.NoError(t, execIn(t.Context(), pgContainer, "pg_restore", "-U", "postgres", "--clean", "--if-exists",
-				"--single-transaction", "--exit-on-error", "-d", l.database, dump))
+			l.restore(t, backup)
 			if tt.running {
 				l.sendMessages(t, tt.more)
 			} else {
