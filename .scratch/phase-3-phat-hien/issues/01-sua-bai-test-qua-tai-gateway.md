@@ -4,8 +4,17 @@
 
 **Blocked by:** Không có, làm được ngay.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Bài test đặt hạn ghi bus đủ dài so với thời gian nó giữ lần ghi. Hạn mặc định của Gateway không đổi.
-- [ ] Ý nghĩa của bài giữ nguyên: Agent thứ ba bị hẹn lại vì quá tải, phiên vẫn sống nhờ heartbeat, sau đó cả ba lô đều có `Ack`.
-- [ ] Làm chậm có chủ đích 3 giây ở bước đăng ký Agent thứ ba: bản cũ đỏ, bản mới xanh.
+- [x] Bài test đặt hạn ghi bus đủ dài so với thời gian nó giữ lần ghi. Hạn mặc định của Gateway không đổi.
+- [x] Ý nghĩa của bài giữ nguyên: Agent thứ ba bị hẹn lại vì quá tải, phiên vẫn sống nhờ heartbeat, sau đó cả ba lô đều có `Ack`.
+- [x] Làm chậm có chủ đích 3 giây ở bước đăng ký Agent thứ ba: bản cũ đỏ, bản mới xanh.
+
+## Comments
+
+**23/12/2026**
+
+- Thêm tuỳ chọn `busWriteTimeout` vào `labOptions` (`test/integration/lab_test.go`). Không đặt thì Gateway của lab vẫn dùng 5 giây như cũ. Mặc định của sản phẩm (`EDR_AGENT_GATEWAY_BUS_WRITE_TIMEOUT`) không đổi.
+- `TestGatewayOverloadAnswersRetryLaterAndKeepsServingSessions` đặt hạn này bằng `sessionTimeout` (30 giây), tức hạn sống của phiên trong test. Phiên mở trước khi lô được ghi, nên hạn ghi bus không hết trước phiên đang chờ `Ack`. Các bước và phép kiểm của bài giữ nguyên.
+- Kiểm chứng: thêm tạm `time.Sleep` 3 giây ngay trước lúc đăng ký Agent thứ ba. Bản cũ đỏ với `REJECT_CODE_RETRY_LATER`, `retry_after_ms:5000` thay vì `Ack`; bản mới xanh. Đã bỏ dòng làm chậm.
+- Sau khi bỏ dòng làm chậm: bài test xanh ba lần liên tiếp với `-race`, `make check-fast` xanh.

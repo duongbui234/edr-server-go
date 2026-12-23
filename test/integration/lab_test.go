@@ -412,6 +412,11 @@ type labOptions struct {
 	// maxConcurrentBatches: trần số lô Gateway xử lý cùng lúc; 0 = mặc định
 	// 64 của Gateway. Test quá tải đặt nhỏ để không phải dựng 65 Agent.
 	maxConcurrentBatches int
+	// busWriteTimeout: hạn Gateway chờ broker xác nhận một lô; 0 = 5 giây như
+	// mặc định của cấu hình. Test giữ lần ghi bus lâu phải đặt dài hơn thời
+	// gian giữ, nếu không Gateway hết hạn trước và lô đang giữ nhận
+	// RETRY_LATER thay vì Ack.
+	busWriteTimeout time.Duration
 	// rawBrokers: broker Gateway ghi lô; rỗng thì dùng Redpanda dùng chung.
 	// Test khôi phục (ticket 13) đặt broker riêng để lệnh phục hồi chỉ thấy
 	// dữ liệu của test đó.
@@ -622,8 +627,9 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		RawWriter: rawWriter,
 		// StatusWriter: ghi Status lên agent.status trước khi xác nhận lô STATUS.
 		StatusWriter: statusWriter,
-		// BusWriteTimeout: như mặc định của cấu hình.
-		BusWriteTimeout: 5 * time.Second,
+		// BusWriteTimeout: 5 giây như mặc định của cấu hình; test giữ lần ghi
+		// bus lâu đặt dài hơn.
+		BusWriteTimeout: cmp.Or(opts.busWriteTimeout, 5*time.Second),
 		// MaxConcurrentBatches: 64 như mặc định của cấu hình; test quá tải đặt nhỏ.
 		MaxConcurrentBatches: cmp.Or(opts.maxConcurrentBatches, 64),
 		Log:                  log,
