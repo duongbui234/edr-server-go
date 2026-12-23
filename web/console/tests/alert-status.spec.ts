@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import type { Alert, AlertDetail } from "../src/alerts/contracts";
 
 const now = "2026-12-23T03:00:00.000Z";
@@ -280,4 +280,72 @@ test("chi tiết bị xung đột thì đọc lại và nói ai vừa đổi", a
   await form(page).getByRole("button", { name: "Đổi trạng thái" }).click();
   await expect(page.getByRole("alert")).toContainText("binh vừa chuyển sang Đang xử lý");
   await expect(page.getByRole("region", { name: "Cảnh báo 1" })).toContainText("Đang xử lý");
+});
+
+// Xuất cảnh báo đã chọn ra tệp (06.19 mục 7). Trả lời của tuyến xuất do từng bài kiểm đặt.
+async function serveExport(page: Page, answer: (format: string) => Parameters<Route["fulfill"]>[0]) {
+  const sent: { body: { alert_ids: string[]; format: string }; csrf: string | undefined }[] = [];
+  await page.route("**/api/v1/alerts/export", (route) => {
+    const body = route.request().postDataJSON() as { alert_ids: string[]; format: string };
+    sent.push({ body, csrf: route.request().headers()["x-csrf-token"] });
+    return route.fulfill(answer(body.format));
+  });
+  return sent;
+}
+
+const exportBar = (page: Page) => page.getByRole("group", { name: "Xuất cảnh báo đã chọn" });
+
+test("SOC Analyst tải tệp CEF và STIX của các cảnh báo đã chọn", async ({ page }) => {
+  await serve(page);
+  const sent = await serveExport(page, (format) => ({
+    body: "nội dung",
+    headers: {
+      "content-type": format === "cef" ? "text/plain; charset=utf-8" : "application/stix+json;version=2.1",
+      "content-disposition": `attachment; filename="edr-canh-bao-20261224-030000.${format === "cef" ? "cef" : "stix.json"}"`,
+    },
+  }));
+  await page.goto("/alerts");
+  await expect(exportBar(page)).toHaveCount(0);
+  await select(page, 1).check();
+  await select(page, 3).check();
+
+  let download = page.waitForEvent("download");
+  await exportBar(page).getByRole("button", { name: "Xuất CEF" }).click();
+  expect((await download).suggestedFilename()).toBe("edr-canh-bao-20261224-030000.cef");
+  await expect(page.getByRole("status").filter({ hasText: "Đã tải tệp của 2 cảnh báo." })).toBeVisible();
+  download = page.waitForEvent("download");
+  await exportBar(page).getByRole("button", { name: "Xuất STIX" }).click();
+  expect((await download).suggestedFilename()).toBe("edr-canh-bao-20261224-030000.stix.json");
+
+  const ids = [alert(1).alert_id, alert(3).alert_id];
+  expect(sent).toEqual([{ csrf, body: { alert_ids: ids, format: "cef" } }, { csrf, body: { alert_ids: ids, format: "stix" } }]);
+  await expect(select(page, 1)).toBeChecked(); // Xuất không đổi gì nên giữ lựa chọn để làm việc tiếp.
+});
+
+test("Tệp quá cỡ hoặc cảnh báo không còn thì trang nói rõ phải làm gì", async ({ page }) => {
+  await serve(page);
+  let answer: [number, string] = [422, "EXPORT_TOO_LARGE"];
+  await serveExport(page, () => ({ status: answer[0], json: { code: answer[1] } }));
+  await page.goto("/alerts");
+  await select(page, 1).check();
+
+  await exportBar(page).getByRole("button", { name: "Xuất STIX" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Tệp xuất quá 8 MiB. Hãy chọn ít cảnh báo hơn.");
+  await select(page, 2).check(); // Đổi lựa chọn thì lời báo cũ không còn đúng.
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  answer = [404, "ALERT_NOT_FOUND"];
+  await exportBar(page).getByRole("button", { name: "Xuất CEF" }).click();
+  await expect(page.getByRole("alert")).toContainText("Hãy làm mới rồi chọn lại.");
+  answer = [503, "TEMPORARILY_UNAVAILABLE"];
+  await exportBar(page).getByRole("button", { name: "Xuất CEF" }).click();
+  await expect(page.getByRole("alert")).toContainText("Chưa xuất được.");
+});
+
+test("Read-only không chọn được cảnh báo nên không có nút xuất", async ({ page }) => {
+  await serve(page, "read_only");
+  await page.goto("/alerts");
+  await expect(page.getByRole("link", { name: "Cảnh báo 1" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /^Chọn / })).toHaveCount(0);
+  await expect(exportBar(page)).toHaveCount(0);
 });

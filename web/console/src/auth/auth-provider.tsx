@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { ApiError, apiRequest } from "../api";
-import type { ApiOptions, ApiRequest } from "../api";
+import { ApiError, apiDownload, apiRequest } from "../api";
+import type { ApiDownload, ApiOptions, ApiRequest } from "../api";
 import { sessionSchema } from "./contracts";
 import type { ChangePasswordInput, LoginInput, Session } from "./contracts";
 
@@ -20,6 +20,7 @@ type AuthContextValue = {
   error?: unknown;
   retryBootstrap: () => void;
   request: ApiRequest;
+  download: ApiDownload;
   login: (input: LoginInput) => Promise<void>;
   logout: () => Promise<void>;
   changePassword: (input: ChangePasswordInput) => Promise<void>;
@@ -65,9 +66,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       : current);
   }, [csrfToken]);
 
-  const request = useCallback(async <T,>(path: `/${string}`, options?: ApiOptions): Promise<T> => {
+  // Phản ứng chung với lỗi phiên của mọi lượt gọi, kể cả lượt tải tệp.
+  const sessionAware = useCallback(async <T,>(call: () => Promise<T>): Promise<T> => {
     try {
-      return await apiRequest<T>(path, options, csrfToken);
+      return await call();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         endSession("Phiên đã hết hạn. Vui lòng đăng nhập lại.");
@@ -82,6 +84,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw error;
     }
   }, [csrfToken, endSession]);
+
+  const request = useCallback(<T,>(path: `/${string}`, options?: ApiOptions): Promise<T> =>
+    sessionAware(() => apiRequest<T>(path, options, csrfToken)), [csrfToken, sessionAware]);
+
+  const download = useCallback((path: `/${string}`, options?: ApiOptions) =>
+    sessionAware(() => apiDownload(path, options, csrfToken)), [csrfToken, sessionAware]);
 
   const value = useMemo<AuthContextValue>(() => ({
     status: state.status,
@@ -99,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setBootstrapAttempt((attempt) => attempt + 1);
     },
     request,
+    download,
     async login(input) {
       const response = await apiRequest<unknown>("/auth/login", { method: "POST", body: input });
       setState({ status: "authenticated", session: sessionSchema.parse(response) });
@@ -111,7 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await request<void>("/auth/password/change", { method: "POST", body: input });
       endSession("Đã đổi mật khẩu. Vui lòng đăng nhập lại.");
     },
-  }), [state, session, request, endSession]);
+  }), [state, session, request, download, endSession]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
