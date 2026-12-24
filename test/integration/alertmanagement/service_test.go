@@ -124,11 +124,41 @@ func (l *lab) requireAuditRecord(t *testing.T, action string) auditcontract.Reco
 		require.NoError(t, ctx.Err(), "không thấy bản ghi %s trên topic audit", action)
 		require.NoError(t, batch.Err())
 		for _, message := range batch.Records() {
+			if auditcontract.Kind(message) != auditcontract.KindRecord {
+				continue // Bản tin mốc đầy đủ.
+			}
 			record, err := auditcontract.Decode(message)
 			require.NoError(t, err)
 			if record.Action == action && l.number(t, "SELECT count(*) FROM audit_events WHERE id = $1", record.ID) == 1 {
 				return record
 			}
+		}
+	}
+}
+
+// requireWatermark đọc topic audit từ đầu tới khi gặp bản tin mốc đầy đủ của
+// service.
+func (l *lab) requireWatermark(t *testing.T, service string) {
+	t.Helper()
+	consumer, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{
+		auditcontract.Topic: {0: kgo.NewOffset().AtStart()},
+	}))
+	require.NoError(t, err)
+	defer consumer.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
+	defer cancel()
+	for {
+		batch := consumer.PollFetches(ctx)
+		require.NoError(t, ctx.Err(), "không thấy mốc đầy đủ của %s", service)
+		require.NoError(t, batch.Err())
+		for _, message := range batch.Records() {
+			if auditcontract.Kind(message) != auditcontract.KindWatermark || string(message.Key) != service {
+				continue
+			}
+			mark, err := auditcontract.DecodeWatermark(message)
+			require.NoError(t, err)
+			require.False(t, mark.CompleteUntil.After(mark.AsOf))
+			return
 		}
 	}
 }
@@ -184,6 +214,8 @@ func TestServiceServesOnlyAPIGateway(t *testing.T) {
 	record := l.requireAuditRecord(t, "alert.set_status")
 	require.Equal(t, alertmanagement.Name, record.Service)
 	require.Equal(t, "success", record.Outcome)
+	// Cùng vòng gửi đó báo mốc đầy đủ của Alert Management.
+	l.requireWatermark(t, alertmanagement.Name)
 
 	for _, name := range []string{mtls.AgentGateway, mtls.DetectionEngine} {
 		_, err := list(dial(load(name).ClientTLS(mtls.AlertManagement)))

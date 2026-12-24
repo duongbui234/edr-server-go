@@ -115,6 +115,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		LeaveTimeout: cfg.DrainTimeout(),         // Phần còn lại của hạn dừng dành cho mốc audit.disable.
 		Log:          rt.Log,
 		Metrics:      rt.Metrics,
+		Now:          time.Now, // Cùng đồng hồ với NewAuthServer, nơi xét nơi đang trễ.
 	})
 	if err != nil {
 		return err

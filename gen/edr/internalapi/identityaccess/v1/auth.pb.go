@@ -2467,18 +2467,81 @@ func (x *ListAuditRecordsRequest) GetCursor() string {
 	return ""
 }
 
+// Tình trạng của một nơi gửi mốc đầy đủ (06.23 mục 8.5).
+type AuditSource struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Service       string                 `protobuf:"bytes,1,opt,name=service,proto3" json:"service,omitempty"`                                  // Tên nơi gửi.
+	CompleteUntil *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=complete_until,json=completeUntil,proto3" json:"complete_until,omitempty"` // Vắng: chưa nhận mốc nào.
+	Stale         bool                   `protobuf:"varint,3,opt,name=stale,proto3" json:"stale,omitempty"`                                     // Im quá 60 giây, hoặc mốc tụt quá 60 giây.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AuditSource) Reset() {
+	*x = AuditSource{}
+	mi := &file_edr_internal_identityaccess_v1_auth_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuditSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuditSource) ProtoMessage() {}
+
+func (x *AuditSource) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_identityaccess_v1_auth_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuditSource.ProtoReflect.Descriptor instead.
+func (*AuditSource) Descriptor() ([]byte, []int) {
+	return file_edr_internal_identityaccess_v1_auth_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *AuditSource) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *AuditSource) GetCompleteUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CompleteUntil
+	}
+	return nil
+}
+
+func (x *AuditSource) GetStale() bool {
+	if x != nil {
+		return x.Stale
+	}
+	return false
+}
+
 type ListAuditRecordsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Items         []*AuditRecord         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`                                       // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
 	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`           // Rỗng khi hết.
+	Sources       []*AuditSource         `protobuf:"bytes,3,rep,name=sources,proto3" json:"sources,omitempty"`                                   // Bốn nơi gửi mốc, theo thứ tự tên.
 	RejectedCount int64                  `protobuf:"varint,4,opt,name=rejected_count,json=rejectedCount,proto3" json:"rejected_count,omitempty"` // Số bản tin kho gom đã từ chối, không theo bộ lọc.
+	CompleteUntil *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=complete_until,json=completeUntil,proto3" json:"complete_until,omitempty"`  // Mốc nhỏ nhất của bốn nơi; vắng khi còn nơi chưa gửi mốc.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListAuditRecordsResponse) Reset() {
 	*x = ListAuditRecordsResponse{}
-	mi := &file_edr_internal_identityaccess_v1_auth_proto_msgTypes[40]
+	mi := &file_edr_internal_identityaccess_v1_auth_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2490,7 +2553,7 @@ func (x *ListAuditRecordsResponse) String() string {
 func (*ListAuditRecordsResponse) ProtoMessage() {}
 
 func (x *ListAuditRecordsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_identityaccess_v1_auth_proto_msgTypes[40]
+	mi := &file_edr_internal_identityaccess_v1_auth_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2503,7 +2566,7 @@ func (x *ListAuditRecordsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditRecordsResponse.ProtoReflect.Descriptor instead.
 func (*ListAuditRecordsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_identityaccess_v1_auth_proto_rawDescGZIP(), []int{40}
+	return file_edr_internal_identityaccess_v1_auth_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ListAuditRecordsResponse) GetItems() []*AuditRecord {
@@ -2520,11 +2583,25 @@ func (x *ListAuditRecordsResponse) GetNextCursor() string {
 	return ""
 }
 
+func (x *ListAuditRecordsResponse) GetSources() []*AuditSource {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
 func (x *ListAuditRecordsResponse) GetRejectedCount() int64 {
 	if x != nil {
 		return x.RejectedCount
 	}
 	return 0
+}
+
+func (x *ListAuditRecordsResponse) GetCompleteUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CompleteUntil
+	}
+	return nil
 }
 
 var File_edr_internal_identityaccess_v1_auth_proto protoreflect.FileDescriptor
@@ -2706,12 +2783,18 @@ const file_edr_internal_identityaccess_v1_auth_proto_rawDesc = "" +
 	"\asession\x18\x01 \x01(\v2..edr.internal.identityaccess.v1.SessionRequestR\asession\x12C\n" +
 	"\x06filter\x18\x02 \x01(\v2+.edr.internal.identityaccess.v1.AuditFilterR\x06filter\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06cursor\x18\x04 \x01(\tR\x06cursor\"\xa5\x01\n" +
+	"\x06cursor\x18\x04 \x01(\tR\x06cursor\"\x80\x01\n" +
+	"\vAuditSource\x12\x18\n" +
+	"\aservice\x18\x01 \x01(\tR\aservice\x12A\n" +
+	"\x0ecomplete_until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\rcompleteUntil\x12\x14\n" +
+	"\x05stale\x18\x03 \x01(\bR\x05stale\"\xaf\x02\n" +
 	"\x18ListAuditRecordsResponse\x12A\n" +
 	"\x05items\x18\x01 \x03(\v2+.edr.internal.identityaccess.v1.AuditRecordR\x05items\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\x12%\n" +
-	"\x0erejected_count\x18\x04 \x01(\x03R\rrejectedCount*\xdb\x01\n" +
+	"nextCursor\x12E\n" +
+	"\asources\x18\x03 \x03(\v2+.edr.internal.identityaccess.v1.AuditSourceR\asources\x12%\n" +
+	"\x0erejected_count\x18\x04 \x01(\x03R\rrejectedCount\x12A\n" +
+	"\x0ecomplete_until\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\rcompleteUntil*\xdb\x01\n" +
 	"\rCheckDecision\x12\x1e\n" +
 	"\x1aCHECK_DECISION_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16CHECK_DECISION_ALLOWED\x10\x01\x12\"\n" +
@@ -2756,7 +2839,7 @@ func file_edr_internal_identityaccess_v1_auth_proto_rawDescGZIP() []byte {
 }
 
 var file_edr_internal_identityaccess_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_edr_internal_identityaccess_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_edr_internal_identityaccess_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_edr_internal_identityaccess_v1_auth_proto_goTypes = []any{
 	(CheckDecision)(0),                   // 0: edr.internal.identityaccess.v1.CheckDecision
 	(*LoginRequest)(nil),                 // 1: edr.internal.identityaccess.v1.LoginRequest
@@ -2799,13 +2882,14 @@ var file_edr_internal_identityaccess_v1_auth_proto_goTypes = []any{
 	(*AuditFilter)(nil),                  // 38: edr.internal.identityaccess.v1.AuditFilter
 	(*AuditRecord)(nil),                  // 39: edr.internal.identityaccess.v1.AuditRecord
 	(*ListAuditRecordsRequest)(nil),      // 40: edr.internal.identityaccess.v1.ListAuditRecordsRequest
-	(*ListAuditRecordsResponse)(nil),     // 41: edr.internal.identityaccess.v1.ListAuditRecordsResponse
-	(*timestamppb.Timestamp)(nil),        // 42: google.protobuf.Timestamp
+	(*AuditSource)(nil),                  // 41: edr.internal.identityaccess.v1.AuditSource
+	(*ListAuditRecordsResponse)(nil),     // 42: edr.internal.identityaccess.v1.ListAuditRecordsResponse
+	(*timestamppb.Timestamp)(nil),        // 43: google.protobuf.Timestamp
 }
 var file_edr_internal_identityaccess_v1_auth_proto_depIdxs = []int32{
 	3,  // 0: edr.internal.identityaccess.v1.LoginResponse.session:type_name -> edr.internal.identityaccess.v1.Session
-	42, // 1: edr.internal.identityaccess.v1.Session.idle_expires_at:type_name -> google.protobuf.Timestamp
-	42, // 2: edr.internal.identityaccess.v1.Session.absolute_expires_at:type_name -> google.protobuf.Timestamp
+	43, // 1: edr.internal.identityaccess.v1.Session.idle_expires_at:type_name -> google.protobuf.Timestamp
+	43, // 2: edr.internal.identityaccess.v1.Session.absolute_expires_at:type_name -> google.protobuf.Timestamp
 	4,  // 3: edr.internal.identityaccess.v1.CheckRequest.session:type_name -> edr.internal.identityaccess.v1.SessionRequest
 	0,  // 4: edr.internal.identityaccess.v1.CheckResponse.decision:type_name -> edr.internal.identityaccess.v1.CheckDecision
 	7,  // 5: edr.internal.identityaccess.v1.CheckResponse.identity:type_name -> edr.internal.identityaccess.v1.CheckedIdentity
@@ -2813,9 +2897,9 @@ var file_edr_internal_identityaccess_v1_auth_proto_depIdxs = []int32{
 	3,  // 7: edr.internal.identityaccess.v1.GetSessionResponse.session:type_name -> edr.internal.identityaccess.v1.Session
 	4,  // 8: edr.internal.identityaccess.v1.RecordActivityRequest.session:type_name -> edr.internal.identityaccess.v1.SessionRequest
 	4,  // 9: edr.internal.identityaccess.v1.LogoutRequest.session:type_name -> edr.internal.identityaccess.v1.SessionRequest
-	42, // 10: edr.internal.identityaccess.v1.User.created_at:type_name -> google.protobuf.Timestamp
-	42, // 11: edr.internal.identityaccess.v1.User.locked_until:type_name -> google.protobuf.Timestamp
-	42, // 12: edr.internal.identityaccess.v1.User.deleted_at:type_name -> google.protobuf.Timestamp
+	43, // 10: edr.internal.identityaccess.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	43, // 11: edr.internal.identityaccess.v1.User.locked_until:type_name -> google.protobuf.Timestamp
+	43, // 12: edr.internal.identityaccess.v1.User.deleted_at:type_name -> google.protobuf.Timestamp
 	4,  // 13: edr.internal.identityaccess.v1.ListUsersRequest.session:type_name -> edr.internal.identityaccess.v1.SessionRequest
 	14, // 14: edr.internal.identityaccess.v1.ListUsersResponse.items:type_name -> edr.internal.identityaccess.v1.User
 	4,  // 15: edr.internal.identityaccess.v1.CreateUserRequest.session:type_name -> edr.internal.identityaccess.v1.SessionRequest
@@ -2832,52 +2916,55 @@ var file_edr_internal_identityaccess_v1_auth_proto_depIdxs = []int32{
 	4,  // 26: edr.internal.identityaccess.v1.UpdateSecurityPolicyRequest.session:type_name -> edr.internal.identityaccess.v1.SessionRequest
 	33, // 27: edr.internal.identityaccess.v1.UpdateSecurityPolicyRequest.policy:type_name -> edr.internal.identityaccess.v1.SecurityPolicy
 	33, // 28: edr.internal.identityaccess.v1.UpdateSecurityPolicyResponse.policy:type_name -> edr.internal.identityaccess.v1.SecurityPolicy
-	42, // 29: edr.internal.identityaccess.v1.AuditFilter.from:type_name -> google.protobuf.Timestamp
-	42, // 30: edr.internal.identityaccess.v1.AuditFilter.to:type_name -> google.protobuf.Timestamp
-	42, // 31: edr.internal.identityaccess.v1.AuditRecord.occurred_at:type_name -> google.protobuf.Timestamp
-	42, // 32: edr.internal.identityaccess.v1.AuditRecord.received_at:type_name -> google.protobuf.Timestamp
+	43, // 29: edr.internal.identityaccess.v1.AuditFilter.from:type_name -> google.protobuf.Timestamp
+	43, // 30: edr.internal.identityaccess.v1.AuditFilter.to:type_name -> google.protobuf.Timestamp
+	43, // 31: edr.internal.identityaccess.v1.AuditRecord.occurred_at:type_name -> google.protobuf.Timestamp
+	43, // 32: edr.internal.identityaccess.v1.AuditRecord.received_at:type_name -> google.protobuf.Timestamp
 	4,  // 33: edr.internal.identityaccess.v1.ListAuditRecordsRequest.session:type_name -> edr.internal.identityaccess.v1.SessionRequest
 	38, // 34: edr.internal.identityaccess.v1.ListAuditRecordsRequest.filter:type_name -> edr.internal.identityaccess.v1.AuditFilter
-	39, // 35: edr.internal.identityaccess.v1.ListAuditRecordsResponse.items:type_name -> edr.internal.identityaccess.v1.AuditRecord
-	1,  // 36: edr.internal.identityaccess.v1.IdentityAccessService.Login:input_type -> edr.internal.identityaccess.v1.LoginRequest
-	5,  // 37: edr.internal.identityaccess.v1.IdentityAccessService.Check:input_type -> edr.internal.identityaccess.v1.CheckRequest
-	8,  // 38: edr.internal.identityaccess.v1.IdentityAccessService.GetSession:input_type -> edr.internal.identityaccess.v1.GetSessionRequest
-	10, // 39: edr.internal.identityaccess.v1.IdentityAccessService.RecordActivity:input_type -> edr.internal.identityaccess.v1.RecordActivityRequest
-	12, // 40: edr.internal.identityaccess.v1.IdentityAccessService.Logout:input_type -> edr.internal.identityaccess.v1.LogoutRequest
-	15, // 41: edr.internal.identityaccess.v1.IdentityAccessService.ListUsers:input_type -> edr.internal.identityaccess.v1.ListUsersRequest
-	17, // 42: edr.internal.identityaccess.v1.IdentityAccessService.CreateUser:input_type -> edr.internal.identityaccess.v1.CreateUserRequest
-	19, // 43: edr.internal.identityaccess.v1.IdentityAccessService.ChangeOwnPassword:input_type -> edr.internal.identityaccess.v1.ChangeOwnPasswordRequest
-	21, // 44: edr.internal.identityaccess.v1.IdentityAccessService.SetUserRole:input_type -> edr.internal.identityaccess.v1.SetUserRoleRequest
-	23, // 45: edr.internal.identityaccess.v1.IdentityAccessService.LockUser:input_type -> edr.internal.identityaccess.v1.LockUserRequest
-	25, // 46: edr.internal.identityaccess.v1.IdentityAccessService.UnlockUser:input_type -> edr.internal.identityaccess.v1.UnlockUserRequest
-	27, // 47: edr.internal.identityaccess.v1.IdentityAccessService.ResetUserPassword:input_type -> edr.internal.identityaccess.v1.ResetUserPasswordRequest
-	29, // 48: edr.internal.identityaccess.v1.IdentityAccessService.RevokeUserSessions:input_type -> edr.internal.identityaccess.v1.RevokeUserSessionsRequest
-	31, // 49: edr.internal.identityaccess.v1.IdentityAccessService.DeleteUser:input_type -> edr.internal.identityaccess.v1.DeleteUserRequest
-	34, // 50: edr.internal.identityaccess.v1.IdentityAccessService.GetSecurityPolicy:input_type -> edr.internal.identityaccess.v1.GetSecurityPolicyRequest
-	36, // 51: edr.internal.identityaccess.v1.IdentityAccessService.UpdateSecurityPolicy:input_type -> edr.internal.identityaccess.v1.UpdateSecurityPolicyRequest
-	40, // 52: edr.internal.identityaccess.v1.IdentityAccessService.ListAuditRecords:input_type -> edr.internal.identityaccess.v1.ListAuditRecordsRequest
-	2,  // 53: edr.internal.identityaccess.v1.IdentityAccessService.Login:output_type -> edr.internal.identityaccess.v1.LoginResponse
-	6,  // 54: edr.internal.identityaccess.v1.IdentityAccessService.Check:output_type -> edr.internal.identityaccess.v1.CheckResponse
-	9,  // 55: edr.internal.identityaccess.v1.IdentityAccessService.GetSession:output_type -> edr.internal.identityaccess.v1.GetSessionResponse
-	11, // 56: edr.internal.identityaccess.v1.IdentityAccessService.RecordActivity:output_type -> edr.internal.identityaccess.v1.RecordActivityResponse
-	13, // 57: edr.internal.identityaccess.v1.IdentityAccessService.Logout:output_type -> edr.internal.identityaccess.v1.LogoutResponse
-	16, // 58: edr.internal.identityaccess.v1.IdentityAccessService.ListUsers:output_type -> edr.internal.identityaccess.v1.ListUsersResponse
-	18, // 59: edr.internal.identityaccess.v1.IdentityAccessService.CreateUser:output_type -> edr.internal.identityaccess.v1.CreateUserResponse
-	20, // 60: edr.internal.identityaccess.v1.IdentityAccessService.ChangeOwnPassword:output_type -> edr.internal.identityaccess.v1.ChangeOwnPasswordResponse
-	22, // 61: edr.internal.identityaccess.v1.IdentityAccessService.SetUserRole:output_type -> edr.internal.identityaccess.v1.SetUserRoleResponse
-	24, // 62: edr.internal.identityaccess.v1.IdentityAccessService.LockUser:output_type -> edr.internal.identityaccess.v1.LockUserResponse
-	26, // 63: edr.internal.identityaccess.v1.IdentityAccessService.UnlockUser:output_type -> edr.internal.identityaccess.v1.UnlockUserResponse
-	28, // 64: edr.internal.identityaccess.v1.IdentityAccessService.ResetUserPassword:output_type -> edr.internal.identityaccess.v1.ResetUserPasswordResponse
-	30, // 65: edr.internal.identityaccess.v1.IdentityAccessService.RevokeUserSessions:output_type -> edr.internal.identityaccess.v1.RevokeUserSessionsResponse
-	32, // 66: edr.internal.identityaccess.v1.IdentityAccessService.DeleteUser:output_type -> edr.internal.identityaccess.v1.DeleteUserResponse
-	35, // 67: edr.internal.identityaccess.v1.IdentityAccessService.GetSecurityPolicy:output_type -> edr.internal.identityaccess.v1.GetSecurityPolicyResponse
-	37, // 68: edr.internal.identityaccess.v1.IdentityAccessService.UpdateSecurityPolicy:output_type -> edr.internal.identityaccess.v1.UpdateSecurityPolicyResponse
-	41, // 69: edr.internal.identityaccess.v1.IdentityAccessService.ListAuditRecords:output_type -> edr.internal.identityaccess.v1.ListAuditRecordsResponse
-	53, // [53:70] is the sub-list for method output_type
-	36, // [36:53] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	43, // 35: edr.internal.identityaccess.v1.AuditSource.complete_until:type_name -> google.protobuf.Timestamp
+	39, // 36: edr.internal.identityaccess.v1.ListAuditRecordsResponse.items:type_name -> edr.internal.identityaccess.v1.AuditRecord
+	41, // 37: edr.internal.identityaccess.v1.ListAuditRecordsResponse.sources:type_name -> edr.internal.identityaccess.v1.AuditSource
+	43, // 38: edr.internal.identityaccess.v1.ListAuditRecordsResponse.complete_until:type_name -> google.protobuf.Timestamp
+	1,  // 39: edr.internal.identityaccess.v1.IdentityAccessService.Login:input_type -> edr.internal.identityaccess.v1.LoginRequest
+	5,  // 40: edr.internal.identityaccess.v1.IdentityAccessService.Check:input_type -> edr.internal.identityaccess.v1.CheckRequest
+	8,  // 41: edr.internal.identityaccess.v1.IdentityAccessService.GetSession:input_type -> edr.internal.identityaccess.v1.GetSessionRequest
+	10, // 42: edr.internal.identityaccess.v1.IdentityAccessService.RecordActivity:input_type -> edr.internal.identityaccess.v1.RecordActivityRequest
+	12, // 43: edr.internal.identityaccess.v1.IdentityAccessService.Logout:input_type -> edr.internal.identityaccess.v1.LogoutRequest
+	15, // 44: edr.internal.identityaccess.v1.IdentityAccessService.ListUsers:input_type -> edr.internal.identityaccess.v1.ListUsersRequest
+	17, // 45: edr.internal.identityaccess.v1.IdentityAccessService.CreateUser:input_type -> edr.internal.identityaccess.v1.CreateUserRequest
+	19, // 46: edr.internal.identityaccess.v1.IdentityAccessService.ChangeOwnPassword:input_type -> edr.internal.identityaccess.v1.ChangeOwnPasswordRequest
+	21, // 47: edr.internal.identityaccess.v1.IdentityAccessService.SetUserRole:input_type -> edr.internal.identityaccess.v1.SetUserRoleRequest
+	23, // 48: edr.internal.identityaccess.v1.IdentityAccessService.LockUser:input_type -> edr.internal.identityaccess.v1.LockUserRequest
+	25, // 49: edr.internal.identityaccess.v1.IdentityAccessService.UnlockUser:input_type -> edr.internal.identityaccess.v1.UnlockUserRequest
+	27, // 50: edr.internal.identityaccess.v1.IdentityAccessService.ResetUserPassword:input_type -> edr.internal.identityaccess.v1.ResetUserPasswordRequest
+	29, // 51: edr.internal.identityaccess.v1.IdentityAccessService.RevokeUserSessions:input_type -> edr.internal.identityaccess.v1.RevokeUserSessionsRequest
+	31, // 52: edr.internal.identityaccess.v1.IdentityAccessService.DeleteUser:input_type -> edr.internal.identityaccess.v1.DeleteUserRequest
+	34, // 53: edr.internal.identityaccess.v1.IdentityAccessService.GetSecurityPolicy:input_type -> edr.internal.identityaccess.v1.GetSecurityPolicyRequest
+	36, // 54: edr.internal.identityaccess.v1.IdentityAccessService.UpdateSecurityPolicy:input_type -> edr.internal.identityaccess.v1.UpdateSecurityPolicyRequest
+	40, // 55: edr.internal.identityaccess.v1.IdentityAccessService.ListAuditRecords:input_type -> edr.internal.identityaccess.v1.ListAuditRecordsRequest
+	2,  // 56: edr.internal.identityaccess.v1.IdentityAccessService.Login:output_type -> edr.internal.identityaccess.v1.LoginResponse
+	6,  // 57: edr.internal.identityaccess.v1.IdentityAccessService.Check:output_type -> edr.internal.identityaccess.v1.CheckResponse
+	9,  // 58: edr.internal.identityaccess.v1.IdentityAccessService.GetSession:output_type -> edr.internal.identityaccess.v1.GetSessionResponse
+	11, // 59: edr.internal.identityaccess.v1.IdentityAccessService.RecordActivity:output_type -> edr.internal.identityaccess.v1.RecordActivityResponse
+	13, // 60: edr.internal.identityaccess.v1.IdentityAccessService.Logout:output_type -> edr.internal.identityaccess.v1.LogoutResponse
+	16, // 61: edr.internal.identityaccess.v1.IdentityAccessService.ListUsers:output_type -> edr.internal.identityaccess.v1.ListUsersResponse
+	18, // 62: edr.internal.identityaccess.v1.IdentityAccessService.CreateUser:output_type -> edr.internal.identityaccess.v1.CreateUserResponse
+	20, // 63: edr.internal.identityaccess.v1.IdentityAccessService.ChangeOwnPassword:output_type -> edr.internal.identityaccess.v1.ChangeOwnPasswordResponse
+	22, // 64: edr.internal.identityaccess.v1.IdentityAccessService.SetUserRole:output_type -> edr.internal.identityaccess.v1.SetUserRoleResponse
+	24, // 65: edr.internal.identityaccess.v1.IdentityAccessService.LockUser:output_type -> edr.internal.identityaccess.v1.LockUserResponse
+	26, // 66: edr.internal.identityaccess.v1.IdentityAccessService.UnlockUser:output_type -> edr.internal.identityaccess.v1.UnlockUserResponse
+	28, // 67: edr.internal.identityaccess.v1.IdentityAccessService.ResetUserPassword:output_type -> edr.internal.identityaccess.v1.ResetUserPasswordResponse
+	30, // 68: edr.internal.identityaccess.v1.IdentityAccessService.RevokeUserSessions:output_type -> edr.internal.identityaccess.v1.RevokeUserSessionsResponse
+	32, // 69: edr.internal.identityaccess.v1.IdentityAccessService.DeleteUser:output_type -> edr.internal.identityaccess.v1.DeleteUserResponse
+	35, // 70: edr.internal.identityaccess.v1.IdentityAccessService.GetSecurityPolicy:output_type -> edr.internal.identityaccess.v1.GetSecurityPolicyResponse
+	37, // 71: edr.internal.identityaccess.v1.IdentityAccessService.UpdateSecurityPolicy:output_type -> edr.internal.identityaccess.v1.UpdateSecurityPolicyResponse
+	42, // 72: edr.internal.identityaccess.v1.IdentityAccessService.ListAuditRecords:output_type -> edr.internal.identityaccess.v1.ListAuditRecordsResponse
+	56, // [56:73] is the sub-list for method output_type
+	39, // [39:56] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_identityaccess_v1_auth_proto_init() }
@@ -2891,7 +2978,7 @@ func file_edr_internal_identityaccess_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_identityaccess_v1_auth_proto_rawDesc), len(file_edr_internal_identityaccess_v1_auth_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   41,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
