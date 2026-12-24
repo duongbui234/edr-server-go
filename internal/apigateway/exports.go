@@ -1,7 +1,7 @@
 package apigateway
 
 // Các tuyến xuất tệp chạy nền (LLD 9.9 mục 8 và 10). Identity & Access đã kiểm quyền
-// events.export, và Origin cùng CSRF cho tuyến tạo; Event Search kiểm lại vai trò, chủ
+// events.export, và Origin cùng CSRF cho tuyến tạo và huỷ; Event Search kiểm lại vai trò, chủ
 // việc, câu truy vấn và ghi kiểm toán. API Gateway chỉ đổi khuôn và chuyển tệp.
 
 import (
@@ -22,12 +22,13 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
-// registerExports nối ba tuyến xuất tệp. Cả ba cùng đòi events.export, nên mỗi lần liệt
-// kê hay tải đều hỏi lại quyền hiện tại của người dùng.
+// registerExports nối bốn tuyến xuất tệp. Cả bốn cùng đòi events.export, nên mỗi lần liệt
+// kê, tải hay huỷ đều hỏi lại quyền hiện tại của người dùng.
 func (g *gateway) registerExports() {
 	g.protected(http.MethodGet, events.ExportsPath, events.EventsExport, g.listExports)
 	g.protected(http.MethodPost, events.ExportsPath, events.EventsExport, g.createExport)
 	g.protected(http.MethodGet, events.ExportFilePath, events.EventsExport, g.downloadExport)
+	g.protected(http.MethodPost, events.ExportCancelPath, events.EventsExport, g.cancelExport)
 }
 
 // exportBody là thân của tuyến tạo việc. Không có agent_id hay class_uid: Console ghép hai
@@ -48,9 +49,11 @@ type exportJSON struct {
 	To        string `json:"to"`
 	TimeBasis string `json:"time_basis"`
 	Format    string `json:"format"`
-	State     string `json:"state"`            // queued, running, done, failed hoặc cancelled.
-	Reason    string `json:"reason,omitempty"` // Mã lý do hỏng; chỉ việc failed có.
-	RowCount  int64  `json:"row_count"`        // Số sự kiện đã ghi vào tệp tới lúc này.
+	State     string `json:"state"` // queued, running, done, failed hoặc cancelled.
+	// Reason là mã lý do hỏng của việc failed, hoặc EXPORT_SCOPE_CHANGED trên việc done
+	// mà người xem không còn đủ phạm vi để tải.
+	Reason    string `json:"reason,omitempty"`
+	RowCount  int64  `json:"row_count"` // Số sự kiện đã ghi vào tệp tới lúc này.
 	CreatedAt string `json:"created_at"`
 	ExpiresAt string `json:"expires_at,omitempty"` // Hết tải được; chỉ việc đã kết thúc có.
 }
@@ -121,6 +124,30 @@ func (g *gateway) listExports(w http.ResponseWriter, r *http.Request, session *i
 		items = append(items, publicExport(job))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// cancelExport huỷ một việc chưa xong, hoặc xoá tệp của việc đã xong, rồi trả việc sau
+// khi huỷ. Yêu cầu không có thân; ID sai khuôn hay thân lạ trả 400.
+func (g *gateway) cancelExport(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	id := session.GetRequestId()
+	jobID := r.PathValue("job_id")
+	if uuid.Validate(jobID) != nil || r.URL.RawQuery != "" {
+		writeAuthError(w, id, auth.InvalidRequest)
+		return
+	}
+	if !emptyBody(w, r, session) {
+		return
+	}
+	if g.events == nil {
+		writeAuthError(w, id, auth.Unavailable)
+		return
+	}
+	out, err := g.events.CancelExport(r.Context(), &es.CancelExportRequest{Actor: adminActor(actor), JobId: jobID})
+	if err != nil {
+		writeExportError(w, id, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, publicExport(out.GetJob()))
 }
 
 // downloadExport chuyển tệp của một việc đã xong từ Event Search tới trình duyệt, từng
@@ -201,6 +228,12 @@ func writeExportError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusConflict, reason, "Bạn còn một việc xuất chưa xong. Đợi việc đó xong rồi tạo việc mới.")
 	case code == codes.FailedPrecondition && reason == events.ExportNotReadyReason:
 		writeError(w, id, http.StatusConflict, reason, "Tệp này chưa tải được. Xem trạng thái ở trang Tệp xuất.")
+	case code == codes.FailedPrecondition && reason == events.ExportStaleReason:
+		writeError(w, id, http.StatusConflict, reason, "Phạm vi dữ liệu bị chặn đã đổi sau khi tạo tệp, nên tệp đã bị xoá. Hãy xuất lại.")
+	case code == codes.ResourceExhausted && reason == events.ExportStorageFullReason:
+		writeError(w, id, http.StatusServiceUnavailable, reason, "Kho tệp xuất đã đầy. Xoá tệp không cần nữa, hoặc đợi tệp cũ hết hạn rồi thử lại.")
+	case code == codes.PermissionDenied && reason == events.ExportScopeChangedReason:
+		writeError(w, id, http.StatusForbidden, reason, "Quyền xem của bạn đã hẹp hơn lúc tạo tệp. Hãy xuất lại.")
 	case code == codes.PermissionDenied:
 		writeAuthError(w, id, auth.Forbidden)
 	default:

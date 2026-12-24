@@ -72,6 +72,9 @@ func TestEventSearchRunSendsAuditCopies(t *testing.T) {
 		InternalClientCertFile: filepath.Join(mine, mtls.ClientPairDir, "tls.crt"),
 		InternalClientKeyFile:  filepath.Join(mine, mtls.ClientPairDir, "tls.key"),
 		AgentManagementAddr:    "127.0.0.1:1",
+		ExportMaxRows:          100_000,
+		ExportMaxBytes:         1 << 30,
+		ExportTTL:              24 * time.Hour,
 		// Kho không được gọi lúc khởi động; CA chỉ cần đọc được.
 		ClickHouseURL:      "https://127.0.0.1:1",
 		ClickHousePassword: "không dùng",

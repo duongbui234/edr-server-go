@@ -3,6 +3,7 @@ package eventsearch
 import (
 	"strings"
 	"testing"
+	"time"
 
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
@@ -45,5 +46,22 @@ func TestRunRequiresAgentManagementWhenAuditEnabled(t *testing.T) {
 	err := Run(t.Context(), nil, Config{AuditEnabled: true, DatabaseURL: "postgres://x", KafkaBrokers: []string{"x:9092"}})
 	if err == nil || !strings.Contains(err.Error(), "EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR") {
 		t.Fatalf("Run = %v, muốn lỗi nêu EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR", err)
+	}
+}
+
+// TestRunRejectsBadExportLimits: trần của xuất tệp sai thì dừng lúc khởi động, nêu đúng
+// tên biến, thay vì chạy với trần khác hẳn điều người vận hành đặt.
+func TestRunRejectsBadExportLimits(t *testing.T) {
+	good := Config{ExportMaxRows: 100_000, ExportMaxBytes: 1 << 30, ExportTTL: 24 * time.Hour}
+	for name, change := range map[string]func(*Config){
+		"EDR_EVENT_SEARCH_EXPORT_MAX_ROWS":  func(c *Config) { c.ExportMaxRows = 100_001 },
+		"EDR_EVENT_SEARCH_EXPORT_MAX_BYTES": func(c *Config) { c.ExportMaxBytes = 0 },
+		"EDR_EVENT_SEARCH_EXPORT_TTL":       func(c *Config) { c.ExportTTL = 0 },
+	} {
+		cfg := good
+		change(&cfg)
+		if err := Run(t.Context(), nil, cfg); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("Run = %v, muốn lỗi nêu %s", err, name)
+		}
 	}
 }

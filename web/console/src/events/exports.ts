@@ -11,7 +11,8 @@ export const exportJobSchema = z.object({
   time_basis: z.enum(["event", "received"]),
   format: z.enum(["csv", "jsonl"]),
   state: z.enum(["queued", "running", "done", "failed", "cancelled"]),
-  reason: z.string().optional(), // Mã lý do; chỉ việc failed có.
+  // Mã lý do hỏng của việc failed, hoặc EXPORT_SCOPE_CHANGED trên việc done mà người xem không còn tải được.
+  reason: z.string().optional(),
   row_count: z.number().int().nonnegative(), // Số sự kiện đã lấy tới lúc này.
   created_at: z.iso.datetime(),
   expires_at: z.iso.datetime().optional(), // Chỉ việc đã kết thúc có.
@@ -40,7 +41,11 @@ export function exportBody(params: URLSearchParams, format: ExportFormat): Recor
 // Câu cho từng lý do một việc hỏng, nói người dùng làm gì tiếp.
 const failures: Readonly<Record<string, string>> = {
   EXPORT_TOO_LARGE: "Có hơn 100.000 sự kiện. Thu hẹp khoảng giờ hoặc thêm điều kiện rồi xuất lại.",
-  EXPORT_UNAVAILABLE: "Hệ thống dừng nhiều lần giữa chừng. Đợi vài phút rồi xuất lại.",
+  EXPORT_TIMEOUT: "Đọc quá 30 phút. Thu hẹp khoảng giờ hoặc thêm điều kiện rồi xuất lại.",
+  EXPORT_UNAVAILABLE: "Hệ thống lỗi nhiều lần giữa chừng. Đợi vài phút rồi xuất lại.",
+  EXPORT_STALE: "Có dữ liệu mới bị chặn sau khi tạo tệp, nên tệp đã bị xoá. Hãy xuất lại.",
+  EXPORT_STORAGE_FULL: "Kho tệp xuất đã đầy. Xoá tệp không cần nữa rồi xuất lại.",
+  EXPORT_SCOPE_CHANGED: "Quyền xem của bạn đã hẹp hơn lúc tạo tệp. Hãy xuất lại.",
   EXPORT_FAILED: "Không đọc được dữ liệu của câu này. Thử khoảng giờ khác; vẫn lỗi thì báo người quản trị.",
 };
 
@@ -52,6 +57,9 @@ export function exportFailureMessage(reason: string | undefined): string {
 export function exportErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === "EXPORT_IN_PROGRESS") {
     return "Bạn còn một việc xuất chưa xong. Đợi việc đó xong rồi tạo việc mới.";
+  }
+  if (error instanceof ApiError && error.code === "EXPORT_STORAGE_FULL") {
+    return "Kho tệp xuất đã đầy. Xoá tệp không cần nữa ở trang Tệp xuất, hoặc đợi tệp cũ hết hạn rồi thử lại.";
   }
   return eventErrorMessage(error);
 }

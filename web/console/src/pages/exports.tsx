@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useSessionActivity } from "../auth/activity";
@@ -8,7 +8,7 @@ import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
 import { useCanExport } from "../events/export-dialog";
 import {
-  exportErrorMessage, exportFailureMessage, exportListSchema, exportsKey, formatLabels, stateLabels, type ExportJob,
+  exportErrorMessage, exportFailureMessage, exportJobSchema, exportListSchema, exportsKey, formatLabels, stateLabels, type ExportJob,
 } from "../events/exports";
 import { machineTime } from "../machines/contracts";
 
@@ -19,6 +19,14 @@ const active = (job: ExportJob) => job.state === "queued" || job.state === "runn
 function ExportList() {
   const { request } = useAuth();
   const { signalActivity } = useSessionActivity();
+  const client = useQueryClient();
+  const reload = () => void client.invalidateQueries({ queryKey: exportsKey });
+  // Huỷ việc chưa xong, hoặc xoá tệp của việc đã xong: cùng một tuyến.
+  const cancel = useMutation({
+    mutationFn: async (jobID: string) =>
+      exportJobSchema.parse(await request<unknown>(`/events/exports/${jobID}/cancel`, { method: "POST" })),
+    onSettled: reload, // Lỗi 404 nghĩa là danh sách trên màn hình đã cũ.
+  });
   const list = useQuery({
     queryKey: exportsKey,
     queryFn: async ({ signal }) => exportListSchema.parse(await request<unknown>("/events/exports", { signal })),
@@ -38,22 +46,34 @@ function ExportList() {
   if (items.length === 0) return <p role="status">Chưa có tệp xuất nào trong 24 giờ qua.</p>;
   return <>
     {list.isError && <FormAlert>{exportErrorMessage(list.error)}</FormAlert>}
+    {cancel.isError && <FormAlert>{exportErrorMessage(cancel.error)}</FormAlert>}
     {/* Trình đọc màn hình chỉ đọc lại khi câu đổi. */}
     <p role="status" className="sr-only">Việc mới nhất: {stateLabels[items[0].state]}.</p>
     <DetailTable label="Danh sách tệp xuất"
       columns={["Tạo lúc", "Câu", "Khoảng giờ", "Định dạng", "Trạng thái", "Số sự kiện", "Hết hạn", "Tệp"]}
-      rows={items.map((job) => ({ key: job.job_id, cells: [
-        machineTime(job.created_at),
-        job.query ? <code>{job.query}</code> : "Mọi sự kiện",
-        <>{machineTime(job.from)} – {machineTime(job.to)}{job.time_basis === "received" && " (giờ nhận)"}</>,
-        formatLabels[job.format],
-        <>{stateLabels[job.state]}{job.state === "failed" && <span className="block text-destructive">{exportFailureMessage(job.reason)}</span>}</>,
-        job.row_count.toLocaleString("vi-VN"),
-        job.expires_at ? machineTime(job.expires_at) : "",
-        // Liên kết thường để trình duyệt ghi thẳng ra đĩa; tệp tới khoảng 130 MB.
-        job.state === "done" && <a className="text-primary underline" download href={`/api/v1/events/exports/${job.job_id}/file`}
-          aria-label={`Tải tệp ${formatLabels[job.format]} tạo lúc ${machineTime(job.created_at)}`} onClick={signalActivity}>Tải tệp</a>,
-      ] }))} />
+      rows={items.map((job) => {
+        const what = `${formatLabels[job.format]} tạo lúc ${machineTime(job.created_at)}`;
+        const note = job.state === "failed" || job.reason ? exportFailureMessage(job.reason) : "";
+        return { key: job.job_id, cells: [
+          machineTime(job.created_at),
+          job.query ? <code>{job.query}</code> : "Mọi sự kiện",
+          <>{machineTime(job.from)} – {machineTime(job.to)}{job.time_basis === "received" && " (giờ nhận)"}</>,
+          formatLabels[job.format],
+          <>{stateLabels[job.state]}{note && <span className="block text-destructive">{note}</span>}</>,
+          job.row_count.toLocaleString("vi-VN"),
+          job.expires_at ? machineTime(job.expires_at) : "",
+          <span className="flex flex-wrap items-center gap-3">
+            {/* Liên kết thường để trình duyệt ghi thẳng ra đĩa; tệp tới khoảng 130 MB. Server có thể từ chối (tệp
+                vừa hết an toàn), nên hỏi lại danh sách ngay sau khi bấm. */}
+            {job.state === "done" && !job.reason && <a className="text-primary underline" download
+              href={`/api/v1/events/exports/${job.job_id}/file`} aria-label={`Tải tệp ${what}`}
+              onClick={(event) => { signalActivity(event); window.setTimeout(reload, 2_000); }}>Tải tệp</a>}
+            {(active(job) || job.state === "done") && <Button variant="outline" disabled={cancel.isPending}
+              aria-label={`${active(job) ? "Huỷ việc xuất" : "Xoá tệp"} ${what}`}
+              onClick={(event) => { signalActivity(event); cancel.mutate(job.job_id); }}>{active(job) ? "Huỷ" : "Xoá tệp"}</Button>}
+          </span>,
+        ] };
+      })} />
   </>;
 }
 

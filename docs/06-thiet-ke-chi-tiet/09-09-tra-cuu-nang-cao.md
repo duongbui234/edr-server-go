@@ -12,6 +12,8 @@
 
 **Thay đổi 24/12/2026** Ticket 33 (xuất tệp chạy nền), không đổi quyết định nào ở mục 1; SQL của mục 8.2 đã chạy trên PostgreSQL 16.16 trước khi viết mã; bốn điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) `CreateExport` trả `CreateExportResponse { job }` thay cho `ExportJob`, cùng lý do với dòng ticket 32. (2) Tải một việc chưa xong hay đã hỏng trả 409 `EXPORT_NOT_READY`. (3) Giờ trong tệp CSV luôn đủ ba chữ số mili giây, để so được cả theo chữ. (4) Bảng đếm và nhóm của bảng đếm không có nút **Xuất**. Sửa theo: mục 8.3, 8.4, 10, 17; 06.1, 06.11, 06.23, 06.4 việc mở 11. Chưa sửa theo: huỷ, hết hạn, trần dung lượng và các lỗi còn lại của mục 8.4 (ticket 34); dòng Hiện trạng của 04.3 mục 8.1 và 11.5 (ticket 37).
 
+**Thay đổi 24/12/2026** Ticket 34 (huỷ, hết hạn và dừng an toàn), không đổi quyết định nào ở mục 1; năm điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) `CancelExport` trả `CancelExportResponse { job }`, cùng lý do với dòng ticket 32. (2) Trần tổng tệp kiểm cả lúc ghi mảnh, không chỉ lúc nhận việc: lúc tạo chưa biết cỡ tệp, nên chỉ kiểm lúc đó thì trần không giữ được; việc không còn chỗ thì `failed`, `EXPORT_STORAGE_FULL`. (3) Việc đang chờ thử lại có `claimed_until` mà không có `claim_id`; ràng buộc của bảng đổi theo (migration `00005` chưa lên `main`). (4) Phạm vi nhóm hiện tại không bao trùm lúc tạo thì tải trả 403 `EXPORT_SCOPE_CHANGED`, tệp giữ lại; danh sách ghi mã đó vào `reason` của việc `done`, vì trang tải bằng đường dẫn thường không đọc được lỗi. (5) Lúc tải chỉ coi là chặn thêm khi có số thứ tự không nằm trong khoảng chặn lúc dựng tệp; thu hẹp hay gỡ bớt vẫn tải được. Sửa theo: mục 8.2, 8.4, 10, 17; 06.23, 06.4 việc mở 11, 04.3 mục 9.9. Chưa sửa theo: không.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst đang xem một cảnh báo cần trả lời ba câu: chuyện này còn xảy ra ở đâu, bao nhiêu lần, và tiến trình nào gọi tiến trình nào. LLD này thêm bốn thứ vào Event Search:
@@ -279,7 +281,7 @@ CREATE TABLE export_job (
   holds         jsonb,                                                                   -- Phạm vi bị chặn đã dùng để dựng tệp (mục 8.4).
   failures      integer NOT NULL DEFAULT 0,                                              -- Số lần lỗi hạ tầng liên tiếp.
   claim_id      uuid,                                                                    -- Thẻ của lần nhận việc hiện tại.
-  claimed_until timestamptz,                                                             -- Quá giờ này bản khác nhận lại được.
+  claimed_until timestamptz,                                                             -- Còn giữ hay còn hoãn tới giờ này.
   takeovers     integer NOT NULL DEFAULT 0,                                              -- Số lần nhận lại từ một bản đã chết.
   ingest_before timestamptz NOT NULL,                                                    -- Mốc dữ liệu theo đồng hồ kho, lấy lúc tạo.
   started_at    timestamptz,                                                             -- Lần nhận đầu; hạn 30 phút tính từ đây, không tính lúc xếp hàng.
@@ -291,7 +293,7 @@ CREATE TABLE export_job (
   CHECK ((state = 'failed') = (reason IS NOT NULL)),
   CHECK ((state IN ('done', 'failed', 'cancelled')) = (finished_at IS NOT NULL)),
   CHECK ((finished_at IS NULL) = (expires_at IS NULL)),
-  CHECK ((claim_id IS NULL) = (claimed_until IS NULL)),
+  CHECK (claim_id IS NULL OR claimed_until IS NOT NULL),                                 -- Có claimed_until mà không có thẻ: đang chờ thử lại.
   CHECK ((resume_time IS NULL) = (resume_event IS NULL))
 );
 CREATE UNIQUE INDEX export_job_one_open ON export_job (owner_id) WHERE state IN ('queued', 'running'); -- Mỗi người một việc chưa xong.
@@ -321,7 +323,8 @@ WHERE job_id = (
   WHERE state IN ('queued', 'running') AND (claimed_until IS NULL OR claimed_until < clock_timestamp())
   ORDER BY created_at, job_id LIMIT 1 FOR UPDATE SKIP LOCKED)
 RETURNING job_id, all_groups, group_ids, query, time_basis, range_from, range_to, format,
-          row_count, chunk_count, resume_time, resume_event, holds, failures, takeovers, ingest_before, started_at;
+          row_count, chunk_count, resume_time, resume_event, holds, takeovers, ingest_before,
+          extract(epoch FROM clock_timestamp() - started_at); -- Giây đã trôi theo đồng hồ PostgreSQL, để tính hạn 30 phút.
 ```
 
 ### 8.3 Nội dung tệp
@@ -338,14 +341,14 @@ RETURNING job_id, all_groups, group_ids, query, time_basis, range_from, range_to
 | --- | --- |
 | Thấy sự kiện thứ 100.001 | `failed`, `EXPORT_TOO_LARGE`, xoá phần đã ghi. Không cắt bớt (Đ4) |
 | Đọc quá 30 phút kể từ `started_at` | `failed`, `EXPORT_TIMEOUT` |
-| Tổng tệp của mọi người quá 2 GiB | Không nhận việc mới, 503 `EXPORT_STORAGE_FULL` |
+| Tổng tệp của mọi người quá 2 GiB | Không nhận việc mới, 503 `EXPORT_STORAGE_FULL`. Việc đã nhận mà mảnh sắp ghi vượt trần thì `failed`, `EXPORT_STORAGE_FULL` |
 | Người đó đang có việc chưa xong | 409 `EXPORT_IN_PROGRESS` |
 | Tải việc chưa xong hay đã hỏng | 409 `EXPORT_NOT_READY` |
-| Kho hoặc Agent Management dừng | Thử lại sau 1, 2, 4… tới 30 giây; quá 20 lần liên tiếp thì `failed`, `EXPORT_UNAVAILABLE` |
+| Kho hoặc Agent Management dừng | Thử lại sau 1, 2, 4… tới 30 giây (`claimed_until` không có `claim_id`); quá 20 lần liên tiếp thì `failed`, `EXPORT_UNAVAILABLE` |
 | Lỗi vĩnh viễn: câu không dịch được, kho từ chối câu, dữ liệu hỏng | `failed`, `EXPORT_FAILED` ngay, không thử lại |
 | Phạm vi bị chặn đổi khi đang xuất | Xoá phần đã ghi, đọc lại từ đầu |
 | Phạm vi bị chặn đổi sau khi xuất xong | Lúc tải so với `holds`. Có khoảng chặn mới thì không cho tải, 409 `EXPORT_STALE`, và trong một giao dịch xoá tệp, đổi việc thành `failed`/`EXPORT_STALE`. Tệp có thể chứa dữ liệu vừa bị chặn; để `done` thì lần tải sau, khi khoảng chặn đã gỡ, ra tệp rỗng như thể thành công |
-| Người tạo mất quyền hoặc bị thu hẹp nhóm | API Gateway kiểm `events.export` mỗi lần tải; Event Search từ chối khi phạm vi hiện tại không bao trùm phạm vi lúc tạo |
+| Người tạo mất quyền hoặc bị thu hẹp nhóm | API Gateway kiểm `events.export` mỗi lần tải; Event Search từ chối (403 `EXPORT_SCOPE_CHANGED`) khi phạm vi hiện tại không bao trùm phạm vi lúc tạo, và ghi mã đó vào `reason` của việc `done` trong danh sách |
 | Quá 24 giờ | Lượt dọn mỗi 10 phút xoá dòng và tệp |
 | Tải tệp lớn trên đường chậm | API Gateway đặt hạn ghi riêng 10 phút cho tuyến tải (hạn chung 60 giây cắt 130 MB ở dưới 2,2 MB/s). Lỗi giữa chừng thì huỷ kết nối, để tệp dở không trông như đủ |
 | Hai yêu cầu tạo việc cùng lúc | Phép cộng dung lượng và phép chèn giữ một khoá tư vấn chung, nên trần 2 GiB không bị vượt |
@@ -452,7 +455,7 @@ rpc SaveQuery(SaveQueryRequest) returns (SaveQueryResponse);                    
 rpc DeleteSavedQuery(DeleteSavedQueryRequest) returns (DeleteSavedQueryResponse);
 rpc CreateExport(CreateExportRequest) returns (CreateExportResponse);
 rpc ListExports(ListExportsRequest) returns (ListExportsResponse);
-rpc CancelExport(CancelExportRequest) returns (ExportJob);
+rpc CancelExport(CancelExportRequest) returns (CancelExportResponse);
 rpc DownloadExport(DownloadExportRequest) returns (stream DownloadExportResponse); // Mỗi phần tối đa 256 KiB, đã giải nén.
 
 message SearchEventsResponse {
@@ -512,7 +515,7 @@ Khối trên là phác thảo; ticket đầu tiên dùng tới RPC nào thì vi�
 | Biến | Mặc định | Việc |
 | --- | --- | --- |
 | `EDR_EVENT_SEARCH_EXPORT_MAX_ROWS` | 100000 | Trần sự kiện một tệp, không quá 100.000 |
-| `EDR_EVENT_SEARCH_EXPORT_MAX_BYTES` | 2 GiB | Trần tổng tệp đang giữ |
+| `EDR_EVENT_SEARCH_EXPORT_MAX_BYTES` | 2 GiB | Trần tổng tệp đang giữ; đặt bằng số byte |
 | `EDR_EVENT_SEARCH_EXPORT_TTL` | 24h | Thời gian giữ tệp |
 
 Số đo: `edr_event_search_query_seconds{kind}` với `kind` là `search`, `stats`, `tree`, `export`; `edr_event_search_incomplete_total{kind}`; `edr_event_export_jobs{state}`; `edr_event_export_stored_bytes`. Hồ sơ `edr_event_search` nâng số câu cùng lúc từ 8 lên 10, chừa chỗ cho việc xuất.
@@ -581,7 +584,7 @@ Số đo: `edr_event_search_query_seconds{kind}` với `kind` là `search`, `sta
 - Câu 1 của mục 5.1, câu đếm của mục 6 và câu cây của mục 9.2 trích thẳng từ tài liệu, chạy với 2 luồng và trần 256 MiB. Câu đếm 10 phút dùng 105 MiB, câu 1 giờ vượt trần đúng như mục 6 nói.
 - Ghi JSON cụt và JSON sai kiểu qua `events_raw`: lần ghi không lỗi. Phép thử dùng bộ cột thử ban đầu cùng kiểu biểu thức `JSONExtract`, không phải đúng tám cột cuối.
 
-**Chưa chạy:** Protobuf của mục 10 cho huỷ tệp và cây tiến trình. SQL của mục 7 chạy ở ticket 32; SQL của mục 8.2 chạy ở ticket 33, có trong `test/integration/export_test.go`. Ticket đầu tiên dùng tới phần nào thì chạy phần đó trước khi viết mã. Câu 2 của mục 5.1 và `SearchEvents` đã chạy ở ticket 30, có trong `test/integration/`.
+**Chưa chạy:** Protobuf của mục 10 cho cây tiến trình. SQL của mục 7 chạy ở ticket 32; SQL của mục 8.2 chạy ở ticket 33 và 34, có trong `test/integration/export_test.go`. Ticket đầu tiên dùng tới phần nào thì chạy phần đó trước khi viết mã. Câu 2 của mục 5.1 và `SearchEvents` đã chạy ở ticket 30, có trong `test/integration/`.
 
 **Đã thử và bỏ:** `cancel_http_readonly_queries_on_client_close = 1`. Qua HTTPS kho không thấy client đã đóng kết nối, nên mỗi câu gửi kèm `max_execution_time` (mục 5.2), kiểm bằng đúng tài khoản `edr_event_search` ở `test/integration/search_query_test.go`.
 

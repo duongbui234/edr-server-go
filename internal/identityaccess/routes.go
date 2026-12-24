@@ -43,6 +43,7 @@ var routeActions = map[string]string{
 	"GET " + events.ExportsPath:               events.EventsExport, // Việc xuất của chính người gọi.
 	"POST " + events.ExportsPath:              events.EventsExport, // Tạo việc; dữ liệu rời hệ thống nên đòi Origin và CSRF.
 	"GET " + events.ExportFilePath:            events.EventsExport, // Mỗi lần tải hỏi lại quyền hiện tại.
+	"POST " + events.ExportCancelPath:         events.EventsExport, // Chỉ chủ việc huỷ được; Event Search kiểm.
 	"GET " + alerts.AlertEventsPath:           events.EventsRead,   // Nội dung sự kiện mẫu của một cảnh báo.
 	"GET " + alerts.AlertMatchesPath:          events.EventsRead,   // Mọi sự kiện của một cảnh báo.
 	"POST " + am.RevokeCertificatePath:        am.EmergencyRevokeAction,

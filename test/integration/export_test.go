@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
@@ -48,6 +49,7 @@ func newExportLab(t *testing.T) *exportLab {
 	recorder := audit.New("event-search", slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
 	srv, err := eventsearch.NewServer(lab.httpURL, lab.searchPassword, time.Now, 5*time.Second, eventSearchRuntimeDB, recorder)
 	require.NoError(t, err)
+	srv.ServeExports(eventsearch.ExportConfig{Holds: fixedHolds(noHolds())})
 	return &exportLab{scanLab: lab, srv: srv}
 }
 
@@ -122,6 +124,13 @@ func (l *exportLab) download(t *testing.T, actor *am.AdminActor, id string) (str
 		file.Write(part.GetData())
 	}
 	return file.String(), nil
+}
+
+// cancel huỷ hay xoá lượt xuất id dưới tên actor.
+func (l *exportLab) cancel(t *testing.T, actor *am.AdminActor, id string) (*es.ExportJob, error) {
+	t.Helper()
+	out, err := l.srv.CancelExport(t.Context(), &es.CancelExportRequest{Actor: actor, JobId: id})
+	return out.GetJob(), err
 }
 
 // fixedHolds là hàm lấy phạm vi chặn luôn trả holds.
@@ -340,6 +349,7 @@ func TestExportWaitsAndResumesWithoutRepeating(t *testing.T) {
 		require.False(t, finished)
 	}
 	wait(eventsearch.ExportOptions{Holds: broken})
+	retryNow(t)
 	require.Equal(t, "running", lab.job(t, actor, job.GetJobId()).GetState())
 	require.Zero(t, exportChunks(t, job.GetJobId()))
 
@@ -352,6 +362,7 @@ func TestExportWaitsAndResumesWithoutRepeating(t *testing.T) {
 		return fixedHolds(noHolds())(ctx)
 	}
 	wait(eventsearch.ExportOptions{Holds: once, Batch: 3})
+	retryNow(t)
 	partial := lab.job(t, actor, job.GetJobId())
 	require.Equal(t, "running", partial.GetState())
 	require.Positive(t, partial.GetRowCount())
@@ -424,6 +435,325 @@ func TestExportGivesUpOnAJobThatKeepsKillingWorkers(t *testing.T) {
 	failed := lab.job(t, actor, job.GetJobId())
 	require.Equal(t, "failed", failed.GetState())
 	require.Equal(t, "EXPORT_UNAVAILABLE", failed.GetReason())
+}
+
+func TestExportCancelStopsAJobAndDeletesAFinishedFile(t *testing.T) {
+	lab := newExportLab(t)
+	actor, other := savedActor("an", "soc_analyst"), savedActor("binh", "administrator")
+	for i := range 4 {
+		lab.at(t, time.Duration(i+1)*time.Minute, "x.exe")
+	}
+
+	// Đang chờ: huỷ xong thì không bản nào nhận nữa.
+	queued, err := lab.create(t, actor, "", "csv")
+	require.NoError(t, err)
+	_, err = lab.cancel(t, other, queued.GetJobId())
+	require.Equal(t, codes.NotFound, status.Code(err), "không huỷ được việc của người khác")
+	cancelled, err := lab.cancel(t, actor, queued.GetJobId())
+	require.NoError(t, err)
+	require.Equal(t, "cancelled", cancelled.GetState())
+	require.NotNil(t, cancelled.GetExpiresAt())
+	require.False(t, lab.run(t, eventsearch.ExportOptions{}))
+	require.Equal(t, 1, exportAudits(t, actor, "events.export_cancel", queued.GetJobId()))
+	_, err = lab.cancel(t, actor, queued.GetJobId())
+	require.NoError(t, err)
+	require.Equal(t, 1, exportAudits(t, actor, "events.export_cancel", queued.GetJobId()), "huỷ lại không ghi thêm")
+
+	// Đang chạy, đã ghi một lô: huỷ thì phần đã ghi bị xoá và worker không ghi thêm.
+	running, err := lab.create(t, actor, "", "csv")
+	require.NoError(t, err, "việc đã huỷ không còn tính là chưa xong")
+	calls, reached, release := 0, make(chan struct{}), make(chan struct{})
+	worker := lab.srv.NewExporter(eventsearch.ExportOptions{Batch: 2, Holds: func(ctx context.Context) (eventread.Holds, error) {
+		if calls++; calls == 2 {
+			close(reached)
+			<-release
+		}
+		return fixedHolds(noHolds())(ctx)
+	}})
+	result := make(chan error, 1)
+	go func() {
+		_, err := worker.RunOne(t.Context())
+		result <- err
+	}()
+	<-reached
+	require.Positive(t, exportChunks(t, running.GetJobId()))
+	_, err = lab.cancel(t, actor, running.GetJobId())
+	require.NoError(t, err)
+	close(release)
+	require.NoError(t, <-result)
+	require.Equal(t, "cancelled", lab.job(t, actor, running.GetJobId()).GetState())
+	require.Zero(t, exportChunks(t, running.GetJobId()))
+
+	// Đã xong: xoá tệp, không tải được nữa.
+	done, err := lab.create(t, actor, "", "csv")
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+	before := lab.job(t, actor, done.GetJobId())
+	removed, err := lab.cancel(t, actor, done.GetJobId())
+	require.NoError(t, err)
+	require.Equal(t, "cancelled", removed.GetState())
+	require.Equal(t, before.GetExpiresAt().AsTime(), removed.GetExpiresAt().AsTime(), "dòng vẫn hết hạn đúng lúc cũ")
+	require.Zero(t, exportChunks(t, done.GetJobId()))
+	_, err = lab.download(t, actor, done.GetJobId())
+	requireReason(t, err, codes.FailedPrecondition, "EXPORT_NOT_READY")
+	require.Equal(t, 1, exportAudits(t, actor, "events.export_cancel", done.GetJobId()))
+
+	_, err = lab.cancel(t, actor, uuid.NewString())
+	require.Equal(t, codes.NotFound, status.Code(err))
+	_, err = lab.cancel(t, savedActor("xem", "read_only"), done.GetJobId())
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+}
+
+// Phạm vi bị chặn mới xuất hiện giữa lúc xuất: phần đã ghi có thể chứa dữ liệu đó, nên
+// bị bỏ hết và tệp được đọc lại từ đầu.
+func TestExportStartsOverWhenHoldsChangeMidway(t *testing.T) {
+	lab := newExportLab(t)
+	actor, heldAgent := savedActor("an", "soc_analyst"), uuid.NewString()
+	held := func(r *scanRow) { r.AgentID = heldAgent }
+	lab.at(t, time.Minute, "x.exe", held) // Hai sự kiện mới nhất, vào tệp ở lô đầu.
+	lab.at(t, 2*time.Minute, "x.exe", held)
+	want := []string{lab.at(t, 3*time.Minute, "x.exe").EventID, lab.at(t, 4*time.Minute, "x.exe").EventID}
+	holds := &am.GetUplinkHoldsResponse{Complete: true, Holds: []*am.UplinkHold{{
+		AgentId: heldAgent, Stream: uplinkv1.Stream_STREAM_TELEMETRY, FirstSeq: 1, LastSeq: 1_000}}}
+
+	job, err := lab.create(t, actor, "", "csv")
+	require.NoError(t, err)
+	calls := 0
+	require.True(t, lab.run(t, eventsearch.ExportOptions{Batch: 3, Holds: func(ctx context.Context) (eventread.Holds, error) {
+		if calls++; calls == 1 {
+			return fixedHolds(noHolds())(ctx)
+		}
+		return fixedHolds(holds)(ctx)
+	}}))
+
+	done := lab.job(t, actor, job.GetJobId())
+	require.Equal(t, "done", done.GetState())
+	require.EqualValues(t, 2, done.GetRowCount())
+	lab.srv.ServeExports(eventsearch.ExportConfig{Holds: fixedHolds(holds)})
+	file, err := lab.download(t, actor, job.GetJobId())
+	require.NoError(t, err)
+	var got []string
+	for _, row := range csvRows(t, file)[1:] {
+		got = append(got, row[15])
+	}
+	require.Equal(t, want, got)
+}
+
+// Tệp đã xong được so lại với phạm vi bị chặn lúc tải: có chặn thêm thì tệp bị xoá, để
+// lần tải sau (khi đã gỡ) không trông như một tệp đúng.
+func TestExportIsStaleWhenSomethingNewIsHeld(t *testing.T) {
+	lab := newExportLab(t)
+	actor, heldAgent := savedActor("an", "soc_analyst"), uuid.NewString()
+	span := func(first, last int64) *am.GetUplinkHoldsResponse {
+		return &am.GetUplinkHoldsResponse{Complete: true, Holds: []*am.UplinkHold{{
+			AgentId: heldAgent, Stream: uplinkv1.Stream_STREAM_TELEMETRY, FirstSeq: first, LastSeq: last}}}
+	}
+	lab.at(t, time.Minute, "x.exe")
+	job, err := lab.create(t, actor, "", "csv")
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{Holds: fixedHolds(span(10, 20))}))
+
+	// Không hỏi được phạm vi: chưa đưa tệp ra, tệp còn nguyên.
+	lab.srv.ServeExports(eventsearch.ExportConfig{Holds: func(context.Context) (eventread.Holds, error) {
+		return eventread.Holds{}, errors.New("Agent Management không trả lời")
+	}})
+	_, err = lab.download(t, actor, job.GetJobId())
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Positive(t, exportChunks(t, job.GetJobId()))
+
+	// Thu hẹp hay gỡ bớt thì vẫn tải được.
+	for _, holds := range []*am.GetUplinkHoldsResponse{span(10, 20), span(12, 18), noHolds()} {
+		lab.srv.ServeExports(eventsearch.ExportConfig{Holds: fixedHolds(holds)})
+		_, err = lab.download(t, actor, job.GetJobId())
+		require.NoError(t, err)
+	}
+	require.Equal(t, 3, exportAudits(t, actor, "events.export_download", job.GetJobId()))
+
+	lab.srv.ServeExports(eventsearch.ExportConfig{Holds: fixedHolds(span(10, 21))})
+	_, err = lab.download(t, actor, job.GetJobId())
+	requireReason(t, err, codes.FailedPrecondition, "EXPORT_STALE")
+	stale := lab.job(t, actor, job.GetJobId())
+	require.Equal(t, "failed", stale.GetState())
+	require.Equal(t, "EXPORT_STALE", stale.GetReason())
+	require.Zero(t, exportChunks(t, job.GetJobId()))
+	require.Equal(t, 3, exportAudits(t, actor, "events.export_download", job.GetJobId()), "không gửi tệp thì không ghi đã tải")
+
+	lab.srv.ServeExports(eventsearch.ExportConfig{Holds: fixedHolds(noHolds())})
+	_, err = lab.download(t, actor, job.GetJobId())
+	requireReason(t, err, codes.FailedPrecondition, "EXPORT_NOT_READY")
+}
+
+// Người bị thu hẹp nhóm Máy sau khi tạo tệp không tải được tệp cũ; danh sách nói vì sao.
+func TestExportNeedsTheScopeItWasMadeWith(t *testing.T) {
+	lab := newExportLab(t)
+	actor := savedActor("an", "soc_analyst")
+	actor.AllGroups, actor.GroupIds = false, []string{lab.group, uuid.NewString()}
+	lab.at(t, time.Minute, "x.exe")
+	job, err := lab.create(t, actor, "", "csv")
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+	require.Empty(t, lab.job(t, actor, job.GetJobId()).GetReason())
+
+	narrowed := proto.Clone(actor).(*am.AdminActor)
+	narrowed.GroupIds = []string{lab.group}
+	_, err = lab.download(t, narrowed, job.GetJobId())
+	requireReason(t, err, codes.PermissionDenied, "EXPORT_SCOPE_CHANGED")
+	listed := lab.job(t, narrowed, job.GetJobId())
+	require.Equal(t, "done", listed.GetState())
+	require.Equal(t, "EXPORT_SCOPE_CHANGED", listed.GetReason())
+	require.Positive(t, exportChunks(t, job.GetJobId()), "cấp lại nhóm thì tải được, nên tệp còn")
+
+	_, err = lab.download(t, actor, job.GetJobId())
+	require.NoError(t, err)
+	wider := proto.Clone(actor).(*am.AdminActor)
+	wider.AllGroups, wider.GroupIds = true, nil
+	_, err = lab.download(t, wider, job.GetJobId())
+	require.NoError(t, err)
+}
+
+// retryNow tua hết thời gian hoãn của mọi việc đang chờ thử lại.
+func retryNow(t *testing.T) {
+	t.Helper()
+	_, err := eventSearchOwnerDB.ExecContext(t.Context(), `UPDATE export_job SET claimed_until = now() - interval '1 second' WHERE claim_id IS NULL`)
+	require.NoError(t, err)
+}
+
+func TestExportStopsWhenStorageIsFull(t *testing.T) {
+	lab := newExportLab(t)
+	an, binh := savedActor("an", "soc_analyst"), savedActor("binh", "soc_analyst")
+	lab.at(t, time.Minute, "x.exe")
+	kept, err := lab.create(t, an, "", "csv")
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+
+	lab.srv.ServeExports(eventsearch.ExportConfig{Holds: fixedHolds(noHolds()), MaxBytes: 10}) // Tệp của an đã quá.
+	_, err = lab.create(t, binh, "", "csv")
+	requireReason(t, err, codes.ResourceExhausted, "EXPORT_STORAGE_FULL")
+	_, err = lab.cancel(t, an, kept.GetJobId()) // Xoá tệp thì có chỗ.
+	require.NoError(t, err)
+	job, err := lab.create(t, binh, "", "csv")
+	require.NoError(t, err)
+
+	// Nhận việc lúc còn chỗ, nhưng tệp của nó không vừa: hỏng, không ghi quá trần.
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+	failed := lab.job(t, binh, job.GetJobId())
+	require.Equal(t, "failed", failed.GetState())
+	require.Equal(t, "EXPORT_STORAGE_FULL", failed.GetReason())
+	require.Zero(t, exportChunks(t, job.GetJobId()))
+}
+
+func TestExportTimesOut(t *testing.T) {
+	lab := newExportLab(t)
+	actor := savedActor("an", "soc_analyst")
+	lab.at(t, time.Minute, "x.exe")
+	job, err := lab.create(t, actor, "", "csv")
+	require.NoError(t, err)
+	_, err = eventSearchOwnerDB.ExecContext(t.Context(), `UPDATE export_job SET started_at = now() - interval '31 minutes' WHERE job_id = $1`, job.GetJobId())
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+	failed := lab.job(t, actor, job.GetJobId())
+	require.Equal(t, "failed", failed.GetState())
+	require.Equal(t, "EXPORT_TIMEOUT", failed.GetReason())
+}
+
+func TestExportRetriesLaterAndLaterThenGivesUp(t *testing.T) {
+	lab := newExportLab(t)
+	actor := savedActor("an", "soc_analyst")
+	lab.at(t, time.Minute, "x.exe")
+	job, err := lab.create(t, actor, "", "csv")
+	require.NoError(t, err)
+	broken := eventsearch.ExportOptions{Holds: func(context.Context) (eventread.Holds, error) {
+		return eventread.Holds{}, errors.New("Agent Management không trả lời")
+	}}
+	attempt := func() (bool, error) { return lab.srv.NewExporter(broken).RunOne(t.Context()) }
+	wait := func() time.Duration {
+		var seconds float64
+		require.NoError(t, eventSearchOwnerDB.QueryRowContext(t.Context(),
+			`SELECT extract(epoch FROM claimed_until - clock_timestamp()) FROM export_job WHERE job_id = $1`, job.GetJobId()).Scan(&seconds))
+		return time.Duration(seconds * float64(time.Second))
+	}
+
+	for attemptNo, want := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second} {
+		finished, err := attempt()
+		require.Error(t, err, "lần %d", attemptNo+1)
+		require.False(t, finished)
+		require.InDelta(t, want.Seconds(), wait().Seconds(), 0.5)
+		require.False(t, lab.run(t, eventsearch.ExportOptions{}), "chưa tới giờ thử lại")
+		retryNow(t)
+	}
+	_, err = eventSearchOwnerDB.ExecContext(t.Context(), `UPDATE export_job SET failures = 19 WHERE job_id = $1`, job.GetJobId())
+	require.NoError(t, err)
+	finished, err := attempt() // Lần lỗi thứ 20.
+	require.Error(t, err)
+	require.False(t, finished)
+	require.InDelta(t, 30, wait().Seconds(), 1, "hoãn dài nhất 30 giây")
+	retryNow(t)
+	finished, err = attempt() // Lần thứ 21.
+	require.Error(t, err)
+	require.True(t, finished)
+	failed := lab.job(t, actor, job.GetJobId())
+	require.Equal(t, "failed", failed.GetState())
+	require.Equal(t, "EXPORT_UNAVAILABLE", failed.GetReason())
+}
+
+func TestExportPurgeRemovesExpiredJobs(t *testing.T) {
+	lab := newExportLab(t)
+	an, binh := savedActor("an", "soc_analyst"), savedActor("binh", "soc_analyst")
+	lab.at(t, time.Minute, "x.exe")
+	old, err := lab.create(t, an, "", "csv")
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+	lab.srv.ServeExports(eventsearch.ExportConfig{Holds: fixedHolds(noHolds()), TTL: time.Hour})
+	recent, err := lab.create(t, binh, "", "csv")
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+	require.WithinDuration(t, time.Now().Add(time.Hour), lab.job(t, binh, recent.GetJobId()).GetExpiresAt().AsTime(), time.Minute)
+	waiting, err := lab.create(t, an, "", "csv")
+	require.NoError(t, err)
+
+	_, err = eventSearchOwnerDB.ExecContext(t.Context(), `UPDATE export_job SET expires_at = now() - interval '1 second' WHERE job_id = $1`, old.GetJobId())
+	require.NoError(t, err)
+	removed, err := lab.srv.NewExporter(eventsearch.ExportOptions{}).Purge(t.Context())
+	require.NoError(t, err)
+	require.EqualValues(t, 1, removed)
+	require.Zero(t, exportChunks(t, old.GetJobId()))
+	require.Positive(t, exportChunks(t, recent.GetJobId()))
+	require.Equal(t, "queued", lab.job(t, an, waiting.GetJobId()).GetState(), "việc chưa kết thúc không bao giờ bị dọn")
+}
+
+func TestExportMetricsShowJobsByStateAndBytesKept(t *testing.T) {
+	lab := newExportLab(t)
+	an, binh := savedActor("an", "soc_analyst"), savedActor("binh", "soc_analyst")
+	lab.at(t, time.Minute, "x.exe")
+	_, err := lab.create(t, an, "", "csv")
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+	_, err = lab.create(t, binh, "", "csv")
+	require.NoError(t, err)
+
+	registry := prometheus.NewRegistry()
+	require.NoError(t, registry.Register(lab.srv.ExportCollector(slog.New(slog.DiscardHandler))))
+	families, err := registry.Gather()
+	require.NoError(t, err)
+	values := map[string]float64{}
+	for _, family := range families {
+		for _, m := range family.GetMetric() {
+			key := family.GetName()
+			for _, label := range m.GetLabel() {
+				key += "{" + label.GetValue() + "}"
+			}
+			values[key] = m.GetGauge().GetValue()
+		}
+	}
+	// Đủ cả năm trạng thái, kể cả đang bằng 0, để cảnh báo không bị mất chuỗi.
+	require.Equal(t, 1.0, values["edr_event_export_jobs{done}"])
+	require.Equal(t, 1.0, values["edr_event_export_jobs{queued}"])
+	for _, state := range []string{"running", "failed", "cancelled"} {
+		value, ok := values["edr_event_export_jobs{"+state+"}"]
+		require.True(t, ok, state)
+		require.Zero(t, value, state)
+	}
+	require.Positive(t, values["edr_event_export_stored_bytes"])
 }
 
 // exportAudits đếm bản ghi kiểm toán thành công của actor cho một lượt xuất.
