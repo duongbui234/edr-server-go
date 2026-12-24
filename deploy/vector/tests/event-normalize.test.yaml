@@ -368,3 +368,51 @@ tests:
           - type: vrl
             source: .edr_failure.error_code == "INVALID_PAYLOAD" && .edr_failure.count == 2
     no_outputs_from: [split_results.normalized]
+
+  # LLD 9.9 mục 9.1: giờ tạo của tiến trình cha đi vào process.parent_process.created_time
+  # để cây tiến trình nối đúng cha khi Windows dùng lại PID. Agent cũ không gửi thì không có
+  # trường đó; giờ không kèm PID cha thì bỏ, vì không chỉ được tiến trình nào. Cùng toạ độ
+  # bản ghi 42 như fixture vàng nên event_id phải bằng ID mẫu: ID không tính từ nội dung.
+  - name: giờ tạo của tiến trình cha vào parent_process.created_time
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.events.raw"
+          .partition = 0
+          .offset = 15
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          launch = {"operation": "OPERATION_LAUNCH", "pid": 4100, "parent_pid": 4000, "cmd_line": "certutil.exe"}
+          exact = merge(launch, {"parent_created_time_unix_ms": 1764575700000})
+          orphan = {"operation": "OPERATION_LAUNCH", "pid": 4104, "parent_created_time_unix_ms": 1764575700000}
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "process": exact},
+            {"event_time_unix_ms": 1764576004000, "process": launch},
+            {"event_time_unix_ms": 1764576009000, "process": orphan},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.uplink.v1.TelemetryBatchV1")
+          .message = encode_proto!({
+            "agent_id": "00000000-0000-4000-8000-000000000005",
+            "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "hostname": "KT-05",
+            "batch": {"stream": "STREAM_TELEMETRY", "first_seq": 42, "count": 3, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .edr.record_seq == "42" &&
+                .edr.event_id == "cf85d403c0a5ab922c603383154e40a9d9e922e60eb572b4e7cbba43c4681eed" &&
+                .process.parent_process == {"pid": 4000, "created_time": 1764575700000}
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .edr.record_seq == "43" && .process.parent_process == {"pid": 4000}
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: .edr.record_seq == "44" && !exists(.process.parent_process)
+    no_outputs_from: [split_results.failed]

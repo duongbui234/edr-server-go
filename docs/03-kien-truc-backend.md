@@ -335,7 +335,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.9 Tra cứu sự kiện
 
-**Hiện trạng:** đã có tra theo bộ lọc, tìm và đếm bằng câu truy vấn pipe, truy vấn đã lưu (riêng hoặc chia sẻ cho cả đội), xuất tệp CSV hay JSON Lines chạy nền (huỷ được, tệp giữ 24 giờ), cây tiến trình quanh một sự kiện (liên kết suy đoán theo PID) và Tình trạng thu thập.
+**Hiện trạng:** đã có tra theo bộ lọc, tìm và đếm bằng câu truy vấn pipe, truy vấn đã lưu (riêng hoặc chia sẻ cho cả đội), xuất tệp CSV hay JSON Lines chạy nền (huỷ được, tệp giữ 24 giờ), cây tiến trình quanh một sự kiện (liên kết chắc chắn khi Agent gửi giờ tạo của tiến trình cha, không thì suy đoán theo PID) và Tình trạng thu thập.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

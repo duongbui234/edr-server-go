@@ -40,6 +40,8 @@
 
 **Thay đổi 24/12/2026** Ticket 33 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): danh tính `event-search` được gọi `GetUplinkHolds` khi chạy việc xuất tệp ([LLD 9.9 mục 8](09-09-tra-cuu-nang-cao.md)). Sửa theo: bảng thay đổi hợp đồng Phase 2. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 36 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (Q32, người dùng, 24/12/2026). (1) `ProcessActivityV1` thêm trường tuỳ chọn `parent_created_time_unix_ms = 10`: giờ tạo của tiến trình cha, để cây tiến trình chọn đúng cha khi PID bị dùng lại. Agent cũ không gửi vẫn được nhận như trước. Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/`, `lab/mtls/uplink.proto`. Chưa sửa theo: hợp đồng thật của Agent (đội Agent).
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -438,6 +440,9 @@ message ProcessActivityV1 {
   string sid = 8;
   // Mức toàn vẹn đã đổi về mã OCSF v1.4.0, vắng khi chưa quan sát.
   optional uint32 integrity_id = 9;
+  // Giờ tạo của tiến trình cha, mili giây UTC; vắng khi nguồn không có. Đi cùng
+  // parent_pid để phân biệt hai tiến trình dùng chung một PID ở hai lúc khác nhau.
+  int64 parent_created_time_unix_ms = 10;
 }
 
 // Nạp DLL từ cảm biến ETW.
