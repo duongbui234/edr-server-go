@@ -145,6 +145,12 @@ Mới, Đang xử lý, Đã xử lý hoặc Cảnh báo sai. **Cảnh báo** đ�
 **IoC**
 Chỉ dấu về nguy cơ xâm nhập, như hash tệp hoặc địa chỉ IP, dùng để đối chiếu với **sự kiện**.
 
+**Truy vấn đã lưu**
+Một câu truy vấn trên trang Sự kiện được đặt tên để chạy lại, của một người dùng hoặc chia sẻ cho cả đội. Chạy truy vấn được chia sẻ vẫn chỉ thấy **sự kiện** trong phạm vi nhóm của người chạy.
+
+**Cây tiến trình**
+Các tiến trình cha và con quanh một **sự kiện**, dựng lại từ các **sự kiện** đã lưu. Chỗ thiếu **sự kiện** khởi chạy được hiện ra chứ không đoán.
+
 **Đối chiếu lùi**
 Việc so một **IoC** vừa nhập với các **sự kiện** đã lưu từ trước. Kết quả khớp tạo **cảnh báo** thật. **Luật phát hiện** mới bật thì không xét lại dữ liệu cũ theo cách này.
 

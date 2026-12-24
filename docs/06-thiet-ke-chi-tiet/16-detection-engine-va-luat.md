@@ -68,6 +68,8 @@
 
 **Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [06.23 mục 8](23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4) đã duyệt (người dùng, 24/12/2026): Detection engine gửi bản sao bản ghi kiểm toán của nó lên topic `audit`. Sửa theo: mục 12. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): văn phạm đầy đủ của `internal/pipe` nay ở [LLD 9.9](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Mục 3.3 dẫn sang đó. Sửa theo: mục 3.3. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -200,7 +202,7 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
 
 ### 3.3 Phần pipe luật được dùng
 
-`internal/pipe` là bộ phân tích và dịch chung với Event Search. Văn phạm đầy đủ thuộc LLD 9.9. Luật chỉ nhận phần sau:
+`internal/pipe` là bộ phân tích và dịch chung với Event Search. Văn phạm đầy đủ ở [LLD 9.9 mục 4](09-09-tra-cuu-nang-cao.md#4-câu-truy-vấn-trên-trang-sự-kiện). Luật chỉ nhận phần sau:
 
 | Phần | Nhận | Từ chối khi lưu |
 | --- | --- | --- |

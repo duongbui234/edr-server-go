@@ -76,6 +76,8 @@
 
 **Thay đổi 24/12/2026** Ticket 28 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): sửa theo code review cuối Đợt 4. (1) Tệp CSV chặn công thức cả sau `;`, tab và xuống dòng ở giữa ô. (2) Trang nói khoảng giờ của tệp khi không chọn giờ nào. (3) **Đề xuất của người viết, chưa chốt:** bản ghi cũ chép lúc nâng cấp có `queued_at` bằng `occurred_at`; mỗi bản API Gateway chạy tối đa 2 lượt xuất. Sửa theo: mục 8.3, 8.5, 8.7, 8.10. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Hai hành động mới `saved_queries.write`, `events.export`. (2) Tuyến tìm, truy vấn đã lưu, xuất tệp và cây tiến trình; thân tối đa 64 KiB. Sửa theo: mục 1.2, 3. Chưa sửa theo: khối Protobuf mục 3 và mã, làm ở ticket 30–35.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -137,6 +139,8 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 3 · Xuất cảnh báo ra STIX, CEF | `alerts.export` | Có | Có | Không |
 | Phase 3 · Xem luật, khoảng trống phát hiện, kết quả khớp | `rules.read` | Có | Có | Có |
 | Phase 3 · Sửa luật, đổi chế độ, quét lại | `rules.write` | Có | Có | Không |
+| Phase 3 · Lưu, sửa, chia sẻ, xoá truy vấn đã lưu | `saved_queries.write` | Có | Có | Không |
+| Phase 3 · Xuất sự kiện ra CSV, JSONL | `events.export` | Có | Có | Không |
 | Phase 3 · Xem, tìm bản ghi kiểm toán | `audit.read` | Có | Không | Không |
 | Phase 3 · Xuất bản ghi kiểm toán | `audit.export` | Có | Không | Không |
 
@@ -230,7 +234,8 @@ Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-man
 
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
-- `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Các tuyến khác giữ mức 8 KiB.
+- `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Tuyến tìm, truy vấn đã lưu và xuất tệp cũng nhận tối đa 64 KiB. Các tuyến khác giữ mức 8 KiB.
+- Tra cứu nâng cao (Phase 3, Đợt 5, chưa chạy): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
 
 ### Protobuf: API Gateway ↔ Event Search
 
