@@ -1964,7 +1964,7 @@ components:
           description: Giờ bản ghi vào kho gom.
     AuditList:
       type: object
-      required: [items, next_cursor]
+      required: [items, next_cursor, rejected_count]
       properties:
         items:
           type: array
@@ -1972,6 +1972,10 @@ components:
           items:
             $ref: '#/components/schemas/AuditRecord'
         next_cursor: {type: [string, 'null']}
+        rejected_count:
+          type: integer
+          minimum: 0
+          description: Số bản tin kho gom đã từ chối, không theo bộ lọc. Khác 0 là nhật ký đang thiếu bản ghi.
     Error:
       type: object
       required:

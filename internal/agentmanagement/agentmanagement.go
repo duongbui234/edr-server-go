@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -87,7 +88,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // runtime → mở Agent CA → dựng producer cảnh báo và consumer agent.status →
 // đăng ký các bộ đếm và số đo (giờ quan sát bị từ chối, quan sát bị bỏ, tin
 // agent.status sai dạng, chặng Agent, bằng chứng thu hồi khẩn cấp, phạm vi
-// chặn) → mở cổng gRPC nội bộ → đăng ký kiểm tra "postgres" cho /readyz →
+// chặn, hàng chờ kiểm toán) → mở cổng gRPC nội bộ → chạy các vòng nền (gửi
+// cảnh báo, gửi bản sao kiểm toán lên topic audit, đọc agent.status, phục hồi
+// bằng chứng thu hồi) → đăng ký kiểm tra "postgres" cho /readyz →
 // báo sẵn sàng → chờ tín hiệu dừng → dừng gRPC (chờ lời gọi đang chạy xong)
 // → đóng consumer, producer và database. Compose chạy xong lệnh migrate
 // trước khi khởi động tiến trình phục vụ.
@@ -185,6 +188,12 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return fmt.Errorf("đăng ký số đo phạm vi chặn: %w", err)
 	}
 	recorder := audit.New(mtls.AgentManagement, rt.Log, rt.Metrics)
+	// Bản sao kiểm toán đi lên topic audit để Identity & Access gom (06.23 mục
+	// 8.4). Dùng chung producer: cùng yêu cầu xác nhận và huỷ được khi dừng.
+	auditCopies, err := audit.NewSender(db, producer, auditcontract.NewRecord, rt.Log, rt.Metrics)
+	if err != nil {
+		return err
+	}
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
@@ -215,6 +224,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	})
 	workers.Go(func() {
 		runRevocationAuditRecovery(workerCtx, db, recorder)
+	})
+	workers.Go(func() {
+		auditCopies.Run(workerCtx) // Dừng ngay khi huỷ; dòng chưa gửi ở lại trong database.
 	})
 	defer func() {
 		stopWorker()

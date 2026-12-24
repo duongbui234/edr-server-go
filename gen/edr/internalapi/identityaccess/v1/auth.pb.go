@@ -2469,8 +2469,9 @@ func (x *ListAuditRecordsRequest) GetCursor() string {
 
 type ListAuditRecordsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Items         []*AuditRecord         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`                             // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
-	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"` // Rỗng khi hết.
+	Items         []*AuditRecord         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`                                       // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
+	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`           // Rỗng khi hết.
+	RejectedCount int64                  `protobuf:"varint,4,opt,name=rejected_count,json=rejectedCount,proto3" json:"rejected_count,omitempty"` // Số bản tin kho gom đã từ chối, không theo bộ lọc.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2517,6 +2518,13 @@ func (x *ListAuditRecordsResponse) GetNextCursor() string {
 		return x.NextCursor
 	}
 	return ""
+}
+
+func (x *ListAuditRecordsResponse) GetRejectedCount() int64 {
+	if x != nil {
+		return x.RejectedCount
+	}
+	return 0
 }
 
 var File_edr_internal_identityaccess_v1_auth_proto protoreflect.FileDescriptor
@@ -2698,11 +2706,12 @@ const file_edr_internal_identityaccess_v1_auth_proto_rawDesc = "" +
 	"\asession\x18\x01 \x01(\v2..edr.internal.identityaccess.v1.SessionRequestR\asession\x12C\n" +
 	"\x06filter\x18\x02 \x01(\v2+.edr.internal.identityaccess.v1.AuditFilterR\x06filter\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06cursor\x18\x04 \x01(\tR\x06cursor\"~\n" +
+	"\x06cursor\x18\x04 \x01(\tR\x06cursor\"\xa5\x01\n" +
 	"\x18ListAuditRecordsResponse\x12A\n" +
 	"\x05items\x18\x01 \x03(\v2+.edr.internal.identityaccess.v1.AuditRecordR\x05items\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor*\xdb\x01\n" +
+	"nextCursor\x12%\n" +
+	"\x0erejected_count\x18\x04 \x01(\x03R\rrejectedCount*\xdb\x01\n" +
 	"\rCheckDecision\x12\x1e\n" +
 	"\x1aCHECK_DECISION_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16CHECK_DECISION_ALLOWED\x10\x01\x12\"\n" +

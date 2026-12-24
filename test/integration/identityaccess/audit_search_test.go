@@ -20,6 +20,8 @@ import (
 type auditPage struct {
 	Items      []auditItem `json:"items"`       // Mới nhất trước.
 	NextCursor *string     `json:"next_cursor"` // null khi hết.
+	// RejectedCount: số bản tin kho gom không ghi được, từ trước tới nay.
+	RejectedCount int64 `json:"rejected_count"`
 }
 
 // auditItem là một bản ghi trên trang. Trường con trỏ là trường có thể null.

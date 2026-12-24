@@ -48,9 +48,10 @@ type adminTestResponse struct {
 }
 
 type adminTestConsole struct {
-	owner *sql.DB
-	rpc   iam.IdentityAccessServiceClient
-	http  *httptest.Server
+	owner   *sql.DB
+	runtime *sql.DB // Role identity_access_runtime, cho các vòng nền chạy như service.
+	rpc     iam.IdentityAccessServiceClient
+	http    *httptest.Server
 }
 
 // startAdminTestConsole dùng HTTP TLS, Gateway và IAM thật. owner chỉ tạo
@@ -151,7 +152,7 @@ func startAdminTestConsoleSeeded(t *testing.T, now func() time.Time, seed func(t
 	}
 	https := httptest.NewTLSServer(handler)
 	t.Cleanup(https.Close)
-	return adminTestConsole{owner: owner, rpc: client, http: https}
+	return adminTestConsole{owner: owner, runtime: runtime, rpc: client, http: https}
 }
 
 // call gửi cookie như một trình duyệt riêng và đọc lỗi theo hợp đồng HTTPS.
