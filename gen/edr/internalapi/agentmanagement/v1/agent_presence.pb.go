@@ -133,6 +133,7 @@ type AgentPresenceObservation struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Session          *SessionRef            `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`                                                // Cặp được giữ tại lúc nhận frame hợp lệ.
 	ObservedAtUnixMs int64                  `protobuf:"varint,2,opt,name=observed_at_unix_ms,json=observedAtUnixMs,proto3" json:"observed_at_unix_ms,omitempty"` // Giờ Gateway nhận frame, giữ nguyên khi phát lại.
+	ConnectionIp     string                 `protobuf:"bytes,3,opt,name=connection_ip,json=connectionIp,proto3" json:"connection_ip,omitempty"`                  // IP nguồn của kết nối do Gateway đọc; rỗng khi không đọc được hoặc Gateway bản cũ.
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -179,6 +180,13 @@ func (x *AgentPresenceObservation) GetObservedAtUnixMs() int64 {
 		return x.ObservedAtUnixMs
 	}
 	return 0
+}
+
+func (x *AgentPresenceObservation) GetConnectionIp() string {
+	if x != nil {
+		return x.ConnectionIp
+	}
+	return ""
 }
 
 type AgentPresence struct {
@@ -346,10 +354,11 @@ const file_edr_internal_agentmanagement_v1_agent_presence_proto_rawDesc = "" +
 	"SessionRef\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x02 \x01(\tR\tsessionId\"\x90\x01\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\"\xb5\x01\n" +
 	"\x18AgentPresenceObservation\x12E\n" +
 	"\asession\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\x12-\n" +
-	"\x13observed_at_unix_ms\x18\x02 \x01(\x03R\x10observedAtUnixMs\"\xe6\x01\n" +
+	"\x13observed_at_unix_ms\x18\x02 \x01(\x03R\x10observedAtUnixMs\x12#\n" +
+	"\rconnection_ip\x18\x03 \x01(\tR\fconnectionIp\"\xe6\x01\n" +
 	"\rAgentPresence\x12.\n" +
 	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12F\n" +
 	"\x04kind\x18\x02 \x01(\x0e22.edr.internal.agentmanagement.v1.AgentPresenceKindR\x04kind\x12]\n" +

@@ -21,14 +21,16 @@ function detail(item: Alert, edit: Partial<AlertDetail> = {}): AlertDetail {
   return {
     ...item, description: "Một IP đăng nhập sai nhiều lần.",
     agents: [
-      { agent_id: agentID, group_id: groupID, hostname: "KT-05", last_seen_at: "2026-12-23T02:41:00.000Z" },
-      { agent_id: "552c71c8-f1ae-497d-9b1a-2d686d140fe5", group_id: "", hostname: "", last_seen_at: "2026-12-23T02:07:00.000Z" },
+      { agent_id: agentID, group_id: groupID, hostname: "KT-05", last_seen_at: "2026-12-23T02:41:00.000Z", connection_ip: "198.51.100.23" },
+      // Server chưa biết IP của bản cài này.
+      { agent_id: "552c71c8-f1ae-497d-9b1a-2d686d140fe5", group_id: "", hostname: "", last_seen_at: "2026-12-23T02:07:00.000Z", connection_ip: "" },
     ],
     agents_outside_scope: true,
     observables: [
       { name: "src_endpoint.ip", type_id: 2, value: "198.51.100.1" },
       { name: "process.file.path", type_id: 99, value: "C:\\Windows\\System32\\certutil.exe" },
     ],
+    events: [],
     pulses: [
       { received_at: "2026-12-23T02:41:05.000Z", event_count: 0 },
       { received_at: "2026-12-23T02:12:00.000Z", event_count: 200 },
@@ -234,6 +236,10 @@ test("mở chi tiết bằng bàn phím: tóm tắt, thực thể, Máy, đối 
   await expect(machines.getByRole("row").nth(1)).toContainText("KT-05");
   await expect(machines.getByRole("row").nth(1)).toContainText("Kế toán");
   await expect(machines.getByRole("row").nth(2)).toContainText("Chưa biết");
+  await expect(machines.getByRole("columnheader", { name: "IP kết nối" })).toBeVisible();
+  await expect(machines.getByRole("row").nth(1)).toContainText("198.51.100.23");
+  // Nhãn phải nói đúng đây là IP của đường nối, không phải IP trong mạng của Máy.
+  await expect(machines).toContainText("sau NAT");
   await expect(machines).toContainText("Còn Máy ngoài phạm vi của bạn.");
 
   const observables = page.getByRole("region", { name: "Đối tượng" });
@@ -249,6 +255,19 @@ test("mở chi tiết bằng bàn phím: tóm tắt, thực thể, Máy, đối 
 
   await page.getByRole("link", { name: "Về danh sách cảnh báo" }).press("Enter");
   await expect(page).toHaveURL(/\/alerts\?cursor=trang-2$/);
+});
+
+test("chi tiết vẫn mở khi không đọc được IP kết nối, và nói rõ là chưa đọc được", async ({ page }) => {
+  await authenticate(page);
+  const item = alert(1);
+  const loaded = detail(item);
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) =>
+    route.fulfill({ json: { ...loaded, agents: loaded.agents.map((agent) => ({ ...agent, connection_ip: null })) } }));
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const machines = page.getByRole("region", { name: "Máy" });
+  await expect(machines.getByRole("row").nth(1)).toContainText("KT-05");
+  await expect(machines.getByRole("row").nth(1)).toContainText("Chưa đọc được");
 });
 
 test("chi tiết không tự tải lại, và nói đúng lý do khi không mở được", async ({ page }) => {
@@ -279,6 +298,38 @@ test("chi tiết không tự tải lại, và nói đúng lý do khi không mở
   await expect(page.getByText("Không có đối tượng nào.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Nhịp xuất hiện" }).getByRole("img")).toHaveCount(0);
   expect(calls).toBe(3);
+});
+
+test("cảnh báo do Agent báo nói Agent đã làm gì, và can thiệp Agent mở được luật của nó", async ({ page }) => {
+  await authenticate(page);
+  const forwarded = alert(1, {
+    source: "endpoint", title: "Cảnh báo tại máy", entity_fields: ["edr.agent_id", "finding_info.types"],
+    entity_value: JSON.stringify([agentID, "trojan"]), event_count: 1000,
+  });
+  const tamper = alert(2, {
+    source: "system", title: "Can thiệp Agent", entity_fields: ["edr.agent_id", "edr.tamper_type"], entity_value: JSON.stringify([agentID, "synthetic"]),
+  });
+  const sample = (n: number, disposition_id: number | null) => ({
+    event_id: String(n).padStart(64, "0"), agent_id: agentID, time: "2026-12-23T02:00:00.000Z", expires_at: "2027-01-23T02:00:00.000Z", disposition_id,
+  });
+  await page.route(`**/api/v1/alerts/${forwarded.alert_id}`, (route) => route.fulfill({ json: detail(forwarded, { events: [sample(1, 3), sample(2, null)] }) }));
+  await page.route(`**/api/v1/alerts/${tamper.alert_id}`, (route) => route.fulfill({ json: detail(tamper, { events: [sample(3, null)] }) }));
+
+  await page.goto(`/alerts/${forwarded.alert_id}`);
+  const summary = page.getByRole("region", { name: "Cảnh báo tại máy" });
+  await expect(summary).toContainText("KT-05 · trojan");
+  await expect(summary).toContainText("Máy, Loại phát hiện");
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  await expect(events.getByRole("columnheader", { name: "Xử lý tại máy" })).toBeVisible();
+  await expect(events.getByRole("row").nth(1)).toContainText("Đã cách ly");
+  await expect(events.getByRole("row").nth(1)).toContainText("KT-05");
+  await expect(events.getByRole("row").nth(2)).toContainText("Chưa biết");
+  await expect(events).toContainText("Hiện 2 sự kiện mẫu trong 1.000 lần.");
+
+  await page.goto(`/alerts/${tamper.alert_id}`);
+  await expect(page.getByRole("link", { name: "Mở luật này" })).toHaveAttribute("href", `/rules/${tamper.rule_id}`);
+  // Can thiệp không có kết quả xử lý, nên bảng không bày cột toàn "Chưa biết".
+  await expect(page.getByRole("region", { name: "Sự kiện mẫu" }).getByRole("columnheader", { name: "Xử lý tại máy" })).toHaveCount(0);
 });
 
 test("cảnh báo tình trạng phát hiện mở được luật đang gặp sự cố", async ({ page }) => {
@@ -374,7 +425,7 @@ test("lọc theo Máy và giờ, và báo ô sai mà không gửi đi", async ({
     items: [machine], next_cursor: null, groups: [{ group_id: groupID, name: "Kế toán", created_at: now }],
   } }));
   await page.route(`**/api/v1/machines/${machineID}`, (route) => route.fulfill({ json: {
-    ...machine, os_version: "Windows 11", session_opened_at: now, certificate: null, uninstall_secret_status: null, installations: [],
+    ...machine, os_version: "Windows 11", session_opened_at: now, certificate: null, uninstall_secret_status: null, installations: [], connection_ip: null,
   } }));
   const queries = await serveList(page, () => ({ items: [], next_cursor: null }));
   const form = page.getByRole("form", { name: "Bộ lọc cảnh báo" });
@@ -414,4 +465,133 @@ test("lọc theo Máy và giờ, và báo ô sai mà không gửi đi", async ({
   await expect(page.getByRole("alert")).toContainText("Hãy đặt lại bộ lọc.");
   await form.getByRole("button", { name: "Đặt lại" }).click();
   await expect(rows(page)).toHaveCount(1);
+});
+
+// Một sự kiện mẫu thứ n trong hồ sơ và dòng tương ứng của tuyến đọc nội dung.
+const sampleEvent = (n: number, expires_at = "2027-01-23T02:00:00.000Z") => ({
+  event_id: String(n).padStart(64, "0"), agent_id: agentID, time: "2026-12-23T02:00:00.000Z", expires_at, disposition_id: null,
+});
+const sourceEvent = (n: number, state: "readable" | "expired" | "unreadable") => ({
+  ...sampleEvent(n), state,
+  event: state !== "readable" ? null : {
+    event_id: sampleEvent(n).event_id, agent_id: agentID, hostname: "KT-05", class_uid: 3002, status_id: 2, ocsf_version: "1.4.0",
+    time: "2026-12-23T02:00:00.000Z", received_at: "2026-12-23T02:00:01.000Z", ingest_time: "2026-12-23T02:00:02.000Z",
+  },
+});
+
+test("sự kiện mẫu nói tình trạng đọc, mở được từng sự kiện, và Xem tất cả đi qua các trang", async ({ page }) => {
+  await authenticate(page);
+  const item = alert(1, { event_count: 120 });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) =>
+    route.fulfill({ json: detail(item, { events: [sampleEvent(1), sampleEvent(2), sampleEvent(3)] }) }));
+  let reads = 0;
+  await page.route(`**/api/v1/alerts/${item.alert_id}/events`, (route) => {
+    reads++;
+    return route.fulfill({ json: { items: [sourceEvent(1, "readable"), sourceEvent(2, "expired"), sourceEvent(3, "unreadable")] } });
+  });
+  const cursors: (string | null)[] = [];
+  await page.route(new RegExp(`/api/v1/alerts/${item.alert_id}/matches(\\?|$)`), (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    cursors.push(cursor);
+    return route.fulfill({ json: cursor ? { items: [sourceEvent(5, "expired")], next_cursor: null }
+      : { items: [sourceEvent(4, "readable")], next_cursor: "trang-2" } });
+  });
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  const row = (n: number) => events.getByRole("row").nth(n);
+  await expect(row(2)).toContainText("Đã quá hạn lưu");
+  await expect(row(3)).toContainText("Chưa đọc được");
+  // Đường dẫn mang giờ phát sinh, để server khỏi tìm ID trong cả kho.
+  await expect(row(1).getByRole("link", { name: "Mở sự kiện Xác thực" }))
+    .toHaveAttribute("href", `/events/${sampleEvent(1).event_id}?time=2026-12-23T02%3A00%3A00.000Z`);
+  await expect(row(2).getByRole("link")).toHaveCount(0);
+
+  await events.getByRole("button", { name: "Xem tất cả" }).click();
+  const all = page.getByRole("region", { name: "Tất cả sự kiện" });
+  await expect(all.getByRole("row")).toHaveCount(2); // Dòng tiêu đề và một sự kiện.
+  await all.getByRole("button", { name: "Tải thêm" }).click();
+  await expect(all.getByRole("row")).toHaveCount(3);
+  await expect(all.getByRole("row").nth(2)).toContainText("Đã quá hạn lưu");
+  await expect(all.getByRole("button", { name: "Tải thêm" })).toHaveCount(0);
+  expect(cursors).toEqual([null, "trang-2"]);
+
+  // Làm mới đọc lại cả tình trạng sự kiện: hạn lưu và phạm vi chặn đổi theo giờ.
+  expect(reads).toBe(1);
+  await page.getByRole("button", { name: "Làm mới" }).click();
+  await expect.poll(() => reads).toBe(2);
+
+  // Điền sẵn bản cài và khoảng từ 15 phút trước lần đầu tới 15 phút sau lần cuối.
+  const link = page.getByRole("region", { name: "Máy" }).getByRole("row").nth(1).getByRole("link", { name: "Mở trong Sự kiện" });
+  const href = new URL((await link.getAttribute("href"))!, "http://console");
+  expect(href.pathname).toBe("/events");
+  expect(Object.fromEntries(href.searchParams)).toEqual({
+    agent_id: agentID, from: "2026-12-23T01:45:00.000Z", to: "2026-12-23T02:56:00.000Z",
+  });
+});
+
+test("không đọc được nội dung sự kiện thì bảng vẫn nói cái nào đã quá hạn, và thử lại được", async ({ page }) => {
+  await authenticate(page);
+  const item = alert(1, { event_count: 2 });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) =>
+    route.fulfill({ json: detail(item, { events: [sampleEvent(1), sampleEvent(2, "2020-01-01T00:00:00.000Z")] }) }));
+  let calls = 0;
+  await page.route(`**/api/v1/alerts/${item.alert_id}/events`, (route) => {
+    calls++;
+    return calls === 1 ? route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } })
+      : route.fulfill({ json: { items: [sourceEvent(1, "readable"), sourceEvent(2, "expired")] } });
+  });
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  await expect(events.getByRole("alert")).toBeVisible();
+  await expect(events.getByRole("row").nth(1)).toContainText("Chưa đọc được");
+  await expect(events.getByRole("row").nth(2)).toContainText("Đã quá hạn lưu");
+  // Đủ mẫu rồi thì không mời xem tất cả.
+  await expect(events.getByRole("button", { name: "Xem tất cả" })).toHaveCount(0);
+  await events.getByRole("button", { name: "Đọc lại sự kiện" }).click();
+  await expect(events.getByRole("link", { name: "Mở sự kiện Xác thực" })).toBeVisible();
+  await expect(events.getByRole("alert")).toHaveCount(0);
+});
+
+test("người bị giới hạn nhóm không còn sự kiện mẫu nào vẫn xem được sự kiện của mình qua Xem tất cả", async ({ page }) => {
+  await authenticate(page);
+  // Hồ sơ chỉ giữ 50 sự kiện mẫu, tính trên mọi nhóm: có thể không mẫu nào thuộc nhóm của người xem.
+  const item = alert(1, { event_count: 120 });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) => route.fulfill({ json: detail(item, { events: [] }) }));
+  await page.route(new RegExp(`/api/v1/alerts/${item.alert_id}/matches(\\?|$)`), (route) =>
+    route.fulfill({ json: { items: [sourceEvent(60, "readable")], next_cursor: null } }));
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  await expect(events).toContainText("Không có sự kiện mẫu nào trong phạm vi của bạn");
+  await expect(events.getByRole("table")).toHaveCount(0);
+  await events.getByRole("button", { name: "Xem tất cả" }).click();
+  await expect(page.getByRole("region", { name: "Tất cả sự kiện" }).getByRole("row")).toHaveCount(2);
+});
+
+test("cảnh báo không do luật sinh ra và không có sự kiện thì không bày mục sự kiện", async ({ page }) => {
+  await authenticate(page);
+  // Khoá tài khoản: sổ khớp không có dòng nào, mời xem tất cả chỉ dẫn tới một danh sách rỗng.
+  const item = alert(1, { source: "system", event_count: 3, entity_fields: ["user.uid"] });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) => route.fulfill({ json: detail(item, { events: [] }) }));
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  await expect(page.getByRole("heading", { name: item.title })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Sự kiện mẫu" })).toHaveCount(0);
+});
+
+test("trình duyệt lệch đồng hồ ít phút không kết luận sự kiện đã quá hạn lưu", async ({ page }) => {
+  await authenticate(page);
+  // Hạn lưu vừa qua hai phút theo giờ trình duyệt: có thể chỉ là đồng hồ máy người xem chạy nhanh.
+  const expires = new Date(Date.now() - 2 * 60_000).toISOString();
+  const item = alert(1, { event_count: 1 });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) => route.fulfill({ json: detail(item, { events: [sampleEvent(1, expires)] }) }));
+  await page.route(`**/api/v1/alerts/${item.alert_id}/events`, (route) =>
+    route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } }));
+
+  await page.goto(`/alerts/${item.alert_id}`);
+  const events = page.getByRole("region", { name: "Sự kiện mẫu" });
+  await expect(events.getByRole("alert")).toBeVisible();
+  await expect(events.getByRole("row").nth(1)).toContainText("Chưa đọc được");
 });

@@ -17,6 +17,7 @@ import (
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	iam "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 )
 
@@ -173,7 +174,7 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var osVersion, uninstallStatus string
+	var osVersion, uninstallStatus, connectionIP string
 	var current bool
 	var opened sql.NullTime
 	machine, err := scanMachine(tx.QueryRowContext(ctx, machinePresenceClock+`
@@ -181,17 +182,18 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		       CASE WHEN a.uninstall_secret_lost_at IS NOT NULL THEN 'needs_attention'
 		            WHEN a.uninstall_secret_stored_at IS NOT NULL THEN 'stored'
 		            WHEN a.uninstall_secret_supported THEN 'pending_confirmation'
-		            ELSE 'unsupported' END
+		            ELSE 'unsupported' END,
+		       COALESCE(host(a.connection_ip), '')
 		FROM machine m
 		JOIN LATERAL (
-			SELECT agent_id, group_id, hostname, os_version, agent_version, lifecycle,
+			SELECT agent_id, group_id, hostname, os_version, agent_version, lifecycle, connection_ip,
 			       uninstall_secret_supported, uninstall_secret_stored_at, uninstall_secret_lost_at
 			FROM agent WHERE machine_id = m.machine_id
 			ORDER BY (lifecycle IN ('active', 'lost')) DESC, enrolled_at DESC, agent_id
 			LIMIT 1
 		) a ON true`+machineConnectionJoin+`
 		WHERE m.machine_id = $4`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), id),
-		&osVersion, &current, &opened, &uninstallStatus)
+		&osVersion, &current, &opened, &uninstallStatus, &connectionIP)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, adminNotFound()
 	}
@@ -202,7 +204,8 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		return nil, adminForbidden()
 	}
 
-	out := &am.GetMachineResponse{Machine: machine, OsVersion: osVersion}
+	// IP giữ cả khi Máy chỉ còn lịch sử: đó là lần kết nối gần nhất của bản cài cuối.
+	out := &am.GetMachineResponse{Machine: machine, OsVersion: osVersion, ConnectionIp: connectionIP}
 	if current {
 		out.SessionOpenedAt = machineTimestamp(opened)
 		// Chỉ công bố trạng thái của Agent hiện hành từ cùng ảnh chụp với chi tiết Máy.
@@ -223,6 +226,56 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 			out.Certificate = installation.GetCertificate()
 			break
 		}
+	}
+	return out, nil
+}
+
+// maxConnectionIPQuery là số bản cài tối đa trong một lời gọi GetConnectionIps,
+// bằng số bản cài tối đa của một cảnh báo (alertcontract.MaxAgents).
+const maxConnectionIPQuery = alertcontract.MaxAgents
+
+// GetConnectionIps trả IP kết nối của các bản cài trong req, cho chi tiết cảnh
+// báo. Cùng quyền đọc Máy với GetMachine. Bản cài ngoài phạm vi nhóm, không tồn
+// tại hoặc chưa có IP không có trong kết quả, nên người hỏi không phân biệt
+// được ba trường hợp. Lỗi: 403 khi thiếu quyền, 400 khi quá trần hoặc ID sai
+// dạng, 503 khi không đọc được PostgreSQL.
+func (s *administrationService) GetConnectionIps(ctx context.Context, req *am.GetConnectionIpsRequest) (*am.GetConnectionIpsResponse, error) {
+	scope, err := authorizeMachineRead(ctx, req.GetActor())
+	if err != nil {
+		return nil, err
+	}
+	if len(req.GetAgentIds()) > maxConnectionIPQuery {
+		return nil, adminInvalid()
+	}
+	ids := make([]string, 0, len(req.GetAgentIds()))
+	for _, value := range req.GetAgentIds() {
+		id, err := parseMachineID(value) // Cùng dạng UUID với mọi ID nhận từ API.
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id.String())
+	}
+	// Lọc phạm vi ngay trong câu đọc, theo nhóm hiện tại của bản cài như
+	// GetMachine.
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT agent_id, host(connection_ip) FROM agent
+		WHERE agent_id = ANY($1::uuid[]) AND connection_ip IS NOT NULL
+		  AND ($2 OR group_id = ANY($3::uuid[]))
+		ORDER BY agent_id`, ids, scope.all, scope.groups)
+	if err != nil {
+		return nil, adminUnavailable()
+	}
+	defer func() { _ = rows.Close() }()
+	out := &am.GetConnectionIpsResponse{}
+	for rows.Next() {
+		item := &am.ConnectionIp{}
+		if err := rows.Scan(&item.AgentId, &item.Ip); err != nil {
+			return nil, adminUnavailable()
+		}
+		out.Items = append(out.Items, item)
+	}
+	if rows.Err() != nil {
+		return nil, adminUnavailable()
 	}
 	return out, nil
 }

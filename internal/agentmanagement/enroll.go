@@ -30,6 +30,7 @@ import (
 	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	enrollv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
@@ -93,6 +94,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentAdministrationService_RejectEnrollmentRequest_FullMethodName:    {mtls.APIGateway},
 		amv1.AgentAdministrationService_ListMachines_FullMethodName:               {mtls.APIGateway},
 		amv1.AgentAdministrationService_GetMachine_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentAdministrationService_GetConnectionIps_FullMethodName:           {mtls.APIGateway}, // IP kết nối cho chi tiết cảnh báo.
 		amv1.AgentAdministrationService_GetReceiveGapCounts_FullMethodName:        {mtls.APIGateway}, // Chỉ Gateway gửi phạm vi đã xác thực.
 		amv1.AgentAdministrationService_ListAgentGroups_FullMethodName:            {mtls.APIGateway},
 		amv1.AgentAdministrationService_CreateAgentGroup_FullMethodName:           {mtls.APIGateway},
@@ -488,7 +490,7 @@ func (s *service) enrollNewAgent(ctx context.Context, tx *sql.Tx, in checkedEnro
 	}); err != nil {
 		return nil, err
 	}
-	if err := enqueueAgentAlert(ctx, tx, "agent.enrolled", machineID, agentID, token.now); err != nil {
+	if err := enqueueAgentAlert(ctx, tx, alertcontract.KindAgentEnrolled, machineID, agentID, token.now); err != nil {
 		return nil, fmt.Errorf("lưu cảnh báo Enroll: %w", err)
 	}
 	return response, nil

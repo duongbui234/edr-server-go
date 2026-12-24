@@ -7,6 +7,7 @@ import {
   showsOldData, sinceClosed, statusLabels, type GroupNames, type StatusChange,
 } from "../alerts/contracts";
 import { AlertDetail } from "../alerts/detail";
+import { AlertExport } from "../alerts/export";
 import { alertFilterSummary } from "../alerts/filter-params";
 import { AlertFilters, useMachineName } from "../alerts/filters";
 import { Severity, Status } from "../alerts/labels";
@@ -223,7 +224,10 @@ function AlertList({ groups }: { groups: GroupNames }) {
       </div>}
     </div>
     {/* Dưới bảng và dính đáy màn hình: hiện ra không đẩy dòng nào đi. key bỏ lời báo lỗi khi đổi trang. */}
-    {canChange && <div className="sticky bottom-0 z-2 empty:hidden"><StatusForm key={view}
+    {canChange && <div className="sticky bottom-0 z-2 space-y-2 empty:hidden">
+      {/* Đổi lựa chọn thì bỏ lời báo của lần xuất trước, vì nó nói về danh sách khác. */}
+      {selected.length > 0 && <AlertExport key={selected.map((item) => item.alert_id).join()} ids={selected.map((item) => item.alert_id)} />}
+      <StatusForm key={view}
       heading={`Đã chọn ${number.format(selected.length)} cảnh báo`}
       targets={selected.map((item) => ({
         alert_id: item.alert_id, status_seq: item.status_seq, label: `${item.title} · ${alertEntity(item, groups).value}`,
@@ -235,7 +239,8 @@ function AlertList({ groups }: { groups: GroupNames }) {
         void refresh(changed);
         void client.invalidateQueries({ queryKey: ["alert-summary"] });
       }}
-      onClear={() => choose([])} /></div>}
+      onClear={() => choose([])} />
+    </div>}
     {(cursor || page?.next_cursor) && <nav aria-label="Trang của danh sách" className="flex flex-wrap gap-2">
       {cursor && <Link className={buttonVariants({ variant: "outline" })}
         to={{ pathname: "/alerts", search: filters.toString() }}>Về trang đầu</Link>}

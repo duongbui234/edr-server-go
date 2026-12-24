@@ -67,7 +67,7 @@ type LoadCheck struct {
 
 // LoadReportResult là kết quả load-report của một bài thử.
 type LoadReportResult struct {
-	// Test: tên bài (steady, network, clickhouse).
+	// Test: tên bài (steady, network, clickhouse, detection).
 	Test string
 	// Checks: các phép kiểm áp cho bài, theo thứ tự trong báo cáo.
 	Checks []LoadCheck
@@ -165,6 +165,8 @@ type loadReportInput struct {
 	api     []reportAPI       // api-check.tsv: đối chiếu Event Search với kho.
 	parts   []string          // parts.tsv: số part và số bản sao vật lý của edr.events.
 	topics  []reportTopic     // topics.txt: byte log từng topic Redpanda cuối bài.
+	// detection: lag.tsv, matches.tsv và detection-metrics.txt, chỉ đọc ở bài detection.
+	detection detectionInput
 }
 
 // reportTopic là dung lượng một topic Redpanda cuối bài (topics.txt).
@@ -180,8 +182,12 @@ type loadWindow struct {
 	faultEnd   int64  // Lúc phục hồi (R); 0 khi bài không có sự cố.
 	faultRun   string // Tiến trình có Agent bị ngắt mạng; rỗng = mọi Agent chịu sự cố.
 	steadyRun  string // Tiến trình có Agent gửi đều của bài network.
-	test       string // Tên bài: steady, network hoặc clickhouse.
+	test       string // Tên bài: steady, network, clickhouse hoặc detection.
 }
+
+// steadyLoad cho biết bài phát tải đều suốt, không có sự cố: bài steady và bài
+// detection, cùng chịu ngưỡng Ack, tra cứu và trang của Q31–Q32.
+func (w loadWindow) steadyLoad() bool { return w.test == "steady" || w.test == testDetection }
 
 // hasFault cho biết bài có sự cố.
 func (w loadWindow) hasFault() bool { return w.faultEnd > 0 }
@@ -229,8 +235,9 @@ const (
 // LoadReport đọc kết quả thô của một bài trong dir (scripts/lab-load.sh:
 // meta.env, mỗi tiến trình tải một thư mục con có agents.csv, acks.csv,
 // samples.csv, pages.csv; store.tsv, stats.tsv, host.tsv, disk.tsv,
-// parts.tsv, api-check.tsv), tính số đo và các phép kiểm Q31–Q32, rồi ghi
-// report.md vào dir.
+// parts.tsv, api-check.tsv; bài detection thêm lag.tsv, matches.tsv,
+// detection-metrics.txt), tính số đo và các phép kiểm, rồi ghi report.md vào
+// dir.
 //
 // Percentile theo hạng gần nhất: sắp tăng dần, lấy phần tử thứ ⌈p·n⌉. Mẫu
 // không tra được và trang lỗi tính là chậm vô hạn, không bị bỏ ra.
@@ -313,6 +320,11 @@ func readLoadReport(dir string) (loadReportInput, error) {
 		return in, err
 	}
 	in.topics = topics
+	if in.meta["TEST"] == testDetection {
+		if in.detection, err = readDetection(dir); err != nil {
+			return in, err
+		}
+	}
 	return in, nil
 }
 
@@ -680,7 +692,11 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		r.Checks = append(r.Checks, LoadCheck{Name: name, Value: value, Pass: pass})
 	}
 
-	fmt.Fprintf(&b, "# Thử tải mốc 2B: %s\n\n", w.test)
+	title := "Thử tải mốc 2B"
+	if w.test == testDetection {
+		title = "Thử tải phát hiện (Phase 3)"
+	}
+	fmt.Fprintf(&b, "# %s: %s\n\n", title, w.test)
 	fmt.Fprintf(&b, "Commit `%s`, project `%s`. Bắt đầu %s UTC, phát %s, %s Agent × %s sự kiện/giây.",
 		in.meta["COMMIT"], in.meta["PROJECT"], time.UnixMilli(w.start).UTC().Format("02/01/2006 15:04:05"),
 		time.Duration(w.end-w.start)*time.Millisecond, in.meta["AGENTS"], in.meta["RATE"])
@@ -720,7 +736,7 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		}
 	}
 	all := newDist(allAcks)
-	if w.test == "steady" {
+	if w.steadyLoad() {
 		add(checkNameAckP95, fmtMS(all.p(0.95)), len(all) > 0 && all.p(0.95) <= float64(ackP95Limit/time.Millisecond))
 		add(checkNameAckP99, fmtMS(all.p(0.99)), len(all) > 0 && all.p(0.99) <= float64(ackP99Limit/time.Millisecond))
 	}
@@ -779,7 +795,7 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		}
 		sampleCounts[key] = c
 	}
-	if w.test == "steady" {
+	if w.steadyLoad() {
 		q := newDist(steadyQuery)
 		add(checkNameQuery, fmtSec(q.p(0.95)), len(q) > 0 && q.p(0.95) <= float64(queryP95Limit/time.Millisecond))
 	}
@@ -804,7 +820,7 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		push(pageGroups, &pageOrder, key, v)
 		allPages = append(allPages, v)
 	}
-	if w.test == "steady" {
+	if w.steadyLoad() {
 		pd := newDist(allPages)
 		add(checkNamePage, fmtSec(pd.p(0.95)), len(pd) > 0 && pd.p(0.95) <= float64(pageP95Limit/time.Millisecond))
 	}
@@ -875,6 +891,11 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 		apiParts = []string{"không có số liệu"}
 	}
 	add(checkNameAPI, strings.Join(apiParts, "; "), apiOK)
+
+	var detection string // Phần báo cáo riêng của bài detection; rỗng ở bài khác.
+	if w.test == testDetection {
+		detection = analyzeDetection(in, w, add)
+	}
 
 	var catchUp catchUpResult
 	if w.hasFault() {
@@ -979,6 +1000,7 @@ func analyzeLoad(in loadReportInput) LoadReportResult {
 	}
 	fmt.Fprintf(&b, "\nEvent Search (Administrator, theo Agent): %s.\n", strings.Join(apiParts, "; "))
 
+	b.WriteString(detection)
 	writeResources(&b, in, w)
 	r.Markdown = b.String()
 	return r

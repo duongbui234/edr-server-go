@@ -32,6 +32,8 @@
 
 **Thay đổi 22/12/2026** Theo [06.16 mục 10](16-detection-engine-va-luat.md): danh tính `detection-engine` được gọi đúng một RPC là `GetUplinkHolds`. Tên, số trường và lỗi giữ nguyên. Sửa theo: chú thích của RPC và của yêu cầu trong khối Protobuf quản trị. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 17 của Phase 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt 3 và duyệt trước thay đổi LLD đi kèm). (1) Đường quản trị trả IP kết nối của Máy: `GetMachineResponse.connection_ip` và RPC `GetConnectionIps` cho API Gateway. Thiết kế ở [06.1](01-giao-tiep-agent-server.md) mục "Protobuf: trạng thái kết nối Agent". Sửa theo: mục "Protobuf: quản trị Agent".
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -558,6 +560,11 @@ service AgentAdministrationService {
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   rpc GetMachine(GetMachineRequest) returns (GetMachineResponse);
+  // Chi tiết cảnh báo lấy IP kết nối của nhiều bản cài trong một lời gọi (06.1
+  // "IP kết nối của Máy"). Cùng quyền đọc Máy. Bản cài ngoài phạm vi, không tồn
+  // tại hoặc chưa có IP thì không có trong kết quả. Lỗi INVALID_ARGUMENT khi quá
+  // 1000 ID hoặc ID sai dạng; UNAVAILABLE khi đọc PostgreSQL lỗi.
+  rpc GetConnectionIps(GetConnectionIpsRequest) returns (GetConnectionIpsResponse);
   // Trang Tình trạng thu thập lấy số khoảng mất theo loại, chỉ trên bản cài
   // thuộc nhóm hiện tại trong phạm vi actor. Lỗi PERMISSION_DENIED khi actor
   // thiếu quyền đọc Máy; UNAVAILABLE khi đọc PostgreSQL lỗi.
@@ -704,6 +711,22 @@ message GetMachineResponse {
   MachineCertificate certificate = 4; // Chứng chỉ của Agent hiện hành.
   string uninstall_secret_status = 5; // Trống khi chưa biết, chỉ trạng thái, không có giá trị bí mật.
   repeated MachineInstallation installations = 6; // Lịch sử được cấp quyền, mới nhất trước.
+  string connection_ip = 7; // IP kết nối gần nhất của Agent hiện hành hoặc bản cài gần nhất; rỗng khi chưa biết.
+}
+
+message GetConnectionIpsRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+  repeated string agent_ids = 2; // Các bản cài cần hỏi, tối đa 1000.
+}
+
+message GetConnectionIpsResponse {
+  repeated ConnectionIp items = 1; // Chỉ bản cài trong phạm vi và đã có IP.
+}
+
+// IP nguồn mà Agent Gateway thấy ở lần kết nối gần nhất của một bản cài.
+message ConnectionIp {
+  string agent_id = 1; // Bản cài.
+  string ip = 2; // IPv4 hoặc IPv6 dạng chữ, không kèm cổng.
 }
 
 // Dữ liệu quản trị an toàn để hiển thị và tra cứu.

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
+import { eventIDSchema, eventItemSchema } from "../events/contracts";
 
 const utc = z.iso.datetime();
 const count = z.number().int().nonnegative();
@@ -36,6 +37,16 @@ const alertSchema = z.object({
 });
 // Phản hồi của GET /api/v1/alerts: một trang và mốc của trang sau, null ở trang cuối.
 export const alertListSchema = z.object({ items: z.array(alertSchema), next_cursor: z.string().min(1).nullable() });
+// Một sự kiện của cảnh báo như hồ sơ và sổ khớp ghi, chưa kèm nội dung đọc từ kho.
+const sampleEventSchema = z.object({
+  event_id: eventIDSchema, // ID sự kiện ở kho; dùng để đọc nội dung và làm khoá của dòng.
+  agent_id: z.uuid(), // Bản cài gửi sự kiện.
+  time: utc, // Giờ phát sinh, theo đồng hồ của Máy; đi kèm ID để server khỏi tìm cả kho.
+  expires_at: utc, // Hạn lưu của sự kiện trong kho.
+  disposition_id: z.number().int().nullable(), // Lớp bảo vệ trên máy đã làm gì; null khi không biết.
+});
+export type SampleEvent = z.infer<typeof sampleEventSchema>;
+
 // Phản hồi của GET /api/v1/alerts/{alert_id}.
 export const alertDetailSchema = alertSchema.extend({
   description: z.string(), // Mô tả luật, có thể rỗng.
@@ -44,6 +55,9 @@ export const alertDetailSchema = alertSchema.extend({
     group_id: z.string(), // Nhóm lúc nhận sự kiện; rỗng khi bản tin không ghi.
     hostname: z.string(), // Tên Máy lúc đó; rỗng khi chưa biết.
     last_seen_at: utc, // Lần thấy muộn nhất trên bản cài này.
+    // IP mà Gateway thấy ở đường nối của Máy. Rỗng khi máy chủ chưa biết; null khi lần mở này không đọc
+    // được từ Agent Management. Hai trường hợp phải hiện khác nhau.
+    connection_ip: z.string().nullable(),
   })),
   agents_outside_scope: z.boolean(), // true: còn Máy mà người xem không có quyền.
   observables: z.array(z.object({
@@ -51,6 +65,7 @@ export const alertDetailSchema = alertSchema.extend({
     type_id: z.number().int(), // Loại theo OCSF, nhãn ở observableLabels.
     value: z.string(),
   })),
+  events: z.array(sampleEventSchema), // Sự kiện mẫu trong phạm vi, theo giờ phát sinh, tối đa 50.
   pulses: z.array(z.object({
     received_at: utc, // Giờ nhận bản tin.
     event_count: count, // Số sự kiện mới; 0 khi bản tin chỉ báo còn tiếp diễn.
@@ -63,6 +78,22 @@ export const alertDetailSchema = alertSchema.extend({
     changed_at: utc, // Giờ đổi.
   })), // Mới nhất trước.
 });
+// Một sự kiện của cảnh báo kèm tình trạng đọc (06.19 mục 6.4).
+const sourceEventSchema = sampleEventSchema.extend({
+  state: z.enum(["readable", "expired", "unreadable"]), // Nhãn ở sourceStateLabels.
+  event: eventItemSchema.nullable(), // Nội dung tóm tắt; null khi không đọc được.
+});
+// Phản hồi của GET /api/v1/alerts/{alert_id}/events: nội dung các sự kiện mẫu.
+export const alertEventsSchema = z.object({ items: z.array(sourceEventSchema) });
+// Phản hồi của GET /api/v1/alerts/{alert_id}/matches: một trang mọi sự kiện, null ở trang cuối.
+export const alertMatchesSchema = z.object({ items: z.array(sourceEventSchema), next_cursor: z.string().min(1).nullable() });
+export type SourceEvent = z.infer<typeof sourceEventSchema>;
+export const sourceStateLabels = {
+  readable: "Đọc được",
+  expired: "Đã quá hạn lưu",
+  unreadable: "Chưa đọc được",
+} as const;
+
 // Ô lý do khi đổi trạng thái trên trang. Trần 500 ký tự khớp MaxReason của alertmanagementcontract; đổi
 // phía backend thì sửa cả ở đây.
 export const reasonRequired = "Chọn Cảnh báo sai thì phải ghi lý do.";
@@ -85,6 +116,12 @@ export const groupNamesSchema = z.object({ groups: z.array(z.object({ group_id: 
 
 export type Alert = z.infer<typeof alertSchema>;
 export type AlertDetail = z.infer<typeof alertDetailSchema>;
+// Cảnh báo do một luật quét kho sinh ra: có luật trên trang Luật và có dòng trong sổ khớp. Cảnh báo "Hệ thống"
+// về Agent hay tài khoản mang ID cố định của một loại cảnh báo nằm trong mã nên không có cả hai. Riêng "Can
+// thiệp Agent" là nguồn "Hệ thống" mà có luật, nhận ra qua trường gộp của nó.
+export function hasRule(alert: Pick<Alert, "source" | "entity_fields">): boolean {
+  return alert.source === "rule" || alert.source === "endpoint" || alert.entity_fields.includes("edr.tamper_type");
+}
 export type AlertPulse = AlertDetail["pulses"][number];
 export type AlertStatus = Alert["status"];
 // Bảng ID nhóm → tên nhóm. Rỗng khi chưa đọc được; lúc đó trang hiện ID.
@@ -104,6 +141,15 @@ export const sourceLabels = {
   system: "Hệ thống",
 } as const;
 
+// Việc lớp bảo vệ trên máy đã làm, theo mã disposition_id của OCSF mà Vector ghi (deploy/vector/event-normalize.vrl).
+const dispositionLabels: Readonly<Record<number, string>> = { 2: "Đã chặn", 3: "Đã cách ly", 5: "Đã xoá", 15: "Chỉ ghi nhận" };
+
+// Lời cho disposition_id của một sự kiện mẫu. null là sự kiện không nói Agent đã làm gì: phải ghi là chưa biết,
+// vì đoán "chỉ ghi nhận" sẽ làm người trực tưởng mối đe doạ vẫn còn, hay ngược lại.
+export function dispositionLabel(id: number | null): string {
+  return id === null ? "Chưa biết" : dispositionLabels[id] ?? `OCSF ${id}`;
+}
+
 // Mức độ theo OCSF mà hợp đồng bản tin cho phép.
 export const severityLabels: Readonly<Record<number, string>> = { 2: "Thấp", 3: "Trung bình", 4: "Cao", 5: "Nghiêm trọng" };
 // Loại đối tượng theo OCSF. Loại 99 không có tên riêng nên trang hiện kèm tên trường.
@@ -116,6 +162,8 @@ export const entityLabels: Readonly<Record<string, string>> = {
   "edr.agent_id": "Máy",
   "edr.machine_id": "Máy",
   "edr.group_id": "Nhóm",
+  "finding_info.types": "Loại phát hiện", // Luật "Cảnh báo tại máy" (06.16 mục 3.4).
+  "edr.tamper_type": "Loại can thiệp", // Luật "Can thiệp Agent".
   // Hai trường dưới đây chỉ có ở cảnh báo "Tình trạng phát hiện" (06.16 mục 8.3): đối tượng gặp lỗi là một
   // luật, hoặc một phần của cả hệ thống.
   "edr.rule_id": "Luật",
@@ -139,16 +187,28 @@ export function alertCount(events: number, partial: boolean): string {
 
 // Thực thể của cảnh báo dưới dạng nhãn và giá trị. Bản cài, Máy, nhóm và tài khoản được ghi bằng UUID
 // trong hồ sơ, nên thay bằng tên khi biết: tên Máy và tên đăng nhập lấy ở chính cảnh báo, tên nhóm lấy ở groups.
-// Mã của edr.check được thay bằng lời.
+// Mã của edr.check được thay bằng lời. Thực thể nhiều trường thì thay từng phần rồi nối bằng " · ".
 export function alertEntity(alert: Alert, groups: GroupNames): { label: string; value: string } {
-  const [field] = alert.entity_fields;
   const label = alert.entity_fields.map((name) => entityLabels[name] ?? name).join(", ");
-  const name = alert.entity_fields.length > 1 ? undefined
-    : field === "edr.agent_id" || field === "edr.machine_id" ? alert.latest_hostname
-      : field === "edr.group_id" ? groups.get(alert.entity_value)
-        : field === "edr.check" ? checkLabels[alert.entity_value]
-          : field === "user.uid" ? alert.account_name : undefined;
-  return { label, value: name || alert.entity_value };
+  const named = (field: string, value: string) => (field === "edr.agent_id" || field === "edr.machine_id" ? alert.latest_hostname
+    : field === "edr.group_id" ? groups.get(value)
+      : field === "edr.check" ? checkLabels[value]
+        : field === "user.uid" ? alert.account_name : undefined) || value || "Không có";
+  if (alert.entity_fields.length < 2) return { label, value: named(alert.entity_fields[0] ?? "", alert.entity_value) };
+  const parts = entityParts(alert.entity_value, alert.entity_fields.length);
+  return { label, value: parts ? parts.map((part, index) => named(alert.entity_fields[index], part)).join(" · ") : alert.entity_value };
+}
+
+// Tách giá trị của thực thể nhiều trường: Detection engine ghi nó thành mảng JSON các chuỗi theo đúng thứ
+// tự trường (06.16 mục 8.1). Trả null khi không phải dạng đó, ví dụ cảnh báo của nguồn khác hoặc giá trị
+// đã bị cắt vì quá dài; khi đó trang hiện nguyên giá trị.
+function entityParts(value: string, fields: number): string[] | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) && parsed.length === fields && parsed.every((part) => typeof part === "string") ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 // Các trạng thái chuyển tới được từ from (06.19 mục 5.1). Chỉ để trang không mời chọn việc chắc chắn bị

@@ -78,6 +78,9 @@ const (
 	clockWatchInterval = time.Second
 	// clockWatchTimeout chặn một lượt so bị treo ở kho hay ở PostgreSQL.
 	clockWatchTimeout = 20 * time.Second
+
+	// forwardRulesTimeout là hạn một lượt tạo luật chuyển thẳng: hỏi kho rồi hai giao dịch ngắn.
+	forwardRulesTimeout = 20 * time.Second
 )
 
 // StoreConfig là cách nối tới hai kho của Detection engine. Dịch vụ và lệnh seed cùng
@@ -353,6 +356,15 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	})
 	loops.Go(func() { runHoldsWatch(ctx, holdsSeen, holds, book.ReportHoldsDown, rt.Log) })
 	loops.Go(func() {
+		runForwardRules(ctx, func(ctx context.Context) (int, error) {
+			horizon, err := store.Horizon(ctx) // Mốc đầu của luật: sự kiện ghi kho trước đó không được xét.
+			if err != nil {
+				return 0, fmt.Errorf("hỏi mốc đọc của kho sự kiện: %w", err)
+			}
+			return book.EnsureForwardRules(ctx, horizon.Safe, recorder)
+		}, rt.Log)
+	})
+	loops.Go(func() {
 		runCleanup(ctx, func(ctx context.Context) (ledger.Swept, error) { return book.Cleanup(ctx, store.Horizon) }, rt.Log)
 	})
 	loops.Go(func() {
@@ -504,6 +516,38 @@ func runCleanup(ctx context.Context, sweep func(context.Context) (ledger.Swept, 
 			next = cleanupRetry
 		}
 		timer.Reset(next)
+	}
+}
+
+// runForwardRules tạo hai luật chuyển điều EDR Agent báo lên thành cảnh báo (LLD 06.16
+// mục 3.4) rồi thoát. Mốc đầu của luật theo đồng hồ của kho, mà kho có thể chưa lên lúc
+// dịch vụ khởi động, nên thử lại tới khi được: thiếu hai luật này thì không phát hiện
+// nào của Agent thành cảnh báo. Trong lúc đó các luật khác vẫn chạy.
+//
+// Tham số:
+//   - ensure: hỏi mốc an toàn của kho rồi gọi Ledger.EnsureForwardRules. Trả số luật vừa
+//     tạo, có thể kèm lỗi.
+//   - log:    logger của tiến trình.
+func runForwardRules(ctx context.Context, ensure func(context.Context) (int, error), log *slog.Logger) {
+	timer := time.NewTimer(0) // Lượt đầu chạy ngay.
+	defer timer.Stop()
+	for failures := 1; ; failures++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		turn, cancel := context.WithTimeout(ctx, forwardRulesTimeout)
+		created, err := ensure(turn)
+		cancel()
+		if created > 0 {
+			log.InfoContext(ctx, "đã tạo luật chuyển thẳng cảnh báo tại máy", "count", created)
+		}
+		if err == nil || ctx.Err() != nil { // Xong, hoặc dịch vụ đang dừng nên lỗi huỷ là bình thường.
+			return
+		}
+		log.WarnContext(ctx, "chưa tạo được luật chuyển thẳng cảnh báo tại máy, sẽ thử lại", "err", err)
+		timer.Reset(ledger.Backoff(failures, maxRetryWait))
 	}
 }
 

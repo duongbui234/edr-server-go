@@ -158,6 +158,13 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err := rt.Metrics.Register(skipped); err != nil {
 		return fmt.Errorf("đăng ký bộ đếm quan sát Agent bị bỏ: %w", err)
 	}
+	unsendable := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "edr_agent_management_unsendable_alerts_total", // Dòng outbox cảnh báo bị bỏ qua vì không dựng được bản tin.
+		Help: "Number of alert outbox rows skipped because no message could be built from them.",
+	})
+	if err := rt.Metrics.Register(unsendable); err != nil {
+		return fmt.Errorf("đăng ký bộ đếm cảnh báo không gửi được: %w", err)
+	}
 	// Tin agent.status bị bỏ vì sai header, protobuf hay key (06.1 Q19).
 	invalidStatus := NewStatusRecordErrors()
 	if err := rt.Metrics.Register(invalidStatus); err != nil {
@@ -201,7 +208,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() {
-		runAgentAlertPublisher(workerCtx, db, producer, rt.Log)
+		runAgentAlertPublisher(workerCtx, db, producer, rt.Log, unsendable)
 	})
 	workers.Go(func() {
 		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, rt.Log)

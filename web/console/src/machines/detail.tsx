@@ -131,7 +131,10 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
         ["Vòng đời Agent", detail.lifecycle ? lifecycleLabels[detail.lifecycle] : "Chưa có"],
         ["Lần thấy cuối", machineTime(detail.last_seen_at)],
         ["Mở phiên", machineTime(detail.session_opened_at)],
+        ["IP kết nối", detail.connection_ip ?? "Chưa biết"],
       ]} />
+      {/* IP do Gateway lấy từ đường nối, không phải IP Agent tự khai trong mạng nội bộ. */}
+      <p className="text-sm text-muted-foreground">Máy đứng sau NAT thì IP kết nối là IP của NAT.</p>
     </section>
     {current && <section>
       <h3>Thu thập sự kiện</h3>

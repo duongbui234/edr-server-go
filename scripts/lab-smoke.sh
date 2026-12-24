@@ -785,7 +785,7 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   # tài khoản thử thay vì chỉ lấy bản ghi đầu. grep -q dừng ở dòng khớp đầu
   # tiên; timeout giới hạn thời gian chờ khi worker chưa gửi.
   check "khoá tạm sau lần sai thứ 5 phát cảnh báo lên topic alert" \
-    grep -q "\"user_id\":\"$smoke_user\"" <(redpanda_rpk topic consume alert --offset start --format '%v\n')
+    grep -qF "\"fields\":[\"user.uid\"],\"value\":\"$smoke_user\"" <(redpanda_rpk topic consume alert --offset start --format '%v\n')
   check "Alert Management ghi thành một cảnh báo khoá tạm, số lần 1" eventually 30 locked_alert_counts "$smoke_user" 1
   # Cùng cảnh báo đó phải ra tới trình duyệt: API Gateway → IAM → Alert Management
   # qua mTLS, với đúng bộ lọc "chưa đóng" mà trang Cảnh báo gửi. Mỗi cảnh báo trong

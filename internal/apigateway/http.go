@@ -67,8 +67,8 @@ const (
 // Option chỉnh một thiết lập tuỳ chọn của NewHandler.
 type Option func(*gateway)
 
-// WithClock thay đồng hồ của ngân sách đăng nhập bằng now. Dùng trong test để
-// điều khiển cửa sổ theo giây; khi chạy thật Gateway dùng time.Now.
+// WithClock thay đồng hồ của Gateway bằng now: ngân sách đăng nhập và việc gọi
+// một sự kiện là đã quá hạn lưu. Dùng trong test; khi chạy thật dùng time.Now.
 func WithClock(now func() time.Time) Option {
 	return func(g *gateway) { g.now = now }
 }

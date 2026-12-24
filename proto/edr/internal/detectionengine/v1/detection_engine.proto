@@ -316,6 +316,8 @@ message Match {
   google.protobuf.Timestamp event_time = 6; // Giờ phát sinh.
   google.protobuf.Timestamp matched_at = 7; // Giờ luật khớp.
   string alert_id = 8; // Rỗng khi chạy thử.
+  string rule_name = 9; // Tên hiện tại của luật, để hiện mà không phải hỏi thêm.
+  google.protobuf.Timestamp event_expires_at = 10; // Hạn lưu của sự kiện trong kho.
 }
 
 // Huỷ một lượt chạy thử.

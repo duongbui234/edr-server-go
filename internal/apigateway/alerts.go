@@ -21,6 +21,7 @@ import (
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	alerts "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
+	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -42,7 +43,11 @@ func (g *gateway) registerAlerts() {
 	g.protected(http.MethodGet, alerts.AlertsPath, alerts.AlertsRead, g.withAlerts(g.listAlerts))
 	g.protected(http.MethodGet, alerts.AlertSummaryPath, alerts.AlertsRead, g.withAlerts(g.summarizeAlerts)) // Cụ thể hơn AlertPath nên ServeMux chọn nó.
 	g.protected(http.MethodPost, alerts.AlertStatusPath, alerts.AlertsWrite, g.withAlerts(g.setAlertStatus))
+	g.protected(http.MethodPost, alerts.AlertExportPath, alerts.AlertsExport, g.withAlerts(g.exportAlerts))
 	g.protected(http.MethodGet, alerts.AlertPath, alerts.AlertsRead, g.withAlerts(g.getAlert))
+	// Hai tuyến đọc nội dung sự kiện nên đòi quyền đọc sự kiện.
+	g.protected(http.MethodGet, alerts.AlertEventsPath, events.EventsRead, g.withAlerts(g.getAlertEvents))
+	g.protected(http.MethodGet, alerts.AlertMatchesPath, events.EventsRead, g.withAlerts(g.getAlertMatches))
 }
 
 // withAlerts chỉ gọi next khi API Gateway đã được gắn client Alert Management; chưa
@@ -119,6 +124,7 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 		Agents:             make([]alertAgentJSON, 0, len(out.GetAgents())), // make thay vì nil để JSON là [] chứ không phải null.
 		AgentsOutsideScope: out.GetAgentsOutsideScope(),
 		Observables:        make([]alertObservableJSON, 0, len(out.GetObservables())),
+		Events:             make([]alertEventJSON, 0, len(out.GetEvents())),
 		Pulses:             make([]alertPulseJSON, 0, len(out.GetPulses())),
 		History:            make([]alertHistoryJSON, 0, len(out.GetHistory())),
 	}
@@ -128,18 +134,71 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 			ChangedBy: h.GetChangedBy(), ChangedAt: eventTime(h.GetChangedAt()),
 		})
 	}
+	ips := g.connectionIPs(r.Context(), adminActor(actor), out.GetAgents())
 	for _, a := range out.GetAgents() {
-		detail.Agents = append(detail.Agents, alertAgentJSON{
+		item := alertAgentJSON{
 			AgentID: a.GetAgentId(), GroupID: a.GetGroupId(), Hostname: a.GetHostname(), LastSeenAt: eventTime(a.GetLastSeenAt()),
-		})
+		}
+		if ips != nil {
+			ip := ips[a.GetAgentId()] // Rỗng khi Agent Management chưa biết IP của bản cài.
+			item.ConnectionIP = &ip
+		}
+		detail.Agents = append(detail.Agents, item)
 	}
 	for _, o := range out.GetObservables() {
 		detail.Observables = append(detail.Observables, alertObservableJSON{Name: o.GetName(), TypeID: o.GetTypeId(), Value: o.GetValue()})
+	}
+	for _, e := range out.GetEvents() {
+		detail.Events = append(detail.Events, alertEventJSON{
+			EventID: e.GetEventId(), AgentID: e.GetAgentId(), Time: eventTime(e.GetTime()), ExpiresAt: eventTime(e.GetExpiresAt()),
+			DispositionID: e.DispositionId, // nil thành null: chưa biết, khác "chỉ ghi nhận".
+		})
 	}
 	for _, p := range out.GetPulses() {
 		detail.Pulses = append(detail.Pulses, alertPulseJSON{ReceivedAt: eventTime(p.GetReceivedAt()), EventCount: p.GetEventCount()})
 	}
 	writeJSON(w, http.StatusOK, detail)
+}
+
+// connectionIPTimeout là hạn hỏi IP kết nối. IP chỉ là thông tin kèm theo, nên
+// Agent Management chậm không được làm trang chi tiết cảnh báo đứng theo.
+const connectionIPTimeout = 2 * time.Second
+
+// connectionIPs hỏi Agent Management IP kết nối của mọi bản cài trong một cảnh
+// báo bằng một lời gọi (06.1 "IP kết nối của Máy"). Agent Management lọc theo
+// phạm vi nhóm của actor.
+//
+// Tham số:
+//   - ctx:    hạn và tín hiệu huỷ của yêu cầu HTTP.
+//   - actor:  danh tính và phạm vi nhóm do Check trả.
+//   - agents: các dòng bản cài của hồ sơ; một bản cài đổi nhóm có hai dòng.
+//
+// Trả map agent_id tới IP; bản cài không có trong map là chưa biết IP. Trả nil
+// khi không hỏi được (chưa cấu hình, lỗi, quá hạn, Agent Management bản cũ), để
+// người xem phân biệt "chưa đọc được" với "chưa biết".
+func (g *gateway) connectionIPs(ctx context.Context, actor *am.AdminActor, agents []*alertsv1.AlertAgent) map[string]string {
+	ids := make([]string, 0, len(agents))
+	seen := make(map[string]bool, len(agents))
+	for _, a := range agents {
+		if !seen[a.GetAgentId()] {
+			seen[a.GetAgentId()] = true
+			ids = append(ids, a.GetAgentId())
+		}
+	}
+	if g.admin == nil || len(ids) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, connectionIPTimeout)
+	defer cancel()
+	out, err := g.admin.GetConnectionIps(ctx, &am.GetConnectionIpsRequest{Actor: actor, AgentIds: ids})
+	if err != nil {
+		return nil
+	}
+	ips := make(map[string]string, len(out.GetItems()))
+	for _, item := range out.GetItems() {
+		ips[item.GetAgentId()] = item.GetIp()
+	}
+	return ips
 }
 
 // machineAgents hỏi Agent Management mọi bản cài của một Máy mà người xem được
@@ -316,8 +375,18 @@ type alertDetailJSON struct {
 	Agents             []alertAgentJSON      `json:"agents"`               // Bản cài trong phạm vi, thấy gần nhất trước.
 	AgentsOutsideScope bool                  `json:"agents_outside_scope"` // true: còn Máy mà người xem không có quyền.
 	Observables        []alertObservableJSON `json:"observables"`          // Đối tượng tìm được.
+	Events             []alertEventJSON      `json:"events"`               // Sự kiện mẫu trong phạm vi, theo giờ phát sinh.
 	Pulses             []alertPulseJSON      `json:"pulses"`               // Bản tin gần nhất, mới trước.
 	History            []alertHistoryJSON    `json:"history"`              // Các lần đổi trạng thái, mới trước.
+}
+
+// alertEventJSON là một sự kiện mẫu của cảnh báo. Nội dung lấy riêng ở trang Sự kiện.
+type alertEventJSON struct {
+	EventID       string  `json:"event_id"`       // 64 ký tự hex.
+	AgentID       string  `json:"agent_id"`       // Bản cài gửi sự kiện.
+	Time          string  `json:"time"`           // Giờ phát sinh theo đồng hồ của Máy.
+	ExpiresAt     string  `json:"expires_at"`     // Hạn lưu của sự kiện trong kho.
+	DispositionID *uint32 `json:"disposition_id"` // Lớp bảo vệ trên máy đã làm gì; null khi không biết.
 }
 
 // alertHistoryJSON là một lần đổi trạng thái.
@@ -335,6 +404,9 @@ type alertAgentJSON struct {
 	GroupID    string `json:"group_id"`     // Nhóm lúc nhận sự kiện; rỗng khi bản tin không ghi.
 	Hostname   string `json:"hostname"`     // Tên Máy lúc đó; rỗng khi chưa biết.
 	LastSeenAt string `json:"last_seen_at"` // Lần thấy muộn nhất trên bản cài này.
+	// ConnectionIP là IP kết nối gần nhất của bản cài, không phải IP lúc sự kiện
+	// xảy ra. Rỗng khi chưa biết; null khi không đọc được từ Agent Management.
+	ConnectionIP *string `json:"connection_ip"`
 }
 
 // alertObservableJSON là một đối tượng: IP, tài khoản, tệp, hash.
@@ -382,6 +454,8 @@ func writeAlertError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusBadRequest, reason, "Chọn Cảnh báo sai thì phải ghi lý do.")
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
+	case code == codes.FailedPrecondition && reason == alerts.ExportTooLargeReason:
+		writeError(w, id, http.StatusUnprocessableEntity, reason, fmt.Sprintf("Tệp xuất quá %d MiB. Hãy chọn ít cảnh báo hơn.", alerts.MaxExportBytes>>20))
 	case code == codes.DeadlineExceeded && reason == alerts.TimeoutReason:
 		writeError(w, id, http.StatusServiceUnavailable, reason, fmt.Sprintf("Lượt đọc cảnh báo vượt quá %d giây.", int(alerts.QueryTimeout.Seconds())))
 	default:

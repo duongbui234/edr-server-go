@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # make lab-load: ba bài thử tải mốc 2B (ticket 19 Phase 2, kế hoạch "Thử tải
-# Phase 2B", Q30–Q33), mỗi bài trên một project Compose tạm riêng:
+# Phase 2B", Q30–Q33) và một bài thử tải phát hiện (ticket 20 Phase 3; LLD 06.16
+# mục 13, ca 5), mỗi bài trên một project Compose tạm riêng:
 #   steady      100 Agent, 2 sự kiện/giây mỗi Agent, 15 phút.
 #   network     99 Agent bị ngắt mạng 5 phút (docker network disconnect khỏi
 #               mạng backend), một Agent ở container khác gửi đều suốt bài.
 #   clickhouse  100 Agent gửi đều, ClickHouse dừng 5 phút rồi chạy lại.
+#   detection   tải như steady, trong khi 50 luật lọc và 10 luật đếm đang bật.
+#               Đạt khi luật chậm nhất trễ dưới 10 giây, không có khoảng trống
+#               phát hiện, và Ack, tra cứu vẫn đạt ngưỡng của bài steady.
 # Bài có sự cố phát 1 phút trước, 5 phút trong và 5 phút sau sự cố, để thấy
 # hệ thống bắt kịp trong 5 phút khi Agent vẫn phát.
 #
@@ -19,10 +23,13 @@
 # bị xoá sau bài.
 #
 # Biến môi trường (mặc định theo kế hoạch):
-#   EDR_LOAD_TESTS            các bài, cách nhau bằng dấu cách ("steady network clickhouse")
+#   EDR_LOAD_TESTS            các bài, cách nhau bằng dấu cách ("steady network clickhouse detection")
 #   EDR_LOAD_AGENTS           số Agent (100)
 #   EDR_LOAD_RATE             sự kiện/giây mỗi Agent (2)
-#   EDR_LOAD_STEADY_SECONDS   thời gian bài steady (900)
+#   EDR_LOAD_STEADY_SECONDS   thời gian bài steady và detection (900)
+#   EDR_LOAD_FILTER_RULES     số luật lọc của bài detection (50; trần 200)
+#   EDR_LOAD_COUNT_RULES      số luật đếm của bài detection (10; trần 50). Mười luật
+#                             đầu chạy mỗi 5 giây, phần còn lại mỗi 60 giây.
 #   EDR_LOAD_BEFORE_SECONDS, EDR_LOAD_FAULT_SECONDS, EDR_LOAD_AFTER_SECONDS
 #                             trước, trong, sau sự cố (60, 300, 300)
 #   EDR_LOAD_LAB_PROJECT      tiền tố project Compose (edr-load-<pid>); project
@@ -35,13 +42,15 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-read -r -a tests <<<"${EDR_LOAD_TESTS:-steady network clickhouse}"
+read -r -a tests <<<"${EDR_LOAD_TESTS:-steady network clickhouse detection}"
 agents="${EDR_LOAD_AGENTS:-100}"
 rate="${EDR_LOAD_RATE:-2}"
 steady_seconds="${EDR_LOAD_STEADY_SECONDS:-900}"
 before_seconds="${EDR_LOAD_BEFORE_SECONDS:-60}"
 fault_seconds="${EDR_LOAD_FAULT_SECONDS:-300}"
 after_seconds="${EDR_LOAD_AFTER_SECONDS:-300}"
+filter_rules="${EDR_LOAD_FILTER_RULES:-50}"
+count_rules="${EDR_LOAD_COUNT_RULES:-10}"
 project_base="${EDR_LOAD_LAB_PROJECT:-edr-load-$$}"
 # Mỗi bài xoá cả volume của project <tiền tố>-<bài> khi kết thúc: tên trùng
 # lab làm việc sẽ xoá dữ liệu của nó, nên dừng trước khi đụng Docker (review
@@ -66,11 +75,53 @@ for tool in jq curl docker flock; do
   command -v "$tool" >/dev/null || { echo "lab-load cần $tool" >&2; exit 1; }
 done
 for t in "${tests[@]}"; do
-  [[ "$t" == steady || "$t" == network || "$t" == clickhouse ]] ||
-    { echo "bài không có: $t (steady, network, clickhouse)" >&2; exit 1; }
+  [[ "$t" == steady || "$t" == network || "$t" == clickhouse || "$t" == detection ]] ||
+    { echo "bài không có: $t (steady, network, clickhouse, detection)" >&2; exit 1; }
 done
 ((agents >= 2)) || { echo "EDR_LOAD_AGENTS phải từ 2 (bài network cần một Agent gửi đều)" >&2; exit 1; }
 mkdir -p "$out_root"
+
+# filter_query in truy vấn của luật lọc thứ $1. Năm luật đầu khớp đều đặn với tải
+# của bộ sinh (internal/agentsim/load_content.go), để đường ghi kết quả, cooldown và
+# outbox cũng chịu tải. Phần còn lại không khớp gì nhưng vẫn phải đọc trường trong
+# JSON của từng lớp sự kiện, như đa số luật thật.
+filter_query() {
+  case "$1" in
+  1) echo 'class_uid=3002 activity_id=1 status_id=2 user.name="*administrator"' ;;
+  2) echo 'class_uid=3002 activity_id=1 status_id=2 src_endpoint.ip="203.0.113.5"' ;;
+  3) echo 'class_uid=1007 activity_id=1 process.cmd_line="*--lab*"' ;;
+  4) echo 'class_uid=4001 dst_endpoint.port=443' ;;
+  5) echo 'class_uid=1006 job.name="LabJob"' ;;
+  *)
+    local -a quiet=(
+      "class_uid=1007 activity_id=1 process.cmd_line=\"*khong-co-$1*\""
+      "class_uid=1007 activity_id=1 process.name=\"khong-co-$1.exe\""
+      "class_uid=1001 file.path=\"*khong-co-$1*\""
+      "class_uid=1005 module.file.path=\"*khong-co-$1*\""
+      "class_uid=4001 dst_endpoint.ip=\"203.0.113.$(($1 % 250))\""
+      "class_uid=3002 user.name=\"*khong-co-$1*\""
+      "class_uid=201004 win_service.cmd_line=\"*khong-co-$1*\""
+      "class_uid=1006 job.cmd_line=\"*khong-co-$1*\""
+    )
+    echo "${quiet[$(($1 % ${#quiet[@]}))]}"
+    ;;
+  esac
+}
+
+# Truy vấn của luật đếm, cửa sổ 10 phút. Tải có khoảng 25 lần đăng nhập sai mỗi
+# giây từ bốn IP, nên phần lớn ngưỡng bị vượt như đang có đợt dò mật khẩu.
+count_queries=(
+  'class_uid=3002 activity_id=1 status_id=2 | stats count by src_endpoint.ip | where count >= 10'
+  'class_uid=3002 activity_id=1 status_id=2 | stats count by src_endpoint.ip | where count >= 100'
+  'class_uid=3002 activity_id=1 status_id=2 | stats count by src_endpoint.ip | where count >= 500'
+  'class_uid=3002 activity_id=1 status_id=2 | stats count by user.name | where count >= 10'
+  'class_uid=3002 activity_id=1 status_id=2 | stats count by user.name | where count >= 100'
+  'class_uid=3002 activity_id=1 status_id=2 | stats count by user.name | where count >= 500'
+  'class_uid=3002 activity_id=1 status_id=1 | stats count by user.name | where count >= 500'
+  'class_uid=3002 activity_id=1 status_id=2 user.name="*administrator" | stats count by src_endpoint.ip | where count >= 50'
+  'class_uid=1007 activity_id=1 | stats count by device.hostname | where count >= 100'
+  'class_uid=4001 | stats count by dst_endpoint.ip | where count >= 500'
+)
 
 # now_ms in giờ hiện tại theo mili giây Unix (đồng hồ máy chủ, cũng là đồng
 # hồ của mọi container trong lab).
@@ -95,7 +146,7 @@ run_test() (
   tmp="$(mktemp -d)"
   local env_file="$tmp/deploy/compose/.env" override="$tmp/override.yaml"
   local -a compose=(docker compose -p "$project" --env-file "$env_file" -f "$root/deploy/compose/compose.yaml" -f "$override")
-  local stop_file="$tmp/stop" sampler_pid=""
+  local stop_file="$tmp/stop" sampler_pid="" lag_pid=""
   mkdir -p "$dir"
 
   # cleanup dừng bộ lấy mẫu, gỡ container one-off (kể cả Agent đang chạy),
@@ -104,6 +155,7 @@ run_test() (
     local status=$?
     touch "$stop_file"
     if [[ -n "$sampler_pid" ]]; then wait "$sampler_pid" 2>/dev/null || true; fi
+    if [[ -n "$lag_pid" ]]; then wait "$lag_pid" 2>/dev/null || true; fi
     if [[ -f "$override" && -f "$env_file" ]]; then
       if ((status != 0)); then
         "${compose[@]}" logs --tail 60 --no-color >"$dir/compose-tail.log" 2>&1 || true
@@ -129,6 +181,20 @@ run_test() (
   clickhouse_sql() {
     "${compose[@]}" exec -T -e CLICKHOUSE_PASSWORD="$EDR_CLICKHOUSE_PASSWORD" clickhouse \
       clickhouse-client --host 127.0.0.1 --user "$EDR_CLICKHOUSE_USER" -q "$1"
+  }
+
+  # psql_detection chạy câu SQL $1 trên database của Detection engine bằng tài
+  # khoản quản trị của lab; cột cách nhau bằng tab.
+  psql_detection() {
+    "${compose[@]}" exec -T -e PGPASSWORD="$EDR_POSTGRES_PASSWORD" postgres \
+      psql -h 127.0.0.1 -U postgres -d edr_detection_engine -v ON_ERROR_STOP=1 -tA -F $'\t' -c "$1"
+  }
+
+  # detection_metrics in /metrics của Detection engine. Cổng số đo không mở ra máy
+  # chủ, và image của service không có công cụ nào, nên hỏi từ container
+  # Prometheus trên mạng data.
+  detection_metrics() {
+    "${compose[@]}" exec -T prometheus wget -qO- -T 5 http://detection-engine:9090/metrics
   }
 
   # redpanda_rpk chạy rpk bằng danh tính cấp quyền của lab qua TLS và SCRAM
@@ -168,6 +234,50 @@ run_test() (
       console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data-binary @- \
         -o /dev/null -w '%{http_code}' "$base/api/v1/auth/password/change" | grep -qx 204 || return 1
     echo "$final"
+  }
+
+  # rule_call gọi API của trang Luật bằng phiên Administrator: POST $1 với thân
+  # JSON $2, in phản hồi.
+  rule_call() {
+    console_curl -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -H 'Content-Type: application/json' \
+      --data-binary "$2" "$base$1"
+  }
+
+  # enable_rule tạo luật tên $1, truy vấn $2, chu kỳ $3 giây, cửa sổ đếm $4 giây
+  # (0 là luật lọc) như người của SOC gõ ở console, rồi bật thẳng sang Bật cảnh
+  # báo. Trả 1 khi API từ chối, kèm phản hồi.
+  enable_rule() {
+    local body out id seq
+    body="$(NAME="$1" QUERY="$2" jq -cn --argjson every "$3" --argjson window "$4" \
+      '{name: env.NAME, description: "Luật của bài thử tải phát hiện.", query: env.QUERY,
+        every_seconds: $every, window_seconds: $window, alert_per_event: false, entity_fields: [],
+        group_seconds: 86400, cooldown_seconds: 300, severity_id: 3, risk_score: 50, attack: []}')" || return 1
+    out="$(rule_call /api/v1/rules "$body")" || return 1
+    id="$(jq -er '.rule_id' <<<"$out")" || { echo "[$test] không tạo được luật $1: $out" >&2; return 1; }
+    seq="$(jq -er '.change_seq' <<<"$out")" || return 1
+    # confirm_untrialled: luật chưa chạy thử lần nào, API đòi xác nhận.
+    out="$(rule_call "/api/v1/rules/$id/mode" "{\"change_seq\":$seq,\"mode\":\"alert\",\"confirm_untrialled\":true}")" || return 1
+    jq -e '.mode == "alert"' <<<"$out" >/dev/null || { echo "[$test] không bật được luật $1: $out" >&2; return 1; }
+  }
+
+  # sample_lag ghi mỗi 2 giây một dòng vào lag.tsv: giờ, độ trễ của luật chậm
+  # nhất, độ trễ mốc đọc an toàn, số bản tin chờ gửi, tuổi bản tin chờ lâu nhất.
+  # Hỏi không được thì các cột để trống, load-report tính là thiếu số đo. Dừng khi
+  # có tệp $stop_file.
+  sample_lag() {
+    set +e
+    local ts body
+    while [[ ! -e "$stop_file" ]]; do
+      ts="$(now_ms)"
+      body="$(detection_metrics 2>/dev/null)"
+      awk -v ts="$ts" '
+        $1 == "edr_detection_scan_lag_seconds" { scan = $2 }
+        $1 == "edr_detection_horizon_lag_seconds" { horizon = $2 }
+        $1 == "edr_detection_outbox_waiting" { waiting = $2 }
+        $1 == "edr_detection_outbox_oldest_seconds" { oldest = $2 }
+        END { printf "%s\t%s\t%s\t%s\t%s\n", ts, scan, horizon, waiting, oldest }' <<<"$body" >>"$dir/lag.tsv"
+      sleep 2
+    done
   }
 
   # sim_run chạy agent-sim trên mạng Compose với thư mục kết quả $2 mount ở
@@ -264,7 +374,9 @@ YAML
   "${compose[@]}" build agent-sim >>"$dir/setup.log" 2>&1
   "${compose[@]}" up -d --build --wait --wait-timeout 300 >>"$dir/setup.log" 2>&1
   local svc deadline=$((SECONDS + 120))
-  for svc in agent-management agent-gateway identity-access event-search api-gateway; do
+  local -a services=(agent-management agent-gateway identity-access event-search api-gateway)
+  if [[ "$test" == detection ]]; then services+=(detection-engine); fi
+  for svc in "${services[@]}"; do
     until "${compose[@]}" exec -T "$svc" "/app/edr-$svc" healthcheck >/dev/null 2>&1; do
       ((SECONDS < deadline)) || { echo "[$test] $svc chưa sẵn sàng" >&2; return 1; }
       sleep 1
@@ -293,6 +405,20 @@ YAML
     { echo "[$test] không thêm được dải $backend_subnet vào chính sách đăng nhập" >&2; return 1; }
   "${compose[@]}" cp api-gateway:/etc/edr/console-tls/tls.crt "$dir/console.crt" >/dev/null 2>&1
 
+  # Bài detection bật luật trước khi phát, để mọi luật quét từ bản ghi đầu tiên.
+  if [[ "$test" == detection ]]; then
+    local n every
+    echo "[$test] bật $filter_rules luật lọc và $count_rules luật đếm"
+    for ((n = 1; n <= filter_rules; n++)); do
+      enable_rule "Tải lọc $n" "$(filter_query "$n")" 1 0
+    done
+    for ((n = 1; n <= count_rules; n++)); do
+      # Chỉ 10 luật đếm được chạy dày hơn 60 giây (06.16 mục 4.7).
+      every=$((n <= 10 ? 5 : 60))
+      enable_rule "Tải đếm $n" "${count_queries[$(((n - 1) % ${#count_queries[@]}))]}" "$every" 600
+    done
+  fi
+
   # Hai nhóm Agent của bài: network tách 99 Agent bị ngắt (cut) và một Agent
   # gửi đều (steady) vào hai container; bài khác một container (all).
   local -a runs firsts counts
@@ -301,8 +427,8 @@ YAML
   else
     runs=(all); firsts=(1); counts=("$agents")
   fi
-  local duration=$((before_seconds + fault_seconds + after_seconds))
-  if [[ "$test" == steady ]]; then duration="$steady_seconds"; fi
+  local duration=$((before_seconds + fault_seconds + after_seconds)) faulty=1
+  if [[ "$test" == steady || "$test" == detection ]]; then duration="$steady_seconds" faulty=0; fi
 
   local i reader_pw
   echo "[$test] đăng ký $agents Agent"
@@ -333,6 +459,10 @@ YAML
   done
   sample_resources &
   sampler_pid=$!
+  if [[ "$test" == detection ]]; then
+    sample_lag &
+    lag_pid=$!
+  fi
 
   local fault_start=0 fault_end=0
   {
@@ -346,9 +476,13 @@ YAML
     echo "HOST_MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
     echo "HOST_LOAD_BEFORE=$(cut -d' ' -f1-3 /proc/loadavg)"
     echo "COMMIT=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    if [[ "$test" == detection ]]; then
+      echo "RULES_FILTER=$filter_rules"
+      echo "RULES_COUNT=$count_rules"
+    fi
   } >"$dir/meta.env"
   echo "[$test] phát từ $start_at trong $duration giây"
-  if [[ "$test" != steady ]]; then
+  if ((faulty)); then
     sleep_until $((start + before_seconds))
     fault_start="$(now_ms)"
     if [[ "$test" == network ]]; then
@@ -408,6 +542,29 @@ YAML
   touch "$stop_file"
   wait "$sampler_pid" 2>/dev/null || true
   sampler_pid=""
+  if [[ "$test" == detection ]]; then
+    wait "$lag_pid" 2>/dev/null || true
+    lag_pid=""
+    # Chờ vòng quét và vòng gửi làm nốt phần cuối, rồi xuất kết quả khớp trước khi
+    # xuất kho, để sự kiện nào đã khớp cũng có mặt trong store.tsv.
+    sleep 10
+    psql_detection "SELECT encode(m.event_id, 'hex'), (extract(epoch FROM m.matched_at) * 1000)::bigint
+      FROM rule_match m JOIN rule r USING (rule_id)
+      JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
+      WHERE m.scope = 'alert' AND v.window_seconds = 0 AND v.every_seconds = 1" >"$dir/matches.tsv"
+    detection_metrics >"$dir/detection-metrics.txt"
+    local running_filter running_count gaps
+    IFS=$'\t' read -r running_filter running_count < <(psql_detection "SELECT
+        count(*) FILTER (WHERE v.window_seconds = 0), count(*) FILTER (WHERE v.window_seconds > 0)
+      FROM rule r JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
+      WHERE r.deleted_at IS NULL AND r.mode = 'alert' AND v.language <> 'none'")
+    gaps="$(psql_detection "SELECT count(*) FROM scan_task WHERE kind = 'gap'")"
+    {
+      echo "RULES_FILTER_RUNNING=$running_filter"
+      echo "RULES_COUNT_RUNNING=$running_count"
+      echo "GAPS=$gaps"
+    } >>"$dir/meta.env"
+  fi
   clickhouse_sql "SELECT event_id, agent_id, queue_epoch, record_seq, toUnixTimestamp64Milli(min(time)),
       toUnixTimestamp64Milli(min(ingest_time)), toUnixTimestamp64Milli(min(received_at)), count()
     FROM edr.events GROUP BY event_id, agent_id, queue_epoch, record_seq FORMAT TSV" >"$dir/store.tsv"

@@ -82,7 +82,7 @@ test("trang Luật hiện mỗi luật cùng truy vấn, phiên bản, cách g�
   const atHost = page.getByRole("row", { name: /Cảnh báo tại máy/ });
   await expect(atHost).toContainText("Hệ thống");
   await expect(atHost).toContainText("Chạy thử");
-  await expect(atHost).toContainText("Theo Máy, finding_info.types");
+  await expect(atHost).toContainText("Theo Máy, Loại phát hiện");
   await expect(atHost).toContainText("Lấy từ sự kiện");
 });
 
@@ -215,7 +215,7 @@ function alertOf(edit: Partial<AlertDetail>): AlertDetail {
     attack: [], severity_id: 4, risk_score: 70, entity_fields: ["edr.agent_id"], entity_value: "7dcff4ce-88bf-463e-8482-e9bf56ed7af1",
     event_count: 1, partial: false, first_seen_at: now, last_seen_at: now, last_received_at: now, status: "new", status_seq: 1,
     events_after_close: null, still_active: false, account_name: "", agent_count: 1, latest_hostname: "KT-05",
-    description: "", agents: [], agents_outside_scope: false, observables: [], pulses: [], history: [], ...edit,
+    description: "", agents: [], agents_outside_scope: false, observables: [], events: [], pulses: [], history: [], ...edit,
   };
 }
 

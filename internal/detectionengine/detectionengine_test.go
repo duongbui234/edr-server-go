@@ -320,3 +320,51 @@ func TestStoreQuotaCoversTwoEngines(t *testing.T) {
 	perEngine := filterLanes + countLanes + historyLanes + 1
 	require.GreaterOrEqual(t, config.Limit, 2*perEngine)
 }
+
+// TestForwardRulesWaitForStore kiểm kho chưa lên lúc khởi động không làm mất hai luật
+// đi kèm: engine thử lại, lượt treo tự dừng, và tạo được rồi thì thôi.
+func TestForwardRulesWaitForStore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var out strings.Builder
+		var runs atomic.Int64
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runForwardRules(t.Context(), func(ctx context.Context) (int, error) {
+				switch runs.Add(1) {
+				case 1:
+					return 0, errors.New("kho chưa lên")
+				case 2:
+					<-ctx.Done() // Kho nhận lời gọi rồi không trả lời.
+					return 0, ctx.Err()
+				}
+				return 2, nil
+			}, slog.New(slog.NewTextHandler(&out, nil)))
+		}()
+		<-done // Vòng không tự dừng thì synctest báo bế tắc.
+		require.EqualValues(t, 3, runs.Load())
+		require.Equal(t, 2, strings.Count(out.String(), "chưa tạo được luật chuyển thẳng"))
+		require.Contains(t, out.String(), "count=2")
+	})
+}
+
+// TestForwardRulesStopWithService kiểm dịch vụ dừng trong lúc kho chưa lên thì vòng
+// thoát ngay, không ghi lỗi huỷ.
+func TestForwardRulesStopWithService(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		var out strings.Builder
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runForwardRules(ctx, func(ctx context.Context) (int, error) {
+				<-ctx.Done()
+				return 0, ctx.Err()
+			}, slog.New(slog.NewTextHandler(&out, nil)))
+		}()
+		synctest.Wait()
+		stop()
+		<-done
+		require.Empty(t, out.String())
+	})
+}
