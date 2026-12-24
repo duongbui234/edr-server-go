@@ -2735,19 +2735,22 @@ func (x *ListIocListsResponse) GetLists() []*IocList {
 
 // Một danh sách IoC.
 type IocList struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ListId        string                 `protobuf:"bytes,1,opt,name=list_id,json=listId,proto3" json:"list_id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Revision      int32                  `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`                      // Gửi lại khi nhập tiếp.
-	FileName      string                 `protobuf:"bytes,4,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`       // Tệp của lần nhập gần nhất.
-	ImportedBy    string                 `protobuf:"bytes,5,opt,name=imported_by,json=importedBy,proto3" json:"imported_by,omitempty"` // Tên đăng nhập người nhập gần nhất.
-	ImportedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=imported_at,json=importedAt,proto3" json:"imported_at,omitempty"`
-	Active        int32                  `protobuf:"varint,7,opt,name=active,proto3" json:"active,omitempty"` // Đang được đối chiếu.
-	Expired       int32                  `protobuf:"varint,8,opt,name=expired,proto3" json:"expired,omitempty"`
-	Revoked       int32                  `protobuf:"varint,9,opt,name=revoked,proto3" json:"revoked,omitempty"`
-	Excluded      int32                  `protobuf:"varint,10,opt,name=excluded,proto3" json:"excluded,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ListId     string                 `protobuf:"bytes,1,opt,name=list_id,json=listId,proto3" json:"list_id,omitempty"`
+	Name       string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Revision   int32                  `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`                      // Gửi lại khi nhập tiếp.
+	FileName   string                 `protobuf:"bytes,4,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`       // Tệp của lần nhập gần nhất.
+	ImportedBy string                 `protobuf:"bytes,5,opt,name=imported_by,json=importedBy,proto3" json:"imported_by,omitempty"` // Tên đăng nhập người nhập gần nhất.
+	ImportedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=imported_at,json=importedAt,proto3" json:"imported_at,omitempty"`
+	Active     int32                  `protobuf:"varint,7,opt,name=active,proto3" json:"active,omitempty"` // Đang được đối chiếu.
+	Expired    int32                  `protobuf:"varint,8,opt,name=expired,proto3" json:"expired,omitempty"`
+	Revoked    int32                  `protobuf:"varint,9,opt,name=revoked,proto3" json:"revoked,omitempty"`
+	Excluded   int32                  `protobuf:"varint,10,opt,name=excluded,proto3" json:"excluded,omitempty"`
+	// Đối chiếu lùi của các giá trị đang có trong danh sách (06.17 mục 8).
+	RetroRemainingSeconds int64 `protobuf:"varint,11,opt,name=retro_remaining_seconds,json=retroRemainingSeconds,proto3" json:"retro_remaining_seconds,omitempty"` // Đoạn còn phải tìm của việc lùi chậm nhất; 0 khi không còn việc đang chạy.
+	RetroIncomplete       bool  `protobuf:"varint,12,opt,name=retro_incomplete,json=retroIncomplete,proto3" json:"retro_incomplete,omitempty"`                     // Có đoạn lùi quá nhiều kết quả đang chờ người quyết.
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *IocList) Reset() {
@@ -2848,6 +2851,20 @@ func (x *IocList) GetExcluded() int32 {
 		return x.Excluded
 	}
 	return 0
+}
+
+func (x *IocList) GetRetroRemainingSeconds() int64 {
+	if x != nil {
+		return x.RetroRemainingSeconds
+	}
+	return 0
+}
+
+func (x *IocList) GetRetroIncomplete() bool {
+	if x != nil {
+		return x.RetroIncomplete
+	}
+	return false
 }
 
 // Bộ lọc trang IoC. Trường rỗng là không lọc.
@@ -3986,7 +4003,7 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\x13ListIocListsRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\"V\n" +
 	"\x14ListIocListsResponse\x12>\n" +
-	"\x05lists\x18\x01 \x03(\v2(.edr.internal.detectionengine.v1.IocListR\x05lists\"\xb5\x02\n" +
+	"\x05lists\x18\x01 \x03(\v2(.edr.internal.detectionengine.v1.IocListR\x05lists\"\x98\x03\n" +
 	"\aIocList\x12\x17\n" +
 	"\alist_id\x18\x01 \x01(\tR\x06listId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -4000,7 +4017,9 @@ const file_edr_internal_detectionengine_v1_detection_engine_proto_rawDesc = "" +
 	"\aexpired\x18\b \x01(\x05R\aexpired\x12\x18\n" +
 	"\arevoked\x18\t \x01(\x05R\arevoked\x12\x1a\n" +
 	"\bexcluded\x18\n" +
-	" \x01(\x05R\bexcluded\"\x84\x02\n" +
+	" \x01(\x05R\bexcluded\x126\n" +
+	"\x17retro_remaining_seconds\x18\v \x01(\x03R\x15retroRemainingSeconds\x12)\n" +
+	"\x10retro_incomplete\x18\f \x01(\bR\x0fretroIncomplete\"\x84\x02\n" +
 	"\x15ListIocEntriesRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x17\n" +
 	"\alist_id\x18\x02 \x01(\tR\x06listId\x12\x12\n" +

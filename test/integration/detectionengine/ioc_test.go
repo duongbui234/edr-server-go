@@ -1008,3 +1008,175 @@ func TestCleanupDropsOldPerIndicatorCounters(t *testing.T) {
 	require.Equal(t, 1, ruleDay(t, l, "alert:"+ipTwo), "hôm qua theo UTC có thể vẫn là ngày phát hiện đang chạy")
 	require.Equal(t, 1, ruleDay(t, l, "alert:"+ipThree))
 }
+
+// retroLot nhận một việc của làn quét bù và đọc các giá trị nó phải tìm, như vòng quét.
+func retroLot(t *testing.T, l *lab) (*ledger.Lot, []string) {
+	t.Helper()
+	lot := l.claim(t, ledger.Backfill)
+	iocs, err := l.Indicators(t.Context(), lot)
+	require.NoError(t, err)
+	return lot, slices.Sorted(maps.Keys(iocs))
+}
+
+// retroValues trả giá trị phải tìm của mỗi khoảng trống lý do reason, mỗi khoảng một chuỗi.
+func retroValues(t *testing.T, l *lab, reason string) []string {
+	t.Helper()
+	return l.kept(t, `SELECT coalesce((SELECT string_agg(r.value, ',' ORDER BY r.value) FROM ioc_retro AS r WHERE r.task_id = g.task_id), '')
+		FROM scan_task AS g WHERE g.kind = 'gap' AND g.reason = '`+reason+`' ORDER BY g.scan_from, g.scan_to`)
+}
+
+// Việc đối chiếu lùi phủ đúng 7 ngày ngay trước mốc của lượt quét mới, và chỉ tìm các giá trị
+// trước đó chưa hiệu lực. Khoảng trống lý do khác của luật IoC dùng cả danh sách (06.17 mục 5.1).
+func TestIocRetroLooksOnlyForTheNewValues(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	api.imported(t, "A", 0, csvFile("value", ipOne))
+	api.imported(t, "B", 0, csvFile("value", ipOne, ipTwo)) // ipOne đã hiệu lực: không lùi lại nó.
+	require.ElementsMatch(t, []string{ipOne, ipTwo}, retroValues(t, l, "ioc"))
+	for _, task := range l.tasks(t, ledger.IocRuleID, "gap") {
+		require.Equal(t, mark.AddDate(0, 0, -7), task.From)
+		require.Equal(t, mark, task.To, "không hở, không chồng với lượt quét mới")
+	}
+	_, first := retroLot(t, l)
+	_, second := retroLot(t, l)
+	require.ElementsMatch(t, []string{ipOne, ipTwo}, []string{strings.Join(first, ","), strings.Join(second, ",")})
+
+	l.addGap(t, ledger.IocRuleID, "manual", "active", mark.Add(-time.Hour), mark)
+	_, all := retroLot(t, l)
+	require.Equal(t, []string{ipTwo, ipOne}, all)
+}
+
+// Thu hồi một giá trị lúc đang đối chiếu lùi: lát đang đọc bị bỏ, và phần còn lại không tìm
+// giá trị đó nữa.
+func TestIocRetroStopsLookingForARevokedValue(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	api.imported(t, "A", 0, csvFile("value", ipOne))
+	lot, looked := retroLot(t, l)
+	require.Equal(t, []string{ipOne}, looked)
+	s := l.slice(t, lot)
+	_, err := api.revoke(t, analyst(), ipOne, "nhầm")
+	require.NoError(t, err)
+
+	require.NoError(t, l.Commit(t.Context(), lot, l.seq(t), s, eventread.Result{Matches: []eventread.Match{iocHit(ipOne, -60)}}))
+
+	require.Zero(t, l.matched(t, ledger.IocRuleID))
+	again, looked := retroLot(t, l)
+	require.Empty(t, looked)
+	require.NoError(t, l.Commit(t.Context(), again, l.seq(t), l.slice(t, again), eventread.Result{}))
+}
+
+// Luật tạm dừng thì việc đối chiếu lùi chờ; chạy lại thì chạy (ticket 42).
+func TestIocRetroWaitsWhileTheRuleIsPaused(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	current := func() *dev1.Rule {
+		rules := api.list(t)
+		i := slices.IndexFunc(rules, func(r *dev1.Rule) bool { return r.GetRuleId() == ledger.IocRuleID.String() })
+		require.GreaterOrEqual(t, i, 0)
+		return rules[i]
+	}
+	_, err := api.setMode(t, analyst(), current(), dev1.RuleMode_RULE_MODE_PAUSED)
+	require.NoError(t, err)
+	api.imported(t, "A", 0, csvFile("value", ipOne))
+
+	l.due(t)
+	lot, err := l.Claim(t.Context(), ledger.Backfill)
+	require.NoError(t, err)
+	require.Nil(t, lot, "tạm dừng thì chưa đối chiếu lùi")
+
+	// Nhập tệp đổi số thay đổi của luật, nên đọc lại luật trước khi bật.
+	_, err = api.setMode(t, analyst(), current(), dev1.RuleMode_RULE_MODE_ALERT)
+	require.NoError(t, err)
+	_, looked := retroLot(t, l)
+	require.Equal(t, []string{ipOne}, looked)
+}
+
+// Phần quá nhiều kết quả của đối chiếu lùi thành khoảng trống chờ người quyết mang đúng giá
+// trị của việc mẹ. Hai việc lùi khác giá trị không nối vào một khoảng, không thì quét bù
+// khoảng đó bỏ sót giá trị của việc kia.
+func TestIocRetroOverflowKeepsItsValues(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	compact := func(lot *ledger.Lot) eventread.Slice {
+		s := l.slice(t, lot)
+		s.Compact, s.To = true, s.From.Add(5*time.Minute)
+		require.NoError(t, l.Commit(t.Context(), lot, l.seq(t), s, eventread.Result{}))
+		return s
+	}
+	api.imported(t, "A", 0, csvFile("value", ipOne))
+	lot, _ := retroLot(t, l)
+	compact(lot)
+	lot, _ = retroLot(t, l)
+	second := compact(lot) // Lát kế tiếp nối vào khoảng vừa ghi.
+	require.Equal(t, []string{ipOne}, retroValues(t, l, "overflow"))
+
+	// Việc lùi thứ hai, khác giá trị, bắt đầu đúng nơi khoảng trống kia kết thúc.
+	l.exec(t, `UPDATE scan_task SET state = 'done' WHERE reason = 'ioc'`)
+	api.imported(t, "B", 0, csvFile("value", ipTwo))
+	l.exec(t, `UPDATE scan_task SET scan_from = $1 WHERE reason = 'ioc' AND state = 'active'`, second.To)
+	lot, _ = retroLot(t, l)
+	compact(lot)
+
+	require.Equal(t, []string{ipOne, ipTwo}, retroValues(t, l, "overflow"))
+
+	// Người chọn quét bù một khoảng: chỉ tìm giá trị của khoảng đó.
+	l.exec(t, `UPDATE scan_task SET state = 'done' WHERE reason = 'ioc'`)
+	l.exec(t, `UPDATE scan_task SET state = 'active' WHERE reason = 'overflow' AND scan_from = $1`, mark.AddDate(0, 0, -7))
+	_, looked := retroLot(t, l)
+	require.Equal(t, []string{ipOne}, looked)
+}
+
+// Gỡ chặn sau khôi phục thì luật IoC xét lại phần vừa gỡ của 7 ngày qua, vì đối chiếu lùi
+// không đọc được phần đang bị chặn dù nó có trước khi bật luật (06.17 mục 5.1).
+func TestIocReleasedRangesAreRereadForSevenDays(t *testing.T) {
+	t.Parallel()
+	l, _ := iocLab(t)
+	l.sync(t, blocked(t, [2]int64{1, 10}))
+
+	l.sync(t, blocked(t))
+
+	gaps := l.tasks(t, ledger.IocRuleID, "gap")
+	require.Len(t, gaps, 1)
+	require.Equal(t, "released", gaps[0].Reason)
+	require.Equal(t, mark.AddDate(0, 0, -7), gaps[0].From)
+	require.Equal(t, mark, gaps[0].To)
+}
+
+// Trang IoC thấy mỗi danh sách còn phải tìm lùi bao lâu, và còn đoạn nào chờ người quyết; số
+// đo cộng phần còn lại của mọi việc lùi.
+func TestIocRetroProgressByListAndMetric(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	progress := func() (map[string]time.Duration, map[string]bool, time.Duration) {
+		lists, err := l.IocLists(t.Context())
+		require.NoError(t, err)
+		remaining, incomplete := map[string]time.Duration{}, map[string]bool{}
+		for _, list := range lists {
+			remaining[list.Name], incomplete[list.Name] = list.RetroRemaining, list.RetroIncomplete
+		}
+		backlog, err := l.Backlog(t.Context())
+		require.NoError(t, err)
+		return remaining, incomplete, backlog.Retro
+	}
+	const week = 7 * 24 * time.Hour
+	api.imported(t, "A", 0, csvFile("value", ipOne))
+	api.imported(t, "B", 0, csvFile("value", ipTwo))
+	l.exec(t, `UPDATE scan_task SET scan_from = $2 WHERE reason = 'ioc'
+		AND task_id IN (SELECT task_id FROM ioc_retro WHERE value = $1)`, ipTwo, mark.Add(-24*time.Hour))
+
+	remaining, incomplete, total := progress()
+	require.Equal(t, map[string]time.Duration{"A": week, "B": 24 * time.Hour}, remaining)
+	require.Equal(t, map[string]bool{"A": false, "B": false}, incomplete)
+	require.Equal(t, week+24*time.Hour, total)
+	require.EqualValues(t, week.Seconds(), api.iocLists(t)[0].GetRetroRemainingSeconds())
+
+	l.exec(t, `UPDATE scan_task SET state = 'done' WHERE reason = 'ioc'`)
+	l.addGap(t, ledger.IocRuleID, "overflow", "waiting", mark.Add(-time.Hour), mark)
+	l.exec(t, `INSERT INTO ioc_retro (task_id, value) SELECT task_id, $1 FROM scan_task WHERE reason = 'overflow'`, ipTwo)
+
+	remaining, incomplete, total = progress()
+	require.Equal(t, map[string]time.Duration{"A": 0, "B": 0}, remaining)
+	require.Equal(t, map[string]bool{"A": false, "B": true}, incomplete)
+	require.Zero(t, total, "đoạn chờ người quyết không phải việc đang chạy")
+}

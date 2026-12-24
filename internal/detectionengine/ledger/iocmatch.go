@@ -146,14 +146,12 @@ func (l *Ledger) loadIocs(ctx context.Context) (*iocSet, error) {
 // Danh sách chỉ đọc lại khi change_seq của luật đổi. Lô mang số đọc trước danh sách, nên danh
 // sách đổi ở giữa thì Commit thấy lệch, bỏ kết quả và lát được đọc lại (06.17 mục 5.1).
 //
-// Việc đối chiếu lùi cho giá trị mới (lý do ioc) trả rỗng ở bản này (ticket 42).
+// Việc đối chiếu lùi và khoảng trống sinh ra từ nó chỉ tìm các giá trị ghi ở ioc_retro còn
+// chưa thu hồi và không bị loại trừ. Khoảng trống khác và lượt quét mới dùng cả danh sách.
 //
 // Tham số lot là lô của luật IoC, từ Claim. Map trả về dùng chung, bên gọi không được sửa.
 // Trả map rỗng khi không có gì để tìm, hoặc lỗi của PostgreSQL.
 func (l *Ledger) Indicators(ctx context.Context, lot *Lot) (map[string]time.Time, error) {
-	if lot.reason == "ioc" {
-		return nil, nil
-	}
 	seq := lot.Rules[0].changeSeq // Luật IoC luôn đi một mình: chỉ có một luật loại này.
 	l.iocs.mu.Lock()
 	set, cached := l.iocs.set, l.iocs.seq
@@ -168,5 +166,30 @@ func (l *Ledger) Indicators(ctx context.Context, lot *Lot) (map[string]time.Time
 		l.iocs.mu.Unlock()
 	}
 	lot.iocs = set
-	return set.expires, nil
+	if !lot.gap {
+		return set.expires, nil
+	}
+	// Đọc mỗi lát, không nhớ tạm: 50.000 giá trị đọc trong vài chục mili giây, còn lát quét
+	// bù dài hàng giờ dữ liệu.
+	only := make(map[string]time.Time)
+	rows := 0 // Số giá trị việc này ghi, kể cả giá trị nay đã tắt.
+	if err := each(ctx, l.db, func(r *sql.Rows) error {
+		var value string
+		if err := r.Scan(&value); err != nil {
+			return err
+		}
+		rows++
+		if until, ok := set.expires[value]; ok {
+			only[value] = until
+		}
+		return nil
+	}, `SELECT value FROM ioc_retro WHERE task_id = $1`, lot.Rules[0].task); err != nil {
+		return nil, fmt.Errorf("đọc giá trị của việc đối chiếu lùi: %w", err)
+	}
+	// Việc không ghi giá trị nào là khoảng trống thường (lỗi, gỡ chặn, tạm dừng, quét lại). Việc
+	// lùi mà không còn giá trị nào thì không tìm gì: tìm cả danh sách là quét 7 ngày vô ích.
+	if rows == 0 && lot.reason != "ioc" {
+		return set.expires, nil
+	}
+	return only, nil
 }

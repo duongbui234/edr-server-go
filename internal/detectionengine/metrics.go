@@ -76,7 +76,7 @@ type stateCollector struct {
 	backlog func(context.Context) (ledger.Backlog, error)    // Ledger.Backlog.
 	log     *slog.Logger                                     // Báo lỗi đọc.
 
-	horizonLag, scanLag, gaps, waiting, oldest, iocs *prometheus.Desc // Mô tả từng số đo.
+	horizonLag, scanLag, gaps, waiting, oldest, iocs, retro *prometheus.Desc // Mô tả từng số đo.
 }
 
 // newStateCollector tạo collector hỏi kho bằng horizon, hỏi sổ khớp bằng backlog và
@@ -94,12 +94,14 @@ func newStateCollector(horizon func(context.Context) (eventread.Horizon, error),
 		oldest:     desc("outbox_oldest_seconds", "Age of the oldest alert message not yet acknowledged."),
 		// Tiền tố riêng theo 06.17 mục 10; deploy/prometheus phải giữ cả tiền tố này.
 		iocs: prometheus.NewDesc("edr_ioc_active", "Indicator values currently in effect, by kind.", []string{"kind"}, nil),
+		retro: prometheus.NewDesc("edr_ioc_retro_remaining_seconds",
+			"Stored time span still to be searched for newly imported indicators.", nil, nil),
 	}
 }
 
 // Describe gửi mô tả các số đo cho registry.
 func (c *stateCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{c.horizonLag, c.scanLag, c.gaps, c.waiting, c.oldest, c.iocs} {
+	for _, d := range []*prometheus.Desc{c.horizonLag, c.scanLag, c.gaps, c.waiting, c.oldest, c.iocs, c.retro} {
 		ch <- d
 	}
 }
@@ -130,6 +132,7 @@ func (c *stateCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, kind := range ledger.IocKinds() {
 		gauge(c.iocs, float64(b.Iocs[kind]), kind)
 	}
+	gauge(c.retro, b.Retro.Seconds())
 	gauge(c.waiting, float64(b.Waiting))
 	gauge(c.oldest, b.Oldest.Seconds())
 	if storeErr == nil && !b.Due.IsZero() {
