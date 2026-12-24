@@ -310,7 +310,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.8 Đăng nhập, phân quyền, kiểm toán
 
-**Hiện trạng:** đã có bước 1–13. Trang xem kiểm toán và bản gom (bước 14) ở Phase 3. Chi tiết: [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md).
+**Hiện trạng:** đã có bước 1–13. Bước 14 (Phase 3) đã có kho gom và trang `/audit` với bản ghi của Identity & Access; bản ghi của các nơi khác chưa được gom. Chi tiết: [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
