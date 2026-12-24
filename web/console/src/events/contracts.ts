@@ -21,13 +21,25 @@ export const eventItemSchema = z.object({
 });
 // Phản hồi của GET /api/v1/events: một trang và cursor trang sau (null ở trang cuối).
 export const eventListSchema = z.object({ items: z.array(eventItemSchema), next_cursor: z.string().min(1).nullable() });
-// Phản hồi của POST /api/v1/events/search (LLD 9.9 mục 10) cho câu chỉ có điều kiện.
-export const eventSearchSchema = z.object({ page: z.object({
-  items: z.array(eventItemSchema),
-  next_cursor: z.string().min(1).nullable(), // null khi đã tìm hết khoảng.
-  complete: z.boolean(), // false: hết giờ trước khi tìm hết; danh sách rỗng khi đó không có nghĩa là không có.
-  searched_to: utc, // Đã tìm từ cận trên về tới giờ này.
-}) });
+// Bảng đếm của câu "stats count by".
+const eventCountsSchema = z.object({
+  field: z.string(), // Trường sau by.
+  items: z.array(z.object({ value: z.string(), count: z.number().int().positive() })), // Nhiều nhất trước.
+  total_groups: z.number().int().nonnegative(), // Số nhóm đạt ngưỡng, có thể nhiều hơn số dòng của items.
+  total_events: z.number().int().nonnegative(), // Số sự kiện khớp điều kiện.
+  missing: z.number().int().nonnegative(), // Sự kiện khớp mà không có trường này.
+});
+export type EventCounts = z.infer<typeof eventCountsSchema>;
+// Phản hồi của POST /api/v1/events/search (LLD 9.9 mục 10): một trang sự kiện, hoặc bảng đếm khi câu có stats.
+export const eventSearchSchema = z.union([
+  z.object({ page: z.object({
+    items: z.array(eventItemSchema),
+    next_cursor: z.string().min(1).nullable(), // null khi đã tìm hết khoảng.
+    complete: z.boolean(), // false: hết giờ trước khi tìm hết; danh sách rỗng khi đó không có nghĩa là không có.
+    searched_to: utc, // Đã tìm từ cận trên về tới giờ này.
+  }) }),
+  z.object({ counts: eventCountsSchema }),
+]);
 // Phản hồi của GET /api/v1/events/{event_id}: dòng sự kiện kèm OCSF đã chiếu theo danh sách trường và các
 // luật đã khớp.
 export const eventDetailSchema = eventItemSchema.extend({
@@ -101,8 +113,14 @@ export function eventFilterParams({ query, agentID, classUID, basis, from, to }:
 
 // Thân của POST /api/v1/events/search dựng từ URL của trang. Trường trống không gửi, để server chốt mặc định.
 // Giá trị URL người dùng tự sửa đi nguyên, để server từ chối thay vì trang lặng lẽ bỏ qua.
-export function searchBody(params: URLSearchParams, cursor: string | null): Record<string, string | number> {
-  const body: Record<string, string | number> = { query: params.get("q") ?? "" };
+export function searchBody(params: URLSearchParams, cursor: string | null): Record<string, unknown> {
+  const body: Record<string, unknown> = { query: params.get("q") ?? "" };
+  // Nhóm đang mở của bảng đếm. Không có group_value là nhóm "không có trường này"; rỗng là giá trị rỗng.
+  const field = params.get("group_field");
+  if (field) {
+    const value = params.get("group_value");
+    body.group = value === null ? { field } : { field, value };
+  }
   for (const key of ["agent_id", "time_basis", "from", "to"]) {
     const value = params.get(key);
     if (value) body[key] = value;
@@ -111,6 +129,21 @@ export function searchBody(params: URLSearchParams, cursor: string | null): Reco
   if (classUID) body.class_uid = /^[1-9][0-9]*$/.test(classUID) ? Number(classUID) : classUID;
   if (cursor) body.cursor = cursor;
   return body;
+}
+
+// Chèn ' để bảng tính không chạy chữ trong ô như công thức, cùng quy tắc với tệp CSV của trang Kiểm toán:
+// đầu ô bắt đầu bằng =, +, -, @, tab hoặc xuống dòng; và giữa ô, ngay sau ";", tab hay xuống dòng, vì Excel ở
+// máy dùng ";" làm dấu tách cắt dòng tại đó. Giá trị đếm lấy từ máy trạm nên kẻ tấn công điều khiển được.
+function csvCell(value: string): string {
+  let cell = value.replace(/([;\t\r\n])(?=[" ]*[=+\-@])/g, "$1'");
+  if (/^[=+\-@\t\r\n]/.test(cell)) cell = `'${cell}`;
+  return /[",;\t\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
+}
+
+// Bảng đếm dạng CSV để chép ra ngoài, đúng các dòng của bảng.
+export function countsCSV({ field, items }: Pick<EventCounts, "field" | "items">): string {
+  const rows = [[field, "Số sự kiện"], ...items.map((item) => [item.value, String(item.count)])];
+  return rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
 // Vị trí của dấu | đầu tiên nằm ngoài chuỗi "…", hoặc độ dài câu khi không có. Hai dấu nháy liền nhau trong
@@ -172,6 +205,7 @@ export function filterLocalTime(value: string | null): string {
 const eventErrors: Readonly<Record<string, string>> = {
   EVENT_TIME_RANGE_LIMIT: `Khoảng tra cứu tối đa ${maxRangeDays} ngày. Hãy thu hẹp khoảng giờ.`,
   EVENT_QUERY_INVALID: "Câu truy vấn chưa dùng được. Sửa chỗ được đánh dấu rồi tìm lại.",
+  EVENT_TOO_MANY_GROUPS: "Trường này có hơn 20000 giá trị khác nhau. Hãy chọn trường ít giá trị hơn hoặc lọc thêm.",
   EVENT_PAGE_LIMIT: "Mỗi trang tối đa 200 sự kiện.",
   EVENT_USER_QUERY_LIMIT: "Tài khoản đã có hai lượt tra cứu đồng thời. Hãy thử lại sau.",
   EVENT_GLOBAL_QUERY_LIMIT: "Hệ thống đã có tám lượt tra cứu đồng thời. Hãy thử lại sau.",

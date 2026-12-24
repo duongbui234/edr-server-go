@@ -389,6 +389,13 @@ message SearchEventsRequest {
   uint32 class_uid = 8; // 0 nghĩa là mọi loại.
   uint32 limit = 9; // 0 dùng 50, tối đa 200.
   string cursor = 10; // Mốc đi tiếp của cùng câu và cùng bộ lọc; câu khác thì lỗi.
+  EventGroup group = 11; // Câu có stats và group thì trả danh sách của nhóm đó thay cho bảng đếm.
+}
+
+// Một nhóm của bảng đếm mà người dùng mở ra xem.
+message EventGroup {
+  string field = 1; // Trường đã đếm.
+  optional string value = 2; // Giá trị của nhóm; vắng là "không có trường này".
 }
 
 // Kết quả của SearchEvents, tuỳ câu.

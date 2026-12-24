@@ -100,8 +100,8 @@ export function EventFilters({ params, problems, onApply }: {
   return <form className="space-y-3 rounded-lg border border-border bg-card p-4" onSubmit={apply}>
     <QueryField id="event-query" query={query} problems={shown} ref={queryBox}
       value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={submitOnEnter}
-      help={<>Ví dụ <code>process.name="certutil.exe" user.name!=system</code>. Để trống để xem mọi sự kiện. Enter để tìm,
-        Shift+Enter để xuống dòng.</>} />
+      help={<>Ví dụ <code>process.name="certutil.exe" user.name!=system</code>. Để trống để xem mọi sự kiện. Thêm{" "}
+        <code>| stats count by user.name</code> để đếm. Enter để tìm, Shift+Enter để xuống dòng.</>} />
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
       <FormField id="event-find-machine" label="Tìm Máy">
         <Input id="event-find-machine" type="search" placeholder="Tên hoặc ID Máy" value={search} onChange={(event) => setSearch(event.target.value)} />

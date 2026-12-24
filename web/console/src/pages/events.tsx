@@ -11,6 +11,7 @@ import {
   ruleQueryFromSearch, searchBody, slowIngest,
   type EventItem,
 } from "../events/contracts";
+import { CountTable } from "../events/count-table";
 import { EventFilters } from "../events/filters";
 import { machineTime } from "../machines/contracts";
 import { useCanWriteRules } from "../rules/access";
@@ -37,10 +38,17 @@ function EventList() {
   const [params, setParams] = useSearchParams();
   const queryClient = useQueryClient();
   const filters = new URLSearchParams();
-  for (const key of ["q", "agent_id", "class_uid", "time_basis", "from", "to"]) {
+  for (const key of ["q", "agent_id", "class_uid", "time_basis", "from", "to", "group_field"]) {
     const value = params.get(key);
     if (value) filters.set(key, value);
   }
+  // Giá trị nhóm rỗng khác với không có giá trị (nhóm thiếu trường), nên giữ cả khi rỗng.
+  const groupField = filters.get("group_field");
+  const groupValue = params.get("group_value");
+  if (groupField && groupValue !== null) filters.set("group_value", groupValue);
+  const table = new URLSearchParams(params); // Địa chỉ của bảng đếm khi đang xem một nhóm.
+  table.delete("group_field");
+  table.delete("group_value");
   const needsInstallation = params.has("machine_id") && !filters.has("agent_id");
   const queryKey = ["events", filters.toString()];
   const list = useInfiniteQuery({
@@ -48,13 +56,16 @@ function EventList() {
     enabled: !needsInstallation,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => eventSearchSchema.parse(
-      await request<unknown>("/events/search", { method: "POST", body: searchBody(filters, pageParam), signal })).page,
-    getNextPageParam: (page) => page.next_cursor,
+      await request<unknown>("/events/search", { method: "POST", body: searchBody(filters, pageParam), signal })),
+    getNextPageParam: (data) => "page" in data ? data.page.next_cursor : null, // Bảng đếm không chia trang.
   });
   // Tìm tiếp mà lỗi thì giữ các dòng đã có; lỗi của lần tìm đầu thì không hiện dòng nào.
   const failed = list.isError && !list.isFetchNextPageError;
-  const items = failed ? [] : list.data?.pages.flatMap((page) => page.items) ?? [];
-  const last = list.data?.pages.at(-1);
+  const pages = list.data?.pages.flatMap((data) => "page" in data ? [data.page] : []) ?? [];
+  const items = failed ? [] : pages.flatMap((page) => page.items);
+  const last = pages.at(-1);
+  const first = list.data?.pages[0];
+  const counts = first && "counts" in first ? first.counts : null;
   const problems = list.error instanceof ApiError ? list.error.problems : [];
   const ruleQuery = ruleQueryFromSearch(filters);
 
@@ -68,8 +79,13 @@ function EventList() {
       if (next.toString() === params.toString()) void queryClient.resetQueries({ queryKey });
       else setParams(next);
     }} />
+    {groupField && <p className="flex flex-wrap items-center gap-2 text-sm">
+      <span>Đang xem nhóm <code>{groupField}</code>: {groupValue === null ? "không có trường này" : <code>{groupValue || "(rỗng)"}</code>}</span>
+      <Link className="text-primary underline" to={{ pathname: "/events", search: table.toString() }}>Về bảng đếm</Link>
+    </p>}
     {needsInstallation ? <p role="status">Chọn bản cài để tra cứu sự kiện của Máy.</p>
       : list.isPending ? <p role="status">Đang tải sự kiện…</p>
+        : !failed && counts ? <CountTable counts={counts} params={filters} />
         : failed || !last ? <div className="space-y-2">
           <FormAlert>{eventErrorMessage(list.error)}</FormAlert>
           <Button variant="outline" onClick={() => void queryClient.resetQueries({ queryKey })}>Thử lại</Button>

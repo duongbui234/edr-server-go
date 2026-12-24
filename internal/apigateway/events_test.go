@@ -234,6 +234,33 @@ func TestEventSearchRoute(t *testing.T) {
 		require.Contains(t, w.Body.String(), tt.text, name)
 	}
 
+	// Câu có stats: bảng đếm thay cho danh sách; mở một nhóm thì trường và giá trị đi riêng,
+	// giá trị vắng là nhóm "không có trường này".
+	client.searchErr = nil
+	client.found = &es.SearchEventsResponse{Result: &es.SearchEventsResponse_Counts{Counts: &es.EventCounts{
+		Field: "process.name", Items: []*es.EventCount{{Value: "certutil.exe", Count: 3}},
+		TotalGroups: 1, TotalEvents: 5, Missing: 2,
+	}}}
+	w = post(`{"query":"class_uid=1007 | stats count by process.name"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"counts":{"field":"process.name","items":[{"value":"certutil.exe","count":3}],
+		"total_groups":1,"total_events":5,"missing":2}}`, w.Body.String())
+	require.Nil(t, client.searched.GetGroup())
+	client.found = &es.SearchEventsResponse{Result: &es.SearchEventsResponse_Counts{Counts: &es.EventCounts{Field: "user.name"}}}
+	w = post(`{"query":"class_uid=1007 | stats count by user.name"}`)
+	require.JSONEq(t, `{"counts":{"field":"user.name","items":[],"total_groups":0,"total_events":0,"missing":0}}`, w.Body.String())
+	post(`{"group":{"field":"process.name","value":""}}`)
+	require.Equal(t, "process.name", client.searched.GetGroup().GetField())
+	require.NotNil(t, client.searched.GetGroup().Value, "giá trị rỗng khác với không có giá trị")
+	post(`{"group":{"field":"process.name"}}`)
+	require.Nil(t, client.searched.GetGroup().Value)
+
+	client.searchErr = rpcerr.New(codes.InvalidArgument, "event-search.edr", "EVENT_TOO_MANY_GROUPS", "x")
+	w = post(`{"query":"class_uid=1007 | stats count by process.cmd_line"}`)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Contains(t, w.Body.String(), `"code":"EVENT_TOO_MANY_GROUPS"`)
+	require.Contains(t, w.Body.String(), "lọc thêm")
+
 	// Thiếu ảnh chụp chặn thì không gọi kho.
 	client.searched, client.searchErr, h.response = nil, nil, &am.GetUplinkHoldsResponse{}
 	require.Equal(t, http.StatusServiceUnavailable, post(`{}`).Code)

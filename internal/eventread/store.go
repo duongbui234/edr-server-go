@@ -135,19 +135,19 @@ func (s *Store) query(ctx context.Context, sql string, params map[string]string,
 //   - maxRows: số dòng nhiều nhất mà LIMIT trong sql cho phép; kho gửi nhiều hơn là lỗi.
 //
 // Trả ErrQueryTimeout khi kho dừng vì quá hạn, *refusal khi kho từ chối, errTooLong
-// khi phản hồi quá maxStoreResponse, lỗi của ctx hay của mạng, hoặc lỗi khi thân
+// khi phản hồi quá trần byte (maxStoreResponse), lỗi của ctx hay của mạng, hoặc lỗi khi thân
 // hỏng hay quá maxRows. Khi lỗi không trả dòng nào: trang thiếu mà không báo sẽ bị
 // hiểu là đủ. Thông điệp lỗi không chép thân phản hồi của kho, vì nó có thể chứa
 // giá trị của bộ lọc.
 func readRows[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows int) ([]T, error) {
-	return readRowsWithin[T](ctx, s, sql, params, maxRows, 0)
+	return readRowsWithin[T](ctx, s, sql, params, maxRows, 0, maxStoreResponse)
 }
 
 // readRowsWithin là readRows với hạn riêng cho một câu: kho tự dừng câu sau seconds
 // giây bằng mã 159. seconds bằng 0 thì giữ hạn của tài khoản. Chỉ tài khoản có
 // <constraints> cho max_execution_time mới gửi được (edr_event_search, mục 9.9
-// của LLD 5.2), và không quá trần của hồ sơ.
-func readRowsWithin[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows, seconds int) ([]T, error) {
+// của LLD 5.2), và không quá trần của hồ sơ. maxBytes là trần byte của phản hồi.
+func readRowsWithin[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows, seconds int, maxBytes int64) ([]T, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	if err := form.WriteField("query", sql); err != nil {
@@ -192,7 +192,7 @@ func readRowsWithin[T any](ctx context.Context, s *Store, sql string, params map
 		return nil, &refusal{status: res.StatusCode, code: code, perQuery: code == memoryCode && bytes.Contains(head, []byte("Query memory limit exceeded"))}
 	}
 	// Đọc chạm trần thì N về 0, và nhánh lỗi bên dưới phân biệt được với thân hỏng.
-	reader := &io.LimitedReader{R: res.Body, N: maxStoreResponse}
+	reader := &io.LimitedReader{R: res.Body, N: maxBytes}
 	decoder := json.NewDecoder(reader)
 	var rows []T
 	for {

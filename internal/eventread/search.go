@@ -34,6 +34,8 @@ const (
 type SearchParams struct {
 	Filter               // Bản cài, loại, loại giờ và khoảng [From, To).
 	Where  *pipe.Program // Phần điều kiện của câu, đã dịch. nil là mọi sự kiện trong khoảng.
+	// Bucket chỉ giữ sự kiện của một nhóm của bảng đếm (LLD 9.9 mục 6); nil là không lọc nhóm.
+	Bucket *BucketFilter
 	// After là Next của lượt trước: khoá cuối đã xử lý xong. Time rỗng là tìm từ đầu;
 	// EventID rỗng là đã xong mọi sự kiện từ After.Time trở lên.
 	After Cursor
@@ -102,16 +104,12 @@ func (v *View) Search(ctx context.Context, p SearchParams) (SearchPage, error) {
 		if progressed && !p.NoNewSlice.IsZero() && now.After(p.NoNewSlice) {
 			return partial(), nil
 		}
-		seconds := 0
-		if !p.Cancel.IsZero() {
-			left := p.Cancel.Sub(now)
-			if left < time.Second { // max_execution_time tính bằng giây tròn, 0 là không giới hạn.
-				if progressed {
-					return partial(), nil
-				}
-				return SearchPage{}, ErrQueryTimeout
+		seconds, ok := secondsLeft(p.Cancel, now)
+		if !ok {
+			if progressed {
+				return partial(), nil
 			}
-			seconds = min(int(left/time.Second), maxQuerySeconds)
+			return SearchPage{}, ErrQueryTimeout
 		}
 		if sliceFrom.IsZero() {
 			sliceFrom, sliceStart = upper.Time.Add(-slice), now
@@ -167,20 +165,50 @@ type search struct {
 // newSearch dựng phần không đổi của lượt tìm p trên lượt đọc v.
 func newSearch(v *View, p SearchParams) *search {
 	params := maps.Clone(v.base)
-	filters := []string{inScope}
-	if p.Agent != uuid.Nil {
-		filters = append(filters, "agent_id = {agent:UUID}")
-		params["agent"] = p.Agent.String()
-	}
-	if p.ClassUID != 0 {
-		filters = append(filters, "class_uid = {class:UInt32}")
-		params["class"] = strconv.FormatUint(uint64(p.ClassUID), 10)
-	}
-	cond := "1"
-	if p.Where != nil {
-		cond = p.Where.Where(binder(params)) // Giá trị người dùng gõ chỉ đi qua tham số.
+	filters := scopeFilters(params, p.Filter)
+	cond := condition(p.Where, params)
+	if p.Bucket != nil {
+		cond += " AND " + p.Bucket.By.Equals(binder(params), p.Bucket.Value)
 	}
 	return &search{view: v, params: params, basis: p.Basis.column(), filters: strings.Join(filters, " AND "), cond: cond, size: p.Batch}
+}
+
+// scopeFilters trả điều kiện nhóm, bản cài và loại của f, và ghi giá trị vào params.
+// Khoảng giờ do bên gọi tự thêm vì mỗi lát một khác.
+func scopeFilters(params map[string]string, f Filter) []string {
+	filters := []string{inScope}
+	if f.Agent != uuid.Nil {
+		filters = append(filters, "agent_id = {agent:UUID}")
+		params["agent"] = f.Agent.String()
+	}
+	if f.ClassUID != 0 {
+		filters = append(filters, "class_uid = {class:UInt32}")
+		params["class"] = strconv.FormatUint(uint64(f.ClassUID), 10)
+	}
+	return filters
+}
+
+// condition trả điều kiện của câu đã dịch, "1" khi where nil. Giá trị người dùng gõ chỉ
+// đi qua params.
+func condition(where *pipe.Program, params map[string]string) string {
+	if where == nil {
+		return "1"
+	}
+	return where.Where(binder(params))
+}
+
+// secondsLeft đổi giờ kho phải dừng cancel thành max_execution_time của một câu, tính
+// từ now. cancel rỗng trả 0 (hạn của tài khoản). ok false khi còn chưa tới một giây:
+// max_execution_time tính bằng giây tròn, 0 là không giới hạn.
+func secondsLeft(cancel, now time.Time) (seconds int, ok bool) {
+	if cancel.IsZero() {
+		return 0, true
+	}
+	left := cancel.Sub(now)
+	if left < time.Second {
+		return 0, false
+	}
+	return min(int(left/time.Second), maxQuerySeconds), true
 }
 
 // batch chạy một lô: các dòng khớp có giờ từ sliceFrom và khoá dưới upper. seconds là
@@ -204,7 +232,7 @@ func (s *search) batch(ctx context.Context, sliceFrom time.Time, upper Cursor, s
 	keys, err := readRowsWithin[storeRow](ctx, s.view.store, eligibleSQL+`
 SELECT event_id, toUnixTimestamp64Milli(time) AS time_ms, toUnixTimestamp64Milli(received_at) AS received_at_ms
 FROM eligible WHERE `+s.filters+" AND "+window+" AND "+s.cond+order+`
-LIMIT {limit:UInt32} FORMAT JSONEachRow`, params, s.size, seconds)
+LIMIT {limit:UInt32} FORMAT JSONEachRow`, params, s.size, seconds, maxStoreResponse)
 	if err != nil || len(keys) == 0 {
 		return nil, false, Cursor{}, err
 	}
@@ -235,7 +263,7 @@ LIMIT {limit:UInt32} FORMAT JSONEachRow`, params, s.size, seconds)
 	}
 	rows, err := readRowsWithin[storeRow](ctx, s.view.store,
 		eligibleSQL+firstWriteSQL(pickedSource, "matched AND "+s.filters+" AND "+window, extraColumn{name: "matched", expr: s.cond})+
-			order+" FORMAT JSONEachRow", params, len(ids), seconds)
+			order+" FORMAT JSONEachRow", params, len(ids), seconds, maxStoreResponse)
 	if err != nil {
 		return nil, false, Cursor{}, err
 	}
