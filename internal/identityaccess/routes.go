@@ -36,8 +36,12 @@ var routeActions = map[string]string{
 	"POST " + events.SearchPath:               events.EventsRead,     // Tìm bằng câu truy vấn; là POST vì câu dài.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.
 	"GET " + events.LastIngestPath:            am.MachinesReadAction, // Kiểm quyền với bản cài của Máy.
-	"GET " + alerts.AlertEventsPath:           events.EventsRead,     // Nội dung sự kiện mẫu của một cảnh báo.
-	"GET " + alerts.AlertMatchesPath:          events.EventsRead,     // Mọi sự kiện của một cảnh báo.
+	"GET " + events.SavedQueriesPath:          events.EventsRead,     // Truy vấn của mình và được chia sẻ.
+	"POST " + events.SavedQueriesPath:         events.SavedQueriesWrite,
+	"PUT " + events.SavedQueryPath:            events.SavedQueriesWrite, // Event Search còn kiểm chủ sở hữu.
+	"DELETE " + events.SavedQueryPath:         events.SavedQueriesWrite,
+	"GET " + alerts.AlertEventsPath:           events.EventsRead, // Nội dung sự kiện mẫu của một cảnh báo.
+	"GET " + alerts.AlertMatchesPath:          events.EventsRead, // Mọi sự kiện của một cảnh báo.
 	"POST " + am.RevokeCertificatePath:        am.EmergencyRevokeAction,
 	"GET " + am.EnrollmentRequestsPath:        am.EnrollmentReadAction,
 	"GET " + am.EnrollmentRequestPath:         am.EnrollmentReadAction,
@@ -80,6 +84,7 @@ var actionRoles = map[string][]string{
 	rules.RulesWrite:                   {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không viết luật.
 	events.EventsRead:                  everyRole,                                             // Ba vai trò tra cứu trong phạm vi được cấp.
 	events.CollectionRead:              everyRole,                                             // Ba vai trò chỉ nhận số liệu trong phạm vi.
+	events.SavedQueriesWrite:           {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only chỉ xem và chạy.
 	am.EmergencyRevokeAction:           {contract.RoleAdministrator},
 	am.EnrollmentReadAction:            {contract.RoleAdministrator},
 	am.EnrollmentDecideAction:          {contract.RoleAdministrator},
