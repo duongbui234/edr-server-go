@@ -163,6 +163,8 @@ func rewindCommand(ctx context.Context, opts Options, args []string, out io.Writ
 		if err == nil {
 			_, err = io.WriteString(out, summary)
 		}
+		// Sau dòng finish để lượt gửi này gồm cả nó; chạy cả khi lệnh lỗi.
+		err = errors.Join(err, flushAfterCommand(ctx, opts, db, out))
 	}()
 
 	// Hai lệnh rewind dùng cùng database không thể cùng kiểm rồi ghi mốc

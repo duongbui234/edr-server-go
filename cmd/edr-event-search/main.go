@@ -11,6 +11,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
+	"github.com/duongbui234/edr-server-go/internal/platform/storetls"
 )
 
 // main giao migrate cho role migration, còn serve và healthcheck vào app.Main.
@@ -32,6 +33,17 @@ func main() {
 	}
 	var cfg eventsearch.Config
 	app.Main(eventsearch.Name, &cfg, func(ctx context.Context, rt *app.Runtime) error {
-		return eventsearch.Run(ctx, rt, cfg)
+		// Redpanda chỉ dùng để gửi bản sao kiểm toán, nên tắt kiểm toán thì
+		// không đòi các biến EDR_KAFKA_*.
+		if !cfg.AuditEnabled {
+			return eventsearch.Run(ctx, rt, cfg)
+		}
+		// TLS và danh tính SCRAM của tài khoản bus event-search. Thiếu một biến
+		// thì dừng ngay, không nối không mật khẩu.
+		kafkaOpts, err := storetls.KafkaOptionsFromEnv()
+		if err != nil {
+			return err
+		}
+		return eventsearch.Run(ctx, rt, cfg, kafkaOpts...)
 	})
 }
