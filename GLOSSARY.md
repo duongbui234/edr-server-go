@@ -145,6 +145,15 @@ Mới, Đang xử lý, Đã xử lý hoặc Cảnh báo sai. **Cảnh báo** đ�
 **IoC**
 Chỉ dấu về nguy cơ xâm nhập, như hash tệp hoặc địa chỉ IP, dùng để đối chiếu với **sự kiện**.
 
+**Danh sách IoC**
+Tập **IoC** có tên, nhập từ một tệp. Nhập lại cùng tên thì thay trọn nội dung.
+
+**Thu hồi IoC**
+Đánh dấu một **IoC** là sai ở mọi **danh sách IoC** đang có nó. Lần nhập sau có lại giá trị đó thì nó có hiệu lực trở lại.
+
+**Loại trừ**
+Khai rằng một giá trị không bao giờ là dấu hiệu xấu với tổ chức, kể cả khi **danh sách IoC** nhập sau có nó.
+
 **Truy vấn đã lưu**
 Một câu truy vấn trên trang Sự kiện được đặt tên để chạy lại, của một người dùng hoặc chia sẻ cho cả đội. Chạy truy vấn được chia sẻ vẫn chỉ thấy **sự kiện** trong phạm vi nhóm của người chạy.
 

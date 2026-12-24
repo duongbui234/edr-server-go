@@ -40,6 +40,8 @@
 
 **Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [06.23 mục 8](23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4) đã duyệt (người dùng, 24/12/2026): Alert Management gửi bản sao bản ghi kiểm toán lên topic `audit`. Sửa theo: mục 9.2. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Theo [LLD 17](17-ioc.md) đã duyệt (người dùng, 24/12/2026). (1) Bản tin thêm trường tuỳ chọn `edr.ioc`; Alert Management lưu và hiện tên danh sách. (2) Đóng việc mở 6: tệp CSV không có độ tin cậy nên không có trường đó. Sửa theo: mục 3.1, việc mở 6. Chưa sửa theo: DDL và gRPC của trường này thêm cùng mã (ticket 43).
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -121,6 +123,7 @@ Các trường thêm hoặc đổi so với bản đầu của 06.16, đã đố
 | Trường | Nghĩa | Bên nhận dùng để |
 | --- | --- | --- |
 | `edr.source` | Nơi phát hiện: `rule`, `ioc`, `endpoint` hoặc `system` (bảng dưới). Trước đây là nguồn của luật (`soc`, `vendor`). | Lọc theo nguồn |
+| `edr.ioc` | Chỉ cảnh báo nguồn `ioc`: `kind`, `value`, `lists` (tối đa 5 tên danh sách) ([LLD 17 mục 6](17-ioc.md#6-cảnh-báo)). Vắng ở cảnh báo khác. | Hiện "Có trong danh sách: …" và mở IoC tương ứng |
 | `edr.agents` | **Mọi** bản cài có sự kiện mới trong bản tin: `agent_id`, `group_id`, `hostname`, giờ phát sinh muộn nhất. Tính cả sự kiện vượt trần 1.000 kết quả của cảnh báo: IP dò xong KT-01 rồi chuyển sang KT-07 thì KT-07 vẫn phải hiện ra. | Phân quyền, lọc theo Máy và nhóm |
 | `edr.evidence` | Vẫn tối đa 20 sự kiện mẫu. Bỏ `hostname` vì đã có ở `edr.agents`. Thêm `expires_at` (hạn lưu của sự kiện) và `disposition_id` (kết quả xử lý tại máy). Mỗi bản cài một sự kiện trước, còn chỗ mới lấy thêm. | Mở sự kiện, báo rõ sự kiện đã quá hạn lưu |
 | `observables` | Tối đa 50 đối tượng lấy từ sự kiện mới: IP, tài khoản, tên và đường dẫn tệp, SHA-256. Mỗi giá trị cắt ở 512 ký tự. | Tìm theo IP và hash, gửi SIEM |
@@ -1148,7 +1151,7 @@ Bước 2 và 3 không cần Detection engine, vì Phase 1 đã gửi cảnh bá
 | 3 | **Cảnh báo chạm nhiều nhóm.** Người chỉ có một nhóm thấy số lần và đối tượng của cả cảnh báo, và đổi được trạng thái chung. Khi có quản trị theo đơn vị cần quyết: ẩn bớt, hay tách cảnh báo theo nhóm ngay từ `alert_id`. | Mục 6.1 | PO | Trước khi có quản trị theo đơn vị |
 | 4 | **Ngoại lệ thử lại không giới hạn** khi PostgreSQL dừng, ghi vào `CODING_STANDARDS.md`. **Đã chốt** (người dùng, 22/12/2026): đồng ý, đã ghi. | Mục 3.5 | Người dùng | Trước bước 3 |
 | 5 | **STIX với TIP thật.** `pattern_type` của `indicator` là giá trị riêng của EDR. Chưa thử OpenCTI có nhận không. | Mục 7 | Dev backend | Bước 7 |
-| 6 | **Trường của IoC.** Nguồn và độ tin cậy của IoC trong chi tiết cảnh báo thêm khi viết 06.17. | 04.3 mục 9.12 bước 3 | Dev backend | Khi viết 06.17 |
+| 6 | **Trường của IoC.** Nguồn và độ tin cậy của IoC trong chi tiết cảnh báo thêm khi viết 06.17. **Đã chốt** (người dùng, 24/12/2026, [LLD 17 mục 6](17-ioc.md#6-cảnh-báo)): trường `edr.ioc` mang tên các danh sách; không có độ tin cậy vì tệp nhập không có. | 04.3 mục 9.12 bước 3 | Dev backend | Khi viết 06.17 |
 | 7 | **Email** (việc 5.4). Hàng chờ gửi ghi ở bước 2 của mục 3.3 khi `created` là true. Cần quyết có gửi khi cảnh báo cũ tăng lên mức nghiêm trọng không. | 04.3 mục 9.12 bước 8–9 | PO | Phase 5 |
 | 8 | **Giờ phát sinh cho trang chi tiết sự kiện.** `GET /events/{event_id}` cũng mất 6 giây ở kho 118 triệu dòng vì chỉ có ID. Nhận thêm giờ phát sinh từ danh sách thì còn khoảng 0,05 giây. Làm cùng bước 6. **Đã làm** (ticket 18 của Phase 3, 24/12/2026): tuyến nhận `time`, `ReadEventsRequest` thêm `event_time`; liên kết từ danh sách và từ cảnh báo đều mang giờ. | Mục 6.4 | Dev backend | Bước 6 |
 | 9 | **IP của Máy trong chi tiết cảnh báo.** 04.3 mục 9.12 bước 3 yêu cầu, nhưng Agent không khai IP và envelope không mang. Đề xuất: Agent Gateway ghi IP nguồn của kết nối vào `agent.status`; sau NAT thì đây là IP của NAT. Bản nháp chưa làm. **Đã chốt** (người dùng, 22/12/2026): theo đề xuất. **Đã làm** (ticket 17 của Phase 3, 24/12/2026): [06.1](01-giao-tiep-agent-server.md) "IP kết nối của Máy", mục 6.4 ở đây. | 04.3 mục 9.12 bước 3 | Người dùng, đội Agent | Trước bước 6 |

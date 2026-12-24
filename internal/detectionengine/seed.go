@@ -67,7 +67,7 @@ var sampleRules = []ledger.PresetRule{{
 // kho thật.
 func SampleRules() []ledger.PresetRule { return slices.Clone(sampleRules) }
 
-// Seed là lệnh "seed": tạo các luật mẫu còn thiếu rồi thoát. Compose chạy nó sau
+// Seed là lệnh "seed": tạo các luật mẫu và luật "Đối chiếu IoC" còn thiếu rồi thoát. Compose chạy nó sau
 // migration. Chạy lại bao nhiêu lần cũng được; luật đã có thì giữ nguyên.
 //
 // Lệnh này tách khỏi migration vì mốc của luật theo đồng hồ của kho sự kiện, thứ mà
@@ -107,5 +107,11 @@ func Seed(ctx context.Context) error {
 		}
 		log.InfoContext(ctx, "luật mẫu", "rule_id", rule.ID, "created", created)
 	}
+	// Luật "Đối chiếu IoC" (06.17 mục 5.1): thiếu nó thì nhập danh sách IoC trả IOC_NOT_READY.
+	created, err := book.EnsureIocRule(ctx, horizon.Safe, rec)
+	if err != nil {
+		return fmt.Errorf("luật Đối chiếu IoC: %w", err)
+	}
+	log.InfoContext(ctx, "luật đối chiếu IoC", "rule_id", ledger.IocRuleID, "created", created)
 	return nil
 }

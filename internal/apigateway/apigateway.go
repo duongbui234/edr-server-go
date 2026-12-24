@@ -186,7 +186,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 			MinVersion:   tls.VersionTLS12,        // Chặn TLS 1.0/1.1 đã lỗi thời.
 		},
 		ReadHeaderTimeout: 10 * time.Second, // Chặn client giữ kết nối bằng header gửi chậm.
-		ReadTimeout:       30 * time.Second, // Thân yêu cầu đã giới hạn 8 KiB.
+		ReadTimeout:       30 * time.Second, // Thân lớn nhất là tệp IoC 3 MiB; các tuyến khác nhỏ hơn nhiều.
 		WriteTimeout:      60 * time.Second, // Đủ cho tài nguyên tĩnh lớn nhất của console.
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    16 << 10, // Cookie và header của console nhỏ hơn nhiều.

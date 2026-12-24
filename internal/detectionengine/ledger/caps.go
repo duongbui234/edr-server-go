@@ -3,7 +3,7 @@ package ledger
 // Trần số luật đang chạy (06.16 mục 4.7). Vượt trần thì vòng quét không theo kịp
 // lịch và mọi luật cùng trễ, nên lần bật hay lần sửa làm vượt trần bị từ chối.
 // Luật đang chạy là luật Chạy thử hoặc Bật, chưa xoá và có quét kho; luật tạm dừng
-// không chiếm chỗ.
+// không chiếm chỗ. Luật "Đối chiếu IoC" chạy trên làn riêng nên không tính.
 
 import (
 	"context"
@@ -72,7 +72,7 @@ func checkCaps(ctx context.Context, tx *sql.Tx, id uuid.UUID, next ruleShape, ho
 		  count(*) FILTER (WHERE v.window_seconds > 0),
 		  count(*) FILTER (WHERE v.window_seconds > 0 AND v.every_seconds < $2)
 		FROM rule r JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
-		WHERE r.deleted_at IS NULL AND r.mode IN ('trial', 'alert') AND v.language <> 'none' AND r.rule_id <> $1`,
+		WHERE r.deleted_at IS NULL AND r.mode IN ('trial', 'alert') AND v.language NOT IN ('none', 'ioc') AND r.rule_id <> $1`,
 		id, contract.FrequentBelowSeconds).Scan(&filters, &counting, &frequent); err != nil {
 		return fmt.Errorf("đếm luật đang chạy: %w", err)
 	}

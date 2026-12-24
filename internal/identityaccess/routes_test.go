@@ -75,3 +75,18 @@ func TestExportRoutePermissions(t *testing.T) {
 		require.False(t, roleAllowed(contract.RoleReadOnly, action), route)
 	}
 }
+
+// Read-only xem được danh sách IoC mà không đổi được (06.17 mục 7).
+func TestIocRoutePermissions(t *testing.T) {
+	for route, writes := range map[[2]string]bool{
+		{"GET", rules.IocListsPath}:    false,
+		{"GET", rules.IocEntriesPath}:  false,
+		{"POST", rules.IocImportsPath}: true,
+	} {
+		action, ok := routeAction(route[0], route[1])
+		require.True(t, ok, route)
+		require.True(t, roleAllowed(contract.RoleAdministrator, action), route)
+		require.True(t, roleAllowed(contract.RoleSOCAnalyst, action), route)
+		require.Equal(t, !writes, roleAllowed(contract.RoleReadOnly, action), route)
+	}
+}

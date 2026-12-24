@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Activity, ChevronDown, KeyRound, List, ListChecks, LogOut, Monitor, Moon, ShieldAlert, Sun, UserRound } from "lucide-react";
+import { Activity, ChevronDown, Fingerprint, KeyRound, List, ListChecks, LogOut, Monitor, Moon, ShieldAlert, Sun, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { adminRoutes } from "../admin-routes";
@@ -87,7 +87,7 @@ function AccountMenu({ role }: { role: Role }) {
         <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#27416c] text-[#d7e7ff]">
           <UserRound aria-hidden="true" size={15} />
         </span>
-        {/* Administrator có tám mục điều hướng: dưới 1536px, chữ vai trò làm menu rớt xuống dòng hai. Tên truy
+        {/* Administrator có chín mục điều hướng: dưới 1536px, chữ vai trò làm menu rớt xuống dòng hai. Tên truy
             cập của nút và đầu menu vẫn nói vai trò. */}
         <span className={`hidden text-[13px] ${role === "administrator" ? "2xl:inline" : "sm:inline"}`}>{roleLabels[role]}</span>
         <ChevronDown aria-hidden="true" size={14} />
@@ -111,7 +111,8 @@ function AccountMenu({ role }: { role: Role }) {
   </>;
 }
 
-const navClass = "flex min-h-11 items-center gap-2 rounded-t-sm px-2.5 text-[13px] font-semibold text-header-muted hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/8 aria-[current=page]:text-white aria-[current=page]:shadow-[inset_0_-3px_#5dacf9] sm:min-h-[62px]";
+// Đệm hẹp: Administrator có chín mục, rộng hơn thì thanh rớt hai dòng ở màn 1280px.
+const navClass = "flex min-h-11 items-center gap-1.5 rounded-t-sm px-2 text-[13px] font-semibold text-header-muted hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/8 aria-[current=page]:text-white aria-[current=page]:shadow-[inset_0_-3px_#5dacf9] sm:min-h-[62px]";
 
 export function Header() {
   const { session } = useAuth();
@@ -124,6 +125,7 @@ export function Header() {
         {role && <nav aria-label="Điều hướng chính" className="order-last flex w-full flex-wrap gap-1 sm:order-none sm:w-auto">
           <NavLink to="/alerts" className={navClass}><ShieldAlert aria-hidden="true" size={16} />Cảnh báo</NavLink>
           <NavLink to="/rules" className={navClass}><ListChecks aria-hidden="true" size={16} />Luật</NavLink>
+          <NavLink to="/ioc" className={navClass}><Fingerprint aria-hidden="true" size={16} />IoC</NavLink>
           <NavLink to="/machines" className={navClass}><Monitor aria-hidden="true" size={16} />Máy</NavLink>
           <NavLink to="/events" className={navClass}><List aria-hidden="true" size={16} />Sự kiện</NavLink>
           <NavLink to="/collection" className={navClass}><Activity aria-hidden="true" size={16} />Tình trạng thu thập</NavLink>
