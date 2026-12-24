@@ -1,8 +1,10 @@
 # LLD luồng 9.9 · Tra cứu nâng cao
 
-**Trạng thái** Bản nháp, chờ người dùng duyệt (24/12/2026). HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026), chưa viết mã. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q27–Q32 (người dùng, 24/12/2026) cho Đợt 5 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
+
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt LLD này, gồm cả bảy điểm Đ1–Đ7; Đ1 thay phần "quá 30 giây thì chỉ báo lỗi" của Q28. Dòng này giải quyết phần "chờ duyệt" của dòng trên. Sửa theo: Trạng thái, mục 1.1, 1.2, 5.2, việc mở 1; Q28 trong kế hoạch. Chưa sửa theo: các tài liệu còn lại ở mục 14, sửa ở ticket đầu của Đợt 5.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -24,15 +26,15 @@ Không có container, topic hay kho mới. Ngoài phạm vi: sắp xếp theo c�
 | Q | Quyết định |
 | --- | --- |
 | 27 | Trang Sự kiện dùng đúng cú pháp của luật, thêm `stats count by <trường>`. Câu lọc có nút **Tạo luật** |
-| 28 | Giữ giới hạn 30 ngày và 30 giây; quá thì báo thu hẹp. Không chạy truy vấn nền |
+| 28 | Giữ giới hạn 30 ngày và 30 giây; quá 30 ngày thì báo thu hẹp, quá 30 giây thì theo Đ1. Không chạy truy vấn nền |
 | 29 | Xuất CSV và JSON chạy nền, tệp giữ 24 giờ, tối đa 100.000 sự kiện, có kiểm toán |
 | 30 | Truy vấn đã lưu là của riêng từng người, chia sẻ được cho cả đội. Read-only tra và chạy được truy vấn chia sẻ, không lưu và không xuất |
 | 31 | Cây tiến trình trong một Máy, lên tối đa 10 tầng cha, xuống 3 tầng con, tối đa 200 nút. Chỗ thiếu ghi rõ là thiếu |
 | 32 | Hợp đồng Agent thêm trường tuỳ chọn "giờ tạo của tiến trình cha". Thiếu thì suy theo PID và giờ, đánh dấu "suy đoán" |
 
-### 1.2 Điểm cần duyệt
+### 1.2 Các điểm duyệt cùng LLD
 
-Các điểm dưới đây là **đề xuất của người viết, chưa chốt**. Duyệt LLD là duyệt cả bảy, trừ điểm nào người dùng nói khác.
+**Đã chốt** (người dùng, 24/12/2026) cả bảy điểm, vốn là đề xuất của người viết.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -139,7 +141,7 @@ Kết quả đúng như đọc cả khoảng một lần. Lần ghi đầu của
 
 Một lượt tìm có 30 giây, gồm cả ghi kiểm toán. Quá 20 giây thì không mở lát mới; lát đang chạy bị huỷ ở giây 27.
 
-**Đề xuất Đ1, chưa chốt.** Lượt tìm trả những gì đã thấy, `complete = false` và `searched_to` là đầu lát cuối đã đọc xong. Trang ghi "Mới tìm tới 14:20 ngày 22/12. Chưa tìm phần cũ hơn." cạnh nút **Tìm tiếp**; nút gửi `next_cursor` để đi tiếp từ đó. Không lát nào xong thì trả 503 `EVENT_QUERY_TIMEOUT` như hiện nay, kèm gợi ý thu hẹp khoảng giờ hoặc thêm loại sự kiện.
+**Đã chốt** (Đ1). Lượt tìm trả những gì đã thấy, `complete = false` và `searched_to` là đầu lát cuối đã đọc xong. Trang ghi "Mới tìm tới 14:20 ngày 22/12. Chưa tìm phần cũ hơn." cạnh nút **Tìm tiếp**; nút gửi `next_cursor` để đi tiếp từ đó. Không lát nào xong thì trả 503 `EVENT_QUERY_TIMEOUT` như hiện nay, kèm gợi ý thu hẹp khoảng giờ hoặc thêm loại sự kiện.
 
 Trang phải luôn phân biệt "không có sự kiện nào" với "chưa tìm hết". Danh sách rỗng mà `complete = false` không được hiện chữ "Không có sự kiện".
 
@@ -530,7 +532,7 @@ Số đo: `edr_event_search_query_seconds{kind}` với `kind` là `search`, `sta
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Bảy điểm cần duyệt** ở mục 1.2. | Mục 1.2 | Người dùng | Trước khi chia ticket |
+| 1 | **Bảy điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 24/12/2026): duyệt cả bảy. | Mục 1.2 | Người dùng | Trước khi chia ticket |
 | 2 | **Agent thật có gửi được giờ tạo của tiến trình cha không.** Chưa có Agent thật để hỏi; Agent giả lập gửi được. Không có thì cây chỉ có liên kết suy đoán. | Q32 | Đội Agent | Khi có Agent thật |
 | 3 | **Huỷ câu khi hết giờ.** Thiết lập ở mục 5.2 chưa thử thành công (mục 17). | Mục 5.2, 17 | Dev backend | Bước 2 |
 | 4 | **Số đo trên dữ liệu thật.** Các số ở mục 3, 6 và 9 đo trên một ngày dữ liệu tổng hợp ở máy phát triển, tính 7 ngày bằng phép nhân. | Mục 3 | Dev backend | Bước 7 |

@@ -1,8 +1,10 @@
 # 06.17 · IoC: nhập, đối chiếu và cảnh báo
 
-**Trạng thái** Bản nháp, chờ người dùng duyệt (24/12/2026). HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026), chưa viết mã. HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q13, Q18 (người dùng, 23/12/2026) và Q33–Q37 (người dùng, 24/12/2026) cho Đợt 6 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 12, chờ duyệt.
+
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt LLD này, gồm cả tám điểm Đ1–Đ8. Dòng này giải quyết phần "chờ duyệt" của dòng trên. Sửa theo: Trạng thái, mục 1.2, việc mở 1. Chưa sửa theo: các tài liệu ở mục 12, sửa ở ticket đầu của Đợt 6.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -21,9 +23,9 @@ Phase 5 thêm việc kéo từ nguồn TAXII và đọc STIX, nạp vào cùng �
 | 36 | Một cảnh báo cho mỗi IoC, mỗi Máy, mỗi ngày (từ 03:00). Mã băm mức Cao, IP mức Trung bình, tệp ghi đè được. Không ghi hạn thì hết hạn sau 90 ngày |
 | 37 | Administrator và SOC Analyst nhập và thu hồi. Read-only chỉ xem |
 
-### 1.2 Điểm cần duyệt
+### 1.2 Các điểm duyệt cùng LLD
 
-**Đề xuất của người viết, chưa chốt.** Duyệt LLD là duyệt cả tám, trừ điểm nào người dùng nói khác.
+**Đã chốt** (người dùng, 24/12/2026) cả tám điểm, vốn là đề xuất của người viết.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -450,7 +452,7 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Tám điểm cần duyệt** ở mục 1.2. | Mục 1.2 | Người dùng | Trước khi chia ticket |
+| 1 | **Tám điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 24/12/2026): duyệt cả tám. | Mục 1.2 | Người dùng | Trước khi chia ticket |
 | 2 | **Danh sách thật lớn cỡ nào.** Trần 50.000 IoC là quyết định, chưa phải số đo từ nguồn thật. Mỗi giây gửi 400 KB khoá tới kho khi danh sách đầy. | 04.3 việc mở 11 | Người dùng | Trước Phase 5 |
 
 ## 15. Kiểm tra bản nháp

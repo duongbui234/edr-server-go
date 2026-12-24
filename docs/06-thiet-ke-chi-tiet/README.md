@@ -50,6 +50,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt 06.23 mục 8. Sửa theo: 04.3 mục 9.8 và 12.1, 06.4 mục 1, ADR 0014, `CODING_STANDARDS.md`, GLOSSARY, danh mục. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên.
 
+**Thay đổi 24/12/2026** Thêm [LLD 9.9](09-09-tra-cuu-nang-cao.md) và [06.17](17-ioc.md) cho Đợt 5 và Đợt 6 của Phase 3. **Đã chốt** (người dùng, 24/12/2026): duyệt cả hai. Sửa theo: danh mục, kiểm tra bản nháp. Chưa sửa theo: các tài liệu ở LLD 9.9 mục 14 và 06.17 mục 12, sửa ở ticket đầu của mỗi đợt.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -77,8 +79,8 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 | [LLD luồng 9.1 · Xử lý sự kiện](09-01-xu-ly-su-kien.md) | Luồng hoàn chỉnh từ phiên agent đã xác thực đến kho sự kiện, module Go, Vector/VRL, lỗi, quan sát, cài đặt và hợp đồng với console. Mã 06.x của luồng 9.1 cần đối chiếu với danh mục 06 của dự án. |
 | [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
 | [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | Đã duyệt (người dùng, 22/12/2026). Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi đã đưa vào 04.3 v0.15 và các LLD liên quan. |
-| [LLD luồng 9.9 · Tra cứu nâng cao](09-09-tra-cuu-nang-cao.md) | Bản nháp, chờ người dùng duyệt (24/12/2026). Tìm và đếm bằng pipe, cột tách riêng trong kho, truy vấn đã lưu, xuất tệp chạy nền, cây tiến trình. |
-| [06.17 · IoC](17-ioc.md) | Bản nháp, chờ người dùng duyệt (24/12/2026). Nhập CSV vào danh sách có tên, thu hồi và loại trừ, đối chiếu bằng lượt quét, đối chiếu lùi 7 ngày, cảnh báo nguồn `ioc`. |
+| [LLD luồng 9.9 · Tra cứu nâng cao](09-09-tra-cuu-nang-cao.md) | Đã duyệt (người dùng, 24/12/2026), chưa viết mã. Tìm và đếm bằng pipe, cột tách riêng trong kho, truy vấn đã lưu, xuất tệp chạy nền, cây tiến trình. |
+| [06.17 · IoC](17-ioc.md) | Đã duyệt (người dùng, 24/12/2026), chưa viết mã. Nhập CSV vào danh sách có tên, thu hồi và loại trừ, đối chiếu bằng lượt quét, đối chiếu lùi 7 ngày, cảnh báo nguồn `ioc`. |
 
 04.3 còn dẫn **06.20** cho chữ ký mã độc và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 

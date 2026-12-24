@@ -84,6 +84,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026), vòng hỏi mở Đợt 5 và Đợt 6 của Phase 3 (tra cứu nâng cao, IoC). (1) Mười một câu trả lời ghi thành Q27–Q37 ở mục "Quyết định của Phase 3". Sửa theo: Quyết định của Phase 3. Chưa sửa theo: 04.3 mục 9.9 bước 6 còn ghi truy vấn lâu chạy nền, khác Q28; sửa khi LLD được duyệt. (2) Thiết kế ở [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) và [06.17](06-thiet-ke-chi-tiet/17-ioc.md), chờ người dùng duyệt trước khi chia ticket.
 
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) và [06.17](06-thiet-ke-chi-tiet/17-ioc.md), gồm mọi điểm ở mục 1.2 của hai tài liệu. Dòng này giải quyết phần "chờ người dùng duyệt" của dòng trên. Sửa theo: Q28 (LLD 9.9 Đ1). Chưa sửa theo: 04.3 mục 9.9 bước 6, sửa ở ticket đầu của Đợt 5.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
@@ -653,7 +655,7 @@ Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đ�
 | 25 | Có lượt dọn nền đóng phiên hết hạn và ghi `session.expire` | 06.23 mục 8.8 |
 | 26 | Xuất kết quả kiểm toán ra CSV | 06.23 mục 8.7 |
 | 27 | Trang Sự kiện dùng đúng cú pháp của luật, thêm `stats count by <trường>`. Chưa làm sắp xếp, chọn cột, biểu đồ. Câu lọc có nút tạo luật | LLD 9.9 mục 4 |
-| 28 | Tìm giữ giới hạn 30 ngày và 30 giây, quá thì báo thu hẹp. Không chạy truy vấn nền | LLD 9.9 mục 5 |
+| 28 | Tìm giữ giới hạn 30 ngày và 30 giây, quá thì báo thu hẹp. Không chạy truy vấn nền. Sửa khi duyệt LLD 9.9 (Đ1, người dùng, 24/12/2026): quá 30 giây thì trả phần đã tìm thấy kèm nút **Tìm tiếp** | LLD 9.9 mục 5 |
 | 29 | Xuất CSV và JSON chạy nền, tệp giữ 24 giờ, tối đa 100.000 sự kiện, có kiểm toán | LLD 9.9 mục 8 |
 | 30 | Truy vấn đã lưu là của riêng từng người, chia sẻ được cho cả đội. Read-only tra và chạy truy vấn chia sẻ, không lưu và không xuất | LLD 9.9 mục 7, 10 |
 | 31 | Cây tiến trình trong một Máy, lên tối đa 10 tầng cha, xuống 3 tầng con, tối đa 200 nút. Chỗ thiếu ghi rõ là thiếu | LLD 9.9 mục 9 |
