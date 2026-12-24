@@ -32,6 +32,7 @@ type Swept struct {
 	Groups  int64 // Dòng alert_group đã xoá.
 	Scans   int64 // Dòng scan_task đã xoá.
 	Days    int64 // Dòng rule_day đã xoá.
+	Iocs    int64 // Dòng ioc_entry đã xoá.
 }
 
 // lostWaitingSQL chuyển khoảng trống chờ quyết mà cả đoạn đã cũ hơn mọi thời hạn lưu
@@ -106,6 +107,12 @@ DELETE FROM scan_task WHERE task_id IN (
   SELECT task_id FROM scan_task WHERE state IN ('done', 'skipped', 'lost')
     AND coalesce(finished_at, created_at) < clock_timestamp() - interval '90 days' LIMIT $1)`
 
+	// IoC: 30 ngày sau khi hết hạn (06.17 mục 9). Đối chiếu lùi chỉ nhìn lại 7 ngày nên
+	// không còn cần tới. Danh sách rỗng vẫn giữ.
+	purgeIocsSQL = `
+DELETE FROM ioc_entry WHERE ctid IN (
+  SELECT ctid FROM ioc_entry WHERE expires_at < clock_timestamp() - interval '30 days' LIMIT $1)`
+
 	// Số đếm theo ngày: 365 ngày.
 	purgeDaysSQL = `
 DELETE FROM rule_day WHERE ctid IN (
@@ -154,6 +161,7 @@ func (l *Ledger) Cleanup(ctx context.Context, horizon func(context.Context) (eve
 		{"việc quét", &out.Scans, purge(purgeScansSQL), false},
 		{"số đếm theo ngày", &out.Days, purge(purgeDaysSQL), false},
 		{"số đếm theo ngày của từng nhóm", &out.Days, purge(purgeGroupDaysSQL), false},
+		{"IoC đã hết hạn", &out.Iocs, purge(purgeIocsSQL), false},
 	}
 	failed := []error{horizonErr} // errors.Join bỏ qua nil.
 	for _, step := range steps {

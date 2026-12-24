@@ -47,21 +47,26 @@ type server struct {
 // thiếu trong bảng bị từ chối.
 func rpcPolicy() mtls.RPCPolicy {
 	return mtls.RPCPolicy{
-		dev1.DetectionEngineService_ListRules_FullMethodName:      {mtls.APIGateway}, // Danh sách luật.
-		dev1.DetectionEngineService_GetRule_FullMethodName:        {mtls.APIGateway}, // Một luật và các phiên bản.
-		dev1.DetectionEngineService_CreateRule_FullMethodName:     {mtls.APIGateway}, // Tạo luật SOC.
-		dev1.DetectionEngineService_AddRuleVersion_FullMethodName: {mtls.APIGateway}, // Sửa luật SOC.
-		dev1.DetectionEngineService_CheckQuery_FullMethodName:     {mtls.APIGateway}, // Kiểm truy vấn đang gõ.
-		dev1.DetectionEngineService_SetRuleMode_FullMethodName:    {mtls.APIGateway}, // Đổi chế độ luật.
-		dev1.DetectionEngineService_StartPreview_FullMethodName:   {mtls.APIGateway}, // Chạy thử trên dữ liệu cũ.
-		dev1.DetectionEngineService_ListScans_FullMethodName:      {mtls.APIGateway}, // Lượt chạy thử và khoảng trống.
-		dev1.DetectionEngineService_ListMatches_FullMethodName:    {mtls.APIGateway}, // Kết quả khớp của lượt chạy thử.
-		dev1.DetectionEngineService_CancelPreview_FullMethodName:  {mtls.APIGateway}, // Huỷ lượt chạy thử.
-		dev1.DetectionEngineService_ResolveGap_FullMethodName:     {mtls.APIGateway}, // Quét bù hay bỏ qua khoảng trống.
-		dev1.DetectionEngineService_StartRescan_FullMethodName:    {mtls.APIGateway}, // Quét lại một đoạn tự chọn.
-		dev1.DetectionEngineService_ImportIocList_FullMethodName:  {mtls.APIGateway}, // Kiểm và nhập tệp IoC.
-		dev1.DetectionEngineService_ListIocLists_FullMethodName:   {mtls.APIGateway}, // Các danh sách IoC.
-		dev1.DetectionEngineService_ListIocEntries_FullMethodName: {mtls.APIGateway}, // Một trang IoC.
+		dev1.DetectionEngineService_ListRules_FullMethodName:          {mtls.APIGateway}, // Danh sách luật.
+		dev1.DetectionEngineService_GetRule_FullMethodName:            {mtls.APIGateway}, // Một luật và các phiên bản.
+		dev1.DetectionEngineService_CreateRule_FullMethodName:         {mtls.APIGateway}, // Tạo luật SOC.
+		dev1.DetectionEngineService_AddRuleVersion_FullMethodName:     {mtls.APIGateway}, // Sửa luật SOC.
+		dev1.DetectionEngineService_CheckQuery_FullMethodName:         {mtls.APIGateway}, // Kiểm truy vấn đang gõ.
+		dev1.DetectionEngineService_SetRuleMode_FullMethodName:        {mtls.APIGateway}, // Đổi chế độ luật.
+		dev1.DetectionEngineService_StartPreview_FullMethodName:       {mtls.APIGateway}, // Chạy thử trên dữ liệu cũ.
+		dev1.DetectionEngineService_ListScans_FullMethodName:          {mtls.APIGateway}, // Lượt chạy thử và khoảng trống.
+		dev1.DetectionEngineService_ListMatches_FullMethodName:        {mtls.APIGateway}, // Kết quả khớp của lượt chạy thử.
+		dev1.DetectionEngineService_CancelPreview_FullMethodName:      {mtls.APIGateway}, // Huỷ lượt chạy thử.
+		dev1.DetectionEngineService_ResolveGap_FullMethodName:         {mtls.APIGateway}, // Quét bù hay bỏ qua khoảng trống.
+		dev1.DetectionEngineService_StartRescan_FullMethodName:        {mtls.APIGateway}, // Quét lại một đoạn tự chọn.
+		dev1.DetectionEngineService_ImportIocList_FullMethodName:      {mtls.APIGateway}, // Kiểm và nhập tệp IoC.
+		dev1.DetectionEngineService_ListIocLists_FullMethodName:       {mtls.APIGateway}, // Các danh sách IoC.
+		dev1.DetectionEngineService_ListIocEntries_FullMethodName:     {mtls.APIGateway}, // Một trang IoC.
+		dev1.DetectionEngineService_RevokeIoc_FullMethodName:          {mtls.APIGateway}, // Thu hồi một IoC.
+		dev1.DetectionEngineService_ListIocExclusions_FullMethodName:  {mtls.APIGateway}, // Danh sách loại trừ.
+		dev1.DetectionEngineService_AddIocExclusion_FullMethodName:    {mtls.APIGateway}, // Loại trừ một giá trị.
+		dev1.DetectionEngineService_RemoveIocExclusion_FullMethodName: {mtls.APIGateway}, // Bỏ loại trừ.
+		dev1.DetectionEngineService_DeleteIocList_FullMethodName:      {mtls.APIGateway}, // Xoá một danh sách.
 	}
 }
 

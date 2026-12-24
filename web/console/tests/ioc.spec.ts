@@ -26,10 +26,17 @@ async function authenticate(page: Page, role: string) {
   await page.route("**/api/v1/alerts/summary", (route) => route.fulfill({ json: { still_active: 0, tallies: [] } }));
 }
 
-// Giả hai tuyến đọc và ghi lại địa chỉ các lượt đọc trang IoC.
+const exclusion = {
+  value: "2001:db8::1", kind: "ip", reason: "máy của đội", created_by: "lan", created_at: "2026-12-24T02:00:00.000Z",
+};
+
+// Giả ba tuyến đọc và ghi lại địa chỉ các lượt đọc trang IoC.
 async function serveIoc(page: Page) {
   const asked: string[] = [];
   await page.route("**/api/v1/ioc/lists", (route) => route.fulfill({ json: { items: [list] } }));
+  await page.route(/\/api\/v1\/ioc\/exclusions(?:\?|$)/, (route) => route.request().method() === "GET"
+    ? route.fulfill({ json: { items: [exclusion], next_cursor: null } })
+    : route.fallback());
   await page.route(/\/api\/v1\/ioc\/entries(?:\?|$)/, (route) => {
     asked.push(new URL(route.request().url()).search);
     return route.fulfill({ json: { items: [entry], next_cursor: null } });
@@ -71,10 +78,13 @@ test("Read-only xem danh sách và IoC, lọc được, không có phần nhập
   await expect(row).toContainText("Trung bình");
   await expect(row).toContainText("Máy chủ điều khiển");
   await expect(page.getByRole("button", { name: "Kiểm tệp" })).toHaveCount(0);
+  const excluded = page.getByRole("region", { name: "Các giá trị loại trừ" });
+  await expect(excluded.getByRole("row", { name: /2001:db8::1/ })).toContainText("máy của đội");
+  await expect(page.getByRole("button", { name: /Thu hồi|Xoá|Bỏ loại trừ/ })).toHaveCount(0);
 
-  await page.getByLabel("Loại").selectOption("ip");
+  await page.getByLabel("Loại", { exact: true }).selectOption("ip");
   await page.getByLabel("Tình trạng").selectOption("active");
-  await page.getByLabel("Giá trị").fill("203.0 ");
+  await page.getByLabel("Giá trị", { exact: true }).fill("203.0 ");
   await page.getByRole("button", { name: "Tìm" }).click();
   await expect(page).toHaveURL("/ioc?kind=ip&state=active&q=203.0");
   await expect.poll(() => asked.at(-1)).toBe("?kind=ip&state=active&q=203.0");
@@ -168,4 +178,88 @@ test("danh sách đổi ở nơi khác hoặc quá trần thì nói rõ và khô
   await page.getByRole("button", { name: "Nhập", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Đang có 49.999, tệp này thêm 2.");
   await expect(page.getByText(/Đã nhập danh sách/)).toHaveCount(0);
+});
+
+// Ghi lại các yêu cầu đổi danh sách và trả lời bằng answer.
+async function serveChange(page: Page, pattern: RegExp, answer: (route: Route) => Promise<void>) {
+  const sent: { method: string; path: string; body: unknown; csrf: string }[] = [];
+  await page.route(pattern, async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") return route.fallback();
+    sent.push({
+      method: request.method(), path: new URL(request.url()).pathname,
+      body: request.postDataJSON(), csrf: request.headers()["x-csrf-token"],
+    });
+    await answer(route);
+  });
+  return sent;
+}
+
+test("thu hồi và loại trừ đặt cạnh nhau, đòi chọn một cách và ghi lý do", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  const revoked = await serveChange(page, /\/api\/v1\/ioc\/revoke$/, (route) => route.fulfill({ json: { lists: 2 } }));
+  const excluded = await serveChange(page, /\/api\/v1\/ioc\/exclusions$/, (route) => route.fulfill({ status: 201, json: exclusion }));
+  await page.goto("/ioc");
+  const open = page.getByRole("button", { name: "Thu hồi hoặc loại trừ 203.0.113.10 trong Nguồn A" });
+  const dialog = page.getByRole("dialog", { name: "Tắt IoC 203.0.113.10?" });
+
+  // Escape đóng hộp và trả tiêu điểm về nút đã bấm.
+  await open.press("Enter");
+  await expect(dialog.getByRole("radio", { name: /^Thu hồi Bản này sai/ })).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: /^Loại trừ Với chúng ta/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeFocused();
+
+  await open.click();
+  await dialog.getByRole("button", { name: "Xác nhận" }).click();
+  await expect(dialog.getByText("Chọn thu hồi hoặc loại trừ.")).toBeVisible();
+  await expect(dialog.getByText("Hãy ghi lý do.")).toBeVisible();
+  expect(revoked).toHaveLength(0);
+  await dialog.getByRole("radio", { name: /^Thu hồi/ }).check();
+  await dialog.getByLabel("Lý do").fill("  máy đã sạch ");
+  await dialog.getByRole("button", { name: "Thu hồi" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Đã thu hồi 203.0.113.10 ở 2 danh sách." })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(revoked).toEqual([{ method: "POST", path: "/api/v1/ioc/revoke", body: { value: "203.0.113.10", reason: "máy đã sạch" }, csrf: "a".repeat(43) }]);
+
+  await open.click();
+  await dialog.getByRole("radio", { name: /^Loại trừ/ }).check();
+  await dialog.getByLabel("Lý do").fill("máy chủ công cộng");
+  await dialog.getByRole("button", { name: "Loại trừ" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã loại trừ 203.0.113.10." })).toBeVisible();
+  expect(excluded.map((request) => request.body)).toEqual([{ value: "203.0.113.10", reason: "máy chủ công cộng" }]);
+});
+
+test("bỏ loại trừ và xoá danh sách kèm lý do; danh sách vừa đổi thì nói rõ", async ({ page }) => {
+  await authenticate(page, "administrator");
+  await serveIoc(page);
+  const removed = await serveChange(page, /\/api\/v1\/ioc\/exclusions\/[^?]+$/, (route) => route.fulfill({ json: { scan_id: "" } }));
+  let stale = true;
+  const deleted = await serveChange(page, /\/api\/v1\/ioc\/lists\/[^?]+$/, (route) => stale
+    ? route.fulfill({ status: 409, json: { code: "IOC_LIST_CHANGED", message: "", request_id: "r1" } })
+    : route.fulfill({ status: 204 }));
+  await page.goto("/ioc");
+
+  await page.getByRole("button", { name: "Bỏ loại trừ 2001:db8::1" }).click();
+  const unexclude = page.getByRole("dialog", { name: "Bỏ loại trừ 2001:db8::1?" });
+  await unexclude.getByLabel("Lý do").fill("đối chiếu lại");
+  await unexclude.getByRole("button", { name: "Bỏ loại trừ" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã bỏ loại trừ 2001:db8::1." })).toBeVisible();
+  // Dấu hai chấm để nguyên trong đường dẫn: Gateway từ chối đường dẫn mã hoá khác dạng chuẩn.
+  expect(removed).toEqual([{ method: "DELETE", path: "/api/v1/ioc/exclusions/2001:db8::1", body: { reason: "đối chiếu lại" }, csrf: "a".repeat(43) }]);
+
+  await page.getByRole("button", { name: "Xoá danh sách Nguồn A" }).click();
+  const remove = page.getByRole("dialog", { name: "Xoá danh sách Nguồn A?" });
+  await expect(remove).toContainText("Xoá 5 IoC của danh sách này, gồm 4 đang hiệu lực.");
+  await remove.getByLabel("Lý do").fill("hết dùng");
+  await remove.getByRole("button", { name: "Xoá danh sách" }).click();
+  await expect(remove.getByRole("alert")).toContainText("vừa được nhập ở nơi khác");
+
+  stale = false;
+  await remove.getByRole("button", { name: "Xoá danh sách" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã xoá danh sách Nguồn A." })).toBeVisible();
+  expect(deleted[1]).toEqual({ method: "DELETE", path: `/api/v1/ioc/lists/${list.list_id}`, body: { revision: 2, reason: "hết dùng" }, csrf: "a".repeat(43) });
 });

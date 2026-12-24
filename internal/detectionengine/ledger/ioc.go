@@ -38,8 +38,14 @@ const (
 	iocRisk     = 70              // Điểm rủi ro: giá trị đã biết là xấu, đứng cùng luật mẫu nặng.
 )
 
-// ActionIocImport là hành động kiểm toán của một lần nhập danh sách.
-const ActionIocImport = "ioc.import"
+// Hành động kiểm toán của các thao tác danh sách IoC (06.17 mục 7).
+const (
+	ActionIocImport     = "ioc.import"      // Nhập hoặc thay trọn một danh sách.
+	ActionIocRevoke     = "ioc.revoke"      // Thu hồi một giá trị.
+	ActionIocExclude    = "ioc.exclude"     // Loại trừ vĩnh viễn một giá trị.
+	ActionIocUnexclude  = "ioc.unexclude"   // Bỏ loại trừ.
+	ActionIocDeleteList = "ioc.delete_list" // Xoá cả một danh sách.
+)
 
 var (
 	// ErrIocNotReady báo chưa có luật "Đối chiếu IoC": lệnh seed chưa chạy.
@@ -47,6 +53,15 @@ var (
 	// ErrIocListChanged báo revision người nhập đang thấy đã cũ: người khác vừa nhập danh
 	// sách này, hoặc tên "mới" đã có người dùng.
 	ErrIocListChanged = errors.New("danh sách IoC đã đổi")
+	// ErrIocNotFound báo không còn gì để làm với giá trị: không danh sách nào có nó ở dạng
+	// chưa thu hồi, hoặc nó không nằm trong danh sách loại trừ.
+	ErrIocNotFound = errors.New("không có IoC này")
+	// ErrIocListNotFound báo không có danh sách mang ID đó.
+	ErrIocListNotFound = errors.New("không có danh sách IoC này")
+	// ErrIocExcluded báo giá trị đã được loại trừ.
+	ErrIocExcluded = errors.New("giá trị IoC đã được loại trừ")
+	// ErrIocExclusionLimit báo danh sách loại trừ đã đủ contract.MaxIocExclusions giá trị.
+	ErrIocExclusionLimit = errors.New("đã đủ số giá trị loại trừ")
 )
 
 // IocLimitError báo lần nhập sẽ làm số IoC đang hiệu lực vượt trần.
@@ -331,8 +346,222 @@ func iocEvent(by Author, action string, list uuid.UUID) audit.Event {
 // cố định, ví dụ "list_changed". Trả audit.ErrWrite khi không ghi được.
 func (l *Ledger) RefusedIoc(ctx context.Context, rec *audit.Recorder, by Author, action, reason string) error {
 	event := iocEvent(by, action, uuid.Nil)
+	if action != ActionIocImport && action != ActionIocDeleteList {
+		event.ObjectType = "ioc" // Thu hồi và loại trừ nhắm một giá trị, không phải danh sách.
+	}
 	event.Outcome, event.ReasonCode = "failure", reason
 	return rec.Record(ctx, l.db, event)
+}
+
+// iocValueEvent dựng phần chung của một dòng kiểm toán về một giá trị IoC: thu hồi và
+// loại trừ không thuộc riêng danh sách nào.
+func iocValueEvent(by Author, action, value string) audit.Event {
+	event := by.event(action, uuid.Nil)
+	event.EventType, event.ObjectType, event.ObjectID = "ioc_change", "ioc", value
+	return event
+}
+
+// iocValueDetails là bằng chứng kiểm toán của một thao tác trên một giá trị.
+type iocValueDetails struct {
+	Reason         string `json:"reason"`                    // Lý do người làm ghi.
+	Lists          int    `json:"lists,omitempty"`           // Số danh sách bị đánh dấu khi thu hồi.
+	ExcludedReason string `json:"excluded_reason,omitempty"` // Lý do của loại trừ vừa bỏ, để không mất khi dòng bị xoá.
+}
+
+// changeIoc chạy work trong khuôn chung của mọi thao tác đổi danh sách: khoá luật "Đối
+// chiếu IoC", làm, rồi tăng change_seq. work tự ghi kiểm toán bằng tx. Trả ErrIocNotReady,
+// lỗi của work, hoặc lỗi PostgreSQL; lỗi nào thì không có gì được ghi.
+func (l *Ledger) changeIoc(ctx context.Context, work func(tx *sql.Tx) error) error {
+	return l.inTx(ctx, func(tx *sql.Tx) error {
+		if err := lockIocRule(ctx, tx); err != nil {
+			return err
+		}
+		if err := work(tx); err != nil {
+			return err
+		}
+		return bumpIocRule(ctx, tx)
+	})
+}
+
+// RevokeIoc đánh dấu thu hồi value ở mọi danh sách đang có nó (Đ5). Lần nhập kế tiếp có
+// lại value thì dấu của danh sách đó bị xoá.
+//
+// Tham số:
+//   - by, name: người thu hồi và tên đăng nhập lúc này.
+//   - value:    đã chuẩn hoá.
+//   - reason:   đã kiểm, 1 tới 500 ký tự.
+//
+// Trả số danh sách bị đánh dấu. Trả ErrIocNotFound khi không dòng nào còn chưa thu hồi,
+// ErrIocNotReady, audit.ErrWrite hoặc lỗi PostgreSQL.
+func (l *Ledger) RevokeIoc(ctx context.Context, rec *audit.Recorder, by Author, name, value, reason string) (int, error) {
+	var lists int64
+	err := l.changeIoc(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE ioc_entry SET revoked_at = now(), revoked_by = $2, revoke_reason = $3
+			WHERE value = $1 AND revoked_at IS NULL`, value, name, reason)
+		if err != nil {
+			return fmt.Errorf("thu hồi IoC: %w", err)
+		}
+		if lists, err = result.RowsAffected(); err != nil {
+			return fmt.Errorf("đếm dòng IoC vừa thu hồi: %w", err)
+		}
+		if lists == 0 {
+			return ErrIocNotFound
+		}
+		return recordSuccess(ctx, tx, rec, iocValueEvent(by, ActionIocRevoke, value), iocValueDetails{Reason: reason, Lists: int(lists)})
+	})
+	if err != nil {
+		return 0, err
+	}
+	return int(lists), nil
+}
+
+// IocExclusion là một giá trị không bao giờ được đối chiếu.
+type IocExclusion struct {
+	Value     string
+	Kind      string // sha256, sha1, md5 hoặc ip.
+	Reason    string
+	CreatedBy string // Tên đăng nhập.
+	CreatedAt time.Time
+}
+
+// AddIocExclusion loại trừ x.Value: không danh sách nào làm nó có hiệu lực được. Giá trị
+// chưa có trong danh sách nào vẫn loại trừ được, để chặn trước lần nhập sau.
+//
+// Tham số:
+//   - by: người loại trừ.
+//   - x:  Value, Kind, Reason và CreatedBy đã kiểm; CreatedAt bị bỏ qua.
+//
+// Trả x với CreatedAt của PostgreSQL. Trả ErrIocExcluded, ErrIocExclusionLimit,
+// ErrIocNotReady, audit.ErrWrite hoặc lỗi PostgreSQL.
+func (l *Ledger) AddIocExclusion(ctx context.Context, rec *audit.Recorder, by Author, x IocExclusion) (IocExclusion, error) {
+	err := l.changeIoc(ctx, func(tx *sql.Tx) error {
+		var (
+			count int
+			known bool
+		)
+		// Đếm dưới khoá của luật, nên hai người cùng thêm không lọt qua trần.
+		if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(bool_or(value = $1), false) FROM ioc_exclusion`, x.Value).Scan(&count, &known); err != nil {
+			return fmt.Errorf("đếm danh sách loại trừ: %w", err)
+		}
+		if known {
+			return ErrIocExcluded
+		}
+		if count >= contract.MaxIocExclusions {
+			return ErrIocExclusionLimit
+		}
+		if err := tx.QueryRowContext(ctx, `INSERT INTO ioc_exclusion (value, kind, reason, created_by, created_by_name)
+			VALUES ($1, $2, $3, $4, $5) RETURNING created_at`, x.Value, x.Kind, x.Reason, by.UserID, x.CreatedBy).Scan(&x.CreatedAt); err != nil {
+			return fmt.Errorf("thêm loại trừ: %w", err)
+		}
+		return recordSuccess(ctx, tx, rec, iocValueEvent(by, ActionIocExclude, x.Value), iocValueDetails{Reason: x.Reason})
+	})
+	if err != nil {
+		return IocExclusion{}, err
+	}
+	return x, nil
+}
+
+// RemoveIocExclusion bỏ loại trừ value. Nhờ vậy value có hiệu lực lại thì tạo việc đối
+// chiếu lùi cho nó, như một giá trị mới.
+//
+// Trả ID việc đối chiếu lùi, uuid.Nil khi không có. Trả ErrIocNotFound khi value không nằm
+// trong danh sách loại trừ, ErrIocNotReady, audit.ErrWrite hoặc lỗi PostgreSQL.
+func (l *Ledger) RemoveIocExclusion(ctx context.Context, rec *audit.Recorder, by Author, value, reason string) (uuid.UUID, error) {
+	var scan uuid.UUID
+	err := l.changeIoc(ctx, func(tx *sql.Tx) error {
+		scan = uuid.Nil // Giao dịch chạy lại thì không giữ kết quả của lần trước.
+		var excluded string
+		err := tx.QueryRowContext(ctx, `DELETE FROM ioc_exclusion WHERE value = $1 RETURNING reason`, value).Scan(&excluded)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrIocNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("bỏ loại trừ: %w", err)
+		}
+		var active bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ioc_entry
+			WHERE value = $1 AND revoked_at IS NULL AND expires_at > now())`, value).Scan(&active); err != nil {
+			return fmt.Errorf("xem giá trị còn hiệu lực không: %w", err)
+		}
+		if active {
+			task := uuid.New()
+			if _, err := tx.ExecContext(ctx, retroTaskSQL, IocRuleID, task, []string{value}); err != nil {
+				return fmt.Errorf("tạo việc đối chiếu lùi: %w", err)
+			}
+			scan = task
+		}
+		return recordSuccess(ctx, tx, rec, iocValueEvent(by, ActionIocUnexclude, value),
+			iocValueDetails{Reason: reason, ExcludedReason: excluded})
+	})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return scan, nil
+}
+
+// IocExclusions trả tối đa limit giá trị loại trừ đứng sau after, theo value. after rỗng
+// là trang đầu. Trả lỗi PostgreSQL.
+func (l *Ledger) IocExclusions(ctx context.Context, after string, limit int) ([]IocExclusion, error) {
+	var out []IocExclusion
+	err := each(ctx, l.db, func(rows *sql.Rows) error {
+		var x IocExclusion
+		if err := rows.Scan(&x.Value, &x.Kind, &x.Reason, &x.CreatedBy, &x.CreatedAt); err != nil {
+			return err
+		}
+		out = append(out, x)
+		return nil
+	}, `SELECT value, kind, reason, created_by_name, created_at FROM ioc_exclusion WHERE value > $1 ORDER BY value LIMIT $2`,
+		after, limit)
+	if err != nil {
+		return nil, fmt.Errorf("đọc danh sách loại trừ: %w", err)
+	}
+	return out, nil
+}
+
+// iocDeleteDetails là bằng chứng kiểm toán của một lần xoá danh sách: đủ để biết đã mất gì.
+type iocDeleteDetails struct {
+	List    string `json:"list"`
+	File    string `json:"file"`
+	SHA256  string `json:"sha256"`
+	Entries int    `json:"entries"` // Số dòng của danh sách lúc xoá.
+	Reason  string `json:"reason"`
+}
+
+// DeleteIocList xoá cả danh sách list cùng các dòng của nó (Đ7). Giá trị còn ở danh sách
+// khác vẫn có hiệu lực.
+//
+// Tham số:
+//   - revision: số người xoá đang thấy; khác số hiện tại thì người khác vừa nhập lại.
+//   - reason:   đã kiểm.
+//
+// Trả ErrIocListNotFound, ErrIocListChanged, ErrIocNotReady, audit.ErrWrite hoặc lỗi
+// PostgreSQL.
+func (l *Ledger) DeleteIocList(ctx context.Context, rec *audit.Recorder, by Author, list uuid.UUID, revision int, reason string) error {
+	return l.changeIoc(ctx, func(tx *sql.Tx) error {
+		var (
+			details = iocDeleteDetails{Reason: reason}
+			current int
+			digest  []byte
+		)
+		err := tx.QueryRowContext(ctx, `SELECT name, revision, file_name, file_sha256,
+			(SELECT count(*) FROM ioc_entry AS e WHERE e.list_id = l.list_id) FROM ioc_list AS l WHERE list_id = $1`,
+			list).Scan(&details.List, &current, &details.File, &digest, &details.Entries)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrIocListNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("tìm danh sách IoC: %w", err)
+		}
+		if current != revision {
+			return ErrIocListChanged
+		}
+		details.SHA256 = hex.EncodeToString(digest)
+		// ioc_entry đi theo nhờ ON DELETE CASCADE.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM ioc_list WHERE list_id = $1`, list); err != nil {
+			return fmt.Errorf("xoá danh sách IoC: %w", err)
+		}
+		return recordSuccess(ctx, tx, rec, iocEvent(by, ActionIocDeleteList, list), details)
+	})
 }
 
 // IocList là một danh sách với số giá trị theo tình trạng.
