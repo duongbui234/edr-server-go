@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
@@ -202,7 +203,7 @@ func (c Config) limits() (ledger.Options, error) {
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp
 // hai danh tính → mở PostgreSQL, kho sự kiện, Agent Management và Redpanda → đăng
 // ký số đo và kiểm tra sẵn sàng → mở cổng gRPC và chạy các vòng quét, gửi outbox,
-// cooldown và canh đồng hồ kho tới khi có tín hiệu dừng.
+// gửi bản sao kiểm toán, cooldown và canh đồng hồ kho tới khi có tín hiệu dừng.
 //
 // Tham số:
 //   - ctx:       huỷ khi dịch vụ phải dừng.
@@ -212,8 +213,8 @@ func (c Config) limits() (ledger.Options, error) {
 //
 // Trả lỗi khi cấu hình sai, không đọc được danh tính hay CA, không mở được
 // PostgreSQL hay cổng gRPC, hoặc cổng gRPC dừng bất thường. Kho sự kiện hay Agent Management chưa lên thì dịch vụ vẫn chạy và
-// /readyz nêu tên phần còn thiếu. Redpanda chưa lên thì luật vẫn chạy và cảnh báo
-// nằm chờ trong outbox.
+// /readyz nêu tên phần còn thiếu. Redpanda chưa lên thì luật vẫn chạy, cảnh báo và
+// bản sao kiểm toán nằm chờ trong database.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	limits, err := cfg.limits()
 	if err != nil {
@@ -258,6 +259,12 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return fmt.Errorf("tạo client Redpanda: %w", err)
 	}
 	defer producer.Close()
+	// Bản sao kiểm toán lên topic audit đi bằng chính producer của topic alert
+	// (06.23 mục 8).
+	auditCopies, err := audit.NewSender(db, producer, auditcontract.NewRecord, rt.Log, rt.Metrics)
+	if err != nil {
+		return err
+	}
 
 	duration, compact, rejected := newScanDuration(), newCompactCounter(), newRejectedCounter()
 	for _, c := range append(book.Collectors(), duration, compact, rejected, newStateCollector(store.Horizon, book.Backlog, rt.Log)) {
@@ -340,6 +347,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		report := reportRejected(ctx, rejected, rt.Log)
 		runPublisher(ctx, func(ctx context.Context) (int, error) { return book.Publish(ctx, producer.ProduceSync, report) }, wake, rt.Log)
 	})
+	// Redpanda chưa lên thì bản sao nằm chờ, như cảnh báo trong outbox.
+	loops.Go(func() { auditCopies.Run(ctx) })
 	loops.Go(func() {
 		runCooldown(ctx, func(ctx context.Context) (int, error) {
 			n, err := book.FlushDue(ctx)

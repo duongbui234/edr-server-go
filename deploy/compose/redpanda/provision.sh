@@ -41,6 +41,7 @@ provision_user dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD"
 provision_user restore "$EDR_KAFKA_RESTORE_PASSWORD"
 provision_user alert-management "$EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD"
 provision_user detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD"
+provision_user event-search "$EDR_KAFKA_EVENT_SEARCH_PASSWORD"
 
 # Topic alert (LLD 06.19 mục 3.1): bản tin cảnh báo của Agent Management,
 # Identity & Access và Detection engine, Alert Management đọc. Giữ 7 ngày =
@@ -99,7 +100,8 @@ grant() {
 }
 
 # Quyền idempotence chỉ cấp cho producer; quyền ghi vẫn kiểm từng topic.
-for producer in agent-gateway agent-management identity-access detection-engine event-normalize event-sink dlq; do
+for producer in agent-gateway agent-management identity-access detection-engine event-normalize event-sink dlq \
+  dlq-rewind alert-management event-search; do
   grant "$producer" idempotentwrite --cluster
 done
 grant agent-gateway write --topic agent.status,agent.events.raw,agent.scan
@@ -112,13 +114,17 @@ grant identity-access write --topic alert
 # vào kho bằng trigger, nên nó không có quyền ghi topic này.
 grant identity-access read --topic audit
 grant identity-access read --group edr-identity-access-audit-v1
-# Bản sao kiểm toán của Agent Management.
-grant agent-management write --topic audit
+# Bản sao kiểm toán của các nơi ghi (06.23 mục 8). dlq và dlq-rewind là hai danh
+# tính của công cụ DLQ: lệnh nào ghi kiểm toán thì gửi luôn hàng chờ.
+for writer in agent-management detection-engine alert-management event-search dlq dlq-rewind; do
+  grant "$writer" write --topic audit
+done
 # Detection engine chỉ ghi cảnh báo. Sự kiện nó đọc từ ClickHouse, không từ topic
 # (LLD 06.16 mục 4), nên không có quyền đọc nào ở đây.
 grant detection-engine write --topic alert
-# Alert Management chỉ đọc: nó không ghi topic nào, kể cả DLQ (bản ghi hỏng
-# vào bảng alert_reject của nó, LLD 06.19 mục 3.5).
+# Alert Management chỉ đọc topic alert: ngoài bản sao kiểm toán ở trên nó không
+# ghi topic nào, kể cả DLQ (bản ghi hỏng vào bảng alert_reject của nó, LLD 06.19
+# mục 3.5).
 grant alert-management read --topic alert
 grant alert-management read --group edr-alert-management-v1
 grant event-normalize read --topic agent.events.raw,agent.scan

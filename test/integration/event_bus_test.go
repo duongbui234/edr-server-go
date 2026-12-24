@@ -20,6 +20,7 @@ import (
 	rawv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/raw/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/sinkcontract"
@@ -196,6 +197,9 @@ func startEventBrokerWith(ctx context.Context, dlqMaxBytes int) (eventBus, func(
 		// sau sự kiện, kể cả khi test không đọc nó. Giữ 72 giờ như raw; ca
 		// cần đọc agent.status dùng broker riêng (statusBrokers).
 		{agentpresencecontract.Topic, rawcontract.Retention, 0},
+		// audit (06.23 mục 8.2): vòng gửi kiểm toán của các dịch vụ và của
+		// edr-dlq cần chỗ ghi.
+		{auditcontract.Topic, auditcontract.Retention, 0},
 	} {
 		topic := kmsg.NewCreateTopicsRequestTopic()
 		topic.Topic = spec.name

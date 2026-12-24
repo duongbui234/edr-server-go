@@ -19,6 +19,9 @@ import (
 const (
 	// Topic là topic chung của mọi bản sao kiểm toán: một partition, giữ 7 ngày.
 	Topic = "audit"
+	// Retention là thời gian broker giữ topic (06.23 mục 8.2); provision.sh đặt
+	// cùng giá trị. Identity & Access ngừng lâu hơn mức này thì mất bản sao.
+	Retention = 7 * 24 * time.Hour
 	// HeaderKind nói thân bản tin là loại gì; thiếu thì bên đọc từ chối.
 	HeaderKind = "edr-audit-kind"
 	// KindRecord là bản sao của một bản ghi kiểm toán, key là ID bản ghi.

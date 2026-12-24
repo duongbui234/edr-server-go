@@ -291,6 +291,7 @@ services:
       EDR_KAFKA_RESTORE_PASSWORD: ${EDR_KAFKA_RESTORE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD: ${EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_DETECTION_ENGINE_PASSWORD: ${EDR_KAFKA_DETECTION_ENGINE_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_EVENT_SEARCH_PASSWORD: ${EDR_KAFKA_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
     volumes:
       - ./redpanda/provision.sh:/etc/edr/provision.sh:ro
       - *store-ca
@@ -782,6 +783,13 @@ services:
       # Ghi kiểm toán trước khi trả dữ liệu tra cứu (06.23); tắt chỉ để
       # thử, không tắt trong lab dùng thật.
       EDR_EVENT_SEARCH_AUDIT_ENABLED: ${EDR_EVENT_SEARCH_AUDIT_ENABLED:-true}
+      # Gửi bản sao kiểm toán lên topic audit (06.23 mục 8) bằng danh tính
+      # SCRAM chỉ ghi được topic đó. Không depends_on redpanda-config: Redpanda
+      # chưa lên thì tra cứu vẫn chạy và bản sao nằm chờ trong PostgreSQL.
+      EDR_EVENT_SEARCH_KAFKA_BROKERS: redpanda:9092
+      EDR_KAFKA_USER: event-search
+      EDR_KAFKA_PASSWORD: ${EDR_KAFKA_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
+      EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
       EDR_LOG_LEVEL: ${EDR_LOG_LEVEL:-info}
     depends_on:
       event-search-migrate:
@@ -833,7 +841,8 @@ services:
       # vụ từ chối giá trị dưới 240h: phải dài hơn đời bản ghi trên topic, nếu
       # không đọc lại topic sẽ dựng lại cảnh báo đã xoá (LLD 06.19 mục 12).
       EDR_ALERT_MANAGEMENT_RETENTION: ${EDR_ALERT_MANAGEMENT_RETENTION:-8760h}
-      # Danh tính SCRAM chỉ đọc topic alert và group của chính nó.
+      # Danh tính SCRAM đọc topic alert bằng group của chính nó và ghi topic
+      # audit (bản sao kiểm toán).
       EDR_KAFKA_USER: alert-management
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_ALERT_MANAGEMENT_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
@@ -928,7 +937,7 @@ services:
       # Hỏi phạm vi bị chặn sau khôi phục (GetUplinkHolds) qua mTLS nội bộ.
       EDR_DETECTION_ENGINE_AGENT_MANAGEMENT_ADDR: agent-management:8080
       EDR_DETECTION_ENGINE_KAFKA_BROKERS: redpanda:9092
-      # Danh tính SCRAM chỉ ghi được topic alert, không đọc topic nào.
+      # Danh tính SCRAM chỉ ghi được topic alert và audit, không đọc topic nào.
       EDR_KAFKA_USER: detection-engine
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_DETECTION_ENGINE_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
