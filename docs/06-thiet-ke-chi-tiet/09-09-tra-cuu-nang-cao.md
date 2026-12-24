@@ -93,10 +93,12 @@ ALTER TABLE edr.events
 ```
 
 - **Chi phí** đo trên 1 triệu sự kiện: kho lớn thêm 7,0% (376,8 so với 352,2 MiB), mỗi sự kiện tốn thêm khoảng 4 micro giây lúc ghi. Trên 240.000 dòng, bốn cột đã so (`process_name`, `process_cmd_line`, `process_pid`, `dst_ip`) không lệch dòng nào so với đọc từ JSON.
+- **Đo lại khi viết mã** (ticket 29, 24/12/2026; 17,28 triệu sự kiện khởi chạy tiến trình trong 24 giờ, dòng lệnh gần như không trùng nhau, tài khoản `edr_event_search`): tìm một chuỗi trong dòng lệnh mất 0,34–0,51 giây trên cột, 3,2 giây khi đọc JSON; ghi thêm khoảng 2 micro giây mỗi sự kiện. Dung lượng tăng 22% (3,06 so với khoảng 2,5 GiB), trong đó `process_cmd_line` chiếm 438 trên 564 MiB của tám cột: mức tăng phụ thuộc dòng lệnh lặp lại nhiều hay ít, nên khi tính đĩa lấy 7–22%.
 - **JSON hỏng không làm lỗi lần ghi.** `JSONExtract` trả NULL khi không đọc được; đã thử với JSON cụt và sai kiểu qua đúng đường `events_raw`.
 - `internal/pipe` đổi tám trường này từ đọc JSON sang đọc cột. Luật phát hiện dùng chung nên cũng nhanh lên, kết quả không đổi.
 - `eligible` trong `internal/eventread` dùng `SELECT e.*`, mà `*` không gồm cột MATERIALIZED. Phải ghi thêm tên tám cột ở đó; thiếu thì câu lỗi `UNKNOWN_IDENTIFIER`.
 - Cũng phải thêm tám cột vào danh sách `carried` của câu quét (`internal/eventread/scan.go`): câu quét áp lại điều kiện và trường gộp trên bảng tạm `chosen`, chỉ có các cột của `carried`. Thiếu thì mọi lượt quét có luật dùng một trong tám trường lỗi, và các luật lọc chạy chung lô nên cả lô không quét được.
+- Câu mô tả kết quả của `internal/eventread` đặt bí danh cho các đối tượng tìm được. Bí danh `file_path` cũ trùng tên cột mới, và trong cùng một `SELECT` bí danh che cột: luật gộp theo `file.path` gộp nhầm theo đường dẫn tiến trình, không có lỗi nào báo (test ticket 29 bắt được). Mọi bí danh đối tượng nay mang tiền tố `obs_`; thêm cột sau này phải tránh trùng tên với bí danh.
 - Chọn tám trường này vì chúng là thứ người trực hay tìm, hoặc cây tiến trình cần. Trường khác vẫn tìm được, chậm hơn. Thêm cột sau này là một migration cùng kiểu.
 
 ## 4. Câu truy vấn trên trang Sự kiện
