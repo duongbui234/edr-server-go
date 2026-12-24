@@ -55,7 +55,7 @@ type Config struct {
 }
 
 // Run mở DB, xác thực danh tính nội bộ, ghi mốc bật kiểm toán, chạy vòng gửi
-// cảnh báo và bên đọc topic audit rồi mới báo sẵn sàng. ctx do app huỷ khi dừng, rt cấp log/health/metric và cfg đã đọc
+// cảnh báo, bên đọc topic audit và lượt dọn phiên hết hạn rồi mới báo sẵn sàng. ctx do app huỷ khi dừng, rt cấp log/health/metric và cfg đã đọc
 // từ môi trường. Trả lỗi nếu DB, mTLS, listener, gRPC hoặc mốc kiểm toán lỗi.
 // kafkaOpts chứa TLS và danh tính Redpanda do lệnh chạy service nạp.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
@@ -147,7 +147,23 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		rt.Log.Warn("đang bật fixture giới hạn nhóm của lab nghiệm thu")
 		opts = append(opts, WithGroupScopeFixture())
 	}
-	iam.RegisterIdentityAccessServiceServer(srv, NewAuthServer(NewStore(db, recorder), cfg.ConsoleOrigin, opts...))
+	auth := NewAuthServer(NewStore(db, recorder), cfg.ConsoleOrigin, opts...)
+	iam.RegisterIdentityAccessServiceServer(srv, auth)
+
+	// Lượt dọn đóng phiên bỏ không đã quá hạn (06.23 mục 8.8). Nó dùng chung
+	// đồng hồ với Check và dừng cùng ctx; lô đang chạy lúc dừng được rollback.
+	sweepTicker := time.NewTicker(SessionSweepEvery)
+	defer sweepTicker.Stop()
+	sweepDone := make(chan struct{})
+	sweepCtx, stopSweep := context.WithCancel(ctx)
+	go func() {
+		defer close(sweepDone)
+		auth.RunSessionSweep(sweepCtx, sweepTicker.C, rt.Log)
+	}()
+	defer func() {
+		stopSweep() // Thoát sớm vì lỗi cũng phải chờ lượt dọn trước khi đóng database.
+		<-sweepDone
+	}()
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -172,6 +188,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		srv.Stop()
 	}
 	<-intakeDone // Đã bị huỷ cùng ctx và tự giới hạn việc rời group.
+	<-sweepDone  // Cũng đã bị huỷ cùng ctx; chờ để mốc audit.disable là bản ghi cuối.
 
 	// Chừa phần còn lại của hạn dừng để ghi mốc tắt sau khi hết RPC đang chạy.
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout-cfg.DrainTimeout())

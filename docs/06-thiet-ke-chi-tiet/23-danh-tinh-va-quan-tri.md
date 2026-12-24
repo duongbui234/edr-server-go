@@ -70,6 +70,8 @@
 
 **Thay đổi 24/12/2026** Ticket 25 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): `POST /audit/export` và nút **Xuất CSV**. (1) Khối Protobuf mục 3 có `ExportAuditRecords`. Sửa theo: mục 3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), dòng Hiện trạng của 04.3 mục 9.8. Chưa sửa theo: không có. (2) **Đề xuất của người viết, chưa chốt:** trần cỡ `details` của một tệp, tiêu đề cột và hạn của luồng. Sửa theo: mục 8.7. Chưa sửa theo: không có. (3) OpenAPI nháp bổ sung `sources`, `complete_until` còn sót ở ticket 24.
 
+**Thay đổi 24/12/2026** Ticket 26 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): lượt dọn phiên hết hạn. (1) Câu đóng phiên dùng CTE `MATERIALIZED` thay cho `IN (SELECT …)` để lô không vượt 100; lượt chạy thêm một lần lúc khởi động, đi hết số phiên quá hạn, mỗi lô có hạn 10 giây. Sửa theo: mục 8.8, dòng Hiện trạng của 04.3 mục 9.8. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -1085,21 +1087,25 @@ message ExportAuditRecordsResponse {
 
 ### 8.8. Lượt dọn phiên hết hạn
 
-Mỗi phút, Identity & Access đóng phiên đã quá hạn mà chưa đóng và ghi `session.expire` cho từng phiên trong cùng giao dịch, tối đa 100 phiên một lô.
+Mỗi phút, và một lần ngay khi service khởi động, Identity & Access đóng phiên đã quá hạn mà chưa đóng và ghi `session.expire` cho từng phiên trong cùng giao dịch. Một lượt đi hết số phiên quá hạn, mỗi lô một giao dịch tối đa 100 phiên và có hạn 10 giây.
 
 ```sql
--- Lọc ra phiên còn mở đã quá hạn mà không quét cả bảng.
+-- Lọc ra phiên còn mở đã quá hạn mà không quét cả bảng. Migration dựng index
+-- bằng CONCURRENTLY trong tệp riêng, vì bảng đã có dữ liệu.
 CREATE INDEX iam_sessions_open_idx ON iam_sessions (least(idle_deadline, absolute_deadline)) WHERE ended_at IS NULL;
 
 -- $1 giờ server của lượt dọn, $2 số phiên tối đa một lô. SKIP LOCKED để không chờ
--- lượt Check đang giữ phiên; lượt đó tự ghi. Lý do chọn như Check: hạn tuyệt đối trước.
-UPDATE iam_sessions AS s
-SET ended_at = $1,
-    end_reason = CASE WHEN s.absolute_deadline <= $1 THEN 'absolute_timeout' ELSE 'idle_timeout' END
-WHERE s.token_digest IN (
+-- lượt Check đang giữ phiên; lượt đó tự ghi. MATERIALIZED để câu chọn chạy đúng
+-- một lần: chạy lại theo từng hàng thì SKIP LOCKED trả hàng khác và lô vượt $2.
+-- Lý do chọn như Check: hạn tuyệt đối trước.
+WITH due AS MATERIALIZED (
   SELECT token_digest FROM iam_sessions
   WHERE ended_at IS NULL AND least(idle_deadline, absolute_deadline) <= $1
   ORDER BY least(idle_deadline, absolute_deadline) LIMIT $2 FOR UPDATE SKIP LOCKED)
+UPDATE iam_sessions AS s
+SET ended_at = $1,
+    end_reason = CASE WHEN s.absolute_deadline <= $1 THEN 'absolute_timeout' ELSE 'idle_timeout' END
+FROM due WHERE s.token_digest = due.token_digest
 RETURNING s.user_id, s.end_reason;
 ```
 
