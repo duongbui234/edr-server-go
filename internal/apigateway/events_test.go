@@ -5,15 +5,22 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	"github.com/duongbui234/edr-server-go/internal/apigateway"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // Các RPC giả chỉ cấp danh tính và ảnh chụp synthetic cho lượt HTTPS kiểm thử.
@@ -66,6 +73,16 @@ func (c *holdClient) GetUplinkHolds(context.Context, *am.GetUplinkHoldsRequest, 
 type eventClient struct {
 	es.EventSearchServiceClient                       // Nhúng để các RPC khác vẫn thoả interface.
 	last                        *es.ReadEventsRequest // Yêu cầu ReadEvents gần nhất; nil là Gateway chưa gọi.
+
+	searched  *es.SearchEventsRequest  // Yêu cầu SearchEvents gần nhất.
+	found     *es.SearchEventsResponse // Phản hồi SearchEvents soạn sẵn.
+	searchErr error                    // Lỗi SearchEvents trả thay cho found.
+}
+
+// SearchEvents lưu req vào searched rồi trả found hoặc searchErr.
+func (c *eventClient) SearchEvents(_ context.Context, req *es.SearchEventsRequest, _ ...grpc.CallOption) (*es.SearchEventsResponse, error) {
+	c.searched = req
+	return c.found, c.searchErr
 }
 
 // ReadEvents lưu req vào last rồi trả một trang rỗng, không lỗi.
@@ -129,4 +146,96 @@ func TestEventReadsRequireFreshCompleteHolds(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestEventSearchRoute: tuyến tìm nhận thân JSON tối đa 64 KiB, gắn danh tính đã kiểm và
+// ảnh chụp chặn mới, và đổi lỗi câu truy vấn thành 400 kèm vị trí.
+func TestEventSearchRoute(t *testing.T) {
+	dist := t.TempDir()
+	writeConsoleIndex(t, dist)
+	h := &holdClient{response: &am.GetUplinkHoldsResponse{Complete: true}}
+	client := &eventClient{}
+	auth := eventAuth{decision: iam.CheckDecision_CHECK_DECISION_ALLOWED, role: "read_only"}
+	handler, err := apigateway.NewHandler(auth, h, "https://console.test", dist, apigateway.WithEventSearch(client))
+	require.NoError(t, err)
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/events/search", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(w, r)
+		return w
+	}
+
+	at := time.Date(2026, 12, 22, 7, 20, 0, 0, time.UTC)
+	client.found = &es.SearchEventsResponse{Result: &es.SearchEventsResponse_Page{Page: &es.EventPage{
+		Items: []*es.EventItem{{EventId: "e1", AgentId: "a1", Hostname: "KT-05", ClassUid: 1007,
+			Time: timestamppb.New(at), ReceivedAt: timestamppb.New(at), IngestTime: timestamppb.New(at)}},
+		NextCursor: "c2", SearchedTo: timestamppb.New(at),
+	}}}
+	w := post(`{"query":"process.name=certutil.exe","from":"2026-12-21T07:20:00.000Z","to":"2026-12-22T07:20:00.000Z",
+		"time_basis":"received","agent_id":"7d9f6c1e-2b0a-4e53-9a51-0d0c5e0f7a10","class_uid":1007,"limit":20,"cursor":"c1"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"page":{"items":[{"event_id":"e1","agent_id":"a1","hostname":"KT-05","class_uid":1007,"status_id":0,
+		"ocsf_version":"","time":"2026-12-22T07:20:00.000Z","received_at":"2026-12-22T07:20:00.000Z","ingest_time":"2026-12-22T07:20:00.000Z"}],
+		"next_cursor":"c2","complete":false,"searched_to":"2026-12-22T07:20:00.000Z"}}`, w.Body.String())
+	got := client.searched
+	require.Equal(t, "process.name=certutil.exe", got.GetQuery())
+	require.Equal(t, at.Add(-24*time.Hour), got.GetFrom().AsTime())
+	require.Equal(t, at, got.GetTo().AsTime())
+	require.Equal(t, "received", got.GetTimeBasis())
+	require.Equal(t, "7d9f6c1e-2b0a-4e53-9a51-0d0c5e0f7a10", got.GetAgentId())
+	require.Equal(t, uint32(1007), got.GetClassUid())
+	require.Equal(t, uint32(20), got.GetLimit())
+	require.Equal(t, "c1", got.GetCursor())
+	require.Equal(t, "read_only", got.GetActor().GetRole())
+	require.True(t, got.GetHolds().GetComplete())
+
+	// Câu 8.192 ký tự có dấu (hơn 16 KiB) vẫn tới được Event Search.
+	long := strings.Repeat("đ", 8192)
+	require.Equal(t, http.StatusOK, post(`{"query":"`+long+`"}`).Code)
+	require.Equal(t, long, client.searched.GetQuery())
+	require.Nil(t, client.searched.GetFrom(), "cận bỏ trống để Event Search chốt")
+
+	client.searched = nil
+	for name, body := range map[string]string{
+		"trường lạ":       `{"query":"","holds":{}}`,
+		"giờ sai khuôn":   `{"from":"hôm qua"}`,
+		"giờ dưới mili":   `{"to":"2026-12-22T07:20:00.000001Z"}`,
+		"thân quá 64 KiB": `{"query":"` + strings.Repeat("a", 64<<10) + `"}`,
+		"không phải JSON": `query=a`,
+		"limit âm":        `{"limit":-1}`,
+	} {
+		require.Equal(t, http.StatusBadRequest, post(body).Code, name)
+		require.Nil(t, client.searched, name)
+	}
+
+	invalid, err := status.New(codes.InvalidArgument, "câu sai").WithDetails(
+		&errdetails.ErrorInfo{Reason: "EVENT_QUERY_INVALID", Domain: "event-search.edr"},
+		&es.QueryProblem{Reason: "FIELD_UNKNOWN", Offset: 0, Length: 8, Message: "không có trường"})
+	require.NoError(t, err)
+	client.searchErr = invalid.Err()
+	w = post(`{"query":"khong_co=1"}`)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"code":"EVENT_QUERY_INVALID"`)
+	require.Contains(t, w.Body.String(), `"problems":[{"reason":"FIELD_UNKNOWN","offset":0,"length":8,"message":"không có trường"}]`)
+
+	for name, tt := range map[string]struct {
+		err  error
+		code int
+		text string
+	}{
+		"quá 30 ngày":    {rpcerr.New(codes.InvalidArgument, "event-search.edr", "EVENT_TIME_RANGE_LIMIT", "x"), 400, "thu hẹp"},
+		"quá hạn":        {status.Error(codes.DeadlineExceeded, "x"), 503, "thu hẹp"},
+		"hết lượt riêng": {rpcerr.New(codes.ResourceExhausted, "event-search.edr", "EVENT_USER_QUERY_LIMIT", "x"), 429, "EVENT_USER_QUERY_LIMIT"},
+	} {
+		client.searchErr = tt.err
+		w = post(`{}`)
+		require.Equal(t, tt.code, w.Code, name)
+		require.Contains(t, w.Body.String(), tt.text, name)
+	}
+
+	// Thiếu ảnh chụp chặn thì không gọi kho.
+	client.searched, client.searchErr, h.response = nil, nil, &am.GetUplinkHoldsResponse{}
+	require.Equal(t, http.StatusServiceUnavailable, post(`{}`).Code)
+	require.Nil(t, client.searched)
 }

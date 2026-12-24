@@ -168,16 +168,16 @@ async function rewindNormalize() {
 
 const eventRows = (page: Page) => page.getByRole("region", { name: "Danh sách sự kiện" }).locator("tbody tr");
 
-// search bấm "Tra cứu" và chờ trang hiện xong kết quả của chính lần bấm này.
+// search bấm "Tìm" và chờ trang hiện xong kết quả của chính lần bấm này.
 // Bấm lại cùng bộ lọc chỉ xoá bảng cũ ở nhịp render sau (resetQueries), nên
 // đọc bảng ngay sau click có thể gặp bảng trước đó; vì dữ liệu phát lại giống
 // hệt, kiểm tra trên bảng cũ vẫn đạt mà không chứng minh gì. Hàm chờ phản hồi
-// GET danh sách rồi chờ hết trạng thái đang tải; trả mã HTTP để vòng thăm dò
+// POST tìm sự kiện rồi chờ hết trạng thái đang tải; trả mã HTTP để vòng thăm dò
 // tự quyết thử lại khi kho chưa sẵn sàng.
 async function search(page: Page) {
   const response = page.waitForResponse((answer) =>
-    new URL(answer.url()).pathname === "/api/v1/events" && answer.request().method() === "GET");
-  await page.getByRole("button", { name: "Tra cứu" }).click();
+    new URL(answer.url()).pathname === "/api/v1/events/search" && answer.request().method() === "POST");
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
   const status = (await response).status();
   await expect(page.getByText("Đang tải sự kiện…")).toHaveCount(0);
   return status;
@@ -384,7 +384,7 @@ test("Phase 2 · Ba vai trò qua giao diện và gọi trực tiếp", async ({ 
         }
         // Chờ đúng phản hồi danh sách của trang: trượt thì thông báo có mã HTTP
         // và mã lỗi API, phân biệt lỗi quyền, quá lượt đọc hay kho chậm.
-        const listed = view.waitForResponse((r) => r.url().includes("/api/v1/events?") && r.request().method() === "GET", { timeout: 30_000 });
+        const listed = view.waitForResponse((r) => r.url().endsWith("/api/v1/events/search") && r.request().method() === "POST", { timeout: 30_000 });
         await view.goto(`/events?agent_id=${shared.kt05}&from=${encodeURIComponent("2026-12-01T23:59:57.000Z")}&to=${encodeURIComponent("2026-12-02T00:00:01.000Z")}`);
         const response = await listed;
         expect(response.status(), `${label}: ${await response.text()}`).toBe(200);

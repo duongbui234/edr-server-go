@@ -28,6 +28,15 @@ service EventSearchService {
   // DLQ, Agent) từ Prometheus. Chặng thiếu số đo trả status no_data, không
   // trả lỗi; chỉ trả UNAVAILABLE khi không đọc được Prometheus.
   rpc ReadCollection(ReadCollectionRequest) returns (ReadCollectionResponse);
+  // SearchEvents tìm sự kiện bằng câu truy vấn pipe (LLD 9.9). Câu chỉ có điều kiện
+  // trả page, câu có stats trả counts. Cùng ngân sách lượt đọc với ReadEvents. Hết giờ
+  // sau khi đã tìm được một phần thì trả page với complete = false, không phải lỗi.
+  // Lỗi: INVALID_ARGUMENT (EVENT_QUERY_INVALID kèm một detail QueryProblem cho mỗi chỗ
+  // sai, EVENT_TIME_RANGE_LIMIT, EVENT_PAGE_LIMIT, bộ lọc hay cursor sai),
+  // RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT),
+  // DEADLINE_EXCEEDED khi hết giờ trước khi tìm được phần nào, UNAVAILABLE khi kho
+  // không trả lời, ảnh chụp phạm vi chặn thiếu hoặc không ghi được kiểm toán.
+  rpc SearchEvents(SearchEventsRequest) returns (SearchEventsResponse);
 }
 
 // Một lượt đọc sự kiện. API Gateway điền actor và holds; truy vấn chọn một
@@ -88,6 +97,61 @@ message EventItem {
   google.protobuf.Timestamp received_at = 8; // Giờ nhận.
   google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
   bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
+}
+
+// Một lượt tìm bằng câu truy vấn. API Gateway điền actor và holds như ReadEventsRequest.
+message SearchEventsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi do IAM xác nhận.
+  edr.internal.agentmanagement.v1.GetUplinkHoldsResponse holds = 2; // Ảnh chụp riêng cho lượt đọc này.
+  string query = 3; // Câu truy vấn, tối đa 8.192 ký tự; rỗng là mọi sự kiện trong khoảng.
+  google.protobuf.Timestamp from = 4; // Cận dưới đóng, mặc định 24 giờ trước cận trên.
+  google.protobuf.Timestamp to = 5; // Cận trên mở, mặc định giờ của Event Search.
+  string time_basis = 6; // event (mặc định) hoặc received.
+  string agent_id = 7; // Bỏ trống để tìm mọi bản cài trong phạm vi.
+  uint32 class_uid = 8; // 0 nghĩa là mọi loại.
+  uint32 limit = 9; // 0 dùng 50, tối đa 200.
+  string cursor = 10; // Mốc đi tiếp của cùng câu và cùng bộ lọc; câu khác thì lỗi.
+}
+
+// Kết quả của SearchEvents, tuỳ câu.
+message SearchEventsResponse {
+  oneof result {
+    EventPage page = 1; // Câu chỉ có điều kiện.
+    EventCounts counts = 2; // Câu có stats.
+  }
+}
+
+// Một trang kết quả tìm, mới nhất trước.
+message EventPage {
+  repeated EventItem items = 1; // Như ReadEvents, không có ocsf_json.
+  string next_cursor = 2; // Rỗng khi đã tìm hết khoảng.
+  // false: hết giờ trước khi đủ trang hay hết khoảng. Danh sách rỗng khi đó không có
+  // nghĩa là không có sự kiện.
+  bool complete = 3;
+  google.protobuf.Timestamp searched_to = 4; // Đã tìm từ cận trên về tới giờ này.
+}
+
+// Bảng đếm của câu "stats count by".
+message EventCounts {
+  string field = 1; // Trường sau by.
+  repeated EventCount items = 2; // Tối đa 1.000 nhóm, nhiều nhất trước.
+  int64 total_groups = 3; // Số nhóm đạt ngưỡng, kể cả nhóm không nằm trong items.
+  int64 total_events = 4; // Số sự kiện khớp câu.
+  int64 missing = 5; // Sự kiện khớp mà không có trường này.
+}
+
+// Một nhóm của bảng đếm.
+message EventCount {
+  string value = 1; // Giá trị của trường, dạng chữ.
+  int64 count = 2; // Số sự kiện, mỗi sự kiện đếm một lần.
+}
+
+// Một chỗ sai trong câu truy vấn, đi trong detail của lỗi EVENT_QUERY_INVALID.
+message QueryProblem {
+  string reason = 1; // Mã ổn định, ví dụ FIELD_UNKNOWN.
+  uint32 offset = 2; // Vị trí byte trong query, để console tô đỏ.
+  uint32 length = 3; // Số byte của đoạn sai; 0 khi thiếu thứ gì đó ở cuối câu.
+  string message = 4; // Câu giải thích tiếng Việt.
 }
 
 // Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.

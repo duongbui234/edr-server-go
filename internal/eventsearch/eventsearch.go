@@ -158,6 +158,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	policy := mtls.RPCPolicy{
 		es.EventSearchService_ReadEvents_FullMethodName:     {mtls.APIGateway},
 		es.EventSearchService_ReadCollection_FullMethodName: {mtls.APIGateway},
+		es.EventSearchService_SearchEvents_FullMethodName:   {mtls.APIGateway},
 	}
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(id.ServerTLS(mtls.APIGateway))),

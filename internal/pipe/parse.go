@@ -113,7 +113,11 @@ type parser struct {
 //
 // Trả *Error khi câu sai. Đọc tới chỗ sai văn phạm thì dừng, vì phần sau không còn
 // đoán được nghĩa; trường lạ và giá trị sai kiểu thì đọc tiếp để báo hết một lượt.
+// Câu dài quá MaxRunes không được phân tích, để công phân tích có hạn.
 func Parse(input string) (Query, error) {
+	if utf8.RuneCountInString(input) > MaxRunes {
+		return Query{}, &Error{[]Problem{{Code: CodeTooLong, Message: "truy vấn dài quá 8.192 ký tự"}}}
+	}
 	tokens, bad := scan(input)
 	if bad != nil {
 		return Query{}, &Error{[]Problem{*bad}}

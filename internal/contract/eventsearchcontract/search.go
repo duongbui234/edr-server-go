@@ -10,6 +10,9 @@ const (
 	// EventsPath: tuyến REST tra danh sách sự kiện (06.23 mục 3, "Phần bổ sung Phase 2"), API
 	// Gateway phục vụ và chuyển sang Event Search qua ReadEvents.
 	EventsPath = "/api/v1/events"
+	// SearchPath: tuyến POST tìm sự kiện bằng câu truy vấn (LLD 9.9 mục 10), chuyển
+	// sang Event Search qua SearchEvents. Hành động là EventsRead, có CSRF.
+	SearchPath = EventsPath + "/search"
 	// EventPath: tuyến REST đọc một sự kiện theo event_id (06.23 mục 3, "Phần bổ sung Phase 2").
 	EventPath = EventsPath + "/{event_id}"
 	// LastIngestPath: tuyến REST đọc giờ nhận gần nhất của một bản cài trên
@@ -52,6 +55,9 @@ const (
 	// GlobalLimitReason: reason khi toàn lab đã có đủ lượt tra cứu đồng thời
 	// (RESOURCE_EXHAUSTED, HTTP 429).
 	GlobalLimitReason = "EVENT_GLOBAL_QUERY_LIMIT"
+	// QueryInvalidReason: reason khi câu truy vấn của SearchEvents sai (INVALID_ARGUMENT,
+	// HTTP 400). Mỗi chỗ sai đi kèm một detail QueryProblem.
+	QueryInvalidReason = "EVENT_QUERY_INVALID"
 	// TimeoutReason: reason khi truy vấn ClickHouse vượt QueryTimeout (HTTP
 	// 503).
 	TimeoutReason = "EVENT_QUERY_TIMEOUT"
@@ -68,6 +74,9 @@ const (
 	DefaultPage = 50
 	// MaxPage: cỡ trang lớn nhất; lớn hơn thì trả PageLimitReason.
 	MaxPage = 200
+	// MaxSearchBody: thân yêu cầu nhiều nhất của SearchPath. Trần chung 8 KiB của
+	// API Gateway từ chối một câu 8.192 ký tự hợp lệ.
+	MaxSearchBody = 64 << 10
 	// MaxEventRefs: số sự kiện nhiều nhất của một lượt đọc theo ID (refs), bằng
 	// số sự kiện mẫu của một cảnh báo và cỡ một trang "Xem tất cả" (06.19 mục 6.4).
 	MaxEventRefs = 50
