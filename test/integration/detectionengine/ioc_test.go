@@ -21,6 +21,7 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
@@ -333,6 +334,10 @@ func TestIocEntriesAreFilteredAndPaged(t *testing.T) {
 	require.Equal(t, []string{shaTwo + " ACTIVE"}, entries(&dev1.ListIocEntriesRequest{Q: " B2B2 "}))
 	require.Empty(t, entries(&dev1.ListIocEntriesRequest{Q: "%"}), "ký tự đại diện là chữ thường")
 	require.Empty(t, entries(&dev1.ListIocEntriesRequest{Q: "_03.0"}))
+	// value chỉ lấy đúng một giá trị, ở mọi danh sách có nó: đi từ cảnh báo tới IoC không được kéo theo
+	// địa chỉ khác có cùng phần đầu.
+	require.Equal(t, []string{ipOne + " ACTIVE", ipOne + " ACTIVE"}, entries(&dev1.ListIocEntriesRequest{Value: " " + ipOne}))
+	require.Empty(t, entries(&dev1.ListIocEntriesRequest{Value: ipOne[:len(ipOne)-1]}))
 
 	// Đi hết các trang hai dòng: không lặp, không sót, kể cả giá trị có ở hai danh sách.
 	var seen []string
@@ -359,6 +364,7 @@ func TestIocEntriesAreFilteredAndPaged(t *testing.T) {
 		"cursor sai":      {Cursor: "!!"},
 		"từ tìm quá dài":  {Q: strings.Repeat("a", 65)},
 		"cursor vô nghĩa": {Cursor: "YWJj"},
+		"giá trị quá dài": {Value: strings.Repeat("a", 65)},
 	} {
 		req.Actor = actor()
 		_, err := api.client.ListIocEntries(t.Context(), req)
@@ -1179,4 +1185,39 @@ func TestIocRetroProgressByListAndMetric(t *testing.T) {
 	require.Equal(t, map[string]time.Duration{"A": 0, "B": 0}, remaining)
 	require.Equal(t, map[string]bool{"A": false, "B": true}, incomplete)
 	require.Zero(t, total, "đoạn chờ người quyết không phải việc đang chạy")
+}
+
+// "Lần khớp gần nhất" của một IoC là giờ phát sinh của sự kiện khớp mới nhất còn trong sổ, và chỉ tính bản cài
+// thuộc nhóm người gọi được xem (06.17 mục 7): người của nhóm này không được biết Máy của nhóm kia đã chạm nó.
+func TestIocEntriesShowTheLastMatchWithinTheViewersGroups(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	api.imported(t, "A", 0, csvFile("value", ipOne, ipTwo))
+	mine, theirs := iocHitFrom(ipOne, 1, 10), iocHitFrom(ipOne, 2, 20)
+	otherGroup := uuid.New()
+	theirs.GroupID = otherGroup
+	iocStep(t, l, mine, theirs)
+
+	last := func(value string, edit func(*am.AdminActor)) *timestamppb.Timestamp {
+		t.Helper()
+		viewer := actor()
+		edit(viewer)
+		resp, err := api.client.ListIocEntries(t.Context(), &dev1.ListIocEntriesRequest{Actor: viewer, Value: value})
+		require.NoError(t, err)
+		require.Len(t, resp.GetEntries(), 1)
+		return resp.GetEntries()[0].GetLastMatchAt()
+	}
+	only := func(groups ...uuid.UUID) func(*am.AdminActor) {
+		return func(a *am.AdminActor) {
+			a.AllGroups, a.GroupIds = false, nil
+			for _, g := range groups {
+				a.GroupIds = append(a.GroupIds, g.String())
+			}
+		}
+	}
+	require.Equal(t, theirs.Time, last(ipOne, func(*am.AdminActor) {}).AsTime(), "người xem mọi nhóm")
+	require.Equal(t, mine.Time, last(ipOne, only(groupA)).AsTime())
+	require.Nil(t, last(ipOne, only(uuid.New())), "nhóm chưa có Máy nào chạm tới")
+	require.Nil(t, last(ipOne, only()), "tài khoản không được xem nhóm nào")
+	require.Nil(t, last(ipTwo, func(*am.AdminActor) {}), "IoC chưa khớp lần nào")
 }

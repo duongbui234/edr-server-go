@@ -564,3 +564,37 @@ func TestGetAlertReturnsSampleEventsInScope(t *testing.T) {
 	require.Len(t, own, 1)
 	require.Equal(t, quarantined.EventID.String(), own[0].GetEventId())
 }
+
+// TestAlertDetailNamesTheIndicator: cảnh báo IoC giữ loại, giá trị và tên các danh sách từ bản tin, để trang chi
+// tiết nói được IoC thuộc danh sách nào kể cả khi IoC đã bị xoá sau đó (06.17 mục 6). Bản tin sau của cùng cảnh
+// báo có thể mang danh sách khác, vì người ta nhập thêm giữa chừng: hồ sơ giữ hợp của chúng, tối đa 5 tên,
+// tên tới trước được giữ.
+func TestAlertDetailNamesTheIndicator(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	ioc := func(lists ...string) func(*alertcontract.Message) {
+		return func(m *alertcontract.Message) {
+			m.Source, m.IoC = alertcontract.SourceIoC, &alertcontract.Indicator{Kind: "ip", Value: "203.0.113.9", Lists: lists}
+		}
+	}
+	l.apply(t,
+		newMessage(t, 1, ioc("Chiến dịch X", "Nguồn A")),
+		newMessage(t, 1, ioc("Nguồn B", "Nguồn A")),
+		newMessage(t, 2, nil))
+	client := l.client(t)
+	detail := func(n int) *alertsv1.GetAlertResponse {
+		t.Helper()
+		found, err := client.GetAlert(t.Context(), &alertsv1.GetAlertRequest{Actor: everyGroup(), AlertId: alertID(n).String()})
+		require.NoError(t, err)
+		return found
+	}
+
+	indicator := detail(1).GetIoc()
+	require.Equal(t, "ip", indicator.GetKind())
+	require.Equal(t, "203.0.113.9", indicator.GetValue())
+	require.Equal(t, []string{"Chiến dịch X", "Nguồn A", "Nguồn B"}, indicator.GetLists())
+	require.Nil(t, detail(2).GetIoc(), "cảnh báo của luật thường không có chỉ dấu")
+
+	l.apply(t, newMessage(t, 1, ioc("C", "D", "E", "F")))
+	require.Equal(t, []string{"Chiến dịch X", "Nguồn A", "Nguồn B", "C", "D"}, detail(1).GetIoc().GetLists())
+}

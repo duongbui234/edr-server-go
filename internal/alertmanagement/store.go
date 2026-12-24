@@ -428,12 +428,23 @@ func merge(ctx context.Context, tx *sql.Tx, m alertcontract.Message) (Result, er
 
 	// (2) Hồ sơ cảnh báo. Không đụng tới các cột trạng thái: cảnh báo đã đóng giữ
 	// nguyên trạng thái, SOC thấy nó còn tiếp diễn nhờ message_count tăng.
+	//
+	// Ba cột chỉ dấu để NULL khi bản tin không mang edr.ioc. lists phải là slice khác nil: nil vào
+	// PostgreSQL là NULL, mà cảnh báo có chỉ dấu thì cột danh sách không được NULL.
+	var (
+		iocKind, iocValue sql.NullString
+		iocLists          []string
+	)
+	if m.IoC != nil {
+		iocKind, iocValue = sql.NullString{String: m.IoC.Kind, Valid: true}, sql.NullString{String: m.IoC.Value, Valid: true}
+		iocLists = append([]string{}, m.IoC.Lists...)
+	}
 	var created bool
 	if err := tx.QueryRowContext(ctx, `
 		INSERT INTO alert AS a (alert_id, source, rule_id, rule_version, title, description, attack,
 		  severity_id, risk_score, entity_fields, entity_value, event_count, message_count, partial,
-		  first_seen_at, last_seen_at, created_at, last_received_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13, $14, $15, now(), now())
+		  first_seen_at, last_seen_at, created_at, last_received_at, ioc_kind, ioc_value, ioc_lists)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13, $14, $15, now(), now(), $16, $17, $18)
 		ON CONFLICT (alert_id) DO UPDATE SET
 		  event_count = a.event_count + EXCLUDED.event_count,
 		  message_count = a.message_count + 1,
@@ -448,11 +459,20 @@ func merge(ctx context.Context, tx *sql.Tx, m alertcontract.Message) (Result, er
 		  attack = CASE WHEN EXCLUDED.rule_version > a.rule_version THEN EXCLUDED.attack ELSE a.attack END,
 		  entity_fields = CASE WHEN EXCLUDED.rule_version > a.rule_version THEN EXCLUDED.entity_fields ELSE a.entity_fields END,
 		  rule_version = GREATEST(a.rule_version, EXCLUDED.rule_version),
+		  -- Một cảnh báo luôn nói về một giá trị. Danh sách có giá trị đó có thể thêm giữa chừng: giữ hợp
+		  -- của các tên, tên tới trước được giữ khi quá trần.
+		  ioc_kind = coalesce(a.ioc_kind, EXCLUDED.ioc_kind),
+		  ioc_value = coalesce(a.ioc_value, EXCLUDED.ioc_value),
+		  ioc_lists = CASE WHEN EXCLUDED.ioc_lists IS NULL THEN a.ioc_lists ELSE coalesce((
+		    SELECT array_agg(u.name ORDER BY u.first) FROM (
+		      SELECT name, min(position) AS first
+		      FROM unnest(a.ioc_lists || EXCLUDED.ioc_lists) WITH ORDINALITY AS all_names (name, position)
+		      GROUP BY name ORDER BY first LIMIT $19) AS u), '{}') END,
 		  last_received_at = GREATEST(a.last_received_at, EXCLUDED.last_received_at) -- Đồng hồ PostgreSQL lùi thì cảnh báo không tụt xuống dưới.
 		RETURNING message_count = 1`,
 		m.AlertID[:], string(m.Source), m.RuleID, m.RuleVersion, m.Title, m.Description, m.Attacks,
 		m.Severity, m.RiskScore, m.EntityFields, m.EntityValue, m.Count, m.Partial,
-		m.FirstSeen, m.LastSeen).Scan(&created); err != nil {
+		m.FirstSeen, m.LastSeen, iocKind, iocValue, iocLists, alertcontract.MaxIndicatorLists).Scan(&created); err != nil {
 		return "", fmt.Errorf("gộp hồ sơ cảnh báo: %w", err)
 	}
 

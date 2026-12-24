@@ -270,6 +270,49 @@ func TestNoisyIocDoesNotSilenceOtherIndicators(t *testing.T) {
 	lab.caughtUp(t, ledger.IocRuleID, connectionRow(late, 1, noisy))
 }
 
+// revokeIoc thu hồi value qua cổng gRPC của engine đang chạy, như nút ở trang IoC và ở cảnh báo.
+func (l *engineLab) revokeIoc(t *testing.T, value string) {
+	t.Helper()
+	conn, err := loadInternalIdentity(t, l.identities, mtls.APIGateway).Dial(l.cfg.GRPCAddr, mtls.DetectionEngine)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, conn.Close()) }()
+	resp, err := dev1.NewDetectionEngineServiceClient(conn).RevokeIoc(t.Context(), &dev1.RevokeIocRequest{
+		Actor:     &am.AdminActor{UserId: uuid.NewString(), Username: "analyst", Role: auth.RoleSOCAnalyst, Ip: "192.0.2.7", AllGroups: true},
+		RequestId: uuid.NewString(), Value: value, Reason: "báo nhầm",
+	})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, resp.GetLists())
+}
+
+// Tắt một IoC báo nhầm thì Máy chạm lại nó không sinh cảnh báo hay kết quả khớp mới (06.17 mục 3.4).
+func TestRevokedIndicatorRaisesNoNewAlert(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.seedIocRule(t)
+	lab.start(t)
+	wrong, other := randomIP(t), randomIP(t)
+	lab.importIocs(t, "Nguồn nhầm", "value", wrong, other)
+
+	first := uuid.NewString()
+	store.insertAsSink(t, connectionRow(first, 1, wrong))
+	require.Len(t, lab.waitIoc(t, 1, first), 1)
+
+	lab.revokeIoc(t, wrong)
+
+	// Cùng Máy cũ và một Máy mới chạm lại giá trị đã thu hồi. Kết nối tới giá trị còn hiệu lực làm mốc cho biết
+	// lượt quét đã đi qua các sự kiện đó.
+	second := uuid.NewString()
+	store.insertAsSink(t, connectionRow(first, 2, wrong), connectionRow(second, 1, wrong), connectionRow(second, 2, other))
+	got := byIndicator(t, lab.waitIoc(t, 2, first, second), second)
+	require.NotContains(t, got, wrong)
+	require.Len(t, got[other], 1)
+	var kept int
+	require.NoError(t, lab.db.QueryRowContext(t.Context(),
+		`SELECT count(*) FROM rule_match WHERE rule_id = $1 AND scope = 'alert:' || $2`, ledger.IocRuleID, wrong).Scan(&kept))
+	require.Equal(t, 1, kept, "chỉ còn kết quả trước lúc thu hồi")
+}
+
 // oldRow dựng một kết nối tới ip đã vào kho ago trước đây, để ghi thẳng bảng events: đường của
 // Event sink luôn đặt giờ ghi kho là lúc này.
 func oldRow(agent string, seq int64, ip string, ago time.Duration) scanRow {

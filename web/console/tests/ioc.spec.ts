@@ -8,7 +8,7 @@ const list = {
 const entry = {
   list_id: list.list_id, list_name: list.name, value: "203.0.113.10", kind: "ip", severity_id: 3, description: "Máy chủ điều khiển",
   expires_at: "2027-03-01T00:00:00.000Z", added_at: "2026-12-24T01:00:00.000Z", state: "active",
-  revoked_by: "", revoke_reason: "", revoked_at: null,
+  revoked_by: "", revoke_reason: "", revoked_at: null, last_match_at: null as string | null,
 };
 const summary = {
   added: 1, kept: 1, removed: 4, revived: 0, duplicated: 1, expired: 0, excluded: 0, active_total: 2, ignored_columns: ["ghi chú"],
@@ -401,4 +401,83 @@ test("đoạn quá nhiều kết quả của luật đối chiếu chỉ sang vi
   const gaps = page.getByRole("region", { name: "Khoảng trống phát hiện" });
   await expect(gaps).toContainText("thu hồi hoặc loại trừ IoC gây nhiễu trước rồi mới quét bù");
   await expect(gaps).not.toContainText("thu hẹp luật");
+});
+
+const alertID = "e".repeat(64);
+const iocAlert = {
+  alert_id: alertID, source: "ioc", rule_id: iocRuleID, rule_version: 1, title: "Phát hiện IoC 203.0.113.10",
+  attack: [], severity_id: 3, risk_score: 70, entity_fields: ["edr.ioc", "edr.agent_id"],
+  entity_value: JSON.stringify(["203.0.113.10", "7dcff4ce-88bf-463e-8482-e9bf56ed7af1"]), event_count: 1, partial: false,
+  first_seen_at: "2026-12-24T02:00:00.000Z", last_seen_at: "2026-12-24T02:00:00.000Z", last_received_at: "2026-12-24T02:00:05.000Z",
+  status: "new", status_seq: 1, events_after_close: null, still_active: false, account_name: "", agent_count: 0, latest_hostname: "",
+  description: "Máy chủ điều khiển", agents: [], agents_outside_scope: false, observables: [], events: [], pulses: [], history: [],
+  ioc: { kind: "ip", value: "203.0.113.10", lists: ["Nguồn A", "Chiến dịch X"] },
+};
+
+// Giả các tuyến của trang chi tiết một cảnh báo IoC.
+async function serveAlert(page: Page) {
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null, groups: [] } }));
+  await page.route(`**/api/v1/alerts/${alertID}`, (route) => route.fulfill({ json: iocAlert }));
+}
+
+// Người trực mở cảnh báo phải biết IoC thuộc danh sách nào và đi được tới đúng IoC đó (06.17 mục 6, 8).
+test("chi tiết cảnh báo IoC nói danh sách nào có IoC và mở được đúng IoC đó", async ({ page }) => {
+  await authenticate(page, "read_only");
+  await serveAlert(page);
+  const asked = await serveIoc(page);
+  await page.goto(`/alerts/${alertID}`);
+
+  const section = page.getByRole("region", { name: "IoC đã khớp" });
+  await expect(section).toContainText("Địa chỉ IP");
+  await expect(section).toContainText("203.0.113.10");
+  await expect(section).toContainText("Nguồn A, Chiến dịch X");
+  await expect(section.getByRole("button", { name: "Thu hồi hoặc loại trừ" })).toHaveCount(0); // Read-only không đổi được.
+
+  await section.getByRole("link", { name: "Mở IoC" }).click();
+  await expect(page).toHaveURL("/ioc?value=203.0.113.10");
+  await expect.poll(() => asked.at(-1)).toBe("?value=203.0.113.10");
+  await expect(page.getByText("Đang xem đúng IoC 203.0.113.10")).toBeVisible();
+  await page.getByRole("button", { name: "Xem mọi IoC" }).click();
+  await expect(page).toHaveURL("/ioc");
+});
+
+test("trên cảnh báo IoC, người viết luật thu hồi hoặc loại trừ ngay bằng hộp thoại của trang IoC", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveAlert(page);
+  const revoked = await serveChange(page, /\/api\/v1\/ioc\/revoke$/, (route) => route.fulfill({ json: { lists: 2 } }));
+  await page.goto(`/alerts/${alertID}`);
+
+  await page.getByRole("region", { name: "IoC đã khớp" }).getByRole("button", { name: "Thu hồi hoặc loại trừ" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tắt IoC 203.0.113.10?" });
+  await dialog.getByRole("radio", { name: /^Thu hồi/ }).check();
+  await dialog.getByLabel("Lý do").fill("báo nhầm");
+  await dialog.getByRole("button", { name: "Thu hồi" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Đã thu hồi 203.0.113.10 ở 2 danh sách." })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(revoked.map((request) => request.body)).toEqual([{ value: "203.0.113.10", reason: "báo nhầm" }]);
+});
+
+test("IoC không còn trong danh sách nào thì trang IoC nói rõ", async ({ page }) => {
+  await authenticate(page, "read_only");
+  await serveIoc(page);
+  await page.route(/\/api\/v1\/ioc\/entries(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
+  await page.goto("/ioc?value=198.51.100.9");
+
+  await expect(page.getByRole("status").filter({ hasText: "IoC này không còn trong danh sách nào" })).toBeVisible();
+});
+
+test("trang IoC hiện lần khớp gần nhất của từng IoC", async ({ page }) => {
+  await authenticate(page, "read_only");
+  await serveIoc(page);
+  await page.route(/\/api\/v1\/ioc\/entries(?:\?|$)/, (route) => route.fulfill({ json: { next_cursor: null, items: [
+    { ...entry, last_match_at: "2026-12-24T02:30:00.000Z" }, { ...entry, value: "198.51.100.20" },
+  ] } }));
+  await page.goto("/ioc");
+
+  const entries = page.getByRole("region", { name: "Các IoC" });
+  await expect(entries.getByRole("columnheader", { name: "Khớp gần nhất" })).toBeVisible();
+  await expect(entries.getByRole("row", { name: /203\.0\.113\.10/ })).toContainText("09:30:00");
+  await expect(entries.getByRole("row", { name: /198\.51\.100\.20/ })).toContainText("Chưa thấy");
+  await expect(page.getByText(/chỉ tính các Máy trong phạm vi/)).toBeVisible();
 });

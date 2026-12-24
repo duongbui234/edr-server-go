@@ -118,9 +118,10 @@ const importPath = "/api/v1/ioc/imports?list=Ngu%E1%BB%93n+A&file=a.csv&revision
 func TestIocReadRoutes(t *testing.T) {
 	client := &iocClient{entries: &dev1.ListIocEntriesResponse{NextCursor: "trang-2", Entries: []*dev1.IocEntry{{
 		ListId: ruleID, ListName: "Nguồn A", Value: "203.0.113.10", Kind: "ip", SeverityId: 3, Description: "C2",
-		ExpiresAt: timestamppb.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
-		AddedAt:   timestamppb.New(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)),
-		State:     dev1.IocState_IOC_STATE_ACTIVE,
+		ExpiresAt:   timestamppb.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
+		AddedAt:     timestamppb.New(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)),
+		State:       dev1.IocState_IOC_STATE_ACTIVE,
+		LastMatchAt: timestamppb.New(time.Date(2026, 12, 24, 3, 4, 5, 0, time.UTC)),
 	}}}}
 
 	w := iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/lists", "", "")
@@ -132,7 +133,7 @@ func TestIocReadRoutes(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"next_cursor":"trang-2","items":[{"list_id":"`+ruleID+`","list_name":"Nguồn A","value":"203.0.113.10","kind":"ip",
 		"severity_id":3,"description":"C2","expires_at":"2027-01-01T00:00:00.000Z","added_at":"2026-12-24T00:00:00.000Z",
-		"state":"active","revoked_by":"","revoke_reason":"","revoked_at":null}]}`, w.Body.String())
+		"state":"active","revoked_by":"","revoke_reason":"","revoked_at":null,"last_match_at":"2026-12-24T03:04:05.000Z"}]}`, w.Body.String())
 	require.Equal(t, ruleID, client.asked.GetListId())
 	require.Equal(t, "ip", client.asked.GetKind())
 	require.Equal(t, dev1.IocState_IOC_STATE_ACTIVE, client.asked.GetState())
@@ -140,7 +141,14 @@ func TestIocReadRoutes(t *testing.T) {
 	require.EqualValues(t, 10, client.asked.GetLimit())
 	require.Equal(t, "abc", client.asked.GetCursor())
 
-	for _, bad := range []string{"?state=gone", "?limit=0", "?limit=x", "?unknown=1", "?kind=ip&kind=md5", "?q="} {
+	// value đi từ cảnh báo tới đúng IoC của nó. IoC chưa khớp lần nào thì last_match_at là null.
+	client.entries.Entries[0].LastMatchAt = nil
+	w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/entries?value=203.0.113.10", "", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, "203.0.113.10", client.asked.GetValue())
+	require.Contains(t, w.Body.String(), `"last_match_at":null`)
+
+	for _, bad := range []string{"?state=gone", "?limit=0", "?limit=x", "?unknown=1", "?kind=ip&kind=md5", "?q=", "?value="} {
 		client.asked = nil
 		w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/entries"+bad, "", "")
 		require.Equal(t, http.StatusBadRequest, w.Code, bad)

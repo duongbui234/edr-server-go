@@ -212,6 +212,7 @@ type iocEntryJSON struct {
 	RevokedBy    string  `json:"revoked_by"`    // Rỗng khi chưa thu hồi.
 	RevokeReason string  `json:"revoke_reason"` // Rỗng khi chưa thu hồi.
 	RevokedAt    *string `json:"revoked_at"`    // null khi chưa thu hồi.
+	LastMatchAt  *string `json:"last_match_at"` // Sự kiện khớp gần nhất người xem được thấy; null khi chưa có.
 }
 
 // listIocLists trả mọi danh sách IoC. Tuyến này không nhận tham số nào. Tham số như listRules.
@@ -247,9 +248,9 @@ func (g *gateway) listIocLists(w http.ResponseWriter, r *http.Request, session *
 }
 
 // listIocEntries trả một trang IoC. Tham số query (đều tuỳ chọn): list_id, kind, state, q,
-// limit, cursor. Tham số lạ, lặp hay sai dạng trả 400. Tham số như listRules.
+// value, limit, cursor. Tham số lạ, lặp hay sai dạng trả 400. Tham số như listRules.
 func (g *gateway) listIocEntries(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
-	query, ok := singleValues(r, "list_id", "kind", "state", "q", "limit", "cursor")
+	query, ok := singleValues(r, "list_id", "kind", "state", "q", "value", "limit", "cursor")
 	if !ok {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
@@ -260,6 +261,7 @@ func (g *gateway) listIocEntries(w http.ResponseWriter, r *http.Request, session
 		Kind:   query.Get("kind"),                  // Detection engine kiểm giá trị.
 		State:  rules.IocState(query.Get("state")), // Tên rỗng là mọi tình trạng.
 		Q:      query.Get("q"),                     // Đúng giá trị hoặc phần đầu.
+		Value:  query.Get("value"),                 // Đúng một giá trị, khi đi từ cảnh báo tới.
 		Cursor: query.Get("cursor"),                // Chuỗi mờ của trang trước.
 	}
 	if query.Has("state") && in.State == dev1.IocState_IOC_STATE_UNSPECIFIED {
@@ -297,6 +299,10 @@ func (g *gateway) listIocEntries(w http.ResponseWriter, r *http.Request, session
 		if e.GetRevokedAt() != nil {
 			at := eventTime(e.GetRevokedAt())
 			item.RevokedAt = &at
+		}
+		if e.GetLastMatchAt() != nil {
+			at := eventTime(e.GetLastMatchAt())
+			item.LastMatchAt = &at
 		}
 		items = append(items, item)
 	}

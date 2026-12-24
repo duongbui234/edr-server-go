@@ -8,6 +8,7 @@ import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
 import { eventsAround } from "../events/contracts";
+import { AlertIoc } from "../ioc/on-alert";
 import { machineHostname, machineTime } from "../machines/contracts";
 import {
   alertCount, alertEntity, alertErrorMessage, alertIDSchema, hasRule, nextStatuses, observableLabels, showsOldData, sinceClosed,
@@ -59,6 +60,7 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
         </div>)}
       </dl>
     </section>
+    {detail.ioc && <AlertIoc ioc={detail.ioc} />}
     {actions}
     <SampleEvents detail={detail} />
     <section aria-labelledby="alert-history" className="space-y-3 rounded-lg border border-border bg-card p-4">
