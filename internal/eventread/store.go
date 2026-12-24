@@ -22,6 +22,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -139,6 +140,14 @@ func (s *Store) query(ctx context.Context, sql string, params map[string]string,
 // hiểu là đủ. Thông điệp lỗi không chép thân phản hồi của kho, vì nó có thể chứa
 // giá trị của bộ lọc.
 func readRows[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows int) ([]T, error) {
+	return readRowsWithin[T](ctx, s, sql, params, maxRows, 0)
+}
+
+// readRowsWithin là readRows với hạn riêng cho một câu: kho tự dừng câu sau seconds
+// giây bằng mã 159. seconds bằng 0 thì giữ hạn của tài khoản. Chỉ tài khoản có
+// <constraints> cho max_execution_time mới gửi được (edr_event_search, mục 9.9
+// của LLD 5.2), và không quá trần của hồ sơ.
+func readRowsWithin[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows, seconds int) ([]T, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	if err := form.WriteField("query", sql); err != nil {
@@ -155,7 +164,12 @@ func readRows[T any](ctx context.Context, s *Store, sql string, params map[strin
 	u := s.endpoint
 	// Buộc kho chạy xong mới trả lời, nhờ vậy lỗi giữa chừng nằm ở mã HTTP
 	// thay vì lẫn vào sau vài dòng kết quả đã gửi.
-	u.RawQuery = url.Values{"wait_end_of_query": {"1"}}.Encode()
+	settings := url.Values{"wait_end_of_query": {"1"}}
+	if seconds > 0 {
+		// Đóng kết nối HTTPS không huỷ được câu đang chạy trên kho, nên hạn đi cùng câu.
+		settings.Set("max_execution_time", strconv.Itoa(seconds))
+	}
+	u.RawQuery = settings.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), &body)
 	if err != nil {
 		return nil, err

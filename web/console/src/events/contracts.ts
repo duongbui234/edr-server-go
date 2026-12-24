@@ -21,6 +21,13 @@ export const eventItemSchema = z.object({
 });
 // Phản hồi của GET /api/v1/events: một trang và cursor trang sau (null ở trang cuối).
 export const eventListSchema = z.object({ items: z.array(eventItemSchema), next_cursor: z.string().min(1).nullable() });
+// Phản hồi của POST /api/v1/events/search (LLD 9.9 mục 10) cho câu chỉ có điều kiện.
+export const eventSearchSchema = z.object({ page: z.object({
+  items: z.array(eventItemSchema),
+  next_cursor: z.string().min(1).nullable(), // null khi đã tìm hết khoảng.
+  complete: z.boolean(), // false: hết giờ trước khi tìm hết; danh sách rỗng khi đó không có nghĩa là không có.
+  searched_to: utc, // Đã tìm từ cận trên về tới giờ này.
+}) });
 // Phản hồi của GET /api/v1/events/{event_id}: dòng sự kiện kèm OCSF đã chiếu theo danh sách trường và các
 // luật đã khớp.
 export const eventDetailSchema = eventItemSchema.extend({
@@ -67,14 +74,16 @@ const maxRangeDays = 30;
 // Đổi giờ nhập địa phương thành UTC. Trả bộ lọc của API; ném lỗi khi giờ
 // nhập không hợp lệ, đảo cận hoặc khoảng có hai cận vượt 30 ngày.
 // Tham số lấy từ ô lọc trên trang Sự kiện:
+// - query: câu truy vấn nguyên văn; toàn khoảng trắng là mọi sự kiện.
 // - agentID: UUID bản cài, rỗng là mọi bản cài.
 // - classUID: class_uid dạng chuỗi, rỗng là mọi loại.
 // - basis: "event" (giờ phát sinh, mặc định của API) hoặc "received" (giờ nhận).
 // - from, to: giá trị ô datetime-local ("YYYY-MM-DDTHH:mm", giờ địa phương), rỗng là bỏ cận.
-export function eventFilterParams({ agentID, classUID, basis, from, to }: {
-  agentID: string; classUID: string; basis: string; from: string; to: string;
+export function eventFilterParams({ query, agentID, classUID, basis, from, to }: {
+  query: string; agentID: string; classUID: string; basis: string; from: string; to: string;
 }): URLSearchParams {
   const params = new URLSearchParams();
+  if (query.trim()) params.set("q", query); // Câu nằm trên URL để gửi link được.
   if (agentID) params.set("agent_id", agentID);
   if (classUID) params.set("class_uid", classUID);
   if (basis === "received") params.set("time_basis", basis);
@@ -88,6 +97,47 @@ export function eventFilterParams({ agentID, classUID, basis, from, to }: {
   if (start !== undefined) params.set("from", new Date(start).toISOString());
   if (end !== undefined) params.set("to", new Date(end).toISOString());
   return params;
+}
+
+// Thân của POST /api/v1/events/search dựng từ URL của trang. Trường trống không gửi, để server chốt mặc định.
+// Giá trị URL người dùng tự sửa đi nguyên, để server từ chối thay vì trang lặng lẽ bỏ qua.
+export function searchBody(params: URLSearchParams, cursor: string | null): Record<string, string | number> {
+  const body: Record<string, string | number> = { query: params.get("q") ?? "" };
+  for (const key of ["agent_id", "time_basis", "from", "to"]) {
+    const value = params.get(key);
+    if (value) body[key] = value;
+  }
+  const classUID = params.get("class_uid");
+  if (classUID) body.class_uid = /^[1-9][0-9]*$/.test(classUID) ? Number(classUID) : classUID;
+  if (cursor) body.cursor = cursor;
+  return body;
+}
+
+// Vị trí của dấu | đầu tiên nằm ngoài chuỗi "…", hoặc độ dài câu khi không có. Hai dấu nháy liền nhau trong
+// chuỗi đổi trạng thái hai lần, nên không cần xử lý riêng.
+function stageStart(query: string): number {
+  let quoted = false;
+  for (let i = 0; i < query.length; i++) {
+    if (query[i] === '"') quoted = !quoted;
+    else if (query[i] === "|" && !quoted) return i;
+  }
+  return query.length;
+}
+
+// Câu điền vào form luật khi bấm Tạo luật: điều kiện người dùng trong ngoặc rồi AND với bản cài và loại đang
+// lọc (LLD 9.9 mục 4). Không có ngoặc thì "A OR B" cộng bộ lọc thành "A OR (B AND X)". Phần stats giữ ở cuối.
+// Khoảng giờ không thuộc luật. Trả chuỗi rỗng khi không có gì để điền.
+export function ruleQueryFromSearch(params: URLSearchParams): string {
+  const query = (params.get("q") ?? "").trim();
+  const filters: string[] = [];
+  const agentID = params.get("agent_id") ?? "";
+  if (z.uuid().safeParse(agentID).success) filters.push(`edr.agent_id=${agentID}`);
+  const classUID = params.get("class_uid") ?? "";
+  if (/^[1-9][0-9]*$/.test(classUID)) filters.push(`class_uid=${classUID}`);
+  if (filters.length === 0) return query;
+  const bar = stageStart(query);
+  const condition = query.slice(0, bar).trim();
+  return [condition && `(${condition})`, ...filters, query.slice(bar)].filter(Boolean).join(" ");
 }
 
 // Đường dẫn trang chi tiết một sự kiện, mang theo giờ phát sinh để server chỉ tìm ở đúng giờ đó thay vì cả
@@ -120,11 +170,12 @@ export function filterLocalTime(value: string | null): string {
 // của eventsearchcontract (MaxRange, MaxPage, MaxUserQueries,
 // MaxGlobalQueries, QueryTimeout); đổi giới hạn phía backend thì sửa cả ở đây.
 const eventErrors: Readonly<Record<string, string>> = {
-  EVENT_TIME_RANGE_LIMIT: `Khoảng tra cứu tối đa ${maxRangeDays} ngày.`,
+  EVENT_TIME_RANGE_LIMIT: `Khoảng tra cứu tối đa ${maxRangeDays} ngày. Hãy thu hẹp khoảng giờ.`,
+  EVENT_QUERY_INVALID: "Câu truy vấn chưa dùng được. Sửa chỗ được đánh dấu rồi tìm lại.",
   EVENT_PAGE_LIMIT: "Mỗi trang tối đa 200 sự kiện.",
   EVENT_USER_QUERY_LIMIT: "Tài khoản đã có hai lượt tra cứu đồng thời. Hãy thử lại sau.",
   EVENT_GLOBAL_QUERY_LIMIT: "Hệ thống đã có tám lượt tra cứu đồng thời. Hãy thử lại sau.",
-  EVENT_QUERY_TIMEOUT: "Lượt tra cứu vượt quá 30 giây. Hãy thu hẹp bộ lọc rồi thử lại.",
+  EVENT_QUERY_TIMEOUT: "Lượt tra cứu vượt quá 30 giây. Hãy thu hẹp khoảng giờ hoặc chọn thêm loại sự kiện.",
   INVALID_REQUEST: "Bộ lọc tra cứu hoặc mã sự kiện không hợp lệ.",
   NOT_FOUND: "Không tìm thấy sự kiện.",
 };

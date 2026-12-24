@@ -144,6 +144,7 @@ linters:
           allow:
             - github.com/duongbui234/edr-server-go/internal/eventsearch
             - github.com/duongbui234/edr-server-go/internal/eventread # thư viện chỉ đọc dùng chung với Detection engine
+            - github.com/duongbui234/edr-server-go/internal/pipe # phân tích và dịch câu truy vấn của trang tìm sự kiện (ADR 0001)
             - github.com/duongbui234/edr-server-go/internal/contract
             - github.com/duongbui234/edr-server-go/internal/platform
             - github.com/duongbui234/edr-server-go/gen

@@ -196,7 +196,7 @@ function RuleForm({ initial, target, onReload }: {
 }
 
 // Trang soạn luật. ruleID có khi sửa một luật SOC; ?from=<ID> là nhân bản một luật đã có; không có cả hai
-// là tạo mới.
+// là tạo mới, ?query=<câu> điền sẵn truy vấn (nút Tạo luật của trang Sự kiện).
 export function RuleEditor({ ruleID }: { ruleID?: string }) {
   const { request } = useAuth();
   const canWrite = useCanWriteRules();
@@ -225,7 +225,7 @@ export function RuleEditor({ ruleID }: { ruleID?: string }) {
     <h1 id="page-heading" tabIndex={-1} className="page-title">{ruleID ? "Sửa luật" : from ? "Nhân bản luật" : "Tạo luật"}</h1>
     {!canWrite ? <FormAlert>{apiErrorMessage(new ApiError(403, "FORBIDDEN"))}</FormAlert>
       : !valid ? <FormAlert>Mã luật không hợp lệ.</FormAlert>
-        : source === null ? <RuleForm initial={ruleFormValues()} onReload={() => undefined} />
+        : source === null ? <RuleForm initial={{ ...ruleFormValues(), query: params.get("query") ?? "" }} onReload={() => undefined} />
           : loaded.isError ? <div className="space-y-2">
             <FormAlert>{ruleErrorMessage(loaded.error)}</FormAlert>
             <Button variant="outline" onClick={() => void loaded.refetch()}>Thử lại</Button>

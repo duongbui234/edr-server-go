@@ -3,6 +3,7 @@ package eventsearch
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -98,6 +99,60 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 	}
 
 	f := req.GetFilters()
+	cursor := f.GetCursor()
+	var page pageCursor
+	var kept *timeRange
+	if cursor != "" {
+		if err := decodeCursor(cursor, &page); err != nil || !contract.ValidEventID(page.EventID) {
+			return q, invalid
+		}
+		kept = &timeRange{fromMS: page.FromMS, toMS: page.ToMS}
+	}
+	q, err := filterQuery(f, now, kept)
+	if err != nil {
+		return q, err
+	}
+	if cursor != "" {
+		if page.Basis != q.TimeBasis || page.TimeMS < page.FromMS || page.TimeMS >= page.ToMS {
+			return q, invalid
+		}
+		q.after = eventread.Cursor{Time: time.UnixMilli(page.TimeMS), EventID: page.EventID}
+	}
+	return q, nil
+}
+
+// decodeCursor giải cursor base64 URL của JSON vào out. Cursor đi qua tay người dùng,
+// nên bên gọi còn phải kiểm từng trường. Lỗi khi chuỗi quá dài hoặc không giải được.
+func decodeCursor(cursor string, out any) error {
+	if len(cursor) > maxCursorLength {
+		return errors.New("cursor quá dài")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// listFilters là các bộ lọc chung của danh sách (EventFilters) và tìm (SearchEventsRequest).
+type listFilters interface {
+	GetAgentId() string
+	GetClassUid() uint32
+	GetTimeBasis() string
+	GetFrom() *timestamppb.Timestamp
+	GetTo() *timestamppb.Timestamp
+	GetLimit() uint32
+}
+
+// timeRange là khoảng giờ mà cursor giữ từ trang đầu, mili giây Unix.
+type timeRange struct{ fromMS, toMS int64 }
+
+// filterQuery kiểm các bộ lọc chung và chốt khoảng giờ: cận bỏ trống lấy của cursor
+// (kept, nil ở trang đầu), rồi tới mặc định 24 giờ tính từ now. Cận ghi rõ phải trùng
+// khoảng của cursor. Trả InvalidArgument khi một bộ lọc sai.
+func filterQuery(f listFilters, now time.Time, kept *timeRange) (readQuery, error) {
+	var q readQuery
+	invalid := status.Error(codes.InvalidArgument, "bộ lọc tra cứu không hợp lệ")
 	q.ClassUID, q.TimeBasis, q.Limit = f.GetClassUid(), f.GetTimeBasis(), f.GetLimit()
 	switch q.TimeBasis {
 	case "":
@@ -127,19 +182,8 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 		}
 		to = t.AsTime()
 	}
-	cursor := f.GetCursor()
-	var page pageCursor
-	if cursor != "" {
-		if len(cursor) > maxCursorLength {
-			return q, invalid
-		}
-		raw, err := base64.RawURLEncoding.DecodeString(cursor)
-		if err != nil || json.Unmarshal(raw, &page) != nil || !contract.ValidEventID(page.EventID) || page.Basis != q.TimeBasis {
-			return q, invalid
-		}
-		if f.GetTo() == nil {
-			to = time.UnixMilli(page.ToMS).UTC()
-		}
+	if f.GetTo() == nil && kept != nil {
+		to = time.UnixMilli(kept.toMS).UTC()
 	}
 	from := to.Add(-contract.DefaultRange)
 	switch {
@@ -148,8 +192,8 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 			return q, invalid
 		}
 		from = f.GetFrom().AsTime()
-	case cursor != "":
-		from = time.UnixMilli(page.FromMS).UTC()
+	case kept != nil:
+		from = time.UnixMilli(kept.fromMS).UTC()
 	}
 	if !validReadTime(timestamppb.New(from)) || !validReadTime(timestamppb.New(to)) || !from.Before(to) {
 		return q, invalid
@@ -157,12 +201,8 @@ func newReadQuery(req *es.ReadEventsRequest, now time.Time) (readQuery, error) {
 	if to.Sub(from) > contract.MaxRange {
 		return q, rpcerr.New(codes.InvalidArgument, contract.Domain, contract.RangeLimitReason, "vượt giới hạn 30 ngày")
 	}
-	if cursor != "" {
-		if page.FromMS != from.UnixMilli() || page.ToMS != to.UnixMilli() ||
-			page.TimeMS < page.FromMS || page.TimeMS >= page.ToMS {
-			return q, invalid
-		}
-		q.after = eventread.Cursor{Time: time.UnixMilli(page.TimeMS), EventID: page.EventID}
+	if kept != nil && (kept.fromMS != from.UnixMilli() || kept.toMS != to.UnixMilli()) {
+		return q, invalid
 	}
 	q.From, q.To = &from, &to
 	return q, nil

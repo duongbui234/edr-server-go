@@ -1,6 +1,6 @@
 # LLD luồng 9.9 · Tra cứu nâng cao
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026), chưa viết mã. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3) và tìm bằng câu truy vấn (mục 4, 5) đã có mã; đếm, truy vấn đã lưu, xuất tệp và cây tiến trình chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q27–Q32 (người dùng, 24/12/2026) cho Đợt 5 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
@@ -575,8 +575,8 @@ Số đo: `edr_event_search_query_seconds{kind}` với `kind` là `search`, `sta
 - Câu 1 của mục 5.1, câu đếm của mục 6 và câu cây của mục 9.2 trích thẳng từ tài liệu, chạy với 2 luồng và trần 256 MiB. Câu đếm 10 phút dùng 105 MiB, câu 1 giờ vượt trần đúng như mục 6 nói.
 - Ghi JSON cụt và JSON sai kiểu qua `events_raw`: lần ghi không lỗi. Phép thử dùng bộ cột thử ban đầu cùng kiểu biểu thức `JSONExtract`, không phải đúng tám cột cuối.
 
-**Chưa chạy:** SQL của PostgreSQL ở mục 7 và 8; câu 2 của mục 5.1 kèm điều kiện áp lại; Protobuf của mục 10. Ticket đầu tiên dùng tới phần nào thì chạy phần đó trước khi viết mã.
+**Chưa chạy:** SQL của PostgreSQL ở mục 7 và 8; Protobuf của mục 10 ngoài `SearchEvents`. Ticket đầu tiên dùng tới phần nào thì chạy phần đó trước khi viết mã. Câu 2 của mục 5.1 và `SearchEvents` đã chạy ở ticket 30, có trong `test/integration/`.
 
-**Chưa đạt:** `cancel_http_readonly_queries_on_client_close = 1` (mục 5.2). Thử bằng tài khoản không đặt `readonly` thì câu vẫn chạy tiếp sau khi đóng kết nối. Có thể thiết lập này chỉ có tác dụng với tài khoản `readonly` như `edr_event_search`; chưa thử được. Nếu không có tác dụng thì đặt `max_execution_time` cho từng lát, và trần 10 câu cùng lúc phải tính cả câu bị bỏ dở.
+**Đã thử và bỏ:** `cancel_http_readonly_queries_on_client_close = 1`. Qua HTTPS kho không thấy client đã đóng kết nối, nên mỗi câu gửi kèm `max_execution_time` (mục 5.2), kiểm bằng đúng tài khoản `edr_event_search` ở `test/integration/search_query_test.go`.
 
 **Đã chạy (24/12/2026, review độc lập)** trên ClickHouse 26.3.77.6 và PostgreSQL 16.16 dùng một lần: migration `00003` hai lần, cột mới khớp đọc JSON cho trường vắng, rỗng, sai kiểu; câu quét của luật sau khi đổi cột lỗi cho tới khi `carried` có tám cột; câu đếm chọn ứng viên trước nhanh và nhẹ hơn; huỷ câu bằng đóng kết nối được qua HTTP, không được qua HTTPS; giới hạn `max_execution_time` 2 giây gửi theo câu dừng đúng bằng mã 159; lược đồ và câu nhận việc ở mục 7, 8.2 chạy với role của repo.

@@ -28,6 +28,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	EventSearchService_ReadEvents_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/ReadEvents"
 	EventSearchService_ReadCollection_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/ReadCollection"
+	EventSearchService_SearchEvents_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/SearchEvents"
 )
 
 // EventSearchServiceClient is the client API for EventSearchService service.
@@ -51,6 +52,15 @@ type EventSearchServiceClient interface {
 	// DLQ, Agent) từ Prometheus. Chặng thiếu số đo trả status no_data, không
 	// trả lỗi; chỉ trả UNAVAILABLE khi không đọc được Prometheus.
 	ReadCollection(ctx context.Context, in *ReadCollectionRequest, opts ...grpc.CallOption) (*ReadCollectionResponse, error)
+	// SearchEvents tìm sự kiện bằng câu truy vấn pipe (LLD 9.9). Câu chỉ có điều kiện
+	// trả page, câu có stats trả counts. Cùng ngân sách lượt đọc với ReadEvents. Hết giờ
+	// sau khi đã tìm được một phần thì trả page với complete = false, không phải lỗi.
+	// Lỗi: INVALID_ARGUMENT (EVENT_QUERY_INVALID kèm một detail QueryProblem cho mỗi chỗ
+	// sai, EVENT_TIME_RANGE_LIMIT, EVENT_PAGE_LIMIT, bộ lọc hay cursor sai),
+	// RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT),
+	// DEADLINE_EXCEEDED khi hết giờ trước khi tìm được phần nào, UNAVAILABLE khi kho
+	// không trả lời, ảnh chụp phạm vi chặn thiếu hoặc không ghi được kiểm toán.
+	SearchEvents(ctx context.Context, in *SearchEventsRequest, opts ...grpc.CallOption) (*SearchEventsResponse, error)
 }
 
 type eventSearchServiceClient struct {
@@ -81,6 +91,16 @@ func (c *eventSearchServiceClient) ReadCollection(ctx context.Context, in *ReadC
 	return out, nil
 }
 
+func (c *eventSearchServiceClient) SearchEvents(ctx context.Context, in *SearchEventsRequest, opts ...grpc.CallOption) (*SearchEventsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SearchEventsResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_SearchEvents_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EventSearchServiceServer is the server API for EventSearchService service.
 // All implementations must embed UnimplementedEventSearchServiceServer
 // for forward compatibility.
@@ -102,6 +122,15 @@ type EventSearchServiceServer interface {
 	// DLQ, Agent) từ Prometheus. Chặng thiếu số đo trả status no_data, không
 	// trả lỗi; chỉ trả UNAVAILABLE khi không đọc được Prometheus.
 	ReadCollection(context.Context, *ReadCollectionRequest) (*ReadCollectionResponse, error)
+	// SearchEvents tìm sự kiện bằng câu truy vấn pipe (LLD 9.9). Câu chỉ có điều kiện
+	// trả page, câu có stats trả counts. Cùng ngân sách lượt đọc với ReadEvents. Hết giờ
+	// sau khi đã tìm được một phần thì trả page với complete = false, không phải lỗi.
+	// Lỗi: INVALID_ARGUMENT (EVENT_QUERY_INVALID kèm một detail QueryProblem cho mỗi chỗ
+	// sai, EVENT_TIME_RANGE_LIMIT, EVENT_PAGE_LIMIT, bộ lọc hay cursor sai),
+	// RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT),
+	// DEADLINE_EXCEEDED khi hết giờ trước khi tìm được phần nào, UNAVAILABLE khi kho
+	// không trả lời, ảnh chụp phạm vi chặn thiếu hoặc không ghi được kiểm toán.
+	SearchEvents(context.Context, *SearchEventsRequest) (*SearchEventsResponse, error)
 	mustEmbedUnimplementedEventSearchServiceServer()
 }
 
@@ -117,6 +146,9 @@ func (UnimplementedEventSearchServiceServer) ReadEvents(context.Context, *ReadEv
 }
 func (UnimplementedEventSearchServiceServer) ReadCollection(context.Context, *ReadCollectionRequest) (*ReadCollectionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReadCollection not implemented")
+}
+func (UnimplementedEventSearchServiceServer) SearchEvents(context.Context, *SearchEventsRequest) (*SearchEventsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SearchEvents not implemented")
 }
 func (UnimplementedEventSearchServiceServer) mustEmbedUnimplementedEventSearchServiceServer() {}
 func (UnimplementedEventSearchServiceServer) testEmbeddedByValue()                            {}
@@ -175,6 +207,24 @@ func _EventSearchService_ReadCollection_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EventSearchService_SearchEvents_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SearchEventsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).SearchEvents(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_SearchEvents_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).SearchEvents(ctx, req.(*SearchEventsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EventSearchService_ServiceDesc is the grpc.ServiceDesc for EventSearchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -189,6 +239,10 @@ var EventSearchService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReadCollection",
 			Handler:    _EventSearchService_ReadCollection_Handler,
+		},
+		{
+			MethodName: "SearchEvents",
+			Handler:    _EventSearchService_SearchEvents_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

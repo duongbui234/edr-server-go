@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { phase2EventClasses } from "./class-labels";
-import { eventClasses, eventFilterParams, eventHostname, eventsAround, slowIngest } from "./contracts";
+import { eventClasses, eventFilterParams, eventHostname, eventsAround, ruleQueryFromSearch, searchBody, slowIngest } from "./contracts";
 
-const defaults = { agentID: "", classUID: "", basis: "event", from: "", to: "" };
+const defaults = { query: "", agentID: "", classUID: "", basis: "event", from: "", to: "" };
 
 describe("bộ lọc tra cứu sự kiện", () => {
   it("để API đặt cửa sổ UTC mặc định, kể cả khi chọn giờ nhận và một bản cài", () => {
@@ -22,6 +22,41 @@ describe("bộ lọc tra cứu sự kiện", () => {
       .toThrow("Giờ kết thúc phải sau giờ bắt đầu.");
     expect(() => eventFilterParams({ ...defaults, from: "2026-10-19T12:00", to: "2026-12-19T12:00" }))
       .toThrow("Khoảng tra cứu tối đa 30 ngày.");
+  });
+});
+
+describe("tìm bằng câu truy vấn", () => {
+  const agent = "7dcff4ce-88bf-463e-8482-e9bf56ed7af1";
+
+  it("giữ câu người dùng gõ trên URL, câu toàn khoảng trắng thì bỏ", () => {
+    expect(eventFilterParams({ ...defaults, query: 'user.name="đỗ"' }).get("q")).toBe('user.name="đỗ"');
+    expect(eventFilterParams({ ...defaults, query: " \n " }).has("q")).toBe(false);
+  });
+
+  it("dựng thân yêu cầu từ URL, class_uid là số và cursor chỉ có ở trang sau", () => {
+    const params = new URLSearchParams({ q: "process.name=a", agent_id: agent, class_uid: "1007", time_basis: "received", from: "2026-12-19T01:00:00.000Z", machine_id: "bỏ qua" });
+    expect(searchBody(params, null)).toEqual({ query: "process.name=a", agent_id: agent, class_uid: 1007, time_basis: "received", from: "2026-12-19T01:00:00.000Z" });
+    expect(searchBody(new URLSearchParams(), "c2")).toEqual({ query: "", cursor: "c2" });
+  });
+
+  it("gửi class_uid sai khuôn nguyên chữ, để server từ chối thay vì lặng lẽ tìm mọi loại", () => {
+    expect(searchBody(new URLSearchParams({ class_uid: "abc" }), null).class_uid).toBe("abc");
+  });
+
+  it("Tạo luật giữ điều kiện người dùng trong ngoặc trước khi AND với bộ lọc", () => {
+    const filtered = new URLSearchParams({ q: "process.name=a OR process.name=b", agent_id: agent, class_uid: "1007" });
+    expect(ruleQueryFromSearch(filtered)).toBe(`(process.name=a OR process.name=b) edr.agent_id=${agent} class_uid=1007`);
+    expect(ruleQueryFromSearch(new URLSearchParams({ q: "process.name=a OR process.name=b" }))).toBe("process.name=a OR process.name=b");
+  });
+
+  it("Tạo luật đặt bộ lọc trước phần stats, không cắt ở dấu | nằm trong nháy", () => {
+    const params = new URLSearchParams({ q: 'process.cmd_line="*a|""b*" | stats count by user.name | where count > 3', class_uid: "1007" });
+    expect(ruleQueryFromSearch(params)).toBe('(process.cmd_line="*a|""b*") class_uid=1007 | stats count by user.name | where count > 3');
+  });
+
+  it("Tạo luật từ câu trống lấy riêng bộ lọc; không có gì thì không có câu", () => {
+    expect(ruleQueryFromSearch(new URLSearchParams({ class_uid: "3002" }))).toBe("class_uid=3002");
+    expect(ruleQueryFromSearch(new URLSearchParams({ agent_id: "không phải UUID", time_basis: "received" }))).toBe("");
   });
 });
 
