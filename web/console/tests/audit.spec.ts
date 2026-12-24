@@ -171,6 +171,12 @@ test("xuất CSV đúng bộ lọc đang xem và nói rõ khi quá lớn", async
   tooLarge = true;
   await page.getByRole("button", { name: "Xuất CSV" }).click();
   await expect(page.getByRole("alert")).toContainText("Hãy thu hẹp khoảng thời gian hoặc bộ lọc.");
+
+  // Không chọn khoảng giờ thì tệp lấy 24 giờ tính tới lúc bấm, không phải tới lúc trang được đọc: nút phải nói ra.
+  const button = page.getByRole("button", { name: "Xuất CSV" });
+  await expect(button).toHaveAccessibleDescription(/24 giờ tính tới lúc bấm/);
+  await page.goto("/audit?from=2026-12-20T00%3A00%3A00.000Z");
+  await expect(button).toHaveAccessibleDescription("");
 });
 
 test("lỗi máy chủ không hiện dòng nào và cho thử lại", async ({ page }) => {

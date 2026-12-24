@@ -51,6 +51,10 @@ type gateway struct {
 	loginSecond int64          // Giây Unix của ngân sách đang tính.
 	logins      int            // Lượt đã nhận trong giây đó, mọi IP.
 	loginsByIP  map[string]int // Lượt đã nhận trong giây đó theo từng IP.
+
+	// exportSlots giữ chỗ chạy của lượt xuất kiểm toán (maxParallelExports);
+	// gửi vào là lấy một chỗ, nhận ra là trả.
+	exportSlots chan struct{}
 }
 
 const (
@@ -88,7 +92,8 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("thiếu index.html trong bản build Web Console")
 	}
-	g := &gateway{auth: auth, admin: admin, origin: origin, mux: http.NewServeMux(), now: time.Now}
+	g := &gateway{auth: auth, admin: admin, origin: origin, mux: http.NewServeMux(), now: time.Now,
+		exportSlots: make(chan struct{}, maxParallelExports)}
 	for _, opt := range opts {
 		opt(g)
 	}
