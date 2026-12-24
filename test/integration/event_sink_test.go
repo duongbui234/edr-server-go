@@ -644,11 +644,33 @@ type eventSinkInstance struct {
 // hỏng (kể cả vector test lúc build), Vector không khởi động hoặc không đọc
 // được cổng số đo.
 func startEventSink(ctx context.Context, bus eventBus, store *eventStore) (*eventSinkInstance, error) {
+	return startEventSinkWithConfig(ctx, bus, store, "")
+}
+
+// startEventSinkWithConfig là startEventSink với cấu hình Vector thay thế, để
+// test đổi một tuỳ chọn của event-sink.yaml mà vẫn chạy image đóng gói.
+//
+// Tham số:
+//   - ctx, bus, store: như startEventSink.
+//   - config:          nội dung YAML thay cho event-sink.yaml trong image; rỗng
+//     thì chạy đúng cấu hình đóng gói.
+//
+// Trả như startEventSink.
+func startEventSinkWithConfig(ctx context.Context, bus eventBus, store *eventStore, config string) (*eventSinkInstance, error) {
 	vectorImage.once.Do(func() {
 		vectorImage.id, vectorImage.err = buildVectorImage(ctx)
 	})
 	if vectorImage.err != nil {
 		return nil, vectorImage.err
+	}
+	configPath := "/etc/edr/vector/event-sink.yaml"
+	var files []testcontainers.ContainerFile
+	if config != "" {
+		// Đặt ngoài /etc/edr/vector để không đè tệp của image.
+		configPath = "/tmp/event-sink-test.yaml"
+		files = append(files, testcontainers.ContainerFile{
+			Reader: strings.NewReader(config), ContainerFilePath: configPath, FileMode: 0o644,
+		})
 	}
 	metricsPort := fmt.Sprintf("%d/tcp", sinkcontract.MetricsPort)
 	container, err := testcontainers.Run(ctx, vectorImage.id,
@@ -668,7 +690,8 @@ func startEventSink(ctx context.Context, bus eventBus, store *eventStore) (*even
 			"EDR_EVENT_SINK_CLICKHOUSE_ENDPOINT": "http://" + store.alias + ":8123",
 			"EDR_EVENT_SINK_CLICKHOUSE_PASSWORD": store.sinkPassword,
 		}),
-		testcontainers.WithCmd("event-sink", "--config", "/etc/edr/vector/event-sink.yaml"),
+		testcontainers.WithFiles(files...),
+		testcontainers.WithCmd("event-sink", "--config", configPath),
 		// Compose không công bố cổng này; test ánh xạ để đọc số đo từ ngoài.
 		testcontainers.WithExposedPorts(metricsPort),
 		testcontainers.WithWaitStrategy(wait.ForLog("Vector has started.").WithStartupTimeout(2*time.Minute)),

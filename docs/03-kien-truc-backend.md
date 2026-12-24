@@ -25,6 +25,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 
 **Thay đổi 24/12/2026 (v1.6).** Theo [LLD 17](06-thiet-ke-chi-tiet/17-ioc.md) đã duyệt (người dùng, 24/12/2026). (1) Danh sách IoC đặt ở PostgreSQL của Detection engine và đi kèm câu truy vấn; Detection engine vẫn chỉ đọc kho. (2) Phase 3 nhập tệp CSV; nhập lại cùng tên thì thay trọn danh sách trong một giao dịch, không giữ phiên bản cũ. Sửa theo: mục 9.10 bước 10, 9.11, 18, việc mở 11 và 17. Chưa sửa theo: dòng Hiện trạng của mục 9.11, sửa theo từng ticket của Đợt 6.
 
+**Thay đổi 25/12/2026 (v1.7).** Nghiệm thu Đợt 6 và đóng [Phase 3](../.scratch/phase-3-phat-hien/spec.md) (ticket 44; người dùng, 24/12/2026: duyệt [LLD 17](06-thiet-ke-chi-tiet/17-ioc.md), code từ ticket 38). (1) Các dòng còn ghi việc của Phase 3 là đang làm được sửa theo mã. Sửa theo: mục 1.2, 8.1, dòng Hiện trạng của mục 9.4, 9.10, 9.11, 9.12, và mục 11.4, 11.5, 13. Không sơ đồ nào có khung nét đứt thành thật. Chưa sửa theo: không có; việc này đóng phần "Chưa sửa theo" của v1.6.
+
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
 ## 1. Phạm vi
@@ -34,9 +36,9 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 | Khối | Làm gì | Hiện trạng |
 | --- | --- | --- |
 | S1 Tiếp nhận, quản lý Agent | Cấp danh tính, giữ kết nối, nhận sự kiện không mất không trùng | Đã có; policy và lệnh ở Phase 4 |
-| S2 Lưu trữ, tìm kiếm | Chuẩn hoá theo OCSF, ghi ClickHouse, tra cứu | Đã có; ngôn ngữ truy vấn ở Phase 3 |
+| S2 Lưu trữ, tìm kiếm | Chuẩn hoá theo OCSF, ghi ClickHouse, tra cứu | Đã có, gồm ngôn ngữ truy vấn, xuất tệp và cây tiến trình |
 | S3 Phát hiện | Chạy luật trên sự kiện đã lưu, sinh cảnh báo | Luật lọc và luật đếm đã chạy, Console xem, viết, đổi chế độ, chạy thử và quét bù được; đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày đã có |
-| S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã nhận, gộp và xem được trên Console; lọc, đổi trạng thái và xuất ở Phase 3 |
+| S4 Cảnh báo | Gộp, giữ trạng thái xử lý, xuất | Đã có nhận, gộp, xem, lọc, đổi trạng thái và xuất; quy tắc email ở Phase 5 |
 | S5 Quản trị, kiểm toán | Tài khoản, phiên, quyền, kiểm toán | Đã có |
 | S6 Báo cáo, tích hợp | Gửi SIEM, email, kéo IoC từ TIP, báo cáo | Phase 5 và 6 |
 | S7 Kho cập nhật | Gói Agent, chữ ký, gói luật | Phase 6; Gateway đã phục vụ tải tệp |
@@ -124,12 +126,12 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Agent Gateway | Giữ kết nối của Agent, ghi sự kiện lên bus, phục vụ tải tệp | Không giữ dữ liệu nghiệp vụ | Đã có |
 | Agent Management | Danh tính Agent, Máy, nhóm, phiên, mốc nhận, thu hồi, khoá Agent CA | PostgreSQL | Đã có; policy và lệnh ở Phase 4 |
 | API Gateway | Cửa vào của Console: REST, cookie, CSRF, chuyển tới service | Không | Đã có |
-| Identity & Access | Người dùng, mật khẩu, phiên, quyền, kiểm toán của phần này; giữ bản gom kiểm toán của mọi service | PostgreSQL | Đã có; bản gom ở Phase 3 |
+| Identity & Access | Người dùng, mật khẩu, phiên, quyền, kiểm toán của phần này; giữ bản gom kiểm toán của mọi service | PostgreSQL | Đã có, gồm bản gom kiểm toán |
 | Event normalize | Vector: đọc bản gốc, đổi sang OCSF | Offset trên bus | Đã có |
 | Event sink | Vector: ghi sự kiện vào ClickHouse; tuỳ chọn chuyển sự kiện sang SIEM, mặc định tắt | Offset trên bus | Ghi kho đã có; nhánh SIEM ở Phase 5 |
 | Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập; từ Phase 3 xuất tệp, giữ truy vấn đã lưu | PostgreSQL cho kiểm toán, truy vấn đã lưu và tệp xuất; đọc ClickHouse | Đã có |
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện, đối chiếu IoC với sự kiện mới và đối chiếu lùi 7 ngày |
-| Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, đổi trạng thái cảnh báo. Lọc, xuất ở Phase 3 |
+| Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, lọc, đổi trạng thái, xuất. Quy tắc email ở Phase 5 |
 | Alert sink | Vector: gửi cảnh báo tới SIEM dạng CEF hoặc LEEF | Offset trên bus | Phase 5 |
 | Integration Service | Kéo IoC, gửi email | PostgreSQL | Phase 5 |
 | Update Service | Kiểm và phát hành gói Agent, chữ ký, gói luật | PostgreSQL, kho tệp | Phase 6 |
@@ -229,7 +231,7 @@ Agent giữ một kết nối gRPC hai chiều. Sự kiện đi lên và thông 
 
 ### 9.4 Kết quả bảo vệ tại máy
 
-**Hiện trạng:** đã có bước 1–3. Bước 4 ở Phase 3, bước 5 và 6 ở Phase 4.
+**Hiện trạng:** đã có bước 1–4. Bước 5 và 6 ở Phase 4.
 
 Agent tự quét và cách ly, không chờ server. Server nhận kết quả để người trực xem.
 
@@ -360,7 +362,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.10 Phát hiện và lưu cảnh báo
 
-**Hiện trạng:** Phase 3, đang làm. Đã có luật lọc (chạy mỗi giây) và luật đếm, chạy từ kho tới hồ sơ cảnh báo (bước 4, 7, 8, 11–13), với ba luật mẫu (`certutil -urlcache`, `schtasks /create`, khoá `mscfile`) do lệnh `seed` tạo. Phát hiện và can thiệp Agent báo lên được hai luật đi kèm server chuyển thành cảnh báo (bước 1 phần luật đi kèm server). Ở bước 9 đã có chia đôi lát, đọc gọn và ghi khoảng trống. Trang Luật trên Console cho mọi vai trò xem luật, chế độ, tình trạng chạy và các phiên bản, qua API Gateway; Administrator và SOC Analyst tạo, sửa và nhân bản luật SOC, mỗi lần sửa một phiên bản, luật mới ở chế độ Nháp (bước 1 phần luật SOC tự viết, bước 2); đổi chế độ giữa Chạy thử, Bật cảnh báo và Tạm dừng cho luật mọi nguồn (bước 3), tạm dừng rồi chạy lại thì có một khoảng trống chờ người quyết. Trước khi bật, họ thử được một phiên bản trên sự kiện đã lưu của 1–7 ngày: thấy tiến độ, số cảnh báo dự kiến và vài kết quả mẫu, huỷ được giữa chừng; lượt thử chạy riêng và không tạo cảnh báo. Khoảng trống phát hiện (bước 15) hiện ở trang chi tiết luật kèm lý do và đoạn giờ, trang Luật nói luật còn bao lâu chưa quét: khoảng do lỗi luật hoặc gỡ chặn tự được quét bù, khoảng do tạm dừng hoặc quá nhiều kết quả chờ người quyết quét bù hay bỏ qua, phần quá hạn lưu hiện là đã mất, và họ yêu cầu quét lại được một đoạn tự chọn. Khi việc phát hiện gặp sự cố (luật bỏ lát hoặc chưa phủ hết, quét chậm, đồng hồ kho lùi, không lấy được phạm vi bị chặn, dữ liệu hết hạn trước khi quét), Detection engine tự gửi cảnh báo "Tình trạng phát hiện" lên topic `alert`, và từ cảnh báo về một luật mở được luật đó. Việc dọn mỗi giờ xoá dữ liệu cũ của Detection engine. Sự kiện mới được đối chiếu với danh sách IoC bằng luật hệ thống "Đối chiếu IoC" trên làn riêng, mỗi IoC mỗi Máy mỗi ngày một cảnh báo; IoC mới còn được đối chiếu lùi với sự kiện của 7 ngày trước (bước 10). Chi tiết: [06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md), [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** đã có, trừ gói luật có ký của bước 1 (Phase 6) và Alert sink ở bước 14 (Phase 5). Đã có luật lọc (chạy mỗi giây) và luật đếm, chạy từ kho tới hồ sơ cảnh báo (bước 4, 7, 8, 11–13), với ba luật mẫu (`certutil -urlcache`, `schtasks /create`, khoá `mscfile`) do lệnh `seed` tạo. Phát hiện và can thiệp Agent báo lên được hai luật đi kèm server chuyển thành cảnh báo (bước 1 phần luật đi kèm server). Ở bước 9 đã có chia đôi lát, đọc gọn và ghi khoảng trống. Trang Luật trên Console cho mọi vai trò xem luật, chế độ, tình trạng chạy và các phiên bản, qua API Gateway; Administrator và SOC Analyst tạo, sửa và nhân bản luật SOC, mỗi lần sửa một phiên bản, luật mới ở chế độ Nháp (bước 1 phần luật SOC tự viết, bước 2); đổi chế độ giữa Chạy thử, Bật cảnh báo và Tạm dừng cho luật mọi nguồn (bước 3), tạm dừng rồi chạy lại thì có một khoảng trống chờ người quyết. Trước khi bật, họ thử được một phiên bản trên sự kiện đã lưu của 1–7 ngày: thấy tiến độ, số cảnh báo dự kiến và vài kết quả mẫu, huỷ được giữa chừng; lượt thử chạy riêng và không tạo cảnh báo. Khoảng trống phát hiện (bước 15) hiện ở trang chi tiết luật kèm lý do và đoạn giờ, trang Luật nói luật còn bao lâu chưa quét: khoảng do lỗi luật hoặc gỡ chặn tự được quét bù, khoảng do tạm dừng hoặc quá nhiều kết quả chờ người quyết quét bù hay bỏ qua, phần quá hạn lưu hiện là đã mất, và họ yêu cầu quét lại được một đoạn tự chọn. Khi việc phát hiện gặp sự cố (luật bỏ lát hoặc chưa phủ hết, quét chậm, đồng hồ kho lùi, không lấy được phạm vi bị chặn, dữ liệu hết hạn trước khi quét), Detection engine tự gửi cảnh báo "Tình trạng phát hiện" lên topic `alert`, và từ cảnh báo về một luật mở được luật đó. Việc dọn mỗi giờ xoá dữ liệu cũ của Detection engine. Sự kiện mới được đối chiếu với danh sách IoC bằng luật hệ thống "Đối chiếu IoC" trên làn riêng, mỗi IoC mỗi Máy mỗi ngày một cảnh báo; IoC mới còn được đối chiếu lùi với sự kiện của 7 ngày trước (bước 10). Chi tiết: [06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md), [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
 
 ![Từ sự kiện đã lưu tới cảnh báo: Detection engine quét ClickHouse, ghi kết quả vào PostgreSQL, gửi bản tin lên topic alert, Alert Management nhận và lưu](images/kien-truc/07-phat-hien.svg)
 
@@ -405,7 +407,7 @@ Bước 5 và 6 để trống.
 
 ### 9.11 Nhập IoC
 
-**Hiện trạng:** đã có nhập danh sách từ tệp CSV; trang IoC xem, lọc, thu hồi, loại trừ, xoá danh sách và nói rõ khi IoC chưa được đối chiếu; sự kiện mới được đối chiếu và thành cảnh báo, IoC mới được đối chiếu lùi với sự kiện của 7 ngày trước và trang IoC hiện tiến độ theo danh sách, IoC hết hạn thôi được đối chiếu và hết hạn quá 30 ngày thì dọn; trang IoC hiện lần khớp gần nhất, và từ cảnh báo IoC mở được đúng IoC để thu hồi hoặc loại trừ (bước 2, 4, 7, 8, 9). Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5). Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md), đang làm ở Đợt 6. IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
+**Hiện trạng:** đã có nhập danh sách từ tệp CSV; trang IoC xem, lọc, thu hồi, loại trừ, xoá danh sách và nói rõ khi IoC chưa được đối chiếu; sự kiện mới được đối chiếu và thành cảnh báo, IoC mới được đối chiếu lùi với sự kiện của 7 ngày trước và trang IoC hiện tiến độ theo danh sách, IoC hết hạn thôi được đối chiếu và hết hạn quá 30 ngày thì dọn; trang IoC hiện lần khớp gần nhất, và từ cảnh báo IoC mở được đúng IoC để thu hồi hoặc loại trừ (bước 2, 4, 7, 8, 9). Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5). Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md). IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -426,7 +428,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.12 Xử lý cảnh báo trên Console
 
-**Hiện trạng:** Phase 3, đang làm. Đã có: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái, cảnh báo IoC có thêm chỉ dấu đã khớp và tên các danh sách (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1 (bước 7). Chưa có: người dùng của bước 3. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** đã có phần của Phase 3: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái, cảnh báo IoC có thêm chỉ dấu đã khớp và tên các danh sách (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1 (bước 7). Chưa có: người dùng của bước 3. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -547,7 +549,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | --- | --- | --- |
 | Event normalize | Giải mã, tách lô, kiểm, ánh xạ sang OCSF | Đã có |
 | Event sink | Ghi kho theo lô, chỉ dời mốc đọc sau khi ghi xong | Đã có |
-| Detection engine | Luật, lượt quét, gộp, khoảng trống phát hiện | Luật lọc, luật đếm, gộp, gửi, đọc và viết luật đã có; phần còn lại ở Phase 3 |
+| Detection engine | Luật, lượt quét, gộp, khoảng trống phát hiện | Luật lọc, luật đếm, gộp, gửi, đọc và viết luật, chạy thử, khoảng trống và đối chiếu IoC đã có; gói luật có ký ở Phase 6 |
 | Danh sách IoC | Phiên bản, loại trừ, đối chiếu khi quét, đối chiếu lùi. Không đẩy xuống Agent | Loại trừ, đối chiếu khi quét và đối chiếu lùi đã có; nguồn ngoài ở Phase 5 |
 | Alert sink | Đổi cảnh báo sang CEF hoặc LEEF, gửi syslog qua TLS | Phase 5 |
 | Topic lỗi | Bản ghi lỗi vào `*.dlq`. Công cụ `edr-dlq` xem, phát lại và lùi mốc đọc bằng **quyền riêng**, có ghi kiểm toán. Công cụ này không có API, nên không có đường nào từ Console tới nó | Đã có |
@@ -558,7 +560,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | --- | --- | --- |
 | API Gateway | REST, phiên, CSRF, giới hạn đăng nhập, phục vụ tệp tĩnh của Console. Viết bằng Go ([ADR 0004](adr/0004-api-gateway-bang-go.md)) | Đã có |
 | Identity & Access | Tài khoản nội bộ, Argon2id, ba vai trò, chính sách | Đã có |
-| Alert Management | Danh sách, chi tiết, trạng thái, xuất, quy tắc email | Nhận, lưu, danh sách và chi tiết đã có; phần còn lại ở Phase 3 và 5 |
+| Alert Management | Danh sách, chi tiết, trạng thái, xuất, quy tắc email | Nhận, lưu, danh sách, chi tiết, trạng thái và xuất đã có; quy tắc email ở Phase 5 |
 | Event Search | Tra cứu, Tình trạng thu thập | Đã có, gồm tìm và đếm bằng câu truy vấn, truy vấn đã lưu, xuất tệp và cây tiến trình |
 | Dashboard | Tình trạng bảo vệ, cài đặt Agent, đối tượng nguy hại, tình hình xử lý | Phase 6 |
 | Báo cáo | Năm mẫu: tình trạng bảo vệ, thiết bị không đạt, sự kiện phát hiện, phiên bản Agent, trạng thái cập nhật | Phase 6, chưa chốt đặt ở service nào (việc mở 14) |
@@ -650,7 +652,7 @@ Cả ba bài không mất và không trùng sự kiện nào.
 | --- | --- |
 | 1, 2: không mất, không đếm hai lần | Ca giết tiến trình ở từng bước, ngắt mạng, dừng kho, phát lại (`make lab-events`, `make lab-load`) |
 | 3: danh tính thu hồi được | Ca thu hồi với phiên đang mở, tải tệp và đăng ký lại (`make lab-smoke`) |
-| 4: khoảng trống hiện ra | Khoảng thiếu lúc nhận đã có. Khoảng trống phát hiện ở Phase 3 |
+| 4: khoảng trống hiện ra | Khoảng thiếu lúc nhận và khoảng trống phát hiện đều hiện ra (`make lab-smoke`, test tích hợp của Detection engine) |
 | 5: kiểm toán | Ca làm hỏng kiểm toán, thao tác phải bị huỷ (`test/integration`) |
 | 6: chia quyền | Preflight và kiểm thử quyền trên bus, kho và mTLS |
 

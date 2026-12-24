@@ -55,6 +55,8 @@
 
 **Thay đổi 23/12/2026** Theo quyết định rút ngắn CI (người dùng, 23/12/2026), không đổi thiết kế luồng. (1) PR chỉ sửa tài liệu bỏ qua lint, test và các lab. (2) Trong `make check` và CI, `make lab-events` chỉ chạy phần Compose; các test Go nó gọi tên do `make test` chạy. Chạy riêng `make lab-events` vẫn đủ hai phần. Sửa theo: đoạn **CI** ở mục 6. Chưa sửa theo: không còn chỗ nào.
 
+**Thay đổi 25/12/2026** Sửa lỗi lộ ra khi nghiệm thu ticket 44 của Phase 3; đề xuất của người viết, chưa chốt. (1) Hai cấu hình Vector giữ bộ đếm `edr_kafka_source_delivery_failures_total` tới khi tiến trình dừng, thay vì để Vector xoá khi không đổi quá 300 giây. Sửa theo: mục 5.
+
 ## 1. Mục tiêu và ranh giới
 
 Nhận lô sự kiện từ agent đã xác thực, ghi bus trước khi trả `Ack`, chuẩn hoá sang tập con OCSF, ghi kho và làm sự kiện có thể tra cứu. Một lô có thể được giao lại ở mỗi điểm. Kết quả tra cứu và phát hiện cần giữ đúng số sự kiện logic. [06.1](01-giao-tiep-agent-server.md) định nghĩa hợp đồng và tiến độ nhận. [06.4](04-luoc-do-su-kien.md) định nghĩa envelope, ID và schema kho.
@@ -251,7 +253,7 @@ Prometheus thu số đo nội bộ mỗi 15 giây, giữ 7 ngày. Web Console qu
 | Ghi kho | Sự kiện chuẩn hoá chờ ghi, lỗi đích, thời điểm cập nhật | Cùng cách với `events.norm` và group Event sink. Chuỗi lỗi tính từ bộ đếm lỗi và bộ đếm đã gửi của sink ClickHouse. |
 | DLQ | Số phần tử lỗi theo nguyên nhân, tách riêng số envelope không đọc được | Bộ đếm theo mã lỗi do Event normalize tăng khi route sang DLQ. Mã lỗi là tập cố định nên nhãn có giới hạn. |
 
-Prometheus thu `edr_kafka_source_delivery_failures_total{component_id,error_code}` tại `event-normalize:9598` (`raw_batches`) và `event-sink:9598` (`normalized_events`). Vector có thể thêm nhãn loại thành phần cố định; không đưa topic, partition hoặc offset vào nhãn. Ticket 11 cảnh báo khi `DELIVERY_REJECTED` tăng và dùng log JSON của cùng instance để lấy toạ độ; luồng scrape hiện có tách khỏi bộ đếm bản ghi được đưa sang DLQ.
+Prometheus thu `edr_kafka_source_delivery_failures_total{component_id,error_code}` tại `event-normalize:9598` (`raw_batches`) và `event-sink:9598` (`normalized_events`). Vector có thể thêm nhãn loại thành phần cố định; không đưa topic, partition hoặc offset vào nhãn. Ticket 11 cảnh báo khi `DELIVERY_REJECTED` tăng và dùng log JSON của cùng instance để lấy toạ độ; luồng scrape hiện có tách khỏi bộ đếm bản ghi được đưa sang DLQ. Mặc định Vector xoá số đo nội bộ không đổi quá 300 giây, mà bộ đếm này chỉ đổi khi có bản ghi bị từ chối; hai cấu hình Vector đặt `expire_metrics_per_metric_set` để giữ nó tới khi tiến trình dừng, nhờ đó số 0 và số lỗi đã xảy ra không biến mất sau vài phút yên.
 
 **Nguồn chạy trong lab 2A.** Redpanda v26.3.1 xuất `redpanda_kafka_max_offset` và `redpanda_kafka_consumer_group_committed_offset` từ `/public_metrics`, bật số đo theo partition. Vector xuất số lô nhận và số sự kiện chuẩn hoá qua `component_sent_events_total` của Kafka source `raw_batches` và sink `normalized_events`. Lỗi thử INSERT lấy từ `http_client_errors_total` và `http_client_responses_total` (HTTP 4xx/5xx) của Event sink. Số đã gửi thành công của `event_store` kết thúc chuỗi lỗi. DLQ dùng `edr_event_normalize_dlq_records_total` và `edr_event_sink_dlq_records_total`. Mã `INVALID_RAW_ENVELOPE` đếm envelope, các mã khác đếm từng bản ghi. Bản Vector có patch ticket 21 xuất thêm `edr_kafka_source_delivery_failures_total`; chỉ hiện mã lỗi và bộ đếm ở đúng chặng cho phiên có quyền toàn hệ thống.
 
