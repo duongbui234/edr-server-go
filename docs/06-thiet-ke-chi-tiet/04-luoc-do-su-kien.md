@@ -55,6 +55,8 @@
 
 **Thay đổi 24/12/2026** Ticket 36 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (Q32, người dùng, 24/12/2026). (1) `ProcessActivityV1` có thêm `parent_created_time_unix_ms`, chuẩn hoá vào `process.parent_process.created_time`; `event_id` không đổi. Sửa theo: mẫu đối chiếu 2B. Chưa sửa theo: không.
 
+**Thay đổi 24/12/2026** Theo [LLD 17](17-ioc.md) đã duyệt (người dùng, 24/12/2026). (1) Migration `00004_doi_chieu_ioc.sql` thêm cột `ioc_keys` để đối chiếu IoC. (2) Cột `ioc_ids` giữ nguyên, không dùng; việc này giải quyết phần "Chưa sửa theo" của dòng 23/12/2026. Sửa theo: mục 4. Chưa sửa theo: DDL mẫu ở mục 4 chưa gồm cột của migration sau `00001`, như cũ; tệp migration thêm ở ticket 40.
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -446,6 +448,8 @@ LEFT ANY JOIN event_retention AS p ON p.stream = r.stream;
 `event_id` là trường định danh trong DDL mẫu, tương ứng vai trò `_id` ở 04.3 mục 9.1.
 
 Migration `00003_cot_tim_kiem.sql` (Phase 3, Đợt 5) thêm tám cột tách riêng cho trang Sự kiện và luật: `process_name`, `process_cmd_line`, `process_file_path`, `file_path`, `dst_ip`, `process_pid`, `parent_pid`, `actor_pid`. Cả tám là cột `MATERIALIZED` đọc từ `raw`, nên Vector không phải gửi thêm gì; dòng ghi trước migration được tính lúc đọc. Định nghĩa từng cột, kiểu và quy tắc khi JSON thiếu hoặc sai kiểu ở [LLD 9.9 mục 3](09-09-tra-cuu-nang-cao.md#3-cột-tách-riêng-trong-kho).
+
+Migration `00004_doi_chieu_ioc.sql` (Phase 3, Đợt 6) thêm cột `ioc_keys Array(UInt64)`, cũng là cột `MATERIALIZED`: khoá 64 bit của mọi mã băm và IP trong sự kiện, đọc từ `raw` và `src_ip` ([LLD 17 mục 4](17-ioc.md#4-cột-đối-chiếu-trong-kho)). Cột `ioc_ids` vẫn để nguyên và luôn rỗng.
 
  Kiểm IPv4/IPv6 đầu vào và chuyển IPv4 sang dạng IPv4-mapped IPv6 cho cột tìm kiếm, đồng thời giữ giá trị chuẩn hoá phù hợp trong `raw`. Dùng tài khoản migrate riêng. Event sink chỉ có quyền ghi bảng đầu vào (lab: `edr_migration` và `edr_event_sink` khai báo trong `deploy/clickhouse/users.d/edr-users.xml`; profile của Event sink tắt `async_insert` và từ chối trường lạ). Event Search dùng tài khoản `edr_event_search` chỉ SELECT trên `edr.events`, với tối đa hai thread và 256 MiB mỗi truy vấn, 30 giây và tám truy vấn đồng thời cho tài khoản. Detection engine dùng tài khoản `edr_detection` chỉ SELECT trên `edr.events` và view `edr.ingest_horizon`, với tối đa hai thread, 512 MiB, 30 giây mỗi truy vấn và tám truy vấn đồng thời ([06.16 mục 4.3](16-detection-engine-va-luat.md)); migration `00002_phat_hien.sql` tạo view đó và chỉ mục theo `ingest_time`. Tài khoản chạy luật SQL của gói luật có ký là việc mở 4 của 06.16. Công cụ đối soát khôi phục dùng tài khoản `edr_restore` chỉ đọc riêng qua TLS trên `events_raw` và `events`, không qua giới hạn nhóm của Event Search, để liệt kê epoch, số lớn nhất còn trong kho và mọi bản sao cần đối chiếu.
 
