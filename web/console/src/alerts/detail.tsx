@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -6,14 +6,16 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
+import { eventsAround } from "../events/contracts";
 import { machineHostname, machineTime } from "../machines/contracts";
 import {
-  alertCount, alertEntity, alertErrorMessage, alertIDSchema, nextStatuses, observableLabels, showsOldData, sinceClosed, sourceLabels,
-  statusLabels, type AlertDetail as Detail, type GroupNames,
+  alertCount, alertEntity, alertErrorMessage, alertIDSchema, hasRule, nextStatuses, observableLabels, showsOldData, sinceClosed,
+  sourceLabels, statusLabels, type AlertDetail as Detail, type GroupNames,
 } from "./contracts";
 import { Severity, Status } from "./labels";
 import { AlertPulses } from "./pulses";
 import { alertDetailQuery } from "./queries";
+import { SampleEvents } from "./source-events";
 import { ChangedNotice, StatusForm, useCanChangeStatus } from "./status";
 
 // Hồ sơ đã đọc được: tóm tắt, biểu mẫu đổi trạng thái, lịch sử, nhịp xuất hiện, Máy và đối tượng. Mọi giá
@@ -37,9 +39,7 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     ["Nơi phát hiện", sourceLabels[detail.source]],
     ["MITRE ATT&CK", detail.attack.join(", ") || "Không có"],
     ["ID luật", <><code>{detail.rule_id}</code> · phiên bản {detail.rule_version}
-      {/* Chỉ cảnh báo do một luật quét kho sinh ra mới có luật trên trang Luật. Cảnh báo "Hệ thống" về Agent
-          hay tài khoản mang ID cố định của một loại cảnh báo nằm trong mã, mở ra sẽ không thấy gì. */}
-      {(detail.source === "rule" || detail.source === "endpoint") &&
+      {hasRule(detail) &&
         <Link className="block text-primary underline" to={`/rules/${detail.rule_id}`}>Mở luật này</Link>}
       <Link className="block text-primary underline" to={`/alerts?${new URLSearchParams({ rule_id: detail.rule_id, status: "all" })}`}>
         Cảnh báo cùng luật này</Link></>],
@@ -57,6 +57,7 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
       </dl>
     </section>
     {actions}
+    <SampleEvents detail={detail} />
     <section aria-labelledby="alert-history" className="space-y-3 rounded-lg border border-border bg-card p-4">
       <h2 id="alert-history" className="text-base font-semibold">Lịch sử trạng thái</h2>
       {detail.history.length === 0 ? <p className="text-sm">Chưa ai đổi trạng thái.</p>
@@ -69,11 +70,20 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
     <AlertPulses pulses={detail.pulses} />
     <section aria-labelledby="alert-machines" className="space-y-3 rounded-lg border border-border bg-card p-4">
       <h2 id="alert-machines" className="text-base font-semibold">Máy</h2>
-      {detail.agents.length > 0 && <DetailTable label="Bảng các bản cài" columns={["Tên Máy", "Nhóm", "ID bản cài", "Lần thấy cuối"]}
+      {detail.agents.length > 0 && <DetailTable label="Bảng các bản cài"
+        columns={["Tên Máy", "Nhóm", "ID bản cài", "IP kết nối", "Lần thấy cuối", "Sự kiện"]}
         rows={detail.agents.map((agent) => ({ key: agent.agent_id, cells: [
           machineHostname(agent.hostname), groups.get(agent.group_id) ?? (agent.group_id || "Chưa biết"),
-          <code>{agent.agent_id}</code>, machineTime(agent.last_seen_at),
+          <code>{agent.agent_id}</code>,
+          // null: lần này không đọc được; rỗng: máy chủ chưa biết IP của bản cài.
+          agent.connection_ip === null ? "Chưa đọc được" : agent.connection_ip || "Chưa biết",
+          machineTime(agent.last_seen_at),
+          <Link className="text-primary underline"
+            to={`/events?${eventsAround(agent.agent_id, detail.first_seen_at, detail.last_seen_at)}`}>Mở trong Sự kiện</Link>,
         ] }))} />}
+      {/* Nói rõ IP này từ đâu ra, để không ai đọc nó như IP trong mạng nội bộ của Máy. */}
+      {detail.agents.length > 0 && <p className="text-sm text-muted-foreground">IP kết nối là địa chỉ máy chủ thấy ở đường nối
+        gần nhất. Máy đứng sau NAT thì đây là IP của NAT.</p>}
       {detail.agents.length === 0 && !detail.agents_outside_scope && <p className="text-sm">Cảnh báo không gắn với Máy nào.</p>}
       {/* API trả tối đa 1.000 bản cài; phải nói ra, nếu không bảng trông như đã đủ. */}
       {detail.agent_count > detail.agents.length && <p className="text-sm">Hiện {detail.agents.length.toLocaleString("vi-VN")} Máy thấy gần nhất
@@ -98,6 +108,7 @@ export function AlertDetail({ alertID, groups }: { alertID: string; groups: Grou
   const [params] = useSearchParams();
   const valid = alertIDSchema.safeParse(alertID).success;
   const detail = useQuery({ ...alertDetailQuery(request, alertID), enabled: valid });
+  const client = useQueryClient();
   const record = showsOldData(detail.error) ? detail.data : undefined;
   const canChange = useCanChangeStatus();
   const [notice, setNotice] = useState<{ text: string } | null>(null);
@@ -112,7 +123,9 @@ export function AlertDetail({ alertID, groups }: { alertID: string; groups: Grou
     <Link className="text-sm text-primary underline" to={{ pathname: "/alerts", search: params.toString() }}>Về danh sách cảnh báo</Link>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 id="page-heading" tabIndex={-1} className="page-title">Chi tiết cảnh báo</h1>
-      {record && <Button variant="outline" onClick={() => void detail.refetch()}><RefreshCw aria-hidden="true" />Làm mới</Button>}
+      {/* Làm mới cả hồ sơ lẫn sự kiện: hạn lưu và phạm vi chặn đổi theo giờ dù hồ sơ không đổi. */}
+      {record && <Button variant="outline" onClick={() => void client.invalidateQueries({ queryKey: alertDetailQuery(request, alertID).queryKey })}>
+        <RefreshCw aria-hidden="true" />Làm mới</Button>}
     </div>
     {!valid ? <FormAlert>Mã cảnh báo không hợp lệ.</FormAlert> : <>
       {detail.isPending && <p role="status">Đang tải chi tiết cảnh báo…</p>}

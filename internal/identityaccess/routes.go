@@ -18,6 +18,7 @@ var routeActions = map[string]string{
 	"GET " + alerts.AlertPath:                 alerts.AlertsRead,     // Biết ID vẫn phải Check phiên và nhóm.
 	"GET " + alerts.AlertSummaryPath:          alerts.AlertsRead,     // Số đếm trong nhóm đã cấp.
 	"POST " + alerts.AlertStatusPath:          alerts.AlertsWrite,    // Đổi trạng thái; tuyến ghi nên Check đòi Origin và CSRF.
+	"POST " + alerts.AlertExportPath:          alerts.AlertsExport,   // Tải tệp CEF, STIX; dữ liệu rời hệ thống nên đòi Origin và CSRF.
 	"GET " + rules.RulesPath:                  rules.RulesRead,       // Danh sách luật phát hiện.
 	"GET " + rules.RulePath:                   rules.RulesRead,       // Một luật và các phiên bản.
 	"POST " + rules.RulesPath:                 rules.RulesWrite,      // Tạo luật SOC.
@@ -34,6 +35,8 @@ var routeActions = map[string]string{
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.
 	"GET " + events.LastIngestPath:            am.MachinesReadAction, // Kiểm quyền với bản cài của Máy.
+	"GET " + alerts.AlertEventsPath:           events.EventsRead,     // Nội dung sự kiện mẫu của một cảnh báo.
+	"GET " + alerts.AlertMatchesPath:          events.EventsRead,     // Mọi sự kiện của một cảnh báo.
 	"POST " + am.RevokeCertificatePath:        am.EmergencyRevokeAction,
 	"GET " + am.EnrollmentRequestsPath:        am.EnrollmentReadAction,
 	"GET " + am.EnrollmentRequestPath:         am.EnrollmentReadAction,
@@ -69,6 +72,7 @@ var everyRole = []string{contract.RoleAdministrator, contract.RoleSOCAnalyst, co
 var actionRoles = map[string][]string{
 	alerts.AlertsRead:                  everyRole,                                             // Ba vai trò xem cảnh báo trong phạm vi được cấp.
 	alerts.AlertsWrite:                 {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không xử lý cảnh báo.
+	alerts.AlertsExport:                {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không mang dữ liệu ra ngoài.
 	rules.RulesRead:                    everyRole,                                             // Ba vai trò xem hệ thống đang canh những gì.
 	rules.RulesWrite:                   {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không viết luật.
 	events.EventsRead:                  everyRole,                                             // Ba vai trò tra cứu trong phạm vi được cấp.

@@ -29,7 +29,7 @@ type group struct {
 // groupsSQL đọc cảnh báo cùng nội dung luật cần cho bản tin. Phiên bản lấy theo
 // lần khớp mới nhất, không theo phiên bản đang chạy của luật.
 const groupsSQL = `
-SELECT g.alert_id, g.rule_id, g.rule_version, r.source, r.name, v.language, v.description, to_json(v.attack), v.risk_score,
+SELECT g.alert_id, g.rule_id, g.rule_version, r.source, r.name, v.description, to_json(v.attack), v.risk_score,
   v.group_by, to_json(v.entity_fields), v.cooldown_seconds, g.entity, g.stored_count, g.partial,
   g.pending_count, g.pending_first, g.pending_last, coalesce(g.pending_severity, 0),
   to_json(g.pending_evidence), to_json(g.pending_agents), to_json(g.pending_observables), g.last_sent_at, g.send_after, clock_timestamp()
@@ -44,13 +44,13 @@ func readGroups(ctx context.Context, tx *sql.Tx, rest string, args ...any) ([]gr
 			g                                        group
 			m                                        = &g.message
 			id                                       []byte
-			source, language, groupBy                string
+			source, groupBy                          string
 			attacks, fields                          []byte // JSON.
 			evidence, agents, observables            []byte // JSON.
 			cooldown                                 int64  // Giây.
 			firstSeen, lastSeen, lastSent, sendAfter sql.NullTime
 		)
-		if err := rows.Scan(&id, &m.RuleID, &m.RuleVersion, &source, &m.Title, &language, &m.Description, &attacks, &m.RiskScore,
+		if err := rows.Scan(&id, &m.RuleID, &m.RuleVersion, &source, &m.Title, &m.Description, &attacks, &m.RiskScore,
 			&groupBy, &fields, &cooldown, &m.EntityValue, &g.stored, &m.Partial,
 			&m.Count, &firstSeen, &lastSeen, &m.Severity,
 			&evidence, &agents, &observables, &lastSent, &sendAfter, &g.now); err != nil {
@@ -58,7 +58,7 @@ func readGroups(ctx context.Context, tx *sql.Tx, rest string, args ...any) ([]gr
 		}
 		m.AlertID = alertcontract.AlertID(id)
 		m.Update = lastSent.Valid
-		m.Source = sourceOf(source, language)
+		m.Source = sourceOf(m.RuleID, source)
 		m.FirstSeen, m.LastSeen, g.lastSent, g.sendAfter = firstSeen.Time, lastSeen.Time, lastSent.Time, sendAfter.Time // NULL thành giờ rỗng.
 		g.cooldown = time.Duration(cooldown) * time.Second
 		for _, part := range []struct {
@@ -84,17 +84,19 @@ func readGroups(ctx context.Context, tx *sql.Tx, rest string, args ...any) ([]gr
 	return groups, nil
 }
 
-// sourceOf đổi nguồn của luật thành nơi phát hiện ghi trong bản tin. Luật đi kèm
-// server có truy vấn là luật chuyển thẳng cảnh báo tại máy; luật không có truy
-// vấn là "Tình trạng phát hiện" (mục 3.4).
-func sourceOf(source, language string) alertcontract.Source {
+// sourceOf đổi luật thành nơi phát hiện ghi trong bản tin (mục 3.4). Luật chuyển
+// thẳng cảnh báo tại máy chỉ đưa lại điều mà lớp bảo vệ trên máy đã phát hiện; các
+// luật đi kèm server khác là server tự báo.
+//
+// Tham số rule và source là rule_id và nguồn của luật sinh ra cảnh báo.
+func sourceOf(rule uuid.UUID, source string) alertcontract.Source {
 	switch {
 	case source != "system":
 		return alertcontract.SourceRule
-	case language == "none":
-		return alertcontract.SourceSystem
-	default:
+	case rule == DeviceAlertRuleID:
 		return alertcontract.SourceEndpoint
+	default:
+		return alertcontract.SourceSystem
 	}
 }
 

@@ -23,6 +23,7 @@ import (
 
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -161,6 +162,7 @@ func rpcPolicy() mtls.RPCPolicy {
 		alertsv1.AlertManagementService_GetAlert_FullMethodName:       {mtls.APIGateway}, // Hồ sơ một cảnh báo.
 		alertsv1.AlertManagementService_CountAlerts_FullMethodName:    {mtls.APIGateway}, // Số đếm đầu trang Cảnh báo.
 		alertsv1.AlertManagementService_SetAlertStatus_FullMethodName: {mtls.APIGateway}, // Đổi trạng thái, một hay nhiều cảnh báo.
+		alertsv1.AlertManagementService_ExportAlerts_FullMethodName:   {mtls.APIGateway}, // Xuất CEF và STIX.
 	}
 }
 
@@ -179,6 +181,8 @@ func NewGRPCServer(store *Store, identity *mtls.Identity, log *slog.Logger) *grp
 		grpc.Creds(credentials.NewTLS(identity.ServerTLS(mtls.APIGateway))), // Từ chối danh tính khác ngay ở bước bắt tay.
 		grpc.UnaryInterceptor(policy.Unary()),                               // Kiểm từng RPC đơn.
 		grpc.StreamInterceptor(policy.Stream()),                             // Chưa có RPC luồng, nhưng thêm vào thì vẫn bị kiểm.
+		// Tệp xuất là phản hồi lớn nhất; API Gateway đặt cùng trần này ở đầu nhận.
+		grpc.MaxSendMsgSize(contract.MaxExportMessage),
 	)
 	alertsv1.RegisterAlertManagementServiceServer(server, NewServer(store, log))
 	return server

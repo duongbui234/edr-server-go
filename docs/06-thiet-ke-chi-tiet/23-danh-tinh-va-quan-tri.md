@@ -52,6 +52,10 @@
 
 **Thay đổi 23/12/2026** Ticket 09–12 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): tám tuyến ghi luật (`rules.write`) và hai tuyến đọc lượt chạy thử, khoảng trống (`rules.read`) chạy, API Gateway gọi Detection engine. Sửa theo: mục 3 (phần bổ sung Phase 3) và [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Dòng này giải quyết phần “các tuyến ghi luật” của dòng ticket 08.
 
+**Thay đổi 24/12/2026** Ticket 18 của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Hai tuyến `GET /alerts/{alert_id}/events` và `GET /alerts/{alert_id}/matches` đòi `events.read`. (2) `GET /events/{event_id}` nhận `time` và trả `matched_rules`. (3) `ReadEvents` thêm nhánh `refs` và trường `event_time`. Tham số `time`, `matched_rules` và hạn 2 giây là **đề xuất của người viết, chưa chốt**. Sửa theo: mục 3; 06.16, 06.19, 04.3 mục 9.12. Sửa theo cả OpenAPI ở `.scratch/phase-1-danh-tinh/06-23-openapi.yaml`. Chưa sửa theo: Không.
+
+**Thay đổi 24/12/2026** Ticket 19 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: giao các ticket còn lại của đợt 3 và duyệt trước thay đổi LLD đi kèm): `POST /alerts/export` (`alerts.export`) chạy, trả tệp tải về. Sửa theo: mục 1.2 đã có sẵn dòng quyền, danh sách tuyến đã chạy và [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -182,7 +186,7 @@ Từ đây, số Q như “Q17” hay “Q50” là câu hỏi đã chốt trong
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
 | --- | --- | --- |
 | `GET /events` | `events.read` | Lọc `agent_id` của bản cài, loại, khoảng UTC và mốc phát sinh hoặc nhận. Trả `items` và `next_cursor`. Áp quy tắc đọc của [06.4 mục 5](04-luoc-do-su-kien.md) trước khi đếm và phân trang. |
-| `GET /events/{event_id}` | `events.read` | ID là 64 ký tự hex thường theo 06.4, riêng định danh này khác UUID của tài nguyên quản trị. Áp cùng phạm vi với danh sách, kể cả khi biết ID. Trả cùng trường như một phần tử danh sách, kèm `ocsf` là JSON chuẩn hoá đã lọc. Áp cùng quy tắc đọc. ID không tồn tại, bị chặn, ngoài nhóm hoặc hết hạn đều trả 404, không tiết lộ lý do. |
+| `GET /events/{event_id}` | `events.read` | ID là 64 ký tự hex thường theo 06.4, riêng định danh này khác UUID của tài nguyên quản trị. Áp cùng phạm vi với danh sách, kể cả khi biết ID. Nhận tham số tuỳ chọn `time` (giờ phát sinh đã biết, RFC 3339 đến mili giây) để khỏi tìm ID trong cả kho; giờ sai thì không thấy sự kiện. Trả cùng trường như một phần tử danh sách, kèm `ocsf` là JSON chuẩn hoá đã lọc và `matched_rules` (các luật đã khớp trong phạm vi người xem, từ Detection engine; `null` khi không hỏi được trong 2 giây). Áp cùng quy tắc đọc. ID không tồn tại, bị chặn, ngoài nhóm hoặc hết hạn đều trả 404, không tiết lộ lý do. |
 | `GET /machines/{machine_id}/installations/{agent_id}/last-ingest` | `machines.read` | Agent Management kiểm bản cài thuộc Máy trong phạm vi. Sau đó Event Search trả `last_ingest_at` theo quy tắc đọc, hoặc `null` nếu tập rỗng. |
 | `GET /collection/status` | `collection.read` | Chỉ trả số liệu được phép. Event Search chạy truy vấn định sẵn, từ chối PromQL do client cung cấp. Ẩn số tổng có thể lộ nhóm khác ngay trong phản hồi. |
 
@@ -202,10 +206,10 @@ Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho 
 
 ### Phần bổ sung Phase 3
 
-Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts`, `GET /alerts/summary`, `GET /alerts/{alert_id}`, `POST /alerts/status`; đọc luật bằng `rules.read` (ba vai trò): `GET /rules`, `GET /rules/{rule_id}`, `GET /rules/{rule_id}/scans`, `GET /scans/{scan_id}/matches`; ghi luật bằng `rules.write` (Administrator và SOC Analyst, có CSRF): `POST /rules`, `POST /rules/check`, `POST /rules/{rule_id}/versions`, `POST /rules/{rule_id}/mode`, `POST /rules/{rule_id}/previews`, `POST /rules/{rule_id}/rescans`, `POST /scans/{scan_id}/cancel`, `POST /scans/{scan_id}/resolve`. Phần chung với các tuyến khác:
+Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts`, `GET /alerts/summary`, `GET /alerts/{alert_id}`, `POST /alerts/status`, `POST /alerts/export` (`alerts.export`, Administrator và SOC Analyst, có CSRF); sự kiện của cảnh báo bằng `events.read`: `GET /alerts/{alert_id}/events`, `GET /alerts/{alert_id}/matches`; đọc luật bằng `rules.read` (ba vai trò): `GET /rules`, `GET /rules/{rule_id}`, `GET /rules/{rule_id}/scans`, `GET /scans/{scan_id}/matches`; ghi luật bằng `rules.write` (Administrator và SOC Analyst, có CSRF): `POST /rules`, `POST /rules/check`, `POST /rules/{rule_id}/versions`, `POST /rules/{rule_id}/mode`, `POST /rules/{rule_id}/previews`, `POST /rules/{rule_id}/rescans`, `POST /scans/{scan_id}/cancel`, `POST /scans/{scan_id}/resolve`. Phần chung với các tuyến khác:
 
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
-- Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện.
+- Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
 - `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Các tuyến khác giữ mức 8 KiB.
 
 ### Protobuf: API Gateway ↔ Event Search
@@ -220,8 +224,11 @@ import "edr/internal/agentmanagement/v1/agent_administration.proto";
 
 // Mọi lượt đọc kho đi qua cùng quy tắc 06.4 mục 5 và lớp kiểm toán.
 service EventSearchService {
-  // Tra danh sách, chi tiết theo ID hoặc lần ghi kho cuối của một bản cài
-  // (luồng đọc 9.9), sau khi áp ảnh chụp phạm vi chặn và ghi kiểm toán.
+  // Tra danh sách, chi tiết theo ID, nhiều sự kiện theo ID kèm giờ (refs) hoặc
+  // lần ghi kho cuối của một bản cài (luồng đọc 9.9), sau khi áp ảnh chụp phạm
+  // vi chặn và ghi kiểm toán. Với refs, ID không đọc được chỉ vắng mặt trong kết
+  // quả, không thành NOT_FOUND; refs rỗng, quá 50 hay có ID, giờ sai, và
+  // event_time đi với loại khác event_id đều là INVALID_ARGUMENT.
   // Trả dữ liệu chỉ sau khi bằng chứng kiểm toán đã commit. Lỗi:
   // PERMISSION_DENIED khi vai trò không được tra hoặc actor thiếu phạm vi;
   // INVALID_ARGUMENT khi bộ lọc, khoảng giờ hay cursor sai;
@@ -245,7 +252,23 @@ message ReadEventsRequest {
     EventFilters filters = 3; // Danh sách có giới hạn và phân trang.
     string event_id = 4; // Chi tiết, ID hex thường đủ 64 ký tự.
     string last_ingest_agent_id = 5; // Bản cài vừa qua kiểm machines.read.
+    EventRefs refs = 6; // Sự kiện của một cảnh báo, biết trước ID và giờ (06.19 mục 6.4).
   }
+  // Giờ phát sinh của event_id, để kho chỉ tìm ở đúng giờ đó thay vì cả bảng.
+  // Chỉ đi cùng event_id. Vắng mặt vẫn đọc được, chỉ chậm hơn.
+  google.protobuf.Timestamp event_time = 7;
+}
+
+// Tối đa 50 sự kiện đọc theo ID. Trả những sự kiện đọc được, không theo thứ tự
+// nào; ID thiếu trong phản hồi là không đọc được.
+message EventRefs {
+  repeated EventRef items = 1; // Từ 1 tới 50.
+}
+
+// Một sự kiện cần đọc.
+message EventRef {
+  string event_id = 1; // ID hex thường đủ 64 ký tự.
+  google.protobuf.Timestamp time = 2; // Giờ phát sinh. Chỉ thu hẹp chỗ tìm, không cấp quyền.
 }
 
 // Bộ lọc của danh sách sự kiện.
@@ -261,7 +284,7 @@ message EventFilters {
 
 // Kết quả đã loại trùng theo ID và đã bỏ sự kiện hết hạn.
 message ReadEventsResponse {
-  repeated EventItem items = 1; // Tối đa một dòng cho chi tiết; rỗng cho lần ghi kho cuối.
+  repeated EventItem items = 1; // Tối đa một dòng cho chi tiết, 50 dòng cho refs; rỗng cho lần ghi kho cuối.
   string next_cursor = 2; // Trống khi hết trang.
   google.protobuf.Timestamp last_ingest_at = 3; // Vắng mặt khi bản cài không có sự kiện đọc được.
 }

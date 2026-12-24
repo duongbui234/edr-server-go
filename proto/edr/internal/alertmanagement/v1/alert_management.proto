@@ -3,8 +3,8 @@
 // trả kèm ErrorInfo domain "alert-management.edr" và các reason ở
 // internal/contract/alertmanagementcontract.
 //
-// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết, đếm và đổi trạng thái.
-// Sự kiện mẫu và xuất tệp thêm sau, theo đúng số trường đã ghi ở 06.19 mục 9.1.
+// Tệp này có phần đọc danh sách (đủ bộ lọc), chi tiết kèm sự kiện mẫu, đếm, đổi
+// trạng thái và xuất tệp (06.19 mục 9.1).
 syntax = "proto3";
 
 package edr.internal.alertmanagement.v1;
@@ -34,6 +34,15 @@ service AlertManagementService {
   // sang FALSE_POSITIVE (ALERT_REASON_REQUIRED) hoặc actor thiếu tên đăng nhập,
   // UNAVAILABLE khi không ghi được kiểm toán.
   rpc SetAlertStatus(SetAlertStatusRequest) returns (SetAlertStatusResponse);
+  // ExportAlerts dựng tệp CEF hoặc STIX 2.1 của 1 tới 100 cảnh báo và ghi kiểm
+  // toán trước khi trả. Lỗi: PERMISSION_DENIED khi vai trò là Read-only,
+  // INVALID_ARGUMENT khi danh sách rỗng, quá 100, trùng ID hoặc khuôn sai,
+  // NOT_FOUND (ALERT_NOT_FOUND) khi có cảnh báo không có hoặc ngoài phạm vi (cả
+  // yêu cầu bị từ chối), FAILED_PRECONDITION (EXPORT_TOO_LARGE) khi tệp quá 8
+  // MiB, DEADLINE_EXCEEDED (ALERT_QUERY_TIMEOUT), UNAVAILABLE khi không đọc được
+  // kho hoặc không ghi được kiểm toán. Câu trả lời tới 9 MiB, nên bên gọi phải
+  // nới trần nhận của riêng lời gọi này.
+  rpc ExportAlerts(ExportAlertsRequest) returns (ExportAlertsResponse);
 }
 
 // Trạng thái xử lý, cùng nghĩa với cột alert.status.
@@ -117,12 +126,13 @@ message GetAlertRequest {
   string alert_id = 2; // 64 ký tự hex.
 }
 
-// Hồ sơ đầy đủ. Số 5 dành cho sự kiện mẫu (06.19 mục 9.1).
+// Hồ sơ đầy đủ.
 message GetAlertResponse {
   Alert alert = 1; // Các trường như ở danh sách.
   string description = 2; // Mô tả luật.
   repeated AlertAgent agents = 3; // Trong phạm vi, thấy gần nhất trước, tối đa 1.000. Tổng số ở alert.agent_count.
   bool agents_outside_scope = 4; // true: còn Máy mà người xem không có quyền.
+  repeated AlertEvent events = 5; // Sự kiện mẫu trong phạm vi, tối đa 50, theo giờ phát sinh.
   repeated AlertObservable observables = 6; // Tối đa 100, của cả cảnh báo.
   repeated AlertStatusChange history = 7; // Mới nhất trước.
   repeated AlertPulse pulses = 8; // 200 bản tin gần nhất, mới trước, để vẽ nhịp xuất hiện.
@@ -148,6 +158,16 @@ message AlertObservable {
 message AlertPulse {
   google.protobuf.Timestamp received_at = 1; // Giờ nhận bản tin.
   uint64 event_count = 2; // Số sự kiện mới của bản tin; 0 khi chỉ báo còn tiếp diễn.
+}
+
+// Một sự kiện mẫu. Chỉ có ID và vài thông tin để mở được nó; nội dung lấy ở Event
+// Search.
+message AlertEvent {
+  string event_id = 1; // 64 ký tự hex.
+  string agent_id = 2; // Bản cài gửi sự kiện.
+  google.protobuf.Timestamp time = 3; // Giờ phát sinh, truyền cho Event Search để tìm nhanh.
+  google.protobuf.Timestamp expires_at = 4; // Hạn lưu của sự kiện trong kho.
+  optional uint32 disposition_id = 5; // Lớp bảo vệ trên máy đã làm gì, theo OCSF; vắng mặt khi không biết.
 }
 
 // Yêu cầu số liệu đếm.
@@ -202,4 +222,24 @@ message SetAlertStatusResponse {
 message AlertProblem {
   string alert_id = 1; // Cảnh báo gặp vấn đề.
   string reason = 2; // ALERT_NOT_FOUND, ALERT_VIEW_ONLY, ALERT_CHANGED hoặc ALERT_TRANSITION_INVALID.
+}
+
+// Khuôn tệp xuất.
+enum ExportFormat {
+  EXPORT_FORMAT_UNSPECIFIED = 0; // Không hợp lệ.
+  EXPORT_FORMAT_CEF = 1; // Mỗi cảnh báo một dòng.
+  EXPORT_FORMAT_STIX = 2; // Một bundle STIX 2.1 dạng JSON.
+}
+
+// Xuất cảnh báo ra tệp.
+message ExportAlertsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người xuất, ghi vào kiểm toán.
+  repeated string alert_ids = 2; // 1 tới 100, 64 ký tự hex, không trùng.
+  ExportFormat format = 3; // Khuôn tệp.
+}
+
+// Tệp đã dựng.
+message ExportAlertsResponse {
+  bytes content = 1; // UTF-8, tối đa 8 MiB.
+  string content_type = 2; // text/plain; charset=utf-8 hoặc application/stix+json;version=2.1.
 }

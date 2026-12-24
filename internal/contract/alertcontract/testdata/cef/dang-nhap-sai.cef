@@ -1,0 +1,1 @@
+CEF:0|EDR Server|EDR Server|1.0|0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e5f|IP đăng nhập sai quá 10 lần|8|cs1Label=AlertID cs1=7c0c216556cd405a7ba0e9dd567348a7cf83d12731954785d449b40580a7d7fe start=1797757200000 end=1797757470000 cnt=13 src=192.0.2.10 suser=nva dhost=KT-05 cat=rule cs2Label=Status cs2=new cs3Label=MITRE cs3=T1110

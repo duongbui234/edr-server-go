@@ -1,0 +1,78 @@
+{
+  "class_uid": 2004,
+  "category_uid": 2,
+  "type_uid": 200401,
+  "activity_id": 1,
+  "is_alert": true,
+  "severity_id": 5,
+  "risk_score": 50,
+  "time": 1797757202000,
+  "start_time": 1797757200000,
+  "end_time": 1797757201000,
+  "count": 1,
+  "finding_info": {
+    "uid": "3eb7958636bf0e3237f7d8f215ff6fb69356c822f0d80ae99952815d76930947",
+    "title": "Tệp lạ | thư mục \\tạm\nCEF:0|giả",
+    "analytic": {
+      "uid": "0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e5f",
+      "name": "Tệp lạ | thư mục \\tạm\nCEF:0|giả",
+      "type_id": 1,
+      "version": "3"
+    },
+    "attacks": [
+      {
+        "technique": {
+          "uid": "T1059.001"
+        }
+      },
+      {
+        "technique": {
+          "uid": "T1204.002"
+        }
+      }
+    ]
+  },
+  "observables": [
+    {
+      "name": "file.name",
+      "type_id": 7,
+      "value": "báo=cáo\n.exe"
+    },
+    {
+      "name": "file.path",
+      "type_id": 99,
+      "value": "C:\\Người dùng\\nva\\Tải về\\a.exe"
+    },
+    {
+      "name": "user.name",
+      "type_id": 4,
+      "value": "CORP\\nva\r\ncn=admin"
+    }
+  ],
+  "metadata": {
+    "uid": "22222222-2222-4222-8222-222222222222",
+    "version": "1.4.0",
+    "product": {
+      "name": "EDR Server",
+      "vendor_name": "EDR Server"
+    }
+  },
+  "edr": {
+    "source": "ioc",
+    "entity": {
+      "fields": [
+        "edr.agent_id"
+      ],
+      "value": "7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11"
+    },
+    "partial": false,
+    "agents": [
+      {
+        "agent_id": "7dcff4ce-3c1a-4a55-8f0b-4a9c2f1f7e11",
+        "group_id": "3b0e5a7c-1d2f-4c3b-9a8e-7f6d5c4b3a21",
+        "hostname": "KT=06",
+        "last_seen": 1797757201000
+      }
+    ]
+  }
+}
