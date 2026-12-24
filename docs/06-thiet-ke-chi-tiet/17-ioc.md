@@ -10,6 +10,8 @@
 
 **Thay đổi 24/12/2026** Ticket 39, thu hồi, loại trừ và xoá danh sách. **Đề xuất của người viết, chưa chốt**: (1) Bỏ loại trừ cũng bắt buộc ghi lý do, vì ticket đòi mọi thao tác có lý do trong kiểm toán; bản ghi giữ cả lý do của loại trừ vừa bỏ. (2) Thu hồi một giá trị không còn danh sách nào giữ ở dạng chưa thu hồi thì trả `IOC_NOT_FOUND`, không ghi một lý do chẳng gắn vào đâu. (3) `GET /ioc/exclusions` chia trang như `GET /ioc/entries`: 10.000 dòng kèm lý do không vừa một thông điệp gRPC. (4) `AddIocExclusion` trả `AddIocExclusionResponse` theo quy tắc đặt tên của buf. Sửa theo: mục 3.4, 7, 15 và khối Protobuf của 06.16 mục 10 (giải quyết phần "Chưa sửa theo" của dòng trên). Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 41, IoC quá ồn. **Đề xuất của người viết, chưa chốt**: (1) Đọc gọn của câu đối chiếu chọn sự kiện trước khi đọc `raw`, bằng cách gộp theo cặp (bộ khoá khớp, bản cài), thay cho `LIMIT 5 BY` ở bước cuối của bản thảo: giữ dù chỉ vài cột của từng sự kiện thì 500.000 sự kiện đã vượt trần bộ nhớ của `edr_detection`. (2) Lượt dọn mỗi giờ xoá cả dòng `rule_day` riêng của IoC cũ hơn hôm qua: chúng chỉ dùng trong ngày phát hiện và mỗi ngày có thể thêm tới 50.000 dòng. Sửa theo: mục 5.4, 9, 15. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -312,7 +314,10 @@ Trần của 06.16 mục 4.2 (1.000 một cảnh báo, 50.000 và 100.000 một 
 - **Kết quả đầu tiên của mỗi cảnh báo (IoC, bản cài, cửa sổ) không bao giờ bị bỏ**, ở quét mới lẫn quét lùi, kể cả khi luật đã qua trần ngày. Không có mức này thì một IoC rất ồn ăn hết trần 100.000 chung và mọi IoC khác im tới hết ngày. **Đề xuất của người viết, chưa chốt**: đổi so với Đ8 đã duyệt.
 
 - Số đếm riêng từng IoC là dòng `rule_day` có `scope = 'alert:<giá trị>'`. Dòng `scope = 'alert'` ở `rule_day` và `rule_day_group` vẫn là số của cả luật, nên trang Luật không đổi. Quét bù cũng cộng vào số riêng của IoC, vì mức này chỉ giảm chi tiết chứ không làm im lặng.
-- Lát quá nặng thì chia đôi như 06.16. Đọc gọn giữ 5 sự kiện mới nhất cho mỗi cặp (IoC, bản cài), đặt `ORDER BY time DESC` và `LIMIT 5 BY key, agent_id` ở bước cuối, kèm trần số dòng và số byte. Vượt trần thì cắt và đánh dấu chưa đủ, không báo quá nặng: lát đã đọc gọn là mức cuối, báo lỗi thì luật đứng yên ở đó.
+- Lát quá nặng thì chia đôi như 06.16. Lát 1 giây vẫn quá thì đọc gọn: gộp ứng viên theo cặp (bộ khoá khớp, bản cài) trước khi đọc `raw`, giữ 5 sự kiện phát sinh mới nhất mỗi cặp, tối đa 5.000 sự kiện và ba phần tư trần phản hồi, mỗi cặp một sự kiện trước khi cặp nào được sự kiện thứ hai. Vượt trần thì cắt, không báo quá nặng: đọc gọn là mức cuối, báo lỗi thì luật đứng yên ở đó. Đoạn đã đọc gọn thành khoảng trống `overflow` chờ người quyết (06.16 mục 7).
+  - Nhiều hơn 5.000 cặp trong một lần đọc gọn thì có cặp không được báo; khoảng trống `overflow` phủ phần đó.
+  - Bộ nhớ theo số cặp, không theo số sự kiện (số đo ở mục 15).
+  - Chọn trước khi lấy lần ghi đầu, nên bản gửi lại của sự kiện cũ có thể chiếm chỗ trong năm sự kiện của cặp. Bản gốc của nó đã được đối chiếu ở lát trước, hoặc nằm trong đoạn đối chiếu lùi.
 
 ## 6. Cảnh báo
 
@@ -416,7 +421,7 @@ Trang `/ioc`, ba phần: **Danh sách**, **IoC**, **Loại trừ**. Read-only th
 | Luật "Đối chiếu IoC" đang tạm dừng | Vẫn nhập được. Trang IoC cảnh báo rõ là IoC chưa được đối chiếu. Đối chiếu lùi chờ tới khi luật chạy lại. Đoạn tạm dừng thành khoảng trống `paused` chờ người quyết có quét bù không (Q14), và trang IoC nói rõ đoạn đó chưa đối chiếu |
 | Thu hồi khi đối chiếu lùi đang chạy | Lát đang đọc bị bỏ và đọc lại không có giá trị đó |
 
-Lượt dọn mỗi giờ xoá dòng `ioc_entry` hết hạn quá 30 ngày. Danh sách rỗng vẫn giữ. `ioc_retro` xoá theo việc quét.
+Lượt dọn mỗi giờ xoá dòng `ioc_entry` hết hạn quá 30 ngày, và dòng `rule_day` riêng của từng IoC (`alert:<giá trị>`) cũ hơn hôm qua. Danh sách rỗng vẫn giữ. `ioc_retro` xoá theo việc quét.
 
 ## 10. Cấu hình, số đo, triển khai
 
@@ -492,4 +497,19 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 - Câu đối chiếu thật ở `internal/eventread/ioc.go`. Khác bản nháp mục 5.2: kho trả một dòng cho mỗi sự kiện kèm mảng giá trị khớp, Go tách thành từng cặp (sự kiện, IoC) thay cho `arrayJoin`; trần kết quả tính trên cả số sự kiện và số cặp.
 - Với 50.000 IoC đang hiệu lực, luật SOC và cảnh báo IoC đều ra trong 10 giây.
 
-**Chưa chạy:** đối chiếu qua agent giả lập và Vector (`make lab-smoke`, mục 11); đọc gọn của câu đối chiếu (mục 5.4).
+**Đã chạy ở ticket 41 (24/12/2026)**, trên ClickHouse 26.3.77.6 và PostgreSQL 16 bằng test tích hợp:
+
+- Sổ khớp: IoC quá 5.000 kết quả trong ngày chỉ giữ thêm 20 kết quả mỗi cảnh báo; kết quả đầu của mỗi cảnh báo qua được trần ngày; lượt dọn xoá số đếm cũ của từng IoC.
+- Đầu cuối: một IoC khớp 200.000 sự kiện và một IoC khớp một sự kiện trong cùng một lát, cả hai có cảnh báo, phần bị cắt thành khoảng trống `overflow`.
+- Đọc gọn bằng đúng tài khoản `edr_detection` (trần 512 MiB, 2 luồng), 50.000 IoC:
+
+| Sự kiện khớp trong lát | Bộ nhớ | Thời gian |
+| --- | --- | --- |
+| 200.000 sự kiện 4 KB, một cặp ồn và một cặp ít gặp | 25 MiB | 0,13 giây |
+| 1.000.000 sự kiện 4 KB, cùng hai cặp | 25 MiB | 0,20 giây |
+| 200.000 sự kiện 0,5 KB, mỗi sự kiện một Máy | 94 MiB | 0,29 giây |
+| 1.000.000 sự kiện 0,5 KB, mỗi sự kiện một Máy | 398 MiB | 0,87 giây |
+
+Trần 512 MiB vì vậy ứng với hơn một triệu cặp (IoC, bản cài) trong một lần đọc gọn, tức một đoạn tối đa 5 phút.
+
+**Chưa chạy:** đối chiếu qua agent giả lập và Vector (`make lab-smoke`, mục 11).

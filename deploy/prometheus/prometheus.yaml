@@ -76,14 +76,15 @@ scrape_configs:
         regex: edr_alert_.*
         action: keep
   # Detection engine (LLD 06.16 mục 12): độ chậm của mốc đọc an toàn và của từng luật,
-  # số lần khớp, lỗi luật, khoảng trống phát hiện và bản tin còn chờ gửi.
+  # số lần khớp, lỗi luật, khoảng trống phát hiện và bản tin còn chờ gửi; số IoC đang hiệu lực
+  # và số lần khớp theo loại (LLD 06.17 mục 10).
   - job_name: detection-engine
     honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
     static_configs:
       - targets: ['detection-engine:9090']
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: edr_detection_.*
+        regex: edr_detection_.*|edr_ioc_.*
         action: keep
   # Event Search (LLD 9.9 mục 12): số việc xuất tệp theo trạng thái và dung lượng tệp
   # đang giữ, để thấy kho gần đầy trước khi người dùng bị từ chối; thời gian mỗi loại lượt

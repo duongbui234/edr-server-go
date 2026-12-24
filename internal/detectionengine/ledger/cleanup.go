@@ -113,10 +113,14 @@ DELETE FROM scan_task WHERE task_id IN (
 DELETE FROM ioc_entry WHERE ctid IN (
   SELECT ctid FROM ioc_entry WHERE expires_at < clock_timestamp() - interval '30 days' LIMIT $1)`
 
-	// Số đếm theo ngày: 365 ngày.
+	// Số đếm theo ngày: 365 ngày. Số riêng của từng IoC ("alert:<giá trị>", 06.17 mục 5.4) chỉ
+	// dùng cho ngày phát hiện đang chạy, nên xoá ngay khi ngày đó chắc chắn đã qua: ngày phát
+	// hiện hiện tại là hôm nay hoặc hôm qua theo UTC, tuỳ giờ bắt đầu ngày. Giữ cả năm thì
+	// 50.000 IoC sinh hàng triệu dòng không ai đọc.
 	purgeDaysSQL = `
 DELETE FROM rule_day WHERE ctid IN (
-  SELECT ctid FROM rule_day WHERE day < (clock_timestamp() AT TIME ZONE 'utc')::date - 365 LIMIT $1)`
+  SELECT ctid FROM rule_day WHERE day < (clock_timestamp() AT TIME ZONE 'utc')::date - 365
+    OR (scope LIKE 'alert:%' AND day < (clock_timestamp() AT TIME ZONE 'utc')::date - 1) LIMIT $1)`
 
 	// Số đếm theo ngày chia theo nhóm: cùng hạn với số tổng.
 	purgeGroupDaysSQL = `
