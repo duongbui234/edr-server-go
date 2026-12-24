@@ -113,10 +113,16 @@ function Ioc() {
     void client.invalidateQueries({ queryKey: ["ioc"] });
   }
 
+  const entries = <IocEntries params={params} onApply={setParams} lists={items ?? []}
+    onStop={canWrite ? (entry) => ask({ kind: "stop", entry }) : undefined} />;
+  // Đến từ một cảnh báo (?value=) thì thứ cần xem là IoC đó, nên bảng IoC đứng đầu trang.
+  const exact = params.has("value");
+
   return <section aria-labelledby="page-heading" className="space-y-6">
     <h1 id="page-heading" tabIndex={-1} className="page-title">IoC</h1>
     {notice && <div ref={noticeRef} tabIndex={-1} className="wrap-anywhere"><FormNotice>{notice}</FormNotice></div>}
     <MatchingStatus />
+    {exact && entries}
     <section aria-labelledby="ioc-lists-title" className="space-y-3">
       <h2 id="ioc-lists-title" className="text-base font-bold">Các danh sách</h2>
       {lists.isError && <div className="space-y-2">
@@ -127,8 +133,7 @@ function Ioc() {
         : <Lists lists={items} onDelete={canWrite ? (list) => ask({ kind: "delete", list }) : undefined} />}
     </section>
     {canWrite && items && <IocImportForm lists={items} onImported={() => client.invalidateQueries({ queryKey: ["ioc"] })} />}
-    <IocEntries params={params} onApply={setParams} lists={items ?? []}
-      onStop={canWrite ? (entry) => ask({ kind: "stop", entry }) : undefined} />
+    {!exact && entries}
     <IocExclusions onRemove={canWrite ? (value) => ask({ kind: "unexclude", value }) : undefined} />
     {asking?.kind === "stop" && <StopIocDialog entry={asking.entry} onDone={done} onClose={dismiss} />}
     {asking?.kind === "unexclude" && <UnexcludeDialog value={asking.value} onDone={done} onClose={dismiss} />}

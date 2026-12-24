@@ -42,6 +42,8 @@
 
 **Thay đổi 24/12/2026** Theo [LLD 17](17-ioc.md) đã duyệt (người dùng, 24/12/2026). (1) Bản tin thêm trường tuỳ chọn `edr.ioc`; Alert Management lưu và hiện tên danh sách. (2) Đóng việc mở 6: tệp CSV không có độ tin cậy nên không có trường đó. Sửa theo: mục 3.1, việc mở 6. Chưa sửa theo: DDL và gRPC của trường này thêm cùng mã (ticket 43).
 
+**Thay đổi 24/12/2026** Ticket 43 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): Alert Management lưu chỉ dấu IoC và trả trong chi tiết cảnh báo (người dùng, 24/12/2026: đã duyệt [LLD 17](17-ioc.md) mục 6). (1) Migration `00005` thêm ba cột; `GetAlertResponse` thêm `ioc`. Dòng này giải quyết phần "Chưa sửa theo: DDL và gRPC" của dòng trên. Sửa theo: mục 4, 6.4, 9.1. (2) Cách gộp tên danh sách của nhiều bản tin là **đề xuất của người viết, chưa chốt**. Sửa theo: mục 6.4. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -359,6 +361,11 @@ CREATE TABLE alert (
   status_changed_at timestamptz, -- NULL: chưa ai xử lý.
   events_at_close bigint, -- event_count lúc đóng, để hiện "còn N lần sau khi đóng".
   messages_at_close bigint, -- message_count lúc đóng. Bản tin count = 0 không làm event_count tăng, nên phải nhớ cả số này.
+  -- Ba cột sau thêm ở migration 00005, chỉ có ở cảnh báo nguồn IoC (06.17 mục 6).
+  ioc_kind text CHECK (length(ioc_kind) BETWEEN 1 AND 16), -- sha256, sha1, md5 hoặc ip.
+  ioc_value text CHECK (length(ioc_value) BETWEEN 1 AND 64), -- Giá trị đã khớp. Giữ ở đây vì IoC có thể đã bị xoá khỏi mọi danh sách khi người trực mở cảnh báo.
+  ioc_lists text[] CHECK (cardinality(ioc_lists) <= 5), -- Tên các danh sách có giá trị này lúc khớp.
+  CONSTRAINT alert_ioc_whole CHECK ((ioc_kind IS NULL) = (ioc_value IS NULL) AND (ioc_kind IS NULL) = (ioc_lists IS NULL)), -- Cả ba cùng có hoặc cùng vắng.
   CHECK (first_seen_at <= last_seen_at),
   CHECK ((status IN ('resolved', 'false_positive')) = (events_at_close IS NOT NULL)),
   CHECK ((events_at_close IS NULL) = (messages_at_close IS NULL)),
@@ -610,6 +617,8 @@ Chi tiết trả hồ sơ, tối đa 1.000 bản cài, tối đa 50 sự kiện 
 Bảng "Sự kiện mẫu" trên trang chi tiết nói lớp bảo vệ trên máy đã làm gì với từng sự kiện: 2 "Đã chặn", 3 "Đã cách ly", 5 "Đã xoá", 15 "Chỉ ghi nhận"; sự kiện không ghi thì "Chưa biết". Cột này hiện với cảnh báo nguồn `ENDPOINT` và với cảnh báo khác có ít nhất một sự kiện mang giá trị.
 
 04.3 mục 9.12 bước 3 yêu cầu mỗi Máy có tên, IP, nhóm và người dùng. Tên và nhóm có trong hồ sơ, người dùng là đối tượng loại tài khoản. **IP của Máy** chưa có ở đâu trong hệ thống: Agent không khai và envelope không mang. **Đã chốt** (người dùng, 22/12/2026): Agent Gateway ghi IP nguồn của kết nối vào `agent.status`, console ghi rõ đây là "IP kết nối" vì sau NAT nó là IP của NAT (việc mở 9).
+
+Cảnh báo nguồn IoC có thêm `ioc`: loại, giá trị và tên các danh sách có giá trị đó lúc khớp. Alert Management chép từ trường `edr.ioc` của bản tin vào hồ sơ, không hỏi Detection engine lúc đọc, nên chi tiết vẫn đủ sau khi IoC bị thu hồi hay danh sách bị xoá. Nhiều bản tin của một cảnh báo thì loại và giá trị giữ của bản tin đầu; tên danh sách là hợp của các bản tin theo thứ tự tới trước, tối đa 5. API Gateway trả `ioc` là đối tượng hoặc `null`; Console hiện và dẫn sang trang IoC như 06.17 mục 8.
 
 Alert Management không lưu IP. Agent Management giữ IP kết nối gần nhất của từng bản cài (nguồn và hợp đồng ở [06.1](01-giao-tiep-agent-server.md), "IP kết nối của Máy"), API Gateway hỏi một lượt bằng `GetConnectionIps` cho các bản cài của chi tiết, rồi trả `agents[].connection_ip`. Vì vậy đó là IP của đường nối gần nhất, không phải IP lúc sự kiện xảy ra. Chuỗi rỗng là máy chủ chưa biết; `null` là lần này không đọc được (Agent Management dừng, hoặc quá 2 giây), và chi tiết vẫn mở như thường. Console hiện hai trường hợp bằng hai chữ khác nhau: "Chưa biết" và "Chưa đọc được". Cách lưu và đọc này, cùng hạn 2 giây, là **đề xuất của người viết, chưa chốt**.
 
@@ -883,6 +892,15 @@ message GetAlertResponse {
   repeated AlertObservable observables = 6; // Tối đa 100, của cả cảnh báo.
   repeated AlertStatusChange history = 7; // Mới nhất trước.
   repeated AlertPulse pulses = 8; // 200 bản tin gần nhất, mới trước, để vẽ nhịp xuất hiện.
+  AlertIoc ioc = 9; // Chỉ cảnh báo nguồn IoC; vắng ở cảnh báo khác.
+}
+
+// Chỉ dấu IoC mà cảnh báo đã khớp (06.17 mục 6). Alert Management chép từ bản tin, nên vẫn đọc được khi IoC
+// đã bị xoá khỏi danh sách.
+message AlertIoc {
+  string kind = 1; // sha256, sha1, md5 hoặc ip.
+  string value = 2; // Hex thường hoặc IP dạng chuẩn.
+  repeated string lists = 3; // Tên các danh sách có nó lúc khớp, tối đa 5.
 }
 
 // Một bản cài trong cảnh báo. Mỗi bản cài một dòng, kể cả khi nó đổi nhóm giữa

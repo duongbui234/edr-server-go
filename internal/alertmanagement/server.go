@@ -104,6 +104,9 @@ func (s *Server) GetAlert(ctx context.Context, req *alertsv1.GetAlertRequest) (*
 		AgentsOutsideScope: d.OutsideScope,             // Để trang nói rõ danh sách Máy chưa đủ.
 		History:            historyMessages(d.History), // Ai đã đổi trạng thái, lúc nào, vì sao.
 	}
+	if d.IoC != nil { // Vắng mặt ở cảnh báo không phải của IoC.
+		out.Ioc = &alertsv1.AlertIoc{Kind: d.IoC.Kind, Value: d.IoC.Value, Lists: d.IoC.Lists}
+	}
 	for _, a := range d.Agents {
 		group := ""
 		if a.GroupID != uuid.Nil {

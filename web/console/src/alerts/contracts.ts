@@ -77,6 +77,11 @@ export const alertDetailSchema = alertSchema.extend({
     changed_by: z.string(), // Tên đăng nhập lúc đổi.
     changed_at: utc, // Giờ đổi.
   })), // Mới nhất trước.
+  ioc: z.object({
+    kind: z.string(), // sha256, sha1, md5 hoặc ip.
+    value: z.string(), // Giá trị đã khớp.
+    lists: z.array(z.string()), // Tên các danh sách có nó lúc khớp.
+  }).nullable(), // null với cảnh báo không phải của IoC.
 });
 // Một sự kiện của cảnh báo kèm tình trạng đọc (06.19 mục 6.4).
 const sourceEventSchema = sampleEventSchema.extend({

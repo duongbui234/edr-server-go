@@ -37,6 +37,7 @@ function detail(item: Alert, edit: Partial<AlertDetail> = {}): AlertDetail {
       { received_at: "2026-12-23T02:07:00.000Z", event_count: 800 },
     ],
     history: [],
+    ioc: null,
     ...edit,
   };
 }
