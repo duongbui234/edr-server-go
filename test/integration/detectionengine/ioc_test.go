@@ -706,6 +706,30 @@ func TestCleanupDropsLongExpiredIocs(t *testing.T) {
 	require.Zero(t, lists[0].GetActive()+lists[0].GetExpired()+lists[0].GetRevoked()+lists[0].GetExcluded(), "danh sách rỗng vẫn còn")
 }
 
+// Số IoC đang hiệu lực theo loại, cho số đo edr_ioc_active: giá trị ở nhiều danh sách đếm một
+// lần; giá trị đã hết hạn, đã thu hồi hay bị loại trừ thì không đếm.
+func TestBacklogCountsIndicatorsInEffectByKind(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	hash := strings.Repeat("a", 64)
+	api.imported(t, "A", 0, csvFile("value,expires_at", ipOne+",", ipTwo+",", ipThree+","+yesterday, hash+","))
+	api.imported(t, "B", 0, csvFile("value", ipOne))
+	counts := func() map[string]int {
+		backlog, err := l.Backlog(t.Context())
+		require.NoError(t, err)
+		return backlog.Iocs
+	}
+	require.Equal(t, map[string]int{"ip": 2, "sha256": 1}, counts())
+
+	_, err := api.revoke(t, analyst(), ipTwo, "đã sạch")
+	require.NoError(t, err)
+	_, err = api.exclude(t, analyst(), hash, "tệp của công ty")
+	require.NoError(t, err)
+
+	require.Equal(t, map[string]int{"ip": 1}, counts())
+}
+
 // iocHit trả sự kiện số n khớp IoC value, đúng khuôn eventread trả: thực thể là cặp IoC và
 // bản cài 1, đối tượng mang giá trị đứng đầu, mức độ để trống vì lấy theo IoC.
 func iocHit(value string, n int) eventread.Match {
@@ -856,4 +880,131 @@ func TestIocIndicatorsFollowTheStateOfEachEntry(t *testing.T) {
 	got := alertsByValue(t, l)[ipOne]
 	require.Equal(t, alertcontract.SeverityLow, got.Severity, "dòng critical đã hết hạn trước lát này")
 	require.Equal(t, []string{"Mới"}, got.IoC.Lists)
+}
+
+// iocHitFrom như iocHit nhưng từ bản cài thứ agent.
+func iocHitFrom(value string, agent, n int) eventread.Match {
+	m := iocHit(value, n)
+	m.AgentID, m.Entity = agentID(agent), fmt.Sprintf(`["%s","%s"]`, value, agentID(agent))
+	return m
+}
+
+// iocStored đếm kết quả đã vào sổ khớp của IoC value từ bản cài agent.
+func iocStored(t *testing.T, l *lab, value string, agent int) int {
+	t.Helper()
+	return l.number(t, `SELECT count(*) FROM rule_match WHERE rule_id = $1 AND scope = 'alert:' || $2 AND agent_id = $3`,
+		ledger.IocRuleID, value, agentID(agent))
+}
+
+// ruleDay đọc số đếm của ngày của luật IoC ở scope; 0 khi chưa có dòng nào.
+func ruleDay(t *testing.T, l *lab, scope string) int {
+	t.Helper()
+	return l.number(t, `SELECT coalesce(sum(matches), 0) FROM rule_day WHERE rule_id = $1 AND scope = $2`, ledger.IocRuleID, scope)
+}
+
+// Một IoC quá 5.000 kết quả trong ngày thì mỗi cảnh báo của nó chỉ giữ tới 20 kết quả; Máy mới
+// chạm tới nó vẫn có cảnh báo, IoC khác không bị ảnh hưởng, và số đếm của cả luật vẫn tính mọi
+// kết quả đã lưu (06.17 mục 5.4).
+func TestNoisyIocKeepsFewResultsPerAlert(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	api.imported(t, "A", 0, csvFile("value", ipOne, ipTwo))
+	n := 0
+	hits := func(value string, agent, count int) []eventread.Match {
+		var out []eventread.Match
+		for range count {
+			n++
+			out = append(out, iocHitFrom(value, agent, n))
+		}
+		return out
+	}
+	// Năm Máy, mỗi Máy 1.000 lần (trần của một cảnh báo): đúng 5.000 kết quả của ipOne.
+	var first []eventread.Match
+	for agent := 1; agent <= 5; agent++ {
+		first = append(first, hits(ipOne, agent, 1000)...)
+	}
+	iocStep(t, l, first...)
+	require.Equal(t, 5000, ruleDay(t, l, "alert:"+ipOne), "dưới mức riêng của IoC thì lưu như luật khác")
+
+	iocStep(t, l, append(hits(ipOne, 6, 100), hits(ipTwo, 6, 100)...)...)
+
+	require.Equal(t, 20, iocStored(t, l, ipOne, 6))
+	require.Equal(t, 100, iocStored(t, l, ipTwo, 6), "IoC khác không bị hạ trần")
+	require.Equal(t, 5020, ruleDay(t, l, "alert:"+ipOne))
+	require.Equal(t, 100, ruleDay(t, l, "alert:"+ipTwo))
+	require.Equal(t, 5120, ruleDay(t, l, "alert"), "số trên trang Luật là tổng mọi kết quả đã lưu")
+	require.Equal(t, 5120, l.number(t, `SELECT sum(matches) FROM rule_day_group WHERE rule_id = $1`, ledger.IocRuleID),
+		"số theo nhóm không có dòng riêng của từng IoC")
+	entities := []string{}
+	for _, m := range l.messages(t, ledger.IocRuleID) {
+		entities = append(entities, m.EntityValue)
+	}
+	require.Contains(t, entities, iocHitFrom(ipOne, 6, 0).Entity, "Máy mới chạm tới IoC ồn vẫn có cảnh báo")
+}
+
+// Kết quả đầu của mỗi cảnh báo IoC không bao giờ bị bỏ, kể cả khi luật đã qua trần ngày, ở quét
+// mới lẫn quét bù (06.17 mục 5.4): không thì một IoC rất ồn ăn hết trần chung và mọi IoC khác im
+// tới hết ngày.
+func TestFirstResultOfEveryIocAlertSurvivesTheDailyCap(t *testing.T) {
+	t.Parallel()
+	small := limits
+	small.DailyMatches = 5 // Trần cuối của một ngày là 10.
+	l := newLab(t, small)
+	require.True(t, seedIocRule(t, l))
+	api := serveRules(t, l)
+	api.imported(t, "A", 0, csvFile("value", ipOne, ipTwo))
+	hits := func(value string, agent, from, count int) []eventread.Match {
+		var out []eventread.Match
+		for i := range count {
+			out = append(out, iocHitFrom(value, agent, from+i))
+		}
+		return out
+	}
+	iocStep(t, l, hits(ipOne, 1, 100, 30)...)
+	require.Equal(t, 10, iocStored(t, l, ipOne, 1))
+
+	iocStep(t, l, slices.Concat(hits(ipOne, 1, 200, 3), hits(ipTwo, 1, 300, 3), hits(ipOne, 2, 400, 3))...)
+
+	require.Equal(t, 10, iocStored(t, l, ipOne, 1), "cảnh báo đã có kết quả thì theo trần chung")
+	require.Equal(t, 1, iocStored(t, l, ipTwo, 1), "IoC khác vẫn được báo")
+	require.Equal(t, 1, iocStored(t, l, ipOne, 2), "Máy mới vẫn được báo")
+	require.Len(t, l.messages(t, ledger.IocRuleID), 3)
+	require.Positive(t, l.number(t, `SELECT count(*) FROM scan_task WHERE rule_id = $1 AND kind = 'gap' AND reason = 'overflow'`, ledger.IocRuleID),
+		"phần bị bỏ thành khoảng trống")
+
+	// Quét bù khoảng trống đó: Máy mới vẫn được báo, số riêng của IoC cộng thêm, còn số của
+	// cả luật trong ngày không đổi vì quét bù đếm trên khoảng trống.
+	// Việc đối chiếu lùi của lần nhập (lý do ioc) thuộc ticket 42: đóng lại để làn quét bù nhận
+	// đúng khoảng trống này.
+	l.exec(t, `UPDATE scan_task SET state = CASE reason WHEN 'overflow' THEN 'active' ELSE 'done' END WHERE rule_id = $1 AND kind = 'gap'`, ledger.IocRuleID)
+	total, ofTwo := ruleDay(t, l, "alert"), ruleDay(t, l, "alert:"+ipTwo)
+	lot := l.claim(t, ledger.Backfill)
+	_, err := l.Indicators(t.Context(), lot)
+	require.NoError(t, err)
+	require.NoError(t, l.Commit(t.Context(), lot, l.seq(t), l.slice(t, lot), eventread.Result{Matches: hits(ipTwo, 3, 500, 2)}))
+
+	require.Equal(t, 2, iocStored(t, l, ipTwo, 3))
+	require.Equal(t, ofTwo+2, ruleDay(t, l, "alert:"+ipTwo))
+	require.Equal(t, total, ruleDay(t, l, "alert"))
+}
+
+// Số đếm riêng của từng IoC chỉ dùng trong ngày phát hiện đang chạy. Giữ cả năm như số của luật
+// thì 50.000 IoC sinh hàng triệu dòng không ai đọc.
+func TestCleanupDropsOldPerIndicatorCounters(t *testing.T) {
+	t.Parallel()
+	l, _ := iocLab(t)
+	for _, row := range []struct {
+		scope string
+		ago   int // Số ngày trước hôm nay, theo UTC.
+	}{{"alert", 3}, {"alert:" + ipOne, 3}, {"alert:" + ipTwo, 1}, {"alert:" + ipThree, 0}} {
+		l.exec(t, `INSERT INTO rule_day (rule_id, scope, day, matches) VALUES ($1, $2, (now() AT TIME ZONE 'utc')::date - $3::integer, 1)`,
+			ledger.IocRuleID, row.scope, row.ago)
+	}
+
+	l.sweep(t)
+
+	require.Equal(t, 1, ruleDay(t, l, "alert"), "số của luật giữ 365 ngày")
+	require.Zero(t, ruleDay(t, l, "alert:"+ipOne))
+	require.Equal(t, 1, ruleDay(t, l, "alert:"+ipTwo), "hôm qua theo UTC có thể vẫn là ngày phát hiện đang chạy")
+	require.Equal(t, 1, ruleDay(t, l, "alert:"+ipThree))
 }

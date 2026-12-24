@@ -98,8 +98,8 @@ func runLane(ctx context.Context, turn func(context.Context) pace) {
 }
 
 // takeTurns gộp hai loại việc vào một goroutine: quét bù khoảng trống và chạy thử cùng
-// đọc dữ liệu cũ bằng lát dài, nên dùng chung một chỗ để mỗi tiến trình vẫn đọc kho
-// nhiều nhất 4 câu cùng lúc (06.16 mục 9).
+// đọc dữ liệu cũ bằng lát dài, nên dùng chung một chỗ: hai loại này mỗi lúc chỉ tốn một
+// câu ở kho (06.16 mục 9).
 //
 // Mỗi lượt hỏi loại đến phiên trước; loại đó hết việc thì hỏi luôn loại kia. Sau mỗi
 // lần hỏi, phiên chuyển sang loại còn lại, nên một lượt thử dài không giữ quét bù đứng

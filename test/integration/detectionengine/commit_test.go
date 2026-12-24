@@ -149,23 +149,30 @@ func (l *lab) counts(t *testing.T) map[string]float64 {
 func TestCountersFollowTheLedger(t *testing.T) {
 	l := newLab(t, limits)
 	l.rule(t, spec{})
-	require.Equal(t, map[string]float64{"alert": 0, "trial": 0}, l.counts(t), "có mặt từ đầu, để lần đầu tăng cũng thấy")
+	// Bộ đếm theo loại IoC cũng có mặt từ đầu; test này không đối chiếu IoC nên chúng đứng ở 0.
+	withKinds := func(want map[string]float64) map[string]float64 {
+		for _, kind := range ledger.IocKinds() {
+			want[kind] = 0
+		}
+		return want
+	}
+	require.Equal(t, withKinds(map[string]float64{"alert": 0, "trial": 0}), l.counts(t), "có mặt từ đầu, để lần đầu tăng cũng thấy")
 	l.step(t, ledger.Filters, hits("KT-01", 0, 3)...)
 	l.step(t, ledger.Filters, hits("KT-01", 0, 5)...) // Ba sự kiện cũ, hai mới.
-	require.Equal(t, map[string]float64{"alert": 5, "trial": 0}, l.counts(t))
+	require.Equal(t, withKinds(map[string]float64{"alert": 5, "trial": 0}), l.counts(t))
 
 	lot := l.claim(t, ledger.Filters)
 	stale := l.slice(t, lot)
 	l.exec(t, `UPDATE scan_task SET claim_id = gen_random_uuid()`) // Bản khác đã nhận lại việc.
 	require.NoError(t, l.Commit(t.Context(), lot, 1, stale, eventread.Result{Matches: hits("KT-01", 5, 9)}))
-	require.Equal(t, map[string]float64{"alert": 5, "trial": 0}, l.counts(t), "kết quả bị bỏ thì không đếm")
+	require.Equal(t, withKinds(map[string]float64{"alert": 5, "trial": 0}), l.counts(t), "kết quả bị bỏ thì không đếm")
 
 	l.exec(t, `UPDATE scan_task SET claim_id = NULL, claimed_until = NULL`)
 	l.fail(t, ledger.Filters, errors.New("dial tcp: connection refused"))
 	l.fail(t, ledger.Filters, eventread.ErrTooHeavy) // Chỉ chia nhỏ lát, chưa phải lỗi của luật.
-	require.Len(t, l.counts(t), 2)
+	require.NotContains(t, l.counts(t), "CLICKHOUSE_53")
 	l.fail(t, ledger.Filters, broken)
-	require.Equal(t, map[string]float64{"alert": 5, "trial": 0, "CLICKHOUSE_53": 1}, l.counts(t))
+	require.Equal(t, withKinds(map[string]float64{"alert": 5, "trial": 0, "CLICKHOUSE_53": 1}), l.counts(t))
 }
 
 // TestCommitSkipsRowsAnotherInstanceJustStored kiểm hai bản cùng ghi một sự kiện,

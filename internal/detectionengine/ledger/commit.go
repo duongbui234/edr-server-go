@@ -48,6 +48,7 @@ func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventr
 			over:   make([]bool, len(lot.Rules)), // Luật chạm trần ở lát này.
 			noisy:  make([]bool, len(lot.Rules)), // Luật khớp quá nhiều, đã có khoảng trống.
 			stored: make([]int, len(lot.Rules)),  // Số dòng sổ mới của từng luật, cho số đo.
+			kinds:  make(map[string]int),         // Số dòng sổ mới của luật IoC theo loại, cho số đo.
 		}
 		for _, i := range res.TooMany {
 			if held[i].state == current {
@@ -71,6 +72,9 @@ func (l *Ledger) Commit(ctx context.Context, lot *Lot, seq HoldSeq, slice eventr
 	if !lot.preview {
 		for i, r := range lot.Rules {
 			l.matches.WithLabelValues(r.mode).Add(float64(w.stored[i]))
+		}
+		for kind, n := range w.kinds {
+			l.iocMatches.WithLabelValues(kind).Add(float64(n))
 		}
 	}
 	l.countFailures(tooManyCode, w.blamed)
@@ -172,8 +176,9 @@ type write struct {
 	found []problem // Sự cố thấy trong lần ghi này, báo cảnh báo tình trạng ở cuối giao dịch.
 
 	// Hai số cho số đo, chỉ được dùng sau khi giao dịch commit.
-	stored []int // Số kết quả mới đã vào sổ khớp của từng luật.
-	blamed int   // Số luật bị tính lỗi vì khớp quá nhiều ở lát ngắn nhất.
+	stored []int          // Số kết quả mới đã vào sổ khớp của từng luật.
+	kinds  map[string]int // Số kết quả mới của luật IoC, theo loại IoC.
+	blamed int            // Số luật bị tính lỗi vì khớp quá nhiều ở lát ngắn nhất.
 }
 
 // hit là một kết quả khớp sẽ được xét ghi.
@@ -229,7 +234,11 @@ func (w *write) matches(ctx context.Context, found []eventread.Match) error {
 	if hits, err = w.dropKnown(ctx, hits); err != nil {
 		return err
 	}
-	if hits, err = w.applyLimits(ctx, hits, used, stop); err != nil {
+	perIoc, err := w.indicatorUsage(ctx, hits)
+	if err != nil {
+		return err
+	}
+	if hits, err = w.applyLimits(ctx, hits, used, perIoc, stop); err != nil {
 		return err
 	}
 	// Chỉ tính khi lát này có kết quả mới: hết tấn công thì không còn gì bị hạn chế.
@@ -279,6 +288,41 @@ func (w *write) usage(ctx context.Context) ([]int64, error) {
 		WHERE d.day = `+dayStartSQL, rules, scopes, w.opts.GroupStart.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("đọc số kết quả trong ngày: %w", err)
+	}
+	return used, nil
+}
+
+// indicatorUsage trả số kết quả trong ngày của từng IoC có mặt trong hits, khoá là sổ riêng
+// của nó ("alert:<giá trị>"), tính cả phần quét bù đã cộng (06.17 mục 5.4). IoC chưa có dòng
+// nào thì vắng trong map, tức 0. Trả map rỗng khi hits không phải của luật IoC, hoặc lỗi của
+// PostgreSQL.
+func (w *write) indicatorUsage(ctx context.Context, hits []hit) (map[string]int64, error) {
+	used := make(map[string]int64)
+	var scopes []string
+	for _, h := range hits {
+		if h.ioc != nil {
+			scopes = append(scopes, h.scope)
+		}
+	}
+	if len(scopes) == 0 {
+		return used, nil
+	}
+	slices.Sort(scopes)
+	scopes = slices.Compact(scopes)
+	// Luật IoC luôn đi một mình trong lô, nên mọi sổ riêng ở đây là của luật đó.
+	if err := each(ctx, w.tx, func(rows *sql.Rows) error {
+		var (
+			scope string
+			n     int64
+		)
+		if err := rows.Scan(&scope, &n); err != nil {
+			return err
+		}
+		used[scope] = n
+		return nil
+	}, `SELECT scope, matches FROM rule_day WHERE rule_id = $1 AND scope = ANY($2::text[]) AND day = `+dayStartSQL,
+		w.lot.Rules[0].ID.String(), scopes, w.opts.GroupStart.Seconds()); err != nil {
+		return nil, fmt.Errorf("đọc số kết quả trong ngày của từng IoC: %w", err)
 	}
 	return used, nil
 }
@@ -374,12 +418,15 @@ func scanKey(rows *sql.Rows) (key, error) {
 	return k, nil
 }
 
-// applyLimits áp ba trần của mục 4.2. Số đã lưu đọc không khoá, nên hai bản cùng
-// ghi có thể vượt trần một chút; trần chỉ để một luật quá rộng không làm đầy kho.
+// applyLimits áp ba trần của mục 4.2, và với luật IoC thêm hai mức của 06.17 mục 5.4: mức
+// riêng của từng IoC, và kết quả đầu của mỗi cảnh báo không bị trần ngày nào bỏ. Số đã lưu
+// đọc không khoá, nên hai bản cùng ghi có thể vượt trần một chút; trần chỉ để một luật quá
+// rộng không làm đầy kho.
 //
-// Tham số used là kết quả của usage, stop là trần cuối của ngày. Trả các kết quả
-// còn lại; kết quả vượt trần của một cảnh báo được giữ với capped = true.
-func (w *write) applyLimits(ctx context.Context, hits []hit, used []int64, stop int64) ([]hit, error) {
+// Tham số used là kết quả của usage, perIoc của indicatorUsage (được cộng thêm ở đây), stop
+// là trần cuối của ngày. Trả các kết quả còn lại; kết quả vượt trần của một cảnh báo được giữ
+// với capped = true.
+func (w *write) applyLimits(ctx context.Context, hits []hit, used []int64, perIoc map[string]int64, stop int64) ([]hit, error) {
 	stored := make(map[alertcontract.AlertID]int64)
 	if ids := alertIDs(hits); len(ids) > 0 {
 		if err := each(ctx, w.tx, func(rows *sql.Rows) error {
@@ -398,15 +445,19 @@ func (w *write) applyLimits(ctx context.Context, hits []hit, used []int64, stop 
 	}
 	kept := hits[:0]
 	for _, h := range hits {
-		if used[h.Program] >= stop {
+		// Cảnh báo IoC chưa có kết quả nào thì được giữ kết quả đầu dù luật đã hết trần ngày:
+		// không thì một IoC rất ồn ăn hết trần chung và mọi IoC khác im tới hết ngày.
+		first := h.ioc != nil && stored[h.alert] == 0
+		if used[h.Program] >= stop && !first {
 			w.over[h.Program] = true
 			continue
 		}
 		if h.alert != (alertcontract.AlertID{}) {
 			limit := int64(w.opts.AlertMatches)
-			if used[h.Program] >= int64(w.opts.DailyMatches) {
-				// Hết ngân sách ngày: mỗi cảnh báo giữ ít thôi, để thực thể mới vẫn có
-				// cảnh báo. Ngừng hẳn thì gây ồn ở một máy là làm luật mù ở mọi máy.
+			if used[h.Program] >= int64(w.opts.DailyMatches) || h.ioc != nil && perIoc[h.scope] >= iocDailyMatches {
+				// Hết ngân sách ngày của luật, hoặc của riêng IoC này: mỗi cảnh báo giữ ít thôi,
+				// để thực thể mới vẫn có cảnh báo. Ngừng hẳn thì gây ồn ở một máy là làm luật mù
+				// ở mọi máy.
 				limit = min(limit, noisyAlertMatches)
 			}
 			if stored[h.alert] >= limit {
@@ -417,6 +468,9 @@ func (w *write) applyLimits(ctx context.Context, hits []hit, used []int64, stop 
 			stored[h.alert]++
 		}
 		used[h.Program]++
+		if h.ioc != nil {
+			perIoc[h.scope]++
+		}
 		kept = append(kept, h)
 	}
 	return kept, nil
@@ -477,6 +531,9 @@ func (w *write) insert(ctx context.Context, hits []hit) ([]hit, error) {
 	for _, h := range fresh {
 		if !h.capped {
 			w.stored[h.Program]++
+			if h.ioc != nil {
+				w.kinds[h.ioc.Kind]++
+			}
 		}
 	}
 	if len(added) == 0 {
@@ -485,16 +542,34 @@ func (w *write) insert(ctx context.Context, hits []hit) ([]hit, error) {
 	return fresh, w.count(ctx, fresh)
 }
 
-// count cộng số kết quả mới. Trang Luật hiện số này và usage đọc lại nó.
+// count cộng số kết quả mới. Trang Luật hiện số của luật và usage đọc lại nó; luật IoC còn
+// có một số riêng cho mỗi giá trị, để hạ trần đúng IoC đang ồn (06.17 mục 5.4).
 func (w *write) count(ctx context.Context, fresh []hit) error {
-	if w.lot.bounded() {
-		n := 0
-		for _, h := range fresh {
-			if !h.capped {
-				n++
-			}
+	stored := slices.DeleteFunc(slices.Clone(fresh), func(h hit) bool { return h.capped })
+	// Các dòng rule_day phải cộng, mỗi kết quả một phần tử. Số của cả luật (r.scope) không tính
+	// phần quét bù, vì quét bù có số đếm riêng trên khoảng trống. Số của từng IoC (h.scope) thì
+	// tính cả: mức riêng đó chỉ giảm chi tiết chứ không làm luật im lặng.
+	var rules, scopes []string
+	for _, h := range stored {
+		r := w.lot.Rules[h.Program]
+		if !w.lot.bounded() {
+			rules, scopes = append(rules, r.ID.String()), append(scopes, r.scope)
 		}
-		if _, err := w.tx.ExecContext(ctx, `UPDATE scan_task SET matches = matches + $2 WHERE task_id = $1`, w.lot.Rules[0].task, n); err != nil {
+		if h.ioc != nil {
+			rules, scopes = append(rules, r.ID.String()), append(scopes, h.scope)
+		}
+	}
+	if len(rules) > 0 {
+		if _, err := w.tx.ExecContext(ctx, `
+			INSERT INTO rule_day AS d (rule_id, scope, day, matches)
+			SELECT rule_id, scope, `+dayStartSQL+`, count(*) FROM unnest($1::uuid[], $2::text[]) AS u(rule_id, scope)
+			GROUP BY rule_id, scope ORDER BY rule_id, scope
+			ON CONFLICT (rule_id, scope, day) DO UPDATE SET matches = d.matches + EXCLUDED.matches`, rules, scopes, w.opts.GroupStart.Seconds()); err != nil {
+			return fmt.Errorf("cộng số kết quả trong ngày: %w", err)
+		}
+	}
+	if w.lot.bounded() {
+		if _, err := w.tx.ExecContext(ctx, `UPDATE scan_task SET matches = matches + $2 WHERE task_id = $1`, w.lot.Rules[0].task, len(stored)); err != nil {
 			return fmt.Errorf("cộng số kết quả của việc quét: %w", err)
 		}
 		if w.lot.preview {
@@ -502,19 +577,11 @@ func (w *write) count(ctx context.Context, fresh []hit) error {
 		}
 		return nil
 	}
-	stored := slices.DeleteFunc(slices.Clone(fresh), func(h hit) bool { return h.capped })
-	// Số đếm của ngày là của cả luật (r.scope), không theo sổ riêng của từng IoC.
-	rules, scopes := make([]string, len(stored)), make([]string, len(stored))
+	// Số theo nhóm chỉ có dòng của cả luật, không có dòng riêng của IoC.
+	rules, scopes = make([]string, len(stored)), make([]string, len(stored))
 	for i, h := range stored {
 		r := w.lot.Rules[h.Program]
 		rules[i], scopes[i] = r.ID.String(), r.scope
-	}
-	if _, err := w.tx.ExecContext(ctx, `
-		INSERT INTO rule_day AS d (rule_id, scope, day, matches)
-		SELECT rule_id, scope, `+dayStartSQL+`, count(*) FROM unnest($1::uuid[], $2::text[]) AS u(rule_id, scope)
-		GROUP BY rule_id, scope ORDER BY rule_id, scope
-		ON CONFLICT (rule_id, scope, day) DO UPDATE SET matches = d.matches + EXCLUDED.matches`, rules, scopes, w.opts.GroupStart.Seconds()); err != nil {
-		return fmt.Errorf("cộng số kết quả trong ngày: %w", err)
 	}
 	// Cùng số đó chia theo nhóm Máy, cho người chỉ được xem một số nhóm (mục 11).
 	groups := make([]string, len(stored))
