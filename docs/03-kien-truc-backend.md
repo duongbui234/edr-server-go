@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.5 |
+| Phiên bản | 1.6 |
 | Ngày | 24/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0014](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -22,6 +22,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 24/12/2026 (v1.4).** Theo [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Tra và đếm không chạy nền, chỉ xuất tệp chạy nền (Q28). (2) Event Search gọi Agent Management lấy phạm vi bị chặn khi chạy việc xuất tệp, và giữ tệp xuất trong PostgreSQL của nó 24 giờ. Sửa theo: mục 8, 9.9 bước 6, 12.2, 18. Chưa sửa theo: dòng Hiện trạng của mục 9.9 và mục 8.1, 11.5, sửa khi mã xong (ticket 37). Dòng này giải quyết phần "Chưa sửa theo: 04.3 mục 9.9 bước 6" của kế hoạch.
 
 **Thay đổi 24/12/2026 (v1.5).** Nghiệm thu Đợt 5 của [Phase 3](../.scratch/phase-3-phat-hien/spec.md) (ticket 37; người dùng, 24/12/2026: duyệt [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md), code từ ticket 29). (1) Luồng 9.9 đã có đủ tám bước ("lưu thành luật" là nút **Tạo luật** trên trang Sự kiện, ticket 30); không sơ đồ nào có khung nét đứt về tra cứu. Sửa theo: dòng của Event Search ở mục 8.1 và 11.5; dòng Hiện trạng của mục 9.9 đã sửa theo từng ticket. Chưa sửa theo: không có; việc này đóng phần "Chưa sửa theo" của v1.4.
+
+**Thay đổi 24/12/2026 (v1.6).** Theo [LLD 17](06-thiet-ke-chi-tiet/17-ioc.md) đã duyệt (người dùng, 24/12/2026). (1) Danh sách IoC đặt ở PostgreSQL của Detection engine và đi kèm câu truy vấn; Detection engine vẫn chỉ đọc kho. (2) Phase 3 nhập tệp CSV; nhập lại cùng tên thì thay trọn danh sách trong một giao dịch, không giữ phiên bản cũ. Sửa theo: mục 9.10 bước 10, 9.11, 18, việc mở 11 và 17. Chưa sửa theo: dòng Hiện trạng của mục 9.11, sửa theo từng ticket của Đợt 6.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -385,7 +387,7 @@ Bước 5 và 6 để trống.
 | 7 | Detection engine | Nhận việc đến hạn trong PostgreSQL, giữ 120 giây. Nhiều bản chạy song song không giẫm nhau nhờ `SKIP LOCKED`. |
 | 8 | Detection engine → ClickHouse | Đọc từ mốc của luật tới **mốc đọc an toàn** do kho trả về, mỗi lát tối đa 5 phút. |
 | 9 | Detection engine | Quá nhiều kết quả hoặc quá chậm thì chia đôi lát. Chia hết mức vẫn quá thì **đọc gọn**, đánh dấu cảnh báo "chưa đủ" và để lại khoảng trống phát hiện. |
-| 10 | Detection engine | Đối chiếu IoC với sự kiện mới mỗi giây như luật lọc. Có IoC mới thì **đối chiếu lùi** tối đa 7 ngày và tạo cảnh báo thật. |
+| 10 | Detection engine | Đối chiếu IoC với sự kiện mới mỗi giây, trên làn riêng, danh sách đi kèm câu truy vấn. Có IoC mới thì **đối chiếu lùi** tối đa 7 ngày và tạo cảnh báo thật ([06.17](06-thiet-ke-chi-tiet/17-ioc.md)). |
 
 **D. Gộp và gửi**
 
@@ -403,22 +405,22 @@ Bước 5 và 6 để trống.
 
 ### 9.11 Nhập IoC
 
-**Hiện trạng:** chưa có. Phase 3 làm nhập từ tệp, đối chiếu và trang IoC (bước 2, 4, 7–9); Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5). LLD 06.17 chưa viết. IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
+**Hiện trạng:** chưa có. Phase 3 làm nhập từ tệp, đối chiếu và trang IoC (bước 2, 4, 7–9); Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5). Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md), đang làm ở Đợt 6. IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
 | 1 | Quản trị viên → Integration Service | Khai nguồn TAXII 2.1, lịch kéo, bí mật truy cập (lưu mã hoá). |
 | 2 | Detection engine; Integration Service từ Phase 5 | Nhận tệp do người dùng nhập, hoặc phần mới kéo về. Kiểm khuôn dạng, chuẩn hoá. |
 | 3 | Integration Service → Detection engine | Gửi theo lô qua gRPC. |
-| 4 | Detection engine | Ghi trọn danh sách thành phiên bản mới, xong mới đánh dấu đã chốt. Đứt giữa chừng thì bản cũ vẫn dùng. |
+| 4 | Detection engine | Thay trọn danh sách trong một giao dịch. Đứt giữa chừng thì bản cũ vẫn dùng. |
 | 5 | Integration Service | Mỗi đêm kéo lại toàn bộ để bắt các IoC đã bị nguồn xoá. |
 | 7 | Detection engine | Sự kiện mới được đối chiếu bằng lượt quét mỗi giây. Sự kiện cũ được đối chiếu lùi tối đa 7 ngày (9.10 bước 10). |
-| 8 | Detection engine | IoC hết hạn thôi được đối chiếu; dọn phiên bản cũ. |
-| 9 | SOC | Xem, tìm, thêm, thu hồi IoC nhập tay. |
+| 8 | Detection engine | IoC hết hạn thôi được đối chiếu; hết hạn quá 30 ngày thì dọn. |
+| 9 | SOC | Xem và tìm IoC; thu hồi, loại trừ, xoá danh sách. Thêm IoC bằng cách nhập tệp. |
 
 Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng để gắn nhãn.
 
-**Quy tắc.** Danh sách IoC không nằm trong đường ghi sự kiện. Gắn nhãn lúc ghi thì bảng tra lỗi sẽ làm mọi lần ghi dừng lại, nên IoC đi cùng đường quét với luật ([ADR 0013](adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)). Danh sách mới chỉ có hiệu lực sau khi đã kiểm trọn. Danh sách đặt ở PostgreSQL của Detection engine hay ở ClickHouse là việc mở 17.
+**Quy tắc.** Danh sách IoC không nằm trong đường ghi sự kiện. Gắn nhãn lúc ghi thì bảng tra lỗi sẽ làm mọi lần ghi dừng lại, nên IoC đi cùng đường quét với luật ([ADR 0013](adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)). Danh sách mới chỉ có hiệu lực sau khi đã kiểm trọn. Danh sách đặt ở PostgreSQL của Detection engine và đi kèm câu truy vấn (việc mở 17).
 
 **Khác với luật mới.** Luật vừa bật không xét dữ liệu cũ. IoC thì có, vì chỉ dấu thường được công bố sau khi cuộc tấn công đã xảy ra.
 
@@ -702,11 +704,11 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | 4 | Cách đưa gói có ký (luật, bản cài Agent) tới server: kéo trực tuyến hay chỉ nhập tệp, và ai giữ khoá ký. | Trước Phase 6 |
 | 8 | Nơi cài không cho chạy container thì có làm gói cài thẳng không. | Phase 7 |
 | 9 | Ngôn ngữ viết luật. **Đã chốt** ngôn ngữ pipe, dùng chung với tra cứu ([06.16 mục 3.3](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md)). | Phase 3 |
-| 11 | Danh sách IoC thực tế lớn cỡ nào; ảnh hưởng thời gian mỗi lượt quét và thời gian đối chiếu lùi. | Trước 06.17 |
+| 11 | Danh sách IoC thực tế lớn cỡ nào; ảnh hưởng thời gian mỗi lượt quét và thời gian đối chiếu lùi. **Đã chốt một phần** (người dùng, 24/12/2026, Q35): trần 50.000 IoC đang hiệu lực. Còn mở: cỡ danh sách của nguồn thật ([06.17 việc mở 2](06-thiet-ke-chi-tiet/17-ioc.md#14-việc-còn-mở)). | Trước Phase 5 |
 | 14 | Báo cáo và dashboard đặt ở service nào: service riêng, hay mỗi service tự trả phần của mình. | Trước Phase 6 |
 | 15 | API Gateway. **Đã chốt** viết bằng Go (người dùng, 19/12/2026, [ADR 0004](adr/0004-api-gateway-bang-go.md)). | Phase 1 |
 | 16 | Gắn nhãn IoC lúc ghi kho hay để luật đối chiếu lúc quét. **Đã chốt** đối chiếu lúc quét (người dùng, 23/12/2026, Q13 Phase 3, [ADR 0013](adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)). | Trước 06.17 |
-| 17 | Danh sách IoC đang hiệu lực đặt ở PostgreSQL của Detection engine rồi gửi kèm câu truy vấn, hay đặt ở ClickHouse. Đặt ở ClickHouse thì Detection engine cần quyền ghi vào kho, hiện nó chỉ đọc. Phụ thuộc việc mở 11. | Trước 06.17 |
+| 17 | Danh sách IoC đang hiệu lực đặt ở PostgreSQL của Detection engine rồi gửi kèm câu truy vấn, hay đặt ở ClickHouse. Đặt ở ClickHouse thì Detection engine cần quyền ghi vào kho, hiện nó chỉ đọc. Phụ thuộc việc mở 11. **Đã chốt** PostgreSQL, gửi kèm câu truy vấn (người dùng, 24/12/2026, [06.17 mục 1.2](06-thiet-ke-chi-tiet/17-ioc.md#12-các-điểm-duyệt-cùng-lld) Đ1). | Trước 06.17 |
 
 ## 18. Thiết kế chi tiết
 
@@ -716,12 +718,13 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [06.4](06-thiet-ke-chi-tiet/04-luoc-do-su-kien.md) | Lược đồ sự kiện, kho, hợp đồng đọc | 9.1, 9.9 |
 | [06.11](06-thiet-ke-chi-tiet/11-dang-ky-agent.md) | Đăng ký, CA, thu hồi | 9.2, 9.7 |
 | [06.16](06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) | Detection engine và luật | 9.10 |
+| [06.17](06-thiet-ke-chi-tiet/17-ioc.md) | IoC: nhập, đối chiếu, cảnh báo | 9.10, 9.11 |
 | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) | Alert Management | 9.10, 9.12 |
 | [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) | Danh tính, quản trị, API | 9.8 |
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
 | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 
-Chưa viết: 06.17 (IoC, Phase 3), 06.20 (chữ ký), 06.21 (nâng cấp Agent), policy và lệnh (9.3), báo cáo.
+Chưa viết: 06.20 (chữ ký), 06.21 (nâng cấp Agent), policy và lệnh (9.3), báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 

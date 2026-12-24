@@ -70,6 +70,8 @@
 
 **Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): văn phạm đầy đủ của `internal/pipe` nay ở [LLD 9.9](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Mục 3.3 dẫn sang đó. (2) Mục 4.4: bí danh đối tượng mang tiền tố `obs_` vì migration kho `00003` thêm cột `file_path`. Sửa theo: mục 3.3, 4.4. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Theo [LLD 17](17-ioc.md) đã duyệt (người dùng, 24/12/2026), Đợt 6 của Phase 3. (1) Thêm luật đi kèm "Đối chiếu IoC" với ngôn ngữ `ioc`, chạy trên làn riêng. (2) Khoảng trống lý do `ioc` chạy ngay và không ghi `expired`. (3) Đóng việc mở 5. Sửa theo: mục 3.4, 4.2, 5, 6.1, 7, việc mở 5. Chưa sửa theo: DDL ở mục 5 không chép lại phần của migration `00006_ioc.sql` (ở 17 mục 3.3); khối Protobuf ở mục 10 thêm cùng mã (ticket 38).
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -233,6 +235,8 @@ Chuyển thẳng cảnh báo tại máy cũng là một luật lọc, nên có s
 
 **Hai luật chuyển thẳng** do Detection engine tự tạo sau khi khởi động, ngay khi kho sự kiện trả lời lần đầu, không qua `seed`: chúng là phần của server, không phải dữ liệu mẫu. ID cố định `896b78b8-55da-4fc1-8227-80b163c876aa` ("Cảnh báo tại máy") và `2936248d-3caf-4a03-a53f-209002431695` ("Can thiệp Agent"), nguồn `system`, chế độ Bật, cửa sổ gộp 24 giờ, cooldown 5 phút, điểm rủi ro 60 và 70, mốc đầu là mốc an toàn của kho lúc tạo, kiểm toán `rule.seed` (**đề xuất của người viết, chưa chốt**). Kho chưa lên thì engine thử lại, thưa dần tới 30 giây một lần; các luật khác không chờ. Mỗi luật một giao dịch, luật này không tạo được không chặn luật kia. Vòng này thử lại không giới hạn, là ngoại lệ **đã chốt** (người dùng, 24/12/2026; việc mở 21). Người dùng tạm dừng, chạy lại và nhân bản được; không sửa được. Cảnh báo của "Cảnh báo tại máy" mang nơi phát hiện `endpoint`, của "Can thiệp Agent" mang `system` (06.19 mục 3.3). Mức "Cao" của can thiệp do luật đặt, vì Vector ghi can thiệp ở mức thông tin; phát hiện quét và cách ly trong luồng lịch sử bảo vệ không mang lớp 2004 nên không vào luật này.
 
+**Luật "Đối chiếu IoC"** do lệnh `seed` tạo: nguồn `system`, ngôn ngữ `ioc`, không có câu truy vấn, chu kỳ 1 giây, chế độ Bật. Chỉ đổi được giữa Bật cảnh báo và Tạm dừng; không chạy thử, không nhân bản, không chiếm chỗ trong trần số luật. Danh sách giá trị của nó nằm ở bảng riêng ([LLD 17 mục 5.1](17-ioc.md#51-một-luật-hệ-thống)).
+
 **Luật mẫu** do lệnh `edr-detection-engine seed` tạo. Lab chạy lệnh này sau migration; nó tạo ba luật của bảng dưới. Luật mẫu mang nguồn `soc` như luật người dùng tạo, nên sửa và xoá được. ID cố định trong mã, và luật đã có thì giữ nguyên, kể cả khi đang tạm dừng hoặc đã xoá: chạy lại lệnh không bật lại thứ người dùng đã tắt. Mốc đầu là mốc an toàn của kho lúc tạo, nên sự kiện cũ hơn không được xét.
 
 Mức độ và điểm rủi ro của ba luật mẫu: `certutil` Cao 70; `schtasks` Trung bình 50, vì quản trị viên cũng tạo tác vụ; `mscfile` Cao 75 (hai luật sau là **đề xuất của người viết, chưa chốt**). Cả ba gộp theo bản cài.
@@ -274,6 +278,7 @@ mốc      10:00:00 ── đứng yên ── 10:00:00 ─► 10:00:04
 Một lượt đọc **lát** từ mốc của luật tới mốc an toàn **cắt xuống giây chẵn**, dài tối đa 5 phút, rồi dời mốc tới cuối lát.
 
 - **Vì sao cắt xuống giây chẵn.** Các luật lọc cùng mốc chạy chung một câu truy vấn. Mốc an toàn lẻ tới mili giây, nên không cắt thì hai luật bật lệch nhau không bao giờ có cùng mốc. Khi thử, 6 luật bật lệch nhau nhập chung một lô ngay sau vòng đầu; không cắt thì cả 6 đi riêng mãi.
+- Luật "Đối chiếu IoC" không vào lô của luật lọc và có goroutine riêng ([LLD 17 mục 5](17-ioc.md#5-đối-chiếu)). Đọc gọn của nó không bao giờ báo quá nặng.
 - Bình thường lát dài đúng một chu kỳ. Dịch vụ dừng 2 giờ thì khi chạy lại đọc 24 lát 5 phút nối nhau, không chờ chu kỳ.
 - Kết quả của một lát không phụ thuộc lúc chạy, vì luật chỉ đọc dòng có giờ ghi kho trước cuối lát. Chạy lại cho cùng kết quả.
 
@@ -699,6 +704,8 @@ Từ số này, trần đề xuất cho M1 là 200 luật lọc và 50 luật đ
 
 Database riêng `edr_detection_engine`, role migration `detection_engine_migration` và role runtime `detection_engine_runtime` theo ADR 0002 và 0009.
 
+Bảng của IoC (`ioc_list`, `ioc_entry`, `ioc_exclusion`, `ioc_retro`), cột `alert_group.ioc` và ngôn ngữ `ioc` của `rule_version` nằm ở migration `00006_ioc.sql` ([LLD 17 mục 3.3](17-ioc.md#33-lược-đồ)).
+
 ```sql
 -- Luật: phần thay đổi được. Nội dung nằm ở rule_version, không sửa sau khi tạo.
 CREATE TABLE rule (
@@ -926,7 +933,7 @@ RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, t.scan_from, t.slice_secon
   coalesce((SELECT max(m.scan_from) FROM scan_task m WHERE m.kind = 'live'), t.scan_from)
 ```
 
-`$1` là số luật tối đa của lô (100), `$2` là thẻ mới, `$3` là số giây giữ việc (120), `$4` là làn: `false` cho luật lọc, `true` cho luật đếm. Hai làn có goroutine riêng, để 50 luật đếm cùng đến hạn ở đầu phút không làm luật tức thời trễ theo.
+`$1` là số luật tối đa của lô (100), `$2` là thẻ mới, `$3` là số giây giữ việc (120), `$4` là làn: `false` cho luật lọc, `true` cho luật đếm. Hai làn có goroutine riêng, để 50 luật đếm cùng đến hạn ở đầu phút không làm luật tức thời trễ theo. Luật IoC là làn thứ ba: hai làn kia bỏ `language = 'ioc'` ở cả việc dẫn đầu lẫn phần còn lại của lô ([LLD 17 mục 5.1](17-ioc.md#51-một-luật-hệ-thống)).
 
 - Các luật lọc cùng mốc tự gộp thành một lô. Luật vừa bật có mốc khác nên chạy riêng một lượt, rồi nhập lô nhờ mốc được cắt xuống giây chẵn (mục 4.2).
 - Luật đang lỗi (`failures > 0`) chạy riêng cho tới khi đọc thành công, để không kéo cả lô lỗi theo. Luật có lát đã ngắn nhất (`slice_seconds = 1`) cũng chạy riêng, vì đó là luật vừa làm lát quá nặng hoặc vừa đọc gọn (mục 4.2; **đã chốt**, người dùng, 24/12/2026).
@@ -1018,7 +1025,7 @@ Người dùng bật hay cho luật chạy lại đúng lúc mốc an toàn còn
 | `released` | Vừa gỡ chặn sau khôi phục | `active` | Các dòng vừa gỡ, cùng ngữ cảnh của chúng (mục 4.6) |
 | `paused` | Luật chạy lại sau tạm dừng | `waiting` | Cả đoạn, nếu người dùng chọn quét bù |
 | `manual` | Người dùng yêu cầu quét lại (`StartRescan`) | `active` | Đoạn được chọn |
-| `ioc` | IoC mới cần đối chiếu lùi | Do 06.17 quy định | Tối đa 7 ngày trước lúc IoC có hiệu lực. Kết quả tạo cảnh báo thật (Q18); chi tiết ở 06.17 |
+| `ioc` | IoC mới cần đối chiếu lùi | `active` | 7 ngày trước lúc IoC có hiệu lực, chỉ với các giá trị mới. Kết quả tạo cảnh báo thật (Q18). Không ghi `expired` cho phần quá hạn lưu và không tính vào "chưa quét" ([LLD 17 mục 5.1](17-ioc.md#51-một-luật-hệ-thống)) |
 | `expired` | Lát vừa đọc cũ hơn thời hạn lưu ngắn nhất | `lost` | Không quét được phần đã hết hạn. Chỉ để người dùng biết |
 
 - Quét bù dùng cùng câu truy vấn, cùng bước ghi và cùng sổ khớp với quét thường, nên không báo lặp thứ đã báo.
@@ -1884,7 +1891,7 @@ Mỗi bước là một hoặc vài ticket, merge riêng khi CI xanh. [06.19 m�
 | 2 | **Danh sách sự kiện hết bộ nhớ khi không lọc Agent.** Lỗi có từ Phase 2, tìm thấy khi đo cho LLD này. `readStore` chọn lần ghi đầu cho mọi sự kiện trong khoảng giờ rồi mới phân trang. 120.000 sự kiện dùng 157 MiB; 180.000 sự kiện vượt trần 256 MiB và console báo "chưa đọc được kho sự kiện". Mặc định 24 giờ thì chỉ cần hơn 2 sự kiện mỗi giây. Cách sửa đã đo: lấy trước số ứng viên vừa đủ một trang, 57 MiB và 1,1 giây trên 17 triệu dòng, kết quả giống hệt. **Đã chốt** (người dùng, 22/12/2026): sửa riêng ở PR #5, không chờ bước 2. | `internal/eventsearch/clickhouse.go`, hàm `readStore` | Dev backend | Bước 2, hoặc sửa riêng sớm hơn |
 | 3 | **Giới hạn thời gian INSERT của Event sink.** INSERT treo giữ mốc của mọi luật. `max_execution_time` dừng được INSERT và trả HTTP 408, nhưng chưa biết Vector coi 408 là lỗi tạm hay bỏ lô. Hiện chỉ cảnh báo khi mốc chậm. **Đo ngày 24/12/2026** (ticket 20): mốc đọc an toàn không chậm lúc nào trong ba lượt tải ở mục 4.7. Câu hỏi về 408 đã có câu trả lời: Vector 0.54.0 ở commit đang ghim gửi lại lô khi nhận 408 (`HttpRetryLogic`), và sink giữ số lần thử lại không giới hạn, nên lô không mất. **Đề xuất của người viết, chưa chốt:** đặt `max_execution_time` 30 giây cho profile `edr_event_sink`, sau khi có test cho ca INSERT bị dừng rồi gửi lại. Rủi ro phải xét: lô nào luôn chạy quá 30 giây thì bị gửi lại mãi. | Mục 4.1 · [LLD 9.1 mục 3.2](09-01-xu-ly-su-kien.md) | Dev backend | Bước 9 |
 | 4 | **Luật SQL của gói luật có ký.** Đã thử hướng hộp cát: Detection engine đọc sự kiện hợp lệ trước, đưa vào ClickHouse dạng bảng ngoài, rồi chạy SQL của luật bằng tài khoản không có quyền trên bảng nào. Tài khoản đó không đọc được `edr.events`, `system.query_log`, `url()`, `file()`. Cần gói luật và cách ký trước. **Đã chốt** (người dùng, 23/12/2026, Q6): để tới Phase 6. | 04.3 mục 9.10, mục 17 việc mở 4 | Dev backend, PO | Khi có Update Service (06.20) |
-| 5 | **Đối chiếu lùi IoC.** Mục 7 có chỗ cho lý do `ioc`. Quét 500 IP trên 6 giờ dữ liệu mất 0,23 giây khi lọc theo cột `src_ip`. Hash và IP đích hiện chỉ có trong `raw`; 06.17 cần tách cột riêng trước khi quét lùi 7 ngày. **Đã chốt** (người dùng, 23/12/2026, Q13, Q18): đối chiếu bằng lượt quét, lùi tối đa 7 ngày, tạo cảnh báo thật. Còn mở: cột riêng và nơi giữ danh sách (04.3 việc mở 17). | 04.3 mục 9.10–9.11 | Dev backend | Khi viết 06.17 |
+| 5 | **Đối chiếu lùi IoC.** Mục 7 có chỗ cho lý do `ioc`. Quét 500 IP trên 6 giờ dữ liệu mất 0,23 giây khi lọc theo cột `src_ip`. Hash và IP đích hiện chỉ có trong `raw`; 06.17 cần tách cột riêng trước khi quét lùi 7 ngày. **Đã chốt** (người dùng, 23/12/2026, Q13, Q18): đối chiếu bằng lượt quét, lùi tối đa 7 ngày, tạo cảnh báo thật. **Đã chốt** (người dùng, 24/12/2026, [LLD 17](17-ioc.md) Đ1, Đ2): cột `ioc_keys` trong kho, danh sách ở PostgreSQL và đi kèm câu truy vấn. | 04.3 mục 9.10–9.11 | Dev backend | Khi viết 06.17 |
 | 6 | **Ranh giới cửa sổ gộp.** Cửa sổ cố định bắt đầu 00:00 UTC, tức 07:00 giờ Việt Nam, ngay giờ vào ca. Cuộc tấn công qua giờ này thành hai cảnh báo. Có thể dời đầu cửa sổ sang giờ ít việc hơn, ví dụ 03:00 giờ Việt Nam, bằng một cấu hình của server. **Đã chốt** (người dùng, 22/12/2026): 03:00 giờ Việt Nam, đặt được bằng `EDR_DETECTION_ENGINE_GROUP_START`. | Mục 8.1 | Người dùng | Trước bước 5 |
 | 7 | **Trường OCSF của bản tin.** `finding_info.analytic`, `attacks`, `related_events` và `risk_score` lấy theo trí nhớ về Detection Finding, chưa đối chiếu schema v1.4.0. Làm cùng 06.4 việc mở 14. **Đã giải quyết** (22/12/2026): 06.19 đã đối chiếu tên trường với `detection_finding`, `finding_info` và `observable` của OCSF v1.4.0, không phải đổi tên trường nào. `related_events` lặp lại ID của `edr.evidence` cho bên chỉ đọc OCSF. Kiểm bằng JSON Schema trong CI vẫn thuộc 06.4 việc mở 14. | Mục 8.2 | Dev backend | Bước 5 |
 | 8 | **Bản cài và Máy.** Thực thể mặc định là bản cài, vì sự kiện chỉ có `agent_id`. Máy cài lại Agent trong ngày sẽ có hai cảnh báo. Alert Management có thể nối hai bản cài về một Máy khi hiển thị. **Đã giải quyết** (người dùng, 22/12/2026, khi duyệt 06.19): vẫn là hai cảnh báo; bộ lọc theo Máy của trang Cảnh báo hiện cả hai (06.19 mục 6.2). | Mục 8.1 | Dev backend | Khi viết 06.19 |

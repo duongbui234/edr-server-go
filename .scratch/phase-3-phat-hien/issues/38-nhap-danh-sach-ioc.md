@@ -18,3 +18,7 @@
 - [ ] IoC không ghi hạn thì hết hạn sau 90 ngày. Trang IoC lọc được theo danh sách, loại, tình trạng và giá trị.
 - [ ] Read-only xem được, không có nút sửa và gọi tuyến ghi nhận 403. Mỗi lần nhập có bản ghi `ioc.import`.
 - [ ] Luật hệ thống "Đối chiếu IoC" đã được tạo; chưa có luật này thì nhập trả 503 `IOC_NOT_READY`. Luật lọc và luật đếm chạy như cũ.
+
+## Comments
+
+**24/12/2026 · review 06.17 trước khi viết mã.** Một agent độc lập đối chiếu 06.17 với mã của Detection engine. Đã sửa 06.17 (dòng **Thay đổi 24/12/2026** thứ ba) và các tài liệu ở mục 12 của nó. Điểm đổi quyết định đã duyệt: Đ8, không bỏ kết quả đầu của mỗi cảnh báo IoC (06.17 việc mở 3, chờ người dùng xem ở PR Đợt 6). Điểm giữ nguyên dù review nêu: không tự quét đoạn tạm dừng (Q14). SQL của PostgreSQL ở mục 3.3 và 3.4 kiểm bằng test tích hợp của ticket này.
