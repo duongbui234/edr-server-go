@@ -29,6 +29,7 @@ type Scope struct {
 type View struct {
 	store *Store
 	base  map[string]string // Tham số chung của mọi truy vấn; mỗi lần đọc chép ra bản riêng.
+	now   time.Time         // Giờ của lượt đọc, cận trên khi tìm tiến trình con.
 }
 
 // Open mở một lượt đọc.
@@ -47,7 +48,7 @@ func Open(store *Store, holds Holds, scope Scope, now time.Time) (*View, error) 
 	for _, id := range scope.Groups {
 		groups = append(groups, "'"+id.String()+"'")
 	}
-	return &View{store: store, base: map[string]string{
+	return &View{store: store, now: now, base: map[string]string{
 		"holds":      holds.param(),
 		"now":        now.UTC().Format(storeTime),
 		"skew_ms":    strconv.FormatInt(store.skew.Milliseconds(), 10),

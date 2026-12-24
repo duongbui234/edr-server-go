@@ -36,6 +36,7 @@ func (g *gateway) registerEventSearch() {
 	g.protected(http.MethodGet, events.EventsPath, events.EventsRead, g.listEvents)
 	g.protected(http.MethodPost, events.SearchPath, events.EventsRead, g.searchEvents)
 	g.protected(http.MethodGet, events.EventPath, events.EventsRead, g.getEvent)
+	g.protected(http.MethodGet, events.ProcessTreePath, events.EventsRead, g.getProcessTree)
 	g.protected(http.MethodGet, events.LastIngestPath, agents.MachinesReadAction, g.getLastIngest)
 	g.registerSavedQueries()
 	g.registerExports()
@@ -390,6 +391,8 @@ func writeEventError(w http.ResponseWriter, id string, err error) {
 		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Mỗi trang tối đa %d sự kiện.", events.MaxPage))
 	case code == codes.InvalidArgument && reason == events.RangeLimitReason:
 		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Khoảng tra cứu tối đa %d ngày. Hãy thu hẹp khoảng giờ.", int(events.MaxRange.Hours()/24)))
+	case code == codes.InvalidArgument && reason == events.EventNoProcessReason:
+		writeError(w, id, http.StatusBadRequest, reason, "Sự kiện này không gắn tiến trình nào nên không có cây tiến trình.")
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
 	case code == codes.NotFound:

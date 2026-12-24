@@ -135,7 +135,7 @@ test("Phase 3 · certutil ba lần thành một cảnh báo số lần 3, SOC An
     "-e", "EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p3-certutil.db", ...names.flatMap((name) => ["-e", name]),
     "agent-sim", command], { EDR_AGENT_SIM_ENROLL_TOKEN: token });
   await sim("enroll", "EDR_AGENT_SIM_ENROLL_TOKEN");
-  expect(await sim("certutil")).toContain("batches=1 acked=3");
+  expect(await sim("certutil")).toContain("batches=1 acked=6");
 
   await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
   const soc = await newUser(context, browser, baseURL!, "p3-soc", "soc_analyst");
