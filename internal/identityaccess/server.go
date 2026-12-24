@@ -388,11 +388,9 @@ func (s *AuthServer) expire(ctx context.Context, req *iam.SessionRequest, reason
 	if err != nil {
 		return err
 	}
-	if err := s.writeSavepoint(ctx, tx, audit.Event{
-		OccurredAt: now, EventType: "session", ActorType: "system", ActorID: Name,
-		Action: "session.expire", ObjectType: "user", ObjectID: userID.String(),
-		Outcome: "success", OperationReason: reason, RequestID: requestUUID(req.GetRequestId()),
-	}); err != nil {
+	// Cùng khuôn bản ghi với lượt dọn (session_sweep.go); ID yêu cầu là của lần
+	// Check gặp phiên hết hạn.
+	if err := s.writeSavepoint(ctx, tx, sessionExpired(now, userID, reason, requestUUID(req.GetRequestId()))); err != nil {
 		return err
 	}
 	return tx.Commit()
