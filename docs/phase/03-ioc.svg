@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1190" height="676" viewBox="0 0 1190 676" role="img" aria-labelledby="p3-ioc-title" aria-describedby="p3-ioc-desc">
+<title id="p3-ioc-title">Nhập IoC: tìm lại 7 ngày và canh sự kiện mới</title>
+<desc id="p3-ioc-desc">SOC nhập tệp CSV qua API Gateway; Detection engine kiểm, thay danh sách và tạo việc đối chiếu lùi trong một giao dịch; quét kho bằng khoá 64 bit; gửi cảnh báo; SOC thu hồi IoC từ cảnh báo.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:23px} .head {fill:var(--white);font-weight:700} .small {fill:var(--white);font-size:13px}
+  .sub {font-size:14px} .start {text-anchor:start}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:13px;font-weight:700}
+  .label {font-size:15px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p3-ioc-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1190" height="676" rx="14"/>
+<text x="595" y="36" class="heading">Nhập IoC: tìm lại 7 ngày và canh sự kiện mới</text>
+<path class="axis" d="M135 104 V662"/>
+<path class="axis" d="M365 104 V662"/>
+<path class="axis" d="M595 104 V662"/>
+<path class="axis" d="M825 104 V662"/>
+<path class="axis" d="M1055 104 V662"/>
+<rect x="32" y="56" width="206" height="50" rx="8" class="head-box"/>
+<text x="135" y="87" class="head">SOC</text>
+<rect x="262" y="56" width="206" height="50" rx="8" class="head-box"/>
+<text x="365" y="87" class="head">API Gateway</text>
+<rect x="492" y="56" width="206" height="50" rx="8" class="head-box"/>
+<text x="595" y="87" class="head">Detection engine</text>
+<rect x="722" y="56" width="206" height="50" rx="8" class="head-box"/>
+<text x="825" y="87" class="head">ClickHouse</text>
+<rect x="952" y="56" width="206" height="50" rx="8" class="head-box"/>
+<text x="1055" y="87" class="head">Alert Management</text>
+<text x="250" y="140" class="label">tệp CSV, dry_run=true</text>
+<path class="wire" d="M148 148 H362" marker-end="url(#p3-ioc-tip)"/>
+<circle cx="135" cy="148" r="11" class="step"/><text x="135" y="153" class="number">1</text>
+<text x="480" y="182" class="label">ImportIocList</text>
+<path class="wire" d="M378 190 H592" marker-end="url(#p3-ioc-tip)"/>
+<circle cx="365" cy="190" r="11" class="step"/><text x="365" y="195" class="number">2</text>
+<text x="365" y="224" class="label">lỗi từng dòng, hoặc số sẽ đổi</text>
+<path class="wire reply" d="M582 232 H138" marker-end="url(#p3-ioc-tip)"/>
+<circle cx="595" cy="232" r="11" class="step"/><text x="595" y="237" class="number">3</text>
+<text x="365" y="266" class="label">nhập thật, kèm số của danh sách</text>
+<path class="wire" d="M148 274 H592" marker-end="url(#p3-ioc-tip)"/>
+<circle cx="135" cy="274" r="11" class="step"/><text x="135" y="279" class="number">4</text>
+<rect x="488" y="302" width="214" height="52" rx="8" class="note-box"/>
+<text x="603" y="321" class="sub">một giao dịch: danh sách,</text>
+<text x="603" y="340" class="sub">việc đối chiếu lùi, kiểm toán</text>
+<circle cx="490" cy="304" r="11" class="step"/><text x="490" y="309" class="number">5</text>
+<text x="710" y="382" class="label">7 ngày đã qua và lát mới</text>
+<path class="wire" d="M608 390 H822" marker-end="url(#p3-ioc-tip)"/>
+<circle cx="595" cy="390" r="11" class="step"/><text x="595" y="395" class="number">6</text>
+<text x="710" y="424" class="label">sự kiện trùng khoá ioc_keys</text>
+<path class="wire reply" d="M812 432 H598" marker-end="url(#p3-ioc-tip)"/>
+<circle cx="825" cy="432" r="11" class="step"/><text x="825" y="437" class="number">7</text>
+<rect x="488" y="460" width="214" height="52" rx="8" class="note-box"/>
+<text x="603" y="479" class="sub">so lại giá trị đầy đủ,</text>
+<text x="603" y="498" class="sub">một cảnh báo mỗi IoC, Máy, ngày</text>
+<circle cx="490" cy="462" r="11" class="step"/><text x="490" y="467" class="number">8</text>
+<text x="825" y="540" class="label">topic alert, kèm edr.ioc</text>
+<path class="wire" d="M608 548 H1052" marker-end="url(#p3-ioc-tip)"/>
+<circle cx="595" cy="548" r="11" class="step"/><text x="595" y="553" class="number">9</text>
+<text x="595" y="582" class="label">mở cảnh báo, Mở IoC</text>
+<path class="wire" d="M148 590 H1052" marker-end="url(#p3-ioc-tip)"/>
+<circle cx="135" cy="590" r="11" class="step"/><text x="135" y="595" class="number">10</text>
+<text x="365" y="624" class="label">thu hồi nếu báo nhầm</text>
+<path class="wire" d="M148 632 H592" marker-end="url(#p3-ioc-tip)"/>
+<circle cx="135" cy="632" r="11" class="step"/><text x="135" y="637" class="number">11</text>
+</svg>

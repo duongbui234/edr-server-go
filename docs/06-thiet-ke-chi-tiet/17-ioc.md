@@ -1,6 +1,6 @@
 # 06.17 · IoC: nhập, đối chiếu và cảnh báo
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026), đang viết mã. HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 6. HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q13, Q18 (người dùng, 23/12/2026) và Q33–Q37 (người dùng, 24/12/2026) cho Đợt 6 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 12, chờ duyệt.
 
@@ -13,6 +13,8 @@
 **Thay đổi 24/12/2026** Ticket 41, IoC quá ồn. **Đề xuất của người viết, chưa chốt**: (1) Đọc gọn của câu đối chiếu chọn sự kiện trước khi đọc `raw`, bằng cách gộp theo cặp (bộ khoá khớp, bản cài), thay cho `LIMIT 5 BY` ở bước cuối của bản thảo: giữ dù chỉ vài cột của từng sự kiện thì 500.000 sự kiện đã vượt trần bộ nhớ của `edr_detection`. (2) Lượt dọn mỗi giờ xoá cả dòng `rule_day` riêng của IoC cũ hơn hôm qua: chúng chỉ dùng trong ngày phát hiện và mỗi ngày có thể thêm tới 50.000 dòng. Sửa theo: mục 5.4, 9, 15. Chưa sửa theo: không có.
 
 **Thay đổi 24/12/2026** Ticket 43, đi lại giữa cảnh báo và IoC. **Đề xuất của người viết, chưa chốt**: (1) "Lần khớp gần nhất" là giờ phát sinh của sự kiện, không phải giờ tìm ra. (2) `GET /ioc/entries` thêm bộ lọc `value` khớp đúng, vì `q` còn khớp phần đầu: đi từ cảnh báo IP `203.0.113.9` sẽ ra cả `203.0.113.90`. Sửa theo: mục 7, 8, 15; 06.16 mục 10; 06.19 mục 4, 6.4, 9.1. Chưa sửa theo: không có.
+
+**Thay đổi 25/12/2026** Nghiệm thu Đợt 6 (ticket 44). Sửa theo: Trạng thái, mục 15. Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -529,4 +531,4 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 
 Trần 512 MiB vì vậy ứng với hơn một triệu cặp (IoC, bản cài) trong một lần đọc gọn, tức một đoạn tối đa 5 phút.
 
-**Chưa chạy:** đối chiếu qua agent giả lập và Vector (`make lab-smoke`, mục 11).
+**Đã chạy ở ticket 44 (25/12/2026)**, trên lab Compose: `make lab-smoke` (cảnh báo cho sự kiện trước và sau khi nhập), `make lab-console` (ca IoC, nhập bằng bàn phím) và `scripts/lab-upgrade-phase3-dot5.sh` (thứ tự triển khai và đường lùi ở mục 10). Lượt này chạy phần còn thiếu của mục 11: đối chiếu qua agent giả lập và Vector.

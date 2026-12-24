@@ -188,14 +188,16 @@ lab-events:
 lab-load:
 	scripts/lab-load.sh
 
-# Dựng lab của các đời mã cũ (Phase 0, Phase 1, cuối Đợt 3 và Đợt 4 của
+# Dựng lab của các đời mã cũ (Phase 0, Phase 1, cuối Đợt 3, Đợt 4 và Đợt 5 của
 # Phase 3) trong các project tạm nối tiếp, chạy nâng cấp lên code hiện tại
-# (kể cả chép mốc nhận sang Agent Management, Q14) rồi dọn.
+# (kể cả chép mốc nhận sang Agent Management, Q14) rồi dọn. Bài của Đợt 5 còn
+# thử đường lùi Detection engine (06.17 mục 10).
 lab-upgrade:
 	scripts/lab-upgrade.sh
 	scripts/lab-upgrade-phase1.sh
 	scripts/lab-upgrade-phase3.sh
 	scripts/lab-upgrade-phase3-dot4.sh
+	scripts/lab-upgrade-phase3-dot5.sh
 
 # --profile tools: gỡ cả container của công cụ chạy theo yêu cầu. "run dlq"
 # để lại container đã thoát của job dlq-migrate; không gỡ thì nó còn trỏ vào

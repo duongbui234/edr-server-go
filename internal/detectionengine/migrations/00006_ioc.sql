@@ -58,16 +58,14 @@ CREATE TABLE ioc_retro (
 -- tới giờ gửi bản tin, nên chép lại lúc khớp. NULL với cảnh báo của luật thường.
 ALTER TABLE alert_group ADD COLUMN ioc jsonb;
 
--- Luật hệ thống "Đối chiếu IoC" có ngôn ngữ riêng và không có câu truy vấn.
--- NOT VALID rồi VALIDATE: không giữ khoá chặn ghi trong lúc kiểm dòng cũ. Tên ràng
--- buộc cũ là tên thật trên PostgreSQL: tên rule_version_check đã thuộc CHECK cột
--- version của bảng rule, nên CHECK "language = 'none'" của rule_version mang hậu tố 1.
+-- Luật hệ thống "Đối chiếu IoC" có ngôn ngữ riêng và không có câu truy vấn. Tên ràng buộc
+-- cũ là tên thật trên PostgreSQL: tên rule_version_check đã thuộc CHECK cột version của bảng
+-- rule, nên CHECK "language = 'none'" của rule_version mang hậu tố 1. rule_version chỉ có mỗi
+-- phiên bản luật một dòng, nên PostgreSQL kiểm lại cả bảng trong lúc giữ khoá là ngắn.
 ALTER TABLE rule_version DROP CONSTRAINT rule_version_language_check;
-ALTER TABLE rule_version ADD CONSTRAINT rule_version_language_check CHECK (language IN ('pipe', 'sql', 'none', 'ioc')) NOT VALID;
-ALTER TABLE rule_version VALIDATE CONSTRAINT rule_version_language_check;
+ALTER TABLE rule_version ADD CONSTRAINT rule_version_language_check CHECK (language IN ('pipe', 'sql', 'none', 'ioc'));
 ALTER TABLE rule_version DROP CONSTRAINT rule_version_check1;
-ALTER TABLE rule_version ADD CONSTRAINT rule_version_language_query_check CHECK ((language IN ('none', 'ioc')) = (query = '')) NOT VALID;
-ALTER TABLE rule_version VALIDATE CONSTRAINT rule_version_language_query_check;
+ALTER TABLE rule_version ADD CONSTRAINT rule_version_language_query_check CHECK ((language IN ('none', 'ioc')) = (query = ''));
 
 REVOKE ALL ON ioc_list, ioc_entry, ioc_exclusion, ioc_retro FROM PUBLIC, detection_engine_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ioc_list, ioc_entry, ioc_exclusion TO detection_engine_runtime;
