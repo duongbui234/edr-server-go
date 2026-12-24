@@ -95,6 +95,11 @@ func TestConnectionIPComesFromGatewayConnection(t *testing.T) {
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
 	}
 
+	// Từ đây chỉ test phát agent.status. Lab cho Gateway phát bản gộp mỗi 100 ms
+	// kèm 127.0.0.1; để nó chạy tiếp thì IP test vừa đặt bị ghi đè trước khi
+	// đọc, và các bước "giữ IP cũ" bên dưới có thể đạt dù server xử lý sai.
+	l.stopStatusPublisher()
+
 	// publish phát một bản gộp như Gateway của phiên đang mở, cho phiên
 	// sessionID với IP ip, rồi trả giờ quan sát đã ghi trong tin.
 	gatewayID := connected.GetGatewayInstanceId()
