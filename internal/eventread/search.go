@@ -41,6 +41,13 @@ type SearchParams struct {
 	After Cursor
 	Limit int // Số sự kiện nhiều nhất của trang, từ 1 trở lên.
 	Batch int // Số khoá mỗi lô; 0 là searchBatch. Test dùng lô nhỏ.
+	// WithRaw trả thêm JSON OCSF đầy đủ trong Event.Raw, cho tệp xuất. Khi đó một lô có
+	// thể làm phản hồi quá maxStoreResponse; Search giảm nửa lô rồi đọc lại, tới một sự
+	// kiện một lô. Raw còn trường nội bộ: bên gọi phải chiếu lại trước khi đưa ra ngoài.
+	WithRaw bool
+	// IngestBefore chỉ lấy dòng ghi kho trước giờ này (theo đồng hồ kho), để tệp xuất
+	// không đổi theo việc xuất nhanh hay chậm (LLD 9.9 mục 8.1). Rỗng là không lọc.
+	IngestBefore time.Time
 
 	Clock func() time.Time // Đồng hồ cho hai mốc dưới và cho độ dài lát; nil là time.Now.
 	// NoNewSlice: sau giờ này không chạy thêm lô nào nữa, trừ lô đầu tiên. Rỗng là không giới hạn.
@@ -119,6 +126,11 @@ func (v *View) Search(ctx context.Context, p SearchParams) (SearchPage, error) {
 		}
 
 		found, full, last, err := s.batch(ctx, sliceFrom, upper, seconds)
+		// Lỗi do cỡ dữ liệu của lô: đọc lại cùng lô không bao giờ qua, chia nhỏ thì qua.
+		if err != nil && p.WithRaw && s.size > 1 && tooBig(err) {
+			s.size /= 2
+			continue
+		}
 		if errors.Is(err, ErrQueryTimeout) && progressed {
 			return partial(), nil
 		}
@@ -159,18 +171,25 @@ type search struct {
 	basis   string            // Cột giờ đang lọc và sắp, tên cố định trong mã.
 	filters string            // Nhóm, bản cài, loại.
 	cond    string            // Điều kiện của câu, cho 1 khi dòng khớp.
-	size    int               // Số khoá mỗi lô.
+	size    int               // Số khoá mỗi lô; giảm khi phản hồi quá to.
+	raw     bool              // Câu chọn lần ghi đầu trả thêm cột raw.
 }
 
 // newSearch dựng phần không đổi của lượt tìm p trên lượt đọc v.
 func newSearch(v *View, p SearchParams) *search {
 	params := maps.Clone(v.base)
 	filters := scopeFilters(params, p.Filter)
+	// Lọc ở mức dòng là đủ cho cả hai câu: lần ghi đầu có giờ ghi kho nhỏ nhất, nên sự
+	// kiện có một dòng trước mốc thì lần ghi đầu của nó cũng trước mốc.
+	if !p.IngestBefore.IsZero() {
+		filters = append(filters, "ingest_time < {ingest_before:DateTime64(3, 'UTC')}")
+		params["ingest_before"] = p.IngestBefore.UTC().Format(storeTime)
+	}
 	cond := condition(p.Where, params)
 	if p.Bucket != nil {
 		cond += " AND " + p.Bucket.By.Equals(binder(params), p.Bucket.Value)
 	}
-	return &search{view: v, params: params, basis: p.Basis.column(), filters: strings.Join(filters, " AND "), cond: cond, size: p.Batch}
+	return &search{view: v, params: params, basis: p.Basis.column(), filters: strings.Join(filters, " AND "), cond: cond, size: p.Batch, raw: p.WithRaw}
 }
 
 // scopeFilters trả điều kiện nhóm, bản cài và loại của f, và ghi giá trị vào params.
@@ -262,7 +281,8 @@ LIMIT {limit:UInt32} FORMAT JSONEachRow`, params, s.size, seconds, maxStoreRespo
 		window += keyBound(params, s.basis, ">=", "lower", last)
 	}
 	rows, err := readRowsWithin[storeRow](ctx, s.view.store,
-		eligibleSQL+firstWriteSQL(pickedSource, "matched AND "+s.filters+" AND "+window, extraColumn{name: "matched", expr: s.cond})+
+		eligibleSQL+firstWriteSQL(pickedSource, "matched AND "+s.filters+" AND "+window,
+			rawColumn(s.raw), extraColumn{name: "matched", expr: s.cond})+
 			order+" FORMAT JSONEachRow", params, len(ids), seconds, maxStoreResponse)
 	if err != nil {
 		return nil, false, Cursor{}, err

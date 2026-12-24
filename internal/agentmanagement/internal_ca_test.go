@@ -154,3 +154,28 @@ func TestProvisionInternalCAAddsServerPairToExistingVolume(t *testing.T) {
 	_, err := mtls.Load(filepath.Join(server, "ca.crt"), filepath.Join(server, "tls.crt"), filepath.Join(server, "tls.key"), mtls.DetectionEngine)
 	require.NoError(t, err)
 }
+
+// TestProvisionInternalCAAddsClientPairForEventSearch: Event Search nhận lời gọi của API
+// Gateway và tự gọi Agent Management, mà một chứng chỉ nội bộ chỉ có một mục đích TLS.
+// Cặp để gọi nằm ở thư mục con client/; volume đã chạy bản trước được thêm cặp này mà
+// cặp đang dùng giữ nguyên.
+func TestProvisionInternalCAAddsClientPairForEventSearch(t *testing.T) {
+	t.Parallel()
+	caDir, outDir := t.TempDir(), t.TempDir()
+	now := time.Now()
+	require.NoError(t, agentmanagement.ProvisionInternalCA(caDir, outDir, now))
+	client := filepath.Join(outDir, mtls.EventSearch, mtls.ClientPairDir)
+	require.NoError(t, os.RemoveAll(client))
+	read := func() []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(outDir, mtls.EventSearch, "tls.crt"))
+		require.NoError(t, err)
+		return data
+	}
+	before := read()
+
+	require.NoError(t, agentmanagement.ProvisionInternalCA(caDir, outDir, now.Add(time.Hour)))
+	require.Equal(t, before, read(), "cặp để nhận giữ nguyên")
+	_, err := mtls.Load(filepath.Join(client, "ca.crt"), filepath.Join(client, "tls.crt"), filepath.Join(client, "tls.key"), mtls.EventSearch)
+	require.NoError(t, err)
+}

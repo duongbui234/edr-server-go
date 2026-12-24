@@ -56,9 +56,10 @@
            đã đọc: tìm dòng thứ 64.000 trong 12 triệu dòng cần 60 MiB. Event
            Search dựa vào đây để đọc theo cửa sổ (readNewest). -->
       <max_bytes_before_remerge_sort>16777216</max_bytes_before_remerge_sort>
-      <!-- 8, bằng giới hạn lượt tra cứu đồng thời của cả lab ở Event Search
-           (EVENT_GLOBAL_QUERY_LIMIT); kho chặn cả khi giới hạn phía service bị bỏ. -->
-      <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
+      <!-- 10: 8 bằng giới hạn lượt tra cứu đồng thời của cả lab ở Event Search
+           (EVENT_GLOBAL_QUERY_LIMIT), cộng một câu của worker xuất tệp và một câu hỏi
+           mốc an toàn (LLD 9.9 mục 12). Kho chặn cả khi giới hạn phía service bị bỏ. -->
+      <max_concurrent_queries_for_user>10</max_concurrent_queries_for_user>
       <constraints>
         <!-- Event Search rút ngắn hạn của từng câu theo phần giờ còn lại của lượt
              tìm (LLD 9.9 mục 5.2): đó là cách duy nhất dừng một câu đang chạy,
@@ -157,6 +158,9 @@
       <quota>default</quota>
       <grants>
         <query>GRANT SELECT ON edr.events</query>
+        <!-- Giờ kho và mốc an toàn, để tệp xuất chốt được dữ liệu tại lúc tạo việc
+             (LLD 9.9 mục 8.1). -->
+        <query>GRANT SELECT ON edr.ingest_horizon</query>
       </grants>
     </edr_event_search>
     <!--

@@ -15,8 +15,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -40,6 +42,13 @@ type Config struct {
 	InternalCAFile   string `env:"EDR_EVENT_SEARCH_INTERNAL_CA_FILE" envDefault:"/etc/edr/internal-tls/ca.crt"`
 	InternalCertFile string `env:"EDR_EVENT_SEARCH_INTERNAL_CERT_FILE" envDefault:"/etc/edr/internal-tls/tls.crt"`
 	InternalKeyFile  string `env:"EDR_EVENT_SEARCH_INTERNAL_KEY_FILE" envDefault:"/etc/edr/internal-tls/tls.key"`
+	// InternalClientCertFile, InternalClientKeyFile là cặp khoá thứ hai, chỉ để gọi
+	// Agent Management từ worker xuất tệp (LLD 9.9 mục 8.1). Chỉ đọc khi bật kiểm toán.
+	InternalClientCertFile string `env:"EDR_EVENT_SEARCH_INTERNAL_CLIENT_CERT_FILE" envDefault:"/etc/edr/internal-tls/client/tls.crt"`
+	InternalClientKeyFile  string `env:"EDR_EVENT_SEARCH_INTERNAL_CLIENT_KEY_FILE" envDefault:"/etc/edr/internal-tls/client/tls.key"`
+	// AgentManagementAddr là "host:port" gRPC của Agent Management, nơi worker xuất tệp
+	// lấy phạm vi đang bị chặn. Bắt buộc khi bật kiểm toán, vì xuất tệp cần database đó.
+	AgentManagementAddr string `env:"EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR"`
 	// ClickHouseURL nối kho qua mạng data; ClickHousePassword thuộc tài khoản SELECT.
 	ClickHouseURL      string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_URL,required"`
 	ClickHousePassword string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD,required"`
@@ -89,6 +98,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if cfg.AuditEnabled && len(cfg.KafkaBrokers) == 0 {
 		return errors.New("EDR_EVENT_SEARCH_KAFKA_BROKERS bắt buộc khi EDR_EVENT_SEARCH_AUDIT_ENABLED=true")
 	}
+	if cfg.AuditEnabled && cfg.AgentManagementAddr == "" {
+		return errors.New("EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR bắt buộc khi EDR_EVENT_SEARCH_AUDIT_ENABLED=true")
+	}
 	id, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
 	if err != nil {
 		return err
@@ -96,7 +108,21 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	var db *sql.DB
 	var recorder *audit.Recorder
 	var auditCopies *audit.Sender // nil khi tắt kiểm toán.
+	var holds func(context.Context) (eventread.Holds, error)
+	var others []*mtls.Identity // Cặp khoá ngoài id, để số đo báo cặp hết hạn sớm nhất.
 	if cfg.AuditEnabled {
+		caller, err := mtls.Load(cfg.InternalCAFile, cfg.InternalClientCertFile, cfg.InternalClientKeyFile, Name)
+		if err != nil {
+			return fmt.Errorf("cặp khoá gọi Agent Management (ca provision-internal cấp): %w", err)
+		}
+		others = append(others, caller)
+		// Chưa nối ngay: Agent Management chưa lên thì tra cứu vẫn chạy, việc xuất chờ.
+		agents, err := caller.Dial(cfg.AgentManagementAddr, mtls.AgentManagement)
+		if err != nil {
+			return fmt.Errorf("EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR: %w", err)
+		}
+		defer func() { _ = agents.Close() }() // Chạy sau khi worker đã dừng.
+		holds = UplinkHolds(am.NewAgentAdministrationServiceClient(agents), time.Now)
 		db, err = postgres.Open(ctx, cfg.DatabaseURL)
 		if err != nil {
 			return err
@@ -153,7 +179,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 			return err
 		}
 	}
-	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
+	id.ObserveExpiry(ctx, rt.Log, rt.Metrics, others...)
 	policy := rpcPolicy()
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(id.ServerTLS(mtls.APIGateway))),
@@ -175,6 +201,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 			sending.Wait()
 		}()
 		sending.Go(func() { auditCopies.Run(sendCtx) })
+		// Worker xuất tệp có database khi và chỉ khi có bản sao kiểm toán, nên đi cùng
+		// vòng gửi: dừng cùng lúc và được chờ trước khi đóng PostgreSQL.
+		exporter := search.NewExporter(ExportOptions{Holds: holds, Log: rt.Log})
+		sending.Go(func() { exporter.Run(sendCtx) })
 	}
 	rt.Health.MarkReady()
 
@@ -208,6 +238,33 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	return auditErr
 }
 
+// uplinkHoldsTimeout là hạn của một lần gọi GetUplinkHolds, như Detection engine.
+const uplinkHoldsTimeout = 5 * time.Second
+
+// UplinkHolds trả hàm lấy phạm vi bị chặn sau khôi phục từ Agent Management, cho worker
+// xuất tệp. Lượt tìm thường nhận phạm vi từ API Gateway, nhưng việc chạy nền không có
+// lời gọi nào đi kèm.
+//
+//   - client: client gRPC mTLS trình cặp khoá để gọi của event-search.
+//   - now:    đồng hồ của tiến trình, để biết ảnh chụp cũ hay mới.
+//
+// Hàm trả về báo lỗi khi Agent Management không trả lời trong uplinkHoldsTimeout, từ
+// chối, hoặc trả ảnh chụp thiếu; khi đó không được đọc kho.
+func UplinkHolds(client am.AgentAdministrationServiceClient, now func() time.Time) func(context.Context) (eventread.Holds, error) {
+	return func(ctx context.Context) (eventread.Holds, error) {
+		ctx, cancel := context.WithTimeout(ctx, uplinkHoldsTimeout)
+		defer cancel()
+		// Lấy giờ trước khi gọi: phạm vi đổi trong lúc chờ thì ảnh chụp bị coi là cũ
+		// hơn, không bao giờ mới hơn thực tế.
+		takenAt := now()
+		resp, err := client.GetUplinkHolds(ctx, &am.GetUplinkHoldsRequest{})
+		if err != nil {
+			return eventread.Holds{}, fmt.Errorf("lấy phạm vi bị chặn từ Agent Management: %w", err)
+		}
+		return eventread.NewHolds(resp, takenAt)
+	}
+}
+
 // auditLifecycle tạo bằng chứng bật hoặc tắt kiểm toán bằng action của tiến trình.
 func auditLifecycle(action string) audit.Event {
 	return audit.Event{
@@ -227,5 +284,8 @@ func rpcPolicy() mtls.RPCPolicy {
 		es.EventSearchService_ListSavedQueries_FullMethodName: {mtls.APIGateway},
 		es.EventSearchService_SaveQuery_FullMethodName:        {mtls.APIGateway},
 		es.EventSearchService_DeleteSavedQuery_FullMethodName: {mtls.APIGateway},
+		es.EventSearchService_CreateExport_FullMethodName:     {mtls.APIGateway},
+		es.EventSearchService_ListExports_FullMethodName:      {mtls.APIGateway},
+		es.EventSearchService_DownloadExport_FullMethodName:   {mtls.APIGateway},
 	}
 }

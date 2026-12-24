@@ -42,7 +42,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AgentAdministrationServiceClient interface {
-	// API Gateway và Detection engine lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+	// API Gateway, Detection engine và việc xuất tệp của Event Search lấy một ảnh chụp
+	// đầy đủ cho mỗi lượt đọc kho.
 	GetUplinkHolds(ctx context.Context, in *GetUplinkHoldsRequest, opts ...grpc.CallOption) (*GetUplinkHoldsResponse, error)
 	EmergencyRevokeCertificate(ctx context.Context, in *EmergencyRevokeCertificateRequest, opts ...grpc.CallOption) (*EmergencyRevokeCertificateResponse, error)
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
@@ -231,7 +232,8 @@ func (c *agentAdministrationServiceClient) RejectEnrollmentRequest(ctx context.C
 // All implementations must embed UnimplementedAgentAdministrationServiceServer
 // for forward compatibility.
 type AgentAdministrationServiceServer interface {
-	// API Gateway và Detection engine lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+	// API Gateway, Detection engine và việc xuất tệp của Event Search lấy một ảnh chụp
+	// đầy đủ cho mỗi lượt đọc kho.
 	GetUplinkHolds(context.Context, *GetUplinkHoldsRequest) (*GetUplinkHoldsResponse, error)
 	EmergencyRevokeCertificate(context.Context, *EmergencyRevokeCertificateRequest) (*EmergencyRevokeCertificateResponse, error)
 	// Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.

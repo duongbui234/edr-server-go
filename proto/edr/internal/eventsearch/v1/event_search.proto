@@ -50,6 +50,20 @@ service EventSearchService {
   rpc SaveQuery(SaveQueryRequest) returns (SaveQueryResponse);
   // DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
   rpc DeleteSavedQuery(DeleteSavedQueryRequest) returns (DeleteSavedQueryResponse);
+  // CreateExport ghi một lượt xuất tệp chạy nền (LLD 9.9 mục 8). Lỗi: INVALID_ARGUMENT khi
+  // định dạng, mốc thời gian hay khoảng giờ sai (câu không dịch được hoặc có stats thì
+  // EVENT_QUERY_INVALID); PERMISSION_DENIED cho Read-only; ALREADY_EXISTS
+  // EXPORT_IN_PROGRESS; UNAVAILABLE khi không đọc được mốc của kho, không ghi được kiểm
+  // toán hoặc Event Search không có PostgreSQL.
+  rpc CreateExport(CreateExportRequest) returns (CreateExportResponse);
+  // ListExports trả các lượt xuất của người gọi còn trong 24 giờ. Lỗi: PERMISSION_DENIED,
+  // UNAVAILABLE.
+  rpc ListExports(ListExportsRequest) returns (ListExportsResponse);
+  // DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
+  // data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED;
+  // NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
+  // chưa xong hay đã hỏng (EXPORT_NOT_READY); UNAVAILABLE.
+  rpc DownloadExport(DownloadExportRequest) returns (stream DownloadExportResponse);
 }
 
 // Một lượt đọc sự kiện. API Gateway điền actor và holds; truy vấn chọn một
@@ -226,6 +240,47 @@ message DeleteSavedQueryRequest {
 
 // Đã xoá.
 message DeleteSavedQueryResponse {}
+
+// Một lượt xuất tệp (LLD 9.9 mục 8).
+message ExportJob {
+  string job_id = 1;
+  string query = 2; // Câu đã ghép các ô lọc; rỗng là mọi sự kiện trong khoảng.
+  google.protobuf.Timestamp from = 3; // Khoảng đã chốt lúc tạo.
+  google.protobuf.Timestamp to = 4;
+  string time_basis = 5; // event hoặc received.
+  string format = 6; // csv hoặc jsonl.
+  string state = 7; // queued, running, done, failed hoặc cancelled.
+  string reason = 8; // Mã lý do khi failed, ví dụ EXPORT_TOO_LARGE.
+  int64 row_count = 9; // Số sự kiện đã ghi vào tệp.
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp expires_at = 11; // Vắng khi việc chưa kết thúc.
+}
+
+message CreateExportRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi nhóm của nó được chốt vào việc.
+  string query = 2; // Câu pipe, Console đã ghép ô bản cài và loại.
+  google.protobuf.Timestamp from = 3; // Vắng: 24 giờ trước to.
+  google.protobuf.Timestamp to = 4; // Vắng: lúc nhận yêu cầu.
+  string time_basis = 5; // event (mặc định) hoặc received.
+  string format = 6; // csv hoặc jsonl.
+}
+message CreateExportResponse {
+  ExportJob job = 1;
+}
+message ListExportsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+}
+message ListExportsResponse {
+  repeated ExportJob items = 1; // Mới tạo trước, tối đa 100.
+}
+message DownloadExportRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Chỉ chủ việc tải được.
+  string job_id = 2;
+}
+message DownloadExportResponse {
+  ExportJob job = 1; // Chỉ có ở phần đầu.
+  bytes data = 2; // Một đoạn của tệp đã giải nén, tối đa 256 KiB.
+}
 
 // Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.
 message ReadCollectionRequest {
