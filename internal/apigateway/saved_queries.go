@@ -93,7 +93,7 @@ func (g *gateway) listSavedQueries(w http.ResponseWriter, r *http.Request, sessi
 // createSavedQuery lưu mới và trả truy vấn với mã 201.
 func (g *gateway) createSavedQuery(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	var body savedQueryBody
-	if r.URL.RawQuery != "" || !readSavedBody(w, r, &body) {
+	if r.URL.RawQuery != "" || !readEventBody(w, r, &body) {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
@@ -107,15 +107,16 @@ func (g *gateway) updateSavedQuery(w http.ResponseWriter, r *http.Request, sessi
 		Version uint32 `json:"version"`
 		savedQueryBody
 	}
-	if uuid.Validate(queryID) != nil || r.URL.RawQuery != "" || !readSavedBody(w, r, &body) || body.Version == 0 {
+	if uuid.Validate(queryID) != nil || r.URL.RawQuery != "" || !readEventBody(w, r, &body) || body.Version == 0 {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
 	g.saveQuery(w, r, session, actor, http.StatusOK, body.request(queryID, body.Version))
 }
 
-// readSavedBody đọc thân JSON tới 64 KiB; false khi không phải JSON hoặc có trường lạ.
-func readSavedBody(w http.ResponseWriter, r *http.Request, out any) bool {
+// readEventBody đọc thân JSON tới 64 KiB của tuyến truy vấn đã lưu và xuất tệp; false khi
+// không phải JSON hoặc có trường lạ.
+func readEventBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	contentType, _, err := mime.ParseMediaType(singleHeader(r, "Content-Type"))
 	return err == nil && contentType == "application/json" && readJSONWithin(w, r, out, events.MaxSearchBody)
 }

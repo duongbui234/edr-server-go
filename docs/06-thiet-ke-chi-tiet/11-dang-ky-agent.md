@@ -34,6 +34,8 @@
 
 **Thay đổi 24/12/2026** Ticket 17 của Phase 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt 3 và duyệt trước thay đổi LLD đi kèm). (1) Đường quản trị trả IP kết nối của Máy: `GetMachineResponse.connection_ip` và RPC `GetConnectionIps` cho API Gateway. Thiết kế ở [06.1](01-giao-tiep-agent-server.md) mục "Protobuf: trạng thái kết nối Agent". Sửa theo: mục "Protobuf: quản trị Agent".
 
+**Thay đổi 24/12/2026** Ticket 33 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [LLD 9.9 mục 8](09-09-tra-cuu-nang-cao.md) (Đ5, người dùng, 24/12/2026): danh tính `event-search` được gọi đúng một RPC là `GetUplinkHolds`, bằng chứng chỉ client riêng. Tên, số trường và lỗi giữ nguyên. Sửa theo: chú thích của RPC trong khối Protobuf quản trị. Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -550,7 +552,8 @@ import "google/protobuf/timestamp.proto";
 import "edr/lab/uplink/v1/uplink.proto";
 
 service AgentAdministrationService {
-  // API Gateway và Detection engine lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+  // API Gateway, Detection engine và việc xuất tệp của Event Search lấy một ảnh chụp
+  // đầy đủ cho mỗi lượt đọc kho.
   // Event Search dùng ảnh chụp này để ẩn sự kiện thuộc phạm vi bị chặn
   // sau khôi phục (06.1 mục Q50). Lỗi UNAVAILABLE khi đọc PostgreSQL lỗi
   // hoặc khi số khoảng vượt trần MaxUplinkHolds = 1024 (06.1 việc mở 17,

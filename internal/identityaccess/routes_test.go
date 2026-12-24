@@ -57,3 +57,20 @@ func TestSavedQueryRoutePermissions(t *testing.T) {
 		require.Equal(t, !writes, roleAllowed(contract.RoleReadOnly, action), route)
 	}
 }
+
+// Read-only không tạo, xem hay tải tệp xuất: cả ba tuyến đều mang dữ liệu ra khỏi hệ
+// thống (LLD 9.9 mục 10).
+func TestExportRoutePermissions(t *testing.T) {
+	for _, route := range [][2]string{
+		{"GET", events.ExportsPath},
+		{"POST", events.ExportsPath},
+		{"GET", events.ExportFilePath},
+	} {
+		action, ok := routeAction(route[0], route[1])
+		require.True(t, ok, route)
+		require.Equal(t, events.EventsExport, action, route)
+		require.True(t, roleAllowed(contract.RoleAdministrator, action), route)
+		require.True(t, roleAllowed(contract.RoleSOCAnalyst, action), route)
+		require.False(t, roleAllowed(contract.RoleReadOnly, action), route)
+	}
+}

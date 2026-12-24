@@ -106,7 +106,7 @@ type Event struct {
 	Time        time.Time // Giờ phát sinh, theo đồng hồ máy cài Agent.
 	ReceivedAt  time.Time // Giờ Agent Gateway nhận.
 	IngestedAt  time.Time // Giờ ghi kho của lần ghi đầu.
-	Raw         string    // JSON OCSF đầy đủ, chỉ ByID trả. Còn trường nội bộ: bên gọi phải chiếu lại trước khi đưa ra ngoài.
+	Raw         string    // JSON OCSF đầy đủ, chỉ ByID, ByRefs và Search khi được yêu cầu trả. Còn trường nội bộ: bên gọi phải chiếu lại trước khi đưa ra ngoài.
 }
 
 // event đổi một dòng kho thành Event. Trả lỗi khi dòng thiếu ID hoặc giờ ghi
@@ -299,15 +299,21 @@ func rawColumn(withRaw bool) extraColumn {
 
 // firstWriteSQL trả phần đuôi chung của chosenSQL và pickedSQL: chọn lần ghi đầu
 // của mỗi event_id trên nguồn source (tên bảng tạm kèm điều kiện), rồi áp where
-// lên bản thắng. extra là cột tính thêm trên bản thắng; where được dùng tên của nó.
-// Cột raw thì đi tiếp ra kết quả, cột khác chỉ để where dùng.
-func firstWriteSQL(source, where string, extra extraColumn) string {
+// lên bản thắng. extras là các cột tính thêm trên bản thắng; where được dùng tên của
+// chúng. Cột raw thì đi tiếp ra kết quả, cột khác chỉ để where dùng.
+func firstWriteSQL(source, where string, extras ...extraColumn) string {
 	more, firstMore, raw := "", "", ""
-	if extra.name != "" {
-		more, firstMore = ", "+extra.expr, ", first.10 AS "+extra.name
-	}
-	if extra.name == "raw" {
-		raw = ", raw"
+	position := 9 // Số cột cố định đứng đầu tuple; cột thêm đánh số tiếp từ đó.
+	for _, extra := range extras {
+		if extra.name == "" {
+			continue // Bên gọi không cần cột này.
+		}
+		position++
+		more += ", " + extra.expr
+		firstMore += ", first." + strconv.Itoa(position) + " AS " + extra.name
+		if extra.name == "raw" {
+			raw = ", raw"
+		}
 	}
 	return `, first_write AS (
     SELECT event_id, argMin(

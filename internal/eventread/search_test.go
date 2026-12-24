@@ -1,6 +1,7 @@
 package eventread_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -82,5 +83,65 @@ func TestSearchSendsTheTimeLeft(t *testing.T) {
 				require.Equal(t, tt.want, u.Get("max_execution_time"))
 			}
 		})
+	}
+}
+
+// Lượt tìm của tệp xuất đọc kèm JSON OCSF, nên một lô có thể làm phản hồi quá 4 MiB.
+// Lỗi đó do cỡ dữ liệu: đọc lại cùng lô không bao giờ qua, nên lô giảm một nửa (LLD 9.9
+// mục 8.3).
+func TestSearchHalvesTheBatchWhenTheReplyIsTooLong(t *testing.T) {
+	huge := reply{body: eventRow(1) + strings.Repeat(" ", 4<<20)}
+	both, one, two := reply{body: eventRow(1) + eventRow(2)}, reply{body: eventRow(1)}, reply{body: eventRow(2)}
+	params := func(edit func(*eventread.SearchParams)) eventread.SearchParams {
+		return searchParams(func(p *eventread.SearchParams) {
+			p.From, p.WithRaw, p.Batch = testNow.Add(-time.Hour), true, 4 // Đúng một lát.
+			if edit != nil {
+				edit(p)
+			}
+		})
+	}
+	f := newFakeStore(t, both, huge, both, huge, one, one, two, two, reply{})
+	page, err := f.open(t).Search(t.Context(), params(nil))
+	require.NoError(t, err)
+	require.True(t, page.Complete)
+	require.Len(t, page.Events, 2)
+	require.True(t, page.Next.Time.IsZero())
+	var limits []string
+	for i := range f.queries {
+		if strings.Contains(f.queries[i].Get("query"), "LIMIT {limit:UInt32}") { // Câu lấy khoá của lô.
+			limits = append(limits, f.queries[i].Get("param_limit"))
+		}
+	}
+	require.Equal(t, []string{"4", "2", "1", "1", "1"}, limits)
+
+	// Một sự kiện một lô vẫn quá trần thì không còn cách chia: lỗi, và thử lại vô ích.
+	_, err = newFakeStore(t, one, huge).open(t).Search(t.Context(), params(func(p *eventread.SearchParams) { p.Batch = 1 }))
+	require.Error(t, err)
+	require.True(t, eventread.Broken(err), err)
+}
+
+// Kho từ chối câu đã dịch thì đọc lại vẫn lỗi; quá hạn hay lỗi khác của kho thì không.
+func TestBrokenTellsQueryFaultsFromStoreFaults(t *testing.T) {
+	for code, broken := range map[string]bool{"47": true, "386": true, "159": false, "202": false, "999": false} {
+		_, err := newFakeStore(t, reply{status: 500, exception: code}).open(t).Search(t.Context(), searchParams(nil))
+		require.Error(t, err)
+		require.Equal(t, broken, eventread.Broken(err), "mã %s", code)
+	}
+}
+
+// Tệp xuất chỉ lấy dòng ghi kho trước mốc chốt lúc tạo việc (LLD 9.9 mục 8.1), ở cả
+// câu lấy khoá lẫn câu chọn lần ghi đầu.
+func TestSearchStopsAtTheIngestMark(t *testing.T) {
+	row := reply{body: eventRow(1)}
+	f := newFakeStore(t, row, row)
+	mark := testNow.Add(-time.Minute)
+	_, err := f.open(t).Search(t.Context(), searchParams(func(p *eventread.SearchParams) {
+		p.From, p.IngestBefore = testNow.Add(-time.Hour), mark
+	}))
+	require.NoError(t, err)
+	require.Len(t, f.queries, 2)
+	for _, q := range f.queries {
+		require.Contains(t, q.Get("query"), "ingest_time < {ingest_before:DateTime64(3, 'UTC')}")
+		require.Equal(t, "2026-12-22 09:59:00.123", q.Get("param_ingest_before"))
 	}
 }

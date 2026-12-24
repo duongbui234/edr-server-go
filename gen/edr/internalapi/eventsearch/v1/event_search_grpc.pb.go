@@ -32,6 +32,9 @@ const (
 	EventSearchService_ListSavedQueries_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/ListSavedQueries"
 	EventSearchService_SaveQuery_FullMethodName        = "/edr.internal.eventsearch.v1.EventSearchService/SaveQuery"
 	EventSearchService_DeleteSavedQuery_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/DeleteSavedQuery"
+	EventSearchService_CreateExport_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/CreateExport"
+	EventSearchService_ListExports_FullMethodName      = "/edr.internal.eventsearch.v1.EventSearchService/ListExports"
+	EventSearchService_DownloadExport_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/DownloadExport"
 )
 
 // EventSearchServiceClient is the client API for EventSearchService service.
@@ -77,6 +80,20 @@ type EventSearchServiceClient interface {
 	SaveQuery(ctx context.Context, in *SaveQueryRequest, opts ...grpc.CallOption) (*SaveQueryResponse, error)
 	// DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
 	DeleteSavedQuery(ctx context.Context, in *DeleteSavedQueryRequest, opts ...grpc.CallOption) (*DeleteSavedQueryResponse, error)
+	// CreateExport ghi một lượt xuất tệp chạy nền (LLD 9.9 mục 8). Lỗi: INVALID_ARGUMENT khi
+	// định dạng, mốc thời gian hay khoảng giờ sai (câu không dịch được hoặc có stats thì
+	// EVENT_QUERY_INVALID); PERMISSION_DENIED cho Read-only; ALREADY_EXISTS
+	// EXPORT_IN_PROGRESS; UNAVAILABLE khi không đọc được mốc của kho, không ghi được kiểm
+	// toán hoặc Event Search không có PostgreSQL.
+	CreateExport(ctx context.Context, in *CreateExportRequest, opts ...grpc.CallOption) (*CreateExportResponse, error)
+	// ListExports trả các lượt xuất của người gọi còn trong 24 giờ. Lỗi: PERMISSION_DENIED,
+	// UNAVAILABLE.
+	ListExports(ctx context.Context, in *ListExportsRequest, opts ...grpc.CallOption) (*ListExportsResponse, error)
+	// DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
+	// data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED;
+	// NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
+	// chưa xong hay đã hỏng (EXPORT_NOT_READY); UNAVAILABLE.
+	DownloadExport(ctx context.Context, in *DownloadExportRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DownloadExportResponse], error)
 }
 
 type eventSearchServiceClient struct {
@@ -147,6 +164,45 @@ func (c *eventSearchServiceClient) DeleteSavedQuery(ctx context.Context, in *Del
 	return out, nil
 }
 
+func (c *eventSearchServiceClient) CreateExport(ctx context.Context, in *CreateExportRequest, opts ...grpc.CallOption) (*CreateExportResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateExportResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_CreateExport_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) ListExports(ctx context.Context, in *ListExportsRequest, opts ...grpc.CallOption) (*ListExportsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListExportsResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_ListExports_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) DownloadExport(ctx context.Context, in *DownloadExportRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DownloadExportResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &EventSearchService_ServiceDesc.Streams[0], EventSearchService_DownloadExport_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[DownloadExportRequest, DownloadExportResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type EventSearchService_DownloadExportClient = grpc.ServerStreamingClient[DownloadExportResponse]
+
 // EventSearchServiceServer is the server API for EventSearchService service.
 // All implementations must embed UnimplementedEventSearchServiceServer
 // for forward compatibility.
@@ -190,6 +246,20 @@ type EventSearchServiceServer interface {
 	SaveQuery(context.Context, *SaveQueryRequest) (*SaveQueryResponse, error)
 	// DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
 	DeleteSavedQuery(context.Context, *DeleteSavedQueryRequest) (*DeleteSavedQueryResponse, error)
+	// CreateExport ghi một lượt xuất tệp chạy nền (LLD 9.9 mục 8). Lỗi: INVALID_ARGUMENT khi
+	// định dạng, mốc thời gian hay khoảng giờ sai (câu không dịch được hoặc có stats thì
+	// EVENT_QUERY_INVALID); PERMISSION_DENIED cho Read-only; ALREADY_EXISTS
+	// EXPORT_IN_PROGRESS; UNAVAILABLE khi không đọc được mốc của kho, không ghi được kiểm
+	// toán hoặc Event Search không có PostgreSQL.
+	CreateExport(context.Context, *CreateExportRequest) (*CreateExportResponse, error)
+	// ListExports trả các lượt xuất của người gọi còn trong 24 giờ. Lỗi: PERMISSION_DENIED,
+	// UNAVAILABLE.
+	ListExports(context.Context, *ListExportsRequest) (*ListExportsResponse, error)
+	// DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
+	// data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED;
+	// NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
+	// chưa xong hay đã hỏng (EXPORT_NOT_READY); UNAVAILABLE.
+	DownloadExport(*DownloadExportRequest, grpc.ServerStreamingServer[DownloadExportResponse]) error
 	mustEmbedUnimplementedEventSearchServiceServer()
 }
 
@@ -217,6 +287,15 @@ func (UnimplementedEventSearchServiceServer) SaveQuery(context.Context, *SaveQue
 }
 func (UnimplementedEventSearchServiceServer) DeleteSavedQuery(context.Context, *DeleteSavedQueryRequest) (*DeleteSavedQueryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteSavedQuery not implemented")
+}
+func (UnimplementedEventSearchServiceServer) CreateExport(context.Context, *CreateExportRequest) (*CreateExportResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateExport not implemented")
+}
+func (UnimplementedEventSearchServiceServer) ListExports(context.Context, *ListExportsRequest) (*ListExportsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListExports not implemented")
+}
+func (UnimplementedEventSearchServiceServer) DownloadExport(*DownloadExportRequest, grpc.ServerStreamingServer[DownloadExportResponse]) error {
+	return status.Error(codes.Unimplemented, "method DownloadExport not implemented")
 }
 func (UnimplementedEventSearchServiceServer) mustEmbedUnimplementedEventSearchServiceServer() {}
 func (UnimplementedEventSearchServiceServer) testEmbeddedByValue()                            {}
@@ -347,6 +426,53 @@ func _EventSearchService_DeleteSavedQuery_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EventSearchService_CreateExport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateExportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).CreateExport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_CreateExport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).CreateExport(ctx, req.(*CreateExportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_ListExports_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListExportsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).ListExports(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_ListExports_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).ListExports(ctx, req.(*ListExportsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_DownloadExport_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(DownloadExportRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(EventSearchServiceServer).DownloadExport(m, &grpc.GenericServerStream[DownloadExportRequest, DownloadExportResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type EventSearchService_DownloadExportServer = grpc.ServerStreamingServer[DownloadExportResponse]
+
 // EventSearchService_ServiceDesc is the grpc.ServiceDesc for EventSearchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -378,7 +504,21 @@ var EventSearchService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "DeleteSavedQuery",
 			Handler:    _EventSearchService_DeleteSavedQuery_Handler,
 		},
+		{
+			MethodName: "CreateExport",
+			Handler:    _EventSearchService_CreateExport_Handler,
+		},
+		{
+			MethodName: "ListExports",
+			Handler:    _EventSearchService_ListExports_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "DownloadExport",
+			Handler:       _EventSearchService_DownloadExport_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "edr/internal/eventsearch/v1/event_search.proto",
 }

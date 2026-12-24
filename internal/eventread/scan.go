@@ -222,6 +222,27 @@ var faultCodes = []string{
 	"167", "168", "306", "427", // Câu quá sâu hoặc quá dài, mẫu so khớp không dịch được.
 }
 
+// Broken cho biết lỗi đọc kho mà đọc lại y như cũ vẫn gặp: kho từ chối câu đã dịch,
+// hoặc một phản hồi đã nhỏ nhất vẫn quá trần cỡ. Bên chạy nền dùng nó để bỏ việc
+// thay vì thử lại mãi.
+func Broken(err error) bool {
+	if errors.Is(err, errTooLong) {
+		return true
+	}
+	refused, ok := errors.AsType[*refusal](err)
+	return ok && slices.Contains(faultCodes, refused.code)
+}
+
+// tooBig cho biết lỗi do một câu đọc quá nhiều một lúc: phản hồi quá trần cỡ, hoặc câu
+// vượt trần bộ nhớ của chính nó. Cả kho hết bộ nhớ thì không tính.
+func tooBig(err error) bool {
+	if errors.Is(err, errTooLong) {
+		return true
+	}
+	refused, ok := errors.AsType[*refusal](err)
+	return ok && refused.perQuery
+}
+
 // scanFault đổi lỗi đọc kho thành loại mà vòng chạy cần phân biệt (LLD 06.16 mục 6.3).
 func scanFault(err error) error {
 	if errors.Is(err, ErrQueryTimeout) || errors.Is(err, errTooLong) {

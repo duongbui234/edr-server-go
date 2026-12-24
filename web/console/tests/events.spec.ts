@@ -313,3 +313,78 @@ test("Read-only xem và chạy truy vấn chia sẻ, không lưu, sửa hay xoá
   await page.getByRole("button", { name: "Tải tệp bằng certutil" }).click();
   await expect(page).toHaveURL(/q=process\.name/);
 });
+
+// Một việc xuất như API trả; mặc định đang chạy.
+const exportJob = (over: object = {}) => ({
+  job_id: "7a1f3c52-9d84-4b6e-a1c5-0e2f8b7d6a91", query: `status_id=2 edr.agent_id=${agentID}`,
+  from: "2026-12-19T00:00:00.000Z", to: "2026-12-19T02:00:00.000Z", time_basis: "event", format: "jsonl",
+  state: "running", row_count: 1000, created_at: "2026-12-19T02:00:05.000Z", ...over,
+});
+const exportPaths = /\/api\/v1\/events\/exports$/;
+
+test("Xuất tạo việc chạy nền; trang Tệp xuất tự cập nhật tới khi tải được và nói vì sao việc khác hỏng", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await page.route("**/api/v1/events/search", (route) => route.fulfill({ json: found([item]) }));
+  const creates: { body: unknown; csrf: string | undefined }[] = [];
+  let lists = 0;
+  await page.route(exportPaths, (route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      creates.push({ body: request.postDataJSON(), csrf: request.headers()["x-csrf-token"] });
+      return creates.length === 1 ? route.fulfill({ status: 201, json: exportJob({ state: "queued", row_count: 0 }) })
+        : route.fulfill({ status: 409, json: { code: "EXPORT_IN_PROGRESS" } });
+    }
+    lists += 1;
+    const failed = exportJob({ job_id: "3f0d5a1b-7c2e-4a9d-8b6f-2e1c4d5a6b7c", query: "", format: "csv", state: "failed",
+      reason: "EXPORT_TOO_LARGE", row_count: 0, expires_at: "2026-12-20T01:00:00.000Z" });
+    const current = lists === 1 ? exportJob()
+      : exportJob({ state: "done", row_count: 1234, expires_at: "2026-12-20T02:00:30.000Z" });
+    return route.fulfill({ json: { items: [current, failed] } });
+  });
+  const search = `/events?q=status_id%3D2&agent_id=${agentID}&from=2026-12-19T00%3A00%3A00.000Z&to=2026-12-19T02%3A00%3A00.000Z`;
+
+  await page.goto(search);
+  await page.getByRole("button", { name: "Xuất", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Xuất kết quả ra tệp" });
+  await expect(dialog).toContainText(`(status_id=2) edr.agent_id=${agentID}`); // Ngoặc để OR không tách khỏi bộ lọc.
+  await dialog.getByRole("radio", { name: /JSON Lines/ }).check();
+  await dialog.getByRole("button", { name: "Tạo tệp" }).click();
+
+  await expect(page.getByRole("heading", { name: "Tệp xuất" })).toBeVisible();
+  expect(creates).toEqual([{ csrf: "a".repeat(43), body: {
+    query: `(status_id=2) edr.agent_id=${agentID}`, format: "jsonl",
+    from: "2026-12-19T00:00:00.000Z", to: "2026-12-19T02:00:00.000Z",
+  } }]);
+  const rows = page.getByRole("group", { name: "Danh sách tệp xuất" }).getByRole("row");
+  await expect(rows.nth(1)).toContainText("Đang xuất");
+  await expect(rows.nth(1)).toContainText("1.000");
+  await expect(rows.nth(1).getByRole("link")).toHaveCount(0);
+  await expect(rows.nth(2)).toContainText("Mọi sự kiện");
+  await expect(rows.nth(2)).toContainText("Có hơn 100.000 sự kiện.");
+  // Trang tự hỏi lại khi còn việc đang chạy.
+  await expect(rows.nth(1)).toContainText("Xong");
+  await expect(rows.nth(1)).toContainText("1.234");
+  await expect(rows.nth(1).getByRole("link", { name: /^Tải tệp/ }))
+    .toHaveAttribute("href", `/api/v1/events/exports/${exportJob().job_id}/file`);
+
+  await page.goto(search);
+  await page.getByRole("button", { name: "Xuất", exact: true }).click();
+  await dialog.getByRole("button", { name: "Tạo tệp" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Bạn còn một việc xuất chưa xong.");
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("Read-only không thấy nút Xuất và không xem được Tệp xuất", async ({ page }) => {
+  await authenticate(page);
+  await page.route("**/api/v1/events/search", (route) => route.fulfill({ json: found([item]) }));
+  let asked = 0;
+  await page.route(exportPaths, (route) => { asked += 1; return route.fulfill({ status: 403, json: { code: "FORBIDDEN" } }); });
+  await page.goto("/events");
+  await expect(page.getByRole("row").filter({ hasText: eventID })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Xuất", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Tệp xuất" })).toHaveCount(0);
+  await page.goto("/events/exports");
+  await expect(page.getByRole("alert")).toContainText("Bạn không có quyền xuất tệp.");
+  expect(asked).toBe(0);
+});

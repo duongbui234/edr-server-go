@@ -12,6 +12,7 @@ import {
   type EventItem,
 } from "../events/contracts";
 import { CountTable } from "../events/count-table";
+import { ExportDialog, useCanExport } from "../events/export-dialog";
 import { EventFilters } from "../events/filters";
 import { rangeSeconds, savedFilters, type SavedQuery } from "../events/saved";
 import { SavedQueries, SavedQueryDialog, useCanSaveQueries, type SavedAction } from "../events/saved-queries";
@@ -38,6 +39,8 @@ function EventList() {
   const { request } = useAuth();
   const canWriteRules = useCanWriteRules();
   const canSaveQueries = useCanSaveQueries();
+  const canExport = useCanExport();
+  const [exporting, setExporting] = useState<URLSearchParams | null>(null);
   const [savedAction, setSavedAction] = useState<SavedAction | null>(null);
   const [savedNotice, setSavedNotice] = useState("");
   const [params, setParams] = useSearchParams();
@@ -75,6 +78,9 @@ function EventList() {
   // Câu đang xem, đã ghép bộ lọc bản cài và loại: dùng cho Tạo luật và Lưu.
   const mergedQuery = ruleQueryFromSearch(filters);
 
+  // Chỉ xuất được khi đang xem một danh sách: câu đếm và nhóm của bảng đếm có phần stats, không ra tệp.
+  const exportable = canExport && !failed && !counts && !groupField && !!last;
+
   // Mở một truy vấn đã lưu là tìm ngay với câu và khoảng giờ của nó. Chỉ thao tác thật
   // của người dùng mới gia hạn phiên.
   function openSaved(saved: SavedQuery, trusted: boolean) {
@@ -86,18 +92,23 @@ function EventList() {
   return <section aria-labelledby="page-heading" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h1 id="page-heading" tabIndex={-1} className="page-title">Sự kiện</h1>
-      {mergedQuery && !failed && <div className="flex gap-2">
-        {canSaveQueries && <Button variant="outline" onClick={() => {
-          setSavedNotice("");
-          setSavedAction({
-            kind: "create", query: mergedQuery, range: rangeSeconds(filters, Date.now()),
-            basis: filters.get("time_basis") === "received" ? "received" : "event",
-          });
-        }}>Lưu</Button>}
-        {canWriteRules &&
-          <Link className={buttonVariants({ variant: "outline" })} to={`/rules/new?${new URLSearchParams({ query: mergedQuery })}`}>Tạo luật</Link>}
-      </div>}
+      <div className="flex flex-wrap items-center gap-2">
+        {canExport && <Link className="text-sm text-primary underline" to="/events/exports">Tệp xuất</Link>}
+        {exportable && <Button variant="outline" onClick={() => setExporting(filters)}>Xuất</Button>}
+        {mergedQuery && !failed && <>
+          {canSaveQueries && <Button variant="outline" onClick={() => {
+            setSavedNotice("");
+            setSavedAction({
+              kind: "create", query: mergedQuery, range: rangeSeconds(filters, Date.now()),
+              basis: filters.get("time_basis") === "received" ? "received" : "event",
+            });
+          }}>Lưu</Button>}
+          {canWriteRules &&
+            <Link className={buttonVariants({ variant: "outline" })} to={`/rules/new?${new URLSearchParams({ query: mergedQuery })}`}>Tạo luật</Link>}
+        </>}
+      </div>
     </div>
+    <ExportDialog params={exporting} onClose={() => setExporting(null)} />
     <EventFilters key={params.toString()} params={params} problems={problems} onApply={(next) => {
       if (next.toString() === params.toString()) void queryClient.resetQueries({ queryKey });
       else setParams(next);

@@ -78,6 +78,8 @@
 
 **Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Hai hành động mới `saved_queries.write`, `events.export`. (2) Tuyến tìm, truy vấn đã lưu, xuất tệp và cây tiến trình; thân tối đa 64 KiB. Sửa theo: mục 1.2, 3. Chưa sửa theo: khối Protobuf mục 3 và mã, làm ở ticket 30–35.
 
+**Thay đổi 24/12/2026** Ticket 33 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [LLD 9.9 mục 8 và 10](09-09-tra-cuu-nang-cao.md): xuất tệp chạy nền. Sửa theo: mục 3 (đoạn "Phạm vi sau khôi phục", danh sách tuyến và ba RPC trong khối Protobuf Event Search); giải quyết phần "danh tính của tác vụ xuất" của dòng 22/12/2026. Chưa sửa theo: tuyến huỷ, sửa ở ticket 34.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -216,7 +218,7 @@ Từ đây, số Q như “Q17” hay “Q50” là câu hỏi đã chốt trong
 
 Tình trạng thu thập từ chối query string hoặc thân yêu cầu với 400. Agent Management dùng `GetReceiveGapCounts` để đếm khoảng theo nhóm hiện tại của bản cài. Phản hồi 200 có `agent` và `receive_gaps` (`[]` nếu không có khoảng, `null` nếu lỗi đọc). Mỗi loại khoảng có `kind`, `gaps`, `known_records` và `unknown_gaps`. Chặng `agent` lấy số bản ghi, byte payload chờ gửi (`pending_payload_bytes`) và tuổi chờ lâu nhất từ `Status` qua Event Search, chỉ trong các nhóm phiên được xem; thiếu số đo thì `no_data`. Chỉ tài khoản có quyền toàn bộ nhóm nhận thêm `normalize`, `storage` và `dlq` từ Event Search qua mTLS. Mỗi chặng có `status` là `no_data`, `degraded`, `slow` hoặc `normal`; trường số đo có thể vắng. Các số nguyên 64 bit là chuỗi thập phân. Khi Prometheus dừng, phản hồi vẫn có số khoảng thiếu đọc được và trạng thái `no_data` cho những chặng phụ thuộc Prometheus. Bộ đếm ticket 21 có mã lỗi theo chặng; topic/partition/offset của bản ghi lỗi chỉ ở log vận hành.
 
-**Phạm vi sau khôi phục (Q50).** Sau `Check`, mỗi lượt đọc sự kiện (kể cả từng trang, đếm, chi tiết và lần ghi kho cuối) API Gateway gọi `GetUplinkHolds` qua mTLS đến Agent Management. Ở Phase 2, chỉ danh tính API Gateway được gọi cho các thao tác đọc tương ứng. Từ Phase 3, danh tính `detection-engine` cũng được gọi RPC này trước mỗi lượt quét, và không được gọi RPC nào khác của Agent Management ([06.16 mục 10](16-detection-engine-va-luat.md)). Tác vụ xuất dùng cùng RPC; danh tính của nó chốt theo [06.4 việc mở 11](04-luoc-do-su-kien.md). RPC trả một ảnh chụp đầy đủ phạm vi bị chặn sau khôi phục của luồng sự kiện theo [06.1](01-giao-tiep-agent-server.md), gồm Agent, luồng, epoch cụ thể hoặc mọi epoch và hai cận đóng. Dùng hex như 06.4 khi chuyển epoch sang ClickHouse. Phải có dấu hoàn tất, kể cả khi tập rỗng. Không lọc theo nhóm hiện tại của Máy.
+**Phạm vi sau khôi phục (Q50).** Sau `Check`, mỗi lượt đọc sự kiện (kể cả từng trang, đếm, chi tiết và lần ghi kho cuối) API Gateway gọi `GetUplinkHolds` qua mTLS đến Agent Management. Ở Phase 2, chỉ danh tính API Gateway được gọi cho các thao tác đọc tương ứng. Từ Phase 3, danh tính `detection-engine` cũng được gọi RPC này trước mỗi lượt quét, và không được gọi RPC nào khác của Agent Management ([06.16 mục 10](16-detection-engine-va-luat.md)). Việc xuất tệp chạy nền không có lời gọi nào của người dùng đi kèm, nên Event Search tự gọi cùng RPC bằng danh tính `event-search`, cũng chỉ được gọi RPC này ([LLD 9.9 mục 8](09-09-tra-cuu-nang-cao.md)). RPC trả một ảnh chụp đầy đủ phạm vi bị chặn sau khôi phục của luồng sự kiện theo [06.1](01-giao-tiep-agent-server.md), gồm Agent, luồng, epoch cụ thể hoặc mọi epoch và hai cận đóng. Dùng hex như 06.4 khi chuyển epoch sang ClickHouse. Phải có dấu hoàn tất, kể cả khi tập rỗng. Không lọc theo nhóm hiện tại của Máy.
 
 API Gateway chuyển tập này trong ngữ cảnh nội bộ của đúng yêu cầu tới Event Search. Không nhận từ trình duyệt, không nhúng trong cursor, không dùng cache hay trả phạm vi cho client. Nếu thiếu, lỗi, vượt giới hạn 1.024 khoảng của lab hoặc không áp dụng được toàn bộ, trả 503 cho phần đọc sự kiện. Event Search áp [06.4 mục 5](04-luoc-do-su-kien.md) trước khi trả dữ liệu và vẫn ghi bằng chứng khi bật kiểm toán.
 
@@ -235,7 +237,7 @@ Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-man
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
 - `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Tuyến tìm, truy vấn đã lưu và xuất tệp cũng nhận tối đa 64 KiB. Các tuyến khác giữ mức 8 KiB.
-- Tra cứu nâng cao (Phase 3, Đợt 5; đã chạy `POST /events/search` và bốn tuyến truy vấn đã lưu, phần còn lại chưa): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}?version=` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
+- Tra cứu nâng cao (Phase 3, Đợt 5; đã chạy `POST /events/search`, bốn tuyến truy vấn đã lưu, tạo, liệt kê và tải tệp xuất; huỷ tệp và cây tiến trình chưa): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}?version=` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
 
 ### Protobuf: API Gateway ↔ Event Search
 
@@ -288,6 +290,20 @@ service EventSearchService {
   rpc SaveQuery(SaveQueryRequest) returns (SaveQueryResponse);
   // DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
   rpc DeleteSavedQuery(DeleteSavedQueryRequest) returns (DeleteSavedQueryResponse);
+  // CreateExport ghi một lượt xuất tệp chạy nền (LLD 9.9 mục 8). Lỗi: INVALID_ARGUMENT khi
+  // định dạng, mốc thời gian hay khoảng giờ sai (câu không dịch được hoặc có stats thì
+  // EVENT_QUERY_INVALID); PERMISSION_DENIED cho Read-only; ALREADY_EXISTS
+  // EXPORT_IN_PROGRESS; UNAVAILABLE khi không đọc được mốc của kho, không ghi được kiểm
+  // toán hoặc Event Search không có PostgreSQL.
+  rpc CreateExport(CreateExportRequest) returns (CreateExportResponse);
+  // ListExports trả các lượt xuất của người gọi còn trong 24 giờ. Lỗi: PERMISSION_DENIED,
+  // UNAVAILABLE.
+  rpc ListExports(ListExportsRequest) returns (ListExportsResponse);
+  // DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
+  // data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED;
+  // NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
+  // chưa xong hay đã hỏng (EXPORT_NOT_READY); UNAVAILABLE.
+  rpc DownloadExport(DownloadExportRequest) returns (stream DownloadExportResponse);
 }
 
 // Một lượt đọc: danh tính đã kiểm, ảnh chụp chặn và đúng một loại truy vấn.
@@ -401,6 +417,47 @@ message DeleteSavedQueryRequest {
 
 // Đã xoá.
 message DeleteSavedQueryResponse {}
+
+// Một lượt xuất tệp (LLD 9.9 mục 8).
+message ExportJob {
+  string job_id = 1;
+  string query = 2; // Câu đã ghép các ô lọc; rỗng là mọi sự kiện trong khoảng.
+  google.protobuf.Timestamp from = 3; // Khoảng đã chốt lúc tạo.
+  google.protobuf.Timestamp to = 4;
+  string time_basis = 5; // event hoặc received.
+  string format = 6; // csv hoặc jsonl.
+  string state = 7; // queued, running, done, failed hoặc cancelled.
+  string reason = 8; // Mã lý do khi failed, ví dụ EXPORT_TOO_LARGE.
+  int64 row_count = 9; // Số sự kiện đã ghi vào tệp.
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp expires_at = 11; // Vắng khi việc chưa kết thúc.
+}
+
+message CreateExportRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi nhóm của nó được chốt vào việc.
+  string query = 2; // Câu pipe, Console đã ghép ô bản cài và loại.
+  google.protobuf.Timestamp from = 3; // Vắng: 24 giờ trước to.
+  google.protobuf.Timestamp to = 4; // Vắng: lúc nhận yêu cầu.
+  string time_basis = 5; // event (mặc định) hoặc received.
+  string format = 6; // csv hoặc jsonl.
+}
+message CreateExportResponse {
+  ExportJob job = 1;
+}
+message ListExportsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+}
+message ListExportsResponse {
+  repeated ExportJob items = 1; // Mới tạo trước, tối đa 100.
+}
+message DownloadExportRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Chỉ chủ việc tải được.
+  string job_id = 2;
+}
+message DownloadExportResponse {
+  ExportJob job = 1; // Chỉ có ở phần đầu.
+  bytes data = 2; // Một đoạn của tệp đã giải nén, tối đa 256 KiB.
+}
 
 // Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.
 message ReadCollectionRequest {

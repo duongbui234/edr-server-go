@@ -787,6 +787,10 @@ services:
       # SCRAM chỉ ghi được topic đó. Không depends_on redpanda-config: Redpanda
       # chưa lên thì tra cứu vẫn chạy và bản sao nằm chờ trong PostgreSQL.
       EDR_EVENT_SEARCH_KAFKA_BROKERS: redpanda:9092
+      # Worker xuất tệp hỏi Agent Management phạm vi đang bị chặn bằng cặp khoá trong
+      # thư mục client/ của volume danh tính (LLD 9.9 mục 8.1). Không depends_on:
+      # Agent Management chưa lên thì việc xuất chờ, tra cứu vẫn chạy.
+      EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR: agent-management:8080
       EDR_KAFKA_USER: event-search
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt
