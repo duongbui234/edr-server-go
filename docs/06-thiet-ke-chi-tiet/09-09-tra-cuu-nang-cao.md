@@ -1,6 +1,6 @@
 # LLD luồng 9.9 · Tra cứu nâng cao
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6), truy vấn đã lưu (mục 7), xuất tệp (mục 8) đã có mã; phần dừng, huỷ và dọn tệp của mục 8, cây tiến trình (mục 9) và giờ tạo tiến trình cha (mục 9.1) đã có mã. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6), truy vấn đã lưu (mục 7), xuất tệp (mục 8) đã có mã; phần dừng, huỷ và dọn tệp của mục 8, cây tiến trình (mục 9), giờ tạo tiến trình cha (mục 9.1) và số đo (mục 12) đã có mã. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q27–Q32 (người dùng, 24/12/2026) cho Đợt 5 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
@@ -17,6 +17,8 @@
 **Thay đổi 24/12/2026** Ticket 35 (cây tiến trình), không đổi quyết định nào ở mục 1; năm điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) Thêm loại liên kết `NOT_SEARCHED`: cha chưa tìm vì quá 10 tầng hay hết giờ, khác với `MISSING` là đã tìm mà không thấy. (2) Tiến trình của sự kiện không có sự kiện khởi chạy thì chỉ tìm con khởi chạy từ giờ của sự kiện đang xem, vì không biết nó ra đời lúc nào. (3) Đọc thêm một tầng dưới tầng con thứ ba để biết còn con chưa hiện. (4) Sự kiện mẫu của cảnh báo chỉ có liên kết cây ở sự kiện loại tiến trình (danh sách chỉ biết loại); loại khác mở từ trang chi tiết. (5) Lượt xem không trả được cây (không thấy, `EVENT_NO_PROCESS`) vẫn ghi kiểm toán, kết quả `failure`. Sửa theo: mục 9.2, 9.3, 10, 11; 06.23 mục 3; 04.3 mục 9.9, 9.12; 06.16 mục 13. Chưa sửa theo: không.
 
 **Thay đổi 24/12/2026** Ticket 36 (giờ tạo của tiến trình cha), không đổi quyết định nào ở mục 1; ba điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) Con ghi giờ tạo của cha mà không có lần khởi chạy nào khớp đúng giờ đó thì ghi "thiếu", không đoán sang lần khởi chạy cũ hơn: nó chắc chắn là tiến trình khác. (2) Lần khởi chạy của cha không ghi giờ tạo của chính nó thì không loại được, vẫn nối là suy đoán. (3) Tiến trình đang xem không có sự kiện khởi chạy thì bỏ con ghi cha ra đời sau giờ của sự kiện đang xem. Sửa theo: Trạng thái, mục 9.2; 06.1, 06.4 mẫu đối chiếu 2B, 04.3 mục 9.9, `lab/mtls/uplink.proto`. Chưa sửa theo: không.
+
+**Thay đổi 24/12/2026** Ticket 37 (nghiệm thu Đợt 5), không đổi quyết định nào ở mục 1; sửa theo code review cả đợt và số đo. Các điểm người viết chốt, chờ người dùng xem ở PR Đợt 5. (1) Đếm: sau khi kho hết bộ nhớ, chỉ thử lát dài gấp đôi sau tám lát đạt liền nhau; trước đó cứ một câu đạt là một câu hỏng và đếm mọi sự kiện của 24 giờ quá hạn. (2) Cây: câu chọn ứng viên gộp bản gửi lại; thêm lượt đọc giờ kết thúc cho các nút cha. (3) `EventCounts` thêm `from`, `to`; bấm một nhóm thì tìm đúng khoảng đã đếm. (4) Đã làm các số đo của mục 12. (5) Việc xuất: lượt dọn chạy riêng, không chờ việc đang xuất; việc không đọc lại được nhóm hay khoảng chặn thì hỏng ngay. Sửa theo: Trạng thái, mục 3, 6, 9.2, 10, 12, 16; 06.23 mục 3; 04.3 mục 8.1, 9.9, 11.5. Chưa sửa theo: không.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -104,6 +106,7 @@ ALTER TABLE edr.events
 
 - **Chi phí** đo trên 1 triệu sự kiện: kho lớn thêm 7,0% (376,8 so với 352,2 MiB), mỗi sự kiện tốn thêm khoảng 4 micro giây lúc ghi. Trên 240.000 dòng, bốn cột đã so (`process_name`, `process_cmd_line`, `process_pid`, `dst_ip`) không lệch dòng nào so với đọc từ JSON.
 - **Đo lại khi viết mã** (ticket 29, 24/12/2026; 17,28 triệu sự kiện khởi chạy tiến trình trong 24 giờ, dòng lệnh gần như không trùng nhau, tài khoản `edr_event_search`): tìm một chuỗi trong dòng lệnh mất 0,34–0,51 giây trên cột, 3,2 giây khi đọc JSON; ghi thêm khoảng 2 micro giây mỗi sự kiện. Dung lượng tăng 22% (3,06 so với khoảng 2,5 GiB), trong đó `process_cmd_line` chiếm 438 trên 564 MiB của tám cột: mức tăng phụ thuộc dòng lệnh lặp lại nhiều hay ít, nên khi tính đĩa lấy 7–22%.
+- **Đo lại qua API khi nghiệm thu** (ticket 37, 24/12/2026; cùng cỡ dữ liệu, đường `POST /events/search` của lab, ba lượt mỗi ca): tìm chuỗi trong `process.cmd_line` (cột) mất 0,05 giây cho 1 giờ, 0,17 giây cho 6 giờ, 0,43–0,45 giây cho 24 giờ; tìm theo `process.user.name` (đọc JSON) mất 0,15–0,18, 0,77–0,88 và 2,9–3,3 giây. Nhân lên 7 ngày: khoảng 3 giây trên cột và 22 giây trên JSON, sát hạn 30 giây.
 - **JSON hỏng không làm lỗi lần ghi.** `JSONExtract` trả NULL khi không đọc được; đã thử với JSON cụt và sai kiểu qua đúng đường `events_raw`.
 - `internal/pipe` đổi tám trường này từ đọc JSON sang đọc cột. Luật phát hiện dùng chung nên cũng nhanh lên, kết quả không đổi.
 - `eligible` trong `internal/eventread` dùng `SELECT e.*`, mà `*` không gồm cột MATERIALIZED. Phải ghi thêm tên tám cột ở đó; thiếu thì câu lỗi `UNKNOWN_IDENTIFIER`.
@@ -198,7 +201,8 @@ ORDER BY n DESC, value
 LIMIT 20001
 ```
 
-- Lát bắt đầu ở 10 phút, dài gấp đôi khi xong dưới 0,5 giây, ngắn một nửa khi quá bộ nhớ, từ 1 phút tới 6 giờ. Đo: 10 phút (120.000 sự kiện) mất dưới 0,1 giây và khoảng 100 MiB; 1 giờ vượt trần 256 MiB. Đếm mọi sự kiện của 24 giờ vì vậy mất khoảng 8 giây.
+- Lát bắt đầu ở 10 phút, dài gấp đôi khi xong dưới 0,5 giây, ngắn một nửa khi quá bộ nhớ, từ 1 phút tới 6 giờ. Sau khi quá bộ nhớ, chỉ thử dài gấp đôi sau tám lát đạt liền nhau: thử lại ngay thì cứ một câu đạt là một câu hỏng.
+- **Đo lại qua API khi nghiệm thu** (ticket 37, 24/12/2026; 17,28 triệu sự kiện trong 24 giờ, `stats count by process.name`): 10 phút mất 0,11–0,15 giây, 1 giờ 0,83–0,96 giây, 24 giờ 17,3–17,8 giây. Câu đếm chạy thật dùng gần hết trần 256 MiB ở lát 20 phút, nặng hơn câu thử ở mục 17 (ước 8 giây cho 24 giờ). Đếm mọi sự kiện của 7 ngày ở mức này quá hạn 30 giây, trả `EVENT_QUERY_TIMEOUT`. Câu có điều kiện hiếm khớp (`process.cmd_line="*urlcache*"`, đếm theo `device.hostname`) mất 0,9–1,0 giây cho 24 giờ.
 - Chuỗi đổi về chữ thường và cắt ở 512 ký tự, giống trường gộp của luật đếm. Khác trường gộp ở chỗ trường vắng mặt vẫn là NULL, không thành chuỗi rỗng, để đếm được số sự kiện không có trường.
 - Trả tối đa 1.000 nhóm lớn nhất, kèm tổng số nhóm, tổng số sự kiện và số sự kiện không có trường. Quá 20.000 nhóm thì trả 400 `EVENT_TOO_MANY_GROUPS`: chọn trường ít giá trị hơn hoặc lọc thêm. Phản hồi của kho cho câu đếm có trần riêng 32 MiB (20.000 giá trị dài 512 ký tự vượt trần 4 MiB chung); vượt cũng trả lỗi đó.
 - **Hết giờ thì báo lỗi, không trả số dở.** Một danh sách thiếu vẫn dùng được khi ghi rõ là thiếu; một số đếm thiếu thì sai.
@@ -385,6 +389,7 @@ VRL đổi thành `process.parent_process.created_time`, và trường này vào
 | 2 | Lên cha, từng tầng. Con ghi giờ tạo của cha thì tìm lần khởi chạy của PID đó trong khoảng ±5 phút quanh giờ ấy: khớp đúng giờ tạo là liên kết **chắc chắn**; không khớp thì chỉ còn nhận lần khởi chạy không ghi giờ tạo trong khoảng đó (**suy đoán**), không đoán rộng hơn. Con không ghi giờ tạo của cha thì lấy lần khởi chạy gần nhất của PID trong 1 giờ, rồi 24 giờ, rồi 7 ngày trước con: **suy đoán** | 10 tầng, PID 0, hoặc không thấy |
 | 3 | Bỏ ứng viên đã kết thúc trước khi con ra đời: đó là tiến trình khác dùng cùng PID | |
 | 4 | Xuống con, từng tầng: các lần khởi chạy có PID cha thuộc tầng trên, từ lúc cha ra đời tới lúc cha kết thúc hoặc PID được dùng lại. Con ghi giờ tạo của cha và nút cha có giờ tạo thì chỉ giờ đó quyết định: khớp là con (**chắc chắn**), lệch là con của tiến trình khác. Tầng chạm `LIMIT 1000` ứng viên thì `truncated`. Đọc thêm một tầng dưới tầng thứ ba để biết còn con chưa hiện | 3 tầng, hoặc 200 nút |
+| 5 | Ghi giờ kết thúc cho các nút cha: một câu đọc sự kiện của các PID đó từ khi nút già nhất ra đời | Câu chạm 1.000 ứng viên thì không ghi |
 
 Mỗi tầng một câu:
 
@@ -396,6 +401,7 @@ Mỗi tầng một câu:
     AND agent_id = {agent:UUID} AND class_uid = 1007
     AND time >= {from:DateTime64(3, 'UTC')} AND time < {to:DateTime64(3, 'UTC')}
     AND (process_pid IN {pids:Array(Int64)} OR ({children:Bool} AND parent_pid IN {pids:Array(Int64)})) -- Lần chạy, lần kết thúc của chính PID; và con của nó.
+  GROUP BY event_id, time -- Bản gửi lại không chiếm chỗ trong LIMIT.
   ORDER BY if({children:Bool}, 1, -1) * toUnixTimestamp64Milli(time) -- Lên cha: gần con nhất trước. Xuống con: sớm nhất trước.
   LIMIT 1000
 ), first_write AS (
@@ -421,7 +427,7 @@ ORDER BY time_ms, event_id
 
 `parent_created_ms` bằng 0 (Agent cũ, hay nguồn không có) thì mọi liên kết của sự kiện đó là suy đoán. Một câu nhận phản hồi tối đa 16 MiB, vì 1.000 dòng lệnh dài 2.048 ký tự sau khi JSON thoát ký tự có thể vượt 4 MiB.
 
-Đo trên một ngày dữ liệu: một câu 0,1–0,2 giây với cột riêng, 0,95 giây khi đọc JSON. Cả cây có 15 giây; hết giờ thì trả phần đã dựng, tầng chưa đọc ghi "chưa tìm".
+Đo trên một ngày dữ liệu: một câu 0,1–0,2 giây với cột riêng, 0,95 giây khi đọc JSON; cả cây 15 nút (10 tầng cha, có con) qua API mất 0,8–1,0 giây (ticket 37). Cả cây có 15 giây; hết giờ thì trả phần đã dựng, tầng chưa đọc ghi "chưa tìm".
 
 ### 9.3 Hiện chỗ thiếu
 
@@ -433,7 +439,7 @@ Máy cài lại Agent là một bản cài khác; cây không đi qua ranh giớ
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
 | --- | --- | --- |
-| `POST /events/search` | `events.read`, có CSRF | Thân `query`, `from`, `to`, `time_basis`, `agent_id`, `class_uid`, `limit`, `cursor`, `group` (`field`, `value`; vắng `value` là nhóm không có trường). Trả danh sách hoặc bảng đếm. Dùng POST vì câu dài tới 8.192 ký tự |
+| `POST /events/search` | `events.read`, có CSRF | Thân `query`, `from`, `to`, `time_basis`, `agent_id`, `class_uid`, `limit`, `cursor`, `group` (`field`, `value`; vắng `value` là nhóm không có trường). Trả danh sách hoặc bảng đếm; bảng đếm kèm khoảng đã đếm (`from`, `to`). Dùng POST vì câu dài tới 8.192 ký tự |
 | `GET /events/{event_id}/process-tree?event_time=` | `events.read` | Cây của mục 9 |
 | `GET /saved-queries` | `events.read` | Của mình và được chia sẻ |
 | `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` | `saved_queries.write`, có CSRF | `PUT` gửi `version` trong thân, `DELETE` gửi ở `?version=`; lệch thì 409 `SAVED_QUERY_CHANGED`. Trùng tên: 409 `SAVED_QUERY_NAME_TAKEN`; quá 100: 409 `SAVED_QUERY_LIMIT` |
@@ -482,6 +488,8 @@ message EventCounts {
   int64 total_groups = 3;
   int64 total_events = 4;
   int64 missing = 5;                                   // Sự kiện khớp mà không có trường này.
+  google.protobuf.Timestamp from = 6;                  // Khoảng đã đếm, kể cả khi là mặc định.
+  google.protobuf.Timestamp to = 7;                    // Cận trên, không tính chính nó.
 }
 message EventCount { string value = 1; int64 count = 2; }
 
@@ -524,7 +532,7 @@ Khối trên là phác thảo; ticket đầu tiên dùng tới RPC nào thì vi�
 | `EDR_EVENT_SEARCH_EXPORT_MAX_BYTES` | 2 GiB | Trần tổng tệp đang giữ; đặt bằng số byte |
 | `EDR_EVENT_SEARCH_EXPORT_TTL` | 24h | Thời gian giữ tệp |
 
-Số đo: `edr_event_search_query_seconds{kind}` với `kind` là `search`, `stats`, `tree`, `export`; `edr_event_search_incomplete_total{kind}`; `edr_event_export_jobs{state}`; `edr_event_export_stored_bytes`. Hồ sơ `edr_event_search` nâng số câu cùng lúc từ 8 lên 10, chừa chỗ cho việc xuất.
+Số đo: `edr_event_search_query_seconds{kind}` với `kind` là `search`, `stats`, `tree`, `export`; `edr_event_search_incomplete_total{kind}`; `edr_event_export_jobs{state}`; `edr_event_export_stored_bytes`. Với `export`, mỗi mẫu là một lượt đọc kho của việc xuất, không phải cả việc. Hồ sơ `edr_event_search` nâng số câu cùng lúc từ 8 lên 10, chừa chỗ cho việc xuất.
 
 **Thứ tự triển khai:** migration ClickHouse `00003`; Vector có trường mới; migration PostgreSQL của Event Search; cấp chứng chỉ client cho Event Search và cho phép nó gọi `GetUplinkHolds` ở Agent Management; Event Search và Detection engine; Identity & Access; API Gateway cùng Console.
 
@@ -580,7 +588,7 @@ Số đo: `edr_event_search_query_seconds{kind}` với `kind` là `search`, `sta
 | 1 | **Bảy điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 24/12/2026): duyệt cả bảy. | Mục 1.2 | Người dùng | Trước khi chia ticket |
 | 2 | **Agent thật có gửi được giờ tạo của tiến trình cha không.** Chưa có Agent thật để hỏi; Agent giả lập gửi được. Không có thì cây chỉ có liên kết suy đoán. | Q32 | Đội Agent | Khi có Agent thật |
 | 3 | **Huỷ câu khi hết giờ.** Thiết lập ở mục 5.2 chưa thử thành công (mục 17). **Đã chốt** (kết quả thử của review, 24/12/2026): đóng kết nối không dừng được câu qua HTTPS; gửi `max_execution_time` theo từng câu (mục 5.2). | Mục 5.2, 17 | Dev backend | Bước 2 |
-| 4 | **Số đo trên dữ liệu thật.** Các số ở mục 3, 6 và 9 đo trên một ngày dữ liệu tổng hợp ở máy phát triển, tính 7 ngày bằng phép nhân. | Mục 3 | Dev backend | Bước 7 |
+| 4 | **Số đo trên dữ liệu thật.** Các số ở mục 3, 6 và 9 đo trên một ngày dữ liệu tổng hợp ở máy phát triển, tính 7 ngày bằng phép nhân. Ticket 37 đo lại qua API (24/12/2026), vẫn là dữ liệu tổng hợp; đếm mọi sự kiện của hơn một ngày rưỡi ở 200 sự kiện mỗi giây quá hạn 30 giây. | Mục 3 | Dev backend | Bước 7 |
 
 ## 17. Kiểm tra bản nháp
 

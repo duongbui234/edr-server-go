@@ -188,6 +188,9 @@ message EventCounts {
   int64 total_groups = 3; // Số nhóm đạt ngưỡng, kể cả nhóm không nằm trong items.
   int64 total_events = 4; // Số sự kiện khớp câu.
   int64 missing = 5; // Sự kiện khớp mà không có trường này.
+  // Khoảng đã đếm, kể cả khi người gọi để server chọn mặc định: mở một nhóm thì tìm đúng khoảng này.
+  google.protobuf.Timestamp from = 6;
+  google.protobuf.Timestamp to = 7; // Cận trên, không tính chính nó.
 }
 
 // Một nhóm của bảng đếm.
@@ -237,9 +240,9 @@ message SaveQueryRequest {
   uint32 version = 3; // Bản đang sửa; 0 khi lưu mới.
   string name = 4; // Khoảng trắng hai đầu bị bỏ.
   string query = 5; // Phải dịch được theo cú pháp của trang Sự kiện.
-  uint32 range_seconds = 6;
+  uint32 range_seconds = 6; // Độ dài khoảng giờ, tính lùi từ lúc chạy.
   string time_basis = 7; // event hoặc received.
-  bool shared = 8;
+  bool shared = 8; // Cả đội thấy và chạy được.
 }
 
 // Truy vấn sau khi lưu.
@@ -259,10 +262,10 @@ message DeleteSavedQueryResponse {}
 
 // Một lượt xuất tệp (LLD 9.9 mục 8).
 message ExportJob {
-  string job_id = 1;
+  string job_id = 1; // UUID của việc, dùng để tải, huỷ, xoá.
   string query = 2; // Câu đã ghép các ô lọc; rỗng là mọi sự kiện trong khoảng.
   google.protobuf.Timestamp from = 3; // Khoảng đã chốt lúc tạo.
-  google.protobuf.Timestamp to = 4;
+  google.protobuf.Timestamp to = 4; // Cận trên, không tính chính nó.
   string time_basis = 5; // event hoặc received.
   string format = 6; // csv hoặc jsonl.
   string state = 7; // queued, running, done, failed hoặc cancelled.
@@ -270,7 +273,7 @@ message ExportJob {
   // done mà phạm vi nhóm hiện tại của người gọi không còn tải được.
   string reason = 8;
   int64 row_count = 9; // Số sự kiện đã ghi vào tệp.
-  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp created_at = 10; // Lúc bấm Xuất.
   google.protobuf.Timestamp expires_at = 11; // Vắng khi việc chưa kết thúc.
 }
 
@@ -372,13 +375,13 @@ message ProcessNode {
   string node_id = 1; // Chỉ có nghĩa trong phản hồi này.
   string parent_node_id = 2; // Rỗng ở nút trên cùng.
   ParentLink parent_link = 3; // Liên kết với nút cha; UNSPECIFIED ở nút trên cùng.
-  int64 pid = 4;
+  int64 pid = 4; // PID; nút chỉ biết PID thì các trường bên dưới để trống.
   google.protobuf.Timestamp started_at = 5; // Giờ tạo tiến trình; vắng khi không có sự kiện khởi chạy.
   google.protobuf.Timestamp ended_at = 6; // Vắng khi chưa thấy sự kiện kết thúc.
-  string name = 7;
-  string path = 8;
+  string name = 7; // Tên tệp chạy.
+  string path = 8; // Đường dẫn tệp chạy.
   string cmd_line = 9; // Cắt ở 2.048 ký tự.
-  string user_name = 10;
+  string user_name = 10; // Tài khoản chạy tiến trình.
   string event_id = 11; // Sự kiện khởi chạy, để mở chi tiết; rỗng khi không có.
   google.protobuf.Timestamp event_time = 12; // Giờ phát sinh của sự kiện khởi chạy.
 }

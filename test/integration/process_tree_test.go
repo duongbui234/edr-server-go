@@ -166,6 +166,7 @@ func TestProcessTree(t *testing.T) {
 		lab.launch(t, 4*time.Minute, 50, 40, "whoami.exe")
 		lab.terminate(t, 5*time.Minute, 40)
 		lab.launch(t, 6*time.Minute, 60, 99, "notepad.exe") // Không dính gì tới chuỗi.
+		lab.terminate(t, 7*time.Minute, 20)                 // winword đóng: nút cha cũng phải có giờ kết thúc.
 
 		tree, err := lab.tree(t, actor, certutil)
 		require.NoError(t, err)
@@ -188,6 +189,9 @@ func TestProcessTree(t *testing.T) {
 		require.True(t, focus.GetStartedAt().AsTime().Equal(lab.at(3*time.Minute)))
 		require.True(t, focus.GetEventTime().AsTime().Equal(lab.at(3*time.Minute)))
 		require.True(t, focus.GetEndedAt().AsTime().Equal(lab.at(5*time.Minute)))
+		winword, cmd := tree.GetNodes()[2], tree.GetNodes()[3]
+		require.True(t, winword.GetEndedAt().AsTime().Equal(lab.at(7*time.Minute)), "%v", winword.GetEndedAt())
+		require.Nil(t, cmd.GetEndedAt(), "cmd.exe chưa thấy kết thúc")
 
 		var audited int
 		require.NoError(t, eventSearchOwnerDB.QueryRowContext(t.Context(), `
@@ -375,6 +379,36 @@ func TestProcessTree(t *testing.T) {
 		require.Len(t, tree.GetNodes(), 200)
 		require.True(t, tree.GetTruncated())
 		require.Equal(t, "2000 root.exe cha=- unspecified xem", shape(tree)[0], "PID cha 0 thì không có nút thiếu")
+	})
+
+	t.Run("bản gửi lại không chiếm chỗ trong 1.000 ứng viên của một tầng", func(t *testing.T) {
+		lab := lab.installation()
+		root := lab.launch(t, 0, 10, 0, "root.exe")
+		// ended dựng n sự kiện kết thúc của các con (PID từ first), phát sinh từ sau from. Chúng là
+		// ứng viên của tầng con nhưng không thành nút.
+		ended := func(first, n int, from time.Duration) []scanRow {
+			var rows []scanRow
+			for i := range n {
+				moment := formatStoreTime(lab.at(from + time.Duration(i)*time.Millisecond))
+				rows = append(rows, lab.event(t, 1007, 2, map[string]any{"process": map[string]any{
+					"pid": first + i, "parent_process": map[string]any{"pid": 10},
+				}}, func(r *scanRow) { r.Time, r.ReceivedAt, r.IngestTime = moment, moment, moment }))
+			}
+			return rows
+		}
+		once := ended(5000, 500, time.Second)
+		lab.put(t, append(once, once...)...) // 1.000 dòng nhưng chỉ 500 sự kiện.
+		lab.launch(t, time.Minute, 20, 10, "last.exe")
+
+		tree, err := lab.tree(t, actor, root)
+		require.NoError(t, err)
+		require.Equal(t, []string{"10 root.exe cha=- unspecified xem", "20 last.exe cha=10 inferred"}, shape(tree))
+		require.False(t, tree.GetTruncated(), "chưa sự kiện nào bị cắt")
+
+		lab.put(t, ended(6000, 600, 2*time.Second)...) // Hơn 1.000 sự kiện khác nhau thì bị cắt thật.
+		tree, err = lab.tree(t, actor, root)
+		require.NoError(t, err)
+		require.True(t, tree.GetTruncated())
 	})
 
 	t.Run("ngoài nhóm và đang bị chặn thì không lộ", func(t *testing.T) {

@@ -60,7 +60,12 @@ func (s *Server) GetProcessTree(ctx context.Context, req *es.GetProcessTreeReque
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "không áp dụng được ảnh chụp phạm vi chặn")
 	}
+	read := time.Now()
 	tree, err := view.ProcessTree(ctx, eventread.TreeParams{Focus: focus, Cancel: start.Add(contract.ProcessTreeTimeLimit)})
+	s.metrics.observe(queryTree, read)
+	if err == nil && !tree.Complete {
+		s.metrics.incomplete.WithLabelValues(queryTree).Inc()
+	}
 	var failure error
 	reason := "" // Mã lỗi ghi vào bằng chứng khi lượt xem không trả được cây.
 	switch {
@@ -103,14 +108,7 @@ func (s *Server) auditTree(ctx context.Context, user uuid.UUID, ip netip.Addr, n
 			Details: details, // Chỉ số nút, không có dữ liệu sự kiện.
 		})
 	}
-	switch {
-	case err == nil:
-		return nil
-	case ctx.Err() == context.DeadlineExceeded:
-		return status.Error(codes.DeadlineExceeded, "tra cứu quá hạn")
-	default:
-		return status.Error(codes.Unavailable, "chưa ghi được kiểm toán sự kiện")
-	}
+	return auditFailure(ctx, err)
 }
 
 // parentLinks đổi loại liên kết của eventread sang giá trị của hợp đồng.

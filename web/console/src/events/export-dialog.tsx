@@ -66,7 +66,7 @@ function ExportForm({ params, onClose }: { params: URLSearchParams; onClose: () 
         <span><span className="font-medium">{choice.label}</span> <span className="text-muted-foreground">{choice.hint}</span></span>
       </label>)}
     </fieldset>
-    <p className="text-sm text-muted-foreground">Tối đa 100.000 sự kiện. Việc chạy nền; tệp tải ở trang Tệp xuất và giữ 24 giờ.</p>
+    <p className="text-sm text-muted-foreground">Mặc định tối đa 100.000 sự kiện. Việc chạy nền; tệp tải ở trang Tệp xuất, mặc định giữ 24 giờ.</p>
     <div className="flex justify-end gap-2">
       <Button variant="outline" onClick={onClose}>Huỷ</Button>
       <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? "Đang gửi…" : "Tạo tệp"}</Button>

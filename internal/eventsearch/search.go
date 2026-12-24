@@ -111,15 +111,19 @@ func (s *Server) SearchEvents(ctx context.Context, req *es.SearchEventsRequest) 
 		filter.Basis = eventread.Received
 	}
 	if q.count != nil {
+		read := time.Now()
 		counts, err := countEvents(ctx, view, q, filter, start.Add(searchCancel))
+		s.metrics.observe(queryStats, read)
 		if err != nil {
 			return nil, err
 		}
+		counts.From, counts.To = timestamppb.New(filter.From), timestamppb.New(filter.To)
 		if err := s.auditSearch(ctx, userID, ip, now, q, len(counts.GetItems()), true); err != nil {
 			return nil, err
 		}
 		return &es.SearchEventsResponse{Result: &es.SearchEventsResponse_Counts{Counts: counts}}, nil
 	}
+	read := time.Now()
 	found, err := view.Search(ctx, eventread.SearchParams{
 		Filter:     filter,
 		Where:      q.where,
@@ -129,8 +133,12 @@ func (s *Server) SearchEvents(ctx context.Context, req *es.SearchEventsRequest) 
 		NoNewSlice: start.Add(searchNoNewSlice),
 		Cancel:     start.Add(searchCancel),
 	})
+	s.metrics.observe(querySearch, read)
 	if err != nil {
 		return nil, searchFailed(ctx, err)
+	}
+	if !found.Complete {
+		s.metrics.incomplete.WithLabelValues(querySearch).Inc()
 	}
 	page := &es.EventPage{Complete: found.Complete, SearchedTo: timestamppb.New(found.SearchedTo)}
 	for _, event := range found.Events {
@@ -327,6 +335,12 @@ func (s *Server) auditSearch(ctx context.Context, user uuid.UUID, ip netip.Addr,
 			Details: details, // Câu, bộ lọc và số dòng; không có dữ liệu sự kiện.
 		})
 	}
+	return auditFailure(ctx, err)
+}
+
+// auditFailure đổi lỗi ghi kiểm toán của một lượt đọc thành lỗi gRPC, nil khi đã ghi. Lượt
+// đọc không trả dữ liệu khi chưa ghi được.
+func auditFailure(ctx context.Context, err error) error {
 	switch {
 	case err == nil:
 		return nil

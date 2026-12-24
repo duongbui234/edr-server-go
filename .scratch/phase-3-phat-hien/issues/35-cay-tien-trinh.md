@@ -7,7 +7,7 @@
 **Status:** resolved
 
 - [x] Mở được cây từ chi tiết sự kiện và từ sự kiện mẫu của cảnh báo; nút của sự kiện đang xem được đánh dấu bằng chữ.
-- [ ] Agent giả lập có chuỗi tiến trình cha con quanh `certutil`; lab thấy đủ chuỗi.
+- [x] Agent giả lập có chuỗi tiến trình cha con quanh `certutil`; lab thấy đủ chuỗi.
 - [x] PID dùng lại, cha kết thúc trước khi con ra đời: không nối nhầm.
 - [x] Không có sự kiện khởi chạy thì hiện một dòng nói thiếu PID nào và lý do có thể, không bỏ trống.
 - [x] Lên tối đa 10 tầng cha, xuống 3 tầng con, 200 nút; quá thì ghi "Còn tiến trình con chưa hiện".
@@ -31,3 +31,5 @@ Bằng chứng theo thứ tự các dòng ở trên (`test/integration/process_t
 9. `process-tree.test.ts` "đi bằng phím mũi tên…", `events.spec` như dòng 1 (`aria-level`, tên nút ghi loại liên kết). Chưa thử bằng trình đọc màn hình thật.
 
 Đã chạy: `make check-fast`, `make console-check`, bài tích hợp của phần sự kiện và luật phát hiện.
+
+**24/12/2026** (ticket 37) Ô "lab thấy đủ chuỗi": `make lab-smoke` đạt, cây của một sự kiện `certutil` có explorer → Word → cmd → certutil.

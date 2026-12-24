@@ -86,6 +86,33 @@ func TestSearchSendsTheTimeLeft(t *testing.T) {
 	}
 }
 
+// Một lô là hai câu. Câu thứ hai chỉ được chạy phần giờ câu thứ nhất chừa lại: gửi lại
+// nguyên số cũ thì kho được chạy quá hạn của lượt, ctx hết trước và phần đã tìm mất theo.
+func TestSearchGivesTheSecondStatementOnlyTheTimeThatRemains(t *testing.T) {
+	// run tìm với hạn 7 giây, mỗi câu kho nhận coi như mất perQuery.
+	run := func(t *testing.T, perQuery time.Duration) (*fakeStore, error) {
+		row := reply{body: eventRow(1)}
+		f := newFakeStore(t, row, row)
+		_, err := f.open(t).Search(t.Context(), searchParams(func(p *eventread.SearchParams) {
+			p.From, p.Cancel = testNow.Add(-time.Hour), testNow.Add(7*time.Second)
+			p.Clock = func() time.Time { return testNow.Add(time.Duration(len(f.queries)) * perQuery) }
+		}))
+		return f, err
+	}
+	t.Run("câu trước mất 5 giây thì câu sau còn 2", func(t *testing.T) {
+		f, err := run(t, 5*time.Second)
+		require.NoError(t, err)
+		require.Len(t, f.urls, 2)
+		require.Equal(t, "7", f.urls[0].Get("max_execution_time"))
+		require.Equal(t, "2", f.urls[1].Get("max_execution_time"))
+	})
+	t.Run("câu trước ăn hết hạn thì không gửi câu sau", func(t *testing.T) {
+		f, err := run(t, 10*time.Second)
+		require.ErrorIs(t, err, eventread.ErrQueryTimeout)
+		require.Len(t, f.queries, 1)
+	})
+}
+
 // Lượt tìm của tệp xuất đọc kèm JSON OCSF, nên một lô có thể làm phản hồi quá 4 MiB.
 // Lỗi đó do cỡ dữ liệu: đọc lại cùng lô không bao giờ qua, nên lô giảm một nửa (LLD 9.9
 // mục 8.3).
@@ -127,6 +154,16 @@ func TestBrokenTellsQueryFaultsFromStoreFaults(t *testing.T) {
 		require.Error(t, err)
 		require.Equal(t, broken, eventread.Broken(err), "mã %s", code)
 	}
+}
+
+// Dòng thiếu giờ ghi là dữ liệu hỏng: đọc lại vẫn nguyên như vậy, nên việc chạy nền phải
+// bỏ thay vì thử lại (LLD 9.9 mục 8.4).
+func TestBrokenTellsABadStoreRow(t *testing.T) {
+	key := reply{body: eventRow(1)}
+	bad := reply{body: `{"event_id":"` + eventID(1) + `","time_ms":1}` + "\n"}
+	_, err := newFakeStore(t, key, bad).open(t).Search(t.Context(), searchParams(nil))
+	require.Error(t, err)
+	require.True(t, eventread.Broken(err), err)
 }
 
 // Tệp xuất chỉ lấy dòng ghi kho trước mốc chốt lúc tạo việc (LLD 9.9 mục 8.1), ở cả

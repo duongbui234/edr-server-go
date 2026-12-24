@@ -115,7 +115,7 @@ type Event struct {
 // là hỏng thay vì trả dữ liệu sai.
 func (r storeRow) event() (Event, error) {
 	if !eventsearchcontract.ValidEventID(r.EventID) || r.IngestMS == 0 {
-		return Event{}, errors.New("dòng ClickHouse thiếu ID hoặc giờ ghi")
+		return Event{}, errBadRow
 	}
 	return Event{
 		ID: r.EventID, AgentID: r.AgentID, Hostname: r.Hostname,
@@ -124,6 +124,9 @@ func (r storeRow) event() (Event, error) {
 		Raw: r.Raw,
 	}, nil
 }
+
+// errBadRow là dòng kho không thành sự kiện được. Đọc lại vẫn nguyên như vậy (Broken).
+var errBadRow = errors.New("dòng ClickHouse thiếu ID hoặc giờ ghi")
 
 // utcMilli đổi số mili giây Unix của kho thành giờ UTC.
 func utcMilli(ms int64) time.Time { return time.UnixMilli(ms).UTC() }

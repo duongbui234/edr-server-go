@@ -10,6 +10,7 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -277,6 +278,16 @@ func TestExportRefusesWhoAndWhatItShould(t *testing.T) {
 	job, err := lab.create(t, an, "", "csv")
 	require.NoError(t, err)
 	_, err = lab.create(t, an, "", "jsonl")
+	requireReason(t, err, codes.AlreadyExists, "EXPORT_IN_PROGRESS")
+	// Người đã có việc đang chờ bị từ chối mà không hỏi kho: kho chết cũng trả lời được, nên
+	// loạt yêu cầu dồn dập không chiếm chỗ truy vấn của lượt tìm người khác.
+	noStore, err := eventsearch.NewServer("http://127.0.0.1:1", lab.searchPassword, time.Now, 5*time.Second, eventSearchRuntimeDB,
+		audit.New("event-search", slog.New(slog.DiscardHandler), prometheus.NewRegistry()))
+	require.NoError(t, err)
+	noStore.ServeExports(eventsearch.ExportConfig{Holds: fixedHolds(noHolds())})
+	now := time.Now().Truncate(time.Millisecond)
+	_, err = noStore.CreateExport(t.Context(), &es.CreateExportRequest{Actor: an, Format: "csv",
+		From: timestamppb.New(now.Add(-time.Hour)), To: timestamppb.New(now)})
 	requireReason(t, err, codes.AlreadyExists, "EXPORT_IN_PROGRESS")
 	_, err = lab.create(t, binh, "", "csv")
 	require.NoError(t, err, "mỗi người một việc, không phải cả hệ thống một việc")
@@ -654,6 +665,62 @@ func TestExportTimesOut(t *testing.T) {
 	failed := lab.job(t, actor, job.GetJobId())
 	require.Equal(t, "failed", failed.GetState())
 	require.Equal(t, "EXPORT_TIMEOUT", failed.GetReason())
+}
+
+// Phạm vi chặn đã lưu mà không đọc lại được thì lần nhận nào cũng hỏng y như vậy: việc
+// phải hỏng ngay, không được nhận mãi.
+func TestExportFailsAJobItCannotReadBack(t *testing.T) {
+	lab := newExportLab(t)
+	actor := savedActor("an", "soc_analyst")
+	lab.at(t, time.Minute, "x.exe")
+	job, err := lab.create(t, actor, "", "csv")
+	require.NoError(t, err)
+	_, err = eventSearchOwnerDB.ExecContext(t.Context(), `UPDATE export_job SET holds = '[{"first_seq": 0}]' WHERE job_id = $1`, job.GetJobId())
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+	failed := lab.job(t, actor, job.GetJobId())
+	require.Equal(t, "failed", failed.GetState())
+	require.Equal(t, "EXPORT_FAILED", failed.GetReason())
+}
+
+// Lượt dọn không chờ việc đang chạy: một việc kéo dài 30 phút không được giữ tệp quá hạn
+// lại, vì chúng vẫn tính vào trần dung lượng (LLD 9.9 mục 8.4).
+func TestExportPurgesWhileAJobRuns(t *testing.T) {
+	lab := newExportLab(t)
+	an, binh := savedActor("an", "soc_analyst"), savedActor("binh", "soc_analyst")
+	lab.at(t, time.Minute, "x.exe")
+	old, err := lab.create(t, an, "", "csv")
+	require.NoError(t, err)
+	require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+	_, err = lab.create(t, binh, "", "csv")
+	require.NoError(t, err)
+
+	running := make(chan struct{})
+	var once sync.Once
+	exporter := lab.srv.NewExporter(eventsearch.ExportOptions{PurgeEvery: 50 * time.Millisecond,
+		Holds: func(ctx context.Context) (eventread.Holds, error) { // Việc đứng ở đây tới khi worker bị dừng.
+			once.Do(func() { close(running) })
+			<-ctx.Done()
+			return eventread.Holds{}, ctx.Err()
+		}})
+	ctx, cancel := context.WithCancel(t.Context())
+	var worker sync.WaitGroup
+	defer worker.Wait()
+	defer cancel()
+	worker.Go(func() { exporter.Run(ctx) })
+	select {
+	case <-running:
+	case <-time.After(30 * time.Second):
+		t.Fatal("worker không nhận việc")
+	}
+
+	_, err = eventSearchOwnerDB.ExecContext(t.Context(), `UPDATE export_job SET expires_at = now() - interval '1 second' WHERE job_id = $1`, old.GetJobId())
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { // Chạy ở goroutine khác, nên không dùng require bên trong.
+		var n int
+		err := eventSearchRuntimeDB.QueryRowContext(ctx, `SELECT count(*) FROM export_chunk WHERE job_id = $1`, old.GetJobId()).Scan(&n)
+		return err == nil && n == 0
+	}, 5*time.Second, 50*time.Millisecond)
 }
 
 func TestExportRetriesLaterAndLaterThenGivesUp(t *testing.T) {

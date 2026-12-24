@@ -26,7 +26,6 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
-	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/pipe"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
@@ -93,17 +92,12 @@ func lockExportStorage(ctx context.Context, tx *sql.Tx) (int64, error) {
 	return used, err
 }
 
-// exportActor kiểm người gọi của một RPC xuất tệp. API Gateway đã kiểm quyền
-// events.export; kiểm lại vai trò ở đây để một Gateway định tuyến nhầm không mở đường
-// cho Read-only. Trả ID người dùng và IP cho kiểm toán; PERMISSION_DENIED, hoặc
-// UNAVAILABLE khi không có PostgreSQL.
+// exportActor kiểm người gọi của một RPC xuất tệp. Trả ID người dùng và IP cho kiểm toán;
+// PERMISSION_DENIED, hoặc UNAVAILABLE khi không có PostgreSQL.
 func (s *Server) exportActor(actor *am.AdminActor) (uuid.UUID, netip.Addr, error) {
-	userID, ip, err := verifiedActor(actor)
+	userID, ip, err := analystActor(actor, "vai trò không được xuất tệp")
 	if err != nil {
 		return uuid.Nil, netip.Addr{}, err
-	}
-	if role := actor.GetRole(); role != auth.RoleAdministrator && role != auth.RoleSOCAnalyst {
-		return uuid.Nil, netip.Addr{}, status.Error(codes.PermissionDenied, "vai trò không được xuất tệp")
 	}
 	if s.db == nil { // NewServer giữ db và audit cùng có hoặc cùng vắng.
 		return uuid.Nil, netip.Addr{}, status.Error(codes.Unavailable, "xuất tệp cần PostgreSQL của Event Search")
@@ -114,11 +108,11 @@ func (s *Server) exportActor(actor *am.AdminActor) (uuid.UUID, netip.Addr, error
 // exportDetails là phần details của bản ghi kiểm toán xuất tệp (LLD 9.9 mục 8.4). Không
 // có dữ liệu sự kiện.
 type exportDetails struct {
-	Query     string    `json:"query"`
-	From      time.Time `json:"from"`
-	To        time.Time `json:"to"`
-	TimeBasis string    `json:"time_basis"`
-	Format    string    `json:"format"`
+	Query     string    `json:"query"`          // Câu của việc xuất; rỗng là mọi sự kiện.
+	From      time.Time `json:"from"`           // Cận dưới của khoảng đã chốt.
+	To        time.Time `json:"to"`             // Cận trên, không tính chính nó.
+	TimeBasis string    `json:"time_basis"`     // event hoặc received.
+	Format    string    `json:"format"`         // csv hoặc jsonl.
 	Rows      *int64    `json:"rows,omitempty"` // Vắng lúc tạo: chưa biết số sự kiện.
 }
 
@@ -175,6 +169,19 @@ func (s *Server) CreateExport(ctx context.Context, req *es.CreateExportRequest) 
 	if parsed.GroupBy() != "" {
 		return nil, invalidQuery(query, exportNeedsEvents(query, parsed))
 	}
+	unavailable := status.Error(codes.Unavailable, "chưa tạo được việc xuất")
+	inProgress := rpcerr.New(codes.AlreadyExists, contract.Domain, contract.ExportInProgressReason, "còn một việc xuất chưa xong")
+	// Người đang có một việc chưa xong được trả lời ngay từ PostgreSQL, không đụng kho: loạt
+	// yêu cầu dồn dập không chiếm chỗ truy vấn mà lượt tìm của người khác cần. Chỉ mục duy
+	// nhất ở lệnh ghi bên dưới vẫn là chốt chặn khi hai yêu cầu tới cùng lúc.
+	var open bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM export_job
+		WHERE owner_id = $1 AND state IN ('queued', 'running'))`, userID).Scan(&open); err != nil {
+		return nil, unavailable
+	}
+	if open {
+		return nil, inProgress
+	}
 	horizon, err := s.store.Horizon(ctx) // Mốc dữ liệu theo đồng hồ kho (mục 8.1).
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "chưa đọc được kho sự kiện")
@@ -184,7 +191,6 @@ func (s *Server) CreateExport(ctx context.Context, req *es.CreateExportRequest) 
 	for _, id := range scope.Groups {
 		groups = append(groups, id.String())
 	}
-	unavailable := status.Error(codes.Unavailable, "chưa tạo được việc xuất")
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, unavailable
@@ -203,7 +209,7 @@ func (s *Server) CreateExport(ctx context.Context, req *es.CreateExportRequest) 
 		RETURNING `+exportColumns,
 		uuid.New(), userID, scope.All, groups, query, filters.TimeBasis, *filters.From, *filters.To, req.GetFormat(), horizon.StoreNow))
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" && pgErr.ConstraintName == exportOpenIndex {
-		return nil, rpcerr.New(codes.AlreadyExists, contract.Domain, contract.ExportInProgressReason, "còn một việc xuất chưa xong")
+		return nil, inProgress
 	}
 	if err != nil {
 		return nil, unavailable

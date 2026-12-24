@@ -104,6 +104,8 @@ func (v *View) Search(ctx context.Context, p SearchParams) (SearchPage, error) {
 	partial := func() SearchPage {
 		return SearchPage{Events: events, Next: upper, SearchedTo: upper.Time}
 	}
+	// left là số giây câu sắp gửi được chạy, tính lại mỗi lần vì một lô là hai câu.
+	left := func() (int, bool) { return secondsLeft(p.Cancel, p.Clock()) }
 	// Còn chỗ chưa tìm khi cận trên còn trên From, hoặc đúng ở From nhưng dừng giữa các
 	// sự kiện cùng giờ đó (EventID còn ID nhỏ hơn).
 	for upper.Time.After(p.From) || (upper.EventID != "" && upper.Time.Equal(p.From)) {
@@ -111,8 +113,7 @@ func (v *View) Search(ctx context.Context, p SearchParams) (SearchPage, error) {
 		if progressed && !p.NoNewSlice.IsZero() && now.After(p.NoNewSlice) {
 			return partial(), nil
 		}
-		seconds, ok := secondsLeft(p.Cancel, now)
-		if !ok {
+		if _, ok := secondsLeft(p.Cancel, now); !ok { // Hết giờ thì không mở lát mới.
 			if progressed {
 				return partial(), nil
 			}
@@ -125,7 +126,7 @@ func (v *View) Search(ctx context.Context, p SearchParams) (SearchPage, error) {
 			}
 		}
 
-		found, full, last, err := s.batch(ctx, sliceFrom, upper, seconds)
+		found, full, last, err := s.batch(ctx, sliceFrom, upper, left)
 		// Lỗi do cỡ dữ liệu của lô: đọc lại cùng lô không bao giờ qua, chia nhỏ thì qua.
 		if err != nil && p.WithRaw && s.size > 1 && tooBig(err) {
 			s.size /= 2
@@ -230,12 +231,13 @@ func secondsLeft(cancel, now time.Time) (seconds int, ok bool) {
 	return min(int(left/time.Second), maxQuerySeconds), true
 }
 
-// batch chạy một lô: các dòng khớp có giờ từ sliceFrom và khoá dưới upper. seconds là
-// hạn kho cho mỗi câu, 0 là hạn của tài khoản.
+// batch chạy một lô: các dòng khớp có giờ từ sliceFrom và khoá dưới upper. left trả
+// hạn kho cho câu sắp gửi (0 là hạn của tài khoản) và false khi lượt đã hết giờ; lô gọi
+// nó trước mỗi câu trong hai câu của mình.
 //
 // Trả sự kiện của lô theo thứ tự danh sách; full true khi lát còn dòng chưa đọc dưới
-// khoá last.
-func (s *search) batch(ctx context.Context, sliceFrom time.Time, upper Cursor, seconds int) (events []Event, full bool, last Cursor, err error) {
+// khoá last. Lỗi ErrQueryTimeout khi hết giờ trước một câu hoặc kho dừng câu đó.
+func (s *search) batch(ctx context.Context, sliceFrom time.Time, upper Cursor, left func() (int, bool)) (events []Event, full bool, last Cursor, err error) {
 	params := maps.Clone(s.params)
 	params["slice_from"] = sliceFrom.UTC().Format(storeTime)
 	params["limit"] = strconv.Itoa(s.size)
@@ -248,6 +250,10 @@ func (s *search) batch(ctx context.Context, sliceFrom time.Time, upper Cursor, s
 	}
 	order := " ORDER BY " + s.basis + " DESC, event_id DESC"
 
+	seconds, ok := left()
+	if !ok {
+		return nil, false, Cursor{}, ErrQueryTimeout
+	}
 	keys, err := readRowsWithin[storeRow](ctx, s.view.store, eligibleSQL+`
 SELECT event_id, toUnixTimestamp64Milli(time) AS time_ms, toUnixTimestamp64Milli(received_at) AS received_at_ms
 FROM eligible WHERE `+s.filters+" AND "+window+" AND "+s.cond+order+`
@@ -279,6 +285,11 @@ LIMIT {limit:UInt32} FORMAT JSONEachRow`, params, s.size, seconds, maxStoreRespo
 			last.Time = utcMilli(end.ReceivedMS)
 		}
 		window += keyBound(params, s.basis, ">=", "lower", last)
+	}
+	// Câu lấy khoá đã ăn một phần hạn: gửi lại số cũ thì kho được chạy quá hạn của lượt,
+	// ctx hết trước và những gì đã tìm được bị bỏ thay vì trả dở.
+	if seconds, ok = left(); !ok {
+		return nil, false, Cursor{}, ErrQueryTimeout
 	}
 	rows, err := readRowsWithin[storeRow](ctx, s.view.store,
 		eligibleSQL+firstWriteSQL(pickedSource, "matched AND "+s.filters+" AND "+window,
