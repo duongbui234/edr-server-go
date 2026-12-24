@@ -6,7 +6,7 @@ Status: ready-for-agent
 
 **Thiết kế nguồn.** [04.3](../../docs/03-kien-truc-backend.md) v1.1 mục 9.8–9.12; [06.16](../../docs/06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) cho luật, lượt quét và khoảng trống; [06.19](../../docs/06-thiet-ke-chi-tiet/19-alert-management.md) cho cảnh báo; [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) cho quyền và kiểm toán; [06.4](../../docs/06-thiet-ke-chi-tiet/04-luoc-do-su-kien.md) mục 5 cho hợp đồng đọc; [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md), [0013](../../docs/adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md), [0014](../../docs/adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md). Khi spec và thiết kế lệch nhau, thiết kế đúng.
 
-**Sẵn sàng tới đâu.** Đợt 1–3 đủ thiết kế để chia ticket. Đợt 4 (kiểm toán) đã qua vòng hỏi ngày 24/12/2026 và có thiết kế đã duyệt ở [06.23 mục 8](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4); ticket 21–28 đã chia (người dùng duyệt, 24/12/2026). Đợt 5–6 (tra cứu nâng cao, IoC) đã qua vòng hỏi ngày 24/12/2026 (Q27–Q37); thiết kế ở [LLD 9.9](../../docs/06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) và [06.17](../../docs/06-thiet-ke-chi-tiet/17-ioc.md) đã duyệt (người dùng, 24/12/2026); ticket chia từ số 29.
+**Sẵn sàng tới đâu.** Đợt 1–3 đủ thiết kế để chia ticket. Đợt 4 (kiểm toán) đã qua vòng hỏi ngày 24/12/2026 và có thiết kế đã duyệt ở [06.23 mục 8](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4); ticket 21–28 đã chia (người dùng duyệt, 24/12/2026). Đợt 5–6 (tra cứu nâng cao, IoC) đã qua vòng hỏi ngày 24/12/2026 (Q27–Q37); thiết kế ở [LLD 9.9](../../docs/06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) và [06.17](../../docs/06-thiet-ke-chi-tiet/17-ioc.md) đã duyệt (người dùng, 24/12/2026); ticket 29–37 (Đợt 5) và 38–44 (Đợt 6) đã chia (người dùng duyệt, 24/12/2026).
 
 ## Problem Statement
 
@@ -254,5 +254,5 @@ Quy tắc thuần có unit test riêng: phân tích pipe (có fuzz), mã hoá v�
 - **Ràng buộc lý do** cần một migration mới của Alert Management, vì migration đầu đã nằm trên `main`. Chưa API nào ghi lịch sử trạng thái nên không có dữ liệu cũ vi phạm.
 - **Phụ thuộc đội Agent:** thu nhóm khoá registry của kịch bản `mscfile` (06.16 việc mở 1). Không chặn Phase 3. IP của Máy do Agent Gateway ghi từ kết nối, không cần đội Agent; phải sửa 06.1 trước Đợt 3 (06.19 việc mở 9).
 - **Merge** (người dùng, 23/12/2026, thay Q22): ticket gộp vào nhánh chung `phase3/dot-N` của đợt, không chờ CI. CI chạy nền trên PR nháp của nhánh đó. Cuối mỗi đợt người dùng xem PR rồi mới vào `main`.
-- **Ticket** của Đợt 1–4 nằm ở [`issues/`](issues/); Đợt 5–6 chia sau khi có thiết kế được duyệt.
+- **Ticket** của Đợt 1–6 nằm ở [`issues/`](issues/). Đợt 6 bắt đầu sau khi người dùng xem PR của Đợt 5.
 - Khi hoàn thành phase, viết `docs/phase/03-…` theo hướng dẫn phase guide và thêm liên kết vào README.
