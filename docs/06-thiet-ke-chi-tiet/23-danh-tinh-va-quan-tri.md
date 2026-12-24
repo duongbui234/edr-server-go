@@ -74,6 +74,8 @@
 
 **Thay đổi 24/12/2026** Ticket 27 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): liên kết **Lịch sử kiểm toán** trên Web Console. (1) Liên kết có ở trang chi tiết cảnh báo, trang chi tiết luật, ngăn chi tiết Máy (theo Agent ID của bản cài hiện hành) và mỗi dòng của trang Người dùng. Sửa theo: dòng Hiện trạng của 04.3 mục 9.8; mục 8.7 đã đúng. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 28 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): sửa theo code review cuối Đợt 4. (1) Tệp CSV chặn công thức cả sau `;`, tab và xuống dòng ở giữa ô. (2) Trang nói khoảng giờ của tệp khi không chọn giờ nào. (3) **Đề xuất của người viết, chưa chốt:** bản ghi cũ chép lúc nâng cấp có `queued_at` bằng `occurred_at`; mỗi bản API Gateway chạy tối đa 2 lượt xuất. Sửa theo: mục 8.3, 8.5, 8.7, 8.10. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -827,9 +829,11 @@ Xếp hàng lỗi thì câu `INSERT` kiểm toán lỗi theo, nên thao tác b�
 Bản ghi cũ được chép bằng một migration riêng, chạy sau migration trên. Tách ra để khoá chặn ghi lúc tạo trigger không kéo dài suốt thời gian chép.
 
 ```sql
--- Chép bản ghi có trước nâng cấp vào hàng chờ (người dùng, 24/12/2026).
-INSERT INTO audit_outbox (audit_id, record)
-SELECT a.id, to_jsonb(a) FROM audit_events AS a
+-- Chép bản ghi có trước nâng cấp vào hàng chờ (người dùng, 24/12/2026). queued_at lấy giờ
+-- của bản ghi, không phải giờ chép: mốc đầy đủ (mục 8.5) lấy dòng chờ cũ nhất, nên trong
+-- lúc gửi bù, trang không báo đầy đủ tới lúc nâng cấp.
+INSERT INTO audit_outbox (audit_id, record, queued_at)
+SELECT a.id, to_jsonb(a), a.occurred_at FROM audit_events AS a
 ON CONFLICT (audit_id) DO NOTHING; -- Dòng vừa được trigger xếp thì giữ nguyên.
 ```
 
@@ -865,7 +869,7 @@ Role runtime chỉ thấy `xact_start` của các kết nối cùng role, nên g
 
 Trang hiện một dòng **Đầy đủ tới** bằng mốc nhỏ nhất của bốn service, và nêu nơi đang trễ. Một nơi bị coi là trễ khi Identity & Access không nhận mốc nào trong 60 giây (đồng hồ của Identity & Access), hoặc `as_of − complete_until` quá 60 giây (đồng hồ của database nguồn). Mỗi phép so chỉ dùng một đồng hồ. Nơi chưa gửi mốc nào hiện "chưa nhận". Bản ghi của Identity & Access luôn đầy đủ. `edr-dlq` không nằm trong mốc: trang ghi rõ bản ghi của công cụ tới sau mỗi lần chạy lệnh. Event Search tắt kiểm toán thì không gửi mốc, nên hiện "chưa nhận". Trang lấy mốc của trang đầu, vì các dòng mới nhất đang hiện được đọc lúc đó.
 
-Mốc nói về giờ ghi, không phải `occurred_at`. Bản ghi ghi muộn với giờ cũ, như bằng chứng thu hồi khẩn cấp được phục hồi, hiện ra sau.
+Mốc nói về giờ ghi, không phải `occurred_at`. Bản ghi ghi muộn với giờ cũ, như bằng chứng thu hồi khẩn cấp được phục hồi, hiện ra sau. Bản ghi cũ chép lúc nâng cấp mang giờ xếp hàng bằng `occurred_at` (mục 8.3), nên tới khi gửi bù xong, nơi đó hiện đang trễ với mốc bằng giờ của bản ghi cũ nhất chưa gửi. **Đề xuất của người viết, chưa chốt** (ticket 28).
 
 ### 8.6. Kho gom và bên đọc
 
@@ -1079,11 +1083,11 @@ message ExportAuditRecordsResponse {
 }
 ```
 
-**Tệp CSV.** API Gateway dựng tệp sau khi nhận hết luồng, nên lỗi giữa chừng không ra tệp dở. UTF-8 có BOM để Excel đọc đúng tiếng Việt, dòng tiêu đề, khuôn RFC 4180. Ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc xuống dòng được thêm `'` phía trước, để bảng tính không chạy nó như công thức. Tên tệp `edr-audit-<giờ UTC>.csv`, `Cache-Control: no-store`.
+**Tệp CSV.** API Gateway dựng tệp sau khi nhận hết luồng, nên lỗi giữa chừng không ra tệp dở. UTF-8 có BOM để Excel đọc đúng tiếng Việt, dòng tiêu đề, khuôn RFC 4180. Ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc xuống dòng được thêm `'` phía trước, để bảng tính không chạy nó như công thức. Excel ở máy dùng `;` làm dấu tách (gồm Windows tiếng Việt) còn cắt một ô tại `;`, nên `'` cũng được chèn ngay sau `;`, tab hay xuống dòng ở giữa ô khi theo sau là một trong `=`, `+`, `-`, `@`, kể cả khi có dấu ngoặc kép hay dấu cách chen giữa. Tên tệp `edr-audit-<giờ UTC>.csv`, `Cache-Control: no-store`. Mỗi bản API Gateway chạy tối đa 2 lượt xuất cùng lúc; lượt sau chờ trong hạn 30 giây của nó rồi trả 503, vì mỗi lượt giữ cả tệp trong bộ nhớ của Gateway và Identity & Access. **Đề xuất của người viết, chưa chốt** (ticket 28).
 
 **Đề xuất của người viết, chưa chốt** (ticket 25): tiêu đề cột là tên trường của `GET /audit`, giờ theo UTC. Ngoài trần 10.000 dòng còn trần tổng cỡ `details` 64 MiB, cùng trả `EXPORT_TOO_LARGE`: Identity & Access và API Gateway giữ cả tệp trong bộ nhớ, mà một dòng đối soát có thể tới khoảng 1 MiB. Mỗi lô của luồng tối đa 500 dòng và khoảng 2 MiB `details`. Gateway đặt hạn 30 giây cho cả luồng.
 
-**Trang `/audit`.** Nằm trong nhóm trang quản trị. Người khác mở thẳng đường dẫn thấy "Bạn không có quyền truy cập trang này.". Bộ lọc nằm trên URL, bảng mới nhất trước, mở một dòng để xem `details`, nút **Tải thêm**, dòng **Đầy đủ tới** kèm nơi đang trễ, cảnh báo khi có bản ghi bị từ chối, nút **Xuất CSV**.
+**Trang `/audit`.** Nằm trong nhóm trang quản trị. Người khác mở thẳng đường dẫn thấy "Bạn không có quyền truy cập trang này.". Bộ lọc nằm trên URL, bảng mới nhất trước, mở một dòng để xem `details`, nút **Tải thêm**, dòng **Đầy đủ tới** kèm nơi đang trễ, cảnh báo khi có bản ghi bị từ chối, nút **Xuất CSV**. Không chọn giờ nào thì cạnh nút ghi rằng tệp lấy 24 giờ tính tới lúc bấm, vì danh sách đang hiện giữ khoảng của lần đọc đầu.
 
 **Đi từ đối tượng tới lịch sử** (việc 3.5 của kế hoạch). Trang chi tiết cảnh báo, luật, Máy và dòng người dùng có liên kết **Lịch sử kiểm toán**, chỉ hiện với Administrator, mở `/audit` đã lọc theo đối tượng và 365 ngày gần nhất. Cảnh báo, luật và tài khoản lọc theo `alert`, `rule`, `user` cùng ID của chúng; Máy lọc theo `agent` và ID bản cài hiện hành. Bản ghi gắn với đối tượng khác (chứng chỉ, yêu cầu đăng ký) không nằm trong liên kết của Máy, và lần đổi trạng thái bị từ chối cả gói không gắn ID cảnh báo nên cũng không hiện ở đó.
 
@@ -1140,6 +1144,8 @@ Event Search thêm `EDR_EVENT_SEARCH_KAFKA_BROKERS`, `EDR_KAFKA_USER`, `EDR_KAFK
 | HTTPS | SOC Analyst và Read-only gọi hai tuyến | 403, có `access_denied` |
 | HTTPS | Làm hỏng ghi kiểm toán ở Identity & Access rồi xem và xuất | 503, không dòng nào |
 | HTTPS | Xuất hơn 10.000 dòng; tên đối tượng bắt đầu bằng `=` | 422; ô trong tệp bắt đầu bằng `'` |
+| HTTPS | Lý do có `;=1+1`, tệp bị tách ở `;` | Không mảnh nào bắt đầu bằng `=` |
+| HTTPS | Ba lượt xuất cùng lúc | Hai lượt tới Identity & Access, lượt thứ ba chờ |
 | PostgreSQL | Phiên bỏ không quá hạn; một `Check` chạy cùng lúc với lượt dọn | Đúng một `session.expire` cho phiên |
 | PostgreSQL | Role runtime chèn, sửa `audit_outbox.record`; sửa, xoá `audit_archive` | Bị từ chối |
 | Web Console | Đổi trạng thái một cảnh báo rồi bấm **Lịch sử kiểm toán**; làm lại bằng SOC Analyst | Administrator thấy lượt đổi; SOC Analyst không có liên kết |
