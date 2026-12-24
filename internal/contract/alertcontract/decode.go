@@ -109,6 +109,12 @@ func decodeFinding(value []byte) (Message, error) {
 		LastSeen:     time.Time(p.EndTime),
 		CreatedAt:    time.Time(p.Time),
 	}
+	if name := p.FindingInfo.Analytic.Name; name != m.Title {
+		m.AnalyticName = name
+	}
+	if p.EDR.IoC != nil {
+		m.IoC = &Indicator{Kind: p.EDR.IoC.Kind, Value: p.EDR.IoC.Value, Lists: p.EDR.IoC.Lists}
+	}
 	for _, a := range p.FindingInfo.Attacks {
 		m.Attacks = append(m.Attacks, a.Technique.UID)
 	}

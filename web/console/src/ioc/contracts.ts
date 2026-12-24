@@ -2,6 +2,10 @@ import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
 
 // Khuôn phản hồi của các tuyến /api/v1/ioc (06.17 mục 7).
+
+// ID cố định của luật "Đối chiếu IoC" mà lệnh seed tạo (ledger.IocRuleID ở Detection engine).
+export const iocRuleID = "b3f1c8a2-6d4e-4f59-8a17-2c9e5d0b6f84";
+
 const utc = z.iso.datetime();
 const count = z.number().int().nonnegative();
 

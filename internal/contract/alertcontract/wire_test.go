@@ -246,6 +246,55 @@ func TestEncodeCutsOversizeData(t *testing.T) {
 	}
 }
 
+// TestIocMessageRoundTrips kiểm cảnh báo nguồn ioc: edr.ioc và tên luật khác tiêu đề đi qua
+// topic nguyên vẹn (06.17 mục 6), còn bản tin của luật thường không mang edr.ioc.
+func TestIocMessageRoundTrips(t *testing.T) {
+	want := sampleMessage()
+	want.Source, want.Title, want.AnalyticName = SourceIoC, "Phát hiện IoC 203.0.113.9", "Đối chiếu IoC"
+	want.IoC = &Indicator{Kind: "ip", Value: "203.0.113.9", Lists: []string{"Chiến dịch X", "Nguồn B"}}
+	require.Equal(t, want, sendAndRead(t, want))
+
+	value, err := Encode(want)
+	require.NoError(t, err)
+	var got struct {
+		FindingInfo struct {
+			Title    string `json:"title"`
+			Analytic struct {
+				Name string `json:"name"`
+			} `json:"analytic"`
+		} `json:"finding_info"`
+		EDR struct {
+			Source string         `json:"source"`
+			IoC    map[string]any `json:"ioc"`
+		} `json:"edr"`
+	}
+	require.NoError(t, json.Unmarshal(value, &got))
+	require.Equal(t, "Phát hiện IoC 203.0.113.9", got.FindingInfo.Title)
+	require.Equal(t, "Đối chiếu IoC", got.FindingInfo.Analytic.Name)
+	require.Equal(t, "ioc", got.EDR.Source)
+	require.Equal(t, map[string]any{"kind": "ip", "value": "203.0.113.9", "lists": []any{"Chiến dịch X", "Nguồn B"}}, got.EDR.IoC)
+
+	plain, err := Encode(sampleMessage())
+	require.NoError(t, err)
+	require.NotContains(t, string(plain), `"ioc"`)
+}
+
+// TestEncodeCutsTheIndicator kiểm phần edr.ioc theo cùng quy tắc với các trường khác: quá
+// giới hạn thì cắt, thiếu giá trị thì bỏ cả phần, không làm mất cảnh báo.
+func TestEncodeCutsTheIndicator(t *testing.T) {
+	m := sampleMessage()
+	names := []string{strings.Repeat("ế", 300), "", "b", "c", "d", "e", "f"}
+	m.IoC = &Indicator{Kind: "sha256", Value: strings.Repeat("a", 200), Lists: names}
+	got := sendAndRead(t, m)
+	require.Equal(t, &Indicator{Kind: "sha256", Value: strings.Repeat("a", 64),
+		Lists: []string{strings.Repeat("ế", 100), "b", "c", "d", "e"}}, got.IoC)
+	require.Equal(t, "", names[1], "Encode không được sửa slice của bên gọi")
+	require.Len(t, names, 7)
+
+	m.IoC = &Indicator{Kind: "ip"}
+	require.Nil(t, sendAndRead(t, m).IoC)
+}
+
 // TestEncodeRemovesDuplicates kiểm việc gộp phần tử trùng. Cùng bản cài ở hai
 // nhóm là hai dòng, vì cả hai nhóm đều phải thấy cảnh báo.
 func TestEncodeRemovesDuplicates(t *testing.T) {

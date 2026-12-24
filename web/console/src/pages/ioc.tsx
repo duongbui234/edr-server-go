@@ -11,6 +11,7 @@ import { iocErrorMessage, listsSchema, type IocEntry, type IocList } from "../io
 import { IocEntries } from "../ioc/entries";
 import { IocExclusions } from "../ioc/exclusions";
 import { IocImportForm } from "../ioc/import";
+import { MatchingStatus } from "../ioc/matching";
 import { machineTime } from "../machines/contracts";
 import { useCanWriteRules } from "../rules/access";
 
@@ -91,6 +92,7 @@ function Ioc() {
   return <section aria-labelledby="page-heading" className="space-y-6">
     <h1 id="page-heading" tabIndex={-1} className="page-title">IoC</h1>
     {notice && <div ref={noticeRef} tabIndex={-1} className="wrap-anywhere"><FormNotice>{notice}</FormNotice></div>}
+    <MatchingStatus />
     <section aria-labelledby="ioc-lists-title" className="space-y-3">
       <h2 id="ioc-lists-title" className="text-base font-bold">Các danh sách</h2>
       {lists.isError && <div className="space-y-2">
