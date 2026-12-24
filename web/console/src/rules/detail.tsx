@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Severity } from "../alerts/labels";
+import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
@@ -75,6 +76,7 @@ function RuleRecord({ rule }: { rule: Detail }) {
         <Link className="text-sm text-primary underline" to={`/alerts?${new URLSearchParams({ rule_id: rule.rule_id, status: "all" })}`}>
           Cảnh báo của luật này
         </Link>
+        <AuditHistoryLink className="text-sm text-primary underline" objectType="rule" objectID={rule.rule_id} />
       </div>
     </section>
     {/* Chỉ luật có quét kho mới có khoảng trống và mới thử được. */}

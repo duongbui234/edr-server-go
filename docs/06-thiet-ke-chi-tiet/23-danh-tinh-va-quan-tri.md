@@ -72,6 +72,8 @@
 
 **Thay đổi 24/12/2026** Ticket 26 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): lượt dọn phiên hết hạn. (1) Câu đóng phiên dùng CTE `MATERIALIZED` thay cho `IN (SELECT …)` để lô không vượt 100; lượt chạy thêm một lần lúc khởi động, đi hết số phiên quá hạn, mỗi lô có hạn 10 giây. Sửa theo: mục 8.8, dòng Hiện trạng của 04.3 mục 9.8. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 27 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): liên kết **Lịch sử kiểm toán** trên Web Console. (1) Liên kết có ở trang chi tiết cảnh báo, trang chi tiết luật, ngăn chi tiết Máy (theo Agent ID của bản cài hiện hành) và mỗi dòng của trang Người dùng. Sửa theo: dòng Hiện trạng của 04.3 mục 9.8; mục 8.7 đã đúng. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
