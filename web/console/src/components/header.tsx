@@ -87,7 +87,9 @@ function AccountMenu({ role }: { role: Role }) {
         <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#27416c] text-[#d7e7ff]">
           <UserRound aria-hidden="true" size={15} />
         </span>
-        <span className="hidden text-[13px] sm:inline">{roleLabels[role]}</span>
+        {/* Administrator có tám mục điều hướng: dưới 1536px, chữ vai trò làm menu rớt xuống dòng hai. Tên truy
+            cập của nút và đầu menu vẫn nói vai trò. */}
+        <span className={`hidden text-[13px] ${role === "administrator" ? "2xl:inline" : "sm:inline"}`}>{roleLabels[role]}</span>
         <ChevronDown aria-hidden="true" size={14} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -109,7 +111,7 @@ function AccountMenu({ role }: { role: Role }) {
   </>;
 }
 
-const navClass = "flex min-h-11 items-center gap-2 rounded-t-sm px-3 text-[13px] font-semibold text-header-muted hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/8 aria-[current=page]:text-white aria-[current=page]:shadow-[inset_0_-3px_#5dacf9] sm:min-h-[62px]";
+const navClass = "flex min-h-11 items-center gap-2 rounded-t-sm px-2.5 text-[13px] font-semibold text-header-muted hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/8 aria-[current=page]:text-white aria-[current=page]:shadow-[inset_0_-3px_#5dacf9] sm:min-h-[62px]";
 
 export function Header() {
   const { session } = useAuth();
@@ -117,7 +119,7 @@ export function Header() {
 
   return (
     <header className="bg-header text-white">
-      <div className="layout-width flex min-h-[62px] flex-wrap items-center gap-x-3 sm:gap-x-8">
+      <div className="layout-width flex min-h-[62px] flex-wrap items-center gap-x-3 sm:gap-x-6">
         <Brand />
         {role && <nav aria-label="Điều hướng chính" className="order-last flex w-full flex-wrap gap-1 sm:order-none sm:w-auto">
           <NavLink to="/alerts" className={navClass}><ShieldAlert aria-hidden="true" size={16} />Cảnh báo</NavLink>

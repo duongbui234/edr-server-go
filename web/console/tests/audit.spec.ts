@@ -1,0 +1,127 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { AuditRecord } from "../src/audit/contracts";
+
+// Dòng kiểm toán mẫu thứ n. n càng lớn càng mới.
+function record(n: number, edit: Partial<AuditRecord> = {}): AuditRecord {
+  return {
+    id: `0190f3c2-7a11-7c55-9d0e-${String(n).padStart(12, "0")}`, occurred_at: `2026-12-24T03:00:${String(n).padStart(2, "0")}Z`,
+    service: "identity-access", event_type: "user_admin", actor_type: "user", actor_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a",
+    actor_username: "admin", actor_ip: "198.51.100.7", agent_id: null, action: `action.${n}`, object_type: "user",
+    object_id: `user-${n}`, outcome: "success", reason_code: null, operation_reason: null,
+    request_id: "0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e60", details: null, received_at: `2026-12-24T03:00:${String(n).padStart(2, "0")}.250Z`, ...edit,
+  };
+}
+
+test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
+
+// Dựng phiên của một vai trò.
+async function authenticate(page: Page, role: "administrator" | "soc_analyst" | "read_only") {
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
+    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role, password_change_required: false, csrf_token: "a".repeat(43),
+    idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
+  } }));
+  await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
+}
+
+// Giả GET /api/v1/audit. answer nhận query của yêu cầu và trả JSON, hoặc một số là mã lỗi HTTP. Trả danh
+// sách query đã gửi.
+async function serveAudit(page: Page, answer: (query: URLSearchParams) => object | number) {
+  const queries: URLSearchParams[] = [];
+  await page.route(/\/api\/v1\/audit(?:\?|$)/, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(query);
+    const result = answer(query);
+    return typeof result === "number"
+      ? route.fulfill({ status: result, json: { code: "TEMPORARILY_UNAVAILABLE" } })
+      : route.fulfill({ json: result });
+  });
+  return queries;
+}
+
+const rows = (page: Page) => page.getByRole("region", { name: "Bản ghi kiểm toán" }).getByRole("row");
+
+test("Administrator đọc nhật ký, mở chi tiết và tải thêm trang sau", async ({ page }) => {
+  await authenticate(page, "administrator");
+  const queries = await serveAudit(page, (query) => query.get("cursor")
+    ? { next_cursor: null, items: [record(1, { actor_type: "anonymous", actor_id: null, actor_username: null, outcome: "failure",
+      reason_code: "LOGIN_DENIED" })] }
+    : { next_cursor: "c1", items: [record(3, { details: { rows: 7 } }), record(2)] });
+  await page.goto("/audit");
+
+  await expect(page.getByRole("heading", { name: "Kiểm toán" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Kiểm toán" })).toHaveAttribute("aria-current", "page");
+  await expect(rows(page).nth(1)).toContainText("action.3");
+  await expect(rows(page).nth(2)).toContainText("action.2");
+  await expect(rows(page).nth(1)).toContainText("10:00:03"); // Giờ của trình duyệt, tới giây.
+  await expect(rows(page).nth(1)).toContainText("Identity & Access");
+
+  const open = page.getByRole("button", { name: /^Chi tiết action\.3 / });
+  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await open.click();
+  await expect(open).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("region", { name: "Bản ghi kiểm toán" }).getByText('"rows": 7')).toBeVisible();
+  await expect(page.getByText("198.51.100.7")).toBeVisible();
+
+  const before = queries.length;
+  await page.getByRole("button", { name: "Tải thêm" }).click();
+  await expect(rows(page).filter({ hasText: "action.1" })).toContainText("Chưa xác thực");
+  await expect(rows(page).filter({ hasText: "action.1" })).toContainText("Thất bại");
+  await expect(page.getByRole("button", { name: "Tải thêm" })).toHaveCount(0);
+  // Mỗi lượt đọc được ghi kiểm toán, nên trang không tự đọc lại gì ngoài trang được xin.
+  expect(queries.slice(before).map((query) => query.toString())).toEqual(["cursor=c1"]);
+});
+
+test("bộ lọc nằm trên địa chỉ trang, gửi tới API và điền lại form", async ({ page }) => {
+  await authenticate(page, "administrator");
+  const queries = await serveAudit(page, (query) => ({ next_cursor: null, items: query.get("actor") ? [record(2)] : [record(3), record(2)] }));
+  await page.goto("/audit");
+  const form = page.getByRole("form", { name: "Bộ lọc kiểm toán" });
+
+  await form.getByLabel("Người thực hiện").fill("admin");
+  await form.getByLabel("Kết quả").selectOption("success");
+  await form.getByLabel("Từ giờ").fill("2026-12-24T09:00");
+  await form.getByRole("button", { name: "Áp dụng" }).click();
+  await expect(page).toHaveURL("/audit?actor=admin&outcome=success&from=2026-12-24T02%3A00%3A00.000Z");
+  await expect(rows(page).filter({ hasText: "action.3" })).toHaveCount(0);
+  expect(queries.at(-1)?.toString()).toBe("actor=admin&outcome=success&from=2026-12-24T02%3A00%3A00.000Z");
+
+  await page.reload();
+  await expect(form.getByLabel("Người thực hiện")).toHaveValue("admin");
+  await expect(form.getByLabel("Kết quả")).toHaveValue("success");
+  await expect(form.getByLabel("Từ giờ")).toHaveValue("2026-12-24T09:00");
+
+  await form.getByRole("button", { name: "Đặt lại" }).click();
+  await expect(page).toHaveURL("/audit");
+  await expect(form.getByLabel("Người thực hiện")).toHaveValue("");
+  await expect(rows(page).filter({ hasText: "action.3" })).toHaveCount(1);
+
+  // Ô sai khuôn báo ngay tại ô, không gửi lên API.
+  const sent = queries.length;
+  await form.getByLabel("Hành động").fill("Users Create");
+  await form.getByRole("button", { name: "Áp dụng" }).click();
+  await expect(form.getByLabel("Hành động")).toHaveAttribute("aria-invalid", "true");
+  expect(queries.length).toBe(sent);
+});
+
+test("lỗi máy chủ không hiện dòng nào và cho thử lại", async ({ page }) => {
+  await authenticate(page, "administrator");
+  let down = true;
+  await serveAudit(page, () => down ? 503 : { next_cursor: null, items: [] });
+  await page.goto("/audit");
+  await expect(page.getByRole("alert")).toContainText("Chưa đọc được nhật ký kiểm toán.");
+  await expect(page.getByRole("table")).toHaveCount(0);
+  down = false;
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByText("Không có bản ghi nào trong 24 giờ gần nhất.")).toBeVisible();
+});
+
+for (const role of ["soc_analyst", "read_only"] as const) {
+  test(`${role} mở thẳng /audit thấy không có quyền và không gọi API`, async ({ page }) => {
+    await authenticate(page, role);
+    const queries = await serveAudit(page, () => ({ next_cursor: null, items: [] }));
+    await page.goto("/audit");
+    await expect(page.getByRole("alert")).toHaveText("Bạn không có quyền truy cập trang này.");
+    await expect(page.getByRole("link", { name: "Kiểm toán" })).toHaveCount(0);
+    expect(queries).toHaveLength(0);
+  });
+}

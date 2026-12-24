@@ -71,6 +71,15 @@ func startAdminTestConsoleWithClock(t *testing.T, now func() time.Time) adminTes
 // nhóm như lab nghiệm thu đặt. Không có opts là cấu hình mặc định của sản phẩm.
 func startAdminTestConsoleWithOptions(t *testing.T, now func() time.Time, opts ...identityaccess.Option) adminTestConsole {
 	t.Helper()
+	return startAdminTestConsoleSeeded(t, now, nil, opts...)
+}
+
+// startAdminTestConsoleSeeded như startAdminTestConsoleWithOptions, chạy seed
+// trên database trống trước khi Identity & Access migrate, để dựng dữ liệu của
+// một phiên bản cũ. seed nil thì không làm gì.
+func startAdminTestConsoleSeeded(t *testing.T, now func() time.Time, seed func(t *testing.T, owner *sql.DB),
+	opts ...identityaccess.Option) adminTestConsole {
+	t.Helper()
 	ctx := t.Context()
 	pg, err := tcpostgres.Run(ctx, "postgres:16.16-alpine", tcpostgres.BasicWaitStrategies())
 	testcontainers.CleanupContainer(t, pg)
@@ -88,6 +97,9 @@ func startAdminTestConsoleWithOptions(t *testing.T, now func() time.Time, opts .
 	t.Cleanup(func() { _ = owner.Close() })
 	if _, err := owner.ExecContext(ctx, `CREATE ROLE identity_access_runtime LOGIN PASSWORD 'runtime-test'`); err != nil {
 		t.Fatal(err)
+	}
+	if seed != nil {
+		seed(t, owner)
 	}
 	if err := identityaccess.Migrate(ctx, owner, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}); err != nil {
 		t.Fatal(err)
