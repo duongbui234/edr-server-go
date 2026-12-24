@@ -13,14 +13,16 @@ const record = {
 
 describe("hợp đồng trang Kiểm toán", () => {
   it("đọc trang của Gateway, giữ nguyên details", () => {
-    const page = auditPageSchema.parse({ items: [{ ...record, details: { rows: 2, from: "x" } }], next_cursor: "abc" });
+    const page = auditPageSchema.parse({ items: [{ ...record, details: { rows: 2, from: "x" } }], next_cursor: "abc", rejected_count: 0 });
     expect(page.items[0].details).toEqual({ rows: 2, from: "x" });
     expect(page.next_cursor).toBe("abc");
   });
 
   it("từ chối phản hồi thiếu trường", () => {
     const { outcome: _, ...missing } = record;
-    expect(auditPageSchema.safeParse({ items: [missing], next_cursor: null }).success).toBe(false);
+    expect(auditPageSchema.safeParse({ items: [missing], next_cursor: null, rejected_count: 0 }).success).toBe(false);
+    // Thiếu số bản bị từ chối thì trang không được coi là đầy đủ.
+    expect(auditPageSchema.safeParse({ items: [record], next_cursor: null }).success).toBe(false);
   });
 
   it("gửi bộ lọc trên địa chỉ trang, thêm cursor của trang trước", () => {

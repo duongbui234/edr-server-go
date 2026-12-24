@@ -28,8 +28,13 @@ export const auditRecordSchema = z.object({
 });
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
 
-// Phản hồi của GET /api/v1/audit: một trang mới nhất trước và cursor trang sau, null khi hết.
-export const auditPageSchema = z.object({ items: z.array(auditRecordSchema), next_cursor: z.string().min(1).nullable() });
+// Phản hồi của GET /api/v1/audit: một trang mới nhất trước, cursor trang sau (null khi hết) và số bản tin
+// kho gom đã từ chối, không theo bộ lọc.
+export const auditPageSchema = z.object({
+  items: z.array(auditRecordSchema),
+  next_cursor: z.string().min(1).nullable(),
+  rejected_count: z.int().nonnegative(), // Khác 0 là nhật ký đang thiếu bản ghi.
+});
 export type AuditPage = z.infer<typeof auditPageSchema>;
 
 // Nhãn của outcome.

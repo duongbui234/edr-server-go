@@ -271,4 +271,5 @@ message ListAuditRecordsRequest {
 message ListAuditRecordsResponse {
   repeated AuditRecord items = 1; // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
   string next_cursor = 2;         // Rỗng khi hết.
+  int64 rejected_count = 4;       // Số bản tin kho gom đã từ chối, không theo bộ lọc.
 }

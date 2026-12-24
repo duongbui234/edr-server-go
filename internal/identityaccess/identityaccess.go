@@ -18,6 +18,7 @@ import (
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -53,8 +54,8 @@ type Config struct {
 	GroupScopeFixture bool `env:"EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE" envDefault:"false"`
 }
 
-// Run mở DB, xác thực danh tính nội bộ, ghi mốc bật kiểm toán rồi mới báo
-// sẵn sàng. ctx do app huỷ khi dừng, rt cấp log/health/metric và cfg đã đọc
+// Run mở DB, xác thực danh tính nội bộ, ghi mốc bật kiểm toán, chạy vòng gửi
+// cảnh báo và bên đọc topic audit rồi mới báo sẵn sàng. ctx do app huỷ khi dừng, rt cấp log/health/metric và cfg đã đọc
 // từ môi trường. Trả lỗi nếu DB, mTLS, listener, gRPC hoặc mốc kiểm toán lỗi.
 // kafkaOpts chứa TLS và danh tính Redpanda do lệnh chạy service nạp.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
@@ -104,6 +105,31 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		<-workerDone
 	}()
 
+	// Bên đọc topic audit đưa bản sao kiểm toán của service khác vào kho gom
+	// (06.23 mục 8.6). Nó dừng cùng lúc gRPC bắt đầu rút, trong cùng hạn.
+	intake, err := NewAuditIntake(db, AuditIntakeOptions{
+		Brokers:      cfg.KafkaBrokers,           // Cùng Redpanda với topic alert.
+		Topic:        auditcontract.Topic,        // Do redpanda-config tạo.
+		Group:        auditcontract.ArchiveGroup, // ACL chỉ cho identity-access dùng tên này.
+		Kafka:        kafkaOpts,                  // TLS và danh tính SCRAM của service.
+		LeaveTimeout: cfg.DrainTimeout(),         // Phần còn lại của hạn dừng dành cho mốc audit.disable.
+		Log:          rt.Log,
+		Metrics:      rt.Metrics,
+	})
+	if err != nil {
+		return err
+	}
+	intakeDone := make(chan struct{})
+	intakeCtx, stopIntake := context.WithCancel(ctx)
+	go func() {
+		defer close(intakeDone)
+		intake.Run(intakeCtx)
+	}()
+	defer func() {
+		stopIntake() // Thoát sớm vì lỗi cũng phải chờ bên đọc trước khi đóng database.
+		<-intakeDone
+	}()
+
 	// Chỉ API Gateway được gọi mọi RPC của IdentityAccessService và health.
 	policy := mtls.RPCPolicy{healthv1.Health_Check_FullMethodName: {mtls.APIGateway}}
 	for _, method := range iam.IdentityAccessService_ServiceDesc.Methods {
@@ -148,6 +174,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	case <-time.After(cfg.DrainTimeout()):
 		srv.Stop()
 	}
+	<-intakeDone // Đã bị huỷ cùng ctx và tự giới hạn việc rời group.
 
 	// Chừa phần còn lại của hạn dừng để ghi mốc tắt sau khi hết RPC đang chạy.
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout-cfg.DrainTimeout())

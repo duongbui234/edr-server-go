@@ -310,7 +310,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.8 Đăng nhập, phân quyền, kiểm toán
 
-**Hiện trạng:** đã có bước 1–13. Bước 14 (Phase 3) đã có kho gom và trang `/audit` với bản ghi của Identity & Access; bản ghi của các nơi khác chưa được gom. Chi tiết: [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md).
+**Hiện trạng:** đã có bước 1–13. Bước 14 (Phase 3) đã có kho gom, topic `audit` và trang `/audit` với bản ghi của Identity & Access và Agent Management; bản ghi của các nơi khác chưa được gom, và trang chưa hiện mốc đầy đủ. Chi tiết: [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -580,7 +580,7 @@ Phase 5. Hai việc: kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5) và g�
 | `agent.downlink` | Agent Management | Mọi Agent Gateway | Chỉ `agent_id` và loại thay đổi | Mặc định của broker |
 | `alert` | Agent Management, Identity & Access, Detection engine | Alert Management; Alert sink từ Phase 5 | Cảnh báo OCSF 2004, key là `alert_id` | 7 ngày |
 | `agent.cmdresult` | Agent Gateway | Agent Management | Kết quả lệnh | Phase 4, chưa tạo |
-| `audit` | Mọi service có ghi kiểm toán, trừ Identity & Access | Identity & Access | Bản sao bản ghi kiểm toán (key là ID bản ghi) và mốc đầy đủ (key là tên nơi gửi) ([06.23 mục 8.2](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#82-bản-tin-trên-topic-audit)) | Phase 3, chưa tạo ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)) |
+| `audit` | Mọi service có ghi kiểm toán, trừ Identity & Access | Identity & Access | Bản sao bản ghi kiểm toán (key là ID bản ghi) và mốc đầy đủ (key là tên nơi gửi) ([06.23 mục 8.2](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#82-bản-tin-trên-topic-audit)) | 7 ngày ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)) |
 
 Topic mang sự kiện dùng `agent_id` làm key, nên sự kiện của một Agent giữ đúng thứ tự trong một topic. Mỗi service một tài khoản SCRAM với quyền đúng theo bảng. Tạo topic tự động bị tắt: gõ sai tên thì lỗi ngay chứ không lặng lẽ sinh topic mới.
 
