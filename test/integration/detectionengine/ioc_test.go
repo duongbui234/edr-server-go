@@ -245,13 +245,17 @@ func TestIocImportRejectsTheWholeFileOnOneBadRow(t *testing.T) {
 }
 
 // Hết hạn, bị loại trừ và đã thu hồi: vẫn nhận, đếm riêng; nhập lại làm giá trị đã thu hồi
-// có hiệu lực. Thu hồi và loại trừ dựng bằng SQL vì RPC của chúng là ticket sau.
+// có hiệu lực.
 func TestIocImportCountsExpiredExcludedAndRevived(t *testing.T) {
 	t.Parallel()
-	l, api := iocLab(t)
+	_, api := iocLab(t)
 	api.imported(t, "Nguồn A", 0, csvFile("value", ipOne, ipTwo))
-	l.exec(t, `UPDATE ioc_entry SET revoked_at = now(), revoked_by = 'người khác', revoke_reason = 'báo nhầm' WHERE value = $1`, ipOne)
-	l.exec(t, `INSERT INTO ioc_exclusion (value, kind, reason, created_by, created_by_name) VALUES ($1, 'ip', 'máy chủ nội bộ', $2, 'người khác')`, ipThree, uuid.New())
+	who := analyst()
+	who.Username = "người khác"
+	_, err := api.revoke(t, who, ipOne, "báo nhầm")
+	require.NoError(t, err)
+	_, err = api.exclude(t, who, ipThree, "máy chủ của tổ chức")
+	require.NoError(t, err)
 
 	revoked := api.iocEntries(t, &dev1.ListIocEntriesRequest{State: dev1.IocState_IOC_STATE_REVOKED}).GetEntries()
 	require.Len(t, revoked, 1)
@@ -422,4 +426,278 @@ func TestIocRuleRunsInItsOwnLane(t *testing.T) {
 	require.NoError(t, err)
 	_, err = api.setMode(t, analyst(), paused, dev1.RuleMode_RULE_MODE_ALERT)
 	require.NoError(t, err)
+}
+
+// revoke thu hồi value với lý do reason.
+func (a *rulesAPI) revoke(t *testing.T, who *am.AdminActor, value, reason string) (*dev1.RevokeIocResponse, error) {
+	t.Helper()
+	return a.client.RevokeIoc(t.Context(), &dev1.RevokeIocRequest{Actor: who, RequestId: uuid.NewString(), Value: value, Reason: reason})
+}
+
+// exclude loại trừ value với lý do reason.
+func (a *rulesAPI) exclude(t *testing.T, who *am.AdminActor, value, reason string) (*dev1.AddIocExclusionResponse, error) {
+	t.Helper()
+	return a.client.AddIocExclusion(t.Context(), &dev1.AddIocExclusionRequest{Actor: who, RequestId: uuid.NewString(), Value: value, Reason: reason})
+}
+
+// unexclude bỏ loại trừ value với lý do reason.
+func (a *rulesAPI) unexclude(t *testing.T, who *am.AdminActor, value, reason string) (*dev1.RemoveIocExclusionResponse, error) {
+	t.Helper()
+	return a.client.RemoveIocExclusion(t.Context(), &dev1.RemoveIocExclusionRequest{Actor: who, RequestId: uuid.NewString(), Value: value, Reason: reason})
+}
+
+// deleteList xoá danh sách id ở đúng số revision.
+func (a *rulesAPI) deleteList(t *testing.T, who *am.AdminActor, id string, revision int32, reason string) error {
+	t.Helper()
+	_, err := a.client.DeleteIocList(t.Context(), &dev1.DeleteIocListRequest{
+		Actor: who, RequestId: uuid.NewString(), ListId: id, ExpectedRevision: revision, Reason: reason,
+	})
+	return err
+}
+
+// exclusions trả giá trị của một trang danh sách loại trừ và cursor của trang sau.
+func (a *rulesAPI) exclusions(t *testing.T, limit int32, cursor string) ([]string, string) {
+	t.Helper()
+	resp, err := a.client.ListIocExclusions(t.Context(), &dev1.ListIocExclusionsRequest{Actor: actor(), Limit: limit, Cursor: cursor})
+	require.NoError(t, err)
+	var out []string
+	for _, x := range resp.GetExclusions() {
+		out = append(out, x.GetValue())
+	}
+	return out, resp.GetNextCursor()
+}
+
+// active trả các giá trị đang hiệu lực, mỗi giá trị một lần: đúng tập mà vòng quét đối chiếu.
+func (a *rulesAPI) active(t *testing.T) []string {
+	t.Helper()
+	resp := a.iocEntries(t, &dev1.ListIocEntriesRequest{State: dev1.IocState_IOC_STATE_ACTIVE})
+	var out []string
+	for _, e := range resp.GetEntries() {
+		if len(out) == 0 || out[len(out)-1] != e.GetValue() {
+			out = append(out, e.GetValue())
+		}
+	}
+	return out
+}
+
+// Thu hồi đánh dấu giá trị ở mọi danh sách đang có nó; nhập lại tệp còn giá trị đó thì nó
+// có hiệu lực lại ở danh sách được nhập, và lần kiểm nói trước.
+func TestIocRevokeStopsTheValueOnEveryList(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	api.imported(t, "A", 0, csvFile("value", ipOne, ipTwo))
+	api.imported(t, "B", 0, csvFile("value", ipOne))
+	seq := l.number(t, `SELECT change_seq FROM rule WHERE rule_id = $1`, ledger.IocRuleID)
+	who := analyst()
+	who.Username = "phân-tích-2"
+
+	// Gõ kiểu IPv4 viết trong IPv6 vẫn là cùng một giá trị.
+	resp, err := api.revoke(t, who, " ::ffff:"+ipOne+" ", "  máy chủ đã sạch ")
+
+	require.NoError(t, err)
+	require.EqualValues(t, 2, resp.GetLists())
+	require.Equal(t, []string{ipTwo}, api.active(t))
+	revoked := api.iocEntries(t, &dev1.ListIocEntriesRequest{State: dev1.IocState_IOC_STATE_REVOKED}).GetEntries()
+	require.Len(t, revoked, 2)
+	require.Equal(t, "phân-tích-2", revoked[0].GetRevokedBy())
+	require.Equal(t, "máy chủ đã sạch", revoked[0].GetRevokeReason())
+	require.Greater(t, l.number(t, `SELECT change_seq FROM rule WHERE rule_id = $1`, ledger.IocRuleID), seq, "lượt quét đang chạy phải đọc lại")
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'ioc.revoke' AND outcome = 'success' AND event_type = 'ioc_change'
+		AND object_type = 'ioc' AND object_id = $1 AND actor_id = $2 AND details->>'reason' = 'máy chủ đã sạch' AND details->>'lists' = '2'`,
+		ipOne, who.GetUserId()))
+
+	// Không còn gì để thu hồi: báo rõ, không ghi một lý do chẳng gắn vào đâu.
+	_, err = api.revoke(t, who, ipOne, "lần nữa")
+	require.Equal(t, codes.NotFound, status.Code(err), "%v", err)
+	require.Equal(t, "IOC_NOT_FOUND", rpcerr.Reason(err))
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'ioc.revoke' AND reason_code = 'not_found'`))
+
+	dry, err := api.importIoc(t, analyst(), "A", 1, true, csvFile("value", ipOne, ipTwo))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, dry.GetSummary().GetRevived())
+	tasks := len(l.tasks(t, ledger.IocRuleID, "gap"))
+	api.imported(t, "A", 1, csvFile("value", ipOne, ipTwo))
+	require.Equal(t, []string{ipTwo, ipOne}, api.active(t))
+	require.Len(t, l.tasks(t, ledger.IocRuleID, "gap"), tasks+1, "giá trị sống lại được đối chiếu lùi")
+	one := api.iocEntries(t, &dev1.ListIocEntriesRequest{State: dev1.IocState_IOC_STATE_REVOKED}).GetEntries()
+	require.Len(t, one, 1)
+	require.Equal(t, "B", one[0].GetListName(), "danh sách không nhập lại giữ dấu thu hồi")
+}
+
+// Loại trừ tắt giá trị ở mọi danh sách, kể cả danh sách nhập sau; bỏ loại trừ thì có hiệu
+// lực lại và được đối chiếu lùi.
+func TestIocExclusionCoversLaterLists(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	who := analyst()
+	who.Username = "phân-tích-3"
+
+	// Loại trừ được cả giá trị chưa danh sách nào có.
+	added, err := api.exclude(t, who, strings.ToUpper(shaOne), "công cụ nội bộ")
+	require.NoError(t, err)
+	require.Equal(t, shaOne, added.GetExclusion().GetValue())
+	require.Equal(t, "sha256", added.GetExclusion().GetKind())
+	require.Equal(t, "công cụ nội bộ", added.GetExclusion().GetReason())
+	require.Equal(t, "phân-tích-3", added.GetExclusion().GetCreatedBy())
+	require.WithinDuration(t, time.Now(), added.GetExclusion().GetCreatedAt().AsTime(), time.Minute)
+
+	resp := api.imported(t, "A", 0, csvFile("value", shaOne, ipOne))
+	require.EqualValues(t, 1, resp.GetSummary().GetExcluded())
+	api.imported(t, "B", 0, csvFile("value", shaOne))
+	require.Equal(t, []string{ipOne}, api.active(t))
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM ioc_retro`), "giá trị bị loại trừ không đối chiếu lùi")
+
+	_, err = api.exclude(t, who, shaOne, "lần nữa")
+	require.Equal(t, codes.AlreadyExists, status.Code(err), "%v", err)
+	require.Equal(t, "IOC_ALREADY_EXCLUDED", rpcerr.Reason(err))
+
+	_, err = api.exclude(t, who, ipTwo, "máy quét của đội")
+	require.NoError(t, err)
+	page, cursor := api.exclusions(t, 1, "")
+	require.Equal(t, []string{ipTwo}, page, "xếp theo giá trị")
+	page, cursor = api.exclusions(t, 1, cursor)
+	require.Equal(t, []string{shaOne}, page)
+	require.Empty(t, cursor)
+
+	removed, err := api.unexclude(t, who, shaOne, "hoá ra là mã độc thật")
+	require.NoError(t, err)
+	require.NotEmpty(t, removed.GetScanId())
+	require.Equal(t, []string{ipOne, shaOne}, api.active(t))
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM ioc_retro WHERE task_id = $1 AND value = $2`, removed.GetScanId(), shaOne))
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM scan_task WHERE task_id = $1 AND reason = 'ioc' AND scan_to = $2 AND alert_only`,
+		removed.GetScanId(), mark))
+
+	// Bỏ loại trừ một giá trị chưa danh sách nào có: không có gì để đối chiếu lùi.
+	none, err := api.unexclude(t, who, ipTwo, "máy quét đã ngừng")
+	require.NoError(t, err)
+	require.Empty(t, none.GetScanId())
+	_, err = api.unexclude(t, who, ipTwo, "lần nữa")
+	require.Equal(t, codes.NotFound, status.Code(err), "%v", err)
+
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'ioc.exclude' AND outcome = 'success'
+		AND object_id = $1 AND details->>'reason' = 'công cụ nội bộ'`, shaOne))
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'ioc.unexclude' AND outcome = 'success'
+		AND object_id = $1 AND details->>'reason' = 'hoá ra là mã độc thật' AND details->>'excluded_reason' = 'công cụ nội bộ'`, shaOne))
+}
+
+// Danh sách loại trừ đầy thì từ chối thêm.
+func TestIocExclusionsStopAtTheLimit(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	l.exec(t, `INSERT INTO ioc_exclusion (value, kind, reason, created_by, created_by_name)
+		SELECT md5(n::text), 'md5', 'x', $1, 'x' FROM generate_series(1, 10000) AS n`, uuid.New())
+
+	_, err := api.exclude(t, analyst(), ipOne, "thêm một")
+
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
+	require.Equal(t, "IOC_EXCLUSION_LIMIT", rpcerr.Reason(err))
+}
+
+// Xoá một danh sách: giá trị còn ở danh sách khác vẫn có hiệu lực.
+func TestIocDeleteListKeepsValuesHeldElsewhere(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	a := api.imported(t, "A", 0, csvFile("value", ipOne, ipTwo)).GetListId()
+	api.imported(t, "B", 0, csvFile("value", ipOne))
+	seq := l.number(t, `SELECT change_seq FROM rule WHERE rule_id = $1`, ledger.IocRuleID)
+
+	err := api.deleteList(t, analyst(), a, 2, "hết dùng")
+	require.Equal(t, codes.Aborted, status.Code(err), "%v", err)
+	require.Equal(t, "IOC_LIST_CHANGED", rpcerr.Reason(err))
+
+	require.NoError(t, api.deleteList(t, analyst(), a, 1, "hết dùng"))
+
+	require.Len(t, api.iocLists(t), 1)
+	require.Equal(t, []string{ipOne}, api.active(t))
+	require.Greater(t, l.number(t, `SELECT change_seq FROM rule WHERE rule_id = $1`, ledger.IocRuleID), seq)
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM audit_events WHERE action = 'ioc.delete_list' AND outcome = 'success'
+		AND object_type = 'ioc_list' AND object_id = $1 AND details->>'list' = 'A' AND details->>'entries' = '2' AND details->>'reason' = 'hết dùng'`, a))
+
+	err = api.deleteList(t, analyst(), a, 1, "lần nữa")
+	require.Equal(t, codes.NotFound, status.Code(err), "%v", err)
+	require.Equal(t, "IOC_LIST_NOT_FOUND", rpcerr.Reason(err))
+}
+
+// Tập đang hiệu lực đúng sau từng bước của một chuỗi thao tác.
+func TestIocActiveSetThroughAChainOfChanges(t *testing.T) {
+	t.Parallel()
+	_, api := iocLab(t)
+	who := analyst()
+
+	a := api.imported(t, "A", 0, csvFile("value", ipOne, ipTwo)).GetListId()
+	require.Equal(t, []string{ipTwo, ipOne}, api.active(t), "nhập")
+	_, err := api.revoke(t, who, ipOne, "sai")
+	require.NoError(t, err)
+	require.Equal(t, []string{ipTwo}, api.active(t), "thu hồi")
+	api.imported(t, "A", 1, csvFile("value", ipOne, ipTwo, ipThree))
+	require.Equal(t, []string{ipThree, ipTwo, ipOne}, api.active(t), "nhập lại")
+	_, err = api.exclude(t, who, ipTwo, "máy của đội")
+	require.NoError(t, err)
+	require.Equal(t, []string{ipThree, ipOne}, api.active(t), "loại trừ")
+	api.imported(t, "A", 2, csvFile("value", ipOne, ipTwo))
+	require.Equal(t, []string{ipOne}, api.active(t), "nhập lại không gỡ loại trừ")
+	_, err = api.unexclude(t, who, ipTwo, "máy đã trả lại")
+	require.NoError(t, err)
+	require.Equal(t, []string{ipTwo, ipOne}, api.active(t), "bỏ loại trừ")
+	require.NoError(t, api.deleteList(t, who, a, 3, "bỏ cả danh sách"))
+	require.Empty(t, api.active(t), "xoá danh sách")
+}
+
+// Mọi thao tác đổi danh sách đòi quyền ghi, giá trị đúng khuôn và lý do.
+func TestIocChangesNeedAWriterAndAReason(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	a := api.imported(t, "A", 0, csvFile("value", ipOne)).GetListId()
+	before := len(l.auditTrail(t))
+
+	_, err := api.revoke(t, actor(), ipOne, "thử")
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
+	_, err = api.exclude(t, actor(), ipOne, "thử")
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
+	_, err = api.unexclude(t, actor(), ipOne, "thử")
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
+	require.Equal(t, codes.PermissionDenied, status.Code(api.deleteList(t, actor(), a, 1, "thử")))
+	require.Equal(t, []string{
+		"ioc.revoke failure forbidden", "ioc.exclude failure forbidden",
+		"ioc.unexclude failure forbidden", "ioc.delete_list failure forbidden",
+	}, l.auditTrail(t)[before:])
+	require.Equal(t, []string{ipOne}, api.active(t))
+
+	for name, value := range map[string]string{"trống": " ", "tên miền": "evil.example", "IP nội bộ": "10.0.0.8", "chữ lạ": "abc"} {
+		_, err := api.revoke(t, analyst(), value, "lý do")
+		require.Equal(t, codes.InvalidArgument, status.Code(err), "thu hồi %s: %v", name, err)
+		_, err = api.exclude(t, analyst(), value, "lý do")
+		require.Equal(t, codes.InvalidArgument, status.Code(err), "loại trừ %s: %v", name, err)
+	}
+	for name, reason := range map[string]string{"trống": "  ", "quá dài": strings.Repeat("ă", 501), "xuống dòng": "a\nb"} {
+		_, err := api.revoke(t, analyst(), ipOne, reason)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), "thu hồi, lý do %s: %v", name, err)
+		_, err = api.exclude(t, analyst(), ipOne, reason)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), "loại trừ, lý do %s: %v", name, err)
+		_, err = api.unexclude(t, analyst(), ipOne, reason)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), "bỏ loại trừ, lý do %s: %v", name, err)
+		require.Equal(t, codes.InvalidArgument, status.Code(api.deleteList(t, analyst(), a, 1, reason)), "xoá, lý do %s", name)
+	}
+	require.Equal(t, codes.InvalidArgument, status.Code(api.deleteList(t, analyst(), "abc", 1, "lý do")))
+	for name, req := range map[string]*dev1.ListIocExclusionsRequest{"limit quá trần": {Limit: 201}, "limit âm": {Limit: -1}, "cursor sai": {Cursor: "!!"}} {
+		req.Actor = actor()
+		_, err := api.client.ListIocExclusions(t.Context(), req)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), "%s: %v", name, err)
+	}
+}
+
+// Lượt dọn xoá IoC đã hết hạn quá 30 ngày; danh sách rỗng vẫn giữ.
+func TestCleanupDropsLongExpiredIocs(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	day := func(ago int) string { return time.Now().UTC().AddDate(0, 0, -ago).Format("2006-01-02") }
+	api.imported(t, "Cũ", 0, csvFile("value,expires_at", ipOne+","+day(40)))
+	api.imported(t, "Lẫn", 0, csvFile("value,expires_at", ipOne+","+day(40), ipTwo+","+day(20), ipThree+","))
+
+	l.sweep(t)
+
+	require.Equal(t, []string{ipThree + " ACTIVE", ipTwo + " EXPIRED"}, values(api.iocEntries(t, &dev1.ListIocEntriesRequest{})))
+	lists := api.iocLists(t)
+	require.Len(t, lists, 2)
+	require.Zero(t, lists[0].GetActive()+lists[0].GetExpired()+lists[0].GetRevoked()+lists[0].GetExcluded(), "danh sách rỗng vẫn còn")
 }

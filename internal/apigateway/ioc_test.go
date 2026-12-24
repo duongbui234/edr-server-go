@@ -30,6 +30,48 @@ type iocClient struct {
 	result                            *dev1.ImportIocListResponse  // Phản hồi của lần nhập.
 	entries                           *dev1.ListIocEntriesResponse // Trang IoC trả về.
 	err                               error                        // Lỗi trả thay cho phản hồi, nếu có.
+
+	revoked          *dev1.RevokeIocRequest          // Yêu cầu thu hồi gần nhất.
+	listedExclusions *dev1.ListIocExclusionsRequest  // Yêu cầu đọc danh sách loại trừ gần nhất.
+	excluded         *dev1.AddIocExclusionRequest    // Yêu cầu loại trừ gần nhất.
+	unexcluded       *dev1.RemoveIocExclusionRequest // Yêu cầu bỏ loại trừ gần nhất.
+	deleted          *dev1.DeleteIocListRequest      // Yêu cầu xoá danh sách gần nhất.
+}
+
+// exclusion là dòng loại trừ mà client giả trả.
+var exclusion = &dev1.IocExclusion{
+	Value: "2001:db8::1", Kind: "ip", Reason: "máy của đội", CreatedBy: "lan",
+	CreatedAt: timestamppb.New(time.Date(2026, 12, 24, 1, 2, 3, 0, time.UTC)),
+}
+
+// RevokeIoc lưu yêu cầu, trả 2 danh sách hoặc err đã đặt.
+func (c *iocClient) RevokeIoc(_ context.Context, in *dev1.RevokeIocRequest, _ ...grpc.CallOption) (*dev1.RevokeIocResponse, error) {
+	c.revoked = in
+	return &dev1.RevokeIocResponse{Lists: 2}, c.err
+}
+
+// ListIocExclusions lưu yêu cầu, trả một dòng.
+func (c *iocClient) ListIocExclusions(_ context.Context, in *dev1.ListIocExclusionsRequest, _ ...grpc.CallOption) (*dev1.ListIocExclusionsResponse, error) {
+	c.listedExclusions = in
+	return &dev1.ListIocExclusionsResponse{Exclusions: []*dev1.IocExclusion{exclusion}}, c.err
+}
+
+// AddIocExclusion lưu yêu cầu, trả dòng vừa thêm.
+func (c *iocClient) AddIocExclusion(_ context.Context, in *dev1.AddIocExclusionRequest, _ ...grpc.CallOption) (*dev1.AddIocExclusionResponse, error) {
+	c.excluded = in
+	return &dev1.AddIocExclusionResponse{Exclusion: exclusion}, c.err
+}
+
+// RemoveIocExclusion lưu yêu cầu, trả một việc đối chiếu lùi.
+func (c *iocClient) RemoveIocExclusion(_ context.Context, in *dev1.RemoveIocExclusionRequest, _ ...grpc.CallOption) (*dev1.RemoveIocExclusionResponse, error) {
+	c.unexcluded = in
+	return &dev1.RemoveIocExclusionResponse{ScanId: ruleID}, c.err
+}
+
+// DeleteIocList lưu yêu cầu rồi trả err đã đặt.
+func (c *iocClient) DeleteIocList(_ context.Context, in *dev1.DeleteIocListRequest, _ ...grpc.CallOption) (*dev1.DeleteIocListResponse, error) {
+	c.deleted = in
+	return &dev1.DeleteIocListResponse{}, c.err
 }
 
 // ImportIocList lưu yêu cầu rồi trả result và err đã đặt.
@@ -175,5 +217,93 @@ func TestIocImportRouteRejectsMalformedRequests(t *testing.T) {
 		w := iocDo(t, client, http.MethodPost, "ioc.write", tt.path, tt.contentType, tt.body)
 		require.Equal(t, tt.code, w.Code, "%s: %s", name, w.Body.String())
 		require.Nil(t, client.imported, name)
+	}
+}
+
+// Các tuyến thu hồi, loại trừ và xoá chuyển đúng tham số và trả JSON đúng khuôn Console đọc.
+func TestIocChangeRoutes(t *testing.T) {
+	client := &iocClient{}
+	const json = "application/json"
+
+	w := iocDo(t, client, http.MethodPost, "ioc.write", "/api/v1/ioc/revoke", json, `{"value":"203.0.113.10","reason":"báo nhầm"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"lists":2}`, w.Body.String())
+	require.Equal(t, "203.0.113.10", client.revoked.GetValue())
+	require.Equal(t, "báo nhầm", client.revoked.GetReason())
+	require.NotEmpty(t, client.revoked.GetRequestId())
+	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.revoked.GetActor().GetUserId())
+
+	w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/exclusions?limit=10&cursor=abc", "", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"next_cursor":null,"items":[{"value":"2001:db8::1","kind":"ip","reason":"máy của đội","created_by":"lan",
+		"created_at":"2026-12-24T01:02:03.000Z"}]}`, w.Body.String())
+	require.EqualValues(t, 10, client.listedExclusions.GetLimit())
+	require.Equal(t, "abc", client.listedExclusions.GetCursor())
+
+	w = iocDo(t, client, http.MethodPost, "ioc.write", "/api/v1/ioc/exclusions", json, `{"value":"2001:db8::1","reason":"máy của đội"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"value":"2001:db8::1"`)
+	require.Equal(t, "máy của đội", client.excluded.GetReason())
+
+	// IPv6 đi trong đường dẫn với dấu hai chấm để nguyên: Gateway từ chối đường dẫn mã hoá
+	// khác dạng chuẩn, nên Console không được đổi ":" thành "%3A".
+	w = iocDo(t, client, http.MethodDelete, "ioc.write", "/api/v1/ioc/exclusions/2001%3Adb8%3A%3A1", json, `{"reason":"đối chiếu lại"}`)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	require.Nil(t, client.unexcluded)
+	w = iocDo(t, client, http.MethodDelete, "ioc.write", "/api/v1/ioc/exclusions/2001:db8::1", json, `{"reason":"đối chiếu lại"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"scan_id":"`+ruleID+`"}`, w.Body.String())
+	require.Equal(t, "2001:db8::1", client.unexcluded.GetValue())
+	require.Equal(t, "đối chiếu lại", client.unexcluded.GetReason())
+
+	w = iocDo(t, client, http.MethodDelete, "ioc.write", "/api/v1/ioc/lists/"+ruleID, json, `{"revision":3,"reason":"hết dùng"}`)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	require.Equal(t, ruleID, client.deleted.GetListId())
+	require.EqualValues(t, 3, client.deleted.GetExpectedRevision())
+	require.Equal(t, "hết dùng", client.deleted.GetReason())
+
+	for name, tt := range map[string]struct {
+		method, path, contentType, body string
+	}{
+		"thu hồi, sai kiểu thân":    {http.MethodPost, "/api/v1/ioc/revoke", "text/plain", `{"value":"a","reason":"b"}`},
+		"thu hồi, trường lạ":        {http.MethodPost, "/api/v1/ioc/revoke", json, `{"value":"a","reason":"b","x":1}`},
+		"thu hồi, có query":         {http.MethodPost, "/api/v1/ioc/revoke?x=1", json, `{"value":"a","reason":"b"}`},
+		"loại trừ, không phải JSON": {http.MethodPost, "/api/v1/ioc/exclusions", json, `value=a`},
+		"đọc loại trừ, tham số lạ":  {http.MethodGet, "/api/v1/ioc/exclusions?q=a", "", ""},
+		"đọc loại trừ, limit sai":   {http.MethodGet, "/api/v1/ioc/exclusions?limit=0", "", ""},
+		"xoá, ID không phải UUID":   {http.MethodDelete, "/api/v1/ioc/lists/abc", json, `{"revision":1,"reason":"b"}`},
+		"xoá, thiếu revision":       {http.MethodDelete, "/api/v1/ioc/lists/" + ruleID, json, `{"reason":"b"}`},
+		"bỏ loại trừ, thiếu thân":   {http.MethodDelete, "/api/v1/ioc/exclusions/a", json, ``},
+	} {
+		action := "ioc.write"
+		if tt.method == http.MethodGet {
+			action = "ioc.read"
+		}
+		fresh := &iocClient{}
+		w = iocDo(t, fresh, tt.method, action, tt.path, tt.contentType, tt.body)
+		require.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", name, w.Body.String())
+		require.True(t, fresh.revoked == nil && fresh.excluded == nil && fresh.unexcluded == nil && fresh.deleted == nil && fresh.listedExclusions == nil, name)
+	}
+}
+
+// Lỗi của Detection engine ở các tuyến đổi danh sách đi ra với mã cố định, không lộ thông
+// điệp nội bộ.
+func TestIocChangeRouteErrors(t *testing.T) {
+	for _, tt := range []struct {
+		code   codes.Code
+		reason string
+		want   int
+	}{
+		{codes.NotFound, "IOC_NOT_FOUND", http.StatusNotFound},
+		{codes.NotFound, "IOC_LIST_NOT_FOUND", http.StatusNotFound},
+		{codes.AlreadyExists, "IOC_ALREADY_EXCLUDED", http.StatusConflict},
+		{codes.FailedPrecondition, "IOC_EXCLUSION_LIMIT", http.StatusConflict},
+		{codes.Aborted, "IOC_LIST_CHANGED", http.StatusConflict},
+	} {
+		client := &iocClient{err: rpcerr.New(tt.code, "detection-engine.edr", tt.reason, "nội bộ")}
+		w := iocDo(t, client, http.MethodPost, "ioc.write", "/api/v1/ioc/revoke", "application/json", `{"value":"a","reason":"b"}`)
+		require.Equal(t, tt.want, w.Code, "%s: %s", tt.reason, w.Body.String())
+		require.Contains(t, w.Body.String(), `"code":"`+tt.reason+`"`)
+		require.NotContains(t, w.Body.String(), "nội bộ")
 	}
 }

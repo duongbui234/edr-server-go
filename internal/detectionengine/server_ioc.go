@@ -35,7 +35,7 @@ var iocKinds = map[string]bool{"": true, "sha256": true, "sha1": true, "md5": tr
 // lỗi, không phải lỗi gRPC. Lỗi còn lại như khai ở tệp .proto. Lần kiểm không ghi kiểm
 // toán; lần nhập bị từ chối thì ghi.
 func (s *server) ImportIocList(ctx context.Context, req *dev1.ImportIocListRequest) (*dev1.ImportIocListResponse, error) {
-	by, err := s.iocWriter(ctx, req.GetActor(), req.GetRequestId(), req.GetDryRun())
+	by, err := s.iocWriter(ctx, req.GetActor(), req.GetRequestId(), ledger.ActionIocImport, !req.GetDryRun())
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func (s *server) ImportIocList(ctx context.Context, req *dev1.ImportIocListReque
 	file, problems, total := parseIocFile(req.GetContent(), s.now())
 	if total > 0 {
 		if !req.GetDryRun() {
-			s.refusedIoc(ctx, by, "file_invalid")
+			s.refusedIoc(ctx, by, ledger.ActionIocImport, "file_invalid")
 		}
 		out := &dev1.ImportIocListResponse{ErrorCount: int32(total)} //nolint:gosec // Nhiều nhất bằng số dòng của tệp 3 MiB.
 		for _, p := range problems {
@@ -74,7 +74,7 @@ func (s *server) ImportIocList(ctx context.Context, req *dev1.ImportIocListReque
 		ByName:   req.GetActor().GetUsername(),    // Hiện ở trang IoC.
 	})
 	if err != nil {
-		return nil, s.iocFailure(ctx, by, req.GetDryRun(), err)
+		return nil, s.iocFailure(ctx, by, ledger.ActionIocImport, !req.GetDryRun(), err)
 	}
 	out := &dev1.ImportIocListResponse{
 		Committed: !req.GetDryRun(),
@@ -101,8 +101,9 @@ func validLabel(s string, limit int) bool {
 
 // iocWriter xác nhận actor được đổi danh sách IoC (ioc.write) và trả người làm. Kiểm lại
 // vai trò ở đây dù Identity & Access đã kiểm. requestID rỗng hay sai thì lấy ID trong
-// metadata. Trả PERMISSION_DENIED; lần nhập thật bị từ chối được ghi kiểm toán.
-func (s *server) iocWriter(ctx context.Context, actor *am.AdminActor, request string, dryRun bool) (ledger.Author, error) {
+// metadata. record: ghi kiểm toán action khi vai trò không được làm; false với lần kiểm
+// tệp, vì nó không định đổi gì. Trả PERMISSION_DENIED.
+func (s *server) iocWriter(ctx context.Context, actor *am.AdminActor, request, action string, record bool) (ledger.Author, error) {
 	if err := checkActor(actor); err != nil {
 		return ledger.Author{}, err
 	}
@@ -116,40 +117,50 @@ func (s *server) iocWriter(ctx context.Context, actor *am.AdminActor, request st
 	}
 	by := ledger.Author{UserID: uuid.MustParse(actor.GetUserId()), IP: ip, Request: id} // checkActor đã kiểm UUID.
 	if !canWrite(actor.GetRole()) {
-		if !dryRun {
-			s.refusedIoc(ctx, by, "forbidden")
+		if record {
+			s.refusedIoc(ctx, by, action, "forbidden")
 		}
 		return ledger.Author{}, status.Error(codes.PermissionDenied, "vai trò này không được đổi danh sách IoC")
 	}
 	return by, nil
 }
 
-// refusedIoc ghi một lần nhập bị từ chối. Không ghi được thì vẫn từ chối: Recorder đã ghi
+// refusedIoc ghi một thao tác bị từ chối. Không ghi được thì vẫn từ chối: Recorder đã ghi
 // log và số đo.
-func (s *server) refusedIoc(ctx context.Context, by ledger.Author, reason string) {
-	_ = s.book.RefusedIoc(ctx, s.audit, by, ledger.ActionIocImport, reason)
+func (s *server) refusedIoc(ctx context.Context, by ledger.Author, action, reason string) {
+	_ = s.book.RefusedIoc(ctx, s.audit, by, action, reason)
 }
 
-// iocFailure đổi lỗi ghi danh sách sang lỗi gRPC, ghi kiểm toán lần bị từ chối khi không
-// phải lần kiểm. Lỗi hạ tầng chỉ vào log.
-func (s *server) iocFailure(ctx context.Context, by ledger.Author, dryRun bool, err error) error {
-	refused := func(reason string) {
-		if !dryRun {
-			s.refusedIoc(ctx, by, reason)
+// iocFailure đổi lỗi ghi danh sách sang lỗi gRPC. record: ghi kiểm toán action bị từ chối
+// (false với lần kiểm tệp). Lỗi hạ tầng chỉ vào log.
+func (s *server) iocFailure(ctx context.Context, by ledger.Author, action string, record bool, err error) error {
+	// refused ghi kiểm toán rồi dựng lỗi gRPC cho một lần bị từ chối.
+	refused := func(audited string, code codes.Code, reason, message string) error {
+		if record {
+			s.refusedIoc(ctx, by, action, audited)
 		}
+		return rpcerr.New(code, contract.Domain, reason, message)
 	}
 	switch {
 	case errors.Is(err, ledger.ErrIocNotReady):
-		refused("not_ready")
-		return rpcerr.New(codes.Unavailable, contract.Domain, contract.IocNotReadyReason, "chưa có luật Đối chiếu IoC")
+		return refused("not_ready", codes.Unavailable, contract.IocNotReadyReason, "chưa có luật Đối chiếu IoC")
 	case errors.Is(err, ledger.ErrIocListChanged):
-		refused("list_changed")
-		return rpcerr.New(codes.Aborted, contract.Domain, contract.IocListChangedReason, "người khác vừa nhập danh sách này")
+		return refused("list_changed", codes.Aborted, contract.IocListChangedReason, "người khác vừa nhập danh sách này")
+	case errors.Is(err, ledger.ErrIocNotFound):
+		return refused("not_found", codes.NotFound, contract.IocNotFoundReason, "không còn gì để làm với giá trị này")
+	case errors.Is(err, ledger.ErrIocListNotFound):
+		return refused("not_found", codes.NotFound, contract.IocListNotFoundReason, "không có danh sách này")
+	case errors.Is(err, ledger.ErrIocExcluded):
+		return refused("already_excluded", codes.AlreadyExists, contract.IocAlreadyExcludedReason, "giá trị đã được loại trừ")
+	case errors.Is(err, ledger.ErrIocExclusionLimit):
+		return refused("limit", codes.FailedPrecondition, contract.IocExclusionLimitReason, "danh sách loại trừ đã đầy")
 	case errors.Is(err, audit.ErrWrite):
 		return status.Error(codes.Unavailable, "chưa ghi được kiểm toán")
 	}
 	if limit, ok := errors.AsType[*ledger.IocLimitError](err); ok {
-		refused("limit")
+		if record {
+			s.refusedIoc(ctx, by, action, "limit")
+		}
 		base := status.New(codes.FailedPrecondition, "quá trần IoC đang hiệu lực")
 		full, detailErr := base.WithDetails(&errdetails.ErrorInfo{
 			Reason: contract.IocLimitReason, Domain: contract.Domain,
@@ -163,8 +174,159 @@ func (s *server) iocFailure(ctx context.Context, by ledger.Author, dryRun bool, 
 	if ctx.Err() != nil {
 		return status.FromContextError(ctx.Err()).Err()
 	}
-	s.log.ErrorContext(ctx, "không nhập được danh sách IoC", "err", err)
-	return status.Error(codes.Unavailable, "chưa lưu được danh sách")
+	s.log.ErrorContext(ctx, "không đổi được danh sách IoC", "action", action, "err", err)
+	return status.Error(codes.Unavailable, "chưa lưu được thay đổi")
+}
+
+// iocValue chuẩn hoá value đúng như khi nhập tệp, để gõ hoa hay dạng IPv4 trong IPv6 vẫn
+// trỏ tới cùng một IoC. Trả INVALID_ARGUMENT khi không phải mã băm hay IP dùng được.
+func iocValue(raw string) (value, kind string, err error) {
+	value, kind, code := normalizeIoc(strings.TrimSpace(raw))
+	if code != "" {
+		return "", "", status.Errorf(codes.InvalidArgument, "giá trị IoC không hợp lệ (%s)", code)
+	}
+	return value, kind, nil
+}
+
+// iocReason bỏ khoảng trắng thừa và đòi lý do 1 tới 500 ký tự, không xuống dòng.
+func iocReason(raw string) (string, error) {
+	reason := strings.TrimSpace(raw)
+	if !utf8.ValidString(reason) || !validLabel(reason, contract.MaxIocReason) {
+		return "", status.Error(codes.InvalidArgument, "lý do phải có 1 đến 500 ký tự, không xuống dòng")
+	}
+	return reason, nil
+}
+
+// RevokeIoc thu hồi một giá trị ở mọi danh sách đang có nó. Lỗi như khai ở tệp .proto.
+func (s *server) RevokeIoc(ctx context.Context, req *dev1.RevokeIocRequest) (*dev1.RevokeIocResponse, error) {
+	by, err := s.iocWriter(ctx, req.GetActor(), req.GetRequestId(), ledger.ActionIocRevoke, true)
+	if err != nil {
+		return nil, err
+	}
+	value, _, err := iocValue(req.GetValue())
+	if err != nil {
+		return nil, err
+	}
+	reason, err := iocReason(req.GetReason())
+	if err != nil {
+		return nil, err
+	}
+	lists, err := s.book.RevokeIoc(ctx, s.audit, by, req.GetActor().GetUsername(), value, reason)
+	if err != nil {
+		return nil, s.iocFailure(ctx, by, ledger.ActionIocRevoke, true, err)
+	}
+	return &dev1.RevokeIocResponse{Lists: int32(lists)}, nil //nolint:gosec // Số danh sách.
+}
+
+// ListIocExclusions trả một trang danh sách loại trừ. Mọi vai trò xem được (ioc.read).
+func (s *server) ListIocExclusions(ctx context.Context, req *dev1.ListIocExclusionsRequest) (*dev1.ListIocExclusionsResponse, error) {
+	if err := checkActor(req.GetActor()); err != nil {
+		return nil, err
+	}
+	if req.GetLimit() < 0 || req.GetLimit() > contract.MaxIocPage {
+		return nil, status.Error(codes.InvalidArgument, "limit ngoài 1 đến 200")
+	}
+	limit := int(req.GetLimit())
+	if limit == 0 {
+		limit = contract.DefaultIocPage
+	}
+	after := ""
+	if cursor := req.GetCursor(); cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(cursor)
+		if err != nil || !utf8.Valid(raw) || strings.ContainsRune(string(raw), 0) {
+			return nil, status.Error(codes.InvalidArgument, "cursor không hợp lệ")
+		}
+		after = string(raw)
+	}
+	found, err := s.book.IocExclusions(ctx, after, limit+1) // Thừa một dòng để biết còn trang sau không.
+	if err != nil {
+		return nil, s.iocReadFailure(ctx, err)
+	}
+	out := &dev1.ListIocExclusionsResponse{}
+	if len(found) > limit {
+		found = found[:limit]
+		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(found[limit-1].Value))
+	}
+	for _, x := range found {
+		out.Exclusions = append(out.Exclusions, publicExclusion(x))
+	}
+	return out, nil
+}
+
+// publicExclusion đổi một dòng loại trừ sang khuôn của gRPC.
+func publicExclusion(x ledger.IocExclusion) *dev1.IocExclusion {
+	return &dev1.IocExclusion{
+		Value: x.Value, Kind: x.Kind, Reason: x.Reason, CreatedBy: x.CreatedBy, CreatedAt: timestamppb.New(x.CreatedAt),
+	}
+}
+
+// AddIocExclusion loại trừ vĩnh viễn một giá trị. Lỗi như khai ở tệp .proto.
+func (s *server) AddIocExclusion(ctx context.Context, req *dev1.AddIocExclusionRequest) (*dev1.AddIocExclusionResponse, error) {
+	by, err := s.iocWriter(ctx, req.GetActor(), req.GetRequestId(), ledger.ActionIocExclude, true)
+	if err != nil {
+		return nil, err
+	}
+	value, kind, err := iocValue(req.GetValue())
+	if err != nil {
+		return nil, err
+	}
+	reason, err := iocReason(req.GetReason())
+	if err != nil {
+		return nil, err
+	}
+	added, err := s.book.AddIocExclusion(ctx, s.audit, by, ledger.IocExclusion{
+		Value: value, Kind: kind, Reason: reason,
+		CreatedBy: req.GetActor().GetUsername(), // Hiện ở trang IoC.
+	})
+	if err != nil {
+		return nil, s.iocFailure(ctx, by, ledger.ActionIocExclude, true, err)
+	}
+	return &dev1.AddIocExclusionResponse{Exclusion: publicExclusion(added)}, nil
+}
+
+// RemoveIocExclusion bỏ loại trừ một giá trị. Lỗi như khai ở tệp .proto.
+func (s *server) RemoveIocExclusion(ctx context.Context, req *dev1.RemoveIocExclusionRequest) (*dev1.RemoveIocExclusionResponse, error) {
+	by, err := s.iocWriter(ctx, req.GetActor(), req.GetRequestId(), ledger.ActionIocUnexclude, true)
+	if err != nil {
+		return nil, err
+	}
+	value, _, err := iocValue(req.GetValue())
+	if err != nil {
+		return nil, err
+	}
+	reason, err := iocReason(req.GetReason())
+	if err != nil {
+		return nil, err
+	}
+	scan, err := s.book.RemoveIocExclusion(ctx, s.audit, by, value, reason)
+	if err != nil {
+		return nil, s.iocFailure(ctx, by, ledger.ActionIocUnexclude, true, err)
+	}
+	out := &dev1.RemoveIocExclusionResponse{}
+	if scan != uuid.Nil {
+		out.ScanId = scan.String()
+	}
+	return out, nil
+}
+
+// DeleteIocList xoá cả một danh sách. Lỗi như khai ở tệp .proto.
+func (s *server) DeleteIocList(ctx context.Context, req *dev1.DeleteIocListRequest) (*dev1.DeleteIocListResponse, error) {
+	by, err := s.iocWriter(ctx, req.GetActor(), req.GetRequestId(), ledger.ActionIocDeleteList, true)
+	if err != nil {
+		return nil, err
+	}
+	list, err := uuid.Parse(req.GetListId())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "ID danh sách không hợp lệ")
+	}
+	reason, err := iocReason(req.GetReason())
+	if err != nil {
+		return nil, err
+	}
+	if err := s.book.DeleteIocList(ctx, s.audit, by, list, int(req.GetExpectedRevision()), reason); err != nil {
+		return nil, s.iocFailure(ctx, by, ledger.ActionIocDeleteList, true, err)
+	}
+	return &dev1.DeleteIocListResponse{}, nil
 }
 
 // ListIocLists trả mọi danh sách IoC. Mọi vai trò xem được (ioc.read).

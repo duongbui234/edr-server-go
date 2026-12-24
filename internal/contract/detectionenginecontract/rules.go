@@ -143,6 +143,34 @@ const (
 	// IocNotReadyReason: chưa có luật "Đối chiếu IoC" vì lệnh seed chưa chạy
 	// (UNAVAILABLE, HTTP 503).
 	IocNotReadyReason = "IOC_NOT_READY"
+	// IocNotFoundReason: không còn gì để làm với giá trị này: không danh sách nào có nó
+	// ở dạng chưa thu hồi, hoặc nó không nằm trong danh sách loại trừ (NOT_FOUND,
+	// HTTP 404).
+	IocNotFoundReason = "IOC_NOT_FOUND"
+	// IocListNotFoundReason: không có danh sách đó (NOT_FOUND, HTTP 404).
+	IocListNotFoundReason = "IOC_LIST_NOT_FOUND"
+	// IocAlreadyExcludedReason: giá trị đã nằm trong danh sách loại trừ
+	// (ALREADY_EXISTS, HTTP 409).
+	IocAlreadyExcludedReason = "IOC_ALREADY_EXCLUDED"
+	// IocExclusionLimitReason: đã đủ MaxIocExclusions loại trừ (FAILED_PRECONDITION,
+	// HTTP 409).
+	IocExclusionLimitReason = "IOC_EXCLUSION_LIMIT"
+
+	// IocRevokePath: tuyến REST thu hồi một giá trị, chuyển sang RevokeIoc.
+	IocRevokePath = "/api/v1/ioc/revoke"
+	// IocExclusionsPath: tuyến REST đọc (GET) và thêm (POST) loại trừ, chuyển sang
+	// ListIocExclusions và AddIocExclusion.
+	IocExclusionsPath = "/api/v1/ioc/exclusions"
+	// IocExclusionPath: tuyến REST bỏ loại trừ một giá trị, chuyển sang
+	// RemoveIocExclusion.
+	IocExclusionPath = IocExclusionsPath + "/{value}"
+	// IocListPath: tuyến REST xoá một danh sách, chuyển sang DeleteIocList.
+	IocListPath = IocListsPath + "/{list_id}"
+	// MaxIocReason: số ký tự nhiều nhất của lý do thu hồi, loại trừ, xoá, bằng CHECK
+	// của bảng.
+	MaxIocReason = 500
+	// MaxIocExclusions: số giá trị nhiều nhất của danh sách loại trừ (06.17 mục 7).
+	MaxIocExclusions = 10_000
 )
 
 // Tên tình trạng của một IoC: giá trị ở REST và ở câu truy vấn của Detection engine.

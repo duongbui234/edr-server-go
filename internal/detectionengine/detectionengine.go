@@ -522,7 +522,7 @@ func runCleanup(ctx context.Context, sweep func(context.Context) (ledger.Swept, 
 		cancel()
 		if swept != (ledger.Swept{}) {
 			log.InfoContext(ctx, "đã dọn dữ liệu cũ", "lost", swept.Lost, "expired", swept.Expired, "matches", swept.Matches,
-				"outbox", swept.Outbox, "groups", swept.Groups, "scans", swept.Scans, "days", swept.Days)
+				"outbox", swept.Outbox, "groups", swept.Groups, "scans", swept.Scans, "days", swept.Days, "iocs", swept.Iocs)
 		}
 		next := cleanupInterval
 		if err != nil && ctx.Err() == nil { // Dịch vụ đang dừng thì lỗi huỷ là bình thường.
