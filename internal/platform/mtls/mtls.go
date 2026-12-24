@@ -22,8 +22,11 @@ const (
 	DetectionEngine = "detection-engine"
 
 	// ServerPairDir là thư mục con giữ cặp khoá nhận lời gọi của dịch vụ vừa
-	// gọi vừa nhận (nay chỉ Detection engine). Cặp để gọi vẫn nằm ở gốc volume.
+	// gọi vừa nhận mà gốc volume là cặp để gọi (Detection engine).
 	ServerPairDir = "server"
+	// ClientPairDir là thư mục con giữ cặp khoá để gọi của dịch vụ mà gốc volume là
+	// cặp nhận lời gọi (Event Search, LLD 9.9 mục 8.1).
+	ClientPairDir = "client"
 
 	// RenewBefore là ngưỡng cảnh báo và cấp lại chứng chỉ nội bộ khi dựng lab.
 	RenewBefore = 30 * 24 * time.Hour

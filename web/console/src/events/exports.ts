@@ -1,0 +1,57 @@
+import { z } from "zod";
+import { ApiError } from "../api";
+import { eventErrorMessage, ruleQueryFromSearch } from "./contracts";
+
+// Xuất tệp chạy nền (LLD 9.9 mục 8 và 10). Khuôn phản hồi của GET và POST /api/v1/events/exports.
+export const exportJobSchema = z.object({
+  job_id: z.uuid(),
+  query: z.string(), // Câu pipe đã ghép bộ lọc bản cài và loại; rỗng là mọi sự kiện.
+  from: z.iso.datetime(), // Khoảng giờ server đã chốt lúc tạo việc.
+  to: z.iso.datetime(),
+  time_basis: z.enum(["event", "received"]),
+  format: z.enum(["csv", "jsonl"]),
+  state: z.enum(["queued", "running", "done", "failed", "cancelled"]),
+  reason: z.string().optional(), // Mã lý do; chỉ việc failed có.
+  row_count: z.number().int().nonnegative(), // Số sự kiện đã lấy tới lúc này.
+  created_at: z.iso.datetime(),
+  expires_at: z.iso.datetime().optional(), // Chỉ việc đã kết thúc có.
+});
+export const exportListSchema = z.object({ items: z.array(exportJobSchema) });
+export type ExportJob = z.infer<typeof exportJobSchema>;
+export type ExportFormat = ExportJob["format"];
+
+export const exportsKey = ["exports"];
+export const formatLabels: Record<ExportFormat, string> = { csv: "CSV", jsonl: "JSON Lines" };
+export const stateLabels: Record<ExportJob["state"], string> = {
+  queued: "Đang chờ", running: "Đang xuất", done: "Xong", failed: "Hỏng", cancelled: "Đã huỷ",
+};
+
+// Thân yêu cầu tạo việc từ bộ lọc đang xem của trang Sự kiện: câu đã ghép bản cài và loại, khoảng giờ và mốc
+// thời gian. Cận vắng thì server chốt mặc định như lượt tìm; trang Tệp xuất hiện khoảng đã chốt.
+export function exportBody(params: URLSearchParams, format: ExportFormat): Record<string, string> {
+  const body: Record<string, string> = { query: ruleQueryFromSearch(params), format };
+  for (const key of ["time_basis", "from", "to"]) {
+    const value = params.get(key);
+    if (value) body[key] = value;
+  }
+  return body;
+}
+
+// Câu cho từng lý do một việc hỏng, nói người dùng làm gì tiếp.
+const failures: Readonly<Record<string, string>> = {
+  EXPORT_TOO_LARGE: "Có hơn 100.000 sự kiện. Thu hẹp khoảng giờ hoặc thêm điều kiện rồi xuất lại.",
+  EXPORT_UNAVAILABLE: "Hệ thống dừng nhiều lần giữa chừng. Đợi vài phút rồi xuất lại.",
+  EXPORT_FAILED: "Không đọc được dữ liệu của câu này. Thử khoảng giờ khác; vẫn lỗi thì báo người quản trị.",
+};
+
+export function exportFailureMessage(reason: string | undefined): string {
+  return (reason && failures[reason]) || "Việc xuất hỏng. Hãy xuất lại.";
+}
+
+// Lời nhắn cho mã lỗi của các tuyến xuất tệp.
+export function exportErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === "EXPORT_IN_PROGRESS") {
+    return "Bạn còn một việc xuất chưa xong. Đợi việc đó xong rồi tạo việc mới.";
+  }
+  return eventErrorMessage(error);
+}

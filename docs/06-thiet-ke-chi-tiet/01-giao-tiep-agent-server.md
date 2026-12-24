@@ -38,6 +38,8 @@
 
 **Thay đổi 24/12/2026** Ticket 17 của Phase 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt 3 và duyệt trước thay đổi LLD đi kèm). (1) `agent.status` mang IP nguồn của kết nối ở `AgentPresenceObservation.connection_ip`; ghi rõ nguồn, nơi lưu, đường đọc và thứ tự nâng cấp. Sửa theo: mục "Protobuf: trạng thái kết nối Agent", [06.11](11-dang-ky-agent.md) mục "Protobuf: quản trị Agent", 06.19 mục 6.4 và việc mở 9. Chưa sửa theo: PROXY protocol cho bộ chia tải.
 
+**Thay đổi 24/12/2026** Ticket 33 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): danh tính `event-search` được gọi `GetUplinkHolds` khi chạy việc xuất tệp ([LLD 9.9 mục 8](09-09-tra-cuu-nang-cao.md)). Sửa theo: bảng thay đổi hợp đồng Phase 2. Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -937,7 +939,7 @@ Các khối Protobuf ở trên giữ hợp đồng đang chạy để `make prot
 | `CloseReason` trong `uplink.proto` | Thêm `CLOSE_REASON_QUEUE_EPOCH_RETIRED = 8`: epoch của `Hello` đã nghỉ, Agent tạo hàng đợi mới rồi nối lại. Agent cũ chưa biết giá trị này xử lý như lý do không xác định. | Mục “Mở phiên và đối chiếu mốc” |
 | `OpenSession` trong `agent_management.proto` | Nhận thêm `queue_epoch` và `last_seen_ack` từng luồng. Trả mốc từng luồng hoặc kết quả “hàng đợi đã nghỉ” để Gateway đóng phiên. | Mục “Mở phiên và đối chiếu mốc” |
 | `ReserveUplink`, `CommitUplink`, `DeclareGap` | RPC mới của Agent Management cho Gateway: giữ chỗ từng bản ghi, xác nhận sau khi broker ghi đủ, khai báo khoảng đã bỏ. Lỗi tạm thời gồm cả phạm vi bị chặn sau khôi phục. | Mục “Trình tự ghi lô” và “Khai báo khoảng đã bỏ” |
-| `GetUplinkHolds` | RPC mới cho API Gateway, từ Phase 3 cho cả Detection engine, trả mọi khoảng chặn đọc của TELEMETRY, ALERT và SCAN kèm dấu hoàn tất; quá 1.024 khoảng trả lỗi cho cả ảnh chụp. | [06.23 mục 3](23-danh-tinh-va-quan-tri.md) |
+| `GetUplinkHolds` | RPC mới cho API Gateway, từ Phase 3 cho cả Detection engine và việc xuất tệp của Event Search, trả mọi khoảng chặn đọc của TELEMETRY, ALERT và SCAN kèm dấu hoàn tất; quá 1.024 khoảng trả lỗi cho cả ảnh chụp. | [06.23 mục 3](23-danh-tinh-va-quan-tri.md) |
 | Header `edr-type`, `edr-version` trên `agent.status` và bản tin `Status` | Phân loại tin trước khi giải mã. Tin thiếu cả hai header là `AgentPresence` Phase 1. Trường tên Máy trong `Status` khai báo `optional` để phân biệt thiếu hẳn với chuỗi rỗng. | Mục “Protobuf: trạng thái kết nối Agent”, việc mở 14 |
 
 ## Một cổng cho đăng ký, phiên và tải gói

@@ -1,6 +1,6 @@
 # LLD luồng 9.9 · Tra cứu nâng cao
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6), truy vấn đã lưu (mục 7) đã có mã; xuất tệp và cây tiến trình chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6), truy vấn đã lưu (mục 7), xuất tệp (mục 8) đã có mã; phần dừng, huỷ và dọn tệp của mục 8 cùng cây tiến trình chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q27–Q32 (người dùng, 24/12/2026) cho Đợt 5 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
@@ -9,6 +9,8 @@
 **Thay đổi 24/12/2026** Review độc lập trước khi viết mã (ticket 29), không đổi quyết định nào ở mục 1. (1) Tám cột mới phải có cả trong danh sách `carried` của câu quét, không thì luật phát hiện lỗi (mục 3). (2) Đếm chỉ bỏ trùng các sự kiện có dòng khớp; bản trước bỏ trùng mọi sự kiện nên đếm khoảng dài luôn quá hạn (mục 6). (3) Phân trang theo giờ nhận áp lại cả cận khoá của lô, không thì mất sự kiện (mục 5.1). (4) Huỷ câu khi hết giờ bằng `max_execution_time` gửi theo từng câu; đóng kết nối không dừng được câu qua HTTPS. Đóng việc mở 3 (mục 5.2). (5) Cursor là khoá cuối đã xử lý xong, để **Tìm tiếp** không lặp (mục 5.2, 5.3). (6) Ghép ô lọc vào câu thì đóng ngoặc phần của người dùng; bấm một nhóm thì lọc đúng giá trị, không ghép chữ (mục 4, 6). (7) Trần 4 MiB của phản hồi kho (mục 6, 8.3). (8) Worker xuất: gia hạn theo từng mảnh, `started_at`, đếm lần nhận lại, lỗi vĩnh viễn, `EXPORT_STALE`, hạn ghi khi tải, mốc dữ liệu theo đồng hồ kho, giới hạn khi gửi đồng thời (mục 8). (9) Sự kiện không gắn tiến trình, tầng quá 1.000 ứng viên (mục 9). (10) Trần thân yêu cầu; thiếu PostgreSQL thì truy vấn đã lưu và xuất tệp trả 503 (mục 10). Sửa theo: mục 3, 4, 5, 6, 7, 8, 9, 10, 13, 16, 17 và các tài liệu ở mục 14 trừ 06.1 cùng `lab/mtls/uplink.proto`. Chưa sửa theo: hai tài liệu đó, sửa cùng mã ở ticket 36.
 
 **Thay đổi 24/12/2026** Ticket 32 (truy vấn đã lưu), không đổi quyết định nào ở mục 1; ba điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) `SaveQuery` trả `SaveQueryResponse { saved }` thay cho `SavedQuery`: quy tắc `RPC_RESPONSE_STANDARD_NAME` của `buf lint`. (2) `DELETE` gửi số bản ở `?version=`. (3) Danh sách quá 3,5 MiB chữ thì cắt phần truy vấn của người khác và báo `truncated`, để không vượt trần 4 MiB của một message gRPC. Sửa theo: mục 7, 10; 06.23 mục 3; 04.3 mục 9.9.
+
+**Thay đổi 24/12/2026** Ticket 33 (xuất tệp chạy nền), không đổi quyết định nào ở mục 1; SQL của mục 8.2 đã chạy trên PostgreSQL 16.16 trước khi viết mã; bốn điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) `CreateExport` trả `CreateExportResponse { job }` thay cho `ExportJob`, cùng lý do với dòng ticket 32. (2) Tải một việc chưa xong hay đã hỏng trả 409 `EXPORT_NOT_READY`. (3) Giờ trong tệp CSV luôn đủ ba chữ số mili giây, để so được cả theo chữ. (4) Bảng đếm và nhóm của bảng đếm không có nút **Xuất**. Sửa theo: mục 8.3, 8.4, 10, 17; 06.1, 06.11, 06.23, 06.4 việc mở 11. Chưa sửa theo: huỷ, hết hạn, trần dung lượng và các lỗi còn lại của mục 8.4 (ticket 34); dòng Hiện trạng của 04.3 mục 8.1 và 11.5 (ticket 37).
 
 ## 1. Mục tiêu và ranh giới
 
@@ -324,7 +326,7 @@ RETURNING job_id, all_groups, group_ids, query, time_basis, range_from, range_to
 
 ### 8.3 Nội dung tệp
 
-- **CSV**: UTF-8 có BOM, RFC 4180, chặn công thức như [06.23 mục 8.7](23-danh-tinh-va-quan-tri.md). Cột: `time`, `received_at`, `hostname`, `agent_id`, `class_uid`, `activity_id`, `status_id`, `severity_id`, `user_name`, `src_ip`, `dst_ip`, `process_name`, `process_path`, `process_cmd_line`, `file_path`, `event_id`. Giờ theo UTC.
+- **CSV**: UTF-8 có BOM, RFC 4180, chặn công thức như [06.23 mục 8.7](23-danh-tinh-va-quan-tri.md). Cột: `time`, `received_at`, `hostname`, `agent_id`, `class_uid`, `activity_id`, `status_id`, `severity_id`, `user_name`, `src_ip`, `dst_ip`, `process_name`, `process_path`, `process_cmd_line`, `file_path`, `event_id`. Giờ theo UTC, luôn đủ ba chữ số mili giây.
 - **JSON Lines** (Đ6): mỗi dòng là JSON OCSF đã lọc trường nội bộ, đúng như trang chi tiết sự kiện.
 - Sự kiện mới nhất trước. Sự kiện vào kho sau lúc tạo việc không được lấy (mục 8.1), để tệp không phụ thuộc xuất nhanh hay chậm.
 - Đọc theo lô nhỏ. Phản hồi kho vượt trần 4 MiB thì giảm nửa lô rồi đọc lại, tới một sự kiện một lô; lỗi này là do cỡ dữ liệu nên thử lại cùng lô không bao giờ qua được.
@@ -338,6 +340,7 @@ RETURNING job_id, all_groups, group_ids, query, time_basis, range_from, range_to
 | Đọc quá 30 phút kể từ `started_at` | `failed`, `EXPORT_TIMEOUT` |
 | Tổng tệp của mọi người quá 2 GiB | Không nhận việc mới, 503 `EXPORT_STORAGE_FULL` |
 | Người đó đang có việc chưa xong | 409 `EXPORT_IN_PROGRESS` |
+| Tải việc chưa xong hay đã hỏng | 409 `EXPORT_NOT_READY` |
 | Kho hoặc Agent Management dừng | Thử lại sau 1, 2, 4… tới 30 giây; quá 20 lần liên tiếp thì `failed`, `EXPORT_UNAVAILABLE` |
 | Lỗi vĩnh viễn: câu không dịch được, kho từ chối câu, dữ liệu hỏng | `failed`, `EXPORT_FAILED` ngay, không thử lại |
 | Phạm vi bị chặn đổi khi đang xuất | Xoá phần đã ghi, đọc lại từ đầu |
@@ -447,7 +450,7 @@ rpc GetProcessTree(GetProcessTreeRequest) returns (GetProcessTreeResponse);
 rpc ListSavedQueries(ListSavedQueriesRequest) returns (ListSavedQueriesResponse);
 rpc SaveQuery(SaveQueryRequest) returns (SaveQueryResponse);                    // query_id rỗng: tạo mới.
 rpc DeleteSavedQuery(DeleteSavedQueryRequest) returns (DeleteSavedQueryResponse);
-rpc CreateExport(CreateExportRequest) returns (ExportJob);
+rpc CreateExport(CreateExportRequest) returns (CreateExportResponse);
 rpc ListExports(ListExportsRequest) returns (ListExportsResponse);
 rpc CancelExport(CancelExportRequest) returns (ExportJob);
 rpc DownloadExport(DownloadExportRequest) returns (stream DownloadExportResponse); // Mỗi phần tối đa 256 KiB, đã giải nén.
@@ -578,7 +581,7 @@ Số đo: `edr_event_search_query_seconds{kind}` với `kind` là `search`, `sta
 - Câu 1 của mục 5.1, câu đếm của mục 6 và câu cây của mục 9.2 trích thẳng từ tài liệu, chạy với 2 luồng và trần 256 MiB. Câu đếm 10 phút dùng 105 MiB, câu 1 giờ vượt trần đúng như mục 6 nói.
 - Ghi JSON cụt và JSON sai kiểu qua `events_raw`: lần ghi không lỗi. Phép thử dùng bộ cột thử ban đầu cùng kiểu biểu thức `JSONExtract`, không phải đúng tám cột cuối.
 
-**Chưa chạy:** SQL của PostgreSQL ở mục 7 và 8; Protobuf của mục 10 ngoài `SearchEvents`. Ticket đầu tiên dùng tới phần nào thì chạy phần đó trước khi viết mã. Câu 2 của mục 5.1 và `SearchEvents` đã chạy ở ticket 30, có trong `test/integration/`.
+**Chưa chạy:** Protobuf của mục 10 cho huỷ tệp và cây tiến trình. SQL của mục 7 chạy ở ticket 32; SQL của mục 8.2 chạy ở ticket 33, có trong `test/integration/export_test.go`. Ticket đầu tiên dùng tới phần nào thì chạy phần đó trước khi viết mã. Câu 2 của mục 5.1 và `SearchEvents` đã chạy ở ticket 30, có trong `test/integration/`.
 
 **Đã thử và bỏ:** `cancel_http_readonly_queries_on_client_close = 1`. Qua HTTPS kho không thấy client đã đóng kết nối, nên mỗi câu gửi kèm `max_execution_time` (mục 5.2), kiểm bằng đúng tài khoản `edr_event_search` ở `test/integration/search_query_test.go`.
 
