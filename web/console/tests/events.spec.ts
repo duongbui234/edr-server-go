@@ -166,3 +166,50 @@ test("Read-only không thấy Tạo luật", async ({ page }) => {
   await expect(page.getByRole("row").filter({ hasText: eventID })).toBeVisible();
   await expect(page.getByRole("link", { name: "Tạo luật" })).toHaveCount(0);
 });
+
+// Phản hồi đếm như API trả.
+const counted = { counts: {
+  field: "process.name", items: [{ value: "certutil.exe", count: 3 }, { value: "=cmd.exe", count: 2 }],
+  total_groups: 2, total_events: 6, missing: 1,
+} };
+
+test("câu có stats hiện bảng đếm; bấm một nhóm mở đúng danh sách của nhóm", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await authenticate(page);
+  await page.route("**/api/v1/events/search", (route) =>
+    route.fulfill({ json: route.request().postDataJSON().group ? found([item]) : counted }));
+  const query = "class_uid=1007 | stats count by process.name";
+  await page.goto(`/events?q=${encodeURIComponent(query)}`);
+
+  const table = page.getByRole("region", { name: "Bảng đếm" });
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(page.getByText("6 sự kiện khớp, 2 nhóm.")).toBeVisible();
+  await page.getByRole("button", { name: "Sao chép CSV" }).click();
+  await expect(page.getByText("Đã chép 2 dòng.")).toBeVisible();
+  // Trình duyệt trên Windows đổi xuống dòng khi chép, nên so theo từng dòng.
+  expect((await page.evaluate(() => navigator.clipboard.readText())).split(/\r?\n/))
+    .toEqual(["process.name,Số sự kiện", "certutil.exe,3", "'=cmd.exe,2", ""]);
+
+  const opened = page.waitForRequest((request) => request.url().endsWith("/events/search") && Boolean(request.postDataJSON().group));
+  await table.getByRole("link", { name: "certutil.exe" }).click();
+  expect((await opened).postDataJSON()).toEqual({ query, group: { field: "process.name", value: "certutil.exe" } });
+  await expect(page.getByText("Đang xem nhóm process.name: certutil.exe")).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: eventID })).toBeVisible();
+  await page.getByRole("link", { name: "Về bảng đếm" }).click();
+  await expect(table).toBeVisible();
+
+  const missing = page.waitForRequest((request) => request.url().endsWith("/events/search") && Boolean(request.postDataJSON().group));
+  await page.getByRole("link", { name: "1 sự kiện không có process.name" }).click();
+  expect((await missing).postDataJSON().group).toEqual({ field: "process.name" });
+  await expect(page.getByText("Đang xem nhóm process.name: không có trường này")).toBeVisible();
+});
+
+test("đếm quá nhiều nhóm thì báo lỗi kèm gợi ý, không hiện số nào", async ({ page }) => {
+  await authenticate(page);
+  await page.route("**/api/v1/events/search", (route) =>
+    route.fulfill({ status: 400, json: { code: "EVENT_TOO_MANY_GROUPS" } }));
+  await page.goto(`/events?q=${encodeURIComponent("class_uid=1007 | stats count by process.cmd_line")}`);
+  await expect(page.getByRole("alert")).toContainText("lọc thêm");
+  await expect(page.getByRole("region", { name: "Bảng đếm" })).toHaveCount(0);
+  await expect(page.getByRole("row")).toHaveCount(0);
+});

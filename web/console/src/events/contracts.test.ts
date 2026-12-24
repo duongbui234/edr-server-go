@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { phase2EventClasses } from "./class-labels";
-import { eventClasses, eventFilterParams, eventHostname, eventsAround, ruleQueryFromSearch, searchBody, slowIngest } from "./contracts";
+import { countsCSV, eventClasses, eventFilterParams, eventHostname, eventsAround, ruleQueryFromSearch, searchBody, slowIngest } from "./contracts";
 
 const defaults = { query: "", agentID: "", classUID: "", basis: "event", from: "", to: "" };
 
@@ -57,6 +57,26 @@ describe("tìm bằng câu truy vấn", () => {
   it("Tạo luật từ câu trống lấy riêng bộ lọc; không có gì thì không có câu", () => {
     expect(ruleQueryFromSearch(new URLSearchParams({ class_uid: "3002" }))).toBe("class_uid=3002");
     expect(ruleQueryFromSearch(new URLSearchParams({ agent_id: "không phải UUID", time_basis: "received" }))).toBe("");
+  });
+});
+
+describe("đếm bằng stats", () => {
+  it("mở một nhóm thì trường và giá trị đi riêng; không có giá trị là nhóm thiếu trường", () => {
+    expect(searchBody(new URLSearchParams({ q: "a=1 | stats count by user.name", group_field: "user.name", group_value: "" }), null))
+      .toEqual({ query: "a=1 | stats count by user.name", group: { field: "user.name", value: "" } });
+    expect(searchBody(new URLSearchParams({ group_field: "user.name" }), null)).toEqual({ query: "", group: { field: "user.name" } });
+  });
+
+  it("chép bảng đếm thành CSV, chặn ô bắt đầu bằng ký tự công thức kể cả sau dấu chấm phẩy", () => {
+    expect(countsCSV({ field: "process.cmd_line", items: [
+      { value: "=cmd|' /c calc'!a1", count: 3 }, { value: 'a "b", c', count: 2 }, { value: "x;@y", count: 1 }, { value: "\tz", count: 1 },
+    ] })).toBe([
+      "process.cmd_line,Số sự kiện",
+      "'=cmd|' /c calc'!a1,3",
+      '"a ""b"", c",2',
+      "\"x;'@y\",1",
+      "\"'\tz\",1",
+    ].join("\r\n") + "\r\n");
   });
 });
 

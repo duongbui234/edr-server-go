@@ -1,6 +1,6 @@
 # LLD luồng 9.9 · Tra cứu nâng cao
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3) và tìm bằng câu truy vấn (mục 4, 5) đã có mã; đếm, truy vấn đã lưu, xuất tệp và cây tiến trình chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6) đã có mã; truy vấn đã lưu, xuất tệp và cây tiến trình chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q27–Q32 (người dùng, 24/12/2026) cho Đợt 5 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
@@ -192,7 +192,7 @@ LIMIT 20001
 - Chuỗi đổi về chữ thường và cắt ở 512 ký tự, giống trường gộp của luật đếm. Khác trường gộp ở chỗ trường vắng mặt vẫn là NULL, không thành chuỗi rỗng, để đếm được số sự kiện không có trường.
 - Trả tối đa 1.000 nhóm lớn nhất, kèm tổng số nhóm, tổng số sự kiện và số sự kiện không có trường. Quá 20.000 nhóm thì trả 400 `EVENT_TOO_MANY_GROUPS`: chọn trường ít giá trị hơn hoặc lọc thêm. Phản hồi của kho cho câu đếm có trần riêng 32 MiB (20.000 giá trị dài 512 ký tự vượt trần 4 MiB chung); vượt cũng trả lỗi đó.
 - **Hết giờ thì báo lỗi, không trả số dở.** Một danh sách thiếu vẫn dùng được khi ghi rõ là thiếu; một số đếm thiếu thì sai.
-- `where count > N` áp sau khi cộng xong.
+- `where count > N` áp sau khi cộng xong. Tổng số nhóm là số nhóm đạt ngưỡng; tổng số sự kiện và số sự kiện không có trường tính trên mọi sự kiện khớp điều kiện. Sự kiện không có trường không phải một nhóm: trang nêu số này ở dòng tóm tắt, bấm vào thì mở danh sách.
 - Bấm vào một nhóm thì mở danh sách sự kiện kèm **bộ lọc nhóm**: tên trường và giá trị đi riêng trong yêu cầu (vắng giá trị là "không có trường"), server so đúng bằng trên cùng biểu thức đã đếm. Không ghép giá trị vào câu: dấu `*` trong giá trị sẽ thành ký tự đại diện, và giá trị bị cắt ở 512 ký tự không còn khớp.
 
 ## 7. Truy vấn đã lưu
@@ -418,7 +418,7 @@ Máy cài lại Agent là một bản cài khác; cây không đi qua ranh giớ
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
 | --- | --- | --- |
-| `POST /events/search` | `events.read`, có CSRF | Thân `query`, `from`, `to`, `time_basis`, `agent_id`, `class_uid`, `limit`, `cursor`. Trả danh sách hoặc bảng đếm. Dùng POST vì câu dài tới 8.192 ký tự |
+| `POST /events/search` | `events.read`, có CSRF | Thân `query`, `from`, `to`, `time_basis`, `agent_id`, `class_uid`, `limit`, `cursor`, `group` (`field`, `value`; vắng `value` là nhóm không có trường). Trả danh sách hoặc bảng đếm. Dùng POST vì câu dài tới 8.192 ký tự |
 | `GET /events/{event_id}/process-tree?event_time=` | `events.read` | Cây của mục 9 |
 | `GET /saved-queries` | `events.read` | Của mình và được chia sẻ |
 | `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` | `saved_queries.write`, có CSRF | `PUT`, `DELETE` kèm `version`; lệch thì 409 `SAVED_QUERY_CHANGED` |

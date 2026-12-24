@@ -58,6 +58,9 @@ const (
 	// QueryInvalidReason: reason khi câu truy vấn của SearchEvents sai (INVALID_ARGUMENT,
 	// HTTP 400). Mỗi chỗ sai đi kèm một detail QueryProblem.
 	QueryInvalidReason = "EVENT_QUERY_INVALID"
+	// TooManyGroupsReason: reason khi trường sau "stats count by" có hơn MaxGroupValues
+	// giá trị khác nhau (INVALID_ARGUMENT, HTTP 400).
+	TooManyGroupsReason = "EVENT_TOO_MANY_GROUPS"
 	// TimeoutReason: reason khi truy vấn ClickHouse vượt QueryTimeout (HTTP
 	// 503).
 	TimeoutReason = "EVENT_QUERY_TIMEOUT"
@@ -77,6 +80,11 @@ const (
 	// MaxSearchBody: thân yêu cầu nhiều nhất của SearchPath. Trần chung 8 KiB của
 	// API Gateway từ chối một câu 8.192 ký tự hợp lệ.
 	MaxSearchBody = 64 << 10
+	// MaxGroups là số nhóm lớn nhất mà một bảng đếm trả về (LLD 9.9 mục 6).
+	MaxGroups = 1_000
+	// MaxGroupValues là số giá trị khác nhau nhiều nhất của trường đếm; hơn thì trả
+	// TooManyGroupsReason.
+	MaxGroupValues = 20_000
 	// MaxEventRefs: số sự kiện nhiều nhất của một lượt đọc theo ID (refs), bằng
 	// số sự kiện mẫu của một cảnh báo và cỡ một trang "Xem tất cả" (06.19 mục 6.4).
 	MaxEventRefs = 50

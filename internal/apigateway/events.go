@@ -73,9 +73,13 @@ type searchBody struct {
 	ClassUID  uint32 `json:"class_uid"`  // Chỉ một loại OCSF.
 	Limit     uint32 `json:"limit"`      // Số dòng của trang.
 	Cursor    string `json:"cursor"`     // next_cursor của trang trước.
+	Group     *struct {
+		Field string  `json:"field"` // Trường đã đếm.
+		Value *string `json:"value"` // Giá trị của nhóm; vắng là "không có trường này".
+	} `json:"group"` // Mở một nhóm của bảng đếm.
 }
 
-// searchEvents tìm sự kiện bằng câu truy vấn. Thân tới 64 KiB; actor đến từ Check,
+// searchEvents tìm hoặc đếm sự kiện bằng câu truy vấn. Thân tới 64 KiB; actor đến từ Check,
 // phạm vi chặn lấy mới cho từng lượt. Câu sai trả 400 EVENT_QUERY_INVALID kèm vị trí.
 func (g *gateway) searchEvents(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	id := session.GetRequestId()
@@ -90,6 +94,9 @@ func (g *gateway) searchEvents(w http.ResponseWriter, r *http.Request, session *
 		Actor: adminActor(actor), // Danh tính và phạm vi từ Check, không nhận từ thân.
 		Query: body.Query, TimeBasis: body.TimeBasis, AgentId: body.AgentID,
 		ClassUid: body.ClassUID, Limit: body.Limit, Cursor: body.Cursor,
+	}
+	if body.Group != nil {
+		req.Group = &es.EventGroup{Field: body.Group.Field, Value: body.Group.Value}
 	}
 	var fromOK, toOK bool
 	req.From, fromOK = bodyTime(body.From)
@@ -111,6 +118,10 @@ func (g *gateway) searchEvents(w http.ResponseWriter, r *http.Request, session *
 		writeEventError(w, id, err)
 		return
 	}
+	if counts := out.GetCounts(); counts != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"counts": publicCounts(counts)})
+		return
+	}
 	found := out.GetPage()
 	if found == nil {
 		writeAuthError(w, id, auth.Unavailable)
@@ -126,6 +137,33 @@ func (g *gateway) searchEvents(w http.ResponseWriter, r *http.Request, session *
 		page.Items = append(page.Items, publicEvent(item))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"page": page})
+}
+
+// eventCountsJSON là bảng đếm của câu có stats.
+type eventCountsJSON struct {
+	Field       string           `json:"field"`        // Trường sau by.
+	Items       []eventCountJSON `json:"items"`        // Tối đa 1.000 nhóm, nhiều nhất trước.
+	TotalGroups int64            `json:"total_groups"` // Số nhóm đạt ngưỡng.
+	TotalEvents int64            `json:"total_events"` // Số sự kiện khớp điều kiện.
+	Missing     int64            `json:"missing"`      // Sự kiện khớp mà không có trường này.
+}
+
+// eventCountJSON là một nhóm của bảng đếm.
+type eventCountJSON struct {
+	Value string `json:"value"`
+	Count int64  `json:"count"`
+}
+
+// publicCounts chuyển bảng đếm của RPC thành JSON.
+func publicCounts(counts *es.EventCounts) eventCountsJSON {
+	out := eventCountsJSON{
+		Field: counts.GetField(), Items: make([]eventCountJSON, 0, len(counts.GetItems())), // [] chứ không phải null.
+		TotalGroups: counts.GetTotalGroups(), TotalEvents: counts.GetTotalEvents(), Missing: counts.GetMissing(),
+	}
+	for _, item := range counts.GetItems() {
+		out.Items = append(out.Items, eventCountJSON{Value: item.GetValue(), Count: item.GetCount()})
+	}
+	return out
 }
 
 // searchPageJSON là một trang kết quả tìm.
@@ -342,6 +380,8 @@ func writeEventError(w http.ResponseWriter, id string, err error) {
 	switch {
 	case code == codes.InvalidArgument && reason == events.QueryInvalidReason:
 		writeQueryError(w, id, err)
+	case code == codes.InvalidArgument && reason == events.TooManyGroupsReason:
+		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Trường này có hơn %d giá trị khác nhau. Hãy chọn trường ít giá trị hơn hoặc lọc thêm.", events.MaxGroupValues))
 	// Thông báo dựng từ hằng của eventsearchcontract, để đổi một giới hạn chỉ
 	// sửa một chỗ phía backend.
 	case code == codes.InvalidArgument && reason == events.PageLimitReason:
