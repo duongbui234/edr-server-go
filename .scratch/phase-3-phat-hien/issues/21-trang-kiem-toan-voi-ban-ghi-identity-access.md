@@ -1,0 +1,19 @@
+# 21: Trang Kiểm toán với bản ghi của Identity & Access
+
+**What to build:** Administrator mở trang **Kiểm toán**, lọc theo người, hành động, đối tượng, nơi ghi, thời gian và kết quả, thấy các thao tác của Identity & Access, gồm cả thao tác bị từ chối. Ticket này dựng kho gom, đường đọc và trang; các nơi ghi khác vào sau. Xem [spec Phase 3](../spec.md), nhu cầu 64–66 và 70, và [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 8.6, 8.7.
+
+**Blocked by:** Không
+
+**Status:** needs-triage
+
+- [ ] Tài liệu ở 06.23 mục 8.11 đã sửa trước khi viết mã.
+- [ ] Kho gom `audit_archive` và trigger của Identity & Access; bản ghi có trước nâng cấp có trong kho, mỗi ID một dòng.
+- [ ] Role runtime chỉ thêm và đọc được kho gom; sửa và xoá bị từ chối.
+- [ ] `GET /api/v1/audit` lọc đủ bảy điều kiện, `actor` nhận ID hoặc tên đăng nhập, phân trang bằng cursor giữ khoảng giờ.
+- [ ] Mỗi lượt xem ghi `audit.read` kèm bộ lọc và số dòng; ghi lỗi thì 503, không trả dòng nào.
+- [ ] SOC Analyst và Read-only nhận 403, có `access_denied`; mở thẳng `/audit` thấy "Bạn không có quyền truy cập trang này.".
+- [ ] Trang hiện mới nhất trước, mở được `details`, bộ lọc nằm trên URL, có nút **Tải thêm**.
+
+## Comments
+
+**24/12/2026** Chờ người dùng duyệt 06.23 mục 8. Duyệt xong đổi `Status` sang `ready-for-agent`.
