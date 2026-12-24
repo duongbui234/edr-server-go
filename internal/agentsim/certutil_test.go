@@ -39,8 +39,8 @@ func TestCertutilRecordsAreOneFixedDownload(t *testing.T) {
 }
 
 // Chuỗi cha của certutil (LLD 9.9 mục 9) là explorer → Word → cmd, đều ra đời trước lần
-// chạy certutil đầu, nối nhau đúng PID, và không dòng lệnh nào khiến luật certutil khớp
-// thêm.
+// chạy certutil đầu, nối nhau đúng PID và giờ tạo của cha, và không dòng lệnh nào khiến luật
+// certutil khớp thêm.
 func TestCertutilParentsLeadToCertutil(t *testing.T) {
 	t.Parallel()
 	parents, err := agentsim.CertutilParentRecords()
@@ -57,6 +57,7 @@ func TestCertutilParentsLeadToCertutil(t *testing.T) {
 
 	var names []string
 	var pid uint32
+	var created int64
 	var last time.Time
 	for i, raw := range parents {
 		process, at := decode(raw)
@@ -64,13 +65,20 @@ func TestCertutilParentsLeadToCertutil(t *testing.T) {
 		if i > 0 {
 			require.Equal(t, pid, process.GetParentPid(), "con ghi đúng PID cha")
 		}
+		// Cha của explorer.exe không được gửi nên không có giờ tạo; các tầng dưới ghi đúng giờ
+		// tạo của cha, để cây tiến trình nối chắc chắn.
+		require.Equal(t, created, process.GetParentCreatedTimeUnixMs())
 		require.True(t, at.After(last) && at.Before(firstAt), "cha ra đời trước con")
 		require.Equal(t, at.UnixMilli(), process.GetCreatedTimeUnixMs())
 		require.NotContains(t, strings.ToLower(process.GetCmdLine()), "certutil")
 		path := process.GetImage().GetPath()
 		names = append(names, strings.ToLower(path[strings.LastIndex(path, `\`)+1:]))
-		pid, last = process.GetPid(), at
+		pid, created, last = process.GetPid(), process.GetCreatedTimeUnixMs(), at
 	}
 	require.Equal(t, []string{"explorer.exe", "winword.exe", "cmd.exe"}, names)
 	require.Equal(t, pid, first.GetParentPid(), "certutil do cmd.exe cuối chuỗi chạy")
+	for _, raw := range attempts {
+		process, _ := decode(raw)
+		require.Equal(t, created, process.GetParentCreatedTimeUnixMs())
+	}
 }

@@ -1,6 +1,6 @@
 # LLD luồng 9.9 · Tra cứu nâng cao
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6), truy vấn đã lưu (mục 7), xuất tệp (mục 8) đã có mã; phần dừng, huỷ và dọn tệp của mục 8 và cây tiến trình (mục 9) đã có mã; giờ tạo tiến trình cha (mục 9.1) chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6), truy vấn đã lưu (mục 7), xuất tệp (mục 8) đã có mã; phần dừng, huỷ và dọn tệp của mục 8, cây tiến trình (mục 9) và giờ tạo tiến trình cha (mục 9.1) đã có mã. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q27–Q32 (người dùng, 24/12/2026) cho Đợt 5 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
@@ -15,6 +15,8 @@
 **Thay đổi 24/12/2026** Ticket 34 (huỷ, hết hạn và dừng an toàn), không đổi quyết định nào ở mục 1; năm điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) `CancelExport` trả `CancelExportResponse { job }`, cùng lý do với dòng ticket 32. (2) Trần tổng tệp kiểm cả lúc ghi mảnh, không chỉ lúc nhận việc: lúc tạo chưa biết cỡ tệp, nên chỉ kiểm lúc đó thì trần không giữ được; việc không còn chỗ thì `failed`, `EXPORT_STORAGE_FULL`. (3) Việc đang chờ thử lại có `claimed_until` mà không có `claim_id`; ràng buộc của bảng đổi theo (migration `00005` chưa lên `main`). (4) Phạm vi nhóm hiện tại không bao trùm lúc tạo thì tải trả 403 `EXPORT_SCOPE_CHANGED`, tệp giữ lại; danh sách ghi mã đó vào `reason` của việc `done`, vì trang tải bằng đường dẫn thường không đọc được lỗi. (5) Lúc tải chỉ coi là chặn thêm khi có số thứ tự không nằm trong khoảng chặn lúc dựng tệp; thu hẹp hay gỡ bớt vẫn tải được. Sửa theo: mục 8.2, 8.4, 10, 17; 06.23, 06.4 việc mở 11, 04.3 mục 9.9. Chưa sửa theo: không.
 
 **Thay đổi 24/12/2026** Ticket 35 (cây tiến trình), không đổi quyết định nào ở mục 1; năm điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) Thêm loại liên kết `NOT_SEARCHED`: cha chưa tìm vì quá 10 tầng hay hết giờ, khác với `MISSING` là đã tìm mà không thấy. (2) Tiến trình của sự kiện không có sự kiện khởi chạy thì chỉ tìm con khởi chạy từ giờ của sự kiện đang xem, vì không biết nó ra đời lúc nào. (3) Đọc thêm một tầng dưới tầng con thứ ba để biết còn con chưa hiện. (4) Sự kiện mẫu của cảnh báo chỉ có liên kết cây ở sự kiện loại tiến trình (danh sách chỉ biết loại); loại khác mở từ trang chi tiết. (5) Lượt xem không trả được cây (không thấy, `EVENT_NO_PROCESS`) vẫn ghi kiểm toán, kết quả `failure`. Sửa theo: mục 9.2, 9.3, 10, 11; 06.23 mục 3; 04.3 mục 9.9, 9.12; 06.16 mục 13. Chưa sửa theo: không.
+
+**Thay đổi 24/12/2026** Ticket 36 (giờ tạo của tiến trình cha), không đổi quyết định nào ở mục 1; ba điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) Con ghi giờ tạo của cha mà không có lần khởi chạy nào khớp đúng giờ đó thì ghi "thiếu", không đoán sang lần khởi chạy cũ hơn: nó chắc chắn là tiến trình khác. (2) Lần khởi chạy của cha không ghi giờ tạo của chính nó thì không loại được, vẫn nối là suy đoán. (3) Tiến trình đang xem không có sự kiện khởi chạy thì bỏ con ghi cha ra đời sau giờ của sự kiện đang xem. Sửa theo: Trạng thái, mục 9.2; 06.1, 06.4 mẫu đối chiếu 2B, 04.3 mục 9.9, `lab/mtls/uplink.proto`. Chưa sửa theo: không.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -380,9 +382,9 @@ VRL đổi thành `process.parent_process.created_time`, và trường này vào
 | Bước | Việc | Dừng khi |
 | --- | --- | --- |
 | 1 | Tìm lần khởi chạy của nút gốc | Không thấy thì nút gốc chỉ có PID, ghi "thiếu sự kiện khởi chạy" |
-| 2 | Lên cha, từng tầng. Có giờ tạo của cha thì tìm đúng PID và giờ đó trong khoảng ±5 phút: liên kết **chắc chắn**. Không có thì lấy lần khởi chạy gần nhất của PID trong 1 giờ, rồi 24 giờ, rồi 7 ngày trước con: liên kết **suy đoán** | 10 tầng, PID 0, hoặc không thấy |
+| 2 | Lên cha, từng tầng. Con ghi giờ tạo của cha thì tìm lần khởi chạy của PID đó trong khoảng ±5 phút quanh giờ ấy: khớp đúng giờ tạo là liên kết **chắc chắn**; không khớp thì chỉ còn nhận lần khởi chạy không ghi giờ tạo trong khoảng đó (**suy đoán**), không đoán rộng hơn. Con không ghi giờ tạo của cha thì lấy lần khởi chạy gần nhất của PID trong 1 giờ, rồi 24 giờ, rồi 7 ngày trước con: **suy đoán** | 10 tầng, PID 0, hoặc không thấy |
 | 3 | Bỏ ứng viên đã kết thúc trước khi con ra đời: đó là tiến trình khác dùng cùng PID | |
-| 4 | Xuống con, từng tầng: các lần khởi chạy có PID cha thuộc tầng trên, từ lúc cha ra đời tới lúc cha kết thúc hoặc PID được dùng lại. Tầng chạm `LIMIT 1000` ứng viên thì `truncated`. Đọc thêm một tầng dưới tầng thứ ba để biết còn con chưa hiện | 3 tầng, hoặc 200 nút |
+| 4 | Xuống con, từng tầng: các lần khởi chạy có PID cha thuộc tầng trên, từ lúc cha ra đời tới lúc cha kết thúc hoặc PID được dùng lại. Con ghi giờ tạo của cha và nút cha có giờ tạo thì chỉ giờ đó quyết định: khớp là con (**chắc chắn**), lệch là con của tiến trình khác. Tầng chạm `LIMIT 1000` ứng viên thì `truncated`. Đọc thêm một tầng dưới tầng thứ ba để biết còn con chưa hiện | 3 tầng, hoặc 200 nút |
 
 Mỗi tầng một câu:
 
@@ -417,7 +419,7 @@ WHERE {all_groups:Bool} OR w.1 IN {groups:Array(UUID)}
 ORDER BY time_ms, event_id
 ```
 
-Mã đọc `parent_created_ms` từ ticket 36; ticket 35 suy mọi liên kết theo PID và giờ. Một câu nhận phản hồi tối đa 16 MiB, vì 1.000 dòng lệnh dài 2.048 ký tự sau khi JSON thoát ký tự có thể vượt 4 MiB.
+`parent_created_ms` bằng 0 (Agent cũ, hay nguồn không có) thì mọi liên kết của sự kiện đó là suy đoán. Một câu nhận phản hồi tối đa 16 MiB, vì 1.000 dòng lệnh dài 2.048 ký tự sau khi JSON thoát ký tự có thể vượt 4 MiB.
 
 Đo trên một ngày dữ liệu: một câu 0,1–0,2 giây với cột riêng, 0,95 giây khi đọc JSON. Cả cây có 15 giây; hết giờ thì trả phần đã dựng, tầng chưa đọc ghi "chưa tìm".
 
