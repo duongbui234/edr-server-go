@@ -354,10 +354,15 @@ func (s *server) ListIocLists(ctx context.Context, req *dev1.ListIocListsRequest
 
 // ListIocEntries trả một trang IoC theo bộ lọc. Mọi vai trò xem được (ioc.read).
 func (s *server) ListIocEntries(ctx context.Context, req *dev1.ListIocEntriesRequest) (*dev1.ListIocEntriesResponse, error) {
-	if err := checkActor(req.GetActor()); err != nil {
+	viewer, err := viewerScope(req.GetActor())
+	if err != nil {
 		return nil, err
 	}
-	filter := ledger.IocFilter{Kind: req.GetKind(), Query: strings.ToLower(strings.TrimSpace(req.GetQ()))}
+	filter := ledger.IocFilter{
+		Kind: req.GetKind(), Viewer: viewer,
+		Query: strings.ToLower(strings.TrimSpace(req.GetQ())),
+		Value: strings.ToLower(strings.TrimSpace(req.GetValue())),
+	}
 	filter.State = contract.IocStateName(req.GetState())
 	switch {
 	case !iocKinds[filter.Kind]:
@@ -366,6 +371,8 @@ func (s *server) ListIocEntries(ctx context.Context, req *dev1.ListIocEntriesReq
 		return nil, status.Error(codes.InvalidArgument, "tình trạng không hợp lệ")
 	case utf8.RuneCountInString(filter.Query) > 64 || strings.ContainsRune(filter.Query, 0):
 		return nil, status.Error(codes.InvalidArgument, "từ tìm không hợp lệ")
+	case utf8.RuneCountInString(filter.Value) > 64 || strings.ContainsRune(filter.Value, 0):
+		return nil, status.Error(codes.InvalidArgument, "giá trị không hợp lệ")
 	case req.GetLimit() < 0 || req.GetLimit() > contract.MaxIocPage:
 		return nil, status.Error(codes.InvalidArgument, "limit ngoài 1 đến 200")
 	}
@@ -406,6 +413,9 @@ func (s *server) ListIocEntries(ctx context.Context, req *dev1.ListIocEntriesReq
 		}
 		if !e.RevokedAt.IsZero() {
 			entry.RevokedAt = timestamppb.New(e.RevokedAt)
+		}
+		if !e.LastMatch.IsZero() {
+			entry.LastMatchAt = timestamppb.New(e.LastMatch)
 		}
 		out.Entries = append(out.Entries, entry)
 	}

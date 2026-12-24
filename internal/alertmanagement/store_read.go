@@ -106,6 +106,7 @@ type Alert struct {
 type Detail struct {
 	Alert
 	Description  string                     // Mô tả luật cho người xử lý.
+	IoC          *alertcontract.Indicator   // Chỉ dấu đã khớp; nil với cảnh báo không phải của IoC.
 	Agents       []alertcontract.Agent      // Mỗi bản cài trong phạm vi một dòng, thấy gần nhất trước, tối đa contract.MaxAgents.
 	OutsideScope bool                       // true: còn bản cài mà người xem không có quyền.
 	Events       []alertcontract.Evidence   // Sự kiện mẫu trong phạm vi, theo giờ phát sinh; kho giữ tối đa 50 cho một cảnh báo. Disposition 0: không có thông tin.
@@ -184,13 +185,21 @@ func (s *Store) Get(ctx context.Context, scope Scope, id alertcontract.AlertID) 
 	err := s.inSnapshot(ctx, func(tx *sql.Tx) error {
 		var err error
 		// Câu đầu kiểm phạm vi. Không có dòng thì dừng, không đọc gì thêm.
+		var (
+			iocKind, iocValue sql.NullString // NULL cả hai với cảnh báo không phải của IoC.
+			iocLists          textArray
+		)
 		d.Alert, err = scanAlert(tx.QueryRowContext(ctx,
-			"SELECT "+alertColumns+", a.description FROM alert AS a WHERE "+visibleAlert+" AND a.alert_id = $3", args...), &d.Description)
+			"SELECT "+alertColumns+", a.description, a.ioc_kind, a.ioc_value, to_json(coalesce(a.ioc_lists, '{}')) FROM alert AS a WHERE "+
+				visibleAlert+" AND a.alert_id = $3", args...), &d.Description, &iocKind, &iocValue, &iocLists)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrAlertNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("tóm tắt: %w", err)
+		}
+		if iocKind.Valid {
+			d.IoC = &alertcontract.Indicator{Kind: iocKind.String, Value: iocValue.String, Lists: iocLists}
 		}
 		if err := eachRow(ctx, tx, `
 			SELECT agent_id, group_id, hostname, last_seen_at FROM (

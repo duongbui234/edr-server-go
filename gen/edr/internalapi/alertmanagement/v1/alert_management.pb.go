@@ -719,6 +719,7 @@ type GetAlertResponse struct {
 	Observables        []*AlertObservable     `protobuf:"bytes,6,rep,name=observables,proto3" json:"observables,omitempty"`                                            // Tối đa 100, của cả cảnh báo.
 	History            []*AlertStatusChange   `protobuf:"bytes,7,rep,name=history,proto3" json:"history,omitempty"`                                                    // Mới nhất trước.
 	Pulses             []*AlertPulse          `protobuf:"bytes,8,rep,name=pulses,proto3" json:"pulses,omitempty"`                                                      // 200 bản tin gần nhất, mới trước, để vẽ nhịp xuất hiện.
+	Ioc                *AlertIoc              `protobuf:"bytes,9,opt,name=ioc,proto3" json:"ioc,omitempty"`                                                            // Chỉ cảnh báo nguồn IoC; vắng ở cảnh báo khác.
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -809,6 +810,75 @@ func (x *GetAlertResponse) GetPulses() []*AlertPulse {
 	return nil
 }
 
+func (x *GetAlertResponse) GetIoc() *AlertIoc {
+	if x != nil {
+		return x.Ioc
+	}
+	return nil
+}
+
+// Chỉ dấu IoC mà cảnh báo đã khớp (06.17 mục 6). Alert Management chép từ bản tin, nên vẫn đọc được khi IoC
+// đã bị xoá khỏi danh sách.
+type AlertIoc struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`   // sha256, sha1, md5 hoặc ip.
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // Hex thường hoặc IP dạng chuẩn.
+	Lists         []string               `protobuf:"bytes,3,rep,name=lists,proto3" json:"lists,omitempty"` // Tên các danh sách có nó lúc khớp, tối đa 5.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AlertIoc) Reset() {
+	*x = AlertIoc{}
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AlertIoc) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AlertIoc) ProtoMessage() {}
+
+func (x *AlertIoc) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AlertIoc.ProtoReflect.Descriptor instead.
+func (*AlertIoc) Descriptor() ([]byte, []int) {
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *AlertIoc) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *AlertIoc) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *AlertIoc) GetLists() []string {
+	if x != nil {
+		return x.Lists
+	}
+	return nil
+}
+
 // Một bản cài trong cảnh báo. Mỗi bản cài một dòng, kể cả khi nó đổi nhóm giữa
 // chừng: khi đó lấy lần thấy muộn nhất trong phạm vi.
 type AlertAgent struct {
@@ -823,7 +893,7 @@ type AlertAgent struct {
 
 func (x *AlertAgent) Reset() {
 	*x = AlertAgent{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[6]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -835,7 +905,7 @@ func (x *AlertAgent) String() string {
 func (*AlertAgent) ProtoMessage() {}
 
 func (x *AlertAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[6]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -848,7 +918,7 @@ func (x *AlertAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertAgent.ProtoReflect.Descriptor instead.
 func (*AlertAgent) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{6}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AlertAgent) GetAgentId() string {
@@ -891,7 +961,7 @@ type AlertObservable struct {
 
 func (x *AlertObservable) Reset() {
 	*x = AlertObservable{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[7]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -903,7 +973,7 @@ func (x *AlertObservable) String() string {
 func (*AlertObservable) ProtoMessage() {}
 
 func (x *AlertObservable) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[7]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -916,7 +986,7 @@ func (x *AlertObservable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertObservable.ProtoReflect.Descriptor instead.
 func (*AlertObservable) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{7}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AlertObservable) GetName() string {
@@ -951,7 +1021,7 @@ type AlertPulse struct {
 
 func (x *AlertPulse) Reset() {
 	*x = AlertPulse{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[8]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -963,7 +1033,7 @@ func (x *AlertPulse) String() string {
 func (*AlertPulse) ProtoMessage() {}
 
 func (x *AlertPulse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[8]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -976,7 +1046,7 @@ func (x *AlertPulse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertPulse.ProtoReflect.Descriptor instead.
 func (*AlertPulse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{8}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AlertPulse) GetReceivedAt() *timestamppb.Timestamp {
@@ -1008,7 +1078,7 @@ type AlertEvent struct {
 
 func (x *AlertEvent) Reset() {
 	*x = AlertEvent{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[9]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1020,7 +1090,7 @@ func (x *AlertEvent) String() string {
 func (*AlertEvent) ProtoMessage() {}
 
 func (x *AlertEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[9]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1033,7 +1103,7 @@ func (x *AlertEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertEvent.ProtoReflect.Descriptor instead.
 func (*AlertEvent) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{9}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *AlertEvent) GetEventId() string {
@@ -1082,7 +1152,7 @@ type CountAlertsRequest struct {
 
 func (x *CountAlertsRequest) Reset() {
 	*x = CountAlertsRequest{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[10]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1094,7 +1164,7 @@ func (x *CountAlertsRequest) String() string {
 func (*CountAlertsRequest) ProtoMessage() {}
 
 func (x *CountAlertsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[10]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1107,7 +1177,7 @@ func (x *CountAlertsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CountAlertsRequest.ProtoReflect.Descriptor instead.
 func (*CountAlertsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{10}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CountAlertsRequest) GetActor() *v1.AdminActor {
@@ -1135,7 +1205,7 @@ type CountAlertsResponse struct {
 
 func (x *CountAlertsResponse) Reset() {
 	*x = CountAlertsResponse{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[11]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1147,7 +1217,7 @@ func (x *CountAlertsResponse) String() string {
 func (*CountAlertsResponse) ProtoMessage() {}
 
 func (x *CountAlertsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[11]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1160,7 +1230,7 @@ func (x *CountAlertsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CountAlertsResponse.ProtoReflect.Descriptor instead.
 func (*CountAlertsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{11}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CountAlertsResponse) GetTallies() []*AlertTally {
@@ -1189,7 +1259,7 @@ type AlertTally struct {
 
 func (x *AlertTally) Reset() {
 	*x = AlertTally{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[12]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1201,7 +1271,7 @@ func (x *AlertTally) String() string {
 func (*AlertTally) ProtoMessage() {}
 
 func (x *AlertTally) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[12]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1214,7 +1284,7 @@ func (x *AlertTally) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertTally.ProtoReflect.Descriptor instead.
 func (*AlertTally) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{12}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AlertTally) GetStatus() AlertStatus {
@@ -1252,7 +1322,7 @@ type AlertStatusChange struct {
 
 func (x *AlertStatusChange) Reset() {
 	*x = AlertStatusChange{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[13]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1264,7 +1334,7 @@ func (x *AlertStatusChange) String() string {
 func (*AlertStatusChange) ProtoMessage() {}
 
 func (x *AlertStatusChange) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[13]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1277,7 +1347,7 @@ func (x *AlertStatusChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertStatusChange.ProtoReflect.Descriptor instead.
 func (*AlertStatusChange) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{13}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AlertStatusChange) GetFrom() AlertStatus {
@@ -1328,7 +1398,7 @@ type SetAlertStatusRequest struct {
 
 func (x *SetAlertStatusRequest) Reset() {
 	*x = SetAlertStatusRequest{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[14]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1340,7 +1410,7 @@ func (x *SetAlertStatusRequest) String() string {
 func (*SetAlertStatusRequest) ProtoMessage() {}
 
 func (x *SetAlertStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[14]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1353,7 +1423,7 @@ func (x *SetAlertStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAlertStatusRequest.ProtoReflect.Descriptor instead.
 func (*SetAlertStatusRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{14}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SetAlertStatusRequest) GetActor() *v1.AdminActor {
@@ -1395,7 +1465,7 @@ type AlertRef struct {
 
 func (x *AlertRef) Reset() {
 	*x = AlertRef{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[15]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1407,7 +1477,7 @@ func (x *AlertRef) String() string {
 func (*AlertRef) ProtoMessage() {}
 
 func (x *AlertRef) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[15]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1420,7 +1490,7 @@ func (x *AlertRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertRef.ProtoReflect.Descriptor instead.
 func (*AlertRef) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{15}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AlertRef) GetAlertId() string {
@@ -1448,7 +1518,7 @@ type SetAlertStatusResponse struct {
 
 func (x *SetAlertStatusResponse) Reset() {
 	*x = SetAlertStatusResponse{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[16]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1460,7 +1530,7 @@ func (x *SetAlertStatusResponse) String() string {
 func (*SetAlertStatusResponse) ProtoMessage() {}
 
 func (x *SetAlertStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[16]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1473,7 +1543,7 @@ func (x *SetAlertStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAlertStatusResponse.ProtoReflect.Descriptor instead.
 func (*SetAlertStatusResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{16}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SetAlertStatusResponse) GetAlerts() []*Alert {
@@ -1501,7 +1571,7 @@ type AlertProblem struct {
 
 func (x *AlertProblem) Reset() {
 	*x = AlertProblem{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[17]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1513,7 +1583,7 @@ func (x *AlertProblem) String() string {
 func (*AlertProblem) ProtoMessage() {}
 
 func (x *AlertProblem) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[17]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1526,7 +1596,7 @@ func (x *AlertProblem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertProblem.ProtoReflect.Descriptor instead.
 func (*AlertProblem) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{17}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AlertProblem) GetAlertId() string {
@@ -1555,7 +1625,7 @@ type ExportAlertsRequest struct {
 
 func (x *ExportAlertsRequest) Reset() {
 	*x = ExportAlertsRequest{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[18]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1567,7 +1637,7 @@ func (x *ExportAlertsRequest) String() string {
 func (*ExportAlertsRequest) ProtoMessage() {}
 
 func (x *ExportAlertsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[18]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1580,7 +1650,7 @@ func (x *ExportAlertsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportAlertsRequest.ProtoReflect.Descriptor instead.
 func (*ExportAlertsRequest) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{18}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ExportAlertsRequest) GetActor() *v1.AdminActor {
@@ -1615,7 +1685,7 @@ type ExportAlertsResponse struct {
 
 func (x *ExportAlertsResponse) Reset() {
 	*x = ExportAlertsResponse{}
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[19]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1627,7 +1697,7 @@ func (x *ExportAlertsResponse) String() string {
 func (*ExportAlertsResponse) ProtoMessage() {}
 
 func (x *ExportAlertsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[19]
+	mi := &file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1640,7 +1710,7 @@ func (x *ExportAlertsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportAlertsResponse.ProtoReflect.Descriptor instead.
 func (*ExportAlertsResponse) Descriptor() ([]byte, []int) {
-	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{19}
+	return file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ExportAlertsResponse) GetContent() []byte {
@@ -1717,7 +1787,7 @@ const file_edr_internal_alertmanagement_v1_alert_management_proto_rawDesc = "" +
 	"\x13_events_after_close\"o\n" +
 	"\x0fGetAlertRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x19\n" +
-	"\balert_id\x18\x02 \x01(\tR\aalertId\"\x95\x04\n" +
+	"\balert_id\x18\x02 \x01(\tR\aalertId\"\xd2\x04\n" +
 	"\x10GetAlertResponse\x12<\n" +
 	"\x05alert\x18\x01 \x01(\v2&.edr.internal.alertmanagement.v1.AlertR\x05alert\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12C\n" +
@@ -1726,7 +1796,12 @@ const file_edr_internal_alertmanagement_v1_alert_management_proto_rawDesc = "" +
 	"\x06events\x18\x05 \x03(\v2+.edr.internal.alertmanagement.v1.AlertEventR\x06events\x12R\n" +
 	"\vobservables\x18\x06 \x03(\v20.edr.internal.alertmanagement.v1.AlertObservableR\vobservables\x12L\n" +
 	"\ahistory\x18\a \x03(\v22.edr.internal.alertmanagement.v1.AlertStatusChangeR\ahistory\x12C\n" +
-	"\x06pulses\x18\b \x03(\v2+.edr.internal.alertmanagement.v1.AlertPulseR\x06pulses\"\x9c\x01\n" +
+	"\x06pulses\x18\b \x03(\v2+.edr.internal.alertmanagement.v1.AlertPulseR\x06pulses\x12;\n" +
+	"\x03ioc\x18\t \x01(\v2).edr.internal.alertmanagement.v1.AlertIocR\x03ioc\"J\n" +
+	"\bAlertIoc\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12\x14\n" +
+	"\x05lists\x18\x03 \x03(\tR\x05lists\"\x9c\x01\n" +
 	"\n" +
 	"AlertAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
@@ -1833,7 +1908,7 @@ func file_edr_internal_alertmanagement_v1_alert_management_proto_rawDescGZIP() [
 }
 
 var file_edr_internal_alertmanagement_v1_alert_management_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_edr_internal_alertmanagement_v1_alert_management_proto_goTypes = []any{
 	(AlertStatus)(0),               // 0: edr.internal.alertmanagement.v1.AlertStatus
 	(AlertSource)(0),               // 1: edr.internal.alertmanagement.v1.AlertSource
@@ -1844,76 +1919,78 @@ var file_edr_internal_alertmanagement_v1_alert_management_proto_goTypes = []any{
 	(*Alert)(nil),                  // 6: edr.internal.alertmanagement.v1.Alert
 	(*GetAlertRequest)(nil),        // 7: edr.internal.alertmanagement.v1.GetAlertRequest
 	(*GetAlertResponse)(nil),       // 8: edr.internal.alertmanagement.v1.GetAlertResponse
-	(*AlertAgent)(nil),             // 9: edr.internal.alertmanagement.v1.AlertAgent
-	(*AlertObservable)(nil),        // 10: edr.internal.alertmanagement.v1.AlertObservable
-	(*AlertPulse)(nil),             // 11: edr.internal.alertmanagement.v1.AlertPulse
-	(*AlertEvent)(nil),             // 12: edr.internal.alertmanagement.v1.AlertEvent
-	(*CountAlertsRequest)(nil),     // 13: edr.internal.alertmanagement.v1.CountAlertsRequest
-	(*CountAlertsResponse)(nil),    // 14: edr.internal.alertmanagement.v1.CountAlertsResponse
-	(*AlertTally)(nil),             // 15: edr.internal.alertmanagement.v1.AlertTally
-	(*AlertStatusChange)(nil),      // 16: edr.internal.alertmanagement.v1.AlertStatusChange
-	(*SetAlertStatusRequest)(nil),  // 17: edr.internal.alertmanagement.v1.SetAlertStatusRequest
-	(*AlertRef)(nil),               // 18: edr.internal.alertmanagement.v1.AlertRef
-	(*SetAlertStatusResponse)(nil), // 19: edr.internal.alertmanagement.v1.SetAlertStatusResponse
-	(*AlertProblem)(nil),           // 20: edr.internal.alertmanagement.v1.AlertProblem
-	(*ExportAlertsRequest)(nil),    // 21: edr.internal.alertmanagement.v1.ExportAlertsRequest
-	(*ExportAlertsResponse)(nil),   // 22: edr.internal.alertmanagement.v1.ExportAlertsResponse
-	(*timestamppb.Timestamp)(nil),  // 23: google.protobuf.Timestamp
-	(*v1.AdminActor)(nil),          // 24: edr.internal.agentmanagement.v1.AdminActor
+	(*AlertIoc)(nil),               // 9: edr.internal.alertmanagement.v1.AlertIoc
+	(*AlertAgent)(nil),             // 10: edr.internal.alertmanagement.v1.AlertAgent
+	(*AlertObservable)(nil),        // 11: edr.internal.alertmanagement.v1.AlertObservable
+	(*AlertPulse)(nil),             // 12: edr.internal.alertmanagement.v1.AlertPulse
+	(*AlertEvent)(nil),             // 13: edr.internal.alertmanagement.v1.AlertEvent
+	(*CountAlertsRequest)(nil),     // 14: edr.internal.alertmanagement.v1.CountAlertsRequest
+	(*CountAlertsResponse)(nil),    // 15: edr.internal.alertmanagement.v1.CountAlertsResponse
+	(*AlertTally)(nil),             // 16: edr.internal.alertmanagement.v1.AlertTally
+	(*AlertStatusChange)(nil),      // 17: edr.internal.alertmanagement.v1.AlertStatusChange
+	(*SetAlertStatusRequest)(nil),  // 18: edr.internal.alertmanagement.v1.SetAlertStatusRequest
+	(*AlertRef)(nil),               // 19: edr.internal.alertmanagement.v1.AlertRef
+	(*SetAlertStatusResponse)(nil), // 20: edr.internal.alertmanagement.v1.SetAlertStatusResponse
+	(*AlertProblem)(nil),           // 21: edr.internal.alertmanagement.v1.AlertProblem
+	(*ExportAlertsRequest)(nil),    // 22: edr.internal.alertmanagement.v1.ExportAlertsRequest
+	(*ExportAlertsResponse)(nil),   // 23: edr.internal.alertmanagement.v1.ExportAlertsResponse
+	(*timestamppb.Timestamp)(nil),  // 24: google.protobuf.Timestamp
+	(*v1.AdminActor)(nil),          // 25: edr.internal.agentmanagement.v1.AdminActor
 }
 var file_edr_internal_alertmanagement_v1_alert_management_proto_depIdxs = []int32{
 	0,  // 0: edr.internal.alertmanagement.v1.AlertFilter.statuses:type_name -> edr.internal.alertmanagement.v1.AlertStatus
 	1,  // 1: edr.internal.alertmanagement.v1.AlertFilter.sources:type_name -> edr.internal.alertmanagement.v1.AlertSource
-	23, // 2: edr.internal.alertmanagement.v1.AlertFilter.from:type_name -> google.protobuf.Timestamp
-	23, // 3: edr.internal.alertmanagement.v1.AlertFilter.to:type_name -> google.protobuf.Timestamp
-	24, // 4: edr.internal.alertmanagement.v1.ListAlertsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	24, // 2: edr.internal.alertmanagement.v1.AlertFilter.from:type_name -> google.protobuf.Timestamp
+	24, // 3: edr.internal.alertmanagement.v1.AlertFilter.to:type_name -> google.protobuf.Timestamp
+	25, // 4: edr.internal.alertmanagement.v1.ListAlertsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
 	3,  // 5: edr.internal.alertmanagement.v1.ListAlertsRequest.filter:type_name -> edr.internal.alertmanagement.v1.AlertFilter
 	6,  // 6: edr.internal.alertmanagement.v1.ListAlertsResponse.alerts:type_name -> edr.internal.alertmanagement.v1.Alert
 	1,  // 7: edr.internal.alertmanagement.v1.Alert.source:type_name -> edr.internal.alertmanagement.v1.AlertSource
-	23, // 8: edr.internal.alertmanagement.v1.Alert.first_seen_at:type_name -> google.protobuf.Timestamp
-	23, // 9: edr.internal.alertmanagement.v1.Alert.last_seen_at:type_name -> google.protobuf.Timestamp
-	23, // 10: edr.internal.alertmanagement.v1.Alert.last_received_at:type_name -> google.protobuf.Timestamp
+	24, // 8: edr.internal.alertmanagement.v1.Alert.first_seen_at:type_name -> google.protobuf.Timestamp
+	24, // 9: edr.internal.alertmanagement.v1.Alert.last_seen_at:type_name -> google.protobuf.Timestamp
+	24, // 10: edr.internal.alertmanagement.v1.Alert.last_received_at:type_name -> google.protobuf.Timestamp
 	0,  // 11: edr.internal.alertmanagement.v1.Alert.status:type_name -> edr.internal.alertmanagement.v1.AlertStatus
-	24, // 12: edr.internal.alertmanagement.v1.GetAlertRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	25, // 12: edr.internal.alertmanagement.v1.GetAlertRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
 	6,  // 13: edr.internal.alertmanagement.v1.GetAlertResponse.alert:type_name -> edr.internal.alertmanagement.v1.Alert
-	9,  // 14: edr.internal.alertmanagement.v1.GetAlertResponse.agents:type_name -> edr.internal.alertmanagement.v1.AlertAgent
-	12, // 15: edr.internal.alertmanagement.v1.GetAlertResponse.events:type_name -> edr.internal.alertmanagement.v1.AlertEvent
-	10, // 16: edr.internal.alertmanagement.v1.GetAlertResponse.observables:type_name -> edr.internal.alertmanagement.v1.AlertObservable
-	16, // 17: edr.internal.alertmanagement.v1.GetAlertResponse.history:type_name -> edr.internal.alertmanagement.v1.AlertStatusChange
-	11, // 18: edr.internal.alertmanagement.v1.GetAlertResponse.pulses:type_name -> edr.internal.alertmanagement.v1.AlertPulse
-	23, // 19: edr.internal.alertmanagement.v1.AlertAgent.last_seen_at:type_name -> google.protobuf.Timestamp
-	23, // 20: edr.internal.alertmanagement.v1.AlertPulse.received_at:type_name -> google.protobuf.Timestamp
-	23, // 21: edr.internal.alertmanagement.v1.AlertEvent.time:type_name -> google.protobuf.Timestamp
-	23, // 22: edr.internal.alertmanagement.v1.AlertEvent.expires_at:type_name -> google.protobuf.Timestamp
-	24, // 23: edr.internal.alertmanagement.v1.CountAlertsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	3,  // 24: edr.internal.alertmanagement.v1.CountAlertsRequest.filter:type_name -> edr.internal.alertmanagement.v1.AlertFilter
-	15, // 25: edr.internal.alertmanagement.v1.CountAlertsResponse.tallies:type_name -> edr.internal.alertmanagement.v1.AlertTally
-	0,  // 26: edr.internal.alertmanagement.v1.AlertTally.status:type_name -> edr.internal.alertmanagement.v1.AlertStatus
-	0,  // 27: edr.internal.alertmanagement.v1.AlertStatusChange.from:type_name -> edr.internal.alertmanagement.v1.AlertStatus
-	0,  // 28: edr.internal.alertmanagement.v1.AlertStatusChange.to:type_name -> edr.internal.alertmanagement.v1.AlertStatus
-	23, // 29: edr.internal.alertmanagement.v1.AlertStatusChange.changed_at:type_name -> google.protobuf.Timestamp
-	24, // 30: edr.internal.alertmanagement.v1.SetAlertStatusRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	18, // 31: edr.internal.alertmanagement.v1.SetAlertStatusRequest.alerts:type_name -> edr.internal.alertmanagement.v1.AlertRef
-	0,  // 32: edr.internal.alertmanagement.v1.SetAlertStatusRequest.status:type_name -> edr.internal.alertmanagement.v1.AlertStatus
-	6,  // 33: edr.internal.alertmanagement.v1.SetAlertStatusResponse.alerts:type_name -> edr.internal.alertmanagement.v1.Alert
-	20, // 34: edr.internal.alertmanagement.v1.SetAlertStatusResponse.problems:type_name -> edr.internal.alertmanagement.v1.AlertProblem
-	24, // 35: edr.internal.alertmanagement.v1.ExportAlertsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	2,  // 36: edr.internal.alertmanagement.v1.ExportAlertsRequest.format:type_name -> edr.internal.alertmanagement.v1.ExportFormat
-	4,  // 37: edr.internal.alertmanagement.v1.AlertManagementService.ListAlerts:input_type -> edr.internal.alertmanagement.v1.ListAlertsRequest
-	7,  // 38: edr.internal.alertmanagement.v1.AlertManagementService.GetAlert:input_type -> edr.internal.alertmanagement.v1.GetAlertRequest
-	13, // 39: edr.internal.alertmanagement.v1.AlertManagementService.CountAlerts:input_type -> edr.internal.alertmanagement.v1.CountAlertsRequest
-	17, // 40: edr.internal.alertmanagement.v1.AlertManagementService.SetAlertStatus:input_type -> edr.internal.alertmanagement.v1.SetAlertStatusRequest
-	21, // 41: edr.internal.alertmanagement.v1.AlertManagementService.ExportAlerts:input_type -> edr.internal.alertmanagement.v1.ExportAlertsRequest
-	5,  // 42: edr.internal.alertmanagement.v1.AlertManagementService.ListAlerts:output_type -> edr.internal.alertmanagement.v1.ListAlertsResponse
-	8,  // 43: edr.internal.alertmanagement.v1.AlertManagementService.GetAlert:output_type -> edr.internal.alertmanagement.v1.GetAlertResponse
-	14, // 44: edr.internal.alertmanagement.v1.AlertManagementService.CountAlerts:output_type -> edr.internal.alertmanagement.v1.CountAlertsResponse
-	19, // 45: edr.internal.alertmanagement.v1.AlertManagementService.SetAlertStatus:output_type -> edr.internal.alertmanagement.v1.SetAlertStatusResponse
-	22, // 46: edr.internal.alertmanagement.v1.AlertManagementService.ExportAlerts:output_type -> edr.internal.alertmanagement.v1.ExportAlertsResponse
-	42, // [42:47] is the sub-list for method output_type
-	37, // [37:42] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	10, // 14: edr.internal.alertmanagement.v1.GetAlertResponse.agents:type_name -> edr.internal.alertmanagement.v1.AlertAgent
+	13, // 15: edr.internal.alertmanagement.v1.GetAlertResponse.events:type_name -> edr.internal.alertmanagement.v1.AlertEvent
+	11, // 16: edr.internal.alertmanagement.v1.GetAlertResponse.observables:type_name -> edr.internal.alertmanagement.v1.AlertObservable
+	17, // 17: edr.internal.alertmanagement.v1.GetAlertResponse.history:type_name -> edr.internal.alertmanagement.v1.AlertStatusChange
+	12, // 18: edr.internal.alertmanagement.v1.GetAlertResponse.pulses:type_name -> edr.internal.alertmanagement.v1.AlertPulse
+	9,  // 19: edr.internal.alertmanagement.v1.GetAlertResponse.ioc:type_name -> edr.internal.alertmanagement.v1.AlertIoc
+	24, // 20: edr.internal.alertmanagement.v1.AlertAgent.last_seen_at:type_name -> google.protobuf.Timestamp
+	24, // 21: edr.internal.alertmanagement.v1.AlertPulse.received_at:type_name -> google.protobuf.Timestamp
+	24, // 22: edr.internal.alertmanagement.v1.AlertEvent.time:type_name -> google.protobuf.Timestamp
+	24, // 23: edr.internal.alertmanagement.v1.AlertEvent.expires_at:type_name -> google.protobuf.Timestamp
+	25, // 24: edr.internal.alertmanagement.v1.CountAlertsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	3,  // 25: edr.internal.alertmanagement.v1.CountAlertsRequest.filter:type_name -> edr.internal.alertmanagement.v1.AlertFilter
+	16, // 26: edr.internal.alertmanagement.v1.CountAlertsResponse.tallies:type_name -> edr.internal.alertmanagement.v1.AlertTally
+	0,  // 27: edr.internal.alertmanagement.v1.AlertTally.status:type_name -> edr.internal.alertmanagement.v1.AlertStatus
+	0,  // 28: edr.internal.alertmanagement.v1.AlertStatusChange.from:type_name -> edr.internal.alertmanagement.v1.AlertStatus
+	0,  // 29: edr.internal.alertmanagement.v1.AlertStatusChange.to:type_name -> edr.internal.alertmanagement.v1.AlertStatus
+	24, // 30: edr.internal.alertmanagement.v1.AlertStatusChange.changed_at:type_name -> google.protobuf.Timestamp
+	25, // 31: edr.internal.alertmanagement.v1.SetAlertStatusRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	19, // 32: edr.internal.alertmanagement.v1.SetAlertStatusRequest.alerts:type_name -> edr.internal.alertmanagement.v1.AlertRef
+	0,  // 33: edr.internal.alertmanagement.v1.SetAlertStatusRequest.status:type_name -> edr.internal.alertmanagement.v1.AlertStatus
+	6,  // 34: edr.internal.alertmanagement.v1.SetAlertStatusResponse.alerts:type_name -> edr.internal.alertmanagement.v1.Alert
+	21, // 35: edr.internal.alertmanagement.v1.SetAlertStatusResponse.problems:type_name -> edr.internal.alertmanagement.v1.AlertProblem
+	25, // 36: edr.internal.alertmanagement.v1.ExportAlertsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	2,  // 37: edr.internal.alertmanagement.v1.ExportAlertsRequest.format:type_name -> edr.internal.alertmanagement.v1.ExportFormat
+	4,  // 38: edr.internal.alertmanagement.v1.AlertManagementService.ListAlerts:input_type -> edr.internal.alertmanagement.v1.ListAlertsRequest
+	7,  // 39: edr.internal.alertmanagement.v1.AlertManagementService.GetAlert:input_type -> edr.internal.alertmanagement.v1.GetAlertRequest
+	14, // 40: edr.internal.alertmanagement.v1.AlertManagementService.CountAlerts:input_type -> edr.internal.alertmanagement.v1.CountAlertsRequest
+	18, // 41: edr.internal.alertmanagement.v1.AlertManagementService.SetAlertStatus:input_type -> edr.internal.alertmanagement.v1.SetAlertStatusRequest
+	22, // 42: edr.internal.alertmanagement.v1.AlertManagementService.ExportAlerts:input_type -> edr.internal.alertmanagement.v1.ExportAlertsRequest
+	5,  // 43: edr.internal.alertmanagement.v1.AlertManagementService.ListAlerts:output_type -> edr.internal.alertmanagement.v1.ListAlertsResponse
+	8,  // 44: edr.internal.alertmanagement.v1.AlertManagementService.GetAlert:output_type -> edr.internal.alertmanagement.v1.GetAlertResponse
+	15, // 45: edr.internal.alertmanagement.v1.AlertManagementService.CountAlerts:output_type -> edr.internal.alertmanagement.v1.CountAlertsResponse
+	20, // 46: edr.internal.alertmanagement.v1.AlertManagementService.SetAlertStatus:output_type -> edr.internal.alertmanagement.v1.SetAlertStatusResponse
+	23, // 47: edr.internal.alertmanagement.v1.AlertManagementService.ExportAlerts:output_type -> edr.internal.alertmanagement.v1.ExportAlertsResponse
+	43, // [43:48] is the sub-list for method output_type
+	38, // [38:43] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_alertmanagement_v1_alert_management_proto_init() }
@@ -1922,14 +1999,14 @@ func file_edr_internal_alertmanagement_v1_alert_management_proto_init() {
 		return
 	}
 	file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[3].OneofWrappers = []any{}
-	file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[9].OneofWrappers = []any{}
+	file_edr_internal_alertmanagement_v1_alert_management_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_alertmanagement_v1_alert_management_proto_rawDesc), len(file_edr_internal_alertmanagement_v1_alert_management_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

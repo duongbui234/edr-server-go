@@ -56,10 +56,10 @@ const stops = [
 
 // Hỏi cách tắt một giá trị báo nhầm. Cả hai cách áp cho mọi danh sách đang có giá trị.
 //
-// - entry:   dòng người dùng bấm.
+// - entry:   dòng người dùng bấm, hay IoC của một cảnh báo; chỉ cần giá trị.
 // - onDone:  đã làm xong; nhận câu báo cho trang.
 // - onClose: thôi.
-export function StopIocDialog({ entry, onDone, onClose }: { entry: IocEntry; onDone: (notice: string) => void; onClose: () => void }) {
+export function StopIocDialog({ entry, onDone, onClose }: { entry: Pick<IocEntry, "value">; onDone: (notice: string) => void; onClose: () => void }) {
   const { request } = useAuth();
   const groupID = useId();
   const reasonID = useId();

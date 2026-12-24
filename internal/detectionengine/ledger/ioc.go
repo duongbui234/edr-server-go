@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 
 	contract "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
 
@@ -652,6 +653,9 @@ type IocFilter struct {
 	Kind  string    // sha256, sha1, md5 hoặc ip.
 	State string    // active, expired, revoked hoặc excluded.
 	Query string    // Đúng giá trị hoặc phần đầu của nó.
+	Value string    // Đúng một giá trị, để đi từ cảnh báo tới IoC của nó.
+	// Viewer là phạm vi nhóm của người xem: không lọc danh sách, chỉ giới hạn "lần khớp gần nhất".
+	Viewer eventread.Scope
 	// AfterValue và AfterList là khoá của dòng cuối trang trước; rỗng là trang đầu.
 	AfterValue string
 	AfterList  uuid.UUID
@@ -672,6 +676,7 @@ type IocEntry struct {
 	RevokedBy    string    // Rỗng khi chưa thu hồi.
 	RevokeReason string    // Rỗng khi chưa thu hồi.
 	RevokedAt    time.Time // Zero khi chưa thu hồi.
+	LastMatch    time.Time // Giờ phát sinh của sự kiện khớp mới nhất người xem được thấy; zero khi chưa có.
 }
 
 // likeEscape đổi ký tự đại diện của LIKE thành ký tự thường, để ô tìm kiếm không thành mẫu.
@@ -705,11 +710,48 @@ func (l *Ledger) IocEntries(ctx context.Context, f IocFilter) ([]IocEntry, error
 		CROSS JOIN LATERAL (SELECT CASE WHEN e.revoked_at IS NOT NULL THEN 'revoked' WHEN x.value IS NOT NULL THEN 'excluded'
 		  WHEN e.expires_at <= now() THEN 'expired' ELSE 'active' END AS state) AS s
 		WHERE ($1::uuid IS NULL OR e.list_id = $1) AND ($2 = '' OR e.kind = $2) AND ($3 = '' OR s.state = $3)
-		  AND ($4 = '' OR e.value LIKE $4) AND (e.value, e.list_id) > ($5, $6::uuid)
+		  AND ($4 = '' OR e.value LIKE $4) AND (e.value, e.list_id) > ($5, $6::uuid) AND ($8 = '' OR e.value = $8)
 		ORDER BY e.value, e.list_id LIMIT $7`,
-		list, f.Kind, f.State, prefix, f.AfterValue, f.AfterList, f.Limit)
+		list, f.Kind, f.State, prefix, f.AfterValue, f.AfterList, f.Limit, f.Value)
 	if err != nil {
 		return nil, fmt.Errorf("đọc IoC: %w", err)
 	}
+	if err := l.lastIocMatches(ctx, out, f.Viewer); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// lastIocMatches điền LastMatch cho entries từ sổ khớp của luật Đối chiếu IoC, nơi scope của một kết quả
+// là "alert:<giá trị>" (mục 5.4). Chỉ tính bản cài thuộc nhóm viewer được xem (06.17 mục 7). Sổ giữ dòng
+// tới khi sự kiện hết hạn lưu, và một IoC quá ồn chỉ được giữ một phần kết quả, nên đây là lần khớp mới
+// nhất còn trong sổ. Trả lỗi PostgreSQL.
+func (l *Ledger) lastIocMatches(ctx context.Context, entries []IocEntry, viewer eventread.Scope) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	scopes := make([]string, len(entries)) // Giá trị ở nhiều danh sách lặp lại, ANY không đếm lặp.
+	for i, e := range entries {
+		scopes[i] = "alert:" + e.Value
+	}
+	last := make(map[string]time.Time)
+	if err := each(ctx, l.db, func(rows *sql.Rows) error {
+		var (
+			scope string
+			at    time.Time
+		)
+		if err := rows.Scan(&scope, &at); err != nil {
+			return err
+		}
+		last[scope] = at
+		return nil
+	}, `SELECT scope, max(event_time) FROM rule_match
+		WHERE rule_id = $1 AND scope = ANY($2) AND ($3 OR group_id = ANY($4::uuid[]))
+		GROUP BY scope`, IocRuleID, scopes, viewer.All, groupIDs(viewer)); err != nil {
+		return fmt.Errorf("đọc lần khớp gần nhất: %w", err)
+	}
+	for i := range entries {
+		entries[i].LastMatch = last[scopes[i]]
+	}
+	return nil
 }

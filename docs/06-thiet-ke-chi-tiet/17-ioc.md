@@ -12,6 +12,8 @@
 
 **Thay đổi 24/12/2026** Ticket 41, IoC quá ồn. **Đề xuất của người viết, chưa chốt**: (1) Đọc gọn của câu đối chiếu chọn sự kiện trước khi đọc `raw`, bằng cách gộp theo cặp (bộ khoá khớp, bản cài), thay cho `LIMIT 5 BY` ở bước cuối của bản thảo: giữ dù chỉ vài cột của từng sự kiện thì 500.000 sự kiện đã vượt trần bộ nhớ của `edr_detection`. (2) Lượt dọn mỗi giờ xoá cả dòng `rule_day` riêng của IoC cũ hơn hôm qua: chúng chỉ dùng trong ngày phát hiện và mỗi ngày có thể thêm tới 50.000 dòng. Sửa theo: mục 5.4, 9, 15. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 43, đi lại giữa cảnh báo và IoC. **Đề xuất của người viết, chưa chốt**: (1) "Lần khớp gần nhất" là giờ phát sinh của sự kiện, không phải giờ tìm ra. (2) `GET /ioc/entries` thêm bộ lọc `value` khớp đúng, vì `q` còn khớp phần đầu: đi từ cảnh báo IP `203.0.113.9` sẽ ra cả `203.0.113.90`. Sửa theo: mục 7, 8, 15; 06.16 mục 10; 06.19 mục 4, 6.4, 9.1. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -341,7 +343,7 @@ Alert Management bản cũ bỏ qua trường lạ, nên thứ tự nâng cấp 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
 | --- | --- | --- |
 | `GET /ioc/lists` | `ioc.read` | Tên, số IoC theo tình trạng, người và giờ nhập, tiến độ đối chiếu lùi |
-| `GET /ioc/entries` | `ioc.read` | Lọc `list_id`, `kind`, `state`, `q` (đúng giá trị hoặc phần đầu). Trang 50, tối đa 200. Kèm lần khớp gần nhất còn trong sổ |
+| `GET /ioc/entries` | `ioc.read` | Lọc `list_id`, `kind`, `state`, `q` (đúng giá trị hoặc phần đầu), `value` (đúng giá trị, dùng khi đi từ cảnh báo). Trang 50, tối đa 200. Kèm lần khớp gần nhất còn trong sổ (`last_match_at`) |
 | `POST /ioc/imports?list=&file=&revision=&dry_run=` | `ioc.write`, có CSRF | Thân là tệp `text/csv`. `revision` là số đang thấy, 0 khi tạo danh sách mới; lệch thì 409 `IOC_LIST_CHANGED`. Tệp sai thì 422 `IOC_FILE_INVALID` kèm danh sách lỗi |
 | `POST /ioc/revoke` | `ioc.write`, có CSRF | `value`, `reason` |
 | `GET /ioc/exclusions` | `ioc.read` | Theo giá trị. Trang 50, tối đa 200 |
@@ -354,6 +356,8 @@ Alert Management bản cũ bỏ qua trường lạ, nên thứ tự nâng cấp 
 | `ioc.write` | Có | Có | Không |
 
 IoC áp cho mọi nhóm Máy như luật, nên danh sách không lọc theo nhóm. Cảnh báo sinh ra vẫn theo phạm vi nhóm của người xem. "Lần khớp gần nhất" chỉ tính các bản cài trong phạm vi của người gọi, cùng lý do với số đếm của luật (06.16 mục 10).
+
+"Lần khớp gần nhất" là giờ phát sinh muộn nhất của các dòng sổ khớp (`rule_match`, `scope = 'alert:<giá trị>'`) còn giữ, không phải giờ EDR Server tìm ra: đối chiếu lùi tìm thấy sự kiện 6 ngày trước thì ô ghi 6 ngày trước (**đề xuất của người viết, chưa chốt**). Sổ khớp dọn theo hạn lưu của sự kiện, và dừng ghi phần vượt trần của mục 5.4, nên với IoC quá ồn giá trị này có thể cũ hơn lần khớp thật.
 
 Kiểm toán: `ioc.import` (tên danh sách, tên và SHA-256 của tệp, số thêm, giữ, bỏ), `ioc.revoke`, `ioc.exclude`, `ioc.unexclude`, `ioc.delete_list`. Lần kiểm không ghi.
 
@@ -406,7 +410,9 @@ Trang `/ioc`, ba phần: **Danh sách**, **IoC**, **Loại trừ**. Read-only th
 
 - **Nhập tệp**: chọn danh sách có sẵn hoặc đặt tên mới, chọn tệp, bấm **Kiểm tệp**. Tệp sai thì hiện bảng lỗi theo số dòng của tệp. Tệp đúng thì hiện số thêm, giữ, bỏ và bấm **Nhập**. Bỏ quá nửa danh sách đang có thì phải gõ lại tên danh sách.
 - **Đối chiếu lùi** hiện ngay ở danh sách: "Đang tìm trong 7 ngày qua: đã xong 3 ngày", xong thì "Đã tìm hết 7 ngày qua" kèm liên kết tới cảnh báo nguồn IoC. Còn đoạn đang chờ người quyết (thường là `overflow`) thì danh sách ghi "Có đoạn chờ quyết", dẫn sang trang luật, thay vì báo đã xong. `GET /ioc/lists` trả `retro_remaining_seconds` (phần còn lại của việc dài nhất còn phải tìm giá trị của danh sách) và `retro_incomplete`; trang đọc lại mỗi 5 giây khi còn việc đang làm. Đoạn đã bỏ qua là quyết định của người, không nhắc lại.
-- Từ cảnh báo nguồn IoC mở được IoC tương ứng, và có nút **Thu hồi hoặc loại trừ** với hai lựa chọn của mục 3.4.
+- Chi tiết cảnh báo nguồn IoC có phần **IoC đã khớp**: loại, giá trị, tên các danh sách có nó lúc khớp, lấy từ hồ sơ cảnh báo nên vẫn còn khi IoC đã bị xoá.
+- Từ cảnh báo nguồn IoC mở được IoC tương ứng, và có nút **Thu hồi hoặc loại trừ** với hai lựa chọn của mục 3.4. Read-only không thấy nút. **Mở IoC** dẫn tới `/ioc?value=<giá trị>`, phần IoC lên đầu trang và chỉ hiện đúng giá trị đó; không còn dòng nào thì trang nói IoC không còn trong danh sách nào và vì sao có thể như vậy.
+- Bảng IoC có cột **Khớp gần nhất**, chưa có lần nào thì ghi "Chưa thấy".
 - Luật "Đối chiếu IoC" hiện ở trang Luật như luật hệ thống, có liên kết sang trang IoC thay cho câu truy vấn.
 
 ## 9. Hành vi khi lỗi
@@ -501,6 +507,12 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 
 - Đối chiếu lùi của mục 3.4 và 5.1: sự kiện 6 ngày trước ra cảnh báo, 8 ngày trước thì không; chỉ giá trị mới có hiệu lực được tìm; thu hồi giữa chừng; luật tạm dừng thì chờ; nhập khi sự kiện đang tới không sót, không lặp; Detection engine khởi động lại thì làm tiếp.
 - Khoảng `released` của luật IoC bắt đầu từ 7 ngày trước; khoảng `overflow` của việc lùi giữ đúng tập giá trị.
+
+**Đã chạy ở ticket 43 (24/12/2026)**, trên PostgreSQL 16 và ClickHouse 26.3.77.6 bằng test tích hợp, cùng Playwright cho chi tiết cảnh báo và trang IoC:
+
+- Migration `00005` của Alert Management; chi tiết cảnh báo trả loại, giá trị, tên danh sách, gộp nhiều bản tin và giữ trần 5 tên.
+- `GET /ioc/entries` lọc đúng giá trị; lần khớp gần nhất chỉ tính các nhóm trong phạm vi người xem.
+- Thu hồi rồi Máy chạm lại: không có cảnh báo mới, cảnh báo đã tạo giữ nguyên.
 
 **Đã chạy ở ticket 41 (24/12/2026)**, trên ClickHouse 26.3.77.6 và PostgreSQL 16 bằng test tích hợp:
 
