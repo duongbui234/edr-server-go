@@ -80,6 +80,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026), vòng hỏi mở Đợt 4 của Phase 3 (trang Kiểm toán). (1) Bốn câu trả lời ghi thành Q23–Q26 ở mục "Quyết định của Phase 3". Sửa theo: Quyết định của Phase 3. Chưa sửa theo: không có. (2) Thiết kế ở [06.23 mục 8](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4), chờ người dùng duyệt trước khi viết mã.
 
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt [06.23 mục 8](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4), bắt đầu viết mã Đợt 4. Dòng này giải quyết phần "chờ người dùng duyệt" của dòng trên. Sửa theo: không có chỗ nào khác trong kế hoạch.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.

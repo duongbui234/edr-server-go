@@ -4,7 +4,7 @@
 
 **Blocked by:** [21 · Trang Kiểm toán với bản ghi của Identity & Access](21-trang-kiem-toan-voi-ban-ghi-identity-access.md)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Topic `audit` (1 partition, giữ 7 ngày) và ACL theo mục 8.9; khuôn bản tin ở `internal/contract/auditcontract`.
 - [ ] Trigger, `audit_outbox` và migration chép bản cũ; bản ghi của lệnh phục hồi sau khôi phục cũng được xếp hàng.
@@ -18,3 +18,5 @@
 ## Comments
 
 **24/12/2026** Chờ người dùng duyệt 06.23 mục 8. Duyệt xong đổi `Status` sang `ready-for-agent`.
+
+**24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt 06.23 mục 8, bắt đầu viết mã.

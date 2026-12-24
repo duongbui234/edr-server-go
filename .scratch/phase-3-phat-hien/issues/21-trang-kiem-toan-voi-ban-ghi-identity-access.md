@@ -4,7 +4,7 @@
 
 **Blocked by:** Không
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Tài liệu ở 06.23 mục 8.11 đã sửa trước khi viết mã.
 - [ ] Kho gom `audit_archive` và trigger của Identity & Access; bản ghi có trước nâng cấp có trong kho, mỗi ID một dòng.
@@ -17,3 +17,5 @@
 ## Comments
 
 **24/12/2026** Chờ người dùng duyệt 06.23 mục 8. Duyệt xong đổi `Status` sang `ready-for-agent`.
+
+**24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt 06.23 mục 8, bắt đầu viết mã.
