@@ -187,21 +187,24 @@ type hit struct {
 	entity    string    // Thực thể đã cắt để lưu được. alert đã tính từ thực thể đầy đủ.
 	window    time.Time // Đầu cửa sổ gộp của cảnh báo.
 	capped    bool      // Cảnh báo đã đầy: không vào sổ khớp, chỉ báo rằng tấn công còn tiếp diễn.
+	scope     string    // Sổ khớp của dòng này: scope của luật, riêng luật IoC thêm ":<giá trị>".
+	ioc       *alertIoc // IoC đã khớp. nil với luật khác.
 }
 
-// ids chép ID của các hit thành mảng cho unnest: luật, chế độ, sự kiện.
+// ids chép khoá sổ khớp của các hit thành mảng cho unnest: luật, sổ, sự kiện.
 func (w *write) ids(hits []hit) (rules, scopes []string, events [][]byte) {
 	for _, h := range hits {
 		r := w.lot.Rules[h.Program]
-		rules, scopes, events = append(rules, r.ID.String()), append(scopes, r.scope), append(events, h.EventID[:])
+		rules, scopes, events = append(rules, r.ID.String()), append(scopes, h.scope), append(events, h.EventID[:])
 	}
 	return rules, scopes, events
 }
 
-// key nhận diện một dòng sổ khớp trong lô. Mỗi luật chỉ có một sổ trong một
-// lần ghi, nên không cần scope.
+// key nhận diện một dòng sổ khớp. scope nằm trong khoá vì luật IoC ghi một sổ cho mỗi
+// giá trị: một sự kiện đã báo vì IoC này vẫn phải báo được IoC khác (06.17 mục 5.3).
 type key struct {
 	rule  uuid.UUID
+	scope string
 	event alertcontract.EventID
 }
 
@@ -301,7 +304,17 @@ func (w *write) hits(found []eventread.Match) []hit {
 		if w.held[m.Program].state != current {
 			continue
 		}
-		hits = append(hits, hit{Match: m})
+		r := w.lot.Rules[m.Program]
+		h := hit{Match: m, scope: r.scope}
+		if r.Language == "ioc" {
+			ioc, ok := w.lot.iocs.indicator(m.Indicator, w.slice.From)
+			if !ok {
+				continue // Không dòng nào của giá trị còn hạn ở đầu lát.
+			}
+			// Mức độ lấy theo IoC, không theo sự kiện.
+			h.ioc, h.Severity, h.scope = &ioc, ioc.severity, r.scope+":"+m.Indicator
+		}
+		hits = append(hits, h)
 	}
 	for i := range hits {
 		h := &hits[i]
@@ -320,7 +333,7 @@ func (w *write) hits(found []eventread.Match) []hit {
 		}
 	}
 	slices.SortFunc(hits, func(a, b hit) int {
-		return cmp.Or(cmp.Compare(a.Program, b.Program), bytes.Compare(a.EventID[:], b.EventID[:]))
+		return cmp.Or(cmp.Compare(a.Program, b.Program), cmp.Compare(a.scope, b.scope), bytes.Compare(a.EventID[:], b.EventID[:]))
 	})
 	return hits
 }
@@ -337,21 +350,24 @@ func (w *write) dropKnown(ctx context.Context, hits []hit) ([]hit, error) {
 		k, err := scanKey(rows)
 		known[k] = true
 		return err
-	}, `SELECT m.rule_id, m.event_id FROM rule_match m
+	}, `SELECT m.rule_id, m.scope, m.event_id FROM rule_match m
 		JOIN unnest($1::uuid[], $2::text[], $3::bytea[]) AS u(rule_id, scope, event_id) USING (rule_id, scope, event_id)`,
 		rules, scopes, events); err != nil {
 		return nil, fmt.Errorf("đọc sổ khớp: %w", err)
 	}
-	return slices.DeleteFunc(hits, func(h hit) bool { return known[key{w.lot.Rules[h.Program].ID, h.EventID}] }), nil
+	return slices.DeleteFunc(hits, func(h hit) bool { return known[w.key(h)] }), nil
 }
 
-// scanKey đọc hai cột rule_id, event_id.
+// key trả khoá sổ khớp của h.
+func (w *write) key(h hit) key { return key{w.lot.Rules[h.Program].ID, h.scope, h.EventID} }
+
+// scanKey đọc ba cột rule_id, scope, event_id.
 func scanKey(rows *sql.Rows) (key, error) {
 	var (
 		k     key
 		event []byte
 	)
-	if err := rows.Scan(&k.rule, &event); err != nil {
+	if err := rows.Scan(&k.rule, &k.scope, &event); err != nil {
 		return key{}, err
 	}
 	copy(k.event[:], event) // Ràng buộc của bảng bảo đảm đúng 32 byte.
@@ -453,11 +469,11 @@ func (w *write) insert(ctx context.Context, hits []hit) ([]hit, error) {
 		SELECT * FROM unnest($1::uuid[], $2::text[], $3::bytea[], $4::integer[], $5::text[], $6::uuid[], $7::uuid[], $8::timestamptz[], $9::timestamptz[], $10::bytea[])
 			AS u(rule_id, scope, event_id, rule_version, entity, agent_id, group_id, event_time, event_expires_at, alert_id)
 		ORDER BY rule_id, scope, event_id
-		ON CONFLICT DO NOTHING RETURNING rule_id, event_id`,
+		ON CONFLICT DO NOTHING RETURNING rule_id, scope, event_id`,
 		rules, scopes, events, versions, entities, agents, groups, times, expires, alerts); err != nil {
 		return nil, fmt.Errorf("ghi sổ khớp: %w", err)
 	}
-	fresh := slices.DeleteFunc(hits, func(h hit) bool { return !h.capped && !added[key{w.lot.Rules[h.Program].ID, h.EventID}] })
+	fresh := slices.DeleteFunc(hits, func(h hit) bool { return !h.capped && !added[w.key(h)] })
 	for _, h := range fresh {
 		if !h.capped {
 			w.stored[h.Program]++
@@ -487,7 +503,12 @@ func (w *write) count(ctx context.Context, fresh []hit) error {
 		return nil
 	}
 	stored := slices.DeleteFunc(slices.Clone(fresh), func(h hit) bool { return h.capped })
-	rules, scopes, _ := w.ids(stored)
+	// Số đếm của ngày là của cả luật (r.scope), không theo sổ riêng của từng IoC.
+	rules, scopes := make([]string, len(stored)), make([]string, len(stored))
+	for i, h := range stored {
+		r := w.lot.Rules[h.Program]
+		rules[i], scopes[i] = r.ID.String(), r.scope
+	}
 	if _, err := w.tx.ExecContext(ctx, `
 		INSERT INTO rule_day AS d (rule_id, scope, day, matches)
 		SELECT rule_id, scope, `+dayStartSQL+`, count(*) FROM unnest($1::uuid[], $2::text[]) AS u(rule_id, scope)

@@ -486,4 +486,10 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 
 **Đã chạy ở ticket 39 (24/12/2026)**, cùng môi trường: thu hồi, loại trừ, bỏ loại trừ, xoá danh sách và lượt dọn IoC hết hạn quá 30 ngày; Protobuf của mọi RPC ở mục 7.
 
-**Chưa chạy:** câu ở mục 5.2 nguyên văn sau khi rút gọn cột.
+**Đã chạy ở ticket 40 (24/12/2026)**, trên ClickHouse và PostgreSQL thật bằng test tích hợp:
+
+- Cột `ioc_keys` (migration `00004_doi_chieu_ioc.sql`). Khoá Go gửi đi bằng khoá kho tính trên mọi loại giá trị; hai giá trị khác nhau cùng khoá không thành kết quả.
+- Câu đối chiếu thật ở `internal/eventread/ioc.go`. Khác bản nháp mục 5.2: kho trả một dòng cho mỗi sự kiện kèm mảng giá trị khớp, Go tách thành từng cặp (sự kiện, IoC) thay cho `arrayJoin`; trần kết quả tính trên cả số sự kiện và số cặp.
+- Với 50.000 IoC đang hiệu lực, luật SOC và cảnh báo IoC đều ra trong 10 giây.
+
+**Chưa chạy:** đối chiếu qua agent giả lập và Vector (`make lab-smoke`, mục 11); đọc gọn của câu đối chiếu (mục 5.4).

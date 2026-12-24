@@ -4,7 +4,7 @@ import { ApiError } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormNotice } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { modeLabels, ruleErrorMessage, type Rule, type Scan } from "./contracts";
+import { modeLabels, ruleErrorMessage, usesIocList, type Rule, type Scan } from "./contracts";
 import { BackfillOffer } from "./gaps";
 import { ruleScansKey, type ScanList } from "./scans";
 
@@ -20,7 +20,10 @@ const alert: Choice = { mode: "alert", label: "Bật cảnh báo" };
 const pause: Choice = { mode: "paused", label: "Tạm dừng" };
 
 // Các nút đổi chế độ hợp lệ từ chế độ đang có (06.16 mục 3.2). Server kiểm lại.
-function choices({ mode, resume_mode }: Rule): Choice[] {
+function choices(rule: Rule): Choice[] {
+  const { mode, resume_mode } = rule;
+  // Luật "Đối chiếu IoC" chỉ Bật cảnh báo hoặc Tạm dừng, không chạy thử (06.17 mục 5.1).
+  if (usesIocList(rule)) return mode === "paused" ? [{ mode: "alert", label: `Chạy lại (${modeLabels.alert})` }] : [pause];
   switch (mode) {
     case "draft": return [trial, alert];
     case "trial": return [alert, pause];

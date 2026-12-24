@@ -11,7 +11,7 @@ import { Button, buttonVariants } from "../components/ui/button";
 import { machineTime } from "../machines/contracts";
 import { useCanWriteRules } from "./access";
 import {
-  duration, groupedBy, modeLabels, ruleDetailSchema, ruleErrorMessage, ruleIDSchema, schedule, sourceLabels,
+  duration, groupedBy, modeLabels, ruleDetailSchema, ruleErrorMessage, ruleIDSchema, scansStore, schedule, sourceLabels, usesIocList,
   type RuleContent, type RuleDetail as Detail,
 } from "./contracts";
 import { GapSection } from "./gaps";
@@ -67,8 +67,11 @@ function RuleRecord({ rule }: { rule: Detail }) {
           <dd className="mt-1 text-sm wrap-anywhere">{value}</dd>
         </div>)}
       </dl>
-      {/* Luật nào có truy vấn đều đổi chế độ được, kể cả luật đi kèm server. */}
-      {canWrite && rule.query && <RuleModeActions rule={rule} />}
+      {usesIocList(rule) && <p className="text-sm">
+        So sự kiện với <Link className="text-primary underline" to="/ioc">Danh sách IoC</Link>.
+      </p>}
+      {/* Luật nào có quét kho đều đổi chế độ được, kể cả luật đi kèm server. */}
+      {canWrite && scansStore(rule) && <RuleModeActions rule={rule} />}
       <div className="flex flex-wrap items-center gap-3">
         {/* Luật đi kèm server chỉ nhân bản được; luật không có truy vấn thì không có gì để nhân bản. */}
         {canWrite && rule.source === "soc" && <Link className={buttonVariants()} to={`/rules/${rule.rule_id}/edit`}>Sửa luật</Link>}
@@ -79,8 +82,8 @@ function RuleRecord({ rule }: { rule: Detail }) {
         <AuditHistoryLink className="text-sm text-primary underline" objectType="rule" objectID={rule.rule_id} />
       </div>
     </section>
-    {/* Chỉ luật có quét kho mới có khoảng trống và mới thử được. */}
-    {rule.query && <GapSection key={`gaps-${rule.rule_id}`} rule={rule} />}
+    {/* Chỉ luật có quét kho mới có khoảng trống; chỉ luật có câu truy vấn mới thử được. */}
+    {scansStore(rule) && <GapSection key={`gaps-${rule.rule_id}`} rule={rule} />}
     {rule.query && <PreviewSection key={rule.rule_id} rule={rule} />}
     <h2 className="text-base font-semibold">Các phiên bản</h2>
     <DetailTable label="Các phiên bản" columns={versionColumns} rows={rule.versions.map((version) => ({
@@ -89,7 +92,7 @@ function RuleRecord({ rule }: { rule: Detail }) {
         version.version, machineTime(version.created_at),
         // Luật đi kèm server và luật mẫu do hệ thống tạo; bản người dùng sửa mang ID người đó.
         version.created_by === "system" ? "Tạo sẵn" : <code>{version.created_by}</code>,
-        version.query ? <code className="text-xs">{version.query}</code> : "Không quét kho",
+        version.query ? <code className="text-xs">{version.query}</code> : usesIocList(version) ? "So với danh sách IoC" : "Không quét kho",
         schedule(version), groupedBy(version), severity(version),
         duration(version.group_seconds), cooldown(version), version.risk_score, version.attack.join(", ") || "Không có",
         <span className="whitespace-pre-line">{version.description}</span>,

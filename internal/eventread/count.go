@@ -133,5 +133,5 @@ func countSQL(p pipe.Program, slice Slice, params map[string]string) string {
         WHERE ` + inSlots + ` AND event_id IN (SELECT event_id FROM picked)
         GROUP BY event_id
     )
-)` + describeSQL("["+key+"]", "(SELECT *, 1 AS rule_no FROM chosen)", slice.Compact)
+)` + describeSQL("["+key+"]", "(SELECT *, 1 AS rule_no FROM chosen)", "", slice.Compact)
 }
