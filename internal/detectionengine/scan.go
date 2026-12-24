@@ -28,8 +28,11 @@ const (
 	countLanes = 1
 	// historyLanes là số goroutine đọc dữ liệu cũ: quét bù khoảng trống và chạy thử
 	// (mục 9). Một goroutine dùng chung cho cả hai (takeTurns): mỗi tiến trình chạy nhiều
-	// nhất một câu đọc dữ liệu cũ cùng lúc, nên tổng vẫn là 4 trong 8 câu của tài khoản kho.
+	// nhất một câu đọc dữ liệu cũ cùng lúc.
 	historyLanes = 1
+	// indicatorLanes là số goroutine đối chiếu IoC (06.17 mục 5.1). Chỉ có một luật IoC nên
+	// hơn một goroutine không nhanh thêm.
+	indicatorLanes = 1
 	// idleWait là nhịp hỏi việc khi không có luật nào đến hạn. Luật tức thời đến hạn
 	// ở đầu mỗi giây, nên nhịp này cộng thẳng vào độ trễ của cảnh báo.
 	idleWait = 200 * time.Millisecond
@@ -216,6 +219,11 @@ func (s *scanner) scan(ctx context.Context, lot *ledger.Lot) (eventread.Slice, e
 // Trả lỗi bọc pipe.ErrInvalid khi có luật không dịch được, hoặc lỗi của
 // eventread.View.Scan. Lỗi không chứa câu truy vấn của người dùng.
 func (s *scanner) read(ctx context.Context, lot *ledger.Lot, holds eventread.Holds, slice eventread.Slice) (eventread.Result, error) {
+	// Luật "Đối chiếu IoC" không có câu truy vấn. Bản này chưa đối chiếu (ticket 40), nên
+	// lát của nó không hỏi kho và chỉ dời mốc.
+	if lot.Rules[0].Language == "ioc" {
+		return eventread.Result{}, nil
+	}
 	programs := make([]pipe.Program, len(lot.Rules))
 	for i, r := range lot.Rules {
 		program, err := compile(r)

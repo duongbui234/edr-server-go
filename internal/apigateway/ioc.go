@@ -1,0 +1,304 @@
+package apigateway
+
+// Các tuyến của trang IoC (LLD 06.17 mục 7): xem danh sách, xem IoC, kiểm và nhập tệp CSV.
+// Identity & Access đã kiểm vai trò (ioc.read, ioc.write), Origin và CSRF trước khi tới đây;
+// Detection engine kiểm lại vai trò và đọc tệp. API Gateway không đọc nội dung tệp.
+
+import (
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"strconv"
+
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
+	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
+	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+)
+
+// registerIoc nối ba tuyến IoC với hành động mà Identity & Access phải trả về. Chúng dùng
+// cùng client Detection engine với các tuyến luật.
+func (g *gateway) registerIoc() {
+	g.protected(http.MethodGet, rules.IocListsPath, rules.IocRead, g.withRules(g.listIocLists))
+	g.protected(http.MethodGet, rules.IocEntriesPath, rules.IocRead, g.withRules(g.listIocEntries))
+	g.protected(http.MethodPost, rules.IocImportsPath, rules.IocWrite, g.withRules(g.importIocList))
+}
+
+// iocListJSON là một danh sách IoC kèm số giá trị theo tình trạng.
+type iocListJSON struct {
+	ListID     string `json:"list_id"`     // UUID ổn định qua mọi lần nhập.
+	Name       string `json:"name"`        // Tên người dùng đặt.
+	Revision   int32  `json:"revision"`    // Gửi lại khi nhập, để không đè lần nhập của người khác.
+	FileName   string `json:"file_name"`   // Tệp của lần nhập gần nhất.
+	ImportedBy string `json:"imported_by"` // Tên đăng nhập người nhập.
+	ImportedAt string `json:"imported_at"` // UTC, ba chữ số mili giây.
+	Active     int32  `json:"active"`      // Đang được đối chiếu.
+	Expired    int32  `json:"expired"`     // Hết hạn.
+	Revoked    int32  `json:"revoked"`     // Đã thu hồi.
+	Excluded   int32  `json:"excluded"`    // Bị loại trừ.
+}
+
+// iocEntryJSON là một giá trị trong một danh sách.
+type iocEntryJSON struct {
+	ListID       string  `json:"list_id"`       // Danh sách chứa nó.
+	ListName     string  `json:"list_name"`     // Tên để hiện mà không phải tra thêm.
+	Value        string  `json:"value"`         // Hex thường hoặc IP dạng chuẩn.
+	Kind         string  `json:"kind"`          // sha256, sha1, md5 hoặc ip.
+	SeverityID   int32   `json:"severity_id"`   // 2 tới 5.
+	Description  string  `json:"description"`   // Lời của nguồn IoC.
+	ExpiresAt    string  `json:"expires_at"`    // Sự kiện vào kho sau giờ này không được đối chiếu.
+	AddedAt      string  `json:"added_at"`      // Lần đầu giá trị này vào danh sách.
+	State        string  `json:"state"`         // active, expired, revoked hoặc excluded.
+	RevokedBy    string  `json:"revoked_by"`    // Rỗng khi chưa thu hồi.
+	RevokeReason string  `json:"revoke_reason"` // Rỗng khi chưa thu hồi.
+	RevokedAt    *string `json:"revoked_at"`    // null khi chưa thu hồi.
+}
+
+// listIocLists trả mọi danh sách IoC. Tuyến này không nhận tham số nào. Tham số như listRules.
+func (g *gateway) listIocLists(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	if r.URL.RawQuery != "" {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.rules.ListIocLists(r.Context(), &dev1.ListIocListsRequest{Actor: adminActor(actor)})
+	if err != nil {
+		writeIocError(w, session.GetRequestId(), err)
+		return
+	}
+	items := make([]iocListJSON, 0, len(out.GetLists())) // [] chứ không phải null khi chưa nhập gì.
+	for _, l := range out.GetLists() {
+		items = append(items, iocListJSON{
+			ListID:     l.GetListId(),                // Dùng để lọc trang IoC.
+			Name:       l.GetName(),                  // Tên hiện ở danh sách.
+			Revision:   l.GetRevision(),              // Console gửi lại khi nhập.
+			FileName:   l.GetFileName(),              // Đang dùng tệp nào.
+			ImportedBy: l.GetImportedBy(),            // Ai nhập.
+			ImportedAt: eventTime(l.GetImportedAt()), // Nhập lúc nào.
+			Active:     l.GetActive(),                // Số đang đối chiếu.
+			Expired:    l.GetExpired(),               // Số đã hết hạn.
+			Revoked:    l.GetRevoked(),               // Số đã thu hồi.
+			Excluded:   l.GetExcluded(),              // Số bị loại trừ.
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// listIocEntries trả một trang IoC. Tham số query (đều tuỳ chọn): list_id, kind, state, q,
+// limit, cursor. Tham số lạ, lặp hay sai dạng trả 400. Tham số như listRules.
+func (g *gateway) listIocEntries(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	query, ok := singleValues(r, "list_id", "kind", "state", "q", "limit", "cursor")
+	if !ok {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	in := &dev1.ListIocEntriesRequest{
+		Actor:  adminActor(actor),                  // Cho kiểm quyền.
+		ListId: query.Get("list_id"),               // Rỗng là mọi danh sách.
+		Kind:   query.Get("kind"),                  // Detection engine kiểm giá trị.
+		State:  rules.IocState(query.Get("state")), // Tên rỗng là mọi tình trạng.
+		Q:      query.Get("q"),                     // Đúng giá trị hoặc phần đầu.
+		Cursor: query.Get("cursor"),                // Chuỗi mờ của trang trước.
+	}
+	if query.Has("state") && in.State == dev1.IocState_IOC_STATE_UNSPECIFIED {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	if query.Has("limit") {
+		limit, err := strconv.ParseInt(query.Get("limit"), 10, 32)
+		if err != nil || limit < 1 {
+			writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+			return
+		}
+		in.Limit = int32(limit)
+	}
+	out, err := g.rules.ListIocEntries(r.Context(), in)
+	if err != nil {
+		writeIocError(w, session.GetRequestId(), err)
+		return
+	}
+	items := make([]iocEntryJSON, 0, len(out.GetEntries()))
+	for _, e := range out.GetEntries() {
+		item := iocEntryJSON{
+			ListID:       e.GetListId(),                    // Danh sách chứa nó.
+			ListName:     e.GetListName(),                  // Tên danh sách.
+			Value:        e.GetValue(),                     // Giá trị đã chuẩn hoá.
+			Kind:         e.GetKind(),                      // Loại.
+			SeverityID:   e.GetSeverityId(),                // Mức của cảnh báo.
+			Description:  e.GetDescription(),               // Mô tả của nguồn.
+			ExpiresAt:    eventTime(e.GetExpiresAt()),      // Hạn.
+			AddedAt:      eventTime(e.GetAddedAt()),        // Lần đầu thêm.
+			State:        rules.IocStateName(e.GetState()), // Tên tình trạng của REST.
+			RevokedBy:    e.GetRevokedBy(),                 // Ai thu hồi.
+			RevokeReason: e.GetRevokeReason(),              // Vì sao.
+		}
+		if e.GetRevokedAt() != nil {
+			at := eventTime(e.GetRevokedAt())
+			item.RevokedAt = &at
+		}
+		items = append(items, item)
+	}
+	var next *string // null là hết trang.
+	if cursor := out.GetNextCursor(); cursor != "" {
+		next = &cursor
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": next})
+}
+
+// singleValues đọc query của r, chỉ nhận các tên trong allowed, mỗi tên một giá trị không
+// rỗng. Trả false khi query sai dạng, có tên lạ, tên lặp hay giá trị rỗng.
+func singleValues(r *http.Request, allowed ...string) (url.Values, bool) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, false
+	}
+	known := 0
+	for _, name := range allowed {
+		values, ok := query[name]
+		if !ok {
+			continue
+		}
+		if len(values) != 1 || values[0] == "" {
+			return nil, false
+		}
+		known++
+	}
+	return query, known == len(query)
+}
+
+// iocImportJSON là kết quả một lần kiểm hay nhập tệp đúng.
+type iocImportJSON struct {
+	Committed bool               `json:"committed"` // false: chỉ kiểm, chưa ghi gì.
+	ListID    string             `json:"list_id"`   // Rỗng khi kiểm một danh sách chưa có.
+	ScanID    string             `json:"scan_id"`   // Việc đối chiếu lùi; rỗng khi không có.
+	Summary   iocImportSumupJSON `json:"summary"`   // So với bản đang có của danh sách.
+}
+
+// iocImportSumupJSON là các số của một lần kiểm hay nhập.
+type iocImportSumupJSON struct {
+	Added          int32    `json:"added"`           // Giá trị mới của danh sách.
+	Kept           int32    `json:"kept"`            // Giá trị có ở cả hai bản.
+	Removed        int32    `json:"removed"`         // Giá trị bị bỏ.
+	Revived        int32    `json:"revived"`         // Đã thu hồi, sẽ có hiệu lực lại.
+	Duplicated     int32    `json:"duplicated"`      // Dòng trùng trong tệp, đã gộp.
+	Expired        int32    `json:"expired"`         // Dòng đã hết hạn.
+	Excluded       int32    `json:"excluded"`        // Dòng nằm trong danh sách loại trừ.
+	ActiveTotal    int32    `json:"active_total"`    // Số đang hiệu lực trên mọi danh sách sau khi nhập.
+	IgnoredColumns []string `json:"ignored_columns"` // Cột lạ của tệp.
+}
+
+// iocFileProblemJSON là một chỗ sai của tệp.
+type iocFileProblemJSON struct {
+	Line   int32  `json:"line"`   // Số dòng trong tệp, từ 1; 0 là cả tệp.
+	Column string `json:"column"` // Tên cột; rỗng là cả dòng.
+	Code   string `json:"code"`   // Mã ổn định, Console đổi thành câu.
+	Value  string `json:"value"`  // Nội dung ô sai, cắt ở 64 ký tự.
+}
+
+// iocFileErrorJSON là lỗi 422 của một tệp sai: cấu trúc lỗi chung thêm danh sách chỗ sai.
+type iocFileErrorJSON struct {
+	Code       string               `json:"code"`        // Luôn là IOC_FILE_INVALID.
+	Message    string               `json:"message"`     // Câu cho người dùng.
+	RequestID  string               `json:"request_id"`  // Để tra log.
+	ErrorCount int32                `json:"error_count"` // Tổng số lỗi.
+	Errors     []iocFileProblemJSON `json:"errors"`      // Tối đa 100 lỗi đầu.
+}
+
+// importIocList kiểm (dry_run=true) hoặc nhập một tệp CSV gửi làm thân yêu cầu. Query bắt
+// buộc đủ list, file, revision, dry_run. Tham số như listRules.
+//
+// Trả 200 với kết quả, 422 IOC_FILE_INVALID khi tệp sai, 409 IOC_LIST_CHANGED hay IOC_LIMIT,
+// 503 IOC_NOT_READY, 400 khi yêu cầu sai dạng hay thân quá 3 MiB.
+func (g *gateway) importIocList(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	invalid := func() { writeAuthError(w, session.GetRequestId(), auth.InvalidRequest) }
+	contentType, _, err := mime.ParseMediaType(singleHeader(r, "Content-Type"))
+	query, ok := singleValues(r, "list", "file", "revision", "dry_run")
+	if err != nil || contentType != "text/csv" || !ok || len(query) != 4 {
+		invalid()
+		return
+	}
+	revision, err := strconv.ParseInt(query.Get("revision"), 10, 32)
+	dryRun := query.Get("dry_run")
+	if err != nil || revision < 0 || (dryRun != "true" && dryRun != "false") {
+		invalid()
+		return
+	}
+	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, rules.MaxIocFile))
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		writeError(w, session.GetRequestId(), http.StatusRequestEntityTooLarge, "IOC_FILE_TOO_LARGE", "Tệp lớn hơn 3 MiB.")
+		return
+	}
+	if err != nil {
+		invalid()
+		return
+	}
+	out, err := g.rules.ImportIocList(r.Context(), &dev1.ImportIocListRequest{
+		Actor:            adminActor(actor),      // Người nhập, cho kiểm quyền và kiểm toán.
+		RequestId:        session.GetRequestId(), // Nối bản ghi kiểm toán với lượt HTTP.
+		ListName:         query.Get("list"),      // Tên danh sách.
+		FileName:         query.Get("file"),      // Tên tệp, để người sau biết.
+		Content:          content,                // Nguyên tệp; Detection engine đọc.
+		ExpectedRevision: int32(revision),        // Bản người nhập đang thấy.
+		DryRun:           dryRun == "true",       // Chỉ kiểm.
+	})
+	if err != nil {
+		writeIocError(w, session.GetRequestId(), err)
+		return
+	}
+	if out.GetErrorCount() > 0 {
+		bad := iocFileErrorJSON{
+			Code: rules.IocFileInvalidReason, Message: "Tệp có dòng sai nên không nhập dòng nào.", RequestID: session.GetRequestId(),
+			ErrorCount: out.GetErrorCount(), Errors: make([]iocFileProblemJSON, 0, len(out.GetErrors())),
+		}
+		for _, p := range out.GetErrors() {
+			bad.Errors = append(bad.Errors, iocFileProblemJSON{Line: p.GetLine(), Column: p.GetColumn(), Code: p.GetCode(), Value: p.GetValue()})
+		}
+		w.Header().Set("Cache-Control", "no-store") // Như mọi phản hồi lỗi.
+		writeJSON(w, http.StatusUnprocessableEntity, bad)
+		return
+	}
+	s := out.GetSummary()
+	writeJSON(w, http.StatusOK, iocImportJSON{
+		Committed: out.GetCommitted(), ListID: out.GetListId(), ScanID: out.GetScanId(),
+		Summary: iocImportSumupJSON{
+			Added: s.GetAdded(), Kept: s.GetKept(), Removed: s.GetRemoved(), Revived: s.GetRevived(),
+			Duplicated: s.GetDuplicated(), Expired: s.GetExpired(), Excluded: s.GetExcluded(), ActiveTotal: s.GetActiveTotal(),
+			IgnoredColumns: append([]string{}, s.GetIgnoredColumns()...), // [] chứ không phải null.
+		},
+	})
+}
+
+// writeIocError đổi lỗi của Detection engine ở các tuyến IoC sang lỗi HTTPS với mã cố định.
+// Lỗi không biết trước trả 503, như writeRuleError.
+func writeIocError(w http.ResponseWriter, id string, err error) {
+	code, reason := status.Code(err), rpcerr.Reason(err)
+	switch {
+	case code == codes.Aborted && reason == rules.IocListChangedReason:
+		writeError(w, id, http.StatusConflict, reason, "Người khác vừa nhập danh sách này, hoặc tên này đã có. Kiểm tệp lại để so với bản mới.")
+	case code == codes.FailedPrecondition && reason == rules.IocLimitReason:
+		writeFieldError(w, id, http.StatusConflict, reason,
+			"Nhập tệp này thì quá "+strconv.Itoa(rules.MaxActiveIocs)+" IoC đang hiệu lực. Bỏ bớt IoC của danh sách khác trước.", limitNumbers(err))
+	case code == codes.Unavailable && reason == rules.IocNotReadyReason:
+		writeError(w, id, http.StatusServiceUnavailable, reason, "Chưa nhập được: luật Đối chiếu IoC chưa được tạo. Chạy lệnh seed của Detection engine.")
+	case code == codes.InvalidArgument:
+		writeAuthError(w, id, auth.InvalidRequest)
+	default:
+		writeAuthError(w, id, auth.Unavailable)
+	}
+}
+
+// limitNumbers lấy "active" và "adding" từ ErrorInfo của lỗi IOC_LIMIT; nil khi không có.
+func limitNumbers(err error) map[string]string {
+	for _, detail := range status.Convert(err).Details() {
+		if info, ok := detail.(*errdetails.ErrorInfo); ok {
+			return info.GetMetadata()
+		}
+	}
+	return nil
+}

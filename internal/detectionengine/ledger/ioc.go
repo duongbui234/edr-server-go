@@ -1,0 +1,445 @@
+package ledger
+
+// Danh sách IoC (LLD 06.17 mục 3, 5.1): luật hệ thống "Đối chiếu IoC", nhập danh sách
+// từ tệp đã đọc, và đọc cho trang IoC.
+//
+// Mọi thao tác đổi danh sách là một giao dịch mở đầu bằng khoá FOR NO KEY UPDATE trên
+// dòng luật "Đối chiếu IoC" và kết thúc bằng tăng rule.change_seq cùng ghi kiểm toán. Nhờ
+// vậy các thao tác xếp hàng, lượt quét đang chạy bằng danh sách cũ bị bỏ kết quả rồi đọc
+// lại (06.16 mục 6.2), và lỗi ở đâu thì danh sách cũ còn nguyên.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	contract "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+)
+
+// IocRuleID là ID cố định của luật "Đối chiếu IoC", để lệnh seed chạy lại không tạo luật
+// thứ hai và mọi thao tác danh sách khoá đúng một dòng.
+var IocRuleID = uuid.MustParse("b3f1c8a2-6d4e-4f59-8a17-2c9e5d0b6f84")
+
+// Nội dung của luật "Đối chiếu IoC". Người dùng không sửa được vì nguồn là system.
+const (
+	iocRuleName        = "Đối chiếu IoC"
+	iocRuleDescription = "Luật đi kèm server. So mã băm và IP trong sự kiện với các danh sách IoC ở trang IoC, " +
+		"mỗi IoC trên mỗi Máy mỗi ngày một cảnh báo. Mở IoC để xem danh sách nào có nó và thu hồi hoặc loại trừ nếu báo nhầm."
+	iocGroup    = 24 * time.Hour  // Q36: một cảnh báo mỗi IoC, mỗi Máy, mỗi ngày.
+	iocCooldown = 5 * time.Minute // Khớp dồn dập thì nhiều nhất 5 phút một bản tin.
+	iocRisk     = 70              // Điểm rủi ro: giá trị đã biết là xấu, đứng cùng luật mẫu nặng.
+)
+
+// ActionIocImport là hành động kiểm toán của một lần nhập danh sách.
+const ActionIocImport = "ioc.import"
+
+var (
+	// ErrIocNotReady báo chưa có luật "Đối chiếu IoC": lệnh seed chưa chạy.
+	ErrIocNotReady = errors.New("chưa có luật Đối chiếu IoC")
+	// ErrIocListChanged báo revision người nhập đang thấy đã cũ: người khác vừa nhập danh
+	// sách này, hoặc tên "mới" đã có người dùng.
+	ErrIocListChanged = errors.New("danh sách IoC đã đổi")
+)
+
+// IocLimitError báo lần nhập sẽ làm số IoC đang hiệu lực vượt trần.
+type IocLimitError struct {
+	Active int // Số đang hiệu lực trước khi nhập.
+	Adding int // Số sẽ tăng thêm nếu nhập.
+}
+
+// Error nêu cả hai số, để log đọc được mà không cần mở phản hồi.
+func (e *IocLimitError) Error() string {
+	return fmt.Sprintf("quá trần %d IoC đang hiệu lực: đang có %d, thêm %d", contract.MaxActiveIocs, e.Active, e.Adding)
+}
+
+// IocRow là một giá trị đã kiểm và chuẩn hoá, đúng khuôn của bảng ioc_entry.
+type IocRow struct {
+	Value       string    // Hex thường hoặc IP dạng chuẩn.
+	Kind        string    // sha256, sha1, md5 hoặc ip.
+	Severity    int       // Mức OCSF 2 tới 5.
+	ExpiresAt   time.Time // Sự kiện vào kho sau giờ này không được đối chiếu.
+	Description string    // Hiện trong cảnh báo.
+}
+
+// IocImport là một lần nhập: nội dung đầy đủ mới của một danh sách.
+type IocImport struct {
+	List     string   // Tên danh sách, không phân biệt hoa thường.
+	File     string   // Tên tệp, để người sau biết đang dùng tệp nào.
+	SHA256   [32]byte // Băm nguyên tệp.
+	Rows     []IocRow // Ít nhất một dòng, value không trùng.
+	Revision int      // Số của danh sách mà người nhập đang thấy; 0 là danh sách mới.
+	DryRun   bool     // true: chỉ so, không ghi gì.
+	ByName   string   // Tên đăng nhập người nhập.
+}
+
+// IocImported là kết quả một lần nhập, hoặc điều sẽ xảy ra nếu nhập (DryRun).
+type IocImported struct {
+	Added    int       // Giá trị mới so với bản đang có của danh sách.
+	Kept     int       // Giá trị có ở cả hai bản.
+	Removed  int       // Giá trị của bản đang có mà tệp không còn.
+	Revived  int       // Giá trị đã thu hồi sẽ có hiệu lực lại.
+	Excluded int       // Giá trị của tệp đang nằm trong danh sách loại trừ.
+	Active   int       // Số giá trị đang hiệu lực trên mọi danh sách sau khi nhập.
+	ListID   uuid.UUID // Danh sách. uuid.Nil khi chạy thử một danh sách chưa có.
+	ScanID   uuid.UUID // Việc đối chiếu lùi; uuid.Nil khi không có giá trị mới có hiệu lực.
+}
+
+// iocImportDetails là bằng chứng kiểm toán của một lần nhập. Nội dung tệp không chép vào
+// đây; SHA-256 đủ để đối chiếu với tệp gốc.
+type iocImportDetails struct {
+	List    string `json:"list"`
+	File    string `json:"file"`
+	SHA256  string `json:"sha256"`
+	Added   int    `json:"added"`
+	Kept    int    `json:"kept"`
+	Removed int    `json:"removed"`
+}
+
+// EnsureIocRule tạo luật "Đối chiếu IoC" ở chế độ Bật cảnh báo nếu chưa có. Lệnh seed
+// gọi nó. Luật đã có thì giữ nguyên, kể cả khi đang tạm dừng.
+//
+// Tham số:
+//   - from: mốc đầu của luật mới, là mốc an toàn vừa hỏi kho.
+//   - rec:  ghi bằng chứng tạo luật trong cùng giao dịch.
+//
+// Trả true khi vừa tạo, hoặc lỗi của PostgreSQL hay kiểm toán; lỗi thì không có gì được
+// ghi.
+func (l *Ledger) EnsureIocRule(ctx context.Context, from time.Time, rec *audit.Recorder) (bool, error) {
+	created := false
+	err := l.inTx(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `INSERT INTO rule (rule_id, source, name, mode, version)
+			VALUES ($1, 'system', $2, 'alert', 1) ON CONFLICT (rule_id) DO NOTHING`, IocRuleID, iocRuleName)
+		if err != nil {
+			return fmt.Errorf("tạo luật: %w", err)
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("đếm luật vừa tạo: %w", err)
+		}
+		if n == 0 {
+			return nil
+		}
+		// language 'ioc' và query rỗng: vòng quét đối chiếu với danh sách, không dịch câu nào.
+		// severity_id NULL: mức lấy theo từng IoC. group_by entity với hai trường dưới: một
+		// cảnh báo cho mỗi IoC trên mỗi bản cài.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO rule_version (rule_id, version, language, query, every_seconds, window_seconds, group_by, entity_fields,
+			  group_seconds, cooldown_seconds, severity_id, risk_score, description, created_by)
+			VALUES ($1, 1, 'ioc', '', 1, 0, 'entity', '{edr.ioc,edr.agent_id}', $2, $3, NULL, $4, $5, 'system')`,
+			IocRuleID, int64(iocGroup/time.Second), int64(iocCooldown/time.Second), iocRisk, iocRuleDescription); err != nil {
+			return fmt.Errorf("tạo phiên bản luật: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO scan_task (task_id, rule_id, kind, state, scan_from, live_since, version_since)
+			VALUES ($1, $2, 'live', 'active', $3, $3, $3)`, uuid.New(), IocRuleID, from); err != nil {
+			return fmt.Errorf("đặt mốc của luật: %w", err)
+		}
+		created = true
+		return rec.Write(ctx, tx, audit.Event{
+			EventType:  "rule_change",      // Cùng loại với các luật server tự tạo khác.
+			ActorType:  "system",           // Không người dùng nào làm.
+			ActorID:    "detection-engine", // Dịch vụ tạo luật.
+			Action:     "rule.seed",        // Tách khỏi luật do người tạo.
+			ObjectType: "rule",             // Đối tượng là một luật.
+			ObjectID:   IocRuleID.String(), // Luật nào.
+			Outcome:    "success",          // Lỗi thì cả giao dịch huỷ.
+			RequestID:  uuid.New(),         // Không có yêu cầu từ ngoài.
+		})
+	})
+	return created && err == nil, err
+}
+
+// lockIocRule xếp các thao tác danh sách IoC thành hàng, và làm lượt ghi kết quả (FOR
+// SHARE trên rule) phải chờ. Trả ErrIocNotReady khi chưa có luật, hoặc lỗi PostgreSQL.
+func lockIocRule(ctx context.Context, tx *sql.Tx) error {
+	var one int
+	err := tx.QueryRowContext(ctx, `SELECT 1 FROM rule WHERE rule_id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE`, IocRuleID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrIocNotReady
+	}
+	if err != nil {
+		return fmt.Errorf("khoá luật Đối chiếu IoC: %w", err)
+	}
+	return nil
+}
+
+// bumpIocRule tăng change_seq của luật IoC: lượt quét đã nạp danh sách cũ không ghi được
+// và đọc lại lát bằng danh sách mới. Trả lỗi PostgreSQL.
+func bumpIocRule(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE rule SET change_seq = change_seq + 1 WHERE rule_id = $1`, IocRuleID); err != nil {
+		return fmt.Errorf("đánh dấu danh sách IoC đã đổi: %w", err)
+	}
+	return nil
+}
+
+// compareIocSQL so nội dung mới của danh sách $3 với những gì đang có. $1: value[],
+// $2: expires_at[] cùng thứ tự. Một giá trị "đang hiệu lực" khi có ít nhất một dòng chưa
+// thu hồi, chưa hết hạn và không bị loại trừ (mục 3.3).
+const compareIocSQL = `
+WITH incoming AS (
+  SELECT value, expires_at FROM unnest($1::text[], $2::timestamptz[]) AS i(value, expires_at)),
+listed AS (SELECT value FROM ioc_entry WHERE list_id = $3),                       -- Bản đang có của danh sách này.
+entries AS (                                                                    -- Mọi dòng đang hiệu lực, mọi danh sách.
+  SELECT e.value, e.list_id FROM ioc_entry AS e
+  WHERE e.revoked_at IS NULL AND e.expires_at > now()
+    AND NOT EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = e.value)),
+active_now AS (SELECT DISTINCT value FROM entries),
+usable AS (                                                                     -- Dòng mới sẽ có hiệu lực.
+  SELECT value FROM incoming AS i WHERE i.expires_at > now()
+    AND NOT EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = i.value)),
+active_next AS (SELECT value FROM entries WHERE list_id <> $3 UNION SELECT value FROM usable),
+fresh AS (SELECT value FROM usable EXCEPT SELECT value FROM active_now)          -- Mới có hiệu lực: cần đối chiếu lùi.
+SELECT
+  (SELECT count(*) FROM incoming AS i WHERE NOT EXISTS (SELECT 1 FROM listed AS l WHERE l.value = i.value)),
+  (SELECT count(*) FROM incoming JOIN listed USING (value)),
+  (SELECT count(*) FROM listed AS l WHERE NOT EXISTS (SELECT 1 FROM incoming AS i WHERE i.value = l.value)),
+  (SELECT count(*) FROM fresh AS f WHERE EXISTS (SELECT 1 FROM ioc_entry AS e WHERE e.value = f.value AND e.revoked_at IS NOT NULL)),
+  (SELECT count(*) FROM incoming AS i WHERE EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = i.value)),
+  (SELECT count(*) FROM active_now),
+  (SELECT count(*) FROM active_next),
+  (SELECT coalesce(to_json(array_agg(value ORDER BY value)), '[]') FROM fresh)`
+
+// retroTaskSQL tạo việc đối chiếu lùi 7 ngày cho các giá trị mới (mục 3.4). Mốc của luật
+// đứng yên vì lượt ghi kết quả cần khoá FOR SHARE trên rule: danh sách mới có hiệu lực từ
+// đúng mốc đó, việc lùi phủ 7 ngày ngay trước nó. $1: luật, $2: task_id, $3: value[].
+const retroTaskSQL = `
+WITH task AS (
+  INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, alert_only)
+  SELECT $2, t.rule_id, 'gap', 'ioc', 'active', t.scan_from - interval '7 days', t.scan_from,
+         coalesce(r.resume_mode, r.mode) = 'alert'                       -- Luật đang Bật, hoặc tạm dừng từ lúc đang Bật.
+  FROM scan_task AS t JOIN rule AS r USING (rule_id)
+  WHERE t.rule_id = $1 AND t.kind = 'live' AND cardinality($3::text[]) > 0
+  RETURNING task_id)
+INSERT INTO ioc_retro (task_id, value) SELECT task.task_id, v FROM task, unnest($3::text[]) AS v`
+
+// ImportIocList thay trọn nội dung một danh sách bằng req.Rows, tạo danh sách nếu chưa có,
+// và tạo việc đối chiếu lùi cho các giá trị mới có hiệu lực. req.DryRun thì chỉ so.
+//
+// Tham số:
+//   - ctx: huỷ thì không có gì được ghi.
+//   - rec: nơi ghi kiểm toán, trong cùng giao dịch.
+//   - by:  người nhập.
+//   - req: nội dung đã kiểm; bên gọi đã bỏ dòng trùng.
+//
+// Trả ErrIocNotReady, ErrIocListChanged, *IocLimitError, audit.ErrWrite hoặc lỗi
+// PostgreSQL; lỗi nào thì danh sách giữ nguyên.
+func (l *Ledger) ImportIocList(ctx context.Context, rec *audit.Recorder, by Author, req IocImport) (IocImported, error) {
+	n := len(req.Rows)
+	values, kinds, descriptions := make([]string, n), make([]string, n), make([]string, n)
+	severities, expires := make([]int16, n), make([]time.Time, n)
+	for i, r := range req.Rows {
+		values[i], kinds[i], descriptions[i], expires[i] = r.Value, r.Kind, r.Description, r.ExpiresAt
+		severities[i] = int16(r.Severity) //nolint:gosec // 2 tới 5, bên gọi đã kiểm và bảng có CHECK.
+	}
+	var out IocImported
+	err := l.inTx(ctx, func(tx *sql.Tx) error {
+		out = IocImported{} // Giao dịch chạy lại thì không giữ kết quả của lần trước.
+		if err := lockIocRule(ctx, tx); err != nil {
+			return err
+		}
+		var (
+			list     uuid.UUID
+			revision int
+		)
+		err := tx.QueryRowContext(ctx, `SELECT list_id, revision FROM ioc_list WHERE lower(name) = lower($1)`, req.List).Scan(&list, &revision)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("tìm danh sách IoC: %w", err)
+		}
+		if revision != req.Revision {
+			return ErrIocListChanged
+		}
+		var (
+			before int
+			fresh  []byte // value[] dạng JSON.
+		)
+		if err := tx.QueryRowContext(ctx, compareIocSQL, values, expires, list).Scan(
+			&out.Added, &out.Kept, &out.Removed, &out.Revived, &out.Excluded, &before, &out.Active, &fresh); err != nil {
+			return fmt.Errorf("so danh sách IoC: %w", err)
+		}
+		if out.Active > contract.MaxActiveIocs {
+			return &IocLimitError{Active: before, Adding: out.Active - before}
+		}
+		out.ListID = list
+		if req.DryRun {
+			return nil
+		}
+		var added []string
+		if err := json.Unmarshal(fresh, &added); err != nil {
+			return fmt.Errorf("đọc giá trị mới có hiệu lực: %w", err)
+		}
+		if list == uuid.Nil {
+			out.ListID = uuid.New()
+			if _, err := tx.ExecContext(ctx, `INSERT INTO ioc_list (list_id, name, revision, file_name, file_sha256, imported_by, imported_by_name)
+				VALUES ($1, $2, 1, $3, $4, $5, $6)`, out.ListID, req.List, req.File, req.SHA256[:], by.UserID, req.ByName); err != nil {
+				return fmt.Errorf("tạo danh sách IoC: %w", err)
+			}
+		} else if _, err := tx.ExecContext(ctx, `UPDATE ioc_list SET revision = revision + 1, file_name = $2, file_sha256 = $3,
+			imported_by = $4, imported_by_name = $5, imported_at = now() WHERE list_id = $1`,
+			list, req.File, req.SHA256[:], by.UserID, req.ByName); err != nil {
+			return fmt.Errorf("cập nhật danh sách IoC: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM ioc_entry WHERE list_id = $1 AND NOT (value = ANY($2::text[]))`, out.ListID, values); err != nil {
+			return fmt.Errorf("bỏ IoC không còn trong tệp: %w", err)
+		}
+		// Dòng đã có giữ added_at; dấu thu hồi bị xoá vì lần nhập này nói giá trị còn đúng.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO ioc_entry (list_id, value, kind, severity_id, description, expires_at)
+			SELECT $1, v, k, s, d, e FROM unnest($2::text[], $3::text[], $4::smallint[], $5::text[], $6::timestamptz[]) AS u(v, k, s, d, e)
+			ON CONFLICT (list_id, value) DO UPDATE SET kind = EXCLUDED.kind, severity_id = EXCLUDED.severity_id,
+			  description = EXCLUDED.description, expires_at = EXCLUDED.expires_at,
+			  revoked_at = NULL, revoked_by = NULL, revoke_reason = NULL`,
+			out.ListID, values, kinds, severities, descriptions, expires); err != nil {
+			return fmt.Errorf("ghi IoC: %w", err)
+		}
+		if len(added) > 0 {
+			task := uuid.New()
+			if _, err := tx.ExecContext(ctx, retroTaskSQL, IocRuleID, task, added); err != nil {
+				return fmt.Errorf("tạo việc đối chiếu lùi: %w", err)
+			}
+			out.ScanID = task
+		}
+		if err := bumpIocRule(ctx, tx); err != nil {
+			return err
+		}
+		return recordSuccess(ctx, tx, rec, iocEvent(by, ActionIocImport, out.ListID), iocImportDetails{
+			List: req.List, File: req.File, SHA256: hex.EncodeToString(req.SHA256[:]),
+			Added: out.Added, Kept: out.Kept, Removed: out.Removed,
+		})
+	})
+	if err != nil {
+		return IocImported{}, err
+	}
+	return out, nil
+}
+
+// iocEvent dựng phần chung của một dòng kiểm toán về danh sách list; uuid.Nil là chưa có
+// danh sách, ví dụ lần nhập bị từ chối.
+func iocEvent(by Author, action string, list uuid.UUID) audit.Event {
+	event := by.event(action, list)
+	event.EventType, event.ObjectType = "ioc_change", "ioc_list"
+	return event
+}
+
+// RefusedIoc ghi một thao tác danh sách IoC bị từ chối bằng giao dịch riêng. reason là mã
+// cố định, ví dụ "list_changed". Trả audit.ErrWrite khi không ghi được.
+func (l *Ledger) RefusedIoc(ctx context.Context, rec *audit.Recorder, by Author, action, reason string) error {
+	event := iocEvent(by, action, uuid.Nil)
+	event.Outcome, event.ReasonCode = "failure", reason
+	return rec.Record(ctx, l.db, event)
+}
+
+// IocList là một danh sách với số giá trị theo tình trạng.
+type IocList struct {
+	ID         uuid.UUID
+	Name       string
+	Revision   int
+	File       string
+	ImportedBy string // Tên đăng nhập.
+	ImportedAt time.Time
+	Active     int // Đang được đối chiếu.
+	Expired    int // Hết hạn.
+	Revoked    int // Đã thu hồi.
+	Excluded   int // Bị loại trừ.
+}
+
+// IocLists trả mọi danh sách theo tên. Một dòng của danh sách chỉ tính vào một tình trạng,
+// theo thứ tự thu hồi, loại trừ, hết hạn, đang hiệu lực. Trả lỗi PostgreSQL.
+func (l *Ledger) IocLists(ctx context.Context) ([]IocList, error) {
+	var out []IocList
+	err := each(ctx, l.db, func(rows *sql.Rows) error {
+		var item IocList
+		if err := rows.Scan(&item.ID, &item.Name, &item.Revision, &item.File, &item.ImportedBy, &item.ImportedAt,
+			&item.Revoked, &item.Excluded, &item.Expired, &item.Active); err != nil {
+			return err
+		}
+		out = append(out, item)
+		return nil
+	}, `SELECT l.list_id, l.name, l.revision, l.file_name, l.imported_by_name, l.imported_at,
+		  count(e.value) FILTER (WHERE e.revoked_at IS NOT NULL),
+		  count(e.value) FILTER (WHERE e.revoked_at IS NULL AND x.value IS NOT NULL),
+		  count(e.value) FILTER (WHERE e.revoked_at IS NULL AND x.value IS NULL AND e.expires_at <= now()),
+		  count(e.value) FILTER (WHERE e.revoked_at IS NULL AND x.value IS NULL AND e.expires_at > now())
+		FROM ioc_list AS l
+		LEFT JOIN ioc_entry AS e USING (list_id)
+		LEFT JOIN ioc_exclusion AS x ON x.value = e.value
+		GROUP BY l.list_id ORDER BY lower(l.name)`)
+	if err != nil {
+		return nil, fmt.Errorf("đọc danh sách IoC: %w", err)
+	}
+	return out, nil
+}
+
+// IocFilter lọc trang IoC. Trường rỗng là không lọc.
+type IocFilter struct {
+	List  uuid.UUID // Một danh sách.
+	Kind  string    // sha256, sha1, md5 hoặc ip.
+	State string    // active, expired, revoked hoặc excluded.
+	Query string    // Đúng giá trị hoặc phần đầu của nó.
+	// AfterValue và AfterList là khoá của dòng cuối trang trước; rỗng là trang đầu.
+	AfterValue string
+	AfterList  uuid.UUID
+	Limit      int // Số dòng nhiều nhất, bên gọi đã kiểm trong 1 tới 200.
+}
+
+// IocEntry là một giá trị trong một danh sách, như trang IoC hiện.
+type IocEntry struct {
+	List         uuid.UUID
+	ListName     string
+	Value        string
+	Kind         string
+	Severity     int
+	Description  string
+	ExpiresAt    time.Time
+	AddedAt      time.Time
+	State        string    // active, expired, revoked hoặc excluded.
+	RevokedBy    string    // Rỗng khi chưa thu hồi.
+	RevokeReason string    // Rỗng khi chưa thu hồi.
+	RevokedAt    time.Time // Zero khi chưa thu hồi.
+}
+
+// likeEscape đổi ký tự đại diện của LIKE thành ký tự thường, để ô tìm kiếm không thành mẫu.
+var likeEscape = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// IocEntries trả một trang giá trị theo (value, list_id). Trả lỗi PostgreSQL.
+func (l *Ledger) IocEntries(ctx context.Context, f IocFilter) ([]IocEntry, error) {
+	list := uuid.NullUUID{UUID: f.List, Valid: f.List != uuid.Nil}
+	prefix := ""
+	if f.Query != "" {
+		prefix = likeEscape.Replace(f.Query) + "%"
+	}
+	var out []IocEntry
+	err := each(ctx, l.db, func(rows *sql.Rows) error {
+		var (
+			item    IocEntry
+			revoked sql.NullTime
+		)
+		if err := rows.Scan(&item.List, &item.ListName, &item.Value, &item.Kind, &item.Severity, &item.Description,
+			&item.ExpiresAt, &item.AddedAt, &item.State, &item.RevokedBy, &item.RevokeReason, &revoked); err != nil {
+			return err
+		}
+		item.RevokedAt = revoked.Time
+		out = append(out, item)
+		return nil
+	}, `SELECT e.list_id, l.name, e.value, e.kind, e.severity_id, e.description, e.expires_at, e.added_at, s.state,
+		  coalesce(e.revoked_by, ''), coalesce(e.revoke_reason, ''), e.revoked_at
+		FROM ioc_entry AS e
+		JOIN ioc_list AS l USING (list_id)
+		LEFT JOIN ioc_exclusion AS x ON x.value = e.value
+		CROSS JOIN LATERAL (SELECT CASE WHEN e.revoked_at IS NOT NULL THEN 'revoked' WHEN x.value IS NOT NULL THEN 'excluded'
+		  WHEN e.expires_at <= now() THEN 'expired' ELSE 'active' END AS state) AS s
+		WHERE ($1::uuid IS NULL OR e.list_id = $1) AND ($2 = '' OR e.kind = $2) AND ($3 = '' OR s.state = $3)
+		  AND ($4 = '' OR e.value LIKE $4) AND (e.value, e.list_id) > ($5, $6::uuid)
+		ORDER BY e.value, e.list_id LIMIT $7`,
+		list, f.Kind, f.State, prefix, f.AfterValue, f.AfterList, f.Limit)
+	if err != nil {
+		return nil, fmt.Errorf("đọc IoC: %w", err)
+	}
+	return out, nil
+}

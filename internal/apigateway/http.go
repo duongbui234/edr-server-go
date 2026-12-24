@@ -119,6 +119,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerEventSearch()
 	g.registerAlerts()
 	g.registerRules()
+	g.registerIoc()
 	g.registerAudit()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {

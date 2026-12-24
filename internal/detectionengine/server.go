@@ -59,6 +59,9 @@ func rpcPolicy() mtls.RPCPolicy {
 		dev1.DetectionEngineService_CancelPreview_FullMethodName:  {mtls.APIGateway}, // Huỷ lượt chạy thử.
 		dev1.DetectionEngineService_ResolveGap_FullMethodName:     {mtls.APIGateway}, // Quét bù hay bỏ qua khoảng trống.
 		dev1.DetectionEngineService_StartRescan_FullMethodName:    {mtls.APIGateway}, // Quét lại một đoạn tự chọn.
+		dev1.DetectionEngineService_ImportIocList_FullMethodName:  {mtls.APIGateway}, // Kiểm và nhập tệp IoC.
+		dev1.DetectionEngineService_ListIocLists_FullMethodName:   {mtls.APIGateway}, // Các danh sách IoC.
+		dev1.DetectionEngineService_ListIocEntries_FullMethodName: {mtls.APIGateway}, // Một trang IoC.
 	}
 }
 

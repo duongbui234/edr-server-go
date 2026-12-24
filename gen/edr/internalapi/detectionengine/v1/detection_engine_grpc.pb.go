@@ -40,6 +40,9 @@ const (
 	DetectionEngineService_CancelPreview_FullMethodName  = "/edr.internal.detectionengine.v1.DetectionEngineService/CancelPreview"
 	DetectionEngineService_ResolveGap_FullMethodName     = "/edr.internal.detectionengine.v1.DetectionEngineService/ResolveGap"
 	DetectionEngineService_StartRescan_FullMethodName    = "/edr.internal.detectionengine.v1.DetectionEngineService/StartRescan"
+	DetectionEngineService_ImportIocList_FullMethodName  = "/edr.internal.detectionengine.v1.DetectionEngineService/ImportIocList"
+	DetectionEngineService_ListIocLists_FullMethodName   = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocLists"
+	DetectionEngineService_ListIocEntries_FullMethodName = "/edr.internal.detectionengine.v1.DetectionEngineService/ListIocEntries"
 )
 
 // DetectionEngineServiceClient is the client API for DetectionEngineService service.
@@ -127,6 +130,21 @@ type DetectionEngineServiceClient interface {
 	// luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
 	// kho, hoặc không ghi được.
 	StartRescan(ctx context.Context, in *StartRescanRequest, opts ...grpc.CallOption) (*StartRescanResponse, error)
+	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV thành nội dung mới của một
+	// danh sách IoC (06.17 mục 3, 7). Chỉ Administrator và SOC Analyst. Tệp sai không
+	// phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
+	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi thiếu tên
+	// danh sách, tên hay revision sai khuôn; ABORTED (IOC_LIST_CHANGED) khi người
+	// khác vừa nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực;
+	// UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi
+	// được. Lỗi nào thì danh sách cũ còn nguyên.
+	ImportIocList(ctx context.Context, in *ImportIocListRequest, opts ...grpc.CallOption) (*ImportIocListResponse, error)
+	// ListIocLists trả mọi danh sách kèm số giá trị theo tình trạng. Lỗi như
+	// ListRules.
+	ListIocLists(ctx context.Context, in *ListIocListsRequest, opts ...grpc.CallOption) (*ListIocListsResponse, error)
+	// ListIocEntries trả một trang IoC theo (value, list_id). Lỗi như ListRules, thêm
+	// INVALID_ARGUMENT khi bộ lọc hay cursor sai khuôn, limit quá 200.
+	ListIocEntries(ctx context.Context, in *ListIocEntriesRequest, opts ...grpc.CallOption) (*ListIocEntriesResponse, error)
 }
 
 type detectionEngineServiceClient struct {
@@ -257,6 +275,36 @@ func (c *detectionEngineServiceClient) StartRescan(ctx context.Context, in *Star
 	return out, nil
 }
 
+func (c *detectionEngineServiceClient) ImportIocList(ctx context.Context, in *ImportIocListRequest, opts ...grpc.CallOption) (*ImportIocListResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ImportIocListResponse)
+	err := c.cc.Invoke(ctx, DetectionEngineService_ImportIocList_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *detectionEngineServiceClient) ListIocLists(ctx context.Context, in *ListIocListsRequest, opts ...grpc.CallOption) (*ListIocListsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListIocListsResponse)
+	err := c.cc.Invoke(ctx, DetectionEngineService_ListIocLists_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *detectionEngineServiceClient) ListIocEntries(ctx context.Context, in *ListIocEntriesRequest, opts ...grpc.CallOption) (*ListIocEntriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListIocEntriesResponse)
+	err := c.cc.Invoke(ctx, DetectionEngineService_ListIocEntries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DetectionEngineServiceServer is the server API for DetectionEngineService service.
 // All implementations must embed UnimplementedDetectionEngineServiceServer
 // for forward compatibility.
@@ -342,6 +390,21 @@ type DetectionEngineServiceServer interface {
 	// luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
 	// kho, hoặc không ghi được.
 	StartRescan(context.Context, *StartRescanRequest) (*StartRescanResponse, error)
+	// ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV thành nội dung mới của một
+	// danh sách IoC (06.17 mục 3, 7). Chỉ Administrator và SOC Analyst. Tệp sai không
+	// phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
+	// PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi thiếu tên
+	// danh sách, tên hay revision sai khuôn; ABORTED (IOC_LIST_CHANGED) khi người
+	// khác vừa nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực;
+	// UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi
+	// được. Lỗi nào thì danh sách cũ còn nguyên.
+	ImportIocList(context.Context, *ImportIocListRequest) (*ImportIocListResponse, error)
+	// ListIocLists trả mọi danh sách kèm số giá trị theo tình trạng. Lỗi như
+	// ListRules.
+	ListIocLists(context.Context, *ListIocListsRequest) (*ListIocListsResponse, error)
+	// ListIocEntries trả một trang IoC theo (value, list_id). Lỗi như ListRules, thêm
+	// INVALID_ARGUMENT khi bộ lọc hay cursor sai khuôn, limit quá 200.
+	ListIocEntries(context.Context, *ListIocEntriesRequest) (*ListIocEntriesResponse, error)
 	mustEmbedUnimplementedDetectionEngineServiceServer()
 }
 
@@ -387,6 +450,15 @@ func (UnimplementedDetectionEngineServiceServer) ResolveGap(context.Context, *Re
 }
 func (UnimplementedDetectionEngineServiceServer) StartRescan(context.Context, *StartRescanRequest) (*StartRescanResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StartRescan not implemented")
+}
+func (UnimplementedDetectionEngineServiceServer) ImportIocList(context.Context, *ImportIocListRequest) (*ImportIocListResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ImportIocList not implemented")
+}
+func (UnimplementedDetectionEngineServiceServer) ListIocLists(context.Context, *ListIocListsRequest) (*ListIocListsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListIocLists not implemented")
+}
+func (UnimplementedDetectionEngineServiceServer) ListIocEntries(context.Context, *ListIocEntriesRequest) (*ListIocEntriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListIocEntries not implemented")
 }
 func (UnimplementedDetectionEngineServiceServer) mustEmbedUnimplementedDetectionEngineServiceServer() {
 }
@@ -626,6 +698,60 @@ func _DetectionEngineService_StartRescan_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DetectionEngineService_ImportIocList_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ImportIocListRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DetectionEngineServiceServer).ImportIocList(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DetectionEngineService_ImportIocList_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DetectionEngineServiceServer).ImportIocList(ctx, req.(*ImportIocListRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DetectionEngineService_ListIocLists_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListIocListsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DetectionEngineServiceServer).ListIocLists(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DetectionEngineService_ListIocLists_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DetectionEngineServiceServer).ListIocLists(ctx, req.(*ListIocListsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DetectionEngineService_ListIocEntries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListIocEntriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DetectionEngineServiceServer).ListIocEntries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DetectionEngineService_ListIocEntries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DetectionEngineServiceServer).ListIocEntries(ctx, req.(*ListIocEntriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DetectionEngineService_ServiceDesc is the grpc.ServiceDesc for DetectionEngineService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -680,6 +806,18 @@ var DetectionEngineService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "StartRescan",
 			Handler:    _DetectionEngineService_StartRescan_Handler,
+		},
+		{
+			MethodName: "ImportIocList",
+			Handler:    _DetectionEngineService_ImportIocList_Handler,
+		},
+		{
+			MethodName: "ListIocLists",
+			Handler:    _DetectionEngineService_ListIocLists_Handler,
+		},
+		{
+			MethodName: "ListIocEntries",
+			Handler:    _DetectionEngineService_ListIocEntries_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

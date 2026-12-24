@@ -108,6 +108,70 @@ const (
 	MaxGapNote = 500
 )
 
+// Trang IoC (06.17 mục 7). Tuyến REST, hành động phân quyền, trần và mã lỗi.
+const (
+	// IocListsPath: tuyến REST đọc các danh sách IoC, chuyển sang ListIocLists.
+	IocListsPath = "/api/v1/ioc/lists"
+	// IocEntriesPath: tuyến REST đọc một trang IoC, chuyển sang ListIocEntries.
+	IocEntriesPath = "/api/v1/ioc/entries"
+	// IocImportsPath: tuyến REST kiểm hoặc nhập một tệp CSV, chuyển sang ImportIocList.
+	IocImportsPath = "/api/v1/ioc/imports"
+	// IocRead: hành động phân quyền của các tuyến đọc. Cả ba vai trò được làm.
+	IocRead = "ioc.read"
+	// IocWrite: hành động phân quyền của các tuyến ghi. Chỉ Administrator và SOC
+	// Analyst (Q37).
+	IocWrite = "ioc.write"
+	// MaxIocFile: cỡ tệp CSV lớn nhất. Vừa giới hạn 4 MiB mặc định của một thông điệp
+	// gRPC, cộng các trường còn lại.
+	MaxIocFile = 3 << 20
+	// MaxIocPage là số dòng nhiều nhất của một trang IoC, DefaultIocPage là số khi
+	// bên gọi không nói.
+	MaxIocPage     = 200
+	DefaultIocPage = 50
+	// MaxIocListName và MaxIocFileName là số ký tự nhiều nhất của tên danh sách và
+	// tên tệp, bằng CHECK của bảng ioc_list.
+	MaxIocListName = 100
+	MaxIocFileName = 255
+
+	// IocListChangedReason: người khác vừa nhập danh sách này (ABORTED, HTTP 409).
+	IocListChangedReason = "IOC_LIST_CHANGED"
+	// IocFileInvalidReason: tệp có dòng sai; API Gateway trả kèm danh sách lỗi (HTTP 422).
+	IocFileInvalidReason = "IOC_FILE_INVALID"
+	// IocLimitReason: nhập xong thì quá MaxActiveIocs giá trị đang hiệu lực
+	// (FAILED_PRECONDITION, HTTP 409). ErrorInfo kèm metadata "active" và "adding".
+	IocLimitReason = "IOC_LIMIT"
+	// IocNotReadyReason: chưa có luật "Đối chiếu IoC" vì lệnh seed chưa chạy
+	// (UNAVAILABLE, HTTP 503).
+	IocNotReadyReason = "IOC_NOT_READY"
+)
+
+// Tên tình trạng của một IoC: giá trị ở REST và ở câu truy vấn của Detection engine.
+var iocStateByName = map[string]dev1.IocState{
+	"active":   dev1.IocState_IOC_STATE_ACTIVE,   // Đang được đối chiếu.
+	"expired":  dev1.IocState_IOC_STATE_EXPIRED,  // Hết hạn.
+	"revoked":  dev1.IocState_IOC_STATE_REVOKED,  // Đã thu hồi.
+	"excluded": dev1.IocState_IOC_STATE_EXCLUDED, // Bị loại trừ.
+}
+
+// IocState đổi tên tình trạng thành giá trị của hợp đồng gRPC. Tên lạ hoặc rỗng trả
+// IOC_STATE_UNSPECIFIED.
+func IocState(name string) dev1.IocState { return iocStateByName[name] }
+
+// IocStateName là chiều ngược lại của IocState. Giá trị lạ, gồm UNSPECIFIED, trả chuỗi
+// rỗng.
+func IocStateName(state dev1.IocState) string {
+	for name, value := range iocStateByName {
+		if value == state {
+			return name
+		}
+	}
+	return ""
+}
+
+// MaxActiveIocs là số giá trị IoC đang hiệu lực nhiều nhất trên mọi danh sách (06.17 mục
+// 3.2, Q35). Detection engine áp; API Gateway nói đúng con số đó khi từ chối.
+const MaxActiveIocs = 50_000
+
 // Trần số luật đang chạy (06.16 mục 4.7). Detection engine áp khi bật hay sửa luật; API
 // Gateway nói đúng con số đó cho người dùng khi từ chối, nên hai bên dùng chung hằng này.
 const (

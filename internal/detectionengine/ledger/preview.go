@@ -92,8 +92,8 @@ func (l *Ledger) StartPreview(ctx context.Context, rec *audit.Recorder, by Autho
 				return err
 			}
 		}
-		if rule.Language == "none" {
-			return fmt.Errorf("%w: luật này không quét kho", ErrRuleNotRunnable)
+		if rule.Language == "none" || rule.Language == "ioc" {
+			return fmt.Errorf("%w: luật này không chạy thử được", ErrRuleNotRunnable)
 		}
 		if err := runnable(rule); err != nil {
 			return fmt.Errorf("%w: %w", ErrRuleNotRunnable, err)
