@@ -3,6 +3,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 const list = {
   list_id: "0190f3c2-7a11-7c55-9d0e-000000000001", name: "Nguồn A", revision: 2, file_name: "a.csv", imported_by: "lan",
   imported_at: "2026-12-24T01:00:00.000Z", active: 4, expired: 1, revoked: 0, excluded: 0,
+  retro_remaining_seconds: 0, retro_incomplete: false,
 };
 const entry = {
   list_id: list.list_id, list_name: list.name, value: "203.0.113.10", kind: "ip", severity_id: 3, description: "Máy chủ điều khiển",
@@ -356,4 +357,48 @@ test("không đọc được tình trạng luật thì trang IoC nói là chưa 
   await page.goto("/ioc");
 
   await expect(page.getByRole("region", { name: "Tình trạng đối chiếu" })).toContainText("Chưa biết IoC có đang được đối chiếu hay không");
+});
+
+// Nhập xong chưa phải là đã đối chiếu sự kiện cũ: mỗi danh sách nói phần đối chiếu lùi còn bao nhiêu, và chỉ khi
+// xong mới mời xem cảnh báo, để người nhập không tưởng "chưa có cảnh báo" nghĩa là "không máy nào dính".
+test("mỗi danh sách hiện tiến độ đối chiếu lùi, xong thì có liên kết tới cảnh báo IoC", async ({ page }) => {
+  await authenticate(page, "read_only");
+  await serveIoc(page);
+  const other = (n: number, edit: object) => ({ ...list, list_id: `0190f3c2-7a11-7c55-9d0e-00000000000${n}`, ...edit });
+  let remaining = 5 * 86_400;
+  await page.route("**/api/v1/ioc/lists", (route) => route.fulfill({ json: { items: [
+    other(1, { name: "Đang dò", retro_remaining_seconds: remaining }),
+    other(2, { name: "Có đoạn treo", retro_incomplete: true }),
+    other(3, { name: "Đã dò xong" }),
+  ] } }));
+
+  await page.goto("/ioc");
+
+  const lists = page.getByRole("region", { name: "Các danh sách IoC" });
+  await expect(lists.getByRole("columnheader", { name: "Đối chiếu lùi" })).toBeVisible();
+  const running = lists.getByRole("row", { name: /Đang dò/ });
+  await expect(running).toContainText("Đang tìm trong 7 ngày qua: đã xong 2 ngày");
+  await expect(running.getByRole("link", { name: "Xem cảnh báo IoC" })).toHaveCount(0);
+  const held = lists.getByRole("row", { name: /Có đoạn treo/ });
+  await expect(held).not.toContainText("Đã tìm hết");
+  await expect(held.getByRole("link", { name: "Có đoạn chờ quyết" })).toHaveAttribute("href", `/rules/${iocRuleID}`);
+  const done = lists.getByRole("row", { name: /Đã dò xong/ });
+  await expect(done).toContainText("Đã tìm hết 7 ngày qua");
+  await expect(done.getByRole("link", { name: "Xem cảnh báo IoC" })).toHaveAttribute("href", "/alerts?source=ioc&status=all");
+
+  // Đang dò thì trang tự đọc lại, người xem không phải tải lại trang.
+  remaining = 0;
+  await expect(running).toContainText("Đã tìm hết 7 ngày qua", { timeout: 15_000 });
+});
+
+// Luật Đối chiếu IoC không có câu truy vấn để thu hẹp: đoạn quá nhiều kết quả thì việc làm được là bỏ IoC gây nhiễu.
+test("đoạn quá nhiều kết quả của luật đối chiếu chỉ sang việc thu hồi hoặc loại trừ IoC", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIocRule(page, {}, [{ ...pausedGap, reason: "overflow" }]);
+
+  await page.goto(`/rules/${iocRuleID}`);
+
+  const gaps = page.getByRole("region", { name: "Khoảng trống phát hiện" });
+  await expect(gaps).toContainText("thu hồi hoặc loại trừ IoC gây nhiễu trước rồi mới quét bù");
+  await expect(gaps).not.toContainText("thu hẹp luật");
 });

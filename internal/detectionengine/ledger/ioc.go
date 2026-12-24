@@ -576,6 +576,9 @@ type IocList struct {
 	Expired    int // Hết hạn.
 	Revoked    int // Đã thu hồi.
 	Excluded   int // Bị loại trừ.
+	// Đối chiếu lùi của các giá trị đang có trong danh sách (06.17 mục 8).
+	RetroRemaining  time.Duration // Đoạn còn phải tìm của việc lùi chậm nhất; 0 khi không còn việc nào đang chạy.
+	RetroIncomplete bool          // Có đoạn lùi quá nhiều kết quả đang chờ người quyết.
 }
 
 // IocLists trả mọi danh sách theo tên. Một dòng của danh sách chỉ tính vào một tình trạng,
@@ -602,7 +605,45 @@ func (l *Ledger) IocLists(ctx context.Context) ([]IocList, error) {
 	if err != nil {
 		return nil, fmt.Errorf("đọc danh sách IoC: %w", err)
 	}
+	if err := l.retroProgress(ctx, out); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// retroProgress điền tiến độ đối chiếu lùi vào lists. Một việc lùi thuộc về mọi danh sách đang
+// giữ một giá trị chưa thu hồi của nó: việc ghi theo giá trị, không theo danh sách. Trả lỗi
+// PostgreSQL.
+func (l *Ledger) retroProgress(ctx context.Context, lists []IocList) error {
+	at := make(map[uuid.UUID]int, len(lists)) // Vị trí của từng danh sách trong lists.
+	for i, list := range lists {
+		at[list.ID] = i
+	}
+	err := each(ctx, l.db, func(rows *sql.Rows) error {
+		var (
+			list      uuid.UUID
+			remaining float64 // Giây.
+			waiting   bool
+		)
+		if err := rows.Scan(&list, &remaining, &waiting); err != nil {
+			return err
+		}
+		if i, known := at[list]; known { // Danh sách vừa tạo giữa hai câu thì chờ lần đọc sau.
+			lists[i].RetroRemaining, lists[i].RetroIncomplete = time.Duration(remaining*float64(time.Second)), waiting
+		}
+		return nil
+	}, `SELECT e.list_id,
+		  coalesce(max(extract(epoch FROM g.scan_to - g.scan_from)) FILTER (WHERE g.state = 'active'), 0)::float8,
+		  bool_or(g.state = 'waiting')
+		FROM scan_task AS g
+		JOIN ioc_retro AS r USING (task_id)
+		JOIN ioc_entry AS e ON e.value = r.value AND e.revoked_at IS NULL
+		WHERE g.rule_id = $1 AND g.kind = 'gap' AND g.state IN ('active', 'waiting')
+		GROUP BY e.list_id`, IocRuleID)
+	if err != nil {
+		return fmt.Errorf("đọc tiến độ đối chiếu lùi: %w", err)
+	}
+	return nil
 }
 
 // IocFilter lọc trang IoC. Trường rỗng là không lọc.

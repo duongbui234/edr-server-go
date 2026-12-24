@@ -85,6 +85,7 @@ func (c *iocClient) ListIocLists(context.Context, *dev1.ListIocListsRequest, ...
 	return &dev1.ListIocListsResponse{Lists: []*dev1.IocList{{
 		ListId: ruleID, Name: "Nguồn A", Revision: 2, FileName: "a.csv", ImportedBy: "lan",
 		ImportedAt: timestamppb.New(time.Date(2026, 12, 24, 1, 2, 3, 0, time.UTC)), Active: 4, Expired: 1, Revoked: 2, Excluded: 3,
+		RetroRemainingSeconds: 86400, RetroIncomplete: true,
 	}}}, c.err
 }
 
@@ -125,7 +126,7 @@ func TestIocReadRoutes(t *testing.T) {
 	w := iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/lists", "", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"items":[{"list_id":"`+ruleID+`","name":"Nguồn A","revision":2,"file_name":"a.csv","imported_by":"lan",
-		"imported_at":"2026-12-24T01:02:03.000Z","active":4,"expired":1,"revoked":2,"excluded":3}]}`, w.Body.String())
+		"imported_at":"2026-12-24T01:02:03.000Z","active":4,"expired":1,"revoked":2,"excluded":3,"retro_remaining_seconds":86400,"retro_incomplete":true}]}`, w.Body.String())
 
 	w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/entries?list_id="+ruleID+"&kind=ip&state=active&q=203&limit=10&cursor=abc", "", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

@@ -795,6 +795,10 @@ func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, sl
 		  WHERE g.rule_id = s.rule_id AND g.kind = 'gap' AND g.reason = $2 AND g.state = $3 AND g.scan_to BETWEEN $6 AND $4 AND g.claim_id IS NULL
 		    AND g.only_ranges IS NOT DISTINCT FROM s.only_ranges AND g.context_to IS NOT DISTINCT FROM s.context_to
 		    AND g.alert_only = $7
+		    -- Khoảng của đối chiếu lùi mang tập giá trị phải tìm (ioc_retro): chỉ nối vào khoảng
+		    -- cùng tập, không thì quét bù bỏ sót giá trị. Việc của luật thường không có dòng nào.
+		    AND NOT EXISTS (SELECT value FROM ioc_retro WHERE task_id = g.task_id EXCEPT SELECT value FROM ioc_retro WHERE task_id = s.task_id)
+		    AND NOT EXISTS (SELECT value FROM ioc_retro WHERE task_id = s.task_id EXCEPT SELECT value FROM ioc_retro WHERE task_id = g.task_id)
 		  ORDER BY g.scan_to DESC, g.task_id LIMIT 1 FOR UPDATE OF g)`, r.task, reason, state, slice.From, slice.To, nearest, alertOnly)
 	if err != nil {
 		return fmt.Errorf("nối khoảng trống %s: %w", reason, err)
@@ -802,10 +806,15 @@ func extendGap(ctx context.Context, tx *sql.Tx, r Rule, reason, state string, sl
 	if n, err := result.RowsAffected(); err != nil || n > 0 {
 		return err
 	}
+	// Khoảng mới chép tập giá trị của việc mẹ: phần quá nhiều kết quả của đối chiếu lùi chỉ
+	// được quét bù với đúng các giá trị đó (06.17 mục 5.1).
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to, finished_at, alert_only)
-		SELECT $2, rule_id, 'gap', $3, $4::text, $5, $6, only_ranges, context_to, CASE WHEN $4::text = 'lost' THEN clock_timestamp() END, $7
-		FROM scan_task WHERE task_id = $1`,
+		WITH gap AS (
+		  INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to, finished_at, alert_only)
+		  SELECT $2, rule_id, 'gap', $3, $4::text, $5, $6, only_ranges, context_to, CASE WHEN $4::text = 'lost' THEN clock_timestamp() END, $7
+		  FROM scan_task WHERE task_id = $1
+		  RETURNING task_id)
+		INSERT INTO ioc_retro (task_id, value) SELECT gap.task_id, r.value FROM gap, ioc_retro AS r WHERE r.task_id = $1`,
 		r.task, uuid.New(), reason, state, slice.From, slice.To, alertOnly); err != nil {
 		return fmt.Errorf("ghi khoảng trống %s: %w", reason, err)
 	}

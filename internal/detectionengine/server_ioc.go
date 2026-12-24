@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"math"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -344,6 +345,8 @@ func (s *server) ListIocLists(ctx context.Context, req *dev1.ListIocListsRequest
 			ListId: l.ID.String(), Name: l.Name, Revision: int32(l.Revision), FileName: l.File, ImportedBy: l.ImportedBy, //nolint:gosec // Số lần nhập.
 			ImportedAt: timestamppb.New(l.ImportedAt), Active: int32(l.Active), Expired: int32(l.Expired), //nolint:gosec // Không quá số dòng của danh sách.
 			Revoked: int32(l.Revoked), Excluded: int32(l.Excluded), //nolint:gosec // Như trên.
+			// Làm tròn lên: còn vài mili giây cũng là chưa xong.
+			RetroRemainingSeconds: int64(math.Ceil(l.RetroRemaining.Seconds())), RetroIncomplete: l.RetroIncomplete,
 		})
 	}
 	return out, nil

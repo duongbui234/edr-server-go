@@ -248,7 +248,7 @@ Lệnh `seed` tạo luật **"Đối chiếu IoC"**: nguồn `system`, ngôn ng�
 | Trần số luật | Không chiếm chỗ trong trần luật lọc đang chạy |
 | Quá hạn lưu | Không ghi khoảng `expired` cho luật này, ở vòng quét lẫn lượt dọn |
 | Gỡ chặn sau khôi phục | Khoảng `released` của luật IoC bắt đầu từ 7 ngày trước, không từ lúc bật luật: việc đối chiếu lùi đã xét cả phần trước đó |
-| Đối chiếu lùi | Việc `gap` lý do `ioc`, chạy ở goroutine quét bù, chỉ với các giá trị trong `ioc_retro` còn hiệu lực. Khoảng trống lý do khác của luật này (lỗi, quá trần, gỡ chặn, tạm dừng, quét lại) dùng cả danh sách đang hiệu lực. Khoảng `overflow` sinh ra từ việc đối chiếu lùi chép các dòng `ioc_retro` của việc mẹ. Không ghi `expired` cho phần quá hạn lưu, vì 7 ngày là mức tối đa chứ không phải cam kết đủ 7 ngày. Không tính vào "còn X giờ chưa quét" |
+| Đối chiếu lùi | Việc `gap` lý do `ioc`, chạy ở goroutine quét bù, chỉ với các giá trị trong `ioc_retro` còn hiệu lực. Khoảng trống lý do khác của luật này (lỗi, quá trần, gỡ chặn, tạm dừng, quét lại) dùng cả danh sách đang hiệu lực. Khoảng `overflow` sinh ra từ việc đối chiếu lùi chép các dòng `ioc_retro` của việc mẹ, và chỉ gộp với khoảng có cùng tập giá trị, không thì giá trị này bị tìm ở đoạn của giá trị kia hay không được tìm. Không ghi `expired` cho phần quá hạn lưu, vì 7 ngày là mức tối đa chứ không phải cam kết đủ 7 ngày. Không tính vào "còn X giờ chưa quét" |
 
 Số câu một instance chạy cùng lúc ở kho tăng từ 5 lên 6, nên trần của `edr_detection` tăng từ 12 lên 14 để hai instance còn chỗ cho lệnh `seed` và câu bị bỏ dở.
 
@@ -405,7 +405,7 @@ message IocImportSummary {
 Trang `/ioc`, ba phần: **Danh sách**, **IoC**, **Loại trừ**. Read-only thấy cả ba, không có nút sửa.
 
 - **Nhập tệp**: chọn danh sách có sẵn hoặc đặt tên mới, chọn tệp, bấm **Kiểm tệp**. Tệp sai thì hiện bảng lỗi theo số dòng của tệp. Tệp đúng thì hiện số thêm, giữ, bỏ và bấm **Nhập**. Bỏ quá nửa danh sách đang có thì phải gõ lại tên danh sách.
-- **Đối chiếu lùi** hiện ngay ở danh sách: "Đang tìm trong 7 ngày qua: đã xong 3 ngày", xong thì "Đã tìm hết 7 ngày qua" kèm liên kết tới cảnh báo nguồn IoC.
+- **Đối chiếu lùi** hiện ngay ở danh sách: "Đang tìm trong 7 ngày qua: đã xong 3 ngày", xong thì "Đã tìm hết 7 ngày qua" kèm liên kết tới cảnh báo nguồn IoC. Còn đoạn đang chờ người quyết (thường là `overflow`) thì danh sách ghi "Có đoạn chờ quyết", dẫn sang trang luật, thay vì báo đã xong. `GET /ioc/lists` trả `retro_remaining_seconds` (phần còn lại của việc dài nhất còn phải tìm giá trị của danh sách) và `retro_incomplete`; trang đọc lại mỗi 5 giây khi còn việc đang làm. Đoạn đã bỏ qua là quyết định của người, không nhắc lại.
 - Từ cảnh báo nguồn IoC mở được IoC tương ứng, và có nút **Thu hồi hoặc loại trừ** với hai lựa chọn của mục 3.4.
 - Luật "Đối chiếu IoC" hiện ở trang Luật như luật hệ thống, có liên kết sang trang IoC thay cho câu truy vấn.
 
@@ -496,6 +496,11 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 - Cột `ioc_keys` (migration `00004_doi_chieu_ioc.sql`). Khoá Go gửi đi bằng khoá kho tính trên mọi loại giá trị; hai giá trị khác nhau cùng khoá không thành kết quả.
 - Câu đối chiếu thật ở `internal/eventread/ioc.go`. Khác bản nháp mục 5.2: kho trả một dòng cho mỗi sự kiện kèm mảng giá trị khớp, Go tách thành từng cặp (sự kiện, IoC) thay cho `arrayJoin`; trần kết quả tính trên cả số sự kiện và số cặp.
 - Với 50.000 IoC đang hiệu lực, luật SOC và cảnh báo IoC đều ra trong 10 giây.
+
+**Đã chạy ở ticket 42 (24/12/2026)**, trên ClickHouse 26.3.77.6 và PostgreSQL 16 bằng test tích hợp, cùng Playwright cho trang IoC:
+
+- Đối chiếu lùi của mục 3.4 và 5.1: sự kiện 6 ngày trước ra cảnh báo, 8 ngày trước thì không; chỉ giá trị mới có hiệu lực được tìm; thu hồi giữa chừng; luật tạm dừng thì chờ; nhập khi sự kiện đang tới không sót, không lặp; Detection engine khởi động lại thì làm tiếp.
+- Khoảng `released` của luật IoC bắt đầu từ 7 ngày trước; khoảng `overflow` của việc lùi giữ đúng tập giá trị.
 
 **Đã chạy ở ticket 41 (24/12/2026)**, trên ClickHouse 26.3.77.6 và PostgreSQL 16 bằng test tích hợp:
 

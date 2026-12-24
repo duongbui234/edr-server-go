@@ -4,6 +4,7 @@ package integration
 // cổng gRPC, sự kiện trong kho, làn IoC của engine, outbox rồi topic alert.
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -103,6 +104,28 @@ func byIndicator(t *testing.T, messages []alertcontract.Message, agent string) m
 	return out
 }
 
+// waitIoc chờ tới khi cảnh báo IoC về các bản cài agents cộng đủ want sự kiện, rồi trả các bản
+// tin đó. Không dùng waitCount: mọi lab dùng chung topic alert, và luật IoC ở lab nào cũng cùng
+// một ID, nên phải lọc theo bản cài của test.
+func (l *engineLab) waitIoc(t *testing.T, want int64, agents ...string) []alertcontract.Message {
+	t.Helper()
+	for deadline := time.Now().Add(45 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		var mine []alertcontract.Message
+		var total int64
+		all := l.alerts(t, ledger.IocRuleID)
+		for _, agent := range agents {
+			for _, m := range aboutAgent(all, agent) {
+				mine, total = append(mine, m), total+m.Count
+			}
+		}
+		if total >= want {
+			require.Equal(t, want, total, "số sự kiện trong các bản tin")
+			return mine
+		}
+		require.True(t, time.Now().Before(deadline), "mới có %d sự kiện trong cảnh báo, cần %d", total, want)
+	}
+}
+
 // Chạy một tệp có mã băm trong danh sách và kết nối tới một IP trong danh sách: hai cảnh báo
 // nguồn IoC, mã băm mức Cao, IP mức Trung bình, tệp nhập ghi mức khác thì theo tệp. Phát lại
 // sự kiện không tăng số lần, và dịch vụ dừng qua lúc IoC hết hạn vẫn báo đủ sự kiện trước
@@ -120,7 +143,8 @@ func TestEngineAlertsOnNewIocMatches(t *testing.T) {
 	rows := []eventStoreRow{fileRow(agent, 1, strings.ToUpper(file)), connectionRow(agent, 2, address), fileRow(agent, 3, critical)}
 	store.insertAsSink(t, rows...)
 
-	messages := lab.waitCount(t, ledger.IocRuleID, 3)
+	marker := uuid.NewString()
+	messages := lab.waitIoc(t, 3, agent, marker)
 	got := byIndicator(t, messages, agent)
 	require.Len(t, got, 3)
 	for value, severity := range map[string]int{
@@ -151,9 +175,8 @@ func TestEngineAlertsOnNewIocMatches(t *testing.T) {
 
 	// Ghi lại đúng các sự kiện đó, rồi một sự kiện khác làm mốc: chỉ sự kiện mới được báo.
 	store.insertAsSink(t, rows...)
-	marker := uuid.NewString()
 	store.insertAsSink(t, connectionRow(marker, 1, address))
-	messages = lab.waitCount(t, ledger.IocRuleID, 4)
+	messages = lab.waitIoc(t, 4, agent, marker)
 	require.Len(t, aboutAgent(messages, agent), 3, "phát lại không sinh bản tin mới")
 
 	// Dịch vụ dừng trước khi IoC hết hạn và chạy lại sau đó.
@@ -164,12 +187,12 @@ func TestEngineAlertsOnNewIocMatches(t *testing.T) {
 	require.True(t, time.Now().Before(expires.Add(-time.Second)), "sự kiện phải vào kho trước khi IoC hết hạn")
 	require.Eventually(t, func() bool { return time.Now().After(expires.Add(time.Second)) }, 15*time.Second, 200*time.Millisecond)
 	lab.start(t)
-	messages = lab.waitCount(t, ledger.IocRuleID, 5)
+	messages = lab.waitIoc(t, 5, agent, marker)
 	require.Len(t, byIndicator(t, messages, agent)[short], 1)
 
 	// Sự kiện vào kho sau hạn thì không còn được đối chiếu; sự kiện mốc cho biết lượt quét đã qua.
 	store.insertAsSink(t, fileRow(marker, 2, short), fileRow(marker, 3, file))
-	messages = lab.waitCount(t, ledger.IocRuleID, 6)
+	messages = lab.waitIoc(t, 6, agent, marker)
 	require.Len(t, byIndicator(t, messages, marker), 2)
 	require.NotContains(t, byIndicator(t, messages, marker), short)
 }
@@ -198,7 +221,7 @@ func TestFullIocListDoesNotDelayOtherRules(t *testing.T) {
 
 	lab.waitCount(t, soc, 1)
 	require.Less(t, time.Since(start), 10*time.Second, "luật SOC bị trễ")
-	got := byIndicator(t, lab.waitCount(t, ledger.IocRuleID, 1), agent)
+	got := byIndicator(t, lab.waitIoc(t, 1, agent), agent)
 	require.Len(t, got[last], 1)
 	require.Less(t, time.Since(start), 10*time.Second, "IoC khớp tới muộn")
 }
@@ -245,4 +268,133 @@ func TestNoisyIocDoesNotSilenceOtherIndicators(t *testing.T) {
 	// Máy mới đụng tới IoC ồn sau đó vẫn có cảnh báo.
 	late := uuid.NewString()
 	lab.caughtUp(t, ledger.IocRuleID, connectionRow(late, 1, noisy))
+}
+
+// oldRow dựng một kết nối tới ip đã vào kho ago trước đây, để ghi thẳng bảng events: đường của
+// Event sink luôn đặt giờ ghi kho là lúc này.
+func oldRow(agent string, seq int64, ip string, ago time.Duration) scanRow {
+	at := formatStoreTime(time.Now().Add(-ago))
+	row := scanRow{
+		eventStoreRow: connectionRow(agent, seq, ip),
+		IngestTime:    at, AttemptID: uuid.NewString(), ExpiresAt: formatStoreTime(time.Now().Add(24 * time.Hour)),
+	}
+	row.Time, row.ReceivedAt = at, at
+	return row
+}
+
+// retroDone chờ tới khi mọi việc đối chiếu lùi của lab xong.
+func (l *engineLab) retroDone(t *testing.T) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var left int
+		err := l.db.QueryRowContext(t.Context(), `SELECT count(*) FROM scan_task WHERE reason = 'ioc' AND state = 'active'`).Scan(&left)
+		return err == nil && left == 0
+	}, 60*time.Second, 100*time.Millisecond, "đối chiếu lùi chưa xong")
+}
+
+const day = 24 * time.Hour
+
+// Nhập một IoC thì sự kiện 6 ngày trước thành cảnh báo, sự kiện 8 ngày trước thì không
+// (ticket 42).
+func TestImportedIndicatorIsSearchedSevenDaysBack(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.seedIocRule(t)
+	address := randomIP(t)
+	recent, ancient := uuid.NewString(), uuid.NewString()
+	(&scanLab{eventStore: store}).put(t, oldRow(recent, 1, address, 6*day), oldRow(ancient, 1, address, 8*day))
+	lab.start(t)
+
+	lab.importIocs(t, "Báo cáo muộn", "value", address)
+
+	lab.retroDone(t)
+	messages := lab.waitIoc(t, 1, recent, ancient)
+	require.Len(t, byIndicator(t, messages, recent)[address], 1)
+	require.Empty(t, byIndicator(t, messages, ancient))
+}
+
+// Nhập đúng lúc sự kiện đang tới: phần lùi và lượt quét mới phủ kín, mỗi sự kiện được tính
+// đúng một lần (ticket 42).
+func TestImportWhileEventsArriveMissesNothing(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.seedIocRule(t)
+	lab.start(t)
+	address, agent := randomIP(t), uuid.NewString()
+
+	stop, sent := make(chan struct{}), make(chan int64, 1)
+	go func() { // Ghi đều đặn như Event sink, trước, trong và sau lúc nhập.
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		var n int64
+		for {
+			select {
+			case <-stop:
+				sent <- n
+				return
+			case <-tick.C:
+				if err := store.insertRows(t.Context(), connectionRow(agent, n+1, address)); err != nil {
+					t.Error(err)
+					sent <- n
+					return
+				}
+				n++
+			}
+		}
+	}()
+	before := time.After(time.Second)
+	<-before
+	lab.importIocs(t, "Giữa dòng chảy", "value", address)
+	after := time.After(time.Second)
+	<-after
+	close(stop)
+
+	total := <-sent
+	require.Greater(t, total, int64(20), "phải có sự kiện cả trước lẫn sau lúc nhập")
+	lab.retroDone(t)
+	// Đếm ở sổ khớp: bản tin cập nhật của cùng cảnh báo còn chờ hết cooldown.
+	require.Eventually(t, func() bool {
+		var stored int64
+		err := lab.db.QueryRowContext(t.Context(), `SELECT count(*) FROM rule_match WHERE rule_id = $1 AND scope = 'alert:' || $2`,
+			ledger.IocRuleID, address).Scan(&stored)
+		return err == nil && stored == total
+	}, 45*time.Second, 100*time.Millisecond, "thiếu sự kiện giữa phần lùi và phần quét mới")
+}
+
+// Detection engine dừng giữa đối chiếu lùi rồi chạy lại: làm tiếp từ lát dở, không báo lặp
+// (ticket 42). Khoá bảng rule_match để lượt ghi đầu tiên đứng lại đúng giữa chừng.
+func TestRetroContinuesAfterTheEngineRestarts(t *testing.T) {
+	t.Parallel()
+	store := requireEventSink(t).store
+	lab := newEngineLab(t, store)
+	lab.pauseForwardRules(t) // Trước khi tạo luật IoC: chỉ luật chuyển thẳng bị tạm dừng.
+	lab.seedIocRule(t)
+	address, agent := randomIP(t), uuid.NewString()
+	(&scanLab{eventStore: store}).put(t, oldRow(agent, 1, address, 5*day), oldRow(agent, 2, address, day))
+	stop := lab.start(t)
+
+	lock, err := lab.db.BeginTx(context.WithoutCancel(t.Context()), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Rollback() }) // Đã rollback ở dưới thì lời gọi này không làm gì.
+	_, err = lock.ExecContext(t.Context(), `LOCK TABLE rule_match IN EXCLUSIVE MODE`)
+	require.NoError(t, err)
+	lab.importIocs(t, "Dở dang", "value", address)
+	require.Eventually(t, func() bool { // Engine đang đứng ở câu ghi sổ khớp.
+		var waiting int
+		return lab.db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%INSERT INTO rule_match%'`).Scan(&waiting) == nil && waiting > 0
+	}, 60*time.Second, 100*time.Millisecond)
+	stop()
+	require.NoError(t, lock.Rollback())
+	var progressed bool // Mốc của việc lùi đã qua phần không có kết quả.
+	require.NoError(t, lab.db.QueryRowContext(t.Context(),
+		`SELECT scan_from > scan_to - interval '7 days' FROM scan_task WHERE reason = 'ioc'`).Scan(&progressed))
+	require.True(t, progressed)
+
+	lab.start(t)
+
+	lab.retroDone(t)
+	lab.waitIoc(t, 2, agent) // Hai ngày phát sinh khác nhau nên hai cảnh báo, mỗi cảnh báo một lần.
 }
