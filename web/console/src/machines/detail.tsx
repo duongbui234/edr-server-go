@@ -3,6 +3,7 @@ import { RefreshCw, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ApiError, apiErrorMessage } from "../api";
+import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
@@ -120,9 +121,14 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
         ["Hệ điều hành", detail.os_version || "Chưa có"],
         ["Phiên bản Agent", detail.agent_version || "Chưa có"],
       ]} />
-      {/* Gồm cả cảnh báo của các bản cài cũ khi Máy đã cài lại Agent, và cả cảnh báo đã đóng. */}
-      <Link className={buttonVariants({ variant: "outline" })}
-        to={`/alerts?${new URLSearchParams({ machine_id: detail.machine_id, status: "all" })}`}>Cảnh báo của Máy này</Link>
+      <div className="flex flex-wrap gap-2">
+        {/* Gồm cả cảnh báo của các bản cài cũ khi Máy đã cài lại Agent, và cả cảnh báo đã đóng. */}
+        <Link className={buttonVariants({ variant: "outline" })}
+          to={`/alerts?${new URLSearchParams({ machine_id: detail.machine_id, status: "all" })}`}>Cảnh báo của Máy này</Link>
+        {/* Kiểm toán ghi theo bản cài, nên đây là lịch sử của bản cài hiện hành; bản cài cũ tra bằng Agent ID. */}
+        {detail.agent_id && <AuditHistoryLink className={buttonVariants({ variant: "outline" })} objectType="agent"
+          objectID={detail.agent_id} />}
+      </div>
     </section>
     <section>
       <h3>Kết nối</h3>

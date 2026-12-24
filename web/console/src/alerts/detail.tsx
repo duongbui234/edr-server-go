@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
+import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
@@ -43,7 +44,9 @@ function AlertRecord({ detail, groups, actions }: { detail: Detail; groups: Grou
         <Link className="block text-primary underline" to={`/rules/${detail.rule_id}`}>Mở luật này</Link>}
       <Link className="block text-primary underline" to={`/alerts?${new URLSearchParams({ rule_id: detail.rule_id, status: "all" })}`}>
         Cảnh báo cùng luật này</Link></>],
-    ["ID cảnh báo", <code>{detail.alert_id}</code>],
+    ["ID cảnh báo", <><code>{detail.alert_id}</code>
+      {/* Ai đã đổi gì trên cảnh báo này, kể cả lần mở bị từ chối. Chỉ Administrator thấy. */}
+      <AuditHistoryLink className="block text-primary underline" objectType="alert" objectID={detail.alert_id} /></>],
   ];
   return <>
     <section aria-labelledby="alert-title" className="space-y-4 rounded-lg border border-border bg-card p-4">
