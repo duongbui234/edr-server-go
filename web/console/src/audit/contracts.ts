@@ -81,6 +81,23 @@ export function auditExportErrorMessage(error: unknown): string {
   return "Chưa xuất được. Vui lòng thử lại.";
 }
 
+// Loại đối tượng có liên kết lịch sử: đúng object_type mà Alert Management, Detection engine, Agent Management
+// và Identity & Access ghi. agent là một bản cài, nhận theo Agent ID.
+export type AuditObjectType = "alert" | "rule" | "agent" | "user";
+
+// Liên kết từ một đối tượng nhìn lại 365 ngày, đúng thời hạn lưu kiểm toán (04.3 mục 12.2).
+const historyMilliseconds = 365 * 24 * 60 * 60 * 1000;
+
+// Đường dẫn trang Kiểm toán đã lọc theo một đối tượng (06.23 mục 8.7). Phải gửi from, vì thiếu nó API chỉ tra
+// 24 giờ.
+//
+// - objectType, objectID: đối tượng cần xem.
+// - now: giờ hiện tại của trình duyệt, tính bằng mili giây.
+export function auditHistoryPath(objectType: AuditObjectType, objectID: string, now: number): `/${string}` {
+  const from = new Date(now - historyMilliseconds).toISOString();
+  return `/audit?${new URLSearchParams({ object_type: objectType, object_id: objectID, from })}`;
+}
+
 // Đường dẫn đọc một trang của kho gom.
 //
 // - page:   địa chỉ trang đang xem. Chỉ tham số bộ lọc được chuyển đi: API trả 400 cho tham số lạ, lặp

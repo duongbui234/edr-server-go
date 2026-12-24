@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
-import { auditActor, auditErrorMessage, auditExportBody, auditExportErrorMessage, auditListPath, auditPageSchema } from "./contracts";
+import {
+  auditActor, auditErrorMessage, auditExportBody, auditExportErrorMessage, auditHistoryPath, auditListPath, auditPageSchema,
+} from "./contracts";
 
 // Mốc đầy đủ khi còn một nơi chưa gửi mốc.
 const completeness = {
@@ -69,5 +71,12 @@ describe("hợp đồng trang Kiểm toán", () => {
     expect(auditErrorMessage(new ApiError(503, "TEMPORARILY_UNAVAILABLE"))).toMatch(/^Chưa đọc được nhật ký kiểm toán\./);
     expect(auditErrorMessage(new ApiError(400, "INVALID_REQUEST"))).toBe("Bộ lọc trên địa chỉ trang không hợp lệ. Hãy bấm “Đặt lại”.");
     expect(auditErrorMessage(new ApiError(403, "FORBIDDEN"))).toBe("Bạn không có quyền thực hiện thao tác này.");
+  });
+});
+
+describe("auditHistoryPath", () => {
+  it("lọc đúng một đối tượng trong 365 ngày tính tới lúc dựng liên kết", () => {
+    expect(auditHistoryPath("user", "aaf55c44-85fa-4e20-9ab0-69b04c48350a", Date.parse("2026-12-24T03:00:00Z")))
+      .toBe("/audit?object_type=user&object_id=aaf55c44-85fa-4e20-9ab0-69b04c48350a&from=2025-12-24T03%3A00%3A00.000Z");
   });
 });

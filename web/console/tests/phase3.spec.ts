@@ -177,6 +177,18 @@ test("Phase 3 · certutil ba lần thành một cảnh báo số lần 3, SOC An
     await expect(socPage.getByRole("region", { name: "Lịch sử trạng thái" })).toContainText("p3-soc");
     const alertID = new URL(socPage.url()).pathname.split("/").at(-1)!;
 
+    // Administrator đi từ cảnh báo tới lịch sử của nó và thấy lượt đổi (06.23 mục 8.7). SOC Analyst không thấy
+    // liên kết. Bản ghi của Alert Management đi qua topic audit nên tới kho gom chậm vài giây.
+    await expect(socPage.getByRole("link", { name: "Lịch sử kiểm toán" })).toHaveCount(0);
+    await page.goto(`/alerts/${alertID}`);
+    await page.getByRole("link", { name: "Lịch sử kiểm toán" }).click();
+    await expect(page).toHaveURL(new RegExp(`/audit\\?object_type=alert&object_id=${alertID}&from=`));
+    await expect(async () => {
+      await page.getByRole("button", { name: "Làm mới" }).click();
+      await expect(page.getByRole("region", { name: "Bản ghi kiểm toán" }).getByRole("row")
+        .filter({ hasText: "alert.set_status" }).filter({ hasText: "p3-soc" })).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+
     // Từ cảnh báo mở được luật đã sinh ra nó, với đúng truy vấn đang chạy.
     await socPage.getByRole("link", { name: "Mở luật này" }).click();
     await expect(socPage.getByRole("heading", { name: "Chi tiết luật" })).toBeVisible();

@@ -1057,3 +1057,22 @@ test("duyệt thay thế ở tab khác không chuyển hộp thu hồi đang m�
   await expect(revocation).toBeHidden();
   expect(revokes).toEqual([]);
 });
+
+// Máy lọc theo bản cài hiện hành, là ID mà Agent Management ghi ở đối tượng "agent" (06.23 mục 8.7).
+test("chỉ Administrator thấy liên kết tới lịch sử kiểm toán của Máy", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-24T03:00:00.000Z"));
+  await authenticate(page, "administrator");
+  await page.route(/\/api\/v1\/enrollment-requests(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [first], groups, next_cursor: null } }));
+  await page.route(`**/api/v1/machines/${first.machine_id}`, (route) => route.fulfill({ json: detail(first, "1a2b") }));
+  await page.goto("/machines");
+  await page.getByRole("button", { name: /KT-05 · ID Máy/ }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Lịch sử kiểm toán" }))
+    .toHaveAttribute("href", `/audit?object_type=agent&object_id=${first.agent_id}&from=2025-12-24T03%3A00%3A00.000Z`);
+
+  await authenticate(page, "read_only");
+  await page.reload();
+  await page.getByRole("button", { name: /KT-05 · ID Máy/ }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Cảnh báo của Máy này" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Lịch sử kiểm toán" })).toHaveCount(0);
+});

@@ -235,6 +235,9 @@ test("quản lý tài khoản từ ngăn chi tiết của màn Người dùng", 
   });
 
   await page.goto("/users");
+  // Mỗi dòng tài khoản dẫn tới lịch sử kiểm toán của chính tài khoản đó (06.23 mục 8.7).
+  await expect(page.getByRole("link", { name: "Lịch sử kiểm toán của analyst1" }))
+    .toHaveAttribute("href", new RegExp(`^/audit\\?object_type=user&object_id=${analyst.user_id}&from=`));
   await page.getByRole("button", { name: "Quản lý analyst1" }).click();
   const panel = page.getByRole("complementary", { name: "analyst1" });
   await panel.getByLabel("Vai trò").selectOption("read_only");

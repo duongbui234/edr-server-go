@@ -310,7 +310,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.8 Đăng nhập, phân quyền, kiểm toán
 
-**Hiện trạng:** đã có bước 1–13. Bước 14 (Phase 3) đã có kho gom, topic `audit` và trang `/audit` với bản ghi của cả sáu nơi ghi (bản ghi của công cụ DLQ tới sau mỗi lần chạy lệnh); bốn service gửi mốc đầy đủ và trang hiện dữ liệu đầy đủ tới lúc nào; Administrator xuất được bộ lọc đang xem ra CSV; phiên bỏ không quá hạn được Identity & Access đóng mỗi phút và có bản ghi `session.expire`. Chi tiết: [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md).
+**Hiện trạng:** đã có bước 1–13. Bước 14 (Phase 3) đã có kho gom, topic `audit` và trang `/audit` với bản ghi của cả sáu nơi ghi (bản ghi của công cụ DLQ tới sau mỗi lần chạy lệnh); bốn service gửi mốc đầy đủ và trang hiện dữ liệu đầy đủ tới lúc nào; Administrator xuất được bộ lọc đang xem ra CSV, và đi từ cảnh báo, luật, Máy, tài khoản tới lịch sử kiểm toán của nó; phiên bỏ không quá hạn được Identity & Access đóng mỗi phút và có bản ghi `session.expire`. Chi tiết: [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
