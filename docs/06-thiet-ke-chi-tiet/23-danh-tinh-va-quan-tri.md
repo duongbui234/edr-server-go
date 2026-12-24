@@ -80,6 +80,8 @@
 
 **Thay đổi 24/12/2026** Ticket 33 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [LLD 9.9 mục 8 và 10](09-09-tra-cuu-nang-cao.md): xuất tệp chạy nền. Sửa theo: mục 3 (đoạn "Phạm vi sau khôi phục", danh sách tuyến và ba RPC trong khối Protobuf Event Search); giải quyết phần "danh tính của tác vụ xuất" của dòng 22/12/2026. Chưa sửa theo: tuyến huỷ, sửa ở ticket 34.
 
+**Thay đổi 24/12/2026** Ticket 34 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [LLD 9.9 mục 8.4 và 10](09-09-tra-cuu-nang-cao.md): huỷ việc xuất và xoá tệp. Sửa theo: mục 3 (danh sách tuyến, RPC `CancelExport` trong khối Protobuf Event Search); giải quyết phần "tuyến huỷ" của dòng ticket 33. Chưa sửa theo: không.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -237,7 +239,7 @@ Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-man
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
 - `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Tuyến tìm, truy vấn đã lưu và xuất tệp cũng nhận tối đa 64 KiB. Các tuyến khác giữ mức 8 KiB.
-- Tra cứu nâng cao (Phase 3, Đợt 5; đã chạy `POST /events/search`, bốn tuyến truy vấn đã lưu, tạo, liệt kê và tải tệp xuất; huỷ tệp và cây tiến trình chưa): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}?version=` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
+- Tra cứu nâng cao (Phase 3, Đợt 5; đã chạy `POST /events/search`, bốn tuyến truy vấn đã lưu, bốn tuyến tệp xuất; cây tiến trình chưa): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}?version=` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
 
 ### Protobuf: API Gateway ↔ Event Search
 
@@ -300,10 +302,17 @@ service EventSearchService {
   // UNAVAILABLE.
   rpc ListExports(ListExportsRequest) returns (ListExportsResponse);
   // DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
-  // data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED;
+  // data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED,
+  // kèm EXPORT_SCOPE_CHANGED khi phạm vi nhóm hiện tại không bao trùm lúc tạo tệp;
   // NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
-  // chưa xong hay đã hỏng (EXPORT_NOT_READY); UNAVAILABLE.
+  // chưa xong hay đã hỏng (EXPORT_NOT_READY), hoặc phạm vi bị chặn đã rộng hơn lúc dựng
+  // tệp (EXPORT_STALE: tệp bị xoá, lượt thành failed); UNAVAILABLE.
   rpc DownloadExport(DownloadExportRequest) returns (stream DownloadExportResponse);
+  // CancelExport huỷ một lượt chưa xong, hoặc xoá tệp của lượt đã xong (LLD 9.9 mục 8.4):
+  // lượt thành cancelled, phần tệp bị xoá, kiểm toán events.export_cancel. Lượt đã failed
+  // hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
+  // UNAVAILABLE.
+  rpc CancelExport(CancelExportRequest) returns (CancelExportResponse);
 }
 
 // Một lượt đọc: danh tính đã kiểm, ảnh chụp chặn và đúng một loại truy vấn.
@@ -427,7 +436,9 @@ message ExportJob {
   string time_basis = 5; // event hoặc received.
   string format = 6; // csv hoặc jsonl.
   string state = 7; // queued, running, done, failed hoặc cancelled.
-  string reason = 8; // Mã lý do khi failed, ví dụ EXPORT_TOO_LARGE.
+  // Mã lý do khi failed, ví dụ EXPORT_TOO_LARGE; hoặc EXPORT_SCOPE_CHANGED trên lượt
+  // done mà phạm vi nhóm hiện tại của người gọi không còn tải được.
+  string reason = 8;
   int64 row_count = 9; // Số sự kiện đã ghi vào tệp.
   google.protobuf.Timestamp created_at = 10;
   google.protobuf.Timestamp expires_at = 11; // Vắng khi việc chưa kết thúc.
@@ -453,6 +464,13 @@ message ListExportsResponse {
 message DownloadExportRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Chỉ chủ việc tải được.
   string job_id = 2;
+}
+message CancelExportRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Chỉ chủ việc huỷ được.
+  string job_id = 2;
+}
+message CancelExportResponse {
+  ExportJob job = 1; // Trạng thái sau khi huỷ.
 }
 message DownloadExportResponse {
   ExportJob job = 1; // Chỉ có ở phần đầu.

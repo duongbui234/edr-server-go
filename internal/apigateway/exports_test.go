@@ -24,14 +24,15 @@ import (
 
 const exportID = "7a1f3c52-9d84-4b6e-a1c5-0e2f8b7d6a91"
 
-// exportSearch giả ba RPC xuất tệp của Event Search.
+// exportSearch giả bốn RPC xuất tệp của Event Search.
 type exportSearch struct {
 	es.EventSearchServiceClient // Nhúng để các RPC khác vẫn thoả interface.
 
 	created  *es.CreateExportRequest
 	listed   *es.ListExportsRequest
 	download *es.DownloadExportRequest
-	err      error // Lỗi CreateExport và ListExports trả thay cho kết quả.
+	canceled *es.CancelExportRequest
+	err      error // Lỗi CreateExport, ListExports và CancelExport trả thay cho kết quả.
 
 	parts     []*es.DownloadExportResponse // Các phần DownloadExport gửi, theo thứ tự.
 	streamErr error                        // Lỗi sau phần cuối; nil là luồng kết thúc bình thường.
@@ -78,6 +79,14 @@ func (c *exportSearch) DownloadExport(ctx context.Context, in *es.DownloadExport
 		c.deadline = time.Until(until)
 	}
 	return &downloadParts{parts: c.parts, err: c.streamErr}, nil
+}
+
+func (c *exportSearch) CancelExport(_ context.Context, in *es.CancelExportRequest, _ ...grpc.CallOption) (*es.CancelExportResponse, error) {
+	c.canceled = in
+	if c.err != nil {
+		return nil, c.err
+	}
+	return &es.CancelExportResponse{Job: exportSample("cancelled", "csv")}, nil
 }
 
 // downloadParts là luồng giả trả lần lượt parts rồi err, hoặc io.EOF khi err là nil.
@@ -162,6 +171,13 @@ func TestExportRoutes(t *testing.T) {
 		 "time_basis":"event","format":"jsonl","state":"failed","reason":"EXPORT_TOO_LARGE","row_count":0,
 		 "created_at":"2026-12-24T08:06:00.005Z","expires_at":"2026-12-24T08:07:00.005Z"}]}`, w.Body.String())
 	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.listed.GetActor().GetUserId())
+
+	// Huỷ hay xoá tệp: không có thân, trả việc sau khi huỷ.
+	w = callExport(t, client, http.MethodPost, "/api/v1/events/exports/"+exportID+"/cancel", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"state":"cancelled"`)
+	require.Equal(t, exportID, client.canceled.GetJobId())
+	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.canceled.GetActor().GetUserId())
 }
 
 // Tải tệp ghép đúng các phần, đặt tên và loại theo việc, và nới hạn ghi của riêng tuyến
@@ -216,6 +232,7 @@ func TestExportRoutesMapErrors(t *testing.T) {
 		&es.QueryProblem{Reason: "STATS_NOT_EXPORTABLE", Offset: 2, Length: 5, Message: "bỏ phần stats"})
 	require.NoError(t, err)
 	file := "/api/v1/events/exports/" + exportID + "/file"
+	cancelPath := "/api/v1/events/exports/" + exportID + "/cancel"
 	for name, c := range map[string]struct {
 		rpc          error
 		method, path string
@@ -231,13 +248,19 @@ func TestExportRoutesMapErrors(t *testing.T) {
 		"tệp chưa xong":          {refusal(codes.FailedPrecondition, "EXPORT_NOT_READY"), http.MethodGet, file, http.StatusConflict, "EXPORT_NOT_READY"},
 		"tải khi vai trò sai":    {status.Error(codes.PermissionDenied, "x"), http.MethodGet, file, http.StatusForbidden, "FORBIDDEN"},
 		"tải khi kho dừng":       {status.Error(codes.Unavailable, "x"), http.MethodGet, file, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE"},
+		"kho tệp đầy":            {refusal(codes.ResourceExhausted, "EXPORT_STORAGE_FULL"), http.MethodPost, "", http.StatusServiceUnavailable, "EXPORT_STORAGE_FULL"},
+		"tệp đã hết an toàn":     {refusal(codes.FailedPrecondition, "EXPORT_STALE"), http.MethodGet, file, http.StatusConflict, "EXPORT_STALE"},
+		"quyền nhóm đã hẹp hơn":  {refusal(codes.PermissionDenied, "EXPORT_SCOPE_CHANGED"), http.MethodGet, file, http.StatusForbidden, "EXPORT_SCOPE_CHANGED"},
+		"huỷ việc không có":      {status.Error(codes.NotFound, "x"), http.MethodPost, cancelPath, http.StatusNotFound, "NOT_FOUND"},
+		"huỷ khi vai trò sai":    {status.Error(codes.PermissionDenied, "x"), http.MethodPost, cancelPath, http.StatusForbidden, "FORBIDDEN"},
+		"huỷ khi dừng":           {status.Error(codes.Unavailable, "x"), http.MethodPost, cancelPath, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE"},
 	} {
 		client := &exportSearch{err: c.rpc, streamErr: c.rpc}
 		path, body := c.path, ""
 		if path == "" {
 			path = "/api/v1/events/exports"
 		}
-		if c.method == http.MethodPost {
+		if c.method == http.MethodPost && path != cancelPath {
 			body = exportBody
 		}
 		w := callExport(t, client, c.method, path, body)
@@ -258,6 +281,9 @@ func TestExportRoutesRejectMalformedRequests(t *testing.T) {
 		"tham số lạ khi xem": {http.MethodGet, "/api/v1/events/exports?owner=all", ""},
 		"tham số lạ khi tải": {http.MethodGet, file + "?inline=1", ""},
 		"ID không phải UUID": {http.MethodGet, "/api/v1/events/exports/1/file", ""},
+		"huỷ ID sai":         {http.MethodPost, "/api/v1/events/exports/1/cancel", ""},
+		"huỷ kèm tham số":    {http.MethodPost, "/api/v1/events/exports/" + exportID + "/cancel?force=1", ""},
+		"huỷ kèm thân":       {http.MethodPost, "/api/v1/events/exports/" + exportID + "/cancel", `{"all":true}`},
 	} {
 		client := &exportSearch{}
 		w := callExport(t, client, request[0], request[1], request[2])
@@ -265,5 +291,6 @@ func TestExportRoutesRejectMalformedRequests(t *testing.T) {
 		require.Nil(t, client.created, name)
 		require.Nil(t, client.listed, name)
 		require.Nil(t, client.download, name)
+		require.Nil(t, client.canceled, name)
 	}
 }

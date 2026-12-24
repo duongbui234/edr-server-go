@@ -35,6 +35,7 @@ const (
 	EventSearchService_CreateExport_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/CreateExport"
 	EventSearchService_ListExports_FullMethodName      = "/edr.internal.eventsearch.v1.EventSearchService/ListExports"
 	EventSearchService_DownloadExport_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/DownloadExport"
+	EventSearchService_CancelExport_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/CancelExport"
 )
 
 // EventSearchServiceClient is the client API for EventSearchService service.
@@ -90,10 +91,17 @@ type EventSearchServiceClient interface {
 	// UNAVAILABLE.
 	ListExports(ctx context.Context, in *ListExportsRequest, opts ...grpc.CallOption) (*ListExportsResponse, error)
 	// DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
-	// data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED;
+	// data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED,
+	// kèm EXPORT_SCOPE_CHANGED khi phạm vi nhóm hiện tại không bao trùm lúc tạo tệp;
 	// NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
-	// chưa xong hay đã hỏng (EXPORT_NOT_READY); UNAVAILABLE.
+	// chưa xong hay đã hỏng (EXPORT_NOT_READY), hoặc phạm vi bị chặn đã rộng hơn lúc dựng
+	// tệp (EXPORT_STALE: tệp bị xoá, lượt thành failed); UNAVAILABLE.
 	DownloadExport(ctx context.Context, in *DownloadExportRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DownloadExportResponse], error)
+	// CancelExport huỷ một lượt chưa xong, hoặc xoá tệp của lượt đã xong (LLD 9.9 mục 8.4):
+	// lượt thành cancelled, phần tệp bị xoá, kiểm toán events.export_cancel. Lượt đã failed
+	// hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
+	// UNAVAILABLE.
+	CancelExport(ctx context.Context, in *CancelExportRequest, opts ...grpc.CallOption) (*CancelExportResponse, error)
 }
 
 type eventSearchServiceClient struct {
@@ -203,6 +211,16 @@ func (c *eventSearchServiceClient) DownloadExport(ctx context.Context, in *Downl
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type EventSearchService_DownloadExportClient = grpc.ServerStreamingClient[DownloadExportResponse]
 
+func (c *eventSearchServiceClient) CancelExport(ctx context.Context, in *CancelExportRequest, opts ...grpc.CallOption) (*CancelExportResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelExportResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_CancelExport_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EventSearchServiceServer is the server API for EventSearchService service.
 // All implementations must embed UnimplementedEventSearchServiceServer
 // for forward compatibility.
@@ -256,10 +274,17 @@ type EventSearchServiceServer interface {
 	// UNAVAILABLE.
 	ListExports(context.Context, *ListExportsRequest) (*ListExportsResponse, error)
 	// DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
-	// data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED;
+	// data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED,
+	// kèm EXPORT_SCOPE_CHANGED khi phạm vi nhóm hiện tại không bao trùm lúc tạo tệp;
 	// NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
-	// chưa xong hay đã hỏng (EXPORT_NOT_READY); UNAVAILABLE.
+	// chưa xong hay đã hỏng (EXPORT_NOT_READY), hoặc phạm vi bị chặn đã rộng hơn lúc dựng
+	// tệp (EXPORT_STALE: tệp bị xoá, lượt thành failed); UNAVAILABLE.
 	DownloadExport(*DownloadExportRequest, grpc.ServerStreamingServer[DownloadExportResponse]) error
+	// CancelExport huỷ một lượt chưa xong, hoặc xoá tệp của lượt đã xong (LLD 9.9 mục 8.4):
+	// lượt thành cancelled, phần tệp bị xoá, kiểm toán events.export_cancel. Lượt đã failed
+	// hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
+	// UNAVAILABLE.
+	CancelExport(context.Context, *CancelExportRequest) (*CancelExportResponse, error)
 	mustEmbedUnimplementedEventSearchServiceServer()
 }
 
@@ -296,6 +321,9 @@ func (UnimplementedEventSearchServiceServer) ListExports(context.Context, *ListE
 }
 func (UnimplementedEventSearchServiceServer) DownloadExport(*DownloadExportRequest, grpc.ServerStreamingServer[DownloadExportResponse]) error {
 	return status.Error(codes.Unimplemented, "method DownloadExport not implemented")
+}
+func (UnimplementedEventSearchServiceServer) CancelExport(context.Context, *CancelExportRequest) (*CancelExportResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelExport not implemented")
 }
 func (UnimplementedEventSearchServiceServer) mustEmbedUnimplementedEventSearchServiceServer() {}
 func (UnimplementedEventSearchServiceServer) testEmbeddedByValue()                            {}
@@ -473,6 +501,24 @@ func _EventSearchService_DownloadExport_Handler(srv interface{}, stream grpc.Ser
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type EventSearchService_DownloadExportServer = grpc.ServerStreamingServer[DownloadExportResponse]
 
+func _EventSearchService_CancelExport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelExportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).CancelExport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_CancelExport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).CancelExport(ctx, req.(*CancelExportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EventSearchService_ServiceDesc is the grpc.ServiceDesc for EventSearchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -511,6 +557,10 @@ var EventSearchService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListExports",
 			Handler:    _EventSearchService_ListExports_Handler,
+		},
+		{
+			MethodName: "CancelExport",
+			Handler:    _EventSearchService_CancelExport_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

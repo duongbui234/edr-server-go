@@ -1,7 +1,7 @@
 package eventsearch
 
-// Ba RPC của xuất tệp chạy nền (LLD 9.9 mục 8 và 10): tạo, liệt kê và tải. Phần đọc
-// kho và ghi tệp chạy nền nằm ở export_worker.go.
+// Bốn RPC của xuất tệp chạy nền (LLD 9.9 mục 8 và 10): tạo, liệt kê, tải và huỷ. Phần
+// đọc kho và ghi tệp chạy nền nằm ở export_worker.go.
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/pipe"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
@@ -53,6 +55,42 @@ func scanExport(row interface{ Scan(...any) error }, extra ...any) (*es.ExportJo
 		job.ExpiresAt = timestamppb.New(expires.Time)
 	}
 	return job, nil
+}
+
+// ExportConfig là phần cấu hình xuất tệp mà cả RPC lẫn worker dùng.
+type ExportConfig struct {
+	// Holds lấy phạm vi đang bị chặn từ Agent Management, để lúc tải so lại với phạm vi
+	// đã dùng khi dựng tệp. Nil thì không cho tải: thà từ chối còn hơn đưa ra dữ liệu có
+	// thể vừa bị chặn.
+	Holds func(context.Context) (eventread.Holds, error)
+	// MaxBytes là trần tổng cỡ sau nén của mọi tệp; 0 là contract.MaxExportBytes.
+	MaxBytes int64
+	// TTL là thời gian giữ một việc sau khi nó kết thúc; 0 là contract.ExportTTL.
+	TTL time.Duration
+}
+
+// ServeExports nhận cấu hình xuất tệp. Gọi trước khi mở RPC và trước NewExporter.
+func (s *Server) ServeExports(cfg ExportConfig) {
+	if cfg.MaxBytes <= 0 {
+		cfg.MaxBytes = contract.MaxExportBytes
+	}
+	if cfg.TTL <= 0 {
+		cfg.TTL = contract.ExportTTL
+	}
+	s.exports = cfg
+}
+
+// lockExportStorage giữ khoá tư vấn chung của kho tệp xuất tới hết giao dịch tx rồi trả
+// tổng cỡ sau nén của mọi tệp đang giữ. Tạo việc và ghi mảnh đều đi qua khoá này, nên
+// hai bên không cùng thấy còn chỗ cho một chỗ trống. Gọi trước khi khoá dòng việc nào,
+// để hai giao dịch không chờ nhau vòng tròn.
+func lockExportStorage(ctx context.Context, tx *sql.Tx) (int64, error) {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('edr.export.storage'))`); err != nil {
+		return 0, err
+	}
+	var used int64
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(byte_count), 0)::bigint FROM export_job`).Scan(&used)
+	return used, err
 }
 
 // exportActor kiểm người gọi của một RPC xuất tệp. API Gateway đã kiểm quyền
@@ -84,7 +122,7 @@ type exportDetails struct {
 	Rows      *int64    `json:"rows,omitempty"` // Vắng lúc tạo: chưa biết số sự kiện.
 }
 
-// exportAudit dựng bản ghi kiểm toán của một lần tạo hay tải tệp.
+// exportAudit dựng bản ghi kiểm toán của một lần tạo, tải hay huỷ.
 func exportAudit(ctx context.Context, action string, user uuid.UUID, ip netip.Addr, job *es.ExportJob, rows *int64) (audit.Event, error) {
 	details, err := json.Marshal(exportDetails{
 		Query: job.GetQuery(), From: job.GetFrom().AsTime(), To: job.GetTo().AsTime(),
@@ -152,6 +190,13 @@ func (s *Server) CreateExport(ctx context.Context, req *es.CreateExportRequest) 
 		return nil, unavailable
 	}
 	defer func() { _ = tx.Rollback() }()
+	used, err := lockExportStorage(ctx, tx)
+	if err != nil {
+		return nil, unavailable
+	}
+	if used >= s.exports.MaxBytes {
+		return nil, rpcerr.New(codes.ResourceExhausted, contract.Domain, contract.ExportStorageFullReason, "kho tệp xuất đã đầy")
+	}
 	job, err := scanExport(tx.QueryRowContext(ctx, `INSERT INTO export_job
 		(job_id, owner_id, all_groups, group_ids, query, time_basis, range_from, range_to, format, state, ingest_before)
 		VALUES ($1, $2, $3, $4::uuid[], $5, $6, $7, $8, $9, 'queued', $10)
@@ -186,8 +231,12 @@ func (s *Server) ListExports(ctx context.Context, req *es.ListExportsRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	current, err := readScope(req.GetActor())
+	if err != nil {
+		return nil, err
+	}
 	unavailable := status.Error(codes.Unavailable, "chưa đọc được danh sách việc xuất")
-	rows, err := s.db.QueryContext(ctx, `SELECT `+exportColumns+` FROM export_job
+	rows, err := s.db.QueryContext(ctx, `SELECT `+exportColumns+`, all_groups, to_json(group_ids) FROM export_job
 		WHERE owner_id = $1 AND (expires_at IS NULL OR expires_at > clock_timestamp())
 		ORDER BY created_at DESC, job_id LIMIT $2`, userID, contract.MaxListedExports)
 	if err != nil {
@@ -196,9 +245,20 @@ func (s *Server) ListExports(ctx context.Context, req *es.ListExportsRequest) (*
 	defer func() { _ = rows.Close() }()
 	out := &es.ListExportsResponse{}
 	for rows.Next() {
-		job, err := scanExport(rows)
+		var all bool
+		var groups []byte
+		job, err := scanExport(rows, &all, &groups)
 		if err != nil {
 			return nil, unavailable
+		}
+		made, err := storedScope(all, groups)
+		if err != nil {
+			return nil, unavailable
+		}
+		// Trang tải tệp bằng đường dẫn thường, không đọc được lỗi của lượt tải: nói trước ở
+		// đây để nó không đưa ra đường dẫn sẽ bị từ chối.
+		if job.GetState() == contract.ExportDone && !scopeCovers(current, made) {
+			job.Reason = contract.ExportScopeChangedReason
 		}
 		out.Items = append(out.Items, job)
 	}
@@ -206,6 +266,71 @@ func (s *Server) ListExports(ctx context.Context, req *es.ListExportsRequest) (*
 		return nil, unavailable
 	}
 	return out, nil
+}
+
+// CancelExport huỷ một việc chưa xong, hoặc xoá tệp của việc đã xong, theo yêu cầu của
+// chính chủ. Đổi trạng thái, xoá mảnh tệp và ghi events.export_cancel trong một giao
+// dịch. Việc đã failed hay cancelled không còn gì để huỷ: trả nguyên, không ghi kiểm
+// toán. Worker đang làm việc này thấy ở lần ghi kế tiếp (nó chỉ ghi vào việc còn
+// running) và bỏ phần vừa đọc. Lỗi: xem proto.
+func (s *Server) CancelExport(ctx context.Context, req *es.CancelExportRequest) (*es.CancelExportResponse, error) {
+	now := s.now().UTC().Truncate(time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, contract.QueryTimeout)
+	defer cancel()
+	userID, ip, err := s.exportActor(req.GetActor())
+	if err != nil {
+		return nil, err
+	}
+	// Không nói rõ vì không có, của người khác hay đã hết hạn.
+	missing := status.Error(codes.NotFound, "không tìm thấy việc xuất")
+	unavailable := status.Error(codes.Unavailable, "chưa huỷ được việc xuất")
+	id, err := uuid.Parse(req.GetJobId())
+	if err != nil {
+		return nil, missing
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, unavailable
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Khoá dòng trước khi xoá mảnh: worker đang ghi lô thì đợi nó xong rồi mới xoá.
+	job, err := scanExport(tx.QueryRowContext(ctx, `SELECT `+exportColumns+` FROM export_job
+		WHERE job_id = $1 AND owner_id = $2 AND (expires_at IS NULL OR expires_at > clock_timestamp()) FOR UPDATE`, id, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, missing
+	}
+	if err != nil {
+		return nil, unavailable
+	}
+	if state := job.GetState(); state == contract.ExportFailed || state == contract.ExportCancelled {
+		return &es.CancelExportResponse{Job: job}, nil
+	}
+	// Tệp đã xong giữ nguyên hạn cũ; việc chưa xong lấy hạn từ bây giờ, để lượt dọn xoá
+	// được dòng của nó.
+	job, err = scanExport(tx.QueryRowContext(ctx, `UPDATE export_job SET state = 'cancelled',
+			finished_at = coalesce(finished_at, clock_timestamp()),
+			expires_at = coalesce(expires_at, clock_timestamp() + make_interval(secs => $2)),
+			claim_id = NULL, claimed_until = NULL, chunk_count = 0, byte_count = 0, resume_time = NULL, resume_event = NULL
+		WHERE job_id = $1 RETURNING `+exportColumns, id, s.exports.TTL.Seconds()))
+	if err != nil {
+		return nil, unavailable
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM export_chunk WHERE job_id = $1`, id); err != nil {
+		return nil, unavailable
+	}
+	rows := job.GetRowCount()
+	event, err := exportAudit(ctx, contract.EventsExportCancel, userID, ip, job, &rows)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "không dựng được bản ghi kiểm toán")
+	}
+	event.OccurredAt = now
+	if err := s.audit.Write(ctx, tx, event); err != nil {
+		return nil, status.Error(codes.Unavailable, "chưa ghi được kiểm toán sự kiện")
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, unavailable
+	}
+	return &es.CancelExportResponse{Job: job}, nil
 }
 
 // DownloadExport gửi tệp của một việc đã xong cho chính chủ của nó. Phần đầu mang việc
@@ -225,9 +350,16 @@ func (s *Server) DownloadExport(req *es.DownloadExportRequest, stream es.EventSe
 	if err != nil {
 		return missing
 	}
+	current, err := readScope(req.GetActor())
+	if err != nil {
+		return err
+	}
 	var chunks int
-	job, err := scanExport(s.db.QueryRowContext(ctx, `SELECT `+exportColumns+`, chunk_count FROM export_job
-		WHERE job_id = $1 AND owner_id = $2 AND (expires_at IS NULL OR expires_at > clock_timestamp())`, id, userID), &chunks)
+	var all bool
+	var groups, held []byte
+	job, err := scanExport(s.db.QueryRowContext(ctx, `SELECT `+exportColumns+`, chunk_count, all_groups, to_json(group_ids), holds
+		FROM export_job WHERE job_id = $1 AND owner_id = $2 AND (expires_at IS NULL OR expires_at > clock_timestamp())`, id, userID),
+		&chunks, &all, &groups, &held)
 	if errors.Is(err, sql.ErrNoRows) {
 		return missing
 	}
@@ -236,6 +368,16 @@ func (s *Server) DownloadExport(req *es.DownloadExportRequest, stream es.EventSe
 	}
 	if job.GetState() != contract.ExportDone {
 		return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.ExportNotReadyReason, "việc xuất chưa có tệp để tải")
+	}
+	made, err := storedScope(all, groups)
+	if err != nil {
+		return unavailable
+	}
+	if !scopeCovers(current, made) {
+		return rpcerr.New(codes.PermissionDenied, contract.Domain, contract.ExportScopeChangedReason, "phạm vi nhóm đã hẹp hơn lúc tạo tệp")
+	}
+	if err := s.checkExportHolds(ctx, id, held); err != nil {
+		return err
 	}
 	rows := job.GetRowCount()
 	event, err := exportAudit(ctx, contract.EventsExportDownload, userID, ip, job, &rows)
@@ -259,6 +401,66 @@ func (s *Server) DownloadExport(req *es.DownloadExportRequest, stream es.EventSe
 		}
 	}
 	return nil
+}
+
+// storedScope đọc phạm vi nhóm đã chốt trong một việc: cột all_groups và group_ids ở
+// dạng JSON. Trả lỗi khi cột hỏng.
+func storedScope(all bool, groups []byte) (eventread.Scope, error) {
+	scope := eventread.Scope{All: all}
+	if err := json.Unmarshal(groups, &scope.Groups); err != nil {
+		return eventread.Scope{}, fmt.Errorf("đọc phạm vi nhóm đã lưu: %w", err)
+	}
+	return scope, nil
+}
+
+// scopeCovers cho biết người đang có phạm vi current được xem mọi thứ mà phạm vi made
+// xem được, tức tệp dựng bằng made không chứa gì ngoài quyền hiện tại.
+func scopeCovers(current, made eventread.Scope) bool {
+	if current.All {
+		return true
+	}
+	return !made.All && !slices.ContainsFunc(made.Groups, func(group uuid.UUID) bool { return !slices.Contains(current.Groups, group) })
+}
+
+// checkExportHolds so phạm vi bị chặn hiện tại với phạm vi đã dùng để dựng tệp (held, cột
+// holds của việc id). Có chặn thêm thì tệp có thể chứa dữ liệu vừa bị chặn: xoá tệp, đổi
+// việc thành failed/EXPORT_STALE trong một giao dịch và trả FAILED_PRECONDITION. Không
+// xoá thì sau khi gỡ chặn tệp đó lại tải được, dù đã từng bị coi là không an toàn. Trả
+// UNAVAILABLE khi không hỏi được phạm vi hay không ghi được.
+func (s *Server) checkExportHolds(ctx context.Context, id uuid.UUID, held []byte) error {
+	unavailable := status.Error(codes.Unavailable, "chưa kiểm được phạm vi bị chặn")
+	if s.exports.Holds == nil {
+		return unavailable
+	}
+	var made eventread.Holds // Cột rỗng là chưa chặn gì: mọi khoảng hiện tại đều là chặn thêm.
+	if held != nil {
+		if err := json.Unmarshal(held, &made); err != nil {
+			return unavailable
+		}
+	}
+	current, err := s.exports.Holds(ctx)
+	if err != nil {
+		return unavailable
+	}
+	if made.Covers(current) {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return unavailable
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `UPDATE export_job SET state = 'failed', reason = $2, chunk_count = 0, byte_count = 0
+		WHERE job_id = $1 AND state = 'done'`, id, contract.ExportStaleReason); err != nil {
+		return unavailable
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM export_chunk WHERE job_id = $1`, id); err != nil {
+		return unavailable
+	}
+	if err := tx.Commit(); err != nil {
+		return unavailable
+	}
+	return rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.ExportStaleReason, "phạm vi bị chặn đã đổi, tệp đã bị xoá")
 }
 
 // sendChunk giải nén một mảnh và gửi theo các phần tối đa MaxDownloadPart. Trả lỗi RPC

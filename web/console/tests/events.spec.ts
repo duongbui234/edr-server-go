@@ -375,6 +375,41 @@ test("Xuất tạo việc chạy nền; trang Tệp xuất tự cập nhật t�
   await expect(dialog).toBeHidden();
 });
 
+test("Tệp xuất huỷ được việc đang chạy, xoá được tệp đã xong và không đưa đường dẫn cho tệp không còn đủ quyền", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const ids = { running: "1a1f3c52-9d84-4b6e-a1c5-0e2f8b7d6a91", done: "2a1f3c52-9d84-4b6e-a1c5-0e2f8b7d6a91",
+    narrowed: "3a1f3c52-9d84-4b6e-a1c5-0e2f8b7d6a91" };
+  const expires = "2026-12-20T02:00:30.000Z";
+  const jobs: (ReturnType<typeof exportJob> & { expires_at?: string; reason?: string })[] = [
+    exportJob({ job_id: ids.running }),
+    exportJob({ job_id: ids.done, state: "done", expires_at: expires }),
+    exportJob({ job_id: ids.narrowed, state: "done", expires_at: expires, reason: "EXPORT_SCOPE_CHANGED" }),
+  ];
+  const cancels: { url: string; csrf: string | undefined }[] = [];
+  await page.route(exportPaths, (route) => route.fulfill({ json: { items: jobs } }));
+  await page.route(/\/api\/v1\/events\/exports\/[^/]+\/cancel$/, (route) => {
+    const request = route.request();
+    cancels.push({ url: new URL(request.url()).pathname, csrf: request.headers()["x-csrf-token"] });
+    const id = request.url().split("/").at(-2);
+    const index = jobs.findIndex((job) => job.job_id === id);
+    jobs[index] = { ...jobs[index], state: "cancelled", expires_at: expires, reason: undefined };
+    return route.fulfill({ json: jobs[index] });
+  });
+  await page.goto("/events/exports");
+  const rows = page.getByRole("group", { name: "Danh sách tệp xuất" }).getByRole("row");
+  await expect(rows.nth(3)).toContainText("Quyền xem của bạn đã hẹp hơn lúc tạo tệp.");
+  await expect(rows.nth(3).getByRole("link")).toHaveCount(0);
+  await expect(rows.nth(3).getByRole("button", { name: /^Xoá tệp/ })).toBeVisible();
+
+  await rows.nth(1).getByRole("button", { name: /^Huỷ việc xuất/ }).click();
+  await expect(rows.nth(1)).toContainText("Đã huỷ");
+  await expect(rows.nth(1).getByRole("button")).toHaveCount(0);
+  await rows.nth(2).getByRole("button", { name: /^Xoá tệp/ }).click();
+  await expect(rows.nth(2)).toContainText("Đã huỷ");
+  await expect(rows.nth(2).getByRole("link")).toHaveCount(0);
+  expect(cancels).toEqual([ids.running, ids.done].map((id) => ({ url: `/api/v1/events/exports/${id}/cancel`, csrf: "a".repeat(43) })));
+});
+
 test("Read-only không thấy nút Xuất và không xem được Tệp xuất", async ({ page }) => {
   await authenticate(page);
   await page.route("**/api/v1/events/search", (route) => route.fulfill({ json: found([item]) }));

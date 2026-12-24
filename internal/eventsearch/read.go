@@ -39,6 +39,7 @@ type Server struct {
 	skew       time.Duration     // Dung sai lệch đồng hồ (MaxClockSkew): hạn lưu trong kho, Prometheus và Status của Agent Management.
 	db         *sql.DB           // PostgreSQL runtime khi bật audit.
 	audit      *audit.Recorder   // Vắng mặt khi lab tắt audit.
+	exports    ExportConfig      // Cấu hình xuất tệp, do ServeExports đặt trước khi mở RPC.
 	mu         sync.Mutex        // Khoá cùng lúc hai ngân sách truy vấn.
 	byUser     map[uuid.UUID]int // Chỉ giữ người đang có truy vấn.
 	inFlight   int               // Tổng truy vấn đang giữ ngân sách trên lab một instance.
@@ -59,12 +60,14 @@ func NewServer(endpoint, password string, now func() time.Time, skew time.Durati
 		// Không chuyển tiếp truy vấn và thông tin đăng nhập sang endpoint khác.
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &Server{
+	server := &Server{
 		store: eventread.NewStore(u, eventstorecontract.EventSearchUser, password, client, skew),
 		http:  client, // Run gắn cấu hình TLS vào đây, và store dùng chung con trỏ này.
 		now:   now, skew: skew, db: db, audit: recorder,
 		byUser: make(map[uuid.UUID]int), // Giới hạn theo User ID đã được IAM kiểm.
-	}, nil
+	}
+	server.ServeExports(ExportConfig{}) // Trần và hạn mặc định; Run gắn thêm cách lấy phạm vi chặn.
+	return server, nil
 }
 
 // ReadEvents nhận actor đã kiểm, ảnh chụp hoàn tất và đúng một loại truy
