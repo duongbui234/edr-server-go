@@ -364,3 +364,29 @@ test("Read-only không chọn được cảnh báo nên không có nút xuất",
   await expect(page.getByRole("checkbox", { name: /^Chọn / })).toHaveCount(0);
   await expect(exportBar(page)).toHaveCount(0);
 });
+
+// Đi từ đối tượng tới lịch sử kiểm toán (06.23 mục 8.7): lọc đúng cảnh báo này, 365 ngày gần nhất.
+test("Administrator đi từ cảnh báo tới lịch sử kiểm toán của nó", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-24T03:00:00.000Z"));
+  await serve(page, "administrator");
+  const queries: string[] = [];
+  await page.route(/\/api\/v1\/audit(?:\?|$)/, (route) => {
+    queries.push(new URL(route.request().url()).searchParams.toString());
+    return route.fulfill({ json: { items: [], next_cursor: null, rejected_count: 0, sources: [], complete_until: null } });
+  });
+  const id = alert(1).alert_id;
+  await page.goto(`/alerts/${id}`);
+  await page.getByRole("link", { name: "Lịch sử kiểm toán" }).click();
+
+  const query = `object_type=alert&object_id=${id}&from=2025-12-24T03%3A00%3A00.000Z`;
+  await expect(page).toHaveURL(`/audit?${query}`);
+  await expect(page.getByRole("heading", { name: "Kiểm toán" })).toBeFocused();
+  await expect.poll(() => queries.at(-1)).toBe(query);
+});
+
+test("SOC Analyst không thấy liên kết lịch sử kiểm toán ở cảnh báo", async ({ page }) => {
+  await serve(page);
+  await page.goto(`/alerts/${alert(1).alert_id}`);
+  await expect(page.getByRole("region", { name: "Cảnh báo 1" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Lịch sử kiểm toán" })).toHaveCount(0);
+});

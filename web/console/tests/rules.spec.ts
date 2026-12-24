@@ -992,3 +992,17 @@ test("quét lại một đoạn tự chọn: giờ nhập là giờ máy ngườ
   await expect(section.getByRole("alert")).toHaveText(
     "Đoạn không quét lại được. Giờ cuối phải trước giờ luật đã quét tới, và giờ đầu còn trong thời hạn lưu.");
 });
+
+test("chỉ Administrator thấy liên kết tới lịch sử kiểm toán của luật", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-24T03:00:00.000Z"));
+  await authenticate(page, "administrator");
+  await serveRule(page, certutil);
+  await page.goto(`/rules/${certutil.rule_id}`);
+  await expect(page.getByRole("link", { name: "Lịch sử kiểm toán" }))
+    .toHaveAttribute("href", `/audit?object_type=rule&object_id=${certutil.rule_id}&from=2025-12-24T03%3A00%3A00.000Z`);
+
+  await authenticate(page, "soc_analyst"); // Tuyến đăng ký sau cùng được ưu tiên.
+  await page.reload();
+  await expect(page.getByRole("region", { name: certutil.name })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Lịch sử kiểm toán" })).toHaveCount(0);
+});

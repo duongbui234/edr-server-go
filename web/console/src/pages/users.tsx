@@ -7,6 +7,7 @@ import { Link } from "react-router";
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
 import type { ApiOptions } from "../api";
+import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
 import { passwordPolicyMessage, roleLabels, roleSchema, userAdminMessage } from "../auth/contracts";
 import type { Role } from "../auth/contracts";
@@ -394,11 +395,17 @@ export function UsersPage() {
                   <td>{userStatus(user)}</td>
                   <td><time dateTime={user.created_at}>{dateFormat.format(new Date(user.created_at))}</time></td>
                   <td className="py-2!">
-                    <Button variant="outline" aria-label={`Quản lý ${user.username}`}
-                      aria-expanded={user.user_id === selectedId} aria-controls="user-panel"
-                      onClick={() => { setNotice(""); setSelectedId(user.user_id === selectedId ? null : user.user_id); }}>
-                      {user.user_id === selectedId ? "Đang chọn" : "Quản lý"}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button variant="outline" aria-label={`Quản lý ${user.username}`}
+                        aria-expanded={user.user_id === selectedId} aria-controls="user-panel"
+                        onClick={() => { setNotice(""); setSelectedId(user.user_id === selectedId ? null : user.user_id); }}>
+                        {user.user_id === selectedId ? "Đang chọn" : "Quản lý"}
+                      </Button>
+                      {/* Cả tài khoản đã xoá: kiểm toán vẫn giữ việc đã làm trên nó. */}
+                      <AuditHistoryLink className="text-primary underline" objectType="user" objectID={user.user_id}>
+                        <span className="sr-only"> của {user.username}</span>
+                      </AuditHistoryLink>
+                    </div>
                   </td>
                 </tr>)}
               </tbody>
