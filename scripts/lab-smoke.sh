@@ -424,6 +424,10 @@ done
 # cp đọc được cả container không có shell.
 check "detection-engine có cặp khoá nhận lời gọi riêng trong volume của nó" \
   docker cp "$(container_id detection-engine):/etc/edr/internal-tls/server/tls.crt" -
+# Event Search ngược lại: nhận lời gọi bằng cặp ở gốc volume, và việc xuất tệp tự gọi
+# Agent Management lấy phạm vi bị chặn bằng cặp client/ (LLD 9.9 mục 8.1).
+check "event-search có cặp khoá gọi Agent Management riêng trong volume của nó" \
+  docker cp "$(container_id event-search):/etc/edr/internal-tls/client/tls.crt" -
 
 # Agent giả lập dùng tệp trạng thái riêng cho mỗi lần smoke, để lần chạy
 # trước (volume còn giữ) không làm lần này thành "dùng lại".

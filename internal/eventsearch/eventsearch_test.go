@@ -37,3 +37,13 @@ func TestRunRequiresDatabaseWhenAuditEnabled(t *testing.T) {
 		t.Fatalf("Run = %v, muốn lỗi nêu %s", err, DatabaseEnv)
 	}
 }
+
+// TestRunRequiresAgentManagementWhenAuditEnabled: có database thì có xuất tệp, và worker
+// của nó phải hỏi được Agent Management phạm vi đang bị chặn (LLD 9.9 mục 8.1). Thiếu
+// địa chỉ thì dừng lúc khởi động, không để mọi việc xuất chờ mãi.
+func TestRunRequiresAgentManagementWhenAuditEnabled(t *testing.T) {
+	err := Run(t.Context(), nil, Config{AuditEnabled: true, DatabaseURL: "postgres://x", KafkaBrokers: []string{"x:9092"}})
+	if err == nil || !strings.Contains(err.Error(), "EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR") {
+		t.Fatalf("Run = %v, muốn lỗi nêu EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR", err)
+	}
+}

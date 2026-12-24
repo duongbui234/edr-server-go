@@ -38,6 +38,7 @@ func (g *gateway) registerEventSearch() {
 	g.protected(http.MethodGet, events.EventPath, events.EventsRead, g.getEvent)
 	g.protected(http.MethodGet, events.LastIngestPath, agents.MachinesReadAction, g.getLastIngest)
 	g.registerSavedQueries()
+	g.registerExports()
 }
 
 // listEvents nhận bộ lọc từ URL; actor đến từ Check. Lỗi tham số trả 400,

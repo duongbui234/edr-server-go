@@ -7,7 +7,8 @@ import "google/protobuf/timestamp.proto";
 import "edr/lab/uplink/v1/uplink.proto";
 
 service AgentAdministrationService {
-  // API Gateway và Detection engine lấy một ảnh chụp đầy đủ cho mỗi lượt đọc kho.
+  // API Gateway, Detection engine và việc xuất tệp của Event Search lấy một ảnh chụp
+  // đầy đủ cho mỗi lượt đọc kho.
   rpc GetUplinkHolds(GetUplinkHoldsRequest) returns (GetUplinkHoldsResponse);
   rpc EmergencyRevokeCertificate(EmergencyRevokeCertificateRequest) returns (EmergencyRevokeCertificateResponse);
   // Hai đường đọc Máy dùng cùng quyền và trạng thái do Agent Management tính.
