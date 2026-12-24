@@ -595,3 +595,16 @@ test("trình duyệt lệch đồng hồ ít phút không kết luận sự ki�
   await expect(events.getByRole("alert")).toBeVisible();
   await expect(events.getByRole("row").nth(1)).toContainText("Chưa đọc được");
 });
+
+test("sự kiện mẫu loại tiến trình mở thẳng được cây tiến trình", async ({ page }) => {
+  await authenticate(page);
+  const item = alert(1, { event_count: 1 });
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) =>
+    route.fulfill({ json: detail(item, { events: [sampleEvent(1)] }) }));
+  const process = sourceEvent(1, "readable");
+  await page.route(`**/api/v1/alerts/${item.alert_id}/events`, (route) =>
+    route.fulfill({ json: { items: [{ ...process, event: { ...process.event!, class_uid: 1007 } }] } }));
+  await page.goto(`/alerts/${item.alert_id}`);
+  await expect(page.getByRole("region", { name: "Sự kiện mẫu" }).getByRole("link", { name: "Cây tiến trình" }))
+    .toHaveAttribute("href", `/events/${sampleEvent(1).event_id}/tree?time=2026-12-23T02%3A00%3A00.000Z`);
+});

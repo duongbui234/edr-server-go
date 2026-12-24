@@ -71,6 +71,15 @@ service EventSearchService {
   // hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
   // UNAVAILABLE.
   rpc CancelExport(CancelExportRequest) returns (CancelExportResponse);
+  // GetProcessTree dựng cây tiến trình quanh một sự kiện (LLD 9.9 mục 9): các tiến trình
+  // cha, tiến trình của sự kiện và các tiến trình con, trong phạm vi nhóm và phạm vi chặn
+  // như ReadEvents. Kiểm toán events.process_tree commit trước khi trả. Hết 15 giây thì trả
+  // phần đã dựng với complete = false, không phải lỗi. Lỗi: INVALID_ARGUMENT (event_id hay
+  // event_time sai; EVENT_NO_PROCESS khi sự kiện không gắn tiến trình nào),
+  // RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT), NOT_FOUND (sự
+  // kiện không có hoặc ngoài phạm vi), DEADLINE_EXCEEDED khi hết giờ trước khi dựng được gì,
+  // UNAVAILABLE.
+  rpc GetProcessTree(GetProcessTreeRequest) returns (GetProcessTreeResponse);
 }
 
 // Một lượt đọc sự kiện. API Gateway điền actor và holds; truy vấn chọn một
@@ -339,4 +348,47 @@ message CollectionError {
 message CollectionDeliveryFailure {
   string error_code = 1; // DELIVERY_REJECTED hoặc DELIVERY_ERRORED.
   uint64 count = 2; // Số lần giao thất bại trong chặng của Vector.
+}
+
+// Một lượt xem cây tiến trình. API Gateway điền actor và holds như ReadEventsRequest.
+message GetProcessTreeRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi do IAM xác nhận.
+  edr.internal.agentmanagement.v1.GetUplinkHoldsResponse holds = 2; // Ảnh chụp riêng cho lượt đọc này.
+  string event_id = 3; // Sự kiện đang xem, ID hex thường đủ 64 ký tự.
+  google.protobuf.Timestamp event_time = 4; // Giờ phát sinh của nó, để kho chỉ tìm ở đúng giờ đó. Bắt buộc.
+}
+
+// Cây tiến trình quanh một sự kiện.
+message GetProcessTreeResponse {
+  repeated ProcessNode nodes = 1; // Cha đứng trước con. Tối đa 200 nút.
+  string focus_node_id = 2; // Nút của tiến trình gắn với sự kiện đang xem.
+  bool truncated = 3; // Còn tiến trình con chưa hiện: quá tầng, quá số nút hoặc quá số sự kiện một lượt đọc.
+  bool complete = 4; // false: hết giờ, còn tầng chưa tìm.
+}
+
+// Một tiến trình trong cây. Tiến trình được nhận ra bằng bản cài, PID và giờ tạo, vì
+// Windows dùng lại PID ngay khi tiến trình cũ kết thúc.
+message ProcessNode {
+  string node_id = 1; // Chỉ có nghĩa trong phản hồi này.
+  string parent_node_id = 2; // Rỗng ở nút trên cùng.
+  ParentLink parent_link = 3; // Liên kết với nút cha; UNSPECIFIED ở nút trên cùng.
+  int64 pid = 4;
+  google.protobuf.Timestamp started_at = 5; // Giờ tạo tiến trình; vắng khi không có sự kiện khởi chạy.
+  google.protobuf.Timestamp ended_at = 6; // Vắng khi chưa thấy sự kiện kết thúc.
+  string name = 7;
+  string path = 8;
+  string cmd_line = 9; // Cắt ở 2.048 ký tự.
+  string user_name = 10;
+  string event_id = 11; // Sự kiện khởi chạy, để mở chi tiết; rỗng khi không có.
+  google.protobuf.Timestamp event_time = 12; // Giờ phát sinh của sự kiện khởi chạy.
+}
+
+// Cách một nút được nối với cha. Nút cha không có event_id khi liên kết là MISSING hoặc
+// NOT_SEARCHED: chỉ biết PID của nó.
+enum ParentLink {
+  PARENT_LINK_UNSPECIFIED = 0;
+  PARENT_LINK_EXACT = 1; // Khớp PID và giờ tạo tiến trình cha.
+  PARENT_LINK_INFERRED = 2; // Suy đoán: lần khởi chạy gần nhất có PID đó trước khi con ra đời.
+  PARENT_LINK_MISSING = 3; // Không có sự kiện khởi chạy của PID cha.
+  PARENT_LINK_NOT_SEARCHED = 4; // Chưa tìm cha: quá 10 tầng hoặc hết giờ.
 }

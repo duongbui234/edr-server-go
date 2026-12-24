@@ -1,6 +1,6 @@
 # LLD luồng 9.9 · Tra cứu nâng cao
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6), truy vấn đã lưu (mục 7), xuất tệp (mục 8) đã có mã; phần dừng, huỷ và dọn tệp của mục 8 cùng cây tiến trình chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6), truy vấn đã lưu (mục 7), xuất tệp (mục 8) đã có mã; phần dừng, huỷ và dọn tệp của mục 8 và cây tiến trình (mục 9) đã có mã; giờ tạo tiến trình cha (mục 9.1) chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q27–Q32 (người dùng, 24/12/2026) cho Đợt 5 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
@@ -13,6 +13,8 @@
 **Thay đổi 24/12/2026** Ticket 33 (xuất tệp chạy nền), không đổi quyết định nào ở mục 1; SQL của mục 8.2 đã chạy trên PostgreSQL 16.16 trước khi viết mã; bốn điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) `CreateExport` trả `CreateExportResponse { job }` thay cho `ExportJob`, cùng lý do với dòng ticket 32. (2) Tải một việc chưa xong hay đã hỏng trả 409 `EXPORT_NOT_READY`. (3) Giờ trong tệp CSV luôn đủ ba chữ số mili giây, để so được cả theo chữ. (4) Bảng đếm và nhóm của bảng đếm không có nút **Xuất**. Sửa theo: mục 8.3, 8.4, 10, 17; 06.1, 06.11, 06.23, 06.4 việc mở 11. Chưa sửa theo: huỷ, hết hạn, trần dung lượng và các lỗi còn lại của mục 8.4 (ticket 34); dòng Hiện trạng của 04.3 mục 8.1 và 11.5 (ticket 37).
 
 **Thay đổi 24/12/2026** Ticket 34 (huỷ, hết hạn và dừng an toàn), không đổi quyết định nào ở mục 1; năm điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) `CancelExport` trả `CancelExportResponse { job }`, cùng lý do với dòng ticket 32. (2) Trần tổng tệp kiểm cả lúc ghi mảnh, không chỉ lúc nhận việc: lúc tạo chưa biết cỡ tệp, nên chỉ kiểm lúc đó thì trần không giữ được; việc không còn chỗ thì `failed`, `EXPORT_STORAGE_FULL`. (3) Việc đang chờ thử lại có `claimed_until` mà không có `claim_id`; ràng buộc của bảng đổi theo (migration `00005` chưa lên `main`). (4) Phạm vi nhóm hiện tại không bao trùm lúc tạo thì tải trả 403 `EXPORT_SCOPE_CHANGED`, tệp giữ lại; danh sách ghi mã đó vào `reason` của việc `done`, vì trang tải bằng đường dẫn thường không đọc được lỗi. (5) Lúc tải chỉ coi là chặn thêm khi có số thứ tự không nằm trong khoảng chặn lúc dựng tệp; thu hẹp hay gỡ bớt vẫn tải được. Sửa theo: mục 8.2, 8.4, 10, 17; 06.23, 06.4 việc mở 11, 04.3 mục 9.9. Chưa sửa theo: không.
+
+**Thay đổi 24/12/2026** Ticket 35 (cây tiến trình), không đổi quyết định nào ở mục 1; năm điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) Thêm loại liên kết `NOT_SEARCHED`: cha chưa tìm vì quá 10 tầng hay hết giờ, khác với `MISSING` là đã tìm mà không thấy. (2) Tiến trình của sự kiện không có sự kiện khởi chạy thì chỉ tìm con khởi chạy từ giờ của sự kiện đang xem, vì không biết nó ra đời lúc nào. (3) Đọc thêm một tầng dưới tầng con thứ ba để biết còn con chưa hiện. (4) Sự kiện mẫu của cảnh báo chỉ có liên kết cây ở sự kiện loại tiến trình (danh sách chỉ biết loại); loại khác mở từ trang chi tiết. (5) Lượt xem không trả được cây (không thấy, `EVENT_NO_PROCESS`) vẫn ghi kiểm toán, kết quả `failure`. Sửa theo: mục 9.2, 9.3, 10, 11; 06.23 mục 3; 04.3 mục 9.9, 9.12; 06.16 mục 13. Chưa sửa theo: không.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -380,7 +382,7 @@ VRL đổi thành `process.parent_process.created_time`, và trường này vào
 | 1 | Tìm lần khởi chạy của nút gốc | Không thấy thì nút gốc chỉ có PID, ghi "thiếu sự kiện khởi chạy" |
 | 2 | Lên cha, từng tầng. Có giờ tạo của cha thì tìm đúng PID và giờ đó trong khoảng ±5 phút: liên kết **chắc chắn**. Không có thì lấy lần khởi chạy gần nhất của PID trong 1 giờ, rồi 24 giờ, rồi 7 ngày trước con: liên kết **suy đoán** | 10 tầng, PID 0, hoặc không thấy |
 | 3 | Bỏ ứng viên đã kết thúc trước khi con ra đời: đó là tiến trình khác dùng cùng PID | |
-| 4 | Xuống con, từng tầng: các lần khởi chạy có PID cha thuộc tầng trên, từ lúc cha ra đời tới lúc cha kết thúc hoặc PID được dùng lại. Tầng chạm `LIMIT 1000` ứng viên thì `truncated` | 3 tầng, hoặc 200 nút |
+| 4 | Xuống con, từng tầng: các lần khởi chạy có PID cha thuộc tầng trên, từ lúc cha ra đời tới lúc cha kết thúc hoặc PID được dùng lại. Tầng chạm `LIMIT 1000` ứng viên thì `truncated`. Đọc thêm một tầng dưới tầng thứ ba để biết còn con chưa hiện | 3 tầng, hoặc 200 nút |
 
 Mỗi tầng một câu:
 
@@ -396,30 +398,32 @@ Mỗi tầng một câu:
   LIMIT 1000
 ), first_write AS (
   -- Lần ghi đầu trên mọi nhóm, chỉ tìm ở các giờ có ứng viên.
-  SELECT event_id, argMin(tuple(group_id, time, activity_id, user_name, raw), tuple(received_at, ingest_time, ingest_attempt_id)) AS w
+  SELECT event_id, argMin(tuple(group_id, time, activity_id, raw), tuple(received_at, ingest_time, ingest_attempt_id)) AS w
   FROM eligible
   WHERE time IN (SELECT time FROM cand) AND event_id IN (SELECT event_id FROM cand)
   GROUP BY event_id
 )
 SELECT event_id, toUnixTimestamp64Milli(w.2) AS time_ms, w.3 AS activity_id, -- 1 khởi chạy, 2 kết thúc.
-  JSONExtractInt(w.5, 'process', 'pid') AS pid,
-  JSONExtractInt(w.5, 'process', 'created_time') AS created_ms, -- 0: nguồn không ghi; khi đó dùng giờ phát sinh của lần khởi chạy.
-  JSONExtractInt(w.5, 'process', 'parent_process', 'pid') AS parent_pid,
-  JSONExtractInt(w.5, 'process', 'parent_process', 'created_time') AS parent_created_ms, -- 0: phải suy đoán.
-  JSONExtractString(w.5, 'process', 'name') AS name,
-  JSONExtractString(w.5, 'process', 'file', 'path') AS path,
-  substringUTF8(JSONExtractString(w.5, 'process', 'cmd_line'), 1, 2048) AS cmd_line,
-  JSONExtractString(w.5, 'process', 'user', 'name') AS user_name
+  JSONExtractInt(w.4, 'process', 'pid') AS pid,
+  JSONExtractInt(w.4, 'process', 'created_time') AS created_ms, -- 0: nguồn không ghi; khi đó dùng giờ phát sinh của lần khởi chạy.
+  JSONExtractInt(w.4, 'process', 'parent_process', 'pid') AS parent_pid,
+  JSONExtractInt(w.4, 'process', 'parent_process', 'created_time') AS parent_created_ms, -- 0: phải suy đoán.
+  JSONExtractString(w.4, 'process', 'name') AS name,
+  JSONExtractString(w.4, 'process', 'file', 'path') AS path,
+  substringUTF8(JSONExtractString(w.4, 'process', 'cmd_line'), 1, 2048) AS cmd_line,
+  JSONExtractString(w.4, 'process', 'user', 'name') AS user_name
 FROM first_write
 WHERE {all_groups:Bool} OR w.1 IN {groups:Array(UUID)}
 ORDER BY time_ms, event_id
 ```
 
+Mã đọc `parent_created_ms` từ ticket 36; ticket 35 suy mọi liên kết theo PID và giờ. Một câu nhận phản hồi tối đa 16 MiB, vì 1.000 dòng lệnh dài 2.048 ký tự sau khi JSON thoát ký tự có thể vượt 4 MiB.
+
 Đo trên một ngày dữ liệu: một câu 0,1–0,2 giây với cột riêng, 0,95 giây khi đọc JSON. Cả cây có 15 giây; hết giờ thì trả phần đã dựng, tầng chưa đọc ghi "chưa tìm".
 
 ### 9.3 Hiện chỗ thiếu
 
-Ba loại liên kết hiện bằng chữ, không chỉ bằng màu: **chắc chắn** không ghi gì thêm, **suy đoán** ghi "(suy đoán theo PID)", **thiếu** hiện một dòng "Không có sự kiện khởi chạy của PID 4312" kèm lý do có thể: tiến trình chạy trước khi cài Agent, sự kiện quá hạn lưu, hoặc Agent mất bản ghi. Quá 200 nút thì ghi "Còn tiến trình con chưa hiện".
+Loại liên kết hiện bằng chữ, không chỉ bằng màu: **chắc chắn** không ghi gì thêm, **suy đoán** ghi "(suy đoán theo PID)", **chưa tìm** hiện "Chưa tìm tiến trình cha PID 4312", **thiếu** hiện một dòng "Không có sự kiện khởi chạy của PID 4312" kèm lý do có thể: tiến trình chạy trước khi cài Agent, sự kiện quá hạn lưu, hoặc Agent mất bản ghi. Quá 200 nút thì ghi "Còn tiến trình con chưa hiện".
 
 Máy cài lại Agent là một bản cài khác; cây không đi qua ranh giới đó.
 
@@ -488,7 +492,7 @@ message GetProcessTreeResponse {
 message ProcessNode {
   string node_id = 1;                                  // Chỉ có nghĩa trong phản hồi này.
   string parent_node_id = 2;                           // Rỗng ở nút trên cùng.
-  ParentLink parent_link = 3;                          // EXACT, INFERRED hoặc MISSING.
+  ParentLink parent_link = 3;                          // EXACT, INFERRED, MISSING hoặc NOT_SEARCHED.
   int64 pid = 4;
   google.protobuf.Timestamp started_at = 5;            // Vắng khi thiếu sự kiện khởi chạy.
   google.protobuf.Timestamp ended_at = 6;              // Vắng khi chưa thấy kết thúc.
@@ -508,7 +512,7 @@ Khối trên là phác thảo; ticket đầu tiên dùng tới RPC nào thì vi�
 - **Sự kiện** (`/events`): ô câu truy vấn trên cùng, khoảng giờ, bản cài, loại. Câu và khoảng giờ nằm trên URL để gửi link được. Nút **Tìm**, **Lưu**, **Xuất**, **Tạo luật**. Bảng đếm thay danh sách khi câu có `stats`. Lỗi câu chỉ đúng vị trí và gắn với ô bằng `aria-describedby`.
 - **Truy vấn đã lưu**: danh sách bên trong trang Sự kiện, chia "Của tôi" và "Của đội", mở là điền câu và chạy.
 - **Tệp xuất** (`/events/exports`): việc đang chạy với số sự kiện đã lấy, tệp tải được và giờ hết hạn.
-- **Cây tiến trình**: mở từ chi tiết sự kiện và từ sự kiện mẫu của cảnh báo (04.3 mục 9.12 bước 4). Dùng `role="tree"`, đi bằng phím mũi tên; nút của sự kiện đang xem được đánh dấu bằng chữ.
+- **Cây tiến trình** (`/events/{event_id}/tree?time=`): mở từ chi tiết sự kiện (khi sự kiện có PID) và từ sự kiện mẫu loại tiến trình của cảnh báo (04.3 mục 9.12 bước 4). Dùng `role="tree"`, đi bằng phím mũi tên; nút của sự kiện đang xem được đánh dấu bằng chữ.
 
 ## 12. Cấu hình, số đo, triển khai
 
