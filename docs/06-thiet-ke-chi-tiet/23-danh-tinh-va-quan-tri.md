@@ -235,7 +235,7 @@ Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-man
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
 - `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Tuyến tìm, truy vấn đã lưu và xuất tệp cũng nhận tối đa 64 KiB. Các tuyến khác giữ mức 8 KiB.
-- Tra cứu nâng cao (Phase 3, Đợt 5, chưa chạy): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
+- Tra cứu nâng cao (Phase 3, Đợt 5; chỉ `POST /events/search` đã chạy, phần còn lại chưa): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
 
 ### Protobuf: API Gateway ↔ Event Search
 
@@ -267,6 +267,14 @@ service EventSearchService {
   // Lỗi PERMISSION_DENIED khi vai trò không được xem hoặc actor vừa có toàn
   // bộ nhóm vừa liệt kê nhóm.
   rpc ReadCollection(ReadCollectionRequest) returns (ReadCollectionResponse);
+  // Tìm sự kiện bằng câu truy vấn pipe (LLD 9.9). Câu chỉ có điều kiện trả page,
+  // câu có stats trả counts. Cùng ngân sách lượt đọc và cùng quy tắc kiểm toán với
+  // ReadEvents. Hết giờ sau khi đã tìm được một phần thì trả page với
+  // complete = false. Lỗi: INVALID_ARGUMENT khi câu (EVENT_QUERY_INVALID kèm một
+  // detail QueryProblem cho mỗi chỗ sai), khoảng giờ, cỡ trang hay cursor sai;
+  // RESOURCE_EXHAUSTED như ReadEvents; DEADLINE_EXCEEDED khi hết giờ trước khi
+  // tìm được phần nào.
+  rpc SearchEvents(SearchEventsRequest) returns (SearchEventsResponse);
 }
 
 // Một lượt đọc: danh tính đã kiểm, ảnh chụp chặn và đúng một loại truy vấn.
@@ -367,6 +375,61 @@ message CollectionError {
 message CollectionDeliveryFailure {
   string error_code = 1; // DELIVERY_REJECTED hoặc DELIVERY_ERRORED.
   uint64 count = 2; // Số lần giao thất bại trong chặng của Vector.
+}
+
+// Một lượt tìm bằng câu truy vấn. API Gateway điền actor và holds như ReadEventsRequest.
+message SearchEventsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi do IAM xác nhận.
+  edr.internal.agentmanagement.v1.GetUplinkHoldsResponse holds = 2; // Ảnh chụp riêng cho lượt đọc này.
+  string query = 3; // Câu truy vấn, tối đa 8.192 ký tự; rỗng là mọi sự kiện trong khoảng.
+  google.protobuf.Timestamp from = 4; // Cận dưới đóng, mặc định 24 giờ trước cận trên.
+  google.protobuf.Timestamp to = 5; // Cận trên mở, mặc định giờ của Event Search.
+  string time_basis = 6; // event (mặc định) hoặc received.
+  string agent_id = 7; // Bỏ trống để tìm mọi bản cài trong phạm vi.
+  uint32 class_uid = 8; // 0 nghĩa là mọi loại.
+  uint32 limit = 9; // 0 dùng 50, tối đa 200.
+  string cursor = 10; // Mốc đi tiếp của cùng câu và cùng bộ lọc; câu khác thì lỗi.
+}
+
+// Kết quả của SearchEvents, tuỳ câu.
+message SearchEventsResponse {
+  oneof result {
+    EventPage page = 1; // Câu chỉ có điều kiện.
+    EventCounts counts = 2; // Câu có stats.
+  }
+}
+
+// Một trang kết quả tìm, mới nhất trước.
+message EventPage {
+  repeated EventItem items = 1; // Như ReadEvents, không có ocsf_json.
+  string next_cursor = 2; // Rỗng khi đã tìm hết khoảng.
+  // false: hết giờ trước khi đủ trang hay hết khoảng. Danh sách rỗng khi đó không có
+  // nghĩa là không có sự kiện.
+  bool complete = 3;
+  google.protobuf.Timestamp searched_to = 4; // Đã tìm từ cận trên về tới giờ này.
+}
+
+// Bảng đếm của câu "stats count by".
+message EventCounts {
+  string field = 1; // Trường sau by.
+  repeated EventCount items = 2; // Tối đa 1.000 nhóm, nhiều nhất trước.
+  int64 total_groups = 3; // Số nhóm đạt ngưỡng, kể cả nhóm không nằm trong items.
+  int64 total_events = 4; // Số sự kiện khớp câu.
+  int64 missing = 5; // Sự kiện khớp mà không có trường này.
+}
+
+// Một nhóm của bảng đếm.
+message EventCount {
+  string value = 1; // Giá trị của trường, dạng chữ.
+  int64 count = 2; // Số sự kiện, mỗi sự kiện đếm một lần.
+}
+
+// Một chỗ sai trong câu truy vấn, đi trong detail của lỗi EVENT_QUERY_INVALID.
+message QueryProblem {
+  string reason = 1; // Mã ổn định, ví dụ FIELD_UNKNOWN.
+  uint32 offset = 2; // Vị trí byte trong query, để console tô đỏ.
+  uint32 length = 3; // Số byte của đoạn sai; 0 khi thiếu thứ gì đó ở cuối câu.
+  string message = 4; // Câu giải thích tiếng Việt.
 }
 ```
 

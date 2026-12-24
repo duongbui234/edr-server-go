@@ -1,21 +1,42 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useDeferredValue, useState, type SubmitEvent } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type KeyboardEvent, type SubmitEvent } from "react";
 import { z } from "zod";
-import { apiErrorMessage } from "../api";
+import { apiErrorMessage, type QueryProblem } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { lifecycleLabels, machineDetailSchema, machineListSchema } from "../machines/contracts";
+import { QueryField } from "../rules/query-field";
 import { eventClasses, eventFilterParams, filterLocalTime } from "./contracts";
 
 // Lớp Tailwind của ô chọn, cùng cỡ và viền với Input để hàng lọc thẳng hàng.
 const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground";
 
-// params là bộ lọc đã áp dụng trong URL. Người dùng tìm Máy qua API Máy rồi
-// chọn một Agent trong lịch sử. onApply nhận bộ lọc đã đổi sang giờ UTC.
-export function EventFilters({ params, onApply }: { params: URLSearchParams; onApply: (next: URLSearchParams) => void }) {
+// Enter gửi form như ô tìm kiếm; Shift+Enter xuống dòng. Đang gõ dở bằng bộ gõ tiếng Việt thì Enter là của
+// bộ gõ.
+function submitOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+  event.preventDefault();
+  event.currentTarget.form?.requestSubmit();
+}
+
+// params là câu và bộ lọc đã áp dụng trong URL. Người dùng tìm Máy qua API Máy rồi
+// chọn một Agent trong lịch sử. onApply nhận bộ lọc đã đổi sang giờ UTC. problems
+// là chỗ sai mà server báo cho đúng câu trong URL.
+export function EventFilters({ params, problems, onApply }: {
+  params: URLSearchParams; problems: readonly QueryProblem[]; onApply: (next: URLSearchParams) => void;
+}) {
   const { request } = useAuth();
+  const applied = params.get("q") ?? "";
+  const [query, setQuery] = useState(applied);
+  const queryBox = useRef<HTMLTextAreaElement>(null);
+  // Vị trí chỗ sai chỉ đúng với câu đã gửi, nên câu đổi thì bỏ gạch.
+  const shown = query === applied ? problems : [];
+  // Câu bị từ chối thì đưa tiêu điểm về ô, để trình đọc màn hình đọc chỗ sai đi kèm.
+  useEffect(() => {
+    if (problems.length > 0) queryBox.current?.focus();
+  }, [problems]);
   const [machineID, setMachineID] = useState(params.get("machine_id") ?? "");
   const [agentID, setAgentID] = useState(params.get("agent_id") ?? "");
   const [classUID, setClassUID] = useState(params.get("class_uid") ?? "");
@@ -64,7 +85,7 @@ export function EventFilters({ params, onApply }: { params: URLSearchParams; onA
     }
     let next: URLSearchParams;
     try {
-      next = eventFilterParams({ agentID: selected, classUID, basis, from, to });
+      next = eventFilterParams({ query, agentID: selected, classUID, basis, from, to });
     } catch (error) {
       setError(error instanceof Error ? error.message : "Bộ lọc tra cứu không hợp lệ.");
       return;
@@ -77,6 +98,10 @@ export function EventFilters({ params, onApply }: { params: URLSearchParams; onA
   }
 
   return <form className="space-y-3 rounded-lg border border-border bg-card p-4" onSubmit={apply}>
+    <QueryField id="event-query" query={query} problems={shown} ref={queryBox}
+      value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={submitOnEnter}
+      help={<>Ví dụ <code>process.name="certutil.exe" user.name!=system</code>. Để trống để xem mọi sự kiện. Enter để tìm,
+        Shift+Enter để xuống dòng.</>} />
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
       <FormField id="event-find-machine" label="Tìm Máy">
         <Input id="event-find-machine" type="search" placeholder="Tên hoặc ID Máy" value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -135,7 +160,7 @@ export function EventFilters({ params, onApply }: { params: URLSearchParams; onA
     {error && <FormAlert>{error}</FormAlert>}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-xs text-muted-foreground">Giờ theo trình duyệt. Mặc định tra cứu 24 giờ gần nhất.</p>
-      <Button type="submit">Tra cứu</Button>
+      <Button type="submit">Tìm</Button>
     </div>
   </form>;
 }

@@ -33,6 +33,10 @@ import (
 	"time"
 )
 
+// MaxRunes là số ký tự nhiều nhất của một câu, cho cả luật lẫn trang Sự kiện (LLD
+// 06.16 mục 3.3, 9.9 mục 4). Bằng CHECK của rule_version.query.
+const MaxRunes = 8192
+
 const (
 	// maxConditions là số phép so sánh nhiều nhất của một câu (LLD 06.16 mục 3.3).
 	// Mỗi giá trị trong IN tính là một: kho phải so từng giá trị.
@@ -66,6 +70,7 @@ const (
 	CodeStatsInvalid     = "STATS_INVALID"     // Phần sau dấu | sai văn phạm.
 	CodeThresholdInvalid = "THRESHOLD_INVALID" // N của where count ngoài 1 tới 500.
 	CodeTooComplex       = "QUERY_TOO_COMPLEX" // Quá nhiều điều kiện, hoặc lồng quá sâu.
+	CodeTooLong          = "QUERY_TOO_LONG"    // Dài quá MaxRunes ký tự.
 )
 
 // Problem là một chỗ sai trong câu truy vấn, để console gạch chân.

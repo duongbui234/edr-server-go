@@ -335,7 +335,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.9 Tra cứu sự kiện
 
-**Hiện trạng:** đã có tra theo bộ lọc và Tình trạng thu thập. Ngôn ngữ pipe, truy vấn lưu, xuất và cây tiến trình ở Phase 3.
+**Hiện trạng:** đã có tra theo bộ lọc, tìm bằng câu truy vấn pipe và Tình trạng thu thập. Đếm bằng `stats`, truy vấn lưu, xuất và cây tiến trình chưa có.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
