@@ -85,6 +85,8 @@ function AuditExport({ params }: { params: URLSearchParams }) {
   const { download } = useAuth();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  // Không có from lẫn to thì server tính 24 giờ từ lúc bấm, còn danh sách giữ khoảng của lần đọc đầu.
+  const movingWindow = !params.has("from") && !params.has("to");
 
   async function send() {
     setBusy(true);
@@ -100,9 +102,13 @@ function AuditExport({ params }: { params: URLSearchParams }) {
 
   return <div className="flex flex-wrap items-center gap-3" aria-busy={busy}>
     {/* aria-disabled thay cho disabled: nút vừa bấm không mất tiêu điểm trong lúc chờ. */}
-    <Button variant="outline" aria-disabled={busy} onClick={() => { if (!busy) void send(); }}>
+    <Button variant="outline" aria-disabled={busy} aria-describedby={movingWindow ? "audit-export-window" : undefined}
+      onClick={() => { if (!busy) void send(); }}>
       <Download aria-hidden="true" />Xuất CSV
     </Button>
+    {movingWindow && <p id="audit-export-window" className="text-xs text-muted-foreground">
+      Chưa chọn “Từ giờ” hay “Đến giờ”: tệp lấy 24 giờ tính tới lúc bấm.
+    </p>}
     {busy && <p role="status" className="text-sm">Đang tạo tệp…</p>}
     {result?.ok && <p role="status" className="text-sm text-primary">{result.message}</p>}
     {result && !result.ok && <FormAlert>{result.message}</FormAlert>}

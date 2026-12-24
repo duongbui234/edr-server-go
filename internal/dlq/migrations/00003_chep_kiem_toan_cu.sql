@@ -3,8 +3,11 @@
 -- tạo trigger không kéo dài suốt thời gian chép.
 
 -- +goose Up
-INSERT INTO audit_outbox (audit_id, record)
-SELECT a.id, to_jsonb(a) FROM audit_events AS a
+-- queued_at lấy giờ của bản ghi, không phải giờ chép. Mốc đầy đủ không vượt giờ
+-- xếp hàng của dòng chờ cũ nhất (06.23 mục 8.5), nên trong lúc gửi bù, trang
+-- Kiểm toán không báo đầy đủ tới lúc nâng cấp khi bản ghi cũ còn chưa tới.
+INSERT INTO audit_outbox (audit_id, record, queued_at)
+SELECT a.id, to_jsonb(a), a.occurred_at FROM audit_events AS a
 ON CONFLICT (audit_id) DO NOTHING; -- Dòng vừa được trigger xếp thì giữ nguyên.
 
 -- +goose Down

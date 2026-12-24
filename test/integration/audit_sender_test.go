@@ -487,4 +487,8 @@ func TestAuditBackfillQueuesOldRecords(t *testing.T) {
 	require.NoError(t, d.owner.QueryRowContext(ctx, `SELECT record->>'action' FROM audit_outbox WHERE audit_id = $1`, old).Scan(&action))
 	require.Equal(t, "before.upgrade", action)
 	require.Equal(t, 1, d.count(t, `SELECT count(*) FROM audit_outbox`))
+	// Giờ xếp hàng là giờ của bản ghi: mốc đầy đủ lấy dòng chờ cũ nhất, nên khi
+	// đang gửi bù, trang không báo đầy đủ tới lúc nâng cấp (06.23 mục 8.5).
+	require.Equal(t, 1, d.count(t, `SELECT count(*) FROM audit_outbox o JOIN audit_events e ON e.id = o.audit_id
+		WHERE o.queued_at = e.occurred_at`))
 }
