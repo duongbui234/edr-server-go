@@ -1,6 +1,7 @@
-import { KeyRound, Users } from "lucide-react";
+import { KeyRound, ScrollText, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
+import { AuditPage } from "./pages/audit";
 import { EnrollmentTokensPage } from "./pages/enrollment-tokens";
 import { SecurityPolicyPage } from "./pages/security-policy";
 import { UsersPage } from "./pages/users";
@@ -16,6 +17,7 @@ export type AdminRoute = {
 export const adminRoutes: AdminRoute[] = [
   { path: "/enrollment-tokens", label: "Token đăng ký", component: EnrollmentTokensPage, icon: KeyRound },
   { path: "/users", label: "Người dùng", component: UsersPage, icon: Users },
+  { path: "/audit", label: "Kiểm toán", component: AuditPage, icon: ScrollText },
   // Không có icon nên không hiện trên thanh điều hướng; mở từ màn Người dùng.
   { path: "/users/security", label: "Cấu hình bảo mật", component: SecurityPolicyPage },
 ];
