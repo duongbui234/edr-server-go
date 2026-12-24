@@ -310,5 +310,6 @@ func rpcPolicy() mtls.RPCPolicy {
 		es.EventSearchService_ListExports_FullMethodName:      {mtls.APIGateway},
 		es.EventSearchService_DownloadExport_FullMethodName:   {mtls.APIGateway},
 		es.EventSearchService_CancelExport_FullMethodName:     {mtls.APIGateway},
+		es.EventSearchService_GetProcessTree_FullMethodName:   {mtls.APIGateway},
 	}
 }

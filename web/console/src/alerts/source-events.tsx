@@ -5,7 +5,7 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
-import { eventClasses, eventDetailPath, eventErrorMessage } from "../events/contracts";
+import { eventClasses, eventDetailPath, eventErrorMessage, processTreePath } from "../events/contracts";
 import { machineHostname, machineTime } from "../machines/contracts";
 import {
   alertEventsSchema, alertMatchesSchema, dispositionLabel, hasRule, sourceStateLabels, type AlertDetail as Detail, type SampleEvent, type SourceEvent,
@@ -19,9 +19,14 @@ const expirySkewMs = 5 * 60_000;
 // dung: lúc đó chỉ hạn lưu trong hồ sơ cho biết được gì thêm.
 function content(row: SampleEvent, content: SourceEvent | undefined, pending: boolean): ReactNode {
   if (content?.event) {
-    return <Link className="text-primary underline" to={eventDetailPath(row.event_id, row.time)}>
-      Mở sự kiện {eventClasses[content.event.class_uid] ?? `OCSF ${content.event.class_uid}`}
-    </Link>;
+    return <>
+      <Link className="text-primary underline" to={eventDetailPath(row.event_id, row.time)}>
+        Mở sự kiện {eventClasses[content.event.class_uid] ?? `OCSF ${content.event.class_uid}`}
+      </Link>
+      {/* Danh sách chỉ biết loại: mở cây từ đây cho sự kiện tiến trình, loại khác mở từ trang chi tiết. */}
+      {content.event.class_uid === 1007 &&
+        <Link className="block text-primary underline" to={processTreePath(row.event_id, row.time)}>Cây tiến trình</Link>}
+    </>;
   }
   if (content) return sourceStateLabels[content.state];
   if (pending) return "Đang đọc…";

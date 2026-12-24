@@ -335,7 +335,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.9 Tra cứu sự kiện
 
-**Hiện trạng:** đã có tra theo bộ lọc, tìm và đếm bằng câu truy vấn pipe, truy vấn đã lưu (riêng hoặc chia sẻ cho cả đội), xuất tệp CSV hay JSON Lines chạy nền (huỷ được, tệp giữ 24 giờ) và Tình trạng thu thập. Cây tiến trình chưa có.
+**Hiện trạng:** đã có tra theo bộ lọc, tìm và đếm bằng câu truy vấn pipe, truy vấn đã lưu (riêng hoặc chia sẻ cho cả đội), xuất tệp CSV hay JSON Lines chạy nền (huỷ được, tệp giữ 24 giờ), cây tiến trình quanh một sự kiện (liên kết suy đoán theo PID) và Tình trạng thu thập.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -422,7 +422,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.12 Xử lý cảnh báo trên Console
 
-**Hiện trạng:** Phase 3, đang làm. Đã có: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1 (bước 7). Chưa có: người dùng của bước 3 và cây tiến trình của bước 4. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** Phase 3, đang làm. Đã có: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1 (bước 7). Chưa có: người dùng của bước 3. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

@@ -423,3 +423,64 @@ test("Read-only không thấy nút Xuất và không xem được Tệp xuất",
   await expect(page.getByRole("alert")).toContainText("Bạn không có quyền xuất tệp.");
   expect(asked).toBe(0);
 });
+
+test("mở cây tiến trình từ chi tiết sự kiện, đi bằng phím mũi tên và nói rõ chỗ thiếu", async ({ page }) => {
+  await authenticate(page);
+  await page.route(new RegExp(`/api/v1/events/${eventID}(\\?|$)`), (route) => route.fulfill({ json: {
+    ...item, class_uid: 1007, ocsf: { class_uid: 1007, process: { pid: 40 } }, matched_rules: [],
+  } }));
+  const node = (id: string, parent: string, link: string, pid: number, name: string, event = "a".repeat(64)) => ({
+    node_id: id, parent_node_id: parent, parent_link: link, pid, started_at: event ? "2026-12-19T01:00:00.000Z" : null,
+    ended_at: null, name, path: "", cmd_line: name && `${name} /x`, user_name: "", event_id: event,
+    event_time: event ? "2026-12-19T01:00:00.000Z" : null,
+  });
+  let asked = "";
+  await page.route(`**/api/v1/events/${eventID}/process-tree?*`, (route) => {
+    asked = new URL(route.request().url()).searchParams.get("event_time") ?? "";
+    return route.fulfill({ json: { focus_node_id: "p40", truncated: true, complete: false, nodes: [
+      node("p1", "", "none", 1, "", ""), node("p30", "p1", "missing", 30, "cmd.exe"),
+      node("p40", "p30", "inferred", 40, "certutil.exe", eventID), node("p50", "p40", "inferred", 50, "whoami.exe", "b".repeat(64)),
+    ] } });
+  });
+  await page.goto(`/events/${eventID}?time=${item.time}`);
+  await page.getByRole("link", { name: "Cây tiến trình" }).click();
+  await expect(page.getByRole("heading", { name: "Cây tiến trình" })).toBeVisible();
+  const tree = page.getByRole("tree", { name: "Cây tiến trình" });
+  await expect(tree.getByRole("treeitem")).toHaveCount(4);
+  expect(asked).toBe(item.time);
+  await expect(tree.getByRole("treeitem", { name: "Không có sự kiện khởi chạy của PID 1", exact: true })).toBeVisible();
+  const focus = tree.getByRole("treeitem", { name: "certutil.exe · PID 40 (suy đoán theo PID), đang xem", exact: true });
+  await expect(focus).toHaveAttribute("aria-level", "3");
+  await expect(page.getByText("Còn tiến trình con chưa hiện.")).toBeVisible();
+  await expect(page.getByText("Hết giờ nên còn tầng chưa tìm.")).toBeVisible();
+  await expect(page.getByText("chạy trước khi cài Agent")).toBeVisible();
+
+  // Tab vào cây là vào nút đang xem; mũi tên đi trong cây, trái thu nhánh.
+  await page.getByRole("link", { name: "Về chi tiết sự kiện" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(focus).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(tree.getByRole("treeitem", { name: /whoami\.exe/ })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(focus).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(focus).toHaveAttribute("aria-expanded", "false");
+  await expect(tree.getByRole("treeitem")).toHaveCount(3);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Chi tiết sự kiện" })).toBeVisible();
+});
+
+test("sự kiện không gắn tiến trình thì không có nút Cây tiến trình", async ({ page }) => {
+  await authenticate(page);
+  await page.route(new RegExp(`/api/v1/events/${eventID}(\\?|$)`), (route) => route.fulfill({ json: {
+    ...item, ocsf: { class_uid: 3002, user: { name: "an" } }, matched_rules: [],
+  } }));
+  await page.route(`**/api/v1/events/${eventID}/process-tree?*`, (route) =>
+    route.fulfill({ status: 400, json: { code: "EVENT_NO_PROCESS" } }));
+  await page.goto(`/events/${eventID}?time=${item.time}`);
+  await expect(page.getByRole("region", { name: "JSON OCSF" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Cây tiến trình" })).toHaveCount(0);
+  // Mở thẳng địa chỉ cây thì server nói lý do.
+  await page.goto(`/events/${eventID}/tree?time=${item.time}`);
+  await expect(page.getByRole("alert")).toContainText("không gắn tiến trình nào");
+});

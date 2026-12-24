@@ -514,10 +514,10 @@ certutil_agent() {
   echo "${enrolled#enrolled agent_id=}"
 }
 
-# certutil_sent gửi ba sự kiện certutil -urlcache trong một lô từ bản cài $2 (tệp
-# trạng thái $1); đạt khi Agent nhận Ack cho cả ba.
+# certutil_sent gửi chuỗi cha explorer → Word → cmd và ba sự kiện certutil -urlcache
+# trong một lô từ bản cài $2 (tệp trạng thái $1); đạt khi Agent nhận Ack cho cả sáu.
 certutil_sent() {
-  test "$(sim_state="${sim_state%.db}-$1.db" sim certutil || true)" = "certutil agent_id=$2 batches=1 acked=3 acked_seq=3"
+  test "$(sim_state="${sim_state%.db}-$1.db" sim certutil || true)" = "certutil agent_id=$2 batches=1 acked=6 acked_seq=6"
 }
 
 # certutil_messages in số lần của từng bản tin certutil về bản cài $1 trên topic
@@ -540,7 +540,7 @@ certutil_once() {
 }
 
 certutil_first="$(certutil_agent certutil)"
-check "ca 1: Agent gửi ba sự kiện certutil -urlcache trong một lô" certutil_sent certutil "$certutil_first"
+check "ca 1: Agent gửi ba sự kiện certutil -urlcache cùng chuỗi cha trong một lô" certutil_sent certutil "$certutil_first"
 check "ca 1: đúng một bản tin số lần 3 trên topic alert và một cảnh báo số lần 3" \
   eventually 60 certutil_once "$certutil_first"
 
@@ -550,16 +550,16 @@ certutil_raw="$(redpanda_rpk topic consume agent.events.raw --offset :end --form
   awk -v key="$certutil_first" '$1 == key { print $2 }')"
 check "ca 2: ghi lại envelope certutil lên agent.events.raw" \
   redpanda_rpk topic produce agent.events.raw -k "$certutil_first" -f '%v{hex}\n' <<<"$certutil_raw"
-check "ca 2: kho sự kiện có bản sao vật lý của cả ba sự kiện" \
-  eventually 60 store_seqs_are "$certutil_first" "1 1 2 2 3 3"
+check "ca 2: kho sự kiện có bản sao vật lý của cả sáu sự kiện" \
+  eventually 60 store_seqs_are "$certutil_first" "1 1 2 2 3 3 4 4 5 5 6 6"
 
 # Ca 3: sự kiện tới lúc Detection engine dừng. Cảnh báo của nó cũng chứng minh luật đã
 # đọc qua các bản sao ở ca 2, nên ca 2 kết luận sau ca này thay vì chờ một khoảng cố định.
 "${compose[@]}" stop detection-engine
 certutil_second="$(certutil_agent certutil-stopped)"
 check "ca 3: Detection engine dừng, Agent vẫn gửi được và nhận Ack" certutil_sent certutil-stopped "$certutil_second"
-check "ca 3: ba sự kiện nằm trong kho khi chưa có luật nào đọc" \
-  eventually 60 store_seqs_are "$certutil_second" "1 2 3"
+check "ca 3: sáu sự kiện nằm trong kho khi chưa có luật nào đọc" \
+  eventually 60 store_seqs_are "$certutil_second" "1 2 3 4 5 6"
 "${compose[@]}" start detection-engine
 check "ca 3: chạy lại thì đủ một bản tin số lần 3 và một cảnh báo số lần 3" \
   eventually 60 certutil_once "$certutil_second"

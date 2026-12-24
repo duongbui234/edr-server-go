@@ -15,6 +15,9 @@ const (
 	SearchPath = EventsPath + "/search"
 	// EventPath: tuyến REST đọc một sự kiện theo event_id (06.23 mục 3, "Phần bổ sung Phase 2").
 	EventPath = EventsPath + "/{event_id}"
+	// ProcessTreePath: GET cây tiến trình quanh một sự kiện (LLD 9.9 mục 9), tham số
+	// event_time là giờ phát sinh của sự kiện đó.
+	ProcessTreePath = EventPath + "/process-tree"
 	// LastIngestPath: tuyến REST đọc giờ nhận gần nhất của một bản cài trên
 	// một Máy (06.23 mục 3, "Phần bổ sung Phase 2"), cho trang Máy của Web Console.
 	LastIngestPath = "/api/v1/machines/{machine_id}/installations/{agent_id}/last-ingest"
@@ -64,6 +67,9 @@ const (
 	// TimeoutReason: reason khi truy vấn ClickHouse vượt QueryTimeout (HTTP
 	// 503).
 	TimeoutReason = "EVENT_QUERY_TIMEOUT"
+	// EventNoProcessReason: reason khi sự kiện không gắn tiến trình nào nên không có cây
+	// (INVALID_ARGUMENT, HTTP 400, LLD 9.9 mục 9.2).
+	EventNoProcessReason = "EVENT_NO_PROCESS"
 
 	// MaxRange: khoảng thời gian dài nhất của một lượt tra cứu (06.23: 30
 	// ngày), để một truy vấn không quét cả kho.
@@ -73,6 +79,9 @@ const (
 	// QueryTimeout: hạn của một truy vấn ClickHouse; quá hạn thì trả
 	// TimeoutReason thay vì giữ kết nối.
 	QueryTimeout = 30 * time.Second
+	// ProcessTreeTimeLimit: thời gian dựng một cây tiến trình; hết giờ thì trả phần đã
+	// dựng (LLD 9.9 mục 9.2).
+	ProcessTreeTimeLimit = 15 * time.Second
 	// DefaultPage: cỡ trang khi yêu cầu không ghi limit.
 	DefaultPage = 50
 	// MaxPage: cỡ trang lớn nhất; lớn hơn thì trả PageLimitReason.

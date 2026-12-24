@@ -36,6 +36,7 @@ const (
 	EventSearchService_ListExports_FullMethodName      = "/edr.internal.eventsearch.v1.EventSearchService/ListExports"
 	EventSearchService_DownloadExport_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/DownloadExport"
 	EventSearchService_CancelExport_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/CancelExport"
+	EventSearchService_GetProcessTree_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/GetProcessTree"
 )
 
 // EventSearchServiceClient is the client API for EventSearchService service.
@@ -102,6 +103,15 @@ type EventSearchServiceClient interface {
 	// hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
 	// UNAVAILABLE.
 	CancelExport(ctx context.Context, in *CancelExportRequest, opts ...grpc.CallOption) (*CancelExportResponse, error)
+	// GetProcessTree dựng cây tiến trình quanh một sự kiện (LLD 9.9 mục 9): các tiến trình
+	// cha, tiến trình của sự kiện và các tiến trình con, trong phạm vi nhóm và phạm vi chặn
+	// như ReadEvents. Kiểm toán events.process_tree commit trước khi trả. Hết 15 giây thì trả
+	// phần đã dựng với complete = false, không phải lỗi. Lỗi: INVALID_ARGUMENT (event_id hay
+	// event_time sai; EVENT_NO_PROCESS khi sự kiện không gắn tiến trình nào),
+	// RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT), NOT_FOUND (sự
+	// kiện không có hoặc ngoài phạm vi), DEADLINE_EXCEEDED khi hết giờ trước khi dựng được gì,
+	// UNAVAILABLE.
+	GetProcessTree(ctx context.Context, in *GetProcessTreeRequest, opts ...grpc.CallOption) (*GetProcessTreeResponse, error)
 }
 
 type eventSearchServiceClient struct {
@@ -221,6 +231,16 @@ func (c *eventSearchServiceClient) CancelExport(ctx context.Context, in *CancelE
 	return out, nil
 }
 
+func (c *eventSearchServiceClient) GetProcessTree(ctx context.Context, in *GetProcessTreeRequest, opts ...grpc.CallOption) (*GetProcessTreeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetProcessTreeResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_GetProcessTree_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EventSearchServiceServer is the server API for EventSearchService service.
 // All implementations must embed UnimplementedEventSearchServiceServer
 // for forward compatibility.
@@ -285,6 +305,15 @@ type EventSearchServiceServer interface {
 	// hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
 	// UNAVAILABLE.
 	CancelExport(context.Context, *CancelExportRequest) (*CancelExportResponse, error)
+	// GetProcessTree dựng cây tiến trình quanh một sự kiện (LLD 9.9 mục 9): các tiến trình
+	// cha, tiến trình của sự kiện và các tiến trình con, trong phạm vi nhóm và phạm vi chặn
+	// như ReadEvents. Kiểm toán events.process_tree commit trước khi trả. Hết 15 giây thì trả
+	// phần đã dựng với complete = false, không phải lỗi. Lỗi: INVALID_ARGUMENT (event_id hay
+	// event_time sai; EVENT_NO_PROCESS khi sự kiện không gắn tiến trình nào),
+	// RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT), NOT_FOUND (sự
+	// kiện không có hoặc ngoài phạm vi), DEADLINE_EXCEEDED khi hết giờ trước khi dựng được gì,
+	// UNAVAILABLE.
+	GetProcessTree(context.Context, *GetProcessTreeRequest) (*GetProcessTreeResponse, error)
 	mustEmbedUnimplementedEventSearchServiceServer()
 }
 
@@ -324,6 +353,9 @@ func (UnimplementedEventSearchServiceServer) DownloadExport(*DownloadExportReque
 }
 func (UnimplementedEventSearchServiceServer) CancelExport(context.Context, *CancelExportRequest) (*CancelExportResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelExport not implemented")
+}
+func (UnimplementedEventSearchServiceServer) GetProcessTree(context.Context, *GetProcessTreeRequest) (*GetProcessTreeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetProcessTree not implemented")
 }
 func (UnimplementedEventSearchServiceServer) mustEmbedUnimplementedEventSearchServiceServer() {}
 func (UnimplementedEventSearchServiceServer) testEmbeddedByValue()                            {}
@@ -519,6 +551,24 @@ func _EventSearchService_CancelExport_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EventSearchService_GetProcessTree_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetProcessTreeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).GetProcessTree(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_GetProcessTree_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).GetProcessTree(ctx, req.(*GetProcessTreeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EventSearchService_ServiceDesc is the grpc.ServiceDesc for EventSearchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -561,6 +611,10 @@ var EventSearchService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelExport",
 			Handler:    _EventSearchService_CancelExport_Handler,
+		},
+		{
+			MethodName: "GetProcessTree",
+			Handler:    _EventSearchService_GetProcessTree_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

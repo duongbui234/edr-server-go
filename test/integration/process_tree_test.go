@@ -1,0 +1,375 @@
+package integration
+
+import (
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/eventstorecontract"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
+	"github.com/duongbui234/edr-server-go/internal/eventsearch"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+)
+
+// treeLab là một kho sự kiện thật cùng Event Search, đủ để dựng cây tiến trình qua RPC
+// công khai. Mỗi bài con dùng một bản cài riêng (agent) nên không thấy sự kiện của bài khác.
+type treeLab struct {
+	*scanLab
+	srv *eventsearch.Server
+}
+
+// newTreeLab dựng một kho và một Event Search có kiểm toán.
+func newTreeLab(t *testing.T) *treeLab {
+	t.Helper()
+	lab := newScanLab(t)
+	recorder := audit.New("event-search", slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
+	srv, err := eventsearch.NewServer(lab.httpURL, lab.searchPassword, time.Now, 5*time.Second, eventSearchRuntimeDB, recorder)
+	require.NoError(t, err)
+	return &treeLab{scanLab: lab, srv: srv}
+}
+
+// installation trả một lab cùng kho và server nhưng là một bản cài khác.
+func (l *treeLab) installation() *treeLab {
+	copied := *l.scanLab
+	copied.agent = uuid.NewString()
+	return &treeLab{scanLab: &copied, srv: l.srv}
+}
+
+// at trả giờ sau đầu kho after.
+func (l *treeLab) at(after time.Duration) time.Time { return l.start.Add(after) }
+
+// put1 ghi một sự kiện loại class, activity phát sinh lúc moment.
+func (l *treeLab) put1(t *testing.T, class, activity int, moment time.Time, fields map[string]any, edit ...func(*scanRow)) scanRow {
+	t.Helper()
+	fields["class_uid"], fields["activity_id"] = class, activity // Event normalize luôn ghi hai trường này.
+	row := l.event(t, class, activity, fields, func(r *scanRow) {
+		r.Time, r.ReceivedAt, r.IngestTime = formatStoreTime(moment), formatStoreTime(moment), formatStoreTime(moment)
+		for _, change := range edit {
+			change(r)
+		}
+	})
+	l.put(t, row)
+	return row
+}
+
+// launch ghi sự kiện khởi chạy tiến trình pid có cha parent và tên name lúc after.
+func (l *treeLab) launch(t *testing.T, after time.Duration, pid, parent int, name string, edit ...func(*scanRow)) scanRow {
+	t.Helper()
+	moment := l.at(after)
+	return l.put1(t, 1007, 1, moment, map[string]any{
+		"process": map[string]any{
+			"pid": pid, "name": name, "cmd_line": name + " /x", "created_time": moment.UnixMilli(),
+			"file": map[string]any{"path": `C:\Windows\` + name}, "user": map[string]any{"name": `KT05\ketoan01`},
+			"parent_process": map[string]any{"pid": parent},
+		},
+		"actor": map[string]any{"process": map[string]any{"pid": parent}},
+	}, edit...)
+}
+
+// terminate ghi sự kiện kết thúc của tiến trình pid lúc after.
+func (l *treeLab) terminate(t *testing.T, after time.Duration, pid int) scanRow {
+	t.Helper()
+	moment := l.at(after)
+	return l.put1(t, 1007, 2, moment, map[string]any{
+		"process": map[string]any{"pid": pid, "terminated_time": moment.UnixMilli()},
+	})
+}
+
+// connection ghi một kết nối mạng do tiến trình pid mở lúc after.
+func (l *treeLab) connection(t *testing.T, after time.Duration, pid int) scanRow {
+	t.Helper()
+	return l.put1(t, 4001, 1, l.at(after), map[string]any{"actor": map[string]any{"process": map[string]any{"pid": pid}}})
+}
+
+// tree gọi GetProcessTree quanh sự kiện row.
+func (l *treeLab) tree(t *testing.T, actor *am.AdminActor, row scanRow, holds ...*am.GetUplinkHoldsResponse) (*es.GetProcessTreeResponse, error) {
+	t.Helper()
+	held := noHolds()
+	if len(holds) > 0 {
+		held = holds[0]
+	}
+	return l.srv.GetProcessTree(t.Context(), &es.GetProcessTreeRequest{
+		Actor: actor, Holds: held, EventId: row.EventID, EventTime: timestamppb.New(parseStoreTime(t, row.Time)),
+	})
+}
+
+// shape rút cây về một dòng mỗi nút, theo thứ tự trả về: "PID tên cha=PID liên-kết", thêm
+// "xem" ở nút của sự kiện đang xem. Nút chỉ biết PID có tên "?".
+func shape(tree *es.GetProcessTreeResponse) []string {
+	pids := map[string]int64{}
+	var lines []string
+	for _, node := range tree.GetNodes() {
+		pids[node.GetNodeId()] = node.GetPid()
+		name := node.GetName()
+		if node.GetEventId() == "" {
+			name = "?"
+		}
+		parent := "-"
+		if id := node.GetParentNodeId(); id != "" {
+			pid, seen := pids[id] // Cha phải đứng trước con trong phản hồi.
+			parent = fmt.Sprint(pid)
+			if !seen {
+				parent = "chưa-thấy-cha"
+			}
+		}
+		link := strings.ToLower(strings.TrimPrefix(node.GetParentLink().String(), "PARENT_LINK_"))
+		line := fmt.Sprintf("%d %s cha=%s %s", node.GetPid(), name, parent, link)
+		if node.GetNodeId() == tree.GetFocusNodeId() {
+			line += " xem"
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// Cây tiến trình quanh một sự kiện (LLD 9.9 mục 9): lên cha, xuống con, liên kết suy theo
+// PID và giờ, chỗ thiếu nói rõ, không lộ gì ngoài phạm vi của người xem.
+func TestProcessTree(t *testing.T) {
+	t.Parallel()
+	lab := newTreeLab(t)
+	actor := savedActor("an", "soc_analyst")
+
+	t.Run("chuỗi cha con quanh certutil, thiếu cha trên cùng, ghi kiểm toán", func(t *testing.T) {
+		lab := lab.installation()
+		lab.launch(t, 0, 10, 1, "explorer.exe")
+		lab.launch(t, time.Minute, 20, 10, "winword.exe")
+		lab.launch(t, 2*time.Minute, 30, 20, "cmd.exe")
+		certutil := lab.launch(t, 3*time.Minute, 40, 30, "certutil.exe")
+		lab.launch(t, 4*time.Minute, 50, 40, "whoami.exe")
+		lab.terminate(t, 5*time.Minute, 40)
+		lab.launch(t, 6*time.Minute, 60, 99, "notepad.exe") // Không dính gì tới chuỗi.
+
+		tree, err := lab.tree(t, actor, certutil)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"1 ? cha=- unspecified",
+			"10 explorer.exe cha=1 missing",
+			"20 winword.exe cha=10 inferred",
+			"30 cmd.exe cha=20 inferred",
+			"40 certutil.exe cha=30 inferred xem",
+			"50 whoami.exe cha=40 inferred",
+		}, shape(tree))
+		require.True(t, tree.GetComplete())
+		require.False(t, tree.GetTruncated())
+
+		focus := tree.GetNodes()[4]
+		require.Equal(t, "certutil.exe /x", focus.GetCmdLine())
+		require.Equal(t, `C:\Windows\certutil.exe`, focus.GetPath())
+		require.Equal(t, `KT05\ketoan01`, focus.GetUserName())
+		require.Equal(t, certutil.EventID, focus.GetEventId())
+		require.True(t, focus.GetStartedAt().AsTime().Equal(lab.at(3*time.Minute)))
+		require.True(t, focus.GetEventTime().AsTime().Equal(lab.at(3*time.Minute)))
+		require.True(t, focus.GetEndedAt().AsTime().Equal(lab.at(5*time.Minute)))
+
+		var audited int
+		require.NoError(t, eventSearchOwnerDB.QueryRowContext(t.Context(), `
+			SELECT count(*) FROM audit_events
+			WHERE actor_id = $1 AND action = 'events.process_tree' AND object_type = 'event' AND object_id = $2
+			  AND outcome = 'success'`, actor.GetUserId(), certutil.EventID).Scan(&audited))
+		require.Equal(t, 1, audited)
+	})
+
+	t.Run("PID dùng lại và cha kết thúc trước khi con ra đời thì không nối nhầm", func(t *testing.T) {
+		lab := lab.installation()
+		old := lab.launch(t, 0, 500, 1, "old.exe")
+		lab.launch(t, 30*time.Second, 550, 500, "old-child.exe")
+		lab.terminate(t, time.Minute, 500)
+		reused := lab.launch(t, 2*time.Minute, 500, 1, "new.exe")
+		child := lab.launch(t, 3*time.Minute, 600, 500, "child.exe")
+		lab.launch(t, 0, 700, 1, "gone.exe")
+		lab.terminate(t, time.Minute, 700)
+		orphan := lab.launch(t, 3*time.Minute, 800, 700, "orphan.exe")
+
+		tree, err := lab.tree(t, actor, child)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"1 ? cha=- unspecified", "500 new.exe cha=1 missing", "600 child.exe cha=500 inferred xem",
+		}, shape(tree))
+
+		tree, err = lab.tree(t, actor, orphan)
+		require.NoError(t, err)
+		require.Equal(t, []string{"700 ? cha=- unspecified", "800 orphan.exe cha=700 missing xem"}, shape(tree))
+
+		tree, err = lab.tree(t, actor, old)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"1 ? cha=- unspecified", "500 old.exe cha=1 missing xem", "550 old-child.exe cha=500 inferred",
+		}, shape(tree))
+
+		tree, err = lab.tree(t, actor, reused)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"1 ? cha=- unspecified", "500 new.exe cha=1 missing xem", "600 child.exe cha=500 inferred",
+		}, shape(tree))
+	})
+
+	t.Run("sự kiện khác loại tiến trình lấy tiến trình đã gây ra nó", func(t *testing.T) {
+		lab := lab.installation()
+		lab.launch(t, 0, 30, 1, "cmd.exe")
+		byCmd := lab.connection(t, time.Minute, 30)
+		unknown := lab.connection(t, time.Minute, 4312)
+		lab.launch(t, 2*time.Minute, 90, 4312, "after.exe")
+
+		tree, err := lab.tree(t, actor, byCmd)
+		require.NoError(t, err)
+		require.Equal(t, []string{"1 ? cha=- unspecified", "30 cmd.exe cha=1 missing xem"}, shape(tree))
+
+		// Không có sự kiện khởi chạy của chính nó: chỉ biết PID, con vẫn hiện.
+		tree, err = lab.tree(t, actor, unknown)
+		require.NoError(t, err)
+		require.Equal(t, []string{"4312 ? cha=- unspecified xem", "90 after.exe cha=4312 inferred"}, shape(tree))
+		require.Nil(t, tree.GetNodes()[0].GetStartedAt())
+	})
+
+	t.Run("sự kiện không gắn tiến trình, ID không có và yêu cầu sai", func(t *testing.T) {
+		lab := lab.installation()
+		logon := lab.put1(t, 3002, 1, lab.at(0), map[string]any{"user": map[string]any{"name": "an"}})
+		_, err := lab.tree(t, actor, logon)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
+		require.Equal(t, "EVENT_NO_PROCESS", rpcerr.Reason(err))
+
+		missing := logon
+		missing.EventID = strings.Repeat("0", 64)
+		_, err = lab.tree(t, actor, missing)
+		require.Equal(t, codes.NotFound, status.Code(err), "%v", err)
+
+		for name, req := range map[string]*es.GetProcessTreeRequest{
+			"ID sai":      {Actor: actor, Holds: noHolds(), EventId: "xyz", EventTime: timestamppb.New(lab.at(0))},
+			"thiếu giờ":   {Actor: actor, Holds: noHolds(), EventId: logon.EventID},
+			"thiếu chặn":  {Actor: actor, EventId: logon.EventID, EventTime: timestamppb.New(lab.at(0))},
+			"thiếu actor": {Holds: noHolds(), EventId: logon.EventID, EventTime: timestamppb.New(lab.at(0))},
+		} {
+			_, err := lab.srv.GetProcessTree(t.Context(), req)
+			want := map[string]codes.Code{"thiếu chặn": codes.Unavailable, "thiếu actor": codes.PermissionDenied}[name]
+			if want == codes.OK {
+				want = codes.InvalidArgument
+			}
+			require.Equal(t, want, status.Code(err), "%s: %v", name, err)
+		}
+	})
+
+	t.Run("quá 10 tầng cha, 3 tầng con hay 200 nút thì dừng và nói rõ", func(t *testing.T) {
+		lab := lab.installation()
+		rows := map[int]scanRow{}
+		for i := range 13 { // PID 101 sinh 102, 102 sinh 103, ... tới 113.
+			rows[101+i] = lab.launch(t, time.Duration(i)*time.Second, 101+i, 100+i, "x.exe")
+		}
+		tree, err := lab.tree(t, actor, rows[113])
+		require.NoError(t, err)
+		lines := shape(tree)
+		require.Len(t, lines, 12)
+		require.Equal(t, "102 ? cha=- unspecified", lines[0])
+		require.Equal(t, "103 x.exe cha=102 not_searched", lines[1])
+		require.Equal(t, "113 x.exe cha=112 inferred xem", lines[11])
+		require.True(t, tree.GetComplete())
+
+		tree, err = lab.tree(t, actor, rows[101])
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"100 ? cha=- unspecified", "101 x.exe cha=100 missing xem",
+			"102 x.exe cha=101 inferred", "103 x.exe cha=102 inferred", "104 x.exe cha=103 inferred",
+		}, shape(tree))
+		require.True(t, tree.GetTruncated(), "còn tầng con thứ tư")
+
+		tree, err = lab.tree(t, actor, rows[110])
+		require.NoError(t, err)
+		require.False(t, tree.GetTruncated(), "đúng ba tầng con thì không cắt")
+
+		root := lab.launch(t, time.Minute, 2000, 0, "root.exe")
+		var many []scanRow
+		for i := range 210 {
+			moment := formatStoreTime(lab.at(2*time.Minute + time.Duration(i)*time.Millisecond))
+			many = append(many, lab.event(t, 1007, 1, map[string]any{"process": map[string]any{
+				"pid": 3000 + i, "parent_process": map[string]any{"pid": 2000},
+			}}, func(r *scanRow) { r.Time, r.ReceivedAt, r.IngestTime = moment, moment, moment }))
+		}
+		lab.put(t, many...)
+		tree, err = lab.tree(t, actor, root)
+		require.NoError(t, err)
+		require.Len(t, tree.GetNodes(), 200)
+		require.True(t, tree.GetTruncated())
+		require.Equal(t, "2000 root.exe cha=- unspecified xem", shape(tree)[0], "PID cha 0 thì không có nút thiếu")
+	})
+
+	t.Run("ngoài nhóm và đang bị chặn thì không lộ", func(t *testing.T) {
+		lab := lab.installation()
+		other := uuid.NewString()
+		otherGroup := func(r *scanRow) { r.GroupID = other }
+		top := lab.launch(t, 0, 10, 0, "top.exe")
+		hidden := lab.launch(t, time.Minute, 20, 10, "hidden.exe", otherGroup)
+		bottom := lab.launch(t, 2*time.Minute, 30, 20, "bottom.exe")
+		limited := &am.AdminActor{UserId: uuid.NewString(), Username: "chi", Role: "read_only", Ip: "127.0.0.1", GroupIds: []string{lab.group}}
+
+		tree, err := lab.tree(t, limited, bottom)
+		require.NoError(t, err)
+		require.Equal(t, []string{"20 ? cha=- unspecified", "30 bottom.exe cha=20 missing xem"}, shape(tree))
+		tree, err = lab.tree(t, limited, top)
+		require.NoError(t, err)
+		require.Equal(t, []string{"10 top.exe cha=- unspecified xem"}, shape(tree))
+		_, err = lab.tree(t, limited, hidden)
+		require.Equal(t, codes.NotFound, status.Code(err), "%v", err)
+
+		held := &am.GetUplinkHoldsResponse{Complete: true, Holds: []*am.UplinkHold{{
+			AgentId: lab.agent, Stream: uplinkv1.Stream_STREAM_TELEMETRY, FirstSeq: hidden.RecordSeq, LastSeq: hidden.RecordSeq}}}
+		tree, err = lab.tree(t, actor, bottom, held)
+		require.NoError(t, err)
+		require.Equal(t, []string{"20 ? cha=- unspecified", "30 bottom.exe cha=20 missing xem"}, shape(tree))
+		tree, err = lab.tree(t, actor, bottom)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"10 top.exe cha=- unspecified", "20 hidden.exe cha=10 inferred", "30 bottom.exe cha=20 inferred xem",
+		}, shape(tree), "quản trị mọi nhóm, không chặn thì thấy đủ")
+	})
+
+	t.Run("hết giờ thì trả phần đã dựng và nói còn chưa tìm", func(t *testing.T) {
+		lab := lab.installation()
+		lab.launch(t, 0, 10, 1, "a.exe")
+		lab.launch(t, time.Minute, 20, 10, "b.exe")
+		focus := lab.launch(t, 2*time.Minute, 30, 20, "c.exe")
+		lab.launch(t, 3*time.Minute, 40, 30, "d.exe")
+
+		now := time.Now()
+		holds, err := eventread.NewHolds(noHolds(), now)
+		require.NoError(t, err)
+		// Tài khoản của Event Search: chỉ nó được gửi hạn riêng cho từng câu.
+		endpoint, err := url.Parse(lab.httpURL)
+		require.NoError(t, err)
+		reader := eventread.NewStore(*endpoint, eventstorecontract.EventSearchUser, lab.searchPassword, http.DefaultClient, 5*time.Second)
+		view, err := eventread.Open(reader, holds, eventread.Scope{All: true}, now)
+		require.NoError(t, err)
+		calls := 0
+		tree, err := view.ProcessTree(t.Context(), eventread.TreeParams{
+			Focus:  eventread.Ref{EventID: focus.EventID, Time: parseStoreTime(t, focus.Time)},
+			Cancel: now.Add(15 * time.Second),
+			// Câu đầu (tìm cha) còn giờ, từ câu sau đã quá hạn.
+			Clock: func() time.Time {
+				if calls++; calls == 1 {
+					return now
+				}
+				return now.Add(time.Minute)
+			},
+		})
+		require.NoError(t, err)
+		require.False(t, tree.Complete)
+		require.Len(t, tree.Nodes, 3)
+		require.Equal(t, []eventread.ParentLink{eventread.NoParent, eventread.LinkNotSearched, eventread.LinkInferred},
+			[]eventread.ParentLink{tree.Nodes[0].Link, tree.Nodes[1].Link, tree.Nodes[2].Link})
+		require.Equal(t, int64(10), tree.Nodes[0].PID)
+	})
+}
