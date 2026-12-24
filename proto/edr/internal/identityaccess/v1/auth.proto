@@ -268,8 +268,17 @@ message ListAuditRecordsRequest {
   string cursor = 4;          // next_cursor của trang trước; rỗng ở trang đầu.
 }
 
+// Tình trạng của một nơi gửi mốc đầy đủ (06.23 mục 8.5).
+message AuditSource {
+  string service = 1;                           // Tên nơi gửi.
+  google.protobuf.Timestamp complete_until = 2; // Vắng: chưa nhận mốc nào.
+  bool stale = 3;                               // Im quá 60 giây, hoặc mốc tụt quá 60 giây.
+}
+
 message ListAuditRecordsResponse {
-  repeated AuditRecord items = 1; // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
-  string next_cursor = 2;         // Rỗng khi hết.
-  int64 rejected_count = 4;       // Số bản tin kho gom đã từ chối, không theo bộ lọc.
+  repeated AuditRecord items = 1;               // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
+  string next_cursor = 2;                       // Rỗng khi hết.
+  repeated AuditSource sources = 3;             // Bốn nơi gửi mốc, theo thứ tự tên.
+  int64 rejected_count = 4;                     // Số bản tin kho gom đã từ chối, không theo bộ lọc.
+  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của bốn nơi; vắng khi còn nơi chưa gửi mốc.
 }

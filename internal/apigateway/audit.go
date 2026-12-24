@@ -37,6 +37,13 @@ type auditRecordJSON struct {
 	ReceivedAt      time.Time       `json:"received_at"`      // Giờ vào kho gom.
 }
 
+// auditSourceJSON là tình trạng một nơi gửi mốc đầy đủ trong phản hồi HTTPS.
+type auditSourceJSON struct {
+	Service       string     `json:"service"`        // Tên nơi gửi.
+	CompleteUntil *time.Time `json:"complete_until"` // null khi chưa nhận mốc nào.
+	Stale         bool       `json:"stale"`          // Đang trễ; dữ liệu của nơi này có thể còn thiếu.
+}
+
 // registerAudit nối tuyến trang Kiểm toán (06.23 mục 8.7) với hành động
 // audit.read mà Identity & Access phải trả cho đúng mẫu tuyến đó.
 func (g *gateway) registerAudit() {
@@ -70,10 +77,20 @@ func (g *gateway) listAuditRecords(w http.ResponseWriter, r *http.Request, sessi
 		}
 		items = append(items, item)
 	}
+	sources := make([]auditSourceJSON, 0, len(out.GetSources()))
+	for _, source := range out.GetSources() {
+		sources = append(sources, auditSourceJSON{
+			Service:       source.GetService(),
+			CompleteUntil: optionalTime(source.GetCompleteUntil()),
+			Stale:         source.GetStale(),
+		})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":          items,
-		"next_cursor":    optional(out.GetNextCursor()), // null khi hết.
-		"rejected_count": out.GetRejectedCount(),        // Khác 0 là trang đang thiếu bản ghi.
+		"next_cursor":    optional(out.GetNextCursor()),        // null khi hết.
+		"rejected_count": out.GetRejectedCount(),               // Khác 0 là trang đang thiếu bản ghi.
+		"sources":        sources,                              // Để trang nêu nơi đang trễ.
+		"complete_until": optionalTime(out.GetCompleteUntil()), // null khi còn nơi chưa gửi mốc.
 	})
 }
 

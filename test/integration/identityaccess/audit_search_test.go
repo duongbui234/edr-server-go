@@ -22,6 +22,17 @@ type auditPage struct {
 	NextCursor *string     `json:"next_cursor"` // null khi hết.
 	// RejectedCount: số bản tin kho gom không ghi được, từ trước tới nay.
 	RejectedCount int64 `json:"rejected_count"`
+	// Sources: tình trạng của bốn nơi gửi mốc đầy đủ.
+	Sources []auditSource `json:"sources"`
+	// CompleteUntil: mốc nhỏ nhất của bốn nơi; null khi còn nơi chưa gửi mốc.
+	CompleteUntil *time.Time `json:"complete_until"`
+}
+
+// auditSource là một nơi gửi trên trang.
+type auditSource struct {
+	Service       string     `json:"service"`
+	CompleteUntil *time.Time `json:"complete_until"` // null: chưa nhận mốc nào.
+	Stale         bool       `json:"stale"`
 }
 
 // auditItem là một bản ghi trên trang. Trường con trỏ là trường có thể null.

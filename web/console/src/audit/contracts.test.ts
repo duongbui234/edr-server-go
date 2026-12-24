@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
 import { auditActor, auditErrorMessage, auditListPath, auditPageSchema } from "./contracts";
 
+// Mốc đầy đủ khi còn một nơi chưa gửi mốc.
+const completeness = {
+  complete_until: null,
+  sources: [{ service: "agent-management", complete_until: "2026-12-24T03:00:00.25Z", stale: false },
+    { service: "event-search", complete_until: null, stale: false }],
+};
+
 // Một dòng như Gateway trả cho thao tác của người chưa đăng nhập.
 const record = {
   id: "0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e5f", occurred_at: "2026-12-24T03:00:00Z", service: "identity-access",
@@ -13,16 +20,18 @@ const record = {
 
 describe("hợp đồng trang Kiểm toán", () => {
   it("đọc trang của Gateway, giữ nguyên details", () => {
-    const page = auditPageSchema.parse({ items: [{ ...record, details: { rows: 2, from: "x" } }], next_cursor: "abc", rejected_count: 0 });
+    const page = auditPageSchema.parse({ ...completeness, items: [{ ...record, details: { rows: 2, from: "x" } }], next_cursor: "abc",
+      rejected_count: 0 });
     expect(page.items[0].details).toEqual({ rows: 2, from: "x" });
     expect(page.next_cursor).toBe("abc");
   });
 
   it("từ chối phản hồi thiếu trường", () => {
     const { outcome: _, ...missing } = record;
-    expect(auditPageSchema.safeParse({ items: [missing], next_cursor: null, rejected_count: 0 }).success).toBe(false);
-    // Thiếu số bản bị từ chối thì trang không được coi là đầy đủ.
-    expect(auditPageSchema.safeParse({ items: [record], next_cursor: null }).success).toBe(false);
+    expect(auditPageSchema.safeParse({ ...completeness, items: [missing], next_cursor: null, rejected_count: 0 }).success).toBe(false);
+    // Thiếu số bản bị từ chối hay mốc đầy đủ thì trang không được coi là đầy đủ.
+    expect(auditPageSchema.safeParse({ ...completeness, items: [record], next_cursor: null }).success).toBe(false);
+    expect(auditPageSchema.safeParse({ items: [record], next_cursor: null, rejected_count: 0 }).success).toBe(false);
   });
 
   it("gửi bộ lọc trên địa chỉ trang, thêm cursor của trang trước", () => {

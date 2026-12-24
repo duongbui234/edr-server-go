@@ -23,6 +23,13 @@ async function authenticate(page: Page, role: "administrator" | "soc_analyst" | 
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
 }
 
+// Mốc đầy đủ khi cả bốn nơi gửi đều kịp.
+const caughtUp = {
+  complete_until: "2026-12-24T03:00:00Z",
+  sources: ["agent-management", "alert-management", "detection-engine", "event-search"]
+    .map((service) => ({ service, complete_until: "2026-12-24T03:00:00Z", stale: false })),
+};
+
 // Giả GET /api/v1/audit. answer nhận query của yêu cầu và trả JSON, hoặc một số là mã lỗi HTTP. Trả danh
 // sách query đã gửi.
 async function serveAudit(page: Page, answer: (query: URLSearchParams) => object | number) {
@@ -33,7 +40,7 @@ async function serveAudit(page: Page, answer: (query: URLSearchParams) => object
     const result = answer(query);
     return typeof result === "number"
       ? route.fulfill({ status: result, json: { code: "TEMPORARILY_UNAVAILABLE" } })
-      : route.fulfill({ json: result });
+      : route.fulfill({ json: { ...caughtUp, ...result } });
   });
   return queries;
 }
@@ -111,6 +118,32 @@ test("kho gom từ chối bản tin thì trang cảnh báo đang thiếu bản g
   await page.goto("/audit");
   await expect(page.getByRole("alert")).toContainText("Kho gom đã từ chối 1.234 bản tin kiểm toán");
   await expect(rows(page)).toHaveCount(2); // Bản ghi đọc được vẫn hiện.
+});
+
+test("trang nói dữ liệu đầy đủ tới lúc nào và nơi nào đang trễ", async ({ page }) => {
+  await authenticate(page, "administrator");
+  let behind = true;
+  await serveAudit(page, () => ({
+    rejected_count: 0, next_cursor: null, items: [],
+    ...(behind ? { complete_until: null, sources: [
+      { service: "agent-management", complete_until: "2026-12-24T03:00:00Z", stale: false },
+      { service: "alert-management", complete_until: null, stale: false },
+      { service: "detection-engine", complete_until: "2026-12-24T02:55:00Z", stale: true },
+      { service: "event-search", complete_until: null, stale: false },
+    ] } : {}),
+  }));
+  await page.goto("/audit");
+
+  // Không có dòng nào thì càng phải biết là chưa tới hay không có.
+  await expect(page.getByText("Đầy đủ tới: chưa xác định")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Đang trễ: Detection engine (đầy đủ tới 09:55:00 24/12/26).");
+  await expect(page.getByRole("alert")).toContainText("Chưa nhận mốc: Alert Management, Event Search.");
+  await expect(page.getByText("Bản ghi của công cụ DLQ tới sau mỗi lần chạy lệnh")).toBeVisible();
+
+  behind = false;
+  await page.getByRole("button", { name: "Làm mới" }).click();
+  await expect(page.getByText("Đầy đủ tới: 10:00:00 24/12/26")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("lỗi máy chủ không hiện dòng nào và cho thử lại", async ({ page }) => {

@@ -29,6 +29,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/postgres"
 )
 
@@ -114,9 +115,36 @@ func createAuditTopic(t *testing.T, broker string) {
 	require.Zero(t, result.Topics[0].ErrorCode)
 }
 
-// readAuditTopic mở consumer từ đầu topic audit. Hàm trả về đọc bản ghi kế
-// tiếp trong wait; trả nil khi không có gì tới.
+// readAuditTopic mở consumer từ đầu topic audit. Hàm trả về đọc bản tin record
+// kế tiếp trong wait, bỏ qua bản tin mốc; trả nil khi không có gì tới.
 func readAuditTopic(t *testing.T, broker string) func(wait time.Duration) *kgo.Record {
+	t.Helper()
+	return readAuditKind(t, broker, auditcontract.KindRecord)
+}
+
+// readAuditMarks như readAuditTopic nhưng đọc mốc đầy đủ của service. Hàm trả
+// về đòi có mốc trong wait.
+func readAuditMarks(t *testing.T, broker, service string) func(wait time.Duration) auditcontract.Watermark {
+	t.Helper()
+	read := readAuditKind(t, broker, auditcontract.KindWatermark)
+	return func(wait time.Duration) auditcontract.Watermark {
+		t.Helper()
+		deadline := time.Now().Add(wait)
+		for {
+			message := read(time.Until(deadline))
+			require.NotNil(t, message, "không thấy mốc đầy đủ của %s", service)
+			if string(message.Key) != service {
+				continue // Topic dùng chung: mốc của nơi khác.
+			}
+			mark, err := auditcontract.DecodeWatermark(message)
+			require.NoError(t, err)
+			return mark
+		}
+	}
+}
+
+// readAuditKind đọc topic audit từ đầu, chỉ giữ bản tin loại kind.
+func readAuditKind(t *testing.T, broker, kind string) func(wait time.Duration) *kgo.Record {
 	t.Helper()
 	consumer, err := kgo.NewClient(kgo.SeedBrokers(broker), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{
 		auditcontract.Topic: {0: kgo.NewOffset().AtStart()},
@@ -134,7 +162,11 @@ func readAuditTopic(t *testing.T, broker string) func(wait time.Duration) *kgo.R
 				return nil
 			}
 			require.NoError(t, batch.Err())
-			buffered = batch.Records()
+			for _, record := range batch.Records() {
+				if auditcontract.Kind(record) == kind {
+					buffered = append(buffered, record)
+				}
+			}
 		}
 		next := buffered[0]
 		buffered = buffered[1:]
@@ -150,7 +182,8 @@ func startAuditSender(t *testing.T, db *sql.DB, broker string) *prometheus.Regis
 		kgo.AllowIdempotentProduceCancellation())
 	require.NoError(t, err)
 	registry := prometheus.NewRegistry()
-	sender, err := audit.NewSender(db, producer, auditcontract.NewRecord, slog.New(slog.NewTextHandler(io.Discard, nil)), registry)
+	sender, err := audit.NewSender(db, producer, auditcontract.NewRecord, auditcontract.NewWatermark("agent-management"),
+		slog.New(slog.NewTextHandler(io.Discard, nil)), registry)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -243,6 +276,46 @@ func TestAuditSenderKeepsOversizedRow(t *testing.T) {
 	require.Equal(t, 1, d.count(t, `SELECT count(*) FROM audit_outbox WHERE audit_id = $1`, big))
 	require.Nil(t, read(3*time.Second))
 	require.Equal(t, float64(1), metricValue(t, registry, "edr_audit_outbox_unsendable_total"), "chỉ đếm một lần")
+
+	// Dòng kẹt giữ mốc đầy đủ lại ở giờ nó được xếp hàng, nên trang hiện đang trễ.
+	var queued time.Time
+	require.NoError(t, d.owner.QueryRowContext(t.Context(),
+		`SELECT queued_at FROM audit_outbox WHERE audit_id = $1`, big).Scan(&queued))
+	mark := readAuditMarks(t, broker, "agent-management")(30 * time.Second)
+	require.False(t, mark.CompleteUntil.After(queued), "mốc %s vượt dòng còn kẹt %s", mark.CompleteUntil, queued)
+}
+
+// TestAuditSenderWatermarkStopsAtOpenTransaction: một giao dịch ghi còn mở giữ
+// complete_until không vượt giờ nó bắt đầu, vì dòng kiểm toán của nó chưa thấy
+// được; commit rồi thì mốc kế tiếp, khoảng 10 giây sau, đi qua (06.23 mục 8.5).
+func TestAuditSenderWatermarkStopsAtOpenTransaction(t *testing.T) {
+	d := startAuditSourceDB(t, 0)
+	broker := enrollmentAlertBroker(t)
+	createAuditTopic(t, broker)
+	ctx := t.Context()
+	tx, err := d.runtime.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO audit_events (id, occurred_at, service, event_type, actor_type, actor_id, action, object_type,
+			outcome, request_id)
+		VALUES ($1, now(), 'agent-management', 'test', 'system', 'test', 'held.open', 'audit', 'success', $2)`,
+		uuid.New(), uuid.New())
+	require.NoError(t, err)
+	var started time.Time
+	require.NoError(t, tx.QueryRowContext(ctx, `SELECT transaction_timestamp()`).Scan(&started))
+
+	startAuditSender(t, d.runtime, broker)
+	marks := readAuditMarks(t, broker, "agent-management")
+	first := marks(30 * time.Second)
+	require.True(t, first.AsOf.After(started))
+	require.False(t, first.CompleteUntil.After(started), "mốc %s vượt giao dịch còn mở từ %s", first.CompleteUntil, started)
+	require.NoError(t, tx.Commit())
+
+	next := marks(30 * time.Second)
+	require.True(t, next.CompleteUntil.After(started), "mốc %s chưa qua giao dịch đã commit", next.CompleteUntil)
+	// Cả hai mốc là đồng hồ database: khoảng cách giữa chúng là nhịp gửi.
+	require.GreaterOrEqual(t, next.AsOf.Sub(first.AsOf), 9*time.Second, "mốc phải cách nhau khoảng 10 giây")
 }
 
 // stallConn giả broker nhận yêu cầu rồi không trả lời: khi stalled bật, byte trả
@@ -281,7 +354,7 @@ func TestAuditSenderStopsWhileBrokerIsSilent(t *testing.T) {
 		}))
 	require.NoError(t, err)
 	defer producer.Close()
-	sender, err := audit.NewSender(d.runtime, producer, auditcontract.NewRecord,
+	sender, err := audit.NewSender(d.runtime, producer, auditcontract.NewRecord, auditcontract.NewWatermark("agent-management"),
 		slog.New(slog.NewTextHandler(io.Discard, nil)), prometheus.NewRegistry())
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -333,9 +406,10 @@ func TestAgentManagementRunSendsAuditCopies(t *testing.T) {
 		message := read(time.Until(deadline))
 		require.NotNil(t, message, "Run không gửi bản sao kiểm toán")
 		if string(message.Key) == marker.String() {
-			return
+			break
 		}
 	}
+	readAuditMarks(t, broker, mtls.AgentManagement)(30 * time.Second)
 }
 
 // TestAuditOutboxFollowsAuditWrites: mọi role được ghi kiểm toán đều xếp hàng;
