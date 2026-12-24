@@ -52,6 +52,11 @@ provision_user detection-engine "$EDR_KAFKA_DETECTION_ENGINE_PASSWORD"
 # cả hai mỗi lần dựng.
 rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c segment.ms=86400000 alert
 rpk topic alter-config alert --set retention.ms=604800000 --set segment.ms=86400000
+# Topic audit (06.23 mục 8.2): bản sao bản ghi kiểm toán của các service,
+# Identity & Access gom về một chỗ. Một partition để bản tin đi đúng thứ tự
+# gửi. Giữ 7 ngày và segment 1 ngày như alert, cùng lý do.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c segment.ms=86400000 audit
+rpk topic alter-config audit --set retention.ms=604800000 --set segment.ms=86400000
 # Topic trạng thái và lệnh của Phase 1, giữ dữ liệu trên volume cũ.
 rpk topic create --if-not-exists --partitions 1 --replicas 1 agent.status
 rpk topic create --if-not-exists --partitions 1 --replicas 1 agent.downlink
@@ -103,6 +108,12 @@ grant agent-management write --topic alert,agent.downlink
 grant agent-management read --topic agent.status
 grant agent-management read --group edr-agent-management-presence-v1
 grant identity-access write --topic alert
+# Kho gom kiểm toán: chỉ đọc topic audit. Bản ghi của chính Identity & Access
+# vào kho bằng trigger, nên nó không có quyền ghi topic này.
+grant identity-access read --topic audit
+grant identity-access read --group edr-identity-access-audit-v1
+# Bản sao kiểm toán của Agent Management.
+grant agent-management write --topic audit
 # Detection engine chỉ ghi cảnh báo. Sự kiện nó đọc từ ClickHouse, không từ topic
 # (LLD 06.16 mục 4), nên không có quyền đọc nào ở đây.
 grant detection-engine write --topic alert

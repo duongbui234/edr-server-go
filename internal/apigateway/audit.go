@@ -70,7 +70,11 @@ func (g *gateway) listAuditRecords(w http.ResponseWriter, r *http.Request, sessi
 		}
 		items = append(items, item)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": optional(out.GetNextCursor())})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":          items,
+		"next_cursor":    optional(out.GetNextCursor()), // null khi hết.
+		"rejected_count": out.GetRejectedCount(),        // Khác 0 là trang đang thiếu bản ghi.
+	})
 }
 
 // auditListQuery đọc query của GET /api/v1/audit. Tham số lạ, lặp, rỗng hoặc sai
