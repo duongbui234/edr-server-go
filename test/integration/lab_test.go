@@ -312,6 +312,12 @@ type lab struct {
 	stopGateway func()
 	// crashGateway cắt cổng agent và tắt publisher để mô phỏng mất tiến trình.
 	crashGateway func()
+	// stopStatusPublisher dừng nhịp bản gộp và đóng producer agent.status của
+	// Gateway, còn phiên đang mở vẫn mở. Trả khi các bản tin đã xếp hàng được
+	// gửi xong, nên tin test phát sau đó đứng sau mọi tin của Gateway. Test tự
+	// phát agent.status phải gọi nó trước, nếu không bản gộp kế tiếp của Gateway
+	// ghi đè giá trị test vừa đặt. Không làm gì khi lab không bật statusBrokers.
+	stopStatusPublisher func()
 	// revocations: danh sách thu hồi của Gateway, để test đọc Ready (/readyz).
 	revocations *agentgateway.RevocationList
 	// agentManagement: kết nối gRPC nội bộ tới Agent Management, như Gateway
@@ -646,6 +652,7 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		restartAgentManagement: restartAgentManagement,
 		stopGateway:            stopGateway,
 		crashGateway:           func() { stopPublisher(); closeGateway() },
+		stopStatusPublisher:    stopPublisher, // Đã bọc OnceFunc: t.Cleanup gọi lại không sao.
 		revocationPoll:         revocationPoll,
 		agentManagement:        amConn,
 		internalIdentities:     internalIdentities,

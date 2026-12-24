@@ -163,8 +163,12 @@ lab-env:
 # --remove-orphans: gỡ container của service đã đổi tên hay bỏ khỏi compose
 # (ví dụ vector → event-normalize ở Phase 2) khi lab cũ chạy mã mới; không
 # gỡ thì container cũ còn chạy, giữ cổng và nhóm consumer cũ.
+# audit-flush: edr-dlq không chạy nền, nên lệnh này migrate database của nó,
+# chép bản ghi kiểm toán có trước nâng cấp vào hàng chờ rồi gửi (06.23 mục 8.4).
+# --build vì up không build service của profile tools.
 lab-up: lab-env
 	$(COMPOSE) up -d --build --wait --wait-timeout 180 --remove-orphans
+	$(COMPOSE) run --rm --build dlq audit-flush
 
 lab-smoke: lab-env
 	scripts/lab-smoke.sh
@@ -189,6 +193,7 @@ lab-load:
 lab-upgrade:
 	scripts/lab-upgrade.sh
 	scripts/lab-upgrade-phase1.sh
+	scripts/lab-upgrade-phase3.sh
 
 # --profile tools: gỡ cả container của công cụ chạy theo yêu cầu. "run dlq"
 # để lại container đã thoát của job dlq-migrate; không gỡ thì nó còn trỏ vào

@@ -24,6 +24,7 @@ import (
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -69,9 +70,9 @@ type Config struct {
 }
 
 // Run là phần việc của dịch vụ, chạy trong khung app.Run: kiểm cấu hình → nạp
-// danh tính mTLS → mở PostgreSQL → dựng vòng đọc topic → mở cổng gRPC → đăng ký số
-// đo và kiểm tra sẵn sàng → chạy vòng đọc, việc xoá theo hạn và cổng gRPC tới khi có
-// tín hiệu dừng.
+// danh tính mTLS → mở PostgreSQL → dựng vòng đọc topic và vòng gửi bản sao kiểm
+// toán → mở cổng gRPC → đăng ký số đo và kiểm tra sẵn sàng → chạy vòng đọc, vòng
+// gửi, việc xoá theo hạn và cổng gRPC tới khi có tín hiệu dừng.
 //
 // Tham số:
 //   - ctx:       huỷ khi dịch vụ phải dừng.
@@ -116,6 +117,21 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err := rt.Metrics.Register(newRejectsCollector(store, rt.Log)); err != nil {
 		return fmt.Errorf("đăng ký số đo bản ghi hỏng: %w", err)
 	}
+	// Producer chỉ gửi bản sao kiểm toán lên topic audit (06.23 mục 8); vòng đọc
+	// topic alert có client riêng.
+	producer, err := kgo.NewClient(append([]kgo.Opt{
+		kgo.SeedBrokers(cfg.KafkaBrokers...),     // Cùng Redpanda với vòng đọc.
+		kgo.RequiredAcks(kgo.AllISRAcks()),       // Chỉ xoá dòng chờ khi mọi bản sao đồng bộ đã ghi.
+		kgo.AllowIdempotentProduceCancellation(), // Dừng được khi broker treo; dòng chưa xác nhận gửi lại sau.
+	}, kafkaOpts...)...)
+	if err != nil {
+		return fmt.Errorf("cấu hình gửi kiểm toán: %w", err)
+	}
+	defer producer.Close() // Chạy sau workers.Wait ở dưới, khi vòng gửi đã dừng.
+	auditCopies, err := audit.NewSender(db, producer, auditcontract.NewRecord, auditcontract.NewWatermark(Name), rt.Log, rt.Metrics)
+	if err != nil {
+		return err
+	}
 	var lc net.ListenConfig
 	listener, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
@@ -124,7 +140,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	defer func() { _ = listener.Close() }() // Serve thường đã đóng; dòng này cho nhánh lỗi trước đó.
 	server := NewGRPCServer(store, identity, rt.Log)
 
-	// Cổng gRPC dừng bất thường thì hai việc nền cũng phải dừng để Run trả về được.
+	// Cổng gRPC dừng bất thường thì các việc nền cũng phải dừng để Run trả về được.
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	identity.ObserveExpiry(ctx, rt.Log, rt.Metrics)
@@ -135,6 +151,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	// defer phía trên.
 	var workers sync.WaitGroup
 	workers.Go(func() { consumer.Run(ctx) })
+	// Redpanda chưa lên thì bản sao kiểm toán nằm chờ, không ảnh hưởng sẵn sàng.
+	workers.Go(func() { auditCopies.Run(ctx) })
 	workers.Go(func() { runRetention(ctx, store, cfg.Retention, rt.Log) })
 	workers.Go(func() {
 		<-ctx.Done()

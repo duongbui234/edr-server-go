@@ -51,6 +51,10 @@ type gateway struct {
 	loginSecond int64          // Giây Unix của ngân sách đang tính.
 	logins      int            // Lượt đã nhận trong giây đó, mọi IP.
 	loginsByIP  map[string]int // Lượt đã nhận trong giây đó theo từng IP.
+
+	// exportSlots giữ chỗ chạy của lượt xuất kiểm toán (maxParallelExports);
+	// gửi vào là lấy một chỗ, nhận ra là trả.
+	exportSlots chan struct{}
 }
 
 const (
@@ -88,7 +92,8 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("thiếu index.html trong bản build Web Console")
 	}
-	g := &gateway{auth: auth, admin: admin, origin: origin, mux: http.NewServeMux(), now: time.Now}
+	g := &gateway{auth: auth, admin: admin, origin: origin, mux: http.NewServeMux(), now: time.Now,
+		exportSlots: make(chan struct{}, maxParallelExports)}
 	for _, opt := range opts {
 		opt(g)
 	}
@@ -114,6 +119,7 @@ func NewHandler(auth iam.IdentityAccessServiceClient, admin am.AgentAdministrati
 	g.registerEventSearch()
 	g.registerAlerts()
 	g.registerRules()
+	g.registerAudit()
 
 	apiNotFound := func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, requestID(r), http.StatusNotFound, "NOT_FOUND", "Không tìm thấy đường dẫn.")
@@ -435,7 +441,7 @@ var rpcOutcomes = map[codes.Code][]string{
 	codes.PermissionDenied:   {contract.Forbidden, contract.CSRFInvalid, contract.PasswordChange},
 	codes.NotFound:           {contract.NotFound},
 	codes.AlreadyExists:      {contract.NameAlreadyExists},
-	codes.FailedPrecondition: {contract.LastAdministrator, contract.CallerIPExcluded},
+	codes.FailedPrecondition: {contract.LastAdministrator, contract.CallerIPExcluded, contract.ExportTooLarge},
 	codes.Aborted:            {contract.PolicyVersionConflict},
 }
 
@@ -488,6 +494,8 @@ func writeAuthError(w http.ResponseWriter, id, reason string) {
 		writeError(w, id, 409, reason, "Danh sách IP mới không còn chứa địa chỉ bạn đang dùng.")
 	case contract.PolicyVersionConflict:
 		writeError(w, id, 409, reason, "Cấu hình đã được người khác thay đổi. Hãy tải lại rồi thử lại.")
+	case contract.ExportTooLarge:
+		writeError(w, id, 422, reason, "Bộ lọc khớp quá nhiều bản ghi để xuất thành một tệp. Hãy thu hẹp khoảng thời gian hoặc bộ lọc.")
 	default:
 		writeError(w, id, 503, contract.Unavailable, "Hệ thống tạm thời không thể xử lý yêu cầu.")
 	}

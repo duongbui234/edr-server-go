@@ -47,6 +47,10 @@
 
 **Thay đổi 23/12/2026** **Đã chốt** (người dùng, 23/12/2026, Q13 Phase 3): IoC đối chiếu bằng lượt quét, view ghi không tra danh sách IoC ([ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md)). Cột `ioc_ids` không ai ghi và luôn rỗng. Sửa theo: mục 4. Chưa sửa theo: DDL còn cột `ioc_ids`; 06.17 quyết định bỏ hay giữ, vì bỏ cột là một migration trên kho đã có dữ liệu.
 
+**Thay đổi 24/12/2026** Theo [06.23 mục 8](23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4) đã duyệt (người dùng, 24/12/2026): thêm topic `audit`. Sửa theo: mục 1. Chưa sửa theo: không có.
+
+**Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [06.23 mục 8.9](23-danh-tinh-va-quan-tri.md#89-triển-khai-và-đường-lùi) đã duyệt (người dùng, 24/12/2026): quyền ghi topic `audit` của `dlq` và `dlq-rewind`. Sửa theo: mục 1. Chưa sửa theo: không có.
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -74,6 +78,7 @@ Redpanda dùng TLS và danh tính riêng. Chỉ cấp quyền trên topic và co
 | `agent.status` | Agent Gateway | Agent Management | Giữ cấu hình hiện hành |
 | `agent.downlink` | Agent Management | Từng Agent Gateway | Giữ cấu hình hiện hành |
 | `alert` | Agent Management, Identity & Access, Detection engine | Alert Management từ Phase 3; Alert sink ở Phase 5 | 7 ngày, `segment.ms` 1 ngày ([06.19 mục 1.3](19-alert-management.md)) |
+| `audit` | Mọi service có ghi kiểm toán, trừ Identity & Access; công cụ DLQ | Identity & Access | 7 ngày, `segment.ms` 1 ngày ([06.23 mục 8.2](23-danh-tinh-va-quan-tri.md#82-bản-tin-trên-topic-audit)) |
 
 Công cụ phát lại cần quyền ghi riêng giới hạn theo đích được cấp. Lab (ticket 07, đề xuất của người viết, chưa chốt): đích được cấp của `events.raw.dlq` là topic nguồn `agent.events.raw`; ticket 18 bổ sung đích `agent.scan` cho `agent.scan.dlq`. Bản ghi phát lại đi qua Event normalize sau khi sửa ánh xạ. Công cụ đọc DLQ thẳng partition, không vào consumer group, không commit offset và không xoá bản ghi DLQ. Công cụ đối soát khôi phục thuộc Agent Management ([06.1](01-giao-tiep-agent-server.md), mục khôi phục) dùng danh tính riêng. Danh tính này chỉ đọc topic nguồn và DLQ, đọc thẳng partition, không vào consumer group và không commit offset, vì nó không được làm lệch tiến độ của Event normalize. Không cấp quyền ghi bus cho công cụ này. Giữ quyền tạo topic và cấp ACL ngoài tài khoản runtime. `Status` dùng hai header loại và phiên bản theo [06.1](01-giao-tiep-agent-server.md), không đi qua OCSF. Tin thiếu cả hai chỉ được giải mã như `AgentPresence` Phase 1.
 
@@ -81,7 +86,7 @@ Công cụ phát lại cần quyền ghi riêng giới hạn theo đích đượ
 
 **Đối soát (ticket 13).** Chỉ job bảo trì nhận `EDR_KAFKA_RESTORE_PASSWORD` (user SCRAM `restore`), `EDR_CLICKHOUSE_RESTORE_PASSWORD` (user ClickHouse `edr_restore`) và CA công khai `/etc/edr/store-tls/ca.crt`. Với Go, truyền user/mật khẩu dưới `EDR_KAFKA_USER`/`EDR_KAFKA_PASSWORD`, đặt `EDR_KAFKA_CA_FILE` và dùng `storetls.KafkaOptionsFromEnv`. ClickHouse HTTPS ở `https://clickhouse:8443`. Danh tính đối soát đọc thẳng partition của topic nguồn và DLQ tương ứng. Không cấp quyền group, đọc cảnh báo quản trị hoặc ghi dữ liệu.
 
-**Lùi offset có kiểm toán (ticket 21).** Chạy `scripts/compose.sh run --rm dlq-rewind rewind --group … --source …` với danh tính SCRAM `dlq-rewind`: READ trên `agent.events.raw`, `agent.scan`, `events.norm` và READ/DESCRIBE trên group tương ứng `edr-event-normalize`, `edr-event-normalize-scan`, `edr-event-sink` cho kiểm group, đọc offset và OffsetCommit khi group rỗng. Truyền TLS/SCRAM cho cả client gửi OffsetCommit lẫn client đọc trực tiếp partition. Danh tính `dlq` giữ quyền xem DLQ và ghi về đích phát lại đã cấp. Danh tính preflight của từng pipeline có DESCRIBE_CONFIGS trên đúng topic mà nó kiểm cấu hình, ngoài quyền runtime trong bảng.
+**Lùi offset có kiểm toán (ticket 21).** Chạy `scripts/compose.sh run --rm dlq-rewind rewind --group … --source …` với danh tính SCRAM `dlq-rewind`: READ trên `agent.events.raw`, `agent.scan`, `events.norm` và READ/DESCRIBE trên group tương ứng `edr-event-normalize`, `edr-event-normalize-scan`, `edr-event-sink` cho kiểm group, đọc offset và OffsetCommit khi group rỗng. Truyền TLS/SCRAM cho cả client gửi OffsetCommit lẫn client đọc trực tiếp partition. Danh tính `dlq` giữ quyền xem DLQ và ghi về đích phát lại đã cấp. Danh tính preflight của từng pipeline có DESCRIBE_CONFIGS trên đúng topic mà nó kiểm cấu hình, ngoài quyền runtime trong bảng. Từ Phase 3, `dlq` và `dlq-rewind` còn ghi topic `audit` để gửi bản sao kiểm toán của công cụ; `dlq-rewind` thêm `idempotentwrite` ([06.23 mục 8.9](23-danh-tinh-va-quan-tri.md#89-triển-khai-và-đường-lùi)).
 
 ## 2. Envelope nội bộ và định danh
 

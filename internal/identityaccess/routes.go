@@ -63,6 +63,8 @@ var routeActions = map[string]string{
 	"DELETE " + contract.UserPath:             contract.UserDeleteAction,
 	"GET " + contract.SecurityPolicyPath:      contract.SecurityPolicyReadAction,
 	"PUT " + contract.SecurityPolicyPath:      contract.SecurityPolicyWriteAction,
+	"GET " + contract.AuditPath:               contract.AuditReadAction, // Kho gom kiểm toán.
+	"POST " + contract.AuditExportPath:        contract.AuditExportAction,
 }
 
 // everyRole là ba vai trò của Phase 1, dùng cho các hành động trên phiên của chính mình.
@@ -99,6 +101,8 @@ var actionRoles = map[string][]string{
 	contract.UserDeleteAction:          {contract.RoleAdministrator},
 	contract.SecurityPolicyReadAction:  {contract.RoleAdministrator},
 	contract.SecurityPolicyWriteAction: {contract.RoleAdministrator},
+	contract.AuditReadAction:           {contract.RoleAdministrator}, // ADR 0014: chỉ Administrator xem.
+	contract.AuditExportAction:         {contract.RoleAdministrator}, // Và chỉ Administrator mang ra ngoài.
 }
 
 // restrictedActions là các hành động phiên hạn chế (mật khẩu tạm hoặc hết

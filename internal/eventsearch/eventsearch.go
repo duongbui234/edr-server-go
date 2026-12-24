@@ -7,13 +7,16 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -61,12 +64,20 @@ type Config struct {
 	// "required" vì lệnh migrate và cấu hình tắt kiểm toán không cần nó; Run
 	// tự kiểm.
 	DatabaseURL string `env:"EDR_EVENT_SEARCH_DATABASE_URL"`
+	// KafkaBrokers là địa chỉ Redpanda, cách nhau bằng dấu phẩy, nơi gửi bản
+	// sao kiểm toán lên topic audit (06.23 mục 8). Bắt buộc khi AuditEnabled;
+	// tắt kiểm toán thì không nối Redpanda. TLS và danh tính đọc từ các biến
+	// EDR_KAFKA_* chung.
+	KafkaBrokers []string `env:"EDR_EVENT_SEARCH_KAFKA_BROKERS" envSeparator:","`
 }
 
-// Run dùng ctx của app, log/metrics/readiness từ rt và cfg từ môi trường.
-// Mở RPC sau khi cấu hình hợp lệ và mốc bật kiểm toán đã commit. Trả lỗi
-// khi không chuẩn bị hoặc dừng được dịch vụ trong ngân sách.
-func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
+// Run dùng ctx của app, log/metrics/readiness từ rt, cfg từ môi trường và
+// kafkaOpts là TLS cùng danh tính SCRAM event-search do lệnh chạy nạp. Mở RPC
+// sau khi cấu hình hợp lệ và mốc bật kiểm toán đã commit; bật kiểm toán thì
+// chạy thêm vòng gửi bản sao lên topic audit. Redpanda không tới được thì dịch
+// vụ vẫn sẵn sàng và trả kết quả, bản sao nằm chờ. Trả lỗi khi không chuẩn bị
+// hoặc dừng được dịch vụ trong ngân sách.
+func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
 	if cfg.MaxClockSkew < 0 || cfg.MaxClockSkew%time.Millisecond != 0 {
 		return errors.New("EDR_EVENT_SEARCH_MAX_CLOCK_SKEW phải không âm và là số nguyên mili giây")
 	}
@@ -75,12 +86,16 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	if cfg.AuditEnabled && cfg.DatabaseURL == "" {
 		return errors.New(DatabaseEnv + " bắt buộc khi EDR_EVENT_SEARCH_AUDIT_ENABLED=true")
 	}
+	if cfg.AuditEnabled && len(cfg.KafkaBrokers) == 0 {
+		return errors.New("EDR_EVENT_SEARCH_KAFKA_BROKERS bắt buộc khi EDR_EVENT_SEARCH_AUDIT_ENABLED=true")
+	}
 	id, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
 	if err != nil {
 		return err
 	}
 	var db *sql.DB
 	var recorder *audit.Recorder
+	var auditCopies *audit.Sender // nil khi tắt kiểm toán.
 	if cfg.AuditEnabled {
 		db, err = postgres.Open(ctx, cfg.DatabaseURL)
 		if err != nil {
@@ -89,6 +104,21 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 		defer func() { _ = db.Close() }()
 		recorder = audit.New(Name, rt.Log, rt.Metrics)
 		rt.Health.Add("postgres", db.PingContext)
+		// Không đăng ký Redpanda vào /readyz: nó dừng thì tra cứu vẫn chạy, và
+		// edr_audit_outbox_oldest_seconds cho thấy bản sao đang ứ.
+		producer, err := kgo.NewClient(append([]kgo.Opt{
+			kgo.SeedBrokers(cfg.KafkaBrokers...),     // Broker tìm leader của topic audit.
+			kgo.RequiredAcks(kgo.AllISRAcks()),       // Chỉ xoá dòng chờ khi mọi bản sao đồng bộ đã ghi.
+			kgo.AllowIdempotentProduceCancellation(), // Dừng được khi broker treo; dòng chưa xác nhận gửi lại sau.
+		}, kafkaOpts...)...)
+		if err != nil {
+			return fmt.Errorf("cấu hình gửi kiểm toán: %w", err)
+		}
+		defer producer.Close() // Chạy sau khi vòng gửi đã dừng (defer đăng ký sau chạy trước).
+		auditCopies, err = audit.NewSender(db, producer, auditcontract.NewRecord, auditcontract.NewWatermark(Name), rt.Log, rt.Metrics)
+		if err != nil {
+			return err
+		}
 	}
 	search, err := NewServer(cfg.ClickHouseURL, cfg.ClickHousePassword, time.Now, cfg.MaxClockSkew, db, recorder)
 	if err != nil {
@@ -138,6 +168,18 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config) error {
 	es.RegisterEventSearchServiceServer(srv, search)
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
+	if auditCopies != nil {
+		// Dừng cả khi gRPC dừng bất thường lúc ctx chưa huỷ; chờ xong rồi mới
+		// đóng producer và pool ở các defer phía trên. Dòng audit.disable ghi
+		// lúc tắt máy được gửi ở lần khởi động sau.
+		sendCtx, stopSending := context.WithCancel(ctx)
+		var sending sync.WaitGroup
+		defer func() {
+			stopSending()
+			sending.Wait()
+		}()
+		sending.Go(func() { auditCopies.Run(sendCtx) })
+	}
 	rt.Health.MarkReady()
 
 	select {

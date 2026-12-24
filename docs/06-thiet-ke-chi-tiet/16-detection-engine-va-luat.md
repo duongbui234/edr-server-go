@@ -66,6 +66,8 @@
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026), khi đóng đợt 3. (1) Vòng tạo hai luật chuyển thẳng được thử lại không giới hạn. Sửa theo: mục 3.4, việc mở 21, `CODING_STANDARDS.md`. (2) `Ack` p95 chưa đạt ngưỡng của Phase 2 được ghi nhận cho Đợt 3. Sửa theo: mục 4.7. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [06.23 mục 8](23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4) đã duyệt (người dùng, 24/12/2026): Detection engine gửi bản sao bản ghi kiểm toán của nó lên topic `audit`. Sửa theo: mục 12. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -1787,7 +1789,7 @@ message DeleteRuleResponse {}
 | `EDR_DETECTION_ENGINE_CLICKHOUSE_URL`, `…_CLICKHOUSE_PASSWORD`, `…_CLICKHOUSE_CA_FILE` | bắt buộc | Kho sự kiện qua https, tài khoản `edr_detection`, CA ký chứng chỉ của kho |
 | `EDR_DETECTION_ENGINE_AGENT_MANAGEMENT_ADDR` | bắt buộc | Nơi gọi `GetUplinkHolds` |
 | `EDR_DETECTION_ENGINE_KAFKA_BROKERS` | bắt buộc | Redpanda, nơi gửi topic `alert` |
-| `EDR_KAFKA_USER`, `EDR_KAFKA_PASSWORD`, `EDR_KAFKA_CA_FILE` | bắt buộc | Danh tính SCRAM `detection-engine`, chỉ ghi được topic `alert`, và CA của Redpanda. Tên biến chung cho mọi service Go |
+| `EDR_KAFKA_USER`, `EDR_KAFKA_PASSWORD`, `EDR_KAFKA_CA_FILE` | bắt buộc | Danh tính SCRAM `detection-engine`, chỉ ghi được topic `alert` và `audit`, và CA của Redpanda. Tên biến chung cho mọi service Go |
 | `EDR_DETECTION_ENGINE_INTERNAL_CA_FILE`, `…_INTERNAL_CERT_FILE`, `…_INTERNAL_KEY_FILE` | trong `/etc/edr/internal-tls/` | Internal CA và cặp khoá trình ra khi gọi Agent Management |
 | `EDR_DETECTION_ENGINE_INTERNAL_SERVER_CERT_FILE`, `…_INTERNAL_SERVER_KEY_FILE` | `/etc/edr/internal-tls/server/tls.crt`, `tls.key` | Cặp khoá trình ra khi nhận lời gọi của API Gateway (việc mở 12) |
 | `EDR_DETECTION_ENGINE_GRPC_ADDR` | `:8080` | Nơi nghe gRPC cho API Gateway. API Gateway trỏ tới bằng `EDR_API_GATEWAY_DETECTION_ENGINE_ADDR`; bỏ trống thì các tuyến luật trả 503 |

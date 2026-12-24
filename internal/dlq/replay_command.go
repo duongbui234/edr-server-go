@@ -133,7 +133,8 @@ func replayCommand(ctx context.Context, opts Options, args []string, stdout io.W
 //   - scope: phạm vi "<topic>:<partition>:<từ>-<tới>[;error_code=MÃ]".
 //
 // Trả hàm kết thúc (bên gọi gọi với lỗi của phần đọc và phát lại; hàm in dòng
-// tổng kết, ghi dòng finish, đóng producer và database, trả lỗi cuối cùng);
+// tổng kết, ghi dòng finish, gửi hàng chờ kiểm toán, đóng producer và
+// database, trả lỗi cuối cùng);
 // lỗi khi thiếu EDR_DLQ_DATABASE_URL, không kết nối hay không ghi được start.
 func (r *replayRun) open(ctx context.Context, scope string) (func(error) error, error) {
 	if r.opts.DatabaseURL == "" {
@@ -180,7 +181,9 @@ func (r *replayRun) open(ctx context.Context, scope string) (func(error) error, 
 		finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), auditFinishTimeout)
 		defer finishCancel()
 		finishErr := r.audit(finishCtx, actionFinish, objectRange, scope, reason)
-		return errors.Join(runErr, printErr, finishErr)
+		// Sau dòng finish để lượt gửi này gồm cả nó.
+		flushErr := flushAfterCommand(ctx, r.opts, r.db, r.out)
+		return errors.Join(runErr, printErr, finishErr, flushErr)
 	}, nil
 }
 
