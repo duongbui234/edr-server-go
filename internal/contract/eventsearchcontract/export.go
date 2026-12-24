@@ -8,11 +8,15 @@ const (
 	ExportsPath = "/api/v1/events/exports"
 	// ExportFilePath: GET tải tệp của một lượt đã xong.
 	ExportFilePath = ExportsPath + "/{job_id}/file"
+	// ExportCancelPath: tuyến huỷ việc chưa xong hay xoá tệp đã xong.
+	ExportCancelPath = ExportsPath + "/{job_id}/cancel"
 	// EventsExport: hành động phân quyền của cả ba tuyến và hành động kiểm toán lúc tạo.
 	// Chỉ Administrator và SOC Analyst có.
 	EventsExport = "events.export"
 	// EventsExportDownload: hành động kiểm toán của mỗi lần tải.
 	EventsExportDownload = "events.export_download"
+	// EventsExportCancel: hành động kiểm toán khi chủ việc huỷ việc hay xoá tệp.
+	EventsExportCancel = "events.export_cancel"
 
 	// ExportCSV, ExportJSONL là hai định dạng tệp.
 	ExportCSV   = "csv"
@@ -37,6 +41,12 @@ const (
 	ExportTTL = 24 * time.Hour
 	// MaxListedExports là số lượt nhiều nhất của một lần liệt kê.
 	MaxListedExports = 100
+	// MaxExportBytes là trần tổng cỡ sau nén của mọi tệp còn giữ (mục 8.4), mặc định.
+	MaxExportBytes int64 = 2 << 30
+	// ExportTimeLimit là thời gian đọc nhiều nhất của một việc, kể từ lần nhận đầu.
+	ExportTimeLimit = 30 * time.Minute
+	// MaxExportFailures là số lần lỗi hạ tầng liên tiếp nhiều nhất trước khi việc hỏng.
+	MaxExportFailures = 20
 	// DownloadTimeout là hạn của một lần tải (mục 8.4): 130 MB đi trên đường chậm không
 	// kịp hạn ghi chung 60 giây của cổng HTTPS.
 	DownloadTimeout = 10 * time.Minute
@@ -50,6 +60,16 @@ const (
 	// ExportFailedReason: lỗi mà thử lại không qua được (câu không dịch được, kho từ chối,
 	// dữ liệu hỏng).
 	ExportFailedReason = "EXPORT_FAILED"
-	// ExportUnavailableReason: việc làm chết bản giữ nó quá nhiều lần.
+	// ExportUnavailableReason: kho hay Agent Management lỗi quá MaxExportFailures lần liền,
+	// hoặc việc làm chết bản giữ nó quá nhiều lần.
 	ExportUnavailableReason = "EXPORT_UNAVAILABLE"
+	// ExportTimeoutReason: đọc quá ExportTimeLimit kể từ lần nhận đầu.
+	ExportTimeoutReason = "EXPORT_TIMEOUT"
+	// ExportStaleReason: phạm vi bị chặn đã rộng hơn lúc dựng tệp, nên tệp bị xoá.
+	ExportStaleReason = "EXPORT_STALE"
+	// ExportScopeChangedReason: phạm vi nhóm hiện tại của người tải không bao trùm phạm vi
+	// lúc tạo tệp. Trong danh sách, nó là reason của một việc vẫn done.
+	ExportScopeChangedReason = "EXPORT_SCOPE_CHANGED"
+	// ExportStorageFullReason: tổng tệp của mọi người đã tới trần.
+	ExportStorageFullReason = "EXPORT_STORAGE_FULL"
 )

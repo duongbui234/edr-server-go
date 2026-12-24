@@ -60,10 +60,17 @@ service EventSearchService {
   // UNAVAILABLE.
   rpc ListExports(ListExportsRequest) returns (ListExportsResponse);
   // DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
-  // data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED;
+  // data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED,
+  // kèm EXPORT_SCOPE_CHANGED khi phạm vi nhóm hiện tại không bao trùm lúc tạo tệp;
   // NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
-  // chưa xong hay đã hỏng (EXPORT_NOT_READY); UNAVAILABLE.
+  // chưa xong hay đã hỏng (EXPORT_NOT_READY), hoặc phạm vi bị chặn đã rộng hơn lúc dựng
+  // tệp (EXPORT_STALE: tệp bị xoá, lượt thành failed); UNAVAILABLE.
   rpc DownloadExport(DownloadExportRequest) returns (stream DownloadExportResponse);
+  // CancelExport huỷ một lượt chưa xong, hoặc xoá tệp của lượt đã xong (LLD 9.9 mục 8.4):
+  // lượt thành cancelled, phần tệp bị xoá, kiểm toán events.export_cancel. Lượt đã failed
+  // hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
+  // UNAVAILABLE.
+  rpc CancelExport(CancelExportRequest) returns (CancelExportResponse);
 }
 
 // Một lượt đọc sự kiện. API Gateway điền actor và holds; truy vấn chọn một
@@ -250,7 +257,9 @@ message ExportJob {
   string time_basis = 5; // event hoặc received.
   string format = 6; // csv hoặc jsonl.
   string state = 7; // queued, running, done, failed hoặc cancelled.
-  string reason = 8; // Mã lý do khi failed, ví dụ EXPORT_TOO_LARGE.
+  // Mã lý do khi failed, ví dụ EXPORT_TOO_LARGE; hoặc EXPORT_SCOPE_CHANGED trên lượt
+  // done mà phạm vi nhóm hiện tại của người gọi không còn tải được.
+  string reason = 8;
   int64 row_count = 9; // Số sự kiện đã ghi vào tệp.
   google.protobuf.Timestamp created_at = 10;
   google.protobuf.Timestamp expires_at = 11; // Vắng khi việc chưa kết thúc.
@@ -276,6 +285,13 @@ message ListExportsResponse {
 message DownloadExportRequest {
   edr.internal.agentmanagement.v1.AdminActor actor = 1; // Chỉ chủ việc tải được.
   string job_id = 2;
+}
+message CancelExportRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Chỉ chủ việc huỷ được.
+  string job_id = 2;
+}
+message CancelExportResponse {
+  ExportJob job = 1; // Trạng thái sau khi huỷ.
 }
 message DownloadExportResponse {
   ExportJob job = 1; // Chỉ có ở phần đầu.

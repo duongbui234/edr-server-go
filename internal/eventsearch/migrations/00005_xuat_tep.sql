@@ -26,7 +26,7 @@ CREATE TABLE export_job (
   holds         jsonb,                                                                   -- Phạm vi bị chặn đã dùng để dựng tệp (mục 8.4).
   failures      integer NOT NULL DEFAULT 0,                                              -- Số lần lỗi hạ tầng liên tiếp.
   claim_id      uuid,                                                                    -- Thẻ của lần nhận việc hiện tại.
-  claimed_until timestamptz,                                                             -- Quá giờ này bản khác nhận lại được.
+  claimed_until timestamptz,                                                             -- Còn giữ hay còn hoãn tới giờ này.
   takeovers     integer NOT NULL DEFAULT 0,                                              -- Số lần nhận lại từ một bản đã chết.
   ingest_before timestamptz NOT NULL,                                                    -- Mốc dữ liệu theo đồng hồ kho, lấy lúc tạo.
   started_at    timestamptz,                                                             -- Lần nhận đầu; hạn 30 phút tính từ đây, không tính lúc xếp hàng.
@@ -38,7 +38,7 @@ CREATE TABLE export_job (
   CHECK ((state = 'failed') = (reason IS NOT NULL)),
   CHECK ((state IN ('done', 'failed', 'cancelled')) = (finished_at IS NOT NULL)),
   CHECK ((finished_at IS NULL) = (expires_at IS NULL)),
-  CHECK ((claim_id IS NULL) = (claimed_until IS NULL)),
+  CHECK (claim_id IS NULL OR claimed_until IS NOT NULL),                                 -- Có claimed_until mà không có thẻ: đang chờ thử lại.
   CHECK ((resume_time IS NULL) = (resume_event IS NULL))
 );
 CREATE UNIQUE INDEX export_job_one_open ON export_job (owner_id) WHERE state IN ('queued', 'running'); -- Mỗi người một việc chưa xong.

@@ -791,6 +791,11 @@ services:
       # thư mục client/ của volume danh tính (LLD 9.9 mục 8.1). Không depends_on:
       # Agent Management chưa lên thì việc xuất chờ, tra cứu vẫn chạy.
       EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR: agent-management:8080
+      # Trần của xuất tệp (LLD 9.9 mục 8.4): số sự kiện một tệp, tổng tệp đang giữ tính
+      # theo byte, và thời gian giữ.
+      EDR_EVENT_SEARCH_EXPORT_MAX_ROWS: ${EDR_EVENT_SEARCH_EXPORT_MAX_ROWS:-100000}
+      EDR_EVENT_SEARCH_EXPORT_MAX_BYTES: ${EDR_EVENT_SEARCH_EXPORT_MAX_BYTES:-2147483648}
+      EDR_EVENT_SEARCH_EXPORT_TTL: ${EDR_EVENT_SEARCH_EXPORT_TTL:-24h}
       EDR_KAFKA_USER: event-search
       EDR_KAFKA_PASSWORD: ${EDR_KAFKA_EVENT_SEARCH_PASSWORD:?đặt trong deploy/compose/.env}
       EDR_KAFKA_CA_FILE: /etc/edr/store-tls/ca.crt

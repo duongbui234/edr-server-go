@@ -34,11 +34,19 @@ describe("xuất tệp", () => {
     expect(exportFailureMessage("EXPORT_TOO_LARGE")).toContain("100.000");
     expect(exportFailureMessage("EXPORT_UNAVAILABLE")).toContain("xuất lại");
     expect(exportFailureMessage("EXPORT_FAILED")).toContain("người quản trị");
+    expect(exportFailureMessage("EXPORT_TIMEOUT")).toContain("30 phút");
+    expect(exportFailureMessage("EXPORT_STALE")).toContain("bị chặn");
+    expect(exportFailureMessage("EXPORT_STORAGE_FULL")).toContain("đầy");
+    expect(exportFailureMessage("EXPORT_SCOPE_CHANGED")).toContain("hẹp hơn");
+    for (const reason of ["EXPORT_TIMEOUT", "EXPORT_STALE", "EXPORT_STORAGE_FULL", "EXPORT_SCOPE_CHANGED"]) {
+      expect(exportFailureMessage(reason), reason).toContain("xuất lại");
+    }
     expect(exportFailureMessage("LY_DO_MOI")).toBe("Việc xuất hỏng. Hãy xuất lại.");
   });
 
   it("nói rõ vì sao chưa tạo được việc", () => {
     expect(exportErrorMessage(new ApiError(409, "EXPORT_IN_PROGRESS"))).toContain("chưa xong");
+    expect(exportErrorMessage(new ApiError(503, "EXPORT_STORAGE_FULL"))).toContain("Xoá tệp");
     expect(exportErrorMessage(new ApiError(403, "FORBIDDEN"))).toBe("Bạn không có quyền thực hiện thao tác này.");
   });
 });
