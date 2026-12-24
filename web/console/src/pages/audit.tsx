@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import {
-  auditActor, auditErrorMessage, auditListPath, auditPageSchema, outcomeLabels, serviceLabels, type AuditPage as AuditData,
-  type AuditRecord,
+  auditActor, auditErrorMessage, auditExportBody, auditExportErrorMessage, auditListPath, auditPageSchema, outcomeLabels,
+  serviceLabels, type AuditPage as AuditData, type AuditRecord,
 } from "../audit/contracts";
 import { AuditFilters } from "../audit/filters";
 import { useSessionActivity } from "../auth/activity";
@@ -79,6 +79,36 @@ function Completeness({ page }: { page: AuditData }) {
   </div>;
 }
 
+// Nút tải tệp CSV của mọi bản ghi khớp bộ lọc đang xem, không chỉ phần đã tải. Server kiểm quyền và ghi kiểm
+// toán. Trang đặt key theo bộ lọc, nên đổi bộ lọc là lời báo cũ mất theo.
+function AuditExport({ params }: { params: URLSearchParams }) {
+  const { download } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  async function send() {
+    setBusy(true);
+    setResult(null);
+    try {
+      await download("/audit/export", { method: "POST", body: auditExportBody(params) });
+      setResult({ ok: true, message: "Đã tải tệp CSV." });
+    } catch (error) {
+      setResult({ ok: false, message: auditExportErrorMessage(error) });
+    }
+    setBusy(false);
+  }
+
+  return <div className="flex flex-wrap items-center gap-3" aria-busy={busy}>
+    {/* aria-disabled thay cho disabled: nút vừa bấm không mất tiêu điểm trong lúc chờ. */}
+    <Button variant="outline" aria-disabled={busy} onClick={() => { if (!busy) void send(); }}>
+      <Download aria-hidden="true" />Xuất CSV
+    </Button>
+    {busy && <p role="status" className="text-sm">Đang tạo tệp…</p>}
+    {result?.ok && <p role="status" className="text-sm text-primary">{result.message}</p>}
+    {result && !result.ok && <FormAlert>{result.message}</FormAlert>}
+  </div>;
+}
+
 // Bảng nhật ký theo bộ lọc trên URL, mới nhất trước. Mỗi lượt đọc được ghi kiểm toán, nên trang không tự làm
 // mới: chỉ đọc khi mở, khi đổi bộ lọc và khi người dùng bấm.
 function AuditLog() {
@@ -145,6 +175,7 @@ function AuditLog() {
     </div>
     <AuditFilters params={params} onApply={apply} />
     {newest && <Completeness page={newest} />}
+    <AuditExport key={view} params={params} />
     {rejected > 0 && <FormAlert>
       Kho gom đã từ chối {number.format(rejected)} bản tin kiểm toán, nên nhật ký có thể thiếu bản ghi. Cần người vận hành kiểm tra.
     </FormAlert>}

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
@@ -143,11 +144,11 @@ func newAuditFilter(in *iam.AuditFilter, now time.Time) (auditFilter, bool) {
 	return f, true
 }
 
-// auditReadEvidence là details của bản ghi audit.read: bộ lọc đã áp dụng và số
-// dòng đã trả, kể cả 0 (06.23 mục 8.7).
+// auditReadEvidence là details của bản ghi audit.read và audit.export: bộ lọc đã
+// áp dụng và số dòng đã trả, kể cả 0 (06.23 mục 8.7).
 type auditReadEvidence struct {
 	auditFilter
-	Rows int `json:"rows"` // Số dòng của trang này.
+	Rows int `json:"rows"` // Số dòng của trang này, hoặc của cả tệp xuất.
 }
 
 // ListAuditRecords trả một trang của kho gom, mới nhất trước, cho Administrator
@@ -195,6 +196,93 @@ func (s *AuthServer) ListAuditRecords(ctx context.Context, in *iam.ListAuditReco
 		return nil, err
 	}
 	return out, nil
+}
+
+// ExportAuditRecords trả mọi dòng khớp bộ lọc theo lô, mới nhất trước, cho
+// Administrator xuất ra tệp (06.23 mục 8.7). Đọc hết và ghi audit.export cùng
+// một giao dịch, commit xong mới gửi lô đầu: ghi lỗi thì trả UNAVAILABLE và
+// không dòng nào đi ra. Vượt trần trả EXPORT_TOO_LARGE, có bản ghi thất bại.
+//
+// Tham số:
+//   - in:     phiên do API Gateway gửi và bộ lọc trong thân yêu cầu HTTPS.
+//   - stream: nơi nhận các lô; hạn của nó do API Gateway đặt.
+func (s *AuthServer) ExportAuditRecords(in *iam.ExportAuditRecordsRequest,
+	stream grpc.ServerStreamingServer[iam.ExportAuditRecordsResponse]) error {
+	ctx := stream.Context()
+	filter, ok := newAuditFilter(in.GetFilter(), s.clock())
+	if !ok {
+		return errInvalidRequest
+	}
+	var records []*iam.AuditRecord
+	err := s.run(ctx, in.GetSession(), operation{
+		action: contract.AuditExportAction, locks: sessionReadLocks, // Chỉ đọc phiên.
+		audit: true, eventType: "audit_access", objectType: "audit",
+	}, func(tx *sql.Tx, _ *caller, event *audit.Event) error {
+		var err, encodeErr error
+		records, err = readAuditExport(ctx, tx, filter)
+		// Đặt trước khi xét lỗi để lần bị từ chối cũng giữ bộ lọc.
+		event.Details, encodeErr = json.Marshal(auditReadEvidence{auditFilter: filter, Rows: len(records)})
+		if err != nil {
+			return err
+		}
+		return encodeErr
+	})
+	if err != nil {
+		return err
+	}
+	for _, batch := range auditBatches(records) {
+		if err := stream.Send(&iam.ExportAuditRecordsResponse{Items: batch}); err != nil {
+			return err // Gateway đã bỏ luồng; lỗi gRPC giữ nguyên.
+		}
+	}
+	return nil
+}
+
+// readAuditExport đọc mọi dòng khớp filter. Trả errExportTooLarge khi vượt trần
+// số dòng hoặc trần tổng cỡ details, để không xuất tệp cắt bớt.
+func readAuditExport(ctx context.Context, tx *sql.Tx, filter auditFilter) ([]*iam.AuditRecord, error) {
+	// Lấy dư một dòng để biết đã vượt trần.
+	rows, err := queryAudit(ctx, tx, filter, nil, contract.MaxAuditExportRows+1)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var records []*iam.AuditRecord
+	detailsBytes := 0
+	for rows.Next() {
+		item, _, err := scanAuditRecord(rows)
+		if err != nil {
+			return nil, err
+		}
+		detailsBytes += len(item.DetailsJson)
+		if len(records) == contract.MaxAuditExportRows || detailsBytes > contract.MaxAuditExportDetails {
+			return nil, errExportTooLarge
+		}
+		records = append(records, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("duyệt kho gom kiểm toán: %w", err)
+	}
+	return records, nil
+}
+
+// auditBatches chia records thành các lô gửi đi: tối đa AuditExportBatch dòng, và
+// dừng sớm trước khi tổng details của lô quá auditPageDetailsBudget, để mỗi
+// message nằm trong giới hạn 4 MiB mặc định của gRPC.
+func auditBatches(records []*iam.AuditRecord) [][]*iam.AuditRecord {
+	var batches [][]*iam.AuditRecord
+	start, size := 0, 0
+	for i, record := range records {
+		if i > start && (i-start == contract.AuditExportBatch || size+len(record.DetailsJson) > auditPageDetailsBudget) {
+			batches = append(batches, records[start:i])
+			start, size = i, 0
+		}
+		size += len(record.DetailsJson)
+	}
+	if start < len(records) {
+		batches = append(batches, records[start:])
+	}
+	return batches
 }
 
 // readAuditSources trả tình trạng của mọi nơi gửi mốc theo thứ tự tên, và mốc
@@ -247,21 +335,13 @@ func readAuditSources(ctx context.Context, tx *sql.Tx, now time.Time) ([]*iam.Au
 	return sources, timestamppb.New(oldest), nil
 }
 
-// readAuditPage đọc tối đa limit dòng khớp filter, đứng sau vị trí after (nil ở
-// trang đầu). next_cursor được đặt khi còn dòng, kể cả khi trang dừng sớm vì
-// bằng chứng lớn.
-func readAuditPage(ctx context.Context, tx *sql.Tx, filter auditFilter, after *auditCursor, limit int) (*iam.ListAuditRecordsResponse, error) {
-	// Trang đầu gửi NULL cho khoá, nên điều kiện phân trang không lọc gì.
+// queryAudit mở con trỏ đọc tối đa limit dòng khớp filter, mới nhất trước, đứng
+// sau vị trí after (nil là từ đầu). Bên gọi đóng rows.
+func queryAudit(ctx context.Context, tx *sql.Tx, filter auditFilter, after *auditCursor, limit int) (*sql.Rows, error) {
+	// Từ đầu thì gửi NULL cho khoá, nên điều kiện phân trang không lọc gì.
 	var afterTime, afterID any
 	if after != nil {
 		afterTime, afterID = after.occurred, after.id
-	}
-	out := &iam.ListAuditRecordsResponse{}
-	// Đếm cả bảng, không theo bộ lọc: bản tin bị từ chối chưa giải mã được thì
-	// không biết nó thuộc bộ lọc nào. Đếm trước khi mở con trỏ đọc trang, vì một
-	// kết nối không chạy hai câu cùng lúc.
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM audit_archive_reject`).Scan(&out.RejectedCount); err != nil {
-		return nil, fmt.Errorf("đếm bản tin kiểm toán bị từ chối: %w", err)
 	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT a.id, a.occurred_at, a.service, a.event_type, a.actor_type, a.actor_id, u.username, host(a.actor_ip),
@@ -281,39 +361,73 @@ func readAuditPage(ctx context.Context, tx *sql.Tx, filter auditFilter, after *a
 		ORDER BY a.occurred_at DESC, a.id DESC
 		LIMIT $11`,
 		filter.Actor, filter.Action, filter.ObjectType, filter.ObjectID, filter.Service, filter.Outcome,
-		filter.From, filter.To, afterTime, afterID, limit+1) // Lấy dư một dòng để biết còn trang sau.
+		filter.From, filter.To, afterTime, afterID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("đọc kho gom kiểm toán: %w", err)
+	}
+	return rows, nil
+}
+
+// auditKey là vị trí của một dòng trong thứ tự của trang, cho cursor.
+type auditKey struct {
+	occurred time.Time
+	id       uuid.UUID
+}
+
+// scanAuditRecord đọc dòng hiện tại của queryAudit thành message trên dây. Cột
+// NULL đi ra là chuỗi rỗng.
+func scanAuditRecord(rows *sql.Rows) (*iam.AuditRecord, auditKey, error) {
+	var (
+		key                                   auditKey
+		received                              time.Time
+		actorID, username, actorIP, agentID   sql.NullString
+		objectID, reasonCode, operationReason sql.NullString
+		details                               []byte
+		item                                  = &iam.AuditRecord{}
+	)
+	if err := rows.Scan(&key.id, &key.occurred, &item.Service, &item.EventType, &item.ActorType, &actorID, &username,
+		&actorIP, &agentID, &item.Action, &item.ObjectType, &objectID, &item.Outcome, &reasonCode,
+		&operationReason, &item.RequestId, &details, &received); err != nil {
+		return nil, auditKey{}, fmt.Errorf("đọc dòng kho gom: %w", err)
+	}
+	item.Id, item.OccurredAt, item.ReceivedAt = key.id.String(), timestamppb.New(key.occurred), timestamppb.New(received)
+	item.ActorId, item.ActorUsername, item.ActorIp = actorID.String, username.String, actorIP.String
+	item.AgentId, item.ObjectId = agentID.String, objectID.String
+	item.ReasonCode, item.OperationReason = reasonCode.String, operationReason.String
+	item.DetailsJson = string(details)
+	return item, key, nil
+}
+
+// readAuditPage đọc tối đa limit dòng khớp filter, đứng sau vị trí after (nil ở
+// trang đầu). next_cursor được đặt khi còn dòng, kể cả khi trang dừng sớm vì
+// bằng chứng lớn.
+func readAuditPage(ctx context.Context, tx *sql.Tx, filter auditFilter, after *auditCursor, limit int) (*iam.ListAuditRecordsResponse, error) {
+	out := &iam.ListAuditRecordsResponse{}
+	// Đếm cả bảng, không theo bộ lọc: bản tin bị từ chối chưa giải mã được thì
+	// không biết nó thuộc bộ lọc nào. Đếm trước khi mở con trỏ đọc trang, vì một
+	// kết nối không chạy hai câu cùng lúc.
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM audit_archive_reject`).Scan(&out.RejectedCount); err != nil {
+		return nil, fmt.Errorf("đếm bản tin kiểm toán bị từ chối: %w", err)
+	}
+	rows, err := queryAudit(ctx, tx, filter, after, limit+1) // Lấy dư một dòng để biết còn trang sau.
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var last auditCursor
 	detailsBytes := 0
 	for rows.Next() {
-		var (
-			id                                    uuid.UUID
-			occurred, received                    time.Time
-			actorID, username, actorIP, agentID   sql.NullString
-			objectID, reasonCode, operationReason sql.NullString
-			details                               []byte
-			item                                  = &iam.AuditRecord{}
-		)
-		if err := rows.Scan(&id, &occurred, &item.Service, &item.EventType, &item.ActorType, &actorID, &username,
-			&actorIP, &agentID, &item.Action, &item.ObjectType, &objectID, &item.Outcome, &reasonCode,
-			&operationReason, &item.RequestId, &details, &received); err != nil {
-			return nil, fmt.Errorf("đọc dòng kho gom: %w", err)
+		item, key, err := scanAuditRecord(rows)
+		if err != nil {
+			return nil, err
 		}
-		if len(out.Items) == limit || (len(out.Items) > 0 && detailsBytes+len(details) > auditPageDetailsBudget) {
+		if len(out.Items) == limit || (len(out.Items) > 0 && detailsBytes+len(item.DetailsJson) > auditPageDetailsBudget) {
 			out.NextCursor = last.encode()
 			break
 		}
-		detailsBytes += len(details)
-		item.Id, item.OccurredAt, item.ReceivedAt = id.String(), timestamppb.New(occurred), timestamppb.New(received)
-		item.ActorId, item.ActorUsername, item.ActorIp = actorID.String, username.String, actorIP.String
-		item.AgentId, item.ObjectId = agentID.String, objectID.String
-		item.ReasonCode, item.OperationReason = reasonCode.String, operationReason.String
-		item.DetailsJson = string(details)
+		detailsBytes += len(item.DetailsJson)
 		out.Items = append(out.Items, item)
-		last = auditCursor{from: filter.From, to: filter.To, occurred: occurred, id: id}
+		last = auditCursor{from: filter.From, to: filter.To, occurred: key.occurred, id: key.id}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("duyệt kho gom kiểm toán: %w", err)

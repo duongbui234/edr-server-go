@@ -26,6 +26,10 @@ service IdentityAccessService {
   // Tra kho gom kiểm toán. Kiểm lại phiên và quyền audit.read; ghi audit.read
   // trong cùng giao dịch trước khi trả (06.23 mục 8.7).
   rpc ListAuditRecords(ListAuditRecordsRequest) returns (ListAuditRecordsResponse);
+  // Mọi dòng khớp bộ lọc, theo lô (06.23 mục 8.7). Kiểm lại phiên và quyền
+  // audit.export, ghi audit.export trước lô đầu. Quá trần trả FAILED_PRECONDITION
+  // lý do EXPORT_TOO_LARGE và không gửi lô nào.
+  rpc ExportAuditRecords(ExportAuditRecordsRequest) returns (stream ExportAuditRecordsResponse);
 }
 
 message LoginRequest {
@@ -281,4 +285,13 @@ message ListAuditRecordsResponse {
   repeated AuditSource sources = 3;             // Bốn nơi gửi mốc, theo thứ tự tên.
   int64 rejected_count = 4;                     // Số bản tin kho gom đã từ chối, không theo bộ lọc.
   google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của bốn nơi; vắng khi còn nơi chưa gửi mốc.
+}
+
+message ExportAuditRecordsRequest {
+  SessionRequest session = 1; // Để Identity & Access kiểm lại phiên và quyền.
+  AuditFilter filter = 2;     // Cùng bộ lọc với ListAuditRecords; vắng là 24 giờ gần nhất.
+}
+
+message ExportAuditRecordsResponse {
+  repeated AuditRecord items = 1; // Một lô, mới nhất trước, tối đa 500 dòng.
 }
