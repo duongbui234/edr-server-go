@@ -47,7 +47,7 @@ type queryProblemJSON struct {
 // ruleErrorJSON là lỗi của một nội dung luật: cấu trúc lỗi chung, thêm chỗ sai trong câu
 // truy vấn để console gạch chân ngay mà không gọi thêm lần nữa.
 type ruleErrorJSON struct {
-	Code      string             `json:"code"`               // QUERY_INVALID hoặc CONTENT_INVALID.
+	Code      string             `json:"code"`               // QUERY_INVALID, CONTENT_INVALID hoặc EVENT_QUERY_INVALID.
 	Message   string             `json:"message"`            // Thông báo tiếng Việt cho người dùng.
 	RequestID string             `json:"request_id"`         // Để tra log.
 	Fields    map[string]string  `json:"fields,omitempty"`   // Tên trường sang mã lỗi của trường.
@@ -160,8 +160,16 @@ func (g *gateway) checkRule(w http.ResponseWriter, r *http.Request, session *iam
 	writeJSON(w, http.StatusOK, map[string]any{"problems": problems})
 }
 
+// rpcQueryProblem là message QueryProblem của Detection engine hoặc Event Search.
+type rpcQueryProblem interface {
+	GetReason() string
+	GetOffset() uint32
+	GetLength() uint32
+	GetMessage() string
+}
+
 // publicProblem chuyển một chỗ sai từ RPC sang JSON.
-func publicProblem(p *dev1.QueryProblem) queryProblemJSON {
+func publicProblem(p rpcQueryProblem) queryProblemJSON {
 	// Reason là mã ổn định; Offset, Length để console gạch chân đúng đoạn; Message là lời cho người viết.
 	return queryProblemJSON{Reason: p.GetReason(), Offset: p.GetOffset(), Length: p.GetLength(), Message: p.GetMessage()}
 }

@@ -33,6 +33,7 @@ var routeActions = map[string]string{
 	"POST " + rules.RuleRescansPath:           rules.RulesWrite,      // Quét lại một đoạn tự chọn.
 	"GET " + events.CollectionPath:            events.CollectionRead, // GET thụ động, kiểm lại phiên và phạm vi.
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
+	"POST " + events.SearchPath:               events.EventsRead,     // Tìm bằng câu truy vấn; là POST vì câu dài.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.
 	"GET " + events.LastIngestPath:            am.MachinesReadAction, // Kiểm quyền với bản cài của Máy.
 	"GET " + alerts.AlertEventsPath:           events.EventsRead,     // Nội dung sự kiện mẫu của một cảnh báo.

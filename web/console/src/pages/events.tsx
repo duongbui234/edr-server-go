@@ -1,16 +1,19 @@
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
+import { ApiError } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import {
-  eventClasses, eventDetailPath, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventListSchema, eventStatuses, slowIngest,
+  eventClasses, eventDetailPath, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventSearchSchema, eventStatuses,
+  ruleQueryFromSearch, searchBody, slowIngest,
   type EventItem,
 } from "../events/contracts";
 import { EventFilters } from "../events/filters";
 import { machineTime } from "../machines/contracts";
+import { useCanWriteRules } from "../rules/access";
 
 // Dùng chung nhãn và dữ liệu của một dòng logic cho bảng và trang mở theo ID.
 function eventFields(item: EventItem): [string, ReactNode][] {
@@ -26,14 +29,15 @@ function eventFields(item: EventItem): [string, ReactNode][] {
   ];
 }
 
-// Hủy truy vấn của bộ lọc đã rời. API giữ cận mặc định và mốc sắp xếp trong
-// cursor; chỉ chuyển cursor đã cấp cho đúng bộ lọc, không tự tính trang kế.
+// Hủy truy vấn của bộ lọc đã rời. API giữ cận mặc định và mốc đã tìm tới trong
+// cursor; chỉ chuyển cursor đã cấp cho đúng câu và bộ lọc, không tự tính trang kế.
 function EventList() {
   const { request } = useAuth();
+  const canWriteRules = useCanWriteRules();
   const [params, setParams] = useSearchParams();
   const queryClient = useQueryClient();
   const filters = new URLSearchParams();
-  for (const key of ["agent_id", "class_uid", "time_basis", "from", "to"]) {
+  for (const key of ["q", "agent_id", "class_uid", "time_basis", "from", "to"]) {
     const value = params.get(key);
     if (value) filters.set(key, value);
   }
@@ -43,49 +47,61 @@ function EventList() {
     queryKey,
     enabled: !needsInstallation,
     initialPageParam: null as string | null,
-    queryFn: async ({ pageParam, signal }) => {
-      const query = new URLSearchParams(filters);
-      if (pageParam) query.set("cursor", pageParam);
-      return eventListSchema.parse(await request<unknown>(`/events${query.size ? `?${query}` : ""}`, { signal }));
-    },
+    queryFn: async ({ pageParam, signal }) => eventSearchSchema.parse(
+      await request<unknown>("/events/search", { method: "POST", body: searchBody(filters, pageParam), signal })).page,
     getNextPageParam: (page) => page.next_cursor,
   });
-  const items = list.isError ? [] : list.data?.pages.flatMap((page) => page.items) ?? [];
+  // Tìm tiếp mà lỗi thì giữ các dòng đã có; lỗi của lần tìm đầu thì không hiện dòng nào.
+  const failed = list.isError && !list.isFetchNextPageError;
+  const items = failed ? [] : list.data?.pages.flatMap((page) => page.items) ?? [];
+  const last = list.data?.pages.at(-1);
+  const problems = list.error instanceof ApiError ? list.error.problems : [];
+  const ruleQuery = ruleQueryFromSearch(filters);
 
   return <section aria-labelledby="page-heading" className="space-y-4">
-    <h1 id="page-heading" tabIndex={-1} className="page-title">Sự kiện</h1>
-    <EventFilters key={params.toString()} params={params} onApply={(next) => {
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h1 id="page-heading" tabIndex={-1} className="page-title">Sự kiện</h1>
+      {canWriteRules && ruleQuery && !failed &&
+        <Link className={buttonVariants({ variant: "outline" })} to={`/rules/new?${new URLSearchParams({ query: ruleQuery })}`}>Tạo luật</Link>}
+    </div>
+    <EventFilters key={params.toString()} params={params} problems={problems} onApply={(next) => {
       if (next.toString() === params.toString()) void queryClient.resetQueries({ queryKey });
       else setParams(next);
     }} />
     {needsInstallation ? <p role="status">Chọn bản cài để tra cứu sự kiện của Máy.</p>
       : list.isPending ? <p role="status">Đang tải sự kiện…</p>
-        : list.isError ? <div className="space-y-2">
+        : failed || !last ? <div className="space-y-2">
           <FormAlert>{eventErrorMessage(list.error)}</FormAlert>
           <Button variant="outline" onClick={() => void queryClient.resetQueries({ queryKey })}>Thử lại</Button>
         </div>
-          : items.length === 0 ? <p role="status">Không có sự kiện phù hợp.</p> : <>
-            <div role="region" aria-label="Danh sách sự kiện" tabIndex={0} className="overflow-auto rounded-lg border border-border bg-card">
-              <table className="w-full min-w-[60rem] text-left text-sm">
-                <caption className="sr-only">Danh sách sự kiện</caption>
-                <thead className="bg-muted text-muted-foreground">
-                  <tr>{[...eventFields(items[0]).map(([label]) => label), "ID sự kiện"].map((label) =>
-                    <th key={label} scope="col" className="px-3 py-3 text-xs font-semibold">{label}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => <tr key={item.event_id} className="border-t border-border align-top">
-                    {eventFields(item).map(([label, value]) => <td key={label} className="px-3 py-2.5">{value}</td>)}
-                    <td className="max-w-48 px-3 py-2.5 wrap-anywhere">
-                      <Link className="text-primary underline" to={eventDetailPath(item.event_id, item.time, params)}>
-                        <code>{item.event_id}</code>
-                      </Link>
-                    </td>
-                  </tr>)}
-                </tbody>
-              </table>
-            </div>
+          : <>
+            {items.length === 0 ? last.complete && <p role="status">Không có sự kiện phù hợp.</p>
+              : <div role="region" aria-label="Danh sách sự kiện" tabIndex={0} className="overflow-auto rounded-lg border border-border bg-card">
+                <table className="w-full min-w-[60rem] text-left text-sm">
+                  <caption className="sr-only">Danh sách sự kiện</caption>
+                  <thead className="bg-muted text-muted-foreground">
+                    <tr>{[...eventFields(items[0]).map(([label]) => label), "ID sự kiện"].map((label) =>
+                      <th key={label} scope="col" className="px-3 py-3 text-xs font-semibold">{label}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item) => <tr key={item.event_id} className="border-t border-border align-top">
+                      {eventFields(item).map(([label, value]) => <td key={label} className="px-3 py-2.5">{value}</td>)}
+                      <td className="max-w-48 px-3 py-2.5 wrap-anywhere">
+                        <Link className="text-primary underline" to={eventDetailPath(item.event_id, item.time, params)}>
+                          <code>{item.event_id}</code>
+                        </Link>
+                      </td>
+                    </tr>)}
+                  </tbody>
+                </table>
+              </div>}
+            {!last.complete && <p role="status">
+              {items.length === 0 && "Chưa thấy sự kiện phù hợp trong phần đã tìm. "}
+              Mới tìm tới {machineTime(last.searched_to)}. Chưa tìm phần cũ hơn.
+            </p>}
+            {list.isFetchNextPageError && <FormAlert>{eventErrorMessage(list.error)}</FormAlert>}
             {list.hasNextPage && <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-              {list.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}
+              {list.isFetchingNextPage ? "Đang tải…" : last.complete ? "Tải thêm" : "Tìm tiếp"}
             </Button>}
           </>}
   </section>;

@@ -59,6 +59,16 @@
       <!-- 8, bằng giới hạn lượt tra cứu đồng thời của cả lab ở Event Search
            (EVENT_GLOBAL_QUERY_LIMIT); kho chặn cả khi giới hạn phía service bị bỏ. -->
       <max_concurrent_queries_for_user>8</max_concurrent_queries_for_user>
+      <constraints>
+        <!-- Event Search rút ngắn hạn của từng câu theo phần giờ còn lại của lượt
+             tìm (LLD 9.9 mục 5.2): đó là cách duy nhất dừng một câu đang chạy,
+             vì qua HTTPS đóng kết nối không dừng được. changeable_in_readonly cho
+             đổi đúng thiết lập này dù tài khoản chỉ đọc; max giữ trần 30 giây. -->
+        <max_execution_time>
+          <max>30</max>
+          <changeable_in_readonly/>
+        </max_execution_time>
+      </constraints>
     </edr_event_search>
     <!-- Giới hạn của mọi truy vấn do Detection engine gửi (06.16 mục 4.3). -->
     <edr_detection>

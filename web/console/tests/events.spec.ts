@@ -9,10 +9,15 @@ const item = {
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
 
-// Phiên read_only giả lập; quyền đọc sự kiện vẫn do backend kiểm ở mỗi lượt gọi.
-async function authenticate(page: Page) {
+// Một trang kết quả tìm như API trả; mặc định là trang cuối đã tìm hết.
+const found = (items: object[], next: string | null = null, complete = true) => ({ page: {
+  items, next_cursor: next, complete, searched_to: "2026-12-19T00:00:00.000Z",
+} });
+
+// Phiên giả lập, mặc định read_only; quyền đọc sự kiện vẫn do backend kiểm ở mỗi lượt gọi.
+async function authenticate(page: Page, role = "read_only") {
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
-    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role: "read_only",
+    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role,
     password_change_required: false, csrf_token: "a".repeat(43),
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
@@ -21,11 +26,11 @@ async function authenticate(page: Page) {
 
 test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải lại", async ({ page }) => {
   await authenticate(page);
-  await page.route(/\/api\/v1\/events(?:\?|$)/, (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    return route.fulfill({ json: query.has("cursor") ? { items: [item], next_cursor: null } : query.has("time_basis")
-      ? { items: [{ ...item, event_id: "a".repeat(64), hostname: "KT-05" }], next_cursor: "trang-2" }
-      : { items: [], next_cursor: null } });
+  await page.route("**/api/v1/events/search", (route) => {
+    const body = route.request().postDataJSON();
+    return route.fulfill({ json: body.cursor ? found([item]) : body.time_basis
+      ? found([{ ...item, event_id: "a".repeat(64), hostname: "KT-05" }], "trang-2")
+      : found([]) });
   });
   const asked: (string | null)[] = [];
   await page.route(new RegExp(`/api/v1/events/${eventID}(\\?|$)`), (route) => {
@@ -43,15 +48,15 @@ test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải
   await page.getByLabel("Mốc thời gian").selectOption("received");
   await page.getByLabel("Loại sự kiện").selectOption("3002");
   await page.getByLabel("Từ giờ").fill("2026-12-19T08:00");
-  const listRequest = page.waitForRequest((request) => new URL(request.url()).searchParams.has("time_basis"));
-  await page.getByRole("button", { name: "Tra cứu" }).click();
-  const filters = new URL((await listRequest).url()).searchParams;
-  expect(filters.get("from")).toBe("2026-12-19T01:00:00.000Z");
-  expect(filters.get("time_basis")).toBe("received");
-  expect(filters.get("class_uid")).toBe("3002");
-  const next = page.waitForRequest((request) => new URL(request.url()).searchParams.get("cursor") === "trang-2");
+  const listRequest = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/events/search")
+    && request.postDataJSON().time_basis === "received");
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
+  const filters = (await listRequest).postDataJSON();
+  expect(filters).toEqual({ query: "", time_basis: "received", class_uid: 3002, from: "2026-12-19T01:00:00.000Z" });
+  expect((await listRequest).headers()["x-csrf-token"]).toBe("a".repeat(43));
+  const next = page.waitForRequest((request) => request.url().endsWith("/events/search") && request.postDataJSON().cursor === "trang-2");
   await page.getByRole("button", { name: "Tải thêm" }).click();
-  expect(new URL((await next).url()).searchParams.get("from")).toBe(filters.get("from"));
+  expect((await next).postDataJSON().from).toBe(filters.from);
   await expect(page.getByRole("row").filter({ hasText: eventID })).toContainText("Chưa biết");
   await expect(page.getByRole("row").filter({ hasText: eventID })).toContainText("Ghi kho chậm");
   await page.getByRole("link", { name: eventID }).click();
@@ -71,13 +76,13 @@ test("lọc theo giờ nhận, giữ cursor và mở chi tiết qua ID khi tải
 test("kho lỗi không hiện thành trang rỗng; thử lại và mở theo ID báo đúng lỗi", async ({ page }) => {
   await authenticate(page);
   let listCalls = 0;
-  await page.route(/\/api\/v1\/events(?:\?|$)/, (route) => {
+  await page.route("**/api/v1/events/search", (route) => {
     listCalls += 1;
     return listCalls === 1 ? route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } })
-      : route.fulfill({ json: { items: [item], next_cursor: null } });
+      : route.fulfill({ json: found([item]) });
   });
   let detailCalls = 0;
-  await page.route(/\/api\/v1\/events\/[^/?]+$/, (route) => {
+  await page.route(/\/api\/v1\/events\/[0-9a-f]{64}$/, (route) => {
     detailCalls += 1;
     return route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
   });
@@ -97,4 +102,67 @@ test("kho lỗi không hiện thành trang rỗng; thử lại và mở theo ID 
   await page.goto("/events/khong-hop-le");
   await expect(page.getByRole("alert")).toContainText("Mã sự kiện không hợp lệ.");
   expect(detailCalls).toBe(1);
+});
+
+test("mở link có câu truy vấn ra đúng câu; hết giờ thì nói đã tìm tới đâu và Tìm tiếp ghép thêm", async ({ page }) => {
+  await authenticate(page);
+  const bodies: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/events/search", (route) => {
+    const body = route.request().postDataJSON();
+    bodies.push(body);
+    if (!body.cursor) return route.fulfill({ json: found([], "giua-chung", false) });
+    return bodies.length === 2 ? route.fulfill({ status: 503, json: { code: "EVENT_QUERY_TIMEOUT" } })
+      : route.fulfill({ json: found([item]) });
+  });
+  await page.goto(`/events?q=${encodeURIComponent('process.name="certutil.exe"')}&from=2026-12-18T00%3A00%3A00.000Z`);
+  await expect(page.getByLabel("Truy vấn")).toHaveValue('process.name="certutil.exe"');
+  // Chưa tìm hết thì không được nói là không có sự kiện.
+  await expect(page.getByRole("status").filter({ hasText: "Mới tìm tới" })).toContainText("Chưa thấy sự kiện phù hợp trong phần đã tìm.");
+  expect(bodies[0]).toEqual({ query: 'process.name="certutil.exe"', from: "2026-12-18T00:00:00.000Z" });
+  await expect(page.getByText("Không có sự kiện phù hợp.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Tìm tiếp" }).click();
+  await expect(page.getByRole("alert")).toContainText("thu hẹp khoảng giờ");
+  await page.getByRole("button", { name: "Tìm tiếp" }).click();
+  await expect(page.getByRole("row").filter({ hasText: eventID })).toBeVisible();
+  await expect(page.getByText("Mới tìm tới")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Tìm tiếp" })).toHaveCount(0);
+});
+
+test("câu sai được chỉ đúng chỗ, trình đọc màn hình đọc được; Enter gửi, câu nằm trên URL", async ({ page }) => {
+  await authenticate(page);
+  await page.route("**/api/v1/events/search", (route) => route.request().postDataJSON().query === "khong_co=1"
+    ? route.fulfill({ status: 400, json: { code: "EVENT_QUERY_INVALID", problems: [
+      { reason: "FIELD_UNKNOWN", offset: 0, length: 8, message: 'không có trường "khong_co"' }] } })
+    : route.fulfill({ json: found([item]) }));
+  await page.goto("/events");
+  const box = page.getByLabel("Truy vấn");
+  await box.fill("khong_co=1");
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/events\?q=khong_co%3D1$/);
+  await expect(box).toHaveAttribute("aria-invalid", "true");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveAccessibleDescription(/«khong_co»: không có trường "khong_co"/);
+  await expect(page.getByRole("alert")).toContainText("Câu truy vấn chưa dùng được.");
+  await expect(page.getByRole("row")).toHaveCount(0);
+  // Gõ tiếp thì bỏ gạch: vị trí chỉ đúng với câu đã gửi.
+  await box.press("x");
+  await expect(box).toHaveAttribute("aria-invalid", "false");
+});
+
+test("Tạo luật chỉ hiện với người được viết luật và điền câu kèm bộ lọc", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await page.route("**/api/v1/events/search", (route) => route.fulfill({ json: found([item]) }));
+  await page.route("**/api/v1/rules/check", (route) => route.fulfill({ json: { problems: [] } }));
+  await page.goto(`/events?q=${encodeURIComponent("process.name=a OR process.name=b")}&class_uid=1007`);
+  await page.getByRole("link", { name: "Tạo luật" }).click();
+  await expect(page.getByRole("heading", { name: "Tạo luật" })).toBeVisible();
+  await expect(page.getByLabel("Truy vấn")).toHaveValue("(process.name=a OR process.name=b) class_uid=1007");
+});
+
+test("Read-only không thấy Tạo luật", async ({ page }) => {
+  await authenticate(page);
+  await page.route("**/api/v1/events/search", (route) => route.fulfill({ json: found([item]) }));
+  await page.goto("/events?class_uid=1007");
+  await expect(page.getByRole("row").filter({ hasText: eventID })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Tạo luật" })).toHaveCount(0);
 });
