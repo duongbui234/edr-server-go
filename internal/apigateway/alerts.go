@@ -128,6 +128,10 @@ func (g *gateway) getAlert(w http.ResponseWriter, r *http.Request, session *iam.
 		Pulses:             make([]alertPulseJSON, 0, len(out.GetPulses())),
 		History:            make([]alertHistoryJSON, 0, len(out.GetHistory())),
 	}
+	if ioc := out.GetIoc(); ioc != nil { // Cảnh báo không phải của IoC thì giữ null.
+		lists := append([]string{}, ioc.GetLists()...) // [] chứ không phải null khi không có tên.
+		detail.IoC = &alertIocJSON{Kind: ioc.GetKind(), Value: ioc.GetValue(), Lists: lists}
+	}
 	for _, h := range out.GetHistory() {
 		detail.History = append(detail.History, alertHistoryJSON{
 			From: alerts.StatusName(h.GetFrom()), To: alerts.StatusName(h.GetTo()), Reason: h.GetReason(),
@@ -378,6 +382,14 @@ type alertDetailJSON struct {
 	Events             []alertEventJSON      `json:"events"`               // Sự kiện mẫu trong phạm vi, theo giờ phát sinh.
 	Pulses             []alertPulseJSON      `json:"pulses"`               // Bản tin gần nhất, mới trước.
 	History            []alertHistoryJSON    `json:"history"`              // Các lần đổi trạng thái, mới trước.
+	IoC                *alertIocJSON         `json:"ioc"`                  // Chỉ dấu đã khớp; null với cảnh báo không phải của IoC.
+}
+
+// alertIocJSON là chỉ dấu IoC mà cảnh báo đã khớp.
+type alertIocJSON struct {
+	Kind  string   `json:"kind"`  // sha256, sha1, md5 hoặc ip.
+	Value string   `json:"value"` // Giá trị đã khớp.
+	Lists []string `json:"lists"` // Tên các danh sách có nó lúc khớp.
 }
 
 // alertEventJSON là một sự kiện mẫu của cảnh báo. Nội dung lấy riêng ở trang Sự kiện.

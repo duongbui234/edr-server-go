@@ -490,6 +490,7 @@ message ListIocEntriesRequest {
   string q = 5; // Đúng giá trị hoặc phần đầu, tối đa 64 ký tự.
   int32 limit = 6; // 1 đến 200; 0 là 50.
   string cursor = 7; // next_cursor của trang trước.
+  string value = 8; // Đúng một giá trị, để đi từ cảnh báo tới IoC của nó; rỗng là không lọc.
 }
 
 // Một trang IoC.
@@ -512,6 +513,9 @@ message IocEntry {
   string revoked_by = 10; // Rỗng khi chưa thu hồi.
   string revoke_reason = 11;
   google.protobuf.Timestamp revoked_at = 12; // Vắng khi chưa thu hồi.
+  // Giờ phát sinh của sự kiện khớp gần nhất còn trong sổ khớp, chỉ tính bản cài thuộc nhóm người gọi được xem;
+  // vắng khi chưa có.
+  google.protobuf.Timestamp last_match_at = 13;
 }
 
 // Thu hồi một IoC.
