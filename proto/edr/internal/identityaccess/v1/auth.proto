@@ -23,6 +23,9 @@ service IdentityAccessService {
   rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse);
   rpc GetSecurityPolicy(GetSecurityPolicyRequest) returns (GetSecurityPolicyResponse);
   rpc UpdateSecurityPolicy(UpdateSecurityPolicyRequest) returns (UpdateSecurityPolicyResponse);
+  // Tra kho gom kiểm toán. Kiểm lại phiên và quyền audit.read; ghi audit.read
+  // trong cùng giao dịch trước khi trả (06.23 mục 8.7).
+  rpc ListAuditRecords(ListAuditRecordsRequest) returns (ListAuditRecordsResponse);
 }
 
 message LoginRequest {
@@ -222,4 +225,50 @@ message UpdateSecurityPolicyRequest {
 
 message UpdateSecurityPolicyResponse {
   SecurityPolicy policy = 1; // Bản đã commit với version mới.
+}
+
+// Bộ lọc của trang Kiểm toán; trường rỗng là không lọc.
+message AuditFilter {
+  string actor = 1;                   // ID người thực hiện hoặc tên đăng nhập.
+  string action = 2;                  // Ví dụ users.create.
+  string object_type = 3;             // Ví dụ user, agent, rule, alert.
+  string object_id = 4;               // ID đối tượng.
+  string service = 5;                 // Nơi ghi, ví dụ identity-access.
+  string outcome = 6;                 // success hoặc failure.
+  google.protobuf.Timestamp from = 7; // Cận dưới, gồm; vắng là 24 giờ trước to hoặc trước bây giờ.
+  google.protobuf.Timestamp to = 8;   // Cận trên, không gồm; vắng là không chặn.
+}
+
+// Một dòng của kho gom. Cột NULL đi qua dây là chuỗi rỗng.
+message AuditRecord {
+  string id = 1;                              // UUID của bản ghi.
+  google.protobuf.Timestamp occurred_at = 2;  // Giờ thao tác theo nơi ghi.
+  string service = 3;                         // Nơi ghi.
+  string event_type = 4;                      // Nhóm sự kiện của nơi ghi.
+  string actor_type = 5;                      // user, operator, system, agent hoặc anonymous.
+  string actor_id = 6;                        // Rỗng khi anonymous.
+  string actor_username = 7;                  // Chỉ có khi người thực hiện là tài khoản.
+  string actor_ip = 8;                        // IP quan sát, rỗng nếu không có kết nối.
+  string agent_id = 9;                        // Chỉ khi Agent là bên gọi.
+  string action = 10;                         // Việc đã làm hoặc đã thử.
+  string object_type = 11;                    // Loại đối tượng.
+  string object_id = 12;                      // ID đối tượng, rỗng nếu không xác định.
+  string outcome = 13;                        // success hoặc failure.
+  string reason_code = 14;                    // Mã lý do khi thất bại.
+  string operation_reason = 15;               // Lý do quản trị, có thể là chữ người dùng gõ.
+  string request_id = 16;                     // Nối các dòng của cùng một lần gọi.
+  string details_json = 17;                   // Nguyên JSON của cột details; rỗng là NULL.
+  google.protobuf.Timestamp received_at = 18; // Giờ vào kho gom.
+}
+
+message ListAuditRecordsRequest {
+  SessionRequest session = 1; // Để Identity & Access kiểm lại phiên và quyền.
+  AuditFilter filter = 2;     // Vắng là không lọc, 24 giờ gần nhất.
+  int32 limit = 3;            // 0 là mặc định 50; tối đa 200.
+  string cursor = 4;          // next_cursor của trang trước; rỗng ở trang đầu.
+}
+
+message ListAuditRecordsResponse {
+  repeated AuditRecord items = 1; // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
+  string next_cursor = 2;         // Rỗng khi hết.
 }

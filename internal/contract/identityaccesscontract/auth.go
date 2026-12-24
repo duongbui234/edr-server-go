@@ -20,6 +20,7 @@ const (
 	UserResetPath         = UserPath + "/password/reset"
 	UserRevokePath        = UserPath + "/sessions/revoke"
 	SecurityPolicyPath    = "/api/v1/security-policy"
+	AuditPath             = "/api/v1/audit" // Tra kho gom kiểm toán (06.23 mục 8.7).
 )
 
 // Hành động máy chủ của 06.23 mục 1.2. Audit và CheckedIdentity dùng đúng chuỗi này.
@@ -39,6 +40,7 @@ const (
 	UserDeleteAction          = "users.delete"
 	SecurityPolicyReadAction  = "security_policy.read"
 	SecurityPolicyWriteAction = "security_policy.write"
+	AuditReadAction           = "audit.read" // Xem kiểm toán; chỉ Administrator.
 )
 
 // Ba vai trò cố định của Phase 1.
@@ -58,6 +60,15 @@ const (
 	MaxPasswordLength = 256                  // Code point tối đa của mật khẩu nhận vào.
 	DefaultUsersLimit = 25                   // Số tài khoản một trang khi thiếu limit.
 	MaxUsersLimit     = 100                  // Trần limit của danh sách tài khoản.
+)
+
+// Giới hạn của trang Kiểm toán (06.23 mục 8.7).
+const (
+	DefaultAuditLimit = 50  // Số dòng một trang khi thiếu limit.
+	MaxAuditLimit     = 200 // Trần limit của một trang.
+	// MaxAuditFilterLength là số code point tối đa của một trường lọc. ID, tên
+	// hành động và toạ độ bản ghi của công cụ DLQ đều ngắn hơn mức này.
+	MaxAuditFilterLength = 256
 )
 
 // ErrorDomain là domain trong google.rpc.ErrorInfo của mọi lỗi Identity & Access.

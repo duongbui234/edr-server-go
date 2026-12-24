@@ -1567,6 +1567,64 @@ paths:
           $ref: '#/components/responses/InvalidInput'
         '503':
           $ref: '#/components/responses/Unavailable'
+  /audit:
+    get:
+      summary: Tra kho gom kiểm toán, mới nhất trước
+      operationId: listAuditRecords
+      x-internal-rpc: ListAuditRecords
+      x-edr-action: audit.read
+      x-edr-activity: interactive
+      parameters:
+      - name: actor
+        in: query
+        description: ID người thực hiện hoặc tên đăng nhập.
+        schema: {type: string, minLength: 1, maxLength: 256}
+      - name: action
+        in: query
+        schema: {type: string, pattern: '^[a-z0-9_.-]{1,256}$'}
+      - name: object_type
+        in: query
+        schema: {type: string, pattern: '^[a-z0-9_.-]{1,256}$'}
+      - name: object_id
+        in: query
+        schema: {type: string, minLength: 1, maxLength: 256}
+      - name: service
+        in: query
+        schema: {type: string, pattern: '^[a-z0-9_.-]{1,256}$'}
+      - name: outcome
+        in: query
+        schema: {type: string, enum: [success, failure]}
+      - name: from
+        in: query
+        description: Cận dưới, gồm. Vắng là 24 giờ trước to hoặc trước bây giờ.
+        schema: {type: string, format: date-time}
+      - name: to
+        in: query
+        description: Cận trên, không gồm. Vắng là không chặn trên.
+        schema: {type: string, format: date-time}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Một trang. Ít hơn limit mà vẫn có next_cursor khi details của trang quá lớn.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: TEMPORARILY_UNAVAILABLE, kể cả khi không ghi được kiểm toán của lượt xem. Không trả dòng nào.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     UserSession:
@@ -1875,6 +1933,45 @@ components:
         entity: {type: string}
         event_time: {type: string, format: date-time}
         matched_at: {type: string, format: date-time}
+    AuditRecord:
+      type: object
+      required: [id, occurred_at, service, event_type, actor_type, actor_id, actor_username, actor_ip, agent_id,
+        action, object_type, object_id, outcome, reason_code, operation_reason, request_id, details, received_at]
+      properties:
+        id: {type: string, format: uuid}
+        occurred_at: {type: string, format: date-time}
+        service: {type: string}
+        event_type: {type: string}
+        actor_type: {type: string, enum: [user, operator, system, agent, anonymous]}
+        actor_id: {type: [string, 'null']}
+        actor_username:
+          type: [string, 'null']
+          description: Chỉ có khi người thực hiện là tài khoản.
+        actor_ip: {type: [string, 'null']}
+        agent_id: {type: [string, 'null'], format: uuid}
+        action: {type: string}
+        object_type: {type: string}
+        object_id: {type: [string, 'null']}
+        outcome: {type: string, enum: [success, failure]}
+        reason_code: {type: [string, 'null']}
+        operation_reason: {type: [string, 'null']}
+        request_id: {type: string}
+        details:
+          description: Bằng chứng riêng của từng việc; null khi không có.
+        received_at:
+          type: string
+          format: date-time
+          description: Giờ bản ghi vào kho gom.
+    AuditList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/AuditRecord'
+        next_cursor: {type: [string, 'null']}
     Error:
       type: object
       required:

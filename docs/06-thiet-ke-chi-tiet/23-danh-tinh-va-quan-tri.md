@@ -60,6 +60,8 @@
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt mục 8. (1) Sửa theo: 04.3 mục 9.8 và 12.1 (bảng topic; dòng trên ghi nhầm là mục 8.1), 06.4 mục 1, ADR 0014, `CODING_STANDARDS.md`, GLOSSARY, mục 8.11. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên, trừ khối Protobuf và bảng tuyến ở mục 3, gộp cùng mã ở ticket 21 và 25.
 
+**Thay đổi 24/12/2026** Ticket 21 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): `GET /audit` và trang `/audit` chạy với bản ghi của Identity & Access, kể cả bản ghi có từ trước khi nâng cấp. (1) Khối Protobuf mục 3 có `ListAuditRecords`. (2) **Đề xuất của người viết, chưa chốt**: khuôn của bộ lọc và trang dừng sớm khi `details` quá 2 MiB (mục 8.7). Sửa theo: mục 1.1, 3, 8.7, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), dòng Hiện trạng của 04.3 mục 9.8. Chưa sửa theo: `sources`, `complete_until`, `rejected_count` và `POST /audit/export` ở mục 8.7 (ticket 22, 24, 25).
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -70,7 +72,7 @@ Trang Máy lấy dữ liệu bằng phiên đó. Khi Administrator xác nhận t
 
 | Bên gọi | Bên nhận | RPC hoặc nhóm thao tác được phép |
 | --- | --- | --- |
-| API Gateway | Identity & Access | `Login`, `Check`, `GetSession`, `RecordActivity`, `Logout`, `ChangeOwnPassword`, `ListUsers`, `CreateUser`, `SetUserRole`, `LockUser`, `UnlockUser`, `ResetUserPassword`, `RevokeUserSessions`, `DeleteUser`, `GetSecurityPolicy`, `UpdateSecurityPolicy`. Tên RPC là đề xuất để viết Protobuf sau review. |
+| API Gateway | Identity & Access | `Login`, `Check`, `GetSession`, `RecordActivity`, `Logout`, `ChangeOwnPassword`, `ListUsers`, `CreateUser`, `SetUserRole`, `LockUser`, `UnlockUser`, `ResetUserPassword`, `RevokeUserSessions`, `DeleteUser`, `GetSecurityPolicy`, `UpdateSecurityPolicy`. Tên RPC là đề xuất để viết Protobuf sau review. Từ Phase 3 thêm `ListAuditRecords` (mục 8.7). |
 | API Gateway | Agent Management | Quản trị nhóm, token, yêu cầu chờ duyệt, xem Máy và thu hồi chứng chỉ khẩn cấp theo bảng quyền. Phase 2 thêm RPC nội bộ chỉ đọc phạm vi chặn phục vụ tra cứu theo mục 3. Tên RPC và đường dẫn cụ thể thuộc [bản nháp 06.11](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md). |
 | API Gateway | Event Search | Từ Phase 2, đọc danh sách, chi tiết và lần ghi kho cuối trong phạm vi cho phép. Đọc số liệu thu thập bằng truy vấn định sẵn. |
 | API Gateway | Alert Management | Từ Phase 3, danh sách, chi tiết, đếm, đổi trạng thái và xuất cảnh báo theo [06.19 mục 9](19-alert-management.md). |
@@ -210,7 +212,7 @@ Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho 
 
 ### Phần bổ sung Phase 3
 
-Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts`, `GET /alerts/summary`, `GET /alerts/{alert_id}`, `POST /alerts/status`, `POST /alerts/export` (`alerts.export`, Administrator và SOC Analyst, có CSRF); sự kiện của cảnh báo bằng `events.read`: `GET /alerts/{alert_id}/events`, `GET /alerts/{alert_id}/matches`; đọc luật bằng `rules.read` (ba vai trò): `GET /rules`, `GET /rules/{rule_id}`, `GET /rules/{rule_id}/scans`, `GET /scans/{scan_id}/matches`; ghi luật bằng `rules.write` (Administrator và SOC Analyst, có CSRF): `POST /rules`, `POST /rules/check`, `POST /rules/{rule_id}/versions`, `POST /rules/{rule_id}/mode`, `POST /rules/{rule_id}/previews`, `POST /rules/{rule_id}/rescans`, `POST /scans/{scan_id}/cancel`, `POST /scans/{scan_id}/resolve`. Phần chung với các tuyến khác:
+Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts`, `GET /alerts/summary`, `GET /alerts/{alert_id}`, `POST /alerts/status`, `POST /alerts/export` (`alerts.export`, Administrator và SOC Analyst, có CSRF); sự kiện của cảnh báo bằng `events.read`: `GET /alerts/{alert_id}/events`, `GET /alerts/{alert_id}/matches`; đọc luật bằng `rules.read` (ba vai trò): `GET /rules`, `GET /rules/{rule_id}`, `GET /rules/{rule_id}/scans`, `GET /scans/{scan_id}/matches`; trang Kiểm toán bằng `audit.read` (chỉ Administrator, mục 8.7): `GET /audit`; ghi luật bằng `rules.write` (Administrator và SOC Analyst, có CSRF): `POST /rules`, `POST /rules/check`, `POST /rules/{rule_id}/versions`, `POST /rules/{rule_id}/mode`, `POST /rules/{rule_id}/previews`, `POST /rules/{rule_id}/rescans`, `POST /scans/{scan_id}/cancel`, `POST /scans/{scan_id}/resolve`. Phần chung với các tuyến khác:
 
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
@@ -379,6 +381,9 @@ service IdentityAccessService {
   rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse);
   rpc GetSecurityPolicy(GetSecurityPolicyRequest) returns (GetSecurityPolicyResponse);
   rpc UpdateSecurityPolicy(UpdateSecurityPolicyRequest) returns (UpdateSecurityPolicyResponse);
+  // Tra kho gom kiểm toán. Kiểm lại phiên và quyền audit.read; ghi audit.read
+  // trong cùng giao dịch trước khi trả (06.23 mục 8.7).
+  rpc ListAuditRecords(ListAuditRecordsRequest) returns (ListAuditRecordsResponse);
 }
 
 message LoginRequest {
@@ -578,6 +583,52 @@ message UpdateSecurityPolicyRequest {
 
 message UpdateSecurityPolicyResponse {
   SecurityPolicy policy = 1; // Bản đã commit với version mới.
+}
+
+// Bộ lọc của trang Kiểm toán; trường rỗng là không lọc.
+message AuditFilter {
+  string actor = 1;                   // ID người thực hiện hoặc tên đăng nhập.
+  string action = 2;                  // Ví dụ users.create.
+  string object_type = 3;             // Ví dụ user, agent, rule, alert.
+  string object_id = 4;               // ID đối tượng.
+  string service = 5;                 // Nơi ghi, ví dụ identity-access.
+  string outcome = 6;                 // success hoặc failure.
+  google.protobuf.Timestamp from = 7; // Cận dưới, gồm; vắng là 24 giờ trước to hoặc trước bây giờ.
+  google.protobuf.Timestamp to = 8;   // Cận trên, không gồm; vắng là không chặn.
+}
+
+// Một dòng của kho gom. Cột NULL đi qua dây là chuỗi rỗng.
+message AuditRecord {
+  string id = 1;                              // UUID của bản ghi.
+  google.protobuf.Timestamp occurred_at = 2;  // Giờ thao tác theo nơi ghi.
+  string service = 3;                         // Nơi ghi.
+  string event_type = 4;                      // Nhóm sự kiện của nơi ghi.
+  string actor_type = 5;                      // user, operator, system, agent hoặc anonymous.
+  string actor_id = 6;                        // Rỗng khi anonymous.
+  string actor_username = 7;                  // Chỉ có khi người thực hiện là tài khoản.
+  string actor_ip = 8;                        // IP quan sát, rỗng nếu không có kết nối.
+  string agent_id = 9;                        // Chỉ khi Agent là bên gọi.
+  string action = 10;                         // Việc đã làm hoặc đã thử.
+  string object_type = 11;                    // Loại đối tượng.
+  string object_id = 12;                      // ID đối tượng, rỗng nếu không xác định.
+  string outcome = 13;                        // success hoặc failure.
+  string reason_code = 14;                    // Mã lý do khi thất bại.
+  string operation_reason = 15;               // Lý do quản trị, có thể là chữ người dùng gõ.
+  string request_id = 16;                     // Nối các dòng của cùng một lần gọi.
+  string details_json = 17;                   // Nguyên JSON của cột details; rỗng là NULL.
+  google.protobuf.Timestamp received_at = 18; // Giờ vào kho gom.
+}
+
+message ListAuditRecordsRequest {
+  SessionRequest session = 1; // Để Identity & Access kiểm lại phiên và quyền.
+  AuditFilter filter = 2;     // Vắng là không lọc, 24 giờ gần nhất.
+  int32 limit = 3;            // 0 là mặc định 50; tối đa 200.
+  string cursor = 4;          // next_cursor của trang trước; rỗng ở trang đầu.
+}
+
+message ListAuditRecordsResponse {
+  repeated AuditRecord items = 1; // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
+  string next_cursor = 2;         // Rỗng khi hết.
 }
 ```
 
@@ -876,6 +927,8 @@ Chỉ Administrator, theo bảng ở mục 1.2.
 | `POST /audit/export` | `audit.export`, có CSRF | Cùng bộ lọc trong thân JSON. Trả tệp CSV. Quá 10.000 dòng trả 422 `EXPORT_TOO_LARGE`, không cắt bớt trong im lặng. |
 
 `actor` nhận ID người thực hiện hoặc tên đăng nhập; tên đăng nhập không cấp lại nên người đã xoá vẫn tra được. Phiên không phải Administrator nhận `403 FORBIDDEN` và có bản ghi `access_denied`.
+
+Khuôn của bộ lọc: `action`, `object_type`, `service` chỉ nhận `a`–`z`, `0`–`9`, `_`, `.`, `-`; mọi trường lọc tối đa 256 ký tự và không có ký tự điều khiển; sai thì trả 400 `INVALID_REQUEST`. Một trang dừng trước `limit` khi tổng `details` đã quá 2 MiB, để phản hồi nằm trong giới hạn 4 MiB mặc định của gRPC; `next_cursor` đi tiếp. **Đề xuất của người viết, chưa chốt** (ticket 21).
 
 Mỗi lượt xem và xuất được ghi `audit.read` hoặc `audit.export` (`object_type` là `audit`, `details` giữ bộ lọc và số dòng) trong cùng giao dịch với câu đọc, trước khi trả dữ liệu. Ghi lỗi thì trả 503 và không trả dòng nào, như đọc sự kiện.
 

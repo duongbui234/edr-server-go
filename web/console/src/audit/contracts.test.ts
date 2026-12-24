@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../api";
+import { auditActor, auditErrorMessage, auditListPath, auditPageSchema } from "./contracts";
+
+// Một dòng như Gateway trả cho thao tác của người chưa đăng nhập.
+const record = {
+  id: "0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e5f", occurred_at: "2026-12-24T03:00:00Z", service: "identity-access",
+  event_type: "authentication", actor_type: "anonymous", actor_id: null, actor_username: null, actor_ip: "198.51.100.7",
+  agent_id: null, action: "auth.login", object_type: "user", object_id: null, outcome: "failure",
+  reason_code: "LOGIN_DENIED", operation_reason: null, request_id: "0190f3c2-7a11-7c55-9d0e-2b6f0c1d4e60",
+  details: null, received_at: "2026-12-24T03:00:01.5Z",
+};
+
+describe("hợp đồng trang Kiểm toán", () => {
+  it("đọc trang của Gateway, giữ nguyên details", () => {
+    const page = auditPageSchema.parse({ items: [{ ...record, details: { rows: 2, from: "x" } }], next_cursor: "abc" });
+    expect(page.items[0].details).toEqual({ rows: 2, from: "x" });
+    expect(page.next_cursor).toBe("abc");
+  });
+
+  it("từ chối phản hồi thiếu trường", () => {
+    const { outcome: _, ...missing } = record;
+    expect(auditPageSchema.safeParse({ items: [missing], next_cursor: null }).success).toBe(false);
+  });
+
+  it("gửi bộ lọc trên địa chỉ trang, thêm cursor của trang trước", () => {
+    expect(auditListPath(new URLSearchParams(), null)).toBe("/audit");
+    expect(auditListPath(new URLSearchParams("actor=an&outcome=failure"), "c1")).toBe("/audit?actor=an&outcome=failure&cursor=c1");
+  });
+
+  it("chỉ gửi tham số mà API nhận", () => {
+    // Liên kết dán từ nơi khác có thể mang tham số lạ hoặc rỗng; API trả 400 cho chúng.
+    expect(auditListPath(new URLSearchParams("actor=an&actor=binh&utm=1&action=&cursor=cu"), null)).toBe("/audit?actor=an");
+  });
+
+  it("gọi tên người thực hiện", () => {
+    expect(auditActor(record as never)).toBe("Chưa xác thực");
+    expect(auditActor({ ...record, actor_type: "user", actor_id: "u-1", actor_username: "an" } as never)).toBe("an");
+    // Tài khoản không tra được tên vẫn phân biệt được bằng ID.
+    expect(auditActor({ ...record, actor_type: "user", actor_id: "u-1" } as never)).toBe("Người dùng u-1");
+    expect(auditActor({ ...record, actor_type: "operator", actor_id: "root@host" } as never)).toBe("Người vận hành root@host");
+    expect(auditActor({ ...record, actor_type: "system" } as never)).toBe("Hệ thống");
+  });
+
+  it("nói rõ lỗi đọc nhật ký", () => {
+    expect(auditErrorMessage(new ApiError(503, "TEMPORARILY_UNAVAILABLE"))).toMatch(/^Chưa đọc được nhật ký kiểm toán\./);
+    expect(auditErrorMessage(new ApiError(400, "INVALID_REQUEST"))).toBe("Bộ lọc trên địa chỉ trang không hợp lệ. Hãy bấm “Đặt lại”.");
+    expect(auditErrorMessage(new ApiError(403, "FORBIDDEN"))).toBe("Bạn không có quyền thực hiện thao tác này.");
+  });
+});

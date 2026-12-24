@@ -37,6 +37,7 @@ const (
 	IdentityAccessService_DeleteUser_FullMethodName           = "/edr.internal.identityaccess.v1.IdentityAccessService/DeleteUser"
 	IdentityAccessService_GetSecurityPolicy_FullMethodName    = "/edr.internal.identityaccess.v1.IdentityAccessService/GetSecurityPolicy"
 	IdentityAccessService_UpdateSecurityPolicy_FullMethodName = "/edr.internal.identityaccess.v1.IdentityAccessService/UpdateSecurityPolicy"
+	IdentityAccessService_ListAuditRecords_FullMethodName     = "/edr.internal.identityaccess.v1.IdentityAccessService/ListAuditRecords"
 )
 
 // IdentityAccessServiceClient is the client API for IdentityAccessService service.
@@ -61,6 +62,9 @@ type IdentityAccessServiceClient interface {
 	DeleteUser(ctx context.Context, in *DeleteUserRequest, opts ...grpc.CallOption) (*DeleteUserResponse, error)
 	GetSecurityPolicy(ctx context.Context, in *GetSecurityPolicyRequest, opts ...grpc.CallOption) (*GetSecurityPolicyResponse, error)
 	UpdateSecurityPolicy(ctx context.Context, in *UpdateSecurityPolicyRequest, opts ...grpc.CallOption) (*UpdateSecurityPolicyResponse, error)
+	// Tra kho gom kiểm toán. Kiểm lại phiên và quyền audit.read; ghi audit.read
+	// trong cùng giao dịch trước khi trả (06.23 mục 8.7).
+	ListAuditRecords(ctx context.Context, in *ListAuditRecordsRequest, opts ...grpc.CallOption) (*ListAuditRecordsResponse, error)
 }
 
 type identityAccessServiceClient struct {
@@ -231,6 +235,16 @@ func (c *identityAccessServiceClient) UpdateSecurityPolicy(ctx context.Context, 
 	return out, nil
 }
 
+func (c *identityAccessServiceClient) ListAuditRecords(ctx context.Context, in *ListAuditRecordsRequest, opts ...grpc.CallOption) (*ListAuditRecordsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAuditRecordsResponse)
+	err := c.cc.Invoke(ctx, IdentityAccessService_ListAuditRecords_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // IdentityAccessServiceServer is the server API for IdentityAccessService service.
 // All implementations must embed UnimplementedIdentityAccessServiceServer
 // for forward compatibility.
@@ -253,6 +267,9 @@ type IdentityAccessServiceServer interface {
 	DeleteUser(context.Context, *DeleteUserRequest) (*DeleteUserResponse, error)
 	GetSecurityPolicy(context.Context, *GetSecurityPolicyRequest) (*GetSecurityPolicyResponse, error)
 	UpdateSecurityPolicy(context.Context, *UpdateSecurityPolicyRequest) (*UpdateSecurityPolicyResponse, error)
+	// Tra kho gom kiểm toán. Kiểm lại phiên và quyền audit.read; ghi audit.read
+	// trong cùng giao dịch trước khi trả (06.23 mục 8.7).
+	ListAuditRecords(context.Context, *ListAuditRecordsRequest) (*ListAuditRecordsResponse, error)
 	mustEmbedUnimplementedIdentityAccessServiceServer()
 }
 
@@ -310,6 +327,9 @@ func (UnimplementedIdentityAccessServiceServer) GetSecurityPolicy(context.Contex
 }
 func (UnimplementedIdentityAccessServiceServer) UpdateSecurityPolicy(context.Context, *UpdateSecurityPolicyRequest) (*UpdateSecurityPolicyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateSecurityPolicy not implemented")
+}
+func (UnimplementedIdentityAccessServiceServer) ListAuditRecords(context.Context, *ListAuditRecordsRequest) (*ListAuditRecordsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAuditRecords not implemented")
 }
 func (UnimplementedIdentityAccessServiceServer) mustEmbedUnimplementedIdentityAccessServiceServer() {}
 func (UnimplementedIdentityAccessServiceServer) testEmbeddedByValue()                               {}
@@ -620,6 +640,24 @@ func _IdentityAccessService_UpdateSecurityPolicy_Handler(srv interface{}, ctx co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _IdentityAccessService_ListAuditRecords_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAuditRecordsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IdentityAccessServiceServer).ListAuditRecords(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IdentityAccessService_ListAuditRecords_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IdentityAccessServiceServer).ListAuditRecords(ctx, req.(*ListAuditRecordsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // IdentityAccessService_ServiceDesc is the grpc.ServiceDesc for IdentityAccessService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -690,6 +728,10 @@ var IdentityAccessService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateSecurityPolicy",
 			Handler:    _IdentityAccessService_UpdateSecurityPolicy_Handler,
+		},
+		{
+			MethodName: "ListAuditRecords",
+			Handler:    _IdentityAccessService_ListAuditRecords_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
