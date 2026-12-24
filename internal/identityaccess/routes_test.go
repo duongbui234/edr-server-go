@@ -65,6 +65,7 @@ func TestExportRoutePermissions(t *testing.T) {
 		{"GET", events.ExportsPath},
 		{"POST", events.ExportsPath},
 		{"GET", events.ExportFilePath},
+		{"POST", events.ExportCancelPath},
 	} {
 		action, ok := routeAction(route[0], route[1])
 		require.True(t, ok, route)

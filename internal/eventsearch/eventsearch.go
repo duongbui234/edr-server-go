@@ -18,6 +18,7 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
@@ -49,6 +50,14 @@ type Config struct {
 	// AgentManagementAddr là "host:port" gRPC của Agent Management, nơi worker xuất tệp
 	// lấy phạm vi đang bị chặn. Bắt buộc khi bật kiểm toán, vì xuất tệp cần database đó.
 	AgentManagementAddr string `env:"EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR"`
+	// ExportMaxRows là số sự kiện nhiều nhất của một tệp xuất, từ 1 tới 100.000; câu có
+	// nhiều hơn thì việc hỏng, không cắt bớt (LLD 9.9 mục 8.4).
+	ExportMaxRows int `env:"EDR_EVENT_SEARCH_EXPORT_MAX_ROWS" envDefault:"100000"`
+	// ExportMaxBytes là trần tổng cỡ sau nén của mọi tệp đang giữ trong PostgreSQL, để
+	// xuất tệp không làm đầy ổ của database kiểm toán. Phải dương; mặc định 2 GiB.
+	ExportMaxBytes int64 `env:"EDR_EVENT_SEARCH_EXPORT_MAX_BYTES" envDefault:"2147483648"`
+	// ExportTTL là thời gian giữ việc xuất và tệp sau khi xong. Phải dương.
+	ExportTTL time.Duration `env:"EDR_EVENT_SEARCH_EXPORT_TTL" envDefault:"24h"`
 	// ClickHouseURL nối kho qua mạng data; ClickHousePassword thuộc tài khoản SELECT.
 	ClickHouseURL      string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_URL,required"`
 	ClickHousePassword string `env:"EDR_EVENT_SEARCH_CLICKHOUSE_PASSWORD,required"`
@@ -101,6 +110,14 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if cfg.AuditEnabled && cfg.AgentManagementAddr == "" {
 		return errors.New("EDR_EVENT_SEARCH_AGENT_MANAGEMENT_ADDR bắt buộc khi EDR_EVENT_SEARCH_AUDIT_ENABLED=true")
 	}
+	switch {
+	case cfg.ExportMaxRows <= 0 || cfg.ExportMaxRows > contract.MaxExportRows:
+		return fmt.Errorf("EDR_EVENT_SEARCH_EXPORT_MAX_ROWS phải từ 1 tới %d", contract.MaxExportRows)
+	case cfg.ExportMaxBytes <= 0:
+		return errors.New("EDR_EVENT_SEARCH_EXPORT_MAX_BYTES phải dương")
+	case cfg.ExportTTL <= 0:
+		return errors.New("EDR_EVENT_SEARCH_EXPORT_TTL phải dương")
+	}
 	id, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)
 	if err != nil {
 		return err
@@ -150,6 +167,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	// Không bật kiểm toán thì holds là nil: xuất tệp không chạy vì không có database.
+	search.ServeExports(ExportConfig{Holds: holds, MaxBytes: cfg.ExportMaxBytes, TTL: cfg.ExportTTL})
 	// NewServer nhận cả http để test nối thẳng kho; dịch vụ thật thì không.
 	if endpoint, err := storetls.ParseEndpoint(cfg.ClickHouseURL); err != nil || endpoint.Scheme != "https" {
 		return errors.New("EDR_EVENT_SEARCH_CLICKHOUSE_URL phải dùng https")
@@ -203,7 +222,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		sending.Go(func() { auditCopies.Run(sendCtx) })
 		// Worker xuất tệp có database khi và chỉ khi có bản sao kiểm toán, nên đi cùng
 		// vòng gửi: dừng cùng lúc và được chờ trước khi đóng PostgreSQL.
-		exporter := search.NewExporter(ExportOptions{Holds: holds, Log: rt.Log})
+		if err := rt.Metrics.Register(search.ExportCollector(rt.Log)); err != nil {
+			return fmt.Errorf("đăng ký số đo xuất tệp: %w", err)
+		}
+		exporter := search.NewExporter(ExportOptions{Holds: holds, MaxRows: cfg.ExportMaxRows, Log: rt.Log})
 		sending.Go(func() { exporter.Run(sendCtx) })
 	}
 	rt.Health.MarkReady()
@@ -287,5 +309,6 @@ func rpcPolicy() mtls.RPCPolicy {
 		es.EventSearchService_CreateExport_FullMethodName:     {mtls.APIGateway},
 		es.EventSearchService_ListExports_FullMethodName:      {mtls.APIGateway},
 		es.EventSearchService_DownloadExport_FullMethodName:   {mtls.APIGateway},
+		es.EventSearchService_CancelExport_FullMethodName:     {mtls.APIGateway},
 	}
 }

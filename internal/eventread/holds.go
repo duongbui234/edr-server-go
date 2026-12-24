@@ -112,6 +112,23 @@ func (h Holds) Empty() bool { return len(h.ranges) == 0 }
 // Equal cho biết hai ảnh chụp có cùng tập khoảng, không xét giờ lấy.
 func (h Holds) Equal(o Holds) bool { return slices.Equal(h.ranges, o.ranges) }
 
+// Covers cho biết mọi khoảng của o đã nằm trọn trong một khoảng của h, tức o không chặn
+// thêm gì so với h. Xuất tệp dùng nó lúc tải: tệp dựng khi phạm vi chặn là h vẫn đưa ra
+// được nếu phạm vi hiện tại chỉ giữ nguyên, thu hẹp hay gỡ bớt.
+//
+// Khoảng mới ghép từ hai khoảng cũ liền nhau bị coi là chặn thêm: sai về phía từ chối.
+func (h Holds) Covers(o Holds) bool {
+	for _, r := range o.ranges {
+		if !slices.ContainsFunc(h.ranges, func(old holdRange) bool {
+			return old.Agent == r.Agent && old.Stream == r.Stream && (old.Epoch == "" || old.Epoch == r.Epoch) &&
+				old.First <= r.First && old.Last >= r.Last
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
 // Without trả các khoảng của h không còn trong now, tức phần vừa được gỡ chặn
 // khi h là ảnh chụp cũ. So nguyên khoảng: một khoảng bị thu hẹp được coi là gỡ
 // cả khoảng cũ, còn phần vẫn chặn đã nằm trong now nên lượt quét bù không đọc nó.
