@@ -4,7 +4,7 @@
 
 **Blocked by:** [23 · Gom kiểm toán của các nơi còn lại](23-gom-kiem-toan-cua-cac-noi-con-lai.md)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Liên kết **Lịch sử kiểm toán** ở trang chi tiết cảnh báo, luật, Máy và dòng người dùng, lọc theo đối tượng và 365 ngày.
 - [ ] SOC Analyst và Read-only không thấy liên kết.
@@ -13,3 +13,5 @@
 ## Comments
 
 **24/12/2026** Chờ người dùng duyệt 06.23 mục 8. Duyệt xong đổi `Status` sang `ready-for-agent`.
+
+**24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt 06.23 mục 8, bắt đầu viết mã.

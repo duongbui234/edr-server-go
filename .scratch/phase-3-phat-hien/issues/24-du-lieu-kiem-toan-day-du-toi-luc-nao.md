@@ -4,7 +4,7 @@
 
 **Blocked by:** [23 · Gom kiểm toán của các nơi còn lại](23-gom-kiem-toan-cua-cac-noi-con-lai.md)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Bốn service gửi bản tin `watermark` mỗi 10 giây; Identity & Access giữ mốc ở `audit_source`.
 - [ ] Một giao dịch ghi còn mở giữ `complete_until` không vượt giờ nó bắt đầu.
@@ -14,3 +14,5 @@
 ## Comments
 
 **24/12/2026** Chờ người dùng duyệt 06.23 mục 8. Duyệt xong đổi `Status` sang `ready-for-agent`.
+
+**24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt 06.23 mục 8, bắt đầu viết mã.

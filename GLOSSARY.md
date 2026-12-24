@@ -149,7 +149,10 @@ Chỉ dấu về nguy cơ xâm nhập, như hash tệp hoặc địa chỉ IP, d
 Việc so một **IoC** vừa nhập với các **sự kiện** đã lưu từ trước. Kết quả khớp tạo **cảnh báo** thật. **Luật phát hiện** mới bật thì không xét lại dữ liệu cũ theo cách này.
 
 **Bản ghi kiểm toán**
-Bằng chứng về một thao tác: ai làm, làm gì, lên đối tượng nào, lúc nào, kết quả ra sao. Bản gốc nằm ở nơi thực hiện thao tác. **Bản gom kiểm toán** là bản sao của mọi nơi đặt chung một chỗ để tra cứu.
+Bằng chứng về một thao tác: ai làm, làm gì, lên đối tượng nào, lúc nào, kết quả ra sao. Bản gốc nằm ở nơi thực hiện thao tác. **Bản gom kiểm toán** là bản sao của mọi nơi đặt chung một chỗ để tra cứu; chỗ giữ bản gom là **kho gom kiểm toán**.
+
+**Mốc đầy đủ**
+Thời điểm mà mọi **bản ghi kiểm toán** ghi trước đó đã rời nơi ghi để vào **kho gom kiểm toán**. Không thấy bản ghi sau mốc này chưa có nghĩa là không có.
 
 **Policy đích**
 Chính sách có hiệu lực mà server tính cho **agent**, dựa trên cấu hình và quy tắc kế thừa của nhóm máy.

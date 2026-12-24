@@ -3,8 +3,8 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.1 |
-| Ngày | 23/12/2026 |
+| Phiên bản | 1.2 |
+| Ngày | 24/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0014](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
 EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm dấu hiệu tấn công và đưa cảnh báo cho người trực SOC. Trang này cho biết hệ thống gồm những khối nào, dữ liệu đi qua chúng ra sao và vì sao chia như vậy. Chi tiết từng phần nằm ở LLD được dẫn trong mỗi mục.
@@ -14,6 +14,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Cách ghi hiện trạng.** Mỗi luồng ở mục 9 mở đầu bằng một dòng **Hiện trạng**. "Đã có" nghĩa là chạy được trên `main` và có kiểm thử. "Phase N" nghĩa là mới có thiết kế, làm ở phase đó của kế hoạch. Trong sơ đồ, khung nét đứt là phần chưa có.
 
 **Thay đổi 23/12/2026 (v1.1).** Theo grill Phase 3 (người dùng, 23/12/2026; bảng Q1–Q22 ở [kế hoạch](04-ke-hoach-trien-khai-backend-va-console.md)). (1) IoC đối chiếu bằng lượt quét, không gắn nhãn lúc ghi; nhập từ tệp chuyển sang Phase 3. Sửa theo: mục 1, 7, 9.1, 9.10 bước 10, 9.11, 11.4, 11.7, việc mở 16. (2) Bản ghi kiểm toán được gom một bản về Identity & Access qua một topic mới ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)). Sửa theo: mục 8.1, 9.8, 12.1, 12.2. (3) "Cảnh báo sai" phải có lý do; số cảnh báo còn tiếp diễn luôn hiện ở đầu trang. Sửa theo: mục 9.12. (4) Ba kịch bản tức thời là luật mẫu; luật từ gói có ký chờ Phase 6. Sửa theo: mục 9.10. Sơ đồ chưa đổi: topic kiểm toán vẽ thêm khi đã có trong mã.
+
+**Thay đổi 24/12/2026 (v1.2).** Theo [06.23 mục 8](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4) đã duyệt (người dùng, 24/12/2026). (1) Topic `audit` chở thêm mốc đầy đủ. (2) Identity & Access ghi bản ghi của mình thẳng vào bản gom, không qua topic. Sửa theo: mục 9.8 bước 14, 12.1. Chưa sửa theo: dòng Hiện trạng của mục 9.8, sửa khi mã xong.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -325,7 +327,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 | 11 | Identity & Access | Ba vai trò cố định: Administrator, SOC Analyst, Read-only. Xoá người dùng chỉ đánh dấu, để kiểm toán cũ còn tra ra tên. |
 | 12 | Mọi service | Ghi kiểm toán qua thư viện chung, **cùng giao dịch** với thao tác. Không ghi được kiểm toán thì thao tác nhạy cảm không xảy ra. |
 | 13 | PostgreSQL | Role chạy chỉ được thêm vào bảng kiểm toán, không sửa, không xoá. |
-| 14 | Mọi service → Identity & Access → Console | Mỗi service gửi một bản sao của bản ghi kiểm toán qua outbox và topic riêng; Identity & Access giữ bản gom. Chỉ Administrator tìm, xem, xuất. Bản gốc vẫn nằm tại chỗ ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md), Phase 3). |
+| 14 | Mọi service → Identity & Access → Console | Mỗi service khác gửi một bản sao của bản ghi kiểm toán qua hàng chờ và topic `audit`, kèm mốc cho biết bản sao đã đủ tới lúc nào; Identity & Access ghi bản ghi của mình thẳng vào bản gom. Chỉ Administrator tìm, xem, xuất. Bản gốc vẫn nằm tại chỗ ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md), Phase 3). |
 
 ### 9.9 Tra cứu sự kiện
 
@@ -578,7 +580,7 @@ Phase 5. Hai việc: kéo IoC từ nguồn ngoài (9.11 bước 1, 3, 5) và g�
 | `agent.downlink` | Agent Management | Mọi Agent Gateway | Chỉ `agent_id` và loại thay đổi | Mặc định của broker |
 | `alert` | Agent Management, Identity & Access, Detection engine | Alert Management; Alert sink từ Phase 5 | Cảnh báo OCSF 2004, key là `alert_id` | 7 ngày |
 | `agent.cmdresult` | Agent Gateway | Agent Management | Kết quả lệnh | Phase 4, chưa tạo |
-| `audit` | Mọi service có ghi kiểm toán | Identity & Access | Bản sao bản ghi kiểm toán, key là ID bản ghi | Phase 3, chưa tạo ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)) |
+| `audit` | Mọi service có ghi kiểm toán, trừ Identity & Access | Identity & Access | Bản sao bản ghi kiểm toán (key là ID bản ghi) và mốc đầy đủ (key là tên nơi gửi) ([06.23 mục 8.2](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#82-bản-tin-trên-topic-audit)) | Phase 3, chưa tạo ([ADR 0014](adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)) |
 
 Topic mang sự kiện dùng `agent_id` làm key, nên sự kiện của một Agent giữ đúng thứ tự trong một topic. Mỗi service một tài khoản SCRAM với quyền đúng theo bảng. Tạo topic tự động bị tắt: gõ sai tên thì lỗi ngay chứ không lặng lẽ sinh topic mới.
 

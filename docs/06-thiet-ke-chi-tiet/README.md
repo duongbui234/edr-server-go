@@ -48,6 +48,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 24/12/2026** Thêm bản nháp kiểm toán gom của Phase 3 vào [06.23 mục 8](23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4), chờ người dùng duyệt. Sửa theo: danh mục, kiểm tra bản nháp. Chưa sửa theo: 04.3, 06.4, ADR 0014, `CODING_STANDARDS.md`, GLOSSARY; sửa sau khi duyệt (06.23 mục 8.11).
 
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt 06.23 mục 8. Sửa theo: 04.3 mục 9.8 và 12.1, 06.4 mục 1, ADR 0014, `CODING_STANDARDS.md`, GLOSSARY, danh mục. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -66,7 +68,7 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 | [06.1 · Giao tiếp agent ↔ server](01-giao-tiep-agent-server.md) | Hợp đồng uplink cho lab, danh tính mTLS, framing, số thứ tự, `Ack`, bảng tiến độ PostgreSQL và reconnect. [Bổ sung Phase 1](../../.scratch/phase-1-danh-tinh/ban-nhap-06-1-phien-agent.md) quy định phiên Agent, trạng thái Máy, bí mật mã gỡ và proxy. |
 | [06.4 · Lược đồ sự kiện](04-luoc-do-su-kien.md) | Envelope trên bus, OCSF và trường `edr`, định danh sự kiện, schema ClickHouse và hợp đồng đọc. |
 | [06.11 · Đăng ký agent](11-dang-ky-agent.md) | Hợp đồng `Enroll` và hợp đồng nội bộ Gateway ↔ Agent Management, token, bảng agent và chứng chỉ, hồ sơ chứng chỉ của CA, mã lỗi, phạm vi Phase 0. [Bổ sung Phase 1](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) quy định lấy lại kết quả đăng ký và duyệt thay thế. |
-| [06.23 · Danh tính và quản trị](23-danh-tinh-va-quan-tri.md) | HTTPS, quyền, phiên người dùng, quản lý tài khoản, cấu hình, kiểm toán và outbox của Phase 1, bổ sung quyền tra cứu Phase 2, bản nháp kiểm toán gom Phase 3 (mục 8, chờ duyệt). |
+| [06.23 · Danh tính và quản trị](23-danh-tinh-va-quan-tri.md) | HTTPS, quyền, phiên người dùng, quản lý tài khoản, cấu hình, kiểm toán và outbox của Phase 1, bổ sung quyền tra cứu Phase 2, kiểm toán gom Phase 3 (mục 8). |
 
 ## Tính năng
 

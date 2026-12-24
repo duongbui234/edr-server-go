@@ -1,6 +1,6 @@
 # Gom bản ghi kiểm toán về Identity & Access, giữ bản gốc tại chỗ
 
-Status: accepted (người dùng, 23/12/2026, grill Phase 3, Q19). Tên topic `audit` cũng đã chốt (người dùng, 23/12/2026, khi duyệt PR #5). Khuôn bản tin và các điểm ở cuối trang là đề xuất của người viết, chưa chốt.
+Status: accepted (người dùng, 23/12/2026, grill Phase 3, Q19). Tên topic `audit` cũng đã chốt (người dùng, 23/12/2026, khi duyệt PR #5). Khuôn bản tin và các điểm ở cuối trang đã chốt cùng thiết kế chi tiết (người dùng, 24/12/2026).
 
 Mỗi service ghi kiểm toán vào database của chính nó, cùng giao dịch với thao tác (04.3 mục 9.8 bước 12). Nhờ vậy không có thao tác nhạy cảm nào thành công mà thiếu bằng chứng. Đổi lại, bằng chứng nằm rải ở năm database: Agent Management, Identity & Access, Event Search, Alert Management và công cụ DLQ. Phase 3 thêm Detection engine là sáu. Câu hỏi thường gặp nhất, "người này đã làm gì hôm qua", vì vậy phải hỏi sáu nơi.
 
@@ -24,10 +24,12 @@ Bản sao đi bằng Transactional Outbox như [ADR 0005](0005-outbox-cho-canh-b
 - Công cụ `edr-dlq` chạy theo lệnh, không có tiến trình nền. Cách nó gửi dòng chờ phải nêu trong thiết kế chi tiết.
 - Bản ghi có trước khi nâng cấp chưa nằm trong kho gom. Thiết kế chi tiết phải quyết có chép lại hay không.
 
-## Đề xuất, chưa chốt
+## Đã chốt ở thiết kế chi tiết
 
-Làm rõ trong phần bổ sung của [06.23](../06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) trước khi viết mã, sau một vòng hỏi ngắn:
+**Đã chốt** (người dùng, 24/12/2026), chi tiết ở [06.23 mục 8](../06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4):
 
-- Topic `audit` dùng key là ID bản ghi kiểm toán, giữ 7 ngày như `alert`.
-- Bản tin mang đúng các cột của bảng kiểm toán hiện có, không thêm nội dung sự kiện hay dữ liệu người dùng tự gõ.
+- Topic `audit` dùng key là ID bản ghi kiểm toán, giữ 7 ngày như `alert`. Topic chở thêm mốc đầy đủ, key là tên nơi gửi.
+- Bản tin mang đúng các cột của bảng kiểm toán, không thêm gì ngoài đó. Cột `operation_reason` có thể là chữ người dùng đã gõ.
 - Mỗi service có số đo cho dòng chờ gửi cũ nhất, để biết bản gom đang chậm bao lâu.
+- Dòng chờ do trigger của PostgreSQL ghi, nên mã ghi kiểm toán không đổi. Identity & Access ghi bản ghi của mình thẳng vào kho gom, không qua topic.
+- Bản ghi có trước nâng cấp được chép sang. Xoá theo hạn 365 ngày làm sau.

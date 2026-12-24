@@ -4,7 +4,7 @@
 
 **Blocked by:** [22 · Gom kiểm toán của Agent Management qua topic `audit`](22-gom-kiem-toan-cua-agent-management.md)
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Mỗi nơi có migration hàng chờ và chép bản cũ; một thao tác thật của mỗi nơi hiện trên trang.
 - [ ] Alert Management và Event Search có producer; Event Search có danh tính Redpanda mới, biến môi trường và ACL. Redpanda dừng không làm Event Search ngừng trả kết quả.
@@ -15,3 +15,5 @@
 ## Comments
 
 **24/12/2026** Chờ người dùng duyệt 06.23 mục 8. Duyệt xong đổi `Status` sang `ready-for-agent`.
+
+**24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt 06.23 mục 8, bắt đầu viết mã.
