@@ -1,6 +1,7 @@
 package apigateway
 
-// Các tuyến của trang IoC (LLD 06.17 mục 7): xem danh sách, xem IoC, kiểm và nhập tệp CSV.
+// Các tuyến của trang IoC (LLD 06.17 mục 7): xem danh sách, xem IoC, kiểm và nhập tệp CSV,
+// thu hồi, loại trừ và xoá danh sách.
 // Identity & Access đã kiểm vai trò (ioc.read, ioc.write), Origin và CSRF trước khi tới đây;
 // Detection engine kiểm lại vai trò và đọc tệp. API Gateway không đọc nội dung tệp.
 
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/google/uuid"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -23,12 +25,160 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
-// registerIoc nối ba tuyến IoC với hành động mà Identity & Access phải trả về. Chúng dùng
+// registerIoc nối các tuyến IoC với hành động mà Identity & Access phải trả về. Chúng dùng
 // cùng client Detection engine với các tuyến luật.
 func (g *gateway) registerIoc() {
 	g.protected(http.MethodGet, rules.IocListsPath, rules.IocRead, g.withRules(g.listIocLists))
 	g.protected(http.MethodGet, rules.IocEntriesPath, rules.IocRead, g.withRules(g.listIocEntries))
 	g.protected(http.MethodPost, rules.IocImportsPath, rules.IocWrite, g.withRules(g.importIocList))
+	g.protected(http.MethodPost, rules.IocRevokePath, rules.IocWrite, g.withRules(g.revokeIoc))
+	g.protected(http.MethodGet, rules.IocExclusionsPath, rules.IocRead, g.withRules(g.listIocExclusions))
+	g.protected(http.MethodPost, rules.IocExclusionsPath, rules.IocWrite, g.withRules(g.addIocExclusion))
+	g.protected(http.MethodDelete, rules.IocExclusionPath, rules.IocWrite, g.withRules(g.removeIocExclusion))
+	g.protected(http.MethodDelete, rules.IocListPath, rules.IocWrite, g.withRules(g.deleteIocList))
+}
+
+// readIocBody đọc thân JSON của một tuyến đổi danh sách IoC: đúng kiểu nội dung, không
+// query, không trường lạ. Trả false khi sai, sau khi đã trả lỗi 400.
+func readIocBody(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, out any) bool {
+	contentType, _, err := mime.ParseMediaType(singleHeader(r, "Content-Type"))
+	if err != nil || contentType != "application/json" || r.URL.RawQuery != "" || !readJSON(w, r, out) {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return false
+	}
+	return true
+}
+
+// iocValueBody là thân của thu hồi và loại trừ.
+type iocValueBody struct {
+	Value  string `json:"value"`  // Mã băm hay IP; Detection engine chuẩn hoá.
+	Reason string `json:"reason"` // Vì sao; bắt buộc.
+}
+
+// revokeIoc thu hồi một giá trị ở mọi danh sách. Trả số danh sách bị đánh dấu. Tham số như
+// listRules.
+func (g *gateway) revokeIoc(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var body iocValueBody
+	if !readIocBody(w, r, session, &body) {
+		return
+	}
+	out, err := g.rules.RevokeIoc(r.Context(), &dev1.RevokeIocRequest{
+		Actor:     adminActor(actor),      // Người thu hồi, cho kiểm quyền và kiểm toán.
+		RequestId: session.GetRequestId(), // Nối bản ghi kiểm toán với lượt HTTP.
+		Value:     body.Value,             // Giá trị cần thu hồi.
+		Reason:    body.Reason,            // Vì sao.
+	})
+	if err != nil {
+		writeIocError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int32{"lists": out.GetLists()})
+}
+
+// iocExclusionJSON là một giá trị bị loại trừ.
+type iocExclusionJSON struct {
+	Value     string `json:"value"`      // Hex thường hoặc IP dạng chuẩn.
+	Kind      string `json:"kind"`       // sha256, sha1, md5 hoặc ip.
+	Reason    string `json:"reason"`     // Vì sao bị bỏ qua.
+	CreatedBy string `json:"created_by"` // Tên đăng nhập người loại trừ.
+	CreatedAt string `json:"created_at"` // UTC, ba chữ số mili giây.
+}
+
+// publicExclusion đổi một dòng loại trừ của gRPC sang JSON.
+func publicExclusion(x *dev1.IocExclusion) iocExclusionJSON {
+	return iocExclusionJSON{
+		Value: x.GetValue(), Kind: x.GetKind(), Reason: x.GetReason(), CreatedBy: x.GetCreatedBy(), CreatedAt: eventTime(x.GetCreatedAt()),
+	}
+}
+
+// listIocExclusions trả một trang danh sách loại trừ. Tham số query (tuỳ chọn): limit,
+// cursor. Tham số như listRules.
+func (g *gateway) listIocExclusions(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	query, ok := singleValues(r, "limit", "cursor")
+	in := &dev1.ListIocExclusionsRequest{Actor: adminActor(actor), Cursor: query.Get("cursor")}
+	if ok && query.Has("limit") {
+		limit, err := strconv.ParseInt(query.Get("limit"), 10, 32)
+		ok = err == nil && limit >= 1
+		in.Limit = int32(limit)
+	}
+	if !ok {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	out, err := g.rules.ListIocExclusions(r.Context(), in)
+	if err != nil {
+		writeIocError(w, session.GetRequestId(), err)
+		return
+	}
+	items := make([]iocExclusionJSON, 0, len(out.GetExclusions())) // [] chứ không phải null.
+	for _, x := range out.GetExclusions() {
+		items = append(items, publicExclusion(x))
+	}
+	var next *string // null là hết trang.
+	if cursor := out.GetNextCursor(); cursor != "" {
+		next = &cursor
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_cursor": next})
+}
+
+// addIocExclusion loại trừ một giá trị, trả 201 kèm dòng vừa thêm. Tham số như listRules.
+func (g *gateway) addIocExclusion(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var body iocValueBody
+	if !readIocBody(w, r, session, &body) {
+		return
+	}
+	out, err := g.rules.AddIocExclusion(r.Context(), &dev1.AddIocExclusionRequest{
+		Actor: adminActor(actor), RequestId: session.GetRequestId(), Value: body.Value, Reason: body.Reason,
+	})
+	if err != nil {
+		writeIocError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, publicExclusion(out.GetExclusion()))
+}
+
+// removeIocExclusion bỏ loại trừ giá trị trong đường dẫn; thân mang lý do. Trả scan_id của
+// việc đối chiếu lùi, rỗng khi không có. Tham số như listRules.
+func (g *gateway) removeIocExclusion(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var body struct {
+		Reason string `json:"reason"` // Vì sao đối chiếu lại.
+	}
+	if !readIocBody(w, r, session, &body) {
+		return
+	}
+	out, err := g.rules.RemoveIocExclusion(r.Context(), &dev1.RemoveIocExclusionRequest{
+		Actor: adminActor(actor), RequestId: session.GetRequestId(), Value: r.PathValue("value"), Reason: body.Reason,
+	})
+	if err != nil {
+		writeIocError(w, session.GetRequestId(), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"scan_id": out.GetScanId()})
+}
+
+// deleteIocList xoá danh sách trong đường dẫn ở đúng revision người xoá đang thấy. Trả 204.
+// Tham số như listRules.
+func (g *gateway) deleteIocList(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	var body struct {
+		Revision int32  `json:"revision"` // Số của danh sách đang hiện trên màn hình.
+		Reason   string `json:"reason"`   // Vì sao xoá.
+	}
+	if !readIocBody(w, r, session, &body) {
+		return
+	}
+	list := r.PathValue("list_id")
+	if uuid.Validate(list) != nil || body.Revision < 1 {
+		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
+		return
+	}
+	if _, err := g.rules.DeleteIocList(r.Context(), &dev1.DeleteIocListRequest{
+		Actor: adminActor(actor), RequestId: session.GetRequestId(), ListId: list,
+		ExpectedRevision: body.Revision, Reason: body.Reason,
+	}); err != nil {
+		writeIocError(w, session.GetRequestId(), err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // iocListJSON là một danh sách IoC kèm số giá trị theo tình trạng.
@@ -280,7 +430,15 @@ func writeIocError(w http.ResponseWriter, id string, err error) {
 	code, reason := status.Code(err), rpcerr.Reason(err)
 	switch {
 	case code == codes.Aborted && reason == rules.IocListChangedReason:
-		writeError(w, id, http.StatusConflict, reason, "Người khác vừa nhập danh sách này, hoặc tên này đã có. Kiểm tệp lại để so với bản mới.")
+		writeError(w, id, http.StatusConflict, reason, "Người khác vừa đổi danh sách này, hoặc tên này đã có. Tải lại để xem bản mới.")
+	case code == codes.NotFound && reason == rules.IocNotFoundReason:
+		writeError(w, id, http.StatusNotFound, reason, "Giá trị này không còn ở trạng thái đó. Tải lại để xem bản mới.")
+	case code == codes.NotFound && reason == rules.IocListNotFoundReason:
+		writeError(w, id, http.StatusNotFound, reason, "Danh sách này không còn.")
+	case code == codes.AlreadyExists && reason == rules.IocAlreadyExcludedReason:
+		writeError(w, id, http.StatusConflict, reason, "Giá trị này đã được loại trừ.")
+	case code == codes.FailedPrecondition && reason == rules.IocExclusionLimitReason:
+		writeError(w, id, http.StatusConflict, reason, "Danh sách loại trừ đã đủ "+strconv.Itoa(rules.MaxIocExclusions)+" giá trị. Bỏ bớt trước khi thêm.")
 	case code == codes.FailedPrecondition && reason == rules.IocLimitReason:
 		writeFieldError(w, id, http.StatusConflict, reason,
 			"Nhập tệp này thì quá "+strconv.Itoa(rules.MaxActiveIocs)+" IoC đang hiệu lực. Bỏ bớt IoC của danh sách khác trước.", limitNumbers(err))

@@ -8,7 +8,7 @@ import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { machineTime } from "../machines/contracts";
-import { entriesPath, entriesSchema, iocErrorMessage, iocKinds, iocStates, kindLabels, stateLabels, type IocList } from "./contracts";
+import { entriesPath, entriesSchema, iocErrorMessage, iocKinds, iocStates, kindLabels, stateLabels, type IocEntry, type IocList } from "./contracts";
 
 const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground";
 const columns = ["Giá trị", "Loại", "Tình trạng", "Mức độ", "Danh sách", "Hết hạn", "Mô tả"];
@@ -18,10 +18,12 @@ const columns = ["Giá trị", "Loại", "Tình trạng", "Mức độ", "Danh s
 // - params:  bộ lọc đang áp dụng.
 // - onApply: nhận bộ lọc mới.
 // - lists:   để chọn theo danh sách.
-export function IocEntries({ params, onApply, lists }: {
+// - onStop:  người viết luật bấm thu hồi hoặc loại trừ một dòng; vắng mặt thì không có nút.
+export function IocEntries({ params, onApply, lists, onStop }: {
   params: URLSearchParams;
   onApply: (next: URLSearchParams) => void;
   lists: readonly IocList[];
+  onStop?: (entry: IocEntry) => void;
 }) {
   const { request } = useAuth();
   const view = params.toString();
@@ -75,10 +77,13 @@ export function IocEntries({ params, onApply, lists }: {
       : items.length === 0 ? <p role="status">{view ? "Không có IoC nào khớp bộ lọc." : "Chưa có IoC nào."}</p>
         : <>
           <div role="region" aria-label="Các IoC" tabIndex={0} className="overflow-auto rounded-lg border border-border bg-card">
-            <table className="w-full min-w-[60rem] text-left text-sm">
+            <table className="w-full min-w-[68rem] text-left text-sm">
               <caption className="sr-only">IoC theo bộ lọc, xếp theo giá trị</caption>
               <thead className="bg-muted text-muted-foreground">
-                <tr>{columns.map((column) => <th key={column} scope="col" className="px-3 py-3 text-xs font-semibold">{column}</th>)}</tr>
+                <tr>
+                  {columns.map((column) => <th key={column} scope="col" className="px-3 py-3 text-xs font-semibold">{column}</th>)}
+                  {onStop && <th scope="col" className="px-3 py-3 text-xs font-semibold">Thao tác</th>}
+                </tr>
               </thead>
               <tbody>
                 {items.map((entry) => <tr key={`${entry.list_id} ${entry.value}`} className="border-t border-border align-top">
@@ -92,6 +97,12 @@ export function IocEntries({ params, onApply, lists }: {
                   <td className="px-3 py-2.5 wrap-anywhere">{entry.list_name}</td>
                   <td className="px-3 py-2.5">{machineTime(entry.expires_at)}</td>
                   <td className="max-w-80 px-3 py-2.5 wrap-anywhere">{entry.description}</td>
+                  {onStop && <td className="px-3 py-2">
+                    {entry.state !== "excluded" && <Button variant="outline" className="whitespace-nowrap"
+                      aria-label={`Thu hồi hoặc loại trừ ${entry.value} trong ${entry.list_name}`} onClick={() => onStop(entry)}>
+                      Thu hồi hoặc loại trừ
+                    </Button>}
+                  </td>}
                 </tr>)}
               </tbody>
             </table>

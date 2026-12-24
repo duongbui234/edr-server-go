@@ -405,7 +405,7 @@ Bước 5 và 6 để trống.
 
 ### 9.11 Nhập IoC
 
-**Hiện trạng:** đã có nhập danh sách từ tệp CSV và trang IoC xem, lọc (bước 2, 4); chưa đối chiếu với sự kiện. Phase 3 làm tiếp đối chiếu và cảnh báo (bước 7–9); Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5). Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md), đang làm ở Đợt 6. IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
+**Hiện trạng:** đã có nhập danh sách từ tệp CSV và trang IoC xem, lọc, thu hồi, loại trừ, xoá danh sách (bước 2, 4); chưa đối chiếu với sự kiện. Phase 3 làm tiếp đối chiếu và cảnh báo (bước 7–9); Phase 5 làm phần kéo từ nguồn ngoài (bước 1, 3, 5). Thiết kế ở [06.17](06-thiet-ke-chi-tiet/17-ioc.md), đang làm ở Đợt 6. IoC là dấu hiệu nhận biết đã biết trước, như mã băm của mã độc hay IP của máy điều khiển.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |

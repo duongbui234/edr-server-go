@@ -47,6 +47,30 @@ const entrySchema = z.object({
 export type IocEntry = z.infer<typeof entrySchema>;
 export const entriesSchema = z.object({ items: z.array(entrySchema), next_cursor: z.string().nullable() });
 
+const exclusionSchema = z.object({
+  value: z.string(), // Hex thường hoặc IP dạng chuẩn.
+  kind: z.enum(iocKinds),
+  reason: z.string(), // Vì sao giá trị bị bỏ qua.
+  created_by: z.string(), // Tên đăng nhập.
+  created_at: utc,
+});
+export const exclusionsSchema = z.object({ items: z.array(exclusionSchema), next_cursor: z.string().nullable() });
+
+// Phản hồi của thu hồi: số danh sách vừa bị đánh dấu.
+export const revokedSchema = z.object({ lists: count });
+
+// Lý do của một thao tác: bắt buộc, vào nhật ký kiểm toán. Server không nhận xuống dòng nên ô nhập một dòng.
+const reason = z.string().trim().min(1, "Hãy ghi lý do.").max(500, "Lý do dài quá 500 ký tự.");
+export const reasonForm = z.object({ reason });
+export type ReasonForm = z.infer<typeof reasonForm>;
+export const stopForm = z.object({ action: z.enum(["revoke", "exclude"], { error: "Chọn thu hồi hoặc loại trừ." }), reason });
+export type StopForm = z.infer<typeof stopForm>;
+
+// Địa chỉ để bỏ loại trừ value. Dấu ":" của IPv6 để nguyên: Gateway chỉ nhận đường dẫn đúng dạng chuẩn.
+export function exclusionPath(value: string): `/${string}` {
+  return `/ioc/exclusions/${encodeURIComponent(value).replaceAll("%3A", ":")}`;
+}
+
 export const importSchema = z.object({
   committed: z.boolean(), // false: mới kiểm, chưa ghi gì.
   list_id: z.string(),
@@ -116,14 +140,22 @@ export function iocErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
       case "IOC_LIST_CHANGED":
-        return "Danh sách này vừa được nhập ở nơi khác, hoặc tên này đã có. Bấm Kiểm tệp lại để so với bản mới.";
+        return "Danh sách này vừa được nhập ở nơi khác, hoặc tên này đã có. Xem lại bản mới rồi làm lại.";
       case "IOC_LIMIT": {
         const { active, adding } = error.fields;
         const numbers = active && adding ? ` Đang có ${number.format(Number(active))}, tệp này thêm ${number.format(Number(adding))}.` : "";
         return `Nhập tệp này thì quá 50.000 IoC đang hiệu lực.${numbers} Hãy bỏ bớt IoC ở danh sách khác trước.`;
       }
+      case "IOC_NOT_FOUND":
+        return "Giá trị này không còn ở trạng thái đó, có thể người khác vừa đổi. Đóng hộp và xem lại.";
+      case "IOC_LIST_NOT_FOUND":
+        return "Danh sách này không còn.";
+      case "IOC_ALREADY_EXCLUDED":
+        return "Giá trị này đã được loại trừ.";
+      case "IOC_EXCLUSION_LIMIT":
+        return "Danh sách loại trừ đã đủ 10.000 giá trị. Hãy bỏ bớt trước khi thêm.";
       case "IOC_NOT_READY":
-        return "Chưa nhập được: luật Đối chiếu IoC chưa được tạo. Người quản trị cần chạy lệnh seed của Detection engine.";
+        return "Chưa đổi được danh sách: luật Đối chiếu IoC chưa được tạo. Người quản trị cần chạy lệnh seed của Detection engine.";
       case "IOC_FILE_TOO_LARGE":
         return fileProblems.FILE_TOO_LARGE;
       case "IOC_FILE_INVALID":
