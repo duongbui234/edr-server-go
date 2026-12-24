@@ -1006,3 +1006,30 @@ test("chỉ Administrator thấy liên kết tới lịch sử kiểm toán củ
   await expect(page.getByRole("region", { name: certutil.name })).toBeVisible();
   await expect(page.getByRole("link", { name: "Lịch sử kiểm toán" })).toHaveCount(0);
 });
+
+// Luật "Đối chiếu IoC" không có câu truy vấn nhưng vẫn quét kho: tạm dừng được, có khoảng trống để quyết, dẫn
+// sang trang IoC; còn nhân bản và thử trên dữ liệu cũ thì không (06.17 mục 5.1).
+test("luật Đối chiếu IoC dẫn sang trang IoC, chỉ bật hoặc tạm dừng, không nhân bản hay chạy thử", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const ioc = rule(1, {
+    rule_id: "b3f1c8a2-6d4e-4f59-8a17-2c9e5d0b6f84", source: "system", name: "Đối chiếu IoC", query: "",
+    every_seconds: 1, severity_id: 0, entity_fields: ["edr.ioc", "edr.agent_id"],
+  });
+  await serveRules(page, () => ({ items: [ioc] }));
+  const content: RuleDetail["versions"][number] = { ...ioc, created_by: "system", created_at: now };
+  await page.route(`**/api/v1/rules/${ioc.rule_id}`, (route) => route.fulfill({ json: { ...ioc, versions: [content] } }));
+
+  await page.goto("/rules");
+  const row = page.getByRole("row", { name: /Đối chiếu IoC/ });
+  await expect(row).toContainText("Theo IoC, Máy");
+  await expect(row).toContainText("Tức thời");
+  await expect(row.getByRole("link", { name: "Danh sách IoC" })).toHaveAttribute("href", "/ioc");
+
+  await row.getByRole("link", { name: "Đối chiếu IoC" }).click();
+  await expect(page.getByRole("link", { name: "Danh sách IoC" })).toHaveAttribute("href", "/ioc");
+  await expect(page.getByRole("group", { name: "Đổi chế độ" }).getByRole("button")).toHaveText(["Tạm dừng"]);
+  await expect(page.getByRole("link", { name: "Nhân bản" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Thử trên dữ liệu cũ" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Khoảng trống phát hiện" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Các phiên bản" })).toContainText("So với danh sách IoC");
+});

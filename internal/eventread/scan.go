@@ -69,6 +69,7 @@ type Match struct {
 	Severity    int                        // Mức độ OCSF của sự kiện, 0–6 hoặc 99.
 	Disposition int                        // Lớp bảo vệ trên máy đã làm gì, theo OCSF. 0: không có thông tin.
 	Observables []alertcontract.Observable // IP, tài khoản, tệp, hash có trong sự kiện.
+	Indicator   string                     // IoC đã khớp, dạng chuẩn. Rỗng với luật có câu truy vấn.
 }
 
 // Horizon là mốc đọc an toàn của kho tại một thời điểm (LLD 06.16 mục 4.1).
@@ -341,7 +342,7 @@ func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) s
     FROM chosen
     -- Áp lại lát trên lần ghi đầu: bản gửi lại của sự kiện cũ không thành sự kiện mới.
     WHERE ` + inScope + ` AND ` + fresh + `
-)` + describeSQL(entity, source, slice.Compact)
+)` + describeSQL(entity, source, "", slice.Compact)
 }
 
 // describeSQL là phần cuối chung của câu lọc và câu đếm: từ các dòng đã khớp dựng
@@ -350,8 +351,9 @@ func filterSQL(programs []pipe.Program, slice Slice, params map[string]string) s
 //
 //   - entity: biểu thức mảng String của thực thể, đọc được trên các dòng của source.
 //   - source: bảng hoặc câu con có cột rule_no, event_id và các cột của carried.
+//   - extra: cột thêm của riêng một loại câu, bắt đầu bằng dấu phẩy, hoặc rỗng.
 //   - compact: lát đọc gọn, cắt bằng compactCutSQL thay vì báo luật vượt trần.
-func describeSQL(entity, source string, compact bool) string {
+func describeSQL(entity, source, extra string, compact bool) string {
 	cut := `
 SELECT * EXCEPT (file), count() OVER (PARTITION BY rule_no) AS total
 FROM (SELECT * FROM described ORDER BY rule_no, event_id LIMIT {max:UInt32} BY rule_no)
@@ -367,7 +369,7 @@ FORMAT JSONEachRow`
     SELECT rule_no, event_id, toString(agent_id) AS agent, toString(group_id) AS agent_group, leftUTF8(hostname, ` + strconv.Itoa(alertcontract.MaxHostname) + `) AS host,
         toUnixTimestamp64Milli(time) AS time_ms, toUnixTimestamp64Milli(expires_at) AS expires_ms,
         severity_id AS severity, JSONExtractInt(raw, 'disposition_id') AS disposition,
-        ` + entity + ` AS entity, ` + observableSQL + `
+        ` + entity + ` AS entity, ` + observableSQL + extra + `
     FROM ` + source + `
 )` + cut
 }
@@ -445,6 +447,8 @@ type scanRow struct {
 	SourceIP      string   `json:"obs_source_ip"`      // IP nguồn của kết nối.
 	DestinationIP string   `json:"obs_destination_ip"` // IP đích của kết nối.
 	Total         int      `json:"total"`              // Số sự kiện luật này khớp, đếm tới limit + 1.
+	IngestMS      int64    `json:"ingest_ms"`          // Giờ ghi kho của lần ghi đầu, mili giây từ 1970. Chỉ câu đối chiếu IoC trả.
+	Values        []string `json:"ioc_values"`         // Giá trị của sự kiện có khoá nằm trong danh sách IoC. Chỉ câu đối chiếu IoC trả.
 }
 
 // match đổi dòng kho thành Match. programs là số luật của lô. Trả lỗi khi dòng

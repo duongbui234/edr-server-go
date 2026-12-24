@@ -125,6 +125,16 @@ func (s *Store) query(ctx context.Context, sql string, params map[string]string,
 	return readRows[storeRow](ctx, s, sql, params, maxRows)
 }
 
+// externalTable là bảng tạm đi kèm một câu (external data của ClickHouse): dữ liệu quá dài
+// cho tham số, như 50.000 khoá IoC, đi cùng yêu cầu và chỉ sống trong câu đó. Tài khoản
+// chỉ đọc vẫn gửi được.
+type externalTable struct {
+	name      string // Tên bảng mà câu SQL dùng.
+	structure string // Cột và kiểu, ví dụ "k UInt64".
+	format    string // Định dạng của data, ví dụ "RowBinary".
+	data      []byte // Nội dung bảng theo format.
+}
+
 // readRows gửi SQL cố định cùng tham số tới kho và đọc hết kết quả vào bộ nhớ.
 // T là khuôn của một dòng JSONEachRow; tên JSON của T là bí danh cột trong sql.
 //
@@ -147,7 +157,8 @@ func readRows[T any](ctx context.Context, s *Store, sql string, params map[strin
 // giây bằng mã 159. seconds bằng 0 thì giữ hạn của tài khoản. Chỉ tài khoản có
 // <constraints> cho max_execution_time mới gửi được (edr_event_search, mục 9.9
 // của LLD 5.2), và không quá trần của hồ sơ. maxBytes là trần byte của phản hồi.
-func readRowsWithin[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows, seconds int, maxBytes int64) ([]T, error) {
+// tables là các bảng tạm đi kèm câu.
+func readRowsWithin[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows, seconds int, maxBytes int64, tables ...externalTable) ([]T, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	if err := form.WriteField("query", sql); err != nil {
@@ -155,6 +166,16 @@ func readRowsWithin[T any](ctx context.Context, s *Store, sql string, params map
 	}
 	for name, value := range params {
 		if err := form.WriteField("param_"+name, escapeParam.Replace(value)); err != nil {
+			return nil, err
+		}
+	}
+	for _, table := range tables {
+		// Phần có tên tệp được kho đọc như bảng tạm mang tên trường của nó.
+		part, err := form.CreateFormFile(table.name, table.name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := part.Write(table.data); err != nil {
 			return nil, err
 		}
 	}
@@ -168,6 +189,11 @@ func readRowsWithin[T any](ctx context.Context, s *Store, sql string, params map
 	if seconds > 0 {
 		// Đóng kết nối HTTPS không huỷ được câu đang chạy trên kho, nên hạn đi cùng câu.
 		settings.Set("max_execution_time", strconv.Itoa(seconds))
+	}
+	for _, table := range tables {
+		// Khuôn của bảng tạm chỉ đọc được từ URL.
+		settings.Set(table.name+"_structure", table.structure)
+		settings.Set(table.name+"_format", table.format)
 	}
 	u.RawQuery = settings.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), &body)
@@ -224,20 +250,26 @@ var searchColumns = []string{
 	"dst_ip", "process_pid", "parent_pid", "actor_pid",
 }
 
-// eligibleSQL loại khoá nguồn đang chặn trước khi xét hạn lưu. Gom khoảng theo
+// eligibleSQL là eligibleSelect với tám cột tìm kiếm, dùng cho mọi câu trừ câu đối chiếu IoC.
+var eligibleSQL = eligibleSelect(searchColumns)
+
+// eligibleSelect loại khoá nguồn đang chặn trước khi xét hạn lưu. Gom khoảng theo
 // Agent/luồng để so từng dòng với đúng danh sách khoảng của nó. Mọi bước sau
 // chỉ dùng eligible, kể cả khi xét lại bản sao ngoài khoảng lọc của ứng viên. Kho chỉ
 // đọc cột nào câu ngoài cùng dùng, nên chọn thêm cột không làm câu khác chậm đi.
-var eligibleSQL = `
+// columns là các cột MATERIALIZED cần thêm, là hằng trong mã.
+func eligibleSelect(columns []string) string {
+	return `
 WITH held AS (
     SELECT hold.1 AS agent_id, hold.2 AS stream, groupArray((hold.3, hold.4, hold.5)) AS ranges
     FROM (SELECT arrayJoin({holds:Array(Tuple(UUID, UInt8, String, Int64, Int64))}) AS hold)
     GROUP BY agent_id, stream
 ), eligible AS (
-    SELECT e.*, e.` + strings.Join(searchColumns, ", e.") + `
+    SELECT e.*, e.` + strings.Join(columns, ", e.") + `
     FROM ` + eventstorecontract.Database + "." + eventstorecontract.Table + ` AS e
     LEFT JOIN held ON e.agent_id = held.agent_id AND toUInt8(e.stream) = held.stream
     WHERE NOT arrayExists(r -> (r.1 = '' OR r.1 = e.queue_epoch)
         AND e.record_seq >= r.2 AND e.record_seq <= r.3, held.ranges)
       AND e.expires_at > {now:DateTime64(3, 'UTC')} + toIntervalMillisecond({skew_ms:Int64})
 )`
+}

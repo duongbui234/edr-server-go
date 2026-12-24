@@ -42,6 +42,10 @@ func normalize(m Message) Message {
 		m.Title = "Luật " + m.RuleID.String()
 	}
 	m.Description = Clean(m.Description, MaxDescription)
+	if m.AnalyticName = oneLine(Clean(m.AnalyticName, MaxTitle)); m.AnalyticName == m.Title {
+		m.AnalyticName = "" // Cùng một bản tin chỉ có một dạng: tên trùng tiêu đề thì để trống.
+	}
+	m.IoC = normalizeIndicator(m.IoC)
 	m.EntityValue = Clean(m.EntityValue, MaxEntityValue)
 	m.FirstSeen, m.LastSeen, m.CreatedAt = toMilli(m.FirstSeen), toMilli(m.LastSeen), toMilli(m.CreatedAt)
 
@@ -53,6 +57,29 @@ func normalize(m Message) Message {
 	m.Evidence = normalizeEvidence(m.Evidence)
 	m.Observables = MergeObservables(m.Observables)
 	return m
+}
+
+// normalizeIndicator cắt chỉ dấu theo giới hạn và bỏ tên danh sách rỗng. Trả bản mới,
+// không sửa in; trả nil khi in là nil hoặc thiếu loại hay giá trị, để một phần phụ hỏng
+// không làm mất cả cảnh báo.
+func normalizeIndicator(in *Indicator) *Indicator {
+	if in == nil {
+		return nil
+	}
+	out := &Indicator{Kind: Clean(in.Kind, MaxIndicatorKind), Value: Clean(in.Value, MaxIndicatorValue)}
+	if out.Kind == "" || out.Value == "" {
+		return nil
+	}
+	for _, name := range in.Lists {
+		if name = oneLine(Clean(name, MaxIndicatorList)); name == "" {
+			continue
+		}
+		if len(out.Lists) == MaxIndicatorLists {
+			break
+		}
+		out.Lists = append(out.Lists, name)
+	}
+	return out
 }
 
 // normalizeAttacks giữ tối đa MaxAttacks mã MITRE khác nhau. Mã quá dài bị bỏ
@@ -217,6 +244,10 @@ func check(m Message, phase1 bool) error {
 		return errors.New("tên luật rỗng, quá dài hoặc có nhiều dòng")
 	case badText(m.Description, MaxDescription):
 		return errors.New("mô tả luật quá dài hoặc có ký tự NUL")
+	case badText(m.AnalyticName, MaxTitle):
+		return errors.New("tên luật quá dài hoặc có ký tự NUL")
+	case badIndicator(m.IoC):
+		return errors.New("chỉ dấu IoC thiếu loại hay giá trị, quá dài, hoặc có quá nhiều danh sách")
 	case m.Severity < SeverityLow || m.Severity > SeverityCritical:
 		return errors.New("mức độ ngoài khoảng 2 tới 5")
 	case m.RiskScore < 0 || m.RiskScore > 100:
@@ -316,6 +347,19 @@ func toMilli(t time.Time) time.Time { return time.UnixMilli(t.UnixMilli()).UTC()
 // badText cho biết s dài quá limit ký tự hoặc có ký tự NUL.
 func badText(s string, limit int) bool {
 	return utf8.RuneCountInString(s) > limit || strings.ContainsRune(s, 0)
+}
+
+// badIndicator cho biết phần edr.ioc không lưu được. nil là hợp lệ: cảnh báo không
+// phải của IoC.
+func badIndicator(in *Indicator) bool {
+	if in == nil {
+		return false
+	}
+	if in.Kind == "" || badText(in.Kind, MaxIndicatorKind) || in.Value == "" || badText(in.Value, MaxIndicatorValue) ||
+		len(in.Lists) > MaxIndicatorLists {
+		return true
+	}
+	return slices.ContainsFunc(in.Lists, func(name string) bool { return name == "" || badText(name, MaxIndicatorList) })
 }
 
 // badTime cho biết t chưa được gán hoặc nằm ngoài khoảng lưu được.

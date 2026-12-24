@@ -30,9 +30,34 @@ const exclusion = {
   value: "2001:db8::1", kind: "ip", reason: "máy của đội", created_by: "lan", created_at: "2026-12-24T02:00:00.000Z",
 };
 
-// Giả ba tuyến đọc và ghi lại địa chỉ các lượt đọc trang IoC.
+const iocRuleID = "b3f1c8a2-6d4e-4f59-8a17-2c9e5d0b6f84";
+const iocRule = {
+  rule_id: iocRuleID, source: "system", mode: "alert", version: 1, change_seq: 1, matches_today: 0,
+  health: {
+    last_ok_at: "2026-12-24T02:59:50.000Z", scanned_to: "2026-12-24T02:00:00.000Z",
+    failures: 0, last_error: "", open_gaps: 0, unscanned_seconds: 0, behind: false,
+  },
+  name: "Đối chiếu IoC", description: "", query: "", every_seconds: 1, window_seconds: 0, alert_per_event: false,
+  entity_fields: ["edr.ioc", "edr.agent_id"], group_seconds: 86_400, cooldown_seconds: 300, severity_id: 0, risk_score: 70,
+  attack: [], versions: [],
+};
+// Đoạn lúc luật tạm dừng, chưa ai quyết quét bù.
+const pausedGap = {
+  scan_id: "0190f3c2-7a11-7c55-9d0e-000000000009", rule_id: iocRuleID, kind: "gap", reason: "paused", state: "waiting",
+  rule_version: 0, range_from: null, from: "2026-12-24T02:00:00.000Z", to: "2026-12-24T03:30:00.000Z",
+  matches: 0, alerts: 0, partial: false, last_error: "",
+};
+
+// Giả hai tuyến mà trang IoC hỏi để biết IoC có đang được đối chiếu không.
+async function serveIocRule(page: Page, edit: object = {}, gaps: object[] = []) {
+  await page.route(`**/api/v1/rules/${iocRuleID}`, (route) => route.fulfill({ json: { ...iocRule, ...edit } }));
+  await page.route(`**/api/v1/rules/${iocRuleID}/scans`, (route) => route.fulfill({ json: { items: gaps } }));
+}
+
+// Giả các tuyến đọc và ghi lại địa chỉ các lượt đọc trang IoC. Luật đối chiếu mặc định đang chạy bình thường.
 async function serveIoc(page: Page) {
   const asked: string[] = [];
+  await serveIocRule(page);
   await page.route("**/api/v1/ioc/lists", (route) => route.fulfill({ json: { items: [list] } }));
   await page.route(/\/api\/v1\/ioc\/exclusions(?:\?|$)/, (route) => route.request().method() === "GET"
     ? route.fulfill({ json: { items: [exclusion], next_cursor: null } })
@@ -71,6 +96,7 @@ test("Read-only xem danh sách và IoC, lọc được, không có phần nhập
 
   const lists = page.getByRole("region", { name: "Các danh sách IoC" });
   await expect(lists.getByRole("row", { name: /Nguồn A/ })).toContainText("a.csv");
+  await expect(page.getByRole("region", { name: "Tình trạng đối chiếu" })).toHaveCount(0); // Đang chạy bình thường.
   await expect(lists.getByRole("row", { name: /Nguồn A/ })).toContainText("lan");
   const row = page.getByRole("region", { name: "Các IoC" }).getByRole("row", { name: /203\.0\.113\.10/ });
   await expect(row).toContainText("Địa chỉ IP");
@@ -92,6 +118,33 @@ test("Read-only xem danh sách và IoC, lọc được, không có phần nhập
   await lists.getByRole("link", { name: "Nguồn A" }).click();
   await expect.poll(() => asked.at(-1)).toBe(`?list_id=${list.list_id}`);
   await expect(page.getByLabel("Trong danh sách")).toHaveValue(list.list_id);
+});
+
+// Địa chỉ đổi trước, trang vẽ lại sau. Lựa chọn thứ hai đến trong khoảng đó không được đè mất lựa chọn đầu,
+// và chữ vừa gõ không được bị xoá. Ba thao tác chạy trong một lượt của trình duyệt để chắc chắn không có lần
+// vẽ lại nào chen giữa theo nhịp của máy chạy test.
+test("đổi hai ô lọc rồi gõ ngay thì không mất lựa chọn nào", async ({ page }) => {
+  await authenticate(page, "read_only");
+  await serveIoc(page);
+  await page.goto("/ioc");
+  await expect(page.getByRole("region", { name: "Các IoC" })).toBeVisible();
+
+  await page.evaluate(() => {
+    const pick = (id: string, value: string) => {
+      const select = document.getElementById(id) as HTMLSelectElement;
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    pick("ioc-filter-kind", "ip");
+    pick("ioc-filter-state", "active");
+    // React chỉ nhận ra chữ mới của ô nhập khi giá trị được đặt bằng setter gốc của trình duyệt.
+    const input = document.getElementById("ioc-filter-q") as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "203.0");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await expect(page).toHaveURL("/ioc?kind=ip&state=active");
+  await expect(page.getByLabel("Giá trị", { exact: true })).toHaveValue("203.0");
 });
 
 test("nhập tệp: kiểm trước, bỏ quá nửa thì gõ lại tên, rồi gửi đúng tệp đã kiểm", async ({ page }) => {
@@ -262,4 +315,45 @@ test("bỏ loại trừ và xoá danh sách kèm lý do; danh sách vừa đổi
   await remove.getByRole("button", { name: "Xoá danh sách" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Đã xoá danh sách Nguồn A." })).toBeVisible();
   expect(deleted[1]).toEqual({ method: "DELETE", path: `/api/v1/ioc/lists/${list.list_id}`, body: { revision: 2, reason: "hết dùng" }, csrf: "a".repeat(43) });
+});
+
+// Luật tạm dừng thì IoC không được đối chiếu: trang IoC phải nói ra, không thì người nhập tin là đã được canh
+// (06.17 mục 9).
+test("luật đối chiếu đang tạm dừng thì trang IoC nói rõ IoC chưa được đối chiếu", async ({ page }) => {
+  await authenticate(page, "read_only");
+  await serveIoc(page);
+  await serveIocRule(page, { mode: "paused", resume_mode: "alert" });
+
+  await page.goto("/ioc");
+
+  const warning = page.getByRole("region", { name: "Tình trạng đối chiếu" });
+  await expect(warning).toContainText("Luật Đối chiếu IoC đang tạm dừng: IoC chưa được đối chiếu.");
+  await expect(warning).toContainText("Sự kiện vào kho từ 09:00:00"); // 02:00Z theo giờ Việt Nam.
+  await expect(warning.getByRole("link", { name: "Mở luật Đối chiếu IoC" })).toHaveAttribute("href", `/rules/${iocRuleID}`);
+});
+
+test("đoạn tạm dừng chưa quét bù được nêu kể cả khi luật đã chạy lại", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  await serveIoc(page);
+  // Đoạn đã bỏ qua là quyết định của người, không nhắc lại.
+  await serveIocRule(page, {}, [pausedGap, { ...pausedGap, scan_id: "0190f3c2-7a11-7c55-9d0e-000000000010", state: "skipped", from: "2026-12-24T05:00:00.000Z" }]);
+
+  await page.goto("/ioc");
+
+  const warning = page.getByRole("region", { name: "Tình trạng đối chiếu" });
+  await expect(warning).toContainText("chưa được đối chiếu");
+  await expect(warning).toContainText("09:00:00");
+  await expect(warning).toContainText("10:30:00");
+  await expect(warning).not.toContainText("12:00:00");
+  await expect(warning).not.toContainText("đang tạm dừng");
+});
+
+test("không đọc được tình trạng luật thì trang IoC nói là chưa biết, không im lặng", async ({ page }) => {
+  await authenticate(page, "read_only");
+  await serveIoc(page);
+  await page.route(`**/api/v1/rules/${iocRuleID}`, (route) => route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } }));
+
+  await page.goto("/ioc");
+
+  await expect(page.getByRole("region", { name: "Tình trạng đối chiếu" })).toContainText("Chưa biết IoC có đang được đối chiếu hay không");
 });
