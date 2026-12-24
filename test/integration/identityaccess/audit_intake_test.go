@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,12 +93,19 @@ func (i intake) value(t *testing.T, name string) float64 {
 // startIntake chạy bên đọc bằng role runtime, như identityaccess.Run.
 func (c adminTestConsole) startIntake(t *testing.T, broker, group string) intake {
 	t.Helper()
+	return c.startIntakeWithClock(t, broker, group, time.Now)
+}
+
+// startIntakeWithClock như startIntake, với đồng hồ now ghi giờ nhận mốc.
+func (c adminTestConsole) startIntakeWithClock(t *testing.T, broker, group string, now func() time.Time) intake {
+	t.Helper()
 	registry := prometheus.NewRegistry()
 	reader, err := identityaccess.NewAuditIntake(c.runtime, identityaccess.AuditIntakeOptions{
 		Brokers:      []string{broker},
 		Topic:        auditcontract.Topic,
 		Group:        group,
 		LeaveTimeout: 3 * time.Second,
+		Now:          now,
 		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Metrics:      registry,
 	})
@@ -141,6 +149,14 @@ func auditCopy(t *testing.T, id uuid.UUID, service, action string) *kgo.Record {
 	})
 	require.NoError(t, err)
 	return auditcontract.NewRecord(id, body)
+}
+
+// auditMark dựng bản tin mốc đầy đủ như vòng gửi của service.
+func auditMark(t *testing.T, service string, asOf, completeUntil time.Time) *kgo.Record {
+	t.Helper()
+	record, err := auditcontract.NewWatermark(service)(asOf, completeUntil)
+	require.NoError(t, err)
+	return record
 }
 
 // archived đếm dòng của id trong kho gom.
@@ -256,4 +272,62 @@ func TestAuditIntakeDoesNotCommitUnstoredRecords(t *testing.T) {
 	require.NoError(t, err)
 	c.startIntake(t, broker, auditcontract.ArchiveGroup)
 	c.waitArchived(t, id)
+}
+
+// TestAuditSourcesShowLagAndMissing: trang nêu mốc của bốn nơi gửi. Nơi chưa gửi
+// mốc nào là "chưa nhận"; nơi có mốc tụt quá 60 giây (đồng hồ database nguồn)
+// hoặc im quá 60 giây (đồng hồ của Identity & Access) là đang trễ (06.23 mục 8.5).
+func TestAuditSourcesShowLagAndMissing(t *testing.T) {
+	var ahead atomic.Int64 // Đồng hồ thử của Identity & Access chạy nhanh hơn giờ thật chừng này.
+	now := func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	c := startAdminTestConsoleWithClock(t, now)
+	broker := startAuditBroker(t)
+	c.startIntakeWithClock(t, broker, auditcontract.ArchiveGroup, now)
+	admin := c.login(t, "primary", "primary-password")
+
+	page := c.searchAudit(t, admin, nil)
+	require.Equal(t, []auditSource{
+		{Service: "agent-management"}, {Service: "alert-management"}, {Service: "detection-engine"}, {Service: "event-search"},
+	}, page.Sources)
+	require.Nil(t, page.CompleteUntil)
+
+	// Giờ database nguồn lệch hẳn một ngày: mỗi phép so chỉ được dùng một đồng hồ.
+	source := time.Now().Add(-24 * time.Hour).UTC().Truncate(time.Second)
+	lagging := source.Add(-61 * time.Second)
+	produceAudit(t, broker,
+		auditMark(t, "agent-management", source, source),
+		auditMark(t, "alert-management", source, source.Add(-60*time.Second)), // Đúng 60 giây chưa trễ.
+		auditMark(t, "detection-engine", source, lagging),
+		auditMark(t, auditcontract.DLQService, source, source), // edr-dlq không gửi mốc: bản giả.
+		auditMark(t, "event-search", source, source.Add(-time.Second)))
+	require.Eventually(t, func() bool {
+		page = c.searchAudit(t, admin, nil)
+		return page.CompleteUntil != nil
+	}, 30*time.Second, 200*time.Millisecond, "trang chưa có đủ mốc của bốn nơi")
+	require.True(t, page.CompleteUntil.Equal(lagging), "mốc chung %s phải là mốc nhỏ nhất %s", page.CompleteUntil, lagging)
+	require.Equal(t, []bool{false, false, true, false}, staleFlags(page))
+	require.True(t, page.Sources[0].CompleteUntil.Equal(source))
+	require.Equal(t, []string{auditcontract.CodeService}, c.rejectCodes(t))
+
+	ahead.Store(int64(61 * time.Second))
+	page = c.searchAudit(t, admin, nil)
+	require.Equal(t, []bool{true, true, true, true}, staleFlags(page), "im quá 60 giây thì đang trễ")
+	require.True(t, page.CompleteUntil.Equal(lagging), "mốc đã nhận vẫn còn")
+
+	// Mốc mới thay mốc cũ.
+	produceAudit(t, broker, auditMark(t, "agent-management", source.Add(time.Minute), source.Add(time.Minute)))
+	require.Eventually(t, func() bool {
+		page = c.searchAudit(t, admin, nil)
+		return !page.Sources[0].Stale
+	}, 30*time.Second, 200*time.Millisecond, "mốc mới không thay mốc cũ")
+	require.True(t, page.Sources[0].CompleteUntil.Equal(source.Add(time.Minute)))
+}
+
+// staleFlags trả cờ đang trễ của các nơi gửi theo thứ tự trên trang.
+func staleFlags(page auditPage) []bool {
+	flags := make([]bool, len(page.Sources))
+	for i, source := range page.Sources {
+		flags[i] = source.Stale
+	}
+	return flags
 }

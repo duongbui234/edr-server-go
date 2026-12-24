@@ -21,19 +21,26 @@ const (
 	outboxProduceTimeout = 10 * time.Second // Hạn chờ broker xác nhận một lô.
 	outboxAttemptTimeout = 30 * time.Second // Hạn của cả giao dịch; dài hơn hạn gửi để còn xoá dòng đã xác nhận.
 	outboxScrapeTimeout  = 2 * time.Second  // Hạn đọc số đo, ngắn hơn scrape_timeout của Prometheus lab.
+	outboxMarkEvery      = 10 * time.Second // Khoảng cách giữa hai mốc đầy đủ (06.23 mục 8.5).
 )
 
 // Sender chuyển hàng chờ audit_outbox của một service lên topic audit (06.23
 // mục 8.4): gửi theo thứ tự xếp hàng, xoá dòng broker đã xác nhận. Gửi rồi mà
-// chưa xoá được thì lần sau gửi lại cùng ID, kho gom bỏ bản trùng.
+// chưa xoá được thì lần sau gửi lại cùng ID, kho gom bỏ bản trùng. Vòng chạy nền
+// còn báo mốc đầy đủ của service (mục 8.5).
 type Sender struct {
 	db         *sql.DB                                     // Role runtime: đọc, khoá và xoá audit_outbox.
 	producer   *kgo.Client                                 // Producer của service, chờ mọi bản sao xác nhận.
 	build      func(id uuid.UUID, body []byte) *kgo.Record // Dựng bản tin theo hợp đồng; platform không import contract.
+	mark       MarkBuilder                                 // Dựng bản tin mốc đầy đủ; nil là không báo mốc.
 	log        *slog.Logger                                // Log vận hành. Không bao giờ nhận thân bản tin.
 	unsendable prometheus.Counter                          // Dòng broker không bao giờ nhận.
 	skipped    []string                                    // ID các dòng đó, bỏ khỏi câu lấy lô tới khi khởi động lại.
 }
+
+// MarkBuilder dựng bản tin mốc đầy đủ từ giờ tính mốc asOf và mốc completeUntil,
+// đều theo đồng hồ database.
+type MarkBuilder = func(asOf, completeUntil time.Time) (*kgo.Record, error)
 
 // NewSender dựng vòng gửi và đăng ký hai số đo edr_audit_outbox_oldest_seconds
 // và edr_audit_outbox_unsendable_total.
@@ -43,14 +50,16 @@ type Sender struct {
 //   - producer: client Kafka đặt RequiredAcks(AllISRAcks) và
 //     AllowIdempotentProduceCancellation, để dừng được khi broker treo.
 //   - build:    auditcontract.NewRecord.
+//   - mark:     auditcontract.NewWatermark(tên service); nil cho tiến trình không
+//     chạy nền (edr-dlq).
 //   - log:      log vận hành của service.
 //   - metrics:  registry của tiến trình.
 //
 // Trả lỗi khi một số đo đã đăng ký.
-func NewSender(db *sql.DB, producer *kgo.Client, build func(uuid.UUID, []byte) *kgo.Record, log *slog.Logger,
-	metrics prometheus.Registerer) (*Sender, error) {
+func NewSender(db *sql.DB, producer *kgo.Client, build func(uuid.UUID, []byte) *kgo.Record, mark MarkBuilder,
+	log *slog.Logger, metrics prometheus.Registerer) (*Sender, error) {
 	s := &Sender{
-		db: db, producer: producer, build: build, log: log,
+		db: db, producer: producer, build: build, mark: mark, log: log,
 		unsendable: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "edr_audit_outbox_unsendable_total",
 			Help: "Số dòng kiểm toán chờ gửi mà broker không nhận được.",
@@ -67,15 +76,25 @@ func NewSender(db *sql.DB, producer *kgo.Client, build func(uuid.UUID, []byte) *
 	return s, nil
 }
 
-// Run gửi tới khi ctx bị huỷ. Lỗi tạm thời của broker hay database thử lại
-// không giới hạn, thưa dần từ 1 tới 30 giây: bỏ một dòng là mất bản sao (ngoại
-// lệ đã chốt ở CODING_STANDARDS.md, "Thử lại có giới hạn"). Dừng ngay khi ctx bị
-// huỷ, kể cả đang chờ broker; dòng chưa xoá ở lại cho lần chạy sau.
+// Run gửi tới khi ctx bị huỷ, và cứ 10 giây báo một mốc đầy đủ. Lỗi tạm thời
+// của broker hay database thử lại không giới hạn, thưa dần từ 1 tới 30 giây: bỏ
+// một dòng là mất bản sao (ngoại lệ đã chốt ở CODING_STANDARDS.md, "Thử lại có
+// giới hạn"). Dừng ngay khi ctx bị huỷ, kể cả đang chờ broker; dòng chưa xoá ở
+// lại cho lần chạy sau.
 func (s *Sender) Run(ctx context.Context) {
 	var retry time.Duration // 0 khi lần trước không lỗi.
+	var marked time.Time    // Lúc gửi mốc gần nhất; zero để gửi ngay lần đầu.
 	for ctx.Err() == nil {
 		attempt, cancel := context.WithTimeout(ctx, outboxAttemptTimeout)
 		taken, err := s.send(attempt)
+		// Mốc tính sau khi lô đã commit, trên cùng goroutine: mọi dòng đã rời hàng
+		// chờ đứng trước bản tin mốc trên partition duy nhất của topic. Lô lỗi thì
+		// không gửi mốc; im quá lâu làm trang hiện đang trễ, đúng với thực tế.
+		if err == nil && s.mark != nil && time.Since(marked) >= outboxMarkEvery {
+			if err = s.sendMark(attempt); err == nil {
+				marked = time.Now()
+			}
+		}
 		cancel()
 		pause := outboxIdle
 		switch {
@@ -83,7 +102,7 @@ func (s *Sender) Run(ctx context.Context) {
 			retry = min(max(2*retry, time.Second), outboxMaxRetry)
 			pause = retry
 			if ctx.Err() == nil {
-				s.log.WarnContext(ctx, "chưa gửi xong bản sao kiểm toán, sẽ thử lại", "retry_in", pause.String(), "err", err)
+				s.log.WarnContext(ctx, "chưa gửi xong bản sao kiểm toán hoặc mốc đầy đủ, sẽ thử lại", "retry_in", pause.String(), "err", err)
 			}
 		case taken == outboxBatch: // Còn dòng chờ: đi tiếp ngay.
 			retry = 0
@@ -97,6 +116,51 @@ func (s *Sender) Run(ctx context.Context) {
 		case <-time.After(pause):
 		}
 	}
+}
+
+// sendMark tính mốc đầy đủ và gửi nó (06.23 mục 8.5): mọi dòng xếp hàng trước
+// mốc đã rời hàng chờ. Mốc là giờ sớm nhất trong ba: bây giờ, lúc bắt đầu của
+// giao dịch ghi còn mở lâu nhất, và lúc xếp hàng của dòng chờ cũ nhất. Cả ba là
+// đồng hồ database.
+//
+// Ba câu chạy riêng theo đúng thứ tự này, mỗi câu một snapshot. Gộp làm một thì
+// giao dịch commit giữa lúc chụp snapshot và lúc đọc pg_stat_activity không nằm
+// trong kết quả nào, và mốc vượt qua dòng chưa gửi của nó. Đọc giao dịch mở
+// trước thì giao dịch đã đóng ở câu đó đã commit, nên câu đọc hàng chờ thấy dòng.
+//
+// Trả lỗi khi đọc database, dựng bản tin hoặc broker không xác nhận.
+func (s *Sender) sendMark(ctx context.Context) error {
+	var asOf time.Time
+	if err := s.db.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&asOf); err != nil {
+		return fmt.Errorf("đọc giờ tính mốc đầy đủ: %w", err)
+	}
+	var open, queued sql.NullTime // NULL khi không có giao dịch mở, hàng chờ trống.
+	// Role runtime chỉ thấy xact_start của kết nối cùng role; không tính chính
+	// kết nối đang hỏi.
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT min(xact_start) FROM pg_stat_activity
+		WHERE datname = current_database() AND backend_xid IS NOT NULL AND pid <> pg_backend_pid()`).Scan(&open); err != nil {
+		return fmt.Errorf("đọc giao dịch ghi còn mở: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT min(queued_at) FROM audit_outbox`).Scan(&queued); err != nil {
+		return fmt.Errorf("đọc dòng kiểm toán chờ cũ nhất: %w", err)
+	}
+	complete := asOf
+	for _, bound := range []sql.NullTime{open, queued} {
+		if bound.Valid && bound.Time.Before(complete) {
+			complete = bound.Time
+		}
+	}
+	record, err := s.mark(asOf, complete)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, outboxProduceTimeout)
+	defer cancel()
+	if err := s.producer.ProduceSync(ctx, record).FirstErr(); err != nil {
+		return fmt.Errorf("gửi mốc đầy đủ: %w", err)
+	}
+	return nil
 }
 
 // Flush gửi hàng chờ một lượt rồi trả, cho tiến trình không chạy nền (edr-dlq,

@@ -28,12 +28,21 @@ export const auditRecordSchema = z.object({
 });
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
 
-// Phản hồi của GET /api/v1/audit: một trang mới nhất trước, cursor trang sau (null khi hết) và số bản tin
-// kho gom đã từ chối, không theo bộ lọc.
+// Tình trạng một nơi gửi mốc đầy đủ (06.23 mục 8.5).
+export const auditSourceSchema = z.object({
+  service: z.string(), // Nơi gửi, nhãn ở serviceLabels.
+  complete_until: utc.nullable(), // null khi chưa nhận mốc nào của nơi này.
+  stale: z.boolean(), // Đang trễ: nhật ký của nơi này có thể thiếu bản ghi mới.
+});
+
+// Phản hồi của GET /api/v1/audit: một trang mới nhất trước, cursor trang sau (null khi hết), số bản tin kho
+// gom đã từ chối (không theo bộ lọc) và mốc đầy đủ của các nơi gửi.
 export const auditPageSchema = z.object({
   items: z.array(auditRecordSchema),
   next_cursor: z.string().min(1).nullable(),
   rejected_count: z.int().nonnegative(), // Khác 0 là nhật ký đang thiếu bản ghi.
+  sources: z.array(auditSourceSchema),
+  complete_until: utc.nullable(), // Mốc nhỏ nhất của các nơi gửi; null khi còn nơi chưa gửi mốc.
 });
 export type AuditPage = z.infer<typeof auditPageSchema>;
 

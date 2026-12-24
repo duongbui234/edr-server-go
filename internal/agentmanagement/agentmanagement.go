@@ -190,7 +190,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	recorder := audit.New(mtls.AgentManagement, rt.Log, rt.Metrics)
 	// Bản sao kiểm toán đi lên topic audit để Identity & Access gom (06.23 mục
 	// 8.4). Dùng chung producer: cùng yêu cầu xác nhận và huỷ được khi dừng.
-	auditCopies, err := audit.NewSender(db, producer, auditcontract.NewRecord, rt.Log, rt.Metrics)
+	auditCopies, err := audit.NewSender(db, producer, auditcontract.NewRecord, auditcontract.NewWatermark(mtls.AgentManagement), rt.Log, rt.Metrics)
 	if err != nil {
 		return err
 	}

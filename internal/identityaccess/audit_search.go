@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 )
@@ -27,6 +28,9 @@ const (
 	// trang 200 dòng với bằng chứng lớn có thể vượt giới hạn 4 MiB mặc định của
 	// gRPC; chạm mức này thì trang dừng sớm và next_cursor đi tiếp.
 	auditPageDetailsBudget = 2 << 20
+	// auditStaleAfter: một nơi im, hoặc mốc của nó tụt, quá chừng này là đang trễ.
+	// Gấp sáu nhịp gửi mốc 10 giây, đủ cho vài lần gửi lỗi (06.23 mục 8.5).
+	auditStaleAfter = 60 * time.Second
 )
 
 // auditIdentifier là khuôn của action, object_type và service: mã do server đặt.
@@ -147,7 +151,7 @@ type auditReadEvidence struct {
 }
 
 // ListAuditRecords trả một trang của kho gom, mới nhất trước, cho Administrator
-// (06.23 mục 8.7). Kiểm lại phiên và quyền trong giao dịch, và ghi audit.read
+// (06.23 mục 8.7), kèm tình trạng của các nơi gửi. Kiểm lại phiên và quyền trong giao dịch, và ghi audit.read
 // cùng giao dịch trước khi trả: ghi lỗi thì trả UNAVAILABLE, không dòng nào đi
 // ra. Bộ lọc, limit hay cursor sai trả INVALID_REQUEST.
 //
@@ -181,6 +185,9 @@ func (s *AuthServer) ListAuditRecords(ctx context.Context, in *iam.ListAuditReco
 		if out, err = readAuditPage(ctx, tx, filter, after, limit); err != nil {
 			return err
 		}
+		if out.Sources, out.CompleteUntil, err = readAuditSources(ctx, tx, s.clock()); err != nil {
+			return err
+		}
 		event.Details, err = json.Marshal(auditReadEvidence{auditFilter: filter, Rows: len(out.Items)})
 		return err
 	})
@@ -188,6 +195,56 @@ func (s *AuthServer) ListAuditRecords(ctx context.Context, in *iam.ListAuditReco
 		return nil, err
 	}
 	return out, nil
+}
+
+// readAuditSources trả tình trạng của mọi nơi gửi mốc theo thứ tự tên, và mốc
+// đầy đủ chung là mốc nhỏ nhất của chúng; mốc chung nil khi còn nơi chưa gửi
+// mốc nào (06.23 mục 8.5).
+//
+// now là giờ của Identity & Access, chỉ so với received_at; độ tụt của mốc so
+// hai giờ của database nguồn. Mỗi phép so chỉ dùng một đồng hồ.
+func readAuditSources(ctx context.Context, tx *sql.Tx, now time.Time) ([]*iam.AuditSource, *timestamppb.Timestamp, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT service, complete_until, as_of, received_at FROM audit_source`)
+	if err != nil {
+		return nil, nil, fmt.Errorf("đọc mốc đầy đủ: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	type mark struct{ complete, asOf, received time.Time }
+	marks := map[string]mark{}
+	for rows.Next() {
+		var service string
+		var m mark
+		if err := rows.Scan(&service, &m.complete, &m.asOf, &m.received); err != nil {
+			return nil, nil, fmt.Errorf("đọc dòng mốc đầy đủ: %w", err)
+		}
+		marks[service] = m
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("duyệt mốc đầy đủ: %w", err)
+	}
+	var (
+		sources []*iam.AuditSource
+		oldest  time.Time // Mốc nhỏ nhất đã thấy.
+		missing bool      // Còn nơi chưa gửi mốc nào.
+	)
+	for _, service := range auditcontract.WatermarkServices() {
+		source := &iam.AuditSource{Service: service}
+		sources = append(sources, source)
+		m, ok := marks[service]
+		if !ok {
+			missing = true
+			continue
+		}
+		source.CompleteUntil = timestamppb.New(m.complete)
+		source.Stale = now.Sub(m.received) > auditStaleAfter || m.asOf.Sub(m.complete) > auditStaleAfter
+		if oldest.IsZero() || m.complete.Before(oldest) {
+			oldest = m.complete
+		}
+	}
+	if missing {
+		return sources, nil, nil
+	}
+	return sources, timestamppb.New(oldest), nil
 }
 
 // readAuditPage đọc tối đa limit dòng khớp filter, đứng sau vị trí after (nil ở

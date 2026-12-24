@@ -66,6 +66,8 @@
 
 **Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): hàng chờ và vòng gửi của Detection engine, Alert Management, Event Search và `edr-dlq`; danh tính `event-search`; lệnh `edr-dlq audit-flush`, `make lab-up` chạy lệnh đó. (1) Số đo cỡ bản ghi ở mục 8.2; thêm việc mở 13. Sửa theo: mục 6, 8.2, 8.4, 04.3 mục 9.8, 06.4 mục 1, 06.16 mục 12, 06.19 mục 9.2. Chưa sửa theo: không có. (2) **Đề xuất của người viết, chưa chốt:** Event Search tắt kiểm toán thì không chạy vòng gửi và không đòi `EDR_KAFKA_*`; service này không `depends_on` `redpanda-config`. Sửa theo: mục 8.4. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 24 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): mốc đầy đủ, bảng `audit_source` và dòng **Đầy đủ tới**. (1) Mốc tính bằng ba câu theo thứ tự thay cho một câu, để giao dịch commit đúng lúc tính không lọt khỏi mốc. Sửa theo: mục 8.5. Chưa sửa theo: không có. (2) `ListAuditRecordsResponse` thêm `sources` và `complete_until`. Sửa theo: mục 3, 8.5, 04.3 mục 9.8. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -630,10 +632,19 @@ message ListAuditRecordsRequest {
   string cursor = 4;          // next_cursor của trang trước; rỗng ở trang đầu.
 }
 
+// Tình trạng của một nơi gửi mốc đầy đủ (06.23 mục 8.5).
+message AuditSource {
+  string service = 1;                           // Tên nơi gửi.
+  google.protobuf.Timestamp complete_until = 2; // Vắng: chưa nhận mốc nào.
+  bool stale = 3;                               // Im quá 60 giây, hoặc mốc tụt quá 60 giây.
+}
+
 message ListAuditRecordsResponse {
-  repeated AuditRecord items = 1; // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
-  string next_cursor = 2;         // Rỗng khi hết.
-  int64 rejected_count = 4;       // Số bản tin kho gom đã từ chối, không theo bộ lọc.
+  repeated AuditRecord items = 1;               // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
+  string next_cursor = 2;                       // Rỗng khi hết.
+  repeated AuditSource sources = 3;             // Bốn nơi gửi mốc, theo thứ tự tên.
+  int64 rejected_count = 4;                     // Số bản tin kho gom đã từ chối, không theo bộ lọc.
+  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của bốn nơi; vắng khi còn nơi chưa gửi mốc.
 }
 ```
 
@@ -817,22 +828,23 @@ Event Search chỉ chạy vòng gửi khi bật kiểm toán; tắt thì dòng �
 
 ### 8.5. Dữ liệu đầy đủ tới lúc nào
 
-Không thấy bản ghi nào có thể vì không có, hoặc vì chưa tới. Cứ 10 giây, mỗi vòng gửi của bốn service tính một mốc và gửi bản tin `watermark`:
+Không thấy bản ghi nào có thể vì không có, hoặc vì chưa tới. Cứ 10 giây, mỗi vòng gửi của bốn service tính một mốc và gửi bản tin `watermark`. `as_of` là giờ lúc tính; `complete_until` là giờ sớm nhất trong `as_of` và kết quả hai câu sau, câu nào trả NULL thì bỏ qua:
 
 ```sql
--- Mọi bản ghi xếp hàng trước complete_until đã rời hàng chờ. as_of là lúc tính.
--- least bỏ qua NULL của hai câu con khi không có gì chờ.
-SELECT clock_timestamp() AS as_of,
-       least(clock_timestamp(),                                   -- Không có gì chờ thì đầy đủ tới bây giờ.
-             (SELECT min(queued_at) FROM audit_outbox),           -- Dòng cũ nhất chưa gửi.
-             (SELECT min(xact_start) FROM pg_stat_activity        -- Giao dịch ghi còn mở: dòng của nó chưa thấy.
-               WHERE datname = current_database() AND backend_xid IS NOT NULL
-                 AND pid <> pg_backend_pid())) AS complete_until; -- Không tính chính kết nối đang hỏi.
+-- 1. as_of.
+SELECT clock_timestamp();
+-- 2. Giao dịch ghi còn mở: dòng của nó chưa thấy được. Không tính chính kết nối đang hỏi.
+SELECT min(xact_start) FROM pg_stat_activity
+WHERE datname = current_database() AND backend_xid IS NOT NULL AND pid <> pg_backend_pid();
+-- 3. Dòng cũ nhất chưa gửi.
+SELECT min(queued_at) FROM audit_outbox;
 ```
 
-Role runtime chỉ thấy `xact_start` của các kết nối cùng role, nên giao dịch của role khác (lệnh phục hồi sau khôi phục) không tính; bản ghi của nó hiện ra khi đã gửi. Mốc được tính sau khi lô trước đã commit, và topic có một partition, nên mọi bản ghi xếp hàng trước mốc đứng trước bản tin mốc trên topic.
+Ba câu chạy riêng, đúng thứ tự này, mỗi câu một snapshot. Gộp làm một câu thì giao dịch commit giữa lúc chụp snapshot và lúc đọc `pg_stat_activity` không nằm trong kết quả nào, và mốc vượt qua dòng chưa gửi của nó. Đọc giao dịch mở trước thì giao dịch đã đóng ở câu đó đã commit, nên câu đọc hàng chờ thấy dòng (ticket 24).
 
-Trang hiện một dòng **Đầy đủ tới** bằng mốc nhỏ nhất của bốn service, và nêu nơi đang trễ. Một nơi bị coi là trễ khi Identity & Access không nhận mốc nào trong 60 giây (đồng hồ của Identity & Access), hoặc `as_of − complete_until` quá 60 giây (đồng hồ của database nguồn). Mỗi phép so chỉ dùng một đồng hồ. Nơi chưa gửi mốc nào hiện "chưa nhận". Bản ghi của Identity & Access luôn đầy đủ. `edr-dlq` không nằm trong mốc: trang ghi rõ bản ghi của công cụ tới sau mỗi lần chạy lệnh.
+Role runtime chỉ thấy `xact_start` của các kết nối cùng role, nên giao dịch của role khác (lệnh phục hồi sau khôi phục) không tính; bản ghi của nó hiện ra khi đã gửi. Mốc được tính sau khi lô trước đã commit, và topic có một partition, nên mọi bản ghi xếp hàng trước mốc đứng trước bản tin mốc trên topic. Lượt gửi lỗi thì không có mốc.
+
+Trang hiện một dòng **Đầy đủ tới** bằng mốc nhỏ nhất của bốn service, và nêu nơi đang trễ. Một nơi bị coi là trễ khi Identity & Access không nhận mốc nào trong 60 giây (đồng hồ của Identity & Access), hoặc `as_of − complete_until` quá 60 giây (đồng hồ của database nguồn). Mỗi phép so chỉ dùng một đồng hồ. Nơi chưa gửi mốc nào hiện "chưa nhận". Bản ghi của Identity & Access luôn đầy đủ. `edr-dlq` không nằm trong mốc: trang ghi rõ bản ghi của công cụ tới sau mỗi lần chạy lệnh. Event Search tắt kiểm toán thì không gửi mốc, nên hiện "chưa nhận". Trang lấy mốc của trang đầu, vì các dòng mới nhất đang hiện được đọc lúc đó.
 
 Mốc nói về giờ ghi, không phải `occurred_at`. Bản ghi ghi muộn với giờ cũ, như bằng chứng thu hồi khẩn cấp được phục hồi, hiện ra sau.
 

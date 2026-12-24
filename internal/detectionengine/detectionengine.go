@@ -261,7 +261,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	defer producer.Close()
 	// Bản sao kiểm toán lên topic audit đi bằng chính producer của topic alert
 	// (06.23 mục 8).
-	auditCopies, err := audit.NewSender(db, producer, auditcontract.NewRecord, rt.Log, rt.Metrics)
+	auditCopies, err := audit.NewSender(db, producer, auditcontract.NewRecord, auditcontract.NewWatermark(Name), rt.Log, rt.Metrics)
 	if err != nil {
 		return err
 	}

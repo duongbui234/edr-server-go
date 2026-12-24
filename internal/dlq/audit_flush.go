@@ -39,7 +39,7 @@ func newAuditSender(opts Options, db *sql.DB) (*audit.Sender, func(), error) {
 		return nil, nil, err
 	}
 	// Registry riêng: công cụ dòng lệnh không mở cổng số đo.
-	sender, err := audit.NewSender(db, producer, auditcontract.NewRecord, opts.Log, prometheus.NewRegistry())
+	sender, err := audit.NewSender(db, producer, auditcontract.NewRecord, nil, opts.Log, prometheus.NewRegistry()) // Không chạy nền nên không báo mốc.
 	if err != nil {
 		producer.Close()
 		return nil, nil, err
