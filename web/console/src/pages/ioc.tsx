@@ -1,13 +1,15 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
-import { FormAlert } from "../components/auth-form";
+import { FormAlert, FormNotice } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { iocErrorMessage, listsSchema, type IocList } from "../ioc/contracts";
+import { DeleteListDialog, StopIocDialog, UnexcludeDialog } from "../ioc/change";
+import { iocErrorMessage, listsSchema, type IocEntry, type IocList } from "../ioc/contracts";
 import { IocEntries } from "../ioc/entries";
+import { IocExclusions } from "../ioc/exclusions";
 import { IocImportForm } from "../ioc/import";
 import { machineTime } from "../machines/contracts";
 import { useCanWriteRules } from "../rules/access";
@@ -15,14 +17,21 @@ import { useCanWriteRules } from "../rules/access";
 const columns = ["Danh sách", "Đang hiệu lực", "Hết hạn", "Đã thu hồi", "Bị loại trừ", "Tệp", "Người nhập", "Nhập lúc"];
 const number = new Intl.NumberFormat("vi-VN");
 
-// Các danh sách đang có. Tên là liên kết lọc bảng IoC bên dưới theo danh sách đó.
-function Lists({ lists }: { lists: readonly IocList[] }) {
+// Thao tác đang hỏi trong hộp thoại.
+type Asking = { kind: "stop"; entry: IocEntry } | { kind: "unexclude"; value: string } | { kind: "delete"; list: IocList };
+
+// Các danh sách đang có. Tên là liên kết lọc bảng IoC bên dưới theo danh sách đó. onDelete vắng mặt với người
+// chỉ được xem.
+function Lists({ lists, onDelete }: { lists: readonly IocList[]; onDelete?: (list: IocList) => void }) {
   if (lists.length === 0) return <p role="status">Chưa có danh sách nào.</p>;
   return <div role="region" aria-label="Các danh sách IoC" tabIndex={0} className="overflow-auto rounded-lg border border-border bg-card">
     <table className="w-full min-w-[56rem] text-left text-sm">
       <caption className="sr-only">Các danh sách IoC và số giá trị theo tình trạng</caption>
       <thead className="bg-muted text-muted-foreground">
-        <tr>{columns.map((column) => <th key={column} scope="col" className="px-3 py-3 text-xs font-semibold">{column}</th>)}</tr>
+        <tr>
+          {columns.map((column) => <th key={column} scope="col" className="px-3 py-3 text-xs font-semibold">{column}</th>)}
+          {onDelete && <th scope="col" className="px-3 py-3 text-xs font-semibold">Thao tác</th>}
+        </tr>
       </thead>
       <tbody>
         {lists.map((list) => <tr key={list.list_id} className="border-t border-border align-top">
@@ -34,6 +43,9 @@ function Lists({ lists }: { lists: readonly IocList[] }) {
           <td className="max-w-56 px-3 py-2.5 wrap-anywhere">{list.file_name}</td>
           <td className="px-3 py-2.5 wrap-anywhere">{list.imported_by}</td>
           <td className="px-3 py-2.5">{machineTime(list.imported_at)}</td>
+          {onDelete && <td className="px-3 py-2">
+            <Button variant="outline" aria-label={`Xoá danh sách ${list.name}`} onClick={() => onDelete(list)}>Xoá</Button>
+          </td>}
         </tr>)}
       </tbody>
     </table>
@@ -53,18 +65,48 @@ function Ioc() {
   });
   const items = showsOldData(lists.error) ? lists.data?.items : undefined;
 
+  const [asking, setAsking] = useState<Asking>();
+  const [notice, setNotice] = useState("");
+  const noticeRef = useRef<HTMLDivElement>(null);
+  // Nút vừa bấm có thể không còn sau thao tác, nên đưa tiêu điểm tới lời báo kết quả.
+  useEffect(() => {
+    if (notice) noticeRef.current?.focus();
+  }, [notice]);
+  function ask(next: Asking) {
+    setNotice("");
+    setAsking(next);
+  }
+  // Một thao tác xong: đóng hộp, báo, rồi đọc lại cả ba phần của trang.
+  function done(message: string) {
+    setAsking(undefined);
+    setNotice(message);
+    void client.invalidateQueries({ queryKey: ["ioc"] });
+  }
+  // Thôi giữa chừng cũng đọc lại: thường là vì server vừa báo dữ liệu đã đổi.
+  function dismiss() {
+    setAsking(undefined);
+    void client.invalidateQueries({ queryKey: ["ioc"] });
+  }
+
   return <section aria-labelledby="page-heading" className="space-y-6">
     <h1 id="page-heading" tabIndex={-1} className="page-title">IoC</h1>
+    {notice && <div ref={noticeRef} tabIndex={-1} className="wrap-anywhere"><FormNotice>{notice}</FormNotice></div>}
     <section aria-labelledby="ioc-lists-title" className="space-y-3">
       <h2 id="ioc-lists-title" className="text-base font-bold">Các danh sách</h2>
       {lists.isError && <div className="space-y-2">
         <FormAlert>{iocErrorMessage(lists.error)}</FormAlert>
         <Button variant="outline" onClick={() => void lists.refetch()}>Thử lại</Button>
       </div>}
-      {!items ? !lists.isError && <p role="status">Đang tải danh sách…</p> : <Lists lists={items} />}
+      {!items ? !lists.isError && <p role="status">Đang tải danh sách…</p>
+        : <Lists lists={items} onDelete={canWrite ? (list) => ask({ kind: "delete", list }) : undefined} />}
     </section>
     {canWrite && items && <IocImportForm lists={items} onImported={() => client.invalidateQueries({ queryKey: ["ioc"] })} />}
-    <IocEntries params={params} onApply={setParams} lists={items ?? []} />
+    <IocEntries params={params} onApply={setParams} lists={items ?? []}
+      onStop={canWrite ? (entry) => ask({ kind: "stop", entry }) : undefined} />
+    <IocExclusions onRemove={canWrite ? (value) => ask({ kind: "unexclude", value }) : undefined} />
+    {asking?.kind === "stop" && <StopIocDialog entry={asking.entry} onDone={done} onClose={dismiss} />}
+    {asking?.kind === "unexclude" && <UnexcludeDialog value={asking.value} onDone={done} onClose={dismiss} />}
+    {asking?.kind === "delete" && <DeleteListDialog list={asking.list} onDone={done} onClose={dismiss} />}
   </section>;
 }
 

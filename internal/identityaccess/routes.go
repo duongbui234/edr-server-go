@@ -34,6 +34,11 @@ var routeActions = map[string]string{
 	"GET " + rules.IocListsPath:               rules.IocRead,         // Các danh sách IoC.
 	"GET " + rules.IocEntriesPath:             rules.IocRead,         // Một trang IoC.
 	"POST " + rules.IocImportsPath:            rules.IocWrite,        // Kiểm và nhập tệp IoC; đổi thứ mọi luật đối chiếu nên đòi Origin và CSRF.
+	"POST " + rules.IocRevokePath:             rules.IocWrite,        // Thu hồi một IoC: ngừng đối chiếu nó.
+	"GET " + rules.IocExclusionsPath:          rules.IocRead,         // Danh sách loại trừ.
+	"POST " + rules.IocExclusionsPath:         rules.IocWrite,        // Loại trừ vĩnh viễn một giá trị.
+	"DELETE " + rules.IocExclusionPath:        rules.IocWrite,        // Bỏ loại trừ.
+	"DELETE " + rules.IocListPath:             rules.IocWrite,        // Xoá một danh sách.
 	"GET " + events.CollectionPath:            events.CollectionRead, // GET thụ động, kiểm lại phiên và phạm vi.
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"POST " + events.SearchPath:               events.EventsRead,     // Tìm bằng câu truy vấn; là POST vì câu dài.

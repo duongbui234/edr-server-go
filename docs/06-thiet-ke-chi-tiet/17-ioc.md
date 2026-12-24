@@ -8,6 +8,8 @@
 
 **Thay đổi 24/12/2026** Review độc lập trước khi viết mã (ticket 38), đối chiếu với mã của Detection engine. Một điểm đổi quyết định đã duyệt, chờ người dùng xem ở PR Đợt 6: (1) Đ8: kết quả đầu tiên của mỗi cảnh báo (IoC, bản cài, cửa sổ) không bao giờ bị bỏ, để trần ngày của cả luật không làm IoC khác im. Còn lại sửa lỗi của bản thảo: (2) tên ràng buộc CHECK cũ của `rule_version` và `lock_timeout` cho migration. (3) `eligible` phải chọn thêm `ioc_keys`. (4) Đổi chế độ và vòng quét rẽ theo ngôn ngữ `ioc`; luật IoC chỉ có Bật và Tạm dừng, không chiếm chỗ trong trần số luật. (5) Khoá loại trùng trong Go gồm cả `scope`, và các câu đọc sổ khớp nhận `alert:%`. (6) `ioc_retro` chỉ dùng cho khoảng lý do `ioc`; lọc phần vừa gỡ chặn; không ghi khoảng `expired`. (7) Sự kiện vào kho sau hạn của IoC không khớp. (8) IPv4 viết trong IPv6, IP có zone và khối `::/96`. (9) Đọc gọn không bao giờ báo quá nặng. (10) Trần số câu của `edr_detection` từ 12 lên 14. (11) Nhập lúc luật tạm dừng thì trang nói rõ đoạn chưa đối chiếu; không tự quét đoạn tạm dừng vì trái Q14. Sửa theo: mục 3.1–3.3, 5.1–5.4, 9, 10, 14 và các tài liệu ở mục 12 (Q33–Q37 đã có sẵn trong kế hoạch). Chưa sửa theo: khối Protobuf của 06.16 mục 10, thêm cùng mã.
 
+**Thay đổi 24/12/2026** Ticket 39, thu hồi, loại trừ và xoá danh sách. **Đề xuất của người viết, chưa chốt**: (1) Bỏ loại trừ cũng bắt buộc ghi lý do, vì ticket đòi mọi thao tác có lý do trong kiểm toán; bản ghi giữ cả lý do của loại trừ vừa bỏ. (2) Thu hồi một giá trị không còn danh sách nào giữ ở dạng chưa thu hồi thì trả `IOC_NOT_FOUND`, không ghi một lý do chẳng gắn vào đâu. (3) `GET /ioc/exclusions` chia trang như `GET /ioc/entries`: 10.000 dòng kèm lý do không vừa một thông điệp gRPC. (4) `AddIocExclusion` trả `AddIocExclusionResponse` theo quy tắc đặt tên của buf. Sửa theo: mục 3.4, 7, 15 và khối Protobuf của 06.16 mục 10 (giải quyết phần "Chưa sửa theo" của dòng trên). Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -182,7 +184,7 @@ Mọi thao tác là **một giao dịch**, mở đầu bằng khoá `FOR NO KEY 
 | Nhập | Bỏ giá trị không còn trong tệp, thêm và cập nhật phần còn lại, xoá dấu thu hồi | Các giá trị trước đó không hiệu lực, nay có |
 | Thu hồi một IoC, kèm lý do (Đ5) | Đánh dấu ở **mọi** danh sách đang có giá trị đó | Không |
 | Loại trừ, kèm lý do | Thêm vào `ioc_exclusion`. Danh sách không đổi | Không |
-| Bỏ loại trừ | Xoá khỏi `ioc_exclusion` | Giá trị đó, nếu nhờ vậy có hiệu lực |
+| Bỏ loại trừ, kèm lý do | Xoá khỏi `ioc_exclusion` | Giá trị đó, nếu nhờ vậy có hiệu lực |
 | Xoá danh sách, kèm lý do (Đ7) | Xoá cả danh sách | Không |
 
 **Thu hồi khác loại trừ ở chỗ nào.** Thu hồi nghĩa là "bản này sai"; tuần sau hãng gửi bản mới mà vẫn có nó thì nó sống lại, và kết quả kiểm nói rõ. Loại trừ nghĩa là "với chúng ta, giá trị này không bao giờ là dấu hiệu xấu". Hộp thoại đặt hai lựa chọn cạnh nhau với đúng hai câu này.
@@ -337,8 +339,8 @@ Alert Management bản cũ bỏ qua trường lạ, nên thứ tự nâng cấp 
 | `GET /ioc/entries` | `ioc.read` | Lọc `list_id`, `kind`, `state`, `q` (đúng giá trị hoặc phần đầu). Trang 50, tối đa 200. Kèm lần khớp gần nhất còn trong sổ |
 | `POST /ioc/imports?list=&file=&revision=&dry_run=` | `ioc.write`, có CSRF | Thân là tệp `text/csv`. `revision` là số đang thấy, 0 khi tạo danh sách mới; lệch thì 409 `IOC_LIST_CHANGED`. Tệp sai thì 422 `IOC_FILE_INVALID` kèm danh sách lỗi |
 | `POST /ioc/revoke` | `ioc.write`, có CSRF | `value`, `reason` |
-| `GET /ioc/exclusions` | `ioc.read` | |
-| `POST /ioc/exclusions`, `DELETE /ioc/exclusions/{value}` | `ioc.write`, có CSRF | Thêm kèm `reason`. Tối đa 10.000 |
+| `GET /ioc/exclusions` | `ioc.read` | Theo giá trị. Trang 50, tối đa 200 |
+| `POST /ioc/exclusions`, `DELETE /ioc/exclusions/{value}` | `ioc.write`, có CSRF | Cả hai kèm `reason` trong thân JSON. Tối đa 10.000 |
 | `DELETE /ioc/lists/{list_id}` | `ioc.write`, có CSRF | Kèm `revision` và `reason` |
 
 | Hành động | Administrator | SOC Analyst | Read-only |
@@ -357,7 +359,7 @@ rpc ListIocLists(ListIocListsRequest) returns (ListIocListsResponse);
 rpc ListIocEntries(ListIocEntriesRequest) returns (ListIocEntriesResponse);
 rpc RevokeIoc(RevokeIocRequest) returns (RevokeIocResponse);
 rpc ListIocExclusions(ListIocExclusionsRequest) returns (ListIocExclusionsResponse);
-rpc AddIocExclusion(AddIocExclusionRequest) returns (IocExclusion);
+rpc AddIocExclusion(AddIocExclusionRequest) returns (AddIocExclusionResponse);
 rpc RemoveIocExclusion(RemoveIocExclusionRequest) returns (RemoveIocExclusionResponse);
 rpc DeleteIocList(DeleteIocListRequest) returns (DeleteIocListResponse);
 
@@ -482,4 +484,6 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 - Lược đồ ở mục 3.3 (migration `00006_ioc.sql`). Hai ràng buộc cũ của `rule_version` tên là `rule_version_language_check` và `rule_version_check1`.
 - Thao tác nhập ở mục 3.4, gồm việc đối chiếu lùi; Protobuf của ba RPC đọc và nhập (khối ở 06.16 mục 10).
 
-**Chưa chạy:** SQL của thu hồi, loại trừ và xoá (mục 3.4), câu ở mục 5.2 nguyên văn sau khi rút gọn cột, Protobuf của các RPC còn lại ở mục 7.
+**Đã chạy ở ticket 39 (24/12/2026)**, cùng môi trường: thu hồi, loại trừ, bỏ loại trừ, xoá danh sách và lượt dọn IoC hết hạn quá 30 ngày; Protobuf của mọi RPC ở mục 7.
+
+**Chưa chạy:** câu ở mục 5.2 nguyên văn sau khi rút gọn cột.
