@@ -3,6 +3,7 @@ package alertmanagement_test
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
+	"github.com/twmb/franz-go/pkg/kerr"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -20,6 +24,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
 	"github.com/duongbui234/edr-server-go/internal/alertmanagement"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
 	"github.com/duongbui234/edr-server-go/internal/platform/health"
@@ -87,6 +92,47 @@ func (l *lab) startService(t *testing.T, dir string) string {
 	return address
 }
 
+// createAuditTopic tạo topic audit trên broker chung của gói; đã có thì thôi.
+// Dịch vụ chạy thật gửi bản sao kiểm toán lên đó (06.23 mục 8).
+func createAuditTopic(t *testing.T) {
+	t.Helper()
+	request := kmsg.NewPtrCreateTopicsRequest()
+	request.Topics = append(request.Topics, kmsg.CreateTopicsRequestTopic{
+		Topic: auditcontract.Topic, NumPartitions: 1, ReplicationFactor: 1,
+	})
+	response, err := request.RequestWith(t.Context(), kafka)
+	require.NoError(t, err)
+	if err := kerr.ErrorForCode(response.Topics[0].ErrorCode); !errors.Is(err, kerr.TopicAlreadyExists) {
+		require.NoError(t, err)
+	}
+}
+
+// requireAuditRecord đọc topic audit từ đầu tới khi gặp bản ghi có action đã cho
+// của database l, rồi trả nó. ID được đối chiếu với audit_events của l vì ca
+// khác trong gói dùng chung broker.
+func (l *lab) requireAuditRecord(t *testing.T, action string) auditcontract.Record {
+	t.Helper()
+	consumer, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{
+		auditcontract.Topic: {0: kgo.NewOffset().AtStart()},
+	}))
+	require.NoError(t, err)
+	defer consumer.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
+	defer cancel()
+	for {
+		batch := consumer.PollFetches(ctx)
+		require.NoError(t, ctx.Err(), "không thấy bản ghi %s trên topic audit", action)
+		require.NoError(t, batch.Err())
+		for _, message := range batch.Records() {
+			record, err := auditcontract.Decode(message)
+			require.NoError(t, err)
+			if record.Action == action && l.number(t, "SELECT count(*) FROM audit_events WHERE id = $1", record.ID) == 1 {
+				return record
+			}
+		}
+	}
+}
+
 // TestServiceServesOnlyAPIGateway chạy cả dịch vụ như trong lab: cảnh báo khoá tài
 // khoản khuôn Phase 1 đi từ topic vào kho rồi ra gRPC, và chỉ chứng chỉ của API
 // Gateway gọi được cổng này. Chiếm được dịch vụ nội bộ khác không đọc được cảnh báo.
@@ -97,6 +143,7 @@ func TestServiceServesOnlyAPIGateway(t *testing.T) {
 	l := newLab(t)
 	l.topic = alertcontract.Topic // Dịch vụ đọc đúng topic của lab, không phải topic riêng của test.
 	l.createTopic(t, 1)
+	createAuditTopic(t)
 	dir, load := internalIdentities(t)
 	address := l.startService(t, dir)
 	l.send(t, phase1Lock(uuid.New(), uuid.New()))
@@ -133,6 +180,10 @@ func TestServiceServesOnlyAPIGateway(t *testing.T) {
 	})
 	require.NoError(t, err, "API Gateway đổi được trạng thái")
 	require.Equal(t, statusInProgress, changed.GetAlerts()[0].GetStatus())
+	// Dịch vụ chạy thật gửi bản sao kiểm toán của việc đổi trạng thái.
+	record := l.requireAuditRecord(t, "alert.set_status")
+	require.Equal(t, alertmanagement.Name, record.Service)
+	require.Equal(t, "success", record.Outcome)
 
 	for _, name := range []string{mtls.AgentGateway, mtls.DetectionEngine} {
 		_, err := list(dial(load(name).ClientTLS(mtls.AlertManagement)))
