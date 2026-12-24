@@ -73,6 +73,7 @@ function AuditLog() {
   });
   // Bị từ chối (4xx) thì bỏ phần đã đọc: quyền có thể vừa bị rút.
   const items = showsOldData(list.error) ? list.data?.pages.flatMap((page) => page.items) : undefined;
+  const rejected = items ? (list.data?.pages.at(-1)?.rejected_count ?? 0) : 0; // Số mới nhất đã đọc.
 
   // Đổi bộ lọc thì đưa tiêu điểm về đầu danh sách mới cho người dùng bàn phím.
   useEffect(() => {
@@ -115,6 +116,9 @@ function AuditLog() {
       <Button variant="outline" onClick={refresh}><RefreshCw aria-hidden="true" />Làm mới</Button>
     </div>
     <AuditFilters params={params} onApply={apply} />
+    {rejected > 0 && <FormAlert>
+      Kho gom đã từ chối {number.format(rejected)} bản tin kiểm toán, nên nhật ký có thể thiếu bản ghi. Cần người vận hành kiểm tra.
+    </FormAlert>}
     {items && <p role="status" className="text-sm text-muted-foreground">Đang hiện {number.format(items.length)} bản ghi, mới nhất trước.</p>}
     {list.isError && items && <FormAlert>{auditErrorMessage(list.error)} Danh sách bên dưới là phần đã tải.</FormAlert>}
     <div ref={region} role="region" aria-label="Bản ghi kiểm toán" tabIndex={0}

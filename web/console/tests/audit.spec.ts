@@ -43,9 +43,9 @@ const rows = (page: Page) => page.getByRole("region", { name: "Bản ghi kiểm 
 test("Administrator đọc nhật ký, mở chi tiết và tải thêm trang sau", async ({ page }) => {
   await authenticate(page, "administrator");
   const queries = await serveAudit(page, (query) => query.get("cursor")
-    ? { next_cursor: null, items: [record(1, { actor_type: "anonymous", actor_id: null, actor_username: null, outcome: "failure",
+    ? { rejected_count: 0, next_cursor: null, items: [record(1, { actor_type: "anonymous", actor_id: null, actor_username: null, outcome: "failure",
       reason_code: "LOGIN_DENIED" })] }
-    : { next_cursor: "c1", items: [record(3, { details: { rows: 7 } }), record(2)] });
+    : { rejected_count: 0, next_cursor: "c1", items: [record(3, { details: { rows: 7 } }), record(2)] });
   await page.goto("/audit");
 
   await expect(page.getByRole("heading", { name: "Kiểm toán" })).toBeVisible();
@@ -73,7 +73,7 @@ test("Administrator đọc nhật ký, mở chi tiết và tải thêm trang sau
 
 test("bộ lọc nằm trên địa chỉ trang, gửi tới API và điền lại form", async ({ page }) => {
   await authenticate(page, "administrator");
-  const queries = await serveAudit(page, (query) => ({ next_cursor: null, items: query.get("actor") ? [record(2)] : [record(3), record(2)] }));
+  const queries = await serveAudit(page, (query) => ({ rejected_count: 0, next_cursor: null, items: query.get("actor") ? [record(2)] : [record(3), record(2)] }));
   await page.goto("/audit");
   const form = page.getByRole("form", { name: "Bộ lọc kiểm toán" });
 
@@ -82,8 +82,10 @@ test("bộ lọc nằm trên địa chỉ trang, gửi tới API và điền l�
   await form.getByLabel("Từ giờ").fill("2026-12-24T09:00");
   await form.getByRole("button", { name: "Áp dụng" }).click();
   await expect(page).toHaveURL("/audit?actor=admin&outcome=success&from=2026-12-24T02%3A00%3A00.000Z");
+  // Đợi yêu cầu tới máy chủ giả: URL đổi và bảng trống trước khi trang gửi nó.
+  await expect.poll(() => queries.at(-1)?.toString()).toBe("actor=admin&outcome=success&from=2026-12-24T02%3A00%3A00.000Z");
+  await expect(rows(page).filter({ hasText: "action.2" })).toHaveCount(1);
   await expect(rows(page).filter({ hasText: "action.3" })).toHaveCount(0);
-  expect(queries.at(-1)?.toString()).toBe("actor=admin&outcome=success&from=2026-12-24T02%3A00%3A00.000Z");
 
   await page.reload();
   await expect(form.getByLabel("Người thực hiện")).toHaveValue("admin");
@@ -103,10 +105,18 @@ test("bộ lọc nằm trên địa chỉ trang, gửi tới API và điền l�
   expect(queries.length).toBe(sent);
 });
 
+test("kho gom từ chối bản tin thì trang cảnh báo đang thiếu bản ghi", async ({ page }) => {
+  await authenticate(page, "administrator");
+  await serveAudit(page, () => ({ rejected_count: 1234, next_cursor: null, items: [record(1)] }));
+  await page.goto("/audit");
+  await expect(page.getByRole("alert")).toContainText("Kho gom đã từ chối 1.234 bản tin kiểm toán");
+  await expect(rows(page)).toHaveCount(2); // Bản ghi đọc được vẫn hiện.
+});
+
 test("lỗi máy chủ không hiện dòng nào và cho thử lại", async ({ page }) => {
   await authenticate(page, "administrator");
   let down = true;
-  await serveAudit(page, () => down ? 503 : { next_cursor: null, items: [] });
+  await serveAudit(page, () => down ? 503 : { rejected_count: 0, next_cursor: null, items: [] });
   await page.goto("/audit");
   await expect(page.getByRole("alert")).toContainText("Chưa đọc được nhật ký kiểm toán.");
   await expect(page.getByRole("table")).toHaveCount(0);
@@ -118,7 +128,7 @@ test("lỗi máy chủ không hiện dòng nào và cho thử lại", async ({ p
 for (const role of ["soc_analyst", "read_only"] as const) {
   test(`${role} mở thẳng /audit thấy không có quyền và không gọi API`, async ({ page }) => {
     await authenticate(page, role);
-    const queries = await serveAudit(page, () => ({ next_cursor: null, items: [] }));
+    const queries = await serveAudit(page, () => ({ rejected_count: 0, next_cursor: null, items: [] }));
     await page.goto("/audit");
     await expect(page.getByRole("alert")).toHaveText("Bạn không có quyền truy cập trang này.");
     await expect(page.getByRole("link", { name: "Kiểm toán" })).toHaveCount(0);

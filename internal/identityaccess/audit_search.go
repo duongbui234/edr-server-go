@@ -199,6 +199,13 @@ func readAuditPage(ctx context.Context, tx *sql.Tx, filter auditFilter, after *a
 	if after != nil {
 		afterTime, afterID = after.occurred, after.id
 	}
+	out := &iam.ListAuditRecordsResponse{}
+	// Đếm cả bảng, không theo bộ lọc: bản tin bị từ chối chưa giải mã được thì
+	// không biết nó thuộc bộ lọc nào. Đếm trước khi mở con trỏ đọc trang, vì một
+	// kết nối không chạy hai câu cùng lúc.
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM audit_archive_reject`).Scan(&out.RejectedCount); err != nil {
+		return nil, fmt.Errorf("đếm bản tin kiểm toán bị từ chối: %w", err)
+	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT a.id, a.occurred_at, a.service, a.event_type, a.actor_type, a.actor_id, u.username, host(a.actor_ip),
 		       a.agent_id::text, a.action, a.object_type, a.object_id, a.outcome, a.reason_code, a.operation_reason,
@@ -222,7 +229,6 @@ func readAuditPage(ctx context.Context, tx *sql.Tx, filter auditFilter, after *a
 		return nil, fmt.Errorf("đọc kho gom kiểm toán: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	out := &iam.ListAuditRecordsResponse{}
 	var last auditCursor
 	detailsBytes := 0
 	for rows.Next() {

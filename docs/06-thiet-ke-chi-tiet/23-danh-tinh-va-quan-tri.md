@@ -62,6 +62,8 @@
 
 **Thay đổi 24/12/2026** Ticket 21 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): `GET /audit` và trang `/audit` chạy với bản ghi của Identity & Access, kể cả bản ghi có từ trước khi nâng cấp. (1) Khối Protobuf mục 3 có `ListAuditRecords`. (2) **Đề xuất của người viết, chưa chốt**: khuôn của bộ lọc và trang dừng sớm khi `details` quá 2 MiB (mục 8.7). Sửa theo: mục 1.1, 3, 8.7, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), dòng Hiện trạng của 04.3 mục 9.8. Chưa sửa theo: `sources`, `complete_until`, `rejected_count` và `POST /audit/export` ở mục 8.7 (ticket 22, 24, 25).
 
+**Thay đổi 24/12/2026** Ticket 22 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): topic `audit`, hàng chờ và vòng gửi của Agent Management, bên đọc và `audit_archive_reject` của Identity & Access, số bản bị từ chối trên trang. (1) `ListAuditRecordsResponse.rejected_count` là số 4, đếm cả bảng, không theo bộ lọc; số 3 và 5 để trống tới khi có mốc đầy đủ. Sửa theo: khối Protobuf ở mục 3, 04.3 mục 9.8 và 12.1. Chưa sửa theo: không có. (2) **Đề xuất của người viết, chưa chốt:** cùng vị trí và cùng thân thì không thêm dòng `audit_archive_reject` thứ hai, để đọc lại topic không làm số bản bị từ chối tăng; bên đọc không tham gia `/readyz`, để đăng nhập vẫn chạy khi việc gom bị kẹt. Sửa theo: mục này. Chưa sửa theo: mục 8.6.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -629,6 +631,7 @@ message ListAuditRecordsRequest {
 message ListAuditRecordsResponse {
   repeated AuditRecord items = 1; // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
   string next_cursor = 2;         // Rỗng khi hết.
+  int64 rejected_count = 4;       // Số bản tin kho gom đã từ chối, không theo bộ lọc.
 }
 ```
 
