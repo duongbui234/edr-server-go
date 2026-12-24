@@ -54,6 +54,10 @@ type alertIoc struct {
 	severity int // Không lưu: mức độ đi theo pending_severity như mọi cảnh báo.
 }
 
+// IocKinds trả các loại IoC, bằng CHECK cột kind: nhãn kind của số đo chỉ nhận các giá trị
+// này, để giá trị IoC không bao giờ thành nhãn (06.17 mục 10).
+func IocKinds() []string { return []string{"sha256", "sha1", "md5", "ip"} }
+
 // iocKindNames là tên thuật toán băm ghi ở tiêu đề. Loại không có ở đây không phải mã băm.
 var iocKindNames = map[string]string{"sha256": "SHA-256", "sha1": "SHA-1", "md5": "MD5"}
 

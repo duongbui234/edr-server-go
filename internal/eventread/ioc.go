@@ -49,6 +49,12 @@ func iocKey(value string) uint64 {
 //   - limit: số kết quả nhiều nhất của lát. Vượt thì Result.TooMany = [0] và không trả
 //     kết quả nào.
 //
+// Lát đọc gọn (slice.Compact) không bao giờ báo quá nhiều, vì đó là đường đọc cuối (06.17
+// mục 5.4): giữ năm sự kiện phát sinh mới nhất của mỗi cặp (IoC, bản cài), tối đa limit sự
+// kiện và vừa một phản hồi, mỗi cặp một sự kiện trước khi cặp nào được sự kiện thứ hai.
+// Một sự kiện khớp được vài IoC nên số Match có thể hơn limit. IoC hết hạn giữa một lát
+// đọc gọn có thể mất phần trước hạn; lát đó đã thành khoảng trống chờ quét lại.
+//
 // Mỗi Match có Program 0, Indicator là giá trị đã khớp, Entity là cặp giá trị và bản
 // cài, và đối tượng đứng đầu là giá trị đó. Severity là của sự kiện; bên gọi thay bằng
 // mức của IoC. Lát rỗng hoặc không IoC nào còn hạn thì không hỏi kho.
@@ -70,6 +76,10 @@ func (v *View) ScanIocs(ctx context.Context, iocs map[string]time.Time, slice Sl
 	params := maps.Clone(v.base)
 	params["from"], params["to"] = slice.From.UTC().Format(storeTime), slice.To.UTC().Format(storeTime)
 	params["max"] = strconv.Itoa(limit + 1) // Dư một dòng để phân biệt đúng trần với bị cắt.
+	if slice.Compact {
+		params["keep"] = strconv.Itoa(limit)          // Số sự kiện nhiều nhất đọc gọn giữ lại.
+		params["budget"] = strconv.Itoa(compactBytes) // Số byte của phản hồi; luật IoC đi một mình nên được cả phần.
+	}
 	start := time.Now()
 	rows, err := readRowsWithin[scanRow](ctx, v.store, iocSQL(slice, params), params, limit+1, 0, maxStoreResponse,
 		externalTable{name: iocTable, structure: "k UInt64", format: "RowBinary", data: keys})
@@ -88,7 +98,8 @@ func (v *View) ScanIocs(ctx context.Context, iocs map[string]time.Time, slice Sl
 		result.Matches = append(result.Matches, iocMatches(m, row, iocs)...)
 	}
 	// Một sự kiện khớp được vài IoC, nên số cặp có thể vượt trần dù số sự kiện thì không.
-	if len(result.Matches) > limit {
+	// Đọc gọn thì giữ hết: số sự kiện đã bị chặn, và không còn cách đọc nào khác.
+	if !slice.Compact && len(result.Matches) > limit {
 		return Result{TooMany: []int{0}, Took: result.Took}, nil
 	}
 	return result, nil
@@ -96,7 +107,7 @@ func (v *View) ScanIocs(ctx context.Context, iocs map[string]time.Time, slice Sl
 
 // iocSQL dựng câu đối chiếu và thêm tham số của nó vào params. Các bước giống câu lọc
 // của luật: tìm ứng viên trong lát, lấy lần ghi đầu trên mọi nhóm, rồi xét lại trên
-// lần ghi đó.
+// lần ghi đó. Lát đọc gọn chèn thêm bước chọn sự kiện trước khi đọc raw.
 func iocSQL(slice Slice, params map[string]string) string {
 	fresh := "ingest_time >= {from:DateTime64(3, 'UTC')} AND ingest_time < {to:DateTime64(3, 'UTC')}"
 	candidate := fresh + " AND arrayExists(k -> k IN " + iocTable + ", ioc_keys)"
@@ -108,14 +119,44 @@ func iocSQL(slice Slice, params map[string]string) string {
 	for i, name := range carried {
 		columns[i] = "w." + strconv.Itoa(i+1) + " AS " + name
 	}
-	return eligibleSelect(append(slices.Clone(searchColumns), "ioc_keys")) + `, cand AS (
+	// Các ô 10 phút có ứng viên: bản sao của một sự kiện có cùng giờ phát sinh.
+	buckets := "toStartOfTenMinutes(time) IN (SELECT toStartOfTenMinutes(time) FROM cand)"
+	const firstWrite = "tuple(received_at, ingest_time, ingest_attempt_id)" // Thứ tự chọn lần ghi đầu.
+	sql := eligibleSelect(append(slices.Clone(searchColumns), "ioc_keys")) + `, cand AS (
     SELECT event_id, time FROM eligible WHERE ` + candidate + `
-), winner AS (
-    -- Lần ghi đầu trên mọi nhóm, như câu lọc của luật.
-    SELECT event_id, argMin(tuple(` + strings.Join(carried, ", ") + `), tuple(received_at, ingest_time, ingest_attempt_id)) AS w
+)`
+	wanted := "cand" // Những sự kiện cần đọc cả raw.
+	source := "(SELECT * FROM matched LIMIT {max:UInt32} BY rule_no)"
+	if slice.Compact {
+		// Chọn sự kiện trước khi đọc raw, bằng cách gộp theo cặp (các khoá khớp, bản cài) và chỉ
+		// giữ vài sự kiện phát sinh mới nhất của mỗi cặp. Bộ nhớ vì vậy theo số cặp, không theo số
+		// sự kiện: gộp theo từng sự kiện thì một IoC khớp vài trăm nghìn lần làm câu vượt trần bộ
+		// nhớ, mà đọc gọn là mức cuối.
+		sql += `, pairs AS (
+    -- Lấy dư gấp ba vì các bản gửi lại của một sự kiện trùng cả time lẫn event_id.
+    SELECT arraySlice(arrayDistinct(groupArraySorted(` + strconv.Itoa(3*compactPerEntity) + `)(tuple(-toUnixTimestamp64Milli(time), event_id))), 1, ` + strconv.Itoa(compactPerEntity) + `) AS best
     FROM eligible
-    WHERE toStartOfTenMinutes(time) IN (SELECT toStartOfTenMinutes(time) FROM cand)
-      AND event_id IN (SELECT event_id FROM cand)
+    WHERE ` + candidate + `
+    GROUP BY agent_id, arraySort(arrayFilter(k -> k IN ` + iocTable + `, ioc_keys))
+), kept AS (
+    -- pick.1 là lượt trong cặp: mỗi cặp một sự kiện trước khi cặp nào được sự kiện thứ hai, trong
+    -- cùng lượt thì mới nhất trước.
+    SELECT tupleElement(pick.2, 2) AS event_id
+    FROM (SELECT arrayJoin(arrayZip(arrayEnumerate(best), best)) AS pick FROM pairs)
+    ORDER BY pick.1, pick.2
+    LIMIT {keep:UInt32}
+)`
+		wanted = "kept"
+		source = "matched" // Đã cắt ở kept; compactCutSQL cắt tiếp theo cỡ phản hồi.
+	}
+	// Thực thể ở kho chỉ dùng để đọc gọn chia lượt giữa các cặp; iocMatches đặt lại thực thể
+	// của từng kết quả.
+	return sql + `, winner AS (
+    -- Lần ghi đầu trên mọi nhóm, như câu lọc của luật.
+    SELECT event_id, argMin(tuple(` + strings.Join(carried, ", ") + `), ` + firstWrite + `) AS w
+    FROM eligible
+    WHERE ` + buckets + `
+      AND event_id IN (SELECT event_id FROM ` + wanted + `)
     GROUP BY event_id
 ), chosen AS (
     SELECT event_id, ` + strings.Join(columns, ", ") + ` FROM winner
@@ -124,8 +165,8 @@ func iocSQL(slice Slice, params map[string]string) string {
     FROM chosen
     -- Áp lại lát trên lần ghi đầu: bản gửi lại của sự kiện cũ không thành sự kiện mới.
     WHERE ` + inScope + ` AND ` + fresh + ` AND notEmpty(ioc_values)
-)` + describeSQL("[toString(agent_id)]", "(SELECT * FROM matched LIMIT {max:UInt32} BY rule_no)",
-		", toUnixTimestamp64Milli(ingest_time) AS ingest_ms, ioc_values", false)
+)` + describeSQL("[toString(agent_id), arrayStringConcat(arraySort(ioc_values), ' ')]", source,
+		", toUnixTimestamp64Milli(ingest_time) AS ingest_ms, ioc_values", slice.Compact)
 }
 
 // iocMatches tách một sự kiện thành các kết quả, mỗi IoC một kết quả. base là kết quả

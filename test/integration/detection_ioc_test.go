@@ -134,6 +134,21 @@ func TestEngineAlertsOnNewIocMatches(t *testing.T) {
 		require.Equal(t, []string{"Chiến dịch X"}, m.IoC.Lists)
 	}
 
+	// Số đo cho biết số IoC đang hiệu lực và số lần khớp theo loại, không mang giá trị IoC
+	// (06.17 mục 10). Bộ đếm tăng sau khi giao dịch commit, có thể sau lúc bản tin lên topic.
+	for kind, want := range map[string]float64{"sha256": 2, "ip": 1} {
+		require.Eventually(t, func() bool {
+			matched, _ := lab.metric(t, "edr_ioc_matches_total", map[string]string{"kind": kind})
+			return matched == want
+		}, 10*time.Second, 100*time.Millisecond, "edr_ioc_matches_total của loại %s", kind)
+		active, ok := lab.metric(t, "edr_ioc_active", map[string]string{"kind": kind})
+		require.True(t, ok, kind)
+		require.InDelta(t, want, active, 0, kind)
+	}
+	unused, ok := lab.metric(t, "edr_ioc_active", map[string]string{"kind": "md5"})
+	require.True(t, ok, "loại chưa có IoC nào vẫn có đường số 0")
+	require.Zero(t, unused)
+
 	// Ghi lại đúng các sự kiện đó, rồi một sự kiện khác làm mốc: chỉ sự kiện mới được báo.
 	store.insertAsSink(t, rows...)
 	marker := uuid.NewString()
@@ -186,4 +201,48 @@ func TestFullIocListDoesNotDelayOtherRules(t *testing.T) {
 	got := byIndicator(t, lab.waitCount(t, ledger.IocRuleID, 1), agent)
 	require.Len(t, got[last], 1)
 	require.Less(t, time.Since(start), 10*time.Second, "IoC khớp tới muộn")
+}
+
+// Một IoC khớp 200.000 sự kiện và một IoC khớp đúng một sự kiện trong cùng một lát: IoC thứ
+// hai vẫn có cảnh báo, IoC ồn chỉ giữ một phần, và luật chạy tiếp chứ không kẹt ở lát quá
+// nặng (06.17 mục 5.4).
+func TestNoisyIocDoesNotSilenceOtherIndicators(t *testing.T) {
+	t.Parallel()
+	store := startEventStore(t, eventStoreOptions{}) // Kho riêng: 200.000 sự kiện không làm chậm test khác.
+	lab := newEngineLab(t, store)
+	lab.seedIocRule(t)
+	stop := lab.start(t)
+	noisy, quiet := randomIP(t), randomIP(t)
+	lab.importIocs(t, "Dịch vụ công cộng", "value", noisy, quiet)
+	// Dừng engine trong lúc ghi: mốc đọc an toàn chỉ chờ INSERT của Event sink, nên câu ghi
+	// bằng tài khoản quản trị bên dưới có thể bị mốc vượt qua trước khi dòng đọc được.
+	stop()
+
+	// Một câu INSERT nên cả 200.000 sự kiện có cùng giờ ghi kho: không lát nào chia nhỏ được
+	// chúng ra, engine phải đọc gọn. Sự kiện số 0 là sự kiện duy nhất của IoC ít gặp, từ Máy
+	// khác.
+	machine, rare := uuid.NewString(), uuid.NewString()
+	store.queryAsAdmin(t, fmt.Sprintf(`INSERT INTO edr.events_raw (event_id, agent_id, group_id, queue_epoch, record_seq, stream, time, received_at, class_uid, severity_id, raw)
+		SELECT lower(hex(SHA256(concat('%[1]s', toString(number))))), if(number = 0, '%[2]s', '%[1]s'), generateUUIDv4(), '%[3]s', number, 'TELEMETRY',
+		  now64(3) - INTERVAL 1 MINUTE, now64(3), 4001, 1,
+		  if(number = 0, '{"dst_endpoint":{"ip":"%[4]s"}}', '{"dst_endpoint":{"ip":"%[5]s"}}')
+		FROM numbers(200001)`, machine, rare, strings.Repeat("0", 32), quiet, noisy))
+	lab.start(t)
+
+	require.Eventually(t, func() bool {
+		return len(byIndicator(t, lab.alerts(t, ledger.IocRuleID), rare)[quiet]) == 1
+	}, 90*time.Second, 500*time.Millisecond, "IoC khớp một lần bị IoC ồn làm im")
+	loud := byIndicator(t, lab.alerts(t, ledger.IocRuleID), machine)[noisy]
+	require.NotEmpty(t, loud, "IoC ồn vẫn có cảnh báo")
+
+	// Phần bị đọc gọn hiện thành khoảng trống chờ người quyết, không thành lỗi của luật.
+	var overflow, failed int
+	require.NoError(t, lab.db.QueryRowContext(t.Context(), `SELECT count(*) FILTER (WHERE reason = 'overflow'),
+		count(*) FILTER (WHERE reason = 'failed') FROM scan_task WHERE rule_id = $1 AND kind = 'gap'`, ledger.IocRuleID).Scan(&overflow, &failed))
+	require.Positive(t, overflow)
+	require.Zero(t, failed)
+
+	// Máy mới đụng tới IoC ồn sau đó vẫn có cảnh báo.
+	late := uuid.NewString()
+	lab.caughtUp(t, ledger.IocRuleID, connectionRow(late, 1, noisy))
 }

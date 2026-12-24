@@ -45,9 +45,14 @@ const (
 	maxBackfillSlice = 6 * time.Hour   // Lát dài nhất của quét bù.
 	quickRead        = 5 * time.Second // Đọc nhanh hơn mức này thì lát kế tiếp dài gấp đôi.
 
-	noisyAlertMatches = 20     // Trần mỗi cảnh báo khi luật đã hết ngân sách ngày (mục 4.2).
-	previewLimit      = 10_000 // Số kết quả nhiều nhất của một lượt chạy thử (mục 3.2).
-	maxScans          = 200    // Số việc quét nhiều nhất Scans trả, để phản hồi không lớn mãi.
+	noisyAlertMatches = 20 // Trần mỗi cảnh báo khi luật đã hết ngân sách ngày (mục 4.2).
+	// iocDailyMatches là số kết quả của một IoC trong một ngày phát hiện, trước khi mỗi cảnh báo
+	// của nó chỉ còn giữ noisyAlertMatches (06.17 mục 5.4). Thấp hơn trần của cả luật nhiều, vì
+	// mọi IoC chung một luật: không có mức này thì một IP công cộng trong danh sách ăn hết phần
+	// của các IoC khác.
+	iocDailyMatches = 5_000
+	previewLimit    = 10_000 // Số kết quả nhiều nhất của một lượt chạy thử (mục 3.2).
+	maxScans        = 200    // Số việc quét nhiều nhất Scans trả, để phản hồi không lớn mãi.
 
 	maxFailures     = 10              // Số lần lỗi liên tiếp trước khi bỏ qua lát và ghi khoảng trống (mục 6.3).
 	maxRuleBackoff  = 5 * time.Minute // Chờ lâu nhất giữa hai lần thử của luật đang chạy. Câu nhận việc coi giờ hẹn xa hơn mức này là đồng hồ PostgreSQL vừa lùi.
@@ -81,6 +86,8 @@ type Ledger struct {
 
 	matches  *prometheus.CounterVec // Kết quả mới đã vào sổ khớp, theo chế độ của luật.
 	failures *prometheus.CounterVec // Lần luật bị tính lỗi, theo mã của FaultCode.
+	// Kết quả mới của luật IoC, theo loại IoC.
+	iocMatches *prometheus.CounterVec
 
 	mu         sync.Mutex      // Giữ unsendable: nhiều goroutine gọi Publish được.
 	unsendable map[string]bool // ID dòng outbox không gửi nữa (outbox.go). Chỉ ở bộ nhớ, để khởi động lại là thử lại.
@@ -105,9 +112,16 @@ func New(db *sql.DB, opts Options) *Ledger {
 			Name: "edr_detection_rule_failures_total",             // Tên số đo mà cảnh báo "luật lỗi liên tục" đọc.
 			Help: "Failed runs charged to a rule, by error code.", // Lời giải thích hiện ở /metrics.
 		}, []string{"code"}), // Nhãn mã lỗi, ít giá trị; thiếu nó thì không biết luật lỗi vì sao.
+		iocMatches: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "edr_ioc_matches_total",                                                // Tên số đo trong 06.17 mục 10.
+			Help: "Matches of indicators newly stored in the ledger, by indicator kind.", // Lời giải thích hiện ở /metrics.
+		}, []string{"kind"}), // Chỉ loại IoC: giá trị làm nhãn thì số đường lên tới 50.000 và lộ danh sách.
 	}
 	for _, mode := range []string{"trial", "alert"} {
 		l.matches.WithLabelValues(mode) // Có mặt với giá trị 0 ngay từ đầu, để lần khớp đầu tiên cũng hiện trong rate().
+	}
+	for _, kind := range IocKinds() {
+		l.iocMatches.WithLabelValues(kind) // Như trên: số 0 có mặt từ đầu.
 	}
 	return l
 }
@@ -116,7 +130,7 @@ func New(db *sql.DB, opts Options) *Ledger {
 // trình. Chúng nằm ở đây vì chỉ giao dịch ghi mới biết kết quả nào thật sự mới và
 // lượt lỗi nào bị tính cho luật.
 func (l *Ledger) Collectors() []prometheus.Collector {
-	return []prometheus.Collector{l.matches, l.failures}
+	return []prometheus.Collector{l.matches, l.failures, l.iocMatches}
 }
 
 // countFailures cộng n lần luật bị tính lỗi với mã code. n bằng 0 thì không làm gì,
