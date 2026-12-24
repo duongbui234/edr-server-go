@@ -317,8 +317,8 @@ func TestStoreQuotaCoversTwoEngines(t *testing.T) {
 
 	// Mỗi bản: mỗi goroutine quét chạy một câu, cộng một câu hỏi mốc an toàn (Store.Horizon
 	// chỉ cho một câu chạy một lúc).
-	perEngine := filterLanes + countLanes + historyLanes + 1
-	require.GreaterOrEqual(t, config.Limit, 2*perEngine)
+	perEngine := filterLanes + countLanes + historyLanes + indicatorLanes + 1
+	require.GreaterOrEqual(t, config.Limit, 2*perEngine+2) // Dư hai: lệnh seed và một câu bị bỏ dở.
 }
 
 // TestForwardRulesWaitForStore kiểm kho chưa lên lúc khởi động không làm mất hai luật

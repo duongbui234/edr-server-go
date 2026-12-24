@@ -1,10 +1,12 @@
 # 06.17 · IoC: nhập, đối chiếu và cảnh báo
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026), chưa viết mã. HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026), đang viết mã. HLD cha là [04.3 mục 9.10–9.11](../03-kien-truc-backend.md). Đối chiếu dùng lại đường quét của [06.16](16-detection-engine-va-luat.md); lý do không gắn nhãn lúc ghi ở [ADR 0013](../adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q13, Q18 (người dùng, 23/12/2026) và Q33–Q37 (người dùng, 24/12/2026) cho Đợt 6 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 12, chờ duyệt.
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt LLD này, gồm cả tám điểm Đ1–Đ8. Dòng này giải quyết phần "chờ duyệt" của dòng trên. Sửa theo: Trạng thái, mục 1.2, việc mở 1. Chưa sửa theo: các tài liệu ở mục 12, sửa ở ticket đầu của Đợt 6.
+
+**Thay đổi 24/12/2026** Review độc lập trước khi viết mã (ticket 38), đối chiếu với mã của Detection engine. Một điểm đổi quyết định đã duyệt, chờ người dùng xem ở PR Đợt 6: (1) Đ8: kết quả đầu tiên của mỗi cảnh báo (IoC, bản cài, cửa sổ) không bao giờ bị bỏ, để trần ngày của cả luật không làm IoC khác im. Còn lại sửa lỗi của bản thảo: (2) tên ràng buộc CHECK cũ của `rule_version` và `lock_timeout` cho migration. (3) `eligible` phải chọn thêm `ioc_keys`. (4) Đổi chế độ và vòng quét rẽ theo ngôn ngữ `ioc`; luật IoC chỉ có Bật và Tạm dừng, không chiếm chỗ trong trần số luật. (5) Khoá loại trùng trong Go gồm cả `scope`, và các câu đọc sổ khớp nhận `alert:%`. (6) `ioc_retro` chỉ dùng cho khoảng lý do `ioc`; lọc phần vừa gỡ chặn; không ghi khoảng `expired`. (7) Sự kiện vào kho sau hạn của IoC không khớp. (8) IPv4 viết trong IPv6, IP có zone và khối `::/96`. (9) Đọc gọn không bao giờ báo quá nặng. (10) Trần số câu của `edr_detection` từ 12 lên 14. (11) Nhập lúc luật tạm dừng thì trang nói rõ đoạn chưa đối chiếu; không tự quét đoạn tạm dừng vì trái Q14. Sửa theo: mục 3.1–3.3, 5.1–5.4, 9, 10, 14 và các tài liệu ở mục 12 (Q33–Q37 đã có sẵn trong kế hoạch). Chưa sửa theo: khối Protobuf của 06.16 mục 10, thêm cùng mã.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -57,7 +59,7 @@ Dòng đầu là tên cột. UTF-8, có hoặc không có BOM; dấu tách `,` h
 
 | Cột | Bắt buộc | Nhận |
 | --- | --- | --- |
-| `value` | Có | Mã băm hex 64, 40 hoặc 32 ký tự; IPv4 hoặc IPv6. Bỏ khoảng trắng hai đầu, mã băm đổi về chữ thường, IP về dạng chuẩn |
+| `value` | Có | Mã băm hex 64, 40 hoặc 32 ký tự; IPv4 hoặc IPv6. Bỏ khoảng trắng hai đầu, mã băm đổi về chữ thường, IP về dạng chuẩn; IPv4 viết trong IPv6 (`::ffff:203.0.113.9`) đổi về IPv4 trước khi kiểm và lưu, đúng như cột ở mục 4 |
 | `type` | Không | `sha256`, `sha1`, `md5`, `ip`. Trống thì suy từ `value`; có mà không khớp với `value` là dòng sai |
 | `severity` | Không | `low`, `medium`, `high`, `critical`. Trống thì mã băm là `high`, IP là `medium` |
 | `expires_at` | Không | `2027-03-31` (hết ngày đó, giờ Việt Nam) hoặc giờ RFC 3339. Trống thì 90 ngày từ lúc nhập |
@@ -74,6 +76,7 @@ Nhập có hai bước trên cùng một RPC: **kiểm** (`dry_run`) không ghi 
 | Có dòng sai | Không nhập dòng nào. Trả 100 lỗi đầu (số dòng, cột, lý do) và tổng số lỗi |
 | IP nội bộ, loopback, link-local, multicast, `0.0.0.0`; mã băm của tệp rỗng (Đ4) | Dòng sai |
 | CIDR, tên miền, URL | Dòng sai, lý do "chưa hỗ trợ loại này" |
+| IPv6 có zone (`fe80::1%eth0`) hay thuộc khối `::/96` | Dòng sai: không sự kiện nào mang dạng đó |
 | Hai dòng cùng `value` sau chuẩn hoá (Đ6) | Gộp: mức độ cao nhất, hạn xa nhất, mô tả của dòng đầu. Đếm trong kết quả |
 | Dòng đã hết hạn (Đ6) | Nhận nhưng không có hiệu lực. Đếm trong kết quả |
 | Giá trị nằm trong danh sách loại trừ | Nhận nhưng không có hiệu lực. Đếm trong kết quả |
@@ -141,13 +144,16 @@ CREATE TABLE ioc_retro (
 ALTER TABLE alert_group ADD COLUMN ioc jsonb;
 
 -- Luật hệ thống "Đối chiếu IoC" có ngôn ngữ riêng và không có câu truy vấn.
--- NOT VALID rồi VALIDATE: không giữ khoá chặn ghi trong lúc kiểm dòng cũ.
+-- NOT VALID rồi VALIDATE: không giữ khoá chặn ghi trong lúc kiểm dòng cũ. Tên ràng
+-- buộc cũ là tên thật trên PostgreSQL: tên rule_version_check đã thuộc CHECK cột
+-- version của bảng rule, nên CHECK "language = 'none'" của rule_version mang hậu tố 1.
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE rule_version DROP CONSTRAINT rule_version_language_check;
 ALTER TABLE rule_version ADD CONSTRAINT rule_version_language_check CHECK (language IN ('pipe', 'sql', 'none', 'ioc')) NOT VALID;
 ALTER TABLE rule_version VALIDATE CONSTRAINT rule_version_language_check;
-ALTER TABLE rule_version DROP CONSTRAINT rule_version_check;
-ALTER TABLE rule_version ADD CONSTRAINT rule_version_check CHECK ((language IN ('none', 'ioc')) = (query = '')) NOT VALID;
-ALTER TABLE rule_version VALIDATE CONSTRAINT rule_version_check;
+ALTER TABLE rule_version DROP CONSTRAINT rule_version_check1;
+ALTER TABLE rule_version ADD CONSTRAINT rule_version_language_query_check CHECK ((language IN ('none', 'ioc')) = (query = '')) NOT VALID;
+ALTER TABLE rule_version VALIDATE CONSTRAINT rule_version_language_query_check;
 
 REVOKE ALL ON ioc_list, ioc_entry, ioc_exclusion, ioc_retro FROM PUBLIC, detection_engine_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ioc_list, ioc_entry, ioc_exclusion TO detection_engine_runtime;
@@ -230,14 +236,17 @@ Lệnh `seed` tạo luật **"Đối chiếu IoC"**: nguồn `system`, ngôn ng�
 
 | Phần của 06.16 | Với luật IoC |
 | --- | --- |
-| Làn chạy | Goroutine riêng. Làn luật lọc và luật đếm chỉ nhận `language = 'pipe'`, để IoC và luật SOC không kéo chậm nhau |
+| Làn chạy | Goroutine riêng. Làn luật lọc và luật đếm bỏ `language = 'ioc'` ở cả việc dẫn đầu lẫn phần còn lại của lô, để IoC và luật SOC không kéo chậm nhau |
 | Danh sách | Nạp từ PostgreSQL khi `change_seq` đổi, giữ trong bộ nhớ (50.000 IoC khoảng 10 MB). Đọc `change_seq` trước rồi mới đọc danh sách: danh sách đổi ở giữa thì `change_seq` lệch lúc ghi và lát được đọc lại |
-| IoC nào áp cho lát | `expires_at` sau đầu lát. Dịch vụ dừng 2 giờ thì IoC hết hạn trong lúc đó vẫn được đối chiếu với sự kiện trước hạn |
+| IoC nào áp cho lát | Nạp mọi IoC chưa thu hồi, chưa bị loại trừ, kể cả đã hết hạn. Lát dùng IoC có `expires_at` sau đầu lát, và mỗi kết quả còn đòi `ingest_time` của sự kiện trước `expires_at`. Dịch vụ dừng 2 giờ thì IoC hết hạn trong lúc đó vẫn được đối chiếu với sự kiện trước hạn, không khớp sự kiện sau hạn |
 | Danh sách rỗng | Không hỏi kho, chỉ dời mốc |
-| Chế độ | Đổi được như luật hệ thống khác. Chạy thử trên dữ liệu cũ và nhân bản không áp dụng |
-| Đối chiếu lùi | Việc `gap` lý do `ioc`, chạy ở goroutine quét bù, chỉ với các giá trị trong `ioc_retro` còn hiệu lực. Không ghi `expired` cho phần quá hạn lưu, vì 7 ngày là mức tối đa chứ không phải cam kết đủ 7 ngày. Không tính vào "còn X giờ chưa quét" |
+| Chế độ | Chỉ Bật cảnh báo và Tạm dừng. Không Chạy thử, không chạy thử trên dữ liệu cũ, không nhân bản. Đổi chế độ, quét mới và quét bù rẽ theo ngôn ngữ: luật không có câu truy vấn để dịch, không rẽ thì tạm dừng xong không bật lại được |
+| Trần số luật | Không chiếm chỗ trong trần luật lọc đang chạy |
+| Quá hạn lưu | Không ghi khoảng `expired` cho luật này, ở vòng quét lẫn lượt dọn |
+| Gỡ chặn sau khôi phục | Khoảng `released` của luật IoC bắt đầu từ 7 ngày trước, không từ lúc bật luật: việc đối chiếu lùi đã xét cả phần trước đó |
+| Đối chiếu lùi | Việc `gap` lý do `ioc`, chạy ở goroutine quét bù, chỉ với các giá trị trong `ioc_retro` còn hiệu lực. Khoảng trống lý do khác của luật này (lỗi, quá trần, gỡ chặn, tạm dừng, quét lại) dùng cả danh sách đang hiệu lực. Khoảng `overflow` sinh ra từ việc đối chiếu lùi chép các dòng `ioc_retro` của việc mẹ. Không ghi `expired` cho phần quá hạn lưu, vì 7 ngày là mức tối đa chứ không phải cam kết đủ 7 ngày. Không tính vào "còn X giờ chưa quét" |
 
-Số câu một instance chạy cùng lúc ở kho tăng từ 5 lên 6. Trần 12 câu của `edr_detection` vẫn đủ cho hai instance.
+Số câu một instance chạy cùng lúc ở kho tăng từ 5 lên 6, nên trần của `edr_detection` tăng từ 12 lên 14 để hai instance còn chỗ cho lệnh `seed` và câu bị bỏ dở.
 
 ### 5.2 Câu đối chiếu
 
@@ -269,6 +278,8 @@ FROM hit
 LIMIT {max:UInt32} -- 5.001: dư một dòng để biết vượt trần.
 ```
 
+`eligible` của `internal/eventread` chọn `e.*`, không gồm cột `MATERIALIZED`, nên câu này phải thêm `ioc_keys` vào danh sách cột chọn riêng. Lượt quét bù phần vừa gỡ chặn lọc thêm đúng các khoảng đó, như câu lọc của 06.16 mục 4.6.
+
 Kết quả kèm thêm **các giá trị đầy đủ** lấy lại từ `raw` bằng đúng biểu thức ở mục 4 trước bước `halfMD5`, và các đối tượng như 06.16 mục 4.4. Detection engine so từng giá trị với danh sách trong bộ nhớ; chỉ giá trị trùng nguyên văn mới là khớp.
 
 Đo trên dữ liệu tổng hợp, 50.000 IoC:
@@ -289,14 +300,17 @@ Một cặp **(sự kiện, IoC)** là một kết quả. Một sự kiện kế
 
 Riêng mã băm, mỗi sự kiện chỉ tính **một** kết quả, ưu tiên SHA-256, SHA-1, MD5 (Đ3). Danh sách của hãng thường ghi cả ba mã băm của cùng một tệp; tính cả ba thì mỗi tệp thành ba cảnh báo.
 
-**Bỏ trùng phải theo cả IoC.** Sổ khớp của 06.16 có khoá (luật, scope, sự kiện). Mọi IoC chung một luật, nên giữ nguyên khoá đó thì một sự kiện đã báo vì IP xấu sẽ không bao giờ báo được mã băm xấu nhập sau. Luật IoC vì vậy ghi `scope` là `alert:<giá trị>` hoặc `trial:<giá trị>` thay cho `alert`, `trial`. Bảng không đổi; những câu của `ledger` nhận một `scope` cho cả lô phải nhận `scope` theo từng dòng.
+**Bỏ trùng phải theo cả IoC.** Sổ khớp của 06.16 có khoá (luật, scope, sự kiện). Mọi IoC chung một luật, nên giữ nguyên khoá đó thì một sự kiện đã báo vì IP xấu sẽ không bao giờ báo được mã băm xấu nhập sau. Luật IoC vì vậy ghi `scope` là `alert:<giá trị>` hoặc `trial:<giá trị>` thay cho `alert`, `trial`. Bảng không đổi; những câu của `ledger` nhận một `scope` cho cả lô phải nhận `scope` theo từng dòng. Khoá loại trùng trong Go cũng phải gồm `scope` (câu chèn trả lại `scope`), và các câu đọc sổ khớp đang lọc `scope IN ('alert', 'trial')` phải nhận thêm `alert:%`.
 
 ### 5.4 Giới hạn khi một IoC quá ồn
 
-Trần của 06.16 mục 4.2 (1.000 một cảnh báo, 50.000 và 100.000 một luật một ngày) giữ nguyên, nhưng cả nghìn IoC chung một luật nên cần thêm một mức (Đ8): **một IoC quá 5.000 kết quả trong một ngày phát hiện thì mỗi cảnh báo của nó chỉ giữ thêm tới 20 kết quả**. Máy mới đụng tới IoC đó vẫn có cảnh báo; các IoC khác không bị ảnh hưởng.
+Trần của 06.16 mục 4.2 (1.000 một cảnh báo, 50.000 và 100.000 một luật một ngày) giữ nguyên, nhưng cả nghìn IoC chung một luật nên cần thêm hai mức:
 
-- Số đếm riêng từng IoC là dòng `rule_day` có `scope = 'alert:<giá trị>'`. Dòng `scope = 'alert'` vẫn là số của cả luật, nên trang Luật không đổi. Quét bù cũng cộng vào số riêng của IoC, vì mức này chỉ giảm chi tiết chứ không làm im lặng.
-- Lát quá nặng thì chia đôi như 06.16. Đọc gọn giữ 5 sự kiện mới nhất cho mỗi cặp (IoC, bản cài), đặt `LIMIT 5 BY key, agent_id` ở bước cuối.
+- **Một IoC quá 5.000 kết quả trong một ngày phát hiện thì mỗi cảnh báo của nó chỉ giữ thêm tới 20 kết quả** (Đ8). Máy mới đụng tới IoC đó vẫn có cảnh báo.
+- **Kết quả đầu tiên của mỗi cảnh báo (IoC, bản cài, cửa sổ) không bao giờ bị bỏ**, ở quét mới lẫn quét lùi, kể cả khi luật đã qua trần ngày. Không có mức này thì một IoC rất ồn ăn hết trần 100.000 chung và mọi IoC khác im tới hết ngày. **Đề xuất của người viết, chưa chốt**: đổi so với Đ8 đã duyệt.
+
+- Số đếm riêng từng IoC là dòng `rule_day` có `scope = 'alert:<giá trị>'`. Dòng `scope = 'alert'` ở `rule_day` và `rule_day_group` vẫn là số của cả luật, nên trang Luật không đổi. Quét bù cũng cộng vào số riêng của IoC, vì mức này chỉ giảm chi tiết chứ không làm im lặng.
+- Lát quá nặng thì chia đôi như 06.16. Đọc gọn giữ 5 sự kiện mới nhất cho mỗi cặp (IoC, bản cài), đặt `ORDER BY time DESC` và `LIMIT 5 BY key, agent_id` ở bước cuối, kèm trần số dòng và số byte. Vượt trần thì cắt và đánh dấu chưa đủ, không báo quá nặng: lát đã đọc gọn là mức cuối, báo lỗi thì luật đứng yên ở đó.
 
 ## 6. Cảnh báo
 
@@ -397,7 +411,7 @@ Trang `/ioc`, ba phần: **Danh sách**, **IoC**, **Loại trừ**. Read-only th
 | Lệnh `seed` chưa chạy nên chưa có luật "Đối chiếu IoC" | Từ chối nhập, 503 `IOC_NOT_READY`. Nhập được mà không ai đối chiếu thì SOC tưởng đã được canh |
 | ClickHouse dừng lúc nhập | Vẫn nhập được: nhập không hỏi kho. Đối chiếu tiếp khi kho chạy lại |
 | Detection engine dừng giữa đối chiếu lùi | Bản khác nhận lại sau 2 phút, tiếp từ lát dở; sổ khớp bỏ phần đã báo |
-| Luật "Đối chiếu IoC" đang tạm dừng | Vẫn nhập được. Trang IoC cảnh báo rõ là IoC chưa được đối chiếu. Đối chiếu lùi chờ tới khi luật chạy lại |
+| Luật "Đối chiếu IoC" đang tạm dừng | Vẫn nhập được. Trang IoC cảnh báo rõ là IoC chưa được đối chiếu. Đối chiếu lùi chờ tới khi luật chạy lại. Đoạn tạm dừng thành khoảng trống `paused` chờ người quyết có quét bù không (Q14), và trang IoC nói rõ đoạn đó chưa đối chiếu |
 | Thu hồi khi đối chiếu lùi đang chạy | Lát đang đọc bị bỏ và đọc lại không có giá trị đó |
 
 Lượt dọn mỗi giờ xoá dòng `ioc_entry` hết hạn quá 30 ngày. Danh sách rỗng vẫn giữ. `ioc_retro` xoá theo việc quét.
@@ -406,7 +420,7 @@ Lượt dọn mỗi giờ xoá dòng `ioc_entry` hết hạn quá 30 ngày. Danh
 
 Không có biến môi trường mới; các trần là hằng trong hợp đồng, như trần số luật. Số đo: `edr_ioc_active{kind}`, `edr_ioc_matches_total{kind}`, `edr_ioc_retro_remaining_seconds`, cùng các số đo quét có sẵn với nhãn làn `ioc`. Không số đo nào mang giá trị IoC làm nhãn.
 
-**Thứ tự triển khai:** Alert Management; migration ClickHouse `00004`; migration PostgreSQL `00006`; mọi bản Detection engine; lệnh `seed` tạo luật; Identity & Access; API Gateway cùng Console. `seed` phải chạy sau khi không còn bản Detection engine cũ: bản cũ không hiểu ngôn ngữ `ioc`, sẽ tính luật là lỗi và tạo khoảng trống.
+**Thứ tự triển khai:** Alert Management; nạp `users.d` mới của ClickHouse (trần 14 câu); migration ClickHouse `00004`; migration PostgreSQL `00006`; mọi bản Detection engine; lệnh `seed` tạo luật; Identity & Access; API Gateway cùng Console. `seed` phải chạy sau khi không còn bản Detection engine cũ: bản cũ không hiểu ngôn ngữ `ioc`, sẽ tính luật là lỗi và tạo khoảng trống.
 
 **Đường lùi:** tạm dừng luật "Đối chiếu IoC" trước, rồi mới lùi Detection engine. Bảng, cột để lại không ảnh hưởng bản cũ.
 
@@ -454,6 +468,7 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 | --- | --- | --- | --- | --- |
 | 1 | **Tám điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 24/12/2026): duyệt cả tám. | Mục 1.2 | Người dùng | Trước khi chia ticket |
 | 2 | **Danh sách thật lớn cỡ nào.** Trần 50.000 IoC là quyết định, chưa phải số đo từ nguồn thật. Mỗi giây gửi 400 KB khoá tới kho khi danh sách đầy. | 04.3 việc mở 11 | Người dùng | Trước Phase 5 |
+| 3 | **Không bỏ kết quả đầu của mỗi cảnh báo IoC** (mục 5.4). **Đã đưa vào bản nháp, chưa chốt**: đổi so với Đ8 đã duyệt. | Review trước khi viết mã (ticket 38) | Người dùng | Khi duyệt PR Đợt 6 |
 
 ## 15. Kiểm tra bản nháp
 
@@ -462,4 +477,9 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 - `ALTER TABLE` ở mục 4 chạy hai lần không lỗi trên một bảng chép từ `events`. `halfMD5('203.0.113.9')` bằng giá trị tính ngoài ClickHouse từ MD5.
 - Bản nháp của câu đối chiếu, cùng cấu trúc với mục 5.2, chạy với 50.000 khoá gửi dạng bảng tạm. Tài khoản `edr_detection` (chỉ đọc) gửi được bảng tạm; số đo 83 phút trở xuống ở mục 5.2 lấy bằng tài khoản quản trị, không có trần 2 luồng. Đọc gọn 83 phút với một IoC ồn dùng 459 MiB ở tài khoản quản trị, sát trần 512 MiB; phải đo lại bằng `edr_detection`.
 
-**Chưa chạy:** mọi SQL của PostgreSQL (mục 3.3, 3.4), câu ở mục 5.2 nguyên văn sau khi rút gọn cột, Protobuf của mục 7. Tên hai ràng buộc `rule_version_language_check` và `rule_version_check` suy từ quy tắc đặt tên của PostgreSQL, cần đối chiếu với database thật.
+**Đã chạy ở ticket 38 (24/12/2026)**, bằng test tích hợp của Detection engine trên PostgreSQL 16:
+
+- Lược đồ ở mục 3.3 (migration `00006_ioc.sql`). Hai ràng buộc cũ của `rule_version` tên là `rule_version_language_check` và `rule_version_check1`.
+- Thao tác nhập ở mục 3.4, gồm việc đối chiếu lùi; Protobuf của ba RPC đọc và nhập (khối ở 06.16 mục 10).
+
+**Chưa chạy:** SQL của thu hồi, loại trừ và xoá (mục 3.4), câu ở mục 5.2 nguyên văn sau khi rút gọn cột, Protobuf của các RPC còn lại ở mục 7.

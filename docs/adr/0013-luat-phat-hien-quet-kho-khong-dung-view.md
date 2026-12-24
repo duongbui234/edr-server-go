@@ -8,6 +8,8 @@ Từ 04.3 v0.14, luật chỉ đọc. Detection engine quét phần mới của 
 
 **Mở rộng 23/12/2026** (người dùng, grill Phase 3, Q13): IoC cũng đối chiếu bằng lượt quét, không gắn nhãn trong lần ghi. Lý do như trên: bảng tra IoC nằm trong view ghi mà lỗi thì mọi lần ghi sự kiện dừng theo.
 
+**Mở rộng 24/12/2026** (người dùng, duyệt [LLD 06.17](../06-thiet-ke-chi-tiet/17-ioc.md) Đ1): danh sách IoC đang hiệu lực nằm ở PostgreSQL của Detection engine và đi kèm câu truy vấn dưới dạng bảng tạm của lượt hỏi đó. Đặt ở ClickHouse thì Detection engine phải có quyền ghi vào kho, điều mục Considered Options bên dưới đã tránh. Đổi lại, mỗi giây một lượng khoá đi qua mạng, tới 400 KB khi danh sách đầy.
+
 ## Considered Options
 
 - **Giữ view, bật thiết lập bỏ qua lỗi của view.** Thiết lập này áp cho mọi view của lần `INSERT`, kể cả view ghi chính. Sự kiện hỏng sẽ mất mà không ai biết.

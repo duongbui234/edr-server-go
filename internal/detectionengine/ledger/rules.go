@@ -106,7 +106,7 @@ SELECT r.rule_id, r.source, r.name, r.mode, coalesce(r.resume_mode, ''), r.versi
   -- range_agg gộp các đoạn chồng nhau thành một, nên một phút thiếu vì hai lý do vẫn là một phút.
   (SELECT coalesce(floor(sum(extract(epoch FROM upper(part) - lower(part)))), 0)::bigint FROM unnest((
      SELECT range_agg(tstzrange(g.scan_from, g.scan_to)) FROM scan_task g
-     WHERE g.rule_id = r.rule_id AND g.kind = 'gap' AND g.state = ANY($2::text[]) AND g.reason <> 'manual')) AS part),
+     WHERE g.rule_id = r.rule_id AND g.kind = 'gap' AND g.state = ANY($2::text[]) AND g.reason NOT IN ('manual', 'ioc'))) AS part),
   -- Người xem được mọi nhóm ($4) lấy số tổng; người khác chỉ cộng các nhóm được cấp ($5), để không đọc
   -- được số của nhóm khác bằng cách thử luật hẹp rồi xem số đếm (06.16 mục 11).
   CASE WHEN $4::boolean THEN coalesce(d.matches, 0)

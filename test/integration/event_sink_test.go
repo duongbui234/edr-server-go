@@ -538,9 +538,9 @@ func sharedStoreUsers() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	const limit = "<max_concurrent_queries_for_user>12</max_concurrent_queries_for_user>"
+	const limit = "<max_concurrent_queries_for_user>14</max_concurrent_queries_for_user>"
 	if strings.Count(string(content), limit) != 1 {
-		return "", errors.New("edr-users.xml không còn đúng một trần 12 của edr_detection")
+		return "", errors.New("edr-users.xml không còn đúng một trần 14 của edr_detection")
 	}
 	return strings.Replace(string(content), limit, "<max_concurrent_queries_for_user>200</max_concurrent_queries_for_user>", 1), nil
 }

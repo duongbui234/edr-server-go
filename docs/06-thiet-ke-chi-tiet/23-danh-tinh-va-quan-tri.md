@@ -86,6 +86,8 @@
 
 **Thay đổi 24/12/2026** Ticket 37 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo code review cuối Đợt 5; **đề xuất của người viết, chưa chốt**. (1) `EventCounts` thêm `from = 6`, `to = 7`: khoảng đã đếm, để mở một nhóm thì tìm đúng khoảng đó cả khi người dùng không chọn giờ. Sửa theo: mục 3 (khối Protobuf Event Search), [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md). Chưa sửa theo: không.
 
+**Thay đổi 24/12/2026** Theo [LLD 17](17-ioc.md) đã duyệt (người dùng, 24/12/2026, Q37). (1) Hai hành động `ioc.read` và `ioc.write`. (2) Tám tuyến `/ioc`. Sửa theo: mục 1.2, 3. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -149,6 +151,8 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 3 · Sửa luật, đổi chế độ, quét lại | `rules.write` | Có | Có | Không |
 | Phase 3 · Lưu, sửa, chia sẻ, xoá truy vấn đã lưu | `saved_queries.write` | Có | Có | Không |
 | Phase 3 · Xuất sự kiện ra CSV, JSONL | `events.export` | Có | Có | Không |
+| Phase 3 · Xem danh sách IoC, IoC, danh sách loại trừ | `ioc.read` | Có | Có | Có |
+| Phase 3 · Nhập, thu hồi, loại trừ IoC, xoá danh sách | `ioc.write` | Có | Có | Không |
 | Phase 3 · Xem, tìm bản ghi kiểm toán | `audit.read` | Có | Không | Không |
 | Phase 3 · Xuất bản ghi kiểm toán | `audit.export` | Có | Không | Không |
 
@@ -240,6 +244,7 @@ Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho 
 
 Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts`, `GET /alerts/summary`, `GET /alerts/{alert_id}`, `POST /alerts/status`, `POST /alerts/export` (`alerts.export`, Administrator và SOC Analyst, có CSRF); sự kiện của cảnh báo bằng `events.read`: `GET /alerts/{alert_id}/events`, `GET /alerts/{alert_id}/matches`; đọc luật bằng `rules.read` (ba vai trò): `GET /rules`, `GET /rules/{rule_id}`, `GET /rules/{rule_id}/scans`, `GET /scans/{scan_id}/matches`; trang Kiểm toán bằng `audit.read` (chỉ Administrator, mục 8.7): `GET /audit`; ghi luật bằng `rules.write` (Administrator và SOC Analyst, có CSRF): `POST /rules`, `POST /rules/check`, `POST /rules/{rule_id}/versions`, `POST /rules/{rule_id}/mode`, `POST /rules/{rule_id}/previews`, `POST /rules/{rule_id}/rescans`, `POST /scans/{scan_id}/cancel`, `POST /scans/{scan_id}/resolve`. Phần chung với các tuyến khác:
 
+- IoC (Phase 3, Đợt 6): `GET /ioc/lists`, `GET /ioc/entries`, `GET /ioc/exclusions` (`ioc.read`); `POST /ioc/imports`, `POST /ioc/revoke`, `POST /ioc/exclusions`, `DELETE /ioc/exclusions/{value}`, `DELETE /ioc/lists/{list_id}` (`ioc.write`, có CSRF). `POST /ioc/imports` nhận thân `text/csv` tối đa 3 MiB. Tham số và mã lỗi ở [LLD 17 mục 7](17-ioc.md#7-hợp-đồng-quyền-và-kiểm-toán).
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
 - `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Tuyến tìm, truy vấn đã lưu và xuất tệp cũng nhận tối đa 64 KiB. Các tuyến khác giữ mức 8 KiB.
