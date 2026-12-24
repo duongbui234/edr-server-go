@@ -103,6 +103,9 @@ func TestPreviewContinuesAfterTheEngineRestarts(t *testing.T) {
 	t.Parallel()
 	store := requireEventSink(t).store
 	lab := newEngineLab(t, store)
+	// Luật chuyển thẳng đọc phát hiện của mọi Máy trong kho dùng chung. Một phát hiện do test
+	// khác ghi làm chúng kẹt ở khoá bên dưới trước lượt thử, và test tưởng lượt thử đã kẹt.
+	lab.pauseForwardRules(t)
 	stop := lab.start(t)
 	client, actor := lab.previewClient(t)
 	agent := uuid.NewString()
