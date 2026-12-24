@@ -1,12 +1,14 @@
 # LLD luồng 9.9 · Tra cứu nâng cao
 
-**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6) đã có mã; truy vấn đã lưu, xuất tệp và cây tiến trình chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Cột tách riêng (mục 3), tìm và đếm bằng câu truy vấn (mục 4–6), truy vấn đã lưu (mục 7) đã có mã; xuất tệp và cây tiến trình chưa. HLD cha là [04.3 mục 9.9](../03-kien-truc-backend.md). Phần đã có từ Phase 2 (bộ lọc, chi tiết sự kiện, Tình trạng thu thập) nằm ở [06.23 mục 3](23-danh-tinh-va-quan-tri.md) và không đổi. Hợp đồng đọc kho ở [06.4 mục 5](04-luoc-do-su-kien.md).
 
 **Thay đổi 24/12/2026** Bản đầu, viết theo Q27–Q32 (người dùng, 24/12/2026) cho Đợt 5 của Phase 3. Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt LLD này, gồm cả bảy điểm Đ1–Đ7; Đ1 thay phần "quá 30 giây thì chỉ báo lỗi" của Q28. Dòng này giải quyết phần "chờ duyệt" của dòng trên. Sửa theo: Trạng thái, mục 1.1, 1.2, 5.2, việc mở 1; Q28 trong kế hoạch. Chưa sửa theo: các tài liệu còn lại ở mục 14, sửa ở ticket đầu của Đợt 5.
 
 **Thay đổi 24/12/2026** Review độc lập trước khi viết mã (ticket 29), không đổi quyết định nào ở mục 1. (1) Tám cột mới phải có cả trong danh sách `carried` của câu quét, không thì luật phát hiện lỗi (mục 3). (2) Đếm chỉ bỏ trùng các sự kiện có dòng khớp; bản trước bỏ trùng mọi sự kiện nên đếm khoảng dài luôn quá hạn (mục 6). (3) Phân trang theo giờ nhận áp lại cả cận khoá của lô, không thì mất sự kiện (mục 5.1). (4) Huỷ câu khi hết giờ bằng `max_execution_time` gửi theo từng câu; đóng kết nối không dừng được câu qua HTTPS. Đóng việc mở 3 (mục 5.2). (5) Cursor là khoá cuối đã xử lý xong, để **Tìm tiếp** không lặp (mục 5.2, 5.3). (6) Ghép ô lọc vào câu thì đóng ngoặc phần của người dùng; bấm một nhóm thì lọc đúng giá trị, không ghép chữ (mục 4, 6). (7) Trần 4 MiB của phản hồi kho (mục 6, 8.3). (8) Worker xuất: gia hạn theo từng mảnh, `started_at`, đếm lần nhận lại, lỗi vĩnh viễn, `EXPORT_STALE`, hạn ghi khi tải, mốc dữ liệu theo đồng hồ kho, giới hạn khi gửi đồng thời (mục 8). (9) Sự kiện không gắn tiến trình, tầng quá 1.000 ứng viên (mục 9). (10) Trần thân yêu cầu; thiếu PostgreSQL thì truy vấn đã lưu và xuất tệp trả 503 (mục 10). Sửa theo: mục 3, 4, 5, 6, 7, 8, 9, 10, 13, 16, 17 và các tài liệu ở mục 14 trừ 06.1 cùng `lab/mtls/uplink.proto`. Chưa sửa theo: hai tài liệu đó, sửa cùng mã ở ticket 36.
+
+**Thay đổi 24/12/2026** Ticket 32 (truy vấn đã lưu), không đổi quyết định nào ở mục 1; ba điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 5. (1) `SaveQuery` trả `SaveQueryResponse { saved }` thay cho `SavedQuery`: quy tắc `RPC_RESPONSE_STANDARD_NAME` của `buf lint`. (2) `DELETE` gửi số bản ở `?version=`. (3) Danh sách quá 3,5 MiB chữ thì cắt phần truy vấn của người khác và báo `truncated`, để không vượt trần 4 MiB của một message gRPC. Sửa theo: mục 7, 10; 06.23 mục 3; 04.3 mục 9.9.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -223,6 +225,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON saved_query TO event_search_runtime;
 - **Chạy truy vấn chia sẻ là chạy câu chữ của nó bằng quyền của người chạy.** Phạm vi nhóm Máy của người lưu không đi theo.
 - Người khác chỉ thấy truy vấn `shared`. Truy vấn riêng của người khác trả `NOT_FOUND`, kể cả với Administrator. Sửa, xoá truy vấn chia sẻ: chủ hoặc Administrator (Đ7). Administrator bỏ chia sẻ thì truy vấn trở lại riêng của chủ.
 - Tạo, sửa, xoá, chia sẻ đều ghi kiểm toán trong cùng giao dịch.
+- Danh sách trả truy vấn của người xem trước. Tổng chữ quá 3,5 MiB thì cắt phần của người khác và đặt `truncated`; trang nói rõ danh sách chỉ hiện một phần.
 
 ## 8. Xuất tệp
 
@@ -421,7 +424,7 @@ Máy cài lại Agent là một bản cài khác; cây không đi qua ranh giớ
 | `POST /events/search` | `events.read`, có CSRF | Thân `query`, `from`, `to`, `time_basis`, `agent_id`, `class_uid`, `limit`, `cursor`, `group` (`field`, `value`; vắng `value` là nhóm không có trường). Trả danh sách hoặc bảng đếm. Dùng POST vì câu dài tới 8.192 ký tự |
 | `GET /events/{event_id}/process-tree?event_time=` | `events.read` | Cây của mục 9 |
 | `GET /saved-queries` | `events.read` | Của mình và được chia sẻ |
-| `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` | `saved_queries.write`, có CSRF | `PUT`, `DELETE` kèm `version`; lệch thì 409 `SAVED_QUERY_CHANGED` |
+| `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` | `saved_queries.write`, có CSRF | `PUT` gửi `version` trong thân, `DELETE` gửi ở `?version=`; lệch thì 409 `SAVED_QUERY_CHANGED`. Trùng tên: 409 `SAVED_QUERY_NAME_TAKEN`; quá 100: 409 `SAVED_QUERY_LIMIT` |
 | `GET /events/exports` | `events.export` | Việc của mình trong 24 giờ |
 | `POST /events/exports` | `events.export`, có CSRF | Tạo việc |
 | `POST /events/exports/{id}/cancel` | `events.export`, có CSRF | Huỷ việc chưa xong, hoặc xoá tệp |
@@ -442,7 +445,7 @@ Kiểm toán: `events.search` (câu, khoảng giờ, số dòng), `events.proces
 rpc SearchEvents(SearchEventsRequest) returns (SearchEventsResponse);           // Tìm hoặc đếm, tuỳ câu.
 rpc GetProcessTree(GetProcessTreeRequest) returns (GetProcessTreeResponse);
 rpc ListSavedQueries(ListSavedQueriesRequest) returns (ListSavedQueriesResponse);
-rpc SaveQuery(SaveQueryRequest) returns (SavedQuery);                           // query_id rỗng: tạo mới.
+rpc SaveQuery(SaveQueryRequest) returns (SaveQueryResponse);                    // query_id rỗng: tạo mới.
 rpc DeleteSavedQuery(DeleteSavedQueryRequest) returns (DeleteSavedQueryResponse);
 rpc CreateExport(CreateExportRequest) returns (ExportJob);
 rpc ListExports(ListExportsRequest) returns (ListExportsResponse);

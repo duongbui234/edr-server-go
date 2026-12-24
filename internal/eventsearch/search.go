@@ -214,9 +214,7 @@ func newSearchQuery(req *es.SearchEventsRequest, now time.Time) (searchQuery, er
 		q.bucket = &eventread.BucketFilter{By: by, Value: group.Value}
 	} else if field := parsed.GroupBy(); field != "" {
 		if q.TimeBasis == "received" {
-			return searchQuery{}, invalidQuery(q.Query, []pipe.Problem{
-				parsed.StatsProblem(q.Query, "chỉ đếm được theo giờ phát sinh: đổi mốc thời gian sang giờ phát sinh"),
-			})
+			return searchQuery{}, statsNeedsOccurred(q.Query, parsed)
 		}
 		by, err := pipe.GroupingBy(field)
 		if err != nil || cursor != "" { // Bảng đếm không chia trang.
@@ -253,6 +251,13 @@ func compileSearch(query string) (pipe.Query, *pipe.Program, error) {
 		return pipe.Query{}, nil, status.Error(codes.InvalidArgument, "truy vấn không dùng được")
 	}
 	return parsed, &program, nil
+}
+
+// statsNeedsOccurred là lỗi của câu đếm đi với giờ nhận, chỉ vào phần stats của query.
+func statsNeedsOccurred(query string, parsed pipe.Query) error {
+	return invalidQuery(query, []pipe.Problem{
+		parsed.StatsProblem(query, "chỉ đếm được theo giờ phát sinh: đổi mốc thời gian sang giờ phát sinh"),
+	})
 }
 
 // invalidQuery dựng lỗi của một câu sai, vị trí tính bằng byte của query.

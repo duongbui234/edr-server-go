@@ -213,3 +213,103 @@ test("đếm quá nhiều nhóm thì báo lỗi kèm gợi ý, không hiện s�
   await expect(page.getByRole("region", { name: "Bảng đếm" })).toHaveCount(0);
   await expect(page.getByRole("row")).toHaveCount(0);
 });
+
+// Một truy vấn đã lưu như API trả.
+const savedItem = (over: object) => ({
+  query_id: "0b6c7a2e-5b8e-4f61-9a43-1c2d3e4f5a6b", owner_name: "an", mine: true, name: "Đăng nhập lỗi",
+  query: "status_id = 2", range_seconds: 604_800, time_basis: "event", shared: false, version: 1,
+  updated_at: "2026-12-24T07:00:00.000Z", ...over,
+});
+const theirs = savedItem({
+  query_id: "3f0d5a1b-7c2e-4a9d-8b6f-2e1c4d5a6b7c", owner_name: "binh", mine: false, name: "Tải tệp bằng certutil",
+  query: 'process.name="certutil.exe"', range_seconds: 3_600, shared: true,
+});
+const savedPaths = /\/api\/v1\/saved-queries(\/|\?|$)/;
+
+test("lưu câu đang xem cùng bộ lọc, mở truy vấn của đội, sửa và xoá", async ({ page }) => {
+  await authenticate(page, "soc_analyst");
+  const searched: { query: string; from: string; to: string }[] = [];
+  await page.route("**/api/v1/events/search", (route) => {
+    searched.push(route.request().postDataJSON());
+    return route.fulfill({ json: found([]) });
+  });
+  const writes: { method: string; url: string; body: unknown; csrf?: string }[] = [];
+  let items = [theirs];
+  await page.route(savedPaths, (route) => {
+    const request = route.request();
+    if (request.method() === "GET") return route.fulfill({ json: { items, truncated: false } });
+    writes.push({ method: request.method(), url: request.url(), body: request.postDataJSON(), csrf: request.headers()["x-csrf-token"] });
+    if (request.method() === "POST") {
+      items = [savedItem({ name: "Lỗi gần đây" }), theirs];
+      return route.fulfill({ status: 201, json: items[0] });
+    }
+    if (request.method() === "PUT") return route.fulfill({ status: 409, json: { code: "SAVED_QUERY_CHANGED" } });
+    items = [theirs];
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("/events?q=status_id%20%3D%202&class_uid=3002&from=2026-12-19T00%3A00%3A00.000Z&to=2026-12-19T01%3A00%3A00.000Z");
+
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Lưu truy vấn" });
+  await expect(dialog).toContainText("(status_id = 2) class_uid=3002");
+  await expect(dialog).toContainText("1 giờ tính lùi từ lúc chạy");
+  await dialog.getByLabel("Tên").fill("  Lỗi gần đây  ");
+  await dialog.getByLabel("Chia sẻ cho cả đội").check();
+  await dialog.getByRole("button", { name: "Lưu" }).click();
+  await expect(page.getByText("Đã lưu truy vấn “Lỗi gần đây”.")).toBeVisible();
+  await expect(dialog).toBeHidden();
+  expect(writes[0]).toMatchObject({ method: "POST", csrf: "a".repeat(43), body: {
+    name: "Lỗi gần đây", query: "(status_id = 2) class_uid=3002", range_seconds: 3600, time_basis: "event", shared: true,
+  } });
+
+  await page.getByText("Truy vấn đã lưu", { exact: true }).click();
+  const mine = page.getByRole("region", { name: "Của tôi" });
+  const team = page.getByRole("region", { name: "Của đội" });
+  await expect(mine.getByRole("button", { name: "Lỗi gần đây", exact: true })).toBeVisible();
+  await expect(team).toContainText("của binh");
+  // Người không phải chủ và không phải Administrator không thấy nút sửa, xoá.
+  await expect(team.getByRole("button", { name: /^(Sửa|Xoá) / })).toHaveCount(0);
+
+  // Mở truy vấn của đội: điền câu, khoảng giờ tính lùi từ lúc mở, bỏ bộ lọc cũ và chạy.
+  const before = Date.now();
+  await team.getByRole("button", { name: "Tải tệp bằng certutil" }).click();
+  await expect(page.getByLabel("Truy vấn", { exact: true })).toHaveValue('process.name="certutil.exe"');
+  await expect.poll(() => searched.at(-1)?.query).toBe('process.name="certutil.exe"');
+  const ran = searched.at(-1)!;
+  expect(Date.parse(ran.to) - Date.parse(ran.from)).toBe(3_600_000);
+  expect(Date.parse(ran.to)).toBeGreaterThanOrEqual(before);
+  expect(ran).not.toHaveProperty("class_uid");
+
+  // Khung vẫn mở sau khi chạy, để chạy tiếp truy vấn khác.
+  await page.getByRole("button", { name: "Sửa Lỗi gần đây" }).click();
+  const edit = page.getByRole("dialog", { name: "Sửa truy vấn đã lưu" });
+  await edit.getByLabel("Tên").fill("Lỗi trong tuần");
+  await edit.getByLabel("Khoảng giờ").selectOption("86400");
+  await edit.getByRole("button", { name: "Lưu" }).click();
+  await expect(edit.getByRole("alert")).toContainText("vừa được sửa");
+  expect(writes[1]).toMatchObject({ method: "PUT", body: {
+    version: 1, name: "Lỗi trong tuần", query: "status_id = 2", range_seconds: 86400, time_basis: "event", shared: false,
+  } });
+  await edit.getByRole("button", { name: "Huỷ" }).click();
+
+  await page.getByRole("button", { name: "Xoá Lỗi gần đây" }).click();
+  await page.getByRole("dialog", { name: "Xoá truy vấn đã lưu" }).getByRole("button", { name: "Xoá" }).click();
+  await expect(page.getByText("Đã xoá truy vấn “Lỗi gần đây”.")).toBeVisible();
+  expect(writes[2].method).toBe("DELETE");
+  expect(writes[2].url).toContain("/saved-queries/0b6c7a2e-5b8e-4f61-9a43-1c2d3e4f5a6b?version=1");
+  await expect(mine).toContainText("Chưa có truy vấn.");
+});
+
+test("Read-only xem và chạy truy vấn chia sẻ, không lưu, sửa hay xoá được", async ({ page }) => {
+  await authenticate(page);
+  await page.route("**/api/v1/events/search", (route) => route.fulfill({ json: found([]) }));
+  await page.route(savedPaths, (route) => route.fulfill({ json: { items: [theirs], truncated: true } }));
+  await page.goto("/events?q=status_id%20%3D%202");
+  await expect(page.getByText("Không có sự kiện phù hợp.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lưu", exact: true })).toHaveCount(0);
+  await page.getByText("Truy vấn đã lưu", { exact: true }).click();
+  await expect(page.getByText("Danh sách của đội quá dài, chỉ hiện một phần.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Sửa|Xoá) / })).toHaveCount(0);
+  await page.getByRole("button", { name: "Tải tệp bằng certutil" }).click();
+  await expect(page).toHaveURL(/q=process\.name/);
+});

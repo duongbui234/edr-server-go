@@ -157,8 +157,8 @@ function stageStart(query: string): number {
   return query.length;
 }
 
-// Câu điền vào form luật khi bấm Tạo luật: điều kiện người dùng trong ngoặc rồi AND với bản cài và loại đang
-// lọc (LLD 9.9 mục 4). Không có ngoặc thì "A OR B" cộng bộ lọc thành "A OR (B AND X)". Phần stats giữ ở cuối.
+// Câu điền vào form luật khi bấm Tạo luật, và câu được lưu khi bấm Lưu: điều kiện người dùng trong ngoặc rồi
+// AND với bản cài và loại đang lọc (LLD 9.9 mục 4 và 7). Không có ngoặc thì "A OR B" cộng bộ lọc thành "A OR (B AND X)". Phần stats giữ ở cuối.
 // Khoảng giờ không thuộc luật. Trả chuỗi rỗng khi không có gì để điền.
 export function ruleQueryFromSearch(params: URLSearchParams): string {
   const query = (params.get("q") ?? "").trim();

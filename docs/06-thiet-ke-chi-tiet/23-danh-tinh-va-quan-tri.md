@@ -235,7 +235,7 @@ Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-man
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
 - `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Tuyến tìm, truy vấn đã lưu và xuất tệp cũng nhận tối đa 64 KiB. Các tuyến khác giữ mức 8 KiB.
-- Tra cứu nâng cao (Phase 3, Đợt 5; chỉ `POST /events/search` đã chạy, phần còn lại chưa): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
+- Tra cứu nâng cao (Phase 3, Đợt 5; đã chạy `POST /events/search` và bốn tuyến truy vấn đã lưu, phần còn lại chưa): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}?version=` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
 
 ### Protobuf: API Gateway ↔ Event Search
 
@@ -275,6 +275,19 @@ service EventSearchService {
   // RESOURCE_EXHAUSTED như ReadEvents; DEADLINE_EXCEEDED khi hết giờ trước khi
   // tìm được phần nào.
   rpc SearchEvents(SearchEventsRequest) returns (SearchEventsResponse);
+  // ListSavedQueries trả truy vấn đã lưu của người gọi và truy vấn người khác chia sẻ
+  // (LLD 9.9 mục 7). Lỗi: PERMISSION_DENIED; UNAVAILABLE khi Event Search không có
+  // PostgreSQL.
+  rpc ListSavedQueries(ListSavedQueriesRequest) returns (ListSavedQueriesResponse);
+  // SaveQuery lưu mới (query_id rỗng) hoặc sửa một truy vấn. Lỗi: INVALID_ARGUMENT khi
+  // tên, khoảng giờ hay mốc thời gian sai (câu không dịch được thì EVENT_QUERY_INVALID);
+  // PERMISSION_DENIED cho Read-only, hoặc sửa truy vấn chia sẻ của người khác mà không
+  // phải Administrator; NOT_FOUND khi không có hoặc là truy vấn riêng của người khác;
+  // ABORTED SAVED_QUERY_CHANGED; ALREADY_EXISTS SAVED_QUERY_NAME_TAKEN;
+  // FAILED_PRECONDITION SAVED_QUERY_LIMIT; UNAVAILABLE khi không ghi được kiểm toán.
+  rpc SaveQuery(SaveQueryRequest) returns (SaveQueryResponse);
+  // DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
+  rpc DeleteSavedQuery(DeleteSavedQueryRequest) returns (DeleteSavedQueryResponse);
 }
 
 // Một lượt đọc: danh tính đã kiểm, ảnh chụp chặn và đúng một loại truy vấn.
@@ -335,6 +348,59 @@ message EventItem {
   google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
   bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
 }
+
+// Một truy vấn đã lưu (LLD 9.9 mục 7).
+message SavedQuery {
+  string query_id = 1; // Do Event Search cấp.
+  string owner_id = 2; // User ID của người lưu.
+  string owner_name = 3; // Tên đăng nhập lúc lưu, để hiện "của ai".
+  string name = 4; // Tên người dùng đặt, tối đa 100 ký tự.
+  string query = 5; // Câu pipe nguyên văn, mỗi lần chạy dịch lại.
+  uint32 range_seconds = 6; // Khoảng giờ tính lùi từ lúc chạy, 60 giây tới 30 ngày.
+  string time_basis = 7; // event hoặc received.
+  bool shared = 8; // Cả đội thấy và chạy được.
+  uint32 version = 9; // Tăng mỗi lần sửa; sửa hay xoá kèm số cũ thì bị từ chối.
+  google.protobuf.Timestamp updated_at = 10; // Lần lưu gần nhất.
+}
+
+// Yêu cầu danh sách truy vấn đã lưu.
+message ListSavedQueriesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người xem, do IAM xác nhận.
+}
+
+// Truy vấn của người gọi đứng trước, rồi truy vấn chia sẻ của người khác; trong mỗi
+// phần xếp theo tên.
+message ListSavedQueriesResponse {
+  repeated SavedQuery items = 1;
+  bool truncated = 2; // Danh sách quá lớn cho một phản hồi: còn truy vấn chia sẻ chưa gửi.
+}
+
+// Lưu mới hoặc sửa một truy vấn. Mọi trường nội dung được ghi đè khi sửa.
+message SaveQueryRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người lưu; username thành owner_name khi lưu mới.
+  string query_id = 2; // Rỗng là lưu mới.
+  uint32 version = 3; // Bản đang sửa; 0 khi lưu mới.
+  string name = 4; // Khoảng trắng hai đầu bị bỏ.
+  string query = 5; // Phải dịch được theo cú pháp của trang Sự kiện.
+  uint32 range_seconds = 6;
+  string time_basis = 7; // event hoặc received.
+  bool shared = 8;
+}
+
+// Truy vấn sau khi lưu.
+message SaveQueryResponse {
+  SavedQuery saved = 1;
+}
+
+// Xoá một truy vấn.
+message DeleteSavedQueryRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string query_id = 2;
+  uint32 version = 3; // Bản người xoá đang thấy.
+}
+
+// Đã xoá.
+message DeleteSavedQueryResponse {}
 
 // Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.
 message ReadCollectionRequest {
