@@ -1851,7 +1851,7 @@ Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integrat
 
 **Nghiệm thu trong lab** (ca 1–3 ở `make lab-smoke`, các ca sau thêm vào `make lab-events`):
 
-1. Agent giả lập gửi ba sự kiện tiến trình `certutil -urlcache` trong một lô (`edr-agent-sim certutil`), luật `certutil` đang bật. Topic `alert` có đúng một bản tin số lần 3.
+1. Agent giả lập gửi ba sự kiện tiến trình `certutil -urlcache` trong một lô (`edr-agent-sim certutil`), kèm ba sự kiện khởi chạy chuỗi cha explorer → Word → cmd cho cây tiến trình (không khớp luật); luật `certutil` đang bật. Topic `alert` có đúng một bản tin số lần 3.
 2. Phát lại cùng fixture. Không có bản tin mới. Lab ghi lại đúng envelope đó lên `agent.events.raw`; chạy lại lệnh `certutil` thì không phải phát lại, vì Agent đánh số mới cho ba sự kiện.
 3. Dừng Detection engine, gửi thêm sự kiện, chạy lại. Đủ cảnh báo. Lab dùng một bản cài khác, để bản tin không phải chờ cooldown của ca 1.
 4. Ngắt một Agent 5 phút, cho nối lại. Sự kiện gửi bù sinh cảnh báo.

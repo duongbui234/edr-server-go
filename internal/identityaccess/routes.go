@@ -35,6 +35,7 @@ var routeActions = map[string]string{
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"POST " + events.SearchPath:               events.EventsRead,     // Tìm bằng câu truy vấn; là POST vì câu dài.
 	"GET " + events.EventPath:                 events.EventsRead,     // Biết ID vẫn phải Check phiên và nhóm.
+	"GET " + events.ProcessTreePath:           events.EventsRead,     // Cây tiến trình quanh một sự kiện.
 	"GET " + events.LastIngestPath:            am.MachinesReadAction, // Kiểm quyền với bản cài của Máy.
 	"GET " + events.SavedQueriesPath:          events.EventsRead,     // Truy vấn của mình và được chia sẻ.
 	"POST " + events.SavedQueriesPath:         events.SavedQueriesWrite,

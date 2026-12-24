@@ -71,6 +71,7 @@ export function App() {
               <Route path="/alerts/:alertID?" element={<AlertsPage />} />
               <Route path="/machines" element={<MachinesPage />} />
               <Route path="/events/:eventID?" element={<EventsPage />} />
+              <Route path="/events/:eventID/tree" element={<EventsPage />} />
               <Route path="/events/exports" element={<ExportsPage />} />
               <Route path="/rules/:ruleID?" element={<RulesPage />} />
               <Route path="/rules/new" element={<RulesPage editing />} />

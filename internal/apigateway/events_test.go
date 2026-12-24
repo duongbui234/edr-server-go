@@ -77,6 +77,16 @@ type eventClient struct {
 	searched  *es.SearchEventsRequest  // Yêu cầu SearchEvents gần nhất.
 	found     *es.SearchEventsResponse // Phản hồi SearchEvents soạn sẵn.
 	searchErr error                    // Lỗi SearchEvents trả thay cho found.
+
+	treed   *es.GetProcessTreeRequest  // Yêu cầu GetProcessTree gần nhất.
+	tree    *es.GetProcessTreeResponse // Cây soạn sẵn.
+	treeErr error                      // Lỗi GetProcessTree trả thay cho tree.
+}
+
+// GetProcessTree lưu req vào treed rồi trả tree hoặc treeErr.
+func (c *eventClient) GetProcessTree(_ context.Context, req *es.GetProcessTreeRequest, _ ...grpc.CallOption) (*es.GetProcessTreeResponse, error) {
+	c.treed = req
+	return c.tree, c.treeErr
 }
 
 // SearchEvents lưu req vào searched rồi trả found hoặc searchErr.
@@ -265,4 +275,65 @@ func TestEventSearchRoute(t *testing.T) {
 	client.searched, client.searchErr, h.response = nil, nil, &am.GetUplinkHoldsResponse{}
 	require.Equal(t, http.StatusServiceUnavailable, post(`{}`).Code)
 	require.Nil(t, client.searched)
+}
+
+// TestProcessTreeRoute: tuyến cây tiến trình nhận đúng event_time, gắn danh tính đã kiểm và
+// ảnh chụp chặn mới, và đổi EVENT_NO_PROCESS thành 400 kèm mã.
+func TestProcessTreeRoute(t *testing.T) {
+	dist := t.TempDir()
+	writeConsoleIndex(t, dist)
+	h := &holdClient{response: &am.GetUplinkHoldsResponse{Complete: true}}
+	client := &eventClient{}
+	auth := eventAuth{decision: iam.CheckDecision_CHECK_DECISION_ALLOWED, role: "read_only"}
+	handler, err := apigateway.NewHandler(auth, h, "https://console.test", dist, apigateway.WithEventSearch(client))
+	require.NoError(t, err)
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+	id := strings.Repeat("a", 64)
+	path := "/api/v1/events/" + id + "/process-tree"
+
+	at := time.Date(2026, 12, 22, 7, 20, 0, 0, time.UTC)
+	client.tree = &es.GetProcessTreeResponse{
+		FocusNodeId: "p40-1", Truncated: true,
+		Nodes: []*es.ProcessNode{
+			{NodeId: "above-p40-1", Pid: 30},
+			{NodeId: "p40-1", ParentNodeId: "above-p40-1", ParentLink: es.ParentLink_PARENT_LINK_MISSING, Pid: 40,
+				StartedAt: timestamppb.New(at), Name: "certutil.exe", Path: `C:\c.exe`, CmdLine: "certutil -urlcache", UserName: "an",
+				EventId: id, EventTime: timestamppb.New(at)},
+		},
+	}
+	w := get(path + "?event_time=2026-12-22T07:20:00.000Z")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"focus_node_id":"p40-1","truncated":true,"complete":false,"nodes":[
+		{"node_id":"above-p40-1","parent_node_id":"","parent_link":"none","pid":30,"started_at":null,"ended_at":null,
+		 "name":"","path":"","cmd_line":"","user_name":"","event_id":"","event_time":null},
+		{"node_id":"p40-1","parent_node_id":"above-p40-1","parent_link":"missing","pid":40,"started_at":"2026-12-22T07:20:00.000Z",
+		 "ended_at":null,"name":"certutil.exe","path":"C:\\c.exe","cmd_line":"certutil -urlcache","user_name":"an",
+		 "event_id":"`+id+`","event_time":"2026-12-22T07:20:00.000Z"}]}`, w.Body.String())
+	require.Equal(t, id, client.treed.GetEventId())
+	require.Equal(t, at, client.treed.GetEventTime().AsTime())
+	require.Equal(t, "read_only", client.treed.GetActor().GetRole())
+	require.True(t, client.treed.GetHolds().GetComplete())
+
+	client.treed = nil
+	for _, bad := range []string{
+		path, path + "?event_time=hom-qua", path + "?event_time=2026-12-22T07:20:00.000000001Z",
+		path + "?event_time=2026-12-22T07:20:00.000Z&limit=1", "/api/v1/events/xyz/process-tree?event_time=2026-12-22T07:20:00.000Z",
+	} {
+		require.Equal(t, http.StatusBadRequest, get(bad).Code, bad)
+	}
+	require.Nil(t, client.treed)
+
+	client.treeErr = rpcerr.New(codes.InvalidArgument, "event-search.edr", "EVENT_NO_PROCESS", "x")
+	w = get(path + "?event_time=2026-12-22T07:20:00.000Z")
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Contains(t, w.Body.String(), `"code":"EVENT_NO_PROCESS"`)
+
+	// Không xác nhận được phạm vi chặn thì không gọi Event Search.
+	client.treed, h.response = nil, &am.GetUplinkHoldsResponse{}
+	require.Equal(t, http.StatusServiceUnavailable, get(path+"?event_time=2026-12-22T07:20:00.000Z").Code)
+	require.Nil(t, client.treed)
 }

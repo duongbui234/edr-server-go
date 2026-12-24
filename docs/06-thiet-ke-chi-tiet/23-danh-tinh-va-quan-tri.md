@@ -82,6 +82,8 @@
 
 **Thay đổi 24/12/2026** Ticket 34 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [LLD 9.9 mục 8.4 và 10](09-09-tra-cuu-nang-cao.md): huỷ việc xuất và xoá tệp. Sửa theo: mục 3 (danh sách tuyến, RPC `CancelExport` trong khối Protobuf Event Search); giải quyết phần "tuyến huỷ" của dòng ticket 33. Chưa sửa theo: không.
 
+**Thay đổi 24/12/2026** Ticket 35 (cây tiến trình), theo [LLD 9.9 mục 9 và 10](09-09-tra-cuu-nang-cao.md): tuyến `GET /events/{event_id}/process-tree`, RPC `GetProcessTree`. Sửa theo: mục 3 và mã. Chưa sửa theo: không.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -239,7 +241,7 @@ Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-man
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
 - `POST /alerts/status` và `POST /alerts/export` nhận thân yêu cầu tối đa 32 KiB. Các tuyến ghi luật có thân nhận tối đa 64 KiB (`MaxRuleBody`): truy vấn 8.192 ký tự và mô tả không lọt mức 8 KiB. Tuyến tìm, truy vấn đã lưu và xuất tệp cũng nhận tối đa 64 KiB. Các tuyến khác giữ mức 8 KiB.
-- Tra cứu nâng cao (Phase 3, Đợt 5; đã chạy `POST /events/search`, bốn tuyến truy vấn đã lưu, bốn tuyến tệp xuất; cây tiến trình chưa): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}?version=` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
+- Tra cứu nâng cao (Phase 3, Đợt 5; đã chạy `POST /events/search`, bốn tuyến truy vấn đã lưu, bốn tuyến tệp xuất và tuyến cây tiến trình): `POST /events/search` (`events.read`, có CSRF); `GET /events/{event_id}/process-tree` (`events.read`); `GET /saved-queries` (`events.read`); `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}?version=` (`saved_queries.write`, có CSRF); `GET /events/exports`, `GET /events/exports/{id}/file` (`events.export`); `POST /events/exports`, `POST /events/exports/{id}/cancel` (`events.export`, có CSRF). Dữ liệu và giới hạn ở [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md#10-hợp-đồng-quyền-và-kiểm-toán).
 
 ### Protobuf: API Gateway ↔ Event Search
 
@@ -313,6 +315,15 @@ service EventSearchService {
   // hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
   // UNAVAILABLE.
   rpc CancelExport(CancelExportRequest) returns (CancelExportResponse);
+  // GetProcessTree dựng cây tiến trình quanh một sự kiện (LLD 9.9 mục 9): các tiến trình
+  // cha, tiến trình của sự kiện và các tiến trình con, trong phạm vi nhóm và phạm vi chặn
+  // như ReadEvents. Kiểm toán events.process_tree commit trước khi trả. Hết 15 giây thì trả
+  // phần đã dựng với complete = false, không phải lỗi. Lỗi: INVALID_ARGUMENT (event_id hay
+  // event_time sai; EVENT_NO_PROCESS khi sự kiện không gắn tiến trình nào),
+  // RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT), NOT_FOUND (sự
+  // kiện không có hoặc ngoài phạm vi), DEADLINE_EXCEEDED khi hết giờ trước khi dựng được gì,
+  // UNAVAILABLE.
+  rpc GetProcessTree(GetProcessTreeRequest) returns (GetProcessTreeResponse);
 }
 
 // Một lượt đọc: danh tính đã kiểm, ảnh chụp chặn và đúng một loại truy vấn.
@@ -578,6 +589,49 @@ message QueryProblem {
   uint32 offset = 2; // Vị trí byte trong query, để console tô đỏ.
   uint32 length = 3; // Số byte của đoạn sai; 0 khi thiếu thứ gì đó ở cuối câu.
   string message = 4; // Câu giải thích tiếng Việt.
+}
+
+// Một lượt xem cây tiến trình. API Gateway điền actor và holds như ReadEventsRequest.
+message GetProcessTreeRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Phạm vi do IAM xác nhận.
+  edr.internal.agentmanagement.v1.GetUplinkHoldsResponse holds = 2; // Ảnh chụp riêng cho lượt đọc này.
+  string event_id = 3; // Sự kiện đang xem, ID hex thường đủ 64 ký tự.
+  google.protobuf.Timestamp event_time = 4; // Giờ phát sinh của nó, để kho chỉ tìm ở đúng giờ đó. Bắt buộc.
+}
+
+// Cây tiến trình quanh một sự kiện.
+message GetProcessTreeResponse {
+  repeated ProcessNode nodes = 1; // Cha đứng trước con. Tối đa 200 nút.
+  string focus_node_id = 2; // Nút của tiến trình gắn với sự kiện đang xem.
+  bool truncated = 3; // Còn tiến trình con chưa hiện: quá tầng, quá số nút hoặc quá số sự kiện một lượt đọc.
+  bool complete = 4; // false: hết giờ, còn tầng chưa tìm.
+}
+
+// Một tiến trình trong cây. Tiến trình được nhận ra bằng bản cài, PID và giờ tạo, vì
+// Windows dùng lại PID ngay khi tiến trình cũ kết thúc.
+message ProcessNode {
+  string node_id = 1; // Chỉ có nghĩa trong phản hồi này.
+  string parent_node_id = 2; // Rỗng ở nút trên cùng.
+  ParentLink parent_link = 3; // Liên kết với nút cha; UNSPECIFIED ở nút trên cùng.
+  int64 pid = 4;
+  google.protobuf.Timestamp started_at = 5; // Giờ tạo tiến trình; vắng khi không có sự kiện khởi chạy.
+  google.protobuf.Timestamp ended_at = 6; // Vắng khi chưa thấy sự kiện kết thúc.
+  string name = 7;
+  string path = 8;
+  string cmd_line = 9; // Cắt ở 2.048 ký tự.
+  string user_name = 10;
+  string event_id = 11; // Sự kiện khởi chạy, để mở chi tiết; rỗng khi không có.
+  google.protobuf.Timestamp event_time = 12; // Giờ phát sinh của sự kiện khởi chạy.
+}
+
+// Cách một nút được nối với cha. Nút cha không có event_id khi liên kết là MISSING hoặc
+// NOT_SEARCHED: chỉ biết PID của nó.
+enum ParentLink {
+  PARENT_LINK_UNSPECIFIED = 0;
+  PARENT_LINK_EXACT = 1; // Khớp PID và giờ tạo tiến trình cha.
+  PARENT_LINK_INFERRED = 2; // Suy đoán: lần khởi chạy gần nhất có PID đó trước khi con ra đời.
+  PARENT_LINK_MISSING = 3; // Không có sự kiện khởi chạy của PID cha.
+  PARENT_LINK_NOT_SEARCHED = 4; // Chưa tìm cha: quá 10 tầng hoặc hết giờ.
 }
 ```
 

@@ -181,6 +181,12 @@ export function eventDetailPath(eventID: string, time: string, filters = new URL
   return { pathname: `/events/${eventID}`, search: `?${search}` };
 }
 
+// Đường dẫn cây tiến trình của một sự kiện, cùng tham số với trang chi tiết.
+export function processTreePath(eventID: string, time: string, filters = new URLSearchParams()) {
+  const detail = eventDetailPath(eventID, time, filters);
+  return { ...detail, pathname: `${detail.pathname}/tree` };
+}
+
 // Khoảng thêm vào hai đầu khi mở các sự kiện quanh một cảnh báo (06.19 mục 6.4).
 const aroundAlertMs = 15 * 60_000;
 
@@ -210,6 +216,7 @@ const eventErrors: Readonly<Record<string, string>> = {
   EVENT_USER_QUERY_LIMIT: "Tài khoản đã có hai lượt tra cứu đồng thời. Hãy thử lại sau.",
   EVENT_GLOBAL_QUERY_LIMIT: "Hệ thống đã có tám lượt tra cứu đồng thời. Hãy thử lại sau.",
   EVENT_QUERY_TIMEOUT: "Lượt tra cứu vượt quá 30 giây. Hãy thu hẹp khoảng giờ hoặc chọn thêm loại sự kiện.",
+  EVENT_NO_PROCESS: "Sự kiện này không gắn tiến trình nào nên không có cây tiến trình.",
   INVALID_REQUEST: "Bộ lọc tra cứu hoặc mã sự kiện không hợp lệ.",
   NOT_FOUND: "Không tìm thấy sự kiện.",
 };

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useMatch, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
@@ -8,12 +8,14 @@ import { DetailTable } from "../components/detail-table";
 import { Button, buttonVariants } from "../components/ui/button";
 import {
   eventClasses, eventDetailPath, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventSearchSchema, eventStatuses,
-  ruleQueryFromSearch, searchBody, slowIngest,
+  processTreePath, ruleQueryFromSearch, searchBody, slowIngest,
   type EventItem,
 } from "../events/contracts";
 import { CountTable } from "../events/count-table";
 import { ExportDialog, useCanExport } from "../events/export-dialog";
 import { EventFilters } from "../events/filters";
+import { eventPID } from "../events/process-tree";
+import { ProcessTreeView } from "../events/process-tree-view";
 import { rangeSeconds, savedFilters, type SavedQuery } from "../events/saved";
 import { SavedQueries, SavedQueryDialog, useCanSaveQueries, type SavedAction } from "../events/saved-queries";
 import { machineTime } from "../machines/contracts";
@@ -194,6 +196,10 @@ function EventDetail({ eventID }: { eventID: string }) {
             <dd className="mt-1 text-sm wrap-anywhere">{value}</dd>
           </div>)}
         </dl>
+        {eventPID(detail.data.class_uid, detail.data.ocsf) !== null &&
+          <Link className={buttonVariants({ variant: "outline" })} to={processTreePath(eventID, detail.data.time, filters)}>
+            Cây tiến trình
+          </Link>}
         <section aria-labelledby="event-rules" className="space-y-2">
           <h2 id="event-rules" className="text-base font-semibold">Luật đã khớp</h2>
           {detail.data.matched_rules === null ? <p className="text-sm">Chưa đọc được các luật đã khớp.</p>
@@ -219,8 +225,11 @@ function EventDetail({ eventID }: { eventID: string }) {
 // lượt gọi mặc định và đơn vị kiểm toán của API sự kiện.
 export function EventsPage() {
   const { eventID } = useParams();
+  const tree = useMatch("/events/:eventID/tree") !== null;
   const [client] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false } },
   }));
-  return <QueryClientProvider client={client}>{eventID ? <EventDetail eventID={eventID} /> : <EventList />}</QueryClientProvider>;
+  return <QueryClientProvider client={client}>
+    {!eventID ? <EventList /> : tree ? <ProcessTreeView eventID={eventID} /> : <EventDetail eventID={eventID} />}
+  </QueryClientProvider>;
 }
