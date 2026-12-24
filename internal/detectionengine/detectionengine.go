@@ -7,8 +7,8 @@
 //
 //	gRPC           trả danh sách luật và tình trạng chạy cho API Gateway (server.go)
 //	runLane        2 goroutine quét luật lọc, 1 goroutine quét luật đếm, 1 goroutine
-//	               chia phiên giữa quét bù và chạy thử: nhận việc, đọc kho, ghi sổ
-//	               khớp (scan.go)
+//	               đối chiếu IoC, 1 goroutine chia phiên giữa quét bù và chạy thử:
+//	               nhận việc, đọc kho, ghi sổ khớp (scan.go)
 //	runPublisher   gửi outbox lên topic alert (outbox.go)
 //	runCooldown    chuyển cảnh báo hết cooldown sang outbox (tệp này)
 //	runClockWatch  đưa mốc về trước khi đồng hồ kho lùi (tệp này)
@@ -329,6 +329,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		}
 	}
 	filters, counts := lane(ledger.Filters, "filter"), lane(ledger.Counts, "count")
+	// Luật "Đối chiếu IoC" có goroutine riêng (06.17 mục 5.1).
+	indicators := lane(ledger.Indicators, "ioc")
 	// Quét bù và chạy thử đọc dữ liệu cũ bằng lát dài. Chúng có goroutine riêng để không
 	// chiếm chỗ của goroutine nào đang chạy luật (mục 9).
 	backfills, previews := lane(ledger.Backfill, "backfill"), lane(ledger.Previews, "preview")
@@ -338,6 +340,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	}
 	for range countLanes {
 		loops.Go(func() { runLane(ctx, counts.turn) })
+	}
+	for range indicatorLanes {
+		loops.Go(func() { runLane(ctx, indicators.turn) })
 	}
 	for range historyLanes {
 		turn := takeTurns(backfills.turn, previews.turn) // Mỗi goroutine một phiên riêng.

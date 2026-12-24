@@ -55,6 +55,8 @@ const expiredUnreadSQL = `
 SELECT g.task_id, g.rule_id, g.scan_from, least(g.scan_to, $1)
 FROM scan_task g JOIN rule r ON r.rule_id = g.rule_id
 WHERE g.kind = 'gap' AND g.state IN ('waiting', 'active') AND g.reason NOT IN ('manual', 'released')
+  -- Luật "Đối chiếu IoC" không ghi phần quá hạn (06.17 mục 5.1).
+  AND NOT EXISTS (SELECT 1 FROM rule_version v WHERE v.rule_id = r.rule_id AND v.version = r.version AND v.language = 'ioc')
   AND g.scan_from < $1 AND r.deleted_at IS NULL
   AND (g.claimed_until IS NULL OR g.claimed_until <= clock_timestamp())
   AND NOT tstzmultirange(tstzrange(g.scan_from, least(g.scan_to, $1))) <@ coalesce((

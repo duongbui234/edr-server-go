@@ -70,7 +70,7 @@
 
 **Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): văn phạm đầy đủ của `internal/pipe` nay ở [LLD 9.9](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Mục 3.3 dẫn sang đó. (2) Mục 4.4: bí danh đối tượng mang tiền tố `obs_` vì migration kho `00003` thêm cột `file_path`. Sửa theo: mục 3.3, 4.4. Chưa sửa theo: không có.
 
-**Thay đổi 24/12/2026** Theo [LLD 17](17-ioc.md) đã duyệt (người dùng, 24/12/2026), Đợt 6 của Phase 3. (1) Thêm luật đi kèm "Đối chiếu IoC" với ngôn ngữ `ioc`, chạy trên làn riêng. (2) Khoảng trống lý do `ioc` chạy ngay và không ghi `expired`. (3) Đóng việc mở 5. Sửa theo: mục 3.4, 4.2, 5, 6.1, 7, việc mở 5. Chưa sửa theo: DDL ở mục 5 không chép lại phần của migration `00006_ioc.sql` (ở 17 mục 3.3); khối Protobuf ở mục 10 thêm cùng mã (ticket 38).
+**Thay đổi 24/12/2026** Theo [LLD 17](17-ioc.md) đã duyệt (người dùng, 24/12/2026), Đợt 6 của Phase 3. (1) Thêm luật đi kèm "Đối chiếu IoC" với ngôn ngữ `ioc`, chạy trên làn riêng. (2) Khoảng trống lý do `ioc` chạy ngay và không ghi `expired`. (3) Đóng việc mở 5. Sửa theo: mục 3.4, 4.2, 5, 6.1, 7, việc mở 5. Chưa sửa theo: DDL ở mục 5 không chép lại phần của migration `00006_ioc.sql` (ở 17 mục 3.3); ba RPC IoC đầu tiên đã vào khối Protobuf ở mục 10 (ticket 38); RPC thu hồi, loại trừ, xoá danh sách thêm ở ticket 39.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -356,8 +356,8 @@ Bản chạy thật có thêm chú thích, các câu lệnh giống hệt. Khôn
   <max_threads>2</max_threads>
   <!-- 512 MiB. Cuộc dò mật khẩu 300 lần mỗi giây cần 267 MiB. Vượt trần thì đọc gọn (mục 4.2). -->
   <max_memory_usage>536870912</max_memory_usage>
-  <!-- Mỗi bản nhiều nhất năm câu cùng lúc: bốn goroutine quét (mục 9) và một câu hỏi mốc an toàn. 12 đủ cho hai bản. -->
-  <max_concurrent_queries_for_user>12</max_concurrent_queries_for_user>
+  <!-- Mỗi bản nhiều nhất sáu câu cùng lúc: năm goroutine quét (mục 9, gồm đối chiếu IoC của 06.17) và một câu hỏi mốc an toàn. 14 đủ cho hai bản. -->
+  <max_concurrent_queries_for_user>14</max_concurrent_queries_for_user>
 </edr_detection>
 
 <!-- Trong <users>: tài khoản đọc của Detection engine. -->
@@ -1413,6 +1413,21 @@ service DetectionEngineService {
   // luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
   // kho, hoặc không ghi được.
   rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
+  // ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV thành nội dung mới của một
+  // danh sách IoC (06.17 mục 3, 7). Chỉ Administrator và SOC Analyst. Tệp sai không
+  // phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
+  // PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi thiếu tên
+  // danh sách, tên hay revision sai khuôn; ABORTED (IOC_LIST_CHANGED) khi người
+  // khác vừa nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực;
+  // UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi
+  // được. Lỗi nào thì danh sách cũ còn nguyên.
+  rpc ImportIocList(ImportIocListRequest) returns (ImportIocListResponse);
+  // ListIocLists trả mọi danh sách kèm số giá trị theo tình trạng. Lỗi như
+  // ListRules.
+  rpc ListIocLists(ListIocListsRequest) returns (ListIocListsResponse);
+  // ListIocEntries trả một trang IoC theo (value, list_id). Lỗi như ListRules, thêm
+  // INVALID_ARGUMENT khi bộ lọc hay cursor sai khuôn, limit quá 200.
+  rpc ListIocEntries(ListIocEntriesRequest) returns (ListIocEntriesResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -1675,6 +1690,115 @@ message StartRescanRequest {
 // Kết quả tạo việc quét lại.
 message StartRescanResponse {
   Scan scan = 1; // Khoảng trống với lý do manual.
+}
+
+// Một lần kiểm hoặc nhập tệp IoC.
+message ImportIocListRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người nhập, ghi vào danh sách và kiểm toán.
+  string request_id = 2; // Nối bản ghi kiểm toán với lượt HTTP.
+  string list_name = 3; // 1 đến 100 ký tự; không phân biệt hoa thường.
+  string file_name = 4; // Tối đa 255 ký tự.
+  bytes content = 5; // Nguyên tệp CSV, tối đa 3 MiB: vừa giới hạn 4 MiB mặc định của gRPC.
+  int32 expected_revision = 6; // Số của danh sách người nhập đang thấy; 0 là danh sách mới.
+  bool dry_run = 7; // true: chỉ kiểm, không ghi gì.
+}
+
+// Tệp sai không phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false.
+message ImportIocListResponse {
+  bool committed = 1; // true: danh sách đã được thay.
+  repeated IocFileError errors = 2; // Tối đa 100.
+  int32 error_count = 3; // Tổng số lỗi.
+  IocImportSummary summary = 4; // Vắng khi tệp có lỗi.
+  string list_id = 5; // Rỗng khi kiểm một danh sách chưa có.
+  string scan_id = 6; // Việc đối chiếu lùi; rỗng khi không có giá trị mới.
+}
+
+// Một chỗ sai của tệp.
+message IocFileError {
+  int32 line = 1; // Số dòng trong tệp, tính cả tiêu đề; 0 là lỗi của cả tệp.
+  string column = 2; // Tên cột; rỗng khi lỗi không thuộc cột nào.
+  string code = 3; // Mã cố định, console đổi ra câu.
+  string value = 4; // Ô sai, cắt ở 64 ký tự.
+}
+
+// Điều lần nhập làm, hoặc sẽ làm.
+message IocImportSummary {
+  int32 added = 1; // Giá trị mới so với bản đang có của danh sách.
+  int32 kept = 2; // Giá trị có ở cả hai bản.
+  int32 removed = 3; // Giá trị tệp không còn.
+  int32 revived = 4; // Đã thu hồi, sẽ có hiệu lực lại.
+  int32 duplicated = 5; // Dòng trùng đã gộp.
+  int32 expired = 6; // Giá trị đã hết hạn, không có hiệu lực.
+  int32 excluded = 7; // Giá trị đang bị loại trừ.
+  int32 active_total = 8; // Số giá trị đang hiệu lực trên mọi danh sách sau khi nhập.
+  repeated string ignored_columns = 9; // Cột lạ đã bỏ qua.
+}
+
+// Đọc mọi danh sách IoC.
+message ListIocListsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+}
+
+// Các danh sách, theo tên.
+message ListIocListsResponse {
+  repeated IocList lists = 1;
+}
+
+// Một danh sách IoC.
+message IocList {
+  string list_id = 1;
+  string name = 2;
+  int32 revision = 3; // Gửi lại khi nhập tiếp.
+  string file_name = 4; // Tệp của lần nhập gần nhất.
+  string imported_by = 5; // Tên đăng nhập người nhập gần nhất.
+  google.protobuf.Timestamp imported_at = 6;
+  int32 active = 7; // Đang được đối chiếu.
+  int32 expired = 8;
+  int32 revoked = 9;
+  int32 excluded = 10;
+}
+
+// Tình trạng của một giá trị trong một danh sách; một giá trị chỉ có một tình trạng,
+// theo thứ tự thu hồi, loại trừ, hết hạn, đang hiệu lực.
+enum IocState {
+  IOC_STATE_UNSPECIFIED = 0; // Không lọc.
+  IOC_STATE_ACTIVE = 1;
+  IOC_STATE_EXPIRED = 2;
+  IOC_STATE_REVOKED = 3;
+  IOC_STATE_EXCLUDED = 4;
+}
+
+// Bộ lọc trang IoC. Trường rỗng là không lọc.
+message ListIocEntriesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string list_id = 2; // UUID một danh sách.
+  string kind = 3; // sha256, sha1, md5 hoặc ip.
+  IocState state = 4;
+  string q = 5; // Đúng giá trị hoặc phần đầu, tối đa 64 ký tự.
+  int32 limit = 6; // 1 đến 200; 0 là 50.
+  string cursor = 7; // next_cursor của trang trước.
+}
+
+// Một trang IoC.
+message ListIocEntriesResponse {
+  repeated IocEntry entries = 1;
+  string next_cursor = 2; // Rỗng khi hết.
+}
+
+// Một giá trị trong một danh sách.
+message IocEntry {
+  string list_id = 1;
+  string list_name = 2;
+  string value = 3; // Hex thường hoặc IP dạng chuẩn.
+  string kind = 4;
+  int32 severity_id = 5; // 2 đến 5 theo OCSF.
+  string description = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  google.protobuf.Timestamp added_at = 8;
+  IocState state = 9;
+  string revoked_by = 10; // Rỗng khi chưa thu hồi.
+  string revoke_reason = 11;
+  google.protobuf.Timestamp revoked_at = 12; // Vắng khi chưa thu hồi.
 }
 ```
 

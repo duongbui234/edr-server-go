@@ -1,0 +1,179 @@
+package apigateway_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
+	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	"github.com/duongbui234/edr-server-go/internal/apigateway"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
+)
+
+// iocClient giả Detection engine cho các tuyến IoC: ghi lại yêu cầu cuối và trả câu trả
+// lời đặt sẵn.
+type iocClient struct {
+	dev1.DetectionEngineServiceClient                              // Nhúng để RPC khác vẫn thoả interface.
+	imported                          *dev1.ImportIocListRequest   // Yêu cầu nhập gần nhất; nil là chưa gọi.
+	asked                             *dev1.ListIocEntriesRequest  // Yêu cầu trang IoC gần nhất.
+	result                            *dev1.ImportIocListResponse  // Phản hồi của lần nhập.
+	entries                           *dev1.ListIocEntriesResponse // Trang IoC trả về.
+	err                               error                        // Lỗi trả thay cho phản hồi, nếu có.
+}
+
+// ImportIocList lưu yêu cầu rồi trả result và err đã đặt.
+func (c *iocClient) ImportIocList(_ context.Context, in *dev1.ImportIocListRequest, _ ...grpc.CallOption) (*dev1.ImportIocListResponse, error) {
+	c.imported = in
+	return c.result, c.err
+}
+
+// ListIocLists trả một danh sách cố định.
+func (c *iocClient) ListIocLists(context.Context, *dev1.ListIocListsRequest, ...grpc.CallOption) (*dev1.ListIocListsResponse, error) {
+	return &dev1.ListIocListsResponse{Lists: []*dev1.IocList{{
+		ListId: ruleID, Name: "Nguồn A", Revision: 2, FileName: "a.csv", ImportedBy: "lan",
+		ImportedAt: timestamppb.New(time.Date(2026, 12, 24, 1, 2, 3, 0, time.UTC)), Active: 4, Expired: 1, Revoked: 2, Excluded: 3,
+	}}}, c.err
+}
+
+// ListIocEntries lưu yêu cầu rồi trả entries và err đã đặt.
+func (c *iocClient) ListIocEntries(_ context.Context, in *dev1.ListIocEntriesRequest, _ ...grpc.CallOption) (*dev1.ListIocEntriesResponse, error) {
+	c.asked = in
+	return c.entries, c.err
+}
+
+// iocDo gửi một yêu cầu qua Gateway cho phép action. body rỗng là không có thân.
+func iocDo(t *testing.T, client *iocClient, method, action, path, contentType, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	dist := t.TempDir()
+	writeConsoleIndex(t, dist)
+	auth := eventAuth{decision: iam.CheckDecision_CHECK_DECISION_ALLOWED, role: "soc_analyst", action: action}
+	handler, err := apigateway.NewHandler(auth, nil, "https://console.test", dist, apigateway.WithDetectionEngine(client))
+	require.NoError(t, err)
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	return w
+}
+
+const importPath = "/api/v1/ioc/imports?list=Ngu%E1%BB%93n+A&file=a.csv&revision=2&dry_run=true"
+
+// Hai tuyến đọc trả JSON đúng khuôn Console đọc và chuyển đúng bộ lọc.
+func TestIocReadRoutes(t *testing.T) {
+	client := &iocClient{entries: &dev1.ListIocEntriesResponse{NextCursor: "trang-2", Entries: []*dev1.IocEntry{{
+		ListId: ruleID, ListName: "Nguồn A", Value: "203.0.113.10", Kind: "ip", SeverityId: 3, Description: "C2",
+		ExpiresAt: timestamppb.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
+		AddedAt:   timestamppb.New(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)),
+		State:     dev1.IocState_IOC_STATE_ACTIVE,
+	}}}}
+
+	w := iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/lists", "", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"items":[{"list_id":"`+ruleID+`","name":"Nguồn A","revision":2,"file_name":"a.csv","imported_by":"lan",
+		"imported_at":"2026-12-24T01:02:03.000Z","active":4,"expired":1,"revoked":2,"excluded":3}]}`, w.Body.String())
+
+	w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/entries?list_id="+ruleID+"&kind=ip&state=active&q=203&limit=10&cursor=abc", "", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"next_cursor":"trang-2","items":[{"list_id":"`+ruleID+`","list_name":"Nguồn A","value":"203.0.113.10","kind":"ip",
+		"severity_id":3,"description":"C2","expires_at":"2027-01-01T00:00:00.000Z","added_at":"2026-12-24T00:00:00.000Z",
+		"state":"active","revoked_by":"","revoke_reason":"","revoked_at":null}]}`, w.Body.String())
+	require.Equal(t, ruleID, client.asked.GetListId())
+	require.Equal(t, "ip", client.asked.GetKind())
+	require.Equal(t, dev1.IocState_IOC_STATE_ACTIVE, client.asked.GetState())
+	require.Equal(t, "203", client.asked.GetQ())
+	require.EqualValues(t, 10, client.asked.GetLimit())
+	require.Equal(t, "abc", client.asked.GetCursor())
+
+	for _, bad := range []string{"?state=gone", "?limit=0", "?limit=x", "?unknown=1", "?kind=ip&kind=md5", "?q="} {
+		client.asked = nil
+		w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/entries"+bad, "", "")
+		require.Equal(t, http.StatusBadRequest, w.Code, bad)
+		require.Nil(t, client.asked, bad)
+	}
+	w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/lists?x=1", "", "")
+	require.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+// Tuyến nhập chuyển nguyên tệp và tham số, trả kết quả, lỗi của tệp và từng lỗi với mã cố
+// định.
+func TestIocImportRoute(t *testing.T) {
+	const csv = "value\n203.0.113.10\n"
+	client := &iocClient{result: &dev1.ImportIocListResponse{
+		Summary: &dev1.IocImportSummary{Added: 1, ActiveTotal: 1},
+	}}
+
+	w := iocDo(t, client, http.MethodPost, "ioc.write", importPath, "text/csv; charset=utf-8", csv)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"committed":false,"list_id":"","scan_id":"","summary":{"added":1,"kept":0,"removed":0,"revived":0,
+		"duplicated":0,"expired":0,"excluded":0,"active_total":1,"ignored_columns":[]}}`, w.Body.String())
+	require.Equal(t, "Nguồn A", client.imported.GetListName())
+	require.Equal(t, "a.csv", client.imported.GetFileName())
+	require.Equal(t, []byte(csv), client.imported.GetContent())
+	require.EqualValues(t, 2, client.imported.GetExpectedRevision())
+	require.True(t, client.imported.GetDryRun())
+	require.NotEmpty(t, client.imported.GetRequestId())
+	require.Equal(t, "8767b332-a783-46d3-a8b8-1a2755469109", client.imported.GetActor().GetUserId())
+
+	client.result = &dev1.ImportIocListResponse{ErrorCount: 101, Errors: []*dev1.IocFileError{{Line: 3, Column: "value", Code: "IP_INTERNAL", Value: "10.0.0.8"}}}
+	w = iocDo(t, client, http.MethodPost, "ioc.write", importPath, "text/csv", csv)
+	require.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"code":"IOC_FILE_INVALID"`)
+	require.Contains(t, w.Body.String(), `"error_count":101,"errors":[{"line":3,"column":"value","code":"IP_INTERNAL","value":"10.0.0.8"}]`)
+
+	limit, err := status.New(codes.FailedPrecondition, "nội bộ").WithDetails(&errdetails.ErrorInfo{
+		Reason: "IOC_LIMIT", Domain: "detection-engine.edr", Metadata: map[string]string{"active": "50000", "adding": "1"},
+	})
+	require.NoError(t, err)
+	for _, tt := range []struct {
+		name string
+		err  error
+		code int
+		want string
+	}{
+		{"người khác vừa nhập", rpcerr.New(codes.Aborted, "detection-engine.edr", "IOC_LIST_CHANGED", "nội bộ"), http.StatusConflict, `"code":"IOC_LIST_CHANGED"`},
+		{"quá trần", limit.Err(), http.StatusConflict, `"fields":{"active":"50000","adding":"1"}`},
+		{"chưa seed", rpcerr.New(codes.Unavailable, "detection-engine.edr", "IOC_NOT_READY", "nội bộ"), http.StatusServiceUnavailable, `"code":"IOC_NOT_READY"`},
+		{"sai tham số", status.Error(codes.InvalidArgument, "nội bộ"), http.StatusBadRequest, `"code":"INVALID_REQUEST"`},
+		{"lỗi khác", status.Error(codes.Internal, "nội bộ"), http.StatusServiceUnavailable, `"code":"TEMPORARILY_UNAVAILABLE"`},
+	} {
+		client.err = tt.err
+		w = iocDo(t, client, http.MethodPost, "ioc.write", importPath, "text/csv", csv)
+		require.Equal(t, tt.code, w.Code, "%s: %s", tt.name, w.Body.String())
+		require.Contains(t, w.Body.String(), tt.want, tt.name)
+		require.NotContains(t, w.Body.String(), "nội bộ", tt.name)
+	}
+}
+
+// Yêu cầu sai dạng dừng ở Gateway: Detection engine không được gọi.
+func TestIocImportRouteRejectsMalformedRequests(t *testing.T) {
+	client := &iocClient{}
+	for name, tt := range map[string]struct {
+		path, contentType, body string
+		code                    int
+	}{
+		"sai kiểu thân":      {importPath, "application/json", "value\n", http.StatusBadRequest},
+		"thiếu dry_run":      {"/api/v1/ioc/imports?list=a&file=a.csv&revision=0", "text/csv", "value\n", http.StatusBadRequest},
+		"dry_run lạ":         {"/api/v1/ioc/imports?list=a&file=a.csv&revision=0&dry_run=1", "text/csv", "value\n", http.StatusBadRequest},
+		"revision âm":        {"/api/v1/ioc/imports?list=a&file=a.csv&revision=-1&dry_run=true", "text/csv", "value\n", http.StatusBadRequest},
+		"tham số lạ":         {importPath + "&x=1", "text/csv", "value\n", http.StatusBadRequest},
+		"tên danh sách rỗng": {"/api/v1/ioc/imports?list=&file=a.csv&revision=0&dry_run=true", "text/csv", "value\n", http.StatusBadRequest},
+		"tệp quá 3 MiB":      {importPath, "text/csv", strings.Repeat("a", 3<<20+1), http.StatusRequestEntityTooLarge},
+	} {
+		w := iocDo(t, client, http.MethodPost, "ioc.write", tt.path, tt.contentType, tt.body)
+		require.Equal(t, tt.code, w.Code, "%s: %s", name, w.Body.String())
+		require.Nil(t, client.imported, name)
+	}
+}

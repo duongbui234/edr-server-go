@@ -477,4 +477,9 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 - `ALTER TABLE` ở mục 4 chạy hai lần không lỗi trên một bảng chép từ `events`. `halfMD5('203.0.113.9')` bằng giá trị tính ngoài ClickHouse từ MD5.
 - Bản nháp của câu đối chiếu, cùng cấu trúc với mục 5.2, chạy với 50.000 khoá gửi dạng bảng tạm. Tài khoản `edr_detection` (chỉ đọc) gửi được bảng tạm; số đo 83 phút trở xuống ở mục 5.2 lấy bằng tài khoản quản trị, không có trần 2 luồng. Đọc gọn 83 phút với một IoC ồn dùng 459 MiB ở tài khoản quản trị, sát trần 512 MiB; phải đo lại bằng `edr_detection`.
 
-**Chưa chạy:** mọi SQL của PostgreSQL (mục 3.3, 3.4), câu ở mục 5.2 nguyên văn sau khi rút gọn cột, Protobuf của mục 7. Tên hai ràng buộc `rule_version_language_check` và `rule_version_check` suy từ quy tắc đặt tên của PostgreSQL, cần đối chiếu với database thật.
+**Đã chạy ở ticket 38 (24/12/2026)**, bằng test tích hợp của Detection engine trên PostgreSQL 16:
+
+- Lược đồ ở mục 3.3 (migration `00006_ioc.sql`). Hai ràng buộc cũ của `rule_version` tên là `rule_version_language_check` và `rule_version_check1`.
+- Thao tác nhập ở mục 3.4, gồm việc đối chiếu lùi; Protobuf của ba RPC đọc và nhập (khối ở 06.16 mục 10).
+
+**Chưa chạy:** SQL của thu hồi, loại trừ và xoá (mục 3.4), câu ở mục 5.2 nguyên văn sau khi rút gọn cột, Protobuf của các RPC còn lại ở mục 7.

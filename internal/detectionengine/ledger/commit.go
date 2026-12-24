@@ -588,9 +588,10 @@ func (w *write) advance(ctx context.Context, took time.Duration) error {
 // còn đọc được; dòng này để người dùng không tưởng đoạn đó đã được quét đủ.
 //
 // Khoảng 'released' không ghi: nó tính từ lúc bật luật, nên phần đầu thường quá hạn mà
-// không chứa dòng nào vừa gỡ. Trả lỗi PostgreSQL.
+// không chứa dòng nào vừa gỡ. Luật "Đối chiếu IoC" cũng không ghi: 7 ngày đối chiếu lùi
+// là mức tối đa chứ không phải cam kết đủ 7 ngày (06.17 mục 5.1). Trả lỗi PostgreSQL.
 func (w *write) lose(ctx context.Context, r Rule) error {
-	if w.lot.reason == "released" || !w.slice.From.Before(w.lot.expiredBefore) {
+	if w.lot.reason == "released" || r.Language == "ioc" || !w.slice.From.Before(w.lot.expiredBefore) {
 		return nil
 	}
 	// Đoạn người dùng xin quét lại đã được xét một lần, nên quá hạn không làm sót gì.
