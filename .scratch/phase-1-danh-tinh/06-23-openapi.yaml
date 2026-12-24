@@ -1625,6 +1625,60 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /audit/export:
+    post:
+      summary: Tải tệp CSV của mọi bản ghi kiểm toán khớp bộ lọc
+      operationId: exportAuditRecords
+      x-internal-rpc: ExportAuditRecords
+      x-edr-action: audit.export
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Cùng bộ lọc với GET /audit; trường vắng là không lọc. Tối đa 8 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                actor: {type: string, maxLength: 256}
+                action: {type: string, pattern: '^[a-z0-9_.-]{0,256}$'}
+                object_type: {type: string, pattern: '^[a-z0-9_.-]{0,256}$'}
+                object_id: {type: string, maxLength: 256}
+                service: {type: string, pattern: '^[a-z0-9_.-]{0,256}$'}
+                outcome: {type: string, enum: ['', success, failure]}
+                from: {type: string, format: date-time}
+                to: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Tệp CSV UTF-8 có BOM, tối đa 10.000 dòng dữ liệu. Content-Disposition mang tên tệp do server đặt.
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            text/csv:
+              schema: {type: string}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: EXPORT_TOO_LARGE. Quá 10.000 dòng hoặc quá 64 MiB details; không trả tệp cắt bớt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: TEMPORARILY_UNAVAILABLE, kể cả khi không ghi được kiểm toán của lượt xuất. Không trả tệp.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     UserSession:
@@ -1964,7 +2018,7 @@ components:
           description: Giờ bản ghi vào kho gom.
     AuditList:
       type: object
-      required: [items, next_cursor, rejected_count]
+      required: [items, next_cursor, rejected_count, sources, complete_until]
       properties:
         items:
           type: array
@@ -1976,6 +2030,24 @@ components:
           type: integer
           minimum: 0
           description: Số bản tin kho gom đã từ chối, không theo bộ lọc. Khác 0 là nhật ký đang thiếu bản ghi.
+        sources:
+          type: array
+          description: Tình trạng các nơi gửi mốc đầy đủ (06.23 mục 8.5).
+          items:
+            type: object
+            required: [service, complete_until, stale]
+            additionalProperties: false
+            properties:
+              service: {type: string}
+              complete_until:
+                type: [string, 'null']
+                format: date-time
+                description: null khi chưa nhận mốc nào.
+              stale: {type: boolean}
+        complete_until:
+          type: [string, 'null']
+          format: date-time
+          description: Mốc nhỏ nhất của các nơi gửi; null khi còn nơi chưa gửi mốc.
     Error:
       type: object
       required:

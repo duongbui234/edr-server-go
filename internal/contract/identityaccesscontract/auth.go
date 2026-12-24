@@ -21,6 +21,7 @@ const (
 	UserRevokePath        = UserPath + "/sessions/revoke"
 	SecurityPolicyPath    = "/api/v1/security-policy"
 	AuditPath             = "/api/v1/audit" // Tra kho gom kiểm toán (06.23 mục 8.7).
+	AuditExportPath       = AuditPath + "/export"
 )
 
 // Hành động máy chủ của 06.23 mục 1.2. Audit và CheckedIdentity dùng đúng chuỗi này.
@@ -40,7 +41,8 @@ const (
 	UserDeleteAction          = "users.delete"
 	SecurityPolicyReadAction  = "security_policy.read"
 	SecurityPolicyWriteAction = "security_policy.write"
-	AuditReadAction           = "audit.read" // Xem kiểm toán; chỉ Administrator.
+	AuditReadAction           = "audit.read"   // Xem kiểm toán; chỉ Administrator.
+	AuditExportAction         = "audit.export" // Xuất kiểm toán ra CSV; chỉ Administrator.
 )
 
 // Ba vai trò cố định của Phase 1.
@@ -71,6 +73,17 @@ const (
 	MaxAuditFilterLength = 256
 )
 
+// Giới hạn của việc xuất kho gom ra CSV (06.23 mục 8.7). Vượt một trong hai
+// trần thì trả EXPORT_TOO_LARGE, không cắt bớt.
+const (
+	MaxAuditExportRows = 10_000 // Số dòng tối đa của một tệp.
+	// MaxAuditExportDetails là tổng cỡ details tối đa của một tệp. Identity &
+	// Access và API Gateway giữ cả tệp trong bộ nhớ, mà một dòng đối soát có thể
+	// tới khoảng 1 MiB, nên trần số dòng một mình không đủ.
+	MaxAuditExportDetails = 64 << 20
+	AuditExportBatch      = 500 // Số dòng tối đa một lô của luồng ExportAuditRecords.
+)
+
 // ErrorDomain là domain trong google.rpc.ErrorInfo của mọi lỗi Identity & Access.
 const ErrorDomain = "auth.edr"
 
@@ -88,6 +101,7 @@ const (
 	CallerIPExcluded      = "CALLER_IP_EXCLUDED"       // 409: danh sách CIDR mới loại IP người sửa.
 	PolicyVersionConflict = "POLICY_VERSION_CONFLICT"  // 409: cấu hình đã có bản mới hơn.
 	ValidationFailed      = "VALIDATION_FAILED"        // 422: dữ liệu nghiệp vụ sai, chi tiết ở fields.
+	ExportTooLarge        = "EXPORT_TOO_LARGE"         // 422: bộ lọc khớp quá nhiều để xuất thành một tệp.
 	Unavailable           = "TEMPORARILY_UNAVAILABLE"  // 503: chưa xác nhận được quyền hoặc commit.
 )
 

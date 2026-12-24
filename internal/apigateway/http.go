@@ -436,7 +436,7 @@ var rpcOutcomes = map[codes.Code][]string{
 	codes.PermissionDenied:   {contract.Forbidden, contract.CSRFInvalid, contract.PasswordChange},
 	codes.NotFound:           {contract.NotFound},
 	codes.AlreadyExists:      {contract.NameAlreadyExists},
-	codes.FailedPrecondition: {contract.LastAdministrator, contract.CallerIPExcluded},
+	codes.FailedPrecondition: {contract.LastAdministrator, contract.CallerIPExcluded, contract.ExportTooLarge},
 	codes.Aborted:            {contract.PolicyVersionConflict},
 }
 
@@ -489,6 +489,8 @@ func writeAuthError(w http.ResponseWriter, id, reason string) {
 		writeError(w, id, 409, reason, "Danh sách IP mới không còn chứa địa chỉ bạn đang dùng.")
 	case contract.PolicyVersionConflict:
 		writeError(w, id, 409, reason, "Cấu hình đã được người khác thay đổi. Hãy tải lại rồi thử lại.")
+	case contract.ExportTooLarge:
+		writeError(w, id, 422, reason, "Bộ lọc khớp quá nhiều bản ghi để xuất thành một tệp. Hãy thu hẹp khoảng thời gian hoặc bộ lọc.")
 	default:
 		writeError(w, id, 503, contract.Unavailable, "Hệ thống tạm thời không thể xử lý yêu cầu.")
 	}

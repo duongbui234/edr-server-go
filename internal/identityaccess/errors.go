@@ -37,6 +37,8 @@ var (
 	errCallerIPExcluded = rpcError(codes.FailedPrecondition, contract.CallerIPExcluded)
 	// errPolicyConflict báo cấu hình đã có phiên bản mới hơn bản người sửa đọc.
 	errPolicyConflict = rpcError(codes.Aborted, contract.PolicyVersionConflict)
+	// errExportTooLarge báo bộ lọc khớp quá trần của một tệp xuất kiểm toán.
+	errExportTooLarge = rpcError(codes.FailedPrecondition, contract.ExportTooLarge)
 	// errUnknownRoute báo Gateway gửi tuyến chưa đăng ký hoặc tuyến khác RPC.
 	errUnknownRoute = errors.New("tuyến không có trong bảng hành động")
 )

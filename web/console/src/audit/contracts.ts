@@ -62,6 +62,25 @@ export const serviceLabels: Readonly<Record<string, string>> = {
 // Tên tham số bộ lọc mà GET /api/v1/audit nhận. Địa chỉ trang dùng đúng các tên này.
 export const auditParamNames = ["actor", "action", "object_type", "object_id", "service", "outcome", "from", "to"] as const;
 
+// Thân của POST /api/v1/audit/export: đúng bộ lọc trên địa chỉ trang đang xem, chỉ tên mà API nhận.
+export function auditExportBody(page: URLSearchParams): Record<string, string> {
+  const body: Record<string, string> = {};
+  for (const name of auditParamNames) {
+    const value = page.get(name);
+    if (value) body[name] = value;
+  }
+  return body;
+}
+
+// Lời nhắn khi không xuất được, kèm việc nên làm. Máy chủ từ chối cả tệp chứ không cắt bớt.
+export function auditExportErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === "EXPORT_TOO_LARGE") {
+    return "Bộ lọc khớp quá nhiều bản ghi để xuất thành một tệp. Hãy thu hẹp khoảng thời gian hoặc bộ lọc.";
+  }
+  if (error instanceof ApiError && error.status < 500) return apiErrorMessage(error);
+  return "Chưa xuất được. Vui lòng thử lại.";
+}
+
 // Đường dẫn đọc một trang của kho gom.
 //
 // - page:   địa chỉ trang đang xem. Chỉ tham số bộ lọc được chuyển đi: API trả 400 cho tham số lạ, lặp
