@@ -86,6 +86,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) và [06.17](06-thiet-ke-chi-tiet/17-ioc.md), gồm mọi điểm ở mục 1.2 của hai tài liệu. Dòng này giải quyết phần "chờ người dùng duyệt" của dòng trên. Sửa theo: Q28 (LLD 9.9 Đ1). Chưa sửa theo: 04.3 mục 9.9 bước 6, sửa ở ticket đầu của Đợt 5.
 
+**Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../.scratch/phase-3-phat-hien/spec.md). (1) 04.3 mục 9.9 bước 6 đã sửa theo Q28 (04.3 v1.4). Dòng này giải quyết phần "Chưa sửa theo" của dòng trên.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.

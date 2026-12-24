@@ -51,6 +51,8 @@
 
 **Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [06.23 mục 8.9](23-danh-tinh-va-quan-tri.md#89-triển-khai-và-đường-lùi) đã duyệt (người dùng, 24/12/2026): quyền ghi topic `audit` của `dlq` và `dlq-rewind`. Sửa theo: mục 1. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [LLD 9.9 mục 3](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Migration ClickHouse `00003_cot_tim_kiem.sql` thêm tám cột `MATERIALIZED` đọc từ `raw`. Sửa theo: mục 4. Chưa sửa theo: không có.
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -439,7 +441,11 @@ FROM events_raw AS r
 LEFT ANY JOIN event_retention AS p ON p.stream = r.stream;
 ```
 
-`event_id` là trường định danh trong DDL mẫu, tương ứng vai trò `_id` ở 04.3 mục 9.1. M1 bổ sung cột trích riêng khi có fixture cho tiến trình, tệp, mạng và các lớp khác. Kiểm IPv4/IPv6 đầu vào và chuyển IPv4 sang dạng IPv4-mapped IPv6 cho cột tìm kiếm, đồng thời giữ giá trị chuẩn hoá phù hợp trong `raw`. Dùng tài khoản migrate riêng. Event sink chỉ có quyền ghi bảng đầu vào (lab: `edr_migration` và `edr_event_sink` khai báo trong `deploy/clickhouse/users.d/edr-users.xml`; profile của Event sink tắt `async_insert` và từ chối trường lạ). Event Search dùng tài khoản `edr_event_search` chỉ SELECT trên `edr.events`, với tối đa hai thread và 256 MiB mỗi truy vấn, 30 giây và tám truy vấn đồng thời cho tài khoản. Detection engine dùng tài khoản `edr_detection` chỉ SELECT trên `edr.events` và view `edr.ingest_horizon`, với tối đa hai thread, 512 MiB, 30 giây mỗi truy vấn và tám truy vấn đồng thời ([06.16 mục 4.3](16-detection-engine-va-luat.md)); migration `00002_phat_hien.sql` tạo view đó và chỉ mục theo `ingest_time`. Tài khoản chạy luật SQL của gói luật có ký là việc mở 4 của 06.16. Công cụ đối soát khôi phục dùng tài khoản `edr_restore` chỉ đọc riêng qua TLS trên `events_raw` và `events`, không qua giới hạn nhóm của Event Search, để liệt kê epoch, số lớn nhất còn trong kho và mọi bản sao cần đối chiếu.
+`event_id` là trường định danh trong DDL mẫu, tương ứng vai trò `_id` ở 04.3 mục 9.1.
+
+Migration `00003_cot_tim_kiem.sql` (Phase 3, Đợt 5) thêm tám cột tách riêng cho trang Sự kiện và luật: `process_name`, `process_cmd_line`, `process_file_path`, `file_path`, `dst_ip`, `process_pid`, `parent_pid`, `actor_pid`. Cả tám là cột `MATERIALIZED` đọc từ `raw`, nên Vector không phải gửi thêm gì; dòng ghi trước migration được tính lúc đọc. Định nghĩa từng cột, kiểu và quy tắc khi JSON thiếu hoặc sai kiểu ở [LLD 9.9 mục 3](09-09-tra-cuu-nang-cao.md#3-cột-tách-riêng-trong-kho).
+
+ Kiểm IPv4/IPv6 đầu vào và chuyển IPv4 sang dạng IPv4-mapped IPv6 cho cột tìm kiếm, đồng thời giữ giá trị chuẩn hoá phù hợp trong `raw`. Dùng tài khoản migrate riêng. Event sink chỉ có quyền ghi bảng đầu vào (lab: `edr_migration` và `edr_event_sink` khai báo trong `deploy/clickhouse/users.d/edr-users.xml`; profile của Event sink tắt `async_insert` và từ chối trường lạ). Event Search dùng tài khoản `edr_event_search` chỉ SELECT trên `edr.events`, với tối đa hai thread và 256 MiB mỗi truy vấn, 30 giây và tám truy vấn đồng thời cho tài khoản. Detection engine dùng tài khoản `edr_detection` chỉ SELECT trên `edr.events` và view `edr.ingest_horizon`, với tối đa hai thread, 512 MiB, 30 giây mỗi truy vấn và tám truy vấn đồng thời ([06.16 mục 4.3](16-detection-engine-va-luat.md)); migration `00002_phat_hien.sql` tạo view đó và chỉ mục theo `ingest_time`. Tài khoản chạy luật SQL của gói luật có ký là việc mở 4 của 06.16. Công cụ đối soát khôi phục dùng tài khoản `edr_restore` chỉ đọc riêng qua TLS trên `events_raw` và `events`, không qua giới hạn nhóm của Event Search, để liệt kê epoch, số lớn nhất còn trong kho và mọi bản sao cần đối chiếu.
 
 ## 5. Xử lý bản sao và hợp đồng đọc
 
