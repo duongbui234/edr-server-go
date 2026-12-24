@@ -44,10 +44,11 @@ type auditSourceJSON struct {
 	Stale         bool       `json:"stale"`          // Đang trễ; dữ liệu của nơi này có thể còn thiếu.
 }
 
-// registerAudit nối tuyến trang Kiểm toán (06.23 mục 8.7) với hành động
-// audit.read mà Identity & Access phải trả cho đúng mẫu tuyến đó.
+// registerAudit nối các tuyến của trang Kiểm toán (06.23 mục 8.7) với hành động
+// mà Identity & Access phải trả cho đúng mẫu tuyến đó.
 func (g *gateway) registerAudit() {
 	g.protected(http.MethodGet, contract.AuditPath, contract.AuditReadAction, g.listAuditRecords)
+	g.protected(http.MethodPost, contract.AuditExportPath, contract.AuditExportAction, g.exportAuditRecords)
 }
 
 // listAuditRecords đọc bộ lọc từ query rồi hỏi kho gom ở Identity & Access.

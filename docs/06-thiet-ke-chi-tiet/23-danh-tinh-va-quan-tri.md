@@ -68,6 +68,8 @@
 
 **Thay đổi 24/12/2026** Ticket 24 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): mốc đầy đủ, bảng `audit_source` và dòng **Đầy đủ tới**. (1) Mốc tính bằng ba câu theo thứ tự thay cho một câu, để giao dịch commit đúng lúc tính không lọt khỏi mốc. Sửa theo: mục 8.5. Chưa sửa theo: không có. (2) `ListAuditRecordsResponse` thêm `sources` và `complete_until`. Sửa theo: mục 3, 8.5, 04.3 mục 9.8. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 25 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): `POST /audit/export` và nút **Xuất CSV**. (1) Khối Protobuf mục 3 có `ExportAuditRecords`. Sửa theo: mục 3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), dòng Hiện trạng của 04.3 mục 9.8. Chưa sửa theo: không có. (2) **Đề xuất của người viết, chưa chốt:** trần cỡ `details` của một tệp, tiêu đề cột và hạn của luồng. Sửa theo: mục 8.7. Chưa sửa theo: không có. (3) OpenAPI nháp bổ sung `sources`, `complete_until` còn sót ở ticket 24.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -390,6 +392,10 @@ service IdentityAccessService {
   // Tra kho gom kiểm toán. Kiểm lại phiên và quyền audit.read; ghi audit.read
   // trong cùng giao dịch trước khi trả (06.23 mục 8.7).
   rpc ListAuditRecords(ListAuditRecordsRequest) returns (ListAuditRecordsResponse);
+  // Mọi dòng khớp bộ lọc, theo lô (06.23 mục 8.7). Kiểm lại phiên và quyền
+  // audit.export, ghi audit.export trước lô đầu. Quá trần trả FAILED_PRECONDITION
+  // lý do EXPORT_TOO_LARGE và không gửi lô nào.
+  rpc ExportAuditRecords(ExportAuditRecordsRequest) returns (stream ExportAuditRecordsResponse);
 }
 
 message LoginRequest {
@@ -645,6 +651,15 @@ message ListAuditRecordsResponse {
   repeated AuditSource sources = 3;             // Bốn nơi gửi mốc, theo thứ tự tên.
   int64 rejected_count = 4;                     // Số bản tin kho gom đã từ chối, không theo bộ lọc.
   google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của bốn nơi; vắng khi còn nơi chưa gửi mốc.
+}
+
+message ExportAuditRecordsRequest {
+  SessionRequest session = 1; // Để Identity & Access kiểm lại phiên và quyền.
+  AuditFilter filter = 2;     // Cùng bộ lọc với ListAuditRecords; vắng là 24 giờ gần nhất.
+}
+
+message ExportAuditRecordsResponse {
+  repeated AuditRecord items = 1; // Một lô, mới nhất trước, tối đa 500 dòng.
 }
 ```
 
@@ -1061,6 +1076,8 @@ message ExportAuditRecordsResponse {
 ```
 
 **Tệp CSV.** API Gateway dựng tệp sau khi nhận hết luồng, nên lỗi giữa chừng không ra tệp dở. UTF-8 có BOM để Excel đọc đúng tiếng Việt, dòng tiêu đề, khuôn RFC 4180. Ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc xuống dòng được thêm `'` phía trước, để bảng tính không chạy nó như công thức. Tên tệp `edr-audit-<giờ UTC>.csv`, `Cache-Control: no-store`.
+
+**Đề xuất của người viết, chưa chốt** (ticket 25): tiêu đề cột là tên trường của `GET /audit`, giờ theo UTC. Ngoài trần 10.000 dòng còn trần tổng cỡ `details` 64 MiB, cùng trả `EXPORT_TOO_LARGE`: Identity & Access và API Gateway giữ cả tệp trong bộ nhớ, mà một dòng đối soát có thể tới khoảng 1 MiB. Mỗi lô của luồng tối đa 500 dòng và khoảng 2 MiB `details`. Gateway đặt hạn 30 giây cho cả luồng.
 
 **Trang `/audit`.** Nằm trong nhóm trang quản trị. Người khác mở thẳng đường dẫn thấy "Bạn không có quyền truy cập trang này.". Bộ lọc nằm trên URL, bảng mới nhất trước, mở một dòng để xem `details`, nút **Tải thêm**, dòng **Đầy đủ tới** kèm nơi đang trễ, cảnh báo khi có bản ghi bị từ chối, nút **Xuất CSV**.
 
