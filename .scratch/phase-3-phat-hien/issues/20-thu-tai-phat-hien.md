@@ -4,7 +4,7 @@
 
 **Blocked by:** [13 · Chịu được tấn công dồn dập](13-chiu-tan-cong-don-dap.md), [15 · Phát hiện của Agent thành cảnh báo](15-phat-hien-cua-agent-thanh-canh-bao.md)
 
-**Status:** needs-info
+**Status:** resolved
 
 - [x] 100 Agent, 200 sự kiện mỗi giây, 50 luật lọc và 10 luật đếm trong 15 phút: luật chậm nhất trễ dưới 10 giây.
 - [ ] `Ack` và tra cứu vẫn đạt ngưỡng của Phase 2.
@@ -31,3 +31,5 @@ Còn lại:
 - 06.16 việc mở 3: Vector gửi lại HTTP 408; có đặt giới hạn thời gian cho INSERT của Event sink hay không còn chờ quyết.
 - 06.16 việc mở 9: chưa đo trên máy lab của R7 với kho đầy 7 ngày.
 - Bài `network` và `clickhouse` của `lab-load` không chạy lại trong ticket này.
+
+**24/12/2026** Đóng ticket với một lệch đã duyệt. **Đã chốt** (người dùng, 24/12/2026): theo đề xuất ở trên, ghi `Ack` p95 chưa đạt, như Phase 2. Tiêu chí 2 vẫn `[ ]`: `Ack` p95 1.063 ms so với ngưỡng 500 ms; tra cứu và mọi ngưỡng khác đạt. Ngưỡng Q31 không đổi; việc giảm độ trễ theo dõi ở [ticket 22 của Phase 2](../../phase-2-su-kien/issues/22-giam-do-tre-ack-p95.md) (kế hoạch việc mở 29). Các mục "Còn lại" ở trên vẫn mở.
