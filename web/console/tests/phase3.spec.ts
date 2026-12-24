@@ -177,6 +177,18 @@ test("Phase 3 · certutil ba lần thành một cảnh báo số lần 3, SOC An
     await expect(socPage.getByRole("region", { name: "Lịch sử trạng thái" })).toContainText("p3-soc");
     const alertID = new URL(socPage.url()).pathname.split("/").at(-1)!;
 
+    // Administrator đi từ cảnh báo tới lịch sử của nó và thấy lượt đổi (06.23 mục 8.7). SOC Analyst không thấy
+    // liên kết. Bản ghi của Alert Management đi qua topic audit nên tới kho gom chậm vài giây.
+    await expect(socPage.getByRole("link", { name: "Lịch sử kiểm toán" })).toHaveCount(0);
+    await page.goto(`/alerts/${alertID}`);
+    await page.getByRole("link", { name: "Lịch sử kiểm toán" }).click();
+    await expect(page).toHaveURL(new RegExp(`/audit\\?object_type=alert&object_id=${alertID}&from=`));
+    await expect(async () => {
+      await page.getByRole("button", { name: "Làm mới" }).click();
+      await expect(page.getByRole("region", { name: "Bản ghi kiểm toán" }).getByRole("row")
+        .filter({ hasText: "alert.set_status" }).filter({ hasText: "p3-soc" })).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+
     // Từ cảnh báo mở được luật đã sinh ra nó, với đúng truy vấn đang chạy.
     await socPage.getByRole("link", { name: "Mở luật này" }).click();
     await expect(socPage.getByRole("heading", { name: "Chi tiết luật" })).toBeVisible();
@@ -367,6 +379,74 @@ test("Phase 3 · Thử luật nháp trên một ngày dữ liệu cũ, rồi b�
       expect(await auditRows(`${where} AND object_id = '${ruleID}'`, "edr_detection_engine"), where).toBe("1");
     }
   } finally {
+    // IAM giữ tối đa 3 phiên mỗi tài khoản.
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});
+
+// Nghiệm thu Đợt 4 (06.23 mục 8.10). SOC Analyst thử những việc không có quyền; Administrator lọc ra đúng các
+// lượt đó kèm lý do, rồi xuất ra CSV. Người không phải Administrator không vào được trang và bị API từ chối.
+test("Phase 3 · Trang Kiểm toán lọc được thao tác bị từ chối và xuất CSV; SOC Analyst không vào được", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(180_000);
+  const origin = new URL(baseURL!).origin;
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const soc = await newUser(context, browser, baseURL!, "p3-kiem-toan", "soc_analyst");
+  try {
+    const signedIn = await soc.context.request.post("/api/v1/auth/login", { headers: { Origin: origin },
+      data: { username: "p3-kiem-toan", password: soc.password } });
+    expect(signedIn.status()).toBe(200);
+    // Ba việc chỉ Administrator được làm: tạo tài khoản, xem và xuất kiểm toán.
+    const headers = await writeHeaders(soc.context, origin);
+    const create = await soc.context.request.post("/api/v1/users", { headers,
+      data: { username: "p3-khong-duoc", role: "read_only", temporary_password: `tam-${randomUUID()}` } });
+    expect(create.status()).toBe(403);
+    expect((await soc.context.request.get("/api/v1/audit")).status()).toBe(403);
+    expect((await soc.context.request.post("/api/v1/audit/export", { headers, data: {} })).status()).toBe(403);
+    const socPage = await soc.context.newPage();
+    await socPage.goto("/audit");
+    await expect(socPage.getByRole("alert")).toContainText("Bạn không có quyền truy cập trang này.");
+    await expect(socPage.getByRole("link", { name: "Kiểm toán", exact: true })).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Kiểm toán", exact: true }).click();
+    // Bốn service gửi mốc mỗi 10 giây, nên trang nói được dữ liệu đầy đủ tới lúc nào và không nơi nào trễ.
+    await expect(async () => {
+      await page.getByRole("button", { name: "Làm mới" }).click();
+      await expect(page.getByText(/Đầy đủ tới: \d/)).toBeVisible({ timeout: 2_000 });
+      await expect(page.getByText(/Đang trễ:|Chưa nhận mốc:/)).toHaveCount(0, { timeout: 1_000 });
+    }).toPass({ timeout: 90_000 });
+
+    const form = page.getByRole("form", { name: "Bộ lọc kiểm toán" });
+    await form.getByLabel("Người thực hiện").fill("p3-kiem-toan");
+    await form.getByLabel("Kết quả").selectOption("failure");
+    await form.getByRole("button", { name: "Áp dụng" }).click();
+    const records = page.getByRole("region", { name: "Bản ghi kiểm toán" }).getByRole("row");
+    for (const action of ["users.create", "audit.read", "audit.export"]) {
+      const row = records.filter({ hasText: action });
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText("forbidden");
+      await expect(row).toContainText("p3-kiem-toan");
+    }
+
+    // Tệp chứa đúng những dòng khớp bộ lọc đang xem.
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Xuất CSV" }).click();
+    const file = await downloading;
+    expect(file.suggestedFilename()).toMatch(/^edr-audit-\d{8}-\d{6}\.csv$/);
+    const lines = readFileSync(await file.path(), "utf8").replace(/^\uFEFF/, "").trimEnd().split("\r\n");
+    expect(lines[0].split(",")).toContain("reason_code");
+    expect(lines).toHaveLength(4); // Tiêu đề và ba lượt bị từ chối.
+    expect(lines.slice(1).every((line) => line.includes("p3-kiem-toan") && line.includes("forbidden"))).toBe(true);
+
+    // Lượt xuất cũng được ghi. Sửa thẳng các ô thay vì bấm "Đặt lại": form chép lại địa chỉ sau cú bấm, nên chữ
+    // gõ ngay lúc đó bị xoá trên máy chậm.
+    await form.getByLabel("Người thực hiện").fill("");
+    await form.getByLabel("Hành động").fill("audit.export");
+    await form.getByLabel("Kết quả").selectOption("success");
+    await form.getByRole("button", { name: "Áp dụng" }).click();
+    await expect(records.filter({ hasText: env.EDR_CONSOLE_TEST_USERNAME! }).first()).toContainText("audit.export");
+  } finally {
+    await soc.context.close();
     // IAM giữ tối đa 3 phiên mỗi tài khoản.
     expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
   }

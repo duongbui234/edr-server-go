@@ -4,8 +4,8 @@
 // service: không có cổng nào, không chạy nền, không có tuyến qua Web Console.
 //
 // Cấu hình qua biến môi trường EDR_DLQ_KAFKA_BROKERS và EDR_DLQ_DATABASE_URL
-// (xem internal/dlq.OptionsFromEnv). Lệnh con: migrate, stats, show, replay, rewind
-// (xem internal/dlq.Command).
+// (xem internal/dlq.OptionsFromEnv). Lệnh con: migrate, stats, show, replay,
+// rewind, audit-flush (xem internal/dlq.Command).
 package main
 
 import (

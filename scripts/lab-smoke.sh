@@ -283,6 +283,11 @@ check "topic events.norm.dlq có sẵn và giữ 7 ngày (retention.ms=604800000
   test "$(redpanda_rpk topic describe events.norm.dlq -c | awk '$1 == "retention.ms" { print $2 }')" = 604800000
 check "topic events.norm.dlq nhận bản ghi tới 2 MiB (max.message.bytes=2097152)" \
   test "$(redpanda_rpk topic describe events.norm.dlq -c | awk '$1 == "max.message.bytes" { print $2 }')" = 2097152
+# Topic audit (06.23 mục 8.2): một partition để bản tin đi đúng thứ tự gửi, giữ 7 ngày.
+check "topic audit có sẵn, một partition" \
+  test "$(redpanda_rpk topic describe audit -s | awk '$1 == "PARTITIONS" { print $2 }')" = 1
+check "topic audit giữ 7 ngày (retention.ms=604800000)" \
+  test "$(redpanda_rpk topic describe audit -c | awk '$1 == "retention.ms" { print $2 }')" = 604800000
 check "ClickHouse nhận truy vấn của $EDR_CLICKHOUSE_USER bằng mật khẩu trong .env" \
   test "$(clickhouse_sql "SELECT 1")" = 1
 check "ClickHouse từ chối $EDR_CLICKHOUSE_USER sai mật khẩu" \
@@ -361,6 +366,24 @@ check "Danh tính lùi offset không được xem group Phase 1" fails_with 'GRO
   redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" group describe edr-agent-management-presence-v1
 check "Danh tính lùi offset không được ghi sự kiện" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
   redpanda_as dlq-rewind "$EDR_KAFKA_DLQ_REWIND_PASSWORD" topic produce agent.events.raw <<<"edr-smoke"
+# Topic audit: nơi ghi chỉ ghi, Identity & Access chỉ đọc bằng đúng group của
+# nó, ngoài ra không ai đụng được (06.23 mục 8.9).
+check "Identity & Access không được ghi topic audit" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
+  redpanda_as identity-access "$EDR_KAFKA_IDENTITY_ACCESS_PASSWORD" topic produce audit <<<"edr-smoke"
+check "Identity & Access xem được tiến độ group đọc kiểm toán" \
+  redpanda_as identity-access "$EDR_KAFKA_IDENTITY_ACCESS_PASSWORD" group describe edr-identity-access-audit-v1
+check "Gateway không được ghi topic audit" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
+  redpanda_as agent-gateway "$EDR_KAFKA_AGENT_GATEWAY_PASSWORD" topic produce audit <<<"edr-smoke"
+check "Event sink không được ghi topic audit" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
+  redpanda_as event-sink "$EDR_KAFKA_EVENT_SINK_PASSWORD" topic produce audit <<<"edr-smoke"
+check "Agent Management không đọc được topic audit" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as agent-management "$EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD" topic consume audit -n 1
+check "Event Search không đọc được topic audit" fails_with 'TOPIC_AUTHORIZATION_FAILED' \
+  redpanda_as event-search "$EDR_KAFKA_EVENT_SEARCH_PASSWORD" topic consume audit -n 1
+check "Event Search không được ghi topic alert" fails_with 'TOPIC_AUTHORIZATION_FAILED|CLUSTER_AUTHORIZATION_FAILED' \
+  redpanda_as event-search "$EDR_KAFKA_EVENT_SEARCH_PASSWORD" topic produce alert <<<"edr-smoke"
+check "Nơi ghi không xem được tiến độ group đọc kiểm toán" fails_with 'GROUP_AUTHORIZATION_FAILED|group authorization failed' \
+  redpanda_as agent-management "$EDR_KAFKA_AGENT_MANAGEMENT_PASSWORD" group describe edr-identity-access-audit-v1
 check "Event Search chỉ đọc bảng lịch sử" clickhouse_sql_as edr_event_search "$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD" "SELECT count() FROM edr.events"
 check "Event Search không đọc bảng đầu vào" fails_with "$ch_access_denied" \
   clickhouse_sql_as edr_event_search "$EDR_CLICKHOUSE_EVENT_SEARCH_PASSWORD" "SELECT count() FROM edr.events_raw"
@@ -810,6 +833,20 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
       grep -qF '"behind":false' <<<"$detail" && grep -qF '"created_by":"system"' <<<"$detail"
   }
   check "mở luật certutil theo ID: đang bật, không lỗi, không chậm lịch" eventually 60 certutil_running
+  # Kho gom (06.23 mục 8): thao tác thật của cả sáu nơi ghi phải hiện trên trang
+  # Kiểm toán. Bản sao đi qua topic audit nên chờ. Alert Management chỉ ghi khi
+  # đổi hay từ chối, nên mở một cảnh báo không có (404, ghi alert.read).
+  console_curl -o /dev/null -b "$jar" "$console_base/api/v1/alerts/$(printf '0%.0s' {1..64})"
+  # audit_has đạt khi trang Kiểm toán có ít nhất một bản ghi của nơi ghi $1.
+  # Phải gửi from: thiếu nó API chỉ tra 24 giờ, mà Detection engine chỉ ghi
+  # rule.seed ở lần dựng lab đầu tiên.
+  audit_has() {
+    console_curl -b "$jar" "$console_base/api/v1/audit?service=$1&limit=1&from=2020-01-01T00:00:00Z" |
+      grep -qF "\"service\":\"$1\""
+  }
+  for service in identity-access agent-management detection-engine alert-management event-search edr-dlq; do
+    check "trang Kiểm toán có bản ghi của $service" eventually 60 audit_has "$service"
+  done
   check "đăng xuất trả 204" test "$(console_curl -o /dev/null -w '%{http_code}' -b "$jar" -X POST \
     -H "X-CSRF-Token: $csrf" "$console_base/api/v1/auth/logout")" = 204
   rm -f "$jar"

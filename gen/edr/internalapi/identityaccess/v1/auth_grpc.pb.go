@@ -37,6 +37,8 @@ const (
 	IdentityAccessService_DeleteUser_FullMethodName           = "/edr.internal.identityaccess.v1.IdentityAccessService/DeleteUser"
 	IdentityAccessService_GetSecurityPolicy_FullMethodName    = "/edr.internal.identityaccess.v1.IdentityAccessService/GetSecurityPolicy"
 	IdentityAccessService_UpdateSecurityPolicy_FullMethodName = "/edr.internal.identityaccess.v1.IdentityAccessService/UpdateSecurityPolicy"
+	IdentityAccessService_ListAuditRecords_FullMethodName     = "/edr.internal.identityaccess.v1.IdentityAccessService/ListAuditRecords"
+	IdentityAccessService_ExportAuditRecords_FullMethodName   = "/edr.internal.identityaccess.v1.IdentityAccessService/ExportAuditRecords"
 )
 
 // IdentityAccessServiceClient is the client API for IdentityAccessService service.
@@ -61,6 +63,13 @@ type IdentityAccessServiceClient interface {
 	DeleteUser(ctx context.Context, in *DeleteUserRequest, opts ...grpc.CallOption) (*DeleteUserResponse, error)
 	GetSecurityPolicy(ctx context.Context, in *GetSecurityPolicyRequest, opts ...grpc.CallOption) (*GetSecurityPolicyResponse, error)
 	UpdateSecurityPolicy(ctx context.Context, in *UpdateSecurityPolicyRequest, opts ...grpc.CallOption) (*UpdateSecurityPolicyResponse, error)
+	// Tra kho gom kiểm toán. Kiểm lại phiên và quyền audit.read; ghi audit.read
+	// trong cùng giao dịch trước khi trả (06.23 mục 8.7).
+	ListAuditRecords(ctx context.Context, in *ListAuditRecordsRequest, opts ...grpc.CallOption) (*ListAuditRecordsResponse, error)
+	// Mọi dòng khớp bộ lọc, theo lô (06.23 mục 8.7). Kiểm lại phiên và quyền
+	// audit.export, ghi audit.export trước lô đầu. Quá trần trả FAILED_PRECONDITION
+	// lý do EXPORT_TOO_LARGE và không gửi lô nào.
+	ExportAuditRecords(ctx context.Context, in *ExportAuditRecordsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExportAuditRecordsResponse], error)
 }
 
 type identityAccessServiceClient struct {
@@ -231,6 +240,35 @@ func (c *identityAccessServiceClient) UpdateSecurityPolicy(ctx context.Context, 
 	return out, nil
 }
 
+func (c *identityAccessServiceClient) ListAuditRecords(ctx context.Context, in *ListAuditRecordsRequest, opts ...grpc.CallOption) (*ListAuditRecordsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAuditRecordsResponse)
+	err := c.cc.Invoke(ctx, IdentityAccessService_ListAuditRecords_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *identityAccessServiceClient) ExportAuditRecords(ctx context.Context, in *ExportAuditRecordsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExportAuditRecordsResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &IdentityAccessService_ServiceDesc.Streams[0], IdentityAccessService_ExportAuditRecords_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ExportAuditRecordsRequest, ExportAuditRecordsResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type IdentityAccessService_ExportAuditRecordsClient = grpc.ServerStreamingClient[ExportAuditRecordsResponse]
+
 // IdentityAccessServiceServer is the server API for IdentityAccessService service.
 // All implementations must embed UnimplementedIdentityAccessServiceServer
 // for forward compatibility.
@@ -253,6 +291,13 @@ type IdentityAccessServiceServer interface {
 	DeleteUser(context.Context, *DeleteUserRequest) (*DeleteUserResponse, error)
 	GetSecurityPolicy(context.Context, *GetSecurityPolicyRequest) (*GetSecurityPolicyResponse, error)
 	UpdateSecurityPolicy(context.Context, *UpdateSecurityPolicyRequest) (*UpdateSecurityPolicyResponse, error)
+	// Tra kho gom kiểm toán. Kiểm lại phiên và quyền audit.read; ghi audit.read
+	// trong cùng giao dịch trước khi trả (06.23 mục 8.7).
+	ListAuditRecords(context.Context, *ListAuditRecordsRequest) (*ListAuditRecordsResponse, error)
+	// Mọi dòng khớp bộ lọc, theo lô (06.23 mục 8.7). Kiểm lại phiên và quyền
+	// audit.export, ghi audit.export trước lô đầu. Quá trần trả FAILED_PRECONDITION
+	// lý do EXPORT_TOO_LARGE và không gửi lô nào.
+	ExportAuditRecords(*ExportAuditRecordsRequest, grpc.ServerStreamingServer[ExportAuditRecordsResponse]) error
 	mustEmbedUnimplementedIdentityAccessServiceServer()
 }
 
@@ -310,6 +355,12 @@ func (UnimplementedIdentityAccessServiceServer) GetSecurityPolicy(context.Contex
 }
 func (UnimplementedIdentityAccessServiceServer) UpdateSecurityPolicy(context.Context, *UpdateSecurityPolicyRequest) (*UpdateSecurityPolicyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateSecurityPolicy not implemented")
+}
+func (UnimplementedIdentityAccessServiceServer) ListAuditRecords(context.Context, *ListAuditRecordsRequest) (*ListAuditRecordsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAuditRecords not implemented")
+}
+func (UnimplementedIdentityAccessServiceServer) ExportAuditRecords(*ExportAuditRecordsRequest, grpc.ServerStreamingServer[ExportAuditRecordsResponse]) error {
+	return status.Error(codes.Unimplemented, "method ExportAuditRecords not implemented")
 }
 func (UnimplementedIdentityAccessServiceServer) mustEmbedUnimplementedIdentityAccessServiceServer() {}
 func (UnimplementedIdentityAccessServiceServer) testEmbeddedByValue()                               {}
@@ -620,6 +671,35 @@ func _IdentityAccessService_UpdateSecurityPolicy_Handler(srv interface{}, ctx co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _IdentityAccessService_ListAuditRecords_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAuditRecordsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IdentityAccessServiceServer).ListAuditRecords(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IdentityAccessService_ListAuditRecords_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IdentityAccessServiceServer).ListAuditRecords(ctx, req.(*ListAuditRecordsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _IdentityAccessService_ExportAuditRecords_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ExportAuditRecordsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(IdentityAccessServiceServer).ExportAuditRecords(m, &grpc.GenericServerStream[ExportAuditRecordsRequest, ExportAuditRecordsResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type IdentityAccessService_ExportAuditRecordsServer = grpc.ServerStreamingServer[ExportAuditRecordsResponse]
+
 // IdentityAccessService_ServiceDesc is the grpc.ServiceDesc for IdentityAccessService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -691,7 +771,17 @@ var IdentityAccessService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "UpdateSecurityPolicy",
 			Handler:    _IdentityAccessService_UpdateSecurityPolicy_Handler,
 		},
+		{
+			MethodName: "ListAuditRecords",
+			Handler:    _IdentityAccessService_ListAuditRecords_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "ExportAuditRecords",
+			Handler:       _IdentityAccessService_ExportAuditRecords_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "edr/internal/identityaccess/v1/auth.proto",
 }

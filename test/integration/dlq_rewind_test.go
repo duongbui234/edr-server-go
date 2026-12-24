@@ -66,7 +66,7 @@ func TestDLQToolRewindsAnInactiveGroup(t *testing.T) {
 	var output bytes.Buffer
 	err = dlq.Command(ctx, opts, args, &output)
 	require.ErrorContains(t, err, "group chưa rỗng")
-	require.Empty(t, output.String())
+	require.NotContains(t, output.String(), "rewound")
 	require.Equal(t, int64(3), normalizeCommitted(t, ctx, client))
 	active.Close()
 

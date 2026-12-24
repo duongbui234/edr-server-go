@@ -1,6 +1,6 @@
 # 06.23 · Danh tính và quản trị
 
-**Trạng thái** Đã chốt cho triển khai backend và Web Console Phase 1 (người dùng, 19/12/2026). Phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); các đề xuất còn ghi “chưa chốt” vẫn chờ quyết định riêng. HLD cha là 04.3 v0.11, mục 9.8–9.9, 11.5 và 18. Xem [hồ sơ cập nhật 04.3](../../.scratch/phase-1-danh-tinh/de-xuat-thay-doi-04-3.md).
+**Trạng thái** Đã chốt cho triển khai backend và Web Console Phase 1 (người dùng, 19/12/2026). Phần Phase 2 đã duyệt (Techlead, theo người dùng, 20/12/2026); các đề xuất còn ghi “chưa chốt” vẫn chờ quyết định riêng. Mục 8 (kiểm toán gom, Phase 3) đã duyệt (người dùng, 24/12/2026). HLD cha là 04.3 v0.11, mục 9.8–9.9, 11.5 và 18. Xem [hồ sơ cập nhật 04.3](../../.scratch/phase-1-danh-tinh/de-xuat-thay-doi-04-3.md).
 
 **Thay đổi 19/12/2026** Đề xuất thiết kế theo [spec Phase 1](../../.scratch/phase-1-danh-tinh/spec.md) và [kế hoạch Phase 1](../04-ke-hoach-trien-khai-backend-va-console.md), Q1–Q4, Q8–Q12, Q25, Q32–Q36, Q38, Q44–Q46. Sửa theo: luồng quản trị, quyền, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml) và [SQL minh hoạ](../../.scratch/phase-1-danh-tinh/06-23-postgresql.sql) trong thư mục chuẩn bị review. Chưa sửa theo: HLD, danh mục LLD, hợp đồng đang chạy và mã triển khai. Dùng [thuật ngữ EDR Server](../../.scratch/phase-1-danh-tinh/../../GLOSSARY.md).
 
@@ -56,6 +56,26 @@
 
 **Thay đổi 24/12/2026** Ticket 19 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: giao các ticket còn lại của đợt 3 và duyệt trước thay đổi LLD đi kèm): `POST /alerts/export` (`alerts.export`) chạy, trả tệp tải về. Sửa theo: mục 1.2 đã có sẵn dòng quyền, danh sách tuyến đã chạy và [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Phần bổ sung Đợt 4 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), trang Kiểm toán, theo [ADR 0014](../adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md) và vòng hỏi (người dùng, 24/12/2026): chép cả bản ghi cũ, chưa xoá theo hạn, thêm lượt dọn phiên hết hạn, xuất CSV. (1) Mục 8 mới: đường gom, khuôn bản tin topic `audit`, lược đồ, mốc đầy đủ, tuyến và RPC, lượt dọn phiên, triển khai và ca kiểm thử. Phần ngoài bốn quyết định trên chưa chốt. (2) Việc mở 4 và 8 đánh dấu quyết định; thêm việc mở 12. Sửa theo: mục 6, mục 8. Chưa sửa theo: 04.3 mục 8.1 và 9.8, 06.4 mục 1, ADR 0014, CODING_STANDARDS, GLOSSARY, khối Protobuf và bảng tuyến ở mục 3; sửa sau khi người dùng duyệt (mục 8.11).
+
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt mục 8. (1) Sửa theo: 04.3 mục 9.8 và 12.1 (bảng topic; dòng trên ghi nhầm là mục 8.1), 06.4 mục 1, ADR 0014, `CODING_STANDARDS.md`, GLOSSARY, mục 8.11. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên, trừ khối Protobuf và bảng tuyến ở mục 3, gộp cùng mã ở ticket 21 và 25.
+
+**Thay đổi 24/12/2026** Ticket 21 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): `GET /audit` và trang `/audit` chạy với bản ghi của Identity & Access, kể cả bản ghi có từ trước khi nâng cấp. (1) Khối Protobuf mục 3 có `ListAuditRecords`. (2) **Đề xuất của người viết, chưa chốt**: khuôn của bộ lọc và trang dừng sớm khi `details` quá 2 MiB (mục 8.7). Sửa theo: mục 1.1, 3, 8.7, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), dòng Hiện trạng của 04.3 mục 9.8. Chưa sửa theo: `sources`, `complete_until`, `rejected_count` và `POST /audit/export` ở mục 8.7 (ticket 22, 24, 25).
+
+**Thay đổi 24/12/2026** Ticket 22 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): topic `audit`, hàng chờ và vòng gửi của Agent Management, bên đọc và `audit_archive_reject` của Identity & Access, số bản bị từ chối trên trang. (1) `ListAuditRecordsResponse.rejected_count` là số 4, đếm cả bảng, không theo bộ lọc; số 3 và 5 để trống tới khi có mốc đầy đủ. Sửa theo: khối Protobuf ở mục 3, 04.3 mục 9.8 và 12.1. Chưa sửa theo: không có. (2) **Đề xuất của người viết, chưa chốt:** cùng vị trí và cùng thân thì không thêm dòng `audit_archive_reject` thứ hai, để đọc lại topic không làm số bản bị từ chối tăng; bên đọc không tham gia `/readyz`, để đăng nhập vẫn chạy khi việc gom bị kẹt. Sửa theo: mục này. Chưa sửa theo: mục 8.6.
+
+**Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): hàng chờ và vòng gửi của Detection engine, Alert Management, Event Search và `edr-dlq`; danh tính `event-search`; lệnh `edr-dlq audit-flush`, `make lab-up` chạy lệnh đó. (1) Số đo cỡ bản ghi ở mục 8.2; thêm việc mở 13. Sửa theo: mục 6, 8.2, 8.4, 04.3 mục 9.8, 06.4 mục 1, 06.16 mục 12, 06.19 mục 9.2. Chưa sửa theo: không có. (2) **Đề xuất của người viết, chưa chốt:** Event Search tắt kiểm toán thì không chạy vòng gửi và không đòi `EDR_KAFKA_*`; service này không `depends_on` `redpanda-config`. Sửa theo: mục 8.4. Chưa sửa theo: không có.
+
+**Thay đổi 24/12/2026** Ticket 24 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): mốc đầy đủ, bảng `audit_source` và dòng **Đầy đủ tới**. (1) Mốc tính bằng ba câu theo thứ tự thay cho một câu, để giao dịch commit đúng lúc tính không lọt khỏi mốc. Sửa theo: mục 8.5. Chưa sửa theo: không có. (2) `ListAuditRecordsResponse` thêm `sources` và `complete_until`. Sửa theo: mục 3, 8.5, 04.3 mục 9.8. Chưa sửa theo: không có.
+
+**Thay đổi 24/12/2026** Ticket 25 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): `POST /audit/export` và nút **Xuất CSV**. (1) Khối Protobuf mục 3 có `ExportAuditRecords`. Sửa theo: mục 3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), dòng Hiện trạng của 04.3 mục 9.8. Chưa sửa theo: không có. (2) **Đề xuất của người viết, chưa chốt:** trần cỡ `details` của một tệp, tiêu đề cột và hạn của luồng. Sửa theo: mục 8.7. Chưa sửa theo: không có. (3) OpenAPI nháp bổ sung `sources`, `complete_until` còn sót ở ticket 24.
+
+**Thay đổi 24/12/2026** Ticket 26 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): lượt dọn phiên hết hạn. (1) Câu đóng phiên dùng CTE `MATERIALIZED` thay cho `IN (SELECT …)` để lô không vượt 100; lượt chạy thêm một lần lúc khởi động, đi hết số phiên quá hạn, mỗi lô có hạn 10 giây. Sửa theo: mục 8.8, dòng Hiện trạng của 04.3 mục 9.8. Chưa sửa theo: không có.
+
+**Thay đổi 24/12/2026** Ticket 27 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): liên kết **Lịch sử kiểm toán** trên Web Console. (1) Liên kết có ở trang chi tiết cảnh báo, trang chi tiết luật, ngăn chi tiết Máy (theo Agent ID của bản cài hiện hành) và mỗi dòng của trang Người dùng. Sửa theo: dòng Hiện trạng của 04.3 mục 9.8; mục 8.7 đã đúng. Chưa sửa theo: không có.
+
+**Thay đổi 24/12/2026** Ticket 28 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): sửa theo code review cuối Đợt 4. (1) Tệp CSV chặn công thức cả sau `;`, tab và xuống dòng ở giữa ô. (2) Trang nói khoảng giờ của tệp khi không chọn giờ nào. (3) **Đề xuất của người viết, chưa chốt:** bản ghi cũ chép lúc nâng cấp có `queued_at` bằng `occurred_at`; mỗi bản API Gateway chạy tối đa 2 lượt xuất. Sửa theo: mục 8.3, 8.5, 8.7, 8.10. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -66,7 +86,7 @@ Trang Máy lấy dữ liệu bằng phiên đó. Khi Administrator xác nhận t
 
 | Bên gọi | Bên nhận | RPC hoặc nhóm thao tác được phép |
 | --- | --- | --- |
-| API Gateway | Identity & Access | `Login`, `Check`, `GetSession`, `RecordActivity`, `Logout`, `ChangeOwnPassword`, `ListUsers`, `CreateUser`, `SetUserRole`, `LockUser`, `UnlockUser`, `ResetUserPassword`, `RevokeUserSessions`, `DeleteUser`, `GetSecurityPolicy`, `UpdateSecurityPolicy`. Tên RPC là đề xuất để viết Protobuf sau review. |
+| API Gateway | Identity & Access | `Login`, `Check`, `GetSession`, `RecordActivity`, `Logout`, `ChangeOwnPassword`, `ListUsers`, `CreateUser`, `SetUserRole`, `LockUser`, `UnlockUser`, `ResetUserPassword`, `RevokeUserSessions`, `DeleteUser`, `GetSecurityPolicy`, `UpdateSecurityPolicy`. Tên RPC là đề xuất để viết Protobuf sau review. Từ Phase 3 thêm `ListAuditRecords` (mục 8.7). |
 | API Gateway | Agent Management | Quản trị nhóm, token, yêu cầu chờ duyệt, xem Máy và thu hồi chứng chỉ khẩn cấp theo bảng quyền. Phase 2 thêm RPC nội bộ chỉ đọc phạm vi chặn phục vụ tra cứu theo mục 3. Tên RPC và đường dẫn cụ thể thuộc [bản nháp 06.11](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md). |
 | API Gateway | Event Search | Từ Phase 2, đọc danh sách, chi tiết và lần ghi kho cuối trong phạm vi cho phép. Đọc số liệu thu thập bằng truy vấn định sẵn. |
 | API Gateway | Alert Management | Từ Phase 3, danh sách, chi tiết, đếm, đổi trạng thái và xuất cảnh báo theo [06.19 mục 9](19-alert-management.md). |
@@ -206,7 +226,7 @@ Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho 
 
 ### Phần bổ sung Phase 3
 
-Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts`, `GET /alerts/summary`, `GET /alerts/{alert_id}`, `POST /alerts/status`, `POST /alerts/export` (`alerts.export`, Administrator và SOC Analyst, có CSRF); sự kiện của cảnh báo bằng `events.read`: `GET /alerts/{alert_id}/events`, `GET /alerts/{alert_id}/matches`; đọc luật bằng `rules.read` (ba vai trò): `GET /rules`, `GET /rules/{rule_id}`, `GET /rules/{rule_id}/scans`, `GET /scans/{scan_id}/matches`; ghi luật bằng `rules.write` (Administrator và SOC Analyst, có CSRF): `POST /rules`, `POST /rules/check`, `POST /rules/{rule_id}/versions`, `POST /rules/{rule_id}/mode`, `POST /rules/{rule_id}/previews`, `POST /rules/{rule_id}/rescans`, `POST /scans/{scan_id}/cancel`, `POST /scans/{scan_id}/resolve`. Phần chung với các tuyến khác:
+Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-management.md); tuyến luật ở [06.16 mục 10](16-detection-engine-va-luat.md). Đã chạy: `GET /alerts`, `GET /alerts/summary`, `GET /alerts/{alert_id}`, `POST /alerts/status`, `POST /alerts/export` (`alerts.export`, Administrator và SOC Analyst, có CSRF); sự kiện của cảnh báo bằng `events.read`: `GET /alerts/{alert_id}/events`, `GET /alerts/{alert_id}/matches`; đọc luật bằng `rules.read` (ba vai trò): `GET /rules`, `GET /rules/{rule_id}`, `GET /rules/{rule_id}/scans`, `GET /scans/{scan_id}/matches`; trang Kiểm toán bằng `audit.read` (chỉ Administrator, mục 8.7): `GET /audit`; ghi luật bằng `rules.write` (Administrator và SOC Analyst, có CSRF): `POST /rules`, `POST /rules/check`, `POST /rules/{rule_id}/versions`, `POST /rules/{rule_id}/mode`, `POST /rules/{rule_id}/previews`, `POST /rules/{rule_id}/rescans`, `POST /scans/{scan_id}/cancel`, `POST /scans/{scan_id}/resolve`. Phần chung với các tuyến khác:
 
 - `username` có trong `CheckedIdentity` và `AdminActor`. Bên nhận chỉ dùng để hiển thị và ghi lịch sử; mọi quyết định quyền vẫn theo `user_id`, vai trò và phạm vi nhóm.
 - Event Search nhận tối đa 50 cặp `event_id` và giờ phát sinh trong một lượt đọc, dùng cho sự kiện của cảnh báo. Giờ phát sinh chỉ thu hẹp chỗ tìm. Quy tắc đọc, phạm vi nhóm, phạm vi chặn và kiểm toán giữ nguyên như đọc một sự kiện. Đọc một sự kiện theo ID cũng nhận giờ phát sinh (`event_time`).
@@ -375,6 +395,13 @@ service IdentityAccessService {
   rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse);
   rpc GetSecurityPolicy(GetSecurityPolicyRequest) returns (GetSecurityPolicyResponse);
   rpc UpdateSecurityPolicy(UpdateSecurityPolicyRequest) returns (UpdateSecurityPolicyResponse);
+  // Tra kho gom kiểm toán. Kiểm lại phiên và quyền audit.read; ghi audit.read
+  // trong cùng giao dịch trước khi trả (06.23 mục 8.7).
+  rpc ListAuditRecords(ListAuditRecordsRequest) returns (ListAuditRecordsResponse);
+  // Mọi dòng khớp bộ lọc, theo lô (06.23 mục 8.7). Kiểm lại phiên và quyền
+  // audit.export, ghi audit.export trước lô đầu. Quá trần trả FAILED_PRECONDITION
+  // lý do EXPORT_TOO_LARGE và không gửi lô nào.
+  rpc ExportAuditRecords(ExportAuditRecordsRequest) returns (stream ExportAuditRecordsResponse);
 }
 
 message LoginRequest {
@@ -575,6 +602,71 @@ message UpdateSecurityPolicyRequest {
 message UpdateSecurityPolicyResponse {
   SecurityPolicy policy = 1; // Bản đã commit với version mới.
 }
+
+// Bộ lọc của trang Kiểm toán; trường rỗng là không lọc.
+message AuditFilter {
+  string actor = 1;                   // ID người thực hiện hoặc tên đăng nhập.
+  string action = 2;                  // Ví dụ users.create.
+  string object_type = 3;             // Ví dụ user, agent, rule, alert.
+  string object_id = 4;               // ID đối tượng.
+  string service = 5;                 // Nơi ghi, ví dụ identity-access.
+  string outcome = 6;                 // success hoặc failure.
+  google.protobuf.Timestamp from = 7; // Cận dưới, gồm; vắng là 24 giờ trước to hoặc trước bây giờ.
+  google.protobuf.Timestamp to = 8;   // Cận trên, không gồm; vắng là không chặn.
+}
+
+// Một dòng của kho gom. Cột NULL đi qua dây là chuỗi rỗng.
+message AuditRecord {
+  string id = 1;                              // UUID của bản ghi.
+  google.protobuf.Timestamp occurred_at = 2;  // Giờ thao tác theo nơi ghi.
+  string service = 3;                         // Nơi ghi.
+  string event_type = 4;                      // Nhóm sự kiện của nơi ghi.
+  string actor_type = 5;                      // user, operator, system, agent hoặc anonymous.
+  string actor_id = 6;                        // Rỗng khi anonymous.
+  string actor_username = 7;                  // Chỉ có khi người thực hiện là tài khoản.
+  string actor_ip = 8;                        // IP quan sát, rỗng nếu không có kết nối.
+  string agent_id = 9;                        // Chỉ khi Agent là bên gọi.
+  string action = 10;                         // Việc đã làm hoặc đã thử.
+  string object_type = 11;                    // Loại đối tượng.
+  string object_id = 12;                      // ID đối tượng, rỗng nếu không xác định.
+  string outcome = 13;                        // success hoặc failure.
+  string reason_code = 14;                    // Mã lý do khi thất bại.
+  string operation_reason = 15;               // Lý do quản trị, có thể là chữ người dùng gõ.
+  string request_id = 16;                     // Nối các dòng của cùng một lần gọi.
+  string details_json = 17;                   // Nguyên JSON của cột details; rỗng là NULL.
+  google.protobuf.Timestamp received_at = 18; // Giờ vào kho gom.
+}
+
+message ListAuditRecordsRequest {
+  SessionRequest session = 1; // Để Identity & Access kiểm lại phiên và quyền.
+  AuditFilter filter = 2;     // Vắng là không lọc, 24 giờ gần nhất.
+  int32 limit = 3;            // 0 là mặc định 50; tối đa 200.
+  string cursor = 4;          // next_cursor của trang trước; rỗng ở trang đầu.
+}
+
+// Tình trạng của một nơi gửi mốc đầy đủ (06.23 mục 8.5).
+message AuditSource {
+  string service = 1;                           // Tên nơi gửi.
+  google.protobuf.Timestamp complete_until = 2; // Vắng: chưa nhận mốc nào.
+  bool stale = 3;                               // Im quá 60 giây, hoặc mốc tụt quá 60 giây.
+}
+
+message ListAuditRecordsResponse {
+  repeated AuditRecord items = 1;               // Mới nhất trước. Ít hơn limit khi bằng chứng của trang quá lớn.
+  string next_cursor = 2;                       // Rỗng khi hết.
+  repeated AuditSource sources = 3;             // Bốn nơi gửi mốc, theo thứ tự tên.
+  int64 rejected_count = 4;                     // Số bản tin kho gom đã từ chối, không theo bộ lọc.
+  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của bốn nơi; vắng khi còn nơi chưa gửi mốc.
+}
+
+message ExportAuditRecordsRequest {
+  SessionRequest session = 1; // Để Identity & Access kiểm lại phiên và quyền.
+  AuditFilter filter = 2;     // Cùng bộ lọc với ListAuditRecords; vắng là 24 giờ gần nhất.
+}
+
+message ExportAuditRecordsResponse {
+  repeated AuditRecord items = 1; // Một lô, mới nhất trước, tối đa 500 dòng.
+}
 ```
 
 ## 4. Kiểm toán, outbox và thu hồi khẩn cấp
@@ -627,14 +719,16 @@ Bảng trên là ca nghiệm thu cần hiện thực ở các ticket phụ thu�
 | 1 | **Đã chốt** (người dùng, 19/12/2026) 04.3, 06.23 và phần bổ sung 06.11, 06.1 cho Phase 1. Đã đưa 06.23 vào danh mục LLD. |
 | 2 | Cần tài liệu yêu cầu và tiêu chuẩn áp dụng để đối chiếu quyền từng thao tác, tham số mật khẩu, IP, thời hạn phiên, chi tiết kiểm toán và yêu cầu bằng chứng. |
 | 3 | **Đã chốt** (người dùng, 19/12/2026) ánh xạ RPC/tuyến, CSRF, hoạt động người dùng, hành vi mật khẩu hết hạn, mốc áp dụng chính sách với phiên và mặc định lab. Đo Argon2id và đối chiếu cách giao quyền OS cho khôi phục trước khi dùng ở môi trường triển khai. |
-| 4 | Quyền đọc, tìm, xuất, xoá kiểm toán qua Identity & Access khi mỗi service giữ database riêng, ghi kiểm toán cho thao tác xoá, thời hạn lưu 365 ngày theo 04.3 mục 12.2, và cảnh báo dung lượng thuộc việc 3.5. **Đã chốt** (người dùng, 23/12/2026, Q19 Phase 3): gom một bản về Identity & Access qua topic riêng, bản gốc giữ tại chỗ, chỉ Administrator xem và xuất ([ADR 0014](../adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)). Còn mở: khuôn bản tin, bản ghi có trước nâng cấp, xoá theo hạn và ghi kiểm toán việc xoá; viết thành phần bổ sung của tài liệu này trước khi làm. |
+| 4 | Quyền đọc, tìm, xuất, xoá kiểm toán qua Identity & Access khi mỗi service giữ database riêng, ghi kiểm toán cho thao tác xoá, thời hạn lưu 365 ngày theo 04.3 mục 12.2, và cảnh báo dung lượng thuộc việc 3.5. **Đã chốt** (người dùng, 23/12/2026, Q19 Phase 3): gom một bản về Identity & Access qua topic riêng, bản gốc giữ tại chỗ, chỉ Administrator xem và xuất ([ADR 0014](../adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md)). Còn mở: khuôn bản tin, bản ghi có trước nâng cấp, xoá theo hạn và ghi kiểm toán việc xoá; viết thành phần bổ sung của tài liệu này trước khi làm. **Đã chốt** (người dùng, 24/12/2026): chép cả bản ghi có trước nâng cấp (mục 8.3); chưa xoá theo hạn, giữ mãi. **Đã chốt** (người dùng, 24/12/2026) khuôn bản tin ở mục 8.2. Còn mở: xoá theo hạn 365 ngày, quyền xoá, ghi kiểm toán việc xoá và cảnh báo dung lượng. |
 | 5 | Hợp đồng bên nhận dùng ID lần phát sinh để loại bản gửi lại chốt trước việc 3.2. **Đã chốt** (người dùng, 22/12/2026): sổ bản tin của Alert Management, 06.19 mục 3. |
 | 6 | **Đã đưa vào bản nháp, chưa chốt** Phiên hạn chế được gọi `session.logout` ngoài `password.change_own` (mục 1.2). Techlead xác nhận khi review mã ticket 08. |
 | 7 | **Đã đưa vào bản nháp, chưa chốt** Giới hạn trên của cấu hình bảo mật do người viết đề xuất để chặn giá trị vô nghĩa: tuổi mật khẩu 3650 ngày, lịch sử 24, ngưỡng sai 100, khoá tạm 86400 giây, 100 phiên đồng thời, hạn phiên 604800 giây, 64 dải CIDR. Cần đối chiếu doc 03 rồi ghi vào OpenAPI. |
-| 8 | Lượt dọn phiên hết hạn chạy nền để ghi `session.expire` cho phiên không còn truy cập. Phase 1 chưa làm; cần quyết định trước khi có báo cáo phiên hoặc xuất kiểm toán (việc 3.5). |
+| 8 | Lượt dọn phiên hết hạn chạy nền để ghi `session.expire` cho phiên không còn truy cập. Phase 1 chưa làm; cần quyết định trước khi có báo cáo phiên hoặc xuất kiểm toán (việc 3.5). **Đã chốt** (người dùng, 24/12/2026): có lượt dọn, làm ở Đợt 4 (mục 8.8). |
 | 9 | **Đã chốt** quyền và thứ tự ghi kiểm toán Phase 2 (người dùng, 19/12/2026, Q8, Q17, Q28 của kế hoạch Phase 2). **Đã đưa vào bản nháp, chưa chốt** tên tuyến, mã hành động, hợp đồng RPC (gồm `GetUplinkHolds`) và cách lưu bộ lọc cùng số dòng ở Event Search. Ticket 09 đã triển khai OpenAPI, migration và kiểm thử lỗi ghi ở đường đọc sự kiện. Các tên hợp đồng vẫn theo bản nháp. `GetUplinkHolds` theo dõi chung với khôi phục ở [06.1 việc mở 15](01-giao-tiep-agent-server.md). **Cuối Phase 2 (ticket 20, 20/12/2026):** Tuyến, mã hành động và RPC chạy qua `make lab-events` và `make lab-console` (ticket 14, 20); tên vẫn theo bản nháp, chưa chốt. |
 | 10 | **Đã đưa vào bản nháp, chưa chốt** Nguồn phạm vi nhóm cho fixture nghiệm thu Phase 2 (ticket 14): bảng `iam_user_group_scope` chỉ đọc với runtime, chỉ lab ghi. Cần quyết định trước khi có quản lý phạm vi thật: tuyến và quyền gán nhóm, kiểm toán thay đổi phạm vi, cách thu hồi phiên đang mở khi phạm vi hẹp lại (hiện `Check` đọc lại ở mỗi yêu cầu nên phạm vi mới có hiệu lực ngay). **Cuối Phase 2 (ticket 20, 20/12/2026):** Fixture dùng trong `make lab-events` và `make lab-console`. Quản lý phạm vi nhóm thật chưa gắn phase. **Lượt sửa cuối (quyết định điều phối, 20/12/2026):** `Check` chỉ đọc bảng khi cấu hình `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE=true`; mặc định tắt trong sản phẩm, chỉ override của `lab-events` và `lab-console` bật, tiến trình ghi cảnh báo khi bật. Việc mở này vẫn mở. |
 | 11 | **Đề xuất của người viết, chưa chốt** Băm Argon2id khi đang giữ khoá ghi. `ChangeOwnPassword` và `ResetUserPassword` so mật khẩu mới với hash hiện tại và tối đa `password_history_count` hash cũ (`passwordWasUsed`) bên trong giao dịch đã khoá: tự đổi giữ khoá ghi hàng tài khoản, đặt lại giữ khoá ghi hàng cấu hình bảo mật. Mỗi lần so là một phép Argon2id theo mục 2.2 và không qua giới hạn số phép băm song song. Với lịch sử tối đa 24, một lần đặt lại có thể giữ khoá hàng cấu hình qua khoảng 25 phép băm, trong lúc `Check` và `Login` (khoá chia sẻ trên hàng này) phải chờ; khi máy tải nặng, `Check` dễ vượt hạn 5 giây của API Gateway. Lệnh khôi phục Administrator (mục 2.1) gọi cùng hàm khi giữ khoá hàng cấu hình, nhưng chạy từ CLI bảo trì. Hướng sửa như `Login` ở mục 2.2: đọc hash và lịch sử, băm ngoài khoá, khi lấy khoá thì so lại thế hệ xác thực và hash đã dùng, tính lại nếu đã đổi. Việc này đổi luồng ghi mật khẩu nên Techlead quyết. Nguồn: lượt sửa cuối Phase 2, mục 11 (20/12/2026), sau code review Phase 2 cùng ngày; phần khoá của `Check` đã sửa theo dòng Thay đổi 20/12/2026, mục (6). |
+| 12 | **Đã chốt** (người dùng, 24/12/2026, duyệt mục 8) Các điểm của mục 8 ngoài bốn quyết định ngày 24/12/2026: chép bằng trigger, khuôn bản tin và mốc đầy đủ, ngưỡng trễ 60 giây, thử lại không giới hạn, `edr-dlq audit-flush`, giới hạn xuất 10.000 dòng, chu kỳ dọn phiên 1 phút. Người viết đề xuất, người dùng duyệt cả mục. |
+| 13 | **Đề xuất của người viết, chưa chốt** Bản ghi `receive_hold.reconcile` có thể vượt trần gửi. `details` liệt kê từng khoảng con đã gỡ và còn giữ, không giới hạn số khoảng, trong khi một lượt đối soát xét tới 1.048.576 số của mỗi khoảng chặn. Số được gỡ và số còn giữ xen kẽ nhau thì khoảng 9.100 khoảng con đã vượt trần (mục 8.2): bản ghi nằm lại hàng chờ, không tới kho gom, và mốc đầy đủ của Agent Management đứng lại tới khi xử lý tay. Hướng sửa: ghi nhiều dòng kiểm toán cùng `request_id`, mỗi dòng có trần số khoảng. Việc này đổi cách ghi kiểm toán đối soát nên cần người dùng quyết. |
 
 ## 7. Kiểm tra bản nháp 19/12/2026
 
@@ -652,3 +746,430 @@ Bảng trên là ca nghiệm thu cần hiện thực ở các ticket phụ thu�
 - Dùng hai kết nối runtime chạy giao dịch mẫu với `SELECT version FROM iam_security_policy FOR UPDATE`. Hai lần init để lại một tài khoản. Hai Administrator khoá chéo để lại đúng một tài khoản quản trị hoạt động.
 - Đặt `CHECK (false) NOT VALID` tạm trên bảng audit để gây lỗi INSERT. Thử thu hồi trên hai hàng chứng chỉ mẫu. Hàng `aa` commit cùng bằng chứng. Hàng `bb` cũng bị làm hỏng bước ghi dự phòng và rollback. Bỏ điểm gây lỗi rồi chạy phục hồi hai lần, cả hai lần dùng cùng ID và `ON CONFLICT DO NOTHING`; truy vấn bằng role sở hữu bảng xác nhận chỉ một bản ghi. Trong database Identity & Access, thử chèn audit lúc khoá tạm với cùng điểm gây lỗi. Sau rollback đến savepoint và commit, bộ đếm bằng 5, hạn khoá còn hiệu lực, outbox có một dòng.
 - Đã dừng container tạm. Các kết quả SQL kiểm schema, khoá và savepoint với dữ liệu mẫu. Ca qua HTTPS/gRPC, kiểm nâng cấp volume, báo cáo log thực tế và gửi bù Redpanda cần chạy khi có triển khai Phase 1.
+
+## 8. Kiểm toán gom (Phase 3, Đợt 4)
+
+**Trạng thái** Đã duyệt (người dùng, 24/12/2026). Phạm vi là [spec Phase 3](../../.scratch/phase-3-phat-hien/spec.md) nhu cầu 64–70, theo [ADR 0014](../adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md). **Đã chốt** (người dùng, 24/12/2026): (a) chép cả bản ghi có trước nâng cấp; (b) chưa xoá theo hạn, giữ mãi như hiện tại; (c) thêm lượt dọn phiên hết hạn chạy nền; (d) xuất ra CSV. Các điểm còn lại do người viết đề xuất và được duyệt cùng mục này (việc mở 12).
+
+### 8.1. Đường đi của một bản ghi
+
+Ví dụ Administrator Lan tạo token đăng ký. Agent Management ghi token và một dòng `audit_events` trong cùng giao dịch, như hiện nay. Một trigger của PostgreSQL chép dòng đó vào hàng chờ `audit_outbox`, vẫn trong giao dịch ấy. Sau commit, vòng gửi đưa bản sao lên topic `audit`. Identity & Access đọc topic và thêm vào kho gom `audit_archive`. Trang **Kiểm toán** chỉ đọc kho gom. Redpanda dừng thì token vẫn được tạo, bản sao nằm trong hàng chờ tới khi gửi được.
+
+Chép bằng trigger để không đường ghi nào bị sót, kể cả câu `INSERT` viết tay của đường phục hồi bằng chứng thu hồi khẩn cấp (mục 4), và để binary cũ còn chạy lúc nâng cấp vẫn được chép. Service không đổi mã ghi kiểm toán.
+
+| Nơi ghi | Đường vào kho gom | Kết nối Redpanda |
+| --- | --- | --- |
+| Agent Management, gồm lệnh phục hồi sau khôi phục | `audit_outbox` → topic `audit` | Đã có |
+| Detection engine | `audit_outbox` → topic `audit` | Đã có |
+| Alert Management | `audit_outbox` → topic `audit` | Thêm producer |
+| Event Search | `audit_outbox` → topic `audit` | Thêm danh tính, biến môi trường và producer |
+| `edr-dlq` (`replay`, `rewind`) | `audit_outbox` → topic `audit`, gửi cuối mỗi lần chạy | Đã có |
+| Identity & Access | Trigger ghi thẳng vào `audit_archive` | Không gửi |
+
+### 8.2. Bản tin trên topic `audit`
+
+Topic `audit` có 1 partition, giữ 7 ngày, `segment.ms` 1 ngày như `alert`. Header `edr-audit-kind` là `record` hoặc `watermark`.
+
+| Loại | Key | Thân JSON |
+| --- | --- | --- |
+| `record` | ID bản ghi kiểm toán | Đúng các cột của dòng `audit_events`, do PostgreSQL dựng bằng `to_jsonb`: `id`, `occurred_at`, `service`, `event_type`, `actor_type`, `actor_id`, `actor_ip`, `agent_id`, `action`, `object_type`, `object_id`, `outcome`, `reason_code`, `operation_reason`, `request_id`, và `details` ở bảng có cột này. Cột rỗng là `null`. Giờ theo RFC 3339 kèm độ lệch múi giờ. |
+| `watermark` | Tên nơi gửi | `service`, `as_of`, `complete_until` (mục 8.5). |
+
+`details` đi theo bản sao. Hiện nó chỉ giữ ID, mã, trạng thái, số đếm, khoảng và bộ lọc đã kiểm, không có nội dung sự kiện. Đợt 5 thêm câu truy vấn vào bộ lọc thì xét lại điểm này. `operation_reason` có thể là chữ người dùng gõ (lý do bỏ qua một khoảng trống phát hiện), nên tệp CSV chặn công thức (mục 8.7).
+
+Bên đọc từ chối bản tin khi thiếu header, JSON sai, `id` không phải UUID, thiếu trường bắt buộc, hoặc `service` ngoài bốn service gửi và `edr-dlq`. `identity-access` cũng bị từ chối: nó không gửi qua topic, nên bản tin mang tên đó là giả. Khoá JSON lạ được bỏ qua. Thêm cột ở bảng gốc thì nâng cấp kho gom trước.
+
+Tên topic, header và khuôn nằm ở `internal/contract/auditcontract`. Vòng gửi dùng chung nằm ở `internal/platform/audit` và nhận hàm dựng bản ghi từ bên gọi, vì `depguard` cấm `platform` import `contract`.
+
+Bản ghi vượt trần lô 1.000.012 byte của client Kafka (tính trước khi nén; broker mặc định 1 MiB) thì ở lại hàng chờ, được đếm, và mốc đầy đủ của nơi đó đứng lại ở nó nên trang hiện đang trễ.
+
+Đo ngày 24/12/2026 (ticket 23) trên PostgreSQL 16.16, cỡ thân bản tin là `octet_length(to_jsonb(dòng)::text)`, đúng biểu thức trigger ghi vào hàng chờ:
+
+| Bản ghi | Trần của một lượt | Cỡ thân |
+| --- | --- | --- |
+| Xem sự kiện theo ID (`events.read`) | 50 sự kiện | 3.927 byte |
+| Xuất cảnh báo (`alerts.export`) | 100 cảnh báo | 4.553 byte |
+| Đối soát phạm vi chặn (`receive_hold.reconcile`), 1.000 khoảng con | Không có trần | 109.564 byte |
+| Đối soát phạm vi chặn, 10.000 khoảng con | Không có trần | 1.090.564 byte |
+
+Hai loại đầu cách trần rất xa. Đối soát từ khoảng 9.100 khoảng con trở lên thì bản ghi không gửi được (việc mở 13).
+
+### 8.3. Lược đồ ở nơi gửi
+
+Năm database nguồn (Agent Management, Detection engine, Alert Management, Event Search, DLQ) thêm cùng một migration; tên role runtime đổi theo service.
+
+```sql
+-- Hàng chờ gửi bản sao kiểm toán lên topic audit. Gửi xong thì xoá; bản gốc vẫn ở audit_events.
+CREATE TABLE audit_outbox (
+  audit_id  uuid PRIMARY KEY,                                -- ID của dòng kiểm toán; key bản tin và khoá loại trùng.
+  record    jsonb NOT NULL,                                  -- Đủ mọi cột của dòng kiểm toán, là thân bản tin.
+  queued_at timestamptz NOT NULL DEFAULT clock_timestamp()   -- Giờ PostgreSQL lúc xếp hàng, cho thứ tự gửi và mốc đầy đủ.
+);
+CREATE INDEX audit_outbox_queued_idx ON audit_outbox (queued_at, audit_id);
+
+-- Chạy bằng quyền chủ bảng (SECURITY DEFINER): mọi role được thêm dòng kiểm toán
+-- đều xếp được hàng mà không cần quyền trên audit_outbox, và runtime không tự
+-- chèn được bản tin. search_path cố định để hàm không gọi nhầm bảng trùng tên.
+CREATE FUNCTION audit_enqueue() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  INSERT INTO audit_outbox (audit_id, record) VALUES (NEW.id, to_jsonb(NEW));
+  RETURN NULL; -- Trigger AFTER bỏ qua giá trị trả về.
+END $$;
+CREATE TRIGGER audit_events_enqueue AFTER INSERT ON audit_events
+  FOR EACH ROW EXECUTE FUNCTION audit_enqueue();
+
+REVOKE ALL ON audit_outbox FROM PUBLIC, event_search_runtime;
+-- UPDATE một cột chỉ để SELECT ... FOR UPDATE; runtime không sửa được thân bản tin.
+GRANT SELECT, DELETE, UPDATE (queued_at) ON audit_outbox TO event_search_runtime;
+```
+
+Xếp hàng lỗi thì câu `INSERT` kiểm toán lỗi theo, nên thao tác bị huỷ như khi kiểm toán hỏng (mục 4).
+
+Bản ghi cũ được chép bằng một migration riêng, chạy sau migration trên. Tách ra để khoá chặn ghi lúc tạo trigger không kéo dài suốt thời gian chép.
+
+```sql
+-- Chép bản ghi có trước nâng cấp vào hàng chờ (người dùng, 24/12/2026). queued_at lấy giờ
+-- của bản ghi, không phải giờ chép: mốc đầy đủ (mục 8.5) lấy dòng chờ cũ nhất, nên trong
+-- lúc gửi bù, trang không báo đầy đủ tới lúc nâng cấp.
+INSERT INTO audit_outbox (audit_id, record, queued_at)
+SELECT a.id, to_jsonb(a), a.occurred_at FROM audit_events AS a
+ON CONFLICT (audit_id) DO NOTHING; -- Dòng vừa được trigger xếp thì giữ nguyên.
+```
+
+### 8.4. Vòng gửi
+
+Một giao dịch lấy tối đa 100 dòng cũ nhất theo `queued_at, audit_id` bằng `FOR UPDATE SKIP LOCKED`, gửi với `acks=all`, xoá những dòng broker đã xác nhận rồi commit. Dừng giữa gửi và commit thì gửi lại cùng ID, kho gom bỏ bản trùng. Hết việc thì chờ 1 giây.
+
+- Lỗi tạm thời (broker, database) thử lại không giới hạn, thưa dần từ 1 tới 30 giây. Bỏ một dòng là mất bản sao. Đây là ngoại lệ mới của quy tắc "Thử lại có giới hạn" trong [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md).
+- Lỗi vĩnh viễn của riêng một dòng (quá cỡ) thì giữ dòng, ghi log, cộng `edr_audit_outbox_unsendable_total` và loại dòng đó khỏi câu lấy lô tới khi khởi động lại, để nó không chiếm chỗ của dòng sau.
+- Số đo `edr_audit_outbox_oldest_seconds` là tuổi dòng chờ cũ nhất.
+
+`edr-dlq` không có tiến trình nền. Cuối mỗi lệnh `replay` và `rewind`, công cụ gửi hàng chờ trong tối đa 10 giây; không gửi hết thì in `audit_pending=N`, lệnh không vì thế mà thất bại. Lệnh mới `edr-dlq audit-flush` chỉ làm việc gửi, mỗi lô có hạn 10 giây và dừng ở lô lỗi đầu tiên; xong thì in `audit-flush pending=N`, gửi lỗi thì cảnh báo và thoát 0. Database DLQ chỉ được migrate khi chạy công cụ (`dlq-migrate` ở profile `tools`), nên `up` không chép bản ghi cũ của nó. `make lab-up` chạy thêm `run --rm dlq audit-flush` sau `up`: lệnh tự migrate, chép rồi gửi. Triển khai bằng cách khác thì chạy lệnh này một lần sau nâng cấp.
+
+Event Search chỉ chạy vòng gửi khi bật kiểm toán; tắt thì dòng đã xếp nằm lại tới khi bật lại. Dòng `audit.disable` ghi lúc tắt máy được gửi ở lần khởi động sau. **Đề xuất của người viết, chưa chốt** (ticket 23).
+
+### 8.5. Dữ liệu đầy đủ tới lúc nào
+
+Không thấy bản ghi nào có thể vì không có, hoặc vì chưa tới. Cứ 10 giây, mỗi vòng gửi của bốn service tính một mốc và gửi bản tin `watermark`. `as_of` là giờ lúc tính; `complete_until` là giờ sớm nhất trong `as_of` và kết quả hai câu sau, câu nào trả NULL thì bỏ qua:
+
+```sql
+-- 1. as_of.
+SELECT clock_timestamp();
+-- 2. Giao dịch ghi còn mở: dòng của nó chưa thấy được. Không tính chính kết nối đang hỏi.
+SELECT min(xact_start) FROM pg_stat_activity
+WHERE datname = current_database() AND backend_xid IS NOT NULL AND pid <> pg_backend_pid();
+-- 3. Dòng cũ nhất chưa gửi.
+SELECT min(queued_at) FROM audit_outbox;
+```
+
+Ba câu chạy riêng, đúng thứ tự này, mỗi câu một snapshot. Gộp làm một câu thì giao dịch commit giữa lúc chụp snapshot và lúc đọc `pg_stat_activity` không nằm trong kết quả nào, và mốc vượt qua dòng chưa gửi của nó. Đọc giao dịch mở trước thì giao dịch đã đóng ở câu đó đã commit, nên câu đọc hàng chờ thấy dòng (ticket 24).
+
+Role runtime chỉ thấy `xact_start` của các kết nối cùng role, nên giao dịch của role khác (lệnh phục hồi sau khôi phục) không tính; bản ghi của nó hiện ra khi đã gửi. Mốc được tính sau khi lô trước đã commit, và topic có một partition, nên mọi bản ghi xếp hàng trước mốc đứng trước bản tin mốc trên topic. Lượt gửi lỗi thì không có mốc.
+
+Trang hiện một dòng **Đầy đủ tới** bằng mốc nhỏ nhất của bốn service, và nêu nơi đang trễ. Một nơi bị coi là trễ khi Identity & Access không nhận mốc nào trong 60 giây (đồng hồ của Identity & Access), hoặc `as_of − complete_until` quá 60 giây (đồng hồ của database nguồn). Mỗi phép so chỉ dùng một đồng hồ. Nơi chưa gửi mốc nào hiện "chưa nhận". Bản ghi của Identity & Access luôn đầy đủ. `edr-dlq` không nằm trong mốc: trang ghi rõ bản ghi của công cụ tới sau mỗi lần chạy lệnh. Event Search tắt kiểm toán thì không gửi mốc, nên hiện "chưa nhận". Trang lấy mốc của trang đầu, vì các dòng mới nhất đang hiện được đọc lúc đó.
+
+Mốc nói về giờ ghi, không phải `occurred_at`. Bản ghi ghi muộn với giờ cũ, như bằng chứng thu hồi khẩn cấp được phục hồi, hiện ra sau. Bản ghi cũ chép lúc nâng cấp mang giờ xếp hàng bằng `occurred_at` (mục 8.3), nên tới khi gửi bù xong, nơi đó hiện đang trễ với mốc bằng giờ của bản ghi cũ nhất chưa gửi. **Đề xuất của người viết, chưa chốt** (ticket 28).
+
+### 8.6. Kho gom và bên đọc
+
+```sql
+-- Lý do và bộ lọc của chính lượt xem, xuất kiểm toán (mục 8.7).
+ALTER TABLE audit_events ADD COLUMN details jsonb;
+
+-- Kho gom: một bản của mọi bản ghi kiểm toán. Cùng cột với audit_events, thêm
+-- giờ kho gom nhận. Không CHECK chặt hơn bảng gốc, để dòng hợp lệ ở gốc luôn vào được.
+CREATE TABLE audit_archive (
+  id               uuid PRIMARY KEY,                               -- ID do nơi ghi cấp; loại bản gửi lại.
+  occurred_at      timestamptz(0) NOT NULL,                        -- Giờ thao tác theo nơi ghi, tới giây.
+  service          text NOT NULL,                                  -- Thành phần đã ghi.
+  event_type       text NOT NULL,                                  -- Nhóm sự kiện của nơi ghi.
+  actor_type       text NOT NULL,                                  -- user, operator, system, agent, anonymous.
+  actor_id         text,                                           -- Người thực hiện; NULL khi anonymous.
+  actor_ip         inet,                                           -- IP quan sát, nếu có kết nối.
+  agent_id         uuid,                                           -- Chỉ khi Agent là bên gọi.
+  action           text NOT NULL,                                  -- Việc đã làm hoặc đã thử.
+  object_type      text NOT NULL,                                  -- Loại đối tượng.
+  object_id        text,                                           -- ID đối tượng, nếu xác định được.
+  outcome          text NOT NULL,                                  -- success hoặc failure.
+  reason_code      text,                                           -- Mã lý do khi thất bại.
+  operation_reason text,                                           -- Lý do quản trị theo danh sách cho phép.
+  request_id       uuid NOT NULL,                                  -- Nối các dòng của cùng một lần gọi.
+  details          jsonb,                                          -- Bằng chứng riêng của từng việc.
+  received_at      timestamptz NOT NULL DEFAULT clock_timestamp()  -- Giờ vào kho gom.
+);
+CREATE INDEX audit_archive_time_idx ON audit_archive (occurred_at DESC, id DESC);                          -- Trang mặc định.
+CREATE INDEX audit_archive_actor_idx ON audit_archive (actor_id, occurred_at DESC, id DESC);               -- Lọc theo người.
+CREATE INDEX audit_archive_object_idx ON audit_archive (object_type, object_id, occurred_at DESC, id DESC); -- Lọc theo đối tượng.
+
+-- Bản ghi của chính Identity & Access vào thẳng kho gom, cùng giao dịch.
+CREATE FUNCTION audit_archive_own() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  INSERT INTO audit_archive (id, occurred_at, service, event_type, actor_type, actor_id, actor_ip, agent_id,
+    action, object_type, object_id, outcome, reason_code, operation_reason, request_id, details)
+  VALUES (NEW.id, NEW.occurred_at, NEW.service, NEW.event_type, NEW.actor_type, NEW.actor_id, NEW.actor_ip,
+    NEW.agent_id, NEW.action, NEW.object_type, NEW.object_id, NEW.outcome, NEW.reason_code,
+    NEW.operation_reason, NEW.request_id, NEW.details)
+  ON CONFLICT (id) DO NOTHING; -- Chạy lại việc chép không tạo dòng thứ hai.
+  RETURN NULL;
+END $$;
+CREATE TRIGGER audit_events_archive AFTER INSERT ON audit_events
+  FOR EACH ROW EXECUTE FUNCTION audit_archive_own();
+
+-- Bản tin không ghi được vào kho gom, giữ nguyên byte để sửa lỗi rồi đưa lại.
+CREATE TABLE audit_archive_reject (
+  topic         text NOT NULL,                                   -- Luôn là audit.
+  partition     integer NOT NULL,                                -- Vị trí của bản ghi trên bus.
+  record_offset bigint NOT NULL,
+  error_code    text NOT NULL,                                   -- Mã lý do cố định.
+  payload       bytea NOT NULL,                                  -- Thân bản tin như đã nhận.
+  rejected_at   timestamptz NOT NULL DEFAULT clock_timestamp(),  -- Topic tạo lại thì offset đếm lại; giờ phân biệt hai bản.
+  PRIMARY KEY (topic, partition, record_offset, rejected_at)
+);
+
+-- Mốc đầy đủ của từng nơi gửi qua topic (mục 8.5).
+CREATE TABLE audit_source (
+  service        text PRIMARY KEY,     -- Nơi gửi.
+  complete_until timestamptz NOT NULL, -- Giờ database nguồn.
+  as_of          timestamptz NOT NULL, -- Giờ database nguồn lúc tính mốc.
+  received_at    timestamptz NOT NULL  -- Giờ lúc nhận, theo đồng hồ tiêm vào của Identity & Access.
+);
+
+REVOKE ALL ON audit_archive, audit_archive_reject, audit_source FROM PUBLIC, identity_access_runtime;
+GRANT SELECT, INSERT ON audit_archive, audit_archive_reject TO identity_access_runtime; -- Chỉ thêm và đọc.
+GRANT SELECT, INSERT, UPDATE ON audit_source TO identity_access_runtime;                -- Mốc được thay mỗi lần nhận.
+
+-- Bản ghi có trước nâng cấp của Identity & Access.
+INSERT INTO audit_archive (id, occurred_at, service, event_type, actor_type, actor_id, actor_ip, agent_id,
+  action, object_type, object_id, outcome, reason_code, operation_reason, request_id, details)
+SELECT id, occurred_at, service, event_type, actor_type, actor_id, actor_ip, agent_id,
+  action, object_type, object_id, outcome, reason_code, operation_reason, request_id, details
+FROM audit_events
+ON CONFLICT (id) DO NOTHING;
+```
+
+Bên đọc dùng consumer group `edr-identity-access-audit-v1` và chỉ báo offset sau khi PostgreSQL đã commit.
+
+```sql
+-- $1..$16 lấy từ bản tin record đã kiểm, theo đúng thứ tự cột. Bản gửi lại trùng ID thì bỏ.
+INSERT INTO audit_archive (id, occurred_at, service, event_type, actor_type, actor_id, actor_ip, agent_id,
+  action, object_type, object_id, outcome, reason_code, operation_reason, request_id, details)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+ON CONFLICT (id) DO NOTHING;
+
+-- $1 nơi gửi, $2 complete_until, $3 as_of của bản tin watermark; $4 giờ lúc nhận theo
+-- đồng hồ tiêm vào của Identity & Access, cùng đồng hồ dùng để xét đang trễ.
+INSERT INTO audit_source (service, complete_until, as_of, received_at) VALUES ($1, $2, $3, $4)
+ON CONFLICT (service) DO UPDATE
+SET complete_until = EXCLUDED.complete_until, as_of = EXCLUDED.as_of, received_at = EXCLUDED.received_at;
+```
+
+- PostgreSQL không ghi được thì thử lại không giới hạn, cùng ngoại lệ ở mục 8.4.
+- Bản tin sai khuôn, hoặc PostgreSQL từ chối bằng SQLSTATE lớp 22 hay 23, vào `audit_archive_reject`, được đếm và không chặn partition. Trang hiện số bản ghi bị từ chối khi khác 0.
+- Vị trí đọc chỉ ở consumer group, không chép vào PostgreSQL như Alert Management. Khôi phục database Identity & Access từ bản sao thì người vận hành lùi group về đầu topic để nạp lại 7 ngày; bản gốc vẫn ở từng service.
+
+Một service bị chiếm có thể gửi bản sao giả mang tên service khác (hệ quả đã nêu ở ADR 0014). Bản gốc là nơi đối chiếu.
+
+### 8.7. Tuyến, RPC, quyền và trang
+
+Chỉ Administrator, theo bảng ở mục 1.2.
+
+| Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
+| --- | --- | --- |
+| `GET /audit` | `audit.read` | Lọc `actor`, `action`, `object_type`, `object_id`, `service`, `outcome`, `from`, `to`. Khoảng đóng ở đầu, mở ở cuối. Thiếu `from` thì lấy 24 giờ trước `to`, hoặc trước bây giờ. Thiếu `to` thì không chặn trên, để bản ghi của máy chạy nhanh hơn vài giây vẫn hiện. `limit` mặc định 50, tối đa 200; `cursor` giữ khoảng giờ của trang đầu. Mới nhất trước. Trả `items`, `next_cursor`, `sources`, `complete_until`, `rejected_count`. |
+| `POST /audit/export` | `audit.export`, có CSRF | Cùng bộ lọc trong thân JSON. Trả tệp CSV. Quá 10.000 dòng trả 422 `EXPORT_TOO_LARGE`, không cắt bớt trong im lặng. |
+
+`actor` nhận ID người thực hiện hoặc tên đăng nhập; tên đăng nhập không cấp lại nên người đã xoá vẫn tra được. Phiên không phải Administrator nhận `403 FORBIDDEN` và có bản ghi `access_denied`.
+
+Khuôn của bộ lọc: `action`, `object_type`, `service` chỉ nhận `a`–`z`, `0`–`9`, `_`, `.`, `-`; mọi trường lọc tối đa 256 ký tự và không có ký tự điều khiển; sai thì trả 400 `INVALID_REQUEST`. Một trang dừng trước `limit` khi tổng `details` đã quá 2 MiB, để phản hồi nằm trong giới hạn 4 MiB mặc định của gRPC; `next_cursor` đi tiếp. **Đề xuất của người viết, chưa chốt** (ticket 21).
+
+Mỗi lượt xem và xuất được ghi `audit.read` hoặc `audit.export` (`object_type` là `audit`, `details` giữ bộ lọc và số dòng) trong cùng giao dịch với câu đọc, trước khi trả dữ liệu. Ghi lỗi thì trả 503 và không trả dòng nào, như đọc sự kiện.
+
+```sql
+-- $1 actor, $2 action, $3 object_type, $4 object_id, $5 service, $6 outcome (rỗng là không lọc);
+-- $7, $8 khoảng [from, to), $8 NULL là không chặn trên; $9, $10 occurred_at và id của dòng cuối trang trước (NULL ở trang đầu);
+-- $11 số dòng cộng một, để biết còn trang sau.
+SELECT a.id, a.occurred_at, a.service, a.event_type, a.actor_type, a.actor_id, u.username, host(a.actor_ip),
+       a.agent_id, a.action, a.object_type, a.object_id, a.outcome, a.reason_code, a.operation_reason,
+       a.request_id, a.details, a.received_at
+FROM audit_archive AS a
+LEFT JOIN iam_users AS u ON a.actor_type = 'user' AND u.id::text = a.actor_id -- Tên để hiển thị.
+WHERE a.occurred_at >= $7
+  AND ($8::timestamptz IS NULL OR a.occurred_at < $8)
+  AND ($1 = '' OR a.actor_id = $1 OR a.actor_id = (SELECT id::text FROM iam_users WHERE username = $1))
+  AND ($2 = '' OR a.action = $2)
+  AND ($3 = '' OR a.object_type = $3)
+  AND ($4 = '' OR a.object_id = $4)
+  AND ($5 = '' OR a.service = $5)
+  AND ($6 = '' OR a.outcome = $6)
+  AND ($9::timestamptz IS NULL OR (a.occurred_at, a.id) < ($9, $10::uuid)) -- Phân trang theo khoá.
+ORDER BY a.occurred_at DESC, a.id DESC
+LIMIT $11;
+```
+
+Hai RPC mới thêm vào `IdentityAccessService`. Khi triển khai, gộp khối dưới vào khối Protobuf ở mục 3 để `make proto-sync` so.
+
+```proto
+// Thêm vào service IdentityAccessService:
+//   // Tra kho gom. Kiểm lại phiên và quyền audit.read; ghi audit.read trước khi trả.
+//   rpc ListAuditRecords(ListAuditRecordsRequest) returns (ListAuditRecordsResponse);
+//   // Mọi dòng khớp bộ lọc, theo lô. Ghi audit.export trước lô đầu. Quá 10.000 dòng
+//   // trả FAILED_PRECONDITION lý do EXPORT_TOO_LARGE và không gửi lô nào.
+//   rpc ExportAuditRecords(ExportAuditRecordsRequest) returns (stream ExportAuditRecordsResponse);
+
+// Bộ lọc; trường rỗng là không lọc.
+message AuditFilter {
+  string actor = 1;                   // ID người thực hiện hoặc tên đăng nhập.
+  string action = 2;                  // Ví dụ token.create.
+  string object_type = 3;             // Ví dụ agent, rule, alert.
+  string object_id = 4;               // ID đối tượng.
+  string service = 5;                 // Nơi ghi.
+  string outcome = 6;                 // success hoặc failure.
+  google.protobuf.Timestamp from = 7; // Cận dưới, gồm; vắng là 24 giờ trước to hoặc trước bây giờ.
+  google.protobuf.Timestamp to = 8;   // Cận trên, không gồm; vắng là không chặn.
+}
+
+message AuditRecord {
+  string id = 1;                             // UUID của bản ghi.
+  google.protobuf.Timestamp occurred_at = 2; // Giờ thao tác.
+  string service = 3;
+  string event_type = 4;
+  string actor_type = 5;
+  string actor_id = 6;                       // Rỗng khi anonymous.
+  string actor_username = 7;                 // Chỉ có khi người thực hiện là tài khoản.
+  string actor_ip = 8;
+  string agent_id = 9;
+  string action = 10;
+  string object_type = 11;
+  string object_id = 12;
+  string outcome = 13;
+  string reason_code = 14;
+  string operation_reason = 15;
+  string request_id = 16;
+  string details_json = 17;                  // Nguyên JSON của cột details; rỗng là NULL.
+  google.protobuf.Timestamp received_at = 18; // Giờ vào kho gom.
+}
+
+// Tình trạng của một nơi gửi (mục 8.5).
+message AuditSource {
+  string service = 1;
+  google.protobuf.Timestamp complete_until = 2; // Vắng: chưa nhận mốc nào.
+  bool stale = 3;                               // Đang trễ theo mục 8.5.
+}
+
+message ListAuditRecordsRequest {
+  SessionRequest session = 1;
+  AuditFilter filter = 2;
+  int32 limit = 3;   // 0 là mặc định 50; tối đa 200.
+  string cursor = 4; // Rỗng ở trang đầu.
+}
+
+message ListAuditRecordsResponse {
+  repeated AuditRecord items = 1;
+  string next_cursor = 2;            // Rỗng khi hết.
+  repeated AuditSource sources = 3;  // Bốn nơi gửi mốc.
+  int64 rejected_count = 4;          // Số bản tin kho gom đã từ chối.
+  google.protobuf.Timestamp complete_until = 5; // Mốc nhỏ nhất của bốn nơi; vắng khi còn nơi chưa gửi mốc.
+}
+
+message ExportAuditRecordsRequest {
+  SessionRequest session = 1;
+  AuditFilter filter = 2;
+}
+
+message ExportAuditRecordsResponse {
+  repeated AuditRecord items = 1; // Một lô, tối đa 500 dòng.
+}
+```
+
+**Tệp CSV.** API Gateway dựng tệp sau khi nhận hết luồng, nên lỗi giữa chừng không ra tệp dở. UTF-8 có BOM để Excel đọc đúng tiếng Việt, dòng tiêu đề, khuôn RFC 4180. Ô bắt đầu bằng `=`, `+`, `-`, `@`, tab hoặc xuống dòng được thêm `'` phía trước, để bảng tính không chạy nó như công thức. Excel ở máy dùng `;` làm dấu tách (gồm Windows tiếng Việt) còn cắt một ô tại `;`, nên `'` cũng được chèn ngay sau `;`, tab hay xuống dòng ở giữa ô khi theo sau là một trong `=`, `+`, `-`, `@`, kể cả khi có dấu ngoặc kép hay dấu cách chen giữa. Tên tệp `edr-audit-<giờ UTC>.csv`, `Cache-Control: no-store`. Mỗi bản API Gateway chạy tối đa 2 lượt xuất cùng lúc; lượt sau chờ trong hạn 30 giây của nó rồi trả 503, vì mỗi lượt giữ cả tệp trong bộ nhớ của Gateway và Identity & Access. **Đề xuất của người viết, chưa chốt** (ticket 28).
+
+**Đề xuất của người viết, chưa chốt** (ticket 25): tiêu đề cột là tên trường của `GET /audit`, giờ theo UTC. Ngoài trần 10.000 dòng còn trần tổng cỡ `details` 64 MiB, cùng trả `EXPORT_TOO_LARGE`: Identity & Access và API Gateway giữ cả tệp trong bộ nhớ, mà một dòng đối soát có thể tới khoảng 1 MiB. Mỗi lô của luồng tối đa 500 dòng và khoảng 2 MiB `details`. Gateway đặt hạn 30 giây cho cả luồng.
+
+**Trang `/audit`.** Nằm trong nhóm trang quản trị. Người khác mở thẳng đường dẫn thấy "Bạn không có quyền truy cập trang này.". Bộ lọc nằm trên URL, bảng mới nhất trước, mở một dòng để xem `details`, nút **Tải thêm**, dòng **Đầy đủ tới** kèm nơi đang trễ, cảnh báo khi có bản ghi bị từ chối, nút **Xuất CSV**. Không chọn giờ nào thì cạnh nút ghi rằng tệp lấy 24 giờ tính tới lúc bấm, vì danh sách đang hiện giữ khoảng của lần đọc đầu.
+
+**Đi từ đối tượng tới lịch sử** (việc 3.5 của kế hoạch). Trang chi tiết cảnh báo, luật, Máy và dòng người dùng có liên kết **Lịch sử kiểm toán**, chỉ hiện với Administrator, mở `/audit` đã lọc theo đối tượng và 365 ngày gần nhất. Cảnh báo, luật và tài khoản lọc theo `alert`, `rule`, `user` cùng ID của chúng; Máy lọc theo `agent` và ID bản cài hiện hành. Bản ghi gắn với đối tượng khác (chứng chỉ, yêu cầu đăng ký) không nằm trong liên kết của Máy, và lần đổi trạng thái bị từ chối cả gói không gắn ID cảnh báo nên cũng không hiện ở đó.
+
+### 8.8. Lượt dọn phiên hết hạn
+
+Mỗi phút, và một lần ngay khi service khởi động, Identity & Access đóng phiên đã quá hạn mà chưa đóng và ghi `session.expire` cho từng phiên trong cùng giao dịch. Một lượt đi hết số phiên quá hạn, mỗi lô một giao dịch tối đa 100 phiên và có hạn 10 giây.
+
+```sql
+-- Lọc ra phiên còn mở đã quá hạn mà không quét cả bảng. Migration dựng index
+-- bằng CONCURRENTLY trong tệp riêng, vì bảng đã có dữ liệu.
+CREATE INDEX iam_sessions_open_idx ON iam_sessions (least(idle_deadline, absolute_deadline)) WHERE ended_at IS NULL;
+
+-- $1 giờ server của lượt dọn, $2 số phiên tối đa một lô. SKIP LOCKED để không chờ
+-- lượt Check đang giữ phiên; lượt đó tự ghi. MATERIALIZED để câu chọn chạy đúng
+-- một lần: chạy lại theo từng hàng thì SKIP LOCKED trả hàng khác và lô vượt $2.
+-- Lý do chọn như Check: hạn tuyệt đối trước.
+WITH due AS MATERIALIZED (
+  SELECT token_digest FROM iam_sessions
+  WHERE ended_at IS NULL AND least(idle_deadline, absolute_deadline) <= $1
+  ORDER BY least(idle_deadline, absolute_deadline) LIMIT $2 FOR UPDATE SKIP LOCKED)
+UPDATE iam_sessions AS s
+SET ended_at = $1,
+    end_reason = CASE WHEN s.absolute_deadline <= $1 THEN 'absolute_timeout' ELSE 'idle_timeout' END
+FROM due WHERE s.token_digest = due.token_digest
+RETURNING s.user_id, s.end_reason;
+```
+
+Ghi kiểm toán lỗi thì cả lô rollback và lượt sau làm lại; phiên vẫn bị chặn vì mọi lần kiểm so mốc hạn. `occurred_at` là giờ lượt dọn, nên phiên hết hạn từ trước nâng cấp mang giờ của lượt đầu. Việc này đóng việc mở 8.
+
+### 8.9. Triển khai và đường lùi
+
+Thứ tự: `make lab-env` (thêm `EDR_KAFKA_EVENT_SEARCH_PASSWORD`), `redpanda-config` (topic, danh tính, ACL), migration, service, rồi `edr-dlq audit-flush` (mục 8.4). Binary cũ chạy với trigger mới chỉ làm hàng chờ dài ra; binary mới gửi bù. Lùi binary thì hàng chờ dài ra và bản gốc không đổi; lùi migration thì bỏ trigger, hàm và `audit_outbox`.
+
+| Danh tính Redpanda | Quyền thêm |
+| --- | --- |
+| `agent-management`, `detection-engine`, `dlq` | ghi `audit` |
+| `dlq-rewind`, `alert-management` | ghi `audit`, `idempotentwrite` |
+| `event-search` (mới) | ghi `audit`, `idempotentwrite` |
+| `identity-access` | đọc `audit` và group `edr-identity-access-audit-v1` |
+
+Event Search thêm `EDR_EVENT_SEARCH_KAFKA_BROKERS`, `EDR_KAFKA_USER`, `EDR_KAFKA_PASSWORD`, `EDR_KAFKA_CA_FILE`; nó đã ở mạng `data`. Redpanda dừng không làm Event Search ngừng trả kết quả tra cứu.
+
+### 8.10. Ca kiểm thử
+
+| Seam | Kịch bản | Dấu hiệu đạt |
+| --- | --- | --- |
+| Lab | Dừng Redpanda, tạo token, đổi trạng thái cảnh báo, bật lại | Hai thao tác thành công ngay; bản sao tới sau, mỗi bản một dòng |
+| HTTPS | Bản ghi có `occurred_at` sớm hơn đồng hồ Identity & Access vài giây, xem không nêu `to` | Bản ghi hiện ngay |
+| Lab | Nâng cấp từ Đợt 3 | Bản ghi cũ của sáu nơi có trên trang, mỗi ID một dòng |
+| Topic `audit` và gRPC | Gửi cùng một bản tin hai lần | Một dòng |
+| Topic `audit` và gRPC | JSON sai, `service` là `identity-access`, rồi một bản tin đúng | Hai bản vào `audit_archive_reject`, bản đúng vẫn vào |
+| PostgreSQL | Giữ một giao dịch ghi đang mở rồi tính mốc | `complete_until` không vượt giờ giao dịch đó bắt đầu |
+| Topic `audit` và gRPC | Một nơi ngừng gửi mốc quá 60 giây theo đồng hồ thử | Nơi đó đang trễ |
+| HTTPS | SOC Analyst và Read-only gọi hai tuyến | 403, có `access_denied` |
+| HTTPS | Làm hỏng ghi kiểm toán ở Identity & Access rồi xem và xuất | 503, không dòng nào |
+| HTTPS | Xuất hơn 10.000 dòng; tên đối tượng bắt đầu bằng `=` | 422; ô trong tệp bắt đầu bằng `'` |
+| HTTPS | Lý do có `;=1+1`, tệp bị tách ở `;` | Không mảnh nào bắt đầu bằng `=` |
+| HTTPS | Ba lượt xuất cùng lúc | Hai lượt tới Identity & Access, lượt thứ ba chờ |
+| PostgreSQL | Phiên bỏ không quá hạn; một `Check` chạy cùng lúc với lượt dọn | Đúng một `session.expire` cho phiên |
+| PostgreSQL | Role runtime chèn, sửa `audit_outbox.record`; sửa, xoá `audit_archive` | Bị từ chối |
+| Web Console | Đổi trạng thái một cảnh báo rồi bấm **Lịch sử kiểm toán**; làm lại bằng SOC Analyst | Administrator thấy lượt đổi; SOC Analyst không có liên kết |
+
+Mỗi nơi ghi có thêm một ca: một thao tác thật của nó hiện trên trang.
+
+### 8.11. Tài liệu sửa sau khi duyệt
+
+1. [04.3](../03-kien-truc-backend.md) mục 12.1: topic `audit` có thêm bản tin mốc đầy đủ; mục 9.8 bước 14: Identity & Access ghi thẳng vào kho gom, không qua topic.
+2. [06.4](04-luoc-do-su-kien.md) mục 1: thêm topic `audit`.
+3. [ADR 0014](../adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md): phần "Đề xuất, chưa chốt" trỏ về mục này.
+4. [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md): ngoại lệ thứ sáu cho vòng gửi `audit_outbox` và bên đọc topic `audit`.
+5. [GLOSSARY](../../GLOSSARY.md): "kho gom kiểm toán", "mốc đầy đủ".
+
+### 8.12. Kiểm tra bản nháp 24/12/2026
+
+SQL ở mục 8.3, 8.5, 8.6, 8.7 và 8.8, trích thẳng từ tài liệu (chỉ đổi tên role), chạy trên PostgreSQL 16.16 trong container tạm không mạng, đã xoá sau khi thử, với bảng `audit_events` chép từ migration của Alert Management và Identity & Access, bảng phiên và bảng tài khoản rút gọn.
+
+- Dòng có trước nâng cấp và dòng ghi sau, bằng hai role được thêm kiểm toán, đều vào hàng chờ. Rollback bỏ cả hai dòng. `INSERT ... ON CONFLICT DO NOTHING` trùng ID không xếp lần hai.
+- Runtime bị từ chối khi chèn hoặc sửa thân bản tin, khoá và xoá được hàng chờ, không sửa và xoá được kho gom.
+- `to_jsonb` cho giờ dạng RFC 3339 kèm độ lệch ở cả UTC và `Asia/Ho_Chi_Minh`.
+- Giao dịch ghi đang mở 3 giây kéo `complete_until` lùi 3 giây.
+- Kho gom loại trùng theo ID; lọc theo tên đăng nhập và phân trang theo khoá đúng; lượt dọn đóng hai phiên quá hạn với đúng lý do và để yên phiên còn hạn.
+
+Khối Protobuf ở mục 8.7, ghép vào bản chép của `auth.proto`, qua `buf lint`, `buf build` và `buf breaking` so với hợp đồng hiện tại. `make proto-sync` vẫn khớp vì khối này chưa gộp vào khối ở mục 3.
+
+Chưa thử: Redpanda, khoá giữa lượt dọn và `Check`, và mọi phần Go.

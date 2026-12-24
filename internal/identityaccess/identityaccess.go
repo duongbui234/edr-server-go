@@ -18,6 +18,7 @@ import (
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -53,8 +54,8 @@ type Config struct {
 	GroupScopeFixture bool `env:"EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE" envDefault:"false"`
 }
 
-// Run mở DB, xác thực danh tính nội bộ, ghi mốc bật kiểm toán rồi mới báo
-// sẵn sàng. ctx do app huỷ khi dừng, rt cấp log/health/metric và cfg đã đọc
+// Run mở DB, xác thực danh tính nội bộ, ghi mốc bật kiểm toán, chạy vòng gửi
+// cảnh báo, bên đọc topic audit và lượt dọn phiên hết hạn rồi mới báo sẵn sàng. ctx do app huỷ khi dừng, rt cấp log/health/metric và cfg đã đọc
 // từ môi trường. Trả lỗi nếu DB, mTLS, listener, gRPC hoặc mốc kiểm toán lỗi.
 // kafkaOpts chứa TLS và danh tính Redpanda do lệnh chạy service nạp.
 func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt) error {
@@ -104,11 +105,33 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		<-workerDone
 	}()
 
-	// Chỉ API Gateway được gọi mọi RPC của IdentityAccessService và health.
-	policy := mtls.RPCPolicy{healthv1.Health_Check_FullMethodName: {mtls.APIGateway}}
-	for _, method := range iam.IdentityAccessService_ServiceDesc.Methods {
-		policy["/"+iam.IdentityAccessService_ServiceDesc.ServiceName+"/"+method.MethodName] = []string{mtls.APIGateway}
+	// Bên đọc topic audit đưa bản sao kiểm toán của service khác vào kho gom
+	// (06.23 mục 8.6). Nó dừng cùng lúc gRPC bắt đầu rút, trong cùng hạn.
+	intake, err := NewAuditIntake(db, AuditIntakeOptions{
+		Brokers:      cfg.KafkaBrokers,           // Cùng Redpanda với topic alert.
+		Topic:        auditcontract.Topic,        // Do redpanda-config tạo.
+		Group:        auditcontract.ArchiveGroup, // ACL chỉ cho identity-access dùng tên này.
+		Kafka:        kafkaOpts,                  // TLS và danh tính SCRAM của service.
+		LeaveTimeout: cfg.DrainTimeout(),         // Phần còn lại của hạn dừng dành cho mốc audit.disable.
+		Log:          rt.Log,
+		Metrics:      rt.Metrics,
+		Now:          time.Now, // Cùng đồng hồ với NewAuthServer, nơi xét nơi đang trễ.
+	})
+	if err != nil {
+		return err
 	}
+	intakeDone := make(chan struct{})
+	intakeCtx, stopIntake := context.WithCancel(ctx)
+	go func() {
+		defer close(intakeDone)
+		intake.Run(intakeCtx)
+	}()
+	defer func() {
+		stopIntake() // Thoát sớm vì lỗi cũng phải chờ bên đọc trước khi đóng database.
+		<-intakeDone
+	}()
+
+	policy := gatewayPolicy()
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(id.ServerTLS(mtls.APIGateway))),
 		grpc.UnaryInterceptor(policy.Unary()),
@@ -124,7 +147,23 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		rt.Log.Warn("đang bật fixture giới hạn nhóm của lab nghiệm thu")
 		opts = append(opts, WithGroupScopeFixture())
 	}
-	iam.RegisterIdentityAccessServiceServer(srv, NewAuthServer(NewStore(db, recorder), cfg.ConsoleOrigin, opts...))
+	auth := NewAuthServer(NewStore(db, recorder), cfg.ConsoleOrigin, opts...)
+	iam.RegisterIdentityAccessServiceServer(srv, auth)
+
+	// Lượt dọn đóng phiên bỏ không đã quá hạn (06.23 mục 8.8). Nó dùng chung
+	// đồng hồ với Check và dừng cùng ctx; lô đang chạy lúc dừng được rollback.
+	sweepTicker := time.NewTicker(SessionSweepEvery)
+	defer sweepTicker.Stop()
+	sweepDone := make(chan struct{})
+	sweepCtx, stopSweep := context.WithCancel(ctx)
+	go func() {
+		defer close(sweepDone)
+		auth.RunSessionSweep(sweepCtx, sweepTicker.C, rt.Log)
+	}()
+	defer func() {
+		stopSweep() // Thoát sớm vì lỗi cũng phải chờ lượt dọn trước khi đóng database.
+		<-sweepDone
+	}()
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -148,6 +187,8 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	case <-time.After(cfg.DrainTimeout()):
 		srv.Stop()
 	}
+	<-intakeDone // Đã bị huỷ cùng ctx và tự giới hạn việc rời group.
+	<-sweepDone  // Cũng đã bị huỷ cùng ctx; chờ để mốc audit.disable là bản ghi cuối.
 
 	// Chừa phần còn lại của hạn dừng để ghi mốc tắt sau khi hết RPC đang chạy.
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout-cfg.DrainTimeout())
@@ -171,4 +212,19 @@ func auditLifecycle(action string) audit.Event {
 		Outcome:    "success",
 		RequestID:  uuid.New(),
 	}
+}
+
+// gatewayPolicy là bảng quyền mTLS của cổng gRPC: chỉ API Gateway được gọi mọi
+// RPC của IdentityAccessService, cả loại stream, và health. RPC không có trong
+// bảng bị từ chối.
+func gatewayPolicy() mtls.RPCPolicy {
+	desc := &iam.IdentityAccessService_ServiceDesc
+	policy := mtls.RPCPolicy{healthv1.Health_Check_FullMethodName: {mtls.APIGateway}}
+	for _, method := range desc.Methods {
+		policy["/"+desc.ServiceName+"/"+method.MethodName] = []string{mtls.APIGateway}
+	}
+	for _, stream := range desc.Streams {
+		policy["/"+desc.ServiceName+"/"+stream.StreamName] = []string{mtls.APIGateway}
+	}
+	return policy
 }

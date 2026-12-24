@@ -38,6 +38,8 @@
 
 **Thay đổi 24/12/2026** Sửa lỗi tìm được khi review nhánh tích hợp của đợt 3 (người dùng, 24/12/2026: giao các ticket còn lại của đợt và duyệt trước thay đổi LLD đi kèm). (1) Vòng gửi outbox bỏ qua dòng không dựng được bản tin thay vì để nó chặn mọi cảnh báo sau. Sửa theo: mục 3.1. (2) "Xem tất cả" hiện cả khi người bị giới hạn nhóm không thấy sự kiện mẫu nào; dung sai 5 phút cho đồng hồ trình duyệt là **đề xuất của người viết, chưa chốt**. Sửa theo: mục 6.4. (3) Dòng trạng thái và bảng bước theo kịp mã. Dòng này giải quyết phần "Chưa sửa theo: đọc nội dung sự kiện" của dòng ticket 15: ticket 18 đã làm. Sửa theo: dòng trạng thái, mục 14. (4) Thêm việc mở 13. Sửa theo: mục 6.4, 15. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [06.23 mục 8](23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4) đã duyệt (người dùng, 24/12/2026): Alert Management gửi bản sao bản ghi kiểm toán lên topic `audit`. Sửa theo: mục 9.2. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -1021,7 +1023,7 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 - `POST /alerts/export` trả `text/plain; charset=utf-8` (CEF) hoặc `application/stix+json;version=2.1` (STIX). Thân sai khuôn trả 400 `INVALID_REQUEST`; có cảnh báo không có hoặc ngoài phạm vi trả 404 `ALERT_NOT_FOUND` và không có tệp; tệp quá 8 MiB trả 422 `EXPORT_TOO_LARGE`.
 - `problems` khác rỗng thì trả 409 với `code` là `ALERTS_NOT_UPDATED` và `fields` ánh xạ `alert_id` sang mã. Console tải lại đúng các cảnh báo đó.
 - Read-only gọi thẳng tuyến ghi thì `Check` từ chối 403 và Identity & Access ghi kiểm toán, là cơ chế đang có. Alert Management kiểm lại vai trò lần nữa.
-- **Danh tính mới** `edr-alert-management` trong Internal CA. Alert Management chỉ nhận gRPC từ danh tính API Gateway. Tài khoản bus `alert-management` chỉ đọc topic `alert` bằng group `edr-alert-management-v1`.
+- **Danh tính mới** `edr-alert-management` trong Internal CA. Alert Management chỉ nhận gRPC từ danh tính API Gateway. Tài khoản bus `alert-management` đọc topic `alert` bằng group `edr-alert-management-v1`; từ đợt 4 nó còn ghi topic `audit` để gửi bản sao kiểm toán ([06.23 mục 8](23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4)).
 
 | Việc | Kiểm toán |
 | --- | --- |
