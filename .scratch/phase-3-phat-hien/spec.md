@@ -6,7 +6,7 @@ Status: ready-for-agent
 
 **Thiết kế nguồn.** [04.3](../../docs/03-kien-truc-backend.md) v1.1 mục 9.8–9.12; [06.16](../../docs/06-thiet-ke-chi-tiet/16-detection-engine-va-luat.md) cho luật, lượt quét và khoảng trống; [06.19](../../docs/06-thiet-ke-chi-tiet/19-alert-management.md) cho cảnh báo; [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) cho quyền và kiểm toán; [06.4](../../docs/06-thiet-ke-chi-tiet/04-luoc-do-su-kien.md) mục 5 cho hợp đồng đọc; [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md), [0013](../../docs/adr/0013-luat-phat-hien-quet-kho-khong-dung-view.md), [0014](../../docs/adr/0014-gom-ban-ghi-kiem-toan-ve-identity-access.md). Khi spec và thiết kế lệch nhau, thiết kế đúng.
 
-**Sẵn sàng tới đâu.** Đợt 1–3 đủ thiết kế để chia ticket. Đợt 4–6 (kiểm toán, tra cứu nâng cao, IoC) cần một vòng hỏi ngắn và một thiết kế được duyệt trước khi chia ticket.
+**Sẵn sàng tới đâu.** Đợt 1–3 đủ thiết kế để chia ticket. Đợt 4 (kiểm toán) đã qua vòng hỏi ngày 24/12/2026 và có bản nháp ở [06.23 mục 8](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4); ticket 21–28 đã chia, chưa viết mã cho tới khi người dùng duyệt bản nháp. Đợt 5–6 (tra cứu nâng cao, IoC) cần một vòng hỏi ngắn và một thiết kế được duyệt trước khi chia ticket.
 
 ## Problem Statement
 
@@ -189,7 +189,8 @@ Quyền của tra cứu nâng cao và IoC chốt ở vòng hỏi của từng đ
 ### Kiểm toán gom (Đợt 4)
 
 - Theo ADR 0014: bản gốc giữ tại chỗ, bản sao đi qua outbox và một topic mới, Identity & Access loại bản gửi lại theo ID. Kho gom chỉ cho thêm và đọc.
-- Còn phải chốt: khuôn bản tin, bản ghi có trước nâng cấp, xoá theo hạn 365 ngày, cách công cụ DLQ gửi bản sao.
+- **Đã chốt** (người dùng, 24/12/2026, Q23–Q26): chép cả bản ghi có trước nâng cấp; chưa xoá theo hạn 365 ngày; có lượt dọn nền ghi `session.expire` cho phiên hết hạn; xuất CSV.
+- Khuôn bản tin, cách công cụ DLQ gửi bản sao và mốc dữ liệu đầy đủ ở [06.23 mục 8](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4), chờ duyệt.
 
 ### Tra cứu nâng cao (Đợt 5) và IoC (Đợt 6)
 
@@ -253,5 +254,5 @@ Quy tắc thuần có unit test riêng: phân tích pipe (có fuzz), mã hoá v�
 - **Ràng buộc lý do** cần một migration mới của Alert Management, vì migration đầu đã nằm trên `main`. Chưa API nào ghi lịch sử trạng thái nên không có dữ liệu cũ vi phạm.
 - **Phụ thuộc đội Agent:** thu nhóm khoá registry của kịch bản `mscfile` (06.16 việc mở 1). Không chặn Phase 3. IP của Máy do Agent Gateway ghi từ kết nối, không cần đội Agent; phải sửa 06.1 trước Đợt 3 (06.19 việc mở 9).
 - **Merge** (người dùng, 23/12/2026, thay Q22): ticket gộp vào nhánh chung `phase3/dot-N` của đợt, không chờ CI. CI chạy nền trên PR nháp của nhánh đó. Cuối mỗi đợt người dùng xem PR rồi mới vào `main`.
-- **Ticket** của Đợt 1–3 nằm ở [`issues/`](issues/). Đợt 4–6 chia sau khi có thiết kế được duyệt.
+- **Ticket** của Đợt 1–4 nằm ở [`issues/`](issues/); ticket 21–28 của Đợt 4 chờ bản nháp 06.23 mục 8 được duyệt. Đợt 5–6 chia sau khi có thiết kế được duyệt.
 - Khi hoàn thành phase, viết `docs/phase/03-…` theo hướng dẫn phase guide và thêm liên kết vào README.

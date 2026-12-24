@@ -78,6 +78,8 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026), khi đóng đợt 3 của Phase 3. (1) `Ack` p95 chưa đạt ngưỡng 500 ms được ghi nhận cho Đợt 3 như ở Phase 2; ngưỡng không đổi. Sửa theo: việc mở 29. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026), vòng hỏi mở Đợt 4 của Phase 3 (trang Kiểm toán). (1) Bốn câu trả lời ghi thành Q23–Q26 ở mục "Quyết định của Phase 3". Sửa theo: Quyết định của Phase 3. Chưa sửa theo: không có. (2) Thiết kế ở [06.23 mục 8](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4), chờ người dùng duyệt trước khi viết mã.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
@@ -614,9 +616,9 @@ Wazuh công khai hai cơ chế có thể luyện lại ở lab là hàng đợi 
 
 Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đổi trạng thái và phân loại. Microsoft Defender for Endpoint cho đi tiếp từ máy sang timeline, bằng chứng và cây tiến trình. Đây là căn cứ để thiết kế hành trình **cảnh báo → bằng chứng → máy → thao tác**. Tập màn hình và quyền M1 vẫn bám 04.3, gồm phát hiện phía server chỉ sinh cảnh báo và các lệnh có phạm vi giới hạn. [Microsoft, xử lý cảnh báo](https://learn.microsoft.com/en-us/defender-xdr/investigate-alerts) · [Microsoft, điều tra theo máy](https://learn.microsoft.com/en-us/defender-endpoint/investigate-machines) · 04.3, mục 9.8–9.12 và 15
 
-#### Quyết định của Phase 3 (Q1–Q22)
+#### Quyết định của Phase 3 (Q1–Q26)
 
-**Đã chốt** (người dùng, 23/12/2026). Số Q dưới đây là của Phase 3, không trùng nghĩa với Q cùng số của Phase 1 và Phase 2.
+**Đã chốt** (người dùng, 23/12/2026; Q23–Q26: 24/12/2026, vòng hỏi Đợt 4). Số Q dưới đây là của Phase 3, không trùng nghĩa với Q cùng số của Phase 1 và Phase 2.
 
 | Q | Chốt | Ghi ở |
 | --- | --- | --- |
@@ -642,6 +644,10 @@ Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đ�
 | 20 | Thứ tự sáu đợt như bảng dưới | Bảng dưới |
 | 21 | Giữ nhánh `phase3/detection-engine`: đổi ngày sang 03:00, chạy lại test và lab rồi mở PR | Đợt 1 |
 | 22 | Tự merge khi CI xanh, trừ thiết kế mới hoặc đổi thiết kế và thay đổi khó lùi. **Đổi 23/12/2026 (người dùng):** ticket gộp vào nhánh chung của đợt, không chờ CI; cuối mỗi đợt người dùng xem PR rồi mới vào `main` | `AGENTS.md`, mục Commits and Pull Requests |
+| 23 | Kho gom kiểm toán nhận cả bản ghi có trước nâng cấp | 06.23 mục 8.3, 8.6 |
+| 24 | Đợt 4 chưa xoá kiểm toán theo hạn 365 ngày; giữ mãi, làm sau | 06.23 việc mở 4 |
+| 25 | Có lượt dọn nền đóng phiên hết hạn và ghi `session.expire` | 06.23 mục 8.8 |
+| 26 | Xuất kết quả kiểm toán ra CSV | 06.23 mục 8.7 |
 
 | Đợt | Kết quả thấy được | Gồm | Cần trước |
 | --- | --- | --- | --- |
