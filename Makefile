@@ -193,6 +193,7 @@ lab-load:
 lab-upgrade:
 	scripts/lab-upgrade.sh
 	scripts/lab-upgrade-phase1.sh
+	scripts/lab-upgrade-phase3.sh
 
 # --profile tools: gỡ cả container của công cụ chạy theo yêu cầu. "run dlq"
 # để lại container đã thoát của job dlq-migrate; không gỡ thì nó còn trỏ vào
