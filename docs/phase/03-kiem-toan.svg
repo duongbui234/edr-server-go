@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="495" viewBox="0 0 1140 495" role="img" aria-labelledby="p3-kiem-toan-title" aria-describedby="p3-kiem-toan-desc">
+<title id="p3-kiem-toan-title">Bản ghi kiểm toán về một chỗ</title>
+<desc id="p3-kiem-toan-desc">Service nguồn ghi thao tác, bản ghi kiểm toán và dòng outbox trong một giao dịch; vòng gửi đẩy lên topic audit; Identity &amp; Access loại bản gửi lại theo ID; Administrator tra và xuất CSV.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:23px} .head {fill:var(--white);font-weight:700} .small {fill:var(--white);font-size:13px}
+  .sub {font-size:14px} .start {text-anchor:start}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:13px;font-weight:700}
+  .label {font-size:15px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p3-kiem-toan-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1140" height="495" rx="14"/>
+<text x="570" y="36" class="heading">Bản ghi kiểm toán về một chỗ</text>
+<path class="axis" d="M130 104 V481"/>
+<path class="axis" d="M350 104 V481"/>
+<path class="axis" d="M570 104 V481"/>
+<path class="axis" d="M790 104 V481"/>
+<path class="axis" d="M1010 104 V481"/>
+<rect x="32" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="130" y="87" class="head">Service nguồn</text>
+<rect x="252" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="350" y="77" class="head">PostgreSQL</text>
+<text x="350" y="96" class="small">của service</text>
+<rect x="472" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="570" y="87" class="head">Redpanda</text>
+<rect x="692" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="790" y="77" class="head">Identity &amp;</text>
+<text x="790" y="96" class="small">Access</text>
+<rect x="912" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="1010" y="87" class="head">Administrator</text>
+<text x="240" y="140" class="label">một giao dịch: thay đổi,</text>
+<text x="240" y="159" class="label">bản ghi kiểm toán, outbox</text>
+<path class="wire" d="M143 167 H347" marker-end="url(#p3-kiem-toan-tip)"/>
+<circle cx="130" cy="167" r="11" class="step"/><text x="130" y="172" class="number">1</text>
+<text x="240" y="201" class="label">vòng gửi đọc outbox</text>
+<path class="wire" d="M143 209 H347" marker-end="url(#p3-kiem-toan-tip)"/>
+<circle cx="130" cy="209" r="11" class="step"/><text x="130" y="214" class="number">2</text>
+<text x="350" y="243" class="label">topic audit</text>
+<path class="wire" d="M143 251 H567" marker-end="url(#p3-kiem-toan-tip)"/>
+<circle cx="130" cy="251" r="11" class="step"/><text x="130" y="256" class="number">3</text>
+<text x="680" y="285" class="label">đọc theo consumer group</text>
+<path class="wire" d="M583 293 H787" marker-end="url(#p3-kiem-toan-tip)"/>
+<circle cx="570" cy="293" r="11" class="step"/><text x="570" y="298" class="number">4</text>
+<rect x="688" y="321" width="204" height="52" rx="8" class="note-box"/>
+<text x="798" y="340" class="sub">loại trùng theo ID,</text>
+<text x="798" y="359" class="sub">kho chỉ cho thêm</text>
+<circle cx="690" cy="323" r="11" class="step"/><text x="690" y="328" class="number">5</text>
+<text x="900" y="401" class="label">lọc, xem, xuất CSV</text>
+<path class="wire" d="M997 409 H793" marker-end="url(#p3-kiem-toan-tip)"/>
+<circle cx="1010" cy="409" r="11" class="step"/><text x="1010" y="414" class="number">6</text>
+<text x="900" y="443" class="label">kết quả và mốc dữ liệu đầy đủ</text>
+<path class="wire reply" d="M803 451 H1007" marker-end="url(#p3-kiem-toan-tip)"/>
+<circle cx="790" cy="451" r="11" class="step"/><text x="790" y="456" class="number">7</text>
+</svg>

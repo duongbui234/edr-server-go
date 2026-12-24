@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/normcontract"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 )
 
@@ -114,6 +117,116 @@ func requireDeliveryRejectionMetric(t *testing.T, endpoint, component string) {
 		}
 		c.Errorf("thiếu bộ đếm DELIVERY_REJECTED của %s", component)
 	}, 10*time.Second, 200*time.Millisecond)
+}
+
+// TestDeliveryFailureCountersSurviveIdleExpiry kiểm bộ đếm giao thất bại của
+// hai pipeline còn nguyên khi lâu không đổi. Vector xoá số đo nội bộ không
+// được cập nhật trong expire_metrics_secs (mặc định 300 giây): trước khi sửa,
+// trang Tình trạng thu thập mất số DELIVERY_REJECTED sau vài phút yên. Test hạ
+// mốc đó và chu kỳ xả của prometheus_exporter xuống 3 giây, rồi đòi hai chuỗi
+// còn nguyên suốt 12 giây, dài hơn cả hai mốc cộng lại.
+func TestDeliveryFailureCountersSurviveIdleExpiry(t *testing.T) {
+	t.Parallel()
+	for _, pipeline := range []struct {
+		// name là tên subtest; file là tệp cấu hình trong deploy/vector.
+		name, file string
+		// source là component_id của source Kafka có bộ đếm cần giữ; bộ đếm
+		// xuất hiện ngay khi source được giao partition, không cần bản ghi.
+		source string
+		// start chạy Vector với cấu hình config, trả container và URL số đo.
+		start func(t *testing.T, ctx context.Context, bus eventBus, config string) (testcontainers.Container, string, error)
+	}{
+		{name: "event-normalize", file: "event-normalize.yaml", source: "raw_batches",
+			start: func(t *testing.T, ctx context.Context, bus eventBus, config string) (testcontainers.Container, string, error) {
+				instance, err := startEventNormalizeWithConfig(ctx, bus, config)
+				if err != nil {
+					return nil, "", err
+				}
+				return instance.container, instance.metricsURL, nil
+			}},
+		{name: "event-sink", file: "event-sink.yaml", source: "normalized_events",
+			start: func(t *testing.T, ctx context.Context, bus eventBus, config string) (testcontainers.Container, string, error) {
+				// Preflight của Event sink kiểm quyền ghi ClickHouse trước khi chạy
+				// Vector, nên cần kho thật trên cùng mạng.
+				store := startEventStore(t, eventStoreOptions{network: bus.network})
+				instance, err := startEventSinkWithConfig(ctx, bus, store, config)
+				if instance == nil {
+					return nil, "", err
+				}
+				return instance.container, instance.metricsURL, err
+			}},
+	} {
+		t.Run(pipeline.name, func(t *testing.T) {
+			t.Parallel()
+			// Hạn đặt trong subtest: subtest song song chạy sau khi test cha trả về.
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
+			defer cancel()
+			bus, stopBus, err := startEventBrokerWith(ctx, normcontract.DLQMaxMessageBytes)
+			require.NoError(t, err)
+			t.Cleanup(stopBus)
+			shipped, err := os.ReadFile(filepath.Join("..", "..", "deploy", "vector", pipeline.file))
+			require.NoError(t, err)
+			const exporter = "    type: prometheus_exporter\n"
+			require.Contains(t, string(shipped), exporter)
+			short := "expire_metrics_secs: 3\n" +
+				strings.Replace(string(shipped), exporter, exporter+"    flush_period_secs: 3\n", 1)
+			container, metricsURL, err := pipeline.start(t, ctx, bus, short)
+			t.Cleanup(func() { _ = testcontainers.TerminateContainer(container) })
+			require.NoError(t, err)
+
+			keys := []string{
+				"edr_kafka_source_delivery_failures_total/" + pipeline.source + "/DELIVERY_REJECTED",
+				"edr_kafka_source_delivery_failures_total/" + pipeline.source + "/DELIVERY_ERRORED",
+			}
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				series := vectorSeries(c, metricsURL)
+				for _, key := range keys {
+					require.Contains(c, series, key)
+				}
+			}, 30*time.Second, 200*time.Millisecond, "source chưa đăng ký bộ đếm")
+			for deadline := time.Now().Add(12 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+				series := vectorSeries(t, metricsURL)
+				for _, key := range keys {
+					require.True(t, hasSeries(series, key), "mất chuỗi %s sau khi yên", key)
+					require.Zero(t, series[key])
+				}
+			}
+		})
+	}
+}
+
+// hasSeries cho biết series (kết quả vectorSeries) có khoá key hay không. Dùng
+// thay require.Contains ở nơi thông điệp trượt không nên in cả vài trăm chuỗi.
+func hasSeries(series map[string]float64, key string) bool {
+	_, found := series[key]
+	return found
+}
+
+// vectorSeries đọc bộ đếm Vector xuất ở endpoint. Trả giá trị theo khoá
+// "tên/component_id/error_code" (error_code rỗng khi chuỗi không có nhãn đó);
+// dừng phép kiểm t khi không đọc hoặc không tách được số đo.
+func vectorSeries(t require.TestingT, endpoint string) map[string]float64 {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	require.NoError(t, err)
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	defer func() { _ = response.Body.Close() }()
+	parser := expfmt.NewTextParser(model.UTF8Validation)
+	families, err := parser.TextToMetricFamilies(response.Body)
+	require.NoError(t, err)
+	out := make(map[string]float64)
+	for name, family := range families {
+		for _, metric := range family.Metric {
+			labels := map[string]string{}
+			for _, label := range metric.Label {
+				labels[label.GetName()] = label.GetValue()
+			}
+			out[name+"/"+labels["component_id"]+"/"+labels["error_code"]] = metric.GetCounter().GetValue()
+		}
+	}
+	return out
 }
 
 // rewindFromAlert chạy lệnh vận hành bằng toạ độ đã đọc từ log. Thử trước,

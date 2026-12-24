@@ -40,6 +40,21 @@ api:
 # offset đã commit nằm ở consumer group.
 data_dir: /var/lib/vector
 
+# Vector xoá số đo nội bộ không đổi quá expire_metrics_secs (mặc định 300 giây),
+# trừ số đo mà một component còn giữ tay cầm. Bộ đếm giao thất bại của Kafka
+# source (bản vá ticket 21) không thuộc loại đó: nó chỉ đổi khi có bản ghi bị
+# từ chối, nên nếu không giữ lại thì trang Tình trạng thu thập mất số này sau
+# vài phút yên, kể cả sau một lần từ chối thật. Chỉ bộ đếm này được giữ tới khi
+# tiến trình dừng; nhãn của nó có số giá trị cố định nên bộ nhớ không tăng.
+expire_metrics_per_metric_set:
+  - name:
+      # So đúng tên trong registry, chưa có tiền tố namespace "edr".
+      type: exact
+      value: kafka_source_delivery_failures_total
+    # 10 năm, tức là giữ tới khi tiến trình dừng. Vector 0.54 đòi số dương ở mục
+    # này: số âm làm Vector thoát lúc khởi động, dù "vector validate" vẫn đạt.
+    expire_secs: 315360000
+
 sources:
   # Xuất số đo nội bộ cùng exporter DLQ, không đưa chúng vào luồng sự kiện.
   pipeline_metrics:

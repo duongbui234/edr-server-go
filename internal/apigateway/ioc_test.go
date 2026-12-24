@@ -148,7 +148,7 @@ func TestIocReadRoutes(t *testing.T) {
 	require.Equal(t, "203.0.113.10", client.asked.GetValue())
 	require.Contains(t, w.Body.String(), `"last_match_at":null`)
 
-	for _, bad := range []string{"?state=gone", "?limit=0", "?limit=x", "?unknown=1", "?kind=ip&kind=md5", "?q=", "?value="} {
+	for _, bad := range []string{"?state=gone", "?limit=0", "?limit=x", "?unknown=1", "?kind=ip&kind=md5", "?q=", "?value=", "?q=%ff", "?value=a%00b"} {
 		client.asked = nil
 		w = iocDo(t, client, http.MethodGet, "ioc.read", "/api/v1/ioc/entries"+bad, "", "")
 		require.Equal(t, http.StatusBadRequest, w.Code, bad)
@@ -215,13 +215,14 @@ func TestIocImportRouteRejectsMalformedRequests(t *testing.T) {
 		path, contentType, body string
 		code                    int
 	}{
-		"sai kiểu thân":      {importPath, "application/json", "value\n", http.StatusBadRequest},
-		"thiếu dry_run":      {"/api/v1/ioc/imports?list=a&file=a.csv&revision=0", "text/csv", "value\n", http.StatusBadRequest},
-		"dry_run lạ":         {"/api/v1/ioc/imports?list=a&file=a.csv&revision=0&dry_run=1", "text/csv", "value\n", http.StatusBadRequest},
-		"revision âm":        {"/api/v1/ioc/imports?list=a&file=a.csv&revision=-1&dry_run=true", "text/csv", "value\n", http.StatusBadRequest},
-		"tham số lạ":         {importPath + "&x=1", "text/csv", "value\n", http.StatusBadRequest},
-		"tên danh sách rỗng": {"/api/v1/ioc/imports?list=&file=a.csv&revision=0&dry_run=true", "text/csv", "value\n", http.StatusBadRequest},
-		"tệp quá 3 MiB":      {importPath, "text/csv", strings.Repeat("a", 3<<20+1), http.StatusRequestEntityTooLarge},
+		"sai kiểu thân":        {importPath, "application/json", "value\n", http.StatusBadRequest},
+		"thiếu dry_run":        {"/api/v1/ioc/imports?list=a&file=a.csv&revision=0", "text/csv", "value\n", http.StatusBadRequest},
+		"dry_run lạ":           {"/api/v1/ioc/imports?list=a&file=a.csv&revision=0&dry_run=1", "text/csv", "value\n", http.StatusBadRequest},
+		"revision âm":          {"/api/v1/ioc/imports?list=a&file=a.csv&revision=-1&dry_run=true", "text/csv", "value\n", http.StatusBadRequest},
+		"tham số lạ":           {importPath + "&x=1", "text/csv", "value\n", http.StatusBadRequest},
+		"tên danh sách rỗng":   {"/api/v1/ioc/imports?list=&file=a.csv&revision=0&dry_run=true", "text/csv", "value\n", http.StatusBadRequest},
+		"tên không phải UTF-8": {"/api/v1/ioc/imports?list=%ff&file=a.csv&revision=0&dry_run=true", "text/csv", "value\n", http.StatusBadRequest},
+		"tệp quá 3 MiB":        {importPath, "text/csv", strings.Repeat("a", 3<<20+1), http.StatusRequestEntityTooLarge},
 	} {
 		w := iocDo(t, client, http.MethodPost, "ioc.write", tt.path, tt.contentType, tt.body)
 		require.Equal(t, tt.code, w.Code, "%s: %s", name, w.Body.String())
