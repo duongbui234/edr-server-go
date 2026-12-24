@@ -99,6 +99,35 @@ func (s *Sender) Run(ctx context.Context) {
 	}
 }
 
+// Flush gửi hàng chờ một lượt rồi trả, cho tiến trình không chạy nền (edr-dlq,
+// 06.23 mục 8.4): gửi từng lô tới khi hết dòng, gặp lô lỗi hoặc ctx hết hạn.
+//
+// Tham số:
+//   - ctx: hạn của cả lượt gửi; mỗi lô còn có hạn riêng như Run.
+//
+// Trả số dòng còn trong hàng chờ, gồm cả dòng quá cỡ, và lỗi của lô đã dừng
+// lượt gửi. Số là -1 khi không đếm được, kèm lỗi của câu đếm.
+func (s *Sender) Flush(ctx context.Context) (int, error) {
+	var sendErr error
+	for {
+		attempt, cancel := context.WithTimeout(ctx, outboxAttemptTimeout)
+		taken, err := s.send(attempt)
+		cancel()
+		if err != nil || taken < outboxBatch { // Lô thiếu nghĩa là hàng chờ đã hết.
+			sendErr = err
+			break
+		}
+	}
+	// Đếm cả khi ctx đã hết hạn: số dòng còn lại là điều người vận hành cần biết.
+	countCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), outboxScrapeTimeout)
+	defer cancel()
+	var pending int
+	if err := s.db.QueryRowContext(countCtx, `SELECT count(*) FROM audit_outbox`).Scan(&pending); err != nil {
+		return -1, errors.Join(sendErr, fmt.Errorf("đếm hàng chờ kiểm toán: %w", err))
+	}
+	return pending, sendErr
+}
+
 // pendingCopy là một dòng audit_outbox đang được khoá.
 type pendingCopy struct {
 	id   uuid.UUID // Key bản tin và khoá xoá.

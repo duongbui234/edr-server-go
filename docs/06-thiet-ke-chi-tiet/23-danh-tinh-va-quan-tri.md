@@ -64,6 +64,8 @@
 
 **Thay đổi 24/12/2026** Ticket 22 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): topic `audit`, hàng chờ và vòng gửi của Agent Management, bên đọc và `audit_archive_reject` của Identity & Access, số bản bị từ chối trên trang. (1) `ListAuditRecordsResponse.rejected_count` là số 4, đếm cả bảng, không theo bộ lọc; số 3 và 5 để trống tới khi có mốc đầy đủ. Sửa theo: khối Protobuf ở mục 3, 04.3 mục 9.8 và 12.1. Chưa sửa theo: không có. (2) **Đề xuất của người viết, chưa chốt:** cùng vị trí và cùng thân thì không thêm dòng `audit_archive_reject` thứ hai, để đọc lại topic không làm số bản bị từ chối tăng; bên đọc không tham gia `/readyz`, để đăng nhập vẫn chạy khi việc gom bị kẹt. Sửa theo: mục này. Chưa sửa theo: mục 8.6.
 
+**Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (người dùng, 24/12/2026: duyệt mục 8, code từ ticket 21): hàng chờ và vòng gửi của Detection engine, Alert Management, Event Search và `edr-dlq`; danh tính `event-search`; lệnh `edr-dlq audit-flush`, `make lab-up` chạy lệnh đó. (1) Số đo cỡ bản ghi ở mục 8.2; thêm việc mở 13. Sửa theo: mục 6, 8.2, 8.4, 04.3 mục 9.8, 06.4 mục 1, 06.16 mục 12, 06.19 mục 9.2. Chưa sửa theo: không có. (2) **Đề xuất của người viết, chưa chốt:** Event Search tắt kiểm toán thì không chạy vòng gửi và không đòi `EDR_KAFKA_*`; service này không `depends_on` `redpanda-config`. Sửa theo: mục 8.4. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -694,6 +696,7 @@ Bảng trên là ca nghiệm thu cần hiện thực ở các ticket phụ thu�
 | 10 | **Đã đưa vào bản nháp, chưa chốt** Nguồn phạm vi nhóm cho fixture nghiệm thu Phase 2 (ticket 14): bảng `iam_user_group_scope` chỉ đọc với runtime, chỉ lab ghi. Cần quyết định trước khi có quản lý phạm vi thật: tuyến và quyền gán nhóm, kiểm toán thay đổi phạm vi, cách thu hồi phiên đang mở khi phạm vi hẹp lại (hiện `Check` đọc lại ở mỗi yêu cầu nên phạm vi mới có hiệu lực ngay). **Cuối Phase 2 (ticket 20, 20/12/2026):** Fixture dùng trong `make lab-events` và `make lab-console`. Quản lý phạm vi nhóm thật chưa gắn phase. **Lượt sửa cuối (quyết định điều phối, 20/12/2026):** `Check` chỉ đọc bảng khi cấu hình `EDR_IDENTITY_ACCESS_GROUP_SCOPE_FIXTURE=true`; mặc định tắt trong sản phẩm, chỉ override của `lab-events` và `lab-console` bật, tiến trình ghi cảnh báo khi bật. Việc mở này vẫn mở. |
 | 11 | **Đề xuất của người viết, chưa chốt** Băm Argon2id khi đang giữ khoá ghi. `ChangeOwnPassword` và `ResetUserPassword` so mật khẩu mới với hash hiện tại và tối đa `password_history_count` hash cũ (`passwordWasUsed`) bên trong giao dịch đã khoá: tự đổi giữ khoá ghi hàng tài khoản, đặt lại giữ khoá ghi hàng cấu hình bảo mật. Mỗi lần so là một phép Argon2id theo mục 2.2 và không qua giới hạn số phép băm song song. Với lịch sử tối đa 24, một lần đặt lại có thể giữ khoá hàng cấu hình qua khoảng 25 phép băm, trong lúc `Check` và `Login` (khoá chia sẻ trên hàng này) phải chờ; khi máy tải nặng, `Check` dễ vượt hạn 5 giây của API Gateway. Lệnh khôi phục Administrator (mục 2.1) gọi cùng hàm khi giữ khoá hàng cấu hình, nhưng chạy từ CLI bảo trì. Hướng sửa như `Login` ở mục 2.2: đọc hash và lịch sử, băm ngoài khoá, khi lấy khoá thì so lại thế hệ xác thực và hash đã dùng, tính lại nếu đã đổi. Việc này đổi luồng ghi mật khẩu nên Techlead quyết. Nguồn: lượt sửa cuối Phase 2, mục 11 (20/12/2026), sau code review Phase 2 cùng ngày; phần khoá của `Check` đã sửa theo dòng Thay đổi 20/12/2026, mục (6). |
 | 12 | **Đã chốt** (người dùng, 24/12/2026, duyệt mục 8) Các điểm của mục 8 ngoài bốn quyết định ngày 24/12/2026: chép bằng trigger, khuôn bản tin và mốc đầy đủ, ngưỡng trễ 60 giây, thử lại không giới hạn, `edr-dlq audit-flush`, giới hạn xuất 10.000 dòng, chu kỳ dọn phiên 1 phút. Người viết đề xuất, người dùng duyệt cả mục. |
+| 13 | **Đề xuất của người viết, chưa chốt** Bản ghi `receive_hold.reconcile` có thể vượt trần gửi. `details` liệt kê từng khoảng con đã gỡ và còn giữ, không giới hạn số khoảng, trong khi một lượt đối soát xét tới 1.048.576 số của mỗi khoảng chặn. Số được gỡ và số còn giữ xen kẽ nhau thì khoảng 9.100 khoảng con đã vượt trần (mục 8.2): bản ghi nằm lại hàng chờ, không tới kho gom, và mốc đầy đủ của Agent Management đứng lại tới khi xử lý tay. Hướng sửa: ghi nhiều dòng kiểm toán cùng `request_id`, mỗi dòng có trần số khoảng. Việc này đổi cách ghi kiểm toán đối soát nên cần người dùng quyết. |
 
 ## 7. Kiểm tra bản nháp 19/12/2026
 
@@ -746,7 +749,18 @@ Bên đọc từ chối bản tin khi thiếu header, JSON sai, `id` không ph�
 
 Tên topic, header và khuôn nằm ở `internal/contract/auditcontract`. Vòng gửi dùng chung nằm ở `internal/platform/audit` và nhận hàm dựng bản ghi từ bên gọi, vì `depguard` cấm `platform` import `contract`.
 
-Bản ghi vượt giới hạn 1 MiB của Redpanda thì ở lại hàng chờ, được đếm, và mốc đầy đủ của nơi đó đứng lại ở nó nên trang hiện đang trễ. Chưa đo bản ghi lớn nhất có thể có; ticket cài đặt đo với phạm vi chặn sau khôi phục và danh sách ID sự kiện đã xem.
+Bản ghi vượt trần lô 1.000.012 byte của client Kafka (tính trước khi nén; broker mặc định 1 MiB) thì ở lại hàng chờ, được đếm, và mốc đầy đủ của nơi đó đứng lại ở nó nên trang hiện đang trễ.
+
+Đo ngày 24/12/2026 (ticket 23) trên PostgreSQL 16.16, cỡ thân bản tin là `octet_length(to_jsonb(dòng)::text)`, đúng biểu thức trigger ghi vào hàng chờ:
+
+| Bản ghi | Trần của một lượt | Cỡ thân |
+| --- | --- | --- |
+| Xem sự kiện theo ID (`events.read`) | 50 sự kiện | 3.927 byte |
+| Xuất cảnh báo (`alerts.export`) | 100 cảnh báo | 4.553 byte |
+| Đối soát phạm vi chặn (`receive_hold.reconcile`), 1.000 khoảng con | Không có trần | 109.564 byte |
+| Đối soát phạm vi chặn, 10.000 khoảng con | Không có trần | 1.090.564 byte |
+
+Hai loại đầu cách trần rất xa. Đối soát từ khoảng 9.100 khoảng con trở lên thì bản ghi không gửi được (việc mở 13).
 
 ### 8.3. Lược đồ ở nơi gửi
 
@@ -797,7 +811,9 @@ Một giao dịch lấy tối đa 100 dòng cũ nhất theo `queued_at, audit_id
 - Lỗi vĩnh viễn của riêng một dòng (quá cỡ) thì giữ dòng, ghi log, cộng `edr_audit_outbox_unsendable_total` và loại dòng đó khỏi câu lấy lô tới khi khởi động lại, để nó không chiếm chỗ của dòng sau.
 - Số đo `edr_audit_outbox_oldest_seconds` là tuổi dòng chờ cũ nhất.
 
-`edr-dlq` không có tiến trình nền. Cuối mỗi lệnh `replay` và `rewind`, công cụ gửi hàng chờ trong tối đa 10 giây; không gửi hết thì in số dòng còn lại, lệnh không vì thế mà thất bại. Lệnh mới `edr-dlq audit-flush` chỉ làm việc gửi, mỗi lô có hạn 10 giây và dừng ở lô lỗi đầu tiên; gửi lỗi thì cảnh báo và thoát 0. Database DLQ chỉ được migrate khi chạy công cụ (`dlq-migrate` ở profile `tools`), nên `up` không chép bản ghi cũ của nó. `make lab-up` chạy thêm `run --rm dlq audit-flush` sau `up`: lệnh tự migrate, chép rồi gửi. Triển khai bằng cách khác thì chạy lệnh này một lần sau nâng cấp.
+`edr-dlq` không có tiến trình nền. Cuối mỗi lệnh `replay` và `rewind`, công cụ gửi hàng chờ trong tối đa 10 giây; không gửi hết thì in `audit_pending=N`, lệnh không vì thế mà thất bại. Lệnh mới `edr-dlq audit-flush` chỉ làm việc gửi, mỗi lô có hạn 10 giây và dừng ở lô lỗi đầu tiên; xong thì in `audit-flush pending=N`, gửi lỗi thì cảnh báo và thoát 0. Database DLQ chỉ được migrate khi chạy công cụ (`dlq-migrate` ở profile `tools`), nên `up` không chép bản ghi cũ của nó. `make lab-up` chạy thêm `run --rm dlq audit-flush` sau `up`: lệnh tự migrate, chép rồi gửi. Triển khai bằng cách khác thì chạy lệnh này một lần sau nâng cấp.
+
+Event Search chỉ chạy vòng gửi khi bật kiểm toán; tắt thì dòng đã xếp nằm lại tới khi bật lại. Dòng `audit.disable` ghi lúc tắt máy được gửi ở lần khởi động sau. **Đề xuất của người viết, chưa chốt** (ticket 23).
 
 ### 8.5. Dữ liệu đầy đủ tới lúc nào
 
