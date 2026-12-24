@@ -137,6 +137,9 @@ var treeSQL = eligibleSQL + `, cand AS (
     WHERE ` + inScope + ` AND agent_id = {agent:UUID} AND class_uid = ` + strconv.Itoa(processClass) + `
         AND time >= {from:DateTime64(3, 'UTC')} AND time < {to:DateTime64(3, 'UTC')}
         AND (process_pid IN {pids:Array(Int64)} OR ({children:Bool} AND parent_pid IN {pids:Array(Int64)}))
+    -- Bản gửi lại cũng là một dòng: không gộp thì chúng chiếm chỗ trong LIMIT, sự kiện
+    -- thật bị cắt mà số sự kiện đọc được vẫn dưới trần nên cây không báo là bị cắt.
+    GROUP BY event_id, time
     ORDER BY if({children:Bool}, 1, -1) * toUnixTimestamp64Milli(time)
     LIMIT ` + strconv.Itoa(treeCandidates) + `
 ), first_write AS (
@@ -420,7 +423,57 @@ func (v *View) ProcessTree(ctx context.Context, p TreeParams) (ProcessTree, erro
 	if err := w.descendants(ctx, &tree, root, until); err != nil {
 		return ProcessTree{}, err
 	}
+	// Sau cùng: hình cây quan trọng hơn giờ kết thúc của cha khi giờ sắp hết.
+	if err := w.endAncestors(ctx, &tree, root.index, until); err != nil {
+		return ProcessTree{}, err
+	}
 	return tree, nil
+}
+
+// endAncestors ghi giờ kết thúc cho các nút cha đã tìm được, tức các nút đứng trước
+// focus (chỉ số below) có sự kiện khởi chạy. Một câu đọc mọi sự kiện của các PID đó từ
+// khi nút già nhất ra đời tới until. Hết giờ thì để trống và đặt tree.Complete false;
+// trả lỗi của kho hay ctx.
+func (w *treeWalk) endAncestors(ctx context.Context, tree *ProcessTree, below int, until time.Time) error {
+	var (
+		pids  []int64
+		found []treeParent
+		from  time.Time // Giờ ra đời sớm nhất trong các nút cha.
+	)
+	for index, node := range tree.Nodes[:below] {
+		if node.EventID == "" { // Nút chỉ biết PID: không có tiến trình nào để nói đã kết thúc.
+			continue
+		}
+		found = append(found, treeParent{index: index, pid: node.PID, born: node.StartedAt.UnixMilli(), eventID: node.EventID})
+		if !slices.Contains(pids, node.PID) {
+			pids = append(pids, node.PID)
+		}
+		if from.IsZero() || node.StartedAt.Before(from) {
+			from = node.StartedAt
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	rows, err := w.rows(ctx, pids, false, from, until)
+	if errors.Is(err, ErrQueryTimeout) {
+		tree.Complete = false
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Chạm trần thì câu đã bỏ các sự kiện cũ nhất: lần kết thúc còn thấy có thể thuộc một
+	// tiến trình khác dùng lại PID, nên không ghi gì.
+	if len(rows) == treeCandidates {
+		return nil
+	}
+	for _, parent := range found {
+		if end, reused := endOf(rows, parent); end != 0 && !reused {
+			tree.Nodes[parent.index].EndedAt = utcMilli(end)
+		}
+	}
+	return nil
 }
 
 // ancestors đi từ focus lên cha và trả chuỗi theo thứ tự cha trước con, focus đứng cuối.

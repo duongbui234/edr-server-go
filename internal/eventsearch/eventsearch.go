@@ -207,6 +207,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	)
 	defer srv.Stop()
 	es.RegisterEventSearchServiceServer(srv, search)
+	if err := rt.Metrics.Register(search.QueryCollector()); err != nil {
+		return fmt.Errorf("đăng ký số đo tra cứu: %w", err)
+	}
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	if auditCopies != nil {
@@ -225,7 +228,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		if err := rt.Metrics.Register(search.ExportCollector(rt.Log)); err != nil {
 			return fmt.Errorf("đăng ký số đo xuất tệp: %w", err)
 		}
-		exporter := search.NewExporter(ExportOptions{Holds: holds, MaxRows: cfg.ExportMaxRows, Log: rt.Log})
+		exporter := search.NewExporter(ExportOptions{Holds: holds, MaxRows: cfg.ExportMaxRows, Log: rt.Log,
+			// Trả việc chạy cùng lúc với phần drain, nên không được dài hơn nó.
+			ReleaseTimeout: min(exportRelease, cfg.DrainTimeout())})
 		sending.Go(func() { exporter.Run(sendCtx) })
 	}
 	rt.Health.MarkReady()

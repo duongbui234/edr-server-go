@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.4 |
+| Phiên bản | 1.5 |
 | Ngày | 24/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0014](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -20,6 +20,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 24/12/2026 (v1.3).** Nghiệm thu Đợt 4 của [Phase 3](../.scratch/phase-3-phat-hien/spec.md) (ticket 28; người dùng, 24/12/2026: duyệt 06.23 mục 8, code từ ticket 21). (1) Luồng 9.8 đã có đủ 14 bước; không sơ đồ nào có khung nét đứt về kiểm toán. Sửa theo: dòng Hiện trạng của mục 9.8. Chưa sửa theo: không có; việc này đóng phần "Chưa sửa theo" của v1.2.
 
 **Thay đổi 24/12/2026 (v1.4).** Theo [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Tra và đếm không chạy nền, chỉ xuất tệp chạy nền (Q28). (2) Event Search gọi Agent Management lấy phạm vi bị chặn khi chạy việc xuất tệp, và giữ tệp xuất trong PostgreSQL của nó 24 giờ. Sửa theo: mục 8, 9.9 bước 6, 12.2, 18. Chưa sửa theo: dòng Hiện trạng của mục 9.9 và mục 8.1, 11.5, sửa khi mã xong (ticket 37). Dòng này giải quyết phần "Chưa sửa theo: 04.3 mục 9.9 bước 6" của kế hoạch.
+
+**Thay đổi 24/12/2026 (v1.5).** Nghiệm thu Đợt 5 của [Phase 3](../.scratch/phase-3-phat-hien/spec.md) (ticket 37; người dùng, 24/12/2026: duyệt [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md), code từ ticket 29). (1) Luồng 9.9 đã có đủ tám bước ("lưu thành luật" là nút **Tạo luật** trên trang Sự kiện, ticket 30); không sơ đồ nào có khung nét đứt về tra cứu. Sửa theo: dòng của Event Search ở mục 8.1 và 11.5; dòng Hiện trạng của mục 9.9 đã sửa theo từng ticket. Chưa sửa theo: không có; việc này đóng phần "Chưa sửa theo" của v1.4.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -123,7 +125,7 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Identity & Access | Người dùng, mật khẩu, phiên, quyền, kiểm toán của phần này; giữ bản gom kiểm toán của mọi service | PostgreSQL | Đã có; bản gom ở Phase 3 |
 | Event normalize | Vector: đọc bản gốc, đổi sang OCSF | Offset trên bus | Đã có |
 | Event sink | Vector: ghi sự kiện vào ClickHouse; tuỳ chọn chuyển sự kiện sang SIEM, mặc định tắt | Offset trên bus | Ghi kho đã có; nhánh SIEM ở Phase 5 |
-| Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập; từ Phase 3 xuất tệp, giữ truy vấn đã lưu | PostgreSQL cho kiểm toán, truy vấn đã lưu và tệp xuất; đọc ClickHouse | Đã có; truy vấn dạng pipe ở Phase 3 |
+| Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập; từ Phase 3 xuất tệp, giữ truy vấn đã lưu | PostgreSQL cho kiểm toán, truy vấn đã lưu và tệp xuất; đọc ClickHouse | Đã có |
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện; IoC ở Phase 3 |
 | Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, đổi trạng thái cảnh báo. Lọc, xuất ở Phase 3 |
 | Alert sink | Vector: gửi cảnh báo tới SIEM dạng CEF hoặc LEEF | Offset trên bus | Phase 5 |
@@ -555,7 +557,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | API Gateway | REST, phiên, CSRF, giới hạn đăng nhập, phục vụ tệp tĩnh của Console. Viết bằng Go ([ADR 0004](adr/0004-api-gateway-bang-go.md)) | Đã có |
 | Identity & Access | Tài khoản nội bộ, Argon2id, ba vai trò, chính sách | Đã có |
 | Alert Management | Danh sách, chi tiết, trạng thái, xuất, quy tắc email | Nhận, lưu, danh sách và chi tiết đã có; phần còn lại ở Phase 3 và 5 |
-| Event Search | Tra cứu, Tình trạng thu thập | Đã có; pipe ở Phase 3 |
+| Event Search | Tra cứu, Tình trạng thu thập | Đã có, gồm tìm và đếm bằng câu truy vấn, truy vấn đã lưu, xuất tệp và cây tiến trình |
 | Dashboard | Tình trạng bảo vệ, cài đặt Agent, đối tượng nguy hại, tình hình xử lý | Phase 6 |
 | Báo cáo | Năm mẫu: tình trạng bảo vệ, thiết bị không đạt, sự kiện phát hiện, phiên bản Agent, trạng thái cập nhật | Phase 6, chưa chốt đặt ở service nào (việc mở 14) |
 

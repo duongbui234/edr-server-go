@@ -40,7 +40,8 @@ export function exportBody(params: URLSearchParams, format: ExportFormat): Recor
 
 // Câu cho từng lý do một việc hỏng, nói người dùng làm gì tiếp.
 const failures: Readonly<Record<string, string>> = {
-  EXPORT_TOO_LARGE: "Có hơn 100.000 sự kiện. Thu hẹp khoảng giờ hoặc thêm điều kiện rồi xuất lại.",
+  // Trần cấu hình được (EDR_EVENT_SEARCH_EXPORT_MAX_ROWS), nên con số chỉ là mặc định.
+  EXPORT_TOO_LARGE: "Số sự kiện vượt trần của một tệp (mặc định 100.000). Thu hẹp khoảng giờ hoặc thêm điều kiện rồi xuất lại.",
   EXPORT_TIMEOUT: "Đọc quá 30 phút. Thu hẹp khoảng giờ hoặc thêm điều kiện rồi xuất lại.",
   EXPORT_UNAVAILABLE: "Hệ thống lỗi nhiều lần giữa chừng. Đợi vài phút rồi xuất lại.",
   EXPORT_STALE: "Có dữ liệu mới bị chặn sau khi tạo tệp, nên tệp đã bị xoá. Hãy xuất lại.",

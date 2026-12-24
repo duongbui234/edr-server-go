@@ -451,3 +451,128 @@ test("Phase 3 · Trang Kiểm toán lọc được thao tác bị từ chối v�
     expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
   }
 });
+
+// Sự kiện certutil của agent giả lập có giờ cố định (agentsim kt05Epoch), nên trang Sự kiện phải được đưa đúng
+// khoảng giờ đó. Dữ liệu là của ca nghiệm thu Đợt 1 ở trên.
+const certutilQuery = 'process.cmd_line="*urlcache*"';
+const certutilRange = "from=2026-12-01T07%3A00%3A00.000Z&to=2026-12-01T09%3A00%3A00.000Z";
+const certutilEvents = (query = certutilQuery) => `/events?q=${encodeURIComponent(query)}&${certutilRange}`;
+
+// scopedToGroup giới hạn tài khoản vào một nhóm Máy bằng bảng fixture của IAM, như ở phase2.spec.ts: chưa có
+// trang nào đặt phạm vi (06.23 việc mở 10).
+async function scopedToGroup(userID: string, groupID: string) {
+  const line = readFileSync(env.EDR_PHASE1_COMPOSE_ENV!, "utf8").split("\n").find((entry) => entry.startsWith("EDR_POSTGRES_PASSWORD="));
+  await compose(["exec", "-T", "-e", "PGPASSWORD", "postgres", "psql", "-h", "127.0.0.1", "-U", "postgres",
+    "-d", "edr_identity_access", "-v", "ON_ERROR_STOP=1", "-tAc",
+    `INSERT INTO iam_user_group_scope (user_id, group_id) VALUES ('${userID}', '${groupID}')`],
+  { PGPASSWORD: line!.slice("EDR_POSTGRES_PASSWORD=".length).replace(/^['"]|['"]$/g, "") });
+}
+
+// Nghiệm thu Đợt 5 (LLD 9.9 mục 13). SOC Analyst tìm, đếm, xem cây tiến trình, xuất tệp rồi lưu câu cho cả đội;
+// Read-only chạy lại câu đó mà không lưu hay xuất được; người bị giới hạn nhóm Máy không thấy gì.
+test("Phase 3 · Tra cứu nâng cao certutil: tìm, đếm, cây tiến trình, tệp xuất, truy vấn đã lưu và phạm vi", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(240_000);
+  const origin = new URL(baseURL!).origin;
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const soc = await newUser(context, browser, baseURL!, "p3-tra-cuu", "soc_analyst");
+  const reader = await newUser(context, browser, baseURL!, "p3-tra-cuu-xem", "read_only");
+  const limited = await newUser(context, browser, baseURL!, "p3-gioi-han", "soc_analyst");
+  try {
+    const socPage = await soc.context.newPage();
+    await login(socPage, "p3-tra-cuu", soc.password);
+    const results = (target: Page) => target.getByRole("region", { name: "Danh sách sự kiện" }).locator("tbody tr");
+
+    // Đếm trước: bảng đếm và danh sách phải nói cùng một con số.
+    await socPage.goto(certutilEvents(`${certutilQuery} | stats count by process.name`));
+    await expect(socPage.getByText("3 sự kiện khớp, 1 nhóm.")).toBeVisible();
+    await expect(socPage.getByRole("region", { name: "Bảng đếm" }).getByRole("row").filter({ hasText: "certutil.exe" })).toContainText("3");
+
+    await socPage.goto(certutilEvents());
+    await expect(results(socPage)).toHaveCount(3);
+    const eventURL = await results(socPage).first().getByRole("link").getAttribute("href");
+
+    // Cây: Agent giả lập gửi giờ tạo của cha nên mọi liên kết là chắc chắn; cha của explorer không được gửi.
+    await results(socPage).first().getByRole("link").click();
+    await socPage.getByRole("link", { name: "Cây tiến trình" }).click();
+    const nodes = socPage.getByRole("tree", { name: "Cây tiến trình" }).getByRole("treeitem");
+    await expect(nodes).toHaveCount(5);
+    for (const [index, name] of [
+      /^Không có sự kiện khởi chạy của PID 2800$/, /^explorer\.exe · PID 3120$/, /^WINWORD\.EXE · PID 3688$/,
+      /^cmd\.exe · PID 4000$/, /^certutil\.exe · PID 41\d\d, đang xem$/,
+    ].entries()) {
+      await expect(nodes.nth(index)).toHaveAccessibleName(name);
+    }
+
+    // Xuất: tệp tải về có đúng ba sự kiện đang xem.
+    await socPage.goto(certutilEvents());
+    await expect(results(socPage)).toHaveCount(3);
+    await socPage.getByRole("button", { name: "Xuất", exact: true }).click();
+    const dialog = socPage.getByRole("dialog", { name: "Xuất kết quả ra tệp" });
+    await dialog.getByRole("radio", { name: /JSON Lines/ }).check();
+    await dialog.getByRole("button", { name: "Tạo tệp" }).click();
+    const job = socPage.getByRole("group", { name: "Danh sách tệp xuất" }).getByRole("row").nth(1);
+    await expect(job).toContainText("Xong", { timeout: 60_000 }); // Trang tự hỏi lại khi việc đang chạy.
+    const downloading = socPage.waitForEvent("download");
+    await job.getByRole("link", { name: /^Tải tệp/ }).click();
+    const lines = readFileSync(await (await downloading).path(), "utf8").trimEnd().split("\n");
+    expect(lines).toHaveLength(3);
+    for (const line of lines) expect(JSON.parse(line).process.name).toBe("certutil.exe");
+
+    // Lưu câu và chia sẻ cho cả đội.
+    await socPage.goto(certutilEvents());
+    await socPage.getByRole("button", { name: "Lưu", exact: true }).click();
+    const saving = socPage.getByRole("dialog", { name: "Lưu truy vấn" });
+    await saving.getByLabel("Tên").fill("p3 tải tệp bằng certutil");
+    await saving.getByLabel("Chia sẻ cho cả đội").check();
+    await saving.getByRole("button", { name: "Lưu" }).click();
+    await expect(socPage.getByText("Đã lưu truy vấn “p3 tải tệp bằng certutil”.")).toBeVisible();
+
+    // Read-only chạy câu được chia sẻ và xem cây, nhưng không lưu, không xuất.
+    await reader.context.request.post("/api/v1/auth/login", { headers: { Origin: origin },
+      data: { username: "p3-tra-cuu-xem", password: reader.password } });
+    const readerPage = await reader.context.newPage();
+    await readerPage.goto(certutilEvents());
+    await expect(results(readerPage)).toHaveCount(3);
+    for (const name of ["Lưu", "Xuất"]) await expect(readerPage.getByRole("button", { name, exact: true })).toHaveCount(0);
+    await expect(readerPage.getByRole("link", { name: "Tệp xuất" })).toHaveCount(0);
+    await readerPage.getByText("Truy vấn đã lưu", { exact: true }).click();
+    await readerPage.getByRole("region", { name: "Của đội" }).getByRole("button", { name: "p3 tải tệp bằng certutil" }).click();
+    await expect(readerPage.getByLabel("Truy vấn", { exact: true })).toHaveValue(certutilQuery);
+    await readerPage.goto(eventURL!);
+    await readerPage.getByRole("link", { name: "Cây tiến trình" }).click();
+    await expect(readerPage.getByRole("treeitem")).toHaveCount(5);
+    const refused = await reader.context.request.post("/api/v1/events/exports", {
+      headers: await writeHeaders(reader.context, origin), data: { query: certutilQuery, format: "csv" } });
+    expect(refused.status()).toBe(403);
+    expect(await auditRows(`event_type = 'access_denied' AND action = 'events.export' AND actor_id = '${reader.userID}' AND outcome = 'failure'`)).toBe("1");
+
+    // Người bị giới hạn vào một nhóm Máy không có certutil: không thấy gì, biết ID cũng không mở được.
+    const group = await context.request.post("/api/v1/agent-groups", {
+      headers: await writeHeaders(context, origin), data: { name: "p3-ngoai-pham-vi" } });
+    expect(group.status()).toBe(201);
+    await scopedToGroup(limited.userID, (await group.json()).group_id);
+    await limited.context.request.post("/api/v1/auth/login", { headers: { Origin: origin },
+      data: { username: "p3-gioi-han", password: limited.password } });
+    const limitedPage = await limited.context.newPage();
+    await limitedPage.goto(certutilEvents());
+    await expect(limitedPage.getByText("Không có sự kiện phù hợp.")).toBeVisible();
+    await limitedPage.goto(eventURL!);
+    await expect(limitedPage.getByRole("alert")).toContainText("Không tìm thấy sự kiện.");
+    const target = new URL(eventURL!, baseURL);
+    const hidden = await limited.context.request.get(
+      `/api/v1${target.pathname}/process-tree?event_time=${encodeURIComponent(target.searchParams.get("time")!)}`);
+    expect(hidden.status()).toBe(404);
+
+    for (const action of ["events.search", "events.process_tree", "events.export", "events.export_download", "saved_query.create"]) {
+      expect(Number(await auditRows(`action = '${action}' AND actor_id = '${soc.userID}' AND outcome = 'success'`, "edr_event_search")), action)
+        .toBeGreaterThan(0);
+    }
+  } finally {
+    await soc.context.close();
+    await reader.context.close();
+    await limited.context.close();
+    // IAM giữ tối đa 3 phiên mỗi tài khoản.
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});
