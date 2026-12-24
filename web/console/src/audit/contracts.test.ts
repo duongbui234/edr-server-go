@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
-import { auditActor, auditErrorMessage, auditListPath, auditPageSchema } from "./contracts";
+import { auditActor, auditErrorMessage, auditExportBody, auditExportErrorMessage, auditListPath, auditPageSchema } from "./contracts";
 
 // Mốc đầy đủ khi còn một nơi chưa gửi mốc.
 const completeness = {
@@ -42,6 +42,18 @@ describe("hợp đồng trang Kiểm toán", () => {
   it("chỉ gửi tham số mà API nhận", () => {
     // Liên kết dán từ nơi khác có thể mang tham số lạ hoặc rỗng; API trả 400 cho chúng.
     expect(auditListPath(new URLSearchParams("actor=an&actor=binh&utm=1&action=&cursor=cu"), null)).toBe("/audit?actor=an");
+  });
+
+  it("xuất đúng bộ lọc đang xem", () => {
+    expect(auditExportBody(new URLSearchParams())).toEqual({});
+    expect(auditExportBody(new URLSearchParams("actor=an&outcome=failure&utm=1&action=&cursor=cu"))).toEqual({ actor: "an", outcome: "failure" });
+  });
+
+  it("nói rõ vì sao không xuất được", () => {
+    expect(auditExportErrorMessage(new ApiError(422, "EXPORT_TOO_LARGE"))).toMatch(/thu hẹp/);
+    expect(auditExportErrorMessage(new ApiError(403, "FORBIDDEN"))).toBe("Bạn không có quyền thực hiện thao tác này.");
+    expect(auditExportErrorMessage(new ApiError(503, "TEMPORARILY_UNAVAILABLE"))).toBe("Chưa xuất được. Vui lòng thử lại.");
+    expect(auditExportErrorMessage(new TypeError("mạng"))).toBe("Chưa xuất được. Vui lòng thử lại.");
   });
 
   it("gọi tên người thực hiện", () => {

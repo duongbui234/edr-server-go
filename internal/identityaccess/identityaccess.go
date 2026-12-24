@@ -131,11 +131,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		<-intakeDone
 	}()
 
-	// Chỉ API Gateway được gọi mọi RPC của IdentityAccessService và health.
-	policy := mtls.RPCPolicy{healthv1.Health_Check_FullMethodName: {mtls.APIGateway}}
-	for _, method := range iam.IdentityAccessService_ServiceDesc.Methods {
-		policy["/"+iam.IdentityAccessService_ServiceDesc.ServiceName+"/"+method.MethodName] = []string{mtls.APIGateway}
-	}
+	policy := gatewayPolicy()
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(id.ServerTLS(mtls.APIGateway))),
 		grpc.UnaryInterceptor(policy.Unary()),
@@ -199,4 +195,19 @@ func auditLifecycle(action string) audit.Event {
 		Outcome:    "success",
 		RequestID:  uuid.New(),
 	}
+}
+
+// gatewayPolicy là bảng quyền mTLS của cổng gRPC: chỉ API Gateway được gọi mọi
+// RPC của IdentityAccessService, cả loại stream, và health. RPC không có trong
+// bảng bị từ chối.
+func gatewayPolicy() mtls.RPCPolicy {
+	desc := &iam.IdentityAccessService_ServiceDesc
+	policy := mtls.RPCPolicy{healthv1.Health_Check_FullMethodName: {mtls.APIGateway}}
+	for _, method := range desc.Methods {
+		policy["/"+desc.ServiceName+"/"+method.MethodName] = []string{mtls.APIGateway}
+	}
+	for _, stream := range desc.Streams {
+		policy["/"+desc.ServiceName+"/"+stream.StreamName] = []string{mtls.APIGateway}
+	}
+	return policy
 }

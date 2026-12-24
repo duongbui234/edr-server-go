@@ -146,6 +146,33 @@ test("trang nói dữ liệu đầy đủ tới lúc nào và nơi nào đang tr
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("xuất CSV đúng bộ lọc đang xem và nói rõ khi quá lớn", async ({ page }) => {
+  await authenticate(page, "administrator");
+  await serveAudit(page, () => ({ rejected_count: 0, next_cursor: null, items: [record(1)] }));
+  let tooLarge = false;
+  const sent: { body: unknown; csrf: string | undefined }[] = [];
+  await page.route("**/api/v1/audit/export", (route) => {
+    sent.push({ body: route.request().postDataJSON(), csrf: route.request().headers()["x-csrf-token"] });
+    return tooLarge
+      ? route.fulfill({ status: 422, json: { code: "EXPORT_TOO_LARGE" } })
+      : route.fulfill({ body: "\ufeffid\r\n1\r\n", headers: {
+        "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="edr-audit-20261224-030000.csv"',
+      } });
+  });
+  await page.goto("/audit?outcome=success&actor=admin&utm=1");
+
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Xuất CSV" }).click();
+  expect((await saved).suggestedFilename()).toBe("edr-audit-20261224-030000.csv");
+  await expect(page.getByRole("status").filter({ hasText: "Đã tải tệp CSV." })).toBeVisible();
+  // Chỉ bộ lọc mà API nhận, kèm CSRF của phiên.
+  expect(sent).toEqual([{ body: { actor: "admin", outcome: "success" }, csrf: "a".repeat(43) }]);
+
+  tooLarge = true;
+  await page.getByRole("button", { name: "Xuất CSV" }).click();
+  await expect(page.getByRole("alert")).toContainText("Hãy thu hẹp khoảng thời gian hoặc bộ lọc.");
+});
+
 test("lỗi máy chủ không hiện dòng nào và cho thử lại", async ({ page }) => {
   await authenticate(page, "administrator");
   let down = true;
