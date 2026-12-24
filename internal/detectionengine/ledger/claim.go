@@ -74,6 +74,9 @@ type Lot struct {
 	// quá hạn lưu của luồng giữ ngắn nhất, nên Commit ghi phần đó là đã mất (mục 7).
 	// Zero: chưa gọi Slice, hoặc kho không cho biết thời hạn.
 	expiredBefore time.Time
+	// iocs do Indicators đặt: danh sách đã dùng để đọc lát của luật "Đối chiếu IoC", để
+	// Commit lấy mức độ và tên danh sách. nil với luật khác.
+	iocs *iocSet
 }
 
 // claimedColumns là các cột Claim cần, giống nhau ở mọi câu nhận việc. t là việc, r là

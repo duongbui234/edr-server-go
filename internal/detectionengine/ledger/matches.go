@@ -42,10 +42,10 @@ LIMIT $4`
 
 // eventMatchesSQL đọc các luật đã khớp sự kiện $1. $2: được xem mọi nhóm, $3: các
 // nhóm được xem, $4: số dòng nhiều nhất. Chỉ lấy sổ của luật đang chạy (Bật và
-// Chạy thử), không lấy sổ của các lượt thử trên dữ liệu cũ. Dùng chỉ mục
-// rule_match_event.
+// Chạy thử, kể cả sổ theo từng IoC "alert:<giá trị>"), không lấy sổ của các lượt
+// thử trên dữ liệu cũ. Dùng chỉ mục rule_match_event.
 const eventMatchesSQL = matchColumns + `
-WHERE m.event_id = $1 AND m.scope IN ('alert', 'trial') AND ($2 OR m.group_id = ANY($3::uuid[]))
+WHERE m.event_id = $1 AND (m.scope IN ('alert', 'trial') OR m.scope LIKE 'alert:%') AND ($2 OR m.group_id = ANY($3::uuid[]))
 ORDER BY m.matched_at DESC, m.rule_id
 LIMIT $4`
 

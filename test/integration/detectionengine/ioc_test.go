@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +24,9 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	dev1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/detectionengine/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	"github.com/duongbui234/edr-server-go/internal/detectionengine/ledger"
+	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
@@ -700,4 +704,156 @@ func TestCleanupDropsLongExpiredIocs(t *testing.T) {
 	lists := api.iocLists(t)
 	require.Len(t, lists, 2)
 	require.Zero(t, lists[0].GetActive()+lists[0].GetExpired()+lists[0].GetRevoked()+lists[0].GetExcluded(), "danh sách rỗng vẫn còn")
+}
+
+// iocHit trả sự kiện số n khớp IoC value, đúng khuôn eventread trả: thực thể là cặp IoC và
+// bản cài 1, đối tượng mang giá trị đứng đầu, mức độ để trống vì lấy theo IoC.
+func iocHit(value string, n int) eventread.Match {
+	m := hit(fmt.Sprintf(`["%s","%s"]`, value, agentID(1)), n)
+	m.Indicator, m.Severity = value, 0
+	own := alertcontract.Observable{Name: "dst_endpoint.ip", Type: alertcontract.ObservableIP, Value: value}
+	if len(value) == 64 {
+		own.Name, own.Type = "file.hash.sha256", alertcontract.ObservableHash
+	}
+	m.Observables = append([]alertcontract.Observable{own}, m.Observables...)
+	return m
+}
+
+// iocStep nhận một lô của làn IoC, đọc danh sách như vòng quét, rồi ghi matches cho lát kế
+// tiếp. Trả lát đó và các giá trị vòng quét phải tìm cùng hạn của chúng.
+func iocStep(t *testing.T, l *lab, matches ...eventread.Match) (eventread.Slice, map[string]time.Time) {
+	t.Helper()
+	lot := l.claim(t, ledger.Indicators)
+	iocs, err := l.Indicators(t.Context(), lot)
+	require.NoError(t, err)
+	s := l.slice(t, lot)
+	require.NoError(t, l.Commit(t.Context(), lot, l.seq(t), s, eventread.Result{Matches: matches}))
+	return s, iocs
+}
+
+// alertsByValue trả bản tin của luật IoC theo giá trị IoC. Mỗi giá trị phải có đúng một.
+func alertsByValue(t *testing.T, l *lab) map[string]alertcontract.Message {
+	t.Helper()
+	out := map[string]alertcontract.Message{}
+	for _, m := range l.messages(t, ledger.IocRuleID) {
+		require.NotNil(t, m.IoC)
+		require.NotContains(t, out, m.IoC.Value)
+		out[m.IoC.Value] = m
+	}
+	return out
+}
+
+// Mỗi IoC khớp thành một cảnh báo nguồn ioc mang tên, mô tả, mức độ và danh sách của nó
+// (06.17 mục 6). Nằm ở hai danh sách thì lấy mức cao nhất.
+func TestIocMatchBecomesAnAlertThatNamesTheIndicator(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	api.imported(t, "Chiến dịch X", 0, csvFile("value,description", shaOne+",Trình tải của chiến dịch X", ipOne+","))
+	api.imported(t, "Nguồn B", 0, csvFile("value,severity", ipOne+",critical"))
+
+	_, iocs := iocStep(t, l, iocHit(shaOne, 10), iocHit(ipOne, 11))
+
+	require.ElementsMatch(t, []string{shaOne, ipOne}, slices.Collect(maps.Keys(iocs)))
+	got := alertsByValue(t, l)
+	require.Len(t, got, 2)
+
+	file := got[shaOne]
+	require.Equal(t, alertcontract.SourceIoC, file.Source)
+	require.Equal(t, "Phát hiện IoC SHA-256 a1a1a1a1…a1a1a1a1", file.Title)
+	require.Equal(t, "Đối chiếu IoC", file.AnalyticName)
+	require.Equal(t, "Trình tải của chiến dịch X\nCó trong danh sách: Chiến dịch X.", file.Description)
+	require.Equal(t, alertcontract.SeverityHigh, file.Severity)
+	require.Equal(t, &alertcontract.Indicator{Kind: "sha256", Value: shaOne, Lists: []string{"Chiến dịch X"}}, file.IoC)
+	require.Equal(t, []string{"edr.ioc", "edr.agent_id"}, file.EntityFields)
+	require.Equal(t, fmt.Sprintf(`["%s","%s"]`, shaOne, agentID(1)), file.EntityValue)
+	require.Equal(t, alertcontract.Observable{Name: "file.hash.sha256", Type: alertcontract.ObservableHash, Value: shaOne}, file.Observables[0])
+	require.EqualValues(t, 1, file.Count)
+
+	address := got[ipOne]
+	require.Equal(t, "Phát hiện IoC "+ipOne, address.Title)
+	require.Equal(t, alertcontract.SeverityCritical, address.Severity)
+	require.Equal(t, []string{"Nguồn B", "Chiến dịch X"}, address.IoC.Lists, "danh sách mức cao nhất đứng trước")
+	require.Equal(t, "Có trong danh sách: Nguồn B, Chiến dịch X.", address.Description)
+
+	// Sổ khớp ghi theo từng IoC, còn số đếm của ngày là của cả luật (06.17 mục 5.3).
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM rule_match WHERE rule_id = $1 AND scope = 'alert:' || $2`, ledger.IocRuleID, shaOne))
+	require.Equal(t, 1, l.number(t, `SELECT count(*) FROM rule_match WHERE rule_id = $1 AND scope = 'alert:' || $2`, ledger.IocRuleID, ipOne))
+	require.Equal(t, 2, l.number(t, `SELECT matches FROM rule_day WHERE rule_id = $1 AND scope = 'alert'`, ledger.IocRuleID))
+	require.Equal(t, 2, l.number(t, `SELECT matches FROM rule_day_group WHERE rule_id = $1 AND scope = 'alert'`, ledger.IocRuleID))
+}
+
+// Sổ khớp loại trùng theo cả IoC: sự kiện đã báo vì IoC này vẫn báo được IoC nhập sau, còn
+// phát lại không tăng số lần.
+func TestIocMatchIsKeptOncePerIndicator(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	api.imported(t, "A", 0, csvFile("value", ipOne))
+	iocStep(t, l, iocHit(ipOne, 10))
+	api.imported(t, "B", 0, csvFile("value", ipTwo))
+	replay := func() {
+		l.exec(t, `UPDATE scan_task SET scan_from = $2 WHERE rule_id = $1 AND kind = 'live'`, ledger.IocRuleID, mark)
+		l.passCooldown(t)
+		iocStep(t, l, iocHit(ipOne, 10), iocHit(ipTwo, 10))
+	}
+
+	replay()
+	replay()
+
+	require.Len(t, l.messages(t, ledger.IocRuleID), 2, "mỗi IoC một bản tin")
+	require.Equal(t, 2, l.sent(t, ledger.IocRuleID))
+	require.Equal(t, 2, l.matched(t, ledger.IocRuleID))
+
+	// Trang sự kiện thấy cả hai lần khớp của luật IoC.
+	found, err := l.EventMatches(t.Context(), eventID(10), eventread.Scope{All: true}, 10)
+	require.NoError(t, err)
+	require.Len(t, found, 2)
+	require.Equal(t, "Đối chiếu IoC", found[0].RuleName)
+}
+
+// Danh sách đổi giữa lúc đọc kho và lúc ghi: kết quả bị bỏ, mốc đứng yên, lượt sau đọc lại
+// đúng lát đó bằng danh sách mới (06.17 mục 5.1).
+func TestIocListChangeRereadsTheSlice(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	api.imported(t, "A", 0, csvFile("value", ipOne))
+	lot := l.claim(t, ledger.Indicators)
+	iocs, err := l.Indicators(t.Context(), lot)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{ipOne}, slices.Collect(maps.Keys(iocs)))
+	s := l.slice(t, lot)
+	api.imported(t, "B", 0, csvFile("value", ipTwo))
+
+	require.NoError(t, l.Commit(t.Context(), lot, l.seq(t), s, eventread.Result{Matches: []eventread.Match{iocHit(ipOne, 10)}}))
+
+	require.Zero(t, l.matched(t, ledger.IocRuleID))
+	require.Empty(t, l.messages(t, ledger.IocRuleID))
+	again, iocs := iocStep(t, l, iocHit(ipOne, 10), iocHit(ipTwo, 10))
+	require.True(t, s.From.Equal(again.From), "lát trước %s, lát sau %s", s.From, again.From)
+	require.ElementsMatch(t, []string{ipOne, ipTwo}, slices.Collect(maps.Keys(iocs)))
+	require.Equal(t, 2, l.matched(t, ledger.IocRuleID))
+}
+
+// Vòng quét không tìm giá trị đã thu hồi hay loại trừ. Giá trị hết hạn vẫn được đưa ra cùng
+// hạn của nó, để sự kiện trước hạn còn được đối chiếu; mức độ và tên danh sách chỉ lấy từ
+// dòng còn hạn ở đầu lát.
+func TestIocIndicatorsFollowTheStateOfEachEntry(t *testing.T) {
+	t.Parallel()
+	l, api := iocLab(t)
+	api.imported(t, "Cũ", 0, csvFile("value,severity,expires_at", ipOne+",critical,2026-12-01", ipTwo+",high,2026-12-20T09:02:00Z"))
+	api.imported(t, "Mới", 0, csvFile("value,severity,expires_at",
+		ipOne+",low,2027-06-01", ipThree+",high,2027-06-01", shaOne+",high,2027-06-01"))
+	_, err := api.revoke(t, analyst(), ipThree, "báo nhầm")
+	require.NoError(t, err)
+	_, err = api.client.AddIocExclusion(t.Context(), &dev1.AddIocExclusionRequest{
+		Actor: analyst(), RequestId: uuid.NewString(), Value: shaOne, Reason: "trình cập nhật nội bộ"})
+	require.NoError(t, err)
+
+	_, iocs := iocStep(t, l, iocHit(ipOne, 10))
+
+	require.ElementsMatch(t, []string{ipOne, ipTwo}, slices.Collect(maps.Keys(iocs)))
+	require.True(t, iocs[ipTwo].Equal(mark.Add(2*time.Minute)), "%s", iocs[ipTwo])
+	require.True(t, iocs[ipOne].After(mark.AddDate(0, 5, 0)), "%s", iocs[ipOne])
+	got := alertsByValue(t, l)[ipOne]
+	require.Equal(t, alertcontract.SeverityLow, got.Severity, "dòng critical đã hết hạn trước lát này")
+	require.Equal(t, []string{"Mới"}, got.IoC.Lists)
 }

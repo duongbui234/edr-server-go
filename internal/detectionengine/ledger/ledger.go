@@ -84,6 +84,8 @@ type Ledger struct {
 
 	mu         sync.Mutex      // Giữ unsendable: nhiều goroutine gọi Publish được.
 	unsendable map[string]bool // ID dòng outbox không gửi nữa (outbox.go). Chỉ ở bộ nhớ, để khởi động lại là thử lại.
+
+	iocs iocCache // Danh sách IoC đã nạp (iocmatch.go), để mỗi giây không đọc lại hàng chục nghìn dòng.
 }
 
 // New gắn pool và giới hạn.

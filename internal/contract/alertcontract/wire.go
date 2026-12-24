@@ -2,6 +2,7 @@ package alertcontract
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -68,7 +69,7 @@ type findingInfo struct {
 // analytic là luật đã sinh ra cảnh báo.
 type analytic struct {
 	UID     uuid.UUID `json:"uid"`
-	Name    string    `json:"name"` // OCSF yêu cầu. Bằng title.
+	Name    string    `json:"name"` // OCSF yêu cầu: tên luật. Bằng title, trừ cảnh báo IoC.
 	TypeID  int       `json:"type_id"`
 	Version string    `json:"version"` // OCSF quy định là chuỗi.
 }
@@ -114,6 +115,14 @@ type extension struct {
 	Partial  *bool      `json:"partial"`
 	Agents   []agent    `json:"agents,omitempty"`
 	Evidence []evidence `json:"evidence,omitempty"`
+	IoC      *indicator `json:"ioc,omitempty"` // Chỉ cảnh báo nguồn ioc có.
+}
+
+// indicator là chỉ dấu IoC đã khớp.
+type indicator struct {
+	Kind  string   `json:"kind"`
+	Value string   `json:"value"`
+	Lists []string `json:"lists,omitempty"`
 }
 
 // entity là thứ các sự kiện trong cảnh báo có chung.
@@ -223,7 +232,7 @@ func marshal(m Message) ([]byte, error) {
 		Time: milli(m.CreatedAt), StartTime: milli(m.FirstSeen), EndTime: milli(m.LastSeen),
 		FindingInfo: findingInfo{
 			UID: m.AlertID, Title: m.Title, Desc: m.Description,
-			Analytic: analytic{UID: m.RuleID, Name: m.Title, TypeID: analyticRule, Version: strconv.Itoa(m.RuleVersion)},
+			Analytic: analytic{UID: m.RuleID, Name: cmp.Or(m.AnalyticName, m.Title), TypeID: analyticRule, Version: strconv.Itoa(m.RuleVersion)},
 		},
 		Metadata: metadata{
 			UID: m.OccurrenceID, Version: ocsfVersion,
@@ -234,6 +243,9 @@ func marshal(m Message) ([]byte, error) {
 			Entity:  entity{Fields: m.EntityFields, Value: &m.EntityValue},
 			Partial: &m.Partial,
 		},
+	}
+	if m.IoC != nil {
+		p.EDR.IoC = &indicator{Kind: m.IoC.Kind, Value: m.IoC.Value, Lists: m.IoC.Lists}
 	}
 	for _, code := range m.Attacks {
 		var a attack

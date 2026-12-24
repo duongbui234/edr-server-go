@@ -37,6 +37,10 @@ const (
 	MaxObservables     = 50        // Số đối tượng tìm được.
 	MaxObservableName  = 64        // Tên trường OCSF của đối tượng.
 	MaxObservableValue = 512       // Giá trị đối tượng.
+	MaxIndicatorKind   = 16        // Loại chỉ dấu IoC, ví dụ "sha256".
+	MaxIndicatorValue  = 64        // Giá trị chỉ dấu: SHA-256 dài 64, địa chỉ IPv6 dài nhất 45.
+	MaxIndicatorLists  = 5         // Số tên danh sách IoC (06.17 mục 6).
+	MaxIndicatorList   = 100       // Độ dài tên một danh sách, bằng CHECK của bảng ioc_list.
 	MaxPayloadBytes    = 900 << 10 // 900 KiB. Redpanda từ chối bản ghi trên 1 MiB, và outbox sẽ kẹt ở bản ghi đó mãi.
 	shortHostname      = 63        // Độ dài tên Máy khi bản tin vượt MaxPayloadBytes. Đủ cho mọi tên Windows hợp lệ.
 	maxSmallint        = 32767     // Trần của kiểu smallint, cột lưu loại đối tượng và kết quả xử lý ở Alert Management.
@@ -84,11 +88,14 @@ type Message struct {
 
 	RuleID      uuid.UUID // Luật sinh ra cảnh báo.
 	RuleVersion int       // Phiên bản luật, từ 1.
-	Title       string    // Tên luật, hiện ở danh sách cảnh báo.
-	Description string    // Giải thích cho người xử lý. Có thể rỗng.
-	Attacks     []string  // Mã kỹ thuật MITRE ATT&CK, ví dụ "T1110" (dò mật khẩu). Decode luôn trả slice khác nil.
-	Severity    int       // SeverityLow tới SeverityCritical.
-	RiskScore   int       // 0–100, để xếp ưu tiên giữa các cảnh báo cùng mức độ.
+	Title       string    // Tiêu đề, hiện ở danh sách cảnh báo. Thường là tên luật.
+	// AnalyticName là tên luật khi khác tiêu đề, ví dụ cảnh báo IoC có tiêu đề nêu giá trị
+	// khớp. Rỗng: tên luật bằng Title.
+	AnalyticName string
+	Description  string   // Giải thích cho người xử lý. Có thể rỗng.
+	Attacks      []string // Mã kỹ thuật MITRE ATT&CK, ví dụ "T1110" (dò mật khẩu). Decode luôn trả slice khác nil.
+	Severity     int      // SeverityLow tới SeverityCritical.
+	RiskScore    int      // 0–100, để xếp ưu tiên giữa các cảnh báo cùng mức độ.
 
 	EntityFields []string // Các trường tạo nên thực thể, ví dụ "src_endpoint.ip". Không được rỗng: luật không khai trường nào thì ghi "edr.agent_id" (bảng ở 06.16 mục 8.1).
 	EntityValue  string   // Thứ mà các sự kiện trong cảnh báo có chung, ví dụ "192.0.2.10".
@@ -102,6 +109,17 @@ type Message struct {
 	Agents      []Agent      // Mọi bản cài có sự kiện mới. Quyết định ai được xem cảnh báo, nên thiếu một bản cài là một nhóm không thấy cảnh báo của mình.
 	Evidence    []Evidence   // Vài sự kiện mẫu để SOC mở ngay. Nên lấy mỗi bản cài một sự kiện trước.
 	Observables []Observable // IP, tài khoản, tệp, hash để tìm kiếm và gửi SIEM.
+
+	// IoC là chỉ dấu đã khớp, chỉ có ở cảnh báo nguồn ioc. nil với mọi cảnh báo khác.
+	// Trường tuỳ chọn trên topic: bên đọc bản cũ bỏ qua nó.
+	IoC *Indicator
+}
+
+// Indicator là một chỉ dấu IoC đã khớp (06.17 mục 6).
+type Indicator struct {
+	Kind  string   // sha256, sha1, md5 hoặc ip. Bên đọc nhận cả loại mới thêm sau.
+	Value string   // Giá trị đúng như trong danh sách.
+	Lists []string // Tên các danh sách có nó lúc khớp, mức độ cao nhất đứng trước, tối đa MaxIndicatorLists.
 }
 
 // Agent là một bản cài có mặt trong cảnh báo.
