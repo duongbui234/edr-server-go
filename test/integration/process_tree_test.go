@@ -71,15 +71,27 @@ func (l *treeLab) put1(t *testing.T, class, activity int, moment time.Time, fiel
 // launch ghi sự kiện khởi chạy tiến trình pid có cha parent và tên name lúc after.
 func (l *treeLab) launch(t *testing.T, after time.Duration, pid, parent int, name string, edit ...func(*scanRow)) scanRow {
 	t.Helper()
-	moment := l.at(after)
-	return l.put1(t, 1007, 1, moment, map[string]any{
+	return l.put1(t, 1007, 1, l.at(after), l.launchFields(after, pid, parent, name), edit...)
+}
+
+// launchUnder như launch, thêm giờ tạo của tiến trình cha: cha ra đời lúc parentBorn sau đầu kho.
+func (l *treeLab) launchUnder(t *testing.T, after time.Duration, pid, parent int, parentBorn time.Duration, name string) scanRow {
+	t.Helper()
+	fields := l.launchFields(after, pid, parent, name)
+	fields["process"].(map[string]any)["parent_process"].(map[string]any)["created_time"] = l.at(parentBorn).UnixMilli()
+	return l.put1(t, 1007, 1, l.at(after), fields)
+}
+
+// launchFields là phần OCSF của một lần khởi chạy, như Event normalize ghi.
+func (l *treeLab) launchFields(after time.Duration, pid, parent int, name string) map[string]any {
+	return map[string]any{
 		"process": map[string]any{
-			"pid": pid, "name": name, "cmd_line": name + " /x", "created_time": moment.UnixMilli(),
+			"pid": pid, "name": name, "cmd_line": name + " /x", "created_time": l.at(after).UnixMilli(),
 			"file": map[string]any{"path": `C:\Windows\` + name}, "user": map[string]any{"name": `KT05\ketoan01`},
 			"parent_process": map[string]any{"pid": parent},
 		},
 		"actor": map[string]any{"process": map[string]any{"pid": parent}},
-	}, edit...)
+	}
 }
 
 // terminate ghi sự kiện kết thúc của tiến trình pid lúc after.
@@ -217,6 +229,64 @@ func TestProcessTree(t *testing.T) {
 		require.Equal(t, []string{
 			"1 ? cha=- unspecified", "500 new.exe cha=1 missing xem", "600 child.exe cha=500 inferred",
 		}, shape(tree))
+	})
+
+	t.Run("có giờ tạo của cha thì liên kết chắc chắn và PID dùng lại không nối nhầm", func(t *testing.T) {
+		lab := lab.installation()
+		old := lab.launch(t, 0, 500, 1, "old.exe")
+		oldChild := lab.launchUnder(t, 30*time.Second, 600, 500, 0, "old-child.exe")
+		lab.launch(t, 2*time.Minute, 500, 1, "new.exe") // Agent mất bản ghi kết thúc của old.exe.
+		newChild := lab.launchUnder(t, 3*time.Minute, 700, 500, 2*time.Minute, "new-child.exe")
+
+		tree, err := lab.tree(t, actor, oldChild)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"1 ? cha=- unspecified", "500 old.exe cha=1 missing", "600 old-child.exe cha=500 exact xem",
+		}, shape(tree))
+		tree, err = lab.tree(t, actor, newChild)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"1 ? cha=- unspecified", "500 new.exe cha=1 missing", "700 new-child.exe cha=500 exact xem",
+		}, shape(tree))
+		tree, err = lab.tree(t, actor, old)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"1 ? cha=- unspecified", "500 old.exe cha=1 missing xem", "600 old-child.exe cha=500 exact",
+		}, shape(tree))
+
+		// PID 800 được dùng lại nhưng mất sự kiện khởi chạy của tiến trình sau: chỉ giờ tạo của
+		// cha mới cho biết lần khởi chạy cũ không phải cha.
+		stale := lab.launch(t, 0, 800, 1, "stale.exe")
+		stray := lab.launchUnder(t, 3*time.Minute, 900, 800, 2*time.Minute, "stray.exe")
+		tree, err = lab.tree(t, actor, stray)
+		require.NoError(t, err)
+		require.Equal(t, []string{"800 ? cha=- unspecified", "900 stray.exe cha=800 missing xem"}, shape(tree))
+		tree, err = lab.tree(t, actor, stale)
+		require.NoError(t, err)
+		require.Equal(t, []string{"1 ? cha=- unspecified", "800 stale.exe cha=1 missing xem"}, shape(tree))
+	})
+
+	t.Run("giờ tạo của cha không so được thì vẫn suy đoán theo giờ", func(t *testing.T) {
+		lab := lab.installation()
+		// Lần khởi chạy của cha không ghi giờ tạo của chính nó.
+		fields := lab.launchFields(0, 40, 1, "quiet.exe")
+		delete(fields["process"].(map[string]any), "created_time")
+		lab.put1(t, 1007, 1, lab.at(0), fields)
+		child := lab.launchUnder(t, time.Minute, 41, 40, -time.Second, "child.exe")
+		tree, err := lab.tree(t, actor, child)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"1 ? cha=- unspecified", "40 quiet.exe cha=1 missing", "41 child.exe cha=40 inferred xem",
+		}, shape(tree))
+
+		// Chỉ biết PID của tiến trình đang xem: con ghi cha ra đời sau sự kiện này là con của một
+		// tiến trình khác dùng lại PID.
+		seen := lab.connection(t, time.Minute, 4312)
+		lab.launchUnder(t, 2*time.Minute, 90, 4312, -10*time.Minute, "earlier.exe")
+		lab.launchUnder(t, 10*time.Minute, 91, 4312, 5*time.Minute, "later.exe")
+		tree, err = lab.tree(t, actor, seen)
+		require.NoError(t, err)
+		require.Equal(t, []string{"4312 ? cha=- unspecified xem", "90 earlier.exe cha=4312 inferred"}, shape(tree))
 	})
 
 	t.Run("sự kiện khác loại tiến trình lấy tiến trình đã gây ra nó", func(t *testing.T) {

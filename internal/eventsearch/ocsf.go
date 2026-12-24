@@ -15,9 +15,12 @@ type ocsfFields map[string]ocsfFields
 var (
 	// ocsfUser là đối tượng User của OCSF rút gọn: tên và SID.
 	ocsfUser = ocsfFields{"name": nil, "uid": nil}
-	// ocsfPID là Process chỉ còn PID, dùng khi 06.4 chỉ ánh xạ PID (tiến
-	// trình cha, actor, evidences).
+	// ocsfPID là Process chỉ còn PID, dùng khi 06.4 chỉ ánh xạ PID (actor,
+	// evidences).
 	ocsfPID = ocsfFields{"pid": nil}
+	// ocsfParent là tiến trình cha: PID và giờ tạo (LLD 9.9 mục 9.1). Thiếu
+	// created_time ở đây thì chi tiết sự kiện và tệp JSON bỏ mất nó.
+	ocsfParent = ocsfFields{"pid": nil, "created_time": nil}
 	// ocsfFile là đối tượng File của OCSF: tên, đường dẫn, loại, cỡ, hash,
 	// chủ sở hữu và thuật toán chữ ký.
 	ocsfFile = ocsfFields{
@@ -41,7 +44,7 @@ var (
 		"user": ocsfUser, "src_endpoint": {"ip": nil, "port": nil}, "dst_endpoint": {"ip": nil, "port": nil},
 		"process": {
 			"pid": nil, "name": nil, "cmd_line": nil, "created_time": nil, "terminated_time": nil,
-			"integrity_id": nil, "parent_process": ocsfPID, "user": ocsfUser, "file": ocsfFile,
+			"integrity_id": nil, "parent_process": ocsfParent, "user": ocsfUser, "file": ocsfFile,
 		},
 		"actor":           {"process": ocsfPID, "user": ocsfUser, "app_name": nil},
 		"module":          {"file": ocsfFile, "load_type_id": nil},

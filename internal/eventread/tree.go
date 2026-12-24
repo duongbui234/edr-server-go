@@ -31,6 +31,9 @@ const (
 	// maxTreeResponse là trần byte của một câu. Cao hơn maxStoreResponse vì 1.000 dòng lệnh
 	// dài 2.048 ký tự, sau khi JSON thoát ký tự, có thể vượt 4 MiB.
 	maxTreeResponse = 16 << 20
+	// exactWindow là khoảng quanh giờ tạo của cha (do con ghi) để tìm lần khởi chạy của nó:
+	// giờ phát sinh của sự kiện khởi chạy có thể lệch giờ tạo một ít.
+	exactWindow = 5 * time.Minute
 
 	processClass      = 1007 // OCSF Process Activity.
 	activityLaunch    = 1    // Khởi chạy tiến trình.
@@ -97,10 +100,12 @@ type processRow struct {
 	PID        int64  `json:"pid"`         // PID của tiến trình.
 	CreatedMS  int64  `json:"created_ms"`  // Giờ tạo tiến trình; 0 khi nguồn không ghi.
 	ParentPID  int64  `json:"parent_pid"`  // PID tiến trình cha; 0 khi không có.
-	Name       string `json:"name"`        // Tên tệp chạy.
-	Path       string `json:"path"`        // Đường dẫn tệp chạy.
-	CmdLine    string `json:"cmd_line"`    // Dòng lệnh đã cắt.
-	User       string `json:"user_name"`   // Tài khoản chạy.
+	// ParentCreatedMS là giờ tạo của cha do chính sự kiện này ghi; 0 khi Agent không gửi.
+	ParentCreatedMS int64  `json:"parent_created_ms"`
+	Name            string `json:"name"`      // Tên tệp chạy.
+	Path            string `json:"path"`      // Đường dẫn tệp chạy.
+	CmdLine         string `json:"cmd_line"`  // Dòng lệnh đã cắt.
+	User            string `json:"user_name"` // Tài khoản chạy.
 }
 
 // born là giờ tiến trình ra đời: giờ tạo Agent ghi, không có thì giờ của sự kiện khởi chạy.
@@ -144,6 +149,7 @@ SELECT event_id, toUnixTimestamp64Milli(w.2) AS time_ms, w.3 AS activity_id,
     JSONExtractInt(w.4, 'process', 'pid') AS pid,
     JSONExtractInt(w.4, 'process', 'created_time') AS created_ms,
     JSONExtractInt(w.4, 'process', 'parent_process', 'pid') AS parent_pid,
+    JSONExtractInt(w.4, 'process', 'parent_process', 'created_time') AS parent_created_ms,
     JSONExtractString(w.4, 'process', 'name') AS name,
     JSONExtractString(w.4, 'process', 'file', 'path') AS path,
     substringUTF8(JSONExtractString(w.4, 'process', 'cmd_line'), 1, ` + strconv.Itoa(treeCmdLine) + `) AS cmd_line,
@@ -216,6 +222,43 @@ func (w *treeWalk) launchOf(ctx context.Context, pid int64, before time.Time) (r
 	return processRow{}, false, nil
 }
 
+// parentOf tìm lần khởi chạy của cha: tiến trình mang PID pid, sinh ra con lúc born. createdMS
+// là giờ tạo của cha do con ghi; 0 là Agent không gửi, khi đó đoán theo PID và giờ (launchOf).
+// Trả LinkExact khi khớp cả giờ tạo, LinkInferred khi đoán, LinkMissing (row rỗng) khi không
+// có; lỗi như rows.
+//
+// Đã biết giờ tạo mà không thấy đúng nó thì không đoán rộng hơn: mọi lần khởi chạy khác của
+// PID đó là tiến trình khác. Riêng lần khởi chạy không ghi giờ tạo thì không loại được.
+func (w *treeWalk) parentOf(ctx context.Context, pid int64, born time.Time, createdMS int64) (processRow, ParentLink, error) {
+	if createdMS <= 0 {
+		row, found, err := w.launchOf(ctx, pid, born)
+		if err != nil || !found {
+			return processRow{}, LinkMissing, err
+		}
+		return row, LinkInferred, nil
+	}
+	created := utcMilli(createdMS)
+	rows, err := w.rows(ctx, []int64{pid}, false, created.Add(-exactWindow), created.Add(exactWindow+time.Millisecond))
+	if err != nil {
+		return processRow{}, LinkMissing, err
+	}
+	var guess processRow
+	link := LinkMissing
+	for _, r := range rows { // Theo giờ tăng dần, nên lần đoán cuối cùng là bản gần con nhất.
+		switch {
+		case r.PID != pid:
+		case r.ActivityID == activityTerminate && r.TimeMS < born.UnixMilli():
+			guess, link = processRow{}, LinkMissing // Tiến trình đoán được đã kết thúc trước khi con ra đời.
+		case r.ActivityID != activityLaunch:
+		case r.CreatedMS == createdMS:
+			return r, LinkExact, nil
+		case r.CreatedMS == 0 && r.born() <= born.UnixMilli():
+			guess, link = r, LinkInferred
+		}
+	}
+	return guess, link, nil
+}
+
 // focusOf đọc tiến trình của sự kiện đang xem từ JSON OCSF: class 1007 thì là process,
 // loại khác là tiến trình đã gây ra sự kiện (actor.process). launch true khi chính sự kiện
 // là lần khởi chạy, khi đó row đủ để dựng nút. pid 0 là sự kiện không gắn tiến trình.
@@ -234,7 +277,8 @@ func focusOf(e Event) (row processRow, pid int64, launch bool, err error) {
 				Name string `json:"name"`
 			} `json:"user"`
 			Parent struct {
-				PID int64 `json:"pid"`
+				PID         int64 `json:"pid"`
+				CreatedTime int64 `json:"created_time"`
 			} `json:"parent_process"`
 		} `json:"process"`
 		Actor struct {
@@ -253,7 +297,7 @@ func focusOf(e Event) (row processRow, pid int64, launch bool, err error) {
 	cmdLine := []rune(p.CmdLine)
 	row = processRow{
 		EventID: e.ID, TimeMS: e.Time.UnixMilli(), ActivityID: doc.ActivityID,
-		PID: p.PID, CreatedMS: p.CreatedTime, ParentPID: p.Parent.PID,
+		PID: p.PID, CreatedMS: p.CreatedTime, ParentPID: p.Parent.PID, ParentCreatedMS: p.Parent.CreatedTime,
 		Name: p.Name, Path: p.File.Path, User: p.User.Name,
 		CmdLine: string(cmdLine[:min(len(cmdLine), treeCmdLine)]),
 	}
@@ -266,6 +310,36 @@ type treeParent struct {
 	pid     int64  // PID mà con ghi là cha.
 	born    int64  // Con phải ra đời từ giờ này, mili giây.
 	eventID string // Sự kiện khởi chạy của nút, để không coi nó là lần dùng lại PID.
+	created int64  // Giờ tạo Agent ghi cho nút, để so với giờ tạo của cha ở con; 0 khi không có.
+	// launched true khi born lấy từ sự kiện khởi chạy; false khi chỉ biết tiến trình đã chạy
+	// lúc born (giờ của sự kiện đang xem).
+	launched bool
+}
+
+// childOf báo r có phải lần khởi chạy con của tiến trình p không, và liên kết chắc tới đâu.
+// end, reused là kết quả của endOf cho p.
+func childOf(r processRow, p treeParent, end int64, reused bool) (ParentLink, bool) {
+	if r.ActivityID != activityLaunch || r.ParentPID != p.pid || r.PID <= 0 {
+		return NoParent, false
+	}
+	if r.ParentCreatedMS > 0 {
+		// Hai bên đều ghi giờ tạo: chỉ giờ đó quyết định, trùng PID không đủ.
+		if p.created > 0 {
+			return LinkExact, r.ParentCreatedMS == p.created
+		}
+		// Không so được từng mili giây. Cha của r ra đời sau lúc p chắc chắn đã chạy, hoặc
+		// cách xa lần khởi chạy của p, thì là tiến trình khác dùng lại PID.
+		window := exactWindow.Milliseconds()
+		if (!p.launched && r.ParentCreatedMS > p.born) ||
+			(p.launched && (r.ParentCreatedMS > p.born+window || r.ParentCreatedMS < p.born-window)) {
+			return NoParent, false
+		}
+	}
+	// Suy đoán: con ra đời khi cha còn giữ PID.
+	if r.born() < p.born || (end != 0 && (r.born() > end || (reused && r.born() == end))) {
+		return NoParent, false
+	}
+	return LinkInferred, true
 }
 
 // endOf tìm lúc tiến trình p thôi giữ PID: nó kết thúc (reused false), hoặc PID đã được cấp
@@ -321,22 +395,22 @@ func (v *View) ProcessTree(ctx context.Context, p TreeParams) (ProcessTree, erro
 		launch = found
 	}
 	focus := ProcessNode{ID: "p" + strconv.FormatInt(pid, 10), PID: pid}
-	parentPID := int64(0)
+	// root là nút đang xem khi tìm con; parentPID, parentCreated là cha mà nó ghi.
+	root := treeParent{pid: pid}
+	var parentPID, parentCreated int64
 	if launch {
-		focus, born, parentPID = row.node(), utcMilli(row.born()), row.ParentPID
+		focus, born, parentPID, parentCreated = row.node(), utcMilli(row.born()), row.ParentPID, row.ParentCreatedMS
+		root.eventID, root.created, root.launched = row.EventID, row.CreatedMS, true
 	}
+	root.born = born.UnixMilli()
 	tree := ProcessTree{Focus: focus.ID, Complete: true}
 
-	chain, err := w.ancestors(ctx, &tree, focus, born, parentPID)
+	chain, err := w.ancestors(ctx, &tree, focus, born, parentPID, parentCreated)
 	if err != nil {
 		return ProcessTree{}, err
 	}
 	tree.Nodes = chain
-	eventID := ""
-	if launch {
-		eventID = row.EventID
-	}
-	root := treeParent{index: len(chain) - 1, pid: pid, born: born.UnixMilli(), eventID: eventID}
+	root.index = len(chain) - 1
 	// Cận trên khi tìm con: tiến trình sống lâu sinh con bất cứ lúc nào tới giờ; thêm một
 	// ngày cho đồng hồ Máy chạy nhanh.
 	until := p.Focus.Time.Add(24 * time.Hour)
@@ -350,9 +424,10 @@ func (v *View) ProcessTree(ctx context.Context, p TreeParams) (ProcessTree, erro
 }
 
 // ancestors đi từ focus lên cha và trả chuỗi theo thứ tự cha trước con, focus đứng cuối.
-// born là giờ focus ra đời, parentPID là PID cha của nó (0 là không có). Chỗ dừng vì thiếu
+// born là giờ focus ra đời; parentPID và parentCreated là PID (0 là không có) và giờ tạo (0 là
+// Agent không gửi) của cha mà nó ghi. Chỗ dừng vì thiếu
 // sự kiện, quá tầng hay hết giờ có một nút chỉ biết PID; hết giờ còn đặt tree.Complete false.
-func (w *treeWalk) ancestors(ctx context.Context, tree *ProcessTree, focus ProcessNode, born time.Time, parentPID int64) ([]ProcessNode, error) {
+func (w *treeWalk) ancestors(ctx context.Context, tree *ProcessTree, focus ProcessNode, born time.Time, parentPID, parentCreated int64) ([]ProcessNode, error) {
 	chain := []ProcessNode{focus} // Từ focus ngược lên; đảo lại trước khi trả.
 	seen := map[string]bool{focus.ID: true}
 	stop := NoParent // Lý do phải thêm nút chỉ biết PID; NoParent là chuỗi đã đi hết (PID cha bằng 0).
@@ -361,7 +436,7 @@ func (w *treeWalk) ancestors(ctx context.Context, tree *ProcessTree, focus Proce
 			stop = LinkNotSearched
 			break
 		}
-		row, found, err := w.launchOf(ctx, parentPID, born)
+		row, link, err := w.parentOf(ctx, parentPID, born, parentCreated)
 		if errors.Is(err, ErrQueryTimeout) {
 			stop, tree.Complete = LinkNotSearched, false
 			break
@@ -370,14 +445,14 @@ func (w *treeWalk) ancestors(ctx context.Context, tree *ProcessTree, focus Proce
 			return nil, err
 		}
 		parent := row.node()
-		if !found || seen[parent.ID] { // seen chặn dữ liệu sai tạo vòng tròn cha con.
+		if link == LinkMissing || seen[parent.ID] { // seen chặn dữ liệu sai tạo vòng tròn cha con.
 			stop = LinkMissing
 			break
 		}
 		seen[parent.ID] = true
-		chain[len(chain)-1].ParentID, chain[len(chain)-1].Link = parent.ID, LinkInferred
+		chain[len(chain)-1].ParentID, chain[len(chain)-1].Link = parent.ID, link
 		chain = append(chain, parent)
-		born, parentPID = utcMilli(row.born()), row.ParentPID
+		born, parentPID, parentCreated = utcMilli(row.born()), row.ParentPID, row.ParentCreatedMS
 	}
 	if stop != NoParent {
 		top := &chain[len(chain)-1]
@@ -424,9 +499,8 @@ func (w *treeWalk) descendants(ctx context.Context, tree *ProcessTree, root tree
 				tree.Nodes[parent.index].EndedAt = utcMilli(end)
 			}
 			for _, r := range rows {
-				// Con: lần khởi chạy ghi PID cha này, ra đời khi cha còn giữ PID.
-				if r.ActivityID != activityLaunch || r.ParentPID != parent.pid || r.PID <= 0 || r.born() < parent.born ||
-					(end != 0 && (r.born() > end || (reused && r.born() == end))) {
+				link, ok := childOf(r, parent, end, reused)
+				if !ok {
 					continue
 				}
 				child := r.node()
@@ -438,9 +512,10 @@ func (w *treeWalk) descendants(ctx context.Context, tree *ProcessTree, root tree
 					break
 				}
 				seen[child.ID] = true
-				child.ParentID, child.Link = tree.Nodes[parent.index].ID, LinkInferred
+				child.ParentID, child.Link = tree.Nodes[parent.index].ID, link
 				tree.Nodes = append(tree.Nodes, child)
-				next = append(next, treeParent{index: len(tree.Nodes) - 1, pid: r.PID, born: r.born(), eventID: r.EventID})
+				next = append(next, treeParent{index: len(tree.Nodes) - 1, pid: r.PID, born: r.born(), eventID: r.EventID,
+					created: r.CreatedMS, launched: true})
 			}
 		}
 		level = next
