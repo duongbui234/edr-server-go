@@ -19,6 +19,7 @@ import { ProcessTreeView } from "../events/process-tree-view";
 import { rangeSeconds, savedFilters, type SavedQuery } from "../events/saved";
 import { SavedQueries, SavedQueryDialog, useCanSaveQueries, type SavedAction } from "../events/saved-queries";
 import { machineTime } from "../machines/contracts";
+import { useSessionActivity } from "../auth/activity";
 import { useCanWriteRules } from "../rules/access";
 
 // Dùng chung nhãn và dữ liệu của một dòng logic cho bảng và trang mở theo ID.
@@ -39,6 +40,7 @@ function eventFields(item: EventItem): [string, ReactNode][] {
 // cursor; chỉ chuyển cursor đã cấp cho đúng câu và bộ lọc, không tự tính trang kế.
 function EventList() {
   const { request } = useAuth();
+  const { signalActivity } = useSessionActivity();
   const canWriteRules = useCanWriteRules();
   const canSaveQueries = useCanSaveQueries();
   const canExport = useCanExport();
@@ -87,7 +89,7 @@ function EventList() {
   // của người dùng mới gia hạn phiên.
   function openSaved(saved: SavedQuery, trusted: boolean) {
     setSavedNotice("");
-    if (trusted) void request<void>("/auth/session/activity", { method: "POST" }).catch(() => {});
+    signalActivity({ isTrusted: trusted });
     setParams(savedFilters(saved, Date.now()));
   }
 

@@ -10,6 +10,10 @@ export function CountTable({ counts, params }: { counts: EventCounts; params: UR
   // Địa chỉ của danh sách sự kiện thuộc một nhóm. value null là nhóm không có trường được đếm.
   function groupPath(value: string | null) {
     const next = new URLSearchParams(params);
+    // Đúng khoảng đã đếm: để trống thì server tính lại 24 giờ từ lúc bấm, và số sự kiện của
+    // danh sách lệch với số trong bảng.
+    next.set("from", counts.from);
+    next.set("to", counts.to);
     next.set("group_field", counts.field);
     if (value !== null) next.set("group_value", value);
     return { pathname: "/events", search: next.toString() };

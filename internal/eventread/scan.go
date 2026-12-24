@@ -223,10 +223,10 @@ var faultCodes = []string{
 }
 
 // Broken cho biết lỗi đọc kho mà đọc lại y như cũ vẫn gặp: kho từ chối câu đã dịch,
-// hoặc một phản hồi đã nhỏ nhất vẫn quá trần cỡ. Bên chạy nền dùng nó để bỏ việc
+// một phản hồi đã nhỏ nhất vẫn quá trần cỡ, hoặc kho trả một dòng hỏng. Bên chạy nền dùng nó để bỏ việc
 // thay vì thử lại mãi.
 func Broken(err error) bool {
-	if errors.Is(err, errTooLong) {
+	if errors.Is(err, errTooLong) || errors.Is(err, errBadRow) {
 		return true
 	}
 	refused, ok := errors.AsType[*refusal](err)

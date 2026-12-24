@@ -40,6 +40,7 @@ type Server struct {
 	db         *sql.DB           // PostgreSQL runtime khi bật audit.
 	audit      *audit.Recorder   // Vắng mặt khi lab tắt audit.
 	exports    ExportConfig      // Cấu hình xuất tệp, do ServeExports đặt trước khi mở RPC.
+	metrics    queryMetrics      // Số đo của các lượt đọc; đăng ký qua QueryCollector.
 	mu         sync.Mutex        // Khoá cùng lúc hai ngân sách truy vấn.
 	byUser     map[uuid.UUID]int // Chỉ giữ người đang có truy vấn.
 	inFlight   int               // Tổng truy vấn đang giữ ngân sách trên lab một instance.
@@ -64,7 +65,8 @@ func NewServer(endpoint, password string, now func() time.Time, skew time.Durati
 		store: eventread.NewStore(u, eventstorecontract.EventSearchUser, password, client, skew),
 		http:  client, // Run gắn cấu hình TLS vào đây, và store dùng chung con trỏ này.
 		now:   now, skew: skew, db: db, audit: recorder,
-		byUser: make(map[uuid.UUID]int), // Giới hạn theo User ID đã được IAM kiểm.
+		byUser:  make(map[uuid.UUID]int), // Giới hạn theo User ID đã được IAM kiểm.
+		metrics: newQueryMetrics(),
 	}
 	server.ServeExports(ExportConfig{}) // Trần và hạn mặc định; Run gắn thêm cách lấy phạm vi chặn.
 	return server, nil

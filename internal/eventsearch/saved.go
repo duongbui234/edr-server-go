@@ -149,15 +149,26 @@ func (s *Server) DeleteSavedQuery(ctx context.Context, req *es.DeleteSavedQueryR
 	return &es.DeleteSavedQueryResponse{}, nil
 }
 
-// savedWriter kiểm danh tính, quyền ghi và có PostgreSQL. Identity & Access đã kiểm hành
-// động saved_queries.write; kiểm lại ở đây để một lỗi ở API Gateway không mở quyền ghi.
-func (s *Server) savedWriter(actor *am.AdminActor) (uuid.UUID, netip.Addr, error) {
+// analystActor kiểm danh tính và nhận chỉ Administrator hay SOC Analyst, hai vai trò được
+// lưu truy vấn và xuất tệp (LLD 9.9 mục 10). API Gateway đã kiểm quyền của tuyến; kiểm lại
+// vai trò ở đây để một Gateway định tuyến nhầm không mở đường cho Read-only. denied là câu
+// trả cho người bị từ chối.
+func analystActor(actor *am.AdminActor, denied string) (uuid.UUID, netip.Addr, error) {
 	userID, ip, err := verifiedActor(actor)
 	if err != nil {
 		return uuid.Nil, netip.Addr{}, err
 	}
 	if role := actor.GetRole(); role != auth.RoleAdministrator && role != auth.RoleSOCAnalyst {
-		return uuid.Nil, netip.Addr{}, status.Error(codes.PermissionDenied, "vai trò không được lưu truy vấn")
+		return uuid.Nil, netip.Addr{}, status.Error(codes.PermissionDenied, denied)
+	}
+	return userID, ip, nil
+}
+
+// savedWriter kiểm danh tính, quyền ghi và có PostgreSQL.
+func (s *Server) savedWriter(actor *am.AdminActor) (uuid.UUID, netip.Addr, error) {
+	userID, ip, err := analystActor(actor, "vai trò không được lưu truy vấn")
+	if err != nil {
+		return uuid.Nil, netip.Addr{}, err
 	}
 	if s.db == nil {
 		return uuid.Nil, netip.Addr{}, errNoDatabase()

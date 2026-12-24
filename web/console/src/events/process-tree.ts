@@ -51,6 +51,12 @@ export function eventPID(classUID: number, ocsf: Record<string, unknown>): numbe
   return pid !== undefined && pid > 0 ? pid : null;
 }
 
+// Nút chỉ biết PID nằm trên một liên kết "chưa tìm": server dừng trước khi tìm nó, chứ không phải tìm mà không
+// thấy.
+export function notSearched(nodeID: string, nodes: Iterable<ProcessNode>): boolean {
+  return Array.from(nodes).some((node) => node.parent_node_id === nodeID && node.parent_link === "not_searched");
+}
+
 // Dòng chữ gọi tên một nút. Loại liên kết và nút đang xem đều ghi bằng chữ, không chỉ bằng màu.
 export function nodeTitle(node: ProcessNode, focusID: string, tree: BuiltTree): string {
   let title: string;
@@ -58,8 +64,7 @@ export function nodeTitle(node: ProcessNode, focusID: string, tree: BuiltTree): 
     title = `${node.name || "Không rõ tên"} · PID ${node.pid}${node.parent_link === "inferred" ? " (suy đoán theo PID)" : ""}`;
   } else {
     // Nút chỉ biết PID: con ghi rõ là chưa tìm, hay đã tìm mà không có.
-    const unsearched = (tree.children.get(node.node_id) ?? []).some((id) => tree.byID.get(id)?.parent_link === "not_searched");
-    title = unsearched ? `Chưa tìm tiến trình cha PID ${node.pid}` : `Không có sự kiện khởi chạy của PID ${node.pid}`;
+    title = notSearched(node.node_id, tree.byID.values()) ? `Chưa tìm tiến trình cha PID ${node.pid}` : `Không có sự kiện khởi chạy của PID ${node.pid}`;
   }
   return node.node_id === focusID ? `${title}, đang xem` : title;
 }

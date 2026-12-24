@@ -10,17 +10,17 @@ CREATE TABLE export_job (
   job_id        uuid PRIMARY KEY,
   owner_id      uuid NOT NULL,                                                           -- Chỉ người này tải được.
   all_groups    boolean NOT NULL,                                                        -- Phạm vi nhóm lúc tạo. Worker đọc bằng phạm vi này.
-  group_ids     uuid[] NOT NULL DEFAULT '{}',
+  group_ids     uuid[] NOT NULL DEFAULT '{}',                                              -- Các nhóm được xem khi không phải mọi nhóm.
   query         text NOT NULL CHECK (length(query) <= 8192),                             -- Câu pipe, đã ghép các ô lọc. Rỗng: mọi sự kiện trong khoảng.
   time_basis    text NOT NULL CHECK (time_basis IN ('event', 'received')),
   range_from    timestamptz NOT NULL,                                                    -- Khoảng đã chốt lúc tạo.
-  range_to      timestamptz NOT NULL,
-  format        text NOT NULL CHECK (format IN ('csv', 'jsonl')),
-  state         text NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+  range_to      timestamptz NOT NULL,                                                      -- Cận trên, không tính chính nó.
+  format        text NOT NULL CHECK (format IN ('csv', 'jsonl')),                          -- Định dạng tệp người dùng chọn.
+  state         text NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed', 'cancelled')), -- Trạng thái của việc; ba trạng thái cuối không đổi nữa.
   reason        text,                                                                    -- Mã lý do khi failed, ví dụ EXPORT_TOO_LARGE.
   row_count     bigint NOT NULL DEFAULT 0 CHECK (row_count BETWEEN 0 AND 100000),        -- Số sự kiện đã ghi vào tệp.
   byte_count    bigint NOT NULL DEFAULT 0 CHECK (byte_count >= 0),                       -- Cỡ sau nén, để so với trần chung.
-  chunk_count   integer NOT NULL DEFAULT 0 CHECK (chunk_count >= 0),
+  chunk_count   integer NOT NULL DEFAULT 0 CHECK (chunk_count >= 0),                       -- Số mảnh trong export_chunk.
   resume_time   timestamptz,                                                             -- Đã đọc xong tới giờ này; NULL khi chưa bắt đầu.
   resume_event  text,                                                                    -- Khoá phá hoà khi cùng giờ.
   holds         jsonb,                                                                   -- Phạm vi bị chặn đã dùng để dựng tệp (mục 8.4).
@@ -30,9 +30,9 @@ CREATE TABLE export_job (
   takeovers     integer NOT NULL DEFAULT 0,                                              -- Số lần nhận lại từ một bản đã chết.
   ingest_before timestamptz NOT NULL,                                                    -- Mốc dữ liệu theo đồng hồ kho, lấy lúc tạo.
   started_at    timestamptz,                                                             -- Lần nhận đầu; hạn 30 phút tính từ đây, không tính lúc xếp hàng.
-  created_at    timestamptz NOT NULL DEFAULT now(),
-  finished_at   timestamptz,
-  expires_at    timestamptz,                                                             -- finished_at + 24 giờ.
+  created_at    timestamptz NOT NULL DEFAULT now(),                                        -- Lúc bấm Xuất; worker làm việc cũ nhất trước.
+  finished_at   timestamptz,                                                               -- Lúc xong, hỏng hay bị huỷ.
+  expires_at    timestamptz,                                                               -- finished_at + thời gian giữ (mặc định 24 giờ).
   CHECK (range_from < range_to),
   CHECK (NOT (all_groups AND cardinality(group_ids) > 0)),
   CHECK ((state = 'failed') = (reason IS NOT NULL)),

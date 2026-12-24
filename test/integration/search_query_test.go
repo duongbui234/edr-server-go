@@ -497,6 +497,42 @@ func TestEventSearchSearchesByQuery(t *testing.T) {
 		user).Scan(&details)
 	require.NoError(t, err)
 	require.Contains(t, details, `certutil`)
+
+	// Số đo (LLD 9.9 mục 12): mỗi lượt đọc kho tính một lần theo loại, lượt trả thiếu được đếm.
+	// Yêu cầu sai bị chặn trước khi đọc kho thì không tính.
+	counted, err := srv.SearchEvents(t.Context(), request(func(r *es.SearchEventsRequest) { r.Query = "class_uid=1007 | stats count by process.cmd_line" }))
+	require.NoError(t, err)
+	// Bảng đếm nói nó đã đếm khoảng nào. Không chọn giờ thì khoảng là 24 giờ tính tới lúc đếm,
+	// và mở một nhóm phải tìm đúng khoảng đó chứ không phải 24 giờ tính tới lúc bấm.
+	require.Equal(t, now.Add(-24*time.Hour), counted.GetCounts().GetFrom().AsTime())
+	require.Equal(t, now, counted.GetCounts().GetTo().AsTime())
+	_, err = srv.GetProcessTree(t.Context(), &es.GetProcessTreeRequest{
+		Actor: request(nil).GetActor(), Holds: request(nil).GetHolds(),
+		EventId: newer.EventID, EventTime: timestamppb.New(parseStoreTime(t, newer.Time)),
+	})
+	require.Equal(t, codes.InvalidArgument, status.Code(err), "sự kiện không có PID: %v", err)
+	registry := prometheus.NewRegistry()
+	require.NoError(t, registry.Register(srv.QueryCollector()))
+	families, err := registry.Gather()
+	require.NoError(t, err)
+	measured := map[string]float64{}
+	for _, family := range families {
+		for _, metric := range family.GetMetric() {
+			series := family.GetName() + " " + metric.GetLabel()[0].GetValue()
+			if histogram := metric.GetHistogram(); histogram != nil {
+				measured[series] = float64(histogram.GetSampleCount())
+			} else {
+				measured[series] = metric.GetCounter().GetValue()
+			}
+		}
+	}
+	require.Equal(t, map[string]float64{
+		"edr_event_search_query_seconds search":    5, // Câu trống, hai trang, lượt dừng giữa chừng và lượt tìm tiếp.
+		"edr_event_search_query_seconds stats":     1,
+		"edr_event_search_query_seconds tree":      1,
+		"edr_event_search_incomplete_total search": 1,
+		"edr_event_search_incomplete_total tree":   0,
+	}, measured)
 	require.Contains(t, details, `"rows": 1`)
 	require.Contains(t, details, `"from":`)
 	require.Contains(t, details, `"to":`)

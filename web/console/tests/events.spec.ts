@@ -170,7 +170,7 @@ test("Read-only không thấy Tạo luật", async ({ page }) => {
 // Phản hồi đếm như API trả.
 const counted = { counts: {
   field: "process.name", items: [{ value: "certutil.exe", count: 3 }, { value: "=cmd.exe", count: 2 }],
-  total_groups: 2, total_events: 6, missing: 1,
+  total_groups: 2, total_events: 6, missing: 1, from: "2026-12-23T10:00:00.000Z", to: "2026-12-24T10:00:00.000Z",
 } };
 
 test("câu có stats hiện bảng đếm; bấm một nhóm mở đúng danh sách của nhóm", async ({ page, context }) => {
@@ -192,7 +192,10 @@ test("câu có stats hiện bảng đếm; bấm một nhóm mở đúng danh s�
 
   const opened = page.waitForRequest((request) => request.url().endsWith("/events/search") && Boolean(request.postDataJSON().group));
   await table.getByRole("link", { name: "certutil.exe" }).click();
-  expect((await opened).postDataJSON()).toEqual({ query, group: { field: "process.name", value: "certutil.exe" } });
+  // Trang không chọn giờ, nhưng nhóm mở ra phải tìm đúng khoảng đã đếm.
+  expect((await opened).postDataJSON()).toEqual({
+    query, group: { field: "process.name", value: "certutil.exe" }, from: counted.counts.from, to: counted.counts.to,
+  });
   await expect(page.getByText("Đang xem nhóm process.name: certutil.exe")).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: eventID })).toBeVisible();
   await page.getByRole("link", { name: "Về bảng đếm" }).click();
@@ -360,7 +363,7 @@ test("Xuất tạo việc chạy nền; trang Tệp xuất tự cập nhật t�
   await expect(rows.nth(1)).toContainText("1.000");
   await expect(rows.nth(1).getByRole("link")).toHaveCount(0);
   await expect(rows.nth(2)).toContainText("Mọi sự kiện");
-  await expect(rows.nth(2)).toContainText("Có hơn 100.000 sự kiện.");
+  await expect(rows.nth(2)).toContainText("Số sự kiện vượt trần của một tệp (mặc định 100.000)."); // Trần là cấu hình của server, không phải số Console tự biết.
   // Trang tự hỏi lại khi còn việc đang chạy.
   await expect(rows.nth(1)).toContainText("Xong");
   await expect(rows.nth(1)).toContainText("1.234");

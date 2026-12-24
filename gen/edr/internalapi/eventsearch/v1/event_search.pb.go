@@ -933,12 +933,15 @@ func (x *EventPage) GetSearchedTo() *timestamppb.Timestamp {
 
 // Bảng đếm của câu "stats count by".
 type EventCounts struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Field         string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`                                 // Trường sau by.
-	Items         []*EventCount          `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`                                 // Tối đa 1.000 nhóm, nhiều nhất trước.
-	TotalGroups   int64                  `protobuf:"varint,3,opt,name=total_groups,json=totalGroups,proto3" json:"total_groups,omitempty"` // Số nhóm đạt ngưỡng, kể cả nhóm không nằm trong items.
-	TotalEvents   int64                  `protobuf:"varint,4,opt,name=total_events,json=totalEvents,proto3" json:"total_events,omitempty"` // Số sự kiện khớp câu.
-	Missing       int64                  `protobuf:"varint,5,opt,name=missing,proto3" json:"missing,omitempty"`                            // Sự kiện khớp mà không có trường này.
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Field       string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`                                 // Trường sau by.
+	Items       []*EventCount          `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`                                 // Tối đa 1.000 nhóm, nhiều nhất trước.
+	TotalGroups int64                  `protobuf:"varint,3,opt,name=total_groups,json=totalGroups,proto3" json:"total_groups,omitempty"` // Số nhóm đạt ngưỡng, kể cả nhóm không nằm trong items.
+	TotalEvents int64                  `protobuf:"varint,4,opt,name=total_events,json=totalEvents,proto3" json:"total_events,omitempty"` // Số sự kiện khớp câu.
+	Missing     int64                  `protobuf:"varint,5,opt,name=missing,proto3" json:"missing,omitempty"`                            // Sự kiện khớp mà không có trường này.
+	// Khoảng đã đếm, kể cả khi người gọi để server chọn mặc định: mở một nhóm thì tìm đúng khoảng này.
+	From          *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=from,proto3" json:"from,omitempty"`
+	To            *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=to,proto3" json:"to,omitempty"` // Cận trên, không tính chính nó.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1006,6 +1009,20 @@ func (x *EventCounts) GetMissing() int64 {
 		return x.Missing
 	}
 	return 0
+}
+
+func (x *EventCounts) GetFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.From
+	}
+	return nil
+}
+
+func (x *EventCounts) GetTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.To
+	}
+	return nil
 }
 
 // Một nhóm của bảng đếm.
@@ -1349,14 +1366,14 @@ func (x *ListSavedQueriesResponse) GetTruncated() bool {
 // Lưu mới hoặc sửa một truy vấn. Mọi trường nội dung được ghi đè khi sửa.
 type SaveQueryRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                    // Người lưu; username thành owner_name khi lưu mới.
-	QueryId       string                 `protobuf:"bytes,2,opt,name=query_id,json=queryId,proto3" json:"query_id,omitempty"` // Rỗng là lưu mới.
-	Version       uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`               // Bản đang sửa; 0 khi lưu mới.
-	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`                      // Khoảng trắng hai đầu bị bỏ.
-	Query         string                 `protobuf:"bytes,5,opt,name=query,proto3" json:"query,omitempty"`                    // Phải dịch được theo cú pháp của trang Sự kiện.
-	RangeSeconds  uint32                 `protobuf:"varint,6,opt,name=range_seconds,json=rangeSeconds,proto3" json:"range_seconds,omitempty"`
-	TimeBasis     string                 `protobuf:"bytes,7,opt,name=time_basis,json=timeBasis,proto3" json:"time_basis,omitempty"` // event hoặc received.
-	Shared        bool                   `protobuf:"varint,8,opt,name=shared,proto3" json:"shared,omitempty"`
+	Actor         *v1.AdminActor         `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                                    // Người lưu; username thành owner_name khi lưu mới.
+	QueryId       string                 `protobuf:"bytes,2,opt,name=query_id,json=queryId,proto3" json:"query_id,omitempty"`                 // Rỗng là lưu mới.
+	Version       uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`                               // Bản đang sửa; 0 khi lưu mới.
+	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`                                      // Khoảng trắng hai đầu bị bỏ.
+	Query         string                 `protobuf:"bytes,5,opt,name=query,proto3" json:"query,omitempty"`                                    // Phải dịch được theo cú pháp của trang Sự kiện.
+	RangeSeconds  uint32                 `protobuf:"varint,6,opt,name=range_seconds,json=rangeSeconds,proto3" json:"range_seconds,omitempty"` // Độ dài khoảng giờ, tính lùi từ lúc chạy.
+	TimeBasis     string                 `protobuf:"bytes,7,opt,name=time_basis,json=timeBasis,proto3" json:"time_basis,omitempty"`           // event hoặc received.
+	Shared        bool                   `protobuf:"varint,8,opt,name=shared,proto3" json:"shared,omitempty"`                                 // Cả đội thấy và chạy được.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1593,18 +1610,18 @@ func (*DeleteSavedQueryResponse) Descriptor() ([]byte, []int) {
 // Một lượt xuất tệp (LLD 9.9 mục 8).
 type ExportJob struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
-	JobId     string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Query     string                 `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"` // Câu đã ghép các ô lọc; rỗng là mọi sự kiện trong khoảng.
-	From      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`   // Khoảng đã chốt lúc tạo.
-	To        *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=to,proto3" json:"to,omitempty"`
+	JobId     string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`             // UUID của việc, dùng để tải, huỷ, xoá.
+	Query     string                 `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`                          // Câu đã ghép các ô lọc; rỗng là mọi sự kiện trong khoảng.
+	From      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=from,proto3" json:"from,omitempty"`                            // Khoảng đã chốt lúc tạo.
+	To        *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=to,proto3" json:"to,omitempty"`                                // Cận trên, không tính chính nó.
 	TimeBasis string                 `protobuf:"bytes,5,opt,name=time_basis,json=timeBasis,proto3" json:"time_basis,omitempty"` // event hoặc received.
 	Format    string                 `protobuf:"bytes,6,opt,name=format,proto3" json:"format,omitempty"`                        // csv hoặc jsonl.
 	State     string                 `protobuf:"bytes,7,opt,name=state,proto3" json:"state,omitempty"`                          // queued, running, done, failed hoặc cancelled.
 	// Mã lý do khi failed, ví dụ EXPORT_TOO_LARGE; hoặc EXPORT_SCOPE_CHANGED trên lượt
 	// done mà phạm vi nhóm hiện tại của người gọi không còn tải được.
 	Reason        string                 `protobuf:"bytes,8,opt,name=reason,proto3" json:"reason,omitempty"`
-	RowCount      int64                  `protobuf:"varint,9,opt,name=row_count,json=rowCount,proto3" json:"row_count,omitempty"` // Số sự kiện đã ghi vào tệp.
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	RowCount      int64                  `protobuf:"varint,9,opt,name=row_count,json=rowCount,proto3" json:"row_count,omitempty"`    // Số sự kiện đã ghi vào tệp.
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"` // Lúc bấm Xuất.
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"` // Vắng khi việc chưa kết thúc.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2632,15 +2649,15 @@ type ProcessNode struct {
 	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`                                                          // Chỉ có nghĩa trong phản hồi này.
 	ParentNodeId  string                 `protobuf:"bytes,2,opt,name=parent_node_id,json=parentNodeId,proto3" json:"parent_node_id,omitempty"`                                      // Rỗng ở nút trên cùng.
 	ParentLink    ParentLink             `protobuf:"varint,3,opt,name=parent_link,json=parentLink,proto3,enum=edr.internal.eventsearch.v1.ParentLink" json:"parent_link,omitempty"` // Liên kết với nút cha; UNSPECIFIED ở nút trên cùng.
-	Pid           int64                  `protobuf:"varint,4,opt,name=pid,proto3" json:"pid,omitempty"`
-	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"` // Giờ tạo tiến trình; vắng khi không có sự kiện khởi chạy.
-	EndedAt       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`       // Vắng khi chưa thấy sự kiện kết thúc.
-	Name          string                 `protobuf:"bytes,7,opt,name=name,proto3" json:"name,omitempty"`
-	Path          string                 `protobuf:"bytes,8,opt,name=path,proto3" json:"path,omitempty"`
-	CmdLine       string                 `protobuf:"bytes,9,opt,name=cmd_line,json=cmdLine,proto3" json:"cmd_line,omitempty"` // Cắt ở 2.048 ký tự.
-	UserName      string                 `protobuf:"bytes,10,opt,name=user_name,json=userName,proto3" json:"user_name,omitempty"`
-	EventId       string                 `protobuf:"bytes,11,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`       // Sự kiện khởi chạy, để mở chi tiết; rỗng khi không có.
-	EventTime     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=event_time,json=eventTime,proto3" json:"event_time,omitempty"` // Giờ phát sinh của sự kiện khởi chạy.
+	Pid           int64                  `protobuf:"varint,4,opt,name=pid,proto3" json:"pid,omitempty"`                                                                             // PID; nút chỉ biết PID thì các trường bên dưới để trống.
+	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`                                                 // Giờ tạo tiến trình; vắng khi không có sự kiện khởi chạy.
+	EndedAt       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`                                                       // Vắng khi chưa thấy sự kiện kết thúc.
+	Name          string                 `protobuf:"bytes,7,opt,name=name,proto3" json:"name,omitempty"`                                                                            // Tên tệp chạy.
+	Path          string                 `protobuf:"bytes,8,opt,name=path,proto3" json:"path,omitempty"`                                                                            // Đường dẫn tệp chạy.
+	CmdLine       string                 `protobuf:"bytes,9,opt,name=cmd_line,json=cmdLine,proto3" json:"cmd_line,omitempty"`                                                       // Cắt ở 2.048 ký tự.
+	UserName      string                 `protobuf:"bytes,10,opt,name=user_name,json=userName,proto3" json:"user_name,omitempty"`                                                   // Tài khoản chạy tiến trình.
+	EventId       string                 `protobuf:"bytes,11,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`                                                      // Sự kiện khởi chạy, để mở chi tiết; rỗng khi không có.
+	EventTime     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=event_time,json=eventTime,proto3" json:"event_time,omitempty"`                                                // Giờ phát sinh của sự kiện khởi chạy.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2836,13 +2853,15 @@ const file_edr_internal_eventsearch_v1_event_search_proto_rawDesc = "" +
 	"nextCursor\x12\x1a\n" +
 	"\bcomplete\x18\x03 \x01(\bR\bcomplete\x12;\n" +
 	"\vsearched_to\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"searchedTo\"\xc2\x01\n" +
+	"searchedTo\"\x9e\x02\n" +
 	"\vEventCounts\x12\x14\n" +
 	"\x05field\x18\x01 \x01(\tR\x05field\x12=\n" +
 	"\x05items\x18\x02 \x03(\v2'.edr.internal.eventsearch.v1.EventCountR\x05items\x12!\n" +
 	"\ftotal_groups\x18\x03 \x01(\x03R\vtotalGroups\x12!\n" +
 	"\ftotal_events\x18\x04 \x01(\x03R\vtotalEvents\x12\x18\n" +
-	"\amissing\x18\x05 \x01(\x03R\amissing\"8\n" +
+	"\amissing\x18\x05 \x01(\x03R\amissing\x12.\n" +
+	"\x04from\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
+	"\x02to\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x02to\"8\n" +
 	"\n" +
 	"EventCount\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
@@ -3102,69 +3121,71 @@ var file_edr_internal_eventsearch_v1_event_search_proto_depIdxs = []int32{
 	6,  // 21: edr.internal.eventsearch.v1.EventPage.items:type_name -> edr.internal.eventsearch.v1.EventItem
 	40, // 22: edr.internal.eventsearch.v1.EventPage.searched_to:type_name -> google.protobuf.Timestamp
 	12, // 23: edr.internal.eventsearch.v1.EventCounts.items:type_name -> edr.internal.eventsearch.v1.EventCount
-	40, // 24: edr.internal.eventsearch.v1.SavedQuery.updated_at:type_name -> google.protobuf.Timestamp
-	38, // 25: edr.internal.eventsearch.v1.ListSavedQueriesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	14, // 26: edr.internal.eventsearch.v1.ListSavedQueriesResponse.items:type_name -> edr.internal.eventsearch.v1.SavedQuery
-	38, // 27: edr.internal.eventsearch.v1.SaveQueryRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	14, // 28: edr.internal.eventsearch.v1.SaveQueryResponse.saved:type_name -> edr.internal.eventsearch.v1.SavedQuery
-	38, // 29: edr.internal.eventsearch.v1.DeleteSavedQueryRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	40, // 30: edr.internal.eventsearch.v1.ExportJob.from:type_name -> google.protobuf.Timestamp
-	40, // 31: edr.internal.eventsearch.v1.ExportJob.to:type_name -> google.protobuf.Timestamp
-	40, // 32: edr.internal.eventsearch.v1.ExportJob.created_at:type_name -> google.protobuf.Timestamp
-	40, // 33: edr.internal.eventsearch.v1.ExportJob.expires_at:type_name -> google.protobuf.Timestamp
-	38, // 34: edr.internal.eventsearch.v1.CreateExportRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	40, // 35: edr.internal.eventsearch.v1.CreateExportRequest.from:type_name -> google.protobuf.Timestamp
-	40, // 36: edr.internal.eventsearch.v1.CreateExportRequest.to:type_name -> google.protobuf.Timestamp
-	21, // 37: edr.internal.eventsearch.v1.CreateExportResponse.job:type_name -> edr.internal.eventsearch.v1.ExportJob
-	38, // 38: edr.internal.eventsearch.v1.ListExportsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	21, // 39: edr.internal.eventsearch.v1.ListExportsResponse.items:type_name -> edr.internal.eventsearch.v1.ExportJob
-	38, // 40: edr.internal.eventsearch.v1.DownloadExportRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	38, // 41: edr.internal.eventsearch.v1.CancelExportRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	21, // 42: edr.internal.eventsearch.v1.CancelExportResponse.job:type_name -> edr.internal.eventsearch.v1.ExportJob
-	21, // 43: edr.internal.eventsearch.v1.DownloadExportResponse.job:type_name -> edr.internal.eventsearch.v1.ExportJob
-	38, // 44: edr.internal.eventsearch.v1.ReadCollectionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	32, // 45: edr.internal.eventsearch.v1.ReadCollectionResponse.normalize:type_name -> edr.internal.eventsearch.v1.CollectionStage
-	32, // 46: edr.internal.eventsearch.v1.ReadCollectionResponse.storage:type_name -> edr.internal.eventsearch.v1.CollectionStage
-	32, // 47: edr.internal.eventsearch.v1.ReadCollectionResponse.dlq:type_name -> edr.internal.eventsearch.v1.CollectionStage
-	32, // 48: edr.internal.eventsearch.v1.ReadCollectionResponse.agent:type_name -> edr.internal.eventsearch.v1.CollectionStage
-	40, // 49: edr.internal.eventsearch.v1.CollectionStage.sampled_at:type_name -> google.protobuf.Timestamp
-	33, // 50: edr.internal.eventsearch.v1.CollectionStage.errors:type_name -> edr.internal.eventsearch.v1.CollectionError
-	34, // 51: edr.internal.eventsearch.v1.CollectionStage.delivery_failures:type_name -> edr.internal.eventsearch.v1.CollectionDeliveryFailure
-	38, // 52: edr.internal.eventsearch.v1.GetProcessTreeRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	39, // 53: edr.internal.eventsearch.v1.GetProcessTreeRequest.holds:type_name -> edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
-	40, // 54: edr.internal.eventsearch.v1.GetProcessTreeRequest.event_time:type_name -> google.protobuf.Timestamp
-	37, // 55: edr.internal.eventsearch.v1.GetProcessTreeResponse.nodes:type_name -> edr.internal.eventsearch.v1.ProcessNode
-	0,  // 56: edr.internal.eventsearch.v1.ProcessNode.parent_link:type_name -> edr.internal.eventsearch.v1.ParentLink
-	40, // 57: edr.internal.eventsearch.v1.ProcessNode.started_at:type_name -> google.protobuf.Timestamp
-	40, // 58: edr.internal.eventsearch.v1.ProcessNode.ended_at:type_name -> google.protobuf.Timestamp
-	40, // 59: edr.internal.eventsearch.v1.ProcessNode.event_time:type_name -> google.protobuf.Timestamp
-	1,  // 60: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:input_type -> edr.internal.eventsearch.v1.ReadEventsRequest
-	30, // 61: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:input_type -> edr.internal.eventsearch.v1.ReadCollectionRequest
-	7,  // 62: edr.internal.eventsearch.v1.EventSearchService.SearchEvents:input_type -> edr.internal.eventsearch.v1.SearchEventsRequest
-	15, // 63: edr.internal.eventsearch.v1.EventSearchService.ListSavedQueries:input_type -> edr.internal.eventsearch.v1.ListSavedQueriesRequest
-	17, // 64: edr.internal.eventsearch.v1.EventSearchService.SaveQuery:input_type -> edr.internal.eventsearch.v1.SaveQueryRequest
-	19, // 65: edr.internal.eventsearch.v1.EventSearchService.DeleteSavedQuery:input_type -> edr.internal.eventsearch.v1.DeleteSavedQueryRequest
-	22, // 66: edr.internal.eventsearch.v1.EventSearchService.CreateExport:input_type -> edr.internal.eventsearch.v1.CreateExportRequest
-	24, // 67: edr.internal.eventsearch.v1.EventSearchService.ListExports:input_type -> edr.internal.eventsearch.v1.ListExportsRequest
-	26, // 68: edr.internal.eventsearch.v1.EventSearchService.DownloadExport:input_type -> edr.internal.eventsearch.v1.DownloadExportRequest
-	27, // 69: edr.internal.eventsearch.v1.EventSearchService.CancelExport:input_type -> edr.internal.eventsearch.v1.CancelExportRequest
-	35, // 70: edr.internal.eventsearch.v1.EventSearchService.GetProcessTree:input_type -> edr.internal.eventsearch.v1.GetProcessTreeRequest
-	5,  // 71: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:output_type -> edr.internal.eventsearch.v1.ReadEventsResponse
-	31, // 72: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:output_type -> edr.internal.eventsearch.v1.ReadCollectionResponse
-	9,  // 73: edr.internal.eventsearch.v1.EventSearchService.SearchEvents:output_type -> edr.internal.eventsearch.v1.SearchEventsResponse
-	16, // 74: edr.internal.eventsearch.v1.EventSearchService.ListSavedQueries:output_type -> edr.internal.eventsearch.v1.ListSavedQueriesResponse
-	18, // 75: edr.internal.eventsearch.v1.EventSearchService.SaveQuery:output_type -> edr.internal.eventsearch.v1.SaveQueryResponse
-	20, // 76: edr.internal.eventsearch.v1.EventSearchService.DeleteSavedQuery:output_type -> edr.internal.eventsearch.v1.DeleteSavedQueryResponse
-	23, // 77: edr.internal.eventsearch.v1.EventSearchService.CreateExport:output_type -> edr.internal.eventsearch.v1.CreateExportResponse
-	25, // 78: edr.internal.eventsearch.v1.EventSearchService.ListExports:output_type -> edr.internal.eventsearch.v1.ListExportsResponse
-	29, // 79: edr.internal.eventsearch.v1.EventSearchService.DownloadExport:output_type -> edr.internal.eventsearch.v1.DownloadExportResponse
-	28, // 80: edr.internal.eventsearch.v1.EventSearchService.CancelExport:output_type -> edr.internal.eventsearch.v1.CancelExportResponse
-	36, // 81: edr.internal.eventsearch.v1.EventSearchService.GetProcessTree:output_type -> edr.internal.eventsearch.v1.GetProcessTreeResponse
-	71, // [71:82] is the sub-list for method output_type
-	60, // [60:71] is the sub-list for method input_type
-	60, // [60:60] is the sub-list for extension type_name
-	60, // [60:60] is the sub-list for extension extendee
-	0,  // [0:60] is the sub-list for field type_name
+	40, // 24: edr.internal.eventsearch.v1.EventCounts.from:type_name -> google.protobuf.Timestamp
+	40, // 25: edr.internal.eventsearch.v1.EventCounts.to:type_name -> google.protobuf.Timestamp
+	40, // 26: edr.internal.eventsearch.v1.SavedQuery.updated_at:type_name -> google.protobuf.Timestamp
+	38, // 27: edr.internal.eventsearch.v1.ListSavedQueriesRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	14, // 28: edr.internal.eventsearch.v1.ListSavedQueriesResponse.items:type_name -> edr.internal.eventsearch.v1.SavedQuery
+	38, // 29: edr.internal.eventsearch.v1.SaveQueryRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	14, // 30: edr.internal.eventsearch.v1.SaveQueryResponse.saved:type_name -> edr.internal.eventsearch.v1.SavedQuery
+	38, // 31: edr.internal.eventsearch.v1.DeleteSavedQueryRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	40, // 32: edr.internal.eventsearch.v1.ExportJob.from:type_name -> google.protobuf.Timestamp
+	40, // 33: edr.internal.eventsearch.v1.ExportJob.to:type_name -> google.protobuf.Timestamp
+	40, // 34: edr.internal.eventsearch.v1.ExportJob.created_at:type_name -> google.protobuf.Timestamp
+	40, // 35: edr.internal.eventsearch.v1.ExportJob.expires_at:type_name -> google.protobuf.Timestamp
+	38, // 36: edr.internal.eventsearch.v1.CreateExportRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	40, // 37: edr.internal.eventsearch.v1.CreateExportRequest.from:type_name -> google.protobuf.Timestamp
+	40, // 38: edr.internal.eventsearch.v1.CreateExportRequest.to:type_name -> google.protobuf.Timestamp
+	21, // 39: edr.internal.eventsearch.v1.CreateExportResponse.job:type_name -> edr.internal.eventsearch.v1.ExportJob
+	38, // 40: edr.internal.eventsearch.v1.ListExportsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	21, // 41: edr.internal.eventsearch.v1.ListExportsResponse.items:type_name -> edr.internal.eventsearch.v1.ExportJob
+	38, // 42: edr.internal.eventsearch.v1.DownloadExportRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	38, // 43: edr.internal.eventsearch.v1.CancelExportRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	21, // 44: edr.internal.eventsearch.v1.CancelExportResponse.job:type_name -> edr.internal.eventsearch.v1.ExportJob
+	21, // 45: edr.internal.eventsearch.v1.DownloadExportResponse.job:type_name -> edr.internal.eventsearch.v1.ExportJob
+	38, // 46: edr.internal.eventsearch.v1.ReadCollectionRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	32, // 47: edr.internal.eventsearch.v1.ReadCollectionResponse.normalize:type_name -> edr.internal.eventsearch.v1.CollectionStage
+	32, // 48: edr.internal.eventsearch.v1.ReadCollectionResponse.storage:type_name -> edr.internal.eventsearch.v1.CollectionStage
+	32, // 49: edr.internal.eventsearch.v1.ReadCollectionResponse.dlq:type_name -> edr.internal.eventsearch.v1.CollectionStage
+	32, // 50: edr.internal.eventsearch.v1.ReadCollectionResponse.agent:type_name -> edr.internal.eventsearch.v1.CollectionStage
+	40, // 51: edr.internal.eventsearch.v1.CollectionStage.sampled_at:type_name -> google.protobuf.Timestamp
+	33, // 52: edr.internal.eventsearch.v1.CollectionStage.errors:type_name -> edr.internal.eventsearch.v1.CollectionError
+	34, // 53: edr.internal.eventsearch.v1.CollectionStage.delivery_failures:type_name -> edr.internal.eventsearch.v1.CollectionDeliveryFailure
+	38, // 54: edr.internal.eventsearch.v1.GetProcessTreeRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	39, // 55: edr.internal.eventsearch.v1.GetProcessTreeRequest.holds:type_name -> edr.internal.agentmanagement.v1.GetUplinkHoldsResponse
+	40, // 56: edr.internal.eventsearch.v1.GetProcessTreeRequest.event_time:type_name -> google.protobuf.Timestamp
+	37, // 57: edr.internal.eventsearch.v1.GetProcessTreeResponse.nodes:type_name -> edr.internal.eventsearch.v1.ProcessNode
+	0,  // 58: edr.internal.eventsearch.v1.ProcessNode.parent_link:type_name -> edr.internal.eventsearch.v1.ParentLink
+	40, // 59: edr.internal.eventsearch.v1.ProcessNode.started_at:type_name -> google.protobuf.Timestamp
+	40, // 60: edr.internal.eventsearch.v1.ProcessNode.ended_at:type_name -> google.protobuf.Timestamp
+	40, // 61: edr.internal.eventsearch.v1.ProcessNode.event_time:type_name -> google.protobuf.Timestamp
+	1,  // 62: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:input_type -> edr.internal.eventsearch.v1.ReadEventsRequest
+	30, // 63: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:input_type -> edr.internal.eventsearch.v1.ReadCollectionRequest
+	7,  // 64: edr.internal.eventsearch.v1.EventSearchService.SearchEvents:input_type -> edr.internal.eventsearch.v1.SearchEventsRequest
+	15, // 65: edr.internal.eventsearch.v1.EventSearchService.ListSavedQueries:input_type -> edr.internal.eventsearch.v1.ListSavedQueriesRequest
+	17, // 66: edr.internal.eventsearch.v1.EventSearchService.SaveQuery:input_type -> edr.internal.eventsearch.v1.SaveQueryRequest
+	19, // 67: edr.internal.eventsearch.v1.EventSearchService.DeleteSavedQuery:input_type -> edr.internal.eventsearch.v1.DeleteSavedQueryRequest
+	22, // 68: edr.internal.eventsearch.v1.EventSearchService.CreateExport:input_type -> edr.internal.eventsearch.v1.CreateExportRequest
+	24, // 69: edr.internal.eventsearch.v1.EventSearchService.ListExports:input_type -> edr.internal.eventsearch.v1.ListExportsRequest
+	26, // 70: edr.internal.eventsearch.v1.EventSearchService.DownloadExport:input_type -> edr.internal.eventsearch.v1.DownloadExportRequest
+	27, // 71: edr.internal.eventsearch.v1.EventSearchService.CancelExport:input_type -> edr.internal.eventsearch.v1.CancelExportRequest
+	35, // 72: edr.internal.eventsearch.v1.EventSearchService.GetProcessTree:input_type -> edr.internal.eventsearch.v1.GetProcessTreeRequest
+	5,  // 73: edr.internal.eventsearch.v1.EventSearchService.ReadEvents:output_type -> edr.internal.eventsearch.v1.ReadEventsResponse
+	31, // 74: edr.internal.eventsearch.v1.EventSearchService.ReadCollection:output_type -> edr.internal.eventsearch.v1.ReadCollectionResponse
+	9,  // 75: edr.internal.eventsearch.v1.EventSearchService.SearchEvents:output_type -> edr.internal.eventsearch.v1.SearchEventsResponse
+	16, // 76: edr.internal.eventsearch.v1.EventSearchService.ListSavedQueries:output_type -> edr.internal.eventsearch.v1.ListSavedQueriesResponse
+	18, // 77: edr.internal.eventsearch.v1.EventSearchService.SaveQuery:output_type -> edr.internal.eventsearch.v1.SaveQueryResponse
+	20, // 78: edr.internal.eventsearch.v1.EventSearchService.DeleteSavedQuery:output_type -> edr.internal.eventsearch.v1.DeleteSavedQueryResponse
+	23, // 79: edr.internal.eventsearch.v1.EventSearchService.CreateExport:output_type -> edr.internal.eventsearch.v1.CreateExportResponse
+	25, // 80: edr.internal.eventsearch.v1.EventSearchService.ListExports:output_type -> edr.internal.eventsearch.v1.ListExportsResponse
+	29, // 81: edr.internal.eventsearch.v1.EventSearchService.DownloadExport:output_type -> edr.internal.eventsearch.v1.DownloadExportResponse
+	28, // 82: edr.internal.eventsearch.v1.EventSearchService.CancelExport:output_type -> edr.internal.eventsearch.v1.CancelExportResponse
+	36, // 83: edr.internal.eventsearch.v1.EventSearchService.GetProcessTree:output_type -> edr.internal.eventsearch.v1.GetProcessTreeResponse
+	73, // [73:84] is the sub-list for method output_type
+	62, // [62:73] is the sub-list for method input_type
+	62, // [62:62] is the sub-list for extension type_name
+	62, // [62:62] is the sub-list for extension extendee
+	0,  // [0:62] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_eventsearch_v1_event_search_proto_init() }

@@ -28,6 +28,8 @@ const eventCountsSchema = z.object({
   total_groups: z.number().int().nonnegative(), // Số nhóm đạt ngưỡng, có thể nhiều hơn số dòng của items.
   total_events: z.number().int().nonnegative(), // Số sự kiện khớp điều kiện.
   missing: z.number().int().nonnegative(), // Sự kiện khớp mà không có trường này.
+  from: utc, // Khoảng đã đếm, kể cả khi server chọn mặc định.
+  to: utc,
 });
 export type EventCounts = z.infer<typeof eventCountsSchema>;
 // Phản hồi của POST /api/v1/events/search (LLD 9.9 mục 10): một trang sự kiện, hoặc bảng đếm khi câu có stats.

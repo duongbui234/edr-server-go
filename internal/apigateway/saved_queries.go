@@ -43,16 +43,16 @@ type savedQueryBody struct {
 // savedQueryJSON là một truy vấn trả cho Console. Không gửi User ID của người lưu: Console
 // chỉ cần biết truy vấn có phải của người xem không.
 type savedQueryJSON struct {
-	QueryID      string `json:"query_id"`
-	OwnerName    string `json:"owner_name"` // Tên đăng nhập người lưu.
-	Mine         bool   `json:"mine"`       // Của người đang xem.
-	Name         string `json:"name"`
-	Query        string `json:"query"`
-	RangeSeconds uint32 `json:"range_seconds"`
-	TimeBasis    string `json:"time_basis"`
-	Shared       bool   `json:"shared"`
-	Version      uint32 `json:"version"`    // Gửi lại khi sửa hay xoá.
-	UpdatedAt    string `json:"updated_at"` // UTC, ba chữ số mili giây.
+	QueryID      string `json:"query_id"`      // UUID của truy vấn đã lưu.
+	OwnerName    string `json:"owner_name"`    // Tên đăng nhập người lưu.
+	Mine         bool   `json:"mine"`          // Của người đang xem.
+	Name         string `json:"name"`          // Tên người lưu đặt.
+	Query        string `json:"query"`         // Câu pipe.
+	RangeSeconds uint32 `json:"range_seconds"` // Độ dài khoảng giờ, tính lùi từ lúc chạy.
+	TimeBasis    string `json:"time_basis"`    // event hoặc received.
+	Shared       bool   `json:"shared"`        // Cả đội thấy và chạy được.
+	Version      uint32 `json:"version"`       // Gửi lại khi sửa hay xoá.
+	UpdatedAt    string `json:"updated_at"`    // UTC, ba chữ số mili giây.
 }
 
 // publicSavedQuery chuyển một truy vấn của RPC thành JSON; viewer là User ID người xem.

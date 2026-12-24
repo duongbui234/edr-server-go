@@ -149,12 +149,14 @@ type eventCountsJSON struct {
 	TotalGroups int64            `json:"total_groups"` // Số nhóm đạt ngưỡng.
 	TotalEvents int64            `json:"total_events"` // Số sự kiện khớp điều kiện.
 	Missing     int64            `json:"missing"`      // Sự kiện khớp mà không có trường này.
+	From        string           `json:"from"`         // Khoảng đã đếm, UTC ba chữ số mili giây.
+	To          string           `json:"to"`           // Cận trên, không tính chính nó.
 }
 
 // eventCountJSON là một nhóm của bảng đếm.
 type eventCountJSON struct {
-	Value string `json:"value"`
-	Count int64  `json:"count"`
+	Value string `json:"value"` // Giá trị của trường đếm, như nó nằm trong sự kiện.
+	Count int64  `json:"count"` // Số sự kiện khác nhau có giá trị đó.
 }
 
 // publicCounts chuyển bảng đếm của RPC thành JSON.
@@ -162,6 +164,7 @@ func publicCounts(counts *es.EventCounts) eventCountsJSON {
 	out := eventCountsJSON{
 		Field: counts.GetField(), Items: make([]eventCountJSON, 0, len(counts.GetItems())), // [] chứ không phải null.
 		TotalGroups: counts.GetTotalGroups(), TotalEvents: counts.GetTotalEvents(), Missing: counts.GetMissing(),
+		From: eventTime(counts.GetFrom()), To: eventTime(counts.GetTo()),
 	}
 	for _, item := range counts.GetItems() {
 		out.Items = append(out.Items, eventCountJSON{Value: item.GetValue(), Count: item.GetCount()})

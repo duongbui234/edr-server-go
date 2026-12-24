@@ -72,10 +72,18 @@ func TestTallyAddsUpGrowingSlices(t *testing.T) {
 // là lỗi.
 func TestTallyShortensSlicesThatRunOutOfMemory(t *testing.T) {
 	t.Run("rồi đi tiếp", func(t *testing.T) {
-		f := newFakeStore(t, memoryError, reply{}, reply{})
+		f := newFakeStore(t, memoryError, reply{}, reply{}, reply{})
 		_, err := f.open(t).Tally(t.Context(), tallyParams(t, 15*time.Minute))
 		require.NoError(t, err)
-		require.Equal(t, minutes(10, 5, 10), sliceLengths(t, f))
+		require.Equal(t, minutes(10, 5, 5, 5), sliceLengths(t, f))
+	})
+	// Lát vừa đạt mà giãn lại ngay đúng độ dài vừa hỏng thì cứ một câu đạt là một câu
+	// hỏng, mất nửa hạn của lượt đếm. Chỉ thử dài hơn sau tám lát đạt liền nhau.
+	t.Run("không thử lại ngay độ dài vừa hỏng", func(t *testing.T) {
+		f := newFakeStore(t, append([]reply{{}, memoryError}, slices.Repeat([]reply{{}}, 9)...)...)
+		_, err := f.open(t).Tally(t.Context(), tallyParams(t, 110*time.Minute))
+		require.NoError(t, err)
+		require.Equal(t, minutes(10, 20, 10, 10, 10, 10, 10, 10, 10, 10, 20), sliceLengths(t, f))
 	})
 	t.Run("tới lát ngắn nhất", func(t *testing.T) {
 		f := newFakeStore(t, slices.Repeat([]reply{memoryError}, 10)...)
