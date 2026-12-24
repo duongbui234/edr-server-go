@@ -193,6 +193,9 @@ type iocListJSON struct {
 	Expired    int32  `json:"expired"`     // Hết hạn.
 	Revoked    int32  `json:"revoked"`     // Đã thu hồi.
 	Excluded   int32  `json:"excluded"`    // Bị loại trừ.
+
+	RetroRemainingSeconds int64 `json:"retro_remaining_seconds"` // Đoạn còn phải tìm lùi; 0 khi không còn việc đang chạy.
+	RetroIncomplete       bool  `json:"retro_incomplete"`        // Có đoạn lùi đang chờ người quyết.
 }
 
 // iocEntryJSON là một giá trị trong một danh sách.
@@ -235,6 +238,9 @@ func (g *gateway) listIocLists(w http.ResponseWriter, r *http.Request, session *
 			Expired:    l.GetExpired(),               // Số đã hết hạn.
 			Revoked:    l.GetRevoked(),               // Số đã thu hồi.
 			Excluded:   l.GetExcluded(),              // Số bị loại trừ.
+
+			RetroRemainingSeconds: l.GetRetroRemainingSeconds(), // Trang IoC đổi ra số ngày đã tìm xong.
+			RetroIncomplete:       l.GetRetroIncomplete(),       // Trang IoC chỉ sang luật để quyết.
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})

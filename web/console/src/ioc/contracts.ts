@@ -30,6 +30,8 @@ const listSchema = z.object({
   expired: count,
   revoked: count,
   excluded: count,
+  retro_remaining_seconds: count, // Phần đối chiếu lùi còn lại, tính theo giờ sự kiện vào kho; 0 là không còn gì đang làm.
+  retro_incomplete: z.boolean(), // Có đoạn đối chiếu lùi đang chờ người quyết ở trang luật, nên chưa thể coi là xong.
 });
 export type IocList = z.infer<typeof listSchema>;
 export const listsSchema = z.object({ items: z.array(listSchema) });

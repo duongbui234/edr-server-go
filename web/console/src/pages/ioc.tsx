@@ -7,7 +7,7 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormNotice } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { DeleteListDialog, StopIocDialog, UnexcludeDialog } from "../ioc/change";
-import { iocErrorMessage, listsSchema, type IocEntry, type IocList } from "../ioc/contracts";
+import { iocErrorMessage, iocRuleID, listsSchema, type IocEntry, type IocList } from "../ioc/contracts";
 import { IocEntries } from "../ioc/entries";
 import { IocExclusions } from "../ioc/exclusions";
 import { IocImportForm } from "../ioc/import";
@@ -15,18 +15,38 @@ import { MatchingStatus } from "../ioc/matching";
 import { machineTime } from "../machines/contracts";
 import { useCanWriteRules } from "../rules/access";
 
-const columns = ["Danh sách", "Đang hiệu lực", "Hết hạn", "Đã thu hồi", "Bị loại trừ", "Tệp", "Người nhập", "Nhập lúc"];
+const columns = ["Danh sách", "Đang hiệu lực", "Hết hạn", "Đã thu hồi", "Bị loại trừ", "Đối chiếu lùi", "Tệp", "Người nhập", "Nhập lúc"];
 const number = new Intl.NumberFormat("vi-VN");
+// Một IoC mới được đối chiếu lùi 7 ngày (06.17 mục 1); server chỉ trả phần còn lại.
+const retroDays = 7;
 
 // Thao tác đang hỏi trong hộp thoại.
 type Asking = { kind: "stop"; entry: IocEntry } | { kind: "unexclude"; value: string } | { kind: "delete"; list: IocList };
+
+// Sự kiện vào kho trước lần nhập đã được đối chiếu tới đâu cho IoC của một danh sách (06.17 mục 5). Chỉ khi xong
+// mới mời xem cảnh báo: lúc còn đang làm, "chưa có cảnh báo" chưa có nghĩa là không máy nào dính.
+function Retro({ list }: { list: IocList }) {
+  const remaining = list.retro_remaining_seconds;
+  if (remaining === 0 && !list.retro_incomplete) {
+    return <>
+      <p>Đã tìm hết {retroDays} ngày qua</p>
+      <Link className="text-primary underline" to="/alerts?source=ioc&status=all">Xem cảnh báo IoC</Link>
+    </>;
+  }
+  // Làm tròn xuống: chỉ tính ngày đã đọc trọn.
+  const done = Math.max(0, Math.floor(retroDays - remaining / 86_400));
+  return <>
+    {remaining > 0 && <p>Đang tìm trong {retroDays} ngày qua: đã xong {done} ngày</p>}
+    {list.retro_incomplete && <Link className="text-primary underline" to={`/rules/${iocRuleID}`}>Có đoạn chờ quyết</Link>}
+  </>;
+}
 
 // Các danh sách đang có. Tên là liên kết lọc bảng IoC bên dưới theo danh sách đó. onDelete vắng mặt với người
 // chỉ được xem.
 function Lists({ lists, onDelete }: { lists: readonly IocList[]; onDelete?: (list: IocList) => void }) {
   if (lists.length === 0) return <p role="status">Chưa có danh sách nào.</p>;
   return <div role="region" aria-label="Các danh sách IoC" tabIndex={0} className="overflow-auto rounded-lg border border-border bg-card">
-    <table className="w-full min-w-[56rem] text-left text-sm">
+    <table className="w-full min-w-[66rem] text-left text-sm">
       <caption className="sr-only">Các danh sách IoC và số giá trị theo tình trạng</caption>
       <thead className="bg-muted text-muted-foreground">
         <tr>
@@ -41,6 +61,7 @@ function Lists({ lists, onDelete }: { lists: readonly IocList[]; onDelete?: (lis
           <td className="px-3 py-2.5">{number.format(list.expired)}</td>
           <td className="px-3 py-2.5">{number.format(list.revoked)}</td>
           <td className="px-3 py-2.5">{number.format(list.excluded)}</td>
+          <td className="px-3 py-2.5"><Retro list={list} /></td>
           <td className="max-w-56 px-3 py-2.5 wrap-anywhere">{list.file_name}</td>
           <td className="px-3 py-2.5 wrap-anywhere">{list.imported_by}</td>
           <td className="px-3 py-2.5">{machineTime(list.imported_at)}</td>
@@ -63,6 +84,9 @@ function Ioc() {
   const lists = useQuery({
     queryKey: ["ioc", "lists"],
     queryFn: async ({ signal }) => listsSchema.parse(await request<unknown>("/ioc/lists", { signal })),
+    // Còn danh sách đang đối chiếu lùi thì đọc lại để tiến độ tự chạy; hết thì thôi hỏi.
+    refetchInterval: (query) => query.state.data?.items.some((list) => list.retro_remaining_seconds > 0) ? 5_000 : false,
+    refetchIntervalInBackground: false,
   });
   const items = showsOldData(lists.error) ? lists.data?.items : undefined;
 

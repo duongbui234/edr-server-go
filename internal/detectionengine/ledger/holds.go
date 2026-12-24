@@ -19,13 +19,17 @@ type FetchHolds func(ctx context.Context) (eventread.Holds, error)
 type HoldSeq int64
 
 // releasedGapsSQL ghi một khoảng trống cho mỗi luật chưa xoá đã từng chạy, kể cả
-// luật đang tạm dừng: từ lúc luật rời Nháp tới mốc hiện tại. $1: các khoảng vừa gỡ.
+// luật đang tạm dừng: từ lúc luật rời Nháp tới mốc hiện tại. Luật "Đối chiếu IoC" thì từ 7 ngày
+// trước mốc: đối chiếu lùi đã xét cả phần trước khi bật luật, trừ phần lúc đó đang bị chặn
+// (06.17 mục 5.1). $1: các khoảng vừa gỡ.
 const releasedGapsSQL = `
 INSERT INTO scan_task (task_id, rule_id, kind, reason, state, scan_from, scan_to, only_ranges, context_to, alert_only)
-SELECT gen_random_uuid(), t.rule_id, 'gap', 'released', 'active', t.live_since, t.scan_from, $1::jsonb, t.scan_from,
+SELECT gen_random_uuid(), t.rule_id, 'gap', 'released', 'active',
+  CASE WHEN v.language = 'ioc' THEN t.scan_from - interval '7 days' ELSE t.live_since END, t.scan_from, $1::jsonb, t.scan_from,
   coalesce(r.resume_mode, r.mode) = 'alert' -- Luật đang Bật (hoặc tạm dừng từ Bật): phần vừa gỡ phải được báo.
 FROM scan_task t JOIN rule r USING (rule_id)
-WHERE t.kind = 'live' AND r.deleted_at IS NULL AND t.live_since < t.scan_from
+JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
+WHERE t.kind = 'live' AND r.deleted_at IS NULL AND (v.language = 'ioc' OR t.live_since < t.scan_from)
 ORDER BY t.task_id`
 
 // SyncHolds lấy phạm vi bị chặn và so với ảnh chụp đang lưu (LLD 06.16 mục 4.6).
