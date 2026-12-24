@@ -372,6 +372,9 @@ message ProcessActivityV1 {
   string sid = 8;
   // Mức toàn vẹn đã đổi về mã OCSF v1.4.0, vắng khi chưa quan sát.
   optional uint32 integrity_id = 9;
+  // Giờ tạo của tiến trình cha, mili giây UTC; vắng khi nguồn không có. Đi cùng
+  // parent_pid để phân biệt hai tiến trình dùng chung một PID ở hai lúc khác nhau.
+  int64 parent_created_time_unix_ms = 10;
 }
 
 // Nạp DLL từ cảm biến ETW.

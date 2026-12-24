@@ -53,6 +53,8 @@
 
 **Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [LLD 9.9 mục 3](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Migration ClickHouse `00003_cot_tim_kiem.sql` thêm tám cột `MATERIALIZED` đọc từ `raw`. Sửa theo: mục 4. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 36 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (Q32, người dùng, 24/12/2026). (1) `ProcessActivityV1` có thêm `parent_created_time_unix_ms`, chuẩn hoá vào `process.parent_process.created_time`; `event_id` không đổi. Sửa theo: mẫu đối chiếu 2B. Chưa sửa theo: không.
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -194,7 +196,7 @@ Lỗi một phần tử vẫn mang index gốc, `record_seq` và `event_id` đã
 
 | Bản ghi tổng hợp | Class và activity | Ánh xạ theo nguồn |
 | --- | --- | --- |
-| Tiến trình ETW `a.exe`, PID 81, PID cha 42 | Process Activity 1007, Launch 1 / Terminate 2 | `pid → process.pid`, `parent_pid → process.parent_process.pid`; lúc tạo, PID cha còn vào `actor.process.pid`. `created_time_unix_ms → process.created_time`; lúc kết thúc, giờ sự kiện vào `process.terminated_time`. `image → process.file`, tên tệp vào `process.name`, `cmd_line → process.cmd_line`, `account/sid → process.user.name/uid`, `integrity_id → process.integrity_id` (0–6). PID và thao tác bắt buộc. |
+| Tiến trình ETW `a.exe`, PID 81, PID cha 42 | Process Activity 1007, Launch 1 / Terminate 2 | `pid → process.pid`, `parent_pid → process.parent_process.pid`, `parent_created_time_unix_ms → process.parent_process.created_time` (chỉ khi có PID cha); lúc tạo, PID cha còn vào `actor.process.pid`. `created_time_unix_ms → process.created_time`; lúc kết thúc, giờ sự kiện vào `process.terminated_time`. `image → process.file`, tên tệp vào `process.name`, `cmd_line → process.cmd_line`, `account/sid → process.user.name/uid`, `integrity_id → process.integrity_id` (0–6). PID và thao tác bắt buộc. |
 | DLL ETW `a.dll` từ PID 81 | Module Activity 1005, Load 1 | `file → module.file`, `pid → actor.process.pid`, `module.load_type_id=0` vì nguồn chưa báo cách nạp. Cần PID và đường dẫn. |
 | Kết nối ETW tới `192.0.2.8:443` | Network Activity 4001, Open 1 | `source/destination.ip/port → src_endpoint/dst_endpoint.ip/port`. Địa chỉ đích bắt buộc; mỗi IP có mặt phải là IPv4/IPv6; cổng 0–65535, vắng nếu chưa quan sát. `protocol_num/direction_id → connection_info.protocol_num/direction_id` (IANA 0–255, chiều 0–3). Profile `host` cho phép `actor.process.pid` và `device`. |
 | Tạo tệp ETW `a.txt` từ PID 81 | File Activity 1001, Create 1 | `file → file`, `pid → actor.process.pid`. Cần PID và đường dẫn; giữ kích thước và chủ sở hữu nếu có. |

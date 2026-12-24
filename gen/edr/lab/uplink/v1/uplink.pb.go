@@ -2166,9 +2166,12 @@ type ProcessActivityV1 struct {
 	// SID của tài khoản tiến trình.
 	Sid string `protobuf:"bytes,8,opt,name=sid,proto3" json:"sid,omitempty"`
 	// Mức toàn vẹn đã đổi về mã OCSF v1.4.0, vắng khi chưa quan sát.
-	IntegrityId   *uint32 `protobuf:"varint,9,opt,name=integrity_id,json=integrityId,proto3,oneof" json:"integrity_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	IntegrityId *uint32 `protobuf:"varint,9,opt,name=integrity_id,json=integrityId,proto3,oneof" json:"integrity_id,omitempty"`
+	// Giờ tạo của tiến trình cha, mili giây UTC; vắng khi nguồn không có. Đi cùng
+	// parent_pid để phân biệt hai tiến trình dùng chung một PID ở hai lúc khác nhau.
+	ParentCreatedTimeUnixMs int64 `protobuf:"varint,10,opt,name=parent_created_time_unix_ms,json=parentCreatedTimeUnixMs,proto3" json:"parent_created_time_unix_ms,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *ProcessActivityV1) Reset() {
@@ -2260,6 +2263,13 @@ func (x *ProcessActivityV1) GetSid() string {
 func (x *ProcessActivityV1) GetIntegrityId() uint32 {
 	if x != nil && x.IntegrityId != nil {
 		return *x.IntegrityId
+	}
+	return 0
+}
+
+func (x *ProcessActivityV1) GetParentCreatedTimeUnixMs() int64 {
+	if x != nil {
+		return x.ParentCreatedTimeUnixMs
 	}
 	return 0
 }
@@ -3302,7 +3312,7 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\x0esigner_subject\x18\x05 \x01(\tR\rsignerSubject\x12\x17\n" +
 	"\x04size\x18\x06 \x01(\x03H\x00R\x04size\x88\x01\x01\x12\x14\n" +
 	"\x05owner\x18\a \x01(\tR\x05ownerB\a\n" +
-	"\x05_size\"\xd6\x03\n" +
+	"\x05_size\"\x94\x04\n" +
 	"\x11ProcessActivityV1\x12L\n" +
 	"\toperation\x18\x01 \x01(\x0e2..edr.lab.uplink.v1.ProcessActivityV1.OperationR\toperation\x12\x10\n" +
 	"\x03pid\x18\x02 \x01(\rR\x03pid\x12\x1d\n" +
@@ -3313,7 +3323,9 @@ const file_edr_lab_uplink_v1_uplink_proto_rawDesc = "" +
 	"\bcmd_line\x18\x06 \x01(\tR\acmdLine\x12\x18\n" +
 	"\aaccount\x18\a \x01(\tR\aaccount\x12\x10\n" +
 	"\x03sid\x18\b \x01(\tR\x03sid\x12&\n" +
-	"\fintegrity_id\x18\t \x01(\rH\x00R\vintegrityId\x88\x01\x01\"U\n" +
+	"\fintegrity_id\x18\t \x01(\rH\x00R\vintegrityId\x88\x01\x01\x12<\n" +
+	"\x1bparent_created_time_unix_ms\x18\n" +
+	" \x01(\x03R\x17parentCreatedTimeUnixMs\"U\n" +
 	"\tOperation\x12\x19\n" +
 	"\x15OPERATION_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10OPERATION_LAUNCH\x10\x01\x12\x17\n" +
