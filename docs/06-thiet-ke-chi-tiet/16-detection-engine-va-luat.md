@@ -1785,6 +1785,9 @@ message IocList {
   int32 expired = 8;
   int32 revoked = 9;
   int32 excluded = 10;
+  // Đối chiếu lùi của các giá trị đang có trong danh sách (06.17 mục 8).
+  int64 retro_remaining_seconds = 11; // Đoạn còn phải tìm của việc lùi chậm nhất; 0 khi không còn việc đang chạy.
+  bool retro_incomplete = 12; // Có đoạn lùi quá nhiều kết quả đang chờ người quyết.
 }
 
 // Tình trạng của một giá trị trong một danh sách; một giá trị chỉ có một tình trạng,

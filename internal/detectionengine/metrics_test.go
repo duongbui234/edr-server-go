@@ -43,7 +43,7 @@ func TestStateMetrics(t *testing.T) {
 		Due:     now.Add(-90 * time.Second),
 		Gaps:    map[ledger.GapKind]int{{Reason: "failed", State: "active"}: 2, {Reason: "released", State: "waiting"}: 1},
 		Waiting: 3, Oldest: 12 * time.Second,
-		Iocs: map[string]int{"ip": 5, "sha256": 2},
+		Iocs: map[string]int{"ip": 5, "sha256": 2}, Retro: 90 * time.Minute,
 	}
 	bounded := func(ctx context.Context) {
 		deadline, ok := ctx.Deadline()
@@ -65,6 +65,7 @@ func TestStateMetrics(t *testing.T) {
 		"edr_detection_outbox_waiting": 3, "edr_detection_outbox_oldest_seconds": 12,
 		// Loại chưa có IoC nào vẫn là số 0, để đường số đo không mất khi danh sách bị xoá hết.
 		"edr_ioc_active ip": 5, "edr_ioc_active sha256": 2, "edr_ioc_active sha1": 0, "edr_ioc_active md5": 0,
+		"edr_ioc_retro_remaining_seconds": 5400,
 	}
 	merge := func(sets ...map[string]float64) map[string]float64 {
 		out := make(map[string]float64)
