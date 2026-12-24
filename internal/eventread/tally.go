@@ -26,6 +26,11 @@ const (
 	maxTallySlice = 6 * time.Hour
 	// tallyFast: lát xong nhanh hơn mốc này thì lát sau dài gấp đôi.
 	tallyFast = 500 * time.Millisecond
+	// tallyCalm: sau khi kho hết bộ nhớ, phải có từng này lát đạt liền nhau mới thử lát
+	// dài gấp đôi. Thử lại ngay thì cứ một câu đạt là một câu hỏng: đếm 24 giờ ở 200 sự
+	// kiện mỗi giây mất hơn 30 giây thay vì khoảng 15. Khoảng vắng sự kiện sau đó vẫn
+	// được giãn lại, chỉ chậm hơn.
+	tallyCalm = 8
 	// maxTallyResponse là trần byte của phản hồi một lát đếm: 20.000 giá trị dài 512
 	// ký tự vượt trần chung 4 MiB.
 	maxTallyResponse = 32 << 20
@@ -48,8 +53,8 @@ type TallyParams struct {
 
 // Bucket là một giá trị của trường đếm và số sự kiện có giá trị đó.
 type Bucket struct {
-	Value string
-	Count int64
+	Value string // Giá trị của trường đếm, dạng chữ.
+	Count int64  // Số sự kiện khác nhau có giá trị đó.
 }
 
 // Tally là kết quả đếm cả khoảng.
@@ -94,6 +99,9 @@ func (v *View) Tally(ctx context.Context, p TallyParams) (Tally, error) {
 	var out Tally
 	counts := map[string]int64{}
 	slice := firstTallySlice
+	// ceiling là độ dài lát dài nhất còn đáng thử; calm đếm số lát đạt liền nhau kể từ
+	// lần đổi ceiling gần nhất.
+	ceiling, calm := maxTallySlice, 0
 	for to := p.To; to.After(p.From); {
 		now := p.Clock()
 		seconds, ok := secondsLeft(p.Cancel, now)
@@ -111,6 +119,7 @@ func (v *View) Tally(ctx context.Context, p TallyParams) (Tally, error) {
 				return Tally{}, ErrTooHeavy
 			}
 			slice = max(to.Sub(from)/2, minTallySlice) // Đọc lại đoạn này với lát ngắn hơn.
+			ceiling, calm = slice, 0                   // Độ dài vừa hỏng chưa đáng thử lại.
 			continue
 		}
 		if errors.Is(err, errTooLong) {
@@ -131,8 +140,11 @@ func (v *View) Tally(ctx context.Context, p TallyParams) (Tally, error) {
 			return Tally{}, ErrTooManyBuckets
 		}
 		to = from
+		if calm++; calm == tallyCalm {
+			ceiling, calm = min(ceiling*2, maxTallySlice), 0
+		}
 		if p.Clock().Sub(now) < tallyFast {
-			slice = min(slice*2, maxTallySlice)
+			slice = min(slice*2, ceiling)
 		}
 	}
 	out.Buckets = make([]Bucket, 0, len(counts))

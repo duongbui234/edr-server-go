@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,7 +38,7 @@ const (
 	exportIdle = 2 * time.Second
 	// exportLotTimeout là hạn của một lô: lấy phạm vi chặn, đọc kho và ghi PostgreSQL.
 	exportLotTimeout = 45 * time.Second
-	// exportRelease là hạn của lần trả việc khi tiến trình đang dừng.
+	// exportRelease là hạn dài nhất của lần trả việc khi tiến trình đang dừng.
 	exportRelease = 5 * time.Second
 	// exportPurgeEvery là nhịp dọn việc và tệp đã quá hạn (mục 8.4).
 	exportPurgeEvery = 10 * time.Minute
@@ -55,14 +56,21 @@ type ExportOptions struct {
 	MaxRows int
 	// Batch là số sự kiện mỗi lô; 0 là exportBatch.
 	Batch int
+	// PurgeEvery là nhịp dọn việc quá hạn; 0 là exportPurgeEvery.
+	PurgeEvery time.Duration
+	// ReleaseTimeout là hạn của lần trả việc khi dừng; 0 là exportRelease. Run đặt nó
+	// theo EDR_SHUTDOWN_TIMEOUT, để một PostgreSQL chậm không kéo việc dừng quá ngân sách.
+	ReleaseTimeout time.Duration
+	// Clock là đồng hồ của hạn 30 phút một việc và hạn mỗi lượt đọc kho; nil là time.Now.
+	Clock func() time.Time
 	// Log nhận lỗi của worker; nil là bỏ.
 	Log *slog.Logger
 }
 
 // Exporter chạy các việc xuất của một Server, mỗi lúc một việc.
 type Exporter struct {
-	server *Server
-	opts   ExportOptions
+	server *Server       // Cho database, kho, đồng hồ, cấu hình giữ tệp và số đo.
+	opts   ExportOptions // Đã điền mặc định ở NewExporter.
 }
 
 // NewExporter dựng worker trên database và kho của s. s phải có PostgreSQL.
@@ -73,29 +81,35 @@ func (s *Server) NewExporter(opts ExportOptions) *Exporter {
 	if opts.Batch <= 0 {
 		opts.Batch = exportBatch
 	}
+	if opts.PurgeEvery <= 0 {
+		opts.PurgeEvery = exportPurgeEvery
+	}
+	if opts.ReleaseTimeout <= 0 {
+		opts.ReleaseTimeout = exportRelease
+	}
+	if opts.Clock == nil {
+		opts.Clock = time.Now
+	}
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
 	return &Exporter{server: s, opts: opts}
 }
 
-// Run làm lần lượt các việc tới khi ctx bị huỷ, và dọn việc quá hạn mỗi 10 phút. Lỗi
+// Run làm lần lượt các việc tới khi ctx bị huỷ. Việc quá hạn được dọn ở goroutine
+// riêng, vì một việc có thể chạy tới 30 phút; Run chờ goroutine đó xong mới trả về. Lỗi
 // được ghi log; việc còn nguyên trong PostgreSQL nên lượt sau làm tiếp.
 func (e *Exporter) Run(ctx context.Context) {
+	var purger sync.WaitGroup
+	defer purger.Wait()
+	purger.Go(func() { e.purgeLoop(ctx) })
 	timer := time.NewTimer(0)
 	defer timer.Stop()
-	var purged time.Time // Lần dọn gần nhất; rỗng nên lượt đầu dọn ngay.
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-		}
-		if time.Since(purged) >= exportPurgeEvery {
-			if _, err := e.Purge(ctx); err != nil && ctx.Err() == nil {
-				e.opts.Log.ErrorContext(ctx, "dọn tệp xuất quá hạn", "err", err)
-			}
-			purged = time.Now()
 		}
 		worked, err := e.RunOne(ctx)
 		if err != nil && ctx.Err() == nil {
@@ -106,6 +120,23 @@ func (e *Exporter) Run(ctx context.Context) {
 			next = 0 // Còn việc trong hàng thì làm ngay.
 		}
 		timer.Reset(next)
+	}
+}
+
+// purgeLoop dọn ngay rồi dọn lại mỗi PurgeEvery tới khi ctx bị huỷ. Lỗi chỉ ghi log:
+// lượt sau dọn tiếp.
+func (e *Exporter) purgeLoop(ctx context.Context) {
+	ticker := time.NewTicker(e.opts.PurgeEvery)
+	defer ticker.Stop()
+	for {
+		if _, err := e.Purge(ctx); err != nil && ctx.Err() == nil {
+			e.opts.Log.ErrorContext(ctx, "dọn tệp xuất quá hạn", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 
@@ -121,18 +152,19 @@ func (e *Exporter) Purge(ctx context.Context) (int64, error) {
 
 // exportTask là một việc đã nhận, cùng vị trí đã làm tới.
 type exportTask struct {
-	id, claim    uuid.UUID
-	scope        eventread.Scope
-	query        string
-	filter       eventread.Filter
-	format       string
-	rows         int64
-	chunks       int
-	after        eventread.Cursor
-	takeovers    int
-	ingestBefore time.Time
+	id, claim    uuid.UUID        // Việc đang làm và thẻ của lần nhận này; mọi lệnh ghi kèm thẻ.
+	scope        eventread.Scope  // Phạm vi nhóm chốt lúc tạo.
+	query        string           // Câu pipe.
+	filter       eventread.Filter // Khoảng giờ đã chốt và loại giờ.
+	format       string           // csv hoặc jsonl.
+	rows         int64            // Số sự kiện đã ghi vào tệp.
+	chunks       int              // Số mảnh đã ghi; mảnh sau mang số kế tiếp.
+	after        eventread.Cursor // Đã đọc xong tới khoá này; rỗng là chưa đọc.
+	takeovers    int              // Số lần nhận lại từ một bản đã chết.
+	ingestBefore time.Time        // Chỉ lấy dòng ghi kho trước mốc này.
 	held         *eventread.Holds // Phạm vi bị chặn đã dùng cho phần tệp đã ghi; nil khi chưa ghi gì.
 	deadline     time.Time        // Quá giờ này thì hỏng EXPORT_TIMEOUT; theo đồng hồ tiến trình.
+	unreadable   error            // Cột đã lưu không đọc lại được; work đánh hỏng việc. nil là đọc được.
 }
 
 // claim nhận việc cũ nhất chưa ai giữ, hoặc việc mà bản giữ nó đã quá hạn. Trả nil khi
@@ -164,16 +196,18 @@ func (e *Exporter) claim(ctx context.Context) (*exportTask, error) {
 	if err != nil {
 		return nil, fmt.Errorf("nhận việc xuất: %w", err)
 	}
+	// Cột đã lưu không đọc lại được thì lần nhận nào cũng vậy: vẫn nhận việc, để work đánh
+	// hỏng nó. Trả lỗi ở đây thì việc bị nhận lại mãi mà không chạm trần nào.
 	if err := json.Unmarshal(groups, &task.scope.Groups); err != nil {
-		return nil, fmt.Errorf("đọc phạm vi nhóm của việc %s: %w", task.id, err)
+		task.unreadable = fmt.Errorf("đọc phạm vi nhóm: %w", err)
 	}
 	if held != nil {
 		task.held = new(eventread.Holds)
 		if err := json.Unmarshal(held, task.held); err != nil {
-			return nil, fmt.Errorf("đọc phạm vi chặn của việc %s: %w", task.id, err)
+			task.unreadable = fmt.Errorf("đọc phạm vi chặn: %w", err)
 		}
 	}
-	task.deadline = time.Now().Add(contract.ExportTimeLimit - time.Duration(elapsed*float64(time.Second)))
+	task.deadline = e.opts.Clock().Add(contract.ExportTimeLimit - time.Duration(elapsed*float64(time.Second)))
 	if basis == "received" {
 		task.filter.Basis = eventread.Received
 	}
@@ -205,7 +239,7 @@ func (e *Exporter) RunOne(ctx context.Context) (bool, error) {
 // release trả việc để bản khác (hoặc lượt sau) làm ngay, không phải chờ hết hạn giữ và
 // không bị tính là bản giữ nó chết. Dùng ctx riêng vì ctx có thể vừa bị huỷ.
 func (e *Exporter) release(ctx context.Context, task *exportTask) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), exportRelease)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.opts.ReleaseTimeout)
 	defer cancel()
 	if _, err := e.server.db.ExecContext(ctx, `UPDATE export_job SET claim_id = NULL, claimed_until = NULL
 		WHERE job_id = $1 AND claim_id = $2 AND state = 'running'`, task.id, task.claim); err != nil {
@@ -239,7 +273,11 @@ func (e *Exporter) work(ctx context.Context, task *exportTask) (bool, error) {
 	if task.takeovers > maxTakeovers {
 		return e.fail(ctx, task, contract.ExportUnavailableReason)
 	}
-	if !time.Now().Before(task.deadline) {
+	if task.unreadable != nil {
+		e.opts.Log.ErrorContext(ctx, "việc xuất đã lưu không đọc lại được", "job_id", task.id, "err", task.unreadable)
+		return e.fail(ctx, task, contract.ExportFailedReason)
+	}
+	if !e.opts.Clock().Before(task.deadline) {
 		return e.fail(ctx, task, contract.ExportTimeoutReason)
 	}
 	_, where, err := compileSearch(task.query)
@@ -255,7 +293,7 @@ func (e *Exporter) work(ctx context.Context, task *exportTask) (bool, error) {
 		return false, nil
 	}
 	for ctx.Err() == nil {
-		if !time.Now().Before(task.deadline) {
+		if !e.opts.Clock().Before(task.deadline) {
 			return e.fail(ctx, task, contract.ExportTimeoutReason)
 		}
 		finished, lost, err := e.lot(ctx, task, eventread.SearchParams{
@@ -289,9 +327,12 @@ func (e *Exporter) lot(ctx context.Context, task *exportTask, params eventread.S
 	if err != nil {
 		return false, false, fmt.Errorf("việc %s: %w", task.id, err)
 	}
-	start := time.Now() // Hai mốc cùng theo đồng hồ thật, như lượt tìm.
+	start := e.opts.Clock() // Hai mốc và đồng hồ của lượt đọc cùng một nguồn, như lượt tìm.
 	params.After, params.NoNewSlice, params.Cancel = task.after, start.Add(searchNoNewSlice), start.Add(searchCancel)
+	params.Clock = e.opts.Clock
+	read := time.Now() // Đo thời gian thật cho số đo, không phải hạn.
 	page, err := view.Search(ctx, params)
+	e.server.metrics.observe(queryExport, read)
 	if err != nil {
 		if eventread.Broken(err) {
 			e.opts.Log.ErrorContext(ctx, "kho từ chối câu của việc xuất", "job_id", task.id, "err", err)
@@ -465,9 +506,11 @@ var exportCSVColumns = []string{"time", "received_at", "hostname", "agent_id", "
 // exportFields là phần JSON OCSF mà tệp CSV lấy thành cột. Cùng đường dẫn với các cột
 // mà câu truy vấn lọc (deploy/clickhouse/migrations).
 type exportFields struct {
-	ActivityID json.Number `json:"activity_id"`
-	SeverityID json.Number `json:"severity_id"`
-	User       struct {
+	ActivityID json.Number `json:"activity_id"` // Cột activity_id.
+	SeverityID json.Number `json:"severity_id"` // Cột severity_id.
+	// Các khối dưới đây lấy cột user_name, src_ip, dst_ip, process_name, process_cmd_line,
+	// process_path và file_path; trường vắng thì ô rỗng.
+	User struct {
 		Name string `json:"name"`
 	} `json:"user"`
 	Source struct {

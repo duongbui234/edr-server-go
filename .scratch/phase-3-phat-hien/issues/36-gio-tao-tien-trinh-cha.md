@@ -7,7 +7,7 @@
 **Status:** resolved
 
 - [x] Hợp đồng Agent có thêm trường tuỳ chọn; 06.1 và các bản chép của hợp đồng sửa cùng lúc, `make proto-sync` đạt.
-- [ ] Trường đi từ Agent giả lập qua chuẩn hoá vào kho; `event_id` của sự kiện không đổi.
+- [x] Trường đi từ Agent giả lập qua chuẩn hoá vào kho; `event_id` của sự kiện không đổi.
 - [x] Có giờ tạo của cha thì liên kết không còn ghi "suy đoán"; thiếu thì vẫn ghi như ticket 35.
 - [x] Hai tiến trình dùng chung một PID ở hai lúc khác nhau: cây chọn đúng cha.
 - [x] Bản tin từ Agent chưa có trường này vẫn được nhận, chuẩn hoá và tìm được như trước.
@@ -21,3 +21,5 @@
 3. `TestProcessTree`: có giờ tạo thì liên kết `exact`; không có thì `inferred` như các bài của ticket 35.
 4. `TestProcessTree`: hai lần khởi chạy cùng PID, mỗi con nối đúng cha; mất sự kiện khởi chạy của lần dùng lại PID thì ghi thiếu, không nối sang lần cũ.
 5. `vector test` (bản ghi không có trường) và 84 bài tích hợp của Vector, Event sink, tra cứu, xuất, cây tiến trình đạt.
+
+**24/12/2026** (ticket 37) Ô 2: `make lab-smoke` đạt, trong đó cây tiến trình của `certutil` từ Agent giả lập có ba liên kết `exact`, tức trường đã đi từ Agent qua chuẩn hoá vào kho; `event_id` giữ nguyên theo `vector test` (ID mẫu).

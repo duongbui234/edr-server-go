@@ -250,15 +250,18 @@ func TestEventSearchRoute(t *testing.T) {
 	client.found = &es.SearchEventsResponse{Result: &es.SearchEventsResponse_Counts{Counts: &es.EventCounts{
 		Field: "process.name", Items: []*es.EventCount{{Value: "certutil.exe", Count: 3}},
 		TotalGroups: 1, TotalEvents: 5, Missing: 2,
+		From: timestamppb.New(time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)), To: timestamppb.New(time.Date(2026, 12, 24, 10, 0, 0, 5e6, time.UTC)),
 	}}}
 	w = post(`{"query":"class_uid=1007 | stats count by process.name"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"counts":{"field":"process.name","items":[{"value":"certutil.exe","count":3}],
-		"total_groups":1,"total_events":5,"missing":2}}`, w.Body.String())
+		"total_groups":1,"total_events":5,"missing":2,"from":"2026-12-23T10:00:00.000Z","to":"2026-12-24T10:00:00.005Z"}}`, w.Body.String())
 	require.Nil(t, client.searched.GetGroup())
-	client.found = &es.SearchEventsResponse{Result: &es.SearchEventsResponse_Counts{Counts: &es.EventCounts{Field: "user.name"}}}
+	day := timestamppb.New(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC))
+	client.found = &es.SearchEventsResponse{Result: &es.SearchEventsResponse_Counts{Counts: &es.EventCounts{Field: "user.name", From: day, To: day}}}
 	w = post(`{"query":"class_uid=1007 | stats count by user.name"}`)
-	require.JSONEq(t, `{"counts":{"field":"user.name","items":[],"total_groups":0,"total_events":0,"missing":0}}`, w.Body.String())
+	require.JSONEq(t, `{"counts":{"field":"user.name","items":[],"total_groups":0,"total_events":0,"missing":0,
+		"from":"2026-12-24T00:00:00.000Z","to":"2026-12-24T00:00:00.000Z"}}`, w.Body.String())
 	post(`{"group":{"field":"process.name","value":""}}`)
 	require.Equal(t, "process.name", client.searched.GetGroup().GetField())
 	require.NotNil(t, client.searched.GetGroup().Value, "giá trị rỗng khác với không có giá trị")

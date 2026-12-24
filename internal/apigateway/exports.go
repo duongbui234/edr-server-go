@@ -43,18 +43,18 @@ type exportBody struct {
 
 // exportJSON là một việc xuất trả cho Console.
 type exportJSON struct {
-	JobID     string `json:"job_id"`
-	Query     string `json:"query"`
-	From      string `json:"from"` // UTC, ba chữ số mili giây, như mọi mốc dưới đây.
-	To        string `json:"to"`
-	TimeBasis string `json:"time_basis"`
-	Format    string `json:"format"`
-	State     string `json:"state"` // queued, running, done, failed hoặc cancelled.
+	JobID     string `json:"job_id"`     // UUID của việc, dùng để tải, huỷ, xoá.
+	Query     string `json:"query"`      // Câu đã ghép các ô lọc; rỗng là mọi sự kiện trong khoảng.
+	From      string `json:"from"`       // UTC, ba chữ số mili giây, như mọi mốc dưới đây.
+	To        string `json:"to"`         // Cận trên của khoảng, không tính chính nó.
+	TimeBasis string `json:"time_basis"` // Khoảng lọc theo giờ nào: event hoặc received.
+	Format    string `json:"format"`     // csv hoặc jsonl.
+	State     string `json:"state"`      // queued, running, done, failed hoặc cancelled.
 	// Reason là mã lý do hỏng của việc failed, hoặc EXPORT_SCOPE_CHANGED trên việc done
 	// mà người xem không còn đủ phạm vi để tải.
 	Reason    string `json:"reason,omitempty"`
-	RowCount  int64  `json:"row_count"` // Số sự kiện đã ghi vào tệp tới lúc này.
-	CreatedAt string `json:"created_at"`
+	RowCount  int64  `json:"row_count"`            // Số sự kiện đã ghi vào tệp tới lúc này.
+	CreatedAt string `json:"created_at"`           // Lúc bấm Xuất.
 	ExpiresAt string `json:"expires_at,omitempty"` // Hết tải được; chỉ việc đã kết thúc có.
 }
 

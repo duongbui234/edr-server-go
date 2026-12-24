@@ -43,7 +43,7 @@ function ExportList() {
     </div>;
   }
   const items = list.data.items;
-  if (items.length === 0) return <p role="status">Chưa có tệp xuất nào trong 24 giờ qua.</p>;
+  if (items.length === 0) return <p role="status">Chưa có tệp xuất nào còn hạn.</p>;
   return <>
     {list.isError && <FormAlert>{exportErrorMessage(list.error)}</FormAlert>}
     {cancel.isError && <FormAlert>{exportErrorMessage(cancel.error)}</FormAlert>}

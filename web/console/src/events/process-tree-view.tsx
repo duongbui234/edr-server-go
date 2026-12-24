@@ -6,7 +6,7 @@ import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { machineTime } from "../machines/contracts";
 import { eventDetailPath, eventErrorMessage, eventIDSchema } from "./contracts";
-import { buildProcessTree, nodeTitle, processTreeSchema, treeKey, type ProcessNode } from "./process-tree";
+import { buildProcessTree, nodeTitle, processTreeSchema, treeKey, type ProcessNode, notSearched } from "./process-tree";
 
 type Tree = ReturnType<typeof processTreeSchema.parse>;
 
@@ -87,8 +87,7 @@ export function ProcessTreeView({ eventID }: { eventID: string }) {
       `/events/${eventID}/process-tree?${new URLSearchParams({ event_time: time })}`, { signal })),
   });
   // Lý do thiếu chỉ nói khi có nút đã tìm mà không thấy sự kiện khởi chạy.
-  const missing = tree.data?.nodes.some((node) => !node.event_id
-    && !tree.data.nodes.some((child) => child.parent_node_id === node.node_id && child.parent_link === "not_searched"));
+  const missing = tree.data?.nodes.some((node) => !node.event_id && !notSearched(node.node_id, tree.data.nodes));
   return <section aria-labelledby="page-heading" className="space-y-4">
     <Link className="text-sm text-primary underline" to={eventDetailPath(eventID, time, filters)}>Về chi tiết sự kiện</Link>
     <h1 id="page-heading" tabIndex={-1} className="page-title">Cây tiến trình</h1>

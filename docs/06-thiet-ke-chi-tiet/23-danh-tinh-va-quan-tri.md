@@ -84,6 +84,8 @@
 
 **Thay đổi 24/12/2026** Ticket 35 (cây tiến trình), theo [LLD 9.9 mục 9 và 10](09-09-tra-cuu-nang-cao.md): tuyến `GET /events/{event_id}/process-tree`, RPC `GetProcessTree`. Sửa theo: mục 3 và mã. Chưa sửa theo: không.
 
+**Thay đổi 24/12/2026** Ticket 37 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo code review cuối Đợt 5; **đề xuất của người viết, chưa chốt**. (1) `EventCounts` thêm `from = 6`, `to = 7`: khoảng đã đếm, để mở một nhóm thì tìm đúng khoảng đó cả khi người dùng không chọn giờ. Sửa theo: mục 3 (khối Protobuf Event Search), [LLD 9.9 mục 10](09-09-tra-cuu-nang-cao.md). Chưa sửa theo: không.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -575,6 +577,9 @@ message EventCounts {
   int64 total_groups = 3; // Số nhóm đạt ngưỡng, kể cả nhóm không nằm trong items.
   int64 total_events = 4; // Số sự kiện khớp câu.
   int64 missing = 5; // Sự kiện khớp mà không có trường này.
+  // Khoảng đã đếm, kể cả khi người gọi để server chọn mặc định: mở một nhóm thì tìm đúng khoảng này.
+  google.protobuf.Timestamp from = 6;
+  google.protobuf.Timestamp to = 7; // Cận trên, không tính chính nó.
 }
 
 // Một nhóm của bảng đếm.
