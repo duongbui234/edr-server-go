@@ -26,13 +26,16 @@ type Backlog struct {
 	Waiting int
 	// Oldest là tuổi của bản tin chờ lâu nhất. 0 khi không có bản tin nào chờ.
 	Oldest time.Duration
+	// Iocs đếm giá trị IoC đang hiệu lực theo loại: chưa thu hồi, chưa hết hạn, không bị loại
+	// trừ; giá trị ở nhiều danh sách đếm một lần. Loại không có giá trị nào thì vắng.
+	Iocs map[string]int
 }
 
 // Backlog đọc phần việc còn tồn. Trả lỗi khi PostgreSQL không trả lời; khi đó không
 // số nào dùng được.
 func (l *Ledger) Backlog(ctx context.Context) (Backlog, error) {
 	var (
-		b      = Backlog{Gaps: make(map[GapKind]int)}
+		b      = Backlog{Gaps: make(map[GapKind]int), Iocs: make(map[string]int)}
 		due    sql.NullTime
 		oldest float64 // Giây.
 	)
@@ -59,6 +62,22 @@ func (l *Ledger) Backlog(ctx context.Context) (Backlog, error) {
 	}, `SELECT t.reason, t.state, count(*) FROM scan_task t JOIN rule r USING (rule_id)
 		WHERE t.kind = 'gap' AND t.state IN ('active', 'waiting', 'lost') AND r.deleted_at IS NULL GROUP BY t.reason, t.state`); err != nil {
 		return Backlog{}, fmt.Errorf("đếm khoảng trống phát hiện: %w", err)
+	}
+	if err := each(ctx, l.db, func(rows *sql.Rows) error {
+		var (
+			kind string
+			n    int
+		)
+		if err := rows.Scan(&kind, &n); err != nil {
+			return err
+		}
+		b.Iocs[kind] = n
+		return nil
+		// Cùng định nghĩa "đang hiệu lực" với câu so danh sách lúc nhập (06.17 mục 3.3).
+	}, `SELECT e.kind, count(DISTINCT e.value) FROM ioc_entry AS e
+		WHERE e.revoked_at IS NULL AND e.expires_at > now() AND NOT EXISTS (SELECT 1 FROM ioc_exclusion AS x WHERE x.value = e.value)
+		GROUP BY e.kind`); err != nil {
+		return Backlog{}, fmt.Errorf("đếm IoC đang hiệu lực: %w", err)
 	}
 	return b, nil
 }

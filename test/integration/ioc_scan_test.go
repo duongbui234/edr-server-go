@@ -3,12 +3,14 @@ package integration
 import (
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
@@ -235,4 +237,83 @@ func TestIocScanReportsTooManyPairs(t *testing.T) {
 		require.Equal(t, []int{0}, result.TooMany, name)
 		require.Empty(t, result.Matches, name)
 	}
+}
+
+// Đọc gọn của câu đối chiếu giữ năm sự kiện mới nhất của mỗi cặp (IoC, bản cài) và không bao
+// giờ báo quá nhiều (06.17 mục 5.4): một IoC ồn không đẩy IoC khác, hay Máy khác, ra ngoài.
+func TestIocScanCompactKeepsEveryIndicatorAndMachine(t *testing.T) {
+	t.Parallel()
+	lab := newScanLab(t)
+	const noisy, quiet = "203.0.113.9", "198.51.100.7"
+	other := uuid.NewString()
+	to := func(ip, agent string, at int) scanRow {
+		return lab.event(t, 4001, 1, map[string]any{"dst_endpoint": map[string]any{"ip": ip}}, func(r *scanRow) {
+			r.AgentID, r.Time = agent, formatStoreTime(lab.start.Add(time.Duration(at)*time.Second))
+		})
+	}
+	var here, there []scanRow
+	for i := range 40 {
+		here, there = append(here, to(noisy, lab.agent, i)), append(there, to(noisy, other, i))
+	}
+	rare := to(quiet, lab.agent, 0)
+	lab.put(t, slices.Concat(here, there, []scanRow{rare})...)
+	iocs := lab.stillValid(noisy, quiet)
+
+	require.Equal(t, []int{0}, lab.scanIocs(t, lab.second(0), 20, iocs).TooMany, "lát đầy đủ thì báo để chia nhỏ")
+
+	slice := lab.second(0)
+	slice.Compact = true
+	result := lab.scanIocs(t, slice, 20, iocs)
+	require.Empty(t, result.TooMany)
+	var want []any
+	for _, row := range slices.Concat(here[35:], there[35:], []scanRow{rare}) {
+		ip := noisy
+		if row.EventID == rare.EventID {
+			ip = quiet
+		}
+		want = append(want, row, ip)
+	}
+	require.Equal(t, wantHits(want...), iocHits(result))
+
+	// Trần dòng nhỏ hơn số cặp nhân năm thì mỗi cặp vẫn được một sự kiện trước khi cặp nào được
+	// sự kiện thứ hai.
+	pairs := map[string]bool{}
+	for _, m := range lab.scanIocs(t, slice, 3, iocs).Matches {
+		pairs[m.Entity] = true
+	}
+	require.Len(t, pairs, 3)
+}
+
+// Đọc gọn khi một IoC khớp 200.000 sự kiện lớn phải chạy được bằng đúng tài khoản chỉ đọc của
+// Detection engine, trong trần bộ nhớ của nó: đọc gọn là mức cuối, lỗi ở đây thì luật đứng yên
+// (06.17 mục 5.4, 15).
+func TestIocScanCompactStaysWithinTheAccountMemory(t *testing.T) {
+	t.Parallel()
+	lab := newScanLab(t)
+	const noisy, quiet = "203.0.113.9", "198.51.100.7"
+	lab.queryAsAdmin(t, fmt.Sprintf(`INSERT INTO edr.events (event_id, agent_id, group_id, stream, record_seq, queue_epoch, time, received_at, class_uid, raw, ingest_time, expires_at)
+		SELECT lower(hex(SHA256(toString(number)))), '%s', '%s', 'TELEMETRY', number, '%s', '%s', '%s', 4001,
+		  '{"dst_endpoint":{"ip":"%s"},"process":{"cmd_line":"' || repeat('x', 4000) || '"}}', '%[7]s', '%[8]s' FROM numbers(200000)`,
+		lab.agent, lab.group, strings.Repeat("0", 32), formatStoreTime(lab.start), formatStoreTime(lab.start), noisy,
+		formatStoreTime(lab.start), formatStoreTime(lab.start.Add(24*time.Hour))))
+	rare := lab.event(t, 4001, 1, map[string]any{"dst_endpoint": map[string]any{"ip": quiet}}, nil)
+	lab.put(t, rare)
+	iocs := lab.stillValid(noisy, quiet)
+	for i := range 50_000 { // Danh sách đầy, như khi chạy thật.
+		iocs[fmt.Sprintf("%064x", i)] = lab.start.Add(24 * time.Hour)
+	}
+
+	slice := lab.second(0)
+	slice.Compact = true
+	result := lab.scanIocs(t, slice, 5000, iocs)
+
+	require.Empty(t, result.TooMany)
+	found := map[string]int{}
+	for _, m := range result.Matches {
+		found[m.Indicator]++
+	}
+	require.Equal(t, map[string]int{noisy: 5, quiet: 1}, found)
+	lab.queryAsAdmin(t, `SYSTEM FLUSH LOGS`)
+	t.Log("đọc gọn 200.000 sự kiện 4 KB (bộ nhớ, ms):", lab.queryAsAdmin(t, `SELECT formatReadableSize(max(memory_usage)), max(query_duration_ms)
+		FROM system.query_log WHERE user = 'edr_detection' AND type != 'QueryStart' FORMAT TSV`))
 }
