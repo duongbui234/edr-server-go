@@ -13,6 +13,8 @@ import {
 } from "../events/contracts";
 import { CountTable } from "../events/count-table";
 import { EventFilters } from "../events/filters";
+import { rangeSeconds, savedFilters, type SavedQuery } from "../events/saved";
+import { SavedQueries, SavedQueryDialog, useCanSaveQueries, type SavedAction } from "../events/saved-queries";
 import { machineTime } from "../machines/contracts";
 import { useCanWriteRules } from "../rules/access";
 
@@ -35,6 +37,9 @@ function eventFields(item: EventItem): [string, ReactNode][] {
 function EventList() {
   const { request } = useAuth();
   const canWriteRules = useCanWriteRules();
+  const canSaveQueries = useCanSaveQueries();
+  const [savedAction, setSavedAction] = useState<SavedAction | null>(null);
+  const [savedNotice, setSavedNotice] = useState("");
   const [params, setParams] = useSearchParams();
   const queryClient = useQueryClient();
   const filters = new URLSearchParams();
@@ -67,18 +72,39 @@ function EventList() {
   const first = list.data?.pages[0];
   const counts = first && "counts" in first ? first.counts : null;
   const problems = list.error instanceof ApiError ? list.error.problems : [];
-  const ruleQuery = ruleQueryFromSearch(filters);
+  // Câu đang xem, đã ghép bộ lọc bản cài và loại: dùng cho Tạo luật và Lưu.
+  const mergedQuery = ruleQueryFromSearch(filters);
+
+  // Mở một truy vấn đã lưu là tìm ngay với câu và khoảng giờ của nó. Chỉ thao tác thật
+  // của người dùng mới gia hạn phiên.
+  function openSaved(saved: SavedQuery, trusted: boolean) {
+    setSavedNotice("");
+    if (trusted) void request<void>("/auth/session/activity", { method: "POST" }).catch(() => {});
+    setParams(savedFilters(saved, Date.now()));
+  }
 
   return <section aria-labelledby="page-heading" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h1 id="page-heading" tabIndex={-1} className="page-title">Sự kiện</h1>
-      {canWriteRules && ruleQuery && !failed &&
-        <Link className={buttonVariants({ variant: "outline" })} to={`/rules/new?${new URLSearchParams({ query: ruleQuery })}`}>Tạo luật</Link>}
+      {mergedQuery && !failed && <div className="flex gap-2">
+        {canSaveQueries && <Button variant="outline" onClick={() => {
+          setSavedNotice("");
+          setSavedAction({
+            kind: "create", query: mergedQuery, range: rangeSeconds(filters, Date.now()),
+            basis: filters.get("time_basis") === "received" ? "received" : "event",
+          });
+        }}>Lưu</Button>}
+        {canWriteRules &&
+          <Link className={buttonVariants({ variant: "outline" })} to={`/rules/new?${new URLSearchParams({ query: mergedQuery })}`}>Tạo luật</Link>}
+      </div>}
     </div>
     <EventFilters key={params.toString()} params={params} problems={problems} onApply={(next) => {
       if (next.toString() === params.toString()) void queryClient.resetQueries({ queryKey });
       else setParams(next);
     }} />
+    <SavedQueries onOpen={openSaved} onAction={(action) => { setSavedNotice(""); setSavedAction(action); }} />
+    <SavedQueryDialog action={savedAction} onClose={() => setSavedAction(null)} onDone={setSavedNotice} />
+    <p role="status" className={savedNotice ? "text-sm text-primary" : "sr-only"}>{savedNotice}</p>
     {groupField && <p className="flex flex-wrap items-center gap-2 text-sm">
       <span>Đang xem nhóm <code>{groupField}</code>: {groupValue === null ? "không có trường này" : <code>{groupValue || "(rỗng)"}</code>}</span>
       <Link className="text-primary underline" to={{ pathname: "/events", search: table.toString() }}>Về bảng đếm</Link>

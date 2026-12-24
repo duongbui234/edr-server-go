@@ -37,6 +37,19 @@ service EventSearchService {
   // DEADLINE_EXCEEDED khi hết giờ trước khi tìm được phần nào, UNAVAILABLE khi kho
   // không trả lời, ảnh chụp phạm vi chặn thiếu hoặc không ghi được kiểm toán.
   rpc SearchEvents(SearchEventsRequest) returns (SearchEventsResponse);
+  // ListSavedQueries trả truy vấn đã lưu của người gọi và truy vấn người khác chia sẻ
+  // (LLD 9.9 mục 7). Lỗi: PERMISSION_DENIED; UNAVAILABLE khi Event Search không có
+  // PostgreSQL.
+  rpc ListSavedQueries(ListSavedQueriesRequest) returns (ListSavedQueriesResponse);
+  // SaveQuery lưu mới (query_id rỗng) hoặc sửa một truy vấn. Lỗi: INVALID_ARGUMENT khi
+  // tên, khoảng giờ hay mốc thời gian sai (câu không dịch được thì EVENT_QUERY_INVALID);
+  // PERMISSION_DENIED cho Read-only, hoặc sửa truy vấn chia sẻ của người khác mà không
+  // phải Administrator; NOT_FOUND khi không có hoặc là truy vấn riêng của người khác;
+  // ABORTED SAVED_QUERY_CHANGED; ALREADY_EXISTS SAVED_QUERY_NAME_TAKEN;
+  // FAILED_PRECONDITION SAVED_QUERY_LIMIT; UNAVAILABLE khi không ghi được kiểm toán.
+  rpc SaveQuery(SaveQueryRequest) returns (SaveQueryResponse);
+  // DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
+  rpc DeleteSavedQuery(DeleteSavedQueryRequest) returns (DeleteSavedQueryResponse);
 }
 
 // Một lượt đọc sự kiện. API Gateway điền actor và holds; truy vấn chọn một
@@ -160,6 +173,59 @@ message QueryProblem {
   uint32 length = 3; // Số byte của đoạn sai; 0 khi thiếu thứ gì đó ở cuối câu.
   string message = 4; // Câu giải thích tiếng Việt.
 }
+
+// Một truy vấn đã lưu (LLD 9.9 mục 7).
+message SavedQuery {
+  string query_id = 1; // Do Event Search cấp.
+  string owner_id = 2; // User ID của người lưu.
+  string owner_name = 3; // Tên đăng nhập lúc lưu, để hiện "của ai".
+  string name = 4; // Tên người dùng đặt, tối đa 100 ký tự.
+  string query = 5; // Câu pipe nguyên văn, mỗi lần chạy dịch lại.
+  uint32 range_seconds = 6; // Khoảng giờ tính lùi từ lúc chạy, 60 giây tới 30 ngày.
+  string time_basis = 7; // event hoặc received.
+  bool shared = 8; // Cả đội thấy và chạy được.
+  uint32 version = 9; // Tăng mỗi lần sửa; sửa hay xoá kèm số cũ thì bị từ chối.
+  google.protobuf.Timestamp updated_at = 10; // Lần lưu gần nhất.
+}
+
+// Yêu cầu danh sách truy vấn đã lưu.
+message ListSavedQueriesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người xem, do IAM xác nhận.
+}
+
+// Truy vấn của người gọi đứng trước, rồi truy vấn chia sẻ của người khác; trong mỗi
+// phần xếp theo tên.
+message ListSavedQueriesResponse {
+  repeated SavedQuery items = 1;
+  bool truncated = 2; // Danh sách quá lớn cho một phản hồi: còn truy vấn chia sẻ chưa gửi.
+}
+
+// Lưu mới hoặc sửa một truy vấn. Mọi trường nội dung được ghi đè khi sửa.
+message SaveQueryRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người lưu; username thành owner_name khi lưu mới.
+  string query_id = 2; // Rỗng là lưu mới.
+  uint32 version = 3; // Bản đang sửa; 0 khi lưu mới.
+  string name = 4; // Khoảng trắng hai đầu bị bỏ.
+  string query = 5; // Phải dịch được theo cú pháp của trang Sự kiện.
+  uint32 range_seconds = 6;
+  string time_basis = 7; // event hoặc received.
+  bool shared = 8;
+}
+
+// Truy vấn sau khi lưu.
+message SaveQueryResponse {
+  SavedQuery saved = 1;
+}
+
+// Xoá một truy vấn.
+message DeleteSavedQueryRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string query_id = 2;
+  uint32 version = 3; // Bản người xoá đang thấy.
+}
+
+// Đã xoá.
+message DeleteSavedQueryResponse {}
 
 // Yêu cầu chỉ mang danh tính đã kiểm; không có trường để truyền PromQL.
 message ReadCollectionRequest {

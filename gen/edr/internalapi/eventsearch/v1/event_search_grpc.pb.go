@@ -26,9 +26,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	EventSearchService_ReadEvents_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/ReadEvents"
-	EventSearchService_ReadCollection_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/ReadCollection"
-	EventSearchService_SearchEvents_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/SearchEvents"
+	EventSearchService_ReadEvents_FullMethodName       = "/edr.internal.eventsearch.v1.EventSearchService/ReadEvents"
+	EventSearchService_ReadCollection_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/ReadCollection"
+	EventSearchService_SearchEvents_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/SearchEvents"
+	EventSearchService_ListSavedQueries_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/ListSavedQueries"
+	EventSearchService_SaveQuery_FullMethodName        = "/edr.internal.eventsearch.v1.EventSearchService/SaveQuery"
+	EventSearchService_DeleteSavedQuery_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/DeleteSavedQuery"
 )
 
 // EventSearchServiceClient is the client API for EventSearchService service.
@@ -61,6 +64,19 @@ type EventSearchServiceClient interface {
 	// DEADLINE_EXCEEDED khi hết giờ trước khi tìm được phần nào, UNAVAILABLE khi kho
 	// không trả lời, ảnh chụp phạm vi chặn thiếu hoặc không ghi được kiểm toán.
 	SearchEvents(ctx context.Context, in *SearchEventsRequest, opts ...grpc.CallOption) (*SearchEventsResponse, error)
+	// ListSavedQueries trả truy vấn đã lưu của người gọi và truy vấn người khác chia sẻ
+	// (LLD 9.9 mục 7). Lỗi: PERMISSION_DENIED; UNAVAILABLE khi Event Search không có
+	// PostgreSQL.
+	ListSavedQueries(ctx context.Context, in *ListSavedQueriesRequest, opts ...grpc.CallOption) (*ListSavedQueriesResponse, error)
+	// SaveQuery lưu mới (query_id rỗng) hoặc sửa một truy vấn. Lỗi: INVALID_ARGUMENT khi
+	// tên, khoảng giờ hay mốc thời gian sai (câu không dịch được thì EVENT_QUERY_INVALID);
+	// PERMISSION_DENIED cho Read-only, hoặc sửa truy vấn chia sẻ của người khác mà không
+	// phải Administrator; NOT_FOUND khi không có hoặc là truy vấn riêng của người khác;
+	// ABORTED SAVED_QUERY_CHANGED; ALREADY_EXISTS SAVED_QUERY_NAME_TAKEN;
+	// FAILED_PRECONDITION SAVED_QUERY_LIMIT; UNAVAILABLE khi không ghi được kiểm toán.
+	SaveQuery(ctx context.Context, in *SaveQueryRequest, opts ...grpc.CallOption) (*SaveQueryResponse, error)
+	// DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
+	DeleteSavedQuery(ctx context.Context, in *DeleteSavedQueryRequest, opts ...grpc.CallOption) (*DeleteSavedQueryResponse, error)
 }
 
 type eventSearchServiceClient struct {
@@ -101,6 +117,36 @@ func (c *eventSearchServiceClient) SearchEvents(ctx context.Context, in *SearchE
 	return out, nil
 }
 
+func (c *eventSearchServiceClient) ListSavedQueries(ctx context.Context, in *ListSavedQueriesRequest, opts ...grpc.CallOption) (*ListSavedQueriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSavedQueriesResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_ListSavedQueries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) SaveQuery(ctx context.Context, in *SaveQueryRequest, opts ...grpc.CallOption) (*SaveQueryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SaveQueryResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_SaveQuery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) DeleteSavedQuery(ctx context.Context, in *DeleteSavedQueryRequest, opts ...grpc.CallOption) (*DeleteSavedQueryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteSavedQueryResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_DeleteSavedQuery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EventSearchServiceServer is the server API for EventSearchService service.
 // All implementations must embed UnimplementedEventSearchServiceServer
 // for forward compatibility.
@@ -131,6 +177,19 @@ type EventSearchServiceServer interface {
 	// DEADLINE_EXCEEDED khi hết giờ trước khi tìm được phần nào, UNAVAILABLE khi kho
 	// không trả lời, ảnh chụp phạm vi chặn thiếu hoặc không ghi được kiểm toán.
 	SearchEvents(context.Context, *SearchEventsRequest) (*SearchEventsResponse, error)
+	// ListSavedQueries trả truy vấn đã lưu của người gọi và truy vấn người khác chia sẻ
+	// (LLD 9.9 mục 7). Lỗi: PERMISSION_DENIED; UNAVAILABLE khi Event Search không có
+	// PostgreSQL.
+	ListSavedQueries(context.Context, *ListSavedQueriesRequest) (*ListSavedQueriesResponse, error)
+	// SaveQuery lưu mới (query_id rỗng) hoặc sửa một truy vấn. Lỗi: INVALID_ARGUMENT khi
+	// tên, khoảng giờ hay mốc thời gian sai (câu không dịch được thì EVENT_QUERY_INVALID);
+	// PERMISSION_DENIED cho Read-only, hoặc sửa truy vấn chia sẻ của người khác mà không
+	// phải Administrator; NOT_FOUND khi không có hoặc là truy vấn riêng của người khác;
+	// ABORTED SAVED_QUERY_CHANGED; ALREADY_EXISTS SAVED_QUERY_NAME_TAKEN;
+	// FAILED_PRECONDITION SAVED_QUERY_LIMIT; UNAVAILABLE khi không ghi được kiểm toán.
+	SaveQuery(context.Context, *SaveQueryRequest) (*SaveQueryResponse, error)
+	// DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
+	DeleteSavedQuery(context.Context, *DeleteSavedQueryRequest) (*DeleteSavedQueryResponse, error)
 	mustEmbedUnimplementedEventSearchServiceServer()
 }
 
@@ -149,6 +208,15 @@ func (UnimplementedEventSearchServiceServer) ReadCollection(context.Context, *Re
 }
 func (UnimplementedEventSearchServiceServer) SearchEvents(context.Context, *SearchEventsRequest) (*SearchEventsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SearchEvents not implemented")
+}
+func (UnimplementedEventSearchServiceServer) ListSavedQueries(context.Context, *ListSavedQueriesRequest) (*ListSavedQueriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListSavedQueries not implemented")
+}
+func (UnimplementedEventSearchServiceServer) SaveQuery(context.Context, *SaveQueryRequest) (*SaveQueryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SaveQuery not implemented")
+}
+func (UnimplementedEventSearchServiceServer) DeleteSavedQuery(context.Context, *DeleteSavedQueryRequest) (*DeleteSavedQueryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteSavedQuery not implemented")
 }
 func (UnimplementedEventSearchServiceServer) mustEmbedUnimplementedEventSearchServiceServer() {}
 func (UnimplementedEventSearchServiceServer) testEmbeddedByValue()                            {}
@@ -225,6 +293,60 @@ func _EventSearchService_SearchEvents_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EventSearchService_ListSavedQueries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListSavedQueriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).ListSavedQueries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_ListSavedQueries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).ListSavedQueries(ctx, req.(*ListSavedQueriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_SaveQuery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SaveQueryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).SaveQuery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_SaveQuery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).SaveQuery(ctx, req.(*SaveQueryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_DeleteSavedQuery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteSavedQueryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).DeleteSavedQuery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_DeleteSavedQuery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).DeleteSavedQuery(ctx, req.(*DeleteSavedQueryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EventSearchService_ServiceDesc is the grpc.ServiceDesc for EventSearchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -243,6 +365,18 @@ var EventSearchService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SearchEvents",
 			Handler:    _EventSearchService_SearchEvents_Handler,
+		},
+		{
+			MethodName: "ListSavedQueries",
+			Handler:    _EventSearchService_ListSavedQueries_Handler,
+		},
+		{
+			MethodName: "SaveQuery",
+			Handler:    _EventSearchService_SaveQuery_Handler,
+		},
+		{
+			MethodName: "DeleteSavedQuery",
+			Handler:    _EventSearchService_DeleteSavedQuery_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
