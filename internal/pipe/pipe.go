@@ -31,6 +31,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // MaxRunes là số ký tự nhiều nhất của một câu, cho cả luật lẫn trang Sự kiện (LLD
@@ -48,6 +49,9 @@ const (
 	// báo (LLD 06.16 mục 3.3). Câu đếm trả mọi sự kiện của cửa sổ, nên ngưỡng lớn hơn
 	// thì cảnh báo nào cũng chạm trần ngay lần đầu.
 	maxThreshold = 500
+	// maxSearchThreshold là N lớn nhất trên trang Sự kiện: đếm ở đó không sinh cảnh
+	// báo nên không cần trần của luật (LLD 9.9 mục 4).
+	maxSearchThreshold = 1_000_000_000
 )
 
 // ErrInvalid nằm trong mọi lỗi của Parse và Compile (so bằng errors.Is): câu truy
@@ -68,7 +72,7 @@ const (
 	CodeValueMissing     = "VALUE_MISSING"     // Thiếu giá trị, hoặc giá trị rỗng.
 	CodeValueInvalid     = "VALUE_INVALID"     // Giá trị sai kiểu của trường.
 	CodeStatsInvalid     = "STATS_INVALID"     // Phần sau dấu | sai văn phạm.
-	CodeThresholdInvalid = "THRESHOLD_INVALID" // N của where count ngoài 1 tới 500.
+	CodeThresholdInvalid = "THRESHOLD_INVALID" // N của where count ngoài trần của loại câu.
 	CodeTooComplex       = "QUERY_TOO_COMPLEX" // Quá nhiều điều kiện, hoặc lồng quá sâu.
 	CodeTooLong          = "QUERY_TOO_LONG"    // Dài quá MaxRunes ký tự.
 )
@@ -121,13 +125,14 @@ func (e *Error) Unwrap() error { return ErrInvalid }
 // Query là câu truy vấn đã phân tích và kiểm. Chỉ Parse tạo được giá trị dùng được.
 type Query struct {
 	where node        // Phần điều kiện. nil: chưa phân tích, Compile từ chối.
-	count *countStage // Phần sau dấu |. nil: câu của luật lọc.
+	count *countStage // Phần sau dấu |. nil: câu không đếm.
 }
 
-// countStage là cặp "stats count by … | where count …" của luật đếm.
+// countStage là phần "stats count by … [| where count …]" sau dấu |.
 type countStage struct {
 	by       string // Tên trường sau by, đã có trong danh mục.
-	moreThan int    // Cửa sổ khớp khi số sự kiện lớn hơn số này: "> 10" là 10, ">= 10" là 9.
+	moreThan int    // Nhóm khớp khi số sự kiện lớn hơn số này: "> 10" là 10, ">= 10" là 9. 0 khi không có where.
+	at       int    // Vị trí của dấu | đứng trước stats, tính bằng ký tự từ 0.
 }
 
 // GroupBy trả tên trường sau "stats count by", hoặc chuỗi rỗng khi câu là của luật
@@ -138,6 +143,24 @@ func (q Query) GroupBy() string {
 		return ""
 	}
 	return q.count.by
+}
+
+// MoreThan trả số mà số sự kiện của một nhóm phải vượt qua; 0 khi câu không có "where
+// count", tức mọi nhóm.
+func (q Query) MoreThan() int {
+	if q.count == nil {
+		return 0
+	}
+	return q.count.moreThan
+}
+
+// StatsProblem chỉ vào đoạn từ dấu | trước "stats" tới hết câu, để bên gọi báo vì sao
+// phần đếm chưa chạy được. Chỉ dùng khi GroupBy khác rỗng.
+//
+//   - query: chính câu đã đưa cho ParseSearch.
+//   - message: lý do bằng tiếng Việt.
+func (q Query) StatsProblem(query, message string) Problem {
+	return Problem{Pos: q.count.at, Len: utf8.RuneCountInString(query) - q.count.at, Code: CodeStatsInvalid, Message: message}
 }
 
 // Bind đưa một giá trị vào danh sách tham số của câu SQL và trả chỗ giữ của nó, ví
@@ -196,6 +219,15 @@ func Compile(q Query, entityFields []string, window time.Duration) (Program, err
 		p.entity = append(p.entity, f)
 	}
 	return p, nil
+}
+
+// CompileSearch dịch phần điều kiện của câu trang Sự kiện (ParseSearch), bỏ qua phần
+// đếm: bên tìm đếm bằng GroupingBy. Trả lỗi bọc ErrInvalid khi q chưa phân tích.
+func CompileSearch(q Query) (Program, error) {
+	if q.where == nil {
+		return Program{}, fmt.Errorf("%w: truy vấn chưa được phân tích", ErrInvalid)
+	}
+	return Program{where: q.where}, nil
 }
 
 // Counting trả cửa sổ đếm của chương trình và ngưỡng: một cửa sổ khớp khi có nhiều

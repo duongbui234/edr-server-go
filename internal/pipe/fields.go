@@ -129,6 +129,49 @@ func (f field) entity() string {
 	}
 }
 
+// maxGroupValue là số ký tự nhiều nhất của một giá trị đếm, bằng giá trị đối tượng
+// của cảnh báo đếm (LLD 9.9 mục 6).
+const maxGroupValue = 512
+
+// Grouping là cách đếm theo một trường sau "stats count by". Chỉ GroupingBy tạo được
+// giá trị dùng được.
+type Grouping struct{ field field }
+
+// GroupingBy trả cách đếm theo trường name. Trả lỗi bọc ErrInvalid khi name không có
+// trong danh mục: tên có thể do trình duyệt gửi lên khi mở một nhóm.
+func GroupingBy(name string) (Grouping, error) {
+	f, ok := fields[name]
+	if !ok {
+		return Grouping{}, fmt.Errorf("%w: không có trường %q", ErrInvalid, name)
+	}
+	return Grouping{f}, nil
+}
+
+// Value trả biểu thức String của giá trị đếm, NULL khi sự kiện không có trường này để
+// đếm được riêng. Cùng cách viết với trường gộp của luật đếm: chữ về chữ thường,
+// IPv4 ở dạng thường; chữ cắt ở maxGroupValue ký tự.
+func (g Grouping) Value() string {
+	switch g.field.kind {
+	case address:
+		return `replaceRegexpOne(toString(` + g.field.expr + `), '^::ffff:([0-9.]+)$', '\\1')`
+	case number:
+		return "toString(" + g.field.expr + ")"
+	default:
+		return "leftUTF8(lowerUTF8(" + g.field.expr + "), " + strconv.Itoa(maxGroupValue) + ")"
+	}
+}
+
+// Equals trả biểu thức 0 hoặc 1: giá trị đếm của dòng đúng bằng value; value nil là
+// "không có trường này". So bằng đúng biểu thức đã đếm, nên mở một nhóm thì ra đúng
+// các sự kiện của nhóm: dấu * trong giá trị không thành ký tự đại diện, giá trị bị
+// cắt vẫn khớp. value đi qua bind, không ghép vào SQL.
+func (g Grouping) Equals(bind Bind, value *string) string {
+	if value == nil {
+		return "isNull(" + g.Value() + ")"
+	}
+	return "ifNull(" + g.Value() + " = " + bind("String", *value) + ", 0)"
+}
+
 // compare kiểm phép và giá trị người dùng gõ rồi trả phép so của SQL.
 //
 //   - op:  "=", "!=", ">", "<", ">=" hoặc "<=".

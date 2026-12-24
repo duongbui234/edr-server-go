@@ -63,6 +63,37 @@ func TestParseReadsTheCountStage(t *testing.T) {
 	}
 }
 
+// Trang Sự kiện đếm được cả câu không có "where count" (mọi nhóm) và nhận N tới một tỷ,
+// còn luật vẫn đòi ngưỡng từ 1 tới 500 (LLD 9.9 mục 4).
+func TestParseSearchReadsTheCountStage(t *testing.T) {
+	for _, tt := range []struct {
+		text     string
+		groupBy  string
+		moreThan int
+	}{
+		{`class_uid=1007`, "", 0},
+		{`class_uid=1007 | stats count by process.name`, "process.name", 0},
+		{`class_uid=1007 | stats count by process.name | where count > 1000000000`, "process.name", 1_000_000_000},
+		{`class_uid=1007 | stats count by user.name | where count >= 3`, "user.name", 2},
+	} {
+		q, err := ParseSearch(tt.text)
+		require.NoError(t, err, tt.text)
+		require.Equal(t, tt.groupBy, q.GroupBy(), tt.text)
+		require.Equal(t, tt.moreThan, q.MoreThan(), tt.text)
+	}
+	for _, text := range []string{
+		`class_uid=1007 | stats count by process.name | where count > 1000000001`,
+		`class_uid=1007 | stats count by process.name |`,
+		`class_uid=1007 | stats count by process.name junk`,
+		`| stats count by process.name`,
+	} {
+		_, err := ParseSearch(text)
+		require.Error(t, err, text)
+	}
+	_, err := Parse(`class_uid=1007 | stats count by process.name`)
+	require.Error(t, err, "luật đếm vẫn phải có ngưỡng")
+}
+
 // Câu sai bị từ chối ngay lúc lưu, kèm vị trí để console gạch chân đúng chỗ. Vị trí
 // tính bằng ký tự, từ 0.
 func TestParseReportsWhereTheQueryIsWrong(t *testing.T) {
