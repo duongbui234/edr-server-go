@@ -154,12 +154,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		}
 	}
 	id.ObserveExpiry(ctx, rt.Log, rt.Metrics)
-	// Chỉ API Gateway được gửi danh tính đã kiểm và ảnh chụp phạm vi.
-	policy := mtls.RPCPolicy{
-		es.EventSearchService_ReadEvents_FullMethodName:     {mtls.APIGateway},
-		es.EventSearchService_ReadCollection_FullMethodName: {mtls.APIGateway},
-		es.EventSearchService_SearchEvents_FullMethodName:   {mtls.APIGateway},
-	}
+	policy := rpcPolicy()
 	srv := grpc.NewServer(
 		grpc.Creds(credentials.NewTLS(id.ServerTLS(mtls.APIGateway))),
 		grpc.UnaryInterceptor(policy.Unary()),
@@ -219,5 +214,18 @@ func auditLifecycle(action string) audit.Event {
 		EventType: "audit_lifecycle", ActorType: "system", ActorID: Name,
 		Action: action, ObjectType: "audit", ObjectID: Name,
 		Outcome: "success", RequestID: uuid.New(),
+	}
+}
+
+// rpcPolicy là bên được gọi từng RPC: chỉ API Gateway được gửi danh tính đã kiểm và ảnh
+// chụp phạm vi. RPC không có trong bảng bị từ chối.
+func rpcPolicy() mtls.RPCPolicy {
+	return mtls.RPCPolicy{
+		es.EventSearchService_ReadEvents_FullMethodName:       {mtls.APIGateway},
+		es.EventSearchService_ReadCollection_FullMethodName:   {mtls.APIGateway},
+		es.EventSearchService_SearchEvents_FullMethodName:     {mtls.APIGateway},
+		es.EventSearchService_ListSavedQueries_FullMethodName: {mtls.APIGateway},
+		es.EventSearchService_SaveQuery_FullMethodName:        {mtls.APIGateway},
+		es.EventSearchService_DeleteSavedQuery_FullMethodName: {mtls.APIGateway},
 	}
 }
