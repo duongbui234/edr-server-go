@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -314,7 +316,9 @@ func (g *gateway) listIocEntries(w http.ResponseWriter, r *http.Request, session
 }
 
 // singleValues đọc query của r, chỉ nhận các tên trong allowed, mỗi tên một giá trị không
-// rỗng. Trả false khi query sai dạng, có tên lạ, tên lặp hay giá trị rỗng.
+// rỗng. Trả false khi query sai dạng, có tên lạ, tên lặp, giá trị rỗng, không phải UTF-8 hay
+// chứa NUL: protobuf không mã hoá được chuỗi sai UTF-8 và PostgreSQL không nhận NUL, nên để
+// lọt thì người gọi nhận 503 thay vì 400.
 func singleValues(r *http.Request, allowed ...string) (url.Values, bool) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -326,7 +330,7 @@ func singleValues(r *http.Request, allowed ...string) (url.Values, bool) {
 		if !ok {
 			continue
 		}
-		if len(values) != 1 || values[0] == "" {
+		if len(values) != 1 || values[0] == "" || !utf8.ValidString(values[0]) || strings.ContainsRune(values[0], 0) {
 			return nil, false
 		}
 		known++

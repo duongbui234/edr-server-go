@@ -7,11 +7,16 @@ SET LOCAL lock_timeout = '5s';
 
 -- NULL cả ba với cảnh báo không phải của IoC. Cột mới không có mặc định nên không ghi lại bảng.
 -- Quyền của role runtime cấp theo cả bảng alert ở 00001 nên không cần GRANT thêm.
+-- Mọi ràng buộc đặt NOT VALID: PostgreSQL không quét bảng alert khi đang giữ khoá độc quyền. Dòng
+-- cũ đều NULL ở ba cột nên đã đúng sẵn, còn dòng ghi từ nay vẫn bị kiểm.
 ALTER TABLE alert
-  ADD COLUMN ioc_kind text CHECK (length(ioc_kind) BETWEEN 1 AND 16),    -- sha256, sha1, md5 hoặc ip.
-  ADD COLUMN ioc_value text CHECK (length(ioc_value) BETWEEN 1 AND 64),  -- Giá trị đã khớp.
-  ADD COLUMN ioc_lists text[] CHECK (cardinality(ioc_lists) <= 5),       -- Tên các danh sách có nó lúc khớp.
-  ADD CONSTRAINT alert_ioc_whole CHECK ((ioc_kind IS NULL) = (ioc_value IS NULL) AND (ioc_kind IS NULL) = (ioc_lists IS NULL));
+  ADD COLUMN ioc_kind text,     -- sha256, sha1, md5 hoặc ip.
+  ADD COLUMN ioc_value text,    -- Giá trị đã khớp.
+  ADD COLUMN ioc_lists text[],  -- Tên các danh sách có nó lúc khớp.
+  ADD CONSTRAINT alert_ioc_kind_check CHECK (length(ioc_kind) BETWEEN 1 AND 16) NOT VALID,
+  ADD CONSTRAINT alert_ioc_value_check CHECK (length(ioc_value) BETWEEN 1 AND 64) NOT VALID,
+  ADD CONSTRAINT alert_ioc_lists_check CHECK (cardinality(ioc_lists) <= 5) NOT VALID,
+  ADD CONSTRAINT alert_ioc_whole CHECK ((ioc_kind IS NULL) = (ioc_value IS NULL) AND (ioc_kind IS NULL) = (ioc_lists IS NULL)) NOT VALID;
 
 -- +goose Down
 SET LOCAL lock_timeout = '5s';

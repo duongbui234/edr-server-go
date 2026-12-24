@@ -872,6 +872,63 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     [[ "$(wc -l <<<"$file")" = 3 && "$(grep -c '"name":"certutil.exe"' <<<"$file")" = 3 ]]
   }
   check "tệp xuất JSON Lines có đúng ba sự kiện certutil (${certutil_job:-không tạo được việc})" eventually 60 certutil_exported
+
+  # Đối chiếu IoC (LLD 06.17 mục 11): Agent giả lập chạy một tệp, sau đó mã băm của tệp được
+  # nhập làm IoC. Đối chiếu lùi phải ra cảnh báo cho lần chạy cũ; một Máy khác chạy cùng tệp
+  # sau đó thì đối chiếu sự kiện mới ra cảnh báo.
+  ioc_rule="b3f1c8a2-6d4e-4f59-8a17-2c9e5d0b6f84" # ledger.IocRuleID: luật "Đối chiếu IoC" do seed tạo.
+  ioc_seed="$(date +%s)"                            # Mỗi lần smoke một mã băm mới.
+  # ioc_ran đăng ký một bản cài mới có tệp trạng thái tên $1, chạy tệp và in "agent_id mã_băm".
+  # Không in gì khi Agent không nhận Ack.
+  ioc_ran() {
+    local agent out
+    agent="$(certutil_agent "$1")" # Đăng ký bản cài như các ca certutil.
+    out="$(sim_state="${sim_state%.db}-$1.db" sim run-file -e EDR_AGENT_SIM_SEED="$ioc_seed" || true)"
+    if [[ "$out" =~ ^run-file\ agent_id=$agent\ sha256=([0-9a-f]{64})\ batches=1\ acked=1\ acked_seq=1$ ]]; then
+      echo "$agent ${BASH_REMATCH[1]}"
+    fi
+  }
+  # ioc_scanned_past đạt khi mốc của luật "Đối chiếu IoC" đã qua giờ ghi kho của sự kiện thuộc bản
+  # cài $1. Từ lúc đó lượt đối chiếu sự kiện mới không đọc lại nó, nên cảnh báo cho nó chỉ đến
+  # được từ đối chiếu lùi.
+  ioc_scanned_past() {
+    local stored mark
+    stored="$(clickhouse_sql "SELECT toUnixTimestamp64Milli(max(ingest_time)) FROM edr.events WHERE agent_id = '$1' HAVING count() > 0")"
+    mark="$(psql_as detection_engine_migration "$EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD" edr_detection_engine \
+      "SELECT floor(extract(epoch FROM scan_from) * 1000)::bigint FROM scan_task WHERE rule_id = '$ioc_rule' AND kind = 'live'")"
+    [[ -n "$stored" && -n "$mark" ]] && ((mark > stored))
+  }
+  # ioc_alert_id in ID cảnh báo IoC của mã $ioc_hash trên bản cài $1; rỗng khi chưa có.
+  ioc_alert_id() {
+    psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+      "SELECT encode(alert_id, 'hex') FROM alert WHERE source = 'ioc' AND ioc_value = '$ioc_hash' AND entity_value LIKE '%$1%'"
+  }
+  # ioc_alerted đạt khi bản cài $1 có cảnh báo IoC, và API chi tiết trả đúng loại, giá trị cùng tên
+  # danh sách của nó.
+  ioc_alerted() {
+    local id
+    id="$(ioc_alert_id "$1")"
+    [[ "$id" =~ ^[0-9a-f]{64}$ ]] &&
+      console_curl -b "$jar" "$console_base/api/v1/alerts/$id" |
+      grep -qF "\"ioc\":{\"kind\":\"sha256\",\"value\":\"$ioc_hash\",\"lists\":[\"smoke-$ioc_seed\"]}"
+  }
+
+  ioc_old="" ioc_hash=""
+  read -r ioc_old ioc_hash <<<"$(ioc_ran ioc-old)" || true
+  check "Agent giả lập chạy một tệp có mã băm và nhận Ack" test -n "$ioc_hash"
+  check "sự kiện đã vào kho và đối chiếu sự kiện mới đã đi qua nó" eventually 60 ioc_scanned_past "$ioc_old"
+  check "trước khi nhập: chưa có cảnh báo IoC cho mã này" test -z "$(ioc_alert_id "$ioc_old")"
+  check "nhập mã băm của tệp thành danh sách IoC qua HTTPS" grep -q '"committed":true' \
+    <(printf 'type,value,severity\nsha256,%s,high\n' "$ioc_hash" |
+      console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: text/csv' --data-binary @- \
+        "$console_base/api/v1/ioc/imports?list=smoke-$ioc_seed&file=smoke.csv&revision=0&dry_run=false")
+  check "đối chiếu lùi: lần chạy cũ thành cảnh báo IoC mang tên danh sách" eventually 90 ioc_alerted "$ioc_old"
+  ioc_new="" ioc_new_hash=""
+  read -r ioc_new ioc_new_hash <<<"$(ioc_ran ioc-new)" || true
+  check "Máy khác chạy cùng tệp và nhận Ack" test "$ioc_new_hash" = "$ioc_hash"
+  check "đối chiếu sự kiện mới: lần chạy sau cũng thành cảnh báo IoC" eventually 60 ioc_alerted "$ioc_new"
+  check "trang IoC cho thấy lần khớp gần nhất của mã" grep -qE '"last_match_at":"[0-9]' \
+    <(console_curl -b "$jar" "$console_base/api/v1/ioc/entries?value=$ioc_hash")
   # Kho gom (06.23 mục 8): thao tác thật của cả sáu nơi ghi phải hiện trên trang
   # Kiểm toán. Bản sao đi qua topic audit nên chờ. Alert Management chỉ ghi khi
   # đổi hay từ chối, nên mở một cảnh báo không có (404, ghi alert.read).

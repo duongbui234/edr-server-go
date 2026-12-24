@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="610" viewBox="0 0 1120 610" role="img" aria-labelledby="p3-kien-truc-title" aria-describedby="p3-kien-truc-desc">
+<title id="p3-kien-truc-title">EDR Server Phase 3 trong lab</title>
+<desc id="p3-kien-truc-desc">Trình duyệt gọi API Gateway; API Gateway kiểm phiên ở Identity &amp; Access rồi gọi Alert Management, Detection engine và Event Search. Agent giả lập gửi lô qua Agent Gateway vào Redpanda; Vector chuẩn hoá và ghi ClickHouse. Detection engine quét ClickHouse và gửi cảnh báo lên topic alert; Alert Management nhận và lưu. Bản ghi kiểm toán của các service đi qua topic audit về Identity &amp; Access.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:23px} .head {fill:var(--white);font-weight:700} .small {fill:var(--white);font-size:13px}
+  .sub {font-size:14px} .start {text-anchor:start}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:13px;font-weight:700}
+  .label {font-size:15px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p3-kien-truc-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1120" height="610" rx="14"/>
+<text x="560" y="36" class="heading">EDR Server Phase 3 trong lab</text>
+<rect x="40" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="140" y="88" class="head">Trình duyệt</text>
+<text x="140" y="107" class="small">Web Console</text>
+<rect x="300" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="400" y="88" class="head">API Gateway</text>
+<text x="400" y="107" class="small">phiên, quyền, nhóm</text>
+<rect x="560" y="62" width="200" height="60" rx="8" class="head-box"/>
+<text x="660" y="88" class="head">Identity &amp; Access</text>
+<text x="660" y="107" class="small">phiên, kho kiểm toán</text>
+<rect x="40" y="220" width="200" height="60" rx="8" class="head-box"/>
+<text x="140" y="246" class="head">Alert Management</text>
+<text x="140" y="265" class="small">cảnh báo, trạng thái</text>
+<rect x="300" y="220" width="200" height="60" rx="8" class="head-box"/>
+<text x="400" y="246" class="head">Detection engine</text>
+<text x="400" y="265" class="small">luật, IoC, sổ khớp</text>
+<rect x="560" y="220" width="200" height="60" rx="8" class="head-box"/>
+<text x="660" y="246" class="head">Event Search</text>
+<text x="660" y="265" class="small">tra cứu, xuất, cây</text>
+<rect x="840" y="220" width="200" height="60" rx="8" class="note-box"/>
+<text x="940" y="246" class="">ClickHouse</text>
+<text x="940" y="265" class="sub">kho sự kiện</text>
+<rect x="40" y="370" width="720" height="58" rx="8" class="note-box"/>
+<text x="400" y="395" class="">Redpanda</text>
+<text x="400" y="414" class="sub">agent.events.raw · events.norm · alert · audit</text>
+<rect x="40" y="500" width="200" height="60" rx="8" class="note-box"/>
+<text x="140" y="526" class="">Agent giả lập</text>
+<text x="140" y="545" class="sub">đóng vai EDR Agent</text>
+<rect x="300" y="500" width="200" height="60" rx="8" class="head-box"/>
+<text x="400" y="526" class="head">Agent Gateway</text>
+<text x="400" y="545" class="small">nhận lô, trả Ack</text>
+<rect x="560" y="500" width="200" height="60" rx="8" class="head-box"/>
+<text x="660" y="526" class="head">Vector</text>
+<text x="660" y="545" class="small">chuẩn hoá, ghi kho</text>
+<path class="wire" d="M240 92 H298" marker-end="url(#p3-kien-truc-tip)"/>
+<path class="wire" d="M500 92 H558" marker-end="url(#p3-kien-truc-tip)"/>
+<path class="wire" d="M330 122 L170 216" marker-end="url(#p3-kien-truc-tip)"/>
+<path class="wire" d="M400 122 V216" marker-end="url(#p3-kien-truc-tip)"/>
+<path class="wire" d="M470 122 L630 216" marker-end="url(#p3-kien-truc-tip)"/>
+<text x="212" y="180" class="label">xem, đổi trạng thái</text>
+<text x="400" y="160" class="label">luật, IoC</text>
+<text x="590" y="180" class="label">sự kiện</text>
+<path class="wire" d="M760 250 H838" marker-end="url(#p3-kien-truc-tip)"/>
+<text x="800" y="240" class="label">đọc</text>
+<path class="wire" d="M450 220 V192 H900 V216" marker-end="url(#p3-kien-truc-tip)"/>
+<text x="805" y="184" class="label">quét mỗi giây</text>
+<path class="wire" d="M400 280 V366" marker-end="url(#p3-kien-truc-tip)"/>
+<text x="448" y="330" class="label">alert</text>
+<path class="wire" d="M140 370 V284" marker-end="url(#p3-kien-truc-tip)"/>
+<text x="188" y="330" class="label">alert</text>
+<path class="wire" d="M760 399 H792 V92 H764" marker-end="url(#p3-kien-truc-tip)"/>
+<text x="826" y="130" class="label">audit</text>
+<path class="wire" d="M240 530 H298" marker-end="url(#p3-kien-truc-tip)"/>
+<path class="wire" d="M400 500 V432" marker-end="url(#p3-kien-truc-tip)"/>
+<text x="464" y="470" class="label">events.raw</text>
+<path class="wire" d="M660 432 V496" marker-start="url(#p3-kien-truc-tip)" marker-end="url(#p3-kien-truc-tip)"/>
+<text x="735" y="470" class="label">events.norm</text>
+<path class="wire" d="M760 530 H940 V284" marker-end="url(#p3-kien-truc-tip)"/>
+<text x="860" y="520" class="label">ghi kho</text>
+<text x="560" y="590" class="sub">Mỗi service có database PostgreSQL riêng. Bản ghi kiểm toán đi từ outbox của từng service qua topic audit.</text>
+</svg>
