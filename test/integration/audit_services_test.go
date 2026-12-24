@@ -22,6 +22,7 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
+	"github.com/duongbui234/edr-server-go/internal/detectionengine"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -47,9 +48,10 @@ func TestDetectionEngineSendsAuditCopies(t *testing.T) {
 		message := read(time.Until(deadline))
 		require.NotNil(t, message, "bản ghi của Detection engine không lên topic audit")
 		if string(message.Key) == id.String() {
-			return
+			break
 		}
 	}
+	readAuditMarks(t, eventBrokers[0], detectionengine.Name)(30 * time.Second)
 }
 
 // TestEventSearchRunSendsAuditCopies: Redpanda không tới được thì dịch vụ vẫn
@@ -90,6 +92,7 @@ func TestEventSearchRunSendsAuditCopies(t *testing.T) {
 		actions[record.Action]++
 	}
 	require.Equal(t, map[string]int{"audit.enable": 2, "audit.disable": 1}, actions)
+	readAuditMarks(t, broker, eventsearch.Name)(30 * time.Second)
 	stop()
 }
 

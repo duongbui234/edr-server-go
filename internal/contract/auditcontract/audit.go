@@ -1,6 +1,6 @@
-// Package auditcontract là khuôn bản tin trên topic audit (06.23 mục 8.2): mỗi
-// bản tin là một bản sao của một dòng audit_events, do nơi ghi gửi để Identity
-// & Access đưa vào kho gom (ADR 0014).
+// Package auditcontract là khuôn bản tin trên topic audit (06.23 mục 8.2): bản
+// sao của một dòng audit_events do nơi ghi gửi để Identity & Access đưa vào kho
+// gom (ADR 0014), hoặc mốc đầy đủ của nơi đó (mục 8.5).
 package auditcontract
 
 import (
@@ -26,6 +26,8 @@ const (
 	HeaderKind = "edr-audit-kind"
 	// KindRecord là bản sao của một bản ghi kiểm toán, key là ID bản ghi.
 	KindRecord = "record"
+	// KindWatermark là mốc đầy đủ của một nơi gửi, key là tên nơi đó.
+	KindWatermark = "watermark"
 	// ArchiveGroup là consumer group của Identity & Access. ACL của Redpanda chỉ
 	// cho danh tính identity-access dùng đúng tên này.
 	ArchiveGroup = "edr-identity-access-audit-v1"
@@ -44,6 +46,21 @@ const (
 // senders là các giá trị service được gửi qua topic. identity-access không có
 // trong danh sách: bản ghi của nó vào thẳng kho gom bằng trigger.
 var senders = []string{mtls.AgentManagement, mtls.DetectionEngine, mtls.AlertManagement, mtls.EventSearch, DLQService}
+
+// watermarkServices là các nơi gửi mốc đầy đủ: những nơi có vòng gửi chạy nền,
+// theo thứ tự hiện trên trang. edr-dlq chỉ gửi khi chạy lệnh nên không có mốc;
+// bản ghi của identity-access vào thẳng kho gom nên luôn đầy đủ.
+var watermarkServices = []string{mtls.AgentManagement, mtls.AlertManagement, mtls.DetectionEngine, mtls.EventSearch}
+
+// WatermarkServices trả bản sao danh sách các nơi gửi mốc đầy đủ.
+func WatermarkServices() []string { return slices.Clone(watermarkServices) }
+
+// Watermark là thân bản tin watermark. Cả hai mốc là đồng hồ của database nơi gửi.
+type Watermark struct {
+	Service       string    `json:"service"`        // Nơi gửi.
+	AsOf          time.Time `json:"as_of"`          // Lúc tính mốc.
+	CompleteUntil time.Time `json:"complete_until"` // Mọi bản ghi xếp hàng trước mốc này đã lên topic.
+}
 
 // Record là thân bản tin record: đúng các cột của audit_events, do PostgreSQL
 // dựng bằng to_jsonb. Trường con trỏ là cột có thể NULL. Khoá JSON lạ được bỏ
@@ -94,16 +111,59 @@ func NewRecord(id uuid.UUID, body []byte) *kgo.Record {
 	}
 }
 
-// Decode đọc một bản tin record và kiểm các trường bắt buộc. Mọi lỗi trả về là
-// *RecordError.
-func Decode(message *kgo.Record) (Record, error) {
+// NewWatermark trả hàm dựng bản tin watermark của service, cho vòng gửi ở
+// platform, vốn không được import contract. Hàm đó nhận giờ tính mốc asOf và
+// mốc completeUntil, đều theo đồng hồ database; trả lỗi khi một giờ không viết
+// được thành JSON.
+func NewWatermark(service string) func(asOf, completeUntil time.Time) (*kgo.Record, error) {
+	return func(asOf, completeUntil time.Time) (*kgo.Record, error) {
+		body, err := json.Marshal(Watermark{Service: service, AsOf: asOf, CompleteUntil: completeUntil})
+		if err != nil {
+			return nil, fmt.Errorf("dựng mốc đầy đủ: %w", err)
+		}
+		return &kgo.Record{
+			Topic:   Topic,
+			Key:     []byte(service),
+			Value:   body,
+			Headers: []kgo.RecordHeader{{Key: HeaderKind, Value: []byte(KindWatermark)}},
+		}, nil
+	}
+}
+
+// Kind trả giá trị header loại của bản tin, rỗng khi thiếu header.
+func Kind(message *kgo.Record) string {
 	kind := ""
 	for _, header := range message.Headers {
 		if header.Key == HeaderKind {
 			kind = string(header.Value)
 		}
 	}
-	if kind != KindRecord {
+	return kind
+}
+
+// DecodeWatermark đọc một bản tin watermark và kiểm các trường bắt buộc. Mọi
+// lỗi trả về là *RecordError.
+func DecodeWatermark(message *kgo.Record) (Watermark, error) {
+	if kind := Kind(message); kind != KindWatermark {
+		return Watermark{}, &RecordError{Code: CodeKind, Err: fmt.Errorf("header %s là %q", HeaderKind, kind)}
+	}
+	var out Watermark
+	if err := json.Unmarshal(message.Value, &out); err != nil {
+		return Watermark{}, &RecordError{Code: CodeJSON, Err: err}
+	}
+	if out.Service == "" || out.AsOf.IsZero() || out.CompleteUntil.IsZero() {
+		return Watermark{}, &RecordError{Code: CodeField, Err: errors.New("thiếu trường bắt buộc")}
+	}
+	if !slices.Contains(watermarkServices, out.Service) {
+		return Watermark{}, &RecordError{Code: CodeService, Err: errors.New("service không được gửi mốc")}
+	}
+	return out, nil
+}
+
+// Decode đọc một bản tin record và kiểm các trường bắt buộc. Mọi lỗi trả về là
+// *RecordError.
+func Decode(message *kgo.Record) (Record, error) {
+	if kind := Kind(message); kind != KindRecord {
 		return Record{}, &RecordError{Code: CodeKind, Err: fmt.Errorf("header %s là %q", HeaderKind, kind)}
 	}
 	var out Record

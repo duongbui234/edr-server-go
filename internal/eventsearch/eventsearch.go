@@ -115,7 +115,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 			return fmt.Errorf("cấu hình gửi kiểm toán: %w", err)
 		}
 		defer producer.Close() // Chạy sau khi vòng gửi đã dừng (defer đăng ký sau chạy trước).
-		auditCopies, err = audit.NewSender(db, producer, auditcontract.NewRecord, rt.Log, rt.Metrics)
+		auditCopies, err = audit.NewSender(db, producer, auditcontract.NewRecord, auditcontract.NewWatermark(Name), rt.Log, rt.Metrics)
 		if err != nil {
 			return err
 		}

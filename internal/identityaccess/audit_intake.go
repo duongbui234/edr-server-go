@@ -38,15 +38,18 @@ type AuditIntakeOptions struct {
 	LeaveTimeout time.Duration         // Hạn báo offset và rời group lúc dừng, suy từ EDR_SHUTDOWN_TIMEOUT.
 	Log          *slog.Logger          // Log vận hành. Không bao giờ nhận nội dung bản tin.
 	Metrics      prometheus.Registerer // Nơi đăng ký số đo của việc nhận bản tin.
+	Now          func() time.Time      // Đồng hồ ghi giờ nhận mốc; cùng đồng hồ với trang, để xét nơi đang trễ.
 }
 
-// AuditIntake đọc topic audit và thêm từng bản sao vào kho gom (06.23 mục 8.6).
+// AuditIntake đọc topic audit, thêm từng bản sao vào kho gom (06.23 mục 8.6) và
+// giữ mốc đầy đủ mới nhất của từng nơi gửi (mục 8.5).
 // Offset chỉ được báo sau khi PostgreSQL đã commit, nên không bản ghi nào mất;
 // đọc lại thì khoá chính của kho gom bỏ bản trùng.
 type AuditIntake struct {
-	db       *sql.DB       // Role runtime: chỉ thêm vào audit_archive và audit_archive_reject.
-	opts     []kgo.Opt     // Cấu hình Kafka đã kiểm, dùng lại mỗi lần vào group.
-	leave    time.Duration // Hạn rời group lúc dừng.
+	db       *sql.DB          // Role runtime: thêm vào audit_archive, audit_archive_reject; thay mốc ở audit_source.
+	now      func() time.Time // Ghi giờ nhận mốc.
+	opts     []kgo.Opt        // Cấu hình Kafka đã kiểm, dùng lại mỗi lần vào group.
+	leave    time.Duration    // Hạn rời group lúc dừng.
 	log      *slog.Logger
 	stored   prometheus.Counter // Bản tin đã nằm trong kho gom.
 	rejected prometheus.Counter // Bản tin vào audit_archive_reject.
@@ -59,14 +62,14 @@ type AuditIntake struct {
 //   - db:   pool role runtime của Identity & Access.
 //   - opts: địa chỉ, danh tính, hạn dừng, log và metric.
 //
-// Trả lỗi khi thiếu broker, topic, group hay hạn dừng, tuỳ chọn Kafka mâu
+// Trả lỗi khi thiếu broker, topic, group, hạn dừng hay đồng hồ, tuỳ chọn Kafka mâu
 // thuẫn, hoặc một số đo đã đăng ký, để cấu hình sai lộ ra lúc khởi động.
 func NewAuditIntake(db *sql.DB, opts AuditIntakeOptions) (*AuditIntake, error) {
-	if len(opts.Brokers) == 0 || opts.Topic == "" || opts.Group == "" || opts.LeaveTimeout <= 0 {
-		return nil, errors.New("cấu hình đọc kiểm toán thiếu broker, topic, group hoặc hạn dừng")
+	if len(opts.Brokers) == 0 || opts.Topic == "" || opts.Group == "" || opts.LeaveTimeout <= 0 || opts.Now == nil {
+		return nil, errors.New("cấu hình đọc kiểm toán thiếu broker, topic, group, hạn dừng hoặc đồng hồ")
 	}
 	a := &AuditIntake{
-		db: db, leave: opts.LeaveTimeout, log: opts.Log,
+		db: db, now: opts.Now, leave: opts.LeaveTimeout, log: opts.Log,
 		stored: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "edr_audit_archive_records_total",
 			Help: "Số bản tin topic audit đã nằm trong kho gom, kể cả bản gửi lại.",
@@ -165,12 +168,25 @@ func (a *AuditIntake) consume(ctx context.Context) error {
 	}
 }
 
-// handle đưa một bản tin vào kho gom, hoặc vào audit_archive_reject khi bản tin
-// không bao giờ vào được. Lỗi tạm thời của PostgreSQL thử lại không giới hạn:
+// handle đưa một bản tin vào kho gom hoặc thay mốc đầy đủ; bản tin không bao giờ
+// vào được thì đưa vào audit_archive_reject. Lỗi tạm thời của PostgreSQL thử lại không giới hạn:
 // bỏ qua là mất bản sao (ngoại lệ đã chốt ở CODING_STANDARDS.md, "Thử lại có
 // giới hạn"). Chỉ trả lỗi khi ctx bị huỷ.
 func (a *AuditIntake) handle(ctx context.Context, message *kgo.Record) error {
-	record, err := auditcontract.Decode(message)
+	var (
+		write func(context.Context) error // Việc ghi của bản tin đúng khuôn.
+		err   error
+	)
+	counted := false // Chỉ bản sao kiểm toán được đếm là đã vào kho gom.
+	if auditcontract.Kind(message) == auditcontract.KindWatermark {
+		var mark auditcontract.Watermark
+		mark, err = auditcontract.DecodeWatermark(message)
+		write = func(ctx context.Context) error { return a.mark(ctx, mark) }
+	} else {
+		var record auditcontract.Record
+		record, err = auditcontract.Decode(message) // Loại lạ hay thiếu header cũng bị từ chối ở đây.
+		write, counted = func(ctx context.Context) error { return a.archive(ctx, record) }, true
+	}
 	code := "" // Khác rỗng nghĩa là bản tin phải vào audit_archive_reject.
 	if err != nil {
 		code = auditcontract.CodeJSON
@@ -181,7 +197,7 @@ func (a *AuditIntake) handle(ctx context.Context, message *kgo.Record) error {
 	for delay := auditFirstRetry; ; delay = min(2*delay, auditMaxRetry) {
 		attempt, cancel := context.WithTimeout(ctx, auditAttemptTimeout)
 		if code == "" {
-			err = a.archive(attempt, record)
+			err = write(attempt)
 			if pg, ok := errors.AsType[*pgconn.PgError](err); ok &&
 				(strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23")) {
 				// Lớp 22 và 23 là lỗi dữ liệu: thử lại không giúp gì. Chỉ ghi mã,
@@ -196,7 +212,9 @@ func (a *AuditIntake) handle(ctx context.Context, message *kgo.Record) error {
 		cancel()
 		switch {
 		case err == nil && code == "":
-			a.stored.Inc()
+			if counted {
+				a.stored.Inc()
+			}
 			return nil
 		case err == nil:
 			a.rejected.Inc()
@@ -228,6 +246,19 @@ func (a *AuditIntake) archive(ctx context.Context, r auditcontract.Record) error
 		r.ID, r.OccurredAt, r.Service, r.EventType, r.ActorType, r.ActorID, r.ActorIP, r.AgentID,
 		r.Action, r.ObjectType, r.ObjectID, r.Outcome, r.ReasonCode, r.OperationReason, r.RequestID, details); err != nil {
 		return fmt.Errorf("ghi kho gom kiểm toán: %w", err)
+	}
+	return nil
+}
+
+// mark thay mốc đầy đủ của một nơi gửi bằng mốc vừa nhận. Bản tin mốc trong một
+// partition tới theo thứ tự, nên đọc lại cả topic kết thúc ở mốc mới nhất.
+func (a *AuditIntake) mark(ctx context.Context, m auditcontract.Watermark) error {
+	if _, err := a.db.ExecContext(ctx, `
+		INSERT INTO audit_source (service, complete_until, as_of, received_at) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (service) DO UPDATE
+		SET complete_until = EXCLUDED.complete_until, as_of = EXCLUDED.as_of, received_at = EXCLUDED.received_at`,
+		m.Service, m.CompleteUntil, m.AsOf, a.now()); err != nil {
+		return fmt.Errorf("ghi mốc đầy đủ: %w", err)
 	}
 	return nil
 }

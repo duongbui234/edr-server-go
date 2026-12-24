@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import {
-  auditActor, auditErrorMessage, auditListPath, auditPageSchema, outcomeLabels, serviceLabels, type AuditRecord,
+  auditActor, auditErrorMessage, auditListPath, auditPageSchema, outcomeLabels, serviceLabels, type AuditPage as AuditData,
+  type AuditRecord,
 } from "../audit/contracts";
 import { AuditFilters } from "../audit/filters";
 import { useSessionActivity } from "../auth/activity";
@@ -53,6 +54,31 @@ function RecordDetail({ record }: { record: AuditRecord }) {
   </div>;
 }
 
+const serviceName = (service: string) => serviceLabels[service] ?? service;
+
+// Dữ liệu đầy đủ tới lúc nào và nơi nào đang trễ (06.23 mục 8.5): không thấy bản ghi sau mốc chưa có nghĩa
+// là không có. Bản ghi của công cụ DLQ không nằm trong mốc nên nói riêng.
+function Completeness({ page }: { page: AuditData }) {
+  const late = page.sources.filter((source) => source.stale);
+  const missing = page.sources.filter((source) => source.complete_until === null);
+  return <div className="space-y-2">
+    <p className="text-sm">
+      <span className="font-semibold">
+        Đầy đủ tới: {page.complete_until
+          ? <time dateTime={page.complete_until}>{formatTime(page.complete_until)}</time>
+          : "chưa xác định"}
+      </span>
+      <span className="block text-muted-foreground">Bản ghi của công cụ DLQ tới sau mỗi lần chạy lệnh, không tính trong mốc này.</span>
+    </p>
+    {(late.length > 0 || missing.length > 0) && <FormAlert>
+      {late.length > 0 && <>Đang trễ: {late.map((source) => `${serviceName(source.service)} (đầy đủ tới ${
+        source.complete_until ? formatTime(source.complete_until) : "chưa xác định"})`).join(", ")}. </>}
+      {missing.length > 0 && <>Chưa nhận mốc: {missing.map((source) => serviceName(source.service)).join(", ")}. </>}
+      Nhật ký có thể còn thiếu bản ghi mới của những nơi này.
+    </FormAlert>}
+  </div>;
+}
+
 // Bảng nhật ký theo bộ lọc trên URL, mới nhất trước. Mỗi lượt đọc được ghi kiểm toán, nên trang không tự làm
 // mới: chỉ đọc khi mở, khi đổi bộ lọc và khi người dùng bấm.
 function AuditLog() {
@@ -74,6 +100,8 @@ function AuditLog() {
   // Bị từ chối (4xx) thì bỏ phần đã đọc: quyền có thể vừa bị rút.
   const items = showsOldData(list.error) ? list.data?.pages.flatMap((page) => page.items) : undefined;
   const rejected = items ? (list.data?.pages.at(-1)?.rejected_count ?? 0) : 0; // Số mới nhất đã đọc.
+  // Mốc của trang đầu: các dòng mới nhất đang hiện được đọc lúc đó, tải thêm trang cũ hơn không làm chúng mới hơn.
+  const newest = items ? list.data?.pages[0] : undefined;
 
   // Đổi bộ lọc thì đưa tiêu điểm về đầu danh sách mới cho người dùng bàn phím.
   useEffect(() => {
@@ -116,6 +144,7 @@ function AuditLog() {
       <Button variant="outline" onClick={refresh}><RefreshCw aria-hidden="true" />Làm mới</Button>
     </div>
     <AuditFilters params={params} onApply={apply} />
+    {newest && <Completeness page={newest} />}
     {rejected > 0 && <FormAlert>
       Kho gom đã từ chối {number.format(rejected)} bản tin kiểm toán, nên nhật ký có thể thiếu bản ghi. Cần người vận hành kiểm tra.
     </FormAlert>}
@@ -143,7 +172,7 @@ function AuditLog() {
                   <span className={item.outcome === "failure" ? "font-semibold text-destructive" : undefined}>{outcomeLabels[item.outcome]}</span>
                   {item.reason_code && <span className="block text-xs text-muted-foreground wrap-anywhere">{item.reason_code}</span>}
                 </td>
-                <td className="px-3 py-2.5">{serviceLabels[item.service] ?? item.service}</td>
+                <td className="px-3 py-2.5">{serviceName(item.service)}</td>
                 <td className="px-3 py-2.5">
                   <Button variant="outline" aria-expanded={open} aria-controls={open ? `audit-${item.id}` : undefined} onClick={() => toggle(item.id)}>
                     {/* Tên đủ để trình đọc màn hình phân biệt các nút giống nhau. */}
