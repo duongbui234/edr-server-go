@@ -68,7 +68,7 @@
 
 **Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [06.23 mục 8](23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4) đã duyệt (người dùng, 24/12/2026): Detection engine gửi bản sao bản ghi kiểm toán của nó lên topic `audit`. Sửa theo: mục 12. Chưa sửa theo: không có.
 
-**Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): văn phạm đầy đủ của `internal/pipe` nay ở [LLD 9.9](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Mục 3.3 dẫn sang đó. Sửa theo: mục 3.3. Chưa sửa theo: không có.
+**Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): văn phạm đầy đủ của `internal/pipe` nay ở [LLD 9.9](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Mục 3.3 dẫn sang đó. (2) Mục 4.4: bí danh đối tượng mang tiền tố `obs_` vì migration kho `00003` thêm cột `file_path`. Sửa theo: mục 3.3, 4.4. Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -457,7 +457,7 @@ described AS (
       class_uid = 1006, JSONExtractRaw(raw, 'job', 'file'),
       class_uid = 2004, JSONExtractRaw(raw, 'evidences', 1, 'file'),
       JSONExtractRaw(raw, 'file')) AS file,
-    leftUTF8(JSONExtractString(file, 'path'), 512) AS file_path
+    leftUTF8(JSONExtractString(file, 'path'), 512) AS obs_file_path -- Tiền tố obs_: bí danh trùng tên cột sẽ che cột (LLD 9.9 mục 3).
   -- Cắt trước khi đọc JSON lấy đối tượng. {max} là M + 1, để phân biệt "đúng M" với "bị cắt".
   FROM (SELECT * FROM matched LIMIT {max:UInt32} BY rule_no)
 )

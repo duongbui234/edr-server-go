@@ -43,7 +43,8 @@ func inRaw(k kind, path string) field {
 
 // fields là danh mục trường. Chỉ những tên ở đây đi được vào SQL. Tên theo OCSF
 // v1.4.0 như Event normalize ghi (06.4 mục 3). Trường có cột riêng thì đọc cột,
-// nhanh hơn phân tích JSON nhiều lần.
+// nhanh hơn phân tích JSON nhiều lần. Tám cột của migration 00003 (LLD 9.9 mục 3)
+// cho đúng giá trị như đọc JSON; câu quét của internal/eventread phải mang chúng theo.
 var fields = map[string]field{
 	// Loại và kết quả của sự kiện, mọi sự kiện đều có.
 	"class_uid":    column(number, "class_uid"),
@@ -69,26 +70,26 @@ var fields = map[string]field{
 	"edr.windows_event_id": inRaw(number, "edr.windows_event_id"),
 
 	// Tiến trình.
-	"process.name":               inRaw(text, "process.name"),
-	"process.cmd_line":           inRaw(text, "process.cmd_line"),
-	"process.pid":                inRaw(number, "process.pid"),
-	"process.parent_process.pid": inRaw(number, "process.parent_process.pid"),
+	"process.name":               column(text, "process_name"),
+	"process.cmd_line":           column(text, "process_cmd_line"),
+	"process.pid":                column(number, "process_pid"),
+	"process.parent_process.pid": column(number, "parent_pid"),
 	"process.integrity_id":       inRaw(number, "process.integrity_id"),
-	"process.file.path":          inRaw(text, "process.file.path"),
+	"process.file.path":          column(text, "process_file_path"),
 	"process.user.name":          inRaw(text, "process.user.name"),
 	"process.user.uid":           inRaw(text, "process.user.uid"),
-	"actor.process.pid":          inRaw(number, "actor.process.pid"),
+	"actor.process.pid":          column(number, "actor_pid"),
 	"edr.signer_subject":         inRaw(text, "edr.signer_subject"),
 
 	// Tệp và DLL.
 	"file.name":        inRaw(text, "file.name"),
-	"file.path":        inRaw(text, "file.path"),
+	"file.path":        column(text, "file_path"),
 	"module.file.name": inRaw(text, "module.file.name"),
 	"module.file.path": inRaw(text, "module.file.path"),
 
 	// Kết nối mạng.
 	"src_endpoint.port":            inRaw(number, "src_endpoint.port"),
-	"dst_endpoint.ip":              inRaw(address, "dst_endpoint.ip"),
+	"dst_endpoint.ip":              column(address, "dst_ip"),
 	"dst_endpoint.port":            inRaw(number, "dst_endpoint.port"),
 	"connection_info.direction_id": inRaw(number, "connection_info.direction_id"),
 	"connection_info.protocol_num": inRaw(number, "connection_info.protocol_num"),

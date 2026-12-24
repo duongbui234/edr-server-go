@@ -201,16 +201,26 @@ func readRows[T any](ctx context.Context, s *Store, sql string, params map[strin
 	}
 }
 
+// searchColumns là tám cột MATERIALIZED của migration kho 00003 (LLD 9.9 mục 3) mà
+// internal/pipe đọc thay cho JSON. SELECT * không gồm cột MATERIALIZED, và mỗi bước
+// sau chỉ thấy cột mà bước trước chọn ra, nên eligibleSQL và carried (scan.go) đều
+// phải ghi tên chúng; thiếu thì kho từ chối câu với UNKNOWN_IDENTIFIER.
+var searchColumns = []string{
+	"process_name", "process_cmd_line", "process_file_path", "file_path",
+	"dst_ip", "process_pid", "parent_pid", "actor_pid",
+}
+
 // eligibleSQL loại khoá nguồn đang chặn trước khi xét hạn lưu. Gom khoảng theo
 // Agent/luồng để so từng dòng với đúng danh sách khoảng của nó. Mọi bước sau
-// chỉ dùng eligible, kể cả khi xét lại bản sao ngoài khoảng lọc của ứng viên.
-const eligibleSQL = `
+// chỉ dùng eligible, kể cả khi xét lại bản sao ngoài khoảng lọc của ứng viên. Kho chỉ
+// đọc cột nào câu ngoài cùng dùng, nên chọn thêm cột không làm câu khác chậm đi.
+var eligibleSQL = `
 WITH held AS (
     SELECT hold.1 AS agent_id, hold.2 AS stream, groupArray((hold.3, hold.4, hold.5)) AS ranges
     FROM (SELECT arrayJoin({holds:Array(Tuple(UUID, UInt8, String, Int64, Int64))}) AS hold)
     GROUP BY agent_id, stream
 ), eligible AS (
-    SELECT e.*
+    SELECT e.*, e.` + strings.Join(searchColumns, ", e.") + `
     FROM ` + eventstorecontract.Database + "." + eventstorecontract.Table + ` AS e
     LEFT JOIN held ON e.agent_id = held.agent_id AND toUInt8(e.stream) = held.stream
     WHERE NOT arrayExists(r -> (r.1 = '' OR r.1 = e.queue_epoch)
