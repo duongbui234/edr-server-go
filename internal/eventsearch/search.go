@@ -23,6 +23,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/pipe"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // Hai mốc của một lượt tìm, tính từ lúc nhận yêu cầu (LLD 9.9 mục 5.2). Phần còn lại
@@ -38,8 +39,24 @@ const searchAction = "events.search"
 // searchQuery là lượt tìm đã kiểm: bộ lọc dùng cho kho, câu đã dịch và bằng chứng.
 type searchQuery struct {
 	readQuery
-	Query string        `json:"query"` // Câu người dùng gõ; rỗng là mọi sự kiện.
-	where *pipe.Program // Câu đã dịch; nil khi câu rỗng.
+	Query  string                  `json:"query"`           // Câu người dùng gõ; rỗng là mọi sự kiện.
+	Group  *openedGroup            `json:"group,omitempty"` // Nhóm của bảng đếm đang mở.
+	where  *pipe.Program           // Câu đã dịch; nil khi câu rỗng.
+	bucket *eventread.BucketFilter // Điều kiện kho của Group; nil khi không mở nhóm.
+	count  *countBy                // Khác nil: trả bảng đếm thay cho danh sách.
+}
+
+// openedGroup là nhóm của bảng đếm mà người dùng mở, ghi vào bằng chứng.
+type openedGroup struct {
+	Field string  `json:"field"`
+	Value *string `json:"value"` // null là nhóm "không có trường này".
+}
+
+// countBy là phần "stats count by" của câu.
+type countBy struct {
+	field    string        // Tên trường sau by.
+	by       pipe.Grouping // Biểu thức đếm của trường đó.
+	moreThan int           // Chỉ giữ nhóm có nhiều hơn số này sự kiện; 0 là mọi nhóm.
 }
 
 // searchCursor mang khoá cuối đã xử lý xong, khoảng giờ của trang đầu và dấu vân tay
@@ -52,9 +69,11 @@ type searchCursor struct {
 	Filters string `json:"q"`            // Dấu vân tay; câu hay bộ lọc khác thì cursor không dùng được.
 }
 
-// SearchEvents tìm sự kiện bằng câu truy vấn trong phạm vi nhóm của actor. Trả dữ
-// liệu sau khi commit bằng chứng kiểm toán. Hết giờ sau khi đã tìm được một phần thì
-// trả trang với complete = false. Lỗi: như ReadEvents, thêm EVENT_QUERY_INVALID.
+// SearchEvents tìm hoặc đếm sự kiện bằng câu truy vấn trong phạm vi nhóm của actor.
+// Trả dữ liệu sau khi commit bằng chứng kiểm toán. Câu chỉ có điều kiện, hoặc kèm một
+// nhóm đang mở, trả danh sách; hết giờ sau khi đã tìm được một phần thì trang có
+// complete = false. Câu có stats trả bảng đếm; hết giờ thì là lỗi, không trả số dở.
+// Lỗi: như ReadEvents, thêm EVENT_QUERY_INVALID và EVENT_TOO_MANY_GROUPS.
 func (s *Server) SearchEvents(ctx context.Context, req *es.SearchEventsRequest) (*es.SearchEventsResponse, error) {
 	now := s.now().UTC().Truncate(time.Millisecond)
 	start := time.Now() // Hai mốc và hạn của ctx cùng theo đồng hồ thật.
@@ -87,23 +106,31 @@ func (s *Server) SearchEvents(ctx context.Context, req *es.SearchEventsRequest) 
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "không áp dụng được ảnh chụp phạm vi chặn")
 	}
-	basis := eventread.Occurred
+	filter := eventread.Filter{Agent: q.agent, ClassUID: q.ClassUID, From: *q.From, To: *q.To}
 	if q.TimeBasis == "received" {
-		basis = eventread.Received
+		filter.Basis = eventread.Received
+	}
+	if q.count != nil {
+		counts, err := countEvents(ctx, view, q, filter, start.Add(searchCancel))
+		if err != nil {
+			return nil, err
+		}
+		if err := s.auditSearch(ctx, userID, ip, now, q, len(counts.GetItems()), true); err != nil {
+			return nil, err
+		}
+		return &es.SearchEventsResponse{Result: &es.SearchEventsResponse_Counts{Counts: counts}}, nil
 	}
 	found, err := view.Search(ctx, eventread.SearchParams{
-		Filter:     eventread.Filter{Agent: q.agent, ClassUID: q.ClassUID, Basis: basis, From: *q.From, To: *q.To},
+		Filter:     filter,
 		Where:      q.where,
+		Bucket:     q.bucket,
 		After:      q.after,
 		Limit:      int(q.Limit),
 		NoNewSlice: start.Add(searchNoNewSlice),
 		Cancel:     start.Add(searchCancel),
 	})
 	if err != nil {
-		if ctx.Err() == context.DeadlineExceeded || errors.Is(err, eventread.ErrQueryTimeout) {
-			return nil, status.Error(codes.DeadlineExceeded, "tra cứu quá hạn")
-		}
-		return nil, status.Error(codes.Unavailable, "chưa đọc được kho sự kiện")
+		return nil, searchFailed(ctx, err)
 	}
 	page := &es.EventPage{Complete: found.Complete, SearchedTo: timestamppb.New(found.SearchedTo)}
 	for _, event := range found.Events {
@@ -114,15 +141,45 @@ func (s *Server) SearchEvents(ctx context.Context, req *es.SearchEventsRequest) 
 			return nil, status.Error(codes.Internal, "không tạo được cursor")
 		}
 	}
-	if s.audit != nil {
-		if err := s.recordSearch(ctx, userID, ip, now, q, page); err != nil {
-			if ctx.Err() == context.DeadlineExceeded {
-				return nil, status.Error(codes.DeadlineExceeded, "tra cứu quá hạn")
-			}
-			return nil, status.Error(codes.Unavailable, "chưa ghi được kiểm toán sự kiện")
-		}
+	if err := s.auditSearch(ctx, userID, ip, now, q, len(page.Items), page.Complete); err != nil {
+		return nil, err
 	}
 	return &es.SearchEventsResponse{Result: &es.SearchEventsResponse_Page{Page: page}}, nil
+}
+
+// searchFailed đổi lỗi đọc kho của lượt tìm hay đếm thành lỗi RPC. Lát đếm ngắn nhất
+// vẫn hết bộ nhớ cũng báo quá hạn: cách gỡ giống nhau là thu hẹp khoảng hoặc loại.
+func searchFailed(ctx context.Context, err error) error {
+	if ctx.Err() == context.DeadlineExceeded || errors.Is(err, eventread.ErrQueryTimeout) || errors.Is(err, eventread.ErrTooHeavy) {
+		return status.Error(codes.DeadlineExceeded, "tra cứu quá hạn")
+	}
+	return status.Error(codes.Unavailable, "chưa đọc được kho sự kiện")
+}
+
+// countEvents trả bảng đếm của câu có stats (LLD 9.9 mục 6): ngưỡng áp sau khi cộng
+// xong mọi lát, bảng giữ tối đa contract.MaxGroups nhóm lớn nhất.
+//
+// cancel là giờ kho phải dừng câu đang chạy. Trả lỗi RPC như searchFailed, hoặc
+// EVENT_TOO_MANY_GROUPS.
+func countEvents(ctx context.Context, view *eventread.View, q searchQuery, filter eventread.Filter, cancel time.Time) (*es.EventCounts, error) {
+	tally, err := view.Tally(ctx, eventread.TallyParams{Filter: filter, Where: q.where, Group: q.count.by, Cancel: cancel})
+	if errors.Is(err, eventread.ErrTooManyBuckets) {
+		return nil, rpcerr.New(codes.InvalidArgument, contract.Domain, contract.TooManyGroupsReason, "quá nhiều nhóm")
+	}
+	if err != nil {
+		return nil, searchFailed(ctx, err)
+	}
+	counts := &es.EventCounts{Field: q.count.field, TotalEvents: tally.Total, Missing: tally.Missing}
+	for _, bucket := range tally.Buckets {
+		if bucket.Count <= int64(q.count.moreThan) {
+			break // Nhóm xếp giảm dần, phần còn lại đều không đạt ngưỡng.
+		}
+		counts.TotalGroups++
+		if len(counts.Items) < contract.MaxGroups {
+			counts.Items = append(counts.Items, &es.EventCount{Value: bucket.Value, Count: bucket.Count})
+		}
+	}
+	return counts, nil
 }
 
 // newSearchQuery kiểm bộ lọc, cursor và câu truy vấn của req; now cho mặc định khoảng
@@ -143,8 +200,29 @@ func newSearchQuery(req *es.SearchEventsRequest, now time.Time) (searchQuery, er
 		return searchQuery{}, err
 	}
 	q := searchQuery{readQuery: filters, Query: req.GetQuery()}
-	if q.where, err = compileSearch(q.Query); err != nil {
+	parsed, where, err := compileSearch(q.Query)
+	if err != nil {
 		return searchQuery{}, err
+	}
+	q.where = where
+	if group := req.GetGroup(); group != nil {
+		by, err := pipe.GroupingBy(group.GetField())
+		if err != nil {
+			return searchQuery{}, invalid
+		}
+		q.Group = &openedGroup{Field: group.GetField(), Value: group.Value}
+		q.bucket = &eventread.BucketFilter{By: by, Value: group.Value}
+	} else if field := parsed.GroupBy(); field != "" {
+		if q.TimeBasis == "received" {
+			return searchQuery{}, invalidQuery(q.Query, []pipe.Problem{
+				parsed.StatsProblem(q.Query, "chỉ đếm được theo giờ phát sinh: đổi mốc thời gian sang giờ phát sinh"),
+			})
+		}
+		by, err := pipe.GroupingBy(field)
+		if err != nil || cursor != "" { // Bảng đếm không chia trang.
+			return searchQuery{}, invalid
+		}
+		q.count = &countBy{field: field, by: by, moreThan: parsed.MoreThan()}
 	}
 	if cursor != "" {
 		mark, err := q.fingerprint()
@@ -156,29 +234,25 @@ func newSearchQuery(req *es.SearchEventsRequest, now time.Time) (searchQuery, er
 	return q, nil
 }
 
-// compileSearch dịch câu của trang Sự kiện. Câu trống trả nil: mọi sự kiện. Câu sai
-// trả INVALID_ARGUMENT EVENT_QUERY_INVALID kèm một QueryProblem cho mỗi chỗ sai.
-func compileSearch(query string) (*pipe.Program, error) {
+// compileSearch phân tích câu của trang Sự kiện và dịch phần điều kiện. Câu trống trả
+// điều kiện nil: mọi sự kiện. Câu sai trả INVALID_ARGUMENT EVENT_QUERY_INVALID kèm một
+// QueryProblem cho mỗi chỗ sai.
+func compileSearch(query string) (pipe.Query, *pipe.Program, error) {
 	if strings.TrimSpace(query) == "" {
-		return nil, nil
+		return pipe.Query{}, nil, nil
 	}
-	parsed, err := pipe.Parse(query)
-	if bad, ok := errors.AsType[*pipe.Error](err); ok { // Parse chỉ trả *pipe.Error.
-		return nil, invalidQuery(query, bad.Problems)
+	parsed, err := pipe.ParseSearch(query)
+	if bad, ok := errors.AsType[*pipe.Error](err); ok { // ParseSearch chỉ trả *pipe.Error.
+		return pipe.Query{}, nil, invalidQuery(query, bad.Problems)
 	}
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "truy vấn không dùng được")
+		return pipe.Query{}, nil, status.Error(codes.InvalidArgument, "truy vấn không dùng được")
 	}
-	if parsed.GroupBy() != "" {
-		return nil, invalidQuery(query, []pipe.Problem{{
-			Pos: len([]rune(query)), Code: pipe.CodeStatsInvalid, Message: "trang này chưa đếm được: bỏ phần sau dấu |",
-		}})
-	}
-	program, err := pipe.Compile(parsed, nil, 0)
+	program, err := pipe.CompileSearch(parsed)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "truy vấn không dùng được")
+		return pipe.Query{}, nil, status.Error(codes.InvalidArgument, "truy vấn không dùng được")
 	}
-	return &program, nil
+	return parsed, &program, nil
 }
 
 // invalidQuery dựng lỗi của một câu sai, vị trí tính bằng byte của query.
@@ -201,10 +275,10 @@ func invalidQuery(query string, problems []pipe.Problem) error {
 	return full.Err()
 }
 
-// fingerprint là dấu vân tay của câu và các ô lọc, không gồm khoảng giờ (cursor giữ
-// riêng) và cỡ trang (đổi giữa các trang được).
+// fingerprint là dấu vân tay của câu, nhóm đang mở và các ô lọc, không gồm khoảng giờ
+// (cursor giữ riêng) và cỡ trang (đổi giữa các trang được).
 func (q searchQuery) fingerprint() (string, error) {
-	raw, err := json.Marshal([]any{q.Query, q.AgentID, q.ClassUID, q.TimeBasis})
+	raw, err := json.Marshal([]any{q.Query, q.AgentID, q.ClassUID, q.TimeBasis, q.Group})
 	if err != nil {
 		return "", err
 	}
@@ -228,21 +302,32 @@ func (q searchQuery) encodeSearchCursor(next eventread.Cursor) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
-// recordSearch ghi người tìm, câu, bộ lọc đã áp và số dòng trả. Lỗi commit trả về
-// trước lúc handler phát dữ liệu.
-func (s *Server) recordSearch(ctx context.Context, user uuid.UUID, ip netip.Addr, now time.Time, q searchQuery, page *es.EventPage) error {
+// auditSearch ghi người tìm, câu, bộ lọc đã áp và số dòng trả trước khi handler phát dữ
+// liệu. rows là số sự kiện của trang hay số nhóm của bảng đếm; complete false là hết
+// giờ trước khi tìm hết. Ghi lỗi thì trả lỗi RPC và không dòng nào được trả.
+func (s *Server) auditSearch(ctx context.Context, user uuid.UUID, ip netip.Addr, now time.Time, q searchQuery, rows int, complete bool) error {
+	if s.audit == nil {
+		return nil
+	}
 	details, err := json.Marshal(struct {
 		searchQuery
 		Rows     int  `json:"rows"`
-		Complete bool `json:"complete"` // false: hết giờ trước khi tìm hết.
-	}{searchQuery: q, Rows: len(page.GetItems()), Complete: page.GetComplete()})
-	if err != nil {
-		return err
+		Complete bool `json:"complete"`
+	}{searchQuery: q, Rows: rows, Complete: complete})
+	if err == nil {
+		err = s.audit.Record(ctx, s.db, audit.Event{
+			OccurredAt: now, EventType: "event_read", ActorType: "user", ActorID: user.String(), ActorIP: ip,
+			Action: searchAction, ObjectType: "event",
+			Outcome: "success", RequestID: requestID(ctx),
+			Details: details, // Câu, bộ lọc và số dòng; không có dữ liệu sự kiện.
+		})
 	}
-	return s.audit.Record(ctx, s.db, audit.Event{
-		OccurredAt: now, EventType: "event_read", ActorType: "user", ActorID: user.String(), ActorIP: ip,
-		Action: searchAction, ObjectType: "event",
-		Outcome: "success", RequestID: requestID(ctx),
-		Details: details, // Câu, bộ lọc và số dòng; không có dữ liệu sự kiện.
-	})
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() == context.DeadlineExceeded:
+		return status.Error(codes.DeadlineExceeded, "tra cứu quá hạn")
+	default:
+		return status.Error(codes.Unavailable, "chưa ghi được kiểm toán sự kiện")
+	}
 }

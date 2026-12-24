@@ -165,10 +165,10 @@ type searchCase struct {
 	needle bool // Câu process.cmd_line="*needle*"; false là câu trống.
 }
 
-// want tính tay kết quả theo đúng thứ tự của hợp đồng đọc (06.4 mục 5): bỏ dòng bị
-// chặn và hết hạn, chọn lần ghi đầu trên mọi nhóm, rồi mới áp nhóm, bộ lọc và câu;
-// mới nhất trước, cùng giờ thì ID lớn trước.
-func (d *searchData) want(t *testing.T, c searchCase) []string {
+// matched tính tay các sự kiện khớp theo hợp đồng đọc (06.4 mục 5): bỏ dòng bị chặn và
+// hết hạn, chọn lần ghi đầu trên mọi nhóm, rồi mới áp nhóm, bộ lọc và câu. Thứ tự
+// không xác định.
+func (d *searchData) matched(t *testing.T, c searchCase) []scanRow {
 	t.Helper()
 	expired := formatStoreTime(time.Now().Add(time.Minute))
 	first := map[string]scanRow{}
@@ -196,6 +196,20 @@ func (d *searchData) want(t *testing.T, c searchCase) []string {
 			continue
 		}
 		matched = append(matched, row)
+	}
+	return matched
+}
+
+// want là các sự kiện khớp theo đúng thứ tự danh sách: mới nhất trước, cùng giờ thì ID
+// lớn trước.
+func (d *searchData) want(t *testing.T, c searchCase) []string {
+	t.Helper()
+	matched := d.matched(t, c)
+	key := func(row scanRow) string {
+		if c.basis == eventread.Received {
+			return row.ReceivedAt
+		}
+		return row.Time
 	}
 	slices.SortFunc(matched, func(a, b scanRow) int {
 		return cmp.Or(strings.Compare(key(b), key(a)), strings.Compare(b.EventID, a.EventID))
@@ -431,13 +445,11 @@ func TestEventSearchSearchesByQuery(t *testing.T) {
 		require.Equal(t, codes.InvalidArgument, status.Code(err), name)
 	}
 
-	const counted = `process.name=a | stats count by src_endpoint.ip | where count > 1`
 	for _, tt := range []struct {
 		query, reason  string
 		offset, length uint32
 	}{
 		{query: `khong_co=1`, reason: "FIELD_UNKNOWN", offset: 0, length: 8},
-		{query: counted, reason: "STATS_INVALID", offset: uint32(len(counted))},
 		{query: `user.name="đỗ" AND class_uid=x`, reason: "VALUE_INVALID", offset: 32, length: 1}, // đ 2 byte, ỗ 3 byte.
 	} {
 		_, err := srv.SearchEvents(t.Context(), request(func(r *es.SearchEventsRequest) { r.Query = tt.query }))
