@@ -29,14 +29,20 @@ if exists(.scan_item) {
     if strip_whitespace(scan_id) == "" {
       error_code = "INVALID_SCAN_EVENT"
     }
-    # Scan Activity (Application Activity): Completed. Lab chưa gửi loại
-    # kích hoạt lần quét, nên type_id của đối tượng scan là Unknown.
+    # Scan Activity (Application Activity): Completed.
+    # Nguồn lần quét (LLD 9.3 mục 6.2): lệnh là 1 Manual, lịch là 2 Scheduled.
+    # Thiếu nguồn (Agent bản cũ) thì type_id là 0, Unknown.
+    scan_types = {"SCAN_SOURCE_COMMAND": 1, "SCAN_SOURCE_SCHEDULE": 2}
+    source = string(item.scan_report.source) ?? ""
     event = {
       "category_uid": 6, "class_uid": 6007, "activity_id": 2, "status_id": 1,
-      "scan": {"uid": scan_id, "type_id": 0},
+      "scan": {"uid": scan_id, "type_id": int(get(scan_types, [source]) ?? 0) ?? 0},
       "num_files": int(item.scan_report.num_files) ?? 0,
       "num_detections": int(item.scan_report.num_detections) ?? 0,
     }
+    # Mã lệnh chỉ có khi quét theo lệnh; bỏ trống thì không thêm trường.
+    command_id = string(item.scan_report.command_id) ?? ""
+    if command_id != "" { event.command_uid = command_id }
   } else if exists(item.quarantine_event) {
     quarantine = object(item.quarantine_event) ?? {}
     actions = {"ACTION_ISOLATE": 1, "ACTION_DELETE": 2, "ACTION_RESTORE": 3}
