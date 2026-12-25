@@ -4,16 +4,16 @@
 
 **Blocked by:** [02 · Agent giả lập luôn nghe trong khi vẫn gửi](02-agent-gia-lap-luon-nghe.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Tạo lệnh ghi lệnh và bản ghi kiểm toán trong một giao dịch. Kiểm toán lỗi thì không có lệnh.
-- [ ] Thông báo trên bus không mang nội dung lệnh. Gateway chỉ lấy được lệnh cho đúng cặp Agent và phiên đang giữ.
-- [ ] Agent ghi ID lệnh xuống đĩa trước khi xác nhận.
-- [ ] Xác nhận đi trên luồng riêng của kết quả lệnh, dùng cùng quy tắc giữ chỗ, mốc và `Ack` với các luồng khác. Topic `agent.cmdresult` được tạo và phân quyền như các topic đang có.
-- [ ] Bản tin kết quả lệnh sai hợp đồng, mã lệnh không có hoặc của Agent khác thì không làm nghẽn việc đọc các bản tin sau và có số đo. PostgreSQL dừng thì bên đọc chờ, không bỏ bản tin.
-- [ ] Máy có lệnh quét chưa kết thúc thì bấm lần nữa mở lệnh đang có. Hai người bấm cùng lúc chỉ tạo một lệnh.
-- [ ] Trang chi tiết lệnh tự làm mới khi lệnh chưa kết thúc. Có địa chỉ mở thẳng ngăn chi tiết của một Máy, để lệnh dẫn về Máy được.
-- [ ] Agent chưa khai hỗ trợ lệnh thì bị từ chối ngay, nêu tên Máy và lý do, kể cả khi Máy đang tắt.
-- [ ] Agent bản cũ nối vào server mới thì gửi sự kiện như trước và không nhận frame lạ. Gateway bản cũ bỏ qua loại thông báo mới.
-- [ ] Read-only xem được lệnh, không có nút quét, gọi thẳng API nhận 403. SOC Analyst giới hạn nhóm không tạo hay xem được lệnh của Máy ngoài nhóm.
-- [ ] Đổi cùng mã: khối Protobuf ở 06.1 và 06.11, `lab/mtls/uplink.proto`, `buf.yaml`, `scripts/proto-sync.sh` (thêm `agent_command.proto` của LLD 9.3), bảng RPC ở 06.23 mục 1.1. Phần chữ của các tài liệu này đã sửa ở ticket 01.
+- [x] Tạo lệnh ghi lệnh và bản ghi kiểm toán trong một giao dịch. Kiểm toán lỗi thì không có lệnh.
+- [x] Thông báo trên bus không mang nội dung lệnh. Gateway chỉ lấy được lệnh cho đúng cặp Agent và phiên đang giữ.
+- [x] Agent ghi ID lệnh xuống đĩa trước khi xác nhận.
+- [x] Xác nhận đi trên luồng riêng của kết quả lệnh, dùng cùng quy tắc giữ chỗ, mốc và `Ack` với các luồng khác. Topic `agent.cmdresult` được tạo và phân quyền như các topic đang có.
+- [x] Bản tin kết quả lệnh sai hợp đồng, mã lệnh không có hoặc của Agent khác thì không làm nghẽn việc đọc các bản tin sau và có số đo. PostgreSQL dừng thì bên đọc chờ, không bỏ bản tin.
+- [x] Máy có lệnh quét chưa kết thúc thì bấm lần nữa mở lệnh đang có. Hai người bấm cùng lúc chỉ tạo một lệnh.
+- [x] Trang chi tiết lệnh tự làm mới khi lệnh chưa kết thúc. Có địa chỉ mở thẳng ngăn chi tiết của một Máy, để lệnh dẫn về Máy được.
+- [x] Agent chưa khai hỗ trợ lệnh thì bị từ chối ngay, nêu tên Máy và lý do, kể cả khi Máy đang tắt.
+- [x] Agent bản cũ nối vào server mới thì gửi sự kiện như trước và không nhận frame lạ. Gateway bản cũ bỏ qua loại thông báo mới.
+- [x] Read-only xem được lệnh, không có nút quét, gọi thẳng API nhận 403. SOC Analyst giới hạn nhóm không tạo hay xem được lệnh của Máy ngoài nhóm.
+- [x] Đổi cùng mã: khối Protobuf ở 06.1 và 06.11, `lab/mtls/uplink.proto`, `buf.yaml`, `scripts/proto-sync.sh` (thêm `agent_command.proto` của LLD 9.3), bảng RPC ở 06.23 mục 1.1. Phần chữ của các tài liệu này đã sửa ở ticket 01.
