@@ -14,7 +14,7 @@ import (
 )
 
 // Lọc theo nhóm cha (LLD 9.3 mục 23.4): chọn một nhóm là chọn nhóm đó và mọi nhóm bên dưới, trong phạm vi
-// của người xem. Trang Lệnh ghép groupsUnder vào câu đọc của nó; trang Cảnh báo và Sự kiện nằm ở dịch vụ
+// của người xem. Trang Máy và trang Lệnh ghép groupsUnder vào câu đọc của mình; trang Cảnh báo và Sự kiện nằm ở dịch vụ
 // khác nên API Gateway hỏi ResolveGroupFilter rồi gửi danh sách ID.
 
 // auditGroupRead là hành động kiểm toán của một lần xem nhóm bị từ chối. Xem được thì không ghi.

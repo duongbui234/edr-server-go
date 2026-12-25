@@ -22,10 +22,7 @@ import (
 )
 
 // machinePresenceClock gắn cùng một mốc và hai ngưỡng cho toàn bộ truy vấn.
-//
-// RECURSIVE chỉ để câu dùng nó nối thêm được CTE đệ quy như machineUnderGroup;
-// presence_clock không đệ quy.
-const machinePresenceClock = `WITH RECURSIVE presence_clock AS (
+const machinePresenceClock = `WITH presence_clock AS (
 	SELECT $1::timestamptz AS as_of, make_interval(secs => $2) AS silence,
 	       make_interval(secs => $3) AS lost_after
 )`
@@ -59,17 +56,6 @@ const machineConnectionJoin = `
 // dùng nó phải nối cả machineConnectionJoin và machinePolicyJoin.
 const machineColumns = `m.machine_id, m.identity_status, a.hostname, a.group_id, a.agent_id, a.agent_version,
 	state.connection, state.lifecycle, state.last_seen_at, ps.policy_state, pl.policy_slow`
-
-// machineUnderGroup là CTE under: nhóm $6 cùng mọi nhóm bên dưới (LLD 9.3 mục
-// 23.4), rỗng khi $6 là NULL. $7 là tuổi, tính bằng giây, mà nhóm xoá lâu hơn thì
-// không còn dữ liệu để tìm. Không lọc theo phạm vi người xem ở đây: câu dùng nó đã
-// lọc nhóm của từng Máy.
-const machineUnderGroup = `, under AS (
-	SELECT group_id FROM agent_group WHERE group_id = $6::uuid
-	UNION -- Không phải UNION ALL: dữ liệu hỏng có vòng thì vẫn dừng.
-	SELECT g.group_id FROM agent_group g JOIN under u ON g.parent_id = u.group_id
-	WHERE g.deleted_at IS NULL OR g.deleted_at > statement_timestamp() - make_interval(secs => $7)
-)`
 
 // machineFilter là bộ lọc của một danh sách Máy, đã chuẩn hoá. Cursor gắn với cả
 // struct, nên đổi bất kỳ trường nào là phải tải lại từ trang đầu.
@@ -143,21 +129,21 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 		return nil, err
 	}
 
-	rows, err := tx.QueryContext(ctx, machinePresenceClock+machineUnderGroup+`
+	rows, err := tx.QueryContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, lower(btrim(a.hostname)) AS sort_hostname
 		FROM agent a JOIN machine m USING (machine_id)`+machineConnectionJoin+machinePolicyJoin+`
 		WHERE a.lifecycle IN ('active', 'lost')
 		  AND ($4 OR a.group_id = ANY($5::uuid[]))
-		  AND ($6::uuid IS NULL OR a.group_id IN (SELECT group_id FROM under))
-		  AND ($8 = '' OR strpos(lower(btrim(a.hostname)), lower($8)) > 0 OR m.machine_id = $9::uuid)
-		  AND ($10 = '' OR state.connection = $10)
-		  AND ($11 = '' OR state.lifecycle = $11)
-		  AND ($12 = '' OR ps.policy_state = $12)
-		  AND (NOT $13 OR pl.policy_slow)
-		  AND ($14::text IS NULL OR (lower(btrim(a.hostname)) COLLATE "C", m.machine_id) > ($14, $15))
+		  AND ($6::uuid IS NULL OR a.group_id IN (`+groupsUnder(6)+`))
+		  AND ($7 = '' OR strpos(lower(btrim(a.hostname)), lower($7)) > 0 OR m.machine_id = $8::uuid)
+		  AND ($9 = '' OR state.connection = $9)
+		  AND ($10 = '' OR state.lifecycle = $10)
+		  AND ($11 = '' OR ps.policy_state = $11)
+		  AND (NOT $12 OR pl.policy_slow)
+		  AND ($13::text IS NULL OR (lower(btrim(a.hostname)) COLLATE "C", m.machine_id) > ($13, $14))
 		ORDER BY lower(btrim(a.hostname)) COLLATE "C", m.machine_id
-		LIMIT $16`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(),
-		scope.all, scope.groups, groupID, contract.DeletedGroupMemory.Seconds(), filter.Q, searchID,
+		LIMIT $15`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(),
+		scope.all, scope.groups, groupID, filter.Q, searchID,
 		filter.Connection, filter.Lifecycle, filter.Policy, filter.Slow, afterHost, after, limit+1)
 	if err != nil {
 		return nil, adminUnavailable()
