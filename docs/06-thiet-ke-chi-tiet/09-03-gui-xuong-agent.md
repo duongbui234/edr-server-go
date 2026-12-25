@@ -2256,7 +2256,15 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 
 **Đã chạy với mã thật (26/12/2026)**, ở seam 2, trên PostgreSQL 16.16: các dòng của mục 29 về lưu, khoá, quay về, dời, xoá, hai trần, kiểm toán hỏng, 365 ngày, vai trò và phạm vi, bước tự sửa. Tám luồng ở hai tiến trình, 480 thao tác ngẫu nhiên, câu SQL viết độc lập ra đúng các dòng đã lưu. Khoá nhóm gốc làm 998 nhóm mất giá trị, kèm 998 dòng kiểm toán: xem trước 0,2 giây, lưu 3 giây trên máy đang tải nặng, còn trong hạn 5 giây của API Gateway. Cây 1.000 nhóm đang dùng và 1.000 nhóm vừa xoá, tên dài nhất: phản hồi 1,3 MiB.
 
-**Chưa chạy:** mọi thứ cần mã thật khác, gồm ngưỡng 60 giây với 100 Agent, 90 giây khi mất thông báo, câu danh sách Máy có thêm trạng thái policy, quy tắc quét lại kỳ bị ngắt (Đ19), và khôi phục database qua `scripts/lab-restore.sh`.
+**Đã chạy với mã thật (26/12/2026, ticket 24, 25)**, trên lab Compose với Agent giả lập:
+
+- **100 Agent, hai Gateway**: đổi lịch nhóm gốc ba lần, rồi hai lần sát nhau. Lần nào Agent cuối cũng báo đã áp sau 1,1 giây (ngưỡng 60 giây), mọi Agent dừng ở bản cuối. `Ack` p95 là 107 ms trước lần đổi đầu tiên, 84 ms quanh các lần đổi.
+- **Quét theo lịch**: Máy nhận lịch của nhóm, tới giờ thì tự quét, "Lần quét gần nhất" ghi nguồn là lịch.
+- **Khôi phục database** về trước lần đổi lịch, lần tạo nhóm và lần chuyển Máy: Agent nhận lại đúng lịch của bản sao. Nạp được bản sao chụp ở Đợt 1, trước migration `00025`.
+- **Nâng từ Đợt 1 rồi lùi lại**: Agent bản cũ gửi sự kiện sau từng bước, Agent đã nâng giữ lịch suốt đường lùi, nhóm đã xoá mà có Máy đăng ký thêm thì tự khôi phục.
+- **Khoá nhóm gốc** làm 998 nhóm mất giá trị, sau khi ghi theo lô: lưu khoảng 0,4 giây.
+
+**Chưa chạy:** EDR Agent thật trên Windows (việc mở 6).
 
 **Review độc lập (25/12/2026).** Vòng một, một agent đối chiếu bản nháp với mã và chạy thử: một lỗi nghiêm trọng, bảy lỗi vừa, bảy lỗi nhỏ. Đã sửa hết, mỗi lỗi về hành vi có ca ở mục 29:
 
