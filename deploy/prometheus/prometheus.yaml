@@ -62,24 +62,27 @@ scrape_configs:
       # quá 90 giây bị bỏ khỏi tổng) và hai số đo phạm vi chặn sau khôi
       # phục (06.1 Q50 bước 5: số khoảng đang chặn, tuổi khoảng lâu nhất), cùng
       # các số đo đường lệnh (LLD 9.3 mục 11: thời gian Agent nhận lệnh, bản tin
-      # bị bỏ, số lần chờ PostgreSQL); các số đo nội bộ khác của service không cần
-      # lưu ở đây.
+      # bị bỏ, số lần chờ PostgreSQL) và đường policy (mục 28: số Máy theo trạng
+      # thái áp dụng, số Máy chậm, thời gian áp, báo cáo sai); các số đo nội bộ
+      # khác của service không cần lưu ở đây.
       - source_labels: [__name__]
-        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)|edr_agent_command_.*
+        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)|edr_agent_(command|policy)_.*
         action: keep
   # Agent Gateway (LLD 9.3 mục 11): số lô kết quả lệnh bị hẹn lại vì một Agent
   # gửi quá 600 bản ghi mỗi phút. Số này cũng tăng ở Agent bình thường khi
   # Redpanda dừng: lô đã ghi mà broker không xác nhận vẫn bị tính, và Agent gửi
   # lại lô đó nhiều lần trong một phút. Redpanda chạy bình thường mà số vẫn tăng
   # liên tục nghĩa là có Agent lỗi hoặc bị chiếm quyền; số đo không có nhãn
-  # agent_id, tìm Agent đó trong log mức debug.
+  # agent_id, tìm Agent đó trong log mức debug. Cùng cách đọc cho số báo cáo policy
+  # bị bỏ vì một Agent gửi quá 60 báo cáo mỗi phút (mục 23.1); số này không tăng
+  # theo sự cố nào của server.
   - job_name: agent-gateway
     honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
     static_configs:
       - targets: ['agent-gateway:9090']
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: edr_agent_gateway_command_result_throttled_total
+        regex: edr_agent_gateway_(command_result|policy_report)_throttled_total
         action: keep
   # Alert Management (LLD 06.19 mục 12): bản ghi hỏng đang chờ, độ trễ nhận,
   # số lần thử lại và các lần lệch vị trí đọc topic alert.

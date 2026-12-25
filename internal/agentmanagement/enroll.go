@@ -40,6 +40,9 @@ import (
 type ServerOptions struct {
 	// Downlink phát gợi ý sau commit; lab không dựng Kafka có thể để nil.
 	Downlink *kgo.Client
+	// PolicyNotices phát gợi ý "policy đổi" ở vòng nền; bên gọi chạy Run của nó.
+	// nil thì Agent chỉ nhận policy ở lần đối chiếu 60 giây.
+	PolicyNotices *PolicyNotices
 	// AgentCertTTL: hạn chứng chỉ agent cấp lúc Enroll. 04.3 mục 9.7: 10 năm;
 	// đặt ngắn hơn để thử chứng chỉ hết hạn (06.11).
 	AgentCertTTL time.Duration
@@ -63,6 +66,9 @@ type ServerOptions struct {
 	// CommandMetrics đếm lệnh kết thúc vì có lệnh mới, bị huỷ, bị thu hồi hoặc thay
 	// bản cài; lab dựng gRPC riêng có thể để nil.
 	CommandMetrics *CommandMetrics
+	// PolicyMetrics đếm báo cáo policy sai và đo thời gian Agent áp policy; lab
+	// dựng gRPC riêng có thể để nil.
+	PolicyMetrics *PolicyMetrics
 }
 
 // NewGRPCServer tạo gRPC server mTLS của Agent Management: đường Agent, quản
@@ -165,8 +171,9 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		db: db, audit: opts.Audit, // Cây nhóm, policy và kiểm toán của chúng nằm trong một giao dịch.
 		log:       opts.Log, // Chi tiết lỗi kho chỉ nằm ở đây.
 		gate:      gate,
-		notices:   &policyNotices{db: db, producer: opts.Downlink, log: opts.Log}, // Gợi ý "policy đổi" sau commit.
-		now:       opts.PresenceNow,                                               // Cùng phép tính online với trang Máy.
+		notices:   opts.PolicyNotices, // Gợi ý "policy đổi" sau commit.
+		metrics:   opts.PolicyMetrics,
+		now:       opts.PresenceNow, // Cùng phép tính online với trang Máy.
 		lostAfter: opts.LostAfter,
 	})
 	// Health: server chỉ được tạo sau khi database và CA đã sẵn sàng, nên

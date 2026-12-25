@@ -1330,10 +1330,61 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/CommandUnavailable'
+  /machines:
+    get:
+      summary: Danh sách Máy trong phạm vi nhóm
+      description: Tuyến đã có. Tệp này chỉ ghi phần Phase 4 thêm vào. Các tham số và trường còn lại ở
+        ban-nhap-06-11-dang-ky-agent.md mục 4.
+      operationId: listMachines
+      x-internal-rpc: ListMachines
+      x-edr-action: machines.read
+      x-edr-activity: none
+      parameters:
+      - name: group_id
+        in: query
+        description: Nhóm hiện tại của Máy, gồm mọi nhóm bên dưới trong phạm vi người xem. Nhóm gốc là không lọc theo nhóm.
+          Nhóm ngoài phạm vi thì 403.
+        schema: {type: string, format: uuid}
+      - name: policy_state
+        in: query
+        description: Trạng thái áp dụng policy. Thiếu là không lọc. Cursor gắn với bộ lọc này.
+        schema:
+          $ref: '#/components/schemas/PolicyStateFilter'
+      - name: policy_slow
+        in: query
+        description: true là chỉ Máy online quá 5 phút mà chưa áp policy mới. Cursor gắn với bộ lọc này.
+        schema: {type: boolean}
+      responses:
+        '200':
+          description: MachineList; mỗi Máy thêm hai trường dưới đây.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [policy_state, policy_slow]
+                      properties:
+                        policy_state:
+                          $ref: '#/components/schemas/PolicyState'
+                        policy_slow:
+                          type: boolean
+                          description: Online quá 5 phút mà chưa áp policy mới.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /machines/{machine_id}:
     get:
       summary: Xem chi tiết một Máy
-      description: Tuyến đã có. Tệp này chỉ ghi hai trường Phase 4 thêm vào. Các
+      description: Tuyến đã có. Tệp này chỉ ghi các trường Phase 4 thêm vào. Các
         trường còn lại ở ban-nhap-06-11-dang-ky-agent.md mục 4.
       operationId: getMachine
       x-internal-rpc: GetMachine
@@ -1346,13 +1397,23 @@ paths:
         schema: {type: string, format: uuid}
       responses:
         '200':
-          description: MachineDetail, thêm hai trường dưới đây.
+          description: MachineDetail, thêm các trường dưới đây.
           content:
             application/json:
               schema:
                 type: object
-                required: [supports_scan, last_scan]
+                required: [supports_scan, last_scan, policy_state, policy_slow, policy]
                 properties:
+                  policy_state:
+                    $ref: '#/components/schemas/PolicyState'
+                  policy_slow:
+                    type: boolean
+                    description: Online quá 5 phút mà chưa áp policy mới.
+                  policy:
+                    type: array
+                    description: Từng mục policy của Agent hiện hành; rỗng khi Máy chỉ còn lịch sử.
+                    items:
+                      $ref: '#/components/schemas/MachinePolicySection'
                   supports_scan:
                     type: boolean
                     description: Phiên gần nhất của Agent hiện hành có khai nhận lệnh quét. Không xét chứng chỉ.
@@ -2438,6 +2499,27 @@ components:
         num_detections: {type: integer, minimum: 0}
         source: {type: string, enum: [unknown, command, schedule], description: Agent bản cũ là unknown.}
         command_id: {type: [string, 'null'], format: uuid, description: Lệnh đã gây ra lần quét; null ở nguồn khác.}
+    PolicyStateFilter:
+      type: string
+      enum: [applied, pending, failed, unsupported]
+    PolicyState:
+      type: [string, 'null']
+      enum: [applied, pending, failed, unsupported, null]
+      description: Trạng thái áp dụng policy của Agent hiện hành (LLD 9.3 mục 21); null khi Máy chỉ còn lịch sử.
+    MachinePolicySection:
+      type: object
+      required: [section, state, slow, failure, detail, reported_at]
+      properties:
+        section: {type: string, enum: [scan_schedule]}
+        state:
+          $ref: '#/components/schemas/PolicyStateFilter'
+        slow: {type: boolean}
+        failure:
+          type: [string, 'null']
+          enum: [invalid_content, storage, engine, other, null]
+          description: Chỉ có khi state là failed.
+        detail: {type: [string, 'null'], maxLength: 1000, description: Lời giải thích của Agent, là văn bản thường. Chỉ có khi state là failed.}
+        reported_at: {type: [string, 'null'], format: date-time, description: Báo cáo gần nhất; null khi chưa có.}
     EventItem:
       type: object
       required: [event_id, agent_id, hostname, class_uid, status_id, ocsf_version, time, received_at, ingest_time]

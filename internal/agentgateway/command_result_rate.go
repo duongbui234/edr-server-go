@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	// commandResultWindow là cửa sổ trượt của trần kết quả lệnh.
+	// commandResultWindow là cửa sổ trượt của trần kết quả lệnh và trần báo cáo policy.
 	commandResultWindow = time.Minute
 	// commandResultLimit là số bản ghi COMMAND_RESULT tối đa Gateway nhận từ một
 	// Agent trong một cửa sổ (LLD 9.3 mục 6.4). Đủ cho 100 ảnh chụp lúc Agent
@@ -15,17 +15,23 @@ const (
 	// chục giây là kết quả của mọi Máy khác trễ nhiều phút, vì consumer đọc chậm
 	// hơn Gateway ghi nhiều lần.
 	commandResultLimit = 600
+	// policyReportLimit là số PolicyReport tối đa Gateway chuyển từ một Agent trong
+	// một cửa sổ (LLD 9.3 mục 23.1). Mỗi báo cáo là một giao dịch PostgreSQL ở Agent
+	// Management; Agent bình thường chỉ báo khi policy đổi, nhiều nhất vài lần một phút.
+	policyReportLimit = 60
 )
 
-// acceptedResults là một lô kết quả đã nhận: lúc nhận và số bản ghi.
+// acceptedResults là một lô kết quả, hoặc một báo cáo policy, đã nhận: lúc nhận và số bản ghi.
 type acceptedResults struct {
 	at      time.Time
 	records int
 }
 
-// commandResultLimiter giữ trần kết quả lệnh của từng Agent trên bản Gateway
-// này. Đếm theo agent_id chứ không theo phiên, để nối lại không xoá trần.
-type commandResultLimiter struct {
+// agentLimiter giữ một trần cho từng Agent trên bản Gateway này: kết quả lệnh, hoặc
+// báo cáo policy. Đếm theo agent_id chứ không theo phiên, để nối lại không xoá trần.
+type agentLimiter struct {
+	// limit là số bản ghi mỗi Agent được nhận trong một cửa sổ.
+	limit int
 	// now là đồng hồ; Run truyền time.Now, test truyền đồng hồ giả.
 	now func() time.Time
 
@@ -37,9 +43,14 @@ type commandResultLimiter struct {
 	lastSweep time.Time // Lần dọn agents gần nhất.
 }
 
-// newCommandResultLimiter tạo bộ đếm rỗng chạy theo đồng hồ now.
-func newCommandResultLimiter(now func() time.Time) *commandResultLimiter {
-	return &commandResultLimiter{now: now, agents: make(map[string][]acceptedResults)}
+// newCommandResultLimiter tạo trần kết quả lệnh, rỗng, chạy theo đồng hồ now.
+func newCommandResultLimiter(now func() time.Time) *agentLimiter {
+	return &agentLimiter{limit: commandResultLimit, now: now, agents: make(map[string][]acceptedResults)}
+}
+
+// newPolicyReportLimiter tạo trần báo cáo policy, mỗi báo cáo tính là một bản ghi.
+func newPolicyReportLimiter(now func() time.Time) *agentLimiter {
+	return &agentLimiter{limit: policyReportLimit, now: now, agents: make(map[string][]acceptedResults)}
 }
 
 // take xin nhận một lô kết quả lệnh. Lô được tính ngay khi xin, để hai phiên của
@@ -52,7 +63,7 @@ func newCommandResultLimiter(now func() time.Time) *commandResultLimiter {
 //
 // Trả 0 khi được nhận. Vượt trần thì trả thời gian chờ tới khi đủ chỗ cho cả
 // lô, tối đa một cửa sổ, và không tính lô đó.
-func (l *commandResultLimiter) take(agentID string, records int) time.Duration {
+func (l *agentLimiter) take(agentID string, records int) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -61,7 +72,7 @@ func (l *commandResultLimiter) take(agentID string, records int) time.Duration {
 	for len(taken) > 0 && expiredResults(taken[0], now) {
 		taken = taken[1:]
 	}
-	free := commandResultLimit
+	free := l.limit
 	for _, batch := range taken {
 		free -= batch.records
 	}
@@ -88,7 +99,7 @@ func (l *commandResultLimiter) take(agentID string, records int) time.Duration {
 //
 // Tham số: đúng cặp agentID, records đã đưa cho take. Lô đã ra khỏi cửa sổ thì
 // không còn gì để trả, hàm không làm gì.
-func (l *commandResultLimiter) refund(agentID string, records int) {
+func (l *agentLimiter) refund(agentID string, records int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	taken := l.agents[agentID]
@@ -109,7 +120,7 @@ func (l *commandResultLimiter) refund(agentID string, records int) {
 
 // sweep xoá mục của Agent mà lô mới nhất đã ra khỏi cửa sổ, mỗi cửa sổ một lần,
 // để bản đồ không giữ mọi Agent từng kết nối. Phía gọi giữ mu.
-func (l *commandResultLimiter) sweep(now time.Time) {
+func (l *agentLimiter) sweep(now time.Time) {
 	if now.Sub(l.lastSweep) < commandResultWindow {
 		return
 	}
