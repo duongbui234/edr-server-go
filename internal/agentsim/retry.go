@@ -120,7 +120,8 @@ func jittered(base time.Duration, x float64) time.Duration {
 // của bước đầu (1 giây ±20%) tính từ lúc có tín hiệu, để các Máy cùng mất
 // mạng không nối lại đồng loạt, nhưng không sớm hơn retry_after_ms tính từ
 // lúc bắt đầu chờ và không muộn hơn hạn chờ ban đầu. Chỉ tín hiệu đầu tiên
-// trong một lần chờ có tác dụng.
+// trong một lần chờ có tác dụng. Phiên đang giữ mà đóng thì thôi chờ ngay, vì
+// lý do đóng có thể buộc Agent dừng.
 //
 // Tham số:
 //   - ctx:        huỷ thì thôi chờ.
@@ -128,17 +129,22 @@ func jittered(base time.Duration, x float64) time.Duration {
 //   - networkUp:  mỗi giá trị nhận được là một lần mạng hoạt động trở lại
 //     (Config.NetworkUp); nil khi không có nguồn tín hiệu. Không đóng kênh:
 //     kênh đã đóng luôn sẵn sàng, mọi lần chờ sẽ rút về jitter.
+//   - ended:      đóng khi phiên đang giữ kết thúc (frameReader.ended); nil
+//     khi không còn phiên nào mở.
 //   - random:     nguồn số ngẫu nhiên cho jitter sau tín hiệu.
 //   - step:       bước do retrySchedule.failed trả.
 //   - retryAfter: retry_after_ms server yêu cầu; 0 khi không có.
 //
 // Trả wokeEarly = true khi tín hiệu mạng làm Agent dậy trước hạn ban đầu
-// (phía gọi bắt đầu đợt mới); ctx.Err() khi bị huỷ.
-func waitRetry(ctx context.Context, clock Clock, networkUp <-chan struct{}, random func() float64, step retryStep, retryAfter time.Duration) (bool, error) {
+// (phía gọi bắt đầu đợt mới); (false, nil) khi chờ đủ hoặc phiên vừa đóng;
+// ctx.Err() khi bị huỷ.
+func waitRetry(ctx context.Context, clock Clock, networkUp, ended <-chan struct{}, random func() float64, step retryStep, retryAfter time.Duration) (bool, error) {
 	start := clock.Now()
 	timer := clock.After(step.Wait)
 	select {
 	case <-timer:
+		return false, nil
+	case <-ended:
 		return false, nil
 	case <-ctx.Done():
 		return false, ctx.Err()
@@ -154,6 +160,8 @@ func waitRetry(ctx context.Context, clock Clock, networkUp <-chan struct{}, rand
 	select {
 	case <-clock.After(wake.Sub(now)):
 		return wake.Before(deadline), nil
+	case <-ended:
+		return false, nil
 	case <-ctx.Done():
 		return false, ctx.Err()
 	}
