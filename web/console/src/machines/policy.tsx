@@ -1,26 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleCheck, CircleSlash, CircleX, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { groupPolicySchema, policyStateLabels, type PolicyState } from "../groups/contracts";
+import { policyIcons } from "../groups/policy-icons";
 
 const badgeClass = "inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap";
-// Icon và nền của từng trạng thái. Mỗi trạng thái một icon riêng, nên màu không phải nguồn tin duy nhất.
-const looks: Readonly<Record<PolicyState, { icon: LucideIcon; className: string }>> = {
-  applied: { icon: CircleCheck, className: "bg-emerald-500/12" },
-  pending: { icon: Clock, className: "bg-foreground/8" },
-  failed: { icon: CircleX, className: "bg-destructive/8 text-destructive" },
-  unsupported: { icon: CircleSlash, className: "bg-foreground/8" },
+const colors: Readonly<Record<PolicyState, string>> = {
+  applied: "bg-emerald-500/12",
+  pending: "bg-foreground/8",
+  failed: "bg-destructive/8 text-destructive",
+  unsupported: "bg-foreground/8",
 };
 
 // Trạng thái áp dụng policy của một Máy (LLD 9.3 mục 21), thêm "Chậm" khi Máy online quá 5 phút mà chưa áp.
 export function PolicyBadge({ state, slow }: { state: PolicyState; slow: boolean }) {
-  const { icon: Icon, className } = looks[state];
+  const Icon = policyIcons[state];
   return <span className="inline-flex flex-wrap gap-1">
-    <span className={`${badgeClass} ${className}`}><Icon aria-hidden="true" className="size-3.5 shrink-0" />{policyStateLabels[state]}</span>
-    {slow && <span className={`${badgeClass} bg-amber-500/15`}><TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />Chậm</span>}
+    <span className={`${badgeClass} ${colors[state]}`}><Icon aria-hidden="true" className="size-3.5 shrink-0" />{policyStateLabels[state]}</span>
+    {slow && <span className={`${badgeClass} bg-amber-500/15`}><policyIcons.slow aria-hidden="true" className="size-3.5 shrink-0" />Chậm</span>}
   </span>;
 }
 

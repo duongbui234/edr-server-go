@@ -1266,8 +1266,9 @@ test("không đọc được cây nhóm thì nói rõ, bảng hiện ID và th�
   await expect(groupBox(page)).toHaveValue(deletedGroup.group_id);
 
   groupTree.tree = { groups: tree, deleted: [deletedGroup] };
-  await page.getByRole("button", { name: "Thử lại cây nhóm" }).click();
+  await page.getByRole("button", { name: "Thử lại cây nhóm" }).press("Enter");
   await expect(machineRegion(page).getByRole("cell", { name: "Kế toán", exact: true })).toBeVisible();
+  await expect(groupBox(page)).toBeFocused(); // Nút vừa bấm đã biến mất.
   await expect(groupBox(page)).not.toHaveAccessibleDescription(/Chưa đọc được/);
   // Địa chỉ trỏ tới nhóm đã xoá: ô vẫn nói đang lọc nhóm nào.
   await expect(groupBox(page).getByRole("option", { name: "Kho cũ (đã xoá)" })).toHaveCount(1);
@@ -1560,6 +1561,23 @@ test("không đọc được lịch của nhóm đích thì chưa cho chuyển; 
   await dialog.getByRole("button", { name: "Thử lại lịch của nhóm" }).click();
   await dialog.getByRole("button", { name: "Chuyển", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Nhóm đích không còn. Hãy chọn nhóm khác.");
+});
+
+test("tên nhóm dài viết liền không làm hộp thoại chuyển nhóm tràn ngang", async ({ page }) => {
+  const groupTree = await authenticate(page, "administrator");
+  const long = groupNode(engineering.group_id, "Ky_thuat_".repeat(22));
+  groupTree.tree = { groups: [rootGroup, long], deleted: [] };
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [numbered(1, { group_id: long.group_id })], next_cursor: null } }));
+  await page.route("**/api/v1/agent-groups/*/policy", (route) => route.fulfill({
+    json: groupPolicy({ value: weekdays, source: { group_id: long.group_id, name: long.name, outside_scope: false } }),
+  }));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/machines");
+  await page.getByRole("checkbox", { name: /Chọn KT-001/ }).check();
+  await markedBar(page).getByRole("button", { name: "Chuyển nhóm" }).click();
+  await moveDialog(page).getByLabel("Nhóm đích").selectOption(long.group_id);
+  await expect(moveDialog(page).getByText("Lịch ở nhóm đích:")).toBeVisible();
+  expect(await moveDialog(page).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
 });
 
 // Đ12 và mục 25: chỉ Administrator có machines.move.

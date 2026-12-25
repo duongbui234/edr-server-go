@@ -18,7 +18,7 @@ import { moveTargets, type TreeRow } from "./tree";
 
 // Các hộp thoại đổi cây nhóm (LLD 9.3 mục 22, 26): tạo nhóm con, đổi tên, dời, xoá.
 
-const dialogClass = "w-[min(92vw,32rem)] space-y-4 text-sm";
+const dialogClass = "w-[min(92vw,32rem)] space-y-4 text-sm wrap-anywhere"; // Câu nào cũng có thể mang tên nhóm dài viết liền.
 const number = new Intl.NumberFormat("vi-VN");
 const isCode = (error: unknown, code: string) => error instanceof ApiError && error.code === code;
 

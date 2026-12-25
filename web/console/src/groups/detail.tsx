@@ -1,5 +1,5 @@
-import { CircleCheck, CircleQuestionMark, CircleX, Clock, FolderInput, Pencil, Plus, Trash2, type LucideIcon } from "lucide-react";
-import { useCallback, useId, useState } from "react";
+import { FolderInput, Pencil, Plus, Trash2 } from "lucide-react";
+import { useCallback, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import { ChangedNotice } from "../alerts/status";
@@ -10,16 +10,17 @@ import { policyStateLabels, rootGroupID, type GroupTree, type PolicyState } from
 import { PolicyHistory } from "./history";
 import { groupMachinesPath } from "./machine-links";
 import { DeleteGroupDialog, MoveGroupDialog, RenameGroupDialog } from "./manage";
+import { policyIcons } from "./policy-icons";
 import { ScheduleSection } from "./schedule";
 import { ancestors, type TreeRow } from "./tree";
 import { useGroupPolicy } from "./use-group-policy";
 
 const number = new Intl.NumberFormat("vi-VN");
-const stateLooks: Readonly<Record<PolicyState, { icon: LucideIcon; className: string }>> = {
-  applied: { icon: CircleCheck, className: "text-emerald-600" },
-  pending: { icon: Clock, className: "text-muted-foreground" },
-  failed: { icon: CircleX, className: "text-destructive" },
-  unsupported: { icon: CircleQuestionMark, className: "text-amber-600" },
+const stateColors: Readonly<Record<PolicyState, string>> = {
+  applied: "text-emerald-600",
+  pending: "text-muted-foreground",
+  failed: "text-destructive",
+  unsupported: "text-amber-600",
 };
 
 // Lời báo của một thao tác, gắn với nhóm mà nó nói tới: sang nhóm khác thì thôi hiện. moved: thao tác đã đưa người dùng
@@ -60,6 +61,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
   const { node, machines, policy: counts } = row;
   const navigate = useNavigate();
   const statusID = useId();
+  const title = useRef<HTMLHeadingElement>(null);
   const [dialog, setDialog] = useState<"rename" | "move" | "delete" | null>(null);
   const policy = useGroupPolicy(node.group_id);
   const shown = showsOldData(policy.error) ? policy.data : undefined;
@@ -86,7 +88,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
       </nav>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id={headingID} tabIndex={-1} className="text-xl font-bold wrap-anywhere outline-none">{node.name}</h2>
+          <h2 ref={title} id={headingID} tabIndex={-1} className="text-xl font-bold wrap-anywhere outline-none">{node.name}</h2>
           <p className="text-sm text-muted-foreground">{number.format(machines)} Máy gồm nhóm con, {number.format(node.machines)} Máy nằm thẳng trong nhóm.</p>
         </div>
         {canEdit && <div className="flex flex-wrap gap-2">
@@ -105,9 +107,9 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
       <h3 id={statusID} className="font-bold">Tình trạng áp dụng <span className="text-sm font-normal text-muted-foreground">gồm nhóm con</span></h3>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(Object.keys(policyStateLabels) as PolicyState[]).map((state) => {
-          const { icon: Icon, className } = stateLooks[state];
+          const Icon = policyIcons[state];
           return <div key={state}>
-            <dt className="flex items-center gap-1.5 text-sm"><Icon aria-hidden="true" className={`size-4 shrink-0 ${className}`} />{policyStateLabels[state]}</dt>
+            <dt className="flex items-center gap-1.5 text-sm"><Icon aria-hidden="true" className={`size-4 shrink-0 ${stateColors[state]}`} />{policyStateLabels[state]}</dt>
             <dd className="mt-0.5 text-lg font-semibold tabular-nums">
               <CountLink groupID={node.group_id} state={state} count={counts[state]} context={`Máy ${policyStateLabels[state].toLocaleLowerCase("vi")}`} />
               {state === "pending" && counts.slow > 0 && <span className="ml-2 text-sm font-normal">
@@ -120,7 +122,10 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
 
     {policy.isError && <div className="space-y-2">
       <FormAlert>{policyReadError(policy.error)}{shown ? " Lịch bên dưới là lần đọc trước." : ""}</FormAlert>
-      <Button variant="outline" onClick={() => void refetch()}>Thử lại lịch quét</Button>
+      <Button variant="outline" onClick={() => {
+        title.current?.focus({ preventScroll: true }); // Nút này biến mất khi đọc được.
+        void refetch();
+      }}>Thử lại lịch quét</Button>
     </div>}
     {!shown && !policy.isError && <p role="status">Đang tải lịch quét…</p>}
     {shown && <>

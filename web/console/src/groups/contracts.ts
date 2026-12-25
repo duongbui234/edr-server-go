@@ -87,7 +87,7 @@ export const policyVersionSchema = versionSchema.extend({
   previous_scan_schedule: settingSchema.nullable(), // null khi không có bản trước hoặc đã xoá theo hạn.
 });
 
-// Nhãn bốn trạng thái áp dụng (LLD 9.3 mục 21), theo thứ tự hiện ở bộ lọc. Icon đi kèm nằm ở nơi vẽ.
+// Nhãn bốn trạng thái áp dụng (LLD 9.3 mục 21), theo thứ tự hiện ở bộ lọc. Icon đi kèm ở policy-icons.ts.
 export const policyStateLabels = {
   applied: "Đã áp dụng",
   pending: "Đang chờ",

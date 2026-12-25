@@ -63,6 +63,14 @@ function Groups() {
   useEffect(() => {
     if (detailIsMain && document.activeElement === pageTitle.current) document.getElementById("page-heading")?.focus({ preventScroll: true });
   }, [detailIsMain]);
+  // Tên tab. Khung ứng dụng cũng đặt nó, nhưng chỉ lúc địa chỉ đổi: không biết cây tới sau, hay nhóm vừa đổi tên.
+  const pageName = detailIsMain ? selected.node.name : "Nhóm";
+  useEffect(() => {
+    document.title = `${pageName} · EDR Server`;
+  }, [pageName]);
+  // Rời một nhóm thì bỏ lời báo của nó, để quay về không thấy lại chuyện cũ. Lời báo cho nhóm sắp mở (vừa tạo, hoặc nhóm
+  // cha của nhóm vừa xoá) được đặt trước khi chuyển trang nên phải giữ.
+  useEffect(() => () => setNotice((current) => current?.groupID === selectedID ? null : current), [selectedID]);
   const updated = tree.dataUpdatedAt ? new Date(tree.dataUpdatedAt).toISOString() : null;
 
   const saved = useCallback(async () => {
@@ -106,7 +114,10 @@ function Groups() {
     </div>
     {tree.isError && <div className="space-y-2">
       <FormAlert>Chưa đọc được cây nhóm. {apiErrorMessage(tree.error)}{shown ? " Cây bên dưới là lần đọc trước." : ""}</FormAlert>
-      <Button variant="outline" onClick={() => void tree.refetch()}>Thử lại</Button>
+      <Button variant="outline" onClick={() => {
+        pageTitle.current?.focus({ preventScroll: true }); // Nút này biến mất khi đọc được.
+        void tree.refetch();
+      }}>Thử lại</Button>
     </div>}
     {!shown && !tree.isError && <p role="status">Đang tải cây nhóm…</p>}
     {shown && rows.length === 0 && <p role="status">Bạn chưa được cấp nhóm nào.</p>}
@@ -123,10 +134,10 @@ function Groups() {
       <div id="group-detail" tabIndex={-1} className="min-w-0 outline-none">
         {selected ? <GroupDetail key={selectedID} row={selected} rows={rows} canEdit={canEdit} headingID={detailIsMain ? "page-heading" : undefined}
           notice={notice} onNotice={setNotice} onCreate={() => create(selected.node)} onRefresh={refresh} onSaved={saved} onEditing={setEditing} />
-          : <p role="status">{missingGroup(shown, selectedID)}</p>}
+          : <p role="status" className="wrap-anywhere">{missingGroup(shown, selectedID)}</p>}
       </div>
     </div>}
-    {leaving && <ModalDialog labelledBy="leave-title" busy={false} className="w-[min(28rem,calc(100vw-2rem))] space-y-4" onClose={() => setLeaving(null)}>
+    {leaving && <ModalDialog labelledBy="leave-title" busy={false} className="w-[min(28rem,calc(100vw-2rem))] space-y-4 wrap-anywhere" onClose={() => setLeaving(null)}>
       <h2 id="leave-title" className="text-base font-bold">Bỏ phần lịch đang sửa?</h2>
       <p className="text-sm">Lịch quét{selected ? ` của ${selected.node.name}` : ""} chưa được lưu. {typeof leaving === "string"
         ? "Rời đi thì phần đang nhập sẽ mất." : "Tạo xong thì trang mở nhóm mới, và phần đang nhập sẽ mất."}</p>

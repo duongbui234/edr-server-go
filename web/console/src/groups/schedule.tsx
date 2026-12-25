@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { ChangedNotice } from "../alerts/status";
 import { ApiError } from "../api";
@@ -39,8 +39,8 @@ export function ScheduleSection({ groupID, name, policy, canEdit, onReload, onSa
   return <section aria-labelledby={titleID} className="space-y-3 rounded-lg border border-border bg-card p-4">
     <h3 id={titleID} className="font-bold">Lịch quét</h3>
     <div className="space-y-1 text-sm">
-      <p className="text-base font-semibold">{effectiveText(policy, groupID)}</p>
-      {lock && <p id={lockID}>{lock}</p>}
+      <p className="text-base font-semibold wrap-anywhere">{effectiveText(policy, groupID)}</p>
+      {lock && <p id={lockID} className="wrap-anywhere">{lock}</p>}
       <p className="text-muted-foreground">{policy.saved_at
         ? `Phiên bản ${policy.version}, ${policy.saved_by_name ?? "không rõ ai"} lưu lúc ${savedMoment(policy.saved_at, new Date())}.`
         : "Nhóm này chưa từng đặt gì riêng."}</p>
@@ -52,7 +52,7 @@ export function ScheduleSection({ groupID, name, policy, canEdit, onReload, onSa
 
 // Biểu mẫu sửa lịch. Biểu mẫu nhớ bản mà người dùng đang sửa dựa trên đó (base) và gửi phiên bản của nó, nên có người
 // lưu chen vào thì server từ chối. Bản mới tới lúc chưa sửa gì thì biểu mẫu theo bản mới; đang sửa dở thì giữ nguyên
-// phần đang nhập và hỏi.
+// phần đang nhập và hỏi. Server chỉ tăng số phiên bản, nên policy có số nhỏ hơn base là bản đọc cũ.
 //
 // - lockID: id của câu nói nhóm nào đang khoá, khi nhóm phía trên khoá lịch quét; vắng thì sửa được.
 function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved, onEditing }: {
@@ -75,12 +75,14 @@ function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved, onEdit
   const values = useWatch({ control }) as ScheduleFormValues;
   const setting = formSetting(values);
   const changed = !sameSetting(setting, base.scan_schedule);
-  const newer = policy.version !== base.version;
+  const newer = policy.version > base.version;
   useEffect(() => {
     onEditing(changed);
     return () => onEditing(false); // Biểu mẫu rời trang thì không còn gì để mất.
   }, [changed, onEditing]);
-  const adopt = newer && (!changed || sameSetting(setting, policy.scan_schedule));
+  // Cùng phiên bản mà vẫn khác base là lịch kế thừa vừa đổi (dời nhóm, hoặc nhóm cha đổi lịch). Khi đó cũng phải theo, vì
+  // lịch này được điền sẵn cho lựa chọn Đặt lịch riêng.
+  const adopt = policy !== base && policy.version >= base.version && (!changed || newer && sameSetting(setting, policy.scan_schedule));
   const conflicted = refusal instanceof ApiError && refusal.code === "POLICY_VERSION_CONFLICT";
   const isRoot = groupID === rootGroupID;
   const locked = lockID !== undefined;
@@ -98,6 +100,14 @@ function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved, onEdit
     if (conflicted) setNotice({ text: unchangedText(policy) });
     follow(policy);
   }, [adopt, confirming, conflicted, policy, follow]);
+
+  // Nhóm phía trên vừa khoá thì mọi ô và nút Lưu tắt, nên phần tử đang có tiêu điểm mất nó. Đưa tới lời giải thích, hoặc
+  // cả biểu mẫu khi chưa sửa gì. Chạy ngay sau khi vẽ, lúc trình duyệt chưa kịp bỏ tiêu điểm.
+  const form = useRef<HTMLFormElement>(null);
+  const problemBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (locked && form.current?.contains(document.activeElement)) (problemBox.current ?? form.current).focus();
+  }, [locked]);
 
   const send = ({ setting, version }: { setting: Setting; version: number }) => async (options: object, signal?: AbortSignal) =>
     savedPolicySchema.parse(await request<unknown>(`/agent-groups/${groupID}/policy`, {
@@ -131,14 +141,14 @@ function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved, onEdit
 
   return <>
     {notice && <ChangedNotice notice={notice} />}
-    {problem && <div className="space-y-2">
+    {problem && <div ref={problemBox} tabIndex={-1} className="space-y-2">
       <FormAlert>{problem}</FormAlert>
       {(conflict || locked && changed) && <div className="flex flex-wrap items-center gap-2 text-sm">
         <Button variant="outline" onClick={() => void showLatest()}>Xem bản mới</Button>
         <span className="text-muted-foreground">Phần đang nhập sẽ được thay bằng bản mới.</span>
       </div>}
     </div>}
-    <form noValidate aria-label="Sửa lịch quét" className="space-y-4 border-t border-border pt-3" onChange={() => { setNotice(null); setRefusal(null); }}
+    <form ref={form} tabIndex={-1} noValidate aria-label="Sửa lịch quét" className="space-y-4 border-t border-border pt-3" onChange={() => { setNotice(null); setRefusal(null); }}
       onSubmit={handleSubmit((setting) => {
         setNotice(null);
         setRefusal(null);
@@ -184,6 +194,8 @@ function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved, onEdit
     </form>
     {confirming && <ImpactDialog title={`Lưu lịch quét của ${name}?`} submit="Lưu" send={send(confirming)} onRefused={refused}
       onDone={async ({ version }) => {
+        // Đọc lại có thể lỗi. Phần vừa lưu là bản đang dùng rồi, nên không được coi là chưa lưu khi người dùng rời trang.
+        setBase({ ...base, version, scan_schedule: confirming.setting });
         await onSaved();
         setConfirming(null);
         setNotice({ text: `Đã lưu phiên bản ${version}.` });

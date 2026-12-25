@@ -4,7 +4,7 @@ import type { GroupNode, GroupTree, PolicyCounts, Schedule } from "./contracts";
 // Một dòng của cây khi vẽ thành danh sách.
 export type TreeRow = {
   node: GroupNode;
-  depth: number; // 0 ở nhóm trên cùng, dùng để thụt lề và aria-level.
+  depth: number; // 0 ở nhóm trên cùng, dùng để dựng danh sách lồng (nestRows) và thụt lề trong các ô chọn nhóm.
   machines: number; // Gồm cả nhóm con.
   policy: PolicyCounts; // Gồm cả nhóm con.
 };

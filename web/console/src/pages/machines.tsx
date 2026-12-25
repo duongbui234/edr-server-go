@@ -77,7 +77,11 @@ export function MachinesPage() {
     // TanStack Query dùng visibilityState để dừng tải theo nhịp và tải lại khi tab hiện. Bị từ chối (4xx) thì ngừng: hỏi
     // lại cũng vậy, và lọc theo nhóm ngoài phạm vi thì mỗi lần hỏi server ghi một dòng kiểm toán thất bại.
     const live = ({ state: { error } }: { state: { error: unknown } }) => showsOldData(error);
-    const refresh = { refetchInterval: (query: Parameters<typeof live>[0]) => live(query) ? 30_000 : false, refetchIntervalInBackground: false, refetchOnWindowFocus: live };
+    const refresh = {
+      refetchInterval: (query: Parameters<typeof live>[0]) => live(query) ? 30_000 : false,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: live,
+    };
     client.setQueryDefaults(["machines", "list"], refresh);
     client.setQueryDefaults(["machines", "detail"], refresh);
     client.setQueryDefaults(["machines", "commands"], refresh);

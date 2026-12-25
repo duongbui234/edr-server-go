@@ -85,7 +85,10 @@ export function ImpactDialog<T extends { impact: Impact }>({ title, submit, chil
     </div>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button variant="outline" disabled={save.isPending} onClick={onClose}>Huỷ</Button>
-      {preview.isError ? <Button disabled={busy} onClick={() => void preview.refetch()}>Thử lại</Button>
+      {preview.isError ? <Button disabled={busy} onClick={(event) => {
+        event.currentTarget.closest("dialog")?.focus(); // Nút này bị khoá trong lúc tính.
+        void preview.refetch();
+      }}>Thử lại</Button>
         : <Button disabled={busy || !impact} onClick={() => impact && save.mutate(impact.losses_digest)}>
           {save.isPending ? "Đang gửi…" : save.isError && !impactChanged(save.error) ? "Thử lại" : submit}
         </Button>}

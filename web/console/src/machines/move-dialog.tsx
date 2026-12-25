@@ -138,7 +138,7 @@ function MoveForm({ machines, names, agentIDs, target, busy, error, onAgents, on
 
 // Lịch Máy sẽ theo sau khi chuyển.
 function TargetSchedule({ policy: { effective: { value, source } } }: { policy: GroupPolicy }) {
-  return <p><span className="font-semibold">Lịch ở nhóm đích:</span> {value === null ? <>{scheduleText(null)}. Máy sẽ không quét theo lịch.</>
+  return <p className="wrap-anywhere"><span className="font-semibold">Lịch ở nhóm đích:</span> {value === null ? <>{scheduleText(null)}. Máy sẽ không quét theo lịch.</>
     : <>{scheduleText(value)}{value.mode === "off" ? "." : ", theo giờ của từng Máy."} Nguồn: {policySourceText(source)}.</>}</p>;
 }
 
