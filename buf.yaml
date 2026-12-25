@@ -34,3 +34,9 @@ breaking:
   # khác, vì code sinh (Go, C++) phụ thuộc cả tên lẫn vị trí, không chỉ số trường.
   use:
     - FILE
+  # Dải "reserved 10 to 19" của uplink.proto đặt ra để dùng dần cho phần gửi
+  # xuống (LLD 9.3 mục 6.1). Lấy một số ra dùng là thu hẹp dải, buf coi đó là
+  # lỗi. Quy tắc cấm xoá trường, đổi số và đổi kiểu vẫn áp dụng cho tệp này.
+  ignore_only:
+    RESERVED_MESSAGE_NO_DELETE:
+      - proto/edr/lab/uplink/v1/uplink.proto

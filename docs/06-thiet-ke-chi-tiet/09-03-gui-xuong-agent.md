@@ -382,105 +382,17 @@ Kiểm toán hỏng thì ba nơi xử lý như sau:
 
 ### 6.1 Agent và Agent Gateway
 
-Thêm vào `proto/edr/lab/uplink/v1/uplink.proto`. Khi viết mã, khối này chuyển sang bản chép ở 06.1 và `lab/mtls/uplink.proto`.
+Protobuf nằm ở [06.1, "Protobuf tối thiểu cho lab"](01-giao-tiep-agent-server.md#protobuf-tối-thiểu-cho-lab) (`uplink.proto`). Phần dành cho lệnh:
 
-```protobuf
-// Loại lệnh server gửi được. Agent khai các loại mình làm được trong Hello.
-enum CommandKind {
-  COMMAND_KIND_UNSPECIFIED = 0; // Mặc định của proto3, server bỏ qua khi Agent khai.
-  COMMAND_KIND_SCAN = 1; // Quét Máy. Số 2 dành cho khôi phục tệp cách ly (Đợt 3).
-}
+| Phần | Việc |
+| --- | --- |
+| `Hello.supported_commands` = 10 | Các loại lệnh Agent nhận được trong phiên, tối đa 32 giá trị khác nhau. Rỗng thì server không gửi `Command`. `last_command_seq` không dùng nữa (Đ2) |
+| `GatewayFrame.command` = 10 | Một lệnh: mã, hạn theo giờ server, kiểu quét. Có thể tới nhiều lần với cùng mã |
+| `CommandResultBatchV1` | Payload v1 của `STREAM_COMMAND_RESULT`. Mỗi bản ghi là ảnh chụp đầy đủ của một lệnh: trạng thái, giờ bắt đầu và xong theo đồng hồ Máy, lý do, chi tiết, kết quả quét (Đ3) |
+| `CommandState` | `RECEIVED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `INTERRUPTED` |
+| `CommandResultReason` | `UNSUPPORTED`, `SCAN_ENGINE`, `AGENT_STOPPED`, `EXPIRED_BEFORE_START`. Server lưu tên viết thường; số lạ, hoặc thiếu lý do khi Lỗi hay Bị gián đoạn, lưu `other` |
 
-message Hello {
-  // … các trường 1–9 giữ nguyên.
-  // Trường 4, last_command_seq: không dùng nữa (LLD 9.3 Đ2). Agent gửi 0, server không đọc.
-  // Các loại lệnh Agent nhận được trong phiên này. Rỗng là chưa hỗ trợ lệnh; server sẽ không
-  // gửi frame Command. Tối đa 32 giá trị khác nhau, phần thừa bị bỏ.
-  repeated CommandKind supported_commands = 10;
-}
-
-message GatewayFrame {
-  oneof body {
-    // … các trường 1–5 giữ nguyên.
-    // Một lệnh. Chỉ gửi cho Agent đã khai loại lệnh đó, sau HelloResult.
-    Command command = 10;
-  }
-  // 11–19: chiều xuống, dành cho policy và các phần sau của LLD 9.3, 9.5 và 9.7.
-  reserved 11 to 19;
-}
-
-// Một lệnh gửi xuống. Có thể tới nhiều lần với cùng command_id.
-message Command {
-  // UUID của lệnh. Agent ghi xuống đĩa trước khi làm; gặp lại thì chỉ báo lại trạng thái.
-  string command_id = 1;
-  // Hạn theo giờ server, mili giây UTC. Quá hạn mà chưa bắt đầu thì không làm nữa (mục 7).
-  int64 expires_at_unix_ms = 2;
-  // Việc phải làm.
-  oneof body {
-    // Quét Máy.
-    ScanCommand scan = 10;
-  }
-}
-
-// Kiểu quét.
-enum ScanMode {
-  SCAN_MODE_UNSPECIFIED = 0; // Không hợp lệ; Agent báo Lỗi, lý do UNSUPPORTED.
-  SCAN_MODE_QUICK = 1; // Quét nhanh.
-  SCAN_MODE_FULL = 2; // Quét toàn bộ.
-}
-
-// Tham số của lệnh quét.
-message ScanCommand {
-  ScanMode mode = 1; // Kiểu quét người dùng chọn.
-}
-
-// Payload của STREAM_COMMAND_RESULT, payload_version = 1.
-message CommandResultBatchV1 {
-  repeated CommandResultItemV1 results = 1; // Phần tử thứ i là bản ghi first_seq + i.
-}
-
-// Trạng thái của lệnh trên Máy.
-enum CommandState {
-  COMMAND_STATE_UNSPECIFIED = 0; // Không hợp lệ, server đếm và bỏ qua.
-  COMMAND_STATE_RECEIVED = 1; // Đã ghi mã lệnh xuống đĩa, chưa bắt đầu.
-  COMMAND_STATE_RUNNING = 2; // Đang quét.
-  COMMAND_STATE_SUCCEEDED = 3; // Quét xong.
-  COMMAND_STATE_FAILED = 4; // Không quét được hoặc quét hỏng.
-  COMMAND_STATE_INTERRUPTED = 5; // Dừng dở, không tự chạy lại.
-}
-
-// Vì sao lệnh Lỗi hoặc Bị gián đoạn. Server lưu tên bỏ tiền tố, viết thường. Số chưa biết, hoặc 0 khi FAILED hay INTERRUPTED, được lưu là other; Console hiện "Lý do khác".
-enum CommandResultReason {
-  COMMAND_RESULT_REASON_UNSPECIFIED = 0; // Không có lý do, dùng cho RECEIVED, RUNNING và SUCCEEDED.
-  COMMAND_RESULT_REASON_UNSUPPORTED = 1; // Agent không làm được loại lệnh hoặc kiểu quét này.
-  COMMAND_RESULT_REASON_SCAN_ENGINE = 2; // Bộ quét lỗi hoặc đứng yên quá 1 giờ, chi tiết ở detail.
-  COMMAND_RESULT_REASON_AGENT_STOPPED = 3; // Agent hoặc Máy dừng khi đang quét.
-  COMMAND_RESULT_REASON_EXPIRED_BEFORE_START = 4; // Đã nhận nhưng quá hạn trước khi bắt đầu.
-}
-
-// Ảnh chụp đầy đủ của một lệnh trên Máy.
-message CommandResultItemV1 {
-  string command_id = 1; // Mã lệnh từ frame Command.
-  CommandState state = 2; // Trạng thái hiện tại.
-  int64 started_at_unix_ms = 3; // Giờ bắt đầu theo đồng hồ Máy; 0 khi chưa bắt đầu.
-  int64 finished_at_unix_ms = 4; // Giờ xong hoặc dừng theo đồng hồ Máy; 0 khi chưa xong.
-  CommandResultReason reason = 5; // Lý do khi FAILED hoặc INTERRUPTED.
-  // Lời giải thích ngắn bằng UTF-8, Agent cắt còn 1.000 ký tự. Kiểu bytes chứ không phải string: một chuỗi
-  // sai UTF-8 làm Gateway không giải mã được cả lô và Agent phải dừng luồng.
-  bytes detail = 6;
-  // Kết quả riêng của từng loại lệnh.
-  oneof result {
-    ScanCommandResult scan = 10; // Chỉ có khi state là SUCCEEDED của lệnh quét.
-  }
-}
-
-// Kết quả của một lần quét theo lệnh (Đ3).
-message ScanCommandResult {
-  string scan_id = 1; // Trùng ScanReport.scan_id của cùng lần quét; 1–128 ký tự ASCII in được.
-  uint32 num_files = 2; // Số tệp đã quét.
-  uint32 num_detections = 3; // Số phát hiện.
-}
-```
+`detail` có kiểu `bytes` chứ không phải `string`: một chuỗi sai UTF-8 làm Gateway không giải mã được cả lô, và Agent phải dừng luồng.
 
 **Vì sao cần thêm một ngoại lệ trong `buf.yaml`.** Lấy số 10 ra khỏi dải `reserved 10 to 19` làm `buf breaking` báo quy tắc `RESERVED_MESSAGE_NO_DELETE`, dù dải này đặt ra chính là để dùng dần. Thêm `breaking.ignore_only` cho đúng quy tắc đó và đúng tệp `uplink.proto`. Các quy tắc cấm xoá trường, đổi số và đổi kiểu vẫn áp dụng cho tệp này.
 
@@ -496,22 +408,7 @@ message ScanCommandResult {
 
 ### 6.2 Báo cáo quét
 
-Thêm vào `proto/edr/lab/scan/v1/scan.proto` (bản chép ở 06.4). Hai trường tuỳ chọn; báo cáo của Agent bản cũ vẫn được nhận.
-
-```protobuf
-// Cái gì đã khởi động lần quét.
-enum ScanSource {
-  SCAN_SOURCE_UNSPECIFIED = 0; // Agent bản cũ, hoặc Agent tự quét.
-  SCAN_SOURCE_COMMAND = 1; // Lệnh từ Console.
-  SCAN_SOURCE_SCHEDULE = 2; // Lịch trong policy (Đợt 2).
-}
-
-message ScanReport {
-  // … các trường 1–3 giữ nguyên.
-  ScanSource source = 4; // Nguồn của lần quét (Q27).
-  string command_id = 5; // Mã lệnh khi source là COMMAND; rỗng ở các nguồn khác.
-}
-```
+Protobuf nằm ở [06.4, "Protobuf: lịch sử bảo vệ SCAN"](04-luoc-do-su-kien.md#protobuf-lịch-sử-bảo-vệ-scan). `ScanReport` thêm hai trường tuỳ chọn: `source` (không biết, lệnh, lịch) và `command_id`. Báo cáo của Agent bản cũ vẫn được nhận.
 
 Event normalize đổi hai trường này sang OCSF Scan Activity: `scan.type_id` là 1 (Manual) khi nguồn là lệnh, 2 (Scheduled) khi là lịch, 0 như hiện nay khi không biết; `command_uid` là mã lệnh. Đoạn dưới thay phần dựng sự kiện của `scan_report` trong `event-normalize-scan.vrl`:
 
@@ -534,29 +431,15 @@ Sau này thêm một giá trị `ScanSource` thì phải nâng Event normalize *
 
 ### 6.3 Agent Gateway và Agent Management
 
-Thêm vào các tệp đang có trong `proto/edr/internal/agentmanagement/v1/`:
+Các trường thêm vào hợp đồng đang có, khối đầy đủ ở [06.11](11-dang-ky-agent.md) và [06.1](01-giao-tiep-agent-server.md):
 
-```protobuf
-// agent_management.proto
-message OpenSessionRequest {
-  // … các trường 1–10 giữ nguyên.
-  repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
-}
-message OpenSessionResponse {
-  // … các trường 1–3 giữ nguyên.
-  bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
-}
-
-// agent_downlink.proto
-message SessionCheck {
-  // … các trường 1–2 giữ nguyên.
-  bool commands_waiting = 3; // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
-}
-enum AgentDownlinkKind {
-  // … các giá trị 0–2 giữ nguyên.
-  AGENT_DOWNLINK_KIND_COMMAND_PENDING = 3; // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
-}
-```
+| Trường | Việc |
+| --- | --- |
+| `OpenSessionRequest.supported_commands` = 11 | Chép từ `Hello`. Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu |
+| `OpenSessionResponse.commands_waiting` = 4 | Có lệnh gửi được; Gateway gọi `FetchCommands` sau `HelloResult` và bí mật mã gỡ nếu có |
+| `SessionCheck.commands_waiting` = 3 | Chỉ có nghĩa khi phiên còn hiện hành; bù cho thông báo bị mất |
+| `AGENT_DOWNLINK_KIND_COMMAND_PENDING` = 3 | Có lệnh mới; Gateway gọi `FetchCommands` nếu đang giữ Agent |
+| `GetMachineResponse.supports_scan` = 8, `last_scan` = 9 | Khả năng Agent khai ở phiên gần nhất, không xét chứng chỉ; lần quét gần nhất |
 
 Phần còn lại nằm ở tệp mới `agent_command.proto` với service riêng, chạy trên cùng cổng gRPC của Agent Management. LLD này giữ bản chép:
 
@@ -704,25 +587,6 @@ message CancelCommandRequest {
 
 message CancelCommandResponse {
   AgentCommand command = 1; // Hồ sơ sau khi huỷ.
-}
-```
-
-`GetMachineResponse` thêm hai trường, message `LastScan` nằm cạnh nó trong `agent_administration.proto`:
-
-```protobuf
-message GetMachineResponse {
-  // … các trường 1–7 giữ nguyên.
-  bool supports_scan = 8; // Phiên gần nhất của Agent hiện hành có khai nhận lệnh quét; không xét chứng chỉ.
-  LastScan last_scan = 9; // Vắng khi chưa có báo cáo quét nào.
-}
-
-// Lần quét gần nhất của Agent hiện hành.
-message LastScan {
-  google.protobuf.Timestamp finished_at = 1; // Giờ quét xong.
-  uint64 num_files = 2; // Số tệp đã quét.
-  uint64 num_detections = 3; // Số phát hiện.
-  string source = 4; // unknown, command hoặc schedule.
-  string command_id = 5; // Lệnh đã gây ra lần quét; rỗng ở nguồn khác.
 }
 ```
 

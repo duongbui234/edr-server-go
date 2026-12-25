@@ -31,6 +31,11 @@ const ScanPayloadV1 = 1
 // OCSF mà phát từng phần tử lên agent.status cho Agent Management.
 const StatusPayloadV1 = 1
 
+// CommandResultPayloadV1 là payload_version của CommandResultBatchV1 trên
+// STREAM_COMMAND_RESULT (LLD 9.3 mục 6.1). Gateway phát từng phần tử lên
+// agent.cmdresult cho Agent Management, không chuyển sang OCSF.
+const CommandResultPayloadV1 = 1
+
 // MaxBatchRecords là số bản ghi tối đa của một lô (06.1, giới hạn lab Phase
 // 2; kế hoạch Q12). Agent giả lập không ghép quá số này; Gateway từ chối lô
 // có count lớn hơn bằng INVALID_BATCH trước khi giải mã payload. Số đo lại

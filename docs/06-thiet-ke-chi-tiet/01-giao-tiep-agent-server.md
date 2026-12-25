@@ -101,7 +101,7 @@ enum Stream {
   STREAM_SCAN = 3;
   // Trạng thái agent (Status); giữ chỗ.
   STREAM_STATUS = 4;
-  // Kết quả lệnh (CommandResult); giữ chỗ.
+  // Kết quả lệnh (CommandResultBatchV1).
   STREAM_COMMAND_RESULT = 5;
 }
 
@@ -133,8 +133,8 @@ message Hello {
   string machine_guid = 2;
   // Phiên bản EDR Agent, dạng semver. Server dùng để biết bản nào cần nâng cấp.
   string agent_version = 3;
-  // Số thứ tự lệnh cuối agent đã nhận; server gửi tiếp từ sau số này (LLD
-  // luồng 9.3).
+  // Không dùng (LLD 9.3 Đ2): Agent bỏ trùng theo command_id. Agent gửi 0, server
+  // không đọc. Giữ số trường để không ai dùng lại cho nghĩa khác.
   int64 last_command_seq = 4;
   // Phiên bản từng mục policy đang áp; server đẩy mục nào lệch.
   repeated PolicySectionVersion policy_versions = 5;
@@ -148,6 +148,9 @@ message Hello {
   bytes queue_epoch = 8;
   // Agent có thể lưu và xác nhận bí mật mã gỡ trên phiên này.
   bool supports_uninstall_secret = 9;
+  // Các loại lệnh Agent nhận được trong phiên này. Rỗng là chưa hỗ trợ lệnh; server sẽ không
+  // gửi frame Command. Tối đa 32 giá trị khác nhau, phần thừa bị bỏ.
+  repeated CommandKind supported_commands = 10;
 }
 
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
@@ -348,10 +351,12 @@ message GatewayFrame {
     SessionClosed session_closed = 4;
     // Bí mật của Agent đã được xác thực, chỉ gửi sau HelloResult có PENDING.
     UninstallSecretOffer uninstall_secret_offer = 5;
+    // Một lệnh. Chỉ gửi cho Agent đã khai loại lệnh đó, sau HelloResult.
+    Command command = 10;
   }
-  // 10–19: chiều xuống, dành cho LLD luồng 9.3, 9.5 và 9.7
-  // (PolicyUpdate, Command, PackageNotice, thông báo thu hồi).
-  reserved 10 to 19;
+  // 11–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
+  // (PolicyUpdate, PackageNotice, thông báo thu hồi).
+  reserved 11 to 19;
 }
 
 // Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
@@ -639,6 +644,84 @@ message StatusRejectedV1 {
   // Tổng số bản ghi đã từ chối.
   uint64 records = 3;
 }
+
+// Loại lệnh server gửi được. Agent khai các loại mình làm được trong Hello.
+enum CommandKind {
+  COMMAND_KIND_UNSPECIFIED = 0; // Mặc định của proto3, server bỏ qua khi Agent khai.
+  COMMAND_KIND_SCAN = 1; // Quét Máy. Số 2 dành cho khôi phục tệp cách ly (Đợt 3).
+}
+
+// Một lệnh gửi xuống. Có thể tới nhiều lần với cùng command_id.
+message Command {
+  // UUID của lệnh. Agent ghi xuống đĩa trước khi làm; gặp lại thì chỉ báo lại trạng thái.
+  string command_id = 1;
+  // Hạn theo giờ server, mili giây UTC. Quá hạn mà chưa bắt đầu thì không làm nữa (LLD 9.3 mục 7).
+  int64 expires_at_unix_ms = 2;
+  // Việc phải làm.
+  oneof body {
+    // Quét Máy.
+    ScanCommand scan = 10;
+  }
+}
+
+// Kiểu quét.
+enum ScanMode {
+  SCAN_MODE_UNSPECIFIED = 0; // Không hợp lệ; Agent báo Lỗi, lý do UNSUPPORTED.
+  SCAN_MODE_QUICK = 1; // Quét nhanh.
+  SCAN_MODE_FULL = 2; // Quét toàn bộ.
+}
+
+// Tham số của lệnh quét.
+message ScanCommand {
+  ScanMode mode = 1; // Kiểu quét người dùng chọn.
+}
+
+// Payload của STREAM_COMMAND_RESULT, payload_version = 1.
+message CommandResultBatchV1 {
+  repeated CommandResultItemV1 results = 1; // Phần tử thứ i là bản ghi first_seq + i.
+}
+
+// Trạng thái của lệnh trên Máy.
+enum CommandState {
+  COMMAND_STATE_UNSPECIFIED = 0; // Không hợp lệ, server đếm và bỏ qua.
+  COMMAND_STATE_RECEIVED = 1; // Đã ghi mã lệnh xuống đĩa, chưa bắt đầu.
+  COMMAND_STATE_RUNNING = 2; // Đang quét.
+  COMMAND_STATE_SUCCEEDED = 3; // Quét xong.
+  COMMAND_STATE_FAILED = 4; // Không quét được hoặc quét hỏng.
+  COMMAND_STATE_INTERRUPTED = 5; // Dừng dở, không tự chạy lại.
+}
+
+// Vì sao lệnh Lỗi hoặc Bị gián đoạn. Server lưu tên bỏ tiền tố, viết thường. Số chưa biết, hoặc 0 khi FAILED hay INTERRUPTED, được lưu là other; Console hiện "Lý do khác".
+enum CommandResultReason {
+  COMMAND_RESULT_REASON_UNSPECIFIED = 0; // Không có lý do, dùng cho RECEIVED, RUNNING và SUCCEEDED.
+  COMMAND_RESULT_REASON_UNSUPPORTED = 1; // Agent không làm được loại lệnh hoặc kiểu quét này.
+  COMMAND_RESULT_REASON_SCAN_ENGINE = 2; // Bộ quét lỗi hoặc đứng yên quá 1 giờ, chi tiết ở detail.
+  COMMAND_RESULT_REASON_AGENT_STOPPED = 3; // Agent hoặc Máy dừng khi đang quét.
+  COMMAND_RESULT_REASON_EXPIRED_BEFORE_START = 4; // Đã nhận nhưng quá hạn trước khi bắt đầu.
+}
+
+// Ảnh chụp đầy đủ của một lệnh trên Máy.
+message CommandResultItemV1 {
+  string command_id = 1; // Mã lệnh từ frame Command.
+  CommandState state = 2; // Trạng thái hiện tại.
+  int64 started_at_unix_ms = 3; // Giờ bắt đầu theo đồng hồ Máy; 0 khi chưa bắt đầu.
+  int64 finished_at_unix_ms = 4; // Giờ xong hoặc dừng theo đồng hồ Máy; 0 khi chưa xong.
+  CommandResultReason reason = 5; // Lý do khi FAILED hoặc INTERRUPTED.
+  // Lời giải thích ngắn bằng UTF-8, Agent cắt còn 1.000 ký tự. Kiểu bytes chứ không phải string: một chuỗi
+  // sai UTF-8 làm Gateway không giải mã được cả lô và Agent phải dừng luồng.
+  bytes detail = 6;
+  // Kết quả riêng của từng loại lệnh.
+  oneof result {
+    ScanCommandResult scan = 10; // Chỉ có khi state là SUCCEEDED của lệnh quét.
+  }
+}
+
+// Kết quả của một lần quét theo lệnh (Đ3).
+message ScanCommandResult {
+  string scan_id = 1; // Trùng ScanReport.scan_id của cùng lần quét; 1–128 ký tự ASCII in được.
+  uint32 num_files = 2; // Số tệp đã quét.
+  uint32 num_detections = 3; // Số phát hiện.
+}
 ```
 
 `stream` và `payload_version` chọn kiểu của `payload`. Mỗi luồng ứng với một loại tin ở 04.3 mục 12.3: `STREAM_TELEMETRY` mang `TelemetryBatch`, `STREAM_ALERT` mang `AlertBatch`, `STREAM_SCAN` mang `ScanResult`, `STREAM_STATUS` mang `Status`, `STREAM_COMMAND_RESULT` mang `CommandResult`. Lab nhận `TelemetryBatchV1` (Authentication và các tag TELEMETRY của ticket 17) và `AlertBatchV1` (ALERT) và `ScanBatchV1` (SCAN theo 06.4). Ba kiểu cùng số phiên bản 1 và dùng descriptor riêng. Gateway kiểm cặp luồng/phiên bản, cấu trúc và số phần tử; Event normalize kiểm dữ liệu từng phần tử theo [06.4 mục 3](04-luoc-do-su-kien.md). Các loại khác chỉ bật khi có schema, descriptor và fixture tương ứng.
@@ -751,6 +834,7 @@ enum SessionStanding {
 message SessionCheck {
   SessionRef session = 1; // Cặp nguyên văn từ yêu cầu.
   SessionStanding standing = 2; // Kết quả có thẩm quyền của cặp.
+  bool commands_waiting = 3; // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
 }
 
 // Lời gọi thành công có đúng một kết quả cho mỗi cặp yêu cầu.
@@ -763,6 +847,7 @@ enum AgentDownlinkKind {
   AGENT_DOWNLINK_KIND_UNSPECIFIED = 0; // Mặc định, bỏ qua.
   AGENT_DOWNLINK_KIND_SESSION_REPLACED = 1; // Hỏi lại hiệu lực phiên đang giữ.
   AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED = 2; // Hỏi phiên và làm mới danh sách sê-ri.
+  AGENT_DOWNLINK_KIND_COMMAND_PENDING = 3; // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
 }
 
 // Agent Management phát sau khi commit thay đổi, key là agent_id.

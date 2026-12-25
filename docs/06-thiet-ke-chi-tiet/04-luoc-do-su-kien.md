@@ -250,6 +250,8 @@ message ScanReport {
   uint32 num_files = 2;
   // Số phát hiện trong lần quét, có thể bằng 0.
   uint32 num_detections = 3;
+  ScanSource source = 4; // Nguồn của lần quét (Q27).
+  string command_id = 5; // Mã lệnh khi source là COMMAND; rỗng ở các nguồn khác.
 }
 
 // Kết quả thao tác đã được thực hiện tại Máy.
@@ -297,6 +299,13 @@ message TamperEvent {
   string tamper_type = 2;
   // PID Agent quan sát, 0 nếu chưa biết.
   uint32 process_id = 3;
+}
+
+// Cái gì đã khởi động lần quét.
+enum ScanSource {
+  SCAN_SOURCE_UNSPECIFIED = 0; // Agent bản cũ, hoặc Agent tự quét.
+  SCAN_SOURCE_COMMAND = 1; // Lệnh từ Console.
+  SCAN_SOURCE_SCHEDULE = 2; // Lịch trong policy (Đợt 2).
 }
 ```
 
