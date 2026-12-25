@@ -769,6 +769,32 @@ test("quay về bị từ chối khi có người vừa lưu, hoặc nhóm phía
 });
 
 // LLD 9.3 mục 27.1: server đã commit mà câu trả lời bị mất, nên lần gửi lại bị từ chối vì chính thay đổi của mình.
+test("tạo nhóm mà mất câu trả lời rồi gửi lại: nhận ra nhóm vừa tạo; trùng tên thật thì vẫn báo trùng", async ({ page }) => {
+  const server = await open(page);
+  const created = id(20);
+  await page.goto("/groups/" + accounting);
+  await page.getByRole("button", { name: "Tạo nhóm con" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tạo nhóm trong Kế toán" });
+  // Trùng tên ngay từ lần đầu là nhóm của người khác, kể cả khi nó nằm đúng chỗ này.
+  server.write = () => problem(409, "GROUP_NAME_CONFLICT");
+  await dialog.getByLabel("Tên nhóm").fill("Kế toán kho");
+  await dialog.getByRole("button", { name: "Tạo nhóm" }).click();
+  await expect(dialog.getByLabel("Tên nhóm")).toHaveAccessibleDescription("Tên này đang dùng ở nhóm khác.");
+
+  server.write = ({ body }) => {
+    server.tree = { ...server.tree, groups: [...server.tree.groups, group(created, String(body.name), accounting, 0)] };
+    server.policies[created] = inherited;
+    server.write = () => problem(409, "GROUP_NAME_CONFLICT");
+    return "mất mạng";
+  };
+  await dialog.getByLabel("Tên nhóm").fill("Kế toán thuế");
+  await dialog.getByRole("button", { name: "Tạo nhóm" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Chưa biết thay đổi đã được lưu hay chưa. Thử lại sẽ không lưu hai lần.");
+  await dialog.getByRole("button", { name: "Tạo nhóm" }).click();
+  await expect(page).toHaveURL("/groups/" + created);
+  await expect(page.getByText("Đã tạo nhóm Kế toán thuế.")).toBeVisible();
+});
+
 test("mất câu trả lời rồi thử lại: quay về, đổi tên và dời đã xong từ lần trước thì nhận là xong", async ({ page }) => {
   await page.clock.setFixedTime(new Date(now));
   const server = await open(page, { versions, details: versionDetails });

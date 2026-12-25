@@ -63,16 +63,33 @@ function useSeenGroup(group: GroupNode, onReload: () => Promise<GroupTree | unde
   return { seen, settle };
 }
 
+const createdSchema = z.object({ group_id: z.uuid(), name: z.string() });
+
 // Tạo một nhóm dưới parent. onDone nhận ID và tên nhóm mới.
-export function CreateGroupDialog({ parent, onDone, onClose }: {
+export function CreateGroupDialog({ parent, onReload, onDone, onClose }: {
   parent: GroupNode;
+  onReload: () => Promise<GroupTree | undefined>;
   onDone: (created: { group_id: string; name: string }) => Promise<void>;
   onClose: () => void;
 }) {
   const { request } = useAuth();
+  // Tên của lần gửi vừa rồi mà không biết server đã tạo nhóm chưa; rỗng khi không có lần nào như vậy.
+  const lostName = useRef("");
   const send = useMutation({
-    mutationFn: async ({ name }: NameForm) => z.object({ group_id: z.uuid(), name: z.string() }).parse(
-      await request<unknown>("/agent-groups", { method: "POST", body: { name, parent_id: parent.group_id } })),
+    mutationFn: async ({ name }: NameForm) => {
+      try {
+        return createdSchema.parse(await request<unknown>("/agent-groups", { method: "POST", body: { name, parent_id: parent.group_id } }));
+      } catch (error) {
+        // Trùng tên ngay sau một lần như vậy thì nhóm trùng có thể là nhóm lần đó đã tạo. Trùng tên từ lần đầu thì luôn
+        // là nhóm của người khác.
+        if (isCode(error, "GROUP_NAME_CONFLICT") && lostName.current === name) {
+          const mine = (await onReload())?.groups.find((node) => node.name === name && node.parent_id === parent.group_id);
+          if (mine) return mine;
+        }
+        lostName.current = error instanceof ApiError && error.status < 500 ? "" : name;
+        throw error;
+      }
+    },
     onSuccess: onDone,
   });
   return <NameDialog title={`Tạo nhóm trong ${parent.name}`} initial="" submit="Tạo nhóm" busy={send.isPending} error={send.error}

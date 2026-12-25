@@ -2063,7 +2063,7 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 | Dừng ở đâu | Hậu quả | Ai làm tiếp |
 | --- | --- | --- |
 | Agent Management, trước commit lúc lưu | Không gì đổi | Console báo lỗi; bấm lưu lại |
-| Agent Management, sau commit mà chưa trả lời | Đã lưu phiên bản mới | Bấm lưu lại nhận `POLICY_VERSION_CONFLICT`; trang hiện bản vừa lưu của chính mình. Quay về bản cũ cũng vậy; đổi tên và dời thì nhận `GROUP_CHANGED`, trang đọc lại cây và báo đã xong khi tên hoặc nhóm cha đã đúng |
+| Agent Management, sau commit mà chưa trả lời | Đã lưu phiên bản mới | Bấm lưu lại nhận `POLICY_VERSION_CONFLICT`; trang hiện bản vừa lưu của chính mình. Quay về bản cũ cũng vậy; đổi tên và dời thì nhận `GROUP_CHANGED`, trang đọc lại cây và báo đã xong khi tên hoặc nhóm cha đã đúng; tạo nhóm thì nhận `GROUP_NAME_CONFLICT`, và trang mở nhóm trùng tên nằm đúng chỗ vừa tạo |
 | Agent Management, sau commit mà chưa phát thông báo | Agent chưa biết | Đối chiếu 60 giây thấy lệch |
 | Agent Gateway, trước hoặc sau khi đẩy `PolicyUpdate` | Agent có thể chưa nhận | Agent nối lại, `Hello` cho biết đang dùng bản nào |
 | Agent, trước khi ghi xong | Dùng trọn bản cũ | `Hello` báo bản cũ, server gửi lại |
