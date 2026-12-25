@@ -24,3 +24,11 @@ func (n *policyNotices) groupsChanged(ids []uuid.UUID) {
 		return
 	}
 }
+
+// agentsMoved báo các Agent ids vừa sang nhóm khác nên policy đích của chúng có thể đã đổi. An toàn khi n là nil hoặc
+// ids rỗng; không bao giờ chờ database hay Redpanda. Phần phát thông báo làm cùng groupsChanged ở ticket 16.
+func (n *policyNotices) agentsMoved(ids []uuid.UUID) {
+	if n == nil || n.producer == nil || len(ids) == 0 {
+		return
+	}
+}
