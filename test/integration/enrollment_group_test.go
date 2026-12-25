@@ -62,7 +62,7 @@ func waitingReinstallation(t *testing.T, l *lab, admin am.AgentAdministrationSer
 // move chuyển Máy của r sang nhóm to như Administrator bấm Chuyển nhóm.
 func (r reinstallation) move(t *testing.T, l *lab, to string) {
 	t.Helper()
-	out, err := machineMoveAPI(t, l).MoveMachines(t.Context(), machineMoveRequest(commandActor("administrator"), to, r.machineGroup, r.previous))
+	out, err := agentPolicyClient(t, l).MoveMachines(t.Context(), machineMoveRequest(commandActor("administrator"), to, r.machineGroup, r.previous))
 	require.NoError(t, err)
 	require.Equal(t, []string{"moved"}, machineMoveResults(out))
 }
@@ -160,7 +160,7 @@ func TestApprovalRacesMove(t *testing.T) {
 	t.Parallel()
 	l := startLab(t)
 	admin, _ := pendingAdmin(t, l)
-	api := machineMoveAPI(t, l)
+	api := agentPolicyClient(t, l)
 	const lockAgent = `SELECT 1 FROM agent WHERE agent_id = $1 FOR UPDATE`
 	for _, tc := range []struct {
 		name      string
@@ -253,7 +253,7 @@ func deleteGroupLikeServer(ctx context.Context, group, expiring string) error {
 func TestDeletedGroupTakesNothingIn(t *testing.T) {
 	t.Parallel()
 	l := startCommandLab(t)
-	api := machineMoveAPI(t, l.lab)
+	api := agentPolicyClient(t, l.lab)
 	const lockGroup = `SELECT 1 FROM agent_group WHERE group_id = $1 FOR UPDATE`
 
 	// entry là một lần đưa Máy hoặc token vào nhóm group.

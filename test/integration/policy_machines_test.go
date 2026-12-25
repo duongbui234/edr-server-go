@@ -218,6 +218,54 @@ func TestMachinesFilterByParentGroup(t *testing.T) {
 	execOwner(t, `UPDATE agent_group SET parent_id = $2 WHERE group_id = $1`, top, root)
 }
 
+// TestMachinePagingSurvivesMoves: Máy cuối trang vừa bị chuyển sang nhóm ngoài phạm vi người xem thì trang sau vẫn
+// tải được, và không lộ gì của nhóm đó.
+func TestMachinePagingSurvivesMoves(t *testing.T) {
+	t.Parallel()
+	l := startPolicyLab(t)
+	mine, theirs := newPolicyGroup(t, ""), newPolicyGroup(t, "")
+	ids, _ := l.scanAgents(t, 3)
+	for _, id := range ids {
+		execOwner(t, `UPDATE agent SET group_id = $2 WHERE agent_id = $1`, id, mine)
+	}
+	viewer := commandActor("soc_analyst", mine)
+	first, err := l.admin.ListMachines(t.Context(), &am.ListMachinesRequest{Actor: viewer, Limit: 1})
+	require.NoError(t, err)
+	moved := first.GetItems()[0].GetAgentId()
+	execOwner(t, `UPDATE agent SET group_id = $2 WHERE agent_id = $1`, moved, theirs)
+	rest, err := l.admin.ListMachines(t.Context(), &am.ListMachinesRequest{Actor: viewer, Limit: 10, Cursor: first.GetNextCursor()})
+	require.NoError(t, err)
+	got := []string{moved}
+	for _, machine := range rest.GetItems() {
+		got = append(got, machine.GetAgentId())
+	}
+	require.ElementsMatch(t, ids, got)
+}
+
+// TestMachinesFilterOutsideScopeLeavesEvidence: lọc theo một nhóm ngoài phạm vi bị từ chối kèm một dòng kiểm toán, như
+// ba trang Lệnh, Cảnh báo và Sự kiện (LLD 9.3 mục 25); không ghi được dòng đó thì báo lỗi.
+func TestMachinesFilterOutsideScopeLeavesEvidence(t *testing.T) {
+	t.Parallel()
+	l := startPolicyLab(t)
+	mine, theirs := newPolicyGroup(t, ""), newPolicyGroup(t, "")
+	viewer := commandActor("read_only", mine)
+	list := func(actor *am.AdminActor, group string) error {
+		_, err := l.admin.ListMachines(t.Context(), &am.ListMachinesRequest{Actor: actor, GroupId: group})
+		return err
+	}
+	require.NoError(t, list(viewer, mine))
+	requireCommandError(t, list(viewer, theirs), codes.PermissionDenied, "FORBIDDEN")
+	var audits string
+	require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `
+		SELECT string_agg(action || ' ' || object_type || ' ' || object_id || ' ' || outcome || ' ' || reason_code, ', ')
+		FROM audit_events WHERE actor_id = $1`, viewer.GetUserId()).Scan(&audits))
+	require.Equal(t, "agent_group.read agent_group "+theirs+" failure FORBIDDEN", audits)
+
+	blocked := commandActor("read_only", mine)
+	blockCommandAudit(t, blocked)
+	requireCommandError(t, list(blocked, theirs), codes.Unavailable, "SERVICE_UNAVAILABLE")
+}
+
 // TestPolicyCounterMatchesMachineList: số đo dùng đúng phép tính của trang Máy, có đủ bốn chuỗi, và đổi theo lượt
 // đếm. Chạy trên database riêng, vì số đo đếm mọi Máy.
 func TestPolicyCounterMatchesMachineList(t *testing.T) {

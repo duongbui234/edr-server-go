@@ -46,7 +46,7 @@ const (
 	minRetention = 240 * time.Hour
 	// maxRetention là hạn lưu dài nhất được nhận. Agent Management chỉ nhớ nhóm đã
 	// xoá trong ngần ấy thời gian; giữ cảnh báo lâu hơn thì lọc theo nhóm cha sẽ
-	// thiếu cảnh báo của nhóm con đã xoá mà không báo gì (LLD 9.3 mục 28).
+	// thiếu cảnh báo của nhóm con đã xoá mà không báo gì (LLD 9.3 mục 28, việc mở 7).
 	maxRetention = agents.DeletedGroupMemory
 	// purgeInterval là khoảng cách giữa hai lần xoá theo hạn.
 	purgeInterval = time.Hour

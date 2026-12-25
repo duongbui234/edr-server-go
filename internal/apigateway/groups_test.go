@@ -185,7 +185,8 @@ func TestPolicyErrorsMapToHTTP(t *testing.T) {
 	}
 }
 
-// TestPolicyRoutesNeedPermissionAndClient kiểm người thiếu quyền nhận 403, Gateway chưa gắn client trả
+// TestPolicyRoutesNeedPermissionAndClient kiểm Identity & Access từ chối thì ra 403 mà không gọi Agent Management
+// (vai trò nào được làm gì nằm ở TestGroupAndPolicyRoutePermissions), Gateway chưa gắn client trả
 // 503, và phương thức lạ không lọt tới Agent Management.
 func TestPolicyRoutesNeedPermissionAndClient(t *testing.T) {
 	for _, route := range policyRoutes {

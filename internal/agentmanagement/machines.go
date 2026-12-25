@@ -85,7 +85,7 @@ func authorizeMachineRead(ctx context.Context, actor *am.AdminActor) (adminScope
 // trong phạm vi của người xem (LLD 9.3 mục 23.4); nhóm gốc là không lọc theo nhóm.
 // Sai quyền/đầu vào trả 403/400, lỗi DB trả 503.
 func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMachinesRequest) (*am.ListMachinesResponse, error) {
-	scope, err := authorizeMachineRead(ctx, req.GetActor())
+	scope, event, err := authorizeCommand(ctx, req.GetActor(), commandReaders) // Cùng ba vai trò; cần event để ghi lần bị từ chối.
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 			return nil, err
 		}
 		if !scope.contains(id) {
-			return nil, adminForbidden()
+			return nil, refuseGroupRead(ctx, s.audit, s.db, event, id)
 		}
 		filter.Group = id.String()
 		groupID = uuid.NullUUID{UUID: id, Valid: id != rootGroupID}
@@ -124,7 +124,7 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 		return nil, adminUnavailable()
 	}
 	defer func() { _ = tx.Rollback() }()
-	after, afterHost, err := machinePageStart(ctx, tx, scope, filter, req.GetCursor())
+	after, afterHost, err := machinePageStart(ctx, tx, filter, req.GetCursor())
 	if err != nil {
 		return nil, err
 	}
@@ -533,9 +533,14 @@ func nextMachineCursor(machineID, hostname string, filter machineFilter) string 
 	return base64.RawURLEncoding.EncodeToString(append(id[:], key[:]...))
 }
 
-// machinePageStart khôi phục hostname từ mốc đang còn trong phạm vi. Nếu
-// mốc đã đổi hoặc bộ lọc khác, bên gọi cần tải lại trang đầu. Lỗi DB trả 503.
-func machinePageStart(ctx context.Context, tx *sql.Tx, scope adminScope, filter machineFilter, cursor string) (uuid.UUID, *string, error) {
+// machinePageStart khôi phục hostname của Máy cuối trang trước. Máy đó đã đổi tên hay
+// hết bản cài đang dùng, hoặc bộ lọc khác, thì trả 400 và bên gọi tải lại trang đầu.
+// Lỗi DB trả 503.
+//
+// Không đòi Máy còn trong phạm vi người xem: nó chỉ là chỗ bắt đầu trang sau, và có thể
+// vừa bị chuyển nhóm. Dấu trong cursor tính từ hostname nên chỉ người đã thấy Máy này
+// mới có, còn mọi dòng của trang sau vẫn được lọc theo phạm vi.
+func machinePageStart(ctx context.Context, tx *sql.Tx, filter machineFilter, cursor string) (uuid.UUID, *string, error) {
 	if cursor == "" {
 		return uuid.Nil, nil, nil
 	}
@@ -550,8 +555,7 @@ func machinePageStart(ctx context.Context, tx *sql.Tx, scope adminScope, filter 
 	var hostname string
 	err = tx.QueryRowContext(ctx, `
 		SELECT lower(btrim(hostname)) FROM agent
-		WHERE machine_id = $1 AND lifecycle IN ('active', 'lost')
-		  AND ($2 OR group_id = ANY($3::uuid[]))`, id, scope.all, scope.groups).Scan(&hostname)
+		WHERE machine_id = $1 AND lifecycle IN ('active', 'lost')`, id).Scan(&hostname)
 	if errors.Is(err, sql.ErrNoRows) {
 		return uuid.Nil, nil, adminInvalid()
 	}

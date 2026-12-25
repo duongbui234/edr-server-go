@@ -2,6 +2,7 @@ package agentmanagement
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strconv"
 
@@ -34,7 +35,7 @@ func groupsUnder(param int) string {
 		  SELECT group_id FROM agent_group WHERE group_id = $` + strconv.Itoa(param) + `::uuid
 		  UNION -- Không phải UNION ALL: dữ liệu hỏng có vòng thì vẫn dừng.
 		  SELECT g.group_id FROM agent_group g JOIN under u ON g.parent_id = u.group_id
-		  WHERE g.deleted_at IS NULL OR g.deleted_at > statement_timestamp() - ` + deletedGroupMemory + `) -- Nhóm xoá lâu hơn thì không còn dữ liệu.
+		  WHERE g.deleted_at IS NULL OR g.deleted_at > statement_timestamp() - ` + deletedGroupMemory + `) -- Nhóm xoá lâu hơn thì gần như không còn dữ liệu (LLD 9.3 việc mở 7).
 		SELECT group_id FROM under`
 }
 
@@ -62,7 +63,7 @@ func (s *policyService) ResolveGroupFilter(ctx context.Context, req *am.ResolveG
 		return nil, err
 	}
 	if !scope.contains(group) {
-		return nil, s.refuseGroupRead(ctx, event, group)
+		return nil, refuseGroupRead(ctx, s.audit, s.db, event, group)
 	}
 	if group == rootGroupID {
 		return &am.ResolveGroupFilterResponse{Everything: true}, nil
@@ -93,18 +94,19 @@ func (s *policyService) ResolveGroupFilter(ctx context.Context, req *am.ResolveG
 	return out, nil
 }
 
-// refuseGroupRead ghi kiểm toán một lần chọn nhóm ngoài phạm vi, để người dò nhóm của người khác để lại dấu
-// như khi lọc lệnh (LLD 9.3 mục 25).
+// refuseGroupRead ghi kiểm toán một lần lọc theo nhóm ngoài phạm vi, để người dò nhóm của người khác để lại dấu
+// như khi lọc lệnh (LLD 9.3 mục 25). Dùng cho trang Máy và cho ResolveGroupFilter.
 //
 // Tham số:
-//   - event: người thực hiện, IP và ID yêu cầu.
-//   - group: nhóm đã hỏi, kể cả khi không có thật.
+//   - recorder, db: nơi ghi, bằng giao dịch riêng.
+//   - event:        người thực hiện, IP và ID yêu cầu.
+//   - group:        nhóm đã hỏi, kể cả khi không có thật.
 //
 // Trả PERMISSION_DENIED FORBIDDEN, hoặc UNAVAILABLE khi không ghi được kiểm toán.
-func (s *policyService) refuseGroupRead(ctx context.Context, event audit.Event, group uuid.UUID) error {
+func refuseGroupRead(ctx context.Context, recorder *audit.Recorder, db *sql.DB, event audit.Event, group uuid.UUID) error {
 	event = operationEvent(event, auditGroupRead, "agent_group", group.String())
 	event.Outcome, event.ReasonCode = "failure", iam.Forbidden
-	if err := s.audit.Record(ctx, s.db, event); err != nil {
+	if err := recorder.Record(ctx, db, event); err != nil {
 		return adminUnavailable() // Recorder đã ghi log và số đo.
 	}
 	return adminForbidden()

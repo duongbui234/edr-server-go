@@ -4,14 +4,10 @@ import (
 	"mime"
 	"net/http"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
-	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
 // maxMoveBody là trần thân của POST /machines/move. 100 Máy mất khoảng 12 KiB, quá mức chung 8 KiB.
@@ -77,7 +73,7 @@ func (g *gateway) moveMachines(w http.ResponseWriter, r *http.Request, session *
 	in.Actor = adminActor(actor)
 	out, err := g.policies.MoveMachines(r.Context(), in)
 	if err != nil {
-		writeMoveMachinesError(w, session.GetRequestId(), err)
+		writePolicyError(w, session.GetRequestId(), err)
 		return
 	}
 	items := make([]movedMachineJSON, 0, len(out.GetItems()))
@@ -90,19 +86,4 @@ func (g *gateway) moveMachines(w http.ResponseWriter, r *http.Request, session *
 	writeJSON(w, http.StatusOK, struct {
 		Items []movedMachineJSON `json:"items"` // Mỗi Máy một phần tử, theo thứ tự yêu cầu.
 	}{items})
-}
-
-// writeMoveMachinesError đổi lỗi của Agent Management sang lỗi HTTPS theo bảng ở LLD 9.3 mục 23.3. Thông điệp nội bộ
-// không ra ngoài. Lỗi không có trong bảng trả 503, kể cả PERMISSION_DENIED không có lý do: đó là mTLS từ chối API
-// Gateway, không phải lỗi của người dùng.
-func writeMoveMachinesError(w http.ResponseWriter, id string, err error) {
-	code, reason := status.Code(err), rpcerr.Reason(err)
-	switch {
-	case code == codes.InvalidArgument && reason == auth.InvalidRequest, code == codes.PermissionDenied && reason == auth.Forbidden:
-		writeAuthError(w, id, reason)
-	case code == codes.NotFound && reason == auth.NotFound:
-		writeError(w, id, http.StatusNotFound, reason, "Nhóm đích không tồn tại hoặc đã bị xoá.")
-	default:
-		writeAuthError(w, id, auth.Unavailable)
-	}
 }

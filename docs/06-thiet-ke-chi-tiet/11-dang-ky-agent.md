@@ -710,7 +710,7 @@ message ListMachinesRequest {
   int32 limit = 2; // 1–100, mặc định 50 khi bằng 0.
   string cursor = 3; // Mốc phân trang của cùng bộ lọc.
   string q = 4; // Tìm hostname hoặc Machine ID.
-  string group_id = 5; // Trống để lọc theo toàn bộ nhóm được cấp.
+  string group_id = 5; // Gồm mọi nhóm bên dưới trong phạm vi; trống để lọc theo toàn bộ nhóm được cấp.
   string connection = 6; // Trống để lấy mọi tình trạng kết nối.
   string lifecycle = 7; // Trống để lấy mọi vòng đời hiện hành.
   string policy_state = 8; // applied, pending, failed hoặc unsupported; trống là không lọc.

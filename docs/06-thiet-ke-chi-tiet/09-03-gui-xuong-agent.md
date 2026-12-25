@@ -34,6 +34,8 @@
 
 **Thay đổi 26/12/2026** Ticket 16, 17 và 24, phần Agent giả lập và lý do chờ của lệnh; không đổi điểm Đ nào. Các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: (1) Lệnh hết hạn hoặc im lặng thì xoá `reason`, để lệnh đang chờ lịch không còn ghi là đang chờ khi đã Không rõ kết quả. (2) Lệnh thôi chờ lịch mà phải chờ một lệnh khác thì Agent báo lại Đã nhận không kèm lý do. (3) Bộ quét báo lỗi thì xử lý như đứng yên 1 giờ: kỳ đó coi là xong, không quét lại, không có báo cáo. (4) Báo cáo của lần quét theo lịch lưu trên đĩa cùng lúc kỳ thành đã xong, nên hàng đợi đầy hay khởi động lại không làm mất. (5) Bài tải coi `Ack` là không xấu hơn khi p95 lúc đổi không vượt mức lớn hơn trong hai mức: 1,2 lần lúc không đổi, hoặc cao hơn 50 ms. Sửa theo: mục 5.2, 5.3, 6.1, 24, 29; `agent_command.proto`; OpenAPI nháp. Chưa sửa theo: không có; trang Lệnh hiện lý do chờ theo phần Console của ticket 17.
 
+**Thay đổi 26/12/2026** Sau review cả đợt (ticket 25), không đổi quyết định nào ở mục 17; các điểm người viết chốt khi sửa, chờ người dùng xem ở PR Đợt 2. (1) Lọc trang Máy theo nhóm ngoài phạm vi cũng ghi một dòng `agent_group.read` thất bại, như ba trang kia. Sửa theo: mục 25. (2) **Tải thêm** ở trang Máy vẫn chạy khi Máy cuối trang vừa bị chuyển nhóm. (3) Khoá một mục ở nhóm lớn ghi cả danh sách trong ba câu thay vì từng nhóm. (4) Lọc theo nhóm cha có thể thiếu vài cảnh báo rất cũ của nhóm con đã xoá. Sửa theo: việc mở 7 (mới). (5) OpenAPI nháp đã có `group_id` ở `GET /alerts/summary`, nên dòng ticket 23 phía server ở trên không còn phần "Chưa sửa theo" nào về OpenAPI. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -585,7 +587,7 @@ message AgentCommand {
 message ListCommandsRequest {
   AdminActor actor = 1; // Danh tính và phạm vi.
   string machine_id = 2; // Mọi bản cài của Máy này, kể cả bản đã bị thay.
-  string group_id = 3; // Nhóm hiện tại; ngoài phạm vi thì FORBIDDEN như ListMachines.
+  string group_id = 3; // Nhóm hiện tại, gồm mọi nhóm bên dưới trong phạm vi; ngoài phạm vi thì FORBIDDEN như ListMachines.
   repeated string states = 4; // Một hoặc nhiều trạng thái.
   string created_by_name = 5; // Đúng tên đăng nhập, phân biệt hoa thường như lúc đăng nhập.
   google.protobuf.Timestamp created_from = 6; // Từ giờ này, gồm cả mốc.
@@ -2000,7 +2002,7 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy.
 | Chuyển Máy | Một dòng `machine.move` cho mỗi Máy đã chuyển, loại đối tượng `machine`, ID là Machine ID; `details` có bản cài, nhóm cũ và nhóm mới |
 | Chuyển Máy, có Máy ngoài phạm vi | Một dòng `machine.move` thất bại cho cả yêu cầu, lý do `OUT_OF_SCOPE`; `details` có các bản cài đó và nhóm đích |
 | Sửa cây, policy hoặc xem nhóm ngoài phạm vi; chuyển Máy mà sai vai trò hoặc nhóm đích ngoài phạm vi | Dòng thất bại, lý do `FORBIDDEN` |
-| Lọc Cảnh báo hoặc Sự kiện theo nhóm ngoài phạm vi | Dòng `agent_group.read` thất bại, đối tượng là nhóm đã chọn, lý do `FORBIDDEN`. Lọc được thì Agent Management không ghi |
+| Lọc Máy, Cảnh báo hoặc Sự kiện theo nhóm ngoài phạm vi | Dòng `agent_group.read` thất bại, đối tượng là nhóm đã chọn, lý do `FORBIDDEN`. Lọc được thì Agent Management không ghi |
 | Bị từ chối vì trùng tên, phiên bản cũ, nhóm đang khoá, cây sai | Dòng thất bại với mã lỗi, ghi bằng giao dịch riêng; ghi lỗi thì vẫn từ chối |
 | Xem trước (`dry_run`), kể cả khi bị từ chối; Agent báo đã áp | Không ghi |
 
@@ -2227,6 +2229,7 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 | 4 | **Chín điểm cần duyệt** ở mục 17.2, cùng bốn điều nêu dưới bảng. **Đã chốt** (người dùng, 25/12/2026): duyệt cả. | Mục 17.2 | Người dùng | Trước ticket 14 |
 | 5 | **Cỡ của `PolicyUpdate` khi có loại trừ quét và chặn ứng dụng.** 500 mục, mỗi mục một đường dẫn dài, có thể tới vài trăm KiB trong một frame. Đợt 2 chỉ có lịch, dưới 20 byte. | Mục 20.1, 23.1 | Người viết | LLD Đợt 3 (ticket 26) |
 | 6 | **Agent thật tính giờ server và nhận biết Máy thức dậy bằng cách nào.** Agent giả lập làm được cả hai. Cùng câu hỏi với việc mở 2. | Mục 24 | Đội Agent | Khi có Agent thật |
+| 7 | **Mốc nhớ nhóm đã xoá so với hạn lưu cảnh báo.** Đ18 nhớ nhóm xoá 400 ngày, còn cảnh báo giữ 365 ngày từ bản tin gần nhất. Quét lại một luật trên phát hiện cũ của Agent (kho giữ 90 ngày) có thể sinh cảnh báo mới mang nhóm đã xoá tới 90 ngày trước, và cảnh báo đó sống tới ngày thứ 455. Từ ngày 400 trở đi, lọc theo nhóm cha thiếu nó mà không báo; lọc theo nhóm gốc vẫn thấy. Đề xuất của người viết, chưa chốt: nhớ nhóm 460 ngày, giữ nguyên trần hạn lưu cảnh báo 400 ngày. | Đ18, mục 23.4, 28 | Người dùng | PR Đợt 2 |
 
 ## 33. Kiểm tra bản nháp phần policy
 

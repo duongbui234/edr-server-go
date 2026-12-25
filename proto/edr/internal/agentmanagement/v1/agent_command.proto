@@ -109,7 +109,7 @@ message AgentCommand {
 message ListCommandsRequest {
   AdminActor actor = 1; // Danh tính và phạm vi.
   string machine_id = 2; // Mọi bản cài của Máy này, kể cả bản đã bị thay.
-  string group_id = 3; // Nhóm hiện tại; ngoài phạm vi thì FORBIDDEN như ListMachines.
+  string group_id = 3; // Nhóm hiện tại, gồm mọi nhóm bên dưới trong phạm vi; ngoài phạm vi thì FORBIDDEN như ListMachines.
   repeated string states = 4; // Một hoặc nhiều trạng thái.
   string created_by_name = 5; // Đúng tên đăng nhập, phân biệt hoa thường như lúc đăng nhập.
   google.protobuf.Timestamp created_from = 6; // Từ giờ này, gồm cả mốc.

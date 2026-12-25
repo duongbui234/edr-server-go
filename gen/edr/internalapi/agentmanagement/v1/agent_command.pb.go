@@ -682,7 +682,7 @@ type ListCommandsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Actor         *AdminActor            `protobuf:"bytes,1,opt,name=actor,proto3" json:"actor,omitempty"`                                        // Danh tính và phạm vi.
 	MachineId     string                 `protobuf:"bytes,2,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`               // Mọi bản cài của Máy này, kể cả bản đã bị thay.
-	GroupId       string                 `protobuf:"bytes,3,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`                     // Nhóm hiện tại; ngoài phạm vi thì FORBIDDEN như ListMachines.
+	GroupId       string                 `protobuf:"bytes,3,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`                     // Nhóm hiện tại, gồm mọi nhóm bên dưới trong phạm vi; ngoài phạm vi thì FORBIDDEN như ListMachines.
 	States        []string               `protobuf:"bytes,4,rep,name=states,proto3" json:"states,omitempty"`                                      // Một hoặc nhiều trạng thái.
 	CreatedByName string                 `protobuf:"bytes,5,opt,name=created_by_name,json=createdByName,proto3" json:"created_by_name,omitempty"` // Đúng tên đăng nhập, phân biệt hoa thường như lúc đăng nhập.
 	CreatedFrom   *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_from,json=createdFrom,proto3" json:"created_from,omitempty"`         // Từ giờ này, gồm cả mốc.

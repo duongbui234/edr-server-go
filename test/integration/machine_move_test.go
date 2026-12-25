@@ -9,27 +9,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/proto"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
-	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
-
-// machineMoveAPI mở kết nối gọi MoveMachines bằng danh tính API Gateway.
-func machineMoveAPI(t *testing.T, l *lab) am.AgentPolicyServiceClient {
-	t.Helper()
-	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
-	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-	return am.NewAgentPolicyServiceClient(conn)
-}
 
 // machineMoveGroup tạo một nhóm trống ngay dưới nhóm gốc. Ghi thẳng PostgreSQL vì tạo nhóm qua API khoá cả cây,
 // làm các bài chạy song song phải chờ nhau. Trả ID.
@@ -88,7 +75,7 @@ func agentsInGroup(t *testing.T, group string) int {
 func TestMoveMachinesReportsEachMachine(t *testing.T) {
 	t.Parallel()
 	l := startCommandLab(t)
-	api := machineMoveAPI(t, l.lab)
+	api := agentPolicyClient(t, l.lab)
 	ids, from := l.scanAgents(t, 4)
 	outside, outsideGroup := l.scanAgents(t, 1)
 	to, unknown := machineMoveGroup(t), uuid.NewString()
@@ -157,7 +144,7 @@ func TestMoveMachinesReportsEachMachine(t *testing.T) {
 func TestMoveMachinesNeedsBothGroups(t *testing.T) {
 	t.Parallel()
 	l := startCommandLab(t)
-	api := machineMoveAPI(t, l.lab)
+	api := agentPolicyClient(t, l.lab)
 	ids, from := l.scanAgents(t, 1)
 	to := machineMoveGroup(t)
 
@@ -186,7 +173,7 @@ func TestMoveMachinesNeedsBothGroups(t *testing.T) {
 func TestMoveMachinesRejectsBadRequest(t *testing.T) {
 	t.Parallel()
 	l := startCommandLab(t)
-	api := machineMoveAPI(t, l.lab)
+	api := agentPolicyClient(t, l.lab)
 	ids, from := l.scanAgents(t, 1)
 	to, deleted := machineMoveGroup(t), machineMoveGroup(t)
 	_, err := managementOwnerDB.ExecContext(t.Context(), `UPDATE agent_group SET deleted_at = now() WHERE group_id = $1`, deleted)
@@ -232,7 +219,7 @@ func TestMoveMachinesRejectsBadRequest(t *testing.T) {
 func TestMoveMachinesNeedsAudit(t *testing.T) {
 	t.Parallel()
 	l := startCommandLab(t)
-	api := machineMoveAPI(t, l.lab)
+	api := agentPolicyClient(t, l.lab)
 	ids, from := l.scanAgents(t, 2)
 	to, actor := machineMoveGroup(t), commandActor("administrator")
 	restore := blockCommandAudit(t, actor)
@@ -266,7 +253,7 @@ func TestMoveMachinesKeepsReservedGroup(t *testing.T) {
 	require.Len(t, old, 1)
 	from, to := old[0].GetGroupId(), machineMoveGroup(t)
 
-	moved, err := machineMoveAPI(t, l).MoveMachines(t.Context(), machineMoveRequest(commandActor("administrator"), to, from, id.AgentID))
+	moved, err := agentPolicyClient(t, l).MoveMachines(t.Context(), machineMoveRequest(commandActor("administrator"), to, from, id.AgentID))
 	require.NoError(t, err)
 	require.Equal(t, []string{"moved"}, machineMoveResults(moved))
 
@@ -321,7 +308,7 @@ func TestMoveMachinesKeepsPendingCommand(t *testing.T) {
 	openScanSession(t, gateway, scanKind)
 	commandID := l.createScan(t, id.AgentID)
 	from, to := l.command(t, commandID).GetGroupId(), machineMoveGroup(t)
-	moved, err := machineMoveAPI(t, l.lab).MoveMachines(t.Context(), machineMoveRequest(commandActor("administrator"), to, from, id.AgentID))
+	moved, err := agentPolicyClient(t, l.lab).MoveMachines(t.Context(), machineMoveRequest(commandActor("administrator"), to, from, id.AgentID))
 	require.NoError(t, err)
 	require.Equal(t, []string{"moved"}, machineMoveResults(moved))
 
@@ -339,7 +326,7 @@ func TestMoveMachinesKeepsPendingCommand(t *testing.T) {
 func TestMoveMachinesConcurrentlyWithCommands(t *testing.T) {
 	t.Parallel()
 	l := startCommandLab(t)
-	api := machineMoveAPI(t, l.lab)
+	api := agentPolicyClient(t, l.lab)
 	const rounds, machines = 10, 50
 	ids, from := l.scanAgents(t, machines)
 	backward := slices.Clone(ids)

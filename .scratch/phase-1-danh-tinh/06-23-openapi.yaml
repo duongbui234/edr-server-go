@@ -4098,7 +4098,7 @@ components:
             $ref: '#/components/schemas/Error'
     GroupUnavailable:
       description: TEMPORARILY_UNAVAILABLE khi Agent Management hoặc PostgreSQL không sẵn sàng, chờ lượt sửa cây quá lâu, hoặc
-        không ghi được kiểm toán. Không có gì thay đổi. Các tuyến có từ trước Phase 4 trả SERVICE_UNAVAILABLE.
+        không ghi được kiểm toán. Mất kết nối giữa chừng thì tuyến ghi có thể đã lưu, nên đọc lại trước khi gửi lại. Các tuyến có từ trước Phase 4 trả SERVICE_UNAVAILABLE.
       content:
         application/json:
           schema:

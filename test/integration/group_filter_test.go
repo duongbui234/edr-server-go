@@ -31,9 +31,9 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
-// groupFilterClient mở AgentPolicyService của Agent Management đang chạy ở l, bằng danh tính mTLS của API
+// agentPolicyClient mở AgentPolicyService của Agent Management đang chạy ở l, bằng danh tính mTLS của API
 // Gateway: đúng đường mà bộ lọc Cảnh báo và Sự kiện dùng (LLD 9.3 mục 23.4).
-func groupFilterClient(t *testing.T, l *lab) am.AgentPolicyServiceClient {
+func agentPolicyClient(t *testing.T, l *lab) am.AgentPolicyServiceClient {
 	t.Helper()
 	identity := loadInternalIdentity(t, l.internalIdentities, mtls.APIGateway)
 	conn, err := grpc.NewClient(l.managementConfig.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(identity.ClientTLS(mtls.AgentManagement))))
@@ -67,7 +67,7 @@ func moveFilterGroup(t *testing.T, group, parent string) {
 // nhóm xoá trong 400 ngày gần nhất; nhóm gốc là không lọc (LLD 9.3 mục 23.4).
 func TestResolveGroupFilter(t *testing.T) {
 	t.Parallel()
-	client := groupFilterClient(t, startLab(t))
+	client := agentPolicyClient(t, startLab(t))
 	root := contract.RootGroupID
 	parent := filterGroup(t, root, 0)
 	child := filterGroup(t, parent, 0)
@@ -117,7 +117,7 @@ func TestResolveGroupFilter(t *testing.T) {
 func TestResolveGroupFilterRefusals(t *testing.T) {
 	t.Parallel()
 	l := startLab(t)
-	client := groupFilterClient(t, l)
+	client := agentPolicyClient(t, l)
 	parent := filterGroup(t, contract.RootGroupID, 0)
 	child := filterGroup(t, parent, 0)
 	resolve := func(actor *am.AdminActor, group string) error {

@@ -964,7 +964,7 @@ type ListMachinesRequest struct {
 	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`                               // 1–100, mặc định 50 khi bằng 0.
 	Cursor        string                 `protobuf:"bytes,3,opt,name=cursor,proto3" json:"cursor,omitempty"`                              // Mốc phân trang của cùng bộ lọc.
 	Q             string                 `protobuf:"bytes,4,opt,name=q,proto3" json:"q,omitempty"`                                        // Tìm hostname hoặc Machine ID.
-	GroupId       string                 `protobuf:"bytes,5,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`             // Trống để lọc theo toàn bộ nhóm được cấp.
+	GroupId       string                 `protobuf:"bytes,5,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`             // Gồm mọi nhóm bên dưới trong phạm vi; trống để lọc theo toàn bộ nhóm được cấp.
 	Connection    string                 `protobuf:"bytes,6,opt,name=connection,proto3" json:"connection,omitempty"`                      // Trống để lấy mọi tình trạng kết nối.
 	Lifecycle     string                 `protobuf:"bytes,7,opt,name=lifecycle,proto3" json:"lifecycle,omitempty"`                        // Trống để lấy mọi vòng đời hiện hành.
 	PolicyState   string                 `protobuf:"bytes,8,opt,name=policy_state,json=policyState,proto3" json:"policy_state,omitempty"` // applied, pending, failed hoặc unsupported; trống là không lọc.
