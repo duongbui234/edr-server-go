@@ -57,7 +57,7 @@ Phase 4 giao theo bốn đợt, mỗi đợt dùng được ngay (Q33):
 15. Là SOC Analyst, tôi muốn trang chi tiết Máy có lịch sử lệnh và lần quét gần nhất, để không phải tìm ở chỗ khác.
 16. Là SOC Analyst, tôi muốn lệnh cho Máy đang tắt chờ tới khi Máy bật lại trong hạn, để không phải canh.
 17. Là SOC Analyst, tôi muốn lệnh quá hạn ghi rõ là Hết hạn và không chạy khi Máy bật lại, để không có lần quét bất ngờ.
-18. Là SOC Analyst, tôi muốn huỷ được lệnh mà Agent chưa nhận, để sửa một lần bấm nhầm.
+18. Là SOC Analyst, tôi muốn huỷ được lệnh chưa gửi đi, để sửa một lần bấm nhầm.
 19. Là SOC Analyst, tôi muốn được báo khi không huỷ kịp vì lệnh đã gửi đi, để không tưởng là đã huỷ.
 20. Là SOC Analyst, tôi muốn lệnh bị cắt ngang vì Máy khởi động lại được ghi là Bị gián đoạn, để tự quyết có quét lại hay không.
 21. Là SOC Analyst, tôi muốn lệnh mà Agent đã nhận rồi im lặng 24 giờ được ghi là Không rõ kết quả, để không nhầm với Hết hạn.
@@ -229,7 +229,7 @@ Tên hành động ở 06.23 mục 1.2. Mọi thao tác ghi có kiểm toán tro
 
 **Thế nào là test tốt.** Test quan sát hành vi qua interface công khai: frame mà Agent nhận, phản hồi API, bản tin trên bus, nội dung Web Console. Không đọc bảng nội bộ khi interface cho thấy được. Đồng hồ được tiêm vào, không `sleep` dài. PostgreSQL, Redpanda, Vector và ClickHouse là bản thật theo phiên bản ghim.
 
-**Seam kiểm thử** (seam là chỗ test chạm vào hệ thống). Đề xuất của người viết, chờ người dùng xác nhận. Dùng lại hai seam đang có, không thêm seam mới.
+**Seam kiểm thử** (seam là chỗ test chạm vào hệ thống). **Đã chốt** (người dùng, 25/12/2026). Dùng lại hai seam đang có, không thêm seam mới.
 
 1. **Biên lab: Agent giả lập vào, API Gateway và Web Console ra.** Seam chính, mọi ca nghiệm thu đi qua đây. Tiền lệ: `lab-smoke`, `lab-console`, `lab-upgrade`, `lab-load`.
 2. **Biên phiên Agent: frame gRPC một đầu, gRPC quản trị đầu kia.** Agent Gateway và Agent Management thật với PostgreSQL và Redpanda thật. Dùng khi cần điều khiển đồng hồ hoặc dừng đúng một thời điểm: hết hạn, giết tiến trình giữa hai bước, mất thông báo, bản tin tới ngược thứ tự. Tiền lệ: test tích hợp về thay phiên, thu hồi, cấp bí mật mã gỡ và thông báo gửi xuống.

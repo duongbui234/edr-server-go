@@ -88,7 +88,7 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../.scratch/phase-3-phat-hien/spec.md). (1) 04.3 mục 9.9 bước 6 đã sửa theo Q28 (04.3 v1.4). Dòng này giải quyết phần "Chưa sửa theo" của dòng trên.
 
-**Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026), vòng hỏi của Phase 4. (1) Vòng 1: chín câu trả lời ghi thành Q1–Q9 ở mục "Quyết định của Phase 4". Sửa theo: việc 4.1, 4.3, [thuật ngữ](../GLOSSARY.md), [ADR 0015](adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md), `AGENTS.md` và mục 6 của [hướng dẫn Phase 3](phase/03-phat-hien-canh-bao-va-dieu-tra.md). (2) Vòng hỏi 2 cùng ngày: mười sáu câu trả lời ghi thành Q10–Q25. Sửa theo: Quyết định của Phase 4, [thuật ngữ](../GLOSSARY.md), ADR 0015. (3) Vòng hỏi 3 cùng ngày: tám câu trả lời ghi thành Q26–Q33. Sửa theo: như mục (2), [ADR 0016](adr/0016-ma-go-tu-mang-gio-het-han.md), 04.3 v1.8, 06.23 mục 1.2, 06.11 việc mở 7–8, việc mở 3, 8, 12. Chưa sửa theo: hợp đồng, lược đồ và tuyến API, viết ở LLD của từng đợt.
+**Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026), vòng hỏi của Phase 4. (1) Vòng 1: chín câu trả lời ghi thành Q1–Q9 ở mục "Quyết định của Phase 4". Sửa theo: việc 4.1, 4.3, [thuật ngữ](../GLOSSARY.md), [ADR 0015](adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md), `AGENTS.md` và mục 6 của [hướng dẫn Phase 3](phase/03-phat-hien-canh-bao-va-dieu-tra.md). (2) Vòng hỏi 2 cùng ngày: mười sáu câu trả lời ghi thành Q10–Q25. Sửa theo: Quyết định của Phase 4, [thuật ngữ](../GLOSSARY.md), ADR 0015. (3) Vòng hỏi 3 cùng ngày: tám câu trả lời ghi thành Q26–Q33. Sửa theo: như mục (2), [ADR 0016](adr/0016-ma-go-tu-mang-gio-het-han.md), 04.3 v1.8, 06.23 mục 1.2, 06.11 việc mở 7–8, việc mở 3, 8, 12. Chưa sửa theo: hợp đồng, lược đồ và tuyến API, viết ở LLD của từng đợt. (4) Duyệt [spec](../.scratch/phase-4-policy-lenh/spec.md) cùng ngày: hai seam kiểm thử, làm rõ Q12 và Q20, tên "Lịch bị lỡ" cho Q27. Sửa theo: Q12, Q20, thuật ngữ, spec.
 
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
@@ -707,7 +707,7 @@ Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đ�
 | 9 | Giao theo đợt như Phase 3: ticket gộp vào `phase4/dot-N`, người dùng xem PR cuối đợt. Người dùng duyệt LLD của đợt trước khi viết mã | `AGENTS.md` |
 | 10 | Có hai loại quét: quét nhanh và quét toàn bộ. Quét theo đường dẫn để sau | LLD chưa viết |
 | 11 | Máy dừng giữa lúc quét thì báo Bị gián đoạn, không tự chạy lại. Agent ghi mã lệnh xuống đĩa trước khi chạy. Im lặng quá lâu thì ghi Không rõ kết quả, kết quả tới muộn vẫn nhận | LLD chưa viết |
-| 12 | Chỉ huỷ được lệnh khi Agent chưa nhận. Mỗi Máy có tối đa một lệnh quét đang chờ hoặc đang chạy | LLD chưa viết |
+| 12 | Chỉ huỷ được lệnh khi server chưa giao cho Agent Gateway; giao rồi thì server không biết chắc Agent đã nhận hay chưa. Mỗi Máy có tối đa một lệnh quét đang chờ hoặc đang chạy; lệnh ở Không rõ kết quả không chặn lệnh mới | LLD chưa viết |
 | 13 | Ra lệnh cho tối đa 100 Máy mỗi lần, mỗi Máy một lệnh riêng. Có trang Lệnh. Chưa quét cả nhóm | LLD chưa viết |
 | 14 | Lưu policy là áp dụng ngay, sau khi xác nhận số nhóm và số Máy bị ảnh hưởng. Mỗi lần lưu là một phiên bản; quay về bản cũ tạo phiên bản mới | LLD chưa viết |
 | 15 | Loại trừ quét và chặn ứng dụng cộng dồn từ nhóm cha xuống, nhóm con chỉ thêm. Lịch quét thì nhóm con thay trọn | LLD chưa viết |
@@ -715,7 +715,7 @@ Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đ�
 | 17 | Đổi tên, dời nhóm được. Chỉ xoá được nhóm trống: không còn Máy, nhóm con, token còn hiệu lực. Giữ tên nhóm đã xoá cho dữ liệu cũ | LLD chưa viết |
 | 18 | Bốn trạng thái áp dụng: Đã áp dụng, Đang chờ, Lỗi, Agent chưa hỗ trợ. Ba mục áp dụng độc lập, mục lỗi giữ bản cũ. Chưa sinh cảnh báo khi lệch | LLD chưa viết |
 | 19 | Lọc theo nhóm cha gồm cả nhóm con ở trang Máy, Sự kiện, Cảnh báo | LLD chưa viết |
-| 20 | Khôi phục tệp cách ly thì tạo ngoại lệ cho đúng nội dung tệp (SHA-256) trên đúng Máy đó. Server lưu, trang Máy hiện và gỡ được | LLD chưa viết |
+| 20 | Khôi phục tệp cách ly thì tạo ngoại lệ cho đúng nội dung tệp (SHA-256) trên đúng Máy đó. Server lưu, trang Máy hiện và gỡ được. Khôi phục thất bại, hết hạn hoặc bị huỷ thì gỡ ngoại lệ. Tệp không có mã băm thì không khôi phục được | LLD chưa viết |
 | 21 | Danh sách tệp cách ly dựng từ sự kiện, kèm bản kê đầy đủ Agent gửi khi khởi động và mỗi ngày, trên cùng luồng SCAN | LLD chưa viết |
 | 22 | Giữ cả huỷ đăng ký và thu hồi khẩn cấp. Huỷ đăng ký bắt buộc lý do và cần kiểm toán ghi được; sau đó cài lại không phải chờ duyệt | [ADR 0015](adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md) |
 | 23 | Cấp được mã gỡ cho Agent đã huỷ đăng ký, bị thu hồi hoặc bị thay thế, nếu Agent từng xác nhận đã lưu bí mật | LLD chưa viết |

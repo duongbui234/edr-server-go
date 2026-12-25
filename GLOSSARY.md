@@ -197,7 +197,7 @@ Phần **policy** nêu những chương trình **Agent** không cho chạy trên
 **Policy** mà **Agent** báo đang dùng. So sánh với **policy đích** cho biết **Agent** đã đồng bộ, còn lệch hay gặp lỗi áp dụng.
 
 **Lệnh**
-Yêu cầu làm một việc một lần mà người dùng gửi xuống một **Agent**: **quét Máy**, hoặc khôi phục **tệp cách ly**. Lệnh có thời hạn; quá hạn mà **Agent** chưa nhận thì không chạy nữa. Nhận lại cùng một lệnh không làm việc đó chạy lần hai.
+Yêu cầu làm một việc một lần mà người dùng gửi xuống một **Agent**: **quét Máy**, hoặc khôi phục **tệp cách ly**. Lệnh có thời hạn; quá hạn mà chưa gửi đi được thì không chạy nữa. Nhận lại cùng một lệnh không làm việc đó chạy lần hai.
 
 **Quét Máy**
 Việc **Agent** kiểm các tệp trên **Máy** để tìm mã độc, theo **lệnh** hoặc theo lịch trong **policy**. Có quét nhanh (các chỗ mã độc hay nằm) và quét toàn bộ. Khác với việc **luật phát hiện** đọc **sự kiện** đã lưu ở server, và khác với **quét bù**.
@@ -209,7 +209,7 @@ Lần **quét Máy** theo lịch không chạy được vì **Máy** đang tắt
 Kết quả của một **lệnh** đang chạy dở thì **Máy** hoặc **Agent** dừng. Lệnh không tự chạy lại.
 
 **Không rõ kết quả**
-Tình trạng của một **lệnh** mà **Agent** đã nhận nhưng im lặng quá lâu. Khác với hết hạn, là khi **Agent** chưa hề nhận. Kết quả tới muộn vẫn được ghi nhận.
+Tình trạng của một **lệnh** đã gửi xuống nhưng **Agent** im lặng quá lâu. Khác với hết hạn, là khi lệnh chưa hề được gửi. Kết quả tới muộn vẫn được ghi nhận.
 
 **Tệp cách ly**
 Tệp mà **Agent** đã chuyển khỏi chỗ cũ vào khu riêng trên **Máy** để không chạy được. Tệp nằm trên **Máy**, EDR Server chỉ biết thông tin về nó.
