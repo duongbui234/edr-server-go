@@ -146,6 +146,36 @@ func TestCommandRecordApplyTimes(t *testing.T) {
 				reason: text("agent_replaced")},
 		},
 		{
+			name:   "đang chờ lần quét theo lịch: Đã nhận kèm lý do",
+			before: commandIn("sent"),
+			report: commandSnapshot{state: "received", receivedAt: snapshotCreated.Add(3 * minute), reason: text("waiting_scan")},
+			want:   commandRecord{state: "received", receivedAt: at(3 * minute), reason: text("waiting_scan")},
+		},
+		{
+			name:   "thôi chờ lịch mà chưa quét: ảnh chụp sau không có lý do thì xoá",
+			before: commandRecord{state: "received", createdAt: snapshotCreated, receivedAt: at(1 * minute), reason: text("waiting_scan")},
+			report: commandSnapshot{state: "received", receivedAt: snapshotCreated.Add(3 * minute)},
+			want:   commandRecord{state: "received", receivedAt: at(1 * minute)},
+		},
+		{
+			name:   "sang Đang chạy thì xoá lý do chờ",
+			before: commandRecord{state: "received", createdAt: snapshotCreated, receivedAt: at(1 * minute), reason: text("waiting_scan")},
+			report: commandSnapshot{state: "running", receivedAt: snapshotCreated.Add(3 * minute), startedAt: snapshotCreated.Add(2 * minute)},
+			want:   commandRecord{state: "running", receivedAt: at(1 * minute), startedAt: at(2 * minute)},
+		},
+		{
+			name:   "Đã nhận kèm lý do chờ tới muộn không gắn lý do vào lệnh Đang chạy",
+			before: commandRecord{state: "running", createdAt: snapshotCreated, receivedAt: at(1 * minute), startedAt: at(2 * minute)},
+			report: commandSnapshot{state: "received", receivedAt: snapshotCreated.Add(3 * minute), reason: text("waiting_scan")},
+			want:   commandRecord{state: "running", receivedAt: at(1 * minute), startedAt: at(2 * minute)},
+		},
+		{
+			name:   "Không rõ kết quả giữ lý do của server khi Agent báo đang chờ",
+			before: commandRecord{state: "unknown", createdAt: snapshotCreated, endedAt: at(5 * minute), reason: text("agent_replaced")},
+			report: commandSnapshot{state: "received", receivedAt: snapshotCreated.Add(8 * minute), reason: text("waiting_scan")},
+			want:   commandRecord{state: "unknown", receivedAt: at(8 * minute), endedAt: at(5 * minute), reason: text("agent_replaced")},
+		},
+		{
 			name:   "kết quả thật thay kết luận của server: giờ kết thúc mới, lý do theo Agent",
 			before: commandRecord{state: "unknown", createdAt: snapshotCreated, endedAt: at(5 * minute), reason: text("agent_replaced")},
 			report: commandSnapshot{state: "succeeded", receivedAt: snapshotCreated.Add(8 * minute), startedAt: snapshotCreated.Add(1 * minute),
@@ -168,7 +198,7 @@ func TestCommandRecordApplyTimes(t *testing.T) {
 func TestCommandRecordApplyAnyOrder(t *testing.T) {
 	received := func(d time.Duration) time.Time { return snapshotCreated.Add(d) }
 	reports := []commandSnapshot{
-		{state: "received", receivedAt: received(1 * time.Second)},
+		{state: "received", receivedAt: received(1 * time.Second), reason: text("waiting_scan")},
 		{state: "running", receivedAt: received(2 * time.Second), startedAt: received(1500 * time.Millisecond)},
 		{state: "running", receivedAt: received(2 * time.Second), startedAt: received(1500 * time.Millisecond)}, // Bản trùng.
 		{state: "succeeded", receivedAt: received(time.Minute), startedAt: received(1500 * time.Millisecond), finishedAt: received(59 * time.Second),
@@ -185,6 +215,7 @@ func TestCommandRecordApplyAnyOrder(t *testing.T) {
 			require.Equal(t, text("S-20261225-0001"), done.scanID)
 			require.Equal(t, at(1500*time.Millisecond), done.startedAt)
 			require.Equal(t, at(59*time.Second), done.finishedAt)
+			require.False(t, done.reason.Valid, "lý do chờ lịch không sót lại ở lệnh đã xong")
 			return
 		}
 		for i := range rest {
@@ -271,6 +302,25 @@ func TestReadCommandSnapshotCleansAgentData(t *testing.T) {
 			&uplink.CommandResultItemV1{CommandId: snapshotID, State: uplink.CommandState_COMMAND_STATE_RECEIVED, StartedAtUnixMs: -5},
 			with(func(s *commandSnapshot) { s.state = "received" }),
 		},
+		{
+			"Đã nhận, đang chờ lần quét theo lịch",
+			&uplink.CommandResultItemV1{CommandId: snapshotID, State: uplink.CommandState_COMMAND_STATE_RECEIVED,
+				Reason: uplink.CommandResultReason_COMMAND_RESULT_REASON_WAITING_SCAN},
+			with(func(s *commandSnapshot) { s.state, s.reason = "received", text("waiting_scan") }),
+		},
+		{
+			// Lý do chờ chỉ có nghĩa khi lệnh chưa chạy; Agent gửi kèm trạng thái khác là sai khuôn.
+			"Đang chạy kèm lý do chờ thì bỏ lý do",
+			&uplink.CommandResultItemV1{CommandId: snapshotID, State: uplink.CommandState_COMMAND_STATE_RUNNING,
+				Reason: uplink.CommandResultReason_COMMAND_RESULT_REASON_WAITING_SCAN},
+			with(func(s *commandSnapshot) { s.state = "running" }),
+		},
+		{
+			"Đã nhận kèm lý do khác thì bỏ lý do",
+			&uplink.CommandResultItemV1{CommandId: snapshotID, State: uplink.CommandState_COMMAND_STATE_RECEIVED, Reason: scanEngine},
+			with(func(s *commandSnapshot) { s.state = "received" }),
+		},
+		{"Lỗi kèm lý do chờ lưu other", failed(uplink.CommandResultReason_COMMAND_RESULT_REASON_WAITING_SCAN, nil), failure("other", sql.NullString{})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := readCommandSnapshot(&am.AgentCommandResult{ReceivedAtUnixMs: received.UnixMilli(), Result: tc.item})

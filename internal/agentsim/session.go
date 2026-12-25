@@ -122,6 +122,12 @@ type Session struct {
 	replyTimeout time.Duration
 	// onAck: Config.OnAck; nil thì không quan sát.
 	onAck func(AckObservation)
+	// stopPolicy: Close đóng để dừng goroutine áp policy của phiên; policyDone
+	// đóng khi goroutine đó đã thoát. Cả hai nil khi Agent không nhận policy.
+	// Close chờ nó thoát trước khi gọi CloseSend, vì grpc-go không cho Send và
+	// CloseSend chạy song song; cũng nhờ vậy mà Hello của phiên sau luôn nói
+	// đúng bản đang dùng (LLD 9.3 mục 24 bước 3).
+	stopPolicy, policyDone chan struct{}
 	// resultsUnsupported: Gateway của phiên này không nhận luồng kết quả lệnh.
 	// Chỉ vòng gửi đọc và ghi.
 	resultsUnsupported bool
@@ -160,6 +166,13 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 	if err != nil {
 		return nil, err
 	}
+	var policies []*uplinkv1.PolicySectionStatus
+	if cfg.policy != nil {
+		// Phiên trước đã đóng hẳn nên không còn PolicyUpdate nào đang áp dở.
+		if policies, err = cfg.policy.statuses(ctx); err != nil {
+			return nil, err
+		}
+	}
 	cert := id.TLSCertificate()
 	conn, err := dialGateway(cfg, &cert)
 	if err != nil {
@@ -173,16 +186,24 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		replyTimeout: cfg.ReplyTimeout,  // Mạng đứt im lặng thì Hello và lô không chờ mãi.
 		onAck:        cfg.OnAck,         // Chế độ tải đo thời gian Ack qua đây.
 	}
-	var onCommand func(context.Context, *uplinkv1.Command)
+	push := pushHandlers{policy: cfg.policy != nil}
 	var commands []uplinkv1.CommandKind
-	if cfg.runner != nil {
-		onCommand, commands = cfg.runner.accept, cfg.Commands.supported()
+	switch {
+	case cfg.runner != nil:
+		// runner và policy dùng chung một machineTime nên ghi giờ server một lần là đủ.
+		push.hello, push.command, commands = cfg.runner.opened, cfg.runner.accept, cfg.Commands.supported()
+	case cfg.policy != nil:
+		push.hello = cfg.policy.time.opened
 	}
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
 	var reply *uplinkv1.GatewayFrame
 	if err == nil {
 		// Đọc trước khi gửi Hello: từ đây mọi frame đi qua một chỗ.
-		s.frames = startFrameReader(s.stream, cfg.logger(), onCommand)
+		s.frames = startFrameReader(s.stream, cfg.logger(), push)
+		if cfg.policy != nil {
+			s.stopPolicy, s.policyDone = make(chan struct{}), make(chan struct{})
+			go s.servePolicy(context.WithoutCancel(ctx), cfg.policy)
+		}
 		// Hello đi qua cùng hạn chờ như lô: mạng đứt đúng lúc mở phiên thì
 		// Agent không treo chờ HelloResult.
 		reply, err = s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
@@ -193,13 +214,12 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 			QueueEpoch:              epoch,
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret, // Chỉ Agent mới nhận offer.
 			SupportedCommands:       commands,                    // Rỗng thì server không gửi lệnh.
+			PolicySections:          policies,                    // Mục nào vắng thì server không gửi mục đó.
 		}}})
 	}
 	if err == nil {
 		if s.Hello = reply.GetHelloResult(); s.Hello == nil {
 			err = fmt.Errorf("cổng agent trả %T thay vì HelloResult", reply.GetBody())
-		} else if cfg.runner != nil {
-			cfg.runner.opened(s.Hello)
 		}
 	}
 	for _, c := range s.Hello.GetReceived() {
@@ -235,6 +255,29 @@ func ReceivedOf(hello *uplinkv1.HelloResult, stream uplinkv1.Stream) (int64, boo
 		}
 	}
 	return 0, false
+}
+
+// servePolicy áp và trả lời từng PolicyUpdate của phiên, theo thứ tự tới, tới
+// khi phiên kết thúc hoặc Close được gọi. Mục đang áp dở lúc đó được làm cho xong; frame còn chờ
+// bị bỏ, server gửi lại ở phiên sau vì chuỗi băm trong Hello còn lệch.
+//
+// Tham số:
+//   - ctx:    không huỷ theo phiên, để không bỏ dở giữa một giao dịch.
+//   - policy: bên áp policy của Agent.
+func (s *Session) servePolicy(ctx context.Context, policy *policyAgent) {
+	defer close(s.policyDone)
+	for {
+		select {
+		case <-s.stopPolicy:
+			return
+		case <-s.frames.ended:
+			return
+		case update := <-s.frames.policies:
+			policy.handle(ctx, update, func(report *uplinkv1.PolicyReport) error {
+				return s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_PolicyReport{PolicyReport: report}})
+			})
+		}
+	}
 }
 
 // startHeartbeat chạy vòng gửi Heartbeat theo chu kỳ HelloResult báo (06.1),
@@ -610,6 +653,10 @@ func (s *Session) close() {
 	if s.stopHeartbeat != nil {
 		close(s.stopHeartbeat)
 		<-s.heartbeatDone
+	}
+	if s.policyDone != nil {
+		close(s.stopPolicy)
+		<-s.policyDone
 	}
 	if s.frames != nil {
 		_ = s.stream.CloseSend()

@@ -103,9 +103,17 @@ type Config struct {
 	// nhận lệnh; các lệnh gửi một lần (Deliver, RunKT05) mở phiên quá ngắn nên
 	// luôn khai là chưa hỗ trợ.
 	Commands *CommandSupport
+	// Policy: cách máy giả lập nhận policy và quét theo lịch. nil là Agent bản
+	// cũ: không khai mục nào trong Hello nên không bao giờ nhận PolicyUpdate.
+	// Hold cần Commands đi kèm vì lịch dùng chung bộ quét với lệnh; chế độ tải
+	// chỉ nhận và báo cáo, không quét. Các lệnh gửi một lần luôn khai là chưa
+	// hỗ trợ, như với Commands.
+	Policy *PolicySupport
 
 	// runner: bên làm lệnh mà Hold gắn vào các phiên của nó; nil ở nơi khác.
 	runner *commandRunner
+	// policy: bên nhận policy mà Hold hoặc chế độ tải gắn vào; nil ở nơi khác.
+	policy *policyAgent
 }
 
 // AckObservation là một lô nhận Ack hợp lệ, cho Config.OnAck.

@@ -95,7 +95,7 @@ message AgentCommand {
   string scan_id = 18; // Mã lần quét; rỗng khi chưa có kết quả.
   optional uint64 num_files = 19; // Số tệp đã quét; vắng khác với 0.
   optional uint64 num_detections = 20; // Số phát hiện; vắng khác với 0.
-  // Agent báo: unsupported, scan_engine, agent_stopped, expired_before_start, other.
+  // Agent báo: unsupported, scan_engine, agent_stopped, expired_before_start, other; waiting_scan khi lệnh ở received và đang chờ lần quét theo lịch.
   // Server kết luận: agent_replaced, certificate_revoked, database_restored.
   string reason = 21;
   string detail = 22; // Lời giải thích của Agent, là văn bản thường.

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
@@ -78,6 +79,16 @@ type CLIConfig struct {
 	// ScanDuration: một lần quét theo lệnh kéo dài bao lâu. Lab tăng lên để kịp
 	// dừng Agent giữa lúc quét. Không được âm.
 	ScanDuration time.Duration `env:"EDR_AGENT_SIM_SCAN_DURATION" envDefault:"2s"`
+	// Policy: vai của máy khi lệnh session nhận policy, một trong các hằng
+	// PolicyMode. Lịch dùng chung bộ quét với lệnh, nên Commands là off (Agent cũ
+	// hơn cả policy) thì máy cũng không khai policy; đặt một vai lỗi ở đây cùng
+	// lúc với Commands off là cấu hình sai.
+	Policy PolicyMode `env:"EDR_AGENT_SIM_POLICY" envDefault:"on"`
+	// Timezone: múi giờ của Máy, để xét lịch quét: tên IANA hoặc độ lệch so với
+	// UTC như "7h". Rỗng thì theo hệ thống, trong container lab là UTC. Đặt được
+	// độ lệch bất kỳ nên lab đưa Máy tới sát giờ hẹn mà không phải chờ (xem chú
+	// thích của Main).
+	Timezone MachineZone `env:"EDR_AGENT_SIM_TIMEZONE"`
 }
 
 // Lệnh con của edr-agent-sim.
@@ -106,9 +117,11 @@ const (
 	cmdCertutil = "certutil"
 	// cmdRunFile: chạy một tệp có mã băm và chờ Ack (RunFile), để thử đối chiếu IoC.
 	cmdRunFile = "run-file"
+	// cmdPolicyState: in policy và kỳ quét đang lưu trên đĩa, không nối Gateway.
+	cmdPolicyState = "policy-state"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
-		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdRunFile + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
+		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdRunFile + " | " + cmdPolicyState + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -139,6 +152,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdProtection:   runProtectionCommand,
 	cmdCertutil:     runCertutilCommand,
 	cmdRunFile:      runRunFileCommand,
+	cmdPolicyState:  runPolicyStateCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -150,7 +164,9 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         chạy trước bị tắt giữa chừng) và chờ Ack.
 //	session  đăng ký nếu chưa, gửi phần hàng đợi còn lại rồi giữ phiên tới khi
 //	         nhận tín hiệu dừng: báo Status mỗi phút, nối lại khi mất kết nối,
-//	         thoát với lỗi khi Gateway đóng phiên và không cho nối lại.
+//	         thoát với lỗi khi Gateway đóng phiên và không cho nối lại. Trong
+//	         lúc đó nhận lệnh, nhận policy và quét theo lịch; xem "Policy và
+//	         lịch quét" dưới đây.
 //	hello    mở phiên bằng định danh đã lưu, in mốc telemetry server báo
 //	         trong HelloResult rồi đóng, không gửi lô.
 //	fetch-package
@@ -172,6 +188,10 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	run-file đăng ký nếu chưa, gửi một lần chạy tệp kèm SHA-256 dựng từ
 //	         EDR_AGENT_SIM_SEED (RunFile), để nhập mã đó làm IoC. Mỗi lần
 //	         chạy là một sự kiện mới, giờ phát sinh là giờ hiện tại.
+//	policy-state
+//	         in policy và kỳ quét đang lưu trên đĩa, không nối Gateway. Chạy khi
+//	         lệnh session trên cùng tệp đã dừng, ví dụ sau khi đóng vai chết giữa
+//	         lúc áp, để biết Agent còn bản cũ hay đã là bản mới.
 //	load-enroll
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
@@ -180,13 +200,52 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         đọc kết quả thô của một bài trong EDR_AGENT_SIM_LOAD_REPORT_DIR
 //	         (LoadReport), in report.md ra stdout.
 //
+// # Policy và lịch quét (lệnh session)
+//
+// EDR_AGENT_SIM_POLICY chọn vai:
+//
+//	on                 áp, báo cáo và quét theo lịch (mặc định)
+//	off                Agent bản cũ, không khai mục nào
+//	fail-storage       mọi lần áp báo Lỗi, lý do storage (đĩa đầy)
+//	fail-engine        mọi lần áp báo Lỗi, lý do engine
+//	crash-before-save  tiến trình thoát mã 3 trước khi lưu xong: còn bản cũ
+//	crash-after-save   thoát mã 3 sau khi lưu, trước khi báo: đã là bản mới
+//	lose-report        mất báo cáo đầu tiên sau mỗi lần khởi động
+//	no-report          áp nhưng không bao giờ báo, để thử Máy chậm
+//
+// Mỗi mục policy vừa xử lý và mỗi bước quét theo lịch in một dòng ra stdout:
+//
+//	policy section=scan_schedule digest=<hex> result=applied|unchanged|failed failure=none|invalid_content|storage|engine update_seq=1 reported=true at=<giờ UTC>
+//	schedule day=2026-12-29 state=due|started|finished|failed|abandoned attempt=1 mode=quick|full scan_id=…
+//
+// Lịch tới kỳ nhanh trong lab, không đổi hợp đồng, bằng một trong hai cách.
+//
+// Cách một: đặt lịch vào phút kế tiếp. Container lab chạy giờ UTC và Agent bắt
+// đầu quét đúng đầu phút, nên chỉ phải chờ dưới hai phút. Giờ hẹn phải ở sau
+// lúc Agent nhận lịch, vì kỳ đã qua thì không quét bù (Đ14).
+//
+// Cách hai: lịch đã đặt sẵn, ví dụ 12:30 hằng ngày, và Agent đã nhận. Dừng Agent
+// rồi mở lại với múi giờ làm giờ địa phương thành 12:29:50 ngày mai; mười giây
+// sau là tới kỳ:
+//
+//	now=$(date -u +%s)
+//	tz=$(((now / 86400 + 1) * 86400 + 12 * 3600 + 30 * 60 - 10 - now))s
+//	scripts/compose.sh run --rm -e EDR_AGENT_SIM_TIMEZONE="$tz" agent-sim session
+//
+// EDR_AGENT_SIM_SCAN_DURATION kéo dài lần quét, để kịp gửi lệnh vào lúc lịch
+// đang chạy hay dừng Agent giữa lúc quét.
+//
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
 //   - args:   os.Args[1:].
 //   - stdout: nơi in kết quả, một dòng để script đọc được:
 //     "enrolled agent_id=…" hoặc "reused agent_id=…" (enroll);
 //     "kt05 agent_id=… batches=… acked=… acked_seq=…" (kt05);
-//     "session agent_id=… acked=… acked_seq=…" (session, rồi vẫn chạy tiếp);
+//     "session agent_id=… acked=… acked_seq=…" (session, rồi vẫn chạy tiếp và
+//     in thêm các dòng policy, schedule ở trên);
+//     "policy-state section=scan_schedule digest=… mode=… days=… time=… day=…
+//     starts=… done=…", hoặc "policy-state none" khi chưa nhận bản nào
+//     (policy-state);
 //     "hello agent_id=… telemetry=…" (hello);
 //     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package);
 //     "run-file agent_id=… sha256=… batches=… acked=… acked_seq=…" (run-file);
@@ -200,7 +259,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     "certutil agent_id=… batches=… acked=… acked_seq=…" (certutil);
 //     "load-enroll agents=…" (load-enroll);
 //     "load agents=… generated=… acked=… failed=… acks=… samples=…
-//     pages=…" (load);
+//     pages=… policies=…" (load);
 //     nội dung report.md nhiều dòng (load-report).
 //
 // Trả lỗi khi lệnh con sai; cấu hình sai, gồm EDR_AGENT_SIM_DELIVER_TIMEOUT,
@@ -234,6 +293,9 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	if cfg.ScanDuration < 0 { // 0 là quét xong ngay, dùng khi đo thời gian.
 		return fmt.Errorf("EDR_AGENT_SIM_SCAN_DURATION = %s, không được âm", cfg.ScanDuration)
+	}
+	if cfg.Commands == CommandsOff && cfg.Policy != PolicyOn && cfg.Policy != PolicyOff {
+		return fmt.Errorf("EDR_AGENT_SIM_POLICY = %s cần EDR_AGENT_SIM_COMMANDS khác off: Agent bản cũ không nhận policy", cfg.Policy)
 	}
 	// Trần hàng đợi 0 hay âm cũng không có nghĩa "không giới hạn".
 	if cfg.QueueLimitBytes <= 0 {
@@ -310,10 +372,51 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 	cfg := env.sim
 	cfg.ReplyTimeout = sessionReplyTimeout
 	cfg.Commands = SimulatedScan(env.cfg.Commands, env.cfg.ScanDuration, cfg.clock(), env.st)
+	// Dòng session in từ vòng gửi, dòng policy và schedule in từ hai goroutine khác.
+	out := &lineWriter{w: env.stdout}
+	if cfg.Commands != nil {
+		// Thoát thẳng, không dọn gì: đúng như tiến trình bị giết.
+		cfg.Policy = SimulatedPolicy(env.cfg.Policy, env.cfg.Timezone.location(), out, func() { os.Exit(crashExitCode) })
+	}
 	return Hold(ctx, cfg, id, env.st, func(r DeliverReport) error {
-		_, err := fmt.Fprintf(env.stdout, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, r.Flush.Acked, r.Flush.AckedSeq)
+		_, err := fmt.Fprintf(out, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, r.Flush.Acked, r.Flush.AckedSeq)
 		return err
 	})
+}
+
+// crashExitCode là mã thoát của hai vai chết giữa lúc áp policy, để script phân
+// biệt với lỗi thường (mã 1).
+const crashExitCode = 3
+
+// lineWriter cho nhiều goroutine cùng in vào w; mỗi lần Write là một dòng trọn.
+type lineWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+// Write ghi một dòng, không xen với dòng của goroutine khác. Trả như w.
+func (l *lineWriter) Write(line []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(line)
+}
+
+// runPolicyStateCommand là lệnh con policy-state: in bản policy và kỳ quét trên
+// đĩa, đúng những gì lần chạy sau sẽ dùng.
+//
+// Tham số:
+//   - ctx: huỷ khi nhận tín hiệu dừng.
+//   - env: trạng thái và stdout do Main dựng.
+//
+// Trả lỗi khi đọc tệp trạng thái lỗi, nội dung đang lưu không đọc được, hay in
+// không được.
+func runPolicyStateCommand(ctx context.Context, env cliEnv) error {
+	line, err := env.st.policyStateLine(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(env.stdout, line)
+	return err
 }
 
 // runHello là lệnh con hello: mở phiên bằng định danh đã lưu, in mốc

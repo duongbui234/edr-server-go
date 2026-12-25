@@ -2,6 +2,7 @@ package agentsim
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -16,9 +17,11 @@ const holdStatusEvery = time.Minute
 
 // Hold giữ một phiên lâu dài như EDR Agent thật: mở phiên, gửi hết hàng đợi
 // (telemetry, cảnh báo tại máy, lịch sử bảo vệ, kết quả lệnh) và một Status,
-// rồi ở lại nghe Gateway. Có cfg.Commands thì nhận và làm lệnh của server. Bản ghi mới xếp qua State.Enqueue được gửi ngay, Status gửi lại mỗi
-// holdStatusEvery. Mất kết nối hay lỗi tạm thời thì nối lại theo lịch Q34 như
-// Deliver, kể cả khi phiên bị đóng lúc Agent không gửi gì.
+// rồi ở lại nghe Gateway. Có cfg.Commands thì nhận và làm lệnh của server; có
+// thêm cfg.Policy thì nhận policy và quét theo lịch. Bản ghi mới xếp qua
+// State.Enqueue được gửi ngay, Status gửi lại mỗi holdStatusEvery. Mất kết nối
+// hay lỗi tạm thời thì nối lại theo lịch Q34 như Deliver, kể cả khi phiên bị
+// đóng lúc Agent không gửi gì.
 //
 // Tham số:
 //   - ctx:   huỷ thì đóng phiên và trả về; bản ghi chưa Ack ở lại hàng đợi.
@@ -32,10 +35,14 @@ const holdStatusEvery = time.Minute
 //
 // Trả nil khi ctx bị huỷ; lỗi vĩnh viễn như Deliver, gồm lý do đóng phiên mà
 // Agent không được nối lại (CERT_REVOKED được ghi vào st để lần chạy sau cũng
-// dừng); lỗi của ready.
+// dừng); lỗi của ready; lỗi ngay khi có cfg.Policy mà thiếu cfg.Commands.
 func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
+	if cfg.Policy != nil && cfg.Commands == nil {
+		return errors.New("nhận policy cần bộ quét: đặt Config.Commands cùng Config.Policy")
+	}
 	if cfg.Commands != nil {
 		cfg.runner = newCommandRunner(cfg, st)
+		cfg.policy = cfg.runner.policy
 		// Bộ quét chạy tiếp khi mất mạng nên sống theo Hold, không theo phiên.
 		runCtx, stop := context.WithCancel(ctx)
 		var running sync.WaitGroup

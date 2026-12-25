@@ -31,9 +31,9 @@ const (
 	commandDetailRunes = 1000
 )
 
-// ScanRequest là một lần quét theo lệnh, giao cho bộ quét.
+// ScanRequest là một lần quét theo lệnh hoặc theo lịch, giao cho bộ quét.
 type ScanRequest struct {
-	CommandID string            // Lệnh đã gây ra lần quét.
+	CommandID string            // Lệnh đã gây ra lần quét; rỗng khi quét theo lịch.
 	Mode      uplinkv1.ScanMode // Quét nhanh hay toàn bộ; luôn là giá trị đã biết.
 	// Progress báo vừa quét thêm được byte hoặc tệp. Gọi từ goroutine nào cũng
 	// được; lâu quá scanStallAfter không gọi thì lần quét bị dừng.
@@ -70,9 +70,10 @@ func (c *CommandSupport) supported() []uplinkv1.CommandKind {
 	return []uplinkv1.CommandKind{uplinkv1.CommandKind_COMMAND_KIND_SCAN}
 }
 
-// commandRunner làm các lệnh trong sổ, mỗi lúc một lần quét. Một goroutine
-// (run) giữ mọi quyết định; bộ quét chạy trên goroutine riêng để lệnh đang chờ
-// vẫn được kiểm hạn. Sống qua nhiều phiên: mất mạng không dừng lần quét.
+// commandRunner làm các lệnh trong sổ và chạy lịch quét, mỗi lúc một lần quét.
+// Một goroutine (run) giữ mọi quyết định; bộ quét chạy trên goroutine riêng để
+// lệnh đang chờ vẫn được kiểm hạn. Sống qua nhiều phiên: mất mạng không dừng
+// lần quét.
 type commandRunner struct {
 	support *CommandSupport // Bộ quét và tín hiệu thức dậy.
 	st      *State          // Sổ lệnh và hàng đợi.
@@ -81,25 +82,23 @@ type commandRunner struct {
 	// changed: vừa có lệnh mới hoặc vừa mở phiên. Sức chứa 1: nhiều tín hiệu
 	// dồn lại chỉ cần đọc sổ một lần.
 	changed chan struct{}
-	// server: giờ server biết được ở phiên gần nhất; nil khi từ lúc tiến trình
-	// chạy chưa mở được phiên nào.
-	server atomic.Pointer[serverClock]
+	time    *machineTime // Giờ server ước lượng: hạn của lệnh và giờ xét lịch.
+	// policy: bên nhận policy, cho biết Agent có chạy lịch không; nil thì chỉ
+	// làm lệnh.
+	policy *policyAgent
 }
 
-// serverClock đổi giờ của Máy sang giờ server: giờ server lúc nhận HelloResult
-// cộng thời gian đã trôi. Đồng hồ Máy chỉnh sai không ảnh hưởng vì chỉ lấy
-// khoảng trôi.
-type serverClock struct {
-	server time.Time // Giờ server trong HelloResult.
-	local  time.Time // Giờ Máy lúc nhận nó.
-}
-
-// newCommandRunner dựng runner từ cấu hình. cfg.Commands phải khác nil.
+// newCommandRunner dựng runner từ cấu hình, kèm bên nhận policy khi có
+// cfg.Policy. cfg.Commands phải khác nil.
 func newCommandRunner(cfg Config, st *State) *commandRunner {
-	return &commandRunner{
+	r := &commandRunner{
 		support: cfg.Commands, st: st, clock: cfg.clock(), log: cfg.logger(),
-		changed: make(chan struct{}, 1),
+		changed: make(chan struct{}, 1), time: newMachineTime(cfg.clock(), cfg.Policy),
 	}
+	if cfg.Policy != nil {
+		r.policy = newPolicyAgent(cfg, st, r.time, r.notify)
+	}
+	return r
 }
 
 // notify đánh thức run. Không bao giờ chờ.
@@ -127,7 +126,7 @@ func (r *commandRunner) accept(ctx context.Context, cmd *uplinkv1.Command) {
 // opened ghi giờ server của phiên vừa mở. Lệnh nhận trước khi khởi động lại
 // chờ tới lúc này mới kiểm được hạn.
 func (r *commandRunner) opened(hello *uplinkv1.HelloResult) {
-	r.server.Store(&serverClock{server: time.UnixMilli(hello.GetServerTimeUnixMs()), local: r.clock.Now()})
+	r.time.opened(hello)
 	r.notify()
 }
 
@@ -135,21 +134,25 @@ func (r *commandRunner) opened(hello *uplinkv1.HelloResult) {
 // dung sai; số không dương nghĩa là đã quá hạn. ok = false khi chưa biết giờ
 // server.
 func (r *commandRunner) untilExpired(c commandRecord) (left time.Duration, ok bool) {
-	at := r.server.Load()
-	if at == nil {
-		return 0, false
-	}
-	now := at.server.Add(r.clock.Now().Sub(at.local))
-	return time.UnixMilli(c.expiresAtMs).Add(commandExpirySkew).Sub(now), true
+	now, known := r.time.serverNow()
+	return time.UnixMilli(c.expiresAtMs).Add(commandExpirySkew).Sub(now), known
 }
 
-// activeScan là lần quét đang chạy.
+// activeScan là lần quét đang chạy, theo lệnh hoặc theo lịch.
 type activeScan struct {
-	command  commandRecord      // Lệnh ở RUNNING.
+	command  commandRecord      // Lệnh ở RUNNING; để trống khi quét theo lịch.
+	schedule *scheduledScan     // Kỳ đang quét; nil khi quét theo lệnh.
 	cancel   context.CancelFunc // Dừng bộ quét.
 	done     chan scanResult    // Sức chứa 1: bộ quét trả kết quả không phải chờ run.
 	progress atomic.Int64       // UnixNano của lần tiến gần nhất, theo đồng hồ Máy.
 	stalled  bool               // run đã dừng nó vì đứng yên; chỉ run đọc, ghi.
+}
+
+// scheduledScan là một lần quét theo lịch.
+type scheduledScan struct {
+	day     localDay          // Kỳ được quét.
+	attempt int               // Lần bắt đầu thứ mấy của kỳ.
+	mode    uplinkv1.ScanMode // Kiểu quét lúc bắt đầu; lịch đổi giữa chừng không đổi lần quét này.
 }
 
 // scanResult là cái bộ quét trả về.
@@ -158,13 +161,16 @@ type scanResult struct {
 	err     error       // Lỗi của bộ quét, hoặc context.Canceled khi bị dừng.
 }
 
-// run làm lệnh tới khi ctx bị huỷ, rồi dừng bộ quét và chờ nó thoát. Lệnh đang
-// chạy lúc đó vẫn ở RUNNING trong sổ; lần khởi động sau báo Bị gián đoạn.
+// run làm lệnh và chạy lịch tới khi ctx bị huỷ, rồi dừng bộ quét và chờ nó
+// thoát. Lệnh đang chạy lúc đó vẫn ở RUNNING trong sổ; lần khởi động sau báo
+// Bị gián đoạn. Kỳ quét đang chạy lúc đó vẫn là chưa xong; lần khởi động sau
+// quét lại một lần (Đ19).
 func (r *commandRunner) run(ctx context.Context) {
 	var (
-		scan     *activeScan
-		pending  *commandRecord               // Trạng thái cuối chưa ghi được vào sổ (đĩa đầy).
-		report   *scanv1.ScanItemV1           // Báo cáo quét đi cùng pending.
+		scan *activeScan
+		// unsaved ghi kết quả của lần quét vừa xong xuống đĩa, trả false khi chưa
+		// ghi được (đĩa đầy); nil khi không còn gì phải ghi.
+		unsaved  func(context.Context) bool
 		reported = make(map[string]time.Time) // Lần báo gần nhất của lệnh chưa xong.
 	)
 	defer func() {
@@ -175,16 +181,16 @@ func (r *commandRunner) run(ctx context.Context) {
 	}()
 	r.retryUntilSaved(ctx, "đánh dấu lệnh bị gián đoạn", r.interruptRunning)
 	for ctx.Err() == nil {
-		if pending != nil && r.save(ctx, *pending, report) {
-			pending, report = nil, nil
+		if unsaved != nil && unsaved(ctx) {
+			unsaved = nil
 		}
-		if err := r.st.queueOwedSnapshots(ctx, r.reportFor); err != nil && ctx.Err() == nil {
-			r.log.WarnContext(ctx, "chưa xếp được kết quả lệnh", "err", err)
+		if err := errors.Join(r.st.queueOwedSnapshots(ctx, r.reportFor), r.st.queueOwedScanReports(ctx)); err != nil && ctx.Err() == nil {
+			r.log.WarnContext(ctx, "chưa xếp được kết quả quét", "err", err)
 		}
 		wait := commandTick
-		// Còn trạng thái chưa ghi thì không báo lại trạng thái cũ và không nhận
-		// việc mới: sổ đang nói khác với việc đã xảy ra.
-		if pending == nil {
+		// Còn kết quả chưa ghi thì không báo lại trạng thái cũ và không nhận
+		// việc mới: đĩa đang nói khác với việc đã xảy ra.
+		if unsaved == nil {
 			scan, wait = r.step(ctx, scan, reported)
 		}
 		var (
@@ -214,20 +220,25 @@ func (r *commandRunner) run(ctx context.Context) {
 			}
 		case result := <-done:
 			if ctx.Err() != nil {
-				scan.done <- result // Trả lại cho phần dọn ở trên; lệnh để lần chạy sau báo.
+				scan.done <- result // Trả lại cho phần dọn ở trên; lần chạy sau xử lý lệnh và kỳ quét dở.
 				return
 			}
-			finished := r.finish(scan, result)
-			if finished.state == uplinkv1.CommandState_COMMAND_STATE_SUCCEEDED {
-				report = r.reportFor(finished)
+			if scan.schedule != nil {
+				unsaved = r.finishSchedule(ctx, scan, result)
+			} else {
+				finished := r.finish(scan, result)
+				report := r.reportFor(finished)
+				unsaved = func(ctx context.Context) bool { return r.save(ctx, finished, report) }
 			}
-			pending, scan = &finished, nil
+			scan = nil
 		}
 	}
 }
 
 // step xét các lệnh chưa xong: kết thúc lệnh quá hạn, bắt đầu lệnh kế tiếp khi
-// không có lần quét nào, báo lại lệnh đã lâu không báo.
+// không có lần quét nào, báo lệnh phải chờ lịch, báo lại lệnh đã lâu không báo.
+// Xét lệnh xong mới xét lịch, nên lệnh và lịch cùng chờ thì lệnh chạy trước
+// (mục 24 bước 10).
 //
 // Tham số:
 //   - scan:     lần quét đang chạy; nil khi rảnh.
@@ -267,6 +278,13 @@ func (r *commandRunner) step(ctx context.Context, scan *activeScan, reported map
 				}
 			}
 			wait = min(wait, left)
+			if reason := waitingReason(scan); c.reason != reason {
+				c.reason = reason
+				if r.save(ctx, c, nil) {
+					reported[c.id] = r.clock.Now()
+				}
+				continue
+			}
 		}
 		if r.clock.Now().Sub(reported[c.id]) >= snapshotRepeat {
 			if err := r.st.requeueSnapshot(ctx, c.id); err != nil {
@@ -281,7 +299,20 @@ func (r *commandRunner) step(ctx context.Context, scan *activeScan, reported map
 			delete(reported, id) // Lệnh đã xong: không giữ mốc mãi.
 		}
 	}
+	if r.policy != nil {
+		return r.stepSchedule(ctx, scan, wait)
+	}
 	return scan, wait
+}
+
+// waitingReason trả lý do đi cùng Đã nhận của một lệnh đang chờ lượt: chờ lần
+// quét theo lịch thì nói ra, vì người trực không thấy lịch đó ở trang Lệnh. Chờ
+// một lệnh khác thì không cần: lệnh kia nằm ngay trong danh sách.
+func waitingReason(scan *activeScan) uplinkv1.CommandResultReason {
+	if scan != nil && scan.schedule != nil {
+		return uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_WAITING_SCAN
+	}
+	return uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_UNSPECIFIED
 }
 
 // start ghi RUNNING rồi chạy bộ quét cho lệnh c (quy tắc 3). Chưa ghi được thì
@@ -290,22 +321,36 @@ func (r *commandRunner) step(ctx context.Context, scan *activeScan, reported map
 // Trả lần quét vừa chạy; nil khi không bắt đầu được, gồm cả kiểu quét Agent
 // không biết (lệnh thành Lỗi, UNSUPPORTED).
 func (r *commandRunner) start(ctx context.Context, c commandRecord) *activeScan {
-	if c.mode != uplinkv1.ScanMode_SCAN_MODE_QUICK && c.mode != uplinkv1.ScanMode_SCAN_MODE_FULL {
+	if !knownScanMode(c.mode) {
 		r.save(ctx, r.ended(c, uplinkv1.CommandState_COMMAND_STATE_FAILED,
 			uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_UNSUPPORTED, fmt.Sprintf("không biết kiểu quét %d", c.mode)), nil)
 		return nil
 	}
 	c.state = uplinkv1.CommandState_COMMAND_STATE_RUNNING
+	c.reason = uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_UNSPECIFIED // Hết chờ lịch.
 	c.startedAtMs = r.clock.Now().UnixMilli()
 	if !r.save(ctx, c, nil) {
 		return nil
 	}
+	return r.launch(ctx, &activeScan{command: c}, c.mode)
+}
+
+// launch chạy bộ quét trên goroutine riêng cho scan, vốn đã được ghi xuống đĩa
+// là đang chạy. Goroutine thoát khi bộ quét trả về; run chờ nó qua scan.done.
+//
+// Tham số:
+//   - ctx:  sống theo runner; huỷ thì bộ quét phải dừng.
+//   - scan: lần quét, mới có phần lệnh hoặc kỳ.
+//   - mode: kiểu quét.
+//
+// Trả chính scan với đủ kênh và hàm dừng.
+func (r *commandRunner) launch(ctx context.Context, scan *activeScan, mode uplinkv1.ScanMode) *activeScan {
 	scanCtx, cancel := context.WithCancel(ctx)
-	scan := &activeScan{command: c, cancel: cancel, done: make(chan scanResult, 1)}
+	scan.cancel, scan.done = cancel, make(chan scanResult, 1)
 	touch := func() { scan.progress.Store(r.clock.Now().UnixNano()) }
 	touch()
 	go func() {
-		outcome, err := r.support.Scan(scanCtx, ScanRequest{CommandID: c.id, Mode: c.mode, Progress: touch})
+		outcome, err := r.support.Scan(scanCtx, ScanRequest{CommandID: scan.command.id, Mode: mode, Progress: touch})
 		scan.done <- scanResult{outcome: outcome, err: err}
 	}()
 	return scan

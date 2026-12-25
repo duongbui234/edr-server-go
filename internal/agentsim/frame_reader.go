@@ -27,9 +27,8 @@ type frameReader struct {
 	stream uplinkv1.AgentSession_ConnectClient
 	// log: nơi ghi frame bị bỏ (Config.Log).
 	log *slog.Logger
-	// onCommand: nhận frame Command ngay trên goroutine đọc; nil khi Agent
-	// không khai hỗ trợ lệnh.
-	onCommand func(context.Context, *uplinkv1.Command)
+	// push: nơi nhận các frame server tự gửi xuống.
+	push pushHandlers
 	// replies: trả lời cho Hello, lô hay GapNotice. Sức chứa 1 vì mỗi lúc
 	// Session.Send chỉ chờ một trả lời; nhờ chỗ chứa, run không phải đợi
 	// Send đọc.
@@ -37,6 +36,10 @@ type frameReader struct {
 	// offers: bí mật mã gỡ. Hộp riêng, sức chứa 1, vì offer tới ngay sau
 	// HelloResult, có thể trước khi OpenSession kịp chờ nó.
 	offers chan *uplinkv1.GatewayFrame
+	// policies: PolicyUpdate chờ Session.servePolicy áp và trả lời. Không áp
+	// ngay trên goroutine đọc vì trả lời phải gọi send. Sức chứa
+	// policyBacklog.
+	policies chan *uplinkv1.PolicyUpdate
 	// ended: đóng khi phiên kết thúc; chỉ đọc err sau khi kênh này đóng.
 	ended chan struct{}
 	// err: vì sao phiên kết thúc, luôn khác nil khi ended đã đóng.
@@ -45,22 +48,35 @@ type frameReader struct {
 	stopped chan struct{}
 }
 
+// pushHandlers là các hàm nhận frame, chạy trên goroutine đọc nên phải về
+// nhanh. Trường nil nghĩa là Agent không khai hỗ trợ loại đó.
+type pushHandlers struct {
+	// hello: nhận HelloResult trước mọi frame tới sau nó, để giờ server đã có
+	// khi PolicyUpdate hay Command được xét.
+	hello func(*uplinkv1.HelloResult)
+	// command: nhận một lệnh; nil thì frame Command bị bỏ.
+	command func(context.Context, *uplinkv1.Command)
+	// policy: Agent có nhận policy; false thì frame PolicyUpdate bị bỏ.
+	policy bool
+}
+
 // startFrameReader chạy goroutine đọc của một phiên. Goroutine thoát khi
 // Gateway kết thúc stream hoặc context của stream bị huỷ.
 //
 // Tham số:
 //   - stream: stream vừa mở; từ đây chỉ frameReader được gọi Recv.
 //   - log:    nơi ghi frame bị bỏ.
-//   - onCommand: hàm nhận lệnh, phải về nhanh; nil thì frame Command bị bỏ.
-func startFrameReader(stream uplinkv1.AgentSession_ConnectClient, log *slog.Logger, onCommand func(context.Context, *uplinkv1.Command)) *frameReader {
+//   - push:   nơi nhận các frame server tự gửi xuống.
+func startFrameReader(stream uplinkv1.AgentSession_ConnectClient, log *slog.Logger, push pushHandlers) *frameReader {
 	r := &frameReader{
-		stream:    stream,
-		log:       log,
-		onCommand: onCommand,
-		replies:   make(chan *uplinkv1.GatewayFrame, 1),
-		offers:    make(chan *uplinkv1.GatewayFrame, 1),
-		ended:     make(chan struct{}),
-		stopped:   make(chan struct{}),
+		stream:   stream,
+		log:      log,
+		push:     push,
+		replies:  make(chan *uplinkv1.GatewayFrame, 1),
+		offers:   make(chan *uplinkv1.GatewayFrame, 1),
+		policies: make(chan *uplinkv1.PolicyUpdate, policyBacklog),
+		ended:    make(chan struct{}),
+		stopped:  make(chan struct{}),
 	}
 	go r.run()
 	return r
@@ -121,12 +137,27 @@ func endReason(f *uplinkv1.GatewayFrame, err error) error {
 func (r *frameReader) route(f *uplinkv1.GatewayFrame) {
 	switch body := f.GetBody().(type) {
 	case *uplinkv1.GatewayFrame_Command:
-		if r.onCommand == nil {
+		if r.push.command == nil {
 			r.drop(f)
 			return
 		}
-		r.onCommand(r.stream.Context(), body.Command)
-	case *uplinkv1.GatewayFrame_HelloResult, *uplinkv1.GatewayFrame_Ack, *uplinkv1.GatewayFrame_Reject:
+		r.push.command(r.stream.Context(), body.Command)
+	case *uplinkv1.GatewayFrame_PolicyUpdate:
+		if !r.push.policy {
+			r.drop(f)
+			return
+		}
+		select {
+		case r.policies <- body.PolicyUpdate:
+		default: // Dồn quá policyBacklog: không chặn goroutine đọc, Ack và lệnh vẫn phải tới.
+			r.drop(f)
+		}
+	case *uplinkv1.GatewayFrame_HelloResult:
+		if r.push.hello != nil {
+			r.push.hello(body.HelloResult)
+		}
+		r.put(r.replies, f)
+	case *uplinkv1.GatewayFrame_Ack, *uplinkv1.GatewayFrame_Reject:
 		r.put(r.replies, f)
 	case *uplinkv1.GatewayFrame_UninstallSecretOffer:
 		r.put(r.offers, f)
