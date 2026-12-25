@@ -10,6 +10,6 @@
 - [ ] Từ lúc bấm tới khi Agent đang online nhận lệnh: p95 không quá 5 giây, có số đo. Mất thông báo: không quá 90 giây.
 - [ ] `make lab-console` có ca quét từ trang Máy, từ cảnh báo, nhiều Máy, huỷ lệnh và Read-only.
 - [ ] `make lab-upgrade` nâng từ cuối Phase 3 theo thứ tự ở LLD, có Agent bản cũ vẫn gửi sự kiện. Đã thử đường lùi.
-- [ ] 04.3 mục 9.3 và 9.4 cập nhật dòng `Hiện trạng`, và sơ đồ nếu có khung nét đứt thành thật. Các chỗ còn ghi "chưa có mã" hay "chưa tạo" cho phần lệnh ở 04.3, 06.1, 06.4, 06.11, 06.23, OpenAPI nháp và LLD 9.3 được sửa theo mã.
+- [ ] 04.3 mục 9.3 và 9.4 cập nhật dòng `Hiện trạng`, và sơ đồ nếu có khung nét đứt thành thật. Các chỗ còn ghi "chưa có mã" hay "chưa tạo" cho phần lệnh ở 04.3, 06.1, 06.4, 06.11, 06.23, OpenAPI nháp, LLD 9.3 và [danh mục LLD](../../../docs/06-thiet-ke-chi-tiet/README.md) được sửa theo mã.
 - [ ] Code review cả đợt theo `CODING_STANDARDS.md`; điểm phát hiện được sửa hoặc ghi lý do.
 - [ ] `make check` đạt.

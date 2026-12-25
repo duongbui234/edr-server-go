@@ -42,7 +42,7 @@
 
 **Thay đổi 24/12/2026** Ticket 36 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md) (Q32, người dùng, 24/12/2026). (1) `ProcessActivityV1` thêm trường tuỳ chọn `parent_created_time_unix_ms = 10`: giờ tạo của tiến trình cha, để cây tiến trình chọn đúng cha khi PID bị dùng lại. Agent cũ không gửi vẫn được nhận như trước. Sửa theo: mục "Protobuf tối thiểu cho lab", `proto/`, `lab/mtls/uplink.proto`. Chưa sửa theo: hợp đồng thật của Agent (đội Agent).
 
-**Thay đổi 25/12/2026** Theo [LLD 9.3](09-03-gui-xuong-agent.md) phần lệnh đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Luồng `STREAM_COMMAND_RESULT` mang kết quả lệnh. Gặp `UNSUPPORTED_VERSION` trên luồng này thì Agent giữ bản ghi và thử lại ở phiên sau; Gateway nhận tối đa 600 bản ghi mỗi phút cho mỗi Agent. Sửa theo: mục "Protobuf tối thiểu cho lab" (phần chữ), "Lỗi và hành vi reconnect", "Đối chiếu với các mục 06.1 được dẫn". (2) `last_command_seq` không dùng nữa; Agent bỏ trùng theo mã lệnh. Sửa theo: mục "Protobuf tối thiểu cho lab" (phần chữ). (3) Khôi phục database của Agent Management thì phải chọn trước cách xử lý lệnh đang chờ. Sửa theo: mục "Mất dữ liệu giữ chỗ sau khôi phục (Q50)" bước 1. Chưa sửa theo: khối `uplink.proto` (gồm chú thích của `last_command_seq`), khối `agent_downlink.proto` và `lab/mtls/uplink.proto`, đổi cùng mã ở ticket 03 của Phase 4; `scripts/lab-restore.sh`, ở ticket 11.
+**Thay đổi 25/12/2026** Theo [LLD 9.3](09-03-gui-xuong-agent.md) phần lệnh đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Luồng `STREAM_COMMAND_RESULT` mang kết quả lệnh. Gặp `UNSUPPORTED_VERSION` trên luồng này thì Agent giữ bản ghi và thử lại ở phiên sau; Gateway nhận tối đa 600 bản ghi mỗi phút cho mỗi Agent. Sửa theo: mục "Protobuf tối thiểu cho lab" (phần chữ), "Lỗi và hành vi reconnect", "Đối chiếu với các mục 06.1 được dẫn". (2) `last_command_seq` không dùng nữa; Agent bỏ trùng theo mã lệnh. Sửa theo: mục "Protobuf tối thiểu cho lab" (phần chữ). (3) Khôi phục database của Agent Management thì phải chọn trước cách xử lý lệnh đang chờ. Sửa theo: mục "Mất dữ liệu giữ chỗ sau khôi phục (Q50)" bước 1. (4) Thông báo có lệnh chờ đánh thức thẳng phiên, không qua `CheckSessions`. Sửa theo: mục "Protobuf: thông báo thay đổi và đối chiếu phiên" (phần chữ). Chưa sửa theo: khối `uplink.proto` (gồm chú thích của `last_command_seq`), khối `agent_downlink.proto` và `lab/mtls/uplink.proto`, đổi cùng mã ở ticket 03 của Phase 4; `scripts/lab-restore.sh`, ở ticket 11.
 
 ## Phạm vi và quyết định
 
@@ -727,6 +727,8 @@ message AgentStatus {
 
 Thông báo agent.downlink chỉ cho Gateway biết Agent nào đổi. Gateway dùng mTLS gọi CheckSessions với từng cặp Agent và phiên đang giữ trước khi thực thi.
 
+Từ Phase 4 (chưa có mã), loại `AGENT_DOWNLINK_KIND_COMMAND_PENDING` đi đường khác: Gateway đánh thức thẳng phiên đang giữ và phiên đó gọi `FetchCommands`, không gọi `CheckSessions` trước. `FetchCommands` tự kiểm cặp Agent và phiên, nên gọi thêm chỉ tốn một lượt ([LLD 9.3 mục 3](09-03-gui-xuong-agent.md#3-đường-đi-của-một-lệnh)).
+
 ```proto
 // 06.1 bổ sung: đối soát phiên và thông báo thay đổi trên agent.downlink.
 syntax = "proto3";
@@ -932,7 +934,7 @@ Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận
 | `GapNotice` không bắt đầu ở mốc + 1 hoặc khoảng sai | `Reject` `INVALID_GAP` và `expected_seq` nếu còn số | Hết số thì dừng luồng, còn số thì sửa khoảng theo `expected_seq`. Lặp lại là lỗi phần mềm. |
 | Cùng số đang giữ chỗ, khác fingerprint dù lô đổi khoảng | `Reject` `SEQ_CONFLICT` | Dừng luồng lỗi để đối soát. Dữ liệu chẩn đoán ghi mã lỗi, stream, khoảng số và định danh agent, tránh ghi payload. |
 | Kiểu lô chưa hỗ trợ, sai cấu trúc, `count` không khớp hoặc vượt giới hạn | `Reject` `UNSUPPORTED_VERSION` hoặc `INVALID_BATCH` | Giữ lô lỗi để chẩn đoán, báo lỗi phần mềm và cần thao tác có kiểm soát để bỏ lô trước khi tiếp tục. |
-| Gateway không nhận luồng `STREAM_COMMAND_RESULT`, ví dụ khi Gateway bị lùi về bản cũ (Phase 4, chưa có mã) | `Reject` `UNSUPPORTED_VERSION` | Khác hàng trên: giữ bản ghi và thử lại ở phiên sau, không coi là lỗi phần mềm ([LLD 9.3 mục 7](09-03-gui-xuong-agent.md#7-quy-tắc-phía-agent), quy tắc 11). |
+| Lô `STREAM_COMMAND_RESULT` bị từ chối vì Gateway chưa nhận luồng hoặc phiên bản này, ví dụ khi Gateway bị lùi về bản cũ (Phase 4, chưa có mã) | `Reject` `UNSUPPORTED_VERSION` | Khác hàng trên: giữ bản ghi và thử lại ở phiên sau, không coi là lỗi phần mềm ([LLD 9.3 mục 7](09-03-gui-xuong-agent.md#7-quy-tắc-phía-agent), quy tắc 11). |
 | Một Agent gửi quá 600 bản ghi `STREAM_COMMAND_RESULT` trong một phút (Phase 4, chưa có mã) | `Reject` `RETRY_LATER` kèm `retry_after_ms`; đếm theo `agent_id` nên nối lại không xoá trần | Giữ bản ghi, chờ đủ `retry_after_ms` rồi gửi lại ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)). |
 | Phiên mới cùng `install_id` thay phiên này | `SessionClosed` `REPLACED` | Dừng phiên cũ, không nối lại từ phiên này. |
 | Sai `install_id` hoặc `machine_guid` kể cả khi offline, trừ ngoại lệ GUID ở 04.3 mục 9.3 | `SessionClosed` `DUPLICATE_SESSION`; Agent Management tạo cảnh báo (04.3 mục 9.3 bước 3) | Ghi nhận và dừng nối lại tự động; hành vi của agent thật theo thiết kế phía agent. |
