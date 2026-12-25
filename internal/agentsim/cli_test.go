@@ -188,3 +188,28 @@ func TestMainLoadNamesTheNegativeVariable(t *testing.T) {
 		})
 	}
 }
+
+// Vai nhận policy gõ sai, múi giờ gõ sai, và vai lỗi policy trên Agent bản cũ là cấu hình sai: báo trước
+// khi mở tệp trạng thái hay kết nối, thay vì âm thầm chạy như Agent bình thường.
+func TestMainRejectsWrongPolicyConfig(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		env  map[string]string
+		want string // Phần phải có trong lỗi.
+	}{
+		{"vai lạ", map[string]string{"EDR_AGENT_SIM_POLICY": "fail"}, "fail-storage"},
+		{"múi giờ lạ", map[string]string{"EDR_AGENT_SIM_TIMEZONE": "Asia/Hanoi"}, "Asia/Hanoi"},
+		{"vai lỗi trên Agent bản cũ", map[string]string{"EDR_AGENT_SIM_POLICY": "fail-engine", "EDR_AGENT_SIM_COMMANDS": "off"}, "EDR_AGENT_SIM_COMMANDS"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setRequiredSimEnv(t)
+			for name, value := range tt.env {
+				t.Setenv(name, value)
+			}
+			err := agentsim.Main(t.Context(), []string{"session"}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Main với %v trả %v, cần lỗi nêu %s", tt.env, err, tt.want)
+			}
+		})
+	}
+}

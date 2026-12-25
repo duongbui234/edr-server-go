@@ -1,14 +1,17 @@
 package agentsim
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -485,4 +488,67 @@ func TestPolicyDropsOneReport(t *testing.T) {
 // Nhận policy mà không có bộ quét là cấu hình sai: báo ngay thay vì âm thầm bỏ lịch.
 func TestHoldRefusesPolicyWithoutScanner(t *testing.T) {
 	require.ErrorContains(t, Hold(t.Context(), Config{Policy: &PolicySupport{}}, Identity{}, nil, nil), "Config.Commands")
+}
+
+// Lệnh session đi trọn đường từ biến môi trường tới dòng cho script đọc: khai hỗ trợ, áp bản server đẩy và in
+// kết quả. Agent bản cũ thì không khai.
+func TestSessionCommandReportsPolicy(t *testing.T) {
+	content := scheduleContent(t, "12:30", weekdays)
+	for _, tt := range []struct {
+		name, commands string
+		supported      int // Số mục Agent khai trong Hello.
+	}{{"mặc định", "on", 1}, {"Agent bản cũ", "off", 0}} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newSessionGateway(t, nil)
+			hellos, reports := make(chan *uplinkv1.Hello, 1), make(chan *uplinkv1.PolicyReport, 1)
+			g.mu.Lock()
+			g.connect = func(_ int, stream uplinkv1.AgentSession_ConnectServer) error {
+				first, err := stream.Recv()
+				if err != nil {
+					return err
+				}
+				hellos <- first.GetHello()
+				if err := stream.Send(&uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_HelloResult{
+					HelloResult: &uplinkv1.HelloResult{ServerTimeUnixMs: time.Now().UnixMilli()},
+				}}); err != nil {
+					return err
+				}
+				if len(first.GetHello().GetPolicySections()) > 0 {
+					if err := stream.Send(policyFrame(7, content)); err != nil {
+						return err
+					}
+				}
+				return policyReports(stream, reports)
+			}
+			g.mu.Unlock()
+			t.Setenv("EDR_AGENT_SIM_GATEWAY_ADDR", g.addr)
+			t.Setenv("EDR_AGENT_SIM_CA_FILE", g.caFile)
+			t.Setenv("EDR_AGENT_SIM_STATE_FILE", filepath.Join(t.TempDir(), "agent.db"))
+			t.Setenv("EDR_AGENT_SIM_ENROLL_TOKEN", "edrenr_token-test-agentsim")
+			t.Setenv("EDR_AGENT_SIM_SUPPORTS_UNINSTALL_SECRET", "false")
+			t.Setenv("EDR_AGENT_SIM_COMMANDS", tt.commands)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			output, stdout := io.Pipe()
+			lines, done := make(chan string, 16), make(chan error, 1)
+			go func() {
+				for scanner := bufio.NewScanner(output); scanner.Scan(); {
+					lines <- scanner.Text()
+				}
+			}()
+			go func() { done <- Main(ctx, []string{"session"}, stdout) }()
+			require.Len(t, receive(t, hellos).GetPolicySections(), tt.supported)
+			seen := []string{receive(t, lines)}
+			if tt.supported > 0 {
+				require.EqualValues(t, 7, receive(t, reports).GetUpdateSeq())
+				seen = append(seen, receive(t, lines)) // Dòng session và dòng policy in từ hai goroutine nên thứ tự không cố định.
+				require.Contains(t, strings.Join(seen, "\n"), fmt.Sprintf("policy section=scan_schedule digest=%x result=applied failure=none update_seq=7 reported=true at=", digestOf(content)))
+			}
+			require.Contains(t, strings.Join(seen, "\n"), "session agent_id=")
+			cancel()
+			require.NoError(t, receive(t, done))
+			require.NoError(t, stdout.Close())
+		})
+	}
 }
