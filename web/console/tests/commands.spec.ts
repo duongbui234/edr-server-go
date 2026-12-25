@@ -746,16 +746,20 @@ test("ngăn Máy chưa có lệnh hoặc không đọc được lịch sử thì
   await expect(panel(page).getByText("Chưa có lệnh nào.")).toBeVisible();
 });
 
-test("thanh điều hướng của Administrator vẫn nằm trên một dòng ở màn 1280px", async ({ page }) => {
+test("thanh điều hướng của Administrator vẫn nằm trên một dòng từ màn 1280px", async ({ page }) => {
   await open(page, { role: "administrator" });
   await serveList(page, () => listed([]));
-  await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/commands");
   const links = page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("link");
   await expect(links).toHaveCount(10);
-  const tops = await links.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
-  expect(new Set(tops).size).toBe(1);
-  expect((await page.getByRole("banner").boundingBox())?.height).toBeLessThan(70);
+  // Phông rộng nhất hay gặp trên Linux, cũng là phông của máy CI. Ghim ở đây để máy nào chạy cũng ra một kết quả.
+  await page.evaluate(() => { document.body.style.fontFamily = '"DejaVu Sans"'; });
+  for (const width of [1280, 1366, 1440, 1536, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    const tops = await links.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
+    expect.soft(new Set(tops).size, `số dòng ở màn ${width}px`).toBe(1);
+    expect.soft((await page.getByRole("banner").boundingBox())?.height, `chiều cao ở màn ${width}px`).toBeLessThan(70);
+  }
 });
 
 // Danh sách Máy gồm hai trang, mỗi trang size Máy. Trả các Máy theo thứ tự.
