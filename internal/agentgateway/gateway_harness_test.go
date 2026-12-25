@@ -56,6 +56,7 @@ const harnessCallTimeout = 5 * time.Second
 type fakeManagement struct {
 	am.UnimplementedAgentManagementServiceServer
 	am.UnimplementedAgentCommandServiceServer
+	am.UnimplementedAgentPolicyServiceServer
 
 	mu sync.Mutex
 	// openWaiting, checkWaiting: commands_waiting của OpenSession và CheckSessions.
@@ -66,11 +67,19 @@ type fakeManagement struct {
 	reserveFail error
 	// fetch trả lời FetchCommands; nil thì trả danh sách rỗng.
 	fetch func(context.Context) (*am.FetchCommandsResponse, error)
+	// openPolicy, checkPolicy: policy_waiting của OpenSession và CheckSessions.
+	openPolicy, checkPolicy bool
+	// fetchPolicy trả lời FetchPolicy; nil thì không mục nào lệch.
+	fetchPolicy func(context.Context) (*am.FetchPolicyResponse, error)
+	// reportFail: lỗi trả cho mọi ReportPolicy; nil thì nhận hết.
+	reportFail error
 
 	opens   []*am.OpenSessionRequest   // Mọi yêu cầu mở phiên, theo thứ tự.
 	checks  int                        // Số lần gọi CheckSessions.
 	fetches []*am.FetchCommandsRequest // Mọi lần hỏi lệnh, theo thứ tự.
 	commits int                        // Số lần xác nhận lô.
+	asks    []*am.FetchPolicyRequest   // Mọi lần hỏi policy, theo thứ tự.
+	reports []*am.ReportPolicyRequest  // Mọi báo cáo policy Gateway đã chuyển, theo thứ tự.
 }
 
 // set đổi trạng thái của bản giả dưới khoá, khi phiên đang chạy.
@@ -87,19 +96,26 @@ func (f *fakeManagement) calls() (checks, fetches int) {
 	return f.checks, len(f.fetches)
 }
 
+// policyCalls trả số lần hỏi policy và các báo cáo policy đã nhận.
+func (f *fakeManagement) policyCalls() (asks int, reports []*am.ReportPolicyRequest) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.asks), append([]*am.ReportPolicyRequest(nil), f.reports...)
+}
+
 // OpenSession nhận mọi phiên, trả ID mới và đủ năm mốc bằng 0.
 func (f *fakeManagement) OpenSession(_ context.Context, req *am.OpenSessionRequest) (*am.OpenSessionResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.opens = append(f.opens, req)
-	resp := &am.OpenSessionResponse{SessionId: uuid.NewString(), CommandsWaiting: f.openWaiting}
+	resp := &am.OpenSessionResponse{SessionId: uuid.NewString(), CommandsWaiting: f.openWaiting, PolicyWaiting: f.openPolicy}
 	for _, stream := range uplinkcontract.ReceiveStreams {
 		resp.Received = append(resp.Received, &uplink.Cursor{Stream: stream})
 	}
 	return resp, nil
 }
 
-// CheckSessions báo mọi cặp đều hiện hành, kèm cờ checkWaiting.
+// CheckSessions báo mọi cặp đều hiện hành, kèm hai cờ checkWaiting và checkPolicy.
 func (f *fakeManagement) CheckSessions(_ context.Context, req *am.CheckSessionsRequest) (*am.CheckSessionsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -107,7 +123,8 @@ func (f *fakeManagement) CheckSessions(_ context.Context, req *am.CheckSessionsR
 	resp := &am.CheckSessionsResponse{}
 	for _, ref := range req.GetSessions() {
 		resp.Checks = append(resp.Checks, &am.SessionCheck{
-			Session: ref, Standing: am.SessionStanding_SESSION_STANDING_CURRENT, CommandsWaiting: f.checkWaiting,
+			Session: ref, Standing: am.SessionStanding_SESSION_STANDING_CURRENT,
+			CommandsWaiting: f.checkWaiting, PolicyWaiting: f.checkPolicy,
 		})
 	}
 	return resp, nil
@@ -163,6 +180,26 @@ func (f *fakeManagement) FetchCommands(ctx context.Context, req *am.FetchCommand
 		return &am.FetchCommandsResponse{}, nil
 	}
 	return fetch(ctx)
+}
+
+// FetchPolicy ghi lại yêu cầu rồi trả lời theo f.fetchPolicy.
+func (f *fakeManagement) FetchPolicy(ctx context.Context, req *am.FetchPolicyRequest) (*am.FetchPolicyResponse, error) {
+	f.mu.Lock()
+	f.asks = append(f.asks, req)
+	fetch := f.fetchPolicy
+	f.mu.Unlock()
+	if fetch == nil {
+		return &am.FetchPolicyResponse{}, nil
+	}
+	return fetch(ctx)
+}
+
+// ReportPolicy ghi lại báo cáo rồi nhận nó, hoặc trả reportFail.
+func (f *fakeManagement) ReportPolicy(_ context.Context, req *am.ReportPolicyRequest) (*am.ReportPolicyResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reports = append(f.reports, req)
+	return &am.ReportPolicyResponse{}, f.reportFail
 }
 
 // discardWriter nhận mọi lô sự kiện; các bài ở đây không nhìn luồng sự kiện.
@@ -224,6 +261,7 @@ func startHarness(t *testing.T, management *fakeManagement, change func(*Options
 	rpc := grpc.NewServer()
 	am.RegisterAgentManagementServiceServer(rpc, management)
 	am.RegisterAgentCommandServiceServer(rpc, management)
+	am.RegisterAgentPolicyServiceServer(rpc, management)
 	go func() { _ = rpc.Serve(internal) }()
 	conn, err := grpc.NewClient("passthrough:///agent-management",
 		grpc.WithTransportCredentials(insecure.NewCredentials()), // Chỉ trong bộ nhớ của test.

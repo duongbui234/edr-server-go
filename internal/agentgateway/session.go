@@ -49,14 +49,18 @@ type sessionServer struct {
 	// commands: client của đường lệnh, cùng kết nối với am; chỉ gọi
 	// FetchCommands (deliverCommands).
 	commands amv1.AgentCommandServiceClient
+	// policies: client của đường policy, cùng kết nối với am; chỉ gọi FetchPolicy
+	// và ReportPolicy (deliverPolicy, forwardPolicyReport).
+	policies amv1.AgentPolicyServiceClient
 	// heartbeat: chu kỳ heartbeat báo cho agent trong HelloResult; Gateway
 	// đóng phiên sau missedHeartbeats chu kỳ không nhận frame nào.
 	heartbeat time.Duration
 	// amTimeout: hạn chờ mỗi lời gọi tới Agent Management của phiên:
-	// OpenSession, ReserveUplink, CommitUplink, DeclareGap, FetchCommands và các
-	// RPC mã gỡ (Options.AgentManagementTimeout). Thiếu thì agent treo ở bước mở
-	// phiên hay chờ Ack mãi khi Agent Management treo. Riêng FetchCommands quá
-	// hạn chỉ ghi log, lần đối chiếu sau hỏi lại (deliverCommands).
+	// OpenSession, ReserveUplink, CommitUplink, DeclareGap, FetchCommands,
+	// FetchPolicy, ReportPolicy và các RPC mã gỡ (Options.AgentManagementTimeout).
+	// Thiếu thì agent treo ở bước mở phiên hay chờ Ack mãi khi Agent Management
+	// treo. Riêng đường lệnh và policy quá hạn chỉ ghi log, lần đối chiếu sau hỏi
+	// lại (deliverCommands, deliverPolicy).
 	amTimeout time.Duration
 	// instanceID: ID của bản Gateway này, gửi trong OpenSessionRequest.
 	instanceID string
@@ -82,10 +86,16 @@ type sessionServer struct {
 	commandResults CommandResultWriter
 	// commandResultLimit: trần bản ghi COMMAND_RESULT của từng Agent, dùng chung
 	// cho mọi phiên để nối lại không xoá trần.
-	commandResultLimit *commandResultLimiter
+	commandResultLimit *agentLimiter
 	// commandResultThrottled: bộ đếm edr_agent_gateway_command_result_throttled_total,
 	// tăng mỗi lô bị trả RETRY_LATER vì quá trần đó.
 	commandResultThrottled prometheus.Counter
+	// policyReportLimit: trần PolicyReport của từng Agent, dùng chung cho mọi phiên
+	// như commandResultLimit.
+	policyReportLimit *agentLimiter
+	// policyReportThrottled: bộ đếm edr_agent_gateway_policy_report_throttled_total,
+	// tăng mỗi báo cáo bị bỏ vì quá trần đó.
+	policyReportThrottled prometheus.Counter
 	// busTimeout: hạn chờ broker xác nhận một lô; quá hạn thì RETRY_LATER.
 	busTimeout time.Duration
 	// batchSlots: chỗ xử lý lô dùng chung cho mọi phiên, dung lượng bằng
@@ -142,7 +152,8 @@ func (in inbound) read() (*uplinkv1.AgentFrame, int64, error) {
 //
 // Trình tự: lấy agent_id từ chứng chỉ → chờ Hello → OpenSession ở Agent
 // Management (trả cả mốc từng luồng) → HelloResult → vòng nhận lô (giữ chỗ và
-// xác nhận ở Agent Management), heartbeat, và đẩy lệnh khi có (LLD 9.3 mục 3).
+// xác nhận ở Agent Management), heartbeat, đẩy lệnh khi có (LLD 9.3 mục 3), đẩy
+// policy khi lệch và chuyển báo cáo policy (LLD 9.3 mục 19).
 //
 // Tham số:
 //   - stream: stream hai chiều do thư viện gRPC cấp; Context() mang TLS của kết nối.
@@ -196,7 +207,7 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 
 	helloDeadline := time.NewTimer(helloTimeout)
 	defer helloDeadline.Stop()
-	first, observedAt, err := s.next(ctx, frames, helloDeadline.C, nil, nil, nil)
+	first, observedAt, err := s.next(ctx, frames, helloDeadline.C, wakeups{})
 	if err != nil || first == nil {
 		return endSession(stream, err)
 	}
@@ -312,26 +323,41 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	}
 	log.InfoContext(ctx, "mở phiên")
 
-	// commands: tín hiệu có lệnh chờ. Kênh nil không bao giờ sẵn sàng, nên Agent
-	// chưa khai hỗ trợ không bao giờ nhận frame Command. Tín hiệu của lần đối
-	// chiếu ở trên và của OpenSession chờ sẵn trong kênh tới đây, nên lệnh luôn
-	// đi sau HelloResult và bí mật mã gỡ (LLD 9.3 mục 3).
-	var commands <-chan struct{}
+	// wake: những gì đánh thức vòng dưới ngoài frame của Agent. Kênh nil không bao
+	// giờ sẵn sàng, nên Agent chưa khai hỗ trợ lệnh hay policy không bao giờ nhận
+	// frame Command hay PolicyUpdate. Tín hiệu của lần đối chiếu ở trên và của
+	// OpenSession chờ sẵn trong kênh tới đây, nên lệnh và policy luôn đi sau
+	// HelloResult và bí mật mã gỡ (LLD 9.3 mục 3, 19).
+	wake := wakeups{revoked: revoked, checked: checked.closed}
 	if acceptsCommands(hello) {
-		commands = checked.commands
+		wake.commands = checked.commands
 		if opened.GetCommandsWaiting() {
 			checked.wakeCommands()
 		}
 	}
+	if acceptsPolicy(hello) {
+		wake.policies = checked.policies
+		if opened.GetPolicyWaiting() {
+			checked.wakePolicies()
+		}
+	}
+	// updateSeq: số của PolicyUpdate mới nhất đã đẩy trên stream này, 0 khi chưa đẩy.
+	var updateSeq uint32
 	// silence: hạn đóng phiên im lặng. Chỉ frame của Agent đặt lại nó, ở cuối
-	// vòng dưới. Đánh thức để lấy lệnh thì không: một Agent treo có lệnh đã gửi
-	// bị đánh thức mỗi 60 giây, và đặt lại hạn sẽ giữ phiên chết tới hết hạn lệnh.
+	// vòng dưới. Đánh thức để lấy lệnh hay policy thì không: một Agent treo có lệnh
+	// đã gửi bị đánh thức mỗi 60 giây, và đặt lại hạn sẽ giữ phiên chết tới hết hạn lệnh.
 	silence := time.NewTimer(missedHeartbeats * s.heartbeat)
 	defer silence.Stop()
 	for {
-		f, observedAt, err := s.next(ctx, frames, silence.C, revoked, checked.closed, commands)
+		f, observedAt, err := s.next(ctx, frames, silence.C, wake)
 		if errors.Is(err, errCommandsWaiting) {
 			if err := s.deliverCommands(ctx, stream, ref, log); err != nil {
+				return err
+			}
+			continue // Không đặt lại silence.
+		}
+		if errors.Is(err, errPolicyWaiting) {
+			if updateSeq, err = s.deliverPolicy(ctx, stream, ref, updateSeq, log); err != nil {
 				return err
 			}
 			continue // Không đặt lại silence.
@@ -382,6 +408,8 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 			if reason != uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED {
 				return closeSession(stream, reason, retryAfterFor(reason))
 			}
+		case *uplinkv1.AgentFrame_PolicyReport:
+			s.forwardPolicyReport(ctx, ref, body.PolicyReport, updateSeq, log)
 		default:
 			// Hello lần hai hay frame rỗng là lỗi phần mềm của agent (06.1).
 			log.WarnContext(ctx, "frame không hợp lệ sau Hello", "frame", fmt.Sprintf("%T", body))
@@ -389,6 +417,15 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		}
 		silence.Reset(missedHeartbeats * s.heartbeat) // Agent vừa gửi frame: tính lại từ đầu.
 	}
+}
+
+// wakeups là các tín hiệu đánh thức next ngoài frame của agent. Kênh nil thì next
+// bỏ qua tín hiệu đó; lúc chờ Hello thì cả bốn đều nil.
+type wakeups struct {
+	revoked  <-chan struct{}             // RevocationList.watch: đóng khi chứng chỉ bị thu hồi.
+	checked  <-chan uplinkv1.CloseReason // Cặp đang giữ đã hết hiệu lực, kèm lý do đóng.
+	commands <-chan struct{}             // Có thể có lệnh chờ gửi; nil với Agent chưa khai loại lệnh nào.
+	policies <-chan struct{}             // Có thể có policy cần gửi; nil với Agent chưa khai mục nào.
 }
 
 // next chờ frame tiếp theo của agent.
@@ -399,18 +436,14 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 //   - expired:  kênh của timer hết hạn chờ frame (Hello, hoặc
 //     missedHeartbeats chu kỳ). Phía gọi giữ timer, vì next còn trả về do
 //     đánh thức mà không được đặt lại hạn.
-//   - revoked:  kênh của RevocationList.watch, đóng khi chứng chỉ bị thu
-//     hồi; nil khi chờ Hello (chưa theo dõi).
-//   - checked:  tín hiệu kết thúc cặp đang giữ; nil khi chờ Hello.
-//   - commands: tín hiệu có lệnh chờ gửi; nil khi chờ Hello và với Agent chưa
-//     khai hỗ trợ lệnh.
+//   - wake:     các tín hiệu đánh thức khác; rỗng khi chờ Hello.
 //
 // Trả frame và giờ quan sát khi có frame, hoặc (nil, 0, nil) khi agent đóng chiều gửi (EOF);
-// errCommandsWaiting khi cần lấy lệnh (phiên vẫn mở);
+// errCommandsWaiting khi cần lấy lệnh, errPolicyWaiting khi cần lấy policy (phiên vẫn mở);
 // errGatewayStopping khi Gateway bắt đầu dừng; errCertRevoked khi chứng
 // chỉ bị thu hồi; lỗi khác khi stream lỗi hoặc quá hạn.
-func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, expired <-chan time.Time, revoked <-chan struct{}, checked <-chan uplinkv1.CloseReason, commands <-chan struct{}) (*uplinkv1.AgentFrame, int64, error) {
-	if err := pendingSessionClose(revoked, checked); err != nil {
+func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, expired <-chan time.Time, wake wakeups) (*uplinkv1.AgentFrame, int64, error) {
+	if err := pendingSessionClose(wake.revoked, wake.checked); err != nil {
 		return nil, 0, err
 	}
 	select {
@@ -425,14 +458,16 @@ func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, expired
 		default:
 			return nil, 0, status.Error(codes.DeadlineExceeded, "agent không gửi frame trong hạn")
 		}
-	case <-commands:
+	case <-wake.commands:
 		return nil, 0, errCommandsWaiting
+	case <-wake.policies:
+		return nil, 0, errPolicyWaiting
 	case <-s.stopping:
 		return nil, 0, errGatewayStopping
-	case <-revoked:
+	case <-wake.revoked:
 		// Kênh nil (lúc chờ Hello) không bao giờ sẵn sàng: nhánh này bị bỏ qua.
 		return nil, 0, errCertRevoked
-	case reason := <-checked:
+	case reason := <-wake.checked:
 		return nil, 0, sessionCheckClosed(reason)
 	case <-ctx.Done():
 		return nil, 0, ctx.Err()
@@ -469,6 +504,7 @@ func (s *sessionServer) openSession(ctx context.Context, agentID uuid.UUID, leaf
 		QueueEpoch:              hello.GetQueueEpoch(),              // Hàng đợi Agent Management đối chiếu trước khi trả mốc.
 		LastSeenAck:             hello.GetLastSeenAck(),             // Mốc Agent báo, đầu vào của đối chiếu mốc (06.1).
 		SupportedCommands:       hello.GetSupportedCommands(),       // Chép nguyên; Agent Management bỏ trùng và cắt còn 32 (LLD 9.3 mục 6.3).
+		PolicySections:          hello.GetPolicySections(),          // Chép nguyên; Agent Management làm sạch (LLD 9.3 mục 21).
 	})
 	if err == nil {
 		// Thiếu mốc nào thì HelloResult không đủ để Agent bỏ bản ghi đã nhận:

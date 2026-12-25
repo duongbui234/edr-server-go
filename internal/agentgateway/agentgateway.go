@@ -97,11 +97,11 @@ type Config struct {
 	MaxConcurrentBatches int `env:"EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES" envDefault:"64"`
 	// AgentManagementTimeout: hạn chờ mỗi lời gọi tới Agent Management của
 	// phiên: OpenSession, ReserveUplink, CommitUplink, DeclareGap, đối soát
-	// phiên, lấy lệnh và RPC mã gỡ. Tên biến môi trường giữ từ Phase 1 (khi hạn chỉ
+	// phiên, lấy lệnh, lấy policy, chuyển báo cáo policy và RPC mã gỡ. Tên biến môi trường giữ từ Phase 1 (khi hạn chỉ
 	// dùng cho OpenSession) để cấu hình đã triển khai không đổi nghĩa ngầm.
 	// Thiếu hạn thì agent treo ở bước mở phiên hay chờ Ack mãi khi Agent
 	// Management treo; quá hạn thì mở phiên nhận SERVER_UNAVAILABLE, lô nhận
-	// RETRY_LATER, lấy lệnh chỉ ghi log và chờ lần đối chiếu sau. Phải dương: 0
+	// RETRY_LATER, lấy lệnh hay policy chỉ ghi log và chờ lần đối chiếu sau. Phải dương: 0
 	// làm mọi lô nhận RETRY_LATER.
 	AgentManagementTimeout time.Duration `env:"EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT" envDefault:"5s"`
 	// RevocationPollInterval: chu kỳ hỏi Agent Management phần mới của danh
