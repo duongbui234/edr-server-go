@@ -54,16 +54,8 @@ session_up() {
 groups_flat() { am "SELECT count(*) FILTER (WHERE parent_id = '$root_group') || ' ' || count(*) FILTER (WHERE parent_id IS NULL) FROM agent_group WHERE deleted_at IS NULL"; }
 # placement in cặp Máy và nhóm của mọi Agent, để so trước và sau.
 placement() { am "SELECT string_agg(agent_id || ':' || group_id, ' ' ORDER BY agent_id) FROM agent"; }
-# machine_policy in trạng thái áp dụng của bản cài $1 như API trả; rỗng khi Máy không có trong danh sách.
-machine_policy() { api_get "/machines?limit=100" | jq -r --arg id "$1" '.items[] | select(.agent_id == $id) | .policy_state'; }
 # group_id_of in ID của nhóm đang dùng có tên $1.
 group_id_of() { am "SELECT group_id FROM agent_group WHERE name = '$1' AND deleted_at IS NULL"; }
-# save_schedule lưu lịch $3 (JSON của value) cho nhóm $1 đang ở phiên bản $2, in mã HTTP.
-save_schedule() {
-  console_curl -b "$tmp/jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' -X PUT \
-    --data-binary "{\"expected_version\":$2,\"scan_schedule\":{\"value\":$3,\"locked\":false},\"dry_run\":false,\"confirmed_losses\":null}" \
-    "$upgrade_origin/api/v1/agent-groups/$1/policy"
-}
 
 echo "Dựng lab cuối Đợt 1"
 start_old_lab
@@ -113,19 +105,18 @@ login
 
 group="$(group_id_of upgrade)"
 session_up old giu
-assert_eventually 'Agent bản cũ: chưa hỗ trợ policy' unsupported 60 machine_policy "$giu"
-assert_equal 'Đặt lịch cho nhóm' "$(save_schedule "$group" 0 '{"mode":"quick","days":[1,2,3,4,5,6,7],"time":"03:00"}')" 200
-assert_equal 'Đặt lịch xong, Agent bản cũ vẫn là chưa hỗ trợ' "$(machine_policy "$giu")" unsupported
+assert_eventually 'Agent bản cũ: chưa hỗ trợ policy' unsupported 60 machine_policy "$tmp/jar" "$giu"
+assert_equal 'Đặt lịch cho nhóm' "$(save_schedule "$tmp/jar" "$csrf" "$group" 0 '{"mode":"quick","days":[1,2,3,4,5,6,7],"time":"03:00"}')" 200
+assert_equal 'Đặt lịch xong, Agent bản cũ vẫn là chưa hỗ trợ' "$(machine_policy "$tmp/jar" "$giu")" unsupported
 # 5. Agent: cùng tệp trạng thái, tức cùng danh tính và hàng đợi.
 agent_down upgrade-giu
 session_up new giu
-assert_eventually 'Agent lên bản mới nhận lịch và báo đã áp dụng' applied 60 machine_policy "$giu"
+assert_eventually 'Agent lên bản mới nhận lịch và báo đã áp dụng' applied 60 machine_policy "$tmp/jar" "$giu"
 old_sends "sau khi có lịch"
 
 echo "Đường lùi, theo thứ tự ngược lại"
 gone="$(api_post /agent-groups '{"name":"Sẽ xoá"}' | jq -r .group_id)"
-assert_equal 'Xoá nhóm trống' "$(console_curl -b "$tmp/jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -o /dev/null -w '%{http_code}' \
-  --data-binary '{"expected_revision":1}' "$upgrade_origin/api/v1/agent-groups/$gone/delete")" 204
+assert_equal 'Xoá nhóm trống' "$(api_status "$tmp/jar" "$csrf" POST "/agent-groups/$gone/delete" '{"expected_revision":1}')" 204
 old_up api-gateway
 old_up alert-management event-search identity-access
 old_up agent-gateway
@@ -142,8 +133,8 @@ new_up alert-management event-search identity-access
 new_up api-gateway
 assert_equal 'Lên lại: nhóm có Máy mới được khôi phục dưới nhóm gốc' "$(am "SELECT parent_id FROM agent_group WHERE group_id = '$gone' AND deleted_at IS NULL")" "$root_group"
 session_up new lac
-assert_eventually 'Máy đăng ký trong lúc lùi có trong danh sách và nhận policy' applied 60 machine_policy "$lac"
-assert_eventually 'Agent đã nâng vẫn áp dụng đúng lịch của nhóm' applied 90 machine_policy "$giu"
+assert_eventually 'Máy đăng ký trong lúc lùi có trong danh sách và nhận policy' applied 60 machine_policy "$tmp/jar" "$lac"
+assert_eventually 'Agent đã nâng vẫn áp dụng đúng lịch của nhóm' applied 90 machine_policy "$tmp/jar" "$giu"
 old_sends "sau khi lên lại bản mới"
 
 echo "Khôi phục bản sao chụp ở Đợt 1, chưa có cây nhóm"
@@ -154,6 +145,6 @@ restored="$(UPGRADE_PHASE="$new_phase" EDR_RESTORE_COMMANDS=cancel "$root/script
 assert_equal 'Bản sao cũ: nhóm lại phẳng dưới nhóm gốc' "$(groups_flat)" "$flat_groups 1"
 assert_equal 'Bản sao cũ: chưa nhóm nào có policy' "$(am 'SELECT count(*) FROM agent_group_policy')" 0
 old_sends "sau khi khôi phục bản sao Đợt 1"
-assert_eventually 'Agent đang giữ lịch về đúng policy trống của server' applied 90 machine_policy "$giu"
+assert_eventually 'Agent đang giữ lịch về đúng policy trống của server' applied 90 machine_policy "$tmp/jar" "$giu"
 agent_down upgrade-giu
 agent_down upgrade-lac

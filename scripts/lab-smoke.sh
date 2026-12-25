@@ -681,10 +681,15 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init --username edr-smoke-admin --password-file /dev/stdin <<<"$admin_pw"
   check "admin init lần hai bị từ chối" \
     fails "${compose[@]}" exec -T identity-access /app/edr-identity-access admin init --username other --password-file /dev/stdin <<<"$admin_pw"
-  jar="$(mktemp)"
-  login="$(console_curl -c "$jar" -H 'Content-Type: application/json' \
-    -d "{\"username\":\"edr-smoke-admin\",\"password\":\"$admin_pw\"}" "$console_base/api/v1/auth/login")"
-  csrf="$(sed -nE 's/.*"csrf_token":"([A-Za-z0-9_-]{43})".*/\1/p' <<<"$login")"
+  # admin_login mở một phiên Administrator: tệp cookie ở jar, token CSRF ở csrf.
+  admin_login() {
+    local login
+    jar="$(mktemp)"
+    login="$(console_curl -c "$jar" -H 'Content-Type: application/json' \
+      -d "{\"username\":\"edr-smoke-admin\",\"password\":\"$admin_pw\"}" "$console_base/api/v1/auth/login")"
+    csrf="$(sed -nE 's/.*"csrf_token":"([A-Za-z0-9_-]{43})".*/\1/p' <<<"$login")"
+  }
+  admin_login
   check "đăng nhập Administrator qua HTTPS nhận cookie __Host-edr_session và token CSRF" \
     test -n "$csrf" -a -n "$(grep -F __Host-edr_session "$jar")"
   # Dùng phiên thật và ba sự kiện KT-05 vừa gửi qua lab. Dùng giờ nhận
@@ -969,6 +974,29 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   waiting_command="$(scan_one "$jar" "$csrf" "$scan_agent" || true)"
   check "lệnh cho Máy đang tắt ở Chờ gửi" command_is "$jar" "${waiting_command:-khong-co}" '.state == "pending"'
 
+  # Quét theo lịch của nhóm (LLD 9.3 phần hai). Nhóm riêng để không Máy nào khác của lab đổi
+  # lịch. Đồng hồ của Máy đặt ở 30 giây trước giờ hẹn: đủ để nhận lịch trước khi tới giờ.
+  schedule_state="smoke-lich-$(date +%s)"
+  schedule_group="$(api_send "$jar" "$csrf" POST /agent-groups "{\"name\":\"$schedule_state\"}" | jq -r '.group_id // empty')"
+  check "tạo nhóm qua HTTPS và đặt lịch quét cho nhóm" test "$(save_schedule "$jar" "$csrf" "$schedule_group" 0 \
+    '{"mode":"quick","days":[1,2,3,4,5,6,7],"time":"12:30"}')" = 200
+  schedule_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group "$schedule_state" --max-uses 1 --ttl 10m)"
+  schedule_agent="$(sim_state="/var/lib/edr-agent-sim/$schedule_state.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$schedule_token" || true)"
+  schedule_agent="${schedule_agent#enrolled agent_id=}"
+  # schedule_stored đạt khi kho có đúng một báo cáo quét của Máy, nguồn là lịch (type_id 2) và
+  # không mang mã lệnh nào.
+  schedule_stored() {
+    test "$(clickhouse_sql "SELECT uniqExact(event_id), any(JSONExtractInt(raw, 'scan', 'type_id')), any(JSONHas(raw, 'command_uid'))
+      FROM edr.events WHERE agent_id = '$schedule_agent' AND class_uid = 6007 FORMAT CSV")" = "1,2,0"
+  }
+  agent_up "$schedule_state" -e EDR_AGENT_SIM_TIMEZONE="$(zone_before 12 30 30)"
+  check "Máy nhận lịch của nhóm và báo đã áp dụng" eventually 25 machine_policy_is "$jar" "$schedule_agent" applied
+  check "tới giờ hẹn thì Máy tự quét, báo cáo ghi nguồn là lịch" eventually 90 schedule_stored
+  check "chi tiết Máy có lần quét gần nhất, nguồn là lịch" grep -q '"last_scan":{[^}]*"source":"schedule"' \
+    <(console_curl -b "$jar" "$console_base/api/v1/machines/$(psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" \
+      edr_agent_management "SELECT machine_id FROM agent WHERE agent_id = '$schedule_agent'")")
+  agent_down "$schedule_state" # Lab sắp dựng lại; bước khôi phục PostgreSQL mở lại Máy này.
+
   # Kho gom (06.23 mục 8): thao tác thật của cả sáu nơi ghi phải hiện trên trang
   # Kiểm toán. Bản sao đi qua topic audit nên chờ. Alert Management chỉ ghi khi
   # đổi hay từ chối, nên mở một cảnh báo không có (404, ghi alert.read).
@@ -1099,6 +1127,26 @@ check "KT-05 gửi tiếp 7–9 sau khi sao lưu" \
   test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=9"
 check "Event sink ghi 7–9 vào kho trước khi khôi phục" \
   eventually 60 store_seqs_are "$agent_id" "1 2 3 4 5 6 7 8 9"
+if [[ -n "${schedule_agent:-}" ]]; then # Chỉ có khi luồng Administrator ở trên đã chạy.
+  # Sau bản sao: đổi lịch của nhóm, tạo thêm một nhóm rồi chuyển Máy sang đó. Khôi phục phải đưa
+  # cả ba về như cũ, và Agent đang giữ policy mới hơn phải nhận lại bản cũ (LLD 9.3 mục 27.3).
+  # agent_schedule_is đạt khi bản policy Agent áp gần nhất là policy đích đang lưu của nhóm $1:
+  # đọc từ chính Agent, vì báo cáo trong bản sao có thể nói đúng mà Agent đã đổi.
+  agent_schedule_is() {
+    test "$(docker logs "$project-$schedule_state" 2>/dev/null | sed -nE 's/^policy section=scan_schedule digest=([0-9a-f]+) result=applied .*/\1/p' | tail -1)" = \
+      "$(psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management "SELECT encode(digest, 'hex') FROM agent_group_policy_target WHERE group_id = '$1'")"
+  }
+  admin_login
+  agent_up "$schedule_state"
+  check "đổi lịch của nhóm sau khi sao lưu" test "$(save_schedule "$jar" "$csrf" "$schedule_group" 1 \
+    '{"mode":"full","days":[7],"time":"02:00"}')" = 200
+  check "Agent đang giữ phiên nhận lịch mới" eventually 60 agent_schedule_is "$schedule_group"
+  later_group="$(api_send "$jar" "$csrf" POST /agent-groups "{\"name\":\"$schedule_state-sau\"}" | jq -r '.group_id // empty')"
+  moved="$(api_send "$jar" "$csrf" POST /machines/move "{\"target_group_id\":\"$later_group\",
+    \"machines\":[{\"agent_id\":\"$schedule_agent\",\"from_group_id\":\"$schedule_group\"}]}" | jq -r '.items[0].result // empty')"
+  check "chuyển Máy sang nhóm tạo sau bản sao (${moved:-không có kết quả})" test "$moved" = moved
+  check "Agent nhận policy trống của nhóm mới" eventually 60 agent_schedule_is "$later_group"
+fi
 check "role phục hồi không đọc được hồ sơ Agent" fails_with 'permission denied' \
   psql_as agent_management_restore "$EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD" edr_agent_management "SELECT hostname FROM agent LIMIT 1"
 check "lệnh lập phạm vi từ chối khi Agent Management đang chạy" fails_with 'agent_management_runtime' \
@@ -1114,6 +1162,16 @@ if [[ -n "${waiting_command:-}" ]]; then # Chỉ có khi luồng Administrator �
   check "khôi phục với cancel huỷ lệnh đang chờ, lý do khôi phục" \
     test "$(psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management \
       "SELECT state || ':' || cancel_reason FROM agent_command WHERE command_id = '$waiting_command'")" = cancelled:database_restored
+fi
+if [[ -n "${schedule_agent:-}" ]]; then
+  check "sau khi khôi phục: nhóm mới biến mất, Máy về nhóm cũ, lịch về phiên bản 1" \
+    test "$(psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management "SELECT a.group_id || ':' || g.policy_version || ':' ||
+      (SELECT count(*) FROM agent_group WHERE group_id = '$later_group') FROM agent a JOIN agent_group g USING (group_id) WHERE a.agent_id = '$schedule_agent'")" = \
+    "$schedule_group:1:0"
+  check "Agent về policy của bản sao" eventually 120 agent_schedule_is "$schedule_group"
+  check "Máy hiện đã áp dụng sau khi khôi phục" eventually 30 machine_policy_is "$jar" "$schedule_agent" applied
+  agent_down "$schedule_state"
+  rm -f "$jar"
 fi
 # Agent báo mốc 9 còn bản sao có 6: Hello ghi khoảng loại 3 và nhận mốc 9,
 # không gỡ chặn; lô 10–12 không giao khoảng chặn nên nhận bình thường.
