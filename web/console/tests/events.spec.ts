@@ -536,6 +536,9 @@ test("lọc theo nhóm lúc nhận: nhóm nằm trên địa chỉ và theo mọ
   // Truy vấn đã lưu là câu chữ, không giữ được nhóm: nói ra thay vì lặng lẽ bỏ.
   await page.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Lưu truy vấn" })).toContainText("Bộ lọc nhóm không được lưu cùng truy vấn.");
+  await page.keyboard.press("Escape");
+  // Luật cũng không có điều kiện nhóm: nói trước khi người dùng mở form với câu đã mất bộ lọc.
+  await expect(page.getByRole("link", { name: "Tạo luật" })).toHaveAccessibleDescription("Luật tạo từ câu này áp dụng cho mọi Máy, không giữ bộ lọc nhóm.");
 });
 
 test("xuất tệp theo nhóm đang lọc; trang Tệp xuất nói nhóm và nhóm con", async ({ page }) => {

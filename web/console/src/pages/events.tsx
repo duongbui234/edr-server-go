@@ -85,6 +85,9 @@ function EventList() {
   // Câu đang xem, đã ghép bộ lọc bản cài và loại: dùng cho Tạo luật và Lưu.
   const mergedQuery = ruleQueryFromSearch(filters);
 
+  // Luật không có điều kiện nhóm, nên phải nói trước khi người dùng rời trang với câu đã mất bộ lọc đó.
+  const ruleScopeNote = canWriteRules && !!mergedQuery && !failed && filters.has("group_id");
+
   // Chỉ xuất được khi đang xem một danh sách: câu đếm và nhóm của bảng đếm có phần stats, không ra tệp.
   const exportable = canExport && !failed && !counts && !groupField && !!last;
 
@@ -111,10 +114,14 @@ function EventList() {
             });
           }}>Lưu</Button>}
           {canWriteRules &&
-            <Link className={buttonVariants({ variant: "outline" })} to={`/rules/new?${new URLSearchParams({ query: mergedQuery })}`}>Tạo luật</Link>}
+            <Link className={buttonVariants({ variant: "outline" })} aria-describedby={ruleScopeNote ? "rule-scope-note" : undefined}
+              to={`/rules/new?${new URLSearchParams({ query: mergedQuery })}`}>Tạo luật</Link>}
         </>}
       </div>
     </div>
+    {ruleScopeNote && <p id="rule-scope-note" className="text-sm text-muted-foreground">
+      Luật tạo từ câu này áp dụng cho mọi Máy, không giữ bộ lọc nhóm.
+    </p>}
     <ExportDialog params={exporting} onClose={() => setExporting(null)} />
     <EventFilters key={params.toString()} params={params} problems={problems} onApply={(next) => {
       if (next.toString() === params.toString()) void queryClient.resetQueries({ queryKey });
