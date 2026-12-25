@@ -999,6 +999,72 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
       edr_agent_management "SELECT machine_id FROM agent WHERE agent_id = '$schedule_agent'")")
   agent_down "$schedule_state" # Lab sắp dựng lại; bước khôi phục PostgreSQL mở lại Máy này.
 
+  # inventory_seen đạt khi server đã nhận đủ một bản kê của bản cài $1.
+  inventory_seen() { quarantine_of "$jar" "$1" | jq -e '.inventory_at != null and .incomplete == false' >/dev/null; }
+  # blocked_attempts_are đạt khi số lần thử của các sự kiện bị chặn trên KT-05, xếp tăng dần, là $1.
+  blocked_attempts_are() {
+    test "$(clickhouse_sql "SELECT arrayStringConcat(arrayMap(n -> toString(n), arraySort(groupArray(attempts))), ' ') FROM (
+      SELECT event_id, any(JSONExtractInt(raw, 'edr', 'app_block', 'attempts')) AS attempts FROM edr.events
+      WHERE agent_id = '$files_agent' AND class_uid = 1007 AND JSONExtractInt(raw, 'disposition_id') = 2 GROUP BY event_id)")" = "$1"
+  }
+  # Loại trừ quét, chặn ứng dụng, cách ly và khôi phục (LLD 9.4 mục 2). Hai Máy cùng nhóm có
+  # cùng một tệp bị coi là mã độc; khôi phục trên KT-05 không được phép nó trên KT-09.
+  files_state="smoke-tep-$(date +%s)"
+  peer_state="$files_state-kt09"
+  dll='C:\KeToan\bin\hoadon.dll' report='C:\KeToan\bin\baocao.dll' tax='C:\KeToan\bin\thue.dll'
+  files_group="$(api_send "$jar" "$csrf" POST /agent-groups "{\"name\":\"$files_state\"}" | jq -r '.group_id // empty' || true)"
+  files_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group "$files_state" --max-uses 2 --ttl 10m || true)"
+  # files_enroll đăng ký bản cài có tệp trạng thái $1, tên Máy $2, và in agent_id.
+  files_enroll() {
+    local enrolled
+    enrolled="$(sim_state="/var/lib/edr-agent-sim/$1.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$files_token" -e EDR_AGENT_SIM_HOSTNAME="$2" || true)"
+    echo "${enrolled#enrolled agent_id=}"
+  }
+  files_agent="$(files_enroll "$files_state" KT-05)"
+  peer_agent="$(files_enroll "$peer_state" KT-09)"
+  dll_hash="$(put_file "$files_state" "$dll" "hoa don $files_state" LabTrojan)"
+  put_file "$files_state" 'D:\SaoLuu\hoadon.dll' "hoa don $files_state" LabTrojan >/dev/null
+  put_file "$files_state" "$report" "bao cao $files_state" LabTrojan >/dev/null
+  put_file "$files_state" "$tax" "thue $files_state" LabTrojan >/dev/null
+  put_file "$peer_state" "$dll" "hoa don $files_state" LabTrojan >/dev/null
+  tool_hash="$(put_file "$files_state" 'C:\CongCu\psexec.exe' "psexec $files_state")"
+  check "loại trừ cả ổ đĩa bị từ chối, policy giữ nguyên" test "$(save_lists "$jar" "$csrf" "$files_group" 0 \
+    '[{"kind":"folder","value":"D:\\","note":"cả ổ"}]' '[]')" = 400
+  check "đặt loại trừ D:\\SaoLuu và chặn psexec.exe cho nhóm" test "$(save_lists "$jar" "$csrf" "$files_group" 0 \
+    '[{"kind":"folder","value":"D:\\SaoLuu","note":"sao lưu đêm"}]' \
+    "[{\"kind\":\"sha256\",\"value\":\"$tool_hash\",\"note\":\"cấm công cụ quản trị từ xa\"}]")" = 200
+  agent_up "$files_state" -e EDR_AGENT_SIM_HOSTNAME=KT-05
+  agent_up "$peer_state" -e EDR_AGENT_SIM_HOSTNAME=KT-09
+  check "hai Máy nhận hai danh sách và báo đã áp dụng" eventually 60 machine_policy_is "$jar" "$files_agent" applied
+  check "Máy có bản kê cách ly ngay sau khi mở phiên, đang trống" eventually 60 inventory_seen "$files_agent"
+  # Lần chạy bị chặn: lần đầu gửi ngay, bốn lần sau gộp lại sau một phút (Đ5). Kiểm ở cuối phần này.
+  blocked_run="$(sim_files "$files_state" run-program -e EDR_AGENT_SIM_FILE_PATH='C:\CongCu\psexec.exe' -e EDR_AGENT_SIM_RUN_TIMES=5 || true)"
+  check "chương trình bị chặn cả năm lần chạy" test "$(jq -s '[.. | .result? // empty] | length' <<<"$blocked_run")" = 5 \
+    -a "$(jq -rs '[.. | .result? // empty] | unique | join(" ")' <<<"$blocked_run")" = blocked
+
+  scan_agents "$jar" "$csrf" "" "$files_agent" "$peer_agent" >/dev/null
+  check "KT-05 cách ly ba tệp, bỏ qua bản trong D:\\SaoLuu" eventually 60 quarantined_are "$jar" "$files_agent" "$report|$dll|$tax"
+  check "tệp trong thư mục loại trừ còn nguyên" on_disk "$files_state" 'D:\SaoLuu\hoadon.dll'
+  check "KT-09 cũng cách ly tệp đó" eventually 60 quarantined_are "$jar" "$peer_agent" "$dll"
+  check "trang Máy có đủ chỗ cũ, mã băm và lý do" test "$(quarantine_of "$jar" "$files_agent" |
+    jq -r --arg path "$dll" '.items[] | select(.path == $path) | "\(.file_name) \(.sha256) \(.detection_type) \(.gone)"')" = "hoadon.dll $dll_hash LabTrojan false"
+  dll_command="$(restore_file "$jar" "$csrf" "$files_agent" "$dll" || true)"
+  check "khôi phục hoadon.dll trên KT-05 tạo một lệnh" test -n "$dll_command"
+  check "lệnh khôi phục xong" eventually 60 command_is "$jar" "${dll_command:-khong-co}" '.state == "succeeded" and .kind == "restore" and .restore.file_name == "hoadon.dll"'
+  check "tệp về đúng chỗ cũ" on_disk "$files_state" "$dll"
+  rescan="$(scan_one "$jar" "$csrf" "$files_agent" || true)"
+  check "quét lại KT-05 xong" eventually 60 command_is "$jar" "${rescan:-khong-co}" '.state == "succeeded"'
+  check "quét lại không cách ly tệp đã khôi phục" quarantined_are "$jar" "$files_agent" "$report|$tax"
+  check "tệp vẫn ở chỗ cũ sau khi quét lại" on_disk "$files_state" "$dll"
+  check "KT-05 có một ngoại lệ, KT-09 không có" exceptions_are "$jar" "$files_agent" hoadon.dll
+  check "KT-09 vẫn giữ tệp trong khu cách ly" quarantined_are "$jar" "$peer_agent" "$dll"
+  check "KT-09 không có ngoại lệ nào" exceptions_are "$jar" "$peer_agent" ""
+  check "năm lần chạy bị chặn thành hai sự kiện, số lần 1 và 4" eventually 120 blocked_attempts_are "1 4"
+  check "lần chạy bị chặn không thành cảnh báo" test "$(psql_as alert_management_migration "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" edr_alert_management \
+    "SELECT count(*) FROM alert WHERE entity_value LIKE '%$files_agent%' AND source <> 'endpoint'")" = 0
+  agent_down "$peer_state"
+  agent_down "$files_state" # Lab sắp dựng lại; bước khôi phục PostgreSQL mở lại KT-05.
+
   # Kho gom (06.23 mục 8): thao tác thật của cả sáu nơi ghi phải hiện trên trang
   # Kiểm toán. Bản sao đi qua topic audit nên chờ. Alert Management chỉ ghi khi
   # đổi hay từ chối, nên mở một cảnh báo không có (404, ghi alert.read).
@@ -1124,6 +1190,12 @@ backup_dir="$(mktemp -d)"
 # set -e thoát giữa chừng (review trục D, P2). Bỏ trap sau khi đã tự xoá.
 trap 'rm -rf "$backup_dir"' EXIT
 backup="$backup_dir/edr_agent_management.dump"
+if [[ -n "${files_agent:-}" ]]; then
+  # Lệnh khôi phục còn Chờ gửi lúc sao lưu, rồi Agent làm xong sau đó (LLD 9.4 mục 11).
+  admin_login
+  report_command="$(restore_file "$jar" "$csrf" "$files_agent" "$report" || true)"
+  check "lệnh khôi phục cho Máy đang tắt ở Chờ gửi" command_is "$jar" "${report_command:-khong-co}" '.state == "pending" and .kind == "restore"'
+fi
 check "sao lưu database Agent Management lúc mốc 6" "$root/scripts/lab-restore.sh" backup "$backup" "${compose[@]}"
 check "KT-05 gửi tiếp 7–9 sau khi sao lưu" \
   test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=9"
@@ -1141,8 +1213,12 @@ if [[ -n "${schedule_agent:-}" ]]; then # Chỉ có khi luồng Administrator �
       "$(docker logs "$project-$schedule_state" 2>/dev/null | sed -nE 's/^policy section=scan_schedule digest=([0-9a-f]+) result=applied .*/\1/p' | tail -1)"
   }
   # Agent này sống qua nhiều bước: script thoát giữa chừng thì gỡ nó, không để lại trong lab.
-  trap 'rm -rf "$backup_dir"; docker rm -f "$project-$schedule_state" >/dev/null 2>&1' EXIT
-  admin_login
+  trap 'rm -rf "$backup_dir"; docker rm -f "$project-$schedule_state" "$project-$files_state" >/dev/null 2>&1' EXIT
+  agent_up "$files_state" -e EDR_AGENT_SIM_HOSTNAME=KT-05
+  check "Máy bật lại thì nhận ngoại lệ rồi khôi phục tệp đang chờ" eventually 90 command_is "$jar" "${report_command:-khong-co}" '.state == "succeeded"'
+  tax_command="$(restore_file "$jar" "$csrf" "$files_agent" "$tax" || true)"
+  check "khôi phục thêm một tệp sau khi sao lưu" eventually 60 command_is "$jar" "${tax_command:-khong-co}" '.state == "succeeded"'
+  check "khu cách ly của KT-05 trống" quarantined_are "$jar" "$files_agent" ""
   agent_up "$schedule_state"
   check "đổi lịch của nhóm sau khi sao lưu" test "$(save_schedule "$jar" "$csrf" "$schedule_group" 1 \
     '{"mode":"full","days":[7],"time":"02:00"}')" = 200
@@ -1176,6 +1252,16 @@ if [[ -n "${schedule_agent:-}" ]]; then
     "$schedule_group:1:0"
   check "Agent về policy của bản sao" eventually 120 agent_schedule_is "$schedule_group"
   check "Máy hiện đã áp dụng sau khi khôi phục" eventually 30 machine_policy_is "$jar" "$schedule_agent" applied
+  # Bản sao có ngoại lệ của hai tệp đầu, không có của tệp khôi phục sau đó. Lệnh giữa bị cancel huỷ, nhưng
+  # kết quả đọc lại nói Agent đã làm xong, nên ngoại lệ của nó sống lại.
+  check "lệnh Agent đã làm xong về lại Xong dù bị cancel" eventually 120 command_is "$jar" "${report_command:-khong-co}" '.state == "succeeded"'
+  check "ngoại lệ có trong bản sao còn, ngoại lệ tạo sau thì mất" eventually 90 exceptions_are "$jar" "$files_agent" "baocao.dll|hoadon.dll"
+  check "Agent về danh sách ngoại lệ của bản sao" eventually 120 machine_policy_is "$jar" "$files_agent" applied
+  after_scan="$(scan_one "$jar" "$csrf" "$files_agent" || true)"
+  check "quét lại KT-05 sau khi khôi phục" eventually 60 command_is "$jar" "${after_scan:-khong-co}" '.state == "succeeded"'
+  check "chỉ tệp mất ngoại lệ bị cách ly lại" eventually 60 quarantined_are "$jar" "$files_agent" "$tax"
+  check "hai tệp có ngoại lệ còn nguyên" on_disk "$files_state" "$report"
+  agent_down "$files_state"
   agent_down "$schedule_state"
   trap 'rm -rf "$backup_dir"' EXIT
   rm -f "$jar"

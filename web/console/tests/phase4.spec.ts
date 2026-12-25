@@ -351,3 +351,154 @@ test("Phase 4 · Nhóm: lịch kế thừa, khoá, quay về, chuyển Máy, hai
     expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
   }
 });
+
+const listSection = (page: Page, name: "Loại trừ quét" | "Chặn ứng dụng") => page.getByRole("region", { name });
+
+// addEntry thêm một mục vào danh sách name của nhóm đang mở; chưa lưu.
+async function addEntry(page: Page, name: "Loại trừ quét" | "Chặn ứng dụng", kind: "Thư mục" | "Tệp" | "SHA-256", value: string, note: string) {
+  const form = listSection(page, name).getByRole("form", { name: `Thêm mục ${name.toLowerCase()}` });
+  const label = { "Thư mục": "Đường dẫn thư mục", "Tệp": "Đường dẫn tệp", "SHA-256": "Mã SHA-256 của tệp" }[kind];
+  await form.getByLabel("Loại").selectOption({ label: kind });
+  await form.getByLabel(label).fill(value);
+  await form.getByLabel("Ghi chú").fill(note);
+  await form.getByRole("button", { name: "Thêm vào danh sách" }).click();
+}
+
+// saveList bấm lưu danh sách name rồi xác nhận trong hộp thoại.
+async function saveList(page: Page, name: "Loại trừ quét" | "Chặn ứng dụng", group: string) {
+  const lower = name.toLowerCase();
+  await listSection(page, name).getByRole("button", { name: `Lưu ${lower}` }).click();
+  const dialog = page.getByRole("dialog", { name: `Lưu ${lower} của ${group}?` });
+  await dialog.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+// Nghiệm thu Đợt 3 (LLD 9.4 mục 13): từ hai danh sách của nhóm tới tệp bị cách ly, khôi phục từ cảnh báo và gỡ ngoại lệ,
+// trên Agent giả lập có đĩa giả.
+test("Phase 4 · Loại trừ, chặn ứng dụng, khôi phục từ cảnh báo, gỡ ngoại lệ và Read-only", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(300_000);
+  const origin = new URL(baseURL!).origin;
+  const host = "KT-61", group = "P4 Tệp", dll = "C:\\KeToan\\bin\\hoadon.dll", tool = "C:\\CongCu\\psexec.exe";
+  // sim chạy một lệnh trên đĩa giả của Máy và trả các dòng JSON nó in ra.
+  const sim = async (command: string, variables: Record<string, string> = {}) => (await compose(["run", "--rm", "-T", "--no-deps",
+    "-e", `EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p4-${host}.db`,
+    ...Object.entries(variables).flatMap(([name, value]) => ["-e", `EDR_AGENT_SIM_${name}=${value}`]), "agent-sim", command]))
+    .split("\n").filter(Boolean).map((line) => JSON.parse(line));
+
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const soc = await newUser(context, browser, baseURL!, "p4-tep-soc", "soc_analyst");
+  const reader = await newUser(context, browser, baseURL!, "p4-tep-xem", "read_only");
+  try {
+    await page.goto("/groups");
+    await expect(heading(page, "Toàn tổ chức")).toBeVisible();
+    await createGroup(page, group);
+    const groupURL = page.url();
+
+    // Mục sai định dạng: server từ chối, trang chỉ đúng dòng và cách sửa, policy đứng yên.
+    await addEntry(page, "Chặn ứng dụng", "Tệp", "psexec.exe", "cấm công cụ quản trị từ xa");
+    await listSection(page, "Chặn ứng dụng").getByRole("button", { name: "Lưu chặn ứng dụng" }).click();
+    const wrong = listSection(page, "Chặn ứng dụng").getByRole("group", { name: "Chặn ứng dụng của nhóm này" }).locator("tbody tr");
+    await expect(wrong).toContainText("Ghi đường dẫn đầy đủ, như C:\\CongCu\\psexec.exe, hoặc chặn bằng SHA-256.");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await wrong.getByRole("button", { name: "Xoá psexec.exe" }).click();
+
+    await session({ host, commands: "on" }, await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+      "token", "create", "--group", group, "--max-uses", "1"]));
+    await expect(async () => {
+      const files = [await sim("disk-put", { FILE_PATH: dll, FILE_CONTENT: `hoa don ${host}`, FILE_DETECTION: "LabTrojan" }),
+        await sim("disk-put", { FILE_PATH: tool, FILE_CONTENT: "psexec" })];
+      expect(files.flat()).toHaveLength(2);
+    }).toPass({ timeout: 60_000 }); // Máy vừa đăng ký có thể chưa tạo xong tệp trạng thái.
+    await addEntry(page, "Chặn ứng dụng", "Tệp", `"${tool}"`, "cấm công cụ quản trị từ xa"); // Dán từ Windows có dấu nháy.
+    await saveList(page, "Chặn ứng dụng", group);
+    await addEntry(page, "Loại trừ quét", "Thư mục", "D:\\SaoLuu", "sao lưu đêm");
+    await saveList(page, "Loại trừ quét", group);
+    await expect(listSection(page, "Loại trừ quét")).toContainText("2/500 mục đang có hiệu lực, tính chung hai danh sách.");
+    await expect(async () => expect((await sim("run-program", { FILE_PATH: tool }))[0]).toMatchObject({ result: "blocked" })).toPass({ timeout: 60_000 });
+
+    // Quét từ trang Máy: tệp bị cách ly, và cảnh báo của nó mở được hộp khôi phục.
+    const socPage = await soc.context.newPage();
+    await login(socPage, "p4-tep-soc", soc.password);
+    await openMachine(socPage, host);
+    await panel(socPage, host).getByRole("button", { name: "Quét ngay" }).click();
+    await scanDialog(socPage).getByRole("button", { name: "Quét", exact: true }).click();
+    await expect(socPage.getByRole("status").filter({ hasText: "Xong" })).toBeVisible({ timeout: 30_000 });
+    await openMachine(socPage, host);
+    const files = panel(socPage, host).getByRole("group", { name: "Tệp cách ly" });
+    await expect(async () => {
+      await socPage.getByRole("button", { name: "Làm mới" }).first().click();
+      await expect(files.getByRole("listitem")).toContainText(["hoadon.dll"], { timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+    await expect(files).toContainText("LabTrojan");
+    await expect(files).toContainText("Bản kê gần nhất");
+
+    await socPage.goto(`/alerts?q=${host}`);
+    const alerts = socPage.getByRole("region", { name: "Danh sách cảnh báo" }).getByRole("row").filter({ hasText: "Cảnh báo tại máy" });
+    await expect(async () => {
+      await socPage.getByRole("button", { name: "Làm mới" }).click();
+      await expect(alerts.first()).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 90_000 });
+    await alerts.first().getByRole("link").click();
+    await expect(socPage.getByRole("heading", { name: "Chi tiết cảnh báo" })).toBeVisible();
+    const alertPath = new URL(socPage.url()).pathname;
+    const restore = socPage.getByRole("button", { name: new RegExp(`^Khôi phục tệp của ${host}`) });
+    await tabTo(socPage, restore);
+    await socPage.keyboard.press("Enter");
+    const dialog = socPage.getByRole("dialog", { name: "Khôi phục tệp" });
+    await expect(dialog).toContainText(`hoadon.dll sẽ về C:\\KeToan\\bin và được phép trên ${host} từ nay`);
+    await dialog.getByRole("button", { name: "Khôi phục", exact: true }).click();
+    await expect(socPage).toHaveURL(/\/commands\/[0-9a-f-]{36}$/);
+    await expect(socPage.getByRole("status").filter({ hasText: "Xong" })).toBeVisible({ timeout: 60_000 });
+    await expect(socPage.getByRole("main")).toContainText("hoadon.dll");
+    expect((await sim("disk-list")).flat().map((entry: { path: string }) => entry.path)).toContain(dll);
+
+    // Read-only xem đủ, không khôi phục và không gỡ được; gọi thẳng API thì bị từ chối và được ghi lại.
+    const readerPage = await reader.context.newPage();
+    await login(readerPage, "p4-tep-xem", reader.password);
+    await openMachine(readerPage, host);
+    const seen = panel(readerPage, host).getByRole("group", { name: "Ngoại lệ tệp" });
+    await expect(seen.getByRole("listitem")).toContainText(["hoadon.dll"]);
+    await expect(seen).toContainText("p4-tep-soc khôi phục lúc");
+    await expect(readerPage.getByRole("button", { name: /^(Gỡ|Khôi phục)/ })).toHaveCount(0);
+    await readerPage.goto(alertPath);
+    await expect(readerPage.getByRole("group", { name: "Bảng các bản cài" })).toBeVisible();
+    await expect(readerPage.getByRole("button", { name: /^Khôi phục/ })).toHaveCount(0);
+    await readerPage.goto(groupURL);
+    await expect(listSection(readerPage, "Chặn ứng dụng")).toContainText(tool);
+    await expect(readerPage.getByRole("main").getByRole("form")).toHaveCount(0);
+    const machine = (await (await reader.context.request.get(`/api/v1/machines?q=${host}`)).json()).items[0];
+    const exception = (await (await reader.context.request.get(`/api/v1/file-exceptions?agent_id=${machine.agent_id}`)).json()).items[0];
+    const denied = await reader.context.request.post("/api/v1/file-exceptions/remove", { headers: await writeHeaders(reader.context, origin),
+      data: { agent_id: machine.agent_id, sha256: exception.sha256 } });
+    expect(denied.status()).toBe(403);
+    expect(await auditRows(`event_type = 'access_denied' AND action = 'quarantine.write' AND actor_id = '${reader.userID}' AND outcome = 'failure'`)).toBe("1");
+
+    // Gỡ ngoại lệ rồi quét lại: Agent cách ly tệp lần nữa.
+    await openMachine(socPage, host);
+    const exceptions = panel(socPage, host).getByRole("group", { name: "Ngoại lệ tệp" });
+    await exceptions.getByRole("button", { name: "Gỡ ngoại lệ của hoadon.dll" }).click();
+    await socPage.getByRole("dialog", { name: "Gỡ ngoại lệ của hoadon.dll?" }).getByRole("button", { name: "Gỡ ngoại lệ" }).click();
+    await expect(exceptions.getByRole("listitem")).toHaveCount(0);
+    await expect(async () => {
+      const using = (await sim("policy-lists"))[0].file_exceptions;
+      expect(JSON.stringify(using)).not.toContain(exception.sha256);
+    }).toPass({ timeout: 60_000 });
+    await panel(socPage, host).getByRole("button", { name: "Quét ngay" }).click();
+    await scanDialog(socPage).getByRole("button", { name: "Quét", exact: true }).click();
+    await expect(socPage.getByRole("status").filter({ hasText: "Xong" })).toBeVisible({ timeout: 30_000 });
+    await openMachine(socPage, host);
+    await expect(async () => {
+      await socPage.getByRole("button", { name: "Làm mới" }).first().click();
+      await expect(files.getByRole("listitem")).toContainText(["hoadon.dll"], { timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+    for (const action of ["quarantine.restore", "file_exception.remove"]) {
+      expect(await auditRows(`action = '${action}' AND actor_id = '${soc.userID}' AND outcome = 'success'`, "edr_agent_management")).toBe("1");
+    }
+  } finally {
+    await stopSession(host);
+    await soc.context.close();
+    await reader.context.close();
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});
