@@ -2817,6 +2817,9 @@ components:
         user_id:
           type: string
           format: uuid
+        username:
+          type: string
+          maxLength: 128
         role:
           $ref: '#/components/schemas/Role'
         password_change_required:
@@ -2832,6 +2835,7 @@ components:
           format: date-time
       required:
       - user_id
+      - username
       - role
       - password_change_required
       - csrf_token

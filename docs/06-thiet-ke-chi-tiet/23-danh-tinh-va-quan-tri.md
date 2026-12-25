@@ -92,6 +92,8 @@
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3 mục 5.4, 6.5 và 8](09-03-gui-xuong-agent.md#65-rest) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Tên `commands.read`, `commands.write` đã chốt; huỷ được là "lệnh chưa gửi", không phải "lệnh Agent chưa nhận". Sửa theo: mục 1.2. (2) Bốn tuyến `/commands` và hai trường mới của `GET /machines/{machine_id}`. Sửa theo: mục 3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml); giải quyết phần lệnh trong "Chưa sửa theo" của dòng trên. (3) Thu hồi khẩn cấp kết thúc lệnh của bản cài, và worker phục hồi ghi bù cả kiểm toán của các lệnh bị huỷ. Sửa theo: mục 4. Chưa sửa theo: bảng RPC ở mục 1.1, sửa cùng mã ở ticket 03 của Phase 4.
 
+**Thay đổi 25/12/2026** Ticket 08 của Phase 4, người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 1. (1) `Login` và `GetSession` trả thêm `username`, để nút "Của tôi" ở trang Lệnh ghi được tên người xem lên địa chỉ. Trường này chỉ để hiển thị và lọc, không cấp quyền; Identity & Access bản cũ không trả thì API là chuỗi rỗng và Console ẩn nút. Sửa theo: khối Protobuf mục 3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -734,6 +736,7 @@ message Session {
   bytes csrf_token = 4; // 32 byte độc lập với mã phiên.
   google.protobuf.Timestamp idle_expires_at = 5;
   google.protobuf.Timestamp absolute_expires_at = 6;
+  string username = 7; // Tên đăng nhập, để Console lọc "của tôi" và hiển thị; không cấp quyền.
 }
 
 // Ngữ cảnh Gateway quan sát và đối chiếu với tuyến do server đăng ký.

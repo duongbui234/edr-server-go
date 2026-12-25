@@ -10,6 +10,8 @@
 
 **Thay đổi 25/12/2026** Ticket 04 và 06, không đổi quyết định nào ở mục 1. (1) "Lần quét gần nhất" đọc cả báo cáo do Agent bản cũ gửi, ghi nguồn là "Agent không báo nguồn". (2) Mốc hoạt động liền 1 giờ ở mục 5.3 còn đặt lại khi consumer `agent.cmdresult` phải vào lại group, ví dụ lúc topic bị tạo lại. (3) Số đo `edr_agent_command_ended_total` đếm cả lệnh cũ bị kết thúc lúc tạo lệnh mới. Sửa theo: tài liệu này. Chưa sửa theo: không có.
 
+**Thay đổi 25/12/2026** Ticket 05, 07 và 08, không đổi quyết định nào ở mục 1. (1) Danh sách lệnh chỉ tự làm mới khi trang đang hiện lệnh chưa kết thúc, đúng mục 9; muốn thấy lệnh người khác vừa tạo thì bấm **Làm mới**. (2) "Của tôi" ghi tên đăng nhập lên địa chỉ, nên gửi địa chỉ cho người khác vẫn ra đúng các lệnh đó; phiên đăng nhập trả thêm `username` (06.23 mục 3). Sửa theo: mục 9. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -746,7 +748,7 @@ Người không có `commands.write` không thấy nút **Quét ngay**, ô chọ
 
 **Trang Lệnh** (`/commands`, `/commands/{id}`)
 
-- Bộ lọc: Máy, nhóm, trạng thái, người tạo (có nút "Của tôi"), khoảng giờ tạo. Bộ lọc nằm trên URL. Lọc theo đợt thì tải 100 dòng một trang nên thấy trọn đợt, kèm dòng đếm theo trạng thái.
+- Bộ lọc: Máy, nhóm, trạng thái, người tạo (có nút "Của tôi"), khoảng giờ tạo. Bộ lọc nằm trên URL; "Của tôi" ghi tên đăng nhập của người xem lên đó. Lọc theo đợt thì tải 100 dòng một trang nên thấy trọn đợt, kèm dòng đếm theo trạng thái.
 - Chi tiết: người tạo, hạn, từng mốc giờ, "Tin cuối của Agent" (chưa có xác nhận thì ghi "Lần gửi gần nhất", chưa gửi lần nào thì không hiện), kết quả hoặc lý do, liên kết sang Máy, sang cảnh báo và sang các lệnh cùng đợt. Lệnh ở Chờ gửi có nút **Huỷ lệnh**, hỏi lại một lần.
 - Huỷ không kịp: "Lệnh đã được gửi tới Agent nên không huỷ được nữa", rồi tải lại trạng thái mới.
 - Không rõ kết quả: thêm dòng "Kết quả tới sau vẫn được ghi vào lệnh này". Lý do là thu hồi hoặc thay bản cài thì ghi "Agent đã bị thu hồi" hoặc "đã bị thay, không báo kết quả được nữa"; lý do là khôi phục thì ghi "Lệnh bị đóng khi khôi phục database".

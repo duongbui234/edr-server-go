@@ -10,7 +10,7 @@ import { machineHostname, machineTime } from "../machines/contracts";
 import { useCanSendCommands } from "./access";
 import { CancelDialog } from "./cancel";
 import {
-  commandErrorMessage, commandIDSchema, commandNotes, commandReason, commandSchema, existingNotice, isOpen, pollInterval, scanModeLabels,
+  batchPath, commandErrorMessage, commandIDSchema, commandNotes, commandReason, commandSchema, existingNotice, isOpen, pollInterval, scanModeLabels,
   type Command,
 } from "./contracts";
 import { CommandStateBadge } from "./state";
@@ -45,6 +45,7 @@ function CommandRecord({ command }: { command: Command }) {
   if (command.received_at) fields.push(["Tin cuối của Agent", last]);
   else if (command.sent_at) fields.push(["Lần gửi gần nhất", last]);
   if (counted) fields.push(["Số tệp đã quét", reported(command.num_files)], ["Số phát hiện", reported(command.num_detections)]);
+  fields.push(["Đợt lệnh", <Link className={linkClass} to={batchPath(command.batch_id)}>Các lệnh cùng đợt</Link>]);
   if (command.alert_id) fields.push(["Cảnh báo dẫn tới lệnh", <Link className={linkClass} to={`/alerts/${command.alert_id}`}>Mở cảnh báo</Link>]);
   fields.push(["ID bản cài", <code>{command.agent_id}</code>], ["ID lệnh", <code>{command.command_id}</code>]);
   return <section aria-label="Hồ sơ lệnh" className="space-y-4 rounded-lg border border-border bg-card p-4">
@@ -74,7 +75,8 @@ function CommandRecord({ command }: { command: Command }) {
 // hỏi một mã không thấy được, server ghi một dòng kiểm toán.
 export function CommandDetail({ commandID }: { commandID: string }) {
   const { request } = useAuth();
-  const { state } = useLocation(); // Hộp thoại Quét đặt existing khi đưa người dùng tới lệnh đang có.
+  // state.existing do hộp thoại Quét đặt khi đưa người dùng tới lệnh đang có. search là bộ lọc của danh sách vừa rời.
+  const { state, search } = useLocation();
   const [openedAt] = useState(() => Date.now());
   const valid = commandIDSchema.safeParse(commandID).success;
   const client = useQueryClient();
@@ -127,6 +129,7 @@ export function CommandDetail({ commandID }: { commandID: string }) {
   }
 
   return <section aria-labelledby="page-heading" className="space-y-4">
+    <Link className={`text-sm ${linkClass}`} to={{ pathname: "/commands", search }}>Về trang Lệnh</Link>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 id="page-heading" tabIndex={-1} className="page-title">Chi tiết lệnh</h1>
       {command && <div className="flex flex-wrap items-center gap-3">

@@ -72,7 +72,7 @@ export function App() {
             <Route element={<RequireFullSession />}>
               <Route path="/alerts/:alertID?" element={<AlertsPage />} />
               <Route path="/machines" element={<MachinesPage />} />
-              <Route path="/commands/:commandID" element={<CommandsPage />} />
+              <Route path="/commands/:commandID?" element={<CommandsPage />} />
               <Route path="/events/:eventID?" element={<EventsPage />} />
               <Route path="/events/:eventID/tree" element={<EventsPage />} />
               <Route path="/events/exports" element={<ExportsPage />} />

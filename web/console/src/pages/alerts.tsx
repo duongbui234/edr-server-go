@@ -1,15 +1,15 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, ShieldCheck } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import {
-  alertCount, alertEntity, alertErrorMessage, alertListPath, alertListSchema, alertMachine, alertSummarySchema, groupNamesSchema,
+  alertCount, alertEntity, alertErrorMessage, alertListPath, alertListSchema, alertMachine, alertSummarySchema,
   showsOldData, sinceClosed, statusLabels, type GroupNames, type StatusChange,
 } from "../alerts/contracts";
 import { AlertDetail } from "../alerts/detail";
 import { AlertExport } from "../alerts/export";
 import { alertFilterSummary } from "../alerts/filter-params";
-import { AlertFilters, useMachineName } from "../alerts/filters";
+import { AlertFilters } from "../alerts/filters";
 import { Severity, Status } from "../alerts/labels";
 import { ChangedNotice, StatusForm, useCanChangeStatus } from "../alerts/status";
 import { useSessionActivity } from "../auth/activity";
@@ -17,6 +17,8 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
 import { machineTime } from "../machines/contracts";
+import { useGroupNames } from "../machines/groups";
+import { useMachineName } from "../machines/picker";
 
 const columns = ["Mức độ", "Điểm", "Cảnh báo", "Thực thể", "Máy", "Số lần", "Lần đầu", "Lần cuối", "Trạng thái"];
 const number = new Intl.NumberFormat("vi-VN");
@@ -253,15 +255,8 @@ function AlertList({ groups }: { groups: GroupNames }) {
 // Phần dùng chung của danh sách và chi tiết: tên nhóm và tín hiệu người dùng đang thao tác.
 function Alerts() {
   const { alertID } = useParams();
-  const { request } = useAuth();
   const { signalActivity } = useSessionActivity();
-  // Hồ sơ chỉ lưu ID nhóm. Không đọc được tên thì trang hiện ID, các phần khác vẫn dùng được.
-  const names = useQuery({
-    queryKey: ["group-names"],
-    staleTime: Infinity, // Tên nhóm hiếm khi đổi; đọc một lần mỗi khi vào trang.
-    queryFn: async ({ signal }) => groupNamesSchema.parse(await request<unknown>("/machines?limit=1", { signal })),
-  });
-  const groups = useMemo(() => new Map(names.data?.groups.map((group) => [group.group_id, group.name])), [names.data]);
+  const groups = useGroupNames();
   // Bấm bằng chuột hay phím đều phát sự kiện click, nên một chỗ này đủ cho mọi thao tác của hai trang.
   return <div onClick={signalActivity}>
     {alertID ? <AlertDetail key={alertID} alertID={alertID} groups={groups} /> : <AlertList groups={groups} />}

@@ -24,6 +24,7 @@ const command: Command = {
   command_id: "c1a7e0d2-3b54-4f1e-9c86-5a2b7d9e4f10",
   batch_id: "7f3a1c9e-6f0f-4b42-9f0e-2d1f3c5b7a90",
   scan_mode: "quick", state: "pending", agent_id: machine.agent_id, machine_id: machine.machine_id, hostname: "KT-05",
+  group_id: group.group_id,
   created_by_name: "lan", created_at: created, expires_at: "2026-12-26T07:35:10Z",
   sent_at: null, received_at: null, started_at: null, finished_at: null, ended_at: null, last_activity_at: created,
   num_files: null, num_detections: null, reason: null, detail: null, cancel_reason: null, cancelled_by_name: null, alert_id: null,
@@ -43,12 +44,13 @@ const problem = (status: number, code: string): Reply => ({ status, json: { code
 async function open(page: Page, { role = "soc_analyst", machineDetail = detail, replies = [] as Reply[] } = {}) {
   const sent: Record<string, unknown>[] = [];
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
-    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role, password_change_required: false, csrf_token: "a".repeat(43),
+    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", username: "lan", role, password_change_required: false, csrf_token: "a".repeat(43),
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
   await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [machine], groups: [group], next_cursor: null } }));
   await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: machineDetail }));
+  await page.route(/\/api\/v1\/commands\?/, (route) => route.fulfill({ json: { items: [], next_cursor: null } })); // Lịch sử lệnh ở ngăn Máy.
   await page.route("**/api/v1/commands", (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().headers()["x-csrf-token"]).toBe("a".repeat(43));
@@ -527,4 +529,231 @@ test("nút Huỷ lệnh chỉ có khi lệnh chờ gửi, và Read-only không t
   await page.goto(commandURL);
   await expect(page.getByRole("status")).toContainText("Chờ gửi");
   await expect(cancelButton(page)).toHaveCount(0);
+});
+
+// Trả danh sách lệnh theo respond(query) và ghi lại query của từng lượt đọc.
+async function serveList(page: Page, respond: (query: URLSearchParams) => Reply) {
+  const queries: string[] = [];
+  await page.route(/\/api\/v1\/commands(?:\?|$)/, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(decodeURIComponent(query.toString()));
+    const reply = respond(query);
+    return reply === "mất mạng" ? route.abort() : route.fulfill(reply);
+  });
+  return queries;
+}
+const commandID = (index: number) => `c1a7e0d2-3b54-4f1e-9c86-${index.toString(16).padStart(12, "0")}`;
+const listed = (items: Partial<Command>[], nextCursor: string | null = null): Reply => ({ status: 200, json: {
+  items: items.map((change, index) => ({ ...command, command_id: commandID(index), ...change })), next_cursor: nextCursor,
+} });
+const commandRegion = (page: Page) => page.getByRole("region", { name: "Danh sách lệnh" });
+const filterForm = (page: Page) => page.getByRole("form", { name: "Bộ lọc lệnh" });
+
+test("trang Lệnh mở từ thanh điều hướng, liệt kê lệnh và mở được chi tiết rồi quay lại đúng bộ lọc", async ({ page }) => {
+  await open(page, { role: "read_only" });
+  const done: Partial<Command> = { state: "succeeded", ended_at: created, num_files: 48213, num_detections: 1 };
+  const queries = await serveList(page, () => listed([
+    done, { state: "failed", ended_at: created, reason: "scan_engine", scan_mode: "full", hostname: null }, { state: "expired", ended_at: created },
+  ]));
+  await page.route(`**/api/v1/commands/${commandID(0)}`, (route) => route.fulfill({ json: { ...command, command_id: commandID(0), ...done } }));
+
+  await page.goto("/alerts");
+  await page.getByRole("link", { name: "Lệnh", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Lệnh", exact: true })).toBeFocused();
+  const rows = commandRegion(page).getByRole("row");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(1)).toContainText("KT-05");
+  await expect(rows.nth(1)).toContainText("Kế toán");
+  await expect(rows.nth(1)).toContainText("Xong");
+  await expect(rows.nth(1)).toContainText("48.213 tệp, 1 phát hiện");
+  await expect(rows.nth(2)).toContainText("Chưa biết");
+  await expect(rows.nth(2)).toContainText("Quét toàn bộ");
+  await expect(rows.nth(2)).toContainText("Bộ quét gặp lỗi");
+  await expect(rows.nth(3)).toContainText("Hết hạn");
+  expect(queries).toEqual([""]);
+
+  await page.goto("/commands?states=succeeded");
+  await commandRegion(page).getByRole("link", { name: /Quét nhanh · KT-05/ }).first().click();
+  await expect(page).toHaveURL(`/commands/${commandID(0)}?states=succeeded`);
+  await expect(page.getByRole("link", { name: "Các lệnh cùng đợt" })).toHaveAttribute("href", `/commands?batch_id=${command.batch_id}`);
+  await page.getByRole("link", { name: "Về trang Lệnh" }).click();
+  await expect(page).toHaveURL("/commands?states=succeeded");
+});
+
+test("bộ lọc nằm trên địa chỉ: áp dụng bằng bàn phím, tải lại ra cùng yêu cầu, đặt lại thì hết lọc", async ({ page }) => {
+  await open(page);
+  const queries = await serveList(page, () => listed([]));
+  await page.goto("/commands");
+  await expect(commandRegion(page).getByText("Chưa có lệnh nào.")).toBeVisible();
+  const form = filterForm(page);
+  await form.getByLabel("Tìm Máy").fill("KT");
+  await expect(form.getByLabel("Máy", { exact: true }).locator("option")).toHaveCount(2);
+  await form.getByLabel("Máy", { exact: true }).selectOption({ index: 1 });
+  await form.getByLabel("Nhóm").selectOption({ label: "Kế toán" });
+  await form.getByRole("checkbox", { name: "Xong" }).check();
+  await form.getByRole("checkbox", { name: "Chờ gửi" }).check();
+  await form.getByLabel("Từ giờ").fill("2026-12-24T08:00");
+  await form.getByLabel("Đến giờ").fill("2026-12-25T08:00");
+  await form.getByLabel("Người tạo").fill("minh");
+  await page.keyboard.press("Enter");
+
+  await expect(commandRegion(page)).toBeFocused();
+  await expect(commandRegion(page).getByText("Không có lệnh nào khớp bộ lọc.")).toBeVisible();
+  const iso = (local: string) => new Date(local).toISOString();
+  const query = `machine_id=${machine.machine_id}&group_id=${group.group_id}&states=pending,succeeded&created_by_name=minh`
+    + `&created_from=${await page.evaluate(iso, "2026-12-24T08:00")}&created_to=${await page.evaluate(iso, "2026-12-25T08:00")}`;
+  expect(queries.at(-1)).toBe(query);
+  expect(decodeURIComponent(new URL(page.url()).search)).toBe(`?${query}`);
+  await expect(page.getByText(/^Đang lọc: /)).toContainText("Máy KT-05 · Nhóm Kế toán · Chờ gửi, Xong · Người tạo minh · Tạo từ");
+
+  await page.reload();
+  await expect(form.getByLabel("Người tạo")).toHaveValue("minh");
+  await expect(form.getByRole("checkbox", { name: "Xong" })).toBeChecked();
+  await expect(form.getByLabel("Máy", { exact: true })).toHaveValue(machine.machine_id);
+  expect(queries.at(-1)).toBe(query);
+
+  // "Của tôi" ghi tên thật lên địa chỉ, để gửi cho người khác vẫn ra lệnh của mình.
+  await form.getByRole("button", { name: "Của tôi" }).click();
+  await expect(page).toHaveURL(/created_by_name=lan/);
+  await form.getByRole("button", { name: "Đặt lại" }).click();
+  await expect(page).toHaveURL("/commands");
+  await expect(form.getByLabel("Người tạo")).toHaveValue("");
+});
+
+test("giờ kết thúc trước giờ bắt đầu thì báo ở ô nhập và không gọi API", async ({ page }) => {
+  await open(page);
+  const queries = await serveList(page, () => listed([]));
+  await page.goto("/commands");
+  await expect.poll(() => queries.length).toBe(1);
+  const form = filterForm(page);
+  await form.getByLabel("Từ giờ").fill("2026-12-25T08:00");
+  await form.getByLabel("Đến giờ").fill("2026-12-24T08:00");
+  await form.getByRole("button", { name: "Áp dụng" }).click();
+  await expect(form.getByLabel("Đến giờ")).toHaveAccessibleDescription("Giờ kết thúc phải sau giờ bắt đầu.");
+  await expect(form.getByLabel("Đến giờ")).toBeFocused();
+  expect(queries).toHaveLength(1);
+});
+
+test("lọc theo đợt thấy trọn 100 lệnh kèm số lệnh ở từng trạng thái, lọc thêm vẫn giữ đợt", async ({ page }) => {
+  await open(page);
+  const states = [...Array(60).fill("succeeded"), ...Array(39).fill("failed"), "interrupted"] as Command["state"][];
+  const queries = await serveList(page, (query) => listed(states
+    .filter((state) => query.get("states")?.split(",").includes(state) ?? true).map((state) => ({ state, ended_at: created }))));
+  await page.goto(`/commands?batch_id=${command.batch_id}`);
+  await expect(commandRegion(page).getByRole("row")).toHaveCount(101);
+  expect(queries).toEqual([`batch_id=${command.batch_id}&limit=100`]);
+  const counts = page.getByRole("list", { name: "Số lệnh theo trạng thái" }).getByRole("listitem");
+  await expect(counts).toHaveText(["Xong 60", "Lỗi 39", "Bị gián đoạn 1"]);
+
+  await filterForm(page).getByRole("checkbox", { name: "Lỗi" }).check();
+  await filterForm(page).getByRole("button", { name: "Áp dụng" }).click();
+  await expect(counts).toHaveText(["Lỗi 39"]);
+  expect(queries.at(-1)).toBe(`states=failed&batch_id=${command.batch_id}&limit=100`);
+  await page.getByRole("link", { name: "Bỏ lọc theo đợt" }).click();
+  await expect(page).toHaveURL("/commands?states=failed");
+});
+
+test("sang trang sau bằng mốc của server rồi về trang đầu", async ({ page }) => {
+  await open(page);
+  const queries = await serveList(page, (query) => query.has("cursor") ? listed([{ hostname: "KT-06", state: "expired" }])
+    : listed([{ state: "expired" }], "moc-hai"));
+  await page.goto("/commands?states=expired");
+  await page.getByRole("link", { name: "Trang sau" }).click();
+  await expect(commandRegion(page)).toBeFocused();
+  await expect(commandRegion(page).getByRole("cell", { name: /^KT-06/ })).toBeVisible();
+  expect(queries).toEqual(["states=expired", "states=expired&cursor=moc-hai"]);
+  await expect(page.getByRole("link", { name: "Trang sau" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Về trang đầu" }).click();
+  await expect(page).toHaveURL("/commands?states=expired");
+});
+
+test("danh sách chỉ tự làm mới khi còn lệnh chưa kết thúc: 3 giây trong 2 phút đầu, rồi 30 giây", async ({ page }) => {
+  await page.clock.install({ time: new Date(created) });
+  await open(page);
+  let state: Command["state"] = "sent";
+  const queries = await serveList(page, () => listed([{ state, ended_at: state === "succeeded" ? created : null }]));
+  await page.goto("/commands");
+  await expect(commandRegion(page).getByText("Đã gửi")).toBeVisible();
+  state = "received";
+  await page.clock.runFor(3_000);
+  await expect(commandRegion(page).getByText("Đã nhận")).toBeVisible();
+  expect(queries).toHaveLength(2);
+
+  // Nhảy qua mốc 2 phút: lượt đang hẹn chạy ngay, các lượt sau cách nhau 30 giây.
+  state = "running";
+  await page.clock.fastForward(120_000);
+  await expect(commandRegion(page).getByText("Đang chạy")).toBeVisible();
+  await page.clock.runFor(27_000);
+  expect(queries).toHaveLength(3);
+  state = "succeeded";
+  await page.clock.runFor(3_000);
+  await expect(commandRegion(page).getByText("Xong")).toBeVisible();
+  await page.clock.fastForward(600_000);
+  expect(queries).toHaveLength(4);
+});
+
+test("máy chủ lỗi thì giữ danh sách đã tải và cho thử lại; bị từ chối thì bỏ danh sách và ngừng hỏi", async ({ page }) => {
+  await open(page);
+  let reply = listed([{ state: "running" }]);
+  const queries = await serveList(page, () => reply);
+  await page.goto("/commands");
+  await expect(commandRegion(page).getByText("Đang chạy")).toBeVisible();
+  reply = problem(503, "TEMPORARILY_UNAVAILABLE");
+  await page.getByRole("button", { name: "Làm mới" }).click();
+  await expect(page.getByRole("alert")).toContainText("Danh sách bên dưới là lần đọc trước.");
+  await expect(commandRegion(page).getByText("Đang chạy")).toBeVisible();
+  reply = listed([{ state: "received" }]);
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(commandRegion(page)).toBeFocused();
+  await expect(commandRegion(page).getByText("Đã nhận")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  reply = problem(403, "FORBIDDEN");
+  await page.getByRole("button", { name: "Làm mới" }).click();
+  await expect(commandRegion(page).getByRole("alert")).toHaveText("Bạn không có quyền xem các lệnh này.");
+  await expect(commandRegion(page).getByRole("row")).toHaveCount(0);
+  const stopped = queries.length;
+  await page.waitForTimeout(3_500);
+  expect(queries).toHaveLength(stopped);
+});
+
+test("ngăn Máy hiện mười lệnh mới nhất và dẫn sang trang Lệnh đã lọc theo Máy", async ({ page }) => {
+  await open(page, { role: "read_only" });
+  const queries = await serveList(page, () => listed([
+    { state: "succeeded", num_files: 48213, num_detections: 1 }, { state: "interrupted", reason: "agent_stopped", agent_id: commandID(99) },
+  ]));
+  await page.goto(`/machines?machine_id=${machine.machine_id}`);
+  const history = panel(page).getByRole("list", { name: "Lịch sử lệnh" }).getByRole("listitem");
+  await expect(history).toHaveCount(2);
+  await expect(history.nth(0)).toContainText("48.213 tệp, 1 phát hiện");
+  await expect(history.nth(1)).toContainText("Bị gián đoạn");
+  await expect(history.nth(1)).toContainText("Máy hoặc Agent dừng giữa lúc quét");
+  await expect(history.nth(0).getByRole("link")).toHaveAttribute("href", `/commands/${commandID(0)}`);
+  expect(queries).toEqual([`machine_id=${machine.machine_id}&limit=10`]);
+  await panel(page).getByRole("link", { name: "Mọi lệnh của Máy này" }).click();
+  await expect(page).toHaveURL(`/commands?machine_id=${machine.machine_id}`);
+});
+
+test("ngăn Máy chưa có lệnh hoặc không đọc được lịch sử thì nói rõ", async ({ page }) => {
+  await open(page);
+  let reply = problem(503, "TEMPORARILY_UNAVAILABLE");
+  await serveList(page, () => reply);
+  await page.goto(`/machines?machine_id=${machine.machine_id}`);
+  await expect(panel(page).getByRole("alert")).toContainText("Chưa đọc được lệnh.");
+  reply = listed([]);
+  await panel(page).getByRole("button", { name: "Thử lại lịch sử lệnh" }).click();
+  await expect(panel(page).getByText("Chưa có lệnh nào.")).toBeVisible();
+});
+
+test("thanh điều hướng của Administrator vẫn nằm trên một dòng ở màn 1280px", async ({ page }) => {
+  await open(page, { role: "administrator" });
+  await serveList(page, () => listed([]));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/commands");
+  const links = page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("link");
+  await expect(links).toHaveCount(10);
+  const tops = await links.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+  expect((await page.getByRole("banner").boundingBox())?.height).toBeLessThan(70);
 });
