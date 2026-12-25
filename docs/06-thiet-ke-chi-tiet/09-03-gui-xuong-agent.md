@@ -20,6 +20,8 @@
 
 **Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt phần nhóm và policy, gồm chín điểm Đ11–Đ19 và bốn điều nêu dưới bảng ở mục 17.2. Dòng này giải quyết phần "chưa chốt" của dòng trên. Sửa theo: Trạng thái, mục 17.2, việc mở 4; các tài liệu ở mục 30. Chưa sửa theo: các khối Protobuf và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 14 và 16; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 25.
 
+**Thay đổi 26/12/2026** Phần server của ticket 16 và 18, không đổi quyết định nào ở mục 17; các điểm dưới đây là đề xuất của người viết, chờ người dùng xem ở PR Đợt 2. (1) Trần 1.000 thông báo tính theo lượt phát: các lần lưu dồn dập gộp thành một lượt, Agent vừa chuyển nhóm được báo trước. (2) `edr_agent_policy_reports_skipped_total` có thêm lý do quá 16 phần tử. (3) `edr_agent_policy_apply_seconds` chỉ đo từ `PolicyReport`, không từ `Hello`: lúc mở phiên thì mốc muộn nhất chính là giờ mở phiên nên luôn ra gần 0. (4) Trang Máy chỉ hiện lý do và lời giải thích khi trạng thái là Lỗi. (5) Báo cáo có `update_seq` cũ bị bỏ mà không tính vào trần 60 lần. Sửa theo: mục 19, 21, 23.1, 28. Chưa sửa theo: dòng Hiện trạng của 04.3 mục 9.3, ở ticket 25.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -1109,7 +1111,7 @@ Console ─ REST ─► API Gateway ─ gRPC ─► Agent Management ──► P
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
 | 1 | Agent Management | Khoá cây, kiểm phiên bản, ghi phiên bản mới, tính lại **policy đích** của mọi nhóm bị ảnh hưởng, ghi kiểm toán. Một giao dịch (mục 20.3) |
-| 2 | Agent Management | **Trả lời ngay sau commit.** Một goroutine nền phát `agent.downlink` loại `POLICY_CHANGED` cho tối đa 1.000 Agent đang online trong các nhóm đó, 100 Agent mỗi giây để không chiếm hết kết nối database của đường sự kiện. Agent còn lại nhận ở lần đối chiếu. Phát trong RPC như lệnh thì 1.000 Agent mất 10 giây, vượt hạn 5 giây của API Gateway, và người dùng thấy lỗi dù đã lưu. Dịch vụ tắt thì bỏ phần chưa phát |
+| 2 | Agent Management | **Trả lời ngay sau commit.** Một goroutine nền phát `agent.downlink` loại `POLICY_CHANGED` cho tối đa 1.000 Agent đang online trong các nhóm đó, 100 Agent mỗi giây để không chiếm hết kết nối database của đường sự kiện. Agent còn lại nhận ở lần đối chiếu. Lần lưu tới trong lúc đang phát thì gộp vào lượt kế tiếp; Agent vừa chuyển nhóm (mục 22.4) đi cùng đường này và được báo trước. Phát trong RPC như lệnh thì 1.000 Agent mất 10 giây, vượt hạn 5 giây của API Gateway, và người dùng thấy lỗi dù đã lưu. Dịch vụ tắt thì bỏ phần chưa phát |
 | 3 | Agent Gateway | Có thông báo, hoặc `OpenSession` hay `CheckSessions` trả `policy_waiting`, thì gọi `FetchPolicy` cho phiên đó |
 | 4 | Agent Management | Kiểm phiên hiện hành, trả các mục mà chuỗi băm khác với bản Agent đang dùng. Trước khi trả, **xoá** báo cáo đang lưu của các mục đó (mục 21) |
 | 5 | Agent Gateway | Đẩy một frame `PolicyUpdate` có số thứ tự trong stream |
@@ -1409,6 +1411,8 @@ UPDATE agent_policy SET supported = false WHERE agent_id = $1 AND supported AND 
 - Có `failed_digest` mà lý do là 0 hoặc số lạ thì lưu `other`. Không có `failed_digest` thì bỏ lý do và lời giải thích.
 - Lý do lưu là `invalid_content`, `storage`, `engine` hoặc `other`; `detail` làm sạch như mục 5.2.
 
+Trang Máy chỉ hiện lý do và lời giải thích khi trạng thái là Lỗi: khi policy đích đã đổi, lỗi của bản cũ không nói gì về bản đang chờ.
+
 Agent tự khai mình đang dùng bản nào, server không kiểm chứng được. Agent bị chiếm quyền có thể nói dối là đã áp dụng.
 
 ## 22. Thao tác trên cây nhóm
@@ -1514,7 +1518,7 @@ Bốn chỗ đổi trong message đang có:
 | Gateway mới, Agent Management cũ | `policy_waiting` luôn vắng, `FetchPolicy` không được gọi |
 | Agent khai mục server chưa biết | Bỏ qua. Nâng server xong thì bước khởi động lại Gateway làm Agent mở phiên và khai lại |
 
-**Trần cho một Agent.** Gateway chuyển tối đa 60 `PolicyReport` mỗi phút cho mỗi Agent, đếm theo `agent_id` như luồng 5. Vượt thì bỏ báo cáo và đếm; còn lệch thì lần đối chiếu sau gửi lại policy và Agent báo lại.
+**Trần cho một Agent.** Gateway chuyển tối đa 60 `PolicyReport` mỗi phút cho mỗi Agent, đếm theo `agent_id` như luồng 5. Vượt thì bỏ báo cáo và đếm; còn lệch thì lần đối chiếu sau gửi lại policy và Agent báo lại. Báo cáo không trả lời `PolicyUpdate` mới nhất bị bỏ từ trước bước này nên không tính vào trần, và không làm đóng phiên.
 
 ### 23.2 gRPC của Agent Management
 
@@ -2067,8 +2071,8 @@ Alert Management không khởi động khi `EDR_ALERT_MANAGEMENT_RETENTION` quá
 | --- | --- | --- |
 | `edr_agent_policy_agents{state}` | Số Máy theo bốn trạng thái, tính lại mỗi 30 giây | `failed` lớn hơn 0 |
 | `edr_agent_policy_slow_agents` | Số Máy chậm | Lớn hơn 0 kéo dài |
-| `edr_agent_policy_apply_seconds` | Từ mốc muộn nhất trong ba mốc ở mục 21 tới lúc nhận báo cáo đã áp; có mốc đúng 60 giây | Lớn hơn 60 giây |
-| `edr_agent_policy_reports_skipped_total{reason}` | Mục trong báo cáo bị bỏ: chuỗi băm sai độ dài, mục lạ, mục lặp | Tăng liên tục |
+| `edr_agent_policy_apply_seconds` | Từ mốc muộn nhất trong ba mốc ở mục 21 tới lúc nhận `PolicyReport` nói đã áp; có mốc đúng 60 giây. Bản mà `Hello` nói đã áp thì không đo | Lớn hơn 60 giây |
+| `edr_agent_policy_reports_skipped_total{reason}` | Phần của báo cáo bị bỏ: chuỗi băm sai độ dài, mục lạ, mục lặp, phần tử thứ 17 trở đi | Tăng liên tục |
 
 Agent Gateway thêm `edr_agent_gateway_policy_report_throttled_total`: báo cáo bị bỏ vì quá trần. Prometheus thêm các tên trên vào danh sách giữ lại của job tương ứng.
 
