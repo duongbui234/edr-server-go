@@ -187,9 +187,9 @@ export function selectionProblem(count: number): string | null {
   return count === 0 ? "Chọn ít nhất một Máy." : null;
 }
 
-// Thân của POST /commands. alert_id là null vì hộp thoại mới chỉ mở từ trang Máy.
-export function scanRequestBody(batchID: string, { agentIDs, mode, ttlSeconds }: ScanChoice) {
-  return { batch_id: batchID, kind: "scan", agent_ids: agentIDs, scan_mode: mode, expires_in_seconds: ttlSeconds, alert_id: null };
+// Thân của POST /commands. alertID là cảnh báo dẫn tới lần quét, null khi mở từ trang Máy.
+export function scanRequestBody(batchID: string, { agentIDs, mode, ttlSeconds }: ScanChoice, alertID: string | null) {
+  return { batch_id: batchID, kind: "scan", agent_ids: agentIDs, scan_mode: mode, expires_in_seconds: ttlSeconds, alert_id: alertID };
 }
 
 // Hộp thoại làm gì khi có kết quả (LLD 9.3 mục 9):

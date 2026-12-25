@@ -20,8 +20,14 @@ const linkClass = "text-primary underline";
 //
 // - machines: các Máy mời chọn, chọn sẵn tất cả. Hộp giữ danh sách lúc mở: trang phía sau tự làm mới, và một Máy đổi
 //   bản cài giữa chừng không được đổi nội dung người dùng đang xem.
+// - alert: cảnh báo dẫn tới lần quét, ghi vào từng lệnh; vắng khi mở từ trang Máy. Máy ở đây do server liệt kê chứ
+//   không phải người dùng chọn, nên quá trần thì không chọn sẵn Máy nào. outsideScope là còn Máy người xem không được thấy.
 // - onClose: người dùng đóng, hoặc đi theo một liên kết trong hộp.
-export function ScanDialog({ machines: offered, onClose }: { machines: ScanMachine[]; onClose: () => void }) {
+export function ScanDialog({ machines: offered, alert, onClose }: {
+  machines: ScanMachine[];
+  alert?: { id: string; outsideScope: boolean };
+  onClose: () => void;
+}) {
   const { request } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -29,7 +35,7 @@ export function ScanDialog({ machines: offered, onClose }: { machines: ScanMachi
   const titleID = useId();
   const [machines] = useState(offered);
   const [choice, setChoice] = useState<ScanChoice>({
-    agentIDs: machines.map(({ agentID }) => agentID), mode: "quick", ttlSeconds: defaultTTL,
+    agentIDs: alert && machines.length > maxTargets ? [] : machines.map(({ agentID }) => agentID), mode: "quick", ttlSeconds: defaultTTL,
   });
   // Mã đợt là khoá chống tạo trùng ở server. Giữ nguyên khi gửi lại đúng nội dung cũ, nên mất mạng rồi bấm Thử lại
   // không tạo thêm lệnh. Đổi bất cứ lựa chọn nào thì phải có mã mới, nếu không server coi là dùng lại mã sai chỗ.
@@ -37,7 +43,7 @@ export function ScanDialog({ machines: offered, onClose }: { machines: ScanMachi
 
   const send = useMutation({
     mutationFn: async () => scanResponseSchema.parse(
-      await request<unknown>("/commands", { method: "POST", body: scanRequestBody(batchID, choice) })),
+      await request<unknown>("/commands", { method: "POST", body: scanRequestBody(batchID, choice, alert?.id ?? null) })),
     onSuccess: ({ targets }) => {
       const outcome = scanOutcome(targets);
       // Trang chi tiết nhận existing để nói vì sao mở một lệnh người dùng không vừa tạo.
@@ -91,18 +97,20 @@ export function ScanDialog({ machines: offered, onClose }: { machines: ScanMachi
     {/* Có kết quả rồi thì không còn nút Quét: bấm lần nữa phải là một yêu cầu mới, từ hộp thoại mới. */}
     {send.isSuccess
       ? <ScanReport machines={machines} targets={send.data.targets} batchID={batchID} onClose={onClose} />
-      : <ScanForm machines={machines} choice={choice} onChange={change} onClose={onClose}
+      : <ScanForm machines={machines} outsideScope={alert?.outsideScope ?? false} choice={choice} onChange={change} onClose={onClose}
         busy={send.isPending} error={send.error} onSubmit={() => send.mutate()} />}
   </dialog>;
 }
 
 // Phần chọn Máy, kiểu quét và hạn.
 //
+// - outsideScope: cảnh báo còn Máy ngoài phạm vi; chỉ nói là còn, không nêu tên.
 // - choice, onChange: lựa chọn hiện tại và nơi báo thay đổi.
 // - busy: đang gửi; khoá mọi ô để nội dung không đổi giữa chừng.
 // - error: lỗi của lần gửi vừa rồi, null khi chưa gửi hoặc lựa chọn đã đổi.
-function ScanForm({ machines, choice, onChange, onClose, busy, error, onSubmit }: {
+function ScanForm({ machines, outsideScope, choice, onChange, onClose, busy, error, onSubmit }: {
   machines: ScanMachine[];
+  outsideScope: boolean;
   choice: ScanChoice;
   onChange: (next: Partial<ScanChoice>) => void;
   onClose: () => void;
@@ -146,6 +154,7 @@ function ScanForm({ machines, choice, onChange, onClose, busy, error, onSubmit }
           </label>
         </li>)}
       </ul>
+      {outsideScope && <p className="text-sm text-muted-foreground">Còn Máy ngoài phạm vi của bạn.</p>}
       <p aria-live="polite" className="text-sm">Đã chọn {selected}/{maxTargets}</p>
       {problem && <p id={problemID} role="alert" className="text-sm text-destructive">{problem}</p>}
     </fieldset>
