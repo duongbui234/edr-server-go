@@ -49,8 +49,26 @@ func startScanPath(t *testing.T) *scanPath {
 	return p
 }
 
-// hold chạy Agent giả lập nhận lệnh. Trả hàm dừng, chờ tới khi Agent thoát hẳn.
+// hold chạy Agent giả lập nhận lệnh và chờ nó gửi hết hàng đợi lần đầu. Trả hàm
+// dừng như startAgent.
 func (p *scanPath) hold(t *testing.T, id agentsim.Identity, st *agentsim.State) (stop func()) {
+	t.Helper()
+	ready, stop := p.startAgent(t, id, st)
+	select {
+	case err := <-ready:
+		require.NoError(t, err, "Agent dừng trước khi gửi hết hàng đợi")
+	case <-time.After(60 * time.Second):
+		t.Fatal("Agent không gửi hết được hàng đợi")
+	}
+	return stop
+}
+
+// startAgent chạy Agent giả lập nhận lệnh mà không chờ gì, cho bài thử có phần
+// server đang hỏng.
+//
+// Trả ready nhận nil khi Agent đã gửi hết hàng đợi lần đầu, hoặc lỗi khi Agent
+// dừng trước đó; và hàm dừng, chờ tới khi Agent thoát hẳn, gọi nhiều lần được.
+func (p *scanPath) startAgent(t *testing.T, id agentsim.Identity, st *agentsim.State) (ready <-chan error, stop func()) {
 	t.Helper()
 	cfg := p.gateway.simConfig("")
 	cfg.ReplyTimeout = sessionTimeout
@@ -64,25 +82,20 @@ func (p *scanPath) hold(t *testing.T, id agentsim.Identity, st *agentsim.State) 
 		return agentsim.ScanOutcome{ScanID: "S-" + req.CommandID, NumFiles: 48213, NumDetections: 1}, nil
 	}}
 	ctx, cancel := context.WithCancel(t.Context())
-	ready, done := make(chan struct{}), make(chan error, 1)
+	reached, done := make(chan error, 2), make(chan struct{})
+	var ended error // Chỉ đọc sau khi done đóng.
 	go func() {
-		done <- agentsim.Hold(ctx, cfg, id, st, func(agentsim.DeliverReport) error { close(ready); return nil })
+		defer close(done)
+		ended = agentsim.Hold(ctx, cfg, id, st, func(agentsim.DeliverReport) error { reached <- nil; return nil })
+		reached <- ended
 	}()
-	select {
-	case <-ready:
-	case err := <-done:
-		t.Fatalf("Agent dừng trước khi mở được phiên: %v", err)
-	}
-	stopped := false
 	stop = func() {
-		if !stopped {
-			stopped = true
-			cancel()
-			require.NoError(t, <-done)
-		}
+		cancel()
+		<-done
+		require.NoError(t, ended)
 	}
 	t.Cleanup(stop)
-	return stop
+	return reached, stop
 }
 
 // awaitState chờ lệnh tới trạng thái state.
