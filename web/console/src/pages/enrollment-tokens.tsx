@@ -3,12 +3,14 @@ import { Plus, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { z } from "zod";
-import { ApiError, apiErrorMessage } from "../api";
+import { apiErrorMessage } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { useCanEditGroups } from "../groups/access";
 import { GroupSelect } from "../groups/group-select";
+import { groupErrorMessage } from "../groups/text";
 import { flattenTree, groupNames } from "../groups/tree";
 import { groupTreeKey, useGroupTree } from "../groups/use-group-tree";
 
@@ -59,6 +61,7 @@ function EnrollmentTokens() {
   }, [open]);
 
   const groups = useGroupTree();
+  const canCreateGroup = useCanEditGroups(groups.data); // Administrator giới hạn nhóm cấp được token nhưng không tạo được nhóm.
   const tokens = useInfiniteQuery({
     queryKey: tokenKey,
     initialPageParam: "",
@@ -114,11 +117,7 @@ function EnrollmentTokens() {
         show(null);
       }
     } catch (error) {
-      if (error instanceof ApiError && error.code === "GROUP_NAME_CONFLICT") {
-        setFormError("Tên nhóm đã được sử dụng.");
-      } else {
-        setFormError(apiErrorMessage(error));
-      }
+      setFormError(action.kind === "group" ? groupErrorMessage(error) : apiErrorMessage(error));
     } finally {
       setPending(false);
     }
@@ -132,7 +131,7 @@ function EnrollmentTokens() {
           void groups.refetch();
           void tokens.refetch();
         }}><RefreshCw aria-hidden="true" /> Làm mới</Button>
-        <Button variant="outline" onClick={() => show({ kind: "group" })}><Plus aria-hidden="true" /> Tạo nhóm</Button>
+        {canCreateGroup && <Button variant="outline" onClick={() => show({ kind: "group" })}><Plus aria-hidden="true" /> Tạo nhóm</Button>}
         <Button disabled={groupRows.length === 0} onClick={() => show({ kind: "issue" })}><Plus aria-hidden="true" /> Cấp token</Button>
       </div>
     </div>
@@ -140,7 +139,7 @@ function EnrollmentTokens() {
       <h2 id="enrollment-groups-heading" className="text-sm font-semibold">Nhóm Máy</h2>
       {groups.isPending && <p role="status" className="text-sm text-muted-foreground">Đang tải nhóm Máy…</p>}
       {groups.isError && <FormAlert>{apiErrorMessage(groups.error)}</FormAlert>}
-      {groups.data && groupRows.length === 0 && <p className="text-sm text-muted-foreground">Tạo nhóm Máy để cấp token đăng ký.</p>}
+      {groups.data && groupRows.length === 0 && <p className="text-sm text-muted-foreground">Bạn chưa được cấp nhóm nào.</p>}
       {groupRows.length > 0 && <ul className="flex flex-wrap gap-2">
         {groupRows.map(({ node: group }) => <li key={group.group_id} className="max-w-full rounded-md bg-primary/10 px-2.5 py-1 text-sm break-words text-primary">{group.name}</li>)}
       </ul>}
