@@ -75,6 +75,7 @@ func (s *commandService) ListCommands(ctx context.Context, req *am.ListCommandsR
 	}
 	// Mốc trang so cả cặp (giờ tạo, mã lệnh) đúng như thứ tự sắp xếp, nên lệnh mới
 	// chen vào đầu danh sách không làm trang sau lặp hay sót.
+	// #nosec G202 -- chỉ ghép hằng và số thứ tự tham số, không ghép giá trị nào.
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+commandColumns+`
 		FROM agent_command cmd JOIN agent a USING (agent_id)

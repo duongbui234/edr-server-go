@@ -46,7 +46,7 @@
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha) đã duyệt (người dùng, 25/12/2026); chưa có mã, làm ở ticket 23 của Phase 4. (1) Lọc theo một nhóm gồm cả nhóm con: API Gateway bung cây rồi gửi danh sách nhóm. Sửa theo: mục 6.2, 10, 11. (2) Hạn lưu cảnh báo có trần 400 ngày. Sửa theo: mục 4 (đoạn "Hạn lưu"), 12. Chưa sửa theo: khối Protobuf ở mục 9.1 (`AlertFilter.group_ids`) và OpenAPI nháp, đổi cùng mã.
 
-**Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào: lọc theo danh sách nhóm và trần 400 ngày đã có mã. Khối Protobuf ở mục 9.1 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Sửa theo: mục 4, 6.2, 12. Chưa sửa theo: OpenAPI nháp.
+**Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào: lọc theo danh sách nhóm và trần 400 ngày đã có mã. Khối Protobuf ở mục 9.1 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Thêm một điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: `GET /alerts/summary` nhận `group_id`. Sửa theo: mục 4, 6.2, 6.3, 9.2, 12. Chưa sửa theo: OpenAPI nháp.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -616,7 +616,7 @@ Tìm chậm nhất vẫn dưới một giây nên không thêm `pg_trgm`.
 
 ### 6.3 Đếm
 
-`CountAlerts` trả số cảnh báo theo từng cặp trạng thái và mức độ, cùng số cảnh báo đã xử lý nhưng còn tiếp diễn, trong khoảng giờ và phạm vi của người gọi. Đây là số liệu "tình hình xử lý". Dashboard tổng quan đặt ở đâu vẫn theo 04.3 mục 17 việc mở 14; API này dùng được cho mọi cách bố trí.
+`CountAlerts` trả số cảnh báo theo từng cặp trạng thái và mức độ, cùng số cảnh báo đã xử lý nhưng còn tiếp diễn, trong khoảng giờ, nhóm và phạm vi của người gọi. Đây là số liệu "tình hình xử lý". Dashboard tổng quan đặt ở đâu vẫn theo 04.3 mục 17 việc mở 14; API này dùng được cho mọi cách bố trí.
 
 ### 6.4 Chi tiết và sự kiện
 
@@ -1046,11 +1046,12 @@ Thay đổi kèm theo ở ba proto đang có, đều là thêm trường nên b�
 | `POST /alerts/export` | `alerts.export` | Administrator, SOC Analyst | `{alert_ids, format}` với `format` là `cef` hoặc `stix`, trả tệp tải về, tên tệp do server đặt |
 
 - Hai tuyến `POST` cần `X-CSRF-Token` như mọi thao tác ghi (06.23 mục 3). Đổi một cảnh báo hay nhiều cảnh báo đi cùng một tuyến. Thân yêu cầu của hai tuyến này tối đa 32 KiB: 100 cảnh báo chưa kể lý do đã là 9,3 KiB, vượt mức 8 KiB chung của API Gateway.
+- `group_id` ngoài phạm vi trả 403 `FORBIDDEN`. Agent Management không trả lời thì yêu cầu có `group_id` trả 503 kèm "Chưa đọc được cây nhóm"; không có `group_id` thì vẫn chạy.
 - `GET /alerts` không có `status` thì trả mọi trạng thái. Tham số lạ, lặp, rỗng hoặc sai giá trị thì trả 400 `INVALID_REQUEST`: bỏ qua một bộ lọc gõ sai sẽ trả nhiều hơn điều người gọi tưởng. `limit` trên 100 thì trả 400 `ALERT_PAGE_LIMIT`.
 - `GET /alerts/{alert_id}` trả thêm `agents[].connection_ip`, do API Gateway ghép từ Agent Management (mục 6.4): chuỗi IP, `""` khi chưa biết, `null` khi không đọc được. Phạm vi nhóm do cả hai bên lọc.
 - Không có, đã xoá theo hạn và ngoài phạm vi trả cùng một phản hồi 404 `ALERT_NOT_FOUND`. Câu đọc quá 5 giây trả 503 `ALERT_QUERY_TIMEOUT`; Alert Management hoặc database của nó dừng thì trả 503 `TEMPORARILY_UNAVAILABLE`.
 - Thiếu lý do khi chọn "Cảnh báo sai" thì trả 400 với `code` là `ALERT_REASON_REQUIRED`.
-- `GET /alerts/summary` trả `{still_active, tallies: [{status, severity_id, count}]}` và không nhận tham số. `still_active` của `GET /alerts` chỉ nhận `true`.
+- `GET /alerts/summary` trả `{still_active, tallies: [{status, severity_id, count}]}`. Chỉ nhận `group_id`, cùng nghĩa với `GET /alerts`. `still_active` của `GET /alerts` chỉ nhận `true`.
 - `POST /alerts/status` đổi được thì trả `{alerts: [...]}`, giá trị mới của từng cảnh báo theo đúng thứ tự yêu cầu.
 - `POST /alerts/export` trả `text/plain; charset=utf-8` (CEF) hoặc `application/stix+json;version=2.1` (STIX). Thân sai khuôn trả 400 `INVALID_REQUEST`; có cảnh báo không có hoặc ngoài phạm vi trả 404 `ALERT_NOT_FOUND` và không có tệp; tệp quá 8 MiB trả 422 `EXPORT_TOO_LARGE`.
 - `problems` khác rỗng thì trả 409 với `code` là `ALERTS_NOT_UPDATED` và `fields` ánh xạ `alert_id` sang mã. Console tải lại đúng các cảnh báo đó.

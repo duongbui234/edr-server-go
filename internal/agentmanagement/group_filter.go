@@ -67,8 +67,9 @@ func (s *policyService) ResolveGroupFilter(ctx context.Context, req *am.ResolveG
 	if group == rootGroupID {
 		return &am.ResolveGroupFilterResponse{Everything: true}, nil
 	}
+	// #nosec G202 -- chỉ ghép hằng và số thứ tự tham số, không ghép giá trị nào.
 	rows, err := s.db.QueryContext(ctx, groupsUnder(1)+` WHERE $2 OR group_id = ANY($3::uuid[]) ORDER BY group_id`,
-		group, scope.all, scope.groups) // #nosec G202 -- chỉ ghép hằng và số thứ tự tham số.
+		group, scope.all, scope.groups)
 	if err != nil {
 		return nil, s.unavailable(ctx, "bung nhóm để lọc", err)
 	}

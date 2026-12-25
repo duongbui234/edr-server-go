@@ -20,7 +20,7 @@
 
 **Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt phần nhóm và policy, gồm chín điểm Đ11–Đ19 và bốn điều nêu dưới bảng ở mục 17.2. Dòng này giải quyết phần "chưa chốt" của dòng trên. Sửa theo: Trạng thái, mục 17.2, việc mở 4; các tài liệu ở mục 30. Chưa sửa theo: các khối Protobuf và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 14 và 16; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 25.
 
-**Thay đổi 26/12/2026** Ticket 23, phía server, không đổi quyết định nào ở mục 17; các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Chọn một nhóm ngoài phạm vi ở `ResolveGroupFilter` ghi dòng `agent_group.read` thất bại; không ghi được kiểm toán thì 503, như lọc lệnh. (2) Nhóm không còn trong database (mất sau khi khôi phục) thì bung ra đúng ID đó, không ra danh sách rỗng, vì rỗng nghĩa là không lọc. Sửa theo: mục 25. Chưa sửa theo: không có.
+**Thay đổi 26/12/2026** Ticket 23, phía server, không đổi quyết định nào ở mục 17; các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Chọn một nhóm ngoài phạm vi ở `ResolveGroupFilter` ghi dòng `agent_group.read` thất bại; không ghi được kiểm toán thì 503, như lọc lệnh. (2) Nhóm không còn trong database (mất sau khi khôi phục) thì bung ra đúng ID đó, không ra danh sách rỗng, vì rỗng nghĩa là không lọc. (3) `GET /alerts/summary` nhận thêm `group_id`, để số đếm đầu trang khớp danh sách đang lọc. Xuất cảnh báo không có bộ lọc: tuyến đó nhận đúng các cảnh báo người dùng đã chọn. (4) Chọn nhóm ngoài phạm vi ở trang Cảnh báo trả 403; trước đó là trang rỗng. (5) Sửa một câu sai ở mục 27.2: Agent Management dừng thì tìm sự kiện dừng cả khi không lọc theo nhóm, vì lượt tìm nào cũng phải hỏi phạm vi bị chặn sau khôi phục. Sửa theo: mục 23.3, 25, 27.2; 06.19 mục 4, 6.2, 9.2, 12; LLD 9.9 mục 5.4, 8.2, 10. Chưa sửa theo: OpenAPI nháp, thêm `group_id` cho `GET /alerts/summary`.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1822,6 +1822,7 @@ Cả mười ba RPC phải có trong bảng quyền theo danh tính mTLS của A
 | `POST /api/v1/agent-groups/{group_id}/policy/versions/{version}/restore` | `policies.write` | Như `PUT` |
 | `POST /api/v1/machines/move` | `machines.move` | 200 với kết quả từng Máy |
 | `POST /api/v1/events/search`, `POST /api/v1/events/exports` | Như hiện nay | Thân nhận thêm `group_id` tuỳ chọn; việc xuất trả lại `group_id` |
+| `GET /api/v1/alerts`, `GET /api/v1/alerts/summary` | `alerts.read` | `group_id` tuỳ chọn, gồm cả nhóm con |
 
 ```json
 {
@@ -2036,7 +2037,7 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 | PostgreSQL của Agent Management dừng | Không lưu, không gửi policy. Agent chạy lịch trên đĩa | 503; lịch quét vẫn chạy trên Máy |
 | Redpanda dừng khi lưu | Đã lưu; phát thông báo hỏng thì ghi log | Agent nhận trong 90 giây |
 | Agent Gateway hoặc Agent Management dừng | Agent dùng bản trên đĩa | Trạng thái Đang chờ cho tới khi mở lại |
-| Agent Management dừng, lọc theo nhóm ở trang Cảnh báo hoặc Sự kiện | API Gateway không bung được cây | 503 và "Chưa đọc được cây nhóm". Không lọc theo nhóm thì trang vẫn chạy |
+| Agent Management dừng, lọc theo nhóm ở trang Cảnh báo hoặc Sự kiện | API Gateway không bung được cây | 503 và "Chưa đọc được cây nhóm". Không lọc theo nhóm thì trang Cảnh báo và việc tạo tệp xuất vẫn chạy; tìm sự kiện vẫn 503 vì cần phạm vi bị chặn của Agent Management |
 | Identity & Access dừng | Không kiểm được phiên | Như các trang khác |
 | Alert Management, Event Search, ClickHouse dừng | Không ảnh hưởng nhóm và policy | Chỉ trang tương ứng lỗi |
 | Kiểm toán không ghi được | Không đổi cây, không lưu policy, không chuyển Máy | 503 |

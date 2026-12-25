@@ -59,12 +59,13 @@ type reply struct {
 
 // startConsole dựng Identity & Access trên một database riêng và API Gateway trên
 // HTTPS. Phạm vi nhóm bật bằng bảng fixture, đúng cách lab nghiệm thu làm.
-// inventory là Agent Management cho bộ lọc theo Máy; không truyền là không có.
-func (l *lab) startConsole(t *testing.T, inventory ...am.AgentAdministrationServiceClient) console {
+// agents là Agent Management cho bộ lọc theo Máy và theo nhóm; không truyền là không có.
+func (l *lab) startConsole(t *testing.T, agents ...inventory) console {
 	t.Helper()
 	var machines am.AgentAdministrationServiceClient
-	if len(inventory) > 0 {
-		machines = inventory[0]
+	var policies am.AgentPolicyServiceClient
+	if len(agents) > 0 {
+		machines, policies = agents[0].client, agents[0].policies
 	}
 	database := "iam_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	_, err := serverDB.ExecContext(t.Context(), "CREATE DATABASE "+database+" TEMPLATE edr_identity_access OWNER identity_access_migration")
@@ -98,7 +99,7 @@ func (l *lab) startConsole(t *testing.T, inventory ...am.AgentAdministrationServ
 	var second atomic.Int64
 	handler, err := apigateway.NewHandler(iam.NewIdentityAccessServiceClient(conn), machines, consoleOrigin, dist,
 		apigateway.WithClock(func() time.Time { return time.Unix(second.Add(1), 0) }),
-		apigateway.WithAlertManagement(l.client(t)))
+		apigateway.WithAlertManagement(l.client(t)), apigateway.WithAgentPolicies(policies))
 	require.NoError(t, err)
 	https := httptest.NewTLSServer(handler)
 	t.Cleanup(https.Close)
