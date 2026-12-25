@@ -4,13 +4,13 @@
 
 **Blocked by:** [01 · LLD đường gửi xuống và lệnh](01-lld-duong-gui-xuong-va-lenh.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Một chỗ duy nhất đọc frame từ server rồi chuyển tới đúng nơi đang chờ. `Ack`, từ chối lô và đóng phiên hoạt động như cũ.
 - [x] Server đóng phiên khi Agent giả lập không gửi gì thì nó biết ngay và làm đúng theo lý do đóng.
 - [x] Hạn chờ trả lời vẫn chạy theo đồng hồ tiêm vào. Dừng tiến trình thì không còn goroutine nào chạy.
 - [x] Có chế độ giữ phiên lâu dài, nối lại khi mất kết nối và vẫn gửi được hàng đợi.
-- [ ] Mọi bài test và bài lab cũ dùng Agent giả lập đạt mà không phải nới điều kiện.
+- [x] Mọi bài test và bài lab cũ dùng Agent giả lập đạt mà không phải nới điều kiện.
 
 ## Comments
 
@@ -33,3 +33,5 @@ Tiêu chí 5: 154 bài tích hợp cũ dùng Agent giả lập đạt, không s�
 2. Phiên đóng trong lúc chờ gửi lại sau `RETRY_LATER`: Agent biết ngay. Được nối lại thì vẫn chờ đủ `retry_after_ms` đã nhận.
 3. Hàng đợi đầy đúng lúc đang gửi: vòng gửi đọc lô trước, đọc khoảng đã bỏ sau, nên không gửi lô nhảy qua khoảng chưa khai.
 4. Gateway không nhận `Status`: Agent thôi xếp thêm `Status` mỗi phút.
+
+**25/12/2026, đóng ticket.** Mọi bài lab đạt ở ticket 12, không nới điều kiện của bài cũ nào.
