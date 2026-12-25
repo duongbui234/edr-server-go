@@ -488,8 +488,10 @@ func TestFailedMoveIsFinishedWhileRunning(t *testing.T) {
 				putFile(t, l.st, invoicePath, invoiceBody)
 				_, err := l.st.db.ExecContext(t.Context(), `CREATE TRIGGER disk_full `+tt.at+` BEGIN SELECT RAISE(ABORT, 'đĩa đầy'); END`)
 				require.NoError(t, err)
-				for range 3 {
-					_, _ = l.runner.files.scan(t.Context(), func() {}) // Lần đầu luôn lỗi; các lần sau tuỳ tệp còn ở chỗ cũ không.
+				for i := range 3 { // Các lần sau có lỗi hay không là tuỳ tệp còn ở chỗ cũ không.
+					if _, err := l.runner.files.scan(t.Context(), func() {}); i == 0 {
+						require.ErrorContains(t, err, "đĩa đầy")
+					}
 					l.after(commandTick)
 				}
 				require.LessOrEqual(t, len(quarantined(t, l.st)), 1)

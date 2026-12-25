@@ -21,7 +21,8 @@ const (
 // không đổi gì, ba lần đổi cách nhau 20 giây rồi hai lần sát nhau. files ghi đè tệp cùng tên.
 func policyReport(t *testing.T, files map[string]string) agentsim.LoadReportResult {
 	t.Helper()
-	d := newReportDir(t, "TEST=policy", "START_MS=1000000", "END_MS=1160000", "AGENTS=2", "RATE=2", "PROJECT=p")
+	d := newReportDir(t, "TEST=policy", "START_MS=1000000", "END_MS=1160000", "AGENTS=2", "RATE=2", "PROJECT=p",
+		"POLICY_ENTRIES=500", "POLICY_BYTES=498000")
 	// Cột cuối: chuỗi băm trên đĩa của Agent lúc hết bài.
 	d.write("all/agents.csv", "index,hostname,agent_id,queue_epoch,generated,acked_seq,batches,sessions,retries,degraded,first_event_ms,last_event_ms,error,policy_digest\n"+
 		fmt.Sprintf("1,LOAD-001,%s,%s,3,3,1,1,0,0,,,,e5\n2,LOAD-002,%s,%s,3,3,1,1,0,0,,,,e5\n", agentA.id, agentA.epoch, agentB.id, agentB.epoch))
@@ -77,6 +78,7 @@ func TestLoadReportPolicyPasses(t *testing.T) {
 	require.Equal(t, "100 ms so với 100 ms", check(t, r, checkPolicyAck).Value)
 	require.Equal(t, "gw-1:8443 1, gw-2:8443 1", check(t, r, checkPolicyGateways).Value)
 	require.True(t, r.Passed())
+	require.Contains(t, r.Markdown, "danh sách loại trừ 500 mục; nội dung danh sách gửi mỗi Agent là 498000 byte")
 	require.Contains(t, r.Markdown, "| doi-2 | 2 | 1.5 s | 400 ms | 1000 ms | 1000 ms | 100 ms |", "số đo từng mốc")
 }
 

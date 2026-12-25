@@ -1,7 +1,8 @@
 package agentsim
 
 // Phần riêng của bài thử tải "policy" (ticket 24 Phase 4; ngưỡng Q32, LLD 9.3 mục 29): tải đều như bài steady
-// qua hai Agent Gateway, trong khi policy của nhóm gốc đổi ba lần cách nhau rồi hai lần sát nhau.
+// qua hai Agent Gateway, trong khi policy của nhóm gốc đổi ba lần cách nhau rồi hai lần sát nhau. Mỗi lần đổi
+// cả lịch quét và danh sách loại trừ dài (LLD 9.4 việc mở 4); chuỗi băm trong hai tệp dưới đây là của danh sách.
 // scripts/lab-load.sh ghi changes.tsv; mỗi tiến trình tải ghi policies.csv (LoadConfig.Policy) và cột
 // policy_digest của agents.csv.
 
@@ -175,7 +176,11 @@ func analyzePolicy(in loadReportInput, w loadWindow, add func(name, value string
 
 	// --- Phần báo cáo ---
 	var b strings.Builder
-	b.WriteString("\n## Đổi policy nhóm gốc (LLD 9.3 mục 29)\n\nThời gian tính từ lúc gửi yêu cầu lưu. \"Tới báo cáo cuối\" là giờ PostgreSQL nhận báo cáo đã áp của Agent cuối cùng; " +
+	b.WriteString("\n## Đổi policy nhóm gốc (LLD 9.3 mục 29)\n\n")
+	if entries := in.meta["POLICY_ENTRIES"]; entries != "" {
+		fmt.Fprintf(&b, "Mỗi lần đổi lịch quét và cả danh sách loại trừ %s mục; nội dung danh sách gửi mỗi Agent là %s byte. ", entries, cmp.Or(in.meta["POLICY_BYTES"], "?"))
+	}
+	b.WriteString("Thời gian tính từ lúc gửi yêu cầu lưu. \"Tới báo cáo cuối\" là giờ PostgreSQL nhận báo cáo đã áp của Agent cuối cùng; " +
 		"ba cột phân vị là giờ từng Agent gửi báo cáo của nó.\n\n")
 	b.WriteString("| Lần đổi | Agent đã áp | Tới báo cáo cuối | p50 | p95 | Lớn nhất | Lưu xong sau |\n| --- | --- | --- | --- | --- | --- | --- |\n")
 	for _, c := range p.changes {

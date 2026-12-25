@@ -18,11 +18,14 @@ import (
 // Bài tải đổi policy (ticket 24 Phase 4) trên hai cổng giả: phiên chia đều hai Gateway, mỗi Agent áp và báo cả
 // hai lần đổi sát nhau, và tệp kết quả thô nói đúng những gì đã xảy ra. Sự kiện vẫn được Ack đủ trong lúc đó.
 func TestRunLoadAppliesPolicyAcrossGateways(t *testing.T) {
-	first, last := scheduleContent(t, "01:00", everyDay), scheduleContent(t, "02:00", everyDay)
+	first := encoded(t, &uplinkv1.ScanExclusionsV1{Folders: []string{`C:\Tai\1`}})
+	last := encoded(t, &uplinkv1.ScanExclusionsV1{Folders: []string{`C:\Tai\2`}})
 	reports := make(chan *uplinkv1.PolicyReport, 16)
 	script := func(_ int, stream uplinkv1.AgentSession_ConnectServer) error {
 		for i, content := range [][]byte{first, last} {
-			if err := stream.Send(policyFrame(uint32(i+1), content)); err != nil { // #nosec G115 -- hai phần tử.
+			if err := stream.Send(&uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_PolicyUpdate{PolicyUpdate: &uplinkv1.PolicyUpdate{
+				UpdateSeq: uint32(i + 1), Sections: []*uplinkv1.PolicySectionContent{sectionOf(exclusionSection, content)}, // #nosec G115 -- hai phần tử.
+			}}}); err != nil {
 				return err
 			}
 		}

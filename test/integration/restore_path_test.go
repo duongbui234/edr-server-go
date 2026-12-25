@@ -64,7 +64,10 @@ func TestRestoreReachesAgentAfterLostReports(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- agentsim.Hold(ctx, cfg, id, st, nil) }()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() {
+		cancel()
+		<-done //nolint:errcheck // Hold trả lỗi của ctx vừa huỷ; bài chỉ chờ nó thoát.
+	})
 
 	open := func() agentsim.FileAccess {
 		t.Helper()
