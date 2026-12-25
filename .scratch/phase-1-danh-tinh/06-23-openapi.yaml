@@ -1126,7 +1126,7 @@ paths:
   /commands:
     get:
       summary: Danh sách lệnh trong phạm vi nhóm, mới nhất trước
-      description: Phase 4, chưa có mã (ticket 08). LLD 9.3 mục 6.5.
+      description: Phase 4. LLD 9.3 mục 6.5.
       operationId: listCommands
       x-internal-rpc: ListCommands
       x-edr-action: commands.read
@@ -1202,7 +1202,7 @@ paths:
           $ref: '#/components/responses/CommandUnavailable'
     post:
       summary: Tạo lệnh quét cho tối đa 100 bản cài, mỗi bản cài một lệnh
-      description: Phase 4, chưa có mã (ticket 03, nhiều Máy ở 09). LLD 9.3 mục 6.5.
+      description: Phase 4. LLD 9.3 mục 6.5.
       operationId: createScanCommands
       x-internal-rpc: CreateScanCommands
       x-edr-action: commands.write
@@ -1255,7 +1255,7 @@ paths:
   /commands/{command_id}:
     get:
       summary: Xem một lệnh
-      description: Phase 4, chưa có mã (ticket 03). LLD 9.3 mục 6.5.
+      description: Phase 4. LLD 9.3 mục 6.5.
       operationId: getCommand
       x-internal-rpc: GetCommand
       x-edr-action: commands.read
@@ -1289,7 +1289,7 @@ paths:
   /commands/{command_id}/cancel:
     post:
       summary: Huỷ một lệnh chưa gửi
-      description: Phase 4, chưa có mã (ticket 07). LLD 9.3 mục 6.5.
+      description: Phase 4. LLD 9.3 mục 6.5.
       operationId: cancelCommand
       x-internal-rpc: CancelCommand
       x-edr-action: commands.write
@@ -1333,7 +1333,7 @@ paths:
   /machines/{machine_id}:
     get:
       summary: Xem chi tiết một Máy
-      description: Tuyến đã có. Tệp này chỉ ghi hai trường Phase 4 thêm vào, chưa có mã (ticket 03 và 04). Các
+      description: Tuyến đã có. Tệp này chỉ ghi hai trường Phase 4 thêm vào. Các
         trường còn lại ở ban-nhap-06-11-dang-ky-agent.md mục 4.
       operationId: getMachine
       x-internal-rpc: GetMachine

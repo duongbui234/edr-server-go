@@ -38,6 +38,8 @@
 #      keep và một lần cancel: lệnh Agent đã quét về Xong và không quét lại, lệnh
 #      đang chờ được giữ hoặc huỷ, lệnh mới chạy được. Thiếu lựa chọn, bản sao bị
 #      cụt hoặc của dịch vụ khác thì dịch vụ không bị dừng.
+#  15. Thời gian tới Agent (Phase 4, Q32): 200 lệnh cho Agent đang online, p95 không
+#      quá 5 giây; mất thông báo trên agent.downlink thì không quá 90 giây.
 # Các ca nhóm dùng fixture giới hạn nhóm của Identity & Access (06.23 việc mở 10).
 #
 # Phần 2 chạy các test tích hợp đặt tên trên Redpanda, Vector, ClickHouse ghim
@@ -1012,6 +1014,51 @@ check "KT-LENH-3 chỉ quét lệnh sống lại và lệnh mới" eventually 30
 check "KT-LENH-2 quét đúng hai lần" scans_are "$lenh2" 2
 check "kiểm toán ghi lựa chọn của người vận hành" same "$(psql_super edr_agent_management \
   "SELECT count(*) FROM audit_events WHERE actor_type = 'operator' AND action = 'agent_command.cancel' AND details->>'reason' = 'database_restored'")" 2
+for name in lenh1 lenh2 lenh3 lenh4; do agent_down "$name"; done
+
+echo "15. Thời gian từ lúc bấm tới lúc Agent nhận lệnh (Phase 4, Q32)"
+# receive_buckets in "số lệnh nhận trong 5 giây" và "tổng số lệnh" từ histogram của
+# Agent Management, cách nhau một dấu cách. Số đo bắt đầu lại ở lần khôi phục trên.
+receive_buckets() {
+  "${compose[@]}" exec -T prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/query?query=edr_agent_command_receive_seconds_bucket' |
+    jq -r '[.data.result[] | {le: .metric.le, n: (.value[1] | tonumber)}] | # Prometheus ghi mốc 5 thành "5.0".
+      "\(map(select((.le | tonumber?) == 5))[0].n // 0) \(map(select(.le == "+Inf"))[0].n // 0)"'
+}
+received_all() { local fast total; read -r fast total <<<"$(receive_buckets)" && ((total >= receive_before + 200)); }
+for name in lenh1 lenh2 lenh3 lenh4; do
+  agent_up "$name" -e EDR_AGENT_SIM_HOSTNAME="${hostnames[$name]}" -e EDR_AGENT_SIM_SCAN_DURATION=0s
+done
+online() { same "$(console_curl -b "$admin_jar" "$base/api/v1/machines?connection=online&q=KT-LENH" | jq '.items | length')" 4; }
+require "bốn Agent online" eventually 60 online
+# Prometheus thu 15 giây một lần: chờ một lượt để mốc đầu gồm mọi lệnh trước đó.
+sleep 16
+read -r fast_before receive_before <<<"$(receive_buckets)"
+# Mỗi vòng một đợt bốn Máy: một Máy chỉ có một lệnh quét chưa kết thúc.
+rounds=0
+for ((round = 1; round <= 50; round++)); do
+  batch="$(scan_agents "$admin_jar" "$admin_csrf" "" "$lenh1" "$lenh2" "$lenh3" "$lenh4")"
+  same "$(jq -r '[.targets[].result] | unique | join(",")' <<<"$batch")" created || break
+  batch_id="$(jq -r '.batch_id' <<<"$batch")"
+  batch_done() { same "$(console_curl -b "$admin_jar" "$base/api/v1/commands?batch_id=$batch_id&states=succeeded&limit=100" | jq '.items | length')" 4; }
+  deadline=$((SECONDS + 30))
+  until batch_done; do ((SECONDS < deadline)) || break 2; sleep 0.2; done
+  rounds=$round
+done
+check "200 lệnh chạy xong ($((rounds * 4)))" same "$rounds" 50
+require "Prometheus thu đủ 200 lệnh" eventually 60 received_all
+read -r fast total <<<"$(receive_buckets)"
+check "p95 không quá 5 giây: $((fast - fast_before))/$((total - receive_before)) lệnh tới Agent trong 5 giây" \
+  test $(((fast - fast_before) * 100)) -ge $(((total - receive_before) * 95))
+# Chặn Agent Management ghi agent.downlink: lệnh vẫn được tạo, chỉ mất thông báo.
+downlink_acl=(--deny-principal User:agent-management --operation write --topic agent.downlink)
+require "chặn thông báo trên agent.downlink" redpanda_rpk security acl create "${downlink_acl[@]}"
+mat="$(lenh "$lenh1")"
+sent_at=$SECONDS
+check "mất thông báo: Agent vẫn nhận lệnh và quét xong trong 90 giây" eventually 90 xong "$mat"
+echo "    nhận sau tối đa $((SECONDS - sent_at)) giây"
+check "lệnh không tới ngay, tức thông báo đã mất thật" \
+  test "$(command_get "$admin_jar" "$mat" | jq '(.received_at[:19] + "Z" | fromdate) - (.created_at[:19] + "Z" | fromdate)')" -ge 2
+redpanda_rpk security acl delete "${downlink_acl[@]}" --no-confirm >/dev/null
 for name in lenh1 lenh2 lenh3 lenh4; do agent_down "$name"; done
 
 echo "13. Sự kiện gốc của cảnh báo: đọc được rồi đã quá hạn lưu (LLD 06.19 mục 6.4)"

@@ -59,6 +59,8 @@
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3](09-03-gui-xuong-agent.md) phần lệnh đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Thêm đường kết quả lệnh qua `agent.cmdresult`, và Agent Management đọc `agent.scan`. Sửa theo: mục 1 (bảng nguồn, bảng quyền), việc mở 5. (2) Báo cáo quét mang nguồn và mã lệnh, vào `scan.type_id` và `command_uid`. Sửa theo: mục 3 (mẫu đối chiếu 2B, đoạn đối chiếu OCSF). Chưa sửa theo: khối Protobuf "lịch sử bảo vệ SCAN" và VRL, đổi cùng mã ở ticket 04 của Phase 4.
 
+**Thay đổi 25/12/2026** Đợt 1 của Phase 4 đã có mã (ticket 02–12), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần lệnh. Sửa theo: mục 1 (bảng nguồn, bảng quyền), mục 3. Chưa sửa theo: không có.
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -69,7 +71,7 @@
 | Service và scheduled task | Cùng nhánh telemetry | Giữ tên, đường dẫn thực thi và tài khoản theo 04.2. Xem mẫu 7045 và 4698 ở mục 3. |
 | Phát hiện tại máy | `ALERT → agent.events.raw → events.norm` | Detection Finding class 2004. Giữ loại phát hiện, độ nghiêm trọng, đối tượng và hành động. Phase 2 lưu lịch sử với hạn 90 ngày. Detection engine có nhánh chuyển tiếp sang `alert` theo 9.10 ở Phase 3. |
 | Quét, cách ly, bị can thiệp | `SCAN → agent.scan` | Hai consumer group độc lập. Event normalize lưu lịch sử qua `events.norm`. Agent Management đọc riêng từ Phase 4 để giữ trạng thái hiện tại: lần quét gần nhất ở Đợt 1, tệp đang cách ly ở Đợt 3. |
-| Kết quả lệnh (Phase 4, chưa có mã) | `COMMAND_RESULT → agent.cmdresult → Agent Management` | Trạng thái, giờ, lý do và số liệu của từng lệnh ([LLD 9.3 mục 6.1](09-03-gui-xuong-agent.md#61-agent-và-agent-gateway)). Không đi qua OCSF và không vào kho sự kiện. |
+| Kết quả lệnh (Phase 4) | `COMMAND_RESULT → agent.cmdresult → Agent Management` | Trạng thái, giờ, lý do và số liệu của từng lệnh ([LLD 9.3 mục 6.1](09-03-gui-xuong-agent.md#61-agent-và-agent-gateway)). Không đi qua OCSF và không vào kho sự kiện. |
 | Gỡ cài đặt | `SCAN → agent.scan` | Thuộc việc 4.3, chưa đưa vào các fixture 2B. |
 
 Topic `agent.events.raw`, `agent.scan` và `events.norm` đều dùng key `agent_id`. Thứ tự có ý nghĩa trong một partition; các nhánh và các topic có thể xử lý khác tốc độ. Trạng thái lệnh và cảnh báo nghiệp vụ tiếp tục thuộc PostgreSQL theo mục 12.2.
@@ -80,13 +82,13 @@ Redpanda dùng TLS và danh tính riêng. Chỉ cấp quyền trên topic và co
 
 | Topic | Ghi | Đọc | Giữ trong lab |
 | --- | --- | --- | --- |
-| `agent.events.raw`, `agent.scan` | Agent Gateway; công cụ vận hành DLQ khi phát lại (đề xuất, ticket 07) | Event normalize; công cụ đối soát khôi phục; danh tính `dlq-rewind` khi lùi offset (ticket 21). Riêng `agent.scan`, từ Phase 4 (chưa có) thêm Agent Management với group `edr-agent-management-scan-v1` | 72 giờ |
+| `agent.events.raw`, `agent.scan` | Agent Gateway; công cụ vận hành DLQ khi phát lại (đề xuất, ticket 07) | Event normalize; công cụ đối soát khôi phục; danh tính `dlq-rewind` khi lùi offset (ticket 21). Riêng `agent.scan`, từ Phase 4 thêm Agent Management với group `edr-agent-management-scan-v1` | 72 giờ |
 | `events.norm` | Event normalize | Event sink; danh tính `dlq-rewind` khi lùi offset (ticket 21) | 72 giờ |
 | `events.raw.dlq`, `agent.scan.dlq` | Event normalize | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
 | `events.norm.dlq` | Event sink | Công cụ vận hành có quyền; công cụ đối soát khôi phục | 7 ngày |
 | `agent.status` | Agent Gateway | Agent Management | Giữ cấu hình hiện hành |
 | `agent.downlink` | Agent Management | Từng Agent Gateway | Giữ cấu hình hiện hành |
-| `agent.cmdresult` (Phase 4, chưa tạo) | Agent Gateway | Agent Management, group `edr-agent-management-cmdresult-v1` | 7 ngày, `segment.ms` 1 ngày; 1 partition, key `agent_id` ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)) |
+| `agent.cmdresult` (Phase 4) | Agent Gateway | Agent Management, group `edr-agent-management-cmdresult-v1` | 7 ngày, `segment.ms` 1 ngày; 1 partition, key `agent_id` ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)) |
 | `alert` | Agent Management, Identity & Access, Detection engine | Alert Management từ Phase 3; Alert sink ở Phase 5 | 7 ngày, `segment.ms` 1 ngày ([06.19 mục 1.3](19-alert-management.md)) |
 | `audit` | Mọi service có ghi kiểm toán, trừ Identity & Access; công cụ DLQ | Identity & Access | 7 ngày, `segment.ms` 1 ngày ([06.23 mục 8.2](23-danh-tinh-va-quan-tri.md#82-bản-tin-trên-topic-audit)) |
 
@@ -209,7 +211,7 @@ Lỗi một phần tử vẫn mang index gốc, `record_seq` và `event_id` đã
 | Windows 7045, `LabSvc` chạy `C:\Lab\a.exe` bằng SYSTEM | [Windows Service Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/extensions/windows/events/windows_service_activity.json) 201004, Create 1 | `ServiceName → win_service.name`, `ImagePath → win_service.cmd_line`, `AccountName → win_service.service_start_name`. Cần tên và ít nhất một chi tiết thực thi/tài khoản. `metadata.extensions=[{"name":"win","uid":"2","version":"1.4.0"}]`, `edr.windows_event_id=7045`. |
 | [Windows 4698](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4698), An tạo `LabJob` chạy `C:\Lab\a.exe` bằng SYSTEM | Scheduled Job Activity 1006, Create 1 | `TaskName → job.name`, `Exec/Command → job.file.path`, dòng lệnh đầy đủ nếu có vào `job.cmd_line` (mặc định dùng đường dẫn thực thi). `Subject → job.user` và `actor.user` khi có tên hoặc SID. Thiếu Subject thì bỏ `job.user` và `actor`. `Principal → edr.run_as`; OCSF 1.4.0 không có trường riêng cho tài khoản chạy tác vụ. `edr.windows_event_id=4698`. |
 | Cảnh báo tại Máy `A1` trên ALERT | Detection Finding 2004, Create 1 | `uid → finding_info.uid`, `detection_type → finding_info.types[]`, `severity_id → severity_id` (0–6), `is_alert=true`. Có ít nhất tệp hoặc PID trong `evidences[]`. Profile `security_control` giữ `(action_id, disposition_id)`: chưa biết (0,0), quan sát (3,15), chặn (2,2), cách ly (2,3), xoá (4,5). |
-| `ScanReport` S1 hoàn tất, 12 tệp, 1 phát hiện | Scan Activity 6007, Completed 2 | `scan.uid=S1`, `num_files=12`, `num_detections=1`. Từ Phase 4 (chưa có mã): `source → scan.type_id` (lệnh 1, lịch 2, không biết 0), `command_id → command_uid` khi quét theo lệnh |
+| `ScanReport` S1 hoàn tất, 12 tệp, 1 phát hiện | Scan Activity 6007, Completed 2 | `scan.uid=S1`, `num_files=12`, `num_detections=1`. Từ Phase 4: `source → scan.type_id` (lệnh 1, lịch 2, không biết 0), `command_id → command_uid` khi quét theo lệnh |
 | `QuarantineEvent` Q1, cách ly, khôi phục hoặc xoá `a.txt` | File Remediation Activity 7002, Isolate 1, Restore 3 hoặc Evict 2 tương ứng | `file.name=a.txt`, `edr.item_id=Q1`, giữ kết quả từng thao tác |
 | `TamperEvent` T1, PID 81 can thiệp Agent | Detection Finding 2004, Create 1 | `finding_info.uid=T1`, `edr.tamper_type` và tiến trình gây ra. Phân biệt với cảnh báo tại máy bằng luồng SCAN; trang Sự kiện chưa tách được hai nguồn (việc mở 13). Chỉ tạo hồ sơ cảnh báo từ Phase 3. |
 
@@ -313,7 +315,7 @@ enum ScanSource {
 }
 ```
 
-Đối chiếu OCSF v1.4.0: [Scan Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/application/scan_activity.json) yêu cầu `scan`, lab đặt `scan.type_id=0` khi chưa biết nguồn kích hoạt. Từ Phase 4 (chưa có mã), quét theo lệnh là 1 (Manual) kèm `command_uid` là mã lệnh, quét theo lịch là 2 (Scheduled), còn báo cáo của Agent bản cũ vẫn là 0 ([LLD 9.3 mục 6.2](09-03-gui-xuong-agent.md#62-báo-cáo-quét)). Sau này thêm nguồn mới thì nâng Event normalize trước Agent, vì Vector coi số lạ là hỏng cả lô. [File Remediation Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/remediation/file_remediation_activity.json) yêu cầu `file` và kế thừa `command_uid` của Remediation Activity. Lab lấy `command_uid` từ mã thao tác Agent, `file.type_id=1` cho tệp thường, `status_id=1/2` theo kết quả. [Detection Finding](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/findings/detection_finding.json) dùng `finding_info.uid`, `status_id=1` (New); khi chỉ biết PID, giữ ở `edr.tamper_process_id` cùng `edr.tamper_type`. Chi tiết chỉ chiếu các trường đã định nghĩa cho tra cứu.
+Đối chiếu OCSF v1.4.0: [Scan Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/application/scan_activity.json) yêu cầu `scan`, lab đặt `scan.type_id=0` khi chưa biết nguồn kích hoạt. Từ Phase 4, quét theo lệnh là 1 (Manual) kèm `command_uid` là mã lệnh, quét theo lịch là 2 (Scheduled), còn báo cáo của Agent bản cũ vẫn là 0 ([LLD 9.3 mục 6.2](09-03-gui-xuong-agent.md#62-báo-cáo-quét)). Sau này thêm nguồn mới thì nâng Event normalize trước Agent, vì Vector coi số lạ là hỏng cả lô. [File Remediation Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/remediation/file_remediation_activity.json) yêu cầu `file` và kế thừa `command_uid` của Remediation Activity. Lab lấy `command_uid` từ mã thao tác Agent, `file.type_id=1` cho tệp thường, `status_id=1/2` theo kết quả. [Detection Finding](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/findings/detection_finding.json) dùng `finding_info.uid`, `status_id=1` (New); khi chỉ biết PID, giữ ở `edr.tamper_process_id` cùng `edr.tamper_type`. Chi tiết chỉ chiếu các trường đã định nghĩa cho tra cứu.
 
 ### Lỗi dữ liệu và phát lại
 
