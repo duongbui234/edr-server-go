@@ -20,6 +20,8 @@
 
 **Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt phần nhóm và policy, gồm chín điểm Đ11–Đ19 và bốn điều nêu dưới bảng ở mục 17.2. Dòng này giải quyết phần "chưa chốt" của dòng trên. Sửa theo: Trạng thái, mục 17.2, việc mở 4; các tài liệu ở mục 30. Chưa sửa theo: các khối Protobuf và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 14 và 16; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 25.
 
+**Thay đổi 26/12/2026** Ticket 14, 15, 19, 20 và 21, phần trang Nhóm của Console, không đổi quyết định nào ở mục 17; các điểm dưới đây là đề xuất của người viết, chờ người dùng xem ở PR Đợt 2. (1) Ở nhóm gốc, lựa chọn đầu của phần sửa lịch ghi "Chưa đặt lịch" thay cho "Kế thừa nhóm cha"; không có nó thì đặt lịch rồi không bỏ được. (2) **Xem bản mới** thay phần đang nhập bằng bản mới, và trang nói trước điều đó. Bấm lưu lại sau khi mất câu trả lời mà bản mới đúng bằng phần đang nhập thì trang báo đã có nội dung đó, không hỏi. (3) `GROUP_NOT_EMPTY` mang ba con số ở ngay thân lỗi, dạng số. (4) Trang Nhóm tự hỏi lại cả policy mỗi 30 giây, nên thấy thay đổi của người khác trước khi bấm lưu. (5) Administrator không thấy nhóm gốc là người giới hạn nhóm, nên không có nút sửa. Sửa theo: mục 23.3, 26. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -1886,7 +1888,7 @@ Các phản hồi còn lại:
 | 409 | `GROUP_NAME_CONFLICT` | Tên đang dùng ở nhóm khác |
 | 409 | `GROUP_CHANGED` | Nhóm vừa được đổi tên hoặc dời |
 | 409 | `GROUP_TOO_DEEP`, `GROUP_CYCLE`, `GROUP_LIMIT`, `GROUP_ROOT_FIXED` | Quá 5 tầng; dời vào chính nhánh của nó; quá trần nhóm (Đ18); đổi tên, dời hay xoá nhóm gốc |
-| 409 | `GROUP_NOT_EMPTY` | Còn Máy, nhóm con hoặc token còn hiệu lực; kèm ba con số |
+| 409 | `GROUP_NOT_EMPTY` | Còn Máy, nhóm con hoặc token còn hiệu lực; thân lỗi kèm ba số `machines`, `children`, `tokens` |
 | 409 | `APPROVAL_GROUP_CHANGED` | Duyệt cài lại khi Máy vừa được chuyển nhóm (mục 22.4) |
 | 409 | `POLICY_VERSION_CONFLICT` | Có người vừa lưu |
 | 409 | `POLICY_SECTION_LOCKED` | Nhóm phía trên đang khoá mục này |
@@ -1980,17 +1982,18 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy.
 
 ## 26. Trang của phần policy
 
-Người không có quyền sửa thấy cùng nội dung nhưng không có nút sửa nào.
+Người không có quyền sửa thấy cùng nội dung nhưng không có nút sửa nào. Phiên đăng nhập không cho biết phạm vi nhóm, nên Administrator không thấy nhóm gốc trong cây được coi là người giới hạn nhóm (Đ13).
 
 **Trang Nhóm** (`/groups`, `/groups/{id}`), thêm mục **Nhóm** trên thanh điều hướng cho cả ba vai trò.
 
 - Bên trái là cây: tên, tổng số Máy gồm cả nhóm con, dấu cho nhóm có policy riêng, số Máy lỗi và chậm nếu có. Bấm một con số thì sang trang Máy đã lọc đúng nhóm và trạng thái đó.
 - Bên phải là nhóm đang chọn, gồm phần **Lịch quét** và **Lịch sử**. Phần lịch luôn ghi lịch đang có hiệu lực và nguồn: "Quét nhanh, thứ Hai–thứ Sáu, 12:30, theo giờ của từng Máy. Kế thừa từ Kế toán."
-- Sửa lịch có ba lựa chọn: **Kế thừa nhóm cha**, **Không quét theo lịch**, **Đặt lịch riêng**. Ô **Khoá cho các nhóm bên dưới** đi kèm. Nhóm gốc không có lựa chọn đầu; bỏ lịch thì ghi "Chưa đặt lịch".
+- Sửa lịch có ba lựa chọn: **Kế thừa nhóm cha**, **Không quét theo lịch**, **Đặt lịch riêng**. Ô **Khoá cho các nhóm bên dưới** đi kèm. Ở nhóm gốc, lựa chọn đầu là **Chưa đặt lịch**, vì nó không có nhóm cha.
 - Nhóm phía trên đang khoá thì phần sửa tắt, ghi "Toàn tổ chức đang khoá lịch quét".
 - **Lưu** mở hộp xác nhận: "2 nhóm, 42 Máy sẽ đổi lịch. 3 Máy có Agent chưa hỗ trợ nên không đổi." Có nhóm mất giá trị thì liệt kê từng nhóm kèm lịch sẽ mất. Dời nhóm và quay về bản cũ dùng cùng hộp này.
-- Có người vừa lưu: "`lan` vừa lưu phiên bản 4 lúc 14:32. Thay đổi của bạn chưa được lưu." Phần đang nhập còn nguyên, kèm nút **Xem bản mới**. Danh sách mất giá trị vừa đổi thì hộp xác nhận hiện danh sách mới và hỏi lại.
+- Có người vừa lưu: "`lan` vừa lưu phiên bản 4 lúc 14:32. Thay đổi của bạn chưa được lưu." Phần đang nhập còn nguyên, kèm nút **Xem bản mới**; bấm nút này thì bản mới thay phần đang nhập. Danh sách mất giá trị vừa đổi thì hộp xác nhận hiện danh sách mới và hỏi lại.
 - **Lịch sử**: phiên bản, người, giờ, lý do ("Quay về bản 2", "Bị xoá vì Toàn tổ chức khoá"). Mở một dòng thì thấy lịch trước và sau, kèm nút **Quay về bản này**.
+- Phần **Tình trạng áp dụng** của nhóm đang chọn có số Máy ở từng trạng thái, gồm nhóm con; mỗi số dẫn sang trang Máy như ở cây.
 - Xoá nhóm chưa trống: "Còn 4 Máy, 1 nhóm con và 2 token còn hiệu lực", mỗi phần có liên kết tới chỗ xử lý.
 - Trống: chỉ có nhóm gốc thì hiện nút **Tạo nhóm**. Lỗi: giữ dữ liệu đã tải, báo lỗi và nút **Thử lại**.
 

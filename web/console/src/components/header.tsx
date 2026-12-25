@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Activity, ChevronDown, Fingerprint, KeyRound, List, ListChecks, LogOut, Monitor, Moon, ShieldAlert, SquareTerminal, Sun, UserRound } from "lucide-react";
+import { Activity, ChevronDown, Fingerprint, FolderTree, KeyRound, List, ListChecks, LogOut, Monitor, Moon, ShieldAlert, SquareTerminal, Sun, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
 import { adminRoutes } from "../admin-routes";
@@ -87,9 +87,9 @@ function AccountMenu({ role }: { role: Role }) {
         <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#27416c] text-[#d7e7ff]">
           <UserRound aria-hidden="true" size={15} />
         </span>
-        {/* Administrator có mười mục điều hướng: dưới 1600px, chữ vai trò làm menu rớt xuống dòng hai. Tên truy
+        {/* Administrator có mười một mục điều hướng: dưới 1624px, chữ vai trò làm menu rớt xuống dòng hai. Tên truy
             cập của nút và đầu menu vẫn nói vai trò. */}
-        <span className={`hidden text-[13px] ${role === "administrator" ? "min-[1600px]:inline" : "sm:inline"}`}>{roleLabels[role]}</span>
+        <span className={`hidden text-[13px] ${role === "administrator" ? "min-[1680px]:inline" : "sm:inline"}`}>{roleLabels[role]}</span>
         <ChevronDown aria-hidden="true" size={14} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -113,9 +113,9 @@ function AccountMenu({ role }: { role: Role }) {
 
 const navClass = "flex min-h-11 items-center gap-1.5 rounded-t-sm px-2 text-[13px] font-semibold text-header-muted hover:bg-white/10 hover:text-white aria-[current=page]:bg-white/8 aria-[current=page]:text-white aria-[current=page]:shadow-[inset_0_-3px_#5dacf9] sm:min-h-[62px]";
 
-// Administrator có mười mục: kèm icon thì thanh rớt hai dòng ở màn hẹp hơn 1440px với phông rộng như DejaVu Sans.
-// Icon chỉ để trang trí nên bỏ được; dưới 640px thanh vốn nằm nhiều dòng, giữ icon.
-const adminNavClass = `${navClass} sm:max-[1440px]:[&>svg]:hidden`;
+// Administrator có mười một mục. Với phông rộng như DejaVu Sans, thanh cần màn rộng 1512px mới đủ một dòng khi kèm icon,
+// và 1260px khi bỏ icon. Icon chỉ để trang trí nên bỏ được; dưới 640px thanh vốn nằm nhiều dòng, giữ icon.
+const adminNavClass = `${navClass} sm:max-[1536px]:[&>svg]:hidden`;
 
 export function Header() {
   const { session } = useAuth();
@@ -131,6 +131,7 @@ export function Header() {
           <NavLink to="/rules" className={itemClass}><ListChecks aria-hidden="true" size={16} />Luật</NavLink>
           <NavLink to="/ioc" className={itemClass}><Fingerprint aria-hidden="true" size={16} />IoC</NavLink>
           <NavLink to="/machines" className={itemClass}><Monitor aria-hidden="true" size={16} />Máy</NavLink>
+          <NavLink to="/groups" className={itemClass}><FolderTree aria-hidden="true" size={16} />Nhóm</NavLink>
           <NavLink to="/commands" className={itemClass}><SquareTerminal aria-hidden="true" size={16} />Lệnh</NavLink>
           <NavLink to="/events" className={itemClass}><List aria-hidden="true" size={16} />Sự kiện</NavLink>
           <NavLink to="/collection" className={itemClass}><Activity aria-hidden="true" size={16} />Tình trạng thu thập</NavLink>
