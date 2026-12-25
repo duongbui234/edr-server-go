@@ -94,6 +94,8 @@
 
 **Thay đổi 25/12/2026** Ticket 08 của Phase 4, người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 1. (1) `Login` và `GetSession` trả thêm `username`, để nút "Của tôi" ở trang Lệnh ghi được tên người xem lên địa chỉ. Trường này chỉ để hiển thị và lọc, không cấp quyền; Identity & Access bản cũ không trả thì API là chuỗi rỗng và Console ẩn nút. Sửa theo: khối Protobuf mục 3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
 
+**Thay đổi 25/12/2026** Theo [LLD 9.3 phần nhóm và policy](09-03-gui-xuong-agent.md#phần-hai--nhóm-và-policy) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Chốt tên năm quyền: `groups.read`, `groups.write`, `policies.read`, `policies.write`, `machines.move`; `groups.read` mở thêm cho SOC Analyst và Read-only (Đ12). Sửa theo: mục 1.2. (2) Phạm vi nhóm không tự gồm nhóm con; sửa cây và policy cần phạm vi toàn bộ (Đ13). Sửa theo: mục 1.2. (3) Các tuyến nhóm, policy, chuyển Máy và `group_id` khi tìm, xuất sự kiện. Sửa theo: mục 3 ("Phần bổ sung Phase 4"). Chưa sửa theo: bảng RPC ở mục 1.1, khối Protobuf Event Search ở mục 3 và OpenAPI nháp, đổi cùng mã ở ticket 14–16, 18, 19 và 21–23 của Phase 4.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -140,7 +142,7 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Xem cấu hình bảo mật | `security_policy.read` | Có | Không | Không |
 | Sửa cấu hình bảo mật | `security_policy.write` | Có | Không | Không |
 | Xem danh sách Máy, chi tiết, lịch sử bản cài và trạng thái mã gỡ | `machines.read` | Có | Có | Có |
-| Xem nhóm từ màn hình quản trị nhóm | `groups.read` | Có | Không | Không |
+| Xem cây nhóm và danh sách nhóm. SOC Analyst và Read-only có quyền này từ Đợt 2 của Phase 4 (chưa có mã), trước đó chỉ Administrator | `groups.read` | Có | Có | Có |
 | Tạo nhóm | `groups.write` | Có | Không | Không |
 | Liệt kê token | `tokens.read` | Có | Không | Không |
 | Cấp hoặc thu hồi token | `tokens.write` | Có | Không | Không |
@@ -172,7 +174,9 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 4 · Huỷ đăng ký | `agents.unenroll` | Có | Không | Không |
 | Phase 4 · Lấy mã gỡ, cấp lại bí mật mã gỡ | `uninstall_codes.write` | Có | Không | Không |
 
-Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên `commands.read` và `commands.write` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ1). Ai có `commands.write` thì huỷ được cả lệnh của người khác, miễn Máy nằm trong phạm vi nhóm của mình. Tên các hành động còn lại của Phase 4 là đề xuất của người viết, chưa chốt, xem lại ở LLD của từng đợt.
+Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên `commands.read` và `commands.write` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ1). Ai có `commands.write` thì huỷ được cả lệnh của người khác, miễn Máy nằm trong phạm vi nhóm của mình. Tên `groups.read`, `groups.write`, `policies.read`, `policies.write` và `machines.move` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 17.2](09-03-gui-xuong-agent.md#172-các-điểm-duyệt-cùng-phần-này) Đ12). Tên các hành động còn lại của Phase 4 (tệp cách ly, huỷ đăng ký, mã gỡ) là đề xuất của người viết, chưa chốt, xem lại ở LLD của từng đợt.
+
+**Phạm vi nhóm với cây nhóm** **đã chốt** (người dùng, 25/12/2026, LLD 9.3 Đ13; chưa có mã). Được cấp một nhóm **không** có nghĩa là được cấp nhóm con của nó: người có "Kế toán" chưa thấy "Kế toán kho". `groups.write` và `policies.write` chỉ dùng được khi tài khoản có phạm vi toàn bộ. `machines.move` cần có cả nhóm cũ lẫn nhóm mới. Lọc theo nhóm cha chỉ gồm những nhóm con mà người xem được cấp.
 
 Tên hành động Phase 2 là đề xuất cho hợp đồng. Quyền đọc chỉ có hiệu lực trong phạm vi nhóm được cấp. Tài khoản vận hành DLQ là danh tính riêng trên bus theo [06.4 mục 1](04-luoc-do-su-kien.md).
 
@@ -282,6 +286,27 @@ Bốn tuyến lệnh theo [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest),
 `GET /machines/{machine_id}` có thêm hai trường: `supports_scan` (phiên gần nhất của Agent hiện hành có khai nhận lệnh quét, ticket 03) và `last_scan` (lần quét gần nhất, `null` khi chưa có báo cáo, ticket 04).
 
 Mã lỗi mới: `COMMAND_TOO_MANY_TARGETS` (400); `COMMAND_BATCH_CONFLICT`, `COMMAND_ALREADY_SENT`, `COMMAND_ENDED` (409). Khi nào trả mã nào: [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest).
+
+**Nhóm và policy** (Đợt 2) theo [LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest), đã duyệt (người dùng, 25/12/2026). **Chưa có mã**; cột cuối ghi ticket làm tuyến đó. Mọi tuyến `POST` và `PUT` có CSRF.
+
+| Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn | Ticket |
+| --- | --- | --- | --- |
+| `GET /agent-groups/tree` | `groups.read` | Cây nhóm trong phạm vi, số Máy theo trạng thái áp dụng, và tên các nhóm xoá trong 400 ngày gần nhất. Tối đa 2.000 nhóm. | 14, 18 |
+| `POST /agent-groups` | `groups.write` | Như hiện nay, thêm `parent_id` tuỳ chọn; bỏ trống là nhóm gốc. | 14 |
+| `POST /agent-groups/{group_id}/rename` | `groups.write` | Đổi tên, trả nhóm sau khi đổi. Mang `expected_revision`. | 14 |
+| `POST /agent-groups/{group_id}/move` | `groups.write` | Dời cả nhánh, trả nhóm và `impact`. `dry_run` thì chỉ tính ảnh hưởng. | 21 |
+| `POST /agent-groups/{group_id}/delete` | `groups.write` | Xoá nhóm trống, trả 204. | 21 |
+| `GET /agent-groups/{group_id}/policy` | `policies.read` | Giá trị riêng, giá trị có hiệu lực kèm nhóm nguồn, phiên bản. | 15 |
+| `PUT /agent-groups/{group_id}/policy` | `policies.write` | Lưu, khoá hoặc mở khoá. Mang `expected_version`; trả `version` và `impact`. `dry_run` thì chưa lưu. | 15, 20 |
+| `GET /agent-groups/{group_id}/policy/versions` | `policies.read` | Một trang lịch sử, mới nhất trước, 1–100 bản, mặc định 50. | 19 |
+| `GET /agent-groups/{group_id}/policy/versions/{version}` | `policies.read` | Một phiên bản và bản ngay trước nó. | 19 |
+| `POST /agent-groups/{group_id}/policy/versions/{version}/restore` | `policies.write` | Quay về bản cũ. Xem trước, xác nhận và trả về như `PUT`. | 19 |
+| `POST /machines/move` | `machines.move` | Chuyển 1–100 Máy sang một nhóm. Trả 200 với một kết quả cho mỗi Máy: `moved`, `unchanged`, `conflict`, `ended` hoặc `out_of_scope`. | 22 |
+| `POST /events/search`, `POST /events/exports` | Như hiện nay | Thân nhận thêm `group_id` tuỳ chọn, gồm cả nhóm con; việc xuất trả lại `group_id` ([LLD 9.9 mục 5.4](09-09-tra-cuu-nang-cao.md#54-lọc-theo-nhóm-máy)). | 23 |
+
+`GET /machines` nhận thêm `policy_state` (`applied`, `pending`, `failed`, `unsupported`) và `policy_slow=true`; mỗi Máy có thêm hai trường đó (ticket 16, 18). `GET /machines/{machine_id}` thêm `policy`, tình trạng từng mục (ticket 16). `GET /agent-groups` mở cho cả ba vai trò và bỏ nhóm đã xoá (ticket 14). `group_id` ở `GET /machines`, `GET /commands` và `GET /alerts` gồm cả nhóm con (ticket 23).
+
+Mã lỗi mới, đều 409: `GROUP_CHANGED`, `GROUP_TOO_DEEP`, `GROUP_CYCLE`, `GROUP_LIMIT`, `GROUP_ROOT_FIXED`, `GROUP_NOT_EMPTY`, `APPROVAL_GROUP_CHANGED`, `POLICY_SECTION_LOCKED`, `POLICY_IMPACT_CHANGED`. `GROUP_NAME_CONFLICT` đã có. `POLICY_VERSION_CONFLICT` dùng chung tên với cấu hình bảo mật; tuyến cho biết là policy nào. Khi nào trả mã nào: [LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest).
 
 ### Protobuf: API Gateway ↔ Event Search
 

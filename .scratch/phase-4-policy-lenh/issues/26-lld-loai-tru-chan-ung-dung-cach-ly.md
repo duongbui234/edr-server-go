@@ -9,6 +9,7 @@
 - [ ] Có quy tắc so đường dẫn Windows: hoa thường, dấu gạch chéo, tên ngắn 8.3, đường dẫn mạng, và thư mục có bao gồm thư mục con hay không.
 - [ ] Có hợp đồng của sự kiện cách ly thêm trường, bản kê, lệnh khôi phục và ngoại lệ tệp; Agent bản cũ vẫn gửi được.
 - [ ] Chốt điểm (c) ở mục Further Notes của spec: bản kê lớn hơn trần của một bản ghi thì chia thế nào, và mất một phần thì xử lý ra sao.
+- [ ] Chốt việc mở 5 của [LLD 9.3](../../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md): cỡ một lần gửi policy khi có thêm hai danh sách, 500 mục đường dẫn dài có thể tới vài trăm KiB trong một frame.
 - [ ] Nêu rõ thứ tự ưu tiên giữa loại trừ quét, ngoại lệ tệp và chặn ứng dụng.
 - [ ] Chốt tên các quyền về tệp cách ly đang là đề xuất ở [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2.
 - [ ] Đạt mọi điều kiện "Xong khi" ở bước 1–5 của [hướng dẫn viết LLD](../../../docs/agents/lld-guide.md).
