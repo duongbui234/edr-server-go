@@ -88,6 +88,10 @@ func (s *State) NewQueue(ctx context.Context) (int64, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit hàng đợi mới: %w", err)
 	}
+	// Sự kiện cách ly chưa Ack vừa mất theo hàng đợi cũ: lệnh session đang chạy
+	// phải gửi lại bản kê (LLD 9.4 mục 7 bước 2). Tiến trình khởi động lại thì
+	// luôn gửi, nên không cần nhớ trên đĩa.
+	s.renewed.Store(true)
 	return dropped, nil
 }
 
@@ -220,7 +224,7 @@ func (s *State) enqueueAccepted(ctx context.Context, stream uplinkv1.Stream, ite
 		return 0, 0, fmt.Errorf("mở giao dịch hàng đợi: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if first, last, err = s.enqueueTx(ctx, tx, stream, items, needed); err != nil {
+	if first, last, err = s.enqueueTx(ctx, tx, stream, streamVersion, items, needed); err != nil {
 		var full *QueueFullError
 		if !errors.As(err, &full) {
 			return 0, 0, err
@@ -245,16 +249,18 @@ func (s *State) enqueueAccepted(ctx context.Context, stream uplinkv1.Stream, ite
 // tx của phía gọi. Sổ lệnh dùng nó để ghi trạng thái và ảnh chụp cùng lúc.
 //
 // Tham số:
-//   - ctx:    huỷ thì bỏ lần ghi.
-//   - tx:     giao dịch của phía gọi; phía gọi commit hay rollback.
-//   - stream: luồng của bản ghi.
-//   - items:  bản ghi đã qua kiểm cỡ, khác rỗng.
-//   - needed: tổng payload của items.
+//   - ctx:     huỷ thì bỏ lần ghi.
+//   - tx:      giao dịch của phía gọi; phía gọi commit hay rollback.
+//   - stream:  luồng của bản ghi.
+//   - version: payload_version của lô phải mang bản ghi; streamVersion là phiên
+//     bản thường của luồng.
+//   - items:   bản ghi đã qua kiểm cỡ, khác rỗng.
+//   - needed:  tổng payload của items.
 //
 // Trả số đầu và số cuối đã cấp; *QueueFullError (chưa điền Stream, Rejected)
 // khi không bỏ được đủ telemetry, lúc đó chưa bỏ bản nào và chưa cấp số nào;
 // lỗi khi hàng đợi đứt dãy hoặc ghi tệp lỗi.
-func (s *State) enqueueTx(ctx context.Context, tx *sql.Tx, stream uplinkv1.Stream, items [][]byte, needed int64) (first, last int64, err error) {
+func (s *State) enqueueTx(ctx context.Context, tx *sql.Tx, stream uplinkv1.Stream, version uint32, items [][]byte, needed int64) (first, last int64, err error) {
 	if last, err = lastSeq(ctx, tx, stream); err != nil {
 		return 0, 0, err
 	}
@@ -266,8 +272,8 @@ func (s *State) enqueueTx(ctx context.Context, tx *sql.Tx, stream uplinkv1.Strea
 	enqueuedAt := s.clock.Now().UnixMilli()
 	for _, item := range items {
 		last++
-		if _, err := tx.ExecContext(ctx, `INSERT INTO queue_record (stream, seq, item, enqueued_at_ms) VALUES (?, ?, ?, ?)`,
-			int(stream), last, item, enqueuedAt); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO queue_record (stream, seq, item, enqueued_at_ms, payload_version) VALUES (?, ?, ?, ?, ?)`,
+			int(stream), last, item, enqueuedAt, version); err != nil {
 			return 0, 0, fmt.Errorf("lưu bản ghi: %w", err)
 		}
 	}
@@ -277,8 +283,21 @@ func (s *State) enqueueTx(ctx context.Context, tx *sql.Tx, stream uplinkv1.Strea
 	return first, last, nil
 }
 
+// streamVersion ở queue_record.payload_version nghĩa là bản ghi đi trong lô có
+// phiên bản thường của luồng, do bên gửi biết. Chỉ bản kê cách ly ghi số khác.
+const streamVersion uint32 = 0
+
+// queuedBatch là một lô sắp gửi, đọc từ hàng đợi.
+type queuedBatch struct {
+	first   int64    // Số của bản ghi đầu; 0 khi hàng đợi rỗng.
+	version uint32   // payload_version chung của mọi bản ghi trong lô; streamVersion là phiên bản thường.
+	items   [][]byte // Bản ghi, theo thứ tự số.
+}
+
 // pending đọc lô kế tiếp của luồng: các bản ghi chưa nhận Ack đầu hàng đợi,
-// theo thứ tự số, trong hai trần của một lô (kế hoạch Q12).
+// theo thứ tự số, trong hai trần của một lô (kế hoạch Q12). Bản ghi khác
+// payload_version mở lô mới: Gateway đọc cả lô theo một phiên bản, nên bản kê
+// cách ly không bao giờ chung lô với sự kiện khác (LLD 9.4 mục 8.1).
 //
 // Tham số:
 //   - ctx:      huỷ thì bỏ lần đọc.
@@ -287,47 +306,50 @@ func (s *State) enqueueTx(ctx context.Context, tx *sql.Tx, stream uplinkv1.Strea
 //   - maxBytes: độ dài payload tối đa của lô, tính cả tag và độ dài bao
 //     ngoài từng phần tử (uplinkcontract.MaxBatchPayloadBytes).
 //
-// Trả số của bản ghi đầu và các bản ghi; (0, nil) khi hàng đợi rỗng. Bản ghi
+// Trả lô; lô không có bản ghi nào khi hàng đợi rỗng. Bản ghi
 // đầu luôn được lấy, kể cả khi riêng nó đã vượt maxBytes (tệp trạng thái có
 // từ trước khi Enqueue kiểm cỡ): Gateway sẽ từ chối lô đó bằng INVALID_BATCH
 // và luồng dừng để đối soát, thay vì kẹt mãi ở một lô rỗng.
-func (s *State) pending(ctx context.Context, stream uplinkv1.Stream, limit, maxBytes int) (int64, [][]byte, error) {
+func (s *State) pending(ctx context.Context, stream uplinkv1.Stream, limit, maxBytes int) (queuedBatch, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT seq, item FROM queue_record WHERE stream = ? ORDER BY seq LIMIT ?`, int(stream), limit)
+		`SELECT seq, item, payload_version FROM queue_record WHERE stream = ? ORDER BY seq LIMIT ?`, int(stream), limit)
 	if err != nil {
-		return 0, nil, fmt.Errorf("đọc hàng đợi: %w", err)
+		return queuedBatch{}, fmt.Errorf("đọc hàng đợi: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var (
-		first int64
-		items [][]byte
-		size  int // Độ dài payload nếu ghép items hiện có thành một lô.
+		batch queuedBatch
+		size  int // Độ dài payload nếu ghép các bản ghi hiện có thành một lô.
 	)
 	for rows.Next() {
 		var (
-			seq  int64
-			item []byte
+			seq     int64
+			item    []byte
+			version uint32
 		)
-		if err := rows.Scan(&seq, &item); err != nil {
-			return 0, nil, fmt.Errorf("đọc bản ghi: %w", err)
+		if err := rows.Scan(&seq, &item, &version); err != nil {
+			return queuedBatch{}, fmt.Errorf("đọc bản ghi: %w", err)
 		}
-		if first == 0 {
-			first = seq
+		if batch.first == 0 {
+			batch.first, batch.version = seq, version
 		}
 		// Bản ghi đã nhận Ack bị xoá theo dãy, nên số còn lại phải liền mạch.
-		if seq != first+int64(len(items)) {
-			return 0, nil, fmt.Errorf("hàng đợi luồng %s đứt dãy ở số %d", stream, seq)
+		if seq != batch.first+int64(len(batch.items)) {
+			return queuedBatch{}, fmt.Errorf("hàng đợi luồng %s đứt dãy ở số %d", stream, seq)
+		}
+		if version != batch.version {
+			break
 		}
 		// Thêm bản ghi này mà vượt trần byte thì lô dừng ở bản trước; bản
 		// này mở lô sau. Không bao giờ dừng ở lô rỗng.
 		framed := elementPayloadSize(item)
-		if len(items) > 0 && size+framed > maxBytes {
+		if len(batch.items) > 0 && size+framed > maxBytes {
 			break
 		}
 		size += framed
-		items = append(items, item)
+		batch.items = append(batch.items, item)
 	}
-	return first, items, rows.Err()
+	return batch, rows.Err()
 }
 
 // ack ghi mốc server đã nhận và bỏ các bản ghi tới mốc khỏi hàng đợi (06.1:

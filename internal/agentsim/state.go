@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/pressly/goose/v3"
@@ -43,6 +44,8 @@ type State struct {
 	// nhiều lần xếp hàng dồn lại chỉ cần một tín hiệu, và Enqueue không bao
 	// giờ phải chờ khi không có Hold nào nghe.
 	queued chan struct{}
+	// renewed: NewQueue vừa tạo hàng đợi mới mà bản kê cách ly chưa được xếp lại.
+	renewed atomic.Bool
 }
 
 // OpenState mở (tạo nếu chưa có) tệp trạng thái ở path và chạy migration.
@@ -70,7 +73,12 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 	//     DELETE nhiều dòng có trigger trong giao dịch khi hàng đợi đầy) nằm
 	//     trong bộ nhớ. Container lab chạy read_only, không có thư mục tạm
 	//     ghi được; thiếu pragma này SQLite báo "disk I/O error (6410)".
+	// _txlock=immediate: giao dịch lấy khoá ghi ngay từ đầu. Các lệnh disk-put,
+	// run-program… ghi vào cùng tệp từ tiến trình khác trong lúc lệnh session đang
+	// chạy; giao dịch đọc trước rồi mới ghi mà gặp bên kia chen vào giữa thì SQLite
+	// báo khoá ngay, không chờ busy_timeout, và lệnh session dừng vì lỗi đó.
 	q := url.Values{}
+	q.Set("_txlock", "immediate")
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(FULL)")
 	q.Add("_pragma", "busy_timeout(5000)")

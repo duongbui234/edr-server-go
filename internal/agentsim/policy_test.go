@@ -485,9 +485,11 @@ func TestPolicyDropsOneReport(t *testing.T) {
 	require.NoError(t, receive(t, done))
 }
 
-// Nhận policy mà không có bộ quét là cấu hình sai: báo ngay thay vì âm thầm bỏ lịch.
+// Nhận policy mà không có bộ quét, hay có khu cách ly mà không nhận danh sách ngoại lệ, là cấu hình sai: báo ngay thay vì
+// âm thầm bỏ việc.
 func TestHoldRefusesPolicyWithoutScanner(t *testing.T) {
 	require.ErrorContains(t, Hold(t.Context(), Config{Policy: &PolicySupport{}}, Identity{}, nil, nil), "Config.Commands")
+	require.ErrorContains(t, Hold(t.Context(), Config{Commands: &CommandSupport{}, Files: &FileSupport{}}, Identity{}, nil, nil), "Config.Policy")
 }
 
 // Lệnh session đi trọn đường từ biến môi trường tới dòng cho script đọc: khai hỗ trợ, áp bản server đẩy và in
@@ -495,9 +497,9 @@ func TestHoldRefusesPolicyWithoutScanner(t *testing.T) {
 func TestSessionCommandReportsPolicy(t *testing.T) {
 	content := scheduleContent(t, "12:30", weekdays)
 	for _, tt := range []struct {
-		name, commands string
-		supported      int // Số mục Agent khai trong Hello.
-	}{{"mặc định", "on", 1}, {"Agent bản cũ", "off", 0}} {
+		name, commands, files string
+		supported             int // Số mục Agent khai trong Hello.
+	}{{"mặc định", "on", "on", 4}, {"Agent Đợt 2", "on", "off", 1}, {"Agent bản cũ", "off", "on", 0}} {
 		t.Run(tt.name, func(t *testing.T) {
 			g := newSessionGateway(t, nil)
 			hellos, reports := make(chan *uplinkv1.Hello, 1), make(chan *uplinkv1.PolicyReport, 1)
@@ -527,6 +529,7 @@ func TestSessionCommandReportsPolicy(t *testing.T) {
 			t.Setenv("EDR_AGENT_SIM_ENROLL_TOKEN", "edrenr_token-test-agentsim")
 			t.Setenv("EDR_AGENT_SIM_SUPPORTS_UNINSTALL_SECRET", "false")
 			t.Setenv("EDR_AGENT_SIM_COMMANDS", tt.commands)
+			t.Setenv("EDR_AGENT_SIM_FILES", tt.files)
 
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

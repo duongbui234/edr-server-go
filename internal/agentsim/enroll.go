@@ -109,6 +109,10 @@ type Config struct {
 	// chỉ nhận và báo cáo, không quét. Các lệnh gửi một lần luôn khai là chưa
 	// hỗ trợ, như với Commands.
 	Policy *PolicySupport
+	// Files: đĩa giả, khu cách ly, loại trừ quét, chặn ứng dụng và khôi phục tệp
+	// (LLD 9.4). nil là Agent Đợt 2: không khai ba mục policy đó và lệnh khôi
+	// phục, không gửi bản kê. Cần Commands và Policy đi kèm.
+	Files *FileSupport
 
 	// runner: bên làm lệnh mà Hold gắn vào các phiên của nó; nil ở nơi khác.
 	runner *commandRunner

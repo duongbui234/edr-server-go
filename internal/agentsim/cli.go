@@ -89,6 +89,31 @@ type CLIConfig struct {
 	// độ lệch bất kỳ nên lab đưa Máy tới sát giờ hẹn mà không phải chờ (xem chú
 	// thích của Main).
 	Timezone MachineZone `env:"EDR_AGENT_SIM_TIMEZONE"`
+	// PolicyFail: vai lỗi của từng mục khi lệnh session nhận policy, ví dụ
+	// "app_blocks:engine,file_exceptions:storage" (PolicyFailures). Mục không có
+	// tên thì theo Policy.
+	PolicyFail PolicyFailures `env:"EDR_AGENT_SIM_POLICY_FAIL"`
+	// Files: vai của lệnh session về tệp, một trong các hằng FileMode. Cần cả
+	// Commands và Policy; một trong hai là off thì máy cũng như off ở đây.
+	Files FileMode `env:"EDR_AGENT_SIM_FILES" envDefault:"on"`
+	// FilesCrashAt: lệnh session thoát mã 3 ngay ở mốc này của việc cách ly hay
+	// khôi phục (FileStep), như Agent bị giết. Rỗng thì không.
+	FilesCrashAt FileStep `env:"EDR_AGENT_SIM_FILES_CRASH_AT"`
+	// FilePath: tệp hoặc thư mục mà các lệnh disk-put, disk-link, disk-remove,
+	// open-file và run-program làm việc với, dạng `C:\KeToan\bin\hoadon.dll`.
+	FilePath string `env:"EDR_AGENT_SIM_FILE_PATH"`
+	// FileContent, FileDetection, FileOwner, FileACL, FileLocked: tệp mà disk-put
+	// đặt (xem DiskFile). Hai Máy đặt cùng FileContent và FileDetection thì có tệp
+	// cùng mã băm.
+	FileContent   string `env:"EDR_AGENT_SIM_FILE_CONTENT"`
+	FileDetection string `env:"EDR_AGENT_SIM_FILE_DETECTION"`
+	FileOwner     string `env:"EDR_AGENT_SIM_FILE_OWNER"`
+	FileACL       string `env:"EDR_AGENT_SIM_FILE_ACL"`
+	FileLocked    bool   `env:"EDR_AGENT_SIM_FILE_LOCKED"`
+	// LinkTarget: đích của liên kết mà disk-link tạo.
+	LinkTarget string `env:"EDR_AGENT_SIM_LINK_TARGET"`
+	// RunTimes: số lần run-program chạy chương trình, liền nhau. Phải dương.
+	RunTimes int `env:"EDR_AGENT_SIM_RUN_TIMES" envDefault:"1"`
 }
 
 // Lệnh con của edr-agent-sim.
@@ -119,9 +144,23 @@ const (
 	cmdRunFile = "run-file"
 	// cmdPolicyState: in policy và kỳ quét đang lưu trên đĩa, không nối Gateway.
 	cmdPolicyState = "policy-state"
+	// cmdPolicyLists: in ba danh sách policy về tệp đang lưu trên đĩa.
+	cmdPolicyLists = "policy-lists"
+	// cmdDiskPut, cmdDiskLink, cmdDiskRemove, cmdDiskList: sửa và xem đĩa giả.
+	cmdDiskPut    = "disk-put"
+	cmdDiskLink   = "disk-link"
+	cmdDiskRemove = "disk-remove"
+	cmdDiskList   = "disk-list"
+	// cmdQuarantineList: in sổ cách ly.
+	cmdQuarantineList = "quarantine-list"
+	// cmdOpenFile, cmdRunProgram: mở hoặc chạy một tệp qua lệnh session đang chạy.
+	cmdOpenFile   = "open-file"
+	cmdRunProgram = "run-program"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
-		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdRunFile + " | " + cmdPolicyState + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
+		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdRunFile + " | " + cmdPolicyState + " | " + cmdPolicyLists +
+		" | " + cmdDiskPut + " | " + cmdDiskLink + " | " + cmdDiskRemove + " | " + cmdDiskList + " | " + cmdQuarantineList +
+		" | " + cmdOpenFile + " | " + cmdRunProgram + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -153,6 +192,15 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdCertutil:     runCertutilCommand,
 	cmdRunFile:      runRunFileCommand,
 	cmdPolicyState:  runPolicyStateCommand,
+
+	cmdPolicyLists:    runPolicyListsCommand,
+	cmdDiskPut:        runDiskPutCommand,
+	cmdDiskLink:       runDiskLinkCommand,
+	cmdDiskRemove:     runDiskRemoveCommand,
+	cmdDiskList:       runDiskListCommand,
+	cmdQuarantineList: runQuarantineListCommand,
+	cmdOpenFile:       runOpenFileCommand,
+	cmdRunProgram:     runProgramCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -192,6 +240,10 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         in policy và kỳ quét đang lưu trên đĩa, không nối Gateway. Chạy khi
 //	         lệnh session trên cùng tệp đã dừng, ví dụ sau khi đóng vai chết giữa
 //	         lúc áp, để biết Agent còn bản cũ hay đã là bản mới.
+//	policy-lists, disk-put, disk-link, disk-remove, disk-list,
+//	quarantine-list, open-file, run-program
+//	         đĩa giả và khu cách ly của Máy; xem "Tệp, cách ly và chặn ứng
+//	         dụng" dưới đây. Không nối Gateway.
 //	load-enroll
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
@@ -234,6 +286,41 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //
 // EDR_AGENT_SIM_SCAN_DURATION kéo dài lần quét, để kịp gửi lệnh vào lúc lịch
 // đang chạy hay dừng Agent giữa lúc quét.
+//
+// EDR_AGENT_SIM_POLICY_FAIL làm riêng từng mục lỗi, ví dụ "app_blocks:engine";
+// tên mục là scan_schedule, scan_exclusions, app_blocks, file_exceptions, lý do là
+// storage, engine, invalid_content.
+//
+// # Tệp, cách ly và chặn ứng dụng (LLD 9.4)
+//
+// Máy giả lập có một đĩa giả nằm trong tệp trạng thái. Đĩa trống thì lần quét báo
+// số liệu cố định (48.213 tệp, 1 phát hiện LabScanDetection). Đã có tệp thì mỗi lần
+// quét kiểm từng tệp, cách ly tệp có EDR_AGENT_SIM_FILE_DETECTION, và báo số phát hiện
+// thật.
+//
+// Các lệnh dưới đây chạy được cả khi lệnh session đang chạy trên cùng tệp trạng thái,
+// và in JSON, mỗi kết quả một dòng:
+//
+//	disk-put         đặt hoặc ghi đè tệp EDR_AGENT_SIM_FILE_PATH với
+//	                 EDR_AGENT_SIM_FILE_CONTENT, _DETECTION, _OWNER, _ACL, _LOCKED
+//	disk-link        thay EDR_AGENT_SIM_FILE_PATH (và mọi thứ trong nó) bằng một
+//	                 liên kết tới EDR_AGENT_SIM_LINK_TARGET
+//	disk-remove      xoá EDR_AGENT_SIM_FILE_PATH, cùng mọi thứ bên trong
+//	disk-list        liệt kê đĩa giả (mảng DiskEntry)
+//	quarantine-list  liệt kê sổ cách ly (mảng QuarantinedFile)
+//	policy-lists     ba danh sách đang dùng (PolicyList theo tên mục)
+//	open-file        mở EDR_AGENT_SIM_FILE_PATH để đọc (FileAccess)
+//	run-program      chạy EDR_AGENT_SIM_FILE_PATH, EDR_AGENT_SIM_RUN_TIMES lần
+//
+// open-file và run-program cần một lệnh session đang chạy: nó đếm số lần thử trong
+// phút của chặn ứng dụng, nên chính nó phải làm. Quá 30 giây không ai trả lời thì lệnh
+// lỗi.
+//
+// EDR_AGENT_SIM_FILES chọn vai của lệnh session: on (mặc định), off (Agent Đợt 2) hoặc
+// fail-restore (mọi lần khôi phục báo Lỗi, lý do storage).
+// EDR_AGENT_SIM_FILES_CRASH_AT dừng tiến trình với mã 3 ở một mốc, ví dụ
+// isolate-moved hay restore-renamed (hằng FileStep); chạy lại không đặt biến này để
+// xem Agent làm tiếp.
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng.
@@ -296,6 +383,21 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	if cfg.Commands == CommandsOff && cfg.Policy != PolicyOn && cfg.Policy != PolicyOff {
 		return fmt.Errorf("EDR_AGENT_SIM_POLICY = %s cần EDR_AGENT_SIM_COMMANDS khác off: Agent bản cũ không nhận policy", cfg.Policy)
+	}
+	// Agent không nhận policy thì cũng không có danh sách ngoại lệ, nên không có phần về tệp. Vai mặc định khi đó âm
+	// thầm thành off; vai người chạy cố ý đặt thì báo lỗi.
+	noPolicy := cfg.Commands == CommandsOff || cfg.Policy == PolicyOff
+	if noPolicy && len(cfg.PolicyFail) > 0 {
+		return errors.New("EDR_AGENT_SIM_POLICY_FAIL cần Agent nhận policy: EDR_AGENT_SIM_COMMANDS và EDR_AGENT_SIM_POLICY khác off")
+	}
+	if noPolicy && cfg.Files != FilesOn && cfg.Files != FilesOff {
+		return fmt.Errorf("EDR_AGENT_SIM_FILES = %s cần EDR_AGENT_SIM_COMMANDS và EDR_AGENT_SIM_POLICY khác off", cfg.Files)
+	}
+	if (noPolicy || cfg.Files == FilesOff) && cfg.FilesCrashAt != "" {
+		return fmt.Errorf("EDR_AGENT_SIM_FILES_CRASH_AT = %s cần Agent có khu cách ly: EDR_AGENT_SIM_FILES khác off", cfg.FilesCrashAt)
+	}
+	if cfg.RunTimes <= 0 {
+		return fmt.Errorf("EDR_AGENT_SIM_RUN_TIMES = %d, phải dương", cfg.RunTimes)
 	}
 	// Trần hàng đợi 0 hay âm cũng không có nghĩa "không giới hạn".
 	if cfg.QueueLimitBytes <= 0 {
@@ -374,9 +476,13 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 	cfg.Commands = SimulatedScan(env.cfg.Commands, env.cfg.ScanDuration, cfg.clock(), env.st)
 	// Dòng session in từ vòng gửi, dòng policy và schedule in từ hai goroutine khác.
 	out := &lineWriter{w: env.stdout}
+	crash := func() { os.Exit(crashExitCode) } // Thoát thẳng, không dọn gì: đúng như tiến trình bị giết.
 	if cfg.Commands != nil {
-		// Thoát thẳng, không dọn gì: đúng như tiến trình bị giết.
-		cfg.Policy = SimulatedPolicy(env.cfg.Policy, env.cfg.Timezone.location(), out, func() { os.Exit(crashExitCode) })
+		cfg.Policy = SimulatedPolicy(env.cfg.Policy, env.cfg.Timezone.location(), out, crash)
+	}
+	if cfg.Policy != nil {
+		env.cfg.PolicyFail.apply(cfg.Policy)
+		cfg.Files = SimulatedFiles(env.cfg.Files, env.cfg.FilesCrashAt, crash)
 	}
 	return Hold(ctx, cfg, id, env.st, func(r DeliverReport) error {
 		_, err := fmt.Fprintf(out, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, r.Flush.Acked, r.Flush.AckedSeq)
@@ -384,8 +490,8 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 	})
 }
 
-// crashExitCode là mã thoát của hai vai chết giữa lúc áp policy, để script phân
-// biệt với lỗi thường (mã 1).
+// crashExitCode là mã thoát của các vai chết giữa chừng (áp policy, cách ly, khôi
+// phục), để script phân biệt với lỗi thường (mã 1).
 const crashExitCode = 3
 
 // lineWriter cho nhiều goroutine cùng in vào w; mỗi lần Write là một dòng trọn.
