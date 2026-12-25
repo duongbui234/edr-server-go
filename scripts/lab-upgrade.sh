@@ -98,9 +98,12 @@ done
 # chứng chỉ và bảng mốc cũ của Gateway giữ nguyên khi migration thêm cột và
 # bảng mới; từ Phase 2 Gateway không ghi bảng mốc cũ nữa (Q14).
 snapshot() {
-  local table
+  local table where
   for table in agent_group enrollment_token agent agent_certificate; do
-    psql_admin edr_agent_management "SELECT md5(string_agg(t::text, E'\n' ORDER BY t::text)) FROM (SELECT ${phase0_columns[$table]} FROM $table) t"
+    # Nhóm gốc do migration 00025 thêm (LLD 9.3 mục 20.1), không phải dữ liệu của lab cũ.
+    where=""
+    if [[ "$table" == agent_group ]]; then where="WHERE group_id <> '00000000-0000-4000-8000-000000000001'"; fi
+    psql_admin edr_agent_management "SELECT md5(string_agg(t::text, E'\n' ORDER BY t::text)) FROM (SELECT ${phase0_columns[$table]} FROM $table $where) t"
   done
   psql_admin edr_agent_gateway "SELECT md5(string_agg(t::text, E'\n' ORDER BY stream)) FROM agent_receive_cursor t"
 }
