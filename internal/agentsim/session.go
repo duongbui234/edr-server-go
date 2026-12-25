@@ -254,16 +254,33 @@ func (s *Session) startHeartbeat(interval time.Duration) {
 	}()
 }
 
-// send gửi một frame, giữ sendMu để không chạy song song với vòng heartbeat.
+// send gửi một frame mà không chờ trả lời, giữ sendMu để không chạy song song
+// với vòng heartbeat. Mọi frame của phiên đi qua đây, nên frame không có trả
+// lời (Heartbeat, báo cáo bí mật mã gỡ) cũng báo đúng lý do phiên đóng.
+//
+// Không gọi từ goroutine đọc (frameReader.route): send có thể chờ chính
+// goroutine đó.
 //
 // Tham số:
 //   - f: frame gửi đi.
 //
-// Trả lỗi của stream.Send (io.EOF khi Gateway đã kết thúc stream).
+// Trả nil khi frame đã giao cho grpc-go. Phiên đã kết thúc thì trả lý do như
+// frameReader.err: *SessionClosedError, errStreamEndedWithoutClose hay status
+// gRPC. Lỗi khác của stream.Send được bọc nguyên.
 func (s *Session) send(f *uplinkv1.AgentFrame) error {
 	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
-	return s.stream.Send(f)
+	err := s.stream.Send(f)
+	s.sendMu.Unlock()
+	if errors.Is(err, io.EOF) {
+		// grpc-go: io.EOF chỉ nghĩa là stream đã kết thúc; lý do thật do
+		// goroutine đọc nhận. Nó đọc tới cuối stream nên lần chờ này ngắn.
+		<-s.frames.ended
+		return s.frames.err
+	}
+	if err != nil {
+		return fmt.Errorf("gửi frame: %w", err)
+	}
+	return nil
 }
 
 // ErrReplyTimeout: Gateway không trả lời trong Config.ReplyTimeout sau khi
@@ -334,10 +351,8 @@ func (s *Session) limitReply() (expired func() bool) {
 // Trả frame trả lời hoặc lỗi như Send (trừ ErrReplyTimeout).
 func (s *Session) sendAndWait(f *uplinkv1.AgentFrame) (*uplinkv1.GatewayFrame, error) {
 	s.frames.discard(s.frames.replies)
-	// grpc-go: Send trả io.EOF khi server đã kết thúc stream; lý do thật
-	// (status hay SessionClosed) nằm ở frameReader.
-	if err := s.send(f); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("gửi frame: %w", err)
+	if err := s.send(f); err != nil {
+		return nil, err
 	}
 	return s.frames.wait(s.frames.replies)
 }
@@ -346,7 +361,7 @@ func (s *Session) sendAndWait(f *uplinkv1.AgentFrame) (*uplinkv1.GatewayFrame, e
 // của startHeartbeat gọi theo chu kỳ; test gọi tay khi cần. Gateway không
 // trả lời Heartbeat.
 //
-// Trả lỗi khi gửi thất bại.
+// Trả lỗi như send, gồm lý do đóng khi phiên đã kết thúc.
 func (s *Session) Heartbeat() error {
 	return s.send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Heartbeat{Heartbeat: &uplinkv1.Heartbeat{}}})
 }
@@ -407,14 +422,19 @@ func (s *Session) Flush(ctx context.Context) (FlushResult, error) {
 // Trả và lỗi như Flush, với mốc và Ack của chính luồng stream.
 func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, payloadVersion uint32) (FlushResult, error) {
 	var res FlushResult
-	progress, err := s.st.Progress(ctx, stream)
-	if err != nil {
+	if err := s.st.checkRunning(ctx, stream); err != nil {
 		return res, err
 	}
-	if progress.Stopped != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
-		return res, &StreamStoppedError{Stream: stream, Code: progress.Stopped, FirstSeq: progress.StoppedAtSeq}
-	}
 	for {
+		// Đọc lô trước, khoảng sau: Enqueue chạy song song có thể bỏ bản ghi
+		// cũ và ghi khoảng mới giữa hai lần đọc. Khoảng chỉ mất đi khi vòng
+		// này lưu Ack, nên lần đọc sau không thấy khoảng nghĩa là lúc đọc lô
+		// cũng chưa có, và lô bắt đầu ngay sau mốc. Đọc ngược lại thì lô có
+		// thể nhảy qua khoảng chưa khai và bị SEQ_GAP.
+		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
+		if err != nil {
+			return res, err
+		}
 		gap, err := s.st.pendingGap(ctx, stream)
 		if err != nil {
 			return res, err
@@ -425,9 +445,8 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 			}
 			continue // Khoảng đã cắt khỏi tệp; vòng sau gửi lô từ ngay sau khoảng.
 		}
-		first, items, err := s.st.pending(ctx, stream, uplinkcontract.MaxBatchRecords, uplinkcontract.MaxBatchPayloadBytes)
-		if err != nil || len(items) == 0 {
-			return res, err
+		if len(items) == 0 {
+			return res, nil
 		}
 		// Chờ tới lượt theo nhịp gửi bù trước khi gửi; lô đầu đi ngay.
 		// Status không phải dữ liệu gửi bù mà là ảnh chụp hiện tại một bản

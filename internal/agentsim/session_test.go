@@ -16,6 +16,7 @@ import (
 
 	enroll "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
 // connectScript là vai Gateway trong một phiên của cổng giả.
@@ -176,6 +177,28 @@ func ackOf(b *uplinkv1.UplinkBatch) *uplinkv1.GatewayFrame {
 	}}}
 }
 
+// rejectOf dựng Reject từ chối lô b.
+//
+// Tham số:
+//   - b:          lô vừa nhận.
+//   - code:       mã từ chối.
+//   - retryAfter: thời gian server buộc Agent chờ; 0 khi không yêu cầu.
+func rejectOf(b *uplinkv1.UplinkBatch, code uplinkv1.RejectCode, retryAfter time.Duration) *uplinkv1.GatewayFrame {
+	return &uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_Reject{Reject: &uplinkv1.Reject{
+		Stream: b.GetStream(), FirstSeq: b.GetFirstSeq(), Code: code,
+		RetryAfterMs: uint32(retryAfter / time.Millisecond), // #nosec G115 -- vài chục giây
+	}}}
+}
+
+// secretOffer dựng offer bí mật mã gỡ phiên bản 1, khớp PENDING mà
+// newSessionGateway hứa trong HelloResult. Giá trị luôn như nhau nên Agent
+// nhận lại ở phiên sau vẫn hợp lệ.
+func secretOffer() *uplinkv1.GatewayFrame {
+	return &uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_UninstallSecretOffer{
+		UninstallSecretOffer: &uplinkv1.UninstallSecretOffer{SecretVersion: 1, Secret: make([]byte, uplinkcontract.UninstallSecretBytes)},
+	}}
+}
+
 // futureFrame dựng một frame mang trường oneof số 10 mà bản này chưa biết,
 // như server mới hơn gửi xuống.
 func futureFrame() *uplinkv1.GatewayFrame {
@@ -188,9 +211,6 @@ func futureFrame() *uplinkv1.GatewayFrame {
 // gì, và chen giữa lô với Ack của nó. Frame đẩy xuống không bao giờ bị hiểu
 // là trả lời của lô, nên Flush vẫn nhận đúng Ack và phiên vẫn dùng tiếp.
 func TestPushedFramesAreNotTakenForTheAck(t *testing.T) {
-	offer := &uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_UninstallSecretOffer{
-		UninstallSecretOffer: &uplinkv1.UninstallSecretOffer{SecretVersion: 1, Secret: make([]byte, 32)},
-	}}
 	cfg, id, st := sessionAgent(t, func(_ int, stream uplinkv1.AgentSession_ConnectServer) error {
 		if err := stream.Send(futureFrame()); err != nil {
 			return err
@@ -200,7 +220,7 @@ func TestPushedFramesAreNotTakenForTheAck(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			for _, f := range []*uplinkv1.GatewayFrame{futureFrame(), offer, ackOf(batch)} {
+			for _, f := range []*uplinkv1.GatewayFrame{futureFrame(), secretOffer(), ackOf(batch)} {
 				if err := stream.Send(f); err != nil {
 					return err
 				}

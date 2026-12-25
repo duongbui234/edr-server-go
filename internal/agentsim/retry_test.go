@@ -137,7 +137,7 @@ func startWait(t *testing.T, clock *manualClock, network <-chan struct{}, step r
 	t.Helper()
 	done := make(chan waitResult, 1)
 	go func() {
-		woke, err := waitRetry(context.Background(), clock, network, func() float64 { return r }, step, retryAfter)
+		woke, err := waitRetry(context.Background(), clock, network, nil, func() float64 { return r }, step, retryAfter)
 		done <- waitResult{wokeEarly: woke, err: err}
 	}()
 	return done

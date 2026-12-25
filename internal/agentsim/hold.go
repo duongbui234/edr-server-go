@@ -8,7 +8,9 @@ import (
 // holdStatusEvery: chu kỳ gửi Status khi giữ phiên. Agent Management coi số đo
 // quá 90 giây là "Chưa có số liệu", nên phải ngắn hơn. Mỗi Status cũng chờ
 // Ack, nên đây là lúc Agent không có dữ liệu nhận ra mạng đã đứt im lặng: khi
-// đó TCP không báo lỗi và heartbeat không có trả lời.
+// đó TCP không báo lỗi và heartbeat không có trả lời. Khi luồng STATUS đã dừng
+// (Gateway không nhận Status) thì không còn Status nào chờ Ack, nên Agent chỉ
+// nhận ra ở lô dữ liệu kế tiếp hay khi TCP tự bỏ kết nối.
 const holdStatusEvery = time.Minute
 
 // Hold giữ một phiên lâu dài như EDR Agent thật: mở phiên, gửi hết hàng đợi

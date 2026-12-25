@@ -107,8 +107,8 @@ func endReason(f *uplinkv1.GatewayFrame, err error) error {
 }
 
 // route chuyển một frame tới nơi chờ loại đó. Chạy trên goroutine đọc nên mỗi
-// nhánh phải xong nhanh, và không được gọi Send, Flush hay Close của phiên:
-// chúng chờ chính goroutine này.
+// nhánh phải xong nhanh, và không được gọi send, Send, Flush hay Close của
+// phiên: chúng chờ chính goroutine này.
 //
 // Tham số:
 //   - f: frame vừa đọc, không phải SessionClosed.

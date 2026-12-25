@@ -21,8 +21,15 @@ Chế độ giữ phiên là hàm `Hold` (`internal/agentsim/hold.go`). Lệnh `
 | Tiêu chí | Bài kiểm |
 | --- | --- |
 | 1 · một chỗ đọc | `TestPushedFramesAreNotTakenForTheAck` |
-| 2 · phiên đóng lúc không gửi gì | `TestHoldStopsWhenIdleSessionIsClosedForGood`, `TestHoldKeepsDeliveringAcrossGatewayRestart` (Gateway thật) |
+| 2 · phiên đóng lúc không gửi gì | `TestHoldStopsWhenIdleSessionIsClosedForGood`, `TestHoldNoticesCloseWhileWaitingToResend`, `TestHoldFollowsCloseReasonAfterSecretOffer`, `TestHoldKeepsDeliveringAcrossGatewayRestart` (Gateway thật) |
 | 3 · hạn chờ và dừng sạch | `TestHoldReconnectsWhenStatusGetsNoReply`, `TestOpenSessionGivesUpOnMissingSecretOffer`, `TestHoldStopsCleanlyWhileWaiting` |
-| 4 · giữ phiên, nối lại, gửi hàng đợi | `TestHoldKeepsSendingAcrossReconnect`, `TestHoldKeepsDeliveringAcrossGatewayRestart`, `TestSessionCommandReportsThenHolds` |
+| 4 · giữ phiên, nối lại, gửi hàng đợi | `TestHoldKeepsSendingAcrossReconnect`, `TestHoldDeclaresGapBeforeBatchWhileQueueOverflows`, `TestHoldStopsQueueingStatusOnceRefused`, `TestHoldKeepsDeliveringAcrossGatewayRestart`, `TestSessionCommandReportsThenHolds` |
 
 Tiêu chí 5: 154 bài tích hợp cũ dùng Agent giả lập đạt, không sửa kết quả mong đợi của bài nào. Sáu bài trong đó hỏng ở lượt chạy song song đầu, lúc máy đang quá tải; chạy lại riêng thì đạt. **Chờ CI chạy lab**, chưa chạy lab nào trên máy này. Đáng xem nhất là `phase1.spec.ts` (`make lab-console`), nơi duy nhất dùng lệnh `session`. Lab đạt thì đánh dấu ô cuối và đổi Status.
+
+**25/12/2026, sau review.** Bốn chỗ đã sửa:
+
+1. Gateway đóng phiên trước khi Agent báo đã lưu bí mật mã gỡ: `Session.send` trả lý do đóng thật thay cho `EOF`. Frame không chờ trả lời của ticket 03 gửi qua hàm này là đúng.
+2. Phiên đóng trong lúc chờ gửi lại sau `RETRY_LATER`: Agent biết ngay. Được nối lại thì vẫn chờ đủ `retry_after_ms` đã nhận.
+3. Hàng đợi đầy đúng lúc đang gửi: vòng gửi đọc lô trước, đọc khoảng đã bỏ sau, nên không gửi lô nhảy qua khoảng chưa khai.
+4. Gateway không nhận `Status`: Agent thôi xếp thêm `Status` mỗi phút.

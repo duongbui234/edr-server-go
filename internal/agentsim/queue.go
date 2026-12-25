@@ -476,6 +476,26 @@ func (s *State) stopStream(ctx context.Context, stream uplinkv1.Stream, code upl
 	return nil
 }
 
+// checkRunning kiểm luồng còn được gửi: chưa bị stopStream ghi dừng. Flush và
+// ReportStatus hỏi trước khi gửi hay xếp thêm bản ghi.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần đọc.
+//   - stream: luồng sắp gửi.
+//
+// Trả nil khi luồng đang chạy hoặc chưa có bản ghi nào; *StreamStoppedError
+// khi luồng đã dừng để đối soát; lỗi khi đọc tệp lỗi.
+func (s *State) checkRunning(ctx context.Context, stream uplinkv1.Stream) error {
+	progress, err := s.Progress(ctx, stream)
+	if err != nil {
+		return err
+	}
+	if progress.Stopped != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
+		return &StreamStoppedError{Stream: stream, Code: progress.Stopped, FirstSeq: progress.StoppedAtSeq}
+	}
+	return nil
+}
+
 // lastAcks đọc mốc đã nhận của mọi luồng, gửi trong Hello.last_seen_ack.
 //
 // Tham số:
