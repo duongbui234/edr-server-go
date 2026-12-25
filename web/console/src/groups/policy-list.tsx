@@ -51,7 +51,7 @@ export function PolicyListSection({ section, ...props }: SectionProps & { sectio
     {inherited.length === 0 ? <p className="text-sm">Không có mục nào từ nhóm phía trên.</p>
       : <DetailTable label={`${label} kế thừa`} columns={["Loại", "Giá trị", "Ghi chú", "Nhóm nguồn"]}
         rows={inherited.map(({ kind, value, note, source }) => ({ key: `${kind}:${value}`, cells: [
-          kindLabels[kind], <EntryValue kind={kind} value={value} />,
+          <span className="whitespace-nowrap">{kindLabels[kind]}</span>, <EntryValue kind={kind} value={value} />,
           note ?? <span className="text-muted-foreground">Không xem được</span>, upperFirst(refName(source)),
         ] }))} />}
   </section>;
@@ -81,7 +81,7 @@ function OwnTable({ section, rows, extra, actions }: {
   if (rows.length === 0) return <p className="text-sm">Nhóm này chưa có mục riêng nào.</p>;
   return <DetailTable label={`${listLabels[section]} của nhóm này`} columns={["Loại", "Giá trị", "Ghi chú", ...(actions ? ["Thao tác"] : [])]}
     rows={rows.map(({ kind, value, note }, index) => ({ key: `${index}`, cells: [
-      kindLabels[kind], <EntryValue kind={kind} value={value}>{extra?.(index)}</EntryValue>, note, ...(actions ? [actions(index)] : []),
+      <span className="whitespace-nowrap">{kindLabels[kind]}</span>, <EntryValue kind={kind} value={value}>{extra?.(index)}</EntryValue>, note, ...(actions ? [actions(index)] : []),
     ] }))} />;
 }
 
@@ -181,7 +181,7 @@ function ListEditor({ section, lockID, ...props }: SectionProps & { section: Lis
       </>;
     }} actions={lockID ? undefined : (index) => {
       const { key, value } = rows[index]!;
-      return <span className="flex flex-wrap gap-1">
+      return <span className="flex gap-1">
         <Button id={`${id}-edit-${key}`} variant="outline" aria-describedby={problems.has(key) ? `${id}-problem-${key}` : undefined} onClick={() => {
           setEditingKey(key);
           focusNext.current = `${id}-value`;

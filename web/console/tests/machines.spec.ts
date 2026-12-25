@@ -849,7 +849,7 @@ test("bảng mặc định có bảy cột và ô chọn, ngăn chi tiết có m
   expect(Math.abs((await region.boundingBox())!.width - fullWidth)).toBeLessThanOrEqual(1);
 
   await seenRow.getByRole("button").click();
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Policy", "Lần quét gần nhất", "Lịch sử lệnh", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Policy", "Lần quét gần nhất", "Tệp cách ly", "Ngoại lệ tệp", "Lịch sử lệnh", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
   const overview = detailSection(panel, "Tổng quan");
   await expect(fieldValue(overview, "Tên Máy")).toHaveText("KT-05");
   // Tên nhóm lấy từ cây nhóm, không hiện UUID thô.

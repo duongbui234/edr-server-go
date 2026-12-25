@@ -57,9 +57,10 @@ function QuarantineAction({ row, content, hostname, onRestore }: {
   row: SampleEvent; content: SourceEvent | undefined; hostname: string; onRestore?: (target: RestoreTarget) => void;
 }) {
   const itemID = content?.quarantine_item_id;
-  if (itemID && onRestore) return <Button variant="outline" className="mt-1.5" onClick={() => onRestore({
-    agentID: row.agent_id, hostname, itemID, alertID: null })}>
-    <Undo2 aria-hidden="true" />Khôi phục tệp<span className="sr-only"> của {machineName(hostname)}, sự kiện {machineTime(row.time)}</span></Button>;
+  if (itemID && onRestore) return <div className="mt-1.5">
+    <Button variant="outline" onClick={() => onRestore({ agentID: row.agent_id, hostname, itemID, alertID: null })}>
+      <Undo2 aria-hidden="true" />Khôi phục tệp<span className="sr-only"> của {machineName(hostname)}, sự kiện {machineTime(row.time)}</span></Button>
+  </div>;
   return itemID || row.disposition_id === quarantinedDisposition ? <QuarantineLink agentID={row.agent_id} hostname={hostname} /> : null;
 }
 

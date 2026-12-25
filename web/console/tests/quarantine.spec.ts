@@ -367,7 +367,7 @@ test("từ cảnh báo: tệp chưa thấy trong danh sách thì không nói là
   await expect(dialog(page).getByRole("button", { name: "Khôi phục" })).toHaveCount(0);
 });
 
-test("Agent bản cũ không gửi mã mục, hoặc người xem là Read-only: thay nút bằng liên kết sang tệp cách ly của Máy", async ({ page }) => {
+test("Agent bản cũ không gửi mã mục, không đọc được sự kiện, hoặc người xem là Read-only: thay nút bằng liên kết sang tệp cách ly của Máy", async ({ page }) => {
   const { server, events } = await openAlert(page, null);
   await expect(events.getByRole("link", { name: "Xem tệp cách ly của KT-05" })).toHaveAttribute("href", machineURL);
   await expect(events.getByRole("button", { name: /Khôi phục/ })).toHaveCount(0);
@@ -376,6 +376,14 @@ test("Agent bản cũ không gửi mã mục, hoặc người xem là Read-only:
   server.machines = [{ ...machine, agent_id: "77b0c8c2-0f5e-4c0c-9b5d-3f0c5f0e8a21" }];
   await page.reload();
   await expect(events.getByRole("link", { name: "Mở trang Máy để xem tệp cách ly của KT-05" })).toHaveAttribute("href", "/machines");
+
+  // Event Search dừng thì không biết mã mục: không có nút, nhưng vẫn có đường sang trang Máy để khôi phục (LLD 9.4 mục 11).
+  server.machines = [machine];
+  await page.route(`**/api/v1/alerts/${alertID}/events`, (route) => route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } }));
+  await page.reload();
+  await expect(events.getByRole("alert")).toBeVisible();
+  await expect(events.getByRole("link", { name: "Xem tệp cách ly của KT-05" })).toHaveAttribute("href", machineURL);
+  await expect(events.getByRole("button", { name: /Khôi phục/ })).toHaveCount(0);
 
   const reader = await page.context().newPage();
   const { events: readerEvents } = await openAlert(reader, invoice.item_id, "read_only");

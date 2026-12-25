@@ -69,7 +69,7 @@ export function EntryForm({ section, entry, problems, lockID, valueID, onTyping,
       reset({ kind: entry.kind, value: "", note: "" }); // Giữ loại, để thêm liền nhiều mục cùng loại.
       onSubmit(entry);
     })}>
-    <fieldset disabled={lockID !== undefined} aria-describedby={lockID} className="grid gap-3 disabled:opacity-60 sm:grid-cols-[9rem_minmax(0,1fr)]">
+    <fieldset disabled={lockID !== undefined} aria-describedby={lockID} className="grid items-start gap-3 disabled:opacity-60 sm:grid-cols-[9rem_minmax(0,1fr)]">
       <legend className="mb-2 text-sm font-semibold">{entry ? "Sửa mục" : "Thêm mục"}</legend>
       <FormField id={kindID} label="Loại">
         <select id={kindID} className="min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground" {...register("kind")}>
