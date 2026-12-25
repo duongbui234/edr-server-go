@@ -1,8 +1,10 @@
 # LLD luồng 9.4 · Loại trừ quét, chặn ứng dụng và tệp cách ly
 
-**Trạng thái** Bản nháp, chờ duyệt, cho Đợt 3 của Phase 4 ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
+**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, chưa có mã ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
 
 **Thay đổi 26/12/2026** Bản đầu, viết theo Q5, Q8, Q15, Q16, Q20, Q21, Q26, Q28, Q31 của Phase 4 (người dùng, 25/12/2026). Mười một điểm Đ1–Đ11 là đề xuất của người viết, chưa chốt. Sửa theo: tài liệu này, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
+
+**Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): duyệt cả mười một điểm Đ1–Đ11. Sửa theo: mục 1.2, 16 (việc mở 1), [04.3](../03-kien-truc-backend.md) v1.13, [LLD 9.3](09-03-gui-xuong-agent.md) việc mở 3 và 5, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, kế hoạch, `GLOSSARY.md`, spec và ticket 27, 29–31 của Phase 4. Chưa sửa theo: các mục còn lại ở mục 14, đổi cùng mã.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -38,7 +40,7 @@ Không có container, topic hay luồng mới. Ngoài phạm vi: cách ly một 
 
 ### 1.2 Các điểm duyệt cùng LLD
 
-**Đề xuất của người viết, chưa chốt.**
+**Đã chốt** (người dùng, 26/12/2026): cả mười một điểm.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -1143,7 +1145,7 @@ Bước 1–2 và bước 3–4 không phụ thuộc nhau, làm song song đư�
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Mười một điểm cần duyệt** ở mục 1.2 | Mục 1.2 | Người dùng | Trước ticket 27 |
+| 1 | **Mười một điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 26/12/2026): duyệt cả | Mục 1.2 | Người dùng | Trước ticket 27 |
 | 2 | **Agent thật làm được đúng mục 7 không**: lấy tên thật của tệp, chặn lúc tạo tiến trình, đổi tên không ghi đè, danh sách tệp không bao giờ chặn đã đủ chưa. Agent giả lập chỉ thử được hợp đồng | Mục 3, 7 | Đội Agent | Khi có Agent thật |
 | 3 | **Cài lại Agent thì khu cách ly cũ ra sao.** Bản kê của bản cài mới kể những tệp nó thấy. Bộ cài thật giữ hay xoá khu cũ thì chưa biết | Mục 5 | Đội Agent | Khi có bộ cài thật |
 | 4 | **Danh sách dài ở nhóm gốc khi có rất nhiều Máy.** Gateway gửi cho mọi phiên cùng lúc, mỗi phiên một bản. Danh sách thường gặp thì không đáng kể. Danh sách 500 đường dẫn dài thì cần đo rồi mới biết có phải gửi theo nhịp không | Mục 4.2 | Người viết | Ticket 33, `lab-load policy` với 500 mục |

@@ -9,6 +9,6 @@
 - [ ] Bỏ một sự kiện cách ly rồi gửi bản kê: tệp hiện ra. Bỏ một sự kiện khôi phục rồi gửi bản kê: tệp biến mất.
 - [ ] Sự kiện xảy ra sau lúc chụp bản kê không bị bản kê ghi đè.
 - [ ] Khu cách ly trống thì gửi bản kê trống, khác với không gửi.
-- [ ] Bản kê lớn được chia theo LLD. Nhận thiếu một phần thì danh sách cũ còn nguyên.
+- [ ] Bản kê lớn được chia theo LLD. Nhận thiếu một phần thì chỉ khoảng mã của phần đó đứng yên, các khoảng khác vẫn được sửa (LLD 9.4 mục 5.2).
 - [ ] Tệp cách ly từ trước khi nâng cấp hiện ra khi có bản kê đầu tiên.
 - [ ] Trang Máy cho biết bản kê gần nhất lúc nào.

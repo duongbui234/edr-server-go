@@ -8,6 +8,7 @@
 
 - [ ] Trước khi xác nhận, Console nói tệp sẽ được phép trên Máy này.
 - [ ] Khôi phục rồi quét lại: tệp còn nguyên. Máy khác cùng nhóm vẫn cách ly tệp đó.
+- [ ] Agent nhận danh sách ngoại lệ trước rồi mới nhận lệnh; không lúc nào ngược lại (LLD 9.4 mục 6.1).
 - [ ] Lệnh khôi phục và ngoại lệ được tạo trong một giao dịch, và theo cùng quy tắc hạn, huỷ, đúng một lần như lệnh quét.
 - [ ] Khôi phục thất bại, hết hạn hoặc bị huỷ thì tệp vẫn trong danh sách, Console hiện lý do, và ngoại lệ bị gỡ.
 - [ ] Tệp không có mã băm thì không khôi phục được và Console nói vì sao.

@@ -992,7 +992,7 @@ Trường `last_command_seq` (Đ2) có một ca: Agent gửi số bất kỳ, se
 | --- | --- | --- | --- | --- |
 | 1 | **Mười điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 25/12/2026): duyệt cả mười. | Mục 1.2 | Người dùng | Trước ticket 02 |
 | 2 | **Agent thật có tính được giờ server qua đồng hồ đơn điệu, kể cả lúc Máy ngủ không.** Agent giả lập làm được. Không làm được thì Đ4 chỉ kiểm được ngay sau khi mở phiên. Cũng cần biết bộ quét có báo được tiến độ trong một tệp lớn và có dừng được khi treo không (Đ10). | Mục 7 | Đội Agent | Khi có Agent thật |
-| 3 | **Trần số lệnh trong một lần `FetchCommands`.** Đợt 1 có nhiều nhất một lệnh mỗi bản cài. Lệnh khôi phục tệp có thể nhiều hơn. | Mục 6.3 | Người viết | LLD Đợt 3 (ticket 26) |
+| 3 | **Trần số lệnh trong một lần `FetchCommands`.** Đợt 1 có nhiều nhất một lệnh mỗi bản cài. Lệnh khôi phục tệp có thể nhiều hơn. **Đã chốt** (người dùng, 26/12/2026, [LLD 9.4 mục 6.1](09-04-ket-qua-bao-ve-tai-may.md#61-đường-đi)): tối đa 20 lệnh mỗi lần, còn nữa thì Gateway hỏi tiếp. | Mục 6.3 | Người viết | LLD Đợt 3 (ticket 26) |
 
 ## 16. Kiểm tra bản nháp
 
@@ -2231,7 +2231,7 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
 | 4 | **Chín điểm cần duyệt** ở mục 17.2, cùng bốn điều nêu dưới bảng. **Đã chốt** (người dùng, 25/12/2026): duyệt cả. | Mục 17.2 | Người dùng | Trước ticket 14 |
-| 5 | **Cỡ của `PolicyUpdate` khi có loại trừ quét và chặn ứng dụng.** 500 mục, mỗi mục một đường dẫn dài, có thể tới vài trăm KiB trong một frame. Đợt 2 chỉ có lịch, dưới 20 byte. | Mục 20.1, 23.1 | Người viết | LLD Đợt 3 (ticket 26) |
+| 5 | **Cỡ của `PolicyUpdate` khi có loại trừ quét và chặn ứng dụng.** 500 mục, mỗi mục một đường dẫn dài, có thể tới vài trăm KiB trong một frame. Đợt 2 chỉ có lịch, dưới 20 byte. **Đã chốt** (người dùng, 26/12/2026, [LLD 9.4 mục 4.2](09-04-ket-qua-bao-ve-tai-may.md#42-cộng-dồn)): xấu nhất dưới 600 KiB, đi trọn trong một frame. | Mục 20.1, 23.1 | Người viết | LLD Đợt 3 (ticket 26) |
 | 6 | **Agent thật tính giờ server và nhận biết Máy thức dậy bằng cách nào.** Agent giả lập làm được cả hai. Cùng câu hỏi với việc mở 2. | Mục 24 | Đội Agent | Khi có Agent thật |
 | 7 | **Mốc nhớ nhóm đã xoá so với hạn lưu cảnh báo.** Đ18 nhớ nhóm xoá 400 ngày, còn cảnh báo giữ 365 ngày từ bản tin gần nhất. Quét lại một luật trên phát hiện cũ của Agent (kho giữ 90 ngày) có thể sinh cảnh báo mới mang nhóm đã xoá tới 90 ngày trước, và cảnh báo đó sống tới ngày thứ 455. Từ ngày 400 trở đi, lọc theo nhóm cha thiếu nó mà không báo; lọc theo nhóm gốc vẫn thấy. **Đã chốt** (người dùng, 26/12/2026): nhớ nhóm 460 ngày, giữ nguyên trần hạn lưu cảnh báo 400 ngày. Đ18 và mục 23.4, 28 đã sửa theo. | Đ18, mục 23.4, 28 | Người dùng | PR Đợt 2 |
 
