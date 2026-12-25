@@ -2,6 +2,9 @@ package integration
 
 import (
 	"log/slog"
+	"os"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -76,6 +79,14 @@ func TestCancelCommandBeforeItIsSent(t *testing.T) {
 	_, err = l.cancel(t, commandActor("read_only"), sent)
 	requireCommandError(t, err, codes.PermissionDenied, "FORBIDDEN")
 
+	// Lệnh vừa tự huỷ vì Agent bị thu hồi: người bấm huỷ đã được điều họ muốn.
+	late, auto := commandActor("administrator"), l.createScan(t, ids[2])
+	l.revoke(t, ids[2])
+	command, err = l.cancel(t, late, auto)
+	require.NoError(t, err)
+	require.Equal(t, []string{"cancelled", "certificate_revoked"}, []string{command.GetState(), command.GetCancelReason()})
+	require.Empty(t, commandAudits(t, late))
+
 	// Không ghi được kiểm toán thì không huỷ.
 	blocked, kept := commandActor("administrator"), l.createScan(t, ids[3])
 	blockCommandAudit(t, blocked)
@@ -84,43 +95,73 @@ func TestCancelCommandBeforeItIsSent(t *testing.T) {
 	require.Equal(t, "pending", l.command(t, kept).GetState())
 }
 
+// inOrder chạy first rồi second sao cho cả hai chen nhau thật: một giao dịch giữ sẵn
+// dòng do lock chọn, second chỉ bắt đầu khi first đã chờ khoá đó, rồi mới nhả. Thứ tự
+// tới khoá quyết định bên nào thắng, nên không phụ thuộc máy nhanh hay chậm.
+func inOrder(t *testing.T, lock, id string, first, second func()) {
+	t.Helper()
+	tx, err := managementOwnerDB.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	var holder int
+	require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT pg_backend_pid()`).Scan(&holder))
+	_, err = tx.ExecContext(t.Context(), lock, id)
+	require.NoError(t, err)
+	// awaitWaiting chờ tới khi có n phiên đang đợi holder, trực tiếp hoặc sau phiên khác.
+	awaitWaiting := func(n int) {
+		require.Eventually(t, func() bool {
+			var waiting int
+			require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `
+				WITH RECURSIVE behind AS (
+					SELECT $1::int AS pid
+					UNION
+					SELECT a.pid FROM pg_stat_activity a JOIN behind b ON b.pid = ANY(pg_blocking_pids(a.pid)))
+				SELECT count(*) - 1 FROM behind`, holder).Scan(&waiting))
+			return waiting == n
+		}, 20*time.Second, 5*time.Millisecond)
+	}
+	var running sync.WaitGroup
+	running.Go(first)
+	awaitWaiting(1)
+	running.Go(second)
+	awaitWaiting(2)
+	require.NoError(t, tx.Commit())
+	running.Wait()
+}
+
 // TestCancelRacesFetch: huỷ đúng lúc Gateway lấy lệnh chỉ có hai kết cục: huỷ được
 // và Agent không nhận, hoặc báo không kịp và Agent nhận.
 func TestCancelRacesFetch(t *testing.T) {
 	t.Parallel()
 	l := startCommandLab(t)
-	id, _ := enrolledAgent(t, l.lab, l.createToken(t, 1))
-	g := l.asGateway(t, "gateway-huy", id, newQueueEpoch())
-	openScanSession(t, g, scanKind)
-	outcomes := map[bool]int{}
-	for round := range 60 {
+	const lockCommand = `SELECT 1 FROM agent_command WHERE command_id = $1 FOR UPDATE`
+	for _, cancelFirst := range []bool{true, false} {
+		id, _ := enrolledAgent(t, l.lab, l.createToken(t, 1))
+		g := l.asGateway(t, "gateway-huy", id, newQueueEpoch())
+		openScanSession(t, g, scanKind)
 		commandID := l.createScan(t, id.AgentID)
-		fetched := make(chan int, 1)
-		go func() {
-			out, err := l.gateway.FetchCommands(t.Context(), &am.FetchCommandsRequest{GatewayInstanceId: g.instance, Session: g.session})
-			if err != nil {
-				fetched <- -1
-				return
-			}
-			fetched <- len(out.GetCommands())
-		}()
-		time.Sleep(time.Duration(round) * 50 * time.Microsecond) // Trải lúc huỷ ra trước, trong và sau lúc lấy lệnh.
-		_, err := l.cancel(t, commandActor("administrator"), commandID)
-		delivered := <-fetched
-		if err == nil {
-			require.Zero(t, delivered, "đã huỷ thì Agent không được nhận")
-		} else {
-			requireCommandError(t, err, codes.FailedPrecondition, "COMMAND_ALREADY_SENT")
-			require.Equal(t, 1, delivered)
-			// Kết thúc lệnh để vòng sau tạo được lệnh mới.
-			_, err := managementOwnerDB.ExecContext(t.Context(), `UPDATE agent_command SET state = 'succeeded', ended_at = now() WHERE command_id = $1`, commandID)
-			require.NoError(t, err)
+		var (
+			cancelErr, fetchErr error
+			fetched             *am.FetchCommandsResponse
+		)
+		cancel := func() { _, cancelErr = l.cancel(t, commandActor("administrator"), commandID) }
+		fetch := func() {
+			fetched, fetchErr = l.gateway.FetchCommands(t.Context(), &am.FetchCommandsRequest{GatewayInstanceId: g.instance, Session: g.session})
 		}
-		outcomes[err == nil]++
+		if cancelFirst {
+			inOrder(t, lockCommand, commandID, cancel, fetch)
+			require.NoError(t, cancelErr)
+			require.NoError(t, fetchErr)
+			require.Empty(t, fetched.GetCommands(), "đã huỷ thì Agent không được nhận")
+			require.Equal(t, "cancelled", l.command(t, commandID).GetState())
+			continue
+		}
+		inOrder(t, lockCommand, commandID, fetch, cancel)
+		require.NoError(t, fetchErr)
+		require.Len(t, fetched.GetCommands(), 1)
+		requireCommandError(t, cancelErr, codes.FailedPrecondition, "COMMAND_ALREADY_SENT")
+		require.Equal(t, "sent", l.command(t, commandID).GetState())
 	}
-	t.Logf("huỷ được %d lượt, không kịp %d lượt", outcomes[true], outcomes[false])
-	require.NotEmpty(t, outcomes[true])
-	require.NotEmpty(t, outcomes[false])
 }
 
 // openCommand tạo lệnh cho agentID rồi đặt nó ở state, như Agent đã báo tới đó.
@@ -221,19 +262,27 @@ func TestRevocationEndsOpenCommands(t *testing.T) {
 }
 
 // TestReplacementEndsOpenCommands: duyệt cài lại kết thúc lệnh của bản cài cũ. Kiểm
-// toán hỏng thì việc duyệt bị huỷ cả giao dịch, lệnh giữ nguyên.
+// toán hỏng thì việc duyệt bị huỷ cả giao dịch, lệnh giữ nguyên. Cài lại bằng token của
+// nhóm khác thì lệnh của bản cài cũ ở lại nhóm cũ (Đ6).
 func TestReplacementEndsOpenCommands(t *testing.T) {
 	t.Parallel()
 	l := startCommandLab(t)
 	client, actor := pendingAdmin(t, l.lab)
+	otherGroup := uuid.New()
+	_, err := sharedDB.ExecContext(t.Context(), `INSERT INTO agent_group (group_id, name) VALUES ($1::uuid, $1::uuid::text)`, otherGroup)
+	require.NoError(t, err)
+	otherToken, err := agentmanagement.CreateToken(t.Context(), sharedDB, agentmanagement.TokenSpec{
+		Group: otherGroup.String(), MaxUses: 2, TTL: time.Hour, CreatedBy: "test"})
+	require.NoError(t, err)
 	for _, state := range []string{"pending", "running"} {
-		token, guid := l.createToken(t, 2), uuid.NewString()
+		token, guid := l.createToken(t, 1), uuid.NewString()
 		old, err := l.enrollRaw(t, pendingEnrollInput(t, token, guid))
 		require.NoError(t, err)
 		_, err = managementOwnerDB.ExecContext(t.Context(), `UPDATE agent SET supported_commands = '{1}' WHERE agent_id = $1`, old.GetAgentId())
 		require.NoError(t, err)
 		commandID := l.openCommand(t, old.GetAgentId(), state)
-		_, err = l.enrollRaw(t, pendingEnrollInput(t, token, guid))
+		oldGroup := l.command(t, commandID).GetGroupId()
+		_, err = l.enrollRaw(t, pendingEnrollInput(t, otherToken, guid))
 		wantEnrollError(t, err, codes.FailedPrecondition, "APPROVAL_PENDING")
 		requests := listApprovalRequests(t, client, actor, old.GetAgentId())
 		require.Len(t, requests, 1)
@@ -248,6 +297,9 @@ func TestReplacementEndsOpenCommands(t *testing.T) {
 		_, err = client.ApproveEnrollmentRequest(t.Context(), approvalRequest(actor, requests[0]))
 		require.NoError(t, err)
 		l.requireEnded(t, commandID, state, "agent_replaced")
+		require.Equal(t, oldGroup, l.command(t, commandID).GetGroupId())
+		outsider := &am.ListCommandsRequest{Actor: commandActor("soc_analyst", otherGroup.String()), MachineId: l.command(t, commandID).GetMachineId()}
+		require.Empty(t, l.listIDs(t, outsider, nil), "nhóm mới không thấy lệnh của bản cài cũ")
 	}
 	require.Len(t, commandAudits(t, actor), 1)
 }
@@ -257,27 +309,64 @@ func TestReplacementEndsOpenCommands(t *testing.T) {
 func TestCreateRacesRevocation(t *testing.T) {
 	t.Parallel()
 	l := startCommandLab(t)
-	ids, _ := l.scanAgents(t, 40)
-	results := map[string]int{}
-	for round, agentID := range ids {
-		revoked := make(chan error, 1)
-		head := time.Duration(round) * 100 * time.Microsecond // Lượt chẵn nhường tạo lệnh đi trước, lượt lẻ nhường thu hồi.
-		go func() {
-			if round%2 == 0 {
-				time.Sleep(head)
-			}
-			_, err := agentmanagement.RevokeCertificates(t.Context(), sharedDB, agentmanagement.RevokeSpec{AgentID: uuid.MustParse(agentID), RequestedBy: "cli:0"})
-			revoked <- err
-		}()
-		if round%2 == 1 {
-			time.Sleep(head)
+	ids, _ := l.scanAgents(t, 2)
+	const lockAgent = `SELECT 1 FROM agent WHERE agent_id = $1 FOR UPDATE`
+	for i, createFirst := range []bool{true, false} {
+		agentID := ids[i]
+		var (
+			createErr, revokeErr error
+			out                  *am.CreateScanCommandsResponse
+		)
+		create := func() {
+			out, createErr = l.api.CreateScanCommands(t.Context(), scanRequest(commandActor("administrator"), agentID))
 		}
-		out, err := l.api.CreateScanCommands(t.Context(), scanRequest(commandActor("administrator"), agentID))
-		require.NoError(t, err)
-		require.NoError(t, <-revoked)
-		results[out.GetTargets()[0].GetResult()]++
+		revoke := func() {
+			_, revokeErr = agentmanagement.RevokeCertificates(t.Context(), sharedDB, agentmanagement.RevokeSpec{AgentID: uuid.MustParse(agentID), RequestedBy: "cli:0"})
+		}
+		want := "agent_ended"
+		if createFirst {
+			want = "created"
+			inOrder(t, lockAgent, agentID, create, revoke)
+		} else {
+			inOrder(t, lockAgent, agentID, revoke, create)
+		}
+		require.NoError(t, createErr)
+		require.NoError(t, revokeErr)
+		require.Equal(t, want, out.GetTargets()[0].GetResult())
+		if createFirst {
+			l.requireEnded(t, out.GetTargets()[0].GetCommandId(), "pending", "certificate_revoked")
+		}
 	}
-	require.Len(t, results, 2, "phải thử được cả hai thứ tự: %v", results)
 	require.Zero(t, countRows(t, managementOwnerDB, `
 		SELECT count(*) FROM agent_command WHERE agent_id = ANY($1::uuid[]) AND ended_at IS NULL`, ids))
+}
+
+// TestCertRevokeCLIWarnsAboutUnauditedCommands: kiểm toán hỏng thì cert revoke vẫn thu
+// hồi, và in mã các lệnh thiếu bản ghi để người vận hành ghi lại bằng tay. Không song
+// song vì đặt biến môi trường của tiến trình test.
+func TestCertRevokeCLIWarnsAboutUnauditedCommands(t *testing.T) {
+	l := startCommandLab(t)
+	ids, _ := l.scanAgents(t, 1)
+	commandID := l.createScan(t, ids[0])
+	// Chỉ chặn bản ghi của lệnh này, không đụng bài thử khác. commandID là UUID nên ghép vào DDL được.
+	_, err := managementOwnerDB.ExecContext(t.Context(), `ALTER TABLE audit_events ADD CONSTRAINT test_cert_revoke CHECK (object_id IS DISTINCT FROM '`+commandID+`') NOT VALID`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := managementOwnerDB.Exec(`ALTER TABLE audit_events DROP CONSTRAINT test_cert_revoke`)
+		require.NoError(t, err)
+	})
+	t.Setenv("EDR_AGENT_MANAGEMENT_DATABASE_URL", managementRuntimeDSN)
+	warnings, err := os.CreateTemp(t.TempDir(), "stderr")
+	require.NoError(t, err)
+	stderr := os.Stderr
+	os.Stderr = warnings
+	var out strings.Builder
+	err = agentmanagement.Command(t.Context(), []string{"cert", "revoke", "--agent-id", ids[0]}, &out)
+	os.Stderr = stderr
+	require.NoError(t, err)
+	require.Regexp(t, `^revoked serial=[0-9a-f]+ agent_id=`+ids[0]+` revocation_seq=\d+\n$`, out.String())
+	printed, err := os.ReadFile(warnings.Name())
+	require.NoError(t, err)
+	require.Contains(t, string(printed), commandID)
+	require.Equal(t, "cancelled", l.command(t, commandID).GetState())
 }

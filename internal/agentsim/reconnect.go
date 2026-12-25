@@ -177,6 +177,9 @@ type uplinkSender struct {
 	// tải: chỉ gửi telemetry như trước. Số của các luồng này không cộng vào
 	// report.Flush (báo cáo telemetry); phía gọi đọc mốc qua State.Progress.
 	extra []payloadStream
+	// resultsAfter: chưa gửi lại kết quả lệnh trước giờ này, theo hẹn của
+	// Gateway (RETRY_LATER). Giờ 0 là không có hẹn.
+	resultsAfter time.Time
 }
 
 // payloadStream là một luồng sự kiện cùng payload_version của kiểu lô trên
@@ -197,9 +200,43 @@ var protectionStreams = []payloadStream{
 }
 
 // holdStreams: các luồng Hold gửi sau telemetry: như protectionStreams, thêm
-// kết quả lệnh.
+// kết quả lệnh. Có luồng kết quả lệnh thì nó còn được chen trước mỗi lô telemetry
+// (LLD 9.3 mục 7 quy tắc 12).
 var holdStreams = append(slices.Clone(protectionStreams),
 	payloadStream{stream: uplinkv1.Stream_STREAM_COMMAND_RESULT, version: uplinkcontract.CommandResultPayloadV1})
+
+// isCommandResults cho biết p là luồng kết quả lệnh.
+func isCommandResults(p payloadStream) bool {
+	return p.stream == uplinkv1.Stream_STREAM_COMMAND_RESULT
+}
+
+// flushResults gửi các kết quả lệnh đang chờ. Gateway đã hẹn gửi lại (RETRY_LATER) mà
+// chưa tới giờ thì không gửi, và trả lại chính lời hẹn đó với phần thời gian còn
+// lại. Trả và lỗi như Session.Flush.
+func (u *uplinkSender) flushResults(ctx context.Context) (FlushResult, error) {
+	if left := u.resultsAfter.Sub(u.cfg.clock().Now()); left > 0 {
+		return FlushResult{}, &RejectError{Reject: &uplinkv1.Reject{
+			Stream: uplinkv1.Stream_STREAM_COMMAND_RESULT, Code: uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER,
+			RetryAfterMs: uint32(left.Milliseconds()), // #nosec G115 -- không vượt lời hẹn 32 bit của Gateway
+		}}
+	}
+	res, err := u.session.flushStream(ctx, uplinkv1.Stream_STREAM_COMMAND_RESULT, uplinkcontract.CommandResultPayloadV1)
+	if wait, action := classifyDeliverError(ctx, err); err != nil && action == deliverResend {
+		u.resultsAfter = u.cfg.clock().Now().Add(wait)
+	}
+	return res, err
+}
+
+// sendResultsFirst là Session.beforeTelemetry của Hold: Máy vừa nối lại có thể còn
+// dồn telemetry nhiều phút, mà server chờ biết Agent đã nhận lệnh trong vài giây.
+// Kết quả bị hẹn gửi lại thì telemetry vẫn đi; lỗi khác trả nguyên.
+func (u *uplinkSender) sendResultsFirst(ctx context.Context) error {
+	_, err := u.flushResults(ctx)
+	if _, action := classifyDeliverError(ctx, err); err != nil && action != deliverResend {
+		return err
+	}
+	return nil
+}
 
 // newUplinkSender tạo vòng gửi chưa mở phiên.
 //
@@ -260,6 +297,9 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 			if err == nil {
 				u.session.pace = u.pace
 				u.session.firstSends = u.firstSends
+				if slices.ContainsFunc(u.extra, isCommandResults) {
+					u.session.beforeTelemetry = u.sendResultsFirst
+				}
 				u.report.Sessions++
 				if !u.opened {
 					u.opened = true
@@ -288,7 +328,11 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 					break
 				}
 				var sent FlushResult
-				sent, err = u.session.flushStream(ctx, more.stream, more.version)
+				if isCommandResults(more) {
+					sent, err = u.flushResults(ctx)
+				} else {
+					sent, err = u.session.flushStream(ctx, more.stream, more.version)
+				}
 				if sent.Acked > 0 {
 					u.schedule.succeeded()
 				}

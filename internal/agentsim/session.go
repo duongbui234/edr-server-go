@@ -125,6 +125,9 @@ type Session struct {
 	// resultsUnsupported: Gateway của phiên này không nhận luồng kết quả lệnh.
 	// Chỉ vòng gửi đọc và ghi.
 	resultsUnsupported bool
+	// beforeTelemetry: việc chen vào ngay trước mỗi lô telemetry, để luồng gấp
+	// không chờ hết hàng dồn. nil thì không có. Lỗi của nó dừng lần gửi.
+	beforeTelemetry func(context.Context) error
 	// Hello: kết quả mở phiên (giờ server, chu kỳ heartbeat, mốc từng luồng).
 	Hello *uplinkv1.HelloResult
 }
@@ -468,6 +471,11 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 		// (kế hoạch Q22).
 		if stream != uplinkv1.Stream_STREAM_STATUS && stream != uplinkv1.Stream_STREAM_COMMAND_RESULT {
 			if err := s.pace.reserve(ctx, len(items)); err != nil {
+				return res, err
+			}
+		}
+		if stream == uplinkv1.Stream_STREAM_TELEMETRY && s.beforeTelemetry != nil {
+			if err := s.beforeTelemetry(ctx); err != nil {
 				return res, err
 			}
 		}

@@ -222,6 +222,12 @@ func (s *commandService) createScan(ctx context.Context, scope adminScope, event
 // claimBatch giữ chỗ cho yêu cầu. Yêu cầu trùng chạy cùng lúc chờ ở câu INSERT
 // tới khi bên kia commit, rồi đọc kết quả của bên đó.
 //
+// Tham số:
+//   - batchID: mã đợt do Console sinh, khoá chống tạo trùng.
+//   - actorID: người gửi; người khác dùng lại mã đợt thì bị từ chối.
+//   - digest:  SHA-256 của nội dung yêu cầu, để nhận ra cùng mã mà khác nội dung.
+//   - now:     giờ tạo đợt.
+//
 // Trả nil, nil khi đợt là mới; kết quả đã lưu khi cùng người gửi lại cùng nội
 // dung; errBatchConflict khi khác người hoặc khác nội dung.
 func claimBatch(ctx context.Context, tx *sql.Tx, batchID uuid.UUID, actorID string, digest []byte, now time.Time) ([]scanTarget, error) {
@@ -270,7 +276,7 @@ func assessTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs [
 		SELECT agent_id FROM agent WHERE agent_id = ANY($1::uuid[]) ORDER BY agent_id FOR NO KEY UPDATE`, agentIDs); err != nil {
 		return nil, nil, fmt.Errorf("khoá bản cài: %w", err)
 	}
-	known, err := readScanTargets(ctx, tx, scope, agentIDs, now)
+	known, err := readScanTargets(ctx, tx, scope, agentIDs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -310,19 +316,24 @@ func assessTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs [
 // khoá: gộp làm một thì phần đọc chứng chỉ dùng ảnh chụp từ trước lúc chờ khoá,
 // và có thể tạo lệnh cho Agent vừa bị thu hồi.
 //
+// Tham số:
+//   - tx:       giao dịch đã giữ khoá dòng của các bản cài.
+//   - scope:    phạm vi nhóm của người ra lệnh; bản cài ngoài phạm vi thì vắng.
+//   - agentIDs: các bản cài trong yêu cầu, đã kiểm dạng UUID.
+//
 // Trả các bản cài trong phạm vi, theo agent_id. Result là agent_ended hoặc
 // unsupported khi không tạo được, rỗng khi còn phải xét lệnh đang có.
-func readScanTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs []string, now time.Time) (map[string]scanTarget, error) {
+func readScanTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs []string) (map[string]scanTarget, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT a.agent_id, a.machine_id, a.hostname, a.group_id,
 		       COALESCE(CASE WHEN a.lifecycle NOT IN ('active', 'lost') THEN a.lifecycle::text -- replaced, unenrolled, uninstalled.
 		                     WHEN c.serial_hex IS NULL THEN 'certificate_revoked'
-		                     WHEN c.not_after <= $2 THEN 'certificate_expired'
+		                     WHEN c.not_after <= statement_timestamp() THEN 'certificate_expired' -- Đồng hồ PostgreSQL đặt hạn này, và cũng là đồng hồ kiểm phiên.
 		                END, ''), -- Rỗng là còn nhận lệnh được.
 		       `+supportsScan+`
 		FROM agent a
 		LEFT JOIN agent_certificate c ON c.agent_id = a.agent_id AND c.revoked_at IS NULL -- Nhiều nhất một dòng, nhờ chỉ mục agent_certificate_one_valid.
-		WHERE a.agent_id = ANY($1::uuid[])`, agentIDs, now)
+		WHERE a.agent_id = ANY($1::uuid[])`, agentIDs)
 	if err != nil {
 		return nil, fmt.Errorf("đọc tình trạng bản cài: %w", err)
 	}
@@ -353,8 +364,15 @@ func readScanTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs
 
 // openScans dọn lệnh quét đã quá hạn của các bản cài rồi trả lệnh còn mở, theo
 // agent_id. Phải dọn ở đây vì lượt quét hạn 30 giây có thể chưa tới, và vì lệnh
-// Đã gửi quá hạn thành Không rõ kết quả ngay khi có người tạo lệnh mới (Đ5). Số
-// lệnh bị kết thúc được cộng vào ended theo trạng thái.
+// Đã gửi quá hạn thành Không rõ kết quả ngay khi có người tạo lệnh mới (Đ5).
+//
+// Tham số:
+//   - tx:       giao dịch đã giữ khoá dòng của các bản cài.
+//   - agentIDs: các bản cài tạo được lệnh; rỗng thì không làm gì.
+//   - now:      giờ Agent Management, cùng đồng hồ đã đặt hạn.
+//   - ended:    cộng số lệnh bị kết thúc vào đây theo trạng thái, để đếm sau commit.
+//
+// Trả lỗi khi PostgreSQL lỗi; bên gọi phải rollback.
 func openScans(ctx context.Context, tx *sql.Tx, agentIDs []string, now time.Time, ended map[string]int) (map[string]string, error) {
 	if len(agentIDs) == 0 {
 		return nil, nil
@@ -375,7 +393,7 @@ func openScans(ctx context.Context, tx *sql.Tx, agentIDs []string, now time.Time
 	ended[contract.CommandUnknown] += unknown
 	rows, err := tx.QueryContext(ctx, `
 		SELECT agent_id, command_id FROM agent_command
-		WHERE agent_id = ANY($1::uuid[]) AND kind = 'scan' AND state IN ('pending', 'sent', 'received', 'running')`, agentIDs)
+		WHERE agent_id = ANY($1::uuid[]) AND kind = 'scan' AND `+openState, agentIDs)
 	if err != nil {
 		return nil, fmt.Errorf("tìm lệnh chưa kết thúc: %w", err)
 	}

@@ -1,6 +1,6 @@
 # LLD luồng 9.3 · Gửi xuống Agent
 
-**Trạng thái** Đã duyệt (người dùng, 25/12/2026), chưa có mã. Bản này viết phần **lệnh** cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). Nhóm và policy viết nối vào cuối ở ticket 13. HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
+**Trạng thái** Đã duyệt (người dùng, 25/12/2026), đã có mã trên nhánh `phase4/dot-1`, chờ người dùng xem PR. Bản này viết phần **lệnh** cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). Nhóm và policy viết nối vào cuối ở ticket 13. HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
 
 **Thay đổi 25/12/2026** Bản đầu, viết theo Q1–Q13, Q25, Q27, Q29, Q32 của Phase 4 (người dùng, 25/12/2026). Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 13, chờ duyệt.
 
@@ -13,6 +13,8 @@
 **Thay đổi 25/12/2026** Ticket 05, 07 và 08, không đổi quyết định nào ở mục 1. (1) Danh sách lệnh chỉ tự làm mới khi trang đang hiện lệnh chưa kết thúc, đúng mục 9; muốn thấy lệnh người khác vừa tạo thì bấm **Làm mới**. (2) "Của tôi" ghi tên đăng nhập lên địa chỉ, nên gửi địa chỉ cho người khác vẫn ra đúng các lệnh đó; phiên đăng nhập trả thêm `username` (06.23 mục 3). Sửa theo: mục 9. Chưa sửa theo: không có.
 
 **Thay đổi 25/12/2026** Ticket 09, 10 và 11, không đổi quyết định nào ở mục 1. (1) Trang Máy giữ Máy đã chọn cả khi đổi bộ lọc, để gom Máy từ nhiều lần tìm. (2) `keep` chỉ in và ghi kiểm toán lệnh còn hạn; lệnh quá hạn thì bộ dọn kết thúc như thường. `cancel` tính cả lệnh quá hạn. (3) Bước đọc thử tệp và so tên database áp cho cả bản sao của Alert Management; cách nạp của Alert Management giữ nguyên. Sửa theo: mục 9, 10.3. Chưa sửa theo: không có.
+
+**Thay đổi 25/12/2026** Sau review cả đợt (ticket 12), không đổi quyết định nào ở mục 1; các điểm dưới đây là đề xuất của người viết, chờ người dùng xem ở PR Đợt 1. (1) Agent gửi kết quả lệnh trước lô telemetry kế tiếp. (2) Mốc hoạt động liền 1 giờ đặt lại cả khi broker không trả lời lúc topic yên, và khi kết quả không áp được. (3) Huỷ một lệnh hệ thống vừa tự huỷ cũng trả thành công. (4) Hạn chứng chỉ lúc tạo lệnh so bằng đồng hồ PostgreSQL, như lúc kiểm phiên. (5) Nạp bản sao chỉ `COMMIT` khi `pg_restore` đọc xong tệp. Sửa theo: mục 5.3, 5.4, 7, 10.3, 12, 16. Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -338,7 +340,7 @@ WITH due AS (
 UPDATE agent_command c SET state = 'unknown', ended_at = $1 FROM due WHERE c.command_id = due.command_id;
 ```
 
-**Không tính lúc Agent Management ngừng là Agent im lặng.** Câu thứ hai chỉ chạy khi Agent Management đã hoạt động liền 1 giờ. Mốc này đặt lại lúc tiến trình khởi động, khi một lượt quét hạn lỗi, và khi consumer `agent.cmdresult` gặp lỗi đọc khác với hết hạn chờ. Lỗi của các consumer khác không tính, để một quyền đọc thiếu ở chỗ khác không làm lệnh kẹt. Không có mốc này thì Agent Management ngừng 25 giờ rồi mở lại sẽ ghi Không rõ kết quả cho mọi lệnh đang chạy, trước khi Agent kịp nối lại.
+**Không tính lúc Agent Management ngừng là Agent im lặng.** Câu thứ hai chỉ chạy khi Agent Management đã hoạt động liền 1 giờ. Mốc này đặt lại lúc tiến trình khởi động, khi một lượt quét hạn lỗi, và khi consumer `agent.cmdresult` không đọc được hoặc không áp được kết quả. Hết hạn chờ mà không có bản tin nào thì consumer hỏi broker: broker trả lời mới là topic yên, không trả lời là không đọc được, vì thư viện Kafka báo hai trường hợp giống nhau khi dịch vụ mở lên lúc Redpanda dừng. Lỗi của các consumer khác không tính, để một quyền đọc thiếu ở chỗ khác không làm lệnh kẹt. Không có mốc này thì Agent Management ngừng 25 giờ rồi mở lại sẽ ghi Không rõ kết quả cho mọi lệnh đang chạy, trước khi Agent kịp nối lại.
 
 `FetchCommands` tự kiểm `expires_at`, nên lệnh quá hạn không được gửi dù lượt quét chưa kịp chạy. Server kiểm hạn chỉ bằng đồng hồ của Agent Management. Agent kiểm lại trước khi quét bằng giờ của Agent Gateway, có dung sai (mục 7). Đồng hồ Agent Management lùi thì hạn tới muộn hơn; nhảy tới thì hạn tới sớm, và lệnh đã Hết hạn không sống lại.
 
@@ -364,7 +366,7 @@ SET state = 'cancelled', ended_at = $2, cancel_reason = 'user', cancelled_by = $
 WHERE command_id = $1 AND state = 'pending';
 ```
 
-Hai việc này khoá cùng một dòng nên chỉ có hai kết cục. Huỷ trước thì lệnh không còn gửi được và Agent không nhận. Gửi trước thì huỷ nhận `COMMAND_ALREADY_SENT`. Huỷ lại một lệnh đã huỷ trả thành công, không ghi thêm kiểm toán.
+Hai việc này khoá cùng một dòng nên chỉ có hai kết cục. Huỷ trước thì lệnh không còn gửi được và Agent không nhận. Gửi trước thì huỷ nhận `COMMAND_ALREADY_SENT`. Huỷ lại một lệnh đã huỷ, kể cả lệnh hệ thống vừa tự huỷ, trả thành công và không ghi thêm kiểm toán.
 
 **Khi Agent không còn nhận lệnh được.** Ba nơi gọi `revokeAgentCertificates` (duyệt thay bản cài, thu hồi khẩn cấp, CLI `cert revoke`) kết thúc mọi lệnh chưa xong của bản cài ngay sau khi thu hồi, trong cùng giao dịch. Mỗi bản cài chỉ có một chứng chỉ còn hiệu lực, nên thu hồi xong là nó không nhận lệnh và không báo kết quả được nữa.
 
@@ -700,6 +702,7 @@ Lệnh đã nhận mà ghi sổ lỗi (đĩa đầy) thì giữ trạng thái m�
 9. **Tạo hàng đợi mới** thì xếp lại ảnh chụp của 100 lệnh gần nhất, vì bản ghi chưa `Ack` của hàng đợi cũ đã mất.
 10. **Giữ ít nhất 1.000 mã lệnh gần nhất**, không xoá theo giờ. Mỗi bản cài chỉ có một lệnh quét chưa kết thúc, nên 1.000 mã đủ cho nhiều năm.
 11. Luồng `COMMAND_RESULT` bị từ chối `UNSUPPORTED_VERSION` thì giữ bản ghi và thử lại ở phiên sau. Các luồng khác giữ quy tắc cũ của 06.1.
+12. **Kết quả lệnh không xếp sau telemetry.** Còn telemetry chưa gửi thì gửi kết quả lệnh trước lô telemetry kế tiếp. Máy vừa nối lại có thể còn dồn nhiều phút dữ liệu; chờ hết mới báo thì Console hiện Đã gửi dù Agent đang quét, và server gửi lại lệnh mỗi phút. Kết quả lệnh bị hẹn gửi lại thì telemetry vẫn đi.
 
 ## 8. Quyền và kiểm toán
 
@@ -812,8 +815,8 @@ Người vận hành phải chọn trước cách xử lý lệnh đang chờ, b
 
 Chọn trước để script chạy một mạch tới cuối. Nếu dừng giữa chừng chờ người chọn thì trong lúc đó mọi Agent mất kết nối. Phần đổi so với quy trình đang có, theo thứ tự:
 
-1. **Nạp bản sao.** Trước khi dừng dịch vụ, với cả bản sao của Alert Management, đọc thử hết tệp bằng `pg_restore -f /dev/null`, và so dòng `dbname` của `pg_restore -l` với database sẽ nạp để không nạp nhầm bản sao của dịch vụ khác. Sai một trong hai thì thoát, chưa đụng gì. Rồi trong một giao dịch `psql`: `DROP SCHEMA public CASCADE`, `CREATE SCHEMA public AUTHORIZATION pg_database_owner`, và nội dung do `pg_restore -f -` in ra. Lỗi SQL thì database giữ nguyên.
-   - Phải đọc thử trước vì tệp bị cụt làm `pg_restore` lỗi giữa chừng mà `psql` vẫn commit phần đã nhận.
+1. **Nạp bản sao.** Trước khi dừng dịch vụ, với cả bản sao của Alert Management, đọc thử hết tệp bằng `pg_restore -f /dev/null`, và so dòng `dbname` của `pg_restore -l` với database sẽ nạp để không nạp nhầm bản sao của dịch vụ khác. Sai một trong hai thì thoát, chưa đụng gì. Rồi trong một giao dịch `psql`: `DROP SCHEMA public CASCADE`, `CREATE SCHEMA public AUTHORIZATION pg_database_owner`, và nội dung do `pg_restore -f -` in ra. Lỗi SQL thì database giữ nguyên. Lệnh `COMMIT` chỉ được gửi sau khi `pg_restore` đọc xong tệp, nên nó chết giữa chừng thì cả giao dịch bị bỏ.
+   - Đọc thử trước để tệp bị cụt bị phát hiện khi dịch vụ còn chạy.
    - Thiếu `AUTHORIZATION` thì role migration mất quyền trên schema.
    - Không dùng tiếp `pg_restore --clean` như hiện nay, vì nó không nạp được bản sao chụp trước migration `00024`: hai bảng mới có khoá ngoại tới `agent` mà bản sao không biết để xoá.
 2. **Migration và phạm vi chặn** như hiện nay.
@@ -883,7 +886,7 @@ Hai seam đã chốt ở spec: **(1)** lab, Agent giả lập vào, API Gateway 
 | 2 | Dừng Agent Management, Gateway, Agent ở từng dòng của mục 10.1 | Đúng một lần quét, đúng trạng thái cuối |
 | 2 | Bỏ thông báo `agent.downlink`; Redpanda dừng lúc tạo | Agent nhận trong 90 giây |
 | 2 | Phiên bị thay giữa lúc lấy lệnh | Phiên cũ bị từ chối, phiên mới nhận lệnh |
-| 2 | 200 lượt huỷ chạy đua với `FetchCommands` | Mỗi lượt là "đã huỷ, Agent không nhận" hoặc "409, Agent nhận" |
+| 2 | Huỷ và `FetchCommands` cùng chờ một khoá dòng, theo cả hai thứ tự | Huỷ tới trước: đã huỷ, Agent không nhận. Lấy lệnh tới trước: 409, Agent nhận |
 | 2 | Bản ghi kết quả đảo thứ tự, trùng, tới sau Không rõ kết quả, Hết hạn, Đã huỷ | Kết quả thật đầu tiên thắng (mục 5.2) |
 | 2 | Bản tin sai header, sai Protobuf, mã không có, mã của Agent khác, `detail` không phải UTF-8, có byte NUL và dài 5.000 ký tự, `scan_id` dài 200 KiB, `command_id` của báo cáo quét không phải UUID | Bản tin sau vẫn được đọc; số đo đúng loại; trạng thái và số tệp vẫn được áp; phiên và luồng không dừng |
 | 2 | PostgreSQL dừng 5 phút khi có kết quả chờ (Đ8) | Không mất bản tin; tiếp tục khi có lại |

@@ -114,8 +114,10 @@ assert_eventually 'Lệnh tạo sau khi khôi phục chạy xong' succeeded 60 c
 
 echo "Đường lùi, theo thứ tự ngược lại"
 agent_down upgrade-giu
-session_up new giu -e EDR_AGENT_SIM_SCAN_DURATION=30s
+scan_seconds=120 # Dài hơn hai bước lùi Agent Gateway, để kết quả chỉ có sau khi Gateway đã lùi.
+session_up new giu -e EDR_AGENT_SIM_SCAN_DURATION="${scan_seconds}s"
 read -r result command <<<"$(scan "$giu")"
+scan_started=$SECONDS
 assert_eventually 'Một lệnh đang chạy lúc bắt đầu lùi' running 60 command_state "$command"
 old_up api-gateway
 old_up identity-access
@@ -123,7 +125,8 @@ old_up agent-gateway
 old_sends "Agent Gateway đã lùi"
 old_up event-normalize agent-management
 old_sends "Agent Management đã lùi, lược đồ vẫn mới"
-sleep 30 # Lần quét 30 giây chắc chắn đã xong; Agent giữ kết quả.
+# Chờ lần quét chắc chắn đã xong; Agent giữ kết quả.
+while ((SECONDS < scan_started + scan_seconds + 5)); do sleep 1; done
 assert_equal 'Bản cũ không áp kết quả lệnh' "$(command_state "$command")" running
 new_up event-normalize agent-management
 new_up agent-gateway

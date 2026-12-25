@@ -39,9 +39,9 @@ type CommandSweeper struct {
 	now     func() time.Time // Đồng hồ Agent Management, cùng đồng hồ đặt hạn lệnh.
 	log     *slog.Logger
 	metrics *CommandMetrics
-	// readFailedAt trả lần gần nhất consumer agent.cmdresult không đọc được
-	// Redpanda; giờ 0 khi chưa từng hỏng.
-	readFailedAt func() time.Time
+	// failedAt trả lần gần nhất consumer agent.cmdresult không đọc được Redpanda
+	// hoặc không áp được kết quả; giờ 0 khi chưa từng hỏng.
+	failedAt func() time.Time
 	// steadySince: từ lúc này các lượt quét đều chạy được. Chỉ Run và Sweep dùng.
 	steadySince time.Time
 }
@@ -57,7 +57,7 @@ type CommandSweeper struct {
 //     Lỗi của consumer khác không tính, để một quyền đọc thiếu ở chỗ khác không
 //     làm lệnh kẹt.
 func NewCommandSweeper(db *sql.DB, now func() time.Time, log *slog.Logger, metrics *CommandMetrics, results *CommandConsumer) *CommandSweeper {
-	return &CommandSweeper{db: db, now: now, log: log, metrics: metrics, readFailedAt: results.lastReadFailure, steadySince: now()}
+	return &CommandSweeper{db: db, now: now, log: log, metrics: metrics, failedAt: results.lastFailure, steadySince: now()}
 }
 
 // Run quét theo nhịp tới khi ctx bị huỷ. Lỗi chỉ ghi log; lượt sau làm lại.
@@ -116,10 +116,10 @@ func (s *CommandSweeper) sweep(ctx context.Context, now time.Time) error {
 }
 
 // steady cho biết service đã nhận được tin của Agent liền commandSteady tới now:
-// tiến trình đang chạy, PostgreSQL trả lời, và kết quả lệnh đọc được.
+// tiến trình đang chạy, PostgreSQL trả lời, và kết quả lệnh đọc và áp được.
 func (s *CommandSweeper) steady(now time.Time) bool {
 	since := s.steadySince
-	if failed := s.readFailedAt(); failed.After(since) {
+	if failed := s.failedAt(); failed.After(since) {
 		since = failed
 	}
 	return now.Sub(since) >= commandSteady
@@ -156,7 +156,7 @@ func (s *CommandSweeper) finish(ctx context.Context, state, due string, args ...
 func (s *CommandSweeper) countOpen(ctx context.Context) error {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT state, count(*) FROM agent_command
-		WHERE state IN ('pending', 'sent', 'received', 'running') GROUP BY state`)
+		WHERE `+openState+` GROUP BY state`)
 	if err != nil {
 		return fmt.Errorf("đếm lệnh chưa kết thúc: %w", err)
 	}

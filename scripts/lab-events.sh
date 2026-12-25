@@ -39,7 +39,9 @@
 #      đang chờ được giữ hoặc huỷ, lệnh mới chạy được. Thiếu lựa chọn, bản sao bị
 #      cụt hoặc của dịch vụ khác thì dịch vụ không bị dừng.
 #  15. Thời gian tới Agent (Phase 4, Q32): 200 lệnh cho Agent đang online, p95 không
-#      quá 5 giây; mất thông báo trên agent.downlink thì không quá 90 giây.
+#      quá 5 giây; mất thông báo trên agent.downlink thì không quá 90 giây. Dừng Alert
+#      Management, Vector và ClickHouse thì vẫn quét được; dừng Agent Management thì
+#      trang Lệnh báo lỗi tạm thời.
 # Các ca nhóm dùng fixture giới hạn nhóm của Identity & Access (06.23 việc mở 10).
 #
 # Phần 2 chạy các test tích hợp đặt tên trên Redpanda, Vector, ClickHouse ghim
@@ -992,29 +994,46 @@ check "KT-LENH-1 quét đúng ba lần" eventually 30 scans_are "$lenh1" 3
 check "KT-LENH-2 quét đúng một lần" scans_are "$lenh2" 1
 check "KT-LENH-4 quét đúng một lần" scans_are "$lenh4" 1
 
+agent_down lenh1
 agent_down lenh2
 agent_down lenh3
 cho="$(lenh "$lenh2")"    # Chờ gửi lúc sao lưu, quét xong sau đó.
 bi_bo="$(lenh "$lenh3")"  # Chờ gửi cho tới lúc khôi phục.
+bi_huy="$(lenh "$lenh1")" # Chờ gửi lúc sao lưu, bị người dùng huỷ sau đó.
+dang_chay="$(lenh "$lenh4")" # Đang chạy lúc sao lưu (KT-LENH-4 còn quét 20 giây một lần), quét xong sau đó.
+require "lệnh lần hai của KT-LENH-4 đang chạy" eventually 20 la "$dang_chay" running
 command_backup="$tmp/lenh-2.dump"
-require "sao lưu lần hai với hai lệnh chờ gửi" "$root/scripts/lab-restore.sh" backup "$command_backup" "${compose[@]}"
+require "sao lưu lần hai với ba lệnh chờ gửi và một lệnh đang chạy" "$root/scripts/lab-restore.sh" backup "$command_backup" "${compose[@]}"
 agent_up lenh2 -e EDR_AGENT_SIM_HOSTNAME=KT-LENH-2
 check "sau sao lưu lần hai: KT-LENH-2 quét xong" eventually 30 xong "$cho"
+check "sau sao lưu lần hai: KT-LENH-4 quét xong" eventually 60 xong "$dang_chay"
+console_curl -b "$admin_jar" -H "X-CSRF-Token: $admin_csrf" -X POST -o /dev/null "$base/api/v1/commands/$bi_huy/cancel"
+# Một consumer lạ giữ chỗ trong group của Agent Management: script phải dừng, không mở lại
+# dịch vụ, vì group chưa về đầu topic thì kết quả đã nhận sẽ mất. Bỏ consumer rồi chạy lại.
+"${compose[@]}" run -d --no-deps --name "$project-chiem-group" --entrypoint rpk redpanda-config \
+  topic consume agent.cmdresult -g edr-agent-management-cmdresult-v1 >/dev/null 2>>"$sim_log"
+restored="$(EDR_RESTORE_COMMANDS=cancel restore_am "$command_backup" || true)"
+check "group còn thành viên: script dừng, dịch vụ chưa mở lại" \
+  test "$(grep -c 'không đưa được group edr-agent-management-cmdresult-v1' <<<"$restored")" = 1 -a -z "$(am_running && echo co)"
+docker rm -f "$project-chiem-group" >/dev/null
 restored="$(EDR_RESTORE_COMMANDS=cancel restore_am "$command_backup" || true)"
 require "khôi phục với cancel chạy tới cuối" grep -q '✔ đã khởi động lại agent-gateway agent-management' <<<"$restored"
-check "cancel in từng lệnh bị huỷ" test "$(grep -c "^command_id=.* state=cancelled$" <<<"$restored")" = 2
+check "cancel in từng lệnh bị huỷ" test "$(grep -c "^command_id=.* state=cancelled$" <<<"$restored")" = 3
 require "mọi service sẵn sàng sau khi khôi phục với cancel" wait_ready
 check "cancel: lệnh Agent đã quét vẫn về Xong" eventually 60 xong "$cho"
-check "cancel: lệnh chưa gửi là Đã huỷ, lý do khôi phục" \
-  command_is "$admin_jar" "$bi_bo" '.state == "cancelled" and .cancel_reason == "database_restored"'
+check "cancel: lệnh đang chạy mà Agent đã quét về Xong" eventually 60 xong "$dang_chay"
+for id in "$bi_bo" "$bi_huy"; do
+  check "cancel: lệnh chưa gửi là Đã huỷ, lý do khôi phục" \
+    command_is "$admin_jar" "$id" '.state == "cancelled" and .cancel_reason == "database_restored"'
+done
 agent_up lenh3 -e EDR_AGENT_SIM_HOSTNAME=KT-LENH-3
 moi="$(lenh "$lenh3")"
 check "cancel: lệnh mới của KT-LENH-3 chạy xong" eventually 60 xong "$moi"
 check "KT-LENH-3 chỉ quét lệnh sống lại và lệnh mới" eventually 30 scans_are "$lenh3" 2
 check "KT-LENH-2 quét đúng hai lần" scans_are "$lenh2" 2
 check "kiểm toán ghi lựa chọn của người vận hành" same "$(psql_super edr_agent_management \
-  "SELECT count(*) FROM audit_events WHERE actor_type = 'operator' AND action = 'agent_command.cancel' AND details->>'reason' = 'database_restored'")" 2
-for name in lenh1 lenh2 lenh3 lenh4; do agent_down "$name"; done
+  "SELECT count(*) FROM audit_events WHERE actor_type = 'operator' AND action = 'agent_command.cancel' AND details->>'reason' = 'database_restored'")" 3
+for name in lenh2 lenh3 lenh4; do agent_down "$name"; done
 
 echo "15. Thời gian từ lúc bấm tới lúc Agent nhận lệnh (Phase 4, Q32)"
 # receive_buckets in "số lệnh nhận trong 5 giây" và "tổng số lệnh" từ histogram của
@@ -1056,9 +1075,20 @@ mat="$(lenh "$lenh1")"
 sent_at=$SECONDS
 check "mất thông báo: Agent vẫn nhận lệnh và quét xong trong 90 giây" eventually 90 xong "$mat"
 echo "    nhận sau tối đa $((SECONDS - sent_at)) giây"
-check "lệnh không tới ngay, tức thông báo đã mất thật" \
-  test "$(command_get "$admin_jar" "$mat" | jq '(.received_at[:19] + "Z" | fromdate) - (.created_at[:19] + "Z" | fromdate)')" -ge 2
+check "thông báo đã mất thật: Agent Management không ghi được agent.downlink" \
+  grep -q 'không phát được thông báo Agent' <<<"$("${compose[@]}" logs --since 2m --no-log-prefix agent-management 2>/dev/null)"
 redpanda_rpk security acl delete "${downlink_acl[@]}" --no-confirm >/dev/null
+
+# Đường lệnh không đi qua kho sự kiện và cảnh báo (LLD 9.3 mục 10.2).
+"${compose[@]}" stop alert-management detection-engine event-normalize event-sink clickhouse >/dev/null 2>&1
+khong_kho="$(lenh "$lenh2")"
+check "Alert Management, Vector và ClickHouse dừng: lệnh vẫn quét xong" eventually 60 xong "$khong_kho"
+"${compose[@]}" up -d --wait clickhouse event-normalize event-sink detection-engine alert-management >/dev/null 2>&1
+"${compose[@]}" stop agent-management >/dev/null 2>&1
+check "Agent Management dừng: trang Lệnh nhận lỗi tạm thời, không phải danh sách trống" same \
+  "$(console_curl -b "$admin_jar" -w ' %{http_code}' "$base/api/v1/commands" | jq -Rr 'capture("\"code\":\"(?<c>[A-Z_]+)\".* (?<h>[0-9]+)$") | "\(.c) \(.h)"')" "TEMPORARILY_UNAVAILABLE 503"
+"${compose[@]}" up -d --wait agent-management >/dev/null 2>&1
+require "mọi service sẵn sàng sau hai lần dừng" wait_ready
 for name in lenh1 lenh2 lenh3 lenh4; do agent_down "$name"; done
 
 echo "13. Sự kiện gốc của cảnh báo: đọc được rồi đã quá hạn lưu (LLD 06.19 mục 6.4)"

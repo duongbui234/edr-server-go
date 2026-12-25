@@ -26,7 +26,7 @@ func TestSweeperWaitsUntilServiceIsSteady(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s := &CommandSweeper{steadySince: started, readFailedAt: func() time.Time { return tc.readFail }}
+			s := &CommandSweeper{steadySince: started, failedAt: func() time.Time { return tc.readFail }}
 			require.Equal(t, tc.want, s.steady(tc.now))
 		})
 	}

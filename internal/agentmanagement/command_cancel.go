@@ -17,7 +17,7 @@ import (
 
 // CancelCommand huỷ một lệnh còn ở Chờ gửi (LLD 9.3 mục 5.4). Ai có quyền ra
 // lệnh cũng huỷ được, kể cả lệnh của người khác, trong phạm vi nhóm của mình.
-// Huỷ lại lệnh người dùng đã huỷ thì trả hồ sơ cũ, không ghi gì.
+// Huỷ lại lệnh đã huỷ, kể cả do hệ thống tự huỷ, thì trả hồ sơ cũ, không ghi gì.
 //
 // Lỗi: PERMISSION_DENIED khi sai vai trò; INVALID_ARGUMENT khi mã sai dạng;
 // NOT_FOUND khi không có lệnh hoặc lệnh ngoài phạm vi; FAILED_PRECONDITION với
@@ -65,14 +65,13 @@ func (s *commandService) cancel(ctx context.Context, scope adminScope, event aud
 	defer func() { _ = tx.Rollback() }()
 	var (
 		state   string
-		reason  sql.NullString // cancel_reason hiện có, để nhận ra lần huỷ lặp.
 		groupID uuid.UUID
 		agentID uuid.UUID
 	)
 	err = tx.QueryRowContext(ctx, `
-		SELECT cmd.state, cmd.cancel_reason, a.group_id, a.agent_id
+		SELECT cmd.state, a.group_id, a.agent_id
 		FROM agent_command cmd JOIN agent a USING (agent_id)
-		WHERE cmd.command_id = $1 FOR UPDATE OF cmd`, id).Scan(&state, &reason, &groupID, &agentID)
+		WHERE cmd.command_id = $1 FOR UPDATE OF cmd`, id).Scan(&state, &groupID, &agentID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows), err == nil && !scope.contains(groupID):
 		return nil, adminNotFound(), nil // Không nói rõ trường hợp nào, để không dò được lệnh của nhóm khác.
@@ -91,8 +90,9 @@ func (s *commandService) cancel(ctx context.Context, scope adminScope, event aud
 		if err := s.writeAudit(ctx, tx, event, commandAuditDetails{AgentID: agentID.String()}); err != nil {
 			return nil, nil, err
 		}
-	case state == contract.CommandCancelled && reason.String == contract.CommandCancelledByUser:
-		// Bấm hai lần hoặc trình duyệt gửi lại: việc đã xong đúng như yêu cầu.
+	case state == contract.CommandCancelled:
+		// Bấm hai lần, trình duyệt gửi lại, hoặc lệnh vừa tự huỷ vì Agent bị thu hồi:
+		// lệnh đã không chạy đúng như người bấm muốn.
 	case commandOpen(state):
 		return nil, rpcerr.New(codes.FailedPrecondition, contract.Domain, contract.CommandAlreadySent, "Lệnh đã được gửi tới Agent nên không huỷ được nữa."), nil
 	default:

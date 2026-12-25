@@ -27,10 +27,13 @@ func scanSupport() *uplink.Hello {
 // Gateway chưa biết và số trùng: Agent Management là nơi lọc (LLD 9.3 mục 6.3).
 func TestHelloSupportedCommandsReachOpenSession(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h := startHarness(t, &fakeManagement{}, nil)
+		h := startHarness(t, &fakeManagement{openWaiting: true, fetch: always(scanCommands("lenh-1"))}, nil)
 		kinds := []uplink.CommandKind{uplink.CommandKind_COMMAND_KIND_SCAN, 77, 77}
-		agent := h.connect(t, "", &uplink.Hello{SupportedCommands: kinds})
-		require.NotNil(t, agent.frames()[0].GetHelloResult())
+		// last_command_seq không dùng nữa (Đ2): Agent gửi số bất kỳ thì phiên và lệnh vẫn như thường.
+		agent := h.connect(t, "", &uplink.Hello{SupportedCommands: kinds, LastCommandSeq: 987_654})
+		frames := agent.frames()
+		require.NotNil(t, frames[0].GetHelloResult())
+		require.Equal(t, "lenh-1", frames[len(frames)-1].GetCommand().GetCommandId())
 		require.Len(t, h.management.opens, 1)
 		require.Equal(t, kinds, h.management.opens[0].GetSupportedCommands())
 	})
