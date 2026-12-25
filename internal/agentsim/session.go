@@ -122,10 +122,12 @@ type Session struct {
 	replyTimeout time.Duration
 	// onAck: Config.OnAck; nil thì không quan sát.
 	onAck func(AckObservation)
-	// policyDone: đóng khi goroutine áp policy của phiên đã thoát; nil khi
-	// Agent không nhận policy. Close chờ nó, nên Hello của phiên sau luôn nói
+	// stopPolicy: Close đóng để dừng goroutine áp policy của phiên; policyDone
+	// đóng khi goroutine đó đã thoát. Cả hai nil khi Agent không nhận policy.
+	// Close chờ nó thoát trước khi gọi CloseSend, vì grpc-go không cho Send và
+	// CloseSend chạy song song; cũng nhờ vậy mà Hello của phiên sau luôn nói
 	// đúng bản đang dùng (LLD 9.3 mục 24 bước 3).
-	policyDone chan struct{}
+	stopPolicy, policyDone chan struct{}
 	// resultsUnsupported: Gateway của phiên này không nhận luồng kết quả lệnh.
 	// Chỉ vòng gửi đọc và ghi.
 	resultsUnsupported bool
@@ -199,7 +201,7 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		// Đọc trước khi gửi Hello: từ đây mọi frame đi qua một chỗ.
 		s.frames = startFrameReader(s.stream, cfg.logger(), push)
 		if cfg.policy != nil {
-			s.policyDone = make(chan struct{})
+			s.stopPolicy, s.policyDone = make(chan struct{}), make(chan struct{})
 			go s.servePolicy(context.WithoutCancel(ctx), cfg.policy)
 		}
 		// Hello đi qua cùng hạn chờ như lô: mạng đứt đúng lúc mở phiên thì
@@ -256,7 +258,7 @@ func ReceivedOf(hello *uplinkv1.HelloResult, stream uplinkv1.Stream) (int64, boo
 }
 
 // servePolicy áp và trả lời từng PolicyUpdate của phiên, theo thứ tự tới, tới
-// khi phiên kết thúc. Mục đang áp dở lúc đó được làm cho xong; frame còn chờ
+// khi phiên kết thúc hoặc Close được gọi. Mục đang áp dở lúc đó được làm cho xong; frame còn chờ
 // bị bỏ, server gửi lại ở phiên sau vì chuỗi băm trong Hello còn lệch.
 //
 // Tham số:
@@ -266,6 +268,8 @@ func (s *Session) servePolicy(ctx context.Context, policy *policyAgent) {
 	defer close(s.policyDone)
 	for {
 		select {
+		case <-s.stopPolicy:
+			return
 		case <-s.frames.ended:
 			return
 		case update := <-s.frames.policies:
@@ -650,14 +654,15 @@ func (s *Session) close() {
 		close(s.stopHeartbeat)
 		<-s.heartbeatDone
 	}
+	if s.policyDone != nil {
+		close(s.stopPolicy)
+		<-s.policyDone
+	}
 	if s.frames != nil {
 		_ = s.stream.CloseSend()
 		// Goroutine đọc thoát ở EOF: Gateway kịp kết thúc handler trước khi
 		// kết nối đóng.
 		<-s.frames.stopped
-		if s.policyDone != nil {
-			<-s.policyDone
-		}
 		s.frames.discard(s.frames.offers) // Offer không ai đọc vẫn mang bí mật.
 	}
 	s.cancel()

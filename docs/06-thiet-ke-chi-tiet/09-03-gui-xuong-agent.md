@@ -20,6 +20,8 @@
 
 **Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt phần nhóm và policy, gồm chín điểm Đ11–Đ19 và bốn điều nêu dưới bảng ở mục 17.2. Dòng này giải quyết phần "chưa chốt" của dòng trên. Sửa theo: Trạng thái, mục 17.2, việc mở 4; các tài liệu ở mục 30. Chưa sửa theo: các khối Protobuf và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 14 và 16; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 25.
 
+**Thay đổi 26/12/2026** Ticket 16, 17 và 24, phần Agent giả lập và lý do chờ của lệnh; không đổi điểm Đ nào. Các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: (1) Lệnh hết hạn hoặc im lặng thì xoá `reason`, để lệnh đang chờ lịch không còn ghi là đang chờ khi đã Không rõ kết quả. (2) Lệnh thôi chờ lịch mà phải chờ một lệnh khác thì Agent báo lại Đã nhận không kèm lý do. (3) Bộ quét báo lỗi thì xử lý như đứng yên 1 giờ: kỳ đó coi là xong, không quét lại, không có báo cáo. (4) Báo cáo của lần quét theo lịch lưu trên đĩa cùng lúc kỳ thành đã xong, nên hàng đợi đầy hay khởi động lại không làm mất. (5) Bài tải coi `Ack` là không xấu hơn khi p95 lúc đổi không vượt mức lớn hơn trong hai mức: 1,2 lần lúc không đổi, hoặc cao hơn 50 ms. Sửa theo: mục 5.2, 5.3, 6.1, 24, 29; `agent_command.proto`; OpenAPI nháp. Chưa sửa theo: Console chưa hiện lý do chờ ở lệnh Đã nhận, ở phần `web/` của ticket 17.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -1950,12 +1952,12 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy.
 7. **Tới kỳ.** Tìm kỳ gần nhất có giờ hẹn không muộn hơn giờ hiện tại. Ngày của nó sau ngày đã xử lý thì ghi kỳ này xuống đĩa rồi xếp một lần quét. Lỡ ba kỳ thì chỉ kỳ gần nhất được quét.
 8. **Nhận lịch có nội dung mới** thì ghi kỳ gần nhất đã qua là đã xử lý xong, không quét (Đ14). Nhận lại đúng nội dung đang dùng thì giữ nguyên.
 9. **Ngày đã xử lý nằm ở tương lai.** Có giờ server mà thấy ngày đã xử lý muộn hơn hôm nay quá một ngày, thì đồng hồ Máy đã từng chạy nhanh lúc mất mạng: đặt lại như bước 8. Không có bước này thì Máy ngừng quét tới ngày đó.
-10. **Mỗi lúc một lần quét.** Tới kỳ mà đang có lần quét khác thì chờ. Lệnh và lịch cùng chờ thì lệnh chạy trước. Lệnh phải chờ lịch thì báo `RECEIVED` kèm `WAITING_SCAN`.
+10. **Mỗi lúc một lần quét.** Tới kỳ mà đang có lần quét khác thì chờ. Lệnh và lịch cùng chờ thì lệnh chạy trước. Lệnh phải chờ lịch thì báo `RECEIVED` kèm `WAITING_SCAN`; lịch xong mà còn phải chờ một lệnh khác thì báo lại `RECEIVED` không kèm lý do.
 11. **Bị ngắt vì Agent hoặc Máy tắt** (Đ19). Khởi động lại mà kỳ gần nhất chưa xong và mới bắt đầu một lần thì quét lại; đã bắt đầu hai lần thì bỏ. Kỳ còn đang chờ, chưa bắt đầu, thì vẫn được quét. Đã tới kỳ mới thì chỉ quét kỳ mới.
-12. **Bộ quét đứng yên 1 giờ** thì dừng như mục 7 bước 6, coi kỳ đó là xong, không quét lại.
+12. **Bộ quét đứng yên 1 giờ** thì dừng như mục 7 bước 6, coi kỳ đó là xong, không quét lại. Bộ quét báo lỗi cũng vậy. Cả hai không có báo cáo quét.
 13. **Đổi lịch khi đang quét** thì lần quét đó chạy tới hết.
 14. **Giờ mùa hè.** Kỳ tính theo ngày nên giờ lặp lại không làm quét hai lần. Giờ hẹn không tồn tại trong ngày đổi giờ thì chạy khi giờ địa phương vượt qua nó.
-15. Quét xong thì gửi `ScanReport` với `source` là lịch, không có `command_id`.
+15. Quét xong thì gửi `ScanReport` với `source` là lịch, không có `command_id`. Báo cáo ghi xuống đĩa cùng lúc kỳ thành đã xong; hàng đợi đầy thì xếp khi có chỗ.
 
 ## 25. Quyền và kiểm toán của phần policy
 
@@ -2143,7 +2145,7 @@ Cùng hai seam như mục 12.
 | 1 | `lab-smoke`: đặt lịch, Máy báo đã áp, tới kỳ thì quét | "Lần quét gần nhất" ghi nguồn là lịch |
 | 1 | `lab-console`: cây, kế thừa, khoá, quay về, chuyển Máy, hai người cùng sửa, Read-only, bàn phím; thanh điều hướng thêm một mục | Đạt; thanh vẫn một dòng từ màn 1280px |
 | 1 | `lab-upgrade`: nâng từ Đợt 1 với nhiều nhóm phẳng, có nhóm trùng tên nhóm gốc; lùi lại | Không Máy nào đổi hành vi; sau khi lùi, Agent vẫn gửi sự kiện |
-| 1 | `lab-load`: 100 Agent, hai Gateway, đổi policy nhóm gốc ba lần; đổi hai lần sát nhau | Mọi Agent báo đã áp trong 60 giây; dừng ở bản cuối; `Ack` không chậm hơn lúc không đổi |
+| 1 | `lab-load`, bài `policy`: 100 Agent, hai Gateway, đổi policy nhóm gốc ba lần; đổi hai lần sát nhau | Mọi Agent báo đã áp trong 60 giây; dừng ở bản cuối; `Ack` p95 không chậm hơn lúc không đổi quá 20% hoặc 50 ms, lấy mức lớn hơn |
 
 Ca bắt buộc của spec "Agent báo lỗi một trong ba mục, hai mục kia vẫn lên bản mới" chỉ thử được khi có từ hai mục trở lên, nên chuyển sang Đợt 3. Đợt 2 thử phần tương ứng bằng hàm thuần với mục giả.
 
