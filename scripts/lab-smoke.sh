@@ -1063,7 +1063,7 @@ check "role phục hồi không đọc được hồ sơ Agent" fails_with 'perm
   psql_as agent_management_restore "$EDR_AGENT_MANAGEMENT_DB_RESTORE_PASSWORD" edr_agent_management "SELECT hostname FROM agent LIMIT 1"
 check "lệnh lập phạm vi từ chối khi Agent Management đang chạy" fails_with 'agent_management_runtime' \
   restore_tool restore
-restored="$("$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
+restored="$(EDR_RESTORE_COMMANDS=cancel "$root/scripts/lab-restore.sh" restore "$backup" "${compose[@]}" 2>&1 || true)"
 check "khôi phục dừng bốn dịch vụ, lập phạm vi chặn rồi mới mở lại" \
   grep -q '✔ đã khởi động lại agent-gateway agent-management event-search detection-engine' <<<"$restored"
 restore_line="$(grep -o 'receive-hold restore .*' <<<"$restored" || true)"

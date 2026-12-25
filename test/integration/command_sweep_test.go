@@ -21,7 +21,9 @@ import (
 // sẽ kết thúc lệnh của các bài thử khác.
 type sweepLab struct {
 	t       *testing.T
+	name    string  // Tên database riêng.
 	super   *sql.DB // Quyền superuser, chỉ để dựng dữ liệu và đọc lại.
+	runtime *sql.DB // Kết nối của "dịch vụ" Agent Management.
 	sweeper *agentmanagement.CommandSweeper
 	metrics *prometheus.Registry
 	at      time.Time // Giờ của đồng hồ Agent Management.
@@ -47,16 +49,16 @@ func startSweepLab(t *testing.T, at time.Time) *sweepLab {
 	require.NoError(t, err)
 	require.NoError(t, agentmanagement.Migrate(t.Context(), open("agent_management_migration")))
 
-	l := &sweepLab{t: t, super: super, metrics: prometheus.NewRegistry(), at: at}
+	l := &sweepLab{t: t, name: name, super: super, runtime: open("agent_management_runtime"), metrics: prometheus.NewRegistry(), at: at}
 	metrics, err := agentmanagement.NewCommandMetrics(l.metrics)
 	require.NoError(t, err)
-	runtime, now := open("agent_management_runtime"), func() time.Time { return l.at }
-	results, err := agentmanagement.NewCommandResultConsumer(runtime, agentmanagement.CommandConsumerOptions{
+	now := func() time.Time { return l.at }
+	results, err := agentmanagement.NewCommandResultConsumer(l.runtime, agentmanagement.CommandConsumerOptions{
 		Brokers: []string{"127.0.0.1:1"}, Topic: agentcommandcontract.ResultTopic, Group: agentcommandcontract.ResultGroup, // Không chạy, nên không nối tới đâu.
 		LeaveTimeout: time.Second, Now: now, Log: slog.New(slog.DiscardHandler), Metrics: metrics,
 	})
 	require.NoError(t, err)
-	l.sweeper = agentmanagement.NewCommandSweeper(runtime, now, slog.New(slog.DiscardHandler), metrics, results)
+	l.sweeper = agentmanagement.NewCommandSweeper(l.runtime, now, slog.New(slog.DiscardHandler), metrics, results)
 	return l
 }
 
