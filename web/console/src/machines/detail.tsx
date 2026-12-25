@@ -5,12 +5,13 @@ import { Link } from "react-router";
 import { ApiError, apiErrorMessage } from "../api";
 import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
+import { ScanMachineButton } from "../commands/scan-button";
 import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
 import { EmergencyRevocation } from "./emergency-revocation";
 import {
   connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineHostname, machineTime,
-  receiveGapLabels, uninstallSecretLabels, type Machine, type MachineDetail, type MachineInstallation,
+  receiveGapLabels, uninstallSecretLabels, type MachineDetail, type MachineInstallation,
 } from "./contracts";
 
 // Hiện các cặp nhãn và giá trị của API trong từng mục chi tiết.
@@ -121,6 +122,7 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
         ["Hệ điều hành", detail.os_version || "Chưa có"],
         ["Phiên bản Agent", detail.agent_version || "Chưa có"],
       ]} />
+      <ScanMachineButton detail={detail} />
       <div className="flex flex-wrap gap-2">
         {/* Gồm cả cảnh báo của các bản cài cũ khi Máy đã cài lại Agent, và cả cảnh báo đã đóng. */}
         <Link className={buttonVariants({ variant: "outline" })}
@@ -176,9 +178,11 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
   </div>;
 }
 
-// Ngăn lấy machine_id từ dòng đang chọn. Query bỏ yêu cầu cũ khi đổi Máy hoặc đóng ngăn.
-export function MachinePanel({ machine, groups, onClose, onRefresh, activityError, onReview }: {
-  machine: Machine;
+// Ngăn chi tiết của Máy machineID. Query bỏ yêu cầu cũ khi đổi Máy hoặc đóng ngăn. hostname là tên ở dòng danh sách,
+// để tiêu đề có ngay; vắng khi Máy mở bằng địa chỉ mà không nằm trong danh sách, lúc đó tên lấy từ hồ sơ.
+export function MachinePanel({ machineID, hostname, groups, onClose, onRefresh, activityError, onReview }: {
+  machineID: string;
+  hostname?: string;
   groups: ReadonlyMap<string, string>;
   onClose: () => void;
   onRefresh: MouseEventHandler<HTMLButtonElement>;
@@ -189,10 +193,10 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const detail = useQuery({
-    queryKey: ["machines", "detail", machine.machine_id],
+    queryKey: ["machines", "detail", machineID],
     queryFn: async ({ signal }) => {
-      const data = machineDetailSchema.parse(await request<unknown>(`/machines/${machine.machine_id}`, { signal }));
-      if (data.machine_id !== machine.machine_id) throw new Error("Chi tiết trả về sai ID Máy.");
+      const data = machineDetailSchema.parse(await request<unknown>(`/machines/${machineID}`, { signal }));
+      if (data.machine_id !== machineID) throw new Error("Chi tiết trả về sai ID Máy.");
       return data;
     },
   });
@@ -217,9 +221,10 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
 
   useLayoutEffect(() => {
     dialog.current?.scrollTo(0, 0);
-  }, [machine.machine_id]);
+  }, [machineID]);
 
   const missing = detail.error instanceof ApiError && detail.error.status === 404;
+  const name = hostname ?? detail.data?.hostname;
   return <dialog
     ref={dialog}
     id="machine-detail"
@@ -231,7 +236,7 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
     }}
   >
     <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5 [--focus:var(--primary)]">
-      <h2 id="machine-detail-heading" className="wrap-anywhere text-base font-semibold">{machineHostname(machine.hostname)}</h2>
+      <h2 id="machine-detail-heading" className="wrap-anywhere text-base font-semibold">{name === undefined ? "Chi tiết Máy" : machineHostname(name)}</h2>
       <div className="flex shrink-0 items-center gap-1">
         {/* Ngăn phủ khoá nút ở đầu trang nên đặt cùng thao tác trong ngăn trên màn hình hẹp. */}
         <Button variant="ghost" className="lg:hidden" aria-label="Làm mới" onClick={onRefresh}><RefreshCw aria-hidden="true" /></Button>

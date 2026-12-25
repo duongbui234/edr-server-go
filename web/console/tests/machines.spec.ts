@@ -56,6 +56,7 @@ function detail(machine: Machine, serial_hex: string): MachineDetail {
     session_opened_at: null,
     certificate,
     uninstall_secret_status: "pending_confirmation",
+    supports_scan: true,
     installations: [installation, {
       ...installation,
       agent_id: oldAgent,
@@ -1075,4 +1076,65 @@ test("chỉ Administrator thấy liên kết tới lịch sử kiểm toán củ
   await page.getByRole("button", { name: /KT-05 · ID Máy/ }).click();
   await expect(page.getByRole("dialog").getByRole("link", { name: "Cảnh báo của Máy này" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Lịch sử kiểm toán" })).toHaveCount(0);
+});
+
+// LLD 9.3 mục 9: trang khác dẫn thẳng tới một Máy, kể cả khi Máy đó không nằm trong trang danh sách đang tải.
+test("địa chỉ có machine_id mở thẳng ngăn chi tiết, đóng hoặc chọn dòng khác thì địa chỉ thôi trỏ tới Máy cũ", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await authenticate(page, "read_only");
+  const elsewhere: Machine = { ...second, hostname: "KT-99", identity_status: "verified" };
+  let lists = 0;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => {
+    lists++;
+    return route.fulfill({ json: { items: [first], groups, next_cursor: "trang-2" } });
+  });
+  await page.route(`**/api/v1/machines/${first.machine_id}`, (route) => route.fulfill({ json: detail(first, "1a2b") }));
+  await page.route(`**/api/v1/machines/${elsewhere.machine_id}`, (route) => route.fulfill({ json: detail(elsewhere, "2a3b") }));
+
+  await page.goto(`/machines?machine_id=${elsewhere.machine_id}`);
+  const panel = page.getByRole("dialog", { name: "KT-99" });
+  const row = page.getByRole("button", { name: `KT-05 · ID Máy ${first.machine_id}` });
+  await expect(panel.getByText(elsewhere.agent_id, { exact: true }).first()).toBeVisible();
+  await expect(row).toHaveAttribute("aria-expanded", "false");
+
+  // Danh sách tải lại mà vẫn không có Máy này: ngăn không tự đóng như với một dòng vừa rời bộ lọc.
+  await page.getByRole("button", { name: "Làm mới", exact: true }).click();
+  await expect.poll(() => lists).toBe(2);
+  await expect(panel).toBeVisible();
+  await expect(page.getByText("Máy đã rời kết quả hiện tại.")).toHaveCount(0);
+
+  await row.click();
+  await expect(page.getByRole("dialog", { name: "KT-05" }).getByText(first.agent_id, { exact: true }).first()).toBeVisible();
+  await expect(page).toHaveURL("/machines");
+
+  await page.goto(`/machines?machine_id=${elsewhere.machine_id}`);
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Đóng chi tiết Máy" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL("/machines");
+  await expect(page.getByRole("region", { name: "Danh sách Máy" })).toBeFocused();
+});
+
+test("địa chỉ mở một dòng đang có trong danh sách thì đánh dấu dòng đó", async ({ page }) => {
+  await authenticate(page, "read_only");
+  await page.route("**/api/v1/machines", (route) => route.fulfill({ json: { items: [first, second], groups, next_cursor: null } }));
+  await page.route(`**/api/v1/machines/${first.machine_id}`, (route) => route.fulfill({ json: detail(first, "1a2b") }));
+  await page.goto(`/machines?machine_id=${first.machine_id.toUpperCase()}`);
+  const row = page.getByRole("button", { name: `KT-05 · ID Máy ${first.machine_id}` });
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  await expect(page).toHaveURL("/machines");
+});
+
+// Mã Máy đi vào đường dẫn API, mà địa chỉ có thể do người khác gửi tới.
+test("machine_id sai dạng trên địa chỉ không gọi API chi tiết", async ({ page }) => {
+  await authenticate(page, "read_only");
+  const calls: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/api/v1/")) calls.push(new URL(request.url()).pathname); });
+  await page.route("**/api/v1/machines", (route) => route.fulfill({ json: { items: [first], groups, next_cursor: null } }));
+  await page.goto("/machines?machine_id=..%2Fusers");
+  await expect(page.getByRole("alert")).toHaveText("Mã Máy trên địa chỉ không hợp lệ.");
+  await expect(page.getByRole("button", { name: `KT-05 · ID Máy ${first.machine_id}` })).toBeVisible();
+  expect(new Set(calls)).toEqual(new Set(["/api/v1/auth/session", "/api/v1/machines"]));
 });
