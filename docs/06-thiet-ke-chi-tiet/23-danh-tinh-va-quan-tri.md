@@ -102,6 +102,8 @@
 
 **Thay đổi 26/12/2026** Ticket 14, 15, 19, 20 và 21 của Phase 4: mã phía server của chín tuyến cây nhóm và policy. (1) Bảng RPC có mười một RPC của API Gateway và hai RPC của Agent Gateway. Sửa theo: mục 1.1. (2) Chín tuyến có trong [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml), trừ `POST /machines/move`, thuộc ticket 22. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần lệnh (Đợt 1) và phần nhóm, policy. Sửa theo: mục 1.2, 3 ("Phần bổ sung Phase 4"). Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -148,7 +150,7 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Xem cấu hình bảo mật | `security_policy.read` | Có | Không | Không |
 | Sửa cấu hình bảo mật | `security_policy.write` | Có | Không | Không |
 | Xem danh sách Máy, chi tiết, lịch sử bản cài và trạng thái mã gỡ | `machines.read` | Có | Có | Có |
-| Xem cây nhóm và danh sách nhóm. SOC Analyst và Read-only có quyền này từ Đợt 2 của Phase 4 (chưa có mã), trước đó chỉ Administrator | `groups.read` | Có | Có | Có |
+| Xem cây nhóm và danh sách nhóm. SOC Analyst và Read-only có quyền này từ Đợt 2 của Phase 4, trước đó chỉ Administrator | `groups.read` | Có | Có | Có |
 | Tạo nhóm | `groups.write` | Có | Không | Không |
 | Liệt kê token | `tokens.read` | Có | Không | Không |
 | Cấp hoặc thu hồi token | `tokens.write` | Có | Không | Không |
@@ -182,7 +184,7 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 
 Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên `commands.read` và `commands.write` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ1). Ai có `commands.write` thì huỷ được cả lệnh của người khác, miễn Máy nằm trong phạm vi nhóm của mình. Tên `groups.read`, `groups.write`, `policies.read`, `policies.write` và `machines.move` **đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 17.2](09-03-gui-xuong-agent.md#172-các-điểm-duyệt-cùng-phần-này) Đ12). Tên các hành động còn lại của Phase 4 (tệp cách ly, huỷ đăng ký, mã gỡ) là đề xuất của người viết, chưa chốt, xem lại ở LLD của từng đợt.
 
-**Phạm vi nhóm với cây nhóm** **đã chốt** (người dùng, 25/12/2026, LLD 9.3 Đ13; chưa có mã). Được cấp một nhóm **không** có nghĩa là được cấp nhóm con của nó: người có "Kế toán" chưa thấy "Kế toán kho". `groups.write` và `policies.write` chỉ dùng được khi tài khoản có phạm vi toàn bộ. `machines.move` cần có cả nhóm cũ lẫn nhóm mới. Lọc theo nhóm cha chỉ gồm những nhóm con mà người xem được cấp.
+**Phạm vi nhóm với cây nhóm** **đã chốt** (người dùng, 25/12/2026, LLD 9.3 Đ13). Được cấp một nhóm **không** có nghĩa là được cấp nhóm con của nó: người có "Kế toán" chưa thấy "Kế toán kho". `groups.write` và `policies.write` chỉ dùng được khi tài khoản có phạm vi toàn bộ. `machines.move` cần có cả nhóm cũ lẫn nhóm mới. Lọc theo nhóm cha chỉ gồm những nhóm con mà người xem được cấp.
 
 Tên hành động Phase 2 là đề xuất cho hợp đồng. Quyền đọc chỉ có hiệu lực trong phạm vi nhóm được cấp. Tài khoản vận hành DLQ là danh tính riêng trên bus theo [06.4 mục 1](04-luoc-do-su-kien.md).
 
@@ -280,7 +282,7 @@ Tuyến cảnh báo, bộ lọc và mã lỗi ở [06.19 mục 9.2](19-alert-man
 
 ### Phần bổ sung Phase 4
 
-Bốn tuyến lệnh theo [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest), đã duyệt (người dùng, 25/12/2026). **Chưa có mã**; cột cuối ghi ticket làm tuyến đó.
+Bốn tuyến lệnh theo [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest), đã duyệt (người dùng, 25/12/2026). Cột cuối ghi ticket đã làm tuyến đó.
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn | Ticket |
 | --- | --- | --- | --- |
@@ -293,7 +295,7 @@ Bốn tuyến lệnh theo [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest),
 
 Mã lỗi mới: `COMMAND_TOO_MANY_TARGETS` (400); `COMMAND_BATCH_CONFLICT`, `COMMAND_ALREADY_SENT`, `COMMAND_ENDED` (409). Khi nào trả mã nào: [LLD 9.3 mục 6.5](09-03-gui-xuong-agent.md#65-rest).
 
-**Nhóm và policy** (Đợt 2) theo [LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest), đã duyệt (người dùng, 25/12/2026). **Chưa có mã**; cột cuối ghi ticket làm tuyến đó. Mọi tuyến `POST` và `PUT` có CSRF.
+**Nhóm và policy** (Đợt 2) theo [LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest), đã duyệt (người dùng, 25/12/2026). Cột cuối ghi ticket đã làm tuyến đó. Mọi tuyến `POST` và `PUT` có CSRF.
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn | Ticket |
 | --- | --- | --- | --- |

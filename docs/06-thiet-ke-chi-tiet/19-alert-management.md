@@ -48,6 +48,8 @@
 
 **Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào: lọc theo danh sách nhóm và trần 400 ngày đã có mã. Khối Protobuf ở mục 9.1 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Thêm một điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: `GET /alerts/summary` nhận `group_id`. Sửa theo: mục 4, 6.2, 6.3, 9.2, 11, 12. Chưa sửa theo: OpenAPI nháp; tên nhóm và ô chọn nhóm ở mục 10, làm cùng trang.
 
+**Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Trang Cảnh báo lấy tên nhóm từ cây nhóm và có ô chọn nhóm theo cây; OpenAPI nháp có `group_id` ở `GET /alerts/summary`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: mục 10. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -1083,7 +1085,7 @@ Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ l�
 - Chi tiết ở `/alerts/{alert_id}`: tóm tắt, nhịp xuất hiện, Máy, đối tượng, sự kiện, lịch sử. Read-only không thấy nút ghi. Trang này không tự làm mới, vì mỗi lần hỏi một ID không thấy được đều ghi kiểm toán; có nút Làm mới.
 - Mốc trang nằm trên URL, nên nút quay lại của trình duyệt và liên kết từ chi tiết về đúng trang đang xem. Có "Trang sau" và "Về trang đầu".
 - Nhịp xuất hiện chia khoảng giờ nhận của các bản tin thành tối đa 48 phần bằng nhau, mỗi phần một cột, kèm bảng số cho người dùng bàn phím và trình đọc màn hình.
-- Hồ sơ chỉ có ID nhóm. Tên nhóm lấy từ `GET /machines`, tuyến duy nhất trả tên nhóm cho cả ba vai trò; không đọc được thì hiện ID. Từ Đợt 2 của Phase 4 (chưa có mã), tên lấy từ `GET /agent-groups/tree`, có cả nhóm đã xoá, hiện như "Kế toán (đã xoá)". Ô chọn nhóm hiện theo cây, dưới ô ghi "Theo nhóm lúc nhận, gồm nhóm con" ([LLD 9.3 mục 26](09-03-gui-xuong-agent.md#26-trang-của-phần-policy)).
+- Hồ sơ chỉ có ID nhóm. Tên nhóm lấy từ `GET /agent-groups/tree`, có cả nhóm đã xoá, hiện như "Kế toán (đã xoá)"; không đọc được thì hiện ID. Ô chọn nhóm hiện theo cây, dưới ô ghi "Theo nhóm lúc nhận, gồm nhóm con" ([LLD 9.3 mục 26](09-03-gui-xuong-agent.md#26-trang-của-phần-policy)).
 - Lỗi tạm thời giữ danh sách cũ trên màn hình kèm thông báo. Bị từ chối quyền hoặc hết phiên thì bỏ dữ liệu cũ.
 - Trang chi tiết Máy có liên kết "Cảnh báo của Máy này", lấy mọi trạng thái. Trang chi tiết sự kiện hiện các luật đã khớp (06.16).
 

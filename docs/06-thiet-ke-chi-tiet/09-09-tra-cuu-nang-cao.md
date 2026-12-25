@@ -24,6 +24,8 @@
 
 **Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào; hai điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Event Search đòi nhóm đã chọn và danh sách đã bung đi cùng nhau, thiếu một thì `INVALID_ARGUMENT`; chỉ nhóm gốc được đi không kèm danh sách. Nhờ vậy một lỗi ở bên gọi không thành "không lọc". (2) Dấu vân tay của cursor chỉ thêm nhóm khi có lọc, nên cursor cấp trước lúc nâng cấp vẫn dùng được. Khối Protobuf ở 06.23 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Sửa theo: mục 5.4, 8.2, 10. Chưa sửa theo: phần trang ở mục 11 và OpenAPI nháp.
 
+**Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Trang Sự kiện có ô chọn nhóm và trang Tệp xuất ghi nhóm đã lọc; OpenAPI nháp đã có `group_id`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. (2) Điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: đang lọc nhóm mà bấm **Lưu** hoặc **Tạo luật** thì trang nói rõ bộ lọc nhóm không đi theo. Sửa theo: mục 11. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst đang xem một cảnh báo cần trả lời ba câu: chuyện này còn xảy ra ở đâu, bao nhiêu lần, và tiến trình nào gọi tiến trình nào. LLD này thêm bốn thứ vào Event Search:
@@ -537,9 +539,9 @@ Khối trên là phác thảo; ticket đầu tiên dùng tới RPC nào thì vi�
 
 ## 11. Trang
 
-- **Sự kiện** (`/events`): ô câu truy vấn trên cùng, khoảng giờ, bản cài, loại. Câu và khoảng giờ nằm trên URL để gửi link được. Nút **Tìm**, **Lưu**, **Xuất**, **Tạo luật**. Bảng đếm thay danh sách khi câu có `stats`. Lỗi câu chỉ đúng vị trí và gắn với ô bằng `aria-describedby`. Từ Đợt 2 của Phase 4 (chưa có mã) thêm ô chọn nhóm dạng cây, có phần "Nhóm đã xoá" ở cuối, dưới ô ghi "Theo nhóm lúc nhận, gồm nhóm con".
+- **Sự kiện** (`/events`): ô câu truy vấn trên cùng, khoảng giờ, bản cài, loại. Câu và khoảng giờ nằm trên URL để gửi link được. Nút **Tìm**, **Lưu**, **Xuất**, **Tạo luật**. Bảng đếm thay danh sách khi câu có `stats`. Lỗi câu chỉ đúng vị trí và gắn với ô bằng `aria-describedby`. Ô chọn nhóm hiện theo cây, có phần "Nhóm đã xoá" ở cuối, dưới ô ghi "Theo nhóm lúc nhận, gồm nhóm con". Câu truy vấn không diễn đạt được nhóm, nên khi đang lọc nhóm thì hộp **Lưu** và chỗ nút **Tạo luật** nói rõ bộ lọc đó không đi theo.
 - **Truy vấn đã lưu**: danh sách bên trong trang Sự kiện, chia "Của tôi" và "Của đội", mở là điền câu và chạy.
-- **Tệp xuất** (`/events/exports`): việc đang chạy với số sự kiện đã lấy, tệp tải được và giờ hết hạn. Việc có lọc theo nhóm thì ghi "Nhóm: Kế toán và nhóm con" (Đợt 2 của Phase 4, chưa có mã).
+- **Tệp xuất** (`/events/exports`): việc đang chạy với số sự kiện đã lấy, tệp tải được và giờ hết hạn. Việc có lọc theo nhóm thì ghi "Nhóm: Kế toán và nhóm con".
 - **Cây tiến trình** (`/events/{event_id}/tree?time=`): mở từ chi tiết sự kiện (khi sự kiện có PID) và từ sự kiện mẫu loại tiến trình của cảnh báo (04.3 mục 9.12 bước 4). Dùng `role="tree"`, đi bằng phím mũi tên; nút của sự kiện đang xem được đánh dấu bằng chữ.
 
 ## 12. Cấu hình, số đo, triển khai
