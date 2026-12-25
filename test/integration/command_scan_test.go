@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentgateway"
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
+	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 )
 
 // scanPath nối cả đường lệnh bằng thành phần thật: Agent Management với
@@ -32,13 +34,17 @@ func startScanPath(t *testing.T) *scanPath {
 	t.Helper()
 	p := &scanPath{commandLab: startCommandLab(t), bus: startResultBus(t)}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	createTopic(t, p.bus.broker, rawcontract.Topic)
+	createTopic(t, p.bus.broker, rawcontract.ScanTopic)
 	p.bus.startResults(t, sharedDB, log)
+	p.bus.startLastScans(t)
 	results, err := agentgateway.NewKafkaBusWriter([]string{p.bus.broker})
 	require.NoError(t, err)
 	t.Cleanup(results.Close)
 	opts := p.gatewayOptions
 	opts.InstanceID = "duong-lenh"
 	opts.CommandResultWriter = results
+	opts.RawWriter = results // Báo cáo quét và phát hiện lên cùng broker, để đọc lại.
 	p.gateway = replacementGateway(t, p.lab, opts, p.bus.broker, 200*time.Millisecond)
 	return p
 }
@@ -119,7 +125,27 @@ func TestScanCommandReachesAgentAndReturnsOutcome(t *testing.T) {
 	require.NotNil(t, done.GetReceivedAt())
 	require.False(t, done.GetFinishedAt().AsTime().Before(done.GetStartedAt().AsTime()))
 	require.EqualValues(t, 1, p.scans.Load())
+	last := p.awaitLastScan(t, id.AgentID, 48213)
+	require.Equal(t, "command", last.GetSource())
+	require.Equal(t, commandID, last.GetCommandId())
 
+	require.NotEqual(t, commandID, p.createScan(t, id.AgentID))
+}
+
+// TestScanCommandReportsEngineFailure: bộ quét lỗi thì lệnh thành Lỗi kèm lý do
+// và lời giải thích của Agent; lệnh sau vẫn tạo được.
+func TestScanCommandReportsEngineFailure(t *testing.T) {
+	p := startScanPath(t)
+	p.scan = func(context.Context) error { return errors.New("không mở được cơ sở dữ liệu mẫu") }
+	id, st := enrolledAgent(t, p.lab, p.createToken(t, 1))
+	p.hold(t, id, st)
+	commandID := p.createScan(t, id.AgentID)
+	p.awaitState(t, commandID, "failed")
+	failed := p.command(t, commandID)
+	require.Equal(t, "scan_engine", failed.GetReason())
+	require.Equal(t, "không mở được cơ sở dữ liệu mẫu", failed.GetDetail())
+	require.Nil(t, failed.NumFiles)
+	require.Nil(t, p.lastScan(t, id.AgentID), "quét hỏng thì không có báo cáo quét")
 	require.NotEqual(t, commandID, p.createScan(t, id.AgentID))
 }
 

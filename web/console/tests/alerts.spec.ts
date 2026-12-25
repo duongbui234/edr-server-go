@@ -426,7 +426,7 @@ test("lọc theo Máy và giờ, và báo ô sai mà không gửi đi", async ({
     items: [machine], next_cursor: null, groups: [{ group_id: groupID, name: "Kế toán", created_at: now }],
   } }));
   await page.route(`**/api/v1/machines/${machineID}`, (route) => route.fulfill({ json: {
-    ...machine, os_version: "Windows 11", session_opened_at: now, certificate: null, uninstall_secret_status: null, supports_scan: false,
+    ...machine, os_version: "Windows 11", session_opened_at: now, certificate: null, uninstall_secret_status: null, supports_scan: false, last_scan: null,
     installations: [], connection_ip: null,
   } }));
   const queries = await serveList(page, () => ({ items: [], next_cursor: null }));

@@ -4,12 +4,12 @@
 
 **Blocked by:** [03 · Bấm quét trên trang Máy, Agent nhận lệnh](03-bam-quet-agent-nhan-lenh.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Số tệp và số phát hiện có ngay khi lệnh chuyển sang Xong, không chờ báo cáo quét. Kết quả lệnh tới trùng hoặc đảo thứ tự vẫn ra cùng một hồ sơ.
-- [ ] Agent Management đọc `agent.scan` bằng consumer group riêng. "Lần quét gần nhất" trên trang Máy có giờ xong, số tệp, số phát hiện và nguồn; gồm cả lần quét của Agent bản cũ.
-- [ ] Báo cáo quét tới trùng, tới muộn hoặc thiếu giờ không làm sai lần quét gần nhất. Báo cáo hỏng không làm nghẽn việc đọc các bản tin sau và có số đo.
-- [ ] Báo cáo quét ghi nguồn là lệnh kèm mã lệnh. Báo cáo của Agent bản cũ, không có trường mới, vẫn được nhận. Sự kiện quét trong kho mang đúng nguồn và mã lệnh.
-- [ ] Agent báo lỗi thì Console hiện lý do.
-- [ ] Phát hiện trong lần quét vẫn thành cảnh báo như ở Phase 3.
-- [ ] Đổi cùng mã: khối Protobuf SCAN ở 06.4 và khối quản trị Agent ở 06.11.
+- [x] Số tệp và số phát hiện có ngay khi lệnh chuyển sang Xong, không chờ báo cáo quét. Kết quả lệnh tới trùng hoặc đảo thứ tự vẫn ra cùng một hồ sơ.
+- [x] Agent Management đọc `agent.scan` bằng consumer group riêng. "Lần quét gần nhất" trên trang Máy có giờ xong, số tệp, số phát hiện và nguồn; gồm cả lần quét của Agent bản cũ.
+- [x] Báo cáo quét tới trùng, tới muộn hoặc thiếu giờ không làm sai lần quét gần nhất. Báo cáo hỏng không làm nghẽn việc đọc các bản tin sau và có số đo.
+- [x] Báo cáo quét ghi nguồn là lệnh kèm mã lệnh. Báo cáo của Agent bản cũ, không có trường mới, vẫn được nhận. Sự kiện quét trong kho mang đúng nguồn và mã lệnh.
+- [x] Agent báo lỗi thì Console hiện lý do.
+- [x] Phát hiện trong lần quét vẫn thành cảnh báo như ở Phase 3. Bộ quét giả xếp phát hiện vào luồng ALERT như Phase 3; kiểm trọn đường tới trang Cảnh báo và kho sự kiện ở `lab-smoke` của ticket 12.
+- [x] Đổi cùng mã: khối Protobuf SCAN ở 06.4 và khối quản trị Agent ở 06.11.

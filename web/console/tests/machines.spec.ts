@@ -57,6 +57,7 @@ function detail(machine: Machine, serial_hex: string): MachineDetail {
     certificate,
     uninstall_secret_status: "pending_confirmation",
     supports_scan: true,
+    last_scan: null,
     installations: [installation, {
       ...installation,
       agent_id: oldAgent,
@@ -824,7 +825,7 @@ test("bảng mặc định có sáu cột, ngăn chi tiết có mục thu thập
   expect(Math.abs((await region.boundingBox())!.width - fullWidth)).toBeLessThanOrEqual(1);
 
   await seenRow.getByRole("button").click();
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Lần quét gần nhất", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
   const overview = detailSection(panel, "Tổng quan");
   await expect(fieldValue(overview, "Tên Máy")).toHaveText("KT-05");
   // Tên nhóm lấy từ trang danh sách, không hiện UUID thô.
@@ -1144,4 +1145,27 @@ test("machine_id sai dạng trên địa chỉ không gọi API chi tiết", asy
   await expect(page.getByRole("alert")).toHaveText("Mã Máy trên địa chỉ không hợp lệ.");
   await expect(page.getByRole("button", { name: `KT-05 · ID Máy ${first.machine_id}` })).toBeVisible();
   expect(new Set(calls)).toEqual(new Set(["/api/v1/auth/session", "/api/v1/machines"]));
+});
+
+test("ngăn chi tiết hiện lần quét gần nhất và dẫn tới lệnh đã gây ra nó", async ({ page }) => {
+  await authenticate(page, "read_only");
+  const commandID = "c1a7e0d2-3b54-4f1e-9c86-5a2b7d9e4f10";
+  let lastScan: object | null = null;
+  await page.route("**/api/v1/machines", (route) => route.fulfill({ json: { items: [first], groups, next_cursor: null } }));
+  await page.route(`**/api/v1/machines/${first.machine_id}`, (route) => route.fulfill({ json: { ...detail(first, "aabbcc"), last_scan: lastScan } }));
+  const open = async () => {
+    await page.goto(`/machines?machine_id=${first.machine_id}`);
+    return detailSection(page.getByRole("dialog", { name: "KT-05" }), "Lần quét gần nhất");
+  };
+
+  await expect(await open()).toContainText("Chưa có báo cáo quét.");
+  lastScan = { finished_at: created, num_files: 48213, num_detections: 1, source: "command", command_id: commandID };
+  const byCommand = await open();
+  await expect(byCommand).toContainText("48.213");
+  await expect(byCommand).toContainText("Lệnh từ Console");
+  await expect(byCommand.getByRole("link", { name: "Mở lệnh quét này" })).toHaveAttribute("href", `/commands/${commandID}`);
+  lastScan = { finished_at: created, num_files: 12, num_detections: 0, source: "unknown", command_id: null };
+  const byOldAgent = await open();
+  await expect(byOldAgent).toContainText("Agent không báo nguồn");
+  await expect(byOldAgent.getByRole("link")).toHaveCount(0);
 });

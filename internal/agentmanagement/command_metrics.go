@@ -7,6 +7,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/agentcommandcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/recordcontract"
 )
 
 // Lý do bỏ một bản ghi mà bên đọc tự xét, ngoài các mã lỗi header và khuôn dạng
@@ -60,7 +62,12 @@ func NewCommandMetrics(registry prometheus.Registerer) (*CommandMetrics, error) 
 	for _, reason := range append(agentcommandcontract.ErrorCodes(), skipUnknownCommand, skipWrongAgent, skipInvalid) {
 		m.skipped.WithLabelValues(agentcommandcontract.ResultTopic, reason)
 	}
+	// agent.scan không có header nên chỉ có ba lý do (LLD 9.3 mục 6.4).
+	for _, reason := range []string{recordcontract.ErrorInvalidPayload, recordcontract.ErrorInvalidKey, skipInvalid} {
+		m.skipped.WithLabelValues(rawcontract.ScanTopic, reason)
+	}
 	m.retries.WithLabelValues(agentcommandcontract.ResultTopic)
+	m.retries.WithLabelValues(rawcontract.ScanTopic)
 	for _, collector := range []prometheus.Collector{m.receive, m.skipped, m.retries} {
 		if err := registry.Register(collector); err != nil {
 			return nil, fmt.Errorf("đăng ký số đo đường lệnh: %w", err)
