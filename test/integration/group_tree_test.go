@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -109,6 +110,23 @@ func TestGroupTreeFollowsTheViewersScope(t *testing.T) {
 
 	_, err := l.policy.GetGroupTree(t.Context(), &am.GetGroupTreeRequest{Actor: commandActor("operator")})
 	requireCommandError(t, err, codes.PermissionDenied, "FORBIDDEN")
+}
+
+// TestListGroupsNeedsOneConnection: đọc một trang nhóm rồi tìm nhóm cha của từng dòng chỉ dùng một kết nối
+// database. Giữ một mà xin thêm một thì vài lời gọi cùng lúc chờ nhau tới hết hạn, và đăng ký, mở phiên, nhận sự
+// kiện cũng đứng theo vì dùng chung pool.
+func TestListGroupsNeedsOneConnection(t *testing.T) {
+	t.Parallel()
+	l := startGroupTreeLab(t)
+	groups := l.chain("cha", "con")
+	l.runtime.SetMaxOpenConns(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	// Còn trang sau, và người xem giới hạn nhóm nên phải đọc cây để giấu nhóm cha ngoài phạm vi.
+	out, err := l.admin.ListAgentGroups(ctx, &am.ListAgentGroupsRequest{Actor: commandActor("read_only", groups...), Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, out.GetItems(), 1)
+	require.NotEmpty(t, out.GetNextCursor())
 }
 
 // TestCreateGroupKeepsEvidence: tạo nhóm ghi tên và nhóm cha vào kiểm toán, lần bị từ chối cũng để lại

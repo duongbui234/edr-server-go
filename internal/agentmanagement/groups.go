@@ -3,6 +3,7 @@ package agentmanagement
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -54,7 +55,9 @@ func (s *administrationService) ListAgentGroups(ctx context.Context, req *am.Lis
 		}
 		out.Items = append(out.Items, group)
 	}
-	if err := rows.Err(); err != nil {
+	// Đóng trước khi đọc cây: còn mở thì lời gọi này giữ một kết nối trong lúc xin thêm một kết nối nữa, và vài
+	// lời gọi cùng lúc là khoá chết cả pool.
+	if errors.Join(rows.Err(), rows.Close()) != nil {
 		return nil, adminUnavailable()
 	}
 	if hideParents(ctx, s.db, scope, out.Items) != nil {

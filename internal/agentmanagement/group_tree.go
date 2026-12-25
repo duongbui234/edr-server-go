@@ -56,7 +56,7 @@ func (g treeGate) enter(ctx context.Context) (leave func(), err error) {
 // của nhóm gốc, chế độ không đụng khoá ngoại, nên đăng ký, mở phiên và nhận sự kiện không phải chờ.
 // Trả lỗi database, gồm cả khi chờ quá treeWait.
 func lockGroupTree(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`SET LOCAL lock_timeout = '%dms'`, treeWait.Milliseconds())); err != nil {
 		return fmt.Errorf("đặt hạn chờ khoá cây nhóm: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM agent_group WHERE group_id = $1 FOR NO KEY UPDATE`, rootGroupID); err != nil {

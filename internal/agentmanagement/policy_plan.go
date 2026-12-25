@@ -47,14 +47,11 @@ func (t groupTree) plan() (policyPlan, error) {
 		if node := t[id]; node.own.isSet() {
 			if above := t.lockedAbove(id); above != nil {
 				out.losses = append(out.losses, policyLoss{group: id, name: node.name, lost: node.own, cause: above.id})
+				// Xoá ngay được: above là nhóm khoá trên cùng nên không bao giờ mất khoá của nó, và mọi nhóm
+				// dưới id vẫn thấy above.
+				node.own = scanSetting{}
 			}
 		}
-	}
-	// Tính xong cả danh sách rồi mới xoá: xoá dần thì khoá của một nhóm vừa mất không còn che nhóm dưới
-	// nó. Nhóm dưới vẫn bị nhóm khoá phía trên che, nên kết quả không đổi; làm vậy để cause luôn là nhóm
-	// trên cùng.
-	for _, loss := range out.losses {
-		t[loss.group].own = scanSetting{}
 	}
 	out.digest = lossesDigest(out.losses)
 	for _, id := range ids {

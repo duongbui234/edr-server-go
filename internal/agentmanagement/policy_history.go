@@ -19,6 +19,8 @@ import (
 const (
 	// policyPurgeEvery: nhịp xoá phiên bản policy quá hạn lưu (LLD 9.3 mục 20.1).
 	policyPurgeEvery = time.Hour
+	// policyPurgeTimeout: hạn một lượt, để PostgreSQL treo không giữ mãi một kết nối của pool chung.
+	policyPurgeTimeout = time.Minute
 	// policyPurgeBatch: số dòng một giao dịch, để không giữ khoá lâu.
 	policyPurgeBatch = 500
 )
@@ -199,11 +201,18 @@ func PurgePolicyHistory(ctx context.Context, db *sql.DB) error {
 	}
 }
 
+// purgePolicyHistoryOnce chạy một lượt xoá trong hạn policyPurgeTimeout. Lượt dở được lượt sau làm tiếp.
+func purgePolicyHistoryOnce(ctx context.Context, db *sql.DB) error {
+	ctx, cancel := context.WithTimeout(ctx, policyPurgeTimeout)
+	defer cancel()
+	return PurgePolicyHistory(ctx, db)
+}
+
 // runPolicyHistoryPurge xoá lịch sử policy quá hạn mỗi giờ tới khi ctx bị huỷ, lượt đầu ngay lúc khởi
 // động. Lỗi chỉ ghi log; lượt sau làm lại.
 func runPolicyHistoryPurge(ctx context.Context, db *sql.DB, log *slog.Logger) {
 	for ctx.Err() == nil {
-		if err := PurgePolicyHistory(ctx, db); err != nil && ctx.Err() == nil {
+		if err := purgePolicyHistoryOnce(ctx, db); err != nil && ctx.Err() == nil {
 			log.WarnContext(ctx, "chưa xoá được lịch sử policy quá hạn", "err", err)
 		}
 		_ = sleepContext(ctx, policyPurgeEvery) // Lỗi duy nhất là ctx bị huỷ, điều kiện vòng lặp đã kiểm.
