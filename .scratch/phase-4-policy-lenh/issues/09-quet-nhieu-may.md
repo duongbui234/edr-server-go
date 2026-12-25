@@ -4,11 +4,11 @@
 
 **Blocked by:** [08 · Trang Lệnh](08-trang-lenh.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Kết quả ghi theo từng Máy: đã tạo, đã có lệnh, chưa hỗ trợ, không còn nhận lệnh, hoặc ngoài phạm vi. Máy bị từ chối không chặn các Máy khác.
-- [ ] Hộp thoại nêu tên từng Máy bị từ chối và lý do, liên kết sang lệnh đang có, kèm nút xem các lệnh đã tạo.
-- [ ] Quá 100 Máy thì nút **Quét** trong hộp thoại tắt và nêu trần, dù mở từ đâu. Gọi thẳng API thì cả yêu cầu bị từ chối và không tạo lệnh nào.
-- [ ] Gửi lại cùng yêu cầu do mạng chập chờn không tạo thêm lệnh. Đổi Máy, kiểu quét hay hạn rồi gửi thì là yêu cầu mới.
-- [ ] 100 Máy trong đó có Máy bản cũ và Máy đang quét: mọi Máy hợp lệ đều có lệnh.
-- [ ] Mỗi lệnh được tạo có bản ghi kiểm toán.
+- [x] Kết quả ghi theo từng Máy: đã tạo, đã có lệnh, chưa hỗ trợ, không còn nhận lệnh, hoặc ngoài phạm vi. Máy bị từ chối không chặn các Máy khác.
+- [x] Hộp thoại nêu tên từng Máy bị từ chối và lý do, liên kết sang lệnh đang có, kèm nút xem các lệnh đã tạo.
+- [x] Quá 100 Máy thì nút **Quét** trong hộp thoại tắt và nêu trần, dù mở từ đâu. Gọi thẳng API thì cả yêu cầu bị từ chối và không tạo lệnh nào.
+- [x] Gửi lại cùng yêu cầu do mạng chập chờn không tạo thêm lệnh. Đổi Máy, kiểu quét hay hạn rồi gửi thì là yêu cầu mới.
+- [x] 100 Máy trong đó có Máy bản cũ và Máy đang quét: mọi Máy hợp lệ đều có lệnh.
+- [x] Mỗi lệnh được tạo có bản ghi kiểm toán.

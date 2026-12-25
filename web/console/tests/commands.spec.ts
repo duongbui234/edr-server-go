@@ -757,3 +757,122 @@ test("thanh điều hướng của Administrator vẫn nằm trên một dòng �
   expect(new Set(tops).size).toBe(1);
   expect((await page.getByRole("banner").boundingBox())?.height).toBeLessThan(70);
 });
+
+// Danh sách Máy gồm hai trang, mỗi trang size Máy. Trả các Máy theo thứ tự.
+async function serveMachines(page: Page, size: number) {
+  const machines = Array.from({ length: 2 * size }, (_, index): Machine => {
+    const tail = index.toString(16).padStart(12, "0");
+    return { ...machine, hostname: `PC-${String(index + 1).padStart(3, "0")}`, machine_id: `5d2f8b34-7c1a-4e96-b0d3-${tail}`, agent_id: `0b9e6c1e-52a0-4c58-8a53-${tail}` };
+  });
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const found = machines.filter(({ hostname }) => hostname.includes(query.get("q") ?? ""));
+    const start = query.has("cursor") ? size : 0;
+    return route.fulfill({ json: { items: found.slice(start, start + size), groups: [group], next_cursor: found.length > start + size ? "sau" : null } });
+  });
+  return machines;
+}
+const pick = (page: Page, name: string) => page.getByRole("checkbox", { name: new RegExp(`Chọn ${name}`) });
+
+test("chọn nhiều Máy bằng bàn phím, giữ lựa chọn khi tải thêm và đổi bộ lọc, rồi sang trang Lệnh của đợt", async ({ page }) => {
+  const sent = await open(page);
+  const machines = await serveMachines(page, 2);
+  await page.route("**/api/v1/commands", (route) => {
+    const body = route.request().postDataJSON() as { batch_id: string; agent_ids: string[] };
+    sent.push(body);
+    return route.fulfill({ json: { batch_id: body.batch_id, targets: body.agent_ids.map((agent_id, index) => ({
+      agent_id, hostname: `PC-${index}`, result: "created", command_id: commandID(index), machine_id: machine.machine_id, ended_reason: null })) } });
+  });
+  await page.goto("/machines");
+  await pick(page, "PC-002").focus();
+  await page.keyboard.press("Space");
+  const bar = page.getByRole("region", { name: "Máy đã chọn" });
+  await expect(bar).toContainText("Đã chọn 1 Máy");
+  await expect(page.getByRole("dialog")).toHaveCount(0); // Đánh dấu không mở ngăn chi tiết.
+  await page.getByRole("button", { name: "Tải thêm" }).click();
+  await pick(page, "PC-004").check();
+  await page.getByRole("searchbox", { name: "Tìm Máy" }).fill("PC-001");
+  await expect(pick(page, "PC-004")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Chọn mọi Máy đang hiện" }).check();
+  await expect(bar).toContainText("Đã chọn 3 Máy");
+  await page.getByRole("searchbox", { name: "Tìm Máy" }).fill("");
+  await expect(pick(page, "PC-002")).toBeChecked();
+
+  const button = bar.getByRole("button", { name: "Quét ngay" });
+  await button.click();
+  const dialog = scanDialog(page);
+  await expect(dialog.getByText("Đã chọn 3/100")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+  await button.click();
+  await dialog.getByRole("button", { name: "Quét", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/commands\\?batch_id=${uuid.source.slice(1, -1)}$`));
+  expect(new Set(sent[0].agent_ids as string[])).toEqual(new Set([0, 1, 3].map((index) => machines[index].agent_id)));
+});
+
+test("quá 100 Máy thì hộp thoại nêu trần và chưa cho gửi, bỏ bớt thì gửi được", async ({ page }) => {
+  await open(page);
+  await serveMachines(page, 101);
+  await page.goto("/machines");
+  const all = page.getByRole("checkbox", { name: "Chọn mọi Máy đang hiện" });
+  await all.check();
+  await page.getByRole("region", { name: "Máy đã chọn" }).getByRole("button", { name: "Quét ngay" }).click();
+  const dialog = scanDialog(page);
+  await expect(dialog.getByText("Đã chọn 101/100")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveText("Mỗi lần quét tối đa 100 Máy. Hãy bỏ bớt.");
+  await expect(dialog.getByRole("button", { name: "Quét", exact: true })).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /PC-101/ }).uncheck();
+  await expect(dialog.getByRole("button", { name: "Quét", exact: true })).toBeEnabled();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Bỏ chọn" }).click();
+  await expect(page.getByRole("region", { name: "Máy đã chọn" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Danh sách Máy" })).toBeFocused();
+  await expect(all).not.toBeChecked();
+});
+
+test("nhiều Máy mà có Máy bị từ chối hoặc đã có lệnh thì hộp ở lại, nêu từng Máy và dẫn tới các lệnh đã tạo", async ({ page }) => {
+  await open(page);
+  const machines = await serveMachines(page, 4);
+  const answer = (index: number, change: Partial<CommandTarget>) => ({ agent_id: machines[index].agent_id, hostname: machines[index].hostname,
+    result: "created", command_id: null, machine_id: machines[index].machine_id, ended_reason: null, ...change });
+  await page.route("**/api/v1/commands", (route) => route.fulfill({ json: { batch_id: command.batch_id, targets: [
+    answer(0, { command_id: commandID(0) }), answer(1, { result: "existing", command_id: commandID(1) }), answer(2, { result: "unsupported" }),
+    answer(3, { result: "out_of_scope", hostname: null, machine_id: null }),
+  ] } }));
+  await page.goto("/machines");
+  await page.getByRole("checkbox", { name: "Chọn mọi Máy đang hiện" }).check();
+  await page.getByRole("region", { name: "Máy đã chọn" }).getByRole("button", { name: "Quét ngay" }).click();
+  const dialog = scanDialog(page);
+  await dialog.getByRole("button", { name: "Quét", exact: true }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Đã tạo lệnh cho 1 Máy.");
+  const refused = dialog.getByRole("listitem");
+  await expect(refused).toHaveCount(3);
+  await expect(refused.nth(0)).toContainText("PC-002: Đang có lệnh quét chưa kết thúc");
+  await expect(refused.nth(0).getByRole("link")).toHaveAttribute("href", `/commands/${commandID(1)}`);
+  await expect(refused.nth(1)).toContainText("PC-003: Agent chưa hỗ trợ nhận lệnh");
+  await expect(refused.nth(2)).toContainText("PC-004: Không có Máy này, hoặc Máy ngoài phạm vi của bạn");
+  await expect(dialog.getByRole("button", { name: "Quét", exact: true })).toHaveCount(0);
+  await dialog.getByRole("link", { name: "Xem các lệnh đã tạo" }).click();
+  await expect(page).toHaveURL(/\/commands\?batch_id=/);
+});
+
+test("Máy đã chọn vừa cài lại thì gửi bản cài mới; Read-only không có ô chọn", async ({ page }) => {
+  await page.clock.install({ time: new Date(created) });
+  const sent = await open(page, { replies: [problem(503, "TEMPORARILY_UNAVAILABLE")] });
+  await page.goto("/machines");
+  await pick(page, "KT-05").check();
+  const replacement = commandID(7);
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [{ ...machine, agent_id: replacement, agent_version: "1.5.0" }], groups: [group], next_cursor: null } }));
+  await page.clock.runFor(30_000);
+  await expect(page.getByRole("cell", { name: "1.5.0" })).toBeVisible();
+  await expect(pick(page, "KT-05")).toBeChecked();
+  await page.getByRole("region", { name: "Máy đã chọn" }).getByRole("button", { name: "Quét ngay" }).click();
+  await scanDialog(page).getByRole("button", { name: "Quét", exact: true }).click();
+  await expect.poll(() => sent.map((body) => body.agent_ids)).toEqual([[replacement]]);
+
+  await open(page, { role: "read_only" });
+  await page.goto("/machines");
+  await expect(page.getByRole("button", { name: /KT-05/ })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+});

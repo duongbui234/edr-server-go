@@ -14,6 +14,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 )
 
 // TestCreateScanCommandsReportsEachTarget: một yêu cầu gồm đủ năm loại bản cài
@@ -94,6 +95,38 @@ func TestCreateScanCommandsReportsEachTarget(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(audits[1].Details), &denied))
 	require.Equal(t, []string{outside[0], unknown}, denied.AgentIDs)
+}
+
+// TestCreateScanCommandsForFullBatch: đúng 100 bản cài, trong đó có bản cũ và bản
+// đang quét. Mọi bản hợp lệ đều có lệnh, mỗi lệnh một dòng kiểm toán, và trang Lệnh
+// đọc được trọn đợt trong một trang.
+func TestCreateScanCommandsForFullBatch(t *testing.T) {
+	t.Parallel()
+	l := startCommandLab(t)
+	ids, groupID := l.scanAgents(t, contract.MaxCommandTargets)
+	running, unsupported := ids[10:15], ids[90:]
+	for _, id := range running {
+		l.createScan(t, id)
+	}
+	_, err := managementOwnerDB.ExecContext(t.Context(), `UPDATE agent SET supported_commands = '{}' WHERE agent_id = ANY($1::uuid[])`, unsupported)
+	require.NoError(t, err)
+
+	actor := commandActor("soc_analyst", groupID)
+	req := scanRequest(actor, ids...)
+	out, err := l.api.CreateScanCommands(t.Context(), req)
+	require.NoError(t, err)
+	want := map[string]int{"created": 85, "existing": 5, "unsupported": 10}
+	got := map[string]int{}
+	for _, target := range out.GetTargets() {
+		got[target.GetResult()]++
+	}
+	require.Equal(t, want, got)
+	require.Len(t, commandAudits(t, actor), want["created"])
+
+	page, err := l.api.ListCommands(t.Context(), &am.ListCommandsRequest{Actor: actor, BatchId: req.GetBatchId(), Limit: contract.MaxAdminLimit})
+	require.NoError(t, err)
+	require.Len(t, page.GetItems(), want["created"])
+	require.Empty(t, page.GetNextCursor())
 }
 
 // TestCreateScanCommandsRejectsBadRequest: mọi yêu cầu sai khuôn bị từ chối trước
