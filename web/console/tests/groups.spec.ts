@@ -292,6 +292,60 @@ test("đang sửa dở lịch mà bấm sang nhóm khác thì hỏi trước; ch
   await expect(page.getByRole("heading", { name: "Nhân sự" })).toBeFocused();
 });
 
+test("đang sửa dở lịch mà bấm thanh điều hướng, menu tài khoản hay Tạo nhóm con thì cũng hỏi trước", async ({ page }) => {
+  const server = await open(page);
+  const created = id(20);
+  server.write = ({ body }) => {
+    server.tree = { ...server.tree, groups: [...server.tree.groups, group(created, String(body.name), accounting, 0)] };
+    server.policies[created] = inherited;
+    return { status: 201, json: { group_id: created, name: body.name } };
+  };
+  await page.goto("/groups/" + accounting);
+  const time = schedule(page).getByLabel("Giờ quét");
+  await time.fill("08:15");
+  const ask = page.getByRole("dialog", { name: "Bỏ phần lịch đang sửa?" });
+  const stay = async () => {
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Ở lại" }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(page).toHaveURL("/groups/" + accounting);
+    await expect(time).toHaveValue("08:15");
+  };
+  const navigation = page.getByRole("navigation", { name: "Điều hướng chính" });
+  await navigation.getByRole("link", { name: "Nhóm" }).click();
+  await stay();
+  await navigation.getByRole("link", { name: "Máy", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await stay();
+  await page.getByRole("button", { name: /^Tài khoản/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Đổi mật khẩu" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await stay();
+
+  // Tạo xong là trang tự sang nhóm mới, nên phải hỏi trước khi mở hộp. Thôi giữa chừng thì phần đang nhập còn nguyên.
+  const create = page.getByRole("button", { name: "Tạo nhóm con" });
+  await create.click();
+  await expect(ask).toContainText("Tạo xong thì trang mở nhóm mới");
+  await stay();
+  await expect(create).toBeFocused();
+  await create.click();
+  await ask.getByRole("button", { name: "Bỏ và đi tiếp" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tạo nhóm trong Kế toán" });
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  await expect(time).toHaveValue("08:15");
+  await create.click();
+  await ask.getByRole("button", { name: "Bỏ và đi tiếp" }).click();
+  await dialog.getByLabel("Tên nhóm").fill("Kế toán thuế");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/groups/" + created);
+  await expect(page.getByRole("heading", { name: "Kế toán thuế", level: 2 })).toBeFocused();
+
+  // Sang nhóm mới rồi thì không còn gì chưa lưu.
+  await navigation.getByRole("link", { name: "Máy", exact: true }).click();
+  await expect(page).toHaveURL("/machines");
+});
+
 test("lịch riêng thiếu ngày hoặc giờ thì báo ở đúng ô và chưa gửi gì", async ({ page }) => {
   const server = await open(page);
   await page.goto("/groups/" + accounting);
@@ -402,6 +456,34 @@ test("hai người cùng sửa: nói ai lưu lúc nào, giữ phần đang nhậ
   await page.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(saveDialog(page, "Kế toán").getByRole("status")).toContainText("2 nhóm");
   expect(server.sent.map(({ body }) => body.expected_version)).toEqual([3, 4]);
+});
+
+test("đọc lại lỗi thì Xem bản mới giữ phần đang nhập, và lịch sử không gán nhầm người hay phiên bản", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(now));
+  const server = await open(page, { versions, details: versionDetails });
+  server.write = () => {
+    server.policies[accounting] = own(accounting, "Kế toán", { version: 4, scan_schedule: { value: sunday, locked: false }, saved_by_name: "lan" });
+    return problem(409, "POLICY_VERSION_CONFLICT");
+  };
+  await page.goto("/groups/" + accounting);
+  await page.getByLabel("Giờ quét").fill("13:15");
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(schedule(page).getByRole("alert")).toContainText("lan vừa lưu phiên bản 4");
+  server.failing.set(`/${accounting}/policy`, unavailable);
+  await page.getByRole("button", { name: "Xem bản mới" }).click();
+  await expect(schedule(page).getByText("Chưa đọc được bản mới. Phần đang nhập vẫn còn nguyên.")).toBeFocused();
+  await expect(page.getByLabel("Giờ quét")).toHaveValue("13:15");
+  server.failing.clear();
+  await page.getByRole("button", { name: "Xem bản mới" }).click();
+  await expect(schedule(page).getByText("Đang hiện phiên bản 4, lan lưu lúc 14:32.")).toBeFocused();
+
+  await history(page).getByRole("button", { name: /^Bản 2/ }).click();
+  server.write = () => {
+    server.failing.set(`/${accounting}/policy`, unavailable);
+    return problem(409, "POLICY_VERSION_CONFLICT");
+  };
+  await page.getByRole("button", { name: "Quay về bản này" }).click();
+  await expect(history(page).getByRole("alert")).toHaveText("Nhóm vừa có phiên bản mới nhưng chưa đọc được. Bấm Làm mới để xem bản đang dùng rồi hãy quay về.");
 });
 
 test("bản mới của người khác tới lúc trang tự làm mới: chưa sửa gì thì theo bản mới, đang sửa thì hỏi", async ({ page }) => {
@@ -520,7 +602,7 @@ test("quay về bị từ chối khi có người vừa lưu, hoặc nhóm phía
   await restore();
   await expect(history(page).getByRole("alert")).toHaveText("Nhóm phía trên đang khoá lịch quét. Chưa quay về bản nào.");
   server.write = () => {
-    server.policies[accounting] = own(accounting, "Kế toán", { version: 5, saved_by_name: "lan" });
+    server.policies[accounting] = own(accounting, "Kế toán", { version: 5, scan_schedule: { value: sunday, locked: false }, saved_by_name: "lan" });
     return problem(409, "POLICY_VERSION_CONFLICT");
   };
   await page.getByRole("button", { name: "Quay về bản này" }).click();
@@ -528,6 +610,83 @@ test("quay về bị từ chối khi có người vừa lưu, hoặc nhóm phía
   server.write = () => problem(404, "NOT_FOUND");
   await page.getByRole("button", { name: "Quay về bản này" }).click();
   await expect(history(page).getByRole("alert")).toHaveText("Phiên bản này không còn. Lịch sử chỉ giữ 365 ngày.");
+});
+
+// LLD 9.3 mục 27.1: server đã commit mà câu trả lời bị mất, nên lần gửi lại bị từ chối vì chính thay đổi của mình.
+test("mất câu trả lời rồi thử lại: quay về, đổi tên và dời đã xong từ lần trước thì nhận là xong", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(now));
+  const server = await open(page, { versions, details: versionDetails });
+  const unknown = "Chưa biết thay đổi đã được lưu hay chưa. Thử lại sẽ không lưu hai lần.";
+  server.write = ({ body }) => {
+    if (body.dry_run) return outcome(3);
+    if (server.policies[accounting]!.version === 4) return problem(409, "POLICY_VERSION_CONFLICT");
+    server.policies[accounting] = policy({ version: 4, saved_at: savedAt, saved_by_name: "hoa" });
+    return "mất mạng";
+  };
+  await page.goto("/groups/" + accounting);
+  await history(page).getByRole("button", { name: /^Bản 2/ }).click();
+  await page.getByRole("button", { name: "Quay về bản này" }).click();
+  const restore = page.getByRole("dialog", { name: "Quay về bản 2?" });
+  await restore.getByRole("button", { name: "Quay về" }).click();
+  await expect(restore.getByRole("alert")).toHaveText(unknown);
+  await restore.getByRole("button", { name: "Thử lại" }).click();
+  await expect(history(page).getByText("Nhóm đã có đúng nội dung này ở phiên bản 4, hoa lưu lúc 14:32.")).toBeFocused();
+  await expect(history(page).getByRole("alert")).toHaveCount(0);
+
+  // Đổi tên và dời nhận ra nhau bằng revision của nhóm.
+  const change = (edit: Partial<GroupNode>) => {
+    server.tree = { ...server.tree, groups: server.tree.groups.map((item) => item.group_id === people ? { ...item, ...edit, revision: item.revision + 1 } : item) };
+  };
+  server.write = ({ path, body }) => {
+    if (body.dry_run) return { json: { group: null, impact: impact() } };
+    if (body.expected_revision !== server.tree.groups.find((item) => item.group_id === people)!.revision) return problem(409, "GROUP_CHANGED");
+    change(path.endsWith("/rename") ? { name: String(body.name) } : { parent_id: String(body.new_parent_id) });
+    return "mất mạng";
+  };
+  await tree(page).getByRole("link", { name: "Nhân sự", exact: true }).click();
+  await page.getByRole("button", { name: "Đổi tên" }).click();
+  const rename = page.getByRole("dialog", { name: "Đổi tên nhóm" });
+  await rename.getByLabel("Tên nhóm").fill("Hành chính");
+  await rename.getByRole("button", { name: "Đổi tên" }).click();
+  await expect(rename.getByRole("alert")).toHaveText(unknown);
+  await rename.getByRole("button", { name: "Đổi tên" }).click();
+  await expect(page.getByText("Đã đổi tên nhóm thành Hành chính.")).toBeFocused();
+  await expect(rename).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Dời", exact: true }).click();
+  await page.getByLabel("Nhóm cha mới").selectOption(accounting);
+  await page.getByRole("button", { name: "Xem ảnh hưởng" }).click();
+  const move = page.getByRole("dialog", { name: "Dời Hành chính vào dưới Kế toán?" });
+  await move.getByRole("button", { name: "Dời nhóm" }).click();
+  await expect(move.getByRole("alert")).toHaveText(unknown);
+  await move.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByText("Đã dời nhóm vào dưới Kế toán.")).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("dời hay đổi tên khi người khác vừa đổi nhóm: chưa xong thì nói chưa, đọc lại lỗi thì nói chưa biết", async ({ page }) => {
+  const server = await open(page);
+  server.write = ({ body }) => {
+    if (body.dry_run) return { json: { group: null, impact: impact() } };
+    if (body.expected_revision === 1) {
+      server.tree = { ...server.tree, groups: server.tree.groups.map((item) => item.group_id === people ? { ...item, name: "Hành chính", revision: 2 } : item) };
+      return problem(409, "GROUP_CHANGED");
+    }
+    server.failing.set("/tree", unavailable);
+    return problem(409, "GROUP_CHANGED");
+  };
+  await page.goto("/groups/" + people);
+  await page.getByRole("button", { name: "Dời", exact: true }).click();
+  await page.getByLabel("Nhóm cha mới").selectOption(accounting);
+  await page.getByRole("button", { name: "Xem ảnh hưởng" }).click();
+  await page.getByRole("button", { name: "Dời nhóm" }).click();
+  const choose = page.getByRole("dialog", { name: "Dời nhóm Hành chính" });
+  await expect(choose.getByRole("alert")).toHaveText("Nhóm vừa được người khác đổi tên hoặc dời. Nhóm chưa được dời.");
+  await choose.getByRole("button", { name: "Xem ảnh hưởng" }).click();
+  await page.getByRole("button", { name: "Dời nhóm" }).click();
+  await expect(choose.getByRole("alert")).toHaveText("Chưa biết thay đổi đã được lưu hay chưa. Thử lại sẽ không lưu hai lần.");
+  expect(server.sent.filter(({ body }) => !body.dry_run).map(({ body }) => body.expected_revision)).toEqual([1, 2]);
 });
 
 test("lịch sử dài thì tải thêm bằng số phiên bản", async ({ page }) => {

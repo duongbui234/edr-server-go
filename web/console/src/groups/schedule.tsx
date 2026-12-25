@@ -10,7 +10,7 @@ import { Input } from "../components/ui/input";
 import { rootGroupID, savedPolicySchema, type GroupPolicy, type Setting } from "./contracts";
 import { ImpactDialog } from "./impact-dialog";
 import { formSetting, sameSetting, scheduleFormSchema, scheduleFormValues, type ScheduleFormValues } from "./schedule-form";
-import { effectiveText, groupErrorMessage, isLockedAbove, lockText, savedMoment, settingText } from "./text";
+import { effectiveText, groupErrorMessage, isLockedAbove, lockText, savedBy, savedMoment, settingText, unchangedText } from "./text";
 
 const dayLabels = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"];
 const modes = [{ value: "quick", label: "Quét nhanh" }, { value: "full", label: "Quét toàn bộ" }] as const;
@@ -21,7 +21,7 @@ const radioClass = "flex min-h-8 cursor-pointer items-center gap-2 text-sm";
 // - name:      tên nhóm, dùng trong hộp xác nhận.
 // - policy:    bản đọc gần nhất; trang tự đọc lại nên có thể đổi trong lúc người dùng đang sửa.
 // - canEdit:   người xem sửa được policy.
-// - onReload:  đọc lại policy, trả bản mới nhất có được.
+// - onReload:  đọc lại policy, trả bản vừa đọc; undefined khi đọc lỗi.
 // - onSaved:   đã lưu; trang đọc lại cây và policy. Promise xong khi đã có dữ liệu mới.
 // - onEditing: phần đang nhập khác bản đã lưu hay không, để trang hỏi trước khi rời nhóm. Phải là hàm ổn định.
 export function ScheduleSection({ groupID, name, policy, canEdit, onReload, onSaved, onEditing }: {
@@ -95,7 +95,7 @@ function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved, onEdit
   // lời bị mất, rồi người dùng bấm lưu lại (LLD 9.3 mục 27.1).
   useEffect(() => {
     if (!adopt || confirming) return;
-    if (conflicted) setNotice({ text: `Nhóm đã có đúng nội dung này ở phiên bản ${policy.version}, ${savedBy(policy)}.` });
+    if (conflicted) setNotice({ text: unchangedText(policy) });
     follow(policy);
   }, [adopt, confirming, conflicted, policy, follow]);
 
@@ -113,7 +113,10 @@ function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved, onEdit
   // Bỏ phần đang nhập và hiện bản mới nhất.
   async function showLatest() {
     const latest = await onReload();
-    if (!latest) return;
+    if (!latest) {
+      setNotice({ text: "Chưa đọc được bản mới. Phần đang nhập vẫn còn nguyên." });
+      return;
+    }
     follow(latest);
     setNotice({ text: latest.version > 0 ? `Đang hiện phiên bản ${latest.version}, ${savedBy(latest)}.` : "Đang hiện bản mới nhất." });
   }
@@ -189,9 +192,4 @@ function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved, onEdit
       <p>Phần của nhóm này sẽ là: {settingText(confirming.setting, groupID)}.</p>
     </ImpactDialog>}
   </>;
-}
-
-// "hoa lưu lúc 14:32", dùng sau số phiên bản.
-function savedBy({ saved_by_name, saved_at }: GroupPolicy): string {
-  return `${saved_by_name ?? "không rõ ai"} lưu${saved_at ? ` lúc ${savedMoment(saved_at, new Date())}` : ""}`;
 }

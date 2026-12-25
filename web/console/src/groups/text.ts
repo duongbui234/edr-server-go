@@ -71,6 +71,16 @@ export function savedMoment(value: string, now: Date): string {
   return day.format(saved) === day.format(now) ? hour.format(saved) : `${hour.format(saved)} ${day.format(saved)}`;
 }
 
+// "hoa lưu lúc 14:32", dùng sau số phiên bản.
+export function savedBy({ saved_by_name, saved_at }: GroupPolicy): string {
+  return `${saved_by_name ?? "không rõ ai"} lưu${saved_at ? ` lúc ${savedMoment(saved_at, new Date())}` : ""}`;
+}
+
+// Lời báo khi lưu hoặc quay về bị từ chối vì phiên bản cũ, mà bản đang dùng đã đúng nội dung vừa gửi (LLD 9.3 mục 27.1).
+export function unchangedText(latest: GroupPolicy): string {
+  return `Nhóm đã có đúng nội dung này ở phiên bản ${latest.version}, ${savedBy(latest)}.`;
+}
+
 // Khoảng chờ tới lượt đọc lại kế tiếp, mili giây (LLD 9.3 mục 26): 3 giây trong 2 phút sau khi lưu nếu còn Máy đang
 // chờ, còn lại 30 giây.
 //

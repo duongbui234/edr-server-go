@@ -6,7 +6,7 @@ import { ChangedNotice } from "../alerts/status";
 import { ApiError, apiErrorMessage } from "../api";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { policyStateLabels, rootGroupID, type PolicyState } from "./contracts";
+import { policyStateLabels, rootGroupID, type GroupTree, type PolicyState } from "./contracts";
 import { PolicyHistory } from "./history";
 import { groupMachinesPath } from "./machine-links";
 import { DeleteGroupDialog, MoveGroupDialog, RenameGroupDialog } from "./manage";
@@ -42,7 +42,7 @@ function CountLink({ groupID, state, count, context }: { groupID: string; state:
 // - headingID: id của tiêu đề. Trang đặt là tiêu đề chính khi địa chỉ có nhóm, để mở nhóm khác thì tiêu điểm tới đây.
 // - notice, onNotice: lời báo của thao tác vừa xong. Trang giữ, vì tạo và xoá nhóm chuyển sang nhóm khác.
 // - onCreate:  mở hộp tạo nhóm con; trang giữ hộp, vì cây trống cũng có nút tạo.
-// - onRefresh: đọc lại cây và policy.
+// - onRefresh: đọc lại cây và policy, trả cây vừa đọc như useRefreshGroups.
 // - onSaved:   vừa đổi policy; đọc lại và hỏi nhanh hơn một lúc.
 // - onEditing: như ScheduleSection.
 export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, onCreate, onRefresh, onSaved, onEditing }: {
@@ -53,7 +53,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
   notice: GroupNotice | null;
   onNotice: (notice: GroupNotice | null) => void;
   onCreate: () => void;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<GroupTree | undefined>;
   onSaved: () => Promise<void>;
   onEditing: (editing: boolean) => void;
 }) {
@@ -64,7 +64,11 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
   const policy = useGroupPolicy(node.group_id);
   const shown = showsOldData(policy.error) ? policy.data : undefined;
   const { refetch } = policy;
-  const reload = useCallback(async () => (await refetch()).data, [refetch]);
+  // Đọc lỗi thì data vẫn là bản cũ. Trả undefined, để nơi nhận không coi bản cũ là bản mới nhất.
+  const reload = useCallback(async () => {
+    const { data, isError } = await refetch();
+    return isError ? undefined : data;
+  }, [refetch]);
   const above = ancestors(rows, node.group_id).reverse();
   const children = rows.filter((other) => other.node.parent_id === node.group_id).map((other) => other.node);
   const isRoot = node.group_id === rootGroupID;

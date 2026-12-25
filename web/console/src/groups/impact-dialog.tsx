@@ -22,7 +22,8 @@ const isRefusal = (error: unknown) => error instanceof ApiError && error.status 
 // - children:  nội dung sẽ áp dụng, đứng trên phần ảnh hưởng.
 // - send:      gửi yêu cầu với hai trường ở ImpactOptions; trả phản hồi có impact.
 // - onDone:    đã lưu. Hộp chờ Promise này rồi mới thôi trạng thái đang gửi.
-// - onRefused: server từ chối vì lý do khác danh sách mất giá trị. Nơi gọi đóng hộp và nói lý do.
+// - onRefused: server từ chối vì lý do khác danh sách mất giá trị; gọi đúng một lần cho mỗi lỗi. Nơi gọi đóng hộp và nói lý
+//              do, có thể sau khi đọc lại dữ liệu; tới lúc đó hộp khoá nút xác nhận.
 // - onClose:   người dùng thôi.
 export function ImpactDialog<T extends { impact: Impact }>({ title, submit, children, send, onDone, onRefused, onClose }: {
   title: string;
@@ -50,10 +51,13 @@ export function ImpactDialog<T extends { impact: Impact }>({ title, submit, chil
   });
   const error = preview.error ?? save.error;
   const refused = isRefusal(error);
-  const busy = save.isPending || preview.isFetching;
+  const busy = save.isPending || preview.isFetching || refused;
 
+  const reported = useRef<unknown>(null); // Lỗi đã báo cho nơi gọi. onRefused có thể là hàm mới ở mỗi lần vẽ.
   useEffect(() => {
-    if (refused) onRefused(error);
+    if (!refused || reported.current === error) return;
+    reported.current = error;
+    onRefused(error);
   }, [refused, error, onRefused]);
   // Nút vừa bấm bị khoá trong lúc chờ nên mất tiêu điểm; đưa tiêu điểm tới lời giải thích.
   useEffect(() => {

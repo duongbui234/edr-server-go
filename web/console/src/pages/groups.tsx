@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router";
 import { showsOldData } from "../alerts/contracts";
@@ -47,7 +47,8 @@ function Groups() {
   const [parent, setParent] = useState<GroupNode | null>(null); // Nhóm cha của nhóm đang tạo; null là hộp tạo đang đóng.
   const editing = useRef(false); // Phần sửa lịch đang có chữ chưa lưu.
   const setEditing = useCallback((value: boolean) => { editing.current = value; }, []);
-  const [leaving, setLeaving] = useState<string | null>(null); // Địa chỉ đang chờ người dùng đồng ý bỏ phần chưa lưu.
+  // Việc đang chờ người dùng đồng ý bỏ phần chưa lưu: mở một địa chỉ, hoặc tạo nhóm dưới nhóm này.
+  const [leaving, setLeaving] = useState<string | GroupNode | null>(null);
   const tree = useGroupTree(({ data, error }) => showsOldData(error) && treePollInterval(savedAt, Date.now(), data));
   const shown = showsOldData(tree.error) ? tree.data : undefined;
   const rows = useMemo(() => flattenTree(shown?.groups ?? []), [shown]);
@@ -69,19 +70,33 @@ function Groups() {
     await refresh();
   }, [refresh]);
 
-  // Bấm sang nhóm khác hay trang Máy khi đang sửa dở lịch thì hỏi trước. Bắt ở pha capture để chặn được cả cây lẫn các con
-  // số. Mở thẻ mới (Ctrl, chuột giữa) không làm mất gì nên cho qua.
-  function askBeforeLeaving(event: MouseEvent) {
-    const link = (event.target as Element).closest("a[href]");
-    if (!editing.current || !link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const to = new URL((link as HTMLAnchorElement).href);
-    if (to.origin !== location.origin || to.pathname === location.pathname && to.search === location.search) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setLeaving(to.pathname + to.search);
+  // Bấm một liên kết khi đang sửa dở lịch thì hỏi trước. Nghe ở document vì thanh điều hướng và menu tài khoản nằm ngoài
+  // trang này, và ở pha capture để chặn được trước khi router đổi địa chỉ. Mở thẻ mới (Ctrl, chuột giữa) không làm mất gì
+  // nên cho qua.
+  //
+  // Giới hạn: nút Quay lại của trình duyệt, tải lại và đóng tab thì không hỏi. Chặn nút Quay lại cần data router của
+  // React Router, mà ứng dụng đang dùng BrowserRouter.
+  useEffect(() => {
+    function askBeforeLeaving(event: MouseEvent) {
+      const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+      if (!editing.current || !link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const to = new URL(link.href);
+      if (to.origin !== location.origin || to.pathname === location.pathname && to.search === location.search) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setLeaving(to.pathname + to.search);
+    }
+    document.addEventListener("click", askBeforeLeaving, true);
+    return () => document.removeEventListener("click", askBeforeLeaving, true);
+  }, []);
+
+  // Mở hộp tạo nhóm dưới node. Tạo xong là trang tự sang nhóm mới, nên đang sửa dở lịch thì cũng phải hỏi trước.
+  function create(node: GroupNode) {
+    if (editing.current) setLeaving(node);
+    else setParent(node);
   }
 
-  return <section aria-labelledby="groups-title" className="space-y-4" onClickCapture={askBeforeLeaving}>
+  return <section aria-labelledby="groups-title" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 ref={pageTitle} id={detailIsMain ? undefined : "page-heading"} tabIndex={-1} className="page-title"><span id="groups-title">Nhóm</span></h1>
       <div className="flex flex-wrap items-center gap-3">
@@ -102,23 +117,25 @@ function Groups() {
         <GroupTreeView rows={rows} selectedID={selectedID} />
         {rows.length === 1 && canEdit && <div className="space-y-2 border-t border-border px-2 pt-3 pb-1 text-sm">
           <p>Chưa có nhóm nào dưới {rows[0]!.node.name}.</p>
-          <Button onClick={() => setParent(rows[0]!.node)}><Plus aria-hidden="true" />Tạo nhóm</Button>
+          <Button onClick={() => create(rows[0]!.node)}><Plus aria-hidden="true" />Tạo nhóm</Button>
         </div>}
       </nav>
       <div id="group-detail" tabIndex={-1} className="min-w-0 outline-none">
         {selected ? <GroupDetail key={selectedID} row={selected} rows={rows} canEdit={canEdit} headingID={detailIsMain ? "page-heading" : undefined}
-          notice={notice} onNotice={setNotice} onCreate={() => setParent(selected.node)} onRefresh={refresh} onSaved={saved} onEditing={setEditing} />
+          notice={notice} onNotice={setNotice} onCreate={() => create(selected.node)} onRefresh={refresh} onSaved={saved} onEditing={setEditing} />
           : <p role="status">{missingGroup(shown, selectedID)}</p>}
       </div>
     </div>}
     {leaving && <ModalDialog labelledBy="leave-title" busy={false} className="w-[min(28rem,calc(100vw-2rem))] space-y-4" onClose={() => setLeaving(null)}>
       <h2 id="leave-title" className="text-base font-bold">Bỏ phần lịch đang sửa?</h2>
-      <p className="text-sm">Lịch quét{selected ? ` của ${selected.node.name}` : ""} chưa được lưu. Rời đi thì phần đang nhập sẽ mất.</p>
+      <p className="text-sm">Lịch quét{selected ? ` của ${selected.node.name}` : ""} chưa được lưu. {typeof leaving === "string"
+        ? "Rời đi thì phần đang nhập sẽ mất." : "Tạo xong thì trang mở nhóm mới, và phần đang nhập sẽ mất."}</p>
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => setLeaving(null)}>Ở lại</Button>
         <Button onClick={() => {
           flushSync(() => setLeaving(null)); // Như khi tạo nhóm: gỡ hộp trước để tiêu điểm tới được trang mới.
-          void navigate(leaving);
+          if (typeof leaving === "string") void navigate(leaving);
+          else setParent(leaving);
         }}>Bỏ và đi tiếp</Button>
       </div>
     </ModalDialog>}
