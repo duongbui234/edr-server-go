@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from "react";
 import { Link } from "react-router";
+import { showsOldData } from "../alerts/contracts";
 import { ApiError, apiErrorMessage } from "../api";
 import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
@@ -258,7 +259,7 @@ export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onR
   const { request } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  // Mốc của nhịp 3 giây khi chờ Agent áp policy; tính lại khi xem Máy khác hoặc Máy sang nhóm khác.
+  // Mốc của nhịp 3 giây khi chờ Agent áp policy; tính lại khi xem Máy khác, Máy sang nhóm khác, hoặc hết chờ rồi lại chờ.
   const waiting = useRef({ key: "", since: 0 });
   const detail = useQuery({
     queryKey: ["machines", "detail", machineID],
@@ -267,8 +268,12 @@ export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onR
       if (data.machine_id !== machineID) throw new Error("Chi tiết trả về sai ID Máy.");
       return data;
     },
-    refetchInterval: ({ state: { data } }) => {
-      if (!data || !awaitsPolicy(data)) return 30_000;
+    refetchInterval: ({ state: { data, error } }) => {
+      if (!showsOldData(error)) return false; // Bị từ chối thì ngừng, như các phần khác của trang Máy.
+      if (!data || !awaitsPolicy(data)) {
+        waiting.current.key = ""; // Lần chờ sau là của một policy khác, nên lại được 2 phút hỏi dày.
+        return 30_000;
+      }
       const key = `${data.machine_id}/${data.group_id}`;
       if (waiting.current.key !== key) waiting.current = { key, since: Date.now() };
       return pollInterval(waiting.current.since, Date.now());

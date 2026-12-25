@@ -1239,6 +1239,23 @@ test("lọc theo nhóm cha bằng ô chọn dạng cây; nhóm nằm trên đị
   await expect.poll(() => queries.at(-1)).toBe(`?group_id=${accounting.group_id}`);
 });
 
+// Mỗi lần hỏi một nhóm ngoài phạm vi, server ghi một dòng kiểm toán thất bại.
+test("lọc nhóm ngoài phạm vi bị 403 thì thôi tự hỏi lại, bấm Thử lại thì hỏi", async ({ page }) => {
+  await page.clock.install({ time: new Date(created) });
+  await authenticate(page, "read_only");
+  let reads = 0;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => { reads++; return route.fulfill({ status: 403, json: { code: "FORBIDDEN" } }); });
+  await page.goto(`/machines?group_id=${accounting.group_id}`);
+  await expect(page.getByRole("alert")).toContainText("không có quyền");
+  const before = reads;
+  await page.clock.runFor(95_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await page.clock.runFor(1_000);
+  expect(reads).toBe(before);
+  await page.getByRole("button", { name: "Thử lại danh sách" }).click();
+  await expect.poll(() => reads).toBe(before + 1);
+});
+
 test("không đọc được cây nhóm thì nói rõ, bảng hiện ID và thử lại được", async ({ page }) => {
   const groupTree = await authenticate(page, "read_only");
   groupTree.tree = null;
@@ -1375,6 +1392,15 @@ test("ngăn chi tiết hỏi lại dày khi Máy online đang chờ policy, áp 
   expect(reads).toBe(2);
   await page.clock.runFor(27_000);
   expect(reads).toBe(2);
+
+  // Vài phút sau nhóm có lịch mới: Máy lại chờ thì lại được hỏi dày, không dùng mốc của lần chờ trước.
+  await page.clock.runFor(180_000);
+  machine = { ...machine, policy_state: "pending" };
+  await page.clock.runFor(30_000);
+  await expect(state).toHaveText("Đang chờ");
+  machine = { ...machine, policy_state: "applied" };
+  await page.clock.runFor(3_500);
+  await expect(state).toHaveText("Đã áp dụng");
 });
 
 const moveDialog = (page: Page) => page.getByRole("dialog", { name: "Chuyển nhóm" });
@@ -1448,6 +1474,39 @@ test("Administrator chuyển Máy bằng bàn phím: thấy lịch của nhóm �
   // Chỉ Máy bị người khác chuyển còn được đánh dấu, để xem lại rồi chuyển tiếp với nhóm mới của nó.
   await expect(markedBar(page)).toContainText("Đã chọn 1 Máy");
   await expect(page.getByRole("checkbox", { name: /Chọn KT-003/ })).toBeChecked();
+});
+
+test("chuyển tiếp Máy vừa bị người khác chuyển gửi nhóm mới của nó, kể cả khi danh sách chưa tải lại được", async ({ page }) => {
+  await authenticate(page, "administrator");
+  let listDown = false;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => listDown ? route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } })
+    : route.fulfill({ json: { items: [numbered(1), numbered(2)], next_cursor: null } }));
+  const sent: { machines: { from_group_id: string }[] }[] = [];
+  await page.route("**/api/v1/machines/move", (route) => {
+    sent.push(route.request().postDataJSON());
+    listDown = true;
+    const result = sent.length === 1 ? { result: "conflict", group_id: warehouse.group_id } : { result: "moved", group_id: engineering.group_id };
+    return route.fulfill({ json: { items: [{ agent_id: numbered(1).agent_id, hostname: "KT-001", ...result }] } });
+  });
+  await page.goto("/machines");
+  const loadedAt = await page.locator("time").getAttribute("datetime");
+  await page.getByRole("checkbox", { name: /Chọn KT-001/ }).check();
+  const dialog = moveDialog(page);
+  const move = async () => {
+    await markedBar(page).getByRole("button", { name: "Chuyển nhóm" }).click();
+    await dialog.getByLabel("Nhóm đích").selectOption(engineering.group_id);
+    await dialog.getByRole("button", { name: "Chuyển", exact: true }).click();
+  };
+  await move();
+  await expect(dialog.getByRole("listitem")).toContainText("người khác vừa chuyển Máy này sang nhóm Kế toán kho");
+  await dialog.getByRole("button", { name: "Đóng" }).click();
+  await expect(page.getByRole("alert")).toBeVisible(); // Danh sách tải lại lỗi, bảng còn dữ liệu cũ.
+  await expect(machineRegion(page).getByRole("row", { name: /KT-001/ })).toContainText("Kế toán kho");
+  // Giờ cập nhật vẫn là giờ của lần đọc danh sách thành công.
+  await expect(page.locator("time")).toHaveAttribute("datetime", loadedAt!);
+  await move();
+  await expect(dialog.getByRole("status")).toHaveText("Đã chuyển 1 Máy sang nhóm Kỹ thuật.");
+  expect(sent.map(({ machines }) => machines[0]!.from_group_id)).toEqual([accounting.group_id, warehouse.group_id]);
 });
 
 test("chuyển Máy gặp lỗi máy chủ thì hộp ở lại, gửi lại đúng nội dung cũ; quá 100 Máy thì chưa cho gửi", async ({ page }) => {
