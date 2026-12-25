@@ -20,6 +20,8 @@
 
 **Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt phần nhóm và policy, gồm chín điểm Đ11–Đ19 và bốn điều nêu dưới bảng ở mục 17.2. Dòng này giải quyết phần "chưa chốt" của dòng trên. Sửa theo: Trạng thái, mục 17.2, việc mở 4; các tài liệu ở mục 30. Chưa sửa theo: các khối Protobuf và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 14 và 16; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 25.
 
+**Thay đổi 26/12/2026** Ticket 23, phía server, không đổi quyết định nào ở mục 17; các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Chọn một nhóm ngoài phạm vi ở `ResolveGroupFilter` ghi dòng `agent_group.read` thất bại; không ghi được kiểm toán thì 503, như lọc lệnh. (2) Nhóm không còn trong database (mất sau khi khôi phục) thì bung ra đúng ID đó, không ra danh sách rỗng, vì rỗng nghĩa là không lọc. Sửa theo: mục 25. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -1975,6 +1977,7 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy.
 | Chuyển Máy | Một dòng `machine.move` cho mỗi Máy đã chuyển; `details` có nhóm cũ và nhóm mới |
 | Chuyển Máy, có Máy ngoài phạm vi | Một dòng `machine.move` thất bại cho cả yêu cầu, lý do `OUT_OF_SCOPE` |
 | Sửa cây, policy hoặc xem nhóm ngoài phạm vi | Dòng thất bại, lý do `FORBIDDEN` |
+| Lọc Cảnh báo hoặc Sự kiện theo nhóm ngoài phạm vi | Dòng `agent_group.read` thất bại, đối tượng là nhóm đã chọn, lý do `FORBIDDEN`. Lọc được thì Agent Management không ghi |
 | Bị từ chối vì trùng tên, phiên bản cũ, nhóm đang khoá, cây sai | Dòng thất bại với mã lỗi, ghi bằng giao dịch riêng; ghi lỗi thì vẫn từ chối |
 | Xem trước (`dry_run`), Agent báo đã áp | Không ghi |
 

@@ -31,7 +31,7 @@ const commandColumns = `cmd.command_id, cmd.batch_id, cmd.kind, cmd.scan_mode, c
 // là không lọc. Trường viết hoa để JSON của nó làm dấu cho cursor.
 type commandFilter struct {
 	MachineID uuid.NullUUID // Mọi bản cài của Máy, kể cả bản đã bị thay.
-	GroupID   uuid.NullUUID // Nhóm hiện tại; đã kiểm nằm trong phạm vi.
+	GroupID   uuid.NullUUID // Nhóm đã chọn, đã kiểm nằm trong phạm vi. Lọc theo nhóm hiện tại của Máy, gồm nhóm con (mục 23.4).
 	BatchID   uuid.NullUUID // Các lệnh cùng một đợt.
 	States    []string      // Đã sắp xếp và bỏ trùng, khác nil.
 	Author    string        // Đúng tên đăng nhập của người tạo.
@@ -41,7 +41,10 @@ type commandFilter struct {
 
 // ListCommands trả một trang lệnh trong phạm vi nhóm của người gọi, mới tạo
 // trước (LLD 9.3 mục 6.3). Lệnh ngoài phạm vi thì vắng mặt, kể cả khi lọc đúng
-// Máy, đợt hay cảnh báo của nó.
+// Máy, đợt hay cảnh báo của nó, hoặc lọc theo một nhóm cha của nó.
+//
+// Cursor gắn với nhóm đã chọn, không gắn với các nhóm bung ra từ nó: cây đổi giữa
+// hai trang thì trang sau theo cây mới chứ không báo cursor hỏng.
 //
 // Lỗi: PERMISSION_DENIED khi sai vai trò, hoặc khi lọc theo nhóm ngoài phạm vi
 // (có ghi kiểm toán); INVALID_ARGUMENT khi bộ lọc, limit hay cursor sai;
@@ -66,6 +69,10 @@ func (s *commandService) ListCommands(ctx context.Context, req *am.ListCommandsR
 	if err != nil {
 		return nil, err
 	}
+	group := filter.GroupID
+	if group.UUID == rootGroupID {
+		group.Valid = false // Nhóm gốc là không lọc, cùng nghĩa với ResolveGroupFilter.
+	}
 	// Mốc trang so cả cặp (giờ tạo, mã lệnh) đúng như thứ tự sắp xếp, nên lệnh mới
 	// chen vào đầu danh sách không làm trang sau lặp hay sót.
 	rows, err := s.db.QueryContext(ctx, `
@@ -73,7 +80,7 @@ func (s *commandService) ListCommands(ctx context.Context, req *am.ListCommandsR
 		FROM agent_command cmd JOIN agent a USING (agent_id)
 		WHERE ($1 OR a.group_id = ANY($2::uuid[]))
 		  AND ($3::uuid IS NULL OR a.machine_id = $3)
-		  AND ($4::uuid IS NULL OR a.group_id = $4)
+		  AND ($4::uuid IS NULL OR a.group_id IN (`+groupsUnder(4)+`))
 		  AND ($5::uuid IS NULL OR cmd.batch_id = $5)
 		  AND (cardinality($6::text[]) = 0 OR cmd.state = ANY($6))
 		  AND ($7::text = '' OR cmd.created_by_name = $7)
@@ -82,7 +89,7 @@ func (s *commandService) ListCommands(ctx context.Context, req *am.ListCommandsR
 		  AND ($10::bytea IS NULL OR cmd.alert_id = $10)
 		  AND ($11::timestamptz IS NULL OR (cmd.created_at, cmd.command_id) < ($11, $12::uuid))
 		ORDER BY cmd.created_at DESC, cmd.command_id DESC
-		LIMIT $13`, scope.all, scope.groups, filter.MachineID, filter.GroupID, filter.BatchID, filter.States, filter.Author,
+		LIMIT $13`, scope.all, scope.groups, filter.MachineID, group, filter.BatchID, filter.States, filter.Author,
 		filter.From, filter.To, filter.AlertID, after.pageStart(), after.ID, limit+1)
 	if err != nil {
 		return nil, s.unavailable(ctx, "đọc danh sách lệnh", err)
