@@ -288,8 +288,8 @@ func replacementGateway(t *testing.T, l *lab, opts agentgateway.Options, broker 
 		require.NoError(t, publisher.Close(flush))
 	})
 	opts.StatusPublisher = publisher
-	addr, _ := serveLabGateway(t, opts)
-	return &lab{gatewayAddr: addr, caPool: l.caPool}
+	addr, stop, crash := serveLabGatewayWithCrash(t, opts)
+	return &lab{gatewayAddr: addr, caPool: l.caPool, gatewayOptions: opts, stopGateway: stop, crashGateway: crash}
 }
 
 // sendDownlink phát lại một thông báo rút gọn, cùng khuôn dạng với runtime.
