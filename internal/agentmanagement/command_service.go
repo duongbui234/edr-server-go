@@ -26,6 +26,7 @@ type commandService struct {
 	audit     *audit.Recorder  // Ghi kiểm toán cùng giao dịch với lệnh.
 	downlink  *kgo.Client      // Phát gợi ý "có lệnh mới"; nil thì chỉ còn lần đối chiếu 60 giây.
 	log       *slog.Logger     // Chi tiết lỗi kho, vì phản hồi gRPC chỉ mang câu chung.
+	metrics   *CommandMetrics  // Đếm lệnh kết thúc; nil thì không đếm.
 	now       func() time.Time // Đồng hồ Agent Management, đồng hồ duy nhất để xét hạn của lệnh (mục 5.3).
 	lostAfter time.Duration    // Tham số của phép tính online dùng chung với trang Máy.
 }

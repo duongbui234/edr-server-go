@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -44,6 +45,20 @@ type CommandConsumer struct {
 	apply func(context.Context, *kgo.Record) error
 	// flush ghi log đã gộp; stopping là lần ghi cuối lúc service dừng.
 	flush func(ctx context.Context, stopping bool)
+	// readFailedAt: UnixNano của lần đọc hỏng gần nhất, theo now; 0 khi chưa có.
+	// Hết hạn chờ mà topic không có gì mới thì không tính là hỏng.
+	readFailedAt atomic.Int64
+	now          func() time.Time
+}
+
+// lastReadFailure trả lần gần nhất không đọc được topic; giờ 0 khi chưa từng
+// hỏng. CommandSweeper dùng nó để không coi lúc Redpanda dừng là Agent im lặng.
+func (c *CommandConsumer) lastReadFailure() time.Time {
+	at := c.readFailedAt.Load()
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, at)
 }
 
 // newCommandConsumer dựng vòng đọc, chưa kết nối.
@@ -60,7 +75,7 @@ func newCommandConsumer(opts CommandConsumerOptions, apply func(context.Context,
 		return nil, errors.New("cấu hình consumer lệnh thiếu broker, topic, group, đồng hồ, log hoặc số đo")
 	}
 	c := &CommandConsumer{
-		leave: opts.LeaveTimeout, log: opts.Log, retries: opts.Metrics.retries.WithLabelValues(opts.Topic), apply: apply, flush: flush,
+		leave: opts.LeaveTimeout, log: opts.Log, now: opts.Now, retries: opts.Metrics.retries.WithLabelValues(opts.Topic), apply: apply, flush: flush,
 	}
 	c.opts = append([]kgo.Opt{
 		kgo.SeedBrokers(opts.Brokers...),
@@ -85,6 +100,7 @@ func (c *CommandConsumer) Run(ctx context.Context) {
 	defer c.flush(ctx, true)
 	for ctx.Err() == nil {
 		if err := c.consume(ctx); err != nil && ctx.Err() == nil {
+			c.readFailedAt.Store(c.now().UnixNano())
 			c.log.WarnContext(ctx, "vào lại group đọc đường lệnh", "err", err)
 		}
 		_ = sleepContext(ctx, firstRetryBackoff) // Lỗi duy nhất là ctx bị huỷ, điều kiện vòng lặp đã kiểm.
@@ -132,6 +148,7 @@ func (c *CommandConsumer) consume(ctx context.Context) error {
 				recreated = fmt.Errorf("topic %s bị tạo lại: %w", fetchErr.Topic, fetchErr.Err)
 			default:
 				failed = true
+				c.readFailedAt.Store(c.now().UnixNano())
 				c.log.WarnContext(ctx, "đọc topic của đường lệnh", "topic", fetchErr.Topic, "partition", fetchErr.Partition, "err", fetchErr.Err)
 			}
 		}

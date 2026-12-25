@@ -182,7 +182,8 @@ func (s *commandService) createScan(ctx context.Context, scope adminScope, event
 	if err != nil || stored != nil {
 		return stored, err // Đợt đã có: trả kết quả cũ, không ghi gì.
 	}
-	targets, eligible, err := assessTargets(ctx, tx, scope, in.agentIDs, now)
+	ended := map[string]int{} // Số lệnh cũ bị kết thúc theo trạng thái; chỉ đếm vào số đo khi đã commit.
+	targets, eligible, err := assessTargets(ctx, tx, scope, in.agentIDs, now, ended)
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +209,9 @@ func (s *commandService) createScan(ctx context.Context, scope adminScope, event
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit lệnh: %w", err)
+	}
+	for state, n := range ended {
+		s.metrics.countEnded(state, n)
 	}
 	for agentID := range created {
 		publishAgentDownlink(ctx, s.downlink, s.log, uuid.MustParse(agentID), am.AgentDownlinkKind_AGENT_DOWNLINK_KIND_COMMAND_PENDING)
@@ -256,10 +260,11 @@ func claimBatch(ctx context.Context, tx *sql.Tx, batchID uuid.UUID, actorID stri
 //   - scope:    phạm vi nhóm của người gọi.
 //   - agentIDs: danh sách yêu cầu, UUID dạng chuẩn.
 //   - now:      giờ Agent Management, để xét hạn chứng chỉ và hạn lệnh.
+//   - ended:    nhận số lệnh cũ bị kết thúc vì quá hạn, theo trạng thái.
 //
 // Trả kết quả theo thứ tự agentIDs, trong đó bản cài tạo được còn để trống
 // Result, và danh sách riêng các bản cài đó.
-func assessTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs []string, now time.Time) (targets []scanTarget, eligible []string, err error) {
+func assessTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs []string, now time.Time, ended map[string]int) (targets []scanTarget, eligible []string, err error) {
 	// Khoá theo thứ tự ID để hai yêu cầu chung vài Máy không khoá chéo nhau.
 	if _, err := tx.ExecContext(ctx, `
 		SELECT agent_id FROM agent WHERE agent_id = ANY($1::uuid[]) ORDER BY agent_id FOR NO KEY UPDATE`, agentIDs); err != nil {
@@ -276,7 +281,7 @@ func assessTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs [
 			eligible = append(eligible, id)
 		}
 	}
-	open, err := openScans(ctx, tx, eligible, now)
+	open, err := openScans(ctx, tx, eligible, now, ended)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -348,17 +353,26 @@ func readScanTargets(ctx context.Context, tx *sql.Tx, scope adminScope, agentIDs
 
 // openScans dọn lệnh quét đã quá hạn của các bản cài rồi trả lệnh còn mở, theo
 // agent_id. Phải dọn ở đây vì lượt quét hạn 30 giây có thể chưa tới, và vì lệnh
-// Đã gửi quá hạn chỉ thành Không rõ kết quả khi có người tạo lệnh mới (Đ5).
-func openScans(ctx context.Context, tx *sql.Tx, agentIDs []string, now time.Time) (map[string]string, error) {
+// Đã gửi quá hạn thành Không rõ kết quả ngay khi có người tạo lệnh mới (Đ5). Số
+// lệnh bị kết thúc được cộng vào ended theo trạng thái.
+func openScans(ctx context.Context, tx *sql.Tx, agentIDs []string, now time.Time, ended map[string]int) (map[string]string, error) {
 	if len(agentIDs) == 0 {
 		return nil, nil
 	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE agent_command
-		SET state = CASE state WHEN 'pending' THEN 'expired' ELSE 'unknown' END, ended_at = $2
-		WHERE agent_id = ANY($1::uuid[]) AND kind = 'scan' AND state IN ('pending', 'sent') AND expires_at <= $2`, agentIDs, now); err != nil {
+	var expired, unknown int
+	if err := tx.QueryRowContext(ctx, `
+		WITH ended AS (
+			UPDATE agent_command
+			SET state = CASE state WHEN 'pending' THEN 'expired' ELSE 'unknown' END, ended_at = $2
+			WHERE agent_id = ANY($1::uuid[]) AND kind = 'scan' AND state IN ('pending', 'sent') AND expires_at <= $2
+			RETURNING state
+		)
+		SELECT count(*) FILTER (WHERE state = 'expired'), count(*) FILTER (WHERE state = 'unknown') FROM ended`,
+		agentIDs, now).Scan(&expired, &unknown); err != nil {
 		return nil, fmt.Errorf("kết thúc lệnh quá hạn: %w", err)
 	}
+	ended[contract.CommandExpired] += expired
+	ended[contract.CommandUnknown] += unknown
 	rows, err := tx.QueryContext(ctx, `
 		SELECT agent_id, command_id FROM agent_command
 		WHERE agent_id = ANY($1::uuid[]) AND kind = 'scan' AND state IN ('pending', 'sent', 'received', 'running')`, agentIDs)

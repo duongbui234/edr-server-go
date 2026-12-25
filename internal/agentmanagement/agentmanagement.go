@@ -237,6 +237,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		UninstallSecrets:     secrets,          // Bộ mã hoá bí mật mới trước khi ghi Agent.
 		RejectedObservations: rejected,         // Đếm giờ Hello không dùng được.
 		RevocationEvidence:   evidence,         // Báo thiếu bằng chứng hoặc phải dùng dự phòng.
+		CommandMetrics:       commandMetrics,   // Cùng bộ số đo với các consumer.
 	})
 	defer srv.Stop()
 	serveErr := make(chan error, 1)
@@ -251,6 +252,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, rt.Log)
 	})
 	workers.Go(func() { lastScans.Run(workerCtx) })
+	workers.Go(func() { NewCommandSweeper(db, time.Now, rt.Log, commandMetrics, commandResults).Run(workerCtx) })
 	workers.Go(func() {
 		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.
 	})

@@ -173,3 +173,44 @@ func TestScanCommandWaitsForOfflineAgent(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, progress.LastSeq)
 }
+
+// TestScanCommandRespectsServerDeadline: hạn 1 giờ, Máy tắt. Bật lại sau 30 phút
+// thì quét. Bật lại sau 2 giờ thì không nhận lệnh, dù đồng hồ của Máy không hề đổi:
+// hạn chỉ tính theo giờ server. Lệnh cũ Đã gửi mà quá hạn không chặn lệnh mới (Đ5).
+func TestScanCommandRespectsServerDeadline(t *testing.T) {
+	p := startScanPath(t)
+	token := p.createToken(t, 2)
+	hourly := func(agentID string) string {
+		request := scanRequest(commandActor("administrator"), agentID)
+		request.ExpiresInSeconds = 3600
+		out, err := p.api.CreateScanCommands(t.Context(), request)
+		require.NoError(t, err)
+		require.Equal(t, "created", out.GetTargets()[0].GetResult())
+		return out.GetTargets()[0].GetCommandId()
+	}
+	inTime, inTimeState := enrolledAgent(t, p.lab, token)
+	late, lateState := enrolledAgent(t, p.lab, token)
+	p.hold(t, inTime, inTimeState)() // Khai khả năng nhận lệnh rồi tắt máy.
+	p.hold(t, late, lateState)()
+	inTimeID, lateID := hourly(inTime.AgentID), hourly(late.AgentID)
+
+	p.clock.forward(30 * time.Minute)
+	p.hold(t, inTime, inTimeState)
+	p.awaitState(t, inTimeID, "succeeded")
+
+	p.clock.forward(90 * time.Minute)
+	p.hold(t, late, lateState)
+	next := hourly(late.AgentID) // Agent đang online: lệnh mới tới được chứng tỏ lệnh cũ đã bị bỏ qua.
+	p.awaitState(t, next, "succeeded")
+	require.Equal(t, "expired", p.command(t, lateID).GetState())
+	require.EqualValues(t, 2, p.scans.Load())
+
+	// Agent nhận rồi im: lệnh ở Đã gửi, quá hạn thì tạo được lệnh mới ngay.
+	silent, _ := p.scanAgents(t, 1)
+	stuck := hourly(silent[0])
+	_, err := managementOwnerDB.ExecContext(t.Context(), `UPDATE agent_command SET state = 'sent', sent_at = created_at WHERE command_id = $1`, stuck)
+	require.NoError(t, err)
+	p.clock.forward(2 * time.Hour)
+	require.NotEqual(t, stuck, hourly(silent[0]))
+	require.Equal(t, "unknown", p.command(t, stuck).GetState())
+}

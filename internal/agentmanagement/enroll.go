@@ -60,6 +60,9 @@ type ServerOptions struct {
 	LostAfter time.Duration
 	// RevocationEvidence đếm kết quả đường dự phòng thu hồi khẩn cấp.
 	RevocationEvidence *prometheus.CounterVec
+	// CommandMetrics đếm lệnh kết thúc trong lúc tạo lệnh mới; lab dựng gRPC
+	// riêng có thể để nil.
+	CommandMetrics *CommandMetrics
 }
 
 // NewGRPCServer tạo gRPC server mTLS của Agent Management: đường Agent, quản
@@ -137,8 +140,9 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 	})
 	amv1.RegisterAgentCommandServiceServer(srv, &commandService{
 		db: db, audit: opts.Audit, // Lệnh và kiểm toán của nó nằm trong một giao dịch.
-		downlink:  opts.Downlink,    // Gợi ý "có lệnh mới" sau commit.
-		log:       opts.Log,         // Chi tiết lỗi kho chỉ nằm ở đây.
+		downlink:  opts.Downlink, // Gợi ý "có lệnh mới" sau commit.
+		log:       opts.Log,      // Chi tiết lỗi kho chỉ nằm ở đây.
+		metrics:   opts.CommandMetrics,
 		now:       opts.PresenceNow, // Đồng hồ xét hạn của lệnh.
 		lostAfter: opts.LostAfter,   // Cùng phép tính online với trang Máy.
 	})
