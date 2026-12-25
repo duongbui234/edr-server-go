@@ -39,6 +39,7 @@ type exportBody struct {
 	To        string `json:"to"`         // Cận trên, không gồm.
 	TimeBasis string `json:"time_basis"` // event hoặc received.
 	Format    string `json:"format"`     // csv hoặc jsonl.
+	GroupID   string `json:"group_id"`   // Nhóm Máy lúc nhận, gồm nhóm con; rỗng là không lọc.
 }
 
 // exportJSON là một việc xuất trả cho Console.
@@ -50,6 +51,8 @@ type exportJSON struct {
 	TimeBasis string `json:"time_basis"` // Khoảng lọc theo giờ nào: event hoặc received.
 	Format    string `json:"format"`     // csv hoặc jsonl.
 	State     string `json:"state"`      // queued, running, done, failed hoặc cancelled.
+	// GroupID là nhóm Máy đã chọn lúc bấm Xuất, để trang ghi "Nhóm: Kế toán và nhóm con"; vắng là không lọc.
+	GroupID string `json:"group_id,omitempty"`
 	// Reason là mã lý do hỏng của việc failed, hoặc EXPORT_SCOPE_CHANGED trên việc done
 	// mà người xem không còn đủ phạm vi để tải.
 	Reason    string `json:"reason,omitempty"`
@@ -63,7 +66,7 @@ func publicExport(job *es.ExportJob) exportJSON {
 	out := exportJSON{
 		JobID: job.GetJobId(), Query: job.GetQuery(), From: eventTime(job.GetFrom()), To: eventTime(job.GetTo()),
 		TimeBasis: job.GetTimeBasis(), Format: job.GetFormat(), State: job.GetState(), Reason: job.GetReason(),
-		RowCount: job.GetRowCount(), CreatedAt: eventTime(job.GetCreatedAt()),
+		RowCount: job.GetRowCount(), CreatedAt: eventTime(job.GetCreatedAt()), GroupID: job.GetGroupId(),
 	}
 	if job.GetExpiresAt() != nil { // Mốc vắng mà đem định dạng sẽ ra năm 1970.
 		out.ExpiresAt = eventTime(job.GetExpiresAt())
@@ -72,7 +75,8 @@ func publicExport(job *es.ExportJob) exportJSON {
 }
 
 // createExport tạo một việc xuất chạy nền và trả việc đó với mã 201. Câu sai trả 400
-// EVENT_QUERY_INVALID kèm vị trí; đang có việc chưa xong trả 409 EXPORT_IN_PROGRESS.
+// EVENT_QUERY_INVALID kèm vị trí; đang có việc chưa xong trả 409 EXPORT_IN_PROGRESS; lọc
+// theo nhóm ngoài phạm vi trả 403, chưa bung được nhóm trả 503 và không có việc nào.
 func (g *gateway) createExport(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	id := session.GetRequestId()
 	var body exportBody
@@ -83,16 +87,22 @@ func (g *gateway) createExport(w http.ResponseWriter, r *http.Request, session *
 	req := &es.CreateExportRequest{
 		Actor: adminActor(actor), // Danh tính và phạm vi từ Check, không nhận từ thân.
 		Query: body.Query, TimeBasis: body.TimeBasis, Format: body.Format,
+		GroupId: body.GroupID, // Nhớ cùng việc để trang ghi tên nhóm.
 	}
 	var fromOK, toOK bool
 	req.From, fromOK = bodyTime(body.From)
 	req.To, toOK = bodyTime(body.To)
-	if !fromOK || !toOK {
+	if !fromOK || !toOK || body.GroupID != "" && !queryUUID(body.GroupID) {
 		writeAuthError(w, id, auth.InvalidRequest)
 		return
 	}
 	if g.events == nil {
 		writeAuthError(w, id, auth.Unavailable)
+		return
+	}
+	var err error
+	if req.GroupIds, err = g.resolveGroupFilter(r.Context(), req.Actor, body.GroupID); err != nil {
+		writeGroupFilterError(w, id, err)
 		return
 	}
 	out, err := g.events.CreateExport(r.Context(), req)

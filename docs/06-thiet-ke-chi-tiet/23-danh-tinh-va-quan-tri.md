@@ -306,7 +306,7 @@ Mã lỗi mới: `COMMAND_TOO_MANY_TARGETS` (400); `COMMAND_BATCH_CONFLICT`, `CO
 | `POST /machines/move` | `machines.move` | Chuyển 1–100 Máy sang một nhóm. Trả 200 với một kết quả cho mỗi Máy: `moved`, `unchanged`, `conflict`, `ended` hoặc `out_of_scope`. | 22 |
 | `POST /events/search`, `POST /events/exports` | Như hiện nay | Thân nhận thêm `group_id` tuỳ chọn, gồm cả nhóm con; việc xuất trả lại `group_id` ([LLD 9.9 mục 5.4](09-09-tra-cuu-nang-cao.md#54-lọc-theo-nhóm-máy)). | 23 |
 
-`GET /machines` nhận thêm `policy_state` (`applied`, `pending`, `failed`, `unsupported`) và `policy_slow=true`; mỗi Máy có thêm hai trường đó (ticket 16, 18). `GET /machines/{machine_id}` thêm `policy`, tình trạng từng mục (ticket 16). `GET /agent-groups` mở cho cả ba vai trò và bỏ nhóm đã xoá (ticket 14). `group_id` ở `GET /machines`, `GET /commands` và `GET /alerts` gồm cả nhóm con (ticket 23).
+`GET /machines` nhận thêm `policy_state` (`applied`, `pending`, `failed`, `unsupported`) và `policy_slow=true`; mỗi Máy có thêm hai trường đó (ticket 16, 18). `GET /machines/{machine_id}` thêm `policy`, tình trạng từng mục (ticket 16). `GET /agent-groups` mở cho cả ba vai trò và bỏ nhóm đã xoá (ticket 14). `group_id` ở `GET /machines`, `GET /commands`, `GET /alerts` và `GET /alerts/summary` gồm cả nhóm con (ticket 23).
 
 Mã lỗi mới, đều 409: `GROUP_CHANGED`, `GROUP_TOO_DEEP`, `GROUP_CYCLE`, `GROUP_LIMIT`, `GROUP_ROOT_FIXED`, `GROUP_NOT_EMPTY`, `APPROVAL_GROUP_CHANGED`, `POLICY_SECTION_LOCKED`, `POLICY_IMPACT_CHANGED`. `GROUP_NAME_CONFLICT` đã có. `POLICY_VERSION_CONFLICT` dùng chung tên với cấu hình bảo mật; tuyến cho biết là policy nào. Khi nào trả mã nào: [LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest).
 

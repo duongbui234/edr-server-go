@@ -22,6 +22,8 @@
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha) đã duyệt (người dùng, 25/12/2026); chưa có mã, làm ở ticket 23 của Phase 4. (1) Tìm, đếm và xuất tệp nhận thêm `group_id` để lọc theo nhóm Máy, gồm cả nhóm con; trang Sự kiện có thêm ô chọn nhóm. Sửa theo: mục 5.3, 5.4 (mới), 10, 11. (2) Việc xuất nhớ nhóm đã chọn ở cột `filter_group_id`. Sửa theo: mục 8.2, 11. Chưa sửa theo: khối Protobuf ở mục 10 và ở 06.23 mục 3, cùng OpenAPI nháp, đổi cùng mã.
 
+**Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào; hai điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Event Search đòi nhóm đã chọn và danh sách đã bung đi cùng nhau, thiếu một thì `INVALID_ARGUMENT`; chỉ nhóm gốc được đi không kèm danh sách. Nhờ vậy một lỗi ở bên gọi không thành "không lọc". (2) Dấu vân tay của cursor chỉ thêm nhóm khi có lọc, nên cursor cấp trước lúc nâng cấp vẫn dùng được. Khối Protobuf ở 06.23 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Sửa theo: mục 5.4, 8.2, 10. Chưa sửa theo: phần trang ở mục 11 và OpenAPI nháp.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst đang xem một cảnh báo cần trả lời ba câu: chuyện này còn xảy ra ở đâu, bao nhiêu lần, và tiến trình nào gọi tiến trình nào. LLD này thêm bốn thứ vào Event Search:
@@ -176,13 +178,13 @@ Huỷ lát **không** dựa vào việc đóng kết nối: qua HTTPS, ClickHous
 
 ### 5.4 Lọc theo nhóm Máy
 
-**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha)). Chưa có mã, làm ở ticket 23 của Phase 4.
+**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha)). Phía server đã có mã (ticket 23 của Phase 4).
 
 Trước Đợt 2 của Phase 4, trang Sự kiện chỉ có phạm vi nhóm của người xem, chưa có ô chọn nhóm. Ô mới lọc theo **nhóm lúc nhận**: chọn một nhóm là chọn nhóm đó và mọi nhóm bên dưới, trong phạm vi của người xem, gồm cả nhóm con đã xoá trong 400 ngày gần nhất.
 
 - API Gateway gọi `ResolveGroupFilter` của Agent Management rồi gửi danh sách ID cùng nhóm đã chọn. Không gọi được thì trả 503, không đoán và không trả kết quả thiếu.
-- Event Search giao danh sách đó với phạm vi của người xem, rồi dùng kết quả làm phạm vi đọc. Các câu ClickHouse ở mục 5.1 và 6 giữ nguyên. Áp cho danh sách, đếm và xuất tệp.
-- Chọn nhóm gốc là không lọc theo nhóm, nên câu đọc giống hệt lúc không lọc.
+- Event Search giao danh sách đó với phạm vi của người xem, rồi dùng kết quả làm phạm vi đọc. Phần giao rỗng thì trả rỗng. Có nhóm đã chọn mà thiếu danh sách, hoặc ngược lại, thì từ chối; chỉ nhóm gốc được đi không kèm danh sách. Các câu ClickHouse ở mục 5.1 và 6 giữ nguyên. Áp cho danh sách, đếm và xuất tệp.
+- Chọn nhóm gốc là không lọc theo nhóm, nên câu đọc giống hệt lúc không lọc. Đo ngày 26/12/2026 trên 300.000 sự kiện của 24 giờ, máy phát triển đang chạy việc khác, trung vị 7 lượt của trang đầu: không lọc 200 ms, nhóm gốc 200 ms, một nhóm 126 ms, danh sách 2.000 nhóm 116 ms.
 - Mỗi trang kết quả bung lại cây một lần. Cây đổi giữa hai trang thì **Tải thêm** vẫn chạy, trang sau theo cây mới.
 - Event Search nâng cấp **trước** API Gateway và lùi bản **sau** nó. Bản cũ bỏ qua danh sách nhóm và trả sự kiện của mọi nhóm trong phạm vi mà không báo gì.
 
@@ -349,7 +351,7 @@ RETURNING job_id, all_groups, group_ids, query, time_basis, range_from, range_to
           extract(epoch FROM clock_timestamp() - started_at); -- Giây đã trôi theo đồng hồ PostgreSQL, để tính hạn 30 phút.
 ```
 
-**Cột `filter_group_id`** ([LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha), đã duyệt; chưa có mã). Migration kế tiếp của Event Search thêm cột này vào `export_job`: nhóm Máy đã chọn lúc bấm **Xuất**, NULL là không lọc. Cột chỉ để trang ghi tên nhóm. Quyền đọc vẫn theo `all_groups` và `group_ids`, là phạm vi của người tạo đã thu hẹp theo nhóm đã chọn (mục 5.4). SQL nằm ở LLD 9.3.
+**Cột `filter_group_id`** ([LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha), đã duyệt). Migration `00006` của Event Search thêm cột này vào `export_job`: nhóm Máy đã chọn lúc bấm **Xuất**, NULL là không lọc. Cột chỉ để trang ghi tên nhóm. Quyền đọc vẫn theo `all_groups` và `group_ids`, là phạm vi của người tạo đã thu hẹp theo nhóm đã chọn (mục 5.4). SQL nằm ở LLD 9.3.
 
 ### 8.3 Nội dung tệp
 
@@ -455,12 +457,12 @@ Máy cài lại Agent là một bản cài khác; cây không đi qua ranh giớ
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn |
 | --- | --- | --- |
-| `POST /events/search` | `events.read`, có CSRF | Thân `query`, `from`, `to`, `time_basis`, `agent_id`, `class_uid`, `limit`, `cursor`, `group` (`field`, `value`; vắng `value` là nhóm không có trường). Từ Đợt 2 của Phase 4 (chưa có mã) thêm `group_id` tuỳ chọn: nhóm **Máy** cần lọc (mục 5.4), khác với `group` là một dòng của bảng đếm. Trả danh sách hoặc bảng đếm; bảng đếm kèm khoảng đã đếm (`from`, `to`). Dùng POST vì câu dài tới 8.192 ký tự |
+| `POST /events/search` | `events.read`, có CSRF | Thân `query`, `from`, `to`, `time_basis`, `agent_id`, `class_uid`, `limit`, `cursor`, `group` (`field`, `value`; vắng `value` là nhóm không có trường). Thêm `group_id` tuỳ chọn: nhóm **Máy** cần lọc (mục 5.4), khác với `group` là một dòng của bảng đếm. Trả danh sách hoặc bảng đếm; bảng đếm kèm khoảng đã đếm (`from`, `to`). Dùng POST vì câu dài tới 8.192 ký tự |
 | `GET /events/{event_id}/process-tree?event_time=` | `events.read` | Cây của mục 9 |
 | `GET /saved-queries` | `events.read` | Của mình và được chia sẻ |
 | `POST /saved-queries`, `PUT /saved-queries/{id}`, `DELETE /saved-queries/{id}` | `saved_queries.write`, có CSRF | `PUT` gửi `version` trong thân, `DELETE` gửi ở `?version=`; lệch thì 409 `SAVED_QUERY_CHANGED`. Trùng tên: 409 `SAVED_QUERY_NAME_TAKEN`; quá 100: 409 `SAVED_QUERY_LIMIT` |
 | `GET /events/exports` | `events.export` | Việc của mình trong 24 giờ |
-| `POST /events/exports` | `events.export`, có CSRF | Tạo việc. Từ Đợt 2 của Phase 4 (chưa có mã) nhận thêm `group_id` tuỳ chọn; việc xuất trả lại `group_id` đã chọn |
+| `POST /events/exports` | `events.export`, có CSRF | Tạo việc. Nhận thêm `group_id` tuỳ chọn; việc xuất trả lại `group_id` đã chọn, vắng khi không lọc |
 | `POST /events/exports/{id}/cancel` | `events.export`, có CSRF | Huỷ việc chưa xong, hoặc xoá tệp |
 | `GET /events/exports/{id}/file` | `events.export` | Tệp, `Cache-Control: no-store` |
 

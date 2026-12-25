@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 )
 
 // listIDs trả mã lệnh của mọi trang khớp req, theo thứ tự nhận được. between chạy
@@ -115,6 +116,67 @@ func TestListCommandsFiltersAndPages(t *testing.T) {
 			requireCommandError(t, err, codes.InvalidArgument, "INVALID_REQUEST")
 		})
 	}
+}
+
+// TestListCommandsCoversSubgroups: lọc theo nhóm cha gồm lệnh của mọi nhóm bên dưới trong phạm vi, theo nhóm
+// hiện tại của Máy, và trang sau vẫn chạy khi cây đổi giữa chừng (LLD 9.3 mục 23.4).
+func TestListCommandsCoversSubgroups(t *testing.T) {
+	t.Parallel()
+	l := startCommandLab(t)
+	author := "loc-" + uuid.NewString() // Riêng của bài này; mọi bài dùng chung một database.
+	// scan tạo một nhóm có một Máy và một lệnh trong nhóm đó, mỗi lệnh cách nhau một phút.
+	scan := func() (groupID, commandID string) {
+		t.Helper()
+		ids, groupID := l.scanAgents(t, 1)
+		req := scanRequest(commandActor("administrator"), ids[0])
+		req.Actor.Username = author
+		out, err := l.api.CreateScanCommands(t.Context(), req)
+		require.NoError(t, err)
+		l.clock.forward(time.Minute)
+		return groupID, out.GetTargets()[0].GetCommandId()
+	}
+	parent, inParent := scan()
+	child, inChild := scan()
+	grandchild, inGrandchild := scan()
+	deleted, inDeleted := scan()
+	forgotten, inForgotten := scan()
+	_, inSibling := scan()
+	moveFilterGroup(t, child, parent)
+	moveFilterGroup(t, grandchild, child)
+	for group, days := range map[string]int{deleted: 399, forgotten: 401} {
+		moveFilterGroup(t, group, parent)
+		// Bản cài trong nhóm đã xoá thì đã kết thúc vòng đời; lệnh cũ của nó còn trong lịch sử.
+		_, err := managementOwnerDB.ExecContext(t.Context(), `
+			WITH ended AS (UPDATE agent SET lifecycle = 'uninstalled' WHERE group_id = $1)
+			UPDATE agent_group SET deleted_at = now() - make_interval(days => $2) WHERE group_id = $1`, group, days)
+		require.NoError(t, err)
+	}
+
+	list := func(actor *am.AdminActor, group string) []string {
+		t.Helper()
+		return l.listIDs(t, &am.ListCommandsRequest{Actor: actor, GroupId: group, CreatedByName: author}, nil)
+	}
+	administrator := commandActor("administrator")
+	require.Equal(t, []string{inDeleted, inGrandchild, inChild, inParent}, list(administrator, parent), "nhóm xoá quá 400 ngày thì thôi")
+	require.Equal(t, []string{inGrandchild, inChild}, list(administrator, child))
+	require.Equal(t, []string{inForgotten}, list(administrator, forgotten), "chọn thẳng nhóm đó")
+	everything := []string{inSibling, inForgotten, inDeleted, inGrandchild, inChild, inParent}
+	require.Equal(t, everything, list(administrator, ""))
+	require.Equal(t, everything, list(administrator, contract.RootGroupID), "nhóm gốc là không lọc")
+
+	// Nhóm con không được cấp thì không lộ qua nhóm cha.
+	require.Equal(t, []string{inGrandchild, inParent}, list(commandActor("soc_analyst", parent, grandchild), parent))
+	require.Equal(t, []string{inParent}, list(commandActor("read_only", parent), parent))
+
+	// Cây đổi giữa hai trang: trang sau theo cây mới, cursor không hỏng, không dòng nào lặp.
+	moved := false
+	paged := l.listIDs(t, &am.ListCommandsRequest{Actor: administrator, GroupId: parent, CreatedByName: author, Limit: 1}, func() {
+		if !moved {
+			moveFilterGroup(t, child, contract.RootGroupID)
+			moved = true
+		}
+	})
+	require.Equal(t, []string{inDeleted, inParent}, paged)
 }
 
 // TestCommandsStayInGroupScope: người giới hạn nhóm không thấy lệnh ngoài phạm

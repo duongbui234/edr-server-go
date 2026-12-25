@@ -27,6 +27,7 @@ import (
 	es "github.com/duongbui234/edr-server-go/gen/edr/internalapi/eventsearch/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/eventread"
 	"github.com/duongbui234/edr-server-go/internal/eventsearch"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
@@ -620,6 +621,74 @@ func TestExportNeedsTheScopeItWasMadeWith(t *testing.T) {
 	wider.AllGroups, wider.GroupIds = true, nil
 	_, err = lab.download(t, wider, job.GetJobId())
 	require.NoError(t, err)
+}
+
+// Xuất khi đang lọc theo nhóm Máy: tệp chỉ có nhóm đã chọn và nhóm con trong phạm vi người tạo; việc nhớ nhóm
+// đã chọn để trang Tệp xuất ghi tên (LLD 9.3 mục 23.4).
+func TestExportFollowsTheChosenGroup(t *testing.T) {
+	lab := newExportLab(t)
+	parent, child, other := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for command, group := range map[string]string{"cha": parent, "con": child, "khac": other} {
+		lab.at(t, time.Hour, command, func(r *scanRow) { r.GroupID = group })
+	}
+	missing := uuid.NewString()
+	for _, tt := range []struct {
+		name   string
+		scope  []string // Phạm vi người tạo; rỗng là toàn bộ nhóm.
+		group  string
+		groups []string
+		want   []string // Dòng lệnh có trong tệp.
+	}{
+		{"nhóm cha gồm nhóm con", nil, parent, []string{parent, child}, []string{"cha", "con"}},
+		{"nhóm con ngoài phạm vi", []string{parent, other}, parent, []string{parent, child}, []string{"cha"}},
+		{"không giao với phạm vi", []string{other}, parent, []string{parent, child}, nil},
+		{"nhóm không có sự kiện", nil, missing, []string{missing}, nil},
+		{"nhóm gốc", nil, contract.RootGroupID, nil, []string{"cha", "con", "khac"}},
+		{"nhóm gốc trong phạm vi hẹp", []string{contract.RootGroupID, other}, contract.RootGroupID, nil, []string{"khac"}},
+		{"không lọc", nil, "", nil, []string{"cha", "con", "khac"}},
+		{"2.000 nhóm", nil, child, manyGroups(child), []string{"con"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			actor := savedActor("an", "soc_analyst")
+			actor.AllGroups, actor.GroupIds = len(tt.scope) == 0, tt.scope
+			created, err := lab.srv.CreateExport(t.Context(), &es.CreateExportRequest{Actor: actor, Format: "csv", GroupId: tt.group, GroupIds: tt.groups})
+			require.NoError(t, err)
+			id := created.GetJob().GetJobId()
+			require.Equal(t, tt.group, created.GetJob().GetGroupId())
+			require.True(t, lab.run(t, eventsearch.ExportOptions{}))
+			job := lab.job(t, actor, id)
+			require.Equal(t, "done", job.GetState())
+			require.Equal(t, tt.group, job.GetGroupId())
+			require.Empty(t, job.GetReason(), "người tạo vẫn đủ phạm vi để tải")
+			file, err := lab.download(t, actor, id)
+			require.NoError(t, err)
+			var commands []string
+			for _, row := range csvRows(t, file)[1:] {
+				commands = append(commands, row[13])
+			}
+			require.ElementsMatch(t, tt.want, commands)
+
+			var audited string
+			require.NoError(t, eventSearchOwnerDB.QueryRowContext(t.Context(), `
+				SELECT COALESCE(details->>'group_id', '') FROM audit_events WHERE action = 'events.export' AND object_id = $1`, id).Scan(&audited))
+			require.Equal(t, tt.group, audited)
+		})
+	}
+
+	// Yêu cầu lệch phải ra lỗi và không tạo việc nào: bỏ qua thì tệp có dữ liệu của mọi nhóm.
+	for name, req := range map[string]*es.CreateExportRequest{
+		"thiếu danh sách":        {GroupId: parent},
+		"thiếu nhóm đã chọn":     {GroupIds: []string{parent}},
+		"danh sách sai khuôn":    {GroupId: parent, GroupIds: []string{"Kế toán"}},
+		"nhóm đã chọn sai khuôn": {GroupId: "Kế toán", GroupIds: []string{parent}},
+	} {
+		req.Actor, req.Format = savedActor("an", "soc_analyst"), "csv"
+		_, err := lab.srv.CreateExport(t.Context(), req)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), name)
+		out, err := lab.srv.ListExports(t.Context(), &es.ListExportsRequest{Actor: req.GetActor()})
+		require.NoError(t, err)
+		require.Empty(t, out.GetItems(), name)
+	}
 }
 
 // retryNow tua hết thời gian hoãn của mọi việc đang chờ thử lại.

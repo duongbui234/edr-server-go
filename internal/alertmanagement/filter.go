@@ -27,7 +27,7 @@ type Filter struct {
 	StillActive bool        // true: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn (06.19 mục 5.3).
 	Rule        uuid.UUID   // Một luật. uuid.Nil: mọi luật.
 	Agents      []uuid.UUID // Các bản cài của một Máy. Rỗng: KHÔNG lọc, nên Máy không có bản cài nào thì bên gọi phải tự trả rỗng.
-	Group       uuid.UUID   // Nhóm lúc nhận sự kiện. uuid.Nil: mọi nhóm.
+	Groups      []uuid.UUID // Các nhóm lúc nhận sự kiện, đã gồm nhóm con (LLD 9.3 mục 23.4). Rỗng: KHÔNG lọc, nên bên gọi không được đổi một nhóm đã chọn thành danh sách rỗng.
 	ByEventTime bool        // false: From và To tính theo giờ nhận bản tin; true: theo giờ phát sinh.
 	From        time.Time   // Cận dưới đóng. Zero: không giới hạn.
 	To          time.Time   // Cận trên mở. Zero: không giới hạn.
@@ -86,9 +86,9 @@ func (f Filter) where(scope Scope) (string, []any) {
 		where += " AND a.alert_id IN (SELECT m.alert_id FROM alert_agent AS m WHERE m.agent_id = ANY (" +
 			param(f.Agents) + "::uuid[]) AND " + inScope + ")"
 	}
-	if f.Group != uuid.Nil {
-		where += " AND a.alert_id IN (SELECT m.alert_id FROM alert_agent AS m WHERE m.group_id = " +
-			param(f.Group) + "::uuid AND " + inScope + ")"
+	if len(f.Groups) > 0 {
+		where += " AND a.alert_id IN (SELECT m.alert_id FROM alert_agent AS m WHERE m.group_id = ANY (" +
+			param(f.Groups) + "::uuid[]) AND " + inScope + ")"
 	}
 	// Cảnh báo trải từ first tới last. Nó thuộc khoảng [From, To) khi hai đoạn giao
 	// nhau: kết thúc không trước From và bắt đầu trước To.
@@ -154,8 +154,16 @@ func newFilter(in *alertsv1.AlertFilter) (Filter, error) {
 	if out.Rule, ok = filterID(in.GetRuleId()); !ok {
 		return invalid("ID luật")
 	}
-	if out.Group, ok = filterID(in.GetGroupId()); !ok {
-		return invalid("ID nhóm")
+	groups := in.GetGroupIds()
+	if len(groups) == 0 && in.GetGroupId() != "" {
+		groups = []string{in.GetGroupId()} // API Gateway bản cũ gửi một nhóm, chưa bung nhóm con.
+	}
+	for _, value := range groups {
+		id, ok := filterID(value)
+		if !ok || id == uuid.Nil { // Bỏ qua phần tử sai thì danh sách có thể thành rỗng, tức không lọc.
+			return invalid("ID nhóm")
+		}
+		out.Groups = append(out.Groups, id)
 	}
 	for _, value := range in.GetAgentIds() {
 		id, ok := filterID(value)

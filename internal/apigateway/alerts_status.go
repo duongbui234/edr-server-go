@@ -79,15 +79,24 @@ type alertTallyJSON struct {
 	Count      uint64 `json:"count"`       // Số cảnh báo.
 }
 
-// summarizeAlerts đếm cảnh báo trong phạm vi nhóm của người xem. Chưa nhận tham
-// số nào; có tham số thì trả 400 thay vì lặng lẽ đếm rộng hơn điều được hỏi.
-// Tham số như listAlerts.
+// summarizeAlerts đếm cảnh báo trong phạm vi nhóm của người xem. Chỉ nhận group_id, cùng
+// nghĩa với danh sách; tham số khác thì trả 400 thay vì lặng lẽ đếm rộng hơn điều được
+// hỏi. Lỗi khi lọc theo nhóm và tham số như listAlerts.
 func (g *gateway) summarizeAlerts(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
-	if r.URL.RawQuery != "" {
+	query, ok := singleValues(r, "group_id")
+	groupID := query.Get("group_id")
+	if !ok || groupID != "" && !queryUUID(groupID) {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
-	out, err := g.alerts.CountAlerts(r.Context(), &alertsv1.CountAlertsRequest{Actor: adminActor(actor)})
+	in := &alertsv1.CountAlertsRequest{Actor: adminActor(actor), Filter: &alertsv1.AlertFilter{}}
+	groups, err := g.resolveGroupFilter(r.Context(), in.Actor, groupID)
+	if err != nil {
+		writeGroupFilterError(w, session.GetRequestId(), err)
+		return
+	}
+	in.Filter.GroupIds = groups
+	out, err := g.alerts.CountAlerts(r.Context(), in)
 	if err != nil {
 		writeAlertError(w, session.GetRequestId(), err)
 		return

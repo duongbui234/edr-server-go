@@ -150,7 +150,7 @@ func TestListAlertsPassesFilters(t *testing.T) {
 	get := alertGateway(t, "alerts.read", client)
 
 	w := get("/api/v1/alerts?status=resolved&severity=4,5&source=rule,ioc&still_active=true" +
-		"&rule_id=95cc45e3-2ee4-4615-ab55-058b2a4f2654&group_id=fa20ef1f-b339-4a30-a6bf-674c8416b2e2" +
+		"&rule_id=95cc45e3-2ee4-4615-ab55-058b2a4f2654" +
 		"&time_basis=event&from=2026-12-21T09:00:00%2B07:00&to=2026-12-22T00:00:00.000Z&q=KT+01%25")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.True(t, proto.Equal(&alertsv1.AlertFilter{
@@ -159,7 +159,6 @@ func TestListAlertsPassesFilters(t *testing.T) {
 		Sources:     []alertsv1.AlertSource{alertsv1.AlertSource_ALERT_SOURCE_RULE, alertsv1.AlertSource_ALERT_SOURCE_IOC},
 		StillActive: true,
 		RuleId:      "95cc45e3-2ee4-4615-ab55-058b2a4f2654",
-		GroupId:     "fa20ef1f-b339-4a30-a6bf-674c8416b2e2",
 		ByEventTime: true,
 		From:        timestamppb.New(time.Date(2026, 12, 21, 2, 0, 0, 0, time.UTC)),
 		To:          timestamppb.New(time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)),
