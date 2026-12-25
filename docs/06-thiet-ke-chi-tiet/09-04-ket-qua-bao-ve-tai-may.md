@@ -474,11 +474,11 @@ Kiểm và làm sạch trước khi ghi, để một giá trị lạ không làm
 | Đường dẫn, loại phát hiện | Như tên tệp; không còn gì thì để trống |
 | SHA-256, cỡ tệp | Sai dạng hoặc âm thì để trống |
 | Giờ cách ly | Kẹp như giờ quét |
-| Bản kê: `inventory_id` là UUID, `part` trong 1–`part_count`, khoảng không ngược, mã trong khoảng và tăng dần nghiêm ngặt | Bỏ cả phần. Bản kê đó không bao giờ đủ phần, nên không xoá được dấu thiếu |
+| Bản kê: `inventory_id` là UUID, `part` trong 1–`part_count`, khoảng không ngược, đầu khoảng chỉ rỗng ở phần đầu và cuối khoảng chỉ rỗng ở phần cuối, mã trong khoảng và tăng dần nghiêm ngặt | Bỏ cả phần. Một phần ở giữa mà để trống khoảng sẽ xoá nhầm mục của các phần khác. Bản kê đó không bao giờ đủ phần, nên không xoá được dấu thiếu |
 
 - Mã của mục bị bỏ vì tên tệp vẫn nằm trong danh sách mã `$4` ở mục 5.2. Không thì dòng đang có của nó bị ghi là đã rời khu cách ly.
 - Một mã lặp hai lần trong câu ghi theo lô làm PostgreSQL trả `21000`. Bước kiểm tăng dần đã chặn; consumer này vẫn coi `21000` là lỗi vĩnh viễn như lớp 22 và 23, để một chỗ sót không giữ cả partition.
-- **Trần.** Bản cài đang có 10.000 tệp cách ly thì mục mới bị bỏ (Đ9). Tính cả dấu của tệp đã rời thì tối đa 20.000 dòng: một Agent cứ cách ly rồi khôi phục bằng mã mới sẽ thêm dòng mãi mà không bao giờ có quá 10.000 tệp. Mục đã có dòng thì luôn được cập nhật.
+- **Trần.** Bản cài đang có 10.000 tệp cách ly thì mục mới bị bỏ (Đ9). Tính cả dấu của tệp đã rời thì tối đa 20.000 dòng: một Agent cứ cách ly rồi khôi phục bằng mã mới sẽ thêm dòng mãi mà không bao giờ có quá 10.000 tệp. Mục đã có dòng thì luôn được cập nhật. Trần 10.000 chỉ chặn tệp mới vào khu cách ly; dấu "đã rời" của một mã lạ chỉ tính vào trần 20.000. Bản kê ghi tệp đã rời trước rồi mới thêm tệp mới, để tệp cũ không chiếm chỗ. Số dòng đếm một lần cho mỗi lô: đếm lại ở từng sự kiện thì một lô 256 sự kiện mất 7,5 giây.
 - Mục nào bị bỏ cũng được đếm và đặt `skipped`. PostgreSQL từ chối cả lô vì một lỗi vĩnh viễn thì giao dịch đã quay lui, nên dấu này được đặt bằng một câu riêng. Trang ghi "Danh sách chưa đủ: Máy có quá 10.000 tệp cách ly hoặc Agent gửi thông tin sai dạng" tới khi có một bản kê đủ phần mà không phải bỏ mục nào.
 - Byte sai UTF-8 không tới được đây: Gateway đã từ chối cả lô. Vì vậy Agent phải sửa trước khi gửi (mục 7 bước 4).
 
@@ -534,7 +534,7 @@ Một giao dịch, khoá theo thứ tự của LLD 9.3 mục 4.3 (đợt lệnh,
 2. Khoá bản cài. Ngoài phạm vi hoặc không có thì `NOT_FOUND`. Đã kết thúc hoặc bị thu hồi thì `AGENT_ENDED`. Không khai loại lệnh 2 hoặc mục ngoại lệ thì `AGENT_UNSUPPORTED`.
 3. Mục phải đang trong khu cách ly, nếu không thì `NOT_FOUND`. Không có mã băm thì `RESTORE_NO_HASH`.
 4. Lệnh khôi phục của mục này đã quá hạn thì được kết thúc trước, như lệnh quét: Chờ gửi thành Hết hạn, Đã gửi thành Không rõ kết quả. Sau đó còn lệnh đang mở thì trả lại chính lệnh đó, kết quả `existing`; ngoại lệ của nó đã bị gỡ thì bật lại, vì người này vừa muốn có tệp. Tạo lệnh mới thì gỡ ngoại lệ của các lệnh cũ ở Không rõ kết quả của cùng mục, với lý do `restore_not_done`: tệp còn trong khu cách ly nghĩa là lần đó không thành. Không gỡ thì lần này báo Lỗi mà tệp vẫn được phép.
-5. Bản cài đã có 1.000 SHA-256 được phép thì `FILE_EXCEPTION_LIMIT`.
+5. Bản cài đã có 1.000 SHA-256 được phép thì `FILE_EXCEPTION_LIMIT`. Đếm sau khi thêm, nên tệp có cùng nội dung với một tệp đã được phép vẫn khôi phục được.
 6. Thêm lệnh, thêm ngoại lệ, tính lại danh sách ngoại lệ, ghi kiểm toán, commit. Rồi phát hai thông báo: policy đổi và có lệnh.
 
 ```sql
@@ -861,7 +861,7 @@ Mọi đường đọc và ghi lọc theo **nhóm hiện tại** của bản cà
 
 | Thao tác | Bản ghi kiểm toán |
 | --- | --- |
-| Khôi phục | `quarantine.restore`, đối tượng là mã lệnh; `details` có bản cài, mục, SHA-256, đường dẫn, hạn, cảnh báo |
+| Khôi phục | `quarantine.restore`, đối tượng là mã lệnh; `details` có bản cài, mục, SHA-256, đường dẫn, hạn, cảnh báo. Trả lại lệnh đang mở mà phải bật lại ngoại lệ thì ghi thêm `existing`; không đổi gì thì không ghi |
 | Khôi phục bị từ chối | Cùng hành động, thất bại, lý do là mã lỗi |
 | Gỡ ngoại lệ | `file_exception.remove`, đối tượng là SHA-256; `details` có bản cài, tên tệp và số lệnh bị huỷ theo. Mỗi lệnh bị huỷ có thêm dòng `agent_command.cancel` |
 | Xem bản cài ngoài phạm vi | `quarantine.read` thất bại, lý do `NOT_FOUND`. Không ghi được thì 503 |
@@ -934,7 +934,7 @@ Read-only thấy đủ nội dung, không có nút sửa nào. Lỗi máy chủ 
 | --- | --- | --- |
 | `edr_agent_policy_failed_sections{section}` | Số Máy đang báo lỗi ở từng mục | Lớn hơn 0 |
 | `edr_agent_quarantine_skipped_total{reason}` | Mục hoặc phần bản kê bị bỏ: thiếu mã, khoảng sai, quá trần | Tăng liên tục |
-| `edr_agent_quarantine_stale_inventory` | Số Agent online có khai mục ngoại lệ tệp mà bản kê đủ gần nhất quá 48 giờ | Lớn hơn 0 kéo dài |
+| `edr_agent_quarantine_stale_inventory` | Số Agent online có khai mục ngoại lệ tệp mà bản kê đủ gần nhất quá 48 giờ; chưa từng có bản kê nào thì tính từ lúc đăng ký | Lớn hơn 0 kéo dài |
 
 Agent khai mục ngoại lệ tệp là Agent phải gửi bản kê; không có cờ riêng. `deploy/prometheus/prometheus.yaml` chỉ giữ các số đo có tên trong bộ lọc, nên thêm `edr_agent_quarantine_*`.
 
