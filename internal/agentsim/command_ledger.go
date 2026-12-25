@@ -36,11 +36,6 @@ type commandRecord struct {
 	numDetections uint32                       // Số phát hiện.
 }
 
-// finished cho biết lệnh đã có kết quả cuối, không đổi nữa.
-func (c commandRecord) finished() bool {
-	return c.state >= uplinkv1.CommandState_COMMAND_STATE_SUCCEEDED
-}
-
 // snapshot dựng ảnh chụp đầy đủ của lệnh cho luồng COMMAND_RESULT.
 func (c commandRecord) snapshot() *uplinkv1.CommandResultItemV1 {
 	item := &uplinkv1.CommandResultItemV1{

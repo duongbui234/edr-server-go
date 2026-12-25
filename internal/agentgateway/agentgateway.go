@@ -77,8 +77,8 @@ type Config struct {
 	// HelloResult ghi chu kỳ theo giây: ngắn hơn thì agent nhận 0.
 	HeartbeatInterval time.Duration `env:"EDR_AGENT_GATEWAY_HEARTBEAT_INTERVAL" envDefault:"60s"`
 	// KafkaBrokers: các địa chỉ Redpanda phân cách bằng dấu phẩy, để gửi
-	// trạng thái phiên lên agent.status và ghi lô lên agent.events.raw, hai
-	// topic đã được tạo trước.
+	// trạng thái phiên lên agent.status và ghi lô lên agent.events.raw,
+	// agent.scan, agent.status và agent.cmdresult; các topic đã được tạo trước.
 	KafkaBrokers []string `env:"EDR_AGENT_GATEWAY_KAFKA_BROKERS,required" envSeparator:","`
 	// BusWriteTimeout: hạn chờ Redpanda xác nhận (acks=all) mọi envelope của
 	// một lô trước khi Gateway xác nhận lô với Agent Management (06.1 "Trình
@@ -97,11 +97,12 @@ type Config struct {
 	MaxConcurrentBatches int `env:"EDR_AGENT_GATEWAY_MAX_CONCURRENT_BATCHES" envDefault:"64"`
 	// AgentManagementTimeout: hạn chờ mỗi lời gọi tới Agent Management của
 	// phiên: OpenSession, ReserveUplink, CommitUplink, DeclareGap, đối soát
-	// phiên và RPC mã gỡ. Tên biến môi trường giữ từ Phase 1 (khi hạn chỉ
+	// phiên, lấy lệnh và RPC mã gỡ. Tên biến môi trường giữ từ Phase 1 (khi hạn chỉ
 	// dùng cho OpenSession) để cấu hình đã triển khai không đổi nghĩa ngầm.
 	// Thiếu hạn thì agent treo ở bước mở phiên hay chờ Ack mãi khi Agent
 	// Management treo; quá hạn thì mở phiên nhận SERVER_UNAVAILABLE, lô nhận
-	// RETRY_LATER. Phải dương: 0 làm mọi lô nhận RETRY_LATER.
+	// RETRY_LATER, lấy lệnh chỉ ghi log và chờ lần đối chiếu sau. Phải dương: 0
+	// làm mọi lô nhận RETRY_LATER.
 	AgentManagementTimeout time.Duration `env:"EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT" envDefault:"5s"`
 	// RevocationPollInterval: chu kỳ hỏi Agent Management phần mới của danh
 	// sách thu hồi. Đây là độ trễ tối đa từ lúc thu hồi tới lúc Gateway từ
@@ -147,7 +148,8 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // Run là phần việc của service, chạy trong khung app.Run.
 //
 // Trình tự: kiểm cấu hình → đọc chứng chỉ và CA → dựng publisher trạng thái
-// kết nối và bộ ghi lô lên bus (agent.events.raw, agent.scan, agent.status)
+// kết nối và bộ ghi lô lên bus (agent.events.raw, agent.scan, agent.status,
+// agent.cmdresult)
 // → mở kết nối gRPC tới Agent Management → nạp danh sách thu hồi → đăng ký
 // kiểm tra "agent-management" và danh sách thu hồi cho /readyz → chạy đối
 // soát phiên theo agent.downlink → mở cổng agent → báo sẵn sàng → chờ tín
@@ -329,7 +331,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		EnrollTotalPerMinute: cfg.EnrollTotalPerMinute, // Bảo vệ CPU kiểm chữ ký và truy vấn phân loại.
 		EnrollPerIPPerMinute: cfg.EnrollPerIPPerMinute, // Giữ suất đăng ký mới riêng theo IP.
 		HeartbeatInterval:    cfg.HeartbeatInterval,
-		// Hạn của mọi lời gọi phiên tới Agent Management (mở phiên, giữ chỗ, xác nhận).
+		// Hạn của mọi lời gọi phiên tới Agent Management (mở phiên, giữ chỗ, xác nhận, lấy lệnh).
 		AgentManagementTimeout: cfg.AgentManagementTimeout,
 		InstanceID:             instanceID,
 		StatusPublisher:        publisher, // Cùng ID với OpenSession để consumer đối chiếu chủ phiên.
@@ -338,6 +340,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		Revocations:            revocations,
 		RawWriter:              rawWriter,                // Lô lên bus trước khi Ack.
 		StatusWriter:           rawWriter,                // Status lên agent.status, cùng producer acks=all.
+		CommandResultWriter:    rawWriter,                // Kết quả lệnh lên agent.cmdresult, cùng producer.
 		BusWriteTimeout:        cfg.BusWriteTimeout,      // Hạn chờ broker của mỗi lô.
 		MaxConcurrentBatches:   cfg.MaxConcurrentBatches, // Trần lô xử lý cùng lúc, quá thì RETRY_LATER.
 		// Xuất bộ đếm lỗi trái hợp đồng qua /metrics của service.
