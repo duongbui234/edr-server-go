@@ -1,6 +1,6 @@
 # LLD luồng 9.3 · Gửi xuống Agent
 
-**Trạng thái** Đã duyệt (người dùng, 25/12/2026), đã có mã trên nhánh `phase4/dot-1`, chờ người dùng xem PR: phần **lệnh**, mục 1–16, cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). **Bản nháp, chờ duyệt**: phần [nhóm và policy](#phần-hai--nhóm-và-policy), mục 17–33, cho Đợt 2 ([ticket 13](../../.scratch/phase-4-policy-lenh/issues/13-lld-nhom-va-policy.md)). HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
+**Trạng thái** Đã duyệt (người dùng, 25/12/2026), đã có mã trên nhánh `phase4/dot-1`, chờ người dùng xem PR: phần **lệnh**, mục 1–16, cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). **Đã duyệt** (người dùng, 25/12/2026), chưa có mã: phần [nhóm và policy](#phần-hai--nhóm-và-policy), mục 17–33, cho Đợt 2 ([ticket 13](../../.scratch/phase-4-policy-lenh/issues/13-lld-nhom-va-policy.md)). HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
 
 **Thay đổi 25/12/2026** Bản đầu, viết theo Q1–Q13, Q25, Q27, Q29, Q32 của Phase 4 (người dùng, 25/12/2026). Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 13, chờ duyệt.
 
@@ -17,6 +17,8 @@
 **Thay đổi 25/12/2026** Sau review cả đợt (ticket 12), không đổi quyết định nào ở mục 1; các điểm dưới đây là đề xuất của người viết, chờ người dùng xem ở PR Đợt 1. (1) Agent gửi kết quả lệnh trước lô telemetry kế tiếp. (2) Mốc hoạt động liền 1 giờ đặt lại cả khi broker không trả lời lúc topic yên, và khi kết quả không áp được. (3) Huỷ một lệnh hệ thống vừa tự huỷ cũng trả thành công. (4) Hạn chứng chỉ lúc tạo lệnh so bằng đồng hồ PostgreSQL, như lúc kiểm phiên. (5) Nạp bản sao chỉ `COMMIT` khi `pg_restore` đọc xong tệp. Sửa theo: mục 5.3, 5.4, 7, 10.3, 12, 16. Chưa sửa theo: không có.
 
 **Thay đổi 25/12/2026** Thêm phần nhóm và policy (ticket 13), viết theo Q3–Q5, Q8, Q14–Q19, Q25, Q27, Q31, Q32 của Phase 4 (người dùng, 25/12/2026). Chín điểm Đ11–Đ19 là đề xuất của người viết, chưa chốt. Sửa theo: mục 17–33. Chưa sửa theo: các tài liệu ở mục 30, chờ duyệt.
+
+**Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt phần nhóm và policy, gồm chín điểm Đ11–Đ19 và bốn điều nêu dưới bảng ở mục 17.2. Dòng này giải quyết phần "chưa chốt" của dòng trên. Sửa theo: Trạng thái, mục 17.2, việc mở 4; các tài liệu ở mục 30. Chưa sửa theo: các khối Protobuf và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 14 và 16; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 25.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1002,7 +1004,7 @@ Trường `last_command_seq` (Đ2) có một ca: Agent gửi số bất kỳ, se
 
 # Phần hai · Nhóm và policy
 
-Từ đây là phần của Đợt 2 ([ticket 13](../../.scratch/phase-4-policy-lenh/issues/13-lld-nhom-va-policy.md)). **Bản nháp, chờ người dùng duyệt.** Số mục, số Đ và số việc mở chạy tiếp từ phần lệnh.
+Từ đây là phần của Đợt 2 ([ticket 13](../../.scratch/phase-4-policy-lenh/issues/13-lld-nhom-va-policy.md)). **Đã duyệt** (người dùng, 25/12/2026). Số mục, số Đ và số việc mở chạy tiếp từ phần lệnh.
 
 ## 17. Mục tiêu và ranh giới của phần nhóm và policy
 
@@ -1041,9 +1043,9 @@ Không có container, topic hay luồng mới. Ngoài phạm vi: loại trừ qu
 
 Spec còn chốt: nhóm con đặt được "không quét", khác với chưa đặt gì là kế thừa.
 
-### 17.2 Các điểm cần duyệt
+### 17.2 Các điểm duyệt cùng phần này
 
-Chín điểm dưới đây là đề xuất của người viết, chưa chốt.
+**Đã chốt** (người dùng, 25/12/2026) cả chín điểm, vốn là đề xuất của người viết.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -1057,7 +1059,7 @@ Chín điểm dưới đây là đề xuất của người viết, chưa chốt
 | Đ18 | Cây tối đa 1.000 nhóm đang dùng, và 2.000 nếu tính cả nhóm xoá trong 400 ngày gần nhất. Chạm trần 2.000 thì không tạo được nhóm mới tới khi nhóm xoá cũ nhất quá 400 ngày. Lịch sử policy giữ 365 ngày; bản hiện hành giữ mãi | Không trần thì trang Máy có thể vượt trần 4 MiB của gRPC, và lọc theo nhóm lỗi hẳn: ClickHouse từ chối danh sách trên khoảng 3.300 nhóm |
 | Đ19 | Lần quét theo lịch bị ngắt vì Máy tắt thì quét lại **một** lần khi Máy bật lại; bị ngắt lần nữa thì bỏ kỳ đó. Khác với lệnh (Q11), vì lệnh có người theo dõi còn lịch thì không | Bỏ hẳn kỳ bị ngắt: Máy quét toàn bộ mỗi tuần mà khởi động lại giữa chừng thì cả tuần không được quét, không trang nào báo. Quét lại không giới hạn: Máy nào bị lần quét làm treo sẽ treo mãi |
 
-Duyệt LLD này cũng là duyệt bốn điều sau, vì chúng thêm hoặc sửa hành vi ngoài spec:
+**Đã chốt** (người dùng, 25/12/2026) cùng bốn điều sau, vì chúng thêm hoặc sửa hành vi ngoài spec:
 
 - Trang Sự kiện **có thêm ô lọc nhóm**. Hiện trang này chưa lọc được theo nhóm, còn spec nói như đã có (mục 23.4).
 - Chuyển một Máy đang chờ duyệt cài lại thì lần duyệt đầu báo "Máy vừa được chuyển nhóm" rồi tự cập nhật, xem lại và bấm duyệt lần nữa là được. Với mã hiện nay, yêu cầu đó không duyệt cũng không từ chối được tới khi hết hạn 24 giờ (mục 22.4).
@@ -2192,7 +2194,7 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 4 | **Chín điểm cần duyệt** ở mục 17.2, cùng bốn điều nêu dưới bảng. | Mục 17.2 | Người dùng | Trước ticket 14 |
+| 4 | **Chín điểm cần duyệt** ở mục 17.2, cùng bốn điều nêu dưới bảng. **Đã chốt** (người dùng, 25/12/2026): duyệt cả. | Mục 17.2 | Người dùng | Trước ticket 14 |
 | 5 | **Cỡ của `PolicyUpdate` khi có loại trừ quét và chặn ứng dụng.** 500 mục, mỗi mục một đường dẫn dài, có thể tới vài trăm KiB trong một frame. Đợt 2 chỉ có lịch, dưới 20 byte. | Mục 20.1, 23.1 | Người viết | LLD Đợt 3 (ticket 26) |
 | 6 | **Agent thật tính giờ server và nhận biết Máy thức dậy bằng cách nào.** Agent giả lập làm được cả hai. Cùng câu hỏi với việc mở 2. | Mục 24 | Đội Agent | Khi có Agent thật |
 
