@@ -103,17 +103,28 @@ func build(code codes.Code, msg string, details ...protoadapt.MessageV1) error {
 //   - err: lỗi trả về từ một lời gọi gRPC (có thể đã bọc bằng fmt.Errorf %w).
 //
 // Trả chuỗi rỗng khi err không phải lỗi gRPC hoặc không có ErrorInfo.
-func Reason(err error) string {
+func Reason(err error) string { return infoOf(err).GetReason() }
+
+// Metadata đọc các con số hay tên mà NewMetadata đã gắn vào lỗi gRPC.
+//
+// Tham số:
+//   - err: như Reason.
+//
+// Trả nil khi err không mang metadata nào.
+func Metadata(err error) map[string]string { return infoOf(err).GetMetadata() }
+
+// infoOf trả ErrorInfo đầu tiên của lỗi gRPC err; nil khi không có, lúc đó các hàm Get của nó trả giá trị rỗng.
+func infoOf(err error) *errdetails.ErrorInfo {
 	st, ok := statusOf(err)
 	if !ok {
-		return ""
+		return nil
 	}
 	for _, d := range st.Details() {
 		if info, ok := d.(*errdetails.ErrorInfo); ok {
-			return info.GetReason()
+			return info
 		}
 	}
-	return ""
+	return nil
 }
 
 // RetryAfter đọc thời gian chờ trong RetryInfo của lỗi gRPC.

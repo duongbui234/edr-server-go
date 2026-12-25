@@ -21,8 +21,8 @@ import (
 //
 //	gate.enter → lockGroupTree → loadGroupTree → sửa cây trong bộ nhớ → plan → write → commit
 //
-// Xem trước (dry_run) dùng đúng đường đó, bỏ gate, khoá và write, nên con số người dùng xác nhận không
-// lệch với lúc lưu thật.
+// editGroupTree giữ bốn bước đầu và commit; mỗi thao tác chỉ viết phần sửa cây của nó. Xem trước (dry_run)
+// dùng đúng đường đó, bỏ gate, khoá và write, nên con số người dùng xác nhận không lệch với lúc lưu thật.
 
 // rootGroupID là nhóm gốc do migration 00025 tạo.
 var rootGroupID = uuid.MustParse(contract.RootGroupID)
@@ -63,6 +63,64 @@ func lockGroupTree(ctx context.Context, tx *sql.Tx) error {
 		return fmt.Errorf("khoá cây nhóm: %w", err)
 	}
 	return nil
+}
+
+// editGroupTree chạy work trên cây vừa đọc, trong một giao dịch xếp sau mọi thay đổi cây khác, rồi commit.
+//
+// Tham số:
+//   - db:     pool role runtime.
+//   - gate:   hàng chờ của tiến trình; chỉ lấy khi sửa thật.
+//   - dryRun: true thì work chạy trên một ảnh chụp chỉ đọc, không xếp hàng, không khoá, không commit.
+//   - work:   sửa cây trong bộ nhớ và ghi bằng tx. Trả lỗi thì cả giao dịch bị huỷ.
+//
+// Trả nguyên lỗi của work, hoặc lỗi kho khi không tới lượt, không khoá, đọc hay commit được.
+func editGroupTree(ctx context.Context, db *sql.DB, gate treeGate, dryRun bool, work func(tx *sql.Tx, tree groupTree) error) error {
+	if dryRun {
+		return readSnapshot(ctx, db, func(tx *sql.Tx) error {
+			tree, err := loadGroupTree(ctx, tx)
+			if err != nil {
+				return err
+			}
+			return work(tx, tree)
+		})
+	}
+	leave, err := gate.enter(ctx)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mở giao dịch sửa cây nhóm: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := lockGroupTree(ctx, tx); err != nil {
+		return err
+	}
+	tree, err := loadGroupTree(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if err := work(tx, tree); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit thay đổi cây nhóm: %w", err)
+	}
+	return nil
+}
+
+// readSnapshot chạy work trên một ảnh chụp chỉ đọc, để nhiều câu đọc của cùng một phản hồi thấy cùng một
+// thời điểm. PostgreSQL từ chối mọi câu ghi trong đó, nên xem trước không thể lỡ tay ghi gì.
+//
+// Trả nguyên lỗi của work, hoặc lỗi khi không mở được giao dịch.
+func readSnapshot(ctx context.Context, db *sql.DB, work func(tx *sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("mở ảnh chụp đọc: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // Chỉ đọc nên không có gì để commit.
+	return work(tx)
 }
 
 // scanSetting là phần của riêng một nhóm ở mục lịch quét. Giá trị rỗng là kế thừa và không khoá.
@@ -186,6 +244,17 @@ func (t groupTree) path(id uuid.UUID) []*groupNode {
 
 // depth trả tầng của nhóm; nhóm gốc là 1.
 func (t groupTree) depth(id uuid.UUID) int { return len(t.path(id)) }
+
+// height trả số tầng của nhánh id, tính cả id; nhóm lá là 1.
+func (t groupTree) height(id uuid.UUID) int {
+	height := 1
+	for below := range t {
+		if t.contains(id, below) {
+			height = max(height, t.depth(below)-t.depth(id)+1)
+		}
+	}
+	return height
+}
 
 // contains báo id nằm trong nhánh của top, kể cả chính top.
 func (t groupTree) contains(top, id uuid.UUID) bool {

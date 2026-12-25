@@ -30,6 +30,8 @@
 
 **Thay đổi 26/12/2026** Ticket 16, 17, 18, 22 và 23, phần trang Máy, Lệnh, Cảnh báo, Sự kiện và Token đăng ký; không đổi quyết định nào ở mục 17. Các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Trang Máy đưa nhóm, trạng thái policy và "Chỉ Máy chậm" lên địa chỉ để trang Nhóm dẫn sang được; ô tìm, kết nối và vòng đời vẫn không lên địa chỉ. (2) Chưa đọc được lịch của nhóm đích thì chưa cho chuyển Máy. Chuyển xong thì bỏ dấu chọn, trừ Máy vừa bị người khác chuyển. (3) Ngăn chi tiết Máy tính nhịp 3 giây từ lúc trang thấy Máy online đang chờ, vì trang không biết ai lưu policy lúc nào. (4) Máy chủ dùng chung một mã 503, nên trang Cảnh báo và Sự kiện tự đọc lại cây nhóm để biết có đúng là không bung được cây không. (5) Hai nhóm đã xoá trùng tên thì ô chọn nhóm ghi thêm ngày xoá. (6) Form cấp token không chọn sẵn nhóm nào, vì lựa chọn đầu tiên là nhóm gốc. (7) Lưu truy vấn khi đang lọc theo nhóm thì hộp thoại nói bộ lọc nhóm không được lưu cùng. Sửa theo: mục 26, 27.2. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Phần server của ticket 14, 15, 19, 20 và 21, không đổi quyết định nào ở mục 17; các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Đổi tên thành đúng tên đang có, hoặc dời tới đúng chỗ đang nằm, thì thành công mà không ghi gì. Sửa theo: mục 22.1, 22.2. (2) Thân của ba tuyến đổi tên, dời, xoá, và ba con số của `GROUP_NOT_EMPTY` nằm ngay ở thân lỗi. Thiếu `value` hay `locked` khi lưu là 400, không được hiểu thành bỏ lịch. Sửa theo: mục 23.3, [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). (3) Tên các trường của `details`; xem nhóm ngoài phạm vi ghi là `agent_policy.read`, và không ghi được dấu thì trả 503 như khi mở một lệnh; xem trước mà bị từ chối cũng không ghi kiểm toán. Sửa theo: mục 25. (4) Số phiên bản mới lớn hơn cả bản nhóm đang trỏ tới, để nhóm khôi phục sau khi lịch sử đã xoá theo hạn không đếm lại từ 1. Câu đọc cây dùng `LEFT JOIN`, vì nhóm thiếu dòng policy đích vẫn phải có mặt để được sửa. Sửa theo: mục 20.3. (5) Bước tự sửa chạy trước khi mở cổng, tối đa 10 giây; lượt xoá lịch sử đầu tiên chạy ngay lúc khởi động. Sửa theo: mục 20.1, 20.2. (6) Bước tự sửa đã thử với mã thật, gồm ca nhóm cha cũng đã xoá và ca kiểm toán hỏng. Sửa theo: mục 33. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -1254,7 +1256,7 @@ ALTER TABLE agent_group
   ADD CONSTRAINT agent_group_name_key UNIQUE (name);
 ```
 
-Mỗi giờ xoá phiên bản policy cũ hơn 365 ngày, trừ bản hiện hành của nhóm chưa xoá, 500 dòng một giao dịch (Đ18). Ba bảng còn lại không cần dọn: số dòng đi theo số nhóm và số bản cài.
+Mỗi giờ, lượt đầu ngay lúc khởi động, xoá phiên bản policy cũ hơn 365 ngày, trừ bản hiện hành của nhóm chưa xoá, 500 dòng một giao dịch (Đ18). Ba bảng còn lại không cần dọn: số dòng đi theo số nhóm và số bản cài.
 
 ### 20.2 Khoá
 
@@ -1280,12 +1282,12 @@ SELECT 1 FROM agent_group WHERE group_id = $1 AND deleted_at IS NULL FOR KEY SHA
 
 Đăng ký tới trước thì bên xoá chờ, rồi đếm thấy Máy mới và từ chối. Bên xoá tới trước thì đăng ký nhận `TOKEN_INVALID`, kể cả khi token cũng vừa hết hạn: nhóm được kiểm ngay sau khi khoá token, rồi mới đọc giờ để xét hạn.
 
-**Lúc khởi động**, Agent Management giữ khoá cây rồi tự sửa hai thứ mà bản cũ có thể để lại khi lùi bản:
+**Lúc khởi động**, trước khi mở cổng, Agent Management giữ khoá cây rồi tự sửa hai thứ mà bản cũ có thể để lại khi lùi bản:
 
 1. Nhóm đã xoá mà lại có Máy hiện hành hoặc token còn hiệu lực thì khôi phục, đặt **thẳng dưới nhóm gốc**, trùng tên thì thêm đuôi như ở migration. Không trả về chỗ cũ, vì nhóm cha cũ có thể cũng đã xoá, hoặc nhánh đó nay đã đủ 5 tầng. Ghi kiểm toán `agent_group.restore`, người thực hiện là hệ thống.
 2. Tính lại policy đích của cả cây và thêm dòng còn thiếu.
 
-Cây đang đúng thì không ghi gì. Bước này lỗi thì ghi log và dịch vụ vẫn khởi động, vì phiên, sự kiện và lệnh không phụ thuộc nó; lần khởi động sau làm lại.
+Cây đang đúng thì không ghi gì. Bước này lỗi, hoặc quá 10 giây, thì ghi log và dịch vụ vẫn khởi động, vì phiên, sự kiện và lệnh không phụ thuộc nó; lần khởi động sau làm lại.
 
 ### 20.3 Lưu policy
 
@@ -1301,7 +1303,7 @@ SELECT 1 FROM agent_group WHERE group_id = '00000000-0000-4000-8000-000000000001
 SELECT g.group_id, g.parent_id, g.name, g.revision, g.policy_version,
        p.scan_mode, to_json(p.scan_days), p.scan_minute, COALESCE(p.scan_locked, false), t.digest
 FROM agent_group g
-JOIN agent_group_policy_target t ON t.group_id = g.group_id AND t.section = 'scan_schedule'
+LEFT JOIN agent_group_policy_target t ON t.group_id = g.group_id AND t.section = 'scan_schedule' -- LEFT: nhóm thiếu dòng vẫn phải có mặt để được sửa.
 LEFT JOIN agent_group_policy p ON p.group_id = g.group_id AND p.version = g.policy_version
 WHERE g.deleted_at IS NULL;
 
@@ -1332,6 +1334,8 @@ Giữa câu (2) và (3), Agent Management tính policy đích bằng một hàm 
 1. Nhóm có giá trị riêng thì lấy giá trị đó và ghi nhóm này là nguồn. "Không quét" cũng là một giá trị.
 2. Nhóm khoá mục thì dừng ở đây, các nhóm bên dưới dùng đúng kết quả này.
 3. Không nhóm nào đặt thì nội dung rỗng. "Không quét" cũng ra nội dung rỗng, vì Agent xử lý như nhau và không phải nhận lại.
+
+Số phiên bản mới (`$2` ở câu 4) là 1 cộng số lớn hơn trong hai số: bản lớn nhất còn lưu và `policy_version` của nhóm. Nhóm được khôi phục sau khi lịch sử đã xoá theo hạn chỉ còn số thứ hai; đếm lại từ 1 thì người đang xem bản cũ lưu đè được mà không ai báo.
 
 Bên dưới một nhóm đang khoá không bao giờ còn giá trị riêng hay khoá riêng (Đ16). Hàm cho ra danh sách nhóm sẽ mất giá trị; mỗi nhóm trong đó được thêm một phiên bản mới, giá trị cũ vẫn ở lịch sử.
 
@@ -1429,7 +1433,7 @@ Agent tự khai mình đang dùng bản nào, server không kiểm chứng đư�
 
 Tạo nhóm cần nhóm cha; bỏ trống thì là nhóm gốc, để API Gateway bản cũ và lệnh CLI đang có vẫn chạy. Nhóm mới có ngay dòng policy đích, tính từ nhóm cha. Tạo ở tầng thứ 6 thì `GROUP_TOO_DEEP`, chạm một trong hai trần của Đ18 thì `GROUP_LIMIT`.
 
-Tên bỏ khoảng trắng hai đầu, dài 1–200 ký tự, so đúng từng ký tự như hiện nay: "Kế toán" và "kế toán" là hai tên. Không gộp hoa thường, vì dữ liệu đang có có thể đã chứa cả hai và migration sẽ lỗi. Nhóm gốc không đổi tên được: Q31 đã đặt tên cho nó.
+Tên bỏ khoảng trắng hai đầu, dài 1–200 ký tự, so đúng từng ký tự như hiện nay: "Kế toán" và "kế toán" là hai tên. Không gộp hoa thường, vì dữ liệu đang có có thể đã chứa cả hai và migration sẽ lỗi. Nhóm gốc không đổi tên được: Q31 đã đặt tên cho nó. Đổi thành đúng tên đang có thì thành công mà không tăng `revision`, không ghi kiểm toán.
 
 Sự kiện, cảnh báo, token và lệnh chỉ lưu ID nhóm, nên đổi tên là mọi nơi hiện tên mới.
 
@@ -1444,7 +1448,7 @@ Sự kiện, cảnh báo, token và lệnh chỉ lưu ID nhóm, nên đổi tên
 
 ### 22.2 Dời
 
-Từ chối khi nhóm cha mới nằm trong chính nhánh đang dời (`GROUP_CYCLE`), hoặc nhánh sau khi dời sâu quá 5 tầng (`GROUP_TOO_DEEP`). Policy đích của cả nhánh được tính lại như lúc lưu policy, có xem trước và xác nhận. Dời vào dưới nhóm đang khoá thì giá trị riêng và khoá riêng ở mục đó bị xoá, và phải nằm trong danh sách đã xác nhận.
+Từ chối khi nhóm cha mới nằm trong chính nhánh đang dời (`GROUP_CYCLE`), hoặc nhánh sau khi dời sâu quá 5 tầng (`GROUP_TOO_DEEP`). Policy đích của cả nhánh được tính lại như lúc lưu policy, có xem trước và xác nhận. Dời vào dưới nhóm đang khoá thì giá trị riêng và khoá riêng ở mục đó bị xoá, và phải nằm trong danh sách đã xác nhận. Đã nằm đúng dưới nhóm cha đó thì thành công mà không ghi gì.
 
 Dời nhóm không đổi ai được xem gì (Đ13), và không đụng tới lệnh.
 
@@ -1843,7 +1847,7 @@ Cả mười ba RPC phải có trong bảng quyền theo danh tính mTLS của A
 }
 ```
 
-`value` là `null` khi kế thừa, `{"mode": "off"}` khi không quét. Trả về:
+`value` là `null` khi kế thừa, `{"mode": "off"}` khi không quét. Thiếu hẳn `value` hoặc `locked` thì 400, để một thân viết thiếu không bỏ mất lịch. Vắng cả `scan_schedule` là giữ nguyên. Trả về:
 
 ```json
 {
@@ -1877,10 +1881,14 @@ Cả mười ba RPC phải có trong bảng quyền theo danh tính mTLS của A
 }
 ```
 
-Các phản hồi còn lại:
+Các tuyến còn lại. Trường lạ trong thân thì 400:
 
 | Tuyến | Khuôn |
 | --- | --- |
+| `POST …/rename` | Gửi `{ name, expected_revision }`, nhận `{ group }` |
+| `POST …/move` | Gửi `{ new_parent_id, expected_revision, dry_run, confirmed_losses }`, nhận `{ group, impact }`. Hai trường cuối tuỳ chọn |
+| `POST …/delete` | Gửi `{ expected_revision }`, nhận 204 |
+| `POST …/versions/{version}/restore` | Gửi `{ expected_version, dry_run, confirmed_losses }`, nhận như `PUT …/policy` |
 | Lưu, quay về, dời nhóm | `impact.losses` là mảng `{ group_id, name, scan_schedule }`. Dời nhóm và đổi tên trả `group` theo khuôn của `GET /agent-groups`; dời với `dry_run` thì `group` là `null` |
 | `GET …/policy/versions?limit=&before_version=` | `{ items, has_more }`. Mỗi phần tử có `version`, `created_at`, `created_by_name`, `origin`, `restored_from`, `cause` (khuôn như `source`) |
 | `GET …/policy/versions/{version}` | Một phần tử như trên, thêm `scan_schedule` và `previous_scan_schedule` (`null` khi không có bản trước) |
@@ -1899,7 +1907,7 @@ Các phản hồi còn lại:
 | 409 | `GROUP_NAME_CONFLICT` | Tên đang dùng ở nhóm khác |
 | 409 | `GROUP_CHANGED` | Nhóm vừa được đổi tên hoặc dời |
 | 409 | `GROUP_TOO_DEEP`, `GROUP_CYCLE`, `GROUP_LIMIT`, `GROUP_ROOT_FIXED` | Quá 5 tầng; dời vào chính nhánh của nó; quá trần nhóm (Đ18); đổi tên, dời hay xoá nhóm gốc |
-| 409 | `GROUP_NOT_EMPTY` | Còn Máy, nhóm con hoặc token còn hiệu lực; thân lỗi kèm ba số `machines`, `children`, `tokens` |
+| 409 | `GROUP_NOT_EMPTY` | Còn Máy, nhóm con hoặc token còn hiệu lực. Thân lỗi có thêm ba số nguyên `machines`, `children`, `tokens` cạnh `code` |
 | 409 | `APPROVAL_GROUP_CHANGED` | Duyệt cài lại khi Máy vừa được chuyển nhóm (mục 22.4) |
 | 409 | `POLICY_VERSION_CONFLICT` | Có người vừa lưu |
 | 409 | `POLICY_SECTION_LOCKED` | Nhóm phía trên đang khoá mục này |
@@ -1990,7 +1998,20 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy.
 | Sửa cây, policy hoặc xem nhóm ngoài phạm vi; chuyển Máy mà sai vai trò hoặc nhóm đích ngoài phạm vi | Dòng thất bại, lý do `FORBIDDEN` |
 | Lọc Cảnh báo hoặc Sự kiện theo nhóm ngoài phạm vi | Dòng `agent_group.read` thất bại, đối tượng là nhóm đã chọn, lý do `FORBIDDEN`. Lọc được thì Agent Management không ghi |
 | Bị từ chối vì trùng tên, phiên bản cũ, nhóm đang khoá, cây sai | Dòng thất bại với mã lỗi, ghi bằng giao dịch riêng; ghi lỗi thì vẫn từ chối |
-| Xem trước (`dry_run`), Agent báo đã áp | Không ghi |
+| Xem trước (`dry_run`), kể cả khi bị từ chối; Agent báo đã áp | Không ghi |
+
+Xem policy hay lịch sử của nhóm ngoài phạm vi ghi hành động `agent_policy.read`, và không ghi được dòng đó thì trả 503, như khi mở một lệnh (mục 6.3). Sửa bị từ chối mà không ghi được thì vẫn từ chối.
+
+Các trường của `details`; lịch viết như ở REST (`{ value, locked }`):
+
+| Hành động | Trường |
+| --- | --- |
+| `agent_group.create`, `agent_group.delete` | `name`, `parent_id` |
+| `agent_group.rename` | `name_before`, `name_after` |
+| `agent_group.move` | `parent_before`, `parent_after`, `groups`, `machines` |
+| `agent_group.restore` | `name_before`, `name_after`, `parent_before`, `parent_after` |
+| `agent_policy.save`, `agent_policy.restore` | `version_before`, `version_after`, `before`, `after`, `groups`, `machines`; `restore` thêm `restored_from` |
+| `agent_policy.clear` | `lost`, `locked_by` |
 
 ## 26. Trang của phần policy
 
@@ -2224,7 +2245,9 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 - **Migration của Event Search** ở mục 23.4: lên, xuống, lên trên PostgreSQL 16.16; role runtime ghi được cột mới.
 - **Lùi bản**: câu tạo nhóm của Agent Management bản cũ lỗi trên lược đồ mới, đúng như bảng ở mục 28.
 
-**Chưa chạy:** mọi thứ cần mã thật, gồm ngưỡng 60 giây với 100 Agent, 90 giây khi mất thông báo, câu danh sách Máy có thêm trạng thái policy, bước tự sửa lúc khởi động (mục 20.2), quy tắc quét lại kỳ bị ngắt (Đ19), và khôi phục database qua `scripts/lab-restore.sh`.
+**Đã chạy với mã thật (26/12/2026)**, ở seam 2, trên PostgreSQL 16.16: các dòng của mục 29 về lưu, khoá, quay về, dời, xoá, hai trần, kiểm toán hỏng, 365 ngày, vai trò và phạm vi, bước tự sửa. Tám luồng ở hai tiến trình, 480 thao tác ngẫu nhiên, câu SQL viết độc lập ra đúng các dòng đã lưu. Khoá nhóm gốc làm 998 nhóm mất giá trị, kèm 998 dòng kiểm toán: xem trước 0,2 giây, lưu 3 giây trên máy đang tải nặng, còn trong hạn 5 giây của API Gateway. Cây 1.000 nhóm đang dùng và 1.000 nhóm vừa xoá, tên dài nhất: phản hồi 1,3 MiB.
+
+**Chưa chạy:** mọi thứ cần mã thật khác, gồm ngưỡng 60 giây với 100 Agent, 90 giây khi mất thông báo, câu danh sách Máy có thêm trạng thái policy, quy tắc quét lại kỳ bị ngắt (Đ19), và khôi phục database qua `scripts/lab-restore.sh`.
 
 **Review độc lập (25/12/2026).** Vòng một, một agent đối chiếu bản nháp với mã và chạy thử: một lỗi nghiêm trọng, bảy lỗi vừa, bảy lỗi nhỏ. Đã sửa hết, mỗi lỗi về hành vi có ca ở mục 29:
 

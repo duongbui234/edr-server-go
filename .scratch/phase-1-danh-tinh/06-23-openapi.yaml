@@ -1566,6 +1566,7 @@ paths:
       - $ref: '#/components/parameters/GroupID'
       requestBody:
         required: true
+        description: Tối đa 8 KiB.
         content:
           application/json:
             schema:
@@ -1578,7 +1579,7 @@ paths:
                 expected_revision: {type: integer, minimum: 1, description: revision đang xem.}
       responses:
         '200':
-          description: Nhóm sau khi đổi.
+          description: Nhóm sau khi đổi. Tên không đổi cũng trả 200, revision giữ nguyên.
           content:
             application/json:
               schema:
@@ -1622,6 +1623,7 @@ paths:
       - $ref: '#/components/parameters/GroupID'
       requestBody:
         required: true
+        description: Tối đa 8 KiB.
         content:
           application/json:
             schema:
@@ -1637,7 +1639,7 @@ paths:
                   $ref: '#/components/schemas/ConfirmedLosses'
       responses:
         '200':
-          description: Nhóm sau khi dời và ảnh hưởng tới policy.
+          description: Nhóm sau khi dời và ảnh hưởng tới policy. Dời về chỗ cũ cũng trả 200, revision giữ nguyên.
           content:
             application/json:
               schema:
@@ -1687,6 +1689,7 @@ paths:
       - $ref: '#/components/parameters/GroupID'
       requestBody:
         required: true
+        description: Tối đa 8 KiB.
         content:
           application/json:
             schema:
@@ -1765,6 +1768,7 @@ paths:
       - $ref: '#/components/parameters/GroupID'
       requestBody:
         required: true
+        description: Tối đa 8 KiB.
         content:
           application/json:
             schema:
@@ -1783,7 +1787,8 @@ paths:
                   $ref: '#/components/schemas/ConfirmedLosses'
       responses:
         '200':
-          description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có.
+          description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có. Nội dung không đổi cũng
+            trả 200, version giữ nguyên.
           content:
             application/json:
               schema:
@@ -1918,6 +1923,7 @@ paths:
       - $ref: '#/components/parameters/PolicyVersion'
       requestBody:
         required: true
+        description: Tối đa 8 KiB.
         content:
           application/json:
             schema:
@@ -1932,7 +1938,8 @@ paths:
                   $ref: '#/components/schemas/ConfirmedLosses'
       responses:
         '200':
-          description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có.
+          description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có. Nội dung không đổi cũng
+            trả 200, version giữ nguyên.
           content:
             application/json:
               schema:

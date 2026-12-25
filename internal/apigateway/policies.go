@@ -6,6 +6,7 @@ import (
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 )
 
 // WithAgentPolicies gắn client mTLS của đường cây nhóm và policy (LLD 9.3 mục 23), chạy cùng cổng với phần
@@ -14,11 +15,25 @@ func WithAgentPolicies(client am.AgentPolicyServiceClient) Option {
 	return func(g *gateway) { g.policies = client }
 }
 
+// registerPolicies nối các tuyến cây nhóm và policy (LLD 9.3 mục 23.3) với hành động mà Identity & Access phải
+// trả về cho đúng mẫu tuyến đó. GET và POST /agent-groups đã có từ trước, ở registerAgentAdministration.
+func (g *gateway) registerPolicies() {
+	g.protected(http.MethodGet, contract.AgentGroupTreePath, contract.GroupsReadAction, g.withPolicies(g.getGroupTree))
+	g.protected(http.MethodPost, contract.RenameAgentGroupPath, contract.GroupsWriteAction, g.withPolicies(g.renameAgentGroup))
+	g.protected(http.MethodPost, contract.MoveAgentGroupPath, contract.GroupsWriteAction, g.withPolicies(g.moveAgentGroup))
+	g.protected(http.MethodPost, contract.DeleteAgentGroupPath, contract.GroupsWriteAction, g.withPolicies(g.deleteAgentGroup))
+	g.protected(http.MethodGet, contract.GroupPolicyPath, contract.PoliciesReadAction, g.withPolicies(g.getGroupPolicy))
+	g.protected(http.MethodPut, contract.GroupPolicyPath, contract.PoliciesWriteAction, g.withPolicies(g.saveGroupPolicy))
+	g.protected(http.MethodGet, contract.PolicyVersionsPath, contract.PoliciesReadAction, g.withPolicies(g.listPolicyVersions))
+	g.protected(http.MethodGet, contract.PolicyVersionPath, contract.PoliciesReadAction, g.withPolicies(g.getPolicyVersion))
+	g.protected(http.MethodPost, contract.RestorePolicyPath, contract.PoliciesWriteAction, g.withPolicies(g.restorePolicyVersion))
+}
+
 // withPolicies chặn handler khi chưa gắn client: trả 503 thay vì gọi qua con trỏ nil.
 func (g *gateway) withPolicies(handler protectedHandler) protectedHandler {
 	return func(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
 		if g.policies == nil {
-			writeAgentAdministrationError(w, session.GetRequestId(), nil)
+			writeAuthError(w, session.GetRequestId(), auth.Unavailable)
 			return
 		}
 		handler(w, r, session, identity)

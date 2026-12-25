@@ -90,10 +90,11 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // runtime → mở Agent CA → dựng producer cảnh báo, consumer agent.status và
 // consumer agent.cmdresult → đăng ký các bộ đếm và số đo (giờ quan sát bị từ
 // chối, quan sát bị bỏ, tin agent.status sai dạng, chặng Agent, bằng chứng thu
-// hồi khẩn cấp, phạm vi chặn, hàng chờ kiểm toán, đường lệnh, đường policy) → mở
-// cổng gRPC nội bộ → chạy các vòng nền (gửi cảnh báo, gửi bản sao kiểm toán lên
-// topic audit, đọc agent.status, đọc kết quả lệnh, báo policy đổi, đếm Máy theo
-// trạng thái policy, phục hồi bằng chứng thu hồi) → đăng ký
+// hồi khẩn cấp, phạm vi chặn, hàng chờ kiểm toán, đường lệnh, đường policy) → tự
+// sửa cây nhóm và policy đích (lỗi thì chỉ ghi log) → mở cổng gRPC nội bộ → chạy
+// các vòng nền (gửi cảnh báo, gửi bản sao kiểm toán lên topic audit, đọc
+// agent.status, đọc kết quả lệnh, báo policy đổi, đếm Máy theo trạng thái policy,
+// phục hồi bằng chứng thu hồi, xoá lịch sử policy quá hạn) → đăng ký
 // kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu dừng → dừng
 // gRPC (chờ lời gọi đang chạy xong) → đóng consumer, producer và database.
 // Compose chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.
@@ -230,6 +231,11 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return err
 	}
 
+	// Trước khi mở cổng, để lời gọi đầu tiên đã thấy cây đúng (LLD 9.3 mục 20.2).
+	if err := RepairGroupTree(ctx, db, recorder); err != nil {
+		rt.Log.WarnContext(ctx, "chưa tự sửa được cây nhóm và policy đích, lần khởi động sau làm lại", "err", err)
+	}
+
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
@@ -262,6 +268,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	})
 	workers.Go(func() { lastScans.Run(workerCtx) })
 	workers.Go(func() { NewCommandSweeper(db, time.Now, rt.Log, commandMetrics, commandResults).Run(workerCtx) })
+	workers.Go(func() { runPolicyHistoryPurge(workerCtx, db, rt.Log) })
 	workers.Go(func() {
 		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.
 	})
