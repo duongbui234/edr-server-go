@@ -6,7 +6,7 @@ Status: ready-for-agent
 
 **Thiết kế nguồn.** [04.3](../../docs/03-kien-truc-backend.md) v1.8 mục 9.3, 9.4, 9.7, 9.12 và 11.3; [06.1](../../docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md) cho phiên và luồng gửi lên; [06.11](../../docs/06-thiet-ke-chi-tiet/11-dang-ky-agent.md) cho đăng ký và thu hồi; [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2 cho quyền; [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md), [0006](../../docs/adr/0006-cap-bi-mat-ma-go-qua-mtls.md), [0015](../../docs/adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md), [0016](../../docs/adr/0016-ma-go-tu-mang-gio-het-han.md). Khi spec và thiết kế lệch nhau, thiết kế đúng.
 
-**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả bốn đợt. Chưa có LLD nào cho phần gửi xuống. Mỗi đợt cần LLD được người dùng duyệt trước khi viết mã (Q9), nên chỉ chia ticket cho một đợt sau khi LLD của đợt đó được duyệt.
+**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả bốn đợt. Chưa có LLD nào cho phần gửi xuống. Mỗi đợt cần LLD được người dùng duyệt trước khi viết mã (Q9), nên [40 ticket](issues/) của phase mở đầu mỗi đợt bằng một ticket viết LLD: 01, 13, 26, 34. LLD đổi yêu cầu nào thì sửa ticket của đợt đó.
 
 ## Problem Statement
 
