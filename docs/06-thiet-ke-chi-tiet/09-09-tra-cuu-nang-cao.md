@@ -26,6 +26,8 @@
 
 **Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Trang Sự kiện có ô chọn nhóm và trang Tệp xuất ghi nhóm đã lọc; OpenAPI nháp đã có `group_id`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. (2) Điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: đang lọc nhóm mà bấm **Lưu** hoặc **Tạo luật** thì trang nói rõ bộ lọc nhóm không đi theo. Sửa theo: mục 11. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.4 mục 8.2](09-04-ket-qua-bao-ve-tai-may.md#82-chuẩn-hoá-sang-ocsf) đã duyệt (người dùng, 26/12/2026). (1) Lần chạy bị chặn ứng dụng từ chối hiện trong cây với dấu `blocked`, không bao giờ thành cha và không tìm con; câu SQL của mỗi tầng đọc thêm `status_id`. Một điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 3: (2) lần bị chặn còn là bằng chứng PID đã đổi chủ, nên không đoán ngược qua nó tới một tiến trình cũ hơn cùng PID. Sửa theo: mục 9.2, 9.3, 10, 13. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst đang xem một cảnh báo cần trả lời ba câu: chuyện này còn xảy ra ở đâu, bao nhiêu lần, và tiến trình nào gọi tiến trình nào. LLD này thêm bốn thứ vào Event Search:
@@ -411,6 +413,12 @@ VRL đổi thành `process.parent_process.created_time`, và trường này vào
 | 4 | Xuống con, từng tầng: các lần khởi chạy có PID cha thuộc tầng trên, từ lúc cha ra đời tới lúc cha kết thúc hoặc PID được dùng lại. Con ghi giờ tạo của cha và nút cha có giờ tạo thì chỉ giờ đó quyết định: khớp là con (**chắc chắn**), lệch là con của tiến trình khác. Tầng chạm `LIMIT 1000` ứng viên thì `truncated`. Đọc thêm một tầng dưới tầng thứ ba để biết còn con chưa hiện | 3 tầng, hoặc 200 nút |
 | 5 | Ghi giờ kết thúc cho các nút cha: một câu đọc sự kiện của các PID đó từ khi nút già nhất ra đời | Câu chạm 1.000 ứng viên thì không ghi |
 
+**Lần chạy bị chặn** ([LLD 9.4 mục 8.2](09-04-ket-qua-bao-ve-tai-may.md#82-chuẩn-hoá-sang-ocsf)) cũng là loại 1007, thao tác khởi chạy, nhưng `status_id` là 2; lần chạy thường là 0. Windows đã cấp PID cho nó rồi thu lại ngay, và tiến trình khác dùng lại PID đó sau vài giây. Vì vậy:
+
+- Nó hiện ở đúng chỗ dưới tiến trình cha, với `blocked` là `true` và không có giờ kết thúc.
+- Nó không bao giờ là cha, kể cả khi con ghi trùng cả PID lẫn giờ tạo. Cây không tìm con của nó, kể cả khi nó là sự kiện đang xem.
+- Tìm cha theo PID mà lần gần nhất PID đó xuất hiện là một lần bị chặn thì ghi **thiếu**. Tiến trình cũ hơn cùng PID chắc chắn đã kết thúc trước lúc đó, dù Agent mất bản ghi kết thúc của nó.
+
 Mỗi tầng một câu:
 
 ```sql
@@ -426,12 +434,13 @@ Mỗi tầng một câu:
   LIMIT 1000
 ), first_write AS (
   -- Lần ghi đầu trên mọi nhóm, chỉ tìm ở các giờ có ứng viên.
-  SELECT event_id, argMin(tuple(group_id, time, activity_id, raw), tuple(received_at, ingest_time, ingest_attempt_id)) AS w
+  SELECT event_id, argMin(tuple(group_id, time, activity_id, raw, status_id), tuple(received_at, ingest_time, ingest_attempt_id)) AS w
   FROM eligible
   WHERE time IN (SELECT time FROM cand) AND event_id IN (SELECT event_id FROM cand)
   GROUP BY event_id
 )
 SELECT event_id, toUnixTimestamp64Milli(w.2) AS time_ms, w.3 AS activity_id, -- 1 khởi chạy, 2 kết thúc.
+  w.5 AS status_id, -- 2 ở lần khởi chạy: bị chặn ứng dụng từ chối.
   JSONExtractInt(w.4, 'process', 'pid') AS pid,
   JSONExtractInt(w.4, 'process', 'created_time') AS created_ms, -- 0: nguồn không ghi; khi đó dùng giờ phát sinh của lần khởi chạy.
   JSONExtractInt(w.4, 'process', 'parent_process', 'pid') AS parent_pid,
@@ -451,7 +460,7 @@ ORDER BY time_ms, event_id
 
 ### 9.3 Hiện chỗ thiếu
 
-Loại liên kết hiện bằng chữ, không chỉ bằng màu: **chắc chắn** không ghi gì thêm, **suy đoán** ghi "(suy đoán theo PID)", **chưa tìm** hiện "Chưa tìm tiến trình cha PID 4312", **thiếu** hiện một dòng "Không có sự kiện khởi chạy của PID 4312" kèm lý do có thể: tiến trình chạy trước khi cài Agent, sự kiện quá hạn lưu, hoặc Agent mất bản ghi. Quá 200 nút thì ghi "Còn tiến trình con chưa hiện".
+Loại liên kết hiện bằng chữ, không chỉ bằng màu: **chắc chắn** không ghi gì thêm, **suy đoán** ghi "(suy đoán theo PID)", **chưa tìm** hiện "Chưa tìm tiến trình cha PID 4312", **thiếu** hiện một dòng "Không có sự kiện khởi chạy của PID 4312" kèm lý do có thể: tiến trình chạy trước khi cài Agent, sự kiện quá hạn lưu, hoặc Agent mất bản ghi. Quá 200 nút thì ghi "Còn tiến trình con chưa hiện". Nút có `blocked` ghi "đã bị chặn, không chạy".
 
 Máy cài lại Agent là một bản cài khác; cây không đi qua ranh giới đó.
 
@@ -532,6 +541,7 @@ message ProcessNode {
   string user_name = 10;
   string event_id = 11;                                // Sự kiện khởi chạy, để mở chi tiết.
   google.protobuf.Timestamp event_time = 12;
+  bool blocked = 13;                                   // Chặn ứng dụng không cho chạy (mục 9.2).
 }
 ```
 
@@ -578,6 +588,7 @@ Số đo: `edr_event_search_query_seconds{kind}` với `kind` là `search`, `sta
 | Xuất | Người khác tải; chủ bị thu hẹp nhóm; Read-only tạo việc | 404; 403; 403 |
 | Cây | PID dùng lại; cha kết thúc trước con; thiếu khởi chạy; có và không có giờ tạo của cha | Đúng cha hoặc "thiếu"; nhãn chắc chắn hoặc suy đoán đúng |
 | Cây | 300 tiến trình con; chuỗi 15 tầng | 200 nút và `truncated`; dừng ở 10 tầng |
+| Cây | Một lần chạy bị chặn, rồi một tiến trình dùng lại PID đó và có con; mất sự kiện khởi chạy của tiến trình dùng lại PID | Nút ghi `blocked`, không có con, không thành cha; ca sau ghi "thiếu", không nối sang tiến trình cũ hơn |
 | Console | Bàn phím, trình đọc màn hình ở cây và lỗi câu; danh sách rỗng khi chưa tìm hết | Đạt; không hiện "Không có sự kiện" |
 | `make lab-smoke` | `certutil` trên Agent giả lập: tìm, đếm, cây, xuất | Thấy đúng sự kiện ở cả bốn |
 

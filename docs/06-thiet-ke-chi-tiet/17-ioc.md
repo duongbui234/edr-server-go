@@ -16,6 +16,8 @@
 
 **Thay đổi 25/12/2026** Nghiệm thu Đợt 6 (ticket 44). Sửa theo: Trạng thái, mục 15. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.4 Đ11](09-04-ket-qua-bao-ve-tai-may.md#12-các-điểm-duyệt-cùng-lld) đã duyệt (người dùng, 26/12/2026). (1) Ba loại sự kiện nay có mã băm nên cũng được đối chiếu: tệp bị cách ly, tệp được khôi phục và chương trình bị chặn. Mã đối chiếu, cột `ioc_keys` và cách gộp không đổi. Sửa theo: mục 4, 6, 11. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 **IoC** (Indicator of Compromise, dấu hiệu xâm nhập) là một giá trị đã biết là xấu: mã băm của một tệp mã độc, hay IP của máy điều khiển. SOC nhận chúng từ hãng bảo mật hoặc đơn vị bạn, dạng tệp vài trăm tới vài nghìn dòng. LLD này trả lời hai câu hỏi: từ giờ có Máy nào đụng tới chúng không, và **7 ngày qua đã có Máy nào đụng tới chưa**. Câu thứ hai quan trọng vì IoC thường được công bố sau khi cuộc tấn công đã xảy ra.
@@ -232,6 +234,8 @@ ALTER TABLE edr.events
      ifNull(replaceRegexpOne(toString(toIPv6OrNull(JSONExtractString(raw, 'dst_endpoint', 'ip'))), '^::ffff:([0-9.]+)$', '\\1'), '')]))));
 ```
 
+Từ Đợt 3 của Phase 4, ba loại sự kiện nữa mang mã băm ([LLD 9.4 mục 8.2](09-04-ket-qua-bao-ve-tai-may.md#82-chuẩn-hoá-sang-ocsf)): tệp bị cách ly và tệp được khôi phục ở `file` (7002), chương trình bị chặn ở `process.file` (1007). Cả hai chỗ đã nằm trong biểu thức trên nên cột không đổi. Bản kê cách ly (5001) không mang mã băm vào kho, nên một tệp nằm lâu trong khu cách ly không sinh thêm lần khớp nào mỗi ngày.
+
 Đo trên 1 triệu sự kiện: mỗi sự kiện tốn thêm khoảng 5,5 micro giây lúc ghi. `events_raw`, view, VRL và Event sink không đổi. Sự kiện ghi trước migration được tính lại từ JSON khi đọc, nên lượt đối chiếu lùi trong tuần đầu sau nâng cấp chậm hơn; lát tự ngắn lại theo 06.16 mục 4.2.
 
 Cột `ioc_ids` có sẵn trong bảng dành cho cách gắn nhãn lúc ghi, đã bỏ theo ADR 0013. Cột luôn rỗng, để lại không dùng.
@@ -326,6 +330,8 @@ Trần của 06.16 mục 4.2 (1.000 một cảnh báo, 50.000 và 100.000 một 
 ## 6. Cảnh báo
 
 Thực thể là cặp IoC và bản cài, cửa sổ 24 giờ từ 03:00 theo giờ phát sinh, đúng Q36. Đối chiếu lùi vì vậy tạo một cảnh báo cho mỗi ngày mà Máy có đụng tới IoC, tối đa 8 cửa sổ cho 7 ngày.
+
+Một tệp nằm trong danh sách IoC mà bộ quét của Agent bắt được thì phát hiện, lần cách ly, lần khôi phục và mọi lần chạy bị chặn trong ngày cùng vào **một** cảnh báo. Khôi phục tệp đó sang ngày khác thì mở một cảnh báo mới: có người vừa cho phép một tệp đã biết là xấu, SOC cần thấy.
 
 | Trường của bản tin | Giá trị |
 | --- | --- |
@@ -453,6 +459,7 @@ Không có biến môi trường mới; các trần là hằng trong hợp đồ
 | Sổ khớp | Sự kiện đã báo vì IoC A, sau đó nhập IoC B cũng khớp sự kiện đó | Có cảnh báo cho B |
 | Sổ khớp | Nhập lại cùng tệp | Không có cảnh báo lặp |
 | Sổ khớp | Tệp có ba mã băm của một tệp | Một cảnh báo mỗi Máy mỗi ngày |
+| Vector, kho và Detection engine thật | Phát hiện, cách ly, khôi phục và lần chạy bị chặn của cùng một mã băm trong danh sách, trong một ngày | Một cảnh báo của Máy đó, đủ bốn sự kiện |
 | Trần | Một IoC khớp 200.000 lần cùng một IoC khớp 1 lần | IoC thứ hai có cảnh báo |
 | Lùi | Sự kiện 6 ngày và 8 ngày trước | Có cảnh báo; không có |
 | Quyền | Read-only gọi từng tuyến ghi; SOC giới hạn nhóm xem lần khớp | 403; chỉ thấy nhóm mình |

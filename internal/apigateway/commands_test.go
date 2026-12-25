@@ -129,7 +129,8 @@ const sampleCommandJSON = `{
 	"ended_at": "2026-12-25T07:41:52Z", "last_activity_at": "2026-12-25T07:41:52Z",
 	"scan_id": "S-20261225-0001", "num_files": 48213, "num_detections": 1,
 	"reason": null, "detail": null, "cancel_reason": null, "cancelled_by_name": null,
-	"alert_id": "9d1c4e0b7a52f36c8e4410d9b7c25a6f03e18b94d7c6a5120f3e9b8d7c6a5e41"
+	"alert_id": "9d1c4e0b7a52f36c8e4410d9b7c25a6f03e18b94d7c6a5120f3e9b8d7c6a5e41",
+	"restore": null
 }`
 
 // Lệnh vừa tạo và chưa gửi: mọi mốc và kết quả còn vắng.
@@ -151,7 +152,32 @@ var (
 		"sent_at": null, "received_at": null, "started_at": null, "finished_at": null, "ended_at": null,
 		"last_activity_at": "2026-12-25T07:35:10Z",
 		"scan_id": null, "num_files": null, "num_detections": null,
-		"reason": null, "detail": null, "cancel_reason": null, "cancelled_by_name": null, "alert_id": null
+		"reason": null, "detail": null, "cancel_reason": null, "cancelled_by_name": null, "alert_id": null, "restore": null
+	}`
+
+	// Lệnh khôi phục một tệp cách ly (LLD 9.4 mục 8.4): không có kiểu quét, và mang tệp của nó.
+	restoreCommand = &am.AgentCommand{
+		CommandId: sampleCommandID, BatchId: commandBatch, Kind: "restore", State: "failed",
+		AgentId: commandAgent, MachineId: sampleMachineID, Hostname: "KT-05",
+		GroupId: "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11", CreatedByName: "lan",
+		CreatedAt:      timestamppb.New(time.Date(2026, 12, 29, 6, 5, 0, 0, time.UTC)),
+		ExpiresAt:      timestamppb.New(time.Date(2026, 12, 30, 6, 5, 0, 0, time.UTC)),
+		LastActivityAt: timestamppb.New(time.Date(2026, 12, 29, 6, 6, 0, 0, time.UTC)),
+		Reason:         "path_occupied",
+		Restore:        &am.RestoreTarget{ItemId: sampleItem, FileName: "hoadon.dll", Path: `C:\KeToan\bin\hoadon.dll`, Sha256: mustHex(sampleSHA256)},
+	}
+	restoreCommandJSON = `{
+		"command_id": "c1a7e0d2-3b54-4f1e-9c86-5a2b7d9e4f10", "batch_id": "7f3a1c9e-6f0f-4b42-9f0e-2d1f3c5b7a90",
+		"kind": "restore", "scan_mode": null, "state": "failed",
+		"agent_id": "0b9e6c1e-52a0-4c58-8a53-0d3a8f6b1c05", "machine_id": "5d2f8b34-7c1a-4e96-b0d3-6f4a9c8e2b17",
+		"hostname": "KT-05", "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11", "created_by_name": "lan",
+		"created_at": "2026-12-29T06:05:00Z", "expires_at": "2026-12-30T06:05:00Z",
+		"sent_at": null, "received_at": null, "started_at": null, "finished_at": null, "ended_at": null,
+		"last_activity_at": "2026-12-29T06:06:00Z",
+		"scan_id": null, "num_files": null, "num_detections": null,
+		"reason": "path_occupied", "detail": null, "cancel_reason": null, "cancelled_by_name": null, "alert_id": null,
+		"restore": {"item_id": "8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90", "file_name": "hoadon.dll", "path": "C:\\KeToan\\bin\\hoadon.dll",
+			"sha256": "5e88abababababababababababababababababababababababababababababab"}
 	}`
 )
 
@@ -180,7 +206,23 @@ func TestListCommandsJSON(t *testing.T) {
 	w = commandDo(t, client, http.MethodGet, commandsPath, "commands.read", "")
 	require.JSONEq(t, `{"items":[],"next_cursor":null}`, w.Body.String())
 	client.list.Actor = nil
-	require.True(t, proto.Equal(&am.ListCommandsRequest{}, client.list), "không lọc gì thì mọi ô trống")
+	require.True(t, proto.Equal(&am.ListCommandsRequest{Kinds: []string{"scan", "restore"}}, client.list), "không lọc gì thì mọi ô trống, và hỏi cả hai loại lệnh")
+}
+
+// TestRestoreCommandJSON kiểm lệnh khôi phục ở danh sách, chi tiết và huỷ: kiểu quét là null kể cả khi Agent
+// Management gửi kèm một giá trị, và chỗ cũ không biết thì là null.
+func TestRestoreCommandJSON(t *testing.T) {
+	client := &commandClient{page: &am.ListCommandsResponse{Items: []*am.AgentCommand{restoreCommand, pendingCommand}}, command: restoreCommand}
+	w := commandDo(t, client, http.MethodGet, commandsPath, "commands.read", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, `{"items":[`+restoreCommandJSON+`,`+pendingCommandJSON+`],"next_cursor":null}`, w.Body.String())
+	w = commandDo(t, client, http.MethodGet, commandsPath+"/"+sampleCommandID, "commands.read", "")
+	require.JSONEq(t, restoreCommandJSON, w.Body.String())
+
+	bare := proto.CloneOf(restoreCommand)
+	bare.ScanMode, bare.Restore.Path = "quick", ""
+	w = commandDo(t, &commandClient{command: bare}, http.MethodPost, commandsPath+"/"+sampleCommandID+"/cancel", "commands.write", "")
+	require.JSONEq(t, strings.Replace(restoreCommandJSON, `"path": "C:\\KeToan\\bin\\hoadon.dll"`, `"path": null`, 1), w.Body.String())
 }
 
 // TestListCommandsPassesFilters kiểm mọi bộ lọc của LLD 9.3 mục 6.3 tới Agent Management
@@ -198,6 +240,7 @@ func TestListCommandsPassesFilters(t *testing.T) {
 		CreatedFrom: timestamppb.New(time.Date(2026, 12, 25, 2, 0, 0, 0, time.UTC)),
 		CreatedTo:   timestamppb.New(time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)),
 		BatchId:     commandBatch, AlertId: mustHex(commandAlert),
+		Kinds: []string{"scan", "restore"},
 	}, client.list), client.list)
 }
 
@@ -242,6 +285,7 @@ func TestCommandRoutesRefuseBadInput(t *testing.T) {
 		{http.MethodGet, commandsPath + "?created_by_name=" + strings.Repeat("a", 129), "commands.read", ""},
 		{http.MethodGet, commandsPath + "?created_from=2026-12-25", "commands.read", ""},
 		{http.MethodGet, commandsPath + "?created_to=2026-12-25T00:00:00.000001Z", "commands.read", ""},
+		{http.MethodGet, commandsPath + "?kinds=scan", "commands.read", ""},
 		{http.MethodGet, commandsPath + "?limit=0", "commands.read", ""},
 		{http.MethodGet, commandsPath + "?limit=101", "commands.read", ""},
 		{http.MethodGet, commandsPath + "?limit=nhiều", "commands.read", ""},

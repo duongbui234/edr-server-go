@@ -38,6 +38,7 @@ const (
 	processClass      = 1007 // OCSF Process Activity.
 	activityLaunch    = 1    // Khởi chạy tiến trình.
 	activityTerminate = 2    // Tiến trình kết thúc.
+	statusFailure     = 2    // status_id của lần khởi chạy bị chặn ứng dụng từ chối; lần chạy thường là 0.
 )
 
 // treeWindows là các cửa sổ lùi từ giờ con ra đời để tìm lần khởi chạy của cha: phần lớn
@@ -75,6 +76,7 @@ type ProcessNode struct {
 	User      string     // Tài khoản chạy.
 	EventID   string     // Sự kiện khởi chạy, để mở chi tiết.
 	EventTime time.Time  // Giờ phát sinh của sự kiện khởi chạy.
+	Blocked   bool       // Chặn ứng dụng không cho chạy: chưa bao giờ chạy, nên không có con và không có giờ kết thúc.
 }
 
 // ProcessTree là cây quanh một sự kiện.
@@ -97,6 +99,7 @@ type processRow struct {
 	EventID    string `json:"event_id"`    // ID logic của sự kiện.
 	TimeMS     int64  `json:"time_ms"`     // Giờ phát sinh, mili giây Unix.
 	ActivityID uint16 `json:"activity_id"` // 1 khởi chạy, 2 kết thúc.
+	StatusID   uint32 `json:"status_id"`   // Kết quả OCSF; 2 ở lần khởi chạy là bị chặn (LLD 9.4 mục 8.2).
 	PID        int64  `json:"pid"`         // PID của tiến trình.
 	CreatedMS  int64  `json:"created_ms"`  // Giờ tạo tiến trình; 0 khi nguồn không ghi.
 	ParentPID  int64  `json:"parent_pid"`  // PID tiến trình cha; 0 khi không có.
@@ -116,12 +119,23 @@ func (r processRow) born() int64 {
 	return r.TimeMS
 }
 
+// blocked báo r là một lần chạy bị chặn. Windows đã cấp PID cho nó rồi thu lại ngay, nên nó không phải cha của
+// tiến trình nào, và tiến trình giữ PID đó từ trước chắc chắn đã kết thúc.
+func (r processRow) blocked() bool {
+	return r.ActivityID == activityLaunch && r.StatusID == statusFailure
+}
+
 // node dựng nút của một lần khởi chạy. ID gồm PID và giờ ra đời, nên hai sự kiện khởi chạy
-// gửi lại của cùng một tiến trình thành một nút.
+// gửi lại của cùng một tiến trình thành một nút. Lần bị chặn có tiền tố riêng, để không che
+// mất một tiến trình thật trùng cả PID lẫn giờ.
 func (r processRow) node() ProcessNode {
+	prefix := "p"
+	if r.blocked() {
+		prefix = "b"
+	}
 	return ProcessNode{
-		ID:  "p" + strconv.FormatInt(r.PID, 10) + "-" + strconv.FormatInt(r.born(), 10),
-		PID: r.PID, StartedAt: utcMilli(r.born()),
+		ID:  prefix + strconv.FormatInt(r.PID, 10) + "-" + strconv.FormatInt(r.born(), 10),
+		PID: r.PID, StartedAt: utcMilli(r.born()), Blocked: r.blocked(),
 		Name: r.Name, Path: r.Path, CmdLine: r.CmdLine, User: r.User,
 		EventID: r.EventID, EventTime: utcMilli(r.TimeMS),
 	}
@@ -143,12 +157,12 @@ var treeSQL = eligibleSQL + `, cand AS (
     ORDER BY if({children:Bool}, 1, -1) * toUnixTimestamp64Milli(time)
     LIMIT ` + strconv.Itoa(treeCandidates) + `
 ), first_write AS (
-    SELECT event_id, argMin(tuple(group_id, time, activity_id, raw), tuple(received_at, ingest_time, ingest_attempt_id)) AS w
+    SELECT event_id, argMin(tuple(group_id, time, activity_id, raw, status_id), tuple(received_at, ingest_time, ingest_attempt_id)) AS w
     FROM eligible
     WHERE time IN (SELECT time FROM cand) AND event_id IN (SELECT event_id FROM cand)
     GROUP BY event_id
 )
-SELECT event_id, toUnixTimestamp64Milli(w.2) AS time_ms, w.3 AS activity_id,
+SELECT event_id, toUnixTimestamp64Milli(w.2) AS time_ms, w.3 AS activity_id, w.5 AS status_id,
     JSONExtractInt(w.4, 'process', 'pid') AS pid,
     JSONExtractInt(w.4, 'process', 'created_time') AS created_ms,
     JSONExtractInt(w.4, 'process', 'parent_process', 'pid') AS parent_pid,
@@ -199,7 +213,8 @@ func (w *treeWalk) rows(ctx context.Context, pids []int64, children bool, from, 
 
 // launchOf tìm lần khởi chạy của tiến trình giữ PID pid lúc before, đọc cửa sổ gần trước.
 // found false khi không có sự kiện khởi chạy, hoặc tiến trình gần nhất mang PID đó đã kết
-// thúc trước before (nó là tiến trình khác, lần khởi chạy cũ hơn càng không phải).
+// thúc trước before (nó là tiến trình khác, lần khởi chạy cũ hơn càng không phải), hoặc
+// lần gần nhất PID đó được cấp là một lần chạy bị chặn.
 func (w *treeWalk) launchOf(ctx context.Context, pid int64, before time.Time) (row processRow, found bool, err error) {
 	to := before.Add(time.Millisecond) // Cận trên mở: lấy cả sự kiện đúng lúc before.
 	for _, window := range treeWindows {
@@ -215,6 +230,8 @@ func (w *treeWalk) launchOf(ctx context.Context, pid int64, before time.Time) (r
 			}
 			switch {
 			case r.ActivityID == activityTerminate && r.TimeMS < before.UnixMilli():
+				return processRow{}, false, nil
+			case r.blocked():
 				return processRow{}, false, nil
 			case r.ActivityID == activityLaunch:
 				return r, true, nil
@@ -252,6 +269,10 @@ func (w *treeWalk) parentOf(ctx context.Context, pid int64, born time.Time, crea
 		case r.PID != pid:
 		case r.ActivityID == activityTerminate && r.TimeMS < born.UnixMilli():
 			guess, link = processRow{}, LinkMissing // Tiến trình đoán được đã kết thúc trước khi con ra đời.
+		case r.blocked():
+			if r.born() <= born.UnixMilli() {
+				guess, link = processRow{}, LinkMissing // Như trên: PID đã được cấp lại cho lần chạy bị chặn.
+			}
 		case r.ActivityID != activityLaunch:
 		case r.CreatedMS == createdMS:
 			return r, LinkExact, nil
@@ -264,7 +285,8 @@ func (w *treeWalk) parentOf(ctx context.Context, pid int64, born time.Time, crea
 
 // focusOf đọc tiến trình của sự kiện đang xem từ JSON OCSF: class 1007 thì là process,
 // loại khác là tiến trình đã gây ra sự kiện (actor.process). launch true khi chính sự kiện
-// là lần khởi chạy, khi đó row đủ để dựng nút. pid 0 là sự kiện không gắn tiến trình.
+// là lần khởi chạy, kể cả lần bị chặn, khi đó row đủ để dựng nút. pid 0 là sự kiện không
+// gắn tiến trình.
 func focusOf(e Event) (row processRow, pid int64, launch bool, err error) {
 	var doc struct {
 		ActivityID uint16 `json:"activity_id"`
@@ -299,7 +321,7 @@ func focusOf(e Event) (row processRow, pid int64, launch bool, err error) {
 	p := doc.Process
 	cmdLine := []rune(p.CmdLine)
 	row = processRow{
-		EventID: e.ID, TimeMS: e.Time.UnixMilli(), ActivityID: doc.ActivityID,
+		EventID: e.ID, TimeMS: e.Time.UnixMilli(), ActivityID: doc.ActivityID, StatusID: e.StatusID,
 		PID: p.PID, CreatedMS: p.CreatedTime, ParentPID: p.Parent.PID, ParentCreatedMS: p.Parent.CreatedTime,
 		Name: p.Name, Path: p.File.Path, User: p.User.Name,
 		CmdLine: string(cmdLine[:min(len(cmdLine), treeCmdLine)]),
@@ -420,8 +442,11 @@ func (v *View) ProcessTree(ctx context.Context, p TreeParams) (ProcessTree, erro
 	if latest := v.now.Add(24 * time.Hour); latest.After(until) {
 		until = latest
 	}
-	if err := w.descendants(ctx, &tree, root, until); err != nil {
-		return ProcessTree{}, err
+	// Lần chạy bị chặn không có con: tiến trình ghi PID đó là cha đều là con của tiến trình dùng lại PID.
+	if !focus.Blocked {
+		if err := w.descendants(ctx, &tree, root, until); err != nil {
+			return ProcessTree{}, err
+		}
 	}
 	// Sau cùng: hình cây quan trọng hơn giờ kết thúc của cha khi giờ sắp hết.
 	if err := w.endAncestors(ctx, &tree, root.index, until); err != nil {
@@ -567,6 +592,9 @@ func (w *treeWalk) descendants(ctx context.Context, tree *ProcessTree, root tree
 				seen[child.ID] = true
 				child.ParentID, child.Link = tree.Nodes[parent.index].ID, link
 				tree.Nodes = append(tree.Nodes, child)
+				if child.Blocked {
+					continue // Hiện để người trực thấy có người thử chạy, không tìm con của nó.
+				}
 				next = append(next, treeParent{index: len(tree.Nodes) - 1, pid: r.PID, born: r.born(), eventID: r.EventID,
 					created: r.CreatedMS, launched: true})
 			}

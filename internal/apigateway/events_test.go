@@ -306,16 +306,19 @@ func TestProcessTreeRoute(t *testing.T) {
 			{NodeId: "p40-1", ParentNodeId: "above-p40-1", ParentLink: es.ParentLink_PARENT_LINK_MISSING, Pid: 40,
 				StartedAt: timestamppb.New(at), Name: "certutil.exe", Path: `C:\c.exe`, CmdLine: "certutil -urlcache", UserName: "an",
 				EventId: id, EventTime: timestamppb.New(at)},
+			{NodeId: "b41-1", ParentNodeId: "p40-1", ParentLink: es.ParentLink_PARENT_LINK_EXACT, Pid: 41, Name: "psexec.exe", EventId: id, Blocked: true},
 		},
 	}
 	w := get(path + "?event_time=2026-12-22T07:20:00.000Z")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"focus_node_id":"p40-1","truncated":true,"complete":false,"nodes":[
 		{"node_id":"above-p40-1","parent_node_id":"","parent_link":"none","pid":30,"started_at":null,"ended_at":null,
-		 "name":"","path":"","cmd_line":"","user_name":"","event_id":"","event_time":null},
+		 "name":"","path":"","cmd_line":"","user_name":"","event_id":"","event_time":null,"blocked":false},
 		{"node_id":"p40-1","parent_node_id":"above-p40-1","parent_link":"missing","pid":40,"started_at":"2026-12-22T07:20:00.000Z",
 		 "ended_at":null,"name":"certutil.exe","path":"C:\\c.exe","cmd_line":"certutil -urlcache","user_name":"an",
-		 "event_id":"`+id+`","event_time":"2026-12-22T07:20:00.000Z"}]}`, w.Body.String())
+		 "event_id":"`+id+`","event_time":"2026-12-22T07:20:00.000Z","blocked":false},
+		{"node_id":"b41-1","parent_node_id":"p40-1","parent_link":"exact","pid":41,"started_at":null,"ended_at":null,
+		 "name":"psexec.exe","path":"","cmd_line":"","user_name":"","event_id":"`+id+`","event_time":null,"blocked":true}]}`, w.Body.String())
 	require.Equal(t, id, client.treed.GetEventId())
 	require.Equal(t, at, client.treed.GetEventTime().AsTime())
 	require.Equal(t, "read_only", client.treed.GetActor().GetRole())

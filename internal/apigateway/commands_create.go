@@ -26,7 +26,7 @@ const maxCommandBody = 64 << 10
 // nằm ở đây: lấy từ phiên đã kiểm.
 type commandCreateBody struct {
 	BatchID          string   `json:"batch_id"`           // Console sinh khi mở hộp thoại; giữ nguyên khi gửi lại để không tạo lệnh hai lần.
-	Kind             string   `json:"kind"`               // Loại lệnh; Đợt 1 chỉ có scan.
+	Kind             string   `json:"kind"`               // Loại lệnh; tuyến này chỉ nhận scan, khôi phục tệp đi tuyến /quarantine/restore.
 	AgentIDs         []string `json:"agent_ids"`          // Các bản cài nhận lệnh, 1–100, khác nhau.
 	ScanMode         string   `json:"scan_mode"`          // quick hoặc full.
 	ExpiresInSeconds int64    `json:"expires_in_seconds"` // Hạn tính từ lúc server tạo lệnh, 1 giờ tới 7 ngày.
@@ -97,12 +97,9 @@ func (g *gateway) createCommands(w http.ResponseWriter, r *http.Request, session
 // ngoài 1 giờ–7 ngày, hoặc mã cảnh báo sai dạng.
 func (b commandCreateBody) message() (*am.CreateScanCommandsRequest, bool) {
 	mode := parseScanMode(b.ScanMode)
-	// So theo giây, không đổi sang time.Duration: số quá lớn nhân lên sẽ tràn và lọt vào khoảng.
-	tooShort := b.ExpiresInSeconds < int64(contract.MinCommandTTL/time.Second)
-	tooLong := b.ExpiresInSeconds > int64(contract.MaxCommandTTL/time.Second)
 	batchID, ok := canonicalUUID(b.BatchID)
 	if !ok || b.Kind != contract.CommandKindScan || mode == uplink.ScanMode_SCAN_MODE_UNSPECIFIED ||
-		tooShort || tooLong || len(b.AgentIDs) == 0 {
+		!validCommandTTL(b.ExpiresInSeconds) || len(b.AgentIDs) == 0 {
 		return nil, false
 	}
 	in := &am.CreateScanCommandsRequest{BatchId: batchID, ScanMode: mode, ExpiresInSeconds: b.ExpiresInSeconds}
@@ -121,6 +118,12 @@ func (b commandCreateBody) message() (*am.CreateScanCommandsRequest, bool) {
 		in.AlertId = alertID
 	}
 	return in, true
+}
+
+// validCommandTTL kiểm hạn của một lệnh, tính bằng giây: từ 1 giờ tới 7 ngày. So theo giây, không đổi sang
+// time.Duration: số quá lớn nhân lên sẽ tràn và lọt vào khoảng.
+func validCommandTTL(seconds int64) bool {
+	return seconds >= int64(contract.MinCommandTTL/time.Second) && seconds <= int64(contract.MaxCommandTTL/time.Second)
 }
 
 // parseScanMode đổi kiểu quét dạng chữ sang giá trị của hợp đồng. Tên lạ hoặc rỗng thành

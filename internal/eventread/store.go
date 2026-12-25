@@ -118,6 +118,8 @@ type storeRow struct {
 	ReceivedMS  int64  `json:"received_at_ms"` // Giờ Agent Gateway nhận, mili giây Unix.
 	IngestMS    int64  `json:"ingest_time_ms"` // Giờ ghi kho của lần ghi đầu, mili giây Unix.
 	Raw         string `json:"raw"`            // JSON OCSF đầy đủ, chỉ có ở truy vấn một sự kiện.
+
+	QuarantineItem string `json:"quarantine_item"` // edr.item_id của sự kiện, chỉ có ở truy vấn theo ID.
 }
 
 // query đọc các dòng sự kiện bằng readRows. Tham số và lỗi như hàm đó.

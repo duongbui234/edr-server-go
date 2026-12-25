@@ -40,6 +40,12 @@ type groupPolicyJSON struct {
 	Effective    effectiveJSON `json:"effective"`     // Lịch đang có hiệu lực.
 	SavedAt      *time.Time    `json:"saved_at"`      // null khi chưa từng lưu.
 	SavedByName  *string       `json:"saved_by_name"` // Như trên.
+
+	ScanExclusions      policyListJSON    `json:"scan_exclusions"`      // Loại trừ quét của riêng nhóm này (LLD 9.4 mục 8.4).
+	AppBlocks           policyListJSON    `json:"app_blocks"`           // Chặn ứng dụng của riêng nhóm này.
+	EffectiveExclusions effectiveListJSON `json:"effective_exclusions"` // Loại trừ quét đang có hiệu lực.
+	EffectiveBlocks     effectiveListJSON `json:"effective_blocks"`     // Chặn ứng dụng đang có hiệu lực.
+	ListsOverLimit      bool              `json:"lists_over_limit"`     // Nhóm quá số mục, Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).
 }
 
 // effectiveJSON là lịch đang có hiệu lực ở một nhóm và nguồn của nó.
@@ -51,7 +57,7 @@ type effectiveJSON struct {
 
 // impactJSON là ảnh hưởng của lưu, khoá, quay về và dời nhóm.
 type impactJSON struct {
-	Groups              uint32     `json:"groups"`               // Số nhóm có lịch đổi.
+	Groups              uint32     `json:"groups"`               // Số nhóm có policy đích đổi.
 	Machines            uint32     `json:"machines"`             // Số Máy hiện hành trong các nhóm đó.
 	UnsupportedMachines uint32     `json:"unsupported_machines"` // Trong đó, số Máy có Agent chưa hỗ trợ.
 	Losses              []lossJSON `json:"losses"`               // Các nhóm bên dưới sẽ mất giá trị riêng.
@@ -60,9 +66,10 @@ type impactJSON struct {
 
 // lossJSON là một nhóm sẽ mất giá trị riêng hoặc khoá riêng.
 type lossJSON struct {
-	GroupID      string      `json:"group_id"`
-	Name         string      `json:"name"`
-	ScanSchedule settingJSON `json:"scan_schedule"` // Giá trị sẽ mất.
+	GroupID      string         `json:"group_id"`
+	Name         string         `json:"name"`
+	ScanSchedule *settingJSON   `json:"scan_schedule"` // Lịch sẽ mất; null khi nhóm đó không mất lịch.
+	Lists        []listLossJSON `json:"lists"`         // Các danh sách sẽ mất; vắng danh sách nào là không mất danh sách đó.
 }
 
 // savedPolicyJSON là phản hồi của lưu và quay về.
@@ -100,6 +107,9 @@ func (g *gateway) getGroupPolicy(w http.ResponseWriter, r *http.Request, session
 			Source: toGroupRefJSON(out.GetEffective().GetSource()), LockedBy: toGroupRefJSON(out.GetEffective().GetLockedBy()),
 		},
 		SavedAt: optionalTime(out.GetSavedAt()), SavedByName: optionalMachineText(out.GetSavedByName()),
+		ScanExclusions: toPolicyListJSON(out.GetScanExclusions()), AppBlocks: toPolicyListJSON(out.GetAppBlocks()),
+		EffectiveExclusions: toEffectiveListJSON(out.GetEffectiveExclusions()), EffectiveBlocks: toEffectiveListJSON(out.GetEffectiveBlocks()),
+		ListsOverLimit: out.GetListsOverLimit(),
 	})
 }
 
@@ -112,22 +122,27 @@ type policySaveBody struct {
 		Value  json.RawMessage `json:"value"`  // null hoặc scheduleJSON.
 		Locked *bool           `json:"locked"` //
 	} `json:"scan_schedule"` // Vắng cả mục là giữ nguyên.
-	DryRun          bool    `json:"dry_run"`          // Chỉ tính ảnh hưởng.
-	ConfirmedLosses *string `json:"confirmed_losses"` // impact.losses_digest của lần xem trước.
+	ScanExclusions  json.RawMessage `json:"scan_exclusions"`  // policyListBody; vắng là giữ nguyên, null là yêu cầu sai.
+	AppBlocks       json.RawMessage `json:"app_blocks"`       // Như trên.
+	DryRun          bool            `json:"dry_run"`          // Chỉ tính ảnh hưởng.
+	ConfirmedLosses *string         `json:"confirmed_losses"` // impact.losses_digest của lần xem trước.
 }
 
-// saveGroupPolicy lưu, khoá hay mở khoá policy của nhóm trên đường dẫn, hoặc chỉ xem trước. Trả phiên bản
-// hiện hành và ảnh hưởng.
+// saveGroupPolicy lưu, khoá hay mở khoá policy của nhóm trên đường dẫn, hoặc chỉ xem trước. Thân tối đa
+// maxPolicyBody. Trả phiên bản hiện hành và ảnh hưởng.
 func (g *gateway) saveGroupPolicy(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	var body policySaveBody
-	id, ok := groupRequest(w, r, &body)
-	if !ok || body.ExpectedVersion == nil || *body.ExpectedVersion < 0 {
+	id, ok := groupRequestWithin(w, r, &body, maxPolicyBody)
+	exclusions, exclusionsOK := parsePolicyList(body.ScanExclusions)
+	blocks, blocksOK := parsePolicyList(body.AppBlocks)
+	if !ok || !exclusionsOK || !blocksOK || body.ExpectedVersion == nil || *body.ExpectedVersion < 0 {
 		writeAuthError(w, session.GetRequestId(), auth.InvalidRequest)
 		return
 	}
 	in := &am.SaveGroupPolicyRequest{
 		Actor: adminActor(actor), GroupId: id, ExpectedVersion: *body.ExpectedVersion,
 		DryRun: body.DryRun, ConfirmedLosses: textOrEmpty(body.ConfirmedLosses),
+		ScanExclusions: exclusions, AppBlocks: blocks, // nil là giữ nguyên danh sách đang có.
 	}
 	if section := body.ScanSchedule; section != nil {
 		schedule, ok := parseSchedule(section.Value)
@@ -199,7 +214,7 @@ func (g *gateway) listPolicyVersions(w http.ResponseWriter, r *http.Request, ses
 	}{items, out.GetHasMore()})
 }
 
-// getPolicyVersion trả một phiên bản cùng nội dung của nó và của bản ngay trước.
+// getPolicyVersion trả một phiên bản cùng nội dung của nó và của bản trước, để Console hiện phần khác nhau.
 func (g *gateway) getPolicyVersion(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
 	id := r.PathValue("group_id")
 	version, ok := positiveInt32(r.PathValue("version"))
@@ -216,10 +231,17 @@ func (g *gateway) getPolicyVersion(w http.ResponseWriter, r *http.Request, sessi
 		policyVersionJSON
 		ScanSchedule         settingJSON  `json:"scan_schedule"`
 		PreviousScanSchedule *settingJSON `json:"previous_scan_schedule"` // null khi không có bản trước hoặc đã xoá theo hạn.
-	}{policyVersionJSON: toPolicyVersionJSON(out.GetVersion()), ScanSchedule: toSettingJSON(out.GetScanSchedule())}
-	if out.GetPreviousScanSchedule() != nil {
-		previous := toSettingJSON(out.GetPreviousScanSchedule())
-		detail.PreviousScanSchedule = &previous
+		// Hai danh sách; null khi phiên bản do Agent Management bản cũ lưu, vì bản đó không nói gì về danh sách.
+		ScanExclusions *policyListJSON `json:"scan_exclusions"`
+		AppBlocks      *policyListJSON `json:"app_blocks"`
+		// Của phiên bản gần nhất trước đó có danh sách; null khi không có.
+		PreviousScanExclusions *policyListJSON `json:"previous_scan_exclusions"`
+		PreviousAppBlocks      *policyListJSON `json:"previous_app_blocks"`
+	}{
+		policyVersionJSON: toPolicyVersionJSON(out.GetVersion()), ScanSchedule: toSettingJSON(out.GetScanSchedule()),
+		PreviousScanSchedule: toOptionalSettingJSON(out.GetPreviousScanSchedule()),
+		ScanExclusions:       toVersionListJSON(out.GetScanExclusions()), AppBlocks: toVersionListJSON(out.GetAppBlocks()),
+		PreviousScanExclusions: toVersionListJSON(out.GetPreviousScanExclusions()), PreviousAppBlocks: toVersionListJSON(out.GetPreviousAppBlocks()),
 	}
 	writeJSON(w, http.StatusOK, detail)
 }
@@ -275,6 +297,16 @@ func toSettingJSON(in *am.ScanScheduleSetting) settingJSON {
 	return settingJSON{Value: toScheduleJSON(in.GetValue()), Locked: in.GetLocked()}
 }
 
+// toOptionalSettingJSON như toSettingJSON, nhưng trả nil khi cả phần lịch vắng: không có gì để nói, khác với một nhóm
+// đang kế thừa.
+func toOptionalSettingJSON(in *am.ScanScheduleSetting) *settingJSON {
+	if in == nil {
+		return nil
+	}
+	out := toSettingJSON(in)
+	return &out
+}
+
 // toGroupRefJSON đổi một tham chiếu nhóm sang JSON; nil khi vắng.
 func toGroupRefJSON(in *am.GroupRef) *groupRefJSON {
 	if in == nil {
@@ -290,7 +322,10 @@ func toImpactJSON(in *am.PolicyImpact) impactJSON {
 		Losses: make([]lossJSON, 0, len(in.GetLosses())), LossesDigest: optionalMachineText(in.GetLossesDigest()),
 	}
 	for _, loss := range in.GetLosses() {
-		out.Losses = append(out.Losses, lossJSON{GroupID: loss.GetGroupId(), Name: loss.GetName(), ScanSchedule: toSettingJSON(loss.GetScanSchedule())})
+		out.Losses = append(out.Losses, lossJSON{
+			GroupID: loss.GetGroupId(), Name: loss.GetName(),
+			ScanSchedule: toOptionalSettingJSON(loss.GetScanSchedule()), Lists: toListLossesJSON(loss.GetLists()),
+		})
 	}
 	return out
 }

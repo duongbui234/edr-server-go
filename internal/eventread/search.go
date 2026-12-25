@@ -293,7 +293,7 @@ LIMIT {limit:UInt32} FORMAT JSONEachRow`, params, s.size, seconds, maxStoreRespo
 	}
 	rows, err := readRowsWithin[storeRow](ctx, s.view.store,
 		eligibleSQL+firstWriteSQL(pickedSource, "matched AND "+s.filters+" AND "+window,
-			rawColumn(s.raw), extraColumn{name: "matched", expr: s.cond})+
+			rawColumn(s.raw), extraColumn{name: "matched", expr: s.cond})+ // Cột sau chỉ để lọc, không ra kết quả.
 			order+" FORMAT JSONEachRow", params, len(ids), seconds, maxStoreResponse)
 	if err != nil {
 		return nil, false, Cursor{}, err

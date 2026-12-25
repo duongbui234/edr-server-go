@@ -54,12 +54,14 @@ func (l *treeLab) installation() *treeLab {
 // at trả giờ sau đầu kho after.
 func (l *treeLab) at(after time.Duration) time.Time { return l.start.Add(after) }
 
-// put1 ghi một sự kiện loại class, activity phát sinh lúc moment.
+// put1 ghi một sự kiện loại class, activity phát sinh lúc moment. Kết quả là 0 (nguồn không báo), như Event
+// normalize ghi cho mọi loại trừ đăng nhập và lần chạy bị chặn.
 func (l *treeLab) put1(t *testing.T, class, activity int, moment time.Time, fields map[string]any, edit ...func(*scanRow)) scanRow {
 	t.Helper()
 	fields["class_uid"], fields["activity_id"] = class, activity // Event normalize luôn ghi hai trường này.
 	row := l.event(t, class, activity, fields, func(r *scanRow) {
 		r.Time, r.ReceivedAt, r.IngestTime = formatStoreTime(moment), formatStoreTime(moment), formatStoreTime(moment)
+		r.StatusID = 0
 		for _, change := range edit {
 			change(r)
 		}
@@ -80,6 +82,15 @@ func (l *treeLab) launchUnder(t *testing.T, after time.Duration, pid, parent int
 	fields := l.launchFields(after, pid, parent, name)
 	fields["process"].(map[string]any)["parent_process"].(map[string]any)["created_time"] = l.at(parentBorn).UnixMilli()
 	return l.put1(t, 1007, 1, l.at(after), fields)
+}
+
+// blocked ghi một lần chạy bị chặn (LLD 9.4 mục 8.2): vẫn là khởi chạy, nhưng thất bại và kèm mục policy đã chặn.
+func (l *treeLab) blocked(t *testing.T, after time.Duration, pid, parent int, name string) scanRow {
+	t.Helper()
+	fields := l.launchFields(after, pid, parent, name)
+	fields["status_id"], fields["action_id"], fields["disposition_id"] = 2, 2, 2
+	fields["edr"] = map[string]any{"app_block": map[string]any{"kind": "file", "value": `C:\Windows\` + name, "attempts": 1}}
+	return l.put1(t, 1007, 1, l.at(after), fields, func(r *scanRow) { r.StatusID = 2 })
 }
 
 // launchFields là phần OCSF của một lần khởi chạy, như Event normalize ghi.
@@ -122,7 +133,7 @@ func (l *treeLab) tree(t *testing.T, actor *am.AdminActor, row scanRow, holds ..
 }
 
 // shape rút cây về một dòng mỗi nút, theo thứ tự trả về: "PID tên cha=PID liên-kết", thêm
-// "xem" ở nút của sự kiện đang xem. Nút chỉ biết PID có tên "?".
+// "bị-chặn" ở lần chạy bị chặn và "xem" ở nút của sự kiện đang xem. Nút chỉ biết PID có tên "?".
 func shape(tree *es.GetProcessTreeResponse) []string {
 	pids := map[string]int64{}
 	var lines []string
@@ -142,6 +153,9 @@ func shape(tree *es.GetProcessTreeResponse) []string {
 		}
 		link := strings.ToLower(strings.TrimPrefix(node.GetParentLink().String(), "PARENT_LINK_"))
 		line := fmt.Sprintf("%d %s cha=%s %s", node.GetPid(), name, parent, link)
+		if node.GetBlocked() {
+			line += " bị-chặn"
+		}
 		if node.GetNodeId() == tree.GetFocusNodeId() {
 			line += " xem"
 		}
@@ -293,6 +307,81 @@ func TestProcessTree(t *testing.T) {
 		require.Equal(t, []string{"4312 ? cha=- unspecified xem", "90 earlier.exe cha=4312 inferred"}, shape(tree))
 	})
 
+	// Chặn ứng dụng không cho chạy thì Windows vẫn đã cấp một PID, rồi trả lại ngay (LLD 9.4 mục 8.2). Tiến trình
+	// sau dùng lại PID đó; nối nó, hay con của nó, vào lần chạy bị chặn là nói sai việc đã xảy ra.
+	t.Run("lần chạy bị chặn hiện trong cây mà không có con và không thành cha", func(t *testing.T) {
+		lab := lab.installation()
+		lab.launch(t, 0, 10, 0, "explorer.exe")
+		psexec := lab.blocked(t, time.Minute, 500, 10, "psexec.exe")
+		lab.launch(t, 2*time.Minute, 500, 10, "notepad.exe") // Dùng lại PID 500.
+		child := lab.launch(t, 3*time.Minute, 600, 500, "splwow64.exe")
+
+		tree, err := lab.tree(t, actor, child)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"10 explorer.exe cha=- unspecified", "500 notepad.exe cha=10 inferred", "600 splwow64.exe cha=500 inferred xem",
+		}, shape(tree))
+
+		tree, err = lab.tree(t, actor, psexec)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"10 explorer.exe cha=- unspecified", "500 psexec.exe cha=10 inferred bị-chặn xem",
+		}, shape(tree), "splwow64.exe là con của tiến trình dùng lại PID, không phải của psexec.exe")
+		require.True(t, tree.GetComplete())
+		require.Equal(t, psexec.EventID, tree.GetNodes()[1].GetEventId())
+		require.Nil(t, tree.GetNodes()[1].GetEndedAt(), "chưa bao giờ chạy nên không có lúc kết thúc")
+
+		// Từ tiến trình cha nhìn xuống: thấy cả lần bị chặn, và chỉ notepad.exe có con.
+		var explorer scanRow
+		explorer.EventID, explorer.Time = tree.GetNodes()[0].GetEventId(), formatStoreTime(lab.at(0))
+		tree, err = lab.tree(t, actor, explorer)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"10 explorer.exe cha=- unspecified xem", "500 psexec.exe cha=10 inferred bị-chặn", "500 notepad.exe cha=10 inferred",
+			"600 splwow64.exe cha=500 inferred",
+		}, shape(tree))
+		require.False(t, tree.GetTruncated())
+	})
+
+	t.Run("mất sự kiện khởi chạy của tiến trình dùng lại PID thì ghi thiếu, không đoán qua lần bị chặn", func(t *testing.T) {
+		lab := lab.installation()
+		explorer := lab.launch(t, 0, 10, 0, "explorer.exe")
+		old := lab.launch(t, 0, 500, 0, "old.exe") // Agent mất bản ghi kết thúc của nó.
+		psexec := lab.blocked(t, time.Minute, 500, 10, "psexec.exe")
+		guessed := lab.launch(t, 3*time.Minute, 600, 500, "child.exe")
+		want := []string{"500 ? cha=- unspecified", "600 child.exe cha=500 missing xem"}
+		tree, err := lab.tree(t, actor, guessed)
+		require.NoError(t, err)
+		require.Equal(t, want, shape(tree), "old.exe đã trả PID 500 trước khi psexec.exe nhận nó")
+		tree, err = lab.tree(t, actor, old)
+		require.NoError(t, err)
+		require.Equal(t, []string{"500 old.exe cha=- unspecified xem"}, shape(tree))
+		// Nhìn từ trên xuống cũng vậy: child.exe không thành con của psexec.exe, dù là nút đang xem hay nút con.
+		tree, err = lab.tree(t, actor, psexec)
+		require.NoError(t, err)
+		require.Equal(t, []string{"10 explorer.exe cha=- unspecified", "500 psexec.exe cha=10 inferred bị-chặn xem"}, shape(tree))
+		tree, err = lab.tree(t, actor, explorer)
+		require.NoError(t, err)
+		require.Equal(t, []string{"10 explorer.exe cha=- unspecified xem", "500 psexec.exe cha=10 inferred bị-chặn"}, shape(tree))
+
+		// Con ghi giờ tạo của cha: trùng cả PID lẫn giờ với lần bị chặn vẫn không phải cha.
+		lab.blocked(t, 5*time.Minute, 700, 10, "psexec.exe")
+		exact := lab.launchUnder(t, 6*time.Minute, 800, 700, 5*time.Minute, "child.exe")
+		tree, err = lab.tree(t, actor, exact)
+		require.NoError(t, err)
+		require.Equal(t, []string{"700 ? cha=- unspecified", "800 child.exe cha=700 missing xem"}, shape(tree))
+
+		// Lần khởi chạy không ghi giờ tạo mà đứng trước lần bị chặn thì cũng không còn là cha được.
+		fields := lab.launchFields(7*time.Minute, 900, 0, "quiet.exe")
+		delete(fields["process"].(map[string]any), "created_time")
+		lab.put1(t, 1007, 1, lab.at(7*time.Minute), fields)
+		lab.blocked(t, 8*time.Minute, 900, 10, "psexec.exe")
+		later := lab.launchUnder(t, 9*time.Minute, 950, 900, 8*time.Minute+30*time.Second, "child.exe")
+		tree, err = lab.tree(t, actor, later)
+		require.NoError(t, err)
+		require.Equal(t, []string{"900 ? cha=- unspecified", "950 child.exe cha=900 missing xem"}, shape(tree))
+	})
+
 	t.Run("sự kiện khác loại tiến trình lấy tiến trình đã gây ra nó", func(t *testing.T) {
 		lab := lab.installation()
 		lab.launch(t, 0, 30, 1, "cmd.exe")
@@ -371,7 +460,7 @@ func TestProcessTree(t *testing.T) {
 			moment := formatStoreTime(lab.at(2*time.Minute + time.Duration(i)*time.Millisecond))
 			many = append(many, lab.event(t, 1007, 1, map[string]any{"process": map[string]any{
 				"pid": 3000 + i, "parent_process": map[string]any{"pid": 2000},
-			}}, func(r *scanRow) { r.Time, r.ReceivedAt, r.IngestTime = moment, moment, moment }))
+			}}, func(r *scanRow) { r.Time, r.ReceivedAt, r.IngestTime, r.StatusID = moment, moment, moment, 0 }))
 		}
 		lab.put(t, many...)
 		tree, err = lab.tree(t, actor, root)

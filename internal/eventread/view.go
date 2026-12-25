@@ -108,6 +108,10 @@ type Event struct {
 	ReceivedAt  time.Time // Giờ Agent Gateway nhận.
 	IngestedAt  time.Time // Giờ ghi kho của lần ghi đầu.
 	Raw         string    // JSON OCSF đầy đủ, chỉ ByID, ByRefs và Search khi được yêu cầu trả. Còn trường nội bộ: bên gọi phải chiếu lại trước khi đưa ra ngoài.
+
+	// QuarantineItem là mã mục cách ly mà sự kiện nói tới (edr.item_id), do Agent gửi. Chỉ ByID và ByRefs trả; rỗng khi
+	// sự kiện không nói tới mục nào. Page và Search không trả, vì lấy nó phải đọc JSON của mọi dòng ứng viên.
+	QuarantineItem string
 }
 
 // event đổi một dòng kho thành Event. Trả lỗi khi dòng thiếu ID hoặc giờ ghi
@@ -121,7 +125,7 @@ func (r storeRow) event() (Event, error) {
 		ID: r.EventID, AgentID: r.AgentID, Hostname: r.Hostname,
 		ClassUID: r.ClassUID, StatusID: r.StatusID, OCSFVersion: r.OCSFVersion,
 		Time: utcMilli(r.TimeMS), ReceivedAt: utcMilli(r.ReceivedMS), IngestedAt: utcMilli(r.IngestMS),
-		Raw: r.Raw,
+		Raw: r.Raw, QuarantineItem: r.QuarantineItem,
 	}, nil
 }
 
@@ -187,7 +191,7 @@ func (v *View) ByID(ctx context.Context, id string) (Event, error) {
 	params := maps.Clone(v.base)
 	params["event"] = id
 	// Một ID chỉ có vài dòng vật lý, nên không cần đọc theo cửa sổ.
-	rows, err := v.store.query(ctx, chosenSQL(inScope+" AND event_id = {event:FixedString(64)}", true)+" FORMAT JSONEachRow", params, 1)
+	rows, err := v.store.query(ctx, chosenSQL(inScope+" AND event_id = {event:FixedString(64)}", rawColumn(true), quarantineColumn)+" FORMAT JSONEachRow", params, 1)
 	if err != nil {
 		return Event{}, err
 	}
@@ -268,20 +272,20 @@ func keyBound(params map[string]string, basis, op, name string, c Cursor) string
 // chosenSQL trả câu chọn lần ghi đầu của mọi sự kiện khớp where, chưa có thứ
 // tự, giới hạn và FORMAT. where là điều kiện SQL cố định đã dựng từ bộ lọc,
 // được áp hai lần: để tìm ứng viên, rồi áp lại trên bản thắng, vì bản sao có thể
-// khớp trong khi lần ghi đầu thì không. withRaw thêm JSON OCSF, chỉ cho chi tiết:
-// danh sách không trả cột này và đọc nó tốn bộ nhớ.
-func chosenSQL(where string, withRaw bool) string {
+// khớp trong khi lần ghi đầu thì không. extras là các cột tính từ JSON OCSF, chỉ cho
+// chi tiết: danh sách không trả chúng và đọc JSON của mọi ứng viên tốn bộ nhớ.
+func chosenSQL(where string, extras ...extraColumn) string {
 	return eligibleSQL + `, candidates AS (
     SELECT DISTINCT event_id FROM eligible WHERE ` + where + `
-)` + firstWriteSQL("eligible WHERE event_id IN candidates", where, rawColumn(withRaw))
+)` + firstWriteSQL("eligible WHERE event_id IN candidates", where, extras...)
 }
 
 // pickedSQL trả câu chọn lần ghi đầu của các sự kiện trong tham số ids, chỉ tìm
 // ở các giờ phát sinh trong tham số times. Điều kiện giờ phải nằm ngay ở bước
 // chọn lần ghi đầu: lọc theo event_id một mình không dùng được khoá sắp xếp của
-// bảng, nên kho sẽ quét hết.
+// bảng, nên kho sẽ quét hết. withRaw thêm cả JSON OCSF.
 func pickedSQL(withRaw bool) string {
-	return eligibleSQL + firstWriteSQL(pickedSource, inScope, rawColumn(withRaw))
+	return eligibleSQL + firstWriteSQL(pickedSource, inScope, rawColumn(withRaw), quarantineColumn)
 }
 
 // pickedSource là nguồn của bước chọn lần ghi đầu khi đã biết ID và giờ phát sinh.
@@ -291,22 +295,26 @@ const pickedSource = `eligible WHERE time IN {times:Array(DateTime64(3, 'UTC'))}
 type extraColumn struct {
 	name string // Bí danh của cột trong kết quả; rỗng là không thêm cột nào.
 	expr string // Biểu thức trên các cột của eligible, tính trên đúng dòng thắng.
+	out  bool   // Cột ra kết quả; false là chỉ để điều kiện cuối dùng.
 }
+
+// quarantineColumn là mã mục cách ly của sự kiện (LLD 9.4 mục 8.3); chuỗi rỗng khi JSON không có hoặc sai kiểu.
+var quarantineColumn = extraColumn{name: "quarantine_item", expr: "JSONExtractString(raw, 'edr', 'item_id')", out: true}
 
 // rawColumn là cột JSON OCSF, chỉ thêm khi withRaw.
 func rawColumn(withRaw bool) extraColumn {
 	if !withRaw {
 		return extraColumn{}
 	}
-	return extraColumn{name: "raw", expr: "raw"}
+	return extraColumn{name: "raw", expr: "raw", out: true}
 }
 
 // firstWriteSQL trả phần đuôi chung của chosenSQL và pickedSQL: chọn lần ghi đầu
 // của mỗi event_id trên nguồn source (tên bảng tạm kèm điều kiện), rồi áp where
 // lên bản thắng. extras là các cột tính thêm trên bản thắng; where được dùng tên của
-// chúng. Cột raw thì đi tiếp ra kết quả, cột khác chỉ để where dùng.
+// chúng, và cột nào có out thì đi tiếp ra kết quả.
 func firstWriteSQL(source, where string, extras ...extraColumn) string {
-	more, firstMore, raw := "", "", ""
+	more, firstMore, output := "", "", ""
 	position := 9 // Số cột cố định đứng đầu tuple; cột thêm đánh số tiếp từ đó.
 	for _, extra := range extras {
 		if extra.name == "" {
@@ -315,8 +323,8 @@ func firstWriteSQL(source, where string, extras ...extraColumn) string {
 		position++
 		more += ", " + extra.expr
 		firstMore += ", first." + strconv.Itoa(position) + " AS " + extra.name
-		if extra.name == "raw" {
-			raw = ", raw"
+		if extra.out {
+			output += ", " + extra.name
 		}
 	}
 	return `, first_write AS (
@@ -331,7 +339,7 @@ func firstWriteSQL(source, where string, extras ...extraColumn) string {
 )
 SELECT event_id, agent_id, hostname, class_uid, status_id, ocsf_version,
     toUnixTimestamp64Milli(time) AS time_ms, toUnixTimestamp64Milli(received_at) AS received_at_ms,
-    toUnixTimestamp64Milli(ingest_time) AS ingest_time_ms` + raw + `
+    toUnixTimestamp64Milli(ingest_time) AS ingest_time_ms` + output + `
 FROM chosen WHERE ` + where
 }
 
@@ -388,7 +396,7 @@ LIMIT 1 OFFSET {offset:UInt32} FORMAT JSONEachRow`, params, 1)
 		}
 		left := want - len(rows)
 		params["limit"] = strconv.Itoa(left)
-		part, err := v.store.query(ctx, chosenSQL(window, false)+order+" LIMIT {limit:UInt32} FORMAT JSONEachRow", params, left)
+		part, err := v.store.query(ctx, chosenSQL(window)+order+" LIMIT {limit:UInt32} FORMAT JSONEachRow", params, left)
 		if err != nil {
 			return nil, err
 		}
