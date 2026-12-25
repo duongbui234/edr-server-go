@@ -1,25 +1,26 @@
-import { CircleCheck, CircleQuestionMark, CircleX, Clock, FolderInput, Pencil, Plus, Trash2, type LucideIcon } from "lucide-react";
-import { useCallback, useId, useState } from "react";
+import { FolderInput, Pencil, Plus, Trash2 } from "lucide-react";
+import { useCallback, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import { ChangedNotice } from "../alerts/status";
 import { ApiError, apiErrorMessage } from "../api";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { policyStateLabels, rootGroupID, type PolicyState } from "./contracts";
+import { policyStateLabels, rootGroupID, type GroupTree, type PolicyState } from "./contracts";
 import { PolicyHistory } from "./history";
 import { groupMachinesPath } from "./machine-links";
 import { DeleteGroupDialog, MoveGroupDialog, RenameGroupDialog } from "./manage";
+import { policyIcons } from "./policy-icons";
 import { ScheduleSection } from "./schedule";
 import { ancestors, type TreeRow } from "./tree";
 import { useGroupPolicy } from "./use-group-policy";
 
 const number = new Intl.NumberFormat("vi-VN");
-const stateLooks: Readonly<Record<PolicyState, { icon: LucideIcon; className: string }>> = {
-  applied: { icon: CircleCheck, className: "text-emerald-600" },
-  pending: { icon: Clock, className: "text-muted-foreground" },
-  failed: { icon: CircleX, className: "text-destructive" },
-  unsupported: { icon: CircleQuestionMark, className: "text-amber-600" },
+const stateColors: Readonly<Record<PolicyState, string>> = {
+  applied: "text-emerald-600",
+  pending: "text-muted-foreground",
+  failed: "text-destructive",
+  unsupported: "text-amber-600",
 };
 
 // Lời báo của một thao tác, gắn với nhóm mà nó nói tới: sang nhóm khác thì thôi hiện. moved: thao tác đã đưa người dùng
@@ -42,7 +43,7 @@ function CountLink({ groupID, state, count, context }: { groupID: string; state:
 // - headingID: id của tiêu đề. Trang đặt là tiêu đề chính khi địa chỉ có nhóm, để mở nhóm khác thì tiêu điểm tới đây.
 // - notice, onNotice: lời báo của thao tác vừa xong. Trang giữ, vì tạo và xoá nhóm chuyển sang nhóm khác.
 // - onCreate:  mở hộp tạo nhóm con; trang giữ hộp, vì cây trống cũng có nút tạo.
-// - onRefresh: đọc lại cây và policy.
+// - onRefresh: đọc lại cây và policy, trả cây vừa đọc như useRefreshGroups.
 // - onSaved:   vừa đổi policy; đọc lại và hỏi nhanh hơn một lúc.
 // - onEditing: như ScheduleSection.
 export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, onCreate, onRefresh, onSaved, onEditing }: {
@@ -53,18 +54,23 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
   notice: GroupNotice | null;
   onNotice: (notice: GroupNotice | null) => void;
   onCreate: () => void;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<GroupTree | undefined>;
   onSaved: () => Promise<void>;
   onEditing: (editing: boolean) => void;
 }) {
   const { node, machines, policy: counts } = row;
   const navigate = useNavigate();
   const statusID = useId();
+  const title = useRef<HTMLHeadingElement>(null);
   const [dialog, setDialog] = useState<"rename" | "move" | "delete" | null>(null);
   const policy = useGroupPolicy(node.group_id);
   const shown = showsOldData(policy.error) ? policy.data : undefined;
   const { refetch } = policy;
-  const reload = useCallback(async () => (await refetch()).data, [refetch]);
+  // Đọc lỗi thì data vẫn là bản cũ. Trả undefined, để nơi nhận không coi bản cũ là bản mới nhất.
+  const reload = useCallback(async () => {
+    const { data, isError } = await refetch();
+    return isError ? undefined : data;
+  }, [refetch]);
   const above = ancestors(rows, node.group_id).reverse();
   const children = rows.filter((other) => other.node.parent_id === node.group_id).map((other) => other.node);
   const isRoot = node.group_id === rootGroupID;
@@ -82,7 +88,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
       </nav>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id={headingID} tabIndex={-1} className="text-xl font-bold wrap-anywhere outline-none">{node.name}</h2>
+          <h2 ref={title} id={headingID} tabIndex={-1} className="text-xl font-bold wrap-anywhere outline-none">{node.name}</h2>
           <p className="text-sm text-muted-foreground">{number.format(machines)} Máy gồm nhóm con, {number.format(node.machines)} Máy nằm thẳng trong nhóm.</p>
         </div>
         {canEdit && <div className="flex flex-wrap gap-2">
@@ -101,9 +107,9 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
       <h3 id={statusID} className="font-bold">Tình trạng áp dụng <span className="text-sm font-normal text-muted-foreground">gồm nhóm con</span></h3>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(Object.keys(policyStateLabels) as PolicyState[]).map((state) => {
-          const { icon: Icon, className } = stateLooks[state];
+          const Icon = policyIcons[state];
           return <div key={state}>
-            <dt className="flex items-center gap-1.5 text-sm"><Icon aria-hidden="true" className={`size-4 shrink-0 ${className}`} />{policyStateLabels[state]}</dt>
+            <dt className="flex items-center gap-1.5 text-sm"><Icon aria-hidden="true" className={`size-4 shrink-0 ${stateColors[state]}`} />{policyStateLabels[state]}</dt>
             <dd className="mt-0.5 text-lg font-semibold tabular-nums">
               <CountLink groupID={node.group_id} state={state} count={counts[state]} context={`Máy ${policyStateLabels[state].toLocaleLowerCase("vi")}`} />
               {state === "pending" && counts.slow > 0 && <span className="ml-2 text-sm font-normal">
@@ -116,7 +122,10 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
 
     {policy.isError && <div className="space-y-2">
       <FormAlert>{policyReadError(policy.error)}{shown ? " Lịch bên dưới là lần đọc trước." : ""}</FormAlert>
-      <Button variant="outline" onClick={() => void refetch()}>Thử lại lịch quét</Button>
+      <Button variant="outline" onClick={() => {
+        title.current?.focus({ preventScroll: true }); // Nút này biến mất khi đọc được.
+        void refetch();
+      }}>Thử lại lịch quét</Button>
     </div>}
     {!shown && !policy.isError && <p role="status">Đang tải lịch quét…</p>}
     {shown && <>

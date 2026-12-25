@@ -10,7 +10,7 @@ import { FormAlert, FormField } from "../components/auth-form";
 import { ModalDialog } from "../components/modal-dialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { impactSchema, type GroupNode } from "./contracts";
+import { impactSchema, type GroupNode, type GroupTree } from "./contracts";
 import { ImpactDialog } from "./impact-dialog";
 import { groupMachinesPath } from "./machine-links";
 import { groupErrorMessage, remainingInGroup, type Remaining } from "./text";
@@ -18,7 +18,7 @@ import { moveTargets, type TreeRow } from "./tree";
 
 // Các hộp thoại đổi cây nhóm (LLD 9.3 mục 22, 26): tạo nhóm con, đổi tên, dời, xoá.
 
-const dialogClass = "w-[min(92vw,32rem)] space-y-4 text-sm";
+const dialogClass = "w-[min(92vw,32rem)] space-y-4 text-sm wrap-anywhere"; // Câu nào cũng có thể mang tên nhóm dài viết liền.
 const number = new Intl.NumberFormat("vi-VN");
 const isCode = (error: unknown, code: string) => error instanceof ApiError && error.code === code;
 
@@ -47,21 +47,20 @@ function Actions({ busy, submit, onClose }: { busy: boolean; submit: string; onC
 // mới, nên lấy thẳng bản mới nhất là bỏ qua thay đổi người dùng chưa thấy. Server báo GROUP_CHANGED thì đọc lại cây,
 // hộp nói nhóm nay ra sao, và lần gửi sau mới dùng bản mới.
 //
-// Trả bản đang dùng và hàm xử lý lỗi; hàm đó xong khi đã đọc lại cây.
-function useSeenGroup(group: GroupNode, onReload: () => Promise<void>) {
+// Trả bản đang dùng (seen) và settle, hàm xử lý lỗi của một lần gửi. settle nhận lỗi và phép thử "nhóm đã đúng như vừa
+// yêu cầu chưa", trả lỗi để hiện, hoặc null khi đã đúng: lần gửi trước đã xong mà mất câu trả lời thì lần gửi lại cũng
+// nhận GROUP_CHANGED, và người dùng không còn gì để làm.
+function useSeenGroup(group: GroupNode, onReload: () => Promise<GroupTree | undefined>) {
   const [seen, setSeen] = useState(group);
-  const [stale, setStale] = useState(false); // Đã đọc lại, chờ bản mới từ trang.
-  useEffect(() => {
-    if (!stale || group.revision === seen.revision) return;
-    setSeen(group);
-    setStale(false);
-  }, [stale, group, seen]);
-  const onError = useCallback(async (error: unknown) => {
-    if (!isCode(error, "GROUP_CHANGED")) return;
-    setStale(true);
-    await onReload();
-  }, [onReload]);
-  return { seen, onError };
+  const settle = useCallback(async (error: unknown, isDone: (now: GroupNode) => boolean): Promise<unknown> => {
+    if (!isCode(error, "GROUP_CHANGED")) return error;
+    const now = (await onReload())?.groups.find(({ group_id }) => group_id === group.group_id);
+    // Chưa đọc được cây thì chưa biết ai đổi nhóm. Lỗi không phải ApiError được groupErrorMessage nói đúng là chưa biết.
+    if (!now) return new Error("Chưa đọc lại được cây nhóm.");
+    setSeen(now);
+    return isDone(now) ? null : error;
+  }, [group.group_id, onReload]);
+  return { seen, settle };
 }
 
 // Tạo một nhóm dưới parent. onDone nhận ID và tên nhóm mới.
@@ -86,19 +85,23 @@ export function CreateGroupDialog({ parent, onDone, onClose }: {
 // Đổi tên group.
 export function RenameGroupDialog({ group, onReload, onDone, onClose }: {
   group: GroupNode;
-  onReload: () => Promise<void>;
+  onReload: () => Promise<GroupTree | undefined>;
   onDone: (name: string) => Promise<void>;
   onClose: () => void;
 }) {
   const { request } = useAuth();
-  const { seen, onError } = useSeenGroup(group, onReload);
+  const { seen, settle } = useSeenGroup(group, onReload);
   const send = useMutation({
     mutationFn: async ({ name }: NameForm) => {
-      await request<unknown>(`/agent-groups/${group.group_id}/rename`, { method: "POST", body: { name, expected_revision: seen.revision } });
+      try {
+        await request<unknown>(`/agent-groups/${group.group_id}/rename`, { method: "POST", body: { name, expected_revision: seen.revision } });
+      } catch (error) {
+        const problem = await settle(error, (now) => now.name === name);
+        if (problem) throw problem;
+      }
       return name;
     },
     onSuccess: onDone,
-    onError,
   });
   return <NameDialog title="Đổi tên nhóm" initial={group.name} submit="Đổi tên" busy={send.isPending} error={send.error}
     changed={`Nhóm vừa được người khác đổi tên hoặc dời, nay tên là ${seen.name}. Bấm Đổi tên lần nữa để dùng tên bạn đang nhập.`}
@@ -152,26 +155,27 @@ const movedSchema = z.object({ impact: impactSchema });
 export function MoveGroupDialog({ group, rows, onReload, onDone, onClose }: {
   group: GroupNode;
   rows: TreeRow[];
-  onReload: () => Promise<void>;
+  onReload: () => Promise<GroupTree | undefined>;
   onDone: (parentName: string) => Promise<void>;
   onClose: () => void;
 }) {
   const { request } = useAuth();
   const titleID = useId();
   const parentID = useId();
-  const { seen, onError } = useSeenGroup(group, onReload);
+  const { seen, settle } = useSeenGroup(group, onReload);
   const [target, setTarget] = useState<{ group_id: string; name: string } | null>(null); // Đã chọn xong, đang ở bước xác nhận.
   const [refusal, setRefusal] = useState<unknown>(null);
   const { register, handleSubmit, formState: { errors } } = useForm<MoveForm>({ resolver: zodResolver(moveForm), defaultValues: { parentID: "" } });
   const targets = moveTargets(rows, group.group_id);
 
-  const refused = useCallback((error: unknown) => {
-    setTarget(null);
-    setRefusal(error);
-    void onError(error);
-  }, [onError]);
-
   if (target) {
+    // Hộp xác nhận ở lại tới khi đọc xong cây, để không báo "chưa được dời" rồi lại báo đã dời.
+    const refused = async (error: unknown) => {
+      const problem = await settle(error, (now) => now.parent_id === target.group_id);
+      if (!problem) return onDone(target.name);
+      setTarget(null);
+      setRefusal(problem);
+    };
     return <ImpactDialog key="confirm" title={`Dời ${group.name} vào dưới ${target.name}?`} submit="Dời nhóm" onRefused={refused} onClose={onClose}
       send={async (options, signal) => movedSchema.parse(await request<unknown>(`/agent-groups/${group.group_id}/move`, {
         method: "POST", body: { new_parent_id: target.group_id, expected_revision: seen.revision, ...options }, signal,
@@ -182,7 +186,7 @@ export function MoveGroupDialog({ group, rows, onReload, onDone, onClose }: {
   }
   return <ModalDialog key="choose" labelledBy={titleID} busy={false} onClose={onClose} className={dialogClass}>
     <h2 id={titleID} className="text-base font-semibold wrap-anywhere">Dời nhóm {group.name}</h2>
-    {Boolean(refusal) && <Problem error={refusal}>{groupErrorMessage(refusal)} Nhóm chưa được dời.</Problem>}
+    {Boolean(refusal) && <Problem error={refusal}>{groupErrorMessage(refusal)}{refusal instanceof ApiError && " Nhóm chưa được dời."}</Problem>}
     <form noValidate className="space-y-4" onSubmit={handleSubmit(({ parentID }) => {
       const found = targets.find(({ row }) => row.node.group_id === parentID);
       if (found) setTarget(found.row.node);
@@ -207,21 +211,23 @@ export function MoveGroupDialog({ group, rows, onReload, onDone, onClose }: {
 export function DeleteGroupDialog({ group, firstChild, onReload, onDone, onClose }: {
   group: GroupNode;
   firstChild?: GroupNode;
-  onReload: () => Promise<void>;
+  onReload: () => Promise<GroupTree | undefined>;
   onDone: () => Promise<void>;
   onClose: () => void;
 }) {
   const { request } = useAuth();
   const titleID = useId();
-  const { seen, onError } = useSeenGroup(group, onReload);
+  const { seen, settle } = useSeenGroup(group, onReload);
   const send = useMutation({
-    mutationFn: () => request<void>(`/agent-groups/${group.group_id}/delete`, { method: "POST", body: { expected_revision: seen.revision } }),
-    onSuccess: onDone,
-    onError: async (error) => {
-      // Cây đang hiện có thể thiếu nhóm con vừa tạo.
-      if (isCode(error, "GROUP_NOT_EMPTY")) await onReload();
-      else await onError(error);
+    mutationFn: async () => {
+      try {
+        await request<void>(`/agent-groups/${group.group_id}/delete`, { method: "POST", body: { expected_revision: seen.revision } });
+      } catch (error) {
+        if (isCode(error, "GROUP_NOT_EMPTY")) await onReload(); // Cây đang hiện có thể thiếu nhóm con vừa tạo.
+        throw await settle(error, () => false); // Nhóm còn trong cây nghĩa là chưa xoá.
+      }
     },
+    onSuccess: onDone,
   });
   const remaining = remainingInGroup(send.error);
   return <ModalDialog labelledBy={titleID} busy={send.isPending} onClose={onClose} className={dialogClass}>

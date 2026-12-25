@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
-import { useCallback, useId, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { showsOldData } from "../alerts/contracts";
 import { ChangedNotice } from "../alerts/status";
 import { ApiError, apiErrorMessage } from "../api";
@@ -9,7 +9,8 @@ import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { policyVersionSchema, policyVersionsSchema, savedPolicySchema, type GroupPolicy, type PolicyVersion, type Setting } from "./contracts";
 import { ImpactDialog } from "./impact-dialog";
-import { groupErrorMessage, originText, savedMoment, settingText } from "./text";
+import { sameSetting } from "./schedule-form";
+import { groupErrorMessage, originText, savedMoment, settingText, unchangedText } from "./text";
 import { policyVersionsKey } from "./use-group-policy";
 
 // Phiên bản cũ có thể đã bị xoá theo hạn lưu 365 ngày trong lúc trang còn hiện nó.
@@ -52,7 +53,7 @@ function VersionDetail({ groupID, version, onRestore }: { groupID: string; versi
 //
 // - policy:   bản đang có hiệu lực của nhóm; số phiên bản của nó đi cùng yêu cầu quay về để server phát hiện sửa chồng.
 // - canEdit:  người xem sửa được policy.
-// - onReload: đọc lại policy, trả bản mới nhất có được.
+// - onReload: đọc lại policy, trả bản vừa đọc; undefined khi đọc lỗi.
 // - onSaved:  đã quay về; trang đọc lại cây và policy.
 export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
   groupID: string;
@@ -63,6 +64,7 @@ export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
 }) {
   const { request } = useAuth();
   const titleID = useId();
+  const section = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<number | null>(null); // Phiên bản đang mở.
   const [restoring, setRestoring] = useState<{ version: number; setting: Setting; from: number } | null>(null);
   const [refusal, setRefusal] = useState("");
@@ -86,21 +88,35 @@ export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
     const latest = await onReload();
     const locked = error instanceof ApiError && error.code === "POLICY_SECTION_LOCKED";
     const conflict = error instanceof ApiError && error.code === "POLICY_VERSION_CONFLICT";
-    if (conflict && latest?.saved_at) {
+    if (conflict && !latest) {
+      // Bản mới có thể chính là lần quay về trước đã xong mà mất câu trả lời, nên không nói "chưa quay về".
+      setRefusal("Nhóm vừa có phiên bản mới nhưng chưa đọc được. Bấm Làm mới để xem bản đang dùng rồi hãy quay về.");
+    } else if (conflict && latest && restoring && sameSetting(latest.scan_schedule, restoring.setting)) {
+      // Lần trước đã xong mà mất câu trả lời, hoặc người khác vừa đặt đúng nội dung đó: không còn gì để làm.
+      setNotice({ text: unchangedText(latest) });
+      await onSaved();
+    } else if (conflict && latest?.saved_at) {
       setRefusal(`${latest.saved_by_name ?? "Có người"} vừa lưu phiên bản ${latest.version} lúc ${savedMoment(latest.saved_at, new Date())}. Chưa quay về bản nào.`);
     } else {
       setRefusal(versionErrorMessage(error) ?? `${groupErrorMessage(error)}${locked || conflict ? " Chưa quay về bản nào." : ""}`);
     }
-  }, [onReload]);
+  }, [onReload, onSaved, restoring]);
 
-  return <section aria-labelledby={titleID} className="space-y-3 rounded-lg border border-border bg-card p-4 text-sm">
+  // Đọc trang lịch sử kế tiếp, hoặc đọc lại khi lỗi. Nút vừa bấm bị khoá trong lúc đọc rồi có thể biến mất, nên đưa tiêu
+  // điểm về cả phần này.
+  function readMore(read: () => Promise<unknown>) {
+    section.current?.focus({ preventScroll: true });
+    void read();
+  }
+
+  return <section ref={section} tabIndex={-1} aria-labelledby={titleID} className="space-y-3 rounded-lg border border-border bg-card p-4 text-sm">
     <h3 id={titleID} className="text-base font-bold">Lịch sử</h3>
     {notice && <ChangedNotice notice={notice} />}
     {refusal && <FormAlert>{refusal}</FormAlert>}
     {policy.version === 0 ? <p>Chưa có thay đổi nào.</p> : history.isPending ? <p role="status">Đang tải lịch sử…</p> : null}
     {history.isError && <div className="space-y-2">
       <FormAlert>Chưa đọc được lịch sử. {apiErrorMessage(history.error)}</FormAlert>
-      <Button variant="outline" onClick={() => void (items.length > 0 && history.isFetchNextPageError ? history.fetchNextPage() : history.refetch())}>Thử lại lịch sử</Button>
+      <Button variant="outline" onClick={() => readMore(items.length > 0 && history.isFetchNextPageError ? history.fetchNextPage : history.refetch)}>Thử lại lịch sử</Button>
     </div>}
     {items.length > 0 && <ul aria-label="Các phiên bản, mới nhất trước" className="divide-y divide-border rounded-[7px] border border-border">
       {items.map((item) => <VersionRow key={item.version} item={item} current={item.version === policy.version} open={open === item.version}
@@ -112,7 +128,7 @@ export function PolicyHistory({ groupID, policy, canEdit, onReload, onSaved }: {
         } : undefined} />
       </VersionRow>)}
     </ul>}
-    {history.hasNextPage && !history.isError && <Button variant="outline" disabled={history.isFetching} onClick={() => void history.fetchNextPage()}>
+    {history.hasNextPage && !history.isError && <Button variant="outline" disabled={history.isFetching} onClick={() => readMore(history.fetchNextPage)}>
       {history.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}</Button>}
     {restoring && <ImpactDialog title={`Quay về bản ${restoring.version}?`} submit="Quay về" onRefused={refused} onClose={() => setRestoring(null)}
       send={async (options, signal) => savedPolicySchema.parse(await request<unknown>(

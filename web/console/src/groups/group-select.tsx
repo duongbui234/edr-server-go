@@ -46,7 +46,10 @@ export function GroupSelect({ id, label = "Nhóm", emptyLabel = "Tất cả nhó
     {filterBy && <p id={`${id}-note`} className="text-xs text-muted-foreground">{filterNotes[filterBy]}</p>}
     {tree.isError && <div className="flex flex-wrap items-center gap-2">
       <p id={`${id}-tree-error`} className="text-sm text-destructive">Chưa đọc được cây nhóm.</p>
-      <Button variant="outline" disabled={tree.isFetching} onClick={() => void tree.refetch()}>Thử lại cây nhóm</Button>
+      <Button variant="outline" disabled={tree.isFetching} onClick={() => {
+        document.getElementById(id)?.focus({ preventScroll: true }); // Nút này bị khoá trong lúc đọc, rồi biến mất khi đọc được.
+        void tree.refetch();
+      }}>Thử lại cây nhóm</Button>
     </div>}
   </FormField>;
 }

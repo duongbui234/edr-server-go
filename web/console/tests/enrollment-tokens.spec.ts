@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { GroupNode } from "../src/groups/contracts";
-import { deletedGroup, groupNode, rootGroup } from "./groups";
+import { deletedGroup, groupNode, rootGroup, serveTree } from "./groups";
 
 test("Administrator cấp token một lần, báo tên nhóm trùng và thu hồi theo ID", async ({ page }) => {
   const groupID = "d658c5eb-2fa6-4c6b-b308-567338fa18d4";
@@ -65,7 +65,7 @@ test("Administrator cấp token một lần, báo tên nhóm trùng và thu hồ
   await page.getByRole("button", { name: "Tạo nhóm" }).click();
   await page.getByRole("dialog").getByLabel("Tên nhóm").fill("Kế toán");
   await page.getByRole("dialog").getByRole("button", { name: "Tạo nhóm" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Tên nhóm đã được sử dụng.");
+  await expect(page.getByRole("alert")).toHaveText("Tên này đang dùng ở nhóm khác.");
   await page.getByRole("button", { name: "Huỷ" }).click();
 
   await page.getByRole("button", { name: "Cấp token" }).click();
@@ -94,4 +94,27 @@ test("Administrator cấp token một lần, báo tên nhóm trùng và thu hồ
   await page.getByRole("button", { name: `Thu hồi token ${tokenID}` }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Thu hồi" }).click();
   await expect(page.getByRole("cell", { name: "Đã thu hồi" })).toBeVisible();
+});
+
+// Tạo nhóm cần Administrator có phạm vi mọi nhóm (LLD 9.3 Đ13), và lỗi nói cùng câu với trang Nhóm.
+test("chạm trần số nhóm thì nói rõ; Administrator giới hạn nhóm không thấy nút Tạo nhóm", async ({ page }) => {
+  const branch = groupNode("d658c5eb-2fa6-4c6b-b308-567338fa18d4", "Kế toán", null);
+  const groupTree = await serveTree(page, [rootGroup]);
+  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
+    user_id: branch.group_id, role: "administrator", password_change_required: false, csrf_token: "a".repeat(43),
+    idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
+  } }));
+  await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
+  await page.route("**/api/v1/enrollment-tokens", (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
+  await page.route("**/api/v1/agent-groups", (route) => route.fulfill({ status: 409, json: { code: "GROUP_LIMIT" } }));
+  await page.goto("/enrollment-tokens");
+  await page.getByRole("button", { name: "Tạo nhóm" }).click();
+  await page.getByRole("dialog").getByLabel("Tên nhóm").fill("Kho");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("Đã chạm số nhóm tối đa");
+
+  groupTree.tree = { groups: [branch], deleted: [] };
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Cấp token" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Tạo nhóm" })).toHaveCount(0);
 });

@@ -516,6 +516,22 @@ test("lọc theo nhóm mà không đọc được cây nhóm thì nói rõ; bỏ
   await expect(page.getByText(/cây nhóm/)).toHaveCount(0);
 });
 
+// Mỗi lần hỏi một nhóm ngoài phạm vi, server ghi một dòng kiểm toán thất bại.
+test("lọc nhóm ngoài phạm vi bị 403 thì thôi tự hỏi lại, bấm Thử lại thì hỏi", async ({ page }) => {
+  await page.clock.install({ time: new Date(now) });
+  await authenticate(page);
+  const queries = await serveList(page, () => 403);
+  await page.goto(`/alerts?group_id=${groupID}`);
+  await expect(page.getByRole("region", { name: "Danh sách cảnh báo" }).getByRole("alert")).toBeVisible();
+  const before = queries.length;
+  await page.clock.runFor(95_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await page.clock.runFor(1_000);
+  expect(queries).toHaveLength(before);
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect.poll(() => queries.length).toBe(before + 1);
+});
+
 // Một sự kiện mẫu thứ n trong hồ sơ và dòng tương ứng của tuyến đọc nội dung.
 const sampleEvent = (n: number, expires_at = "2027-01-23T02:00:00.000Z") => ({
   event_id: String(n).padStart(64, "0"), agent_id: agentID, time: "2026-12-23T02:00:00.000Z", expires_at, disposition_id: null,

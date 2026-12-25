@@ -36,6 +36,8 @@
 
 **Thay đổi 26/12/2026** Sau review cả đợt (ticket 25), không đổi quyết định nào ở mục 17; các điểm người viết chốt khi sửa, chờ người dùng xem ở PR Đợt 2. (1) Lọc trang Máy theo nhóm ngoài phạm vi cũng ghi một dòng `agent_group.read` thất bại, như ba trang kia. Sửa theo: mục 25. (2) **Tải thêm** ở trang Máy vẫn chạy khi Máy cuối trang vừa bị chuyển nhóm. (3) Khoá một mục ở nhóm lớn ghi cả danh sách trong ba câu thay vì từng nhóm. (4) Lọc theo nhóm cha có thể thiếu vài cảnh báo rất cũ của nhóm con đã xoá. Sửa theo: việc mở 7 (mới). (5) OpenAPI nháp đã có `group_id` ở `GET /alerts/summary`, nên dòng ticket 23 phía server ở trên không còn phần "Chưa sửa theo" nào về OpenAPI. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Sửa lỗi sau review phần Console của Đợt 2, không đổi quyết định nào ở mục 17; các điểm người viết chốt khi sửa, chờ người dùng xem ở PR Đợt 2. (1) Đang sửa dở lịch thì mọi liên kết trong Console đều hỏi trước, kể cả thanh điều hướng, và **Tạo nhóm con** cũng hỏi vì tạo xong là sang nhóm mới. Nút Quay lại của trình duyệt, tải lại và đóng tab thì chưa hỏi: chặn nút Quay lại cần đổi sang data router của React Router. (2) Quay về, đổi tên hoặc dời bị từ chối mà nhóm đã đúng như vừa yêu cầu thì coi là xong, kể cả khi thật ra người khác vừa làm đúng việc đó. Đọc lại lỗi thì trang nói chưa biết, không nói "chưa đổi". (3) Danh sách cảnh báo và mọi phần của trang Máy ngừng tự hỏi lại khi bị từ chối (4xx), vì mỗi lượt lọc nhóm ngoài phạm vi ghi một dòng kiểm toán; bấm **Thử lại** hoặc **Làm mới** thì hỏi lại. (4) Nhịp 3 giây của ngăn chi tiết Máy tính lại từ đầu ở mỗi lần Máy bắt đầu chờ. (5) Trang Token đăng ký ẩn nút **Tạo nhóm** với Administrator giới hạn nhóm. (6) Hai trang Nhóm và Máy dùng chung một bảng icon: "Agent chưa hỗ trợ" là vòng tròn gạch chéo, "chậm" là đồng hồ cát. Sửa theo: mục 26, 27.1. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -2030,8 +2032,8 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 - Sửa lịch có ba lựa chọn: **Kế thừa nhóm cha**, **Không quét theo lịch**, **Đặt lịch riêng**. Ô **Khoá cho các nhóm bên dưới** đi kèm. Ở nhóm gốc, lựa chọn đầu là **Chưa đặt lịch**, vì nó không có nhóm cha.
 - Nhóm phía trên đang khoá thì phần sửa tắt, ghi "Toàn tổ chức đang khoá lịch quét".
 - **Lưu** mở hộp xác nhận: "2 nhóm, 42 Máy sẽ đổi lịch. 3 Máy có Agent chưa hỗ trợ nên không đổi." Có nhóm mất giá trị thì liệt kê từng nhóm kèm lịch sẽ mất. Dời nhóm và quay về bản cũ dùng cùng hộp này.
-- Có người vừa lưu: "`lan` vừa lưu phiên bản 4 lúc 14:32. Thay đổi của bạn chưa được lưu." Phần đang nhập còn nguyên, kèm nút **Xem bản mới**; bấm nút này thì bản mới thay phần đang nhập. Danh sách mất giá trị vừa đổi thì hộp xác nhận hiện danh sách mới và hỏi lại.
-- Đang sửa dở lịch mà bấm sang nhóm khác hoặc trang Máy thì hỏi trước: **Ở lại** hay **Bỏ và đi tiếp**.
+- Có người vừa lưu: "`lan` vừa lưu phiên bản 4 lúc 14:32. Thay đổi của bạn chưa được lưu." Phần đang nhập còn nguyên, kèm nút **Xem bản mới**; bấm nút này thì bản mới thay phần đang nhập, còn đọc bản mới lỗi thì giữ phần đang nhập và nói chưa đọc được. Danh sách mất giá trị vừa đổi thì hộp xác nhận hiện danh sách mới và hỏi lại.
+- Đang sửa dở lịch mà bấm một liên kết bất kỳ (nhóm khác, con số, thanh điều hướng) hoặc **Tạo nhóm con** thì hỏi trước: **Ở lại** hay **Bỏ và đi tiếp**. Giới hạn: nút Quay lại của trình duyệt, tải lại và đóng tab thì không hỏi.
 - **Lịch sử**: phiên bản, người, giờ, lý do ("Quay về bản 2", "Bị xoá vì Toàn tổ chức khoá"). Mở một dòng thì thấy lịch trước và sau, kèm nút **Quay về bản này**.
 - Phần **Tình trạng áp dụng** của nhóm đang chọn có số Máy ở từng trạng thái, gồm nhóm con; mỗi số dẫn sang trang Máy như ở cây.
 - Xoá nhóm chưa trống: "Còn 4 Máy, 1 nhóm con và 2 token còn hiệu lực", mỗi phần có liên kết tới chỗ xử lý.
@@ -2039,12 +2041,12 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 
 **Trang Máy**
 
-- Danh sách có cột **Policy**: chữ và icon cho bốn trạng thái, thêm "chậm" khi cần. Bộ lọc có thêm trạng thái policy và ô "Chỉ Máy chậm". Hai ô này và ô nhóm nằm trên địa chỉ (`group_id`, `policy_state`, `policy_slow`), để trang Nhóm dẫn sang đúng danh sách.
+- Danh sách có cột **Policy**: chữ và icon cho bốn trạng thái, thêm "chậm" khi cần; icon của từng trạng thái giống trang Nhóm. Bộ lọc có thêm trạng thái policy và ô "Chỉ Máy chậm". Hai ô này và ô nhóm nằm trên địa chỉ (`group_id`, `policy_state`, `policy_slow`), để trang Nhóm dẫn sang đúng danh sách.
 - Ô chọn Máy đang có dùng thêm cho nút **Chuyển nhóm**. Hộp thoại có danh sách Máy, ô chọn nhóm đích dạng cây, lịch đang có hiệu lực ở nhóm đích, và ghi "Sự kiện và cảnh báo cũ vẫn thuộc nhóm cũ". Chưa đọc được lịch của nhóm đích thì nút **Chuyển** còn tắt. Kết quả nêu từng Máy, Máy không chuyển được đứng trước kèm lý do. Sau đó chỉ Máy vừa bị người khác chuyển còn được đánh dấu, kèm nhóm mới của nó, để xem lại rồi chuyển tiếp.
 - Ngăn chi tiết có phần **Policy**: lịch có hiệu lực, nhóm nguồn, trạng thái, giờ báo cáo gần nhất. Lỗi thì có lý do và lời giải thích của Agent, hiện như văn bản thường.
 - "Lần quét gần nhất" đã ghi nguồn từ Đợt 1, nay có thêm "theo lịch".
 
-**Ô chọn nhóm** ở bốn trang lọc, tạo token và chuyển Máy dùng chung một thành phần hiện theo cây. Dưới ô ở trang Máy và Lệnh ghi "Theo nhóm hiện tại của Máy, gồm nhóm con"; ở trang Cảnh báo và Sự kiện ghi "Theo nhóm lúc nhận, gồm nhóm con". Hai trang sau có thêm phần "Nhóm đã xoá" ở cuối; hai nhóm đã xoá trùng tên (Đ15) thì ghi thêm ngày xoá. Form cấp token không chọn sẵn nhóm nào, vì lựa chọn đầu tiên là nhóm gốc.
+**Ô chọn nhóm** ở bốn trang lọc, tạo token và chuyển Máy dùng chung một thành phần hiện theo cây. Dưới ô ở trang Máy và Lệnh ghi "Theo nhóm hiện tại của Máy, gồm nhóm con"; ở trang Cảnh báo và Sự kiện ghi "Theo nhóm lúc nhận, gồm nhóm con". Hai trang sau có thêm phần "Nhóm đã xoá" ở cuối; hai nhóm đã xoá trùng tên (Đ15) thì ghi thêm ngày xoá. Form cấp token không chọn sẵn nhóm nào, vì lựa chọn đầu tiên là nhóm gốc. Nút **Tạo nhóm** ở trang Token đăng ký chỉ hiện với người sửa được cây nhóm.
 
 **Trang Sự kiện.** Truy vấn đã lưu là câu chữ nên không giữ được nhóm đang lọc; hộp thoại lưu nói rõ điều đó.
 
@@ -2052,7 +2054,7 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 
 **Tên nhóm.** Các trang chỉ có ID nhóm lấy tên từ `GET /agent-groups/tree`. Nhóm đã xoá hiện "Kế toán (đã xoá)". Không có tên (nhóm tạo sau bản sao đã nạp lại, hoặc xoá đã quá 400 ngày) thì hiện ID.
 
-**Tự làm mới.** Trang Nhóm và ngăn chi tiết Máy hỏi lại mỗi 3 giây trong 2 phút sau khi lưu nếu còn Máy đang chờ, rồi 30 giây. Tab ẩn thì ngừng. Ngăn chi tiết không biết lúc lưu, nên tính 2 phút từ lúc nó thấy Máy online đang chờ, và tính lại khi Máy sang nhóm khác.
+**Tự làm mới.** Trang Nhóm và ngăn chi tiết Máy hỏi lại mỗi 3 giây trong 2 phút sau khi lưu nếu còn Máy đang chờ, rồi 30 giây. Tab ẩn thì ngừng. Ngăn chi tiết không biết lúc lưu, nên tính 2 phút từ lúc nó thấy Máy online đang chờ, và tính lại khi Máy sang nhóm khác hoặc khi hết chờ rồi lại chờ. Bị từ chối (4xx) thì trang Nhóm, trang Máy và danh sách cảnh báo ngừng tự hỏi lại, vì mỗi lần hỏi một nhóm ngoài phạm vi là một dòng kiểm toán.
 
 ## 27. Hành vi khi lỗi của phần policy
 
@@ -2061,7 +2063,7 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 | Dừng ở đâu | Hậu quả | Ai làm tiếp |
 | --- | --- | --- |
 | Agent Management, trước commit lúc lưu | Không gì đổi | Console báo lỗi; bấm lưu lại |
-| Agent Management, sau commit mà chưa trả lời | Đã lưu phiên bản mới | Bấm lưu lại nhận `POLICY_VERSION_CONFLICT`; trang hiện bản vừa lưu của chính mình |
+| Agent Management, sau commit mà chưa trả lời | Đã lưu phiên bản mới | Bấm lưu lại nhận `POLICY_VERSION_CONFLICT`; trang hiện bản vừa lưu của chính mình. Quay về bản cũ cũng vậy; đổi tên và dời thì nhận `GROUP_CHANGED`, trang đọc lại cây và báo đã xong khi tên hoặc nhóm cha đã đúng |
 | Agent Management, sau commit mà chưa phát thông báo | Agent chưa biết | Đối chiếu 60 giây thấy lệch |
 | Agent Gateway, trước hoặc sau khi đẩy `PolicyUpdate` | Agent có thể chưa nhận | Agent nối lại, `Hello` cho biết đang dùng bản nào |
 | Agent, trước khi ghi xong | Dùng trọn bản cũ | `Hello` báo bản cũ, server gửi lại |

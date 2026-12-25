@@ -35,7 +35,7 @@ export function ChangedNotice({ notice, keepFocus = false }: { notice: { text: s
   useEffect(() => {
     if (!keepFocus) ref.current?.focus();
   }, [notice, keepFocus]);
-  return <p ref={ref} tabIndex={-1} role="status" className="rounded-[7px] bg-primary/8 px-3 py-2.5 text-sm text-primary">
+  return <p ref={ref} tabIndex={-1} role="status" className="rounded-[7px] bg-primary/8 px-3 py-2.5 text-sm wrap-anywhere text-primary">
     {notice.text}
   </p>;
 }

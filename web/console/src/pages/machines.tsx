@@ -1,10 +1,11 @@
-import { keepPreviousData, QueryCache, QueryClient, QueryClientProvider, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, QueryCache, QueryClient, QueryClientProvider, useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { FolderInput, Monitor, RefreshCw, ScanSearch, Search } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router";
 import { z } from "zod";
+import { showsOldData } from "../alerts/contracts";
 import { ApiError, apiErrorMessage } from "../api";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
@@ -73,8 +74,14 @@ export function MachinesPage() {
       }),
       defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, gcTime: 0 } },
     });
-    // TanStack Query dùng visibilityState để dừng tải theo nhịp và tải lại khi tab hiện.
-    const refresh = { refetchInterval: 30_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true };
+    // TanStack Query dùng visibilityState để dừng tải theo nhịp và tải lại khi tab hiện. Bị từ chối (4xx) thì ngừng: hỏi
+    // lại cũng vậy, và lọc theo nhóm ngoài phạm vi thì mỗi lần hỏi server ghi một dòng kiểm toán thất bại.
+    const live = ({ state: { error } }: { state: { error: unknown } }) => showsOldData(error);
+    const refresh = {
+      refetchInterval: (query: Parameters<typeof live>[0]) => live(query) ? 30_000 : false,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: live,
+    };
     client.setQueryDefaults(["machines", "list"], refresh);
     client.setQueryDefaults(["machines", "detail"], refresh);
     client.setQueryDefaults(["machines", "commands"], refresh);
@@ -295,6 +302,20 @@ function MachineList() {
     return [...next.values()];
   }
 
+  // Nhận kết quả từng Máy của một lần chuyển nhóm. Ghi nhóm mới vào bảng ngay, trước khi hộp thoại cho tải lại danh sách:
+  // tải lại có thể lỗi, mà markedNow lấy nhóm từ bảng nên lần chuyển tiếp sẽ gửi nhóm cũ và lại bị từ chối. Giữ giờ cập
+  // nhật của lần đọc trước, vì đây không phải một lần đọc danh sách.
+  function applyMoved(items: MovedMachine[]) {
+    setMarked((before) => stillMarked(before, items));
+    const groupIDs = new Map(items.map(({ agent_id, group_id }) => [agent_id, group_id]));
+    queryClient.setQueriesData<InfiniteData<z.infer<typeof machineListSchema>>>({ queryKey: ["machines", "list"] }, (data) => data && {
+      ...data,
+      pages: data.pages.map((page) => ({
+        ...page, items: page.items.map((machine) => ({ ...machine, group_id: groupIDs.get(machine.agent_id) ?? machine.group_id })),
+      })),
+    }, { updatedAt: list.dataUpdatedAt });
+  }
+
   function clearMarked() {
     setMarked(new Map());
     tableRegion.current?.focus({ preventScroll: true }); // Nút Bỏ chọn vừa biến mất.
@@ -453,7 +474,6 @@ function MachineList() {
         onReview={canReview ? () => setReview({ machineID: panelID }) : undefined} />}
     </div>
     {scanning && <ScanDialog machines={scanning} onClose={closeDialog} />}
-    {moving && <MoveDialog machines={moving} onClose={closeDialog}
-      onMoved={(items: MovedMachine[]) => setMarked((before) => stillMarked(before, items))} />}
+    {moving && <MoveDialog machines={moving} onClose={closeDialog} onMoved={applyMoved} />}
   </section>;
 }

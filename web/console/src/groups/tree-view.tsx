@@ -1,7 +1,8 @@
-import { ChevronRight, CircleX, Hourglass } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { groupMachinesPath } from "./machine-links";
+import { policyIcons } from "./policy-icons";
 import { ancestors, nestRows, type TreeBranch, type TreeRow } from "./tree";
 
 const number = new Intl.NumberFormat("vi-VN");
@@ -45,9 +46,9 @@ export function GroupTreeView({ rows, selectedID }: { rows: TreeRow[]; selectedI
           {node.has_own_policy && <span className="rounded border border-border px-1 text-xs whitespace-nowrap text-muted-foreground">Policy riêng</span>}
           <span className="ml-auto flex flex-wrap items-center justify-end gap-x-1 text-xs">
             {policy.failed > 0 && <Link to={groupMachinesPath(node.group_id, "failed")} className={`${countClass} text-destructive`}>
-              <CircleX aria-hidden="true" className="size-3.5" />{number.format(policy.failed)} lỗi{suffix}</Link>}
+              <policyIcons.failed aria-hidden="true" className="size-3.5" />{number.format(policy.failed)} lỗi{suffix}</Link>}
             {policy.slow > 0 && <Link to={groupMachinesPath(node.group_id, "slow")} className={countClass}>
-              <Hourglass aria-hidden="true" className="size-3.5 text-amber-600" />{number.format(policy.slow)} chậm{suffix}</Link>}
+              <policyIcons.slow aria-hidden="true" className="size-3.5 text-amber-600" />{number.format(policy.slow)} chậm{suffix}</Link>}
             <Link to={groupMachinesPath(node.group_id)} className={`${countClass} text-muted-foreground`}>{number.format(machines)} Máy{suffix}</Link>
           </span>
         </div>

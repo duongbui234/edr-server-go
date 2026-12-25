@@ -64,14 +64,16 @@ function AlertList({ groups }: { groups: GroupNames }) {
   const [held, setHeld] = useState<Held | null>(null);
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   const machineName = useMachineName(filters.get("machine_id") ?? "");
+  // Chỉ trang đầu tự làm mới, khi tab đang hiện: ở trang sau, cảnh báo mới đẩy lên đầu nên tải lại
+  // không cho thêm gì mà làm các dòng đang đọc đổi chỗ. Bị từ chối (4xx) thì ngừng: mỗi lần lọc theo nhóm
+  // ngoài phạm vi, server ghi một dòng kiểm toán thất bại.
+  const live = ({ state: { error } }: { state: { error: unknown } }) => !cursor && showsOldData(error);
   const list = useQuery({
     queryKey: ["alerts", view],
     queryFn: async ({ signal }) => alertListSchema.parse(await request<unknown>(alertListPath(params), { signal })),
-    // Chỉ trang đầu tự làm mới, khi tab đang hiện: ở trang sau, cảnh báo mới đẩy lên đầu nên tải lại
-    // không cho thêm gì mà làm các dòng đang đọc đổi chỗ.
-    refetchInterval: cursor ? false : 30_000,
+    refetchInterval: (query) => live(query) ? 30_000 : false,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: !cursor,
+    refetchOnWindowFocus: live,
   });
   const treeDown = useTreeOutage(list.error, filters.get("group_id"));
   const listError = treeDown ? treeOutageMessage : alertErrorMessage(list.error);
