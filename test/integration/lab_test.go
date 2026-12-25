@@ -633,6 +633,8 @@ func startLabWith(t *testing.T, opts labOptions) *lab {
 		RawWriter: rawWriter,
 		// StatusWriter: ghi Status lên agent.status trước khi xác nhận lô STATUS.
 		StatusWriter: statusWriter,
+		// CommandResultWriter: ghi kết quả lệnh lên agent.cmdresult, cùng broker với lô sự kiện.
+		CommandResultWriter: kafkaWriter,
 		// BusWriteTimeout: 5 giây như mặc định của cấu hình; test giữ lần ghi
 		// bus lâu đặt dài hơn.
 		BusWriteTimeout: cmp.Or(opts.busWriteTimeout, 5*time.Second),

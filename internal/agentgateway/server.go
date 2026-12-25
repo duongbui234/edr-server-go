@@ -119,6 +119,11 @@ type Options struct {
 	// UNSUPPORTED_VERSION, Agent bỏ Status mà vẫn gửi sự kiện. Run dùng
 	// chính KafkaBusWriter. Phía gọi đóng nó.
 	StatusWriter StatusWriter
+	// CommandResultWriter: bộ ghi kết quả lệnh lên agent.cmdresult (LLD 9.3 mục
+	// 3 bước 8). Không bắt buộc: thiếu thì lô STREAM_COMMAND_RESULT bị từ chối
+	// UNSUPPORTED_VERSION, Agent giữ kết quả mà vẫn gửi sự kiện. Run dùng chính
+	// KafkaBusWriter. Phía gọi đóng nó.
+	CommandResultWriter CommandResultWriter
 	// BusWriteTimeout: hạn chờ broker xác nhận mọi envelope của một lô. Quá
 	// hạn thì Agent nhận RETRY_LATER, chỗ giữ còn nguyên. Phải dương.
 	BusWriteTimeout time.Duration
@@ -130,28 +135,26 @@ type Options struct {
 	// BusWriteTimeout, để không có mặc định thứ hai lệch với cấu hình.
 	MaxConcurrentBatches int
 	// Metrics: registry Prometheus của service (app.Runtime.Metrics), nơi
-	// NewServer đăng ký edr_agent_gateway_uplink_contract_errors_total. nil
-	// thì bộ đếm vẫn chạy nhưng không được xuất (test không đọc /metrics).
+	// NewServer đăng ký edr_agent_gateway_uplink_contract_errors_total và
+	// edr_agent_gateway_command_result_throttled_total. nil thì hai bộ đếm vẫn
+	// chạy nhưng không được xuất (test không đọc /metrics).
 	Metrics prometheus.Registerer
 	// Log: logger của service.
 	Log *slog.Logger
 }
 
-// registerContractErrors tạo bộ đếm edr_agent_gateway_uplink_contract_errors_total
-// (số lần Agent Management từ chối yêu cầu uplink vì trái hợp đồng) và đăng
-// ký vào reg. Test dựng nhiều Gateway trên cùng registry thì dùng lại bộ đếm
-// đã đăng ký.
+// registerCounter tạo một bộ đếm không nhãn và đăng ký vào reg. Test dựng nhiều
+// Gateway trên cùng registry thì dùng lại bộ đếm đã đăng ký.
 //
 // Tham số:
-//   - reg: registry của service; nil thì chỉ tạo bộ đếm, không xuất.
+//   - reg:  registry của service; nil thì chỉ tạo bộ đếm, không xuất.
+//   - name: tên số đo, kết thúc bằng _total.
+//   - help: ý nghĩa của số đo, hiện trong /metrics.
 //
 // Trả bộ đếm dùng được; panic khi reg từ chối vì lý do khác trùng tên (lỗi
 // lắp ráp: một metric khác cùng tên).
-func registerContractErrors(reg prometheus.Registerer) prometheus.Counter {
-	counter := prometheus.NewCounter(prometheus.CounterOpts{
-		Name: "edr_agent_gateway_uplink_contract_errors_total",
-		Help: "Số lần Agent Management từ chối ReserveUplink hay DeclareGap vì yêu cầu trái hợp đồng; Gateway đóng phiên thay vì để Agent gửi lại.",
-	})
+func registerCounter(reg prometheus.Registerer, name, help string) prometheus.Counter {
+	counter := prometheus.NewCounter(prometheus.CounterOpts{Name: name, Help: help})
 	if reg == nil {
 		return counter
 	}
@@ -160,7 +163,7 @@ func registerContractErrors(reg prometheus.Registerer) prometheus.Counter {
 		if errors.As(err, &existing) {
 			return existing.ExistingCollector.(prometheus.Counter)
 		}
-		panic(fmt.Sprintf("agentgateway.NewServer: đăng ký bộ đếm lỗi hợp đồng: %v", err))
+		panic(fmt.Sprintf("agentgateway.NewServer: đăng ký bộ đếm %s: %v", name, err))
 	}
 	return counter
 }
@@ -219,6 +222,7 @@ func NewServer(opts Options) *http.Server {
 	}
 	uplinkv1.RegisterAgentSessionServer(grpcSrv, &sessionServer{
 		am:          amv1.NewAgentManagementServiceClient(opts.AgentManagement),
+		commands:    amv1.NewAgentCommandServiceClient(opts.AgentManagement), // Lấy lệnh, cùng kết nối mTLS.
 		heartbeat:   opts.HeartbeatInterval,
 		amTimeout:   opts.AgentManagementTimeout, // Hạn của mọi lời gọi tới Agent Management.
 		instanceID:  opts.InstanceID,
@@ -226,15 +230,22 @@ func NewServer(opts Options) *http.Server {
 		presence:    opts.StatusPublisher, // Bộ phát dùng ID của tiến trình đang giữ stream.
 		revocations: opts.Revocations,
 		stopping:    stopping,
-		raw:         opts.RawWriter,       // Ghi lô lên bus giữa giữ chỗ và xác nhận.
-		statuses:    opts.StatusWriter,    // Ghi Status lên agent.status, cùng bước với raw.
-		busTimeout:  opts.BusWriteTimeout, // Hạn chờ broker cho mỗi lô.
+		raw:         opts.RawWriter,    // Ghi lô lên bus giữa giữ chỗ và xác nhận.
+		statuses:    opts.StatusWriter, // Ghi Status lên agent.status, cùng bước với raw.
+		// Ghi kết quả lệnh lên agent.cmdresult, cùng bước với raw.
+		commandResults: opts.CommandResultWriter,
+		// Trần kết quả lệnh của từng Agent, sống bằng tiến trình Gateway.
+		commandResultLimit: newCommandResultLimiter(time.Now),
+		commandResultThrottled: registerCounter(opts.Metrics, "edr_agent_gateway_command_result_throttled_total",
+			"Số lô kết quả lệnh bị trả RETRY_LATER vì một Agent gửi quá 600 bản ghi mỗi phút."),
+		busTimeout: opts.BusWriteTimeout, // Hạn chờ broker cho mỗi lô.
 		// Mỗi phần tử của kênh là một chỗ xử lý lô; dung lượng là trần chung
 		// của mọi phiên trên bản Gateway này.
 		batchSlots: make(chan struct{}, opts.MaxConcurrentBatches),
 		// Bộ đếm lỗi trái hợp đồng, xuất qua registry của service nếu có.
-		contractErrors: registerContractErrors(opts.Metrics),
-		log:            opts.Log,
+		contractErrors: registerCounter(opts.Metrics, "edr_agent_gateway_uplink_contract_errors_total",
+			"Số lần Agent Management từ chối ReserveUplink hay DeclareGap vì yêu cầu trái hợp đồng; Gateway đóng phiên thay vì để Agent gửi lại."),
+		log: opts.Log,
 	})
 
 	srv := &http.Server{

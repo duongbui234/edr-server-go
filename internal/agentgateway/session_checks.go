@@ -33,8 +33,9 @@ type SessionChecks struct {
 type sessionPair struct{ agentID, sessionID string }
 
 type checkedStream struct {
-	pair   sessionPair
-	closed chan uplink.CloseReason // Một tín hiệu; worker không gọi stream.Send.
+	pair     sessionPair
+	closed   chan uplink.CloseReason // Một tín hiệu; worker không gọi stream.Send.
+	commands chan struct{}           // Một tín hiệu "có thể có lệnh"; chỉ vòng Connect đọc (wakeCommands).
 }
 
 // NewSessionChecks dựng sổ stream của instanceID; conn là đường mTLS tới
@@ -61,10 +62,17 @@ func NewDownlinkConsumer(brokers []string, kafkaOpts ...kgo.Opt) (*kgo.Client, e
 	}, kafkaOpts...)...)
 }
 
+// noticeSource là phần của *kgo.Client mà Run dùng để đọc agent.downlink. Tách
+// ra để test đưa thông báo vào mà không cần broker.
+type noticeSource interface {
+	// PollRecords chờ tới khi có bản ghi hoặc ctx huỷ, trả tối đa maxRecords bản ghi.
+	PollRecords(ctx context.Context, maxRecords int) kgo.Fetches
+}
+
 // Run xử lý tin từ client và chụp toàn bộ phiên theo interval. Hai đường
 // độc lập để dù broker ngắt hay có nhiều tin, vòng định kỳ vẫn kiểm phiên.
 // Phía gọi huỷ ctx, đợi Run trả rồi đóng client.
-func (s *SessionChecks) Run(ctx context.Context, client *kgo.Client, interval time.Duration, revocations *RevocationList) {
+func (s *SessionChecks) Run(ctx context.Context, client noticeSource, interval time.Duration, revocations *RevocationList) {
 	var worker sync.WaitGroup
 	worker.Go(func() {
 		ticker := time.NewTicker(interval)
@@ -101,6 +109,9 @@ func (s *SessionChecks) Run(ctx context.Context, client *kgo.Client, interval ti
 			case am.AgentDownlinkKind_AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED:
 				revocations.requestRefresh()
 			case am.AgentDownlinkKind_AGENT_DOWNLINK_KIND_SESSION_REPLACED:
+			case am.AgentDownlinkKind_AGENT_DOWNLINK_KIND_COMMAND_PENDING:
+				s.wakeAgent(id.String())
+				continue // Không đối chiếu phiên: FetchCommands tự kiểm.
 			default:
 				continue
 			}
@@ -113,8 +124,9 @@ func (s *SessionChecks) Run(ctx context.Context, client *kgo.Client, interval ti
 // lần đăng ký này tạo, kể cả khi phản hồi đối soát về sau khi đã dọn.
 func (s *SessionChecks) watch(ref *am.SessionRef) (*checkedStream, func()) {
 	stream := &checkedStream{
-		pair:   sessionPair{ref.GetAgentId(), ref.GetSessionId()},
-		closed: make(chan uplink.CloseReason, 1),
+		pair:     sessionPair{ref.GetAgentId(), ref.GetSessionId()},
+		closed:   make(chan uplink.CloseReason, 1),
+		commands: make(chan struct{}, 1), // Đúng một chỗ: nhiều thông báo gộp làm một.
 	}
 	agentID, sessionID := stream.pair.agentID, stream.pair.sessionID
 	s.mu.Lock()
@@ -183,7 +195,8 @@ func (s *SessionChecks) reconcile(ctx context.Context, agentID string) {
 
 // check gửi một lô hữu hạn cho Agent Management. Trả false khi RPC hoặc
 // lô kết quả hỏng, giữ nguyên các stream. Chỉ báo đóng khi toàn bộ đáp ứng
-// ghép được với đúng lô đã chụp, trong thời hạn của lời gọi.
+// ghép được với đúng lô đã chụp, trong thời hạn của lời gọi. Phiên còn hiện
+// hành mà có lệnh chờ thì được đánh thức để lấy lệnh, bù cho thông báo bị mất.
 func (s *SessionChecks) check(ctx context.Context, streams []*checkedStream) bool {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -202,6 +215,7 @@ func (s *SessionChecks) check(ctx context.Context, streams []*checkedStream) boo
 		return false
 	}
 	reasons := make(map[*checkedStream]uplink.CloseReason)
+	var waiting []*checkedStream // Phiên còn hiện hành và có lệnh gửi được.
 	for _, check := range resp.GetChecks() {
 		ref := check.GetSession()
 		pair := sessionPair{ref.GetAgentId(), ref.GetSessionId()}
@@ -214,6 +228,8 @@ func (s *SessionChecks) check(ctx context.Context, streams []*checkedStream) boo
 		delete(pending, pair)
 		if reason != uplink.CloseReason_CLOSE_REASON_UNSPECIFIED {
 			reasons[stream] = reason
+		} else if check.GetCommandsWaiting() {
+			waiting = append(waiting, stream) // Cờ chỉ có nghĩa khi phiên còn hiện hành.
 		}
 	}
 	if len(pending) != 0 {
@@ -225,6 +241,9 @@ func (s *SessionChecks) check(ctx context.Context, streams []*checkedStream) boo
 	defer s.mu.Unlock()
 	if ctx.Err() != nil {
 		return false
+	}
+	for _, stream := range waiting {
+		stream.wakeCommands() // Stream đã đóng thì tín hiệu nằm lại kênh, không ai đọc.
 	}
 	for stream, reason := range reasons {
 		if s.active[stream.pair.agentID][stream.pair.sessionID] == stream {
