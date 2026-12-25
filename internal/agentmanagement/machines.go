@@ -221,6 +221,9 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		// Cùng snapshot với lịch sử: khoảng chỉ của bản cài người gọi được xem.
 		err = installationGaps(ctx, tx, out.Installations)
 	}
+	if err == nil && current {
+		out.LastScan, err = lastScanOf(ctx, tx, machine.GetAgentId())
+	}
 	if err != nil || tx.Commit() != nil {
 		return nil, adminUnavailable()
 	}
@@ -518,4 +521,26 @@ func machinePageStart(ctx context.Context, tx *sql.Tx, scope adminScope, filter 
 		return uuid.Nil, nil, adminInvalid()
 	}
 	return id, &hostname, nil
+}
+
+// lastScanOf đọc lần quét gần nhất của bản cài agentID trong ảnh chụp tx. Trả nil
+// khi chưa có báo cáo quét nào; lỗi khi đọc PostgreSQL lỗi.
+func lastScanOf(ctx context.Context, tx *sql.Tx, agentID string) (*am.LastScan, error) {
+	var (
+		finishedAt              sql.NullTime
+		numFiles, numDetections uint64
+		out                     am.LastScan
+	)
+	err := tx.QueryRowContext(ctx, `
+		SELECT finished_at, num_files, num_detections, source, COALESCE(command_id::text, '')
+		FROM agent_last_scan WHERE agent_id = $1`, agentID).
+		Scan(&finishedAt, &numFiles, &numDetections, &out.Source, &out.CommandId)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil // Vắng mặt là một câu trả lời hợp lệ: Console ghi "Chưa có báo cáo quét".
+	}
+	if err != nil {
+		return nil, err
+	}
+	out.FinishedAt, out.NumFiles, out.NumDetections = machineTimestamp(finishedAt), numFiles, numDetections
+	return &out, nil
 }

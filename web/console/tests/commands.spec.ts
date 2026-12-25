@@ -18,7 +18,7 @@ const machine: Machine = {
 const certificate = { serial_hex: "1a2b", not_before: created, not_after: "2030-12-25T00:00:00Z", revoked_at: null };
 const detail: MachineDetail = {
   ...machine, os_version: "Windows 11 Pro", connection_ip: "10.20.30.40", session_opened_at: created, certificate,
-  uninstall_secret_status: "stored", supports_scan: true, installations: [],
+  uninstall_secret_status: "stored", supports_scan: true, last_scan: null, installations: [],
 };
 const command: Command = {
   command_id: "c1a7e0d2-3b54-4f1e-9c86-5a2b7d9e4f10",

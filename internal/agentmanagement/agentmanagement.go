@@ -24,6 +24,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/agentcommandcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/config"
@@ -200,18 +201,24 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
-	commandResults, err := NewCommandResultConsumer(db, CommandConsumerOptions{
-		Brokers: cfg.KafkaBrokers,                 // Cùng Redpanda với agent.status.
-		Topic:   agentcommandcontract.ResultTopic, // Topic provision.sh đã tạo và phân quyền.
-		Group:   agentcommandcontract.ResultGroup, // Tên cố định, có trong ACL.
-		Kafka:   kafkaOpts,                        // TLS và danh tính SCRAM của service.
+	commandConsumer := CommandConsumerOptions{
+		Brokers: cfg.KafkaBrokers, // Cùng Redpanda với agent.status.
+		Kafka:   kafkaOpts,        // TLS và danh tính SCRAM của service.
 		// Consumer dừng song song với gRPC và cũng phải xong trong hạn dừng. Phần
 		// này dương với mọi EDR_SHUTDOWN_TIMEOUT dương.
 		LeaveTimeout: cfg.ShutdownTimeout - cfg.DrainTimeout(),
 		Now:          time.Now, // Đồng hồ ghi vào các mốc của lệnh.
 		Log:          rt.Log,
 		Metrics:      commandMetrics,
-	})
+	}
+	// Topic do provision.sh tạo và phân quyền; tên group cố định, có trong ACL.
+	commandConsumer.Topic, commandConsumer.Group = agentcommandcontract.ResultTopic, agentcommandcontract.ResultGroup
+	commandResults, err := NewCommandResultConsumer(db, commandConsumer)
+	if err != nil {
+		return err
+	}
+	commandConsumer.Topic, commandConsumer.Group = rawcontract.ScanTopic, agentcommandcontract.ScanGroup
+	lastScans, err := NewLastScanConsumer(db, commandConsumer)
 	if err != nil {
 		return err
 	}
@@ -243,6 +250,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	workers.Go(func() {
 		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, rt.Log)
 	})
+	workers.Go(func() { lastScans.Run(workerCtx) })
 	workers.Go(func() {
 		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.
 	})

@@ -12,7 +12,7 @@ import { Button, buttonVariants } from "../components/ui/button";
 import { EmergencyRevocation } from "./emergency-revocation";
 import {
   connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineHostname, machineTime,
-  receiveGapLabels, uninstallSecretLabels, type MachineDetail, type MachineInstallation,
+  receiveGapLabels, scanSourceLabels, uninstallSecretLabels, type MachineDetail, type MachineInstallation,
 } from "./contracts";
 
 // Hiện các cặp nhãn và giá trị của API trong từng mục chi tiết.
@@ -23,6 +23,20 @@ function DetailFields({ fields }: { fields: [string, ReactNode][] }) {
       <dd className="mt-0.5 wrap-anywhere">{value}</dd>
     </div>)}
   </dl>;
+}
+
+// Lần quét gần nhất của Agent hiện hành, theo lệnh, theo lịch hay do Agent bản cũ báo.
+function LastScan({ scan }: { scan: MachineDetail["last_scan"] }) {
+  if (!scan) return <p className="text-sm text-muted-foreground">Chưa có báo cáo quét.</p>;
+  return <>
+    <DetailFields fields={[
+      ["Quét xong", machineTime(scan.finished_at)],
+      ["Nguồn", scanSourceLabels[scan.source]],
+      ["Số tệp đã quét", scan.num_files.toLocaleString("vi-VN")],
+      ["Số phát hiện", scan.num_detections.toLocaleString("vi-VN")],
+    ]} />
+    {scan.command_id && <Link className={buttonVariants({ variant: "outline" })} to={`/commands/${scan.command_id}`}>Mở lệnh quét này</Link>}
+  </>;
 }
 
 // Các trường chứng chỉ có cùng cách hiển thị cho Agent hiện hành và bản cài cũ.
@@ -148,6 +162,10 @@ function DetailContent({ detail, groups, onScan }: {
       ]} />
       {/* IP do Gateway lấy từ đường nối, không phải IP Agent tự khai trong mạng nội bộ. */}
       <p className="text-sm text-muted-foreground">Máy đứng sau NAT thì IP kết nối là IP của NAT.</p>
+    </section>
+    <section>
+      <h3>Lần quét gần nhất</h3>
+      <LastScan scan={detail.last_scan} />
     </section>
     {current && <section>
       <h3>Thu thập sự kiện</h3>
