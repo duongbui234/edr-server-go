@@ -110,17 +110,20 @@ func (s *administrationService) CreateEnrollmentToken(ctx context.Context, req *
 // expiresAt là hạn tuyệt đối từ HTTPS; CLI truyền nil để dùng TTL tương đối.
 // maxUses đến từ yêu cầu đã kiểm, event chứa người thực hiện đã xác minh.
 // Ghi hash và kiểm toán trong một giao dịch, trả bí mật chỉ sau commit.
+// Nhóm không có hoặc đã xoá trả NOT_FOUND và không cấp gì.
 func (s *administrationService) createToken(ctx context.Context, groupID uuid.UUID, expiresAt *time.Time, ttl time.Duration, maxUses int32, event audit.Event) (*am.EnrollmentToken, string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, "", adminUnavailable()
 	}
 	defer func() { _ = tx.Rollback() }()
-	var exists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_group WHERE group_id = $1)`, groupID).Scan(&exists); err != nil {
+	// Giữ nhóm tới lúc commit: bên xoá nhóm đếm token còn hiệu lực sau khi có khoá, nên hoặc thấy token này và từ chối,
+	// hoặc xoá xong trước và ở đây không còn nhóm.
+	live, err := lockLiveGroup(ctx, tx, groupID)
+	if err != nil {
 		return nil, "", adminUnavailable()
 	}
-	if !exists {
+	if !live {
 		return nil, "", adminNotFound()
 	}
 
