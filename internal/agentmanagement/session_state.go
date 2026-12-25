@@ -44,7 +44,9 @@ func observationTime(unixMS int64, now time.Time, rejected prometheus.Counter) s
 // Giữ giờ thấy cũ nếu Hello mới thiếu giờ hợp lệ. Trả lỗi để bên gọi rollback
 // cả cập nhật phiên cũ và lần mở mới.
 // supports đến từ Hello đã đối chiếu; chỉ cấp quyền cho phiên vừa lưu.
-func persistSession(ctx context.Context, tx *sql.Tx, agentID, sessionID uuid.UUID, serial, gatewayID, agentVersion string, now time.Time, observed sql.NullTime, supports bool) error {
+// commandKinds là các loại lệnh Agent khai, đã qua storedCommandKinds; ghi đè khả
+// năng cũ kể cả khi rỗng, để Agent lùi về bản cũ không còn bị gửi lệnh.
+func persistSession(ctx context.Context, tx *sql.Tx, agentID, sessionID uuid.UUID, serial, gatewayID, agentVersion string, now time.Time, observed sql.NullTime, supports bool, commandKinds []int32) error {
 	var lastSeen sql.NullTime
 	err := tx.QueryRowContext(ctx, `
 		UPDATE agent_session
@@ -67,10 +69,10 @@ func persistSession(ctx context.Context, tx *sql.Tx, agentID, sessionID uuid.UUI
 
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE agent SET lifecycle = 'active', agent_version = COALESCE(NULLIF($2, ''), agent_version),
-		    uninstall_secret_supported = uninstall_secret_supported OR $3
+		    uninstall_secret_supported = uninstall_secret_supported OR $3, supported_commands = $4::int[]
 		WHERE agent_id = $1 AND (lifecycle = 'lost' OR (NULLIF($2, '') IS NOT NULL AND agent_version <> $2)
-		                       OR ($3 AND NOT uninstall_secret_supported))`,
-		agentID, agentVersion, supports); err != nil {
+		                       OR ($3 AND NOT uninstall_secret_supported) OR supported_commands <> $4::int[])`,
+		agentID, agentVersion, supports, commandKinds); err != nil {
 		return fmt.Errorf("cập nhật Agent đã mở phiên: %w", err)
 	}
 	return nil

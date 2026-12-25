@@ -175,7 +175,7 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 	defer func() { _ = tx.Rollback() }()
 
 	var osVersion, uninstallStatus, connectionIP string
-	var current bool
+	var current, scannable bool
 	var opened sql.NullTime
 	machine, err := scanMachine(tx.QueryRowContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, a.os_version, a.lifecycle IN ('active', 'lost'), state.session_opened_at,
@@ -183,17 +183,17 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		            WHEN a.uninstall_secret_stored_at IS NOT NULL THEN 'stored'
 		            WHEN a.uninstall_secret_supported THEN 'pending_confirmation'
 		            ELSE 'unsupported' END,
-		       COALESCE(host(a.connection_ip), '')
+		       COALESCE(host(a.connection_ip), ''), `+supportsScan+`
 		FROM machine m
 		JOIN LATERAL (
 			SELECT agent_id, group_id, hostname, os_version, agent_version, lifecycle, connection_ip,
-			       uninstall_secret_supported, uninstall_secret_stored_at, uninstall_secret_lost_at
+			       uninstall_secret_supported, uninstall_secret_stored_at, uninstall_secret_lost_at, supported_commands
 			FROM agent WHERE machine_id = m.machine_id
 			ORDER BY (lifecycle IN ('active', 'lost')) DESC, enrolled_at DESC, agent_id
 			LIMIT 1
 		) a ON true`+machineConnectionJoin+`
 		WHERE m.machine_id = $4`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), id),
-		&osVersion, &current, &opened, &uninstallStatus, &connectionIP)
+		&osVersion, &current, &opened, &uninstallStatus, &connectionIP, &scannable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, adminNotFound()
 	}
@@ -210,6 +210,9 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		out.SessionOpenedAt = machineTimestamp(opened)
 		// Chỉ công bố trạng thái của Agent hiện hành từ cùng ảnh chụp với chi tiết Máy.
 		out.UninstallSecretStatus = uninstallStatus
+		// Khả năng khai ở phiên gần nhất; chứng chỉ thu hồi hay hết hạn thì Console
+		// tự đọc ở trường chứng chỉ để nêu đúng lý do (LLD 9.3 mục 9).
+		out.SupportsScan = scannable
 	} else {
 		machine.AgentId, machine.Connection, machine.Lifecycle, machine.LastSeenAt = "", "", "", nil
 	}

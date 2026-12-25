@@ -21,6 +21,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc"
 
+	"github.com/duongbui234/edr-server-go/internal/contract/agentcommandcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/app"
@@ -65,7 +66,7 @@ type Config struct {
 	UninstallKeyDir     string `env:"EDR_AGENT_MANAGEMENT_UNINSTALL_KEY_DIR,required"`
 	UninstallKeyVersion string `env:"EDR_AGENT_MANAGEMENT_UNINSTALL_KEY_VERSION" envDefault:"v1"`
 	// KafkaBrokers là các địa chỉ Redpanda (phân cách bằng dấu phẩy). Worker
-	// gửi cảnh báo đã commit lên alert và đọc agent.status.
+	// gửi cảnh báo đã commit lên alert, đọc agent.status và agent.cmdresult.
 	KafkaBrokers []string `env:"EDR_AGENT_MANAGEMENT_KAFKA_BROKERS,required" envSeparator:","`
 }
 
@@ -85,15 +86,15 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // Run là phần việc của service, chạy trong khung app.Run.
 //
 // Trình tự: kiểm cấu hình → đọc danh tính mTLS → mở PostgreSQL bằng role
-// runtime → mở Agent CA → dựng producer cảnh báo và consumer agent.status →
-// đăng ký các bộ đếm và số đo (giờ quan sát bị từ chối, quan sát bị bỏ, tin
-// agent.status sai dạng, chặng Agent, bằng chứng thu hồi khẩn cấp, phạm vi
-// chặn, hàng chờ kiểm toán) → mở cổng gRPC nội bộ → chạy các vòng nền (gửi
-// cảnh báo, gửi bản sao kiểm toán lên topic audit, đọc agent.status, phục hồi
-// bằng chứng thu hồi) → đăng ký kiểm tra "postgres" cho /readyz →
-// báo sẵn sàng → chờ tín hiệu dừng → dừng gRPC (chờ lời gọi đang chạy xong)
-// → đóng consumer, producer và database. Compose chạy xong lệnh migrate
-// trước khi khởi động tiến trình phục vụ.
+// runtime → mở Agent CA → dựng producer cảnh báo, consumer agent.status và
+// consumer agent.cmdresult → đăng ký các bộ đếm và số đo (giờ quan sát bị từ
+// chối, quan sát bị bỏ, tin agent.status sai dạng, chặng Agent, bằng chứng thu
+// hồi khẩn cấp, phạm vi chặn, hàng chờ kiểm toán, đường lệnh) → mở cổng gRPC nội
+// bộ → chạy các vòng nền (gửi cảnh báo, gửi bản sao kiểm toán lên topic audit,
+// đọc agent.status, đọc kết quả lệnh, phục hồi bằng chứng thu hồi) → đăng ký
+// kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu dừng → dừng
+// gRPC (chờ lời gọi đang chạy xong) → đóng consumer, producer và database.
+// Compose chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.
 //
 // Tham số:
 //   - ctx:       huỷ khi service phải dừng.
@@ -194,6 +195,26 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	// Kết quả lệnh do Gateway ghi lên agent.cmdresult (LLD 9.3 mục 6.4).
+	commandMetrics, err := NewCommandMetrics(rt.Metrics)
+	if err != nil {
+		return err
+	}
+	commandResults, err := NewCommandResultConsumer(db, CommandConsumerOptions{
+		Brokers: cfg.KafkaBrokers,                 // Cùng Redpanda với agent.status.
+		Topic:   agentcommandcontract.ResultTopic, // Topic provision.sh đã tạo và phân quyền.
+		Group:   agentcommandcontract.ResultGroup, // Tên cố định, có trong ACL.
+		Kafka:   kafkaOpts,                        // TLS và danh tính SCRAM của service.
+		// Consumer dừng song song với gRPC và cũng phải xong trong hạn dừng. Phần
+		// này dương với mọi EDR_SHUTDOWN_TIMEOUT dương.
+		LeaveTimeout: cfg.ShutdownTimeout - cfg.DrainTimeout(),
+		Now:          time.Now, // Đồng hồ ghi vào các mốc của lệnh.
+		Log:          rt.Log,
+		Metrics:      commandMetrics,
+	})
+	if err != nil {
+		return err
+	}
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
@@ -221,6 +242,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	})
 	workers.Go(func() {
 		RunStatusConsumer(workerCtx, db, consumer, time.Now, rejected, skipped, invalidStatus, rt.Log)
+	})
+	workers.Go(func() {
+		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.
 	})
 	workers.Go(func() {
 		runRevocationAuditRecovery(workerCtx, db, recorder)

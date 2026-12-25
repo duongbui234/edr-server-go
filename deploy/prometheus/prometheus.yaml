@@ -60,10 +60,12 @@ scrape_configs:
     metric_relabel_configs:
       # Chỉ giữ năm gauge chặng Agent (bốn số đo và số bản cài có Status
       # quá 90 giây bị bỏ khỏi tổng) và hai số đo phạm vi chặn sau khôi
-      # phục (06.1 Q50 bước 5: số khoảng đang chặn, tuổi khoảng lâu nhất);
-      # các số đo nội bộ khác của service không cần lưu ở đây.
+      # phục (06.1 Q50 bước 5: số khoảng đang chặn, tuổi khoảng lâu nhất), cùng
+      # các số đo đường lệnh (LLD 9.3 mục 11: thời gian Agent nhận lệnh, bản tin
+      # bị bỏ, số lần chờ PostgreSQL); các số đo nội bộ khác của service không cần
+      # lưu ở đây.
       - source_labels: [__name__]
-        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)
+        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)|edr_agent_command_.*
         action: keep
   # Alert Management (LLD 06.19 mục 12): bản ghi hỏng đang chờ, độ trễ nhận,
   # số lần thử lại và các lần lệch vị trí đọc topic alert.

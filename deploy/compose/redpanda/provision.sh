@@ -61,6 +61,11 @@ rpk topic alter-config audit --set retention.ms=604800000 --set segment.ms=86400
 # Topic trạng thái và lệnh của Phase 1, giữ dữ liệu trên volume cũ.
 rpk topic create --if-not-exists --partitions 1 --replicas 1 agent.status
 rpk topic create --if-not-exists --partitions 1 --replicas 1 agent.downlink
+# Kết quả lệnh (LLD 9.3 mục 6.4), key agent_id: Agent Gateway ghi, Agent
+# Management đọc. Giữ 7 ngày và segment 1 ngày như alert, cùng lý do: Agent
+# Management dừng hoặc database được khôi phục trong mức đó vẫn đọc lại được.
+rpk topic create --if-not-exists --partitions 1 --replicas 1 -c retention.ms=604800000 -c segment.ms=86400000 agent.cmdresult
+rpk topic alter-config agent.cmdresult --set retention.ms=604800000 --set segment.ms=86400000
 # Lô sự kiện Gateway ghi trước khi trả Ack (06.1 "Trình tự ghi lô"
 # bước 3), key agent_id, giữ 72 giờ = 259200000 ms (06.4 mục 1;
 # rawcontract.Retention). --if-not-exists không đổi cấu hình của topic
@@ -104,11 +109,13 @@ for producer in agent-gateway agent-management identity-access detection-engine 
   dlq-rewind alert-management event-search; do
   grant "$producer" idempotentwrite --cluster
 done
-grant agent-gateway write --topic agent.status,agent.events.raw,agent.scan
+grant agent-gateway write --topic agent.status,agent.events.raw,agent.scan,agent.cmdresult
 grant agent-gateway read --topic agent.downlink
 grant agent-management write --topic alert,agent.downlink
-grant agent-management read --topic agent.status
-grant agent-management read --group edr-agent-management-presence-v1
+# agent.cmdresult để cập nhật lệnh, agent.scan để biết lần quét gần nhất của
+# Máy (LLD 9.3 mục 6.4). Mỗi topic một group riêng, tách với Event normalize.
+grant agent-management read --topic agent.status,agent.cmdresult,agent.scan
+grant agent-management read --group edr-agent-management-presence-v1,edr-agent-management-cmdresult-v1,edr-agent-management-scan-v1
 grant identity-access write --topic alert
 # Kho gom kiểm toán: chỉ đọc topic audit. Bản ghi của chính Identity & Access
 # vào kho bằng trigger, nên nó không có quyền ghi topic này.

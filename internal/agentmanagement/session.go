@@ -34,8 +34,10 @@ import (
 //   - req: Agent ID và số sê-ri từ chứng chỉ mTLS; định danh bản cài và dữ
 //     liệu quan sát từ Hello; ID tiến trình Gateway từ chính Gateway.
 //
-// Trả session_id, nhóm hiện tại của agent và mốc năm luồng. Lỗi (ErrorInfo
-// domain "agentmanagement.edr"):
+// Khả năng nhận lệnh Agent khai ghi đè khả năng đã lưu (LLD 9.3 mục 6.3).
+//
+// Trả session_id, nhóm hiện tại của agent, mốc năm luồng và có lệnh gửi được hay
+// không. Lỗi (ErrorInfo domain "agentmanagement.edr"):
 //   - PERMISSION_DENIED CERT_REVOKED: chứng chỉ đã bị thu hồi;
 //   - PERMISSION_DENIED UNENROLLED: hồ sơ không khớp, chứng chỉ ngoài thời
 //     hạn, hoặc Agent đã kết thúc;
@@ -162,7 +164,8 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		}
 	}
 	observed := observationTime(req.GetHelloObservedAtUnixMs(), now, s.opts.RejectedObservations)
-	if err := persistSession(ctx, tx, agentID, sessionID, serial, gatewayID, req.GetAgentVersion(), now, observed, req.GetSupportsUninstallSecret()); err != nil {
+	kinds := storedCommandKinds(req.GetSupportedCommands())
+	if err := persistSession(ctx, tx, agentID, sessionID, serial, gatewayID, req.GetAgentVersion(), now, observed, req.GetSupportsUninstallSecret(), kinds); err != nil {
 		s.opts.Log.ErrorContext(ctx, "lưu OpenSession", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}
@@ -172,6 +175,14 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 	received, err := reconcileReceiveCursors(ctx, tx, agentID, sessionID, epoch, reported, now)
 	if err != nil {
 		s.opts.Log.ErrorContext(ctx, "đối chiếu mốc khi mở phiên", "err", err)
+		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	}
+	// Đọc sau khi lưu khả năng mới, trong lúc còn khoá Agent: lệnh tạo trước đó đã
+	// nằm trong kết quả, lệnh tạo sau đó sẽ có thông báo riêng. Hạn của lệnh xét
+	// bằng đồng hồ Agent Management, không bằng now của PostgreSQL (LLD 9.3 mục 5.3).
+	waiting, err := commandsWaiting(ctx, tx, agentID, s.opts.PresenceNow())
+	if err != nil {
+		s.opts.Log.ErrorContext(ctx, "tìm lệnh khi mở phiên", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}
 	if err := tx.Commit(); err != nil {
@@ -185,5 +196,7 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		SessionId: sessionID.String(), // ID mới để Gateway nhận ra đúng lần mở.
 		GroupId:   groupID.String(),   // Nhóm từ hồ sơ cấp phát, dùng cho dữ liệu của phiên.
 		Received:  received,           // Mốc đã commit cùng phiên, Gateway chép vào HelloResult.
+		// Gateway gọi FetchCommands sau HelloResult; vắng thì lệnh chờ tới lần đối chiếu 60 giây.
+		CommandsWaiting: waiting,
 	}, nil
 }
