@@ -90,10 +90,12 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // runtime → mở Agent CA → dựng producer cảnh báo, consumer agent.status và
 // consumer agent.cmdresult → đăng ký các bộ đếm và số đo (giờ quan sát bị từ
 // chối, quan sát bị bỏ, tin agent.status sai dạng, chặng Agent, bằng chứng thu
-// hồi khẩn cấp, phạm vi chặn, hàng chờ kiểm toán, đường lệnh, đường policy) → tự
+// hồi khẩn cấp, phạm vi chặn, hàng chờ kiểm toán, đường lệnh, đường policy, tệp
+// cách ly) → tự
 // sửa cây nhóm và policy đích (lỗi thì chỉ ghi log) → mở cổng gRPC nội bộ → chạy
 // các vòng nền (gửi cảnh báo, gửi bản sao kiểm toán lên topic audit, đọc
-// agent.status, đọc kết quả lệnh, báo policy đổi, đếm Máy theo trạng thái policy,
+// agent.status, đọc kết quả lệnh, đọc báo cáo quét và tệp cách ly, chỉnh ngoại lệ
+// tệp theo kết quả lệnh, báo policy đổi, đếm Máy theo trạng thái policy,
 // phục hồi bằng chứng thu hồi, xoá lịch sử policy quá hạn) → đăng ký
 // kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu dừng → dừng
 // gRPC (chờ lời gọi đang chạy xong) → đóng consumer, producer và database.
@@ -207,6 +209,10 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	if err != nil {
 		return err
 	}
+	quarantineMetrics, err := NewQuarantineMetrics(rt.Metrics)
+	if err != nil {
+		return err
+	}
 	// Báo Agent Gateway sau khi sửa policy hoặc chuyển Máy (LLD 9.3 mục 19 bước 2).
 	policyNotices := NewPolicyNotices(db, producer, time.Now, rt.Log)
 	commandConsumer := CommandConsumerOptions{
@@ -226,6 +232,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return err
 	}
 	commandConsumer.Topic, commandConsumer.Group = rawcontract.ScanTopic, agentcommandcontract.ScanGroup
+	commandConsumer.Quarantine = quarantineMetrics // Consumer này còn giữ danh sách tệp cách ly (LLD 9.4 mục 5).
 	lastScans, err := NewLastScanConsumer(db, commandConsumer)
 	if err != nil {
 		return err
@@ -268,6 +275,9 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 	})
 	workers.Go(func() { lastScans.Run(workerCtx) })
 	workers.Go(func() { NewCommandSweeper(db, time.Now, rt.Log, commandMetrics, commandResults).Run(workerCtx) })
+	workers.Go(func() {
+		NewQuarantineSweeper(db, time.Now, rt.Log, quarantineMetrics, policyNotices).Run(workerCtx)
+	})
 	workers.Go(func() { runPolicyHistoryPurge(workerCtx, db, rt.Log) })
 	workers.Go(func() {
 		commandResults.Run(workerCtx) // Bản tin đang áp dở lúc huỷ được đọc lại ở lần chạy sau.

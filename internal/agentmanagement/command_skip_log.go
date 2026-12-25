@@ -12,8 +12,8 @@ import (
 // trong khoảng này (LLD 9.3 mục 5.2).
 const skipLogWindow = time.Minute
 
-// skipLog gộp log của các bản ghi bị bỏ vì nội dung Agent gửi. Không gộp thì một
-// Agent bị chiếm quyền làm đầy log bằng bản ghi hỏng.
+// skipLog gộp log của các bản ghi bị bỏ vì nội dung Agent gửi: kết quả lệnh, tệp cách
+// ly và bản kê. Không gộp thì một Agent bị chiếm quyền làm đầy log bằng bản ghi hỏng.
 //
 // Chỉ vòng đọc của một consumer gọi nên không có khoá.
 type skipLog struct {
@@ -26,14 +26,14 @@ type skipLog struct {
 // Agent nhân số loại.
 type skipKey struct {
 	agentID string
-	reason  string // Một trong các hằng skip*.
+	reason  string // Một trong các hằng skip* hoặc quarantineSkip*.
 }
 
 // skipGroup là phần chưa ghi log của một nhóm.
 type skipGroup struct {
 	loggedAt  time.Time   // Lúc ghi dòng gần nhất; hết skipLogWindow mới được ghi dòng sau.
 	records   int         // Số bản ghi bị bỏ từ dòng đó.
-	commandID string      // Mã lệnh của bản ghi mới nhất, rỗng khi không phải UUID.
+	commandID string      // Mã lệnh của bản ghi mới nhất, rỗng khi không phải UUID hoặc không phải kết quả lệnh.
 	last      *kgo.Record // Bản ghi mới nhất, chỉ để lấy toạ độ.
 }
 
@@ -46,7 +46,7 @@ func newSkipLog(log *slog.Logger, now func() time.Time) *skipLog {
 //
 // Tham số:
 //   - agentID:   bản cài đã gửi, từ chứng chỉ của phiên.
-//   - reason:    loại, một trong các hằng skip*.
+//   - reason:    loại, một trong các hằng skip* hoặc quarantineSkip*.
 //   - commandID: mã lệnh đã xác nhận là UUID; rỗng khi không phải, để chuỗi tuỳ
 //     ý của Agent không vào log.
 //   - record:    bản ghi Kafka, lấy toạ độ.
@@ -92,6 +92,6 @@ func (l *skipLog) write(ctx context.Context, key skipKey, group *skipGroup) {
 	if group.commandID != "" {
 		attrs = append(attrs, "command_id", group.commandID)
 	}
-	l.log.Log(ctx, level, "bỏ bản ghi kết quả lệnh của Agent", attrs...)
+	l.log.Log(ctx, level, "bỏ bản ghi hỏng của Agent", attrs...) // Trường topic nói đó là kết quả lệnh hay lô quét.
 	group.loggedAt, group.records = l.now(), 0
 }

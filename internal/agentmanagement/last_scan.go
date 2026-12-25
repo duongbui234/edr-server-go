@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,9 +22,13 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
-// NewLastScanConsumer dựng consumer đọc agent.scan để giữ lần quét gần nhất của
-// mỗi bản cài (LLD 9.3 mục 6.4), chưa kết nối. Lần chạy đầu đọc từ đầu topic,
-// nên có ngay lần quét trong 72 giờ trước khi nâng cấp.
+// permanentCardinality là SQLSTATE PostgreSQL trả khi một câu ghi theo lô gặp hai dòng cùng khoá.
+const permanentCardinality = "21000"
+
+// NewLastScanConsumer dựng consumer đọc agent.scan, chưa kết nối. Từ mỗi lô nó giữ
+// lần quét gần nhất của bản cài (LLD 9.3 mục 6.4) và danh sách tệp cách ly (LLD 9.4
+// mục 5). Lần chạy đầu đọc từ đầu topic, nên có ngay lần quét trong 72 giờ trước khi
+// nâng cấp.
 //
 // Tham số:
 //   - db:   pool role runtime của Agent Management.
@@ -31,22 +36,30 @@ import (
 //
 // Trả lỗi như newCommandConsumer.
 func NewLastScanConsumer(db *sql.DB, opts CommandConsumerOptions) (*CommandConsumer, error) {
-	scans := &lastScans{db: db, now: opts.Now, log: opts.Log, metrics: opts.Metrics}
-	return newCommandConsumer(opts, scans.apply, func(context.Context, bool) {})
+	scans := &scanRecords{db: db, now: opts.Now, log: opts.Log, metrics: opts.Metrics, quarantine: opts.Quarantine, skips: newSkipLog(opts.Log, opts.Now)}
+	return newCommandConsumer(opts, scans.apply, scans.skips.flush)
 }
 
-// lastScans cập nhật bảng agent_last_scan từ các lô SCAN.
-type lastScans struct {
-	db      *sql.DB
-	now     func() time.Time // Đồng hồ Agent Management.
-	log     *slog.Logger
-	metrics *CommandMetrics
+// scanRecords áp các lô SCAN vào bảng agent_last_scan và các bảng tệp cách ly.
+type scanRecords struct {
+	db         *sql.DB
+	now        func() time.Time // Đồng hồ Agent Management.
+	log        *slog.Logger
+	metrics    *CommandMetrics    // Đếm lô bị bỏ, cùng số đo với agent.cmdresult.
+	quarantine *QuarantineMetrics // Đếm mục cách ly bị bỏ; nil thì không đếm.
+	skips      *skipLog           // Gộp log của mục cách ly bị bỏ do Agent gửi sai.
+}
+
+// scanBatch là một lô SCAN đã giải mã, đúng luồng và đúng phiên bản.
+type scanBatch struct {
+	agentID    uuid.UUID            // Từ envelope do Gateway điền, không phải Agent tự khai.
+	receivedAt time.Time            // Giờ giữ chỗ lô, chung cho mọi bản ghi.
+	firstSeq   int64                // Số thứ tự trên luồng SCAN của bản ghi đầu; các bản ghi sau tăng dần từng số.
+	records    []*scanv1.ScanItemV1 // Theo đúng thứ tự Agent xếp.
 }
 
 // scanSummary là một báo cáo quét đã kiểm, sẵn sàng ghi.
 type scanSummary struct {
-	agentID       uuid.UUID     // Từ envelope do Gateway điền, không phải Agent tự khai.
-	receivedAt    time.Time     // Giờ giữ chỗ lô.
 	recordSeq     int64         // Số bản ghi trên luồng SCAN.
 	finishedAt    time.Time     // Giờ quét xong theo Máy, đã kẹp.
 	numFiles      int64         // Số tệp đã quét.
@@ -55,15 +68,15 @@ type scanSummary struct {
 	commandID     uuid.NullUUID // Lệnh Agent nói đã gây ra lần quét; chưa kiểm chủ.
 }
 
-// apply cập nhật lần quét gần nhất từ một lô của agent.scan. Sự kiện cách ly và
-// can thiệp trong lô bị bỏ qua: chúng thuộc Event normalize.
+// apply áp một lô của agent.scan. Sự kiện can thiệp trong lô bị bỏ qua: nó thuộc
+// Event normalize.
 //
 // Trả nil khi đã ghi, không có gì để ghi, hoặc lô hỏng đã được đếm; trả lỗi khi
 // PostgreSQL tạm thời không ghi được và nên thử lại.
-func (s *lastScans) apply(ctx context.Context, record *kgo.Record) error {
-	summary, found, err := newestScan(record.Value, s.now())
+func (s *scanRecords) apply(ctx context.Context, record *kgo.Record) error {
+	batch, err := readScanBatch(record.Value)
 	code := recordcontract.ErrorInvalidPayload
-	if err == nil && found && string(record.Key) != summary.agentID.String() {
+	if err == nil && string(record.Key) != batch.agentID.String() {
 		code, err = recordcontract.ErrorInvalidKey, errors.New("key khác agent_id")
 	}
 	if err != nil {
@@ -71,13 +84,80 @@ func (s *lastScans) apply(ctx context.Context, record *kgo.Record) error {
 		s.skip(ctx, record, code, err)
 		return nil
 	}
-	if !found {
+	skipped, err := s.store(ctx, batch)
+	if err != nil && permanentScanError(err) {
+		// Giao dịch đã quay lui nên mục cách ly trong lô mất theo. Ghi dấu thiếu bằng câu riêng, trước khi đếm: câu này
+		// hỏng tạm thời thì cả lô được thử lại, và số đo không được đếm hai lần.
+		if batch.touchesQuarantine() {
+			if err := markQuarantineIncomplete(ctx, s.db, batch.agentID, false); err != nil && !permanentScanError(err) {
+				return err
+			}
+			s.quarantine.skip(quarantineSkipRejected)
+		}
+		// Thường là bản cài không còn trong database sau khi khôi phục (23503). Chỉ ghi SQLSTATE vì thông điệp của
+		// PostgreSQL có thể kèm giá trị Agent gửi.
+		var pgErr *pgconn.PgError
+		_ = errors.As(err, &pgErr) // permanentScanError đã xác nhận đây là PgError.
+		s.skip(ctx, record, skipInvalid, fmt.Errorf("PostgreSQL từ chối, SQLSTATE %s", pgErr.Code))
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	for _, reason := range skipped {
+		s.quarantine.skip(reason)
+		s.skips.add(ctx, batch.agentID.String(), reason, "", record)
+	}
+	return nil
+}
+
+// permanentScanError như permanentError, cộng 21000: hai dòng cùng khoá trong một câu ghi theo lô thì lần nào cũng hỏng.
+// Bước kiểm mã tăng dần của bản kê đã chặn ca này; đây là chốt cuối để một chỗ sót không giữ cả partition (LLD 9.4 mục
+// 5.3, ngoại lệ thứ bảy ở CODING_STANDARDS.md).
+func permanentScanError(err error) bool {
+	var pgErr *pgconn.PgError
+	return permanentError(err) || errors.As(err, &pgErr) && pgErr.Code == permanentCardinality
+}
+
+// store ghi lần quét gần nhất và mọi bản ghi cách ly của lô theo đúng thứ tự, trong một giao dịch. Một nửa lô được ghi thì
+// lần đọc lại sau khi dịch vụ chết vẫn ra đúng, nhưng dấu thiếu có thể lệch với các mục.
+//
+// Trả lý do của từng mục cách ly bị bỏ, để đếm sau khi đã commit. Lô không có gì để ghi thì không mở giao dịch. Lỗi là
+// lỗi database, khi đó không gì được ghi.
+func (s *scanRecords) store(ctx context.Context, batch scanBatch) (skipped []string, err error) {
+	now := s.now()
+	summary, found := newestScan(batch, now)
+	if !found && !batch.touchesQuarantine() {
+		return nil, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("mở giao dịch áp lô quét: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if found {
+		if err := saveLastScan(ctx, tx, batch, summary); err != nil {
+			return nil, err
+		}
+	}
+	writer := &quarantineWriter{tx: tx, agentID: batch.agentID, receivedAt: batch.receivedAt, now: now}
+	for i, record := range batch.records {
+		if err := writer.apply(ctx, record, batch.firstSeq+int64(i)); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit lô quét: %w", err)
+	}
+	return writer.skipped, nil
+}
+
+// saveLastScan cập nhật lần quét gần nhất của bản cài. Dòng đang có mà mới hơn thì giữ nguyên: bản trùng, bản muộn hay
+// bản do DLQ phát lại không đổi gì. Trả lỗi database.
+func saveLastScan(ctx context.Context, tx *sql.Tx, batch scanBatch, summary scanSummary) error {
 	// Mã lệnh chỉ được giữ khi lệnh thuộc đúng bản cài đã gửi; nếu không trang
-	// Máy sẽ dẫn sang lệnh của Máy khác. Dòng đang có mà mới hơn thì giữ nguyên:
-	// bản trùng, bản muộn hay bản do DLQ phát lại không đổi gì.
-	_, err = s.db.ExecContext(ctx, `
+	// Máy sẽ dẫn sang lệnh của Máy khác.
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO agent_last_scan AS l
 			(agent_id, received_at, record_seq, finished_at, num_files, num_detections, source, command_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7,
@@ -87,77 +167,88 @@ func (s *lastScans) apply(ctx context.Context, record *kgo.Record) error {
 		    num_files = EXCLUDED.num_files, num_detections = EXCLUDED.num_detections,
 		    source = EXCLUDED.source, command_id = EXCLUDED.command_id
 		WHERE (l.received_at, l.record_seq) < (EXCLUDED.received_at, EXCLUDED.record_seq)`,
-		summary.agentID, summary.receivedAt, summary.recordSeq, summary.finishedAt,
-		summary.numFiles, summary.numDetections, summary.source, summary.commandID)
-	if err != nil && permanentError(err) {
-		// Thường là bản cài không còn trong database sau khi khôi phục (23503).
-		var pgErr *pgconn.PgError
-		_ = errors.As(err, &pgErr) // permanentError đã xác nhận đây là PgError.
-		s.skip(ctx, record, skipInvalid, fmt.Errorf("PostgreSQL từ chối, SQLSTATE %s", pgErr.Code))
-		return nil
-	}
-	if err != nil {
+		batch.agentID, batch.receivedAt, summary.recordSeq, summary.finishedAt,
+		summary.numFiles, summary.numDetections, summary.source, summary.commandID); err != nil {
 		return fmt.Errorf("ghi lần quét gần nhất: %w", err)
 	}
 	return nil
 }
 
 // skip đếm và ghi log một lô bị bỏ, kèm toạ độ để tìm lại.
-func (s *lastScans) skip(ctx context.Context, record *kgo.Record, reason string, err error) {
+func (s *scanRecords) skip(ctx context.Context, record *kgo.Record, reason string, err error) {
 	s.metrics.skipped.WithLabelValues(record.Topic, reason).Inc()
-	s.log.WarnContext(ctx, "bỏ lô quét khi tìm lần quét gần nhất", "error_code", reason,
+	s.log.WarnContext(ctx, "bỏ lô quét", "error_code", reason,
 		"topic", record.Topic, "partition", record.Partition, "offset", record.Offset, "err", err)
+}
+
+// readScanBatch giải mã một bản tin của agent.scan. value là byte RawUplinkBatch.
+//
+// Nhận payload_version 1 (báo cáo quét, sự kiện) và 2 (bản kê cách ly); cả hai cùng khuôn ScanBatchV1. Trả lỗi khi lô
+// không giải mã được, sai luồng, sai phiên bản hoặc thiếu định danh; đọc lại không khác.
+func readScanBatch(value []byte) (scanBatch, error) {
+	var envelope rawv1.RawUplinkBatch
+	if err := proto.Unmarshal(value, &envelope); err != nil {
+		return scanBatch{}, fmt.Errorf("giải mã envelope: %w", err)
+	}
+	batch := envelope.GetBatch()
+	version := batch.GetPayloadVersion()
+	if batch.GetStream() != uplink.Stream_STREAM_SCAN || version != uplinkcontract.ScanPayloadV1 && version != uplinkcontract.ScanPayloadV2 {
+		return scanBatch{}, errors.New("không phải lô SCAN phiên bản 1 hoặc 2")
+	}
+	agentID, err := uuid.Parse(envelope.GetAgentId())
+	if err != nil {
+		return scanBatch{}, errors.New("agent_id sai dạng")
+	}
+	if envelope.GetFirstReceivedTimeUnixMs() <= 0 || batch.GetFirstSeq() < 1 {
+		return scanBatch{}, errors.New("thiếu giờ nhận hoặc số bản ghi")
+	}
+	var items scanv1.ScanBatchV1
+	if err := proto.Unmarshal(batch.GetPayload(), &items); err != nil {
+		return scanBatch{}, fmt.Errorf("giải mã lô SCAN: %w", err)
+	}
+	return scanBatch{
+		agentID: agentID, receivedAt: time.UnixMilli(envelope.GetFirstReceivedTimeUnixMs()).UTC(),
+		firstSeq: batch.GetFirstSeq(), records: items.GetEvents(),
+	}, nil
+}
+
+// touchesQuarantine báo lô có sự kiện cách ly hoặc bản kê, tức có thể đổi danh sách tệp cách ly.
+func (b scanBatch) touchesQuarantine() bool {
+	return slices.ContainsFunc(b.records, func(record *scanv1.ScanItemV1) bool {
+		return record.GetQuarantineEvent() != nil || record.GetQuarantineInventory() != nil
+	})
 }
 
 // newestScan tìm báo cáo quét cuối cùng trong một lô. Các bản ghi trong lô có
 // cùng giờ nhận và số tăng dần, nên báo cáo cuối luôn là báo cáo mới nhất.
 //
 // Tham số:
-//   - value: byte RawUplinkBatch.
+//   - batch: lô đã giải mã.
 //   - now:   giờ Agent Management, để kẹp giờ quét xong khi đồng hồ PostgreSQL
 //     (nơi ghi giờ nhận) chạy nhanh hơn.
 //
-// Trả found = false khi lô không có báo cáo quét. Lỗi khi lô không giải mã được,
-// sai luồng, sai phiên bản hoặc thiếu định danh; đọc lại không khác.
-func newestScan(value []byte, now time.Time) (summary scanSummary, found bool, err error) {
-	var envelope rawv1.RawUplinkBatch
-	if err := proto.Unmarshal(value, &envelope); err != nil {
-		return summary, false, fmt.Errorf("giải mã envelope: %w", err)
-	}
-	batch := envelope.GetBatch()
-	if batch.GetStream() != uplink.Stream_STREAM_SCAN || batch.GetPayloadVersion() != uplinkcontract.ScanPayloadV1 {
-		return summary, false, errors.New("không phải lô SCAN phiên bản 1")
-	}
-	if summary.agentID, err = uuid.Parse(envelope.GetAgentId()); err != nil {
-		return summary, false, errors.New("agent_id sai dạng")
-	}
-	if envelope.GetFirstReceivedTimeUnixMs() <= 0 || batch.GetFirstSeq() < 1 {
-		return summary, false, errors.New("thiếu giờ nhận hoặc số bản ghi")
-	}
-	var items scanv1.ScanBatchV1
-	if err := proto.Unmarshal(batch.GetPayload(), &items); err != nil {
-		return summary, false, fmt.Errorf("giải mã lô SCAN: %w", err)
-	}
-	for i, item := range items.GetEvents() {
+// Trả found = false khi lô không có báo cáo quét.
+func newestScan(batch scanBatch, now time.Time) (summary scanSummary, found bool) {
+	for i, item := range slices.Backward(batch.records) {
 		report := item.GetScanReport()
 		if report == nil {
 			continue
 		}
-		found = true
-		summary.recordSeq = batch.GetFirstSeq() + int64(i)
-		summary.receivedAt = time.UnixMilli(envelope.GetFirstReceivedTimeUnixMs()).UTC()
-		summary.finishedAt = scanFinishedAt(item.GetEventTimeUnixMs(), summary.receivedAt, now)
-		summary.numFiles, summary.numDetections = int64(report.GetNumFiles()), int64(report.GetNumDetections())
-		summary.source = scanSourceName(report.GetSource())
-		summary.commandID = uuid.NullUUID{} // Mã của báo cáo trước trong lô không được dính sang.
+		summary = scanSummary{
+			recordSeq:  batch.firstSeq + int64(i),
+			finishedAt: scanFinishedAt(item.GetEventTimeUnixMs(), batch.receivedAt, now),
+			numFiles:   int64(report.GetNumFiles()), numDetections: int64(report.GetNumDetections()),
+			source: scanSourceName(report.GetSource()),
+		}
 		if id, ok := parseCommandID(report.GetCommandId()); ok && summary.source == contract.ScanSourceCommand {
 			summary.commandID = uuid.NullUUID{UUID: id, Valid: true}
 		}
+		return summary, true
 	}
-	return summary, found, nil
+	return scanSummary{}, false
 }
 
-// scanFinishedAt trả giờ quét xong để hiển thị: giờ Máy, không muộn hơn lúc
+// scanFinishedAt trả giờ quét xong, hoặc giờ cách ly, để hiển thị: giờ Máy, không muộn hơn lúc
 // server nhận. Agent không báo giờ thì lấy lúc nhận, để không hiện năm 1970.
 func scanFinishedAt(eventTimeMs int64, receivedAt, now time.Time) time.Time {
 	latest := receivedAt

@@ -31,6 +31,8 @@ type CommandConsumerOptions struct {
 	Now          func() time.Time // Đồng hồ Agent Management, ghi vào các mốc của lệnh.
 	Log          *slog.Logger     // Log vận hành.
 	Metrics      *CommandMetrics  // Số đo dùng chung của đường lệnh.
+	// Quarantine đếm mục cách ly bị bỏ. Chỉ consumer agent.scan dùng; nil thì không đếm.
+	Quarantine *QuarantineMetrics
 }
 
 // CommandConsumer đọc một topic và đưa từng bản tin cho apply. Offset chỉ được

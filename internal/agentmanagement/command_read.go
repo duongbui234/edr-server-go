@@ -21,11 +21,16 @@ import (
 )
 
 // commandColumns là các cột của hồ sơ lệnh, theo thứ tự scanCommand đọc. Tên Máy
-// và nhóm lấy ở bản cài hiện tại (Đ6), nên lệnh cũ đi theo Máy khi chuyển nhóm.
+// và nhóm lấy ở bản cài hiện tại (Đ6), nên lệnh cũ đi theo Máy khi chuyển nhóm. Câu
+// dùng nó phải đọc từ commandSource.
 const commandColumns = `cmd.command_id, cmd.batch_id, cmd.kind, cmd.scan_mode, cmd.state, cmd.agent_id, a.machine_id, a.hostname, a.group_id,
 	cmd.created_by_name, cmd.created_at, cmd.expires_at, cmd.sent_at, cmd.received_at, cmd.started_at, cmd.finished_at,
 	cmd.ended_at, cmd.last_activity_at, cmd.scan_id, cmd.num_files, cmd.num_detections, cmd.reason, cmd.detail,
-	cmd.cancel_reason, cmd.cancelled_by_name, cmd.alert_id`
+	cmd.cancel_reason, cmd.cancelled_by_name, cmd.alert_id, COALESCE(cmd.item_id, ''), COALESCE(x.file_name, ''), COALESCE(x.path, ''), x.sha256`
+
+// commandSource nối lệnh với bản cài nhận nó, và với ngoại lệ tệp khi là lệnh khôi phục:
+// tên, chỗ cũ và mã băm lúc tạo lệnh nằm ở đó, còn nguyên sau khi tệp rời khu cách ly.
+const commandSource = `agent_command cmd JOIN agent a USING (agent_id) LEFT JOIN agent_file_exception x ON x.command_id = cmd.command_id`
 
 // commandFilter là bộ lọc của trang Lệnh sau khi kiểm và chuẩn hoá. Trường rỗng
 // là không lọc. Trường viết hoa để JSON của nó làm dấu cho cursor.
@@ -34,6 +39,7 @@ type commandFilter struct {
 	GroupID   uuid.NullUUID // Nhóm đã chọn, đã kiểm nằm trong phạm vi. Lọc theo nhóm hiện tại của Máy, gồm nhóm con (mục 23.4).
 	BatchID   uuid.NullUUID // Các lệnh cùng một đợt.
 	States    []string      // Đã sắp xếp và bỏ trùng, khác nil.
+	Kinds     []string      // Loại lệnh, đã sắp xếp và bỏ trùng; luôn có ít nhất một.
 	Author    string        // Đúng tên đăng nhập của người tạo.
 	From, To  *time.Time    // Giờ tạo, gồm From, không gồm To.
 	AlertID   []byte        // Các lệnh tạo từ một cảnh báo.
@@ -78,7 +84,7 @@ func (s *commandService) ListCommands(ctx context.Context, req *am.ListCommandsR
 	// #nosec G202 -- chỉ ghép hằng và số thứ tự tham số, không ghép giá trị nào.
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+commandColumns+`
-		FROM agent_command cmd JOIN agent a USING (agent_id)
+		FROM `+commandSource+`
 		WHERE ($1 OR a.group_id = ANY($2::uuid[]))
 		  AND ($3::uuid IS NULL OR a.machine_id = $3)
 		  AND ($4::uuid IS NULL OR a.group_id IN (`+groupsUnder(4)+`))
@@ -89,9 +95,10 @@ func (s *commandService) ListCommands(ctx context.Context, req *am.ListCommandsR
 		  AND ($9::timestamptz IS NULL OR cmd.created_at < $9)
 		  AND ($10::bytea IS NULL OR cmd.alert_id = $10)
 		  AND ($11::timestamptz IS NULL OR (cmd.created_at, cmd.command_id) < ($11, $12::uuid))
+		  AND cmd.kind = ANY($14::text[])
 		ORDER BY cmd.created_at DESC, cmd.command_id DESC
 		LIMIT $13`, scope.all, scope.groups, filter.MachineID, group, filter.BatchID, filter.States, filter.Author,
-		filter.From, filter.To, filter.AlertID, after.pageStart(), after.ID, limit+1)
+		filter.From, filter.To, filter.AlertID, after.pageStart(), after.ID, limit+1, filter.Kinds)
 	if err != nil {
 		return nil, s.unavailable(ctx, "đọc danh sách lệnh", err)
 	}
@@ -132,7 +139,7 @@ func (s *commandService) GetCommand(ctx context.Context, req *am.GetCommandReque
 	}
 	command, err := scanCommand(s.db.QueryRowContext(ctx, `
 		SELECT `+commandColumns+`
-		FROM agent_command cmd JOIN agent a USING (agent_id)
+		FROM `+commandSource+`
 		WHERE cmd.command_id = $1 AND ($2 OR a.group_id = ANY($3::uuid[]))`, id, scope.all, scope.groups))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, s.refuseRead(ctx, event, id.String(), commandAuditDetails{}, iam.NotFound, adminNotFound())
@@ -206,6 +213,21 @@ func checkCommandFilter(req *am.ListCommandsRequest) (commandFilter, error) {
 		}
 	}
 	slices.Sort(filter.States) // Cùng bộ lọc viết khác thứ tự vẫn dùng chung cursor.
+	// Không nói loại nào thì chỉ lấy lệnh quét: API Gateway bản cũ không biết trường này, và không đọc được lệnh khôi phục
+	// (LLD 9.4 mục 8.3).
+	filter.Kinds = []string{contract.CommandKindScan}
+	if len(req.GetKinds()) > 0 {
+		filter.Kinds = nil
+	}
+	for _, kind := range req.GetKinds() {
+		if kind != contract.CommandKindScan && kind != contract.CommandKindRestore {
+			return commandFilter{}, adminInvalid()
+		}
+		if !slices.Contains(filter.Kinds, kind) {
+			filter.Kinds = append(filter.Kinds, kind)
+		}
+	}
+	slices.Sort(filter.Kinds)
 	for _, bound := range []struct {
 		value *timestamppb.Timestamp
 		into  **time.Time
@@ -249,11 +271,16 @@ func scanCommand(row interface{ Scan(...any) error }) (*am.AgentCommand, error) 
 	var sent, received, started, finished, ended sql.NullTime
 	var files, detections sql.NullInt64
 	var scanID, reason, detail, cancelReason, cancelledBy sql.NullString
+	restore := &am.RestoreTarget{}
 	if err := row.Scan(&command.CommandId, &command.BatchId, &command.Kind, &command.ScanMode, &command.State, &command.AgentId,
 		&command.MachineId, &command.Hostname, &command.GroupId, &command.CreatedByName, &created, &expires,
 		&sent, &received, &started, &finished, &ended, &activity, &scanID, &files, &detections, &reason, &detail,
-		&cancelReason, &cancelledBy, &command.AlertId); err != nil {
+		&cancelReason, &cancelledBy, &command.AlertId, &restore.ItemId, &restore.FileName, &restore.Path, &restore.Sha256); err != nil {
 		return nil, err
+	}
+	if command.GetKind() == contract.CommandKindRestore {
+		// Bảng ghi scan_mode của lệnh khôi phục là quick chỉ để bản cũ đọc được; ra ngoài thì để trống.
+		command.Restore, command.ScanMode = restore, ""
 	}
 	command.CreatedAt, command.ExpiresAt = timestamppb.New(created), timestamppb.New(expires)
 	command.LastActivityAt = timestamppb.New(activity)
