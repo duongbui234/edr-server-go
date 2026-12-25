@@ -537,7 +537,7 @@ const sampleEvent = (n: number, expires_at = "2027-01-23T02:00:00.000Z") => ({
   event_id: String(n).padStart(64, "0"), agent_id: agentID, time: "2026-12-23T02:00:00.000Z", expires_at, disposition_id: null,
 });
 const sourceEvent = (n: number, state: "readable" | "expired" | "unreadable") => ({
-  ...sampleEvent(n), state,
+  ...sampleEvent(n), state, quarantine_item_id: null,
   event: state !== "readable" ? null : {
     event_id: sampleEvent(n).event_id, agent_id: agentID, hostname: "KT-05", class_uid: 3002, status_id: 2, ocsf_version: "1.4.0",
     time: "2026-12-23T02:00:00.000Z", received_at: "2026-12-23T02:00:01.000Z", ingest_time: "2026-12-23T02:00:02.000Z",

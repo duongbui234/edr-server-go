@@ -7,7 +7,7 @@ import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
 import { Button, buttonVariants } from "../components/ui/button";
 import {
-  eventClasses, eventDetailPath, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventSearchSchema, eventStatuses,
+  appBlock, eventClasses, eventDetailPath, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventSearchSchema, eventStatusText,
   processTreePath, ruleQueryFromSearch, searchBody, slowIngest,
   type EventItem,
 } from "../events/contracts";
@@ -18,6 +18,7 @@ import { eventPID } from "../events/process-tree";
 import { ProcessTreeView } from "../events/process-tree-view";
 import { rangeSeconds, savedFilters, type SavedQuery } from "../events/saved";
 import { SavedQueries, SavedQueryDialog, useCanSaveQueries, type SavedAction } from "../events/saved-queries";
+import { kindLabels } from "../groups/list-policy";
 import { treeOutageMessage, useTreeOutage } from "../groups/use-tree-outage";
 import { machineTime } from "../machines/contracts";
 import { useSessionActivity } from "../auth/activity";
@@ -28,7 +29,7 @@ function eventFields(item: EventItem): [string, ReactNode][] {
   return [
     ["Tên Máy lúc nhận", eventHostname(item.hostname)],
     ["Loại", eventClasses[item.class_uid] ?? `OCSF ${item.class_uid}`],
-    ["Kết quả", eventStatuses[item.status_id] ?? item.status_id],
+    ["Kết quả", eventStatusText(item)],
     ["Giờ phát sinh", machineTime(item.time)],
     ["Giờ nhận", machineTime(item.received_at)],
     ["Giờ ghi kho", <>{machineTime(item.ingest_time)}{slowIngest(item.received_at, item.ingest_time) &&
@@ -174,6 +175,16 @@ function EventList() {
   </section>;
 }
 
+// Mục chặn ứng dụng đã khớp, chỉ có ở lần chạy bị chặn. Giá trị do Agent gửi nên chỉ hiện như chữ.
+function BlockedLaunch({ ocsf }: { ocsf: Record<string, unknown> }) {
+  const block = appBlock(ocsf);
+  return block && <section aria-labelledby="event-block" className="space-y-1.5">
+    <h2 id="event-block" className="text-base font-semibold">Chặn ứng dụng</h2>
+    <p className="text-sm wrap-anywhere">Chương trình đã bị chặn, không chạy. Khớp mục chặn {kindLabels[block.kind]} <code>{block.value}</code>.</p>
+    <p className="text-sm">Số lần thử trong sự kiện này: {block.attempts.toLocaleString("vi-VN")}.</p>
+  </section>;
+}
+
 // Đọc trực tiếp đường chi tiết theo ID để backend kiểm quyền kể cả khi mở
 // từ URL hoặc vừa đổi phạm vi. Chỉ JSON đã chiếu được kết xuất dưới dạng chữ.
 function EventDetail({ eventID }: { eventID: string }) {
@@ -212,6 +223,7 @@ function EventDetail({ eventID }: { eventID: string }) {
           <Link className={buttonVariants({ variant: "outline" })} to={processTreePath(eventID, detail.data.time, filters)}>
             Cây tiến trình
           </Link>}
+        <BlockedLaunch ocsf={detail.data.ocsf} />
         <section aria-labelledby="event-rules" className="space-y-2">
           <h2 id="event-rules" className="text-base font-semibold">Luật đã khớp</h2>
           {detail.data.matched_rules === null ? <p className="text-sm">Chưa đọc được các luật đã khớp.</p>

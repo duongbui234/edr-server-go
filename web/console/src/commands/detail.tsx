@@ -25,19 +25,24 @@ const reported = (value: number | null) => value === null ? "Agent không báo" 
 function CommandRecord({ command }: { command: Command }) {
   const reason = commandReason(command);
   const stopped = command.state === "failed" || command.state === "interrupted";
-  const counted = command.state === "succeeded" || command.num_files !== null || command.num_detections !== null;
+  // Lệnh khôi phục không quét gì nên không có số đếm.
+  const counted = !command.restore && (command.state === "succeeded" || command.num_files !== null || command.num_detections !== null);
   const last = machineTime(command.last_activity_at);
+  const { restore } = command;
   const fields: [string, ReactNode][] = [
     ["Máy", <Link className={linkClass} to={`/machines?${new URLSearchParams({ machine_id: command.machine_id })}`}>
       {machineHostname(command.hostname ?? "")}</Link>],
-    ["Kiểu quét", scanModeLabels[command.scan_mode]],
+    // Tên tệp và đường dẫn do Agent gửi, chỉ hiện như chữ thường.
+    ...(restore ? [["Tệp cần khôi phục", restore.file_name], ["Chỗ cũ", restore.path ?? "Agent không gửi"],
+      ["SHA-256", restore.sha256 ? <code>{restore.sha256}</code> : "Không có"]] as [string, ReactNode][]
+      : [["Kiểu quét", command.scan_mode ? scanModeLabels[command.scan_mode] : "Không rõ"]] as [string, ReactNode][]),
     ["Người tạo", command.created_by_name],
     ["Tạo lúc", machineTime(command.created_at)],
     ["Hạn", machineTime(command.expires_at)],
     ["Gửi lần đầu", machineTime(command.sent_at)],
     ["Agent nhận", machineTime(command.received_at)],
-    ["Bắt đầu quét", machineTime(command.started_at)],
-    [stopped ? "Dừng lúc" : "Quét xong", machineTime(command.finished_at)],
+    [restore ? "Bắt đầu khôi phục" : "Bắt đầu quét", machineTime(command.started_at)],
+    [stopped ? "Dừng lúc" : restore ? "Khôi phục xong" : "Quét xong", machineTime(command.finished_at)],
   ];
   // Lệnh hết hạn, bị huỷ hay không rõ kết quả thì đây là mốc kết thúc duy nhất.
   if (command.ended_at) fields.push(["Server ghi kết thúc", machineTime(command.ended_at)]);
@@ -75,7 +80,7 @@ function CommandRecord({ command }: { command: Command }) {
 // hỏi một mã không thấy được, server ghi một dòng kiểm toán.
 export function CommandDetail({ commandID }: { commandID: string }) {
   const { request } = useAuth();
-  // state.existing do hộp thoại Quét đặt khi đưa người dùng tới lệnh đang có. search là bộ lọc của danh sách vừa rời.
+  // state.existing do hộp thoại Quét và hộp khôi phục đặt khi đưa người dùng tới lệnh đang có. search là bộ lọc của danh sách vừa rời.
   const { state, search } = useLocation();
   const [openedAt] = useState(() => Date.now());
   const valid = commandIDSchema.safeParse(commandID).success;

@@ -24,6 +24,7 @@ import { EnrollmentRequests } from "../machines/enrollment-requests";
 import { stillMarked, type MachineToMove, type MovedMachine } from "../machines/move";
 import { MoveDialog, useCanMoveMachines } from "../machines/move-dialog";
 import { PolicyBadge } from "../machines/policy";
+import { RestoreDialog, type RestoreTarget } from "../quarantine/restore-dialog";
 
 const emptyFilters = { q: "", group_id: "", connection: "", lifecycle: "", policy_state: "", policy_slow: "" };
 type Filters = typeof emptyFilters;
@@ -86,6 +87,8 @@ export function MachinesPage() {
     client.setQueryDefaults(["machines", "detail"], refresh);
     client.setQueryDefaults(["machines", "commands"], refresh);
     client.setQueryDefaults(["machines", "group-policy"], refresh);
+    client.setQueryDefaults(["machines", "quarantine"], refresh);
+    client.setQueryDefaults(["machines", "file-exceptions"], refresh);
     // "Lần ghi kho cuối" không theo nhịp: mỗi lần tải là một lượt đọc kho của Event Search, chiếm
     // ngân sách truy vấn của người dùng và ghi kiểm toán. Chỉ tải khi mở chi tiết và khi bấm "Làm mới".
     return client;
@@ -117,6 +120,7 @@ function MachineList() {
   // Các Máy của hộp thoại Quét đang mở, null là đóng. Giữ ở đây chứ không ở ngăn chi tiết: danh sách tải lại có thể
   // đóng ngăn, mà hộp giữ lựa chọn, lỗi vừa nhận và mã đợt để gửi lại không tạo thêm lệnh.
   const [scanning, setScanning] = useState<ScanMachine[] | null>(null);
+  const [restoring, setRestoring] = useState<RestoreTarget | null>(null); // Tệp của hộp khôi phục đang mở, giữ ở đây vì cùng lý do.
   const [moving, setMoving] = useState<MachineToMove[] | null>(null); // Các Máy của hộp thoại Chuyển nhóm đang mở, null là đóng.
   // Các Máy đã đánh dấu để quét hoặc chuyển nhóm, theo ID Máy. Giữ khi tải thêm, đổi bộ lọc hay danh sách tải lại, để gom
   // được Máy từ nhiều lần tìm; bản cài và nhóm ở đây là của lần cuối thấy Máy trong danh sách.
@@ -240,7 +244,7 @@ function MachineList() {
         setActivityError(apiErrorMessage(error));
       }
     }
-    const views = ["list", "detail", "commands", "last-ingest", "group-policy"];
+    const views = ["list", "detail", "commands", "last-ingest", "group-policy", "quarantine", "file-exceptions"];
     await Promise.all([
       queryClient.refetchQueries({
         queryKey: ["machines"], type: "active", predicate: ({ queryKey: [, view] }) => views.includes(String(view)),
@@ -273,11 +277,12 @@ function MachineList() {
     openMachine("");
   }
 
-  // Đóng hộp thoại Quét hoặc Chuyển nhóm. Trình duyệt trả tiêu điểm về nút đã mở hộp; nút đó đã mất hoặc đã tắt thì đưa
+  // Đóng hộp thoại Quét, Khôi phục hoặc Chuyển nhóm. Trình duyệt trả tiêu điểm về nút đã mở hộp; nút đó đã mất hoặc đã tắt thì đưa
   // về bảng. flushSync gỡ hộp trước, vì khi hộp còn mở thì bảng chưa nhận được tiêu điểm.
   function closeDialog() {
     flushSync(() => {
       setScanning(null);
+      setRestoring(null);
       setMoving(null);
     });
     if (document.activeElement === document.body) tableRegion.current?.focus({ preventScroll: true });
@@ -470,10 +475,11 @@ function MachineList() {
         </div>}
       </div>
       {panelID && !reviewing && <MachinePanel machineID={panelID} hostname={selected?.hostname} groups={groups} onClose={closeDetail}
-        onScan={(machine) => setScanning([machine])} onRefresh={refresh} activityError={activityError}
+        onScan={(machine) => setScanning([machine])} onRestore={setRestoring} onRefresh={refresh} activityError={activityError}
         onReview={canReview ? () => setReview({ machineID: panelID }) : undefined} />}
     </div>
     {scanning && <ScanDialog machines={scanning} onClose={closeDialog} />}
+    {restoring && <RestoreDialog target={restoring} onClose={closeDialog} />}
     {moving && <MoveDialog machines={moving} onClose={closeDialog} onMoved={applyMoved} />}
   </section>;
 }

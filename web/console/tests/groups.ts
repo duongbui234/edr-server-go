@@ -26,3 +26,11 @@ export async function serveTree(page: Page, groups: GroupNode[], deleted: GroupT
   });
   return state;
 }
+
+// serveQuarantine trả danh sách tệp cách ly và ngoại lệ tệp trống cho ngăn chi tiết Máy; quarantine.spec.ts kiểm hai phần đó.
+export async function serveQuarantine(page: Page) {
+  await page.route("**/api/v1/quarantine?*", (route) => route.fulfill({ json: {
+    items: [], next_cursor: null, inventory_at: null, incomplete: false, can_restore: true,
+  } }));
+  await page.route("**/api/v1/file-exceptions?*", (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
+}

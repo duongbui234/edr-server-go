@@ -12,7 +12,12 @@ import type { ScanMachine } from "../commands/scan-dialog";
 import { pollInterval } from "../commands/contracts";
 import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
+import { listSections, type ListSection } from "../groups/contracts";
+import { effectiveList, listLabels, maxEntries } from "../groups/list-policy";
 import { scheduleText } from "../groups/tree";
+import { MachineFileExceptions } from "../quarantine/exceptions";
+import { MachineQuarantine } from "../quarantine/items";
+import type { RestoreTarget } from "../quarantine/restore-dialog";
 import { EmergencyRevocation } from "./emergency-revocation";
 import { GroupPolicyError, PolicyBadge, useGroupPolicy } from "./policy";
 import {
@@ -45,23 +50,26 @@ function LastScan({ scan }: { scan: MachineDetail["last_scan"] }) {
   </>;
 }
 
-// Policy của Máy (LLD 9.3 mục 26): lịch đang có hiệu lực ở nhóm của nó, và Agent đã áp chưa. Lịch đọc từ nhóm chứ không từ
-// Agent, nên khi Đang chờ hay Lỗi thì đây là lịch Máy sẽ theo, chưa phải lịch đang chạy.
+// Policy của Máy (LLD 9.3 mục 26, LLD 9.4 mục 10): lịch và số mục của hai danh sách đang có hiệu lực ở nhóm của nó, và Agent
+// đã áp từng mục chưa. Nội dung đọc từ nhóm chứ không từ Agent, nên khi Đang chờ hay Lỗi thì đây là thứ Máy sẽ theo, chưa phải
+// thứ đang chạy.
 function MachinePolicy({ detail }: { detail: MachineDetail }) {
   const policy = useGroupPolicy(detail.agent_id ? detail.group_id : "");
   if (!detail.agent_id) return <p className="text-sm text-muted-foreground">Không còn bản cài nào nhận policy.</p>;
   const effective = policy.data?.effective;
+  const active = (section: ListSection) => `${effectiveList(policy.data!, section).entries.length.toLocaleString("vi-VN")} mục có hiệu lực`;
   return <>
     {effective && <DetailFields fields={[
       ["Lịch quét có hiệu lực", effective.value === null || effective.value.mode === "off" ? scheduleText(effective.value)
         : `${scheduleText(effective.value)}, theo giờ của Máy`],
       ["Nguồn", policySourceText(effective.source)],
+      ...listSections.map((section): [string, string] => [listLabels[section], active(section)]),
     ]} />}
-    {policy.isPending && <p role="status" className="text-sm text-muted-foreground">Đang đọc lịch của nhóm…</p>}
+    {policy.data?.lists_over_limit && <p className="text-sm">Nhóm của Máy có quá {maxEntries} mục nên Máy còn dùng danh sách cũ.</p>}
+    {policy.isPending && <p role="status" className="text-sm text-muted-foreground">Đang đọc policy của nhóm…</p>}
     <GroupPolicyError policy={policy} />
     {detail.policy.map(({ section, state, slow, failure, detail: explanation, reported_at }) => <Fragment key={section}>
-      {/* Đợt 2 chỉ có một mục; có mục thứ hai thì mỗi mục cần tên. */}
-      {detail.policy.length > 1 && <h4 className="text-xs font-semibold">{policySectionLabels[section] ?? section}</h4>}
+      <h4 className="text-xs font-semibold">{policySectionLabels[section] ?? section}</h4>
       <DetailFields fields={[["Trạng thái", <PolicyBadge state={state} slow={slow} />], ["Agent báo lúc", machineTime(reported_at)]]} />
       {state === "failed" && <p className="text-sm">Lý do: {policyFailureText(failure ?? "other")}. Agent vẫn dùng bản trước đó.</p>}
       {/* Lời của Agent là dữ liệu không tin được, chỉ hiện như chữ thường. */}
@@ -158,11 +166,12 @@ function InstallationHistory({ installation, machineID, groups, current }: {
   </details>;
 }
 
-// Dùng chi tiết đã kiểm từ API và tên nhóm từ cây nhóm. onScan mở hộp thoại Quét của trang.
-function DetailContent({ detail, groups, onScan }: {
+// Dùng chi tiết đã kiểm từ API và tên nhóm từ cây nhóm. onScan, onRestore mở hộp thoại Quét và hộp khôi phục của trang.
+function DetailContent({ detail, groups, onScan, onRestore }: {
   detail: MachineDetail;
   groups: ReadonlyMap<string, string>;
   onScan: (machine: ScanMachine) => void;
+  onRestore: (target: RestoreTarget) => void;
 }) {
   const current = detail.installations.find((installation) => installation.agent_id === detail.agent_id);
   return <div className="divide-y divide-border [&>section]:space-y-2.5 [&>section]:px-4 [&>section]:py-4 [&_h3]:text-sm [&_h3]:font-semibold">
@@ -205,6 +214,15 @@ function DetailContent({ detail, groups, onScan }: {
       <h3>Lần quét gần nhất</h3>
       <LastScan scan={detail.last_scan} />
     </section>
+    {/* key: đổi bản cài thì bỏ lời báo và hộp xác nhận của bản cài cũ. */}
+    <section>
+      <h3>Tệp cách ly</h3>
+      <MachineQuarantine key={detail.agent_id} detail={detail} onRestore={onRestore} />
+    </section>
+    <section>
+      <h3>Ngoại lệ tệp</h3>
+      <MachineFileExceptions key={detail.agent_id} agentID={detail.agent_id} hostname={detail.hostname} />
+    </section>
     <section>
       <h3>Lịch sử lệnh</h3>
       <MachineCommands machineID={detail.machine_id} />
@@ -245,13 +263,14 @@ function DetailContent({ detail, groups, onScan }: {
 
 // Ngăn chi tiết của Máy machineID. Query bỏ yêu cầu cũ khi đổi Máy hoặc đóng ngăn. hostname là tên ở dòng danh sách,
 // để tiêu đề có ngay; vắng khi Máy mở bằng địa chỉ mà không nằm trong danh sách, lúc đó tên lấy từ hồ sơ.
-// onScan mở hộp thoại Quét của trang cho Máy này.
-export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onRefresh, activityError, onReview }: {
+// onScan mở hộp thoại Quét của trang cho Máy này, onRestore mở hộp khôi phục cho một tệp cách ly của nó.
+export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onRestore, onRefresh, activityError, onReview }: {
   machineID: string;
   hostname?: string;
   groups: ReadonlyMap<string, string>;
   onClose: () => void;
   onScan: (machine: ScanMachine) => void;
+  onRestore: (target: RestoreTarget) => void;
   onRefresh: MouseEventHandler<HTMLButtonElement>;
   activityError: string;
   onReview?: () => void;
@@ -334,7 +353,7 @@ export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onR
     {activityError && <div className="px-4 py-2 lg:hidden"><FormAlert>{activityError}</FormAlert></div>}
     {detail.isPending && <p role="status" className="p-4 text-sm text-muted-foreground">Đang tải chi tiết Máy…</p>}
     {/* Dữ liệu còn hợp lệ vẫn giữ ngăn và mục lịch sử đang mở khi lỗi tạm thời. */}
-    {detail.data && !missing && <DetailContent detail={detail.data} groups={groups} onScan={onScan} />}
+    {detail.data && !missing && <DetailContent detail={detail.data} groups={groups} onScan={onScan} onRestore={onRestore} />}
     {onReview && detail.data?.agent_id && !missing && <div className="border-t border-border p-4">
       <Button variant="outline" onClick={onReview}>Xem yêu cầu cài lại</Button>
     </div>}

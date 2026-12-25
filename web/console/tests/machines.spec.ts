@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { GroupPolicy } from "../src/groups/contracts";
 import type { Machine, MachineDetail } from "../src/machines/contracts";
-import { deletedGroup, emptyLists, groupNode, rootGroup, serveTree } from "./groups";
+import { deletedGroup, emptyLists, groupNode, rootGroup, serveQuarantine, serveTree } from "./groups";
 
 const created = "2026-12-19T01:00:00Z";
 const accounting = { group_id: "e0b8d3dd-70af-43d1-a947-2e649ff431fa", name: "Kế toán", created_at: created };
@@ -101,6 +101,7 @@ async function authenticate(page: Page, role: "administrator" | "soc_analyst" | 
   // Lịch sử lệnh của ngăn Máy; commands.spec.ts kiểm phần này.
   await page.route("**/api/v1/commands?*", (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
   await page.route("**/api/v1/agent-groups/*/policy", (route) => route.fulfill({ json: groupPolicy() }));
+  await serveQuarantine(page);
   return serveTree(page, tree, [deletedGroup]);
 }
 

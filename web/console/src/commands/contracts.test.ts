@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
 import {
-  commandErrorMessage, commandNotes, commandOutcome, commandReason, commandSchema, existingNotice, pollInterval, scanBlock, scanErrorMessage,
+  commandErrorMessage, commandNotes, commandOutcome, commandReason, commandSchema, commandTitle, existingNotice, pollInterval, scanBlock, scanErrorMessage,
   scanOutcome, scanRequestBody, selectionProblem, stateLabels, targetRefusal, type Command, type CommandTarget,
 } from "./contracts";
 
@@ -20,9 +20,14 @@ const sample = {
   ended_at: "2026-12-25T07:41:52Z", last_activity_at: "2026-12-25T07:41:52Z",
   scan_id: "S-20261225-0001", num_files: 48213, num_detections: 1,
   reason: null, detail: null, cancel_reason: null, cancelled_by_name: null,
-  alert_id: "9d1c4e0b7a52f36c8e4410d9b7c25a6f03e18b94d7c6a5120f3e9b8d7c6a5e41",
+  alert_id: "9d1c4e0b7a52f36c8e4410d9b7c25a6f03e18b94d7c6a5120f3e9b8d7c6a5e41", restore: null,
 };
 const command = (change: Partial<Command>): Command => ({ ...commandSchema.parse(sample), ...change });
+// Lệnh khôi phục theo khuôn LLD 9.4 mục 8.4.
+const restore = (change: Partial<Command>): Command => command({
+  kind: "restore", scan_mode: null, num_files: null, num_detections: null,
+  restore: { item_id: "8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90", file_name: "hoadon.dll", path: "C:\\KeToan\\bin\\hoadon.dll", sha256: "5e88".repeat(16) }, ...change,
+});
 
 const target = (change: Partial<CommandTarget>): CommandTarget => ({
   agent_id: sample.agent_id, hostname: "KT-05", result: "created", command_id: sample.command_id, machine_id: sample.machine_id,
@@ -94,6 +99,44 @@ describe("lời của trang chi tiết lệnh", () => {
     expect(commandOutcome(waiting)).toBe("Đang chờ lần quét theo lịch chạy xong");
     expect(commandNotes(command({ state: "received", ended_at: null }))).toEqual([]);
     expect(commandOutcome(command({ state: "running", reason: "waiting_scan", ended_at: null }))).toBe("");
+  });
+
+  // LLD 9.4 mục 10: tên tệp thay cho kiểu quét.
+  it("gọi tên lệnh khôi phục bằng tên tệp", () => {
+    expect(commandTitle(restore({}))).toBe("Khôi phục hoadon.dll");
+    expect(commandTitle(command({}))).toBe("Quét nhanh");
+    expect(existingNotice(restore({ state: "sent" }))).toBe("KT-05 đang có lệnh khôi phục hoadon.dll chưa kết thúc, chưa tạo lệnh mới.");
+  });
+
+  // LLD 9.4 mục 6.1: Agent chưa báo nhận danh sách ngoại lệ thì server chưa gửi lệnh.
+  it("lệnh khôi phục Chờ gửi nói đang chờ Máy nhận ngoại lệ tệp", () => {
+    const waiting = restore({ state: "pending", ended_at: null });
+    expect(commandNotes(waiting)).toEqual(["Đang chờ Máy nhận ngoại lệ tệp."]);
+    expect(commandOutcome(waiting)).toBe("Đang chờ Máy nhận ngoại lệ tệp");
+    expect(commandNotes(command({ state: "pending", ended_at: null }))).toEqual([]);
+  });
+
+  it("kết quả của lệnh khôi phục nói tệp ở đâu", () => {
+    expect(commandOutcome(restore({ state: "succeeded" }))).toBe("Tệp đã về chỗ cũ");
+    expect(commandNotes(restore({ state: "expired" }))).toEqual(["Tệp vẫn nằm trong khu cách ly."]);
+    expect(commandNotes(restore({ state: "cancelled", cancel_reason: "user", cancelled_by_name: "minh" })))
+      .toEqual(["minh đã huỷ lệnh này.", "Tệp vẫn nằm trong khu cách ly."]);
+    // Đ7: giữ ngoại lệ, và nói rõ để người trực quyết định.
+    expect(commandNotes(restore({ state: "unknown", reason: null })))
+      .toEqual(["Chưa biết tệp đã về chỗ cũ hay chưa. Ngoại lệ tệp còn tới khi có người gỡ.", "Kết quả tới sau vẫn được ghi vào lệnh này."]);
+    expect(commandNotes(restore({ state: "unknown", reason: "agent_replaced" })))
+      .toEqual(["Chưa biết tệp đã về chỗ cũ hay chưa.", "Agent đã bị thay, không báo kết quả được nữa."]);
+  });
+
+  it("sáu lý do lỗi của lệnh khôi phục có câu riêng", () => {
+    const reasons = ["item_not_found", "path_occupied", "content_mismatch", "exception_missing", "storage", "path_changed"];
+    const texts = reasons.map((reason) => commandReason(restore({ state: "failed", reason })));
+    expect(new Set(texts).size).toBe(6);
+    texts.forEach((text, index) => expect(text).not.toBe(reasons[index]));
+    expect(texts[1]).toBe("Chỗ cũ đã có tệp khác");
+    expect(texts[5]).toBe("Thư mục cũ nay dẫn tới chỗ khác nên không khôi phục. Kiểm tra Máy trước khi thử lại");
+    // Câu của lệnh quét nói tới việc quét nên không dùng cho khôi phục.
+    expect(commandReason(restore({ state: "interrupted", reason: "agent_stopped" }))).toBe("Máy hoặc Agent dừng giữa chừng");
   });
 
   it("báo không tìm thấy lệnh và không hiện lỗi máy chủ như thể lệnh không có", () => {

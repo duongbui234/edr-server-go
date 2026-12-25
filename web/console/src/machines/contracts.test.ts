@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awaitsPolicy, machineHostname, policyFailureText, policySourceText, receiveGapLabels, scanSourceLabels } from "./contracts";
+import { awaitsPolicy, machineHostname, policyFailureText, policySectionLabels, policySourceText, receiveGapLabels, scanSourceLabels } from "./contracts";
 
 describe("nhãn chung của Máy", () => {
   // Spec câu chuyện 16 và 06.1 khối StatusV1: tên trống hoặc toàn khoảng trắng hiển thị "Chưa biết".
@@ -34,6 +34,11 @@ describe("policy của Máy", () => {
     expect(policySourceText(null)).toBe("Chưa nhóm nào đặt");
     expect(policySourceText({ group_id: "g", name: "Kế toán", outside_scope: false })).toBe("Kế toán");
     expect(policySourceText({ group_id: null, name: null, outside_scope: true })).toBe("Một nhóm phía trên ngoài phạm vi của bạn");
+  });
+
+  it("có tên cho cả bốn mục policy của một Máy", () => {
+    expect(["scan_schedule", "scan_exclusions", "app_blocks", "file_exceptions"].map((section) => policySectionLabels[section]))
+      .toEqual(["Lịch quét", "Loại trừ quét", "Chặn ứng dụng", "Ngoại lệ tệp"]);
   });
 
   it("đổi mã lỗi áp policy thành câu, mã lạ thì hiện nguyên", () => {

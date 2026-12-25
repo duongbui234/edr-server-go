@@ -31,8 +31,10 @@ export function CancelDialog({ command, onDone, onRefused, onClose }: {
     },
   });
   return <ModalDialog labelledBy={titleID} busy={send.isPending} onClose={onClose} className="w-[min(92vw,30rem)] space-y-4">
-    <h2 id={titleID} className="text-base font-semibold wrap-anywhere">Huỷ lệnh quét {machineHostname(command.hostname ?? "")}?</h2>
-    <p className="text-sm">Agent chưa nhận lệnh này. Máy sẽ không quét theo lệnh này nữa.</p>
+    <h2 id={titleID} className="text-base font-semibold wrap-anywhere">{command.restore
+      ? `Huỷ lệnh khôi phục ${command.restore.file_name} trên ${machineHostname(command.hostname ?? "")}?` : `Huỷ lệnh quét ${machineHostname(command.hostname ?? "")}?`}</h2>
+    <p className="text-sm">Agent chưa nhận lệnh này. {command.restore ? "Tệp ở lại khu cách ly, và ngoại lệ tệp sinh ra cùng lệnh được gỡ."
+      : "Máy sẽ không quét theo lệnh này nữa."}</p>
     {send.isError && <FormAlert>{commandErrorMessage(send.error)}</FormAlert>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button variant="outline" disabled={send.isPending} onClick={onClose}>Không huỷ</Button>

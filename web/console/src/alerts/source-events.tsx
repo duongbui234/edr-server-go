@@ -1,14 +1,20 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useAuth } from "../auth/auth-provider";
+import { machineName } from "../commands/contracts";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
 import { eventClasses, eventDetailPath, eventErrorMessage, processTreePath } from "../events/contracts";
 import { machineHostname, machineTime } from "../machines/contracts";
+import { useMachineOfAgent } from "../machines/of-agent";
+import { useCanManageQuarantine } from "../quarantine/access";
+import { RestoreDialog, type RestoreTarget } from "../quarantine/restore-dialog";
 import {
-  alertEventsSchema, alertMatchesSchema, dispositionLabel, hasRule, sourceStateLabels, type AlertDetail as Detail, type SampleEvent, type SourceEvent,
+  alertEventsSchema, alertMatchesSchema, dispositionLabel, hasRule, quarantinedDisposition, sourceStateLabels, type AlertDetail as Detail,
+  type SampleEvent, type SourceEvent,
 } from "./contracts";
 
 // Dung sai khi so hạn lưu (giờ server) với đồng hồ của trình duyệt. Chỉ dùng lúc chưa đọc được nội dung: trong
@@ -33,16 +39,43 @@ function content(row: SampleEvent, content: SourceEvent | undefined, pending: bo
   return Date.parse(row.expires_at) <= Date.now() - expirySkewMs ? sourceStateLabels.expired : sourceStateLabels.unreadable;
 }
 
-// Bảng dùng chung cho sự kiện mẫu và "Xem tất cả". handled bật cột việc lớp bảo vệ trên máy đã làm.
-function SourceTable({ label, rows, contents, pending, handled, hostnames }: {
+// Đường dẫn sang tệp cách ly của một Máy. Cảnh báo chỉ biết bản cài nên phải hỏi thêm nó thuộc Máy nào; không tìm được thì
+// dẫn tới trang Máy.
+function QuarantineLink({ agentID, hostname }: { agentID: string; hostname: string }) {
+  const machine = useMachineOfAgent(agentID, hostname);
+  const name = machineName(hostname);
+  if (machine.isPending) return <span className="block text-muted-foreground">Đang tìm {name}…</span>;
+  return <Link className="block text-primary underline"
+    to={machine.data ? `/machines?${new URLSearchParams({ machine_id: machine.data.machine_id })}` : "/machines"}>
+    {machine.data ? `Xem tệp cách ly của ${name}` : `Mở trang Máy để xem tệp cách ly của ${name}`}</Link>;
+}
+
+// Việc làm được với tệp mà sự kiện nói Agent đã cách ly (LLD 9.4 mục 10): nút mở hộp khôi phục khi biết mã mục, còn lại dẫn
+// sang trang Máy. Còn lại gồm Agent bản cũ không gửi mã mục, lần này chưa đọc được nội dung, và người chỉ được xem. Sự kiện
+// không cách ly tệp nào thì không hiện gì.
+function QuarantineAction({ row, content, hostname, onRestore }: {
+  row: SampleEvent; content: SourceEvent | undefined; hostname: string; onRestore?: (target: RestoreTarget) => void;
+}) {
+  const itemID = content?.quarantine_item_id;
+  if (itemID && onRestore) return <Button variant="outline" className="mt-1.5" onClick={() => onRestore({
+    agentID: row.agent_id, hostname, itemID, alertID: null })}>
+    <Undo2 aria-hidden="true" />Khôi phục tệp<span className="sr-only"> của {machineName(hostname)}, sự kiện {machineTime(row.time)}</span></Button>;
+  return itemID || row.disposition_id === quarantinedDisposition ? <QuarantineLink agentID={row.agent_id} hostname={hostname} /> : null;
+}
+
+// Bảng dùng chung cho sự kiện mẫu và "Xem tất cả". handled bật cột việc lớp bảo vệ trên máy đã làm. onRestore mở hộp khôi
+// phục; vắng với người chỉ được xem.
+function SourceTable({ label, rows, contents, pending, handled, hostnames, onRestore }: {
   label: string; rows: SampleEvent[]; contents: ReadonlyMap<string, SourceEvent>; pending: boolean; handled: boolean;
-  hostnames: ReadonlyMap<string, string>;
+  hostnames: ReadonlyMap<string, string>; onRestore?: (target: RestoreTarget) => void;
 }) {
   return <DetailTable label={label} columns={["Phát sinh lúc", "Máy", ...(handled ? ["Xử lý tại máy"] : []), "Nội dung", "ID sự kiện"]}
     rows={rows.map((row) => ({ key: row.event_id, cells: [
       machineTime(row.time), machineHostname(hostnames.get(row.agent_id) ?? ""),
       ...(handled ? [dispositionLabel(row.disposition_id)] : []),
-      content(row, contents.get(row.event_id), pending), <code>{row.event_id}</code>,
+      <>{content(row, contents.get(row.event_id), pending)}
+        {!pending && <QuarantineAction row={row} content={contents.get(row.event_id)} hostname={hostnames.get(row.agent_id) ?? ""} onRestore={onRestore} />}</>,
+      <code>{row.event_id}</code>,
     ] }))} />;
 }
 
@@ -50,7 +83,9 @@ const byID = (items: SourceEvent[]) => new Map(items.map((item) => [item.event_i
 
 // Mọi sự kiện của cảnh báo, lấy từ sổ khớp của Detection engine, 50 dòng một trang. Chỉ dựng khi người dùng
 // bấm "Xem tất cả", vì mỗi trang là một lượt đọc kho có ghi kiểm toán.
-function AllEvents({ alertID, hostnames }: { alertID: string; hostnames: ReadonlyMap<string, string> }) {
+function AllEvents({ alertID, hostnames, onRestore }: {
+  alertID: string; hostnames: ReadonlyMap<string, string>; onRestore?: (target: RestoreTarget) => void;
+}) {
   const { request } = useAuth();
   const list = useInfiniteQuery({
     queryKey: ["alert", alertID, "matches"],
@@ -71,7 +106,7 @@ function AllEvents({ alertID, hostnames }: { alertID: string; hostnames: Readonl
     </div>}
     {list.isSuccess && items.length === 0 && <p className="text-sm">Sổ khớp không còn sự kiện nào của cảnh báo này trong phạm vi của bạn.</p>}
     {items.length > 0 && <SourceTable label="Bảng tất cả sự kiện" rows={items} contents={byID(items)}
-      pending={false} handled={false} hostnames={hostnames} />}
+      pending={false} handled={false} hostnames={hostnames} onRestore={onRestore} />}
     {list.hasNextPage && !list.isError && <Button variant="outline" disabled={list.isFetchingNextPage}
       onClick={() => void list.fetchNextPage()}>{list.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}</Button>}
     {/* Sổ khớp dọn dòng một ngày sau khi sự kiện hết hạn, nên danh sách không phải toàn bộ lịch sử. */}
@@ -85,6 +120,8 @@ function AllEvents({ alertID, hostnames }: { alertID: string; hostnames: Readonl
 export function SampleEvents({ detail }: { detail: Detail }) {
   const { request } = useAuth();
   const [all, setAll] = useState(false);
+  const canRestore = useCanManageQuarantine();
+  const [restoring, setRestoring] = useState<RestoreTarget | null>(null); // Tệp của hộp khôi phục đang mở.
   const read = useQuery({
     // Mã của các mẫu nằm trong khoá: hồ sơ đổi mẫu sau khi đổi trạng thái thì đọc lại nội dung.
     queryKey: ["alert", detail.alert_id, "events", detail.events.map((event) => event.event_id).join()],
@@ -97,6 +134,7 @@ export function SampleEvents({ detail }: { detail: Detail }) {
   // bày, vì "chưa biết" ở đó là thông tin người trực cần.
   const handled = detail.source === "endpoint" || detail.events.some((event) => event.disposition_id !== null);
   const hostnames = new Map(detail.agents.map((agent) => [agent.agent_id, agent.hostname]));
+  const onRestore = canRestore ? (target: RestoreTarget) => setRestoring({ ...target, alertID: detail.alert_id }) : undefined;
   return <section aria-labelledby="alert-events" className="space-y-3 rounded-lg border border-border bg-card p-4">
     <h2 id="alert-events" className="text-base font-semibold">Sự kiện mẫu</h2>
     {read.isError && <div className="space-y-2">
@@ -104,13 +142,14 @@ export function SampleEvents({ detail }: { detail: Detail }) {
       <Button variant="outline" onClick={() => void read.refetch()}>Đọc lại sự kiện</Button>
     </div>}
     {sampled && <SourceTable label="Bảng sự kiện mẫu" rows={detail.events} contents={byID(read.data?.items ?? [])}
-      pending={read.isFetching} handled={handled} hostnames={hostnames} />}
+      pending={read.isFetching} handled={handled} hostnames={hostnames} onRestore={onRestore} />}
     {/* Cảnh báo chỉ giữ vài sự kiện mẫu; phải nói ra, nếu không bảng trông như đã đủ. */}
     {detail.event_count > detail.events.length && <>
       <p className="text-sm">{sampled ? `Hiện ${detail.events.length.toLocaleString("vi-VN")} sự kiện mẫu`
         : "Không có sự kiện mẫu nào trong phạm vi của bạn,"} trong {detail.event_count.toLocaleString("vi-VN")} lần.</p>
       {!all && <Button variant="outline" onClick={() => setAll(true)}>Xem tất cả</Button>}
-      {all && <AllEvents alertID={detail.alert_id} hostnames={hostnames} />}
+      {all && <AllEvents alertID={detail.alert_id} hostnames={hostnames} onRestore={onRestore} />}
     </>}
+    {restoring && <RestoreDialog target={restoring} onClose={() => setRestoring(null)} />}
   </section>;
 }

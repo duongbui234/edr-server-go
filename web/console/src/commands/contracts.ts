@@ -1,6 +1,8 @@
-// Hợp đồng, nhãn và các quyết định thuần của lệnh gửi xuống Agent (LLD 9.3 mục 6.5 và 9).
+// Hợp đồng, nhãn và các quyết định thuần của lệnh gửi xuống Agent (LLD 9.3 mục 6.5 và 9; lệnh khôi phục ở LLD 9.4 mục 8.4
+// và 10).
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
+import { lowerFirst } from "../groups/ref-name";
 import type { MachineDetail } from "../machines/contracts";
 
 const time = z.iso.datetime({ offset: true });
@@ -31,7 +33,8 @@ export type CommandState = keyof typeof stateLabels;
 export const commandSchema = z.object({
   command_id: commandIDSchema,
   batch_id: z.uuid(), // Đợt lệnh: các lệnh tạo trong một yêu cầu.
-  scan_mode: scanMode,
+  kind: z.enum(["scan", "restore"]),
+  scan_mode: scanMode.nullable(), // null với lệnh khôi phục.
   state: z.enum(Object.keys(stateLabels) as [CommandState, ...CommandState[]]),
   agent_id: z.uuid(), // Bản cài nhận lệnh.
   machine_id: z.uuid(),
@@ -53,6 +56,12 @@ export const commandSchema = z.object({
   cancel_reason: z.string().nullable(),
   cancelled_by_name: z.string().nullable(), // null khi hệ thống tự huỷ.
   alert_id: z.string().nullable(), // Cảnh báo dẫn tới lệnh.
+  restore: z.object({ // Tệp cần khôi phục; null với lệnh quét. Tên và đường dẫn do Agent gửi, chỉ hiện như chữ thường.
+    item_id: z.string(),
+    file_name: z.string(),
+    path: z.string().nullable(), // Chỗ cũ; null khi Agent không gửi.
+    sha256: z.string().nullable(),
+  }).nullable(),
 });
 export type Command = z.infer<typeof commandSchema>;
 export const commandListSchema = z.object({ items: z.array(commandSchema), next_cursor: z.string().nullable() });
@@ -84,7 +93,7 @@ export const ttlChoices = [
 export const defaultTTL = 86_400;
 
 // Tên Máy dùng giữa câu. Tên trống hoặc chưa biết thì nói "Máy này".
-function machineName(hostname: string | null): string {
+export function machineName(hostname: string | null): string {
   return hostname?.trim() || "Máy này";
 }
 
@@ -99,6 +108,12 @@ export function isOpen({ state }: Command): boolean {
   return state === "pending" || state === "sent" || state === "received" || state === "running";
 }
 
+// Lệnh làm việc gì, dùng làm tên của nó trong danh sách và liên kết: kiểu quét, hoặc tên tệp cần khôi phục.
+export function commandTitle({ scan_mode, restore }: Command): string {
+  if (restore) return `Khôi phục ${restore.file_name}`;
+  return scan_mode ? scanModeLabels[scan_mode] : "Lệnh";
+}
+
 const reasonLabels: Readonly<Record<string, string>> = {
   unsupported: "Agent không hỗ trợ lệnh này",
   scan_engine: "Bộ quét gặp lỗi",
@@ -107,23 +122,39 @@ const reasonLabels: Readonly<Record<string, string>> = {
   other: "Agent không nêu lý do rõ ràng",
 };
 
+// Lý do của lệnh khôi phục (LLD 9.4 mục 7 và 8.1). Lý do không có ở đây thì dùng câu chung.
+const restoreReasonLabels: Readonly<Record<string, string>> = {
+  item_not_found: "Tệp không còn trong khu cách ly của Máy",
+  path_occupied: "Chỗ cũ đã có tệp khác",
+  content_mismatch: "Tệp đang giữ khác nội dung lúc ra lệnh nên không khôi phục",
+  exception_missing: "Ngoại lệ tệp đã bị gỡ trước khi Máy kịp khôi phục",
+  storage: "Máy không ghi được tệp về chỗ cũ, có thể vì đĩa đầy",
+  path_changed: "Thư mục cũ nay dẫn tới chỗ khác nên không khôi phục. Kiểm tra Máy trước khi thử lại",
+  agent_stopped: "Máy hoặc Agent dừng giữa chừng",
+};
+
 // Lý do Agent báo cho lệnh Lỗi hoặc Bị gián đoạn; null với trạng thái khác. Mã chưa biết (server mới hơn Console)
 // hiện nguyên để không bị che mất.
-export function commandReason({ state, reason }: Command): string | null {
+export function commandReason({ kind, state, reason }: Command): string | null {
   if (!reason || (state !== "failed" && state !== "interrupted")) return null;
-  return reasonLabels[reason] ?? reason;
+  return (kind === "restore" ? restoreReasonLabels[reason] : undefined) ?? reasonLabels[reason] ?? reason;
 }
 
 const number = new Intl.NumberFormat("vi-VN");
 
 // Lệnh Agent đã nhận nhưng đang chờ một lần quét theo lịch, vì mỗi lúc Máy chỉ chạy một lần quét (LLD 9.3 mục 23.1).
 const waitsForSchedule = ({ state, reason }: Command) => state === "received" && reason === "waiting_scan";
-const waitingText = "Đang chờ lần quét theo lịch chạy xong";
+// Server chỉ gửi lệnh khôi phục sau khi Agent báo đã nhận danh sách ngoại lệ có tệp đó (LLD 9.4 mục 6.1), nên lệnh còn Chờ
+// gửi luôn là đang chờ việc này, kể cả khi Máy đang tắt.
+const waitsForException = ({ kind, state }: Command) => kind === "restore" && state === "pending";
+// Lệnh đang chờ gì; rỗng khi nhãn trạng thái đã nói đủ.
+const waitingText = (command: Command) => waitsForSchedule(command) ? "Đang chờ lần quét theo lịch chạy xong"
+  : waitsForException(command) ? "Đang chờ Máy nhận ngoại lệ tệp" : "";
 
 // Kết quả của lệnh gọn trong một dòng, cho các danh sách. Rỗng khi trạng thái đã nói đủ.
 export function commandOutcome(command: Command): string {
-  if (waitsForSchedule(command)) return waitingText;
-  if (command.state !== "succeeded") return commandReason(command) ?? "";
+  if (command.state !== "succeeded") return waitingText(command) || (commandReason(command) ?? "");
+  if (command.kind === "restore") return "Tệp đã về chỗ cũ";
   const count = (value: number | null) => value === null ? "không rõ số" : number.format(value);
   return `${count(command.num_files)} tệp, ${count(command.num_detections)} phát hiện`;
 }
@@ -138,12 +169,29 @@ export function countStates(commands: Command[]): [CommandState, number][] {
 const restored = "Lệnh bị đóng khi khôi phục database.";
 const lateResult = "Kết quả tới sau vẫn được ghi vào lệnh này.";
 
-// Các câu giải thích đi kèm nhãn trạng thái (LLD 9.3 mục 9). Rỗng khi nhãn đã đủ rõ.
+// Các câu giải thích đi kèm nhãn trạng thái (LLD 9.3 mục 9, LLD 9.4 mục 10). Rỗng khi nhãn đã đủ rõ.
 export function commandNotes(command: Command): string[] {
+  const notes = stateNotes(command);
+  if (command.kind !== "restore") return notes;
+  switch (command.state) {
+    case "expired":
+    case "cancelled":
+      return [...notes, "Tệp vẫn nằm trong khu cách ly."];
+    // Bản cài còn đó thì ngoại lệ được giữ (Đ7): người trực phải biết tệp vẫn được phép dù chưa chắc đã về.
+    case "unknown":
+      return [`Chưa biết tệp đã về chỗ cũ hay chưa.${notes.includes(lateResult) ? " Ngoại lệ tệp còn tới khi có người gỡ." : ""}`, ...notes];
+    default:
+      return notes;
+  }
+}
+
+// Phần giải thích giống nhau ở mọi loại lệnh.
+function stateNotes(command: Command): string[] {
   const { state, reason, cancel_reason, cancelled_by_name } = command;
   switch (state) {
+    case "pending":
     case "received":
-      return waitsForSchedule(command) ? [`${waitingText}.`] : [];
+      return waitingText(command) ? [`${waitingText(command)}.`] : [];
     case "unknown":
       // Hai lý do đầu nghĩa là Agent không báo được nữa, nên không hứa có kết quả tới sau.
       if (reason === "certificate_revoked") return ["Agent đã bị thu hồi, không báo kết quả được nữa."];
@@ -163,9 +211,9 @@ export function commandNotes(command: Command): string[] {
   }
 }
 
-// Câu ở đầu trang chi tiết khi bấm quét mà Máy đang có lệnh: người dùng được đưa tới lệnh đó.
-export function existingNotice({ hostname, scan_mode }: Command): string {
-  return `${machineName(hostname)} đang có lệnh ${scanModeLabels[scan_mode].toLowerCase()} chưa kết thúc, chưa tạo lệnh mới.`;
+// Câu ở đầu trang chi tiết khi bấm quét hoặc khôi phục mà Máy đang có lệnh: người dùng được đưa tới lệnh đó.
+export function existingNotice(command: Command): string {
+  return `${machineName(command.hostname)} đang có lệnh ${lowerFirst(commandTitle(command))} chưa kết thúc, chưa tạo lệnh mới.`;
 }
 
 // Lời nhắn khi không đọc được một lệnh. Lỗi máy chủ mở đầu bằng "Chưa đọc được lệnh" để không ai hiểu nhầm là lệnh
