@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
-import { useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate, useParams } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import { apiErrorMessage } from "../api";
@@ -55,6 +56,12 @@ function Groups() {
   const selected = rows.find(({ node }) => node.group_id === selectedID);
   // Mở nhóm khác thì tiêu đề của nhóm là tiêu đề chính, nên khung ứng dụng đặt tiêu điểm và tên tab theo nó.
   const detailIsMain = groupID !== undefined && selected !== undefined;
+  const pageTitle = useRef<HTMLHeadingElement>(null);
+  // Khung ứng dụng đặt tiêu điểm lúc địa chỉ đổi, có khi trước khi cây có nhóm đó: mở thẳng một địa chỉ, hoặc nhóm vừa
+  // tạo. Khi ấy tiêu điểm đang ở chữ "Nhóm"; nhóm hiện ra thì đưa tiếp tới tên nhóm. Người dùng đã đi chỗ khác thì thôi.
+  useEffect(() => {
+    if (detailIsMain && document.activeElement === pageTitle.current) document.getElementById("page-heading")?.focus({ preventScroll: true });
+  }, [detailIsMain]);
   const updated = tree.dataUpdatedAt ? new Date(tree.dataUpdatedAt).toISOString() : null;
 
   const saved = useCallback(async () => {
@@ -76,7 +83,7 @@ function Groups() {
 
   return <section aria-labelledby="groups-title" className="space-y-4" onClickCapture={askBeforeLeaving}>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 id={detailIsMain ? undefined : "page-heading"} tabIndex={-1} className="page-title"><span id="groups-title">Nhóm</span></h1>
+      <h1 ref={pageTitle} id={detailIsMain ? undefined : "page-heading"} tabIndex={-1} className="page-title"><span id="groups-title">Nhóm</span></h1>
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-muted-foreground">Cập nhật lúc {updated ? <time dateTime={updated}>{machineTime(updated)}</time> : "—"}</p>
         <Button variant="outline" onClick={() => void refresh()}><RefreshCw aria-hidden="true" />Làm mới</Button>
@@ -110,7 +117,7 @@ function Groups() {
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => setLeaving(null)}>Ở lại</Button>
         <Button onClick={() => {
-          setLeaving(null);
+          flushSync(() => setLeaving(null)); // Như khi tạo nhóm: gỡ hộp trước để tiêu điểm tới được trang mới.
           void navigate(leaving);
         }}>Bỏ và đi tiếp</Button>
       </div>
@@ -118,7 +125,8 @@ function Groups() {
     {parent && <CreateGroupDialog parent={parent} onClose={() => setParent(null)} onDone={async ({ group_id, name }) => {
       await refresh(); // Có nhóm mới trong cây rồi mới sang, để tiêu điểm tới được tên nhóm.
       setNotice({ groupID: group_id, text: `Đã tạo nhóm ${name}.` });
-      setParent(null);
+      // Gỡ hộp xong mới chuyển trang: còn hộp thì phần bên dưới bị khoá, tiêu điểm không tới được tên nhóm mới.
+      flushSync(() => setParent(null));
       void navigate(`/groups/${group_id}`);
     }} />}
   </section>;

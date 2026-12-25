@@ -158,6 +158,20 @@ test("chọn nhóm trong cây đưa tiêu điểm tới tên nhóm; con số ở
   await expect(status.getByRole("link", { name: "1 Máy" })).toHaveAttribute("href", `/machines?group_id=${accounting}&policy_slow=true`);
 });
 
+test("mở thẳng địa chỉ một nhóm: cây tới sau thì tiêu điểm vẫn tới tên nhóm", async ({ page }) => {
+  await open(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/agent-groups/tree", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/groups/" + people);
+  await expect(page.getByRole("heading", { name: "Nhóm", exact: true })).toBeFocused();
+  release();
+  await expect(page.getByRole("heading", { name: "Nhân sự" })).toBeFocused();
+});
+
 test("thu gọn một nhánh, rồi mở nhóm trong nhánh đó thì nhánh bung lại", async ({ page }) => {
   await open(page);
   await page.goto("/groups/" + warehouse);
