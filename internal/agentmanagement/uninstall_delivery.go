@@ -3,19 +3,17 @@ package agentmanagement
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"math"
 	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
-	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
-	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
@@ -145,57 +143,32 @@ func (s *service) ReportUninstallSecret(ctx context.Context, req *am.ReportUnins
 	return out, nil
 }
 
-// lockUninstallDelivery lấy khoá Agent trước khi đọc phiên ref thuộc
-// gatewayID. tx giữ các khoá tới commit hoặc rollback. Trả trạng thái cấp
-// phát hoặc lý do đã xác nhận khiến phiên không được cấp/báo cáo.
+// lockUninstallDelivery khoá Agent, xác nhận ref là phiên hiện hành của
+// gatewayID rồi đọc trạng thái bí mật. tx giữ các khoá tới commit hoặc rollback.
+// Trả trạng thái cấp phát, hoặc lý do đã xác nhận khiến phiên không được
+// cấp/báo cáo: các mã của lockCurrentSession, rồi FAILED_PRECONDITION
+// UNSUPPORTED khi Agent chưa hỗ trợ mã gỡ. Lỗi database trả UNAVAILABLE.
 func (s *service) lockUninstallDelivery(ctx context.Context, tx *sql.Tx, ref *am.SessionRef, gatewayID string) (uninstallDelivery, error) {
-	agentID, agentErr := uuid.Parse(ref.GetAgentId())
-	sessionID, sessionErr := uuid.Parse(ref.GetSessionId())
-	if agentErr != nil || sessionErr != nil || agentID == uuid.Nil || sessionID == uuid.Nil ||
-		!agentpresencecontract.ValidGatewayInstanceID(gatewayID) {
-		return uninstallDelivery{}, uninstallDeliveryError(codes.InvalidArgument, agentmanagementcontract.InvalidRequest)
-	}
-	d := uninstallDelivery{agentID: agentID, sessionID: sessionID}
-	var live bool
-	err := tx.QueryRowContext(ctx, `
-		SELECT lifecycle IN ('active', 'lost'), uninstall_secret_version, uninstall_secret_enc,
-		       uninstall_secret_key_version, uninstall_secret_stored_at, uninstall_secret_lost_at
-		FROM agent WHERE agent_id = $1 FOR NO KEY UPDATE`, agentID).
-		Scan(&live, &d.version, &d.encrypted, &d.keyVersion, &d.storedAt, &d.lostAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return d, uninstallDeliveryError(codes.PermissionDenied, "UNENROLLED")
+	session, err := lockCurrentSession(ctx, tx, ref, gatewayID)
+	d := uninstallDelivery{agentID: session.agentID, sessionID: session.sessionID, now: session.now}
+	if _, denied := status.FromError(err); err != nil && denied {
+		return d, err // Đã có mã và reason cho Gateway.
 	}
 	if err != nil {
 		return d, uninstallUnavailable(ctx, s)
 	}
-	var current, supports, revoked bool
-	var ended sql.NullString
-	var owner, instance string
-	var notBefore, notAfter time.Time
-	// Cùng khoá Agent được dùng khi mở phiên, thu hồi hay áp dụng báo ngắt.
-	err = tx.QueryRowContext(ctx, `
-		SELECT s.gateway_service, s.gateway_instance_id, s.is_current, s.ended_reason,
-		       c.revoked_at IS NOT NULL, c.not_before, c.not_after, clock_timestamp(),
+	var supports bool
+	// Agent đang bị khoá và phiên còn hiện hành, nên hai dòng này chắc chắn có.
+	if err := tx.QueryRowContext(ctx, `
+		SELECT a.uninstall_secret_version, a.uninstall_secret_enc, a.uninstall_secret_key_version,
+		       a.uninstall_secret_stored_at, a.uninstall_secret_lost_at,
 		       s.supports_uninstall_secret, s.uninstall_secret_offered_version
-		FROM agent_session s JOIN agent_certificate c ON c.serial_hex = s.certificate_serial_hex AND c.agent_id = s.agent_id
-		WHERE s.agent_id = $1 AND s.session_id = $2`, agentID, sessionID).
-		Scan(&owner, &instance, &current, &ended, &revoked, &notBefore, &notAfter, &d.now, &supports, &d.offered)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return d, uninstallDeliveryError(codes.PermissionDenied, "SESSION_CLOSED")
-	case err != nil:
+		FROM agent a JOIN agent_session s USING (agent_id)
+		WHERE a.agent_id = $1 AND s.session_id = $2`, session.agentID, session.sessionID).
+		Scan(&d.version, &d.encrypted, &d.keyVersion, &d.storedAt, &d.lostAt, &supports, &d.offered); err != nil {
 		return d, uninstallUnavailable(ctx, s)
-	case owner != mtls.AgentGateway || instance != gatewayID:
-		return d, uninstallDeliveryError(codes.PermissionDenied, "FORBIDDEN")
-	case revoked:
-		return d, uninstallDeliveryError(codes.PermissionDenied, "CERT_REVOKED")
-	case ended.String == "replaced":
-		return d, uninstallDeliveryError(codes.PermissionDenied, "REPLACED")
-	case !live || d.now.Before(notBefore) || !d.now.Before(notAfter):
-		return d, uninstallDeliveryError(codes.PermissionDenied, "UNENROLLED")
-	case !current || ended.Valid:
-		return d, uninstallDeliveryError(codes.PermissionDenied, "SESSION_CLOSED")
-	case !supports:
+	}
+	if !supports {
 		return d, uninstallDeliveryError(codes.FailedPrecondition, "UNSUPPORTED")
 	}
 	return d, nil

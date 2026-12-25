@@ -19,6 +19,13 @@ provision event_search "$EDR_EVENT_SEARCH_DB_MIGRATION_PASSWORD" "$EDR_EVENT_SEA
 provision alert_management "$EDR_ALERT_MANAGEMENT_DB_MIGRATION_PASSWORD" "$EDR_ALERT_MANAGEMENT_DB_RUNTIME_PASSWORD"
 provision detection_engine "$EDR_DETECTION_ENGINE_DB_MIGRATION_PASSWORD" "$EDR_DETECTION_ENGINE_DB_RUNTIME_PASSWORD"
 
+# Hạn giao dịch bỏ dở của Agent Management, cho mọi giao dịch của role runtime
+# (LLD 9.3 mục 4.3). Máy chạy dịch vụ mất điện giữa giao dịch thì PostgreSQL nhả
+# khoá sau 30 giây, thay vì chờ TCP báo chết hơn 2 giờ; không có nó thì một Máy bị
+# khoá làm mọi yêu cầu có Máy đó nhận 503. Chỉ áp cho kết nối mở sau lệnh này.
+psql -X -v ON_ERROR_STOP=1 --username postgres --dbname postgres \
+  --command "ALTER ROLE agent_management_runtime SET idle_in_transaction_session_timeout = '30s'"
+
 # Role thứ ba của Agent Management, chỉ cho lệnh phục hồi sau khi khôi phục
 # PostgreSQL (06.1 Q50; ticket 13 Phase 2). Chạy sau khi database đã có; mật
 # khẩu đi qua môi trường như hai role trên.
