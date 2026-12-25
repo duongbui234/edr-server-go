@@ -272,6 +272,12 @@ func TestReadCommandSnapshotCleansAgentData(t *testing.T) {
 		{"chỉ có ký tự điều khiển thì coi như vắng", failed(scanEngine, []byte("\x00\x01")), failure("scan_engine", sql.NullString{})},
 		{"lý do số lạ lưu other", failed(99, nil), failure("other", sql.NullString{})},
 		{"Lỗi mà thiếu lý do lưu other", failed(0, nil), failure("other", sql.NullString{})},
+		{"khôi phục: mục không còn", failed(uplink.CommandResultReason_COMMAND_RESULT_REASON_ITEM_NOT_FOUND, nil), failure("item_not_found", sql.NullString{})},
+		{"khôi phục: chỗ cũ đã có tệp", failed(uplink.CommandResultReason_COMMAND_RESULT_REASON_PATH_OCCUPIED, nil), failure("path_occupied", sql.NullString{})},
+		{"khôi phục: nội dung khác", failed(uplink.CommandResultReason_COMMAND_RESULT_REASON_CONTENT_MISMATCH, nil), failure("content_mismatch", sql.NullString{})},
+		{"khôi phục: thiếu ngoại lệ", failed(uplink.CommandResultReason_COMMAND_RESULT_REASON_EXCEPTION_MISSING, nil), failure("exception_missing", sql.NullString{})},
+		{"khôi phục: không ghi được", failed(uplink.CommandResultReason_COMMAND_RESULT_REASON_STORAGE, nil), failure("storage", sql.NullString{})},
+		{"khôi phục: thư mục cũ dẫn tới chỗ khác", failed(uplink.CommandResultReason_COMMAND_RESULT_REASON_PATH_CHANGED, nil), failure("path_changed", sql.NullString{})},
 		{"lý do UNSUPPORTED", failed(uplink.CommandResultReason_COMMAND_RESULT_REASON_UNSUPPORTED, nil), failure("unsupported", sql.NullString{})},
 		{
 			"Bị gián đoạn vì quá hạn trước khi chạy",

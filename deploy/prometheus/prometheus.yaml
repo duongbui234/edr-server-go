@@ -63,10 +63,11 @@ scrape_configs:
       # phục (06.1 Q50 bước 5: số khoảng đang chặn, tuổi khoảng lâu nhất), cùng
       # các số đo đường lệnh (LLD 9.3 mục 11: thời gian Agent nhận lệnh, bản tin
       # bị bỏ, số lần chờ PostgreSQL) và đường policy (mục 28: số Máy theo trạng
-      # thái áp dụng, số Máy chậm, thời gian áp, báo cáo sai); các số đo nội bộ
-      # khác của service không cần lưu ở đây.
+      # thái áp dụng, số Máy chậm, thời gian áp, báo cáo sai) và tệp cách ly (LLD 9.4
+      # mục 12: mục bị bỏ, số Agent có bản kê quá 48 giờ); các số đo nội bộ khác
+      # của service không cần lưu ở đây.
       - source_labels: [__name__]
-        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)|edr_agent_(command|policy)_.*
+        regex: edr_agent_status_(pending_records|pending_payload_bytes|oldest_pending_age_seconds|received_timestamp_seconds|stale_installations)|edr_agent_management_receive_hold(s|_oldest_age_seconds)|edr_agent_(command|policy|quarantine)_.*
         action: keep
   # Agent Gateway (LLD 9.3 mục 11): số lô kết quả lệnh bị hẹn lại vì một Agent
   # gửi quá 600 bản ghi mỗi phút. Số này cũng tăng ở Agent bình thường khi
