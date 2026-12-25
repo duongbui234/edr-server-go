@@ -321,6 +321,61 @@ func TestScheduleChangeWhileScanning(t *testing.T) {
 	})
 }
 
+// Lần quét theo lịch cũ chạy qua giờ hẹn của lịch mới trong cùng ngày: kỳ mới vẫn được quét, ngay khi lần quét cũ
+// xong. Hai kỳ cùng ngày nên dễ bị ghi nhầm là đã xong cùng nhau.
+func TestScheduleChangedPeriodWaitsForOldScan(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newScheduleLab(t, "00:30", longScan(3))
+		defer func() { l.stop() }()
+		l.after(time.Hour)
+		l.push(scheduleContent(t, "02:00", everyDay))
+		l.after(150 * time.Minute) // 03:30, lần quét cũ vừa xong.
+		require.Equal(t, []string{"due", "started", "due", "finished", "started"}, l.steps())
+		l.after(4 * time.Hour)
+		require.Len(t, l.scanned(), 2)
+		require.Len(t, l.scanReports(), 2)
+	})
+}
+
+// Lệnh có kiểu quét Agent không biết, tới khi lịch đang quét: hết chờ thì báo Lỗi đúng một lần, không quay về Đã nhận.
+func TestUnknownScanModeAfterWaitingFailsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newScheduleLab(t, "00:30", longScan(1))
+		defer func() { l.stop() }()
+		l.after(40 * time.Minute)
+		l.runner.accept(t.Context(), &uplinkv1.Command{
+			CommandId: "b6a1f0f4-4f4f-4b52-9d53-0a54e1c3a001", ExpiresAtUnixMs: time.Now().Add(24 * time.Hour).UnixMilli(),
+			Body: &uplinkv1.Command_Scan{Scan: &uplinkv1.ScanCommand{Mode: 99}},
+		})
+		l.after(3 * time.Hour)
+		require.Equal(t, []uplinkv1.CommandState{received, received, failed}, l.states())
+	})
+}
+
+// Hàng đợi đầy khi lệnh còn chờ lịch, và server gửi lại lệnh lúc đó: quét xong thì báo cáo quét vẫn phải tới, vì lần
+// xếp trước chưa có báo cáo nào.
+func TestWaitingCommandKeepsScanReportWhenQueueFull(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newScheduleLab(t, "00:30", longScan(1))
+		defer func() { l.stop() }()
+		l.after(40 * time.Minute)
+		id := l.send(24 * time.Hour)
+		l.after(time.Minute)
+		l.ackResults()
+		l.fillQueue(DefaultQueueLimitBytes)
+		l.resend(id, 24*time.Hour)
+		l.after(3 * time.Hour)
+		require.Equal(t, []string{"", id}, l.scanned())
+		l.fillQueue(-DefaultQueueLimitBytes)
+		l.after(time.Hour)
+		var commands []string
+		for _, report := range l.scanReports() {
+			commands = append(commands, report.GetCommandId())
+		}
+		require.ElementsMatch(t, []string{"", id}, commands)
+	})
+}
+
 // Đĩa đầy: chưa ghi được kỳ thì chưa quét; quét xong mà chưa ghi được thì giữ kết quả, không quét lại và
 // không nhận việc mới tới khi ghi được.
 func TestScheduleWaitsForDisk(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 
 // Tệp này giữ phần thuần của lịch quét (LLD 9.3 mục 24 bước 6–14): giờ dùng để xét, tìm kỳ
 // gần nhất, và quyết định quét hay thôi. Không đụng đĩa hay goroutine, nên bài thử chạy được
-// nhiều tháng giả trong một phần giây. schedule_store.go ghi quyết định xuống đĩa,
+// nhiều tháng giả trong một phần giây. policy_store.go ghi quyết định xuống đĩa,
 // command_runner.go gọi bộ quét.
 
 const (

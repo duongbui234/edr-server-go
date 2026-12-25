@@ -150,7 +150,7 @@ func (s *State) tickSchedule(ctx context.Context, now time.Time, trusted, idle b
 //
 // Tham số:
 //   - day:    kỳ vừa quét. Đĩa đã sang kỳ khác (lần quét kéo dài qua kỳ sau, hoặc lịch vừa đổi)
-//     thì kỳ mới giữ nguyên.
+//     thì kỳ mới giữ nguyên, kể cả khi nó cùng ngày: kỳ đang chờ thì chưa bắt đầu lần nào.
 //   - report: ScanItemV1 đã mã hoá; nil khi lần quét không ra kết quả.
 //
 // Trả lỗi khi ghi tệp lỗi; phía gọi giữ kết quả trong bộ nhớ và gọi lại.
@@ -160,7 +160,7 @@ func (s *State) finishPeriod(ctx context.Context, day localDay, report []byte) e
 		return fmt.Errorf("mở giao dịch kỳ quét: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }() // Sau Commit thì không làm gì.
-	if _, err := tx.ExecContext(ctx, `UPDATE scan_period SET done = 1 WHERE day = ?`, int64(day)); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE scan_period SET done = 1 WHERE day = ? AND starts > 0`, int64(day)); err != nil {
 		return fmt.Errorf("ghi kỳ quét đã xong: %w", err)
 	}
 	if report != nil {

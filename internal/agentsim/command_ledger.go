@@ -319,8 +319,11 @@ const snapshotQueued = `queued_state = state AND queued_reason = reason`
 
 // owedSnapshot là phần SET đánh dấu một lệnh còn nợ ảnh chụp. queued_seq = -1 cho
 // biết báo cáo quét của lệnh đã được xếp một lần: xếp lại nó thì server thấy hai lần
-// quét.
-const owedSnapshot = `queued_state = 0, queued_seq = CASE WHEN queued_state = state THEN -1 ELSE queued_seq END`
+// quét. Chỉ lệnh đã xong mới có báo cáo; ảnh chụp của lệnh còn chờ hay đang chạy mà bị
+// đánh dấu như vậy thì báo cáo thật sau này sẽ không được gửi.
+//
+// Số 3 là COMMAND_STATE_SUCCEEDED, trạng thái cuối nhỏ nhất.
+const owedSnapshot = `queued_state = 0, queued_seq = CASE WHEN queued_state = state AND state >= 3 THEN -1 ELSE queued_seq END`
 
 // forgetSnapshots đánh dấu snapshotResend lệnh gần nhất là còn nợ ảnh chụp, vì
 // NewQueue vừa bỏ các bản ghi chưa Ack. Chạy trong giao dịch của NewQueue. Trả lỗi

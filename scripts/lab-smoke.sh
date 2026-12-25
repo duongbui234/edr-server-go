@@ -975,12 +975,12 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "lệnh cho Máy đang tắt ở Chờ gửi" command_is "$jar" "${waiting_command:-khong-co}" '.state == "pending"'
 
   # Quét theo lịch của nhóm (LLD 9.3 phần hai). Nhóm riêng để không Máy nào khác của lab đổi
-  # lịch. Đồng hồ của Máy đặt ở 30 giây trước giờ hẹn: đủ để nhận lịch trước khi tới giờ.
+  # lịch. Máy nhận lịch, tắt, rồi mở lại khi đồng hồ của nó sắp tới giờ hẹn.
   schedule_state="smoke-lich-$(date +%s)"
-  schedule_group="$(api_send "$jar" "$csrf" POST /agent-groups "{\"name\":\"$schedule_state\"}" | jq -r '.group_id // empty')"
+  schedule_group="$(api_send "$jar" "$csrf" POST /agent-groups "{\"name\":\"$schedule_state\"}" | jq -r '.group_id // empty' || true)"
   check "tạo nhóm qua HTTPS và đặt lịch quét cho nhóm" test "$(save_schedule "$jar" "$csrf" "$schedule_group" 0 \
     '{"mode":"quick","days":[1,2,3,4,5,6,7],"time":"12:30"}')" = 200
-  schedule_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group "$schedule_state" --max-uses 1 --ttl 10m)"
+  schedule_token="$("${compose[@]}" exec -T agent-management /app/edr-agent-management token create --group "$schedule_state" --max-uses 1 --ttl 10m || true)"
   schedule_agent="$(sim_state="/var/lib/edr-agent-sim/$schedule_state.db" sim enroll -e EDR_AGENT_SIM_ENROLL_TOKEN="$schedule_token" || true)"
   schedule_agent="${schedule_agent#enrolled agent_id=}"
   # schedule_stored đạt khi kho có đúng một báo cáo quét của Máy, nguồn là lịch (type_id 2) và
@@ -989,8 +989,10 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     test "$(clickhouse_sql "SELECT uniqExact(event_id), any(JSONExtractInt(raw, 'scan', 'type_id')), any(JSONHas(raw, 'command_uid'))
       FROM edr.events WHERE agent_id = '$schedule_agent' AND class_uid = 6007 FORMAT CSV")" = "1,2,0"
   }
-  agent_up "$schedule_state" -e EDR_AGENT_SIM_TIMEZONE="$(zone_before 12 30 30)"
-  check "Máy nhận lịch của nhóm và báo đã áp dụng" eventually 25 machine_policy_is "$jar" "$schedule_agent" applied
+  agent_up "$schedule_state"
+  check "Máy nhận lịch của nhóm và báo đã áp dụng" eventually 60 machine_policy_is "$jar" "$schedule_agent" applied
+  agent_down "$schedule_state"
+  agent_up "$schedule_state" -e EDR_AGENT_SIM_TIMEZONE="$(zone_before 12 30 5)"
   check "tới giờ hẹn thì Máy tự quét, báo cáo ghi nguồn là lịch" eventually 90 schedule_stored
   check "chi tiết Máy có lần quét gần nhất, nguồn là lịch" grep -q '"last_scan":{[^}]*"source":"schedule"' \
     <(console_curl -b "$jar" "$console_base/api/v1/machines/$(psql_as agent_management_migration "$EDR_AGENT_MANAGEMENT_DB_MIGRATION_PASSWORD" \
@@ -1133,17 +1135,21 @@ if [[ -n "${schedule_agent:-}" ]]; then # Chỉ có khi luồng Administrator �
   # agent_schedule_is đạt khi bản policy Agent áp gần nhất là policy đích đang lưu của nhóm $1:
   # đọc từ chính Agent, vì báo cáo trong bản sao có thể nói đúng mà Agent đã đổi.
   agent_schedule_is() {
-    test "$(docker logs "$project-$schedule_state" 2>/dev/null | sed -nE 's/^policy section=scan_schedule digest=([0-9a-f]+) result=applied .*/\1/p' | tail -1)" = \
-      "$(psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management "SELECT encode(digest, 'hex') FROM agent_group_policy_target WHERE group_id = '$1'")"
+    local target
+    target="$(psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management "SELECT encode(digest, 'hex') FROM agent_group_policy_target WHERE group_id = '$1'")"
+    test -n "$target" -a "$target" = \
+      "$(docker logs "$project-$schedule_state" 2>/dev/null | sed -nE 's/^policy section=scan_schedule digest=([0-9a-f]+) result=applied .*/\1/p' | tail -1)"
   }
+  # Agent này sống qua nhiều bước: script thoát giữa chừng thì gỡ nó, không để lại trong lab.
+  trap 'rm -rf "$backup_dir"; docker rm -f "$project-$schedule_state" >/dev/null 2>&1' EXIT
   admin_login
   agent_up "$schedule_state"
   check "đổi lịch của nhóm sau khi sao lưu" test "$(save_schedule "$jar" "$csrf" "$schedule_group" 1 \
     '{"mode":"full","days":[7],"time":"02:00"}')" = 200
   check "Agent đang giữ phiên nhận lịch mới" eventually 60 agent_schedule_is "$schedule_group"
-  later_group="$(api_send "$jar" "$csrf" POST /agent-groups "{\"name\":\"$schedule_state-sau\"}" | jq -r '.group_id // empty')"
+  later_group="$(api_send "$jar" "$csrf" POST /agent-groups "{\"name\":\"$schedule_state-sau\"}" | jq -r '.group_id // empty' || true)"
   moved="$(api_send "$jar" "$csrf" POST /machines/move "{\"target_group_id\":\"$later_group\",
-    \"machines\":[{\"agent_id\":\"$schedule_agent\",\"from_group_id\":\"$schedule_group\"}]}" | jq -r '.items[0].result // empty')"
+    \"machines\":[{\"agent_id\":\"$schedule_agent\",\"from_group_id\":\"$schedule_group\"}]}" | jq -r '.items[0].result // empty' || true)"
   check "chuyển Máy sang nhóm tạo sau bản sao (${moved:-không có kết quả})" test "$moved" = moved
   check "Agent nhận policy trống của nhóm mới" eventually 60 agent_schedule_is "$later_group"
 fi
@@ -1171,6 +1177,7 @@ if [[ -n "${schedule_agent:-}" ]]; then
   check "Agent về policy của bản sao" eventually 120 agent_schedule_is "$schedule_group"
   check "Máy hiện đã áp dụng sau khi khôi phục" eventually 30 machine_policy_is "$jar" "$schedule_agent" applied
   agent_down "$schedule_state"
+  trap 'rm -rf "$backup_dir"' EXIT
   rm -f "$jar"
 fi
 # Agent báo mốc 9 còn bản sao có 6: Hello ghi khoảng loại 3 và nhận mốc 9,

@@ -65,14 +65,16 @@ save_schedule() {
 }
 
 # machine_policy in trạng thái áp dụng policy của bản cài $2 như trang Máy nhận, bằng tệp
-# cookie $1; rỗng khi Máy không có trong 100 dòng đầu.
-machine_policy() { console_curl -b "$1" "$lab_api/api/v1/machines?limit=100" | jq -r --arg id "$2" '.items[] | select(.agent_id == $id) | .policy_state'; }
+# cookie $1. Chỉ tìm trong các Máy đang giữ phiên: lab làm việc tích lại nhiều Máy cũ cùng
+# tên, và Máy vừa tạo có thể rơi khỏi trang đầu 100 dòng. Rỗng khi không thấy.
+machine_policy() { console_curl -b "$1" "$lab_api/api/v1/machines?connection=online&limit=100" | jq -r --arg id "$2" '.items[] | select(.agent_id == $id) | .policy_state'; }
 # machine_policy_is đạt khi trạng thái đó là $3.
 machine_policy_is() { test "$(machine_policy "$1" "$2")" = "$3"; }
 
 # zone_before in độ lệch múi giờ để đồng hồ của Máy là $3 giây trước $1 giờ $2 phút ngày
-# mai, dùng cho EDR_AGENT_SIM_TIMEZONE: lịch tới giờ ngay mà không phải chờ. Giờ hẹn phải ở
-# sau lúc Agent nhận lịch, vì kỳ đã qua thì Agent không quét bù (LLD 9.3 Đ14).
+# mai, dùng cho EDR_AGENT_SIM_TIMEZONE: lịch tới giờ ngay mà không phải chờ. Agent phải nhận
+# lịch từ lần chạy trước: kỳ đã qua lúc nhận lịch thì không quét bù (LLD 9.3 Đ14), còn lịch đã
+# có trên đĩa thì mở lên muộn vẫn quét kỳ lỡ.
 zone_before() {
   local now
   now="$(date -u +%s)"

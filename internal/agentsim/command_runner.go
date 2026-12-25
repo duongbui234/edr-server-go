@@ -270,14 +270,15 @@ func (r *commandRunner) step(ctx context.Context, scan *activeScan, reported map
 					uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_EXPIRED_BEFORE_START, ""), nil)
 				continue
 			}
-			if scan == nil {
-				scan = r.start(ctx, c)
-				if scan != nil {
-					reported[c.id] = r.clock.Now()
-					continue
-				}
-			}
 			wait = min(wait, left)
+			if scan == nil {
+				// start đã ghi sổ trạng thái mới, hoặc chưa ghi được và nhịp sau thử lại. Bản c ở đây đã cũ, ghi
+				// tiếp nó thì lệnh vừa Lỗi lại quay về Đã nhận.
+				if scan = r.start(ctx, c); scan != nil {
+					reported[c.id] = r.clock.Now()
+				}
+				continue
+			}
 			if reason := waitingReason(scan); c.reason != reason {
 				c.reason = reason
 				if r.save(ctx, c, nil) {

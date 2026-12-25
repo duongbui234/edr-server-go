@@ -135,6 +135,10 @@ assert_equal 'Lên lại: nhóm có Máy mới được khôi phục dưới nh�
 session_up new lac
 assert_eventually 'Máy đăng ký trong lúc lùi có trong danh sách và nhận policy' applied 60 machine_policy "$tmp/jar" "$lac"
 assert_eventually 'Agent đã nâng vẫn áp dụng đúng lịch của nhóm' applied 90 machine_policy "$tmp/jar" "$giu"
+# Agent chỉ phải áp lịch một lần, lúc vừa nâng: suốt đường lùi nó giữ lịch trên đĩa, và server lên lại
+# thấy đúng bản nên không gửi nữa.
+assert_equal 'Agent giữ lịch suốt đường lùi, không phải nhận lại' \
+  "$(docker logs "$project-upgrade-giu" 2>/dev/null | grep -c '^policy .* result=applied ')" 1
 old_sends "sau khi lên lại bản mới"
 
 echo "Khôi phục bản sao chụp ở Đợt 1, chưa có cây nhóm"
