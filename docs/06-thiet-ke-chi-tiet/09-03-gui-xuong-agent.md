@@ -317,6 +317,7 @@ Mỗi bản ghi của Agent là **ảnh chụp đầy đủ** của lệnh trên
 5. `started_at`, `finished_at` theo đồng hồ của Máy, kẹp trong khoảng từ `created_at` tới `received_at` của bản ghi đó. Đồng hồ Máy sai thì giờ hiển thị có thể lệch, nhưng trạng thái không đổi.
 6. Kết quả thật thay một kết luận của server thì `ended_at` lấy giờ mới và `reason` lấy theo Agent, kể cả để trống. Các cột huỷ giữ nguyên làm lịch sử; trang ghi "Đã huỷ, nhưng sau đó Agent báo kết quả".
 7. Lỗi hoặc Bị gián đoạn mà Agent không nêu lý do thì lưu `other`.
+8. **Lý do chờ.** Ảnh chụp Đã nhận kèm `WAITING_SCAN` ghi `reason = 'waiting_scan'`, nếu sau khi áp lệnh vẫn ở Đã nhận. Ảnh chụp Đã nhận sau đó mà không kèm lý do, hoặc lệnh sang Đang chạy, thì xoá. Lý do khác đi cùng Đã nhận hay Đang chạy bị bỏ. Lệnh đang ở Hết hạn, Đã huỷ hoặc Không rõ kết quả giữ lý do của server.
 
 **Dữ liệu Agent gửi không tin được.** `scan_id` phải dài 1–128 ký tự ASCII in được, sai thì coi như vắng; trạng thái và số tệp vẫn được áp. `detail` được thay byte không phải UTF-8, bỏ ký tự điều khiển rồi cắt còn 1.000 ký tự. Thiếu các bước này thì một Agent bị chiếm quyền gửi vài chục `scan_id` dài 256 KiB là trang Lệnh của mọi người vượt trần 4 MiB của gRPC.
 
@@ -331,7 +332,7 @@ Lượt quét hạn chạy 30 giây một lần, mỗi giao dịch 500 dòng, t�
 WITH due AS (
   SELECT command_id FROM agent_command WHERE state = 'pending' AND expires_at <= $1
   ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED)
-UPDATE agent_command c SET state = 'expired', ended_at = $1 FROM due WHERE c.command_id = due.command_id;
+UPDATE agent_command c SET state = 'expired', ended_at = $1, reason = NULL FROM due WHERE c.command_id = due.command_id;
 
 -- Im lặng 24 giờ, hoặc Agent đã nhận quá 7 ngày, thành Không rõ kết quả.
 -- Đã gửi mà còn hạn thì vẫn chờ, vì sẽ được gửi lại (Đ5).
@@ -341,7 +342,8 @@ WITH due AS (
      OR (state IN ('received', 'running')
          AND (last_activity_at <= $1::timestamptz - interval '24 hours' OR received_at <= $1::timestamptz - interval '7 days'))
   ORDER BY last_activity_at LIMIT 500 FOR UPDATE SKIP LOCKED)
-UPDATE agent_command c SET state = 'unknown', ended_at = $1 FROM due WHERE c.command_id = due.command_id;
+-- Xoá reason: lệnh đang chờ lịch mà Agent im lặng thì không còn là đang chờ.
+UPDATE agent_command c SET state = 'unknown', ended_at = $1, reason = NULL FROM due WHERE c.command_id = due.command_id;
 ```
 
 **Không tính lúc Agent Management ngừng là Agent im lặng.** Câu thứ hai chỉ chạy khi Agent Management đã hoạt động liền 1 giờ. Mốc này đặt lại lúc tiến trình khởi động, khi một lượt quét hạn lỗi, và khi consumer `agent.cmdresult` không đọc được hoặc không áp được kết quả. Hết hạn chờ mà không có bản tin nào thì consumer hỏi broker: broker trả lời mới là topic yên, không trả lời là không đọc được, vì thư viện Kafka báo hai trường hợp giống nhau khi dịch vụ mở lên lúc Redpanda dừng. Lỗi của các consumer khác không tính, để một quyền đọc thiếu ở chỗ khác không làm lệnh kẹt. Không có mốc này thì Agent Management ngừng 25 giờ rồi mở lại sẽ ghi Không rõ kết quả cho mọi lệnh đang chạy, trước khi Agent kịp nối lại.
@@ -404,7 +406,7 @@ Protobuf nằm ở [06.1, "Protobuf tối thiểu cho lab"](01-giao-tiep-agent-s
 | `GatewayFrame.command` = 10 | Một lệnh: mã, hạn theo giờ server, kiểu quét. Có thể tới nhiều lần với cùng mã |
 | `CommandResultBatchV1` | Payload v1 của `STREAM_COMMAND_RESULT`. Mỗi bản ghi là ảnh chụp đầy đủ của một lệnh: trạng thái, giờ bắt đầu và xong theo đồng hồ Máy, lý do, chi tiết, kết quả quét (Đ3) |
 | `CommandState` | `RECEIVED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `INTERRUPTED` |
-| `CommandResultReason` | `UNSUPPORTED`, `SCAN_ENGINE`, `AGENT_STOPPED`, `EXPIRED_BEFORE_START`. Server lưu tên viết thường; số lạ, hoặc thiếu lý do khi Lỗi hay Bị gián đoạn, lưu `other` |
+| `CommandResultReason` | `UNSUPPORTED`, `SCAN_ENGINE`, `AGENT_STOPPED`, `EXPIRED_BEFORE_START`. Server lưu tên viết thường; số lạ, hoặc thiếu lý do khi Lỗi hay Bị gián đoạn, lưu `other`. Từ Đợt 2 thêm `WAITING_SCAN`, chỉ đi cùng `RECEIVED` (mục 5.2 quy tắc 8, mục 23.1) |
 
 `detail` có kiểu `bytes` chứ không phải `string`: một chuỗi sai UTF-8 làm Gateway không giải mã được cả lô, và Agent phải dừng luồng.
 
@@ -555,7 +557,7 @@ message AgentCommand {
   string scan_id = 18; // Mã lần quét; rỗng khi chưa có kết quả.
   optional uint64 num_files = 19; // Số tệp đã quét; vắng khác với 0.
   optional uint64 num_detections = 20; // Số phát hiện; vắng khác với 0.
-  // Agent báo: unsupported, scan_engine, agent_stopped, expired_before_start, other.
+  // Agent báo: unsupported, scan_engine, agent_stopped, expired_before_start, other; waiting_scan khi lệnh ở received và đang chờ lần quét theo lịch.
   // Server kết luận: agent_replaced, certificate_revoked, database_restored.
   string reason = 21;
   string detail = 22; // Lời giải thích của Agent, là văn bản thường.

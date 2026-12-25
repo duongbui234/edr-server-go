@@ -453,7 +453,7 @@ type AgentCommand struct {
 	ScanId        string                 `protobuf:"bytes,18,opt,name=scan_id,json=scanId,proto3" json:"scan_id,omitempty"`                             // Mã lần quét; rỗng khi chưa có kết quả.
 	NumFiles      *uint64                `protobuf:"varint,19,opt,name=num_files,json=numFiles,proto3,oneof" json:"num_files,omitempty"`                // Số tệp đã quét; vắng khác với 0.
 	NumDetections *uint64                `protobuf:"varint,20,opt,name=num_detections,json=numDetections,proto3,oneof" json:"num_detections,omitempty"` // Số phát hiện; vắng khác với 0.
-	// Agent báo: unsupported, scan_engine, agent_stopped, expired_before_start, other.
+	// Agent báo: unsupported, scan_engine, agent_stopped, expired_before_start, other; waiting_scan khi lệnh ở received và đang chờ lần quét theo lịch.
 	// Server kết luận: agent_replaced, certificate_revoked, database_restored.
 	Reason          string                 `protobuf:"bytes,21,opt,name=reason,proto3" json:"reason,omitempty"`
 	Detail          string                 `protobuf:"bytes,22,opt,name=detail,proto3" json:"detail,omitempty"`                                            // Lời giải thích của Agent, là văn bản thường.

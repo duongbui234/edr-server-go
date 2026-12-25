@@ -2420,9 +2420,9 @@ components:
         num_detections: {type: [integer, 'null'], minimum: 0, description: null khác với 0.}
         reason:
           type: [string, 'null']
-          description: Năm giá trị đầu do Agent báo, ba giá trị sau do server kết luận.
-          enum: [unsupported, scan_engine, agent_stopped, expired_before_start, other, agent_replaced, certificate_revoked,
-            database_restored, null]
+          description: Sáu giá trị đầu do Agent báo, ba giá trị sau do server kết luận. waiting_scan chỉ có khi state là received.
+          enum: [unsupported, scan_engine, agent_stopped, expired_before_start, other, waiting_scan, agent_replaced,
+            certificate_revoked, database_restored, null]
         detail: {type: [string, 'null'], maxLength: 1000, description: Lời của Agent. Hiện như văn bản thường.}
         cancel_reason:
           type: [string, 'null']

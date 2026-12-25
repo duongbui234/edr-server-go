@@ -157,9 +157,16 @@ func TestCommandResultsUpdateCommands(t *testing.T) {
 	received := l.waitState(t, normal, "received")
 	require.NotNil(t, received.GetReceivedAt())
 	require.Nil(t, received.GetEndedAt())
+	waiting := &uplink.CommandResultItemV1{CommandId: normal, State: uplink.CommandState_COMMAND_STATE_RECEIVED,
+		Reason: uplink.CommandResultReason_COMMAND_RESULT_REASON_WAITING_SCAN}
+	bus.send(t, resultOf(ids[0], waiting))
+	require.Eventually(t, func() bool { return l.command(t, normal).GetReason() == "waiting_scan" }, 15*time.Second, 50*time.Millisecond,
+		"trang Lệnh biết lệnh đang chờ lần quét theo lịch")
 	running := &uplink.CommandResultItemV1{CommandId: normal, State: uplink.CommandState_COMMAND_STATE_RUNNING, StartedAtUnixMs: time.Now().UnixMilli()}
 	bus.send(t, resultOf(ids[0], running))
-	require.NotNil(t, l.waitState(t, normal, "running").GetStartedAt())
+	started := l.waitState(t, normal, "running")
+	require.NotNil(t, started.GetStartedAt())
+	require.Empty(t, started.GetReason(), "đã chạy thì hết lý do chờ")
 	bus.send(t, resultOf(ids[0], succeeded(normal, 48213)))
 	done := l.waitState(t, normal, "succeeded")
 	require.EqualValues(t, 48213, done.GetNumFiles(), "số tệp có ngay cùng trạng thái Xong (Đ3)")
