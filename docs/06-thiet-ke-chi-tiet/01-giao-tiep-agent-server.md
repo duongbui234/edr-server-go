@@ -52,6 +52,8 @@
 
 **Thay đổi 26/12/2026** Theo [LLD 9.4](09-04-ket-qua-bao-ve-tai-may.md) đã duyệt (người dùng, 26/12/2026). (1) Khối `uplink.proto` thêm lệnh khôi phục tệp, ba mục policy, lần chạy bị chặn, mã mục cách ly của cảnh báo và `accepts_quarantine_inventory`. (2) Luồng SCAN có thêm `payload_version` 2 cho bản kê cách ly. Sửa theo: "Protobuf tối thiểu cho lab", bảng "Lỗi và hành vi reconnect". Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.4 mục 5.4](09-04-ket-qua-bao-ve-tai-may.md#54-một-agent-gửi-dồn) (Đ12), là **đề xuất của người viết, chưa chốt**: luồng SCAN có trần 600 bản ghi mỗi phút mỗi Agent, cùng cách trả lời với luồng kết quả lệnh. Sửa theo: bảng lỗi khi gửi lô. Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -1141,7 +1143,7 @@ Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận
 | Kiểu lô chưa hỗ trợ, sai cấu trúc, `count` không khớp hoặc vượt giới hạn | `Reject` `UNSUPPORTED_VERSION` hoặc `INVALID_BATCH` | Giữ lô lỗi để chẩn đoán, báo lỗi phần mềm và cần thao tác có kiểm soát để bỏ lô trước khi tiếp tục. |
 | Lô `STREAM_COMMAND_RESULT` bị từ chối vì Gateway chưa nhận luồng hoặc phiên bản này, ví dụ khi Gateway bị lùi về bản cũ | `Reject` `UNSUPPORTED_VERSION` | Khác hàng trên: giữ bản ghi và thử lại ở phiên sau, không coi là lỗi phần mềm ([LLD 9.3 mục 7](09-03-gui-xuong-agent.md#7-quy-tắc-phía-agent), quy tắc 11). |
 | Lô `STREAM_SCAN` có `payload_version` 2 (bản kê cách ly) bị từ chối, khi Gateway bị lùi về bản cũ lúc bản kê còn trong hàng đợi | `Reject` `UNSUPPORTED_VERSION` | Như hàng trên: giữ bản ghi và cả các bản ghi SCAN xếp sau, thử lại ở phiên sau. Bình thường không gặp, vì Agent chỉ xếp bản kê khi `HelloResult` có `accepts_quarantine_inventory` ([LLD 9.4 mục 8.1](09-04-ket-qua-bao-ve-tai-may.md#81-agent-và-server)) |
-| Một Agent gửi quá 600 bản ghi `STREAM_COMMAND_RESULT` trong một phút | `Reject` `RETRY_LATER` kèm `retry_after_ms`; đếm theo `agent_id` nên nối lại không xoá trần | Giữ bản ghi, chờ đủ `retry_after_ms` rồi gửi lại ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)). |
+| Một Agent gửi quá 600 bản ghi `STREAM_COMMAND_RESULT`, hoặc quá 600 bản ghi `STREAM_SCAN`, trong một phút | `Reject` `RETRY_LATER` kèm `retry_after_ms`; đếm theo `agent_id` nên nối lại không xoá trần | Giữ bản ghi, chờ đủ `retry_after_ms` rồi gửi lại ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer), [LLD 9.4 mục 5.4](09-04-ket-qua-bao-ve-tai-may.md#54-một-agent-gửi-dồn)). |
 | Phiên mới cùng `install_id` thay phiên này | `SessionClosed` `REPLACED` | Dừng phiên cũ, không nối lại từ phiên này. |
 | Sai `install_id` hoặc `machine_guid` kể cả khi offline, trừ ngoại lệ GUID ở 04.3 mục 9.3 | `SessionClosed` `DUPLICATE_SESSION`; Agent Management tạo cảnh báo (04.3 mục 9.3 bước 3) | Ghi nhận và dừng nối lại tự động; hành vi của agent thật theo thiết kế phía agent. |
 | Chứng chỉ bị thu hồi, Gateway nhận ra qua danh sách thu hồi hoặc Agent Management trả lúc mở phiên | `SessionClosed` `CERT_REVOKED` | Xử lý như nhận lệnh huỷ đăng ký (04.3 mục 9.7 bước 4). |
