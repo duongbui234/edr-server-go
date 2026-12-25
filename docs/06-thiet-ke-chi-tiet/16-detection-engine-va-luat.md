@@ -68,6 +68,8 @@
 
 **Thay đổi 24/12/2026** Ticket 23 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md), theo [06.23 mục 8](23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4) đã duyệt (người dùng, 24/12/2026): Detection engine gửi bản sao bản ghi kiểm toán của nó lên topic `audit`. Sửa theo: mục 12. Chưa sửa theo: không có.
 
+**Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../../.scratch/phase-3-phat-hien/spec.md): văn phạm đầy đủ của `internal/pipe` nay ở [LLD 9.9](09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Mục 3.3 dẫn sang đó. (2) Mục 4.4: bí danh đối tượng mang tiền tố `obs_` vì migration kho `00003` thêm cột `file_path`. Sửa theo: mục 3.3, 4.4. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine đọc sự kiện đã lưu trong ClickHouse, so với các luật đang bật và gửi cảnh báo lên topic `alert`. Alert Management nhận topic đó, lưu và cho SOC xử lý (06.19).
@@ -200,7 +202,7 @@ Mỗi luật giữ một **mốc**: mọi sự kiện ghi kho trước mốc đ�
 
 ### 3.3 Phần pipe luật được dùng
 
-`internal/pipe` là bộ phân tích và dịch chung với Event Search. Văn phạm đầy đủ thuộc LLD 9.9. Luật chỉ nhận phần sau:
+`internal/pipe` là bộ phân tích và dịch chung với Event Search. Văn phạm đầy đủ ở [LLD 9.9 mục 4](09-09-tra-cuu-nang-cao.md#4-câu-truy-vấn-trên-trang-sự-kiện). Luật chỉ nhận phần sau:
 
 | Phần | Nhận | Từ chối khi lưu |
 | --- | --- | --- |
@@ -455,7 +457,7 @@ described AS (
       class_uid = 1006, JSONExtractRaw(raw, 'job', 'file'),
       class_uid = 2004, JSONExtractRaw(raw, 'evidences', 1, 'file'),
       JSONExtractRaw(raw, 'file')) AS file,
-    leftUTF8(JSONExtractString(file, 'path'), 512) AS file_path
+    leftUTF8(JSONExtractString(file, 'path'), 512) AS obs_file_path -- Tiền tố obs_: bí danh trùng tên cột sẽ che cột (LLD 9.9 mục 3).
   -- Cắt trước khi đọc JSON lấy đối tượng. {max} là M + 1, để phân biệt "đúng M" với "bị cắt".
   FROM (SELECT * FROM matched LIMIT {max:UInt32} BY rule_no)
 )
@@ -1849,7 +1851,7 @@ Test chạy trên ClickHouse, PostgreSQL và Redpanda thật như `test/integrat
 
 **Nghiệm thu trong lab** (ca 1–3 ở `make lab-smoke`, các ca sau thêm vào `make lab-events`):
 
-1. Agent giả lập gửi ba sự kiện tiến trình `certutil -urlcache` trong một lô (`edr-agent-sim certutil`), luật `certutil` đang bật. Topic `alert` có đúng một bản tin số lần 3.
+1. Agent giả lập gửi ba sự kiện tiến trình `certutil -urlcache` trong một lô (`edr-agent-sim certutil`), kèm ba sự kiện khởi chạy chuỗi cha explorer → Word → cmd cho cây tiến trình (không khớp luật); luật `certutil` đang bật. Topic `alert` có đúng một bản tin số lần 3.
 2. Phát lại cùng fixture. Không có bản tin mới. Lab ghi lại đúng envelope đó lên `agent.events.raw`; chạy lại lệnh `certutil` thì không phải phát lại, vì Agent đánh số mới cho ba sự kiện.
 3. Dừng Detection engine, gửi thêm sự kiện, chạy lại. Đủ cảnh báo. Lab dùng một bản cài khác, để bản tin không phải chờ cooldown của ca 1.
 4. Ngắt một Agent 5 phút, cho nối lại. Sự kiện gửi bù sinh cảnh báo.

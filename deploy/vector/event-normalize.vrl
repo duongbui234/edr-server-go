@@ -311,6 +311,11 @@ if error_code != null {
         parent = int(process.parent_pid) ?? 0
         if parent > 0 {
           event.process.parent_process = {"pid": parent}
+          # Giờ tạo của cha (LLD 9.9 mục 9.1): cây tiến trình dùng nó để chọn đúng cha
+          # khi Windows dùng lại PID. Agent cũ không gửi thì số là 0 và bỏ trường. Chỉ
+          # ghi khi có PID cha, vì giờ một mình không chỉ được tiến trình nào.
+          parent_created = int(process.parent_created_time_unix_ms) ?? 0
+          if parent_created > 0 { event.process.parent_process.created_time = parent_created }
           if operation == "OPERATION_LAUNCH" { event.actor = {"process": {"pid": parent}} }
         }
         created = int(process.created_time_unix_ms) ?? 0

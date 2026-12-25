@@ -488,13 +488,23 @@ func TestEventSearchQueryBudget(t *testing.T) {
 			t.Fatal("lượt truy vấn không tới proxy")
 		}
 	}
+	// Tìm bằng câu truy vấn lấy lượt từ cùng ngân sách.
+	search := func(id string) error {
+		_, err := srv.SearchEvents(waitCtx, &es.SearchEventsRequest{
+			Actor: &am.AdminActor{UserId: id, Role: "read_only", Ip: "127.0.0.1", AllGroups: true},
+			Holds: &am.GetUplinkHoldsResponse{Complete: true},
+		})
+		return err
+	}
 	start(user)
 	start(user)
 	require.Equal(t, "EVENT_USER_QUERY_LIMIT", rpcerr.Reason(read(waitCtx, user)))
+	require.Equal(t, "EVENT_USER_QUERY_LIMIT", rpcerr.Reason(search(user)))
 	for range 6 {
 		start(uuid.NewString())
 	}
 	require.Equal(t, "EVENT_GLOBAL_QUERY_LIMIT", rpcerr.Reason(read(waitCtx, uuid.NewString())))
+	require.Equal(t, "EVENT_GLOBAL_QUERY_LIMIT", rpcerr.Reason(search(uuid.NewString())))
 	close(release)
 	for range 8 {
 		require.NoError(t, <-completed)

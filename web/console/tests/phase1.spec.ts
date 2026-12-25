@@ -114,7 +114,7 @@ test("KT-05 qua chi tiết Máy, Xem sự kiện và chi tiết OCSF", async ({ 
   expect(new URL(page.url()).searchParams.get("agent_id")).toBe(id);
   // Fixture KT-05 dùng giờ phát sinh cố định. Giờ nhận mới đưa lô vào cửa sổ 24 giờ.
   await page.getByLabel("Mốc thời gian").selectOption("received");
-  await page.getByRole("button", { name: "Tra cứu" }).click();
+  await page.getByRole("button", { name: "Tìm", exact: true }).click();
   const failures = page.getByRole("row").filter({ hasText: "Thất bại" });
   await expect(failures).toHaveCount(3);
   await expect(failures.first()).toContainText("KT-05");

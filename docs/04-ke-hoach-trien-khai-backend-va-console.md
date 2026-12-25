@@ -82,6 +82,12 @@ Kế hoạch dùng **agent giả lập** và dữ liệu tổng hợp. Hợp đ�
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt [06.23 mục 8](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4), bắt đầu viết mã Đợt 4. Dòng này giải quyết phần "chờ người dùng duyệt" của dòng trên. Sửa theo: không có chỗ nào khác trong kế hoạch.
 
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026), vòng hỏi mở Đợt 5 và Đợt 6 của Phase 3 (tra cứu nâng cao, IoC). (1) Mười một câu trả lời ghi thành Q27–Q37 ở mục "Quyết định của Phase 3". Sửa theo: Quyết định của Phase 3. Chưa sửa theo: 04.3 mục 9.9 bước 6 còn ghi truy vấn lâu chạy nền, khác Q28; sửa khi LLD được duyệt. (2) Thiết kế ở [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) và [06.17](06-thiet-ke-chi-tiet/17-ioc.md), chờ người dùng duyệt trước khi chia ticket.
+
+**Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) và [06.17](06-thiet-ke-chi-tiet/17-ioc.md), gồm mọi điểm ở mục 1.2 của hai tài liệu. Dòng này giải quyết phần "chờ người dùng duyệt" của dòng trên. Sửa theo: Q28 (LLD 9.9 Đ1). Chưa sửa theo: 04.3 mục 9.9 bước 6, sửa ở ticket đầu của Đợt 5.
+
+**Thay đổi 24/12/2026** Ticket 29 của [Phase 3](../.scratch/phase-3-phat-hien/spec.md). (1) 04.3 mục 9.9 bước 6 đã sửa theo Q28 (04.3 v1.4). Dòng này giải quyết phần "Chưa sửa theo" của dòng trên.
+
 ## 1. Một câu chuyện để chạy xuyên suốt các phase
 
 Máy giả lập `KT-05` thuộc nhóm Kế toán. Admin tạo lượt cài. Agent đăng ký, nhận chứng chỉ và kết nối lại bằng mTLS. Sau khi Gateway đã xác nhận đến bản ghi 41 của cùng luồng và hàng đợi, Agent gửi lô `first_seq=42`, `count=3` (bản ghi 42–44) có ba sự kiện đăng nhập thất bại tổng hợp. Agent Gateway chờ Redpanda xác nhận ghi lô và Agent Management lưu mốc 44 rồi mới trả `Ack`. Vector chuẩn hoá và chuyển sự kiện vào ClickHouse. Một luật lab theo lịch phát hiện ba lần thất bại trong cùng cửa sổ. Alert Management ghi cảnh báo vào PostgreSQL. SOC mở cảnh báo, xem ba sự kiện liên quan và chuyển trạng thái sang **Đang xử lý**.
@@ -618,9 +624,9 @@ Wazuh công khai hai cơ chế có thể luyện lại ở lab là hàng đợi 
 
 Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đổi trạng thái và phân loại. Microsoft Defender for Endpoint cho đi tiếp từ máy sang timeline, bằng chứng và cây tiến trình. Đây là căn cứ để thiết kế hành trình **cảnh báo → bằng chứng → máy → thao tác**. Tập màn hình và quyền M1 vẫn bám 04.3, gồm phát hiện phía server chỉ sinh cảnh báo và các lệnh có phạm vi giới hạn. [Microsoft, xử lý cảnh báo](https://learn.microsoft.com/en-us/defender-xdr/investigate-alerts) · [Microsoft, điều tra theo máy](https://learn.microsoft.com/en-us/defender-endpoint/investigate-machines) · 04.3, mục 9.8–9.12 và 15
 
-#### Quyết định của Phase 3 (Q1–Q26)
+#### Quyết định của Phase 3 (Q1–Q37)
 
-**Đã chốt** (người dùng, 23/12/2026; Q23–Q26: 24/12/2026, vòng hỏi Đợt 4). Số Q dưới đây là của Phase 3, không trùng nghĩa với Q cùng số của Phase 1 và Phase 2.
+**Đã chốt** (người dùng, 23/12/2026; Q23–Q26: 24/12/2026, vòng hỏi Đợt 4; Q27–Q37: 24/12/2026, vòng hỏi Đợt 5 và 6). Số Q dưới đây là của Phase 3, không trùng nghĩa với Q cùng số của Phase 1 và Phase 2.
 
 | Q | Chốt | Ghi ở |
 | --- | --- | --- |
@@ -650,6 +656,17 @@ Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đ�
 | 24 | Đợt 4 chưa xoá kiểm toán theo hạn 365 ngày; giữ mãi, làm sau | 06.23 việc mở 4 |
 | 25 | Có lượt dọn nền đóng phiên hết hạn và ghi `session.expire` | 06.23 mục 8.8 |
 | 26 | Xuất kết quả kiểm toán ra CSV | 06.23 mục 8.7 |
+| 27 | Trang Sự kiện dùng đúng cú pháp của luật, thêm `stats count by <trường>`. Chưa làm sắp xếp, chọn cột, biểu đồ. Câu lọc có nút tạo luật | LLD 9.9 mục 4 |
+| 28 | Tìm giữ giới hạn 30 ngày và 30 giây, quá thì báo thu hẹp. Không chạy truy vấn nền. Sửa khi duyệt LLD 9.9 (Đ1, người dùng, 24/12/2026): quá 30 giây thì trả phần đã tìm thấy kèm nút **Tìm tiếp** | LLD 9.9 mục 5 |
+| 29 | Xuất CSV và JSON chạy nền, tệp giữ 24 giờ, tối đa 100.000 sự kiện, có kiểm toán | LLD 9.9 mục 8 |
+| 30 | Truy vấn đã lưu là của riêng từng người, chia sẻ được cho cả đội. Read-only tra và chạy truy vấn chia sẻ, không lưu và không xuất | LLD 9.9 mục 7, 10 |
+| 31 | Cây tiến trình trong một Máy, lên tối đa 10 tầng cha, xuống 3 tầng con, tối đa 200 nút. Chỗ thiếu ghi rõ là thiếu | LLD 9.9 mục 9 |
+| 32 | Hợp đồng Agent thêm trường tuỳ chọn "giờ tạo của tiến trình cha". Thiếu thì suy theo PID và giờ, đánh dấu "suy đoán" | LLD 9.9 mục 9.1 |
+| 33 | IoC gồm SHA-256, SHA-1, MD5 và IP đơn. Chưa nhận tên miền, dải IP | 06.17 mục 3.1 |
+| 34 | Chỉ nhập CSV; STIX để Phase 5. Tệp có dòng sai thì từ chối cả tệp và chỉ ra từng dòng | 06.17 mục 3.2 |
+| 35 | Mỗi tệp vào một danh sách có tên, nhập lại cùng tên thì thay trọn danh sách. Thu hồi từng IoC, có danh sách loại trừ. Tối đa 10.000 dòng một tệp, 50.000 IoC đang hiệu lực | 06.17 mục 3 |
+| 36 | Một cảnh báo cho mỗi IoC, mỗi Máy, mỗi ngày (từ 03:00). Mã băm mức Cao, IP mức Trung bình, tệp ghi đè được. Không ghi hạn thì hết hạn sau 90 ngày | 06.17 mục 3.1, 6 |
+| 37 | Administrator và SOC Analyst nhập và thu hồi IoC, Read-only chỉ xem | 06.17 mục 7 |
 
 | Đợt | Kết quả thấy được | Gồm | Cần trước |
 | --- | --- | --- | --- |
@@ -657,8 +674,8 @@ Microsoft Defender XDR công khai luồng từ hàng đợi cảnh báo sang đ�
 | 2 | SOC tự viết, thử, bật và tạm dừng luật; có luật đếm | 06.16 bước 6–8, trang Luật | Đợt 1 |
 | 3 | Cảnh báo từ Agent; mở được sự kiện gốc; xuất STIX và CEF | 06.16 bước 9, 06.19 bước 5–7 | Đợt 1; IP của Máy (06.19 việc mở 9) |
 | 4 | Administrator tra được ai đã làm gì ở mọi service | Trang Kiểm toán | Vòng hỏi ngắn, phần bổ sung 06.23 |
-| 5 | Tìm bằng ngôn ngữ pipe, truy vấn đã lưu, xuất CSV và JSON, cây tiến trình | LLD 9.9 | Vòng hỏi ngắn, LLD 9.9 |
-| 6 | Nhập IoC từ tệp, có cảnh báo cho cả sự kiện cũ | 06.17 | Vòng hỏi ngắn, 06.17 |
+| 5 | Tìm bằng ngôn ngữ pipe, truy vấn đã lưu, xuất CSV và JSON, cây tiến trình | [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Duyệt LLD 9.9 |
+| 6 | Nhập IoC từ tệp, có cảnh báo cho cả sự kiện cũ | [06.17](06-thiet-ke-chi-tiet/17-ioc.md) | Duyệt 06.17 |
 
 ### Phase 4 — Policy, lệnh và vòng đời máy
 

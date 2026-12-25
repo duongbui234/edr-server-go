@@ -9,125 +9,19 @@
 #   EDR_CONSOLE_UPGRADE_PORT  cổng HTTPS của Console trên 127.0.0.1 (15443).
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
-tmp="$(mktemp -d)"
 project="edr-upgrade-p3-$$"
 # Commit cuối của Đợt 3 trên main, trước mọi thay đổi code của Đợt 4.
-dot3_commit=cc39d8bed72516fb134b261452d196ba5e6db21a
-env_file="$tmp/deploy/compose/.env"
-base=(docker compose -p "$project" --env-file "$env_file")
-old=("${base[@]}" -f "$tmp/deploy/compose/compose.yaml" -f "$tmp/override.yaml")
-new=("${base[@]}" -f "$root/deploy/compose/compose.yaml" -f "$tmp/override.yaml")
-
-# cleanup dọn đúng project này và image do bài thử đặt tên riêng. Khi hỏng,
-# in log của cấu hình đang chạy để CI thấy bước nào lỗi.
-active=old
-cleanup() {
-  local status=$?
-  if [[ -f "$env_file" && -f "$tmp/override.yaml" ]]; then
-    local -n compose="$active"
-    if ((status != 0)); then
-      "${compose[@]}" logs --tail 200 --no-color >&2 || true
-    fi
-    "${compose[@]}" --profile tools down -v --remove-orphans >/dev/null 2>&1 || true
-    docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null 2>&1 || true
-    docker image ls --format '{{.Repository}}:{{.Tag}}' --filter "reference=$project/*" |
-      xargs -r docker image rm >/dev/null 2>&1 || true
-  fi
-  rm -rf "$tmp"
-}
-trap cleanup EXIT
-
-# assert_equal so kết quả ($2) với giá trị mong đợi ($3). $1 mô tả điểm kiểm.
-assert_equal() {
-  if [[ "$2" != "$3" ]]; then
-    echo "✘ $1: nhận '$2', cần '$3'" >&2
-    exit 1
-  fi
-  echo "✔ $1"
-}
-
-# load_env nạp mật khẩu của project thử, đè biến cùng tên mà máy chạy đã export.
-load_env() {
-  set -a
-  # shellcheck disable=SC1090
-  source "$env_file"
-  set +a
-}
-
-# psql_admin chạy SQL ($2) trên database ($1) qua cấu hình đang hoạt động.
-psql_admin() {
-  local -n compose="$active"
-  "${compose[@]}" exec -T -e PGPASSWORD="$EDR_POSTGRES_PASSWORD" postgres \
-    psql -X -h 127.0.0.1 -U postgres -d "$1" -v ON_ERROR_STOP=1 -tAc "$2"
-}
-
-upgrade_port="${EDR_CONSOLE_UPGRADE_PORT:-15443}"
-upgrade_origin="https://127.0.0.1:$upgrade_port"
-admin_password="upgrade-Aa1!-$(head -c 18 /dev/urandom | base64 | tr '/+' 'xy')"
-
-# login đăng nhập Administrator của bài thử, lưu cookie vào $tmp/jar và token
-# CSRF vào biến csrf. Chứng chỉ của lab tự ký nên curl dùng -k trên loopback.
-login() {
-  local reply
-  reply="$(curl -sk --max-time 15 -H "Origin: $upgrade_origin" -H 'Content-Type: application/json' -c "$tmp/jar" \
-    --data-binary @- "$upgrade_origin/api/v1/auth/login" <<<"{\"username\":\"upgrade-admin\",\"password\":\"$admin_password\"}")"
-  csrf="$(sed -nE 's/.*"csrf_token":"([A-Za-z0-9_-]{43})".*/\1/p' <<<"$reply")"
-  if [[ -z "$csrf" ]]; then
-    echo "✘ đăng nhập Administrator của bài thử: $reply" >&2
-    exit 1
-  fi
-}
-
-# get_status in mã HTTP của GET $1 bằng phiên đang giữ.
-get_status() {
-  curl -sk --max-time 15 -b "$tmp/jar" -o /dev/null -w '%{http_code}' "$upgrade_origin/api/v1$1"
-}
+old_commit=cc39d8bed72516fb134b261452d196ba5e6db21a
+old_phase=dot3 # Nhãn image của lab cũ.
+new_phase=new  # Nhãn image sau nâng cấp.
+# shellcheck source=scripts/lib-lab-upgrade-p3.sh
+source "$(dirname "$0")/lib-lab-upgrade-p3.sh"
 
 # Sáu database có audit_events, tức sáu nơi ghi.
 audit_databases=(edr_identity_access edr_agent_management edr_detection_engine edr_alert_management edr_event_search edr_dlq)
 
-git -C "$root" archive "$dot3_commit" | tar -x -C "$tmp"
-"$tmp/scripts/lab-env.sh"
-load_env
-export EDR_STORE_TLS_DIR="$tmp/deploy/compose/store-tls"
-export UPGRADE_IMAGE_PREFIX="$project" UPGRADE_PHASE=dot3
-
-# Image của bài thử mang tên riêng để không đè image edr-*:dev của lab làm
-# việc. Danh sách service lấy từ chính compose cũ, gồm cả profile tools.
-printf 'services:\n' >"$tmp/override.yaml"
-"${base[@]}" -f "$tmp/deploy/compose/compose.yaml" --profile tools config --format json |
-  python3 -I -c '
-import json, sys
-for name, service in json.load(sys.stdin)["services"].items():
-    image = service.get("image", "")
-    if image.startswith("edr-"):
-        print("  %s:\n    image: ${UPGRADE_IMAGE_PREFIX}/%s:${UPGRADE_PHASE}" % (name, image.split(":")[0]))
-' >"$tmp/images.yaml"
-# Origin và cổng riêng để không đụng lab làm việc.
-python3 -I - "$tmp/images.yaml" "$upgrade_origin" "$upgrade_port" >>"$tmp/override.yaml" <<'PY'
-import sys
-path, origin, port = sys.argv[1:]
-extra = {
-    "identity-access": ["    environment:", "      EDR_IDENTITY_ACCESS_CONSOLE_ORIGIN: '%s'" % origin],
-    "api-gateway": ["    environment:", "      EDR_API_GATEWAY_ORIGIN: '%s'" % origin,
-                    "    ports: !override ['127.0.0.1:%s:8443']" % port],
-    "agent-gateway": ["    ports: !reset []"],
-}
-for line in open(path, encoding="utf-8"):
-    print(line.rstrip("\n"))
-    name = line.strip().rstrip(":")
-    if line.startswith("  ") and not line.startswith("    "):
-        current = name
-    elif current in extra:
-        print("\n".join(extra.pop(current)))
-assert not extra, "service không còn trong compose: %s" % ", ".join(extra)
-PY
-
 echo "Dựng lab cuối Đợt 3"
-"${old[@]}" up -d --build --wait --wait-timeout 240
-"${old[@]}" exec -T identity-access /app/edr-identity-access admin init \
-  --username upgrade-admin --password-file /dev/stdin <<<"$admin_password" >/dev/null
+start_old_lab
 
 # Một thao tác ở mỗi nơi ghi. Identity & Access: đăng nhập. Event Search: xem
 # sự kiện. Alert Management: mở một cảnh báo không có (vẫn ghi alert.read).
@@ -156,18 +50,9 @@ for db in "${audit_databases[@]}"; do
   echo "$ids" >>"$tmp/old-ids"
 done
 echo "✔ Bản cũ: cả sáu nơi có bản ghi ($(wc -l <"$tmp/old-ids") bản)"
-"${old[@]}" down
-
-# Người vận hành chạy make lab-env để thêm biến mật khẩu mới, giữ biến cũ.
-cp "$root/deploy/compose/.env.example" "$tmp/deploy/compose/.env.example"
-cp "$root/scripts/lab-env.sh" "$tmp/scripts/lab-env.sh"
-"$tmp/scripts/lab-env.sh"
-load_env
-export UPGRADE_PHASE=dot4
-active=new
 
 echo "Nâng cấp lên mã hiện tại"
-"${new[@]}" up -d --build --wait --wait-timeout 240 --remove-orphans
+upgrade_lab
 # Công cụ DLQ không chạy nền: lệnh này migrate database của nó rồi gửi bù.
 "${new[@]}" run --rm --build -T dlq audit-flush
 

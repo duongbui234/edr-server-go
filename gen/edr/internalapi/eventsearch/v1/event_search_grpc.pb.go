@@ -26,8 +26,17 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	EventSearchService_ReadEvents_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/ReadEvents"
-	EventSearchService_ReadCollection_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/ReadCollection"
+	EventSearchService_ReadEvents_FullMethodName       = "/edr.internal.eventsearch.v1.EventSearchService/ReadEvents"
+	EventSearchService_ReadCollection_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/ReadCollection"
+	EventSearchService_SearchEvents_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/SearchEvents"
+	EventSearchService_ListSavedQueries_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/ListSavedQueries"
+	EventSearchService_SaveQuery_FullMethodName        = "/edr.internal.eventsearch.v1.EventSearchService/SaveQuery"
+	EventSearchService_DeleteSavedQuery_FullMethodName = "/edr.internal.eventsearch.v1.EventSearchService/DeleteSavedQuery"
+	EventSearchService_CreateExport_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/CreateExport"
+	EventSearchService_ListExports_FullMethodName      = "/edr.internal.eventsearch.v1.EventSearchService/ListExports"
+	EventSearchService_DownloadExport_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/DownloadExport"
+	EventSearchService_CancelExport_FullMethodName     = "/edr.internal.eventsearch.v1.EventSearchService/CancelExport"
+	EventSearchService_GetProcessTree_FullMethodName   = "/edr.internal.eventsearch.v1.EventSearchService/GetProcessTree"
 )
 
 // EventSearchServiceClient is the client API for EventSearchService service.
@@ -51,6 +60,58 @@ type EventSearchServiceClient interface {
 	// DLQ, Agent) từ Prometheus. Chặng thiếu số đo trả status no_data, không
 	// trả lỗi; chỉ trả UNAVAILABLE khi không đọc được Prometheus.
 	ReadCollection(ctx context.Context, in *ReadCollectionRequest, opts ...grpc.CallOption) (*ReadCollectionResponse, error)
+	// SearchEvents tìm sự kiện bằng câu truy vấn pipe (LLD 9.9). Câu chỉ có điều kiện
+	// trả page, câu có stats trả counts. Cùng ngân sách lượt đọc với ReadEvents. Hết giờ
+	// sau khi đã tìm được một phần thì trả page với complete = false, không phải lỗi.
+	// Lỗi: INVALID_ARGUMENT (EVENT_QUERY_INVALID kèm một detail QueryProblem cho mỗi chỗ
+	// sai, EVENT_TIME_RANGE_LIMIT, EVENT_PAGE_LIMIT, bộ lọc hay cursor sai),
+	// RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT),
+	// DEADLINE_EXCEEDED khi hết giờ trước khi tìm được phần nào, UNAVAILABLE khi kho
+	// không trả lời, ảnh chụp phạm vi chặn thiếu hoặc không ghi được kiểm toán.
+	SearchEvents(ctx context.Context, in *SearchEventsRequest, opts ...grpc.CallOption) (*SearchEventsResponse, error)
+	// ListSavedQueries trả truy vấn đã lưu của người gọi và truy vấn người khác chia sẻ
+	// (LLD 9.9 mục 7). Lỗi: PERMISSION_DENIED; UNAVAILABLE khi Event Search không có
+	// PostgreSQL.
+	ListSavedQueries(ctx context.Context, in *ListSavedQueriesRequest, opts ...grpc.CallOption) (*ListSavedQueriesResponse, error)
+	// SaveQuery lưu mới (query_id rỗng) hoặc sửa một truy vấn. Lỗi: INVALID_ARGUMENT khi
+	// tên, khoảng giờ hay mốc thời gian sai (câu không dịch được thì EVENT_QUERY_INVALID);
+	// PERMISSION_DENIED cho Read-only, hoặc sửa truy vấn chia sẻ của người khác mà không
+	// phải Administrator; NOT_FOUND khi không có hoặc là truy vấn riêng của người khác;
+	// ABORTED SAVED_QUERY_CHANGED; ALREADY_EXISTS SAVED_QUERY_NAME_TAKEN;
+	// FAILED_PRECONDITION SAVED_QUERY_LIMIT; UNAVAILABLE khi không ghi được kiểm toán.
+	SaveQuery(ctx context.Context, in *SaveQueryRequest, opts ...grpc.CallOption) (*SaveQueryResponse, error)
+	// DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
+	DeleteSavedQuery(ctx context.Context, in *DeleteSavedQueryRequest, opts ...grpc.CallOption) (*DeleteSavedQueryResponse, error)
+	// CreateExport ghi một lượt xuất tệp chạy nền (LLD 9.9 mục 8). Lỗi: INVALID_ARGUMENT khi
+	// định dạng, mốc thời gian hay khoảng giờ sai (câu không dịch được hoặc có stats thì
+	// EVENT_QUERY_INVALID); PERMISSION_DENIED cho Read-only; ALREADY_EXISTS
+	// EXPORT_IN_PROGRESS; UNAVAILABLE khi không đọc được mốc của kho, không ghi được kiểm
+	// toán hoặc Event Search không có PostgreSQL.
+	CreateExport(ctx context.Context, in *CreateExportRequest, opts ...grpc.CallOption) (*CreateExportResponse, error)
+	// ListExports trả các lượt xuất của người gọi còn trong 24 giờ. Lỗi: PERMISSION_DENIED,
+	// UNAVAILABLE.
+	ListExports(ctx context.Context, in *ListExportsRequest, opts ...grpc.CallOption) (*ListExportsResponse, error)
+	// DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
+	// data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED,
+	// kèm EXPORT_SCOPE_CHANGED khi phạm vi nhóm hiện tại không bao trùm lúc tạo tệp;
+	// NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
+	// chưa xong hay đã hỏng (EXPORT_NOT_READY), hoặc phạm vi bị chặn đã rộng hơn lúc dựng
+	// tệp (EXPORT_STALE: tệp bị xoá, lượt thành failed); UNAVAILABLE.
+	DownloadExport(ctx context.Context, in *DownloadExportRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DownloadExportResponse], error)
+	// CancelExport huỷ một lượt chưa xong, hoặc xoá tệp của lượt đã xong (LLD 9.9 mục 8.4):
+	// lượt thành cancelled, phần tệp bị xoá, kiểm toán events.export_cancel. Lượt đã failed
+	// hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
+	// UNAVAILABLE.
+	CancelExport(ctx context.Context, in *CancelExportRequest, opts ...grpc.CallOption) (*CancelExportResponse, error)
+	// GetProcessTree dựng cây tiến trình quanh một sự kiện (LLD 9.9 mục 9): các tiến trình
+	// cha, tiến trình của sự kiện và các tiến trình con, trong phạm vi nhóm và phạm vi chặn
+	// như ReadEvents. Kiểm toán events.process_tree commit trước khi trả. Hết 15 giây thì trả
+	// phần đã dựng với complete = false, không phải lỗi. Lỗi: INVALID_ARGUMENT (event_id hay
+	// event_time sai; EVENT_NO_PROCESS khi sự kiện không gắn tiến trình nào),
+	// RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT), NOT_FOUND (sự
+	// kiện không có hoặc ngoài phạm vi), DEADLINE_EXCEEDED khi hết giờ trước khi dựng được gì,
+	// UNAVAILABLE.
+	GetProcessTree(ctx context.Context, in *GetProcessTreeRequest, opts ...grpc.CallOption) (*GetProcessTreeResponse, error)
 }
 
 type eventSearchServiceClient struct {
@@ -81,6 +142,105 @@ func (c *eventSearchServiceClient) ReadCollection(ctx context.Context, in *ReadC
 	return out, nil
 }
 
+func (c *eventSearchServiceClient) SearchEvents(ctx context.Context, in *SearchEventsRequest, opts ...grpc.CallOption) (*SearchEventsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SearchEventsResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_SearchEvents_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) ListSavedQueries(ctx context.Context, in *ListSavedQueriesRequest, opts ...grpc.CallOption) (*ListSavedQueriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSavedQueriesResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_ListSavedQueries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) SaveQuery(ctx context.Context, in *SaveQueryRequest, opts ...grpc.CallOption) (*SaveQueryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SaveQueryResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_SaveQuery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) DeleteSavedQuery(ctx context.Context, in *DeleteSavedQueryRequest, opts ...grpc.CallOption) (*DeleteSavedQueryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteSavedQueryResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_DeleteSavedQuery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) CreateExport(ctx context.Context, in *CreateExportRequest, opts ...grpc.CallOption) (*CreateExportResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateExportResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_CreateExport_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) ListExports(ctx context.Context, in *ListExportsRequest, opts ...grpc.CallOption) (*ListExportsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListExportsResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_ListExports_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) DownloadExport(ctx context.Context, in *DownloadExportRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DownloadExportResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &EventSearchService_ServiceDesc.Streams[0], EventSearchService_DownloadExport_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[DownloadExportRequest, DownloadExportResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type EventSearchService_DownloadExportClient = grpc.ServerStreamingClient[DownloadExportResponse]
+
+func (c *eventSearchServiceClient) CancelExport(ctx context.Context, in *CancelExportRequest, opts ...grpc.CallOption) (*CancelExportResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelExportResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_CancelExport_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eventSearchServiceClient) GetProcessTree(ctx context.Context, in *GetProcessTreeRequest, opts ...grpc.CallOption) (*GetProcessTreeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetProcessTreeResponse)
+	err := c.cc.Invoke(ctx, EventSearchService_GetProcessTree_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EventSearchServiceServer is the server API for EventSearchService service.
 // All implementations must embed UnimplementedEventSearchServiceServer
 // for forward compatibility.
@@ -102,6 +262,58 @@ type EventSearchServiceServer interface {
 	// DLQ, Agent) từ Prometheus. Chặng thiếu số đo trả status no_data, không
 	// trả lỗi; chỉ trả UNAVAILABLE khi không đọc được Prometheus.
 	ReadCollection(context.Context, *ReadCollectionRequest) (*ReadCollectionResponse, error)
+	// SearchEvents tìm sự kiện bằng câu truy vấn pipe (LLD 9.9). Câu chỉ có điều kiện
+	// trả page, câu có stats trả counts. Cùng ngân sách lượt đọc với ReadEvents. Hết giờ
+	// sau khi đã tìm được một phần thì trả page với complete = false, không phải lỗi.
+	// Lỗi: INVALID_ARGUMENT (EVENT_QUERY_INVALID kèm một detail QueryProblem cho mỗi chỗ
+	// sai, EVENT_TIME_RANGE_LIMIT, EVENT_PAGE_LIMIT, bộ lọc hay cursor sai),
+	// RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT),
+	// DEADLINE_EXCEEDED khi hết giờ trước khi tìm được phần nào, UNAVAILABLE khi kho
+	// không trả lời, ảnh chụp phạm vi chặn thiếu hoặc không ghi được kiểm toán.
+	SearchEvents(context.Context, *SearchEventsRequest) (*SearchEventsResponse, error)
+	// ListSavedQueries trả truy vấn đã lưu của người gọi và truy vấn người khác chia sẻ
+	// (LLD 9.9 mục 7). Lỗi: PERMISSION_DENIED; UNAVAILABLE khi Event Search không có
+	// PostgreSQL.
+	ListSavedQueries(context.Context, *ListSavedQueriesRequest) (*ListSavedQueriesResponse, error)
+	// SaveQuery lưu mới (query_id rỗng) hoặc sửa một truy vấn. Lỗi: INVALID_ARGUMENT khi
+	// tên, khoảng giờ hay mốc thời gian sai (câu không dịch được thì EVENT_QUERY_INVALID);
+	// PERMISSION_DENIED cho Read-only, hoặc sửa truy vấn chia sẻ của người khác mà không
+	// phải Administrator; NOT_FOUND khi không có hoặc là truy vấn riêng của người khác;
+	// ABORTED SAVED_QUERY_CHANGED; ALREADY_EXISTS SAVED_QUERY_NAME_TAKEN;
+	// FAILED_PRECONDITION SAVED_QUERY_LIMIT; UNAVAILABLE khi không ghi được kiểm toán.
+	SaveQuery(context.Context, *SaveQueryRequest) (*SaveQueryResponse, error)
+	// DeleteSavedQuery xoá một truy vấn theo đúng bản người gọi đang thấy. Lỗi như SaveQuery.
+	DeleteSavedQuery(context.Context, *DeleteSavedQueryRequest) (*DeleteSavedQueryResponse, error)
+	// CreateExport ghi một lượt xuất tệp chạy nền (LLD 9.9 mục 8). Lỗi: INVALID_ARGUMENT khi
+	// định dạng, mốc thời gian hay khoảng giờ sai (câu không dịch được hoặc có stats thì
+	// EVENT_QUERY_INVALID); PERMISSION_DENIED cho Read-only; ALREADY_EXISTS
+	// EXPORT_IN_PROGRESS; UNAVAILABLE khi không đọc được mốc của kho, không ghi được kiểm
+	// toán hoặc Event Search không có PostgreSQL.
+	CreateExport(context.Context, *CreateExportRequest) (*CreateExportResponse, error)
+	// ListExports trả các lượt xuất của người gọi còn trong 24 giờ. Lỗi: PERMISSION_DENIED,
+	// UNAVAILABLE.
+	ListExports(context.Context, *ListExportsRequest) (*ListExportsResponse, error)
+	// DownloadExport trả tệp của một lượt đã xong: phần đầu mang job, các phần sau mang
+	// data. Kiểm toán events.export_download commit trước phần đầu. Lỗi: PERMISSION_DENIED,
+	// kèm EXPORT_SCOPE_CHANGED khi phạm vi nhóm hiện tại không bao trùm lúc tạo tệp;
+	// NOT_FOUND khi không có, của người khác hoặc đã hết hạn; FAILED_PRECONDITION khi việc
+	// chưa xong hay đã hỏng (EXPORT_NOT_READY), hoặc phạm vi bị chặn đã rộng hơn lúc dựng
+	// tệp (EXPORT_STALE: tệp bị xoá, lượt thành failed); UNAVAILABLE.
+	DownloadExport(*DownloadExportRequest, grpc.ServerStreamingServer[DownloadExportResponse]) error
+	// CancelExport huỷ một lượt chưa xong, hoặc xoá tệp của lượt đã xong (LLD 9.9 mục 8.4):
+	// lượt thành cancelled, phần tệp bị xoá, kiểm toán events.export_cancel. Lượt đã failed
+	// hay cancelled thì trả nguyên. Lỗi: PERMISSION_DENIED; NOT_FOUND như DownloadExport;
+	// UNAVAILABLE.
+	CancelExport(context.Context, *CancelExportRequest) (*CancelExportResponse, error)
+	// GetProcessTree dựng cây tiến trình quanh một sự kiện (LLD 9.9 mục 9): các tiến trình
+	// cha, tiến trình của sự kiện và các tiến trình con, trong phạm vi nhóm và phạm vi chặn
+	// như ReadEvents. Kiểm toán events.process_tree commit trước khi trả. Hết 15 giây thì trả
+	// phần đã dựng với complete = false, không phải lỗi. Lỗi: INVALID_ARGUMENT (event_id hay
+	// event_time sai; EVENT_NO_PROCESS khi sự kiện không gắn tiến trình nào),
+	// RESOURCE_EXHAUSTED (EVENT_USER_QUERY_LIMIT, EVENT_GLOBAL_QUERY_LIMIT), NOT_FOUND (sự
+	// kiện không có hoặc ngoài phạm vi), DEADLINE_EXCEEDED khi hết giờ trước khi dựng được gì,
+	// UNAVAILABLE.
+	GetProcessTree(context.Context, *GetProcessTreeRequest) (*GetProcessTreeResponse, error)
 	mustEmbedUnimplementedEventSearchServiceServer()
 }
 
@@ -117,6 +329,33 @@ func (UnimplementedEventSearchServiceServer) ReadEvents(context.Context, *ReadEv
 }
 func (UnimplementedEventSearchServiceServer) ReadCollection(context.Context, *ReadCollectionRequest) (*ReadCollectionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReadCollection not implemented")
+}
+func (UnimplementedEventSearchServiceServer) SearchEvents(context.Context, *SearchEventsRequest) (*SearchEventsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SearchEvents not implemented")
+}
+func (UnimplementedEventSearchServiceServer) ListSavedQueries(context.Context, *ListSavedQueriesRequest) (*ListSavedQueriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListSavedQueries not implemented")
+}
+func (UnimplementedEventSearchServiceServer) SaveQuery(context.Context, *SaveQueryRequest) (*SaveQueryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SaveQuery not implemented")
+}
+func (UnimplementedEventSearchServiceServer) DeleteSavedQuery(context.Context, *DeleteSavedQueryRequest) (*DeleteSavedQueryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteSavedQuery not implemented")
+}
+func (UnimplementedEventSearchServiceServer) CreateExport(context.Context, *CreateExportRequest) (*CreateExportResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateExport not implemented")
+}
+func (UnimplementedEventSearchServiceServer) ListExports(context.Context, *ListExportsRequest) (*ListExportsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListExports not implemented")
+}
+func (UnimplementedEventSearchServiceServer) DownloadExport(*DownloadExportRequest, grpc.ServerStreamingServer[DownloadExportResponse]) error {
+	return status.Error(codes.Unimplemented, "method DownloadExport not implemented")
+}
+func (UnimplementedEventSearchServiceServer) CancelExport(context.Context, *CancelExportRequest) (*CancelExportResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelExport not implemented")
+}
+func (UnimplementedEventSearchServiceServer) GetProcessTree(context.Context, *GetProcessTreeRequest) (*GetProcessTreeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetProcessTree not implemented")
 }
 func (UnimplementedEventSearchServiceServer) mustEmbedUnimplementedEventSearchServiceServer() {}
 func (UnimplementedEventSearchServiceServer) testEmbeddedByValue()                            {}
@@ -175,6 +414,161 @@ func _EventSearchService_ReadCollection_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EventSearchService_SearchEvents_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SearchEventsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).SearchEvents(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_SearchEvents_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).SearchEvents(ctx, req.(*SearchEventsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_ListSavedQueries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListSavedQueriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).ListSavedQueries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_ListSavedQueries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).ListSavedQueries(ctx, req.(*ListSavedQueriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_SaveQuery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SaveQueryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).SaveQuery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_SaveQuery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).SaveQuery(ctx, req.(*SaveQueryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_DeleteSavedQuery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteSavedQueryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).DeleteSavedQuery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_DeleteSavedQuery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).DeleteSavedQuery(ctx, req.(*DeleteSavedQueryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_CreateExport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateExportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).CreateExport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_CreateExport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).CreateExport(ctx, req.(*CreateExportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_ListExports_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListExportsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).ListExports(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_ListExports_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).ListExports(ctx, req.(*ListExportsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_DownloadExport_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(DownloadExportRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(EventSearchServiceServer).DownloadExport(m, &grpc.GenericServerStream[DownloadExportRequest, DownloadExportResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type EventSearchService_DownloadExportServer = grpc.ServerStreamingServer[DownloadExportResponse]
+
+func _EventSearchService_CancelExport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelExportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).CancelExport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_CancelExport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).CancelExport(ctx, req.(*CancelExportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EventSearchService_GetProcessTree_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetProcessTreeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EventSearchServiceServer).GetProcessTree(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EventSearchService_GetProcessTree_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EventSearchServiceServer).GetProcessTree(ctx, req.(*GetProcessTreeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EventSearchService_ServiceDesc is the grpc.ServiceDesc for EventSearchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -190,7 +584,45 @@ var EventSearchService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ReadCollection",
 			Handler:    _EventSearchService_ReadCollection_Handler,
 		},
+		{
+			MethodName: "SearchEvents",
+			Handler:    _EventSearchService_SearchEvents_Handler,
+		},
+		{
+			MethodName: "ListSavedQueries",
+			Handler:    _EventSearchService_ListSavedQueries_Handler,
+		},
+		{
+			MethodName: "SaveQuery",
+			Handler:    _EventSearchService_SaveQuery_Handler,
+		},
+		{
+			MethodName: "DeleteSavedQuery",
+			Handler:    _EventSearchService_DeleteSavedQuery_Handler,
+		},
+		{
+			MethodName: "CreateExport",
+			Handler:    _EventSearchService_CreateExport_Handler,
+		},
+		{
+			MethodName: "ListExports",
+			Handler:    _EventSearchService_ListExports_Handler,
+		},
+		{
+			MethodName: "CancelExport",
+			Handler:    _EventSearchService_CancelExport_Handler,
+		},
+		{
+			MethodName: "GetProcessTree",
+			Handler:    _EventSearchService_GetProcessTree_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "DownloadExport",
+			Handler:       _EventSearchService_DownloadExport_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "edr/internal/eventsearch/v1/event_search.proto",
 }

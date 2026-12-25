@@ -22,6 +22,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,11 +135,19 @@ func (s *Store) query(ctx context.Context, sql string, params map[string]string,
 //   - maxRows: số dòng nhiều nhất mà LIMIT trong sql cho phép; kho gửi nhiều hơn là lỗi.
 //
 // Trả ErrQueryTimeout khi kho dừng vì quá hạn, *refusal khi kho từ chối, errTooLong
-// khi phản hồi quá maxStoreResponse, lỗi của ctx hay của mạng, hoặc lỗi khi thân
+// khi phản hồi quá trần byte (maxStoreResponse), lỗi của ctx hay của mạng, hoặc lỗi khi thân
 // hỏng hay quá maxRows. Khi lỗi không trả dòng nào: trang thiếu mà không báo sẽ bị
 // hiểu là đủ. Thông điệp lỗi không chép thân phản hồi của kho, vì nó có thể chứa
 // giá trị của bộ lọc.
 func readRows[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows int) ([]T, error) {
+	return readRowsWithin[T](ctx, s, sql, params, maxRows, 0, maxStoreResponse)
+}
+
+// readRowsWithin là readRows với hạn riêng cho một câu: kho tự dừng câu sau seconds
+// giây bằng mã 159. seconds bằng 0 thì giữ hạn của tài khoản. Chỉ tài khoản có
+// <constraints> cho max_execution_time mới gửi được (edr_event_search, mục 9.9
+// của LLD 5.2), và không quá trần của hồ sơ. maxBytes là trần byte của phản hồi.
+func readRowsWithin[T any](ctx context.Context, s *Store, sql string, params map[string]string, maxRows, seconds int, maxBytes int64) ([]T, error) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	if err := form.WriteField("query", sql); err != nil {
@@ -155,7 +164,12 @@ func readRows[T any](ctx context.Context, s *Store, sql string, params map[strin
 	u := s.endpoint
 	// Buộc kho chạy xong mới trả lời, nhờ vậy lỗi giữa chừng nằm ở mã HTTP
 	// thay vì lẫn vào sau vài dòng kết quả đã gửi.
-	u.RawQuery = url.Values{"wait_end_of_query": {"1"}}.Encode()
+	settings := url.Values{"wait_end_of_query": {"1"}}
+	if seconds > 0 {
+		// Đóng kết nối HTTPS không huỷ được câu đang chạy trên kho, nên hạn đi cùng câu.
+		settings.Set("max_execution_time", strconv.Itoa(seconds))
+	}
+	u.RawQuery = settings.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), &body)
 	if err != nil {
 		return nil, err
@@ -178,7 +192,7 @@ func readRows[T any](ctx context.Context, s *Store, sql string, params map[strin
 		return nil, &refusal{status: res.StatusCode, code: code, perQuery: code == memoryCode && bytes.Contains(head, []byte("Query memory limit exceeded"))}
 	}
 	// Đọc chạm trần thì N về 0, và nhánh lỗi bên dưới phân biệt được với thân hỏng.
-	reader := &io.LimitedReader{R: res.Body, N: maxStoreResponse}
+	reader := &io.LimitedReader{R: res.Body, N: maxBytes}
 	decoder := json.NewDecoder(reader)
 	var rows []T
 	for {
@@ -201,16 +215,26 @@ func readRows[T any](ctx context.Context, s *Store, sql string, params map[strin
 	}
 }
 
+// searchColumns là tám cột MATERIALIZED của migration kho 00003 (LLD 9.9 mục 3) mà
+// internal/pipe đọc thay cho JSON. SELECT * không gồm cột MATERIALIZED, và mỗi bước
+// sau chỉ thấy cột mà bước trước chọn ra, nên eligibleSQL và carried (scan.go) đều
+// phải ghi tên chúng; thiếu thì kho từ chối câu với UNKNOWN_IDENTIFIER.
+var searchColumns = []string{
+	"process_name", "process_cmd_line", "process_file_path", "file_path",
+	"dst_ip", "process_pid", "parent_pid", "actor_pid",
+}
+
 // eligibleSQL loại khoá nguồn đang chặn trước khi xét hạn lưu. Gom khoảng theo
 // Agent/luồng để so từng dòng với đúng danh sách khoảng của nó. Mọi bước sau
-// chỉ dùng eligible, kể cả khi xét lại bản sao ngoài khoảng lọc của ứng viên.
-const eligibleSQL = `
+// chỉ dùng eligible, kể cả khi xét lại bản sao ngoài khoảng lọc của ứng viên. Kho chỉ
+// đọc cột nào câu ngoài cùng dùng, nên chọn thêm cột không làm câu khác chậm đi.
+var eligibleSQL = `
 WITH held AS (
     SELECT hold.1 AS agent_id, hold.2 AS stream, groupArray((hold.3, hold.4, hold.5)) AS ranges
     FROM (SELECT arrayJoin({holds:Array(Tuple(UUID, UInt8, String, Int64, Int64))}) AS hold)
     GROUP BY agent_id, stream
 ), eligible AS (
-    SELECT e.*
+    SELECT e.*, e.` + strings.Join(searchColumns, ", e.") + `
     FROM ` + eventstorecontract.Database + "." + eventstorecontract.Table + ` AS e
     LEFT JOIN held ON e.agent_id = held.agent_id AND toUInt8(e.stream) = held.stream
     WHERE NOT arrayExists(r -> (r.1 = '' OR r.1 = e.queue_epoch)

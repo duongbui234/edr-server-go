@@ -50,6 +50,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 24/12/2026** **Đã chốt** (người dùng, 24/12/2026): duyệt 06.23 mục 8. Sửa theo: 04.3 mục 9.8 và 12.1, 06.4 mục 1, ADR 0014, `CODING_STANDARDS.md`, GLOSSARY, danh mục. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên.
 
+**Thay đổi 24/12/2026** Thêm [LLD 9.9](09-09-tra-cuu-nang-cao.md) và [06.17](17-ioc.md) cho Đợt 5 và Đợt 6 của Phase 3. **Đã chốt** (người dùng, 24/12/2026): duyệt cả hai. Sửa theo: danh mục, kiểm tra bản nháp. Chưa sửa theo: các tài liệu ở LLD 9.9 mục 14 và 06.17 mục 12, sửa ở ticket đầu của mỗi đợt.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -77,8 +79,10 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 | [LLD luồng 9.1 · Xử lý sự kiện](09-01-xu-ly-su-kien.md) | Luồng hoàn chỉnh từ phiên agent đã xác thực đến kho sự kiện, module Go, Vector/VRL, lỗi, quan sát, cài đặt và hợp đồng với console. Mã 06.x của luồng 9.1 cần đối chiếu với danh mục 06 của dự án. |
 | [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
 | [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | Đã duyệt (người dùng, 22/12/2026). Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi đã đưa vào 04.3 v0.15 và các LLD liên quan. |
+| [LLD luồng 9.9 · Tra cứu nâng cao](09-09-tra-cuu-nang-cao.md) | Đã duyệt (người dùng, 24/12/2026), chưa viết mã. Tìm và đếm bằng pipe, cột tách riêng trong kho, truy vấn đã lưu, xuất tệp chạy nền, cây tiến trình. |
+| [06.17 · IoC](17-ioc.md) | Đã duyệt (người dùng, 24/12/2026), chưa viết mã. Nhập CSV vào danh sách có tên, thu hồi và loại trừ, đối chiếu bằng lượt quét, đối chiếu lùi 7 ngày, cảnh báo nguồn `ioc`. |
 
-04.3 còn dẫn **06.17** cho IoC (viết trong Phase 3, sau một vòng hỏi ngắn), **06.20** cho chữ ký mã độc và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
+04.3 còn dẫn **06.20** cho chữ ký mã độc và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 
 Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai; riêng Phase 3 do người dùng duyệt (22/12/2026). Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. 04.3, mục 17–18
 
@@ -91,6 +95,7 @@ Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trướ
 - 06.23: `make proto-sync` so hai khối Protobuf (API Gateway ↔ Identity & Access, API Gateway ↔ Event Search) với `proto/`; kiểm OpenAPI 3.1, DDL và cấp quyền PostgreSQL 16 theo [mục 7](23-danh-tinh-va-quan-tri.md#7-kiểm-tra-bản-nháp-19122026). Với mục 8: chạy các khối SQL trên PostgreSQL 16 bằng role runtime và ghép khối Protobuf vào bản chép của `auth.proto` rồi chạy `buf lint`, `buf build`, `buf breaking` ([mục 8.12](23-danh-tinh-va-quan-tri.md#812-kiểm-tra-bản-nháp-24122026)).
 - 06.16: chạy migration `00001` rồi hai lần migration ở mục 4.3 trên ClickHouse 26.3 với `edr-users.xml` đã thêm tài khoản; thử quyền của `edr_detection`; chạy câu lọc và câu đếm trên các ca của mục 13, gồm đối chiếu ngẫu nhiên với kết quả tính tay. Chạy DDL và quyền ở mục 5, câu nhận việc ở mục 6.1 trên PostgreSQL 16 với một bản mẫu của giao dịch ở mục 6.2, gồm ca dừng trước commit và ca tranh chấp. `make proto-sync` so khối Protobuf đầu của mục 10 với `proto/`; gộp khối thứ hai vào tệp đó, các RPC vào `service` đang có, rồi chạy `buf lint` và `buf build`.
 - 06.19: chạy DDL và quyền ở mục 4, sáu câu nhận ở mục 3.3, câu vị trí ở mục 3.4, hai câu ở mục 5.2 và câu danh sách ở mục 6.2 trên PostgreSQL 16 bằng role runtime. Thử cách chọn vị trí bắt đầu với Redpanda thật, gồm ca khôi phục PostgreSQL khi consumer đang chạy. `make proto-sync` so khối Protobuf đầu của mục 9.1 với `proto/`; ghép khối thứ hai vào tệp đó rồi chạy `buf lint` và `buf build`.
+- LLD 9.9 và 06.17: phần đã chạy và chưa chạy ghi ở [LLD 9.9 mục 17](09-09-tra-cuu-nang-cao.md#17-kiểm-tra-bản-nháp) và [06.17 mục 15](17-ioc.md#15-kiểm-tra-bản-nháp). SQL của PostgreSQL trong hai bản này chưa chạy.
 
 **Kết quả kiểm mẫu Phase 2 sau review (19/12/2026).** `make proto-sync` khớp hợp đồng hiện hành. Hai mẫu uplink và envelope biên dịch được, ba ID KT-05 khớp. Vector 0.54.0 giải mã được envelope KT-05 và báo `INVALID_RAW_ENVELOPE` cho byte lỗi.
 

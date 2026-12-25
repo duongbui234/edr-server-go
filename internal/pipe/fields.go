@@ -43,7 +43,8 @@ func inRaw(k kind, path string) field {
 
 // fields là danh mục trường. Chỉ những tên ở đây đi được vào SQL. Tên theo OCSF
 // v1.4.0 như Event normalize ghi (06.4 mục 3). Trường có cột riêng thì đọc cột,
-// nhanh hơn phân tích JSON nhiều lần.
+// nhanh hơn phân tích JSON nhiều lần. Tám cột của migration 00003 (LLD 9.9 mục 3)
+// cho đúng giá trị như đọc JSON; câu quét của internal/eventread phải mang chúng theo.
 var fields = map[string]field{
 	// Loại và kết quả của sự kiện, mọi sự kiện đều có.
 	"class_uid":    column(number, "class_uid"),
@@ -69,26 +70,26 @@ var fields = map[string]field{
 	"edr.windows_event_id": inRaw(number, "edr.windows_event_id"),
 
 	// Tiến trình.
-	"process.name":               inRaw(text, "process.name"),
-	"process.cmd_line":           inRaw(text, "process.cmd_line"),
-	"process.pid":                inRaw(number, "process.pid"),
-	"process.parent_process.pid": inRaw(number, "process.parent_process.pid"),
+	"process.name":               column(text, "process_name"),
+	"process.cmd_line":           column(text, "process_cmd_line"),
+	"process.pid":                column(number, "process_pid"),
+	"process.parent_process.pid": column(number, "parent_pid"),
 	"process.integrity_id":       inRaw(number, "process.integrity_id"),
-	"process.file.path":          inRaw(text, "process.file.path"),
+	"process.file.path":          column(text, "process_file_path"),
 	"process.user.name":          inRaw(text, "process.user.name"),
 	"process.user.uid":           inRaw(text, "process.user.uid"),
-	"actor.process.pid":          inRaw(number, "actor.process.pid"),
+	"actor.process.pid":          column(number, "actor_pid"),
 	"edr.signer_subject":         inRaw(text, "edr.signer_subject"),
 
 	// Tệp và DLL.
 	"file.name":        inRaw(text, "file.name"),
-	"file.path":        inRaw(text, "file.path"),
+	"file.path":        column(text, "file_path"),
 	"module.file.name": inRaw(text, "module.file.name"),
 	"module.file.path": inRaw(text, "module.file.path"),
 
 	// Kết nối mạng.
 	"src_endpoint.port":            inRaw(number, "src_endpoint.port"),
-	"dst_endpoint.ip":              inRaw(address, "dst_endpoint.ip"),
+	"dst_endpoint.ip":              column(address, "dst_ip"),
 	"dst_endpoint.port":            inRaw(number, "dst_endpoint.port"),
 	"connection_info.direction_id": inRaw(number, "connection_info.direction_id"),
 	"connection_info.protocol_num": inRaw(number, "connection_info.protocol_num"),
@@ -126,6 +127,49 @@ func (f field) entity() string {
 	default:
 		return "ifNull(lowerUTF8(" + f.expr + "), '')"
 	}
+}
+
+// maxGroupValue là số ký tự nhiều nhất của một giá trị đếm, bằng giá trị đối tượng
+// của cảnh báo đếm (LLD 9.9 mục 6).
+const maxGroupValue = 512
+
+// Grouping là cách đếm theo một trường sau "stats count by". Chỉ GroupingBy tạo được
+// giá trị dùng được.
+type Grouping struct{ field field }
+
+// GroupingBy trả cách đếm theo trường name. Trả lỗi bọc ErrInvalid khi name không có
+// trong danh mục: tên có thể do trình duyệt gửi lên khi mở một nhóm.
+func GroupingBy(name string) (Grouping, error) {
+	f, ok := fields[name]
+	if !ok {
+		return Grouping{}, fmt.Errorf("%w: không có trường %q", ErrInvalid, name)
+	}
+	return Grouping{f}, nil
+}
+
+// Value trả biểu thức String của giá trị đếm, NULL khi sự kiện không có trường này để
+// đếm được riêng. Cùng cách viết với trường gộp của luật đếm: chữ về chữ thường,
+// IPv4 ở dạng thường; chữ cắt ở maxGroupValue ký tự.
+func (g Grouping) Value() string {
+	switch g.field.kind {
+	case address:
+		return `replaceRegexpOne(toString(` + g.field.expr + `), '^::ffff:([0-9.]+)$', '\\1')`
+	case number:
+		return "toString(" + g.field.expr + ")"
+	default:
+		return "leftUTF8(lowerUTF8(" + g.field.expr + "), " + strconv.Itoa(maxGroupValue) + ")"
+	}
+}
+
+// Equals trả biểu thức 0 hoặc 1: giá trị đếm của dòng đúng bằng value; value nil là
+// "không có trường này". So bằng đúng biểu thức đã đếm, nên mở một nhóm thì ra đúng
+// các sự kiện của nhóm: dấu * trong giá trị không thành ký tự đại diện, giá trị bị
+// cắt vẫn khớp. value đi qua bind, không ghép vào SQL.
+func (g Grouping) Equals(bind Bind, value *string) string {
+	if value == nil {
+		return "isNull(" + g.Value() + ")"
+	}
+	return "ifNull(" + g.Value() + " = " + bind("String", *value) + ", 0)"
 }
 
 // compare kiểm phép và giá trị người dùng gõ rồi trả phép so của SQL.

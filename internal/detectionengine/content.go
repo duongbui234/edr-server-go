@@ -24,16 +24,12 @@ import (
 )
 
 const (
-	maxQueryRunes   = 8192   // CHECK của rule_version.query.
 	minSchedule     = 5      // Chu kỳ ngắn nhất theo lịch; 1 là tức thời.
 	maxDay          = 86400  // Trần của chu kỳ, cửa sổ đếm và thời gian chờ: 24 giờ.
 	minGroupSeconds = 3600   // Cửa sổ gộp ngắn nhất: 1 giờ.
 	maxGroupSeconds = 604800 // Cửa sổ gộp dài nhất: 7 ngày.
 	maxRiskScore    = 100    // Điểm rủi ro từ 0 tới 100.
 )
-
-// queryTooLong là mã QueryProblem của truy vấn quá trần; các mã còn lại do gói pipe đặt.
-const queryTooLong = "QUERY_TOO_LONG"
 
 // Mã lỗi của một trường, đi trong BadRequest tới API Gateway rồi tới console, nơi đổi
 // thành câu tiếng Việt cạnh ô nhập.
@@ -179,13 +175,6 @@ func repeats(values []string) bool {
 // checkQuery phân tích câu truy vấn rồi kiểm các trường phụ thuộc loại luật mà câu
 // chọn: có stats count by là luật đếm, không có là luật lọc.
 func (c *checked) checkQuery() {
-	if utf8.RuneCountInString(c.content.Query) > maxQueryRunes {
-		// Câu quá dài thì không phân tích: trần này cũng giữ công phân tích có hạn. Báo
-		// như một lỗi của truy vấn để CheckQuery cũng thấy.
-		// Reason là mã ổn định; Message nói trần độ dài cho người viết.
-		c.problems = append(c.problems, &dev1.QueryProblem{Reason: queryTooLong, Message: "truy vấn dài quá 8.192 ký tự"})
-		return
-	}
 	query, err := pipe.Parse(c.content.Query)
 	if bad, ok := errors.AsType[*pipe.Error](err); ok { // Parse chỉ trả *pipe.Error.
 		for _, p := range bad.Problems {

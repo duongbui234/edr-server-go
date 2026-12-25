@@ -29,6 +29,7 @@ type Scope struct {
 type View struct {
 	store *Store
 	base  map[string]string // Tham số chung của mọi truy vấn; mỗi lần đọc chép ra bản riêng.
+	now   time.Time         // Giờ của lượt đọc, cận trên khi tìm tiến trình con.
 }
 
 // Open mở một lượt đọc.
@@ -47,7 +48,7 @@ func Open(store *Store, holds Holds, scope Scope, now time.Time) (*View, error) 
 	for _, id := range scope.Groups {
 		groups = append(groups, "'"+id.String()+"'")
 	}
-	return &View{store: store, base: map[string]string{
+	return &View{store: store, now: now, base: map[string]string{
 		"holds":      holds.param(),
 		"now":        now.UTC().Format(storeTime),
 		"skew_ms":    strconv.FormatInt(store.skew.Milliseconds(), 10),
@@ -106,7 +107,7 @@ type Event struct {
 	Time        time.Time // Giờ phát sinh, theo đồng hồ máy cài Agent.
 	ReceivedAt  time.Time // Giờ Agent Gateway nhận.
 	IngestedAt  time.Time // Giờ ghi kho của lần ghi đầu.
-	Raw         string    // JSON OCSF đầy đủ, chỉ ByID trả. Còn trường nội bộ: bên gọi phải chiếu lại trước khi đưa ra ngoài.
+	Raw         string    // JSON OCSF đầy đủ, chỉ ByID, ByRefs và Search khi được yêu cầu trả. Còn trường nội bộ: bên gọi phải chiếu lại trước khi đưa ra ngoài.
 }
 
 // event đổi một dòng kho thành Event. Trả lỗi khi dòng thiếu ID hoặc giờ ghi
@@ -114,7 +115,7 @@ type Event struct {
 // là hỏng thay vì trả dữ liệu sai.
 func (r storeRow) event() (Event, error) {
 	if !eventsearchcontract.ValidEventID(r.EventID) || r.IngestMS == 0 {
-		return Event{}, errors.New("dòng ClickHouse thiếu ID hoặc giờ ghi")
+		return Event{}, errBadRow
 	}
 	return Event{
 		ID: r.EventID, AgentID: r.AgentID, Hostname: r.Hostname,
@@ -123,6 +124,9 @@ func (r storeRow) event() (Event, error) {
 		Raw: r.Raw,
 	}, nil
 }
+
+// errBadRow là dòng kho không thành sự kiện được. Đọc lại vẫn nguyên như vậy (Broken).
+var errBadRow = errors.New("dòng ClickHouse thiếu ID hoặc giờ ghi")
 
 // utcMilli đổi số mili giây Unix của kho thành giờ UTC.
 func utcMilli(ms int64) time.Time { return time.UnixMilli(ms).UTC() }
@@ -249,6 +253,18 @@ func (v *View) LastIngest(ctx context.Context, agent uuid.UUID) (time.Time, erro
 	return utcMilli(rows[0].IngestMS), nil
 }
 
+// keyBound trả điều kiện SQL so khoá (basis, event_id) của dòng với mốc c bằng phép
+// op ("<" hoặc ">="), và ghi giá trị của mốc vào params dưới tên bắt đầu bằng name.
+// Vế thứ nhất lặp lại phép so theo giờ để kho bỏ qua được phần ngoài khoảng, vì so
+// theo cặp không dùng được khoá sắp xếp của bảng.
+func keyBound(params map[string]string, basis, op, name string, c Cursor) string {
+	params[name+"_time"] = c.Time.UTC().Format(storeTime)
+	params[name+"_id"] = c.EventID
+	at := "{" + name + "_time:DateTime64(3, 'UTC')}"
+	return " AND " + basis + " " + op[:1] + "= " + at +
+		" AND (" + basis + ", event_id) " + op + " (" + at + ", {" + name + "_id:FixedString(64)})"
+}
+
 // chosenSQL trả câu chọn lần ghi đầu của mọi sự kiện khớp where, chưa có thứ
 // tự, giới hạn và FORMAT. where là điều kiện SQL cố định đã dựng từ bộ lọc,
 // được áp hai lần: để tìm ứng viên, rồi áp lại trên bản thắng, vì bản sao có thể
@@ -257,7 +273,7 @@ func (v *View) LastIngest(ctx context.Context, agent uuid.UUID) (time.Time, erro
 func chosenSQL(where string, withRaw bool) string {
 	return eligibleSQL + `, candidates AS (
     SELECT DISTINCT event_id FROM eligible WHERE ` + where + `
-)` + firstWriteSQL("eligible WHERE event_id IN candidates", where, withRaw)
+)` + firstWriteSQL("eligible WHERE event_id IN candidates", where, rawColumn(withRaw))
 }
 
 // pickedSQL trả câu chọn lần ghi đầu của các sự kiện trong tham số ids, chỉ tìm
@@ -265,25 +281,52 @@ func chosenSQL(where string, withRaw bool) string {
 // chọn lần ghi đầu: lọc theo event_id một mình không dùng được khoá sắp xếp của
 // bảng, nên kho sẽ quét hết.
 func pickedSQL(withRaw bool) string {
-	return eligibleSQL + firstWriteSQL(`eligible WHERE time IN {times:Array(DateTime64(3, 'UTC'))} AND event_id IN {ids:Array(FixedString(64))}`, inScope, withRaw)
+	return eligibleSQL + firstWriteSQL(pickedSource, inScope, rawColumn(withRaw))
+}
+
+// pickedSource là nguồn của bước chọn lần ghi đầu khi đã biết ID và giờ phát sinh.
+const pickedSource = `eligible WHERE time IN {times:Array(DateTime64(3, 'UTC'))} AND event_id IN {ids:Array(FixedString(64))}`
+
+// extraColumn là một cột tính thêm trên lần ghi đầu của firstWriteSQL.
+type extraColumn struct {
+	name string // Bí danh của cột trong kết quả; rỗng là không thêm cột nào.
+	expr string // Biểu thức trên các cột của eligible, tính trên đúng dòng thắng.
+}
+
+// rawColumn là cột JSON OCSF, chỉ thêm khi withRaw.
+func rawColumn(withRaw bool) extraColumn {
+	if !withRaw {
+		return extraColumn{}
+	}
+	return extraColumn{name: "raw", expr: "raw"}
 }
 
 // firstWriteSQL trả phần đuôi chung của chosenSQL và pickedSQL: chọn lần ghi đầu
 // của mỗi event_id trên nguồn source (tên bảng tạm kèm điều kiện), rồi áp where
-// lên bản thắng.
-func firstWriteSQL(source, where string, withRaw bool) string {
-	raw, firstRaw := "", ""
-	if withRaw {
-		raw, firstRaw = ", raw", ", first.10 AS raw"
+// lên bản thắng. extras là các cột tính thêm trên bản thắng; where được dùng tên của
+// chúng. Cột raw thì đi tiếp ra kết quả, cột khác chỉ để where dùng.
+func firstWriteSQL(source, where string, extras ...extraColumn) string {
+	more, firstMore, raw := "", "", ""
+	position := 9 // Số cột cố định đứng đầu tuple; cột thêm đánh số tiếp từ đó.
+	for _, extra := range extras {
+		if extra.name == "" {
+			continue // Bên gọi không cần cột này.
+		}
+		position++
+		more += ", " + extra.expr
+		firstMore += ", first." + strconv.Itoa(position) + " AS " + extra.name
+		if extra.name == "raw" {
+			raw = ", raw"
+		}
 	}
 	return `, first_write AS (
     SELECT event_id, argMin(
-        tuple(agent_id, group_id, hostname, class_uid, status_id, ocsf_version, time, received_at, ingest_time` + raw + `),
+        tuple(agent_id, group_id, hostname, class_uid, status_id, ocsf_version, time, received_at, ingest_time` + more + `),
         tuple(received_at, ingest_time, ingest_attempt_id)) AS first
     FROM ` + source + ` GROUP BY event_id
 ), chosen AS (
     SELECT event_id, first.1 AS agent_id, first.2 AS group_id, first.3 AS hostname, first.4 AS class_uid,
-           first.5 AS status_id, first.6 AS ocsf_version, first.7 AS time, first.8 AS received_at, first.9 AS ingest_time` + firstRaw + `
+           first.5 AS status_id, first.6 AS ocsf_version, first.7 AS time, first.8 AS received_at, first.9 AS ingest_time` + firstMore + `
     FROM first_write
 )
 SELECT event_id, agent_id, hostname, class_uid, status_id, ocsf_version,
@@ -322,16 +365,8 @@ const (
 // Lỗi là lỗi của query, gồm cả quá hạn của ctx; khi lỗi không trả dòng nào.
 func (v *View) readNewest(ctx context.Context, params map[string]string, where, basis string, want int, after Cursor) ([]storeRow, error) {
 	order := " ORDER BY " + basis + " DESC, event_id DESC"
-	// bound so khoá của dòng với mốc tên name bằng phép op. Vế thứ nhất lặp lại
-	// phép so theo giờ để kho bỏ qua được phần ngoài khoảng, vì so theo cặp
-	// không dùng được khoá sắp xếp của bảng.
-	bound := func(op, name string, c Cursor) string {
-		params[name+"_time"] = c.Time.UTC().Format(storeTime)
-		params[name+"_id"] = c.EventID
-		at := "{" + name + "_time:DateTime64(3, 'UTC')}"
-		return " AND " + basis + " " + op[:1] + "= " + at +
-			" AND (" + basis + ", event_id) " + op + " (" + at + ", {" + name + "_id:FixedString(64)})"
-	}
+	// bound so khoá của dòng với mốc tên name bằng phép op (keyBound).
+	bound := func(op, name string, c Cursor) string { return keyBound(params, basis, op, name, c) }
 
 	var rows []storeRow
 	for size := firstWindow; ; size = min(size*windowGrowth, maxWindow) {
