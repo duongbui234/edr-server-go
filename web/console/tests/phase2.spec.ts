@@ -25,7 +25,7 @@ const nine = { from: "2026-12-01T23:59:57", to: "2026-12-02T00:00:01" };
 const nineQuery = "time_basis=event&from=2026-12-01T23:59:57.000Z&to=2026-12-02T00:00:01.000Z";
 // Tên loại của 3002 và chín lớp Phase 2 (ticket 17) như cột "Loại" hiện.
 const classNames = ["Xác thực", "Tạo tệp", "Nạp DLL", "Tạo tác vụ theo lịch", "Tiến trình", "Phát hiện",
-  "Kết nối mạng", "Quét", "Khắc phục tệp", "Tạo dịch vụ Windows"];
+  "Kết nối mạng", "Quét", "Khắc phục tệp", "Bản kê cách ly", "Tạo dịch vụ Windows"];
 // Sáu sự kiện 45–50: tiến trình, nạp DLL, mạng, tạo tệp, dịch vụ, tác vụ lịch.
 const otherClasses = ["Tiến trình", "Nạp DLL", "Kết nối mạng", "Tạo tệp", "Tạo dịch vụ Windows", "Tạo tác vụ theo lịch"];
 
