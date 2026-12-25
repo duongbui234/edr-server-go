@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -438,24 +439,91 @@ func TestLockedFileWithExceptionStays(t *testing.T) {
 // Tệp ở chỗ cũ bị thay bằng một tệp khác trong lúc bản cách ly là bản duy nhất của tệp xấu: Agent chết rồi mở lại vẫn
 // giữ bản đó, và không đụng tệp mới.
 func TestRecoverNeverDropsTheOnlyCopy(t *testing.T) {
-	path := tempState(t)
-	copied := filepath.Join(t.TempDir(), "copied")
-	l := newFileLab(t, path, FileSupport{})
-	l.guard.support.Step = func(step FileStep) {
-		if step == IsolateMoved {
-			putFile(t, l.st, invoicePath, "bản cài lại, sạch")
-			copyState(t, path, copied)
-		}
-	}
-	putFile(t, l.st, invoicePath, invoiceBody)
-	l.scan()
+	for _, tt := range []struct {
+		name  string
+		again string // Nội dung người khác đặt vào chỗ cũ ngay sau khi tệp rời đi.
+	}{
+		{"bản cài lại sạch", "bản cài lại, sạch"},
+		{"chính mã độc đó được thả lại", invoiceBody},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := tempState(t)
+			copied := filepath.Join(t.TempDir(), "copied")
+			l := newFileLab(t, path, FileSupport{})
+			l.guard.support.Step = func(step FileStep) {
+				if step == IsolateMoved {
+					putFile(t, l.st, invoicePath, tt.again)
+					copyState(t, path, copied)
+				}
+			}
+			putFile(t, l.st, invoicePath, invoiceBody)
+			l.scan()
 
-	after := newFileLab(t, copied, FileSupport{})
-	require.Contains(t, diskPaths(t, after.st), invoicePath)
-	items := quarantined(t, after.st)
-	require.Len(t, items, 1)
-	require.Equal(t, hashOf([]byte(invoiceBody)), items[0].StoredSHA256)
-	require.Len(t, quarantineEvents(t, after.st), 1)
+			after := newFileLab(t, copied, FileSupport{})
+			require.Contains(t, diskPaths(t, after.st), invoicePath)
+			items := quarantined(t, after.st)
+			require.Len(t, items, 1)
+			require.Equal(t, hashOf([]byte(invoiceBody)), items[0].StoredSHA256)
+			require.Len(t, quarantineEvents(t, after.st), 1)
+		})
+	}
+}
+
+// Ghi đĩa lỗi nhiều lần trong khi Agent vẫn chạy: mỗi lần quét lại không thêm một mục cho cùng một tệp, và mục dở được
+// làm tiếp ngay khi ghi được, không chờ khởi động lại.
+func TestFailedMoveIsFinishedWhileRunning(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		at   string // Lần ghi bị lỗi, phần đầu của câu CREATE TRIGGER.
+	}{
+		{"chép vào khu cách ly", `BEFORE INSERT ON quarantine_file`},
+		{"xoá tệp ở chỗ cũ", `BEFORE DELETE ON disk_node`},
+		{"ghi Đang giữ", `BEFORE UPDATE OF state ON quarantine_item WHEN NEW.state = 2`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &commandLab{t: t, path: tempState(t), woke: make(chan struct{}, 1), policy: &PolicySupport{}, files: &FileSupport{}}
+				l.start()
+				defer func() { l.stop() }()
+				putFile(t, l.st, invoicePath, invoiceBody)
+				_, err := l.st.db.ExecContext(t.Context(), `CREATE TRIGGER disk_full `+tt.at+` BEGIN SELECT RAISE(ABORT, 'đĩa đầy'); END`)
+				require.NoError(t, err)
+				for range 3 {
+					_, _ = l.runner.files.scan(t.Context(), func() {}) // Lần đầu luôn lỗi; các lần sau tuỳ tệp còn ở chỗ cũ không.
+					l.after(commandTick)
+				}
+				require.LessOrEqual(t, len(quarantined(t, l.st)), 1)
+				require.Empty(t, scanItems(t, l.st))
+
+				_, err = l.st.db.ExecContext(t.Context(), `DROP TRIGGER disk_full`)
+				require.NoError(t, err)
+				l.after(commandTick)
+				_, err = l.runner.files.scan(t.Context(), func() {})
+				require.NoError(t, err)
+				items := quarantined(t, l.st)
+				require.Len(t, items, 1)
+				require.Equal(t, "held", items[0].State)
+				require.Equal(t, []string{"ISOLATE " + items[0].ItemID}, quarantineEvents(t, l.st))
+				require.Len(t, alerts(t, l.st), 1)
+				require.NotContains(t, diskPaths(t, l.st), invoicePath)
+			})
+		})
+	}
+}
+
+// Thư mục được loại trừ sau khi bộ quét đã xét đường dẫn, ngay trước khi ghi sổ: tệp ở nguyên chỗ cũ.
+func TestExclusionAppliedJustBeforeIsolating(t *testing.T) {
+	l := newFileLab(t, tempState(t), FileSupport{})
+	putFile(t, l.st, invoicePath, invoiceBody)
+	node, err := nodeAt(t.Context(), l.st.db, invoicePath)
+	require.NoError(t, err)
+	setSection(t, l.st, exclusionSection, encoded(t, &uplinkv1.ScanExclusionsV1{Folders: []string{`C:\KeToan`}}))
+	itemID, detected, err := l.guard.isolate(t.Context(), node.id, "LabTrojan")
+	require.NoError(t, err)
+	require.False(t, detected)
+	require.Empty(t, itemID)
+	require.Contains(t, diskPaths(t, l.st), invoicePath)
+	require.Empty(t, quarantined(t, l.st))
 }
 
 // Chương trình khác ghi vào tệp mỗi lần Agent vừa chép xong: Agent thôi sau vài lần, tệp ở nguyên chỗ cũ với nội dung mới

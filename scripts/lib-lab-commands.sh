@@ -108,10 +108,14 @@ save_lists() {
 
 # quarantine_of in phản hồi JSON của tệp cách ly trên bản cài $2 mà phiên có tệp cookie $1 thấy.
 quarantine_of() { console_curl -b "$1" "$lab_api/api/v1/quarantine?agent_id=$2&limit=100"; }
-# quarantined_are đạt khi các chỗ cũ của tệp đang cách ly, xếp theo chữ và cách nhau dấu "|", là $3.
-quarantined_are() { test "$(quarantine_of "$1" "$2" | jq -r '[.items[].path] | sort | join("|")')" = "$3"; }
+# quarantined_are đạt khi các chỗ cũ của tệp đang cách ly, xếp theo chữ và cách nhau dấu "|", là $3. So
+# ngay trong jq: phản hồi lỗi không có items nên hỏng, thay vì trông như danh sách trống.
+quarantined_are() { quarantine_of "$1" "$2" | jq -e --arg want "$3" '([.items[].path] | sort | join("|")) == $want' >/dev/null; }
 # exceptions_are như trên với tên tệp của các ngoại lệ còn hiệu lực trên bản cài $2.
-exceptions_are() { test "$(console_curl -b "$1" "$lab_api/api/v1/file-exceptions?agent_id=$2&limit=100" | jq -r '[.items[].file_name] | sort | join("|")')" = "$3"; }
+exceptions_are() {
+  console_curl -b "$1" "$lab_api/api/v1/file-exceptions?agent_id=$2&limit=100" |
+    jq -e --arg want "$3" '([.items[].file_name] | sort | join("|")) == $want' >/dev/null
+}
 
 # restore_file tạo lệnh khôi phục cho tệp có chỗ cũ $4 trên bản cài $3, hạn 1 giờ, và in mã
 # lệnh; rỗng khi không tạo được. $1 = tệp cookie, $2 = token CSRF.

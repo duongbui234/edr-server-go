@@ -171,6 +171,12 @@ func (g *fileGuard) writeBack(ctx context.Context, item quarantineItem, content 
 		}
 	}()
 	if err := change("tạo bản tạm", func(tx *sql.Tx) (err error) {
+		// Tên bản tạm có mã lệnh nên chỉ trùng khi có người cố tình đặt sẵn. Thử lại không giúp gì: báo Lỗi.
+		if _, err := nodeAt(ctx, tx, temp); err == nil {
+			return errPathOccupied
+		} else if !isNotFound(err) {
+			return err
+		}
 		tempID, err = insertNode(ctx, tx, diskNode{path: temp, kind: diskFile, content: content[:len(content)/2]})
 		return err
 	}); err != nil {

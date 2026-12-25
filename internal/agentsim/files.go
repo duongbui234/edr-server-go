@@ -108,7 +108,7 @@ func (g *fileGuard) opened(hello *uplinkv1.HelloResult) {
 
 // DiskScan là kết quả quét đĩa giả một lần (ScanRequest.Disk).
 type DiskScan struct {
-	// Used: đĩa giả đã từng có gì chưa. false thì bộ quét giả giữ số liệu cố định của nó.
+	// Used: đĩa giả đang có tệp hoặc thư mục nào không. false thì bộ quét giả giữ số liệu cố định của nó.
 	Used       bool
 	Files      uint32 // Số tệp đã đọc; tệp loại trừ theo đường dẫn không được đọc nên không tính.
 	Detections uint32 // Số phát hiện; tệp có ngoại lệ hay loại trừ theo mã băm không tính.

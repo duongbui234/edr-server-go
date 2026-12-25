@@ -63,11 +63,21 @@ func (g *fileGuard) stepInventory(ctx context.Context) time.Duration {
 // Tham số:
 //   - now: giờ chụp.
 //
-// Trả false khi còn sự kiện nợ hoặc không đủ chỗ cho trọn bản kê, lúc đó không phần nào được xếp; lỗi khi đọc, ghi tệp
-// lỗi.
+// Trả false khi bản kê trước chưa gửi xong, còn sự kiện nợ, hoặc không đủ chỗ cho trọn bản kê, lúc đó không phần nào
+// được xếp; lỗi khi đọc, ghi tệp lỗi.
 func (s *State) queueInventory(ctx context.Context, now time.Time) (bool, error) {
 	queued := false
 	err := s.inTx(ctx, "bản kê cách ly", func(tx *sql.Tx) error {
+		// Agent mất mạng vài tháng thì mỗi ngày một ảnh chụp, tới khi nối lại chỉ ảnh cuối có ích mà chúng đã đẩy sự kiện
+		// thật ra khỏi hàng đợi. Mỗi lúc một bản kê chờ gửi là đủ.
+		var waiting bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM queue_record WHERE stream = ? AND payload_version = ?)`,
+			int(uplinkv1.Stream_STREAM_SCAN), uplinkcontract.ScanPayloadV2).Scan(&waiting); err != nil {
+			return fmt.Errorf("tìm bản kê đang chờ gửi: %w", err)
+		}
+		if waiting {
+			return nil
+		}
 		// Sự kiện nợ kể những việc xảy ra trước lúc chụp: xếp sau bản kê thì một tệp đã trả hiện lại ở server.
 		if settled, err := s.moveOwedRecords(ctx, tx); err != nil || !settled {
 			return err

@@ -1033,10 +1033,14 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "đặt loại trừ D:\\SaoLuu và chặn psexec.exe cho nhóm" test "$(save_lists "$jar" "$csrf" "$files_group" 0 \
     '[{"kind":"folder","value":"D:\\SaoLuu","note":"sao lưu đêm"}]' \
     "[{\"kind\":\"sha256\",\"value\":\"$tool_hash\",\"note\":\"cấm công cụ quản trị từ xa\"}]")" = 200
+  # Script thoát giữa chừng thì gỡ hai Agent này, không để lại trong lab.
+  trap 'docker rm -f "$project-$files_state" "$project-$peer_state" >/dev/null 2>&1' EXIT
   agent_up "$files_state" -e EDR_AGENT_SIM_HOSTNAME=KT-05
   agent_up "$peer_state" -e EDR_AGENT_SIM_HOSTNAME=KT-09
-  check "hai Máy nhận hai danh sách và báo đã áp dụng" eventually 60 machine_policy_is "$jar" "$files_agent" applied
-  check "Máy có bản kê cách ly ngay sau khi mở phiên, đang trống" eventually 60 inventory_seen "$files_agent"
+  check "KT-05 nhận hai danh sách và báo đã áp dụng" eventually 60 machine_policy_is "$jar" "$files_agent" applied
+  check "KT-09 cũng vậy" eventually 60 machine_policy_is "$jar" "$peer_agent" applied
+  check "KT-05 gửi bản kê cách ly ngay sau khi mở phiên" eventually 60 inventory_seen "$files_agent"
+  check "khu cách ly của KT-05 đang trống" quarantined_are "$jar" "$files_agent" ""
   # Lần chạy bị chặn: lần đầu gửi ngay, bốn lần sau gộp lại sau một phút (Đ5). Kiểm ở cuối phần này.
   blocked_run="$(sim_files "$files_state" run-program -e EDR_AGENT_SIM_FILE_PATH='C:\CongCu\psexec.exe' -e EDR_AGENT_SIM_RUN_TIMES=5 || true)"
   check "chương trình bị chặn cả năm lần chạy" test "$(jq -s '[.. | .result? // empty] | length' <<<"$blocked_run")" = 5 \
@@ -1056,7 +1060,7 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "quét lại KT-05 xong" eventually 60 command_is "$jar" "${rescan:-khong-co}" '.state == "succeeded"'
   check "quét lại không cách ly tệp đã khôi phục" quarantined_are "$jar" "$files_agent" "$report|$tax"
   check "tệp vẫn ở chỗ cũ sau khi quét lại" on_disk "$files_state" "$dll"
-  check "KT-05 có một ngoại lệ, KT-09 không có" exceptions_are "$jar" "$files_agent" hoadon.dll
+  check "KT-05 có một ngoại lệ" exceptions_are "$jar" "$files_agent" hoadon.dll
   check "KT-09 vẫn giữ tệp trong khu cách ly" quarantined_are "$jar" "$peer_agent" "$dll"
   check "KT-09 không có ngoại lệ nào" exceptions_are "$jar" "$peer_agent" ""
   check "năm lần chạy bị chặn thành hai sự kiện, số lần 1 và 4" eventually 120 blocked_attempts_are "1 4"
@@ -1064,6 +1068,7 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
     "SELECT count(*) FROM alert WHERE entity_value LIKE '%$files_agent%' AND source <> 'endpoint'")" = 0
   agent_down "$peer_state"
   agent_down "$files_state" # Lab sắp dựng lại; bước khôi phục PostgreSQL mở lại KT-05.
+  trap - EXIT
 
   # Kho gom (06.23 mục 8): thao tác thật của cả sáu nơi ghi phải hiện trên trang
   # Kiểm toán. Bản sao đi qua topic audit nên chờ. Alert Management chỉ ghi khi
@@ -1218,7 +1223,7 @@ if [[ -n "${schedule_agent:-}" ]]; then # Chỉ có khi luồng Administrator �
   check "Máy bật lại thì nhận ngoại lệ rồi khôi phục tệp đang chờ" eventually 90 command_is "$jar" "${report_command:-khong-co}" '.state == "succeeded"'
   tax_command="$(restore_file "$jar" "$csrf" "$files_agent" "$tax" || true)"
   check "khôi phục thêm một tệp sau khi sao lưu" eventually 60 command_is "$jar" "${tax_command:-khong-co}" '.state == "succeeded"'
-  check "khu cách ly của KT-05 trống" quarantined_are "$jar" "$files_agent" ""
+  check "khu cách ly của KT-05 trống" eventually 60 quarantined_are "$jar" "$files_agent" ""
   agent_up "$schedule_state"
   check "đổi lịch của nhóm sau khi sao lưu" test "$(save_schedule "$jar" "$csrf" "$schedule_group" 1 \
     '{"mode":"full","days":[7],"time":"02:00"}')" = 200
@@ -1260,7 +1265,8 @@ if [[ -n "${schedule_agent:-}" ]]; then
   after_scan="$(scan_one "$jar" "$csrf" "$files_agent" || true)"
   check "quét lại KT-05 sau khi khôi phục" eventually 60 command_is "$jar" "${after_scan:-khong-co}" '.state == "succeeded"'
   check "chỉ tệp mất ngoại lệ bị cách ly lại" eventually 60 quarantined_are "$jar" "$files_agent" "$tax"
-  check "hai tệp có ngoại lệ còn nguyên" on_disk "$files_state" "$report"
+  check "tệp có ngoại lệ sống lại từ kết quả lệnh còn nguyên" on_disk "$files_state" "$report"
+  check "tệp có ngoại lệ trong bản sao còn nguyên" on_disk "$files_state" "$dll"
   agent_down "$files_state"
   agent_down "$schedule_state"
   trap 'rm -rf "$backup_dir"' EXIT
@@ -1271,8 +1277,11 @@ fi
 check "KT-05 sau khi khôi phục nhận Ack tới 12 (10–12 không giao khoảng chặn)" \
   test "$(sim kt05 || true)" = "kt05 agent_id=$agent_id batches=1 acked=3 acked_seq=12"
 check "mở phiên không gỡ chặn" test "$(holds_of "$agent_id")" = "1:7-9"
-check "Prometheus thấy một khoảng đang chặn" \
-  eventually 60 prom_has 'edr_agent_management_receive_holds==1'
+# Mọi Máy gửi sự kiện sau lúc sao lưu đều có khoảng chặn: Máy vừa kiểm ở trên, và Máy có tệp khôi phục khi
+# luồng Administrator đã chạy.
+held_ranges="$(psql_as postgres "$EDR_POSTGRES_PASSWORD" edr_agent_management 'SELECT count(*) FROM agent_receive_hold')"
+check "Prometheus thấy đúng $held_ranges khoảng đang chặn" \
+  eventually 60 prom_has "edr_agent_management_receive_holds==$held_ranges"
 check "Prometheus thấy tuổi của khoảng lâu nhất" \
   prom_has 'edr_agent_management_receive_hold_oldest_age_seconds>0'
 reconciled="$(restore_tool reconcile --agent "$agent_id" || true)"
@@ -1280,6 +1289,11 @@ reconcile_line="$(grep -o 'receive-hold reconcile .*' <<<"$reconciled" || true)"
 check "đối soát gỡ 7–9 khi topic nguồn và kho khớp (${reconcile_line:-không có kết quả})" \
   grep -q 'receive-hold reconcile agents=1 released=3 pending=0 kept=0 failed=0' <<<"$reconciled"
 check "agent $agent_id không còn khoảng chặn" test -z "$(holds_of "$agent_id")"
+# Phần còn lại là của Máy có tệp khôi phục: sự kiện cách ly, khôi phục và bản kê cũng phải gỡ được chặn.
+reconciled="$(restore_tool reconcile || true)"
+reconcile_line="$(grep -o 'receive-hold reconcile .*' <<<"$reconciled" || true)"
+check "đối soát gỡ hết khoảng của các Máy khác (${reconcile_line:-không có kết quả})" \
+  grep -q 'receive-hold reconcile .* kept=0 failed=0' <<<"$reconciled"
 check "Prometheus thấy số bản ghi cảnh báo hỏng là 0" \
   eventually 60 prom_has 'edr_alert_rejects_waiting==0'
 check "Prometheus thấy mốc đọc an toàn không chậm quá 30 giây" \

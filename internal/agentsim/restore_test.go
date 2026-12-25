@@ -392,6 +392,23 @@ func TestRestoreWaitsForLedger(t *testing.T) {
 	})
 }
 
+// Có người đặt sẵn một thư mục đúng tên bản tạm: lệnh thành Lỗi thay vì thử lại mãi, thư mục đó và tệp đang giữ còn nguyên.
+func TestRestoreTempNameTaken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, item := newRestoreLab(t, nil)
+		defer func() { l.stop() }()
+		id := uuid.NewString()
+		taken := invoicePath + restoreTempMark + id + `\ghi-chu.txt`
+		putFile(t, l.st, taken, "của người khác")
+		l.sendRestore(id, item.ItemID, invoiceBody, time.Hour)
+		state, reason := l.outcomeOf(id)
+		require.Equal(t, failed, state)
+		require.Equal(t, pathOccupied, reason)
+		require.Contains(t, diskPaths(t, l.st), taken)
+		require.Equal(t, []QuarantinedFile{item}, quarantined(t, l.st))
+	})
+}
+
 // Tệp nằm ngay ở gốc ổ đĩa: không có thư mục nào để kiểm, vẫn khôi phục được.
 func TestRestoreToDriveRoot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

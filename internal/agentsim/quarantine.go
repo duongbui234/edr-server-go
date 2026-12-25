@@ -99,10 +99,16 @@ func isNotFound(err error) bool { return errors.Is(err, errFileNotFound) }
 //   - detection: loại phát hiện.
 //
 // Trả mã mục cách ly, rỗng khi tệp vẫn ở chỗ cũ; detected = false khi tệp hoá ra được phép (ngoại lệ, loại trừ theo mã
-// băm) hoặc đã biến mất. Lỗi khi đọc, ghi tệp trạng thái lỗi; việc dở được recover làm tiếp ở lần khởi động sau.
+// băm) hoặc đã biến mất. Lỗi khi đọc, ghi tệp trạng thái lỗi; việc dở được recover làm tiếp ở nhịp sau của bên chạy lệnh,
+// hoặc ở đầu lần cách ly kế tiếp.
 func (g *fileGuard) isolate(ctx context.Context, id int64, detection string) (itemID string, detected bool, err error) {
 	g.moves.Lock()
 	defer g.moves.Unlock()
+	// Lần trước lỗi giữa chừng thì tệp này có thể còn ở chỗ cũ cùng một dòng Đang chuyển vào. Xử lý dòng đó trước, nếu
+	// không mỗi lần thử lại thêm một dòng cho cùng một tệp.
+	if err := g.finishMoves(ctx); err != nil {
+		return "", false, err
+	}
 	item, err := g.recordMove(ctx, id, detection)
 	if err != nil || item == nil {
 		return "", false, err
@@ -157,6 +163,9 @@ func (g *fileGuard) recordMove(ctx context.Context, id int64, detection string) 
 		}
 		if err != nil {
 			return err
+		}
+		if excluded, err := excludedPath(ctx, tx, node.path); err != nil || excluded {
+			return err // Thư mục vừa được loại trừ, hoặc tệp vừa được chuyển vào đó, sau khi check đã xét.
 		}
 		sum := node.hash()
 		if allowed, err := allowedHash(ctx, tx, sum); err != nil || allowed {
@@ -337,11 +346,22 @@ func dropItem(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
-// recover xử lý các mục Đang chuyển vào còn lại từ lần chạy trước, theo bảng "Khởi động lại mà thấy" ở LLD 9.4 mục 7.
-// Phải xong trước khi Agent quét hay làm lệnh. Gọi lại được. Trả lỗi khi đọc, ghi tệp lỗi.
+// recover làm tiếp mọi việc dở của khu cách ly: mục Đang chuyển vào rồi mục Đã trả, theo bảng ở LLD 9.4 mục 7. Phải xong
+// một lần trước khi Agent quét hay làm lệnh; sau đó gọi lại mỗi nhịp, vì đĩa có thể lỗi cả khi Agent đang chạy.
+//
+// Trả lỗi khi đọc, ghi tệp lỗi.
 func (g *fileGuard) recover(ctx context.Context) error {
-	g.moves.Lock() // Việc mở tệp có thể tới trước khi xong: mục nó đang chuyển không phải là mục dở.
+	g.moves.Lock() // Mục mà một lần cách ly khác đang chuyển không phải là mục dở.
 	defer g.moves.Unlock()
+	if err := g.finishMoves(ctx); err != nil {
+		return err
+	}
+	return g.settleReturned(ctx)
+}
+
+// finishMoves xử lý các mục Đang chuyển vào mà lần cách ly trước bỏ lại, vì Agent bị giết hoặc vì ghi đĩa lỗi. Bên gọi
+// phải đang giữ g.moves. Trả lỗi khi đọc, ghi tệp lỗi.
+func (g *fileGuard) finishMoves(ctx context.Context) error {
 	items, err := quarantineItems(ctx, g.st.db, `WHERE state = ? ORDER BY rowid`, itemMoving)
 	if err != nil {
 		return err
@@ -357,16 +377,16 @@ func (g *fileGuard) recover(ctx context.Context) error {
 			return fmt.Errorf("làm tiếp mục cách ly %s: %w", item.id, err)
 		}
 	}
-	return g.settleReturned(ctx)
+	return nil
 }
 
 // stillInPlace cho biết có được bỏ bản trong khu cách ly của một mục Đang chuyển vào không: khu cách ly chưa có bản
-// trọn, chỗ cũ còn chính tệp đó, hoặc chỗ cũ có tệp cùng nội dung. Mọi ca khác bản cách ly có thể là bản duy nhất.
+// trọn, hoặc chỗ cũ còn chính tệp đó. Mọi ca khác thì tệp đã rời chỗ cũ và bản cách ly có thể là bản duy nhất.
 //
-// So mã tệp chứ không chỉ so nội dung như bảng của LLD: tệp bị ghi thêm sau khi chép thì nội dung hai bên khác nhau,
-// nhưng nó chưa hề rời chỗ cũ. Trả lỗi khi đọc tệp lỗi.
+// So mã tệp, không so tên hay nội dung: tệp bị ghi thêm sau khi chép có nội dung khác nhưng chưa hề rời chỗ cũ, còn tệp
+// cùng nội dung do người khác vừa đặt vào là một tệp khác. Trả lỗi khi đọc tệp lỗi.
 func (g *fileGuard) stillInPlace(ctx context.Context, item quarantineItem) (bool, error) {
-	content, found, err := storedContent(ctx, g.st.db, item.id)
+	_, found, err := storedContent(ctx, g.st.db, item.id)
 	if err != nil || !found {
 		return !found, err
 	}
@@ -374,7 +394,7 @@ func (g *fileGuard) stillInPlace(ctx context.Context, item quarantineItem) (bool
 	if isNotFound(err) {
 		return false, nil
 	}
-	return err == nil && node.kind == diskFile && (node.id == item.fileID || hashOf(node.content) == hashOf(content)), err
+	return err == nil && node.id == item.fileID, err
 }
 
 // settleReturned dọn các mục Đã trả: xoá bản còn trong khu cách ly, rồi bỏ dòng sổ khi sự kiện của mục đã vào hàng đợi.

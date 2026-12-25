@@ -73,6 +73,13 @@ func TestInventoryTimes(t *testing.T) {
 	clock := newManualClock()
 	l.guard.clock = clock
 	step := func() { l.guard.stepInventory(t.Context()) }
+	// sent coi như Gateway đã nhận hết hàng đợi; trả số phần bản kê vừa gửi.
+	sent := func() int {
+		n := len(inventories(t, l.st))
+		_, err := l.st.db.ExecContext(t.Context(), `DELETE FROM queue_record`)
+		require.NoError(t, err)
+		return n
+	}
 	step()
 	require.Empty(t, inventories(t, l.st), "chưa có phiên thì chưa biết Gateway có nhận không")
 	l.online(true)
@@ -80,10 +87,10 @@ func TestInventoryTimes(t *testing.T) {
 	clock.advance(inventoryEvery - time.Second)
 	step()
 	l.online(true)
-	require.Len(t, inventories(t, l.st), 1, "nối lại không phải khởi động")
+	require.Equal(t, 1, sent(), "nối lại không phải khởi động")
 	clock.advance(time.Second)
 	step()
-	require.Len(t, inventories(t, l.st), 2)
+	require.Equal(t, 1, sent())
 
 	putFile(t, l.st, invoicePath, invoiceBody)
 	l.scan()
@@ -91,21 +98,41 @@ func TestInventoryTimes(t *testing.T) {
 	require.NoError(t, err)
 	step()
 	require.Equal(t, []string{quarantined(t, l.st)[0].ItemID}, requireInventory(t, inventories(t, l.st)), "hàng đợi mới thì gửi lại ngay")
+	sent()
 
 	l.online(false) // Gateway vừa bị lùi về bản cũ.
 	clock.advance(inventoryEvery)
 	step()
-	require.Len(t, inventories(t, l.st), 1)
+	require.Zero(t, sent())
 	l.online(true)
 	step()
-	require.Len(t, inventories(t, l.st), 1, "lần bị bỏ không gửi bù")
+	require.Zero(t, sent(), "lần bị bỏ không gửi bù")
 	clock.advance(inventoryEvery)
 	step()
-	require.Len(t, inventories(t, l.st), 2)
+	require.Equal(t, 1, sent())
 
 	after := newFileLab(t, l.path, FileSupport{}) // Agent khởi động lại.
 	after.online(true)
-	require.Len(t, inventories(t, after.st), 3)
+	require.Len(t, inventories(t, after.st), 1)
+}
+
+// Máy mất mạng nhiều ngày: hàng đợi chỉ giữ một bản kê. Gửi được nó rồi thì bản chụp lúc đó đi ngay sau.
+func TestInventoriesDoNotPileUpOffline(t *testing.T) {
+	l := newFileLab(t, tempState(t), FileSupport{})
+	clock := newManualClock()
+	l.guard.clock = clock
+	l.online(true)
+	putFile(t, l.st, invoicePath, invoiceBody)
+	l.scan()
+	for range 5 {
+		clock.advance(inventoryEvery)
+		l.guard.stepInventory(t.Context())
+	}
+	require.Empty(t, requireInventory(t, inventories(t, l.st)), "vẫn là bản kê đầu, lúc khu cách ly còn trống")
+	_, err := l.st.db.ExecContext(t.Context(), `DELETE FROM queue_record`) // Nối lại, Gateway nhận hết.
+	require.NoError(t, err)
+	l.guard.stepInventory(t.Context())
+	require.Equal(t, []string{quarantined(t, l.st)[0].ItemID}, requireInventory(t, inventories(t, l.st)))
 }
 
 // Bản kê chỉ kể mục Đang giữ, và mọi trường theo sổ.

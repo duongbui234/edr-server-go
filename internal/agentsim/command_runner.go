@@ -368,11 +368,11 @@ func (r *commandRunner) restore(ctx context.Context, c commandRecord, resumed bo
 	}
 }
 
-// stepFiles làm các việc hẹn giờ của khu cách ly và chặn ứng dụng: dọn mục đã trả, gửi
-// bản kê, gửi phần gộp của chương trình bị chặn. Trả thời gian tối đa tới lần gọi sau.
+// stepFiles làm các việc hẹn giờ của khu cách ly và chặn ứng dụng: làm tiếp mục mà lần
+// ghi đĩa lỗi bỏ dở, gửi bản kê, gửi phần gộp của chương trình bị chặn. Trả thời gian tối đa tới lần gọi sau.
 func (r *commandRunner) stepFiles(ctx context.Context) time.Duration {
-	if err := r.files.settleReturned(ctx); err != nil && ctx.Err() == nil {
-		r.log.WarnContext(ctx, "chưa dọn được mục cách ly đã trả", "err", err)
+	if err := r.files.recover(ctx); err != nil && ctx.Err() == nil {
+		r.log.WarnContext(ctx, "chưa làm tiếp được mục cách ly dở", "err", err)
 	}
 	return min(r.files.stepInventory(ctx), r.files.flushBlocked(ctx))
 }

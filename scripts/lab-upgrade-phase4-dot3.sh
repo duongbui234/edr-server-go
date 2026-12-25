@@ -51,8 +51,8 @@ with_phase() {
 
 # schedule_of in chuỗi băm lịch đích của nhóm $1 và giờ nó đổi, để so trước và sau.
 schedule_of() { am "SELECT encode(digest, 'hex') || ' ' || changed_at FROM agent_group_policy_target WHERE group_id = '$1' AND section = 'scan_schedule'"; }
-# lists_of in số mục riêng của nhóm $1 ở hai danh sách, như trang Nhóm nhận.
-lists_of() { api_get "/agent-groups/$1/policy" | jq -r '"\(.scan_exclusions.entries | length) \(.app_blocks.entries | length)"'; }
+# lists_of in số mục riêng của nhóm $1 ở hai danh sách, như trang Nhóm nhận; "null" khi phản hồi thiếu danh sách.
+lists_of() { api_get "/agent-groups/$1/policy" | jq -r '[.scan_exclusions.entries, .app_blocks.entries | if type == "array" then length else "null" end | tostring] | join(" ")'; }
 # policy_version_of in phiên bản policy hiện hành của nhóm $1.
 policy_version_of() { api_get "/agent-groups/$1/policy" | jq -r .version; }
 # quarantined in tên, chỗ cũ và mã băm của các tệp đang cách ly trên bản cài $1.
@@ -143,13 +143,13 @@ assert_eventually 'Báo cáo quét vẫn tới: luồng SCAN không đứng' "$s
 old_up agent-management
 old_up identity-access event-search
 old_up event-normalize
-login
+# Phiên đăng nhập nằm trong PostgreSQL nên sống qua các lần thay service. Đăng nhập lại mỗi lượt thì
+# chạm trần ba phiên của một tài khoản.
 old_sends "cả server đã lùi, lược đồ vẫn mới"
 assert_equal 'Bản cũ lưu lịch mới cho nhóm đang có danh sách' "$(save_schedule "$tmp/jar" "$csrf" "$group" 2 '{"mode":"full","days":[7],"time":"02:00"}')" 200
 later="$(api_post /agent-groups '{"name":"Lúc lùi"}' | jq -r .group_id)"
 
 server_up "lên lại"
-login
 assert_equal 'Lên lại: danh sách còn nguyên dù bản cũ đã lưu lịch' "$(lists_of "$group")" "1 1"
 assert_equal 'Lên lại: lịch là bản vừa lưu' "$(policy_version_of "$group")" 3
 assert_equal 'Lên lại: nhóm tạo lúc lùi có đủ policy đích của hai danh sách' \
