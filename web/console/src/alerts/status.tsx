@@ -28,10 +28,13 @@ export function useCanChangeStatus(): boolean {
 }
 
 // Lời báo đã đổi xong. Ô chọn và nút vừa bấm có thể biến mất, nên lời báo nhận tiêu điểm. notice là đối
-// tượng mới ở mỗi lần đổi, để hai lần cùng lời vẫn được đưa tiêu điểm tới.
-export function ChangedNotice({ notice }: { notice: { text: string } }) {
+// tượng mới ở mỗi lần đổi, để hai lần cùng lời vẫn được đưa tiêu điểm tới. keepFocus: thao tác đã chuyển sang trang
+// khác và tiêu đề trang đó nhận tiêu điểm, nên lời báo chỉ được đọc lên.
+export function ChangedNotice({ notice, keepFocus = false }: { notice: { text: string }; keepFocus?: boolean }) {
   const ref = useRef<HTMLParagraphElement>(null);
-  useEffect(() => ref.current?.focus(), [notice]);
+  useEffect(() => {
+    if (!keepFocus) ref.current?.focus();
+  }, [notice, keepFocus]);
   return <p ref={ref} tabIndex={-1} role="status" className="rounded-[7px] bg-primary/8 px-3 py-2.5 text-sm text-primary">
     {notice.text}
   </p>;

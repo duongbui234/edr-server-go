@@ -124,7 +124,7 @@ function Groups() {
     </ModalDialog>}
     {parent && <CreateGroupDialog parent={parent} onClose={() => setParent(null)} onDone={async ({ group_id, name }) => {
       await refresh(); // Có nhóm mới trong cây rồi mới sang, để tiêu điểm tới được tên nhóm.
-      setNotice({ groupID: group_id, text: `Đã tạo nhóm ${name}.` });
+      setNotice({ groupID: group_id, text: `Đã tạo nhóm ${name}.`, moved: true });
       // Gỡ hộp xong mới chuyển trang: còn hộp thì phần bên dưới bị khoá, tiêu điểm không tới được tên nhóm mới.
       flushSync(() => setParent(null));
       void navigate(`/groups/${group_id}`);

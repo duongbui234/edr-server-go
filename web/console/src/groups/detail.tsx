@@ -22,8 +22,9 @@ const stateLooks: Readonly<Record<PolicyState, { icon: LucideIcon; className: st
   unsupported: { icon: CircleQuestionMark, className: "text-amber-600" },
 };
 
-// Lời báo của một thao tác, gắn với nhóm mà nó nói tới: sang nhóm khác thì thôi hiện.
-export type GroupNotice = { groupID: string; text: string };
+// Lời báo của một thao tác, gắn với nhóm mà nó nói tới: sang nhóm khác thì thôi hiện. moved: thao tác đã đưa người dùng
+// sang nhóm này (tạo, xoá), nên tiêu điểm ở tên nhóm chứ không ở lời báo.
+export type GroupNotice = { groupID: string; text: string; moved?: boolean };
 
 // Một con số dẫn sang trang Máy đã lọc đúng nhóm và trạng thái. Bằng 0 thì không có gì để mở.
 //
@@ -94,7 +95,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
         </div>}
       </div>
     </div>
-    {notice?.groupID === node.group_id && <ChangedNotice notice={notice} />}
+    {notice?.groupID === node.group_id && <ChangedNotice notice={notice} keepFocus={notice.moved} />}
 
     <section aria-labelledby={statusID} className="space-y-3 rounded-lg border border-border bg-card p-4">
       <h3 id={statusID} className="font-bold">Tình trạng áp dụng <span className="text-sm font-normal text-muted-foreground">gồm nhóm con</span></h3>
@@ -135,7 +136,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
     }} />}
     {dialog === "delete" && <DeleteGroupDialog group={node} firstChild={children[0]} onReload={onRefresh} onClose={close} onDone={async () => {
       // Rời nhóm trước rồi mới đọc lại cây, nếu không trang hỏi policy của nhóm vừa xoá và báo không tìm thấy.
-      onNotice({ groupID: node.parent_id ?? rootGroupID, text: `Đã xoá nhóm ${node.name}.` });
+      onNotice({ groupID: node.parent_id ?? rootGroupID, text: `Đã xoá nhóm ${node.name}.`, moved: true });
       void navigate(`/groups/${node.parent_id ?? rootGroupID}`);
       await onRefresh();
     }} />}
