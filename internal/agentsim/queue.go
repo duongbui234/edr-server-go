@@ -82,6 +82,9 @@ func (s *State) NewQueue(ctx context.Context) (int64, error) {
 		ON CONFLICT (id) DO UPDATE SET queue_epoch = excluded.queue_epoch`, epoch); err != nil {
 		return 0, fmt.Errorf("lưu queue_epoch mới: %w", err)
 	}
+	if err := forgetSnapshots(ctx, tx); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit hàng đợi mới: %w", err)
 	}
@@ -182,15 +185,21 @@ func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]b
 	}
 	// Status do chính vòng gửi xếp rồi gửi ngay, nên không cần đánh thức nó.
 	if stream != uplinkv1.Stream_STREAM_STATUS {
-		select {
-		case s.queued <- struct{}{}:
-		default: // Đã có tín hiệu chưa đọc: lần gửi tới lấy cả phần này.
-		}
+		s.wakeSender()
 	}
 	if tooLarge != nil {
 		return first, last, tooLarge
 	}
 	return first, last, nil
+}
+
+// wakeSender báo cho Hold đang chạy trên cùng State là vừa có bản ghi mới. Gọi
+// sau khi giao dịch xếp hàng đã commit. Không bao giờ chờ.
+func (s *State) wakeSender() {
+	select {
+	case s.queued <- struct{}{}:
+	default: // Đã có tín hiệu chưa đọc: lần gửi tới lấy cả phần này.
+	}
 }
 
 // enqueueAccepted là phần ghi của Enqueue cho các bản ghi đã qua kiểm cỡ:
@@ -211,10 +220,7 @@ func (s *State) enqueueAccepted(ctx context.Context, stream uplinkv1.Stream, ite
 		return 0, 0, fmt.Errorf("mở giao dịch hàng đợi: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if last, err = lastSeq(ctx, tx, stream); err != nil {
-		return 0, 0, err
-	}
-	if err := s.makeRoom(ctx, tx, needed); err != nil {
+	if first, last, err = s.enqueueTx(ctx, tx, stream, items, needed); err != nil {
 		var full *QueueFullError
 		if !errors.As(err, &full) {
 			return 0, 0, err
@@ -229,6 +235,32 @@ func (s *State) enqueueAccepted(ctx context.Context, stream uplinkv1.Stream, ite
 		}
 		return 0, 0, full
 	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, fmt.Errorf("commit hàng đợi: %w", err)
+	}
+	return first, last, nil
+}
+
+// enqueueTx dọn chỗ dưới trần, cấp số liền mạch và lưu bản ghi trong giao dịch
+// tx của phía gọi. Sổ lệnh dùng nó để ghi trạng thái và ảnh chụp cùng lúc.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần ghi.
+//   - tx:     giao dịch của phía gọi; phía gọi commit hay rollback.
+//   - stream: luồng của bản ghi.
+//   - items:  bản ghi đã qua kiểm cỡ, khác rỗng.
+//   - needed: tổng payload của items.
+//
+// Trả số đầu và số cuối đã cấp; *QueueFullError (chưa điền Stream, Rejected)
+// khi không bỏ được đủ telemetry, lúc đó chưa bỏ bản nào và chưa cấp số nào;
+// lỗi khi hàng đợi đứt dãy hoặc ghi tệp lỗi.
+func (s *State) enqueueTx(ctx context.Context, tx *sql.Tx, stream uplinkv1.Stream, items [][]byte, needed int64) (first, last int64, err error) {
+	if last, err = lastSeq(ctx, tx, stream); err != nil {
+		return 0, 0, err
+	}
+	if err := s.makeRoom(ctx, tx, needed); err != nil {
+		return 0, 0, err
+	}
 	first = last + 1
 	// Một giờ cho cả lần xếp hàng: Status tính tuổi bản ghi chờ lâu nhất từ đây.
 	enqueuedAt := s.clock.Now().UnixMilli()
@@ -241,9 +273,6 @@ func (s *State) enqueueAccepted(ctx context.Context, stream uplinkv1.Stream, ite
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE stream_progress SET last_seq = ? WHERE stream = ?`, last, int(stream)); err != nil {
 		return 0, 0, fmt.Errorf("ghi số cuối: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, 0, fmt.Errorf("commit hàng đợi: %w", err)
 	}
 	return first, last, nil
 }

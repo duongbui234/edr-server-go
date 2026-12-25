@@ -122,6 +122,9 @@ type Session struct {
 	replyTimeout time.Duration
 	// onAck: Config.OnAck; nil thì không quan sát.
 	onAck func(AckObservation)
+	// resultsUnsupported: Gateway của phiên này không nhận luồng kết quả lệnh.
+	// Chỉ vòng gửi đọc và ghi.
+	resultsUnsupported bool
 	// Hello: kết quả mở phiên (giờ server, chu kỳ heartbeat, mốc từng luồng).
 	Hello *uplinkv1.HelloResult
 }
@@ -167,11 +170,16 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		replyTimeout: cfg.ReplyTimeout,  // Mạng đứt im lặng thì Hello và lô không chờ mãi.
 		onAck:        cfg.OnAck,         // Chế độ tải đo thời gian Ack qua đây.
 	}
+	var onCommand func(context.Context, *uplinkv1.Command)
+	var commands []uplinkv1.CommandKind
+	if cfg.runner != nil {
+		onCommand, commands = cfg.runner.accept, cfg.Commands.supported()
+	}
 	s.stream, err = uplinkv1.NewAgentSessionClient(conn).Connect(streamCtx)
 	var reply *uplinkv1.GatewayFrame
 	if err == nil {
 		// Đọc trước khi gửi Hello: từ đây mọi frame đi qua một chỗ.
-		s.frames = startFrameReader(s.stream, cfg.logger())
+		s.frames = startFrameReader(s.stream, cfg.logger(), onCommand)
 		// Hello đi qua cùng hạn chờ như lô: mạng đứt đúng lúc mở phiên thì
 		// Agent không treo chờ HelloResult.
 		reply, err = s.Send(&uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Hello{Hello: &uplinkv1.Hello{
@@ -181,11 +189,14 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 			LastSeenAck:             acks,
 			QueueEpoch:              epoch,
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret, // Chỉ Agent mới nhận offer.
+			SupportedCommands:       commands,                    // Rỗng thì server không gửi lệnh.
 		}}})
 	}
 	if err == nil {
 		if s.Hello = reply.GetHelloResult(); s.Hello == nil {
 			err = fmt.Errorf("cổng agent trả %T thay vì HelloResult", reply.GetBody())
+		} else if cfg.runner != nil {
+			cfg.runner.opened(s.Hello)
 		}
 	}
 	for _, c := range s.Hello.GetReceived() {
@@ -425,6 +436,9 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 	if err := s.st.checkRunning(ctx, stream); err != nil {
 		return res, err
 	}
+	if stream == uplinkv1.Stream_STREAM_COMMAND_RESULT && s.resultsUnsupported {
+		return res, nil
+	}
 	for {
 		// Đọc lô trước, khoảng sau: Enqueue chạy song song có thể bỏ bản ghi
 		// cũ và ghi khoảng mới giữa hai lần đọc. Khoảng chỉ mất đi khi vòng
@@ -449,9 +463,10 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 			return res, nil
 		}
 		// Chờ tới lượt theo nhịp gửi bù trước khi gửi; lô đầu đi ngay.
-		// Status không phải dữ liệu gửi bù mà là ảnh chụp hiện tại một bản
-		// ghi, nên không tính vào nhịp 100 bản ghi/giây (kế hoạch Q22).
-		if stream != uplinkv1.Stream_STREAM_STATUS {
+		// Status và kết quả lệnh không phải dữ liệu gửi bù mà là ảnh chụp hiện
+		// tại, vài bản ghi một lần, nên không tính vào nhịp 100 bản ghi/giây
+		// (kế hoạch Q22).
+		if stream != uplinkv1.Stream_STREAM_STATUS && stream != uplinkv1.Stream_STREAM_COMMAND_RESULT {
 			if err := s.pace.reserve(ctx, len(items)); err != nil {
 				return res, err
 			}
@@ -475,6 +490,12 @@ func (s *Session) flushStream(ctx context.Context, stream uplinkv1.Stream, paylo
 		}
 		res.Batches++
 		if r := reply.GetReject(); r != nil {
+			if stream == uplinkv1.Stream_STREAM_COMMAND_RESULT && r.GetCode() == uplinkv1.RejectCode_REJECT_CODE_UNSUPPORTED_VERSION {
+				// Gateway bị lùi về bản chưa nhận kết quả lệnh (LLD 9.3 mục 7
+				// quy tắc 11): giữ bản ghi, thử lại ở phiên sau.
+				s.resultsUnsupported = true
+				return res, nil
+			}
 			// Ghi dừng trước khi báo lỗi: tiến trình bị giết ngay sau đó thì
 			// lần chạy sau vẫn không gửi lại lô lỗi.
 			if stopsStream(r.GetCode()) {
