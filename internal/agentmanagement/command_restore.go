@@ -94,10 +94,7 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 	args := []any{now, reason}
 	query := `
 		WITH ended AS (
-			UPDATE agent_command
-			SET state = CASE state WHEN 'pending' THEN 'cancelled' ELSE 'unknown' END, ended_at = $1,
-			    cancel_reason = CASE state WHEN 'pending' THEN $2::text END,
-			    reason = CASE state WHEN 'pending' THEN NULL ELSE $2::text END
+			UPDATE agent_command SET ` + endUnfinished + `
 			WHERE state IN ('pending', 'sent')
 			RETURNING command_id, agent_id, created_by_name, created_at, state)
 		SELECT cmd.command_id, a.agent_id, a.machine_id, a.hostname, cmd.created_by_name, cmd.created_at, cmd.state

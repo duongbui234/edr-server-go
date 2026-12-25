@@ -17,6 +17,7 @@ import (
 const (
 	commandPollRecords    = 100              // Số bản ghi tối đa mỗi lần lấy.
 	commandPollWait       = 15 * time.Second // Topic yên bao lâu thì quay lại vòng để ghi log đã gộp.
+	commandPingWait       = 5 * time.Second  // Hạn hỏi broker sau mỗi lượt không có bản tin nào.
 	commandAttemptTimeout = 30 * time.Second // Hạn một lần áp; kết nối treo cũng được tính là lỗi và thử lại.
 )
 
@@ -45,16 +46,18 @@ type CommandConsumer struct {
 	apply func(context.Context, *kgo.Record) error
 	// flush ghi log đã gộp; stopping là lần ghi cuối lúc service dừng.
 	flush func(ctx context.Context, stopping bool)
-	// readFailedAt: UnixNano của lần đọc hỏng gần nhất, theo now; 0 khi chưa có.
-	// Hết hạn chờ mà topic không có gì mới thì không tính là hỏng.
-	readFailedAt atomic.Int64
-	now          func() time.Time
+	// failedAt: UnixNano của lần gần nhất không đọc được topic hoặc không áp được
+	// bản tin, theo now; 0 khi chưa có. Topic không có gì mới thì không tính.
+	failedAt atomic.Int64
+	now      func() time.Time
+	pollWait time.Duration // Hạn một lượt đọc; commandPollWait, bài thử rút ngắn.
 }
 
-// lastReadFailure trả lần gần nhất không đọc được topic; giờ 0 khi chưa từng
-// hỏng. CommandSweeper dùng nó để không coi lúc Redpanda dừng là Agent im lặng.
-func (c *CommandConsumer) lastReadFailure() time.Time {
-	at := c.readFailedAt.Load()
+// lastFailure trả lần gần nhất không đọc được topic hoặc không áp được bản tin; giờ 0
+// khi chưa từng hỏng. CommandSweeper dùng nó để không coi lúc Redpanda dừng, hay lúc
+// kết quả đang kẹt ở đây, là Agent im lặng.
+func (c *CommandConsumer) lastFailure() time.Time {
+	at := c.failedAt.Load()
 	if at == 0 {
 		return time.Time{}
 	}
@@ -76,6 +79,7 @@ func newCommandConsumer(opts CommandConsumerOptions, apply func(context.Context,
 	}
 	c := &CommandConsumer{
 		leave: opts.LeaveTimeout, log: opts.Log, now: opts.Now, retries: opts.Metrics.retries.WithLabelValues(opts.Topic), apply: apply, flush: flush,
+		pollWait: commandPollWait,
 	}
 	c.opts = append([]kgo.Opt{
 		kgo.SeedBrokers(opts.Brokers...),
@@ -100,7 +104,7 @@ func (c *CommandConsumer) Run(ctx context.Context) {
 	defer c.flush(ctx, true)
 	for ctx.Err() == nil {
 		if err := c.consume(ctx); err != nil && ctx.Err() == nil {
-			c.readFailedAt.Store(c.now().UnixNano())
+			c.failedAt.Store(c.now().UnixNano())
 			c.log.WarnContext(ctx, "vào lại group đọc đường lệnh", "err", err)
 		}
 		_ = sleepContext(ctx, firstRetryBackoff) // Lỗi duy nhất là ctx bị huỷ, điều kiện vòng lặp đã kiểm.
@@ -129,7 +133,7 @@ func (c *CommandConsumer) consume(ctx context.Context) error {
 		client.Close() // Báo offset đã đánh dấu rồi rời group.
 	}()
 	for {
-		poll, cancel := context.WithTimeout(ctx, commandPollWait)
+		poll, cancel := context.WithTimeout(ctx, c.pollWait)
 		fetches := client.PollRecords(poll, commandPollRecords)
 		cancel()
 		if ctx.Err() != nil {
@@ -139,16 +143,20 @@ func (c *CommandConsumer) consume(ctx context.Context) error {
 		var recreated error // Khác nil khi phải vào lại group bằng client mới.
 		for _, fetchErr := range fetches.Errors() {
 			switch {
-			case fetchErr.Topic == "" && errors.Is(fetchErr.Err, context.DeadlineExceeded):
-				// Hết commandPollWait mà topic không có gì mới. franz-go trả lỗi này
-				// không kèm topic; lỗi quá hạn của một topic thật vẫn phải ra log.
+			case pollIdle(fetchErr):
+				// Client dựng lúc broker không tới được cũng chỉ báo hết hạn chờ, nên
+				// phải hỏi broker mới phân biệt được với topic không có gì mới.
+				if err := c.ping(ctx, client); err != nil && ctx.Err() == nil {
+					c.failedAt.Store(c.now().UnixNano())
+					c.log.WarnContext(ctx, "không hỏi được Redpanda của đường lệnh", "err", err)
+				}
 			case errors.Is(fetchErr.Err, kerr.UnknownTopicID):
 				// franz-go giữ ID cũ của topic suốt đời client và lỗi này lặp mãi.
 				// Áp xong bản tin đã lấy rồi mới đi: topic cũ không còn để đọc lại.
 				recreated = fmt.Errorf("topic %s bị tạo lại: %w", fetchErr.Topic, fetchErr.Err)
 			default:
 				failed = true
-				c.readFailedAt.Store(c.now().UnixNano())
+				c.failedAt.Store(c.now().UnixNano())
 				c.log.WarnContext(ctx, "đọc topic của đường lệnh", "topic", fetchErr.Topic, "partition", fetchErr.Partition, "err", fetchErr.Err)
 			}
 		}
@@ -170,6 +178,22 @@ func (c *CommandConsumer) consume(ctx context.Context) error {
 	}
 }
 
+// pollIdle cho biết err chỉ là hết hạn chờ của chính lượt đọc: franz-go trả nguyên
+// lỗi của context, không kèm topic. Lỗi vào group (ErrGroupSession) cũng không kèm
+// topic và có thể bọc một lần quá hạn kết nối, nhưng nghĩa là không đọc được.
+func pollIdle(err kgo.FetchError) bool {
+	var session *kgo.ErrGroupSession
+	return err.Topic == "" && !errors.As(err.Err, &session) && errors.Is(err.Err, context.DeadlineExceeded)
+}
+
+// ping hỏi xem có broker nào trả lời không, tối đa commandPingWait. Trả lỗi của lần
+// hỏi cuối khi không broker nào trả lời.
+func (c *CommandConsumer) ping(ctx context.Context, client *kgo.Client) error {
+	ctx, cancel := context.WithTimeout(ctx, commandPingWait)
+	defer cancel()
+	return client.Ping(ctx)
+}
+
 // handle áp một bản tin. Lỗi tạm thời của PostgreSQL thử lại không giới hạn,
 // thưa dần từ 1 tới 30 giây: bỏ qua là lệnh đã quét xong lại hiện Không rõ kết
 // quả (Đ8, ngoại lệ thứ bảy ở CODING_STANDARDS.md, "Thử lại có giới hạn"). Chỉ
@@ -185,6 +209,7 @@ func (c *CommandConsumer) handle(ctx context.Context, record *kgo.Record) error 
 		case ctx.Err() != nil:
 			return ctx.Err()
 		}
+		c.failedAt.Store(c.now().UnixNano())
 		c.retries.Inc()
 		c.log.WarnContext(ctx, "chưa ghi được bản tin của đường lệnh, sẽ thử lại", "topic", record.Topic,
 			"partition", record.Partition, "offset", record.Offset, "retry_in", delay.String(), "err", err)

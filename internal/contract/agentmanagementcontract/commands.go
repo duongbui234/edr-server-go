@@ -27,7 +27,6 @@ const (
 	MaxCommandTargets      = 100                // Số bản cài tối đa một yêu cầu.
 	MinCommandTTL          = time.Hour          // Hạn ngắn nhất.
 	MaxCommandTTL          = 7 * 24 * time.Hour // Hạn dài nhất.
-	DefaultCommandTTL      = 24 * time.Hour     // Hạn khi người dùng không chọn.
 	MaxSupportedCommands   = 32                 // Số loại lệnh tối đa lưu cho một Agent; khớp CHECK của migration 00024.
 	MaxCommandDetailRunes  = 1000               // Số ký tự giữ lại của lời giải thích Agent gửi; khớp CHECK của migration 00024.
 	MaxCommandScanIDLength = 128                // Độ dài tối đa của mã lần quét; khớp CHECK của migration 00024.
@@ -66,21 +65,14 @@ func CommandStates() []string {
 
 // Kết quả của từng bản cài trong yêu cầu tạo lệnh (LLD 9.3 mục 4.2).
 const (
-	TargetCreated     = "created"      // Đã tạo lệnh mới.
-	TargetExisting    = "existing"     // Đang có lệnh quét chưa kết thúc; trả lệnh đó.
-	TargetUnsupported = "unsupported"  // Agent chưa khai nhận lệnh quét.
-	TargetAgentEnded  = "agent_ended"  // Bản cài không nhận lệnh được nữa; kèm lý do AgentEnded*.
-	TargetOutOfScope  = "out_of_scope" // Không có, hoặc ngoài phạm vi nhóm; không nói rõ trường hợp nào.
-)
-
-// Vì sao một bản cài không nhận lệnh được nữa. Ba giá trị đầu trùng tên vòng
-// đời agent_lifecycle trong PostgreSQL.
-const (
-	AgentEndedReplaced           = "replaced"
-	AgentEndedUnenrolled         = "unenrolled"
-	AgentEndedUninstalled        = "uninstalled"
-	AgentEndedCertificateRevoked = "certificate_revoked"
-	AgentEndedCertificateExpired = "certificate_expired"
+	TargetCreated     = "created"     // Đã tạo lệnh mới.
+	TargetExisting    = "existing"    // Đang có lệnh quét chưa kết thúc; trả lệnh đó.
+	TargetUnsupported = "unsupported" // Agent chưa khai nhận lệnh quét.
+	// TargetAgentEnded: bản cài không nhận lệnh được nữa. Kèm ended_reason: replaced,
+	// unenrolled, uninstalled (trùng tên vòng đời agent_lifecycle trong PostgreSQL),
+	// certificate_revoked hoặc certificate_expired.
+	TargetAgentEnded = "agent_ended"
+	TargetOutOfScope = "out_of_scope" // Không có, hoặc ngoài phạm vi nhóm; không nói rõ trường hợp nào.
 )
 
 // Lý do lưu ở cột reason của lệnh. Nhóm đầu do Agent báo: tên giá trị của

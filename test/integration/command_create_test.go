@@ -196,11 +196,6 @@ func TestCommandServiceChecksCaller(t *testing.T) {
 	_, err = l.api.ListCommands(t.Context(), &am.ListCommandsRequest{Actor: stranger})
 	requireCommandError(t, err, codes.PermissionDenied, "FORBIDDEN")
 
-	// Huỷ chưa có ở bản này: người có quyền nhận UNIMPLEMENTED và lệnh giữ nguyên.
-	_, err = l.api.CancelCommand(t.Context(), &am.CancelCommandRequest{Actor: commandActor("administrator"), CommandId: commandID})
-	requireCommandError(t, err, codes.Unimplemented, "")
-	require.Equal(t, "pending", l.command(t, commandID).GetState())
-
 	// Bảng quyền theo danh tính mTLS.
 	_, err = l.gateway.CreateScanCommands(t.Context(), scanRequest(commandActor("administrator"), ids[0]))
 	requireCommandError(t, err, codes.PermissionDenied, "")

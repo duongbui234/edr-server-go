@@ -84,5 +84,6 @@ GRANT SELECT, INSERT, UPDATE ON agent_last_scan TO agent_management_runtime;
 GRANT UPDATE (supported_commands) ON agent TO agent_management_runtime;
 
 -- +goose Down
+SET LOCAL lock_timeout = '5s'; -- Như phần Up: chờ khoá bảng agent lâu thì mọi lần mở phiên đứng theo.
 DROP TABLE agent_last_scan, agent_command, agent_command_batch; -- Mất lịch sử lệnh.
 ALTER TABLE agent DROP COLUMN supported_commands; -- Phiên sau sẽ khai lại.

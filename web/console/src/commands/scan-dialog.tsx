@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField } from "../components/auth-form";
+import { ModalDialog } from "../components/modal-dialog";
 import { Button, buttonVariants } from "../components/ui/button";
 import { machineHostname } from "../machines/contracts";
 import {
@@ -31,7 +32,6 @@ export function ScanDialog({ machines: offered, alert, onClose }: {
   const { request } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleID = useId();
   const [machines] = useState(offered);
   const [choice, setChoice] = useState<ScanChoice>({
@@ -59,47 +59,20 @@ export function ScanDialog({ machines: offered, alert, onClose }: {
     },
   });
 
-  // Layout effect để close() chạy khi hộp còn trên trang: nhờ vậy trình duyệt trả tiêu điểm về nút đã mở hộp.
-  useLayoutEffect(() => {
-    const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
-  }, []);
-
   function change(next: Partial<ScanChoice>) {
     setChoice({ ...choice, ...next });
     setBatchID(crypto.randomUUID());
     send.reset(); // Lời báo lỗi nói về nội dung cũ.
   }
 
-  return <dialog ref={dialog} aria-labelledby={titleID}
-    className="m-auto max-h-[90dvh] w-[min(92vw,32rem)] overflow-y-auto rounded-lg border border-border bg-card p-5 text-foreground backdrop:bg-black/45"
-    onKeyDown={(event) => {
-      // Ngăn chi tiết Máy cũng bắt Escape; phím này chỉ đóng hộp trên cùng.
-      if (event.key === "Escape") event.stopPropagation();
-    }}
-    onCancel={(event) => {
-      event.preventDefault(); // Trang tự gỡ hộp, để trạng thái của React khớp với màn hình.
-      event.stopPropagation();
-      if (!send.isPending) onClose();
-    }}
-    onClose={(event) => {
-      event.stopPropagation();
-      // Sự kiện tới sau khi hộp đã đóng một nhịp. Hộp đang mở nghĩa là nó vừa được đóng rồi mở lại ngay: StrictMode
-      // dựng hai lần, hoặc ngăn Máy đưa hộp lên trên.
-      if (event.currentTarget.open) return;
-      // Trình duyệt tự đóng hộp: nó chỉ cho chặn Escape khi vừa có thao tác khác của người dùng, nên bấm vài lần là
-      // preventDefault ở trên hết tác dụng. Đang gửi thì mở lại, để còn chỗ báo kết quả và nút Thử lại.
-      if (send.isPending) event.currentTarget.showModal();
-      else onClose();
-    }}>
+  return <ModalDialog labelledBy={titleID} busy={send.isPending} onClose={onClose} className="w-[min(92vw,32rem)]">
     <h3 id={titleID} className="text-base font-semibold">Quét Máy</h3>
     {/* Có kết quả rồi thì không còn nút Quét: bấm lần nữa phải là một yêu cầu mới, từ hộp thoại mới. */}
     {send.isSuccess
       ? <ScanReport machines={machines} targets={send.data.targets} batchID={batchID} onClose={onClose} />
       : <ScanForm machines={machines} outsideScope={alert?.outsideScope ?? false} choice={choice} onChange={change} onClose={onClose}
         busy={send.isPending} error={send.error} onSubmit={() => send.mutate()} />}
-  </dialog>;
+  </ModalDialog>;
 }
 
 // Phần chọn Máy, kiểu quét và hạn.
@@ -141,7 +114,7 @@ function ScanForm({ machines, outsideScope, choice, onChange, onClose, busy, err
   }
 
   return <form className="mt-4 space-y-4" aria-busy={busy} onSubmit={submit}>
-    <fieldset disabled={busy} className="space-y-2">
+    <fieldset disabled={busy} aria-describedby={problem ? problemID : undefined} className="space-y-2">
       <legend className="text-sm font-semibold">Máy</legend>
       <ul className="max-h-60 overflow-y-auto rounded-[7px] border border-input">
         {machines.map(({ agentID, hostname }) => <li key={agentID} className="not-first:border-t not-first:border-border">

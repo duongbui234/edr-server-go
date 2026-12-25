@@ -670,7 +670,7 @@ test("cảnh báo có hơn 100 Máy thì không chọn sẵn Máy nào; bản c�
   await page.route("**/api/v1/commands", (route) => route.fulfill({ json: { batch_id: route.request().postDataJSON().batch_id, targets: [
     { agent_id: found[6].agent_id, hostname: "KT-7", result: "agent_ended", command_id: null, machine_id: machineID, ended_reason: "replaced" }] } }));
   await dialog.getByRole("button", { name: "Quét", exact: true }).click();
-  await expect(dialog.getByRole("listitem")).toContainText("KT-7: Bản cài này đã bị thay");
+  await expect(dialog.getByRole("list", { name: "Máy không có lệnh mới" }).getByRole("listitem")).toContainText("KT-7: Bản cài này đã bị thay");
   await dialog.getByRole("link", { name: /quét bản cài hiện hành/ }).click();
   await expect(page).toHaveURL(`/machines?machine_id=${machineID}`);
 });

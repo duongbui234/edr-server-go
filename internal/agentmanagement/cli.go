@@ -313,6 +313,8 @@ func tokenCreateCommand(ctx context.Context, args []string, stdout io.Writer) er
 //     "revoked serial=… agent_id=… revocation_seq=…"; đã thu hồi từ trước thì
 //     một dòng "already revoked".
 //
+// Lệnh bị huỷ theo mà không ghi được kiểm toán thì in mã các lệnh đó ra stderr.
+//
 // Trả lỗi khi cờ sai, thiếu EDR_AGENT_MANAGEMENT_DATABASE_URL, không có
 // chứng chỉ nào khớp, hay database lỗi.
 func certRevokeCommand(ctx context.Context, args []string, stdout io.Writer) error {
@@ -342,9 +344,10 @@ func certRevokeCommand(ctx context.Context, args []string, stdout io.Writer) err
 		return err
 	}
 	revoked := revocation.Certificates
-	if len(revocation.UnauditedCommands) > 0 {
-		slog.WarnContext(ctx, "đã thu hồi và huỷ lệnh đang chờ, nhưng không ghi được kiểm toán của các lệnh",
-			"agent_id", revoked[0].AgentID, "command_ids", revocation.UnauditedCommands)
+	if ids := revocation.UnauditedCommands; len(ids) > 0 {
+		// stderr, để script đọc stdout không gặp dòng lạ. Không in được cảnh báo thì vẫn phải
+		// in kết quả thu hồi, nên bỏ qua lỗi.
+		_, _ = fmt.Fprintf(os.Stderr, "đã thu hồi và huỷ các lệnh %v, nhưng không ghi được kiểm toán của chúng\n", ids)
 	}
 	if len(revoked) == 0 {
 		_, err = fmt.Fprintln(stdout, "already revoked")

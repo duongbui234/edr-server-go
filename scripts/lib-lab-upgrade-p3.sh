@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Phần dùng chung của các bài thử nâng cấp lab trong Phase 3: dựng lab ở một
+# Phần dùng chung của các bài thử nâng cấp lab từ Phase 3: dựng lab ở một
 # commit cũ thành project Compose riêng, rồi nâng lên mã hiện tại trên cùng
 # volume. Được nạp bằng "source", không chạy trực tiếp.
 #
@@ -163,4 +163,30 @@ upgrade_lab() {
   export UPGRADE_PHASE="$new_phase"
   active=new
   "${new[@]}" up -d --build --wait --wait-timeout 240 --remove-orphans
+}
+
+# Image chọn theo biến UPGRADE_PHASE chứ không theo tệp compose, nên mỗi lệnh dựng lại
+# hay chạy container đặt biến đó của bản mình muốn.
+#
+# old_run chạy một job của bản cũ. new_job chạy một job một lần của bản mới. new_up và
+# old_up dựng lại đúng các service được nêu bằng bản đó, không đụng service khác.
+old_run() { UPGRADE_PHASE="$old_phase" "${old[@]}" run --rm -T --no-deps "$@"; }
+new_job() { UPGRADE_PHASE="$new_phase" "${new[@]}" run --rm -T --no-deps "$@"; }
+new_up() { UPGRADE_PHASE="$new_phase" "${new[@]}" up -d --no-deps --wait --wait-timeout 240 "$@"; }
+old_up() { UPGRADE_PHASE="$old_phase" "${old[@]}" up -d --no-deps --wait --wait-timeout 240 "$@"; }
+
+# enroll_sim đăng ký một bản cài mới có tệp trạng thái tên $1 bằng Agent giả lập của bản
+# cũ và in agent_id. Nhóm "upgrade" phải có sẵn.
+enroll_sim() {
+  local token enrolled
+  token="$("${old[@]}" exec -T agent-management /app/edr-agent-management token create --group upgrade --max-uses 1 --ttl 10m)"
+  enrolled="$(old_run -e EDR_AGENT_SIM_STATE_FILE="/var/lib/edr-agent-sim/upgrade-$1.db" \
+    -e EDR_AGENT_SIM_ENROLL_TOKEN="$token" agent-sim enroll)"
+  echo "${enrolled#enrolled agent_id=}"
+}
+
+# api_post gửi JSON ($2) tới tuyến $1 bằng phiên đang giữ.
+api_post() {
+  curl -sk --max-time 30 -b "$tmp/jar" -H "Origin: $upgrade_origin" -H "X-CSRF-Token: $csrf" \
+    -H 'Content-Type: application/json' --data-binary "$2" "$upgrade_origin/api/v1$1"
 }

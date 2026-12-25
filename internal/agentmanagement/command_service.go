@@ -35,6 +35,16 @@ type commandService struct {
 // COMMAND_KIND_SCAN trong uplink.proto.
 const supportsScan = `1 = ANY(a.supported_commands)`
 
+// openState chọn lệnh chưa kết thúc; cùng tập với commandOpen và chỉ mục một lệnh quét
+// mỗi bản cài của migration 00024.
+const openState = `state IN ('pending', 'sent', 'received', 'running')`
+
+// endUnfinished là phần SET kết thúc một lệnh mà Agent không báo được nữa: Chờ gửi thành
+// Đã huỷ, còn lại Không rõ kết quả vì có thể Agent đã quét. $1 là giờ, $2 là lý do.
+const endUnfinished = `state = CASE state WHEN 'pending' THEN 'cancelled' ELSE 'unknown' END, ended_at = $1,
+	cancel_reason = CASE state WHEN 'pending' THEN $2::text END,
+	reason = CASE state WHEN 'pending' THEN NULL ELSE $2::text END`
+
 // sendableCommand là định nghĩa duy nhất của "lệnh gửi được" (LLD 9.3 mục 3):
 // Chờ gửi hoặc Đã gửi, còn hạn, và Agent có khai loại đó. OpenSession,
 // CheckSessions và FetchCommands cùng dùng nó; lệch nhau thì Gateway hoặc bỏ

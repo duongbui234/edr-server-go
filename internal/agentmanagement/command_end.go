@@ -37,12 +37,9 @@ type endedCommands struct {
 func endAgentCommands(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, reason string, now time.Time) (endedCommands, error) {
 	ended := endedCommands{agentID: agentID, reason: reason}
 	rows, err := tx.QueryContext(ctx, `
-		UPDATE agent_command
-		SET state = CASE state WHEN 'pending' THEN 'cancelled' ELSE 'unknown' END, ended_at = $2,
-		    cancel_reason = CASE state WHEN 'pending' THEN $3::text END,
-		    reason = CASE state WHEN 'pending' THEN NULL ELSE $3::text END
-		WHERE agent_id = $1 AND state IN ('pending', 'sent', 'received', 'running')
-		RETURNING command_id, state`, agentID, now, reason)
+		UPDATE agent_command SET `+endUnfinished+`
+		WHERE agent_id = $3 AND `+openState+`
+		RETURNING command_id, state`, now, reason, agentID)
 	if err != nil {
 		return ended, fmt.Errorf("kết thúc lệnh của bản cài: %w", err)
 	}

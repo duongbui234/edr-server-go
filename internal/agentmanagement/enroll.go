@@ -60,8 +60,8 @@ type ServerOptions struct {
 	LostAfter time.Duration
 	// RevocationEvidence đếm kết quả đường dự phòng thu hồi khẩn cấp.
 	RevocationEvidence *prometheus.CounterVec
-	// CommandMetrics đếm lệnh kết thúc trong lúc tạo lệnh mới; lab dựng gRPC
-	// riêng có thể để nil.
+	// CommandMetrics đếm lệnh kết thúc vì có lệnh mới, bị huỷ, bị thu hồi hoặc thay
+	// bản cài; lab dựng gRPC riêng có thể để nil.
 	CommandMetrics *CommandMetrics
 }
 

@@ -164,8 +164,8 @@ func (s *State) changeCommand(ctx context.Context, id string, report *scanv1.Sca
 // giống bản đang chờ gửi thì không xếp thêm: server gửi lại lệnh mỗi 60 giây
 // khi chưa thấy xác nhận, không chặn ở đây thì hàng đợi đầy bản trùng.
 //
-// Trả true khi đã xếp; false khi không cần xếp hoặc hàng đợi đầy (cột
-// queued_state còn khác state nên queueOwedSnapshots xếp sau); lỗi của tệp.
+// Trả true khi đã xếp; false khi không cần xếp hoặc hàng đợi đầy (ghi lại là còn
+// nợ, queueOwedSnapshots xếp sau); lỗi của tệp.
 func (s *State) queueSnapshot(ctx context.Context, tx *sql.Tx, id string, report *scanv1.ScanItemV1) (bool, error) {
 	c, err := scanCommand(tx.QueryRowContext(ctx, `SELECT `+commandColumns+` FROM command WHERE command_id = ?`, id))
 	if err != nil {
@@ -191,6 +191,11 @@ func (s *State) queueSnapshot(ctx context.Context, tx *sql.Tx, id string, report
 	case errors.As(err, &full):
 		if _, err := tx.ExecContext(ctx, `ROLLBACK TO snapshot`); err != nil {
 			return false, fmt.Errorf("bỏ ảnh chụp không đủ chỗ: %w", err)
+		}
+		// Ghi là còn nợ, kể cả khi trạng thái này đã từng được xếp (báo lại định kỳ,
+		// server gửi lại lệnh): queueOwedSnapshots xếp ngay khi có chỗ.
+		if _, err := tx.ExecContext(ctx, `UPDATE command SET `+owedSnapshot+` WHERE command_id = ?`, id); err != nil {
+			return false, fmt.Errorf("ghi ảnh chụp còn nợ: %w", err)
 		}
 	case err != nil:
 		return false, err
@@ -243,7 +248,7 @@ func (s *State) queueOwedSnapshots(ctx context.Context, report func(commandRecor
 	}
 	type owed struct {
 		command commandRecord
-		seq     int64 // -1: hàng đợi mới; báo cáo quét đã có ở hàng đợi cũ.
+		seq     int64 // -1: báo cáo quét đã được xếp một lần, xem owedSnapshot.
 	}
 	var list []owed
 	for rows.Next() {
@@ -307,13 +312,17 @@ func (s *State) unfinishedCommands(ctx context.Context) ([]commandRecord, error)
 	return list, nil
 }
 
+// owedSnapshot là phần SET đánh dấu một lệnh còn nợ ảnh chụp. queued_seq = -1 cho
+// biết báo cáo quét của lệnh đã được xếp một lần: xếp lại nó thì server thấy hai lần
+// quét.
+const owedSnapshot = `queued_state = 0, queued_seq = CASE WHEN queued_state = state THEN -1 ELSE queued_seq END`
+
 // forgetSnapshots đánh dấu snapshotResend lệnh gần nhất là còn nợ ảnh chụp, vì
-// NewQueue vừa bỏ các bản ghi chưa Ack. Chạy trong giao dịch của NewQueue.
-// queued_seq = -1 cho biết báo cáo quét đã được xếp ở hàng đợi cũ: xếp lại nó
-// ở hàng đợi mới thì server thấy hai lần quét. Trả lỗi khi ghi tệp lỗi.
+// NewQueue vừa bỏ các bản ghi chưa Ack. Chạy trong giao dịch của NewQueue. Trả lỗi
+// khi ghi tệp lỗi.
 func forgetSnapshots(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE command SET queued_state = 0, queued_seq = CASE WHEN queued_state = state THEN -1 ELSE queued_seq END
+		UPDATE command SET `+owedSnapshot+`
 		WHERE ordinal > (SELECT max(ordinal) FROM command) - ?`, snapshotResend); err != nil {
 		return fmt.Errorf("đánh dấu ảnh chụp cần xếp lại: %w", err)
 	}

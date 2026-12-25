@@ -124,14 +124,16 @@ if [[ "$service" == agent-management ]]; then
   # nó có trong bản sao, nên bản sao chụp trước khi có bảng lệnh không nạp được:
   # bảng lệnh giữ khoá ngoại tới bảng agent. AUTHORIZATION trả schema về chủ mặc
   # định của PostgreSQL, là chủ database, để role migration còn tạo bảng được.
+  # COMMIT chỉ được gửi khi pg_restore đọc xong tệp: nó chết giữa chừng thì psql gặp hết
+  # đầu vào, ngắt kết nối và PostgreSQL bỏ cả giao dịch. pipefail để script thấy lỗi đó.
   # shellcheck disable=SC2016
-  "${compose[@]}" exec -T postgres sh -c '
+  "${compose[@]}" exec -T postgres bash -o pipefail -c '
     {
-      echo "SET client_min_messages = warning;"
+      echo "BEGIN; SET LOCAL client_min_messages = warning;"
       echo "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner;"
-      pg_restore -f -
-    } | PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 --single-transaction \
-      -h 127.0.0.1 -U postgres -d "$1" >/dev/null' sh "$db" <"$file"
+      pg_restore -f - && echo "COMMIT;"
+    } | PGPASSWORD="$POSTGRES_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d "$1" >/dev/null' \
+    bash "$db" <"$file"
 else
   # pg_restore đọc tệp từ stdin; --clean --if-exists xoá đối tượng hiện có
   # trước khi tạo lại, --single-transaction để lỗi giữa chừng không để lại

@@ -229,11 +229,11 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	// 0 hay âm không có nghĩa "không giới hạn" ở lệnh một lần: báo lỗi cấu
 	// hình trước khi mở tệp trạng thái hay kết nối.
-	if cfg.ScanDuration < 0 {
-		return fmt.Errorf("EDR_AGENT_SIM_SCAN_DURATION = %s, không được âm", cfg.ScanDuration)
-	}
 	if cfg.DeliverTimeout <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_DELIVER_TIMEOUT = %s, phải dương", cfg.DeliverTimeout)
+	}
+	if cfg.ScanDuration < 0 { // 0 là quét xong ngay, dùng khi đo thời gian.
+		return fmt.Errorf("EDR_AGENT_SIM_SCAN_DURATION = %s, không được âm", cfg.ScanDuration)
 	}
 	// Trần hàng đợi 0 hay âm cũng không có nghĩa "không giới hạn".
 	if cfg.QueueLimitBytes <= 0 {

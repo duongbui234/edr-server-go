@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
 // holdBatch là một lô cổng giả đã nhận.
@@ -363,6 +365,72 @@ func TestHoldDeclaresGapBeforeBatchWhileQueueOverflows(t *testing.T) {
 			}
 		}
 	}
+	stop()
+	require.NoError(t, receive(t, done))
+}
+
+// TestHoldReportsCommandsBeforeBacklog: Máy vừa nối lại còn dồn nhiều telemetry mà
+// server gửi lệnh. Kết quả lệnh đi trước lô telemetry kế tiếp, không chờ cả hàng dồn:
+// nếu chờ, Console hiện Đã gửi nhiều phút dù Agent đã quét (Q32). Gateway hẹn gửi lại
+// kết quả lệnh thì telemetry vẫn đi, và Agent chờ đủ hẹn mới gửi lại kết quả.
+func TestHoldReportsCommandsBeforeBacklog(t *testing.T) {
+	batches := make(chan holdBatch, 16)
+	var throttled atomic.Bool
+	cfg, id, st := sessionAgent(t, func(n int, stream uplinkv1.AgentSession_ConnectServer) error {
+		record := recordTo(batches, n)
+		for {
+			f, err := stream.Recv()
+			if err != nil {
+				return err
+			}
+			b := f.GetBatch()
+			if b == nil {
+				continue // Heartbeat.
+			}
+			record(b)
+			reply := ackOf(b)
+			if b.GetStream() == uplinkv1.Stream_STREAM_COMMAND_RESULT && throttled.Load() {
+				reply = rejectOf(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 20*time.Second)
+			}
+			if err := stream.Send(reply); err != nil {
+				return err
+			}
+		}
+	})
+	clock := newManualClock()
+	cfg.Clock = clock
+	telemetry, results := uplinkv1.Stream_STREAM_TELEMETRY, uplinkv1.Stream_STREAM_COMMAND_RESULT
+	report := func() {
+		t.Helper()
+		_, _, err := st.Enqueue(t.Context(), results, [][]byte{{1}})
+		require.NoError(t, err)
+	}
+	enqueueRecords(t, st, 4*uplinkcontract.MaxBatchRecords) // Bốn lô, lô sau chờ nhịp 100 bản ghi/giây.
+	report()
+	stop, done := startHold(t, cfg, id, st)
+	require.Equal(t, holdBatch{1, results, 1, 1}, receive(t, batches), "có sẵn kết quả thì gửi trước")
+	require.Equal(t, holdBatch{1, telemetry, 1, 256}, receive(t, batches))
+
+	pace := 2560 * time.Millisecond // Nhịp của một lô 256 bản ghi.
+	clock.await(t, pace)
+	report() // Agent vừa nhận lệnh trong lúc đang gửi bù.
+	clock.advance(pace)
+	require.Equal(t, holdBatch{1, results, 2, 1}, receive(t, batches), "chen vào giữa hai lô telemetry")
+	require.Equal(t, holdBatch{1, telemetry, 257, 256}, receive(t, batches))
+
+	throttled.Store(true)
+	clock.await(t, pace)
+	report()
+	clock.advance(pace)
+	require.Equal(t, holdBatch{1, results, 3, 1}, receive(t, batches))
+	require.Equal(t, holdBatch{1, telemetry, 513, 256}, receive(t, batches), "kết quả bị hẹn lại không chặn telemetry")
+	clock.await(t, pace)
+	clock.advance(pace)
+	require.Equal(t, holdBatch{1, telemetry, 769, 256}, receive(t, batches), "chưa đủ hẹn thì chưa gửi lại kết quả")
+	throttled.Store(false)
+	clock.await(t, 20*time.Second-pace) // Phần còn lại của hẹn.
+	clock.advance(20*time.Second - pace)
+	require.Equal(t, holdBatch{1, results, 3, 1}, receive(t, batches))
 	stop()
 	require.NoError(t, receive(t, done))
 }

@@ -135,6 +135,15 @@ func (l *commandLab) ackResults() {
 	require.NoError(l.t, l.st.ack(l.t.Context(), &uplinkv1.Cursor{Stream: uplinkv1.Stream_STREAM_COMMAND_RESULT, AckedSeq: progress.LastSeq}))
 }
 
+// fillQueue giả hàng đợi đầy (delta dương) hoặc có chỗ lại (delta âm) bằng cách đổi
+// số byte đang dùng trong tệp: trần là cấu hình của tiến trình, không đổi được khi
+// Agent đang chạy.
+func (l *commandLab) fillQueue(delta int64) {
+	l.t.Helper()
+	_, err := l.st.db.ExecContext(l.t.Context(), `UPDATE queue_usage SET payload_bytes = payload_bytes + ? WHERE id = 1`, delta)
+	require.NoError(l.t, err)
+}
+
 // scanReports đọc các báo cáo quét đang chờ gửi trên luồng SCAN.
 func (l *commandLab) scanReports() []*scanv1.ScanReport {
 	l.t.Helper()
@@ -333,6 +342,15 @@ func TestCommandRepeatsSnapshotWhileUnfinished(t *testing.T) {
 			l.after(snapshotRepeat + commandTick)
 			require.Equal(t, []uplinkv1.CommandState{running}, l.states())
 		}
+
+		// Tới lượt báo lại mà hàng đợi đầy thì báo ngay khi có chỗ, không đợi sáu giờ nữa.
+		l.ackResults()
+		l.fillQueue(DefaultQueueLimitBytes)
+		l.after(snapshotRepeat + commandTick)
+		require.Empty(t, l.states())
+		l.fillQueue(-DefaultQueueLimitBytes)
+		l.after(commandTick)
+		require.Equal(t, []uplinkv1.CommandState{running}, l.states())
 	})
 }
 
@@ -346,17 +364,11 @@ func TestCommandResultSurvivesQueueTrouble(t *testing.T) {
 		l.online(0)
 		l.send(time.Hour)
 		l.ackResults()
-		// Giả hàng đợi đầy bằng cách tăng số byte đang dùng trong tệp: trần là
-		// cấu hình của tiến trình, không đổi được khi Agent đang chạy.
-		fill := func(delta int64) {
-			_, err := l.st.db.ExecContext(t.Context(), `UPDATE queue_usage SET payload_bytes = payload_bytes + ? WHERE id = 1`, delta)
-			require.NoError(t, err)
-		}
-		fill(DefaultQueueLimitBytes)
+		l.fillQueue(DefaultQueueLimitBytes)
 		l.after(time.Minute)
 		require.Empty(t, l.states())
 		require.Empty(t, l.scanReports())
-		fill(-DefaultQueueLimitBytes)
+		l.fillQueue(-DefaultQueueLimitBytes)
 		l.after(commandTick)
 		require.Equal(t, []uplinkv1.CommandState{succeeded}, l.states())
 		require.Len(t, l.scanReports(), 1)
@@ -366,6 +378,30 @@ func TestCommandResultSurvivesQueueTrouble(t *testing.T) {
 		l.after(commandTick)
 		require.Equal(t, []uplinkv1.CommandState{succeeded}, l.states())
 		require.Empty(t, l.scanReports())
+	})
+}
+
+// Không ghi được mã lệnh lúc nhận (đĩa đầy) thì coi như chưa nhận: không quét, không
+// báo gì, và quét đúng một lần khi server gửi lại lúc đã có chỗ.
+func TestCommandNotAcceptedWithoutLedger(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newCommandLab(t, nil)
+		defer func() { l.stop() }()
+		l.online(0)
+		_, err := l.st.db.ExecContext(t.Context(), `CREATE TRIGGER disk_full BEFORE INSERT ON command BEGIN SELECT RAISE(ABORT, 'đĩa đầy'); END`)
+		require.NoError(t, err)
+		id := l.send(time.Hour)
+		l.after(5 * time.Minute)
+		require.Empty(t, l.scans)
+		require.Empty(t, l.states())
+		_, err = l.st.db.ExecContext(t.Context(), `DROP TRIGGER disk_full`)
+		require.NoError(t, err)
+		l.after(5 * time.Minute)
+		require.Empty(t, l.scans, "lệnh chưa ghi được mã thì không tự chạy")
+		l.resend(id, time.Hour)
+		l.after(5 * time.Minute)
+		require.Equal(t, []string{id}, l.scans)
+		require.Equal(t, []uplinkv1.CommandState{received, running, succeeded}, l.states())
 	})
 }
 

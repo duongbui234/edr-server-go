@@ -10,6 +10,6 @@
 - [x] `cancel`: Chờ gửi thành Đã huỷ, Đã gửi thành Không rõ kết quả, kèm lý do khôi phục. `keep`: lệnh còn hạn được gửi tiếp. Cả hai in ra từng lệnh và có bản ghi kiểm toán.
 - [x] Khôi phục về trước lúc tạo lệnh: Agent không quét lần hai; lệnh mới tạo sau đó tới Agent và chạy.
 - [x] Khôi phục về lúc lệnh còn ở Chờ gửi, trong khi Agent đã chạy xong: lệnh về Xong với cả hai lựa chọn. Với `keep`, server có thể gửi lại và Agent chỉ báo lại kết quả cũ.
-- [ ] Bản sao chụp trước migration tạo bảng lệnh vẫn nạp được. Bản sao bị cụt hoặc của dịch vụ khác thì script thoát trước khi dừng dịch vụ, database giữ nguyên.
+- [x] Bản sao chụp trước migration tạo bảng lệnh vẫn nạp được. Bản sao bị cụt hoặc của dịch vụ khác thì script thoát trước khi dừng dịch vụ, database giữ nguyên.
 - [x] Kết quả của một lệnh mà database không còn biết thì không làm nghẽn việc đọc và có số đo hoặc log.
 - [x] Quy trình bảo trì khôi phục hiện có được cập nhật phần của lệnh và chạy được trên lab. `scripts/lab-smoke.sh` và `scripts/lab-events.sh` truyền `EDR_RESTORE_COMMANDS`.
