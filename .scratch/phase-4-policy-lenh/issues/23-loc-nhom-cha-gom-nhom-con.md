@@ -4,16 +4,16 @@
 
 **Blocked by:** [14 · Cây nhóm](14-cay-nhom.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Bốn trang cho cùng nghĩa của bộ lọc. Bộ lọc hiện nhóm theo cây.
-- [ ] Trang Sự kiện có ô lọc theo nhóm, áp cho cả danh sách, đếm và xuất tệp. Tệp xuất chỉ có nhóm đã chọn và nhóm con; trang Tệp xuất ghi tên nhóm đã chọn.
-- [ ] Nhóm con xoá trong 400 ngày gần nhất vẫn được tính, nên sự kiện và cảnh báo cũ của nó tìm được qua nhóm cha.
-- [ ] Cây đổi giữa hai trang kết quả thì **Tải thêm** vẫn chạy. Lọc với 2.000 nhóm vẫn ra kết quả.
-- [ ] Sự kiện và cảnh báo lọc theo nhóm lúc nhận; Máy và Lệnh lọc theo nhóm hiện tại. Console nói rõ điều này.
-- [ ] Lọc theo nhóm cha không cho SOC Analyst thấy thêm nhóm con ngoài phạm vi của mình.
-- [ ] Không lấy được cây nhóm thì báo lỗi, không trả kết quả thiếu mà không nói.
-- [ ] Lọc theo nhóm gốc trên trang Sự kiện không chậm hơn đáng kể so với không lọc, có số đo. Chọn nhóm gốc là không lọc theo nhóm, nên cũng thấy dữ liệu của nhóm đã mất sau khi khôi phục database.
-- [ ] Alert Management không khởi động khi `EDR_ALERT_MANAGEMENT_RETENTION` quá 400 ngày, và nêu tên biến cùng trần.
-- [ ] Thứ tự nâng cấp ghi rõ và thử được: Alert Management và Event Search lên trước API Gateway, lùi thì sau. Sai thứ tự thì bản cũ bỏ qua bộ lọc và trả dữ liệu của mọi nhóm trong phạm vi mà không báo gì.
-- [ ] Đổi cùng mã: các khối Protobuf ở [06.19](../../../docs/06-thiet-ke-chi-tiet/19-alert-management.md), [LLD 9.9](../../../docs/06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md), [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) và OpenAPI nháp.
+- [x] Bốn trang cho cùng nghĩa của bộ lọc. Bộ lọc hiện nhóm theo cây.
+- [x] Trang Sự kiện có ô lọc theo nhóm, áp cho cả danh sách, đếm và xuất tệp. Tệp xuất chỉ có nhóm đã chọn và nhóm con; trang Tệp xuất ghi tên nhóm đã chọn.
+- [x] Nhóm con xoá trong 400 ngày gần nhất vẫn được tính, nên sự kiện và cảnh báo cũ của nó tìm được qua nhóm cha.
+- [x] Cây đổi giữa hai trang kết quả thì **Tải thêm** vẫn chạy. Lọc với 2.000 nhóm vẫn ra kết quả.
+- [x] Sự kiện và cảnh báo lọc theo nhóm lúc nhận; Máy và Lệnh lọc theo nhóm hiện tại. Console nói rõ điều này.
+- [x] Lọc theo nhóm cha không cho SOC Analyst thấy thêm nhóm con ngoài phạm vi của mình.
+- [x] Không lấy được cây nhóm thì báo lỗi, không trả kết quả thiếu mà không nói.
+- [x] Lọc theo nhóm gốc trên trang Sự kiện không chậm hơn đáng kể so với không lọc, có số đo. Chọn nhóm gốc là không lọc theo nhóm, nên cũng thấy dữ liệu của nhóm đã mất sau khi khôi phục database.
+- [x] Alert Management không khởi động khi `EDR_ALERT_MANAGEMENT_RETENTION` quá 400 ngày, và nêu tên biến cùng trần.
+- [x] Thứ tự nâng cấp ghi rõ và thử được: Alert Management và Event Search lên trước API Gateway, lùi thì sau. Sai thứ tự thì bản cũ bỏ qua bộ lọc và trả dữ liệu của mọi nhóm trong phạm vi mà không báo gì.
+- [x] Đổi cùng mã: các khối Protobuf ở [06.19](../../../docs/06-thiet-ke-chi-tiet/19-alert-management.md), [LLD 9.9](../../../docs/06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md), [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) và OpenAPI nháp.

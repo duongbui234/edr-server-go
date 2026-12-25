@@ -4,14 +4,14 @@
 
 **Blocked by:** [14 · Cây nhóm](14-cay-nhom.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Trước khi lưu, Console hỏi xác nhận kèm số nhóm, số Máy bị ảnh hưởng và số Máy có Agent chưa hỗ trợ. Lưu xong là có hiệu lực ngay, không có bước phát hành.
-- [ ] Xem trước (`dry_run`) không ghi gì, kể cả kiểm toán. Có thêm Máy đăng ký giữa lúc xem và lúc lưu thì vẫn lưu được.
-- [ ] Mỗi lần lưu tạo một phiên bản. Người lưu sau với số phiên bản cũ bị từ chối và được báo ai vừa sửa; phần đang nhập còn nguyên. Lưu mà không đổi gì thì không tạo phiên bản.
-- [ ] Nhóm con có lịch riêng thì thay trọn lịch của cha. Bỏ lịch riêng thì trở lại kế thừa.
-- [ ] Đặt được "không quét" ở nhóm con, khác với chưa đặt gì.
-- [ ] Nhóm gốc bắt đầu với policy trống.
-- [ ] SOC Analyst và Read-only xem được, không sửa được. Administrator giới hạn nhóm cũng không sửa được (Đ13). Mỗi lần lưu có bản ghi kiểm toán; không ghi được kiểm toán thì không lưu.
-- [ ] Giá trị lấy từ một nhóm ngoài phạm vi người xem thì vẫn hiện, còn nguồn chỉ ghi là một nhóm phía trên ngoài phạm vi, không lộ tên.
-- [ ] Phép tính policy đích có unit test cho cây 5 tầng, và cho cây ngẫu nhiên qua nhiều lần lưu. "Không quét" và chưa nhóm nào đặt ra cùng một chuỗi băm.
+- [x] Trước khi lưu, Console hỏi xác nhận kèm số nhóm, số Máy bị ảnh hưởng và số Máy có Agent chưa hỗ trợ. Lưu xong là có hiệu lực ngay, không có bước phát hành.
+- [x] Xem trước (`dry_run`) không ghi gì, kể cả kiểm toán. Có thêm Máy đăng ký giữa lúc xem và lúc lưu thì vẫn lưu được.
+- [x] Mỗi lần lưu tạo một phiên bản. Người lưu sau với số phiên bản cũ bị từ chối và được báo ai vừa sửa; phần đang nhập còn nguyên. Lưu mà không đổi gì thì không tạo phiên bản.
+- [x] Nhóm con có lịch riêng thì thay trọn lịch của cha. Bỏ lịch riêng thì trở lại kế thừa.
+- [x] Đặt được "không quét" ở nhóm con, khác với chưa đặt gì.
+- [x] Nhóm gốc bắt đầu với policy trống.
+- [x] SOC Analyst và Read-only xem được, không sửa được. Administrator giới hạn nhóm cũng không sửa được (Đ13). Mỗi lần lưu có bản ghi kiểm toán; không ghi được kiểm toán thì không lưu.
+- [x] Giá trị lấy từ một nhóm ngoài phạm vi người xem thì vẫn hiện, còn nguồn chỉ ghi là một nhóm phía trên ngoài phạm vi, không lộ tên.
+- [x] Phép tính policy đích có unit test cho cây 5 tầng, và cho cây ngẫu nhiên qua nhiều lần lưu. "Không quét" và chưa nhóm nào đặt ra cùng một chuỗi băm.

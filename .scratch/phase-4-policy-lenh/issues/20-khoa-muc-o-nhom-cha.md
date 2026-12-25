@@ -4,12 +4,12 @@
 
 **Blocked by:** [16 · Lịch quét tới Agent, trang Máy cho biết đã áp chưa](16-lich-toi-agent-va-trang-thai-ap-dung.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Hai nhóm con đang có lịch riêng: Console liệt kê cả hai; khoá xong thì Máy của chúng nhận lịch của nhóm cha.
-- [ ] Khoá được cả khi nhóm đó chưa đặt lịch riêng: lịch đang kế thừa được giữ cố định (Đ16).
-- [ ] Nhóm bên dưới mất cả giá trị riêng lẫn khoá riêng, và cả hai có trong danh sách trước khi xác nhận. Sau này mở khoá phía trên thì không nhóm con nào tự khoá lại.
-- [ ] Khoá và xoá giá trị riêng nằm trong một giao dịch. Một nhóm lỗi thì không nhóm nào đổi. Mỗi nhóm mất giá trị có một phiên bản mới và một bản ghi kiểm toán.
-- [ ] Danh sách nhóm mất giá trị thay đổi sau khi xem thì phải xác nhận lại. Gọi thẳng API mà chưa xác nhận thì cũng bị từ chối.
-- [ ] Nhóm con không đặt được giá trị ở mục đã khoá, kể cả khi gọi thẳng API. Console nói nhóm nào đang khoá.
-- [ ] Mở khoá thì nhóm con đặt lại được; giá trị cũ không tự trở về nhưng còn trong lịch sử.
+- [x] Hai nhóm con đang có lịch riêng: Console liệt kê cả hai; khoá xong thì Máy của chúng nhận lịch của nhóm cha.
+- [x] Khoá được cả khi nhóm đó chưa đặt lịch riêng: lịch đang kế thừa được giữ cố định (Đ16).
+- [x] Nhóm bên dưới mất cả giá trị riêng lẫn khoá riêng, và cả hai có trong danh sách trước khi xác nhận. Sau này mở khoá phía trên thì không nhóm con nào tự khoá lại.
+- [x] Khoá và xoá giá trị riêng nằm trong một giao dịch. Một nhóm lỗi thì không nhóm nào đổi. Mỗi nhóm mất giá trị có một phiên bản mới và một bản ghi kiểm toán.
+- [x] Danh sách nhóm mất giá trị thay đổi sau khi xem thì phải xác nhận lại. Gọi thẳng API mà chưa xác nhận thì cũng bị từ chối.
+- [x] Nhóm con không đặt được giá trị ở mục đã khoá, kể cả khi gọi thẳng API. Console nói nhóm nào đang khoá.
+- [x] Mở khoá thì nhóm con đặt lại được; giá trị cũ không tự trở về nhưng còn trong lịch sử.
