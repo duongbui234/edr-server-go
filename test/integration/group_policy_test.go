@@ -340,8 +340,8 @@ func TestLockInheritedValue(t *testing.T) {
 	l.requireSoundTree()
 }
 
-// TestLockRootOfFullTree: khoá lịch ở nhóm gốc của cây lớn nhất, khi mọi nhóm đều đang có lịch riêng, vẫn xong
-// trong hạn 5 giây mà API Gateway đặt cho mỗi lời gọi.
+// TestLockRootOfFullTree: khoá lịch ở nhóm gốc của cây lớn nhất, khi mọi nhóm đều đang có lịch riêng và 9 mục loại trừ
+// riêng, vẫn xong trong hạn 5 giây mà API Gateway đặt cho mỗi lời gọi. Các mục loại trừ không mất.
 func TestLockRootOfFullTree(t *testing.T) {
 	t.Parallel()
 	l := startGroupTreeLab(t)
@@ -350,7 +350,11 @@ func TestLockRootOfFullTree(t *testing.T) {
 		contract.RootGroupID, below)
 	l.exec(`INSERT INTO agent_group_policy (group_id, version, scan_mode, scan_days, scan_minute, origin, created_by, created_by_name)
 		SELECT group_id, 1, 'quick', '{1}', 60, 'save', gen_random_uuid(), 'an' FROM agent_group WHERE parent_id IS NOT NULL`)
-	l.exec(`UPDATE agent_group SET policy_version = 1 WHERE parent_id IS NOT NULL`)
+	l.exec(`INSERT INTO agent_group_policy_list (group_id, version, section, entries)
+		SELECT group_id, 1, s, CASE WHEN s = 'app_blocks' THEN '[]' ELSE
+		       (SELECT jsonb_agg(jsonb_build_object('kind', 'folder', 'value', 'C:\' || name || '\' || i, 'note', 'x')) FROM generate_series(1, 9) i) END
+		FROM agent_group CROSS JOIN unnest(ARRAY['scan_exclusions', 'app_blocks']) s WHERE parent_id IS NOT NULL`)
+	l.exec(`UPDATE agent_group SET policy_version = 1, list_version = 1 WHERE parent_id IS NOT NULL`)
 
 	request := policySaveRequest(contract.RootGroupID, 0, weekdayScan(), true)
 	request.DryRun = true
@@ -367,6 +371,8 @@ func TestLockRootOfFullTree(t *testing.T) {
 		ON p.group_id = g.group_id AND p.version = g.policy_version
 		WHERE p.version = 2 AND p.scan_mode IS NULL AND NOT p.scan_locked AND p.origin = 'parent_lock' AND p.cause_group_id = $1`, contract.RootGroupID))
 	require.Equal(t, below, l.count(`SELECT count(*) FROM audit_events WHERE action = 'agent_policy.clear' AND outcome = 'success'`))
+	require.Equal(t, below, l.count(`SELECT count(*) FROM agent_group g JOIN agent_group_policy_list p ON p.group_id = g.group_id AND p.version = g.list_version
+		WHERE p.version = 2 AND p.section = 'scan_exclusions' AND jsonb_array_length(p.entries) = 9`))
 	l.requireSoundTree()
 }
 
@@ -505,8 +511,8 @@ func TestPolicyHistoryRetention(t *testing.T) {
 }
 
 // TestRandomTreeEditsAgreeWithSQL: nhiều luồng ở hai tiến trình cùng tạo, xoá, dời, lưu, khoá và quay về
-// trên một cây. Câu SQL viết độc lập tính lại toàn bộ policy đích phải ra đúng các dòng đã lưu, và không
-// thao tác nào gặp lỗi ngoài các lý do từ chối đã định (LLD 9.3 mục 29).
+// trên một cây, với cả ba mục policy. Câu SQL viết độc lập tính lại toàn bộ policy đích phải ra đúng các dòng đã lưu, và
+// không thao tác nào gặp lỗi ngoài các lý do từ chối đã định (LLD 9.3 mục 29, LLD 9.4 mục 13).
 func TestRandomTreeEditsAgreeWithSQL(t *testing.T) {
 	t.Parallel()
 	const workers, edits = 8, 60
@@ -547,6 +553,12 @@ func TestRandomTreeEditsAgreeWithSQL(t *testing.T) {
 		l.count(`SELECT count(*) FROM audit_events WHERE action = 'agent_policy.clear'`), "mỗi nhóm mất giá trị một dòng kiểm toán")
 	require.Equal(t, succeeded["lưu"]+succeeded["khoá"]+succeeded["quay về"],
 		l.count(`SELECT count(*) FROM agent_group_policy WHERE origin IN ('save', 'restore')`), "mỗi lần lưu có đổi là một phiên bản")
+	require.Equal(t, 2*l.count(`SELECT count(*) FROM agent_group_policy`), l.count(`SELECT count(*) FROM agent_group_policy_list`), "mỗi phiên bản có đủ hai danh sách")
+	require.Zero(t, l.count(`SELECT count(*) FROM agent_group WHERE policy_version <> list_version`))
+	require.Zero(t, l.count(`SELECT count(*) FROM agent_group_list_target t JOIN agent_group g USING (group_id)
+		JOIN agent_group_policy_list p ON p.group_id = g.group_id AND p.version = g.list_version AND p.section = t.section
+		WHERE t.locked_by <> t.group_id AND (p.entries <> '[]' OR p.locked)`), "dưới khoá không còn danh sách riêng nào")
+	require.Positive(t, l.count(`SELECT count(*) FROM agent_group_list_target WHERE entries > 3`), "bài thử phải có nhóm được cộng dồn")
 }
 
 // randomTreeEdit đọc cây rồi làm một thao tác ngẫu nhiên như một Administrator: xem trước, xác nhận đúng
@@ -605,9 +617,16 @@ func randomTreeEdit(t *testing.T, client treeClient, rnd *rand.Rand) (string, er
 	if locked {
 		name = "khoá"
 	}
-	value := []*am.ScanSchedule{nil, noScan(), weekdayScan(), sundayScan()}[rnd.IntN(4)]
-	req := &am.SaveGroupPolicyRequest{Actor: actor, GroupId: at.GetGroupId(), ExpectedVersion: current.GetVersion(),
-		ScanSchedule: &am.ScanScheduleSetting{Value: value, Locked: locked}, DryRun: true}
+	req := &am.SaveGroupPolicyRequest{Actor: actor, GroupId: at.GetGroupId(), ExpectedVersion: current.GetVersion(), DryRun: true}
+	switch rnd.IntN(3) { // Mỗi lần một mục; hai mục kia vắng nên phải giữ nguyên.
+	case 0:
+		value := []*am.ScanSchedule{nil, noScan(), weekdayScan(), sundayScan()}[rnd.IntN(4)]
+		req.ScanSchedule = &am.ScanScheduleSetting{Value: value, Locked: locked}
+	case 1:
+		req.ScanExclusions = randomList(rnd, `\`, locked)
+	default:
+		req.AppBlocks = randomList(rnd, `.exe`, locked)
+	}
 	preview, err := client.policy.SaveGroupPolicy(t.Context(), req)
 	if err != nil {
 		return name, err
@@ -615,4 +634,15 @@ func randomTreeEdit(t *testing.T, client treeClient, rnd *rand.Rand) (string, er
 	req.DryRun, req.ConfirmedLosses = false, preview.GetImpact().GetLossesDigest()
 	out, err := client.policy.SaveGroupPolicy(t.Context(), req)
 	return named(name, out.GetVersion(), err)
+}
+
+// randomList dựng 0–4 mục từ ít giá trị, để các nhóm trùng nhau nhiều, kể cả chỉ khác hoa thường. suffix là "\" cho thư mục.
+func randomList(rnd *rand.Rand, suffix string, locked bool) *am.PolicyListSetting {
+	var values []string
+	for _, i := range rnd.Perm(8)[:rnd.IntN(5)] {
+		values = append(values, fmt.Sprintf(`C:\%c%d%s`, "kK"[rnd.IntN(2)], i, suffix))
+	}
+	out := listOf(values...)
+	out.Locked = locked
+	return out
 }

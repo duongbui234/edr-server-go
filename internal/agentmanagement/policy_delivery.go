@@ -24,21 +24,19 @@ import (
 // Điều phải luôn đúng: applied_digest hay failed_digest khác NULL nghĩa là Agent đã báo như vậy, VÀ từ lúc ấy
 // server chưa đẩy gì thêm. Mọi câu ghi agent_policy đều chạy khi đang giữ khoá dòng agent, nên không chen nhau.
 
-// policySections nối mỗi bản cài a (bảng agent, đứng ngay trước nó) với từng mục Agent đã khai và policy đích của
-// nhóm hiện tại. Cho ra ap là báo cáo gần nhất, pt là policy đích.
-const policySections = `
-	JOIN agent_policy ap ON ap.agent_id = a.agent_id
-	JOIN agent_group_policy_target pt ON pt.group_id = a.group_id AND pt.section = ap.section`
-
-// policyOutdated là định nghĩa duy nhất của "mục cần gửi" (LLD 9.3 mục 19): Agent có khai hỗ trợ, và bản đang
-// dùng khác policy đích. OpenSession, CheckSessions và FetchPolicy cùng dùng nó; lệch nhau thì Gateway hoặc bỏ
-// sót policy, hoặc hỏi mãi mà không nhận được gì.
-const policyOutdated = `ap.supported AND ap.applied_digest IS DISTINCT FROM pt.digest`
+// policyOutdated là định nghĩa duy nhất của "mục cần gửi" (LLD 9.3 mục 19, LLD 9.4 mục 4.3), xét trên từng dòng của
+// policyTargets: Agent có khai hỗ trợ, server có nội dung để gửi, và bản đang dùng khác policy đích. OpenSession,
+// CheckSessions và FetchPolicy cùng dùng nó; lệch nhau thì Gateway hoặc bỏ sót policy, hoặc hỏi mãi mà không nhận được
+// gì. Nhóm vượt trần vẫn được gửi bản cũ đang giữ, để Máy vừa chuyển vào có policy mà dùng.
+const policyOutdated = `ap.supported AND pt.digest IS NOT NULL AND ap.applied_digest IS DISTINCT FROM pt.digest`
 
 // policySectionNames nối số của mục trong frame với tên lưu ở PostgreSQL. Mục không có ở đây là mục server chưa
 // biết; CHECK của bảng cũng chỉ nhận các tên này.
 var policySectionNames = map[uplink.PolicySection]string{
-	uplink.PolicySection_POLICY_SECTION_SCAN_SCHEDULE: contract.PolicySectionScanSchedule,
+	uplink.PolicySection_POLICY_SECTION_SCAN_SCHEDULE:   contract.PolicySectionScanSchedule,
+	uplink.PolicySection_POLICY_SECTION_SCAN_EXCLUSIONS: contract.PolicySectionScanExclusions,
+	uplink.PolicySection_POLICY_SECTION_APP_BLOCKS:      contract.PolicySectionAppBlocks,
+	uplink.PolicySection_POLICY_SECTION_FILE_EXCEPTIONS: contract.PolicySectionFileExceptions,
 }
 
 // policyStatus là tình trạng một mục do Agent báo, đã làm sạch nên ghi thẳng được vào agent_policy.
@@ -135,7 +133,7 @@ func openPolicySections(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, sect
 		return false, fmt.Errorf("bỏ các mục policy Agent thôi khai: %w", err)
 	}
 	if err := tx.QueryRowContext(ctx, `
-		SELECT EXISTS (SELECT 1 FROM agent a`+policySections+`
+		SELECT EXISTS (SELECT 1 FROM agent a`+policyTargets+`
 		               WHERE a.agent_id = $1 AND `+policyOutdated+`)`, agentID).Scan(&waiting); err != nil {
 		return false, fmt.Errorf("tìm policy cần gửi: %w", err)
 	}
@@ -194,8 +192,9 @@ func (s *policyService) FetchPolicy(ctx context.Context, req *am.FetchPolicyRequ
 func takePolicy(ctx context.Context, tx *sql.Tx, agentID uuid.UUID) ([]*uplink.PolicySectionContent, error) {
 	rows, err := tx.QueryContext(ctx, `
 		WITH due AS (
-			SELECT ap.section, pt.digest, pt.content
-			FROM agent a`+policySections+`
+			SELECT pt.section, pt.digest, COALESCE(pt.content, c.content) AS content -- Khoá ngoại giữ nội dung của mọi danh sách đang trỏ tới.
+			FROM agent a`+policyTargets+`
+			LEFT JOIN agent_policy_content c ON c.digest = pt.digest
 			WHERE a.agent_id = $1 AND `+policyOutdated+`)
 		UPDATE agent_policy p SET applied_digest = NULL, failed_digest = NULL, failure = NULL, detail = NULL
 		FROM due WHERE p.agent_id = $1 AND p.section = due.section
@@ -229,6 +228,9 @@ func takePolicy(ctx context.Context, tx *sql.Tx, agentID uuid.UUID) ([]*uplink.P
 // PolicyUpdate mới nhất, nên ở đây chỉ còn phải chặn phiên cũ. Mục sai khuôn bị bỏ riêng, xem cleanPolicySections;
 // không còn mục nào vẫn là thành công.
 //
+// Trả commands_waiting sau khi đã tính báo cáo này: lệnh khôi phục tệp chỉ gửi được khi Agent báo đã nhận danh sách
+// ngoại lệ (LLD 9.4 mục 6.1), nên Gateway hỏi lệnh ngay thay vì đợi lần đối chiếu 60 giây.
+//
 // Lỗi: như FetchPolicy. Khi lỗi thì không mục nào được ghi, và không cần gửi bù: lần đối chiếu sau còn thấy lệch
 // nên gửi lại policy, và Agent luôn trả lời.
 func (s *policyService) ReportPolicy(ctx context.Context, req *am.ReportPolicyRequest) (*am.ReportPolicyResponse, error) {
@@ -258,29 +260,32 @@ func (s *policyService) ReportPolicy(ctx context.Context, req *am.ReportPolicyRe
 			return nil, s.unavailable(ctx, "ghi báo cáo policy", err)
 		}
 	}
+	waiting, err := commandsWaiting(ctx, tx, session.agentID, s.now())
+	if err != nil {
+		return nil, s.unavailable(ctx, "tìm lệnh sau báo cáo policy", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, s.unavailable(ctx, "commit báo cáo policy", err)
 	}
 	for _, waited := range waits { // Sau commit: báo cáo không lưu được thì chưa tính là đã áp.
 		s.metrics.observeApply(waited)
 	}
-	return &am.ReportPolicyResponse{}, nil
+	return &am.ReportPolicyResponse{CommandsWaiting: waiting}, nil
 }
 
 // policyApplyWait đo thời gian từ lúc một mục cần áp tới báo cáo s, trước khi s được ghi. Mốc đầu là mốc muộn nhất
 // trong ba mốc của phép tính Máy chậm (LLD 9.3 mục 21), đều là giờ PostgreSQL.
 //
-// Trả applied = false khi s không báo đã áp policy đích, hoặc hồ sơ đã ghi là áp rồi: báo lại lần hai không phải
-// một lần áp mới. Trả lỗi database.
+// Trả applied = false khi s không báo đã áp policy đích, khi nhóm vượt trần nên policy đích còn là bản cũ, hoặc khi hồ
+// sơ đã ghi là áp rồi: báo lại lần hai không phải một lần áp mới. Trả lỗi database.
 func policyApplyWait(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, s policyStatus) (waited time.Duration, applied bool, err error) {
 	var seconds float64
 	err = tx.QueryRowContext(ctx, `
 		SELECT EXTRACT(EPOCH FROM statement_timestamp() - GREATEST(pt.changed_at, a.group_changed_at, s.opened_at))
 		FROM agent a
-		JOIN agent_session s ON s.agent_id = a.agent_id AND s.is_current
-		JOIN agent_group_policy_target pt ON pt.group_id = a.group_id AND pt.section = $2
-		LEFT JOIN agent_policy ap ON ap.agent_id = a.agent_id AND ap.section = pt.section
-		WHERE a.agent_id = $1 AND pt.digest = $3 AND ap.applied_digest IS DISTINCT FROM pt.digest`,
+		JOIN agent_session s ON s.agent_id = a.agent_id AND s.is_current`+policyTargets+`
+		WHERE a.agent_id = $1 AND pt.section = $2 AND NOT pt.over_limit
+		  AND pt.digest = $3 AND ap.applied_digest IS DISTINCT FROM pt.digest`,
 		agentID, s.section, s.applied).Scan(&seconds)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil

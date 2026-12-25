@@ -300,3 +300,199 @@ func TestAgentWithoutPolicySupportSeesNoNewFrame(t *testing.T) {
 	require.Empty(t, upgraded.ping(t))
 	a.requireState(t, "applied")
 }
+
+// setExceptions đặt danh sách ngoại lệ tệp gửi xuống một bản cài, như lúc khôi phục một tệp cách ly.
+func (a *policyAgent) setExceptions(t *testing.T, content string) {
+	t.Helper()
+	execOwner(t, `INSERT INTO agent_exception_target (agent_id, content) VALUES ($1, $2)
+		ON CONFLICT (agent_id) DO UPDATE SET content = EXCLUDED.content, changed_at = statement_timestamp()`, a.id.AgentID, []byte(content))
+}
+
+// states rút gọn sectionViews thành trạng thái theo thứ tự: lịch quét, loại trừ, chặn, ngoại lệ tệp.
+func (a *policyAgent) states(t *testing.T) []string {
+	t.Helper()
+	_, sections := a.sectionViews(t)
+	return []string{sections["scan_schedule"].GetState(), sections["scan_exclusions"].GetState(), sections["app_blocks"].GetState(), sections["file_exceptions"].GetState()}
+}
+
+// fourSections là tình trạng "đang dùng" của cả bốn mục, theo thứ tự như states.
+func fourSections(schedule, exclusions, blocks, exceptions string) []*uplink.PolicySectionStatus {
+	return []*uplink.PolicySectionStatus{using(schedule), in(exclusionSection, using(exclusions)), in(blockSection, using(blocks)), in(exceptionSection, using(exceptions))}
+}
+
+// TestFourSectionsReachTheAgent: Agent khai cả bốn mục nhận đúng những mục đang lệch, mỗi mục từ bảng của nó, và trang
+// Máy ghi từng mục (LLD 9.4 mục 4.3).
+func TestFourSectionsReachTheAgent(t *testing.T) {
+	t.Parallel()
+	l := startPolicyLab(t)
+	a := l.newPolicyAgent(t)
+	// Agent vừa cài: có hỗ trợ mà chưa áp bản nào, kể cả danh sách trống.
+	fresh := []*uplink.PolicySectionStatus{{Section: scanSection}, {Section: exclusionSection}, {Section: blockSection}, {Section: exceptionSection}}
+	require.True(t, a.openWith(t, fresh...))
+	a.requireState(t, "pending")
+	require.Equal(t, map[uplink.PolicySection]string{scanSection: "", exclusionSection: "", blockSection: "", exceptionSection: ""}, a.fetchAll(t))
+	a.report(t, fourSections("", "", "", "")...)
+	require.Equal(t, []string{"applied", "applied", "applied", "applied"}, a.states(t))
+	require.False(t, a.waiting(t))
+
+	setList(t, a.group, "scan_exclusions", "loại trừ 1")
+	require.Equal(t, []string{"applied", "pending", "applied", "applied"}, a.states(t))
+	require.True(t, a.waiting(t))
+	require.Equal(t, map[uplink.PolicySection]string{exclusionSection: "loại trừ 1"}, a.fetchAll(t), "chỉ gửi mục lệch")
+	a.report(t, fourSections("", "loại trừ 1", "", "")...)
+
+	setList(t, a.group, "app_blocks", "chặn 1")
+	a.setExceptions(t, "ngoại lệ 1")
+	setPolicy(t, a.group, "lịch 1")
+	require.Equal(t, map[uplink.PolicySection]string{scanSection: "lịch 1", blockSection: "chặn 1", exceptionSection: "ngoại lệ 1"}, a.fetchAll(t))
+	a.report(t, fourSections("lịch 1", "loại trừ 1", "chặn 1", "ngoại lệ 1")...)
+	a.requireState(t, "applied")
+
+	// Chuyển Máy: policy theo nhóm mới, ngoại lệ tệp đi theo Máy (Q28).
+	other := newPolicyGroup(t, "")
+	setList(t, other, "app_blocks", "chặn 2")
+	a.move(t, other)
+	require.Equal(t, []string{"pending", "pending", "pending", "applied"}, a.states(t))
+	require.Equal(t, map[uplink.PolicySection]string{scanSection: "", exclusionSection: "", blockSection: "chặn 2"}, a.fetchAll(t))
+	a.report(t, fourSections("", "", "chặn 2", "ngoại lệ 1")...)
+
+	// Khôi phục database về trước ngoại lệ đầu tiên: không còn dòng nào, mà Agent còn giữ ngoại lệ.
+	execOwner(t, `DELETE FROM agent_exception_target WHERE agent_id = $1`, a.id.AgentID)
+	require.Equal(t, []string{"applied", "applied", "applied", "pending"}, a.states(t))
+	require.True(t, a.openWith(t, fourSections("", "", "chặn 2", "ngoại lệ 1")...))
+	require.Equal(t, map[uplink.PolicySection]string{exceptionSection: ""}, a.fetchAll(t))
+
+	// Mỗi mục áp xong là một lần đo: 4 mục đầu tiên, 1 loại trừ, 3 mục, rồi 3 mục của nhóm mới.
+	families, err := l.metrics.Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		if family.GetName() == "edr_agent_policy_apply_seconds" {
+			histogram := family.GetMetric()[0].GetHistogram()
+			require.EqualValues(t, 11, histogram.GetSampleCount())
+			require.Less(t, histogram.GetSampleSum(), 11*60.0)
+		}
+	}
+}
+
+// TestOneFailedSectionDoesNotHoldTheOthers: Agent báo lỗi một trong ba mục của nhóm thì hai mục kia vẫn lên bản mới, Máy
+// hiện Lỗi, và trang chỉ đúng mục lỗi kèm lý do. Mục lỗi không bị gửi lại mỗi 60 giây (ticket 27, 28).
+func TestOneFailedSectionDoesNotHoldTheOthers(t *testing.T) {
+	t.Parallel()
+	l := startPolicyLab(t)
+	names := []string{"scan_schedule", "scan_exclusions", "app_blocks"}
+	for broken, section := range []uplink.PolicySection{scanSection, exclusionSection, blockSection} {
+		t.Run(names[broken], func(t *testing.T) {
+			t.Parallel()
+			a := l.newPolicyAgent(t)
+			a.openWith(t, fourSections("", "", "", "")...)
+			setPolicy(t, a.group, "mới")
+			setList(t, a.group, "scan_exclusions", "mới")
+			setList(t, a.group, "app_blocks", "mới")
+			require.Len(t, a.fetchAll(t), 3)
+			report := fourSections("mới", "mới", "mới", "")
+			report[broken] = in(section, refusing("", "mới", uplink.PolicyFailure_POLICY_FAILURE_STORAGE, "đĩa đầy"))
+			a.report(t, report...)
+
+			machine, sections := a.sectionViews(t)
+			require.Equal(t, "failed", machine.GetPolicyState())
+			for i, name := range names {
+				if i == broken {
+					require.Equal(t, []string{"failed", "storage", "đĩa đầy"}, []string{sections[name].GetState(), sections[name].GetFailure(), sections[name].GetDetail()})
+					continue
+				}
+				require.Equal(t, []string{"applied", "", ""}, []string{sections[name].GetState(), sections[name].GetFailure(), sections[name].GetDetail()}, name)
+			}
+			require.False(t, a.waiting(t), "trong giờ đầu không gửi lại mục lỗi")
+
+			// Một mục khác đổi thì vẫn gửi, kèm luôn mục lỗi vì nó còn lệch.
+			other := []string{"scan_exclusions", "app_blocks", "scan_exclusions"}[broken]
+			setList(t, a.group, other, "mới hơn")
+			require.True(t, a.waiting(t))
+			require.Len(t, a.fetchAll(t), 2)
+		})
+	}
+}
+
+// TestAgentWithoutListSupport: Agent Đợt 2 không khai hai danh sách. Danh sách trống thì Máy vẫn là Đã áp dụng, vì không có
+// gì để theo; có mục thì là Agent chưa hỗ trợ, và không có gì được gửi (Đ8; LLD 9.4 mục 13).
+func TestAgentWithoutListSupport(t *testing.T) {
+	t.Parallel()
+	l := startPolicyLab(t)
+	a := l.newPolicyAgent(t)
+	require.False(t, a.openWith(t, using("")))
+	require.Equal(t, []string{"applied", "applied", "applied", "applied"}, a.states(t))
+	setList(t, a.group, "app_blocks", "chặn 1")
+	require.Equal(t, []string{"applied", "applied", "unsupported", "applied"}, a.states(t))
+	a.requireState(t, "unsupported")
+	require.False(t, a.waiting(t))
+	require.Empty(t, a.fetchAll(t))
+	setPolicy(t, a.group, "lịch 1")
+	a.requireState(t, "pending") // Mục chờ xấu hơn mục chưa hỗ trợ.
+	setPolicy(t, a.group, "")
+	setList(t, a.group, "app_blocks", "")
+	a.requireState(t, "applied")
+}
+
+// TestMissingOrStaleTargetIsPending: nhóm chưa có dòng policy đích, hoặc vượt trần nên dòng còn là bản cũ, thì Máy là Đang
+// chờ chứ không phải Đã áp dụng. Không có gì mới để gửi nên Gateway không bị hỏi mãi (LLD 9.4 mục 4.3, 4.4).
+func TestMissingOrStaleTargetIsPending(t *testing.T) {
+	t.Parallel()
+	l := startPolicyLab(t)
+	a := l.newPolicyAgent(t)
+	a.openWith(t, fourSections("", "", "", "")...)
+	a.requireState(t, "applied")
+	execOwner(t, `DELETE FROM agent_group_list_target WHERE group_id = $1 AND section = 'app_blocks'`, a.group)
+	require.Equal(t, []string{"applied", "applied", "pending", "applied"}, a.states(t))
+	require.False(t, a.waiting(t))
+	require.Empty(t, a.fetchAll(t))
+	require.False(t, a.openWith(t, fourSections("", "", "bản cũ", "")...))
+	require.Equal(t, "pending", a.states(t)[2])
+
+	setList(t, a.group, "app_blocks", "chặn 1")
+	execOwner(t, `UPDATE agent_group_list_target SET over_limit = true WHERE group_id = $1`, a.group)
+	require.Equal(t, map[uplink.PolicySection]string{blockSection: "chặn 1"}, a.fetchAll(t), "bản cũ đang giữ vẫn được gửi cho Máy chưa có")
+	a.report(t, fourSections("", "", "chặn 1", "")...)
+	require.Equal(t, []string{"applied", "pending", "pending", "applied"}, a.states(t))
+	require.False(t, a.waiting(t))
+	require.Empty(t, a.fetchAll(t))
+	execOwner(t, `UPDATE agent_group_list_target SET over_limit = false WHERE group_id = $1`, a.group)
+	a.requireState(t, "applied")
+}
+
+// TestStuckSectionCountsAsSlow: một mục kẹt 40 phút thì Máy là chậm, kể cả khi mục khác vừa đổi. Lấy mốc của mục mới nhất
+// thì Máy kẹt không bao giờ bị tính là chậm nếu policy đổi thường xuyên (LLD 9.4 mục 4.3).
+func TestStuckSectionCountsAsSlow(t *testing.T) {
+	t.Parallel()
+	l := startPolicyLab(t)
+	a := l.newPolicyAgent(t)
+	a.openWith(t, fourSections("", "", "", "")...)
+	execOwner(t, `UPDATE agent_session SET opened_at = now() - interval '1 hour' WHERE session_id = $1`, a.session.GetSessionId())
+	setList(t, a.group, "scan_exclusions", "kẹt")
+	setPolicy(t, a.group, "vừa đổi")
+	machine, _ := a.sectionViews(t)
+	require.False(t, machine.GetPolicySlow())
+	execOwner(t, `UPDATE agent_group_list_target SET changed_at = now() - interval '40 minutes' WHERE group_id = $1 AND section = 'scan_exclusions'`, a.group)
+	machine, sections := a.sectionViews(t)
+	require.True(t, machine.GetPolicySlow())
+	require.Equal(t, []bool{false, true}, []bool{sections["scan_schedule"].GetSlow(), sections["scan_exclusions"].GetSlow()})
+	require.Len(t, l.listAgents(t, &am.ListMachinesRequest{GroupId: a.group, PolicySlow: true}), 1)
+}
+
+// TestReportPolicyTellsWhetherCommandsWait: phản hồi của báo cáo policy cho biết có lệnh gửi được không, để Gateway hỏi
+// lệnh ngay sau khi Agent nhận danh sách ngoại lệ (LLD 9.4 mục 6.1).
+func TestReportPolicyTellsWhetherCommandsWait(t *testing.T) {
+	t.Parallel()
+	l := startPolicyLab(t)
+	a := l.newPolicyAgent(t)
+	a.openWith(t, using(""))
+	execOwner(t, `UPDATE agent SET supported_commands = '{1}' WHERE agent_id = $1`, a.id.AgentID)
+	waiting := func() bool {
+		t.Helper()
+		out, err := l.policy.ReportPolicy(t.Context(), &am.ReportPolicyRequest{GatewayInstanceId: a.instance, Session: a.session, Sections: []*uplink.PolicySectionStatus{using("")}})
+		require.NoError(t, err)
+		return out.GetCommandsWaiting()
+	}
+	require.False(t, waiting())
+	l.createScan(t, a.id.AgentID)
+	require.True(t, waiting())
+}

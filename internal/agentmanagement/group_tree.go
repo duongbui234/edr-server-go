@@ -158,17 +158,19 @@ func (s scanSetting) content() ([]byte, error) {
 	return out, nil
 }
 
-// groupNode là một nhóm đang dùng, kèm phần policy của riêng nó và dòng policy đích đang lưu.
+// groupNode là một nhóm đang dùng, kèm phần policy của riêng nó và các dòng policy đích đang lưu.
 type groupNode struct {
 	id       uuid.UUID
-	parent   uuid.UUID   // uuid.Nil ở nhóm gốc.
-	name     string      // Để hiện trong danh sách mất giá trị và nguồn của policy.
-	created  time.Time   // Giờ tạo.
-	revision int32       // Tăng khi đổi tên hoặc dời.
-	version  int32       // Phiên bản policy hiện hành; 0 là chưa từng đặt.
-	own      scanSetting // Phần của riêng nhóm này.
+	parent   uuid.UUID    // uuid.Nil ở nhóm gốc.
+	name     string       // Để hiện trong danh sách mất giá trị và nguồn của policy.
+	created  time.Time    // Giờ tạo.
+	revision int32        // Tăng khi đổi tên hoặc dời.
+	version  int32        // Phiên bản policy hiện hành; 0 là chưa từng đặt.
+	own      groupSetting // Phần của riêng nhóm này.
 	target   policyTarget
-	digest   []byte // SHA-256 của target.content đang lưu; nil khi thiếu dòng policy đích.
+	digest   []byte                      // SHA-256 của target.content đang lưu; nil khi thiếu dòng policy đích.
+	lists    [listCount]storedListTarget // Policy đích đang lưu của hai danh sách, theo thứ tự listSections.
+	before   *groupNode                  // Nhóm như lúc đọc từ kho, trước mọi sửa trong bộ nhớ; nil với nhóm vừa tạo hoặc vừa khôi phục.
 }
 
 // policyTarget là policy đích của một nhóm ở mục lịch quét.
@@ -192,17 +194,72 @@ type treeReader interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
+// markLoaded ghi trạng thái hiện tại của mọi nhóm làm trạng thái trước thay đổi. Chép nông là đủ: mọi chỗ sửa cây thay
+// cả giá trị, không sửa phần tử của slice.
+func (t groupTree) markLoaded() {
+	for _, node := range t {
+		before := *node
+		before.before = nil
+		node.before = &before
+	}
+}
+
+// loaded trả cây như lúc đọc từ kho, để biết một thao tác có làm gì tệ hơn trước không: nhóm nào vừa rơi vào dưới khoá,
+// nhóm nào vừa vượt trần. Không có các nhóm vừa tạo.
+func (t groupTree) loaded() groupTree {
+	out := make(groupTree, len(t))
+	for id, node := range t {
+		if node.before != nil {
+			out[id] = node.before
+		}
+	}
+	return out
+}
+
+// loadGroupParents đọc cây mà chỉ có ID và nhóm cha, đủ cho path và visibleParent. Danh sách Máy gọi nó ở mỗi trang, nên
+// không kéo theo policy của cả cây.
+func loadGroupParents(ctx context.Context, db treeReader) (groupTree, error) {
+	rows, err := db.QueryContext(ctx, `SELECT group_id, parent_id FROM agent_group WHERE deleted_at IS NULL`)
+	if err != nil {
+		return nil, fmt.Errorf("đọc nhóm cha: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	tree := groupTree{}
+	for rows.Next() {
+		node := &groupNode{}
+		var parent uuid.NullUUID
+		if err := rows.Scan(&node.id, &parent); err != nil {
+			return nil, fmt.Errorf("đọc một nhóm cha: %w", err)
+		}
+		node.parent = parent.UUID
+		tree[node.id] = node
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("duyệt nhóm cha: %w", err)
+	}
+	return tree, nil
+}
+
 // loadGroupTree đọc cả cây cùng giá trị riêng hiện hành và policy đích đang lưu, trong một câu. Gọi sau
 // lockGroupTree, bằng câu riêng, để thấy dữ liệu đã commit trong lúc chờ khoá.
+//
+// Danh sách riêng đọc theo list_version chứ không theo policy_version: Agent Management bản cũ lưu lịch thì chỉ tăng
+// policy_version (LLD 9.4 mục 4.4).
 func loadGroupTree(ctx context.Context, db treeReader) (groupTree, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT g.group_id, g.parent_id, g.name, g.created_at, g.revision, g.policy_version,
 		       COALESCE(p.scan_mode, ''), to_json(p.scan_days), COALESCE(p.scan_minute, 0), COALESCE(p.scan_locked, false),
-		       t.content, t.digest, t.source_group_id, t.locked_by
+		       t.content, t.digest, t.source_group_id, t.locked_by,
+		       el.entries, COALESCE(el.locked, false), et.digest, COALESCE(et.entries, 0), et.locked_by, COALESCE(et.over_limit, false),
+		       bl.entries, COALESCE(bl.locked, false), bt.digest, COALESCE(bt.entries, 0), bt.locked_by, COALESCE(bt.over_limit, false)
 		FROM agent_group g
 		LEFT JOIN agent_group_policy_target t ON t.group_id = g.group_id AND t.section = $1
 		LEFT JOIN agent_group_policy p ON p.group_id = g.group_id AND p.version = g.policy_version
-		WHERE g.deleted_at IS NULL`, contract.PolicySectionScanSchedule)
+		LEFT JOIN agent_group_policy_list el ON el.group_id = g.group_id AND el.version = g.list_version AND el.section = $2
+		LEFT JOIN agent_group_list_target et ON et.group_id = g.group_id AND et.section = $2
+		LEFT JOIN agent_group_policy_list bl ON bl.group_id = g.group_id AND bl.version = g.list_version AND bl.section = $3
+		LEFT JOIN agent_group_list_target bt ON bt.group_id = g.group_id AND bt.section = $3
+		WHERE g.deleted_at IS NULL`, contract.PolicySectionScanSchedule, listSections[0], listSections[1])
 	if err != nil {
 		return nil, fmt.Errorf("đọc cây nhóm: %w", err)
 	}
@@ -212,14 +269,30 @@ func loadGroupTree(ctx context.Context, db treeReader) (groupTree, error) {
 		node := &groupNode{}
 		var parent, source, locked uuid.NullUUID
 		var days []byte // JSON, vì database/sql không quét thẳng mảng số của PostgreSQL.
-		if err := rows.Scan(&node.id, &parent, &node.name, &node.created, &node.revision, &node.version,
-			&node.own.mode, &days, &node.own.minute, &node.own.locked,
-			&node.target.content, &node.digest, &source, &locked); err != nil {
+		var entries [listCount][]byte
+		var listLocked [listCount]uuid.NullUUID
+		scan := &node.own.scan
+		fields := []any{&node.id, &parent, &node.name, &node.created, &node.revision, &node.version,
+			&scan.mode, &days, &scan.minute, &scan.locked,
+			&node.target.content, &node.digest, &source, &locked}
+		for i := range listSections {
+			stored := &node.lists[i]
+			fields = append(fields, &entries[i], &node.own.lists[i].locked, &stored.digest, &stored.entries, &listLocked[i], &stored.over)
+		}
+		if err := rows.Scan(fields...); err != nil {
 			return nil, fmt.Errorf("đọc một nhóm: %w", err)
 		}
 		if len(days) > 0 {
-			if err := json.Unmarshal(days, &node.own.days); err != nil {
+			if err := json.Unmarshal(days, &scan.days); err != nil {
 				return nil, fmt.Errorf("đọc ngày quét của nhóm %s: %w", node.id, err)
+			}
+		}
+		for i, raw := range entries {
+			node.lists[i].locked = listLocked[i].UUID
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &node.own.lists[i].entries); err != nil {
+					return nil, fmt.Errorf("đọc danh sách %s của nhóm %s: %w", listSections[i], node.id, err)
+				}
 			}
 		}
 		node.parent, node.target.source, node.target.locked = parent.UUID, source.UUID, locked.UUID
@@ -228,6 +301,7 @@ func loadGroupTree(ctx context.Context, db treeReader) (groupTree, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("duyệt cây nhóm: %w", err)
 	}
+	tree.markLoaded()
 	return tree, nil
 }
 
@@ -261,12 +335,12 @@ func (t groupTree) contains(top, id uuid.UUID) bool {
 	return slices.ContainsFunc(t.path(id), func(node *groupNode) bool { return node.id == top })
 }
 
-// lockedAbove trả nhóm gần gốc nhất đang khoá mục lịch quét ở phía trên id, nil khi không có. Không tính
+// lockedAbove trả nhóm gần gốc nhất đang khoá mục section ở phía trên id, nil khi không có. Không tính
 // khoá của chính id.
-func (t groupTree) lockedAbove(id uuid.UUID) *groupNode {
+func (t groupTree) lockedAbove(id uuid.UUID, section string) *groupNode {
 	path := t.path(id)
 	for _, node := range path[:max(len(path)-1, 0)] {
-		if node.own.locked {
+		if node.own.isLockedAt(section) {
 			return node
 		}
 	}
@@ -285,19 +359,19 @@ func (t groupTree) visibleParent(scope adminScope, id uuid.UUID) uuid.UUID {
 	return uuid.Nil
 }
 
-// effective tính policy đích của id, đi từ nhóm gốc xuống (LLD 9.3 mục 20.3): giá trị gần nhất thắng, và
+// effective tính policy đích của id ở mục lịch quét, đi từ nhóm gốc xuống (LLD 9.3 mục 20.3): giá trị gần nhất thắng, và
 // các nhóm dưới một nhóm đang khoá không đóng góp gì. Không đọc policy đích đang lưu.
 func (t groupTree) effective(id uuid.UUID) (policyTarget, error) {
 	target := policyTarget{content: []byte{}}
 	for _, node := range t.path(id) {
-		if node.own.mode != "" {
-			content, err := node.own.content()
+		if node.own.scan.mode != "" {
+			content, err := node.own.scan.content()
 			if err != nil {
 				return policyTarget{}, err
 			}
 			target.content, target.source = content, node.id
 		}
-		if node.own.locked {
+		if node.own.scan.locked {
 			target.locked = node.id
 			break
 		}
@@ -315,7 +389,7 @@ func (t groupTree) sortedIDs() []uuid.UUID {
 	return ids
 }
 
-// stale báo policy đích đang lưu của node khác target về nội dung, tức Agent của nhóm phải nhận bản mới.
+// stale báo lịch quét đang lưu làm policy đích của node khác target về nội dung, tức Agent của nhóm phải nhận bản mới.
 func (n *groupNode) stale(target policyTarget) bool {
 	sum := sha256.Sum256(target.content)
 	return !bytes.Equal(n.digest, sum[:])

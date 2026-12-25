@@ -21,7 +21,7 @@ type policyService struct {
 	gate      treeGate         // Hàng chờ sửa cây trong tiến trình, chung với CreateAgentGroup.
 	notices   *PolicyNotices   // Báo Gateway sau commit; nil thì chỉ còn lần đối chiếu 60 giây.
 	metrics   *PolicyMetrics   // Đếm báo cáo và đo thời gian áp; nil thì không đo.
-	now       func() time.Time // Đồng hồ Agent Management, chỉ dùng cho phép tính online.
+	now       func() time.Time // Đồng hồ Agent Management, cho phép tính online và hạn của lệnh.
 	lostAfter time.Duration    // Tham số của phép tính online dùng chung với trang Máy.
 }
 

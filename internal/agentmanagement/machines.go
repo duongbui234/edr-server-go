@@ -195,27 +195,24 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 
 	var osVersion, uninstallStatus, connectionIP string
 	var current, scannable bool
-	var opened, reported sql.NullTime
-	var policyFailure, policyDetail string
+	var opened sql.NullTime
 	machine, err := scanMachine(tx.QueryRowContext(ctx, machinePresenceClock+`
 		SELECT `+machineColumns+`, a.os_version, a.lifecycle IN ('active', 'lost'), state.session_opened_at,
 		       CASE WHEN a.uninstall_secret_lost_at IS NOT NULL THEN 'needs_attention'
 		            WHEN a.uninstall_secret_stored_at IS NOT NULL THEN 'stored'
 		            WHEN a.uninstall_secret_supported THEN 'pending_confirmation'
 		            ELSE 'unsupported' END,
-		       COALESCE(host(a.connection_ip), ''), `+supportsScan+`,
-		       COALESCE(ap.failure, ''), COALESCE(ap.detail, ''), ap.reported_at
+		       COALESCE(host(a.connection_ip), ''), `+supportsScan+`
 		FROM machine m
 		JOIN LATERAL (
-			SELECT agent_id, group_id, group_changed_at, hostname, os_version, agent_version, lifecycle, connection_ip,
+			SELECT agent_id, group_id, group_changed_at, enrolled_at, hostname, os_version, agent_version, lifecycle, connection_ip,
 			       uninstall_secret_supported, uninstall_secret_stored_at, uninstall_secret_lost_at, supported_commands
 			FROM agent WHERE machine_id = m.machine_id
 			ORDER BY (lifecycle IN ('active', 'lost')) DESC, enrolled_at DESC, agent_id
 			LIMIT 1
 		) a ON true`+machineConnectionJoin+machinePolicyJoin+`
 		WHERE m.machine_id = $4`, s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), id),
-		&osVersion, &current, &opened, &uninstallStatus, &connectionIP, &scannable,
-		&policyFailure, &policyDetail, &reported)
+		&osVersion, &current, &opened, &uninstallStatus, &connectionIP, &scannable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, adminNotFound()
 	}
@@ -235,15 +232,6 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		// Khả năng khai ở phiên gần nhất; chứng chỉ thu hồi hay hết hạn thì Console
 		// tự đọc ở trường chứng chỉ để nêu đúng lý do (LLD 9.3 mục 9).
 		out.SupportsScan = scannable
-		section := &am.MachinePolicySection{
-			Section: contract.PolicySectionScanSchedule, State: machine.GetPolicyState(), Slow: machine.GetPolicySlow(),
-			ReportedAt: machineTimestamp(reported),
-		}
-		// Lỗi của một bản không còn là policy đích thì không nói gì về bản đang chờ.
-		if section.GetState() == contract.PolicyFailed {
-			section.Failure, section.Detail = policyFailure, policyDetail
-		}
-		out.Policy = []*am.MachinePolicySection{section}
 	} else {
 		machine.AgentId, machine.Connection, machine.Lifecycle, machine.LastSeenAt = "", "", "", nil
 		machine.PolicyState, machine.PolicySlow = "", false // Bản cài đã kết thúc không nhận policy nữa.
@@ -256,6 +244,9 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 	if err == nil && current {
 		out.LastScan, err = lastScanOf(ctx, tx, machine.GetAgentId())
 	}
+	if err == nil && current {
+		out.Policy, err = s.machinePolicy(ctx, tx, machine.GetAgentId())
+	}
 	if err != nil || tx.Commit() != nil {
 		return nil, adminUnavailable()
 	}
@@ -266,6 +257,40 @@ func (s *administrationService) GetMachine(ctx context.Context, req *am.GetMachi
 		}
 	}
 	return out, nil
+}
+
+// machinePolicy trả trạng thái của từng mục policy trên bản cài hiện hành agentID, theo thứ tự cố định: lịch quét, loại
+// trừ quét, chặn ứng dụng, ngoại lệ tệp. Trạng thái chung của Máy là mục xấu nhất trong đó. tx là ảnh chụp của GetMachine.
+// Trả lỗi database.
+func (s *administrationService) machinePolicy(ctx context.Context, tx *sql.Tx, agentID string) ([]*am.MachinePolicySection, error) {
+	rows, err := tx.QueryContext(ctx, machinePresenceClock+`
+		SELECT pt.section, section.state, `+policySlow("section.state", "pt.changed_at")+`,
+		       COALESCE(ap.failure, ''), COALESCE(ap.detail, ''), ap.reported_at
+		FROM agent a`+machineConnectionJoin+policyTargets+`
+		CROSS JOIN LATERAL (SELECT `+policySectionState+` AS state) AS section
+		WHERE a.agent_id = $4
+		ORDER BY array_position(ARRAY['scan_schedule', 'scan_exclusions', 'app_blocks', 'file_exceptions'], pt.section)`,
+		s.presenceNow(), agentpresencecontract.SilenceTimeout.Seconds(), s.lostAfter.Seconds(), agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []*am.MachinePolicySection
+	for rows.Next() {
+		item := &am.MachinePolicySection{}
+		var failure, detail string
+		var reported sql.NullTime
+		if err := rows.Scan(&item.Section, &item.State, &item.Slow, &failure, &detail, &reported); err != nil {
+			return nil, err
+		}
+		item.ReportedAt = machineTimestamp(reported)
+		// Lỗi của một bản không còn là policy đích thì không nói gì về bản đang chờ.
+		if item.GetState() == contract.PolicyFailed {
+			item.Failure, item.Detail = failure, detail
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
 }
 
 // maxConnectionIPQuery là số bản cài tối đa trong một lời gọi GetConnectionIps,

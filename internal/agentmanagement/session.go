@@ -181,17 +181,19 @@ func (s *service) OpenSession(ctx context.Context, req *amv1.OpenSessionRequest)
 		s.opts.Log.ErrorContext(ctx, "đối chiếu mốc khi mở phiên", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}
+	// Trước khi tìm lệnh: lệnh khôi phục tệp chỉ gửi được khi Agent đang dùng đúng
+	// danh sách ngoại lệ mới nhất, và điều đó nằm trong Hello này (LLD 9.4 mục 6.1).
+	policyDue, err := openPolicySections(ctx, tx, agentID, sections)
+	if err != nil {
+		s.opts.Log.ErrorContext(ctx, "lưu tình trạng policy khi mở phiên", "err", err)
+		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
+	}
 	// Đọc sau khi lưu khả năng mới, trong lúc còn khoá Agent: lệnh tạo trước đó đã
 	// nằm trong kết quả, lệnh tạo sau đó sẽ có thông báo riêng. Hạn của lệnh xét
 	// bằng đồng hồ Agent Management, không bằng now của PostgreSQL (LLD 9.3 mục 5.3).
 	waiting, err := commandsWaiting(ctx, tx, agentID, s.opts.PresenceNow())
 	if err != nil {
 		s.opts.Log.ErrorContext(ctx, "tìm lệnh khi mở phiên", "err", err)
-		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
-	}
-	policyDue, err := openPolicySections(ctx, tx, agentID, sections)
-	if err != nil {
-		s.opts.Log.ErrorContext(ctx, "lưu tình trạng policy khi mở phiên", "err", err)
 		return nil, status.Error(codes.Internal, "Agent Management không mở được phiên")
 	}
 	if err := tx.Commit(); err != nil {

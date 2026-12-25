@@ -287,13 +287,24 @@ func TestPolicyCounterMatchesMachineList(t *testing.T) {
 				for _, metric := range family.GetMetric() {
 					out[metric.GetLabel()[0].GetValue()] = metric.GetGauge().GetValue()
 				}
+			case "edr_agent_policy_failed_sections":
+				for _, metric := range family.GetMetric() {
+					out["lỗi ở "+metric.GetLabel()[0].GetValue()] = metric.GetGauge().GetValue()
+				}
 			case "edr_agent_policy_slow_agents":
 				out["slow"] = family.GetMetric()[0].GetGauge().GetValue()
 			}
 		}
 		return out
 	}
-	require.Equal(t, map[string]float64{"applied": 0, "pending": 0, "failed": 0, "unsupported": 0, "slow": 0}, gauges())
+	// want ghép số Máy theo trạng thái với số Máy lỗi của từng mục; mục không nêu là 0, vì đủ bốn chuỗi luôn có mặt.
+	want := func(states, failed map[string]float64) map[string]float64 {
+		for _, section := range []string{"scan_schedule", "scan_exclusions", "app_blocks", "file_exceptions"} {
+			states["lỗi ở "+section] = failed[section]
+		}
+		return states
+	}
+	require.Equal(t, want(map[string]float64{"applied": 0, "pending": 0, "failed": 0, "unsupported": 0, "slow": 0}, nil), gauges())
 
 	// Bảy Máy: 1 đã áp, 1 lỗi, 2 chưa hỗ trợ, 3 đang chờ trong đó 1 chậm và 1 chưa mở phiên.
 	tx, err := private.super.BeginTx(t.Context(), nil)
@@ -308,6 +319,7 @@ func TestPolicyCounterMatchesMachineList(t *testing.T) {
 	exec(`SET LOCAL session_replication_role = replica`) // Bỏ khoá ngoại tới token: bài này không cần đăng ký.
 	exec(`INSERT INTO agent_group (group_id, name) VALUES ($1, 'đếm')`, group)
 	exec(`INSERT INTO agent_group_policy_target (group_id, section, content, changed_at) VALUES ($1, 'scan_schedule', $2, now() - interval '1 hour')`, group, []byte("bản 1"))
+	exec(`INSERT INTO agent_group_list_target (group_id, section, digest, entries) VALUES ($1, 'scan_exclusions', sha256(''), 0), ($1, 'app_blocks', sha256(''), 0)`, group)
 	for _, machine := range []struct {
 		opened    string // Tuổi phiên; rỗng là chưa mở.
 		supported bool
@@ -339,5 +351,19 @@ func TestPolicyCounterMatchesMachineList(t *testing.T) {
 		}
 	}
 	require.NoError(t, tx.Commit())
-	require.Equal(t, map[string]float64{"applied": 1, "pending": 3, "failed": 1, "unsupported": 2, "slow": 1}, gauges())
+	require.Equal(t, want(map[string]float64{"applied": 1, "pending": 3, "failed": 1, "unsupported": 2, "slow": 1}, map[string]float64{"scan_schedule": 1}), gauges())
+
+	// Nhóm có thêm danh sách chặn. Máy đang Đã áp dụng báo lỗi ở đúng mục đó và ở ngoại lệ tệp: một Máy, hai mục lỗi.
+	_, err = private.super.ExecContext(t.Context(), `INSERT INTO agent_policy_content (digest, content) VALUES (sha256('chặn'), 'chặn')`)
+	require.NoError(t, err)
+	_, err = private.super.ExecContext(t.Context(), `UPDATE agent_group_list_target SET digest = sha256('chặn'), entries = 1 WHERE group_id = $1 AND section = 'app_blocks'`, group)
+	require.NoError(t, err)
+	_, err = private.super.ExecContext(t.Context(), `
+		INSERT INTO agent_policy (agent_id, section, supported, failed_digest, failure, reported_at)
+		SELECT p.agent_id, f.section, true, f.digest, 'storage', now()
+		FROM agent_policy p CROSS JOIN (VALUES ('app_blocks', sha256('chặn')), ('file_exceptions', sha256(''))) AS f(section, digest)
+		WHERE p.section = 'scan_schedule' AND p.applied_digest = sha256($1)`, []byte("bản 1"))
+	require.NoError(t, err)
+	require.Equal(t, want(map[string]float64{"applied": 0, "pending": 3, "failed": 2, "unsupported": 2, "slow": 1},
+		map[string]float64{"scan_schedule": 1, "app_blocks": 1, "file_exceptions": 1}), gauges())
 }

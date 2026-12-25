@@ -16,8 +16,13 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/agentsim"
 )
 
-// scanSection là mục lịch quét, mục policy duy nhất của Đợt 2.
-const scanSection = uplink.PolicySection_POLICY_SECTION_SCAN_SCHEDULE
+// Bốn mục policy. Agent của Đợt 2 chỉ khai scanSection.
+const (
+	scanSection      = uplink.PolicySection_POLICY_SECTION_SCAN_SCHEDULE
+	exclusionSection = uplink.PolicySection_POLICY_SECTION_SCAN_EXCLUSIONS
+	blockSection     = uplink.PolicySection_POLICY_SECTION_APP_BLOCKS
+	exceptionSection = uplink.PolicySection_POLICY_SECTION_FILE_EXCEPTIONS
+)
 
 // policyLab là lab cho đường policy giữa Agent Management và Agent (LLD 9.3 mục 19, 21). Policy đích được ghi
 // thẳng vào PostgreSQL, vì các bài ở đây thử việc đưa policy tới Agent, không thử việc soạn nó. Nội dung là chuỗi
@@ -51,6 +56,12 @@ func using(content string) *uplink.PolicySectionStatus {
 	return &uplink.PolicySectionStatus{Section: scanSection, AppliedDigest: digestOf(content)}
 }
 
+// in đổi status sang mục section.
+func in(section uplink.PolicySection, status *uplink.PolicySectionStatus) *uplink.PolicySectionStatus {
+	status.Section = section
+	return status
+}
+
 // refusing là tình trạng "áp content không được vì reason, vẫn dùng old".
 func refusing(old, content string, reason uplink.PolicyFailure, detail string) *uplink.PolicySectionStatus {
 	status := using(old)
@@ -65,7 +76,7 @@ func execOwner(t *testing.T, query string, args ...any) {
 	require.NoError(t, err)
 }
 
-// newPolicyGroup tạo nhóm dưới parent (rỗng là nhóm gốc) với policy trống. Trả ID nhóm.
+// newPolicyGroup tạo nhóm dưới parent (rỗng là nhóm gốc) với policy trống ở cả ba mục. Trả ID nhóm.
 func newPolicyGroup(t *testing.T, parent string) string {
 	t.Helper()
 	if parent == "" {
@@ -74,7 +85,19 @@ func newPolicyGroup(t *testing.T, parent string) string {
 	id := uuid.NewString()
 	execOwner(t, `INSERT INTO agent_group (group_id, name, parent_id) VALUES ($1, 'policy-' || $1::uuid::text, $2)`, id, parent)
 	setPolicy(t, id, "")
+	setList(t, id, "scan_exclusions", "")
+	setList(t, id, "app_blocks", "")
 	return id
+}
+
+// setList đặt policy đích của một danh sách của nhóm, như một lần lưu vừa commit.
+func setList(t *testing.T, group, section, content string) {
+	t.Helper()
+	execOwner(t, `INSERT INTO agent_policy_content (digest, content) VALUES (sha256($1), $1) ON CONFLICT DO NOTHING`, []byte(content))
+	execOwner(t, `
+		INSERT INTO agent_group_list_target AS t (group_id, section, digest, entries) VALUES ($1, $2, sha256($3), CASE WHEN $3 = ''::bytea THEN 0 ELSE 1 END)
+		ON CONFLICT (group_id, section) DO UPDATE SET digest = EXCLUDED.digest, entries = EXCLUDED.entries,
+			changed_at = CASE WHEN t.digest = EXCLUDED.digest THEN t.changed_at ELSE statement_timestamp() END`, group, section, []byte(content))
 }
 
 // setPolicy đặt policy đích của nhóm, như một lần lưu vừa commit.
@@ -127,19 +150,29 @@ func (a *policyAgent) waiting(t *testing.T) bool {
 	return out.GetChecks()[0].GetPolicyWaiting()
 }
 
-// fetch lấy policy cho phiên đang giữ. Trả nội dung mục lịch quét, và false khi không mục nào lệch.
-func (a *policyAgent) fetch(t *testing.T) (content string, due bool) {
+// fetchAll lấy policy cho phiên đang giữ. Trả nội dung của từng mục lệch, đã kiểm chuỗi băm và thứ tự mục.
+func (a *policyAgent) fetchAll(t *testing.T) map[uplink.PolicySection]string {
 	t.Helper()
 	out, err := a.l.policy.FetchPolicy(t.Context(), &am.FetchPolicyRequest{GatewayInstanceId: a.instance, Session: a.session})
 	require.NoError(t, err)
-	if len(out.GetSections()) == 0 {
-		return "", false
+	contents, last := map[uplink.PolicySection]string{}, uplink.PolicySection(0)
+	for _, section := range out.GetSections() {
+		require.Greater(t, section.GetSection(), last, "mỗi mục một lần, theo thứ tự số")
+		last = section.GetSection()
+		require.Equal(t, digestOf(string(section.GetContent())), section.GetDigest())
+		contents[last] = string(section.GetContent())
 	}
-	require.Len(t, out.GetSections(), 1)
-	section := out.GetSections()[0]
-	require.Equal(t, scanSection, section.GetSection())
-	require.Equal(t, digestOf(string(section.GetContent())), section.GetDigest())
-	return string(section.GetContent()), true
+	return contents
+}
+
+// fetch như fetchAll, cho Agent chỉ khai lịch quét. Trả nội dung mục đó, và false khi không lệch.
+func (a *policyAgent) fetch(t *testing.T) (content string, due bool) {
+	t.Helper()
+	contents := a.fetchAll(t)
+	content, due = contents[scanSection]
+	delete(contents, scanSection)
+	require.Empty(t, contents)
+	return content, due
 }
 
 // reportAs chuyển báo cáo cho phiên session, như Gateway instance. Trả lỗi gRPC nguyên văn.
@@ -155,22 +188,44 @@ func (a *policyAgent) report(t *testing.T, sections ...*uplink.PolicySectionStat
 	require.NoError(t, a.reportAs(t, a.instance, a.session, sections...))
 }
 
-// view đọc mục policy trên trang chi tiết Máy, và kiểm nó khớp với trạng thái chung của Máy.
-func (a *policyAgent) view(t *testing.T) *am.MachinePolicySection {
+// sectionViews đọc bốn mục policy trên trang chi tiết Máy theo tên mục, và kiểm trạng thái chung của Máy là mục xấu nhất.
+func (a *policyAgent) sectionViews(t *testing.T) (machine *am.Machine, sections map[string]*am.MachinePolicySection) {
 	t.Helper()
 	out, err := a.l.admin.GetMachine(t.Context(), &am.GetMachineRequest{Actor: commandActor("read_only"), MachineId: a.machine})
 	require.NoError(t, err)
-	require.Len(t, out.GetPolicy(), 1)
-	require.Equal(t, "scan_schedule", out.GetPolicy()[0].GetSection())
-	require.Equal(t, out.GetMachine().GetPolicyState(), out.GetPolicy()[0].GetState())
-	require.Equal(t, out.GetMachine().GetPolicySlow(), out.GetPolicy()[0].GetSlow())
-	return out.GetPolicy()[0]
+	var names []string
+	states, slow := map[string]bool{}, false
+	sections = map[string]*am.MachinePolicySection{}
+	for _, section := range out.GetPolicy() {
+		names = append(names, section.GetSection())
+		states[section.GetState()] = true
+		slow = slow || section.GetSlow()
+		sections[section.GetSection()] = section
+	}
+	require.Equal(t, []string{"scan_schedule", "scan_exclusions", "app_blocks", "file_exceptions"}, names)
+	worst := "applied"
+	for _, state := range []string{"unsupported", "pending", "failed"} {
+		if states[state] {
+			worst = state
+		}
+	}
+	require.Equal(t, worst, out.GetMachine().GetPolicyState())
+	require.Equal(t, slow && worst == "pending", out.GetMachine().GetPolicySlow())
+	return out.GetMachine(), sections
 }
 
-// requireState kiểm trạng thái áp dụng đang hiện trên trang Máy.
+// view đọc mục lịch quét trên trang chi tiết Máy.
+func (a *policyAgent) view(t *testing.T) *am.MachinePolicySection {
+	t.Helper()
+	_, sections := a.sectionViews(t)
+	return sections["scan_schedule"]
+}
+
+// requireState kiểm trạng thái áp dụng chung đang hiện trên trang Máy.
 func (a *policyAgent) requireState(t *testing.T, want string) {
 	t.Helper()
-	require.Equal(t, want, a.view(t).GetState())
+	machine, _ := a.sectionViews(t)
+	require.Equal(t, want, machine.GetPolicyState())
 }
 
 // rawAgent là Agent nói thẳng gRPC với cổng Agent, để bài thử tự quyết từng frame.

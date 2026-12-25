@@ -19,7 +19,9 @@ const treeRepairWait = 2 * treeWait
 // mục 20.2), trong một giao dịch giữ khoá cây:
 //
 //  1. Nhóm đã xoá mà lại có Máy hiện hành hoặc token còn hiệu lực thì được khôi phục.
-//  2. Policy đích của cả cây được tính lại: thêm dòng thiếu, sửa dòng lệch.
+//  2. Policy đích của cả cây ở mọi mục được tính lại: thêm dòng thiếu, sửa dòng lệch, xoá dòng của nhóm đã xoá.
+//     Nhóm vượt trần số mục vì bị dời thì giữ policy đích cũ, được đánh dấu và ghi log; các nhóm khác vẫn được sửa
+//     (LLD 9.4 mục 4.4).
 //
 // Run gọi trước khi mở cổng. Cây đang đúng thì không ghi gì. Trả lỗi khi kho hoặc kiểm toán lỗi, lúc đó
 // không gì đổi; bên gọi ghi log rồi vẫn khởi động, vì phiên, sự kiện và lệnh không phụ thuộc bước này.
@@ -46,6 +48,14 @@ func RepairGroupTree(ctx context.Context, db *sql.DB, recorder *audit.Recorder) 
 		plan, err := tree.plan()
 		if err != nil {
 			return err
+		}
+		if len(plan.over) > 0 {
+			recorder.Logger().WarnContext(ctx, "có nhóm vượt trần số mục loại trừ và chặn, giữ policy đích cũ", "groups", len(plan.over))
+		}
+		// Bản cũ xoá nhóm mà không biết bảng này.
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM agent_group_list_target t USING agent_group g WHERE g.group_id = t.group_id AND g.deleted_at IS NOT NULL`); err != nil {
+			return fmt.Errorf("xoá policy đích của nhóm đã xoá: %w", err)
 		}
 		return plan.writeTargets(ctx, tx)
 	})
@@ -79,8 +89,9 @@ func deletedGroupsInUse(ctx context.Context, tx *sql.Tx) ([]*groupNode, error) {
 }
 
 // restoreGroup đưa node trở lại cây, thẳng dưới nhóm gốc chứ không về chỗ cũ: nhóm cha cũ có thể cũng đã
-// xoá, hoặc nhánh đó nay đã đủ 5 tầng. Lúc xoá, lịch riêng đã nhường chỗ cho một phiên bản trống, nên
-// nhóm không mang theo gì. Thêm node vào tree để lần tính policy đích ngay sau đó thấy nó.
+// xoá, hoặc nhánh đó nay đã đủ 5 tầng. Nhóm không mang theo gì: lúc xoá, lịch riêng đã nhường chỗ cho một phiên bản
+// trống; còn hai danh sách thì bản cũ xoá nhóm mà không động tới, nên phải bỏ ở đây. Danh sách cũ vẫn ở lịch sử. Thêm
+// node vào tree để lần tính policy đích ngay sau đó thấy nó.
 //
 // Tham số:
 //   - event: người thực hiện là hệ thống, chung ID cho cả lượt khởi động.
@@ -101,7 +112,7 @@ func restoreGroup(ctx context.Context, tx *sql.Tx, recorder *audit.Recorder, eve
 	if err := node.update(ctx, tx, name, rootGroupID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE agent_group SET deleted_at = NULL WHERE group_id = $1`, node.id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE agent_group SET deleted_at = NULL, list_version = 0 WHERE group_id = $1`, node.id); err != nil {
 		return fmt.Errorf("khôi phục nhóm: %w", err)
 	}
 	tree[node.id] = node

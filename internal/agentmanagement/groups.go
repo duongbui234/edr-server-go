@@ -79,7 +79,7 @@ func hideParents(ctx context.Context, db treeReader, scope adminScope, groups []
 	if scope.all || len(groups) == 0 {
 		return nil
 	}
-	tree, err := loadGroupTree(ctx, db)
+	tree, err := loadGroupParents(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -145,7 +145,8 @@ func validGroupName(name string) (string, bool) {
 //   - allowExisting: true thì trả nhóm đang dùng có cùng tên, để lệnh chuẩn bị lab chạy lại được.
 //
 // Trả lỗi quản trị: INVALID_REQUEST khi tên sai; NOT_FOUND khi không có nhóm cha; GROUP_NAME_CONFLICT;
-// GROUP_TOO_DEEP; GROUP_LIMIT; SERVICE_UNAVAILABLE khi kho lỗi hoặc chờ lượt quá lâu, chi tiết nằm ở log.
+// GROUP_TOO_DEEP; GROUP_LIMIT; POLICY_TOO_MANY_ENTRIES khi nhóm cha đang vượt trần nên nhóm mới cũng vượt (LLD 9.4
+// mục 4.4); SERVICE_UNAVAILABLE khi kho lỗi hoặc chờ lượt quá lâu, chi tiết nằm ở log.
 func (s *administrationService) createGroup(ctx context.Context, name string, parent uuid.UUID, event audit.Event, allowExisting bool) (*am.AgentGroup, error) {
 	name, ok := validGroupName(name)
 	if !ok {
@@ -184,7 +185,7 @@ func (s *administrationService) createGroup(ctx context.Context, name string, pa
 			return fmt.Errorf("thêm nhóm: %w", err)
 		}
 		tree[node.id] = node
-		plan, err := tree.plan() // Nhóm mới chưa đặt gì nên chỉ thêm đúng dòng policy đích của nó.
+		plan, err := tree.plan() // Nhóm mới chưa đặt gì nên chỉ thêm đúng các dòng policy đích của nó.
 		if err != nil {
 			return err
 		}

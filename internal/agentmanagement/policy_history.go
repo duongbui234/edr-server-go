@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -97,7 +98,8 @@ func (s *policyService) ListPolicyVersions(ctx context.Context, req *am.ListPoli
 }
 
 // GetPolicyVersion trả một phiên bản cùng nội dung của bản ngay trước nó, để trang lịch sử hiện phần khác
-// nhau.
+// nhau. Hai danh sách so với phiên bản gần nhất trước đó CÓ danh sách: bản do Agent Management bản cũ lưu xen giữa
+// không có, và so với nó thì trang báo nhầm là vừa thêm mọi mục (LLD 9.4 mục 8.3).
 //
 // Lỗi như ListPolicyVersions; NOT_FOUND cả khi phiên bản không có hoặc đã xoá theo hạn.
 func (s *policyService) GetPolicyVersion(ctx context.Context, req *am.GetPolicyVersionRequest) (*am.GetPolicyVersionResponse, error) {
@@ -135,7 +137,20 @@ func (s *policyService) GetPolicyVersion(ctx context.Context, req *am.GetPolicyV
 		default:
 			out.PreviousScanSchedule = settingProto(previous)
 		}
-		return nil
+		lists, known, err := versionLists(ctx, tx, id, req.GetVersion())
+		if err != nil || !known {
+			return err // Phiên bản không nói gì về danh sách thì cũng không có gì để so.
+		}
+		out.ScanExclusions, out.AppBlocks = lists[0].proto(), lists[1].proto()
+		var before sql.Null[int32]
+		if err := tx.QueryRowContext(ctx, `SELECT max(version) FROM agent_group_policy_list WHERE group_id = $1 AND version < $2`,
+			id, req.GetVersion()).Scan(&before); err != nil {
+			return fmt.Errorf("tìm phiên bản trước có danh sách: %w", err)
+		}
+		if lists, known, err = versionLists(ctx, tx, id, before.V); err == nil && known {
+			out.PreviousScanExclusions, out.PreviousAppBlocks = lists[0].proto(), lists[1].proto()
+		}
+		return err
 	})
 	if err != nil {
 		return nil, s.readFailed(ctx, "đọc phiên bản policy", err)
@@ -174,10 +189,40 @@ func versionSetting(ctx context.Context, tx *sql.Tx, id uuid.UUID, version int32
 	return out, nil
 }
 
+// versionLists đọc hai danh sách của một phiên bản của nhóm id. Trả known = false khi phiên bản không có danh sách: do
+// Agent Management bản cũ lưu, hoặc không có phiên bản đó. Trả lỗi database.
+func versionLists(ctx context.Context, tx *sql.Tx, id uuid.UUID, version int32) (out [listCount]listSetting, known bool, err error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT section, entries, locked FROM agent_group_policy_list WHERE group_id = $1 AND version = $2`, id, version)
+	if err != nil {
+		return out, false, fmt.Errorf("đọc danh sách của phiên bản %d: %w", version, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var section string
+		var raw []byte
+		var list listSetting
+		if err := rows.Scan(&section, &raw, &list.locked); err != nil {
+			return out, false, fmt.Errorf("đọc một danh sách của phiên bản %d: %w", version, err)
+		}
+		if err := json.Unmarshal(raw, &list.entries); err != nil {
+			return out, false, fmt.Errorf("giải mã danh sách %s của phiên bản %d: %w", section, version, err)
+		}
+		out[slices.Index(listSections[:], section)], known = list, true // CHECK của bảng chỉ nhận hai tên này.
+	}
+	if err := rows.Err(); err != nil {
+		return out, false, fmt.Errorf("duyệt danh sách của phiên bản %d: %w", version, err)
+	}
+	return out, known, nil
+}
+
 // PurgePolicyHistory xoá phiên bản policy quá contract.PolicyRetention, trừ bản hiện hành của nhóm chưa
 // xoá (Đ18), từng lô một giao dịch. Giờ lưu do PostgreSQL ghi nên hạn cũng tính bằng đồng hồ đó. Nhiều
 // tiến trình chạy cùng lúc được: bản đã bị bên kia xoá thì bỏ qua, và một bản đã thôi hiện hành không bao
 // giờ hiện hành trở lại.
+//
+// Rồi dọn hai thứ chỉ có nghĩa nhờ các phiên bản đó (LLD 9.4 mục 4.1): danh sách của phiên bản không còn, và nội dung
+// không policy đích nào trỏ tới đã quá một ngày.
 //
 // Trả lỗi khi PostgreSQL lỗi; phần đã xoá giữ nguyên và lượt sau làm tiếp.
 func PurgePolicyHistory(ctx context.Context, db *sql.DB) error {
@@ -196,9 +241,27 @@ func PurgePolicyHistory(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("đếm phiên bản policy vừa xoá: %w", err)
 		}
 		if deleted < policyPurgeBatch {
-			return nil
+			break
 		}
 	}
+	// Danh sách hiện hành của nhóm đang dùng luôn được giữ, kể cả khi bản cũ đã xoá phiên bản sinh ra nó (mục 4.4).
+	if _, err := db.ExecContext(ctx, `
+		DELETE FROM agent_group_policy_list l USING agent_group g
+		WHERE g.group_id = l.group_id AND (l.version <> g.list_version OR g.deleted_at IS NOT NULL)
+		  AND NOT EXISTS (SELECT 1 FROM agent_group_policy p WHERE p.group_id = l.group_id AND p.version = l.version)`); err != nil {
+		return fmt.Errorf("xoá danh sách của phiên bản đã xoá: %w", err)
+	}
+	// SKIP LOCKED: lần lưu đang chạy khoá các nội dung nó sắp trỏ tới, theo thứ tự khác với câu này. Chờ nhau thì có thể
+	// deadlock, và người lưu là bên bị huỷ.
+	if _, err := db.ExecContext(ctx, `
+		DELETE FROM agent_policy_content WHERE digest IN (
+			SELECT c.digest FROM agent_policy_content c
+			WHERE c.used_at < statement_timestamp() - interval '1 day' AND c.digest <> sha256('')
+			  AND NOT EXISTS (SELECT 1 FROM agent_group_list_target t WHERE t.digest = c.digest)
+			FOR UPDATE SKIP LOCKED)`); err != nil {
+		return fmt.Errorf("xoá nội dung policy không ai dùng: %w", err)
+	}
+	return nil
 }
 
 // purgePolicyHistoryOnce chạy một lượt xoá trong hạn policyPurgeTimeout. Lượt dở được lượt sau làm tiếp.

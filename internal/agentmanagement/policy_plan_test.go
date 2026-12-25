@@ -22,8 +22,18 @@ var (
 // locked trả s kèm khoá.
 func locked(s scanSetting) scanSetting { s.locked = true; return s }
 
-// chainTree dựng một nhánh thẳng từ nhóm gốc xuống, mỗi phần tử của settings là một tầng. Trả ID theo tầng.
-func chainTree(settings ...scanSetting) (groupTree, []uuid.UUID) {
+// scanLevels là các tầng chỉ đặt lịch quét, cho chainTree.
+func scanLevels(settings ...scanSetting) []groupSetting {
+	out := make([]groupSetting, len(settings))
+	for i, setting := range settings {
+		out[i].scan = setting
+	}
+	return out
+}
+
+// chainTree dựng một nhánh thẳng từ nhóm gốc xuống, mỗi phần tử của settings là một tầng. Trả ID theo tầng. Không nhóm
+// nào có trạng thái trước đó, như thể cả cây vừa được tạo; gọi asLoaded khi bài cần có.
+func chainTree(settings ...groupSetting) (groupTree, []uuid.UUID) {
 	tree, ids := groupTree{}, []uuid.UUID{}
 	parent := uuid.Nil
 	for i, setting := range settings {
@@ -60,7 +70,7 @@ func TestEffectivePolicyOnFiveLevels(t *testing.T) {
 		{"khoá của chính nhóm", []scanSetting{unset, unset, unset, unset, locked(weekday)}, weekday, 5, 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tree, ids := chainTree(tc.levels...)
+			tree, ids := chainTree(scanLevels(tc.levels...)...)
 			got, err := tree.effective(ids[4])
 			require.NoError(t, err)
 			content, err := tc.want.content()
@@ -91,15 +101,15 @@ func TestScanOffAndUnsetShareContent(t *testing.T) {
 // Khoá ở trên làm mọi nhóm bên dưới đang có giá trị hoặc khoá riêng bị mất, kể cả nhóm nằm dưới một nhóm
 // cũng vừa mất; nguyên nhân là nhóm khoá trên cùng.
 func TestPlanListsEveryGroupBelowTheLock(t *testing.T) {
-	tree, ids := chainTree(locked(sunday), locked(weekday), scanSetting{}, off, weekday)
+	tree, ids := chainTree(scanLevels(locked(sunday), locked(weekday), scanSetting{}, off, weekday)...)
 	plan, err := tree.plan()
 	require.NoError(t, err)
-	lost := map[uuid.UUID]scanSetting{}
+	lost := map[uuid.UUID]groupSetting{}
 	for _, loss := range plan.losses {
 		require.Equal(t, ids[0], loss.cause)
 		lost[loss.group] = loss.lost
 	}
-	require.Equal(t, map[uuid.UUID]scanSetting{ids[1]: locked(weekday), ids[3]: off, ids[4]: weekday}, lost)
+	require.Equal(t, map[uuid.UUID]groupSetting{ids[1]: {scan: locked(weekday)}, ids[3]: {scan: off}, ids[4]: {scan: weekday}}, lost)
 	require.NotEmpty(t, plan.digest)
 	for _, id := range ids {
 		require.Equal(t, plan.targets[ids[0]], plan.targets[id])
@@ -114,9 +124,9 @@ func TestPlanListsEveryGroupBelowTheLock(t *testing.T) {
 // Dấu vân tay đổi khi một nhóm sẽ mất đổi lịch sau lúc xem trước, dù danh sách nhóm vẫn vậy.
 func TestLossesDigestCoversTheLostValues(t *testing.T) {
 	digest := func(second scanSetting) string {
-		tree := groupTree{rootGroupID: {id: rootGroupID, own: locked(sunday)}}
+		tree := groupTree{rootGroupID: {id: rootGroupID, own: groupSetting{scan: locked(sunday)}}}
 		child := uuid.MustParse("6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11")
-		tree[child] = &groupNode{id: child, parent: rootGroupID, own: second}
+		tree[child] = &groupNode{id: child, parent: rootGroupID, own: groupSetting{scan: second}}
 		plan, err := tree.plan()
 		require.NoError(t, err)
 		return plan.digest
@@ -128,6 +138,7 @@ func TestLossesDigestCoversTheLostValues(t *testing.T) {
 // Cây ngẫu nhiên qua nhiều lần khoá, đặt và dời: dưới nhóm khoá không còn giá trị riêng, và tính lại từ đầu
 // ra đúng kết quả của lần tính trước.
 func TestPlanKeepsLockedBranchesClean(t *testing.T) {
+	t.Parallel()
 	rnd := rand.New(rand.NewPCG(9, 3)) // #nosec G404 -- Hạt giống cố định để ca hỏng lặp lại được.
 	tree := groupTree{rootGroupID: {id: rootGroupID}}
 	ids := []uuid.UUID{rootGroupID}
@@ -141,10 +152,10 @@ func TestPlanKeepsLockedBranchesClean(t *testing.T) {
 				ids = append(ids, id)
 			}
 		case 1:
-			if tree.lockedAbove(at) == nil {
+			if tree.lockedAbove(at, contract.PolicySectionScanSchedule) == nil {
 				setting := []scanSetting{{}, off, weekday, sunday}[rnd.IntN(4)]
 				setting.locked = rnd.IntN(4) == 0
-				tree[at].own = setting
+				tree[at].own.scan = setting
 			}
 		case 2:
 			if to := ids[rnd.IntN(len(ids))]; at != rootGroupID && !tree.contains(at, to) {
@@ -162,7 +173,7 @@ func TestPlanKeepsLockedBranchesClean(t *testing.T) {
 		require.NoError(t, err)
 		for _, id := range ids {
 			require.LessOrEqual(t, tree.depth(id), contract.MaxGroupDepth)
-			if tree.lockedAbove(id) != nil {
+			if tree.lockedAbove(id, contract.PolicySectionScanSchedule) != nil {
 				require.False(t, tree[id].own.isSet())
 			}
 		}
@@ -174,7 +185,7 @@ func TestPlanKeepsLockedBranchesClean(t *testing.T) {
 
 // Người được cấp A và C trong nhánh A/B/C thì C nằm dưới A; nhóm trên cùng của phạm vi không có nhóm cha.
 func TestVisibleParentSkipsHiddenGroups(t *testing.T) {
-	tree, ids := chainTree(scanSetting{}, scanSetting{}, scanSetting{}, scanSetting{})
+	tree, ids := chainTree(make([]groupSetting, 4)...)
 	scope := adminScope{groups: []string{ids[1].String(), ids[3].String()}}
 	require.Equal(t, ids[1], tree.visibleParent(scope, ids[3]))
 	require.Equal(t, uuid.Nil, tree.visibleParent(scope, ids[1]))
