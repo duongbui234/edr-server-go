@@ -750,9 +750,9 @@ const revocationPollForTests = 200 * time.Millisecond
 func (l *lab) revoke(t *testing.T, agentID string) {
 	t.Helper()
 	revoked, err := agentmanagement.RevokeCertificates(context.Background(), sharedDB,
-		agentmanagement.RevokeSpec{AgentID: uuid.MustParse(agentID)})
-	if err != nil || len(revoked) != 1 {
-		t.Fatalf("thu hồi chứng chỉ của %s: %d chứng chỉ, lỗi %v", agentID, len(revoked), err)
+		agentmanagement.RevokeSpec{AgentID: uuid.MustParse(agentID), RequestedBy: "cli:0"})
+	if err != nil || len(revoked.Certificates) != 1 {
+		t.Fatalf("thu hồi chứng chỉ của %s: %d chứng chỉ, lỗi %v", agentID, len(revoked.Certificates), err)
 	}
 }
 

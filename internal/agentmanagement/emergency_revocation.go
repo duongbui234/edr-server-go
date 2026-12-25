@@ -94,16 +94,21 @@ func (s *administrationService) revokeWithEvidence(ctx context.Context, scope ad
 	if revoked, err := revokeAgentCertificates(ctx, tx, agentID, event.ObjectID, now); err != nil || len(revoked) != 1 {
 		return adminUnavailable()
 	}
+	ended, err := endAgentCommands(ctx, tx, agentID, contract.CommandReasonCertificateRevoked, now)
+	if err != nil {
+		return adminUnavailable()
+	}
 
-	// Nếu audit lỗi, chỉ hoàn tác lần ghi audit. Khoá và thay đổi chứng chỉ
+	// Nếu audit lỗi, chỉ hoàn tác lần ghi audit. Khoá, thay đổi chứng chỉ và lệnh
 	// đặt trước savepoint, chỉ được commit khi có bằng chứng dự phòng.
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT emergency_revocation_audit"); err != nil {
 		return adminUnavailable()
 	}
-	if err := s.audit.Write(ctx, tx, event); err == nil {
+	if s.audit.Write(ctx, tx, event) == nil && ended.audit(ctx, tx, s.audit, event) == nil {
 		if tx.Commit() != nil {
 			return adminUnavailable()
 		}
+		ended.count(s.enrollment.opts.CommandMetrics)
 		publishAgentDownlink(ctx, s.enrollment.opts.Downlink, s.enrollment.opts.Log, agentID, am.AgentDownlinkKind_AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED)
 		return nil
 	}
@@ -121,6 +126,7 @@ func (s *administrationService) revokeWithEvidence(ctx context.Context, scope ad
 		s.reportRevocationEvidence(ctx, event.RequestID, false)
 		return adminUnavailable()
 	}
+	ended.count(s.enrollment.opts.CommandMetrics)
 	s.reportRevocationEvidence(ctx, event.RequestID, true)
 	publishAgentDownlink(ctx, s.enrollment.opts.Downlink, s.enrollment.opts.Log, agentID, am.AgentDownlinkKind_AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED)
 	return nil
@@ -159,7 +165,7 @@ func runRevocationAuditRecovery(ctx context.Context, db *sql.DB, recorder *audit
 		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
 		result, err := db.ExecContext(attempt, `
 			WITH pending AS MATERIALIZED (
-				SELECT id, occurred_at, actor_id, actor_ip, serial_hex, reason, outcome, request_id
+				SELECT id, occurred_at, actor_id, actor_ip, agent_id, serial_hex, reason, outcome, request_id
 				FROM emergency_revocation_evidence WHERE recovered_at IS NULL
 				ORDER BY occurred_at, id LIMIT 32 FOR UPDATE SKIP LOCKED
 			), inserted AS (
@@ -169,9 +175,21 @@ func runRevocationAuditRecovery(ctx context.Context, db *sql.DB, recorder *audit
 				SELECT id, occurred_at, 'agent-management', $1, 'user', actor_id::text, actor_ip,
 				       $1, 'certificate', serial_hex, outcome, reason, request_id FROM pending
 				ON CONFLICT DO NOTHING
+			), cancelled AS (
+				-- Lệnh bị huỷ theo lần thu hồi này cũng thiếu dòng kiểm toán. Mỗi bản
+				-- cài chỉ có một chứng chỉ còn hiệu lực, nên lý do certificate_revoked
+				-- của nó chỉ có thể đến từ đúng lần thu hồi này.
+				INSERT INTO audit_events
+					(id, occurred_at, service, event_type, actor_type, actor_id, actor_ip,
+					 action, object_type, object_id, outcome, request_id, details)
+				SELECT gen_random_uuid(), p.occurred_at, 'agent-management', $2, 'user', p.actor_id::text, p.actor_ip,
+				       $2, $3, c.command_id::text, 'success', p.request_id,
+				       jsonb_build_object('agent_id', p.agent_id, 'reason', c.cancel_reason)
+				FROM pending p JOIN agent_command c ON c.agent_id = p.agent_id AND c.cancel_reason = 'certificate_revoked'
 			)
 			UPDATE emergency_revocation_evidence AS evidence SET recovered_at = clock_timestamp()
-			FROM pending WHERE evidence.id = pending.id`, contract.EmergencyRevokeAction)
+			FROM pending WHERE evidence.id = pending.id`,
+			contract.EmergencyRevokeAction, contract.AuditCommandCancel, contract.AuditCommandObject)
 		cancel()
 		if err == nil {
 			if count, err := result.RowsAffected(); err == nil && count == 32 {

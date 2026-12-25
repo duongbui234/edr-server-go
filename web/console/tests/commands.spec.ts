@@ -244,9 +244,11 @@ for (const [name, items, reloaded] of [
     expect(sent[1]).toEqual(sent[0]);
 
     // Nút đã mở hộp không còn nhận tiêu điểm được, nên tiêu điểm về bảng thay vì rơi về đầu trang.
-    await expect(dialog.getByRole("button", { name: "Thử lại" })).toBeEnabled();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
+    // Đang gửi thì Escape cố ý không đóng hộp, và nút Thử lại có thể chưa kịp tắt lúc đó: bấm lại tới khi đóng được.
+    await expect(async () => {
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0, { timeout: 500 });
+    }).toPass();
     await expect(page.getByRole("region", { name: "Danh sách Máy" })).toBeFocused();
   });
 }
@@ -444,4 +446,85 @@ test("mười trạng thái có chữ và icon khác nhau", async ({ page }) => 
     icons.add(await badge.locator("svg").innerHTML());
   }
   expect(icons.size).toBe(10);
+});
+
+// Nhận các yêu cầu huỷ và lần lượt trả replies.
+async function serveCancel(page: Page, replies: Reply[]) {
+  const calls = { count: 0 };
+  await page.route(`**/api/v1${commandURL}/cancel`, (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBe("a".repeat(43));
+    const reply = replies[calls.count++];
+    return reply === "mất mạng" ? route.abort() : route.fulfill(reply);
+  });
+  return calls;
+}
+const cancelButton = (page: Page) => page.getByRole("button", { name: "Huỷ lệnh" });
+const cancelDialog = (page: Page) => page.getByRole("dialog", { name: "Huỷ lệnh quét KT-05?" });
+
+test("huỷ lệnh đang chờ gửi bằng bàn phím, có hỏi lại", async ({ page }) => {
+  await open(page);
+  await serveCommand(page, () => found({}));
+  const cancelled = { state: "cancelled", ended_at: "2026-12-25T07:36:00Z", cancel_reason: "user", cancelled_by_name: "lan" } as const;
+  const calls = await serveCancel(page, [{ status: 200, json: { ...command, ...cancelled } }]);
+  await page.goto(commandURL);
+  await cancelButton(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(cancelDialog(page)).toContainText("Máy sẽ không quét theo lệnh này nữa.");
+  await page.keyboard.press("Escape");
+  await expect(cancelDialog(page)).toHaveCount(0);
+  await expect(cancelButton(page)).toBeFocused();
+  expect(calls.count).toBe(0);
+
+  await page.keyboard.press("Enter");
+  await cancelDialog(page).getByRole("button", { name: "Huỷ lệnh" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status")).toContainText("Đã huỷ");
+  await expect(cancelDialog(page)).toHaveCount(0);
+  await expect(cancelButton(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Chi tiết lệnh" })).toBeFocused();
+  expect(calls.count).toBe(1);
+});
+
+test("huỷ không kịp thì nói lệnh đã gửi đi và hiện trạng thái mới", async ({ page }) => {
+  await open(page);
+  let current = found({});
+  await serveCommand(page, () => current);
+  await serveCancel(page, [problem(409, "COMMAND_ALREADY_SENT")]);
+  await page.goto(commandURL);
+  await cancelButton(page).click();
+  current = found({ state: "running", sent_at: created, received_at: created, started_at: created });
+  await cancelDialog(page).getByRole("button", { name: "Huỷ lệnh" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Lệnh đã được gửi tới Agent nên không huỷ được nữa.");
+  await expect(page.getByRole("status")).toContainText("Đang chạy");
+  await expect(cancelButton(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Chi tiết lệnh" })).toBeFocused();
+});
+
+test("huỷ gặp lỗi máy chủ thì hộp ở lại để thử lại", async ({ page }) => {
+  await open(page);
+  await serveCommand(page, () => found({}));
+  const calls = await serveCancel(page, [problem(503, "TEMPORARILY_UNAVAILABLE"), { status: 200, json: { ...command, state: "cancelled", ended_at: created, cancel_reason: "user", cancelled_by_name: "lan" } }]);
+  await page.goto(commandURL);
+  await cancelButton(page).click();
+  await cancelDialog(page).getByRole("button", { name: "Huỷ lệnh" }).click();
+  await expect(cancelDialog(page).getByRole("alert")).toBeVisible();
+  await cancelDialog(page).getByRole("button", { name: "Huỷ lệnh" }).click();
+  await expect(page.getByRole("status")).toContainText("Đã huỷ");
+  expect(calls.count).toBe(2);
+});
+
+test("nút Huỷ lệnh chỉ có khi lệnh chờ gửi, và Read-only không thấy", async ({ page }) => {
+  await open(page);
+  await serveCommand(page, () => found({ state: "sent", sent_at: created }));
+  await page.goto(commandURL);
+  await expect(page.getByRole("status")).toContainText("Đã gửi");
+  await expect(cancelButton(page)).toHaveCount(0);
+
+  await page.unrouteAll();
+  await open(page, { role: "read_only" });
+  await serveCommand(page, () => found({}));
+  await page.goto(commandURL);
+  await expect(page.getByRole("status")).toContainText("Chờ gửi");
+  await expect(cancelButton(page)).toHaveCount(0);
 });

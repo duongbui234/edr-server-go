@@ -222,3 +222,10 @@ export function scanBlock({ agent_id, supports_scan, certificate }: Pick<Machine
   if (certificate && Date.parse(certificate.not_after) <= now - expirySkewMs) return expired;
   return supports_scan ? null : unsupported;
 }
+
+// Câu báo khi server từ chối huỷ vì lệnh đã đi quá Chờ gửi; null với lỗi khác, là lỗi còn thử lại được.
+export function cancelRefusal(code: string): string | null {
+  if (code === "COMMAND_ALREADY_SENT") return "Lệnh đã được gửi tới Agent nên không huỷ được nữa.";
+  if (code === "COMMAND_ENDED") return "Lệnh đã kết thúc trước khi huỷ.";
+  return null;
+}

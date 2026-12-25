@@ -471,6 +471,7 @@ type commandAuditDetails struct {
 	AlertID   string   `json:"alert_id,omitempty"`   // Hex của cảnh báo dẫn tới lệnh.
 	AgentIDs  []string `json:"agent_ids,omitempty"`  // Các bản cài bị từ chối vì ngoài phạm vi.
 	GroupID   string   `json:"group_id,omitempty"`   // Nhóm ngoài phạm vi mà người gọi định lọc.
+	Reason    string   `json:"reason,omitempty"`     // Vì sao hệ thống tự huỷ lệnh.
 }
 
 // writeAudit thêm event kèm details vào giao dịch tx của bên gọi.
