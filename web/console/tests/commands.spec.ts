@@ -751,10 +751,11 @@ test("thanh điều hướng của Administrator vẫn nằm trên một dòng t
   await serveList(page, () => listed([]));
   await page.goto("/commands");
   const links = page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("link");
-  await expect(links).toHaveCount(10);
+  await expect(links).toHaveCount(11);
   // Phông rộng nhất hay gặp trên Linux, cũng là phông của máy CI. Ghim ở đây để máy nào chạy cũng ra một kết quả.
   await page.evaluate(() => { document.body.style.fontFamily = '"DejaVu Sans"'; });
-  for (const width of [1280, 1366, 1440, 1536, 1920]) {
+  // 1536 và 1680 là hai ngưỡng của header.tsx: hiện icon, rồi hiện chữ vai trò.
+  for (const width of [1280, 1366, 1440, 1535, 1536, 1600, 1679, 1680, 1920]) {
     await page.setViewportSize({ width, height: 800 });
     const tops = await links.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
     expect.soft(new Set(tops).size, `số dòng ở màn ${width}px`).toBe(1);

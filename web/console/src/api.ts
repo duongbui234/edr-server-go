@@ -18,6 +18,14 @@ export const fileProblemSchema = z.object({
 });
 export type FileProblem = z.infer<typeof fileProblemSchema>;
 
+// Những gì còn trong một nhóm không xoá được (LLD 9.3 mục 22.3). Server bỏ con số mà nó không biết.
+const groupCountsSchema = z.object({
+  machines: z.number().int().nonnegative().optional(), // Máy có Agent hiện hành.
+  children: z.number().int().nonnegative().optional(), // Nhóm con.
+  tokens: z.number().int().nonnegative().optional(), // Token đăng ký còn hiệu lực.
+});
+export type GroupCounts = z.infer<typeof groupCountsSchema>;
+
 const errorSchema = z.object({
   code: z.string(),
   request_id: z.string().optional(),
@@ -25,6 +33,7 @@ const errorSchema = z.object({
   problems: z.array(queryProblemSchema).optional(), // Chỉ lỗi lưu luật có truy vấn sai.
   errors: z.array(fileProblemSchema).optional(), // Chỉ lỗi của tệp gửi lên: vài lỗi đầu.
   error_count: z.number().int().nonnegative().optional(), // Tổng số lỗi của tệp.
+  ...groupCountsSchema.shape, // Chỉ lỗi GROUP_NOT_EMPTY.
 });
 
 export class ApiError extends Error {
@@ -36,6 +45,7 @@ export class ApiError extends Error {
     public readonly problems: readonly QueryProblem[] = [],
     public readonly fileProblems: readonly FileProblem[] = [],
     public readonly fileProblemCount: number = 0,
+    public readonly groupCounts: GroupCounts = {},
   ) {
     super(code);
     this.name = "ApiError";
@@ -78,8 +88,8 @@ async function send(
   if (!response.ok) {
     const problem = errorSchema.safeParse(await response.json().catch(() => undefined));
     if (problem.success) {
-      const { code, fields, request_id, problems, errors, error_count } = problem.data;
-      throw new ApiError(response.status, code, fields, request_id, problems, errors, error_count);
+      const { code, fields, request_id, problems, errors, error_count, machines, children, tokens } = problem.data;
+      throw new ApiError(response.status, code, fields, request_id, problems, errors, error_count, { machines, children, tokens });
     }
     throw new ApiError(response.status, "UNEXPECTED_RESPONSE");
   }

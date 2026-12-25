@@ -37,6 +37,47 @@ function sorted(groups: GroupNode[] = []): GroupNode[] {
   return [...groups].sort((a, b) => a.name.localeCompare(b.name, "vi") || a.group_id.localeCompare(b.group_id));
 }
 
+// Một nhánh của cây khi vẽ thành danh sách lồng.
+export type TreeBranch = { row: TreeRow; children: TreeBranch[] };
+
+// nestRows xếp kết quả của flattenTree thành danh sách lồng, giữ nguyên thứ tự.
+export function nestRows(rows: readonly TreeRow[]): TreeBranch[] {
+  const tops: TreeBranch[] = [];
+  const path: TreeBranch[] = []; // Nhánh đang mở ở từng tầng.
+  for (const row of rows) {
+    const branch: TreeBranch = { row, children: [] };
+    path.length = row.depth;
+    (path.at(-1)?.children ?? tops).push(branch);
+    path.push(branch);
+  }
+  return tops;
+}
+
+// ancestors trả các nhóm phía trên groupID mà người xem thấy được, gần nhất trước.
+export function ancestors(rows: readonly TreeRow[], groupID: string): GroupNode[] {
+  const found: GroupNode[] = [];
+  let index = rows.findIndex(({ node }) => node.group_id === groupID);
+  // Đi ngược lên: dòng nông hơn đầu tiên luôn là nhóm cha.
+  for (let depth = rows[index]?.depth ?? 0; index-- > 0 && depth > 0;) {
+    if (rows[index]!.depth < depth) {
+      found.push(rows[index]!.node);
+      depth = rows[index]!.depth;
+    }
+  }
+  return found;
+}
+
+// moveTargets trả các nhóm có thể làm nhóm cha mới của groupID, theo thứ tự hiện: mọi nhóm trừ chính nhánh đang dời.
+// current đánh dấu nhóm cha hiện tại. Trần 5 tầng để server xét, vì cây có thể vừa đổi.
+export function moveTargets(rows: readonly TreeRow[], groupID: string): { row: TreeRow; current: boolean }[] {
+  const start = rows.findIndex(({ node }) => node.group_id === groupID);
+  if (start < 0) return [];
+  const { depth, node } = rows[start]!;
+  let end = start + 1;
+  while (end < rows.length && rows[end]!.depth > depth) end++;
+  return [...rows.slice(0, start), ...rows.slice(end)].map((row) => ({ row, current: row.node.group_id === node.parent_id }));
+}
+
 // groupNames trả tên theo ID cho những trang chỉ có ID nhóm. Nhóm đã xoá có đuôi "(đã xoá)", vì tên của nó
 // có thể đã được dùng lại cho nhóm khác (Đ15).
 export function groupNames(tree: GroupTree | undefined): ReadonlyMap<string, string> {

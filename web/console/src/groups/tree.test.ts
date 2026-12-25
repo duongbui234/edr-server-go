@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupTreeSchema, rootGroupID, type GroupNode } from "./contracts";
-import { flattenTree, groupNames, scheduleText } from "./tree";
+import { ancestors, flattenTree, groupNames, moveTargets, nestRows, scheduleText, type TreeBranch } from "./tree";
 
 const id = (n: number) => `6f1d1c58-4b4e-4c7e-9a3e-${String(n).padStart(12, "0")}`;
 const node = (group_id: string, name: string, parent_id: string | null, machines: number, failed = 0): GroupNode => ({
@@ -30,6 +30,31 @@ describe("cây nhóm", () => {
 
   it("nhận ID của nhóm gốc", () => {
     expect(groupTreeSchema.parse({ groups: [node(rootGroupID, "Toàn tổ chức", null, 0)], deleted: [] }).groups).toHaveLength(1);
+  });
+});
+
+describe("nhánh của cây", () => {
+  const rows = flattenTree([
+    node(rootGroupID, "Toàn tổ chức", null, 0), node(id(1), "Kế toán", rootGroupID, 38), node(id(3), "Kế toán kho", id(1), 4),
+    node(id(2), "Nhân sự", rootGroupID, 12), node(id(4), "Lạc", id(9), 1),
+  ]);
+
+  it("xếp các dòng thành danh sách lồng", () => {
+    const names = ({ row, children }: TreeBranch): unknown => [row.node.name, children.map(names)];
+    expect(nestRows(rows).map(names)).toEqual([
+      ["Lạc", []], ["Toàn tổ chức", [["Kế toán", [["Kế toán kho", []]]], ["Nhân sự", []]]],
+    ]);
+  });
+
+  it("chỗ dời tới bỏ chính nhánh đang dời, và đánh dấu nhóm cha hiện tại", () => {
+    expect(moveTargets(rows, id(1)).map(({ row, current }) => [row.node.name, current])).toEqual([
+      ["Lạc", false], ["Toàn tổ chức", true], ["Nhân sự", false],
+    ]);
+  });
+
+  it("các nhóm phía trên, gần nhất trước", () => {
+    expect(ancestors(rows, id(3)).map((group) => group.name)).toEqual(["Kế toán", "Toàn tổ chức"]);
+    expect(ancestors(rows, id(4))).toEqual([]);
   });
 });
 
