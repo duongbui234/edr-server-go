@@ -1,6 +1,6 @@
 import { keepPreviousData, QueryCache, QueryClient, QueryClientProvider, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
-import { Monitor, RefreshCw, ScanSearch, Search } from "lucide-react";
+import { FolderInput, Monitor, RefreshCw, ScanSearch, Search } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router";
@@ -20,6 +20,8 @@ import { groupTreeKey } from "../groups/use-group-tree";
 import { connectionLabels, identityLabels, lifecycleLabels, machineHostname, machineListSchema, machineTime, type Machine } from "../machines/contracts";
 import { MachinePanel } from "../machines/detail";
 import { EnrollmentRequests } from "../machines/enrollment-requests";
+import { stillMarked, type MachineToMove, type MovedMachine } from "../machines/move";
+import { MoveDialog, useCanMoveMachines } from "../machines/move-dialog";
 import { PolicyBadge } from "../machines/policy";
 
 const emptyFilters = { q: "", group_id: "", connection: "", lifecycle: "", policy_state: "", policy_slow: "" };
@@ -52,6 +54,9 @@ const hostnameColumn: ColumnDef<Machine> = {
     {row.original.identity_status !== "verified" && <p className="mt-1 text-xs text-muted-foreground">{identityLabels[row.original.identity_status]}</p>}
   </>,
 };
+
+// Phần của một Máy cần giữ lại khi đánh dấu.
+const markedMachine = ({ agent_id, hostname, group_id }: Machine): MachineToMove => ({ agentID: agent_id, hostname, groupID: group_id });
 
 // Bộ chọn CSS của nút tên Máy (button) hoặc ô chọn (input) ở dòng của một Máy, để trả lại tiêu điểm khi bảng đổi.
 const rowControl = (tag: string, machineID: string) => `${tag}[data-machine-id="${machineID}"]`;
@@ -105,10 +110,12 @@ function MachineList() {
   // Các Máy của hộp thoại Quét đang mở, null là đóng. Giữ ở đây chứ không ở ngăn chi tiết: danh sách tải lại có thể
   // đóng ngăn, mà hộp giữ lựa chọn, lỗi vừa nhận và mã đợt để gửi lại không tạo thêm lệnh.
   const [scanning, setScanning] = useState<ScanMachine[] | null>(null);
-  // Các Máy đã đánh dấu để quét, theo ID Máy. Giữ khi tải thêm, đổi bộ lọc hay danh sách tải lại, để gom được Máy từ
-  // nhiều lần tìm; bản cài ở đây là của lần cuối thấy Máy trong danh sách.
-  const [marked, setMarked] = useState<ReadonlyMap<string, ScanMachine>>(new Map());
+  const [moving, setMoving] = useState<MachineToMove[] | null>(null); // Các Máy của hộp thoại Chuyển nhóm đang mở, null là đóng.
+  // Các Máy đã đánh dấu để quét hoặc chuyển nhóm, theo ID Máy. Giữ khi tải thêm, đổi bộ lọc hay danh sách tải lại, để gom
+  // được Máy từ nhiều lần tìm; bản cài và nhóm ở đây là của lần cuối thấy Máy trong danh sách.
+  const [marked, setMarked] = useState<ReadonlyMap<string, MachineToMove>>(new Map());
   const canScan = useCanSendCommands();
+  const canMove = useCanMoveMachines(); // Ai chuyển được Máy thì cũng quét được, nên ô chọn chỉ cần xét canScan.
   const reviewTab = useRef<HTMLButtonElement>(null);
   const canReview = session?.role === "administrator";
   const reviewing = canReview && review !== null;
@@ -259,27 +266,33 @@ function MachineList() {
     openMachine("");
   }
 
-  // Đóng hộp thoại Quét. Trình duyệt trả tiêu điểm về nút Quét ngay; nút đó đã mất hoặc đã tắt thì đưa về bảng.
-  // flushSync gỡ hộp trước, vì khi hộp còn mở thì bảng chưa nhận được tiêu điểm.
-  function closeScan() {
-    flushSync(() => setScanning(null));
+  // Đóng hộp thoại Quét hoặc Chuyển nhóm. Trình duyệt trả tiêu điểm về nút đã mở hộp; nút đó đã mất hoặc đã tắt thì đưa
+  // về bảng. flushSync gỡ hộp trước, vì khi hộp còn mở thì bảng chưa nhận được tiêu điểm.
+  function closeDialog() {
+    flushSync(() => {
+      setScanning(null);
+      setMoving(null);
+    });
     if (document.activeElement === document.body) tableRegion.current?.focus({ preventScroll: true });
   }
 
   // Đánh dấu hoặc bỏ đánh dấu các Máy trong machines.
   function mark(machines: Machine[], checked: boolean) {
     const next = new Map(marked);
-    for (const { machine_id, agent_id, hostname } of machines) {
-      if (checked) next.set(machine_id, { agentID: agent_id, hostname });
-      else next.delete(machine_id);
+    for (const machine of machines) {
+      if (checked) next.set(machine.machine_id, markedMachine(machine));
+      else next.delete(machine.machine_id);
     }
     setMarked(next);
   }
 
-  // Mở hộp thoại Quét với các Máy đã đánh dấu. Máy đang hiện thì lấy bản cài mới nhất: Máy có thể vừa cài lại Agent.
-  function scanMarked() {
-    const shown = new Map(rows.map(({ machine_id, agent_id, hostname }) => [machine_id, { agentID: agent_id, hostname }]));
-    setScanning([...marked].map(([id, machine]) => shown.get(id) ?? machine));
+  // Các Máy đã đánh dấu, cho hộp thoại sắp mở. Máy đang hiện thì lấy bản cài và nhóm mới nhất: Máy có thể vừa cài lại Agent
+  // hoặc vừa sang nhóm khác. Ghi lại luôn vào danh sách đánh dấu, để kết quả theo bản cài khớp được với nó.
+  function markedNow(): MachineToMove[] {
+    const shown = new Map(rows.map((machine) => [machine.machine_id, markedMachine(machine)]));
+    const next = new Map([...marked].map(([id, machine]) => [id, shown.get(id) ?? machine]));
+    setMarked(next);
+    return [...next.values()];
   }
 
   function clearMarked() {
@@ -430,7 +443,8 @@ function MachineList() {
           <p role="status" className="text-sm font-semibold">Đã chọn {marked.size.toLocaleString("vi-VN")} Máy</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={clearMarked}>Bỏ chọn</Button>
-            <Button onClick={scanMarked}><ScanSearch aria-hidden="true" />Quét ngay</Button>
+            {canMove && <Button variant="outline" onClick={() => setMoving(markedNow())}><FolderInput aria-hidden="true" />Chuyển nhóm</Button>}
+            {canScan && <Button onClick={() => setScanning(markedNow())}><ScanSearch aria-hidden="true" />Quét ngay</Button>}
           </div>
         </div>}
       </div>
@@ -438,6 +452,8 @@ function MachineList() {
         onScan={(machine) => setScanning([machine])} onRefresh={refresh} activityError={activityError}
         onReview={canReview ? () => setReview({ machineID: panelID }) : undefined} />}
     </div>
-    {scanning && <ScanDialog machines={scanning} onClose={closeScan} />}
+    {scanning && <ScanDialog machines={scanning} onClose={closeDialog} />}
+    {moving && <MoveDialog machines={moving} onClose={closeDialog}
+      onMoved={(items: MovedMachine[]) => setMarked((before) => stillMarked(before, items))} />}
   </section>;
 }

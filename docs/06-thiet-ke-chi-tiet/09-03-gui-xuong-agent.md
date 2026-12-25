@@ -20,6 +20,8 @@
 
 **Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt phần nhóm và policy, gồm chín điểm Đ11–Đ19 và bốn điều nêu dưới bảng ở mục 17.2. Dòng này giải quyết phần "chưa chốt" của dòng trên. Sửa theo: Trạng thái, mục 17.2, việc mở 4; các tài liệu ở mục 30. Chưa sửa theo: các khối Protobuf và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 14 và 16; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 25.
 
+**Thay đổi 26/12/2026** Ticket 16, 17, 18, 22 và 23, phần trang Máy, Lệnh, Cảnh báo, Sự kiện và Token đăng ký; không đổi quyết định nào ở mục 17. Các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Trang Máy đưa nhóm, trạng thái policy và "Chỉ Máy chậm" lên địa chỉ để trang Nhóm dẫn sang được; ô tìm, kết nối và vòng đời vẫn không lên địa chỉ. (2) Chưa đọc được lịch của nhóm đích thì chưa cho chuyển Máy. Chuyển xong thì bỏ dấu chọn, trừ Máy vừa bị người khác chuyển. (3) Ngăn chi tiết Máy tính nhịp 3 giây từ lúc trang thấy Máy online đang chờ, vì trang không biết ai lưu policy lúc nào. (4) Máy chủ dùng chung một mã 503, nên trang Cảnh báo và Sự kiện tự đọc lại cây nhóm để biết có đúng là không bung được cây không. (5) Hai nhóm đã xoá trùng tên thì ô chọn nhóm ghi thêm ngày xoá. (6) Form cấp token không chọn sẵn nhóm nào, vì lựa chọn đầu tiên là nhóm gốc. (7) Lưu truy vấn khi đang lọc theo nhóm thì hộp thoại nói bộ lọc nhóm không được lưu cùng. Sửa theo: mục 26, 27.2. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -1996,18 +1998,20 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 
 **Trang Máy**
 
-- Danh sách có cột **Policy**: chữ và icon cho bốn trạng thái, thêm "chậm" khi cần. Bộ lọc có thêm trạng thái policy và ô "Chỉ Máy chậm".
-- Ô chọn Máy đang có dùng thêm cho nút **Chuyển nhóm**. Hộp thoại có danh sách Máy, ô chọn nhóm đích dạng cây, lịch đang có hiệu lực ở nhóm đích, và ghi "Sự kiện và cảnh báo cũ vẫn thuộc nhóm cũ". Kết quả nêu từng Máy không chuyển được và lý do.
+- Danh sách có cột **Policy**: chữ và icon cho bốn trạng thái, thêm "chậm" khi cần. Bộ lọc có thêm trạng thái policy và ô "Chỉ Máy chậm". Hai ô này và ô nhóm nằm trên địa chỉ (`group_id`, `policy_state`, `policy_slow`), để trang Nhóm dẫn sang đúng danh sách.
+- Ô chọn Máy đang có dùng thêm cho nút **Chuyển nhóm**. Hộp thoại có danh sách Máy, ô chọn nhóm đích dạng cây, lịch đang có hiệu lực ở nhóm đích, và ghi "Sự kiện và cảnh báo cũ vẫn thuộc nhóm cũ". Chưa đọc được lịch của nhóm đích thì nút **Chuyển** còn tắt. Kết quả nêu từng Máy, Máy không chuyển được đứng trước kèm lý do. Sau đó chỉ Máy vừa bị người khác chuyển còn được đánh dấu, kèm nhóm mới của nó, để xem lại rồi chuyển tiếp.
 - Ngăn chi tiết có phần **Policy**: lịch có hiệu lực, nhóm nguồn, trạng thái, giờ báo cáo gần nhất. Lỗi thì có lý do và lời giải thích của Agent, hiện như văn bản thường.
 - "Lần quét gần nhất" đã ghi nguồn từ Đợt 1, nay có thêm "theo lịch".
 
-**Ô chọn nhóm** ở bốn trang lọc, tạo token và chuyển Máy dùng chung một thành phần hiện theo cây. Dưới ô ở trang Máy và Lệnh ghi "Theo nhóm hiện tại của Máy, gồm nhóm con"; ở trang Cảnh báo và Sự kiện ghi "Theo nhóm lúc nhận, gồm nhóm con". Hai trang sau có thêm phần "Nhóm đã xoá" ở cuối.
+**Ô chọn nhóm** ở bốn trang lọc, tạo token và chuyển Máy dùng chung một thành phần hiện theo cây. Dưới ô ở trang Máy và Lệnh ghi "Theo nhóm hiện tại của Máy, gồm nhóm con"; ở trang Cảnh báo và Sự kiện ghi "Theo nhóm lúc nhận, gồm nhóm con". Hai trang sau có thêm phần "Nhóm đã xoá" ở cuối; hai nhóm đã xoá trùng tên (Đ15) thì ghi thêm ngày xoá. Form cấp token không chọn sẵn nhóm nào, vì lựa chọn đầu tiên là nhóm gốc.
+
+**Trang Sự kiện.** Truy vấn đã lưu là câu chữ nên không giữ được nhóm đang lọc; hộp thoại lưu nói rõ điều đó.
 
 **Trang Lệnh.** Lệnh Đã nhận mà đang chờ lịch thì ghi "Đang chờ lần quét theo lịch chạy xong".
 
 **Tên nhóm.** Các trang chỉ có ID nhóm lấy tên từ `GET /agent-groups/tree`. Nhóm đã xoá hiện "Kế toán (đã xoá)". Không có tên (nhóm tạo sau bản sao đã nạp lại, hoặc xoá đã quá 400 ngày) thì hiện ID.
 
-**Tự làm mới.** Trang Nhóm và ngăn chi tiết Máy hỏi lại mỗi 3 giây trong 2 phút sau khi lưu nếu còn Máy đang chờ, rồi 30 giây. Tab ẩn thì ngừng.
+**Tự làm mới.** Trang Nhóm và ngăn chi tiết Máy hỏi lại mỗi 3 giây trong 2 phút sau khi lưu nếu còn Máy đang chờ, rồi 30 giây. Tab ẩn thì ngừng. Ngăn chi tiết không biết lúc lưu, nên tính 2 phút từ lúc nó thấy Máy online đang chờ, và tính lại khi Máy sang nhóm khác.
 
 ## 27. Hành vi khi lỗi của phần policy
 
@@ -2033,7 +2037,7 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 | PostgreSQL của Agent Management dừng | Không lưu, không gửi policy. Agent chạy lịch trên đĩa | 503; lịch quét vẫn chạy trên Máy |
 | Redpanda dừng khi lưu | Đã lưu; phát thông báo hỏng thì ghi log | Agent nhận trong 90 giây |
 | Agent Gateway hoặc Agent Management dừng | Agent dùng bản trên đĩa | Trạng thái Đang chờ cho tới khi mở lại |
-| Agent Management dừng, lọc theo nhóm ở trang Cảnh báo hoặc Sự kiện | API Gateway không bung được cây | 503 và "Chưa đọc được cây nhóm". Không lọc theo nhóm thì trang vẫn chạy |
+| Agent Management dừng, lọc theo nhóm ở trang Cảnh báo hoặc Sự kiện | API Gateway không bung được cây | 503 và "Chưa đọc được cây nhóm". Không lọc theo nhóm thì trang vẫn chạy. Mã lỗi giống mọi 503 khác, nên trang tự đọc lại cây: cây cũng lỗi thì mới nói câu này |
 | Identity & Access dừng | Không kiểm được phiên | Như các trang khác |
 | Alert Management, Event Search, ClickHouse dừng | Không ảnh hưởng nhóm và policy | Chỉ trang tương ứng lỗi |
 | Kiểm toán không ghi được | Không đổi cây, không lưu policy, không chuyển Máy | 503 |

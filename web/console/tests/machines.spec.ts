@@ -1376,3 +1376,173 @@ test("ngăn chi tiết hỏi lại dày khi Máy online đang chờ policy, áp 
   await page.clock.runFor(27_000);
   expect(reads).toBe(2);
 });
+
+const moveDialog = (page: Page) => page.getByRole("dialog", { name: "Chuyển nhóm" });
+const markedBar = (page: Page) => page.getByRole("region", { name: "Máy đã chọn" });
+
+// LLD 9.3 mục 22.4 và 26.
+test("Administrator chuyển Máy bằng bàn phím: thấy lịch của nhóm đích, đủ năm kết quả, danh sách và cây tải lại", async ({ page }) => {
+  const groupTree = await authenticate(page, "administrator");
+  const machines = Array.from({ length: 5 }, (_, index) => numbered(index + 1));
+  let lists = 0;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => { lists++; return route.fulfill({ json: { items: machines, next_cursor: null } }); });
+  await page.route(`**/api/v1/agent-groups/${engineering.group_id}/policy`, (route) => route.fulfill({
+    json: groupPolicy({ value: weekdays, source: { group_id: rootGroup.group_id, name: "Toàn tổ chức", outside_scope: false } }),
+  }));
+  const sent: { body: unknown; csrf: string | undefined }[] = [];
+  await page.route("**/api/v1/machines/move", (route) => {
+    sent.push({ body: route.request().postDataJSON(), csrf: route.request().headers()["x-csrf-token"] });
+    const answer = (index: number, result: string, group_id: string | null, hostname: string | null = machines[index]!.hostname) =>
+      ({ agent_id: machines[index]!.agent_id, hostname, result, group_id });
+    machines[0] = { ...machines[0]!, group_id: engineering.group_id };
+    return route.fulfill({ json: { items: [
+      answer(0, "moved", engineering.group_id), answer(1, "unchanged", engineering.group_id), answer(2, "conflict", warehouse.group_id),
+      answer(3, "ended", accounting.group_id), answer(4, "out_of_scope", null, null),
+    ] } });
+  });
+
+  await page.goto("/machines");
+  await page.getByRole("checkbox", { name: "Chọn mọi Máy đang hiện" }).check();
+  const button = markedBar(page).getByRole("button", { name: "Chuyển nhóm" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  const dialog = moveDialog(page);
+  await expect(dialog.getByText("Đã chọn 5/100")).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { name: /KT-001.*Kế toán/ })).toBeChecked();
+  await expect(dialog.getByText("Sự kiện và cảnh báo cũ vẫn thuộc nhóm cũ.")).toBeVisible();
+  // Escape đóng hộp mà không gửi gì, nút nhận lại tiêu điểm.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  const submit = dialog.getByRole("button", { name: "Chuyển", exact: true });
+  await expect(submit).toBeDisabled(); // Chưa chọn nhóm đích.
+  const target = dialog.getByLabel("Nhóm đích");
+  await expect(target.getByRole("option", { name: /đã xoá/ })).toHaveCount(0);
+  await target.focus();
+  for (let press = 0; press < 4; press++) await page.keyboard.press("ArrowDown");
+  await expect(target).toHaveValue(engineering.group_id);
+  await expect(dialog.getByText("Quét nhanh, thứ Hai–thứ Sáu, 12:30, theo giờ của từng Máy.")).toContainText("Nguồn: Toàn tổ chức.");
+  const before = { lists, trees: groupTree.reads };
+  await submit.press("Enter");
+
+  expect(sent).toEqual([{ csrf: "a".repeat(43), body: {
+    target_group_id: engineering.group_id, machines: Array.from({ length: 5 }, (_, index) => ({ agent_id: numbered(index + 1).agent_id, from_group_id: accounting.group_id })),
+  } }]);
+  await expect(dialog.getByRole("status")).toHaveText("Đã chuyển 1 Máy sang nhóm Kỹ thuật.");
+  // Máy không chuyển được đứng trước.
+  await expect(dialog.getByRole("list", { name: "Kết quả từng Máy" }).getByRole("listitem")).toHaveText([
+    "KT-002: Đã ở nhóm đích từ trước.",
+    "KT-003: Chưa chuyển, vì người khác vừa chuyển Máy này sang nhóm Kế toán kho.",
+    "KT-004: Không chuyển được, vì bản cài này đã kết thúc vòng đời.",
+    "KT-005: Không có Máy này, hoặc Máy ngoài phạm vi của bạn.",
+    "KT-001: Đã chuyển.",
+  ]);
+  await expect(dialog.getByRole("button", { name: "Chuyển", exact: true })).toHaveCount(0);
+  await expect.poll(() => lists).toBe(before.lists + 1);
+  await expect.poll(() => groupTree.reads).toBe(before.trees + 1);
+  await dialog.getByRole("button", { name: "Đóng" }).press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(machineRegion(page).getByRole("row", { name: /KT-001/ })).toContainText("Kỹ thuật");
+  // Chỉ Máy bị người khác chuyển còn được đánh dấu, để xem lại rồi chuyển tiếp với nhóm mới của nó.
+  await expect(markedBar(page)).toContainText("Đã chọn 1 Máy");
+  await expect(page.getByRole("checkbox", { name: /Chọn KT-003/ })).toBeChecked();
+});
+
+test("chuyển Máy gặp lỗi máy chủ thì hộp ở lại, gửi lại đúng nội dung cũ; quá 100 Máy thì chưa cho gửi", async ({ page }) => {
+  await authenticate(page, "administrator");
+  const machines = Array.from({ length: 101 }, (_, index) => numbered(index + 1));
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: machines, next_cursor: null } }));
+  const sent: { target_group_id: string; machines: { agent_id: string }[] }[] = [];
+  await page.route("**/api/v1/machines/move", (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    return sent.length === 1 ? route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } })
+      : route.fulfill({ json: { items: body.machines.map(({ agent_id }: { agent_id: string }, index: number) =>
+        ({ agent_id, hostname: machines[index]!.hostname, result: "unchanged", group_id: engineering.group_id })) } });
+  });
+  await page.goto("/machines");
+  await page.getByRole("checkbox", { name: "Chọn mọi Máy đang hiện" }).check();
+  await markedBar(page).getByRole("button", { name: "Chuyển nhóm" }).click();
+  const dialog = moveDialog(page);
+  await dialog.getByLabel("Nhóm đích").selectOption(engineering.group_id);
+  await expect(dialog.getByText("Chưa đặt lịch. Máy sẽ không quét theo lịch.")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveText("Mỗi lần chuyển tối đa 100 Máy. Hãy bỏ bớt.");
+  await expect(dialog.getByRole("button", { name: "Chuyển", exact: true })).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /KT-101/ }).uncheck();
+  await dialog.getByRole("button", { name: "Chuyển", exact: true }).click();
+
+  const alert = dialog.getByRole("alert");
+  await expect(alert).toHaveText("Chưa biết Máy đã được chuyển hay chưa. Bấm Thử lại được: Máy đã ở nhóm đích thì giữ nguyên.");
+  await dialog.getByRole("button", { name: "Thử lại", exact: true }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Không có Máy nào được chuyển.");
+  expect(sent[1]).toEqual(sent[0]);
+  expect(sent[0]!.machines).toHaveLength(100);
+  await dialog.getByRole("button", { name: "Đóng" }).click();
+  await expect(markedBar(page)).toContainText("Đã chọn 1 Máy"); // KT-101 chưa gửi nên còn được đánh dấu.
+});
+
+test("không đọc được lịch của nhóm đích thì chưa cho chuyển; nhóm đích vừa bị xoá thì nói rõ", async ({ page }) => {
+  await authenticate(page, "administrator");
+  let policyDown = true;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [numbered(1)], next_cursor: null } }));
+  await page.route("**/api/v1/agent-groups/*/policy", (route) => policyDown
+    ? route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } }) : route.fulfill({ json: groupPolicy() }));
+  await page.route("**/api/v1/machines/move", (route) => route.fulfill({ status: 404, json: { code: "NOT_FOUND" } }));
+  await page.goto("/machines");
+  await page.getByRole("checkbox", { name: /Chọn KT-001/ }).check();
+  await markedBar(page).getByRole("button", { name: "Chuyển nhóm" }).click();
+  const dialog = moveDialog(page);
+  await dialog.getByLabel("Nhóm đích").selectOption(engineering.group_id);
+  await expect(dialog.getByRole("alert")).toContainText("Chưa đọc được lịch của nhóm.");
+  await expect(dialog.getByRole("button", { name: "Chuyển", exact: true })).toBeDisabled();
+  policyDown = false;
+  await dialog.getByRole("button", { name: "Thử lại lịch của nhóm" }).click();
+  await dialog.getByRole("button", { name: "Chuyển", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Nhóm đích không còn. Hãy chọn nhóm khác.");
+});
+
+// Đ12 và mục 25: chỉ Administrator có machines.move.
+for (const role of ["soc_analyst", "read_only"] as const) test(`${role} không thấy nút Chuyển nhóm`, async ({ page }) => {
+  await authenticate(page, role);
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [numbered(1)], next_cursor: null } }));
+  await page.goto("/machines");
+  await expect(page.getByRole("button", { name: /KT-001 · ID Máy/ })).toBeVisible();
+  if (role === "soc_analyst") {
+    await page.getByRole("checkbox", { name: /Chọn KT-001/ }).check();
+    await expect(markedBar(page).getByRole("button", { name: "Quét ngay" })).toBeVisible();
+  } else await expect(page.getByRole("checkbox", { name: /Chọn/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Chuyển nhóm" })).toHaveCount(0);
+});
+
+// LLD 9.3 mục 22.4: lần duyệt đầu sau khi chuyển nhóm bị trả lại, hồ sơ được cập nhật rồi duyệt lại được.
+test("duyệt cài lại khi Máy vừa được chuyển nhóm: báo nhóm mới, tải lại hồ sơ, lần sau duyệt được", async ({ page }) => {
+  await authenticate(page, "administrator");
+  let item = pendingRequest(first, second.agent_version);
+  let approvals = 0;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [first], next_cursor: null } }));
+  await page.route(`**/api/v1/machines/${first.machine_id}`, (route) => route.fulfill({ json: detail(first, "1a2b") }));
+  await page.route(/\/api\/v1\/enrollment-requests(?:\?|$)/, (route) => route.fulfill({ json: { items: approvals > 1 ? [] : [item], next_cursor: null } }));
+  await page.route(`**/api/v1/enrollment-requests/${item.request_id}/approve`, (route) => {
+    approvals++;
+    if (approvals === 1) {
+      item = { ...item, previous: { ...item.previous, group: engineering } };
+      return route.fulfill({ status: 409, json: { code: "APPROVAL_GROUP_CHANGED" } });
+    }
+    return route.fulfill({ json: { ...item, status: "approved", issued_agent_id: second.agent_id } });
+  });
+  await page.goto("/machines");
+  await page.getByRole("button", { name: "Chờ xác nhận", exact: true }).click();
+  const request = page.getByRole("article");
+  await request.getByRole("button", { name: "Duyệt thay thế" }).click();
+  await request.getByRole("button", { name: "Xác nhận thay thế" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Máy vừa được chuyển sang nhóm Kỹ thuật. Kiểm lại rồi duyệt.");
+  await expect(request.getByText("Kỹ thuật", { exact: true })).toBeVisible();
+  // Phải bấm lại từ đầu: lần xác nhận cũ dựa trên nhóm cũ.
+  await expect(request.getByRole("button", { name: "Xác nhận thay thế" })).toHaveCount(0);
+  await request.getByRole("button", { name: "Duyệt thay thế" }).click();
+  await request.getByRole("button", { name: "Xác nhận thay thế" }).click();
+  await expect(page.getByRole("button", { name: "Danh sách Máy", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(approvals).toBe(2);
+});
