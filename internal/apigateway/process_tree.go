@@ -32,6 +32,7 @@ type processNodeJSON struct {
 	UserName     string  `json:"user_name"`      // Tài khoản chạy.
 	EventID      string  `json:"event_id"`       // Sự kiện khởi chạy; rỗng khi không có.
 	EventTime    *string `json:"event_time"`     // Giờ phát sinh của sự kiện khởi chạy.
+	Blocked      bool    `json:"blocked"`        // Chặn ứng dụng không cho chạy: tiến trình chưa bao giờ chạy.
 }
 
 // getProcessTree kiểm event_id, event_time rồi xin ảnh chụp phạm vi chặn và gọi Event Search.
@@ -69,7 +70,7 @@ func (g *gateway) getProcessTree(w http.ResponseWriter, r *http.Request, session
 			NodeID: node.GetNodeId(), ParentNodeID: node.GetParentNodeId(), ParentLink: link, PID: node.GetPid(),
 			StartedAt: stamp(node.GetStartedAt()), EndedAt: stamp(node.GetEndedAt()),
 			Name: node.GetName(), Path: node.GetPath(), CmdLine: node.GetCmdLine(), UserName: node.GetUserName(),
-			EventID: node.GetEventId(), EventTime: stamp(node.GetEventTime()),
+			EventID: node.GetEventId(), EventTime: stamp(node.GetEventTime()), Blocked: node.GetBlocked(),
 		})
 	}
 	writeJSON(w, http.StatusOK, struct {

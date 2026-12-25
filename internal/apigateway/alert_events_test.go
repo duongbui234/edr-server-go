@@ -120,11 +120,11 @@ func TestAlertEventsSayWhetherEachCanBeRead(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"items":[
 		{"event_id":"`+readableID+`","agent_id":"`+sourceAgent+`","time":"2026-12-23T02:00:00.000Z","expires_at":"2026-12-30T02:00:00.000Z",
-		 "disposition_id":3,"state":"readable","event":`+eventJSONOf(readableID)+`},
+		 "disposition_id":3,"state":"readable","quarantine_item_id":null,"event":`+eventJSONOf(readableID)+`},
 		{"event_id":"`+expiredID+`","agent_id":"`+sourceAgent+`","time":"2026-12-23T02:00:00.000Z","expires_at":"2026-12-23T02:00:00.000Z",
-		 "disposition_id":null,"state":"expired","event":null},
+		 "disposition_id":null,"state":"expired","quarantine_item_id":null,"event":null},
 		{"event_id":"`+unreadableID+`","agent_id":"`+sourceAgent+`","time":"2026-12-23T02:00:00.000Z","expires_at":"2026-12-23T04:00:00.000Z",
-		 "disposition_id":null,"state":"unreadable","event":null}]}`, w.Body.String())
+		 "disposition_id":null,"state":"unreadable","quarantine_item_id":null,"event":null}]}`, w.Body.String())
 	require.Equal(t, sampleID, client.get.GetAlertId(), "kiểm phạm vi cảnh báo trước khi đọc kho")
 	refs := store.last.GetRefs().GetItems()
 	require.Len(t, refs, 3)
@@ -155,6 +155,33 @@ func TestAlertEventsSayWhetherEachCanBeRead(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, get("/api/v1/alerts/"+sampleID+"/events?limit=1").Code)
 }
 
+// TestAlertEventsCarryTheQuarantineItem: sự kiện mẫu có tệp bị cách ly mang mã mục, ở cả hai tuyến, để trang cảnh
+// báo mở được hộp khôi phục (LLD 9.4 mục 8.4, 10). Mã do Agent gửi mà sai khuôn thì coi như không có: Agent
+// Management đã bỏ mục đó, nên nút khôi phục chỉ dẫn tới lỗi.
+func TestAlertEventsCarryTheQuarantineItem(t *testing.T) {
+	at := time.Date(2026, 12, 23, 2, 0, 0, 0, time.UTC)
+	for name, tt := range map[string]struct{ stored, want string }{
+		"có mã":                  {sampleItem, `"quarantine_item_id":"` + sampleItem + `"`},
+		"không có":               {"", `"quarantine_item_id":null`},
+		"mã 129 ký tự":           {strings.Repeat("a", 129), `"quarantine_item_id":null`},
+		"mã có ký tự xuống dòng": {"a\nb", `"quarantine_item_id":null`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := storeItem(readableID, at)
+			item.ClassUid, item.QuarantineItemId = 2004, tt.stored
+			client := &alertClient{detail: &alertsv1.GetAlertResponse{Alert: sampleAlert, Events: []*alertsv1.AlertEvent{
+				{EventId: readableID, AgentId: sourceAgent, Time: timestamppb.New(at), ExpiresAt: timestamppb.New(at.Add(time.Hour))}}}}
+			book := &matchBook{response: &dev1.ListMatchesResponse{Matches: []*dev1.Match{{EventId: readableID, AgentId: sourceAgent, EventTime: timestamppb.New(at)}}}}
+			get := sourceGateway(t, client, &sourceStore{items: []*es.EventItem{item}}, book)
+			for _, route := range []string{"/events", "/matches"} {
+				w := get("/api/v1/alerts/" + sampleID + route)
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				require.Contains(t, w.Body.String(), tt.want, route)
+			}
+		})
+	}
+}
+
 // TestAlertMatchesPageOverEveryEvent: "Xem tất cả" lấy một trang từ sổ khớp rồi
 // đọc nội dung cùng cách.
 func TestAlertMatchesPageOverEveryEvent(t *testing.T) {
@@ -175,9 +202,9 @@ func TestAlertMatchesPageOverEveryEvent(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"items":[
 		{"event_id":"`+readableID+`","agent_id":"`+sourceAgent+`","time":"2026-12-23T02:00:00.000Z","expires_at":"2026-12-30T02:00:00.000Z",
-		 "disposition_id":null,"state":"readable","event":`+eventJSONOf(readableID)+`},
+		 "disposition_id":null,"state":"readable","quarantine_item_id":null,"event":`+eventJSONOf(readableID)+`},
 		{"event_id":"`+expiredID+`","agent_id":"`+sourceAgent+`","time":"2026-12-23T02:00:00.000Z","expires_at":"2026-12-23T03:00:00.000Z",
-		 "disposition_id":null,"state":"expired","event":null}],"next_cursor":"trang-2"}`, w.Body.String())
+		 "disposition_id":null,"state":"expired","quarantine_item_id":null,"event":null}],"next_cursor":"trang-2"}`, w.Body.String())
 	require.Equal(t, sampleID, client.get.GetAlertId())
 	require.Equal(t, sampleID, book.last.GetAlertId())
 	require.EqualValues(t, 50, book.last.GetLimit())

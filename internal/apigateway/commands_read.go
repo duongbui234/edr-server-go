@@ -13,12 +13,12 @@ import (
 	auth "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 )
 
-// commandJSON là một lệnh trong danh sách và chi tiết (LLD 9.3 mục 6.5). Giá trị vắng là null.
+// commandJSON là một lệnh trong danh sách và chi tiết (LLD 9.3 mục 6.5, 9.4 mục 8.4). Giá trị vắng là null.
 type commandJSON struct {
 	CommandID       string     `json:"command_id"`        // Mã lệnh.
 	BatchID         string     `json:"batch_id"`          // Đợt lệnh: các lệnh tạo trong một yêu cầu.
-	Kind            string     `json:"kind"`              // scan.
-	ScanMode        string     `json:"scan_mode"`         // quick hoặc full.
+	Kind            string     `json:"kind"`              // scan hoặc restore.
+	ScanMode        *string    `json:"scan_mode"`         // quick hoặc full; null với lệnh khôi phục.
 	State           string     `json:"state"`             // Một trong mười trạng thái; Console đổi sang nhãn.
 	AgentID         string     `json:"agent_id"`          // Bản cài nhận lệnh.
 	MachineID       string     `json:"machine_id"`        // Máy của bản cài.
@@ -41,12 +41,33 @@ type commandJSON struct {
 	CancelReason    *string    `json:"cancel_reason"`     // Vì sao bị huỷ.
 	CancelledByName *string    `json:"cancelled_by_name"` // Người huỷ; null khi hệ thống tự huỷ.
 	AlertID         *string    `json:"alert_id"`          // Cảnh báo dẫn tới lệnh, 64 ký tự hex.
+
+	Restore *restoreTargetJSON `json:"restore"` // Tệp của lệnh khôi phục; null với lệnh quét.
+}
+
+// restoreTargetJSON là tệp mà một lệnh khôi phục đưa về chỗ cũ. Tên và đường dẫn do Agent gửi, chỉ hiện như chữ thường.
+type restoreTargetJSON struct {
+	ItemID   string  `json:"item_id"`   // Mục trong khu cách ly.
+	FileName string  `json:"file_name"` // Tên tệp lúc tạo lệnh.
+	Path     *string `json:"path"`      // Chỗ cũ; null khi không biết.
+	SHA256   *string `json:"sha256"`    // Nội dung tệp, 64 ký tự hex thường.
 }
 
 // publicCommand chuyển một lệnh từ RPC sang JSON, dùng chung cho danh sách, chi tiết và huỷ.
 func publicCommand(c *am.AgentCommand) commandJSON {
+	// Hai trường này loại trừ nhau: kiểu quét chỉ có nghĩa với lệnh quét, tệp chỉ có ở lệnh khôi phục.
+	var mode *string
+	var restore *restoreTargetJSON
+	if c.GetKind() != contract.CommandKindRestore {
+		mode = optionalMachineText(c.GetScanMode())
+	} else if target := c.GetRestore(); target != nil {
+		restore = &restoreTargetJSON{
+			ItemID: target.GetItemId(), FileName: target.GetFileName(),
+			Path: optionalMachineText(target.GetPath()), SHA256: optionalMachineText(hex.EncodeToString(target.GetSha256())),
+		}
+	}
 	return commandJSON{
-		CommandID: c.GetCommandId(), BatchID: c.GetBatchId(), Kind: c.GetKind(), ScanMode: c.GetScanMode(), State: c.GetState(),
+		CommandID: c.GetCommandId(), BatchID: c.GetBatchId(), Kind: c.GetKind(), ScanMode: mode, Restore: restore, State: c.GetState(),
 		AgentID: c.GetAgentId(), MachineID: c.GetMachineId(), Hostname: optionalMachineText(c.GetHostname()), GroupID: c.GetGroupId(),
 		CreatedByName: c.GetCreatedByName(), CreatedAt: optionalTime(c.GetCreatedAt()), ExpiresAt: optionalTime(c.GetExpiresAt()),
 		SentAt: optionalTime(c.GetSentAt()), ReceivedAt: optionalTime(c.GetReceivedAt()),
@@ -91,14 +112,15 @@ func (g *gateway) listCommands(w http.ResponseWriter, r *http.Request, session *
 //   - limit: 1 tới MaxAdminLimit; thiếu thì Agent Management dùng mặc định.
 //   - cursor: mốc của trang trước, chuyển nguyên vẹn.
 //
-// Trả false khi có tham số lạ, lặp, rỗng hoặc sai giá trị.
+// Yêu cầu luôn hỏi đủ hai loại lệnh: để trống kinds thì Agent Management chỉ trả lệnh quét, vì nó tưởng đang nói với
+// API Gateway bản cũ (LLD 9.4 mục 8.3). Trả false khi có tham số lạ, lặp, rỗng hoặc sai giá trị.
 func commandListQuery(r *http.Request) (*am.ListCommandsRequest, bool) {
 	query, ok := singleValues(r, "machine_id", "group_id", "states", "created_by_name", "created_from", "created_to",
 		"batch_id", "alert_id", "limit", "cursor")
 	if !ok {
 		return nil, false
 	}
-	in := &am.ListCommandsRequest{}
+	in := &am.ListCommandsRequest{Kinds: []string{contract.CommandKindScan, contract.CommandKindRestore}}
 	for name := range query {
 		value, ok := query.Get(name), true
 		switch name {
