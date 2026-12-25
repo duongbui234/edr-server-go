@@ -8,7 +8,7 @@
 
 - [x] Bốn trang cho cùng nghĩa của bộ lọc. Bộ lọc hiện nhóm theo cây.
 - [x] Trang Sự kiện có ô lọc theo nhóm, áp cho cả danh sách, đếm và xuất tệp. Tệp xuất chỉ có nhóm đã chọn và nhóm con; trang Tệp xuất ghi tên nhóm đã chọn.
-- [x] Nhóm con xoá trong 400 ngày gần nhất vẫn được tính, nên sự kiện và cảnh báo cũ của nó tìm được qua nhóm cha.
+- [x] Nhóm con xoá trong 460 ngày gần nhất vẫn được tính, nên sự kiện và cảnh báo cũ của nó tìm được qua nhóm cha.
 - [x] Cây đổi giữa hai trang kết quả thì **Tải thêm** vẫn chạy. Lọc với 2.000 nhóm vẫn ra kết quả.
 - [x] Sự kiện và cảnh báo lọc theo nhóm lúc nhận; Máy và Lệnh lọc theo nhóm hiện tại. Console nói rõ điều này.
 - [x] Lọc theo nhóm cha không cho SOC Analyst thấy thêm nhóm con ngoài phạm vi của mình.

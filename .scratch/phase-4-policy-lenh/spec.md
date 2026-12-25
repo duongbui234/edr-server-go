@@ -189,7 +189,7 @@ Phase 4 giao theo bốn đợt, mỗi đợt dùng được ngay (Q33):
 
 ### Nhóm và policy
 
-- Một nhóm gốc "Toàn tổ chức", không xoá, không dời. Cây tối đa 5 tầng tính cả nhóm gốc. Migration đặt nhóm phẳng hiện có dưới nhóm gốc, với policy trống (Q3, Q31). Tối đa 1.000 nhóm đang dùng, 2.000 nếu tính cả nhóm xoá trong 400 ngày gần nhất (LLD 9.3 Đ18).
+- Một nhóm gốc "Toàn tổ chức", không xoá, không dời. Cây tối đa 5 tầng tính cả nhóm gốc. Migration đặt nhóm phẳng hiện có dưới nhóm gốc, với policy trống (Q3, Q31). Tối đa 1.000 nhóm đang dùng, 2.000 nếu tính cả nhóm xoá trong 460 ngày gần nhất (LLD 9.3 Đ18).
 - Tên nhóm là duy nhất trong cả cây. Xoá nhóm rồi thì tên dùng lại được (LLD 9.3 Đ15).
 - Policy gồm ba mục độc lập: lịch quét, loại trừ quét, chặn ứng dụng. Mỗi nhóm chỉ lưu phần của mình.
 - **Policy đích** tính từ nhóm gốc xuống nhóm của Máy: lịch quét lấy giá trị của nhóm gần Máy nhất; hai danh sách thì cộng dồn. Gặp mục đã khoá thì các nhóm bên dưới không đóng góp vào mục đó (Q15). Phiên bản của policy đích là chuỗi băm của nội dung, không phải số đếm. Agent báo lại đúng chuỗi đó; khác thì server gửi lại (LLD 9.3 Đ11).
@@ -202,7 +202,7 @@ Phase 4 giao theo bốn đợt, mỗi đợt dùng được ngay (Q33):
 - Chuyển tối đa 100 Máy một lần, kết quả trả theo từng Máy. Máy đang có yêu cầu cài lại chờ duyệt thì lần duyệt đầu báo Máy vừa đổi nhóm, duyệt lại là được; từ chối được ngay (LLD 9.3 mục 22.4).
 - Agent báo phiên bản đang áp và lỗi theo từng mục. Trạng thái áp dụng suy từ so sánh policy đích với policy đã áp dụng (Q18). Mục lỗi được gửi lại sau 1 giờ hoặc ở phiên sau. Mất một báo cáo thì hiện Đang chờ và server gửi lại, không lúc nào ghi Đã áp dụng sai.
 - Lọc theo nhóm cha bung thành danh sách nhóm con trước khi hỏi các service khác, nên Event Search và Alert Management vẫn lọc theo nhóm Máy lúc nhận (Q19). Alert Management đã lọc được theo một nhóm. Trang Sự kiện chưa có ô lọc này, nên Đợt 2 thêm mới, gồm cả đếm và xuất tệp (LLD 9.3 mục 23.4).
-- Nhóm đã xoá giữ lại ID và tên để hiện dữ liệu cũ (Q17), và vẫn nằm trong kết quả lọc theo nhóm cha trong 400 ngày.
+- Nhóm đã xoá giữ lại ID và tên để hiện dữ liệu cũ (Q17), và vẫn nằm trong kết quả lọc theo nhóm cha trong 460 ngày.
 - Được cấp phạm vi một nhóm không có nghĩa là được cấp nhóm con của nó. Lọc theo nhóm cha chỉ gồm những nhóm con mà người xem được cấp (LLD 9.3 Đ13).
 - Server kiểm loại trừ quét và chặn ứng dụng lúc lưu: đúng dạng đường dẫn Windows tuyệt đối, không ký tự đại diện, không phải gốc ổ đĩa, có ghi chú, tổng không quá 500 mục cho mỗi Máy (Q26).
 

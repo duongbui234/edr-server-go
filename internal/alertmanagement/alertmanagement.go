@@ -22,7 +22,6 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
-	agents "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
@@ -44,10 +43,11 @@ const (
 	// khoảng 8 ngày. Hạn lưu ngắn hơn thì đọc lại topic sẽ dựng lại cảnh báo đã
 	// xoá thành cảnh báo mới (06.19 mục 12).
 	minRetention = 240 * time.Hour
-	// maxRetention là hạn lưu dài nhất được nhận. Agent Management chỉ nhớ nhóm đã
-	// xoá trong ngần ấy thời gian; giữ cảnh báo lâu hơn thì lọc theo nhóm cha sẽ
-	// thiếu cảnh báo của nhóm con đã xoá mà không báo gì (LLD 9.3 mục 28, việc mở 7).
-	maxRetention = agents.DeletedGroupMemory
+	// maxRetention là hạn lưu dài nhất được nhận. Agent Management nhớ nhóm đã xoá 460
+	// ngày, và cảnh báo có thể sinh ra tới 90 ngày sau khi nhóm bị xoá (quét lại luật trên
+	// sự kiện cũ). Giữ cảnh báo quá lâu thì lọc theo nhóm cha thiếu cảnh báo của nhóm con
+	// đã xoá mà không báo gì (LLD 9.3 mục 28).
+	maxRetention = 400 * 24 * time.Hour
 	// purgeInterval là khoảng cách giữa hai lần xoá theo hạn.
 	purgeInterval = time.Hour
 )
@@ -94,7 +94,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		return fmt.Errorf("EDR_ALERT_MANAGEMENT_RETENTION phải từ %v trở lên, đang là %v", minRetention, cfg.Retention)
 	}
 	if cfg.Retention > maxRetention {
-		return fmt.Errorf("EDR_ALERT_MANAGEMENT_RETENTION không được quá %v (%d ngày), đang là %v: cây nhóm chỉ nhớ nhóm đã xoá trong ngần ấy ngày",
+		return fmt.Errorf("EDR_ALERT_MANAGEMENT_RETENTION không được quá %v (%d ngày), đang là %v: giữ lâu hơn thì lọc theo nhóm cha thiếu cảnh báo của nhóm con đã xoá",
 			maxRetention, int(maxRetention.Hours()/24), cfg.Retention)
 	}
 	identity, err := mtls.Load(cfg.InternalCAFile, cfg.InternalCertFile, cfg.InternalKeyFile, Name)

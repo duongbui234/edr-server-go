@@ -126,8 +126,8 @@ func TestConsoleFiltersAlertsByParentGroup(t *testing.T) {
 	tree := startInventory(t)
 	tree.group(t, groupA, root, 0)
 	tree.group(t, child, groupA, 0)
-	tree.group(t, deleted, child, 399)
-	tree.group(t, forgotten, groupA, 401)
+	tree.group(t, deleted, child, 459)
+	tree.group(t, forgotten, groupA, 461)
 	tree.group(t, sibling, root, 0) // lost cố ý không có trong cây: nhóm mất sau khi khôi phục database.
 	c := l.startConsole(t, tree)
 	admin := c.login(t, "primary", "permanent-password")

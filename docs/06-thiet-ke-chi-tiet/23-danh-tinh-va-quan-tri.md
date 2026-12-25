@@ -299,7 +299,7 @@ Mã lỗi mới: `COMMAND_TOO_MANY_TARGETS` (400); `COMMAND_BATCH_CONFLICT`, `CO
 
 | Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn | Ticket |
 | --- | --- | --- | --- |
-| `GET /agent-groups/tree` | `groups.read` | Cây nhóm trong phạm vi, số Máy theo trạng thái áp dụng, và tên các nhóm xoá trong 400 ngày gần nhất. Tối đa 2.000 nhóm. | 14, 18 |
+| `GET /agent-groups/tree` | `groups.read` | Cây nhóm trong phạm vi, số Máy theo trạng thái áp dụng, và tên các nhóm xoá trong 460 ngày gần nhất. Tối đa 2.000 nhóm. | 14, 18 |
 | `POST /agent-groups` | `groups.write` | Như hiện nay, thêm `parent_id` tuỳ chọn; bỏ trống là nhóm gốc. | 14 |
 | `POST /agent-groups/{group_id}/rename` | `groups.write` | Đổi tên, trả nhóm sau khi đổi. Mang `expected_revision`. | 14 |
 | `POST /agent-groups/{group_id}/move` | `groups.write` | Dời cả nhánh, trả nhóm và `impact`. `dry_run` thì chỉ tính ảnh hưởng. | 21 |

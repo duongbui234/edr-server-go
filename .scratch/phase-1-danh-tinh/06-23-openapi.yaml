@@ -291,7 +291,7 @@ paths:
       - name: group_id
         in: query
         description: >-
-          Nhóm lúc nhận sự kiện, gồm mọi nhóm bên dưới trong phạm vi, kể cả nhóm xoá trong 400 ngày gần nhất. Nhóm ngoài
+          Nhóm lúc nhận sự kiện, gồm mọi nhóm bên dưới trong phạm vi, kể cả nhóm xoá trong 460 ngày gần nhất. Nhóm ngoài
           phạm vi thì 403; không hỏi được cây nhóm thì 503. Khác UUID toàn số 0.
         schema: {type: string, format: uuid}
       - name: machine_id
@@ -1526,7 +1526,7 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: GROUP_NAME_CONFLICT; GROUP_TOO_DEEP khi quá 5 tầng; GROUP_LIMIT khi chạm 1.000 nhóm đang dùng, hoặc 2.000 nếu tính
-            cả nhóm xoá trong 400 ngày.
+            cả nhóm xoá trong 460 ngày.
           content:
             application/json:
               schema:
@@ -3303,7 +3303,7 @@ components:
                 has_own_policy: {type: boolean, description: Nhóm có giá trị riêng hoặc đang khoá.}
         deleted:
           type: array
-          description: Nhóm xoá trong 400 ngày gần nhất, để dữ liệu cũ còn tên.
+          description: Nhóm xoá trong 460 ngày gần nhất, để dữ liệu cũ còn tên.
           items:
             type: object
             required: [group_id, name, deleted_at]

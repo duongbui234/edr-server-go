@@ -64,7 +64,7 @@ func moveFilterGroup(t *testing.T, group, parent string) {
 }
 
 // TestResolveGroupFilter: chọn một nhóm là chọn nhóm đó và mọi nhóm bên dưới trong phạm vi người xem, kể cả
-// nhóm xoá trong 400 ngày gần nhất; nhóm gốc là không lọc (LLD 9.3 mục 23.4).
+// nhóm xoá trong 460 ngày gần nhất; nhóm gốc là không lọc (LLD 9.3 mục 23.4).
 func TestResolveGroupFilter(t *testing.T) {
 	t.Parallel()
 	client := agentPolicyClient(t, startLab(t))
@@ -72,8 +72,8 @@ func TestResolveGroupFilter(t *testing.T) {
 	parent := filterGroup(t, root, 0)
 	child := filterGroup(t, parent, 0)
 	grandchild := filterGroup(t, child, 0)
-	deleted := filterGroup(t, parent, 399)
-	forgotten := filterGroup(t, parent, 401)
+	deleted := filterGroup(t, parent, 459)
+	forgotten := filterGroup(t, parent, 461)
 	sibling := filterGroup(t, root, 0)
 	// Hai nhóm trỏ vòng vào nhau: dữ liệu hỏng mà ràng buộc của bảng không chặn. Đánh dấu đã xoá để các bài
 	// khác đọc cây đang dùng không gặp phải.
@@ -184,8 +184,8 @@ func TestConsoleFiltersEventsByGroup(t *testing.T) {
 	l := startLab(t)
 	parent := filterGroup(t, contract.RootGroupID, 0)
 	child := filterGroup(t, parent, 0)
-	deleted := filterGroup(t, child, 399)
-	forgotten := filterGroup(t, parent, 401)
+	deleted := filterGroup(t, child, 459)
+	forgotten := filterGroup(t, parent, 461)
 	names := map[string]string{} // event_id sang tên nhóm của sự kiện.
 	for i, group := range []struct{ id, name string }{{parent, "cha"}, {child, "con"}, {deleted, "vừa xoá"}, {forgotten, "xoá lâu"}, {uuid.NewString(), "đã mất"}} {
 		row := store.at(t, time.Duration(i+1)*time.Minute, group.name, func(r *scanRow) { r.GroupID = group.id })

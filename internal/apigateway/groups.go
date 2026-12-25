@@ -19,7 +19,7 @@ import (
 // groupTreeJSON là phản hồi của GET /agent-groups/tree (LLD 9.3 mục 23.3).
 type groupTreeJSON struct {
 	Groups  []groupNodeJSON    `json:"groups"`  // Nhóm đang dùng trong phạm vi người xem.
-	Deleted []deletedGroupJSON `json:"deleted"` // Nhóm xoá trong 400 ngày, để dữ liệu cũ còn tên.
+	Deleted []deletedGroupJSON `json:"deleted"` // Nhóm xoá trong 460 ngày, để dữ liệu cũ còn tên.
 }
 
 // groupNodeJSON là một nhóm trên cây. Các số chỉ đếm Máy nằm thẳng trong nhóm; Console tự cộng nhóm con.

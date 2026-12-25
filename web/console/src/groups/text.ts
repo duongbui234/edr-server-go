@@ -96,7 +96,7 @@ const refusals: Readonly<Record<string, string>> = {
   GROUP_CHANGED: "Nhóm vừa được người khác đổi tên hoặc dời.",
   GROUP_TOO_DEEP: "Cây nhóm chỉ có tối đa 5 tầng, tính cả nhóm gốc.",
   GROUP_CYCLE: "Không dời được nhóm vào chính nhánh của nó.",
-  GROUP_LIMIT: "Đã chạm số nhóm tối đa: 1.000 nhóm đang dùng, hoặc 2.000 nhóm tính cả nhóm xoá trong 400 ngày gần nhất.",
+  GROUP_LIMIT: "Đã chạm số nhóm tối đa: 1.000 nhóm đang dùng, hoặc 2.000 nhóm tính cả nhóm xoá trong 460 ngày gần nhất.",
   GROUP_ROOT_FIXED: "Không đổi tên, dời hay xoá được nhóm gốc.",
   GROUP_NOT_EMPTY: "Nhóm còn Máy, nhóm con hoặc token còn hiệu lực.",
   POLICY_SECTION_LOCKED: "Nhóm phía trên đang khoá lịch quét.",

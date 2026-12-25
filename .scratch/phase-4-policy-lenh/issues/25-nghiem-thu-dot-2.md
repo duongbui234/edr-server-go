@@ -39,7 +39,7 @@ Mọi bước của `make check` đạt trên CI của PR #20, commit `5f9e48c` 
 
 Để lại, chưa sửa:
 
-1. Nhóm đã xoá được nhớ 400 ngày mà cảnh báo có thể sống tới ngày 455: chờ người dùng chốt, LLD 9.3 việc mở 7.
+1. Nhóm đã xoá được nhớ 400 ngày mà cảnh báo có thể sống tới ngày 455. **Đã sửa**: người dùng chốt 460 ngày (26/12/2026), LLD 9.3 việc mở 7.
 2. Nút Quay lại của trình duyệt không hỏi khi đang sửa dở lịch. Chặn được thì phải đổi sang data router của React Router.
 3. Hai nút **Thử lại** (một phiên bản trong lịch sử, lịch của nhóm ở trang Máy) làm mất tiêu điểm bàn phím sau khi bấm.
 4. Khoá nhóm lớn vẫn ghi một câu kiểm toán cho mỗi nhóm mất giá trị; phần còn lại đã ghi theo lô.

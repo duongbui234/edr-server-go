@@ -78,7 +78,7 @@ func TestGroupTreeCountsMachinesByPolicyState(t *testing.T) {
 }
 
 // TestGroupTreeFollowsTheViewersScope: phạm vi nhóm không tự gồm nhóm con (Đ13). Nhóm cha ngoài phạm vi
-// thì được thay bằng nhóm gần nhất thấy được, và nhóm đã xoá chỉ hiện trong 400 ngày.
+// thì được thay bằng nhóm gần nhất thấy được, và nhóm đã xoá chỉ hiện trong 460 ngày.
 func TestGroupTreeFollowsTheViewersScope(t *testing.T) {
 	t.Parallel()
 	l := startGroupTreeLab(t)
@@ -88,8 +88,8 @@ func TestGroupTreeFollowsTheViewersScope(t *testing.T) {
 	for _, id := range []string{recent, old, hidden} {
 		require.NoError(t, l.remove(admin, id, 1))
 	}
-	l.exec(`UPDATE agent_group SET deleted_at = now() - interval '399 days' WHERE group_id = $1`, recent)
-	l.exec(`UPDATE agent_group SET deleted_at = now() - interval '401 days' WHERE group_id = $1`, old)
+	l.exec(`UPDATE agent_group SET deleted_at = now() - interval '459 days' WHERE group_id = $1`, recent)
+	l.exec(`UPDATE agent_group SET deleted_at = now() - interval '461 days' WHERE group_id = $1`, old)
 
 	nodes, deleted := l.tree(commandActor("soc_analyst", ids[0], ids[2], recent, old))
 	require.Len(t, nodes, 2)
@@ -167,7 +167,7 @@ func TestCreateGroupKeepsEvidence(t *testing.T) {
 	}
 }
 
-// TestGroupLimits: chạm 1.000 nhóm đang dùng, hoặc 2.000 nhóm tính cả nhóm xoá trong 400 ngày, thì không
+// TestGroupLimits: chạm 1.000 nhóm đang dùng, hoặc 2.000 nhóm tính cả nhóm xoá trong 460 ngày, thì không
 // tạo được nhóm mới; nhóm xoá lâu hơn thôi tính (Đ18).
 func TestGroupLimits(t *testing.T) {
 	t.Parallel()
@@ -182,7 +182,7 @@ func TestGroupLimits(t *testing.T) {
 		_, err := l.admin.CreateAgentGroup(t.Context(), &am.CreateAgentGroupRequest{Actor: commandActor("administrator"), Name: name})
 		return err
 	}
-	l.exec(`INSERT INTO agent_group (group_id, name, deleted_at) SELECT gen_random_uuid(), 'cũ', now() - interval '401 days' FROM generate_series(1, 5)`)
+	l.exec(`INSERT INTO agent_group (group_id, name, deleted_at) SELECT gen_random_uuid(), 'cũ', now() - interval '461 days' FROM generate_series(1, 5)`)
 	l.exec(`WITH new AS (INSERT INTO agent_group (group_id, name) SELECT gen_random_uuid(), 'đầy ' || n FROM generate_series(1, 998) n RETURNING group_id)
 		INSERT INTO agent_group_policy_target (group_id, section, content) SELECT group_id, 'scan_schedule', '' FROM new`)
 	require.NoError(t, create("thứ 1.000")) // Nhóm gốc cũng tính.
@@ -197,7 +197,7 @@ func TestGroupLimits(t *testing.T) {
 	require.NoError(t, l.remove(commandActor("administrator"), id, 1))
 	fill(1000, "10 days") // 999 đang dùng + 1.001 vừa xoá.
 	requireCommandError(t, create("quá 2.000"), codes.FailedPrecondition, "GROUP_LIMIT")
-	l.exec(`UPDATE agent_group SET deleted_at = now() - interval '401 days' WHERE group_id = $1`, id)
+	l.exec(`UPDATE agent_group SET deleted_at = now() - interval '461 days' WHERE group_id = $1`, id)
 	require.NoError(t, create("có chỗ lại"))
 	_, deleted := l.tree(commandActor("administrator"))
 	require.Len(t, deleted, 1000)

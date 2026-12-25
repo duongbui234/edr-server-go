@@ -38,6 +38,8 @@
 
 **Thay đổi 26/12/2026** Sửa lỗi sau review phần Console của Đợt 2, không đổi quyết định nào ở mục 17; các điểm người viết chốt khi sửa, chờ người dùng xem ở PR Đợt 2. (1) Đang sửa dở lịch thì mọi liên kết trong Console đều hỏi trước, kể cả thanh điều hướng, và **Tạo nhóm con** cũng hỏi vì tạo xong là sang nhóm mới. Nút Quay lại của trình duyệt, tải lại và đóng tab thì chưa hỏi: chặn nút Quay lại cần đổi sang data router của React Router. (2) Quay về, đổi tên hoặc dời bị từ chối mà nhóm đã đúng như vừa yêu cầu thì coi là xong, kể cả khi thật ra người khác vừa làm đúng việc đó. Đọc lại lỗi thì trang nói chưa biết, không nói "chưa đổi". (3) Danh sách cảnh báo và mọi phần của trang Máy ngừng tự hỏi lại khi bị từ chối (4xx), vì mỗi lượt lọc nhóm ngoài phạm vi ghi một dòng kiểm toán; bấm **Thử lại** hoặc **Làm mới** thì hỏi lại. (4) Nhịp 3 giây của ngăn chi tiết Máy tính lại từ đầu ở mỗi lần Máy bắt đầu chờ. (5) Trang Token đăng ký ẩn nút **Tạo nhóm** với Administrator giới hạn nhóm. (6) Hai trang Nhóm và Máy dùng chung một bảng icon: "Agent chưa hỗ trợ" là vòng tròn gạch chéo, "chậm" là đồng hồ cát. Sửa theo: mục 26, 27.1. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): nhớ nhóm đã xoá 460 ngày thay cho 400 (việc mở 7), để lọc theo nhóm cha không thiếu cảnh báo sinh muộn của nhóm con đã xoá. Trần hạn lưu cảnh báo giữ 400 ngày. Đã có mã. Sửa theo: Đ18 ở mục 17.2, mục 23.2, 23.4, 26, 28, việc mở 7; 06.19 mục 6.2 và 12, 06.23 mục 3, LLD 9.9 mục 5.4, kế hoạch (Q3), spec, OpenAPI nháp, ticket 14, 23. Các dòng Thay đổi cũ còn ghi 400 ngày, giữ nguyên làm lịch sử. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -1076,7 +1078,7 @@ Spec còn chốt: nhóm con đặt được "không quét", khác với chưa đ
 | Đ15 | Tên nhóm là duy nhất trong **cả cây**, như hiện nay. Xoá nhóm rồi thì tên dùng lại được; nhóm cũ hiện là "Kế toán (đã xoá)" | Chỉ cấm trùng giữa các nhóm cùng cha thì bảng Máy, token và cảnh báo có hai dòng "Kế toán" không phân biệt được |
 | Đ16 | Khoá được một mục cả khi nhóm đó chưa đặt giá trị riêng: khoá giá trị đang có hiệu lực. Nhóm bên dưới mất cả giá trị riêng lẫn khoá riêng. Dời một nhóm vào dưới nhóm đang khoá cũng xử lý như vậy | Phải đặt lại đúng giá trị của nhóm cha rồi mới khoá được. Giữ khoá riêng ở dưới thì lúc mở khoá phía trên, nhóm con tự khoá lại mà không ai bấm |
 | Đ17 | Khôi phục database thì mọi Máy về nhóm và policy của **bản sao** ngay khi dịch vụ mở lại, không hỏi người vận hành chọn. Thay đổi sau lúc sao lưu phải làm lại tay, tra từ trang Kiểm toán (mục 27.3) | Thêm bước chọn "tạm ngừng gửi policy" như Đ9: an toàn hơn, nhưng thêm một trạng thái cho cả hệ thống phải nhớ mở lại |
-| Đ18 | Cây tối đa 1.000 nhóm đang dùng, và 2.000 nếu tính cả nhóm xoá trong 400 ngày gần nhất. Chạm trần 2.000 thì không tạo được nhóm mới tới khi nhóm xoá cũ nhất quá 400 ngày. Lịch sử policy giữ 365 ngày; bản hiện hành giữ mãi | Không trần thì trang Máy có thể vượt trần 4 MiB của gRPC, và lọc theo nhóm lỗi hẳn: ClickHouse từ chối danh sách trên khoảng 3.300 nhóm |
+| Đ18 | Cây tối đa 1.000 nhóm đang dùng, và 2.000 nếu tính cả nhóm xoá trong 460 ngày gần nhất (sửa từ 400 ngày; người dùng, 26/12/2026, việc mở 7). Chạm trần 2.000 thì không tạo được nhóm mới tới khi nhóm xoá cũ nhất quá 460 ngày. Lịch sử policy giữ 365 ngày; bản hiện hành giữ mãi | Không trần thì trang Máy có thể vượt trần 4 MiB của gRPC, và lọc theo nhóm lỗi hẳn: ClickHouse từ chối danh sách trên khoảng 3.300 nhóm |
 | Đ19 | Lần quét theo lịch bị ngắt vì Máy tắt thì quét lại **một** lần khi Máy bật lại; bị ngắt lần nữa thì bỏ kỳ đó. Khác với lệnh (Q11), vì lệnh có người theo dõi còn lịch thì không | Bỏ hẳn kỳ bị ngắt: Máy quét toàn bộ mỗi tuần mà khởi động lại giữa chừng thì cả tuần không được quét, không trang nào báo. Quét lại không giới hạn: Máy nào bị lần quét làm treo sẽ treo mãi |
 
 **Đã chốt** (người dùng, 25/12/2026) cùng bốn điều sau, vì chúng thêm hoặc sửa hành vi ngoài spec:
@@ -1632,7 +1634,7 @@ message GetGroupTreeRequest {
 
 message GetGroupTreeResponse {
   repeated GroupNode groups = 1; // Nhóm đang dùng trong phạm vi, tối đa 1.000.
-  repeated AgentGroup deleted = 2; // Nhóm xoá trong 400 ngày gần nhất, trong phạm vi. Hai danh sách cộng lại tối đa 2.000 (Đ18).
+  repeated AgentGroup deleted = 2; // Nhóm xoá trong 460 ngày gần nhất, trong phạm vi. Hai danh sách cộng lại tối đa 2.000 (Đ18).
 }
 
 // Một nhóm trên cây. Các số chỉ đếm Máy nằm thẳng trong nhóm; Console tự cộng nhóm con.
@@ -1931,7 +1933,7 @@ WITH RECURSIVE under AS (
   SELECT group_id FROM agent_group WHERE group_id = $1
   UNION -- Không phải UNION ALL: dữ liệu hỏng có vòng thì vẫn dừng.
   SELECT g.group_id FROM agent_group g JOIN under u ON g.parent_id = u.group_id
-  WHERE g.deleted_at IS NULL OR g.deleted_at > statement_timestamp() - interval '400 days') -- Nhóm xoá lâu hơn thì không còn dữ liệu.
+  WHERE g.deleted_at IS NULL OR g.deleted_at > statement_timestamp() - interval '460 days') -- Nhóm xoá lâu hơn thì không còn dữ liệu.
 SELECT group_id FROM under WHERE $2 OR group_id = ANY($3::uuid[]) -- Phạm vi của người xem.
 ORDER BY group_id;
 ```
@@ -1941,7 +1943,7 @@ ORDER BY group_id;
 | Máy, Lệnh | Nhóm **hiện tại** của Máy | Agent Management, ngay trong câu đọc |
 | Cảnh báo, Sự kiện | Nhóm **lúc nhận** | API Gateway gọi `ResolveGroupFilter`, rồi gửi danh sách ID |
 
-- Gồm cả nhóm xoá trong 400 ngày gần nhất, nên sự kiện cũ của một nhóm con đã xoá vẫn tìm được qua nhóm cha. Cảnh báo giữ 365 ngày và sự kiện giữ 90 ngày, nên nhóm xoá lâu hơn không còn gì để tìm. Danh sách vì vậy không quá 2.000 nhóm.
+- Gồm cả nhóm xoá trong 460 ngày gần nhất, nên sự kiện cũ của một nhóm con đã xoá vẫn tìm được qua nhóm cha. Sự kiện giữ tối đa 90 ngày, quét lại một luật trên sự kiện cũ có thể sinh cảnh báo mới, và cảnh báo giữ 365 ngày. Cộng lại là 455 ngày, nên nhóm xoá lâu hơn không còn gì để tìm. Danh sách vì vậy không quá 2.000 nhóm.
 - Chọn nhóm gốc là không lọc theo nhóm. Câu đọc giống hệt lúc không lọc nên không chậm thêm, và không bỏ sót dữ liệu của nhóm đã mất sau khi khôi phục database.
 - Không gọi được `ResolveGroupFilter` thì trả 503. Không đoán, không trả kết quả thiếu.
 - Mỗi trang kết quả bung lại một lần. Cây đổi giữa hai trang thì trang sau theo cây mới; dữ liệu không lặp vì vị trí trang không phụ thuộc nhóm. Cursor gắn với **nhóm đã chọn**, không gắn với danh sách đã bung, nên cây đổi không làm **Tải thêm** báo lỗi.
@@ -2052,7 +2054,7 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 
 **Trang Lệnh.** Lệnh Đã nhận mà đang chờ lịch thì ghi "Đang chờ lần quét theo lịch chạy xong".
 
-**Tên nhóm.** Các trang chỉ có ID nhóm lấy tên từ `GET /agent-groups/tree`. Nhóm đã xoá hiện "Kế toán (đã xoá)". Không có tên (nhóm tạo sau bản sao đã nạp lại, hoặc xoá đã quá 400 ngày) thì hiện ID.
+**Tên nhóm.** Các trang chỉ có ID nhóm lấy tên từ `GET /agent-groups/tree`. Nhóm đã xoá hiện "Kế toán (đã xoá)". Không có tên (nhóm tạo sau bản sao đã nạp lại, hoặc xoá đã quá 460 ngày) thì hiện ID.
 
 **Tự làm mới.** Trang Nhóm và ngăn chi tiết Máy hỏi lại mỗi 3 giây trong 2 phút sau khi lưu nếu còn Máy đang chờ, rồi 30 giây. Tab ẩn thì ngừng. Ngăn chi tiết không biết lúc lưu, nên tính 2 phút từ lúc nó thấy Máy online đang chờ, và tính lại khi Máy sang nhóm khác hoặc khi hết chờ rồi lại chờ. Bị từ chối (4xx) thì trang Nhóm, trang Máy và danh sách cảnh báo ngừng tự hỏi lại, vì mỗi lần hỏi một nhóm ngoài phạm vi là một dòng kiểm toán.
 
@@ -2106,9 +2108,9 @@ Database lùi khi dịch vụ **vẫn chạy** là trái quy trình ở ADR 0011
 
 ## 28. Cấu hình, số đo, triển khai của phần policy
 
-**Cấu hình.** Không có biến môi trường mới. Hằng số có tên trong mã: 5 tầng, 1.000 nhóm đang dùng, 2.000 tính cả nhóm xoá trong 400 ngày, 100 Máy một lần chuyển, 1.000 thông báo mỗi lần lưu với nhịp 100 mỗi giây, chậm sau 5 phút, gửi lại mục lỗi sau 1 giờ, 60 báo cáo mỗi phút mỗi Agent, giữ lịch sử 365 ngày.
+**Cấu hình.** Không có biến môi trường mới. Hằng số có tên trong mã: 5 tầng, 1.000 nhóm đang dùng, 2.000 tính cả nhóm xoá trong 460 ngày, 100 Máy một lần chuyển, 1.000 thông báo mỗi lần lưu với nhịp 100 mỗi giây, chậm sau 5 phút, gửi lại mục lỗi sau 1 giờ, 60 báo cáo mỗi phút mỗi Agent, giữ lịch sử 365 ngày.
 
-Alert Management không khởi động khi `EDR_ALERT_MANAGEMENT_RETENTION` quá 400 ngày (mặc định 365). Giữ cảnh báo lâu hơn mốc 400 ngày ở mục 23.4 thì lọc theo nhóm cha sẽ thiếu cảnh báo của nhóm con đã xoá mà không báo gì.
+Alert Management không khởi động khi `EDR_ALERT_MANAGEMENT_RETENTION` quá 400 ngày (mặc định 365). Giữ cảnh báo quá lâu so với mốc 460 ngày ở mục 23.4 thì lọc theo nhóm cha sẽ thiếu cảnh báo của nhóm con đã xoá mà không báo gì. Với mặc định thì không thiếu; đặt hạn lưu trên 370 ngày thì cảnh báo sinh muộn có thể sống lâu hơn mốc đó tối đa 30 ngày.
 
 | Số đo của Agent Management | Ý nghĩa | Cần chú ý khi |
 | --- | --- | --- |
@@ -2231,7 +2233,7 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 | 4 | **Chín điểm cần duyệt** ở mục 17.2, cùng bốn điều nêu dưới bảng. **Đã chốt** (người dùng, 25/12/2026): duyệt cả. | Mục 17.2 | Người dùng | Trước ticket 14 |
 | 5 | **Cỡ của `PolicyUpdate` khi có loại trừ quét và chặn ứng dụng.** 500 mục, mỗi mục một đường dẫn dài, có thể tới vài trăm KiB trong một frame. Đợt 2 chỉ có lịch, dưới 20 byte. | Mục 20.1, 23.1 | Người viết | LLD Đợt 3 (ticket 26) |
 | 6 | **Agent thật tính giờ server và nhận biết Máy thức dậy bằng cách nào.** Agent giả lập làm được cả hai. Cùng câu hỏi với việc mở 2. | Mục 24 | Đội Agent | Khi có Agent thật |
-| 7 | **Mốc nhớ nhóm đã xoá so với hạn lưu cảnh báo.** Đ18 nhớ nhóm xoá 400 ngày, còn cảnh báo giữ 365 ngày từ bản tin gần nhất. Quét lại một luật trên phát hiện cũ của Agent (kho giữ 90 ngày) có thể sinh cảnh báo mới mang nhóm đã xoá tới 90 ngày trước, và cảnh báo đó sống tới ngày thứ 455. Từ ngày 400 trở đi, lọc theo nhóm cha thiếu nó mà không báo; lọc theo nhóm gốc vẫn thấy. Đề xuất của người viết, chưa chốt: nhớ nhóm 460 ngày, giữ nguyên trần hạn lưu cảnh báo 400 ngày. | Đ18, mục 23.4, 28 | Người dùng | PR Đợt 2 |
+| 7 | **Mốc nhớ nhóm đã xoá so với hạn lưu cảnh báo.** Đ18 nhớ nhóm xoá 400 ngày, còn cảnh báo giữ 365 ngày từ bản tin gần nhất. Quét lại một luật trên phát hiện cũ của Agent (kho giữ 90 ngày) có thể sinh cảnh báo mới mang nhóm đã xoá tới 90 ngày trước, và cảnh báo đó sống tới ngày thứ 455. Từ ngày 400 trở đi, lọc theo nhóm cha thiếu nó mà không báo; lọc theo nhóm gốc vẫn thấy. **Đã chốt** (người dùng, 26/12/2026): nhớ nhóm 460 ngày, giữ nguyên trần hạn lưu cảnh báo 400 ngày. Đ18 và mục 23.4, 28 đã sửa theo. | Đ18, mục 23.4, 28 | Người dùng | PR Đợt 2 |
 
 ## 33. Kiểm tra bản nháp phần policy
 

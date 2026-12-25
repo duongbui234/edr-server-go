@@ -67,7 +67,7 @@ message GetGroupTreeRequest {
 
 message GetGroupTreeResponse {
   repeated GroupNode groups = 1; // Nhóm đang dùng trong phạm vi, tối đa 1.000.
-  repeated AgentGroup deleted = 2; // Nhóm xoá trong 400 ngày gần nhất, trong phạm vi. Hai danh sách cộng lại tối đa 2.000 (Đ18).
+  repeated AgentGroup deleted = 2; // Nhóm xoá trong 460 ngày gần nhất, trong phạm vi. Hai danh sách cộng lại tối đa 2.000 (Đ18).
 }
 
 // Một nhóm trên cây. Các số chỉ đếm Máy nằm thẳng trong nhóm; Console tự cộng nhóm con.

@@ -183,8 +183,8 @@ func TestMachinesFilterByParentGroup(t *testing.T) {
 		at[group] = ids[i]
 	}
 	// Nhóm đã xoá mà còn Máy chỉ có khi bản cũ của dịch vụ cấp token vào đó (mục 20.2).
-	execOwner(t, `UPDATE agent_group SET deleted_at = now() - interval '399 days' WHERE group_id = $1`, deleted)
-	execOwner(t, `UPDATE agent_group SET deleted_at = now() - interval '401 days' WHERE group_id = $1`, forgotten)
+	execOwner(t, `UPDATE agent_group SET deleted_at = now() - interval '459 days' WHERE group_id = $1`, deleted)
+	execOwner(t, `UPDATE agent_group SET deleted_at = now() - interval '461 days' WHERE group_id = $1`, forgotten)
 
 	require200 := func(actor *am.AdminActor, group string, want ...string) {
 		t.Helper()

@@ -35,13 +35,11 @@ func groupsUnder(param int) string {
 		  SELECT group_id FROM agent_group WHERE group_id = $` + strconv.Itoa(param) + `::uuid
 		  UNION -- Không phải UNION ALL: dữ liệu hỏng có vòng thì vẫn dừng.
 		  SELECT g.group_id FROM agent_group g JOIN under u ON g.parent_id = u.group_id
-		  WHERE g.deleted_at IS NULL OR g.deleted_at > statement_timestamp() - ` + deletedGroupMemory + `) -- Nhóm xoá lâu hơn thì gần như không còn dữ liệu (LLD 9.3 việc mở 7).
+		  WHERE g.deleted_at IS NULL OR g.deleted_at > statement_timestamp() - ` + deletedGroupMemory + `) -- Nhóm xoá lâu hơn thì không còn dữ liệu.
 		SELECT group_id FROM under`
 }
 
-// deletedGroupMemory là contract.DeletedGroupMemory viết thành interval của PostgreSQL. Dựng từ hằng của hợp
-// đồng, vì Alert Management kiểm hạn lưu của nó theo đúng hằng đó: lệch nhau thì cảnh báo của nhóm con đã
-// xoá thiếu mà không ai biết.
+// deletedGroupMemory là contract.DeletedGroupMemory viết thành interval của PostgreSQL.
 var deletedGroupMemory = fmt.Sprintf(`interval '%d hours'`, int(contract.DeletedGroupMemory.Hours()))
 
 // ResolveGroupFilter bung nhóm mà người xem chọn ở trang Cảnh báo hoặc Sự kiện thành danh sách ID để Alert

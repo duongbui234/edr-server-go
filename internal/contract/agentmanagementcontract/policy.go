@@ -29,7 +29,7 @@ const (
 	MaxGroupDepth      = 5                    // Số tầng, tính cả nhóm gốc.
 	MaxLiveGroups      = 1000                 // Nhóm đang dùng.
 	MaxKnownGroups     = 2000                 // Nhóm đang dùng cộng nhóm xoá trong DeletedGroupMemory.
-	DeletedGroupMemory = 400 * 24 * time.Hour // Nhóm xoá lâu hơn thì thôi hiện và thôi tính vào bộ lọc. Alert Management không nhận hạn lưu dài hơn mốc này (LLD 9.3 việc mở 7).
+	DeletedGroupMemory = 460 * 24 * time.Hour // Nhóm xoá lâu hơn thì thôi hiện và thôi tính vào bộ lọc. Dài hơn đời của cảnh báo muộn nhất: 90 ngày sự kiện cộng 365 ngày cảnh báo (LLD 9.3 mục 23.4).
 	MaxMovedMachines   = 100                  // Số Máy một lần chuyển.
 	PolicyRetention    = 365 * 24 * time.Hour // Hạn lưu lịch sử policy; bản hiện hành giữ mãi.
 	PolicySlowAfter    = 5 * time.Minute      // Online quá chừng này mà chưa áp thì là chậm (Q25).

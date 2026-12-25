@@ -143,7 +143,7 @@ func TestListCommandsCoversSubgroups(t *testing.T) {
 	_, inSibling := scan()
 	moveFilterGroup(t, child, parent)
 	moveFilterGroup(t, grandchild, child)
-	for group, days := range map[string]int{deleted: 399, forgotten: 401} {
+	for group, days := range map[string]int{deleted: 459, forgotten: 461} {
 		moveFilterGroup(t, group, parent)
 		// Bản cài trong nhóm đã xoá thì đã kết thúc vòng đời; lệnh cũ của nó còn trong lịch sử.
 		_, err := managementOwnerDB.ExecContext(t.Context(), `
@@ -157,7 +157,7 @@ func TestListCommandsCoversSubgroups(t *testing.T) {
 		return l.listIDs(t, &am.ListCommandsRequest{Actor: actor, GroupId: group, CreatedByName: author}, nil)
 	}
 	administrator := commandActor("administrator")
-	require.Equal(t, []string{inDeleted, inGrandchild, inChild, inParent}, list(administrator, parent), "nhóm xoá quá 400 ngày thì thôi")
+	require.Equal(t, []string{inDeleted, inGrandchild, inChild, inParent}, list(administrator, parent), "nhóm xoá quá 460 ngày thì thôi")
 	require.Equal(t, []string{inGrandchild, inChild}, list(administrator, child))
 	require.Equal(t, []string{inForgotten}, list(administrator, forgotten), "chọn thẳng nhóm đó")
 	everything := []string{inSibling, inForgotten, inDeleted, inGrandchild, inChild, inParent}

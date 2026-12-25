@@ -8,7 +8,7 @@
 
 - [x] Sau nâng cấp có đúng một nhóm gốc, mọi nhóm cũ là con trực tiếp của nó, và mỗi Máy vẫn ở nhóm cũ. Nhóm cũ trùng tên "Toàn tổ chức" thì được thêm đuôi, không bị gộp.
 - [x] Tạo nhóm ở tầng thứ 6 thì bị từ chối kèm lý do.
-- [x] Đã có 1.000 nhóm đang dùng, hoặc 2.000 nhóm tính cả nhóm xoá trong 400 ngày gần nhất, thì không tạo được nhóm mới, kèm lý do (Đ18).
+- [x] Đã có 1.000 nhóm đang dùng, hoặc 2.000 nhóm tính cả nhóm xoá trong 460 ngày gần nhất, thì không tạo được nhóm mới, kèm lý do (Đ18).
 - [x] Nhóm gốc không xoá, không dời, không đổi tên được.
 - [x] Đổi tên nhóm thì sự kiện, cảnh báo và token cũ hiện tên mới. Tên là duy nhất trong cả cây; tên của nhóm đã xoá thì dùng lại được (Đ15). Người đổi tên sau, dựa trên dữ liệu đã cũ, thì bị từ chối.
 - [x] Trang nhóm cho thấy số Máy của từng nhóm. SOC Analyst và Read-only xem được, không sửa được: `groups.read` mở cho cả ba vai trò (Đ12), kể cả ở `GET /agent-groups` đang có.

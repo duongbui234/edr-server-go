@@ -266,7 +266,7 @@ func (x *GetGroupTreeRequest) GetActor() *AdminActor {
 type GetGroupTreeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Groups        []*GroupNode           `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`   // Nhóm đang dùng trong phạm vi, tối đa 1.000.
-	Deleted       []*AgentGroup          `protobuf:"bytes,2,rep,name=deleted,proto3" json:"deleted,omitempty"` // Nhóm xoá trong 400 ngày gần nhất, trong phạm vi. Hai danh sách cộng lại tối đa 2.000 (Đ18).
+	Deleted       []*AgentGroup          `protobuf:"bytes,2,rep,name=deleted,proto3" json:"deleted,omitempty"` // Nhóm xoá trong 460 ngày gần nhất, trong phạm vi. Hai danh sách cộng lại tối đa 2.000 (Đ18).
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

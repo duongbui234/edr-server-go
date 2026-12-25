@@ -14,7 +14,7 @@ import (
 )
 
 // GetGroupTree trả mọi nhóm đang dùng trong phạm vi người xem, số Máy theo trạng thái áp dụng của từng
-// nhóm, và tên các nhóm xoá trong 400 ngày (LLD 9.3 mục 23.2). Cả ba phần đọc từ một ảnh chụp, nên số Máy
+// nhóm, và tên các nhóm xoá trong 460 ngày (LLD 9.3 mục 23.2). Cả ba phần đọc từ một ảnh chụp, nên số Máy
 // khớp với cây đang hiện.
 //
 // Lỗi: PERMISSION_DENIED khi sai vai trò; UNAVAILABLE khi không đọc được kho.
