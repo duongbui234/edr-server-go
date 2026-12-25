@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="634" viewBox="0 0 1140 634" role="img" aria-labelledby="p3-canh-bao-title" aria-describedby="p3-canh-bao-desc">
+<title id="p3-canh-bao-title">certutil trên KT-05 thành một cảnh báo</title>
+<desc id="p3-canh-bao-desc">Agent gửi sự kiện tiến trình; Event sink ghi ClickHouse; Detection engine quét lát mới, ghi sổ khớp, nhóm cảnh báo và outbox trong một giao dịch, gửi topic alert; Alert Management lưu; SOC mở trang Cảnh báo.</desc>
+<style>
+  svg {--bg:#f5f8fb;--card:#17456b;--ink:#17354b;--accent:#08706a;--axis:#91a9be;--note:#e2edf6;--white:#fff}
+  .background {fill:var(--bg)} .head-box {fill:var(--card)} .note-box {fill:var(--note)}
+  text {font:16px Arial,sans-serif;text-anchor:middle;fill:var(--ink)}
+  .heading {font-weight:700;font-size:23px} .head {fill:var(--white);font-weight:700} .small {fill:var(--white);font-size:13px}
+  .sub {font-size:14px} .start {text-anchor:start}
+  .axis {stroke:var(--axis);stroke-width:1;stroke-dasharray:5 5;fill:none}
+  .wire {stroke:var(--accent);stroke-width:2;fill:none;stroke-linejoin:round}
+  .reply {stroke-dasharray:6 4} .tip {fill:var(--accent);stroke:none}
+  .step {fill:var(--card)} .number {fill:var(--white);font-size:13px;font-weight:700}
+  .label {font-size:15px;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+  @media (prefers-color-scheme:dark) {
+    svg {--bg:#14212c;--card:#245878;--ink:#edf4fa;--accent:#78daca;--axis:#617d93;--note:#243a4d}
+  }
+</style>
+<defs><marker id="p3-canh-bao-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path class="tip" d="M0 0 L7 3.5 0 7z"/></marker></defs>
+<rect class="background" width="1140" height="634" rx="14"/>
+<text x="570" y="36" class="heading">certutil trên KT-05 thành một cảnh báo</text>
+<path class="axis" d="M130 104 V620"/>
+<path class="axis" d="M350 104 V620"/>
+<path class="axis" d="M570 104 V620"/>
+<path class="axis" d="M790 104 V620"/>
+<path class="axis" d="M1010 104 V620"/>
+<rect x="32" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="130" y="87" class="head">Agent giả lập</text>
+<rect x="252" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="350" y="77" class="head">Vector và</text>
+<text x="350" y="96" class="small">ClickHouse</text>
+<rect x="472" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="570" y="87" class="head">Detection engine</text>
+<rect x="692" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="790" y="87" class="head">Alert Management</text>
+<rect x="912" y="56" width="196" height="50" rx="8" class="head-box"/>
+<text x="1010" y="77" class="head">SOC qua</text>
+<text x="1010" y="96" class="small">API Gateway</text>
+<text x="240" y="140" class="label">3 sự kiện certutil -urlcache</text>
+<path class="wire" d="M143 148 H347" marker-end="url(#p3-canh-bao-tip)"/>
+<circle cx="130" cy="148" r="11" class="step"/><text x="130" y="153" class="number">1</text>
+<text x="460" y="182" class="label">mốc đọc an toàn?</text>
+<path class="wire" d="M557 190 H353" marker-end="url(#p3-canh-bao-tip)"/>
+<circle cx="570" cy="190" r="11" class="step"/><text x="570" y="195" class="number">2</text>
+<text x="460" y="224" class="label">lát theo giờ ghi kho</text>
+<path class="wire" d="M557 232 H353" marker-end="url(#p3-canh-bao-tip)"/>
+<circle cx="570" cy="232" r="11" class="step"/><text x="570" y="237" class="number">3</text>
+<text x="460" y="266" class="label">3 sự kiện khớp</text>
+<path class="wire reply" d="M363 274 H567" marker-end="url(#p3-canh-bao-tip)"/>
+<circle cx="350" cy="274" r="11" class="step"/><text x="350" y="279" class="number">4</text>
+<rect x="468" y="302" width="204" height="52" rx="8" class="note-box"/>
+<text x="578" y="321" class="sub">một giao dịch: sổ khớp,</text>
+<text x="578" y="340" class="sub">alert_group, mốc mới</text>
+<circle cx="470" cy="304" r="11" class="step"/><text x="470" y="309" class="number">5</text>
+<text x="680" y="382" class="label">topic alert, khuôn OCSF 2004</text>
+<path class="wire" d="M583 390 H787" marker-end="url(#p3-canh-bao-tip)"/>
+<circle cx="570" cy="390" r="11" class="step"/><text x="570" y="395" class="number">6</text>
+<rect x="688" y="418" width="204" height="52" rx="8" class="note-box"/>
+<text x="798" y="437" class="sub">lưu cảnh báo,</text>
+<text x="798" y="456" class="sub">số lần 3</text>
+<circle cx="690" cy="420" r="11" class="step"/><text x="690" y="425" class="number">7</text>
+<text x="900" y="498" class="label">mở trang Cảnh báo</text>
+<path class="wire" d="M997 506 H793" marker-end="url(#p3-canh-bao-tip)"/>
+<circle cx="1010" cy="506" r="11" class="step"/><text x="1010" y="511" class="number">8</text>
+<text x="900" y="540" class="label">đổi trạng thái, kèm số thứ tự</text>
+<path class="wire" d="M997 548 H793" marker-end="url(#p3-canh-bao-tip)"/>
+<circle cx="1010" cy="548" r="11" class="step"/><text x="1010" y="553" class="number">9</text>
+<text x="680" y="582" class="label">mở sự kiện gốc qua Event Search</text>
+<path class="wire" d="M997 590 H353" marker-end="url(#p3-canh-bao-tip)"/>
+<circle cx="1010" cy="590" r="11" class="step"/><text x="1010" y="595" class="number">10</text>
+</svg>

@@ -25,6 +25,9 @@ const (
 	Counts               // Luật đếm đang chạy, mỗi lần một luật.
 	Backfill             // Quét bù một khoảng trống phát hiện, mỗi lần một khoảng.
 	Previews             // Chạy thử trên dữ liệu cũ, mỗi lần một lượt thử.
+	// Indicators là luật "Đối chiếu IoC" đang chạy (LLD 06.17 mục 5.1). Làn riêng để
+	// 50.000 IoC không làm chậm luật của SOC, và ngược lại.
+	Indicators
 )
 
 // Rule là một luật trong lô, với nội dung của phiên bản lúc nhận việc. Phần không
@@ -71,6 +74,9 @@ type Lot struct {
 	// quá hạn lưu của luồng giữ ngắn nhất, nên Commit ghi phần đó là đã mất (mục 7).
 	// Zero: chưa gọi Slice, hoặc kho không cho biết thời hạn.
 	expiredBefore time.Time
+	// iocs do Indicators đặt: danh sách đã dùng để đọc lát của luật "Đối chiếu IoC", để
+	// Commit lấy mức độ và tên danh sách. nil với luật khác.
+	iocs *iocSet
 }
 
 // claimedColumns là các cột Claim cần, giống nhau ở mọi câu nhận việc. t là việc, r là
@@ -86,7 +92,7 @@ RETURNING t.task_id, r.rule_id, r.change_seq, r.mode, v.version, v.language, v.q
 
 // claimLiveSQL nhận một lô luật đang chạy. $1: số luật nhiều nhất, $2: thẻ mới,
 // $3: số giây giữ việc, $4: true cho luật đếm, $5: số giây chờ lâu nhất sau một lần lỗi
-// (maxRuleBackoff).
+// (maxRuleBackoff), $6: true cho luật đối chiếu IoC.
 const claimLiveSQL = `
 -- lead: việc đến hạn sớm nhất của làn mà chưa bản nào giữ. SKIP LOCKED bỏ qua dòng bản khác đang nhận.
 -- "Chưa đến hạn" chỉ đúng khi next_run_at nằm trong khoảng chờ hợp lệ. Xa hơn thế nghĩa là đồng hồ
@@ -95,6 +101,7 @@ WITH lead AS (
   SELECT t.task_id, t.scan_from, t.failures, t.slice_seconds, v.window_seconds
   FROM scan_task t JOIN rule r USING (rule_id) JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
   WHERE t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL AND (v.window_seconds > 0) = $4
+    AND (v.language = 'ioc') = $6 -- Luật IoC có làn riêng, không đi chung lô với luật của SOC.
     AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, $5))
     AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3))
   ORDER BY t.next_run_at, t.task_id LIMIT 1 FOR UPDATE OF t SKIP LOCKED
@@ -106,7 +113,7 @@ lot AS (
   FROM scan_task t JOIN rule r USING (rule_id) JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version JOIN lead ON true
   WHERE t.task_id = lead.task_id OR (lead.window_seconds = 0 AND v.window_seconds = 0 AND lead.failures = 0 AND t.failures = 0
     AND t.scan_from = lead.scan_from AND t.kind = 'live' AND t.state = 'active' AND r.deleted_at IS NULL
-    AND lead.slice_seconds > 1 AND t.slice_seconds > 1
+    AND lead.slice_seconds > 1 AND t.slice_seconds > 1 AND (v.language = 'ioc') = $6
     AND NOT t.next_run_at BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => greatest(v.every_seconds, $5))
     AND (t.claimed_until IS NULL OR NOT t.claimed_until BETWEEN clock_timestamp() AND clock_timestamp() + make_interval(secs => $3)))
   ORDER BY t.task_id LIMIT $1 FOR UPDATE OF t SKIP LOCKED
@@ -162,7 +169,7 @@ func (l *Ledger) Claim(ctx context.Context, lane Lane) (*Lot, error) {
 		preview: lane == Previews, // Lô chạy thử: ghi vào phạm vi riêng, không tạo cảnh báo.
 		length:  l.opts.MaxSlice,  // Trần độ dài lát của luật đang chạy; đổi bên dưới khi đọc dữ liệu cũ.
 	}
-	query, args := claimLiveSQL, []any{lotSize, lot.claim, holdFor.Seconds(), lane == Counts, int(maxRuleBackoff / time.Second)}
+	query, args := claimLiveSQL, []any{lotSize, lot.claim, holdFor.Seconds(), lane == Counts, int(maxRuleBackoff / time.Second), lane == Indicators}
 	switch lane {
 	case Backfill:
 		query, args = claimGapSQL, []any{lot.claim, holdFor.Seconds(), maxGapBackoff.Seconds()}

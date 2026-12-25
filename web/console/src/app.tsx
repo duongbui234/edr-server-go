@@ -12,6 +12,7 @@ import { ChangePasswordPage } from "./pages/change-password";
 import { CollectionPage } from "./pages/collection";
 import { EventsPage } from "./pages/events";
 import { ExportsPage } from "./pages/exports";
+import { IocPage } from "./pages/ioc";
 import { LoginPage } from "./pages/login";
 import { MachinesPage } from "./pages/machines";
 import { RulesPage } from "./pages/rules";
@@ -76,6 +77,7 @@ export function App() {
               <Route path="/rules/:ruleID?" element={<RulesPage />} />
               <Route path="/rules/new" element={<RulesPage editing />} />
               <Route path="/rules/:ruleID/edit" element={<RulesPage editing />} />
+              <Route path="/ioc" element={<IocPage />} />
               <Route path="/collection" element={<CollectionPage />} />
               <Route element={<RequireAdministrator />}>
                 {adminRoutes.map(({ path, component: Component }) => <Route key={path} path={path} element={<Component />} />)}

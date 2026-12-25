@@ -237,6 +237,7 @@ func TestGetAlertJSON(t *testing.T) {
 	seen := timestamppb.New(time.Date(2026, 12, 23, 2, 30, 0, 0, time.UTC))
 	client := &alertClient{detail: &alertsv1.GetAlertResponse{
 		Alert: sampleAlert, Description: "Sai mật khẩu năm lần", AgentsOutsideScope: true,
+		Ioc:         &alertsv1.AlertIoc{Kind: "ip", Value: "203.0.113.9", Lists: []string{"Nguồn A"}},
 		Agents:      []*alertsv1.AlertAgent{{AgentId: "6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11", LastSeenAt: seen}},
 		Observables: []*alertsv1.AlertObservable{{Name: "src_endpoint.ip", TypeId: 2, Value: "198.51.100.7"}},
 		Events: []*alertsv1.AlertEvent{
@@ -252,6 +253,7 @@ func TestGetAlertJSON(t *testing.T) {
 	w := alertGateway(t, "alerts.read", client)("/api/v1/alerts/" + sampleID)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{`+sampleJSON+`,"description":"Sai mật khẩu năm lần","agents_outside_scope":true,
+		"ioc":{"kind":"ip","value":"203.0.113.9","lists":["Nguồn A"]},
 		"agents":[{"agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","group_id":"","hostname":"","last_seen_at":"2026-12-23T02:30:00.000Z","connection_ip":null}],
 		"observables":[{"name":"src_endpoint.ip","type_id":2,"value":"198.51.100.7"}],
 		"events":[{"event_id":"aa11","agent_id":"6f1c2a1e-6f0b-4f55-8a53-0d7c1f6e2b11","time":"2026-12-23T02:30:00.000Z","expires_at":"2026-12-23T02:30:00.000Z","disposition_id":3},
@@ -309,6 +311,7 @@ func TestGetAlertWithoutMachinesAsksNothing(t *testing.T) {
 	w := alertGateway(t, "alerts.read", &alertClient{detail: &alertsv1.GetAlertResponse{Alert: sampleAlert}}, admin)("/api/v1/alerts/" + sampleID)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Nil(t, admin.askedIPs)
+	require.Contains(t, w.Body.String(), `"ioc":null`, "cảnh báo không phải của IoC")
 }
 
 // TestGetMachineConnectionIP kiểm chi tiết Máy mang IP kết nối, null khi chưa biết.

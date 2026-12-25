@@ -32,6 +32,7 @@ type Swept struct {
 	Groups  int64 // Dòng alert_group đã xoá.
 	Scans   int64 // Dòng scan_task đã xoá.
 	Days    int64 // Dòng rule_day đã xoá.
+	Iocs    int64 // Dòng ioc_entry đã xoá.
 }
 
 // lostWaitingSQL chuyển khoảng trống chờ quyết mà cả đoạn đã cũ hơn mọi thời hạn lưu
@@ -55,6 +56,8 @@ const expiredUnreadSQL = `
 SELECT g.task_id, g.rule_id, g.scan_from, least(g.scan_to, $1)
 FROM scan_task g JOIN rule r ON r.rule_id = g.rule_id
 WHERE g.kind = 'gap' AND g.state IN ('waiting', 'active') AND g.reason NOT IN ('manual', 'released')
+  -- Luật "Đối chiếu IoC" không ghi phần quá hạn (06.17 mục 5.1).
+  AND NOT EXISTS (SELECT 1 FROM rule_version v WHERE v.rule_id = r.rule_id AND v.version = r.version AND v.language = 'ioc')
   AND g.scan_from < $1 AND r.deleted_at IS NULL
   AND (g.claimed_until IS NULL OR g.claimed_until <= clock_timestamp())
   AND NOT tstzmultirange(tstzrange(g.scan_from, least(g.scan_to, $1))) <@ coalesce((
@@ -104,10 +107,20 @@ DELETE FROM scan_task WHERE task_id IN (
   SELECT task_id FROM scan_task WHERE state IN ('done', 'skipped', 'lost')
     AND coalesce(finished_at, created_at) < clock_timestamp() - interval '90 days' LIMIT $1)`
 
-	// Số đếm theo ngày: 365 ngày.
+	// IoC: 30 ngày sau khi hết hạn (06.17 mục 9). Đối chiếu lùi chỉ nhìn lại 7 ngày nên
+	// không còn cần tới. Danh sách rỗng vẫn giữ.
+	purgeIocsSQL = `
+DELETE FROM ioc_entry WHERE ctid IN (
+  SELECT ctid FROM ioc_entry WHERE expires_at < clock_timestamp() - interval '30 days' LIMIT $1)`
+
+	// Số đếm theo ngày: 365 ngày. Số riêng của từng IoC ("alert:<giá trị>", 06.17 mục 5.4) chỉ
+	// dùng cho ngày phát hiện đang chạy, nên xoá ngay khi ngày đó chắc chắn đã qua: ngày phát
+	// hiện hiện tại là hôm nay hoặc hôm qua theo UTC, tuỳ giờ bắt đầu ngày. Giữ cả năm thì
+	// 50.000 IoC sinh hàng triệu dòng không ai đọc.
 	purgeDaysSQL = `
 DELETE FROM rule_day WHERE ctid IN (
-  SELECT ctid FROM rule_day WHERE day < (clock_timestamp() AT TIME ZONE 'utc')::date - 365 LIMIT $1)`
+  SELECT ctid FROM rule_day WHERE day < (clock_timestamp() AT TIME ZONE 'utc')::date - 365
+    OR (scope LIKE 'alert:%' AND day < (clock_timestamp() AT TIME ZONE 'utc')::date - 1) LIMIT $1)`
 
 	// Số đếm theo ngày chia theo nhóm: cùng hạn với số tổng.
 	purgeGroupDaysSQL = `
@@ -152,6 +165,7 @@ func (l *Ledger) Cleanup(ctx context.Context, horizon func(context.Context) (eve
 		{"việc quét", &out.Scans, purge(purgeScansSQL), false},
 		{"số đếm theo ngày", &out.Days, purge(purgeDaysSQL), false},
 		{"số đếm theo ngày của từng nhóm", &out.Days, purge(purgeGroupDaysSQL), false},
+		{"IoC đã hết hạn", &out.Iocs, purge(purgeIocsSQL), false},
 	}
 	failed := []error{horizonErr} // errors.Join bỏ qua nil.
 	for _, step := range steps {

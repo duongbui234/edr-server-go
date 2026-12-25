@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { changesNetwork, networkSettled } from "./network";
 
 // Các ca Web Console của Phase 3 trên lab thật. Chạy qua make lab-console, sau phase2.spec.ts.
@@ -572,6 +572,146 @@ test("Phase 3 · Tra cứu nâng cao certutil: tìm, đếm, cây tiến trình,
     await soc.context.close();
     await reader.context.close();
     await limited.context.close();
+    // IAM giữ tối đa 3 phiên mỗi tài khoản.
+    expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
+  }
+});
+
+// tabTo bấm Tab tới khi target nhận tiêu điểm, để bài thử chỉ dùng bàn phím mà không đếm cứng số lần Tab. Bấm 80
+// lần vẫn không tới thì phần tử đó không dùng được bằng bàn phím.
+async function tabTo(page: Page, target: Locator) {
+  await expect(target).toBeEnabled(); // Nút đang khoá thì Tab nhảy qua.
+  for (let presses = 0; presses < 80; presses++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((node) => node === document.activeElement)) return;
+  }
+  throw new Error(`Không Tab tới được ${target}`);
+}
+
+// Nghiệm thu Đợt 6 (LLD 06.17 mục 11, 13). Agent giả lập chạy một tệp; SOC Analyst nhập mã băm của tệp chỉ bằng
+// bàn phím, đối chiếu lùi ra cảnh báo, đi từ cảnh báo tới IoC, thu hồi mã đó và loại trừ một IP; Read-only xem mà
+// không đổi được gì. Đối chiếu sự kiện mới do make lab-smoke kiểm.
+test("Phase 3 · IoC: nhập tệp bằng bàn phím, cảnh báo cho lần chạy cũ, thu hồi, loại trừ và Read-only", async ({ page, context, browser, baseURL }) => {
+  test.skip(!env.EDR_PHASE1_COMPOSE_PROJECT, "Cần lab Compose của make lab-console.");
+  test.setTimeout(240_000);
+  const origin = new URL(baseURL!).origin;
+
+  // Một bản cài riêng chạy tệp trước khi có IoC nào. Seed theo giờ để mã băm là mới ở mọi lần chạy.
+  await compose(["exec", "-T", "agent-management", "/app/edr-agent-management", "group", "create", "--name", "p3-ioc"]);
+  const token = await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
+    "token", "create", "--group", "p3-ioc", "--max-uses", "1"]);
+  const sim = (command: string, variables: NodeJS.ProcessEnv) => compose(["run", "--rm", "-T", "--no-deps",
+    "-e", "EDR_AGENT_SIM_STATE_FILE=/var/lib/edr-agent-sim/p3-ioc.db", ...Object.keys(variables).flatMap((name) => ["-e", name]),
+    "agent-sim", command], variables);
+  await sim("enroll", { EDR_AGENT_SIM_ENROLL_TOKEN: token });
+  const ran = await sim("run-file", { EDR_AGENT_SIM_SEED: String(Date.now()) });
+  const hash = /sha256=([0-9a-f]{64}) batches=1 acked=1 /.exec(ran)?.[1];
+  expect(hash, ran).toBeTruthy();
+  const address = "203.0.113.50"; // Dải tài liệu (RFC 5737): không Máy nào chạm tới.
+
+  await login(page, env.EDR_CONSOLE_TEST_USERNAME!, env.EDR_CONSOLE_TEST_PASSWORD!);
+  const soc = await newUser(context, browser, baseURL!, "p3-ioc", "soc_analyst");
+  const reader = await newUser(context, browser, baseURL!, "p3-ioc-xem", "read_only");
+  try {
+    const socPage = await soc.context.newPage();
+    await login(socPage, "p3-ioc", soc.password);
+    await socPage.goto("/ioc");
+
+    // chooseFile đưa tiêu điểm tới ô tệp bằng Tab, mở hộp chọn bằng Enter rồi trả tệp cho hộp đó.
+    const chooseFile = async (content: string) => {
+      await tabTo(socPage, socPage.getByLabel("Tệp CSV"));
+      const choosing = socPage.waitForEvent("filechooser");
+      await socPage.keyboard.press("Enter");
+      await (await choosing).setFiles({ name: "p3-ioc.csv", mimeType: "text/csv", buffer: Buffer.from(content) });
+    };
+    const check = socPage.getByRole("button", { name: "Kiểm tệp" });
+    const confirm = socPage.getByRole("button", { name: "Nhập", exact: true });
+
+    // Tệp sai: IP nội bộ và một giá trị không phải mã băm. Không dòng nào được nhập.
+    await tabTo(socPage, socPage.getByLabel("Tên danh sách mới"));
+    await socPage.keyboard.type("p3-ioc");
+    await chooseFile(`value\n10.0.0.8\nkhong-phai-ma-bam\n`);
+    await tabTo(socPage, check);
+    await socPage.keyboard.press("Enter");
+    const problems = socPage.getByRole("region", { name: "Lỗi của tệp" });
+    await expect(problems.getByRole("row", { name: /10\.0\.0\.8/ })).toContainText("Địa chỉ nội bộ");
+    await expect(problems.getByRole("row", { name: /khong-phai-ma-bam/ })).toContainText("3");
+    await expect(confirm).toHaveCount(0);
+
+    // Tệp đúng: chọn lại, kiểm, rồi nhập.
+    await socPage.getByLabel("Tên danh sách mới").focus();
+    await chooseFile(`value,description\n${hash},update.bin của đợt thử\n${address},máy chủ điều khiển thử\n`);
+    await tabTo(socPage, check);
+    await socPage.keyboard.press("Enter");
+    await expect(socPage.getByText("Thêm 2, giữ 0, bỏ 0.")).toBeVisible();
+    await tabTo(socPage, confirm);
+    await socPage.keyboard.press("Enter");
+    await expect(socPage.getByRole("status").filter({ hasText: "Đã nhập danh sách “p3-ioc”" })).toBeVisible();
+
+    // Đối chiếu lùi tìm ra lần chạy trước khi nhập, và trang tự cập nhật tiến độ.
+    const list = socPage.getByRole("region", { name: "Các danh sách IoC" }).getByRole("row", { name: /p3-ioc/ });
+    await expect(list).toContainText("Đã tìm hết 7 ngày qua", { timeout: 90_000 });
+    await list.getByRole("link", { name: "Xem cảnh báo IoC" }).click();
+    const row = socPage.getByRole("region", { name: "Danh sách cảnh báo" }).getByRole("row").filter({ hasText: hash! });
+    await expect(async () => {
+      await socPage.getByRole("button", { name: "Làm mới" }).click();
+      await expect(row).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 90_000 });
+    await row.getByRole("link").click();
+    const matched = socPage.getByRole("region", { name: "IoC đã khớp" });
+    await expect(matched).toContainText("p3-ioc");
+    const alertPath = new URL(socPage.url()).pathname;
+
+    // Từ cảnh báo tới đúng IoC, có giờ khớp gần nhất.
+    await matched.getByRole("link", { name: "Mở IoC" }).click();
+    const entries = socPage.getByRole("region", { name: "Các IoC" });
+    await expect(entries.locator("tbody tr")).toHaveCount(1);
+    await expect(entries.locator("tbody tr")).toContainText(hash!);
+    await expect(entries.locator("tbody tr")).not.toContainText("Chưa thấy");
+
+    // Báo nhầm: thu hồi ngay trên cảnh báo.
+    await socPage.goto(alertPath);
+    await matched.getByRole("button", { name: "Thu hồi hoặc loại trừ" }).click();
+    const stopping = socPage.getByRole("dialog", { name: `Tắt IoC ${hash}?` });
+    await stopping.getByRole("radio", { name: /^Thu hồi/ }).check();
+    await stopping.getByLabel("Lý do").fill("tệp cập nhật hợp lệ");
+    await stopping.getByRole("button", { name: "Thu hồi" }).click();
+    await expect(socPage.getByRole("status").filter({ hasText: `Đã thu hồi ${hash} ở 1 danh sách.` })).toBeVisible();
+
+    // Loại trừ IP từ bảng IoC.
+    await socPage.goto("/ioc");
+    await socPage.getByRole("button", { name: `Thu hồi hoặc loại trừ ${address} trong p3-ioc` }).click();
+    const excluding = socPage.getByRole("dialog", { name: `Tắt IoC ${address}?` });
+    await excluding.getByRole("radio", { name: /^Loại trừ/ }).check();
+    await excluding.getByLabel("Lý do").fill("máy chủ của đội");
+    await excluding.getByRole("button", { name: "Loại trừ" }).click();
+    await expect(socPage.getByRole("status").filter({ hasText: `Đã loại trừ ${address}.` })).toBeVisible();
+    await expect(socPage.getByRole("region", { name: "Các giá trị loại trừ" }).getByRole("row", { name: new RegExp(address) }))
+      .toContainText("máy chủ của đội");
+    await expect(entries.getByRole("row", { name: new RegExp(hash!) })).toContainText("tệp cập nhật hợp lệ");
+
+    // Read-only xem cả ba phần và cảnh báo, không có nút đổi, gọi thẳng API thì bị từ chối và được ghi lại.
+    await reader.context.request.post("/api/v1/auth/login", { headers: { Origin: origin },
+      data: { username: "p3-ioc-xem", password: reader.password } });
+    const readerPage = await reader.context.newPage();
+    await readerPage.goto("/ioc");
+    await expect(readerPage.getByRole("region", { name: "Các IoC" }).getByRole("row", { name: new RegExp(hash!) })).toBeVisible();
+    await expect(readerPage.getByRole("region", { name: "Các giá trị loại trừ" })).toContainText(address);
+    await expect(readerPage.getByRole("button", { name: "Kiểm tệp" })).toHaveCount(0);
+    await expect(readerPage.getByRole("button", { name: /Thu hồi|Xoá|Bỏ loại trừ/ })).toHaveCount(0);
+    await readerPage.goto(alertPath);
+    await expect(readerPage.getByRole("region", { name: "IoC đã khớp" })).toContainText(hash!);
+    await expect(readerPage.getByRole("button", { name: "Thu hồi hoặc loại trừ" })).toHaveCount(0);
+    const denied = await reader.context.request.post("/api/v1/ioc/revoke", {
+      headers: await writeHeaders(reader.context, origin), data: { value: hash, reason: "thử" } });
+    expect(denied.status()).toBe(403);
+    expect(await auditRows(`event_type = 'access_denied' AND action = 'ioc.write' AND actor_id = '${reader.userID}' AND outcome = 'failure'`)).toBe("1");
+    for (const action of ["ioc.import", "ioc.revoke", "ioc.exclude"]) {
+      expect(await auditRows(`action = '${action}' AND actor_id = '${soc.userID}' AND outcome = 'success'`, "edr_detection_engine"), action).toBe("1");
+    }
+  } finally {
+    await soc.context.close();
+    await reader.context.close();
     // IAM giữ tối đa 3 phiên mỗi tài khoản.
     expect((await context.request.post("/api/v1/auth/logout", { headers: await writeHeaders(context, origin) })).status()).toBe(204);
   }

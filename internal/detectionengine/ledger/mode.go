@@ -113,17 +113,20 @@ func (l *Ledger) SetMode(ctx context.Context, rec *audit.Recorder, by Author, ch
 		}
 		// Luật language 'none' (Tình trạng phát hiện) do server tự sinh, không quét kho,
 		// nên không có chế độ nào để đổi.
-		if !slices.Contains(nextModes[r.mode], change.Mode) || r.rule.Language == "none" {
+		// Luật "Đối chiếu IoC" chỉ Bật hoặc Tạm dừng: chạy thử một danh sách không nói được
+		// điều gì (06.17 mục 5.1).
+		indicators := r.rule.Language == "ioc"
+		if !slices.Contains(nextModes[r.mode], change.Mode) || r.rule.Language == "none" || (indicators && change.Mode == "trial") {
 			return ErrModeNotAllowed
 		}
-		if change.Mode != "paused" {
+		if change.Mode != "paused" && !indicators { // Luật IoC không có câu truy vấn để dịch.
 			if err := runnable(r.rule); err != nil {
 				return fmt.Errorf("%w: %w", ErrRuleNotRunnable, err)
 			}
 		}
 		// Chỉ luật đang không chạy mới xin thêm chỗ: đổi giữa Chạy thử và Bật không
 		// đổi số luật đang chạy.
-		if change.Mode != "paused" && (r.mode == "draft" || r.mode == "paused") {
+		if change.Mode != "paused" && (r.mode == "draft" || r.mode == "paused") && !indicators {
 			if err := checkCaps(ctx, tx, change.Rule, r.shape, nil); err != nil {
 				return err
 			}

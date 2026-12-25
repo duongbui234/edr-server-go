@@ -163,18 +163,29 @@ export function roughly(seconds: number): string {
 }
 
 // Cách luật gộp kết quả khớp thành cảnh báo: theo thực thể nào, hay mỗi sự kiện một cảnh báo.
+// Luật "Đối chiếu IoC" không có câu truy vấn mà vẫn quét kho: nó so sự kiện với danh sách IoC. Nhận ra bằng
+// trường thực thể edr.ioc, trường mà không truy vấn nào dùng được, nên đúng cho cả phiên bản trong lịch sử.
+export function usesIocList({ entity_fields }: Pick<RuleContent, "entity_fields">): boolean {
+  return entity_fields.includes("edr.ioc");
+}
+
+// Luật có đọc kho sự kiện hay không: có khoảng trống, đổi được chế độ.
+export function scansStore(content: Pick<RuleContent, "query" | "entity_fields">): boolean {
+  return content.query !== "" || usesIocList(content);
+}
+
 export function groupedBy({ query, alert_per_event, entity_fields }: RuleContent): string {
   // Luật không quét kho (luật "Tình trạng phát hiện") không có sự kiện nào để gộp theo trường: mỗi cảnh
   // báo của nó gộp theo đối tượng gặp lỗi (06.16 mục 3.4).
-  if (!query) return "Theo đối tượng gặp lỗi";
+  if (!scansStore({ query, entity_fields })) return "Theo đối tượng gặp lỗi";
   if (alert_per_event) return "Mỗi sự kiện một cảnh báo";
   const fields = entity_fields.length ? entity_fields : ["edr.agent_id"]; // Rỗng là Máy gửi sự kiện.
   return `Theo ${fields.map((name) => entityLabels[name] ?? name).join(", ")}`;
 }
 
 // Lịch chạy và, với luật đếm, cửa sổ đếm.
-export function schedule({ query, every_seconds, window_seconds }: RuleContent): string {
-  if (!query) return "Không quét kho";
+export function schedule({ query, entity_fields, every_seconds, window_seconds }: RuleContent): string {
+  if (!scansStore({ query, entity_fields })) return "Không quét kho";
   const every = every_seconds === 1 ? "Tức thời" : `Mỗi ${duration(every_seconds)}`;
   return window_seconds ? `${every} · đếm trong ${duration(window_seconds)}` : every;
 }

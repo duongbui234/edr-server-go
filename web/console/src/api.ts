@@ -9,11 +9,22 @@ export const queryProblemSchema = z.object({
 });
 export type QueryProblem = z.infer<typeof queryProblemSchema>;
 
+// Một chỗ sai của tệp gửi lên (06.17 mục 3.2). line 0 là lỗi của cả tệp, column rỗng là lỗi của cả dòng.
+export const fileProblemSchema = z.object({
+  line: z.number().int().nonnegative(), // Số dòng trong tệp, từ 1.
+  column: z.string(), // Tên cột sai.
+  code: z.string(), // Mã ổn định; console đổi thành câu.
+  value: z.string(), // Nội dung ô sai, server cắt ở 64 ký tự.
+});
+export type FileProblem = z.infer<typeof fileProblemSchema>;
+
 const errorSchema = z.object({
   code: z.string(),
   request_id: z.string().optional(),
   fields: z.record(z.string(), z.string()).optional(),
   problems: z.array(queryProblemSchema).optional(), // Chỉ lỗi lưu luật có truy vấn sai.
+  errors: z.array(fileProblemSchema).optional(), // Chỉ lỗi của tệp gửi lên: vài lỗi đầu.
+  error_count: z.number().int().nonnegative().optional(), // Tổng số lỗi của tệp.
 });
 
 export class ApiError extends Error {
@@ -23,6 +34,8 @@ export class ApiError extends Error {
     public readonly fields: Readonly<Record<string, string>> = {},
     public readonly requestId?: string,
     public readonly problems: readonly QueryProblem[] = [],
+    public readonly fileProblems: readonly FileProblem[] = [],
+    public readonly fileProblemCount: number = 0,
   ) {
     super(code);
     this.name = "ApiError";
@@ -31,7 +44,8 @@ export class ApiError extends Error {
 
 export type ApiOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  body?: unknown;
+  body?: unknown; // Gửi dạng JSON.
+  csv?: Blob; // Gửi nguyên tệp dạng text/csv; không dùng cùng body.
   signal?: AbortSignal;
 };
 
@@ -42,12 +56,13 @@ export type ApiDownload = (path: `/${string}`, options?: ApiOptions) => Promise<
 // Gửi một yêu cầu tới API cùng origin. Trả phản hồi thành công; phản hồi lỗi thành ApiError theo hợp đồng.
 async function send(
   path: `/${string}`,
-  { method = "GET", body, signal }: ApiOptions,
+  { method = "GET", body, csv, signal }: ApiOptions,
   accept: string,
   csrfToken?: string,
 ): Promise<Response> {
   const headers = new Headers({ Accept: accept });
   if (body !== undefined) headers.set("Content-Type", "application/json");
+  if (csv !== undefined) headers.set("Content-Type", "text/csv");
   if (method !== "GET" && csrfToken) headers.set("X-CSRF-Token", csrfToken);
 
   const response = await fetch(`/api/v1${path}`, {
@@ -57,14 +72,14 @@ async function send(
     cache: "no-store",
     redirect: "error",
     signal,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: csv ?? (body === undefined ? undefined : JSON.stringify(body)),
   });
 
   if (!response.ok) {
     const problem = errorSchema.safeParse(await response.json().catch(() => undefined));
     if (problem.success) {
-      const { code, fields, request_id, problems } = problem.data;
-      throw new ApiError(response.status, code, fields, request_id, problems);
+      const { code, fields, request_id, problems, errors, error_count } = problem.data;
+      throw new ApiError(response.status, code, fields, request_id, problems, errors, error_count);
     }
     throw new ApiError(response.status, "UNEXPECTED_RESPONSE");
   }

@@ -136,6 +136,15 @@ message GetAlertResponse {
   repeated AlertObservable observables = 6; // Tối đa 100, của cả cảnh báo.
   repeated AlertStatusChange history = 7; // Mới nhất trước.
   repeated AlertPulse pulses = 8; // 200 bản tin gần nhất, mới trước, để vẽ nhịp xuất hiện.
+  AlertIoc ioc = 9; // Chỉ cảnh báo nguồn IoC; vắng ở cảnh báo khác.
+}
+
+// Chỉ dấu IoC mà cảnh báo đã khớp (06.17 mục 6). Alert Management chép từ bản tin, nên vẫn đọc được khi IoC
+// đã bị xoá khỏi danh sách.
+message AlertIoc {
+  string kind = 1; // sha256, sha1, md5 hoặc ip.
+  string value = 2; // Hex thường hoặc IP dạng chuẩn.
+  repeated string lists = 3; // Tên các danh sách có nó lúc khớp, tối đa 5.
 }
 
 // Một bản cài trong cảnh báo. Mỗi bản cài một dòng, kể cả khi nó đổi nhóm giữa

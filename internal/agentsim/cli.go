@@ -45,8 +45,8 @@ type CLIConfig struct {
 	MachineGUID string `env:"EDR_AGENT_SIM_MACHINE_GUID"`
 	// SupportsUninstallSecret mô phỏng Agent Phase 1; tắt để thử đường Phase 0.
 	SupportsUninstallSecret bool `env:"EDR_AGENT_SIM_SUPPORTS_UNINSTALL_SECRET" envDefault:"true"`
-	// Seed: hạt giống sinh bản ghi của kịch bản KT-05; cùng seed cho cùng dữ
-	// liệu (spec Phase 0).
+	// Seed: hạt giống sinh bản ghi của kịch bản KT-05 và mã băm tệp của run-file;
+	// cùng seed cho cùng dữ liệu (spec Phase 0).
 	Seed uint64 `env:"EDR_AGENT_SIM_SEED" envDefault:"5"`
 	// PackageVersion, PackageFile: gói lệnh fetch-package tải. Mặc định là
 	// gói lab Compose mount vào Gateway (deploy/compose/packages).
@@ -98,9 +98,11 @@ const (
 	cmdProtection = "protection"
 	// cmdCertutil: chạy kịch bản certutil tới khi nhận Ack (RunCertutil).
 	cmdCertutil = "certutil"
+	// cmdRunFile: chạy một tệp có mã băm và chờ Ack (RunFile), để thử đối chiếu IoC.
+	cmdRunFile = "run-file"
 	// usage là cách dùng lệnh, in khi lệnh con sai.
 	usage = "dùng: edr-agent-sim " + cmdEnroll + " | " + cmdKT05 + " | " + cmdSession + " | " + cmdHello + " | " + cmdFetchPackage + " | " + cmdQueueFull +
-		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
+		" | " + cmdKT05Plan + " | " + cmdNewQueue + " | " + cmdProtection + " | " + cmdCertutil + " | " + cmdRunFile + " | " + cmdLoadEnroll + " | " + cmdLoad + " | " + cmdLoadReport
 )
 
 // cliEnv là những gì mọi lệnh con dùng chung, Main dựng một lần.
@@ -130,6 +132,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 	cmdNewQueue:     runNewQueueCommand,
 	cmdProtection:   runProtectionCommand,
 	cmdCertutil:     runCertutilCommand,
+	cmdRunFile:      runRunFileCommand,
 }
 
 // Main chạy lệnh edr-agent-sim. Lệnh con:
@@ -158,6 +161,9 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	certutil đăng ký nếu chưa, gửi chuỗi explorer → Word → cmd và ba lần chạy
 //	         certutil -urlcache trong một lô (RunCertutil), để thử luật mẫu của
 //	         Detection engine và cây tiến trình. Mỗi lần chạy là sáu sự kiện mới.
+//	run-file đăng ký nếu chưa, gửi một lần chạy tệp kèm SHA-256 dựng từ
+//	         EDR_AGENT_SIM_SEED (RunFile), để nhập mã đó làm IoC. Mỗi lần
+//	         chạy là một sự kiện mới, giờ phát sinh là giờ hiện tại.
 //	load-enroll
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.
@@ -174,6 +180,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     "kt05 agent_id=… batches=… acked=… acked_seq=…" (kt05);
 //     "hello agent_id=… telemetry=…" (hello);
 //     "package path=… bytes=… resumed_from=… sha256=…" (fetch-package);
+//     "run-file agent_id=… sha256=… batches=… acked=… acked_seq=…" (run-file);
 //     "queue-full agent_id=… gap_first=… gap_last=… dropped=… level=…
 //     batches=… acked=… acked_seq=…" (queue-full);
 //     "kt05-plan agent_id=… queue_epoch=… received=… batches=… acked=…
@@ -376,6 +383,18 @@ func runCertutilCommand(ctx context.Context, env cliEnv) error {
 	}
 	_, err = fmt.Fprintf(env.stdout, "certutil agent_id=%s batches=%d acked=%d acked_seq=%d\n",
 		report.AgentID, report.Flush.Batches, report.Flush.Acked, report.Flush.AckedSeq)
+	return err
+}
+
+// runRunFileCommand là lệnh con run-file: gửi một lần chạy tệp tới Ack và in mã băm của
+// tệp để người gọi nhập làm IoC. Tham số và lỗi như runKT05Command.
+func runRunFileCommand(ctx context.Context, env cliEnv) error {
+	report, err := RunFile(ctx, env.sim, env.st, env.cfg.Seed)
+	if err != nil {
+		return fmt.Errorf("run-file (đã gửi %d lô, %d bản ghi nhận Ack): %w", report.Flush.Batches, report.Flush.Acked, err)
+	}
+	_, err = fmt.Fprintf(env.stdout, "run-file agent_id=%s sha256=%s batches=%d acked=%d acked_seq=%d\n",
+		report.AgentID, RunFileSHA256(env.cfg.Seed), report.Flush.Batches, report.Flush.Acked, report.Flush.AckedSeq)
 	return err
 }
 

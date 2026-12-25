@@ -94,6 +94,48 @@ service DetectionEngineService {
   // luật đang Nháp hoặc tạm dừng; UNAVAILABLE khi không đọc được mốc an toàn của
   // kho, hoặc không ghi được.
   rpc StartRescan(StartRescanRequest) returns (StartRescanResponse);
+  // ImportIocList kiểm (dry_run) hoặc nhập một tệp CSV thành nội dung mới của một
+  // danh sách IoC (06.17 mục 3, 7). Chỉ Administrator và SOC Analyst. Tệp sai không
+  // phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false. Lỗi:
+  // PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi thiếu tên
+  // danh sách, tên hay revision sai khuôn; ABORTED (IOC_LIST_CHANGED) khi người
+  // khác vừa nhập; FAILED_PRECONDITION (IOC_LIMIT) khi quá trần IoC đang hiệu lực;
+  // UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu IoC, hoặc không ghi
+  // được. Lỗi nào thì danh sách cũ còn nguyên.
+  rpc ImportIocList(ImportIocListRequest) returns (ImportIocListResponse);
+  // ListIocLists trả mọi danh sách kèm số giá trị theo tình trạng. Lỗi như
+  // ListRules.
+  rpc ListIocLists(ListIocListsRequest) returns (ListIocListsResponse);
+  // ListIocEntries trả một trang IoC theo (value, list_id). Lỗi như ListRules, thêm
+  // INVALID_ARGUMENT khi bộ lọc hay cursor sai khuôn, limit quá 200.
+  rpc ListIocEntries(ListIocEntriesRequest) returns (ListIocEntriesResponse);
+  // RevokeIoc thu hồi một giá trị ở mọi danh sách đang có nó, tới lần nhập kế tiếp
+  // có lại giá trị đó (06.17 mục 3.4). Chỉ Administrator và SOC Analyst. Lỗi:
+  // PERMISSION_DENIED khi actor không được ghi; INVALID_ARGUMENT khi value không
+  // phải mã băm hay IP, hoặc thiếu lý do; NOT_FOUND (IOC_NOT_FOUND) khi không danh
+  // sách nào còn giá trị này ở dạng chưa thu hồi; UNAVAILABLE (IOC_NOT_READY) khi
+  // chưa có luật Đối chiếu IoC, hoặc không ghi được.
+  rpc RevokeIoc(RevokeIocRequest) returns (RevokeIocResponse);
+  // ListIocExclusions trả một trang danh sách loại trừ theo value. Lỗi như
+  // ListRules, thêm INVALID_ARGUMENT khi cursor sai khuôn hoặc limit quá 200.
+  rpc ListIocExclusions(ListIocExclusionsRequest) returns (ListIocExclusionsResponse);
+  // AddIocExclusion loại trừ vĩnh viễn một giá trị: không danh sách nào làm nó có
+  // hiệu lực được. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc, không có
+  // IOC_NOT_FOUND (giá trị chưa có trong danh sách nào vẫn loại trừ được), thêm
+  // ALREADY_EXISTS (IOC_ALREADY_EXCLUDED) và FAILED_PRECONDITION
+  // (IOC_EXCLUSION_LIMIT) khi đã đủ số loại trừ.
+  rpc AddIocExclusion(AddIocExclusionRequest) returns (AddIocExclusionResponse);
+  // RemoveIocExclusion bỏ loại trừ. Giá trị nhờ vậy có hiệu lực lại thì được đối
+  // chiếu lùi. Chỉ Administrator và SOC Analyst. Lỗi như RevokeIoc; IOC_NOT_FOUND
+  // khi giá trị không nằm trong danh sách loại trừ.
+  rpc RemoveIocExclusion(RemoveIocExclusionRequest) returns (RemoveIocExclusionResponse);
+  // DeleteIocList xoá cả một danh sách; giá trị còn ở danh sách khác vẫn có hiệu
+  // lực. Chỉ Administrator và SOC Analyst. Lỗi: PERMISSION_DENIED khi actor không
+  // được ghi; INVALID_ARGUMENT khi list_id không phải UUID hoặc thiếu lý do;
+  // NOT_FOUND (IOC_LIST_NOT_FOUND); ABORTED (IOC_LIST_CHANGED) khi người khác vừa
+  // nhập lại danh sách này; UNAVAILABLE (IOC_NOT_READY) khi chưa có luật Đối chiếu
+  // IoC, hoặc không ghi được.
+  rpc DeleteIocList(DeleteIocListRequest) returns (DeleteIocListResponse);
 }
 
 // Chế độ luật, cùng nghĩa với cột rule.mode.
@@ -359,3 +401,192 @@ message StartRescanRequest {
 message StartRescanResponse {
   Scan scan = 1; // Khoảng trống với lý do manual.
 }
+
+// Một lần kiểm hoặc nhập tệp IoC.
+message ImportIocListRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người nhập, ghi vào danh sách và kiểm toán.
+  string request_id = 2; // Nối bản ghi kiểm toán với lượt HTTP.
+  string list_name = 3; // 1 đến 100 ký tự; không phân biệt hoa thường.
+  string file_name = 4; // Tối đa 255 ký tự.
+  bytes content = 5; // Nguyên tệp CSV, tối đa 3 MiB: vừa giới hạn 4 MiB mặc định của gRPC.
+  int32 expected_revision = 6; // Số của danh sách người nhập đang thấy; 0 là danh sách mới.
+  bool dry_run = 7; // true: chỉ kiểm, không ghi gì.
+}
+
+// Tệp sai không phải lỗi gRPC: phản hồi mang danh sách lỗi và committed = false.
+message ImportIocListResponse {
+  bool committed = 1; // true: danh sách đã được thay.
+  repeated IocFileError errors = 2; // Tối đa 100.
+  int32 error_count = 3; // Tổng số lỗi.
+  IocImportSummary summary = 4; // Vắng khi tệp có lỗi.
+  string list_id = 5; // Rỗng khi kiểm một danh sách chưa có.
+  string scan_id = 6; // Việc đối chiếu lùi; rỗng khi không có giá trị mới.
+}
+
+// Một chỗ sai của tệp.
+message IocFileError {
+  int32 line = 1; // Số dòng trong tệp, tính cả tiêu đề; 0 là lỗi của cả tệp.
+  string column = 2; // Tên cột; rỗng khi lỗi không thuộc cột nào.
+  string code = 3; // Mã cố định, console đổi ra câu.
+  string value = 4; // Ô sai, cắt ở 64 ký tự.
+}
+
+// Điều lần nhập làm, hoặc sẽ làm.
+message IocImportSummary {
+  int32 added = 1; // Giá trị mới so với bản đang có của danh sách.
+  int32 kept = 2; // Giá trị có ở cả hai bản.
+  int32 removed = 3; // Giá trị tệp không còn.
+  int32 revived = 4; // Đã thu hồi, sẽ có hiệu lực lại.
+  int32 duplicated = 5; // Dòng trùng đã gộp.
+  int32 expired = 6; // Giá trị đã hết hạn, không có hiệu lực.
+  int32 excluded = 7; // Giá trị đang bị loại trừ.
+  int32 active_total = 8; // Số giá trị đang hiệu lực trên mọi danh sách sau khi nhập.
+  repeated string ignored_columns = 9; // Cột lạ đã bỏ qua.
+}
+
+// Đọc mọi danh sách IoC.
+message ListIocListsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+}
+
+// Các danh sách, theo tên.
+message ListIocListsResponse {
+  repeated IocList lists = 1;
+}
+
+// Một danh sách IoC.
+message IocList {
+  string list_id = 1;
+  string name = 2;
+  int32 revision = 3; // Gửi lại khi nhập tiếp.
+  string file_name = 4; // Tệp của lần nhập gần nhất.
+  string imported_by = 5; // Tên đăng nhập người nhập gần nhất.
+  google.protobuf.Timestamp imported_at = 6;
+  int32 active = 7; // Đang được đối chiếu.
+  int32 expired = 8;
+  int32 revoked = 9;
+  int32 excluded = 10;
+  // Đối chiếu lùi của các giá trị đang có trong danh sách (06.17 mục 8).
+  int64 retro_remaining_seconds = 11; // Đoạn còn phải tìm của việc lùi chậm nhất; 0 khi không còn việc đang chạy.
+  bool retro_incomplete = 12; // Có đoạn lùi quá nhiều kết quả đang chờ người quyết.
+}
+
+// Tình trạng của một giá trị trong một danh sách; một giá trị chỉ có một tình trạng,
+// theo thứ tự thu hồi, loại trừ, hết hạn, đang hiệu lực.
+enum IocState {
+  IOC_STATE_UNSPECIFIED = 0; // Không lọc.
+  IOC_STATE_ACTIVE = 1;
+  IOC_STATE_EXPIRED = 2;
+  IOC_STATE_REVOKED = 3;
+  IOC_STATE_EXCLUDED = 4;
+}
+
+// Bộ lọc trang IoC. Trường rỗng là không lọc.
+message ListIocEntriesRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string list_id = 2; // UUID một danh sách.
+  string kind = 3; // sha256, sha1, md5 hoặc ip.
+  IocState state = 4;
+  string q = 5; // Đúng giá trị hoặc phần đầu, tối đa 64 ký tự.
+  int32 limit = 6; // 1 đến 200; 0 là 50.
+  string cursor = 7; // next_cursor của trang trước.
+  string value = 8; // Đúng một giá trị, để đi từ cảnh báo tới IoC của nó; rỗng là không lọc.
+}
+
+// Một trang IoC.
+message ListIocEntriesResponse {
+  repeated IocEntry entries = 1;
+  string next_cursor = 2; // Rỗng khi hết.
+}
+
+// Một giá trị trong một danh sách.
+message IocEntry {
+  string list_id = 1;
+  string list_name = 2;
+  string value = 3; // Hex thường hoặc IP dạng chuẩn.
+  string kind = 4;
+  int32 severity_id = 5; // 2 đến 5 theo OCSF.
+  string description = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  google.protobuf.Timestamp added_at = 8;
+  IocState state = 9;
+  string revoked_by = 10; // Rỗng khi chưa thu hồi.
+  string revoke_reason = 11;
+  google.protobuf.Timestamp revoked_at = 12; // Vắng khi chưa thu hồi.
+  // Giờ phát sinh của sự kiện khớp gần nhất còn trong sổ khớp, chỉ tính bản cài thuộc nhóm người gọi được xem;
+  // vắng khi chưa có.
+  google.protobuf.Timestamp last_match_at = 13;
+}
+
+// Thu hồi một IoC.
+message RevokeIocRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1; // Người thu hồi, ghi vào dòng IoC và kiểm toán.
+  string request_id = 2; // Nối bản ghi kiểm toán với lượt HTTP.
+  string value = 3; // Mã băm hay IP; server chuẩn hoá như khi nhập tệp.
+  string reason = 4; // Bắt buộc, 1 đến 500 ký tự, không xuống dòng.
+}
+
+// Kết quả thu hồi.
+message RevokeIocResponse {
+  int32 lists = 1; // Số danh sách vừa bị đánh dấu.
+}
+
+// Đọc danh sách loại trừ.
+message ListIocExclusionsRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  int32 limit = 2; // 1 đến 200; 0 là 50.
+  string cursor = 3; // next_cursor của trang trước.
+}
+
+// Một trang danh sách loại trừ.
+message ListIocExclusionsResponse {
+  repeated IocExclusion exclusions = 1;
+  string next_cursor = 2; // Rỗng khi hết.
+}
+
+// Một giá trị bị loại trừ.
+message IocExclusion {
+  string value = 1; // Hex thường hoặc IP dạng chuẩn.
+  string kind = 2; // sha256, sha1, md5 hoặc ip.
+  string reason = 3; // Vì sao nó bị bỏ qua.
+  string created_by = 4; // Tên đăng nhập người loại trừ.
+  google.protobuf.Timestamp created_at = 5;
+}
+
+// Loại trừ một giá trị.
+message AddIocExclusionRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+  string value = 3; // Mã băm hay IP; server chuẩn hoá như khi nhập tệp.
+  string reason = 4; // Bắt buộc, 1 đến 500 ký tự, không xuống dòng.
+}
+
+// Kết quả loại trừ.
+message AddIocExclusionResponse {
+  IocExclusion exclusion = 1; // Giá trị ở dạng đã chuẩn hoá.
+}
+
+// Bỏ loại trừ một giá trị.
+message RemoveIocExclusionRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+  string value = 3;
+  string reason = 4; // Bắt buộc: vì sao giá trị này được đối chiếu lại.
+}
+
+// Kết quả bỏ loại trừ.
+message RemoveIocExclusionResponse {
+  string scan_id = 1; // Việc đối chiếu lùi; rỗng khi giá trị không vì vậy mà có hiệu lực.
+}
+
+// Xoá một danh sách.
+message DeleteIocListRequest {
+  edr.internal.agentmanagement.v1.AdminActor actor = 1;
+  string request_id = 2;
+  string list_id = 3; // UUID danh sách.
+  int32 expected_revision = 4; // Số của danh sách người xoá đang thấy.
+  string reason = 5; // Bắt buộc, 1 đến 500 ký tự, không xuống dòng.
+}
+
+// Kết quả xoá danh sách.
+message DeleteIocListResponse {}
