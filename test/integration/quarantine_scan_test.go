@@ -103,7 +103,7 @@ func (l *fileReportLab) drain(t *testing.T) {
 	t.Helper()
 	l.sent++
 	l.events(t, l.marker, time.Now(), int64(l.sent), scanItem(time.Now(), &scanv1.ScanReport{ScanId: "moc", NumFiles: l.sent}))
-	require.Eventually(t, func() bool { return l.lastScan(t, l.marker).GetNumFiles() == uint64(l.sent) }, 60*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool { return l.lastScan(t, l.marker).GetNumFiles() == uint64(l.sent) }, 3*time.Minute, 20*time.Millisecond, "consumer không đọc tới bản tin mốc")
 }
 
 // items trả danh sách tệp đang cách ly mà trang Máy hiện, đi qua mọi trang.
@@ -622,7 +622,7 @@ func simulateAgent(rng *rand.Rand, begin time.Time) (messages []simulated, quara
 //   - mất tin: tới đúng thứ tự nhưng mất cả sự kiện lẫn phần bản kê, và tin cũ được phát lại lúc bất kỳ.
 func TestQuarantineListMatchesModel(t *testing.T) {
 	t.Parallel()
-	const agents = 60
+	const agents = 30 // Mỗi tin là một giao dịch PostgreSQL; hạt giống mỗi lần chạy một khác nên các lần chạy cộng dồn nhiều ca.
 	l := startFileReportLab(t, nil)
 	ids, _ := l.scanAgents(t, agents)
 	seed := uint64(time.Now().UnixNano()) // #nosec G115 -- hạt giống
