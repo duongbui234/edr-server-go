@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -16,6 +17,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/agentmanagement"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
 
@@ -335,6 +337,36 @@ func TestLockInheritedValue(t *testing.T) {
 
 	l.save(rootGroup, 1, weekdayScan(), false)
 	requireSchedule(t, weekdayScan(), l.get(ids[1]).GetEffective().GetValue())
+	l.requireSoundTree()
+}
+
+// TestLockRootOfFullTree: khoá lịch ở nhóm gốc của cây lớn nhất, khi mọi nhóm đều đang có lịch riêng, vẫn xong
+// trong hạn 5 giây mà API Gateway đặt cho mỗi lời gọi.
+func TestLockRootOfFullTree(t *testing.T) {
+	t.Parallel()
+	l := startGroupTreeLab(t)
+	below := contract.MaxLiveGroups - 1
+	l.exec(`INSERT INTO agent_group (group_id, name, parent_id) SELECT gen_random_uuid(), 'nhóm ' || n, $1 FROM generate_series(1, $2::integer) n`,
+		contract.RootGroupID, below)
+	l.exec(`INSERT INTO agent_group_policy (group_id, version, scan_mode, scan_days, scan_minute, origin, created_by, created_by_name)
+		SELECT group_id, 1, 'quick', '{1}', 60, 'save', gen_random_uuid(), 'an' FROM agent_group WHERE parent_id IS NOT NULL`)
+	l.exec(`UPDATE agent_group SET policy_version = 1 WHERE parent_id IS NOT NULL`)
+
+	request := policySaveRequest(contract.RootGroupID, 0, weekdayScan(), true)
+	request.DryRun = true
+	preview, err := l.policy.SaveGroupPolicy(t.Context(), request)
+	require.NoError(t, err)
+	require.Len(t, preview.GetImpact().GetLosses(), below)
+
+	request.DryRun, request.ConfirmedLosses = false, preview.GetImpact().GetLossesDigest()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err = l.policy.SaveGroupPolicy(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, below, l.count(`SELECT count(*) FROM agent_group g JOIN agent_group_policy p
+		ON p.group_id = g.group_id AND p.version = g.policy_version
+		WHERE p.version = 2 AND p.scan_mode IS NULL AND NOT p.scan_locked AND p.origin = 'parent_lock' AND p.cause_group_id = $1`, contract.RootGroupID))
+	require.Equal(t, below, l.count(`SELECT count(*) FROM audit_events WHERE action = 'agent_policy.clear' AND outcome = 'success'`))
 	l.requireSoundTree()
 }
 

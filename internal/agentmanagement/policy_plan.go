@@ -19,7 +19,6 @@ type policyEdit struct {
 	setting      scanSetting // Nội dung mới.
 	origin       string      // contract.PolicyOrigin*.
 	restoredFrom int32       // Phiên bản được quay về; 0 khi origin không phải restore.
-	cause        uuid.UUID   // Nhóm đang khoá, khi origin là parent_lock hoặc group_move.
 }
 
 // policyLoss là một nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng.
@@ -138,20 +137,50 @@ type policyAuthor struct {
 //
 // Cập nhật version trên cây trong bộ nhớ. Trả lỗi database; bên gọi rollback.
 func (p policyPlan) write(ctx context.Context, tx *sql.Tx, edits []policyEdit, lossOrigin string, by policyAuthor) error {
-	for _, loss := range p.losses {
-		edits = append(edits, policyEdit{group: loss.group, origin: lossOrigin, cause: loss.cause})
-	}
 	for _, edit := range edits {
 		if err := p.tree[edit.group].saveVersion(ctx, tx, edit, by); err != nil {
 			return err
 		}
 	}
+	if err := p.writeLosses(ctx, tx, lossOrigin, by); err != nil {
+		return err
+	}
 	return p.writeTargets(ctx, tx)
 }
 
-// saveVersion thêm một phiên bản cho nhóm n và trỏ nhóm tới nó. Số mới lớn hơn cả bản lớn nhất còn lưu
-// lẫn bản nhóm đang trỏ tới: nhóm khôi phục sau khi lịch sử của nó đã xoá theo hạn còn số mà không còn
-// dòng, và đếm lại từ đầu thì người đang xem bản cũ lưu đè được mà không ai báo.
+// nextPolicyVersion là số phiên bản mới của nhóm g trong câu SQL dùng nó. Lớn hơn cả bản lớn nhất còn lưu
+// lẫn bản nhóm đang trỏ tới: nhóm khôi phục sau khi lịch sử của nó đã xoá theo hạn còn số mà không còn dòng,
+// và đếm lại từ đầu thì người đang xem bản cũ lưu đè được mà không ai báo.
+const nextPolicyVersion = `1 + GREATEST(g.policy_version, (SELECT max(version) FROM agent_group_policy WHERE group_id = g.group_id))`
+
+// writeLosses thêm một phiên bản rỗng cho mỗi nhóm trong p.losses và trỏ nhóm tới nó. Cả danh sách đi trong
+// một câu: khoá một mục ở nhóm gốc có thể làm gần 1.000 nhóm mất giá trị, và ghi từng nhóm từng mất 3 giây
+// khi máy nặng tải, trong khi yêu cầu của API Gateway chỉ có 5 giây. Không cập nhật version trên cây: sau bước này không ai đọc version của các
+// nhóm bị mất nữa.
+//
+// Tham số như write. Trả lỗi database.
+func (p policyPlan) writeLosses(ctx context.Context, tx *sql.Tx, origin string, by policyAuthor) error {
+	if len(p.losses) == 0 {
+		return nil
+	}
+	groups, causes := make([]uuid.UUID, len(p.losses)), make([]uuid.UUID, len(p.losses))
+	for i, loss := range p.losses {
+		groups[i], causes[i] = loss.group, loss.cause
+	}
+	if _, err := tx.ExecContext(ctx, `
+		WITH saved AS (
+		  INSERT INTO agent_group_policy (group_id, version, origin, cause_group_id, created_by, created_by_name)
+		  SELECT g.group_id, `+nextPolicyVersion+`, $3, lost.cause, $4, $5
+		  FROM unnest($1::uuid[], $2::uuid[]) AS lost(group_id, cause) JOIN agent_group g USING (group_id)
+		  RETURNING group_id, version)
+		UPDATE agent_group g SET policy_version = saved.version FROM saved WHERE g.group_id = saved.group_id`,
+		uuidStrings(groups), uuidStrings(causes), origin, by.id, by.name); err != nil {
+		return fmt.Errorf("ghi phiên bản của các nhóm mất giá trị: %w", err)
+	}
+	return nil
+}
+
+// saveVersion thêm một phiên bản cho nhóm n, trỏ nhóm tới nó và cập nhật n.version. Trả lỗi database.
 func (n *groupNode) saveVersion(ctx context.Context, tx *sql.Tx, edit policyEdit, by policyAuthor) error {
 	var mode, days, minute any // NULL khi kế thừa; ngày và giờ chỉ có ở lịch thật.
 	if edit.setting.mode != "" {
@@ -162,12 +191,12 @@ func (n *groupNode) saveVersion(ctx context.Context, tx *sql.Tx, edit policyEdit
 	}
 	if err := tx.QueryRowContext(ctx, `
 		INSERT INTO agent_group_policy (group_id, version, scan_mode, scan_days, scan_minute, scan_locked,
-		                                origin, restored_from, cause_group_id, created_by, created_by_name)
-		SELECT g.group_id, 1 + GREATEST(g.policy_version, (SELECT max(version) FROM agent_group_policy WHERE group_id = g.group_id)),
-		       $2, $3::smallint[], $4, $5, $6, NULLIF($7::integer, 0), $8, $9, $10
+		                                origin, restored_from, created_by, created_by_name)
+		SELECT g.group_id, `+nextPolicyVersion+`,
+		       $2, $3::smallint[], $4, $5, $6, NULLIF($7::integer, 0), $8, $9
 		FROM agent_group g WHERE g.group_id = $1
 		RETURNING version`, edit.group, mode, days, minute, edit.setting.locked, edit.origin, edit.restoredFrom,
-		nullableID(edit.cause), by.id, by.name).Scan(&n.version); err != nil {
+		by.id, by.name).Scan(&n.version); err != nil {
 		return fmt.Errorf("ghi phiên bản policy: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE agent_group SET policy_version = $2 WHERE group_id = $1`, edit.group, n.version); err != nil {
@@ -176,24 +205,33 @@ func (n *groupNode) saveVersion(ctx context.Context, tx *sql.Tx, edit policyEdit
 	return nil
 }
 
-// writeTargets ghi policy đích khác với bản đang lưu, và thêm dòng còn thiếu. changed_at chỉ đổi khi nội
-// dung đổi, nên khoá hay đổi nguồn không làm Máy bị tính chậm lại từ đầu.
+// writeTargets ghi policy đích khác với bản đang lưu, và thêm dòng còn thiếu, cả danh sách trong một câu như
+// writeLosses. changed_at chỉ đổi khi nội dung đổi, nên khoá hay đổi nguồn không làm Máy bị tính chậm lại từ
+// đầu. Trả lỗi database.
 func (p policyPlan) writeTargets(ctx context.Context, tx *sql.Tx) error {
+	var groups, sources, locks []uuid.UUID
+	var contents [][]byte
 	for _, id := range p.tree.sortedIDs() {
 		node, target := p.tree[id], p.targets[id]
 		if node.digest != nil && node.target.equal(target) {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO agent_group_policy_target AS t (group_id, section, content, source_group_id, locked_by)
-			VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (group_id, section) DO UPDATE
-			SET content = EXCLUDED.content, source_group_id = EXCLUDED.source_group_id, locked_by = EXCLUDED.locked_by,
-			    changed_at = CASE WHEN t.content = EXCLUDED.content THEN t.changed_at ELSE statement_timestamp() END`,
-			id, contract.PolicySectionScanSchedule, target.content,
-			nullableID(target.source), nullableID(target.locked)); err != nil {
-			return fmt.Errorf("ghi policy đích: %w", err)
-		}
+		groups, contents = append(groups, id), append(contents, target.content)
+		sources, locks = append(sources, target.source), append(locks, target.locked)
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO agent_group_policy_target AS t (group_id, section, content, source_group_id, locked_by)
+		SELECT group_id, $1, content, NULLIF(source, $6), NULLIF(locked, $6)
+		FROM unnest($2::uuid[], $3::bytea[], $4::uuid[], $5::uuid[]) AS new(group_id, content, source, locked)
+		ON CONFLICT (group_id, section) DO UPDATE
+		SET content = EXCLUDED.content, source_group_id = EXCLUDED.source_group_id, locked_by = EXCLUDED.locked_by,
+		    changed_at = CASE WHEN t.content = EXCLUDED.content THEN t.changed_at ELSE statement_timestamp() END`,
+		contract.PolicySectionScanSchedule, uuidStrings(groups), contents, uuidStrings(sources), uuidStrings(locks),
+		uuid.Nil); err != nil { // uuid.Nil là "không có" trong bộ nhớ, ghi thành NULL.
+		return fmt.Errorf("ghi policy đích: %w", err)
 	}
 	return nil
 }
@@ -214,9 +252,6 @@ func scheduleProto(s scanSetting) *am.ScanSchedule {
 	}
 	return out
 }
-
-// nullableID đổi uuid.Nil, là "không có" trong bộ nhớ, thành NULL khi ghi.
-func nullableID(id uuid.UUID) uuid.NullUUID { return uuid.NullUUID{UUID: id, Valid: id != uuid.Nil} }
 
 // uuidStrings đổi ID sang chữ, dạng mảng mà driver gửi được cho tham số uuid[].
 func uuidStrings(ids []uuid.UUID) []string {
