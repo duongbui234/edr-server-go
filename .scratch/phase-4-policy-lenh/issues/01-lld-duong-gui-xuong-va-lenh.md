@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Có hợp đồng của frame gửi xuống, bản ghi kết quả lệnh, topic `agent.cmdresult`, lược đồ PostgreSQL, tuyến API và lỗi trả về, trang Console.
-- [ ] Có bảng chuyển trạng thái của lệnh: ai chuyển, trong giao dịch nào, và mỗi chỗ tiến trình có thể chết thì lệnh ở trạng thái nào.
-- [ ] Chốt điểm (a) ở mục Further Notes của spec: còn dùng `last_command_seq` hay không.
-- [ ] Chốt tên các quyền về lệnh đang là đề xuất ở [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2.
+- [x] Có hợp đồng của frame gửi xuống, bản ghi kết quả lệnh, topic `agent.cmdresult`, lược đồ PostgreSQL, tuyến API và lỗi trả về, trang Console.
+- [x] Có bảng chuyển trạng thái của lệnh: ai chuyển, trong giao dịch nào, và mỗi chỗ tiến trình có thể chết thì lệnh ở trạng thái nào.
+- [x] Chốt điểm (a) ở mục Further Notes của spec: còn dùng `last_command_seq` hay không.
+- [x] Chốt tên các quyền về lệnh đang là đề xuất ở [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2.
 - [ ] Đạt mọi điều kiện "Xong khi" ở bước 1–5 của [hướng dẫn viết LLD](../../../docs/agents/lld-guide.md).
 - [ ] Người dùng đã duyệt. Ticket 02–12 sửa lại nếu LLD đổi yêu cầu.

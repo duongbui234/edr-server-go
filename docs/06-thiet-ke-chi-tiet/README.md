@@ -55,6 +55,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 
 **Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): người dùng duyệt LLD từng đợt của Phase 4 trước khi viết mã (Q9 ở [kế hoạch triển khai](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-4)). Quy định viết LLD gom về [một hướng dẫn](../agents/lld-guide.md). Sửa theo: đoạn về cách duyệt LLD, `AGENTS.md`. Chưa sửa theo: danh mục tính năng, thêm dòng khi có LLD của Đợt 1.
 
+**Thay đổi 25/12/2026** Thêm bản nháp [LLD luồng 9.3](09-03-gui-xuong-agent.md) cho Đợt 1 của Phase 4 (ticket 01), chờ người dùng duyệt. Sửa theo: danh mục tính năng, kiểm tra bản nháp. Chưa sửa theo: các tài liệu ở mục 13 của bản nháp, sửa sau khi duyệt.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -80,6 +82,7 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 | Tài liệu | Nội dung trong bản nháp |
 | --- | --- |
 | [LLD luồng 9.1 · Xử lý sự kiện](09-01-xu-ly-su-kien.md) | Luồng hoàn chỉnh từ phiên agent đã xác thực đến kho sự kiện, module Go, Vector/VRL, lỗi, quan sát, cài đặt và hợp đồng với console. Mã 06.x của luồng 9.1 cần đối chiếu với danh mục 06 của dự án. |
+| [LLD luồng 9.3 · Gửi xuống Agent](09-03-gui-xuong-agent.md) | Bản nháp cho Đợt 1 của Phase 4, chờ người dùng duyệt. Đường gửi xuống, lệnh quét và mười trạng thái của nó, topic `agent.cmdresult`, trang Lệnh, khôi phục database. Nhóm và policy viết nối vào ở Đợt 2. |
 | [06.16 · Detection engine và luật phát hiện](16-detection-engine-va-luat.md) | Đã duyệt (người dùng, 22/12/2026). Luật lọc và luật đếm, mốc đọc an toàn, sổ khớp, khoảng trống phát hiện, bản tin trên topic `alert`, gRPC cho trang Luật và bảy thay đổi đã đưa vào 04.3 v0.14. |
 | [06.19 · Alert Management: lưu và xử lý cảnh báo](19-alert-management.md) | Đã duyệt (người dùng, 22/12/2026). Nhận và loại trùng bản tin, vị trí đọc, bốn trạng thái, danh sách và tìm, sự kiện của cảnh báo, xuất STIX và CEF, sáu thay đổi đã đưa vào 04.3 v0.15 và các LLD liên quan. |
 | [LLD luồng 9.9 · Tra cứu nâng cao](09-09-tra-cuu-nang-cao.md) | Đã duyệt (người dùng, 24/12/2026), đã có mã ở Đợt 5. Tìm và đếm bằng pipe, cột tách riêng trong kho, truy vấn đã lưu, xuất tệp chạy nền, cây tiến trình. |
@@ -99,6 +102,7 @@ Người dùng duyệt LLD trước khi viết mã. Cách viết, chạy thử, 
 - 06.16: chạy migration `00001` rồi hai lần migration ở mục 4.3 trên ClickHouse 26.3 với `edr-users.xml` đã thêm tài khoản; thử quyền của `edr_detection`; chạy câu lọc và câu đếm trên các ca của mục 13, gồm đối chiếu ngẫu nhiên với kết quả tính tay. Chạy DDL và quyền ở mục 5, câu nhận việc ở mục 6.1 trên PostgreSQL 16 với một bản mẫu của giao dịch ở mục 6.2, gồm ca dừng trước commit và ca tranh chấp. `make proto-sync` so khối Protobuf đầu của mục 10 với `proto/`; gộp khối thứ hai vào tệp đó, các RPC vào `service` đang có, rồi chạy `buf lint` và `buf build`.
 - 06.19: chạy DDL và quyền ở mục 4, sáu câu nhận ở mục 3.3, câu vị trí ở mục 3.4, hai câu ở mục 5.2 và câu danh sách ở mục 6.2 trên PostgreSQL 16 bằng role runtime. Thử cách chọn vị trí bắt đầu với Redpanda thật, gồm ca khôi phục PostgreSQL khi consumer đang chạy. `make proto-sync` so khối Protobuf đầu của mục 9.1 với `proto/`; ghép khối thứ hai vào tệp đó rồi chạy `buf lint` và `buf build`.
 - LLD 9.9 và 06.17: phần đã chạy và chưa chạy ghi ở [LLD 9.9 mục 17](09-09-tra-cuu-nang-cao.md#17-kiểm-tra-bản-nháp) và [06.17 mục 15](17-ioc.md#15-kiểm-tra-bản-nháp). SQL của PostgreSQL trong hai bản này đã chạy trong migration và test tích hợp khi viết mã.
+- LLD luồng 9.3: phần đã chạy và chưa chạy ghi ở [mục 16](09-03-gui-xuong-agent.md#16-kiểm-tra-bản-nháp).
 
 **Kết quả kiểm mẫu Phase 2 sau review (19/12/2026).** `make proto-sync` khớp hợp đồng hiện hành. Hai mẫu uplink và envelope biên dịch được, ba ID KT-05 khớp. Vector 0.54.0 giải mã được envelope KT-05 và báo `INVALID_RAW_ENVELOPE` cho byte lỗi.
 
