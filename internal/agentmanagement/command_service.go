@@ -69,16 +69,6 @@ func authorizeCommand(ctx context.Context, actor *am.AdminActor, roles []string)
 	return authorizeAgentActor(ctx, actor)
 }
 
-// CancelCommand chưa có ở bản này (ticket 07). Vẫn kiểm vai trò trước, để
-// Read-only nhận đúng PERMISSION_DENIED ngay từ bây giờ. Người có quyền nhận
-// UNIMPLEMENTED và lệnh không đổi.
-func (s *commandService) CancelCommand(ctx context.Context, req *am.CancelCommandRequest) (*am.CancelCommandResponse, error) {
-	if _, _, err := authorizeCommand(ctx, req.GetActor(), commandWriters); err != nil {
-		return nil, err
-	}
-	return s.UnimplementedAgentCommandServiceServer.CancelCommand(ctx, req)
-}
-
 // unavailable ghi lỗi kho vào log rồi trả UNAVAILABLE không kèm chi tiết. doing
 // nói việc đang làm dở, để người đọc log biết câu nào hỏng.
 func (s *commandService) unavailable(ctx context.Context, doing string, err error) error {

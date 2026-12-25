@@ -331,9 +331,15 @@ func certRevokeCommand(ctx context.Context, args []string, stdout io.Writer) err
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	revoked, err := RevokeCertificates(ctx, db, spec)
+	spec.RequestedBy = cliActorID()
+	revocation, err := RevokeCertificates(ctx, db, spec)
 	if err != nil {
 		return err
+	}
+	revoked := revocation.Certificates
+	if len(revocation.UnauditedCommands) > 0 {
+		slog.WarnContext(ctx, "đã thu hồi và huỷ lệnh đang chờ, nhưng không ghi được kiểm toán của các lệnh",
+			"agent_id", revoked[0].AgentID, "command_ids", revocation.UnauditedCommands)
 	}
 	if len(revoked) == 0 {
 		_, err = fmt.Fprintln(stdout, "already revoked")

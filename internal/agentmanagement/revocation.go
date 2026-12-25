@@ -5,14 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	"github.com/duongbui234/edr-server-go/internal/platform/audit"
+	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
 // Giới hạn trang của ListRevokedCertificates (06.11, "Protobuf: Agent Gateway
@@ -33,6 +37,18 @@ type RevokeSpec struct {
 	// SerialHex: thu hồi đúng chứng chỉ có số sê-ri này, viết theo
 	// agentmanagementcontract.SerialHex.
 	SerialHex string
+	// RequestedBy: người chạy lệnh, ghi vào kiểm toán của các lệnh quét bị huỷ
+	// theo ("cli:<uid>"). Bắt buộc.
+	RequestedBy string
+}
+
+// Revocation là kết quả một lần thu hồi.
+type Revocation struct {
+	// Certificates: các chứng chỉ vừa bị thu hồi; rỗng khi đã thu hồi từ trước.
+	Certificates []RevokedCertificate
+	// UnauditedCommands: lệnh bị huỷ theo mà không ghi được kiểm toán. Khác rỗng
+	// thì người vận hành phải được báo, vì không có vòng ghi bù cho đường này.
+	UnauditedCommands []uuid.UUID
 }
 
 // RevokedCertificate là một chứng chỉ vừa bị thu hồi.
@@ -58,21 +74,27 @@ type RevokedCertificate struct {
 //   - db:   database của Agent Management.
 //   - spec: chọn chứng chỉ theo agent_id hoặc số sê-ri.
 //
-// Trả các chứng chỉ vừa bị thu hồi; rỗng khi chứng chỉ đã thu hồi từ trước
-// (chạy lại lệnh không cấp thứ tự mới). Lỗi khi spec không có hoặc có cả hai
-// trường, số sê-ri sai dạng, không có chứng chỉ nào khớp, hay database lỗi.
-func RevokeCertificates(ctx context.Context, db *sql.DB, spec RevokeSpec) ([]RevokedCertificate, error) {
+// Lệnh chưa xong của Agent kết thúc trong cùng giao dịch (LLD 9.3 mục 5.4). Kiểm
+// toán của chúng hỏng thì vẫn thu hồi: đây là đường dùng khi Console không chạy.
+//
+// Trả Revocation (chạy lại lệnh không cấp thứ tự mới). Lỗi khi spec thiếu người
+// thực hiện, không có hoặc có cả hai cách chọn, số sê-ri sai dạng, không có
+// chứng chỉ nào khớp, hay database lỗi.
+func RevokeCertificates(ctx context.Context, db *sql.DB, spec RevokeSpec) (Revocation, error) {
+	if spec.RequestedBy == "" {
+		return Revocation{}, errors.New("thiếu người thực hiện thu hồi")
+	}
 	byAgent, bySerial := spec.AgentID != uuid.Nil, spec.SerialHex != ""
 	if byAgent == bySerial {
-		return nil, errors.New("chọn đúng một trong agent_id hoặc số sê-ri")
+		return Revocation{}, errors.New("chọn đúng một trong agent_id hoặc số sê-ri")
 	}
 	if bySerial && !agentmanagementcontract.ValidSerialHex(spec.SerialHex) {
-		return nil, fmt.Errorf("số sê-ri %q không phải hex thường không số 0 đầu", spec.SerialHex)
+		return Revocation{}, fmt.Errorf("số sê-ri %q không phải hex thường không số 0 đầu", spec.SerialHex)
 	}
 
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("mở giao dịch thu hồi: %w", err)
+		return Revocation{}, fmt.Errorf("mở giao dịch thu hồi: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	var agentID uuid.UUID
@@ -82,18 +104,18 @@ func RevokeCertificates(ctx context.Context, db *sql.DB, spec RevokeSpec) ([]Rev
 		WHERE agent_id = $1 OR agent_id = (SELECT agent_id FROM agent_certificate WHERE serial_hex = $2)
 		FOR NO KEY UPDATE`, spec.AgentID, spec.SerialHex).Scan(&agentID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, errors.New("không có chứng chỉ nào khớp")
+		return Revocation{}, errors.New("không có chứng chỉ nào khớp")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("khoá Agent để thu hồi chứng chỉ: %w", err)
+		return Revocation{}, fmt.Errorf("khoá Agent để thu hồi chứng chỉ: %w", err)
 	}
 	var now time.Time
 	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-		return nil, fmt.Errorf("đọc giờ thu hồi: %w", err)
+		return Revocation{}, fmt.Errorf("đọc giờ thu hồi: %w", err)
 	}
 	revoked, err := revokeAgentCertificates(ctx, tx, agentID, spec.SerialHex, now)
 	if err != nil {
-		return nil, err
+		return Revocation{}, err
 	}
 	if len(revoked) == 0 {
 		// Đã thu hồi là kết quả hợp lệ. Agent không có chứng chỉ báo lỗi CLI.
@@ -101,16 +123,51 @@ func RevokeCertificates(ctx context.Context, db *sql.DB, spec RevokeSpec) ([]Rev
 		if err := tx.QueryRowContext(ctx, `
 			SELECT EXISTS (SELECT 1 FROM agent_certificate WHERE agent_id = $1 AND ($2 = '' OR serial_hex = $2))`,
 			agentID, spec.SerialHex).Scan(&exists); err != nil {
-			return nil, fmt.Errorf("tìm chứng chỉ: %w", err)
+			return Revocation{}, fmt.Errorf("tìm chứng chỉ: %w", err)
 		}
 		if !exists {
-			return nil, errors.New("không có chứng chỉ nào khớp")
+			return Revocation{}, errors.New("không có chứng chỉ nào khớp")
+		}
+	}
+	out := Revocation{Certificates: revoked}
+	if len(revoked) > 0 {
+		// Mỗi Agent chỉ có một chứng chỉ còn hiệu lực, nên vừa thu hồi được là nó
+		// không nhận lệnh và không báo kết quả được nữa.
+		if out.UnauditedCommands, err = endRevokedAgentCommands(ctx, tx, agentID, spec.RequestedBy, now); err != nil {
+			return Revocation{}, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit thu hồi: %w", err)
+		return Revocation{}, fmt.Errorf("commit thu hồi: %w", err)
 	}
-	return revoked, nil
+	return out, nil
+}
+
+// endRevokedAgentCommands kết thúc lệnh của Agent vừa bị CLI thu hồi chứng chỉ và
+// ghi kiểm toán sau một SAVEPOINT, để kiểm toán hỏng không giữ việc thu hồi lại.
+//
+// Trả các lệnh bị huỷ mà không ghi được kiểm toán; lỗi khi PostgreSQL không kết
+// thúc được lệnh hoặc không quay lại được SAVEPOINT, lúc đó phải bỏ cả giao dịch.
+func endRevokedAgentCommands(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, by string, now time.Time) ([]uuid.UUID, error) {
+	ended, err := endAgentCommands(ctx, tx, agentID, agentmanagementcontract.CommandReasonCertificateRevoked, now)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `SAVEPOINT command_audit`); err != nil {
+		return nil, fmt.Errorf("đặt mốc trước kiểm toán: %w", err)
+	}
+	event := operatorEvent(by)
+	event.OccurredAt = now
+	// Lỗi ghi được báo cho người chạy lệnh qua giá trị trả về; tiến trình CLI
+	// không có cổng số đo nên registry ở đây chỉ để Recorder dựng được.
+	recorder := audit.New(mtls.AgentManagement, slog.Default(), prometheus.NewRegistry())
+	if ended.audit(ctx, tx, recorder, event) == nil {
+		return nil, nil
+	}
+	if _, err := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT command_audit`); err != nil {
+		return nil, fmt.Errorf("bỏ phần kiểm toán hỏng: %w", err)
+	}
+	return ended.cancelled, nil
 }
 
 // revokeAgentCertificates thu hồi chứng chỉ chưa thu hồi của Agent đã được

@@ -1,12 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormNotice } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { machineHostname, machineTime } from "../machines/contracts";
+import { useCanSendCommands } from "./access";
+import { CancelDialog } from "./cancel";
 import {
   commandErrorMessage, commandIDSchema, commandNotes, commandReason, commandSchema, existingNotice, isOpen, pollInterval, scanModeLabels,
   type Command,
@@ -75,6 +77,10 @@ export function CommandDetail({ commandID }: { commandID: string }) {
   const { state } = useLocation(); // Hộp thoại Quét đặt existing khi đưa người dùng tới lệnh đang có.
   const [openedAt] = useState(() => Date.now());
   const valid = commandIDSchema.safeParse(commandID).success;
+  const client = useQueryClient();
+  const canSend = useCanSendCommands();
+  const [cancelling, setCancelling] = useState<Command | null>(null); // Lệnh lúc bấm Huỷ; giữ để hộp không mất khi trang tự tải lại.
+  const [refusal, setRefusal] = useState("");
   const detail = useQuery({
     queryKey: ["command", commandID],
     enabled: valid,
@@ -90,10 +96,34 @@ export function CommandDetail({ commandID }: { commandID: string }) {
   const command = showsOldData(detail.error) ? detail.data : undefined;
   const updated = detail.dataUpdatedAt ? new Date(detail.dataUpdatedAt).toISOString() : null;
 
-  // Nút Thử lại biến mất khi đọc được, nên đưa tiêu điểm về tiêu đề trước.
+  // Nút vừa bấm sắp biến mất, nên đưa tiêu điểm về tiêu đề.
+  const focusHeading = () => document.getElementById("page-heading")?.focus({ preventScroll: true });
+
   function retry() {
-    document.getElementById("page-heading")?.focus({ preventScroll: true });
+    focusHeading();
     void detail.refetch();
+  }
+
+  // Hộp thoại đang mở thì phần còn lại của trang không nhận tiêu điểm, nên chỉ đưa tiêu điểm về tiêu đề sau khi hộp
+  // đã gỡ. Người dùng tự thôi thì trình duyệt trả tiêu điểm về nút Huỷ lệnh, không cần làm gì.
+  const answered = useRef(false);
+  useLayoutEffect(() => {
+    if (cancelling || !answered.current) return;
+    answered.current = false;
+    focusHeading();
+  }, [cancelling]);
+
+  function cancelled(command: Command) {
+    client.setQueryData(["command", commandID], command);
+    answered.current = true;
+    setCancelling(null);
+  }
+
+  function refused(message: string) {
+    setRefusal(message);
+    answered.current = true;
+    setCancelling(null);
+    void detail.refetch(); // Hiện ngay trạng thái đã làm việc huỷ không kịp.
   }
 
   return <section aria-labelledby="page-heading" className="space-y-4">
@@ -102,6 +132,10 @@ export function CommandDetail({ commandID }: { commandID: string }) {
       {command && <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-muted-foreground">Cập nhật lúc {updated ? <time dateTime={updated}>{machineTime(updated)}</time> : "—"}</p>
         <Button variant="outline" onClick={() => void detail.refetch()}><RefreshCw aria-hidden="true" />Làm mới</Button>
+        {canSend && command.state === "pending" && <Button variant="outline" onClick={() => {
+          setRefusal("");
+          setCancelling(command);
+        }}>Huỷ lệnh</Button>}
       </div>}
     </div>
     {!valid ? <FormAlert>Mã lệnh không hợp lệ.</FormAlert> : <>
@@ -110,6 +144,8 @@ export function CommandDetail({ commandID }: { commandID: string }) {
         <FormAlert>{commandErrorMessage(detail.error)}{command ? " Bên dưới là lần đọc trước." : ""}</FormAlert>
         {showsOldData(detail.error) && <Button variant="outline" onClick={retry}>Thử lại</Button>}
       </div>}
+      {refusal && <FormAlert>{refusal}</FormAlert>}
+      {cancelling && <CancelDialog command={cancelling} onDone={cancelled} onRefused={refused} onClose={() => setCancelling(null)} />}
       {/* Lệnh kết thúc rồi thì câu "chưa kết thúc" không còn đúng. */}
       {command && state?.existing === true && isOpen(command) && <FormNotice>{existingNotice(command)}</FormNotice>}
       {command && <CommandRecord command={command} />}

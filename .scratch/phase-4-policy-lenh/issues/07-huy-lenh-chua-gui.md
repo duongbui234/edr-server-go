@@ -4,12 +4,12 @@
 
 **Blocked by:** [03 · Bấm quét trên trang Máy, Agent nhận lệnh](03-bam-quet-agent-nhan-lenh.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Trang chi tiết lệnh có nút **Huỷ lệnh** khi lệnh ở Chờ gửi, hỏi lại một lần. Người có quyền ra lệnh huỷ được cả lệnh của người khác, trong phạm vi nhóm của mình.
-- [ ] Huỷ đúng lúc Gateway đang lấy lệnh: hoặc huỷ được và Agent không nhận, hoặc báo không huỷ kịp. Không có trường hợp thứ ba.
-- [ ] Không huỷ kịp thì Console nói rõ lệnh đã gửi đi.
-- [ ] Thu hồi khẩn cấp, thay bản cài và CLI `cert revoke` kết thúc mọi lệnh chưa xong của bản cài trong cùng giao dịch: Chờ gửi thành Đã huỷ; Đã gửi, Đã nhận, Đang chạy thành Không rõ kết quả.
-- [ ] Thu hồi chạy đua với tạo lệnh thì không còn lệnh Chờ gửi nào cho Agent đã bị thu hồi.
-- [ ] Kiểm toán hỏng thì thu hồi khẩn cấp và `cert revoke` vẫn chạy: bản ghi của thu hồi khẩn cấp được ghi bù sau, `cert revoke` in cảnh báo kèm mã các lệnh. Thay bản cài thì huỷ cả giao dịch như hiện nay.
-- [ ] Mỗi lần huỷ có bản ghi kiểm toán, kể cả khi hệ thống tự huỷ. Read-only không huỷ được.
+- [x] Trang chi tiết lệnh có nút **Huỷ lệnh** khi lệnh ở Chờ gửi, hỏi lại một lần. Người có quyền ra lệnh huỷ được cả lệnh của người khác, trong phạm vi nhóm của mình.
+- [x] Huỷ đúng lúc Gateway đang lấy lệnh: hoặc huỷ được và Agent không nhận, hoặc báo không huỷ kịp. Không có trường hợp thứ ba.
+- [x] Không huỷ kịp thì Console nói rõ lệnh đã gửi đi.
+- [x] Thu hồi khẩn cấp, thay bản cài và CLI `cert revoke` kết thúc mọi lệnh chưa xong của bản cài trong cùng giao dịch: Chờ gửi thành Đã huỷ; Đã gửi, Đã nhận, Đang chạy thành Không rõ kết quả.
+- [x] Thu hồi chạy đua với tạo lệnh thì không còn lệnh Chờ gửi nào cho Agent đã bị thu hồi.
+- [x] Kiểm toán hỏng thì thu hồi khẩn cấp và `cert revoke` vẫn chạy: bản ghi của thu hồi khẩn cấp được ghi bù sau, `cert revoke` in cảnh báo kèm mã các lệnh. Thay bản cài thì huỷ cả giao dịch như hiện nay.
+- [x] Mỗi lần huỷ có bản ghi kiểm toán, kể cả khi hệ thống tự huỷ. Read-only không huỷ được.
