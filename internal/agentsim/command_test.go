@@ -42,6 +42,7 @@ type commandLab struct {
 	scans  []string           // Mã lệnh của mọi lần bộ quét được gọi; đọc qua scanned.
 	scan   Scanner            // Bộ quét của ca; nil thì xong sau một phút.
 	policy *PolicySupport     // Đặt thì Agent nhận policy và chạy lịch; nil thì chỉ làm lệnh.
+	files  *FileSupport       // Đặt thì Agent có đĩa giả và khu cách ly; nil là Agent Đợt 2.
 	stop   context.CancelFunc // Dừng runner và chờ nó thoát, rồi đóng tệp.
 }
 
@@ -58,8 +59,9 @@ func (l *commandLab) start() {
 	l.t.Helper()
 	st, err := OpenState(l.t.Context(), l.path)
 	require.NoError(l.t, err)
+	skipSync(l.t, st)
 	l.st = st
-	l.runner = newCommandRunner(Config{Log: slog.New(slog.DiscardHandler), Policy: l.policy, Commands: &CommandSupport{
+	l.runner = newCommandRunner(Config{Log: slog.New(slog.DiscardHandler), Policy: l.policy, Files: l.files, Commands: &CommandSupport{
 		Woke: l.woke,
 		Scan: func(ctx context.Context, req ScanRequest) (ScanOutcome, error) {
 			l.mu.Lock()
@@ -122,10 +124,10 @@ func (l *commandLab) after(d time.Duration) {
 // results đọc mọi ảnh chụp đang chờ gửi, theo thứ tự xếp.
 func (l *commandLab) results() []*uplinkv1.CommandResultItemV1 {
 	l.t.Helper()
-	_, items, err := l.st.pending(l.t.Context(), uplinkv1.Stream_STREAM_COMMAND_RESULT, 1000, 1<<20)
+	batch, err := l.st.pending(l.t.Context(), uplinkv1.Stream_STREAM_COMMAND_RESULT, 1000, 1<<20)
 	require.NoError(l.t, err)
 	var out []*uplinkv1.CommandResultItemV1
-	for _, item := range items {
+	for _, item := range batch.items {
 		var r uplinkv1.CommandResultItemV1
 		require.NoError(l.t, proto.Unmarshal(item, &r))
 		out = append(out, &r)
@@ -162,10 +164,10 @@ func (l *commandLab) fillQueue(delta int64) {
 // scanReports đọc các báo cáo quét đang chờ gửi trên luồng SCAN.
 func (l *commandLab) scanReports() []*scanv1.ScanReport {
 	l.t.Helper()
-	_, items, err := l.st.pending(l.t.Context(), uplinkv1.Stream_STREAM_SCAN, 1000, 1<<20)
+	batch, err := l.st.pending(l.t.Context(), uplinkv1.Stream_STREAM_SCAN, 1000, 1<<20)
 	require.NoError(l.t, err)
 	var out []*scanv1.ScanReport
-	for _, item := range items {
+	for _, item := range batch.items {
 		var s scanv1.ScanItemV1
 		require.NoError(l.t, proto.Unmarshal(item, &s))
 		out = append(out, s.GetScanReport())

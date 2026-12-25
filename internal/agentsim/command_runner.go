@@ -38,6 +38,10 @@ type ScanRequest struct {
 	// Progress báo vừa quét thêm được byte hoặc tệp. Gọi từ goroutine nào cũng
 	// được; lâu quá scanStallAfter không gọi thì lần quét bị dừng.
 	Progress func()
+	// Disk quét đĩa giả của Máy một lần, cách ly tệp xấu và báo cảnh báo (LLD 9.4).
+	// Bộ quét gọi lúc nào cũng được; policy được đọc lại ở từng tệp. nil khi Agent
+	// không có đĩa giả (Config.Files là nil).
+	Disk func(ctx context.Context) (DiskScan, error)
 }
 
 // ScanOutcome là kết quả một lần quét đã xong.
@@ -61,13 +65,17 @@ type CommandSupport struct {
 	Woke <-chan struct{}
 }
 
-// supported trả các loại lệnh khai trong Hello; nil khi c là nil, tức Agent
-// bản cũ chưa biết nhận lệnh.
-func (c *CommandSupport) supported() []uplinkv1.CommandKind {
-	if c == nil {
+// supportedCommands trả các loại lệnh khai trong Hello: nil với Agent bản cũ chưa
+// biết nhận lệnh, chỉ lệnh quét với Agent Đợt 2, thêm lệnh khôi phục khi có khu
+// cách ly.
+func (cfg Config) supportedCommands() []uplinkv1.CommandKind {
+	switch {
+	case cfg.Commands == nil:
 		return nil
+	case cfg.Files == nil:
+		return []uplinkv1.CommandKind{uplinkv1.CommandKind_COMMAND_KIND_SCAN}
 	}
-	return []uplinkv1.CommandKind{uplinkv1.CommandKind_COMMAND_KIND_SCAN}
+	return []uplinkv1.CommandKind{uplinkv1.CommandKind_COMMAND_KIND_SCAN, uplinkv1.CommandKind_COMMAND_KIND_RESTORE}
 }
 
 // commandRunner làm các lệnh trong sổ và chạy lịch quét, mỗi lúc một lần quét.
@@ -86,10 +94,12 @@ type commandRunner struct {
 	// policy: bên nhận policy, cho biết Agent có chạy lịch không; nil thì chỉ
 	// làm lệnh.
 	policy *policyAgent
+	// files: đĩa giả và khu cách ly; nil thì Agent không làm được lệnh khôi phục.
+	files *fileGuard
 }
 
 // newCommandRunner dựng runner từ cấu hình, kèm bên nhận policy khi có
-// cfg.Policy. cfg.Commands phải khác nil.
+// cfg.Policy và khu cách ly khi có cfg.Files. cfg.Commands phải khác nil.
 func newCommandRunner(cfg Config, st *State) *commandRunner {
 	r := &commandRunner{
 		support: cfg.Commands, st: st, clock: cfg.clock(), log: cfg.logger(),
@@ -97,6 +107,9 @@ func newCommandRunner(cfg Config, st *State) *commandRunner {
 	}
 	if cfg.Policy != nil {
 		r.policy = newPolicyAgent(cfg, st, r.time, r.notify)
+	}
+	if cfg.Files != nil {
+		r.files = newFileGuard(cfg, st, r.notify)
 	}
 	return r
 }
@@ -127,6 +140,9 @@ func (r *commandRunner) accept(ctx context.Context, cmd *uplinkv1.Command) {
 // chờ tới lúc này mới kiểm được hạn.
 func (r *commandRunner) opened(hello *uplinkv1.HelloResult) {
 	r.time.opened(hello)
+	if r.files != nil {
+		r.files.opened(hello)
+	}
 	r.notify()
 }
 
@@ -164,7 +180,8 @@ type scanResult struct {
 // run làm lệnh và chạy lịch tới khi ctx bị huỷ, rồi dừng bộ quét và chờ nó
 // thoát. Lệnh đang chạy lúc đó vẫn ở RUNNING trong sổ; lần khởi động sau báo
 // Bị gián đoạn. Kỳ quét đang chạy lúc đó vẫn là chưa xong; lần khởi động sau
-// quét lại một lần (Đ19).
+// quét lại một lần (Đ19). Tệp đang chuyển dở thì lần khởi động sau xử lý trước mọi
+// việc khác (fileGuard.recover), lệnh khôi phục dở thì được làm tiếp.
 func (r *commandRunner) run(ctx context.Context) {
 	var (
 		scan *activeScan
@@ -180,11 +197,14 @@ func (r *commandRunner) run(ctx context.Context) {
 		}
 	}()
 	r.retryUntilSaved(ctx, "đánh dấu lệnh bị gián đoạn", r.interruptRunning)
+	if r.files != nil {
+		r.retryUntilSaved(ctx, "xử lý tệp đang chuyển dở", r.files.recover)
+	}
 	for ctx.Err() == nil {
 		if unsaved != nil && unsaved(ctx) {
 			unsaved = nil
 		}
-		if err := errors.Join(r.st.queueOwedSnapshots(ctx, r.reportFor), r.st.queueOwedScanReports(ctx)); err != nil && ctx.Err() == nil {
+		if err := errors.Join(r.st.queueOwedSnapshots(ctx, r.reportFor), r.st.queueOwedRecords(ctx)); err != nil && ctx.Err() == nil {
 			r.log.WarnContext(ctx, "chưa xếp được kết quả quét", "err", err)
 		}
 		wait := commandTick
@@ -192,6 +212,9 @@ func (r *commandRunner) run(ctx context.Context) {
 		// việc mới: đĩa đang nói khác với việc đã xảy ra.
 		if unsaved == nil {
 			scan, wait = r.step(ctx, scan, reported)
+		}
+		if r.files != nil {
+			wait = min(wait, r.stepFiles(ctx))
 		}
 		var (
 			done    chan scanResult
@@ -271,6 +294,10 @@ func (r *commandRunner) step(ctx context.Context, scan *activeScan, reported map
 				continue
 			}
 			wait = min(wait, left)
+			if r.restores(c) {
+				r.restore(ctx, c, false)
+				continue
+			}
 			if scan == nil {
 				// start đã ghi sổ trạng thái mới, hoặc chưa ghi được và nhịp sau thử lại. Bản c ở đây đã cũ, ghi
 				// tiếp nó thì lệnh vừa Lỗi lại quay về Đã nhận.
@@ -286,6 +313,9 @@ func (r *commandRunner) step(ctx context.Context, scan *activeScan, reported map
 				}
 				continue
 			}
+		} else if r.restores(c) {
+			r.restore(ctx, c, true) // Lần trước dừng giữa chừng, hoặc chưa ghi được kết quả.
+			continue
 		}
 		if r.clock.Now().Sub(reported[c.id]) >= snapshotRepeat {
 			if err := r.st.requeueSnapshot(ctx, c.id); err != nil {
@@ -306,6 +336,47 @@ func (r *commandRunner) step(ctx context.Context, scan *activeScan, reported map
 	return scan, wait
 }
 
+// restores cho biết c là lệnh khôi phục mà Agent này làm được. Agent không có khu
+// cách ly để lệnh đó đi theo đường của lệnh quét, nơi nó thành Lỗi UNSUPPORTED.
+func (r *commandRunner) restores(c commandRecord) bool {
+	return r.files != nil && c.kind == uplinkv1.CommandKind_COMMAND_KIND_RESTORE
+}
+
+// restore làm lệnh khôi phục c tới kết quả cuối, ngay trong vòng của runner: không
+// phải chờ lần quét đang chạy (LLD 9.4 mục 7 bước 5). Lỗi tệp trạng thái thì lệnh vẫn
+// ở RUNNING và lần xét sau làm tiếp.
+//
+// Tham số:
+//   - c:       lệnh ở RECEIVED còn hạn, hoặc ở RUNNING.
+//   - resumed: c đã bắt đầu từ trước. Hạn không được xét lại: nó chỉ áp cho lệnh
+//     chưa bắt đầu.
+func (r *commandRunner) restore(ctx context.Context, c commandRecord, resumed bool) {
+	if !resumed {
+		c.state, c.startedAtMs = uplinkv1.CommandState_COMMAND_STATE_RUNNING, r.clock.Now().UnixMilli()
+		if !r.save(ctx, c, nil) {
+			return // Chưa ghi được thì chưa đụng đĩa.
+		}
+		r.files.step(RestoreStarted)
+	}
+	err := r.files.restore(ctx, c, resumed, func() commandRecord {
+		return r.ended(c, uplinkv1.CommandState_COMMAND_STATE_SUCCEEDED, uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_UNSPECIFIED, "")
+	})
+	if failed, final := restoreFailed(err); final {
+		r.save(ctx, r.ended(c, uplinkv1.CommandState_COMMAND_STATE_FAILED, failed.reason, failed.detail), nil)
+	} else if err != nil && ctx.Err() == nil {
+		r.log.WarnContext(ctx, "lệnh khôi phục chưa xong, sẽ làm tiếp", "command_id", c.id, "err", err)
+	}
+}
+
+// stepFiles làm các việc hẹn giờ của khu cách ly và chặn ứng dụng: dọn mục đã trả, gửi
+// bản kê, gửi phần gộp của chương trình bị chặn. Trả thời gian tối đa tới lần gọi sau.
+func (r *commandRunner) stepFiles(ctx context.Context) time.Duration {
+	if err := r.files.settleReturned(ctx); err != nil && ctx.Err() == nil {
+		r.log.WarnContext(ctx, "chưa dọn được mục cách ly đã trả", "err", err)
+	}
+	return min(r.files.stepInventory(ctx), r.files.flushBlocked(ctx))
+}
+
 // waitingReason trả lý do đi cùng Đã nhận của một lệnh đang chờ lượt: chờ lần
 // quét theo lịch thì nói ra, vì người trực không thấy lịch đó ở trang Lệnh. Chờ
 // một lệnh khác thì không cần: lệnh kia nằm ngay trong danh sách.
@@ -322,9 +393,9 @@ func waitingReason(scan *activeScan) uplinkv1.CommandResultReason {
 // Trả lần quét vừa chạy; nil khi không bắt đầu được, gồm cả kiểu quét Agent
 // không biết (lệnh thành Lỗi, UNSUPPORTED).
 func (r *commandRunner) start(ctx context.Context, c commandRecord) *activeScan {
-	if !knownScanMode(c.mode) {
-		r.save(ctx, r.ended(c, uplinkv1.CommandState_COMMAND_STATE_FAILED,
-			uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_UNSUPPORTED, fmt.Sprintf("không biết kiểu quét %d", c.mode)), nil)
+	if c.kind != uplinkv1.CommandKind_COMMAND_KIND_SCAN || !knownScanMode(c.mode) {
+		r.save(ctx, r.ended(c, uplinkv1.CommandState_COMMAND_STATE_FAILED, uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_UNSUPPORTED,
+			fmt.Sprintf("không biết loại lệnh %d hoặc kiểu quét %d", c.kind, c.mode)), nil)
 		return nil
 	}
 	c.state = uplinkv1.CommandState_COMMAND_STATE_RUNNING
@@ -350,8 +421,12 @@ func (r *commandRunner) launch(ctx context.Context, scan *activeScan, mode uplin
 	scan.cancel, scan.done = cancel, make(chan scanResult, 1)
 	touch := func() { scan.progress.Store(r.clock.Now().UnixNano()) }
 	touch()
+	request := ScanRequest{CommandID: scan.command.id, Mode: mode, Progress: touch}
+	if r.files != nil {
+		request.Disk = func(ctx context.Context) (DiskScan, error) { return r.files.scan(ctx, touch) }
+	}
 	go func() {
-		outcome, err := r.support.Scan(scanCtx, ScanRequest{CommandID: scan.command.id, Mode: mode, Progress: touch})
+		outcome, err := r.support.Scan(scanCtx, request)
 		scan.done <- scanResult{outcome: outcome, err: err}
 	}()
 	return scan
@@ -402,11 +477,12 @@ func (r *commandRunner) save(ctx context.Context, c commandRecord, report *scanv
 }
 
 // interruptRunning báo Bị gián đoạn cho lệnh đang chạy lúc tiến trình trước
-// dừng (quy tắc 7). Không chạy lại. Trả lỗi khi đọc hay ghi tệp lỗi.
+// dừng (quy tắc 7). Không chạy lại. Lệnh khôi phục thì không: nó được làm tiếp (LLD
+// 9.4 mục 7 bước 10). Trả lỗi khi đọc hay ghi tệp lỗi.
 func (r *commandRunner) interruptRunning(ctx context.Context) error {
 	list, err := r.st.unfinishedCommands(ctx)
 	for _, c := range list {
-		if c.state != uplinkv1.CommandState_COMMAND_STATE_RUNNING {
+		if c.state != uplinkv1.CommandState_COMMAND_STATE_RUNNING || r.restores(c) {
 			continue
 		}
 		err = errors.Join(err, r.st.saveCommand(ctx, r.ended(c, uplinkv1.CommandState_COMMAND_STATE_INTERRUPTED,
@@ -436,9 +512,10 @@ func (r *commandRunner) retryUntilSaved(ctx context.Context, what string, do fun
 }
 
 // reportFor dựng báo cáo quét của một lệnh đã xong, ghi nguồn là lệnh (Q27).
-// Trả nil với lệnh không xong, vì chỉ lần quét trọn vẹn mới có báo cáo.
+// Trả nil với lệnh không xong, vì chỉ lần quét trọn vẹn mới có báo cáo, và với lệnh
+// không phải lệnh quét.
 func (r *commandRunner) reportFor(c commandRecord) *scanv1.ScanItemV1 {
-	if c.state != uplinkv1.CommandState_COMMAND_STATE_SUCCEEDED {
+	if c.state != uplinkv1.CommandState_COMMAND_STATE_SUCCEEDED || c.kind != uplinkv1.CommandKind_COMMAND_KIND_SCAN {
 		return nil
 	}
 	return &scanv1.ScanItemV1{

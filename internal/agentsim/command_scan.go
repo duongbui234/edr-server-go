@@ -39,9 +39,11 @@ func (m *CommandMode) UnmarshalText(text []byte) error {
 	}
 }
 
-// SimulatedScan dựng cách nhận lệnh cho vai mode. Bộ quét giả không đọc tệp nào
-// trên máy: nó chờ duration rồi trả số liệu cố định, và xếp một cảnh báo tại
-// máy cho mỗi phát hiện, như Agent thật báo tệp xấu trong lúc quét.
+// SimulatedScan dựng cách nhận lệnh cho vai mode. Bộ quét giả chờ duration. Đĩa
+// giả (ScanRequest.Disk) chưa có gì thì nó trả số liệu cố định và xếp một cảnh báo
+// tại máy cho mỗi phát hiện, như Agent thật báo tệp xấu trong lúc quét. Đĩa giả đã
+// có tệp thì nó kiểm từng tệp, và số phát hiện là số thật của đĩa: khôi phục một tệp
+// rồi quét lại phải ra 0.
 //
 // Tham số:
 //   - mode:     vai của máy.
@@ -69,6 +71,17 @@ func SimulatedScan(mode CommandMode, duration time.Duration, clock Clock, st *St
 			return ScanOutcome{}, errors.New("bộ quét giả báo lỗi theo cấu hình")
 		}
 		outcome := ScanOutcome{ScanID: uuid.NewString(), NumFiles: simScanFiles, NumDetections: simScanDetections}
+		if req.Disk != nil {
+			disk, err := req.Disk(ctx)
+			if err != nil {
+				return ScanOutcome{}, fmt.Errorf("quét đĩa giả: %w", err)
+			}
+			if disk.Used {
+				// Tệp của Windows vẫn được tính, để tổng số tệp trông như một Máy thật.
+				outcome.NumFiles, outcome.NumDetections = simScanFiles+disk.Files, disk.Detections
+				return outcome, nil // Cảnh báo của từng tệp đã được xếp lúc cách ly nó.
+			}
+		}
 		alert, err := proto.Marshal(&uplinkv1.AlertItemV1{
 			EventTimeUnixMs: clock.Now().UnixMilli(),
 			Finding: &uplinkv1.EndpointAlertV1{

@@ -71,7 +71,7 @@ type ScheduleEvent struct {
 	ScanID  string            // Mã lần quét; chỉ có khi finished.
 }
 
-// policySection là cách Agent xử lý một mục. Đợt 2 có một mục; bài thử thêm mục giả.
+// policySection là cách Agent xử lý một mục. Bài thử thêm mục giả.
 type policySection struct {
 	// prepare kiểm và giải mã nội dung, không ghi gì. Trả hàm ghi phần riêng của mục trong giao dịch
 	// lưu nội dung; lỗi thì mục báo INVALID_CONTENT.
@@ -98,7 +98,7 @@ type policyAgent struct {
 // newPolicyAgent dựng bên nhận policy. cfg.Policy phải khác nil.
 //
 // Tham số:
-//   - cfg:     Policy, Clock và Log.
+//   - cfg:     Policy, Clock và Log; có Files thì khai thêm ba mục về tệp.
 //   - st:      tệp trạng thái của máy.
 //   - at:      giờ server ước lượng, dùng chung với bên chạy lệnh.
 //   - changed: gọi sau khi một mục đổi nội dung; nil được.
@@ -109,6 +109,11 @@ func newPolicyAgent(cfg Config, st *State, at *machineTime, changed func()) *pol
 	}
 	p.sections = map[uplinkv1.PolicySection]policySection{
 		uplinkv1.PolicySection_POLICY_SECTION_SCAN_SCHEDULE: {prepare: p.prepareSchedule},
+	}
+	if cfg.Files != nil { // Agent Đợt 2 không khai ba mục này nên không bao giờ nhận chúng.
+		p.sections[uplinkv1.PolicySection_POLICY_SECTION_SCAN_EXCLUSIONS] = policySection{prepare: prepareFileSection(parseExclusions)}
+		p.sections[uplinkv1.PolicySection_POLICY_SECTION_APP_BLOCKS] = policySection{prepare: prepareFileSection(parseBlocks)}
+		p.sections[uplinkv1.PolicySection_POLICY_SECTION_FILE_EXCEPTIONS] = policySection{prepare: prepareFileSection(parseExceptions)}
 	}
 	return p
 }

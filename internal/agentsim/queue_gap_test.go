@@ -56,9 +56,9 @@ func TestAckTrimsDroppedRange(t *testing.T) {
 	if gap, err = st.pendingGap(ctx, telemetry); err != nil || gap != nil {
 		t.Errorf("sau mốc 5 còn khoảng %v (lỗi %v)", gap, err)
 	}
-	first, items, err := st.pending(ctx, telemetry, 256, 1<<20)
-	if err != nil || first != 6 || len(items) != 5 {
-		t.Errorf("lô kế tiếp bắt đầu %d với %d bản ghi (lỗi %v), mong đợi 6–10", first, len(items), err)
+	batch, err := st.pending(ctx, telemetry, 256, 1<<20)
+	if err != nil || batch.first != 6 || len(batch.items) != 5 {
+		t.Errorf("lô kế tiếp bắt đầu %d với %d bản ghi (lỗi %v), mong đợi 6–10", batch.first, len(batch.items), err)
 	}
 }
 
