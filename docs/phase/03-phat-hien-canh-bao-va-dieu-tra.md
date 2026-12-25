@@ -192,6 +192,11 @@ Cần `make`, Docker có Compose v2, `jq`, trình duyệt và hai cổng trống
 export COMPOSE_PROJECT_NAME="edr-doc-phase3-$$"
 make lab-up
 scripts/compose.sh exec identity-access /app/edr-identity-access admin init --username admin
+```
+
+Lệnh cuối hỏi mật khẩu cho tài khoản `admin`: gõ tối thiểu 12 ký tự, chữ gõ không hiện ra. Dán riêng khối trên, nếu không dòng lệnh kế tiếp có thể bị nhận làm mật khẩu. Sau đó tạo nhóm và token:
+
+```sh
 scripts/compose.sh exec -T agent-management /app/edr-agent-management group create --name "Kế toán"
 token=$(scripts/compose.sh exec -T agent-management /app/edr-agent-management token create --group "Kế toán" --max-uses 1)
 ```
@@ -204,9 +209,9 @@ scripts/compose.sh run --rm agent-sim certutil
 scripts/compose.sh run --rm agent-sim run-file
 ```
 
-Lệnh thứ hai in `acked=6 acked_seq=6`. Lệnh cuối in `sha256=<64 ký tự>`. Mở <https://localhost>, đăng nhập, vào **Cảnh báo**: sau vài giây có một cảnh báo của luật `certutil`, số lần 3. Mở nó, chuyển sang **Đang xử lý**, mở sự kiện gốc và cây tiến trình.
+Lệnh thứ hai in `acked=6 acked_seq=6`. Lệnh cuối in `sha256=<64 ký tự>`. Mở <https://localhost> (chứng chỉ lab tự ký nên trình duyệt cảnh báo), đăng nhập, vào **Cảnh báo**: sau vài giây có một cảnh báo của luật `certutil`, số lần 3. Giờ của cảnh báo này là 08:00 UTC ngày 01/12/2026, vì kịch bản `certutil` ghi giờ cố định. Mở nó, chuyển sang **Đang xử lý**, mở sự kiện gốc và cây tiến trình.
 
-Nhập mã băm vừa in. Tạo tệp CSV hai dòng rồi tải lên ở trang **IoC**:
+Nhập mã băm vừa in. Tạo tệp CSV hai dòng; ở trang **IoC**, gõ tên danh sách mới, chọn tệp, bấm **Kiểm tệp** rồi **Nhập**:
 
 ```sh
 printf 'type,value,severity\nsha256,%s,high\n' '<64 ký tự ở trên>' > /tmp/ioc.csv
