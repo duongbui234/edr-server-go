@@ -14,7 +14,7 @@ set -euo pipefail
 
 project="edr-upgrade-p4d1-$$"
 # Commit cuối của Phase 3 có đổi mã, trước mọi thay đổi code của Phase 4.
-old_commit=df63acf8cc73b58f5e9fb29a73a683efe6d92847
+old_commit=c7914335dbab3ebaa81fd805c3fe043f26895bbe
 old_phase=p3  # Nhãn image của lab cũ.
 new_phase=new # Nhãn image sau nâng cấp.
 # shellcheck source=scripts/lib-lab-upgrade-p3.sh

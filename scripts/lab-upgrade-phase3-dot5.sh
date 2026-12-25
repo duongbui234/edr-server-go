@@ -14,7 +14,7 @@ set -euo pipefail
 
 project="edr-upgrade-p3d5-$$"
 # Commit cuối của Đợt 5 (nhánh phase3/dot-5), trước mọi thay đổi code của Đợt 6.
-old_commit=ac3286f82c0672a47f59481ede2d25c75aecb850
+old_commit=20af3f80c92a5609973c1008eee272125d1c981c
 old_phase=dot5 # Nhãn image của lab cũ.
 new_phase=new  # Nhãn image sau nâng cấp.
 # shellcheck source=scripts/lib-lab-upgrade-p3.sh
