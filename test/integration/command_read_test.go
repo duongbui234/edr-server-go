@@ -107,6 +107,7 @@ func TestListCommandsFiltersAndPages(t *testing.T) {
 		"giờ tạo ngoài khoảng":    {CreatedFrom: &timestamppb.Timestamp{Seconds: 1 << 60}},
 		"batch_id không là UUID":  {BatchId: "7f3a"},
 		"group_id rỗng dạng UUID": {GroupId: uuid.Nil.String()},
+		"tên người tạo có byte 0": {CreatedByName: "minh\x00"}, // PostgreSQL không nhận byte 0 trong text.
 	} {
 		t.Run(name, func(t *testing.T) {
 			req.Actor = actor

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -164,6 +165,11 @@ func (s *commandService) refuseRead(ctx context.Context, event audit.Event, comm
 // checkCommandFilter kiểm và chuẩn hoá bộ lọc. Trả INVALID_REQUEST khi một ô sai
 // khuôn: bỏ qua ô sai thì người dùng thấy danh sách không đúng điều đã lọc.
 func checkCommandFilter(req *am.ListCommandsRequest) (commandFilter, error) {
+	// PostgreSQL không nhận byte 0 trong text: để lọt thì câu đọc hỏng, bên gọi nhận
+	// UNAVAILABLE và cứ thử lại một yêu cầu không bao giờ đúng.
+	if strings.ContainsRune(req.GetCreatedByName(), 0) {
+		return commandFilter{}, adminInvalid()
+	}
 	filter := commandFilter{States: []string{}, Author: req.GetCreatedByName()}
 	for _, field := range []struct {
 		value string         // Giá trị trong yêu cầu, rỗng là không lọc.
