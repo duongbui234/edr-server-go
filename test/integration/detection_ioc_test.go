@@ -197,6 +197,34 @@ func TestEngineAlertsOnNewIocMatches(t *testing.T) {
 	require.NotContains(t, byIndicator(t, messages, marker), short)
 }
 
+// Mã băm của tệp bị cách ly, tệp được khôi phục và chương trình bị chặn đều được đối chiếu với danh sách IoC, và
+// cùng gộp vào một cảnh báo của Máy đó trong ngày với phát hiện của bộ quét (LLD 9.4 Đ11). Bản kê không mang mã băm
+// vào kho, nên một tệp nằm trong khu cách ly nhiều ngày không sinh thêm gì mỗi ngày.
+func TestQuarantineAndBlockedLaunchJoinTheIocAlert(t *testing.T) {
+	t.Parallel()
+	lab := newEngineLab(t, requireEventSink(t).store)
+	lab.seedIocRule(t)
+	lab.start(t)
+	hash := randomSHA256(t)
+	lab.importIocs(t, "Chiến dịch Z", "value", hash)
+
+	agent := uuid.NewString()
+	publishProtection(t, agent, uuid.NewString(), hash, time.Now().Add(-5*time.Minute))
+
+	messages := lab.waitIoc(t, 4, agent)
+	evidence := map[string]bool{}
+	for _, m := range messages {
+		require.Equal(t, messages[0].AlertID, m.AlertID, "cùng IoC, cùng Máy, cùng ngày là một cảnh báo")
+		require.NotNil(t, m.IoC)
+		require.Equal(t, hash, m.IoC.Value)
+		require.Equal(t, hash, m.Observables[0].Value)
+		for _, e := range m.Evidence {
+			evidence[e.EventID.String()] = true
+		}
+	}
+	require.Len(t, evidence, 4, "phát hiện, cách ly, khôi phục và lần chạy bị chặn đều mở được từ cảnh báo")
+}
+
 // 50.000 IoC đang hiệu lực không làm luật của SOC trễ quá 10 giây, và chính chúng vẫn được
 // đối chiếu: hai loại đi hai làn.
 func TestFullIocListDoesNotDelayOtherRules(t *testing.T) {
