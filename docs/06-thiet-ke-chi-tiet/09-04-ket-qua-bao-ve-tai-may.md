@@ -302,7 +302,7 @@ Khoá, xem trước, xác nhận, quay về bản cũ và dời nhóm đi theo �
 - **Tạo và xoá nhóm** thêm và xoá hai dòng `agent_group_list_target` cùng lúc với dòng lịch quét.
 - **Trần.** Sau khi tính, nhóm nào có quá 500 mục, tính chung hai danh sách, thì từ chối bằng `POLICY_TOO_MANY_ENTRIES`, kèm tên nhóm và số mục. Xét **mọi** nhóm, kể cả nhóm chưa có Máy. Nhờ vậy chuyển Máy không bao giờ vượt trần và không cần kiểm lại. Cả cây quá 10.000 mục riêng cũng bị từ chối bằng mã này.
 - **Trần tổng.** Nội dung gửi xuống của mọi nhóm, mỗi nội dung khác nhau tính một lần, tối đa 32 MiB; quá thì `POLICY_TOO_LARGE`. Hai trần trên không đủ: nhóm gốc có 490 đường dẫn dài và 999 nhóm con mỗi nhóm thêm 9 mục thì vẫn hợp lệ, nhưng một lần lưu phải ghi 1.000 nội dung, mỗi cái 500 KiB. Agent Management cộng dồn từng nhóm và dừng ngay khi chạm trần. Danh sách 50 mục ở mỗi nhóm trong 1.000 nhóm chỉ khoảng 3 MiB.
-- **Chỉ từ chối khi chính thao tác này làm vượt thêm.** Nhóm đang vượt trần từ trước, do bản cũ dời nhóm trong lúc lùi bản, thì giữ policy đích cũ và không chặn việc sửa nhóm khác. Bớt mục ở một nhóm đang vượt luôn được nhận, dù vẫn còn vượt.
+- **Chỉ từ chối khi chính thao tác này làm vượt thêm.** Nhóm đang vượt trần từ trước, do bản cũ dời nhóm trong lúc lùi bản, thì giữ policy đích cũ và không chặn việc sửa nhóm khác. Bớt mục ở một nhóm đang vượt luôn được nhận, dù vẫn còn vượt. Tạo nhóm mới dưới một nhóm đang vượt thì bị từ chối, vì nhóm mới cũng vượt. Danh sách riêng của một nhóm không bao giờ quá 500 mục. Cả cây quá 10.000 mục thì lỗi không kèm tên nhóm nào.
 - **Nhóm mất giá trị** chỉ gồm nhóm vừa rơi vào dưới khoá do chính thao tác này. Nhóm đã nằm dưới khoá từ trước thì không tính, để người sửa nhóm A không bị hỏi về danh sách của nhóm B.
 - **Danh sách nhóm mất giá trị** chỉ nêu số mục sẽ mất ở từng mục, không nêu từng dòng: 1.000 nhóm có thể mất hàng nghìn dòng, vượt trần 4 MiB của gRPC. Chuỗi băm để xác nhận vẫn tính trên nội dung đầy đủ.
 
@@ -325,7 +325,7 @@ UPDATE agent_group_list_target SET over_limit = true WHERE group_id = ANY ($1::u
 -- Dọn nội dung không ai dùng, mỗi giờ.
 DELETE FROM agent_policy_content c
 WHERE c.used_at < statement_timestamp() - interval '1 day' AND c.digest <> sha256('')
-  AND NOT EXISTS (SELECT 1 FROM agent_group_list_target t WHERE t.digest = c.digest);
+  AND NOT EXISTS (SELECT 1 FROM agent_group_list_target t WHERE t.digest = c.digest); -- Mã chọn dòng bằng FOR UPDATE SKIP LOCKED trước, để không deadlock với lần lưu đang chạy.
 
 -- Dọn danh sách của phiên bản đã bị xoá, sau lượt xoá lịch sử policy.
 DELETE FROM agent_group_policy_list l USING agent_group g
@@ -380,6 +380,8 @@ Máy chậm vẫn tính như LLD 9.3 mục 21: quá 5 phút từ mốc muộn nh
 
 Hai chỗ trong mã đang chỉ biết lịch quét phải tính theo mục đang đổi: số Máy có Agent chưa hỗ trợ ở phần xem trước, và số đo thời gian áp `edr_agent_policy_apply_seconds`. Không sửa thì lưu danh sách chặn khi mọi Agent còn bản cũ vẫn báo 0 Máy không theo.
 
+Trong mã, câu trên được viết thành một phép nối phẳng cho mỗi mục (`policy_state.go`), giữ đúng các quy tắc: gộp theo từng Máy thì trang 10.000 Máy có lần mất 5 giây, vì PostgreSQL dịch câu sang mã máy trước khi chạy.
+
 **Mục cần gửi** cho một phiên dùng cùng khối `t`: có `digest`, khác bản Agent đang dùng, theo quy tắc gửi lại của LLD 9.3 mục 21. Mục thiếu `digest` thì không có gì để gửi nên không tính, nếu không Gateway sẽ hỏi mãi.
 
 Ngăn chi tiết Máy vẫn hiện từng mục. Mục lỗi giữ bản cũ và không chặn các mục khác (Q18).
@@ -391,7 +393,7 @@ Agent Management bản cũ không biết hai danh sách. Nó lưu lịch thì t�
 Policy đích thì có thể lệch, vì bản cũ tạo, dời hoặc xoá nhóm mà không động tới `agent_group_list_target`. Bước tự sửa lúc khởi động ([LLD 9.3 mục 20.2](09-03-gui-xuong-agent.md#202-khoá)) tính lại cả bảng này, thêm dòng thiếu và xoá dòng của nhóm đã xoá. Hai ca bản cũ có thể để lại:
 
 - **Nhóm vượt trần** vì bị dời vào dưới một nhóm nhiều mục. Bước tự sửa bỏ qua riêng nhóm đó, giữ policy đích cũ, đặt `over_limit`, ghi log, và vẫn sửa các nhóm khác. Máy trong nhóm hiện Đang chờ, vì chúng chưa theo policy thật. Trang Nhóm ghi "Nhóm này có 600 mục, quá 500, nên chưa áp dụng được. Bớt mục hoặc dời nhóm".
-- **Danh sách riêng nằm dưới một nhóm đang khoá.** Danh sách vẫn được giữ mà không có hiệu lực; trang ghi "Không áp dụng vì nhóm trên đang khoá". Mở khoá thì nó có hiệu lực trở lại.
+- **Danh sách riêng nằm dưới một nhóm đang khoá.** Danh sách vẫn được giữ mà không có hiệu lực; trang ghi "Không áp dụng vì nhóm trên đang khoá". Mở khoá thì nó có hiệu lực trở lại. Trong lúc còn khoá, chỉ bỏ được cả danh sách, không sửa từng mục.
 
 Quay về một phiên bản lưu từ trước Đợt 3 thì chỉ đổi lịch quét, danh sách giữ nguyên, vì phiên bản đó không nói gì về danh sách.
 
@@ -865,8 +867,8 @@ Mọi đường đọc và ghi lọc theo **nhóm hiện tại** của bản cà
 | Khôi phục bị từ chối | Cùng hành động, thất bại, lý do là mã lỗi |
 | Gỡ ngoại lệ | `file_exception.remove`, đối tượng là SHA-256; `details` có bản cài, tên tệp và số lệnh bị huỷ theo. Mỗi lệnh bị huỷ có thêm dòng `agent_command.cancel` |
 | Xem bản cài ngoài phạm vi | `quarantine.read` thất bại, lý do `NOT_FOUND`. Không ghi được thì 503 |
-| Lưu danh sách | `agent_policy.save` như hiện nay; `details` thêm số mục thêm, số mục bớt, và tối đa 100 giá trị của mỗi loại. Nội dung đủ nằm ở lịch sử policy. Ghi cả danh sách thì bản ghi có thể vượt trần 1 MiB của topic `audit` |
-| Nhóm bên dưới mất danh sách | `agent_policy.clear` như hiện nay, thêm số mục đã mất |
+| Lưu danh sách | `agent_policy.save` như hiện nay; `details.lists` có số mục thêm, số mục bớt, và tối đa 100 giá trị của mỗi loại. Nội dung đủ nằm ở lịch sử policy. Ghi cả danh sách thì bản ghi có thể vượt trần 1 MiB của topic `audit` |
+| Nhóm bên dưới mất danh sách | `agent_policy.clear` như hiện nay; `details.lost_lists` có số mục đã mất |
 | Hệ thống gỡ ngoại lệ của lệnh hỏng | Không ghi; lý do và giờ nằm trên chính dòng ngoại lệ |
 
 ## 10. Trang

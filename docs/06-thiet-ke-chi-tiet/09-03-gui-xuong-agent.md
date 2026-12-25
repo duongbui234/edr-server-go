@@ -1872,7 +1872,7 @@ message PolicyListSetting {
 
 // Danh sách đang có hiệu lực ở một nhóm.
 message EffectiveList {
-  repeated EffectiveEntry entries = 1; // Đã cộng dồn, tối đa 500.
+  repeated EffectiveEntry entries = 1; // Đã cộng dồn, tối đa 500; nhóm đang vượt trần thì trả đủ.
   GroupRef locked_by = 2; // Nhóm đang khoá; vắng khi không khoá.
 }
 

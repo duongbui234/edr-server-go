@@ -2408,7 +2408,7 @@ func (x *PolicyListSetting) GetLocked() bool {
 // Danh sách đang có hiệu lực ở một nhóm.
 type EffectiveList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entries       []*EffectiveEntry      `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`                   // Đã cộng dồn, tối đa 500.
+	Entries       []*EffectiveEntry      `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`                   // Đã cộng dồn, tối đa 500; nhóm đang vượt trần thì trả đủ.
 	LockedBy      *GroupRef              `protobuf:"bytes,2,opt,name=locked_by,json=lockedBy,proto3" json:"locked_by,omitempty"` // Nhóm đang khoá; vắng khi không khoá.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
