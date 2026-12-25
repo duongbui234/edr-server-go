@@ -95,3 +95,26 @@ func TestIocRoutePermissions(t *testing.T) {
 		require.Equal(t, !writes, roleAllowed(contract.RoleReadOnly, action), route)
 	}
 }
+
+// Read-only xem lệnh mà không ra lệnh hay huỷ được (LLD 9.3 mục 8). Mỗi tuyến phải ra
+// đúng tên hành động đã chốt, vì API Gateway từ chối khi hai bên hiểu khác nhau.
+func TestCommandRoutePermissions(t *testing.T) {
+	for _, tt := range []struct {
+		method, template, action string
+		readOnly                 bool // Read-only có được làm không.
+	}{
+		{"POST", "/api/v1/commands", "commands.write", false},
+		{"GET", "/api/v1/commands", "commands.read", true},
+		{"GET", "/api/v1/commands/{command_id}", "commands.read", true},
+		{"POST", "/api/v1/commands/{command_id}/cancel", "commands.write", false},
+	} {
+		t.Run(tt.method+" "+tt.template, func(t *testing.T) {
+			action, ok := routeAction(tt.method, tt.template)
+			require.True(t, ok)
+			require.Equal(t, tt.action, action)
+			require.True(t, roleAllowed(contract.RoleAdministrator, action))
+			require.True(t, roleAllowed(contract.RoleSOCAnalyst, action))
+			require.Equal(t, tt.readOnly, roleAllowed(contract.RoleReadOnly, action))
+		})
+	}
+}

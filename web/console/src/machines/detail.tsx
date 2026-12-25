@@ -5,12 +5,14 @@ import { Link } from "react-router";
 import { ApiError, apiErrorMessage } from "../api";
 import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
+import { ScanMachineButton } from "../commands/scan-button";
+import type { ScanMachine } from "../commands/scan-dialog";
 import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
 import { EmergencyRevocation } from "./emergency-revocation";
 import {
   connectionLabels, identityLabels, lastIngestSchema, lifecycleLabels, machineDetailSchema, machineHostname, machineTime,
-  receiveGapLabels, uninstallSecretLabels, type Machine, type MachineDetail, type MachineInstallation,
+  receiveGapLabels, uninstallSecretLabels, type MachineDetail, type MachineInstallation,
 } from "./contracts";
 
 // Hiện các cặp nhãn và giá trị của API trong từng mục chi tiết.
@@ -108,8 +110,12 @@ function InstallationHistory({ installation, machineID, groups, current }: {
   </details>;
 }
 
-// Dùng chi tiết đã kiểm từ API và tên nhóm do trang danh sách trả về.
-function DetailContent({ detail, groups }: { detail: MachineDetail; groups: ReadonlyMap<string, string> }) {
+// Dùng chi tiết đã kiểm từ API và tên nhóm do trang danh sách trả về. onScan mở hộp thoại Quét của trang.
+function DetailContent({ detail, groups, onScan }: {
+  detail: MachineDetail;
+  groups: ReadonlyMap<string, string>;
+  onScan: (machine: ScanMachine) => void;
+}) {
   const current = detail.installations.find((installation) => installation.agent_id === detail.agent_id);
   return <div className="divide-y divide-border [&>section]:space-y-2.5 [&>section]:px-4 [&>section]:py-4 [&_h3]:text-sm [&_h3]:font-semibold">
     <section>
@@ -121,6 +127,7 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
         ["Hệ điều hành", detail.os_version || "Chưa có"],
         ["Phiên bản Agent", detail.agent_version || "Chưa có"],
       ]} />
+      <ScanMachineButton detail={detail} onScan={onScan} />
       <div className="flex flex-wrap gap-2">
         {/* Gồm cả cảnh báo của các bản cài cũ khi Máy đã cài lại Agent, và cả cảnh báo đã đóng. */}
         <Link className={buttonVariants({ variant: "outline" })}
@@ -176,11 +183,15 @@ function DetailContent({ detail, groups }: { detail: MachineDetail; groups: Read
   </div>;
 }
 
-// Ngăn lấy machine_id từ dòng đang chọn. Query bỏ yêu cầu cũ khi đổi Máy hoặc đóng ngăn.
-export function MachinePanel({ machine, groups, onClose, onRefresh, activityError, onReview }: {
-  machine: Machine;
+// Ngăn chi tiết của Máy machineID. Query bỏ yêu cầu cũ khi đổi Máy hoặc đóng ngăn. hostname là tên ở dòng danh sách,
+// để tiêu đề có ngay; vắng khi Máy mở bằng địa chỉ mà không nằm trong danh sách, lúc đó tên lấy từ hồ sơ.
+// onScan mở hộp thoại Quét của trang cho Máy này.
+export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onRefresh, activityError, onReview }: {
+  machineID: string;
+  hostname?: string;
   groups: ReadonlyMap<string, string>;
   onClose: () => void;
+  onScan: (machine: ScanMachine) => void;
   onRefresh: MouseEventHandler<HTMLButtonElement>;
   activityError: string;
   onReview?: () => void;
@@ -189,10 +200,10 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const detail = useQuery({
-    queryKey: ["machines", "detail", machine.machine_id],
+    queryKey: ["machines", "detail", machineID],
     queryFn: async ({ signal }) => {
-      const data = machineDetailSchema.parse(await request<unknown>(`/machines/${machine.machine_id}`, { signal }));
-      if (data.machine_id !== machine.machine_id) throw new Error("Chi tiết trả về sai ID Máy.");
+      const data = machineDetailSchema.parse(await request<unknown>(`/machines/${machineID}`, { signal }));
+      if (data.machine_id !== machineID) throw new Error("Chi tiết trả về sai ID Máy.");
       return data;
     },
   });
@@ -201,11 +212,20 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
     const element = dialog.current!;
     const wide = window.matchMedia("(min-width: 1024px)");
     // Ở màn hình hẹp, showModal giữ tiêu điểm trong ngăn và khoá tương tác với bảng bên dưới.
+    // Chạy lại mỗi khi bề rộng qua mốc trên. Hộp thoại mở sau nằm trên, nên ngăn vừa mở lại sẽ che hộp Quét hoặc hộp
+    // Thu hồi chứng chỉ đang mở; mở lại từng hộp để nó về trên cùng, rồi trả tiêu điểm về ô người dùng đang ở.
     function open() {
+      const above = [...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].filter((other) => other !== element);
+      const focused = document.activeElement;
       element.close();
       if (wide.matches) element.show();
       else element.showModal();
       closeButton.current?.focus({ preventScroll: true });
+      for (const other of above) {
+        other.close();
+        other.showModal();
+      }
+      if (above.length > 0 && focused instanceof HTMLElement) focused.focus({ preventScroll: true });
     }
     open();
     wide.addEventListener("change", open);
@@ -217,9 +237,10 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
 
   useLayoutEffect(() => {
     dialog.current?.scrollTo(0, 0);
-  }, [machine.machine_id]);
+  }, [machineID]);
 
   const missing = detail.error instanceof ApiError && detail.error.status === 404;
+  const name = hostname ?? detail.data?.hostname;
   return <dialog
     ref={dialog}
     id="machine-detail"
@@ -231,7 +252,7 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
     }}
   >
     <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5 [--focus:var(--primary)]">
-      <h2 id="machine-detail-heading" className="wrap-anywhere text-base font-semibold">{machineHostname(machine.hostname)}</h2>
+      <h2 id="machine-detail-heading" className="wrap-anywhere text-base font-semibold">{name === undefined ? "Chi tiết Máy" : machineHostname(name)}</h2>
       <div className="flex shrink-0 items-center gap-1">
         {/* Ngăn phủ khoá nút ở đầu trang nên đặt cùng thao tác trong ngăn trên màn hình hẹp. */}
         <Button variant="ghost" className="lg:hidden" aria-label="Làm mới" onClick={onRefresh}><RefreshCw aria-hidden="true" /></Button>
@@ -241,7 +262,7 @@ export function MachinePanel({ machine, groups, onClose, onRefresh, activityErro
     {activityError && <div className="px-4 py-2 lg:hidden"><FormAlert>{activityError}</FormAlert></div>}
     {detail.isPending && <p role="status" className="p-4 text-sm text-muted-foreground">Đang tải chi tiết Máy…</p>}
     {/* Dữ liệu còn hợp lệ vẫn giữ ngăn và mục lịch sử đang mở khi lỗi tạm thời. */}
-    {detail.data && !missing && <DetailContent detail={detail.data} groups={groups} />}
+    {detail.data && !missing && <DetailContent detail={detail.data} groups={groups} onScan={onScan} />}
     {onReview && detail.data?.agent_id && !missing && <div className="border-t border-border p-4">
       <Button variant="outline" onClick={onReview}>Xem yêu cầu cài lại</Button>
     </div>}

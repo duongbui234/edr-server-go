@@ -80,6 +80,7 @@ export const machineDetailSchema = machineSchema.extend({
   session_opened_at: time.nullable(),
   certificate: certificate.nullable(),
   uninstall_secret_status: z.enum(["unsupported", "pending_confirmation", "stored", "needs_attention"]).nullable(),
+  supports_scan: z.boolean(), // Agent hiện hành khai nhận lệnh quét ở phiên gần nhất; không xét chứng chỉ.
   installations: z.array(z.object({
     agent_id: z.uuid(),
     install_id: z.uuid(),
