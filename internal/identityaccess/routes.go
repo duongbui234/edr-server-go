@@ -31,6 +31,14 @@ var routeActions = map[string]string{
 	"POST " + rules.ScanCancelPath:            rules.RulesWrite,      // Huỷ lượt chạy thử.
 	"POST " + rules.ScanResolvePath:           rules.RulesWrite,      // Quét bù hay bỏ qua một khoảng trống phát hiện.
 	"POST " + rules.RuleRescansPath:           rules.RulesWrite,      // Quét lại một đoạn tự chọn.
+	"GET " + rules.IocListsPath:               rules.IocRead,         // Các danh sách IoC.
+	"GET " + rules.IocEntriesPath:             rules.IocRead,         // Một trang IoC.
+	"POST " + rules.IocImportsPath:            rules.IocWrite,        // Kiểm và nhập tệp IoC; đổi thứ mọi luật đối chiếu nên đòi Origin và CSRF.
+	"POST " + rules.IocRevokePath:             rules.IocWrite,        // Thu hồi một IoC: ngừng đối chiếu nó.
+	"GET " + rules.IocExclusionsPath:          rules.IocRead,         // Danh sách loại trừ.
+	"POST " + rules.IocExclusionsPath:         rules.IocWrite,        // Loại trừ vĩnh viễn một giá trị.
+	"DELETE " + rules.IocExclusionPath:        rules.IocWrite,        // Bỏ loại trừ.
+	"DELETE " + rules.IocListPath:             rules.IocWrite,        // Xoá một danh sách.
 	"GET " + events.CollectionPath:            events.CollectionRead, // GET thụ động, kiểm lại phiên và phạm vi.
 	"GET " + events.EventsPath:                events.EventsRead,     // Danh sách chỉ đọc trong nhóm đã cấp.
 	"POST " + events.SearchPath:               events.EventsRead,     // Tìm bằng câu truy vấn; là POST vì câu dài.
@@ -87,6 +95,8 @@ var actionRoles = map[string][]string{
 	alerts.AlertsExport:                {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không mang dữ liệu ra ngoài.
 	rules.RulesRead:                    everyRole,                                             // Ba vai trò xem hệ thống đang canh những gì.
 	rules.RulesWrite:                   {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không viết luật.
+	rules.IocRead:                      everyRole,                                             // Ba vai trò xem đang canh những giá trị nào.
+	rules.IocWrite:                     {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không đổi danh sách IoC.
 	events.EventsRead:                  everyRole,                                             // Ba vai trò tra cứu trong phạm vi được cấp.
 	events.CollectionRead:              everyRole,                                             // Ba vai trò chỉ nhận số liệu trong phạm vi.
 	events.SavedQueriesWrite:           {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only chỉ xem và chạy.

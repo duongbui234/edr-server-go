@@ -557,7 +557,7 @@ YAML
     IFS=$'\t' read -r running_filter running_count < <(psql_detection "SELECT
         count(*) FILTER (WHERE v.window_seconds = 0), count(*) FILTER (WHERE v.window_seconds > 0)
       FROM rule r JOIN rule_version v ON v.rule_id = r.rule_id AND v.version = r.version
-      WHERE r.deleted_at IS NULL AND r.mode = 'alert' AND v.language <> 'none'")
+      WHERE r.deleted_at IS NULL AND r.mode = 'alert' AND v.language NOT IN ('none', 'ioc')")
     gaps="$(psql_detection "SELECT count(*) FROM scan_task WHERE kind = 'gap'")"
     {
       echo "RULES_FILTER_RUNNING=$running_filter"

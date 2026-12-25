@@ -297,7 +297,7 @@ func TestBacklog(t *testing.T) {
 	l := newLab(t, limits)
 	empty, err := l.Backlog(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, ledger.Backlog{Gaps: map[ledger.GapKind]int{}}, empty)
+	require.Equal(t, ledger.Backlog{Gaps: map[ledger.GapKind]int{}, Iocs: map[string]int{}}, empty)
 
 	slow, quick := l.rule(t, spec{every: 60}), l.rule(t, spec{})
 	paused, deleted := l.rule(t, spec{}), l.rule(t, spec{})

@@ -32,7 +32,8 @@ const groupsSQL = `
 SELECT g.alert_id, g.rule_id, g.rule_version, r.source, r.name, v.description, to_json(v.attack), v.risk_score,
   v.group_by, to_json(v.entity_fields), v.cooldown_seconds, g.entity, g.stored_count, g.partial,
   g.pending_count, g.pending_first, g.pending_last, coalesce(g.pending_severity, 0),
-  to_json(g.pending_evidence), to_json(g.pending_agents), to_json(g.pending_observables), g.last_sent_at, g.send_after, clock_timestamp()
+  to_json(g.pending_evidence), to_json(g.pending_agents), to_json(g.pending_observables), g.last_sent_at, g.send_after, clock_timestamp(),
+  g.ioc
 FROM alert_group g JOIN rule r ON r.rule_id = g.rule_id JOIN rule_version v ON v.rule_id = g.rule_id AND v.version = g.rule_version `
 
 // readGroups đọc các cảnh báo thoả phần còn lại của câu truy vấn (rest, luôn là
@@ -47,13 +48,14 @@ func readGroups(ctx context.Context, tx *sql.Tx, rest string, args ...any) ([]gr
 			source, groupBy                          string
 			attacks, fields                          []byte // JSON.
 			evidence, agents, observables            []byte // JSON.
+			ioc                                      []byte // JSON; nil với cảnh báo không phải của IoC.
 			cooldown                                 int64  // Giây.
 			firstSeen, lastSeen, lastSent, sendAfter sql.NullTime
 		)
 		if err := rows.Scan(&id, &m.RuleID, &m.RuleVersion, &source, &m.Title, &m.Description, &attacks, &m.RiskScore,
 			&groupBy, &fields, &cooldown, &m.EntityValue, &g.stored, &m.Partial,
 			&m.Count, &firstSeen, &lastSeen, &m.Severity,
-			&evidence, &agents, &observables, &lastSent, &sendAfter, &g.now); err != nil {
+			&evidence, &agents, &observables, &lastSent, &sendAfter, &g.now, &ioc); err != nil {
 			return err
 		}
 		m.AlertID = alertcontract.AlertID(id)
@@ -75,6 +77,14 @@ func readGroups(ctx context.Context, tx *sql.Tx, rest string, args ...any) ([]gr
 		case len(m.EntityFields) == 0:
 			m.EntityFields = []string{"edr.agent_id"}
 		}
+		if ioc != nil { // Tiêu đề và mô tả nói về IoC đã khớp; tên luật đi ở analytic.
+			var about alertIoc
+			if err := json.Unmarshal(ioc, &about); err != nil {
+				return fmt.Errorf("cảnh báo %s: %w", m.AlertID, err)
+			}
+			m.AnalyticName, m.Title, m.Description = m.Title, about.title(), about.text()
+			m.IoC = &alertcontract.Indicator{Kind: about.Kind, Value: about.Value, Lists: about.Lists}
+		}
 		groups = append(groups, g)
 		return nil
 	}, groupsSQL+rest, args...)
@@ -91,6 +101,8 @@ func readGroups(ctx context.Context, tx *sql.Tx, rest string, args ...any) ([]gr
 // Tham số rule và source là rule_id và nguồn của luật sinh ra cảnh báo.
 func sourceOf(rule uuid.UUID, source string) alertcontract.Source {
 	switch {
+	case rule == IocRuleID:
+		return alertcontract.SourceIoC
 	case source != "system":
 		return alertcontract.SourceRule
 	case rule == DeviceAlertRuleID:
@@ -131,19 +143,30 @@ func (w *write) alerts(ctx context.Context, fresh []hit) error {
 	ids := alertIDs(fresh)
 	n := len(ids)
 	rules, versions, entities, windows := make([]string, n), make([]int64, n), make([]string, n), make([]time.Time, n)
+	iocs := make([]*string, n) // JSON của phần IoC; nil thành NULL.
 	for i, id := range ids {
 		h := added[alertcontract.AlertID(id)][0]
 		r := w.lot.Rules[h.Program]
 		rules[i], versions[i], entities[i], windows[i] = r.ID.String(), int64(r.Version), h.entity, h.window
+		if h.ioc != nil { // Mọi hit của một cảnh báo cùng một IoC, vì giá trị nằm trong thực thể.
+			data, err := json.Marshal(h.ioc)
+			if err != nil {
+				return fmt.Errorf("đóng gói phần IoC: %w", err)
+			}
+			text := string(data)
+			iocs[i] = &text
+		}
 	}
 	// Câu này khoá mọi cảnh báo của lô theo alert_id tăng dần, kể cả dòng không cần
 	// sửa. Khoá theo thứ tự khác nhau thì hai bản ghi cùng lúc sẽ khoá chéo.
 	if _, err := w.tx.ExecContext(ctx, `
-		INSERT INTO alert_group AS g (alert_id, rule_id, rule_version, entity, window_start)
-		SELECT * FROM unnest($1::bytea[], $2::uuid[], $3::integer[], $4::text[], $5::timestamptz[]) AS u(alert_id, rule_id, rule_version, entity, window_start)
+		INSERT INTO alert_group AS g (alert_id, rule_id, rule_version, entity, window_start, ioc)
+		SELECT * FROM unnest($1::bytea[], $2::uuid[], $3::integer[], $4::text[], $5::timestamptz[], $6::jsonb[])
+			AS u(alert_id, rule_id, rule_version, entity, window_start, ioc)
 		ORDER BY alert_id
-		ON CONFLICT (alert_id) DO UPDATE SET rule_version = EXCLUDED.rule_version WHERE g.rule_version <> EXCLUDED.rule_version`,
-		ids, rules, versions, entities, windows); err != nil {
+		ON CONFLICT (alert_id) DO UPDATE SET rule_version = EXCLUDED.rule_version, ioc = EXCLUDED.ioc
+		WHERE g.rule_version <> EXCLUDED.rule_version OR g.ioc IS DISTINCT FROM EXCLUDED.ioc`,
+		ids, rules, versions, entities, windows, iocs); err != nil {
 		return fmt.Errorf("mở cảnh báo: %w", err)
 	}
 	groups, err := readGroups(ctx, w.tx, `WHERE g.alert_id = ANY($1::bytea[]) ORDER BY g.alert_id`, ids)

@@ -11,7 +11,7 @@ import { Input } from "../components/ui/input";
 import { machineTime } from "../machines/contracts";
 import { useCanWriteRules } from "./access";
 import {
-  gapReasonLabels, rescanSchema, roughly, ruleErrorMessage, skipSchema, type Rescan, type RuleDetail, type Scan, type Skip,
+  gapReasonLabels, rescanSchema, roughly, ruleErrorMessage, skipSchema, usesIocList, type Rescan, type RuleDetail, type Scan, type Skip,
 } from "./contracts";
 import { ruleScansKey, useRuleScans, type ScanList } from "./scans";
 
@@ -284,7 +284,8 @@ export function GapSection({ rule }: { rule: RuleDetail }) {
       Đoạn sinh ra lúc luật đang bật cảnh báo được giữ lại: chỉ quét khi luật bật cảnh báo trở lại.
     </p>}
     {gaps.some((gap) => gap.reason === "overflow" && gap.state === "waiting") && <p className="text-sm text-muted-foreground">
-      Đoạn quá nhiều kết quả: nên thu hẹp luật trước rồi mới quét bù.
+      {/* Luật Đối chiếu IoC không có câu truy vấn để sửa: thứ làm bớt kết quả là danh sách IoC. */}
+      Đoạn quá nhiều kết quả: nên {usesIocList(rule) ? "thu hồi hoặc loại trừ IoC gây nhiễu" : "thu hẹp luật"} trước rồi mới quét bù.
     </p>}
     {canWrite && running && <RescanForm ruleID={rule.rule_id} scannedTo={rule.health?.scanned_to ?? null}
       onSend={() => {

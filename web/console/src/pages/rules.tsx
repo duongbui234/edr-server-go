@@ -11,7 +11,8 @@ import { Button, buttonVariants } from "../components/ui/button";
 import { machineTime } from "../machines/contracts";
 import { useCanWriteRules } from "../rules/access";
 import {
-  duration, groupedBy, modeLabels, problemsFirst, ruleErrorMessage, ruleListSchema, ruleState, schedule, sourceLabels, type Rule,
+  duration, groupedBy, modeLabels, problemsFirst, ruleErrorMessage, ruleListSchema, ruleState, schedule, sourceLabels, usesIocList,
+  type Rule,
 } from "../rules/contracts";
 import { RuleDetail } from "../rules/detail";
 import { RuleEditor } from "../rules/editor";
@@ -82,6 +83,9 @@ function RuleList() {
                 <td className="px-3 py-2.5">{modeLabels[rule.mode]}</td>
                 <td className="max-w-80 px-3 py-2.5 wrap-anywhere">
                   {rule.query && <code className="text-xs">{rule.query}</code>}
+                  {usesIocList(rule) && <span className="block text-xs">
+                    So sự kiện với <Link className="text-primary underline" to="/ioc">Danh sách IoC</Link>
+                  </span>}
                   <span className="block text-xs text-muted-foreground">{schedule(rule)}</span>
                 </td>
                 <td className="px-3 py-2.5 wrap-anywhere">

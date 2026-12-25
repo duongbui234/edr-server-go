@@ -28,8 +28,11 @@ const (
 	countLanes = 1
 	// historyLanes là số goroutine đọc dữ liệu cũ: quét bù khoảng trống và chạy thử
 	// (mục 9). Một goroutine dùng chung cho cả hai (takeTurns): mỗi tiến trình chạy nhiều
-	// nhất một câu đọc dữ liệu cũ cùng lúc, nên tổng vẫn là 4 trong 8 câu của tài khoản kho.
+	// nhất một câu đọc dữ liệu cũ cùng lúc.
 	historyLanes = 1
+	// indicatorLanes là số goroutine đối chiếu IoC (06.17 mục 5.1). Chỉ có một luật IoC nên
+	// hơn một goroutine không nhanh thêm.
+	indicatorLanes = 1
 	// idleWait là nhịp hỏi việc khi không có luật nào đến hạn. Luật tức thời đến hạn
 	// ở đầu mỗi giây, nên nhịp này cộng thẳng vào độ trễ của cảnh báo.
 	idleWait = 200 * time.Millisecond
@@ -95,8 +98,8 @@ func runLane(ctx context.Context, turn func(context.Context) pace) {
 }
 
 // takeTurns gộp hai loại việc vào một goroutine: quét bù khoảng trống và chạy thử cùng
-// đọc dữ liệu cũ bằng lát dài, nên dùng chung một chỗ để mỗi tiến trình vẫn đọc kho
-// nhiều nhất 4 câu cùng lúc (06.16 mục 9).
+// đọc dữ liệu cũ bằng lát dài, nên dùng chung một chỗ: hai loại này mỗi lúc chỉ tốn một
+// câu ở kho (06.16 mục 9).
 //
 // Mỗi lượt hỏi loại đến phiên trước; loại đó hết việc thì hỏi luôn loại kia. Sau mỗi
 // lần hỏi, phiên chuyển sang loại còn lại, nên một lượt thử dài không giữ quét bù đứng
@@ -211,18 +214,36 @@ func (s *scanner) scan(ctx context.Context, lot *ledger.Lot) (eventread.Slice, e
 	return slice, s.book.Commit(ctx, lot, seq, slice, res)
 }
 
-// read dịch mọi luật của lô rồi chạy chúng trên lát bằng một câu truy vấn.
+// read dịch mọi luật của lô rồi chạy chúng trên lát bằng một câu truy vấn; lô của luật IoC
+// thì đối chiếu lát với danh sách.
 //
 // Trả lỗi bọc pipe.ErrInvalid khi có luật không dịch được, hoặc lỗi của
 // eventread.View.Scan. Lỗi không chứa câu truy vấn của người dùng.
 func (s *scanner) read(ctx context.Context, lot *ledger.Lot, holds eventread.Holds, slice eventread.Slice) (eventread.Result, error) {
-	programs := make([]pipe.Program, len(lot.Rules))
-	for i, r := range lot.Rules {
-		program, err := compile(r)
-		if err != nil {
-			return eventread.Result{}, fmt.Errorf("luật %s phiên bản %d: %w", r.ID, r.Version, err)
+	// Luật "Đối chiếu IoC" không có câu truy vấn: nó so sự kiện với danh sách, và luôn đi
+	// một mình trong làn của nó.
+	ioc := lot.Rules[0].Language == "ioc"
+	var (
+		programs []pipe.Program
+		iocs     map[string]time.Time // Giá trị phải tìm và hạn của nó.
+	)
+	if ioc {
+		var err error
+		if iocs, err = s.book.Indicators(ctx, lot); err != nil {
+			return eventread.Result{}, err
 		}
-		programs[i] = program
+		if len(iocs) == 0 {
+			return eventread.Result{}, nil // Danh sách rỗng: không hỏi kho, chỉ dời mốc.
+		}
+	} else {
+		programs = make([]pipe.Program, len(lot.Rules))
+		for i, r := range lot.Rules {
+			program, err := compile(r)
+			if err != nil {
+				return eventread.Result{}, fmt.Errorf("luật %s phiên bản %d: %w", r.ID, r.Version, err)
+			}
+			programs[i] = program
+		}
 	}
 	// Luật chạy trên mọi nhóm; ai được xem cảnh báo thì Alert Management lọc.
 	view, err := eventread.Open(s.store, holds, eventread.Scope{All: true}, s.now())
@@ -233,7 +254,12 @@ func (s *scanner) read(ctx context.Context, lot *ledger.Lot, holds eventread.Hol
 		s.compact.Inc() // Đếm mọi lần đọc gọn, kể cả lần lỗi: số này báo đang có tấn công lớn hoặc luật quá rộng.
 	}
 	start := time.Now()
-	res, err := view.Scan(ctx, programs, slice, s.limit)
+	var res eventread.Result
+	if ioc {
+		res, err = view.ScanIocs(ctx, iocs, slice, s.limit)
+	} else {
+		res, err = view.Scan(ctx, programs, slice, s.limit)
+	}
 	if err == nil || errors.Is(err, eventread.ErrTooHeavy) {
 		// Tính cả lát quá nặng. Bỏ nó ra thì đúng lúc kho chậm nhất, số đo lại đẹp nhất.
 		s.took.Observe(time.Since(start).Seconds())

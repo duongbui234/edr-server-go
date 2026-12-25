@@ -1679,6 +1679,320 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /ioc/lists:
+    get:
+      summary: Các danh sách IoC kèm số giá trị theo tình trạng
+      operationId: listIocLists
+      x-internal-rpc: ListIocLists
+      x-edr-action: ioc.read
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+      responses:
+        '200':
+          description: Theo tên danh sách.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/IocList'}}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /ioc/revoke:
+    post:
+      summary: Thu hồi một IoC ở mọi danh sách đang có nó
+      operationId: revokeIoc
+      x-internal-rpc: RevokeIoc
+      x-edr-action: ioc.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [value, reason], properties: {value: {type: string, maxLength: 64}, reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: Số danh sách vừa bị đánh dấu.
+          content:
+            application/json:
+              schema: {type: object, required: [lists], properties: {lists: {type: integer, minimum: 1}}}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: IOC_NOT_FOUND, không danh sách nào còn giá trị này ở dạng chưa thu hồi.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: IOC_NOT_READY, hoặc Detection engine không trả lời.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /ioc/exclusions:
+    get:
+      summary: Một trang danh sách loại trừ, xếp theo giá trị
+      operationId: listIocExclusions
+      x-internal-rpc: ListIocExclusions
+      x-edr-action: ioc.read
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+      parameters:
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      - {name: cursor, in: query, description: next_cursor của trang trước., schema: {type: string}}
+      responses:
+        '200':
+          description: next_cursor là null khi hết.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/IocExclusion'}}
+                  next_cursor: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+    post:
+      summary: Loại trừ vĩnh viễn một giá trị
+      operationId: addIocExclusion
+      x-internal-rpc: AddIocExclusion
+      x-edr-action: ioc.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [value, reason], properties: {value: {type: string, maxLength: 64}, reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '201':
+          description: Dòng vừa thêm, giá trị đã chuẩn hoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IocExclusion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: IOC_ALREADY_EXCLUDED, hoặc IOC_EXCLUSION_LIMIT khi đã đủ 10.000.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: IOC_NOT_READY, hoặc Detection engine không trả lời.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /ioc/exclusions/{value}:
+    delete:
+      summary: Bỏ loại trừ; giá trị có hiệu lực lại thì được đối chiếu lùi
+      operationId: removeIocExclusion
+      x-internal-rpc: RemoveIocExclusion
+      x-edr-action: ioc.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - {name: value, in: path, required: true, description: Mã băm hoặc IP; dấu ':' của IPv6 để nguyên, không mã hoá., schema: {type: string, maxLength: 64}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [reason], properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '200':
+          description: scan_id là việc đối chiếu lùi, rỗng khi không có.
+          content:
+            application/json:
+              schema: {type: object, required: [scan_id], properties: {scan_id: {type: string}}}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: IOC_NOT_FOUND, giá trị không nằm trong danh sách loại trừ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: IOC_NOT_READY, hoặc Detection engine không trả lời.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /ioc/lists/{list_id}:
+    delete:
+      summary: Xoá cả một danh sách
+      operationId: deleteIocList
+      x-internal-rpc: DeleteIocList
+      x-edr-action: ioc.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - {name: list_id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [revision, reason], properties: {revision: {type: integer, minimum: 1}, reason: {type: string, minLength: 1, maxLength: 500}}}
+      responses:
+        '204':
+          description: Đã xoá.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: IOC_LIST_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: IOC_LIST_CHANGED, người khác vừa nhập lại danh sách.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: IOC_NOT_READY, hoặc Detection engine không trả lời.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /ioc/entries:
+    get:
+      summary: Một trang IoC theo bộ lọc, xếp theo giá trị
+      operationId: listIocEntries
+      x-internal-rpc: ListIocEntries
+      x-edr-action: ioc.read
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+      parameters:
+      - {name: list_id, in: query, schema: {type: string, format: uuid}}
+      - {name: kind, in: query, schema: {type: string, enum: [sha256, sha1, md5, ip]}}
+      - {name: state, in: query, schema: {type: string, enum: [active, expired, revoked, excluded]}}
+      - {name: q, in: query, description: Đúng giá trị hoặc phần đầu của nó., schema: {type: string, maxLength: 64}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      - {name: cursor, in: query, description: next_cursor của trang trước., schema: {type: string}}
+      responses:
+        '200':
+          description: next_cursor là null khi hết.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/IocEntry'}}
+                  next_cursor: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/RuleUnavailable'
+  /ioc/imports:
+    post:
+      summary: Kiểm hoặc nhập một tệp CSV vào một danh sách IoC
+      operationId: importIocList
+      x-internal-rpc: ImportIocList
+      x-edr-action: ioc.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - {name: list, in: query, required: true, description: Tên danh sách., schema: {type: string, minLength: 1, maxLength: 100}}
+      - {name: file, in: query, required: true, description: Tên tệp., schema: {type: string, minLength: 1, maxLength: 255}}
+      - {name: revision, in: query, required: true, description: Số của danh sách đang thấy; 0 là danh sách mới., schema: {type: integer, minimum: 0}}
+      - {name: dry_run, in: query, required: true, description: true là chỉ kiểm., schema: {type: boolean}}
+      requestBody:
+        required: true
+        description: Nguyên tệp CSV, tối đa 3 MiB.
+        content:
+          text/csv:
+            schema: {type: string}
+      responses:
+        '200':
+          description: Kết quả kiểm (committed false) hoặc nhập.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IocImport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: IOC_LIST_CHANGED, hoặc IOC_LIMIT kèm fields.active và fields.adding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: IOC_FILE_TOO_LARGE.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: IOC_FILE_INVALID, kèm error_count và 100 lỗi đầu; không dòng nào được nhập.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IocFileError'
+        '503':
+          description: IOC_NOT_READY, hoặc Detection engine không trả lời.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     UserSession:
@@ -1718,6 +2032,82 @@ components:
         type: string
         minLength: 1
   schemas:
+    IocList:
+      type: object
+      required: [list_id, name, revision, file_name, imported_by, imported_at, active, expired, revoked, excluded]
+      properties:
+        list_id: {type: string, format: uuid}
+        name: {type: string}
+        revision: {type: integer}
+        file_name: {type: string}
+        imported_by: {type: string}
+        imported_at: {type: string, format: date-time}
+        active: {type: integer}
+        expired: {type: integer}
+        revoked: {type: integer}
+        excluded: {type: integer}
+    IocEntry:
+      type: object
+      required: [list_id, list_name, value, kind, severity_id, description, expires_at, added_at, state, revoked_by, revoke_reason, revoked_at]
+      properties:
+        list_id: {type: string, format: uuid}
+        list_name: {type: string}
+        value: {type: string}
+        kind: {type: string, enum: [sha256, sha1, md5, ip]}
+        severity_id: {type: integer, minimum: 2, maximum: 5}
+        description: {type: string}
+        expires_at: {type: string, format: date-time}
+        added_at: {type: string, format: date-time}
+        state: {type: string, enum: [active, expired, revoked, excluded]}
+        revoked_by: {type: string}
+        revoke_reason: {type: string}
+        revoked_at: {type: [string, 'null'], format: date-time}
+    IocExclusion:
+      type: object
+      required: [value, kind, reason, created_by, created_at]
+      properties:
+        value: {type: string}
+        kind: {type: string, enum: [sha256, sha1, md5, ip]}
+        reason: {type: string}
+        created_by: {type: string, description: Tên đăng nhập người loại trừ.}
+        created_at: {type: string, format: date-time}
+    IocImport:
+      type: object
+      required: [committed, list_id, scan_id, summary]
+      properties:
+        committed: {type: boolean}
+        list_id: {type: string, description: Rỗng khi kiểm một danh sách chưa có.}
+        scan_id: {type: string, description: Việc đối chiếu lùi; rỗng khi không có giá trị mới.}
+        summary:
+          type: object
+          properties:
+            added: {type: integer}
+            kept: {type: integer}
+            removed: {type: integer}
+            revived: {type: integer}
+            duplicated: {type: integer}
+            expired: {type: integer}
+            excluded: {type: integer}
+            active_total: {type: integer}
+            ignored_columns: {type: array, items: {type: string}}
+    IocFileError:
+      type: object
+      required: [code, message, request_id, error_count, errors]
+      properties:
+        code: {type: string, enum: [IOC_FILE_INVALID]}
+        message: {type: string}
+        request_id: {type: string}
+        error_count: {type: integer}
+        errors:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              line: {type: integer}
+              column: {type: string}
+              code: {type: string}
+              value: {type: string}
     EventItem:
       type: object
       required: [event_id, agent_id, hostname, class_uid, status_id, ocsf_version, time, received_at, ingest_time]

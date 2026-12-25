@@ -78,7 +78,10 @@ func TestEnrollmentRateSeparateBudgets(t *testing.T) {
 	opts.EnrollTotalPerMinute = 16 // Trần mỗi IP = 16/2 = 8 lượt.
 	l.gatewayAddr, _ = serveLabGateway(t, opts)
 	const proxyIP = "127.0.0.1"
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	// Một hạn cho tổng mọi lời gọi bên dưới, chừa chỗ cho máy thiếu CPU. Phải
+	// dưới 50 giây: lượt đầu còn nằm trong cửa sổ trượt một phút thì RetryInfo
+	// cuối bài mới lớn hơn 10 giây như phép kiểm cần.
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	first := rateClient(t, l, proxyIP)
 	otherIP := rateClient(t, l, "127.0.0.2")
@@ -147,7 +150,10 @@ func TestEnrollmentPollAcrossGateways(t *testing.T) {
 	other := *l
 	other.gatewayAddr, _ = serveLabGateway(t, l.gatewayOptions)
 	pending, _, token := seedRatePending(t, l)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	// Một hạn cho tổng hơn hai mươi lời gọi bên dưới, chỉ để dừng khi có lời
+	// gọi treo. Máy rảnh chạy hết trong nửa giây, nhưng khi cả gói chạy song
+	// song trên máy thiếu CPU thì tổng vượt 10 giây dù từng lời gọi vẫn xong.
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	management := am.NewAgentManagementServiceClient(l.agentManagement)
 	classification, err := management.ClassifyEnrollment(ctx, &am.ClassifyEnrollmentRequest{Request: pending})

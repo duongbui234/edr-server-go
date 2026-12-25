@@ -77,6 +77,11 @@ export const alertDetailSchema = alertSchema.extend({
     changed_by: z.string(), // Tên đăng nhập lúc đổi.
     changed_at: utc, // Giờ đổi.
   })), // Mới nhất trước.
+  ioc: z.object({
+    kind: z.string(), // sha256, sha1, md5 hoặc ip.
+    value: z.string(), // Giá trị đã khớp.
+    lists: z.array(z.string()), // Tên các danh sách có nó lúc khớp.
+  }).nullable(), // null với cảnh báo không phải của IoC.
 });
 // Một sự kiện của cảnh báo kèm tình trạng đọc (06.19 mục 6.4).
 const sourceEventSchema = sampleEventSchema.extend({
@@ -164,6 +169,7 @@ export const entityLabels: Readonly<Record<string, string>> = {
   "edr.group_id": "Nhóm",
   "finding_info.types": "Loại phát hiện", // Luật "Cảnh báo tại máy" (06.16 mục 3.4).
   "edr.tamper_type": "Loại can thiệp", // Luật "Can thiệp Agent".
+  "edr.ioc": "IoC", // Luật "Đối chiếu IoC": một cảnh báo cho mỗi IoC trên mỗi Máy (06.17 mục 6).
   // Hai trường dưới đây chỉ có ở cảnh báo "Tình trạng phát hiện" (06.16 mục 8.3): đối tượng gặp lỗi là một
   // luật, hoặc một phần của cả hệ thống.
   "edr.rule_id": "Luật",
