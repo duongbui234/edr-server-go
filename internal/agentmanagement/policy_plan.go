@@ -51,8 +51,9 @@ func (t groupTree) plan() (policyPlan, error) {
 			}
 		}
 	}
-	// Tính xong cả danh sách rồi mới xoá: xoá dần thì khoá của một nhóm vừa mất không còn che nhóm dưới nó.
-	// Nhóm dưới vẫn bị nhóm khoá phía trên che, nên kết quả không đổi; làm vậy để cause luôn là nhóm trên cùng.
+	// Tính xong cả danh sách rồi mới xoá: xoá dần thì khoá của một nhóm vừa mất không còn che nhóm dưới
+	// nó. Nhóm dưới vẫn bị nhóm khoá phía trên che, nên kết quả không đổi; làm vậy để cause luôn là nhóm
+	// trên cùng.
 	for _, loss := range out.losses {
 		t[loss.group].own = scanSetting{}
 	}
@@ -81,6 +82,17 @@ func lossesDigest(losses []policyLoss) string {
 		_, _ = fmt.Fprintf(sum, "%s %q %v %d %t\n", loss.group, loss.lost.mode, loss.lost.days, loss.lost.minute, loss.lost.locked)
 	}
 	return hex.EncodeToString(sum.Sum(nil))
+}
+
+// confirmed kiểm người dùng đã xác nhận đúng danh sách nhóm mất giá trị của lần này. digest là
+// losses_digest họ nhận lúc xem trước, rỗng khi chưa xem. Trả POLICY_IMPACT_CHANGED khi có nhóm sẽ mất mà
+// danh sách khác bản đã xác nhận. Số Máy đổi giữa hai lần thì không từ chối: Máy có thể đăng ký bất cứ
+// lúc nào.
+func (p policyPlan) confirmed(digest string) error {
+	if p.digest != "" && p.digest != digest {
+		return groupRefused(contract.PolicyImpactChanged, "Danh sách nhóm mất giá trị riêng khác với bản đã xác nhận.")
+	}
+	return nil
 }
 
 // impact đếm Máy bị ảnh hưởng và trả phần hiện cho người dùng. Máy chưa mở phiên nào thì chưa biết có hỗ
@@ -137,8 +149,9 @@ func (p policyPlan) write(ctx context.Context, tx *sql.Tx, edits []policyEdit, l
 	return p.writeTargets(ctx, tx)
 }
 
-// saveVersion thêm một phiên bản cho nhóm n và trỏ nhóm tới nó. Số phiên bản tính từ bản lớn nhất đã có
-// chứ không từ bản hiện hành, để không đụng khoá chính nếu hai số này từng lệch nhau.
+// saveVersion thêm một phiên bản cho nhóm n và trỏ nhóm tới nó. Số mới lớn hơn cả bản lớn nhất còn lưu
+// lẫn bản nhóm đang trỏ tới: nhóm khôi phục sau khi lịch sử của nó đã xoá theo hạn còn số mà không còn
+// dòng, và đếm lại từ đầu thì người đang xem bản cũ lưu đè được mà không ai báo.
 func (n *groupNode) saveVersion(ctx context.Context, tx *sql.Tx, edit policyEdit, by policyAuthor) error {
 	var mode, days, minute any // NULL khi kế thừa; ngày và giờ chỉ có ở lịch thật.
 	if edit.setting.mode != "" {
@@ -150,10 +163,11 @@ func (n *groupNode) saveVersion(ctx context.Context, tx *sql.Tx, edit policyEdit
 	if err := tx.QueryRowContext(ctx, `
 		INSERT INTO agent_group_policy (group_id, version, scan_mode, scan_days, scan_minute, scan_locked,
 		                                origin, restored_from, cause_group_id, created_by, created_by_name)
-		SELECT $1, 1 + COALESCE((SELECT max(version) FROM agent_group_policy WHERE group_id = $1), 0),
+		SELECT g.group_id, 1 + GREATEST(g.policy_version, (SELECT max(version) FROM agent_group_policy WHERE group_id = g.group_id)),
 		       $2, $3::smallint[], $4, $5, $6, NULLIF($7::integer, 0), $8, $9, $10
+		FROM agent_group g WHERE g.group_id = $1
 		RETURNING version`, edit.group, mode, days, minute, edit.setting.locked, edit.origin, edit.restoredFrom,
-		uuid.NullUUID{UUID: edit.cause, Valid: edit.cause != uuid.Nil}, by.id, by.name).Scan(&n.version); err != nil {
+		nullableID(edit.cause), by.id, by.name).Scan(&n.version); err != nil {
 		return fmt.Errorf("ghi phiên bản policy: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE agent_group SET policy_version = $2 WHERE group_id = $1`, edit.group, n.version); err != nil {
@@ -177,8 +191,7 @@ func (p policyPlan) writeTargets(ctx context.Context, tx *sql.Tx) error {
 			SET content = EXCLUDED.content, source_group_id = EXCLUDED.source_group_id, locked_by = EXCLUDED.locked_by,
 			    changed_at = CASE WHEN t.content = EXCLUDED.content THEN t.changed_at ELSE statement_timestamp() END`,
 			id, contract.PolicySectionScanSchedule, target.content,
-			uuid.NullUUID{UUID: target.source, Valid: target.source != uuid.Nil},
-			uuid.NullUUID{UUID: target.locked, Valid: target.locked != uuid.Nil}); err != nil {
+			nullableID(target.source), nullableID(target.locked)); err != nil {
 			return fmt.Errorf("ghi policy đích: %w", err)
 		}
 	}
@@ -201,6 +214,9 @@ func scheduleProto(s scanSetting) *am.ScanSchedule {
 	}
 	return out
 }
+
+// nullableID đổi uuid.Nil, là "không có" trong bộ nhớ, thành NULL khi ghi.
+func nullableID(id uuid.UUID) uuid.NullUUID { return uuid.NullUUID{UUID: id, Valid: id != uuid.Nil} }
 
 // uuidStrings đổi ID sang chữ, dạng mảng mà driver gửi được cho tham số uuid[].
 func uuidStrings(ids []uuid.UUID) []string {

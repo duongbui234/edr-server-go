@@ -3,7 +3,7 @@ package agentmanagement
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -13,6 +13,7 @@ import (
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+	iam "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/audit"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -90,14 +91,15 @@ func hideParents(ctx context.Context, db treeReader, scope adminScope, groups []
 
 // CreateAgentGroup thêm nhóm từ req dưới parent_id, rỗng là nhóm gốc để API Gateway bản cũ vẫn gọi được.
 // Tạo nhóm cần phạm vi toàn bộ vì nhóm mới chưa thể nằm trong danh sách đã cấp. Trả nhóm hoặc lỗi được
-// chuẩn hoá: như createGroup, thêm FORBIDDEN và INVALID_REQUEST khi parent_id sai dạng.
+// chuẩn hoá: như createGroup, thêm FORBIDDEN và INVALID_REQUEST khi parent_id sai dạng. Lần bị từ chối có một
+// dòng kiểm toán thất bại, trừ khi yêu cầu sai khuôn; không ghi được dòng đó thì vẫn từ chối.
 func (s *administrationService) CreateAgentGroup(ctx context.Context, req *am.CreateAgentGroupRequest) (*am.CreateAgentGroupResponse, error) {
-	scope, event, err := authorizeAdmin(ctx, req.GetActor())
+	scope, event, err := authorizeAgentActor(ctx, req.GetActor())
 	if err != nil {
-		return nil, err
+		return nil, err // Actor sai khuôn thì không biết ai để ghi kiểm toán.
 	}
-	if !scope.all {
-		return nil, adminForbidden()
+	if req.GetActor().GetRole() != iam.RoleAdministrator || !scope.all {
+		return nil, s.refuseCreate(ctx, event, adminForbidden())
 	}
 	parent := rootGroupID
 	if req.GetParentId() != "" {
@@ -107,9 +109,21 @@ func (s *administrationService) CreateAgentGroup(ctx context.Context, req *am.Cr
 	}
 	group, err := s.createGroup(ctx, req.GetName(), parent, event, false)
 	if err != nil {
-		return nil, err
+		return nil, s.refuseCreate(ctx, event, err)
 	}
 	return &am.CreateAgentGroupResponse{Group: group}, nil
+}
+
+// refuseCreate ghi một dòng kiểm toán thất bại cho lần tạo nhóm bị từ chối, rồi trả nguyên err. Lỗi kho
+// không phải là từ chối và yêu cầu sai khuôn chưa phải là một thao tác, nên không ghi. event là người
+// thực hiện và ID yêu cầu.
+func (s *administrationService) refuseCreate(ctx context.Context, event audit.Event, err error) error {
+	if reason := rpcerr.Reason(err); reason != contract.ServiceUnavailable && reason != iam.InvalidRequest {
+		event = operationEvent(event, auditGroupCreate, auditGroupObject, "") // Chưa có nhóm nào để ghi ID.
+		event.Outcome, event.ReasonCode = "failure", reason
+		_ = s.audit.Record(ctx, s.db, event) // Recorder đã ghi log và số đo; quyết định từ chối giữ nguyên.
+	}
+	return err
 }
 
 // validGroupName bỏ khoảng trắng hai đầu và kiểm tên nhóm. Trả false khi rỗng, quá dài hoặc có ký tự
@@ -128,69 +142,61 @@ func validGroupName(name string) (string, bool) {
 //   - allowExisting: true thì trả nhóm đang dùng có cùng tên, để lệnh chuẩn bị lab chạy lại được.
 //
 // Trả lỗi quản trị: INVALID_REQUEST khi tên sai; NOT_FOUND khi không có nhóm cha; GROUP_NAME_CONFLICT;
-// GROUP_TOO_DEEP; GROUP_LIMIT; SERVICE_UNAVAILABLE khi kho lỗi hoặc chờ lượt quá lâu.
+// GROUP_TOO_DEEP; GROUP_LIMIT; SERVICE_UNAVAILABLE khi kho lỗi hoặc chờ lượt quá lâu, chi tiết nằm ở log.
 func (s *administrationService) createGroup(ctx context.Context, name string, parent uuid.UUID, event audit.Event, allowExisting bool) (*am.AgentGroup, error) {
 	name, ok := validGroupName(name)
 	if !ok {
 		return nil, adminInvalid()
 	}
-	leave, err := s.gate.enter(ctx)
-	if err != nil {
-		return nil, adminUnavailable()
-	}
-	defer leave()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, adminUnavailable()
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := lockGroupTree(ctx, tx); err != nil {
-		return nil, adminUnavailable()
-	}
-	tree, err := loadGroupTree(ctx, tx)
-	if err != nil {
-		return nil, adminUnavailable()
-	}
-	if allowExisting {
-		for _, node := range tree {
+	var out *am.AgentGroup
+	err := editGroupTree(ctx, s.db, s.gate, false, func(tx *sql.Tx, tree groupTree) error {
+		for _, node := range tree { // Khoá cây đang giữ, nên không ai thêm được tên này sau phép kiểm.
+			if node.name == name && allowExisting {
+				out = groupProto(node, node.parent)
+				return nil
+			}
 			if node.name == name {
-				return groupProto(node, node.parent), nil
+				return groupNameConflict()
 			}
 		}
-	}
-	if tree[parent] == nil {
-		return nil, adminNotFound()
-	}
-	if tree.depth(parent) >= contract.MaxGroupDepth {
-		return nil, groupRefused(contract.GroupTooDeep, "Cây nhóm đã đủ số tầng.")
-	}
-	var known int
-	if err := tx.QueryRowContext(ctx, `
-		SELECT count(*) FROM agent_group WHERE deleted_at IS NULL OR deleted_at > statement_timestamp() - make_interval(secs => $1)`,
-		contract.DeletedGroupMemory.Seconds()).Scan(&known); err != nil {
+		if tree[parent] == nil {
+			return adminNotFound()
+		}
+		if tree.depth(parent) >= contract.MaxGroupDepth {
+			return groupRefused(contract.GroupTooDeep, "Cây nhóm đã đủ số tầng.")
+		}
+		var known int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT count(*) FROM agent_group WHERE deleted_at IS NULL OR deleted_at > statement_timestamp() - make_interval(secs => $1)`,
+			contract.DeletedGroupMemory.Seconds()).Scan(&known); err != nil {
+			return fmt.Errorf("đếm nhóm đã biết: %w", err)
+		}
+		if len(tree) >= contract.MaxLiveGroups || known >= contract.MaxKnownGroups {
+			return groupRefused(contract.GroupLimit, "Đã chạm số nhóm tối đa.")
+		}
+		node := &groupNode{id: uuid.New(), parent: parent, name: name}
+		if err := tx.QueryRowContext(ctx, `
+			INSERT INTO agent_group (group_id, name, parent_id) VALUES ($1, $2, $3) RETURNING created_at, revision`,
+			node.id, name, parent).Scan(&node.created, &node.revision); err != nil {
+			return fmt.Errorf("thêm nhóm: %w", err)
+		}
+		tree[node.id] = node
+		plan, err := tree.plan() // Nhóm mới chưa đặt gì nên chỉ thêm đúng dòng policy đích của nó.
+		if err != nil {
+			return err
+		}
+		if err := plan.writeTargets(ctx, tx); err != nil {
+			return err
+		}
+		out = groupProto(node, parent)
+		return writeTreeAudit(ctx, tx, s.audit, operationEvent(event, auditGroupCreate, auditGroupObject, node.id.String()),
+			treeAuditDetails{Name: name, ParentID: parent.String()})
+	})
+	if err != nil && rpcerr.Reason(err) == "" {
+		s.audit.Logger().ErrorContext(ctx, "tạo nhóm gặp lỗi kho", "err", err)
 		return nil, adminUnavailable()
 	}
-	if len(tree) >= contract.MaxLiveGroups || known >= contract.MaxKnownGroups {
-		return nil, groupRefused(contract.GroupLimit, "Đã chạm số nhóm tối đa.")
-	}
-	node := &groupNode{id: uuid.New(), parent: parent, name: name}
-	err = tx.QueryRowContext(ctx, `
-		INSERT INTO agent_group (group_id, name, parent_id) VALUES ($1, $2, $3)
-		ON CONFLICT (name) WHERE deleted_at IS NULL DO NOTHING
-		RETURNING created_at, revision`, node.id, name, parent).Scan(&node.created, &node.revision)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, groupNameConflict()
-	}
-	if err != nil {
-		return nil, adminUnavailable()
-	}
-	tree[node.id] = node
-	plan, err := tree.plan() // Nhóm mới chưa đặt gì nên chỉ thêm đúng dòng policy đích của nó.
-	if err != nil || plan.writeTargets(ctx, tx) != nil ||
-		s.audit.Write(ctx, tx, operationEvent(event, "agent_group.create", "agent_group", node.id.String())) != nil || tx.Commit() != nil {
-		return nil, adminUnavailable()
-	}
-	return groupProto(node, parent), nil
+	return out, err
 }
 
 // groupNameConflict báo tên đang dùng ở một nhóm chưa xoá.

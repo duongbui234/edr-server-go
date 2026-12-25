@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"database/sql"
 	"log/slog"
 	"os"
 	"strings"
@@ -100,7 +101,13 @@ func TestCancelCommandBeforeItIsSent(t *testing.T) {
 // tới khoá quyết định bên nào thắng, nên không phụ thuộc máy nhanh hay chậm.
 func inOrder(t *testing.T, lock, id string, first, second func()) {
 	t.Helper()
-	tx, err := managementOwnerDB.BeginTx(t.Context(), nil)
+	inOrderOn(t, managementOwnerDB, lock, id, first, second)
+}
+
+// inOrderOn như inOrder, trên database db của riêng bài thử.
+func inOrderOn(t *testing.T, db *sql.DB, lock, id string, first, second func()) {
+	t.Helper()
+	tx, err := db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	var holder int
@@ -111,7 +118,7 @@ func inOrder(t *testing.T, lock, id string, first, second func()) {
 	awaitWaiting := func(n int) {
 		require.Eventually(t, func() bool {
 			var waiting int
-			require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `
+			require.NoError(t, db.QueryRowContext(t.Context(), `
 				WITH RECURSIVE behind AS (
 					SELECT $1::int AS pid
 					UNION
