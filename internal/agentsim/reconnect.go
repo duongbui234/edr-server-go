@@ -3,6 +3,7 @@ package agentsim
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -194,6 +195,11 @@ var protectionStreams = []payloadStream{
 	{stream: uplinkv1.Stream_STREAM_ALERT, version: uplinkcontract.AlertPayloadV1},
 	{stream: uplinkv1.Stream_STREAM_SCAN, version: uplinkcontract.ScanPayloadV1},
 }
+
+// holdStreams: các luồng Hold gửi sau telemetry: như protectionStreams, thêm
+// kết quả lệnh.
+var holdStreams = append(slices.Clone(protectionStreams),
+	payloadStream{stream: uplinkv1.Stream_STREAM_COMMAND_RESULT, version: uplinkcontract.CommandResultPayloadV1})
 
 // newUplinkSender tạo vòng gửi chưa mở phiên.
 //

@@ -2,6 +2,7 @@ package agentsim
 
 import (
 	"context"
+	"sync"
 	"time"
 )
 
@@ -14,8 +15,8 @@ import (
 const holdStatusEvery = time.Minute
 
 // Hold giữ một phiên lâu dài như EDR Agent thật: mở phiên, gửi hết hàng đợi
-// (telemetry, cảnh báo tại máy, lịch sử bảo vệ) và một Status, rồi ở lại nghe
-// Gateway. Bản ghi mới xếp qua State.Enqueue được gửi ngay, Status gửi lại mỗi
+// (telemetry, cảnh báo tại máy, lịch sử bảo vệ, kết quả lệnh) và một Status,
+// rồi ở lại nghe Gateway. Có cfg.Commands thì nhận và làm lệnh của server. Bản ghi mới xếp qua State.Enqueue được gửi ngay, Status gửi lại mỗi
 // holdStatusEvery. Mất kết nối hay lỗi tạm thời thì nối lại theo lịch Q34 như
 // Deliver, kể cả khi phiên bị đóng lúc Agent không gửi gì.
 //
@@ -33,8 +34,17 @@ const holdStatusEvery = time.Minute
 // Agent không được nối lại (CERT_REVOKED được ghi vào st để lần chạy sau cũng
 // dừng); lỗi của ready.
 func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
+	if cfg.Commands != nil {
+		cfg.runner = newCommandRunner(cfg, st)
+		// Bộ quét chạy tiếp khi mất mạng nên sống theo Hold, không theo phiên.
+		runCtx, stop := context.WithCancel(ctx)
+		var running sync.WaitGroup
+		running.Go(func() { cfg.runner.run(runCtx) })
+		defer running.Wait()
+		defer stop()
+	}
 	sender := newUplinkSender(cfg, id, st)
-	sender.extra = protectionStreams
+	sender.extra = holdStreams
 	defer sender.close()
 	var (
 		withStatus = true           // Phiên vừa mở hay tới chu kỳ: gửi kèm Status.

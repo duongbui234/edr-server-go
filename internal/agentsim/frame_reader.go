@@ -1,6 +1,7 @@
 package agentsim
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,9 @@ type frameReader struct {
 	stream uplinkv1.AgentSession_ConnectClient
 	// log: nơi ghi frame bị bỏ (Config.Log).
 	log *slog.Logger
+	// onCommand: nhận frame Command ngay trên goroutine đọc; nil khi Agent
+	// không khai hỗ trợ lệnh.
+	onCommand func(context.Context, *uplinkv1.Command)
 	// replies: trả lời cho Hello, lô hay GapNotice. Sức chứa 1 vì mỗi lúc
 	// Session.Send chỉ chờ một trả lời; nhờ chỗ chứa, run không phải đợi
 	// Send đọc.
@@ -47,14 +51,16 @@ type frameReader struct {
 // Tham số:
 //   - stream: stream vừa mở; từ đây chỉ frameReader được gọi Recv.
 //   - log:    nơi ghi frame bị bỏ.
-func startFrameReader(stream uplinkv1.AgentSession_ConnectClient, log *slog.Logger) *frameReader {
+//   - onCommand: hàm nhận lệnh, phải về nhanh; nil thì frame Command bị bỏ.
+func startFrameReader(stream uplinkv1.AgentSession_ConnectClient, log *slog.Logger, onCommand func(context.Context, *uplinkv1.Command)) *frameReader {
 	r := &frameReader{
-		stream:  stream,
-		log:     log,
-		replies: make(chan *uplinkv1.GatewayFrame, 1),
-		offers:  make(chan *uplinkv1.GatewayFrame, 1),
-		ended:   make(chan struct{}),
-		stopped: make(chan struct{}),
+		stream:    stream,
+		log:       log,
+		onCommand: onCommand,
+		replies:   make(chan *uplinkv1.GatewayFrame, 1),
+		offers:    make(chan *uplinkv1.GatewayFrame, 1),
+		ended:     make(chan struct{}),
+		stopped:   make(chan struct{}),
 	}
 	go r.run()
 	return r
@@ -113,7 +119,13 @@ func endReason(f *uplinkv1.GatewayFrame, err error) error {
 // Tham số:
 //   - f: frame vừa đọc, không phải SessionClosed.
 func (r *frameReader) route(f *uplinkv1.GatewayFrame) {
-	switch f.GetBody().(type) {
+	switch body := f.GetBody().(type) {
+	case *uplinkv1.GatewayFrame_Command:
+		if r.onCommand == nil {
+			r.drop(f)
+			return
+		}
+		r.onCommand(r.stream.Context(), body.Command)
 	case *uplinkv1.GatewayFrame_HelloResult, *uplinkv1.GatewayFrame_Ack, *uplinkv1.GatewayFrame_Reject:
 		r.put(r.replies, f)
 	case *uplinkv1.GatewayFrame_UninstallSecretOffer:
