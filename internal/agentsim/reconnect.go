@@ -9,6 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
 // Connect mở phiên như OpenSession và tự xử lý lý do đóng phiên mà Agent sửa
@@ -140,11 +141,7 @@ func Deliver(ctx context.Context, cfg Config, id Identity, st *State) (DeliverRe
 	if err := sender.send(ctx, true); err != nil {
 		return sender.report, err
 	}
-	// Mốc cuối đọc từ tiến độ đã lưu: gồm cả mốc HelloResult báo khi lần
-	// Flush cuối không còn gì để gửi.
-	progress, err := st.Progress(ctx, uplinkv1.Stream_STREAM_TELEMETRY)
-	sender.report.Flush.AckedSeq = progress.AckedSeq
-	return sender.report, err
+	return sender.total(ctx)
 }
 
 // uplinkSender là vòng gửi của một Agent, giữ phiên, lịch thử lại Q34 và
@@ -173,7 +170,7 @@ type uplinkSender struct {
 	// report: số đã làm cộng dồn qua mọi lần send.
 	report DeliverReport
 	// extra: các luồng sự kiện gửi thêm sau telemetry trên cùng phiên, theo
-	// thứ tự (lệnh protection gửi ALERT rồi SCAN). nil với Deliver và chế độ
+	// thứ tự (RunProtection và Hold đặt protectionStreams). nil với Deliver và chế độ
 	// tải: chỉ gửi telemetry như trước. Số của các luồng này không cộng vào
 	// report.Flush (báo cáo telemetry); phía gọi đọc mốc qua State.Progress.
 	extra []payloadStream
@@ -187,6 +184,13 @@ type payloadStream struct {
 	stream uplinkv1.Stream
 	// version: payload_version Gateway dùng để chọn kiểu lô (06.1).
 	version uint32
+}
+
+// protectionStreams: hai luồng ngoài telemetry mà Agent giả lập có bản ghi để
+// gửi: cảnh báo tại máy trước, lịch sử bảo vệ sau.
+var protectionStreams = []payloadStream{
+	{stream: uplinkv1.Stream_STREAM_ALERT, version: uplinkcontract.AlertPayloadV1},
+	{stream: uplinkv1.Stream_STREAM_SCAN, version: uplinkcontract.ScanPayloadV1},
 }
 
 // newUplinkSender tạo vòng gửi chưa mở phiên.
@@ -208,6 +212,15 @@ func (u *uplinkSender) close() {
 		u.session.Close()
 		u.session = nil
 	}
+}
+
+// total trả số đã làm cộng dồn. Mốc cuối đọc từ tiến độ đã lưu: gồm cả mốc
+// HelloResult báo khi lần Flush cuối không còn gì để gửi. Lỗi khi đọc tệp
+// trạng thái lỗi.
+func (u *uplinkSender) total(ctx context.Context) (DeliverReport, error) {
+	progress, err := u.st.Progress(ctx, uplinkv1.Stream_STREAM_TELEMETRY)
+	u.report.Flush.AckedSeq = progress.AckedSeq
+	return u.report, err
 }
 
 // send gửi hết bản ghi telemetry đang chờ trên phiên đang mở (mở phiên mới
@@ -241,6 +254,10 @@ func (u *uplinkSender) send(ctx context.Context, withStatus bool) error {
 					u.report.Received, _ = ReceivedOf(u.session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
 				}
 			}
+		} else {
+			// Phiên có thể đã đóng từ lần send trước, lúc không gửi gì. Hàng
+			// đợi rỗng thì Flush không chạm tới stream nên phải hỏi ở đây.
+			err = u.session.frames.endedErr()
 		}
 		if err == nil {
 			var flushed FlushResult

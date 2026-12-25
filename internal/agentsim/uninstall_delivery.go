@@ -27,11 +27,16 @@ func (s *Session) reconcileUninstallSecret(ctx context.Context) error {
 	report := &uplink.UninstallSecretReport{SecretVersion: version}
 	switch meta.GetState() {
 	case uplink.UninstallSecretState_UNINSTALL_SECRET_STATE_PENDING:
-		frame, err := s.recv()
+		expired := s.limitReply()
+		frame, err := s.frames.wait(s.frames.offers)
+		if expired() {
+			err = ErrReplyTimeout
+		}
+		offer := frame.GetUninstallSecretOffer()
+		defer clear(offer.GetSecret()) // Bí mật dạng rõ được xoá ở mọi nhánh thoát.
 		if err != nil {
 			return err
 		}
-		offer := frame.GetUninstallSecretOffer()
 		if offer.GetSecretVersion() != version || len(offer.GetSecret()) != uplinkcontract.UninstallSecretBytes {
 			return errors.New("cổng Agent gửi offer mã gỡ sai dạng")
 		}

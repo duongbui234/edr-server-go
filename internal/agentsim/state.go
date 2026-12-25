@@ -39,6 +39,10 @@ type State struct {
 	// clock: đồng hồ ghi giờ xếp hàng và tính tuổi bản ghi chờ lâu nhất trong
 	// Status; mặc định đồng hồ hệ thống, test thay bằng SetClock.
 	clock Clock
+	// queued: Enqueue báo vừa có bản ghi mới, để Hold gửi ngay. Sức chứa 1:
+	// nhiều lần xếp hàng dồn lại chỉ cần một tín hiệu, và Enqueue không bao
+	// giờ phải chờ khi không có Hold nào nghe.
+	queued chan struct{}
 }
 
 // OpenState mở (tạo nếu chưa có) tệp trạng thái ở path và chạy migration.
@@ -91,7 +95,7 @@ func OpenState(ctx context.Context, path string) (*State, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migration trạng thái %s: %w", path, err)
 	}
-	return &State{db: db, path: path, queueLimit: DefaultQueueLimitBytes, clock: realClock{}}, nil
+	return &State{db: db, path: path, queueLimit: DefaultQueueLimitBytes, clock: realClock{}, queued: make(chan struct{}, 1)}, nil
 }
 
 // SetClock thay đồng hồ ghi giờ xếp hàng và tính tuổi trong Status (đồng

@@ -126,6 +126,7 @@ func (e *RecordTooLargeError) Error() string {
 // được cấp số, nên số kế tiếp vẫn liền mạch và không cần GapNotice. Các bản
 // còn lại của lần gọi vẫn được xếp hàng theo thứ tự với số liền nhau. Bộ đếm
 // theo luồng tăng một cho mỗi bản ghi quá lớn. Không cắt nội dung bản ghi.
+// Xếp xong thì đánh thức Hold đang chạy trên cùng State.
 //
 // Hàng đợi giữ tối đa trần SetQueueLimit byte payload, cộng mọi luồng (06.1
 // "Hàng đợi simulator", Q20–Q21). Thiếu chỗ thì bỏ telemetry cũ nhất, vừa
@@ -178,6 +179,13 @@ func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]b
 	first, last, err = s.enqueueAccepted(ctx, stream, accepted, needed)
 	if err != nil {
 		return 0, 0, err
+	}
+	// Status do chính vòng gửi xếp rồi gửi ngay, nên không cần đánh thức nó.
+	if stream != uplinkv1.Stream_STREAM_STATUS {
+		select {
+		case s.queued <- struct{}{}:
+		default: // Đã có tín hiệu chưa đọc: lần gửi tới lấy cả phần này.
+		}
 	}
 	if tooLarge != nil {
 		return first, last, tooLarge

@@ -191,6 +191,23 @@ func (c *manualClock) After(d time.Duration) <-chan time.Time {
 	return ch
 }
 
+// await chờ tới khi có người hẹn giờ đúng d, bỏ qua các hẹn giờ khác. Lần hẹn
+// đó đã được ghi nên advance ngay sau đây chắc chắn bắn nó.
+func (c *manualClock) await(t *testing.T, d time.Duration) {
+	t.Helper()
+	giveUp := time.After(10 * time.Second) // Giờ thật: mã sai thì test đỏ thay vì treo.
+	for {
+		select {
+		case got := <-c.added:
+			if got == d {
+				return
+			}
+		case <-giveUp:
+			t.Fatalf("không ai hẹn giờ %s", d)
+		}
+	}
+}
+
 // advance dời giờ thêm d và bắn mọi hẹn giờ đã tới hạn.
 func (c *manualClock) advance(d time.Duration) {
 	c.mu.Lock()
