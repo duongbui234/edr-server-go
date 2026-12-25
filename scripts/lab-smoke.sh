@@ -945,7 +945,7 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   # scan_stored đạt khi kho có đúng một báo cáo quét của bản cài, nguồn là lệnh (type_id 1)
   # và mang mã lệnh.
   scan_stored() {
-    test "$(clickhouse_sql "SELECT uniqExact(event_id), any(JSONExtractInt(ocsf, 'scan', 'type_id')), any(JSONExtractString(ocsf, 'command_uid'))
+    test "$(clickhouse_sql "SELECT uniqExact(event_id), any(JSONExtractInt(raw, 'scan', 'type_id')), any(JSONExtractString(raw, 'command_uid'))
       FROM edr.events WHERE agent_id = '$scan_agent' AND class_uid = 6007 FORMAT CSV")" = "1,1,\"$scan_command\""
   }
   # scan_alerted đạt khi phát hiện của lần quét thành đúng một cảnh báo "Cảnh báo tại máy".

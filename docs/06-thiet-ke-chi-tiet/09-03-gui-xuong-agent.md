@@ -989,4 +989,11 @@ Trường `last_command_seq` (Đ2) có một ca: Agent gửi số bất kỳ, se
 - Vòng hai: bản sao bị cụt làm database bị ghi dở, group chưa từng đọc làm script dừng nhầm, lệnh kết thúc vì thu hồi không nói lý do, lỗi của consumer khác chặn lượt quét im lặng.
 - Vòng ba: không còn lỗi mất dữ liệu, sai quyền hay kẹt ở mức vừa trở lên. Đã sửa: Máy ngủ khi đang quét bị báo Lỗi, đĩa đầy lúc quét xong, nạp nhầm bản sao của dịch vụ khác, và 12 chỗ chữ không khớp nhau.
 
-**Chưa chạy:** mọi thứ cần mã chưa có: vòng phiên của Gateway, hai consumer, quy tắc phía Agent ở mục 7, cả quy trình khôi phục trên lab, trần 600 bản ghi, ngưỡng 5 giây và 90 giây. Ticket đầu tiên dùng tới phần nào thì chạy phần đó.
+**Đã chạy với mã thật (25/12/2026, ticket 05–12)**, trên lab Compose với Agent giả lập:
+
+- **Thời gian** (Q32): 200 lệnh cho bốn Agent online, cả 200 tới Agent trong 5 giây. Chặn quyền ghi `agent.downlink` để mất thông báo: hai lần đo, Agent nhận sau tối đa 22 và 18 giây, ngưỡng là 90.
+- **Khôi phục** (mục 10.3): `keep` và `cancel`, mỗi lần có lệnh chờ gửi, đang chạy, đã huỷ và tạo sau lúc sao lưu. Không Máy nào quét lần hai. Script thoát khi thiếu lựa chọn, bản sao bị cụt hoặc của dịch vụ khác, và dừng khi group còn thành viên. Tắt đột ngột Agent Management thì script chờ group hết hạn phiên rồi đi tiếp.
+- **Nâng cấp** (mục 11) từ cuối Phase 3: Agent bản cũ gửi sự kiện được sau từng bước, cả lúc nâng và lúc lùi. Bản sao chụp ở Phase 3 nạp được. Agent giữ kết quả qua lúc Gateway và Agent Management lùi về bản cũ.
+- **Kho dừng**: Alert Management, Vector và ClickHouse dừng thì lệnh vẫn quét xong.
+
+**Chưa chạy:** EDR Agent thật trên Windows (việc mở 2).

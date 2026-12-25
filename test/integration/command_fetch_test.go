@@ -126,12 +126,13 @@ func TestFetchCommandsRefusesOtherSessions(t *testing.T) {
 	old := l.asGateway(t, "gateway-cu", id, epoch)
 	openScanSession(t, old, scanKind)
 	commandID := l.createScan(t, id.AgentID)
+	state := "pending" // Trạng thái lệnh phải giữ nguyên sau mỗi lần bị từ chối.
 	refuse := func(g *gatewayCaller, code codes.Code, reason string) {
 		t.Helper()
 		commands, err := l.fetch(t, g)
 		requireCommandError(t, err, code, reason)
 		require.Empty(t, commands)
-		require.Equal(t, "pending", l.command(t, commandID).GetState())
+		require.Equal(t, state, l.command(t, commandID).GetState())
 	}
 	// as trả bản sao của g với một thay đổi, để không đụng phiên đang giữ.
 	as := func(g *gatewayCaller, edit func(*gatewayCaller)) *gatewayCaller {
@@ -163,6 +164,7 @@ func TestFetchCommandsRefusesOtherSessions(t *testing.T) {
 	require.False(t, got, "phiên đã bị thay không được báo có lệnh")
 
 	l.revoke(t, id.AgentID)
+	state = "cancelled" // Thu hồi tự huỷ lệnh chờ (mục 5.4).
 	refuse(current, codes.PermissionDenied, "CERT_REVOKED")
 	got, standing = waiting(t, current)
 	require.Equal(t, am.SessionStanding_SESSION_STANDING_CERT_REVOKED, standing)

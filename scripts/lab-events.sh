@@ -1086,7 +1086,7 @@ check "Alert Management, Vector và ClickHouse dừng: lệnh vẫn quét xong" 
 "${compose[@]}" up -d --wait clickhouse event-normalize event-sink detection-engine alert-management >/dev/null 2>&1
 "${compose[@]}" stop agent-management >/dev/null 2>&1
 check "Agent Management dừng: trang Lệnh nhận lỗi tạm thời, không phải danh sách trống" same \
-  "$(console_curl -b "$admin_jar" -w ' %{http_code}' "$base/api/v1/commands" | jq -Rr 'capture("\"code\":\"(?<c>[A-Z_]+)\".* (?<h>[0-9]+)$") | "\(.c) \(.h)"')" "TEMPORARILY_UNAVAILABLE 503"
+  "$(console_curl -b "$admin_jar" -w ' %{http_code}' "$base/api/v1/commands" | tr -d '\n' | jq -Rr 'capture("\"code\":\"(?<c>[A-Z_]+)\".* (?<h>[0-9]+)$") | "\(.c) \(.h)"')" "TEMPORARILY_UNAVAILABLE 503"
 "${compose[@]}" up -d --wait agent-management >/dev/null 2>&1
 require "mọi service sẵn sàng sau hai lần dừng" wait_ready
 for name in lenh1 lenh2 lenh3 lenh4; do agent_down "$name"; done
