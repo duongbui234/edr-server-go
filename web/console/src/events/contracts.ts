@@ -90,15 +90,17 @@ const maxRangeDays = 30;
 // Tham số lấy từ ô lọc trên trang Sự kiện:
 // - query: câu truy vấn nguyên văn; toàn khoảng trắng là mọi sự kiện.
 // - agentID: UUID bản cài, rỗng là mọi bản cài.
+// - groupID: UUID nhóm lúc nhận, gồm cả nhóm con; rỗng là mọi nhóm.
 // - classUID: class_uid dạng chuỗi, rỗng là mọi loại.
 // - basis: "event" (giờ phát sinh, mặc định của API) hoặc "received" (giờ nhận).
 // - from, to: giá trị ô datetime-local ("YYYY-MM-DDTHH:mm", giờ địa phương), rỗng là bỏ cận.
-export function eventFilterParams({ query, agentID, classUID, basis, from, to }: {
-  query: string; agentID: string; classUID: string; basis: string; from: string; to: string;
+export function eventFilterParams({ query, agentID, groupID, classUID, basis, from, to }: {
+  query: string; agentID: string; groupID: string; classUID: string; basis: string; from: string; to: string;
 }): URLSearchParams {
   const params = new URLSearchParams();
   if (query.trim()) params.set("q", query); // Câu nằm trên URL để gửi link được.
   if (agentID) params.set("agent_id", agentID);
+  if (groupID) params.set("group_id", groupID);
   if (classUID) params.set("class_uid", classUID);
   if (basis === "received") params.set("time_basis", basis);
   const start = from ? Date.parse(from) : undefined;
@@ -123,7 +125,8 @@ export function searchBody(params: URLSearchParams, cursor: string | null): Reco
     const value = params.get("group_value");
     body.group = value === null ? { field } : { field, value };
   }
-  for (const key of ["agent_id", "time_basis", "from", "to"]) {
+  // group_id là nhóm Máy đang lọc, khác với group ở trên là một dòng của bảng đếm.
+  for (const key of ["agent_id", "group_id", "time_basis", "from", "to"]) {
     const value = params.get(key);
     if (value) body[key] = value;
   }

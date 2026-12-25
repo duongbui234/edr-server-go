@@ -223,6 +223,7 @@ test("KT-05 qua Console đóng gói, IAM, Agent Gateway và Agent Management", a
     expect(created.status(), (await created.json()).code).toBe(201);
     group = (await created.json()).group_id;
     await page.getByRole("button", { name: "Cấp token" }).click();
+    await page.getByRole("dialog").getByLabel("Nhóm Máy").selectOption(group);
     await page.getByRole("dialog").getByRole("button", { name: "Cấp token" }).click();
     const secret = page.getByRole("dialog").getByLabel("Token đăng ký", { exact: true });
     await expect(secret).not.toHaveValue("");

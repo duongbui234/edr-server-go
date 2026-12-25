@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { phase2EventClasses } from "./class-labels";
 import { countsCSV, eventClasses, eventFilterParams, eventHostname, eventsAround, ruleQueryFromSearch, searchBody, slowIngest } from "./contracts";
 
-const defaults = { query: "", agentID: "", classUID: "", basis: "event", from: "", to: "" };
+const defaults = { query: "", agentID: "", groupID: "", classUID: "", basis: "event", from: "", to: "" };
 
 describe("bộ lọc tra cứu sự kiện", () => {
   it("để API đặt cửa sổ UTC mặc định, kể cả khi chọn giờ nhận và một bản cài", () => {
@@ -15,6 +15,18 @@ describe("bộ lọc tra cứu sự kiện", () => {
     expect(params.get("from")).toMatch(/T[0-9:]+\.000Z$/);
     expect(new Date(params.get("from")!).getHours()).toBe(17);
     expect(new Date(params.get("to")!).getHours()).toBe(18);
+  });
+
+  it("nhóm nằm trên địa chỉ và ở thân yêu cầu, cả khi đếm, mở nhóm của bảng đếm và tải thêm", () => {
+    const groupID = "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11";
+    const params = eventFilterParams({ ...defaults, query: "a=1 | stats count by user.name", groupID });
+    expect(params.get("group_id")).toBe(groupID);
+    expect(searchBody(params, null)).toEqual({ query: "a=1 | stats count by user.name", group_id: groupID });
+    params.set("group_field", "user.name");
+    params.set("group_value", "lan");
+    expect(searchBody(params, "trang-2")).toEqual({
+      query: "a=1 | stats count by user.name", group: { field: "user.name", value: "lan" }, group_id: groupID, cursor: "trang-2",
+    });
   });
 
   it("báo lỗi khi đảo cận hoặc vượt 30 ngày", () => {

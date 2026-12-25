@@ -6,7 +6,9 @@ import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button } from "../components/ui/button";
-import { exportBody, exportErrorMessage, exportJobSchema, type ExportFormat } from "./exports";
+import { useGroupNames } from "../groups/use-group-names";
+import { treeOutageMessage, useTreeOutage } from "../groups/use-tree-outage";
+import { exportBody, exportErrorMessage, exportGroupText, exportJobSchema, type ExportFormat } from "./exports";
 
 // Chỉ Administrator và SOC Analyst xuất tệp (LLD 9.9 mục 10). Trang ẩn nút cho Read-only; nơi chặn thật là
 // server.
@@ -45,6 +47,9 @@ function ExportForm({ params, onClose }: { params: URLSearchParams; onClose: () 
       exportJobSchema.parse(await request<unknown>("/events/exports", { method: "POST", body: exportBody(params, chosen) })),
     onSuccess: () => void navigate("/events/exports"),
   });
+  const groupID = params.get("group_id");
+  const names = useGroupNames();
+  const treeDown = useTreeOutage(mutation.error, groupID);
   const problems = mutation.error instanceof ApiError ? mutation.error.problems : [];
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -55,9 +60,10 @@ function ExportForm({ params, onClose }: { params: URLSearchParams; onClose: () 
 
   return <form className="grid gap-4" aria-busy={mutation.isPending} onSubmit={submit}>
     <h2 id="export-dialog-heading" className="text-lg font-semibold">Xuất kết quả ra tệp</h2>
-    {mutation.isError && <FormAlert>{exportErrorMessage(mutation.error)}</FormAlert>}
+    {mutation.isError && <FormAlert>{treeDown ? treeOutageMessage : exportErrorMessage(mutation.error)}</FormAlert>}
     {problems.length > 0 && <ul className="text-sm text-destructive">{problems.map((problem, index) => <li key={index}>{problem.message}</li>)}</ul>}
     <p className="text-sm">{query ? <>Câu sẽ xuất: <code className="wrap-anywhere">{query}</code></> : "Xuất mọi sự kiện trong khoảng đang xem."}</p>
+    {groupID && <p className="text-sm">{exportGroupText(groupID, names)}</p>}
     <fieldset className="grid gap-2 text-sm">
       <legend className="font-semibold">Định dạng</legend>
       {formatChoices.map((choice) => <label key={choice.value} className="flex items-start gap-2">

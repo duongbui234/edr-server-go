@@ -6,8 +6,8 @@ import { showsOldData } from "../alerts/contracts";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
+import { useGroupNames } from "../groups/use-group-names";
 import { machineHostname, machineTime } from "../machines/contracts";
-import { useGroupNames } from "../machines/groups";
 import { useMachineName } from "../machines/picker";
 import {
   commandListErrorMessage, commandListSchema, commandOutcome, countStates, isOpen, pollInterval, scanModeLabels, type CommandPage,
@@ -85,7 +85,7 @@ export function CommandList() {
         <Button variant="outline" onClick={() => void list.refetch()}><RefreshCw aria-hidden="true" />Làm mới</Button>
       </div>
     </div>
-    <CommandFilters params={filters} groups={groups} onApply={apply} />
+    <CommandFilters params={filters} onApply={apply} />
     <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
       <p className="wrap-anywhere">{summary.length > 0 ? `Đang lọc: ${summary.join(" · ")}` : "Mọi lệnh"}
         <span className="text-muted-foreground">, mới tạo trước</span></p>

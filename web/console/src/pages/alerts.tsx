@@ -16,8 +16,9 @@ import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
+import { useGroupNames } from "../groups/use-group-names";
+import { treeOutageMessage, useTreeOutage } from "../groups/use-tree-outage";
 import { machineTime } from "../machines/contracts";
-import { useGroupNames } from "../machines/groups";
 import { useMachineName } from "../machines/picker";
 
 const columns = ["Mức độ", "Điểm", "Cảnh báo", "Thực thể", "Máy", "Số lần", "Lần đầu", "Lần cuối", "Trạng thái"];
@@ -72,6 +73,8 @@ function AlertList({ groups }: { groups: GroupNames }) {
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: !cursor,
   });
+  const treeDown = useTreeOutage(list.error, filters.get("group_id"));
+  const listError = treeDown ? treeOutageMessage : alertErrorMessage(list.error);
   // Đang chọn dòng thì trang đứng yên ở lượt đọc lúc bắt đầu chọn; lượt đọc mới chỉ được báo là có.
   const current = held?.view === view ? held : null;
   const page = showsOldData(list.error) ? current?.data ?? list.data : undefined;
@@ -159,14 +162,14 @@ function AlertList({ groups }: { groups: GroupNames }) {
         <Button variant="outline" onClick={() => void refresh()}><RefreshCw aria-hidden="true" />Làm mới</Button>
       </div>
     </div>
-    <AlertFilters params={filters} groups={groups} onApply={apply} />
+    <AlertFilters params={filters} onApply={apply} />
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm wrap-anywhere">Đang lọc: {alertFilterSummary(filters, groups, machineName).join(" · ")}
         <span className="text-muted-foreground">, mới nhận trước</span></p>
       <StillActiveCount />
     </div>
     {notice && <ChangedNotice notice={notice} />}
-    {list.isError && page && <FormAlert>{alertErrorMessage(list.error)} Danh sách bên dưới là lần đọc trước.</FormAlert>}
+    {list.isError && page && <FormAlert>{listError} Danh sách bên dưới là lần đọc trước.</FormAlert>}
     <div ref={region} role="region" aria-label="Danh sách cảnh báo" tabIndex={0}
       className="max-h-[min(70dvh,48rem)] overflow-auto rounded-lg border border-border bg-card [overflow-anchor:none]">
       {page && page.items.length > 0 ? <table className="w-full min-w-[68rem] text-left text-sm">
@@ -220,7 +223,7 @@ function AlertList({ groups }: { groups: GroupNames }) {
             {cursor ? "Trang này không còn" : "Không có"} cảnh báo nào {filtered ? "khớp bộ lọc." : "chưa đóng."}
           </p>
         </> : list.isError ? <>
-          <FormAlert>{alertErrorMessage(list.error)}</FormAlert>
+          <FormAlert>{listError}</FormAlert>
           <Button variant="outline" onClick={retry}>Thử lại</Button>
         </> : <p role="status">Đang tải cảnh báo…</p>}
       </div>}

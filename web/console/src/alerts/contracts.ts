@@ -115,9 +115,6 @@ export type StatusChange = z.infer<typeof statusChangeSchema>;
 export const alertSummarySchema = z.object({ still_active: count });
 // Phản hồi của POST /api/v1/alerts/status khi đổi được: giá trị mới, đúng thứ tự yêu cầu.
 export const alertChangedSchema = z.object({ alerts: z.array(alertSchema) });
-// Tên nhóm người xem được phép thấy. Lấy từ phản hồi của GET /api/v1/machines, tuyến duy nhất trả tên
-// nhóm cho cả ba vai trò.
-export const groupNamesSchema = z.object({ groups: z.array(z.object({ group_id: z.uuid(), name: z.string() })) });
 
 export type Alert = z.infer<typeof alertSchema>;
 export type AlertDetail = z.infer<typeof alertDetailSchema>;
@@ -129,7 +126,7 @@ export function hasRule(alert: Pick<Alert, "source" | "entity_fields">): boolean
 }
 export type AlertPulse = AlertDetail["pulses"][number];
 export type AlertStatus = Alert["status"];
-// Bảng ID nhóm → tên nhóm. Rỗng khi chưa đọc được; lúc đó trang hiện ID.
+// Bảng ID nhóm → tên nhóm, lấy từ cây nhóm; nhóm đã xoá có đuôi "(đã xoá)". Rỗng khi chưa đọc được; lúc đó trang hiện ID.
 export type GroupNames = ReadonlyMap<string, string>;
 
 export const statusLabels = {

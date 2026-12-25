@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { AlertDetail } from "../src/alerts/contracts";
 import type { Rule, RuleDetail, RuleHealth, Scan } from "../src/rules/contracts";
+import { serveTree } from "./groups";
 
 const now = "2026-12-23T03:00:00.000Z";
 
@@ -223,7 +224,8 @@ test("từ cảnh báo mở được luật đã sinh ra nó", async ({ page }) 
   await authenticate(page);
   await serveRule(page, certutil);
   let source: AlertDetail["source"] = "rule";
-  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null, groups: [] } }));
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
+  await serveTree(page, []);
   await page.route("**/api/v1/alerts/0*", (route) => route.fulfill({ json: alertOf({ source }) }));
   const open = page.getByRole("link", { name: "Mở luật này" });
 

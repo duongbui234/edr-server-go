@@ -47,6 +47,18 @@ const decisionErrors: Record<string, string> = {
   TOKEN_EXHAUSTED: "Token đã hết lượt. Hãy đăng ký lại bằng token mới.",
 };
 
+// Lời nhắn khi quyết định bị từ chối. Máy vừa chuyển nhóm thì server đã cập nhật yêu cầu, chỉ cần xem lại rồi duyệt (LLD
+// 9.3 mục 22.4).
+//
+// - current: hồ sơ của yêu cầu sau khi tải lại, để nói nhóm mới; vắng khi nó không còn trong danh sách.
+function decisionErrorMessage(error: unknown, current: EnrollmentRequest | undefined): string {
+  if (!(error instanceof ApiError)) return apiErrorMessage(error);
+  if (error.code === "APPROVAL_GROUP_CHANGED") {
+    return `Máy vừa được chuyển sang nhóm ${current?.previous.group.name || "khác"}. Kiểm lại rồi duyệt.`;
+  }
+  return decisionErrors[error.code] ?? apiErrorMessage(error);
+}
+
 // Hiện hai bản cài cạnh nhau, kèm ID chính xác để Administrator đối chiếu.
 function Installation({ item, incoming }: { item: EnrollmentRequest; incoming: boolean }) {
   const install = incoming ? item.incoming : item.previous;
@@ -125,7 +137,7 @@ export function EnrollmentRequests({ machineID, onDecided }: {
       {machineID ? "Yêu cầu của Máy đang chọn" : "Yêu cầu đăng ký chờ duyệt"}
     </h2>
     {decide.isError && <FormAlert>
-      {decide.error instanceof ApiError && decisionErrors[decide.error.code] || apiErrorMessage(decide.error)}
+      {decisionErrorMessage(decide.error, items.find((item) => item.request_id === decide.variables.item.request_id))}
     </FormAlert>}
     {list.isError && <div className="space-y-2">
       <FormAlert>{apiErrorMessage(list.error)}</FormAlert>

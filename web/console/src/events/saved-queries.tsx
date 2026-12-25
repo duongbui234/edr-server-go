@@ -20,9 +20,10 @@ export function useCanSaveQueries(): boolean {
   return session?.role === "administrator" || session?.role === "soc_analyst";
 }
 
-// Việc đang làm trong hộp thoại: lưu câu đang xem, sửa hay xoá một truy vấn đã lưu.
+// Việc đang làm trong hộp thoại: lưu câu đang xem, sửa hay xoá một truy vấn đã lưu. groupFiltered là trang đang lọc theo
+// nhóm Máy: câu truy vấn không diễn đạt được nhóm và nhóm con, nên phần đó không lưu được.
 export type SavedAction =
-  | { kind: "create"; query: string; range: number; basis: "event" | "received" }
+  | { kind: "create"; query: string; range: number; basis: "event" | "received"; groupFiltered: boolean }
   | { kind: "edit" | "delete"; saved: SavedQuery };
 
 // Danh sách truy vấn đã lưu, chia "Của tôi" và "Của đội". Chỉ đọc API khi người dùng mở
@@ -156,6 +157,7 @@ function SavedForm({ action, onClose, onDone }: {
           ? <div className="text-sm">
             <p>Câu sẽ lưu: <code className="wrap-anywhere">{query}</code></p>
             <p className="text-muted-foreground">Khoảng giờ: {rangeLabel(range)} tính lùi từ lúc chạy · {basisLabels[basis]}.</p>
+            {action.groupFiltered && <p>Bộ lọc nhóm không được lưu cùng truy vấn.</p>}
             {problems.length > 0 && <ul className="text-destructive">{problems.map((problem, index) => <li key={index}>{problem.message}</li>)}</ul>}
           </div>
           : <>

@@ -18,6 +18,7 @@ import { eventPID } from "../events/process-tree";
 import { ProcessTreeView } from "../events/process-tree-view";
 import { rangeSeconds, savedFilters, type SavedQuery } from "../events/saved";
 import { SavedQueries, SavedQueryDialog, useCanSaveQueries, type SavedAction } from "../events/saved-queries";
+import { treeOutageMessage, useTreeOutage } from "../groups/use-tree-outage";
 import { machineTime } from "../machines/contracts";
 import { useSessionActivity } from "../auth/activity";
 import { useCanWriteRules } from "../rules/access";
@@ -50,7 +51,7 @@ function EventList() {
   const [params, setParams] = useSearchParams();
   const queryClient = useQueryClient();
   const filters = new URLSearchParams();
-  for (const key of ["q", "agent_id", "class_uid", "time_basis", "from", "to", "group_field"]) {
+  for (const key of ["q", "agent_id", "group_id", "class_uid", "time_basis", "from", "to", "group_field"]) {
     const value = params.get(key);
     if (value) filters.set(key, value);
   }
@@ -79,6 +80,8 @@ function EventList() {
   const first = list.data?.pages[0];
   const counts = first && "counts" in first ? first.counts : null;
   const problems = list.error instanceof ApiError ? list.error.problems : [];
+  const treeDown = useTreeOutage(list.error, filters.get("group_id"));
+  const listError = treeDown ? treeOutageMessage : eventErrorMessage(list.error);
   // Câu đang xem, đã ghép bộ lọc bản cài và loại: dùng cho Tạo luật và Lưu.
   const mergedQuery = ruleQueryFromSearch(filters);
 
@@ -104,7 +107,7 @@ function EventList() {
             setSavedNotice("");
             setSavedAction({
               kind: "create", query: mergedQuery, range: rangeSeconds(filters, Date.now()),
-              basis: filters.get("time_basis") === "received" ? "received" : "event",
+              basis: filters.get("time_basis") === "received" ? "received" : "event", groupFiltered: filters.has("group_id"),
             });
           }}>Lưu</Button>}
           {canWriteRules &&
@@ -128,7 +131,7 @@ function EventList() {
       : list.isPending ? <p role="status">Đang tải sự kiện…</p>
         : !failed && counts ? <CountTable counts={counts} params={filters} />
         : failed || !last ? <div className="space-y-2">
-          <FormAlert>{eventErrorMessage(list.error)}</FormAlert>
+          <FormAlert>{listError}</FormAlert>
           <Button variant="outline" onClick={() => void queryClient.resetQueries({ queryKey })}>Thử lại</Button>
         </div>
           : <>
@@ -156,7 +159,7 @@ function EventList() {
               {items.length === 0 && "Chưa thấy sự kiện phù hợp trong phần đã tìm. "}
               Mới tìm tới {machineTime(last.searched_to)}. Chưa tìm phần cũ hơn.
             </p>}
-            {list.isFetchNextPageError && <FormAlert>{eventErrorMessage(list.error)}</FormAlert>}
+            {list.isFetchNextPageError && <FormAlert>{listError}</FormAlert>}
             {list.hasNextPage && <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
               {list.isFetchingNextPage ? "Đang tải…" : last.complete ? "Tải thêm" : "Tìm tiếp"}
             </Button>}

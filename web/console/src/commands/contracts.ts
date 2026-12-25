@@ -116,8 +116,13 @@ export function commandReason({ state, reason }: Command): string | null {
 
 const number = new Intl.NumberFormat("vi-VN");
 
+// Lệnh Agent đã nhận nhưng đang chờ một lần quét theo lịch, vì mỗi lúc Máy chỉ chạy một lần quét (LLD 9.3 mục 23.1).
+const waitsForSchedule = ({ state, reason }: Command) => state === "received" && reason === "waiting_scan";
+const waitingText = "Đang chờ lần quét theo lịch chạy xong";
+
 // Kết quả của lệnh gọn trong một dòng, cho các danh sách. Rỗng khi trạng thái đã nói đủ.
 export function commandOutcome(command: Command): string {
+  if (waitsForSchedule(command)) return waitingText;
   if (command.state !== "succeeded") return commandReason(command) ?? "";
   const count = (value: number | null) => value === null ? "không rõ số" : number.format(value);
   return `${count(command.num_files)} tệp, ${count(command.num_detections)} phát hiện`;
@@ -134,8 +139,11 @@ const restored = "Lệnh bị đóng khi khôi phục database.";
 const lateResult = "Kết quả tới sau vẫn được ghi vào lệnh này.";
 
 // Các câu giải thích đi kèm nhãn trạng thái (LLD 9.3 mục 9). Rỗng khi nhãn đã đủ rõ.
-export function commandNotes({ state, reason, cancel_reason, cancelled_by_name }: Command): string[] {
+export function commandNotes(command: Command): string[] {
+  const { state, reason, cancel_reason, cancelled_by_name } = command;
   switch (state) {
+    case "received":
+      return waitsForSchedule(command) ? [`${waitingText}.`] : [];
     case "unknown":
       // Hai lý do đầu nghĩa là Agent không báo được nữa, nên không hứa có kết quả tới sau.
       if (reason === "certificate_revoked") return ["Agent đã bị thu hồi, không báo kết quả được nữa."];

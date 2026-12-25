@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Command, CommandTarget } from "../src/commands/contracts";
 import type { Machine, MachineDetail } from "../src/machines/contracts";
+import { deletedGroup, groupNode, rootGroup, serveTree } from "./groups";
 
 const created = "2026-12-25T07:35:10Z";
 const group = { group_id: "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11", name: "Kế toán", created_at: created };
@@ -14,11 +15,14 @@ const machine: Machine = {
   connection: "online",
   lifecycle: "active",
   last_seen_at: created,
+  policy_state: "applied",
+  policy_slow: false,
 };
+const tree = [rootGroup, groupNode(group.group_id, group.name), groupNode("5b0c2f6e-9d1a-4c37-8a54-3e7f1b2d6c90", "Kế toán kho", group.group_id)];
 const certificate = { serial_hex: "1a2b", not_before: created, not_after: "2030-12-25T00:00:00Z", revoked_at: null };
 const detail: MachineDetail = {
   ...machine, os_version: "Windows 11 Pro", connection_ip: "10.20.30.40", session_opened_at: created, certificate,
-  uninstall_secret_status: "stored", supports_scan: true, last_scan: null, installations: [],
+  uninstall_secret_status: "stored", supports_scan: true, last_scan: null, installations: [], policy: [],
 };
 const command: Command = {
   command_id: "c1a7e0d2-3b54-4f1e-9c86-5a2b7d9e4f10",
@@ -48,7 +52,11 @@ async function open(page: Page, { role = "soc_analyst", machineDetail = detail, 
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
-  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [machine], groups: [group], next_cursor: null } }));
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [machine], next_cursor: null } }));
+  await serveTree(page, tree, [deletedGroup]);
+  await page.route("**/api/v1/agent-groups/*/policy", (route) => route.fulfill({ json: {
+    version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null }, saved_at: null, saved_by_name: null,
+  } }));
   await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: machineDetail }));
   await page.route(/\/api\/v1\/commands\?/, (route) => route.fulfill({ json: { items: [], next_cursor: null } })); // Lịch sử lệnh ở ngăn Máy.
   await page.route("**/api/v1/commands", (route) => {
@@ -236,7 +244,7 @@ for (const [name, items, reloaded] of [
     await dialog.getByRole("button", { name: "Quét", exact: true }).click();
     await expect(dialog.getByRole("alert")).toBeVisible();
 
-    await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items, groups: [group], next_cursor: null } }));
+    await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items, next_cursor: null } }));
     await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: reloaded }));
     await page.clock.runFor(30_000);
     await expect(page.getByText(items.length ? "Máy chưa có Agent hiện hành." : "Máy đã rời kết quả hiện tại.")).toBeAttached();
@@ -590,7 +598,7 @@ test("bộ lọc nằm trên địa chỉ: áp dụng bằng bàn phím, tải l
   await form.getByLabel("Tìm Máy").fill("KT");
   await expect(form.getByLabel("Máy", { exact: true }).locator("option")).toHaveCount(2);
   await form.getByLabel("Máy", { exact: true }).selectOption({ index: 1 });
-  await form.getByLabel("Nhóm").selectOption({ label: "Kế toán" });
+  await form.getByLabel("Nhóm").selectOption(group.group_id);
   await form.getByRole("checkbox", { name: "Xong" }).check();
   await form.getByRole("checkbox", { name: "Chờ gửi" }).check();
   await form.getByLabel("Từ giờ").fill("2026-12-24T08:00");
@@ -605,7 +613,7 @@ test("bộ lọc nằm trên địa chỉ: áp dụng bằng bàn phím, tải l
     + `&created_from=${await page.evaluate(iso, "2026-12-24T08:00")}&created_to=${await page.evaluate(iso, "2026-12-25T08:00")}`;
   expect(queries.at(-1)).toBe(query);
   expect(decodeURIComponent(new URL(page.url()).search)).toBe(`?${query}`);
-  await expect(page.getByText(/^Đang lọc: /)).toContainText("Máy KT-05 · Nhóm Kế toán · Chờ gửi, Xong · Người tạo minh · Tạo từ");
+  await expect(page.getByText(/^Đang lọc: /)).toContainText("Máy KT-05 · Nhóm Kế toán và nhóm con · Chờ gửi, Xong · Người tạo minh · Tạo từ");
 
   await page.reload();
   await expect(form.getByLabel("Người tạo")).toHaveValue("minh");
@@ -619,6 +627,33 @@ test("bộ lọc nằm trên địa chỉ: áp dụng bằng bàn phím, tải l
   await form.getByRole("button", { name: "Đặt lại" }).click();
   await expect(page).toHaveURL("/commands");
   await expect(form.getByLabel("Người tạo")).toHaveValue("");
+});
+
+// LLD 9.3 mục 26: Lệnh lọc theo nhóm hiện tại của Máy, nên không mời chọn nhóm đã xoá.
+test("lọc theo nhóm cha bằng ô chọn dạng cây, nói rõ theo nhóm hiện tại", async ({ page }) => {
+  await open(page, { role: "read_only" });
+  const queries = await serveList(page, () => listed([{ group_id: tree[2]!.group_id }, { group_id: deletedGroup.group_id }]));
+  await page.goto("/commands");
+  const box = filterForm(page).getByLabel("Nhóm");
+  await expect(box).toHaveAccessibleDescription("Theo nhóm hiện tại của Máy, gồm nhóm con");
+  expect((await box.getByRole("option").allInnerTexts()).map((text) => text.trim())).toEqual(["Tất cả nhóm", "Toàn tổ chức", "Kế toán", "Kế toán kho"]);
+  await expect(commandRegion(page).getByRole("row").nth(1)).toContainText("Kế toán kho");
+  await expect(commandRegion(page).getByRole("row").nth(2)).toContainText("Kho cũ (đã xoá)");
+  await box.selectOption(group.group_id);
+  await filterForm(page).getByRole("button", { name: "Áp dụng" }).click();
+  await expect.poll(() => queries.at(-1)).toBe(`group_id=${group.group_id}`);
+});
+
+// LLD 9.3 mục 23.1: mỗi lúc một lần quét, nên lệnh tới khi lịch đang chạy thì chờ.
+test("lệnh đang chờ lần quét theo lịch thì danh sách và chi tiết đều nói lý do", async ({ page }) => {
+  const waiting: Partial<Command> = { state: "received", received_at: created, reason: "waiting_scan" };
+  await open(page);
+  await serveList(page, () => listed([waiting]));
+  await page.route(`**/api/v1/commands/${commandID(0)}`, (route) => route.fulfill({ json: { ...command, command_id: commandID(0), ...waiting } }));
+  await page.goto("/commands");
+  await expect(commandRegion(page).getByRole("cell", { name: "Đang chờ lần quét theo lịch chạy xong" })).toBeVisible();
+  await commandRegion(page).getByRole("link", { name: /Quét nhanh/ }).click();
+  await expect(page.getByRole("region", { name: "Hồ sơ lệnh" }).getByRole("status")).toContainText("Đang chờ lần quét theo lịch chạy xong.");
 });
 
 test("giờ kết thúc trước giờ bắt đầu thì báo ở ô nhập và không gọi API", async ({ page }) => {
@@ -773,7 +808,7 @@ async function serveMachines(page: Page, size: number) {
     const query = new URL(route.request().url()).searchParams;
     const found = machines.filter(({ hostname }) => hostname.includes(query.get("q") ?? ""));
     const start = query.has("cursor") ? size : 0;
-    return route.fulfill({ json: { items: found.slice(start, start + size), groups: [group], next_cursor: found.length > start + size ? "sau" : null } });
+    return route.fulfill({ json: { items: found.slice(start, start + size), next_cursor: found.length > start + size ? "sau" : null } });
   });
   return machines;
 }
@@ -868,7 +903,7 @@ test("Máy đã chọn vừa cài lại thì gửi bản cài mới; Read-only k
   await page.goto("/machines");
   await pick(page, "KT-05").check();
   const replacement = commandID(7);
-  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [{ ...machine, agent_id: replacement, agent_version: "1.5.0" }], groups: [group], next_cursor: null } }));
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [{ ...machine, agent_id: replacement, agent_version: "1.5.0" }], next_cursor: null } }));
   await page.clock.runFor(30_000);
   await expect(page.getByRole("cell", { name: "1.5.0" })).toBeVisible();
   await expect(pick(page, "KT-05")).toBeChecked();
@@ -879,5 +914,5 @@ test("Máy đã chọn vừa cài lại thì gửi bản cài mới; Read-only k
   await open(page, { role: "read_only" });
   await page.goto("/machines");
   await expect(page.getByRole("button", { name: /KT-05/ })).toBeVisible();
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /^Chọn / })).toHaveCount(0);
 });
