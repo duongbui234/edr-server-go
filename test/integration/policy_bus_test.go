@@ -18,7 +18,8 @@ import (
 )
 
 // Đường policy qua đủ thành phần thật (LLD 9.3 mục 19): Agent Management với PostgreSQL, thông báo trên Redpanda,
-// Agent Gateway. Bài thử chỉ đóng vai Agent.
+// Agent Gateway. Bài thử chỉ đóng vai Agent. Hai bài chạy tuần tự như các bài khác dựng broker riêng: hàm dựng
+// Gateway chỉ chờ danh sách thu hồi 8 giây, chạy chen với nhiều bài nặng thì không kịp.
 
 // policyBus chạy vòng báo policy của Agent Management trên broker.
 func policyBus(t *testing.T, broker string) (notices *agentmanagement.PolicyNotices, stop func()) {
@@ -33,7 +34,6 @@ func policyBus(t *testing.T, broker string) (notices *agentmanagement.PolicyNoti
 // TestPolicyChangeReachesAgentThroughBus đi qua bốn chặng của một Agent: nhận ngay nhờ thông báo; báo cáo của lần
 // gửi cũ bị bỏ; tắt qua hai lần đổi thì nối lại nhận thẳng bản mới nhất; mất thông báo thì đối chiếu bù.
 func TestPolicyChangeReachesAgentThroughBus(t *testing.T) {
-	t.Parallel()
 	broker := enrollmentAlertBroker(t)
 	l := startPolicyLab(t)
 	a := l.newPolicyAgent(t)
@@ -110,7 +110,6 @@ func TestPolicyChangeReachesAgentThroughBus(t *testing.T) {
 // Agent online được báo; dịch vụ tắt giữa lúc đang phát thì thoát ngay, và Agent chưa được báo vẫn thấy ở lần đối
 // chiếu (ticket 16).
 func TestPolicyNoticesGoOnlyToOnlineAgentsAndStopWithService(t *testing.T) {
-	t.Parallel()
 	broker := enrollmentAlertBroker(t)
 	l := startPolicyLab(t)
 	ids, group := l.scanAgents(t, 1000)
