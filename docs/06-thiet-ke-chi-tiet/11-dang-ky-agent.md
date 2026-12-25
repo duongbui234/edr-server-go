@@ -40,6 +40,8 @@
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3 mục 5.4](09-03-gui-xuong-agent.md#54-lấy-lệnh-và-huỷ-lệnh) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Thu hồi chứng chỉ hoặc thay bản cài thì kết thúc luôn các lệnh chưa xong của bản cài đó. (2) `cert revoke` ghi kiểm toán cho từng lệnh bị huỷ. Sửa theo: mục "Dữ liệu PostgreSQL" (phần "Kết thúc lệnh khi thu hồi hoặc thay bản cài"). Chưa sửa theo: khối `agent_management.proto` và `agent_administration.proto`, đổi cùng mã ở ticket 03 và 04 của Phase 4.
 
+**Thay đổi 25/12/2026** Theo [LLD 9.3 mục 20.2 và 22.4](09-03-gui-xuong-agent.md#202-khoá) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Đăng ký, duyệt cài lại và tạo token tự kiểm nhóm đích còn dùng, vì khoá ngoại không chặn được nhóm đã xoá. Sửa theo: mục "Giao dịch đăng ký" bước 3, mục "Dữ liệu PostgreSQL" (phần "Kiểm nhóm đích khi đăng ký, duyệt và cấp token"). (2) Yêu cầu cài lại đang chờ duyệt không còn kẹt khi Máy chuyển nhóm; thêm mã `APPROVAL_GROUP_CHANGED`. Sửa theo: mục "Dữ liệu PostgreSQL" (phần "Yêu cầu chờ duyệt khi Máy chuyển nhóm"). (3) Lược đồ cây nhóm đã chốt. Sửa theo: việc mở 8. Dòng này giải quyết phần lược đồ nhóm trong "Chưa sửa theo" của dòng vòng hỏi Phase 4. Chưa sửa theo: khối `agent_management.proto` và `agent_administration.proto`, đổi cùng mã ở ticket 14, 16 và 18 của Phase 4; OpenAPI nháp; [bản bổ sung Phase 1](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) mục 3 bước 5 còn ghi từ chối cũng so nhóm cũ, đọc phần mới ở đây thay cho câu đó.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -982,7 +984,7 @@ Khoá `install_id` phải lấy **trước** khi kiểm token. Nếu chỉ khoá
    - cùng `public_key_sha256` → trả lại `enroll_response` đã lưu (gắn lại bí mật mã gỡ đã giải mã), commit, xong. Không kiểm token, vì token có thể đã hết lượt do chính lần trước;
    - khác khoá công khai → `INSTALL_ID_CONFLICT`.
    - Chỉ có agent đã kết thúc, hoặc không có → đăng ký mới, `agent_id` mới (04.3 mục 9.7).
-3. Khoá token: `SELECT … FROM enrollment_token WHERE token_hash = $1 FOR UPDATE`. Không có hoặc `revoked_at` khác NULL → `TOKEN_INVALID`. Quá `expires_at` → `TOKEN_EXPIRED`. `used_count >= max_uses` → `TOKEN_EXHAUSTED`.
+3. Khoá token: `SELECT … FROM enrollment_token WHERE token_hash = $1 FOR UPDATE`. Không có hoặc `revoked_at` khác NULL → `TOKEN_INVALID`. Quá `expires_at` → `TOKEN_EXPIRED`. `used_count >= max_uses` → `TOKEN_EXHAUSTED`. Từ Đợt 2 của Phase 4 (chưa có mã), ngay sau đó khoá và kiểm nhóm của token; nhóm đã xoá → `TOKEN_INVALID` (mục "Kiểm nhóm đích khi đăng ký, duyệt và cấp token").
 4. `used_count = used_count + 1`.
 5. Sinh `agent_id`, số sê-ri; ký chứng chỉ bằng khoá CA (trong tiến trình, không gọi ra ngoài).
 6. Ghi `agent` (gồm `enroll_response`) và `agent_certificate`.
@@ -1154,6 +1156,36 @@ Cả hai kèm lý do `agent_replaced` khi thay bản cài, `certificate_revoked`
 
 `cert revoke` hiện chưa ghi kiểm toán nào và chạy được cả khi kiểm toán hỏng, nên phần kiểm toán thêm vào không được làm nó thất bại.
 
+### Kiểm nhóm đích khi đăng ký, duyệt và cấp token
+
+**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 20.2](09-03-gui-xuong-agent.md#202-khoá)). Chưa có mã, làm ở Đợt 2 của Phase 4.
+
+Xoá nhóm chỉ ghi `deleted_at`, dòng nhóm vẫn còn, nên khoá ngoại không chặn được một Máy hay token đi vào nhóm vừa xoá. Vì vậy ba đường dưới đây tự đọc nhóm đích:
+
+```sql
+-- $1 là nhóm đích: nhóm của token khi đăng ký hoặc duyệt, nhóm được chọn khi cấp token.
+-- Nhóm đang bị xoá thì câu này chờ. Bên xoá commit xong thì không có dòng nào.
+SELECT 1 FROM agent_group WHERE group_id = $1 AND deleted_at IS NULL FOR KEY SHARE;
+```
+
+| Đường | Chạy câu này lúc nào | Không có dòng nào thì |
+| --- | --- | --- |
+| Đăng ký | Ngay sau khi khoá token | `TOKEN_INVALID`, không tạo Agent, không trừ lượt |
+| Duyệt cài lại | Ngay sau khi khoá token | Token coi như không hợp lệ, xử lý như token không dùng được lúc duyệt |
+| Cấp token | Trong giao dịch cấp | Nhóm không tồn tại, không cấp |
+
+Đăng ký tới trước thì bên xoá chờ, rồi đếm thấy Máy mới và từ chối xoá. Bên xoá tới trước thì đăng ký bị từ chối. Hai thứ tự đều không để lại Máy nằm trong nhóm đã xoá.
+
+### Yêu cầu chờ duyệt khi Máy chuyển nhóm
+
+**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 22.4](09-03-gui-xuong-agent.md#224-chuyển-máy)). Chưa có mã, làm ở ticket 22 của Phase 4.
+
+Yêu cầu cài lại lưu nhóm của Máy lúc tạo. Hiện duyệt và từ chối đều bị chặn khi nhóm đó khác nhóm hiện tại, nên chuyển Máy trong lúc chờ thì yêu cầu kẹt cả hai đường tới khi hết hạn 24 giờ. Sửa ba chỗ:
+
+- **Phạm vi.** Danh sách, chi tiết, duyệt và từ chối kiểm **nhóm hiện tại của Máy** cùng nhóm của token. Nhóm của bản cài cũ trong câu trả lời cũng là nhóm hiện tại, để người chỉ có nhóm mới xử lý được yêu cầu mà không thấy tên nhóm cũ. Nhóm lưu trong yêu cầu chỉ dùng để phát hiện lệch.
+- **Từ chối** không so nhóm nữa.
+- **Duyệt** mà chỉ lệch nhóm thì cập nhật nhóm trong yêu cầu, commit, rồi trả 409 `APPROVAL_GROUP_CHANGED`. Trang báo Máy vừa được chuyển nhóm; người duyệt xem lại rồi bấm lần nữa là được. Không dùng lại `APPROVAL_STALE`, vì câu chữ của mã đó bảo người dùng cài lại từ đầu.
+
 ## CA nội bộ và hồ sơ chứng chỉ
 
 Khoá CA nằm trong tệp ngoài image, quyền đọc hạn chế (04.3 mục 2, 11.3; bản 01/04). Khi chạy nhiều bản Agent Management (bản 1.0), cách chia khoá chốt theo 04.3 mục 10.2 "Khoá CA". Đề xuất của người viết, chưa chốt: ở lab, khoá nằm trên volume chỉ Agent Management mount, sinh bằng lệnh con `edr-agent-management ca init`; chứng chỉ CA (công khai) chép cho Agent Gateway và vào bộ cài. Chứng chỉ Gateway cấp bằng lệnh con `edr-agent-management ca issue-gateway-cert`, ghi thẳng vào volume của Gateway; Agent Management không giữ lại khoá Gateway.
@@ -1258,7 +1290,7 @@ Rà soát ngày 09/12/2026 theo 04.3 v0.7, 04.2 v0.11 và 06.1 bản nháp 07/12
 | 5 | **Giữ chỗ `RenewCert`.** 04.3 mục 9.2 ghi `.proto` giữ chỗ cho gia hạn. Chọn: thêm RPC trả `UNIMPLEMENTED` ngay, hoặc chỉ ghi chú và để `buf breaking` bảo vệ khi thêm sau. | 04.3, mục 9.2 và 9.7 | Techlead | Trước khi phát proto cho đội agent |
 | 6 | **Tạo token và nhóm trước khi có console.** Phase 0 dùng lệnh con của Agent Management. Cần LLD cho API tạo, liệt kê, thu hồi token và quyền của Admin (9.8). | 04.3, mục 9.2 bước 0 và 9.8 | Dev backend | Phase 1 |
 | 7 | **Bí mật mã gỡ.** `EnrollResponse.uninstall_secret` để trống ở Phase 0; cột `uninstall_secret_enc` NULL. Cần chốt: độ dài, khoá mã hoá cột và nơi giữ khoá, cách tính mã gỡ từ bí mật và số đếm (04.3 mục 9.7 bước 5–6). Viết trong LLD luồng 9.7. **Đã chốt một phần** (người dùng, 25/12/2026, Q7, Q23, Q25, Q30 Phase 4; [ADR 0016](../adr/0016-ma-go-tu-mang-gio-het-han.md)): mã tự mang giờ hết hạn, không dùng số đếm; hạn 24 giờ, chọn 1 giờ–7 ngày; vẫn cấp cho Agent đã kết thúc. Khoá mã hoá đã có từ Phase 1. Còn mở: cách mã hoá và độ dài mã, ở LLD Đợt 4 của Phase 4. | 04.3, mục 9.2 bước 4 và 9.7 | Dev backend, Techlead | Trước việc 1.3 |
-| 8 | **Nhóm máy.** Bản nháp chỉ có bảng `agent_group` phẳng và nhóm lấy từ token. Cây nhóm, nhãn, chuyển máy sang nhóm khác sau khi đăng ký, và nhóm mặc định khi token bị xoá cần LLD nhóm và policy. **Đã chốt một phần** (người dùng, 25/12/2026, Q3, Q4, Q17 Phase 4): cây nhóm tối đa 5 tầng, chuyển được Máy sang nhóm khác, chỉ xoá được nhóm không còn Máy, nhóm con và token còn hiệu lực, nên không cần nhóm mặc định. Nhãn không làm ở Phase 4. Còn mở: lược đồ, ở LLD Đợt 2 của Phase 4. | 04.3, mục 11.3 | Dev backend | Phase 1 |
+| 8 | **Nhóm máy.** Bản nháp chỉ có bảng `agent_group` phẳng và nhóm lấy từ token. Cây nhóm, nhãn, chuyển máy sang nhóm khác sau khi đăng ký, và nhóm mặc định khi token bị xoá cần LLD nhóm và policy. **Đã chốt một phần** (người dùng, 25/12/2026, Q3, Q4, Q17 Phase 4): cây nhóm tối đa 5 tầng, chuyển được Máy sang nhóm khác, chỉ xoá được nhóm không còn Máy, nhóm con và token còn hiệu lực, nên không cần nhóm mặc định. Nhãn không làm ở Phase 4. Còn mở: lược đồ, ở LLD Đợt 2 của Phase 4. **Đã chốt** lược đồ và thao tác (người dùng, 25/12/2026, [LLD 9.3 mục 20](09-03-gui-xuong-agent.md#20-dữ-liệu-của-phần-policy), 22): migration `00025` thêm nhóm cha, nhóm gốc và dấu đã xoá vào `agent_group`; chưa có mã. | 04.3, mục 11.3 | Dev backend | Phase 1 |
 | 9 | **Ngoại lệ lint cho tên service phía agent.** `AgentSession` (06.1) và `AgentEnrollment` không có hậu tố `Service` mà quy tắc STANDARD của `buf lint` đòi. **Đã đưa vào bản nháp, chưa chốt**: giữ tên và bỏ quy tắc `SERVICE_SUFFIX` cho từng thư mục hợp đồng phía agent (`proto/edr/lab/uplink` và `proto/edr/lab/enroll`, đã có trong `buf.yaml`). Phương án khác: đổi tên cả hai trước khi phát proto cho đội agent. | [06.1, Protobuf tối thiểu cho lab](01-giao-tiep-agent-server.md) · [Spec Phase 0](../../.scratch/phase-0-lab/spec.md) | Techlead | Ticket 05 |
 | 10 | **Thời gian chờ trong lỗi Enroll.** 06.1 gửi `retry_after_ms` trong frame của phiên; Enroll là RPC unary nên dùng `google.rpc.RetryInfo` trong status lỗi. **Đã đưa vào bản nháp, chưa chốt**: mục "Mã lỗi và hành vi của agent". Cần đội agent xác nhận đọc được `RetryInfo`. | [06.1, Lỗi và hành vi reconnect](01-giao-tiep-agent-server.md) | Techlead, đội agent | Trước khi phát proto cho đội agent |
 | 11 | **Kiểm CSR trước giao dịch.** 04.3 mục 9.2 bước 4 ghi một giao dịch gồm cả ký. Kiểm CSR trước giao dịch để CSR hỏng không giữ khoá token và không mất lượt; ký vẫn trong giao dịch. **Đã đưa vào bản nháp, chưa chốt**: mục "Trình tự Enroll" bước 4. Đề nghị Techlead ghi rõ vào 04.3 mục 9.2. | 04.3, mục 9.2 bước 4 | Techlead | Trước ticket 05 |

@@ -6,9 +6,11 @@ Status: ready-for-agent
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) phần lệnh đã duyệt (người dùng, 25/12/2026). (1) Số liệu quét nằm trong kết quả lệnh (Đ3). (2) Agent không quét lệnh đã nhận mà quá hạn (Đ4). (3) Khi nào gửi lại và khi nào thành Không rõ kết quả (Đ5, Đ10). (4) Lệnh đã gửi khi thu hồi hoặc thay bản cài. (5) Loại kết quả thứ năm cho từng Máy. (6) Bỏ `last_command_seq` (Đ2). Sửa theo: "Thiết kế nguồn", "Sẵn sàng tới đâu", Lệnh, Further Notes; ticket 03–12. Chưa sửa theo: không có.
 
-**Thiết kế nguồn.** [04.3](../../docs/03-kien-truc-backend.md) v1.9 mục 9.3, 9.4, 9.7, 9.12 và 11.3; [LLD 9.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) cho lệnh của Đợt 1; [06.1](../../docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md) cho phiên và luồng gửi lên; [06.11](../../docs/06-thiet-ke-chi-tiet/11-dang-ky-agent.md) cho đăng ký và thu hồi; [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2 cho quyền; [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md), [0006](../../docs/adr/0006-cap-bi-mat-ma-go-qua-mtls.md), [0015](../../docs/adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md), [0016](../../docs/adr/0016-ma-go-tu-mang-gio-het-han.md). Khi spec và thiết kế lệch nhau, thiết kế đúng.
+**Thay đổi 25/12/2026** Theo [LLD 9.3 phần nhóm và policy](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#phần-hai--nhóm-và-policy) đã duyệt (người dùng, 25/12/2026). (1) Phiên bản của policy đích là chuỗi băm của nội dung (Đ11); điểm (b) đã chốt. (2) Phạm vi nhóm không tự gồm nhóm con (Đ13). (3) Kỳ quét đã qua trước lúc Agent nhận lịch thì không quét bù (Đ14); lần quét bị ngắt vì Máy tắt thì quét lại một lần (Đ19). (4) Tên nhóm duy nhất trong cả cây (Đ15), khoá được giá trị kế thừa (Đ16), trần số nhóm (Đ18). (5) Khôi phục database thì mọi Máy về nhóm và policy của bản sao (Đ17). (6) Ô lọc theo nhóm ở trang Sự kiện là phần mới; bản trước ghi như đã có. (7) Chuyển Máy không có bước xem trước ở server. (8) Ca "một trong ba mục lỗi" chuyển sang Đợt 3, vì Đợt 2 chỉ có một mục. Sửa theo: "Thiết kế nguồn", "Sẵn sàng tới đâu", Nhóm và policy, Quyền, Ca bắt buộc, Further Notes; ticket 14–17, 20, 22, 23, 25, 26, 28. Chưa sửa theo: không có.
 
-**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả bốn đợt. LLD của Đợt 1 ([LLD 9.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md), phần lệnh) đã duyệt (người dùng, 25/12/2026); ba đợt sau chưa có LLD. Mỗi đợt cần LLD được người dùng duyệt trước khi viết mã (Q9), nên [40 ticket](issues/) của phase mở đầu mỗi đợt bằng một ticket viết LLD: 01, 13, 26, 34. LLD đổi yêu cầu nào thì sửa ticket của đợt đó.
+**Thiết kế nguồn.** [04.3](../../docs/03-kien-truc-backend.md) v1.11 mục 9.3, 9.4, 9.7, 9.12 và 11.3; [LLD 9.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) cho lệnh của Đợt 1, nhóm và policy của Đợt 2; [06.1](../../docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md) cho phiên và luồng gửi lên; [06.11](../../docs/06-thiet-ke-chi-tiet/11-dang-ky-agent.md) cho đăng ký và thu hồi; [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2 cho quyền; [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md), [0006](../../docs/adr/0006-cap-bi-mat-ma-go-qua-mtls.md), [0015](../../docs/adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md), [0016](../../docs/adr/0016-ma-go-tu-mang-gio-het-han.md). Khi spec và thiết kế lệch nhau, thiết kế đúng.
+
+**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả bốn đợt. LLD của Đợt 1 ([LLD 9.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md), phần lệnh) và của Đợt 2 ([phần nhóm và policy](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#phần-hai--nhóm-và-policy)) đã duyệt (người dùng, 25/12/2026); hai đợt sau chưa có LLD. Mỗi đợt cần LLD được người dùng duyệt trước khi viết mã (Q9), nên [40 ticket](issues/) của phase mở đầu mỗi đợt bằng một ticket viết LLD: 01, 13, 26, 34. LLD đổi yêu cầu nào thì sửa ticket của đợt đó.
 
 ## Problem Statement
 
@@ -187,16 +189,21 @@ Phase 4 giao theo bốn đợt, mỗi đợt dùng được ngay (Q33):
 
 ### Nhóm và policy
 
-- Một nhóm gốc "Toàn tổ chức", không xoá, không dời. Cây tối đa 5 tầng tính cả nhóm gốc. Migration đặt nhóm phẳng hiện có dưới nhóm gốc, với policy trống (Q3, Q31).
+- Một nhóm gốc "Toàn tổ chức", không xoá, không dời. Cây tối đa 5 tầng tính cả nhóm gốc. Migration đặt nhóm phẳng hiện có dưới nhóm gốc, với policy trống (Q3, Q31). Tối đa 1.000 nhóm đang dùng, 2.000 nếu tính cả nhóm xoá trong 400 ngày gần nhất (LLD 9.3 Đ18).
+- Tên nhóm là duy nhất trong cả cây. Xoá nhóm rồi thì tên dùng lại được (LLD 9.3 Đ15).
 - Policy gồm ba mục độc lập: lịch quét, loại trừ quét, chặn ứng dụng. Mỗi nhóm chỉ lưu phần của mình.
-- **Policy đích** tính từ nhóm gốc xuống nhóm của Máy: lịch quét lấy giá trị của nhóm gần Máy nhất; hai danh sách thì cộng dồn. Gặp mục đã khoá thì các nhóm bên dưới không đóng góp vào mục đó (Q15).
-- Khoá một mục xoá giá trị riêng của nhóm bên dưới trong cùng giao dịch, và tạo phiên bản mới cho các nhóm bị xoá (Q16).
+- **Policy đích** tính từ nhóm gốc xuống nhóm của Máy: lịch quét lấy giá trị của nhóm gần Máy nhất; hai danh sách thì cộng dồn. Gặp mục đã khoá thì các nhóm bên dưới không đóng góp vào mục đó (Q15). Phiên bản của policy đích là chuỗi băm của nội dung, không phải số đếm. Agent báo lại đúng chuỗi đó; khác thì server gửi lại (LLD 9.3 Đ11).
+- Khoá một mục xoá giá trị riêng của nhóm bên dưới trong cùng giao dịch, và tạo phiên bản mới cho các nhóm bị xoá (Q16). Khoá được cả khi nhóm đó chưa đặt giá trị riêng: giá trị đang kế thừa được giữ. Nhóm bên dưới mất cả khoá riêng. Dời một nhóm vào dưới nhóm đang khoá cũng xử lý như vậy (LLD 9.3 Đ16).
 - Nhóm con đặt được "không quét" cho mục lịch quét, khác với chưa đặt gì là kế thừa nhóm cha. **Đã chốt** (người dùng, 25/12/2026).
+- Kỳ quét đã qua trước lúc Agent nhận lịch thì không quét bù (LLD 9.3 Đ14). Lần quét theo lịch bị ngắt vì Máy hoặc Agent tắt thì quét lại đúng một lần (LLD 9.3 Đ19). Khác với lệnh (Q11), vì lịch không có người theo dõi.
+- Agent xét giờ quét bằng giờ server đổi sang múi giờ của Máy, nên đồng hồ Windows sai không làm quét dồn hay ngừng quét. Lệnh đang chờ một lần quét theo lịch thì trang Lệnh ghi rõ lý do.
 - Lưu là áp dụng. Yêu cầu lưu mang số phiên bản đang xem; số cũ bị từ chối. Quay về bản cũ tạo phiên bản mới (Q14).
-- Phép tính số nhóm và số Máy bị ảnh hưởng dùng chung cho lưu, khoá, dời nhóm và chuyển Máy.
-- Agent báo phiên bản đang áp và lỗi theo từng mục. Trạng thái áp dụng suy từ so sánh policy đích với policy đã áp dụng (Q18).
-- Lọc theo nhóm cha bung thành danh sách nhóm con trước khi hỏi các service khác, nên Event Search và Alert Management vẫn lọc theo nhóm Máy lúc nhận như hiện nay (Q19).
-- Nhóm đã xoá giữ lại ID và tên để hiện dữ liệu cũ (Q17).
+- Phép tính số nhóm và số Máy bị ảnh hưởng dùng chung cho lưu, khoá, quay về và dời nhóm. Chuyển Máy không có xem trước ở server: số Máy bị ảnh hưởng chính là số Máy đã chọn. Hộp thoại hiện lịch của nhóm đích (LLD 9.3 mục 22.4).
+- Chuyển tối đa 100 Máy một lần, kết quả trả theo từng Máy. Máy đang có yêu cầu cài lại chờ duyệt thì lần duyệt đầu báo Máy vừa đổi nhóm, duyệt lại là được; từ chối được ngay (LLD 9.3 mục 22.4).
+- Agent báo phiên bản đang áp và lỗi theo từng mục. Trạng thái áp dụng suy từ so sánh policy đích với policy đã áp dụng (Q18). Mục lỗi được gửi lại sau 1 giờ hoặc ở phiên sau. Mất một báo cáo thì hiện Đang chờ và server gửi lại, không lúc nào ghi Đã áp dụng sai.
+- Lọc theo nhóm cha bung thành danh sách nhóm con trước khi hỏi các service khác, nên Event Search và Alert Management vẫn lọc theo nhóm Máy lúc nhận (Q19). Alert Management đã lọc được theo một nhóm. Trang Sự kiện chưa có ô lọc này, nên Đợt 2 thêm mới, gồm cả đếm và xuất tệp (LLD 9.3 mục 23.4).
+- Nhóm đã xoá giữ lại ID và tên để hiện dữ liệu cũ (Q17), và vẫn nằm trong kết quả lọc theo nhóm cha trong 400 ngày.
+- Được cấp phạm vi một nhóm không có nghĩa là được cấp nhóm con của nó. Lọc theo nhóm cha chỉ gồm những nhóm con mà người xem được cấp (LLD 9.3 Đ13).
 - Server kiểm loại trừ quét và chặn ứng dụng lúc lưu: đúng dạng đường dẫn Windows tuyệt đối, không ký tự đại diện, không phải gốc ổ đĩa, có ghi chú, tổng không quá 500 mục cho mỗi Máy (Q26).
 
 ### Tệp cách ly
@@ -225,6 +232,8 @@ Phase 4 giao theo bốn đợt, mỗi đợt dùng được ngay (Q33):
 | Huỷ đăng ký, lấy mã gỡ, cấp lại bí mật | Có | Không | Không |
 
 Tên hành động ở 06.23 mục 1.2. Mọi thao tác ghi có kiểm toán trong cùng giao dịch.
+
+Sửa cây nhóm và policy cần tài khoản có phạm vi toàn bộ. Chuyển Máy cần có cả nhóm cũ lẫn nhóm mới (LLD 9.3 Đ13).
 
 ### Agent giả lập
 
@@ -260,8 +269,9 @@ Quy tắc thuần có unit test riêng: tính policy đích, kiểm cây nhóm, 
 | 2 | Khoá mục ở nhóm cha khi hai nhóm con đang ghi đè | Console liệt kê hai nhóm; sau khi khoá, Máy của chúng nhận giá trị của cha |
 | 2 | Hai Administrator cùng dời nhóm sao cho tạo vòng | Một thao tác bị từ chối, cây vẫn hợp lệ |
 | 2 | Chuyển Máy sang nhóm khác khi còn bản ghi giữ chỗ | Bản ghi cũ giữ nhóm cũ, policy theo nhóm mới |
-| 2 | Agent báo lỗi một trong ba mục | Hai mục kia lên bản mới, Console chỉ ra mục lỗi |
 | 2 | Máy tắt qua ba kỳ lịch quét | Chạy một lần khi bật lại |
+| 2 | Khôi phục database Agent Management về trước lần lưu policy gần nhất | Agent đang giữ bản mới hơn về đúng policy của bản sao |
+| 3 | Agent báo lỗi một trong ba mục (chuyển từ Đợt 2, vì Đợt 2 chỉ có lịch quét) | Hai mục kia lên bản mới, Console chỉ ra mục lỗi |
 | 3 | Loại trừ `C:\`, `C:\*`, đường dẫn tương đối | Bị từ chối, policy giữ nguyên |
 | 3 | Khôi phục tệp rồi quét lại | Tệp còn nguyên; Máy khác cùng nhóm vẫn cách ly tệp đó |
 | 3 | Khôi phục thất bại | Tệp vẫn trong danh sách, ngoại lệ bị gỡ |
@@ -290,9 +300,9 @@ Quy tắc thuần có unit test riêng: tính policy đích, kiểm cây nhóm, 
 ## Further Notes
 
 - **Đã có trên `main`:** thông báo `agent.downlink` và vòng đối chiếu phiên; cấp và xác nhận bí mật mã gỡ; trạng thái `unenrolled`, `uninstalled` trong lược đồ và Console, chưa đường nào ghi; dải số trường 10–19 trong frame; `last_command_seq` và phiên bản từng mục policy trong `Hello`, chưa ai dùng.
-- **LLD cần viết**, mỗi đợt một bản, đề xuất của người viết: Đợt 1 mở LLD luồng 9.3 với phần lệnh (đã duyệt); Đợt 2 thêm phần nhóm và policy vào cùng tài liệu; Đợt 3 là LLD luồng 9.4; Đợt 4 là LLD luồng 9.7.
-- **Để LLD chốt:** (a) `last_command_seq` trong `Hello` có còn cần khi Agent bỏ trùng theo ID lệnh không: sau khi khôi phục database, dãy số của server có thể thấp hơn số Agent đã thấy, nên không dựa vào nó để bỏ trùng. **Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ2): không dùng nữa. (b) Phiên bản của policy đích phụ thuộc nhiều nhóm, mà `PolicySectionVersion` chỉ có một số. (c) Cỡ bản kê cách ly so với trần 256 KiB của một bản ghi. (d) Độ dài mã gỡ để người ta gõ tay được.
-- **Khôi phục PostgreSQL của Agent Management** giờ còn ảnh hưởng lệnh, policy và mã gỡ đã cấp. LLD của từng đợt phải nói rõ phần của mình trong quy trình bảo trì hiện có. Phần lệnh ở [LLD 9.3 mục 10.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#103-khôi-phục-database).
+- **LLD cần viết**, mỗi đợt một bản, đề xuất của người viết: Đợt 1 mở LLD luồng 9.3 với phần lệnh (đã duyệt); Đợt 2 thêm phần nhóm và policy vào cùng tài liệu (đã duyệt); Đợt 3 là LLD luồng 9.4; Đợt 4 là LLD luồng 9.7.
+- **Để LLD chốt:** (a) `last_command_seq` trong `Hello` có còn cần khi Agent bỏ trùng theo ID lệnh không: sau khi khôi phục database, dãy số của server có thể thấp hơn số Agent đã thấy, nên không dựa vào nó để bỏ trùng. **Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ2): không dùng nữa. (b) Phiên bản của policy đích phụ thuộc nhiều nhóm, mà `PolicySectionVersion` chỉ có một số. **Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 17.2](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#172-các-điểm-duyệt-cùng-phần-này) Đ11): phiên bản là SHA-256 của nội dung; `policy_versions` trong `Hello` không dùng nữa. (c) Cỡ bản kê cách ly so với trần 256 KiB của một bản ghi. (d) Độ dài mã gỡ để người ta gõ tay được.
+- **Khôi phục PostgreSQL của Agent Management** giờ còn ảnh hưởng lệnh, policy và mã gỡ đã cấp. LLD của từng đợt phải nói rõ phần của mình trong quy trình bảo trì hiện có. Phần lệnh ở [LLD 9.3 mục 10.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#103-khôi-phục-database). Phần nhóm và policy ở [mục 27.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#273-khôi-phục-database): không thêm bước nào, mọi Máy về nhóm và policy của bản sao, thay đổi sau lúc sao lưu phải làm lại tay (Đ17).
 - **Merge** (Q9): ticket gộp vào nhánh `phase4/dot-N`, CI chạy trên PR nháp, người dùng xem PR cuối đợt rồi mới vào `main`.
 - Hợp đồng với Agent là hợp đồng lab. Khi có EDR Agent thật phải đối chiếu lại, nhất là cách kiểm mã gỡ và cách ghi ID lệnh trước khi chạy.
 - Khi hoàn thành phase, viết `docs/phase/04-…` theo hướng dẫn phase guide và thêm liên kết vào README.

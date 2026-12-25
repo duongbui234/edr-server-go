@@ -11,3 +11,4 @@
 - [ ] Mỗi mục có ghi chú; tổng số mục tính chung vào trần 500 theo quy tắc ở LLD.
 - [ ] SOC tra được lần chạy bị chặn trên trang Sự kiện.
 - [ ] Cộng dồn, khoá, lịch sử và trạng thái áp dụng dùng được như hai mục kia.
+- [ ] Agent báo lỗi một trong ba mục: hai mục kia vẫn lên bản mới, Console chỉ ra mục lỗi. Ca bắt buộc này của spec chuyển từ Đợt 2 sang đây, vì Đợt 2 chỉ có một mục.

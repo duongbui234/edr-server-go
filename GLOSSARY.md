@@ -182,7 +182,7 @@ Cấu hình bảo vệ gắn với một **nhóm Máy**, gồm lịch quét, **l
 Giá trị mà một **nhóm Máy** tự đặt thay cho giá trị kế thừa từ nhóm cha. Chỉ áp dụng cho giá trị đơn như lịch quét; với danh sách, nhóm con chỉ thêm được mục.
 
 **Khoá trường**
-Việc một **nhóm Máy** giữ cố định một phần **policy**, để các nhóm bên dưới không **ghi đè** hay thêm mục được. Giá trị riêng mà nhóm bên dưới đã đặt sẽ bị xoá.
+Việc một **nhóm Máy** giữ cố định một phần **policy**, để các nhóm bên dưới không **ghi đè** hay thêm mục được. Nhóm chưa **ghi đè** cũng khoá được; khi đó phần được giữ là giá trị nó đang kế thừa. Giá trị riêng và khoá riêng mà nhóm bên dưới đã đặt sẽ bị xoá, và không tự trở lại khi mở khoá.
 
 **Loại trừ quét**
 Tệp hoặc thư mục mà **Agent** được bỏ qua khi quét, khai trong **policy**. Khác với **loại trừ**, vốn áp dụng cho **IoC** ở phía server.
@@ -191,7 +191,7 @@ Tệp hoặc thư mục mà **Agent** được bỏ qua khi quét, khai trong **
 Phần **policy** nêu những chương trình **Agent** không cho chạy trên **Máy**.
 
 **Policy đích**
-**Policy** mà server tính ra cho một **Agent** từ **nhóm Máy** của nó và các nhóm phía trên, sau khi áp kế thừa, **ghi đè** và **khoá trường**.
+**Policy** mà server tính ra cho một **Agent** từ **nhóm Máy** của nó và các nhóm phía trên, sau khi áp kế thừa, **ghi đè** và **khoá trường**. Mỗi bản được nhận ra bằng chuỗi băm của chính nội dung, không bằng số đếm: cùng nội dung là cùng một bản.
 
 **Policy đã áp dụng**
 **Policy** mà **Agent** báo đang dùng. So sánh với **policy đích** cho biết **Agent** đã đồng bộ, còn lệch hay gặp lỗi áp dụng.
@@ -205,8 +205,11 @@ Các **lệnh** được tạo trong cùng một yêu cầu, mỗi **Máy** mộ
 **Quét Máy**
 Việc **Agent** kiểm các tệp trên **Máy** để tìm mã độc, theo **lệnh** hoặc theo lịch trong **policy**. Có quét nhanh (các chỗ mã độc hay nằm) và quét toàn bộ. Khác với việc **luật phát hiện** đọc **sự kiện** đã lưu ở server, và khác với **quét bù**.
 
+**Kỳ quét**
+Một lần tới giờ hẹn của lịch quét trong **policy**, tính theo ngày ở giờ địa phương của **Máy**. Lịch thứ Hai tới thứ Sáu có năm kỳ mỗi tuần.
+
 **Lịch bị lỡ**
-Lần **quét Máy** theo lịch không chạy được vì **Máy** đang tắt. **Agent** chạy một lần khi **Máy** bật lại, dù đã lỡ bao nhiêu lần. Không gọi là **quét bù**.
+**Kỳ quét** không chạy được vì **Máy** đang tắt. **Agent** quét một lần khi **Máy** bật lại, dù đã lỡ bao nhiêu kỳ. Kỳ đã qua trước lúc **Agent** nhận lịch thì không tính là lỡ và không được quét. Lần quét theo lịch bị ngắt vì **Máy** hoặc **Agent** tắt cũng được làm lại, đúng một lần; bị ngắt lần nữa thì bỏ kỳ đó. Không gọi là **quét bù**.
 
 **Bị gián đoạn**
 Kết quả của một **lệnh** đang chạy dở thì **Máy** hoặc **Agent** dừng, hoặc đã nhận mà quá hạn trước khi kịp chạy. Lệnh không tự chạy lại.
