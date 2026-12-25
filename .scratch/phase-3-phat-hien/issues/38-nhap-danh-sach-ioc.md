@@ -30,3 +30,5 @@
 3. Bộ đọc CSV: `TestParseIocFile*` và `FuzzParseIocFile` (chạy 90 giây).
 4. Kiểm và nhập: `TestIocImport*`, `TestIocEntriesAreFilteredAndPaged`, `TestIocAccessAndArguments`; tuyến REST ở `internal/apigateway/ioc_test.go`; trang ở `web/console/tests/ioc.spec.ts`.
 5. Luật hệ thống: `TestIocImportNeedsTheSeededRule`, `TestIocRuleRunsInItsOwnLane`; toàn bộ test tích hợp của Detection engine đạt. Ticket này chỉ dời mốc của luật IoC, chưa đối chiếu sự kiện (ticket 40 và 42).
+
+**25/12/2026 · đã chốt** (người dùng, 25/12/2026): giữ điểm bổ sung cho Đ8, kết quả đầu của mỗi cảnh báo IoC không bao giờ bị bỏ (06.17 mục 5.4, việc mở 3).
