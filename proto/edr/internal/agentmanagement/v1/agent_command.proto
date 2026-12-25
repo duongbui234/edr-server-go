@@ -1,0 +1,144 @@
+// Lệnh gửi xuống Agent và kết quả (LLD 9.3).
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "edr/internal/agentmanagement/v1/agent_presence.proto";
+import "edr/lab/uplink/v1/uplink.proto";
+import "google/protobuf/timestamp.proto";
+
+// Đường lệnh. FetchCommands chỉ dành cho Agent Gateway. Bốn RPC sau chỉ dành cho API Gateway và kiểm lại
+// vai trò của actor: sai vai trò thì PERMISSION_DENIED.
+service AgentCommandService {
+  // Lấy mọi lệnh gửi được của đúng cặp Agent và phiên, chuyển chúng sang Đã gửi rồi mới trả.
+  // Phiên không còn hiện hành, chứng chỉ đã thu hồi hoặc sai Gateway: từ chối với cùng mã lỗi như
+  // GetUninstallSecret, không lệnh nào đổi trạng thái. Gọi lại thì nhận lại các lệnh chưa có xác nhận.
+  rpc FetchCommands(FetchCommandsRequest) returns (FetchCommandsResponse);
+  // Tạo lệnh quét cho 1–100 bản cài. Lỗi: INVALID_ARGUMENT khi yêu cầu sai khuôn hoặc quá trần,
+  // ALREADY_EXISTS khi batch_id thuộc yêu cầu khác, UNAVAILABLE khi kho hoặc kiểm toán không ghi được.
+  rpc CreateScanCommands(CreateScanCommandsRequest) returns (CreateScanCommandsResponse);
+  // Một trang lệnh trong phạm vi, mới nhất trước. Lọc theo nhóm ngoài phạm vi thì PERMISSION_DENIED.
+  rpc ListCommands(ListCommandsRequest) returns (ListCommandsResponse);
+  // Một lệnh. NOT_FOUND khi không có hoặc ngoài phạm vi, không nói rõ là trường hợp nào.
+  rpc GetCommand(GetCommandRequest) returns (GetCommandResponse);
+  // Huỷ lệnh ở Chờ gửi. FAILED_PRECONDITION với lý do COMMAND_ALREADY_SENT hoặc COMMAND_ENDED khi
+  // không huỷ được; NOT_FOUND như GetCommand.
+  rpc CancelCommand(CancelCommandRequest) returns (CancelCommandResponse);
+}
+
+// Gateway hỏi lệnh cho một phiên nó đang giữ.
+message FetchCommandsRequest {
+  string gateway_instance_id = 1; // Tiến trình đã mở phiên; khác thì bị từ chối.
+  SessionRef session = 2; // Lấy từ ngữ cảnh stream, không từ frame của Agent.
+}
+
+// Các lệnh đã chuyển sang Đã gửi. Rỗng khi không còn lệnh nào gửi được.
+message FetchCommandsResponse {
+  repeated edr.lab.uplink.v1.Command commands = 1; // Gateway đẩy nguyên từng phần tử. Đợt 1 có nhiều nhất một.
+}
+
+// Bản tin trên agent.cmdresult, key là agent_id. Cùng khuôn với AgentStatus.
+message AgentCommandResult {
+  string gateway_instance_id = 1; // Gateway đã giữ chỗ và ghi bus.
+  SessionRef session = 2; // Agent từ chứng chỉ và phiên đã giữ chỗ.
+  string install_id = 3; // Bản cài trong Hello của phiên.
+  bytes queue_epoch = 4; // Hàng đợi của Hello, đúng 16 byte.
+  int64 record_seq = 5; // Số gốc trên luồng COMMAND_RESULT, để đối chiếu khi điều tra.
+  int64 received_at_unix_ms = 6; // Giờ giữ chỗ lần đầu, theo đồng hồ PostgreSQL của Agent Management.
+  edr.lab.uplink.v1.CommandResultItemV1 result = 7; // Nội dung Agent gửi, chép nguyên.
+}
+
+// Yêu cầu tạo lệnh quét cho nhiều bản cài.
+message CreateScanCommandsRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+  string batch_id = 2; // UUID của yêu cầu, giữ nguyên khi gửi lại.
+  repeated string agent_ids = 3; // 1–100 bản cài khác nhau.
+  edr.lab.uplink.v1.ScanMode scan_mode = 4; // Quét nhanh hoặc toàn bộ.
+  int64 expires_in_seconds = 5; // 3600–604800.
+  bytes alert_id = 6; // 32 byte của cảnh báo dẫn tới lệnh; rỗng khi tạo từ trang Máy.
+}
+
+message CreateScanCommandsResponse {
+  repeated CommandTarget targets = 1; // Đúng một phần tử cho mỗi agent_id, theo thứ tự yêu cầu.
+}
+
+// Kết quả của một bản cài trong yêu cầu.
+message CommandTarget {
+  string agent_id = 1; // Bản cài đã yêu cầu.
+  string hostname = 2; // Tên Máy; rỗng khi result là out_of_scope.
+  string result = 3; // created, existing, unsupported, agent_ended hoặc out_of_scope (mục 4.2).
+  string command_id = 4; // Có khi result là created hoặc existing.
+  string machine_id = 5; // Máy của bản cài, để mở trang Máy; rỗng khi result là out_of_scope.
+  string ended_reason = 6; // Vì sao không nhận lệnh được nữa; chỉ có khi result là agent_ended (mục 4.2).
+}
+
+// Hồ sơ một lệnh cho danh sách và trang chi tiết.
+message AgentCommand {
+  string command_id = 1; // Mã lệnh.
+  string batch_id = 2; // Đợt lệnh.
+  string kind = 3; // scan.
+  string scan_mode = 4; // quick hoặc full.
+  string state = 5; // Mười giá trị ở mục 4.
+  string agent_id = 6; // Bản cài nhận lệnh.
+  string machine_id = 7; // Máy của bản cài.
+  string hostname = 8; // Tên Máy hiện tại.
+  string group_id = 9; // Nhóm hiện tại của bản cài (Đ6).
+  string created_by_name = 10; // Người tạo.
+  google.protobuf.Timestamp created_at = 11; // Giờ tạo.
+  google.protobuf.Timestamp expires_at = 12; // Hạn.
+  google.protobuf.Timestamp sent_at = 13; // Lần đầu gửi; vắng khi chưa gửi.
+  google.protobuf.Timestamp received_at = 14; // Agent xác nhận.
+  google.protobuf.Timestamp started_at = 15; // Bắt đầu quét, giờ Máy đã kẹp.
+  google.protobuf.Timestamp finished_at = 16; // Xong hoặc dừng, giờ Máy đã kẹp.
+  google.protobuf.Timestamp ended_at = 17; // Server ghi trạng thái kết thúc.
+  string scan_id = 18; // Mã lần quét; rỗng khi chưa có kết quả.
+  optional uint64 num_files = 19; // Số tệp đã quét; vắng khác với 0.
+  optional uint64 num_detections = 20; // Số phát hiện; vắng khác với 0.
+  // Agent báo: unsupported, scan_engine, agent_stopped, expired_before_start, other.
+  // Server kết luận: agent_replaced, certificate_revoked, database_restored.
+  string reason = 21;
+  string detail = 22; // Lời giải thích của Agent, là văn bản thường.
+  string cancel_reason = 23; // user, agent_replaced, certificate_revoked, database_restored.
+  string cancelled_by_name = 24; // Người huỷ; rỗng khi hệ thống tự huỷ.
+  bytes alert_id = 25; // Cảnh báo dẫn tới lệnh; rỗng khi không có.
+  google.protobuf.Timestamp last_activity_at = 26; // Tin cuối của Agent hoặc lần gửi cuối.
+}
+
+// Lọc danh sách lệnh. Các ô trống không lọc; nhiều ô thì phải đạt cả.
+message ListCommandsRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi.
+  string machine_id = 2; // Mọi bản cài của Máy này, kể cả bản đã bị thay.
+  string group_id = 3; // Nhóm hiện tại; ngoài phạm vi thì FORBIDDEN như ListMachines.
+  repeated string states = 4; // Một hoặc nhiều trạng thái.
+  string created_by_name = 5; // Đúng tên đăng nhập, phân biệt hoa thường như lúc đăng nhập.
+  google.protobuf.Timestamp created_from = 6; // Từ giờ này, gồm cả mốc.
+  google.protobuf.Timestamp created_to = 7; // Trước giờ này.
+  string batch_id = 8; // Các lệnh cùng một đợt.
+  bytes alert_id = 9; // Các lệnh tạo từ một cảnh báo.
+  int32 limit = 10; // 1–100, mặc định 50.
+  string cursor = 11; // Từ trang trước; gắn với đúng bộ lọc.
+}
+
+message ListCommandsResponse {
+  repeated AgentCommand items = 1; // Mới nhất trước.
+  string next_cursor = 2; // Rỗng khi hết.
+}
+
+message GetCommandRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi.
+  string command_id = 2; // Lệnh cần xem.
+}
+
+message GetCommandResponse {
+  AgentCommand command = 1; // Hồ sơ đầy đủ.
+}
+
+message CancelCommandRequest {
+  AdminActor actor = 1; // Người huỷ, ghi vào lệnh và kiểm toán.
+  string command_id = 2; // Lệnh cần huỷ.
+}
+
+message CancelCommandResponse {
+  AgentCommand command = 1; // Hồ sơ sau khi huỷ.
+}

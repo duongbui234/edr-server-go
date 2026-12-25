@@ -23,6 +23,56 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Cái gì đã khởi động lần quét.
+type ScanSource int32
+
+const (
+	ScanSource_SCAN_SOURCE_UNSPECIFIED ScanSource = 0 // Agent bản cũ, hoặc Agent tự quét.
+	ScanSource_SCAN_SOURCE_COMMAND     ScanSource = 1 // Lệnh từ Console.
+	ScanSource_SCAN_SOURCE_SCHEDULE    ScanSource = 2 // Lịch trong policy (Đợt 2).
+)
+
+// Enum value maps for ScanSource.
+var (
+	ScanSource_name = map[int32]string{
+		0: "SCAN_SOURCE_UNSPECIFIED",
+		1: "SCAN_SOURCE_COMMAND",
+		2: "SCAN_SOURCE_SCHEDULE",
+	}
+	ScanSource_value = map[string]int32{
+		"SCAN_SOURCE_UNSPECIFIED": 0,
+		"SCAN_SOURCE_COMMAND":     1,
+		"SCAN_SOURCE_SCHEDULE":    2,
+	}
+)
+
+func (x ScanSource) Enum() *ScanSource {
+	p := new(ScanSource)
+	*p = x
+	return p
+}
+
+func (x ScanSource) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ScanSource) Descriptor() protoreflect.EnumDescriptor {
+	return file_edr_lab_scan_v1_scan_proto_enumTypes[0].Descriptor()
+}
+
+func (ScanSource) Type() protoreflect.EnumType {
+	return &file_edr_lab_scan_v1_scan_proto_enumTypes[0]
+}
+
+func (x ScanSource) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ScanSource.Descriptor instead.
+func (ScanSource) EnumDescriptor() ([]byte, []int) {
+	return file_edr_lab_scan_v1_scan_proto_rawDescGZIP(), []int{0}
+}
+
 // Thao tác trên tệp.
 type QuarantineEvent_Action int32
 
@@ -65,11 +115,11 @@ func (x QuarantineEvent_Action) String() string {
 }
 
 func (QuarantineEvent_Action) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_lab_scan_v1_scan_proto_enumTypes[0].Descriptor()
+	return file_edr_lab_scan_v1_scan_proto_enumTypes[1].Descriptor()
 }
 
 func (QuarantineEvent_Action) Type() protoreflect.EnumType {
-	return &file_edr_lab_scan_v1_scan_proto_enumTypes[0]
+	return &file_edr_lab_scan_v1_scan_proto_enumTypes[1]
 }
 
 func (x QuarantineEvent_Action) Number() protoreflect.EnumNumber {
@@ -119,11 +169,11 @@ func (x QuarantineEvent_Outcome) String() string {
 }
 
 func (QuarantineEvent_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_edr_lab_scan_v1_scan_proto_enumTypes[1].Descriptor()
+	return file_edr_lab_scan_v1_scan_proto_enumTypes[2].Descriptor()
 }
 
 func (QuarantineEvent_Outcome) Type() protoreflect.EnumType {
-	return &file_edr_lab_scan_v1_scan_proto_enumTypes[1]
+	return &file_edr_lab_scan_v1_scan_proto_enumTypes[2]
 }
 
 func (x QuarantineEvent_Outcome) Number() protoreflect.EnumNumber {
@@ -299,7 +349,9 @@ type ScanReport struct {
 	// Số tệp đã quét, có thể bằng 0.
 	NumFiles uint32 `protobuf:"varint,2,opt,name=num_files,json=numFiles,proto3" json:"num_files,omitempty"`
 	// Số phát hiện trong lần quét, có thể bằng 0.
-	NumDetections uint32 `protobuf:"varint,3,opt,name=num_detections,json=numDetections,proto3" json:"num_detections,omitempty"`
+	NumDetections uint32     `protobuf:"varint,3,opt,name=num_detections,json=numDetections,proto3" json:"num_detections,omitempty"`
+	Source        ScanSource `protobuf:"varint,4,opt,name=source,proto3,enum=edr.lab.scan.v1.ScanSource" json:"source,omitempty"` // Nguồn của lần quét (Q27).
+	CommandId     string     `protobuf:"bytes,5,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`           // Mã lệnh khi source là COMMAND; rỗng ở các nguồn khác.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -353,6 +405,20 @@ func (x *ScanReport) GetNumDetections() uint32 {
 		return x.NumDetections
 	}
 	return 0
+}
+
+func (x *ScanReport) GetSource() ScanSource {
+	if x != nil {
+		return x.Source
+	}
+	return ScanSource_SCAN_SOURCE_UNSPECIFIED
+}
+
+func (x *ScanReport) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
 }
 
 // Kết quả thao tác đã được thực hiện tại Máy.
@@ -516,12 +582,15 @@ const file_edr_lab_scan_v1_scan_proto_rawDesc = "" +
 	"scanReport\x12M\n" +
 	"\x10quarantine_event\x18\v \x01(\v2 .edr.lab.scan.v1.QuarantineEventH\x00R\x0fquarantineEvent\x12A\n" +
 	"\ftamper_event\x18\f \x01(\v2\x1c.edr.lab.scan.v1.TamperEventH\x00R\vtamperEventB\x06\n" +
-	"\x04body\"i\n" +
+	"\x04body\"\xbd\x01\n" +
 	"\n" +
 	"ScanReport\x12\x17\n" +
 	"\ascan_id\x18\x01 \x01(\tR\x06scanId\x12\x1b\n" +
 	"\tnum_files\x18\x02 \x01(\rR\bnumFiles\x12%\n" +
-	"\x0enum_detections\x18\x03 \x01(\rR\rnumDetections\"\x9a\x03\n" +
+	"\x0enum_detections\x18\x03 \x01(\rR\rnumDetections\x123\n" +
+	"\x06source\x18\x04 \x01(\x0e2\x1b.edr.lab.scan.v1.ScanSourceR\x06source\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x05 \x01(\tR\tcommandId\"\x9a\x03\n" +
 	"\x0fQuarantineEvent\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x1b\n" +
 	"\tfile_name\x18\x02 \x01(\tR\bfileName\x12?\n" +
@@ -543,7 +612,12 @@ const file_edr_lab_scan_v1_scan_proto_rawDesc = "" +
 	"\vtamper_type\x18\x02 \x01(\tR\n" +
 	"tamperType\x12\x1d\n" +
 	"\n" +
-	"process_id\x18\x03 \x01(\rR\tprocessIdB\xc0\x01\n" +
+	"process_id\x18\x03 \x01(\rR\tprocessId*\\\n" +
+	"\n" +
+	"ScanSource\x12\x1b\n" +
+	"\x17SCAN_SOURCE_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13SCAN_SOURCE_COMMAND\x10\x01\x12\x18\n" +
+	"\x14SCAN_SOURCE_SCHEDULE\x10\x02B\xc0\x01\n" +
 	"\x13com.edr.lab.scan.v1B\tScanProtoP\x01Z?github.com/duongbui234/edr-server-go/gen/edr/lab/scan/v1;scanv1\xa2\x02\x03ELS\xaa\x02\x0fEdr.Lab.Scan.V1\xca\x02\x0fEdr\\Lab\\Scan\\V1\xe2\x02\x1bEdr\\Lab\\Scan\\V1\\GPBMetadata\xea\x02\x12Edr::Lab::Scan::V1b\x06proto3"
 
 var (
@@ -558,29 +632,31 @@ func file_edr_lab_scan_v1_scan_proto_rawDescGZIP() []byte {
 	return file_edr_lab_scan_v1_scan_proto_rawDescData
 }
 
-var file_edr_lab_scan_v1_scan_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_edr_lab_scan_v1_scan_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_edr_lab_scan_v1_scan_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_edr_lab_scan_v1_scan_proto_goTypes = []any{
-	(QuarantineEvent_Action)(0),  // 0: edr.lab.scan.v1.QuarantineEvent.Action
-	(QuarantineEvent_Outcome)(0), // 1: edr.lab.scan.v1.QuarantineEvent.Outcome
-	(*ScanBatchV1)(nil),          // 2: edr.lab.scan.v1.ScanBatchV1
-	(*ScanItemV1)(nil),           // 3: edr.lab.scan.v1.ScanItemV1
-	(*ScanReport)(nil),           // 4: edr.lab.scan.v1.ScanReport
-	(*QuarantineEvent)(nil),      // 5: edr.lab.scan.v1.QuarantineEvent
-	(*TamperEvent)(nil),          // 6: edr.lab.scan.v1.TamperEvent
+	(ScanSource)(0),              // 0: edr.lab.scan.v1.ScanSource
+	(QuarantineEvent_Action)(0),  // 1: edr.lab.scan.v1.QuarantineEvent.Action
+	(QuarantineEvent_Outcome)(0), // 2: edr.lab.scan.v1.QuarantineEvent.Outcome
+	(*ScanBatchV1)(nil),          // 3: edr.lab.scan.v1.ScanBatchV1
+	(*ScanItemV1)(nil),           // 4: edr.lab.scan.v1.ScanItemV1
+	(*ScanReport)(nil),           // 5: edr.lab.scan.v1.ScanReport
+	(*QuarantineEvent)(nil),      // 6: edr.lab.scan.v1.QuarantineEvent
+	(*TamperEvent)(nil),          // 7: edr.lab.scan.v1.TamperEvent
 }
 var file_edr_lab_scan_v1_scan_proto_depIdxs = []int32{
-	3, // 0: edr.lab.scan.v1.ScanBatchV1.events:type_name -> edr.lab.scan.v1.ScanItemV1
-	4, // 1: edr.lab.scan.v1.ScanItemV1.scan_report:type_name -> edr.lab.scan.v1.ScanReport
-	5, // 2: edr.lab.scan.v1.ScanItemV1.quarantine_event:type_name -> edr.lab.scan.v1.QuarantineEvent
-	6, // 3: edr.lab.scan.v1.ScanItemV1.tamper_event:type_name -> edr.lab.scan.v1.TamperEvent
-	0, // 4: edr.lab.scan.v1.QuarantineEvent.action:type_name -> edr.lab.scan.v1.QuarantineEvent.Action
-	1, // 5: edr.lab.scan.v1.QuarantineEvent.outcome:type_name -> edr.lab.scan.v1.QuarantineEvent.Outcome
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	4, // 0: edr.lab.scan.v1.ScanBatchV1.events:type_name -> edr.lab.scan.v1.ScanItemV1
+	5, // 1: edr.lab.scan.v1.ScanItemV1.scan_report:type_name -> edr.lab.scan.v1.ScanReport
+	6, // 2: edr.lab.scan.v1.ScanItemV1.quarantine_event:type_name -> edr.lab.scan.v1.QuarantineEvent
+	7, // 3: edr.lab.scan.v1.ScanItemV1.tamper_event:type_name -> edr.lab.scan.v1.TamperEvent
+	0, // 4: edr.lab.scan.v1.ScanReport.source:type_name -> edr.lab.scan.v1.ScanSource
+	1, // 5: edr.lab.scan.v1.QuarantineEvent.action:type_name -> edr.lab.scan.v1.QuarantineEvent.Action
+	2, // 6: edr.lab.scan.v1.QuarantineEvent.outcome:type_name -> edr.lab.scan.v1.QuarantineEvent.Outcome
+	7, // [7:7] is the sub-list for method output_type
+	7, // [7:7] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_edr_lab_scan_v1_scan_proto_init() }
@@ -598,7 +674,7 @@ func file_edr_lab_scan_v1_scan_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_lab_scan_v1_scan_proto_rawDesc), len(file_edr_lab_scan_v1_scan_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,

@@ -72,6 +72,12 @@ type CLIConfig struct {
 	// ngắt sau khi server đã lưu mốc (kế hoạch mục 4, "Mất Ack sau khi lưu
 	// mốc"). Mặc định tắt: gửi hết hàng đợi như kt05.
 	DropAck bool `env:"EDR_AGENT_SIM_DROP_ACK"`
+	// Commands: vai của máy khi lệnh session nhận lệnh từ server: on, off
+	// (Agent bản cũ, không khai hỗ trợ) hoặc fail (bộ quét luôn lỗi).
+	Commands CommandMode `env:"EDR_AGENT_SIM_COMMANDS" envDefault:"on"`
+	// ScanDuration: một lần quét theo lệnh kéo dài bao lâu. Lab tăng lên để kịp
+	// dừng Agent giữa lúc quét. Không được âm.
+	ScanDuration time.Duration `env:"EDR_AGENT_SIM_SCAN_DURATION" envDefault:"2s"`
 }
 
 // Lệnh con của edr-agent-sim.
@@ -223,6 +229,9 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	// 0 hay âm không có nghĩa "không giới hạn" ở lệnh một lần: báo lỗi cấu
 	// hình trước khi mở tệp trạng thái hay kết nối.
+	if cfg.ScanDuration < 0 {
+		return fmt.Errorf("EDR_AGENT_SIM_SCAN_DURATION = %s, không được âm", cfg.ScanDuration)
+	}
 	if cfg.DeliverTimeout <= 0 {
 		return fmt.Errorf("EDR_AGENT_SIM_DELIVER_TIMEOUT = %s, phải dương", cfg.DeliverTimeout)
 	}
@@ -300,6 +309,7 @@ func runSessionCommand(ctx context.Context, env cliEnv) error {
 	}
 	cfg := env.sim
 	cfg.ReplyTimeout = sessionReplyTimeout
+	cfg.Commands = SimulatedScan(env.cfg.Commands, env.cfg.ScanDuration, cfg.clock(), env.st)
 	return Hold(ctx, cfg, id, env.st, func(r DeliverReport) error {
 		_, err := fmt.Fprintf(env.stdout, "session agent_id=%s acked=%d acked_seq=%d\n", id.AgentID, r.Flush.Acked, r.Flush.AckedSeq)
 		return err

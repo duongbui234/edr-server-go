@@ -317,6 +317,7 @@ message OpenSessionRequest {
   // Mốc từng luồng Agent báo trong Hello.last_seen_ack, chép nguyên văn.
   // Đầu vào của bảng đối chiếu mốc (06.1 "Mở phiên và đối chiếu mốc").
   repeated edr.lab.uplink.v1.Cursor last_seen_ack = 10;
+  repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
 }
 
 // Kết quả mở phiên.
@@ -330,6 +331,7 @@ message OpenSessionResponse {
   // Management quyết định trong cùng giao dịch mở phiên (ADR 0010); Gateway
   // chép nguyên vào HelloResult.received.
   repeated edr.lab.uplink.v1.Cursor received = 3;
+  bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:
@@ -719,6 +721,8 @@ message GetMachineResponse {
   string uninstall_secret_status = 5; // Trống khi chưa biết, chỉ trạng thái, không có giá trị bí mật.
   repeated MachineInstallation installations = 6; // Lịch sử được cấp quyền, mới nhất trước.
   string connection_ip = 7; // IP kết nối gần nhất của Agent hiện hành hoặc bản cài gần nhất; rỗng khi chưa biết.
+  bool supports_scan = 8; // Phiên gần nhất của Agent hiện hành có khai nhận lệnh quét; không xét chứng chỉ.
+  LastScan last_scan = 9; // Vắng khi chưa có báo cáo quét nào.
 }
 
 message GetConnectionIpsRequest {
@@ -897,6 +901,15 @@ message ReceiveGapCount {
   uint64 gaps = 2; // Số khoảng loại này.
   uint64 known_records = 3; // Số bản ghi trong các khoảng biết được độ dài.
   uint64 unknown_gaps = 4; // Số khoảng chưa biết số bản ghi.
+}
+
+// Lần quét gần nhất của Agent hiện hành.
+message LastScan {
+  google.protobuf.Timestamp finished_at = 1; // Giờ quét xong.
+  uint64 num_files = 2; // Số tệp đã quét.
+  uint64 num_detections = 3; // Số phát hiện.
+  string source = 4; // unknown, command hoặc schedule.
+  string command_id = 5; // Lệnh đã gây ra lần quét; rỗng ở nguồn khác.
 }
 ```
 

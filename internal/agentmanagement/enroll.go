@@ -51,7 +51,8 @@ type ServerOptions struct {
 	UninstallSecrets *UninstallSecrets
 	// RejectedObservations đếm giờ quan sát do Gateway gửi sai hoặc thiếu.
 	RejectedObservations prometheus.Counter
-	// PresenceNow cấp giờ cho phép chiếu trạng thái Máy. Mặc định là time.Now.
+	// PresenceNow là đồng hồ của Agent Management: phép chiếu trạng thái Máy, giờ
+	// tạo, gửi và hạn của lệnh (LLD 9.3). Mặc định là time.Now.
 	PresenceNow func() time.Time
 	// LostAfter là thời gian offline trước khi báo mất liên lạc lâu. 0 nghĩa
 	// là dùng mặc định 30 ngày; cấu hình EDR_* không bao giờ truyền 0 vì Run
@@ -61,8 +62,9 @@ type ServerOptions struct {
 	RevocationEvidence *prometheus.CounterVec
 }
 
-// NewGRPCServer tạo gRPC server mTLS của Agent Management. Các RPC Agent
-// và health.Check chỉ nhận cuộc gọi từ Agent Gateway.
+// NewGRPCServer tạo gRPC server mTLS của Agent Management: đường Agent, quản
+// trị và đường lệnh. Các RPC của Agent, FetchCommands và health.Check chỉ nhận
+// cuộc gọi từ Agent Gateway.
 //
 // Tham số:
 //   - db:       database của Agent Management, đã chạy migration.
@@ -112,6 +114,11 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentManagementService_ReserveUplink_FullMethodName:                  {mtls.AgentGateway}, // Giữ chỗ lô trước khi ghi bus (06.1).
 		amv1.AgentManagementService_CommitUplink_FullMethodName:                   {mtls.AgentGateway}, // Dời mốc sau khi bus xác nhận (06.1).
 		amv1.AgentManagementService_DeclareGap_FullMethodName:                     {mtls.AgentGateway}, // Ghi khoảng Agent đã bỏ, dời mốc (06.1).
+		amv1.AgentCommandService_FetchCommands_FullMethodName:                     {mtls.AgentGateway}, // Chỉ nơi đang giữ phiên được lấy lệnh (LLD 9.3 mục 6.3).
+		amv1.AgentCommandService_CreateScanCommands_FullMethodName:                {mtls.APIGateway},
+		amv1.AgentCommandService_ListCommands_FullMethodName:                      {mtls.APIGateway},
+		amv1.AgentCommandService_GetCommand_FullMethodName:                        {mtls.APIGateway},
+		amv1.AgentCommandService_CancelCommand_FullMethodName:                     {mtls.APIGateway},
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
@@ -127,6 +134,13 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		lostAfter:          opts.LostAfter,          // Ngưỡng mất liên lạc áp dụng cho cả bảng và chi tiết.
 		enrollment:         enrollment,              // Cùng Agent CA, hạn chứng chỉ và cấu hình bí mật với Enroll.
 		revocationEvidence: opts.RevocationEvidence, // Nhật ký hoặc bộ đếm chỉ dùng kết quả có cấu trúc.
+	})
+	amv1.RegisterAgentCommandServiceServer(srv, &commandService{
+		db: db, audit: opts.Audit, // Lệnh và kiểm toán của nó nằm trong một giao dịch.
+		downlink:  opts.Downlink,    // Gợi ý "có lệnh mới" sau commit.
+		log:       opts.Log,         // Chi tiết lỗi kho chỉ nằm ở đây.
+		now:       opts.PresenceNow, // Đồng hồ xét hạn của lệnh.
+		lostAfter: opts.LostAfter,   // Cùng phép tính online với trang Máy.
 	})
 	// Health: server chỉ được tạo sau khi database và CA đã sẵn sàng, nên
 	// báo SERVING ngay. Khi dừng, GracefulStop đóng cổng và Gateway thấy lỗi kết nối.

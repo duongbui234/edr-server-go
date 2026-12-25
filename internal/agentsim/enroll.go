@@ -98,6 +98,14 @@ type Config struct {
 	// trên goroutine gửi của phiên; hàm phải trả nhanh và an toàn khi nhiều
 	// phiên cùng gọi.
 	OnAck func(AckObservation)
+	// Commands: cách máy giả lập làm lệnh của server. nil là Agent bản cũ:
+	// không khai trong Hello nên không bao giờ nhận frame Command. Chỉ Hold
+	// nhận lệnh; các lệnh gửi một lần (Deliver, RunKT05) mở phiên quá ngắn nên
+	// luôn khai là chưa hỗ trợ.
+	Commands *CommandSupport
+
+	// runner: bên làm lệnh mà Hold gắn vào các phiên của nó; nil ở nơi khác.
+	runner *commandRunner
 }
 
 // AckObservation là một lô nhận Ack hợp lệ, cho Config.OnAck.

@@ -39,8 +39,8 @@ type RawBatchWriter interface {
 
 // KafkaBusWriter ghi lô đã giữ chỗ lên bus Redpanda: envelope sự kiện lên
 // agent.events.raw hoặc agent.scan (RawBatchWriter), Status lên agent.status
-// (StatusWriter), bằng một producer đồng bộ có xác nhận của mọi bản sao đồng
-// bộ (acks=all). Khác
+// (StatusWriter), kết quả lệnh lên agent.cmdresult (CommandResultWriter), bằng
+// một producer đồng bộ có xác nhận của mọi bản sao đồng bộ (acks=all). Khác
 // StatusPublisher (cho phép mất một lần báo kết nối), mỗi lần ghi ở đây chờ
 // kết quả rồi mới trả, vì Agent chỉ được xoá bản ghi sau khi bus đã lưu bền.
 type KafkaBusWriter struct {
@@ -112,7 +112,7 @@ func (w *KafkaBusWriter) WriteRawBatches(ctx context.Context, envelopes []*rawv1
 }
 
 // produce gửi mọi bản ghi của một lô bằng producer acks=all và chờ broker xác
-// nhận đủ; dùng chung cho envelope sự kiện và Status.
+// nhận đủ; dùng chung cho envelope sự kiện, Status và kết quả lệnh.
 //
 // Tham số:
 //   - ctx:     mang hạn chờ broker (Options.BusWriteTimeout).
@@ -127,7 +127,7 @@ func (w *KafkaBusWriter) produce(ctx context.Context, records []*kgo.Record) err
 }
 
 // checkRuns kiểm các khoảng ReserveUplink trả nằm gọn trong lô b và nối tiếp
-// nhau, trước khi dựng envelope hay Status từ chúng.
+// nhau, trước khi dựng envelope, Status hay kết quả lệnh từ chúng.
 //
 // Tham số:
 //   - b:    lô Agent gửi, đã qua checkBatch.

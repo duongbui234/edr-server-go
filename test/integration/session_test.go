@@ -418,9 +418,10 @@ func batchFrame(first int64, count uint32, payload []byte) *uplinkv1.AgentFrame 
 //   - lab: lab đích.
 //   - id:  định danh đã đăng ký.
 //   - st:  trạng thái của máy giả lập; chỉ lấy queue_epoch.
+//   - supported: các loại lệnh Agent khai nhận được; bỏ trống là Agent bản cũ.
 //
 // Trả stream đã qua HelloResult; sống tối đa sessionTimeout.
-func silentSession(t *testing.T, lab *lab, id agentsim.Identity, st *agentsim.State) uplinkv1.AgentSession_ConnectClient {
+func silentSession(t *testing.T, lab *lab, id agentsim.Identity, st *agentsim.State, supported ...uplinkv1.CommandKind) uplinkv1.AgentSession_ConnectClient {
 	t.Helper()
 	epoch, err := st.QueueEpoch(context.Background())
 	if err != nil {
@@ -447,6 +448,8 @@ func silentSession(t *testing.T, lab *lab, id agentsim.Identity, st *agentsim.St
 		InstallId:   id.InstallID,                               // UUID mà agent đã dùng để đăng ký.
 		MachineGuid: lab.storedAgent(t, id.AgentID).machineGUID, // GUID đã khai trong Enroll.
 		QueueEpoch:  epoch,                                      // Cùng hàng đợi của agent đã đăng ký.
+		// Rỗng thì Gateway không bao giờ gửi frame Command.
+		SupportedCommands: supported,
 	}}}); err != nil {
 		t.Fatal(err)
 	}
