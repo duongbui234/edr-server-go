@@ -77,6 +77,15 @@ type LoadCLIConfig struct {
 	// SampleTimeout, ProbeGrace: như LoadConfig.
 	SampleTimeout time.Duration `env:"EDR_AGENT_SIM_LOAD_SAMPLE_TIMEOUT" envDefault:"15m"`
 	ProbeGrace    time.Duration `env:"EDR_AGENT_SIM_LOAD_PROBE_GRACE" envDefault:"2m"`
+	// GatewayAddrs: chia phiên của các Agent qua nhiều Gateway, địa chỉ cách
+	// nhau bằng dấu phẩy; rỗng thì mọi Agent nối vào GatewayAddr. Các địa chỉ
+	// không phải tên trong chứng chỉ Gateway thì đặt EDR_AGENT_SIM_SERVER_NAME,
+	// ví dụ hai container của cùng một service Compose.
+	GatewayAddrs []string `env:"EDR_AGENT_SIM_LOAD_GATEWAY_ADDRS"`
+	// Policy: Agent khai hỗ trợ policy, áp và báo cáo, ghi policies.csv (bài
+	// policy của lab-load). Tắt thì Agent như bản chưa hỗ trợ, và số đo của các
+	// bài khác so được với các lần chạy trước.
+	Policy bool `env:"EDR_AGENT_SIM_LOAD_POLICY" envDefault:"false"`
 }
 
 // Lệnh con của chế độ tải.
@@ -128,6 +137,8 @@ func loadSetup() (Config, LoadConfig, error) {
 		SampleTimeout:     cfg.SampleTimeout,     // Hạn hỏi một mẫu, tính từ giờ phát sinh.
 		ProbeGrace:        cfg.ProbeGrace,        // Thời gian hỏi tiếp mẫu còn dở sau khi Agent ngừng gửi.
 		PageEvery:         cfg.PageInterval,      // Chu kỳ đọc trang 50 dòng (EDR_AGENT_SIM_LOAD_PAGE_INTERVAL).
+		GatewayAddrs:      cfg.GatewayAddrs,      // Các Gateway để chia phiên.
+		Policy:            cfg.Policy,            // Khai hỗ trợ và áp policy.
 	}
 	// Kiểm cấu hình bài thử trước khi đọc tệp, để lỗi nêu đúng biến sai.
 	if err := lc.validate(); err != nil {
@@ -208,7 +219,8 @@ func runLoadEnroll(ctx context.Context, stdout io.Writer) error {
 }
 
 // runLoadCommand là lệnh con load: chạy RunLoad và in một dòng tổng
-// "load agents=… generated=… acked=… failed=… acks=… samples=… pages=…".
+// "load agents=… generated=… acked=… failed=… acks=… samples=… pages=…
+// policies=…".
 //
 // Tham số:
 //   - ctx:    huỷ khi nhận tín hiệu dừng; kết quả đã có vẫn được ghi.
@@ -234,8 +246,8 @@ func runLoadCommand(ctx context.Context, stdout io.Writer) error {
 			failed = append(failed, fmt.Sprintf("%s: %s", a.Hostname, a.Error))
 		}
 	}
-	if _, err := fmt.Fprintf(stdout, "load agents=%d generated=%d acked=%d failed=%d acks=%d samples=%d pages=%d\n",
-		len(summary.Agents), generated, acked, len(failed), summary.Acks, summary.Samples, summary.Pages); err != nil {
+	if _, err := fmt.Fprintf(stdout, "load agents=%d generated=%d acked=%d failed=%d acks=%d samples=%d pages=%d policies=%d\n",
+		len(summary.Agents), generated, acked, len(failed), summary.Acks, summary.Samples, summary.Pages, summary.Policies); err != nil {
 		return err
 	}
 	if len(failed) > 0 {

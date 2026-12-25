@@ -218,19 +218,19 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	policy section=scan_schedule digest=<hex> result=applied|unchanged|failed failure=none|invalid_content|storage|engine update_seq=1 reported=true at=<giờ UTC>
 //	schedule day=2026-12-29 state=due|started|finished|failed|abandoned attempt=1 mode=quick|full scan_id=…
 //
-// Lịch tới kỳ nhanh trong lab, không đổi hợp đồng, bằng một trong hai cách:
+// Lịch tới kỳ nhanh trong lab, không đổi hợp đồng, bằng một trong hai cách.
 //
-//   - Đặt lịch vào phút kế tiếp. Container lab chạy giờ UTC và Agent bắt đầu
-//     quét đúng đầu phút, nên chỉ phải chờ dưới hai phút. Giờ hẹn phải ở sau lúc
-//     Agent nhận lịch, vì kỳ đã qua thì không quét bù (Đ14).
+// Cách một: đặt lịch vào phút kế tiếp. Container lab chạy giờ UTC và Agent bắt
+// đầu quét đúng đầu phút, nên chỉ phải chờ dưới hai phút. Giờ hẹn phải ở sau
+// lúc Agent nhận lịch, vì kỳ đã qua thì không quét bù (Đ14).
 //
-//   - Lịch đã đặt sẵn, ví dụ 12:30 hằng ngày, và Agent đã nhận: dừng Agent rồi
-//     mở lại với múi giờ làm giờ địa phương thành 12:29:50 ngày mai. Mười giây
-//     sau là tới kỳ:
+// Cách hai: lịch đã đặt sẵn, ví dụ 12:30 hằng ngày, và Agent đã nhận. Dừng Agent
+// rồi mở lại với múi giờ làm giờ địa phương thành 12:29:50 ngày mai; mười giây
+// sau là tới kỳ:
 //
-//     now=$(date -u +%s)
-//     tz=$(((now / 86400 + 1) * 86400 + 12 * 3600 + 30 * 60 - 10 - now))s
-//     scripts/compose.sh run --rm -e EDR_AGENT_SIM_TIMEZONE="$tz" agent-sim session
+//	now=$(date -u +%s)
+//	tz=$(((now / 86400 + 1) * 86400 + 12 * 3600 + 30 * 60 - 10 - now))s
+//	scripts/compose.sh run --rm -e EDR_AGENT_SIM_TIMEZONE="$tz" agent-sim session
 //
 // EDR_AGENT_SIM_SCAN_DURATION kéo dài lần quét, để kịp gửi lệnh vào lúc lịch
 // đang chạy hay dừng Agent giữa lúc quét.
@@ -259,7 +259,7 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //     "certutil agent_id=… batches=… acked=… acked_seq=…" (certutil);
 //     "load-enroll agents=…" (load-enroll);
 //     "load agents=… generated=… acked=… failed=… acks=… samples=…
-//     pages=…" (load);
+//     pages=… policies=…" (load);
 //     nội dung report.md nhiều dòng (load-report).
 //
 // Trả lỗi khi lệnh con sai; cấu hình sai, gồm EDR_AGENT_SIM_DELIVER_TIMEOUT,

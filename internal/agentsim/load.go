@@ -24,8 +24,17 @@ import (
 // EDR_AGENT_SIM_LOAD_* (LoadCLIConfig).
 type LoadConfig struct {
 	// Dir: thư mục chứa tệp SQLite của từng Agent (agent-NNN.db) và tệp kết
-	// quả thô (agents.csv, acks.csv, samples.csv, pages.csv) cho load-report.
+	// quả thô (agents.csv, acks.csv, samples.csv, pages.csv, policies.csv)
+	// cho load-report.
 	Dir string
+	// GatewayAddrs: các Agent Gateway để chia phiên, Agent thứ i nối vào địa
+	// chỉ i mod n; rỗng thì mọi Agent nối vào Config.GatewayAddr. Đăng ký luôn
+	// qua Config.GatewayAddr. Tên trong chứng chỉ vẫn kiểm theo
+	// Config.ServerName, nên phải đặt nó khi các địa chỉ khác tên đó.
+	GatewayAddrs []string
+	// Policy: Agent khai hỗ trợ policy, áp và báo cáo từng PolicyUpdate, ghi
+	// policies.csv. Không quét theo lịch: bài thử chỉ đo đường phân phối.
+	Policy bool
 	// Agents: số Agent trong tiến trình, dương.
 	Agents int
 	// FirstIndex: chỉ số của Agent đầu; Agent i có tên Máy LOAD-NNN và tệp
@@ -105,6 +114,9 @@ type LoadAgentResult struct {
 	FirstEventAt, LastEventAt time.Time
 	// Error: lỗi khiến Agent dừng gửi hoặc phát sinh; rỗng khi không có.
 	Error string
+	// PolicyDigest: chuỗi băm (hex) của lịch quét trên đĩa lúc kết thúc; rỗng
+	// khi chưa áp bản nào hoặc bài không bật Policy.
+	PolicyDigest string
 }
 
 // LoadSummary là kết quả một lần RunLoad.
@@ -115,12 +127,21 @@ type LoadSummary struct {
 	StartedAt time.Time
 	// Acks, Samples, Pages: số quan sát Ack telemetry, số mẫu và số lần đọc trang.
 	Acks, Samples, Pages int
+	// Policies: số lần một Agent xử lý xong một mục policy.
+	Policies int
 }
 
 // ackRow là một Ack telemetry, một dòng của acks.csv.
 type ackRow struct {
 	agent int            // Chỉ số Agent nhận Ack (cột index của agents.csv).
 	obs   AckObservation // Mốc nhận Ack và độ trễ từ lần gửi cuối, lần gửi đầu.
+}
+
+// policyRow là một mục policy một Agent vừa xử lý, một dòng của policies.csv.
+type policyRow struct {
+	agent   int         // Chỉ số Agent.
+	gateway string      // Địa chỉ Gateway Agent nối vào.
+	event   PolicyEvent // Kết quả áp và giờ gửi báo cáo.
 }
 
 // loadAgent là trạng thái chạy của một Agent trong RunLoad.
@@ -151,9 +172,10 @@ type loadAgent struct {
 
 // loadRun gom quan sát của mọi Agent trong một RunLoad.
 type loadRun struct {
-	// mu giữ acks.
-	mu   sync.Mutex
-	acks []ackRow
+	// mu giữ acks và policies.
+	mu       sync.Mutex
+	acks     []ackRow
+	policies []policyRow
 	// prober: vòng hỏi mẫu; nil khi không hỏi Event Search.
 	prober *sampleProber
 }
@@ -202,8 +224,15 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 		watcher = newNetworkWatcher(hasRoutableInterface)
 		go watcher.run(watchCtx, clock)
 	}
-	for _, a := range agents {
+	for i, a := range agents {
 		a.cfg = cfg
+		if len(lc.GatewayAddrs) > 0 {
+			a.cfg.GatewayAddr = lc.GatewayAddrs[i%len(lc.GatewayAddrs)]
+		}
+		if lc.Policy {
+			a.cfg.Policy = &PolicySupport{OnPolicy: run.onPolicy(a)}
+			a.cfg.policy = newPolicyAgent(a.cfg, a.st, newMachineTime(clock, a.cfg.Policy), nil)
+		}
 		a.cfg.Hostname = a.hostname // Status cập nhật tên Máy theo Agent.
 		a.cfg.OnAck = run.onAck(a)
 		if watcher != nil {
@@ -287,10 +316,10 @@ func RunLoad(ctx context.Context, cfg Config, lc LoadConfig) (LoadSummary, error
 		summary.Agents = append(summary.Agents, res)
 	}
 	run.mu.Lock()
-	acks := run.acks
+	acks, policies := run.acks, run.policies
 	run.mu.Unlock()
-	summary.Acks = len(acks)
-	if err := writeLoadFiles(lc.Dir, summary.Agents, acks, samples, pages); err != nil {
+	summary.Acks, summary.Policies = len(acks), len(policies)
+	if err := writeLoadFiles(lc.Dir, summary.Agents, acks, samples, pages, policies); err != nil {
 		return summary, err
 	}
 	return summary, nil
@@ -482,6 +511,16 @@ func (r *loadRun) onAck(a *loadAgent) func(AckObservation) {
 	}
 }
 
+// onPolicy trả hàm PolicySupport.OnPolicy của Agent a: ghi lại lần áp kèm
+// Gateway mà Agent nối vào.
+func (r *loadRun) onPolicy(a *loadAgent) func(PolicyEvent) {
+	return func(e PolicyEvent) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.policies = append(r.policies, policyRow{agent: a.index, gateway: a.cfg.GatewayAddr, event: e})
+	}
+}
+
 // generate phát Rate sự kiện/giây từ start tới end (không tính end), gom
 // tối đa Window rồi xếp hàng một lần và báo vòng gửi.
 //
@@ -634,12 +673,17 @@ func (a *loadAgent) result(ctx context.Context) (LoadAgentResult, error) {
 	if err != nil {
 		return LoadAgentResult{}, err
 	}
+	digests, err := a.st.policyDigests(context.WithoutCancel(ctx))
+	if err != nil {
+		return LoadAgentResult{}, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	res := LoadAgentResult{
 		Index: a.index, Hostname: a.hostname, AgentID: a.id.AgentID, QueueEpoch: epoch,
 		Generated: a.generated, AckedSeq: progress.AckedSeq, Batches: a.batches,
 		FirstEventAt: a.first, LastEventAt: a.last,
+		PolicyDigest: hex.EncodeToString(digests[uplinkv1.PolicySection_POLICY_SECTION_SCAN_SCHEDULE]),
 	}
 	if a.sender != nil {
 		res.Sessions, res.Retries, res.Degraded = a.sender.report.Sessions, a.sender.report.Retries, a.sender.report.Degraded
@@ -725,14 +769,15 @@ func orDefaultDuration(v, def time.Duration) time.Duration {
 // mili giây (mẫu, trang).
 //
 // Tham số:
-//   - dir:     thư mục bài thử.
-//   - agents:  kết quả từng Agent → agents.csv.
-//   - acks:    Ack telemetry → acks.csv.
-//   - samples: mẫu Event Search → samples.csv.
-//   - pages:   lần đọc trang → pages.csv.
+//   - dir:      thư mục bài thử.
+//   - agents:   kết quả từng Agent → agents.csv.
+//   - acks:     Ack telemetry → acks.csv.
+//   - samples:  mẫu Event Search → samples.csv.
+//   - pages:    lần đọc trang → pages.csv.
+//   - policies: lần áp policy → policies.csv.
 //
 // Trả lỗi ghi tệp đầu tiên.
-func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples []probeSample, pages []pageSample) error {
+func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples []probeSample, pages []pageSample, policies []policyRow) error {
 	ms := func(t time.Time) string {
 		if t.IsZero() {
 			return ""
@@ -740,18 +785,20 @@ func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples
 		return strconv.FormatInt(t.UnixMilli(), 10)
 	}
 	tables := map[string][][]string{
-		"agents.csv": {{"index", "hostname", "agent_id", "queue_epoch", "generated", "acked_seq", "batches", "sessions", "retries", "degraded", "first_event_ms", "last_event_ms", "error"}},
+		"agents.csv": {{"index", "hostname", "agent_id", "queue_epoch", "generated", "acked_seq", "batches", "sessions", "retries", "degraded", "first_event_ms", "last_event_ms", "error", "policy_digest"}},
 		// first_elapsed_us ở cuối: load-report đọc tệp cũ không có cột này.
 		"acks.csv":    {{"agent", "ack_ms", "elapsed_us", "first_seq", "records", "first_elapsed_us"}},
 		"samples.csv": {{"agent", "seq", "event_id", "event_ms", "acked_ms", "visible_ms", "latency_ms", "polls", "errors", "status"}},
 		"pages.csv":   {{"started_ms", "elapsed_ms", "items", "error"}},
+		// result và reported như dòng "policy" của lệnh session; at_ms là giờ gửi báo cáo.
+		"policies.csv": {{"agent", "gateway", "digest", "result", "reported", "at_ms"}},
 	}
 	for _, a := range agents {
 		tables["agents.csv"] = append(tables["agents.csv"], []string{
 			strconv.Itoa(a.Index), a.Hostname, a.AgentID, hex.EncodeToString(a.QueueEpoch),
 			strconv.FormatInt(a.Generated, 10), strconv.FormatInt(a.AckedSeq, 10), strconv.Itoa(a.Batches),
 			strconv.Itoa(a.Sessions), strconv.Itoa(a.Retries), strconv.Itoa(a.Degraded),
-			ms(a.FirstEventAt), ms(a.LastEventAt), a.Error,
+			ms(a.FirstEventAt), ms(a.LastEventAt), a.Error, a.PolicyDigest,
 		})
 	}
 	for _, r := range acks {
@@ -774,6 +821,12 @@ func writeLoadFiles(dir string, agents []LoadAgentResult, acks []ackRow, samples
 	for _, p := range pages {
 		tables["pages.csv"] = append(tables["pages.csv"], []string{
 			ms(p.StartedAt), strconv.FormatInt(p.Elapsed.Milliseconds(), 10), strconv.Itoa(p.Items), p.Err,
+		})
+	}
+	for _, p := range policies {
+		tables["policies.csv"] = append(tables["policies.csv"], []string{
+			strconv.Itoa(p.agent), p.gateway, hex.EncodeToString(p.event.Digest), p.event.Result,
+			strconv.FormatBool(p.event.Reported), ms(p.event.At),
 		})
 	}
 	for name, rows := range tables {
