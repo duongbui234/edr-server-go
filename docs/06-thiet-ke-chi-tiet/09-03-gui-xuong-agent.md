@@ -20,6 +20,8 @@
 
 **Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt phần nhóm và policy, gồm chín điểm Đ11–Đ19 và bốn điều nêu dưới bảng ở mục 17.2. Dòng này giải quyết phần "chưa chốt" của dòng trên. Sửa theo: Trạng thái, mục 17.2, việc mở 4; các tài liệu ở mục 30. Chưa sửa theo: các khối Protobuf và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 14 và 16; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 25.
 
+**Thay đổi 26/12/2026** Ticket 22 và phần đăng ký của ticket 21, không đổi quyết định nào ở mục 17; các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Token của nhóm đã xoá là `TOKEN_INVALID` kể cả khi token cũng hết hạn, vì nhóm được kiểm trước hạn. Sửa theo: mục 20.2. (2) Duyệt cài lại mà vừa lệch nhóm vừa hỏng token thì báo lỗi token, không báo lệch nhóm. Sửa theo: mục 22.4. (3) Kiểm toán `machine.move` có loại đối tượng `machine` và ID là Machine ID; sai vai trò hoặc nhóm đích ngoài phạm vi thì thêm dòng thất bại `FORBIDDEN`. Sửa theo: mục 25. (4) Thân `POST /machines/move` tối đa 64 KiB. Sửa theo: mục 23.3. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -1268,7 +1270,7 @@ Người chờ khoá quá 5 giây thì nhận 503. Trong một tiến trình, c�
 SELECT 1 FROM agent_group WHERE group_id = $1 AND deleted_at IS NULL FOR KEY SHARE;
 ```
 
-Đăng ký tới trước thì bên xoá chờ, rồi đếm thấy Máy mới và từ chối. Bên xoá tới trước thì đăng ký nhận `TOKEN_INVALID`.
+Đăng ký tới trước thì bên xoá chờ, rồi đếm thấy Máy mới và từ chối. Bên xoá tới trước thì đăng ký nhận `TOKEN_INVALID`, kể cả khi token cũng vừa hết hạn: nhóm được kiểm ngay sau khi khoá token, rồi mới đọc giờ để xét hạn.
 
 **Lúc khởi động**, Agent Management giữ khoá cây rồi tự sửa hai thứ mà bản cũ có thể để lại khi lùi bản:
 
@@ -1474,7 +1476,7 @@ Kiểm toán lỗi thì không Máy nào chuyển. Sau commit phát `POLICY_CHAN
 - **Sự kiện.** Giữ chỗ và chuyển nhóm khoá cùng dòng `agent`, nên mỗi bản ghi mang đúng một nhóm: giữ chỗ trước lúc chuyển thì nhóm cũ, sau thì nhóm mới. Gửi lại bản ghi đã giữ chỗ vẫn giữ nhóm cũ. Gateway không nhớ nhóm nên không phải mở lại phiên.
 - **Lệnh** đi theo Máy (Đ6), lệnh đang chờ không bị huỷ.
 - **Bản cài cũ** của Máy ở lại nhóm của nó, như lúc cài lại sang nhóm khác.
-- **Yêu cầu cài lại đang chờ duyệt.** Yêu cầu có lưu nhóm lúc tạo; duyệt và từ chối đều bị chặn khi nhóm đó khác nhóm hiện tại, nên sau khi chuyển Máy thì kẹt cả hai đường tới khi hết hạn. Sửa ba chỗ. Danh sách, chi tiết, duyệt và từ chối đều kiểm phạm vi theo **nhóm hiện tại của Máy** cùng nhóm của token như hiện nay, không theo nhóm lưu trong yêu cầu; nếu không, người chỉ có nhóm mới không thấy yêu cầu. Nhóm của bản cài cũ trong câu trả lời cũng là nhóm hiện tại, để không lộ tên nhóm cũ cho người ngoài phạm vi; nhóm lưu trong yêu cầu chỉ dùng để phát hiện lệch. Từ chối không so nhóm nữa. Duyệt mà chỉ lệch nhóm thì cập nhật nhóm trong yêu cầu, commit, rồi trả mã mới `APPROVAL_GROUP_CHANGED`; trang ghi "Máy vừa được chuyển sang nhóm Nhân sự. Kiểm lại rồi duyệt." và lần duyệt sau chạy được. Không dùng lại `APPROVAL_STALE`, vì câu chữ của nó bảo người dùng cài lại từ đầu.
+- **Yêu cầu cài lại đang chờ duyệt.** Yêu cầu có lưu nhóm lúc tạo; duyệt và từ chối đều bị chặn khi nhóm đó khác nhóm hiện tại, nên sau khi chuyển Máy thì kẹt cả hai đường tới khi hết hạn. Sửa ba chỗ. Danh sách, chi tiết, duyệt và từ chối đều kiểm phạm vi theo **nhóm hiện tại của Máy** cùng nhóm của token như hiện nay, không theo nhóm lưu trong yêu cầu; nếu không, người chỉ có nhóm mới không thấy yêu cầu. Nhóm của bản cài cũ trong câu trả lời cũng là nhóm hiện tại, để không lộ tên nhóm cũ cho người ngoài phạm vi; nhóm lưu trong yêu cầu chỉ dùng để phát hiện lệch. Từ chối không so nhóm nữa. Duyệt mà chỉ lệch nhóm thì cập nhật nhóm trong yêu cầu, commit, rồi trả mã mới `APPROVAL_GROUP_CHANGED`; trang ghi "Máy vừa được chuyển sang nhóm Nhân sự. Kiểm lại rồi duyệt." và lần duyệt sau chạy được. Token cũng không dùng được thì trả lỗi token như thường: xem lại nhóm rồi vẫn không duyệt được. Không dùng lại `APPROVAL_STALE`, vì câu chữ của nó bảo người dùng cài lại từ đầu.
 
 Không có bước xem trước ở server cho việc chuyển Máy, khác với chữ của spec: số Máy bị ảnh hưởng chính là số Máy đã chọn. Hộp thoại hiện lịch của nhóm đích để người dùng biết Máy sẽ theo lịch nào.
 
@@ -1871,7 +1873,7 @@ Các phản hồi còn lại:
 | Lưu, quay về, dời nhóm | `impact.losses` là mảng `{ group_id, name, scan_schedule }`. Dời nhóm và đổi tên trả `group` theo khuôn của `GET /agent-groups`; dời với `dry_run` thì `group` là `null` |
 | `GET …/policy/versions?limit=&before_version=` | `{ items, has_more }`. Mỗi phần tử có `version`, `created_at`, `created_by_name`, `origin`, `restored_from`, `cause` (khuôn như `source`) |
 | `GET …/policy/versions/{version}` | Một phần tử như trên, thêm `scan_schedule` và `previous_scan_schedule` (`null` khi không có bản trước) |
-| `POST /machines/move` | Gửi `{ target_group_id, machines: [{ agent_id, from_group_id }] }`, nhận `{ items: [{ agent_id, hostname, result, group_id }] }` |
+| `POST /machines/move` | Gửi `{ target_group_id, machines: [{ agent_id, from_group_id }] }`, nhận `{ items: [{ agent_id, hostname, result, group_id }] }`; `hostname` và `group_id` là `null` khi `out_of_scope`. Thân tối đa 64 KiB |
 | `GET /machines/{machine_id}` | `policy` là mảng `{ section, state, slow, failure, detail, reported_at }` |
 
 `GET /agent-groups`, và `groups` trong `GET /machines`, có thêm `parent_id` và `revision`.
@@ -1972,9 +1974,9 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy.
 | Tự khôi phục nhóm lúc khởi động (mục 20.2) | `agent_group.restore`, người thực hiện là hệ thống; `details` có nhóm cha cũ và tên cũ |
 | Quay về bản cũ | `agent_policy.restore`, như trên, thêm phiên bản được quay về |
 | Nhóm bên dưới mất giá trị riêng | Một dòng `agent_policy.clear` cho mỗi nhóm; `details` có giá trị đã mất và nhóm đang khoá |
-| Chuyển Máy | Một dòng `machine.move` cho mỗi Máy đã chuyển; `details` có nhóm cũ và nhóm mới |
-| Chuyển Máy, có Máy ngoài phạm vi | Một dòng `machine.move` thất bại cho cả yêu cầu, lý do `OUT_OF_SCOPE` |
-| Sửa cây, policy hoặc xem nhóm ngoài phạm vi | Dòng thất bại, lý do `FORBIDDEN` |
+| Chuyển Máy | Một dòng `machine.move` cho mỗi Máy đã chuyển, loại đối tượng `machine`, ID là Machine ID; `details` có bản cài, nhóm cũ và nhóm mới |
+| Chuyển Máy, có Máy ngoài phạm vi | Một dòng `machine.move` thất bại cho cả yêu cầu, lý do `OUT_OF_SCOPE`; `details` có các bản cài đó và nhóm đích |
+| Sửa cây, policy hoặc xem nhóm ngoài phạm vi; chuyển Máy mà sai vai trò hoặc nhóm đích ngoài phạm vi | Dòng thất bại, lý do `FORBIDDEN` |
 | Bị từ chối vì trùng tên, phiên bản cũ, nhóm đang khoá, cây sai | Dòng thất bại với mã lỗi, ghi bằng giao dịch riêng; ghi lỗi thì vẫn từ chối |
 | Xem trước (`dry_run`), Agent báo đã áp | Không ghi |
 

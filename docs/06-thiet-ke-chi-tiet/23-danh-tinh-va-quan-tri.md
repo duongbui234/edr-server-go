@@ -96,6 +96,8 @@
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3 phần nhóm và policy](09-03-gui-xuong-agent.md#phần-hai--nhóm-và-policy) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Chốt tên năm quyền: `groups.read`, `groups.write`, `policies.read`, `policies.write`, `machines.move`; `groups.read` mở thêm cho SOC Analyst và Read-only (Đ12). Sửa theo: mục 1.2. (2) Phạm vi nhóm không tự gồm nhóm con; sửa cây và policy cần phạm vi toàn bộ (Đ13). Sửa theo: mục 1.2. (3) Các tuyến nhóm, policy, chuyển Máy và `group_id` khi tìm, xuất sự kiện. Sửa theo: mục 3 ("Phần bổ sung Phase 4"). Chưa sửa theo: bảng RPC ở mục 1.1, khối Protobuf Event Search ở mục 3 và OpenAPI nháp, đổi cùng mã ở ticket 14–16, 18, 19 và 21–23 của Phase 4.
 
+**Thay đổi 26/12/2026** Ticket 22 của Phase 4. (1) OpenAPI nháp có đủ các tuyến và trường của Đợt 2, kể cả các tuyến do ticket khác viết mã: cây nhóm, policy, `POST /machines/move`, `group_id` khi tìm và xuất sự kiện, bộ lọc nhóm gồm nhóm con, mã `APPROVAL_GROUP_CHANGED`. Sửa theo: [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml); giải quyết phần OpenAPI trong "Chưa sửa theo" của dòng trên. (2) Lọc `GET /alerts` theo nhóm ngoài phạm vi trả 403 thay cho trang rỗng, như các trang khác ([LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest)). Sửa theo: OpenAPI nháp. (3) Thân `POST /machines/move` tối đa 64 KiB, vì 100 Máy vượt trần chung 8 KiB. Sửa theo: mục 3. Chưa sửa theo: bảng RPC ở mục 1.1, như dòng trên.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -301,7 +303,7 @@ Mã lỗi mới: `COMMAND_TOO_MANY_TARGETS` (400); `COMMAND_BATCH_CONFLICT`, `CO
 | `GET /agent-groups/{group_id}/policy/versions` | `policies.read` | Một trang lịch sử, mới nhất trước, 1–100 bản, mặc định 50. | 19 |
 | `GET /agent-groups/{group_id}/policy/versions/{version}` | `policies.read` | Một phiên bản và bản ngay trước nó. | 19 |
 | `POST /agent-groups/{group_id}/policy/versions/{version}/restore` | `policies.write` | Quay về bản cũ. Xem trước, xác nhận và trả về như `PUT`. | 19 |
-| `POST /machines/move` | `machines.move` | Chuyển 1–100 Máy sang một nhóm. Trả 200 với một kết quả cho mỗi Máy: `moved`, `unchanged`, `conflict`, `ended` hoặc `out_of_scope`. | 22 |
+| `POST /machines/move` | `machines.move` | Chuyển 1–100 Máy sang một nhóm. Thân tối đa 64 KiB. Trả 200 với một kết quả cho mỗi Máy: `moved`, `unchanged`, `conflict`, `ended` hoặc `out_of_scope`. | 22 |
 | `POST /events/search`, `POST /events/exports` | Như hiện nay | Thân nhận thêm `group_id` tuỳ chọn, gồm cả nhóm con; việc xuất trả lại `group_id` ([LLD 9.9 mục 5.4](09-09-tra-cuu-nang-cao.md#54-lọc-theo-nhóm-máy)). | 23 |
 
 `GET /machines` nhận thêm `policy_state` (`applied`, `pending`, `failed`, `unsupported`) và `policy_slow=true`; mỗi Máy có thêm hai trường đó (ticket 16, 18). `GET /machines/{machine_id}` thêm `policy`, tình trạng từng mục (ticket 16). `GET /agent-groups` mở cho cả ba vai trò và bỏ nhóm đã xoá (ticket 14). `group_id` ở `GET /machines`, `GET /commands` và `GET /alerts` gồm cả nhóm con (ticket 23).
