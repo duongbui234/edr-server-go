@@ -106,6 +106,7 @@ func TestIocScanFindsValuesWhereverTheEventKeepsThem(t *testing.T) {
 	job := lab.event(t, 1006, 1, map[string]any{"job": map[string]any{"file": hashedFile(iocMD5)}}, nil)
 	file := lab.event(t, 1001, 1, map[string]any{"file": hashedFile(iocSHA256)}, nil)
 	finding := lab.event(t, 2004, 1, map[string]any{"evidences": []any{map[string]any{"file": hashedFile(iocSHA1)}}}, nil)
+	quarantined := lab.event(t, 7002, 1, map[string]any{"file": hashedFile(iocMD5)}, nil) // Tệp bị cách ly hoặc khôi phục (LLD 9.4 Đ11).
 	source := lab.event(t, 4001, 1, map[string]any{"src_endpoint": map[string]any{"ip": "198.51.100.7"}}, nil)
 	target := lab.event(t, 4001, 1, map[string]any{"dst_endpoint": map[string]any{"ip": "203.0.113.9"}}, nil)
 	mapped := lab.event(t, 4001, 1, map[string]any{"dst_endpoint": map[string]any{"ip": "::ffff:203.0.113.10"}}, nil)
@@ -114,12 +115,12 @@ func TestIocScanFindsValuesWhereverTheEventKeepsThem(t *testing.T) {
 	single := lab.event(t, 4001, 1, map[string]any{"dst_endpoint": map[string]any{"ip": "2001:0DB8:0000:0001:0001:0001:0001:0001"}}, nil)
 	tied := lab.event(t, 4001, 1, map[string]any{"dst_endpoint": map[string]any{"ip": "2001:db8:0:0:1:0:0:1"}}, nil)
 	mentioned := lab.process(t, "ping 203.0.113.9 "+iocSHA256, nil)
-	lab.put(t, process, module, job, file, finding, source, target, mapped, single, tied, mentioned)
+	lab.put(t, process, module, job, file, finding, quarantined, source, target, mapped, single, tied, mentioned)
 
 	result := lab.scanIocs(t, lab.second(0), 100, lab.stillValid(iocSHA256, iocSHA1, iocMD5,
 		"198.51.100.7", "203.0.113.9", "203.0.113.10", "2001:db8:0:1:1:1:1:1", "2001:db8::1:0:0:1"))
 	require.Empty(t, result.TooMany)
-	require.Equal(t, wantHits(process, iocSHA256, module, iocSHA1, job, iocMD5, file, iocSHA256, finding, iocSHA1,
+	require.Equal(t, wantHits(process, iocSHA256, module, iocSHA1, job, iocMD5, file, iocSHA256, finding, iocSHA1, quarantined, iocMD5,
 		source, "198.51.100.7", target, "203.0.113.9", mapped, "203.0.113.10",
 		single, "2001:db8:0:1:1:1:1:1", tied, "2001:db8::1:0:0:1"), iocHits(result))
 }

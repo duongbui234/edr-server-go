@@ -93,6 +93,18 @@ func TestQuarantineExceptionFollowsCommand(t *testing.T) {
 		l.settle(t, ids[0])
 	})
 
+	t.Run("chuyển Máy sang nhóm khác thì ngoại lệ đi theo", func(t *testing.T) {
+		ids, group := l.restoreAgents(t, 1)
+		sum := contentHash("đi theo Máy")
+		hold(t, ids[0], "q-1", sum)
+		finishCommand(t, l.restore(t, ids[0], "q-1"), "succeeded")
+		moved, err := agentPolicyClient(t, l.lab).MoveMachines(t.Context(),
+			machineMoveRequest(commandActor("administrator"), machineMoveGroup(t), group, ids[0]))
+		require.NoError(t, err)
+		require.Equal(t, []string{"moved"}, machineMoveResults(moved))
+		l.settle(t, ids[0], hex.EncodeToString(sum))
+	})
+
 	t.Run("hai tệp cùng nội dung, một Xong một Lỗi", func(t *testing.T) {
 		ids, _ := l.restoreAgents(t, 1)
 		sum := contentHash("cùng nội dung")

@@ -1074,10 +1074,12 @@ Bước 1–2 và bước 3–4 không phụ thuộc nhau, làm song song đư�
 | 1 | **Mười một điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 26/12/2026): duyệt cả | Mục 1.2 | Người dùng | Trước ticket 27 |
 | 2 | **Agent thật làm được đúng mục 7 không**: lấy tên thật của tệp, chặn lúc tạo tiến trình, đổi tên không ghi đè, danh sách tệp không bao giờ chặn đã đủ chưa. Agent giả lập chỉ thử được hợp đồng | Mục 3, 7 | Đội Agent | Khi có Agent thật |
 | 3 | **Cài lại Agent thì khu cách ly cũ ra sao.** Bản kê của bản cài mới kể những tệp nó thấy. Bộ cài thật giữ hay xoá khu cũ thì chưa biết | Mục 5 | Đội Agent | Khi có bộ cài thật |
-| 4 | **Danh sách dài ở nhóm gốc khi có rất nhiều Máy.** Gateway gửi cho mọi phiên cùng lúc, mỗi phiên một bản. Danh sách thường gặp thì không đáng kể. Danh sách 500 đường dẫn dài thì cần đo rồi mới biết có phải gửi theo nhịp không. @@LOAD@@ | Mục 4.2 | Người viết | Ticket 33, `lab-load policy` với 500 mục |
+| 4 | **Danh sách dài ở nhóm gốc khi có rất nhiều Máy.** Gateway gửi cho mọi phiên cùng lúc, mỗi phiên một bản. Danh sách thường gặp thì không đáng kể. Danh sách 500 đường dẫn dài thì cần đo rồi mới biết có phải gửi theo nhịp không. **Đã chốt** bằng số đo (26/12/2026): không cần gửi theo nhịp. Nhóm gốc có 500 đường dẫn dài, 488 KB cho mỗi Agent, 100 Agent qua hai Gateway: năm lần đổi, lần nào Agent cuối cũng áp xong trong 1,2 giây, và `Ack` của sự kiện lúc đó không chậm hơn lúc không đổi (p95 106 ms so với 168 ms). Nhiều Agent hơn hẳn thì đo lại | Mục 4.2 | Người viết | Ticket 33, `lab-load policy` với 500 mục |
 | 5 | **Trần luồng SCAN của một Agent** (Đ12): đã có trong mã theo đề xuất, chờ người dùng quyết. Bỏ thì xoá hai chỗ kiểm ở mục 5.4 | Mục 5.4 | Người dùng | Khi xem PR Đợt 3 |
 
 ## 17. Kiểm tra bản nháp
+
+**Đã chạy với mã thật (26/12/2026)**, ở [ticket 33](../../.scratch/phase-4-policy-lenh/issues/33-nghiem-thu-dot-3.md): các dòng của mục 13, và danh sách dài ở nhóm gốc đo bằng `lab-load policy` (việc mở 4). Chưa có bài riêng cho dòng "Agent Gateway, Event normalize, ClickHouse, Identity & Access lần lượt dừng lúc khôi phục": các phần dừng được bài khác kiểm từng cái, chưa kiểm đúng lúc đang khôi phục tệp. Phần dưới đây là lần kiểm trước khi viết mã.
 
 **Đã chạy (26/12/2026)**, SQL và Protobuf trích thẳng từ tài liệu này, trên container dùng một lần:
 
@@ -1091,4 +1093,4 @@ Bước 1–2 và bước 3–4 không phụ thuộc nhau, làm song song đư�
 - **VRL**: nhánh mới của `event-normalize.vrl` và `event-normalize-scan.vrl` viết thử trên bản chép, `vector test` bằng Vector 0.54.0 đạt 17 ca đang có và 4 ca mới cho mục 8.1 và 8.2, gồm lô SCAN `payload_version` 2.
 - **Lùi bản**: mã của Đợt 2 chạy trên lược đồ đã có `00026`: 95 bài tích hợp về lệnh, policy, nhóm, Máy và lần quét gần nhất đều đạt.
 
-**Chưa chạy:** phần tính cộng dồn và kiểm đường dẫn (mới là mô tả, chưa có mã), Agent giả lập, trang, thời gian một lần đổi tới 100 Agent với danh sách dài. Cỡ `PolicyUpdate` dưới 600 KiB là tính tay: 500 × 1.027 byte cộng 1.000 × 34 byte, khoảng 535 KiB. Lớp OCSF 5001 đã đối chiếu với từ điển v1.4.0.
+Lần đó chưa chạy được phần cộng dồn, kiểm đường dẫn, Agent giả lập và trang vì chưa có mã; nay đã có ở trên. Cỡ `PolicyUpdate` dưới 600 KiB là tính tay: 500 × 1.027 byte cộng 1.000 × 34 byte, khoảng 535 KiB. Lớp OCSF 5001 đã đối chiếu với từ điển v1.4.0.

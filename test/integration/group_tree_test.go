@@ -142,7 +142,8 @@ func TestListMachinesPlansForItsParameters(t *testing.T) {
 	}
 	var custom, generic int
 	require.NoError(t, l.runtime.QueryRowContext(t.Context(), `
-		SELECT sum(custom_plans), sum(generic_plans) FROM pg_prepared_statements WHERE statement LIKE '%sort_hostname%'`).Scan(&custom, &generic))
+		SELECT sum(custom_plans), sum(generic_plans) FROM pg_prepared_statements
+		WHERE statement LIKE '%sort_hostname%' AND statement NOT LIKE '%pg_prepared_statements%'`).Scan(&custom, &generic))
 	require.Equal(t, []int{8, 0}, []int{custom, generic})
 }
 
