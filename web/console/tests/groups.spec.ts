@@ -1,108 +1,12 @@
-// Trang Nhóm (LLD 9.3 mục 26) với API giả theo khuôn của mục 23.3.
+// Trang Nhóm (LLD 9.3 mục 26) với API giả theo khuôn của mục 23.3. Hai danh sách loại trừ và chặn ở policy-lists.spec.ts.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { rootGroupID, type GroupNode, type GroupPolicy, type GroupTree, type Impact, type PolicyVersion, type Setting } from "../src/groups/contracts";
-
-const id = (n: number) => `6f1d1c58-4b4e-4c7e-9a3e-${String(n).padStart(12, "0")}`;
-const accounting = id(1), warehouse = id(2), people = id(3), oldStore = id(9);
-const now = "2026-12-28T07:40:00Z"; // 14:40 ở Việt Nam.
-const savedAt = "2026-12-28T07:32:25Z"; // 14:32.
-const digest = (letter: string) => letter.repeat(64);
-const lunch = { mode: "quick" as const, days: [1, 2, 3, 4, 5], time: "12:30" };
-const lunchText = "Quét nhanh, thứ Hai–thứ Sáu, 12:30";
-const sunday = { mode: "full" as const, days: [7], time: "02:00" };
-const inherit: Setting = { value: null, locked: false };
-const outside = { group_id: null, name: null, outside_scope: true };
-const ref = (group_id: string, name: string) => ({ group_id, name, outside_scope: false });
-const root = ref(rootGroupID, "Toàn tổ chức");
+import { rootGroupID, type GroupNode, type PolicyVersion, type Setting } from "../src/groups/contracts";
+import {
+  id, accounting, now, savedAt, digest, lunch, lunchText, sunday, inherit, outside, ref, root, group, deletedGroups, exampleTree, policy,
+  inherited, own, problem, unavailable, impact, outcome, open, tree, schedule, history, saveDialog, row, warehouse, people, oldStore,
+} from "./group-page";
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
-
-const group = (group_id: string, name: string, parent_id: string | null, machines: number, policy: Partial<GroupNode["policy"]> = {}, has_own_policy = false): GroupNode => ({
-  group_id, name, parent_id, revision: 1, created_at: "2026-12-25T07:35:10Z", machines, has_own_policy,
-  policy: { applied: machines, pending: 0, slow: 0, failed: 0, unsupported: 0, ...policy },
-});
-const deletedGroups = [{ group_id: oldStore, name: "Kho cũ", deleted_at: "2026-12-20T02:00:00Z" }];
-// Cây của ví dụ ở LLD 9.3 mục 18.
-const exampleTree = (): GroupTree => ({ deleted: deletedGroups, groups: [
-  group(rootGroupID, "Toàn tổ chức", null, 0),
-  group(accounting, "Kế toán", rootGroupID, 38, { applied: 28, pending: 6, slow: 1, failed: 1, unsupported: 3 }, true),
-  group(warehouse, "Kế toán kho", accounting, 4, { applied: 2, pending: 1, failed: 1 }),
-  group(people, "Nhân sự", rootGroupID, 12),
-] });
-
-const policy = (change: Partial<GroupPolicy> = {}): GroupPolicy => ({
-  version: 0, scan_schedule: inherit, effective: { value: null, source: null, locked_by: null }, saved_at: null, saved_by_name: null, ...change,
-});
-const inherited = policy({ effective: { value: lunch, source: ref(accounting, "Kế toán"), locked_by: null } });
-const own = (group_id: string, name: string, change: Partial<GroupPolicy> = {}) => policy({
-  version: 3, scan_schedule: { value: lunch, locked: false }, effective: { value: lunch, source: ref(group_id, name), locked_by: null },
-  saved_at: savedAt, saved_by_name: "hoa", ...change,
-});
-
-type Reply = { status?: number; json: unknown } | "mất mạng";
-type Sent = { method: string; path: string; body: Record<string, unknown> };
-const problem = (status: number, code: string, counts: Record<string, number> = {}): Reply => ({ status, json: { code, message: "Fixture", request_id: "fixture", ...counts } });
-const unavailable = problem(503, "TEMPORARILY_UNAVAILABLE");
-const impact = (change: Partial<Impact> = {}): Impact => ({ groups: 2, machines: 42, unsupported_machines: 3, losses: [], losses_digest: null, ...change });
-const outcome = (version: number, change: Partial<Impact> = {}): Reply => ({ json: { version, impact: impact(change) } });
-
-// Mở Console với vai trò role. server là trạng thái của API giả, bài thử sửa trực tiếp được giữa chừng:
-// - tree, policies, versions: thứ trả cho các lượt đọc. failing: đường dẫn đang lỗi, và câu trả lời thay thế.
-// - write: trả lời một lượt ghi, kể cả dry_run. sent: các lượt ghi đã nhận. reads: đường dẫn các lượt đọc.
-async function open(page: Page, { role = "administrator", tree = exampleTree(), policies = {}, versions = [], details = {} }: {
-  role?: string;
-  tree?: GroupTree;
-  policies?: Record<string, GroupPolicy>;
-  versions?: PolicyVersion[];
-  details?: Record<number, { scan_schedule: Setting; previous_scan_schedule: Setting | null }>;
-} = {}) {
-  const server = {
-    tree, versions, details,
-    policies: { [rootGroupID]: policy(), [accounting]: own(accounting, "Kế toán"), [warehouse]: inherited, [people]: policy(), ...policies } as Record<string, GroupPolicy>,
-    failing: new Map<string, Reply>(),
-    write: (_: Sent): Reply => unavailable,
-    sent: [] as Sent[],
-    reads: [] as string[],
-  };
-  await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
-    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", username: "hoa", role, password_change_required: false, csrf_token: "a".repeat(43),
-    idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
-  } }));
-  await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
-  await page.route("**/api/v1/agent-groups**", (route) => route.fallback());
-  await page.route(/\/api\/v1\/agent-groups/, (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    const path = url.pathname.replace("/api/v1/agent-groups", "");
-    const answer = (reply: Reply) => reply === "mất mạng" ? route.abort()
-      : route.fulfill(reply.json === null ? { status: 204 } : reply);
-    if (request.method() !== "GET") {
-      expect(request.headers()["x-csrf-token"]).toBe("a".repeat(43));
-      const sent = { method: request.method(), path, body: request.postDataJSON() };
-      server.sent.push(sent);
-      return answer(server.write(sent));
-    }
-    server.reads.push(path + url.search);
-    const failing = server.failing.get(path);
-    if (failing) return answer(failing);
-    if (path === "/tree") return answer({ json: server.tree });
-    const [, groupID, , , version] = path.split("/");
-    if (version) return answer({ json: { ...server.versions.find((item) => item.version === Number(version)), ...server.details[Number(version)] } });
-    if (path.endsWith("/versions")) {
-      const before = Number(url.searchParams.get("before_version") ?? Infinity), limit = Number(url.searchParams.get("limit"));
-      const older = server.versions.filter((item) => item.version < before);
-      return answer({ json: { items: older.slice(0, limit), has_more: older.length > limit } });
-    }
-    return answer({ json: server.policies[groupID!] });
-  });
-  return server;
-}
-
-const tree = (page: Page) => page.getByRole("navigation", { name: "Cây nhóm" });
-const schedule = (page: Page) => page.getByRole("region", { name: "Lịch quét" });
-const history = (page: Page) => page.getByRole("region", { name: "Lịch sử" });
-const saveDialog = (page: Page, name = "Kế toán kho") => page.getByRole("dialog", { name: `Lưu lịch quét của ${name}?` });
-const row = (page: Page, name: string) => tree(page).getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) }).last();
 
 for (const role of ["administrator", "soc_analyst", "read_only"]) {
   test(`mục Nhóm trên thanh điều hướng mở được trang với vai trò ${role}`, async ({ page }) => {
@@ -273,7 +177,7 @@ test("đang sửa dở lịch mà bấm sang nhóm khác thì hỏi trước; ch
 
   const time = schedule(page).getByLabel("Giờ quét");
   await time.fill("08:15");
-  const ask = page.getByRole("dialog", { name: "Bỏ phần lịch đang sửa?" });
+  const ask = page.getByRole("dialog", { name: "Bỏ phần đang sửa?" });
   await tree(page).getByRole("link", { name: "Nhân sự", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(ask).toContainText("Lịch quét của Kế toán chưa được lưu.");
@@ -303,7 +207,7 @@ test("đang sửa dở lịch mà bấm thanh điều hướng, menu tài khoả
   await page.goto("/groups/" + accounting);
   const time = schedule(page).getByLabel("Giờ quét");
   await time.fill("08:15");
-  const ask = page.getByRole("dialog", { name: "Bỏ phần lịch đang sửa?" });
+  const ask = page.getByRole("dialog", { name: "Bỏ phần đang sửa?" });
   const stay = async () => {
     await expect(ask).toBeVisible();
     await ask.getByRole("button", { name: "Ở lại" }).click();
@@ -359,8 +263,8 @@ test("lịch riêng thiếu ngày hoặc giờ thì báo ở đúng ô và chưa
 });
 
 const twoLosses = impact({ groups: 4, machines: 54, losses_digest: digest("a"), losses: [
-  { group_id: accounting, name: "Kế toán", scan_schedule: { value: lunch, locked: false } },
-  { group_id: people, name: "Nhân sự", scan_schedule: { value: { mode: "off" }, locked: true } },
+  { group_id: accounting, name: "Kế toán", scan_schedule: { value: lunch, locked: false }, lists: [] },
+  { group_id: people, name: "Nhân sự", scan_schedule: { value: { mode: "off" }, locked: true }, lists: [] },
 ] });
 
 test("khoá ở nhóm gốc liệt kê nhóm mất giá trị; danh sách đổi giữa chừng thì hiện danh sách mới và hỏi lại", async ({ page }) => {
@@ -389,7 +293,7 @@ test("khoá ở nhóm gốc liệt kê nhóm mất giá trị; danh sách đổi
   ]);
 
   // Có người vừa đặt lịch cho Kế toán kho.
-  current = { ...twoLosses, losses_digest: digest("b"), losses: [...twoLosses.losses, { group_id: warehouse, name: "Kế toán kho", scan_schedule: { value: sunday, locked: false } }] };
+  current = { ...twoLosses, losses_digest: digest("b"), losses: [...twoLosses.losses, { group_id: warehouse, name: "Kế toán kho", scan_schedule: { value: sunday, locked: false }, lists: [] }] };
   await dialog.getByRole("button", { name: "Lưu" }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Danh sách nhóm mất giá trị riêng vừa đổi, chưa lưu gì. Xem lại rồi xác nhận.");
   await expect(losses).toHaveCount(3);
@@ -543,11 +447,11 @@ test("lưu xong mà đọc lại lỗi: phần vừa lưu không bị coi là ch
   await page.getByRole("button", { name: "Lưu", exact: true }).click();
   await saveDialog(page, "Kế toán").getByRole("button", { name: "Lưu" }).click();
   await expect(schedule(page).getByText("Đã lưu phiên bản 4.")).toBeFocused();
-  await expect(page.getByRole("alert")).toContainText("Lịch bên dưới là lần đọc trước.");
+  await expect(page.getByRole("alert")).toContainText("Policy bên dưới là lần đọc trước.");
   await expect(page.getByLabel("Giờ quét")).toHaveValue("13:15");
   await expect(page.getByRole("button", { name: "Lưu", exact: true })).toBeDisabled();
   server.failing.clear();
-  await page.getByRole("button", { name: "Thử lại lịch quét" }).click();
+  await page.getByRole("button", { name: "Thử lại policy" }).click();
   await expect(schedule(page)).toContainText("Phiên bản 4, hoa lưu lúc 14:32.");
   await expect(page.getByLabel("Giờ quét")).toHaveValue("13:15");
   await tree(page).getByRole("link", { name: "Nhân sự", exact: true }).click();
@@ -600,9 +504,9 @@ test("nút vừa bấm biến mất hay bị khoá thì tiêu điểm về vùng
   await press("Thử lại");
   const title = page.getByRole("heading", { name: "Kế toán", level: 2 });
   await expect(title).toBeFocused();
-  await expect(page.getByRole("button", { name: "Thử lại lịch quét" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Thử lại policy" })).toBeVisible();
   server.failing.clear();
-  await press("Thử lại lịch quét");
+  await press("Thử lại policy");
   await expect(schedule(page)).toBeVisible();
   await expect(title).toBeFocused();
   await press("Tải thêm");
@@ -727,7 +631,7 @@ test("lịch sử nói ai, lúc nào, vì sao, trước và sau; quay về có b
   };
   await page.goto("/groups/" + accounting);
   const rows = history(page).getByRole("list", { name: "Các phiên bản, mới nhất trước" }).getByRole("button", { name: /^Bản/ });
-  await expect(rows).toHaveText([/Bản 3 \(đang dùng\): Quay về bản 1hoa, 14:32$/, /Bản 2: Bị xoá vì Toàn tổ chức khoálan, 10:05 27\/12\/2026$/, /Bản 1: Sửa lịch quéthoa, 10:05 26\/12\/2026$/]);
+  await expect(rows).toHaveText([/Bản 3 \(đang dùng\): Quay về bản 1hoa, 14:32$/, /Bản 2: Bị xoá vì Toàn tổ chức khoálan, 10:05 27\/12\/2026$/, /Bản 1: Sửa policyhoa, 10:05 26\/12\/2026$/]);
 
   await rows.nth(0).click();
   await expect(rows.nth(0)).toHaveAttribute("aria-expanded", "true");
@@ -738,7 +642,7 @@ test("lịch sử nói ai, lúc nào, vì sao, trước và sau; quay về có b
   await page.getByRole("button", { name: "Quay về bản này" }).click();
   const dialog = page.getByRole("dialog", { name: "Quay về bản 2?" });
   await expect(dialog).toContainText("Phần của nhóm này sẽ là: Kế thừa nhóm cha.");
-  await expect(dialog.getByRole("status")).toHaveText("2 nhóm, 42 Máy sẽ đổi lịch.");
+  await expect(dialog.getByRole("status")).toHaveText("2 nhóm, 42 Máy sẽ đổi policy.");
   await dialog.getByRole("button", { name: "Quay về" }).click();
   await expect(history(page).getByText("Đã quay về bản 2, lưu thành phiên bản 4.")).toBeFocused();
   await expect(rows).toHaveCount(4);
@@ -754,7 +658,11 @@ test("quay về bị từ chối khi có người vừa lưu, hoặc nhóm phía
     await history(page).getByRole("button", { name: /^Bản 1/ }).click();
     await page.getByRole("button", { name: "Quay về bản này" }).click();
   };
-  server.write = () => problem(409, "POLICY_SECTION_LOCKED");
+  // Mã lỗi không nói mục nào bị khoá; trang lấy từ bản vừa đọc lại.
+  server.write = () => {
+    server.policies[accounting] = own(accounting, "Kế toán", { effective: { value: lunch, source: root, locked_by: root } });
+    return problem(409, "POLICY_SECTION_LOCKED");
+  };
   await restore();
   await expect(history(page).getByRole("alert")).toHaveText("Nhóm phía trên đang khoá lịch quét. Chưa quay về bản nào.");
   server.write = () => {
@@ -887,7 +795,7 @@ test("lịch sử dài thì tải thêm bằng số phiên bản", async ({ page
 
 test("dời nhóm: không mời chính nhánh của nó, bị từ chối thì chọn lại, có nhóm mất giá trị thì xác nhận", async ({ page }) => {
   const server = await open(page);
-  const lost = impact({ losses_digest: digest("c"), losses: [{ group_id: accounting, name: "Kế toán", scan_schedule: { value: lunch, locked: false } }] });
+  const lost = impact({ losses_digest: digest("c"), losses: [{ group_id: accounting, name: "Kế toán", scan_schedule: { value: lunch, locked: false }, lists: [] }] });
   let refused = true;
   server.write = ({ body }) => {
     if (refused) return problem(409, "GROUP_TOO_DEEP");
@@ -1026,9 +934,9 @@ test("đọc lỗi 503 thì thử lại được, và giữ dữ liệu đã t�
   server.failing.clear();
   server.failing.set(`/${accounting}/policy`, unavailable);
   await page.getByRole("button", { name: "Thử lại" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Chưa đọc được lịch quét. Chưa thể kết nối với EDR Server. Vui lòng thử lại.");
+  await expect(page.getByRole("alert")).toHaveText("Chưa đọc được policy của nhóm. Chưa thể kết nối với EDR Server. Vui lòng thử lại.");
   server.failing.clear();
-  await page.getByRole("button", { name: "Thử lại lịch quét" }).click();
+  await page.getByRole("button", { name: "Thử lại policy" }).click();
   await expect(schedule(page)).toContainText(lunchText);
   await expect(page.getByRole("alert")).toHaveCount(0);
 

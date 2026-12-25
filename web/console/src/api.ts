@@ -26,6 +26,22 @@ const groupCountsSchema = z.object({
 });
 export type GroupCounts = z.infer<typeof groupCountsSchema>;
 
+// Một mục sai của loại trừ quét hoặc chặn ứng dụng (LLD 9.4 mục 8.4). Console đổi reason thành câu nói cách sửa.
+export const policyEntryProblemSchema = z.object({
+  section: z.string(), // scan_exclusions hoặc app_blocks.
+  index: z.number().int().nonnegative(), // Vị trí trong mảng entries đã gửi, từ 0.
+  reason: z.string(), // Mã ở LLD 9.4 mục 3.1, ví dụ not_absolute.
+});
+export type PolicyEntryProblem = z.infer<typeof policyEntryProblemSchema>;
+
+// Một nhóm sẽ có quá nhiều mục sau khi cộng dồn (LLD 9.4 mục 4.2).
+export const overLimitGroupSchema = z.object({
+  group_id: z.string(),
+  name: z.string(),
+  entries: z.number().int().nonnegative(), // Tính chung hai danh sách.
+});
+export type OverLimitGroup = z.infer<typeof overLimitGroupSchema>;
+
 const errorSchema = z.object({
   code: z.string(),
   request_id: z.string().optional(),
@@ -34,6 +50,8 @@ const errorSchema = z.object({
   errors: z.array(fileProblemSchema).optional(), // Chỉ lỗi của tệp gửi lên: vài lỗi đầu.
   error_count: z.number().int().nonnegative().optional(), // Tổng số lỗi của tệp.
   ...groupCountsSchema.shape, // Chỉ lỗi GROUP_NOT_EMPTY.
+  entries: z.array(policyEntryProblemSchema).optional(), // Chỉ lỗi POLICY_ENTRY_INVALID, tối đa 50 mục.
+  groups: z.array(overLimitGroupSchema).optional(), // Chỉ lỗi POLICY_TOO_MANY_ENTRIES, tối đa 20 nhóm.
 });
 
 export class ApiError extends Error {
@@ -46,6 +64,8 @@ export class ApiError extends Error {
     public readonly fileProblems: readonly FileProblem[] = [],
     public readonly fileProblemCount: number = 0,
     public readonly groupCounts: GroupCounts = {},
+    public readonly policyEntries: readonly PolicyEntryProblem[] = [],
+    public readonly overLimitGroups: readonly OverLimitGroup[] = [],
   ) {
     super(code);
     this.name = "ApiError";
@@ -88,8 +108,8 @@ async function send(
   if (!response.ok) {
     const problem = errorSchema.safeParse(await response.json().catch(() => undefined));
     if (problem.success) {
-      const { code, fields, request_id, problems, errors, error_count, machines, children, tokens } = problem.data;
-      throw new ApiError(response.status, code, fields, request_id, problems, errors, error_count, { machines, children, tokens });
+      const { code, fields, request_id, problems, errors, error_count, machines, children, tokens, entries, groups } = problem.data;
+      throw new ApiError(response.status, code, fields, request_id, problems, errors, error_count, { machines, children, tokens }, entries, groups);
     }
     throw new ApiError(response.status, "UNEXPECTED_RESPONSE");
   }

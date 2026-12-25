@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { GroupPolicy } from "../src/groups/contracts";
 import type { Machine, MachineDetail } from "../src/machines/contracts";
-import { deletedGroup, groupNode, rootGroup, serveTree } from "./groups";
+import { deletedGroup, emptyLists, groupNode, rootGroup, serveTree } from "./groups";
 
 const created = "2026-12-19T01:00:00Z";
 const accounting = { group_id: "e0b8d3dd-70af-43d1-a947-2e649ff431fa", name: "Kế toán", created_at: created };
@@ -80,7 +80,7 @@ function detail(machine: Machine, serial_hex: string): MachineDetail {
 
 // Lịch đang có hiệu lực ở một nhóm như GET /agent-groups/{group_id}/policy trả.
 const groupPolicy = (effective: Partial<GroupPolicy["effective"]> = {}): GroupPolicy => ({
-  version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null, ...effective },
+  version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null, ...effective }, ...emptyLists,
   saved_at: null, saved_by_name: null,
 });
 const weekdays = { mode: "quick" as const, days: [1, 2, 3, 4, 5], time: "12:30" };

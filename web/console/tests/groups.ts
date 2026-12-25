@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { rootGroupID, type GroupNode, type GroupTree } from "../src/groups/contracts";
+import { rootGroupID, type GroupNode, type GroupPolicy, type GroupTree } from "../src/groups/contracts";
 
 // Cây nhóm giả của GET /api/v1/agent-groups/tree, dùng chung cho các spec. Khuôn JSON ở LLD 9.3 mục 23.3.
 
@@ -10,6 +10,12 @@ export const groupNode = (group_id: string, name: string, parent_id: string | nu
 });
 export const rootGroup = groupNode(rootGroupID, "Toàn tổ chức", null);
 export const deletedGroup = { group_id: "7a2e0c11-0b1d-4a53-8d0f-2f6f8f1c9b22", name: "Kho cũ", deleted_at: "2026-12-20T02:00:00Z" };
+
+// Phần hai danh sách của GET /agent-groups/{group_id}/policy khi chưa nhóm nào thêm mục (LLD 9.4 mục 8.4).
+export const emptyLists: Pick<GroupPolicy, "scan_exclusions" | "app_blocks" | "effective_exclusions" | "effective_blocks" | "lists_over_limit"> = {
+  scan_exclusions: { entries: [], locked: false }, app_blocks: { entries: [], locked: false },
+  effective_exclusions: { entries: [], locked_by: null }, effective_blocks: { entries: [], locked_by: null }, lists_over_limit: false,
+};
 
 // serveTree trả cây cho mọi lượt đọc. Đổi tree của kết quả để đổi câu trả lời kế tiếp; null là 503. reads đếm số lượt.
 export async function serveTree(page: Page, groups: GroupNode[], deleted: GroupTree["deleted"] = []) {

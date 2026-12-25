@@ -5,7 +5,10 @@ import { formSetting, sameSetting, scheduleFormSchema, scheduleFormValues } from
 const lunch = { mode: "quick" as const, days: [1, 2, 3, 4, 5], time: "12:30" };
 const sunday = { mode: "full" as const, days: [7], time: "02:00" };
 const policy = (own: Setting, effective: GroupPolicy["effective"]["value"]): GroupPolicy => ({
-  version: 1, scan_schedule: own, effective: { value: effective, source: null, locked_by: null }, saved_at: null, saved_by_name: null,
+  version: 1, scan_schedule: own, effective: { value: effective, source: null, locked_by: null },
+  scan_exclusions: { entries: [], locked: false }, app_blocks: { entries: [], locked: false },
+  effective_exclusions: { entries: [], locked_by: null }, effective_blocks: { entries: [], locked_by: null }, lists_over_limit: false,
+  saved_at: null, saved_by_name: null,
 });
 
 describe("giá trị của biểu mẫu lịch", () => {
