@@ -689,8 +689,16 @@ func serveLabGateway(t *testing.T, opts agentgateway.Options) (string, func()) {
 // callback báo shutdown của Gateway. Caller tắt publisher khi mô phỏng kill.
 func serveLabGatewayWithCrash(t *testing.T, opts agentgateway.Options) (string, func(), func()) {
 	t.Helper()
+	return serveLabGatewayAt(t, opts, "127.0.0.1:0")
+}
+
+// serveLabGatewayAt mở cổng Agent ở đúng địa chỉ addr, để test dựng lại
+// Gateway tại chỗ cũ sau crashGateway như container được khởi động lại. Trả
+// như serveLabGatewayWithCrash.
+func serveLabGatewayAt(t *testing.T, opts agentgateway.Options, addr string) (string, func(), func()) {
+	t.Helper()
 	gw := agentgateway.NewServer(opts)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}

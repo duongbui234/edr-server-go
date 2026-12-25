@@ -126,6 +126,7 @@ func (e *RecordTooLargeError) Error() string {
 // được cấp số, nên số kế tiếp vẫn liền mạch và không cần GapNotice. Các bản
 // còn lại của lần gọi vẫn được xếp hàng theo thứ tự với số liền nhau. Bộ đếm
 // theo luồng tăng một cho mỗi bản ghi quá lớn. Không cắt nội dung bản ghi.
+// Xếp xong thì đánh thức Hold đang chạy trên cùng State.
 //
 // Hàng đợi giữ tối đa trần SetQueueLimit byte payload, cộng mọi luồng (06.1
 // "Hàng đợi simulator", Q20–Q21). Thiếu chỗ thì bỏ telemetry cũ nhất, vừa
@@ -178,6 +179,13 @@ func (s *State) Enqueue(ctx context.Context, stream uplinkv1.Stream, items [][]b
 	first, last, err = s.enqueueAccepted(ctx, stream, accepted, needed)
 	if err != nil {
 		return 0, 0, err
+	}
+	// Status do chính vòng gửi xếp rồi gửi ngay, nên không cần đánh thức nó.
+	if stream != uplinkv1.Stream_STREAM_STATUS {
+		select {
+		case s.queued <- struct{}{}:
+		default: // Đã có tín hiệu chưa đọc: lần gửi tới lấy cả phần này.
+		}
 	}
 	if tooLarge != nil {
 		return first, last, tooLarge
@@ -464,6 +472,26 @@ func (s *State) stopStream(ctx context.Context, stream uplinkv1.Stream, code upl
 		`UPDATE stream_progress SET stopped_code = ?, stopped_at_seq = ? WHERE stream = ?`,
 		int32(code), firstSeq, int(stream)); err != nil {
 		return fmt.Errorf("ghi luồng %s dừng: %w", stream, err)
+	}
+	return nil
+}
+
+// checkRunning kiểm luồng còn được gửi: chưa bị stopStream ghi dừng. Flush và
+// ReportStatus hỏi trước khi gửi hay xếp thêm bản ghi.
+//
+// Tham số:
+//   - ctx:    huỷ thì bỏ lần đọc.
+//   - stream: luồng sắp gửi.
+//
+// Trả nil khi luồng đang chạy hoặc chưa có bản ghi nào; *StreamStoppedError
+// khi luồng đã dừng để đối soát; lỗi khi đọc tệp lỗi.
+func (s *State) checkRunning(ctx context.Context, stream uplinkv1.Stream) error {
+	progress, err := s.Progress(ctx, stream)
+	if err != nil {
+		return err
+	}
+	if progress.Stopped != uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED {
+		return &StreamStoppedError{Stream: stream, Code: progress.Stopped, FirstSeq: progress.StoppedAtSeq}
 	}
 	return nil
 }

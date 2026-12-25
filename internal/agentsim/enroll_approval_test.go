@@ -32,6 +32,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	enroll "github.com/duongbui234/edr-server-go/gen/edr/lab/enroll/v1"
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/enrollcontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/rpcerr"
 )
@@ -42,6 +43,7 @@ import (
 // edr-agent-sim (Main → EnsureEnrolled → gRPC qua TLS) mà không cần Compose.
 type fakeGateway struct {
 	enroll.UnimplementedAgentEnrollmentServer
+	uplinkv1.UnimplementedAgentSessionServer
 	// mu: Enroll chạy ở goroutine của gRPC server, test đọc requests ở
 	// goroutine test. Race detector không thấy đồng bộ qua TCP nên mọi
 	// lần đọc ghi requests và lời gọi handle đều giữ khoá này.
@@ -50,6 +52,11 @@ type fakeGateway struct {
 	requests []*enroll.EnrollRequest
 	// handle: kịch bản trả lời lời gọi thứ n (đếm từ 1) với req nhận được.
 	handle func(g *fakeGateway, n int, req *enroll.EnrollRequest) (*enroll.EnrollResponse, error)
+	// connect: kịch bản của phiên thứ n (đếm từ 1); nil thì cổng không nhận
+	// phiên. Chỉ session_test.go và hold_test.go đặt. Trả về là đóng stream.
+	connect func(n int, stream uplinkv1.AgentSession_ConnectServer) error
+	// sessions: số phiên đã mở tới cổng.
+	sessions int
 	// ca, caKey: CA test, ký chứng chỉ TLS của cổng giả lẫn chứng chỉ Agent
 	// mà kịch bản cấp, như CA nội bộ trong bộ cài.
 	ca    *x509.Certificate
@@ -67,6 +74,20 @@ func (g *fakeGateway) Enroll(_ context.Context, req *enroll.EnrollRequest) (*enr
 	defer g.mu.Unlock()
 	g.requests = append(g.requests, req)
 	return g.handle(g, len(g.requests), req)
+}
+
+// Connect chuyển stream của một phiên cho kịch bản connect. Trả lỗi của kịch
+// bản, hoặc UNIMPLEMENTED khi test không đặt kịch bản phiên. Kịch bản chạy
+// ngoài khoá vì một phiên sống suốt test.
+func (g *fakeGateway) Connect(stream uplinkv1.AgentSession_ConnectServer) error {
+	g.mu.Lock()
+	g.sessions++
+	n, connect := g.sessions, g.connect
+	g.mu.Unlock()
+	if connect == nil {
+		return g.UnimplementedAgentSessionServer.Connect(stream)
+	}
+	return connect(n, stream)
 }
 
 // received trả bản sao danh sách yêu cầu đã nhận, đọc dưới khoá.
@@ -152,6 +173,7 @@ func newFakeGateway(t *testing.T, handle func(g *fakeGateway, n int, req *enroll
 		MinVersion: tls.VersionTLS13,
 	})))
 	enroll.RegisterAgentEnrollmentServer(srv, g)
+	uplinkv1.RegisterAgentSessionServer(srv, g)
 	go func() { _ = srv.Serve(lis) }() // Serve trả lỗi khi Stop; test không cần lỗi đó.
 	t.Cleanup(srv.Stop)
 	return g

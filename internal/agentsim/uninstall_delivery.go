@@ -14,7 +14,8 @@ import (
 // reconcileUninstallSecret nhận metadata của phiên s qua mTLS. Khi có
 // offer đúng phiên bản, lưu trước rồi mới báo STORED. Báo LOST chỉ khi đã
 // xác định thiếu phiên bản server đã xác nhận. Lỗi đọc hoặc ghi trả lỗi
-// và không gửi báo cáo suy đoán.
+// và không gửi báo cáo suy đoán. Gateway đóng phiên trước khi nhận báo cáo
+// thì trả lý do đóng (Session.send), để vòng gửi biết nối lại hay dừng.
 func (s *Session) reconcileUninstallSecret(ctx context.Context) error {
 	meta := s.Hello.GetUninstallSecretSession()
 	if meta == nil || meta.GetState() == uplink.UninstallSecretState_UNINSTALL_SECRET_STATE_DEFERRED && meta.GetSecretVersion() == 0 {
@@ -27,11 +28,16 @@ func (s *Session) reconcileUninstallSecret(ctx context.Context) error {
 	report := &uplink.UninstallSecretReport{SecretVersion: version}
 	switch meta.GetState() {
 	case uplink.UninstallSecretState_UNINSTALL_SECRET_STATE_PENDING:
-		frame, err := s.recv()
+		expired := s.limitReply()
+		frame, err := s.frames.wait(s.frames.offers)
+		if expired() {
+			err = ErrReplyTimeout
+		}
+		offer := frame.GetUninstallSecretOffer()
+		defer clear(offer.GetSecret()) // Bí mật dạng rõ được xoá ở mọi nhánh thoát.
 		if err != nil {
 			return err
 		}
-		offer := frame.GetUninstallSecretOffer()
 		if offer.GetSecretVersion() != version || len(offer.GetSecret()) != uplinkcontract.UninstallSecretBytes {
 			return errors.New("cổng Agent gửi offer mã gỡ sai dạng")
 		}

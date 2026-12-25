@@ -9,7 +9,6 @@ import (
 
 	scanv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/scan/v1"
 	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
-	"github.com/duongbui234/edr-server-go/internal/contract/uplinkcontract"
 )
 
 // Kịch bản lịch sử bảo vệ và cảnh báo tại máy của mốc 2B (ticket 20 Phase 2;
@@ -157,10 +156,7 @@ func RunProtection(ctx context.Context, cfg Config, st *State) (ProtectionReport
 		defer cancel()
 	}
 	sender := newUplinkSender(cfg, id, st)
-	sender.extra = []payloadStream{
-		{stream: uplinkv1.Stream_STREAM_ALERT, version: uplinkcontract.AlertPayloadV1},
-		{stream: uplinkv1.Stream_STREAM_SCAN, version: uplinkcontract.ScanPayloadV1},
-	}
+	sender.extra = protectionStreams
 	defer sender.close()
 	sendErr := sender.send(deliverCtx, true)
 

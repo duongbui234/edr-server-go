@@ -137,7 +137,7 @@ func startWait(t *testing.T, clock *manualClock, network <-chan struct{}, step r
 	t.Helper()
 	done := make(chan waitResult, 1)
 	go func() {
-		woke, err := waitRetry(context.Background(), clock, network, func() float64 { return r }, step, retryAfter)
+		woke, err := waitRetry(context.Background(), clock, network, nil, func() float64 { return r }, step, retryAfter)
 		done <- waitResult{wokeEarly: woke, err: err}
 	}()
 	return done
@@ -189,6 +189,23 @@ func (c *manualClock) After(d time.Duration) <-chan time.Time {
 	c.mu.Unlock()
 	c.added <- d
 	return ch
+}
+
+// await chờ tới khi có người hẹn giờ đúng d, bỏ qua các hẹn giờ khác. Lần hẹn
+// đó đã được ghi nên advance ngay sau đây chắc chắn bắn nó.
+func (c *manualClock) await(t *testing.T, d time.Duration) {
+	t.Helper()
+	giveUp := time.After(10 * time.Second) // Giờ thật: mã sai thì test đỏ thay vì treo.
+	for {
+		select {
+		case got := <-c.added:
+			if got == d {
+				return
+			}
+		case <-giveUp:
+			t.Fatalf("không ai hẹn giờ %s", d)
+		}
+	}
 }
 
 // advance dời giờ thêm d và bắn mọi hẹn giờ đã tới hạn.

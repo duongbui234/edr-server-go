@@ -81,7 +81,8 @@ type Config struct {
 	// vòng gửi của EDR Agent thật (Deliver thử lại theo Q34 mãi).
 	DeliverTimeout time.Duration
 	// ReplyTimeout: hạn chờ frame trả lời sau khi gửi Hello, lô hay
-	// GapNotice, tính cả lúc gửi bị nghẽn. Quá hạn thì phiên coi như đã hỏng:
+	// GapNotice, tính cả lúc gửi bị nghẽn; cũng là hạn chờ bí mật mã gỡ mà
+	// HelloResult đã hứa. Quá hạn thì phiên coi như đã hỏng:
 	// Session.Send trả ErrReplyTimeout, Deliver đóng phiên và nối lại theo
 	// lịch Q34, bản ghi chưa Ack vẫn ở hàng đợi. Cần khi mạng đứt mà TCP
 	// không báo lỗi (thử tải ngắt mạng, ticket 19 Phase 2): không có hạn thì
