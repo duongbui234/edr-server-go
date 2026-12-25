@@ -51,6 +51,7 @@ message Session {
   bytes csrf_token = 4; // 32 byte độc lập với mã phiên.
   google.protobuf.Timestamp idle_expires_at = 5;
   google.protobuf.Timestamp absolute_expires_at = 6;
+  string username = 7; // Tên đăng nhập, để Console lọc "của tôi" và hiển thị; không cấp quyền.
 }
 
 // Ngữ cảnh Gateway quan sát và đối chiếu với tuyến do server đăng ký.

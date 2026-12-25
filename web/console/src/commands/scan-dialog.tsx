@@ -6,7 +6,7 @@ import { FormAlert, FormField } from "../components/auth-form";
 import { Button, buttonVariants } from "../components/ui/button";
 import { machineHostname } from "../machines/contracts";
 import {
-  defaultTTL, maxTargets, scanErrorMessage, scanModeLabels, scanOutcome, scanRequestBody, scanResponseSchema, selectionProblem,
+  batchPath, defaultTTL, maxTargets, scanErrorMessage, scanModeLabels, scanOutcome, scanRequestBody, scanResponseSchema, selectionProblem,
   targetRefusal, ttlChoices,
   type CommandTarget, type ScanChoice, type ScanMode,
 } from "./contracts";
@@ -15,8 +15,6 @@ import {
 export type ScanMachine = { agentID: string; hostname: string };
 
 const linkClass = "text-primary underline";
-// Trang Lệnh lọc theo một đợt.
-const batchPath = (batchID: string) => `/commands?${new URLSearchParams({ batch_id: batchID })}`;
 
 // Hộp thoại Quét, dùng chung cho mọi nơi ra lệnh quét (LLD 9.3 mục 9). Gỡ khỏi trang là đóng.
 //

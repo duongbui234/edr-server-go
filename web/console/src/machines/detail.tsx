@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { ApiError, apiErrorMessage } from "../api";
 import { AuditHistoryLink } from "../audit/history-link";
 import { useAuth } from "../auth/auth-provider";
+import { MachineCommands } from "../commands/history";
 import { ScanMachineButton } from "../commands/scan-button";
 import type { ScanMachine } from "../commands/scan-dialog";
 import { FormAlert } from "../components/auth-form";
@@ -166,6 +167,10 @@ function DetailContent({ detail, groups, onScan }: {
     <section>
       <h3>Lần quét gần nhất</h3>
       <LastScan scan={detail.last_scan} />
+    </section>
+    <section>
+      <h3>Lịch sử lệnh</h3>
+      <MachineCommands machineID={detail.machine_id} />
     </section>
     {current && <section>
       <h3>Thu thập sự kiện</h3>

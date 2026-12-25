@@ -424,6 +424,7 @@ func validSession(s *iam.Session) bool {
 func writeSession(w http.ResponseWriter, s *iam.Session) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user_id": s.UserId, "role": s.Role, "password_change_required": s.PasswordChangeRequired,
+		"username":        s.Username, // Rỗng khi Identity & Access còn là bản cũ; Console khi đó ẩn nút "Của tôi".
 		"csrf_token":      base64.RawURLEncoding.EncodeToString(s.CsrfToken),
 		"idle_expires_at": s.IdleExpiresAt.AsTime(), "absolute_expires_at": s.AbsoluteExpiresAt.AsTime(),
 	})

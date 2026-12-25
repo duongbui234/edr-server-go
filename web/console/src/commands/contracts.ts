@@ -36,6 +36,7 @@ export const commandSchema = z.object({
   agent_id: z.uuid(), // Bản cài nhận lệnh.
   machine_id: z.uuid(),
   hostname: z.string().nullable(), // Tên Máy hiện tại; null khi chưa biết.
+  group_id: z.uuid(), // Nhóm hiện tại của bản cài.
   created_by_name: z.string(), // Tên đăng nhập của người tạo.
   created_at: time,
   expires_at: time, // Quá giờ này thì server không gửi nữa.
@@ -54,6 +55,8 @@ export const commandSchema = z.object({
   alert_id: z.string().nullable(), // Cảnh báo dẫn tới lệnh.
 });
 export type Command = z.infer<typeof commandSchema>;
+export const commandListSchema = z.object({ items: z.array(commandSchema), next_cursor: z.string().nullable() });
+export type CommandPage = z.infer<typeof commandListSchema>;
 
 // Kết quả của một bản cài trong yêu cầu tạo lệnh (LLD 9.3 mục 4.2).
 const targetSchema = z.object({
@@ -68,6 +71,7 @@ export type CommandTarget = z.infer<typeof targetSchema>;
 export const scanResponseSchema = z.object({ batch_id: z.uuid(), targets: z.array(targetSchema) });
 
 // Trần số Máy một lần quét, khớp MaxCommandTargets của agentmanagementcontract; đổi phía backend thì sửa cả ở đây.
+// Cũng là cỡ trang lớn nhất của danh sách lệnh (MaxAdminLimit), nên một đợt luôn nằm trọn trong một trang.
 export const maxTargets = 100;
 export const scanModeLabels = { quick: "Quét nhanh", full: "Quét toàn bộ" } as const;
 // Các hạn hộp thoại mời chọn (LLD 9.3 mục 9), tính bằng giây.
@@ -110,6 +114,22 @@ export function commandReason({ state, reason }: Command): string | null {
   return reasonLabels[reason] ?? reason;
 }
 
+const number = new Intl.NumberFormat("vi-VN");
+
+// Kết quả của lệnh gọn trong một dòng, cho các danh sách. Rỗng khi trạng thái đã nói đủ.
+export function commandOutcome(command: Command): string {
+  if (command.state !== "succeeded") return commandReason(command) ?? "";
+  const count = (value: number | null) => value === null ? "không rõ số" : number.format(value);
+  return `${count(command.num_files)} tệp, ${count(command.num_detections)} phát hiện`;
+}
+
+// Số lệnh ở từng trạng thái, theo thứ tự vòng đời; bỏ trạng thái không có lệnh nào.
+export function countStates(commands: Command[]): [CommandState, number][] {
+  return (Object.keys(stateLabels) as CommandState[])
+    .map((state): [CommandState, number] => [state, commands.filter((command) => command.state === state).length])
+    .filter(([, count]) => count > 0);
+}
+
 const restored = "Lệnh bị đóng khi khôi phục database.";
 const lateResult = "Kết quả tới sau vẫn được ghi vào lệnh này.";
 
@@ -147,6 +167,16 @@ export function commandErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status < 500) return apiErrorMessage(error);
   return `Chưa đọc được lệnh. ${apiErrorMessage(error)}`;
 }
+
+// Lời nhắn khi không đọc được danh sách lệnh.
+export function commandListErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 400) return "Bộ lọc hoặc địa chỉ trang không hợp lệ. Hãy đặt lại bộ lọc.";
+  if (error instanceof ApiError && error.status === 403) return "Bạn không có quyền xem các lệnh này.";
+  return commandErrorMessage(error);
+}
+
+// Địa chỉ trang Lệnh lọc theo một đợt.
+export const batchPath = (batchID: string) => `/commands?${new URLSearchParams({ batch_id: batchID })}`;
 
 // Nội dung người dùng chọn ở hộp thoại Quét.
 export type ScanChoice = { agentIDs: string[]; mode: ScanMode; ttlSeconds: number };

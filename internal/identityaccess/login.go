@@ -21,6 +21,7 @@ import (
 // account là hàng tài khoản Login đọc trước và sau khi khoá.
 type account struct {
 	id                uuid.UUID
+	username          string // Tên đăng nhập đã lưu, trả kèm phiên cho Console.
 	role              string
 	hash              string
 	credentialVersion int64
@@ -40,10 +41,10 @@ func readAccount(ctx context.Context, q interface {
 }, username, lock string) (*account, error) {
 	a := &account{}
 	err := q.QueryRowContext(ctx, `
-		SELECT id, role, password_hash, credential_version, must_change_password, password_changed_at,
+		SELECT id, username, role, password_hash, credential_version, must_change_password, password_changed_at,
 		       failed_logins, locked_until, manually_locked, deleted_at IS NOT NULL
 		FROM iam_users WHERE username = $1 `+lock, username,
-	).Scan(&a.id, &a.role, &a.hash, &a.credentialVersion, &a.mustChange, &a.passwordChanged,
+	).Scan(&a.id, &a.username, &a.role, &a.hash, &a.credentialVersion, &a.mustChange, &a.passwordChanged,
 		&a.failedLogins, &a.lockedUntil, &a.manuallyLocked, &a.deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -249,7 +250,7 @@ func (s *AuthServer) issueSession(ctx context.Context, tx *sql.Tx, p policy, acc
 		return nil, s.loginFailure(ctx, attempt, err)
 	}
 	return &iam.LoginResponse{SessionToken: token, Session: &iam.Session{
-		UserId: acc.id.String(), Role: acc.role, PasswordChangeRequired: restricted, CsrfToken: csrf,
+		UserId: acc.id.String(), Username: acc.username, Role: acc.role, PasswordChangeRequired: restricted, CsrfToken: csrf,
 		IdleExpiresAt: timestamppb.New(idle), AbsoluteExpiresAt: timestamppb.New(absolute),
 	}}, nil
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -57,11 +58,12 @@ func TestConsoleSessionHTTPS(t *testing.T) {
 		switch {
 		case res.value.status == 200 && res.value.cookie != nil:
 			var body struct {
+				Username string    `json:"username"`
 				CSRF     string    `json:"csrf_token"`
 				Idle     time.Time `json:"idle_expires_at"`
 				Absolute time.Time `json:"absolute_expires_at"`
 			}
-			if err := json.Unmarshal(res.value.body, &body); err != nil || body.CSRF == "" ||
+			if err := json.Unmarshal(res.value.body, &body); err != nil || body.CSRF == "" || body.Username != "primary" ||
 				!body.Idle.Equal(start.Add(30*time.Minute)) || !body.Absolute.Equal(start.Add(12*time.Hour)) {
 				t.Fatalf("hạn phiên mặc định: %+v, %v", body, err)
 			}
@@ -88,7 +90,10 @@ func TestConsoleSessionHTTPS(t *testing.T) {
 	}
 
 	c.expect(t, adminTestSession{cookie: sessions[0].cookie}, http.MethodPost, "/auth/logout", "", 403, "CSRF_INVALID")
-	c.expect(t, sessions[0], http.MethodGet, "/auth/session", "", 200, "")
+	reloaded := c.expect(t, sessions[0], http.MethodGet, "/auth/session", "", 200, "")
+	if !strings.Contains(string(reloaded.body), `"username":"primary"`) {
+		t.Fatalf("phiên nạp lại thiếu tên đăng nhập: %s", reloaded.body)
+	}
 	c.expect(t, sessions[0], http.MethodPost, "/auth/logout", "", 204, "")
 	c.expect(t, sessions[0], http.MethodGet, "/auth/session", "", 401, "SESSION_INVALID")
 	offset.Store(int64(20 * time.Minute))

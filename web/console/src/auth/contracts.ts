@@ -11,6 +11,7 @@ export const roleLabels: Record<Role, string> = {
 
 export const sessionSchema = z.object({
   user_id: z.uuid(),
+  username: z.string().default(""), // Rỗng khi server là bản chưa trả tên.
   role: roleSchema,
   password_change_required: z.boolean(),
   csrf_token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),

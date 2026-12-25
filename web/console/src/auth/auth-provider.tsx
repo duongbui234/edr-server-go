@@ -95,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     status: state.status,
     session: session && {
       user_id: session.user_id,
+      username: session.username,
       role: session.role,
       password_change_required: session.password_change_required,
       idle_expires_at: session.idle_expires_at,

@@ -616,7 +616,7 @@ func endSessions(ctx context.Context, tx *sql.Tx, userID uuid.UUID, now time.Tim
 // sessionProto chiếu phiên của c sang hợp đồng gRPC, gồm token CSRF.
 func sessionProto(c *caller) *iam.Session {
 	return &iam.Session{
-		UserId: c.userID.String(), Role: c.role, PasswordChangeRequired: c.restricted, CsrfToken: c.csrf,
+		UserId: c.userID.String(), Username: c.username, Role: c.role, PasswordChangeRequired: c.restricted, CsrfToken: c.csrf,
 		IdleExpiresAt: timestamppb.New(c.idle), AbsoluteExpiresAt: timestamppb.New(c.absolute),
 	}
 }

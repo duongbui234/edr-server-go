@@ -83,6 +83,8 @@ async function authenticate(page: Page, role: "administrator" | "soc_analyst" | 
   } }));
   await page.route("**/api/v1/auth/session/activity", (route) => route.fulfill({ status: 204 }));
   await page.route("**/api/v1/machines/*/installations/*/last-ingest", (route) => route.fulfill({ json: { last_ingest_at: null } }));
+  // Lịch sử lệnh của ngăn Máy; commands.spec.ts kiểm phần này.
+  await page.route("**/api/v1/commands?*", (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
 }
 
 test("bản cài cũ vẫn hiện hồ sơ và khoảng thiếu khi kho gặp lỗi", async ({ page }) => {
@@ -825,7 +827,7 @@ test("bảng mặc định có sáu cột, ngăn chi tiết có mục thu thập
   expect(Math.abs((await region.boundingBox())!.width - fullWidth)).toBeLessThanOrEqual(1);
 
   await seenRow.getByRole("button").click();
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Lần quét gần nhất", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Lần quét gần nhất", "Lịch sử lệnh", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
   const overview = detailSection(panel, "Tổng quan");
   await expect(fieldValue(overview, "Tên Máy")).toHaveText("KT-05");
   // Tên nhóm lấy từ trang danh sách, không hiện UUID thô.
