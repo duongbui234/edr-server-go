@@ -1,8 +1,10 @@
 # LLD luồng 9.3 · Gửi xuống Agent
 
-**Trạng thái** Bản nháp, chờ duyệt. Bản này viết phần **lệnh** cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). Nhóm và policy viết nối vào cuối ở ticket 13. HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
+**Trạng thái** Đã duyệt (người dùng, 25/12/2026), chưa có mã. Bản này viết phần **lệnh** cho Đợt 1 của Phase 4 ([ticket 01](../../.scratch/phase-4-policy-lenh/issues/01-lld-duong-gui-xuong-va-lenh.md)). Nhóm và policy viết nối vào cuối ở ticket 13. HLD cha là [04.3 mục 9.3](../03-kien-truc-backend.md). Phiên Agent và luồng gửi lên nằm ở [06.1](01-giao-tiep-agent-server.md); bản này chỉ thêm quy tắc cho luồng kết quả lệnh.
 
 **Thay đổi 25/12/2026** Bản đầu, viết theo Q1–Q13, Q25, Q27, Q29, Q32 của Phase 4 (người dùng, 25/12/2026). Sửa theo: tài liệu này. Chưa sửa theo: các tài liệu ở mục 13, chờ duyệt.
+
+**Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): duyệt LLD này, gồm cả mười điểm Đ1–Đ10 và ba điều nêu dưới bảng ở mục 1.2. Dòng này giải quyết phần "chờ duyệt" của dòng trên. Sửa theo: Trạng thái, mục 1.2, việc mở 1; các tài liệu ở mục 13. Chưa sửa theo: khối Protobuf ở 06.1, 06.4, 06.11, `lab/mtls/uplink.proto`, `buf.yaml` và `scripts/proto-sync.sh`, đổi cùng mã ở ticket 03 và 04; dòng Hiện trạng của 04.3 mục 9.3, ở ticket 12.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -19,7 +21,7 @@ Phần dễ sai nhất là **đúng một lần quét** khi mạng, Agent hay se
 
 Không có container mới. Có một topic mới là `agent.cmdresult`, đã có chỗ ở 04.3 mục 12.1. Ngoài phạm vi: nhóm, policy và lịch quét (Đợt 2), lệnh khôi phục tệp cách ly (Đợt 3), dừng một lần quét đang chạy (Q12: lệnh đã gửi thì không huỷ được), huỷ cả đợt một lần.
 
-**Để duyệt**, đọc mục 1, 2, 5, 9 và 10. Mục 4 và 6 là SQL và hợp đồng đầy đủ cho người viết mã.
+**Để nắm nhanh**, đọc mục 1, 2, 5, 9 và 10. Mục 4 và 6 là SQL và hợp đồng đầy đủ cho người viết mã.
 
 ### 1.1 Đã chốt
 
@@ -38,9 +40,9 @@ Không có container mới. Có một topic mới là `agent.cmdresult`, đã c�
 | 29 | Agent chưa hỗ trợ thì bị từ chối ngay lúc tạo, các Máy khác vẫn có lệnh. Agent kết thúc vòng đời hoặc bị thu hồi thì lệnh đang chờ tự huỷ trong cùng giao dịch |
 | 32 | Bấm quét tới lúc Agent online nhận: p95 không quá 5 giây. Mất thông báo: không quá 90 giây |
 
-### 1.2 Các điểm cần duyệt
+### 1.2 Các điểm duyệt cùng LLD
 
-Đề xuất của người viết, chưa chốt.
+**Đã chốt** (người dùng, 25/12/2026) cả mười điểm, vốn là đề xuất của người viết.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -55,7 +57,7 @@ Không có container mới. Có một topic mới là `agent.cmdresult`, đã c�
 | Đ9 | Khôi phục database thì lệnh **đã huỷ sau lúc sao lưu sẽ sống lại**. Người chạy khôi phục phải chọn trước: giữ hay huỷ mọi lệnh đang chờ trong bản sao (mục 10.3) | Lệnh đã huỷ được gửi đi mà không ai biết |
 | Đ10 | Lệnh Đã nhận hoặc Đang chạy quá **7 ngày** thì thành Không rõ kết quả dù Agent vẫn báo tin. Agent tự dừng và báo Lỗi khi bộ quét đứng yên 1 giờ (mục 5.3, 7). Agent không tự dừng được thì trần 7 ngày chỉ đóng hồ sơ lệnh; lệnh mới vẫn không chạy tới khi Agent khởi động lại (việc mở 2) | Bộ quét treo thì lệnh Đang chạy mãi, Máy đó không quét lại được cho tới khi có người khởi động lại Agent tại chỗ |
 
-Ba điều nữa cần biết khi duyệt:
+**Đã chốt** (người dùng, 25/12/2026) cùng ba điều sau:
 
 - Ai có `commands.write` thì huỷ được lệnh của người khác trong phạm vi của mình (mục 8).
 - Kết quả từng Máy có năm loại, thêm "không còn nhận lệnh" so với bốn loại trong spec (mục 4.2).
@@ -1087,7 +1089,7 @@ Trường `last_command_seq` (Đ2) có một ca: Agent gửi số bất kỳ, se
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Mười điểm cần duyệt** ở mục 1.2. | Mục 1.2 | Người dùng | Trước ticket 02 |
+| 1 | **Mười điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 25/12/2026): duyệt cả mười. | Mục 1.2 | Người dùng | Trước ticket 02 |
 | 2 | **Agent thật có tính được giờ server qua đồng hồ đơn điệu, kể cả lúc Máy ngủ không.** Agent giả lập làm được. Không làm được thì Đ4 chỉ kiểm được ngay sau khi mở phiên. Cũng cần biết bộ quét có báo được tiến độ trong một tệp lớn và có dừng được khi treo không (Đ10). | Mục 7 | Đội Agent | Khi có Agent thật |
 | 3 | **Trần số lệnh trong một lần `FetchCommands`.** Đợt 1 có nhiều nhất một lệnh mỗi bản cài. Lệnh khôi phục tệp có thể nhiều hơn. | Mục 6.3 | Người viết | LLD Đợt 3 (ticket 26) |
 
