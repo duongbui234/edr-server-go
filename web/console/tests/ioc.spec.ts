@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { serveTree } from "./groups";
 
 const list = {
   list_id: "0190f3c2-7a11-7c55-9d0e-000000000001", name: "Nguồn A", revision: 2, file_name: "a.csv", imported_by: "lan",
@@ -416,7 +417,8 @@ const iocAlert = {
 
 // Giả các tuyến của trang chi tiết một cảnh báo IoC.
 async function serveAlert(page: Page) {
-  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null, groups: [] } }));
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
+  await serveTree(page, []);
   await page.route(`**/api/v1/alerts/${alertID}`, (route) => route.fulfill({ json: iocAlert }));
 }
 

@@ -1,7 +1,7 @@
 import { keepPreviousData, QueryCache, QueryClient, QueryClientProvider, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { Monitor, RefreshCw, ScanSearch, Search } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router";
 import { z } from "zod";
@@ -13,11 +13,20 @@ import { ScanDialog, type ScanMachine } from "../commands/scan-dialog";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { policyStateLabels } from "../groups/contracts";
+import { GroupSelect } from "../groups/group-select";
+import { useGroupNames } from "../groups/use-group-names";
+import { groupTreeKey } from "../groups/use-group-tree";
 import { connectionLabels, identityLabels, lifecycleLabels, machineHostname, machineListSchema, machineTime, type Machine } from "../machines/contracts";
 import { MachinePanel } from "../machines/detail";
 import { EnrollmentRequests } from "../machines/enrollment-requests";
+import { PolicyBadge } from "../machines/policy";
 
-const emptyFilters = { q: "", group_id: "", connection: "", lifecycle: "" };
+const emptyFilters = { q: "", group_id: "", connection: "", lifecycle: "", policy_state: "", policy_slow: "" };
+type Filters = typeof emptyFilters;
+const filterNames = Object.keys(emptyFilters) as (keyof Filters)[];
+// Các ô lọc nằm trên địa chỉ, để trang Nhóm dẫn sang đúng nhóm và trạng thái (LLD 9.3 mục 26). Tên trùng tham số của API.
+const addressFilters = ["group_id", "policy_state", "policy_slow"] as const;
 const currentLifecycles = ["active", "lost"] as const;
 const selectClass = "min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm text-foreground";
 const connectionColors = {
@@ -64,6 +73,7 @@ export function MachinesPage() {
     client.setQueryDefaults(["machines", "list"], refresh);
     client.setQueryDefaults(["machines", "detail"], refresh);
     client.setQueryDefaults(["machines", "commands"], refresh);
+    client.setQueryDefaults(["machines", "group-policy"], refresh);
     // "Lần ghi kho cuối" không theo nhịp: mỗi lần tải là một lượt đọc kho của Event Search, chiếm
     // ngân sách truy vấn của người dùng và ghi kiểm toán. Chỉ tải khi mở chi tiết và khi bấm "Làm mới".
     return client;
@@ -80,8 +90,14 @@ function MachineList() {
   const { request, session } = useAuth();
   const { recordActivity, signalActivity } = useSessionActivity();
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState(emptyFilters);
   const [params, setParams] = useSearchParams();
+  const [typed, setTyped] = useState({ q: "", connection: "", lifecycle: "" }); // Các ô lọc không nằm trên địa chỉ.
+  const filters: Filters = {
+    ...emptyFilters, ...typed,
+    group_id: params.get("group_id") ?? "",
+    policy_state: params.get("policy_state") ?? "", // Giá trị lạ đi nguyên, để API báo lỗi thay vì bỏ qua một bộ lọc.
+    policy_slow: params.get("policy_slow") === "true" ? "true" : "",
+  };
   const [pickedID, setPickedID] = useState("");
   const [selectionNotice, setSelectionNotice] = useState("");
   const [activityError, setActivityError] = useState("");
@@ -106,7 +122,7 @@ function MachineList() {
   const openID = linkedID || pickedID;
 
   const list = useInfiniteQuery({
-    queryKey: ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle],
+    queryKey: ["machines", "list", q, filters.group_id, filters.connection, filters.lifecycle, filters.policy_state, filters.policy_slow],
     enabled: !reviewing,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
@@ -125,9 +141,13 @@ function MachineList() {
   const blocked = list.isError && !list.data;
   const loading = list.isPending || list.isPlaceholderData;
   const rows = useMemo(() => blocked || loading ? [] : list.data?.pages.flatMap((page) => page.items) ?? [], [blocked, loading, list.data]);
-  // Giữ tên nhóm trong ô lọc lúc đang tải. Hàng của bộ lọc trước được ẩn.
-  const groupOptions = list.data?.pages[0]?.groups;
-  const groups = useMemo(() => new Map(groupOptions?.map((group) => [group.group_id, group.name])), [groupOptions]);
+  const groups = useGroupNames();
+  // Danh sách tự tải lại mỗi 30 giây còn cây nhóm thì không. Máy vừa vào một nhóm mới tạo sẽ hiện ID, nên đọc lại cây; mỗi
+  // lần danh sách tải xong chỉ đọc một lần, vì có nhóm không bao giờ có tên.
+  const unnamed = rows.some(({ group_id }) => !groups.has(group_id));
+  useEffect(() => {
+    if (unnamed) void queryClient.refetchQueries({ queryKey: groupTreeKey, type: "active" }, { cancelRefetch: false });
+  }, [list.dataUpdatedAt, queryClient, unnamed]);
   const columns = useMemo<ColumnDef<Machine>[]>(() => [
     hostnameColumn,
     {
@@ -135,9 +155,13 @@ function MachineList() {
       cell: ({ row }) => groups.get(row.original.group_id) ?? row.original.group_id,
     },
     {
-      accessorKey: "connection", header: "Kết nối", cell: ({ row }) => <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold before:size-1.5 before:shrink-0 before:rounded-full ${connectionColors[row.original.connection]}`}>
+      accessorKey: "connection", header: "Kết nối", cell: ({ row }) => <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap before:size-1.5 before:shrink-0 before:rounded-full ${connectionColors[row.original.connection]}`}>
         {connectionLabels[row.original.connection]}
       </span>,
+    },
+    {
+      accessorKey: "policy_state", header: "Policy",
+      cell: ({ row }) => <PolicyBadge state={row.original.policy_state} slow={row.original.policy_slow} />,
     },
     {
       accessorKey: "lifecycle", header: "Vòng đời Agent",
@@ -202,19 +226,30 @@ function MachineList() {
         setActivityError(apiErrorMessage(error));
       }
     }
-    await queryClient.refetchQueries({
-      queryKey: ["machines"],
-      type: "active",
-      predicate: ({ queryKey: [, view] }) => view === "list" || view === "detail" || view === "commands" || view === "last-ingest",
-    }, { cancelRefetch: false });
+    const views = ["list", "detail", "commands", "last-ingest", "group-policy"];
+    await Promise.all([
+      queryClient.refetchQueries({
+        queryKey: ["machines"], type: "active", predicate: ({ queryKey: [, view] }) => views.includes(String(view)),
+      }, { cancelRefetch: false }),
+      // Nhóm vừa tạo hoặc đổi tên ở trang khác thì tên của nó cũng phải mới.
+      queryClient.refetchQueries({ queryKey: groupTreeKey, type: "active" }, { cancelRefetch: false }),
+    ]);
   }
 
   // Bộ lọc mới bắt đầu từ trang đầu. Ngăn cũ đóng rồi mới đọc kết quả mới.
-  function changeFilters(next: typeof filters) {
-    setFilters(next);
-    if (next.q.trim() === q && next.group_id === filters.group_id
-      && next.connection === filters.connection && next.lifecycle === filters.lifecycle) return;
-    openMachine("");
+  function changeFilters(next: Filters) {
+    setTyped({ q: next.q, connection: next.connection, lifecycle: next.lifecycle });
+    if (next.q.trim() === q && filterNames.every((name) => name === "q" || next[name] === filters[name])) return;
+    setPickedID("");
+    setSelectionNotice("");
+    const address = new URLSearchParams(params);
+    address.delete("machine_id");
+    for (const name of addressFilters) {
+      if (next[name]) address.set(name, next[name]);
+      else address.delete(name);
+    }
+    // replace như lúc mở ngăn: đổi vài ô lọc rồi bấm quay lại thì về trang trước đó, không phải đi qua từng ô.
+    if (address.toString() !== params.toString()) setParams(address, { replace: true });
     tableRegion.current?.scrollTo(0, 0);
   }
 
@@ -253,7 +288,7 @@ function MachineList() {
   }
 
   const markedShown = rows.filter(({ machine_id }) => marked.has(machine_id)).length;
-  const filtered = Boolean(q || filters.group_id || filters.connection || filters.lifecycle);
+  const filtered = Boolean(q) || filterNames.some((name) => name !== "q" && filters[name]);
   const lastUpdated = list.dataUpdatedAt ? new Date(list.dataUpdatedAt).toISOString() : null;
   return <section aria-labelledby="page-heading" onClick={signalActivity} onChangeCapture={signalActivity} onFocus={(event) => {
     const { localName, dataset } = event.target as HTMLElement;
@@ -290,7 +325,7 @@ function MachineList() {
         if (decision === "approve") openMachine(machineID);
         setReview(null);
       }} />}
-    <div hidden={reviewing} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,2fr)_repeat(3,minmax(0,1fr))]">
+    <div hidden={reviewing} className="mt-4 grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,2fr)_minmax(0,1.7fr)_repeat(3,minmax(0,1.2fr))]">
       <FormField id="machine-search" label="Tìm Máy">
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
@@ -298,14 +333,8 @@ function MachineList() {
             onChange={(event) => changeFilters({ ...filters, q: event.target.value })} />
         </div>
       </FormField>
-      <FormField id="machine-group" label="Nhóm">
-        <select id="machine-group" className={selectClass} value={filters.group_id}
-          onChange={(event) => changeFilters({ ...filters, group_id: event.target.value })}>
-          <option value="">Tất cả nhóm</option>
-          {filters.group_id && !groups.has(filters.group_id) && <option value={filters.group_id}>Nhóm đã chọn</option>}
-          {[...groups].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </FormField>
+      <GroupSelect id="machine-group" filterBy="current" value={filters.group_id}
+        onChange={(event) => changeFilters({ ...filters, group_id: event.target.value })} />
       <FormField id="machine-connection" label="Kết nối">
         <select id="machine-connection" className={selectClass} value={filters.connection}
           onChange={(event) => changeFilters({ ...filters, connection: event.target.value })}>
@@ -320,6 +349,21 @@ function MachineList() {
           {currentLifecycles.map((id) => <option key={id} value={id}>{lifecycleLabels[id]}</option>)}
         </select>
       </FormField>
+      <div className="space-y-1">
+        <FormField id="machine-policy" label="Policy">
+          <select id="machine-policy" className={selectClass} value={filters.policy_state}
+            onChange={(event) => changeFilters({ ...filters, policy_state: event.target.value })}>
+            <option value="">Tất cả trạng thái</option>
+            {filters.policy_state && !(filters.policy_state in policyStateLabels) && <option value={filters.policy_state}>{filters.policy_state}</option>}
+            {Object.entries(policyStateLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </FormField>
+        <label className="flex min-h-8 items-center gap-2 text-sm">
+          <input type="checkbox" checked={filters.policy_slow !== ""}
+            onChange={(event) => changeFilters({ ...filters, policy_slow: event.target.checked ? "true" : "" })} />
+          Chỉ Máy chậm
+        </label>
+      </div>
     </div>
     <div hidden={reviewing} className={`mt-4 grid items-start gap-4 ${panelID ? "lg:grid-cols-[minmax(0,1fr)_minmax(21rem,27rem)]" : ""}`}>
       <div className="min-w-0">
@@ -327,7 +371,7 @@ function MachineList() {
         {wantedID !== null && !linkedID && <div className="mb-2"><FormAlert>Mã Máy trên địa chỉ không hợp lệ.</FormAlert></div>}
         {selectionNotice && <p role="status" className="mb-2 text-sm text-muted-foreground">{selectionNotice}</p>}
         <div ref={tableRegion} role="region" aria-label="Danh sách Máy" tabIndex={0} className="max-h-[min(65dvh,42rem)] overflow-auto rounded-lg border border-border bg-card [overflow-anchor:none]">
-          <table className="w-full min-w-[650px] border-separate border-spacing-0 text-left text-sm">
+          <table className="w-full min-w-[920px] border-separate border-spacing-0 text-left text-sm">
             <caption className="sr-only">Danh sách Máy</caption>
             <thead className="sticky top-0 z-1 bg-muted text-muted-foreground">
               {table.getHeaderGroups().map((group) => <tr key={group.id}>

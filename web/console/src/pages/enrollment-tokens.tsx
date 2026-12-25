@@ -1,6 +1,6 @@
-import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
@@ -8,8 +8,10 @@ import { useAuth } from "../auth/auth-provider";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { GroupSelect } from "../groups/group-select";
+import { flattenTree, groupNames } from "../groups/tree";
+import { groupTreeKey, useGroupTree } from "../groups/use-group-tree";
 
-const groupSchema = z.object({ group_id: z.uuid(), name: z.string() });
 const tokenSchema = z.object({
   token_id: z.uuid(),
   group_id: z.uuid(),
@@ -19,10 +21,8 @@ const tokenSchema = z.object({
   status: z.enum(["active", "expired", "exhausted", "revoked"]),
 });
 const cursorSchema = z.string().min(1).nullable();
-const groupsSchema = z.object({ items: z.array(groupSchema), next_cursor: cursorSchema });
 const tokensSchema = z.object({ items: z.array(tokenSchema), next_cursor: cursorSchema });
 const issuedSchema = z.object({ enrollment_token: z.string().regex(/^edrenr_[A-Za-z0-9_-]{43}$/) });
-const groupKey = ["agent-groups"];
 const tokenKey = ["enrollment-tokens"];
 const dateFormat = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" });
 const statusLabels = { active: "Còn hiệu lực", expired: "Hết hạn", exhausted: "Hết lượt", revoked: "Đã thu hồi" };
@@ -50,6 +50,7 @@ function EnrollmentTokens() {
   const [action, setAction] = useState<DialogAction | null>(null);
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState("");
+  const [groupID, setGroupID] = useState(""); // Nhóm đang chọn ở form cấp token.
   const open = action !== null;
 
   useEffect(() => {
@@ -57,21 +58,7 @@ function EnrollmentTokens() {
     else dialog.current?.close();
   }, [open]);
 
-  const groups = useQuery({
-    queryKey: groupKey,
-    queryFn: async ({ signal }) => {
-      const all: z.infer<typeof groupSchema>[] = [];
-      let cursor: string | null = null;
-      // Lấy đủ nhóm để người quản trị có thể chọn cả nhóm nằm ngoài trang đầu.
-      do {
-        const path = cursor ? `/agent-groups?cursor=${encodeURIComponent(cursor)}` as const : "/agent-groups";
-        const page = groupsSchema.parse(await request(path, { signal }));
-        all.push(...page.items);
-        cursor = page.next_cursor;
-      } while (cursor);
-      return all;
-    },
-  });
+  const groups = useGroupTree();
   const tokens = useInfiniteQuery({
     queryKey: tokenKey,
     initialPageParam: "",
@@ -82,11 +69,13 @@ function EnrollmentTokens() {
     getNextPageParam: (page) => page.next_cursor,
   });
   const tokenRows = tokens.data?.pages.flatMap((page) => page.items) ?? [];
-  const groupNames = new Map(groups.data?.map((group) => [group.group_id, group.name]));
+  const groupRows = useMemo(() => flattenTree(groups.data?.groups ?? []), [groups.data]);
+  const names = useMemo(() => groupNames(groups.data), [groups.data]);
 
   // Chuyển hộp thoại từ nút vừa chọn. Bỏ lỗi và bí mật khi đóng.
   function show(next: DialogAction | null) {
     setFormError("");
+    setGroupID("");
     setAction(next);
   }
 
@@ -106,7 +95,7 @@ function EnrollmentTokens() {
           return;
         }
         await request("/agent-groups", { method: "POST", body: { name } });
-        await client.invalidateQueries({ queryKey: groupKey });
+        await client.invalidateQueries({ queryKey: groupTreeKey });
         show(null);
       } else if (action.kind === "issue") {
         const expiresAt = new Date(String(input.get("expires_at")));
@@ -115,7 +104,7 @@ function EnrollmentTokens() {
           return;
         }
         const result = issuedSchema.parse(await request("/enrollment-tokens", { method: "POST", body: {
-          group_id: input.get("group_id"), expires_at: expiresAt.toISOString(), max_uses: Number(input.get("max_uses")),
+          group_id: groupID, expires_at: expiresAt.toISOString(), max_uses: Number(input.get("max_uses")),
         } }));
         show({ kind: "secret", secret: result.enrollment_token });
         void client.invalidateQueries({ queryKey: tokenKey });
@@ -144,16 +133,16 @@ function EnrollmentTokens() {
           void tokens.refetch();
         }}><RefreshCw aria-hidden="true" /> Làm mới</Button>
         <Button variant="outline" onClick={() => show({ kind: "group" })}><Plus aria-hidden="true" /> Tạo nhóm</Button>
-        <Button disabled={!groups.data?.length} onClick={() => show({ kind: "issue" })}><Plus aria-hidden="true" /> Cấp token</Button>
+        <Button disabled={groupRows.length === 0} onClick={() => show({ kind: "issue" })}><Plus aria-hidden="true" /> Cấp token</Button>
       </div>
     </div>
     <section aria-labelledby="enrollment-groups-heading" className="grid gap-2">
       <h2 id="enrollment-groups-heading" className="text-sm font-semibold">Nhóm Máy</h2>
       {groups.isPending && <p role="status" className="text-sm text-muted-foreground">Đang tải nhóm Máy…</p>}
       {groups.isError && <FormAlert>{apiErrorMessage(groups.error)}</FormAlert>}
-      {groups.data?.length === 0 && <p className="text-sm text-muted-foreground">Tạo nhóm Máy để cấp token đăng ký.</p>}
-      {Boolean(groups.data?.length) && <ul className="flex flex-wrap gap-2">
-        {groups.data?.map((group) => <li key={group.group_id} className="max-w-full rounded-md bg-primary/10 px-2.5 py-1 text-sm break-words text-primary">{group.name}</li>)}
+      {groups.data && groupRows.length === 0 && <p className="text-sm text-muted-foreground">Tạo nhóm Máy để cấp token đăng ký.</p>}
+      {groupRows.length > 0 && <ul className="flex flex-wrap gap-2">
+        {groupRows.map(({ node: group }) => <li key={group.group_id} className="max-w-full rounded-md bg-primary/10 px-2.5 py-1 text-sm break-words text-primary">{group.name}</li>)}
       </ul>}
     </section>
     {tokens.isError && <FormAlert>{apiErrorMessage(tokens.error)}</FormAlert>}
@@ -167,7 +156,7 @@ function EnrollmentTokens() {
           {tokenRows.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-muted-foreground">Chưa có token đăng ký.</td></tr>}
           {tokenRows.map((token) => <tr key={token.token_id}>
             <td className="px-4 py-3 font-mono text-xs">{token.token_id}</td>
-            <td className="max-w-56 px-4 py-3 break-words">{groupNames.get(token.group_id) ?? token.group_id}</td>
+            <td className="max-w-56 px-4 py-3 break-words">{names.get(token.group_id) ?? token.group_id}</td>
             <td className="px-4 py-3 tabular-nums">{token.used_count} / {token.max_uses}</td>
             <td className="px-4 py-3 whitespace-nowrap"><time dateTime={token.expires_at}>{dateFormat.format(new Date(token.expires_at))}</time></td>
             <td className="px-4 py-3 whitespace-nowrap">{statusLabels[token.status]}</td>
@@ -190,12 +179,9 @@ function EnrollmentTokens() {
           <Input id="enrollment-group-name" name="name" autoComplete="off" autoFocus required disabled={pending} />
         </FormField>}
         {action.kind === "issue" && <>
-          <FormField id="enrollment-group" label="Nhóm Máy">
-            <select id="enrollment-group" name="group_id" autoFocus required disabled={pending}
-              className="min-h-10 rounded-[7px] border border-input bg-card px-3 text-sm">
-              {groups.data?.map((group) => <option key={group.group_id} value={group.group_id}>{group.name}</option>)}
-            </select>
-          </FormField>
+          {/* Không chọn sẵn nhóm nào: lựa chọn đầu tiên là nhóm gốc, cấp nhầm token vào đó thì Máy mới nằm sai chỗ. */}
+          <GroupSelect id="enrollment-group" label="Nhóm Máy" emptyLabel="Chọn nhóm" autoFocus required disabled={pending}
+            value={groupID} onChange={(event) => setGroupID(event.target.value)} />
           <FormField id="enrollment-max-uses" label="Số lượt">
             <Input id="enrollment-max-uses" name="max_uses" type="number" min={1} max={2147483647} defaultValue={1} required disabled={pending} />
           </FormField>

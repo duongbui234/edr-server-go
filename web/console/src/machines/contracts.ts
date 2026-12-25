@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { policyStateLabels, type GroupRef, type PolicyState } from "../groups/contracts";
 
 export const connectionLabels = {
   awaiting_first_session: "Chờ phiên đầu tiên",
@@ -51,6 +52,7 @@ const certificate = z.object({
   not_after: time,
   revoked_at: time.nullable(),
 });
+const policyState = z.enum(Object.keys(policyStateLabels) as [PolicyState, ...PolicyState[]]);
 const machineSchema = z.object({
   machine_id: z.uuid(),
   identity_status: identity,
@@ -61,12 +63,25 @@ const machineSchema = z.object({
   connection,
   lifecycle,
   last_seen_at: time.nullable(),
+  policy_state: policyState, // Trạng thái áp dụng policy (LLD 9.3 mục 21); từ Đợt 3 là của mục xấu nhất.
+  policy_slow: z.boolean(), // Online quá 5 phút mà vẫn Đang chờ, do server tính bằng giờ của nó.
 });
 
+// Tình trạng một mục policy trên Agent hiện hành.
+const policySectionSchema = z.object({
+  section: z.string(), // scan_schedule; Đợt 3 thêm mục.
+  state: policyState,
+  slow: z.boolean(),
+  failure: z.string().nullable(), // Mã lý do khi Lỗi; câu ở policyFailureText.
+  detail: z.string().nullable(), // Lời của Agent. Chỉ hiện như chữ thường.
+  reported_at: time.nullable(), // null là Agent chưa báo lần nào.
+});
+export type MachinePolicySection = z.infer<typeof policySectionSchema>;
+
+// Phản hồi còn có groups, nhưng Console lấy tên nhóm từ cây nhóm.
 export const machineListSchema = z.object({
   items: z.array(machineSchema),
   next_cursor: z.string().min(1).nullable(),
-  groups: z.array(z.object({ group_id: z.uuid(), name: z.string(), created_at: time })),
 });
 
 // Khi Máy chỉ còn lịch sử, các trường của Agent hiện hành có thể là null.
@@ -74,6 +89,8 @@ export const machineDetailSchema = machineSchema.extend({
   agent_id: machineSchema.shape.agent_id.nullable(),
   connection: connection.nullable(),
   lifecycle: lifecycle.nullable(),
+  policy_state: policyState.nullable(),
+  policy: z.array(policySectionSchema), // Rỗng khi không có Agent hiện hành.
   os_version: z.string(),
   // IP mà Gateway thấy ở đường nối gần nhất của bản cài hiện hành; null khi chưa biết.
   connection_ip: z.string().nullable(),
@@ -139,3 +156,29 @@ export const scanSourceLabels = {
   command: "Lệnh từ Console",
   schedule: "Theo lịch",
 } as const;
+
+// Tên các mục policy.
+export const policySectionLabels: Readonly<Record<string, string>> = { scan_schedule: "Lịch quét" };
+
+const policyFailures: Readonly<Record<string, string>> = {
+  invalid_content: "Agent không hiểu nội dung policy",
+  storage: "Agent không ghi được policy xuống đĩa",
+  engine: "Bộ quét trên Máy từ chối policy",
+  other: "Agent không nêu lý do rõ ràng",
+};
+
+// Lý do Agent không áp được một mục. Mã chưa biết (server mới hơn Console) hiện nguyên để không bị che mất.
+export function policyFailureText(code: string): string {
+  return policyFailures[code] ?? code;
+}
+
+// Nhóm đã đặt lịch đang có hiệu lực. Nhóm ngoài phạm vi thì không có tên để hiện (Đ13).
+export function policySourceText(source: GroupRef | null): string {
+  if (source === null) return "Chưa nhóm nào đặt";
+  return source.outside_scope ? "Một nhóm phía trên ngoài phạm vi của bạn" : source.name ?? source.group_id ?? "Chưa biết";
+}
+
+// Máy sắp đổi trạng thái policy mà không cần ai làm gì thêm, nên trang nên hỏi lại dày. Máy đang tắt thì không.
+export function awaitsPolicy({ connection, policy }: Pick<MachineDetail, "connection" | "policy">): boolean {
+  return connection === "online" && policy.some(({ state }) => state === "pending");
+}

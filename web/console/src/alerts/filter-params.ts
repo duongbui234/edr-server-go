@@ -97,7 +97,7 @@ export function alertFilterSummary(params: URLSearchParams, groups: GroupNames, 
   if (form.sources.length > 0) parts.push(`Nơi phát hiện: ${label(sourceLabels, form.sources)}`);
   if (form.q) parts.push(`Tìm “${form.q}”`);
   if (form.machineID) parts.push(`Máy ${machine || form.machineID}`);
-  if (form.groupID) parts.push(`Nhóm ${groups.get(form.groupID) ?? form.groupID}`);
+  if (form.groupID) parts.push(`Nhóm ${groups.get(form.groupID) ?? form.groupID} và nhóm con`);
   if (form.ruleID) parts.push(`Luật ${form.ruleID}`);
   const from = params.get("from"), to = params.get("to");
   if (from || to) {

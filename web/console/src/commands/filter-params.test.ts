@@ -31,6 +31,6 @@ describe("bộ lọc của trang Lệnh", () => {
   it("nói đang lọc gì, kể cả giá trị lạ trên địa chỉ", () => {
     expect(commandFilterSummary(new URLSearchParams(), new Map(), "")).toEqual([]);
     const params = new URLSearchParams({ group_id: group, states: "failed,la", batch_id: batch });
-    expect(commandFilterSummary(params, new Map([[group, "Kế toán"]]), "")).toEqual(["Nhóm Kế toán", "Lỗi, la", `Đợt ${batch}`]);
+    expect(commandFilterSummary(params, new Map([[group, "Kế toán"]]), "")).toEqual(["Nhóm Kế toán và nhóm con", "Lỗi, la", `Đợt ${batch}`]);
   });
 });

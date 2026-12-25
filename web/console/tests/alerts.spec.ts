@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Alert, AlertDetail } from "../src/alerts/contracts";
+import { deletedGroup, groupNode, rootGroup, serveTree } from "./groups";
 
 const agentID = "7dcff4ce-88bf-463e-8482-e9bf56ed7af1";
 const groupID = "e0b8d3dd-70af-43d1-a947-2e649ff431fa";
@@ -44,9 +45,11 @@ function detail(item: Alert, edit: Partial<AlertDetail> = {}): AlertDetail {
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
 
-// Dựng phiên của vai trò role và tên nhóm. Trả bộ đếm số lần console báo người dùng có thao tác.
+const tree = [rootGroup, groupNode(groupID, "Kế toán"), groupNode("5b0c2f6e-9d1a-4c37-8a54-3e7f1b2d6c90", "Kế toán kho", groupID)];
+
+// Dựng phiên của vai trò role và cây nhóm. Trả bộ đếm số lần console báo người dùng có thao tác, kèm cây nhóm đang phục vụ.
 async function authenticate(page: Page, role = "read_only") {
-  const activity = { count: 0 };
+  const activity = { count: 0, groups: await serveTree(page, tree, [deletedGroup]) };
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
     user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role,
     password_change_required: false, csrf_token: "a".repeat(43),
@@ -56,9 +59,7 @@ async function authenticate(page: Page, role = "read_only") {
     activity.count++;
     return route.fulfill({ status: 204 });
   });
-  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: {
-    items: [], next_cursor: null, groups: [{ group_id: groupID, name: "Kế toán", created_at: now }],
-  } }));
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
   await page.route("**/api/v1/alerts/summary", (route) => route.fulfill({ json: { still_active: 0, tallies: [] } }));
   return activity;
 }
@@ -369,14 +370,14 @@ test("lọc và tìm: địa chỉ và API cùng bộ lọc, giữ qua lật tra
   await form.getByRole("checkbox", { name: "Cao" }).check();
   await form.getByRole("checkbox", { name: "Nghiêm trọng" }).check();
   await form.getByRole("checkbox", { name: "IoC" }).check();
-  await form.getByLabel("Nhóm").selectOption({ label: "Kế toán" });
+  await form.getByLabel("Nhóm").selectOption(groupID);
   await form.getByLabel("Tìm cảnh báo").fill("  certutil ");
   await form.getByLabel("Tìm cảnh báo").press("Enter");
 
   const chosen = { severity: "4,5", source: "ioc", group_id: groupID, q: "certutil" };
   await expect.poll(last).toEqual({ ...chosen, status: "new,in_progress" });
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(chosen);
-  await expect(page.getByText("Đang lọc:")).toContainText("Chưa đóng (Mới và Đang xử lý) · Mức Cao, Nghiêm trọng · Nơi phát hiện: IoC · Tìm “certutil” · Nhóm Kế toán");
+  await expect(page.getByText("Đang lọc:")).toContainText("Chưa đóng (Mới và Đang xử lý) · Mức Cao, Nghiêm trọng · Nơi phát hiện: IoC · Tìm “certutil” · Nhóm Kế toán và nhóm con");
   await expect(page.getByRole("region", { name: "Danh sách cảnh báo" })).toBeFocused();
 
   // Trang sau, chi tiết rồi quay lại đều giữ bộ lọc.
@@ -419,15 +420,15 @@ test("lọc theo Máy và giờ, và báo ô sai mà không gửi đi", async ({
   const machineID = "c0c9a2f6-5b0e-4a55-9d1a-1d3b8a0f9e21";
   const machine = {
     machine_id: machineID, identity_status: "verified", agent_id: agentID, group_id: groupID, hostname: "KT-07",
-    connection: "online", lifecycle: "active", agent_version: "1.0.0", last_seen_at: now,
+    connection: "online", lifecycle: "active", agent_version: "1.0.0", last_seen_at: now, policy_state: "applied", policy_slow: false,
   };
-  // Đăng ký sau authenticate nên hai tuyến này được xét trước tuyến trả tên nhóm.
+  // Đăng ký sau authenticate nên hai tuyến này được xét trước danh sách Máy rỗng.
   await page.route(/\/api\/v1\/machines\?q=/, (route) => route.fulfill({ json: {
-    items: [machine], next_cursor: null, groups: [{ group_id: groupID, name: "Kế toán", created_at: now }],
+    items: [machine], next_cursor: null,
   } }));
   await page.route(`**/api/v1/machines/${machineID}`, (route) => route.fulfill({ json: {
     ...machine, os_version: "Windows 11", session_opened_at: now, certificate: null, uninstall_secret_status: null, supports_scan: false, last_scan: null,
-    installations: [], connection_ip: null,
+    installations: [], connection_ip: null, policy: [],
   } }));
   const queries = await serveList(page, () => ({ items: [], next_cursor: null }));
   const form = page.getByRole("form", { name: "Bộ lọc cảnh báo" });
@@ -467,6 +468,52 @@ test("lọc theo Máy và giờ, và báo ô sai mà không gửi đi", async ({
   await expect(page.getByRole("alert")).toContainText("Hãy đặt lại bộ lọc.");
   await form.getByRole("button", { name: "Đặt lại" }).click();
   await expect(rows(page)).toHaveCount(1);
+});
+
+// LLD 9.3 mục 23.4 và 26: theo nhóm lúc nhận, gồm nhóm con, nên chọn được cả nhóm đã xoá.
+test("lọc theo nhóm lúc nhận: chọn được nhóm cha và nhóm đã xoá, tên nhóm đã xoá có đuôi", async ({ page }) => {
+  await authenticate(page);
+  const old = alert(1, { entity_fields: ["edr.group_id"], entity_value: deletedGroup.group_id });
+  const queries = await serveList(page, () => ({ items: [old], next_cursor: null }));
+  await page.goto("/alerts");
+  const group = page.getByRole("form", { name: "Bộ lọc cảnh báo" }).getByLabel("Nhóm");
+  await expect(group).toHaveAccessibleDescription("Theo nhóm lúc nhận, gồm nhóm con");
+  expect((await group.getByRole("option").allInnerTexts()).map((text) => text.trim()))
+    .toEqual(["Tất cả nhóm", "Toàn tổ chức", "Kế toán", "Kế toán kho", "Kho cũ (đã xoá)"]);
+  await expect(group.locator('optgroup[label="Nhóm đã xoá"] option')).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("Kho cũ (đã xoá)"); // Thực thể của cảnh báo là nhóm đã xoá.
+
+  await group.selectOption(deletedGroup.group_id);
+  await page.getByRole("button", { name: "Áp dụng" }).click();
+  await expect.poll(() => queries.at(-1)!.get("group_id")).toBe(deletedGroup.group_id);
+  await expect(page.getByText("Đang lọc:")).toContainText("Nhóm Kho cũ (đã xoá) và nhóm con");
+  await group.selectOption(groupID);
+  await page.getByRole("button", { name: "Áp dụng" }).click();
+  await expect.poll(() => queries.at(-1)!.get("group_id")).toBe(groupID);
+});
+
+// LLD 9.3 mục 27.2: Agent Management dừng thì không bung được cây. Không nói rõ thì người trực tưởng kho cảnh báo hỏng.
+test("lọc theo nhóm mà không đọc được cây nhóm thì nói rõ; bỏ lọc thì trang vẫn chạy", async ({ page }) => {
+  const { groups } = await authenticate(page);
+  let outage = "cây";
+  await page.route(/\/api\/v1\/alerts(?:\?|$)/, (route) => {
+    const filtered = new URL(route.request().url()).searchParams.has("group_id");
+    return filtered || outage === "kho" ? route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } })
+      : route.fulfill({ json: { items: [alert(1)], next_cursor: null } });
+  });
+  const region = page.getByRole("region", { name: "Danh sách cảnh báo" });
+  groups.tree = null;
+  await page.goto(`/alerts?group_id=${groupID}`);
+  await expect(region.getByRole("alert")).toHaveText("Chưa đọc được cây nhóm nên chưa lọc được theo nhóm. Hãy thử lại, hoặc bỏ lọc theo nhóm để xem tiếp.");
+  await page.getByRole("form", { name: "Bộ lọc cảnh báo" }).getByRole("button", { name: "Đặt lại" }).click();
+  await expect(rows(page)).toHaveCount(1);
+
+  // Cây đọc được nghĩa là lỗi ở chỗ khác: không đổ cho cây nhóm.
+  groups.tree = { groups: tree, deleted: [] };
+  outage = "kho";
+  await page.goto(`/alerts?group_id=${groupID}`);
+  await expect(region.getByRole("alert")).toContainText("Chưa đọc được cảnh báo.");
+  await expect(page.getByText(/cây nhóm/)).toHaveCount(0);
 });
 
 // Một sự kiện mẫu thứ n trong hồ sơ và dòng tương ứng của tuyến đọc nội dung.

@@ -1,10 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { GroupPolicy } from "../src/groups/contracts";
 import type { Machine, MachineDetail } from "../src/machines/contracts";
+import { deletedGroup, groupNode, rootGroup, serveTree } from "./groups";
 
 const created = "2026-12-19T01:00:00Z";
 const accounting = { group_id: "e0b8d3dd-70af-43d1-a947-2e649ff431fa", name: "Kế toán", created_at: created };
 const engineering = { ...accounting, group_id: "a6e63087-2cf8-4254-9861-e2d80541f8dc", name: "Kỹ thuật" };
 const groups = [accounting, engineering];
+const warehouse = groupNode("5b0c2f6e-9d1a-4c37-8a54-3e7f1b2d6c90", "Kế toán kho", accounting.group_id);
+const tree = [rootGroup, groupNode(accounting.group_id, accounting.name), warehouse, groupNode(engineering.group_id, engineering.name)];
 const first: Machine = {
   machine_id: "a7fc72bc-b9eb-42f1-85f5-b8d532b2549a",
   identity_status: "legacy_missing_guid",
@@ -15,6 +19,8 @@ const first: Machine = {
   connection: "awaiting_first_session",
   lifecycle: "active",
   last_seen_at: null,
+  policy_state: "applied",
+  policy_slow: false,
 };
 const second: Machine = {
   ...first,
@@ -58,6 +64,7 @@ function detail(machine: Machine, serial_hex: string): MachineDetail {
     uninstall_secret_status: "pending_confirmation",
     supports_scan: true,
     last_scan: null,
+    policy: [{ section: "scan_schedule", state: machine.policy_state, slow: machine.policy_slow, failure: null, detail: null, reported_at: created }],
     installations: [installation, {
       ...installation,
       agent_id: oldAgent,
@@ -71,7 +78,15 @@ function detail(machine: Machine, serial_hex: string): MachineDetail {
   };
 }
 
+// Lịch đang có hiệu lực ở một nhóm như GET /agent-groups/{group_id}/policy trả.
+const groupPolicy = (effective: Partial<GroupPolicy["effective"]> = {}): GroupPolicy => ({
+  version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null, ...effective },
+  saved_at: null, saved_by_name: null,
+});
+const weekdays = { mode: "quick" as const, days: [1, 2, 3, 4, 5], time: "12:30" };
+
 // Cookie và phiên do bài xác thực kiểm. Ở đây chỉ dựng phiên với vai trò cần đọc Máy.
+// Trả cây nhóm đang phục vụ, để bài kiểm đổi nó.
 async function authenticate(page: Page, role: "administrator" | "soc_analyst" | "read_only") {
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
     user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a",
@@ -85,6 +100,8 @@ async function authenticate(page: Page, role: "administrator" | "soc_analyst" | 
   await page.route("**/api/v1/machines/*/installations/*/last-ingest", (route) => route.fulfill({ json: { last_ingest_at: null } }));
   // Lịch sử lệnh của ngăn Máy; commands.spec.ts kiểm phần này.
   await page.route("**/api/v1/commands?*", (route) => route.fulfill({ json: { items: [], next_cursor: null } }));
+  await page.route("**/api/v1/agent-groups/*/policy", (route) => route.fulfill({ json: groupPolicy() }));
+  return serveTree(page, tree, [deletedGroup]);
 }
 
 test("bản cài cũ vẫn hiện hồ sơ và khoảng thiếu khi kho gặp lỗi", async ({ page }) => {
@@ -134,7 +151,7 @@ test("lần ghi kho cuối không tải lại theo nhịp, chỉ khi bấm Làm 
   await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [first, second], groups, next_cursor: null } }));
   await page.route(`**/api/v1/machines/${first.machine_id}`, (route) => {
     details++;
-    return route.fulfill({ json: detail(first, "1a2b") });
+    return route.fulfill({ json: detail(first, `aa0${details}`) });
   });
   await page.route(`**/api/v1/machines/${first.machine_id}/installations/*/last-ingest`, (route) => {
     ingests++;
@@ -146,10 +163,11 @@ test("lần ghi kho cuối không tải lại theo nhịp, chỉ khi bấm Làm 
   const panel = page.getByRole("dialog", { name: "KT-05" });
   await expect(panel.getByText("Lần ghi kho cuối", { exact: true })).toBeVisible();
   await expect.poll(() => ingests).toBe(1);
+  // Đợi lượt đọc hiện ra rồi mới tua tiếp: nhịp sau tới khi lượt trước còn dở thì trang bỏ qua nhịp đó.
   await page.clock.fastForward(30_000);
-  await expect.poll(() => details).toBe(2);
+  await expect(panel.getByText("aa02").first()).toBeVisible();
   await page.clock.fastForward(30_000);
-  await expect.poll(() => details).toBe(3);
+  await expect(panel.getByText("aa03").first()).toBeVisible();
   expect(ingests).toBe(1);
   await page.getByRole("button", { name: "Làm mới", exact: true }).click();
   await expect.poll(() => ingests).toBe(2);
@@ -319,7 +337,7 @@ test("bộ lọc và cursor đi qua REST, kết quả muộn không ghi đè, c�
   const panel = page.getByRole("dialog", { name: "KT-05" });
   await expect(panel.getByRole("alert")).toContainText("không có quyền");
   await expect(panel.getByText(first.agent_id, { exact: true })).toHaveCount(0);
-  await expect(page).toHaveURL("/machines");
+  await expect(page).toHaveURL(`/machines?group_id=${accounting.group_id}`); // Mở ngăn không đổi địa chỉ.
   await panel.getByRole("button", { name: "Đóng chi tiết Máy" }).click();
   await expect(firstRow).toBeFocused();
 
@@ -328,6 +346,7 @@ test("bộ lọc và cursor đi qua REST, kết quả muộn không ghi đè, c�
   expect(requestLog.at(-1)?.has("cursor")).toBe(false);
   await page.getByRole("button", { name: "Xoá bộ lọc" }).click();
   await expect(search).toHaveValue("");
+  await expect(page).toHaveURL("/machines");
 });
 
 test("ngăn phủ trên màn hình hẹp giữ và trả tiêu điểm khi đóng bằng Escape hoặc nút", async ({ page }) => {
@@ -387,6 +406,7 @@ test("tải lại theo nhịp và khi tab hiện, giữ Máy đang xem và giờ
   await page.clock.install({ time: new Date(created) });
   await page.setViewportSize({ width: 1440, height: 800 });
   await authenticate(page, "soc_analyst");
+  await serveTree(page, tree.slice(1)); // Người xem chỉ được cấp các nhóm dưới nhóm gốc.
   const calls: string[] = [];
   const problem = { code: "SERVICE_UNAVAILABLE", message: "Fixture", request_id: "fixture" };
   let current = first;
@@ -520,7 +540,7 @@ test("tải lại theo nhịp và khi tab hiện, giữ Máy đang xem và giờ
   await expect(timestamp).not.toHaveAttribute("datetime", successfulTime!);
   expect(calls[0]).toBe("activity");
   expect(calls.slice(1).sort()).toEqual(["detail", listCall]);
-  await expect(page).toHaveURL("/machines");
+  await expect(page).toHaveURL(`/machines?group_id=${accounting.group_id}`);
   await expect(row).toHaveAttribute("aria-expanded", "true");
   await expect(refresh).toBeFocused();
   await expect(search).toHaveValue("KT");
@@ -795,9 +815,9 @@ function pendingRequest(previous: Machine, incomingVersion: string) {
 }
 
 // Ticket 15 việc 4 và 7, ticket 20 việc 3: bảng mặc định toàn chiều rộng với sáu
-// cột, kết nối và vòng đời là hai nhãn chữ riêng; ngăn có năm mục với nhóm, phiên
+// cột (LLD 9.3 mục 26 thêm cột Policy), kết nối và vòng đời là hai nhãn chữ riêng; ngăn có năm mục với nhóm, phiên
 // bản, hạn chứng chỉ, và giờ mở phiên tách khỏi lần thấy cuối.
-test("bảng mặc định có sáu cột và ô chọn, ngăn chi tiết có mục thu thập và giờ mở phiên tách khỏi lần thấy cuối", async ({ page }) => {
+test("bảng mặc định có bảy cột và ô chọn, ngăn chi tiết có mục thu thập và giờ mở phiên tách khỏi lần thấy cuối", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
   // SOC Analyst không có nút thu hồi, nên mục Danh tính chỉ có một bộ nhãn chứng chỉ.
   await authenticate(page, "soc_analyst");
@@ -817,21 +837,21 @@ test("bảng mặc định có sáu cột và ô chọn, ngăn chi tiết có m�
   const region = page.getByRole("region", { name: "Danh sách Máy" });
   const panel = page.getByRole("dialog", { name: "KT-05" });
   // Cột đầu là ô chọn Máy để quét, không có chữ.
-  await expect(region.getByRole("columnheader")).toHaveText(["", "Tên Máy", "Nhóm", "Kết nối", "Vòng đời Agent", "Phiên bản", "Lần thấy cuối"]);
+  await expect(region.getByRole("columnheader")).toHaveText(["", "Tên Máy", "Nhóm", "Kết nối", "Policy", "Vòng đời Agent", "Phiên bản", "Lần thấy cuối"]);
   const seenRow = region.getByRole("row").filter({ has: page.getByRole("button", { name: `KT-05 · ID Máy ${seen.machine_id}` }) });
   const lostRow = region.getByRole("row").filter({ has: page.getByRole("button", { name: `KT-06 · ID Máy ${lost.machine_id}` }) });
-  await expect(seenRow.getByRole("cell")).toHaveText(["", /^KT-05/, "Kế toán", "Online", "Đang hoạt động", "1.2.0", shownTime(seen.last_seen_at!)]);
-  await expect(lostRow.getByRole("cell")).toHaveText(["", /^KT-06/, "Kỹ thuật", "Offline", "Mất liên lạc lâu", "1.2.1", shownTime(lost.last_seen_at!)]);
+  await expect(seenRow.getByRole("cell")).toHaveText(["", /^KT-05/, "Kế toán", "Online", "Đã áp dụng", "Đang hoạt động", "1.2.0", shownTime(seen.last_seen_at!)]);
+  await expect(lostRow.getByRole("cell")).toHaveText(["", /^KT-06/, "Kỹ thuật", "Offline", "Đã áp dụng", "Mất liên lạc lâu", "1.2.1", shownTime(lost.last_seen_at!)]);
   // Chưa chọn Máy thì không có ngăn và bảng chiếm đủ chiều rộng của thanh điều hướng trang.
   await expect(panel).toHaveCount(0);
   const fullWidth = (await page.getByRole("navigation", { name: "Trang Máy" }).boundingBox())!.width;
   expect(Math.abs((await region.boundingBox())!.width - fullWidth)).toBeLessThanOrEqual(1);
 
   await seenRow.getByRole("button").click();
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Lần quét gần nhất", "Lịch sử lệnh", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Tổng quan", "Kết nối", "Policy", "Lần quét gần nhất", "Lịch sử lệnh", "Thu thập sự kiện", "Danh tính", "Lịch sử bản cài", "Trạng thái mã gỡ"]);
   const overview = detailSection(panel, "Tổng quan");
   await expect(fieldValue(overview, "Tên Máy")).toHaveText("KT-05");
-  // Tên nhóm lấy từ trang danh sách, không hiện UUID thô.
+  // Tên nhóm lấy từ cây nhóm, không hiện UUID thô.
   await expect(fieldValue(overview, "Nhóm")).toHaveText("Kế toán");
   await expect(fieldValue(overview, "Hệ điều hành")).toHaveText("Windows 11 Pro");
   await expect(fieldValue(overview, "Phiên bản Agent")).toHaveText("1.2.0");
@@ -1147,7 +1167,7 @@ test("machine_id sai dạng trên địa chỉ không gọi API chi tiết", asy
   await page.goto("/machines?machine_id=..%2Fusers");
   await expect(page.getByRole("alert")).toHaveText("Mã Máy trên địa chỉ không hợp lệ.");
   await expect(page.getByRole("button", { name: `KT-05 · ID Máy ${first.machine_id}` })).toBeVisible();
-  expect(new Set(calls)).toEqual(new Set(["/api/v1/auth/session", "/api/v1/machines"]));
+  expect(new Set(calls)).toEqual(new Set(["/api/v1/auth/session", "/api/v1/machines", "/api/v1/agent-groups/tree"]));
 });
 
 test("ngăn chi tiết hiện lần quét gần nhất và dẫn tới lệnh đã gây ra nó", async ({ page }) => {
@@ -1171,4 +1191,188 @@ test("ngăn chi tiết hiện lần quét gần nhất và dẫn tới lệnh đ
   const byOldAgent = await open();
   await expect(byOldAgent).toContainText("Agent không báo nguồn");
   await expect(byOldAgent.getByRole("link")).toHaveCount(0);
+  lastScan = { finished_at: created, num_files: 48213, num_detections: 0, source: "schedule", command_id: null };
+  await expect(await open()).toContainText("Theo lịch");
+});
+
+const machineRegion = (page: Page) => page.getByRole("region", { name: "Danh sách Máy" });
+const groupBox = (page: Page) => page.getByLabel("Nhóm", { exact: true });
+// Máy thứ n của các bài về policy và chuyển nhóm.
+const numbered = (n: number, change: Partial<Machine> = {}): Machine => ({
+  ...first, identity_status: "verified", hostname: `KT-${String(n).padStart(3, "0")}`, connection: "online", last_seen_at: created,
+  machine_id: `5d2f8b34-7c1a-4e96-b0d3-${String(n).padStart(12, "0")}`, agent_id: `0b9e6c1e-52a0-4c58-8a53-${String(n).padStart(12, "0")}`, ...change,
+});
+
+// LLD 9.3 mục 26: ô chọn nhóm hiện theo cây, chọn nhóm cha là gồm nhóm con, theo nhóm hiện tại của Máy.
+test("lọc theo nhóm cha bằng ô chọn dạng cây; nhóm nằm trên địa chỉ", async ({ page }) => {
+  await authenticate(page, "read_only");
+  const queries: string[] = [];
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => {
+    queries.push(new URL(route.request().url()).search);
+    return route.fulfill({ json: { items: [numbered(1), numbered(2, { group_id: warehouse.group_id })], next_cursor: null } });
+  });
+  await page.goto("/machines");
+  await expect(groupBox(page)).toHaveAccessibleDescription("Theo nhóm hiện tại của Máy, gồm nhóm con");
+  const options = groupBox(page).getByRole("option");
+  await expect(options).toHaveCount(5); // Không có phần Nhóm đã xoá: Máy không nằm trong nhóm đã xoá.
+  // Thụt lề theo tầng. Trình đọc màn hình không đọc phần thụt, nên tên lựa chọn nói nhóm cha.
+  expect(await options.evaluateAll((nodes) => nodes.map((node) => node.textContent))).toEqual([
+    "Tất cả nhóm", "Toàn tổ chức", "\u2003Kế toán", "\u2003\u2003Kế toán kho", "\u2003Kỹ thuật",
+  ]);
+  await expect(groupBox(page).getByRole("option", { name: "Kế toán kho, thuộc Kế toán" })).toHaveCount(1);
+
+  // Bàn phím: gõ chữ đầu để nhảy tới nhóm dù tên bị thụt, và phím mũi tên đi theo thứ tự cây.
+  await groupBox(page).focus();
+  await page.keyboard.press("k");
+  await expect(groupBox(page)).toHaveValue(accounting.group_id);
+  await page.keyboard.press("ArrowDown");
+  await expect(groupBox(page)).toHaveValue(warehouse.group_id);
+  await page.keyboard.press("ArrowUp");
+  await expect(groupBox(page)).toHaveValue(accounting.group_id);
+  await expect(page).toHaveURL(`/machines?group_id=${accounting.group_id}`);
+  // Chỉ gửi nhóm đã chọn, server tự bung cây.
+  await expect.poll(() => queries.at(-1)).toBe(`?group_id=${accounting.group_id}`);
+  await expect(machineRegion(page).getByRole("cell", { name: "Kế toán kho", exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(groupBox(page)).toHaveValue(accounting.group_id);
+  await expect.poll(() => queries.at(-1)).toBe(`?group_id=${accounting.group_id}`);
+});
+
+test("không đọc được cây nhóm thì nói rõ, bảng hiện ID và thử lại được", async ({ page }) => {
+  const groupTree = await authenticate(page, "read_only");
+  groupTree.tree = null;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [numbered(1)], next_cursor: null } }));
+  await page.goto(`/machines?group_id=${deletedGroup.group_id}`);
+  await expect(groupBox(page)).toHaveAccessibleDescription(/Chưa đọc được cây nhóm\./);
+  await expect(machineRegion(page).getByRole("cell", { name: accounting.group_id })).toBeVisible();
+  await expect(groupBox(page)).toHaveValue(deletedGroup.group_id);
+
+  groupTree.tree = { groups: tree, deleted: [deletedGroup] };
+  await page.getByRole("button", { name: "Thử lại cây nhóm" }).click();
+  await expect(machineRegion(page).getByRole("cell", { name: "Kế toán", exact: true })).toBeVisible();
+  await expect(groupBox(page)).not.toHaveAccessibleDescription(/Chưa đọc được/);
+  // Địa chỉ trỏ tới nhóm đã xoá: ô vẫn nói đang lọc nhóm nào.
+  await expect(groupBox(page).getByRole("option", { name: "Kho cũ (đã xoá)" })).toHaveCount(1);
+});
+
+test("Máy vừa vào một nhóm mới tạo thì cột Nhóm có tên mà không cần bấm Làm mới", async ({ page }) => {
+  await page.clock.install({ time: new Date(created) });
+  const groupTree = await authenticate(page, "read_only");
+  let machine = numbered(1);
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [machine], next_cursor: null } }));
+  await page.goto("/machines");
+  await expect(machineRegion(page).getByRole("cell", { name: "Kế toán", exact: true })).toBeVisible();
+  const added = groupNode("0e6b2a7d-4c1f-4b8e-9d35-7a2c6f1e8b40", "Chi nhánh Huế");
+  groupTree.tree = { groups: [...tree, added], deleted: [] };
+  machine = { ...machine, group_id: added.group_id };
+  await page.clock.fastForward(30_000);
+  await expect(machineRegion(page).getByRole("cell", { name: "Chi nhánh Huế" })).toBeVisible();
+});
+
+// LLD 9.3 mục 21: bốn trạng thái, thêm "chậm" khi server đánh dấu.
+test("cột Policy có chữ và icon riêng cho từng trạng thái, thêm Chậm khi cần", async ({ page }) => {
+  await authenticate(page, "read_only");
+  const states = ["applied", "pending", "failed", "unsupported"] as const;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { next_cursor: null, items: [
+    ...states.map((policy_state, index) => numbered(index, { policy_state })), numbered(4, { policy_state: "pending", policy_slow: true }),
+  ] } }));
+  await page.goto("/machines");
+  const cells = machineRegion(page).locator("tbody tr").locator("td:nth-child(4)");
+  await expect(cells).toHaveText(["Đã áp dụng", "Đang chờ", "Lỗi", "Agent chưa hỗ trợ", "Đang chờChậm"]);
+  const icons = await cells.locator("svg").evaluateAll((nodes) => nodes.map((node) => [node.innerHTML, node.getAttribute("aria-hidden")].join()));
+  expect(new Set(icons).size).toBe(5); // Bốn trạng thái và dấu chậm; dòng cuối lặp lại icon Đang chờ.
+  expect(icons.every((icon) => icon.endsWith("true"))).toBe(true);
+});
+
+// Trang Nhóm dẫn sang đây bằng địa chỉ có nhóm và trạng thái (LLD 9.3 mục 26).
+test("lọc theo trạng thái policy và Máy chậm: địa chỉ và API cùng bộ lọc, kết hợp được với các ô khác", async ({ page }) => {
+  await authenticate(page, "administrator");
+  const queries: string[] = [];
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => {
+    queries.push(new URL(route.request().url()).search);
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+  await page.goto(`/machines?group_id=${accounting.group_id}&policy_state=failed`);
+  const state = page.getByLabel("Policy", { exact: true });
+  const slow = page.getByRole("checkbox", { name: "Chỉ Máy chậm" });
+  await expect(state).toHaveValue("failed");
+  await expect(slow).not.toBeChecked();
+  await expect(page.getByRole("status")).toHaveText("Không tìm thấy Máy phù hợp.");
+  expect(queries).toEqual([`?group_id=${accounting.group_id}&policy_state=failed`]);
+  expect(await state.locator("option").allInnerTexts()).toEqual(["Tất cả trạng thái", "Đã áp dụng", "Đang chờ", "Lỗi", "Agent chưa hỗ trợ"]);
+
+  await state.selectOption("pending");
+  await slow.focus();
+  await page.keyboard.press("Space");
+  await page.getByLabel("Kết nối", { exact: true }).selectOption("online");
+  await expect.poll(() => queries.at(-1)).toBe(`?group_id=${accounting.group_id}&connection=online&policy_state=pending&policy_slow=true`);
+  await expect(page).toHaveURL(`/machines?group_id=${accounting.group_id}&policy_state=pending&policy_slow=true`);
+  await page.reload();
+  await expect(slow).toBeChecked();
+  await expect.poll(() => queries.at(-1)).toBe(`?group_id=${accounting.group_id}&policy_state=pending&policy_slow=true`);
+
+  await page.getByRole("button", { name: "Xoá bộ lọc" }).click();
+  await expect(page).toHaveURL("/machines");
+  await expect(slow).not.toBeChecked();
+  await expect(state).toHaveValue("");
+  await expect.poll(() => queries.at(-1)).toBe("");
+});
+
+test("ngăn chi tiết có phần Policy: lịch có hiệu lực, nhóm nguồn, trạng thái, giờ báo cáo và lời Agent là chữ thường", async ({ page }) => {
+  await authenticate(page, "read_only");
+  const machine = numbered(1, { policy_state: "failed", group_id: warehouse.group_id });
+  const injected = "<img src=x onerror=alert(1)>\nHết chỗ trống";
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [machine], next_cursor: null } }));
+  await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: { ...detail(machine, "1a2b"), policy: [
+    { section: "scan_schedule", state: "failed", slow: false, failure: "storage", detail: injected, reported_at: created },
+  ] } }));
+  let policyDown = true;
+  const asked: string[] = [];
+  const effective = { value: weekdays, source: { group_id: accounting.group_id, name: "Kế toán", outside_scope: false } };
+  let policy = groupPolicy(effective);
+  await page.route("**/api/v1/agent-groups/*/policy", (route) => {
+    asked.push(new URL(route.request().url()).pathname);
+    return policyDown ? route.fulfill({ status: 503, json: { code: "TEMPORARILY_UNAVAILABLE" } }) : route.fulfill({ json: policy });
+  });
+
+  await page.goto(`/machines?machine_id=${machine.machine_id}`);
+  const section = detailSection(page.getByRole("dialog", { name: "KT-001" }), "Policy");
+  // Không đọc được lịch thì vẫn thấy tình trạng của Máy.
+  await expect(section.getByRole("alert")).toContainText("Chưa đọc được lịch của nhóm.");
+  await expect(fieldValue(section, "Trạng thái")).toHaveText("Lỗi");
+  policyDown = false;
+  await section.getByRole("button", { name: "Thử lại lịch của nhóm" }).click();
+  await expect(fieldValue(section, "Lịch quét có hiệu lực")).toHaveText("Quét nhanh, thứ Hai–thứ Sáu, 12:30, theo giờ của Máy");
+  await expect(fieldValue(section, "Nguồn")).toHaveText("Kế toán");
+  await expect(fieldValue(section, "Agent báo lúc")).toHaveText(shownTime(created));
+  expect(new Set(asked)).toEqual(new Set([`/api/v1/agent-groups/${warehouse.group_id}/policy`]));
+  await expect(section).toContainText("Lý do: Agent không ghi được policy xuống đĩa. Agent vẫn dùng bản trước đó.");
+  await expect(section.getByText("Hết chỗ trống")).toContainText("<img src=x onerror=alert(1)>");
+  await expect(section.locator("img")).toHaveCount(0);
+
+  // Đ13: nhóm nguồn ngoài phạm vi không lộ tên nhưng lịch vẫn hiện.
+  policy = groupPolicy({ value: { mode: "off" }, source: { group_id: null, name: null, outside_scope: true } });
+  await page.getByRole("button", { name: "Làm mới", exact: true }).click();
+  await expect(fieldValue(section, "Lịch quét có hiệu lực")).toHaveText("Không quét theo lịch");
+  await expect(fieldValue(section, "Nguồn")).toHaveText("Một nhóm phía trên ngoài phạm vi của bạn");
+});
+
+// LLD 9.3 mục 26 "Tự làm mới": 3 giây trong 2 phút đầu khi còn đang chờ, rồi 30 giây.
+test("ngăn chi tiết hỏi lại dày khi Máy online đang chờ policy, áp xong thì về nhịp 30 giây", async ({ page }) => {
+  await page.clock.install({ time: new Date(created) });
+  await authenticate(page, "read_only");
+  let machine = numbered(1, { policy_state: "pending" });
+  let reads = 0;
+  await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [machine], next_cursor: null } }));
+  await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => { reads++; return route.fulfill({ json: detail(machine, "1a2b") }); });
+  await page.goto(`/machines?machine_id=${machine.machine_id}`);
+  const state = fieldValue(detailSection(page.getByRole("dialog", { name: "KT-001" }), "Policy"), "Trạng thái");
+  await expect(state).toHaveText("Đang chờ");
+  machine = { ...machine, policy_state: "applied" };
+  await page.clock.runFor(3_000);
+  await expect(state).toHaveText("Đã áp dụng");
+  expect(reads).toBe(2);
+  await page.clock.runFor(27_000);
+  expect(reads).toBe(2);
 });

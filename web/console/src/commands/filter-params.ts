@@ -64,7 +64,7 @@ export function commandFilterSummary(params: URLSearchParams, groups: GroupNames
   const labels: Readonly<Record<string, string>> = stateLabels;
   const parts: string[] = [];
   if (form.machineID) parts.push(`Máy ${machine || form.machineID}`);
-  if (form.groupID) parts.push(`Nhóm ${groups.get(form.groupID) ?? form.groupID}`);
+  if (form.groupID) parts.push(`Nhóm ${groups.get(form.groupID) ?? form.groupID} và nhóm con`);
   if (form.states.length > 0) parts.push(form.states.map((state) => labels[state] ?? state).join(", "));
   if (form.author) parts.push(`Người tạo ${form.author}`);
   const from = params.get("created_from"), to = params.get("created_to");
