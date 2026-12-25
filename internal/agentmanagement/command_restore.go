@@ -91,18 +91,20 @@ func commandRestoredCommand(ctx context.Context, args []string, stdout io.Writer
 // Trả các lệnh theo thứ tự tạo; lỗi thì giao dịch đã huỷ.
 func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Event, now time.Time) ([]restoredCommand, error) {
 	action, reason := contract.AuditCommandCancel, contract.CommandReasonDatabaseRestored
+	args := []any{now, reason}
 	query := `
 		WITH ended AS (
 			UPDATE agent_command
 			SET state = CASE state WHEN 'pending' THEN 'cancelled' ELSE 'unknown' END, ended_at = $1,
-			    cancel_reason = CASE state WHEN 'pending' THEN '` + contract.CommandReasonDatabaseRestored + `' END,
-			    reason = CASE state WHEN 'pending' THEN NULL ELSE '` + contract.CommandReasonDatabaseRestored + `' END
+			    cancel_reason = CASE state WHEN 'pending' THEN $2::text END,
+			    reason = CASE state WHEN 'pending' THEN NULL ELSE $2::text END
 			WHERE state IN ('pending', 'sent')
 			RETURNING command_id, agent_id, created_by_name, created_at, state)
 		SELECT cmd.command_id, a.agent_id, a.machine_id, a.hostname, cmd.created_by_name, cmd.created_at, cmd.state
 		FROM ended cmd JOIN agent a USING (agent_id) ORDER BY cmd.created_at, cmd.command_id`
 	if keep {
 		action, reason = contract.AuditCommandRestoreKeep, ""
+		args = []any{now}
 		query = `
 		SELECT cmd.command_id, a.agent_id, a.machine_id, a.hostname, cmd.created_by_name, cmd.created_at, cmd.state
 		FROM agent_command cmd JOIN agent a USING (agent_id)
@@ -113,7 +115,7 @@ func settleRestored(ctx context.Context, db *sql.DB, keep bool, event audit.Even
 		return nil, fmt.Errorf("mở giao dịch: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, query, now)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("đọc lệnh đang chờ: %w", err)
 	}
