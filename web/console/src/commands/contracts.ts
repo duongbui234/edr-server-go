@@ -209,11 +209,16 @@ export function scanErrorMessage(error: unknown): string {
   return apiErrorMessage(error);
 }
 
+// Dung sai khi so hạn chứng chỉ (giờ server) với đồng hồ của trình duyệt. Thiếu nó thì máy người xem chạy nhanh vài
+// phút sẽ tắt nút dù server còn nhận lệnh. Chứng chỉ vừa hết hạn mà nút còn bật thì vô hại: server trả lời từ chối.
+const expirySkewMs = 5 * 60_000;
+
 // Vì sao nút Quét ngay của một Máy bị tắt; null là bấm được. Chỉ để không mời bấm việc chắc chắn bị từ chối, server
 // mới là nơi quyết định. Xét chứng chỉ trước khả năng của Agent, cùng thứ tự với server (LLD 9.3 mục 4.2).
+// now là đồng hồ của trình duyệt, mili giây.
 export function scanBlock({ agent_id, supports_scan, certificate }: Pick<MachineDetail, "agent_id" | "supports_scan" | "certificate">, now: number): string | null {
   if (!agent_id) return "Máy chưa có Agent hiện hành";
   if (certificate?.revoked_at) return revoked;
-  if (certificate && Date.parse(certificate.not_after) <= now) return expired;
+  if (certificate && Date.parse(certificate.not_after) <= now - expirySkewMs) return expired;
   return supports_scan ? null : unsupported;
 }

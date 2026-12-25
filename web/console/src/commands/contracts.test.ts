@@ -162,8 +162,13 @@ describe("lý do tắt nút Quét ngay", () => {
     expect(scanBlock(machine, now)).toBeNull();
     expect(scanBlock({ ...machine, supports_scan: false }, now)).toBe("Agent chưa hỗ trợ nhận lệnh");
     expect(scanBlock({ ...machine, certificate: { ...certificate, revoked_at: "2026-12-24T00:00:00Z" } }, now)).toBe("Chứng chỉ của Agent đã bị thu hồi");
-    expect(scanBlock({ ...machine, certificate: { ...certificate, not_after: "2026-12-25T08:00:00Z" } }, now)).toBe("Chứng chỉ của Agent đã hết hạn");
+    expect(scanBlock({ ...machine, certificate: { ...certificate, not_after: "2026-12-25T07:55:00Z" } }, now)).toBe("Chứng chỉ của Agent đã hết hạn");
     expect(scanBlock({ agent_id: null, supports_scan: false, certificate: null }, now)).toBe("Máy chưa có Agent hiện hành");
+  });
+
+  // Hạn do server ghi còn now là đồng hồ của trình duyệt: máy người xem chạy nhanh vài phút thì không được tự tắt nút.
+  it("chưa quá 5 phút sau hạn chứng chỉ thì vẫn bật, để server quyết định", () => {
+    expect(scanBlock({ ...machine, certificate: { ...certificate, not_after: "2026-12-25T07:55:01Z" } }, now)).toBeNull();
   });
 
   // Server xét chứng chỉ trước khả năng của Agent (LLD 9.3 mục 4.2), nên nút phải nói cùng một lý do.

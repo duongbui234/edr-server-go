@@ -156,8 +156,8 @@ test("Máy đang có lệnh thì mở lệnh đó và nói chưa tạo lệnh m�
 });
 
 test("Máy bị từ chối thì hộp thoại ở lại, nêu tên và lý do, không còn nút Quét", async ({ page }) => {
-  await open(page, { replies: [target({ result: "out_of_scope", hostname: null, command_id: null, machine_id: null }),
-    target({ result: "agent_ended", command_id: null, ended_reason: "replaced" })] });
+  const sent = await open(page, { replies: [target({ result: "out_of_scope", hostname: null, command_id: null, machine_id: null }),
+    target({ result: "agent_ended", command_id: null, ended_reason: "replaced" }), problem(503, "TEMPORARILY_UNAVAILABLE")] });
   await page.goto(`/machines?machine_id=${machine.machine_id}`);
   const button = panel(page).getByRole("button", { name: "Quét ngay" });
   await button.click();
@@ -172,12 +172,107 @@ test("Máy bị từ chối thì hộp thoại ở lại, nêu tên và lý do, 
   await expect(dialog).toHaveCount(0);
   await expect(button).toBeFocused();
 
+  // Bản cài bị thay sau lần đọc hồ sơ gần nhất, nên trang vẫn đang giữ bản cài cũ.
   await button.click();
+  const replacement = "77b0c8c2-0f5e-4c0c-9b5d-3f0c5f0e8a21";
+  await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: { ...detail, agent_id: replacement } }));
   await dialog.getByRole("button", { name: "Quét", exact: true }).click();
   await expect(dialog.getByRole("listitem")).toContainText("Bản cài này đã bị thay");
   await dialog.getByRole("link", { name: /quét bản cài hiện hành/ }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(`/machines?machine_id=${machine.machine_id}`);
+  // Hồ sơ được đọc lại ngay, không đợi nhịp 30 giây, nên lần quét này nhắm đúng bản cài mới.
+  await expect(panel(page).getByText(replacement, { exact: true })).toBeVisible();
+  await button.click();
+  await dialog.getByRole("button", { name: "Quét", exact: true }).click();
+  await expect.poll(() => sent.map((body) => body.agent_ids)).toEqual([[machine.agent_id], [machine.agent_id], [replacement]]);
+});
+
+// Trình duyệt chỉ cho trang chặn Escape khi vừa có thao tác khác của người dùng, nên bấm vài lần là nó tự đóng hộp.
+test("bấm Escape nhiều lần lúc đang gửi thì hộp thoại vẫn ở lại để báo kết quả", async ({ page }) => {
+  await open(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/api/v1/commands", async (route) => {
+    await held;
+    await route.fulfill(problem(503, "TEMPORARILY_UNAVAILABLE") as Exclude<Reply, string>);
+  });
+  await page.goto(`/machines?machine_id=${machine.machine_id}`);
+  const button = panel(page).getByRole("button", { name: "Quét ngay" });
+  await button.click();
+  const dialog = scanDialog(page);
+  await dialog.getByRole("button", { name: "Quét", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Đang gửi…" })).toBeVisible();
+  for (let press = 0; press < 4; press++) {
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+  }
+  answer();
+  await expect(dialog.getByRole("alert")).toHaveText("Chưa biết lệnh đã được tạo hay chưa. Bấm Thử lại sẽ không tạo thêm lệnh.");
+  await expect(dialog.getByRole("button", { name: "Thử lại" })).toBeEnabled();
+
+  // Gửi xong rồi thì Escape đóng hộp như thường, và nút mở lại được.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await button.click();
+  await expect(dialog.getByRole("button", { name: "Quét", exact: true })).toBeEnabled();
+});
+
+// Hộp thoại giữ mã đợt: mất hộp giữa chừng thì lần gửi sau là một yêu cầu khác, có thể tạo thêm lệnh.
+for (const [name, items, reloaded] of [
+  ["Máy rời danh sách", [], detail],
+  ["hồ sơ tải lại không còn Agent hiện hành", [machine], { ...detail, agent_id: null, connection: null, lifecycle: null, certificate: null, supports_scan: false }],
+] as [string, Machine[], MachineDetail][]) {
+  test(`hộp thoại Quét đang mở không mất khi ${name}`, async ({ page }) => {
+    await page.clock.install({ time: new Date(created) });
+    const sent = await open(page, { replies: [problem(503, "TEMPORARILY_UNAVAILABLE"), problem(503, "TEMPORARILY_UNAVAILABLE")] });
+    await page.goto("/machines");
+    await page.getByRole("button", { name: /KT-05/ }).click();
+    await panel(page).getByRole("button", { name: "Quét ngay" }).click();
+    const dialog = scanDialog(page);
+    await dialog.getByRole("button", { name: "Quét", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+
+    await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items, groups: [group], next_cursor: null } }));
+    await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: reloaded }));
+    await page.clock.runFor(30_000);
+    await expect(page.getByText(items.length ? "Máy chưa có Agent hiện hành." : "Máy đã rời kết quả hiện tại.")).toBeAttached();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await dialog.getByRole("button", { name: "Thử lại" }).click();
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toEqual(sent[0]);
+
+    // Nút đã mở hộp không còn nhận tiêu điểm được, nên tiêu điểm về bảng thay vì rơi về đầu trang.
+    await expect(dialog.getByRole("button", { name: "Thử lại" })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Danh sách Máy" })).toBeFocused();
+  });
+}
+
+// Qua mốc 1024px, ngăn Máy đổi giữa cột bên và lớp phủ. Thu nhỏ cửa sổ hay phóng to trang đều đi qua mốc này.
+test("đổi bề rộng khi hộp thoại Quét đang mở thì hộp vẫn ở trên ngăn Máy", async ({ page }) => {
+  const sent = await open(page, { replies: [problem(503, "TEMPORARILY_UNAVAILABLE")] });
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await page.goto(`/machines?machine_id=${machine.machine_id}`);
+  const button = panel(page).getByRole("button", { name: "Quét ngay" });
+  await button.click();
+  const dialog = scanDialog(page);
+  const mode = dialog.getByRole("radio", { name: "Quét toàn bộ" });
+  await mode.check();
+  for (const width of [900, 1300, 900]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(panel(page)).toHaveCSS("position", width < 1024 ? "fixed" : "static");
+    await expect(mode).toBeFocused();
+  }
+  // Bấm được nghĩa là không có gì che nút.
+  await dialog.getByRole("button", { name: "Quét", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  expect(sent[0]).toMatchObject({ scan_mode: "full" });
+  await dialog.getByRole("button", { name: "Huỷ" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(button).toBeFocused();
 });
 
 test("không chọn Máy nào thì không gửi được", async ({ page }) => {

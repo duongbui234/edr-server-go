@@ -2,11 +2,13 @@ import { keepPreviousData, QueryCache, QueryClient, QueryClientProvider, useInfi
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { Monitor, RefreshCw, Search } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router";
 import { z } from "zod";
 import { ApiError, apiErrorMessage } from "../api";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
+import { ScanDialog, type ScanMachine } from "../commands/scan-dialog";
 import { FormAlert, FormField } from "../components/auth-form";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -79,6 +81,9 @@ function MachineList() {
   const [selectionNotice, setSelectionNotice] = useState("");
   const [activityError, setActivityError] = useState("");
   const [review, setReview] = useState<{ machineID?: string } | null>(null);
+  // Các Máy của hộp thoại Quét đang mở, null là đóng. Giữ ở đây chứ không ở ngăn chi tiết: danh sách tải lại có thể
+  // đóng ngăn, mà hộp giữ lựa chọn, lỗi vừa nhận và mã đợt để gửi lại không tạo thêm lệnh.
+  const [scanning, setScanning] = useState<ScanMachine[] | null>(null);
   const reviewTab = useRef<HTMLButtonElement>(null);
   const canReview = session?.role === "administrator";
   const reviewing = canReview && review !== null;
@@ -211,6 +216,13 @@ function MachineList() {
     openMachine("");
   }
 
+  // Đóng hộp thoại Quét. Trình duyệt trả tiêu điểm về nút Quét ngay; nút đó đã mất hoặc đã tắt thì đưa về bảng.
+  // flushSync gỡ hộp trước, vì khi hộp còn mở thì bảng chưa nhận được tiêu điểm.
+  function closeScan() {
+    flushSync(() => setScanning(null));
+    if (document.activeElement === document.body) tableRegion.current?.focus({ preventScroll: true });
+  }
+
   const filtered = Boolean(q || filters.group_id || filters.connection || filters.lifecycle);
   const lastUpdated = list.dataUpdatedAt ? new Date(list.dataUpdatedAt).toISOString() : null;
   return <section aria-labelledby="page-heading" onClick={signalActivity} onChangeCapture={signalActivity} onFocus={(event) => {
@@ -326,8 +338,9 @@ function MachineList() {
         </footer>}
       </div>
       {panelID && !reviewing && <MachinePanel machineID={panelID} hostname={selected?.hostname} groups={groups} onClose={closeDetail}
-        onRefresh={refresh} activityError={activityError}
+        onScan={(machine) => setScanning([machine])} onRefresh={refresh} activityError={activityError}
         onReview={canReview ? () => setReview({ machineID: panelID }) : undefined} />}
     </div>
+    {scanning && <ScanDialog machines={scanning} onClose={closeScan} />}
   </section>;
 }

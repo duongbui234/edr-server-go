@@ -61,7 +61,8 @@ export function EmergencyRevocation({ machineID, hostname, agentID, serial, revo
       }}
       onClose={(event) => {
         event.stopPropagation();
-        event.currentTarget.querySelector("form")?.reset();
+        // Hộp còn mở nghĩa là ngăn Máy vừa đóng rồi mở lại nó để đưa lên trên; lý do đang chọn phải còn nguyên.
+        if (!event.currentTarget.open) event.currentTarget.querySelector("form")?.reset();
       }}
     >
       <h3 id={headingID} className="text-base font-semibold">Thu hồi chứng chỉ khẩn cấp</h3>

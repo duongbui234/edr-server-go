@@ -735,6 +735,13 @@ test("chỉ thu hồi chứng chỉ đã xác nhận trong ngăn Danh tính", as
   await expect(dialog).toContainText(second.agent_id);
   await expect(dialog).toContainText("9a2b");
   await dialog.getByLabel("Lý do thu hồi").selectOption("suspected_key_exposure");
+  // Ngăn đổi giữa lớp phủ và cột bên khi qua 1024px: hộp xác nhận vẫn ở trên, lý do đã chọn còn nguyên.
+  for (const width of [1300, 390]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(panel).toHaveCSS("position", width < 1024 ? "fixed" : "static");
+    await expect(dialog.getByLabel("Lý do thu hồi")).toBeFocused();
+    await expect(dialog.getByLabel("Lý do thu hồi")).toHaveValue("suspected_key_exposure");
+  }
   await dialog.getByRole("button", { name: "Xác nhận thu hồi" }).click();
   await expect(panel.getByRole("status")).toHaveText("Đã thu hồi chứng chỉ.");
   expect(writes).toEqual([`/api/v1/machines/${second.machine_id}/agents/${second.agent_id}/certificates/9a2b/revoke`]);

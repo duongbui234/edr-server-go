@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../auth/auth-provider";
@@ -26,6 +26,7 @@ const batchPath = (batchID: string) => `/commands?${new URLSearchParams({ batch_
 export function ScanDialog({ machines: offered, onClose }: { machines: ScanMachine[]; onClose: () => void }) {
   const { request } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleID = useId();
   const [machines] = useState(offered);
@@ -44,6 +45,13 @@ export function ScanDialog({ machines: offered, onClose }: { machines: ScanMachi
       // Trang chi tiết nhận existing để nói vì sao mở một lệnh người dùng không vừa tạo.
       if (outcome.kind === "command") void navigate(`/commands/${outcome.commandID}`, { state: { existing: outcome.existing } });
       if (outcome.kind === "batch") void navigate(batchPath(batchID));
+      // Bản cài đã bị thay hoặc không nhận lệnh nghĩa là hồ sơ Máy trên trang đã cũ. Đọc lại ngay, nếu không người
+      // dùng bấm Quét ngay lần nữa vẫn gửi đúng bản cài cũ cho tới nhịp tải kế tiếp. machine_id vắng khi ngoài phạm vi.
+      for (const { result, machine_id } of targets) {
+        if (machine_id && (result === "agent_ended" || result === "unsupported")) {
+          void queryClient.invalidateQueries({ queryKey: ["machines", "detail", machine_id] });
+        }
+      }
     },
   });
 
@@ -70,6 +78,16 @@ export function ScanDialog({ machines: offered, onClose }: { machines: ScanMachi
       event.preventDefault(); // Trang tự gỡ hộp, để trạng thái của React khớp với màn hình.
       event.stopPropagation();
       if (!send.isPending) onClose();
+    }}
+    onClose={(event) => {
+      event.stopPropagation();
+      // Sự kiện tới sau khi hộp đã đóng một nhịp. Hộp đang mở nghĩa là nó vừa được đóng rồi mở lại ngay: StrictMode
+      // dựng hai lần, hoặc ngăn Máy đưa hộp lên trên.
+      if (event.currentTarget.open) return;
+      // Trình duyệt tự đóng hộp: nó chỉ cho chặn Escape khi vừa có thao tác khác của người dùng, nên bấm vài lần là
+      // preventDefault ở trên hết tác dụng. Đang gửi thì mở lại, để còn chỗ báo kết quả và nút Thử lại.
+      if (send.isPending) event.currentTarget.showModal();
+      else onClose();
     }}>
     <h3 id={titleID} className="text-base font-semibold">Quét Máy</h3>
     {/* Có kết quả rồi thì không còn nút Quét: bấm lần nữa phải là một yêu cầu mới, từ hộp thoại mới. */}
