@@ -1054,7 +1054,7 @@ Chín điểm dưới đây là đề xuất của người viết, chưa chốt
 | Đ15 | Tên nhóm là duy nhất trong **cả cây**, như hiện nay. Xoá nhóm rồi thì tên dùng lại được; nhóm cũ hiện là "Kế toán (đã xoá)" | Chỉ cấm trùng giữa các nhóm cùng cha thì bảng Máy, token và cảnh báo có hai dòng "Kế toán" không phân biệt được |
 | Đ16 | Khoá được một mục cả khi nhóm đó chưa đặt giá trị riêng: khoá giá trị đang có hiệu lực. Nhóm bên dưới mất cả giá trị riêng lẫn khoá riêng. Dời một nhóm vào dưới nhóm đang khoá cũng xử lý như vậy | Phải đặt lại đúng giá trị của nhóm cha rồi mới khoá được. Giữ khoá riêng ở dưới thì lúc mở khoá phía trên, nhóm con tự khoá lại mà không ai bấm |
 | Đ17 | Khôi phục database thì mọi Máy về nhóm và policy của **bản sao** ngay khi dịch vụ mở lại, không hỏi người vận hành chọn. Thay đổi sau lúc sao lưu phải làm lại tay, tra từ trang Kiểm toán (mục 27.3) | Thêm bước chọn "tạm ngừng gửi policy" như Đ9: an toàn hơn, nhưng thêm một trạng thái cho cả hệ thống phải nhớ mở lại |
-| Đ18 | Cây tối đa 1.000 nhóm đang dùng, và 2.000 nếu tính cả nhóm xoá trong 400 ngày gần nhất. Lịch sử policy giữ 365 ngày; bản hiện hành giữ mãi | Không trần thì trang Máy có thể vượt trần 4 MiB của gRPC, và lọc theo nhóm lỗi hẳn: ClickHouse từ chối danh sách trên khoảng 3.300 nhóm |
+| Đ18 | Cây tối đa 1.000 nhóm đang dùng, và 2.000 nếu tính cả nhóm xoá trong 400 ngày gần nhất. Chạm trần 2.000 thì không tạo được nhóm mới tới khi nhóm xoá cũ nhất quá 400 ngày. Lịch sử policy giữ 365 ngày; bản hiện hành giữ mãi | Không trần thì trang Máy có thể vượt trần 4 MiB của gRPC, và lọc theo nhóm lỗi hẳn: ClickHouse từ chối danh sách trên khoảng 3.300 nhóm |
 | Đ19 | Lần quét theo lịch bị ngắt vì Máy tắt thì quét lại **một** lần khi Máy bật lại; bị ngắt lần nữa thì bỏ kỳ đó. Khác với lệnh (Q11), vì lệnh có người theo dõi còn lịch thì không | Bỏ hẳn kỳ bị ngắt: Máy quét toàn bộ mỗi tuần mà khởi động lại giữa chừng thì cả tuần không được quét, không trang nào báo. Quét lại không giới hạn: Máy nào bị lần quét làm treo sẽ treo mãi |
 
 Duyệt LLD này cũng là duyệt bốn điều sau, vì chúng thêm hoặc sửa hành vi ngoài spec:
@@ -1107,14 +1107,14 @@ Console ─ REST ─► API Gateway ─ gRPC ─► Agent Management ──► P
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
 | 1 | Agent Management | Khoá cây, kiểm phiên bản, ghi phiên bản mới, tính lại **policy đích** của mọi nhóm bị ảnh hưởng, ghi kiểm toán. Một giao dịch (mục 20.3) |
-| 2 | Agent Management | Sau commit, phát `agent.downlink` loại `POLICY_CHANGED` cho tối đa 1.000 Agent đang online trong các nhóm đó, 100 Agent mỗi giây để không chiếm hết kết nối database của đường sự kiện. Agent còn lại nhận ở lần đối chiếu |
+| 2 | Agent Management | **Trả lời ngay sau commit.** Một goroutine nền phát `agent.downlink` loại `POLICY_CHANGED` cho tối đa 1.000 Agent đang online trong các nhóm đó, 100 Agent mỗi giây để không chiếm hết kết nối database của đường sự kiện. Agent còn lại nhận ở lần đối chiếu. Phát trong RPC như lệnh thì 1.000 Agent mất 10 giây, vượt hạn 5 giây của API Gateway, và người dùng thấy lỗi dù đã lưu. Dịch vụ tắt thì bỏ phần chưa phát |
 | 3 | Agent Gateway | Có thông báo, hoặc `OpenSession` hay `CheckSessions` trả `policy_waiting`, thì gọi `FetchPolicy` cho phiên đó |
-| 4 | Agent Management | Kiểm phiên hiện hành, trả các mục mà chuỗi băm khác với bản Agent đang dùng. Trước khi trả, **xoá** bản đã ghi là đang dùng của các mục đó (mục 21) |
+| 4 | Agent Management | Kiểm phiên hiện hành, trả các mục mà chuỗi băm khác với bản Agent đang dùng. Trước khi trả, **xoá** báo cáo đang lưu của các mục đó (mục 21) |
 | 5 | Agent Gateway | Đẩy một frame `PolicyUpdate` có số thứ tự trong stream |
 | 6 | Agent | Ghi từng mục xuống đĩa, áp dụng, rồi báo `PolicyReport`: mỗi mục đang dùng bản nào, lỗi gì |
 | 7 | Agent Gateway → Agent Management | `ReportPolicy`, chỉ cho báo cáo trả lời `PolicyUpdate` mới nhất của stream; báo cáo cũ hơn thì bỏ. Trạng thái áp dụng suy ra bằng phép so chuỗi băm (mục 21) |
 
-Báo cáo đi bằng một frame riêng rồi một lời gọi RPC, như bí mật mã gỡ, không qua hàng đợi và bus như kết quả lệnh. Mất một báo cáo không cần gửi bù: server đã xoá bản ghi là đang dùng từ bước 4 nên còn thấy lệch, lần đối chiếu sau gửi lại policy, và Agent luôn trả lời.
+Báo cáo đi bằng một frame riêng rồi một lời gọi RPC, như bí mật mã gỡ, không qua hàng đợi và bus như kết quả lệnh. Mất một báo cáo không cần gửi bù: server đã xoá báo cáo đang lưu từ bước 4 nên còn thấy lệch, lần đối chiếu sau gửi lại policy, và Agent luôn trả lời.
 
 Ba nguồn đánh thức ở bước 3 dùng chung vòng `Connect` với lệnh (mục 3), nên không có hai goroutine cùng ghi một stream. Đánh thức để lấy policy không đặt lại hạn đóng phiên 180 giây.
 
@@ -1172,7 +1172,7 @@ CREATE TABLE agent_group_policy (
   scan_days       smallint[], -- 1 là thứ Hai … 7 là Chủ nhật, tăng dần, không trùng.
   scan_minute     smallint CHECK (scan_minute BETWEEN 0 AND 1439), -- Phút trong ngày theo giờ của Máy.
   scan_locked     boolean NOT NULL DEFAULT false, -- true: nhóm bên dưới không đặt riêng được.
-  origin          text NOT NULL CHECK (origin IN ('save', 'restore', 'parent_lock', 'group_move')), -- Vì sao có bản này.
+  origin          text NOT NULL CHECK (origin IN ('save', 'restore', 'parent_lock', 'group_move', 'group_delete')), -- Vì sao có bản này.
   restored_from   integer, -- Phiên bản được quay về; chỉ có khi origin là restore.
   cause_group_id  uuid REFERENCES agent_group(group_id), -- Nhóm đang khoá, khiến giá trị riêng bị xoá.
   created_at      timestamptz NOT NULL DEFAULT statement_timestamp(), -- Giờ lưu.
@@ -1247,7 +1247,7 @@ Mỗi giờ xoá phiên bản policy cũ hơn 365 ngày, trừ bản hiện hàn
 
 Khoá này không chặn đăng ký, mở phiên và nhận sự kiện. Các đường đó chỉ cần `FOR KEY SHARE` trên dòng nhóm, do khoá ngoại tự lấy, và hai chế độ không đụng nhau.
 
-Người chờ khoá quá 5 giây thì nhận 503. Trong một tiến trình, các yêu cầu sửa cây xếp hàng bằng một mutex **trước khi** lấy kết nối, nên một loạt người chờ không giữ hết 10 kết nối dùng chung với đường sự kiện.
+Người chờ khoá quá 5 giây thì nhận 503. Trong một tiến trình, các yêu cầu sửa cây xếp hàng **trước khi** lấy kết nối, nên một loạt người chờ không giữ hết 10 kết nối dùng chung với đường sự kiện. Lượt xếp hàng này cũng chờ tối đa 5 giây và dừng khi yêu cầu bị huỷ, nên dùng một kênh có một chỗ, không dùng `sync.Mutex`.
 
 | Thao tác | Khoá theo thứ tự |
 | --- | --- |
@@ -1265,7 +1265,12 @@ SELECT 1 FROM agent_group WHERE group_id = $1 AND deleted_at IS NULL FOR KEY SHA
 
 Đăng ký tới trước thì bên xoá chờ, rồi đếm thấy Máy mới và từ chối. Bên xoá tới trước thì đăng ký nhận `TOKEN_INVALID`.
 
-**Lúc khởi động**, Agent Management giữ khoá cây rồi tự sửa hai thứ mà bản cũ có thể để lại khi lùi bản: nhóm đã xoá mà lại có Máy hiện hành hoặc token còn hiệu lực thì khôi phục (trùng tên thì thêm đuôi như ở migration); rồi tính lại policy đích của cả cây và thêm dòng còn thiếu. Cây đang đúng thì bước này không ghi gì.
+**Lúc khởi động**, Agent Management giữ khoá cây rồi tự sửa hai thứ mà bản cũ có thể để lại khi lùi bản:
+
+1. Nhóm đã xoá mà lại có Máy hiện hành hoặc token còn hiệu lực thì khôi phục, đặt **thẳng dưới nhóm gốc**, trùng tên thì thêm đuôi như ở migration. Không trả về chỗ cũ, vì nhóm cha cũ có thể cũng đã xoá, hoặc nhánh đó nay đã đủ 5 tầng. Ghi kiểm toán `agent_group.restore`, người thực hiện là hệ thống.
+2. Tính lại policy đích của cả cây và thêm dòng còn thiếu.
+
+Cây đang đúng thì không ghi gì. Bước này lỗi thì ghi log và dịch vụ vẫn khởi động, vì phiên, sự kiện và lệnh không phụ thuộc nó; lần khởi động sau làm lại.
 
 ### 20.3 Lưu policy
 
@@ -1357,7 +1362,7 @@ WHERE a.lifecycle IN ('active', 'lost');
 
 Từ Đợt 3 một Máy có nhiều mục. Trạng thái chung của Máy khi đó là mục xấu nhất, theo thứ tự Lỗi, Đang chờ, Agent chưa hỗ trợ, Đã áp dụng; ngăn chi tiết vẫn hiện từng mục.
 
-**Điều phải luôn đúng:** `applied_digest` khác NULL nghĩa là Agent đã báo đang dùng bản đó, **và từ lúc ấy server chưa đẩy gì thêm**. Vì vậy `FetchPolicy` xoá nó trước khi trả nội dung, commit rồi mới trả, như lệnh chuyển sang Đã gửi. Thiếu bước này thì có lúc trang nói sai mà không ai biết: Agent vừa áp bản 2, báo cáo bị mất, Administrator quay về bản 1 trong vòng một phút; server còn nhớ "đang dùng bản 1" nên ghi Đã áp dụng và không gửi gì, còn Agent chạy bản 2 tới lần mở phiên sau.
+**Điều phải luôn đúng:** `applied_digest` hay `failed_digest` khác NULL nghĩa là Agent đã báo như vậy, **và từ lúc ấy server chưa đẩy gì thêm**. Vì vậy `FetchPolicy` xoá cả hai trước khi trả nội dung, commit rồi mới trả, như lệnh chuyển sang Đã gửi. Thiếu bước này thì có lúc trang nói sai mà không ai biết: Agent vừa áp bản 2, báo cáo bị mất, Administrator quay về bản 1 trong vòng một phút; server còn nhớ "đang dùng bản 1" nên ghi Đã áp dụng và không gửi gì, còn Agent chạy bản 2 tới lần mở phiên sau.
 
 ```sql
 -- policy_waiting của CheckSessions. OpenSession dùng câu này nhưng bỏ dòng cuối.
@@ -1375,7 +1380,7 @@ WITH due AS (
   JOIN agent_group_policy_target t ON t.group_id = a.group_id
   JOIN agent_policy p ON p.agent_id = a.agent_id AND p.section = t.section
   WHERE a.agent_id = $1 AND p.supported AND p.applied_digest IS DISTINCT FROM t.digest)
-UPDATE agent_policy p SET applied_digest = NULL -- Từ đây chỉ báo cáo mới của Agent mới ghi lại được.
+UPDATE agent_policy p SET applied_digest = NULL, failed_digest = NULL, failure = NULL, detail = NULL -- Chỉ báo cáo mới của Agent mới ghi lại được.
 FROM due WHERE p.agent_id = $1 AND p.section = due.section
 RETURNING due.section, due.digest, due.content;
 
@@ -1438,7 +1443,7 @@ SELECT (SELECT count(*) FROM agent WHERE group_id = $1 AND lifecycle IN ('active
           AND used_count < max_uses AND expires_at > statement_timestamp()) AS tokens;
 ```
 
-Cả ba bằng 0 thì ghi `deleted_at` và xoá dòng policy đích của nhóm. Khác 0 thì `GROUP_NOT_EMPTY` kèm ba con số. Bản cài đã kết thúc không giữ nhóm lại; lệnh và lịch sử của nó vẫn trỏ tới nhóm đã xoá và hiện đúng tên.
+Cả ba bằng 0 thì ghi `deleted_at` và xoá dòng policy đích của nhóm. Nhóm đang có giá trị riêng hoặc khoá thì thêm một phiên bản trống, `origin` là `group_delete`, để nhóm có được khôi phục về sau (mục 20.2) cũng không mang theo lịch cũ. Khác 0 thì `GROUP_NOT_EMPTY` kèm ba con số. Bản cài đã kết thúc không giữ nhóm lại; lệnh và lịch sử của nó vẫn trỏ tới nhóm đã xoá và hiện đúng tên.
 
 ### 22.4 Chuyển Máy
 
@@ -1464,7 +1469,7 @@ Kiểm toán lỗi thì không Máy nào chuyển. Sau commit phát `POLICY_CHAN
 - **Sự kiện.** Giữ chỗ và chuyển nhóm khoá cùng dòng `agent`, nên mỗi bản ghi mang đúng một nhóm: giữ chỗ trước lúc chuyển thì nhóm cũ, sau thì nhóm mới. Gửi lại bản ghi đã giữ chỗ vẫn giữ nhóm cũ. Gateway không nhớ nhóm nên không phải mở lại phiên.
 - **Lệnh** đi theo Máy (Đ6), lệnh đang chờ không bị huỷ.
 - **Bản cài cũ** của Máy ở lại nhóm của nó, như lúc cài lại sang nhóm khác.
-- **Yêu cầu cài lại đang chờ duyệt.** Yêu cầu có lưu nhóm lúc tạo; duyệt và từ chối đều bị chặn khi nhóm đó khác nhóm hiện tại, nên sau khi chuyển Máy thì kẹt cả hai đường tới khi hết hạn. Sửa hai chỗ. Từ chối không so nhóm nữa, chỉ kiểm phạm vi trên nhóm hiện tại. Duyệt mà chỉ lệch nhóm thì cập nhật nhóm trong yêu cầu, commit, rồi trả mã mới `APPROVAL_GROUP_CHANGED`; trang ghi "Máy vừa được chuyển sang nhóm Nhân sự. Kiểm lại rồi duyệt." và lần duyệt sau chạy được. Không dùng lại `APPROVAL_STALE`, vì câu chữ của nó bảo người dùng cài lại từ đầu.
+- **Yêu cầu cài lại đang chờ duyệt.** Yêu cầu có lưu nhóm lúc tạo; duyệt và từ chối đều bị chặn khi nhóm đó khác nhóm hiện tại, nên sau khi chuyển Máy thì kẹt cả hai đường tới khi hết hạn. Sửa ba chỗ. Danh sách, chi tiết, duyệt và từ chối đều kiểm phạm vi theo **nhóm hiện tại của Máy** cùng nhóm của token như hiện nay, không theo nhóm lưu trong yêu cầu; nếu không, người chỉ có nhóm mới không thấy yêu cầu. Từ chối không so nhóm nữa. Duyệt mà chỉ lệch nhóm thì cập nhật nhóm trong yêu cầu, commit, rồi trả mã mới `APPROVAL_GROUP_CHANGED`; trang ghi "Máy vừa được chuyển sang nhóm Nhân sự. Kiểm lại rồi duyệt." và lần duyệt sau chạy được. Không dùng lại `APPROVAL_STALE`, vì câu chữ của nó bảo người dùng cài lại từ đầu.
 
 Không có bước xem trước ở server cho việc chuyển Máy, khác với chữ của spec: số Máy bị ảnh hưởng chính là số Máy đã chọn. Hộp thoại hiện lịch của nhóm đích để người dùng biết Máy sẽ theo lịch nào.
 
@@ -1561,9 +1566,23 @@ Các trường thêm vào hợp đồng đang có, lúc viết mã thì chuyển
 | `CreateAgentGroupRequest.parent_id` = 3 | Rỗng là nhóm gốc |
 | `ListMachinesRequest`: `policy_state` = 8, `policy_slow` = 9 | Lọc theo trạng thái áp dụng. Cursor gắn với cả hai |
 | `Machine`: `policy_state` = 10, `policy_slow` = 11 | Trạng thái chung của Máy |
-| `GetMachineResponse.policy` = 10 | Từng mục: giá trị có hiệu lực, nguồn, trạng thái, lỗi, giờ báo cáo |
+| `GetMachineResponse.policy` = 10, kiểu `repeated MachinePolicySection` ở khối dưới | Từng mục: trạng thái, lỗi, giờ báo cáo. Lịch có hiệu lực và nguồn thì Console đọc từ policy của nhóm |
 | `AlertFilter.group_ids` = 12, `SearchEventsRequest.group_ids` = 12, `CreateExportRequest.group_ids` = 7 | Các nhóm đã bung (mục 23.4). Rỗng là không lọc. `AlertFilter.group_id` giữ cho API Gateway bản cũ |
 | `SearchEventsRequest.group_id` = 13, `CreateExportRequest.group_id` = 8, `ExportJob.group_id` = 12 | Nhóm người dùng đã chọn: tính vào dấu vân tay của cursor, ghi kiểm toán, và để trang xuất ghi tên |
+
+Message này nằm ở `agent_administration.proto`, không ở `agent_policy.proto`: tệp sau đã import tệp trước, để ngược lại thì hai tệp import vòng.
+
+```protobuf
+// Tình trạng một mục policy trên bản cài hiện hành.
+message MachinePolicySection {
+  string section = 1; // scan_schedule.
+  string state = 2; // applied, pending, failed hoặc unsupported (LLD 9.3 mục 21).
+  bool slow = 3; // Đang chờ quá 5 phút khi đang online.
+  string failure = 4; // invalid_content, storage, engine hoặc other; rỗng khi không lỗi.
+  string detail = 5; // Lời giải thích của Agent, là văn bản thường.
+  google.protobuf.Timestamp reported_at = 6; // Báo cáo gần nhất; vắng khi chưa có.
+}
+```
 
 Phần còn lại ở tệp mới `agent_policy.proto`, chạy trên cùng cổng gRPC của Agent Management. LLD này giữ bản chép:
 
@@ -1581,7 +1600,7 @@ import "google/protobuf/timestamp.proto";
 // FetchPolicy và ReportPolicy chỉ dành cho Agent Gateway. Các RPC còn lại chỉ dành cho API Gateway và
 // kiểm lại vai trò của actor: sai vai trò hoặc phạm vi thì PERMISSION_DENIED.
 service AgentPolicyService {
-  // Các mục đang lệch của đúng cặp Agent và phiên. Xoá bản đã ghi là đang dùng của các mục đó, commit rồi
+  // Các mục đang lệch của đúng cặp Agent và phiên. Xoá báo cáo đang lưu của các mục đó, commit rồi
   // mới trả. Phiên không còn hiện hành thì từ chối với cùng mã lỗi như FetchCommands.
   rpc FetchPolicy(FetchPolicyRequest) returns (FetchPolicyResponse);
   // Ghi báo cáo của Agent. Kiểm phiên như FetchPolicy; mục sai khuôn bị bỏ riêng.
@@ -1802,7 +1821,7 @@ message PolicyVersion {
   int32 version = 1; // Số phiên bản của nhóm.
   google.protobuf.Timestamp created_at = 2; // Giờ lưu.
   string created_by_name = 3; // Người lưu.
-  string origin = 4; // save, restore, parent_lock hoặc group_move.
+  string origin = 4; // save, restore, parent_lock, group_move hoặc group_delete.
   int32 restored_from = 5; // Phiên bản được quay về; 0 khi không phải restore.
   GroupRef cause = 6; // Nhóm đang khoá, khi origin là parent_lock hoặc group_move.
 }
@@ -1930,7 +1949,7 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy.
 
 1. **Luôn trả lời.** Mỗi `PolicyUpdate` được trả lời bằng một `PolicyReport` mang cùng `update_seq`, kể cả khi nội dung đã có sẵn. Server dựa vào đó để biết mục nào còn lệch.
 2. **Mỗi mục độc lập.** Kiểm chuỗi băm, giải mã, ghi xuống đĩa rồi mới đổi sang bản mới. Mục lỗi thì giữ bản cũ và báo lỗi; các mục khác vẫn áp.
-3. **Trọn bản cũ hoặc trọn bản mới.** Nội dung, chuỗi băm và ngày đã xử lý ghi trong một giao dịch. Agent dừng giữa chừng, mở lại thì dùng bản nào có trên đĩa.
+3. **Trọn bản cũ hoặc trọn bản mới.** Nội dung, chuỗi băm và ngày đã xử lý ghi trong một giao dịch. Agent dừng giữa chừng, mở lại thì dùng bản nào có trên đĩa. Trước khi gửi `Hello`, áp xong hoặc bỏ hẳn mọi `PolicyUpdate` của stream cũ, để `Hello` nói đúng bản đang dùng.
 4. **Không so mới cũ.** Nhận nội dung nào thì dùng nội dung đó, kể cả khi trước đây đã từng dùng. Sau khi khôi phục database, server có thể gửi lại bản cũ.
 5. Mất mạng thì tiếp tục dùng bản trên đĩa.
 
@@ -1955,12 +1974,13 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy.
 | `groups.write`, `policies.write` | Có, cần phạm vi toàn bộ | Không | Không |
 | `machines.move` | Có, cần cả hai nhóm | Không | Không |
 
-**Phạm vi nhóm** (Đ13). Người giới hạn nhóm chỉ thấy các nhóm được cấp. Nhóm được cấp mà nhóm cha không được cấp thì hiện ở tầng trên cùng. Lịch lấy từ một nhóm ngoài phạm vi vẫn hiện giá trị, vì nó quyết định Máy của họ chạy thế nào, nhưng nguồn chỉ ghi "một nhóm phía trên ngoài phạm vi của bạn".
+**Phạm vi nhóm** (Đ13). Người giới hạn nhóm chỉ thấy các nhóm được cấp. Nhóm được cấp mà nhóm cha không được cấp thì hiện dưới nhóm phía trên gần nhất họ thấy được, hoặc ở tầng trên cùng khi không có. Lịch lấy từ một nhóm ngoài phạm vi vẫn hiện giá trị, vì nó quyết định Máy của họ chạy thế nào, nhưng nguồn chỉ ghi "một nhóm phía trên ngoài phạm vi của bạn".
 
 | Thao tác | Bản ghi kiểm toán |
 | --- | --- |
 | Tạo, đổi tên, dời, xoá nhóm | `agent_group.create`, `agent_group.rename`, `agent_group.move`, `agent_group.delete`, loại đối tượng `agent_group`; `details` có tên hoặc nhóm cha trước và sau, `move` thêm số nhóm và số Máy bị ảnh hưởng |
 | Lưu policy, gồm khoá và mở khoá | `agent_policy.save`, đối tượng là nhóm nên loại cũng là `agent_group`; `details` có hai số phiên bản, giá trị trước và sau, số nhóm, số Máy |
+| Tự khôi phục nhóm lúc khởi động (mục 20.2) | `agent_group.restore`, người thực hiện là hệ thống; `details` có nhóm cha cũ và tên cũ |
 | Quay về bản cũ | `agent_policy.restore`, như trên, thêm phiên bản được quay về |
 | Nhóm bên dưới mất giá trị riêng | Một dòng `agent_policy.clear` cho mỗi nhóm; `details` có giá trị đã mất và nhóm đang khoá |
 | Chuyển Máy | Một dòng `machine.move` cho mỗi Máy đã chuyển; `details` có nhóm cũ và nhóm mới |
@@ -2014,7 +2034,7 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 | Agent, đã ghi mà chưa báo | Dùng bản mới | `Hello` báo bản mới |
 | Agent, đang quét theo lịch | Lần quét dở, không có báo cáo | Khởi động lại thì quét lại một lần (mục 24 bước 11) |
 | Máy chạy Agent Management mất điện khi đang giữ khoá cây | Người sửa sau phải chờ | PostgreSQL nhả khoá sau 30 giây (mục 4.3) |
-| Agent Management, sau commit của `FetchPolicy` mà chưa trả lời | Mục đó không còn bản nào ghi là đang dùng | Hiện Đang chờ; đối chiếu gửi lại, Agent báo lại |
+| Agent Management, sau commit của `FetchPolicy` mà chưa trả lời | Báo cáo của mục đó đã bị xoá | Hiện Đang chờ; đối chiếu gửi lại, Agent báo lại |
 | `ReportPolicy` lỗi, hoặc báo cáo bị bỏ | Như dòng trên | Như dòng trên, kể cả khi policy vừa quay về bản cũ |
 
 ### 27.2 Phần phụ thuộc bị lỗi
@@ -2051,6 +2071,8 @@ Database lùi khi dịch vụ **vẫn chạy** là trái quy trình ở ADR 0011
 ## 28. Cấu hình, số đo, triển khai của phần policy
 
 **Cấu hình.** Không có biến môi trường mới. Hằng số có tên trong mã: 5 tầng, 1.000 nhóm đang dùng, 2.000 tính cả nhóm xoá trong 400 ngày, 100 Máy một lần chuyển, 1.000 thông báo mỗi lần lưu với nhịp 100 mỗi giây, chậm sau 5 phút, gửi lại mục lỗi sau 1 giờ, 60 báo cáo mỗi phút mỗi Agent, giữ lịch sử 365 ngày.
+
+Alert Management không khởi động khi `EDR_ALERT_MANAGEMENT_RETENTION` quá 400 ngày (mặc định 365). Giữ cảnh báo lâu hơn mốc 400 ngày ở mục 23.4 thì lọc theo nhóm cha sẽ thiếu cảnh báo của nhóm con đã xoá mà không báo gì.
 
 | Số đo của Agent Management | Ý nghĩa | Cần chú ý khi |
 | --- | --- | --- |
@@ -2112,7 +2134,9 @@ Cùng hai seam như mục 12.
 | 2 | Chuyển Máy: ngoài phạm vi, đã kết thúc, đã ở đó, người khác vừa chuyển; gửi lại cùng yêu cầu | Đúng năm loại kết quả; lần hai là `unchanged`, không thêm kiểm toán |
 | 2 | Chuyển Máy đang chờ duyệt cài lại, rồi duyệt hai lần; hoặc từ chối | Lần đầu `APPROVAL_GROUP_CHANGED`, lần sau duyệt được; từ chối được ngay |
 | 2 | Nhóm đã xoá có tên được dùng lại: danh sách nhóm, danh sách Máy, CLI tạo token và tạo nhóm theo tên | Chỉ thấy nhóm đang dùng |
-| 2 | Lùi Agent Management, cấp token vào nhóm đã xoá, đăng ký Máy, nâng lại | Nhóm được khôi phục, Máy có trong danh sách và nhận policy |
+| 2 | Lùi Agent Management, cấp token vào nhóm đã xoá, đăng ký Máy, nâng lại; nhóm cha cũ cũng đã xoá, nhóm từng có lịch riêng; bước tự sửa gặp lỗi | Nhóm nằm dưới nhóm gốc, không có lịch riêng, Máy có trong danh sách và nhận policy; lỗi thì dịch vụ vẫn khởi động |
+| 2 | Lưu policy khi có 1.000 Agent online; tắt dịch vụ giữa lúc đang phát | Trả lời ngay sau commit; Agent chưa được báo nhận ở lần đối chiếu |
+| 2 | Administrator chỉ có nhóm mới của Máy vừa chuyển, có yêu cầu cài lại đang chờ | Thấy, duyệt và từ chối được yêu cầu |
 | 2 | Chuyển Máy đang có lệnh chờ | Lệnh vẫn được gửi |
 | 2 | Lệnh tới khi lịch đang chạy; lịch tới khi lệnh đang chạy; cả hai cùng chờ | Đã nhận kèm lý do chờ; lệnh chạy trước; mỗi lúc một lần quét |
 | 2 | Người chỉ có "Kế toán" mở cây, policy, lọc theo "Kế toán" khi có nhóm con; người giới hạn nhóm sửa policy (Đ13) | Không thấy "Kế toán kho"; nguồn ngoài phạm vi không lộ tên; 403 |
@@ -2144,7 +2168,7 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 - `GLOSSARY.md`: **Policy đích** thêm chuỗi băm; thêm **Kỳ quét**; **Lịch bị lỡ** thêm Đ14 và Đ19; **Khoá trường** thêm trường hợp khoá giá trị kế thừa (Đ16).
 - `scripts/proto-sync.sh`: bản chép của `agent_policy.proto` ở tài liệu này.
 - [Spec Phase 4](../../.scratch/phase-4-policy-lenh/spec.md): điểm (b) đã chốt; ô lọc nhóm ở trang Sự kiện là phần mới; Đ14, Đ19; chuyển Máy không có xem trước ở server.
-- Ticket: 14 (trần 1.000 nhóm, `groups.read`), 15 (xem trước và xác nhận), 16 (chuỗi băm, gửi lại mục lỗi), 17 (Đ14, Đ19, xét kỳ bằng giờ server), 20 (Đ16), 22 (yêu cầu chờ duyệt, kết quả từng Máy, không có xem trước), 23 (thêm ô lọc và xuất tệp ở trang Sự kiện, thứ tự nâng cấp), 25 (`scripts/lab-upgrade.sh` so mọi dòng `agent_group` trước và sau khi nâng, phải bỏ nhóm gốc ra khỏi phép so). Ca "một trong ba mục lỗi" chuyển sang Đợt 3.
+- Ticket: 14 (hai trần nhóm, `groups.read`, bước tự sửa lúc khởi động), 15 (xem trước và xác nhận), 16 (chuỗi băm, gửi lại mục lỗi), 17 (Đ14, Đ19, xét kỳ bằng giờ server), 20 (Đ16), 22 (yêu cầu chờ duyệt, kết quả từng Máy, không có xem trước), 23 (thêm ô lọc và xuất tệp ở trang Sự kiện, thứ tự nâng cấp), 25 (`scripts/lab-upgrade.sh` so mọi dòng `agent_group` trước và sau khi nâng, phải bỏ nhóm gốc ra khỏi phép so). Ca "một trong ba mục lỗi" chuyển sang Đợt 3.
 
 ## 31. Thứ tự làm phần policy
 
@@ -2179,7 +2203,7 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 - **Các câu ở mục 20–23**, bằng role `agent_management_runtime`. Phần tính policy đích và ghi là bản mẫu viết riêng cho bài thử:
   - Ví dụ ở mục 18 ra đúng 2 nhóm, 42 Máy, 3 chưa hỗ trợ. Khoá mà chưa xác nhận, hoặc danh sách mất giá trị đổi sau khi xem trước, đều bị từ chối. "Không quét" và chưa đặt gì ra cùng chuỗi băm.
   - Tám ca trạng thái áp dụng ở mục 21, gồm online 4 phút và 6 phút.
-  - Agent áp bản 2, báo cáo bị mất, rồi policy quay về bản 1: hiện Đang chờ và bản 1 được gửi lại. Mục lỗi không bị gửi lại trong giờ đầu, được gửi lại sau 61 phút. Nhóm thiếu dòng policy đích thì Máy vẫn có trong danh sách.
+  - Agent áp bản 2, báo cáo bị mất, rồi policy quay về bản 1: hiện Đang chờ và bản 1 được gửi lại. Mục lỗi không bị gửi lại trong giờ đầu, được gửi lại sau 61 phút. Nhóm con được khôi phục khi nhóm cha cũng đã xoá: nằm dưới nhóm gốc, không mang theo lịch cũ. Nhóm thiếu dòng policy đích thì Máy vẫn có trong danh sách.
   - 60 lượt hai người cùng dời hai nhóm vào dưới nhau: lần nào cũng đúng một người thành công.
   - Tám luồng cùng tạo, xoá, dời, lưu, khoá trong 6 giây, khoảng 1.000 thao tác thành công: không deadlock. Một câu SQL viết độc lập tính lại toàn bộ cây suốt lúc đó luôn ra đúng các dòng policy đích đã lưu, không vòng, không quá 5 tầng.
   - Xoá nhóm đua với đăng ký, dựng từng bước theo cả hai thứ tự: không Máy nào lạc. Bỏ câu kiểm nhóm ở mục 20.2 thì có Máy nằm trong nhóm đã xoá, khoá ngoại không chặn.
@@ -2198,3 +2222,5 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 
 - Nghiêm trọng: mất một báo cáo rồi quay về bản cũ thì trang ghi Đã áp dụng trong khi Agent chạy lịch khác (mục 21).
 - Vừa: giá trị lạ trong `Hello` làm hỏng cả lần mở phiên; đồng hồ chạy nhanh làm Máy ngừng quét; yêu cầu cài lại không từ chối được sau khi chuyển nhóm; chỉ dẫn lọc kiểm toán sau khôi phục ra danh sách trống; cursor của trang Sự kiện hỏng khi cây đổi, và thiếu migration cho việc xuất; các đường đọc nhóm đang có còn thấy nhóm đã xoá; lùi rồi nâng lại thì Máy biến mất khỏi danh sách.
+
+Vòng hai, cùng agent đó soát bản đã sửa, chạy lại SQL và mô phỏng 800 lượt lịch quét: lỗi nghiêm trọng đã hết. Còn hai lỗi vừa do chính bản sửa sinh ra và bảy lỗi nhỏ, đã sửa hết. Hai lỗi vừa là bước tự khôi phục nhóm có thể tạo cây sai, và phát thông báo trong RPC làm lần lưu thành công báo lỗi khi có trên 500 Agent.
