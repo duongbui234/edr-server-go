@@ -3,13 +3,17 @@ package agentsim
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 
@@ -34,8 +38,10 @@ type commandLab struct {
 	st     *State             // Mở lại ở mỗi lần start.
 	runner *commandRunner     // Runner của lần chạy hiện tại.
 	woke   chan struct{}      // Tín hiệu Máy thức dậy.
-	scans  []string           // Mã lệnh của mọi lần bộ quét được gọi.
+	mu     sync.Mutex         // Giữ scans: bộ quét được hẹn giờ đánh thức nên chạy không đồng bộ với bài thử.
+	scans  []string           // Mã lệnh của mọi lần bộ quét được gọi; đọc qua scanned.
 	scan   Scanner            // Bộ quét của ca; nil thì xong sau một phút.
+	policy *PolicySupport     // Đặt thì Agent nhận policy và chạy lịch; nil thì chỉ làm lệnh.
 	stop   context.CancelFunc // Dừng runner và chờ nó thoát, rồi đóng tệp.
 }
 
@@ -53,10 +59,12 @@ func (l *commandLab) start() {
 	st, err := OpenState(l.t.Context(), l.path)
 	require.NoError(l.t, err)
 	l.st = st
-	l.runner = newCommandRunner(Config{Log: slog.New(slog.DiscardHandler), Commands: &CommandSupport{
+	l.runner = newCommandRunner(Config{Log: slog.New(slog.DiscardHandler), Policy: l.policy, Commands: &CommandSupport{
 		Woke: l.woke,
 		Scan: func(ctx context.Context, req ScanRequest) (ScanOutcome, error) {
+			l.mu.Lock()
 			l.scans = append(l.scans, req.CommandID)
+			l.mu.Unlock()
 			if l.scan != nil {
 				return l.scan(ctx, req)
 			}
@@ -73,6 +81,13 @@ func (l *commandLab) start() {
 	go func() { l.runner.run(ctx); close(done) }()
 	l.stop = func() { cancel(); <-done; require.NoError(l.t, st.Close()) }
 	synctest.Wait()
+}
+
+// scanned trả mã lệnh của mọi lần bộ quét được gọi tới lúc này.
+func (l *commandLab) scanned() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.scans)
 }
 
 // online báo Agent vừa mở phiên với Gateway có giờ server là giờ giả hiện tại
@@ -204,7 +219,7 @@ func TestCommandIsScannedOnceHoweverOftenItIsSent(t *testing.T) {
 		l.online(0)
 		l.resend(id, time.Hour)
 		l.after(time.Hour)
-		require.Equal(t, []string{id}, l.scans)
+		require.Equal(t, []string{id}, l.scanned())
 	})
 }
 
@@ -217,7 +232,7 @@ func TestCommandAcrossRestart(t *testing.T) {
 		l.online(0)
 		first, second := l.send(time.Hour), l.send(time.Hour)
 		l.after(30 * time.Second)
-		require.Equal(t, []string{first}, l.scans, "mỗi lúc một lần quét")
+		require.Equal(t, []string{first}, l.scanned(), "mỗi lúc một lần quét")
 		l.ackResults()
 		l.stop()
 
@@ -225,10 +240,10 @@ func TestCommandAcrossRestart(t *testing.T) {
 		require.Equal(t, []uplinkv1.CommandState{interrupted}, l.states())
 		require.Equal(t, uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_AGENT_STOPPED, l.results()[0].GetReason())
 		l.after(10 * time.Minute)
-		require.Equal(t, []string{first}, l.scans, "chưa có phiên thì chưa biết giờ server")
+		require.Equal(t, []string{first}, l.scanned(), "chưa có phiên thì chưa biết giờ server")
 		l.online(0)
 		l.after(time.Minute)
-		require.Equal(t, []string{first, second}, l.scans)
+		require.Equal(t, []string{first, second}, l.scanned())
 		require.Equal(t, []uplinkv1.CommandState{interrupted, running, succeeded}, l.states())
 	})
 }
@@ -247,7 +262,7 @@ func TestCommandExpiresBeforeStart(t *testing.T) {
 			time.Sleep(2 * time.Hour)
 			l.start()
 			l.online(0)
-			require.Empty(t, l.scans)
+			require.Empty(t, l.scanned())
 			require.Equal(t, []uplinkv1.CommandState{received, interrupted}, l.states())
 			require.Equal(t, expired, l.results()[1].GetReason())
 		})
@@ -272,7 +287,7 @@ func TestCommandExpiresBeforeStart(t *testing.T) {
 			l.after(time.Hour + commandExpirySkew + time.Second)
 			require.Equal(t, []uplinkv1.CommandState{received, running, received, interrupted}, l.states())
 			require.Equal(t, expired, l.results()[3].GetReason())
-			require.Equal(t, []string{long}, l.scans)
+			require.Equal(t, []string{long}, l.scanned())
 		})
 	})
 	t.Run("giờ Gateway nhanh 4 phút", func(t *testing.T) {
@@ -281,7 +296,7 @@ func TestCommandExpiresBeforeStart(t *testing.T) {
 			defer func() { l.stop() }()
 			l.online(4 * time.Minute)
 			id := l.send(time.Minute)
-			require.Equal(t, []string{id}, l.scans)
+			require.Equal(t, []string{id}, l.scanned())
 		})
 	})
 }
@@ -392,15 +407,15 @@ func TestCommandNotAcceptedWithoutLedger(t *testing.T) {
 		require.NoError(t, err)
 		id := l.send(time.Hour)
 		l.after(5 * time.Minute)
-		require.Empty(t, l.scans)
+		require.Empty(t, l.scanned())
 		require.Empty(t, l.states())
 		_, err = l.st.db.ExecContext(t.Context(), `DROP TRIGGER disk_full`)
 		require.NoError(t, err)
 		l.after(5 * time.Minute)
-		require.Empty(t, l.scans, "lệnh chưa ghi được mã thì không tự chạy")
+		require.Empty(t, l.scanned(), "lệnh chưa ghi được mã thì không tự chạy")
 		l.resend(id, time.Hour)
 		l.after(5 * time.Minute)
-		require.Equal(t, []string{id}, l.scans)
+		require.Equal(t, []string{id}, l.scanned())
 		require.Equal(t, []uplinkv1.CommandState{received, running, succeeded}, l.states())
 	})
 }
@@ -423,10 +438,10 @@ func TestCommandWaitsForDisk(t *testing.T) {
 		l.online(0)
 		id := l.send(time.Hour)
 		l.after(5 * time.Minute)
-		require.Empty(t, l.scans, "chưa ghi được RUNNING thì chưa quét")
+		require.Empty(t, l.scanned(), "chưa ghi được RUNNING thì chưa quét")
 		full(false)
 		l.after(commandTick)
-		require.Equal(t, []string{id}, l.scans)
+		require.Equal(t, []string{id}, l.scanned())
 		full(true)
 		l.after(5 * time.Minute)
 		require.Equal(t, []uplinkv1.CommandState{received, running}, l.states())
@@ -455,7 +470,7 @@ func TestCommandFailures(t *testing.T) {
 		synctest.Wait()
 		last = l.results()[4]
 		require.Equal(t, uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_UNSUPPORTED, last.GetReason())
-		require.Len(t, l.scans, 1)
+		require.Len(t, l.scanned(), 1)
 	})
 }
 
@@ -483,4 +498,30 @@ func TestCommandLedgerKeepsRecentIDs(t *testing.T) {
 	require.NoError(t, st.db.QueryRowContext(t.Context(), `SELECT count(*), sum(command_id = 'c1') FROM command`).Scan(&total, &owed))
 	require.Equal(t, commandKeep+1, total, "1.000 lệnh gần nhất và lệnh c1 còn nợ kết quả")
 	require.Equal(t, 1, owed)
+}
+
+// Nâng Agent từ bản chưa có lý do chờ lịch: lệnh đã báo xong từ trước không bị báo lại lần nữa.
+func TestLedgerUpgradeDoesNotReportAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.db")
+	st, err := OpenState(t.Context(), path)
+	require.NoError(t, err)
+	migrations, err := fs.Sub(migrationFiles, "migrations")
+	require.NoError(t, err)
+	p, err := goose.NewProvider(goose.DialectSQLite3, st.db, migrations)
+	require.NoError(t, err)
+	_, err = p.DownTo(t.Context(), 9)
+	require.NoError(t, err)
+	_, err = st.db.ExecContext(t.Context(), `
+		INSERT INTO command (command_id, scan_mode, expires_at_ms, state, reason, queued_state, queued_seq) VALUES ('cũ', 1, 0, ?, ?, ?, 0)`,
+		int32(failed), int32(uplinkv1.CommandResultReason_COMMAND_RESULT_REASON_SCAN_ENGINE), int32(failed))
+	require.NoError(t, err)
+	require.NoError(t, st.Close())
+
+	st, err = OpenState(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, st.Close()) })
+	require.NoError(t, st.queueOwedSnapshots(t.Context(), func(commandRecord) *scanv1.ScanItemV1 { return nil }))
+	progress, err := st.Progress(t.Context(), uplinkv1.Stream_STREAM_COMMAND_RESULT)
+	require.NoError(t, err)
+	require.Zero(t, progress.LastSeq)
 }
