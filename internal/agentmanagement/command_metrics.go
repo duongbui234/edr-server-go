@@ -7,6 +7,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/duongbui234/edr-server-go/internal/contract/agentcommandcontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/recordcontract"
 )
@@ -34,6 +35,11 @@ type CommandMetrics struct {
 	skipped *prometheus.CounterVec
 	// retries đếm số lần chờ rồi thử lại vì PostgreSQL chưa ghi được.
 	retries *prometheus.CounterVec
+	// open là số lệnh chưa kết thúc theo trạng thái, CommandSweeper cập nhật.
+	open *prometheus.GaugeVec
+	// ended đếm mỗi lần một lệnh vào trạng thái kết thúc; Không rõ kết quả rồi
+	// Xong thì đếm cả hai. unknown tăng là có Agent không báo được kết quả.
+	ended *prometheus.CounterVec
 }
 
 // NewCommandMetrics tạo số đo và đăng ký vào registry của tiến trình. Hai
@@ -57,6 +63,14 @@ func NewCommandMetrics(registry prometheus.Registerer) (*CommandMetrics, error) 
 			Name: "edr_agent_command_consumer_retries_total",
 			Help: "Number of times a command consumer waited to retry a PostgreSQL write, by topic.",
 		}, []string{"topic"}),
+		open: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "edr_agent_command_open",
+			Help: "Number of unfinished commands, by state.",
+		}, []string{"state"}),
+		ended: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "edr_agent_command_ended_total",
+			Help: "Number of times a command entered a terminal state, by state.",
+		}, []string{"state"}),
 	}
 	// Tạo sẵn chuỗi 0 để cảnh báo "tăng trong 5 phút" thấy chuỗi từ lúc khởi động.
 	for _, reason := range append(agentcommandcontract.ErrorCodes(), skipUnknownCommand, skipWrongAgent, skipInvalid) {
@@ -68,7 +82,14 @@ func NewCommandMetrics(registry prometheus.Registerer) (*CommandMetrics, error) 
 	}
 	m.retries.WithLabelValues(agentcommandcontract.ResultTopic)
 	m.retries.WithLabelValues(rawcontract.ScanTopic)
-	for _, collector := range []prometheus.Collector{m.receive, m.skipped, m.retries} {
+	for _, state := range contract.CommandStates() {
+		if commandOpen(state) {
+			m.open.WithLabelValues(state)
+		} else {
+			m.ended.WithLabelValues(state)
+		}
+	}
+	for _, collector := range []prometheus.Collector{m.receive, m.skipped, m.retries, m.open, m.ended} {
 		if err := registry.Register(collector); err != nil {
 			return nil, fmt.Errorf("đăng ký số đo đường lệnh: %w", err)
 		}
@@ -81,4 +102,30 @@ func NewCommandMetrics(registry prometheus.Registerer) (*CommandMetrics, error) 
 // theo nghĩa nào có ích.
 func (m *CommandMetrics) observeReceive(createdAt, appliedAt time.Time) {
 	m.receive.Observe(max(0, appliedAt.Sub(createdAt).Seconds()))
+}
+
+// setOpen ghi số lệnh chưa kết thúc. Trạng thái không có trong open là 0 lệnh.
+func (m *CommandMetrics) setOpen(open map[string]int) {
+	for _, state := range contract.CommandStates() {
+		if commandOpen(state) {
+			m.open.WithLabelValues(state).Set(float64(open[state]))
+		}
+	}
+}
+
+// countEnded cộng n lần vào trạng thái kết thúc state. m nil thì bỏ qua: server
+// gRPC dựng riêng trong lab không có số đo.
+func (m *CommandMetrics) countEnded(state string, n int) {
+	if m != nil && n > 0 {
+		m.ended.WithLabelValues(state).Add(float64(n))
+	}
+}
+
+// commandOpen cho biết trạng thái state chưa kết thúc.
+func commandOpen(state string) bool {
+	switch state {
+	case contract.CommandPending, contract.CommandSent, contract.CommandReceived, contract.CommandRunning:
+		return true
+	}
+	return false
 }

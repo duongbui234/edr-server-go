@@ -8,6 +8,8 @@
 
 **Thay đổi 25/12/2026** Ticket 02 và 03, không đổi quyết định nào ở mục 1; các điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 1. (1) Các khối Protobuf chuyển sang 06.1, 06.4, 06.11; mục 6.1–6.3 giữ bảng tóm tắt và khối `agent_command.proto`. (2) Gửi lại cùng `batch_id` mà đổi thứ tự `agent_ids` thì coi là yêu cầu khác. (3) Agent Gateway tính trần 600 bản ghi cả với lô broker chưa xác nhận, nên số đo bị chặn cũng tăng khi Redpanda dừng. (4) Lọc theo nhóm ngoài phạm vi mà không ghi được kiểm toán thì trả 503, như mở một lệnh. (5) Trang Máy có thêm lý do tắt nút: Máy chưa có Agent hiện hành. Sửa theo: mục 6; 06.1, 06.4, 06.11, 06.23 mục 1.1, `lab/mtls/uplink.proto`, `buf.yaml`, `scripts/proto-sync.sh`. Chưa sửa theo: không có. Dòng này giải quyết phần Protobuf ở "Chưa sửa theo" của dòng trên.
 
+**Thay đổi 25/12/2026** Ticket 04 và 06, không đổi quyết định nào ở mục 1. (1) "Lần quét gần nhất" đọc cả báo cáo do Agent bản cũ gửi, ghi nguồn là "Agent không báo nguồn". (2) Mốc hoạt động liền 1 giờ ở mục 5.3 còn đặt lại khi consumer `agent.cmdresult` phải vào lại group, ví dụ lúc topic bị tạo lại. (3) Số đo `edr_agent_command_ended_total` đếm cả lệnh cũ bị kết thúc lúc tạo lệnh mới. Sửa theo: tài liệu này. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:

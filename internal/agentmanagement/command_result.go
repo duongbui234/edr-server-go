@@ -160,6 +160,9 @@ func (r *commandResults) store(ctx context.Context, agentID string, snapshot com
 	if err := tx.Commit(); err != nil {
 		return "", fmt.Errorf("commit kết quả lệnh: %w", err)
 	}
+	if after.state != before.state && !commandOpen(after.state) {
+		r.metrics.countEnded(after.state, 1)
+	}
 	if online && !before.receivedAt.Valid { // Bản ghi đầu tiên của lệnh.
 		r.metrics.observeReceive(before.createdAt, now)
 	}
