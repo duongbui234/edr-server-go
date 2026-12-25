@@ -62,6 +62,8 @@ type fakeManagement struct {
 	openWaiting, checkWaiting bool
 	// secret: bí mật mã gỡ chào ở lúc mở phiên; rỗng thì không chào.
 	secret []byte
+	// reserveFail: lỗi trả cho mọi ReserveUplink; nil thì giữ chỗ luôn được.
+	reserveFail error
 	// fetch trả lời FetchCommands; nil thì trả danh sách rỗng.
 	fetch func(context.Context) (*am.FetchCommandsResponse, error)
 
@@ -127,8 +129,14 @@ func (f *fakeManagement) GetUninstallSecret(context.Context, *am.GetUninstallSec
 // harnessReceivedAt là giờ giữ chỗ bản giả trả cho mọi khoảng.
 const harnessReceivedAt = 1_700_000_000_000
 
-// ReserveUplink giữ chỗ cả lô thành một khoảng.
+// ReserveUplink giữ chỗ cả lô thành một khoảng, hoặc trả reserveFail.
 func (f *fakeManagement) ReserveUplink(_ context.Context, req *am.ReserveUplinkRequest) (*am.ReserveUplinkResponse, error) {
+	f.mu.Lock()
+	fail := f.reserveFail
+	f.mu.Unlock()
+	if fail != nil {
+		return nil, fail
+	}
 	last := req.GetFirstSeq() + int64(len(req.GetFingerprints())) - 1
 	return &am.ReserveUplinkResponse{Result: &am.ReserveUplinkResponse_Reservation{Reservation: &am.UplinkReservation{
 		Runs: []*am.UplinkRun{{FirstSeq: req.GetFirstSeq(), LastSeq: last, ReceivedAtUnixMs: harnessReceivedAt}},

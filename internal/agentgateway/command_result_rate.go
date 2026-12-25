@@ -1,6 +1,7 @@
 package agentgateway
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
@@ -30,7 +31,8 @@ type commandResultLimiter struct {
 
 	mu sync.Mutex
 	// agents: các lô đã nhận trong cửa sổ, theo thứ tự thời gian. Mục nào cũng
-	// có ít nhất một lô, vì lô bị từ chối không được ghi.
+	// có ít nhất một lô: lô bị từ chối không được ghi, và refund xoá mục đã rỗng.
+	// sweep đọc lô cuối của mỗi mục nên mục rỗng sẽ làm nó panic.
 	agents    map[string][]acceptedResults
 	lastSweep time.Time // Lần dọn agents gần nhất.
 }
@@ -40,8 +42,9 @@ func newCommandResultLimiter(now func() time.Time) *commandResultLimiter {
 	return &commandResultLimiter{now: now, agents: make(map[string][]acceptedResults)}
 }
 
-// take xin nhận một lô kết quả lệnh. Lô được tính ngay khi xin, kể cả khi sau
-// đó bus lỗi và Agent gửi lại: mỗi lần thử đều tốn giữ chỗ và một lần ghi bus.
+// take xin nhận một lô kết quả lệnh. Lô được tính ngay khi xin, để hai phiên của
+// cùng Agent không cùng lọt qua chỗ trống cuối. Lô dừng trước bước ghi bus thì
+// phía gọi trả lại bằng refund.
 //
 // Tham số:
 //   - agentID: agent_id từ chứng chỉ, không từ nội dung lô.
@@ -76,6 +79,32 @@ func (l *commandResultLimiter) take(agentID string, records int) time.Duration {
 	// Lô lớn hơn cả trần thì không bao giờ vừa. Không xảy ra: checkBatch giữ
 	// mỗi lô trong 256 bản ghi.
 	return commandResultWindow
+}
+
+// refund trả lại phần take đã trừ cho một lô chưa ghi gì lên bus. Trần bảo vệ
+// consumer của agent.cmdresult, nên lô không tới đó thì chưa phải "nhận". Thiếu
+// bước này, lúc Agent Management dừng, một Agent bình thường gửi lại cùng một lô
+// vài lần là tự làm cạn trần của mình.
+//
+// Tham số: đúng cặp agentID, records đã đưa cho take. Lô đã ra khỏi cửa sổ thì
+// không còn gì để trả, hàm không làm gì.
+func (l *commandResultLimiter) refund(agentID string, records int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	taken := l.agents[agentID]
+	// Tìm từ cuối, vì lô vừa xin nằm ở đó. Lô khác cùng số bản ghi do phiên song
+	// song của Agent này xin thì xoá nhầm cũng chỉ lệch thời gian giữa hai lần xin.
+	for i := len(taken) - 1; i >= 0; i-- {
+		if taken[i].records == records {
+			taken = slices.Delete(taken, i, i+1)
+			break
+		}
+	}
+	if len(taken) == 0 {
+		delete(l.agents, agentID)
+		return
+	}
+	l.agents[agentID] = taken
 }
 
 // sweep xoá mục của Agent mà lô mới nhất đã ra khỏi cửa sổ, mỗi cửa sổ một lần,

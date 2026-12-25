@@ -53,9 +53,10 @@ type sessionServer struct {
 	// đóng phiên sau missedHeartbeats chu kỳ không nhận frame nào.
 	heartbeat time.Duration
 	// amTimeout: hạn chờ mỗi lời gọi tới Agent Management của phiên:
-	// OpenSession, ReserveUplink, CommitUplink, DeclareGap và các RPC mã gỡ
-	// (Options.AgentManagementTimeout). Thiếu thì agent treo ở bước mở phiên
-	// hay chờ Ack mãi khi Agent Management treo.
+	// OpenSession, ReserveUplink, CommitUplink, DeclareGap, FetchCommands và các
+	// RPC mã gỡ (Options.AgentManagementTimeout). Thiếu thì agent treo ở bước mở
+	// phiên hay chờ Ack mãi khi Agent Management treo. Riêng FetchCommands quá
+	// hạn chỉ ghi log, lần đối chiếu sau hỏi lại (deliverCommands).
 	amTimeout time.Duration
 	// instanceID: ID của bản Gateway này, gửi trong OpenSessionRequest.
 	instanceID string
@@ -343,9 +344,11 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		}
 		switch body := f.GetBody().(type) {
 		case *uplinkv1.AgentFrame_Heartbeat:
-			// Heartbeat chỉ để Gateway biết agent còn sống: next đã đặt lại
-			// hạn chờ, Gateway không trả lời. Log ở mức debug để lần theo
-			// phiên bị đóng vì im lặng mà không làm đầy log thường.
+			// Heartbeat chỉ để Gateway biết agent còn sống, Gateway không trả
+			// lời. Hạn im lặng được đặt lại bằng silence.Reset ở cuối vòng, nên
+			// nhánh này không được continue: phiên khoẻ sẽ bị đóng sau ba chu kỳ.
+			// Log ở mức debug để lần theo phiên bị đóng vì im lặng mà không làm
+			// đầy log thường.
 			if s.presence != nil {
 				s.presence.observed(sessionID, observedAt)
 			}
@@ -550,6 +553,7 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 	if s.presence != nil {
 		s.presence.observed(ref.GetSessionId(), observedAt)
 	}
+	reachedBus := false // Lô đã tới bước ghi bus chưa; đặt ngay trước khi ghi.
 	// Trần kết quả lệnh của một Agent, sau khi biết lô đúng khuôn dạng và trước
 	// khi tốn lời gọi Agent Management (LLD 9.3 mục 6.4). Chỉ luồng này có trần
 	// riêng: consumer của nó cập nhật từng lệnh trong PostgreSQL nên đọc chậm hơn
@@ -561,6 +565,14 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 			log.DebugContext(ctx, "Agent vượt trần kết quả lệnh", "first_seq", b.GetFirstSeq(), "count", b.GetCount(), "wait", wait)
 			return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, commandResultRetryAfterMs(wait)), keep
 		}
+		// Mọi lối ra trước bước ghi bus đều trả lại phần vừa trừ, vì Gateway chưa
+		// nhận bản ghi nào. Đã ghi mà broker không xác nhận thì vẫn tính: một phần
+		// có thể đã lên bus, và consumer vẫn phải đọc phần đó.
+		defer func() {
+			if !reachedBus {
+				s.commandResultLimit.refund(ref.GetAgentId(), len(elements))
+			}
+		}()
 	}
 	// Cùng hàm với công cụ đối soát của Agent Management (khớp từng byte).
 	fingerprints := uplinkcontract.Fingerprints(b.GetPayloadVersion(), elements)
@@ -622,6 +634,7 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 		}
 		// Bước 3: ghi mọi khoảng lên bus, ngoài giao dịch PostgreSQL, và chờ
 		// broker xác nhận đủ trong hạn riêng của bus.
+		reachedBus = true // Từ đây lô tính vào trần kết quả lệnh, dù ghi có lỗi.
 		writeCtx, cancelWrite := context.WithTimeout(ctx, s.busTimeout)
 		err = write(writeCtx)
 		cancelWrite()

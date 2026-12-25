@@ -101,7 +101,8 @@ type Config struct {
 	// dùng cho OpenSession) để cấu hình đã triển khai không đổi nghĩa ngầm.
 	// Thiếu hạn thì agent treo ở bước mở phiên hay chờ Ack mãi khi Agent
 	// Management treo; quá hạn thì mở phiên nhận SERVER_UNAVAILABLE, lô nhận
-	// RETRY_LATER. Phải dương: 0 làm mọi lô nhận RETRY_LATER.
+	// RETRY_LATER, lấy lệnh chỉ ghi log và chờ lần đối chiếu sau. Phải dương: 0
+	// làm mọi lô nhận RETRY_LATER.
 	AgentManagementTimeout time.Duration `env:"EDR_AGENT_GATEWAY_OPEN_SESSION_TIMEOUT" envDefault:"5s"`
 	// RevocationPollInterval: chu kỳ hỏi Agent Management phần mới của danh
 	// sách thu hồi. Đây là độ trễ tối đa từ lúc thu hồi tới lúc Gateway từ
@@ -330,7 +331,7 @@ func Run(ctx context.Context, rt *app.Runtime, cfg Config, kafkaOpts ...kgo.Opt)
 		EnrollTotalPerMinute: cfg.EnrollTotalPerMinute, // Bảo vệ CPU kiểm chữ ký và truy vấn phân loại.
 		EnrollPerIPPerMinute: cfg.EnrollPerIPPerMinute, // Giữ suất đăng ký mới riêng theo IP.
 		HeartbeatInterval:    cfg.HeartbeatInterval,
-		// Hạn của mọi lời gọi phiên tới Agent Management (mở phiên, giữ chỗ, xác nhận).
+		// Hạn của mọi lời gọi phiên tới Agent Management (mở phiên, giữ chỗ, xác nhận, lấy lệnh).
 		AgentManagementTimeout: cfg.AgentManagementTimeout,
 		InstanceID:             instanceID,
 		StatusPublisher:        publisher, // Cùng ID với OpenSession để consumer đối chiếu chủ phiên.
