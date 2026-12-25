@@ -42,6 +42,8 @@
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3 mục 20.2 và 22.4](09-03-gui-xuong-agent.md#202-khoá) đã duyệt (người dùng, 25/12/2026); chưa có mã. (1) Đăng ký, duyệt cài lại và tạo token tự kiểm nhóm đích còn dùng, vì khoá ngoại không chặn được nhóm đã xoá. Sửa theo: mục "Giao dịch đăng ký" bước 3, mục "Dữ liệu PostgreSQL" (phần "Kiểm nhóm đích khi đăng ký, duyệt và cấp token"). (2) Yêu cầu cài lại đang chờ duyệt không còn kẹt khi Máy chuyển nhóm; thêm mã `APPROVAL_GROUP_CHANGED`. Sửa theo: mục "Dữ liệu PostgreSQL" (phần "Yêu cầu chờ duyệt khi Máy chuyển nhóm"). (3) Lược đồ cây nhóm đã chốt. Sửa theo: việc mở 8. Dòng này giải quyết phần lược đồ nhóm trong "Chưa sửa theo" của dòng vòng hỏi Phase 4. Chưa sửa theo: khối `agent_management.proto` và `agent_administration.proto`, đổi cùng mã ở ticket 14, 16 và 18 của Phase 4; OpenAPI nháp; [bản bổ sung Phase 1](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) mục 3 bước 5 còn ghi từ chối cũng so nhóm cũ, đọc phần mới ở đây thay cho câu đó.
 
+**Thay đổi 26/12/2026** Ticket 21 (phần đăng ký) và 22 của Phase 4, đã có mã; không đổi quyết định nào đã duyệt. Hai điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2. (1) Nhóm của token được khoá ngay sau dòng token rồi mới đọc giờ, nên token của nhóm đã xoá luôn là `TOKEN_INVALID`, kể cả khi token cũng hết hạn hay hết lượt. Sửa theo: mục "Giao dịch đăng ký" bước 3. (2) Duyệt khi Máy vừa chuyển nhóm mà token cũng không dùng được thì báo thẳng lỗi token và đóng yêu cầu, vì xem lại nhóm rồi vẫn không duyệt được. Sửa theo: mục "Dữ liệu PostgreSQL" (phần "Yêu cầu chờ duyệt khi Máy chuyển nhóm"). Dòng này giải quyết "chưa có mã" và phần OpenAPI nháp của dòng 25/12/2026 ở trên. Chưa sửa theo: [bản bổ sung Phase 1](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md) mục 3 bước 5, như dòng đó đã nêu.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:
@@ -984,7 +986,7 @@ Khoá `install_id` phải lấy **trước** khi kiểm token. Nếu chỉ khoá
    - cùng `public_key_sha256` → trả lại `enroll_response` đã lưu (gắn lại bí mật mã gỡ đã giải mã), commit, xong. Không kiểm token, vì token có thể đã hết lượt do chính lần trước;
    - khác khoá công khai → `INSTALL_ID_CONFLICT`.
    - Chỉ có agent đã kết thúc, hoặc không có → đăng ký mới, `agent_id` mới (04.3 mục 9.7).
-3. Khoá token: `SELECT … FROM enrollment_token WHERE token_hash = $1 FOR UPDATE`. Không có hoặc `revoked_at` khác NULL → `TOKEN_INVALID`. Quá `expires_at` → `TOKEN_EXPIRED`. `used_count >= max_uses` → `TOKEN_EXHAUSTED`. Từ Đợt 2 của Phase 4 (chưa có mã), ngay sau đó khoá và kiểm nhóm của token; nhóm đã xoá → `TOKEN_INVALID` (mục "Kiểm nhóm đích khi đăng ký, duyệt và cấp token").
+3. Khoá token: `SELECT … FROM enrollment_token WHERE token_hash = $1 FOR UPDATE`. Ngay sau đó khoá và kiểm nhóm của token (mục "Kiểm nhóm đích khi đăng ký, duyệt và cấp token"), rồi mới đọc giờ database. Không có token, `revoked_at` khác NULL hoặc nhóm đã xoá → `TOKEN_INVALID`. Quá `expires_at` → `TOKEN_EXPIRED`. `used_count >= max_uses` → `TOKEN_EXHAUSTED`.
 4. `used_count = used_count + 1`.
 5. Sinh `agent_id`, số sê-ri; ký chứng chỉ bằng khoá CA (trong tiến trình, không gọi ra ngoài).
 6. Ghi `agent` (gồm `enroll_response`) và `agent_certificate`.
@@ -1158,7 +1160,7 @@ Cả hai kèm lý do `agent_replaced` khi thay bản cài, `certificate_revoked`
 
 ### Kiểm nhóm đích khi đăng ký, duyệt và cấp token
 
-**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 20.2](09-03-gui-xuong-agent.md#202-khoá)). Chưa có mã, làm ở Đợt 2 của Phase 4.
+**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 20.2](09-03-gui-xuong-agent.md#202-khoá)). Đã có mã từ ticket 22 của Phase 4.
 
 Xoá nhóm chỉ ghi `deleted_at`, dòng nhóm vẫn còn, nên khoá ngoại không chặn được một Máy hay token đi vào nhóm vừa xoá. Vì vậy ba đường dưới đây tự đọc nhóm đích:
 
@@ -1178,13 +1180,13 @@ SELECT 1 FROM agent_group WHERE group_id = $1 AND deleted_at IS NULL FOR KEY SHA
 
 ### Yêu cầu chờ duyệt khi Máy chuyển nhóm
 
-**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 22.4](09-03-gui-xuong-agent.md#224-chuyển-máy)). Chưa có mã, làm ở ticket 22 của Phase 4.
+**Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 22.4](09-03-gui-xuong-agent.md#224-chuyển-máy)). Đã có mã từ ticket 22 của Phase 4.
 
-Yêu cầu cài lại lưu nhóm của Máy lúc tạo. Hiện duyệt và từ chối đều bị chặn khi nhóm đó khác nhóm hiện tại, nên chuyển Máy trong lúc chờ thì yêu cầu kẹt cả hai đường tới khi hết hạn 24 giờ. Sửa ba chỗ:
+Yêu cầu cài lại lưu nhóm của Máy lúc tạo. Trước đây duyệt và từ chối đều bị chặn khi nhóm đó khác nhóm hiện tại, nên chuyển Máy trong lúc chờ thì yêu cầu kẹt cả hai đường tới khi hết hạn 24 giờ. Ba quy tắc:
 
 - **Phạm vi.** Danh sách, chi tiết, duyệt và từ chối kiểm **nhóm hiện tại của Máy** cùng nhóm của token. Nhóm của bản cài cũ trong câu trả lời cũng là nhóm hiện tại, để người chỉ có nhóm mới xử lý được yêu cầu mà không thấy tên nhóm cũ. Nhóm lưu trong yêu cầu chỉ dùng để phát hiện lệch.
 - **Từ chối** không so nhóm nữa.
-- **Duyệt** mà chỉ lệch nhóm thì cập nhật nhóm trong yêu cầu, commit, rồi trả 409 `APPROVAL_GROUP_CHANGED`. Trang báo Máy vừa được chuyển nhóm; người duyệt xem lại rồi bấm lần nữa là được. Không dùng lại `APPROVAL_STALE`, vì câu chữ của mã đó bảo người dùng cài lại từ đầu.
+- **Duyệt** mà chỉ lệch nhóm thì cập nhật nhóm trong yêu cầu, commit, rồi trả 409 `APPROVAL_GROUP_CHANGED`. Token cũng không dùng được thì trả lỗi token như thường, không báo lệch nhóm. Trang báo Máy vừa được chuyển nhóm; người duyệt xem lại rồi bấm lần nữa là được. Không dùng lại `APPROVAL_STALE`, vì câu chữ của mã đó bảo người dùng cài lại từ đầu.
 
 ## CA nội bộ và hồ sơ chứng chỉ
 

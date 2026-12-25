@@ -55,6 +55,7 @@ func (g *gateway) registerAgentAdministration() {
 	g.adminProtected("POST", contract.RejectEnrollmentRequestPath, contract.EnrollmentDecideAction, g.rejectEnrollmentRequest)
 	g.adminProtected("GET", contract.MachinesPath, contract.MachinesReadAction, g.listMachines)
 	g.adminProtected("GET", contract.MachinePath, contract.MachinesReadAction, g.getMachine)
+	g.protected("POST", contract.MoveMachinesPath, contract.MachinesMoveAction, g.withPolicies(g.moveMachines)) // RPC này ở AgentPolicyService.
 	g.adminProtected("GET", contract.AgentGroupsPath, contract.GroupsReadAction, g.listAgentGroups)
 	g.adminProtected("POST", contract.AgentGroupsPath, contract.GroupsWriteAction, g.createAgentGroup)
 	g.adminProtected("GET", contract.EnrollmentTokensPath, contract.TokensReadAction, g.listEnrollmentTokens)

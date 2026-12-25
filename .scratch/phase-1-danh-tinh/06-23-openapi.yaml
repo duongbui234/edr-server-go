@@ -134,6 +134,114 @@ paths:
           $ref: '#/components/responses/EventConcurrencyLimit'
         '503':
           $ref: '#/components/responses/EventUnavailable'
+  /events/search:
+    post:
+      summary: Tìm hoặc đếm sự kiện bằng câu truy vấn
+      description: Tuyến đã có. Tệp này chỉ ghi trường Phase 4 thêm vào; các trường và phản hồi còn lại ở LLD 9.9 mục 10.
+      operationId: searchEvents
+      x-internal-rpc: SearchEvents
+      x-edr-action: events.read
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                group_id:
+                  $ref: '#/components/schemas/EventGroupFilter'
+      responses:
+        '200':
+          description: Danh sách hoặc bảng đếm, chỉ gồm nhóm đã chọn và nhóm con. next_cursor gắn với nhóm đã chọn.
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/EventConcurrencyLimit'
+        '503':
+          $ref: '#/components/responses/EventUnavailable'
+  /events/exports:
+    get:
+      summary: Các việc xuất của mình trong 24 giờ
+      description: Tuyến đã có. Tệp này chỉ ghi trường Phase 4 thêm vào. LLD 9.9 mục 5.4, 10.
+      operationId: listExports
+      x-internal-rpc: ListExports
+      x-edr-action: events.export
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Mới nhất trước.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ExportJobGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/EventUnavailable'
+    post:
+      summary: Tạo một việc xuất sự kiện chạy nền
+      description: Tuyến đã có. Tệp này chỉ ghi trường Phase 4 thêm vào. LLD 9.9 mục 5.4, 10.
+      operationId: createExport
+      x-internal-rpc: CreateExport
+      x-edr-action: events.export
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                group_id:
+                  $ref: '#/components/schemas/EventGroupFilter'
+      responses:
+        '201':
+          description: Việc vừa tạo. Tệp chỉ gồm nhóm đã chọn và nhóm con.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJobGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: EXPORT_IN_PROGRESS.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/EventUnavailable'
   /alerts:
     get:
       summary: Danh sách cảnh báo trong phạm vi nhóm, mới nhận trước
@@ -182,7 +290,9 @@ paths:
         schema: {type: string, format: uuid}
       - name: group_id
         in: query
-        description: Nhóm lúc nhận sự kiện. Nhóm ngoài phạm vi cho trang rỗng. Khác UUID toàn số 0.
+        description: >-
+          Nhóm lúc nhận sự kiện, gồm mọi nhóm bên dưới trong phạm vi, kể cả nhóm xoá trong 400 ngày gần nhất. Nhóm ngoài
+          phạm vi thì 403; không hỏi được cây nhóm thì 503. Khác UUID toàn số 0.
         schema: {type: string, format: uuid}
       - name: machine_id
         in: query
@@ -1138,7 +1248,7 @@ paths:
         schema: {type: string, format: uuid}
       - name: group_id
         in: query
-        description: Nhóm hiện tại của bản cài nhận lệnh. Nhóm ngoài phạm vi thì 403.
+        description: Nhóm hiện tại của bản cài nhận lệnh, gồm mọi nhóm bên dưới trong phạm vi. Nhóm ngoài phạm vi thì 403.
         schema: {type: string, format: uuid}
       - name: states
         in: query
@@ -1330,11 +1440,534 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/CommandUnavailable'
+  /agent-groups:
+    get:
+      summary: Danh sách nhóm đang dùng trong phạm vi, mới tạo trước
+      description: Tuyến đã có. Phase 4 mở cho cả ba vai trò, bỏ nhóm đã xoá, thêm parent_id và revision. LLD 9.3 mục 22.1, 23.3.
+      operationId: listAgentGroups
+      x-internal-rpc: ListAgentGroups
+      x-edr-action: groups.read
+      x-edr-activity: none
+      parameters:
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: cursor
+        in: query
+        description: Cursor từ trang trước.
+        schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Các nhóm được phép xem.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AgentGroup'
+                  next_cursor: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+    post:
+      summary: Tạo nhóm
+      description: Tuyến đã có. Phase 4 thêm parent_id. LLD 9.3 mục 22.1, 23.3.
+      operationId: createAgentGroup
+      x-internal-rpc: CreateAgentGroup
+      x-edr-action: groups.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name:
+                  $ref: '#/components/schemas/GroupName'
+                parent_id: {type: [string, 'null'], format: uuid, description: Nhóm cha; thiếu hoặc null là nhóm gốc.}
+      responses:
+        '201':
+          description: Nhóm vừa tạo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm cha không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: GROUP_NAME_CONFLICT; GROUP_TOO_DEEP khi quá 5 tầng; GROUP_LIMIT khi chạm 1.000 nhóm đang dùng, hoặc 2.000 nếu tính
+            cả nhóm xoá trong 400 ngày.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-groups/tree:
+    get:
+      summary: Cả cây nhóm trong phạm vi, kèm số Máy theo trạng thái áp dụng
+      description: Phase 4. LLD 9.3 mục 23.3.
+      operationId: getGroupTree
+      x-internal-rpc: GetGroupTree
+      x-edr-action: groups.read
+      x-edr-activity: none
+      responses:
+        '200':
+          description: Cây dạng danh sách phẳng; Console tự nối theo parent_id và tự cộng nhóm con.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupTree'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-groups/{group_id}/rename:
+    post:
+      summary: Đổi tên nhóm
+      description: Phase 4. LLD 9.3 mục 23.3.
+      operationId: renameAgentGroup
+      x-internal-rpc: RenameAgentGroup
+      x-edr-action: groups.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/GroupID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, expected_revision]
+              additionalProperties: false
+              properties:
+                name:
+                  $ref: '#/components/schemas/GroupName'
+                expected_revision: {type: integer, minimum: 1, description: revision đang xem.}
+      responses:
+        '200':
+          description: Nhóm sau khi đổi.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [group]
+                properties:
+                  group:
+                    $ref: '#/components/schemas/AgentGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: GROUP_NAME_CONFLICT; GROUP_CHANGED khi revision đã cũ; GROUP_ROOT_FIXED với nhóm gốc.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-groups/{group_id}/move:
+    post:
+      summary: Dời nhóm cùng mọi nhóm bên dưới
+      description: Phase 4. LLD 9.3 mục 23.3.
+      operationId: moveAgentGroup
+      x-internal-rpc: MoveAgentGroup
+      x-edr-action: groups.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/GroupID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_parent_id, expected_revision]
+              additionalProperties: false
+              properties:
+                new_parent_id: {type: string, format: uuid}
+                expected_revision: {type: integer, minimum: 1, description: revision đang xem.}
+                dry_run:
+                  $ref: '#/components/schemas/DryRun'
+                confirmed_losses:
+                  $ref: '#/components/schemas/ConfirmedLosses'
+      responses:
+        '200':
+          description: Nhóm sau khi dời và ảnh hưởng tới policy.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [group, impact]
+                properties:
+                  group:
+                    description: null khi dry_run.
+                    oneOf:
+                    - $ref: '#/components/schemas/AgentGroup'
+                    - type: 'null'
+                  impact:
+                    $ref: '#/components/schemas/PolicyImpact'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm hoặc nhóm cha mới không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: GROUP_CHANGED; GROUP_CYCLE khi dời vào chính nhánh của nó; GROUP_TOO_DEEP; GROUP_ROOT_FIXED;
+            POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-groups/{group_id}/delete:
+    post:
+      summary: Xoá nhóm trống
+      description: Phase 4. LLD 9.3 mục 23.3.
+      operationId: deleteAgentGroup
+      x-internal-rpc: DeleteAgentGroup
+      x-edr-action: groups.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/GroupID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_revision]
+              additionalProperties: false
+              properties:
+                expected_revision: {type: integer, minimum: 1, description: revision đang xem.}
+      responses:
+        '204':
+          description: Đã xoá. Dữ liệu cũ của nhóm vẫn hiện đúng tên.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: GROUP_CHANGED; GROUP_ROOT_FIXED; GROUP_NOT_EMPTY kèm ba con số của những gì còn lại.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/Error'
+                - $ref: '#/components/schemas/GroupNotEmptyError'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-groups/{group_id}/policy:
+    get:
+      summary: Policy riêng và policy có hiệu lực của một nhóm
+      description: Phase 4. LLD 9.3 mục 23.3.
+      operationId: getGroupPolicy
+      x-internal-rpc: GetGroupPolicy
+      x-edr-action: policies.read
+      x-edr-activity: none
+      parameters:
+      - $ref: '#/components/parameters/GroupID'
+      responses:
+        '200':
+          description: Nhóm nguồn ngoài phạm vi thì không lộ tên.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupPolicy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+    put:
+      summary: Lưu, khoá hoặc mở khoá policy của một nhóm
+      description: Phase 4. LLD 9.3 mục 23.3.
+      operationId: saveGroupPolicy
+      x-internal-rpc: SaveGroupPolicy
+      x-edr-action: policies.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/GroupID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version]
+              additionalProperties: false
+              properties:
+                expected_version: {type: integer, minimum: 0, description: Phiên bản đang xem; 0 khi nhóm chưa từng đặt.}
+                scan_schedule:
+                  description: Vắng cả mục là giữ nguyên.
+                  allOf:
+                  - $ref: '#/components/schemas/ScanScheduleSetting'
+                dry_run:
+                  $ref: '#/components/schemas/DryRun'
+                confirmed_losses:
+                  $ref: '#/components/schemas/ConfirmedLosses'
+      responses:
+        '200':
+          description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, impact]
+                properties:
+                  version: {type: integer, minimum: 0}
+                  impact:
+                    $ref: '#/components/schemas/PolicyImpact'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
+            POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-groups/{group_id}/policy/versions:
+    get:
+      summary: Lịch sử policy của một nhóm, mới nhất trước
+      description: Phase 4. LLD 9.3 mục 23.3.
+      operationId: listPolicyVersions
+      x-internal-rpc: ListPolicyVersions
+      x-edr-action: policies.read
+      x-edr-activity: none
+      parameters:
+      - $ref: '#/components/parameters/GroupID'
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: before_version
+        in: query
+        description: Chỉ lấy phiên bản nhỏ hơn số này; thiếu là từ bản mới nhất.
+        schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Giữ 365 ngày; bản hiện hành giữ mãi.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PolicyVersion'
+                  has_more: {type: boolean}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-groups/{group_id}/policy/versions/{version}:
+    get:
+      summary: Nội dung một phiên bản policy và bản ngay trước nó
+      description: Phase 4. LLD 9.3 mục 23.3.
+      operationId: getPolicyVersion
+      x-internal-rpc: GetPolicyVersion
+      x-edr-action: policies.read
+      x-edr-activity: none
+      parameters:
+      - $ref: '#/components/parameters/GroupID'
+      - $ref: '#/components/parameters/PolicyVersion'
+      responses:
+        '200':
+          description: Phần thêm so với danh sách là hai nội dung để so.
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/PolicyVersion'
+                - type: object
+                  required: [scan_schedule, previous_scan_schedule]
+                  properties:
+                    scan_schedule:
+                      $ref: '#/components/schemas/ScanScheduleSetting'
+                    previous_scan_schedule:
+                      description: null khi không có bản trước hoặc đã xoá theo hạn.
+                      oneOf:
+                      - $ref: '#/components/schemas/ScanScheduleSetting'
+                      - type: 'null'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm không có hoặc đã xoá; phiên bản không có hoặc đã xoá theo hạn.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
+  /agent-groups/{group_id}/policy/versions/{version}/restore:
+    post:
+      summary: Quay về một phiên bản policy cũ
+      description: Phase 4. LLD 9.3 mục 23.3.
+      operationId: restorePolicyVersion
+      x-internal-rpc: RestorePolicyVersion
+      x-edr-action: policies.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - $ref: '#/components/parameters/GroupID'
+      - $ref: '#/components/parameters/PolicyVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_version]
+              additionalProperties: false
+              properties:
+                expected_version: {type: integer, minimum: 1, description: Phiên bản đang xem.}
+                dry_run:
+                  $ref: '#/components/schemas/DryRun'
+                confirmed_losses:
+                  $ref: '#/components/schemas/ConfirmedLosses'
+      responses:
+        '200':
+          description: Phiên bản hiện hành sau thao tác và ảnh hưởng. dry_run thì version là bản đang có.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, impact]
+                properties:
+                  version: {type: integer, minimum: 0}
+                  impact:
+                    $ref: '#/components/schemas/PolicyImpact'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm không có hoặc đã xoá; phiên bản không có hoặc đã xoá theo hạn.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: POLICY_VERSION_CONFLICT khi có người vừa lưu; POLICY_SECTION_LOCKED khi nhóm phía trên đang khoá mục này;
+            POLICY_IMPACT_CHANGED khi danh sách nhóm mất giá trị khác bản đã xác nhận, hoặc chưa xác nhận.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
   /machines:
     get:
       summary: Danh sách Máy trong phạm vi nhóm
-      description: Tuyến đã có. Tệp này chỉ ghi phần Phase 4 thêm vào. Các tham số và trường còn lại ở
-        ban-nhap-06-11-dang-ky-agent.md mục 4.
+      description: Tuyến đã có. Tệp này chỉ ghi phần Phase 4 thêm vào; các tham số và trường còn lại ở ban-nhap-06-11-dang-ky-agent.md
+        mục 4. LLD 9.3 mục 23.3, 23.4.
       operationId: listMachines
       x-internal-rpc: ListMachines
       x-edr-action: machines.read
@@ -1342,25 +1975,25 @@ paths:
       parameters:
       - name: group_id
         in: query
-        description: Nhóm hiện tại của Máy, gồm mọi nhóm bên dưới trong phạm vi người xem. Nhóm gốc là không lọc theo nhóm.
-          Nhóm ngoài phạm vi thì 403.
+        description: Nhóm hiện tại của Máy, gồm mọi nhóm bên dưới trong phạm vi. Nhóm ngoài phạm vi thì 403.
         schema: {type: string, format: uuid}
       - name: policy_state
         in: query
-        description: Trạng thái áp dụng policy. Thiếu là không lọc. Cursor gắn với bộ lọc này.
+        description: Lọc theo trạng thái áp dụng chung của Máy.
         schema:
-          $ref: '#/components/schemas/PolicyStateFilter'
+          $ref: '#/components/schemas/PolicyState'
       - name: policy_slow
         in: query
-        description: true là chỉ Máy online quá 5 phút mà chưa áp policy mới. Cursor gắn với bộ lọc này.
-        schema: {type: boolean}
+        description: Chỉ Máy online quá 5 phút mà chưa áp policy mới. Thiếu là không lọc.
+        schema: {type: boolean, enum: [true]}
       responses:
         '200':
-          description: MachineList; mỗi Máy thêm hai trường dưới đây.
+          description: MachinePage. Mỗi phần tử của items có thêm hai trường dưới đây.
           content:
             application/json:
               schema:
                 type: object
+                required: [items, next_cursor, groups]
                 properties:
                   items:
                     type: array
@@ -1370,9 +2003,13 @@ paths:
                       properties:
                         policy_state:
                           $ref: '#/components/schemas/PolicyState'
-                        policy_slow:
-                          type: boolean
-                          description: Online quá 5 phút mà chưa áp policy mới.
+                        policy_slow: {type: boolean, description: 'Đã nằm trong pending.'}
+                  next_cursor: {type: [string, 'null'], description: Gắn với đúng bộ lọc.}
+                  groups:
+                    type: array
+                    description: Nhóm đang dùng trong phạm vi, cho ô lọc.
+                    items:
+                      $ref: '#/components/schemas/AgentGroup'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1380,7 +2017,59 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '503':
-          $ref: '#/components/responses/Unavailable'
+          $ref: '#/components/responses/GroupUnavailable'
+  /machines/move:
+    post:
+      summary: Chuyển tối đa 100 Máy sang một nhóm
+      description: Phase 4. LLD 9.3 mục 22.4, 23.3.
+      operationId: moveMachines
+      x-internal-rpc: MoveMachines
+      x-edr-action: machines.move
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveMachinesInput'
+      responses:
+        '200':
+          description: Một kết quả cho mỗi Máy, theo thứ tự yêu cầu. Không chuyển được Máy nào vẫn là 200. Gửi lại cùng yêu cầu
+            thì Máy đã chuyển ra unchanged.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    minItems: 1
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/MovedMachine'
+        '400':
+          description: INVALID_REQUEST. Thiếu trường, UUID sai, không có Máy, quá 100 Máy hoặc Máy trùng nhau. Không Máy nào chuyển.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Nhóm đích không có hoặc đã xoá.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
   /machines/{machine_id}:
     get:
       summary: Xem chi tiết một Máy
@@ -1402,16 +2091,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [supports_scan, last_scan, policy_state, policy_slow, policy]
+                required: [policy, supports_scan, last_scan]
                 properties:
-                  policy_state:
-                    $ref: '#/components/schemas/PolicyState'
-                  policy_slow:
-                    type: boolean
-                    description: Online quá 5 phút mà chưa áp policy mới.
                   policy:
                     type: array
-                    description: Từng mục policy của Agent hiện hành; rỗng khi Máy chỉ còn lịch sử.
+                    description: Từng mục policy của Agent hiện hành; rỗng khi Máy chỉ còn lịch sử. Lịch có hiệu lực và
+                      nhóm nguồn đọc từ policy của nhóm.
                     items:
                       $ref: '#/components/schemas/MachinePolicySection'
                   supports_scan:
@@ -1470,6 +2155,61 @@ paths:
           $ref: '#/components/responses/EventConcurrencyLimit'
         '503':
           $ref: '#/components/responses/EventUnavailable'
+  /enrollment-requests/{request_id}/approve:
+    post:
+      summary: Duyệt một yêu cầu cài lại
+      description: Tuyến đã có. Phase 4 thêm mã APPROVAL_GROUP_CHANGED; previous.group ở mọi tuyến /enrollment-requests là nhóm hiện
+        tại của Máy. LLD 9.3 mục 22.4.
+      operationId: approveEnrollmentRequest
+      x-internal-rpc: ApproveEnrollmentRequest
+      x-edr-action: enrollment.decide
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_agent_id]
+              additionalProperties: false
+              properties:
+                expected_agent_id: {type: string, format: uuid, description: Agent cũ vừa xem.}
+      responses:
+        '200':
+          description: EnrollmentRequest với status là approved, khuôn ở ban-nhap-06-11-dang-ky-agent.md mục 4.
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Không có yêu cầu này.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: APPROVAL_GROUP_CHANGED khi Máy vừa được chuyển nhóm; xem lại rồi duyệt lần nữa là được. APPROVAL_STALE,
+            APPROVAL_EXPIRED, APPROVAL_REJECTED, APPROVAL_ALREADY_DECIDED và ba mã token như trước.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/GroupUnavailable'
   /auth/login:
     post:
       summary: Đăng nhập
@@ -2135,7 +2875,7 @@ paths:
       - UserSession: []
         CSRFToken: []
       parameters:
-      - {name: value, in: path, required: true, description: Mã băm hoặc IP; dấu ':' của IPv6 để nguyên, không mã hoá., schema: {type: string, maxLength: 64}}
+      - {name: value, in: path, required: true, description: "Mã băm hoặc IP; dấu ':' của IPv6 để nguyên, không mã hoá.", schema: {type: string, maxLength: 64}}
       requestBody:
         required: true
         content:
@@ -2326,6 +3066,17 @@ components:
       schema:
         type: string
         format: uuid
+    GroupID:
+      name: group_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    PolicyVersion:
+      name: version
+      in: path
+      required: true
+      description: Số phiên bản, đếm riêng cho từng nhóm.
+      schema: {type: integer, minimum: 1}
     Limit:
       name: limit
       in: query
@@ -2499,27 +3250,230 @@ components:
         num_detections: {type: integer, minimum: 0}
         source: {type: string, enum: [unknown, command, schedule], description: Agent bản cũ là unknown.}
         command_id: {type: [string, 'null'], format: uuid, description: Lệnh đã gây ra lần quét; null ở nguồn khác.}
-    PolicyStateFilter:
+    GroupName:
       type: string
-      enum: [applied, pending, failed, unsupported]
-    PolicyState:
+      description: Bỏ khoảng trắng hai đầu. Duy nhất trong các nhóm đang dùng, phân biệt hoa thường.
+      minLength: 1
+      maxLength: 200
+    AgentGroup:
+      type: object
+      required: [group_id, name, parent_id, revision, created_at]
+      properties:
+        group_id: {type: string, format: uuid}
+        name: {type: string}
+        parent_id: {type: [string, 'null'], format: uuid, description: Nhóm phía trên gần nhất mà người xem được thấy; null ở nhóm trên cùng.}
+        revision: {type: integer, minimum: 1, description: Tăng khi đổi tên hoặc dời.}
+        created_at: {type: string, format: date-time}
+    GroupTree:
+      type: object
+      required: [groups, deleted]
+      properties:
+        groups:
+          type: array
+          maxItems: 1000
+          items:
+            allOf:
+            - $ref: '#/components/schemas/AgentGroup'
+            - type: object
+              required: [machines, policy, has_own_policy]
+              properties:
+                machines: {type: integer, minimum: 0, description: Máy có Agent hiện hành nằm thẳng trong nhóm.}
+                policy:
+                  type: object
+                  description: Số Máy đó chia theo trạng thái áp dụng; slow đã nằm trong pending.
+                  required: [applied, pending, slow, failed, unsupported]
+                  properties:
+                    applied: {type: integer, minimum: 0}
+                    pending: {type: integer, minimum: 0}
+                    slow: {type: integer, minimum: 0}
+                    failed: {type: integer, minimum: 0}
+                    unsupported: {type: integer, minimum: 0}
+                has_own_policy: {type: boolean, description: Nhóm có giá trị riêng hoặc đang khoá.}
+        deleted:
+          type: array
+          description: Nhóm xoá trong 400 ngày gần nhất, để dữ liệu cũ còn tên.
+          items:
+            type: object
+            required: [group_id, name, deleted_at]
+            properties:
+              group_id: {type: string, format: uuid}
+              name: {type: string}
+              deleted_at: {type: string, format: date-time}
+    GroupNotEmptyError:
+      type: object
+      required: [code, message, request_id, machines, children, tokens]
+      properties:
+        code: {type: string, enum: [GROUP_NOT_EMPTY]}
+        message: {type: string}
+        request_id: {type: string, format: uuid}
+        machines: {type: integer, minimum: 0, description: Máy hiện hành.}
+        children: {type: integer, minimum: 0, description: Nhóm con.}
+        tokens: {type: integer, minimum: 0, description: Token đăng ký còn hiệu lực.}
+    GroupRef:
+      type: object
+      description: Dẫn tới một nhóm mà người xem có thể không được thấy.
+      required: [group_id, name, outside_scope]
+      properties:
+        group_id: {type: [string, 'null'], format: uuid, description: null khi outside_scope.}
+        name: {type: [string, 'null'], description: null khi outside_scope.}
+        outside_scope: {type: boolean}
+    ScanSchedule:
+      description: Lịch quét theo giờ địa phương của từng Máy.
+      oneOf:
+      - type: object
+        required: [mode]
+        additionalProperties: false
+        properties:
+          mode: {type: string, enum: ['off'], description: Không quét theo lịch; khác với kế thừa.}
+      - type: object
+        required: [mode, days, time]
+        additionalProperties: false
+        properties:
+          mode: {type: string, enum: [quick, full]}
+          days:
+            type: array
+            description: 1 là thứ Hai … 7 là Chủ nhật.
+            minItems: 1
+            maxItems: 7
+            uniqueItems: true
+            items: {type: integer, minimum: 1, maximum: 7}
+          time: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'}
+    ScanScheduleSetting:
+      type: object
+      required: [value, locked]
+      additionalProperties: false
+      properties:
+        value:
+          description: null là kế thừa nhóm cha.
+          oneOf:
+          - $ref: '#/components/schemas/ScanSchedule'
+          - type: 'null'
+        locked: {type: boolean, description: Nhóm bên dưới không đặt riêng được.}
+    GroupPolicy:
+      type: object
+      required: [version, scan_schedule, effective, saved_at, saved_by_name]
+      properties:
+        version: {type: integer, minimum: 0, description: 0 khi chưa từng đặt.}
+        scan_schedule:
+          $ref: '#/components/schemas/ScanScheduleSetting'
+        effective:
+          type: object
+          required: [value, source, locked_by]
+          properties:
+            value:
+              description: null khi chưa nhóm nào đặt.
+              oneOf:
+              - $ref: '#/components/schemas/ScanSchedule'
+              - type: 'null'
+            source:
+              description: Nhóm đã đặt giá trị; null khi chưa nhóm nào đặt.
+              oneOf:
+              - $ref: '#/components/schemas/GroupRef'
+              - type: 'null'
+            locked_by:
+              description: Nhóm đang khoá; null khi không khoá.
+              oneOf:
+              - $ref: '#/components/schemas/GroupRef'
+              - type: 'null'
+        saved_at: {type: [string, 'null'], format: date-time, description: null khi version là 0.}
+        saved_by_name: {type: [string, 'null'], description: null khi version là 0.}
+    DryRun:
+      type: boolean
+      default: false
+      description: Chỉ tính ảnh hưởng, không đổi gì và không ghi kiểm toán.
+    ConfirmedLosses:
       type: [string, 'null']
-      enum: [applied, pending, failed, unsupported, null]
-      description: Trạng thái áp dụng policy của Agent hiện hành (LLD 9.3 mục 21); null khi Máy chỉ còn lịch sử.
+      description: impact.losses_digest của lần xem trước; null khi không nhóm nào mất giá trị.
+    PolicyImpact:
+      type: object
+      required: [groups, machines, unsupported_machines, losses, losses_digest]
+      properties:
+        groups: {type: integer, minimum: 0, description: Số nhóm có policy đích đổi.}
+        machines: {type: integer, minimum: 0, description: Số Máy hiện hành trong các nhóm đó.}
+        unsupported_machines: {type: integer, minimum: 0, description: 'Trong đó, số Máy có Agent chưa hỗ trợ.'}
+        losses:
+          type: array
+          description: Các nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng.
+          items:
+            type: object
+            required: [group_id, name, scan_schedule]
+            properties:
+              group_id: {type: string, format: uuid}
+              name: {type: string}
+              scan_schedule:
+                $ref: '#/components/schemas/ScanScheduleSetting'
+        losses_digest: {type: [string, 'null'], pattern: '^[a-f0-9]{64}$', description: null khi losses rỗng. Gửi lại nguyên ở confirmed_losses.}
+    PolicyVersion:
+      type: object
+      required: [version, created_at, created_by_name, origin, restored_from, cause]
+      properties:
+        version: {type: integer, minimum: 1}
+        created_at: {type: string, format: date-time}
+        created_by_name: {type: string}
+        origin: {type: string, enum: [save, restore, parent_lock, group_move, group_delete]}
+        restored_from: {type: [integer, 'null'], minimum: 1, description: Phiên bản được quay về; null khi origin khác restore.}
+        cause:
+          description: Nhóm đang khoá, khi origin là parent_lock hoặc group_move.
+          oneOf:
+          - $ref: '#/components/schemas/GroupRef'
+          - type: 'null'
+    PolicyState:
+      type: string
+      description: Đã áp dụng, đang chờ, lỗi hoặc Agent chưa hỗ trợ (LLD 9.3 mục 21).
+      enum: [applied, pending, failed, unsupported]
     MachinePolicySection:
       type: object
       required: [section, state, slow, failure, detail, reported_at]
       properties:
         section: {type: string, enum: [scan_schedule]}
         state:
-          $ref: '#/components/schemas/PolicyStateFilter'
-        slow: {type: boolean}
+          $ref: '#/components/schemas/PolicyState'
+        slow: {type: boolean, description: Đang chờ quá 5 phút khi đang online.}
         failure:
           type: [string, 'null']
+          description: Lý do Agent không áp được; null khi không lỗi.
           enum: [invalid_content, storage, engine, other, null]
-          description: Chỉ có khi state là failed.
-        detail: {type: [string, 'null'], maxLength: 1000, description: Lời giải thích của Agent, là văn bản thường. Chỉ có khi state là failed.}
-        reported_at: {type: [string, 'null'], format: date-time, description: Báo cáo gần nhất; null khi chưa có.}
+        detail: {type: [string, 'null'], maxLength: 1000, description: Lời của Agent. Hiện như văn bản thường.}
+        reported_at: {type: [string, 'null'], format: date-time, description: null khi chưa có báo cáo nào.}
+    MoveMachinesInput:
+      type: object
+      required: [target_group_id, machines]
+      additionalProperties: false
+      properties:
+        target_group_id: {type: string, format: uuid}
+        machines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [agent_id, from_group_id]
+            additionalProperties: false
+            properties:
+              agent_id: {type: string, format: uuid, description: Bản cài hiện hành của Máy; không lặp trong một yêu cầu.}
+              from_group_id: {type: string, format: uuid, description: Nhóm người dùng đang thấy.}
+    MovedMachine:
+      type: object
+      required: [agent_id, hostname, result, group_id]
+      properties:
+        agent_id: {type: string, format: uuid}
+        hostname: {type: [string, 'null'], description: null khi result là out_of_scope.}
+        result:
+          type: string
+          description: conflict là nhóm hiện tại khác from_group_id; ended là bản cài đã kết thúc vòng đời; out_of_scope là
+            không có bản cài này hoặc ngoài phạm vi, không nói rõ trường hợp nào.
+          enum: [moved, unchanged, conflict, ended, out_of_scope]
+        group_id: {type: [string, 'null'], format: uuid, description: Nhóm sau thao tác; null khi result là out_of_scope.}
+    EventGroupFilter:
+      type: string
+      format: uuid
+      description: Nhóm Máy lúc nhận sự kiện, gồm mọi nhóm bên dưới trong phạm vi. Thiếu là không lọc. Khác với group là một
+        dòng của bảng đếm. Ngoài phạm vi thì 403; không hỏi được cây nhóm thì 503.
+    ExportJobGroup:
+      type: object
+      description: Việc xuất; các trường còn lại ở LLD 9.9 mục 10.
+      properties:
+        group_id: {type: string, format: uuid, description: Nhóm đã chọn lúc bấm Xuất; vắng khi không lọc theo nhóm.}
     EventItem:
       type: object
       required: [event_id, agent_id, hostname, class_uid, status_id, ocsf_version, time, received_at, ingest_time]
@@ -3126,6 +4080,13 @@ components:
     CommandUnavailable:
       description: TEMPORARILY_UNAVAILABLE khi Agent Management hoặc PostgreSQL không sẵn sàng, hoặc không ghi được kiểm toán.
         Không có lệnh nào được tạo hay huỷ.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    GroupUnavailable:
+      description: TEMPORARILY_UNAVAILABLE khi Agent Management hoặc PostgreSQL không sẵn sàng, chờ lượt sửa cây quá lâu, hoặc
+        không ghi được kiểm toán. Không có gì thay đổi. Các tuyến có từ trước Phase 4 trả SERVICE_UNAVAILABLE.
       content:
         application/json:
           schema:

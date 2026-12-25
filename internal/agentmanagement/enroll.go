@@ -428,9 +428,13 @@ func invalidEnrollToken() error {
 }
 
 // lockEnrollmentToken tìm dòng token theo dấu tokenHash sau khi cầm khoá
-// install ID và Máy. Khi tìm thấy dòng, trả cả nhóm và giờ DB dù token mất
+// install ID và Máy, rồi giữ nhóm của token khỏi bị xoá tới khi tx kết thúc
+// (LLD 9.3 mục 20.2). Khi tìm thấy dòng, trả cả nhóm và giờ DB dù token mất
 // hiệu lực, để duyệt có thể xử lý hạn hồ sơ trước. CHECK trong DB
 // cùng khoá dòng giữ số lượt nhất quán khi nhiều bản cài tranh lượt cuối.
+//
+// Lỗi của token: TOKEN_INVALID khi không có, đã thu hồi hoặc nhóm của nó đã xoá;
+// TOKEN_EXPIRED; TOKEN_EXHAUSTED. Lỗi khác là lỗi kho, kèm enrollToken rỗng.
 func lockEnrollmentToken(ctx context.Context, tx *sql.Tx, tokenHash []byte) (enrollToken, error) {
 	var token enrollToken
 	var maxUses, usedCount int
@@ -446,10 +450,15 @@ func lockEnrollmentToken(ctx context.Context, tx *sql.Tx, tokenHash []byte) (enr
 	if err != nil {
 		return enrollToken{}, fmt.Errorf("đọc token: %w", err)
 	}
+	groupLive, err := lockLiveGroup(ctx, tx, token.group)
+	if err != nil {
+		return enrollToken{}, err
+	}
+	// Đọc giờ sau khi có cả hai khoá, vì chờ bên đang xoá nhóm có thể lâu hơn hạn còn lại của token.
 	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&token.now); err != nil {
 		return enrollToken{}, fmt.Errorf("đọc giờ kiểm token: %w", err)
 	}
-	if revoked {
+	if revoked || !groupLive {
 		return token, invalidEnrollToken()
 	}
 	if !token.now.Before(expiresAt) {

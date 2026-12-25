@@ -19,20 +19,25 @@ import (
 const adminEnrollmentStatus = `CASE WHEN r.status = 'pending' AND r.expires_at <= statement_timestamp()
 	THEN 'expired' ELSE r.status END`
 
+// adminEnrollmentSelect đọc hồ sơ cùng bản cài cũ, token và hai nhóm, theo thứ tự scanAdminEnrollment.
+// Nhóm của bản cài cũ (g) là nhóm hiện tại của nó, không phải nhóm lưu lúc tạo
+// hồ sơ: Máy có thể đã được chuyển trong lúc chờ, và người chỉ có nhóm mới không
+// được thấy tên nhóm cũ (LLD 9.3 mục 22.4). r.target_group_id chỉ để phát hiện lệch.
 const adminEnrollmentSelect = `
 	SELECT r.request_id, r.machine_id, ` + adminEnrollmentStatus + `,
 	       r.created_at, r.expires_at, r.decided_at, r.issued_agent_id, r.token_failure_reason,
 	       a.agent_id, a.install_id, a.hostname, a.os_version, a.agent_version, a.lifecycle,
-	       g.group_id, g.name, g.created_at, a.group_id,
+	       g.group_id, g.name, g.created_at, r.target_group_id,
 	       r.install_id, r.hostname, r.os_version, r.agent_version, r.token_id,
 	       incoming.group_id, incoming.name, incoming.created_at, t.group_id
 	FROM enrollment_request r
 	JOIN agent a ON a.agent_id = r.target_agent_id
-	JOIN agent_group g ON g.group_id = r.target_group_id
+	JOIN agent_group g ON g.group_id = a.group_id
 	JOIN enrollment_token t ON t.token_id = r.token_id
 	JOIN agent_group incoming ON incoming.group_id = r.incoming_group_id`
 
-// ListEnrollmentRequests trả các hồ sơ thuộc cả hai nhóm của actor đã kiểm.
+// ListEnrollmentRequests trả các hồ sơ mà actor đã kiểm có cả nhóm hiện tại
+// của bản cài cũ lẫn nhóm của token.
 // req chứa bộ lọc Máy, trạng thái và cursor. Lỗi quyền, bộ lọc hoặc đọc DB
 // được trả bằng mã hợp đồng quản trị.
 func (s *administrationService) ListEnrollmentRequests(ctx context.Context, req *am.ListEnrollmentRequestsRequest) (*am.ListEnrollmentRequestsResponse, error) {
@@ -62,8 +67,7 @@ func (s *administrationService) ListEnrollmentRequests(ctx context.Context, req 
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, adminEnrollmentSelect+`
-		WHERE ($1 OR (r.target_group_id = ANY($2::uuid[]) AND r.incoming_group_id = ANY($2::uuid[])
-			AND a.group_id = ANY($2::uuid[]) AND t.group_id = ANY($2::uuid[])))
+		WHERE ($1 OR (a.group_id = ANY($2::uuid[]) AND r.incoming_group_id = ANY($2::uuid[]) AND t.group_id = ANY($2::uuid[])))
 		  AND ($3::uuid IS NULL OR r.machine_id = $3)
 		  AND ($4::timestamptz IS NULL OR r.created_at < $4 OR (r.created_at = $4 AND r.request_id > $5))
 		  AND (`+adminEnrollmentStatus+`) = $6
@@ -111,6 +115,8 @@ func (s *administrationService) GetEnrollmentRequest(ctx context.Context, req *a
 
 // RejectEnrollmentRequest chỉ đóng yêu cầu mà Administrator vừa xem. Khoá
 // theo install ID, Máy và hồ sơ để quyết định nhất quán với Enroll và duyệt.
+// Không so nhóm: Máy vừa được chuyển nhóm thì người có nhóm mới vẫn từ chối
+// được ngay (LLD 9.3 mục 22.4).
 func (s *administrationService) RejectEnrollmentRequest(ctx context.Context, req *am.RejectEnrollmentRequestRequest) (*am.RejectEnrollmentRequestResponse, error) {
 	scope, event, err := authorizeAdmin(ctx, req.GetActor())
 	if err != nil {
@@ -157,10 +163,8 @@ func (s *administrationService) RejectEnrollmentRequest(ctx context.Context, req
 		}
 		return nil, adminEnrollmentConflict(contract.ApprovalExpired)
 	}
-	// Khi chuyển nhóm hoặc thay bản cài, hồ sơ đã xem không còn khớp.
-	if result.Previous.Lifecycle != "active" && result.Previous.Lifecycle != "lost" ||
-		result.Previous.Group.GroupId != record.targetGroup.String() ||
-		result.Incoming.Group.GroupId != record.tokenGroup.String() {
+	// Bản cài cũ đã kết thúc thì không còn gì để thay, hồ sơ đã xem không còn khớp.
+	if result.Previous.Lifecycle != "active" && result.Previous.Lifecycle != "lost" {
 		return nil, adminEnrollmentConflict(contract.ApprovalStale)
 	}
 	_, err = tx.ExecContext(ctx, `
@@ -196,13 +200,14 @@ func adminEnrollmentConflict(reason string) error {
 }
 
 type adminEnrollmentRecord struct {
-	request     *am.EnrollmentRequest // Bản chiếu an toàn để trả Console.
-	targetGroup uuid.UUID             // Nhóm của Agent hiện đang được lưu.
-	tokenGroup  uuid.UUID             // Nhóm thực của token được liên kết.
+	request    *am.EnrollmentRequest // Bản chiếu an toàn để trả Console; nhóm của bản cài cũ là nhóm hiện tại.
+	savedGroup uuid.UUID             // Nhóm của bản cài cũ lưu trong hồ sơ. Khác nhóm hiện tại là Máy đã được chuyển. Không trả ra ngoài.
+	tokenGroup uuid.UUID             // Nhóm thực của token được liên kết.
 }
 
-// readAdminEnrollment đọc row theo ID và kiểm cả nhóm trên hồ sơ lẫn hai
-// đối tượng thực. Trả lỗi quản trị thay cho lỗi SQL thô.
+// readAdminEnrollment đọc row theo ID và kiểm phạm vi theo nhóm hiện tại của
+// bản cài cũ cùng nhóm của token. Không kiểm nhóm lưu trong hồ sơ, nếu không
+// người chỉ có nhóm mới bị chặn. Trả lỗi quản trị thay cho lỗi SQL thô.
 func readAdminEnrollment(row *sql.Row, scope adminScope) (adminEnrollmentRecord, error) {
 	record, err := scanAdminEnrollment(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -211,7 +216,7 @@ func readAdminEnrollment(row *sql.Row, scope adminScope) (adminEnrollmentRecord,
 	if err != nil {
 		return adminEnrollmentRecord{}, adminUnavailable()
 	}
-	if !scope.contains(record.targetGroup) || !scope.contains(record.tokenGroup) ||
+	if !scope.contains(record.tokenGroup) ||
 		!scope.contains(uuid.MustParse(record.request.Previous.Group.GroupId)) ||
 		!scope.contains(uuid.MustParse(record.request.Incoming.Group.GroupId)) {
 		return adminEnrollmentRecord{}, adminForbidden()
@@ -233,7 +238,7 @@ func scanAdminEnrollment(row interface{ Scan(...any) error }) (adminEnrollmentRe
 	var issued, failure sql.NullString
 	if err := row.Scan(&out.RequestId, &out.MachineId, &out.Status, &created, &expires, &decided, &issued, &failure,
 		&old.AgentId, &old.InstallId, &old.Hostname, &old.OsVersion, &old.AgentVersion, &old.Lifecycle,
-		&old.Group.GroupId, &old.Group.Name, &oldGroupCreated, &record.targetGroup,
+		&old.Group.GroupId, &old.Group.Name, &oldGroupCreated, &record.savedGroup,
 		&incoming.InstallId, &incoming.Hostname, &incoming.OsVersion, &incoming.AgentVersion, &incoming.TokenId,
 		&incoming.Group.GroupId, &incoming.Group.Name, &incomingGroupCreated, &record.tokenGroup); err != nil {
 		return adminEnrollmentRecord{}, err

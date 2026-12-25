@@ -24,6 +24,10 @@ import (
 // ApproveEnrollmentRequest cấp bản cài trong hồ sơ req thay đúng Agent
 // Administrator vừa xem. Trả quyết định đã commit hoặc lỗi quyền, trạng
 // thái/hạn hồ sơ, token hay hạ tầng. Lỗi hạ tầng huỷ mọi ghi trong tx.
+//
+// Máy được chuyển nhóm sau khi tạo hồ sơ thì lần duyệt đầu chỉ cập nhật hồ sơ và
+// trả APPROVAL_GROUP_CHANGED, để người duyệt xem lại; lần sau chạy như thường
+// (LLD 9.3 mục 22.4).
 func (s *administrationService) ApproveEnrollmentRequest(ctx context.Context, req *am.ApproveEnrollmentRequestRequest) (*am.ApproveEnrollmentRequestResponse, error) {
 	scope, event, err := authorizeAdmin(ctx, req.GetActor())
 	if err != nil {
@@ -111,8 +115,7 @@ func (s *administrationService) ApproveEnrollmentRequest(ctx context.Context, re
 	if !token.now.Before(result.GetExpiresAt().AsTime()) {
 		return nil, s.expireApproval(ctx, tx, id, token.now)
 	}
-	if actualGroup.String() != result.GetPrevious().GetGroup().GetGroupId() ||
-		token.group.String() != incoming.GetGroup().GetGroupId() || token.id.String() != incoming.GetTokenId() {
+	if token.group.String() != incoming.GetGroup().GetGroupId() || token.id.String() != incoming.GetTokenId() {
 		return nil, adminEnrollmentConflict(contract.ApprovalStale)
 	}
 	event.OccurredAt = token.now
@@ -123,6 +126,14 @@ func (s *administrationService) ApproveEnrollmentRequest(ctx context.Context, re
 			return nil, adminUnavailable()
 		}
 		return nil, approvalTokenError(reason)
+	}
+	// Xét sau token: token đã hỏng thì có xem lại nhóm cũng không duyệt được. So với nhóm đọc dưới khoá Agent, vì Máy có
+	// thể vừa được chuyển trong lúc chờ khoá.
+	if actualGroup != record.savedGroup {
+		if _, err := tx.ExecContext(ctx, `UPDATE enrollment_request SET target_group_id = $2 WHERE request_id = $1`, id, actualGroup); err != nil || tx.Commit() != nil {
+			return nil, adminUnavailable()
+		}
+		return nil, adminEnrollmentConflict(contract.ApprovalGroupChanged)
 	}
 
 	publicKey, err := x509.ParsePKIXPublicKey(in.pubDER)
