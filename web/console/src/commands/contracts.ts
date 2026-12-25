@@ -176,13 +176,21 @@ export function commandNotes(command: Command): string[] {
   switch (command.state) {
     case "expired":
     case "cancelled":
-      return [...notes, "Tệp vẫn nằm trong khu cách ly."];
+      return [...notes, restoreLeftover(command)];
     // Bản cài còn đó thì ngoại lệ được giữ (Đ7): người trực phải biết tệp vẫn được phép dù chưa chắc đã về.
     case "unknown":
       return [`Chưa biết tệp đã về chỗ cũ hay chưa.${notes.includes(lateResult) ? " Ngoại lệ tệp còn tới khi có người gỡ." : ""}`, ...notes];
     default:
       return notes;
   }
+}
+
+// Tệp ở đâu khi lệnh khôi phục bị đóng lúc còn Chờ gửi. Bình thường Agent chưa hề nhận lệnh. Hai lý do dưới đây thì server
+// không biết: Agent có thể đã làm lệnh sau lúc sao lưu, hoặc khu cách ly đã mất theo bản cài cũ.
+function restoreLeftover({ cancel_reason }: Command): string {
+  if (cancel_reason === "database_restored") return "Chưa biết tệp đang ở đâu: Agent có thể đã khôi phục nó sau lúc sao lưu.";
+  if (cancel_reason === "agent_replaced") return "Chưa biết tệp đang ở đâu: bản cài giữ nó không còn.";
+  return "Tệp vẫn nằm trong khu cách ly.";
 }
 
 // Phần giải thích giống nhau ở mọi loại lệnh.

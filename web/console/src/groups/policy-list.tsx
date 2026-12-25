@@ -112,8 +112,9 @@ function ListEditor({ section, lockID, ...props }: SectionProps & { section: Lis
   const [rows, setRows] = useState(() => toRows(policy[section].entries, []));
   const [locked, setLocked] = useState(policy[section].locked);
   const [problems, setProblems] = useState<ReadonlyMap<string, readonly string[]>>(new Map()); // Lý do theo key của mục.
-  const [editingKey, setEditingKey] = useState<string | null>(null); // Mục đang nằm trong biểu mẫu; null là đang thêm mới.
-  const [typing, setTyping] = useState(false);
+  const [editingKey, setEditingKey] = useState<string | null>(null); // Mục đang nằm trong biểu mẫu sửa; null là đang thêm mới.
+  const [adding, setAdding] = useState(false); // Biểu mẫu thêm mục có chữ chưa đưa vào danh sách.
+  const [changing, setChanging] = useState(false); // Biểu mẫu sửa mục cũng vậy.
   const [said, setSaid] = useState(""); // Lời báo sau khi thêm, sửa, xoá một mục.
   const current: ListSetting = { entries: rows.map(({ kind, value, note }) => ({ kind, value, note })), locked };
   // Phần tử cần nhận tiêu điểm sau lần vẽ này: nút vừa bấm có thể đã biến mất cùng dòng của nó.
@@ -123,8 +124,11 @@ function ListEditor({ section, lockID, ...props }: SectionProps & { section: Lis
     focusNext.current = null;
   });
 
+  const editing = rows.find(({ key }) => key === editingKey);
   const editor = useSectionEditor({
-    ...props, section, label, current, same: sameList, locked: lockID !== undefined, unfinished: typing,
+    ...props, section, label, current, same: sameList, locked: lockID !== undefined, unfinished: adding || changing,
+    // Mục đang sửa dở không còn nguyên ở bản mới thì dòng của nó biến mất, và chữ vừa gõ mất theo.
+    wouldLose: (next) => changing && editing !== undefined && !next[section].entries.some((entry) => entryText(entry) === entryText(editing)),
     load: useCallback((next: GroupPolicy) => {
       setRows((old) => toRows(next[section].entries, old));
       setLocked(next[section].locked);
@@ -140,7 +144,6 @@ function ListEditor({ section, lockID, ...props }: SectionProps & { section: Lis
     },
   });
   const saved = new Set(editor.base[section].entries.map(entryText));
-  const editing = rows.find(({ key }) => key === editingKey);
 
   // Đổi danh sách trên trang. text là lời báo, focus là id của phần tử nhận tiêu điểm.
   function change(next: Row[], text: string, focus: string) {
@@ -160,14 +163,10 @@ function ListEditor({ section, lockID, ...props }: SectionProps & { section: Lis
     change(next, `Đã bỏ ${value} khỏi danh sách, chưa lưu.`, neighbour ? `${id}-remove-${neighbour.key}` : `${id}-value`);
   }
 
-  function put(entry: PolicyEntry) {
-    if (!editing) {
-      change([...rows, { ...entry, key: crypto.randomUUID() }], `Đã thêm ${entry.value} vào danh sách, chưa lưu.`, `${id}-value`);
-      return;
-    }
-    forget(editing.key);
+  function replace(key: string, entry: PolicyEntry) {
+    forget(key);
     setEditingKey(null);
-    change(rows.map((row) => row.key === editing.key ? { ...entry, key: row.key } : row), `Đã sửa ${entry.value}, chưa lưu.`, `${id}-edit-${editing.key}`);
+    change(rows.map((row) => row.key === key ? { ...entry, key } : row), `Đã sửa ${entry.value}, chưa lưu.`, `${id}-edit-${key}`);
   }
 
   return <div ref={editor.area} tabIndex={-1} className="space-y-3 outline-none">
@@ -184,18 +183,23 @@ function ListEditor({ section, lockID, ...props }: SectionProps & { section: Lis
       return <span className="flex gap-1">
         <Button id={`${id}-edit-${key}`} variant="outline" aria-describedby={problems.has(key) ? `${id}-problem-${key}` : undefined} onClick={() => {
           setEditingKey(key);
-          focusNext.current = `${id}-value`;
+          focusNext.current = `${id}-editing`;
         }}><Pencil aria-hidden="true" />Sửa<span className="sr-only"> {value}</span></Button>
         <Button id={`${id}-remove-${key}`} variant="outline" onClick={() => remove(index)}>
           <Trash2 aria-hidden="true" />Xoá<span className="sr-only"> {value}</span></Button>
       </span>;
     }} />
     <p role="status" className="text-sm wrap-anywhere text-muted-foreground empty:hidden">{said}</p>
-    <EntryForm key={editing?.key ?? "new"} section={section} entry={editing} problems={editing && problems.get(editing.key) || noProblems} lockID={lockID}
-      valueID={`${id}-value`} onTyping={setTyping} onSubmit={put} onCancel={() => {
-        focusNext.current = `${id}-edit-${editingKey}`;
+    {/* Trong lúc sửa một mục, biểu mẫu thêm chỉ ẩn đi: mục mới đang gõ dở còn nguyên khi quay lại. */}
+    <div hidden={editing !== undefined}>
+      <EntryForm section={section} problems={noProblems} lockID={lockID} valueID={`${id}-value`} onTyping={setAdding} onSubmit={(entry) =>
+        change([...rows, { ...entry, key: crypto.randomUUID() }], `Đã thêm ${entry.value} vào danh sách, chưa lưu.`, `${id}-value`)} />
+    </div>
+    {editing && <EntryForm key={editing.key} section={section} entry={editing} problems={problems.get(editing.key) ?? noProblems} lockID={lockID}
+      valueID={`${id}-editing`} onTyping={setChanging} onSubmit={(entry) => replace(editing.key, entry)} onCancel={() => {
+        focusNext.current = `${id}-edit-${editing.key}`;
         setEditingKey(null);
-      }} />
+      }} />}
     <form noValidate aria-label={`Sửa ${lowerLabel}`} className="space-y-3" onSubmit={(event) => {
       event.preventDefault();
       setSaid("");
@@ -212,7 +216,12 @@ function ListEditor({ section, lockID, ...props }: SectionProps & { section: Lis
           Mọi nhóm bên dưới dùng đúng danh sách đang có hiệu lực ở đây. Danh sách riêng và khoá riêng của chúng ở mục này bị xoá.
         </p>
       </fieldset>
-      <Button type="submit" disabled={lockID !== undefined || !editor.changed}>Lưu<span className="sr-only"> {lowerLabel}</span></Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={lockID !== undefined || !editor.changed}>Lưu<span className="sr-only"> {lowerLabel}</span></Button>
+        {/* Chỉ gặp sau khi lùi bản rồi nâng lại: danh sách nằm dưới khoá không sửa được từng mục, nhưng bỏ hẳn thì được (LLD 9.4 mục 4.4). */}
+        {lockID && editor.base[section].entries.length > 0 && <Button variant="outline" onClick={() => editor.confirm({ entries: [], locked: false })}>
+          Bỏ cả danh sách<span className="sr-only"> {lowerLabel} của nhóm này</span></Button>}
+      </div>
     </form>
     {editor.dialog(`Lưu ${lowerLabel} của ${name}?`, lowerLabel, (setting) => <ListChangesView section={section} before={editor.base[section]} after={setting} />)}
   </div>;

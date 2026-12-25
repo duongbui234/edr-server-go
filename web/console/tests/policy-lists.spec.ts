@@ -23,6 +23,7 @@ const example = (change: Partial<GroupPolicy> = {}): GroupPolicy => policy({
 const exclusions = (page: Page) => page.getByRole("region", { name: "Loại trừ quét" });
 const blocks = (page: Page) => page.getByRole("region", { name: "Chặn ứng dụng" });
 const ownRows = (page: Page, name: "Loại trừ quét" | "Chặn ứng dụng") => page.getByRole("group", { name: `${name} của nhóm này` }).locator("tbody tr");
+const changeForm = (page: Page) => exclusions(page).getByRole("form", { name: "Sửa một mục loại trừ quét" });
 const saveDialog = (page: Page, name: string) => page.getByRole("dialog", { name: `Lưu ${name} của Kế toán?` });
 
 test("chỉ dùng bàn phím: thêm một thư mục dán có dấu nháy, xem ảnh hưởng rồi lưu; chỉ gửi đúng mục đang sửa", async ({ page, context }) => {
@@ -189,6 +190,34 @@ test("nhóm phía trên đang khoá: danh sách riêng còn đó nhưng không �
   // Khoá riêng từng mục: loại trừ quét vẫn sửa được.
   await expect(exclusions(page).getByLabel("Đường dẫn thư mục")).toBeEnabled();
   await expect(exclusions(page)).not.toContainText("đang khoá");
+  await expect(exclusions(page).getByRole("button", { name: /^Bỏ cả danh sách/ })).toHaveCount(0);
+});
+
+test("danh sách riêng nằm dưới khoá thì bỏ được cả danh sách; thôi thì danh sách còn nguyên", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(now));
+  const locked = { effective_blocks: { entries: from(root, psexec), locked_by: root } };
+  const server = await open(page, { policies: { [accounting]: example({ app_blocks: list([ketoan]), ...locked }) } });
+  server.write = ({ body }) => {
+    if (body.dry_run) return outcome(3, { machines: 0 });
+    server.policies[accounting] = example({ version: 4, app_blocks: list([]), ...locked });
+    return outcome(4, { machines: 0 });
+  };
+  await page.goto("/groups/" + accounting);
+  const drop = blocks(page).getByRole("button", { name: "Bỏ cả danh sách chặn ứng dụng của nhóm này" });
+  await drop.click();
+  await expect(saveDialog(page, "chặn ứng dụng")).toContainText(/Bớt 1 mục.*C:\\KeToan\\ketoan\.exe/s);
+  await page.keyboard.press("Escape");
+  await expect(drop).toBeFocused();
+  await expect(ownRows(page, "Chặn ứng dụng")).toHaveCount(1);
+  await expect(blocks(page).getByRole("alert")).toHaveCount(0);
+
+  await drop.click();
+  await saveDialog(page, "chặn ứng dụng").getByRole("button", { name: "Lưu" }).click();
+  await expect(blocks(page).getByText("Đã lưu phiên bản 4.")).toBeFocused();
+  await expect(blocks(page)).toContainText("Nhóm này chưa có mục riêng nào.");
+  await expect(blocks(page).getByRole("alert")).toHaveCount(0);
+  await expect(drop).toHaveCount(0);
+  expect(server.sent.at(-1)!.body).toMatchObject({ expected_version: 3, app_blocks: { entries: [], locked: false } });
 });
 
 test("nhóm vượt trần thì nói chưa áp dụng được, và lưu bị từ chối thì nêu tên nhóm", async ({ page }) => {
@@ -250,6 +279,60 @@ test("người khác vừa lưu mục khác thì phần đang nhập còn nguyê
   await exclusions(page).getByRole("button", { name: "Xem bản mới" }).click();
   await expect(ownRows(page, "Loại trừ quét")).toHaveCount(2);
   await expect(exclusions(page).getByRole("alert")).toHaveCount(0);
+});
+
+test("đang sửa dở một mục mà người khác đổi đúng mục đó thì chữ vừa gõ còn nguyên và trang hỏi", async ({ page }) => {
+  await page.clock.install({ time: new Date(now) });
+  const server = await open(page, { policies: { [accounting]: example() } });
+  await page.goto("/groups/" + accounting);
+  await exclusions(page).getByRole("button", { name: "Sửa D:\\SaoLuu" }).click();
+  const note = changeForm(page).getByLabel("Ghi chú");
+  await note.fill("ghi chú của hoa");
+  // Mục khác đổi thì không có gì để hỏi.
+  server.policies[accounting] = example({ version: 4, saved_by_name: "lan", scan_exclusions: list([backup, ketoan]) });
+  await page.clock.runFor(30_000);
+  await expect(ownRows(page, "Loại trừ quét")).toHaveCount(2);
+  await expect(note).toHaveValue("ghi chú của hoa");
+  await expect(exclusions(page).getByRole("alert")).toHaveCount(0);
+
+  server.policies[accounting] = example({ version: 5, saved_by_name: "lan", scan_exclusions: list([{ ...backup, note: "ghi chú của lan" }, ketoan]) });
+  await page.clock.runFor(30_000);
+  await expect(exclusions(page).getByRole("alert")).toHaveText("lan vừa lưu phiên bản 5 lúc 14:32. Thay đổi của bạn chưa được lưu.");
+  await expect(note).toHaveValue("ghi chú của hoa");
+  await expect(note).toBeFocused();
+  await exclusions(page).getByRole("button", { name: "Xem bản mới" }).click();
+  await expect(ownRows(page, "Loại trừ quét").first()).toContainText("ghi chú của lan");
+  await expect(exclusions(page).getByRole("form", { name: "Thêm mục loại trừ quét" })).toBeVisible();
+});
+
+test("mục mới gõ dở còn nguyên sau khi sửa một mục khác", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(now));
+  await open(page, { policies: { [accounting]: example() } });
+  await page.goto("/groups/" + accounting);
+  const add = exclusions(page).getByRole("form", { name: "Thêm mục loại trừ quét" });
+  await add.getByLabel("Đường dẫn thư mục").fill("E:\\Moi");
+  await add.getByLabel("Ghi chú").fill("đang gõ dở");
+  await exclusions(page).getByRole("button", { name: "Sửa D:\\SaoLuu" }).click();
+  const change = changeForm(page);
+  await expect(change.getByLabel("Đường dẫn thư mục")).toBeFocused();
+  await expect(add).toHaveCount(0); // Mỗi lúc một biểu mẫu.
+  await change.getByRole("button", { name: "Thôi sửa" }).click();
+  await expect(exclusions(page).getByRole("button", { name: "Sửa D:\\SaoLuu" })).toBeFocused();
+  await expect(add.getByLabel("Đường dẫn thư mục")).toHaveValue("E:\\Moi");
+  await expect(add.getByLabel("Ghi chú")).toHaveValue("đang gõ dở");
+});
+
+test("chỉ đổi hoa thường của đường dẫn thì hộp xác nhận nói đổi cách viết", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(now));
+  const server = await open(page, { policies: { [accounting]: example() } });
+  server.write = () => outcome(3);
+  await page.goto("/groups/" + accounting);
+  await exclusions(page).getByRole("button", { name: "Sửa D:\\SaoLuu" }).click();
+  await changeForm(page).getByLabel("Đường dẫn thư mục").fill("D:\\saoluu");
+  await exclusions(page).getByRole("button", { name: "Cập nhật mục" }).click();
+  await exclusions(page).getByRole("button", { name: "Lưu loại trừ quét" }).click();
+  await expect(saveDialog(page, "loại trừ quét")).toContainText(/Đổi cách viết 1 mục.*D:\\saoluu/s);
+  await expect(saveDialog(page, "loại trừ quét")).not.toContainText("Không đổi.");
 });
 
 test("lưu một danh sách không đụng tới phần đang nhập ở lịch quét", async ({ page }) => {

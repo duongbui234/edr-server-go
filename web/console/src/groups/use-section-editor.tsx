@@ -16,7 +16,7 @@ import { groupErrorMessage, savedBy, savedMoment, unchangedText } from "./text";
 // từ chối. Khi có bản mới hơn:
 //   - chưa sửa gì, hoặc bản mới đúng bằng phần đang nhập: theo bản mới;
 //   - bản mới chỉ đổi mục khác: giữ phần đang nhập, lần lưu sau dựa trên bản mới;
-//   - bản mới đổi đúng mục này: giữ phần đang nhập và hỏi.
+//   - bản mới đổi đúng mục này, hoặc làm mất chữ đang gõ dở: giữ phần đang nhập và hỏi.
 // Server chỉ tăng số phiên bản, nên policy có số nhỏ hơn base là bản đọc cũ.
 
 // Việc mà nơi vẽ cần từ trang, giống nhau ở ba biểu mẫu.
@@ -42,9 +42,10 @@ export type SectionProps = {
 // - load:       đưa một bản đã lưu lên biểu mẫu. Phải là hàm ổn định.
 // - locked:     nhóm phía trên đang khoá mục này nên biểu mẫu tắt.
 // - unfinished: còn chữ đang gõ mà chưa nằm trong current; rời trang cũng mất.
+// - wouldLose:  đưa bản này lên biểu mẫu thì chữ đang gõ có mất không; vắng là không bao giờ.
 // - onRefused:  server vừa từ chối một lần lưu; biểu mẫu chỉ ra chỗ sai của mình. Câu báo chung đã có ở messages.
 export function useSectionEditor<S extends "scan_schedule" | ListSection>({
-  section, label, current, same, load, locked, unfinished = false, onRefused, groupID, policy, onReload, onSaved, onEditing,
+  section, label, current, same, load, locked, unfinished = false, wouldLose, onRefused, groupID, policy, onReload, onSaved, onEditing,
 }: Omit<SectionProps, "name" | "canEdit"> & {
   section: S;
   label: string;
@@ -53,6 +54,7 @@ export function useSectionEditor<S extends "scan_schedule" | ListSection>({
   load: (policy: GroupPolicy) => void;
   locked: boolean;
   unfinished?: boolean;
+  wouldLose?: (policy: GroupPolicy) => boolean;
   onRefused?: (error: unknown) => void;
 }) {
   const { request } = useAuth();
@@ -68,7 +70,8 @@ export function useSectionEditor<S extends "scan_schedule" | ListSection>({
   }, [label, changed, unfinished, onEditing]);
   // Cùng phiên bản mà vẫn khác base là phần kế thừa vừa đổi (dời nhóm, hoặc nhóm cha đổi policy). Khi đó cũng phải theo, vì
   // lịch kế thừa được điền sẵn cho lựa chọn Đặt lịch riêng.
-  const adopt = policy !== base && policy.version >= base.version && (!changed || newer && same(current, policy[section]));
+  const losing = newer && Boolean(wouldLose?.(policy));
+  const adopt = policy !== base && policy.version >= base.version && !losing && (!changed || newer && same(current, policy[section]));
   const elsewhere = newer && !adopt && same(policy[section], base[section]); // Người khác chỉ sửa mục khác.
   const conflicted = refusal instanceof ApiError && refusal.code === "POLICY_VERSION_CONFLICT";
 
@@ -121,7 +124,7 @@ export function useSectionEditor<S extends "scan_schedule" | ListSection>({
     setNotice({ text: latest.version > 0 ? `Đang hiện phiên bản ${latest.version}, ${savedBy(latest)}.` : "Đang hiện bản mới nhất." });
   }
 
-  const conflict = !adopt && !elsewhere && changed && (newer || conflicted);
+  const conflict = !adopt && !elsewhere && (changed || losing) && (newer || conflicted);
   const problem = locked && changed ? `${label} vừa bị nhóm phía trên khoá. Thay đổi của bạn chưa được lưu.`
     : conflict ? `${newer ? `${savedVersion(policy)}.` : groupErrorMessage(refusal)} Thay đổi của bạn chưa được lưu.`
       : refusal && !conflicted ? groupErrorMessage(refusal) : "";
@@ -158,7 +161,9 @@ export function useSectionEditor<S extends "scan_schedule" | ListSection>({
       }))}
       onDone={async ({ version }) => {
         // Đọc lại có thể lỗi. Phần vừa lưu là bản đang dùng rồi, nên không được coi là chưa lưu khi người dùng rời trang.
-        setBase({ ...base, version, [section]: confirming.setting });
+        const saved = { ...base, version, [section]: confirming.setting };
+        setBase(saved);
+        if (!same(current, confirming.setting)) load(saved); // Lưu thứ khác với phần đang nhập: bỏ cả danh sách.
         await onSaved();
         setConfirming(null);
         setNotice({ text: `Đã lưu phiên bản ${version}.` });

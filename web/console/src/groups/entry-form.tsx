@@ -29,7 +29,7 @@ function valueHelp(section: ListSection, kind: EntryKind): string {
 // - valueID:  id của ô giá trị, để nơi vẽ đưa tiêu điểm tới.
 // - onTyping: ô đang có chữ chưa đưa vào danh sách hay không. Phải là hàm ổn định.
 // - onSubmit: nhận mục đã chuẩn hoá.
-// - onCancel: thôi sửa mục đang có.
+// - onCancel: thôi sửa mục đang có; vắng khi thêm mới.
 export function EntryForm({ section, entry, problems, lockID, valueID, onTyping, onSubmit, onCancel }: {
   section: ListSection;
   entry?: PolicyEntry;
@@ -38,7 +38,7 @@ export function EntryForm({ section, entry, problems, lockID, valueID, onTyping,
   valueID: string;
   onTyping: (typing: boolean) => void;
   onSubmit: (entry: PolicyEntry) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
 }) {
   const kindID = useId();
   const noteID = useId();
@@ -95,7 +95,7 @@ export function EntryForm({ section, entry, problems, lockID, valueID, onTyping,
       </div>
       <div className="flex flex-wrap gap-2 sm:col-span-2">
         <Button type="submit" variant="outline">{entry ? "Cập nhật mục" : "Thêm vào danh sách"}</Button>
-        {entry && <Button variant="outline" onClick={onCancel}>Thôi sửa</Button>}
+        {onCancel && <Button variant="outline" onClick={onCancel}>Thôi sửa</Button>}
       </div>
     </fieldset>
   </form>;

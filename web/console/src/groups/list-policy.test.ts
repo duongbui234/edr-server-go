@@ -122,10 +122,11 @@ describe("so hai danh sách", () => {
 
   it("nêu mục thêm, mục bớt, mục đổi ghi chú và đổi khoá", () => {
     const renoted = { ...backup, note: "đổi lịch sao lưu" };
-    expect(listChanges(list([backup]), list([renoted, psexec], true))).toEqual({ added: [psexec], removed: [], renoted: [renoted], lock: "locked" });
-    expect(listChanges(list([backup, psexec], true), list([backup]))).toEqual({ added: [], removed: [psexec], renoted: [], lock: "unlocked" });
-    // Chỉ khác hoa thường là cùng một mục, như server so.
-    expect(listChanges(list([backup]), list([{ ...backup, value: "d:\\saoluu" }]))).toEqual({ added: [], removed: [], renoted: [], lock: null });
+    expect(listChanges(list([backup]), list([renoted, psexec], true))).toEqual({ added: [psexec], removed: [], respelled: [], renoted: [renoted], lock: "locked" });
+    expect(listChanges(list([backup, psexec], true), list([backup]))).toEqual({ added: [], removed: [psexec], respelled: [], renoted: [], lock: "unlocked" });
+    // Chỉ khác hoa thường là cùng một mục như server so, nhưng Máy vẫn nhận nội dung mới nên phải nói ra.
+    const lower = { ...backup, value: "d:\\saoluu" };
+    expect(listChanges(list([backup]), list([lower]))).toEqual({ added: [], removed: [], respelled: [lower], renoted: [], lock: null });
   });
 });
 

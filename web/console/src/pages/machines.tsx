@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router";
 import { z } from "zod";
 import { showsOldData } from "../alerts/contracts";
+import { ChangedNotice } from "../alerts/status";
 import { ApiError, apiErrorMessage } from "../api";
 import { useSessionActivity } from "../auth/activity";
 import { useAuth } from "../auth/auth-provider";
@@ -24,6 +25,7 @@ import { EnrollmentRequests } from "../machines/enrollment-requests";
 import { stillMarked, type MachineToMove, type MovedMachine } from "../machines/move";
 import { MoveDialog, useCanMoveMachines } from "../machines/move-dialog";
 import { PolicyBadge } from "../machines/policy";
+import { RemoveExceptionDialog, type ExceptionTarget, type RemovedNotice } from "../quarantine/exceptions";
 import { RestoreDialog, type RestoreTarget } from "../quarantine/restore-dialog";
 
 const emptyFilters = { q: "", group_id: "", connection: "", lifecycle: "", policy_state: "", policy_slow: "" };
@@ -121,6 +123,8 @@ function MachineList() {
   // đóng ngăn, mà hộp giữ lựa chọn, lỗi vừa nhận và mã đợt để gửi lại không tạo thêm lệnh.
   const [scanning, setScanning] = useState<ScanMachine[] | null>(null);
   const [restoring, setRestoring] = useState<RestoreTarget | null>(null); // Tệp của hộp khôi phục đang mở, giữ ở đây vì cùng lý do.
+  const [removing, setRemoving] = useState<ExceptionTarget | null>(null); // Ngoại lệ của hộp gỡ đang mở, giữ ở đây vì cùng lý do.
+  const [removed, setRemoved] = useState<RemovedNotice | null>(null); // Lời báo của lần gỡ gần nhất, hiện ở ngăn chi tiết của Máy đó.
   const [moving, setMoving] = useState<MachineToMove[] | null>(null); // Các Máy của hộp thoại Chuyển nhóm đang mở, null là đóng.
   // Các Máy đã đánh dấu để quét hoặc chuyển nhóm, theo ID Máy. Giữ khi tải thêm, đổi bộ lọc hay danh sách tải lại, để gom
   // được Máy từ nhiều lần tìm; bản cài và nhóm ở đây là của lần cuối thấy Máy trong danh sách.
@@ -207,6 +211,7 @@ function MachineList() {
     if (left) {
       setPickedID("");
       setSelectionNotice(blocked ? "" : "Máy đã rời kết quả hiện tại.");
+      setRemoved(null);
     }
     const target = restoreFocus.current ?? (document.activeElement === document.body ? focusedRow.current : null);
     if (target) {
@@ -227,6 +232,7 @@ function MachineList() {
   function openMachine(machineID: string) {
     setPickedID(machineID);
     setSelectionNotice("");
+    setRemoved(null);
     if (wantedID === null) return;
     const next = new URLSearchParams(params);
     next.delete("machine_id");
@@ -260,6 +266,7 @@ function MachineList() {
     if (next.q.trim() === q && filterNames.every((name) => name === "q" || next[name] === filters[name])) return;
     setPickedID("");
     setSelectionNotice("");
+    setRemoved(null);
     const address = new URLSearchParams(params);
     address.delete("machine_id");
     for (const name of addressFilters) {
@@ -277,12 +284,13 @@ function MachineList() {
     openMachine("");
   }
 
-  // Đóng hộp thoại Quét, Khôi phục hoặc Chuyển nhóm. Trình duyệt trả tiêu điểm về nút đã mở hộp; nút đó đã mất hoặc đã tắt thì đưa
+  // Đóng hộp thoại Quét, Khôi phục, Gỡ ngoại lệ hoặc Chuyển nhóm. Trình duyệt trả tiêu điểm về nút đã mở hộp; nút đó đã mất hoặc đã tắt thì đưa
   // về bảng. flushSync gỡ hộp trước, vì khi hộp còn mở thì bảng chưa nhận được tiêu điểm.
   function closeDialog() {
     flushSync(() => {
       setScanning(null);
       setRestoring(null);
+      setRemoving(null);
       setMoving(null);
     });
     if (document.activeElement === document.body) tableRegion.current?.focus({ preventScroll: true });
@@ -409,6 +417,8 @@ function MachineList() {
         {activityError && <div className="mb-2"><FormAlert>{activityError}</FormAlert></div>}
         {wantedID !== null && !linkedID && <div className="mb-2"><FormAlert>Mã Máy trên địa chỉ không hợp lệ.</FormAlert></div>}
         {selectionNotice && <p role="status" className="mb-2 text-sm text-muted-foreground">{selectionNotice}</p>}
+        {/* Ngăn chi tiết đã đóng trong lúc hộp gỡ còn mở: kết quả vẫn phải có chỗ hiện. */}
+        {removed && !panelID && <div className="mb-2"><ChangedNotice notice={removed} /></div>}
         <div ref={tableRegion} role="region" aria-label="Danh sách Máy" tabIndex={0} className="max-h-[min(65dvh,42rem)] overflow-auto rounded-lg border border-border bg-card [overflow-anchor:none]">
           <table className="w-full min-w-[920px] border-separate border-spacing-0 text-left text-sm">
             <caption className="sr-only">Danh sách Máy</caption>
@@ -475,11 +485,18 @@ function MachineList() {
         </div>}
       </div>
       {panelID && !reviewing && <MachinePanel machineID={panelID} hostname={selected?.hostname} groups={groups} onClose={closeDetail}
-        onScan={(machine) => setScanning([machine])} onRestore={setRestoring} onRefresh={refresh} activityError={activityError}
+        onScan={(machine) => setScanning([machine])} onRestore={setRestoring} removed={removed} onRemove={(target) => {
+          setRemoved(null);
+          setRemoving(target);
+        }} onRefresh={refresh} activityError={activityError}
         onReview={canReview ? () => setReview({ machineID: panelID }) : undefined} />}
     </div>
     {scanning && <ScanDialog machines={scanning} onClose={closeDialog} />}
     {restoring && <RestoreDialog target={restoring} onClose={closeDialog} />}
+    {removing && <RemoveExceptionDialog target={removing} onClose={closeDialog} onDone={(notice) => {
+      closeDialog();
+      setRemoved(notice);
+    }} />}
     {moving && <MoveDialog machines={moving} onClose={closeDialog} onMoved={applyMoved} />}
   </section>;
 }

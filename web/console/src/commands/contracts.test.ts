@@ -121,6 +121,11 @@ describe("lời của trang chi tiết lệnh", () => {
     expect(commandNotes(restore({ state: "expired" }))).toEqual(["Tệp vẫn nằm trong khu cách ly."]);
     expect(commandNotes(restore({ state: "cancelled", cancel_reason: "user", cancelled_by_name: "minh" })))
       .toEqual(["minh đã huỷ lệnh này.", "Tệp vẫn nằm trong khu cách ly."]);
+    // Hệ thống tự huỷ: Agent có thể đã trả tệp rồi (LLD 9.4 mục 11), hoặc khu cách ly đã mất theo bản cài cũ.
+    expect(commandNotes(restore({ state: "cancelled", cancel_reason: "database_restored" })))
+      .toEqual(["Lệnh bị đóng khi khôi phục database.", "Chưa biết tệp đang ở đâu: Agent có thể đã khôi phục nó sau lúc sao lưu."]);
+    expect(commandNotes(restore({ state: "cancelled", cancel_reason: "agent_replaced" })))
+      .toEqual(["Lệnh tự huỷ vì Agent đã bị thay.", "Chưa biết tệp đang ở đâu: bản cài giữ nó không còn."]);
     // Đ7: giữ ngoại lệ, và nói rõ để người trực quyết định.
     expect(commandNotes(restore({ state: "unknown", reason: null })))
       .toEqual(["Chưa biết tệp đã về chỗ cũ hay chưa. Ngoại lệ tệp còn tới khi có người gỡ.", "Kết quả tới sau vẫn được ghi vào lệnh này."]);

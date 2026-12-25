@@ -20,6 +20,7 @@ import {
 // - item, groupID: có khi mở từ trang Máy, nơi đã biết cả hồ sơ tệp và nhóm hiện tại của Máy. Vắng khi mở từ cảnh báo: hộp
 //   tự hỏi server mục itemID và tự tìm nhóm.
 // - alertID:       cảnh báo dẫn tới lần khôi phục; null khi mở từ trang Máy.
+// - seenAt:        giờ của sự kiện mà cảnh báo nói tới; vắng khi mở từ trang Máy.
 export type RestoreTarget = {
   agentID: string;
   hostname: string;
@@ -27,7 +28,11 @@ export type RestoreTarget = {
   item?: QuarantineItem;
   groupID?: string;
   alertID: string | null;
+  seenAt?: string;
 };
+
+// Sự kiện cũ hơn chừng này thì không còn là chuyện sự kiện cách ly tới chậm: tệp đã rời, và danh sách chỉ nhớ nó 30 ngày.
+const lateArrivalMs = 60 * 60_000;
 
 // Hộp khôi phục tệp cách ly (LLD 9.4 mục 10), dùng chung cho trang Máy và chi tiết cảnh báo. Gỡ khỏi trang là đóng. Nói rõ
 // tệp sẽ được phép trên Máy này rồi mới cho gửi; gửi xong thì mở lệnh vừa tạo, hoặc lệnh đang có của tệp đó.
@@ -36,7 +41,8 @@ export function RestoreDialog({ target, onClose }: { target: RestoreTarget; onCl
   const navigate = useNavigate();
   const client = useQueryClient();
   const titleID = useId();
-  const { agentID, hostname, itemID, alertID } = target;
+  const promiseID = useId();
+  const { agentID, hostname, itemID, alertID, seenAt } = target;
   const [ttlSeconds, setTTL] = useState(defaultTTL);
   // Khoá chống tạo trùng ở server, như mã đợt của hộp thoại Quét: giữ nguyên khi gửi lại đúng nội dung cũ, đổi hạn thì mới.
   const [batchID, setBatchID] = useState(() => crypto.randomUUID());
@@ -59,8 +65,9 @@ export function RestoreDialog({ target, onClose }: { target: RestoreTarget; onCl
   const block = item && read.data ? restoreBlock(item, read.data.can_restore, null, Date.now()) : null;
 
   let content: ReactNode;
-  if (item && !item.gone && !block) {
-    content = <RestoreForm item={item} name={name} agentID={agentID} hostname={hostname} groupID={target.groupID} ttlSeconds={ttlSeconds}
+  const ready = item && !item.gone && !block;
+  if (ready) {
+    content = <RestoreForm item={item} promiseID={promiseID} arrived={!target.item} name={name} agentID={agentID} hostname={hostname} groupID={target.groupID} ttlSeconds={ttlSeconds}
       busy={send.isPending} error={send.error} onClose={onClose} onSubmit={() => send.mutate()} onTTL={(seconds) => {
         setTTL(seconds);
         setBatchID(crypto.randomUUID());
@@ -75,7 +82,9 @@ export function RestoreDialog({ target, onClose }: { target: RestoreTarget; onCl
             // Cảnh báo thường tới trước sự kiện cách ly vài giây, nên không được nói là tệp đã mất.
             : read.data && <>
               <p className="font-semibold">Chưa thấy tệp này trong danh sách cách ly của {name}.</p>
-              <p>Cảnh báo thường tới trước sự kiện cách ly vài giây. Đợi một chút rồi đọc lại.</p>
+              <p>{seenAt && Date.now() - Date.parse(seenAt) > lateArrivalMs
+                ? "Sự kiện này đã lâu. Tệp có thể đã được khôi phục hoặc bị xoá: danh sách chỉ nhớ tệp đã rời trong 30 ngày."
+                : "Cảnh báo thường tới trước sự kiện cách ly vài giây. Đợi một chút rồi đọc lại."}</p>
               <p>{inventoryText(read.data.inventory_at, new Date())}</p>
               {read.data.incomplete && <p>{incompleteText}</p>}
             </>}
@@ -91,7 +100,8 @@ export function RestoreDialog({ target, onClose }: { target: RestoreTarget; onCl
       </div>
     </>;
   }
-  return <ModalDialog labelledBy={titleID} busy={send.isPending} onClose={onClose} className="w-[min(92vw,32rem)] space-y-4">
+  return <ModalDialog labelledBy={titleID} describedBy={ready ? promiseID : undefined} busy={send.isPending} onClose={onClose}
+    className="w-[min(92vw,32rem)] space-y-4">
     <h3 id={titleID} className="text-base font-semibold">Khôi phục tệp</h3>
     {content}
   </ModalDialog>;
@@ -103,11 +113,15 @@ const isRefusal = (error: unknown) => error instanceof ApiError && error.status 
 
 // Phần xác nhận: tệp về đâu, được phép ở Máy nào, có đang bị chặn ứng dụng không, và hạn của lệnh.
 //
-// - name:  tên Máy dùng giữa câu.
-// - busy:  đang gửi; khoá mọi ô để nội dung không đổi giữa chừng.
-// - error: lỗi của lần gửi vừa rồi, null khi chưa gửi hoặc hạn đã đổi.
-function RestoreForm({ item, name, agentID, hostname, groupID, ttlSeconds, busy, error, onTTL, onSubmit, onClose }: {
+// - promiseID: id cho câu nói tệp sẽ được phép, là điều người dùng đồng ý khi bấm.
+// - arrived:   phần này hiện ra sau khi hộp đã mở, thay cho dòng chờ. Nút đang có tiêu điểm vừa mất, nên đưa tiêu điểm tới câu đó.
+// - name:      tên Máy dùng giữa câu.
+// - busy:      đang gửi; khoá mọi ô để nội dung không đổi giữa chừng.
+// - error:     lỗi của lần gửi vừa rồi, null khi chưa gửi hoặc hạn đã đổi.
+function RestoreForm({ item, promiseID, arrived, name, agentID, hostname, groupID, ttlSeconds, busy, error, onTTL, onSubmit, onClose }: {
   item: QuarantineItem;
+  promiseID: string;
+  arrived: boolean;
   name: string;
   agentID: string;
   hostname: string;
@@ -120,8 +134,12 @@ function RestoreForm({ item, name, agentID, hostname, groupID, ttlSeconds, busy,
   onClose: () => void;
 }) {
   const alert = useRef<HTMLDivElement>(null);
+  const promise = useRef<HTMLParagraphElement>(null);
   const folder = folderOf(item.path);
   const refused = isRefusal(error);
+  useEffect(() => {
+    if (arrived) promise.current?.focus();
+  }, [arrived]);
   // Nút vừa bấm bị khoá trong lúc chờ nên mất tiêu điểm; đưa tiêu điểm tới lời giải thích.
   useEffect(() => {
     if (error) alert.current?.focus();
@@ -131,7 +149,7 @@ function RestoreForm({ item, name, agentID, hostname, groupID, ttlSeconds, busy,
     event.preventDefault();
     if (!busy && !refused) onSubmit();
   }}>
-    <p className="text-sm wrap-anywhere"><code>{item.file_name}</code> sẽ về {folder ? <code>{folder}</code> : "chỗ cũ"} và{" "}
+    <p ref={promise} id={promiseID} tabIndex={-1} className="text-sm wrap-anywhere outline-none"><code>{item.file_name}</code> sẽ về {folder ? <code>{folder}</code> : "chỗ cũ"} và{" "}
       <strong>được phép trên {name}</strong> từ nay, kể cả khi bộ quét coi nó là mã độc. Máy khác không bị ảnh hưởng.</p>
     <BlockedNotice item={item} agentID={agentID} hostname={hostname} groupID={groupID} />
     <TTLField value={ttlSeconds} disabled={busy} onChange={onTTL} hint="Máy đang tắt thì lệnh chờ tới hạn này. Quá hạn thì tệp ở lại khu cách ly." />

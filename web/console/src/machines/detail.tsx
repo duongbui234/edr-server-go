@@ -15,7 +15,7 @@ import { Button, buttonVariants } from "../components/ui/button";
 import { listSections, type ListSection } from "../groups/contracts";
 import { effectiveList, listLabels, maxEntries } from "../groups/list-policy";
 import { scheduleText } from "../groups/tree";
-import { MachineFileExceptions } from "../quarantine/exceptions";
+import { MachineFileExceptions, type ExceptionTarget, type RemovedNotice } from "../quarantine/exceptions";
 import { MachineQuarantine } from "../quarantine/items";
 import type { RestoreTarget } from "../quarantine/restore-dialog";
 import { EmergencyRevocation } from "./emergency-revocation";
@@ -57,7 +57,7 @@ function MachinePolicy({ detail }: { detail: MachineDetail }) {
   const policy = useGroupPolicy(detail.agent_id ? detail.group_id : "");
   if (!detail.agent_id) return <p className="text-sm text-muted-foreground">Không còn bản cài nào nhận policy.</p>;
   const effective = policy.data?.effective;
-  const active = (section: ListSection) => `${effectiveList(policy.data!, section).entries.length.toLocaleString("vi-VN")} mục có hiệu lực`;
+  const active = (section: ListSection) => `${effectiveList(policy.data!, section).entries.length.toLocaleString("vi-VN")} mục${policy.data!.lists_over_limit ? "" : " có hiệu lực"}`;
   return <>
     {effective && <DetailFields fields={[
       ["Lịch quét có hiệu lực", effective.value === null || effective.value.mode === "off" ? scheduleText(effective.value)
@@ -166,12 +166,15 @@ function InstallationHistory({ installation, machineID, groups, current }: {
   </details>;
 }
 
-// Dùng chi tiết đã kiểm từ API và tên nhóm từ cây nhóm. onScan, onRestore mở hộp thoại Quét và hộp khôi phục của trang.
-function DetailContent({ detail, groups, onScan, onRestore }: {
+// Dùng chi tiết đã kiểm từ API và tên nhóm từ cây nhóm. onScan, onRestore và onRemove mở hộp thoại Quét,
+// hộp khôi phục và hộp gỡ ngoại lệ của trang; removed là lời báo của lần gỡ gần nhất.
+function DetailContent({ detail, groups, onScan, onRestore, removed, onRemove }: {
   detail: MachineDetail;
   groups: ReadonlyMap<string, string>;
   onScan: (machine: ScanMachine) => void;
   onRestore: (target: RestoreTarget) => void;
+  removed: RemovedNotice | null;
+  onRemove: (target: ExceptionTarget) => void;
 }) {
   const current = detail.installations.find((installation) => installation.agent_id === detail.agent_id);
   return <div className="divide-y divide-border [&>section]:space-y-2.5 [&>section]:px-4 [&>section]:py-4 [&_h3]:text-sm [&_h3]:font-semibold">
@@ -221,7 +224,7 @@ function DetailContent({ detail, groups, onScan, onRestore }: {
     </section>
     <section>
       <h3>Ngoại lệ tệp</h3>
-      <MachineFileExceptions key={detail.agent_id} agentID={detail.agent_id} hostname={detail.hostname} />
+      <MachineFileExceptions key={detail.agent_id} agentID={detail.agent_id} hostname={detail.hostname} removed={removed} onRemove={onRemove} />
     </section>
     <section>
       <h3>Lịch sử lệnh</h3>
@@ -263,14 +266,17 @@ function DetailContent({ detail, groups, onScan, onRestore }: {
 
 // Ngăn chi tiết của Máy machineID. Query bỏ yêu cầu cũ khi đổi Máy hoặc đóng ngăn. hostname là tên ở dòng danh sách,
 // để tiêu đề có ngay; vắng khi Máy mở bằng địa chỉ mà không nằm trong danh sách, lúc đó tên lấy từ hồ sơ.
-// onScan mở hộp thoại Quét của trang cho Máy này, onRestore mở hộp khôi phục cho một tệp cách ly của nó.
-export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onRestore, onRefresh, activityError, onReview }: {
+// onScan mở hộp thoại Quét của trang cho Máy này, onRestore mở hộp khôi phục cho một tệp cách ly của nó, onRemove mở hộp gỡ
+// một ngoại lệ tệp. removed là lời báo của lần gỡ gần nhất.
+export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onRestore, removed, onRemove, onRefresh, activityError, onReview }: {
   machineID: string;
   hostname?: string;
   groups: ReadonlyMap<string, string>;
   onClose: () => void;
   onScan: (machine: ScanMachine) => void;
   onRestore: (target: RestoreTarget) => void;
+  removed: RemovedNotice | null;
+  onRemove: (target: ExceptionTarget) => void;
   onRefresh: MouseEventHandler<HTMLButtonElement>;
   activityError: string;
   onReview?: () => void;
@@ -353,7 +359,7 @@ export function MachinePanel({ machineID, hostname, groups, onClose, onScan, onR
     {activityError && <div className="px-4 py-2 lg:hidden"><FormAlert>{activityError}</FormAlert></div>}
     {detail.isPending && <p role="status" className="p-4 text-sm text-muted-foreground">Đang tải chi tiết Máy…</p>}
     {/* Dữ liệu còn hợp lệ vẫn giữ ngăn và mục lịch sử đang mở khi lỗi tạm thời. */}
-    {detail.data && !missing && <DetailContent detail={detail.data} groups={groups} onScan={onScan} onRestore={onRestore} />}
+    {detail.data && !missing && <DetailContent detail={detail.data} groups={groups} onScan={onScan} onRestore={onRestore} removed={removed} onRemove={onRemove} />}
     {onReview && detail.data?.agent_id && !missing && <div className="border-t border-border p-4">
       <Button variant="outline" onClick={onReview}>Xem yêu cầu cài lại</Button>
     </div>}

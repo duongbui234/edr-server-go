@@ -220,7 +220,7 @@ test("không đọc được danh sách chặn ứng dụng thì nói chưa bi�
   await expect(dialog(page).getByRole("button", { name: "Khôi phục" })).toBeEnabled();
 });
 
-test("gỡ ngoại lệ có hỏi lại; lỗi máy chủ thì thử lại; người khác gỡ trước thì nói không còn", async ({ page }) => {
+test("gỡ ngoại lệ có hỏi lại; lỗi máy chủ thì thử lại; 404 thì không khẳng định ngoại lệ đã mất", async ({ page }) => {
   const server = await open(page);
   const other = { ...exception, sha256: "0".repeat(64), file_name: "bao-cao.exe", command_state: "unknown" as const };
   let items = [exception, other];
@@ -251,10 +251,28 @@ test("gỡ ngoại lệ có hỏi lại; lỗi máy chủ thì thử lại; ngư
   items = [];
   await rows.getByRole("button", { name: "Gỡ ngoại lệ của bao-cao.exe" }).click();
   await page.getByRole("dialog", { name: "Gỡ ngoại lệ của bao-cao.exe?" }).getByRole("button", { name: "Gỡ ngoại lệ" }).click();
-  await expect(exceptions(page).getByText("Ngoại lệ của bao-cao.exe không còn. Có thể đã được gỡ từ trước.")).toBeFocused();
+  await expect(exceptions(page).getByText("Không gỡ được ngoại lệ của bao-cao.exe: ngoại lệ không còn, hoặc Máy nằm ngoài phạm vi của bạn."))
+    .toBeFocused();
   await expect(exceptions(page)).toContainText("Không có tệp nào được phép riêng trên Máy này.");
   expect(server.sent.map(({ path, body }) => [path, body])).toEqual([exception, exception, other].map(({ sha256 }) =>
     ["file-exceptions/remove", { agent_id: machine.agent_id, sha256 }]));
+});
+
+test("Máy rời kết quả lọc trong lúc hỏi gỡ ngoại lệ: hộp ở lại, gỡ xong vẫn có lời báo", async ({ page }) => {
+  await page.clock.install({ time: new Date(now) });
+  const server = await open(page);
+  server.write = () => ({ status: 204 });
+  await page.goto("/machines");
+  await page.getByRole("button", { name: "KT-05" }).click();
+  await exceptions(page).getByRole("button", { name: "Gỡ ngoại lệ của hoadon.dll" }).click();
+  server.machines = [];
+  await page.clock.runFor(30_000);
+  await expect(panel(page)).toHaveCount(0);
+  const confirm = page.getByRole("dialog", { name: "Gỡ ngoại lệ của hoadon.dll?" });
+  await confirm.getByRole("button", { name: "Gỡ ngoại lệ" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByText("Đã gỡ ngoại lệ của hoadon.dll.")).toBeFocused();
+  expect(server.sent).toHaveLength(1);
 });
 
 test("đọc lỗi thì giữ dữ liệu đã tải và có nút thử lại riêng; Policy nêu bốn mục và số mục có hiệu lực", async ({ page }) => {
@@ -327,6 +345,9 @@ test("khôi phục từ cảnh báo: hỏi đúng mục, xét chặn theo nhóm 
   server.write = () => ok({ command_id: commandID, existing: true });
   await events.getByRole("button", { name: /^Khôi phục tệp của KT-05/ }).click();
   await expect(dialog(page)).toContainText("được phép trên KT-05");
+  // Phần này hiện ra sau dòng chờ: câu người dùng sắp đồng ý phải được đọc lên.
+  await expect(dialog(page).getByText(/hoadon\.dll sẽ về/)).toBeFocused();
+  await expect(dialog(page)).toHaveAccessibleDescription(/được phép trên KT-05 từ nay/);
   await expect(dialog(page).getByRole("status")).toHaveText("Tệp vẫn không chạy được vì đang bị chặn ở nhóm Toàn tổ chức.");
   await dialog(page).getByRole("button", { name: "Khôi phục" }).click();
   await expect(page).toHaveURL(`/commands/${commandID}`);
@@ -342,6 +363,7 @@ test("từ cảnh báo: tệp chưa thấy trong danh sách thì không nói là
   await button.focus();
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toContainText("Chưa thấy tệp này trong danh sách cách ly của KT-05.");
+  await expect(dialog(page)).toContainText("Đợi một chút rồi đọc lại."); // Sự kiện mới 35 phút.
   await expect(dialog(page)).toContainText("Bản kê gần nhất 08:02 hôm nay.");
   await expect(dialog(page)).toContainText("Danh sách chưa đủ");
   await expect(dialog(page)).not.toContainText("đã rời");
@@ -365,6 +387,15 @@ test("từ cảnh báo: tệp chưa thấy trong danh sách thì không nói là
   await button.click();
   await expect(dialog(page)).toContainText("Bản cài đã kết thúc, hoặc Agent chưa hỗ trợ khôi phục tệp.");
   await expect(dialog(page).getByRole("button", { name: "Khôi phục" })).toHaveCount(0);
+});
+
+test("từ cảnh báo cũ: chưa thấy tệp thì không khuyên đợi", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2027-02-07T06:05:00Z")); // 40 ngày sau sự kiện.
+  const { server, events } = await openAlert(page, invoice.item_id);
+  server.quarantine = () => ok(held({ items: [] }));
+  await events.getByRole("button", { name: /^Khôi phục tệp/ }).click();
+  await expect(dialog(page)).toContainText("Tệp có thể đã được khôi phục hoặc bị xoá: danh sách chỉ nhớ tệp đã rời trong 30 ngày.");
+  await expect(dialog(page)).not.toContainText("Đợi một chút");
 });
 
 test("Agent bản cũ không gửi mã mục, không đọc được sự kiện, hoặc người xem là Read-only: thay nút bằng liên kết sang tệp cách ly của Máy", async ({ page }) => {

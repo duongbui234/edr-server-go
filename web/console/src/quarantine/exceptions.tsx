@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Link } from "react-router";
 import { showsOldData } from "../alerts/contracts";
 import { ChangedNotice } from "../alerts/status";
@@ -13,17 +13,26 @@ import { machineTime } from "../machines/contracts";
 import { useCanManageQuarantine } from "./access";
 import { exceptionsSchema, removeErrorMessage, type FileException } from "./contracts";
 
+// Ngoại lệ cần gỡ, chụp lại lúc bấm nút.
+export type ExceptionTarget = { agentID: string; hostname: string; item: FileException };
+// Lời báo sau khi gỡ, của bản cài agentID.
+export type RemovedNotice = { agentID: string; text: string };
+
 // Mục "Ngoại lệ tệp" của ngăn chi tiết Máy (LLD 9.4 mục 10): các nội dung tệp được phép trên bản cài hiện hành, ai cho phép
 // và khi nào.
 //
-// - agentID: bản cài hiện hành; null khi Máy không còn bản cài nào. Ngoại lệ mất khi cài lại Agent.
-export function MachineFileExceptions({ agentID, hostname }: { agentID: string | null; hostname: string }) {
+// - agentID:  bản cài hiện hành; null khi Máy không còn bản cài nào. Ngoại lệ mất khi cài lại Agent.
+// - removed:  lời báo của lần gỡ gần nhất; null khi không có.
+// - onRemove: mở hộp hỏi lại. Hộp do trang giữ, vì mục này mất theo ngăn chi tiết khi danh sách Máy tải lại.
+export function MachineFileExceptions({ agentID, hostname, removed, onRemove }: {
+  agentID: string | null;
+  hostname: string;
+  removed: RemovedNotice | null;
+  onRemove: (target: ExceptionTarget) => void;
+}) {
   const { request } = useAuth();
-  const client = useQueryClient();
   const canRemove = useCanManageQuarantine();
   const region = useRef<HTMLDivElement>(null);
-  const [removing, setRemoving] = useState<FileException | null>(null);
-  const [notice, setNotice] = useState<{ text: string } | null>(null);
   const list = useInfiniteQuery({
     queryKey: ["machines", "file-exceptions", agentID],
     enabled: agentID !== null,
@@ -45,15 +54,8 @@ export function MachineFileExceptions({ agentID, hostname }: { agentID: string |
     void more();
   }
 
-  // Đã gỡ, hoặc server nói không còn gì để gỡ. Lệnh khôi phục Chờ gửi của tệp cũng vừa bị huỷ nên đọc lại cả ba phần.
-  function done(text: string) {
-    setRemoving(null);
-    setNotice({ text });
-    for (const view of ["file-exceptions", "quarantine", "commands"]) void client.invalidateQueries({ queryKey: ["machines", view] });
-  }
-
   return <div ref={region} role="group" aria-label="Ngoại lệ tệp" tabIndex={-1} className="space-y-2.5 text-sm outline-none">
-    {notice && <ChangedNotice notice={notice} />}
+    {removed?.agentID === agentID && <ChangedNotice notice={removed} />}
     {list.isPending && <p role="status" className="text-muted-foreground">Đang tải ngoại lệ tệp…</p>}
     {pages && items.length === 0 && <p className="text-muted-foreground">Không có tệp nào được phép riêng trên Máy này.</p>}
     {items.length > 0 && <ul aria-label="Các ngoại lệ tệp" className="space-y-2">
@@ -65,10 +67,7 @@ export function MachineFileExceptions({ agentID, hostname }: { agentID: string |
         {item.command_state === "unknown" && <p className="font-semibold">Chưa biết tệp đã về chỗ cũ hay chưa.</p>}
         {item.command_id && <p><Link className="text-primary underline" to={`/commands/${item.command_id}`}>
           Mở lệnh khôi phục<span className="sr-only"> {item.file_name}</span></Link></p>}
-        {canRemove && <Button variant="outline" onClick={() => {
-          setNotice(null);
-          setRemoving(item);
-        }}>Gỡ<span className="sr-only"> ngoại lệ của {item.file_name}</span></Button>}
+        {canRemove && <Button variant="outline" onClick={() => onRemove({ agentID, hostname, item })}>Gỡ<span className="sr-only"> ngoại lệ của {item.file_name}</span></Button>}
       </li>)}
     </ul>}
     {list.isError && <>
@@ -77,39 +76,44 @@ export function MachineFileExceptions({ agentID, hostname }: { agentID: string |
     </>}
     {pages && list.hasNextPage && !list.isError && <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => read(list.fetchNextPage)}>
       {list.isFetchingNextPage ? "Đang tải…" : "Tải thêm ngoại lệ tệp"}</Button>}
-    {removing && <RemoveExceptionDialog item={removing} agentID={agentID} name={machineName(hostname)} onDone={done} onClose={() => setRemoving(null)} />}
   </div>;
 }
 
 // Hỏi lại trước khi gỡ một ngoại lệ.
 //
-// - name:    tên Máy dùng giữa câu.
-// - onDone:  không còn ngoại lệ đó; nhận câu báo cho trang.
+// - onDone:  không còn gì để làm; nhận lời báo cho trang.
 // - onClose: người dùng thôi.
-function RemoveExceptionDialog({ item, agentID, name, onDone, onClose }: {
-  item: FileException;
-  agentID: string;
-  name: string;
-  onDone: (text: string) => void;
+export function RemoveExceptionDialog({ target: { agentID, hostname, item }, onDone, onClose }: {
+  target: ExceptionTarget;
+  onDone: (notice: RemovedNotice) => void;
   onClose: () => void;
 }) {
   const { request } = useAuth();
+  const client = useQueryClient();
   const titleID = useId();
   const alert = useRef<HTMLDivElement>(null);
   const send = useMutation({
     mutationFn: () => request<void>("/file-exceptions/remove", { method: "POST", body: { agent_id: agentID, sha256: item.sha256 } }),
-    onSuccess: () => onDone(`Đã gỡ ngoại lệ của ${item.file_name}.`),
+    onSuccess: () => done(`Đã gỡ ngoại lệ của ${item.file_name}.`),
     onError: (error) => {
-      // Người khác vừa gỡ, hoặc lần gửi trước đã xong mà mất câu trả lời: không còn gì để làm.
-      if (error instanceof ApiError && error.status === 404) onDone(`Ngoại lệ của ${item.file_name} không còn. Có thể đã được gỡ từ trước.`);
+      // Người khác vừa gỡ, lần gửi trước đã xong mà mất câu trả lời, hoặc Máy vừa sang nhóm ngoài phạm vi: thử lại cũng vậy.
+      // Server không cho biết là ca nào.
+      if (error instanceof ApiError && error.status === 404) {
+        done(`Không gỡ được ngoại lệ của ${item.file_name}: ngoại lệ không còn, hoặc Máy nằm ngoài phạm vi của bạn.`);
+      }
     },
   });
+  // Lệnh khôi phục Chờ gửi của tệp cũng vừa bị huỷ nên đọc lại cả ba phần.
+  function done(text: string) {
+    onDone({ agentID, text });
+    for (const view of ["file-exceptions", "quarantine", "commands"]) void client.invalidateQueries({ queryKey: ["machines", view] });
+  }
   useEffect(() => {
     if (send.error) alert.current?.focus(); // Nút vừa bấm bị khoá trong lúc chờ nên mất tiêu điểm.
   }, [send.error]);
   return <ModalDialog labelledBy={titleID} busy={send.isPending} onClose={onClose} className="w-[min(92vw,30rem)] space-y-4 text-sm wrap-anywhere">
     <h3 id={titleID} className="text-base font-semibold">Gỡ ngoại lệ của {item.file_name}?</h3>
-    <p>Tệp này thôi được phép trên {name}. Lần quét sau, hoặc khi có người mở tệp, Agent sẽ cách ly lại nếu bộ quét coi nó là mã độc.</p>
+    <p>Tệp này thôi được phép trên {machineName(hostname)}. Lần quét sau, hoặc khi có người mở tệp, Agent sẽ cách ly lại nếu bộ quét coi nó là mã độc.</p>
     <p>Lệnh khôi phục đang chờ gửi của tệp này cũng bị huỷ.</p>
     {send.isError && <div ref={alert} tabIndex={-1}><FormAlert>{removeErrorMessage(send.error)}</FormAlert></div>}
     <div className="flex flex-wrap justify-end gap-2">

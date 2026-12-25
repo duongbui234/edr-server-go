@@ -104,6 +104,7 @@ export function sameList(a: ListSetting, b: ListSetting): boolean {
 export type ListChanges = {
   added: PolicyEntry[];
   removed: PolicyEntry[];
+  respelled: PolicyEntry[]; // Cùng mục, đổi hoa thường hoặc cách gõ dấu; mang cách viết mới. Máy vẫn nhận nội dung mới.
   renoted: PolicyEntry[]; // Cùng mục, đổi ghi chú; mang ghi chú mới.
   lock: "locked" | "unlocked" | null; // null là khoá không đổi.
 };
@@ -113,6 +114,7 @@ export function listChanges(before: ListSetting, after: ListSetting): ListChange
   return {
     added: after.entries.filter((entry) => !old.has(entryKey(entry))),
     removed: before.entries.filter((entry) => !now.has(entryKey(entry))),
+    respelled: after.entries.filter((entry) => (old.get(entryKey(entry))?.value ?? entry.value) !== entry.value),
     renoted: after.entries.filter((entry) => (old.get(entryKey(entry))?.note ?? entry.note) !== entry.note),
     lock: before.locked === after.locked ? null : after.locked ? "locked" : "unlocked",
   };
