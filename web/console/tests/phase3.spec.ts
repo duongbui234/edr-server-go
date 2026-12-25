@@ -614,13 +614,18 @@ test("Phase 3 · IoC: nhập tệp bằng bàn phím, cảnh báo cho lần ch�
   const reader = await newUser(context, browser, baseURL!, "p3-ioc-xem", "read_only");
   try {
     const socPage = await soc.context.newPage();
+    // Nghe sự kiện chọn tệp ngay từ khi mở trang. Playwright chỉ bảo Chromium báo về hộp chọn tệp khi có người nghe,
+    // và waitForEvent không đợi lệnh đó có hiệu lực: phím Enter bấm liền sau có thể tới trước, khi ấy sự kiện không
+    // bao giờ tới và ca này đứng chờ đến hết giờ.
+    socPage.on("filechooser", () => {});
     await login(socPage, "p3-ioc", soc.password);
     await socPage.goto("/ioc");
 
     // chooseFile đưa tiêu điểm tới ô tệp bằng Tab, mở hộp chọn bằng Enter rồi trả tệp cho hộp đó.
     const chooseFile = async (content: string) => {
       await tabTo(socPage, socPage.getByLabel("Tệp CSV"));
-      const choosing = socPage.waitForEvent("filechooser");
+      // Hạn riêng để nếu hộp không mở thì lỗi chỉ đúng dòng này, thay vì hết 4 phút của cả ca.
+      const choosing = socPage.waitForEvent("filechooser", { timeout: 10_000 });
       await socPage.keyboard.press("Enter");
       await (await choosing).setFiles({ name: "p3-ioc.csv", mimeType: "text/csv", buffer: Buffer.from(content) });
     };
