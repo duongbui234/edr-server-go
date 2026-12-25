@@ -50,6 +50,8 @@
 
 **Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Trang Cảnh báo lấy tên nhóm từ cây nhóm và có ô chọn nhóm theo cây; OpenAPI nháp có `group_id` ở `GET /alerts/summary`. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: mục 10. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.4 mục 8.3, 8.4 và 10](09-04-ket-qua-bao-ve-tai-may.md#84-rest) đã duyệt (người dùng, 26/12/2026). (1) Mỗi sự kiện của cảnh báo có thêm `quarantine_item_id`, để trang chi tiết mở được hộp khôi phục tệp. Hợp đồng và bảng của Alert Management không đổi: Event Search đọc mã này từ nội dung sự kiện. Sửa theo: mục 6.4, 10. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -650,6 +652,10 @@ Event Search áp nguyên hợp đồng đọc của [06.4 mục 5](04-luoc-do-su
 | ID kèm giờ phát sinh, sự kiện liền nhau | 0,04 giây | 18 MiB |
 | ID kèm giờ phát sinh, sự kiện rải nhiều ngày | 0,05 giây | 24 MiB |
 
+Mỗi sự kiện còn mang `quarantine_item_id`: mã mục cách ly mà sự kiện nói tới, đọc từ `edr.item_id` ([LLD 9.4 mục 8.2](09-04-ket-qua-bao-ve-tai-may.md#82-chuẩn-hoá-sang-ocsf)). Có ở phát hiện mà Agent đã cách ly tệp, và ở sự kiện cách ly hay khôi phục. `null` khi sự kiện không nói tới mục nào, Agent bản cũ không gửi, mã sai khuôn, hoặc chưa đọc được sự kiện. Mã này không cho biết tệp còn trong khu cách ly hay không; Console hỏi `GET /quarantine` lúc mở hộp khôi phục.
+
+Lấy mã này phải mở JSON của các sự kiện được hỏi, nên câu đọc nặng hơn bảng trên. Đo ngày 26/12/2026 trên 2 triệu dòng, JSON trung bình 816 byte: 50 sự kiện liền nhau mất 0,02 giây và 16 MiB; 50 sự kiện rải nhiều ngày mất 0,08–0,11 giây và 48–64 MiB.
+
 Mỗi sự kiện mẫu hiện một trong ba tình trạng: đọc được; **đã quá hạn lưu** khi Event Search không trả và `expires_at` đã qua; hoặc **chưa đọc được** khi còn hạn mà Event Search không trả, thường do đang bị chặn sau khôi phục. Hồ sơ cảnh báo vẫn còn đủ các trường chính trong cả ba trường hợp. API Gateway kết luận tình trạng và trả ở trường `state` (`readable`, `expired`, `unreadable`). Vì Event Search ẩn dòng sớm hơn hạn một khoảng lệch đồng hồ, Gateway coi là đã quá hạn khi `expires_at` còn dưới 1 phút (**đề xuất của người viết, chưa chốt**).
 
 Hồ sơ giữ 50 sự kiện mẫu tính trên mọi nhóm, nên người bị giới hạn nhóm có thể không thấy mẫu nào dù cảnh báo có sự kiện của họ; khi đó cảnh báo do luật sinh ra vẫn mời "Xem tất cả". Trình duyệt chưa đọc được nội dung thì chỉ ghi "đã quá hạn lưu" khi hạn đã qua hơn 5 phút theo đồng hồ của nó (**đề xuất của người viết, chưa chốt**). "Xem tất cả" không có cột xử lý tại máy vì sổ khớp không lưu `disposition_id` (việc mở 13).
@@ -1083,6 +1089,7 @@ Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ l�
 - Lời giải thích xung đột đọc chi tiết của tối đa 10 cảnh báo bị đổi để nói ai đổi. Cảnh báo không tìm thấy thì không đọc chi tiết, vì lượt đọc đó ghi kiểm toán. Chi tiết chỉ mời chọn các bước chuyển hợp lệ.
 - Đang chọn cảnh báo thì có thêm "Xuất CEF" và "Xuất STIX" (Read-only không thấy). Tải xong vẫn giữ lựa chọn. Quá 8 MiB thì trang đề nghị chọn ít cảnh báo hơn; cảnh báo không còn hoặc ngoài phạm vi thì đề nghị làm mới rồi chọn lại.
 - Chi tiết ở `/alerts/{alert_id}`: tóm tắt, nhịp xuất hiện, Máy, đối tượng, sự kiện, lịch sử. Read-only không thấy nút ghi. Trang này không tự làm mới, vì mỗi lần hỏi một ID không thấy được đều ghi kiểm toán; có nút Làm mới.
+- Sự kiện có `quarantine_item_id` thì có nút **Khôi phục tệp**, mở hộp thoại của [LLD 9.4 mục 10](09-04-ket-qua-bao-ve-tai-may.md#10-trang). Không sự kiện nào có mã mà cảnh báo là tệp bị cách ly, tức Agent bản cũ, thì có liên kết "Xem tệp cách ly" sang trang Máy. Read-only không thấy nút khôi phục.
 - Mốc trang nằm trên URL, nên nút quay lại của trình duyệt và liên kết từ chi tiết về đúng trang đang xem. Có "Trang sau" và "Về trang đầu".
 - Nhịp xuất hiện chia khoảng giờ nhận của các bản tin thành tối đa 48 phần bằng nhau, mỗi phần một cột, kèm bảng số cho người dùng bàn phím và trình đọc màn hình.
 - Hồ sơ chỉ có ID nhóm. Tên nhóm lấy từ `GET /agent-groups/tree`, có cả nhóm đã xoá, hiện như "Kế toán (đã xoá)"; không đọc được thì hiện ID. Ô chọn nhóm hiện theo cây, dưới ô ghi "Theo nhóm lúc nhận, gồm nhóm con" ([LLD 9.3 mục 26](09-03-gui-xuong-agent.md#26-trang-của-phần-policy)).

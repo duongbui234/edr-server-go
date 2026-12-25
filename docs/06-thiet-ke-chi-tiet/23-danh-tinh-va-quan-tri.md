@@ -104,6 +104,8 @@
 
 **Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần lệnh (Đợt 1) và phần nhóm, policy. Sửa theo: mục 1.2, 3 ("Phần bổ sung Phase 4"). Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Đợt 3 của Phase 4 (ticket 27–32), phần API Gateway và Event Search, theo [LLD 9.4 mục 8.2, 8.4 và 9](09-04-ket-qua-bao-ve-tai-may.md#84-rest) đã duyệt (người dùng, 26/12/2026). (1) Bốn tuyến `/quarantine` và `/file-exceptions`, bốn RPC của `AgentQuarantineService`. (2) Policy của nhóm có thêm hai danh sách; lệnh có thêm loại `restore`; sự kiện của cảnh báo có `quarantine_item_id`; nút của cây tiến trình có `blocked`. (3) Chi tiết sự kiện trả thêm `edr.detection_type`, `edr.inventory`, `edr.app_block`. Hai điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 3: (4) `scan_exclusions` hoặc `app_blocks` là `null` khi lưu thì trả 400, để một lỗi của bên gọi không bị hiểu thành "giữ nguyên"; (5) `quarantine_item_id` là `null` khi mã do Agent gửi sai khuôn, vì Agent Management đã bỏ mục đó và bấm khôi phục chỉ ra lỗi. Sửa theo: mục 1.1, 3 và [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -115,7 +117,7 @@ Trang Máy lấy dữ liệu bằng phiên đó. Khi Administrator xác nhận t
 | Bên gọi | Bên nhận | RPC hoặc nhóm thao tác được phép |
 | --- | --- | --- |
 | API Gateway | Identity & Access | `Login`, `Check`, `GetSession`, `RecordActivity`, `Logout`, `ChangeOwnPassword`, `ListUsers`, `CreateUser`, `SetUserRole`, `LockUser`, `UnlockUser`, `ResetUserPassword`, `RevokeUserSessions`, `DeleteUser`, `GetSecurityPolicy`, `UpdateSecurityPolicy`. Tên RPC là đề xuất để viết Protobuf sau review. Từ Phase 3 thêm `ListAuditRecords` (mục 8.7). |
-| API Gateway | Agent Management | Quản trị nhóm, token, yêu cầu chờ duyệt, xem Máy và thu hồi chứng chỉ khẩn cấp theo bảng quyền. Phase 4 thêm `CreateScanCommands`, `ListCommands`, `GetCommand`, `CancelCommand` ([LLD 9.3 mục 6.3](09-03-gui-xuong-agent.md)), rồi `GetGroupTree`, `ResolveGroupFilter`, `RenameAgentGroup`, `MoveAgentGroup`, `DeleteAgentGroup`, `MoveMachines`, `GetGroupPolicy`, `SaveGroupPolicy`, `ListPolicyVersions`, `GetPolicyVersion`, `RestorePolicyVersion` ([LLD 9.3 mục 23.2](09-03-gui-xuong-agent.md#232-grpc-của-agent-management)). Phase 2 thêm RPC nội bộ chỉ đọc phạm vi chặn phục vụ tra cứu theo mục 3. Tên RPC và đường dẫn cụ thể thuộc [bản nháp 06.11](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md). |
+| API Gateway | Agent Management | Quản trị nhóm, token, yêu cầu chờ duyệt, xem Máy và thu hồi chứng chỉ khẩn cấp theo bảng quyền. Phase 4 thêm `CreateScanCommands`, `ListCommands`, `GetCommand`, `CancelCommand` ([LLD 9.3 mục 6.3](09-03-gui-xuong-agent.md)), rồi `GetGroupTree`, `ResolveGroupFilter`, `RenameAgentGroup`, `MoveAgentGroup`, `DeleteAgentGroup`, `MoveMachines`, `GetGroupPolicy`, `SaveGroupPolicy`, `ListPolicyVersions`, `GetPolicyVersion`, `RestorePolicyVersion` ([LLD 9.3 mục 23.2](09-03-gui-xuong-agent.md#232-grpc-của-agent-management)), rồi `ListQuarantineItems`, `RestoreQuarantineItem`, `ListFileExceptions`, `RemoveFileException` ([LLD 9.4 mục 8.3](09-04-ket-qua-bao-ve-tai-may.md#83-agent-management)). Phase 2 thêm RPC nội bộ chỉ đọc phạm vi chặn phục vụ tra cứu theo mục 3. Tên RPC và đường dẫn cụ thể thuộc [bản nháp 06.11](../../.scratch/phase-1-danh-tinh/ban-nhap-06-11-dang-ky-agent.md). |
 | API Gateway | Event Search | Từ Phase 2, đọc danh sách, chi tiết và lần ghi kho cuối trong phạm vi cho phép. Đọc số liệu thu thập bằng truy vấn định sẵn. |
 | API Gateway | Alert Management | Từ Phase 3, danh sách, chi tiết, đếm, đổi trạng thái và xuất cảnh báo theo [06.19 mục 9](19-alert-management.md). |
 | API Gateway | Detection engine | Từ Phase 3, quản lý luật và đọc sổ khớp theo [06.16 mục 10](16-detection-engine-va-luat.md). |
@@ -268,7 +270,7 @@ Trên chi tiết Máy, `machines.read` kiểm quyền với bản cài. [06.11 m
 
 Bộ lọc triển khai gồm `agent_id`, `class_uid`, `time_basis` (`event` hoặc `received`), `from`, `to`, `limit` và `cursor`. Khoảng giờ đóng ở đầu và mở ở cuối. Cursor giữ cận mặc định của trang đầu và khoá sắp xếp giảm dần gồm giờ đã chọn, `event_id`. Mỗi trang kiểm lại phiên, nhóm và phạm vi chặn. Hạn 30 ngày hoặc 200 dòng trả 400 với mã giới hạn tương ứng. Lượt thứ ba của cùng người hay lượt thứ chín của lab một instance trả 429. Quá 30 giây trả 503 với mã `EVENT_QUERY_TIMEOUT`.
 
-Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho phép trong 06.4 mục 3. Tên Máy trả ở trường `hostname` của mục chi tiết. `edr` chỉ chiếu `windows_event_id`, `run_as`, `signer_subject`, `item_id`, `tamper_type` và `tamper_process_id` khi có; danh sách con như hash và bằng chứng cũng lọc theo từng trường. Khóa nguồn dùng để đối soát khôi phục và nội dung DLQ nằm trong luồng nội bộ.
+Chi tiết chiếu các trường TELEMETRY, ALERT và SCAN theo danh sách cho phép trong 06.4 mục 3. Tên Máy trả ở trường `hostname` của mục chi tiết. `edr` chỉ chiếu `windows_event_id`, `run_as`, `signer_subject`, `item_id`, `tamper_type`, `tamper_process_id` và ba trường của [LLD 9.4 mục 8.2](09-04-ket-qua-bao-ve-tai-may.md#82-chuẩn-hoá-sang-ocsf) là `detection_type`, `inventory`, `app_block` khi có; danh sách con như hash và bằng chứng cũng lọc theo từng trường. Khóa nguồn dùng để đối soát khôi phục và nội dung DLQ nằm trong luồng nội bộ.
 
 ### Phần bổ sung Phase 3
 
@@ -315,6 +317,21 @@ Mã lỗi mới: `COMMAND_TOO_MANY_TARGETS` (400); `COMMAND_BATCH_CONFLICT`, `CO
 `GET /machines` nhận thêm `policy_state` (`applied`, `pending`, `failed`, `unsupported`) và `policy_slow=true`; mỗi Máy có thêm hai trường đó (ticket 16, 18). `GET /machines/{machine_id}` thêm `policy`, tình trạng từng mục (ticket 16). `GET /agent-groups` mở cho cả ba vai trò và bỏ nhóm đã xoá (ticket 14). `group_id` ở `GET /machines`, `GET /commands`, `GET /alerts` và `GET /alerts/summary` gồm cả nhóm con (ticket 23).
 
 Mã lỗi mới, đều 409: `GROUP_CHANGED`, `GROUP_TOO_DEEP`, `GROUP_CYCLE`, `GROUP_LIMIT`, `GROUP_ROOT_FIXED`, `GROUP_NOT_EMPTY`, `APPROVAL_GROUP_CHANGED`, `POLICY_SECTION_LOCKED`, `POLICY_IMPACT_CHANGED`. `GROUP_NAME_CONFLICT` đã có. `POLICY_VERSION_CONFLICT` dùng chung tên với cấu hình bảo mật; tuyến cho biết là policy nào. Khi nào trả mã nào: [LLD 9.3 mục 23.3](09-03-gui-xuong-agent.md#233-rest).
+
+**Loại trừ quét, chặn ứng dụng, tệp cách ly** (Đợt 3) theo [LLD 9.4 mục 8.4](09-04-ket-qua-bao-ve-tai-may.md#84-rest), đã duyệt (người dùng, 26/12/2026). Khuôn JSON của từng trường ở mục đó. Hai tuyến `POST` có CSRF.
+
+| Tuyến sau `/api/v1` | Hành động | Dữ liệu và giới hạn | Ticket |
+| --- | --- | --- | --- |
+| `GET /quarantine` | `quarantine.read` | Tệp đang cách ly của một bản cài, mới cách ly trước. `agent_id` bắt buộc; `item_id` hỏi đúng một mục, kể cả mục đã rời khu cách ly. `limit` 1–100, mặc định 50. | 29, 30 |
+| `POST /quarantine/restore` | `quarantine.write` | Tạo lệnh khôi phục và ngoại lệ cho nội dung tệp trên đúng bản cài đó. Trả 200 với `command_id` và `existing`. | 31 |
+| `GET /file-exceptions` | `quarantine.read` | Ngoại lệ còn hiệu lực của một bản cài. `agent_id` bắt buộc; `limit` như trên. | 32 |
+| `POST /file-exceptions/remove` | `quarantine.write` | Gỡ ngoại lệ của một SHA-256, trả 204. | 32 |
+| `GET`, `PUT /agent-groups/{group_id}/policy`, và `GET …/versions/{version}` | Như trên | Thêm hai danh sách. Thân của `PUT` tối đa 2 MiB; vắng `scan_exclusions` hay `app_blocks` là giữ nguyên, còn `null` là yêu cầu sai. `impact.losses[]` thêm `lists`, và `scan_schedule` là `null` khi nhóm đó không mất lịch. | 27, 28 |
+| `GET /commands`, `GET /commands/{command_id}` | Như trên | Có cả lệnh khôi phục: `kind` là `restore`, `scan_mode` là `null`, `restore` là tệp của lệnh. | 31 |
+| `GET /alerts/{alert_id}/events`, `GET /alerts/{alert_id}/matches` | Như trên | Mỗi sự kiện thêm `quarantine_item_id` ([06.19 mục 6.4](19-alert-management.md#64-chi-tiết-và-sự-kiện)). | 31 |
+| `GET /events/{event_id}/process-tree` | Như trên | Mỗi nút thêm `blocked` ([LLD 9.9 mục 9.2](09-09-tra-cuu-nang-cao.md#92-dựng-cây)). | 28 |
+
+Mã lỗi mới: `POLICY_ENTRY_INVALID` (400, thân lỗi thêm `entries`); `POLICY_TOO_MANY_ENTRIES` (409, thêm `groups`), `POLICY_TOO_LARGE`, `AGENT_ENDED`, `AGENT_UNSUPPORTED`, `RESTORE_NO_HASH`, `FILE_EXCEPTION_LIMIT` (409). Agent Management gửi `entries` và `groups` trong metadata của lỗi; API Gateway không đọc được thì vẫn trả đúng mã, với mảng rỗng. Khi nào trả mã nào: [LLD 9.4 mục 8.4](09-04-ket-qua-bao-ve-tai-may.md#84-rest).
 
 ### Protobuf: API Gateway ↔ Event Search
 
