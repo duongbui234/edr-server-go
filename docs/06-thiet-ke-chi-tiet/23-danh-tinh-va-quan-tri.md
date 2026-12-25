@@ -473,7 +473,7 @@ message EventItem {
   google.protobuf.Timestamp received_at = 8; // Giờ nhận.
   google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
   bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
-  string quarantine_item_id = 11; // Mục cách ly mà sự kiện nói tới (edr.item_id); rỗng khi không có.
+  string quarantine_item_id = 11; // Mục cách ly mà sự kiện nói tới (edr.item_id); rỗng khi không có. Chỉ có khi đọc theo ID, không có ở danh sách và kết quả tìm.
 }
 
 // Một truy vấn đã lưu (LLD 9.9 mục 7).

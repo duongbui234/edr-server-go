@@ -495,7 +495,7 @@ type EventItem struct {
 	ReceivedAt       *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`                      // Giờ nhận.
 	IngestTime       *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=ingest_time,json=ingestTime,proto3" json:"ingest_time,omitempty"`                      // Giờ ghi kho.
 	OcsfJson         []byte                 `protobuf:"bytes,10,opt,name=ocsf_json,json=ocsfJson,proto3" json:"ocsf_json,omitempty"`                           // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
-	QuarantineItemId string                 `protobuf:"bytes,11,opt,name=quarantine_item_id,json=quarantineItemId,proto3" json:"quarantine_item_id,omitempty"` // Mục cách ly mà sự kiện nói tới (edr.item_id); rỗng khi không có.
+	QuarantineItemId string                 `protobuf:"bytes,11,opt,name=quarantine_item_id,json=quarantineItemId,proto3" json:"quarantine_item_id,omitempty"` // Mục cách ly mà sự kiện nói tới (edr.item_id); rỗng khi không có. Chỉ có khi đọc theo ID, không có ở danh sách và kết quả tìm.
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }

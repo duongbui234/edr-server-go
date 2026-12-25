@@ -676,7 +676,7 @@ Bản kê thiếu mã, hoặc `part` ngoài 1–`part_count`, vào DLQ với `IN
 
 - Danh sách trường được trả ra ở `internal/eventsearch/ocsf.go`: thêm `edr.detection_type`, `edr.inventory`, `edr.app_block`.
 - Tên loại sự kiện của Console (`class-labels.ts`): 5001 là "Bản kê cách ly".
-- **Cây tiến trình** ([LLD 9.9 mục 9](09-09-tra-cuu-nang-cao.md)): lần chạy bị chặn cũng là 1007 Launch, nên cây sẽ hiện nó như một chương trình đang chạy, và có thể nhận nó làm cha của một tiến trình khác dùng lại PID đó. Câu đọc thêm `status_id`; nút có `bool blocked = 13` của `ProcessNode`; nút bị chặn không bao giờ được chọn làm cha và không tìm con. Trang ghi "đã bị chặn, không chạy".
+- **Cây tiến trình** ([LLD 9.9 mục 9](09-09-tra-cuu-nang-cao.md)): lần chạy bị chặn cũng là 1007 Launch, nên cây sẽ hiện nó như một chương trình đang chạy, và có thể nhận nó làm cha của một tiến trình khác dùng lại PID đó. Câu đọc thêm `status_id`; nút có `bool blocked = 13` của `ProcessNode`; nút bị chặn không bao giờ được chọn làm cha và không tìm con. Nó còn cho biết PID đã đổi chủ từ lúc đó, nên cây ghi là thiếu chứ không nối sang tiến trình cũ hơn cùng PID. Trang ghi "đã bị chặn, không chạy".
 
 **Đối chiếu IoC** (Đ11). Bên đối chiếu tự lấy mọi `hashes` của tệp trong sự kiện, nên sự kiện cách ly, khôi phục và lần chạy bị chặn nay cũng khớp được. Cùng IoC, cùng Máy, cùng ngày thì vào một cảnh báo, và phát hiện của bộ quét thường đã mở cảnh báo đó từ trước. Không phải sửa mã đối chiếu.
 
@@ -798,7 +798,7 @@ message RemoveFileExceptionRequest {
 message RemoveFileExceptionResponse {}
 ```
 
-`EventItem` của Event Search thêm `string quarantine_item_id = 11`, đọc từ `edr.item_id`, để trang cảnh báo biết sự kiện mẫu nào có tệp khôi phục được.
+`EventItem` của Event Search thêm `string quarantine_item_id = 11`, đọc từ `edr.item_id`, để trang cảnh báo biết sự kiện mẫu nào có tệp khôi phục được. Trường này chỉ có khi đọc theo ID, không có ở danh sách và kết quả tìm, vì lấy nó phải mở JSON của mọi dòng ứng viên.
 
 ### 8.4 REST
 
@@ -811,7 +811,7 @@ message RemoveFileExceptionResponse {}
 | `GET`, `PUT /api/v1/agent-groups/{group_id}/policy` | Như hiện nay | Thêm `scan_exclusions`, `app_blocks`, `effective_exclusions`, `effective_blocks`. Thân của `PUT` tối đa 2 MiB |
 | `GET /api/v1/agent-groups` | Như hiện nay | `has_own_policy` tính cả hai danh sách |
 | `GET /api/v1/commands` | Như hiện nay | Có cả lệnh khôi phục: `kind` là `restore`, thêm `restore: { file_name, path, sha256 }` |
-| `GET /api/v1/alerts/{alert_id}/events` | Như hiện nay | Mỗi sự kiện thêm `quarantine_item_id`, rỗng khi không có |
+| `GET /api/v1/alerts/{alert_id}/events` | Như hiện nay | Mỗi sự kiện thêm `quarantine_item_id`, `null` khi không có |
 
 ```json
 {
