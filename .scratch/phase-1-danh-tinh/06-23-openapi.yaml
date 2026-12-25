@@ -1123,6 +1123,254 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /commands:
+    get:
+      summary: Danh sách lệnh trong phạm vi nhóm, mới nhất trước
+      description: Phase 4, chưa có mã (ticket 08). LLD 9.3 mục 6.5.
+      operationId: listCommands
+      x-internal-rpc: ListCommands
+      x-edr-action: commands.read
+      x-edr-activity: none
+      parameters:
+      - name: machine_id
+        in: query
+        description: Mọi bản cài của Máy này, kể cả bản đã bị thay.
+        schema: {type: string, format: uuid}
+      - name: group_id
+        in: query
+        description: Nhóm hiện tại của bản cài nhận lệnh. Nhóm ngoài phạm vi thì 403.
+        schema: {type: string, format: uuid}
+      - name: states
+        in: query
+        description: Một hoặc nhiều trạng thái cách nhau bằng dấu phẩy, không lặp. Thiếu là không lọc.
+        style: form
+        explode: false
+        schema:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/CommandState'
+      - name: created_by_name
+        in: query
+        description: Đúng tên đăng nhập của người tạo, phân biệt hoa thường như lúc đăng nhập.
+        schema: {type: string, minLength: 1}
+      - name: created_from
+        in: query
+        description: Tạo từ giờ này, gồm cả mốc.
+        schema: {type: string, format: date-time}
+      - name: created_to
+        in: query
+        description: Tạo trước giờ này.
+        schema: {type: string, format: date-time}
+      - name: batch_id
+        in: query
+        description: Các lệnh cùng một đợt.
+        schema: {type: string, format: uuid}
+      - name: alert_id
+        in: query
+        description: Các lệnh tạo từ một cảnh báo.
+        schema: {type: string, pattern: '^[a-f0-9]{64}$'}
+      - name: limit
+        in: query
+        schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      - name: cursor
+        in: query
+        description: Cursor từ trang trước, gắn với đúng bộ lọc.
+        schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Lệnh ngoài phạm vi thì vắng mặt, kể cả khi lọc theo Máy, đợt hay cảnh báo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Command'
+                  next_cursor: {type: [string, 'null']}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/CommandUnavailable'
+    post:
+      summary: Tạo lệnh quét cho tối đa 100 bản cài, mỗi bản cài một lệnh
+      description: Phase 4, chưa có mã (ticket 03, nhiều Máy ở 09). LLD 9.3 mục 6.5.
+      operationId: createScanCommands
+      x-internal-rpc: CreateScanCommands
+      x-edr-action: commands.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      requestBody:
+        required: true
+        description: Tối đa 64 KiB.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCommandsInput'
+      responses:
+        '200':
+          description: Một kết quả cho mỗi bản cài, theo thứ tự yêu cầu. Không tạo được lệnh nào vẫn là 200. Gửi lại
+            cùng batch_id và cùng nội dung thì nhận lại kết quả cũ, không tạo thêm lệnh.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [batch_id, targets]
+                properties:
+                  batch_id: {type: string, format: uuid}
+                  targets:
+                    type: array
+                    minItems: 1
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/CommandTarget'
+        '400':
+          description: INVALID_REQUEST, hoặc COMMAND_TOO_MANY_TARGETS khi quá 100 bản cài. Không tạo lệnh nào.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: COMMAND_BATCH_CONFLICT. batch_id đã dùng cho một yêu cầu khác, hoặc của người khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/CommandUnavailable'
+  /commands/{command_id}:
+    get:
+      summary: Xem một lệnh
+      description: Phase 4, chưa có mã (ticket 03). LLD 9.3 mục 6.5.
+      operationId: getCommand
+      x-internal-rpc: GetCommand
+      x-edr-action: commands.read
+      x-edr-activity: none
+      parameters:
+      - name: command_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Hồ sơ đầy đủ của lệnh.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Command'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND. Không có, đã xoá theo hạn hoặc ngoài phạm vi; không nói rõ là trường hợp nào.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/CommandUnavailable'
+  /commands/{command_id}/cancel:
+    post:
+      summary: Huỷ một lệnh chưa gửi
+      description: Phase 4, chưa có mã (ticket 07). LLD 9.3 mục 6.5.
+      operationId: cancelCommand
+      x-internal-rpc: CancelCommand
+      x-edr-action: commands.write
+      x-edr-activity: interactive
+      security:
+      - UserSession: []
+        CSRFToken: []
+      parameters:
+      - name: command_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Lệnh sau khi huỷ. Huỷ lại một lệnh đã huỷ cũng trả 200.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Command'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: NOT_FOUND, như khi xem một lệnh.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: COMMAND_ALREADY_SENT khi lệnh ở Đã gửi, Đã nhận hoặc Đang chạy; COMMAND_ENDED khi lệnh đã kết thúc
+            theo cách khác.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/CommandUnavailable'
+  /machines/{machine_id}:
+    get:
+      summary: Xem chi tiết một Máy
+      description: Tuyến đã có. Tệp này chỉ ghi hai trường Phase 4 thêm vào, chưa có mã (ticket 03 và 04). Các
+        trường còn lại ở ban-nhap-06-11-dang-ky-agent.md mục 4.
+      operationId: getMachine
+      x-internal-rpc: GetMachine
+      x-edr-action: machines.read
+      x-edr-activity: none
+      parameters:
+      - name: machine_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: MachineDetail, thêm hai trường dưới đây.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [supports_scan, last_scan]
+                properties:
+                  supports_scan:
+                    type: boolean
+                    description: Phiên gần nhất của Agent hiện hành có khai nhận lệnh quét. Không xét chứng chỉ.
+                  last_scan:
+                    description: Lần quét gần nhất của Agent hiện hành; null khi chưa có báo cáo quét nào.
+                    oneOf:
+                    - $ref: '#/components/schemas/LastScan'
+                    - type: 'null'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /machines/{machine_id}/installations/{agent_id}/last-ingest:
     get:
       summary: Xem lần ghi kho cuối của bản cài
@@ -2108,6 +2356,88 @@ components:
               column: {type: string}
               code: {type: string}
               value: {type: string}
+    CommandState:
+      type: string
+      description: Bốn trạng thái đầu là chưa kết thúc.
+      enum: [pending, sent, received, running, succeeded, failed, interrupted, expired, cancelled, unknown]
+    CreateCommandsInput:
+      type: object
+      required: [batch_id, kind, agent_ids, scan_mode, expires_in_seconds, alert_id]
+      additionalProperties: false
+      properties:
+        batch_id: {type: string, format: uuid, description: Console sinh khi mở hộp thoại; gửi lại đúng nội dung cũ thì giữ nguyên.}
+        kind: {type: string, enum: [scan]}
+        agent_ids:
+          type: array
+          description: Bản cài nhận lệnh, không phải Máy.
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: {type: string, format: uuid}
+        scan_mode: {type: string, enum: [quick, full]}
+        expires_in_seconds: {type: integer, minimum: 3600, maximum: 604800}
+        alert_id: {type: [string, 'null'], pattern: '^[a-f0-9]{64}$', description: Cảnh báo dẫn tới lệnh; null khi tạo từ trang Máy.}
+    CommandTarget:
+      type: object
+      required: [agent_id, hostname, result, command_id, machine_id, ended_reason]
+      properties:
+        agent_id: {type: string, format: uuid}
+        hostname: {type: [string, 'null'], description: null khi result là out_of_scope.}
+        result: {type: string, enum: [created, existing, unsupported, agent_ended, out_of_scope]}
+        command_id: {type: [string, 'null'], format: uuid, description: Có khi result là created hoặc existing.}
+        machine_id: {type: [string, 'null'], format: uuid, description: null khi result là out_of_scope.}
+        ended_reason:
+          type: [string, 'null']
+          description: Chỉ có khi result là agent_ended.
+          enum: [replaced, unenrolled, uninstalled, certificate_revoked, certificate_expired, null]
+    Command:
+      type: object
+      required: [command_id, batch_id, kind, scan_mode, state, agent_id, machine_id, hostname, group_id, created_by_name,
+        created_at, expires_at, sent_at, received_at, started_at, finished_at, ended_at, last_activity_at, scan_id,
+        num_files, num_detections, reason, detail, cancel_reason, cancelled_by_name, alert_id]
+      properties:
+        command_id: {type: string, format: uuid}
+        batch_id: {type: string, format: uuid, description: Đợt lệnh.}
+        kind: {type: string, enum: [scan]}
+        scan_mode: {type: string, enum: [quick, full]}
+        state:
+          $ref: '#/components/schemas/CommandState'
+        agent_id: {type: string, format: uuid}
+        machine_id: {type: string, format: uuid}
+        hostname: {type: string, description: Tên Máy hiện tại.}
+        group_id: {type: string, format: uuid, description: Nhóm hiện tại của bản cài nhận lệnh.}
+        created_by_name: {type: string}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        sent_at: {type: [string, 'null'], format: date-time, description: Lần đầu gửi.}
+        received_at: {type: [string, 'null'], format: date-time, description: Agent xác nhận.}
+        started_at: {type: [string, 'null'], format: date-time, description: 'Giờ Máy bắt đầu quét, đã kẹp theo giờ server.'}
+        finished_at: {type: [string, 'null'], format: date-time, description: 'Giờ Máy xong hoặc dừng, đã kẹp theo giờ server.'}
+        ended_at: {type: [string, 'null'], format: date-time, description: Server ghi trạng thái kết thúc.}
+        last_activity_at: {type: string, format: date-time, description: Tin cuối của Agent hoặc lần gửi cuối; chưa gửi thì là giờ tạo.}
+        scan_id: {type: [string, 'null'], maxLength: 128}
+        num_files: {type: [integer, 'null'], minimum: 0, description: null khác với 0.}
+        num_detections: {type: [integer, 'null'], minimum: 0, description: null khác với 0.}
+        reason:
+          type: [string, 'null']
+          description: Năm giá trị đầu do Agent báo, ba giá trị sau do server kết luận.
+          enum: [unsupported, scan_engine, agent_stopped, expired_before_start, other, agent_replaced, certificate_revoked,
+            database_restored, null]
+        detail: {type: [string, 'null'], maxLength: 1000, description: Lời của Agent. Hiện như văn bản thường.}
+        cancel_reason:
+          type: [string, 'null']
+          enum: [user, agent_replaced, certificate_revoked, database_restored, null]
+        cancelled_by_name: {type: [string, 'null'], description: null khi hệ thống tự huỷ.}
+        alert_id: {type: [string, 'null'], pattern: '^[a-f0-9]{64}$'}
+    LastScan:
+      type: object
+      required: [finished_at, num_files, num_detections, source, command_id]
+      properties:
+        finished_at: {type: string, format: date-time}
+        num_files: {type: integer, minimum: 0}
+        num_detections: {type: integer, minimum: 0}
+        source: {type: string, enum: [unknown, command, schedule], description: Agent bản cũ là unknown.}
+        command_id: {type: [string, 'null'], format: uuid, description: Lệnh đã gây ra lần quét; null ở nguồn khác.}
     EventItem:
       type: object
       required: [event_id, agent_id, hostname, class_uid, status_id, ocsf_version, time, received_at, ingest_time]
@@ -2703,6 +3033,13 @@ components:
     AlertUnavailable:
       description: TEMPORARILY_UNAVAILABLE khi Alert Management, database hoặc kiểm toán không sẵn sàng, hay ALERT_QUERY_TIMEOUT
         sau hạn 5 giây. Danh sách lọc theo machine_id còn trả TEMPORARILY_UNAVAILABLE khi không hỏi được Agent Management.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    CommandUnavailable:
+      description: TEMPORARILY_UNAVAILABLE khi Agent Management hoặc PostgreSQL không sẵn sàng, hoặc không ghi được kiểm toán.
+        Không có lệnh nào được tạo hay huỷ.
       content:
         application/json:
           schema:

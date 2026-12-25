@@ -4,9 +4,11 @@ Status: ready-for-agent
 
 **Phạm vi đã thống nhất ngày 25/12/2026** theo Q1–Q33 trong [kế hoạch triển khai, Phase 4](../../docs/04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-4). Số Q bên dưới là câu hỏi của Phase 4, không trùng nghĩa với Q cùng số của các phase trước. Dùng [thuật ngữ EDR Server](../../GLOSSARY.md).
 
-**Thiết kế nguồn.** [04.3](../../docs/03-kien-truc-backend.md) v1.8 mục 9.3, 9.4, 9.7, 9.12 và 11.3; [06.1](../../docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md) cho phiên và luồng gửi lên; [06.11](../../docs/06-thiet-ke-chi-tiet/11-dang-ky-agent.md) cho đăng ký và thu hồi; [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2 cho quyền; [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md), [0006](../../docs/adr/0006-cap-bi-mat-ma-go-qua-mtls.md), [0015](../../docs/adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md), [0016](../../docs/adr/0016-ma-go-tu-mang-gio-het-han.md). Khi spec và thiết kế lệch nhau, thiết kế đúng.
+**Thay đổi 25/12/2026** Theo [LLD 9.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) phần lệnh đã duyệt (người dùng, 25/12/2026). (1) Số liệu quét nằm trong kết quả lệnh (Đ3). (2) Agent không quét lệnh đã nhận mà quá hạn (Đ4). (3) Khi nào gửi lại và khi nào thành Không rõ kết quả (Đ5, Đ10). (4) Lệnh đã gửi khi thu hồi hoặc thay bản cài. (5) Loại kết quả thứ năm cho từng Máy. (6) Bỏ `last_command_seq` (Đ2). Sửa theo: "Thiết kế nguồn", "Sẵn sàng tới đâu", Lệnh, Further Notes; ticket 03–12. Chưa sửa theo: không có.
 
-**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả bốn đợt. Chưa có LLD nào cho phần gửi xuống. Mỗi đợt cần LLD được người dùng duyệt trước khi viết mã (Q9), nên [40 ticket](issues/) của phase mở đầu mỗi đợt bằng một ticket viết LLD: 01, 13, 26, 34. LLD đổi yêu cầu nào thì sửa ticket của đợt đó.
+**Thiết kế nguồn.** [04.3](../../docs/03-kien-truc-backend.md) v1.9 mục 9.3, 9.4, 9.7, 9.12 và 11.3; [LLD 9.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md) cho lệnh của Đợt 1; [06.1](../../docs/06-thiet-ke-chi-tiet/01-giao-tiep-agent-server.md) cho phiên và luồng gửi lên; [06.11](../../docs/06-thiet-ke-chi-tiet/11-dang-ky-agent.md) cho đăng ký và thu hồi; [06.23](../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2 cho quyền; [ADR 0005](../../docs/adr/0005-outbox-cho-canh-bao-quan-tri-va-dang-ky.md), [0006](../../docs/adr/0006-cap-bi-mat-ma-go-qua-mtls.md), [0015](../../docs/adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md), [0016](../../docs/adr/0016-ma-go-tu-mang-gio-het-han.md). Khi spec và thiết kế lệch nhau, thiết kế đúng.
+
+**Sẵn sàng tới đâu.** Phạm vi và hành vi đã chốt cho cả bốn đợt. LLD của Đợt 1 ([LLD 9.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md), phần lệnh) đã duyệt (người dùng, 25/12/2026); ba đợt sau chưa có LLD. Mỗi đợt cần LLD được người dùng duyệt trước khi viết mã (Q9), nên [40 ticket](issues/) của phase mở đầu mỗi đợt bằng một ticket viết LLD: 01, 13, 26, 34. LLD đổi yêu cầu nào thì sửa ticket của đợt đó.
 
 ## Problem Statement
 
@@ -172,13 +174,16 @@ Phase 4 giao theo bốn đợt, mỗi đợt dùng được ngay (Q33):
 - Mỗi lệnh gắn với một bản cài Agent, có ID duy nhất, loại, tham số, hạn và người tạo. Hạn tính theo giờ server; đồng hồ của Máy không tham gia.
 - Trạng thái: Chờ gửi, Đã gửi, Đã nhận, Đang chạy, rồi kết thúc ở Xong, Lỗi, Bị gián đoạn, Hết hạn, Đã huỷ hoặc Không rõ kết quả.
 - Chỉ lệnh ở **Chờ gửi** mới huỷ được và mới thành Hết hạn. Khi đã giao cho Gateway, server coi như lệnh có thể đã tới Agent.
-- Lệnh Đã gửi mà chưa có xác nhận thì gửi lại **cùng ID** ở phiên sau, chỉ trong hạn. Quá 24 giờ không có tin thì thành Không rõ kết quả. Kết quả tới muộn vẫn chuyển lệnh sang kết quả thật (Q11).
-- Agent ghi ID lệnh xuống đĩa rồi mới xác nhận và chạy. Nhận lại ID đã có thì chỉ báo lại trạng thái. Lệnh đang chạy dở lúc khởi động lại thì báo Bị gián đoạn.
+- Agent đã nhận mà quá hạn trước khi kịp quét (Máy tắt, hoặc phải chờ lần quét khác) thì không quét, báo Bị gián đoạn kèm lý do (LLD 9.3 Đ4).
+- Lệnh Đã gửi mà chưa có xác nhận thì gửi lại **cùng ID** ở lần đối chiếu sau hoặc ở phiên sau, chỉ trong hạn. Khi đã quá hạn, lệnh thành Không rõ kết quả ngay lúc có người tạo lệnh mới cho Máy đó, hoặc sau 24 giờ im lặng. Trong lúc còn hạn thì nó không huỷ được và chặn lệnh mới, tối đa 7 ngày (LLD 9.3 Đ5).
+- Lệnh Đã nhận hoặc Đang chạy thành Không rõ kết quả khi Agent im lặng 24 giờ, hoặc khi đã quá 7 ngày dù Agent vẫn báo tin (LLD 9.3 Đ10). Agent báo lại trạng thái mỗi 6 giờ, nên lần quét dài không bị coi là im lặng. Lúc server ngừng không tính là Agent im lặng.
+- Kết quả tới muộn vẫn chuyển lệnh sang kết quả thật (Q11).
+- Agent ghi ID lệnh xuống đĩa rồi mới xác nhận và chạy. Nhận lại ID đã có thì chỉ báo lại trạng thái. Lệnh đang chạy dở lúc khởi động lại thì báo Bị gián đoạn. Bộ quét đứng yên 1 giờ thì Agent dừng lần quét và báo Lỗi (LLD 9.3 Đ10).
 - Mỗi bản cài có tối đa một lệnh quét chưa kết thúc. Tạo thêm thì server trả lệnh đang có (Q12). Lệnh ở Không rõ kết quả không chặn lệnh mới.
-- Một yêu cầu tối đa 100 Máy. Kết quả trả về theo từng Máy: đã tạo, đã có lệnh, chưa hỗ trợ, ngoài phạm vi (Q13, Q29).
+- Một yêu cầu tối đa 100 Máy. Kết quả trả về theo từng Máy: đã tạo, đã có lệnh, chưa hỗ trợ, không còn nhận lệnh, ngoài phạm vi (Q13, Q29). "Không còn nhận lệnh" là bản cài đã bị thay, đã huỷ đăng ký, đã gỡ, hoặc chứng chỉ đã bị thu hồi hay hết hạn; kết quả nêu rõ là trường hợp nào.
 - Lệnh tạo từ một cảnh báo ghi lại cảnh báo đó, để từ lệnh mở ngược về được. **Đã chốt** (người dùng, 25/12/2026).
-- Agent kết thúc vòng đời hoặc bị thu hồi thì lệnh ở Chờ gửi tự huỷ trong cùng giao dịch. Chuyển nhóm không đụng tới lệnh.
-- Báo cáo quét mang nguồn (lệnh hay lịch) và mã lệnh nếu có. Kết quả lệnh và báo cáo quét đi trên hai topic nên có thể tới theo thứ tự bất kỳ; Agent Management ghép theo mã lần quét.
+- Agent kết thúc vòng đời hoặc bị thu hồi thì lệnh ở Chờ gửi tự huỷ trong cùng giao dịch. Lệnh Đã gửi, Đã nhận hoặc Đang chạy thành Không rõ kết quả ngay, kèm lý do, vì Agent không báo về được nữa. Chuyển nhóm không đụng tới lệnh.
+- Báo cáo quét mang nguồn (lệnh hay lịch) và mã lệnh nếu có. Số tệp và số phát hiện của lệnh nằm ngay trong kết quả lệnh, không ghép từ báo cáo quét (LLD 9.3 Đ3): hai thứ đi trên hai topic, tới theo thứ tự bất kỳ. Báo cáo quét chỉ dùng cho lần quét gần nhất và lịch sử.
 
 ### Nhóm và policy
 
@@ -285,9 +290,9 @@ Quy tắc thuần có unit test riêng: tính policy đích, kiểm cây nhóm, 
 ## Further Notes
 
 - **Đã có trên `main`:** thông báo `agent.downlink` và vòng đối chiếu phiên; cấp và xác nhận bí mật mã gỡ; trạng thái `unenrolled`, `uninstalled` trong lược đồ và Console, chưa đường nào ghi; dải số trường 10–19 trong frame; `last_command_seq` và phiên bản từng mục policy trong `Hello`, chưa ai dùng.
-- **LLD cần viết**, mỗi đợt một bản, đề xuất của người viết: Đợt 1 mở LLD luồng 9.3 với phần lệnh; Đợt 2 thêm phần nhóm và policy vào cùng tài liệu; Đợt 3 là LLD luồng 9.4; Đợt 4 là LLD luồng 9.7.
-- **Để LLD chốt:** (a) `last_command_seq` trong `Hello` có còn cần khi Agent bỏ trùng theo ID lệnh không: sau khi khôi phục database, dãy số của server có thể thấp hơn số Agent đã thấy, nên không dựa vào nó để bỏ trùng. (b) Phiên bản của policy đích phụ thuộc nhiều nhóm, mà `PolicySectionVersion` chỉ có một số. (c) Cỡ bản kê cách ly so với trần 256 KiB của một bản ghi. (d) Độ dài mã gỡ để người ta gõ tay được.
-- **Khôi phục PostgreSQL của Agent Management** giờ còn ảnh hưởng lệnh, policy và mã gỡ đã cấp. LLD của từng đợt phải nói rõ phần của mình trong quy trình bảo trì hiện có.
+- **LLD cần viết**, mỗi đợt một bản, đề xuất của người viết: Đợt 1 mở LLD luồng 9.3 với phần lệnh (đã duyệt); Đợt 2 thêm phần nhóm và policy vào cùng tài liệu; Đợt 3 là LLD luồng 9.4; Đợt 4 là LLD luồng 9.7.
+- **Để LLD chốt:** (a) `last_command_seq` trong `Hello` có còn cần khi Agent bỏ trùng theo ID lệnh không: sau khi khôi phục database, dãy số của server có thể thấp hơn số Agent đã thấy, nên không dựa vào nó để bỏ trùng. **Đã chốt** (người dùng, 25/12/2026, [LLD 9.3 mục 1.2](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#12-các-điểm-duyệt-cùng-lld) Đ2): không dùng nữa. (b) Phiên bản của policy đích phụ thuộc nhiều nhóm, mà `PolicySectionVersion` chỉ có một số. (c) Cỡ bản kê cách ly so với trần 256 KiB của một bản ghi. (d) Độ dài mã gỡ để người ta gõ tay được.
+- **Khôi phục PostgreSQL của Agent Management** giờ còn ảnh hưởng lệnh, policy và mã gỡ đã cấp. LLD của từng đợt phải nói rõ phần của mình trong quy trình bảo trì hiện có. Phần lệnh ở [LLD 9.3 mục 10.3](../../docs/06-thiet-ke-chi-tiet/09-03-gui-xuong-agent.md#103-khôi-phục-database).
 - **Merge** (Q9): ticket gộp vào nhánh `phase4/dot-N`, CI chạy trên PR nháp, người dùng xem PR cuối đợt rồi mới vào `main`.
 - Hợp đồng với Agent là hợp đồng lab. Khi có EDR Agent thật phải đối chiếu lại, nhất là cách kiểm mã gỡ và cách ghi ID lệnh trước khi chạy.
 - Khi hoàn thành phase, viết `docs/phase/04-…` theo hướng dẫn phase guide và thêm liên kết vào README.
