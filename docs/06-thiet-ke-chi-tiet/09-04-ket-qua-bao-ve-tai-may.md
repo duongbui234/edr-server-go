@@ -873,11 +873,11 @@ Mọi đường đọc và ghi lọc theo **nhóm hiện tại** của bản cà
 
 **Trang Nhóm** có thêm hai phần cạnh **Lịch quét**: **Loại trừ quét** và **Chặn ứng dụng**.
 
-- Mỗi phần có hai bảng: **Của nhóm này**, thêm và xoá được, và **Kế thừa**, chỉ đọc, có cột nhóm nguồn. Phía trên ghi "12/500 mục đang có hiệu lực, tính chung hai danh sách".
-- Thêm mục: chọn loại, nhập giá trị, nhập ghi chú. Dán đường dẫn có dấu nháy từ Windows thì trang bỏ nháy. Mục sai được chỉ ngay tại dòng, bằng câu nói cách sửa, ví dụ "Ghi đường dẫn đầy đủ, như `C:\CongCu\psexec.exe`, hoặc chặn bằng SHA-256".
+- Mỗi phần có hai bảng: **Của nhóm này**, thêm, sửa và xoá được, và **Kế thừa**, chỉ đọc, có cột nhóm nguồn. Phía trên ghi "12/500 mục đang có hiệu lực, tính chung hai danh sách".
+- Thêm mục: chọn loại, nhập giá trị, nhập ghi chú. Dán đường dẫn có dấu nháy từ Windows thì trang bỏ nháy. Mục sai được chỉ ngay tại dòng, bằng câu nói cách sửa, ví dụ "Ghi đường dẫn đầy đủ, như `C:\CongCu\psexec.exe`, hoặc chặn bằng SHA-256". Chỉ server kiểm đường dẫn; trang chỉ bắt ô trống và ghi chú dài, để quy tắc ở mục 3.1 có một nhà.
 - Thư mục rất rộng (`C:\Windows`, `C:\Users`, `C:\ProgramData`, `C:\Program Files` và `(x86)`) vẫn lưu được, nhưng trang cảnh báo mọi tệp bên trong sẽ không được kiểm.
 - Dưới ô SHA-256 của loại trừ ghi "Không làm quét nhanh hơn". Dưới phần chặn ghi các tệp không bao giờ bị chặn.
-- Lưu, khoá, xác nhận, hai người cùng sửa, lịch sử và quay về dùng chung với lịch quét. Lịch sử hiện mục thêm và mục bớt.
+- Lưu, khoá, xác nhận, hai người cùng sửa, lịch sử và quay về dùng chung với lịch quét. Lịch sử hiện mục thêm và mục bớt. Người khác vừa lưu một mục khác của cùng nhóm thì phần đang nhập vẫn giữ và lưu tiếp được.
 
 **Trang Máy**, ngăn chi tiết:
 
@@ -887,7 +887,7 @@ Mọi đường đọc và ghi lọc theo **nhóm hiện tại** của bản cà
 - **Ngoại lệ tệp**: tên, SHA-256, người khôi phục, giờ, nút **Gỡ**, có hộp xác nhận nói lệnh khôi phục đang chờ của tệp đó cũng bị huỷ. Lệnh ở Không rõ kết quả thì ghi "Chưa biết tệp đã về chỗ cũ hay chưa".
 - **Policy**: thêm số mục loại trừ và chặn đang có hiệu lực, trạng thái của từng mục policy.
 
-**Trang chi tiết cảnh báo.** Sự kiện mẫu có tệp bị cách ly thì có nút **Khôi phục tệp**, mở cùng hộp thoại. Tệp đã rời khu cách ly thì hộp nói vậy. Server chưa thấy mục đó thì **không** nói tệp không còn, mà nói "Chưa thấy tệp này trong danh sách cách ly của KT-05", kèm giờ bản kê gần nhất và câu danh sách chưa đủ nếu có: cảnh báo thường tới trước sự kiện cách ly vài giây. Agent bản cũ không gửi mã mục thì thay bằng liên kết "Xem tệp cách ly của KT-05".
+**Trang chi tiết cảnh báo.** Sự kiện mẫu có tệp bị cách ly thì có nút **Khôi phục tệp**, mở cùng hộp thoại. Read-only thấy liên kết sang trang Máy thay cho nút. Tệp đã rời khu cách ly thì hộp nói vậy. Server chưa thấy mục đó thì **không** nói tệp không còn, mà nói "Chưa thấy tệp này trong danh sách cách ly của KT-05", kèm giờ bản kê gần nhất và câu danh sách chưa đủ nếu có: cảnh báo thường tới trước sự kiện cách ly vài giây. Agent bản cũ không gửi mã mục thì thay bằng liên kết "Xem tệp cách ly của KT-05".
 
 **Trang Lệnh.** Lệnh khôi phục hiện tên tệp thay cho kiểu quét. Lý do lỗi có câu riêng, ví dụ "Chỗ cũ đã có tệp khác", hay "Thư mục cũ nay dẫn tới chỗ khác nên không khôi phục. Kiểm tra Máy trước khi thử lại".
 
