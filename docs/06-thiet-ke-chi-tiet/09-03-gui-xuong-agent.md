@@ -1469,7 +1469,7 @@ Kiểm toán lỗi thì không Máy nào chuyển. Sau commit phát `POLICY_CHAN
 - **Sự kiện.** Giữ chỗ và chuyển nhóm khoá cùng dòng `agent`, nên mỗi bản ghi mang đúng một nhóm: giữ chỗ trước lúc chuyển thì nhóm cũ, sau thì nhóm mới. Gửi lại bản ghi đã giữ chỗ vẫn giữ nhóm cũ. Gateway không nhớ nhóm nên không phải mở lại phiên.
 - **Lệnh** đi theo Máy (Đ6), lệnh đang chờ không bị huỷ.
 - **Bản cài cũ** của Máy ở lại nhóm của nó, như lúc cài lại sang nhóm khác.
-- **Yêu cầu cài lại đang chờ duyệt.** Yêu cầu có lưu nhóm lúc tạo; duyệt và từ chối đều bị chặn khi nhóm đó khác nhóm hiện tại, nên sau khi chuyển Máy thì kẹt cả hai đường tới khi hết hạn. Sửa ba chỗ. Danh sách, chi tiết, duyệt và từ chối đều kiểm phạm vi theo **nhóm hiện tại của Máy** cùng nhóm của token như hiện nay, không theo nhóm lưu trong yêu cầu; nếu không, người chỉ có nhóm mới không thấy yêu cầu. Từ chối không so nhóm nữa. Duyệt mà chỉ lệch nhóm thì cập nhật nhóm trong yêu cầu, commit, rồi trả mã mới `APPROVAL_GROUP_CHANGED`; trang ghi "Máy vừa được chuyển sang nhóm Nhân sự. Kiểm lại rồi duyệt." và lần duyệt sau chạy được. Không dùng lại `APPROVAL_STALE`, vì câu chữ của nó bảo người dùng cài lại từ đầu.
+- **Yêu cầu cài lại đang chờ duyệt.** Yêu cầu có lưu nhóm lúc tạo; duyệt và từ chối đều bị chặn khi nhóm đó khác nhóm hiện tại, nên sau khi chuyển Máy thì kẹt cả hai đường tới khi hết hạn. Sửa ba chỗ. Danh sách, chi tiết, duyệt và từ chối đều kiểm phạm vi theo **nhóm hiện tại của Máy** cùng nhóm của token như hiện nay, không theo nhóm lưu trong yêu cầu; nếu không, người chỉ có nhóm mới không thấy yêu cầu. Nhóm của bản cài cũ trong câu trả lời cũng là nhóm hiện tại, để không lộ tên nhóm cũ cho người ngoài phạm vi; nhóm lưu trong yêu cầu chỉ dùng để phát hiện lệch. Từ chối không so nhóm nữa. Duyệt mà chỉ lệch nhóm thì cập nhật nhóm trong yêu cầu, commit, rồi trả mã mới `APPROVAL_GROUP_CHANGED`; trang ghi "Máy vừa được chuyển sang nhóm Nhân sự. Kiểm lại rồi duyệt." và lần duyệt sau chạy được. Không dùng lại `APPROVAL_STALE`, vì câu chữ của nó bảo người dùng cài lại từ đầu.
 
 Không có bước xem trước ở server cho việc chuyển Máy, khác với chữ của spec: số Máy bị ảnh hưởng chính là số Máy đã chọn. Hộp thoại hiện lịch của nhóm đích để người dùng biết Máy sẽ theo lịch nào.
 
@@ -2086,7 +2086,7 @@ Agent Gateway thêm `edr_agent_gateway_policy_report_throttled_total`: báo cáo
 **Thứ tự nâng cấp:**
 
 1. Agent Management (migration `00025`). Mọi nhóm nằm dưới nhóm gốc, policy trống.
-2. Alert Management, Event Search (migration thêm cột), Identity & Access. Phải trước API Gateway: Alert Management cũ gặp `group_ids` thì bỏ qua và trả cảnh báo của **mọi** nhóm trong phạm vi, mà không ai biết là bộ lọc không chạy.
+2. Alert Management, Event Search (migration thêm cột), Identity & Access. Kiểm `EDR_ALERT_MANAGEMENT_RETENTION` không quá 400 ngày **trước khi** nâng: đặt cao hơn thì Alert Management không lên và ngừng nhận cảnh báo. Ba dịch vụ này phải trước API Gateway: Alert Management cũ gặp `group_ids` thì bỏ qua và trả cảnh báo của **mọi** nhóm trong phạm vi, mà không ai biết là bộ lọc không chạy.
 3. Agent Gateway. Phiên mở lại, Agent khai mục hỗ trợ.
 4. API Gateway và Console.
 5. Agent. Event normalize không đổi, vì nguồn "lịch" đã có từ Đợt 1.
@@ -2136,7 +2136,8 @@ Cùng hai seam như mục 12.
 | 2 | Nhóm đã xoá có tên được dùng lại: danh sách nhóm, danh sách Máy, CLI tạo token và tạo nhóm theo tên | Chỉ thấy nhóm đang dùng |
 | 2 | Lùi Agent Management, cấp token vào nhóm đã xoá, đăng ký Máy, nâng lại; nhóm cha cũ cũng đã xoá, nhóm từng có lịch riêng; bước tự sửa gặp lỗi | Nhóm nằm dưới nhóm gốc, không có lịch riêng, Máy có trong danh sách và nhận policy; lỗi thì dịch vụ vẫn khởi động |
 | 2 | Lưu policy khi có 1.000 Agent online; tắt dịch vụ giữa lúc đang phát | Trả lời ngay sau commit; Agent chưa được báo nhận ở lần đối chiếu |
-| 2 | Administrator chỉ có nhóm mới của Máy vừa chuyển, có yêu cầu cài lại đang chờ | Thấy, duyệt và từ chối được yêu cầu |
+| 2 | Administrator chỉ có nhóm mới của Máy vừa chuyển, có yêu cầu cài lại đang chờ | Thấy, duyệt và từ chối được yêu cầu; không thấy tên nhóm cũ |
+| Unit | Alert Management với hạn lưu 400 ngày và 401 ngày | Khởi động; từ chối, nêu tên biến và trần |
 | 2 | Chuyển Máy đang có lệnh chờ | Lệnh vẫn được gửi |
 | 2 | Lệnh tới khi lịch đang chạy; lịch tới khi lệnh đang chạy; cả hai cùng chờ | Đã nhận kèm lý do chờ; lệnh chạy trước; mỗi lúc một lần quét |
 | 2 | Người chỉ có "Kế toán" mở cây, policy, lọc theo "Kế toán" khi có nhóm con; người giới hạn nhóm sửa policy (Đ13) | Không thấy "Kế toán kho"; nguồn ngoài phạm vi không lộ tên; 403 |
@@ -2162,7 +2163,7 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 - [04.3](../03-kien-truc-backend.md): mục 9.3 bước 1, 4, 8, 9; mục 11.3 dòng Nhóm và Policy; mục 12.3; mục 18. Dòng Hiện trạng và sơ đồ sửa ở ticket 25.
 - [06.1](01-giao-tiep-agent-server.md): khối `uplink.proto`, `agent_presence.proto`, `agent_downlink.proto`; `policy_versions` không dùng. Cùng `lab/mtls/uplink.proto`.
 - [06.11](11-dang-ky-agent.md): kiểm nhóm đích lúc đăng ký và duyệt; yêu cầu chờ duyệt khi Máy chuyển nhóm; khối `agent_management.proto`, `agent_administration.proto`.
-- [06.19](19-alert-management.md) và [LLD 9.9](09-09-tra-cuu-nang-cao.md): lọc theo danh sách nhóm; cột nhóm đã chọn của việc xuất.
+- [06.19](19-alert-management.md) và [LLD 9.9](09-09-tra-cuu-nang-cao.md): lọc theo danh sách nhóm; cột nhóm đã chọn của việc xuất; trần 400 ngày của hạn lưu cảnh báo.
 - [06.23](23-danh-tinh-va-quan-tri.md): mục 1.2 chốt tên năm quyền, `groups.read` cho ba vai trò; mục 3 thêm các tuyến, cùng OpenAPI nháp.
 - [Kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md): cột "Ghi ở" của Q3–Q5, Q14–Q19, Q25, Q27, Q31; việc 4.1 còn ghi Gateway gọi `Sync`.
 - `GLOSSARY.md`: **Policy đích** thêm chuỗi băm; thêm **Kỳ quét**; **Lịch bị lỡ** thêm Đ14 và Đ19; **Khoá trường** thêm trường hợp khoá giá trị kế thừa (Đ16).
@@ -2224,3 +2225,5 @@ Không thử riêng: database lùi khi dịch vụ vẫn chạy (trái quy trìn
 - Vừa: giá trị lạ trong `Hello` làm hỏng cả lần mở phiên; đồng hồ chạy nhanh làm Máy ngừng quét; yêu cầu cài lại không từ chối được sau khi chuyển nhóm; chỉ dẫn lọc kiểm toán sau khôi phục ra danh sách trống; cursor của trang Sự kiện hỏng khi cây đổi, và thiếu migration cho việc xuất; các đường đọc nhóm đang có còn thấy nhóm đã xoá; lùi rồi nâng lại thì Máy biến mất khỏi danh sách.
 
 Vòng hai, cùng agent đó soát bản đã sửa, chạy lại SQL và mô phỏng 800 lượt lịch quét: lỗi nghiêm trọng đã hết. Còn hai lỗi vừa do chính bản sửa sinh ra và bảy lỗi nhỏ, đã sửa hết. Hai lỗi vừa là bước tự khôi phục nhóm có thể tạo cây sai, và phát thông báo trong RPC làm lần lưu thành công báo lỗi khi có trên 500 Agent.
+
+Vòng ba, chỉ trên phần vừa sửa: không còn lỗi mất dữ liệu, lộ dữ liệu, sai quyền hay kẹt ở mức vừa trở lên. Hai điểm nhỏ đã sửa: tên nhóm cũ lộ ra ở yêu cầu cài lại, và trần hạn lưu cảnh báo thiếu ở thứ tự nâng cấp.
