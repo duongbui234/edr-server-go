@@ -23,6 +23,11 @@ type quarantineWriter struct {
 	agentID    uuid.UUID // Bản cài đã gửi, từ envelope do Gateway điền.
 	receivedAt time.Time // Nửa đầu của vị trí, chung cho cả lô.
 	now        time.Time // Giờ Agent Management, để kẹp giờ của Máy.
+	// counted, total, kept là số dòng và số tệp đang cách ly của bản cài, đọc một lần khi gặp mục mới đầu tiên rồi tự cộng trừ.
+	// Đếm lại ở từng bản ghi thì một lô 256 sự kiện của bản cài đã đầy mất nhiều giây, và mọi Máy khác cùng partition phải
+	// chờ. Trong một giao dịch chỉ có consumer này thêm dòng, còn lượt xoá theo hạn chỉ làm số thật nhỏ hơn.
+	counted     bool
+	total, kept int
 	// skipped gom lý do của mọi mục và phần bị bỏ. Bên gọi chỉ đếm vào số đo sau khi commit, để lô bị thử lại không
 	// được đếm nhiều lần.
 	skipped []string
@@ -70,14 +75,20 @@ func (w *quarantineWriter) applyInventory(ctx context.Context, inventory *scanv1
 	}
 	// Ghi mục đã rời trước rồi mới thêm mục mới: khu cách ly vừa đổi sạch 10.000 tệp thì mục cũ không được chiếm chỗ của
 	// mục mới. Hai tập mã rời nhau nên thứ tự không đổi kết quả nào khác.
-	if _, err := w.tx.ExecContext(ctx, `
+	result, err := w.tx.ExecContext(ctx, `
 		UPDATE agent_quarantine_item
 		SET present = false, received_at = $5, record_seq = $6
 		WHERE agent_id = $1 AND present AND item_id > $2 COLLATE "C" AND ($3 = '' OR item_id <= $3 COLLATE "C") -- $3 rỗng: tới hết.
 		  AND item_id <> ALL ($4::text[]) AND (received_at, record_seq) < ($5::timestamptz, $6::bigint)`,
-		w.agentID, part.after, part.through, part.listed, w.receivedAt, seq); err != nil {
+		w.agentID, part.after, part.through, part.listed, w.receivedAt, seq)
+	if err != nil {
 		return fmt.Errorf("ghi tệp đã rời khu cách ly theo bản kê: %w", err)
 	}
+	gone, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("ghi tệp đã rời khu cách ly theo bản kê: %w", err)
+	}
+	w.kept -= int(gone) // Chưa đếm thì số này bị ghi đè lúc đếm.
 	dropped, err := w.save(ctx, part.items, true, seq)
 	if err != nil {
 		return err
@@ -102,10 +113,10 @@ func (w *quarantineWriter) applyInventory(ctx context.Context, inventory *scanv1
 	return w.completeInventory(ctx)
 }
 
-// save ghi các mục của một tin tại số thứ tự seq bằng một câu.
+// save ghi các mục của một tin tại số thứ tự seq.
 //
 // Tham số:
-//   - items:   mã khác nhau từng đôi; hai dòng cùng mã làm PostgreSQL trả 21000.
+//   - items:   mã khác nhau từng đôi; hai dòng cùng mã làm câu ghi theo lô trả 21000.
 //   - present: true khi tin nói tệp đang trong khu cách ly, false khi tệp đã rời.
 //   - seq:     số bản ghi, nửa sau của vị trí.
 //
@@ -116,6 +127,86 @@ func (w *quarantineWriter) save(ctx context.Context, items []quarantineItem, pre
 	if len(items) == 0 {
 		return 0, nil
 	}
+	known, err := w.knownItems(ctx, items)
+	if err != nil {
+		return 0, err
+	}
+	admitted := make([]quarantineItem, 0, len(items))
+	for _, item := range items {
+		if _, exists := known[item.id]; !exists {
+			if err := w.count(ctx); err != nil {
+				return 0, err
+			}
+			if w.total >= contract.MaxQuarantineRows || present && w.kept >= contract.MaxQuarantineItems {
+				dropped++
+				continue
+			}
+			w.total++
+			if present {
+				w.kept++
+			}
+		}
+		admitted = append(admitted, item)
+	}
+	applied, err := w.upsert(ctx, admitted, present, seq)
+	if err != nil {
+		return 0, err
+	}
+	for _, id := range applied {
+		switch was, exists := known[id]; {
+		case !exists, was == present: // Mục mới đã cộng ở trên.
+		case present:
+			w.kept++
+		default:
+			w.kept--
+		}
+	}
+	return dropped, nil
+}
+
+// count đọc số dòng và số tệp đang cách ly của bản cài, một lần cho cả lô. Trả lỗi database.
+func (w *quarantineWriter) count(ctx context.Context) error {
+	if w.counted {
+		return nil
+	}
+	if err := w.tx.QueryRowContext(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE present) FROM agent_quarantine_item WHERE agent_id = $1`, w.agentID).Scan(&w.total, &w.kept); err != nil {
+		return fmt.Errorf("đếm tệp cách ly của bản cài: %w", err)
+	}
+	w.counted = true
+	return nil
+}
+
+// knownItems trả các mục đã có dòng trong items, kèm tệp có đang trong khu cách ly không. Trả lỗi database.
+func (w *quarantineWriter) knownItems(ctx context.Context, items []quarantineItem) (map[string]bool, error) {
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.id)
+	}
+	rows, err := w.tx.QueryContext(ctx, `
+		SELECT item_id, present FROM agent_quarantine_item WHERE agent_id = $1 AND item_id = ANY ($2::text[])`, w.agentID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("tìm mục cách ly đã có: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	known := make(map[string]bool, len(items))
+	for rows.Next() {
+		var id string
+		var present bool
+		if err := rows.Scan(&id, &present); err != nil {
+			return nil, fmt.Errorf("đọc mục cách ly đã có: %w", err)
+		}
+		known[id] = present
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("duyệt mục cách ly đã có: %w", err)
+	}
+	return known, nil
+}
+
+// upsert ghi các mục đã qua bước xét trần; items, present và seq như save. Trả mã các mục thật sự đổi: mục có tin mới hơn trong
+// database thì đứng yên. Lỗi là lỗi database.
+func (w *quarantineWriter) upsert(ctx context.Context, items []quarantineItem, present bool, seq int64) (applied []string, err error) {
 	n := len(items)
 	ids, names, paths, sums := make([]string, n), make([]string, n), make([]sql.NullString, n), make([][]byte, n)
 	detections, sizes, times := make([]sql.NullString, n), make([]sql.NullInt64, n), make([]time.Time, n)
@@ -123,38 +214,35 @@ func (w *quarantineWriter) save(ctx context.Context, items []quarantineItem, pre
 		ids[i], names[i], paths[i], sums[i] = item.id, item.fileName, item.path, item.sha256
 		detections[i], sizes[i], times[i] = item.detection, item.size, item.quarantinedAt
 	}
-	if err := w.tx.QueryRowContext(ctx, `
-		WITH input AS (
-			SELECT * FROM unnest($5::text[], $6::text[], $7::text[], $8::bytea[], $9::text[], $10::bigint[], $11::timestamptz[])
-				WITH ORDINALITY AS i(item_id, file_name, path, sha256, detection_type, size_bytes, quarantined_at, n)
-		), fresh AS ( -- Mục chưa có dòng, đánh số theo thứ tự trong tin.
-			SELECT i.item_id, row_number() OVER (ORDER BY i.n) AS rank
-			FROM input i
-			WHERE NOT EXISTS (SELECT 1 FROM agent_quarantine_item q WHERE q.agent_id = $1 AND q.item_id = i.item_id)
-		), held AS ( -- Chỉ phải đếm khi có mục mới.
-			SELECT count(*) AS total, count(*) FILTER (WHERE present) AS kept
-			FROM agent_quarantine_item WHERE agent_id = $1 AND EXISTS (SELECT 1 FROM fresh)
-		), dropped AS (
-			SELECT f.item_id FROM fresh f CROSS JOIN held h
-			WHERE h.total + f.rank > $13 OR ($2 AND h.kept + f.rank > $12)
-		), saved AS (
-			INSERT INTO agent_quarantine_item AS q
-				(agent_id, item_id, present, received_at, record_seq, file_name, path, sha256, detection_type, size_bytes, quarantined_at)
-			SELECT $1, i.item_id, $2, $3, $4, i.file_name, i.path, i.sha256, i.detection_type, i.size_bytes, i.quarantined_at
-			FROM input i WHERE NOT EXISTS (SELECT 1 FROM dropped d WHERE d.item_id = i.item_id)
-			ON CONFLICT (agent_id, item_id) DO UPDATE
-			SET present = EXCLUDED.present, received_at = EXCLUDED.received_at, record_seq = EXCLUDED.record_seq, file_name = EXCLUDED.file_name,
-			    path = COALESCE(EXCLUDED.path, q.path), sha256 = COALESCE(EXCLUDED.sha256, q.sha256), -- Tin khôi phục có thể thiếu các trường này.
-			    detection_type = COALESCE(EXCLUDED.detection_type, q.detection_type), size_bytes = COALESCE(EXCLUDED.size_bytes, q.size_bytes),
-			    quarantined_at = CASE WHEN EXCLUDED.present AND NOT q.present THEN EXCLUDED.quarantined_at ELSE q.quarantined_at END
-			WHERE (q.received_at, q.record_seq) < (EXCLUDED.received_at, EXCLUDED.record_seq)
-		)
-		SELECT count(*) FROM dropped`,
-		w.agentID, present, w.receivedAt, seq, ids, names, paths, sums, detections, sizes, times,
-		contract.MaxQuarantineItems, contract.MaxQuarantineRows).Scan(&dropped); err != nil {
-		return 0, fmt.Errorf("ghi tệp cách ly: %w", err)
+	rows, err := w.tx.QueryContext(ctx, `
+		INSERT INTO agent_quarantine_item AS q
+			(agent_id, item_id, present, received_at, record_seq, file_name, path, sha256, detection_type, size_bytes, quarantined_at)
+		SELECT $1, i.item_id, $2, $3, $4, i.file_name, i.path, i.sha256, i.detection_type, i.size_bytes, i.quarantined_at
+		FROM unnest($5::text[], $6::text[], $7::text[], $8::bytea[], $9::text[], $10::bigint[], $11::timestamptz[])
+			AS i(item_id, file_name, path, sha256, detection_type, size_bytes, quarantined_at)
+		ON CONFLICT (agent_id, item_id) DO UPDATE
+		SET present = EXCLUDED.present, received_at = EXCLUDED.received_at, record_seq = EXCLUDED.record_seq, file_name = EXCLUDED.file_name,
+		    path = COALESCE(EXCLUDED.path, q.path), sha256 = COALESCE(EXCLUDED.sha256, q.sha256), -- Tin khôi phục có thể thiếu các trường này.
+		    detection_type = COALESCE(EXCLUDED.detection_type, q.detection_type), size_bytes = COALESCE(EXCLUDED.size_bytes, q.size_bytes),
+		    quarantined_at = CASE WHEN EXCLUDED.present AND NOT q.present THEN EXCLUDED.quarantined_at ELSE q.quarantined_at END
+		WHERE (q.received_at, q.record_seq) < (EXCLUDED.received_at, EXCLUDED.record_seq)
+		RETURNING q.item_id`,
+		w.agentID, present, w.receivedAt, seq, ids, names, paths, sums, detections, sizes, times)
+	if err != nil {
+		return nil, fmt.Errorf("ghi tệp cách ly: %w", err)
 	}
-	return dropped, nil
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("đọc mục cách ly vừa ghi: %w", err)
+		}
+		applied = append(applied, id)
+	}
+	if err := rows.Err(); err != nil { // Câu ghi trả từng dòng nên lỗi ràng buộc có thể tới ở đây.
+		return nil, fmt.Errorf("ghi tệp cách ly: %w", err)
+	}
+	return applied, nil
 }
 
 // recordPart ghi nhận phần part của bản kê đã tới. Trả current = false khi phần thuộc một bản kê cũ hơn bản đang nhận,

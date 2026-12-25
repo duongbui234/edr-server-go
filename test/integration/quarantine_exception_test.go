@@ -207,6 +207,33 @@ func TestQuarantineRevocationEndsRestores(t *testing.T) {
 			l.settle(t, ids[0], hex.EncodeToString(contentHash("chay"))) // Không rõ kết quả thì giữ (Đ7).
 		})
 	}
+
+	// Nơi thứ ba: duyệt cài lại Agent. Bản cài mới của cùng Máy bắt đầu không có ngoại lệ nào (Q28).
+	t.Run("duyệt cài lại", func(t *testing.T) {
+		client, actor := pendingAdmin(t, l.lab)
+		token, guid := l.createToken(t, 2), uuid.NewString()
+		old, err := l.enrollRaw(t, pendingEnrollInput(t, token, guid))
+		require.NoError(t, err)
+		oldID := old.GetAgentId()
+		declareRestore(t, oldID)
+		hold(t, oldID, "xong", contentHash("xong"))
+		hold(t, oldID, "cho", contentHash("cho"))
+		finishCommand(t, l.restore(t, oldID, "xong"), "succeeded")
+		pending := l.restore(t, oldID, "cho")
+		_, err = l.enrollRaw(t, pendingEnrollInput(t, token, guid))
+		wantEnrollError(t, err, codes.FailedPrecondition, "APPROVAL_PENDING")
+		requests := listApprovalRequests(t, client, actor, oldID)
+		require.Len(t, requests, 1)
+		_, err = client.ApproveEnrollmentRequest(t.Context(), approvalRequest(actor, requests[0]))
+		require.NoError(t, err)
+		l.requireEnded(t, pending, "pending", "agent_replaced")
+		l.settle(t, oldID, hex.EncodeToString(contentHash("xong")))
+		var newID string
+		require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `SELECT replaced_by FROM agent WHERE agent_id = $1`, oldID).Scan(&newID))
+		require.Empty(t, l.exceptions(t, newID))
+		require.Empty(t, allowed(t, newID))
+		require.Empty(t, l.itemIDs(t, newID), "khu cách ly của bản cài mới chờ bản kê của chính nó")
+	})
 }
 
 // TestQuarantineRacesResolveInOrder: khôi phục đua với khôi phục, với gỡ, với thu hồi đều chạy lần lượt trên khoá bản cài; đua với huỷ thì

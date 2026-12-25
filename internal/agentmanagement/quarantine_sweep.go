@@ -99,7 +99,8 @@ func (s *QuarantineSweeper) Sweep(ctx context.Context) error {
 	return failed
 }
 
-// unsettledAgents tìm các bản cài có ngoại lệ lệch với trạng thái lệnh, tối đa exceptionSweepBatch.
+// unsettledAgents tìm các bản cài có ngoại lệ lệch với trạng thái lệnh, tối đa exceptionSweepBatch. ended_at do Agent Management
+// ghi còn mốc 30 ngày tính bằng giờ PostgreSQL; hai đồng hồ lệch vài phút không đổi gì với một khoảng dài như vậy.
 func (s *QuarantineSweeper) unsettledAgents(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT x.agent_id FROM agent_file_exception x JOIN agent_command c USING (command_id)

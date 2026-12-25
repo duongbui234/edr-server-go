@@ -239,6 +239,12 @@ func TestQuarantineRestoreRefusals(t *testing.T) {
 			require.Empty(t, allowed(t, tc.agentID))
 		})
 	}
+	// Trang Máy biết trước bản cài nào không khôi phục được để tắt nút.
+	for id, want := range map[string]bool{normal: true, full: true, revoked: false, replaced: false, noKind: false, noSection: false, expired: false} {
+		page := l.page(t, &am.ListQuarantineItemsRequest{Actor: commandActor("read_only"), AgentId: id})
+		require.Equal(t, want, page.GetCanRestore())
+		require.NotEmpty(t, page.GetItems(), "bản cài đã kết thúc vẫn xem được")
+	}
 	// Đang ở đúng trần mà nội dung đã được phép sẵn: không thêm mã nào nên vẫn khôi phục được.
 	l.restore(t, full, "q-trung")
 	require.Len(t, allowed(t, full), 1000)
@@ -391,11 +397,11 @@ func TestQuarantineCommandsInCommandList(t *testing.T) {
 }
 
 // TestQuarantineScopeAndRoles: cả bốn tuyến kiểm lại vai trò và phạm vi nhóm hiện tại; dò bản cài của nhóm khác để lại dấu
-// (LLD 9.4 mục 9). Ngoại lệ ở lại khi Máy chuyển nhóm, và không theo sang bản cài khác của cùng Máy (Q28).
+// (LLD 9.4 mục 9). Ngoại lệ ở lại khi Máy chuyển nhóm (Q28).
 func TestQuarantineScopeAndRoles(t *testing.T) {
 	t.Parallel()
 	l := startQuarantineLab(t)
-	ids, groupID := l.restoreAgents(t, 2)
+	ids, groupID := l.restoreAgents(t, 1)
 	_, otherGroup := l.restoreAgents(t, 1)
 	agentID, sum := ids[0], contentHash("một tệp")
 	hold(t, agentID, "q-1", sum)
@@ -454,11 +460,6 @@ func TestQuarantineScopeAndRoles(t *testing.T) {
 	requireCommandError(t, calls["quarantine.read"](commandActor("read_only", groupID), agentID), codes.NotFound, "NOT_FOUND")
 	require.Equal(t, []string{hex.EncodeToString(sum)}, l.exceptions(t, agentID), "chuyển nhóm thì ngoại lệ còn")
 	require.Equal(t, []string{hex.EncodeToString(sum)}, allowed(t, agentID))
-	// Cài lại: bản cài mới của cùng Máy bắt đầu không có ngoại lệ nào.
-	execOwner(t, `WITH old AS (UPDATE agent SET lifecycle = 'replaced', replaced_by = $2 WHERE agent_id = $1 RETURNING machine_id)
-		UPDATE agent SET machine_id = old.machine_id FROM old WHERE agent.agent_id = $2`, agentID, ids[1])
-	require.Empty(t, l.exceptions(t, ids[1]))
-	require.Empty(t, allowed(t, ids[1]))
 }
 
 // TestQuarantineExceptionPages: mỗi nội dung một dòng, lấy lần khôi phục gần nhất; trang sau không lặp không sót; cursor gắn với
