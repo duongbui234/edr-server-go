@@ -46,6 +46,8 @@
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha) đã duyệt (người dùng, 25/12/2026); chưa có mã, làm ở ticket 23 của Phase 4. (1) Lọc theo một nhóm gồm cả nhóm con: API Gateway bung cây rồi gửi danh sách nhóm. Sửa theo: mục 6.2, 10, 11. (2) Hạn lưu cảnh báo có trần 400 ngày. Sửa theo: mục 4 (đoạn "Hạn lưu"), 12. Chưa sửa theo: khối Protobuf ở mục 9.1 (`AlertFilter.group_ids`) và OpenAPI nháp, đổi cùng mã.
 
+**Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào: lọc theo danh sách nhóm và trần 400 ngày đã có mã. Khối Protobuf ở mục 9.1 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Sửa theo: mục 4, 6.2, 12. Chưa sửa theo: OpenAPI nháp.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
@@ -474,7 +476,7 @@ GRANT SELECT, INSERT, DELETE ON alert_reject TO alert_management_runtime; -- DEL
 
 Bảng `audit_events` có cột `details` và quyền chỉ thêm, theo thư viện kiểm toán chung (06.23), giống Event Search.
 
-**Hạn lưu.** Cảnh báo giữ 365 ngày (04.3 mục 12.2) tính từ `last_received_at`, không phân biệt trạng thái. Từ Đợt 2 của Phase 4 (chưa có mã), hạn đặt được tối đa 400 ngày (mục 12). Mỗi giờ xoá các dòng quá hạn, 500 dòng một giao dịch, dùng `FOR UPDATE SKIP LOCKED` để không chờ người đang xử lý. Mỗi đợt xoá `alert_reject` trước rồi tới `alert`, cùng thứ tự khoá với `rejects retry`. Mỗi đợt có xoá thì ghi một dòng kiểm toán với số lượng. Topic `alert` đặt `retention.ms` 7 ngày và `segment.ms` 1 ngày ở `provision.sh` (mục 1.3).
+**Hạn lưu.** Cảnh báo giữ 365 ngày (04.3 mục 12.2) tính từ `last_received_at`, không phân biệt trạng thái. Hạn đặt được tối đa 400 ngày (mục 12). Mỗi giờ xoá các dòng quá hạn, 500 dòng một giao dịch, dùng `FOR UPDATE SKIP LOCKED` để không chờ người đang xử lý. Mỗi đợt xoá `alert_reject` trước rồi tới `alert`, cùng thứ tự khoá với `rejects retry`. Mỗi đợt có xoá thì ghi một dòng kiểm toán với số lượng. Topic `alert` đặt `retention.ms` 7 ngày và `segment.ms` 1 ngày ở `provision.sh` (mục 1.3).
 
 ## 5. Xử lý cảnh báo
 
@@ -560,13 +562,13 @@ Sắp theo `last_received_at`, mới nhất trước. Không sắp theo giờ ph
 | `still_active` | `true`: chỉ cảnh báo đã xử lý nhưng còn tiếp diễn |
 | `rule_id` | Một luật, kể cả luật hệ thống ở mục 3.2 |
 | `machine_id` | API Gateway hỏi Agent Management các bản cài của Máy rồi lọc theo mọi bản cài đó, chỉ tính các dòng thuộc phạm vi. Máy cài lại Agent trong ngày có hai cảnh báo thì cả hai cùng hiện ([06.16 việc mở 8](16-detection-engine-va-luat.md)). Máy mà người xem không mở được, không có hoặc chưa có bản cài thì kết quả rỗng (việc mở 10) |
-| `group_id` | Nhóm lúc nhận sự kiện, phải thuộc phạm vi. Từ Đợt 2 của Phase 4 (chưa có mã) gồm cả nhóm con, xem đoạn dưới |
+| `group_id` | Nhóm lúc nhận sự kiện, phải thuộc phạm vi, nếu không thì 403. Gồm cả nhóm con, xem đoạn dưới |
 | `time_basis`, `from`, `to` | `received` (mặc định): cảnh báo nhận bản tin trong khoảng. `event`: có sự kiện phát sinh trong khoảng. Cả hai tính theo phần giao nhau. Không truyền thì không giới hạn giờ |
 | `q` | Từ 2 tới 200 ký tự. Một phần tên luật hoặc tên Máy, hoặc **đúng cả** IP, hash, tài khoản, thực thể |
 
 Cảnh báo phải khớp mọi bộ lọc được đặt. Bộ lọc chỉ thu hẹp phạm vi nhóm của người gọi: `machine_id`, `group_id` và phần tên Máy của `q` chỉ nhìn các dòng `alert_agent` thuộc phạm vi.
 
-**Lọc theo nhóm cha** ([LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha), đã duyệt; chưa có mã). Chọn một nhóm là chọn nhóm đó và mọi nhóm bên dưới, trong phạm vi của người xem, gồm cả nhóm con đã xoá trong 400 ngày gần nhất. API Gateway gọi `ResolveGroupFilter` của Agent Management rồi gửi danh sách ID, tối đa 2.000 nhóm; Alert Management đổi điều kiện `group_id = …` thành `group_id = ANY (…)`, vẫn kèm điều kiện phạm vi. Chọn nhóm gốc là không lọc theo nhóm.
+**Lọc theo nhóm cha** ([LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha), đã duyệt). Chọn một nhóm là chọn nhóm đó và mọi nhóm bên dưới, trong phạm vi của người xem, gồm cả nhóm con đã xoá trong 400 ngày gần nhất. API Gateway gọi `ResolveGroupFilter` của Agent Management rồi gửi danh sách ID, tối đa 2.000 nhóm; Alert Management lọc bằng `group_id = ANY (…)`, vẫn kèm điều kiện phạm vi. `AlertFilter.group_id` của API Gateway bản cũ được hiểu là danh sách một nhóm. Chọn nhóm gốc là không lọc theo nhóm.
 
 Alert Management phải nâng cấp **trước** API Gateway, và lùi bản thì lùi **sau**. Bản cũ bỏ qua danh sách nhóm nó không biết và trả cảnh báo của mọi nhóm trong phạm vi, mà không ai biết là bộ lọc không chạy.
 
@@ -1109,7 +1111,7 @@ Khôi phục theo thứ tự: dừng Alert Management, khôi phục database, ch
 | --- | --- | --- |
 | `EDR_ALERT_MANAGEMENT_DATABASE_URL` | bắt buộc | PostgreSQL, role runtime |
 | `EDR_ALERT_MANAGEMENT_KAFKA_BROKERS` | bắt buộc | Redpanda. Tài khoản và CA theo `EDR_KAFKA_*` như dịch vụ khác |
-| `EDR_ALERT_MANAGEMENT_RETENTION` | `8760h` | Hạn lưu cảnh báo, ít nhất `240h` (10 ngày). Phải dài hơn thời gian sống của bản ghi trên topic (mục 3.2): nếu không, đọc lại topic sẽ dựng lại cảnh báo đã xoá thành cảnh báo mới. Từ Đợt 2 của Phase 4 (chưa có mã), nhiều nhất `9600h` (400 ngày), cao hơn thì dịch vụ không khởi động: cây nhóm chỉ nhớ nhóm đã xoá trong 400 ngày, giữ cảnh báo lâu hơn thì lọc theo nhóm cha sẽ thiếu cảnh báo của nhóm con đã xoá mà không báo gì ([LLD 9.3 mục 28](09-03-gui-xuong-agent.md#28-cấu-hình-số-đo-triển-khai-của-phần-policy)). Kiểm biến này trước khi nâng cấp |
+| `EDR_ALERT_MANAGEMENT_RETENTION` | `8760h` | Hạn lưu cảnh báo, ít nhất `240h` (10 ngày). Phải dài hơn thời gian sống của bản ghi trên topic (mục 3.2): nếu không, đọc lại topic sẽ dựng lại cảnh báo đã xoá thành cảnh báo mới. Nhiều nhất `9600h` (400 ngày), cao hơn thì dịch vụ không khởi động: cây nhóm chỉ nhớ nhóm đã xoá trong 400 ngày, giữ cảnh báo lâu hơn thì lọc theo nhóm cha sẽ thiếu cảnh báo của nhóm con đã xoá mà không báo gì ([LLD 9.3 mục 28](09-03-gui-xuong-agent.md#28-cấu-hình-số-đo-triển-khai-của-phần-policy)). Kiểm biến này trước khi nâng cấp |
 | `EDR_ALERT_MANAGEMENT_GRPC_ADDR` | `:8080` | Cổng gRPC nội bộ, chỉ nhận danh tính API Gateway |
 | `EDR_ALERT_MANAGEMENT_INTERNAL_CA_FILE`, `EDR_ALERT_MANAGEMENT_INTERNAL_CERT_FILE`, `EDR_ALERT_MANAGEMENT_INTERNAL_KEY_FILE` | `ca.crt`, `tls.crt`, `tls.key` trong `/etc/edr/internal-tls` | Chứng chỉ mTLS nội bộ do `internal-ca-init` cấp. Thiếu hoặc sai thì dịch vụ không khởi động |
 | `EDR_API_GATEWAY_ALERT_MANAGEMENT_ADDR` (ở API Gateway) | rỗng | Địa chỉ gRPC của Alert Management. Rỗng thì các tuyến cảnh báo trả 503, phần còn lại của Console vẫn chạy |

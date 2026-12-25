@@ -8,10 +8,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	alertsv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/alertmanagement/v1"
+	agents "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/alertcontract"
 )
 
@@ -89,7 +92,11 @@ func TestListAlertsFilters(t *testing.T) {
 		{"một luật", &alertsv1.AlertFilter{RuleId: otherRule.String()}, []int{3}},
 		{"một bản cài", &alertsv1.AlertFilter{AgentIds: []string{agentID(2).String()}}, []int{2}},
 		{"mọi bản cài của một Máy", &alertsv1.AlertFilter{AgentIds: []string{agentID(1).String(), agentID(3).String()}}, []int{4, 1}},
-		{"một nhóm", &alertsv1.AlertFilter{GroupId: groupB.String()}, []int{4, 2}},
+		{"một nhóm, API Gateway bản cũ", &alertsv1.AlertFilter{GroupId: groupB.String()}, []int{4, 2}},
+		{"một nhóm", &alertsv1.AlertFilter{GroupIds: []string{groupB.String()}}, []int{4, 2}},
+		{"nhiều nhóm", &alertsv1.AlertFilter{GroupIds: []string{groupA.String(), groupB.String()}}, []int{4, 2, 1}},
+		{"nhóm không có cảnh báo nào", &alertsv1.AlertFilter{GroupIds: []string{uuid.NewString()}}, []int{}},
+		{"group_ids thay group_id", &alertsv1.AlertFilter{GroupId: groupA.String(), GroupIds: []string{groupB.String()}}, []int{4, 2}},
 		{"giờ phát sinh, cận dưới đóng", &alertsv1.AlertFilter{ByEventTime: true, From: at(day)}, []int{4, 2}},
 		{"giờ phát sinh, cận trên mở", &alertsv1.AlertFilter{ByEventTime: true, To: at(0)}, []int{3}},
 		{"giờ phát sinh giao một phần", &alertsv1.AlertFilter{ByEventTime: true, From: at(day + time.Hour), To: at(3 * day)}, []int{4}},
@@ -226,6 +233,8 @@ func TestListAlertsFiltersStayInsideGroupScope(t *testing.T) {
 		{"Máy có bản cài ở cả hai nhóm", &alertsv1.AlertFilter{AgentIds: []string{agentID(1).String(), agentID(4).String()}}, []int{3, 1}, []int{3}},
 		{"lọc nhóm A", &alertsv1.AlertFilter{GroupId: groupA.String()}, []int{3, 1}, []int{}},
 		{"lọc nhóm B", &alertsv1.AlertFilter{GroupId: groupB.String()}, []int{}, []int{3, 2}},
+		{"lọc cả hai nhóm", &alertsv1.AlertFilter{GroupIds: []string{groupA.String(), groupB.String()}}, []int{3, 1}, []int{3, 2}},
+		{"lọc danh sách chỉ có nhóm B", &alertsv1.AlertFilter{GroupIds: []string{groupB.String()}}, []int{}, []int{3, 2}},
 		{"luật chung", &alertsv1.AlertFilter{RuleId: ruleID.String()}, []int{3, 1}, []int{3, 2}},
 		{"mọi mức độ", &alertsv1.AlertFilter{SeverityIds: []uint32{2, 3, 4, 5}}, []int{3, 1}, []int{3, 2}},
 	}
@@ -236,6 +245,69 @@ func TestListAlertsFiltersStayInsideGroupScope(t *testing.T) {
 			require.Empty(t, search(t, client, inGroups(), tt.filter), "người không có nhóm nào")
 		})
 	}
+}
+
+// TestCountAlertsFollowsGroupFilter kiểm số đếm đầu trang theo đúng bộ lọc nhóm của danh sách, vẫn trong phạm
+// vi người xem, và một yêu cầu sai khuôn không thành "không lọc".
+func TestCountAlertsFollowsGroupFilter(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.filterAlerts(t)
+	client := l.client(t)
+	count := func(viewer *am.AdminActor, groups ...string) (total, active uint64) {
+		t.Helper()
+		out, err := client.CountAlerts(t.Context(), &alertsv1.CountAlertsRequest{Actor: viewer, Filter: &alertsv1.AlertFilter{GroupIds: groups}})
+		require.NoError(t, err)
+		for _, tally := range out.GetTallies() {
+			total += tally.GetCount()
+		}
+		return total, out.GetStillActive()
+	}
+	for _, tt := range []struct {
+		name          string
+		viewer        *am.AdminActor
+		groups        []string
+		total, active uint64
+	}{
+		{"không lọc", everyGroup(), nil, 4, 1},
+		{"nhóm A", everyGroup(), []string{groupA.String()}, 2, 1},
+		{"cả hai nhóm", everyGroup(), []string{groupA.String(), groupB.String()}, 3, 1},
+		{"nhóm lạ", everyGroup(), []string{uuid.NewString()}, 0, 0},
+		{"người nhóm A đếm cả hai nhóm", inGroups(groupA), []string{groupA.String(), groupB.String()}, 2, 1},
+		{"người nhóm A đếm nhóm B", inGroups(groupA), []string{groupB.String()}, 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			total, active := count(tt.viewer, tt.groups...)
+			require.Equal(t, []uint64{tt.total, tt.active}, []uint64{total, active})
+		})
+	}
+	for name, bad := range map[string]string{"rỗng": "", "không phải UUID": "Kế toán", "toàn số 0": uuid.Nil.String()} {
+		_, err := client.CountAlerts(t.Context(), &alertsv1.CountAlertsRequest{Actor: everyGroup(), Filter: &alertsv1.AlertFilter{GroupIds: []string{bad}}})
+		require.Equal(t, codes.InvalidArgument, status.Code(err), name)
+		_, err = client.ListAlerts(t.Context(), &alertsv1.ListAlertsRequest{Actor: everyGroup(), Filter: &alertsv1.AlertFilter{GroupIds: []string{bad}}})
+		require.Equal(t, codes.InvalidArgument, status.Code(err), name)
+	}
+}
+
+// TestListAlertsAcceptsEveryKnownGroup kiểm danh sách dài nhất mà cây nhóm cho phép (Đ18 của LLD 9.3) vẫn chạy
+// trong hạn câu đọc, và lật trang vẫn đúng.
+func TestListAlertsAcceptsEveryKnownGroup(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.filterAlerts(t)
+	client := l.client(t)
+	groups := []string{groupB.String()}
+	for len(groups) < agents.MaxKnownGroups {
+		groups = append(groups, uuid.NewString())
+	}
+	filter := &alertsv1.AlertFilter{GroupIds: groups}
+	first, err := client.ListAlerts(t.Context(), &alertsv1.ListAlertsRequest{Actor: everyGroup(), Filter: filter, Limit: 1})
+	require.NoError(t, err)
+	require.Equal(t, []int{4}, alertNumbers(first.GetAlerts()))
+	second, err := client.ListAlerts(t.Context(), &alertsv1.ListAlertsRequest{Actor: everyGroup(), Filter: filter, Limit: 1, Cursor: first.GetNextCursor()})
+	require.NoError(t, err)
+	require.Equal(t, []int{2}, alertNumbers(second.GetAlerts()))
+	require.Empty(t, second.GetNextCursor())
 }
 
 // TestListAlertsFiltersEveryPage kiểm trang sau giữ bộ lọc của chính yêu cầu đó
