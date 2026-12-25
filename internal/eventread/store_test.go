@@ -35,6 +35,7 @@ type reply struct {
 type fakeStore struct {
 	store   *eventread.Store
 	queries []url.Values // Trường form của từng truy vấn, theo thứ tự nhận.
+	urls    []url.Values // Tham số trên URL của từng truy vấn, cùng thứ tự.
 }
 
 // newFakeStore dựng kho giả trả replies theo thứ tự; hết phản hồi thì trả 500.
@@ -47,6 +48,7 @@ func newFakeStore(t *testing.T, replies ...reply) *fakeStore {
 			return
 		}
 		f.queries = append(f.queries, r.MultipartForm.Value)
+		f.urls = append(f.urls, r.URL.Query())
 		if len(f.queries) > len(replies) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return

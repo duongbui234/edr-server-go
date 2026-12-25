@@ -120,6 +120,37 @@ func TestHoldsWithout(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestHoldsCovers kiểm câu hỏi "có gì mới bị chặn so với ảnh chụp cũ không": khoảng
+// thu hẹp hay được gỡ thì không, khoảng rộng hơn, Agent khác, hay mọi epoch thì có.
+func TestHoldsCovers(t *testing.T) {
+	of := func(changes ...func(*am.UplinkHold)) eventread.Holds {
+		resp := &am.GetUplinkHoldsResponse{Complete: true}
+		for _, change := range changes {
+			resp.Holds = append(resp.Holds, testHold(change))
+		}
+		holds, err := eventread.NewHolds(resp, testNow)
+		require.NoError(t, err)
+		return holds
+	}
+	old := of(nil) // Một Agent, luồng telemetry, một epoch, số 7 tới 9.
+	require.True(t, old.Covers(old))
+	require.True(t, old.Covers(of()), "gỡ hết")
+	require.True(t, old.Covers(of(func(h *am.UplinkHold) { h.FirstSeq = 8 })), "thu hẹp")
+	for name, change := range map[string]func(*am.UplinkHold){
+		"thêm số ở đầu":  func(h *am.UplinkHold) { h.FirstSeq = 6 },
+		"thêm số ở cuối": func(h *am.UplinkHold) { h.LastSeq = 10 },
+		"Agent khác":     func(h *am.UplinkHold) { h.AgentId = "0195f2a0-0000-7000-8000-000000000006" },
+		"luồng khác":     func(h *am.UplinkHold) { h.Stream = uplink.Stream_STREAM_ALERT },
+		"epoch khác":     func(h *am.UplinkHold) { h.QueueEpoch = []byte("fedcba9876543210") },
+		"mọi epoch":      func(h *am.UplinkHold) { h.QueueEpoch = nil },
+	} {
+		require.False(t, old.Covers(of(nil, change)), name)
+	}
+	allEpochs := of(func(h *am.UplinkHold) { h.QueueEpoch = nil })
+	require.True(t, allEpochs.Covers(old), "chặn mọi epoch bao trùm một epoch")
+	require.False(t, of().Covers(old))
+}
+
 // TestHoldsRoundTripThroughJSON kiểm phạm vi lưu ở PostgreSQL đọc lại y nguyên,
 // và phạm vi đọc lại không mở được lượt đọc vì nó luôn là phạm vi cũ.
 func TestHoldsRoundTripThroughJSON(t *testing.T) {

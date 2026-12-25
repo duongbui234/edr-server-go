@@ -11,6 +11,7 @@ import { AlertsPage } from "./pages/alerts";
 import { ChangePasswordPage } from "./pages/change-password";
 import { CollectionPage } from "./pages/collection";
 import { EventsPage } from "./pages/events";
+import { ExportsPage } from "./pages/exports";
 import { LoginPage } from "./pages/login";
 import { MachinesPage } from "./pages/machines";
 import { RulesPage } from "./pages/rules";
@@ -70,6 +71,8 @@ export function App() {
               <Route path="/alerts/:alertID?" element={<AlertsPage />} />
               <Route path="/machines" element={<MachinesPage />} />
               <Route path="/events/:eventID?" element={<EventsPage />} />
+              <Route path="/events/:eventID/tree" element={<EventsPage />} />
+              <Route path="/events/exports" element={<ExportsPage />} />
               <Route path="/rules/:ruleID?" element={<RulesPage />} />
               <Route path="/rules/new" element={<RulesPage editing />} />
               <Route path="/rules/:ruleID/edit" element={<RulesPage editing />} />

@@ -10,8 +10,14 @@ const (
 	// EventsPath: tuyến REST tra danh sách sự kiện (06.23 mục 3, "Phần bổ sung Phase 2"), API
 	// Gateway phục vụ và chuyển sang Event Search qua ReadEvents.
 	EventsPath = "/api/v1/events"
+	// SearchPath: tuyến POST tìm sự kiện bằng câu truy vấn (LLD 9.9 mục 10), chuyển
+	// sang Event Search qua SearchEvents. Hành động là EventsRead, có CSRF.
+	SearchPath = EventsPath + "/search"
 	// EventPath: tuyến REST đọc một sự kiện theo event_id (06.23 mục 3, "Phần bổ sung Phase 2").
 	EventPath = EventsPath + "/{event_id}"
+	// ProcessTreePath: GET cây tiến trình quanh một sự kiện (LLD 9.9 mục 9), tham số
+	// event_time là giờ phát sinh của sự kiện đó.
+	ProcessTreePath = EventPath + "/process-tree"
 	// LastIngestPath: tuyến REST đọc giờ nhận gần nhất của một bản cài trên
 	// một Máy (06.23 mục 3, "Phần bổ sung Phase 2"), cho trang Máy của Web Console.
 	LastIngestPath = "/api/v1/machines/{machine_id}/installations/{agent_id}/last-ingest"
@@ -52,9 +58,18 @@ const (
 	// GlobalLimitReason: reason khi toàn lab đã có đủ lượt tra cứu đồng thời
 	// (RESOURCE_EXHAUSTED, HTTP 429).
 	GlobalLimitReason = "EVENT_GLOBAL_QUERY_LIMIT"
+	// QueryInvalidReason: reason khi câu truy vấn của SearchEvents sai (INVALID_ARGUMENT,
+	// HTTP 400). Mỗi chỗ sai đi kèm một detail QueryProblem.
+	QueryInvalidReason = "EVENT_QUERY_INVALID"
+	// TooManyGroupsReason: reason khi trường sau "stats count by" có hơn MaxGroupValues
+	// giá trị khác nhau (INVALID_ARGUMENT, HTTP 400).
+	TooManyGroupsReason = "EVENT_TOO_MANY_GROUPS"
 	// TimeoutReason: reason khi truy vấn ClickHouse vượt QueryTimeout (HTTP
 	// 503).
 	TimeoutReason = "EVENT_QUERY_TIMEOUT"
+	// EventNoProcessReason: reason khi sự kiện không gắn tiến trình nào nên không có cây
+	// (INVALID_ARGUMENT, HTTP 400, LLD 9.9 mục 9.2).
+	EventNoProcessReason = "EVENT_NO_PROCESS"
 
 	// MaxRange: khoảng thời gian dài nhất của một lượt tra cứu (06.23: 30
 	// ngày), để một truy vấn không quét cả kho.
@@ -64,10 +79,21 @@ const (
 	// QueryTimeout: hạn của một truy vấn ClickHouse; quá hạn thì trả
 	// TimeoutReason thay vì giữ kết nối.
 	QueryTimeout = 30 * time.Second
+	// ProcessTreeTimeLimit: thời gian dựng một cây tiến trình; hết giờ thì trả phần đã
+	// dựng (LLD 9.9 mục 9.2).
+	ProcessTreeTimeLimit = 15 * time.Second
 	// DefaultPage: cỡ trang khi yêu cầu không ghi limit.
 	DefaultPage = 50
 	// MaxPage: cỡ trang lớn nhất; lớn hơn thì trả PageLimitReason.
 	MaxPage = 200
+	// MaxSearchBody: thân yêu cầu nhiều nhất của SearchPath. Trần chung 8 KiB của
+	// API Gateway từ chối một câu 8.192 ký tự hợp lệ.
+	MaxSearchBody = 64 << 10
+	// MaxGroups là số nhóm lớn nhất mà một bảng đếm trả về (LLD 9.9 mục 6).
+	MaxGroups = 1_000
+	// MaxGroupValues là số giá trị khác nhau nhiều nhất của trường đếm; hơn thì trả
+	// TooManyGroupsReason.
+	MaxGroupValues = 20_000
 	// MaxEventRefs: số sự kiện nhiều nhất của một lượt đọc theo ID (refs), bằng
 	// số sự kiện mẫu của một cảnh báo và cỡ một trang "Xem tất cả" (06.19 mục 6.4).
 	MaxEventRefs = 50

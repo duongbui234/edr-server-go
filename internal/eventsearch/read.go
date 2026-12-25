@@ -39,6 +39,8 @@ type Server struct {
 	skew       time.Duration     // Dung sai lệch đồng hồ (MaxClockSkew): hạn lưu trong kho, Prometheus và Status của Agent Management.
 	db         *sql.DB           // PostgreSQL runtime khi bật audit.
 	audit      *audit.Recorder   // Vắng mặt khi lab tắt audit.
+	exports    ExportConfig      // Cấu hình xuất tệp, do ServeExports đặt trước khi mở RPC.
+	metrics    queryMetrics      // Số đo của các lượt đọc; đăng ký qua QueryCollector.
 	mu         sync.Mutex        // Khoá cùng lúc hai ngân sách truy vấn.
 	byUser     map[uuid.UUID]int // Chỉ giữ người đang có truy vấn.
 	inFlight   int               // Tổng truy vấn đang giữ ngân sách trên lab một instance.
@@ -59,12 +61,15 @@ func NewServer(endpoint, password string, now func() time.Time, skew time.Durati
 		// Không chuyển tiếp truy vấn và thông tin đăng nhập sang endpoint khác.
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &Server{
+	server := &Server{
 		store: eventread.NewStore(u, eventstorecontract.EventSearchUser, password, client, skew),
 		http:  client, // Run gắn cấu hình TLS vào đây, và store dùng chung con trỏ này.
 		now:   now, skew: skew, db: db, audit: recorder,
-		byUser: make(map[uuid.UUID]int), // Giới hạn theo User ID đã được IAM kiểm.
-	}, nil
+		byUser:  make(map[uuid.UUID]int), // Giới hạn theo User ID đã được IAM kiểm.
+		metrics: newQueryMetrics(),
+	}
+	server.ServeExports(ExportConfig{}) // Trần và hạn mặc định; Run gắn thêm cách lấy phạm vi chặn.
+	return server, nil
 }
 
 // ReadEvents nhận actor đã kiểm, ảnh chụp hoàn tất và đúng một loại truy
@@ -76,16 +81,9 @@ func (s *Server) ReadEvents(ctx context.Context, req *es.ReadEventsRequest) (*es
 	defer cancel()
 
 	actor := req.GetActor()
-	userID, userErr := uuid.Parse(actor.GetUserId())
-	ip, ipErr := netip.ParseAddr(actor.GetIp())
-	switch actor.GetRole() {
-	case auth.RoleAdministrator, auth.RoleSOCAnalyst, auth.RoleReadOnly:
-	default:
-		return nil, status.Error(codes.PermissionDenied, "vai trò không có quyền tra cứu")
-	}
-	if userErr != nil || userID == uuid.Nil || ipErr != nil || ip.Zone() != "" ||
-		(actor.GetAllGroups() && len(actor.GetGroupIds()) > 0) {
-		return nil, status.Error(codes.PermissionDenied, "thiếu phạm vi đã xác thực")
+	userID, ip, err := verifiedActor(actor)
+	if err != nil {
+		return nil, err
 	}
 	// Phạm vi chặn do API Gateway lấy từ Agent Management ngay trước lời gọi này
 	// và gửi kèm yêu cầu, nên tuổi của nó tính từ lúc yêu cầu tới.
@@ -129,6 +127,23 @@ func (s *Server) ReadEvents(ctx context.Context, req *es.ReadEventsRequest) (*es
 		return nil, status.Error(codes.NotFound, "không tìm thấy sự kiện")
 	}
 	return out, nil
+}
+
+// verifiedActor kiểm vai trò và danh tính mà Identity & Access đã xác nhận. Trả ID
+// người dùng và IP cho kiểm toán, hoặc PermissionDenied.
+func verifiedActor(actor *am.AdminActor) (uuid.UUID, netip.Addr, error) {
+	userID, userErr := uuid.Parse(actor.GetUserId())
+	ip, ipErr := netip.ParseAddr(actor.GetIp())
+	switch actor.GetRole() {
+	case auth.RoleAdministrator, auth.RoleSOCAnalyst, auth.RoleReadOnly:
+	default:
+		return uuid.Nil, netip.Addr{}, status.Error(codes.PermissionDenied, "vai trò không có quyền tra cứu")
+	}
+	if userErr != nil || userID == uuid.Nil || ipErr != nil || ip.Zone() != "" ||
+		(actor.GetAllGroups() && len(actor.GetGroupIds()) > 0) {
+		return uuid.Nil, netip.Addr{}, status.Error(codes.PermissionDenied, "thiếu phạm vi đã xác thực")
+	}
+	return userID, ip, nil
 }
 
 // readScope đổi phạm vi nhóm trong actor mà Identity & Access đã kiểm thành phạm
@@ -268,12 +283,6 @@ func (s *Server) release(user uuid.UUID) {
 // recordRead ghi người đã kiểm, ID yêu cầu và bộ lọc thực thi của q cùng số
 // dòng công khai trong out. Lỗi commit trả về trước lúc handler phát dữ liệu.
 func (s *Server) recordRead(ctx context.Context, user uuid.UUID, ip netip.Addr, now time.Time, q readQuery, out *es.ReadEventsResponse) error {
-	requestID := uuid.New() // Dùng ID riêng nếu lượt gọi nội bộ không mang ID từ Gateway.
-	if ids := metadata.ValueFromIncomingContext(ctx, auth.RequestIDMetadata); len(ids) == 1 {
-		if parsed, err := uuid.Parse(ids[0]); err == nil && parsed != uuid.Nil {
-			requestID = parsed
-		}
-	}
 	rows := len(out.GetItems())
 	action, outcome, reason := contract.EventsRead, "success", ""
 	if q.LastIngest {
@@ -295,7 +304,18 @@ func (s *Server) recordRead(ctx context.Context, user uuid.UUID, ip netip.Addr, 
 	return s.audit.Record(ctx, s.db, audit.Event{
 		OccurredAt: now, EventType: "event_read", ActorType: "user", ActorID: user.String(), ActorIP: ip,
 		Action: action, ObjectType: "event", ObjectID: q.EventID,
-		Outcome: outcome, ReasonCode: reason, RequestID: requestID,
+		Outcome: outcome, ReasonCode: reason, RequestID: requestID(ctx),
 		Details: details, // Chỉ bộ lọc đã kiểm và số dòng, không có dữ liệu sự kiện.
 	})
+}
+
+// requestID trả ID lượt HTTP mà API Gateway gửi kèm, hoặc ID mới khi lời gọi nội bộ
+// không mang ID nào.
+func requestID(ctx context.Context) uuid.UUID {
+	if ids := metadata.ValueFromIncomingContext(ctx, auth.RequestIDMetadata); len(ids) == 1 {
+		if parsed, err := uuid.Parse(ids[0]); err == nil && parsed != uuid.Nil {
+			return parsed
+		}
+	}
+	return uuid.New()
 }

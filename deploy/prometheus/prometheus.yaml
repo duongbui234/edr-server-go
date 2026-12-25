@@ -85,3 +85,14 @@ scrape_configs:
       - source_labels: [__name__]
         regex: edr_detection_.*
         action: keep
+  # Event Search (LLD 9.9 mục 12): số việc xuất tệp theo trạng thái và dung lượng tệp
+  # đang giữ, để thấy kho gần đầy trước khi người dùng bị từ chối; thời gian mỗi loại lượt
+  # đọc kho và số lượt trả thiếu vì hết giờ.
+  - job_name: event-search
+    honor_timestamps: false # Mẫu dùng cùng đồng hồ scrape như các chặng khác.
+    static_configs:
+      - targets: ['event-search:9090']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: edr_event_export_.*|edr_event_search_.*
+        action: keep

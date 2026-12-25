@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.3 |
+| Phiên bản | 1.5 |
 | Ngày | 24/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0014](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -18,6 +18,10 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 24/12/2026 (v1.2).** Theo [06.23 mục 8](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md#8-kiểm-toán-gom-phase-3-đợt-4) đã duyệt (người dùng, 24/12/2026). (1) Topic `audit` chở thêm mốc đầy đủ. (2) Identity & Access ghi bản ghi của mình thẳng vào bản gom, không qua topic. Sửa theo: mục 9.8 bước 14, 12.1. Chưa sửa theo: dòng Hiện trạng của mục 9.8, sửa khi mã xong.
 
 **Thay đổi 24/12/2026 (v1.3).** Nghiệm thu Đợt 4 của [Phase 3](../.scratch/phase-3-phat-hien/spec.md) (ticket 28; người dùng, 24/12/2026: duyệt 06.23 mục 8, code từ ticket 21). (1) Luồng 9.8 đã có đủ 14 bước; không sơ đồ nào có khung nét đứt về kiểm toán. Sửa theo: dòng Hiện trạng của mục 9.8. Chưa sửa theo: không có; việc này đóng phần "Chưa sửa theo" của v1.2.
+
+**Thay đổi 24/12/2026 (v1.4).** Theo [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) đã duyệt (người dùng, 24/12/2026). (1) Tra và đếm không chạy nền, chỉ xuất tệp chạy nền (Q28). (2) Event Search gọi Agent Management lấy phạm vi bị chặn khi chạy việc xuất tệp, và giữ tệp xuất trong PostgreSQL của nó 24 giờ. Sửa theo: mục 8, 9.9 bước 6, 12.2, 18. Chưa sửa theo: dòng Hiện trạng của mục 9.9 và mục 8.1, 11.5, sửa khi mã xong (ticket 37). Dòng này giải quyết phần "Chưa sửa theo: 04.3 mục 9.9 bước 6" của kế hoạch.
+
+**Thay đổi 24/12/2026 (v1.5).** Nghiệm thu Đợt 5 của [Phase 3](../.scratch/phase-3-phat-hien/spec.md) (ticket 37; người dùng, 24/12/2026: duyệt [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md), code từ ticket 29). (1) Luồng 9.9 đã có đủ tám bước ("lưu thành luật" là nút **Tạo luật** trên trang Sự kiện, ticket 30); không sơ đồ nào có khung nét đứt về tra cứu. Sửa theo: dòng của Event Search ở mục 8.1 và 11.5; dòng Hiện trạng của mục 9.9 đã sửa theo từng ticket. Chưa sửa theo: không có; việc này đóng phần "Chưa sửa theo" của v1.4.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -107,7 +111,7 @@ Agent luôn là bên mở kết nối. Server không cần mở cổng nào trê
 
 ![Container theo ba tầng: hai cổng vào ở trên, các service ở giữa, bus và kho ở dưới](images/kien-truc/02-container.svg)
 
-Sơ đồ lược bớt các đường giống nhau: Agent Management, Alert Management và Event Search cũng có database riêng trong PostgreSQL, và Identity & Access cũng gửi bản tin lên topic `alert`. Detection engine chưa có trong hình này: nó đọc ClickHouse, ghi PostgreSQL, gửi topic `alert` và trả lời API Gateway về luật; đường phát hiện vẽ riêng ở mục 9.10.
+Sơ đồ lược bớt các đường giống nhau: Agent Management, Alert Management và Event Search cũng có database riêng trong PostgreSQL, và Identity & Access cũng gửi bản tin lên topic `alert`. Từ Phase 3, Event Search còn gọi Agent Management lấy phạm vi bị chặn khi chạy việc xuất tệp (các lượt tra thì API Gateway lấy rồi gửi kèm); đường này không vẽ. Detection engine chưa có trong hình này: nó đọc ClickHouse, ghi PostgreSQL, gửi topic `alert` và trả lời API Gateway về luật; đường phát hiện vẽ riêng ở mục 9.10.
 
 Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần suất, chuyển yêu cầu. Chúng không giữ khoá CA và không giữ dữ liệu nghiệp vụ. Nhờ vậy, chiếm được một cổng vào chưa đủ để cấp danh tính hay đọc kho.
 
@@ -121,7 +125,7 @@ Hai cổng vào chỉ làm việc biên: kết thúc TLS, giới hạn tần su�
 | Identity & Access | Người dùng, mật khẩu, phiên, quyền, kiểm toán của phần này; giữ bản gom kiểm toán của mọi service | PostgreSQL | Đã có; bản gom ở Phase 3 |
 | Event normalize | Vector: đọc bản gốc, đổi sang OCSF | Offset trên bus | Đã có |
 | Event sink | Vector: ghi sự kiện vào ClickHouse; tuỳ chọn chuyển sự kiện sang SIEM, mặc định tắt | Offset trên bus | Ghi kho đã có; nhánh SIEM ở Phase 5 |
-| Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập | PostgreSQL cho kiểm toán; đọc ClickHouse | Đã có; truy vấn dạng pipe ở Phase 3 |
+| Event Search | Tra cứu sự kiện, đọc số đo cho Tình trạng thu thập; từ Phase 3 xuất tệp, giữ truy vấn đã lưu | PostgreSQL cho kiểm toán, truy vấn đã lưu và tệp xuất; đọc ClickHouse | Đã có |
 | Detection engine | Luật, lượt quét, đối chiếu IoC, gộp cảnh báo | PostgreSQL; đọc ClickHouse | Đã chạy luật lọc, luật đếm, gửi cảnh báo, cho xem, viết và đổi chế độ luật, chạy thử trên dữ liệu cũ, quét bù khoảng trống, báo tình trạng phát hiện; IoC ở Phase 3 |
 | Alert Management | Hồ sơ cảnh báo, trạng thái, xuất, quy tắc email | PostgreSQL | Đã nhận, loại trùng, gộp; có API và trang xem, đổi trạng thái cảnh báo. Lọc, xuất ở Phase 3 |
 | Alert sink | Vector: gửi cảnh báo tới SIEM dạng CEF hoặc LEEF | Offset trên bus | Phase 5 |
@@ -333,7 +337,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.9 Tra cứu sự kiện
 
-**Hiện trạng:** đã có tra theo bộ lọc và Tình trạng thu thập. Ngôn ngữ pipe, truy vấn lưu, xuất và cây tiến trình ở Phase 3.
+**Hiện trạng:** đã có tra theo bộ lọc, tìm và đếm bằng câu truy vấn pipe, truy vấn đã lưu (riêng hoặc chia sẻ cho cả đội), xuất tệp CSV hay JSON Lines chạy nền (huỷ được, tệp giữ 24 giờ), cây tiến trình quanh một sự kiện (liên kết chắc chắn khi Agent gửi giờ tạo của tiến trình cha, không thì suy đoán theo PID) và Tình trạng thu thập.
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -342,7 +346,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 | 3 | Event Search | Sinh SQL. Giá trị luôn đi bằng tham số. Điều kiện nhóm và thời gian do server thêm vào. |
 | 4 | ClickHouse | Chạy bằng tài khoản chỉ đọc, tối đa 30 giây và 256 MiB mỗi truy vấn. |
 | 5 | Event Search | Ghi kiểm toán người tra và bộ lọc **trước khi** trả kết quả. Ghi lỗi thì không trả. |
-| 6 | Event Search | Truy vấn lâu và xuất tệp chạy nền, kết quả giữ 24 giờ. |
+| 6 | Event Search | Xuất tệp chạy nền, tệp giữ 24 giờ. Tra và đếm không chạy nền: quá 30 giây thì tra trả phần đã tìm kèm mốc để tìm tiếp, đếm trả lỗi ([LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) mục 5.2 và 6). |
 | 7 | Console, Event Search | Mở chi tiết JSON theo `event_id`, đi từ cảnh báo sang sự kiện, dựng cây tiến trình. |
 | 8 | Event Search | Lưu truy vấn, lưu thành luật. |
 
@@ -420,7 +424,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 
 ### 9.12 Xử lý cảnh báo trên Console
 
-**Hiện trạng:** Phase 3, đang làm. Đã có: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1 (bước 7). Chưa có: người dùng của bước 3 và cây tiến trình của bước 4. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
+**Hiện trạng:** Phase 3, đang làm. Đã có: danh sách cảnh báo mới nhận trước, mở sẵn phần chưa đóng, có bộ lọc và ô tìm, kèm số cảnh báo đã xử lý mà còn tiếp diễn (bước 1); đếm theo mức độ và trạng thái ở API (bước 2); trang chi tiết với các Máy kèm IP kết nối, sự kiện mẫu kèm việc Agent đã làm, đối tượng, nhịp xuất hiện và lịch sử trạng thái (bước 3); mở sự kiện gốc theo ID kèm giờ phát sinh, nói rõ sự kiện đã quá hạn lưu hay chưa đọc được, xem hết sự kiện của cảnh báo, mở cây tiến trình (bước 4); đổi trạng thái một hoặc nhiều cảnh báo (bước 5); xuất cảnh báo đã chọn ra CEF hoặc STIX 2.1 (bước 7). Chưa có: người dùng của bước 3. Bước 6 ở Phase 4, bước 8–9 ở Phase 5. Chi tiết: [06.19](06-thiet-ke-chi-tiet/19-alert-management.md).
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
@@ -553,7 +557,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | API Gateway | REST, phiên, CSRF, giới hạn đăng nhập, phục vụ tệp tĩnh của Console. Viết bằng Go ([ADR 0004](adr/0004-api-gateway-bang-go.md)) | Đã có |
 | Identity & Access | Tài khoản nội bộ, Argon2id, ba vai trò, chính sách | Đã có |
 | Alert Management | Danh sách, chi tiết, trạng thái, xuất, quy tắc email | Nhận, lưu, danh sách và chi tiết đã có; phần còn lại ở Phase 3 và 5 |
-| Event Search | Tra cứu, Tình trạng thu thập | Đã có; pipe ở Phase 3 |
+| Event Search | Tra cứu, Tình trạng thu thập | Đã có, gồm tìm và đếm bằng câu truy vấn, truy vấn đã lưu, xuất tệp và cây tiến trình |
 | Dashboard | Tình trạng bảo vệ, cài đặt Agent, đối tượng nguy hại, tình hình xử lý | Phase 6 |
 | Báo cáo | Năm mẫu: tình trạng bảo vệ, thiết bị không đạt, sự kiện phát hiện, phiên bản Agent, trạng thái cập nhật | Phase 6, chưa chốt đặt ở service nào (việc mở 14) |
 
@@ -598,6 +602,7 @@ Mọi bên gửi `alert` theo khuôn chung OCSF 2004, nên cảnh báo về Agen
 | PostgreSQL, kiểm toán | Bản gốc trong database của từng service; từ Phase 3 thêm bản gom ở Identity & Access | Mục tiêu 365 ngày. Chưa có việc dọn tự động nên hiện giữ mãi (06.23 việc mở 4) |
 | PostgreSQL, danh tính | Agent, Máy, người dùng | Không tự xoá |
 | Kho tệp | Gói Agent, chữ ký | Bản hiện hành và bản trước |
+| PostgreSQL của Event Search | Tệp xuất sự kiện (Phase 3) | 24 giờ |
 | Prometheus | Số đo | 7 ngày |
 
 Hạn của sự kiện tính từ **giờ nhận lần đầu**. Phát lại không gia hạn. Sự kiện hết hạn bị ẩn ngay lúc đọc, dù ClickHouse chưa kịp xoá khỏi đĩa.
@@ -714,8 +719,9 @@ Quyết định có lý do dài nằm ở [`docs/adr/`](adr/). Bảng này chỉ
 | [06.19](06-thiet-ke-chi-tiet/19-alert-management.md) | Alert Management | 9.10, 9.12 |
 | [06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) | Danh tính, quản trị, API | 9.8 |
 | [LLD 9.1](06-thiet-ke-chi-tiet/09-01-xu-ly-su-kien.md) | Xử lý sự kiện từ đầu tới cuối | 9.1 |
+| [LLD 9.9](06-thiet-ke-chi-tiet/09-09-tra-cuu-nang-cao.md) | Tra cứu nâng cao: tìm, đếm, truy vấn đã lưu, xuất tệp, cây tiến trình | 9.9 |
 
-Chưa viết: 06.17 (IoC, Phase 3), 06.20 (chữ ký), 06.21 (nâng cấp Agent), LLD tra cứu nâng cao (9.9), policy và lệnh (9.3), báo cáo.
+Chưa viết: 06.17 (IoC, Phase 3), 06.20 (chữ ký), 06.21 (nâng cấp Agent), policy và lệnh (9.3), báo cáo.
 
 **Quy tắc.** LLD được duyệt trước khi viết mã. LLD cần container, topic hay luồng khác với trang này thì sửa trang này trước, kèm ADR nếu quyết định khó đảo ngược. Mã và trang này lệch nhau thì mã đúng về hiện trạng; sửa trang cho khớp.
 

@@ -424,6 +424,10 @@ done
 # cp đọc được cả container không có shell.
 check "detection-engine có cặp khoá nhận lời gọi riêng trong volume của nó" \
   docker cp "$(container_id detection-engine):/etc/edr/internal-tls/server/tls.crt" -
+# Event Search ngược lại: nhận lời gọi bằng cặp ở gốc volume, và việc xuất tệp tự gọi
+# Agent Management lấy phạm vi bị chặn bằng cặp client/ (LLD 9.9 mục 8.1).
+check "event-search có cặp khoá gọi Agent Management riêng trong volume của nó" \
+  docker cp "$(container_id event-search):/etc/edr/internal-tls/client/tls.crt" -
 
 # Agent giả lập dùng tệp trạng thái riêng cho mỗi lần smoke, để lần chạy
 # trước (volume còn giữ) không làm lần này thành "dùng lại".
@@ -510,10 +514,10 @@ certutil_agent() {
   echo "${enrolled#enrolled agent_id=}"
 }
 
-# certutil_sent gửi ba sự kiện certutil -urlcache trong một lô từ bản cài $2 (tệp
-# trạng thái $1); đạt khi Agent nhận Ack cho cả ba.
+# certutil_sent gửi chuỗi cha explorer → Word → cmd và ba sự kiện certutil -urlcache
+# trong một lô từ bản cài $2 (tệp trạng thái $1); đạt khi Agent nhận Ack cho cả sáu.
 certutil_sent() {
-  test "$(sim_state="${sim_state%.db}-$1.db" sim certutil || true)" = "certutil agent_id=$2 batches=1 acked=3 acked_seq=3"
+  test "$(sim_state="${sim_state%.db}-$1.db" sim certutil || true)" = "certutil agent_id=$2 batches=1 acked=6 acked_seq=6"
 }
 
 # certutil_messages in số lần của từng bản tin certutil về bản cài $1 trên topic
@@ -536,7 +540,7 @@ certutil_once() {
 }
 
 certutil_first="$(certutil_agent certutil)"
-check "ca 1: Agent gửi ba sự kiện certutil -urlcache trong một lô" certutil_sent certutil "$certutil_first"
+check "ca 1: Agent gửi ba sự kiện certutil -urlcache cùng chuỗi cha trong một lô" certutil_sent certutil "$certutil_first"
 check "ca 1: đúng một bản tin số lần 3 trên topic alert và một cảnh báo số lần 3" \
   eventually 60 certutil_once "$certutil_first"
 
@@ -546,16 +550,16 @@ certutil_raw="$(redpanda_rpk topic consume agent.events.raw --offset :end --form
   awk -v key="$certutil_first" '$1 == key { print $2 }')"
 check "ca 2: ghi lại envelope certutil lên agent.events.raw" \
   redpanda_rpk topic produce agent.events.raw -k "$certutil_first" -f '%v{hex}\n' <<<"$certutil_raw"
-check "ca 2: kho sự kiện có bản sao vật lý của cả ba sự kiện" \
-  eventually 60 store_seqs_are "$certutil_first" "1 1 2 2 3 3"
+check "ca 2: kho sự kiện có bản sao vật lý của cả sáu sự kiện" \
+  eventually 60 store_seqs_are "$certutil_first" "1 1 2 2 3 3 4 4 5 5 6 6"
 
 # Ca 3: sự kiện tới lúc Detection engine dừng. Cảnh báo của nó cũng chứng minh luật đã
 # đọc qua các bản sao ở ca 2, nên ca 2 kết luận sau ca này thay vì chờ một khoảng cố định.
 "${compose[@]}" stop detection-engine
 certutil_second="$(certutil_agent certutil-stopped)"
 check "ca 3: Detection engine dừng, Agent vẫn gửi được và nhận Ack" certutil_sent certutil-stopped "$certutil_second"
-check "ca 3: ba sự kiện nằm trong kho khi chưa có luật nào đọc" \
-  eventually 60 store_seqs_are "$certutil_second" "1 2 3"
+check "ca 3: sáu sự kiện nằm trong kho khi chưa có luật nào đọc" \
+  eventually 60 store_seqs_are "$certutil_second" "1 2 3 4 5 6"
 "${compose[@]}" start detection-engine
 check "ca 3: chạy lại thì đủ một bản tin số lần 3 và một cảnh báo số lần 3" \
   eventually 60 certutil_once "$certutil_second"
@@ -833,6 +837,41 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
       grep -qF '"behind":false' <<<"$detail" && grep -qF '"created_by":"system"' <<<"$detail"
   }
   check "mở luật certutil theo ID: đang bật, không lỗi, không chậm lịch" eventually 60 certutil_running
+  # Tra cứu nâng cao (LLD 9.9 mục 13): certutil của ca 1 phải được thấy ở cả bốn chỗ. Ca 2 đã
+  # ghi bản sao vật lý thứ hai của từng sự kiện, nên đây cũng là phép thử bỏ trùng.
+  # certutil_post gửi JSON ($2) tới tuyến $1 bằng phiên Administrator.
+  certutil_post() {
+    console_curl -b "$jar" -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' -d "$2" "$console_base/api/v1/$1"
+  }
+  certutil_window='"from":"2026-12-01T07:00:00Z","to":"2026-12-01T09:00:00Z"' # Giờ cố định của agent giả lập.
+  certutil_filter='process.cmd_line=\"*urlcache*\" edr.agent_id='"$certutil_first"
+  certutil_found="$(certutil_post events/search "{\"query\":\"$certutil_filter\",$certutil_window}")"
+  check "tìm bằng câu truy vấn: đúng ba sự kiện certutil, không lặp bản sao" \
+    test "$(grep -oE '"event_id":"[a-f0-9]{64}"' <<<"$certutil_found" | wc -l)" = 3 \
+    -a "$(grep -oE '"event_id":"[a-f0-9]{64}"' <<<"$certutil_found" | sort -u | wc -l)" = 3
+  check "đếm bằng stats count by process.name: certutil.exe là 3" \
+    grep -qF '"items":[{"value":"certutil.exe","count":3}]' \
+    <(certutil_post events/search "{\"query\":\"$certutil_filter | stats count by process.name\",$certutil_window}")
+  certutil_event="$(grep -oE '"event_id":"[a-f0-9]{64}"' <<<"$certutil_found" | head -1 | cut -d'"' -f4 || true)"
+  certutil_time="$(grep -oE '"time":"[0-9TZ:.-]+"' <<<"$certutil_found" | head -1 | cut -d'"' -f4 || true)"
+  certutil_tree="$(console_curl -b "$jar" "$console_base/api/v1/events/$certutil_event/process-tree?event_time=$certutil_time")"
+  # Agent giả lập gửi giờ tạo của cha (ticket 36): ba liên kết chắc chắn, không liên kết suy đoán.
+  # Cha của explorer.exe không được gửi nên nút trên cùng chỉ có PID.
+  check "cây tiến trình: explorer → Word → cmd → certutil, nối chắc chắn bằng giờ tạo của cha" \
+    test "$(grep -o '"node_id":' <<<"$certutil_tree" | wc -l)" = 5 \
+    -a "$(grep -o '"parent_link":"exact"' <<<"$certutil_tree" | wc -l)" = 3 \
+    -a "$(grep -o '"parent_link":"missing"' <<<"$certutil_tree" | wc -l)" = 1 \
+    -a "$(grep -oE '"name":"(explorer\.exe|WINWORD\.EXE|cmd\.exe|certutil\.exe)"' <<<"$certutil_tree" | wc -l)" = 4
+  certutil_job="$(certutil_post events/exports "{\"query\":\"$certutil_filter\",$certutil_window,\"format\":\"jsonl\"}" |
+    sed -nE 's/.*"job_id":"([0-9a-f-]{36})".*/\1/p')"
+  # certutil_exported đạt khi tệp xuất tải được và có đúng ba dòng certutil.exe; việc chưa xong
+  # thì API trả 409 nên hàm chờ được.
+  certutil_exported() {
+    local file
+    file="$(console_curl -b "$jar" "$console_base/api/v1/events/exports/$certutil_job/file")"
+    [[ "$(wc -l <<<"$file")" = 3 && "$(grep -c '"name":"certutil.exe"' <<<"$file")" = 3 ]]
+  }
+  check "tệp xuất JSON Lines có đúng ba sự kiện certutil (${certutil_job:-không tạo được việc})" eventually 60 certutil_exported
   # Kho gom (06.23 mục 8): thao tác thật của cả sáu nơi ghi phải hiện trên trang
   # Kiểm toán. Bản sao đi qua topic audit nên chờ. Alert Management chỉ ghi khi
   # đổi hay từ chối, nên mở một cảnh báo không có (404, ghi alert.read).
@@ -952,6 +991,7 @@ prom_has() {
   grep -q '"result":\[{' <<<"$("${compose[@]}" exec -T prometheus \
     wget -qO- "http://127.0.0.1:9090/api/v1/query?query=$query" 2>/dev/null)"
 }
+check "Prometheus scrape số đo xuất tệp của Event Search" eventually 60 prom_has edr_event_export_stored_bytes
 backup_dir="$(mktemp -d)"
 # Bản dump chứa toàn bộ database Agent Management của lab làm việc: xoá cả khi
 # set -e thoát giữa chừng (review trục D, P2). Bỏ trap sau khi đã tự xoá.

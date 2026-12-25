@@ -9,6 +9,8 @@ import (
 	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
 	alerts "github.com/duongbui234/edr-server-go/internal/contract/alertmanagementcontract"
 	rules "github.com/duongbui234/edr-server-go/internal/contract/detectionenginecontract"
+	events "github.com/duongbui234/edr-server-go/internal/contract/eventsearchcontract"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/identityaccesscontract"
 	"github.com/duongbui234/edr-server-go/internal/platform/mtls"
 )
 
@@ -36,5 +38,40 @@ func TestGatewayPolicyCoversEveryRPC(t *testing.T) {
 	require.Len(t, policy, len(want))
 	for _, rpc := range want {
 		require.Equal(t, []string{mtls.APIGateway}, policy[rpc], rpc)
+	}
+}
+
+// Read-only xem truy vấn đã lưu và chạy truy vấn chia sẻ, nhưng không lưu, sửa hay xoá
+// (LLD 9.9 mục 10).
+func TestSavedQueryRoutePermissions(t *testing.T) {
+	for route, writes := range map[[2]string]bool{
+		{"GET", events.SavedQueriesPath}:  false,
+		{"POST", events.SavedQueriesPath}: true,
+		{"PUT", events.SavedQueryPath}:    true,
+		{"DELETE", events.SavedQueryPath}: true,
+	} {
+		action, ok := routeAction(route[0], route[1])
+		require.True(t, ok, route)
+		require.True(t, roleAllowed(contract.RoleAdministrator, action), route)
+		require.True(t, roleAllowed(contract.RoleSOCAnalyst, action), route)
+		require.Equal(t, !writes, roleAllowed(contract.RoleReadOnly, action), route)
+	}
+}
+
+// Read-only không tạo, xem hay tải tệp xuất: cả ba tuyến đều mang dữ liệu ra khỏi hệ
+// thống (LLD 9.9 mục 10).
+func TestExportRoutePermissions(t *testing.T) {
+	for _, route := range [][2]string{
+		{"GET", events.ExportsPath},
+		{"POST", events.ExportsPath},
+		{"GET", events.ExportFilePath},
+		{"POST", events.ExportCancelPath},
+	} {
+		action, ok := routeAction(route[0], route[1])
+		require.True(t, ok, route)
+		require.Equal(t, events.EventsExport, action, route)
+		require.True(t, roleAllowed(contract.RoleAdministrator, action), route)
+		require.True(t, roleAllowed(contract.RoleSOCAnalyst, action), route)
+		require.False(t, roleAllowed(contract.RoleReadOnly, action), route)
 	}
 }

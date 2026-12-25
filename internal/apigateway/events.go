@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -33,8 +34,12 @@ func WithEventSearch(client es.EventSearchServiceClient) Option {
 func (g *gateway) registerEventSearch() {
 	g.protected(http.MethodGet, events.CollectionPath, events.CollectionRead, g.getCollection)
 	g.protected(http.MethodGet, events.EventsPath, events.EventsRead, g.listEvents)
+	g.protected(http.MethodPost, events.SearchPath, events.EventsRead, g.searchEvents)
 	g.protected(http.MethodGet, events.EventPath, events.EventsRead, g.getEvent)
+	g.protected(http.MethodGet, events.ProcessTreePath, events.EventsRead, g.getProcessTree)
 	g.protected(http.MethodGet, events.LastIngestPath, agents.MachinesReadAction, g.getLastIngest)
+	g.registerSavedQueries()
+	g.registerExports()
 }
 
 // listEvents nhận bộ lọc từ URL; actor đến từ Check. Lỗi tham số trả 400,
@@ -58,6 +63,134 @@ func (g *gateway) listEvents(w http.ResponseWriter, r *http.Request, session *ia
 		page.Items = append(page.Items, publicEvent(item))
 	}
 	writeJSON(w, http.StatusOK, page)
+}
+
+// searchBody là thân của tuyến tìm (LLD 9.9 mục 10). Trường bỏ trống hoặc 0 để Event
+// Search chốt giá trị mặc định.
+type searchBody struct {
+	Query     string `json:"query"`      // Câu truy vấn; rỗng là mọi sự kiện trong khoảng.
+	From      string `json:"from"`       // Cận dưới, RFC 3339 tới mili giây.
+	To        string `json:"to"`         // Cận trên, không gồm.
+	TimeBasis string `json:"time_basis"` // event hoặc received.
+	AgentID   string `json:"agent_id"`   // Chỉ một bản cài.
+	ClassUID  uint32 `json:"class_uid"`  // Chỉ một loại OCSF.
+	Limit     uint32 `json:"limit"`      // Số dòng của trang.
+	Cursor    string `json:"cursor"`     // next_cursor của trang trước.
+	Group     *struct {
+		Field string  `json:"field"` // Trường đã đếm.
+		Value *string `json:"value"` // Giá trị của nhóm; vắng là "không có trường này".
+	} `json:"group"` // Mở một nhóm của bảng đếm.
+}
+
+// searchEvents tìm hoặc đếm sự kiện bằng câu truy vấn. Thân tới 64 KiB; actor đến từ Check,
+// phạm vi chặn lấy mới cho từng lượt. Câu sai trả 400 EVENT_QUERY_INVALID kèm vị trí.
+func (g *gateway) searchEvents(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, actor *iam.CheckedIdentity) {
+	id := session.GetRequestId()
+	var body searchBody
+	contentType, _, err := mime.ParseMediaType(singleHeader(r, "Content-Type"))
+	if err != nil || contentType != "application/json" || r.URL.RawQuery != "" ||
+		!readJSONWithin(w, r, &body, events.MaxSearchBody) {
+		writeAuthError(w, id, auth.InvalidRequest)
+		return
+	}
+	req := &es.SearchEventsRequest{
+		Actor: adminActor(actor), // Danh tính và phạm vi từ Check, không nhận từ thân.
+		Query: body.Query, TimeBasis: body.TimeBasis, AgentId: body.AgentID,
+		ClassUid: body.ClassUID, Limit: body.Limit, Cursor: body.Cursor,
+	}
+	if body.Group != nil {
+		req.Group = &es.EventGroup{Field: body.Group.Field, Value: body.Group.Value}
+	}
+	var fromOK, toOK bool
+	req.From, fromOK = bodyTime(body.From)
+	req.To, toOK = bodyTime(body.To)
+	if !fromOK || !toOK {
+		writeAuthError(w, id, auth.InvalidRequest)
+		return
+	}
+	if g.events == nil {
+		writeAuthError(w, id, auth.Unavailable)
+		return
+	}
+	if req.Holds, err = g.uplinkHolds(r.Context()); err != nil {
+		writeEventError(w, id, err)
+		return
+	}
+	out, err := g.events.SearchEvents(r.Context(), req)
+	if err != nil {
+		writeEventError(w, id, err)
+		return
+	}
+	if counts := out.GetCounts(); counts != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"counts": publicCounts(counts)})
+		return
+	}
+	found := out.GetPage()
+	if found == nil {
+		writeAuthError(w, id, auth.Unavailable)
+		return
+	}
+	page := searchPageJSON{
+		Items:      make([]eventJSON, 0, len(found.GetItems())), // [] chứ không phải null.
+		NextCursor: cursorJSON(found.GetNextCursor()),
+		Complete:   found.GetComplete(),
+		SearchedTo: eventTime(found.GetSearchedTo()),
+	}
+	for _, item := range found.GetItems() {
+		page.Items = append(page.Items, publicEvent(item))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"page": page})
+}
+
+// eventCountsJSON là bảng đếm của câu có stats.
+type eventCountsJSON struct {
+	Field       string           `json:"field"`        // Trường sau by.
+	Items       []eventCountJSON `json:"items"`        // Tối đa 1.000 nhóm, nhiều nhất trước.
+	TotalGroups int64            `json:"total_groups"` // Số nhóm đạt ngưỡng.
+	TotalEvents int64            `json:"total_events"` // Số sự kiện khớp điều kiện.
+	Missing     int64            `json:"missing"`      // Sự kiện khớp mà không có trường này.
+	From        string           `json:"from"`         // Khoảng đã đếm, UTC ba chữ số mili giây.
+	To          string           `json:"to"`           // Cận trên, không tính chính nó.
+}
+
+// eventCountJSON là một nhóm của bảng đếm.
+type eventCountJSON struct {
+	Value string `json:"value"` // Giá trị của trường đếm, như nó nằm trong sự kiện.
+	Count int64  `json:"count"` // Số sự kiện khác nhau có giá trị đó.
+}
+
+// publicCounts chuyển bảng đếm của RPC thành JSON.
+func publicCounts(counts *es.EventCounts) eventCountsJSON {
+	out := eventCountsJSON{
+		Field: counts.GetField(), Items: make([]eventCountJSON, 0, len(counts.GetItems())), // [] chứ không phải null.
+		TotalGroups: counts.GetTotalGroups(), TotalEvents: counts.GetTotalEvents(), Missing: counts.GetMissing(),
+		From: eventTime(counts.GetFrom()), To: eventTime(counts.GetTo()),
+	}
+	for _, item := range counts.GetItems() {
+		out.Items = append(out.Items, eventCountJSON{Value: item.GetValue(), Count: item.GetCount()})
+	}
+	return out
+}
+
+// searchPageJSON là một trang kết quả tìm.
+type searchPageJSON struct {
+	Items      []eventJSON `json:"items"`       // Mới nhất trước.
+	NextCursor *string     `json:"next_cursor"` // null khi đã tìm hết khoảng.
+	Complete   bool        `json:"complete"`    // false: hết giờ trước khi tìm hết.
+	SearchedTo string      `json:"searched_to"` // Đã tìm từ cận trên về tới giờ này.
+}
+
+// bodyTime đổi một cận của thân JSON; rỗng là không đặt. Trả false khi sai RFC 3339
+// hoặc lẻ dưới mili giây.
+func bodyTime(value string) (*timestamppb.Timestamp, bool) {
+	if value == "" {
+		return nil, true
+	}
+	t, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil || t.Nanosecond()%int(time.Millisecond) != 0 {
+		return nil, false
+	}
+	return timestamppb.New(t), true
 }
 
 // getEvent nhận ID từ tuyến đã khớp, trả chi tiết JSON chuẩn hoá từ RPC kèm các
@@ -141,15 +274,28 @@ func (g *gateway) getLastIngest(w http.ResponseWriter, r *http.Request, session 
 // readEvents xin ảnh chụp hoàn tất sau Check, rồi chuyển nguyên tập qua mTLS.
 // ctx mang ID từ Gateway; lỗi hoặc thiếu ảnh chụp dừng trước khi có dữ liệu.
 func (g *gateway) readEvents(ctx context.Context, req *es.ReadEventsRequest) (*es.ReadEventsResponse, error) {
-	if g.events == nil || g.admin == nil {
+	if g.events == nil {
+		return nil, status.Error(codes.Unavailable, "chưa cấu hình đường đọc sự kiện")
+	}
+	holds, err := g.uplinkHolds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req.Holds = holds // Ảnh chụp chỉ sống trong yêu cầu này, kể cả khi rỗng.
+	return g.events.ReadEvents(ctx, req)
+}
+
+// uplinkHolds lấy ảnh chụp phạm vi chặn cho đúng một lượt đọc kho. Lỗi khi chưa cấu
+// hình, không gọi được, ảnh chụp thiếu dấu hoàn tất hoặc quá trần.
+func (g *gateway) uplinkHolds(ctx context.Context) (*am.GetUplinkHoldsResponse, error) {
+	if g.admin == nil {
 		return nil, status.Error(codes.Unavailable, "chưa cấu hình đường đọc sự kiện")
 	}
 	holds, err := g.admin.GetUplinkHolds(ctx, &am.GetUplinkHoldsRequest{})
 	if err != nil || !holds.GetComplete() || len(holds.GetHolds()) > agents.MaxUplinkHolds {
 		return nil, status.Error(codes.Unavailable, "không xác nhận được phạm vi chặn")
 	}
-	req.Holds = holds // Ảnh chụp chỉ sống trong yêu cầu này, kể cả khi rỗng.
-	return g.events.ReadEvents(ctx, req)
+	return holds, nil
 }
 
 // eventFilters chuyển query thành bộ lọc RPC; tên lạ, trường lặp, giá trị
@@ -238,12 +384,18 @@ func eventTime(ts *timestamppb.Timestamp) string {
 func writeEventError(w http.ResponseWriter, id string, err error) {
 	code, reason := status.Code(err), rpcerr.Reason(err)
 	switch {
+	case code == codes.InvalidArgument && reason == events.QueryInvalidReason:
+		writeQueryError(w, id, err)
+	case code == codes.InvalidArgument && reason == events.TooManyGroupsReason:
+		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Trường này có hơn %d giá trị khác nhau. Hãy chọn trường ít giá trị hơn hoặc lọc thêm.", events.MaxGroupValues))
 	// Thông báo dựng từ hằng của eventsearchcontract, để đổi một giới hạn chỉ
 	// sửa một chỗ phía backend.
 	case code == codes.InvalidArgument && reason == events.PageLimitReason:
 		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Mỗi trang tối đa %d sự kiện.", events.MaxPage))
 	case code == codes.InvalidArgument && reason == events.RangeLimitReason:
-		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Khoảng tra cứu tối đa %d ngày.", int(events.MaxRange.Hours()/24)))
+		writeError(w, id, http.StatusBadRequest, reason, fmt.Sprintf("Khoảng tra cứu tối đa %d ngày. Hãy thu hẹp khoảng giờ.", int(events.MaxRange.Hours()/24)))
+	case code == codes.InvalidArgument && reason == events.EventNoProcessReason:
+		writeError(w, id, http.StatusBadRequest, reason, "Sự kiện này không gắn tiến trình nào nên không có cây tiến trình.")
 	case code == codes.InvalidArgument:
 		writeAuthError(w, id, auth.InvalidRequest)
 	case code == codes.NotFound:
@@ -253,8 +405,22 @@ func writeEventError(w http.ResponseWriter, id string, err error) {
 	case code == codes.ResourceExhausted && reason == events.GlobalLimitReason:
 		writeError(w, id, http.StatusTooManyRequests, reason, fmt.Sprintf("Hệ thống đã có %d lượt tra cứu đồng thời.", events.MaxGlobalQueries))
 	case code == codes.DeadlineExceeded:
-		writeError(w, id, http.StatusServiceUnavailable, events.TimeoutReason, fmt.Sprintf("Lượt tra cứu vượt quá %d giây.", int(events.QueryTimeout.Seconds())))
+		writeError(w, id, http.StatusServiceUnavailable, events.TimeoutReason, fmt.Sprintf("Lượt tra cứu vượt quá %d giây. Hãy thu hẹp khoảng giờ hoặc chọn thêm loại sự kiện.", int(events.QueryTimeout.Seconds())))
 	default:
 		writeAuthError(w, id, auth.Unavailable)
 	}
+}
+
+// writeQueryError trả 400 với chỗ sai của câu truy vấn lấy từ detail của lỗi.
+func writeQueryError(w http.ResponseWriter, id string, err error) {
+	problems := []queryProblemJSON{}
+	for _, detail := range status.Convert(err).Details() {
+		if p, ok := detail.(*es.QueryProblem); ok {
+			problems = append(problems, publicProblem(p))
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store") // Phản hồi lỗi gắn với một phiên.
+	writeJSON(w, http.StatusBadRequest, ruleErrorJSON{
+		Code: events.QueryInvalidReason, Message: "Câu truy vấn chưa dùng được.", RequestID: id, Problems: problems,
+	})
 }

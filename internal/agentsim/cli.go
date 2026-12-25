@@ -155,9 +155,9 @@ var commands = map[string]func(context.Context, cliEnv) error{
 //	         đăng ký nếu chưa, gửi một cảnh báo tại máy trên luồng ALERT và
 //	         ba bản ghi lịch sử bảo vệ trên luồng SCAN (RunProtection). Chạy
 //	         lại không gửi thêm số nào.
-//	certutil đăng ký nếu chưa, gửi ba lần chạy certutil -urlcache trong một lô
-//	         (RunCertutil), để thử luật mẫu của Detection engine. Mỗi lần chạy
-//	         là ba sự kiện mới.
+//	certutil đăng ký nếu chưa, gửi chuỗi explorer → Word → cmd và ba lần chạy
+//	         certutil -urlcache trong một lô (RunCertutil), để thử luật mẫu của
+//	         Detection engine và cây tiến trình. Mỗi lần chạy là sáu sự kiện mới.
 //	load-enroll
 //	         đăng ký các Agent của bài thử tải (LoadCLIConfig), mỗi Agent
 //	         một tệp agent-NNN.db trong EDR_AGENT_SIM_LOAD_DIR.

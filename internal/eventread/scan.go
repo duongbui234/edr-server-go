@@ -222,6 +222,27 @@ var faultCodes = []string{
 	"167", "168", "306", "427", // Câu quá sâu hoặc quá dài, mẫu so khớp không dịch được.
 }
 
+// Broken cho biết lỗi đọc kho mà đọc lại y như cũ vẫn gặp: kho từ chối câu đã dịch,
+// một phản hồi đã nhỏ nhất vẫn quá trần cỡ, hoặc kho trả một dòng hỏng. Bên chạy nền dùng nó để bỏ việc
+// thay vì thử lại mãi.
+func Broken(err error) bool {
+	if errors.Is(err, errTooLong) || errors.Is(err, errBadRow) {
+		return true
+	}
+	refused, ok := errors.AsType[*refusal](err)
+	return ok && slices.Contains(faultCodes, refused.code)
+}
+
+// tooBig cho biết lỗi do một câu đọc quá nhiều một lúc: phản hồi quá trần cỡ, hoặc câu
+// vượt trần bộ nhớ của chính nó. Cả kho hết bộ nhớ thì không tính.
+func tooBig(err error) bool {
+	if errors.Is(err, errTooLong) {
+		return true
+	}
+	refused, ok := errors.AsType[*refusal](err)
+	return ok && refused.perQuery
+}
+
 // scanFault đổi lỗi đọc kho thành loại mà vòng chạy cần phân biệt (LLD 06.16 mục 6.3).
 func scanFault(err error) error {
 	if errors.Is(err, ErrQueryTimeout) || errors.Is(err, errTooLong) {
@@ -254,10 +275,10 @@ const inReleased = `arrayExists(h -> h.1 = agent_id AND h.2 = toUInt8(stream) AN
 // carried là các cột của lần ghi đầu mà điều kiện luật, thực thể và kết quả dùng.
 // Cùng tên cột ở mọi bước, nên một điều kiện chạy được ở cả bước tìm ứng viên lẫn
 // bước áp lại.
-var carried = []string{
+var carried = append([]string{
 	"agent_id", "group_id", "hostname", "stream", "class_uid", "activity_id", "status_id", "severity_id",
 	"user_name", "src_ip", "time", "ingest_time", "expires_at", "raw",
-}
+}, searchColumns...) // Điều kiện luật và trường đếm được áp lại trên các cột này.
 
 // filterSQL dựng câu lọc cho cả lô và thêm tham số của nó vào params.
 //
@@ -365,7 +386,7 @@ var compactCutSQL = `, turns AS (
 ), sized AS (
     -- used: số byte phản hồi tính tới dòng này. Đo bằng chính cách kho viết JSON, nên
     -- đường dẫn đầy ký tự phải thoát không làm phản hồi dài hơn ước tính.
-    SELECT *, sum(length(toJSONString(tuple(host, entity, file_name, file_path, file_sha256, account, source_ip, destination_ip))) + ` + strconv.Itoa(compactRowOverhead) + `)
+    SELECT *, sum(length(toJSONString(tuple(host, entity, obs_file_name, obs_file_path, obs_file_sha256, obs_account, obs_source_ip, obs_destination_ip))) + ` + strconv.Itoa(compactRowOverhead) + `)
         OVER (PARTITION BY rule_no ORDER BY turn, time_ms DESC, event_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS used
     FROM shared
 )
@@ -377,7 +398,9 @@ FORMAT JSONEachRow`
 // observableSQL lấy các đối tượng của một sự kiện đã khớp. Mỗi lớp OCSF để tệp và
 // tài khoản ở một chỗ (LLD 06.16 mục 4.4); lớp không có thì cho chuỗi rỗng. Cắt theo
 // trần của bản tin ngay ở kho, để một đường dẫn dài bất thường không làm phản hồi
-// vượt giới hạn.
+// vượt giới hạn. Các bí danh mang tiền tố obs_ để không trùng tên cột của kho: trong
+// cùng một SELECT, bí danh che cột, nên bí danh file_path từng làm luật gộp theo
+// file.path gộp nhầm theo đường dẫn tiến trình.
 var observableSQL = func() string {
 	cut := func(expr string) string {
 		return fmt.Sprintf("leftUTF8(%s, %d)", expr, alertcontract.MaxObservableValue)
@@ -391,37 +414,37 @@ var observableSQL = func() string {
             class_uid = 1006, JSONExtractRaw(raw, 'job', 'file'),
             class_uid = 2004, JSONExtractRaw(raw, 'evidences', 1, 'file'),
             JSONExtractRaw(raw, 'file')) AS file,
-        ` + cut("JSONExtractString(file, 'name')") + ` AS file_name,
-        ` + cut("JSONExtractString(file, 'path')") + ` AS file_path,
-        ` + cut("JSONExtractString(arrayFirst(h -> JSONExtractInt(h, 'algorithm_id') = 3, JSONExtractArrayRaw(file, 'hashes')), 'value')") + ` AS file_sha256,
+        ` + cut("JSONExtractString(file, 'name')") + ` AS obs_file_name,
+        ` + cut("JSONExtractString(file, 'path')") + ` AS obs_file_path,
+        ` + cut("JSONExtractString(arrayFirst(h -> JSONExtractInt(h, 'algorithm_id') = 3, JSONExtractArrayRaw(file, 'hashes')), 'value')") + ` AS obs_file_sha256,
         ` + cut(`multiIf(
             class_uid = 1007, JSONExtractString(raw, 'process', 'user', 'name'),
             class_uid = 1006, JSONExtractString(raw, 'job', 'user', 'name'),
             class_uid = 201004, JSONExtractString(raw, 'win_service', 'service_start_name'),
-            ifNull(user_name, ''))`) + ` AS account,
-        ` + ip("src_ip") + ` AS source_ip,
-        ` + ip("toIPv6OrNull(JSONExtractString(raw, 'dst_endpoint', 'ip'))") + ` AS destination_ip`
+            ifNull(user_name, ''))`) + ` AS obs_account,
+        ` + ip("src_ip") + ` AS obs_source_ip,
+        ` + ip("toIPv6OrNull(JSONExtractString(raw, 'dst_endpoint', 'ip'))") + ` AS obs_destination_ip`
 }()
 
 // scanRow là một dòng kết quả của filterSQL.
 type scanRow struct {
-	RuleNo        int      `json:"rule_no"`        // Số thứ tự luật trong lô, từ 1.
-	EventID       string   `json:"event_id"`       // ID logic của sự kiện, dạng hex.
-	Agent         string   `json:"agent"`          // UUID bản cài gửi sự kiện.
-	Group         string   `json:"agent_group"`    // UUID nhóm lúc nhận, dùng để phân quyền.
-	Host          string   `json:"host"`           // Tên Máy do Agent tự khai.
-	TimeMS        int64    `json:"time_ms"`        // Giờ phát sinh theo đồng hồ của Máy, mili giây từ 1970.
-	ExpiresMS     int64    `json:"expires_ms"`     // Hạn lưu của sự kiện, mili giây từ 1970.
-	Severity      int      `json:"severity"`       // Mức độ OCSF của sự kiện.
-	Disposition   int      `json:"disposition"`    // Lớp bảo vệ trên máy đã làm gì, theo OCSF.
-	Entity        []string `json:"entity"`         // Từng phần của thực thể, đã chuẩn hoá.
-	FileName      string   `json:"file_name"`      // Tên tệp trong sự kiện; rỗng khi không có. Các trường đối tượng dưới đây cũng vậy.
-	FilePath      string   `json:"file_path"`      // Đường dẫn tệp.
-	FileSHA256    string   `json:"file_sha256"`    // Hash SHA-256 của tệp.
-	Account       string   `json:"account"`        // Tên tài khoản.
-	SourceIP      string   `json:"source_ip"`      // IP nguồn của kết nối.
-	DestinationIP string   `json:"destination_ip"` // IP đích của kết nối.
-	Total         int      `json:"total"`          // Số sự kiện luật này khớp, đếm tới limit + 1.
+	RuleNo        int      `json:"rule_no"`            // Số thứ tự luật trong lô, từ 1.
+	EventID       string   `json:"event_id"`           // ID logic của sự kiện, dạng hex.
+	Agent         string   `json:"agent"`              // UUID bản cài gửi sự kiện.
+	Group         string   `json:"agent_group"`        // UUID nhóm lúc nhận, dùng để phân quyền.
+	Host          string   `json:"host"`               // Tên Máy do Agent tự khai.
+	TimeMS        int64    `json:"time_ms"`            // Giờ phát sinh theo đồng hồ của Máy, mili giây từ 1970.
+	ExpiresMS     int64    `json:"expires_ms"`         // Hạn lưu của sự kiện, mili giây từ 1970.
+	Severity      int      `json:"severity"`           // Mức độ OCSF của sự kiện.
+	Disposition   int      `json:"disposition"`        // Lớp bảo vệ trên máy đã làm gì, theo OCSF.
+	Entity        []string `json:"entity"`             // Từng phần của thực thể, đã chuẩn hoá.
+	FileName      string   `json:"obs_file_name"`      // Tên tệp trong sự kiện; rỗng khi không có. Các trường đối tượng dưới đây cũng vậy.
+	FilePath      string   `json:"obs_file_path"`      // Đường dẫn tệp.
+	FileSHA256    string   `json:"obs_file_sha256"`    // Hash SHA-256 của tệp.
+	Account       string   `json:"obs_account"`        // Tên tài khoản.
+	SourceIP      string   `json:"obs_source_ip"`      // IP nguồn của kết nối.
+	DestinationIP string   `json:"obs_destination_ip"` // IP đích của kết nối.
+	Total         int      `json:"total"`              // Số sự kiện luật này khớp, đếm tới limit + 1.
 }
 
 // match đổi dòng kho thành Match. programs là số luật của lô. Trả lỗi khi dòng

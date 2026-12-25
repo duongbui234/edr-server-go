@@ -107,18 +107,31 @@ type parser struct {
 	depth      int       // Số tầng ngoặc và NOT đang mở.
 	conditions int       // Số phép so đã đọc.
 	problems   []Problem // Chỗ sai không cản việc đọc tiếp, như trường lạ.
+	search     bool      // Câu của trang Sự kiện: "where count" tuỳ chọn, N lớn hơn (LLD 9.9 mục 4).
 }
 
 // Parse phân tích một câu truy vấn và kiểm mọi trường, phép và giá trị trong đó.
 //
 // Trả *Error khi câu sai. Đọc tới chỗ sai văn phạm thì dừng, vì phần sau không còn
 // đoán được nghĩa; trường lạ và giá trị sai kiểu thì đọc tiếp để báo hết một lượt.
-func Parse(input string) (Query, error) {
+// Câu dài quá MaxRunes không được phân tích, để công phân tích có hạn.
+func Parse(input string) (Query, error) { return parse(input, false) }
+
+// ParseSearch phân tích câu của trang Sự kiện (LLD 9.9 mục 4): như Parse, nhưng
+// "stats count by <trường>" được đứng một mình để đếm mọi nhóm, và N của "where count"
+// tới 1.000.000.000. Lỗi như Parse.
+func ParseSearch(input string) (Query, error) { return parse(input, true) }
+
+// parse là thân chung của Parse và ParseSearch; search chọn ngữ pháp của trang Sự kiện.
+func parse(input string, search bool) (Query, error) {
+	if utf8.RuneCountInString(input) > MaxRunes {
+		return Query{}, &Error{[]Problem{{Code: CodeTooLong, Message: "truy vấn dài quá 8.192 ký tự"}}}
+	}
 	tokens, bad := scan(input)
 	if bad != nil {
 		return Query{}, &Error{[]Problem{*bad}}
 	}
-	p := &parser{tokens: tokens}
+	p := &parser{tokens: tokens, search: search}
 	if t := p.peek(); t.kind == end {
 		return Query{}, &Error{[]Problem{*t.problem(CodeQueryEmpty, "cần ít nhất một điều kiện")}}
 	}
@@ -145,8 +158,9 @@ func Parse(input string) (Query, error) {
 // Tham số bar là token của dấu | vừa đi qua, để báo đúng chỗ khi sau nó là lệnh
 // khác.
 //
-// Trả chỗ sai khi văn phạm hỏng hoặc N nằm ngoài 1 tới 500. Trường đếm lạ thì chỉ
-// ghi vào p.problems rồi đọc tiếp, như trường lạ ở phần điều kiện.
+// Trả chỗ sai khi văn phạm hỏng hoặc N nằm ngoài 1 tới trần (500 với luật, một tỷ với
+// trang Sự kiện). Trường đếm lạ thì chỉ ghi vào p.problems rồi đọc tiếp, như trường lạ
+// ở phần điều kiện.
 func (p *parser) countStage(bar token) (*countStage, *Problem) {
 	if t := p.take(); !t.keyword("stats") {
 		return nil, bar.problem(CodeStatsInvalid, `sau dấu | chỉ nhận "stats count by <trường> | where count > N"`)
@@ -162,6 +176,9 @@ func (p *parser) countStage(bar token) (*countStage, *Problem) {
 	}
 	if _, ok := fields[name.text]; !ok {
 		p.problems = append(p.problems, *name.problem(CodeFieldUnknown, `không có trường "`+name.text+`"`))
+	}
+	if p.search && p.peek().kind == end { // Trang Sự kiện đếm mọi nhóm.
+		return &countStage{by: name.text, at: bar.pos}, nil
 	}
 	// Dấu phẩy rơi vào đây: chỉ đếm theo một trường.
 	const after = `cần "| where count > N" ngay sau "stats count by <một trường>"`
@@ -179,13 +196,17 @@ func (p *parser) countStage(bar token) (*countStage, *Problem) {
 	}
 	value := p.take()
 	n, err := strconv.Atoi(value.text)
-	if value.kind != word || err != nil || n < 1 || n > maxThreshold {
-		return nil, value.problem(CodeThresholdInvalid, "N trong where count phải là số nguyên từ 1 tới "+strconv.Itoa(maxThreshold))
+	highest := maxThreshold
+	if p.search {
+		highest = maxSearchThreshold
+	}
+	if value.kind != word || err != nil || n < 1 || n > highest {
+		return nil, value.problem(CodeThresholdInvalid, "N trong where count phải là số nguyên từ 1 tới "+strconv.Itoa(highest))
 	}
 	if op.is(">=") {
 		n-- // Phần còn lại chỉ biết một phép: số sự kiện lớn hơn moreThan.
 	}
-	return &countStage{by: name.text, moreThan: n}, nil
+	return &countStage{by: name.text, moreThan: n, at: bar.pos}, nil
 }
 
 // peek trả token kế tiếp mà không đi qua nó. Token end không bao giờ bị đi qua.

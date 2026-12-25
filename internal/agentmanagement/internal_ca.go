@@ -72,6 +72,12 @@ func ProvisionInternalCA(caDir, outDir string, now time.Time) error {
 	if err := ca.ensureInternalCert(filepath.Join(outDir, mtls.DetectionEngine, mtls.ServerPairDir), mtls.DetectionEngine, x509.ExtKeyUsageServerAuth, now); err != nil {
 		return fmt.Errorf("cấp danh tính nhận lời gọi của %s: %w", mtls.DetectionEngine, err)
 	}
+	// Event Search ngược lại: gốc volume là cặp nhận, và worker xuất tệp tự gọi Agent
+	// Management lấy phạm vi bị chặn bằng cặp thứ hai này (LLD 9.9 mục 8.1). Lộ khoá
+	// nhận của nó không cho ai gọi được Agent Management.
+	if err := ca.ensureInternalCert(filepath.Join(outDir, mtls.EventSearch, mtls.ClientPairDir), mtls.EventSearch, x509.ExtKeyUsageClientAuth, now); err != nil {
+		return fmt.Errorf("cấp danh tính để gọi của %s: %w", mtls.EventSearch, err)
+	}
 	return nil
 }
 

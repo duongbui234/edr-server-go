@@ -1,16 +1,26 @@
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useMatch, useParams, useSearchParams } from "react-router";
+import { ApiError } from "../api";
 import { useAuth } from "../auth/auth-provider";
 import { FormAlert } from "../components/auth-form";
 import { DetailTable } from "../components/detail-table";
-import { Button } from "../components/ui/button";
+import { Button, buttonVariants } from "../components/ui/button";
 import {
-  eventClasses, eventDetailPath, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventListSchema, eventStatuses, slowIngest,
+  eventClasses, eventDetailPath, eventDetailSchema, eventErrorMessage, eventHostname, eventIDSchema, eventSearchSchema, eventStatuses,
+  processTreePath, ruleQueryFromSearch, searchBody, slowIngest,
   type EventItem,
 } from "../events/contracts";
+import { CountTable } from "../events/count-table";
+import { ExportDialog, useCanExport } from "../events/export-dialog";
 import { EventFilters } from "../events/filters";
+import { eventPID } from "../events/process-tree";
+import { ProcessTreeView } from "../events/process-tree-view";
+import { rangeSeconds, savedFilters, type SavedQuery } from "../events/saved";
+import { SavedQueries, SavedQueryDialog, useCanSaveQueries, type SavedAction } from "../events/saved-queries";
 import { machineTime } from "../machines/contracts";
+import { useSessionActivity } from "../auth/activity";
+import { useCanWriteRules } from "../rules/access";
 
 // Dùng chung nhãn và dữ liệu của một dòng logic cho bảng và trang mở theo ID.
 function eventFields(item: EventItem): [string, ReactNode][] {
@@ -26,66 +36,129 @@ function eventFields(item: EventItem): [string, ReactNode][] {
   ];
 }
 
-// Hủy truy vấn của bộ lọc đã rời. API giữ cận mặc định và mốc sắp xếp trong
-// cursor; chỉ chuyển cursor đã cấp cho đúng bộ lọc, không tự tính trang kế.
+// Hủy truy vấn của bộ lọc đã rời. API giữ cận mặc định và mốc đã tìm tới trong
+// cursor; chỉ chuyển cursor đã cấp cho đúng câu và bộ lọc, không tự tính trang kế.
 function EventList() {
   const { request } = useAuth();
+  const { signalActivity } = useSessionActivity();
+  const canWriteRules = useCanWriteRules();
+  const canSaveQueries = useCanSaveQueries();
+  const canExport = useCanExport();
+  const [exporting, setExporting] = useState<URLSearchParams | null>(null);
+  const [savedAction, setSavedAction] = useState<SavedAction | null>(null);
+  const [savedNotice, setSavedNotice] = useState("");
   const [params, setParams] = useSearchParams();
   const queryClient = useQueryClient();
   const filters = new URLSearchParams();
-  for (const key of ["agent_id", "class_uid", "time_basis", "from", "to"]) {
+  for (const key of ["q", "agent_id", "class_uid", "time_basis", "from", "to", "group_field"]) {
     const value = params.get(key);
     if (value) filters.set(key, value);
   }
+  // Giá trị nhóm rỗng khác với không có giá trị (nhóm thiếu trường), nên giữ cả khi rỗng.
+  const groupField = filters.get("group_field");
+  const groupValue = params.get("group_value");
+  if (groupField && groupValue !== null) filters.set("group_value", groupValue);
+  const table = new URLSearchParams(params); // Địa chỉ của bảng đếm khi đang xem một nhóm.
+  table.delete("group_field");
+  table.delete("group_value");
   const needsInstallation = params.has("machine_id") && !filters.has("agent_id");
   const queryKey = ["events", filters.toString()];
   const list = useInfiniteQuery({
     queryKey,
     enabled: !needsInstallation,
     initialPageParam: null as string | null,
-    queryFn: async ({ pageParam, signal }) => {
-      const query = new URLSearchParams(filters);
-      if (pageParam) query.set("cursor", pageParam);
-      return eventListSchema.parse(await request<unknown>(`/events${query.size ? `?${query}` : ""}`, { signal }));
-    },
-    getNextPageParam: (page) => page.next_cursor,
+    queryFn: async ({ pageParam, signal }) => eventSearchSchema.parse(
+      await request<unknown>("/events/search", { method: "POST", body: searchBody(filters, pageParam), signal })),
+    getNextPageParam: (data) => "page" in data ? data.page.next_cursor : null, // Bảng đếm không chia trang.
   });
-  const items = list.isError ? [] : list.data?.pages.flatMap((page) => page.items) ?? [];
+  // Tìm tiếp mà lỗi thì giữ các dòng đã có; lỗi của lần tìm đầu thì không hiện dòng nào.
+  const failed = list.isError && !list.isFetchNextPageError;
+  const pages = list.data?.pages.flatMap((data) => "page" in data ? [data.page] : []) ?? [];
+  const items = failed ? [] : pages.flatMap((page) => page.items);
+  const last = pages.at(-1);
+  const first = list.data?.pages[0];
+  const counts = first && "counts" in first ? first.counts : null;
+  const problems = list.error instanceof ApiError ? list.error.problems : [];
+  // Câu đang xem, đã ghép bộ lọc bản cài và loại: dùng cho Tạo luật và Lưu.
+  const mergedQuery = ruleQueryFromSearch(filters);
+
+  // Chỉ xuất được khi đang xem một danh sách: câu đếm và nhóm của bảng đếm có phần stats, không ra tệp.
+  const exportable = canExport && !failed && !counts && !groupField && !!last;
+
+  // Mở một truy vấn đã lưu là tìm ngay với câu và khoảng giờ của nó. Chỉ thao tác thật
+  // của người dùng mới gia hạn phiên.
+  function openSaved(saved: SavedQuery, trusted: boolean) {
+    setSavedNotice("");
+    signalActivity({ isTrusted: trusted });
+    setParams(savedFilters(saved, Date.now()));
+  }
 
   return <section aria-labelledby="page-heading" className="space-y-4">
-    <h1 id="page-heading" tabIndex={-1} className="page-title">Sự kiện</h1>
-    <EventFilters key={params.toString()} params={params} onApply={(next) => {
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h1 id="page-heading" tabIndex={-1} className="page-title">Sự kiện</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        {canExport && <Link className="text-sm text-primary underline" to="/events/exports">Tệp xuất</Link>}
+        {exportable && <Button variant="outline" onClick={() => setExporting(filters)}>Xuất</Button>}
+        {mergedQuery && !failed && <>
+          {canSaveQueries && <Button variant="outline" onClick={() => {
+            setSavedNotice("");
+            setSavedAction({
+              kind: "create", query: mergedQuery, range: rangeSeconds(filters, Date.now()),
+              basis: filters.get("time_basis") === "received" ? "received" : "event",
+            });
+          }}>Lưu</Button>}
+          {canWriteRules &&
+            <Link className={buttonVariants({ variant: "outline" })} to={`/rules/new?${new URLSearchParams({ query: mergedQuery })}`}>Tạo luật</Link>}
+        </>}
+      </div>
+    </div>
+    <ExportDialog params={exporting} onClose={() => setExporting(null)} />
+    <EventFilters key={params.toString()} params={params} problems={problems} onApply={(next) => {
       if (next.toString() === params.toString()) void queryClient.resetQueries({ queryKey });
       else setParams(next);
     }} />
+    <SavedQueries onOpen={openSaved} onAction={(action) => { setSavedNotice(""); setSavedAction(action); }} />
+    <SavedQueryDialog action={savedAction} onClose={() => setSavedAction(null)} onDone={setSavedNotice} />
+    <p role="status" className={savedNotice ? "text-sm text-primary" : "sr-only"}>{savedNotice}</p>
+    {groupField && <p className="flex flex-wrap items-center gap-2 text-sm">
+      <span>Đang xem nhóm <code>{groupField}</code>: {groupValue === null ? "không có trường này" : <code>{groupValue || "(rỗng)"}</code>}</span>
+      <Link className="text-primary underline" to={{ pathname: "/events", search: table.toString() }}>Về bảng đếm</Link>
+    </p>}
     {needsInstallation ? <p role="status">Chọn bản cài để tra cứu sự kiện của Máy.</p>
       : list.isPending ? <p role="status">Đang tải sự kiện…</p>
-        : list.isError ? <div className="space-y-2">
+        : !failed && counts ? <CountTable counts={counts} params={filters} />
+        : failed || !last ? <div className="space-y-2">
           <FormAlert>{eventErrorMessage(list.error)}</FormAlert>
           <Button variant="outline" onClick={() => void queryClient.resetQueries({ queryKey })}>Thử lại</Button>
         </div>
-          : items.length === 0 ? <p role="status">Không có sự kiện phù hợp.</p> : <>
-            <div role="region" aria-label="Danh sách sự kiện" tabIndex={0} className="overflow-auto rounded-lg border border-border bg-card">
-              <table className="w-full min-w-[60rem] text-left text-sm">
-                <caption className="sr-only">Danh sách sự kiện</caption>
-                <thead className="bg-muted text-muted-foreground">
-                  <tr>{[...eventFields(items[0]).map(([label]) => label), "ID sự kiện"].map((label) =>
-                    <th key={label} scope="col" className="px-3 py-3 text-xs font-semibold">{label}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => <tr key={item.event_id} className="border-t border-border align-top">
-                    {eventFields(item).map(([label, value]) => <td key={label} className="px-3 py-2.5">{value}</td>)}
-                    <td className="max-w-48 px-3 py-2.5 wrap-anywhere">
-                      <Link className="text-primary underline" to={eventDetailPath(item.event_id, item.time, params)}>
-                        <code>{item.event_id}</code>
-                      </Link>
-                    </td>
-                  </tr>)}
-                </tbody>
-              </table>
-            </div>
+          : <>
+            {items.length === 0 ? last.complete && <p role="status">Không có sự kiện phù hợp.</p>
+              : <div role="region" aria-label="Danh sách sự kiện" tabIndex={0} className="overflow-auto rounded-lg border border-border bg-card">
+                <table className="w-full min-w-[60rem] text-left text-sm">
+                  <caption className="sr-only">Danh sách sự kiện</caption>
+                  <thead className="bg-muted text-muted-foreground">
+                    <tr>{[...eventFields(items[0]).map(([label]) => label), "ID sự kiện"].map((label) =>
+                      <th key={label} scope="col" className="px-3 py-3 text-xs font-semibold">{label}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item) => <tr key={item.event_id} className="border-t border-border align-top">
+                      {eventFields(item).map(([label, value]) => <td key={label} className="px-3 py-2.5">{value}</td>)}
+                      <td className="max-w-48 px-3 py-2.5 wrap-anywhere">
+                        <Link className="text-primary underline" to={eventDetailPath(item.event_id, item.time, params)}>
+                          <code>{item.event_id}</code>
+                        </Link>
+                      </td>
+                    </tr>)}
+                  </tbody>
+                </table>
+              </div>}
+            {!last.complete && <p role="status">
+              {items.length === 0 && "Chưa thấy sự kiện phù hợp trong phần đã tìm. "}
+              Mới tìm tới {machineTime(last.searched_to)}. Chưa tìm phần cũ hơn.
+            </p>}
+            {list.isFetchNextPageError && <FormAlert>{eventErrorMessage(list.error)}</FormAlert>}
             {list.hasNextPage && <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-              {list.isFetchingNextPage ? "Đang tải…" : "Tải thêm"}
+              {list.isFetchingNextPage ? "Đang tải…" : last.complete ? "Tải thêm" : "Tìm tiếp"}
             </Button>}
           </>}
   </section>;
@@ -125,6 +198,10 @@ function EventDetail({ eventID }: { eventID: string }) {
             <dd className="mt-1 text-sm wrap-anywhere">{value}</dd>
           </div>)}
         </dl>
+        {eventPID(detail.data.class_uid, detail.data.ocsf) !== null &&
+          <Link className={buttonVariants({ variant: "outline" })} to={processTreePath(eventID, detail.data.time, filters)}>
+            Cây tiến trình
+          </Link>}
         <section aria-labelledby="event-rules" className="space-y-2">
           <h2 id="event-rules" className="text-base font-semibold">Luật đã khớp</h2>
           {detail.data.matched_rules === null ? <p className="text-sm">Chưa đọc được các luật đã khớp.</p>
@@ -150,8 +227,11 @@ function EventDetail({ eventID }: { eventID: string }) {
 // lượt gọi mặc định và đơn vị kiểm toán của API sự kiện.
 export function EventsPage() {
   const { eventID } = useParams();
+  const tree = useMatch("/events/:eventID/tree") !== null;
   const [client] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false } },
   }));
-  return <QueryClientProvider client={client}>{eventID ? <EventDetail eventID={eventID} /> : <EventList />}</QueryClientProvider>;
+  return <QueryClientProvider client={client}>
+    {!eventID ? <EventList /> : tree ? <ProcessTreeView eventID={eventID} /> : <EventDetail eventID={eventID} />}
+  </QueryClientProvider>;
 }

@@ -37,3 +37,48 @@ func TestCertutilRecordsAreOneFixedDownload(t *testing.T) {
 		last = at
 	}
 }
+
+// Chuỗi cha của certutil (LLD 9.9 mục 9) là explorer → Word → cmd, đều ra đời trước lần
+// chạy certutil đầu, nối nhau đúng PID và giờ tạo của cha, và không dòng lệnh nào khiến luật
+// certutil khớp thêm.
+func TestCertutilParentsLeadToCertutil(t *testing.T) {
+	t.Parallel()
+	parents, err := agentsim.CertutilParentRecords()
+	require.NoError(t, err)
+	attempts, err := agentsim.CertutilRecords()
+	require.NoError(t, err)
+
+	decode := func(raw []byte) (*uplinkv1.ProcessActivityV1, time.Time) {
+		var item uplinkv1.TelemetryItemV1
+		require.NoError(t, proto.Unmarshal(raw, &item))
+		return item.GetProcess(), time.UnixMilli(item.GetEventTimeUnixMs())
+	}
+	first, firstAt := decode(attempts[0])
+
+	var names []string
+	var pid uint32
+	var created int64
+	var last time.Time
+	for i, raw := range parents {
+		process, at := decode(raw)
+		require.Equal(t, uplinkv1.ProcessActivityV1_OPERATION_LAUNCH, process.GetOperation())
+		if i > 0 {
+			require.Equal(t, pid, process.GetParentPid(), "con ghi đúng PID cha")
+		}
+		// Cha của explorer.exe không được gửi nên không có giờ tạo; các tầng dưới ghi đúng giờ
+		// tạo của cha, để cây tiến trình nối chắc chắn.
+		require.Equal(t, created, process.GetParentCreatedTimeUnixMs())
+		require.True(t, at.After(last) && at.Before(firstAt), "cha ra đời trước con")
+		require.Equal(t, at.UnixMilli(), process.GetCreatedTimeUnixMs())
+		require.NotContains(t, strings.ToLower(process.GetCmdLine()), "certutil")
+		path := process.GetImage().GetPath()
+		names = append(names, strings.ToLower(path[strings.LastIndex(path, `\`)+1:]))
+		pid, created, last = process.GetPid(), process.GetCreatedTimeUnixMs(), at
+	}
+	require.Equal(t, []string{"explorer.exe", "winword.exe", "cmd.exe"}, names)
+	require.Equal(t, pid, first.GetParentPid(), "certutil do cmd.exe cuối chuỗi chạy")
+	for _, raw := range attempts {
+		process, _ := decode(raw)
+		require.Equal(t, created, process.GetParentCreatedTimeUnixMs())
+	}
+}
