@@ -11,8 +11,5 @@
 - [ ] Chốt điểm (c) ở mục Further Notes của spec: bản kê lớn hơn trần của một bản ghi thì chia thế nào, và mất một phần thì xử lý ra sao.
 - [ ] Nêu rõ thứ tự ưu tiên giữa loại trừ quét, ngoại lệ tệp và chặn ứng dụng.
 - [ ] Chốt tên các quyền về tệp cách ly đang là đề xuất ở [06.23](../../../docs/06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md) mục 1.2.
-- [ ] LLD cần container, topic hay luồng khác [04.3](../../../docs/03-kien-truc-backend.md) thì 04.3 sửa trước, kèm ADR nếu quyết định khó đảo ngược.
-- [ ] SQL và Protobuf trong bản nháp đã chạy thử; phần đã chạy và chưa chạy ghi trong LLD.
-- [ ] Có mục kiểm thử, thứ tự triển khai, đường lùi, việc xảy ra khi khôi phục PostgreSQL, và bảng Việc còn mở. [README của LLD](../../../docs/06-thiet-ke-chi-tiet/README.md) có dòng cho LLD này.
-- [ ] Một agent độc lập đã review bản nháp; điểm nêu ra được sửa hoặc ghi lý do.
+- [ ] Đạt mọi điều kiện "Xong khi" ở bước 1–5 của [hướng dẫn viết LLD](../../../docs/agents/lld-guide.md).
 - [ ] Người dùng đã duyệt. Ticket 27–33 sửa lại nếu LLD đổi yêu cầu.

@@ -74,6 +74,10 @@ The `edr-vector` image copies a patched Vector binary from the package `ghcr.io/
 
 Khi người dùng yêu cầu giải thích một đoạn code, một hàm hay cả một luồng, giảng theo `docs/agents/code-walkthrough.md`.
 
+## Viết LLD
+
+Trước khi viết, sửa hay review một LLD trong `docs/06-thiet-ke-chi-tiet/`, đọc `docs/agents/lld-guide.md`: các bước tới lúc người dùng duyệt, khuôn các mục và câu hỏi soát lỗi.
+
 ## Hoàn thành một phase
 
 Trước khi báo hoàn thành một phase, tạo hoặc cập nhật bản tóm tắt và hướng dẫn đọc `docs/phase/NN-ten-phase.md` và thêm liên kết vào `README.md`, theo `docs/agents/phase-guide.md`.

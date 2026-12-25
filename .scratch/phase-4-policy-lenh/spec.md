@@ -176,6 +176,7 @@ Phase 4 giao theo bốn đợt, mỗi đợt dùng được ngay (Q33):
 - Agent ghi ID lệnh xuống đĩa rồi mới xác nhận và chạy. Nhận lại ID đã có thì chỉ báo lại trạng thái. Lệnh đang chạy dở lúc khởi động lại thì báo Bị gián đoạn.
 - Mỗi bản cài có tối đa một lệnh quét chưa kết thúc. Tạo thêm thì server trả lệnh đang có (Q12). Lệnh ở Không rõ kết quả không chặn lệnh mới.
 - Một yêu cầu tối đa 100 Máy. Kết quả trả về theo từng Máy: đã tạo, đã có lệnh, chưa hỗ trợ, ngoài phạm vi (Q13, Q29).
+- Lệnh tạo từ một cảnh báo ghi lại cảnh báo đó, để từ lệnh mở ngược về được. **Đã chốt** (người dùng, 25/12/2026).
 - Agent kết thúc vòng đời hoặc bị thu hồi thì lệnh ở Chờ gửi tự huỷ trong cùng giao dịch. Chuyển nhóm không đụng tới lệnh.
 - Báo cáo quét mang nguồn (lệnh hay lịch) và mã lệnh nếu có. Kết quả lệnh và báo cáo quét đi trên hai topic nên có thể tới theo thứ tự bất kỳ; Agent Management ghép theo mã lần quét.
 
@@ -185,6 +186,7 @@ Phase 4 giao theo bốn đợt, mỗi đợt dùng được ngay (Q33):
 - Policy gồm ba mục độc lập: lịch quét, loại trừ quét, chặn ứng dụng. Mỗi nhóm chỉ lưu phần của mình.
 - **Policy đích** tính từ nhóm gốc xuống nhóm của Máy: lịch quét lấy giá trị của nhóm gần Máy nhất; hai danh sách thì cộng dồn. Gặp mục đã khoá thì các nhóm bên dưới không đóng góp vào mục đó (Q15).
 - Khoá một mục xoá giá trị riêng của nhóm bên dưới trong cùng giao dịch, và tạo phiên bản mới cho các nhóm bị xoá (Q16).
+- Nhóm con đặt được "không quét" cho mục lịch quét, khác với chưa đặt gì là kế thừa nhóm cha. **Đã chốt** (người dùng, 25/12/2026).
 - Lưu là áp dụng. Yêu cầu lưu mang số phiên bản đang xem; số cũ bị từ chối. Quay về bản cũ tạo phiên bản mới (Q14).
 - Phép tính số nhóm và số Máy bị ảnh hưởng dùng chung cho lưu, khoá, dời nhóm và chuyển Máy.
 - Agent báo phiên bản đang áp và lỗi theo từng mục. Trạng thái áp dụng suy từ so sánh policy đích với policy đã áp dụng (Q18).
@@ -204,7 +206,7 @@ Phase 4 giao theo bốn đợt, mỗi đợt dùng được ngay (Q33):
 
 - Huỷ đăng ký theo ADR 0015: đổi trạng thái, thu hồi chứng chỉ, huỷ lệnh chờ, kiểm toán và dòng outbox trong một giao dịch. Kiểm toán không ghi được thì không huỷ (Q22).
 - Mã gỡ theo ADR 0016. Server lưu giờ cấp, hạn, người cấp và lý do, không lưu mã. Bí mật và mã không vào log.
-- Cấp lại bí mật tăng phiên bản bí mật và đi lại đúng đường của ADR 0006. Chưa có xác nhận của Agent thì chưa lấy được mã theo bí mật mới.
+- Cấp lại bí mật tăng phiên bản bí mật và đi lại đúng đường của ADR 0006. Chưa có xác nhận của Agent thì chưa lấy được mã theo bí mật mới. Agent xác nhận rồi thì mã cũ hết dùng được, dù còn hạn. **Đã chốt** (người dùng, 25/12/2026).
 - Sự kiện gỡ là một loại bản ghi mới trên luồng SCAN. Không có mã nào còn hạn vào lúc server nhận thì sinh cảnh báo mức Cao (Q30).
 - Cảnh báo mới dùng khuôn bản tin chung của 06.19 và đi qua outbox.
 
