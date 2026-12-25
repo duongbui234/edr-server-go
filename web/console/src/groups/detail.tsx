@@ -43,7 +43,8 @@ function CountLink({ groupID, state, count, context }: { groupID: string; state:
 // - onCreate:  mở hộp tạo nhóm con; trang giữ hộp, vì cây trống cũng có nút tạo.
 // - onRefresh: đọc lại cây và policy.
 // - onSaved:   vừa đổi policy; đọc lại và hỏi nhanh hơn một lúc.
-export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, onCreate, onRefresh, onSaved }: {
+// - onEditing: như ScheduleSection.
+export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, onCreate, onRefresh, onSaved, onEditing }: {
   row: TreeRow;
   rows: TreeRow[];
   canEdit: boolean;
@@ -53,6 +54,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
   onCreate: () => void;
   onRefresh: () => Promise<void>;
   onSaved: () => Promise<void>;
+  onEditing: (editing: boolean) => void;
 }) {
   const { node, machines, policy: counts } = row;
   const navigate = useNavigate();
@@ -117,7 +119,7 @@ export function GroupDetail({ row, rows, canEdit, headingID, notice, onNotice, o
     </div>}
     {!shown && !policy.isError && <p role="status">Đang tải lịch quét…</p>}
     {shown && <>
-      <ScheduleSection groupID={node.group_id} name={node.name} policy={shown} canEdit={canEdit} onReload={reload} onSaved={onSaved} />
+      <ScheduleSection groupID={node.group_id} name={node.name} policy={shown} canEdit={canEdit} onReload={reload} onSaved={onSaved} onEditing={onEditing} />
       <PolicyHistory groupID={node.group_id} policy={shown} canEdit={canEdit} onReload={reload} onSaved={onSaved} />
     </>}
 

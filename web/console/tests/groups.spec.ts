@@ -250,6 +250,34 @@ test("nhóm gốc không có Kế thừa nhóm cha, và không đổi tên, dờ
   for (const name of ["Đổi tên", "Dời", "Xoá"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
 });
 
+test("đang sửa dở lịch mà bấm sang nhóm khác thì hỏi trước; chưa sửa gì thì đi luôn", async ({ page }) => {
+  await open(page);
+  await page.goto("/groups/" + accounting);
+  await tree(page).getByRole("link", { name: "Nhân sự", exact: true }).click(); // Chưa sửa gì.
+  await expect(page).toHaveURL("/groups/" + people);
+  await tree(page).getByRole("link", { name: "Kế toán", exact: true }).click();
+
+  const time = schedule(page).getByLabel("Giờ quét");
+  await time.fill("08:15");
+  const ask = page.getByRole("dialog", { name: "Bỏ phần lịch đang sửa?" });
+  await tree(page).getByRole("link", { name: "Nhân sự", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(ask).toContainText("Lịch quét của Kế toán chưa được lưu.");
+  await ask.getByRole("button", { name: "Ở lại" }).click();
+  await expect(page).toHaveURL("/groups/" + accounting);
+  await expect(time).toHaveValue("08:15");
+
+  await tree(page).getByRole("link", { name: "Nhân sự", exact: true }).click();
+  await expect(ask).toBeVisible();
+  await page.keyboard.press("Escape"); // Escape cũng là ở lại.
+  await expect(ask).toHaveCount(0);
+  await expect(time).toHaveValue("08:15");
+  await tree(page).getByRole("link", { name: "Nhân sự", exact: true }).click();
+  await ask.getByRole("button", { name: "Bỏ và đi tiếp" }).click();
+  await expect(page).toHaveURL("/groups/" + people);
+  await expect(page.getByRole("heading", { name: "Nhân sự" })).toBeFocused();
+});
+
 test("lịch riêng thiếu ngày hoặc giờ thì báo ở đúng ô và chưa gửi gì", async ({ page }) => {
   const server = await open(page);
   await page.goto("/groups/" + accounting);

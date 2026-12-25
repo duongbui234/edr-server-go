@@ -23,13 +23,15 @@ const radioClass = "flex min-h-8 cursor-pointer items-center gap-2 text-sm";
 // - canEdit:   người xem sửa được policy.
 // - onReload:  đọc lại policy, trả bản mới nhất có được.
 // - onSaved:   đã lưu; trang đọc lại cây và policy. Promise xong khi đã có dữ liệu mới.
-export function ScheduleSection({ groupID, name, policy, canEdit, onReload, onSaved }: {
+// - onEditing: phần đang nhập khác bản đã lưu hay không, để trang hỏi trước khi rời nhóm. Phải là hàm ổn định.
+export function ScheduleSection({ groupID, name, policy, canEdit, onReload, onSaved, onEditing }: {
   groupID: string;
   name: string;
   policy: GroupPolicy;
   canEdit: boolean;
   onReload: () => Promise<GroupPolicy | undefined>;
   onSaved: () => Promise<void>;
+  onEditing: (editing: boolean) => void;
 }) {
   const titleID = useId();
   const lockID = useId();
@@ -44,7 +46,7 @@ export function ScheduleSection({ groupID, name, policy, canEdit, onReload, onSa
         : "Nhóm này chưa từng đặt gì riêng."}</p>
     </div>
     {canEdit && <ScheduleForm groupID={groupID} name={name} policy={policy} lockID={isLockedAbove(policy, groupID) ? lockID : undefined}
-      onReload={onReload} onSaved={onSaved} />}
+      onReload={onReload} onSaved={onSaved} onEditing={onEditing} />}
   </section>;
 }
 
@@ -53,13 +55,14 @@ export function ScheduleSection({ groupID, name, policy, canEdit, onReload, onSa
 // phần đang nhập và hỏi.
 //
 // - lockID: id của câu nói nhóm nào đang khoá, khi nhóm phía trên khoá lịch quét; vắng thì sửa được.
-function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved }: {
+function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved, onEditing }: {
   groupID: string;
   name: string;
   policy: GroupPolicy;
   lockID?: string;
   onReload: () => Promise<GroupPolicy | undefined>;
   onSaved: () => Promise<void>;
+  onEditing: (editing: boolean) => void;
 }) {
   const { request } = useAuth();
   const [base, setBase] = useState(policy);
@@ -73,6 +76,10 @@ function ScheduleForm({ groupID, name, policy, lockID, onReload, onSaved }: {
   const setting = formSetting(values);
   const changed = !sameSetting(setting, base.scan_schedule);
   const newer = policy.version !== base.version;
+  useEffect(() => {
+    onEditing(changed);
+    return () => onEditing(false); // Biểu mẫu rời trang thì không còn gì để mất.
+  }, [changed, onEditing]);
   const adopt = newer && (!changed || sameSetting(setting, policy.scan_schedule));
   const conflicted = refusal instanceof ApiError && refusal.code === "POLICY_VERSION_CONFLICT";
   const isRoot = groupID === rootGroupID;

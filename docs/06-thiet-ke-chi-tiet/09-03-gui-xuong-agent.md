@@ -2004,6 +2004,7 @@ Người không có quyền sửa thấy cùng nội dung nhưng không có nút
 - Nhóm phía trên đang khoá thì phần sửa tắt, ghi "Toàn tổ chức đang khoá lịch quét".
 - **Lưu** mở hộp xác nhận: "2 nhóm, 42 Máy sẽ đổi lịch. 3 Máy có Agent chưa hỗ trợ nên không đổi." Có nhóm mất giá trị thì liệt kê từng nhóm kèm lịch sẽ mất. Dời nhóm và quay về bản cũ dùng cùng hộp này.
 - Có người vừa lưu: "`lan` vừa lưu phiên bản 4 lúc 14:32. Thay đổi của bạn chưa được lưu." Phần đang nhập còn nguyên, kèm nút **Xem bản mới**; bấm nút này thì bản mới thay phần đang nhập. Danh sách mất giá trị vừa đổi thì hộp xác nhận hiện danh sách mới và hỏi lại.
+- Đang sửa dở lịch mà bấm sang nhóm khác hoặc trang Máy thì hỏi trước: **Ở lại** hay **Bỏ và đi tiếp**.
 - **Lịch sử**: phiên bản, người, giờ, lý do ("Quay về bản 2", "Bị xoá vì Toàn tổ chức khoá"). Mở một dòng thì thấy lịch trước và sau, kèm nút **Quay về bản này**.
 - Phần **Tình trạng áp dụng** của nhóm đang chọn có số Máy ở từng trạng thái, gồm nhóm con; mỗi số dẫn sang trang Máy như ở cây.
 - Xoá nhóm chưa trống: "Còn 4 Máy, 1 nhóm con và 2 token còn hiệu lực", mỗi phần có liên kết tới chỗ xử lý.
