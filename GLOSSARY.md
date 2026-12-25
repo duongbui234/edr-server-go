@@ -38,7 +38,7 @@ Cho biết **Agent** đang chờ phiên đầu tiên, đang kết nối (online)
 Cho biết bản cài **Agent** đang hoạt động, mất liên lạc lâu, đã huỷ đăng ký, đã gỡ hay đã bị thay thế. Một **Agent** đang hoạt động có thể tạm thời offline.
 
 **Mã gỡ**
-Mã có thời hạn mà người quản trị tại **Máy** nhập để được phép gỡ một bản cài **Agent** cụ thể.
+Mã mang sẵn giờ hết hạn mà người quản trị tại **Máy** nhập để được phép gỡ một bản cài **Agent** cụ thể. Cấp mã mới không làm mã cũ còn hạn mất hiệu lực.
 
 **Bí mật mã gỡ**
 Bí mật riêng của từng **Agent** mà EDR Server dùng để tạo **mã gỡ** và **Agent** dùng để kiểm tra mã đó.
@@ -169,8 +169,56 @@ Bằng chứng về một thao tác: ai làm, làm gì, lên đối tượng nà
 **Mốc đầy đủ**
 Thời điểm mà mọi **bản ghi kiểm toán** ghi trước đó đã rời nơi ghi để vào **kho gom kiểm toán**. Không thấy bản ghi sau mốc này chưa có nghĩa là không có.
 
+**Nhóm Máy**
+Nơi xếp các **Máy** dùng chung **policy**. Các nhóm tạo thành một cây có một **nhóm gốc**; mỗi **Máy** thuộc đúng một nhóm.
+
+**Nhóm gốc**
+**Nhóm Máy** trên cùng của cây, tên là "Toàn tổ chức". Mọi nhóm khác đều nằm dưới nó; nhóm này không xoá và không dời được.
+
+**Policy**
+Cấu hình bảo vệ gắn với một **nhóm Máy**, gồm lịch quét, **loại trừ quét** và **chặn ứng dụng**. Nhóm con kế thừa lịch quét nếu không **ghi đè**; hai danh sách còn lại thì cộng dồn từ nhóm cha xuống.
+
+**Ghi đè**
+Giá trị mà một **nhóm Máy** tự đặt thay cho giá trị kế thừa từ nhóm cha. Chỉ áp dụng cho giá trị đơn như lịch quét; với danh sách, nhóm con chỉ thêm được mục.
+
+**Khoá trường**
+Việc một **nhóm Máy** giữ cố định một phần **policy**, để các nhóm bên dưới không **ghi đè** hay thêm mục được. Giá trị riêng mà nhóm bên dưới đã đặt sẽ bị xoá.
+
+**Loại trừ quét**
+Tệp hoặc thư mục mà **Agent** được bỏ qua khi quét, khai trong **policy**. Khác với **loại trừ**, vốn áp dụng cho **IoC** ở phía server.
+
+**Chặn ứng dụng**
+Phần **policy** nêu những chương trình **Agent** không cho chạy trên **Máy**.
+
 **Policy đích**
-Chính sách có hiệu lực mà server tính cho **agent**, dựa trên cấu hình và quy tắc kế thừa của nhóm máy.
+**Policy** mà server tính ra cho một **Agent** từ **nhóm Máy** của nó và các nhóm phía trên, sau khi áp kế thừa, **ghi đè** và **khoá trường**.
 
 **Policy đã áp dụng**
-Chính sách mà **agent** báo đang dùng. So sánh với **policy đích** cho biết agent đã đồng bộ, còn lệch hay gặp lỗi áp dụng.
+**Policy** mà **Agent** báo đang dùng. So sánh với **policy đích** cho biết **Agent** đã đồng bộ, còn lệch hay gặp lỗi áp dụng.
+
+**Lệnh**
+Yêu cầu làm một việc một lần mà người dùng gửi xuống một **Agent**: **quét Máy**, hoặc khôi phục **tệp cách ly**. Lệnh có thời hạn; quá hạn mà **Agent** chưa nhận thì không chạy nữa. Nhận lại cùng một lệnh không làm việc đó chạy lần hai.
+
+**Quét Máy**
+Việc **Agent** kiểm các tệp trên **Máy** để tìm mã độc, theo **lệnh** hoặc theo lịch trong **policy**. Có quét nhanh (các chỗ mã độc hay nằm) và quét toàn bộ. Khác với việc **luật phát hiện** đọc **sự kiện** đã lưu ở server, và khác với **quét bù**.
+
+**Lịch bị lỡ**
+Lần **quét Máy** theo lịch không chạy được vì **Máy** đang tắt. **Agent** chạy một lần khi **Máy** bật lại, dù đã lỡ bao nhiêu lần. Không gọi là **quét bù**.
+
+**Bị gián đoạn**
+Kết quả của một **lệnh** đang chạy dở thì **Máy** hoặc **Agent** dừng. Lệnh không tự chạy lại.
+
+**Không rõ kết quả**
+Tình trạng của một **lệnh** mà **Agent** đã nhận nhưng im lặng quá lâu. Khác với hết hạn, là khi **Agent** chưa hề nhận. Kết quả tới muộn vẫn được ghi nhận.
+
+**Tệp cách ly**
+Tệp mà **Agent** đã chuyển khỏi chỗ cũ vào khu riêng trên **Máy** để không chạy được. Tệp nằm trên **Máy**, EDR Server chỉ biết thông tin về nó.
+
+**Bản kê cách ly**
+Danh sách đầy đủ các **tệp cách ly** đang có trên **Máy**, do **Agent** gửi định kỳ để EDR Server sửa lại những chỗ đã bỏ sót.
+
+**Ngoại lệ tệp**
+Quyết định rằng một nội dung tệp cụ thể được phép tồn tại trên một **Máy**, sinh ra khi khôi phục **tệp cách ly**. Hẹp hơn **loại trừ quét**, vốn áp dụng cho cả **nhóm Máy**. Giữ nguyên khi **Máy** chuyển nhóm, mất khi cài lại **Agent**. Không cho phép chạy một tệp đang bị **chặn ứng dụng**.
+
+**Huỷ đăng ký**
+Quyết định của Administrator chấm dứt việc quản lý một **Agent**. Có hiệu lực ngay ở EDR Server, kể cả khi **Agent** đang offline. Phần mềm **Agent** vẫn còn trên **Máy** cho tới khi được gỡ. Dùng khi ngừng quản lý **Máy**; nghi lộ khoá riêng thì dùng **thu hồi chứng chỉ khẩn cấp**.

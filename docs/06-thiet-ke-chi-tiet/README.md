@@ -53,6 +53,8 @@ Các LLD này chi tiết hoá [trang kiến trúc backend](../03-kien-truc-backe
 **Thay đổi 24/12/2026** Thêm [LLD 9.9](09-09-tra-cuu-nang-cao.md) và [06.17](17-ioc.md) cho Đợt 5 và Đợt 6 của Phase 3. **Đã chốt** (người dùng, 24/12/2026): duyệt cả hai. Sửa theo: danh mục, kiểm tra bản nháp. Chưa sửa theo: các tài liệu ở LLD 9.9 mục 14 và 06.17 mục 12, sửa ở ticket đầu của mỗi đợt.
 **Thay đổi 25/12/2026** Đóng Phase 3 (ticket 44): trạng thái của LLD 9.9 và 06.17 theo mã đã có. Sửa theo: danh mục tính năng, kiểm tra bản nháp, 06.17. Chưa sửa theo: không có.
 
+**Thay đổi 25/12/2026** **Đã chốt** (người dùng, 25/12/2026): người dùng duyệt LLD từng đợt của Phase 4 trước khi viết mã (Q9 ở [kế hoạch triển khai](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-4)). Sửa theo: đoạn về cách duyệt LLD. Chưa sửa theo: danh mục tính năng, thêm dòng khi có LLD của Đợt 1.
+
 ## Phạm vi duyệt Phase 2
 
 Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim v0.13 (v0.12: Vector #24543 ở mục 9.1; v0.13: DLQ và lùi offset ở mục 12.1). Techlead duyệt phần thay đổi dưới đây trước khi viết mã. **Đã duyệt** (Techlead, theo người dùng, 20/12/2026). Phần Phase 1 đã duyệt vẫn áp dụng cho đăng ký, cấp chứng chỉ và quản trị.
@@ -85,7 +87,7 @@ Bộ LLD được duyệt theo 04.3 v0.11. Sau đó 06.1, 06.4 và LLD 9.1 ghim 
 
 04.3 còn dẫn **06.20** cho chữ ký mã độc và **06.21** cho nâng cấp agent. Dùng tiếp các mã này khi viết từng luồng. Mã của những tài liệu còn lại lấy từ danh mục 06 khi có bản gốc.
 
-Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai; riêng Phase 3 do người dùng duyệt (22/12/2026). Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. 04.3, mục 17–18
+Dev viết LLD và nêu các quyết định còn mở. Techlead duyệt trước khi bắt đầu triển khai; riêng Phase 3 (22/12/2026) và Phase 4 (25/12/2026) do người dùng duyệt. Nếu một lựa chọn đòi hỏi đổi trách nhiệm container, topic hoặc luồng đã quy định, ghi đề xuất thay đổi HLD để duyệt trước khi cập nhật LLD. Bằng chứng từ agent giả lập và bằng chứng tích hợp agent thật được lưu với môi trường tương ứng. 04.3, mục 17–18
 
 ## Kiểm tra bản nháp
 

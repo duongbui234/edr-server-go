@@ -80,7 +80,7 @@ Trước khi báo hoàn thành một phase, tạo hoặc cập nhật bản tóm
 
 ## Commits and Pull Requests
 
-Work is trunk-based: one ticket per branch and PR, merged to `main` when CI is green. Phase 3 groups its tickets by batch ("đợt") instead: each ticket branch merges into the integration branch `phase3/dot-N` once `make check-fast` and the tests of the area it touches pass, without waiting for CI. CI runs in the background on that branch's draft PR, and the owner reviews the PR at the end of the batch before it merges to `main`. Prefer a short commit subject that names the affected document and change, such as `Clarify agent enrollment`. In a pull request, list the affected sections, link the related issue or decision when available, and include screenshots for visual changes.
+Work is trunk-based: one ticket per branch and PR, merged to `main` when CI is green. Phases 3 and 4 group their tickets by batch ("đợt") instead: each ticket branch merges into the integration branch `phase<P>/dot-N` once `make check-fast` and the tests of the area it touches pass, without waiting for CI. CI runs in the background on that branch's draft PR, and the owner reviews the PR at the end of the batch before it merges to `main`. Prefer a short commit subject that names the affected document and change, such as `Clarify agent enrollment`. In a pull request, list the affected sections, link the related issue or decision when available, and include screenshots for visual changes.
 
 ## Agent skills
 
