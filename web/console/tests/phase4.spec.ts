@@ -151,7 +151,7 @@ test("Phase 4 · Quét từ trang Máy, nhiều Máy, từ cảnh báo, huỷ l�
     await openMachine(readerPage, "KT-41");
     await expect(panel(readerPage, "KT-41").getByRole("list", { name: "Lịch sử lệnh" }).getByRole("listitem")).toHaveCount(3);
     await expect(readerPage.getByRole("button", { name: "Quét ngay" })).toHaveCount(0);
-    await expect(readerPage.getByRole("checkbox")).toHaveCount(0);
+    await expect(readerPage.getByRole("checkbox", { name: /^Chọn/ })).toHaveCount(0); // Không có Máy nào để đánh dấu.
     await readerPage.goto(alertPath);
     await expect(readerPage.getByRole("group", { name: "Bảng các bản cài" })).toBeVisible();
     await expect(readerPage.getByRole("button", { name: "Quét ngay" })).toHaveCount(0);
@@ -245,7 +245,7 @@ test("Phase 4 · Nhóm: lịch kế thừa, khoá, quay về, chuyển Máy, hai
     // Lịch đặt ở nhóm cha tới được Máy của nhóm con; Agent bản cũ hiện là chưa hỗ trợ.
     await openGroup(page, accounting);
     await tabTo(page, page.getByRole("radio", { name: "Kế thừa nhóm cha" }));
-    await page.keyboard.press("ArrowDown");
+    for (let press = 0; press < 2; press++) await page.keyboard.press("ArrowDown"); // Qua "Không quét theo lịch".
     await expect(page.getByRole("radio", { name: "Đặt lịch riêng" })).toBeChecked();
     for (const name of ["Thứ Bảy", "Chủ nhật"]) await page.getByRole("checkbox", { name }).check();
     await page.getByLabel("Giờ quét").fill("12:30");
