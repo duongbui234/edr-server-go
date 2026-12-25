@@ -1,4 +1,4 @@
-// Hợp đồng của cây nhóm và policy (LLD 9.3 mục 23.3). Dùng chung cho trang Nhóm, ô chọn nhóm và trang Máy.
+// Hợp đồng của cây nhóm và policy (LLD 9.3 mục 23.3, LLD 9.4 mục 8.4). Dùng chung cho trang Nhóm, ô chọn nhóm và trang Máy.
 import { z } from "zod";
 
 const time = z.iso.datetime({ offset: true });
@@ -34,7 +34,7 @@ const groupNodeSchema = z.object({
   created_at: time,
   machines: count, // Máy nằm thẳng trong nhóm, chưa tính nhóm con.
   policy: policyCountsSchema,
-  has_own_policy: z.boolean(), // Có giá trị riêng hoặc đang khoá.
+  has_own_policy: z.boolean(), // Có lịch riêng, danh sách riêng hoặc đang khoá một mục.
 });
 export type GroupNode = z.infer<typeof groupNodeSchema>;
 
@@ -49,11 +49,41 @@ export type GroupTree = z.infer<typeof groupTreeSchema>;
 const groupRefSchema = z.object({ group_id: z.uuid().nullable(), name: z.string().nullable(), outside_scope: z.boolean() });
 export type GroupRef = z.infer<typeof groupRefSchema>;
 
+// Hai mục policy dạng danh sách, theo thứ tự hiện trên trang. Khác lịch quét: danh sách của nhóm con cộng thêm vào danh sách
+// của nhóm cha thay vì ghi đè.
+export const listSections = ["scan_exclusions", "app_blocks"] as const;
+export type ListSection = typeof listSections[number];
+
+const entryKind = z.enum(["folder", "file", "sha256"]); // Chặn ứng dụng không nhận folder.
+export type EntryKind = z.infer<typeof entryKind>;
+const entrySchema = z.object({
+  kind: entryKind,
+  value: z.string(), // Đường dẫn đã chuẩn hoá, hoặc 64 ký tự hex thường.
+  note: z.string(), // Vì sao có mục này.
+});
+export type PolicyEntry = z.infer<typeof entrySchema>;
+
+// Phần của riêng một nhóm ở một danh sách; locked là nhóm bên dưới không thêm được.
+export const listSettingSchema = z.object({ entries: z.array(entrySchema), locked: z.boolean() });
+export type ListSetting = z.infer<typeof listSettingSchema>;
+
+// Danh sách đang có hiệu lực, đã cộng dồn từ nhóm gốc xuống. note là null khi nguồn ngoài phạm vi người xem.
+const effectiveListSchema = z.object({
+  entries: z.array(entrySchema.extend({ note: z.string().nullable(), source: groupRefSchema })),
+  locked_by: groupRefSchema.nullable(),
+});
+export type EffectiveEntry = z.infer<typeof effectiveListSchema>["entries"][number];
+
 // Phản hồi của GET /api/v1/agent-groups/{group_id}/policy.
 export const groupPolicySchema = z.object({
   version: count, // 0 là chưa từng đặt gì. Gửi lại ở expected_version khi lưu.
   scan_schedule: settingSchema, // Phần của riêng nhóm này.
   effective: z.object({ value: scheduleSchema.nullable(), source: groupRefSchema.nullable(), locked_by: groupRefSchema.nullable() }),
+  scan_exclusions: listSettingSchema, // Hai danh sách của riêng nhóm này.
+  app_blocks: listSettingSchema,
+  effective_exclusions: effectiveListSchema, // Hai danh sách Máy trong nhóm phải theo.
+  effective_blocks: effectiveListSchema,
+  lists_over_limit: z.boolean(), // Nhóm vượt trần nên Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).
   saved_at: time.nullable(),
   saved_by_name: z.string().nullable(),
 });
@@ -64,10 +94,16 @@ export const impactSchema = z.object({
   groups: count,
   machines: count,
   unsupported_machines: count,
-  losses: z.array(z.object({ group_id: z.uuid(), name: z.string(), scan_schedule: settingSchema })),
+  losses: z.array(z.object({
+    group_id: z.uuid(),
+    name: z.string(),
+    scan_schedule: settingSchema.nullable(), // null khi nhóm không mất lịch.
+    lists: z.array(z.object({ section: z.enum(listSections), entries: count, locked: z.boolean() })), // Chỉ có danh sách sẽ mất, và chỉ nêu số mục.
+  })),
   losses_digest: z.string().nullable(),
 });
 export type Impact = z.infer<typeof impactSchema>;
+export type PolicyLoss = Impact["losses"][number];
 
 // Phản hồi của lưu và quay về; dry_run thì version là bản đang có.
 export const savedPolicySchema = z.object({ version: count, impact: impactSchema });
@@ -85,7 +121,14 @@ export const policyVersionsSchema = z.object({ items: z.array(versionSchema), ha
 export const policyVersionSchema = versionSchema.extend({
   scan_schedule: settingSchema,
   previous_scan_schedule: settingSchema.nullable(), // null khi không có bản trước hoặc đã xoá theo hạn.
+  // null khi phiên bản do Agent Management bản cũ lưu: nó không nói gì về danh sách (LLD 9.4 mục 4.4).
+  scan_exclusions: listSettingSchema.nullable(),
+  app_blocks: listSettingSchema.nullable(),
+  // Của phiên bản gần nhất trước đó CÓ danh sách; null khi không có bản nào như vậy.
+  previous_scan_exclusions: listSettingSchema.nullable(),
+  previous_app_blocks: listSettingSchema.nullable(),
 });
+export type PolicyVersionDetail = z.infer<typeof policyVersionSchema>;
 
 // Nhãn bốn trạng thái áp dụng (LLD 9.3 mục 21), theo thứ tự hiện ở bộ lọc. Icon đi kèm ở policy-icons.ts.
 export const policyStateLabels = {

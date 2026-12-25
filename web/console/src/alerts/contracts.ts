@@ -88,11 +88,16 @@ const sourceEventSchema = sampleEventSchema.extend({
   state: z.enum(["readable", "expired", "unreadable"]), // Nhãn ở sourceStateLabels.
   event: eventItemSchema.nullable(), // Nội dung tóm tắt; null khi không đọc được.
 });
+// Mã mục cách ly của tệp mà sự kiện nói tới (LLD 9.4 mục 8.4); null hoặc rỗng khi sự kiện không có, ví dụ Agent bản cũ.
+const quarantineItemID = z.string().nullable();
 // Phản hồi của GET /api/v1/alerts/{alert_id}/events: nội dung các sự kiện mẫu.
-export const alertEventsSchema = z.object({ items: z.array(sourceEventSchema) });
-// Phản hồi của GET /api/v1/alerts/{alert_id}/matches: một trang mọi sự kiện, null ở trang cuối.
-export const alertMatchesSchema = z.object({ items: z.array(sourceEventSchema), next_cursor: z.string().min(1).nullable() });
-export type SourceEvent = z.infer<typeof sourceEventSchema>;
+export const alertEventsSchema = z.object({ items: z.array(sourceEventSchema.extend({ quarantine_item_id: quarantineItemID })) });
+// Phản hồi của GET /api/v1/alerts/{alert_id}/matches: một trang mọi sự kiện, null ở trang cuối. LLD chỉ hứa mã mục cách ly ở
+// tuyến sự kiện mẫu, nên ở đây có thì dùng.
+export const alertMatchesSchema = z.object({
+  items: z.array(sourceEventSchema.extend({ quarantine_item_id: quarantineItemID.optional() })), next_cursor: z.string().min(1).nullable(),
+});
+export type SourceEvent = z.infer<typeof alertMatchesSchema>["items"][number];
 export const sourceStateLabels = {
   readable: "Đọc được",
   expired: "Đã quá hạn lưu",
@@ -145,6 +150,8 @@ export const sourceLabels = {
 
 // Việc lớp bảo vệ trên máy đã làm, theo mã disposition_id của OCSF mà Vector ghi (deploy/vector/event-normalize.vrl).
 const dispositionLabels: Readonly<Record<number, string>> = { 2: "Đã chặn", 3: "Đã cách ly", 5: "Đã xoá", 15: "Chỉ ghi nhận" };
+
+export const quarantinedDisposition = 3;
 
 // Lời cho disposition_id của một sự kiện mẫu. null là sự kiện không nói Agent đã làm gì: phải ghi là chưa biết,
 // vì đoán "chỉ ghi nhận" sẽ làm người trực tưởng mối đe doạ vẫn còn, hay ngược lại.

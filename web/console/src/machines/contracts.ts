@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { policyStateLabels, type GroupRef, type PolicyState } from "../groups/contracts";
+import { listLabels } from "../groups/list-policy";
 
 export const connectionLabels = {
   awaiting_first_session: "Chờ phiên đầu tiên",
@@ -63,13 +64,13 @@ const machineSchema = z.object({
   connection,
   lifecycle,
   last_seen_at: time.nullable(),
-  policy_state: policyState, // Trạng thái áp dụng policy (LLD 9.3 mục 21); từ Đợt 3 là của mục xấu nhất.
+  policy_state: policyState, // Trạng thái áp dụng policy (LLD 9.4 mục 4.3), của mục xấu nhất.
   policy_slow: z.boolean(), // Online quá 5 phút mà vẫn Đang chờ, do server tính bằng giờ của nó.
 });
 
 // Tình trạng một mục policy trên Agent hiện hành.
 const policySectionSchema = z.object({
-  section: z.string(), // scan_schedule; Đợt 3 thêm mục.
+  section: z.string(), // Bốn mục ở LLD 9.4 mục 4.3; tên hiện ở policySectionLabels.
   state: policyState,
   slow: z.boolean(),
   failure: z.string().nullable(), // Mã lý do khi Lỗi; câu ở policyFailureText.
@@ -158,7 +159,9 @@ export const scanSourceLabels = {
 } as const;
 
 // Tên các mục policy.
-export const policySectionLabels: Readonly<Record<string, string>> = { scan_schedule: "Lịch quét" };
+export const policySectionLabels: Readonly<Record<string, string>> = {
+  scan_schedule: "Lịch quét", ...listLabels, file_exceptions: "Ngoại lệ tệp", // Mục cuối thuộc riêng bản cài, không nằm trong policy của nhóm.
+};
 
 const policyFailures: Readonly<Record<string, string>> = {
   invalid_content: "Agent không hiểu nội dung policy",

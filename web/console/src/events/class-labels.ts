@@ -8,6 +8,7 @@ export const phase2EventClasses: Readonly<Record<number, string>> = {
   // luồng để tách hai mục lọc (06.4 việc mở 13).
   2004: "Phát hiện",
   4001: "Kết nối mạng",
+  5001: "Bản kê cách ly", // Device Inventory Info; kho chỉ giữ số đếm, danh sách ở trang Máy (LLD 9.4 mục 8.2).
   6007: "Quét",
   // File Remediation Activity gồm cách ly, khôi phục và xoá tệp (06.4 mục 3), nên dùng tên chung.
   7002: "Khắc phục tệp",

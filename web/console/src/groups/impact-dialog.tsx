@@ -14,20 +14,22 @@ const impactChanged = (error: unknown) => error instanceof ApiError && error.cod
 // Server đã trả lời là không được: gửi lại đúng yêu cầu này cũng vậy.
 const isRefusal = (error: unknown) => error instanceof ApiError && error.status < 500 && !impactChanged(error);
 
-// Hộp xác nhận dùng chung cho lưu lịch, khoá, quay về và dời nhóm (LLD 9.3 mục 26). Mở ra là gọi thử (dry_run) để hiện
+// Hộp xác nhận dùng chung cho lưu một mục policy, khoá, quay về và dời nhóm (LLD 9.3 mục 26). Mở ra là gọi thử (dry_run) để hiện
 // ảnh hưởng, bấm nút xác nhận mới gửi thật kèm dấu vân tay của danh sách đang hiện.
 //
 // - title:     câu hỏi của hộp.
 // - submit:    chữ trên nút xác nhận.
+// - subject:   phần sẽ đổi trong câu ảnh hưởng, ví dụ "lịch". Vắng là "policy": quay về và dời nhóm đổi được nhiều mục.
 // - children:  nội dung sẽ áp dụng, đứng trên phần ảnh hưởng.
 // - send:      gửi yêu cầu với hai trường ở ImpactOptions; trả phản hồi có impact.
 // - onDone:    đã lưu. Hộp chờ Promise này rồi mới thôi trạng thái đang gửi.
 // - onRefused: server từ chối vì lý do khác danh sách mất giá trị; gọi đúng một lần cho mỗi lỗi. Nơi gọi đóng hộp và nói lý
 //              do, có thể sau khi đọc lại dữ liệu; tới lúc đó hộp khoá nút xác nhận.
 // - onClose:   người dùng thôi.
-export function ImpactDialog<T extends { impact: Impact }>({ title, submit, children, send, onDone, onRefused, onClose }: {
+export function ImpactDialog<T extends { impact: Impact }>({ title, submit, subject = "policy", children, send, onDone, onRefused, onClose }: {
   title: string;
   submit: string;
+  subject?: string;
   children?: ReactNode;
   send: (options: ImpactOptions, signal?: AbortSignal) => Promise<T>;
   onDone: (result: T) => Promise<void>;
@@ -68,7 +70,7 @@ export function ImpactDialog<T extends { impact: Impact }>({ title, submit, chil
     <h2 id={titleID} className="text-base font-semibold wrap-anywhere">{title}</h2>
     {children}
     <div role="status" className="font-semibold">
-      {preview.isFetching ? "Đang tính ảnh hưởng…" : impact && !preview.isError ? impactText(impact) : ""}
+      {preview.isFetching ? "Đang tính ảnh hưởng…" : impact && !preview.isError ? impactText(impact, subject) : ""}
     </div>
     {!busy && Boolean(error) && !refused && <div ref={problem} tabIndex={-1}>
       <FormAlert>{preview.isError ? "Chưa tính được ảnh hưởng, chưa lưu gì. Vui lòng thử lại."
@@ -78,8 +80,8 @@ export function ImpactDialog<T extends { impact: Impact }>({ title, submit, chil
     {impact && !preview.isError && !preview.isFetching && impact.losses.length > 0 && <div className="space-y-2">
       <p>Giá trị riêng bị xoá không tự trở lại khi mở khoá, nhưng còn trong lịch sử của từng nhóm.</p>
       <ul aria-label="Nhóm mất giá trị riêng" tabIndex={0} className="max-h-60 divide-y divide-border overflow-y-auto rounded-[7px] border border-input">
-        {impact.losses.map(({ group_id, name, scan_schedule }) => <li key={group_id} className="px-3 py-2 wrap-anywhere">
-          <span className="font-semibold">{name}</span> {lossText(scan_schedule)}
+        {impact.losses.map((loss) => <li key={loss.group_id} className="px-3 py-2 wrap-anywhere">
+          <span className="font-semibold">{loss.name}</span> {lossText(loss)}
         </li>)}
       </ul>
     </div>}

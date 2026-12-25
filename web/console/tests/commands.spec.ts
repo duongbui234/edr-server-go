@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Command, CommandTarget } from "../src/commands/contracts";
 import type { Machine, MachineDetail } from "../src/machines/contracts";
-import { deletedGroup, groupNode, rootGroup, serveTree } from "./groups";
+import { deletedGroup, emptyLists, groupNode, rootGroup, serveQuarantine, serveTree } from "./groups";
 
 const created = "2026-12-25T07:35:10Z";
 const group = { group_id: "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11", name: "Kế toán", created_at: created };
@@ -27,11 +27,11 @@ const detail: MachineDetail = {
 const command: Command = {
   command_id: "c1a7e0d2-3b54-4f1e-9c86-5a2b7d9e4f10",
   batch_id: "7f3a1c9e-6f0f-4b42-9f0e-2d1f3c5b7a90",
-  scan_mode: "quick", state: "pending", agent_id: machine.agent_id, machine_id: machine.machine_id, hostname: "KT-05",
+  kind: "scan", scan_mode: "quick", state: "pending", agent_id: machine.agent_id, machine_id: machine.machine_id, hostname: "KT-05",
   group_id: group.group_id,
   created_by_name: "lan", created_at: created, expires_at: "2026-12-26T07:35:10Z",
   sent_at: null, received_at: null, started_at: null, finished_at: null, ended_at: null, last_activity_at: created,
-  num_files: null, num_detections: null, reason: null, detail: null, cancel_reason: null, cancelled_by_name: null, alert_id: null,
+  num_files: null, num_detections: null, reason: null, detail: null, cancel_reason: null, cancelled_by_name: null, alert_id: null, restore: null,
 };
 const commandURL = `/commands/${command.command_id}`;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -55,8 +55,9 @@ async function open(page: Page, { role = "soc_analyst", machineDetail = detail, 
   await page.route(/\/api\/v1\/machines(?:\?|$)/, (route) => route.fulfill({ json: { items: [machine], next_cursor: null } }));
   await serveTree(page, tree, [deletedGroup]);
   await page.route("**/api/v1/agent-groups/*/policy", (route) => route.fulfill({ json: {
-    version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null }, saved_at: null, saved_by_name: null,
+    version: 0, scan_schedule: { value: null, locked: false }, effective: { value: null, source: null, locked_by: null }, ...emptyLists, saved_at: null, saved_by_name: null,
   } }));
+  await serveQuarantine(page);
   await page.route(`**/api/v1/machines/${machine.machine_id}`, (route) => route.fulfill({ json: machineDetail }));
   await page.route(/\/api\/v1\/commands\?/, (route) => route.fulfill({ json: { items: [], next_cursor: null } })); // Lịch sử lệnh ở ngăn Máy.
   await page.route("**/api/v1/commands", (route) => {
@@ -537,6 +538,44 @@ test("nút Huỷ lệnh chỉ có khi lệnh chờ gửi, và Read-only không t
   await page.goto(commandURL);
   await expect(page.getByRole("status")).toContainText("Chờ gửi");
   await expect(cancelButton(page)).toHaveCount(0);
+});
+
+// LLD 9.4 mục 10: tên tệp thay cho kiểu quét, và không có gì nói tới việc quét.
+const restoreCommand: Partial<Command> = { kind: "restore", scan_mode: null, restore: {
+  item_id: "8f14e45f-ceea-467f-a0f4-5c3b7e1d2a90", file_name: "<b>hoadon.dll</b>", path: "C:\\KeToan\\bin\\hoadon.dll", sha256: "5e88".repeat(16),
+} };
+
+test("lệnh khôi phục chờ gửi nói đang chờ ngoại lệ tệp, và huỷ được", async ({ page }) => {
+  await open(page);
+  await serveCommand(page, () => found(restoreCommand));
+  await serveCancel(page, [found({ ...restoreCommand, state: "cancelled", ended_at: created, cancel_reason: "user", cancelled_by_name: "lan" })]);
+  await page.goto(commandURL);
+  await expect(page.getByRole("status")).toContainText("Đang chờ Máy nhận ngoại lệ tệp.");
+  const value = (label: string) => page.getByText(label, { exact: true }).locator("+ dd");
+  await expect(value("Tệp cần khôi phục")).toHaveText("<b>hoadon.dll</b>"); // Tên do Agent gửi, chỉ là chữ.
+  await expect(value("Chỗ cũ")).toHaveText("C:\\KeToan\\bin\\hoadon.dll");
+  await expect(page.getByRole("region", { name: "Hồ sơ lệnh" })).not.toContainText("quét");
+  await cancelButton(page).click();
+  const dialog = page.getByRole("dialog", { name: "Huỷ lệnh khôi phục <b>hoadon.dll</b> trên KT-05?" });
+  await expect(dialog).toContainText("Tệp ở lại khu cách ly, và ngoại lệ tệp sinh ra cùng lệnh được gỡ.");
+  await dialog.getByRole("button", { name: "Huỷ lệnh" }).click();
+  await expect(page.getByRole("status")).toContainText("Tệp vẫn nằm trong khu cách ly.");
+});
+
+test("lệnh khôi phục lỗi nói vì sao, ở chi tiết và ở danh sách", async ({ page }) => {
+  await open(page, { role: "read_only" });
+  const failed = { ...restoreCommand, state: "failed", sent_at: created, received_at: created, ended_at: created, reason: "path_changed" } as const;
+  await serveCommand(page, () => found(failed));
+  await page.goto(commandURL);
+  await expect(page.getByRole("status")).toContainText("Thư mục cũ nay dẫn tới chỗ khác nên không khôi phục. Kiểm tra Máy trước khi thử lại");
+  await expect(cancelButton(page)).toHaveCount(0);
+  await serveList(page, () => listed([failed, { ...restoreCommand, state: "succeeded" }, restoreCommand, {}]));
+  await page.goto("/commands");
+  const rows = commandRegion(page).locator("tbody tr");
+  await expect(rows.nth(0)).toContainText("Khôi phục <b>hoadon.dll</b>");
+  await expect(rows.nth(1)).toContainText("Tệp đã về chỗ cũ");
+  await expect(rows.nth(2)).toContainText("Đang chờ Máy nhận ngoại lệ tệp");
+  await expect(rows.nth(3)).toContainText("Quét nhanh");
 });
 
 // Trả danh sách lệnh theo respond(query) và ghi lại query của từng lượt đọc.

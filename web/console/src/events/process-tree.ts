@@ -16,6 +16,7 @@ const nodeSchema = z.object({
   user_name: z.string(),
   event_id: z.string(), // Sự kiện khởi chạy; rỗng khi chỉ biết PID.
   event_time: utc.nullable(),
+  blocked: z.boolean(), // Chặn ứng dụng không cho chạy (LLD 9.4 mục 8.2); nút này không bao giờ có con.
 });
 export const processTreeSchema = z.object({
   focus_node_id: z.string().min(1), // Nút của sự kiện đang xem.
@@ -61,7 +62,8 @@ export function notSearched(nodeID: string, nodes: Iterable<ProcessNode>): boole
 export function nodeTitle(node: ProcessNode, focusID: string, tree: BuiltTree): string {
   let title: string;
   if (node.event_id) {
-    title = `${node.name || "Không rõ tên"} · PID ${node.pid}${node.parent_link === "inferred" ? " (suy đoán theo PID)" : ""}`;
+    title = `${node.name || "Không rõ tên"} · PID ${node.pid}${node.parent_link === "inferred" ? " (suy đoán theo PID)" : ""}`
+      + (node.blocked ? ", đã bị chặn, không chạy" : "");
   } else {
     // Nút chỉ biết PID: con ghi rõ là chưa tìm, hay đã tìm mà không có.
     title = notSearched(node.node_id, tree.byID.values()) ? `Chưa tìm tiến trình cha PID ${node.pid}` : `Không có sự kiện khởi chạy của PID ${node.pid}`;

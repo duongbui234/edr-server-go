@@ -2,15 +2,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../auth/auth-provider";
-import { FormAlert, FormField } from "../components/auth-form";
+import { FormAlert } from "../components/auth-form";
 import { ModalDialog } from "../components/modal-dialog";
 import { Button, buttonVariants } from "../components/ui/button";
 import { machineHostname } from "../machines/contracts";
 import {
   batchPath, defaultTTL, maxTargets, scanErrorMessage, scanModeLabels, scanOutcome, scanRequestBody, scanResponseSchema, selectionProblem,
-  targetRefusal, ttlChoices,
+  targetRefusal,
   type CommandTarget, type ScanChoice, type ScanMode,
 } from "./contracts";
+import { TTLField } from "./ttl-field";
 
 // Một Máy trong hộp thoại. agentID là bản cài sẽ nhận lệnh, vì lệnh gắn với bản cài chứ không với Máy.
 export type ScanMachine = { agentID: string; hostname: string };
@@ -91,7 +92,6 @@ function ScanForm({ machines, outsideScope, choice, onChange, onClose, busy, err
   error: unknown;
   onSubmit: () => void;
 }) {
-  const ttlID = useId();
   const problemID = useId();
   const alert = useRef<HTMLDivElement>(null);
   const selected = choice.agentIDs.length;
@@ -138,14 +138,8 @@ function ScanForm({ machines, outsideScope, choice, onChange, onClose, busy, err
         {scanModeLabels[mode]}
       </label>)}
     </fieldset>
-    <FormField id={ttlID} label="Hạn của lệnh">
-      <select id={ttlID} disabled={busy} value={choice.ttlSeconds} aria-describedby={`${ttlID}-hint`}
-        className="min-h-10 w-full rounded-[7px] border border-input bg-card px-3 text-sm"
-        onChange={(event) => onChange({ ttlSeconds: Number(event.target.value) })}>
-        {ttlChoices.map(({ seconds, label }) => <option key={seconds} value={seconds}>{label}</option>)}
-      </select>
-      <p id={`${ttlID}-hint`} className="text-sm text-muted-foreground">Máy đang tắt thì lệnh chờ tới hạn này. Quá hạn thì không quét nữa.</p>
-    </FormField>
+    <TTLField value={choice.ttlSeconds} disabled={busy} onChange={(ttlSeconds) => onChange({ ttlSeconds })}
+      hint="Máy đang tắt thì lệnh chờ tới hạn này. Quá hạn thì không quét nữa." />
     {Boolean(error) && <div ref={alert} tabIndex={-1}><FormAlert>{scanErrorMessage(error)}</FormAlert></div>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button variant="outline" disabled={busy} onClick={onClose}>Huỷ</Button>

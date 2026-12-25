@@ -13,6 +13,7 @@ import { useCanEditGroups } from "../groups/access";
 import type { GroupNode, GroupTree } from "../groups/contracts";
 import { GroupDetail, type GroupNotice } from "../groups/detail";
 import { CreateGroupDialog } from "../groups/manage";
+import { lowerFirst } from "../groups/ref-name";
 import { treePollInterval } from "../groups/text";
 import { flattenTree } from "../groups/tree";
 import { GroupTreeView } from "../groups/tree-view";
@@ -20,7 +21,7 @@ import { useRefreshGroups } from "../groups/use-group-policy";
 import { groupTreeKey, useGroupTree } from "../groups/use-group-tree";
 import { machineTime } from "../machines/contracts";
 
-// Trang Nhóm (LLD 9.3 mục 26). Bộ đệm chỉ sống khi trang có phiên, không tự thử lại: lỗi phải hiện ngay kèm nút Thử lại.
+// Trang Nhóm (LLD 9.3 mục 26, LLD 9.4 mục 10). Bộ đệm chỉ sống khi trang có phiên, không tự thử lại: lỗi phải hiện ngay kèm nút Thử lại.
 export function GroupsPage() {
   const { signalActivity } = useSessionActivity();
   const [client] = useState(() => {
@@ -45,10 +46,13 @@ function Groups() {
   const [savedAt, setSavedAt] = useState<number | null>(null); // Lần đổi policy gần nhất, để hỏi nhanh hơn trong 2 phút.
   const [notice, setNotice] = useState<GroupNotice | null>(null);
   const [parent, setParent] = useState<GroupNode | null>(null); // Nhóm cha của nhóm đang tạo; null là hộp tạo đang đóng.
-  const editing = useRef(false); // Phần sửa lịch đang có chữ chưa lưu.
-  const setEditing = useCallback((value: boolean) => { editing.current = value; }, []);
+  const editing = useRef(new Set<string>()); // Tên các mục policy đang có thay đổi chưa lưu.
+  const setEditing = useCallback((label: string, value: boolean) => {
+    if (value) editing.current.add(label);
+    else editing.current.delete(label);
+  }, []);
   // Việc đang chờ người dùng đồng ý bỏ phần chưa lưu: mở một địa chỉ, hoặc tạo nhóm dưới nhóm này.
-  const [leaving, setLeaving] = useState<string | GroupNode | null>(null);
+  const [leaving, setLeaving] = useState<{ to: string | GroupNode; unsaved: string } | null>(null);
   const tree = useGroupTree(({ data, error }) => showsOldData(error) && treePollInterval(savedAt, Date.now(), data));
   const shown = showsOldData(tree.error) ? tree.data : undefined;
   const rows = useMemo(() => flattenTree(shown?.groups ?? []), [shown]);
@@ -78,7 +82,7 @@ function Groups() {
     await refresh();
   }, [refresh]);
 
-  // Bấm một liên kết khi đang sửa dở lịch thì hỏi trước. Nghe ở document vì thanh điều hướng và menu tài khoản nằm ngoài
+  // Bấm một liên kết khi đang sửa dở policy thì hỏi trước. Nghe ở document vì thanh điều hướng và menu tài khoản nằm ngoài
   // trang này, và ở pha capture để chặn được trước khi router đổi địa chỉ. Mở thẻ mới (Ctrl, chuột giữa) không làm mất gì
   // nên cho qua.
   //
@@ -87,20 +91,20 @@ function Groups() {
   useEffect(() => {
     function askBeforeLeaving(event: MouseEvent) {
       const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
-      if (!editing.current || !link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (editing.current.size === 0 || !link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       const to = new URL(link.href);
       if (to.origin !== location.origin || to.pathname === location.pathname && to.search === location.search) return;
       event.preventDefault();
       event.stopPropagation();
-      setLeaving(to.pathname + to.search);
+      setLeaving({ to: to.pathname + to.search, unsaved: unsavedText(editing.current) });
     }
     document.addEventListener("click", askBeforeLeaving, true);
     return () => document.removeEventListener("click", askBeforeLeaving, true);
   }, []);
 
-  // Mở hộp tạo nhóm dưới node. Tạo xong là trang tự sang nhóm mới, nên đang sửa dở lịch thì cũng phải hỏi trước.
+  // Mở hộp tạo nhóm dưới node. Tạo xong là trang tự sang nhóm mới, nên đang sửa dở policy thì cũng phải hỏi trước.
   function create(node: GroupNode) {
-    if (editing.current) setLeaving(node);
+    if (editing.current.size > 0) setLeaving({ to: node, unsaved: unsavedText(editing.current) });
     else setParent(node);
   }
 
@@ -138,15 +142,15 @@ function Groups() {
       </div>
     </div>}
     {leaving && <ModalDialog labelledBy="leave-title" busy={false} className="w-[min(28rem,calc(100vw-2rem))] space-y-4 wrap-anywhere" onClose={() => setLeaving(null)}>
-      <h2 id="leave-title" className="text-base font-bold">Bỏ phần lịch đang sửa?</h2>
-      <p className="text-sm">Lịch quét{selected ? ` của ${selected.node.name}` : ""} chưa được lưu. {typeof leaving === "string"
+      <h2 id="leave-title" className="text-base font-bold">Bỏ phần đang sửa?</h2>
+      <p className="text-sm">{leaving.unsaved}{selected ? ` của ${selected.node.name}` : ""} chưa được lưu. {typeof leaving.to === "string"
         ? "Rời đi thì phần đang nhập sẽ mất." : "Tạo xong thì trang mở nhóm mới, và phần đang nhập sẽ mất."}</p>
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={() => setLeaving(null)}>Ở lại</Button>
         <Button onClick={() => {
           flushSync(() => setLeaving(null)); // Như khi tạo nhóm: gỡ hộp trước để tiêu điểm tới được trang mới.
-          if (typeof leaving === "string") void navigate(leaving);
-          else setParent(leaving);
+          if (typeof leaving.to === "string") void navigate(leaving.to);
+          else setParent(leaving.to);
         }}>Bỏ và đi tiếp</Button>
       </div>
     </ModalDialog>}
@@ -158,6 +162,11 @@ function Groups() {
       void navigate(`/groups/${group_id}`);
     }} />}
   </section>;
+}
+
+// "Lịch quét và chặn ứng dụng", từ tên các mục chưa lưu.
+function unsavedText(labels: ReadonlySet<string>): string {
+  return [...labels].map((label, index) => index === 0 ? label : lowerFirst(label)).join(" và ");
 }
 
 // Vì sao nhóm trên địa chỉ không có trong cây. Không hỏi server về nhóm đó: hỏi nhóm ngoài phạm vi là một dòng kiểm toán.

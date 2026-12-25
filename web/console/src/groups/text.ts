@@ -1,16 +1,11 @@
 // Các câu chữ của trang Nhóm (LLD 9.3 mục 26) và phép tính nhịp tự làm mới. Hàm thuần, không đụng tới trang.
 import { ApiError, apiErrorMessage, type GroupCounts } from "../api";
-import { rootGroupID, type GroupPolicy, type GroupRef, type GroupTree, type Impact, type PolicyVersion, type Setting } from "./contracts";
+import { listSections, rootGroupID, type GroupPolicy, type GroupTree, type Impact, type PolicyLoss, type PolicyVersion, type Setting } from "./contracts";
+import { listLabels, listLockedAbove, maxEntries } from "./list-policy";
+import { lowerFirst, refName, upperFirst } from "./ref-name";
 import { scheduleText } from "./tree";
 
 const number = new Intl.NumberFormat("vi-VN");
-const lowerFirst = (text: string) => text.charAt(0).toLocaleLowerCase("vi") + text.slice(1);
-const upperFirst = (text: string) => text.charAt(0).toLocaleUpperCase("vi") + text.slice(1);
-
-// Tên của một nhóm được dẫn tới, dùng giữa câu. Nhóm ngoài phạm vi người xem thì không lộ tên (Đ13).
-function refName(ref: GroupRef): string {
-  return (ref.outside_scope ? null : ref.name) ?? "một nhóm phía trên ngoài phạm vi của bạn";
-}
 
 // Lịch đang có hiệu lực ở nhóm groupID và nơi đặt nó.
 export function effectiveText({ effective: { value, source } }: GroupPolicy, groupID: string): string {
@@ -31,30 +26,46 @@ export function lockText(policy: GroupPolicy, groupID: string): string | null {
   return isLockedAbove(policy, groupID) ? `${upperFirst(refName(locked_by))} đang khoá lịch quét.` : "Nhóm này đang khoá lịch quét cho các nhóm bên dưới.";
 }
 
+// Những mục policy mà nhóm phía trên đang khoá, cho lần quay về bị từ chối: server không nói mục nào. null khi bản vừa đọc
+// không còn mục nào bị khoá.
+export function lockedSectionsText(policy: GroupPolicy, groupID: string): string | null {
+  const names = [isLockedAbove(policy, groupID) && "lịch quét", ...listSections.map((section) =>
+    listLockedAbove(policy, section, groupID) && lowerFirst(listLabels[section]))].filter(Boolean);
+  return names.length === 0 ? null : `Nhóm phía trên đang khoá ${names.join(names.length > 2 ? ", " : " và ")}.`;
+}
+
 // Phần của riêng một nhóm ở một phiên bản. Nhóm gốc không có nhóm cha để kế thừa.
 export function settingText({ value, locked }: Setting, groupID: string): string {
   const schedule = value === null && groupID !== rootGroupID ? "Kế thừa nhóm cha" : scheduleText(value);
   return locked ? `${schedule}, khoá cho các nhóm bên dưới` : schedule;
 }
 
-// Câu tóm tắt trong hộp xác nhận.
-export function impactText({ groups, machines, unsupported_machines }: Impact): string {
-  if (groups === 0) return "Không nhóm nào đổi lịch.";
-  const changed = `${number.format(groups)} nhóm, ${number.format(machines)} Máy sẽ đổi lịch.`;
+// Câu tóm tắt trong hộp xác nhận. subject là phần sẽ đổi, đặt sau chữ "đổi": "lịch", "loại trừ quét", "policy".
+export function impactText({ groups, machines, unsupported_machines }: Impact, subject: string): string {
+  if (groups === 0) return `Không nhóm nào đổi ${subject}.`;
+  const changed = `${number.format(groups)} nhóm, ${number.format(machines)} Máy sẽ đổi ${subject}.`;
   return unsupported_machines > 0 ? `${changed} ${number.format(unsupported_machines)} Máy có Agent chưa hỗ trợ nên không đổi.` : changed;
 }
 
-// Thứ một nhóm bên dưới sẽ mất, đặt ngay sau tên nhóm.
-export function lossText({ value, locked }: Setting): string {
-  const schedule = value === null ? "" : `lịch riêng: ${lowerFirst(scheduleText(value))}`;
-  return `sẽ mất ${[locked && "khoá riêng", schedule].filter(Boolean).join(" và ")}`;
+// Thứ một nhóm bên dưới sẽ mất, đặt ngay sau tên nhóm. Danh sách chỉ nêu số mục (LLD 9.4 mục 4.2).
+export function lossText({ scan_schedule, lists }: PolicyLoss): string {
+  const parts = lists.map(({ section, entries, locked }) => {
+    const name = lowerFirst(listLabels[section]);
+    if (entries === 0) return `khoá riêng ở ${name}`;
+    return `${locked ? "khoá riêng và " : ""}${number.format(entries)} mục ${name}`;
+  });
+  if (scan_schedule) {
+    const { value, locked } = scan_schedule;
+    parts.push([locked && "khoá riêng", value && `lịch riêng: ${lowerFirst(scheduleText(value))}`].filter(Boolean).join(" và "));
+  }
+  return `sẽ mất ${parts.join("; ")}`;
 }
 
 // Vì sao có một phiên bản.
 export function originText({ origin, restored_from, cause }: PolicyVersion): string {
   const parent = cause ? refName(cause) : "nhóm phía trên";
   switch (origin) {
-    case "save": return "Sửa lịch quét";
+    case "save": return "Sửa policy"; // Một phiên bản có cả lịch và hai danh sách; mở ra mới biết phần nào đổi.
     case "restore": return restored_from === null ? "Quay về bản cũ" : `Quay về bản ${restored_from}`;
     case "parent_lock": return `Bị xoá vì ${parent} khoá`;
     case "group_move": return `Bị xoá vì dời nhóm vào dưới ${parent} đang khoá`;
@@ -99,8 +110,9 @@ const refusals: Readonly<Record<string, string>> = {
   GROUP_LIMIT: "Đã chạm số nhóm tối đa: 1.000 nhóm đang dùng, hoặc 2.000 nhóm tính cả nhóm xoá trong 460 ngày gần nhất.",
   GROUP_ROOT_FIXED: "Không đổi tên, dời hay xoá được nhóm gốc.",
   GROUP_NOT_EMPTY: "Nhóm còn Máy, nhóm con hoặc token còn hiệu lực.",
-  POLICY_SECTION_LOCKED: "Nhóm phía trên đang khoá lịch quét.",
-  POLICY_VERSION_CONFLICT: "Có người vừa lưu lịch quét của nhóm này.",
+  POLICY_SECTION_LOCKED: "Nhóm phía trên đang khoá mục policy này.",
+  POLICY_VERSION_CONFLICT: "Có người vừa lưu policy của nhóm này.",
+  POLICY_TOO_LARGE: "Các danh sách của cả cây nhóm quá 32 MiB khi gửi xuống Máy. Bớt mục, nhất là mục ở nhóm có nhiều nhóm con.",
   INVALID_REQUEST: "Server không nhận nội dung này. Kiểm lại các ô rồi thử lại.",
   FORBIDDEN: "Tài khoản của bạn không được làm việc này. Sửa nhóm và policy cần Administrator có phạm vi mọi nhóm.",
   NOT_FOUND: "Nhóm không còn. Có thể nhóm vừa bị xoá.",
@@ -112,7 +124,25 @@ const refusals: Readonly<Record<string, string>> = {
 // hoặc tên duy nhất, nên lần hai chỉ bị từ chối.
 export function groupErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError) || error.status >= 500) return "Chưa biết thay đổi đã được lưu hay chưa. Thử lại sẽ không lưu hai lần.";
+  if (error.code === "POLICY_TOO_MANY_ENTRIES") return tooManyText(error.overLimitGroups);
+  if (error.code === "POLICY_ENTRY_INVALID") return invalidEntriesText(error.policyEntries.length);
   return refusals[error.code] ?? apiErrorMessage(error);
+}
+
+// Server chỉ kể tối đa chừng này nhóm và mục (MaxReportedOverGroups, MaxReportedPolicyErrors của agentmanagementcontract).
+const reportedGroups = 20, reportedEntries = 50;
+
+// Các nhóm sẽ có quá nhiều mục. Rỗng là không nhóm nào vượt mà cả cây vượt (LLD 9.4 mục 4.2).
+function tooManyText(groups: ApiError["overLimitGroups"]): string {
+  if (groups.length === 0) return "Cả cây nhóm tối đa 10.000 mục riêng. Bớt mục rồi lưu lại.";
+  const names = groups.map(({ name, entries }) => `${name} (${number.format(entries)} mục)`).join(", ");
+  return `Mỗi nhóm tối đa ${maxEntries} mục, tính chung hai danh sách và phần kế thừa. Sẽ vượt: ${names}${groups.length >= reportedGroups ? ", và có thể còn nhóm khác" : ""}.`;
+}
+
+// count là số mục sai server đã kể; lý do của từng mục hiện ở dòng của nó.
+function invalidEntriesText(count: number): string {
+  if (count === 0) return "Có mục chưa dùng được. Chưa lưu gì.";
+  return `Có ${count >= reportedEntries ? `từ ${count} mục trở lên` : `${count} mục`} chưa dùng được, xem cách sửa ở từng dòng. Chưa lưu gì.`;
 }
 
 // Những gì còn giữ một nhóm lại, từ lỗi GROUP_NOT_EMPTY. null khi là lỗi khác, hoặc server không biết đủ ba con số.
