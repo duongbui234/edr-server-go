@@ -2,6 +2,7 @@ package integration
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -201,16 +202,82 @@ func noScan() *am.ScanSchedule { return &am.ScanSchedule{Mode: "off"} }
 // Trả phản hồi của lần lưu.
 func (l *groupTreeLab) save(group string, version int32, value *am.ScanSchedule, locked bool) *am.SaveGroupPolicyResponse {
 	l.t.Helper()
-	req := &am.SaveGroupPolicyRequest{
-		Actor: commandActor("administrator"), GroupId: group, ExpectedVersion: version, DryRun: true,
+	out, err := l.confirm(&am.SaveGroupPolicyRequest{
+		Actor: commandActor("administrator"), GroupId: group, ExpectedVersion: version,
 		ScanSchedule: &am.ScanScheduleSetting{Value: value, Locked: locked},
-	}
-	preview, err := l.policy.SaveGroupPolicy(l.t.Context(), req)
-	require.NoError(l.t, err)
-	req.DryRun, req.ConfirmedLosses = false, preview.GetImpact().GetLossesDigest()
-	out, err := l.policy.SaveGroupPolicy(l.t.Context(), req)
+	})
 	require.NoError(l.t, err)
 	return out
+}
+
+// confirm xem trước rồi lưu req, xác nhận đúng danh sách nhóm mất giá trị vừa thấy. Trả lỗi của lần xem trước nếu có,
+// không thì phản hồi và lỗi của lần lưu.
+func (l *groupTreeLab) confirm(req *am.SaveGroupPolicyRequest) (*am.SaveGroupPolicyResponse, error) {
+	l.t.Helper()
+	req.DryRun = true
+	preview, err := l.policy.SaveGroupPolicy(l.t.Context(), req)
+	if err != nil {
+		return nil, err
+	}
+	req.DryRun, req.ConfirmedLosses = false, preview.GetImpact().GetLossesDigest()
+	return l.policy.SaveGroupPolicy(l.t.Context(), req)
+}
+
+// saveLists lưu hai danh sách của group ở phiên bản đang có, lịch quét giữ nguyên. Danh sách nil là giữ nguyên.
+func (l *groupTreeLab) saveLists(group string, exclusions, blocks *am.PolicyListSetting) *am.SaveGroupPolicyResponse {
+	l.t.Helper()
+	out, err := l.tryLists(group, exclusions, blocks)
+	require.NoError(l.t, err)
+	return out
+}
+
+// tryLists như saveLists, trả lỗi nguyên văn.
+func (l *groupTreeLab) tryLists(group string, exclusions, blocks *am.PolicyListSetting) (*am.SaveGroupPolicyResponse, error) {
+	l.t.Helper()
+	return l.confirm(&am.SaveGroupPolicyRequest{
+		Actor: commandActor("administrator"), GroupId: group, ExpectedVersion: l.get(group).GetVersion(), ScanExclusions: exclusions, AppBlocks: blocks,
+	})
+}
+
+// listOf dựng một danh sách không khoá: có "\" cuối là thư mục, 64 ký tự là mã băm, còn lại là tệp. Ghi chú là chính giá
+// trị đó, để nhầm ghi chú là thấy ngay.
+func listOf(values ...string) *am.PolicyListSetting {
+	out := &am.PolicyListSetting{}
+	for _, value := range values {
+		entry := &am.PolicyEntry{Kind: contract.PolicyEntryFile, Value: value, Note: "vì " + value}
+		if folder, ok := strings.CutSuffix(value, `\`); ok {
+			entry.Kind, entry.Value, entry.Note = contract.PolicyEntryFolder, folder, "vì "+folder
+		} else if len(value) == 64 {
+			entry.Kind = contract.PolicyEntrySHA256
+		}
+		out.Entries = append(out.Entries, entry)
+	}
+	return out
+}
+
+// lockList trả list kèm khoá.
+func lockList(list *am.PolicyListSetting) *am.PolicyListSetting { list.Locked = true; return list }
+
+// folders dựng danh sách n thư mục khác nhau dưới prefix, cho các bài về trần.
+func folders(prefix string, n int) *am.PolicyListSetting {
+	values := make([]string, n)
+	for i := range values {
+		values[i] = fmt.Sprintf(`%s\%04d\`, prefix, i)
+	}
+	return listOf(values...)
+}
+
+// requireOwn kiểm hai danh sách riêng của một nhóm; nil là danh sách trống không khoá.
+func (l *groupTreeLab) requireOwn(group string, exclusions, blocks *am.PolicyListSetting) {
+	l.t.Helper()
+	got := l.get(group)
+	for _, pair := range [][2]*am.PolicyListSetting{{exclusions, got.GetScanExclusions()}, {blocks, got.GetAppBlocks()}} {
+		want := pair[0]
+		if want == nil {
+			want = &am.PolicyListSetting{}
+		}
+		require.True(l.t, proto.Equal(want, pair[1]), "muốn %v, có %v", want, pair[1])
+	}
 }
 
 // get đọc policy của group bằng tài khoản có phạm vi toàn bộ.
@@ -277,7 +344,8 @@ func (l *groupTreeLab) requireAudit(actor *am.AdminActor, action, objectID, reas
 func (l *groupTreeLab) snapshot() string {
 	l.t.Helper()
 	var out strings.Builder
-	for _, table := range []string{"agent_group", "agent_group_policy", "agent_group_policy_target", "agent"} {
+	for _, table := range []string{"agent_group", "agent_group_policy", "agent_group_policy_target", "agent",
+		"agent_group_policy_list", "agent_group_list_target", "agent_policy_content"} {
 		var rows string
 		require.NoError(l.t, l.super.QueryRowContext(l.t.Context(),
 			`SELECT COALESCE(string_agg(to_jsonb(x)::text, E'\n' ORDER BY to_jsonb(x)::text), '') FROM `+table+` x`).Scan(&rows)) // #nosec G202 -- Tên bảng là hằng ở trên.
@@ -352,6 +420,82 @@ func (l *groupTreeLab) requireSoundTree() {
 		require.True(l.t, proto.Equal(want, got), "%s: %v khác %v", id, want, got)
 	}
 	require.NoError(l.t, rows.Err())
+	l.requireSoundLists()
+}
+
+// requireSoundLists là phần hai danh sách của requireSoundTree: câu SQL cộng dồn lại từ các dòng lịch sử, rồi so với nội
+// dung đã giải mã, số mục, nhóm khoá và dấu vượt trần của từng dòng policy đích.
+func (l *groupTreeLab) requireSoundLists() {
+	l.t.Helper()
+	rows, err := l.super.QueryContext(l.t.Context(), `
+		WITH RECURSIVE own AS (
+			SELECT g.group_id, g.parent_id, s.section, COALESCE(p.entries, '[]') AS entries, COALESCE(p.locked, false) AS locked
+			FROM agent_group g CROSS JOIN (VALUES ('scan_exclusions'), ('app_blocks')) AS s(section)
+			LEFT JOIN agent_group_policy_list p ON p.group_id = g.group_id AND p.version = g.list_version AND p.section = s.section
+			WHERE g.deleted_at IS NULL
+		), walk AS ( -- givers là các nhóm góp mục, từ gốc xuống.
+			SELECT group_id, section, CASE WHEN locked THEN group_id END AS lock, ARRAY[group_id] AS givers FROM own WHERE parent_id IS NULL
+			UNION ALL
+			SELECT o.group_id, o.section, COALESCE(w.lock, CASE WHEN o.locked THEN o.group_id END),
+			       CASE WHEN w.lock IS NULL THEN w.givers || o.group_id ELSE w.givers END
+			FROM own o JOIN walk w ON o.parent_id = w.group_id AND o.section = w.section
+		), merged AS (
+			SELECT DISTINCT ON (w.group_id, w.section, e.kind, upper(normalize(e.value, NFC))) w.group_id, w.section, e.kind, e.value
+			FROM walk w CROSS JOIN LATERAL unnest(w.givers) WITH ORDINALITY AS g(giver, depth)
+			JOIN own o ON o.group_id = g.giver AND o.section = w.section
+			CROSS JOIN LATERAL jsonb_to_recordset(o.entries) AS e(kind text, value text)
+			ORDER BY w.group_id, w.section, e.kind, upper(normalize(e.value, NFC)), g.depth
+		), counted AS (
+			SELECT w.group_id, w.section, w.lock, count(m.value) AS entries, sum(count(m.value)) OVER (PARTITION BY w.group_id) AS both_lists,
+			       COALESCE(json_agg(m.value ORDER BY m.value COLLATE "C") FILTER (WHERE m.kind = 'folder'), '[]') AS folders,
+			       COALESCE(json_agg(m.value ORDER BY m.value COLLATE "C") FILTER (WHERE m.kind = 'file'), '[]') AS files,
+			       COALESCE(json_agg(m.value ORDER BY m.value COLLATE "C") FILTER (WHERE m.kind = 'sha256'), '[]') AS hashes
+			FROM walk w LEFT JOIN merged m ON m.group_id = w.group_id AND m.section = w.section GROUP BY w.group_id, w.section, w.lock
+		)
+		SELECT COALESCE(c.group_id, t.group_id), COALESCE(c.section, t.section), c.both_lists > 500, c.entries, c.folders, c.files, c.hashes, COALESCE(c.lock::text, ''),
+		       t.over_limit, t.entries, p.content, COALESCE(t.locked_by::text, '')
+		FROM counted c FULL JOIN agent_group_list_target t ON t.group_id = c.group_id AND t.section = c.section
+		LEFT JOIN agent_policy_content p ON p.digest = t.digest`)
+	require.NoError(l.t, err)
+	defer func() { _ = rows.Close() }()
+	seen := 0
+	for rows.Next() {
+		seen++
+		var id, section, lock, savedLock string
+		var over, savedOver sql.Null[bool]
+		var entries, savedEntries sql.Null[int]
+		var folders, files, hashes, content []byte
+		require.NoError(l.t, rows.Scan(&id, &section, &over, &entries, &folders, &files, &hashes, &lock, &savedOver, &savedEntries, &content, &savedLock))
+		require.True(l.t, over.Valid, "policy đích của nhóm không còn dùng: %s", id)
+		require.True(l.t, savedOver.Valid, "nhóm %s thiếu policy đích %s", id, section)
+		require.Equal(l.t, over.V, savedOver.V, "dấu vượt trần của %s", id)
+		if over.V {
+			continue // Dòng còn là bản cũ, đúng như thiết kế.
+		}
+		require.Equal(l.t, []any{entries.V, lock}, []any{savedEntries.V, savedLock}, "%s %s", id, section)
+		var got uplink.ScanExclusionsV1
+		if section == "app_blocks" {
+			var blocks uplink.AppBlocksV1
+			require.NoError(l.t, proto.Unmarshal(content, &blocks))
+			got.Files, got.Sha256 = blocks.GetFiles(), blocks.GetSha256()
+		} else {
+			require.NoError(l.t, proto.Unmarshal(content, &got))
+		}
+		sums := []string{}
+		for _, sum := range got.GetSha256() {
+			sums = append(sums, hex.EncodeToString(sum))
+		}
+		for _, pair := range []struct {
+			want []byte
+			got  []string
+		}{{folders, got.GetFolders()}, {files, got.GetFiles()}, {hashes, sums}} {
+			var want []string
+			require.NoError(l.t, json.Unmarshal(pair.want, &want))
+			require.Equal(l.t, append([]string{}, want...), append([]string{}, pair.got...), "%s %s", id, section)
+		}
+	}
+	require.NoError(l.t, rows.Err())
+	require.Equal(l.t, 2*l.count(`SELECT count(*) FROM agent_group WHERE deleted_at IS NULL`), seen)
 }
 
 // rootGroup là nhóm gốc mà migration tạo sẵn.

@@ -55,7 +55,7 @@ func (s *service) CheckSessions(ctx context.Context, req *am.CheckSessionsReques
 		         OR statement_timestamp() < c.not_before OR statement_timestamp() >= c.not_after, false),
 		       COALESCE(s.is_current AND s.ended_at IS NULL, false),
 		       EXISTS (SELECT 1 FROM agent_command cmd WHERE cmd.agent_id = a.agent_id AND `+sendableCommand+`),
-		       EXISTS (SELECT 1 FROM agent a`+policySections+` WHERE a.agent_id = s.agent_id AND `+policyOutdated+`
+		       EXISTS (SELECT 1 FROM agent a`+policyTargets+` WHERE a.agent_id = s.agent_id AND `+policyOutdated+`
 		               AND (ap.failed_digest IS DISTINCT FROM pt.digest OR ap.reported_at <= statement_timestamp() - make_interval(secs => $6)))
 		FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY AS r(agent_id, session_id, position)
 		LEFT JOIN agent_session s ON s.agent_id = r.agent_id AND s.session_id = r.session_id

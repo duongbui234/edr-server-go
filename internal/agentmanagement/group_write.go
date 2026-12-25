@@ -64,8 +64,8 @@ func (s *policyService) RenameAgentGroup(ctx context.Context, req *am.RenameAgen
 // đổi ai được xem gì (Đ13).
 //
 // Thêm lỗi FAILED_PRECONDITION: GROUP_CYCLE khi nhóm cha mới nằm trong chính nhánh; GROUP_TOO_DEEP khi
-// nhánh sau khi dời quá 5 tầng; POLICY_IMPACT_CHANGED khi có nhóm mất giá trị mà danh sách chưa được xác
-// nhận.
+// nhánh sau khi dời quá 5 tầng; POLICY_TOO_MANY_ENTRIES, POLICY_TOO_LARGE khi chỗ mới làm vượt trần, như overLimit;
+// POLICY_IMPACT_CHANGED khi có nhóm mất giá trị mà danh sách chưa được xác nhận.
 func (s *policyService) MoveAgentGroup(ctx context.Context, req *am.MoveAgentGroupRequest) (*am.MoveAgentGroupResponse, error) {
 	editor, err := s.authorizeEdit(ctx, req.GetActor(), auditGroupMove, req.GetGroupId(), req.GetDryRun())
 	if err != nil {
@@ -132,8 +132,8 @@ func (s *policyService) MoveAgentGroup(ctx context.Context, req *am.MoveAgentGro
 }
 
 // DeleteAgentGroup xoá một nhóm không còn Máy hiện hành, nhóm con hay token còn hiệu lực (LLD 9.3 mục
-// 22.3). Dòng nhóm được giữ để dữ liệu cũ còn tên; dòng policy đích bị xoá, và lịch riêng nhường chỗ cho
-// một phiên bản trống để nhóm có được khôi phục về sau cũng không mang theo.
+// 22.3). Dòng nhóm được giữ để dữ liệu cũ còn tên; các dòng policy đích bị xoá, còn lịch và danh sách riêng nhường
+// chỗ cho một phiên bản trống để nhóm có được khôi phục về sau cũng không mang theo.
 //
 // Thêm lỗi FAILED_PRECONDITION GROUP_NOT_EMPTY, kèm ba con số machines, children, tokens trong metadata
 // của ErrorInfo.
@@ -151,12 +151,15 @@ func (s *policyService) DeleteAgentGroup(ctx context.Context, req *am.DeleteAgen
 			return err
 		}
 		if node.own.isSet() {
-			if err := node.saveVersion(ctx, tx, policyEdit{group: node.id, origin: contract.PolicyOriginGroupDelete}, editor.by); err != nil {
+			if err := tree.saveVersions(ctx, tx, []policyEdit{{group: node.id, origin: contract.PolicyOriginGroupDelete}}, editor.by); err != nil {
 				return err
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_group_policy_target WHERE group_id = $1`, node.id); err != nil {
 			return fmt.Errorf("xoá policy đích của nhóm: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_group_list_target WHERE group_id = $1`, node.id); err != nil {
+			return fmt.Errorf("xoá policy đích của hai danh sách: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE agent_group SET deleted_at = statement_timestamp() WHERE group_id = $1`, node.id); err != nil {
 			return fmt.Errorf("đánh dấu nhóm đã xoá: %w", err)

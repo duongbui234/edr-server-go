@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -31,15 +32,20 @@ const policyCountTimeout = 10 * time.Second
 // policyStates là mọi trạng thái áp dụng, để số đo có đủ bốn chuỗi kể cả khi không Máy nào ở trạng thái đó.
 var policyStates = []string{contract.PolicyApplied, contract.PolicyPending, contract.PolicyFailed, contract.PolicyUnsupported}
 
-// PolicyMetrics là số đo của đường policy trong Agent Management (LLD 9.3 mục 28). Nhãn chỉ có trạng thái và
-// lý do trong tập cố định, không có Agent hay nhóm.
+// policySectionLabels là mọi mục policy, để edr_agent_policy_failed_sections có đủ bốn chuỗi.
+var policySectionLabels = slices.Concat(groupSections, []string{contract.PolicySectionFileExceptions})
+
+// PolicyMetrics là số đo của đường policy trong Agent Management (LLD 9.3 mục 28, LLD 9.4 mục 12). Nhãn chỉ có trạng
+// thái, mục và lý do trong tập cố định, không có Agent hay nhóm.
 type PolicyMetrics struct {
 	// agents là số Máy theo trạng thái áp dụng, PolicyCounter cập nhật. Cần xem khi failed lớn hơn 0.
 	agents *prometheus.GaugeVec
+	// failed là số Máy đang báo lỗi ở từng mục policy. Một Máy lỗi hai mục được đếm ở cả hai. Cần xem khi lớn hơn 0.
+	failed *prometheus.GaugeVec
 	// slow là số Máy online quá 5 phút chưa áp policy mới. Lớn hơn 0 kéo dài là đường gửi có vấn đề.
 	slow prometheus.Gauge
 	// apply đo từ mốc muộn nhất trong ba mốc (policy đích đổi, Máy chuyển nhóm, Máy mở phiên) tới lúc nhận báo
-	// cáo đã áp. Các mốc đều là giờ PostgreSQL.
+	// cáo đã áp, mỗi mục một lần đo. Các mốc đều là giờ PostgreSQL.
 	//
 	// Mọi Agent áp xong trong 60 giây (Q32):
 	//   sum(increase(edr_agent_policy_apply_seconds_bucket{le="60"}[1h])) / sum(increase(edr_agent_policy_apply_seconds_count[1h]))
@@ -55,6 +61,10 @@ func NewPolicyMetrics(registry prometheus.Registerer) (*PolicyMetrics, error) {
 			Name: "edr_agent_policy_agents",
 			Help: "Number of machines with a current agent, by policy state.",
 		}, []string{"state"}),
+		failed: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "edr_agent_policy_failed_sections",
+			Help: "Number of machines reporting that they could not apply their current policy, by section.",
+		}, []string{"section"}),
 		slow: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "edr_agent_policy_slow_agents",
 			Help: "Number of machines online for more than 5 minutes without having applied their current policy.",
@@ -75,8 +85,8 @@ func NewPolicyMetrics(registry prometheus.Registerer) (*PolicyMetrics, error) {
 	for _, reason := range []string{policySkipTooMany, policySkipSection, policySkipDuplicate, policySkipDigest} {
 		m.skipped.WithLabelValues(reason)
 	}
-	// Bốn chuỗi của agents chỉ có sau lượt đếm đầu tiên: số 0 giả lúc khởi động sẽ che số Máy đang lỗi.
-	for _, collector := range []prometheus.Collector{m.agents, m.slow, m.apply, m.skipped} {
+	// Các chuỗi của agents và failed chỉ có sau lượt đếm đầu tiên: số 0 giả lúc khởi động sẽ che số Máy đang lỗi.
+	for _, collector := range []prometheus.Collector{m.agents, m.failed, m.slow, m.apply, m.skipped} {
 		if err := registry.Register(collector); err != nil {
 			return nil, fmt.Errorf("đăng ký số đo đường policy: %w", err)
 		}
@@ -127,6 +137,10 @@ func (c *PolicyCounter) Run(ctx context.Context) {
 func (c *PolicyCounter) Count(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, policyCountTimeout)
 	defer cancel()
+	failed, err := c.failedSections(ctx)
+	if err != nil {
+		return err
+	}
 	rows, err := c.db.QueryContext(ctx, machinePresenceClock+`
 		SELECT ps.policy_state, count(*), count(*) FILTER (WHERE pl.policy_slow)
 		FROM agent a`+machineConnectionJoin+machinePolicyJoin+`
@@ -154,6 +168,36 @@ func (c *PolicyCounter) Count(ctx context.Context) error {
 	for _, state := range policyStates {
 		c.metrics.agents.WithLabelValues(state).Set(float64(counts[state]))
 	}
+	for _, section := range policySectionLabels {
+		c.metrics.failed.WithLabelValues(section).Set(float64(failed[section]))
+	}
 	c.metrics.slow.Set(float64(slow))
 	return nil
+}
+
+// failedSections đếm Máy đang báo lỗi với đúng policy đích, theo từng mục. Mục không có Máy nào lỗi thì vắng. Trả lỗi
+// database.
+func (c *PolicyCounter) failedSections(ctx context.Context) (map[string]int, error) {
+	rows, err := c.db.QueryContext(ctx, `
+		SELECT pt.section, count(*)
+		FROM agent a JOIN agent_session s ON s.agent_id = a.agent_id AND s.is_current`+policyTargets+`
+		WHERE a.lifecycle IN ('active', 'lost') AND `+policySectionState+` = $1
+		GROUP BY pt.section`, contract.PolicyFailed)
+	if err != nil {
+		return nil, fmt.Errorf("đếm Máy lỗi theo mục policy: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var section string
+		var n int
+		if err := rows.Scan(&section, &n); err != nil {
+			return nil, fmt.Errorf("đọc số Máy lỗi của một mục: %w", err)
+		}
+		out[section] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("duyệt số Máy lỗi theo mục policy: %w", err)
+	}
+	return out, nil
 }

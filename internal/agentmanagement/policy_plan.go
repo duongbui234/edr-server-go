@@ -1,11 +1,14 @@
 package agentmanagement
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -13,54 +16,151 @@ import (
 	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 )
 
+// groupSections là các mục policy đặt theo nhóm. Ngoại lệ tệp không có ở đây: nó thuộc từng bản cài.
+var groupSections = append([]string{contract.PolicySectionScanSchedule}, listSections[:]...)
+
+// groupSetting là phần policy của riêng một nhóm, gồm mọi mục trong groupSections. Giá trị rỗng là kế thừa tất cả.
+type groupSetting struct {
+	scan  scanSetting            // Lịch quét.
+	lists [listCount]listSetting // Theo thứ tự listSections.
+}
+
+// isSet báo nhóm có giá trị riêng hoặc khoá riêng ở ít nhất một mục.
+func (s groupSetting) isSet() bool {
+	return slices.ContainsFunc(groupSections, s.isSetAt)
+}
+
+// isSetAt như isSet, cho riêng mục section.
+func (s groupSetting) isSetAt(section string) bool {
+	if i := slices.Index(listSections[:], section); i >= 0 {
+		return s.lists[i].isSet()
+	}
+	return s.scan.isSet()
+}
+
+// isLockedAt báo nhóm có khoá riêng ở mục section.
+func (s groupSetting) isLockedAt(section string) bool {
+	if i := slices.Index(listSections[:], section); i >= 0 {
+		return s.lists[i].locked
+	}
+	return s.scan.locked
+}
+
+// equal so hai phần cài đặt theo nội dung.
+func (s groupSetting) equal(o groupSetting) bool {
+	return !slices.ContainsFunc(groupSections, func(section string) bool { return !s.equalAt(o, section) })
+}
+
+// equalAt như equal, cho riêng mục section.
+func (s groupSetting) equalAt(o groupSetting, section string) bool {
+	if i := slices.Index(listSections[:], section); i >= 0 {
+		return s.lists[i].equal(o.lists[i])
+	}
+	return s.scan.equal(o.scan)
+}
+
+// take chuyển mục section từ s sang to, để lại giá trị rỗng ở s.
+func (s *groupSetting) take(section string, to *groupSetting) {
+	if i := slices.Index(listSections[:], section); i >= 0 {
+		to.lists[i], s.lists[i] = s.lists[i], listSetting{}
+		return
+	}
+	to.scan, s.scan = s.scan, scanSetting{}
+}
+
 // policyEdit là phiên bản policy mới của một nhóm, chưa ghi.
 type policyEdit struct {
 	group        uuid.UUID
-	setting      scanSetting // Nội dung mới.
-	origin       string      // contract.PolicyOrigin*.
-	restoredFrom int32       // Phiên bản được quay về; 0 khi origin không phải restore.
+	setting      groupSetting // Nội dung mới của mọi mục, kể cả mục không đổi.
+	origin       string       // contract.PolicyOrigin*.
+	restoredFrom int32        // Phiên bản được quay về; 0 khi origin không phải restore.
+	cause        uuid.UUID    // Nhóm đang khoá; uuid.Nil khi không mất gì vì khoá.
 }
 
-// policyLoss là một nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng.
+// policyLoss là một nhóm bên dưới sẽ mất giá trị riêng hoặc khoá riêng ở một hay nhiều mục.
 type policyLoss struct {
 	group uuid.UUID
-	name  string
-	lost  scanSetting // Giá trị trước khi mất, để hiện và ghi kiểm toán.
-	cause uuid.UUID   // Nhóm đang khoá.
+	name  string       // Tên nhóm, để hiện cho người xác nhận.
+	lost  groupSetting // Chỉ các mục bị mất, để hiện và ghi kiểm toán; mục còn giữ thì rỗng.
+	cause uuid.UUID    // Nhóm đang khoá; các mục do nhiều nhóm khoá thì là nhóm gần gốc nhất.
 }
 
 // policyPlan là hậu quả đã tính của một thay đổi cây hoặc policy, chưa ghi gì.
 type policyPlan struct {
-	tree    groupTree                  // Cây sau thay đổi, gồm cả phần các nhóm bị mất.
+	tree    groupTree                  // Cây sau thay đổi, đã bỏ phần các nhóm bị mất.
 	losses  []policyLoss               // Theo thứ tự ID.
 	digest  string                     // Dấu vân tay của losses; rỗng khi losses rỗng.
-	targets map[uuid.UUID]policyTarget // Policy đích mới của mọi nhóm.
+	targets map[uuid.UUID]policyTarget // Policy đích mới của mọi nhóm ở mục lịch quét.
+	lists   *listMerger                // Policy đích mới của mọi nhóm ở hai danh sách.
+	over    map[uuid.UUID]bool         // Các nhóm vượt trần từ trước: policy đích của hai danh sách giữ bản cũ.
 	changed []uuid.UUID                // Các nhóm có nội dung policy đích đổi, theo thứ tự ID.
+	due     []dueSection               // Từng mục đổi của các nhóm trong changed.
 }
 
-// plan tính hậu quả sau khi bên gọi đã sửa cây trong bộ nhớ: nhóm nào mất giá trị vì nằm dưới nhóm khoá,
-// và policy đích nào đổi. Sửa luôn phần của các nhóm bị mất trên chính cây t.
+// dueSection là một mục mà Agent của một nhóm phải nhận bản mới.
+type dueSection struct {
+	group   uuid.UUID
+	section string // Một phần tử của groupSections.
+}
+
+// plan tính hậu quả sau khi bên gọi đã sửa cây trong bộ nhớ: nhóm nào mất giá trị vì vừa rơi vào dưới một nhóm khoá,
+// và policy đích nào đổi. Sửa luôn phần của các nhóm bị mất trên chính cây t, chỉ ở đúng mục bị khoá.
+//
+// Nhóm đã nằm dưới khoá từ trước thao tác này thì không tính là mất. Ca đó chỉ có khi Agent Management bản cũ dời nhóm:
+// danh sách của nhóm còn đó mà không có hiệu lực (LLD 9.4 mục 4.4).
+//
+// Trả POLICY_TOO_MANY_ENTRIES hoặc POLICY_TOO_LARGE như overLimit, và lỗi khi không tuần tự hoá được nội dung.
 func (t groupTree) plan() (policyPlan, error) {
+	before := t.loaded()
 	out := policyPlan{tree: t, targets: make(map[uuid.UUID]policyTarget, len(t))}
 	ids := t.sortedIDs()
 	for _, id := range ids {
-		if node := t[id]; node.own.isSet() {
-			if above := t.lockedAbove(id); above != nil {
-				out.losses = append(out.losses, policyLoss{group: id, name: node.name, lost: node.own, cause: above.id})
-				// Xoá ngay được: above là nhóm khoá trên cùng nên không bao giờ mất khoá của nó, và mọi nhóm
-				// dưới id vẫn thấy above.
-				node.own = scanSetting{}
+		node := t[id]
+		loss := policyLoss{group: id, name: node.name}
+		for _, section := range groupSections {
+			above := t.lockedAbove(id, section)
+			if above == nil || !node.own.isSetAt(section) || before.lockedAbove(id, section) != nil {
+				continue
 			}
+			// Bỏ ngay được: above là nhóm khoá trên cùng nên không bao giờ mất khoá của nó, và mọi nhóm dưới id vẫn
+			// thấy above.
+			node.own.take(section, &loss.lost)
+			if loss.cause == uuid.Nil || t.depth(above.id) < t.depth(loss.cause) {
+				loss.cause = above.id
+			}
+		}
+		if loss.cause != uuid.Nil {
+			out.losses = append(out.losses, loss)
 		}
 	}
 	out.digest = lossesDigest(out.losses)
+	out.lists = newListMerger(t)
+	var err error
+	if out.over, err = overLimit(out.lists, newListMerger(before)); err != nil {
+		return policyPlan{}, err
+	}
 	for _, id := range ids {
+		node, had := t[id], len(out.due)
 		target, err := t.effective(id)
 		if err != nil {
 			return policyPlan{}, err
 		}
 		out.targets[id] = target
-		if t[id].stale(target) {
+		if node.stale(target) {
+			out.due = append(out.due, dueSection{id, contract.PolicySectionScanSchedule})
+		}
+		if !out.over[id] {
+			for i, target := range out.lists.at(id) {
+				digest, _, err := target.list.fingerprint()
+				if err != nil {
+					return policyPlan{}, err
+				}
+				if !bytes.Equal(node.lists[i].digest, digest) {
+					out.due = append(out.due, dueSection{id, listSections[i]})
+				}
+			}
+		}
+		if len(out.due) > had {
 			out.changed = append(out.changed, id)
 		}
 	}
@@ -68,14 +168,20 @@ func (t groupTree) plan() (policyPlan, error) {
 }
 
 // lossesDigest là dấu vân tay của danh sách mất giá trị, để lúc lưu biết danh sách có đúng là bản người
-// dùng đã xác nhận không. Gồm cả giá trị sẽ mất: nhóm vừa đổi lịch sau khi xem trước cũng phải hỏi lại.
+// dùng đã xác nhận không. Tính trên giá trị đầy đủ, kể cả từng mục và ghi chú mà phản hồi chỉ nêu số lượng: nhóm
+// vừa đổi lịch hay danh sách sau khi xem trước cũng phải hỏi lại.
 func lossesDigest(losses []policyLoss) string {
 	if len(losses) == 0 {
 		return ""
 	}
 	sum := sha256.New()
 	for _, loss := range losses {
-		_, _ = fmt.Fprintf(sum, "%s %q %v %d %t\n", loss.group, loss.lost.mode, loss.lost.days, loss.lost.minute, loss.lost.locked)
+		scan := loss.lost.scan
+		_, _ = fmt.Fprintf(sum, "%s %q %v %d %t", loss.group, scan.mode, scan.days, scan.minute, scan.locked)
+		for _, list := range loss.lost.lists {
+			_, _ = fmt.Fprintf(sum, " %q %t", list.entries, list.locked) // %q bọc nháy từng chuỗi nên hai danh sách khác nhau không ra cùng dòng.
+		}
+		_, _ = fmt.Fprintln(sum)
 	}
 	return hex.EncodeToString(sum.Sum(nil))
 }
@@ -91,28 +197,49 @@ func (p policyPlan) confirmed(digest string) error {
 	return nil
 }
 
-// impact đếm Máy bị ảnh hưởng và trả phần hiện cho người dùng. Máy chưa mở phiên nào thì chưa biết có hỗ
-// trợ không, nên không tính là chưa hỗ trợ (LLD 9.3 mục 21).
+// impact đếm Máy bị ảnh hưởng và trả phần hiện cho người dùng. Agent chưa hỗ trợ tính theo đúng các mục đang đổi của
+// nhóm chứa nó. Hai loại Máy không tính là chưa hỗ trợ: chưa mở phiên nào nên chưa biết (LLD 9.3 mục 21), và chỉ thiếu
+// một danh sách mà danh sách đó nay trống (Đ8 của LLD 9.4), vì không có gì để theo.
 func (p policyPlan) impact(ctx context.Context, db treeReader) (*am.PolicyImpact, error) {
 	out := &am.PolicyImpact{
 		Groups:       uint32(len(p.changed)), // #nosec G115 -- Tối đa MaxLiveGroups.
 		LossesDigest: p.digest,
 	}
 	for _, loss := range p.losses {
-		out.Losses = append(out.Losses, &am.PolicyLoss{
-			GroupId: loss.group.String(), Name: loss.name, ScanSchedule: settingProto(loss.lost),
-		})
+		item := &am.PolicyLoss{GroupId: loss.group.String(), Name: loss.name}
+		if loss.lost.scan.isSet() {
+			item.ScanSchedule = settingProto(loss.lost.scan)
+		}
+		for i, list := range loss.lost.lists {
+			if list.isSet() {
+				// Chỉ số mục: 1.000 nhóm có thể mất hàng nghìn dòng, quá trần 4 MiB của gRPC.
+				item.Lists = append(item.Lists, &am.PolicyListLoss{
+					Section: listSections[i], Entries: uint32(len(list.entries)), Locked: list.locked, // #nosec G115 -- Tối đa MaxPolicyEntries.
+				})
+			}
+		}
+		out.Losses = append(out.Losses, item)
 	}
 	if len(p.changed) == 0 {
 		return out, nil
 	}
+	var groups []uuid.UUID // Mỗi phần tử là một mục có nội dung thật mà Agent phải nhận, cùng vị trí với sections.
+	var sections []string
+	for _, due := range p.due {
+		if i := slices.Index(listSections[:], due.section); i >= 0 && p.lists.at(due.group)[i].list.count == 0 {
+			continue
+		}
+		groups, sections = append(groups, due.group), append(sections, due.section)
+	}
 	if err := db.QueryRowContext(ctx, `
-		SELECT count(*), count(*) FILTER (WHERE s.session_id IS NOT NULL AND NOT COALESCE(p.supported, false))
-		FROM agent a
-		LEFT JOIN agent_policy p ON p.agent_id = a.agent_id AND p.section = $2
-		LEFT JOIN agent_session s ON s.agent_id = a.agent_id AND s.is_current
-		WHERE a.group_id = ANY($1::uuid[]) AND a.lifecycle IN ('active', 'lost')`,
-		uuidStrings(p.changed), contract.PolicySectionScanSchedule).Scan(&out.Machines, &out.UnsupportedMachines); err != nil {
+		SELECT (SELECT count(*) FROM agent a WHERE a.group_id = ANY($1::uuid[]) AND a.lifecycle IN ('active', 'lost')),
+		       (SELECT count(DISTINCT a.agent_id)
+		        FROM unnest($2::uuid[], $3::text[]) AS due(group_id, section)
+		        JOIN agent a ON a.group_id = due.group_id AND a.lifecycle IN ('active', 'lost')
+		        JOIN agent_session s ON s.agent_id = a.agent_id AND s.is_current
+		        LEFT JOIN agent_policy p ON p.agent_id = a.agent_id AND p.section = due.section
+		        WHERE NOT COALESCE(p.supported, false))`,
+		uuidStrings(p.changed), uuidStrings(groups), sections).Scan(&out.Machines, &out.UnsupportedMachines); err != nil {
 		return nil, fmt.Errorf("đếm Máy bị ảnh hưởng: %w", err)
 	}
 	return out, nil
@@ -124,7 +251,7 @@ type policyAuthor struct {
 	name string    // Tên đăng nhập lúc đó.
 }
 
-// write ghi phiên bản mới của các nhóm trong edits, của các nhóm mất giá trị, rồi policy đích của cả cây.
+// write ghi phiên bản mới của nhóm trong edits và của các nhóm mất giá trị, rồi policy đích của cả cây.
 //
 // Tham số:
 //   - tx:         giao dịch đang giữ khoá cây.
@@ -134,78 +261,126 @@ type policyAuthor struct {
 //
 // Cập nhật version trên cây trong bộ nhớ. Trả lỗi database; bên gọi rollback.
 func (p policyPlan) write(ctx context.Context, tx *sql.Tx, edits []policyEdit, lossOrigin string, by policyAuthor) error {
-	for _, edit := range edits {
-		if err := p.tree[edit.group].saveVersion(ctx, tx, edit, by); err != nil {
-			return err
-		}
+	for _, loss := range p.losses {
+		// own đã bỏ đúng các mục bị khoá; phiên bản mới chép nguyên các mục còn lại (LLD 9.4 mục 4.2).
+		edits = append(edits, policyEdit{group: loss.group, setting: p.tree[loss.group].own, origin: lossOrigin, cause: loss.cause})
 	}
-	if err := p.writeLosses(ctx, tx, lossOrigin, by); err != nil {
+	if err := p.tree.saveVersions(ctx, tx, edits, by); err != nil {
 		return err
 	}
 	return p.writeTargets(ctx, tx)
 }
 
-// nextPolicyVersion là số phiên bản mới của nhóm g trong câu SQL dùng nó. Lớn hơn cả bản lớn nhất còn lưu
-// lẫn bản nhóm đang trỏ tới: nhóm khôi phục sau khi lịch sử của nó đã xoá theo hạn còn số mà không còn dòng,
-// và đếm lại từ đầu thì người đang xem bản cũ lưu đè được mà không ai báo.
-const nextPolicyVersion = `1 + GREATEST(g.policy_version, (SELECT max(version) FROM agent_group_policy WHERE group_id = g.group_id))`
+// versionRow là một phiên bản trong tham số JSON của saveVersions. Tên trường là tên cột của câu SQL.
+type versionRow struct {
+	GroupID      uuid.UUID     `json:"group_id"`  // Nhóm nhận phiên bản mới.
+	ScanMode     *string       `json:"scan_mode"` // null khi kế thừa.
+	ScanDays     []int16       `json:"scan_days"` // null khi không có lịch thật, cùng scan_minute.
+	ScanMinute   *int16        `json:"scan_minute"`
+	ScanLocked   bool          `json:"scan_locked"`
+	Origin       string        `json:"origin"`         // contract.PolicyOrigin*.
+	RestoredFrom *int32        `json:"restored_from"`  // null khi không phải quay về.
+	CauseGroupID *uuid.UUID    `json:"cause_group_id"` // null khi không mất gì vì khoá.
+	Lists        []versionList `json:"lists"`          // Luôn đủ hai phần tử, kể cả khi trống.
+}
 
-// writeLosses thêm một phiên bản rỗng cho mỗi nhóm trong p.losses và trỏ nhóm tới nó. Cả danh sách đi trong
-// một câu: khoá một mục ở nhóm gốc có thể làm gần 1.000 nhóm mất giá trị, và ghi từng nhóm từng mất 3 giây
-// khi máy nặng tải, trong khi yêu cầu của API Gateway chỉ có 5 giây. Không cập nhật version trên cây: sau bước này không ai đọc version của các
-// nhóm bị mất nữa.
+// versionList là phần của một danh sách trong một phiên bản.
+type versionList struct {
+	Section string        `json:"section"` // Một phần tử của listSections.
+	Entries []policyEntry `json:"entries"` // Khác nil: cột không nhận null.
+	Locked  bool          `json:"locked"`
+}
+
+// saveVersions thêm một phiên bản cho mỗi nhóm trong edits rồi trỏ nhóm tới nó, cả policy_version lẫn list_version. Mọi
+// phiên bản có đủ hai dòng danh sách, để về sau phân biệt được "trống" với "bản cũ lưu, không biết danh sách" (LLD 9.4
+// mục 4.1).
 //
-// Tham số như write. Trả lỗi database.
-func (p policyPlan) writeLosses(ctx context.Context, tx *sql.Tx, origin string, by policyAuthor) error {
-	if len(p.losses) == 0 {
+// Cả danh sách đi trong một câu: khoá một mục ở nhóm gốc có thể làm gần 1.000 nhóm mất giá trị, và ghi từng nhóm từng
+// mất 3 giây khi máy nặng tải, trong khi yêu cầu của API Gateway chỉ có 5 giây.
+//
+// Số phiên bản mới lớn hơn cả bản lớn nhất còn lưu lẫn bản nhóm đang trỏ tới: nhóm khôi phục sau khi lịch sử của nó đã
+// xoá theo hạn còn số mà không còn dòng, và đếm lại từ đầu thì người đang xem bản cũ lưu đè được mà không ai báo.
+//
+// Cập nhật version của các nhóm có trên cây. Trả lỗi database.
+func (t groupTree) saveVersions(ctx context.Context, tx *sql.Tx, edits []policyEdit, by policyAuthor) error {
+	if len(edits) == 0 {
 		return nil
 	}
-	groups, causes := make([]uuid.UUID, len(p.losses)), make([]uuid.UUID, len(p.losses))
-	for i, loss := range p.losses {
-		groups[i], causes[i] = loss.group, loss.cause
+	rows := make([]versionRow, len(edits))
+	for i, edit := range edits {
+		scan := edit.setting.scan
+		row := versionRow{GroupID: edit.group, ScanLocked: scan.locked, Origin: edit.origin}
+		if scan.mode != "" {
+			row.ScanMode = &scan.mode
+		}
+		if scan.mode == contract.ScanModeQuick || scan.mode == contract.ScanModeFull {
+			row.ScanDays, row.ScanMinute = scan.days, &scan.minute
+		}
+		if edit.restoredFrom != 0 {
+			row.RestoredFrom = &edit.restoredFrom
+		}
+		if edit.cause != uuid.Nil {
+			row.CauseGroupID = &edit.cause
+		}
+		for j, list := range edit.setting.lists {
+			row.Lists = append(row.Lists, versionList{Section: listSections[j], Entries: append([]policyEntry{}, list.entries...), Locked: list.locked})
+		}
+		rows[i] = row
 	}
-	if _, err := tx.ExecContext(ctx, `
-		WITH saved AS (
-		  INSERT INTO agent_group_policy (group_id, version, origin, cause_group_id, created_by, created_by_name)
-		  SELECT g.group_id, `+nextPolicyVersion+`, $3, lost.cause, $4, $5
-		  FROM unnest($1::uuid[], $2::uuid[]) AS lost(group_id, cause) JOIN agent_group g USING (group_id)
-		  RETURNING group_id, version)
-		UPDATE agent_group g SET policy_version = saved.version FROM saved WHERE g.group_id = saved.group_id`,
-		uuidStrings(groups), uuidStrings(causes), origin, by.id, by.name); err != nil {
-		return fmt.Errorf("ghi phiên bản của các nhóm mất giá trị: %w", err)
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		return fmt.Errorf("đóng gói phiên bản policy: %w", err)
 	}
-	return nil
-}
-
-// saveVersion thêm một phiên bản cho nhóm n, trỏ nhóm tới nó và cập nhật n.version. Trả lỗi database.
-func (n *groupNode) saveVersion(ctx context.Context, tx *sql.Tx, edit policyEdit, by policyAuthor) error {
-	var mode, days, minute any // NULL khi kế thừa; ngày và giờ chỉ có ở lịch thật.
-	if edit.setting.mode != "" {
-		mode = edit.setting.mode
-	}
-	if edit.setting.mode == contract.ScanModeQuick || edit.setting.mode == contract.ScanModeFull {
-		days, minute = edit.setting.days, edit.setting.minute
-	}
-	if err := tx.QueryRowContext(ctx, `
-		INSERT INTO agent_group_policy (group_id, version, scan_mode, scan_days, scan_minute, scan_locked,
-		                                origin, restored_from, created_by, created_by_name)
-		SELECT g.group_id, `+nextPolicyVersion+`,
-		       $2, $3::smallint[], $4, $5, $6, NULLIF($7::integer, 0), $8, $9
-		FROM agent_group g WHERE g.group_id = $1
-		RETURNING version`, edit.group, mode, days, minute, edit.setting.locked, edit.origin, edit.restoredFrom,
-		by.id, by.name).Scan(&n.version); err != nil {
+	saved, err := tx.QueryContext(ctx, `
+		WITH new AS (
+		  SELECT r.*, 1 + GREATEST(g.policy_version, (SELECT max(version) FROM agent_group_policy WHERE group_id = g.group_id)) AS version
+		  FROM jsonb_to_recordset($1::jsonb) AS r(group_id uuid, scan_mode text, scan_days smallint[], scan_minute smallint, scan_locked boolean,
+		                                          origin text, restored_from integer, cause_group_id uuid, lists jsonb)
+		  JOIN agent_group g USING (group_id)
+		), policies AS (
+		  INSERT INTO agent_group_policy (group_id, version, scan_mode, scan_days, scan_minute, scan_locked,
+		                                  origin, restored_from, cause_group_id, created_by, created_by_name)
+		  SELECT group_id, version, scan_mode, scan_days, scan_minute, scan_locked, origin, restored_from, cause_group_id, $2, $3 FROM new
+		), lists AS (
+		  INSERT INTO agent_group_policy_list (group_id, version, section, entries, locked)
+		  SELECT new.group_id, new.version, l.section, l.entries, l.locked
+		  FROM new CROSS JOIN LATERAL jsonb_to_recordset(new.lists) AS l(section text, entries jsonb, locked boolean)
+		)
+		UPDATE agent_group g SET policy_version = new.version, list_version = new.version
+		FROM new WHERE g.group_id = new.group_id
+		RETURNING g.group_id, g.policy_version`, string(raw), by.id, by.name)
+	if err != nil {
 		return fmt.Errorf("ghi phiên bản policy: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE agent_group SET policy_version = $2 WHERE group_id = $1`, edit.group, n.version); err != nil {
-		return fmt.Errorf("trỏ nhóm tới phiên bản mới: %w", err)
+	defer func() { _ = saved.Close() }()
+	for saved.Next() {
+		var id uuid.UUID
+		var version int32
+		if err := saved.Scan(&id, &version); err != nil {
+			return fmt.Errorf("đọc số phiên bản vừa ghi: %w", err)
+		}
+		if node := t[id]; node != nil {
+			node.version = version
+		}
+	}
+	if err := saved.Err(); err != nil {
+		return fmt.Errorf("ghi phiên bản policy: %w", err)
 	}
 	return nil
 }
 
-// writeTargets ghi policy đích khác với bản đang lưu, và thêm dòng còn thiếu, cả danh sách trong một câu như
-// writeLosses. changed_at chỉ đổi khi nội dung đổi, nên khoá hay đổi nguồn không làm Máy bị tính chậm lại từ
-// đầu. Trả lỗi database.
+// writeTargets ghi policy đích của mọi mục khác với bản đang lưu, và thêm dòng còn thiếu. Cây đang đúng thì không ghi
+// gì. Trả lỗi database.
 func (p policyPlan) writeTargets(ctx context.Context, tx *sql.Tx) error {
+	if err := p.writeSchedules(ctx, tx); err != nil {
+		return err
+	}
+	return p.writeLists(ctx, tx)
+}
+
+// writeSchedules là phần lịch quét của writeTargets, cả danh sách trong một câu như saveVersions. changed_at chỉ đổi
+// khi nội dung đổi, nên khoá hay đổi nguồn không làm Máy bị tính chậm lại từ đầu. Trả lỗi database.
+func (p policyPlan) writeSchedules(ctx context.Context, tx *sql.Tx) error {
 	var groups, sources, locks []uuid.UUID
 	var contents [][]byte
 	for _, id := range p.tree.sortedIDs() {
