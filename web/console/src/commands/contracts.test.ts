@@ -138,7 +138,7 @@ describe("kết quả của hộp thoại Quét", () => {
   });
 
   it("gửi đúng thân của LLD, alert_id là null khi mở từ trang Máy", () => {
-    expect(scanRequestBody(sample.batch_id, { agentIDs: [sample.agent_id], mode: "quick", ttlSeconds: 86_400 })).toEqual({
+    expect(scanRequestBody(sample.batch_id, { agentIDs: [sample.agent_id], mode: "quick", ttlSeconds: 86_400 }, null)).toEqual({
       batch_id: sample.batch_id, kind: "scan", agent_ids: [sample.agent_id], scan_mode: "quick", expires_in_seconds: 86_400, alert_id: null,
     });
   });

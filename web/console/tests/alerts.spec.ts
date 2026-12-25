@@ -44,11 +44,11 @@ function detail(item: Alert, edit: Partial<AlertDetail> = {}): AlertDetail {
 
 test.use({ timezoneId: "Asia/Ho_Chi_Minh" });
 
-// Dựng phiên Read-only và tên nhóm. Trả bộ đếm số lần console báo người dùng có thao tác.
-async function authenticate(page: Page) {
+// Dựng phiên của vai trò role và tên nhóm. Trả bộ đếm số lần console báo người dùng có thao tác.
+async function authenticate(page: Page, role = "read_only") {
   const activity = { count: 0 };
   await page.route("**/api/v1/auth/session", (route) => route.fulfill({ json: {
-    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role: "read_only",
+    user_id: "aaf55c44-85fa-4e20-9ab0-69b04c48350a", role,
     password_change_required: false, csrf_token: "a".repeat(43),
     idle_expires_at: "2027-01-01T00:00:00Z", absolute_expires_at: "2027-01-01T12:00:00Z",
   } }));
@@ -609,4 +609,80 @@ test("sự kiện mẫu loại tiến trình mở thẳng được cây tiến t
   await page.goto(`/alerts/${item.alert_id}`);
   await expect(page.getByRole("region", { name: "Sự kiện mẫu" }).getByRole("link", { name: "Cây tiến trình" }))
     .toHaveAttribute("href", `/events/${sampleEvent(1).event_id}/tree?time=2026-12-23T02%3A00%3A00.000Z`);
+});
+
+// Mở chi tiết của một cảnh báo có agents bản cài với vai trò SOC Analyst. Trả thân các yêu cầu quét đã nhận.
+async function openForScan(page: Page, agents: number, edit: Partial<AlertDetail> = {}) {
+  await authenticate(page, "soc_analyst");
+  const item = alert(1);
+  const found = Array.from({ length: agents }, (_, index) => ({
+    agent_id: `0b9e6c1e-52a0-4c58-8a53-${String(index + 1).padStart(12, "0")}`, group_id: groupID, hostname: `KT-${index + 1}`,
+    last_seen_at: now, connection_ip: "",
+  }));
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) => route.fulfill({ json: detail(item, { agents: found, agent_count: agents, ...edit }) }));
+  const sent: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/commands", (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    return route.fulfill({ json: { batch_id: body.batch_id, targets: body.agent_ids.map((agent_id: string, index: number) => ({
+      agent_id, hostname: null, result: "created", command_id: `c1a7e0d2-3b54-4f1e-9c86-${String(index).padStart(12, "0")}`, machine_id: null, ended_reason: null,
+    })) } });
+  });
+  await page.goto(`/alerts/${item.alert_id}`);
+  return { sent, item, found, button: page.getByRole("button", { name: "Quét ngay" }), dialog: page.getByRole("dialog", { name: "Quét Máy" }) };
+}
+
+test("quét từ cảnh báo có một Máy: chọn sẵn, ghi lại cảnh báo và mở thẳng lệnh vừa tạo", async ({ page }) => {
+  const { sent, item, found, button, dialog } = await openForScan(page, 1, { agents_outside_scope: false });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("checkbox", { name: /KT-1/ })).toBeChecked();
+  await expect(dialog.getByText("ngoài phạm vi")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+  await button.click();
+  await dialog.getByRole("button", { name: "Quét", exact: true }).click();
+  await expect(page).toHaveURL("/commands/c1a7e0d2-3b54-4f1e-9c86-000000000000");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ agent_ids: [found[0].agent_id], alert_id: item.alert_id });
+});
+
+test("quét từ cảnh báo có nhiều Máy: đúng 100 thì chọn sẵn tất cả và sang trang Lệnh của đợt", async ({ page }) => {
+  const { sent, item, button, dialog } = await openForScan(page, 100);
+  await button.click();
+  await expect(dialog.getByText("Đã chọn 100/100")).toBeVisible();
+  // Chỉ nói là còn, không nêu tên hay số Máy ngoài phạm vi.
+  await expect(dialog.getByText("Còn Máy ngoài phạm vi của bạn.")).toBeVisible();
+  await dialog.getByRole("checkbox", { name: /KT-100/ }).uncheck();
+  await dialog.getByRole("button", { name: "Quét", exact: true }).click();
+  await expect(page).toHaveURL(/\/commands\?batch_id=/);
+  expect(sent[0].agent_ids).toHaveLength(99);
+  expect(sent[0].alert_id).toBe(item.alert_id);
+});
+
+test("cảnh báo có hơn 100 Máy thì không chọn sẵn Máy nào; bản cài đã bị thay dẫn sang trang Máy", async ({ page }) => {
+  const { found, button, dialog } = await openForScan(page, 101);
+  await button.click();
+  await expect(dialog.getByText("Đã chọn 0/100")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Quét", exact: true })).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /KT-7 / }).check();
+  const machineID = "5d2f8b34-7c1a-4e96-b0d3-6f4a9c8e2b17";
+  await page.route("**/api/v1/commands", (route) => route.fulfill({ json: { batch_id: route.request().postDataJSON().batch_id, targets: [
+    { agent_id: found[6].agent_id, hostname: "KT-7", result: "agent_ended", command_id: null, machine_id: machineID, ended_reason: "replaced" }] } }));
+  await dialog.getByRole("button", { name: "Quét", exact: true }).click();
+  await expect(dialog.getByRole("listitem")).toContainText("KT-7: Bản cài này đã bị thay");
+  await dialog.getByRole("link", { name: /quét bản cài hiện hành/ }).click();
+  await expect(page).toHaveURL(`/machines?machine_id=${machineID}`);
+});
+
+test("không có nút quét với Read-only, và khi cảnh báo không gắn với Máy nào", async ({ page }) => {
+  const { button } = await openForScan(page, 0);
+  await expect(page.getByRole("heading", { name: "Máy", exact: true })).toBeVisible();
+  await expect(button).toHaveCount(0);
+  const item = alert(1);
+  await authenticate(page);
+  await page.route(`**/api/v1/alerts/${item.alert_id}`, (route) => route.fulfill({ json: detail(item) }));
+  await page.reload();
+  await expect(page.getByRole("group", { name: "Bảng các bản cài" })).toBeVisible();
+  await expect(button).toHaveCount(0);
 });
