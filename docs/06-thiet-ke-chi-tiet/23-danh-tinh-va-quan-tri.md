@@ -456,6 +456,7 @@ message EventItem {
   google.protobuf.Timestamp received_at = 8; // Giờ nhận.
   google.protobuf.Timestamp ingest_time = 9; // Giờ ghi kho.
   bytes ocsf_json = 10; // JSON chuẩn hoá đã lọc, chỉ có ở chi tiết.
+  string quarantine_item_id = 11; // Mục cách ly mà sự kiện nói tới (edr.item_id); rỗng khi không có.
 }
 
 // Một truy vấn đã lưu (LLD 9.9 mục 7).
@@ -703,6 +704,7 @@ message ProcessNode {
   string user_name = 10;
   string event_id = 11; // Sự kiện khởi chạy, để mở chi tiết; rỗng khi không có.
   google.protobuf.Timestamp event_time = 12; // Giờ phát sinh của sự kiện khởi chạy.
+  bool blocked = 13; // Chặn ứng dụng không cho chạy: tiến trình chưa bao giờ chạy, không có con (LLD 9.4 mục 8.2).
 }
 
 // Cách một nút được nối với cha. Nút cha không có event_id khi liên kết là MISSING hoặc

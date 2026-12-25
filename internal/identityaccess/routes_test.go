@@ -127,7 +127,7 @@ func TestGroupAndPolicyRoutePermissions(t *testing.T) {
 	}
 }
 
-// Read-only xem lệnh mà không ra lệnh hay huỷ được (LLD 9.3 mục 8). Mỗi tuyến phải ra
+// Read-only xem lệnh, tệp cách ly và ngoại lệ mà không ra lệnh, khôi phục hay gỡ được (LLD 9.3 mục 8, 9.4 mục 9). Mỗi tuyến phải ra
 // đúng tên hành động đã chốt, vì API Gateway từ chối khi hai bên hiểu khác nhau.
 func TestCommandRoutePermissions(t *testing.T) {
 	for _, tt := range []struct {
@@ -138,6 +138,10 @@ func TestCommandRoutePermissions(t *testing.T) {
 		{"GET", "/api/v1/commands", "commands.read", true},
 		{"GET", "/api/v1/commands/{command_id}", "commands.read", true},
 		{"POST", "/api/v1/commands/{command_id}/cancel", "commands.write", false},
+		{"GET", "/api/v1/quarantine", "quarantine.read", true},
+		{"POST", "/api/v1/quarantine/restore", "quarantine.write", false},
+		{"GET", "/api/v1/file-exceptions", "quarantine.read", true},
+		{"POST", "/api/v1/file-exceptions/remove", "quarantine.write", false},
 	} {
 		t.Run(tt.method+" "+tt.template, func(t *testing.T) {
 			action, ok := routeAction(tt.method, tt.template)

@@ -30,13 +30,15 @@ const (
 	MaxSupportedCommands   = 32                 // Số loại lệnh tối đa lưu cho một Agent; khớp CHECK của migration 00024.
 	MaxCommandDetailRunes  = 1000               // Số ký tự giữ lại của lời giải thích Agent gửi; khớp CHECK của migration 00024.
 	MaxCommandScanIDLength = 128                // Độ dài tối đa của mã lần quét; khớp CHECK của migration 00024.
+	MaxFetchedCommands     = 20                 // Số lệnh tối đa một lần Agent Gateway lấy (LLD 9.4 mục 6.1).
 )
 
 // Loại lệnh và kiểu quét, dạng chữ trong PostgreSQL và API.
 const (
-	CommandKindScan = "scan"
-	ScanModeQuick   = "quick"
-	ScanModeFull    = "full"
+	CommandKindScan    = "scan"
+	CommandKindRestore = "restore" // Khôi phục một tệp cách ly (LLD 9.4 mục 6).
+	ScanModeQuick      = "quick"
+	ScanModeFull       = "full"
 )
 
 // Mười trạng thái của lệnh (LLD 9.3 mục 5.1).
@@ -87,6 +89,13 @@ const (
 	// CommandReasonWaitingScan đi cùng CommandReceived: lệnh đang chờ lần quét theo lịch chạy xong (LLD 9.3
 	// mục 23.1). Lệnh rời Đã nhận thì lý do này bị xoá, nên nó không bao giờ có ở lệnh đã kết thúc.
 	CommandReasonWaitingScan = "waiting_scan"
+	// Sáu lý do của lệnh khôi phục tệp (LLD 9.4 mục 7).
+	CommandReasonItemNotFound     = "item_not_found"    // Mục không còn trong khu cách ly.
+	CommandReasonPathOccupied     = "path_occupied"     // Chỗ cũ đã có tệp khác.
+	CommandReasonContentMismatch  = "content_mismatch"  // Tệp đang giữ khác mã băm trong lệnh.
+	CommandReasonExceptionMissing = "exception_missing" // Tệp không có trong danh sách ngoại lệ Agent đang dùng.
+	CommandReasonStorage          = "storage"           // Không ghi được tệp về chỗ cũ.
+	CommandReasonPathChanged      = "path_changed"      // Thư mục cũ nay dẫn tới chỗ khác.
 
 	CommandReasonAgentReplaced      = "agent_replaced"
 	CommandReasonCertificateRevoked = "certificate_revoked"

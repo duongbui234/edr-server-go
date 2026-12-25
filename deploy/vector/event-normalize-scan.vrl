@@ -3,8 +3,8 @@
 #
 # Đầu vào: mỗi sự kiện event-normalize.vrl xuất ra. Envelope, số thứ tự và ID
 # đã được kiểm ở bước trước. Phần tử SCAN có dạng
-#   .scan_item     phần tử ScanItem đã giải mã (scan_report, quarantine_event
-#                  hoặc tamper_event, kèm event_time_unix_ms);
+#   .scan_item     phần tử ScanItem đã giải mã (scan_report, quarantine_event,
+#                  quarantine_inventory hoặc tamper_event, kèm event_time_unix_ms);
 #   .scan_failure  bối cảnh dựng bản ghi lỗi: toạ độ nguồn, byte envelope,
 #                  item_index, record_seq, event_id, Agent, nhóm, tên Máy,
 #                  giờ nhận.
@@ -64,6 +64,33 @@ if exists(.scan_item) {
       "category_uid": 7, "class_uid": 7002, "activity_id": activity_id, "status_id": status_id,
       "file": {"name": file_name, "type_id": 1}, "command_uid": operation_id,
       "edr": {"item_id": item_id},
+    }
+    # Bốn trường của Đợt 3 Phase 4 (LLD 9.4 mục 8.2). Agent bản cũ không gửi:
+    # thiếu trường nào thì bỏ trường đó, sự kiện vẫn hợp lệ. Mã băm nằm ở
+    # file.hashes nên được đối chiếu IoC như mọi sự kiện khác (Đ11).
+    path = string(quarantine.path) ?? ""
+    sha256 = string(quarantine.sha256) ?? ""
+    detection = string(quarantine.detection_type) ?? ""
+    size = int(quarantine.size) ?? 0
+    if path != "" { event.file.path = path }
+    if sha256 != "" { event.file.hashes = [{"algorithm_id": 3, "value": sha256}] }
+    # Cỡ 0 là tệp rỗng, khác với không biết cỡ.
+    if !is_null(quarantine.size) { event.file.size = size }
+    if detection != "" { event.edr.detection_type = detection }
+    if size < 0 || (sha256 != "" && !match(sha256, r'^[0-9a-fA-F]{64}$')) { error_code = "INVALID_SCAN_EVENT" }
+  } else if exists(item.quarantine_inventory) {
+    # Device Inventory Info, Collect: một phần bản kê cách ly. Chỉ giữ số đếm, vì
+    # danh sách hiện tại nằm ở Agent Management; kho cần đủ mọi số thứ tự để đối
+    # soát sau khôi phục. OCSF bắt buộc device: chưa biết tên Máy thì dùng bản cài.
+    inventory = object(item.quarantine_inventory) ?? {}
+    inventory_id = string(inventory.inventory_id) ?? ""
+    part = int(inventory.part) ?? 0
+    part_count = int(inventory.part_count) ?? 0
+    if strip_whitespace(inventory_id) == "" || part < 1 || part > part_count { error_code = "INVALID_SCAN_EVENT" }
+    event = {
+      "category_uid": 5, "class_uid": 5001, "activity_id": 2, "status_id": 1,
+      "device": {"type_id": 0, "uid": "edr-agent:" + (string(context.agent_id) ?? "")},
+      "edr": {"inventory": {"uid": inventory_id, "part": part, "part_count": part_count, "num_items": length(array(inventory.items) ?? [])}},
     }
   } else if exists(item.tamper_event) {
     finding_id = string(item.tamper_event.finding_id) ?? ""

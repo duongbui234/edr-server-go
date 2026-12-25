@@ -83,6 +83,7 @@ Server kiểm lúc lưu và lưu dạng đã chuẩn hoá. Sai một mục thì 
 
 | Bước | Quy tắc | Mã lý do |
 | --- | --- | --- |
+| 0 | Loại không phải thư mục, tệp hay SHA-256, hoặc là thư mục trong chặn ứng dụng | `bad_kind` |
 | 1 | Bỏ khoảng trắng hai đầu, đổi `/` thành `\`, viết hoa chữ ổ đĩa | – |
 | 2 | Bắt đầu bằng `\\` là đường dẫn mạng hoặc đường dẫn thiết bị. Xét trước khi gộp `\`, nếu không thì mọi đường dẫn mạng bị báo nhầm là thiếu ổ đĩa | `network_path` |
 | 3 | Gộp `\` lặp, bỏ `\` cuối. Chỉ còn chữ ổ đĩa, như `C:` hay `C:\`, là cả ổ đĩa | `drive_root` |
@@ -588,7 +589,7 @@ Trang và API coi ngoại lệ của lệnh đã hỏng là không còn, ngay c�
 **Người dùng gỡ** một SHA-256 trên một bản cài thì có hiệu lực ngay, kể cả khi còn lệnh khôi phục của mã đó. Tệp vừa bị xác nhận là xấu mà phải đợi một lệnh cũ xong thì có thể đợi nhiều ngày, vì lệnh đã gửi không huỷ được. Trong một giao dịch, sau khi khoá bản cài và thấy còn ít nhất một dòng đang hiệu lực (không thì `NOT_FOUND`):
 
 ```sql
--- Lệnh chưa gửi thì huỷ luôn: đi tiếp cũng chỉ để Agent báo Lỗi. Mỗi lệnh có một dòng kiểm toán command.cancel.
+-- Lệnh chưa gửi thì huỷ luôn: đi tiếp cũng chỉ để Agent báo Lỗi. Mỗi lệnh có một dòng kiểm toán agent_command.cancel.
 UPDATE agent_command SET state = 'cancelled', ended_at = $3, cancel_reason = 'user', cancelled_by = $4, cancelled_by_name = $5
 WHERE state = 'pending' AND command_id IN (
   SELECT command_id FROM agent_file_exception WHERE agent_id = $1 AND sha256 = $2 AND removed_at IS NULL);
@@ -637,87 +638,14 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy. Nhận
 
 ### 8.1 Agent và server
 
-Thêm vào `scan.proto`. Khối này sẽ nằm ở [06.4](04-luoc-do-su-kien.md) khi viết mã.
+Khối Protobuf nằm ở [06.4](04-luoc-do-su-kien.md) (`scan.proto`) và [06.1](01-giao-tiep-agent-server.md) (`uplink.proto`). Phần thêm cho Đợt 3:
 
-```proto
-// Thêm vào oneof body của ScanItemV1: QuarantineInventoryV1 quarantine_inventory = 13;
-
-// Thêm vào QuarantineEvent. Agent bản cũ không gửi các trường này.
-//   string path = 6; // Đường dẫn cũ của tệp.
-//   string sha256 = 7; // 64 ký tự hex; rỗng khi không tính được, khi đó không khôi phục được.
-//   string detection_type = 8; // Vì sao bị cách ly, cùng giá trị với EndpointAlertV1.detection_type.
-//   optional int64 size = 9; // Cỡ tệp theo byte.
-
-// Một tệp đang trong khu cách ly.
-message QuarantineItemV1 {
-  string item_id = 1; // UUID do Agent cấp, trùng QuarantineEvent.item_id.
-  string file_name = 2; // Tên tệp.
-  string path = 3; // Đường dẫn cũ.
-  string sha256 = 4; // 64 ký tự hex; rỗng khi không có.
-  string detection_type = 5; // Vì sao bị cách ly.
-  optional int64 size = 6; // Cỡ tệp theo byte.
-  int64 quarantined_at_unix_ms = 7; // Giờ cách ly theo Máy, mili giây UTC.
-}
-
-// Một phần của bản kê. Kể đủ mọi mục có mã trong khoảng (after_item_id, through_item_id], so theo byte.
-message QuarantineInventoryV1 {
-  string inventory_id = 1; // UUID chung cho các phần của một bản kê.
-  uint32 part = 2; // Từ 1.
-  uint32 part_count = 3; // 1–1.000.
-  string after_item_id = 4; // Rỗng ở phần đầu.
-  string through_item_id = 5; // Rỗng ở phần cuối, nghĩa là tới hết.
-  repeated QuarantineItemV1 items = 6; // Theo thứ tự mã; có thể rỗng.
-}
-```
-
-Thêm vào `uplink.proto`, khối sẽ nằm ở [06.1](01-giao-tiep-agent-server.md):
-
-```proto
-// Thêm giá trị vào các enum đang có:
-//   CommandKind:               COMMAND_KIND_RESTORE = 2;
-//   PolicySection:             POLICY_SECTION_SCAN_EXCLUSIONS = 2; POLICY_SECTION_APP_BLOCKS = 3; POLICY_SECTION_FILE_EXCEPTIONS = 4;
-//   ProcessActivityV1.Operation: OPERATION_LAUNCH_BLOCKED = 3; // Chặn ứng dụng không cho chạy.
-//   CommandResultReason:       COMMAND_RESULT_REASON_ITEM_NOT_FOUND = 6; COMMAND_RESULT_REASON_PATH_OCCUPIED = 7;
-//                              COMMAND_RESULT_REASON_CONTENT_MISMATCH = 8; COMMAND_RESULT_REASON_EXCEPTION_MISSING = 9;
-//                              COMMAND_RESULT_REASON_STORAGE = 10; // Không ghi được tệp về chỗ cũ.
-//                              COMMAND_RESULT_REASON_PATH_CHANGED = 11; // Thư mục cũ nay dẫn tới chỗ khác (mục 7 bước 7).
-// Thêm trường:
-//   HelloResult:       bool accepts_quarantine_inventory = 5; // Gateway này nhận lô SCAN payload_version 2; vắng thì Agent không gửi bản kê.
-//   Command.body:      RestoreCommand restore = 11;
-//   ProcessActivityV1: AppBlockMatchV1 app_block = 11; // Chỉ có khi operation là LAUNCH_BLOCKED.
-//   EndpointAlertV1:   string quarantine_item_id = 7; // Mục cách ly do phát hiện này tạo ra, để từ cảnh báo tới được tệp.
-
-// Tham số của lệnh khôi phục.
-message RestoreCommand {
-  string item_id = 1; // Mục trong khu cách ly.
-  bytes sha256 = 2; // 32 byte; khác nội dung đang giữ thì Agent không khôi phục.
-}
-
-// Mục policy đã chặn một chương trình.
-message AppBlockMatchV1 {
-  string kind = 1; // file hoặc sha256.
-  string value = 2; // Đường dẫn hoặc mã trong policy.
-  uint32 attempts = 3; // Số lần thử mà sự kiện này kể, ít nhất 1.
-}
-
-// Nội dung của POLICY_SECTION_SCAN_EXCLUSIONS. Mỗi danh sách tăng dần theo byte, không trùng.
-message ScanExclusionsV1 {
-  repeated string folders = 1; // Thư mục, gồm mọi tầng bên dưới; không có dấu gạch cuối.
-  repeated string files = 2; // Tệp.
-  repeated bytes sha256 = 3; // 32 byte.
-}
-
-// Nội dung của POLICY_SECTION_APP_BLOCKS.
-message AppBlocksV1 {
-  repeated string files = 1; // Tệp chương trình.
-  repeated bytes sha256 = 2; // 32 byte.
-}
-
-// Nội dung của POLICY_SECTION_FILE_EXCEPTIONS, riêng cho từng bản cài.
-message FileExceptionsV1 {
-  repeated bytes sha256 = 1; // 32 byte, tăng dần, không trùng.
-}
-```
+| Tệp | Phần thêm |
+| --- | --- |
+| `scan.proto` | `ScanItemV1.quarantine_inventory` = 13; `QuarantineEvent` thêm `path`, `sha256`, `detection_type`, `size` (6–9); `QuarantineItemV1`, `QuarantineInventoryV1` |
+| `uplink.proto`, khai báo | `HelloResult.accepts_quarantine_inventory` = 5; `CommandKind` `RESTORE` = 2; `PolicySection` `SCAN_EXCLUSIONS` = 2, `APP_BLOCKS` = 3, `FILE_EXCEPTIONS` = 4 |
+| `uplink.proto`, gửi xuống | `Command.restore` = 11 (`RestoreCommand`); nội dung ba mục policy: `ScanExclusionsV1`, `AppBlocksV1`, `FileExceptionsV1` |
+| `uplink.proto`, gửi lên | `ProcessActivityV1.Operation` `LAUNCH_BLOCKED` = 3 cùng `app_block` = 11 (`AppBlockMatchV1`); `EndpointAlertV1.quarantine_item_id` = 7; `CommandResultReason` `ITEM_NOT_FOUND`, `PATH_OCCUPIED`, `CONTENT_MISMATCH`, `EXCEPTION_MISSING`, `STORAGE`, `PATH_CHANGED` (6–11) |
 
 Lô `payload_version` 2 trên luồng SCAN vẫn là `ScanBatchV1`, chỉ chứa `quarantine_inventory`. Ba nơi phải nhận thêm số này: Agent Gateway, `event-normalize.vrl` và consumer `agent.scan`. Công cụ DLQ phát lại nguyên số phiên bản cũ nên không phải sửa.
 
@@ -756,58 +684,18 @@ SOC tìm lần chạy bị chặn bằng `class_uid=1007 disposition_id=2`. Lu�
 
 ### 8.3 Agent Management
 
-Thêm vào `agent_policy.proto` và `agent_command.proto`, hai khối đang nằm ở LLD 9.3 mục 23.2 và 6.3:
+Khối của `agent_policy.proto` và `agent_command.proto` nằm ở LLD 9.3 [mục 23.2](09-03-gui-xuong-agent.md#232-grpc-của-agent-management) và [6.3](09-03-gui-xuong-agent.md#63-agent-gateway-và-agent-management). Phần thêm cho Đợt 3:
 
-```proto
-// agent_policy.proto.
-//   FetchCommandsResponse (agent_command.proto): bool more = 2; // Còn lệnh Chờ gửi mà gửi được; Gateway gửi xong thì hỏi tiếp.
-//   ReportPolicyResponse: bool commands_waiting = 1; // Có lệnh vừa gửi được nhờ báo cáo này.
-//   SaveGroupPolicyRequest: PolicyListSetting scan_exclusions = 7; PolicyListSetting app_blocks = 8; // Vắng là giữ nguyên.
-//   GetGroupPolicyResponse: PolicyListSetting scan_exclusions = 6; PolicyListSetting app_blocks = 7;
-//                           EffectiveList effective_exclusions = 8; EffectiveList effective_blocks = 9;
-//   PolicyLoss:             repeated PolicyListLoss lists = 4;
-//   GetPolicyVersionResponse: hai danh sách của phiên bản này và của phiên bản gần nhất trước đó CÓ dòng danh sách, cùng khuôn PolicyListSetting. Bản cũ lưu xen giữa không có dòng; so với nó thì trang báo nhầm là vừa thêm mọi mục.
-
-// Một mục của loại trừ quét hoặc chặn ứng dụng.
-message PolicyEntry {
-  string kind = 1; // folder, file hoặc sha256; chặn ứng dụng không nhận folder.
-  string value = 2; // Đường dẫn đã chuẩn hoá, hoặc 64 ký tự hex thường.
-  string note = 3; // Vì sao có mục này, 1–200 ký tự.
-}
-
-// Phần của riêng một nhóm ở một danh sách.
-message PolicyListSetting {
-  repeated PolicyEntry entries = 1; // Theo thứ tự người dùng nhập.
-  bool locked = 2; // Nhóm bên dưới không thêm được.
-}
-
-// Danh sách đang có hiệu lực ở một nhóm.
-message EffectiveList {
-  repeated EffectiveEntry entries = 1; // Đã cộng dồn, tối đa 500.
-  GroupRef locked_by = 2; // Nhóm đang khoá; vắng khi không khoá.
-}
-
-message EffectiveEntry {
-  PolicyEntry entry = 1; // note rỗng khi nguồn ngoài phạm vi người xem.
-  GroupRef source = 2; // Nhóm đã thêm mục này.
-}
-
-// Danh sách một nhóm bên dưới sẽ mất.
-message PolicyListLoss {
-  string section = 1; // scan_exclusions hoặc app_blocks.
-  uint32 entries = 2; // Số mục sẽ mất.
-  bool locked = 3; // Mất cả khoá riêng.
-}
-
-// agent_command.proto. AgentCommand thêm RestoreTarget restore = 27; ListCommandsRequest thêm repeated string kinds = 12:
-// rỗng là chỉ lệnh quét, để API Gateway bản cũ không nhận loại lệnh nó không biết.
-message RestoreTarget {
-  string item_id = 1; // Mục cách ly.
-  string file_name = 2; // Tên tệp lúc tạo lệnh.
-  string path = 3; // Chỗ cũ; rỗng khi không biết.
-  bytes sha256 = 4; // 32 byte.
-}
-```
+| Message | Phần thêm |
+| --- | --- |
+| `ReportPolicyResponse` | `commands_waiting` = 1 |
+| `FetchCommandsResponse` | `more` = 2 |
+| `SaveGroupPolicyRequest` | `scan_exclusions` = 7, `app_blocks` = 8 (`PolicyListSetting`). Vắng là giữ nguyên |
+| `GetGroupPolicyResponse` | Phần của nhóm (6, 7), phần đang có hiệu lực (8, 9, `EffectiveList`), `lists_over_limit` = 10 |
+| `PolicyLoss` | `lists` = 4 (`PolicyListLoss`): mục, số mục sẽ mất, có mất khoá không |
+| `GetPolicyVersionResponse` | Hai danh sách của phiên bản này (4, 5) và của phiên bản gần nhất trước đó **có** danh sách (6, 7). Bản cũ lưu xen giữa không có dòng danh sách; so với nó thì trang báo nhầm là vừa thêm mọi mục |
+| `AgentCommand` | `restore` = 27 (`RestoreTarget`) |
+| `ListCommandsRequest` | `kinds` = 12. Rỗng là chỉ lệnh quét, để API Gateway bản cũ không nhận loại lệnh nó không biết |
 
 Danh sách phương thức theo danh tính dịch vụ (`internal/agentmanagement/enroll.go`) thêm bốn phương thức dưới đây, chỉ cho API Gateway. Dịch vụ mới `AgentQuarantineService` trong tệp `agent_quarantine.proto`, LLD này giữ bản chép:
 
@@ -933,6 +821,22 @@ message RemoveFileExceptionResponse {}
 }
 ```
 
+**Khuôn JSON.** `null` nghĩa là không có hoặc không biết; mảng không bao giờ là `null`.
+
+| Chỗ | Trường thêm |
+| --- | --- |
+| `GET …/policy` | `scan_exclusions`, `app_blocks`: `{ entries: [{ kind, value, note }], locked }`. `effective_exclusions`, `effective_blocks`: `{ entries: [{ kind, value, note, source }], locked_by }`, `source` và `locked_by` cùng khuôn nhóm đang có; `note` là `null` khi nguồn ngoài phạm vi. `lists_over_limit` |
+| `PUT …/policy` | `scan_exclusions`, `app_blocks`: `{ entries, locked }`; vắng cả mục là giữ nguyên, có mục thì phải đủ hai trường |
+| `impact.losses[]` | `lists: [{ section, entries, locked }]`; `scan_schedule` là `null` khi nhóm đó không mất lịch |
+| `GET …/policy/versions/{version}` | `scan_exclusions`, `app_blocks`, `previous_scan_exclusions`, `previous_app_blocks`: `{ entries, locked }` hoặc `null` khi phiên bản không nói gì về danh sách |
+| `GET /quarantine` | `{ items: [{ item_id, file_name, path, sha256, detection_type, size, quarantined_at, command_id, command_state, gone }], next_cursor, inventory_at, incomplete, can_restore }` |
+| `GET /file-exceptions` | `{ items: [{ sha256, file_name, path, created_at, created_by_name, command_id, command_state }], next_cursor }` |
+| Lệnh ở `GET /commands`, `/commands/{id}` | `kind` là `scan` hoặc `restore`; `scan_mode` là `null` với lệnh khôi phục; `restore: { item_id, file_name, path, sha256 }`, `null` với lệnh quét |
+| `GET /events/{id}/process-tree` | Mỗi nút thêm `blocked` |
+| `GET /alerts/{id}/events` | Mỗi sự kiện thêm `quarantine_item_id` |
+
+SHA-256 luôn là 64 ký tự hex thường. Agent Management trả chi tiết lỗi trong `ErrorInfo.metadata`: `entries` và `groups` là chuỗi JSON đúng khuôn ở bảng dưới.
+
 Mã lỗi mới. Các mã cũ của lệnh và policy giữ nguyên nghĩa:
 
 | HTTP | Mã | Khi nào |
@@ -959,7 +863,7 @@ Mọi đường đọc và ghi lọc theo **nhóm hiện tại** của bản cà
 | --- | --- |
 | Khôi phục | `quarantine.restore`, đối tượng là mã lệnh; `details` có bản cài, mục, SHA-256, đường dẫn, hạn, cảnh báo |
 | Khôi phục bị từ chối | Cùng hành động, thất bại, lý do là mã lỗi |
-| Gỡ ngoại lệ | `file_exception.remove`, đối tượng là SHA-256; `details` có bản cài, tên tệp và số lệnh bị huỷ theo. Mỗi lệnh bị huỷ có thêm dòng `command.cancel` |
+| Gỡ ngoại lệ | `file_exception.remove`, đối tượng là SHA-256; `details` có bản cài, tên tệp và số lệnh bị huỷ theo. Mỗi lệnh bị huỷ có thêm dòng `agent_command.cancel` |
 | Xem bản cài ngoài phạm vi | `quarantine.read` thất bại, lý do `NOT_FOUND`. Không ghi được thì 503 |
 | Lưu danh sách | `agent_policy.save` như hiện nay; `details` thêm số mục thêm, số mục bớt, và tối đa 100 giá trị của mỗi loại. Nội dung đủ nằm ở lịch sử policy. Ghi cả danh sách thì bản ghi có thể vượt trần 1 MiB của topic `audit` |
 | Nhóm bên dưới mất danh sách | `agent_policy.clear` như hiện nay, thêm số mục đã mất |

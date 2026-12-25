@@ -517,7 +517,8 @@ message FetchCommandsRequest {
 
 // Các lệnh đã chuyển sang Đã gửi. Rỗng khi không còn lệnh nào gửi được.
 message FetchCommandsResponse {
-  repeated edr.lab.uplink.v1.Command commands = 1; // Gateway đẩy nguyên từng phần tử. Đợt 1 có nhiều nhất một.
+  repeated edr.lab.uplink.v1.Command commands = 1; // Gateway đẩy nguyên từng phần tử. Tối đa 20.
+  bool more = 2; // Còn lệnh Chờ gửi mà gửi được; Gateway gửi xong thì hỏi tiếp (LLD 9.4 mục 6.1).
 }
 
 // Bản tin trên agent.cmdresult, key là agent_id. Cùng khuôn với AgentStatus.
@@ -559,8 +560,8 @@ message CommandTarget {
 message AgentCommand {
   string command_id = 1; // Mã lệnh.
   string batch_id = 2; // Đợt lệnh.
-  string kind = 3; // scan.
-  string scan_mode = 4; // quick hoặc full.
+  string kind = 3; // scan hoặc restore.
+  string scan_mode = 4; // quick hoặc full; chỉ có nghĩa khi kind là scan.
   string state = 5; // Mười giá trị ở mục 4.
   string agent_id = 6; // Bản cài nhận lệnh.
   string machine_id = 7; // Máy của bản cài.
@@ -585,6 +586,7 @@ message AgentCommand {
   string cancelled_by_name = 24; // Người huỷ; rỗng khi hệ thống tự huỷ.
   bytes alert_id = 25; // Cảnh báo dẫn tới lệnh; rỗng khi không có.
   google.protobuf.Timestamp last_activity_at = 26; // Tin cuối của Agent hoặc lần gửi cuối.
+  RestoreTarget restore = 27; // Chỉ có khi kind là restore.
 }
 
 // Lọc danh sách lệnh. Các ô trống không lọc; nhiều ô thì phải đạt cả.
@@ -600,6 +602,7 @@ message ListCommandsRequest {
   bytes alert_id = 9; // Các lệnh tạo từ một cảnh báo.
   int32 limit = 10; // 1–100, mặc định 50.
   string cursor = 11; // Từ trang trước; gắn với đúng bộ lọc.
+  repeated string kinds = 12; // scan, restore. Rỗng là chỉ lệnh quét, để API Gateway bản cũ không nhận loại lệnh nó không biết.
 }
 
 message ListCommandsResponse {
@@ -623,6 +626,14 @@ message CancelCommandRequest {
 
 message CancelCommandResponse {
   AgentCommand command = 1; // Hồ sơ sau khi huỷ.
+}
+
+// Tệp của một lệnh khôi phục.
+message RestoreTarget {
+  string item_id = 1; // Mục cách ly.
+  string file_name = 2; // Tên tệp lúc tạo lệnh.
+  string path = 3; // Chỗ cũ; rỗng khi không biết.
+  bytes sha256 = 4; // 32 byte.
 }
 ```
 
@@ -1626,7 +1637,9 @@ message ReportPolicyRequest {
   repeated edr.lab.uplink.v1.PolicySectionStatus sections = 3; // Chép nguyên từ PolicyReport.
 }
 
-message ReportPolicyResponse {}
+message ReportPolicyResponse {
+  bool commands_waiting = 1; // Có lệnh vừa gửi được nhờ báo cáo này; Gateway gọi FetchCommands ngay.
+}
 
 message GetGroupTreeRequest {
   AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
@@ -1738,6 +1751,11 @@ message GetGroupPolicyResponse {
   EffectiveSchedule effective = 3; // Policy đích.
   google.protobuf.Timestamp saved_at = 4; // Lần lưu gần nhất; vắng khi version là 0.
   string saved_by_name = 5; // Người lưu gần nhất.
+  PolicyListSetting scan_exclusions = 6; // Loại trừ quét của riêng nhóm này.
+  PolicyListSetting app_blocks = 7; // Chặn ứng dụng của riêng nhóm này.
+  EffectiveList effective_exclusions = 8; // Loại trừ quét đang có hiệu lực, gồm phần của các nhóm phía trên.
+  EffectiveList effective_blocks = 9; // Chặn ứng dụng đang có hiệu lực.
+  bool lists_over_limit = 10; // Nhóm vượt trần do bản cũ dời nhóm; Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).
 }
 
 // Lịch đang có hiệu lực ở một nhóm và nguồn của nó.
@@ -1761,6 +1779,8 @@ message SaveGroupPolicyRequest {
   ScanScheduleSetting scan_schedule = 4; // Vắng cả mục là giữ nguyên, để Console bản cũ không xoá nhầm mục nó chưa biết.
   bool dry_run = 5; // true: chỉ tính ảnh hưởng.
   string confirmed_losses = 6; // Như MoveAgentGroupRequest.
+  PolicyListSetting scan_exclusions = 7; // Vắng là giữ nguyên.
+  PolicyListSetting app_blocks = 8; // Vắng là giữ nguyên.
 }
 
 message SaveGroupPolicyResponse {
@@ -1781,6 +1801,7 @@ message PolicyLoss {
   string group_id = 1; // Nhóm mất giá trị.
   string name = 2; // Tên nhóm.
   ScanScheduleSetting scan_schedule = 3; // Giá trị sẽ mất.
+  repeated PolicyListLoss lists = 4; // Hai danh sách sẽ mất; vắng mục nào là không mất mục đó.
 }
 
 message ListPolicyVersionsRequest {
@@ -1814,6 +1835,12 @@ message GetPolicyVersionResponse {
   PolicyVersion version = 1; // Ai lưu, lúc nào, vì sao.
   ScanScheduleSetting scan_schedule = 2; // Nội dung của phiên bản này.
   ScanScheduleSetting previous_scan_schedule = 3; // Nội dung của bản ngay trước; vắng khi không có hoặc đã xoá theo hạn.
+  // Hai danh sách; vắng khi phiên bản do Agent Management bản cũ lưu, vì bản đó không nói gì về danh sách.
+  PolicyListSetting scan_exclusions = 4;
+  PolicyListSetting app_blocks = 5;
+  // Của phiên bản gần nhất trước đó CÓ danh sách, để so; vắng khi không có.
+  PolicyListSetting previous_scan_exclusions = 6;
+  PolicyListSetting previous_app_blocks = 7;
 }
 
 message RestorePolicyVersionRequest {
@@ -1828,6 +1855,37 @@ message RestorePolicyVersionRequest {
 message RestorePolicyVersionResponse {
   int32 version = 1; // Phiên bản hiện hành sau thao tác.
   PolicyImpact impact = 2; // Ảnh hưởng của lần quay về.
+}
+
+// Một mục của loại trừ quét hoặc chặn ứng dụng.
+message PolicyEntry {
+  string kind = 1; // folder, file hoặc sha256; chặn ứng dụng không nhận folder.
+  string value = 2; // Đường dẫn đã chuẩn hoá, hoặc 64 ký tự hex thường.
+  string note = 3; // Vì sao có mục này, 1–200 ký tự.
+}
+
+// Phần của riêng một nhóm ở một danh sách.
+message PolicyListSetting {
+  repeated PolicyEntry entries = 1; // Theo thứ tự người dùng nhập.
+  bool locked = 2; // Nhóm bên dưới không thêm được.
+}
+
+// Danh sách đang có hiệu lực ở một nhóm.
+message EffectiveList {
+  repeated EffectiveEntry entries = 1; // Đã cộng dồn, tối đa 500.
+  GroupRef locked_by = 2; // Nhóm đang khoá; vắng khi không khoá.
+}
+
+message EffectiveEntry {
+  PolicyEntry entry = 1; // note rỗng khi nguồn ngoài phạm vi người xem.
+  GroupRef source = 2; // Nhóm đã thêm mục này.
+}
+
+// Danh sách một nhóm bên dưới sẽ mất.
+message PolicyListLoss {
+  string section = 1; // scan_exclusions hoặc app_blocks.
+  uint32 entries = 2; // Số mục sẽ mất.
+  bool locked = 3; // Mất cả khoá riêng.
 }
 ```
 

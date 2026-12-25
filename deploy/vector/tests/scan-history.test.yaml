@@ -75,3 +75,86 @@ tests:
         conditions:
           - type: vrl
             source: .type_uid == 600702 && .scan.uid == "S-CU" && .scan.type_id == 0 && !exists(.command_uid) && .num_files == 3 && .num_detections == 2 && .edr.record_seq == "47"
+
+  # Trường của Đợt 3 Phase 4 (LLD 9.4 mục 8.2). Cỡ 0 là tệp rỗng, vẫn phải giữ. Agent bản cũ
+  # không gửi trường nào: sự kiện vẫn hợp lệ. Mã băm sai dạng thì vào DLQ như telemetry.
+  - name: SCAN giữ đường dẫn, mã băm và lý do của tệp cách ly
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.scan"
+          .partition = 0
+          .offset = 21
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          sha = "5e88abababababababababababababababababababababababababababababab"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "quarantine_event": {"item_id": "Q1", "file_name": "hoadon.dll", "action": "ACTION_ISOLATE", "outcome": "OUTCOME_SUCCESS", "operation_id": "O1", "path": "C:\\KeToan\\bin\\hoadon.dll", "sha256": sha, "detection_type": "LabTrojan", "size": 0}},
+            {"event_time_unix_ms": 1764576001000, "quarantine_event": {"item_id": "Q1", "file_name": "hoadon.dll", "action": "ACTION_ISOLATE", "outcome": "OUTCOME_SUCCESS", "operation_id": "O1"}},
+            {"event_time_unix_ms": 1764576001000, "quarantine_event": {"item_id": "Q1", "file_name": "hoadon.dll", "action": "ACTION_ISOLATE", "outcome": "OUTCOME_SUCCESS", "operation_id": "O1", "sha256": "xyz"}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.scan.v1.ScanBatchV1")
+          .message = encode_proto!({
+            "agent_id": .message_key, "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_SCAN", "first_seq": 1, "count": 3, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .type_uid == 700201 && .edr.record_seq == "1" && .edr.detection_type == "LabTrojan" &&
+                .file == {"name": "hoadon.dll", "type_id": 1, "path": "C:\\KeToan\\bin\\hoadon.dll", "hashes": [{"algorithm_id": 3, "value": "5e88abababababababababababababababababababababababababababababab"}], "size": 0}
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .type_uid == 700201 && .edr.record_seq == "2" && .file == {"name": "hoadon.dll", "type_id": 1} && !exists(.edr.detection_type)
+      - extract_from: dlq_route.ready_scan
+        conditions:
+          - type: vrl
+            source: |
+              .dlq_headers."edr-record-seq" == "3" && .dlq_headers."edr-error-code" == "INVALID_SCAN_EVENT"
+
+  # Bản kê (LLD 9.4 mục 8.2): kho chỉ giữ số đếm, không chép tên tệp. Khu cách ly trống vẫn gửi
+  # một phần không có mục nào. Số phần ngoài khoảng thì vào DLQ.
+  - name: SCAN phiên bản 2 đổi bản kê cách ly thành số đếm
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.scan"
+          .partition = 0
+          .offset = 21
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          sha = "5e88abababababababababababababababababababababababababababababab"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "quarantine_inventory": {"inventory_id": "I1", "part": 2, "part_count": 3, "after_item_id": "a", "items": [{"item_id": "b", "file_name": "bi-mat.txt"}, {"item_id": "c", "file_name": "y"}]}},
+            {"event_time_unix_ms": 1764576001000, "quarantine_inventory": {"inventory_id": "I2", "part": 1, "part_count": 1}},
+            {"event_time_unix_ms": 1764576001000, "quarantine_inventory": {"inventory_id": "I3", "part": 4, "part_count": 3}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.scan.v1.ScanBatchV1")
+          .message = encode_proto!({
+            "agent_id": .message_key, "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_SCAN", "first_seq": 1, "count": 3, "payload_version": 2, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .type_uid == 500102 && .category_uid == 5 && .edr.record_seq == "1" &&
+                .edr.inventory == {"uid": "I1", "part": 2, "part_count": 3, "num_items": 2} &&
+                .device.uid == "edr-agent:00000000-0000-4000-8000-000000000005" && !contains(encode_json(.), "bi-mat")
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .type_uid == 500102 && .edr.record_seq == "2" && .edr.inventory.num_items == 0
+      - extract_from: dlq_route.ready_scan
+        conditions:
+          - type: vrl
+            source: |
+              .dlq_headers."edr-record-seq" == "3" && .dlq_headers."edr-error-code" == "INVALID_SCAN_EVENT"

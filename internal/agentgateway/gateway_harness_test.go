@@ -73,6 +73,8 @@ type fakeManagement struct {
 	fetchPolicy func(context.Context) (*am.FetchPolicyResponse, error)
 	// reportFail: lỗi trả cho mọi ReportPolicy; nil thì nhận hết.
 	reportFail error
+	// reportWaiting: báo cáo policy vừa làm một lệnh gửi được (commands_waiting).
+	reportWaiting bool
 
 	opens   []*am.OpenSessionRequest   // Mọi yêu cầu mở phiên, theo thứ tự.
 	checks  int                        // Số lần gọi CheckSessions.
@@ -199,7 +201,7 @@ func (f *fakeManagement) ReportPolicy(_ context.Context, req *am.ReportPolicyReq
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reports = append(f.reports, req)
-	return &am.ReportPolicyResponse{}, f.reportFail
+	return &am.ReportPolicyResponse{CommandsWaiting: f.reportWaiting}, f.reportFail
 }
 
 // discardWriter nhận mọi lô sự kiện; các bài ở đây không nhìn luồng sự kiện.

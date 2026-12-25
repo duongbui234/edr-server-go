@@ -240,6 +240,7 @@ type ScanItemV1 struct {
 	//	*ScanItemV1_ScanReport
 	//	*ScanItemV1_QuarantineEvent
 	//	*ScanItemV1_TamperEvent
+	//	*ScanItemV1_QuarantineInventory
 	Body          isScanItemV1_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -316,6 +317,15 @@ func (x *ScanItemV1) GetTamperEvent() *TamperEvent {
 	return nil
 }
 
+func (x *ScanItemV1) GetQuarantineInventory() *QuarantineInventoryV1 {
+	if x != nil {
+		if x, ok := x.Body.(*ScanItemV1_QuarantineInventory); ok {
+			return x.QuarantineInventory
+		}
+	}
+	return nil
+}
+
 type isScanItemV1_Body interface {
 	isScanItemV1_Body()
 }
@@ -335,11 +345,18 @@ type ScanItemV1_TamperEvent struct {
 	TamperEvent *TamperEvent `protobuf:"bytes,12,opt,name=tamper_event,json=tamperEvent,proto3,oneof"`
 }
 
+type ScanItemV1_QuarantineInventory struct {
+	// Một phần của bản kê cách ly; chỉ đi trong lô payload_version 2 (LLD 9.4 mục 8.1).
+	QuarantineInventory *QuarantineInventoryV1 `protobuf:"bytes,13,opt,name=quarantine_inventory,json=quarantineInventory,proto3,oneof"`
+}
+
 func (*ScanItemV1_ScanReport) isScanItemV1_Body() {}
 
 func (*ScanItemV1_QuarantineEvent) isScanItemV1_Body() {}
 
 func (*ScanItemV1_TamperEvent) isScanItemV1_Body() {}
+
+func (*ScanItemV1_QuarantineInventory) isScanItemV1_Body() {}
 
 // Kết quả của một lần quét đã hoàn tất tại Máy.
 type ScanReport struct {
@@ -433,7 +450,12 @@ type QuarantineEvent struct {
 	// Kết quả Agent quan sát được của thao tác.
 	Outcome QuarantineEvent_Outcome `protobuf:"varint,4,opt,name=outcome,proto3,enum=edr.lab.scan.v1.QuarantineEvent_Outcome" json:"outcome,omitempty"`
 	// Mã riêng của thao tác, bắt buộc cả khi thao tác do Agent tự chạy.
-	OperationId   string `protobuf:"bytes,5,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	OperationId string `protobuf:"bytes,5,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	// Bốn trường dưới có từ Đợt 3 của Phase 4 (LLD 9.4 mục 8.1); Agent bản cũ không gửi.
+	Path          string `protobuf:"bytes,6,opt,name=path,proto3" json:"path,omitempty"`                                        // Đường dẫn cũ của tệp.
+	Sha256        string `protobuf:"bytes,7,opt,name=sha256,proto3" json:"sha256,omitempty"`                                    // 64 ký tự hex; rỗng khi không tính được, khi đó không khôi phục được.
+	DetectionType string `protobuf:"bytes,8,opt,name=detection_type,json=detectionType,proto3" json:"detection_type,omitempty"` // Vì sao bị cách ly, cùng giá trị với EndpointAlertV1.detection_type.
+	Size          *int64 `protobuf:"varint,9,opt,name=size,proto3,oneof" json:"size,omitempty"`                                 // Cỡ tệp theo byte.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -503,6 +525,34 @@ func (x *QuarantineEvent) GetOperationId() string {
 	return ""
 }
 
+func (x *QuarantineEvent) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *QuarantineEvent) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *QuarantineEvent) GetDetectionType() string {
+	if x != nil {
+		return x.DetectionType
+	}
+	return ""
+}
+
+func (x *QuarantineEvent) GetSize() int64 {
+	if x != nil && x.Size != nil {
+		return *x.Size
+	}
+	return 0
+}
+
 // Ghi nhận can thiệp từ Agent vào lịch sử bảo vệ.
 type TamperEvent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -567,13 +617,191 @@ func (x *TamperEvent) GetProcessId() uint32 {
 	return 0
 }
 
+// Một tệp đang trong khu cách ly.
+type QuarantineItemV1 struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	ItemId              string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`                                             // UUID do Agent cấp, trùng QuarantineEvent.item_id.
+	FileName            string                 `protobuf:"bytes,2,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`                                       // Tên tệp.
+	Path                string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`                                                               // Đường dẫn cũ.
+	Sha256              string                 `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`                                                           // 64 ký tự hex; rỗng khi không có.
+	DetectionType       string                 `protobuf:"bytes,5,opt,name=detection_type,json=detectionType,proto3" json:"detection_type,omitempty"`                        // Vì sao bị cách ly.
+	Size                *int64                 `protobuf:"varint,6,opt,name=size,proto3,oneof" json:"size,omitempty"`                                                        // Cỡ tệp theo byte.
+	QuarantinedAtUnixMs int64                  `protobuf:"varint,7,opt,name=quarantined_at_unix_ms,json=quarantinedAtUnixMs,proto3" json:"quarantined_at_unix_ms,omitempty"` // Giờ cách ly theo Máy, mili giây UTC.
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *QuarantineItemV1) Reset() {
+	*x = QuarantineItemV1{}
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuarantineItemV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuarantineItemV1) ProtoMessage() {}
+
+func (x *QuarantineItemV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuarantineItemV1.ProtoReflect.Descriptor instead.
+func (*QuarantineItemV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_scan_v1_scan_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *QuarantineItemV1) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *QuarantineItemV1) GetFileName() string {
+	if x != nil {
+		return x.FileName
+	}
+	return ""
+}
+
+func (x *QuarantineItemV1) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *QuarantineItemV1) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *QuarantineItemV1) GetDetectionType() string {
+	if x != nil {
+		return x.DetectionType
+	}
+	return ""
+}
+
+func (x *QuarantineItemV1) GetSize() int64 {
+	if x != nil && x.Size != nil {
+		return *x.Size
+	}
+	return 0
+}
+
+func (x *QuarantineItemV1) GetQuarantinedAtUnixMs() int64 {
+	if x != nil {
+		return x.QuarantinedAtUnixMs
+	}
+	return 0
+}
+
+// Một phần của bản kê. Kể đủ mọi mục có mã trong khoảng (after_item_id, through_item_id], so theo byte.
+type QuarantineInventoryV1 struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InventoryId   string                 `protobuf:"bytes,1,opt,name=inventory_id,json=inventoryId,proto3" json:"inventory_id,omitempty"`         // UUID chung cho các phần của một bản kê.
+	Part          uint32                 `protobuf:"varint,2,opt,name=part,proto3" json:"part,omitempty"`                                         // Từ 1.
+	PartCount     uint32                 `protobuf:"varint,3,opt,name=part_count,json=partCount,proto3" json:"part_count,omitempty"`              // 1–1.000.
+	AfterItemId   string                 `protobuf:"bytes,4,opt,name=after_item_id,json=afterItemId,proto3" json:"after_item_id,omitempty"`       // Rỗng ở phần đầu.
+	ThroughItemId string                 `protobuf:"bytes,5,opt,name=through_item_id,json=throughItemId,proto3" json:"through_item_id,omitempty"` // Rỗng ở phần cuối, nghĩa là tới hết.
+	Items         []*QuarantineItemV1    `protobuf:"bytes,6,rep,name=items,proto3" json:"items,omitempty"`                                        // Theo thứ tự mã, không trùng; có thể rỗng.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QuarantineInventoryV1) Reset() {
+	*x = QuarantineInventoryV1{}
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuarantineInventoryV1) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuarantineInventoryV1) ProtoMessage() {}
+
+func (x *QuarantineInventoryV1) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_lab_scan_v1_scan_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuarantineInventoryV1.ProtoReflect.Descriptor instead.
+func (*QuarantineInventoryV1) Descriptor() ([]byte, []int) {
+	return file_edr_lab_scan_v1_scan_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *QuarantineInventoryV1) GetInventoryId() string {
+	if x != nil {
+		return x.InventoryId
+	}
+	return ""
+}
+
+func (x *QuarantineInventoryV1) GetPart() uint32 {
+	if x != nil {
+		return x.Part
+	}
+	return 0
+}
+
+func (x *QuarantineInventoryV1) GetPartCount() uint32 {
+	if x != nil {
+		return x.PartCount
+	}
+	return 0
+}
+
+func (x *QuarantineInventoryV1) GetAfterItemId() string {
+	if x != nil {
+		return x.AfterItemId
+	}
+	return ""
+}
+
+func (x *QuarantineInventoryV1) GetThroughItemId() string {
+	if x != nil {
+		return x.ThroughItemId
+	}
+	return ""
+}
+
+func (x *QuarantineInventoryV1) GetItems() []*QuarantineItemV1 {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 var File_edr_lab_scan_v1_scan_proto protoreflect.FileDescriptor
 
 const file_edr_lab_scan_v1_scan_proto_rawDesc = "" +
 	"\n" +
 	"\x1aedr/lab/scan/v1/scan.proto\x12\x0fedr.lab.scan.v1\"B\n" +
 	"\vScanBatchV1\x123\n" +
-	"\x06events\x18\x01 \x03(\v2\x1b.edr.lab.scan.v1.ScanItemV1R\x06events\"\x93\x02\n" +
+	"\x06events\x18\x01 \x03(\v2\x1b.edr.lab.scan.v1.ScanItemV1R\x06events\"\xf0\x02\n" +
 	"\n" +
 	"ScanItemV1\x12+\n" +
 	"\x12event_time_unix_ms\x18\x01 \x01(\x03R\x0feventTimeUnixMs\x12>\n" +
@@ -581,7 +809,8 @@ const file_edr_lab_scan_v1_scan_proto_rawDesc = "" +
 	" \x01(\v2\x1b.edr.lab.scan.v1.ScanReportH\x00R\n" +
 	"scanReport\x12M\n" +
 	"\x10quarantine_event\x18\v \x01(\v2 .edr.lab.scan.v1.QuarantineEventH\x00R\x0fquarantineEvent\x12A\n" +
-	"\ftamper_event\x18\f \x01(\v2\x1c.edr.lab.scan.v1.TamperEventH\x00R\vtamperEventB\x06\n" +
+	"\ftamper_event\x18\f \x01(\v2\x1c.edr.lab.scan.v1.TamperEventH\x00R\vtamperEvent\x12[\n" +
+	"\x14quarantine_inventory\x18\r \x01(\v2&.edr.lab.scan.v1.QuarantineInventoryV1H\x00R\x13quarantineInventoryB\x06\n" +
 	"\x04body\"\xbd\x01\n" +
 	"\n" +
 	"ScanReport\x12\x17\n" +
@@ -590,13 +819,17 @@ const file_edr_lab_scan_v1_scan_proto_rawDesc = "" +
 	"\x0enum_detections\x18\x03 \x01(\rR\rnumDetections\x123\n" +
 	"\x06source\x18\x04 \x01(\x0e2\x1b.edr.lab.scan.v1.ScanSourceR\x06source\x12\x1d\n" +
 	"\n" +
-	"command_id\x18\x05 \x01(\tR\tcommandId\"\x9a\x03\n" +
+	"command_id\x18\x05 \x01(\tR\tcommandId\"\x8f\x04\n" +
 	"\x0fQuarantineEvent\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x1b\n" +
 	"\tfile_name\x18\x02 \x01(\tR\bfileName\x12?\n" +
 	"\x06action\x18\x03 \x01(\x0e2'.edr.lab.scan.v1.QuarantineEvent.ActionR\x06action\x12B\n" +
 	"\aoutcome\x18\x04 \x01(\x0e2(.edr.lab.scan.v1.QuarantineEvent.OutcomeR\aoutcome\x12!\n" +
-	"\foperation_id\x18\x05 \x01(\tR\voperationId\"[\n" +
+	"\foperation_id\x18\x05 \x01(\tR\voperationId\x12\x12\n" +
+	"\x04path\x18\x06 \x01(\tR\x04path\x12\x16\n" +
+	"\x06sha256\x18\a \x01(\tR\x06sha256\x12%\n" +
+	"\x0edetection_type\x18\b \x01(\tR\rdetectionType\x12\x17\n" +
+	"\x04size\x18\t \x01(\x03H\x00R\x04size\x88\x01\x01\"[\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eACTION_ISOLATE\x10\x01\x12\x11\n" +
@@ -605,14 +838,32 @@ const file_edr_lab_scan_v1_scan_proto_rawDesc = "" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fOUTCOME_SUCCESS\x10\x01\x12\x13\n" +
-	"\x0fOUTCOME_FAILURE\x10\x02\"l\n" +
+	"\x0fOUTCOME_FAILURE\x10\x02B\a\n" +
+	"\x05_size\"l\n" +
 	"\vTamperEvent\x12\x1d\n" +
 	"\n" +
 	"finding_id\x18\x01 \x01(\tR\tfindingId\x12\x1f\n" +
 	"\vtamper_type\x18\x02 \x01(\tR\n" +
 	"tamperType\x12\x1d\n" +
 	"\n" +
-	"process_id\x18\x03 \x01(\rR\tprocessId*\\\n" +
+	"process_id\x18\x03 \x01(\rR\tprocessId\"\xf2\x01\n" +
+	"\x10QuarantineItemV1\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x1b\n" +
+	"\tfile_name\x18\x02 \x01(\tR\bfileName\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha256\x12%\n" +
+	"\x0edetection_type\x18\x05 \x01(\tR\rdetectionType\x12\x17\n" +
+	"\x04size\x18\x06 \x01(\x03H\x00R\x04size\x88\x01\x01\x123\n" +
+	"\x16quarantined_at_unix_ms\x18\a \x01(\x03R\x13quarantinedAtUnixMsB\a\n" +
+	"\x05_size\"\xf2\x01\n" +
+	"\x15QuarantineInventoryV1\x12!\n" +
+	"\finventory_id\x18\x01 \x01(\tR\vinventoryId\x12\x12\n" +
+	"\x04part\x18\x02 \x01(\rR\x04part\x12\x1d\n" +
+	"\n" +
+	"part_count\x18\x03 \x01(\rR\tpartCount\x12\"\n" +
+	"\rafter_item_id\x18\x04 \x01(\tR\vafterItemId\x12&\n" +
+	"\x0fthrough_item_id\x18\x05 \x01(\tR\rthroughItemId\x127\n" +
+	"\x05items\x18\x06 \x03(\v2!.edr.lab.scan.v1.QuarantineItemV1R\x05items*\\\n" +
 	"\n" +
 	"ScanSource\x12\x1b\n" +
 	"\x17SCAN_SOURCE_UNSPECIFIED\x10\x00\x12\x17\n" +
@@ -633,30 +884,34 @@ func file_edr_lab_scan_v1_scan_proto_rawDescGZIP() []byte {
 }
 
 var file_edr_lab_scan_v1_scan_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_edr_lab_scan_v1_scan_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_edr_lab_scan_v1_scan_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_edr_lab_scan_v1_scan_proto_goTypes = []any{
-	(ScanSource)(0),              // 0: edr.lab.scan.v1.ScanSource
-	(QuarantineEvent_Action)(0),  // 1: edr.lab.scan.v1.QuarantineEvent.Action
-	(QuarantineEvent_Outcome)(0), // 2: edr.lab.scan.v1.QuarantineEvent.Outcome
-	(*ScanBatchV1)(nil),          // 3: edr.lab.scan.v1.ScanBatchV1
-	(*ScanItemV1)(nil),           // 4: edr.lab.scan.v1.ScanItemV1
-	(*ScanReport)(nil),           // 5: edr.lab.scan.v1.ScanReport
-	(*QuarantineEvent)(nil),      // 6: edr.lab.scan.v1.QuarantineEvent
-	(*TamperEvent)(nil),          // 7: edr.lab.scan.v1.TamperEvent
+	(ScanSource)(0),               // 0: edr.lab.scan.v1.ScanSource
+	(QuarantineEvent_Action)(0),   // 1: edr.lab.scan.v1.QuarantineEvent.Action
+	(QuarantineEvent_Outcome)(0),  // 2: edr.lab.scan.v1.QuarantineEvent.Outcome
+	(*ScanBatchV1)(nil),           // 3: edr.lab.scan.v1.ScanBatchV1
+	(*ScanItemV1)(nil),            // 4: edr.lab.scan.v1.ScanItemV1
+	(*ScanReport)(nil),            // 5: edr.lab.scan.v1.ScanReport
+	(*QuarantineEvent)(nil),       // 6: edr.lab.scan.v1.QuarantineEvent
+	(*TamperEvent)(nil),           // 7: edr.lab.scan.v1.TamperEvent
+	(*QuarantineItemV1)(nil),      // 8: edr.lab.scan.v1.QuarantineItemV1
+	(*QuarantineInventoryV1)(nil), // 9: edr.lab.scan.v1.QuarantineInventoryV1
 }
 var file_edr_lab_scan_v1_scan_proto_depIdxs = []int32{
 	4, // 0: edr.lab.scan.v1.ScanBatchV1.events:type_name -> edr.lab.scan.v1.ScanItemV1
 	5, // 1: edr.lab.scan.v1.ScanItemV1.scan_report:type_name -> edr.lab.scan.v1.ScanReport
 	6, // 2: edr.lab.scan.v1.ScanItemV1.quarantine_event:type_name -> edr.lab.scan.v1.QuarantineEvent
 	7, // 3: edr.lab.scan.v1.ScanItemV1.tamper_event:type_name -> edr.lab.scan.v1.TamperEvent
-	0, // 4: edr.lab.scan.v1.ScanReport.source:type_name -> edr.lab.scan.v1.ScanSource
-	1, // 5: edr.lab.scan.v1.QuarantineEvent.action:type_name -> edr.lab.scan.v1.QuarantineEvent.Action
-	2, // 6: edr.lab.scan.v1.QuarantineEvent.outcome:type_name -> edr.lab.scan.v1.QuarantineEvent.Outcome
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	9, // 4: edr.lab.scan.v1.ScanItemV1.quarantine_inventory:type_name -> edr.lab.scan.v1.QuarantineInventoryV1
+	0, // 5: edr.lab.scan.v1.ScanReport.source:type_name -> edr.lab.scan.v1.ScanSource
+	1, // 6: edr.lab.scan.v1.QuarantineEvent.action:type_name -> edr.lab.scan.v1.QuarantineEvent.Action
+	2, // 7: edr.lab.scan.v1.QuarantineEvent.outcome:type_name -> edr.lab.scan.v1.QuarantineEvent.Outcome
+	8, // 8: edr.lab.scan.v1.QuarantineInventoryV1.items:type_name -> edr.lab.scan.v1.QuarantineItemV1
+	9, // [9:9] is the sub-list for method output_type
+	9, // [9:9] is the sub-list for method input_type
+	9, // [9:9] is the sub-list for extension type_name
+	9, // [9:9] is the sub-list for extension extendee
+	0, // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_edr_lab_scan_v1_scan_proto_init() }
@@ -668,14 +923,17 @@ func file_edr_lab_scan_v1_scan_proto_init() {
 		(*ScanItemV1_ScanReport)(nil),
 		(*ScanItemV1_QuarantineEvent)(nil),
 		(*ScanItemV1_TamperEvent)(nil),
+		(*ScanItemV1_QuarantineInventory)(nil),
 	}
+	file_edr_lab_scan_v1_scan_proto_msgTypes[3].OneofWrappers = []any{}
+	file_edr_lab_scan_v1_scan_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_lab_scan_v1_scan_proto_rawDesc), len(file_edr_lab_scan_v1_scan_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   5,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

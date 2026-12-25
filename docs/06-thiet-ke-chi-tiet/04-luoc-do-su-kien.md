@@ -61,6 +61,8 @@
 
 **Thay đổi 25/12/2026** Đợt 1 của Phase 4 đã có mã (ticket 02–12), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần lệnh. Sửa theo: mục 1 (bảng nguồn, bảng quyền), mục 3. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.4](09-04-ket-qua-bao-ve-tai-may.md) đã duyệt (người dùng, 26/12/2026). (1) Sự kiện cách ly thêm đường dẫn, mã băm, lý do, cỡ; bản kê cách ly thành lớp 5001; lần chạy bị chặn; cảnh báo mang mã mục cách ly. Sửa theo: bảng ánh xạ ở mục 3, khối "Protobuf: lịch sử bảo vệ SCAN", việc mở 5. Chưa sửa theo: không có.
+
 ## 1. Từ nguồn tới kho
 
 | Nguồn nghiệp vụ | Đường đi theo HLD | Phần cần giữ trong schema |
@@ -204,15 +206,16 @@ Lỗi một phần tử vẫn mang index gốc, `record_seq` và `event_id` đã
 
 | Bản ghi tổng hợp | Class và activity | Ánh xạ theo nguồn |
 | --- | --- | --- |
-| Tiến trình ETW `a.exe`, PID 81, PID cha 42 | Process Activity 1007, Launch 1 / Terminate 2 | `pid → process.pid`, `parent_pid → process.parent_process.pid`, `parent_created_time_unix_ms → process.parent_process.created_time` (chỉ khi có PID cha); lúc tạo, PID cha còn vào `actor.process.pid`. `created_time_unix_ms → process.created_time`; lúc kết thúc, giờ sự kiện vào `process.terminated_time`. `image → process.file`, tên tệp vào `process.name`, `cmd_line → process.cmd_line`, `account/sid → process.user.name/uid`, `integrity_id → process.integrity_id` (0–6). PID và thao tác bắt buộc. |
+| Tiến trình ETW `a.exe`, PID 81, PID cha 42 | Process Activity 1007, Launch 1 / Terminate 2; bị chặn ứng dụng cũng là Launch 1 | `pid → process.pid`, `parent_pid → process.parent_process.pid`, `parent_created_time_unix_ms → process.parent_process.created_time` (chỉ khi có PID cha); lúc tạo, PID cha còn vào `actor.process.pid`. `created_time_unix_ms → process.created_time`; lúc kết thúc, giờ sự kiện vào `process.terminated_time`. `image → process.file`, tên tệp vào `process.name`, `cmd_line → process.cmd_line`, `account/sid → process.user.name/uid`, `integrity_id → process.integrity_id` (0–6). PID và thao tác bắt buộc. Lần chạy bị chặn (Đợt 3 Phase 4) có `status_id=2`, `action_id=2`, `disposition_id=2`, profile `security_control`, `edr.app_block.kind`, `value`, `attempts`; thiếu `app_block` là lỗi |
 | DLL ETW `a.dll` từ PID 81 | Module Activity 1005, Load 1 | `file → module.file`, `pid → actor.process.pid`, `module.load_type_id=0` vì nguồn chưa báo cách nạp. Cần PID và đường dẫn. |
 | Kết nối ETW tới `192.0.2.8:443` | Network Activity 4001, Open 1 | `source/destination.ip/port → src_endpoint/dst_endpoint.ip/port`. Địa chỉ đích bắt buộc; mỗi IP có mặt phải là IPv4/IPv6; cổng 0–65535, vắng nếu chưa quan sát. `protocol_num/direction_id → connection_info.protocol_num/direction_id` (IANA 0–255, chiều 0–3). Profile `host` cho phép `actor.process.pid` và `device`. |
 | Tạo tệp ETW `a.txt` từ PID 81 | File Activity 1001, Create 1 | `file → file`, `pid → actor.process.pid`. Cần PID và đường dẫn; giữ kích thước và chủ sở hữu nếu có. |
 | Windows 7045, `LabSvc` chạy `C:\Lab\a.exe` bằng SYSTEM | [Windows Service Activity](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/extensions/windows/events/windows_service_activity.json) 201004, Create 1 | `ServiceName → win_service.name`, `ImagePath → win_service.cmd_line`, `AccountName → win_service.service_start_name`. Cần tên và ít nhất một chi tiết thực thi/tài khoản. `metadata.extensions=[{"name":"win","uid":"2","version":"1.4.0"}]`, `edr.windows_event_id=7045`. |
 | [Windows 4698](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4698), An tạo `LabJob` chạy `C:\Lab\a.exe` bằng SYSTEM | Scheduled Job Activity 1006, Create 1 | `TaskName → job.name`, `Exec/Command → job.file.path`, dòng lệnh đầy đủ nếu có vào `job.cmd_line` (mặc định dùng đường dẫn thực thi). `Subject → job.user` và `actor.user` khi có tên hoặc SID. Thiếu Subject thì bỏ `job.user` và `actor`. `Principal → edr.run_as`; OCSF 1.4.0 không có trường riêng cho tài khoản chạy tác vụ. `edr.windows_event_id=4698`. |
-| Cảnh báo tại Máy `A1` trên ALERT | Detection Finding 2004, Create 1 | `uid → finding_info.uid`, `detection_type → finding_info.types[]`, `severity_id → severity_id` (0–6), `is_alert=true`. Có ít nhất tệp hoặc PID trong `evidences[]`. Profile `security_control` giữ `(action_id, disposition_id)`: chưa biết (0,0), quan sát (3,15), chặn (2,2), cách ly (2,3), xoá (4,5). |
+| Cảnh báo tại Máy `A1` trên ALERT | Detection Finding 2004, Create 1 | `uid → finding_info.uid`, `detection_type → finding_info.types[]`, `severity_id → severity_id` (0–6), `is_alert=true`. Có ít nhất tệp hoặc PID trong `evidences[]`. Profile `security_control` giữ `(action_id, disposition_id)`: chưa biết (0,0), quan sát (3,15), chặn (2,2), cách ly (2,3), xoá (4,5).. `quarantine_item_id → edr.item_id` khi phát hiện này đã cách ly tệp (Đợt 3 Phase 4) |
 | `ScanReport` S1 hoàn tất, 12 tệp, 1 phát hiện | Scan Activity 6007, Completed 2 | `scan.uid=S1`, `num_files=12`, `num_detections=1`. Từ Phase 4: `source → scan.type_id` (lệnh 1, lịch 2, không biết 0), `command_id → command_uid` khi quét theo lệnh |
-| `QuarantineEvent` Q1, cách ly, khôi phục hoặc xoá `a.txt` | File Remediation Activity 7002, Isolate 1, Restore 3 hoặc Evict 2 tương ứng | `file.name=a.txt`, `edr.item_id=Q1`, giữ kết quả từng thao tác |
+| `QuarantineEvent` Q1, cách ly, khôi phục hoặc xoá `a.txt` | File Remediation Activity 7002, Isolate 1, Restore 3 hoặc Evict 2 tương ứng | `file.name=a.txt`, `edr.item_id=Q1`, giữ kết quả từng thao tác. Từ Đợt 3 Phase 4 thêm `file.path`, `file.hashes`, `file.size`, `edr.detection_type` khi Agent gửi |
+| `QuarantineInventoryV1`, một phần bản kê cách ly, `payload_version` 2 | Device Inventory Info 5001, Collect 2 | `edr.inventory.uid`, `part`, `part_count`, `num_items`. Không chép danh sách tệp: trạng thái hiện tại nằm ở Agent Management ([LLD 9.4 mục 8.2](09-04-ket-qua-bao-ve-tai-may.md#82-chuẩn-hoá-sang-ocsf)) |
 | `TamperEvent` T1, PID 81 can thiệp Agent | Detection Finding 2004, Create 1 | `finding_info.uid=T1`, `edr.tamper_type` và tiến trình gây ra. Phân biệt với cảnh báo tại máy bằng luồng SCAN; trang Sự kiện chưa tách được hai nguồn (việc mở 13). Chỉ tạo hồ sơ cảnh báo từ Phase 3. |
 
 **Quy tắc dùng chung của các mẫu ticket 17.** Telemetry dùng mức thông tin 1 và trạng thái 0 khi nguồn không có kết quả riêng. Class System Activity bắt buộc có `actor` dùng `actor.app_name="Unknown"` khi nguồn không ghi người hoặc tiến trình khởi tạo. Tệp có `type_id=1`, `name` là thành phần cuối của đường dẫn và `path` giữ nguyên. Kích thước tính theo byte và có thể bằng 0. Hash SHA-256, SHA-1, MD5 vào `hashes[]` với `algorithm_id` tương ứng 3, 2, 1; `owner` vào `file.owner.name`. Chữ ký Authenticode đã quan sát có `file.signature.algorithm_id=4`. Lab chỉ thu subject nên giữ ở `edr.signer_subject`; đối tượng OCSF `certificate` cần cả issuer lẫn serial number.
@@ -245,6 +248,8 @@ message ScanItemV1 {
     QuarantineEvent quarantine_event = 11;
     // Phát hiện can thiệp vào Agent.
     TamperEvent tamper_event = 12;
+    // Một phần của bản kê cách ly; chỉ đi trong lô payload_version 2 (LLD 9.4 mục 8.1).
+    QuarantineInventoryV1 quarantine_inventory = 13;
   }
 }
 
@@ -295,6 +300,11 @@ message QuarantineEvent {
   Outcome outcome = 4;
   // Mã riêng của thao tác, bắt buộc cả khi thao tác do Agent tự chạy.
   string operation_id = 5;
+  // Bốn trường dưới có từ Đợt 3 của Phase 4 (LLD 9.4 mục 8.1); Agent bản cũ không gửi.
+  string path = 6; // Đường dẫn cũ của tệp.
+  string sha256 = 7; // 64 ký tự hex; rỗng khi không tính được, khi đó không khôi phục được.
+  string detection_type = 8; // Vì sao bị cách ly, cùng giá trị với EndpointAlertV1.detection_type.
+  optional int64 size = 9; // Cỡ tệp theo byte.
 }
 
 // Ghi nhận can thiệp từ Agent vào lịch sử bảo vệ.
@@ -312,6 +322,27 @@ enum ScanSource {
   SCAN_SOURCE_UNSPECIFIED = 0; // Agent bản cũ, hoặc Agent tự quét.
   SCAN_SOURCE_COMMAND = 1; // Lệnh từ Console.
   SCAN_SOURCE_SCHEDULE = 2; // Lịch trong policy (Đợt 2).
+}
+
+// Một tệp đang trong khu cách ly.
+message QuarantineItemV1 {
+  string item_id = 1; // UUID do Agent cấp, trùng QuarantineEvent.item_id.
+  string file_name = 2; // Tên tệp.
+  string path = 3; // Đường dẫn cũ.
+  string sha256 = 4; // 64 ký tự hex; rỗng khi không có.
+  string detection_type = 5; // Vì sao bị cách ly.
+  optional int64 size = 6; // Cỡ tệp theo byte.
+  int64 quarantined_at_unix_ms = 7; // Giờ cách ly theo Máy, mili giây UTC.
+}
+
+// Một phần của bản kê. Kể đủ mọi mục có mã trong khoảng (after_item_id, through_item_id], so theo byte.
+message QuarantineInventoryV1 {
+  string inventory_id = 1; // UUID chung cho các phần của một bản kê.
+  uint32 part = 2; // Từ 1.
+  uint32 part_count = 3; // 1–1.000.
+  string after_item_id = 4; // Rỗng ở phần đầu.
+  string through_item_id = 5; // Rỗng ở phần cuối, nghĩa là tới hết.
+  repeated QuarantineItemV1 items = 6; // Theo thứ tự mã, không trùng; có thể rỗng.
 }
 ```
 
@@ -521,7 +552,7 @@ Rà soát ngày 07/12/2026 theo 04.3 v0.7 và 04.2 v0.11. Số của từng dòn
 | 2 | **Dòng kết quả khớp luật trong `events`.** Detection engine ghi kết quả khớp vào `events` (04.3 mục 9.10 bước 12, mục 12.2). Schema mẫu chưa có chỗ cho loại dòng này. Cần: trường phân biệt nguồn (telemetry, cảnh báo tại máy, kết quả khớp); `event_id` ổn định cho dòng kết quả khớp, ví dụ hash của luật, phiên bản luật và `event_id` nguồn; loại các dòng này khỏi view luật, vì "luật trên kết quả khớp" là việc để sau; cấp quyền ghi cho Detection engine (mục 4 đang ghi chỉ Event sink ghi bảng đầu vào). **Cuối Phase 2 (ticket 20, 20/12/2026):** Chuyển Phase 3 (việc 3.1, 06.16; spec Phase 2, Out of Scope). **Đã chốt** (người dùng, 22/12/2026): không ghi kết quả khớp vào `events`. Kết quả nằm trong PostgreSQL của Detection engine, nên schema và quyền ghi ở mục 4 giữ nguyên ([06.16 mục 1.3](16-detection-engine-va-luat.md), ADR 0013). | 04.3, mục 9.10 và 12.2 | Dev backend | Trước khi viết 06.16 |
 | 3 | **Tên máy trong sự kiện.** 04.3 mục 9.9 có cột "tên máy"; mục 9.12 cho tìm cảnh báo theo tên máy. `RawUplinkBatch` chỉ có `agent_id` và `group_id`, nên Event normalize không điền được cột này. Đề xuất: Gateway chụp hostname từ kết quả `OpenSession` vào envelope, cùng cách đã làm với nhóm. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q41) lấy từ hồ sơ khi Agent Management giữ chỗ lần đầu, đưa vào envelope và kho. | 04.3, mục 9.9 và 9.12 | Dev backend | Trước khi viết mã 2.2 |
 | 4 | **`ingest_time` không phải lúc dòng đọc được.** `now64()` tính khi view chạy, còn dòng chỉ đọc được khi lần INSERT xong. Luật theo lịch đọc tới "hiện tại trừ vài giây" (04.3 mục 9.10 bước 8). Lần ghi chậm hơn khoảng lùi đó thì dòng hiện ra sau mốc và bị bỏ sót, không có lỗi nào báo. Ghi cho 06.16: khoảng lùi gắn với thời gian INSERT lớn nhất đo được, có metric và cảnh báo khi vượt. **Cuối Phase 2 (ticket 20, 20/12/2026):** Chuyển Phase 3 (06.16). **Đã chốt** (người dùng, 22/12/2026): bỏ khoảng lùi đoán trước. Luật đọc tới mốc đọc an toàn, lấy từ giờ bắt đầu của lần INSERT cũ nhất còn chạy, có metric và cảnh báo khi mốc chậm ([06.16 mục 4.1](16-detection-engine-va-luat.md)). | 04.3, mục 9.10 | Dev backend | Khi viết 06.16 |
-| 5 | **Sự kiện gỡ cài đặt và cách bỏ trùng ở Agent Management.** Bảng ở mục 1 thiếu sự kiện gỡ cài đặt đi qua `agent.scan` (04.3 mục 9.7 bước 6–7, mục 12.1). 04.3 mục 9.4 bước 5 ghi Agent Management bỏ trùng theo `(agent_id, số thứ tự)`, tức theo cả lô. Đề xuất bỏ trùng theo `event_id` của từng bản ghi, để xử lý lại an toàn khi tiến trình dừng giữa chừng một lô. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) phạm vi 2B (Q42) và định danh từng bản ghi theo 04.3 mục 9.4. Bổ sung hợp đồng gỡ cài đặt và kiểm trạng thái hiện hành ở Phase 4. **Cuối Phase 2 (ticket 20, 20/12/2026):** Ba loại bản ghi SCAN đã triển khai (ticket 18) và kiểm qua HTTPS (ticket 20). Sự kiện gỡ cài đặt và cách bỏ trùng ở Agent Management chuyển Phase 4 (spec Phase 2, Out of Scope). **Đã chốt cho lần quét gần nhất** (người dùng, 25/12/2026, [LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)): so giờ nhận rồi số bản ghi với dòng đang có, không cần nhớ `event_id`. Còn mở: tệp cách ly (LLD Đợt 3) và sự kiện gỡ (LLD Đợt 4 của Phase 4). | 04.3, mục 9.4, 9.7 và 12.1 | Dev backend | Khi bổ sung schema SCAN |
+| 5 | **Sự kiện gỡ cài đặt và cách bỏ trùng ở Agent Management.** Bảng ở mục 1 thiếu sự kiện gỡ cài đặt đi qua `agent.scan` (04.3 mục 9.7 bước 6–7, mục 12.1). 04.3 mục 9.4 bước 5 ghi Agent Management bỏ trùng theo `(agent_id, số thứ tự)`, tức theo cả lô. Đề xuất bỏ trùng theo `event_id` của từng bản ghi, để xử lý lại an toàn khi tiến trình dừng giữa chừng một lô. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) phạm vi 2B (Q42) và định danh từng bản ghi theo 04.3 mục 9.4. Bổ sung hợp đồng gỡ cài đặt và kiểm trạng thái hiện hành ở Phase 4. **Cuối Phase 2 (ticket 20, 20/12/2026):** Ba loại bản ghi SCAN đã triển khai (ticket 18) và kiểm qua HTTPS (ticket 20). Sự kiện gỡ cài đặt và cách bỏ trùng ở Agent Management chuyển Phase 4 (spec Phase 2, Out of Scope). **Đã chốt cho lần quét gần nhất** (người dùng, 25/12/2026, [LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)): so giờ nhận rồi số bản ghi với dòng đang có, không cần nhớ `event_id`. **Đã chốt cho tệp cách ly** (người dùng, 26/12/2026, [LLD 9.4 mục 5](09-04-ket-qua-bao-ve-tai-may.md#5-danh-sách-tệp-cách-ly)): cũng so vị trí, cho từng tệp. Còn mở: sự kiện gỡ (LLD Đợt 4 của Phase 4). | 04.3, mục 9.4, 9.7 và 12.1 | Dev backend | Khi bổ sung schema SCAN |
 | 6 | **Định danh phụ thuộc 06.1.** Công thức `event_id` ở mục 2 dùng số thứ tự theo lô và chưa có `stream_epoch`. Cập nhật theo kết quả của 06.1 việc mở 2 và 3. **Đã đưa vào bản nháp, chưa chốt (07/12/2026).** Sửa theo: `RawUplinkBatch.queue_epoch`, công thức và fixture ở mục 2, ca kiểm thử ở mục 6. Còn chờ 06.1 việc mở 2, 3 được chốt; nếu chốt khác thì sửa lại mục 2. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9, Q2, Q4, Q10) dùng Agent, epoch, luồng và số bản ghi trước khi lọc. | [06.1, việc còn mở](01-giao-tiep-agent-server.md) | Dev backend | Sau khi chốt 06.1 việc mở 2, 3 |
 | 7 | **Mã 06.4 đã được dẫn với nội dung khác.** 04.2 coi 06.4 là schema telemetry phía agent: agent "chuẩn hoá theo schema 06.4"; cách bật audit policy của Windows và giới hạn kích thước khi tính hash "chốt ở 06.4" (04.2 mục 8.1, 11). Tài liệu này là schema kho phía backend. Hỏi Techlead nên đặt mã gì, hoặc tách phần dùng chung với agent. | 04.2, mục 8.1 và 11 | Techlead | Trước khi review bản nháp |
 | 8 | **Trường kiểu đăng nhập.** OCSF có sẵn `logon_type` và `logon_type_id` trong class Authentication. Kiểm ở v1.4.0 rồi dùng trường chuẩn thay cho `edr.logon_type`. **Đã chốt** (người dùng, 19/12/2026, 04.3 v0.9) ưu tiên trường chuẩn (Q43). Đã đối chiếu Authentication v1.4.0 và từ điển cho kiểu 3 ở mục 3. | [OCSF v1.4.0, Authentication](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/iam/authentication.json) | Dev backend | Trước khi chốt fixture KT-05 |

@@ -290,6 +290,9 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		HeartbeatIntervalSeconds: uint32(s.heartbeat / time.Second), // #nosec G115 -- chu kỳ cấu hình, vài chục giây
 		Received:                 received,
 		UninstallSecretSession:   secretSession, // Rỗng giữ hợp đồng của Agent Phase 0.
+		// Agent chỉ xếp bản kê cách ly khi thấy trường này, nên lùi Gateway về bản cũ không làm
+		// luồng SCAN đứng (LLD 9.4 mục 8.1).
+		AcceptsQuarantineInventory: true,
 	}}}); err != nil {
 		// Gửi HelloResult lỗi thì offer không bao giờ được truyền: xoá bí mật
 		// khỏi bộ nhớ như mọi nhánh thoát khác sau khi đã nhận offer.
@@ -351,8 +354,12 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	for {
 		f, observedAt, err := s.next(ctx, frames, silence.C, wake)
 		if errors.Is(err, errCommandsWaiting) {
-			if err := s.deliverCommands(ctx, stream, ref, log); err != nil {
+			more, err := s.deliverCommands(ctx, stream, ref, log)
+			if err != nil {
 				return err
+			}
+			if more {
+				checked.wakeCommands() // Lượt sau; frame Agent gửi tới được đọc xen kẽ.
 			}
 			continue // Không đặt lại silence.
 		}
@@ -409,7 +416,9 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 				return closeSession(stream, reason, retryAfterFor(reason))
 			}
 		case *uplinkv1.AgentFrame_PolicyReport:
-			s.forwardPolicyReport(ctx, ref, body.PolicyReport, updateSeq, log)
+			if s.forwardPolicyReport(ctx, ref, body.PolicyReport, updateSeq, log) && acceptsCommands(hello) {
+				checked.wakeCommands()
+			}
 		default:
 			// Hello lần hai hay frame rỗng là lỗi phần mềm của agent (06.1).
 			log.WarnContext(ctx, "frame không hợp lệ sau Hello", "frame", fmt.Sprintf("%T", body))
@@ -967,6 +976,18 @@ func checkBatch(b *uplinkv1.UplinkBatch) uplinkv1.RejectCode {
 		for _, e := range payload.GetEvents() {
 			// Phần tử có body đi tiếp để Vector kiểm dữ liệu và chọn DLQ.
 			if e.GetBody() == nil {
+				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+			}
+		}
+	case b.GetStream() == uplinkv1.Stream_STREAM_SCAN && b.GetPayloadVersion() == uplinkcontract.ScanPayloadV2:
+		// Lô bản kê cách ly: cùng khuôn ScanBatchV1 nhưng chỉ chứa bản kê, để mọi sự kiện khác vẫn đi
+		// bằng phiên bản 1 mà Gateway bản cũ đọc được.
+		var payload scanv1.ScanBatchV1
+		if err := proto.Unmarshal(b.GetPayload(), &payload); err != nil || len(payload.GetEvents()) != int(b.GetCount()) {
+			return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
+		}
+		for _, e := range payload.GetEvents() {
+			if e.GetQuarantineInventory() == nil {
 				return uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH
 			}
 		}

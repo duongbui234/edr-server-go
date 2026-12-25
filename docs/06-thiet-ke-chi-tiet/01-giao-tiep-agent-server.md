@@ -50,6 +50,8 @@
 
 **Thay đổi 26/12/2026** Đợt 2 của Phase 4 đã có mã (ticket 14–24), không đổi thiết kế. (1) Bỏ các ghi chú "chưa có mã" của phần policy; các khối Protobuf đã đổi cùng mã nên dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Sửa theo: phần chữ ở "Protobuf tối thiểu cho lab" và "Protobuf: thông báo thay đổi và đối chiếu phiên", "Đối chiếu với các mục 06.1 được dẫn". Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.4](09-04-ket-qua-bao-ve-tai-may.md) đã duyệt (người dùng, 26/12/2026). (1) Khối `uplink.proto` thêm lệnh khôi phục tệp, ba mục policy, lần chạy bị chặn, mã mục cách ly của cảnh báo và `accepts_quarantine_inventory`. (2) Luồng SCAN có thêm `payload_version` 2 cho bản kê cách ly. Sửa theo: "Protobuf tối thiểu cho lab", bảng "Lỗi và hành vi reconnect". Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
@@ -176,6 +178,8 @@ message HelloResult {
   repeated Cursor received = 3;
   // Chỉ có khi Agent khai hỗ trợ; PENDING được theo ngay bởi một offer.
   UninstallSecretSession uninstall_secret_session = 4;
+  // Gateway này nhận lô SCAN payload_version 2. Vắng thì Agent không gửi bản kê cách ly (LLD 9.4 mục 8.1).
+  bool accepts_quarantine_inventory = 5;
 }
 
 // Trạng thái cấp bí mật của phiên đã thương lượng trong HelloResult.
@@ -442,6 +446,7 @@ message ProcessActivityV1 {
     OPERATION_LAUNCH = 1;
     // Tiến trình kết thúc.
     OPERATION_TERMINATE = 2;
+    OPERATION_LAUNCH_BLOCKED = 3; // Chặn ứng dụng không cho chạy (LLD 9.4 mục 7).
   }
   // Thao tác ETW ghi nhận.
   Operation operation = 1;
@@ -464,6 +469,8 @@ message ProcessActivityV1 {
   // Giờ tạo của tiến trình cha, mili giây UTC; vắng khi nguồn không có. Đi cùng
   // parent_pid để phân biệt hai tiến trình dùng chung một PID ở hai lúc khác nhau.
   int64 parent_created_time_unix_ms = 10;
+  // Mục policy đã chặn; chỉ có khi operation là LAUNCH_BLOCKED.
+  AppBlockMatchV1 app_block = 11;
 }
 
 // Nạp DLL từ cảm biến ETW.
@@ -571,6 +578,8 @@ message EndpointAlertV1 {
   Action action = 5;
   // PID của tiến trình liên quan nếu nguồn có ghi nhận.
   uint32 pid = 6;
+  // Mục cách ly do phát hiện này tạo ra, để từ cảnh báo tới được tệp; rỗng khi không có.
+  string quarantine_item_id = 7;
 }
 
 // Sự kiện đăng nhập, đăng xuất (OCSF Authentication; 06.4).
@@ -664,7 +673,8 @@ message StatusRejectedV1 {
 // Loại lệnh server gửi được. Agent khai các loại mình làm được trong Hello.
 enum CommandKind {
   COMMAND_KIND_UNSPECIFIED = 0; // Mặc định của proto3, server bỏ qua khi Agent khai.
-  COMMAND_KIND_SCAN = 1; // Quét Máy. Số 2 dành cho khôi phục tệp cách ly (Đợt 3).
+  COMMAND_KIND_SCAN = 1; // Quét Máy.
+  COMMAND_KIND_RESTORE = 2; // Khôi phục một tệp cách ly (LLD 9.4 mục 6).
 }
 
 // Một lệnh gửi xuống. Có thể tới nhiều lần với cùng command_id.
@@ -677,6 +687,8 @@ message Command {
   oneof body {
     // Quét Máy.
     ScanCommand scan = 10;
+    // Khôi phục một tệp cách ly.
+    RestoreCommand restore = 11;
   }
 }
 
@@ -715,6 +727,12 @@ enum CommandResultReason {
   COMMAND_RESULT_REASON_AGENT_STOPPED = 3; // Agent hoặc Máy dừng khi đang quét.
   COMMAND_RESULT_REASON_EXPIRED_BEFORE_START = 4; // Đã nhận nhưng quá hạn trước khi bắt đầu.
   COMMAND_RESULT_REASON_WAITING_SCAN = 5; // Đi cùng RECEIVED: đang chờ lần quét theo lịch chạy xong.
+  COMMAND_RESULT_REASON_ITEM_NOT_FOUND = 6; // Mục không còn trong khu cách ly.
+  COMMAND_RESULT_REASON_PATH_OCCUPIED = 7; // Chỗ cũ đã có tệp khác.
+  COMMAND_RESULT_REASON_CONTENT_MISMATCH = 8; // Mã băm của tệp đang giữ khác lệnh.
+  COMMAND_RESULT_REASON_EXCEPTION_MISSING = 9; // Tệp không có trong danh sách ngoại lệ đang dùng.
+  COMMAND_RESULT_REASON_STORAGE = 10; // Không ghi được tệp về chỗ cũ.
+  COMMAND_RESULT_REASON_PATH_CHANGED = 11; // Thư mục cũ nay dẫn tới chỗ khác.
 }
 
 // Ảnh chụp đầy đủ của một lệnh trên Máy.
@@ -743,7 +761,10 @@ message ScanCommandResult {
 // Các mục policy. Mỗi mục được gửi, áp dụng và báo lỗi độc lập.
 enum PolicySection {
   POLICY_SECTION_UNSPECIFIED = 0; // Mặc định của proto3, bên nhận bỏ qua.
-  POLICY_SECTION_SCAN_SCHEDULE = 1; // Lịch quét, nội dung là ScanScheduleV1. Số 2 và 3 dành cho Đợt 3.
+  POLICY_SECTION_SCAN_SCHEDULE = 1; // Lịch quét, nội dung là ScanScheduleV1.
+  POLICY_SECTION_SCAN_EXCLUSIONS = 2; // Loại trừ quét, nội dung là ScanExclusionsV1.
+  POLICY_SECTION_APP_BLOCKS = 3; // Chặn ứng dụng, nội dung là AppBlocksV1.
+  POLICY_SECTION_FILE_EXCEPTIONS = 4; // Ngoại lệ tệp của riêng bản cài này, nội dung là FileExceptionsV1.
 }
 
 // Vì sao Agent không áp được một mục.
@@ -787,6 +808,37 @@ message ScanScheduleV1 {
   ScanMode mode = 1; // Quét nhanh hoặc toàn bộ.
   repeated uint32 iso_days = 2; // 1 là thứ Hai … 7 là Chủ nhật, tăng dần, không trùng.
   uint32 minute_of_day = 3; // 0–1439, theo giờ địa phương của Máy.
+}
+
+// Tham số của lệnh khôi phục tệp cách ly.
+message RestoreCommand {
+  string item_id = 1; // Mục trong khu cách ly.
+  bytes sha256 = 2; // 32 byte; khác nội dung đang giữ thì Agent không khôi phục.
+}
+
+// Mục policy đã chặn một chương trình.
+message AppBlockMatchV1 {
+  string kind = 1; // file hoặc sha256.
+  string value = 2; // Đường dẫn hoặc mã trong policy.
+  uint32 attempts = 3; // Số lần thử mà sự kiện này kể, ít nhất 1.
+}
+
+// Nội dung của POLICY_SECTION_SCAN_EXCLUSIONS. Mỗi danh sách tăng dần theo byte, không trùng.
+message ScanExclusionsV1 {
+  repeated string folders = 1; // Thư mục, gồm mọi tầng bên dưới; không có dấu gạch cuối.
+  repeated string files = 2; // Tệp.
+  repeated bytes sha256 = 3; // 32 byte.
+}
+
+// Nội dung của POLICY_SECTION_APP_BLOCKS.
+message AppBlocksV1 {
+  repeated string files = 1; // Tệp chương trình.
+  repeated bytes sha256 = 2; // 32 byte.
+}
+
+// Nội dung của POLICY_SECTION_FILE_EXCEPTIONS.
+message FileExceptionsV1 {
+  repeated bytes sha256 = 1; // 32 byte, tăng dần, không trùng.
 }
 ```
 
@@ -1088,6 +1140,7 @@ Agent gửi `GapNotice` khi đã bỏ bản ghi đã cấp số mà chưa nhận
 | Cùng số đang giữ chỗ, khác fingerprint dù lô đổi khoảng | `Reject` `SEQ_CONFLICT` | Dừng luồng lỗi để đối soát. Dữ liệu chẩn đoán ghi mã lỗi, stream, khoảng số và định danh agent, tránh ghi payload. |
 | Kiểu lô chưa hỗ trợ, sai cấu trúc, `count` không khớp hoặc vượt giới hạn | `Reject` `UNSUPPORTED_VERSION` hoặc `INVALID_BATCH` | Giữ lô lỗi để chẩn đoán, báo lỗi phần mềm và cần thao tác có kiểm soát để bỏ lô trước khi tiếp tục. |
 | Lô `STREAM_COMMAND_RESULT` bị từ chối vì Gateway chưa nhận luồng hoặc phiên bản này, ví dụ khi Gateway bị lùi về bản cũ | `Reject` `UNSUPPORTED_VERSION` | Khác hàng trên: giữ bản ghi và thử lại ở phiên sau, không coi là lỗi phần mềm ([LLD 9.3 mục 7](09-03-gui-xuong-agent.md#7-quy-tắc-phía-agent), quy tắc 11). |
+| Lô `STREAM_SCAN` có `payload_version` 2 (bản kê cách ly) bị từ chối, khi Gateway bị lùi về bản cũ lúc bản kê còn trong hàng đợi | `Reject` `UNSUPPORTED_VERSION` | Như hàng trên: giữ bản ghi và cả các bản ghi SCAN xếp sau, thử lại ở phiên sau. Bình thường không gặp, vì Agent chỉ xếp bản kê khi `HelloResult` có `accepts_quarantine_inventory` ([LLD 9.4 mục 8.1](09-04-ket-qua-bao-ve-tai-may.md#81-agent-và-server)) |
 | Một Agent gửi quá 600 bản ghi `STREAM_COMMAND_RESULT` trong một phút | `Reject` `RETRY_LATER` kèm `retry_after_ms`; đếm theo `agent_id` nên nối lại không xoá trần | Giữ bản ghi, chờ đủ `retry_after_ms` rồi gửi lại ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)). |
 | Phiên mới cùng `install_id` thay phiên này | `SessionClosed` `REPLACED` | Dừng phiên cũ, không nối lại từ phiên này. |
 | Sai `install_id` hoặc `machine_guid` kể cả khi offline, trừ ngoại lệ GUID ở 04.3 mục 9.3 | `SessionClosed` `DUPLICATE_SESSION`; Agent Management tạo cảnh báo (04.3 mục 9.3 bước 3) | Ghi nhận và dừng nối lại tự động; hành vi của agent thật theo thiết kế phía agent. |

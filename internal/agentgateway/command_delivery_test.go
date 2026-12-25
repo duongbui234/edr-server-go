@@ -248,3 +248,48 @@ func telemetryFrame(t *testing.T, seq int64) *uplink.AgentFrame {
 		PayloadVersion: uplinkcontract.TelemetryPayloadV1, Payload: payload,
 	}}}
 }
+
+// Agent Management trả tối đa 20 lệnh một lần. Còn nữa thì Gateway gửi xong lượt này mới hỏi lượt sau, và dừng khi
+// phản hồi hết báo còn (LLD 9.4 mục 6.1).
+func TestRemainingCommandsAreFetchedInTurns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		turns := []*am.FetchCommandsResponse{scanCommands("c1", "c2"), scanCommands("c3")}
+		turns[0].More = true
+		turn := 0
+		h := startHarness(t, &fakeManagement{openWaiting: true, fetch: func(context.Context) (*am.FetchCommandsResponse, error) {
+			turn++
+			return turns[turn-1], nil // Hỏi quá hai lần là lỗi: chỉ số vượt mảng.
+		}}, nil)
+		agent := h.connect(t, "", scanSupport())
+		require.Equal(t, []string{"c1", "c2", "c3"}, agent.commandIDs())
+		_, fetches := h.management.calls()
+		require.Equal(t, 2, fetches)
+	})
+}
+
+// Lệnh khôi phục chỉ gửi được sau khi Agent báo đã áp danh sách ngoại lệ. Báo cáo đó phải làm Gateway hỏi lệnh ngay,
+// không đợi lần đối chiếu 60 giây (LLD 9.4 mục 6.1).
+func TestPolicyReportThatFreesACommandFetchesIt(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		kinds []uplink.CommandKind // Loại lệnh Agent khai trong Hello.
+		want  []string
+	}{
+		{"Agent nhận lệnh", []uplink.CommandKind{uplink.CommandKind_COMMAND_KIND_RESTORE}, []string{"r1"}},
+		{"Agent không nhận lệnh nào", nil, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := startHarness(t, &fakeManagement{
+					openPolicy: true, fetchPolicy: alwaysPolicy(schedule("a")), reportWaiting: true, fetch: always(scanCommands("r1")),
+				}, nil)
+				hello := policySupport()
+				hello.SupportedCommands = tt.kinds
+				agent := h.connect(t, "", hello)
+				require.Empty(t, agent.commandIDs())
+				agent.report(t, agent.policyUpdates()[0].GetUpdateSeq(), "đã áp")
+				require.Equal(t, tt.want, agent.commandIDs())
+			})
+		})
+	}
+}

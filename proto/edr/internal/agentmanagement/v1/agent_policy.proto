@@ -59,7 +59,9 @@ message ReportPolicyRequest {
   repeated edr.lab.uplink.v1.PolicySectionStatus sections = 3; // Chép nguyên từ PolicyReport.
 }
 
-message ReportPolicyResponse {}
+message ReportPolicyResponse {
+  bool commands_waiting = 1; // Có lệnh vừa gửi được nhờ báo cáo này; Gateway gọi FetchCommands ngay.
+}
 
 message GetGroupTreeRequest {
   AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
@@ -171,6 +173,11 @@ message GetGroupPolicyResponse {
   EffectiveSchedule effective = 3; // Policy đích.
   google.protobuf.Timestamp saved_at = 4; // Lần lưu gần nhất; vắng khi version là 0.
   string saved_by_name = 5; // Người lưu gần nhất.
+  PolicyListSetting scan_exclusions = 6; // Loại trừ quét của riêng nhóm này.
+  PolicyListSetting app_blocks = 7; // Chặn ứng dụng của riêng nhóm này.
+  EffectiveList effective_exclusions = 8; // Loại trừ quét đang có hiệu lực, gồm phần của các nhóm phía trên.
+  EffectiveList effective_blocks = 9; // Chặn ứng dụng đang có hiệu lực.
+  bool lists_over_limit = 10; // Nhóm vượt trần do bản cũ dời nhóm; Máy còn dùng danh sách cũ (LLD 9.4 mục 4.4).
 }
 
 // Lịch đang có hiệu lực ở một nhóm và nguồn của nó.
@@ -194,6 +201,8 @@ message SaveGroupPolicyRequest {
   ScanScheduleSetting scan_schedule = 4; // Vắng cả mục là giữ nguyên, để Console bản cũ không xoá nhầm mục nó chưa biết.
   bool dry_run = 5; // true: chỉ tính ảnh hưởng.
   string confirmed_losses = 6; // Như MoveAgentGroupRequest.
+  PolicyListSetting scan_exclusions = 7; // Vắng là giữ nguyên.
+  PolicyListSetting app_blocks = 8; // Vắng là giữ nguyên.
 }
 
 message SaveGroupPolicyResponse {
@@ -214,6 +223,7 @@ message PolicyLoss {
   string group_id = 1; // Nhóm mất giá trị.
   string name = 2; // Tên nhóm.
   ScanScheduleSetting scan_schedule = 3; // Giá trị sẽ mất.
+  repeated PolicyListLoss lists = 4; // Hai danh sách sẽ mất; vắng mục nào là không mất mục đó.
 }
 
 message ListPolicyVersionsRequest {
@@ -247,6 +257,12 @@ message GetPolicyVersionResponse {
   PolicyVersion version = 1; // Ai lưu, lúc nào, vì sao.
   ScanScheduleSetting scan_schedule = 2; // Nội dung của phiên bản này.
   ScanScheduleSetting previous_scan_schedule = 3; // Nội dung của bản ngay trước; vắng khi không có hoặc đã xoá theo hạn.
+  // Hai danh sách; vắng khi phiên bản do Agent Management bản cũ lưu, vì bản đó không nói gì về danh sách.
+  PolicyListSetting scan_exclusions = 4;
+  PolicyListSetting app_blocks = 5;
+  // Của phiên bản gần nhất trước đó CÓ danh sách, để so; vắng khi không có.
+  PolicyListSetting previous_scan_exclusions = 6;
+  PolicyListSetting previous_app_blocks = 7;
 }
 
 message RestorePolicyVersionRequest {
@@ -261,4 +277,35 @@ message RestorePolicyVersionRequest {
 message RestorePolicyVersionResponse {
   int32 version = 1; // Phiên bản hiện hành sau thao tác.
   PolicyImpact impact = 2; // Ảnh hưởng của lần quay về.
+}
+
+// Một mục của loại trừ quét hoặc chặn ứng dụng.
+message PolicyEntry {
+  string kind = 1; // folder, file hoặc sha256; chặn ứng dụng không nhận folder.
+  string value = 2; // Đường dẫn đã chuẩn hoá, hoặc 64 ký tự hex thường.
+  string note = 3; // Vì sao có mục này, 1–200 ký tự.
+}
+
+// Phần của riêng một nhóm ở một danh sách.
+message PolicyListSetting {
+  repeated PolicyEntry entries = 1; // Theo thứ tự người dùng nhập.
+  bool locked = 2; // Nhóm bên dưới không thêm được.
+}
+
+// Danh sách đang có hiệu lực ở một nhóm.
+message EffectiveList {
+  repeated EffectiveEntry entries = 1; // Đã cộng dồn, tối đa 500.
+  GroupRef locked_by = 2; // Nhóm đang khoá; vắng khi không khoá.
+}
+
+message EffectiveEntry {
+  PolicyEntry entry = 1; // note rỗng khi nguồn ngoài phạm vi người xem.
+  GroupRef source = 2; // Nhóm đã thêm mục này.
+}
+
+// Danh sách một nhóm bên dưới sẽ mất.
+message PolicyListLoss {
+  string section = 1; // scan_exclusions hoặc app_blocks.
+  uint32 entries = 2; // Số mục sẽ mất.
+  bool locked = 3; // Mất cả khoá riêng.
 }

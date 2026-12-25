@@ -77,9 +77,13 @@ var routeActions = map[string]string{
 	"GET " + am.EnrollmentTokensPath:          am.TokensReadAction,
 	"POST " + am.EnrollmentTokensPath:         am.TokensWriteAction,
 	"POST " + am.RevokeEnrollmentTokenPath:    am.TokensWriteAction,
-	"POST " + am.CommandsPath:                 am.CommandsWriteAction, // Ra lệnh quét; tuyến ghi nên Check đòi Origin và CSRF.
-	"GET " + am.CommandsPath:                  am.CommandsReadAction,  // Danh sách lệnh; Agent Management lọc theo nhóm được cấp.
-	"GET " + am.CommandPath:                   am.CommandsReadAction,  // Biết ID vẫn phải Check phiên và nhóm.
+	"POST " + am.CommandsPath:                 am.CommandsWriteAction,  // Ra lệnh quét; tuyến ghi nên Check đòi Origin và CSRF.
+	"GET " + am.CommandsPath:                  am.CommandsReadAction,   // Danh sách lệnh; Agent Management lọc theo nhóm được cấp.
+	"GET " + am.CommandPath:                   am.CommandsReadAction,   // Biết ID vẫn phải Check phiên và nhóm.
+	"GET " + am.QuarantinePath:                am.QuarantineReadAction, // Agent Management lọc theo nhóm hiện tại của bản cài.
+	"POST " + am.RestoreQuarantinePath:        am.QuarantineWriteAction,
+	"GET " + am.FileExceptionsPath:            am.QuarantineReadAction,
+	"POST " + am.RemoveFileExceptionPath:      am.QuarantineWriteAction,
 	"POST " + am.CancelCommandPath:            am.CommandsWriteAction, // Huỷ lệnh chưa gửi, kể cả lệnh của người khác (LLD 9.3 mục 8).
 	"GET " + contract.SessionPath:             contract.SessionReadAction,
 	"POST " + contract.ActivityPath:           contract.SessionActivityAction,
@@ -128,6 +132,8 @@ var actionRoles = map[string][]string{
 	am.TokensWriteAction:               {contract.RoleAdministrator},
 	am.CommandsReadAction:              everyRole,                                             // Ba vai trò theo dõi lệnh trong phạm vi được cấp.
 	am.CommandsWriteAction:             {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không ra lệnh, không huỷ.
+	am.QuarantineReadAction:            everyRole,                                             // Ba vai trò xem tệp cách ly và ngoại lệ (LLD 9.4 mục 9).
+	am.QuarantineWriteAction:           {contract.RoleAdministrator, contract.RoleSOCAnalyst}, // Read-only không khôi phục, không gỡ.
 	contract.SessionReadAction:         everyRole,
 	contract.SessionActivityAction:     everyRole,
 	contract.SessionLogoutAction:       everyRole,

@@ -64,7 +64,7 @@ func acceptsCommands(hello *uplink.Hello) bool {
 	})
 }
 
-// deliverCommands lấy mọi lệnh gửi được của phiên rồi đẩy từng frame Command
+// deliverCommands lấy một lượt lệnh gửi được của phiên rồi đẩy từng frame Command
 // xuống Agent. Chỉ vòng Connect gọi hàm này, vì nó ghi stream. Gateway không
 // nhớ đã đẩy lệnh nào: frame mất thì lần đối chiếu sau lấy lại đúng lệnh đó, và
 // Agent bỏ trùng theo mã lệnh.
@@ -75,10 +75,13 @@ func acceptsCommands(hello *uplink.Hello) bool {
 //   - ref:    Agent từ chứng chỉ và phiên do OpenSession cấp, không lấy từ frame.
 //   - log:    logger đã gắn agent_id và session_id.
 //
-// Trả nil khi đã đẩy hết, khi không còn lệnh nào, và cả khi không lấy được
-// lệnh: phiên và luồng sự kiện không phụ thuộc đường lệnh, lần đối chiếu 60
-// giây sau hỏi lại. Chỉ trả lỗi khi ghi stream hỏng, lúc đó phiên phải kết thúc.
-func (s *sessionServer) deliverCommands(ctx context.Context, stream uplink.AgentSession_ConnectServer, ref *am.SessionRef, log *slog.Logger) error {
+// Trả more = true khi Agent Management nói còn lệnh Chờ gửi mà gửi được ngay (LLD
+// 9.4 mục 6.1): bên gọi đánh thức chính mình để hỏi lượt sau, và frame Agent gửi
+// trong lúc đó vẫn được đọc xen kẽ. Lỗi là nil khi đã đẩy hết lượt, khi không còn
+// lệnh nào, và cả khi không lấy được lệnh: phiên và luồng sự kiện không phụ thuộc
+// đường lệnh, lần đối chiếu 60 giây sau hỏi lại. Chỉ trả lỗi khi ghi stream hỏng,
+// lúc đó phiên phải kết thúc.
+func (s *sessionServer) deliverCommands(ctx context.Context, stream uplink.AgentSession_ConnectServer, ref *am.SessionRef, log *slog.Logger) (more bool, err error) {
 	callCtx, cancel := context.WithTimeout(ctx, s.amTimeout)
 	defer cancel()
 	fetched, err := s.commands.FetchCommands(callCtx, &am.FetchCommandsRequest{
@@ -87,13 +90,13 @@ func (s *sessionServer) deliverCommands(ctx context.Context, stream uplink.Agent
 	})
 	if err != nil {
 		log.WarnContext(ctx, "không lấy được lệnh chờ gửi", "err", err)
-		return nil
+		return false, nil
 	}
 	for _, command := range fetched.GetCommands() {
 		if err := stream.Send(&uplink.GatewayFrame{Body: &uplink.GatewayFrame_Command{Command: command}}); err != nil {
-			return err
+			return false, err
 		}
 		log.InfoContext(ctx, "đã đẩy lệnh xuống Agent", "command_id", command.GetCommandId())
 	}
-	return nil
+	return fetched.GetMore(), nil
 }

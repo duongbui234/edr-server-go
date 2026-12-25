@@ -1,0 +1,96 @@
+// Tệp cách ly, khôi phục và ngoại lệ tệp (LLD 9.4).
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+import "google/protobuf/timestamp.proto";
+
+// Chỉ dành cho API Gateway. Agent Management kiểm lại vai trò và phạm vi nhóm của actor. Bản cài ngoài phạm vi
+// trả NOT_FOUND như không có.
+service AgentQuarantineService {
+  // Một trang tệp đang cách ly của một bản cài, mới cách ly trước.
+  rpc ListQuarantineItems(ListQuarantineItemsRequest) returns (ListQuarantineItemsResponse);
+  // Tạo lệnh khôi phục và ngoại lệ. FAILED_PRECONDITION: AGENT_ENDED, AGENT_UNSUPPORTED, RESTORE_NO_HASH,
+  // FILE_EXCEPTION_LIMIT. ALREADY_EXISTS khi batch_id thuộc yêu cầu khác.
+  rpc RestoreQuarantineItem(RestoreQuarantineItemRequest) returns (RestoreQuarantineItemResponse);
+  // Một trang ngoại lệ còn hiệu lực của một bản cài.
+  rpc ListFileExceptions(ListFileExceptionsRequest) returns (ListFileExceptionsResponse);
+  // Gỡ một ngoại lệ, có hiệu lực ngay. Lệnh khôi phục Chờ gửi của cùng nội dung bị huỷ theo.
+  rpc RemoveFileException(RemoveFileExceptionRequest) returns (RemoveFileExceptionResponse);
+}
+
+message ListQuarantineItemsRequest {
+  AdminActor actor = 1; // Ba vai trò.
+  string agent_id = 2; // Bản cài cần xem.
+  string item_id = 3; // Chỉ lấy đúng mục này; rỗng là mọi mục.
+  int32 limit = 4; // 0 dùng 50, tối đa 100.
+  string cursor = 5; // Từ trang trước.
+}
+
+message ListQuarantineItemsResponse {
+  repeated QuarantineItem items = 1;
+  string next_cursor = 2; // Rỗng khi hết.
+  google.protobuf.Timestamp inventory_at = 3; // Bản kê đủ gần nhất; vắng khi chưa có, khi đó danh sách có thể thiếu.
+  bool incomplete = 4; // Có mục bị bỏ từ bản kê gần nhất: quá trần hoặc sai dạng (mục 5.3).
+  bool can_restore = 5; // Bản cài còn hoạt động và có hỗ trợ khôi phục.
+}
+
+// Một tệp đang cách ly. Tên và đường dẫn do Agent gửi, chỉ hiện như chữ thường.
+message QuarantineItem {
+  string item_id = 1; // Mã mục do Agent cấp.
+  string file_name = 2; // Tên tệp.
+  string path = 3; // Chỗ cũ; rỗng khi Agent không gửi.
+  bytes sha256 = 4; // 32 byte; rỗng khi không có, khi đó không khôi phục được.
+  string detection_type = 5; // Vì sao bị cách ly; rỗng khi không biết.
+  optional int64 size = 6; // Cỡ tệp; vắng khi không biết.
+  google.protobuf.Timestamp quarantined_at = 7; // Giờ cách ly theo Máy.
+  string command_id = 8; // Lệnh khôi phục gần nhất của mục; rỗng khi chưa có.
+  string command_state = 9; // Trạng thái của lệnh đó.
+  bool gone = 10; // Tệp đã rời khu cách ly. Chỉ gặp khi hỏi đúng một item_id.
+}
+
+message RestoreQuarantineItemRequest {
+  AdminActor actor = 1; // Administrator hoặc SOC Analyst.
+  string batch_id = 2; // UUID của yêu cầu, giữ nguyên khi gửi lại.
+  string agent_id = 3; // Bản cài đang giữ tệp.
+  string item_id = 4; // Mục cần khôi phục.
+  int64 expires_in_seconds = 5; // 3600–604800.
+  bytes alert_id = 6; // 32 byte của cảnh báo dẫn tới lệnh; rỗng khi tạo từ trang Máy.
+}
+
+message RestoreQuarantineItemResponse {
+  string command_id = 1; // Lệnh vừa tạo, hoặc lệnh đang mở của mục này.
+  bool existing = 2; // true khi trả lại lệnh đang mở.
+}
+
+message ListFileExceptionsRequest {
+  AdminActor actor = 1; // Ba vai trò.
+  string agent_id = 2; // Bản cài cần xem.
+  int32 limit = 3; // 0 dùng 50, tối đa 100.
+  string cursor = 4; // Từ trang trước.
+}
+
+message ListFileExceptionsResponse {
+  repeated FileException items = 1; // Mới nhất trước.
+  string next_cursor = 2; // Rỗng khi hết.
+}
+
+// Một nội dung tệp được phép trên một bản cài. Nhiều lần khôi phục cùng nội dung gộp làm một dòng.
+message FileException {
+  bytes sha256 = 1; // 32 byte.
+  string file_name = 2; // Tên tệp của lần khôi phục gần nhất.
+  string path = 3; // Chỗ cũ của tệp đó.
+  google.protobuf.Timestamp created_at = 4; // Lần khôi phục gần nhất.
+  string created_by_name = 5; // Người khôi phục.
+  string command_id = 6; // Lệnh khôi phục gần nhất.
+  string command_state = 7; // Trạng thái của lệnh; rỗng khi lệnh đã xoá theo hạn lưu.
+}
+
+message RemoveFileExceptionRequest {
+  AdminActor actor = 1; // Administrator hoặc SOC Analyst.
+  string agent_id = 2; // Bản cài.
+  bytes sha256 = 3; // Nội dung thôi được phép.
+}
+
+message RemoveFileExceptionResponse {}

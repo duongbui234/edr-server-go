@@ -81,7 +81,8 @@ func (x *FetchCommandsRequest) GetSession() *SessionRef {
 // Các lệnh đã chuyển sang Đã gửi. Rỗng khi không còn lệnh nào gửi được.
 type FetchCommandsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Commands      []*v1.Command          `protobuf:"bytes,1,rep,name=commands,proto3" json:"commands,omitempty"` // Gateway đẩy nguyên từng phần tử. Đợt 1 có nhiều nhất một.
+	Commands      []*v1.Command          `protobuf:"bytes,1,rep,name=commands,proto3" json:"commands,omitempty"` // Gateway đẩy nguyên từng phần tử. Tối đa 20.
+	More          bool                   `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`        // Còn lệnh Chờ gửi mà gửi được; Gateway gửi xong thì hỏi tiếp (LLD 9.4 mục 6.1).
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -121,6 +122,13 @@ func (x *FetchCommandsResponse) GetCommands() []*v1.Command {
 		return x.Commands
 	}
 	return nil
+}
+
+func (x *FetchCommandsResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
 }
 
 // Bản tin trên agent.cmdresult, key là agent_id. Cùng khuôn với AgentStatus.
@@ -435,8 +443,8 @@ type AgentCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`                     // Mã lệnh.
 	BatchId       string                 `protobuf:"bytes,2,opt,name=batch_id,json=batchId,proto3" json:"batch_id,omitempty"`                           // Đợt lệnh.
-	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`                                                // scan.
-	ScanMode      string                 `protobuf:"bytes,4,opt,name=scan_mode,json=scanMode,proto3" json:"scan_mode,omitempty"`                        // quick hoặc full.
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`                                                // scan hoặc restore.
+	ScanMode      string                 `protobuf:"bytes,4,opt,name=scan_mode,json=scanMode,proto3" json:"scan_mode,omitempty"`                        // quick hoặc full; chỉ có nghĩa khi kind là scan.
 	State         string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`                                              // Mười giá trị ở mục 4.
 	AgentId       string                 `protobuf:"bytes,6,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`                           // Bản cài nhận lệnh.
 	MachineId     string                 `protobuf:"bytes,7,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`                     // Máy của bản cài.
@@ -461,6 +469,7 @@ type AgentCommand struct {
 	CancelledByName string                 `protobuf:"bytes,24,opt,name=cancelled_by_name,json=cancelledByName,proto3" json:"cancelled_by_name,omitempty"` // Người huỷ; rỗng khi hệ thống tự huỷ.
 	AlertId         []byte                 `protobuf:"bytes,25,opt,name=alert_id,json=alertId,proto3" json:"alert_id,omitempty"`                           // Cảnh báo dẫn tới lệnh; rỗng khi không có.
 	LastActivityAt  *timestamppb.Timestamp `protobuf:"bytes,26,opt,name=last_activity_at,json=lastActivityAt,proto3" json:"last_activity_at,omitempty"`    // Tin cuối của Agent hoặc lần gửi cuối.
+	Restore         *RestoreTarget         `protobuf:"bytes,27,opt,name=restore,proto3" json:"restore,omitempty"`                                          // Chỉ có khi kind là restore.
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -677,6 +686,13 @@ func (x *AgentCommand) GetLastActivityAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *AgentCommand) GetRestore() *RestoreTarget {
+	if x != nil {
+		return x.Restore
+	}
+	return nil
+}
+
 // Lọc danh sách lệnh. Các ô trống không lọc; nhiều ô thì phải đạt cả.
 type ListCommandsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -691,6 +707,7 @@ type ListCommandsRequest struct {
 	AlertId       []byte                 `protobuf:"bytes,9,opt,name=alert_id,json=alertId,proto3" json:"alert_id,omitempty"`                     // Các lệnh tạo từ một cảnh báo.
 	Limit         int32                  `protobuf:"varint,10,opt,name=limit,proto3" json:"limit,omitempty"`                                      // 1–100, mặc định 50.
 	Cursor        string                 `protobuf:"bytes,11,opt,name=cursor,proto3" json:"cursor,omitempty"`                                     // Từ trang trước; gắn với đúng bộ lọc.
+	Kinds         []string               `protobuf:"bytes,12,rep,name=kinds,proto3" json:"kinds,omitempty"`                                       // scan, restore. Rỗng là chỉ lệnh quét, để API Gateway bản cũ không nhận loại lệnh nó không biết.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -800,6 +817,13 @@ func (x *ListCommandsRequest) GetCursor() string {
 		return x.Cursor
 	}
 	return ""
+}
+
+func (x *ListCommandsRequest) GetKinds() []string {
+	if x != nil {
+		return x.Kinds
+	}
+	return nil
 }
 
 type ListCommandsResponse struct {
@@ -1046,6 +1070,75 @@ func (x *CancelCommandResponse) GetCommand() *AgentCommand {
 	return nil
 }
 
+// Tệp của một lệnh khôi phục.
+type RestoreTarget struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ItemId        string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`       // Mục cách ly.
+	FileName      string                 `protobuf:"bytes,2,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"` // Tên tệp lúc tạo lệnh.
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`                         // Chỗ cũ; rỗng khi không biết.
+	Sha256        []byte                 `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`                     // 32 byte.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreTarget) Reset() {
+	*x = RestoreTarget{}
+	mi := &file_edr_internal_agentmanagement_v1_agent_command_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreTarget) ProtoMessage() {}
+
+func (x *RestoreTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_edr_internal_agentmanagement_v1_agent_command_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreTarget.ProtoReflect.Descriptor instead.
+func (*RestoreTarget) Descriptor() ([]byte, []int) {
+	return file_edr_internal_agentmanagement_v1_agent_command_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *RestoreTarget) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *RestoreTarget) GetFileName() string {
+	if x != nil {
+		return x.FileName
+	}
+	return ""
+}
+
+func (x *RestoreTarget) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *RestoreTarget) GetSha256() []byte {
+	if x != nil {
+		return x.Sha256
+	}
+	return nil
+}
+
 var File_edr_internal_agentmanagement_v1_agent_command_proto protoreflect.FileDescriptor
 
 const file_edr_internal_agentmanagement_v1_agent_command_proto_rawDesc = "" +
@@ -1053,9 +1146,10 @@ const file_edr_internal_agentmanagement_v1_agent_command_proto_rawDesc = "" +
 	"3edr/internal/agentmanagement/v1/agent_command.proto\x12\x1fedr.internal.agentmanagement.v1\x1a:edr/internal/agentmanagement/v1/agent_administration.proto\x1a4edr/internal/agentmanagement/v1/agent_presence.proto\x1a\x1eedr/lab/uplink/v1/uplink.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8d\x01\n" +
 	"\x14FetchCommandsRequest\x12.\n" +
 	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12E\n" +
-	"\asession\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\"O\n" +
+	"\asession\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\"c\n" +
 	"\x15FetchCommandsResponse\x126\n" +
-	"\bcommands\x18\x01 \x03(\v2\x1a.edr.lab.uplink.v1.CommandR\bcommands\"\xd9\x02\n" +
+	"\bcommands\x18\x01 \x03(\v2\x1a.edr.lab.uplink.v1.CommandR\bcommands\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\xd9\x02\n" +
 	"\x12AgentCommandResult\x12.\n" +
 	"\x13gateway_instance_id\x18\x01 \x01(\tR\x11gatewayInstanceId\x12E\n" +
 	"\asession\x18\x02 \x01(\v2+.edr.internal.agentmanagement.v1.SessionRefR\asession\x12\x1d\n" +
@@ -1084,7 +1178,7 @@ const file_edr_internal_agentmanagement_v1_agent_command_proto_rawDesc = "" +
 	"command_id\x18\x04 \x01(\tR\tcommandId\x12\x1d\n" +
 	"\n" +
 	"machine_id\x18\x05 \x01(\tR\tmachineId\x12!\n" +
-	"\fended_reason\x18\x06 \x01(\tR\vendedReason\"\xa9\b\n" +
+	"\fended_reason\x18\x06 \x01(\tR\vendedReason\"\xf3\b\n" +
 	"\fAgentCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x19\n" +
@@ -1119,10 +1213,11 @@ const file_edr_internal_agentmanagement_v1_agent_command_proto_rawDesc = "" +
 	"\rcancel_reason\x18\x17 \x01(\tR\fcancelReason\x12*\n" +
 	"\x11cancelled_by_name\x18\x18 \x01(\tR\x0fcancelledByName\x12\x19\n" +
 	"\balert_id\x18\x19 \x01(\fR\aalertId\x12D\n" +
-	"\x10last_activity_at\x18\x1a \x01(\v2\x1a.google.protobuf.TimestampR\x0elastActivityAtB\f\n" +
+	"\x10last_activity_at\x18\x1a \x01(\v2\x1a.google.protobuf.TimestampR\x0elastActivityAt\x12H\n" +
+	"\arestore\x18\x1b \x01(\v2..edr.internal.agentmanagement.v1.RestoreTargetR\arestoreB\f\n" +
 	"\n" +
 	"_num_filesB\x11\n" +
-	"\x0f_num_detections\"\xb0\x03\n" +
+	"\x0f_num_detections\"\xc6\x03\n" +
 	"\x13ListCommandsRequest\x12A\n" +
 	"\x05actor\x18\x01 \x01(\v2+.edr.internal.agentmanagement.v1.AdminActorR\x05actor\x12\x1d\n" +
 	"\n" +
@@ -1137,7 +1232,8 @@ const file_edr_internal_agentmanagement_v1_agent_command_proto_rawDesc = "" +
 	"\balert_id\x18\t \x01(\fR\aalertId\x12\x14\n" +
 	"\x05limit\x18\n" +
 	" \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06cursor\x18\v \x01(\tR\x06cursor\"|\n" +
+	"\x06cursor\x18\v \x01(\tR\x06cursor\x12\x14\n" +
+	"\x05kinds\x18\f \x03(\tR\x05kinds\"|\n" +
 	"\x14ListCommandsResponse\x12C\n" +
 	"\x05items\x18\x01 \x03(\v2-.edr.internal.agentmanagement.v1.AgentCommandR\x05items\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
@@ -1153,7 +1249,12 @@ const file_edr_internal_agentmanagement_v1_agent_command_proto_rawDesc = "" +
 	"\n" +
 	"command_id\x18\x02 \x01(\tR\tcommandId\"`\n" +
 	"\x15CancelCommandResponse\x12G\n" +
-	"\acommand\x18\x01 \x01(\v2-.edr.internal.agentmanagement.v1.AgentCommandR\acommand2\x99\x05\n" +
+	"\acommand\x18\x01 \x01(\v2-.edr.internal.agentmanagement.v1.AgentCommandR\acommand\"q\n" +
+	"\rRestoreTarget\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x1b\n" +
+	"\tfile_name\x18\x02 \x01(\tR\bfileName\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\fR\x06sha2562\x99\x05\n" +
 	"\x13AgentCommandService\x12~\n" +
 	"\rFetchCommands\x125.edr.internal.agentmanagement.v1.FetchCommandsRequest\x1a6.edr.internal.agentmanagement.v1.FetchCommandsResponse\x12\x8d\x01\n" +
 	"\x12CreateScanCommands\x12:.edr.internal.agentmanagement.v1.CreateScanCommandsRequest\x1a;.edr.internal.agentmanagement.v1.CreateScanCommandsResponse\x12{\n" +
@@ -1175,7 +1276,7 @@ func file_edr_internal_agentmanagement_v1_agent_command_proto_rawDescGZIP() []by
 	return file_edr_internal_agentmanagement_v1_agent_command_proto_rawDescData
 }
 
-var file_edr_internal_agentmanagement_v1_agent_command_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_edr_internal_agentmanagement_v1_agent_command_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_edr_internal_agentmanagement_v1_agent_command_proto_goTypes = []any{
 	(*FetchCommandsRequest)(nil),       // 0: edr.internal.agentmanagement.v1.FetchCommandsRequest
 	(*FetchCommandsResponse)(nil),      // 1: edr.internal.agentmanagement.v1.FetchCommandsResponse
@@ -1190,52 +1291,54 @@ var file_edr_internal_agentmanagement_v1_agent_command_proto_goTypes = []any{
 	(*GetCommandResponse)(nil),         // 10: edr.internal.agentmanagement.v1.GetCommandResponse
 	(*CancelCommandRequest)(nil),       // 11: edr.internal.agentmanagement.v1.CancelCommandRequest
 	(*CancelCommandResponse)(nil),      // 12: edr.internal.agentmanagement.v1.CancelCommandResponse
-	(*SessionRef)(nil),                 // 13: edr.internal.agentmanagement.v1.SessionRef
-	(*v1.Command)(nil),                 // 14: edr.lab.uplink.v1.Command
-	(*v1.CommandResultItemV1)(nil),     // 15: edr.lab.uplink.v1.CommandResultItemV1
-	(*AdminActor)(nil),                 // 16: edr.internal.agentmanagement.v1.AdminActor
-	(v1.ScanMode)(0),                   // 17: edr.lab.uplink.v1.ScanMode
-	(*timestamppb.Timestamp)(nil),      // 18: google.protobuf.Timestamp
+	(*RestoreTarget)(nil),              // 13: edr.internal.agentmanagement.v1.RestoreTarget
+	(*SessionRef)(nil),                 // 14: edr.internal.agentmanagement.v1.SessionRef
+	(*v1.Command)(nil),                 // 15: edr.lab.uplink.v1.Command
+	(*v1.CommandResultItemV1)(nil),     // 16: edr.lab.uplink.v1.CommandResultItemV1
+	(*AdminActor)(nil),                 // 17: edr.internal.agentmanagement.v1.AdminActor
+	(v1.ScanMode)(0),                   // 18: edr.lab.uplink.v1.ScanMode
+	(*timestamppb.Timestamp)(nil),      // 19: google.protobuf.Timestamp
 }
 var file_edr_internal_agentmanagement_v1_agent_command_proto_depIdxs = []int32{
-	13, // 0: edr.internal.agentmanagement.v1.FetchCommandsRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
-	14, // 1: edr.internal.agentmanagement.v1.FetchCommandsResponse.commands:type_name -> edr.lab.uplink.v1.Command
-	13, // 2: edr.internal.agentmanagement.v1.AgentCommandResult.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
-	15, // 3: edr.internal.agentmanagement.v1.AgentCommandResult.result:type_name -> edr.lab.uplink.v1.CommandResultItemV1
-	16, // 4: edr.internal.agentmanagement.v1.CreateScanCommandsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	17, // 5: edr.internal.agentmanagement.v1.CreateScanCommandsRequest.scan_mode:type_name -> edr.lab.uplink.v1.ScanMode
+	14, // 0: edr.internal.agentmanagement.v1.FetchCommandsRequest.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	15, // 1: edr.internal.agentmanagement.v1.FetchCommandsResponse.commands:type_name -> edr.lab.uplink.v1.Command
+	14, // 2: edr.internal.agentmanagement.v1.AgentCommandResult.session:type_name -> edr.internal.agentmanagement.v1.SessionRef
+	16, // 3: edr.internal.agentmanagement.v1.AgentCommandResult.result:type_name -> edr.lab.uplink.v1.CommandResultItemV1
+	17, // 4: edr.internal.agentmanagement.v1.CreateScanCommandsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	18, // 5: edr.internal.agentmanagement.v1.CreateScanCommandsRequest.scan_mode:type_name -> edr.lab.uplink.v1.ScanMode
 	5,  // 6: edr.internal.agentmanagement.v1.CreateScanCommandsResponse.targets:type_name -> edr.internal.agentmanagement.v1.CommandTarget
-	18, // 7: edr.internal.agentmanagement.v1.AgentCommand.created_at:type_name -> google.protobuf.Timestamp
-	18, // 8: edr.internal.agentmanagement.v1.AgentCommand.expires_at:type_name -> google.protobuf.Timestamp
-	18, // 9: edr.internal.agentmanagement.v1.AgentCommand.sent_at:type_name -> google.protobuf.Timestamp
-	18, // 10: edr.internal.agentmanagement.v1.AgentCommand.received_at:type_name -> google.protobuf.Timestamp
-	18, // 11: edr.internal.agentmanagement.v1.AgentCommand.started_at:type_name -> google.protobuf.Timestamp
-	18, // 12: edr.internal.agentmanagement.v1.AgentCommand.finished_at:type_name -> google.protobuf.Timestamp
-	18, // 13: edr.internal.agentmanagement.v1.AgentCommand.ended_at:type_name -> google.protobuf.Timestamp
-	18, // 14: edr.internal.agentmanagement.v1.AgentCommand.last_activity_at:type_name -> google.protobuf.Timestamp
-	16, // 15: edr.internal.agentmanagement.v1.ListCommandsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	18, // 16: edr.internal.agentmanagement.v1.ListCommandsRequest.created_from:type_name -> google.protobuf.Timestamp
-	18, // 17: edr.internal.agentmanagement.v1.ListCommandsRequest.created_to:type_name -> google.protobuf.Timestamp
-	6,  // 18: edr.internal.agentmanagement.v1.ListCommandsResponse.items:type_name -> edr.internal.agentmanagement.v1.AgentCommand
-	16, // 19: edr.internal.agentmanagement.v1.GetCommandRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	6,  // 20: edr.internal.agentmanagement.v1.GetCommandResponse.command:type_name -> edr.internal.agentmanagement.v1.AgentCommand
-	16, // 21: edr.internal.agentmanagement.v1.CancelCommandRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
-	6,  // 22: edr.internal.agentmanagement.v1.CancelCommandResponse.command:type_name -> edr.internal.agentmanagement.v1.AgentCommand
-	0,  // 23: edr.internal.agentmanagement.v1.AgentCommandService.FetchCommands:input_type -> edr.internal.agentmanagement.v1.FetchCommandsRequest
-	3,  // 24: edr.internal.agentmanagement.v1.AgentCommandService.CreateScanCommands:input_type -> edr.internal.agentmanagement.v1.CreateScanCommandsRequest
-	7,  // 25: edr.internal.agentmanagement.v1.AgentCommandService.ListCommands:input_type -> edr.internal.agentmanagement.v1.ListCommandsRequest
-	9,  // 26: edr.internal.agentmanagement.v1.AgentCommandService.GetCommand:input_type -> edr.internal.agentmanagement.v1.GetCommandRequest
-	11, // 27: edr.internal.agentmanagement.v1.AgentCommandService.CancelCommand:input_type -> edr.internal.agentmanagement.v1.CancelCommandRequest
-	1,  // 28: edr.internal.agentmanagement.v1.AgentCommandService.FetchCommands:output_type -> edr.internal.agentmanagement.v1.FetchCommandsResponse
-	4,  // 29: edr.internal.agentmanagement.v1.AgentCommandService.CreateScanCommands:output_type -> edr.internal.agentmanagement.v1.CreateScanCommandsResponse
-	8,  // 30: edr.internal.agentmanagement.v1.AgentCommandService.ListCommands:output_type -> edr.internal.agentmanagement.v1.ListCommandsResponse
-	10, // 31: edr.internal.agentmanagement.v1.AgentCommandService.GetCommand:output_type -> edr.internal.agentmanagement.v1.GetCommandResponse
-	12, // 32: edr.internal.agentmanagement.v1.AgentCommandService.CancelCommand:output_type -> edr.internal.agentmanagement.v1.CancelCommandResponse
-	28, // [28:33] is the sub-list for method output_type
-	23, // [23:28] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	19, // 7: edr.internal.agentmanagement.v1.AgentCommand.created_at:type_name -> google.protobuf.Timestamp
+	19, // 8: edr.internal.agentmanagement.v1.AgentCommand.expires_at:type_name -> google.protobuf.Timestamp
+	19, // 9: edr.internal.agentmanagement.v1.AgentCommand.sent_at:type_name -> google.protobuf.Timestamp
+	19, // 10: edr.internal.agentmanagement.v1.AgentCommand.received_at:type_name -> google.protobuf.Timestamp
+	19, // 11: edr.internal.agentmanagement.v1.AgentCommand.started_at:type_name -> google.protobuf.Timestamp
+	19, // 12: edr.internal.agentmanagement.v1.AgentCommand.finished_at:type_name -> google.protobuf.Timestamp
+	19, // 13: edr.internal.agentmanagement.v1.AgentCommand.ended_at:type_name -> google.protobuf.Timestamp
+	19, // 14: edr.internal.agentmanagement.v1.AgentCommand.last_activity_at:type_name -> google.protobuf.Timestamp
+	13, // 15: edr.internal.agentmanagement.v1.AgentCommand.restore:type_name -> edr.internal.agentmanagement.v1.RestoreTarget
+	17, // 16: edr.internal.agentmanagement.v1.ListCommandsRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	19, // 17: edr.internal.agentmanagement.v1.ListCommandsRequest.created_from:type_name -> google.protobuf.Timestamp
+	19, // 18: edr.internal.agentmanagement.v1.ListCommandsRequest.created_to:type_name -> google.protobuf.Timestamp
+	6,  // 19: edr.internal.agentmanagement.v1.ListCommandsResponse.items:type_name -> edr.internal.agentmanagement.v1.AgentCommand
+	17, // 20: edr.internal.agentmanagement.v1.GetCommandRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	6,  // 21: edr.internal.agentmanagement.v1.GetCommandResponse.command:type_name -> edr.internal.agentmanagement.v1.AgentCommand
+	17, // 22: edr.internal.agentmanagement.v1.CancelCommandRequest.actor:type_name -> edr.internal.agentmanagement.v1.AdminActor
+	6,  // 23: edr.internal.agentmanagement.v1.CancelCommandResponse.command:type_name -> edr.internal.agentmanagement.v1.AgentCommand
+	0,  // 24: edr.internal.agentmanagement.v1.AgentCommandService.FetchCommands:input_type -> edr.internal.agentmanagement.v1.FetchCommandsRequest
+	3,  // 25: edr.internal.agentmanagement.v1.AgentCommandService.CreateScanCommands:input_type -> edr.internal.agentmanagement.v1.CreateScanCommandsRequest
+	7,  // 26: edr.internal.agentmanagement.v1.AgentCommandService.ListCommands:input_type -> edr.internal.agentmanagement.v1.ListCommandsRequest
+	9,  // 27: edr.internal.agentmanagement.v1.AgentCommandService.GetCommand:input_type -> edr.internal.agentmanagement.v1.GetCommandRequest
+	11, // 28: edr.internal.agentmanagement.v1.AgentCommandService.CancelCommand:input_type -> edr.internal.agentmanagement.v1.CancelCommandRequest
+	1,  // 29: edr.internal.agentmanagement.v1.AgentCommandService.FetchCommands:output_type -> edr.internal.agentmanagement.v1.FetchCommandsResponse
+	4,  // 30: edr.internal.agentmanagement.v1.AgentCommandService.CreateScanCommands:output_type -> edr.internal.agentmanagement.v1.CreateScanCommandsResponse
+	8,  // 31: edr.internal.agentmanagement.v1.AgentCommandService.ListCommands:output_type -> edr.internal.agentmanagement.v1.ListCommandsResponse
+	10, // 32: edr.internal.agentmanagement.v1.AgentCommandService.GetCommand:output_type -> edr.internal.agentmanagement.v1.GetCommandResponse
+	12, // 33: edr.internal.agentmanagement.v1.AgentCommandService.CancelCommand:output_type -> edr.internal.agentmanagement.v1.CancelCommandResponse
+	29, // [29:34] is the sub-list for method output_type
+	24, // [24:29] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_edr_internal_agentmanagement_v1_agent_command_proto_init() }
@@ -1252,7 +1355,7 @@ func file_edr_internal_agentmanagement_v1_agent_command_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_edr_internal_agentmanagement_v1_agent_command_proto_rawDesc), len(file_edr_internal_agentmanagement_v1_agent_command_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

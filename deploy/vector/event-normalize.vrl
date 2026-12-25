@@ -123,8 +123,10 @@ if error_code == null {
 # SCAN đi trên topic riêng; TELEMETRY và ALERT đi trên topic thô chung.
 scan_source = .topic == "agent.scan"
 scan_stream = stream == "STREAM_SCAN"
+# Mọi luồng dùng phiên bản 1. Riêng SCAN có thêm phiên bản 2: cùng khuôn, chỉ chứa
+# bản kê cách ly (LLD 9.4 mục 8.1).
 if error_code == null &&
-    (payload_version != 1 || scan_source != scan_stream ||
+    ((payload_version != 1 && !(scan_stream && payload_version == 2)) || scan_source != scan_stream ||
       !includes(["STREAM_TELEMETRY", "STREAM_ALERT", "STREAM_SCAN"], stream)) {
   error_code = "UNSUPPORTED_PAYLOAD"
 }
@@ -308,6 +310,21 @@ if error_code != null {
           event.activity_id = 2 # Terminate (1 Launch đã đặt ở phần chung).
           event.process.terminated_time = event_time
         }
+        # Chặn ứng dụng không cho chạy (LLD 9.4 mục 8.2): vẫn là Launch nhưng thất
+        # bại, kèm mục policy đã chặn. status_id 2 Failure; action_id 2 Denied;
+        # disposition_id 2 Blocked.
+        if operation == "OPERATION_LAUNCH_BLOCKED" {
+          block = object(process.app_block) ?? {}
+          kind = string(block.kind) ?? ""
+          value = string(block.value) ?? ""
+          attempts = int(block.attempts) ?? 0
+          event.status_id = 2
+          event.metadata.profiles = ["security_control"]
+          event.action_id = 2
+          event.disposition_id = 2
+          event.edr.app_block = {"kind": kind, "value": value, "attempts": attempts}
+          if !includes(["file", "sha256"], kind) || value == "" || attempts < 1 { item_error = "INVALID_EVENT_FIELD" }
+        }
         parent = int(process.parent_pid) ?? 0
         if parent > 0 {
           event.process.parent_process = {"pid": parent}
@@ -316,7 +333,7 @@ if error_code != null {
           # ghi khi có PID cha, vì giờ một mình không chỉ được tiến trình nào.
           parent_created = int(process.parent_created_time_unix_ms) ?? 0
           if parent_created > 0 { event.process.parent_process.created_time = parent_created }
-          if operation == "OPERATION_LAUNCH" { event.actor = {"process": {"pid": parent}} }
+          if operation != "OPERATION_TERMINATE" { event.actor = {"process": {"pid": parent}} }
         }
         created = int(process.created_time_unix_ms) ?? 0
         if created > 0 { event.process.created_time = created }
@@ -334,7 +351,7 @@ if error_code != null {
         # 5 System, 6 Protected; ngoài 0..6 là ngoài miền 06.4.
         integrity = int(process.integrity_id) ?? 0
         if !is_null(process.integrity_id) { event.process.integrity_id = integrity }
-        if pid < 1 || !includes(["OPERATION_LAUNCH", "OPERATION_TERMINATE"], operation) ||
+        if pid < 1 || !includes(["OPERATION_LAUNCH", "OPERATION_TERMINATE", "OPERATION_LAUNCH_BLOCKED"], operation) ||
             created < 0 || integrity < 0 || integrity > 6 {
           item_error = "INVALID_EVENT_FIELD"
         }
@@ -435,6 +452,9 @@ if error_code != null {
         action_id = int(get(actions, [action]) ?? 0) ?? 0
         event.action_id = action_id
         event.disposition_id = int(get(dispositions, [action]) ?? 0) ?? 0
+        # Mục cách ly do phát hiện này tạo ra, để trang cảnh báo mở được hộp khôi phục.
+        item_id = string(finding.quarantine_item_id) ?? ""
+        if item_id != "" { event.edr.item_id = item_id }
         evidence = {}
         if name != "" { evidence.file = file }
         pid = int(finding.pid) ?? 0
