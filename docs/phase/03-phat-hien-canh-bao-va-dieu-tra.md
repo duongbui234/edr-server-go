@@ -240,7 +240,6 @@ Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho ki
 - Luật SQL và gói luật có ký thuộc Phase 6. Lược đồ đã có chỗ cho nguồn "gói có ký" nhưng chưa dùng.
 - Chưa có: luật chuỗi nhiều sự kiện, ngưỡng đếm trên 500, gán người cho cảnh báo, ghi chú, gộp vụ việc, sự kiện registry, kiểm OCSF JSON Schema trong CI.
 - Kiểm toán chưa xoá theo hạn 365 ngày (06.23 việc mở 4).
-- Một số điểm triển khai theo đề xuất của người viết, chưa chốt: kết quả đầu của mỗi cảnh báo không bị trần ngày nào bỏ (06.17 việc mở 3); cách đọc gọn chọn theo cặp, dọn dòng đếm ngày của từng IoC, "khớp gần nhất" là giờ sự kiện, và gộp tên các danh sách trên cảnh báo. Xem [06.17 mục 14](../06-thiet-ke-chi-tiet/17-ioc.md) và Comments của [ticket 39](../../.scratch/phase-3-phat-hien/issues/39-thu-hoi-loai-tru-ioc.md), [ticket 41](../../.scratch/phase-3-phat-hien/issues/41-ioc-on-khong-lam-im-ioc-khac.md), [ticket 43](../../.scratch/phase-3-phat-hien/issues/43-di-lai-giua-canh-bao-va-ioc.md).
 
 ## 7. Tự kiểm tra
 
