@@ -8,8 +8,9 @@ import { DetailTable } from "../components/detail-table";
 import { Button } from "../components/ui/button";
 import { useCanExport } from "../events/export-dialog";
 import {
-  exportErrorMessage, exportFailureMessage, exportJobSchema, exportListSchema, exportsKey, formatLabels, stateLabels, type ExportJob,
+  exportErrorMessage, exportFailureMessage, exportGroupText, exportJobSchema, exportListSchema, exportsKey, formatLabels, stateLabels, type ExportJob,
 } from "../events/exports";
+import { useGroupNames } from "../groups/use-group-names";
 import { machineTime } from "../machines/contracts";
 
 // Một việc đang chờ hay đang chạy thì trang còn phải hỏi lại.
@@ -20,6 +21,7 @@ function ExportList() {
   const { request } = useAuth();
   const { signalActivity } = useSessionActivity();
   const client = useQueryClient();
+  const names = useGroupNames();
   const reload = () => void client.invalidateQueries({ queryKey: exportsKey });
   // Huỷ việc chưa xong, hoặc xoá tệp của việc đã xong: cùng một tuyến.
   const cancel = useMutation({
@@ -56,7 +58,7 @@ function ExportList() {
         const note = job.state === "failed" || job.reason ? exportFailureMessage(job.reason) : "";
         return { key: job.job_id, cells: [
           machineTime(job.created_at),
-          job.query ? <code>{job.query}</code> : "Mọi sự kiện",
+          <>{job.query ? <code>{job.query}</code> : "Mọi sự kiện"}{job.group_id && <span className="block">{exportGroupText(job.group_id, names)}</span>}</>,
           <>{machineTime(job.from)} – {machineTime(job.to)}{job.time_basis === "received" && " (giờ nhận)"}</>,
           formatLabels[job.format],
           <>{stateLabels[job.state]}{note && <span className="block text-destructive">{note}</span>}</>,

@@ -19,6 +19,8 @@ describe("xuất tệp", () => {
       query: `(status_id = 1 OR status_id = 2) edr.agent_id=${agentID} class_uid=3002`, format: "jsonl",
       time_basis: "received", from: "2026-12-24T07:00:00.000Z", to: "2026-12-24T08:00:00.000Z",
     });
+    // Câu truy vấn không diễn đạt được nhóm và nhóm con, nên nhóm đi riêng.
+    expect(exportBody(new URLSearchParams({ group_id: agentID }), "csv")).toEqual({ query: "", format: "csv", group_id: agentID });
     // Không có bộ lọc thì để server chốt khoảng mặc định, như lượt tìm.
     expect(exportBody(new URLSearchParams(), "csv")).toEqual({ query: "", format: "csv" });
   });
@@ -28,6 +30,9 @@ describe("xuất tệp", () => {
     const failed = { ...job, state: "failed", reason: "EXPORT_TOO_LARGE", expires_at: "2026-12-25T08:00:00.000Z" };
     expect(exportListSchema.parse({ items: [job, done, failed] }).items).toHaveLength(3);
     expect(exportListSchema.safeParse({ items: [{ ...job, state: "xong" }] }).success).toBe(false);
+    // group_id là null khi không lọc theo nhóm, và vắng ở việc của server bản cũ.
+    const groups = [{ ...job, group_id: agentID }, { ...job, group_id: null }, job];
+    expect(exportListSchema.parse({ items: groups }).items.map((item) => item.group_id)).toEqual([agentID, null, undefined]);
   });
 
   it("mỗi lý do hỏng có một câu nói phải làm gì tiếp", () => {
