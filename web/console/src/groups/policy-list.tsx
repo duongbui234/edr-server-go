@@ -21,7 +21,7 @@ const protectedFiles = ["smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", 
 const reminders: Readonly<Record<ListSection, readonly string[]>> = {
   scan_exclusions: ["Agent bỏ qua các mục này khi quét và cả lúc tệp được mở. Tệp đã bị cách ly từ trước không tự về chỗ cũ."],
   app_blocks: [
-    "Chỉ chặn tệp .exe lúc bắt đầu chạy. Chương trình đang chạy không bị dừng.",
+    "Chặn lúc chương trình bắt đầu chạy, dù tệp có phần mở rộng gì. Không chặn DLL và script. Chương trình đang chạy không bị dừng.",
     `Không bao giờ bị chặn: ${protectedFiles.join(", ")} trong Windows\\System32, và mọi tệp của EDR Agent.`,
   ],
 };

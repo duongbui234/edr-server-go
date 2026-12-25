@@ -125,7 +125,7 @@ Thêm loại trừ không tự trả các tệp đã bị cách ly. Bỏ loại 
 
 **Tệp không bao giờ chặn** (Đ4): `smss.exe`, `csrss.exe`, `wininit.exe`, `winlogon.exe`, `services.exe`, `lsass.exe`, `svchost.exe`, `LogonUI.exe`, `userinit.exe`, `dwm.exe`, `fontdrvhost.exe` trong `Windows\System32`, và mọi tệp của EDR Agent. Server từ chối các tệp Windows này khi ghi bằng đường dẫn. Ghi bằng SHA-256, hoặc ghi đường dẫn của EDR Agent, thì server không biết đó là tệp nào, nên Agent là chốt cuối: nó bỏ qua mục đó và vẫn áp các mục khác.
 
-Chặn chỉ xét tệp `.exe` lúc tạo tiến trình. Chương trình đang chạy khi policy tới thì không bị dừng, vì diệt tiến trình nằm ngoài phạm vi (Q1).
+Chặn xét **mọi tệp được dùng để tạo tiến trình**, dù phần mở rộng là gì: đổi `psexec.exe` thành `cong-cu.com` không lách được. DLL và script do chương trình khác nạp thì không xét. Chương trình đang chạy khi policy tới thì không bị dừng, vì diệt tiến trình nằm ngoài phạm vi (Q1).
 
 ## 4. Hai mục policy mới
 
@@ -604,17 +604,17 @@ Rồi ghi kiểm toán, tính lại danh sách và phát thông báo. Lệnh Age
 
 ## 7. Quy tắc phía Agent
 
-Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy. Nhận policy theo LLD 9.3 mục 24 bước 1–5, sổ lệnh theo mục 7 của LLD đó.
+Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy. Nhận policy theo LLD 9.3 mục 24 bước 1–5, sổ lệnh theo mục 7 của LLD đó. Danh sách trong ba mục mới phải tăng dần theo byte và không trùng; sai thì Agent báo `INVALID_CONTENT` như lịch quét sai.
 
 **Khu cách ly.** Mỗi mục có `item_id` là UUID, không dùng lại. Sổ cách ly nằm trên đĩa của Agent, cùng tệp với hàng đợi gửi, và **ghi trước khi đụng tới tệp**: tệp đã chuyển mà sổ chưa có gì thì không còn ai biết chỗ cũ của nó.
 
 | Trạng thái trong sổ | Nghĩa | Khởi động lại mà thấy |
 | --- | --- | --- |
-| Đang chuyển vào | Đã ghi đường dẫn thật, mã băm, lý do, chủ sở hữu và quyền của tệp; chưa chắc đã chuyển xong | Khu cách ly chưa có gì: bỏ dòng. Chỗ cũ còn tệp **cùng nội dung** với bản trong khu cách ly, hoặc còn đúng tệp có mã băm ghi trong sổ: xoá bản trong khu cách ly và bỏ dòng, lần kiểm sau cách ly lại. Mọi ca khác, kể cả khi chỗ cũ đã có một tệp khác: giữ bản trong khu cách ly, tính lại mã băm từ chính nó, sang Đang giữ và xếp sự kiện. Không bao giờ xoá bản duy nhất còn lại |
+| Đang chuyển vào | Đã ghi đường dẫn thật, mã băm, lý do, chủ sở hữu và quyền của tệp; chưa chắc đã chuyển xong | Khu cách ly chưa có gì, hoặc mới có bản chép dở mà chỗ cũ còn **chính tệp đó** (so mã tệp của Windows, không chỉ so tên): xoá bản chép dở và bỏ dòng, lần kiểm sau cách ly lại. Chép xong mà chỗ cũ còn chính tệp đó thì cũng vậy. Mọi ca khác, kể cả khi chỗ cũ đã có một tệp khác cùng tên: giữ bản trong khu cách ly, tính lại mã băm từ chính nó, sang Đang giữ và xếp sự kiện. Không bao giờ xoá bản duy nhất còn lại |
 | Đang giữ | Tệp nằm trong khu cách ly | Để nguyên |
 | Đã trả | Tệp đã về chỗ cũ, còn bản trong khu cách ly chưa xoá, hoặc còn nợ sự kiện | Xoá bản đó; sự kiện đã vào hàng đợi thì bỏ dòng |
 
-1. **Cách ly:** kiểm ngoại lệ và loại trừ, ghi sổ Đang chuyển vào, chuyển tệp qua chính tệp đang mở chứ không mở lại bằng tên, **tính lại mã băm từ bản trong khu cách ly**, rồi trong một giao dịch đổi sang Đang giữ và xếp sự kiện. Chương trình khác có thể ghi thêm vào tệp ngay trước khi nó bị chuyển; giữ mã cũ thì tệp đó không bao giờ khôi phục được. Tệp bị khoá nên lúc đầu chưa tính được mã thì tới đây cũng có mã.
+1. **Cách ly:** kiểm ngoại lệ và loại trừ, ghi sổ Đang chuyển vào, chuyển tệp qua chính tệp đang mở chứ không mở lại bằng tên, **tính lại mã băm từ bản trong khu cách ly**, xét lại ngoại lệ và loại trừ theo mã đó trước khi xoá chỗ cũ (được phép thì để tệp yên), rồi trong một giao dịch đổi sang Đang giữ và xếp sự kiện. Chương trình khác có thể ghi thêm vào tệp ngay trước khi nó bị chuyển; giữ mã cũ thì tệp đó không bao giờ khôi phục được. Tệp bị khoá nên lúc đầu chưa tính được mã thì tới đây cũng có mã.
 2. **Bản kê** gửi khi khởi động (sau khi mở được phiên đầu tiên), mỗi 24 giờ, và khi tạo hàng đợi mới. Trong một giao dịch: đọc các mục Đang giữ, xếp theo byte của `item_id`, chia phần tối đa 200 KiB, xếp mọi phần vào hàng đợi. Chỉ xếp khi `HelloResult` của phiên gần nhất có `accepts_quarantine_inventory`; chưa có thì bỏ lần đó, vì bản kê là ảnh chụp, lần sau vẫn đủ. Bản kê đi trong lô riêng có `payload_version` là 2, không chung lô với sự kiện khác (mục 8.1).
 3. **Hàng đợi đầy** thì vẫn ghi sổ và nợ sự kiện, như sổ lệnh ở LLD 9.3 mục 7. Có chỗ thì xếp phần còn nợ theo đúng thứ tự, trước mọi bản kê mới.
 4. Mọi trường chữ gửi lên phải là UTF-8 hợp lệ; ký tự không đổi được thì thay bằng U+FFFD. Sai một byte là Gateway từ chối cả lô và luồng SCAN dừng. Khôi phục dùng đường dẫn trong sổ của Agent, không dùng bản server có.
@@ -624,7 +624,7 @@ Hợp đồng cho Agent thật; Agent giả lập làm đúng như vậy. Nhận
 5. Xếp lệnh vào sổ lệnh như mọi lệnh. Không phải chờ lần quét đang chạy.
 6. Kiểm mục đang ở Đang giữ, mã băm khớp với lệnh, và mã đó có trong danh sách ngoại lệ đang dùng. Sai thì báo Lỗi với lý do tương ứng. Lệnh đã quá hạn trước khi bắt đầu thì báo `EXPIRED_BEFORE_START`, như lệnh quét.
 7. **Kiểm chỗ cũ chưa bị tráo.** Mở thư mục gần nhất còn tồn tại trên đường dẫn cũ và lấy tên thật. Khác với đường dẫn trong sổ thì báo `PATH_CHANGED`, không ghi gì. Từ thư mục đang giữ mở, tạo và mở **từng tầng** còn thiếu mà không đi theo liên kết, giữ mọi thư mục đó mở tới khi đổi tên xong ở bước 8, và ghi tệp qua thư mục cuối cùng. Thư mục đang được giữ mở thì không ai xoá hay thay bằng liên kết được. Agent chạy với quyền cao nhất của Máy, nên thiếu bước này thì một nhân viên có thể để tệp cho Agent cách ly, đổi thư mục cũ thành liên kết tới `C:\Windows\System32`, rồi xin khôi phục để ghi được tệp vào đó.
-8. Chép tệp vào tên tạm cạnh chỗ cũ, trả lại chủ sở hữu và quyền cũ, rồi đổi sang tên cũ theo cách **không ghi đè**. Đã có tệp khác ở đó thì xoá bản tạm và báo `PATH_OCCUPIED` (Đ6).
+8. Chép tệp vào tên tạm cạnh chỗ cũ, trả lại chủ sở hữu và quyền cũ, rồi đổi sang tên cũ theo cách **không ghi đè**. Đã có tệp khác ở đó, hoặc một thư mục trên đường dẫn nay là tệp, thì xoá bản tạm và báo `PATH_OCCUPIED` (Đ6).
 9. Trong một giao dịch: đổi mục sang Đã trả, xếp sự kiện khôi phục có `operation_id` là mã lệnh, ghi kết quả lệnh. Rồi xoá bản trong khu cách ly và bỏ dòng sổ.
 10. Agent dừng giữa chừng thì khởi động lại **làm tiếp**, khác với quét (Q11). Trước hết xoá bản tạm dở. Chỗ cũ đã có đúng nội dung đó thì sang thẳng bước 9, kể cả khi ngoại lệ vừa bị gỡ, vì tệp đã về rồi và hồ sơ phải ghi như vậy. Chưa có thì làm lại từ bước 6.
 

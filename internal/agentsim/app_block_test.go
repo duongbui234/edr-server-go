@@ -27,7 +27,7 @@ func launches(t *testing.T, st *State) (events []*uplinkv1.ProcessActivityV1, at
 }
 
 // Chặn theo mã băm vẫn có tác dụng khi đổi tên tệp; chặn theo đường dẫn chỉ áp với đúng tên thật đó, kể cả khi mở qua
-// liên kết (ticket 28). Tệp Windows cần để khởi động, tệp của EDR Agent, tệp bị khoá và tệp không phải .exe thì luôn
+// liên kết (ticket 28). Đổi phần mở rộng không lách được. Tệp Windows cần để khởi động, tệp của EDR Agent và tệp bị khoá thì luôn
 // được chạy (Đ4), còn mục khác trong cùng danh sách vẫn có tác dụng.
 func TestAppBlock(t *testing.T) {
 	const tool = "psexec"
@@ -48,7 +48,7 @@ func TestAppBlock(t *testing.T) {
 		{name: "qua liên kết", put: DiskFile{Path: `C:\Tools\nmap.exe`}, run: `C:\Tat\nmap.exe`, kind: "file", value: `C:\Tools\nmap.exe`},
 		{name: "cùng tên ở thư mục khác", put: DiskFile{Path: `C:\Khac\nmap.exe`, Content: []byte("x")}},
 		{name: "bị khoá nên không tính được mã", put: DiskFile{Path: `C:\Tools\psexec.exe`, Content: []byte(tool), Locked: true}},
-		{name: "không phải .exe", put: DiskFile{Path: `C:\Tools\psexec.dll`, Content: []byte(tool)}},
+		{name: "đổi tên và phần mở rộng", put: DiskFile{Path: `C:\Tools\cong-cu.com`, Content: []byte(tool)}, kind: "sha256", value: hashOf([]byte(tool))},
 		{name: "lsass bằng đường dẫn", put: DiskFile{Path: `C:\Windows\System32\lsass.exe`, Content: []byte("x")}},
 		{name: "lsass bằng mã băm", put: DiskFile{Path: `C:\WINDOWS\system32\LSASS.exe`, Content: []byte(tool)}},
 		{name: "lsass giả ở ổ khác", put: DiskFile{Path: `D:\Windows\System32\lsass.exe`, Content: []byte(tool)}, kind: "sha256", value: hashOf([]byte(tool))},

@@ -174,10 +174,11 @@ const (
 
 // blockingEntry tìm mục policy cấm chạy tệp image (mục 7 bước 11, 12): so đường dẫn thật trước, rồi SHA-256.
 //
-// Trả nil khi được chạy, gồm cả tệp không bao giờ chặn, tệp không phải .exe, và tệp bị khoá nên không đọc được để
-// tính mã. attempts của kết quả chưa điền. Lỗi khi đọc tệp trạng thái lỗi.
+// Không xét phần mở rộng: Windows tạo được tiến trình từ tệp .com hay .scr, nên chỉ nhìn .exe thì đổi tên là lách được.
+//
+// Trả nil khi được chạy, gồm cả tệp không bao giờ chặn, và tệp bị khoá nên không đọc được để tính mã. attempts của kết quả chưa điền. Lỗi khi đọc tệp trạng thái lỗi.
 func blockingEntry(ctx context.Context, q sqlReader, image diskNode) (*uplinkv1.AppBlockMatchV1, error) {
-	if protectedImage(image.path) || !strings.HasSuffix(foldCase(image.path), ".EXE") {
+	if protectedImage(image.path) {
 		return nil, nil
 	}
 	list, err := using(ctx, q, uplinkv1.PolicySection_POLICY_SECTION_APP_BLOCKS, parseBlocks)
