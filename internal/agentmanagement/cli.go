@@ -259,8 +259,8 @@ func groupCreateCommand(ctx context.Context, args []string, stdout io.Writer) er
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	s := administrationService{db: db, audit: audit.New(mtls.AgentManagement, slog.Default(), prometheus.NewRegistry())}
-	group, err := s.createGroup(ctx, *name, operatorEvent(cliActorID()), true)
+	s := administrationService{db: db, gate: newTreeGate(), audit: audit.New(mtls.AgentManagement, slog.Default(), prometheus.NewRegistry())}
+	group, err := s.createGroup(ctx, *name, rootGroupID, operatorEvent(cliActorID()), true)
 	if err != nil {
 		return err
 	}

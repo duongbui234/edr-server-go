@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -21,7 +20,7 @@ import (
 // ListAgentGroups trả trang nhóm theo quyền của actor trong req. ctx mang
 // hạn RPC; lỗi khi actor, phân trang sai hoặc PostgreSQL không đọc được.
 func (s *administrationService) ListAgentGroups(ctx context.Context, req *am.ListAgentGroupsRequest) (*am.ListAgentGroupsResponse, error) {
-	scope, _, err := authorizeAdmin(ctx, req.GetActor())
+	scope, err := authorizeMachineRead(ctx, req.GetActor()) // Ba vai trò cùng xem nhóm (LLD 9.3 Đ12).
 	if err != nil {
 		return nil, err
 	}
@@ -31,9 +30,9 @@ func (s *administrationService) ListAgentGroups(ctx context.Context, req *am.Lis
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT group_id, name, created_at
-		FROM agent_group
-		WHERE ($1 OR group_id = ANY($2::uuid[]))
+		SELECT `+groupColumns+`
+		FROM agent_group g
+		WHERE g.deleted_at IS NULL AND ($1 OR group_id = ANY($2::uuid[]))
 		  AND ($3::timestamptz IS NULL OR created_at < $3 OR (created_at = $3 AND group_id > $4))
 		ORDER BY created_at DESC, group_id
 		LIMIT $5`, scope.all, scope.groups, after.pageStart(), after.ID, n+1)
@@ -57,11 +56,41 @@ func (s *administrationService) ListAgentGroups(ctx context.Context, req *am.Lis
 	if err := rows.Err(); err != nil {
 		return nil, adminUnavailable()
 	}
+	if hideParents(ctx, s.db, scope, out.Items) != nil {
+		return nil, adminUnavailable()
+	}
 	return out, nil
 }
 
-// CreateAgentGroup thêm nhóm phẳng từ req. Tạo nhóm cần phạm vi toàn bộ vì
-// nhóm mới chưa thể nằm trong danh sách đã cấp. Trả nhóm hoặc lỗi được chuẩn hoá.
+// hideParents thay parent_id của từng nhóm bằng nhóm phía trên gần nhất mà người xem được thấy, rỗng khi
+// không có (LLD 9.3 mục 23.2). Thiếu bước này thì người giới hạn nhóm biết ID của nhóm ngoài phạm vi, và
+// Console không dựng được cây vì nhóm cha không có trong danh sách.
+//
+// Tham số:
+//   - db:     nơi đọc cây, cùng ảnh chụp với groups khi bên gọi có giao dịch.
+//   - groups: nhóm đang dùng, parent_id là nhóm cha thật; sửa tại chỗ.
+//
+// Người có phạm vi toàn bộ thấy mọi nhóm cha nên không đọc gì. Trả lỗi database.
+func hideParents(ctx context.Context, db treeReader, scope adminScope, groups []*am.AgentGroup) error {
+	if scope.all || len(groups) == 0 {
+		return nil
+	}
+	tree, err := loadGroupTree(ctx, db)
+	if err != nil {
+		return err
+	}
+	for _, group := range groups {
+		group.ParentId = ""
+		if parent := tree.visibleParent(scope, uuid.MustParse(group.GetGroupId())); parent != uuid.Nil {
+			group.ParentId = parent.String()
+		}
+	}
+	return nil
+}
+
+// CreateAgentGroup thêm nhóm từ req dưới parent_id, rỗng là nhóm gốc để API Gateway bản cũ vẫn gọi được.
+// Tạo nhóm cần phạm vi toàn bộ vì nhóm mới chưa thể nằm trong danh sách đã cấp. Trả nhóm hoặc lỗi được
+// chuẩn hoá: như createGroup, thêm FORBIDDEN và INVALID_REQUEST khi parent_id sai dạng.
 func (s *administrationService) CreateAgentGroup(ctx context.Context, req *am.CreateAgentGroupRequest) (*am.CreateAgentGroupResponse, error) {
 	scope, event, err := authorizeAdmin(ctx, req.GetActor())
 	if err != nil {
@@ -70,55 +99,131 @@ func (s *administrationService) CreateAgentGroup(ctx context.Context, req *am.Cr
 	if !scope.all {
 		return nil, adminForbidden()
 	}
-	group, err := s.createGroup(ctx, req.GetName(), event, false)
+	parent := rootGroupID
+	if req.GetParentId() != "" {
+		if parent, err = parseMachineID(req.GetParentId()); err != nil { // Cùng dạng UUID với mọi ID nhận từ API.
+			return nil, err
+		}
+	}
+	group, err := s.createGroup(ctx, req.GetName(), parent, event, false)
 	if err != nil {
 		return nil, err
 	}
 	return &am.CreateAgentGroupResponse{Group: group}, nil
 }
 
-// createGroup bỏ khoảng trắng đầu cuối của name và thêm nhóm cùng kiểm toán.
-// event lấy từ người dùng hoặc ngữ cảnh CLI. Với allowExisting, CLI đọc lại
-// nhóm đã có để lệnh chuẩn bị lab có thể chạy lại. ctx huỷ thì rollback.
-func (s *administrationService) createGroup(ctx context.Context, name string, event audit.Event, allowExisting bool) (*am.AgentGroup, error) {
+// validGroupName bỏ khoảng trắng hai đầu và kiểm tên nhóm. Trả false khi rỗng, quá dài hoặc có ký tự
+// PostgreSQL không nhận.
+func validGroupName(name string) (string, bool) {
 	name = strings.TrimSpace(name)
-	if name == "" || !utf8.ValidString(name) || strings.ContainsRune(name, 0) || utf8.RuneCountInString(name) > contract.MaxGroupNameLength {
+	return name, name != "" && utf8.ValidString(name) && !strings.ContainsRune(name, 0) &&
+		utf8.RuneCountInString(name) <= contract.MaxGroupNameLength
+}
+
+// createGroup thêm nhóm name dưới parent cùng dòng policy đích và kiểm toán, trong một giao dịch xếp sau
+// mọi thay đổi cây khác (LLD 9.3 mục 22.1).
+//
+// Tham số:
+//   - event:         người dùng hoặc ngữ cảnh CLI, cho kiểm toán.
+//   - allowExisting: true thì trả nhóm đang dùng có cùng tên, để lệnh chuẩn bị lab chạy lại được.
+//
+// Trả lỗi quản trị: INVALID_REQUEST khi tên sai; NOT_FOUND khi không có nhóm cha; GROUP_NAME_CONFLICT;
+// GROUP_TOO_DEEP; GROUP_LIMIT; SERVICE_UNAVAILABLE khi kho lỗi hoặc chờ lượt quá lâu.
+func (s *administrationService) createGroup(ctx context.Context, name string, parent uuid.UUID, event audit.Event, allowExisting bool) (*am.AgentGroup, error) {
+	name, ok := validGroupName(name)
+	if !ok {
 		return nil, adminInvalid()
 	}
+	leave, err := s.gate.enter(ctx)
+	if err != nil {
+		return nil, adminUnavailable()
+	}
+	defer leave()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, adminUnavailable()
 	}
 	defer func() { _ = tx.Rollback() }()
-	group, err := scanGroup(tx.QueryRowContext(ctx, `
-		INSERT INTO agent_group (group_id, name) VALUES ($1, $2)
-		ON CONFLICT (name) DO NOTHING
-		RETURNING group_id, name, created_at`, uuid.New(), name))
-	if errors.Is(err, sql.ErrNoRows) {
-		if !allowExisting {
-			return nil, rpcerr.New(codes.AlreadyExists, contract.Domain, contract.GroupNameConflict, "Tên nhóm đã được dùng.")
-		}
-		group, err = scanGroup(tx.QueryRowContext(ctx, `
-			SELECT group_id, name, created_at FROM agent_group WHERE name = $1`, name))
-		if err != nil {
-			return nil, adminUnavailable()
-		}
-		return group, nil
-	}
-	if err != nil || s.audit.Write(ctx, tx, operationEvent(event, "agent_group.create", "agent_group", group.GetGroupId())) != nil || tx.Commit() != nil {
+	if err := lockGroupTree(ctx, tx); err != nil {
 		return nil, adminUnavailable()
 	}
-	return group, nil
+	tree, err := loadGroupTree(ctx, tx)
+	if err != nil {
+		return nil, adminUnavailable()
+	}
+	if allowExisting {
+		for _, node := range tree {
+			if node.name == name {
+				return groupProto(node, node.parent), nil
+			}
+		}
+	}
+	if tree[parent] == nil {
+		return nil, adminNotFound()
+	}
+	if tree.depth(parent) >= contract.MaxGroupDepth {
+		return nil, groupRefused(contract.GroupTooDeep, "Cây nhóm đã đủ số tầng.")
+	}
+	var known int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT count(*) FROM agent_group WHERE deleted_at IS NULL OR deleted_at > statement_timestamp() - make_interval(secs => $1)`,
+		contract.DeletedGroupMemory.Seconds()).Scan(&known); err != nil {
+		return nil, adminUnavailable()
+	}
+	if len(tree) >= contract.MaxLiveGroups || known >= contract.MaxKnownGroups {
+		return nil, groupRefused(contract.GroupLimit, "Đã chạm số nhóm tối đa.")
+	}
+	node := &groupNode{id: uuid.New(), parent: parent, name: name}
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO agent_group (group_id, name, parent_id) VALUES ($1, $2, $3)
+		ON CONFLICT (name) WHERE deleted_at IS NULL DO NOTHING
+		RETURNING created_at, revision`, node.id, name, parent).Scan(&node.created, &node.revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, groupNameConflict()
+	}
+	if err != nil {
+		return nil, adminUnavailable()
+	}
+	tree[node.id] = node
+	plan, err := tree.plan() // Nhóm mới chưa đặt gì nên chỉ thêm đúng dòng policy đích của nó.
+	if err != nil || plan.writeTargets(ctx, tx) != nil ||
+		s.audit.Write(ctx, tx, operationEvent(event, "agent_group.create", "agent_group", node.id.String())) != nil || tx.Commit() != nil {
+		return nil, adminUnavailable()
+	}
+	return groupProto(node, parent), nil
 }
 
-// scanGroup đọc theo thứ tự ba cột trong SELECT hoặc RETURNING. Trả lỗi
-// gốc để nơi gọi phân biệt tên đã dùng và lỗi hạ tầng.
+// groupNameConflict báo tên đang dùng ở một nhóm chưa xoá.
+func groupNameConflict() error {
+	return rpcerr.New(codes.AlreadyExists, contract.Domain, contract.GroupNameConflict, "Tên nhóm đã được dùng.")
+}
+
+// groupRefused báo một thao tác cây hoặc policy không làm được ở trạng thái hiện tại; reason là hằng của
+// agentmanagementcontract, API Gateway chuyển thành mã 409 cùng tên.
+func groupRefused(reason, message string) error {
+	return rpcerr.New(codes.FailedPrecondition, contract.Domain, reason, message)
+}
+
+// groupColumns là các cột scanGroup đọc; câu dùng nó phải đặt tên agent_group là g.
+const groupColumns = `g.group_id, g.name, g.created_at, g.parent_id, g.revision`
+
+// groupProto đổi một nhóm đang dùng sang hợp đồng. parent là nhóm phía trên mà người xem được thấy,
+// uuid.Nil khi không có.
+func groupProto(node *groupNode, parent uuid.UUID) *am.AgentGroup {
+	out := &am.AgentGroup{GroupId: node.id.String(), Name: node.name, CreatedAt: timestamppb.New(node.created), Revision: node.revision}
+	if parent != uuid.Nil {
+		out.ParentId = parent.String()
+	}
+	return out
+}
+
+// scanGroup đọc đúng thứ tự groupColumns. Trả lỗi gốc để nơi gọi phân biệt lỗi. parent_id là nhóm cha
+// thật; bên trả cho người giới hạn nhóm phải thay bằng nhóm họ thấy được (LLD 9.3 mục 23.2).
 func scanGroup(row interface{ Scan(...any) error }) (*am.AgentGroup, error) {
-	var id uuid.UUID
-	var name string
-	var created time.Time
-	if err := row.Scan(&id, &name, &created); err != nil {
+	node := &groupNode{}
+	var parent uuid.NullUUID
+	if err := row.Scan(&node.id, &node.name, &node.created, &parent, &node.revision); err != nil {
 		return nil, err
 	}
-	return &am.AgentGroup{GroupId: id.String(), Name: name, CreatedAt: timestamppb.New(created)}, nil
+	return groupProto(node, parent.UUID), nil
 }

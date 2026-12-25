@@ -155,6 +155,8 @@ message SearchEventsRequest {
   uint32 limit = 9; // 0 dùng 50, tối đa 200.
   string cursor = 10; // Mốc đi tiếp của cùng câu và cùng bộ lọc; câu khác thì lỗi.
   EventGroup group = 11; // Câu có stats và group thì trả danh sách của nhóm đó thay cho bảng đếm.
+  repeated string group_ids = 12; // Các nhóm đã bung từ group_id (LLD 9.3 mục 23.4); rỗng là không lọc theo nhóm.
+  string group_id = 13; // Nhóm người dùng đã chọn: tính vào dấu vân tay của cursor và ghi kiểm toán.
 }
 
 // Một nhóm của bảng đếm mà người dùng mở ra xem.
@@ -275,6 +277,7 @@ message ExportJob {
   int64 row_count = 9; // Số sự kiện đã ghi vào tệp.
   google.protobuf.Timestamp created_at = 10; // Lúc bấm Xuất.
   google.protobuf.Timestamp expires_at = 11; // Vắng khi việc chưa kết thúc.
+  string group_id = 12; // Nhóm đã chọn lúc tạo; rỗng là không lọc theo nhóm.
 }
 
 message CreateExportRequest {
@@ -284,6 +287,8 @@ message CreateExportRequest {
   google.protobuf.Timestamp to = 4; // Vắng: lúc nhận yêu cầu.
   string time_basis = 5; // event (mặc định) hoặc received.
   string format = 6; // csv hoặc jsonl.
+  repeated string group_ids = 7; // Như SearchEventsRequest.group_ids; thu hẹp phạm vi của việc.
+  string group_id = 8; // Nhóm người dùng đã chọn, để trang xuất ghi tên.
 }
 message CreateExportResponse {
   ExportJob job = 1;

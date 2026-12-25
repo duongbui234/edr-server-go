@@ -1149,7 +1149,7 @@ UPDATE agent_group SET name = left(name, 180) || ' (' || left(group_id::text, 8)
 WHERE name = 'Toàn tổ chức' AND group_id <> '00000000-0000-4000-8000-000000000001';
 -- ID cố định: nạp một bản sao cũ hơn migration này rồi nâng cấp lại vẫn ra cùng nhóm gốc,
 -- nên sự kiện của Máy nằm thẳng trong nhóm gốc không mất tên nhóm.
-INSERT INTO agent_group (group_id, name) VALUES ('00000000-0000-4000-8000-000000000001', 'Toàn tổ chức')
+INSERT INTO agent_group (group_id, name, parent_id) VALUES ('00000000-0000-4000-8000-000000000001', 'Toàn tổ chức', NULL)
 ON CONFLICT (group_id) DO NOTHING; -- Có sẵn khi chạy Up lại sau Down.
 UPDATE agent_group SET parent_id = '00000000-0000-4000-8000-000000000001'
 WHERE group_id <> '00000000-0000-4000-8000-000000000001';
@@ -1158,7 +1158,10 @@ ALTER TABLE agent_group
   ADD CONSTRAINT agent_group_one_root CHECK ((parent_id IS NULL) = (group_id = '00000000-0000-4000-8000-000000000001')),
   ADD CONSTRAINT agent_group_root_kept CHECK (group_id <> '00000000-0000-4000-8000-000000000001' OR deleted_at IS NULL),
   ADD CONSTRAINT agent_group_not_own_parent CHECK (parent_id <> group_id), -- Vòng dài hơn do khoá cây chặn (mục 20.2).
-  DROP CONSTRAINT agent_group_name_key; -- UNIQUE cũ tính cả nhóm đã xoá.
+  DROP CONSTRAINT agent_group_name_key, -- UNIQUE cũ tính cả nhóm đã xoá.
+  -- Câu thêm nhóm không nêu nhóm cha thì vào thẳng dưới nhóm gốc. Đặt sau khi đã có nhóm gốc, vì lúc
+  -- thêm cột thì khoá ngoại chưa có gì để trỏ tới.
+  ALTER COLUMN parent_id SET DEFAULT '00000000-0000-4000-8000-000000000001';
 CREATE UNIQUE INDEX agent_group_live_name ON agent_group (name) WHERE deleted_at IS NULL; -- Đ15.
 CREATE INDEX agent_group_children ON agent_group (parent_id); -- Tìm nhóm con khi lọc theo nhóm cha.
 
@@ -1479,58 +1482,17 @@ Không có bước xem trước ở server cho việc chuyển Máy, khác với
 
 ### 23.1 Agent và Agent Gateway
 
-Thêm vào `uplink.proto`; lúc viết mã thì chuyển sang khối của [06.1](01-giao-tiep-agent-server.md#protobuf-tối-thiểu-cho-lab).
+Protobuf nằm ở [06.1, "Protobuf tối thiểu cho lab"](01-giao-tiep-agent-server.md#protobuf-tối-thiểu-cho-lab) (`uplink.proto`). Các message mới:
 
-```protobuf
-// Các mục policy. Mỗi mục được gửi, áp dụng và báo lỗi độc lập.
-enum PolicySection {
-  POLICY_SECTION_UNSPECIFIED = 0; // Mặc định của proto3, bên nhận bỏ qua.
-  POLICY_SECTION_SCAN_SCHEDULE = 1; // Lịch quét, nội dung là ScanScheduleV1. Số 2 và 3 dành cho Đợt 3.
-}
-
-// Vì sao Agent không áp được một mục.
-enum PolicyFailure {
-  POLICY_FAILURE_UNSPECIFIED = 0; // Không lỗi.
-  POLICY_FAILURE_INVALID_CONTENT = 1; // Nội dung không khớp chuỗi băm, không giải mã được hoặc có giá trị Agent không hiểu.
-  POLICY_FAILURE_STORAGE = 2; // Không ghi được xuống đĩa.
-  POLICY_FAILURE_ENGINE = 3; // Bộ phận thực thi trên Máy từ chối.
-}
-
-// Tình trạng một mục trên Máy. Có mặt trong Hello nghĩa là Agent hỗ trợ mục này.
-message PolicySectionStatus {
-  PolicySection section = 1; // Mục đang nói tới.
-  bytes applied_digest = 2; // 32 byte SHA-256 của nội dung đang dùng; rỗng khi chưa áp bản nào.
-  bytes failed_digest = 3; // Bản áp không được gần nhất; rỗng khi không lỗi.
-  PolicyFailure failure = 4; // Lý do; chỉ có khi failed_digest có mặt.
-  bytes detail = 5; // Lời giải thích UTF-8, tối đa 1.000 ký tự. Kiểu bytes vì cùng lý do với CommandResultItemV1.
-}
-
-// Agent gửi sau mỗi PolicyUpdate, trên chính stream đã nhận nó.
-message PolicyReport {
-  repeated PolicySectionStatus sections = 1; // Mọi mục Agent hỗ trợ, không chỉ mục vừa nhận.
-  uint32 update_seq = 2; // Chép từ PolicyUpdate đang trả lời.
-}
-
-// Các mục đang lệch, nội dung mới nhất. Có thể tới nhiều lần với cùng nội dung.
-message PolicyUpdate {
-  repeated PolicySectionContent sections = 1; // Mỗi mục nhiều nhất một phần tử.
-  uint32 update_seq = 2; // Gateway đếm từ 1 trong mỗi stream. Báo cáo mang số cũ hơn thì Gateway bỏ.
-}
-
-// Nội dung của một mục.
-message PolicySectionContent {
-  PolicySection section = 1; // Quyết định cách đọc content.
-  bytes digest = 2; // SHA-256 của content, 32 byte. Agent tính lại, và báo lại đúng chuỗi này.
-  bytes content = 3; // Protobuf của mục; rỗng là không cấu hình gì.
-}
-
-// Nội dung của POLICY_SECTION_SCAN_SCHEDULE. Nội dung rỗng là không quét theo lịch.
-message ScanScheduleV1 {
-  ScanMode mode = 1; // Quét nhanh hoặc toàn bộ.
-  repeated uint32 iso_days = 2; // 1 là thứ Hai … 7 là Chủ nhật, tăng dần, không trùng.
-  uint32 minute_of_day = 3; // 0–1439, theo giờ địa phương của Máy.
-}
-```
+| Message | Việc |
+| --- | --- |
+| `PolicySection` | Các mục policy. Đợt 2 có `SCAN_SCHEDULE` = 1; số 2 và 3 dành cho Đợt 3 |
+| `PolicySectionStatus` | Tình trạng một mục trên Máy: SHA-256 của bản đang dùng, của bản áp không được, lý do, lời giải thích. Có mặt trong `Hello` nghĩa là Agent hỗ trợ mục này |
+| `PolicyFailure` | `INVALID_CONTENT`, `STORAGE`, `ENGINE` |
+| `PolicyUpdate` | Các mục đang lệch, nội dung mới nhất, và `update_seq` đếm từ 1 trong mỗi stream |
+| `PolicyReport` | Trả lời một `PolicyUpdate`: mọi mục Agent hỗ trợ, chép lại `update_seq` |
+| `PolicySectionContent` | Mục, SHA-256 của nội dung, nội dung. Agent tính lại băm và báo lại đúng chuỗi đó |
+| `ScanScheduleV1` | Kiểu quét, các ngày (1 là thứ Hai … 7 là Chủ nhật), phút trong ngày theo giờ địa phương. Nội dung rỗng là không quét theo lịch |
 
 Bốn chỗ đổi trong message đang có:
 
@@ -1556,7 +1518,7 @@ Bốn chỗ đổi trong message đang có:
 
 ### 23.2 gRPC của Agent Management
 
-Các trường thêm vào hợp đồng đang có, lúc viết mã thì chuyển sang khối của LLD đang giữ tệp:
+Các trường thêm vào hợp đồng đang có, khối đầy đủ ở [06.11](11-dang-ky-agent.md), [06.1](01-giao-tiep-agent-server.md), [06.19](19-alert-management.md) và [06.23](23-danh-tinh-va-quan-tri.md):
 
 | Trường | Việc |
 | --- | --- |
@@ -1568,23 +1530,11 @@ Các trường thêm vào hợp đồng đang có, lúc viết mã thì chuyển
 | `CreateAgentGroupRequest.parent_id` = 3 | Rỗng là nhóm gốc |
 | `ListMachinesRequest`: `policy_state` = 8, `policy_slow` = 9 | Lọc theo trạng thái áp dụng. Cursor gắn với cả hai |
 | `Machine`: `policy_state` = 10, `policy_slow` = 11 | Trạng thái chung của Máy |
-| `GetMachineResponse.policy` = 10, kiểu `repeated MachinePolicySection` ở khối dưới | Từng mục: trạng thái, lỗi, giờ báo cáo. Lịch có hiệu lực và nguồn thì Console đọc từ policy của nhóm |
+| `GetMachineResponse.policy` = 10, kiểu `repeated MachinePolicySection` | Từng mục: trạng thái, lỗi, giờ báo cáo. Lịch có hiệu lực và nguồn thì Console đọc từ policy của nhóm |
 | `AlertFilter.group_ids` = 12, `SearchEventsRequest.group_ids` = 12, `CreateExportRequest.group_ids` = 7 | Các nhóm đã bung (mục 23.4). Rỗng là không lọc. `AlertFilter.group_id` giữ cho API Gateway bản cũ |
 | `SearchEventsRequest.group_id` = 13, `CreateExportRequest.group_id` = 8, `ExportJob.group_id` = 12 | Nhóm người dùng đã chọn: tính vào dấu vân tay của cursor, ghi kiểm toán, và để trang xuất ghi tên |
 
-Message này nằm ở `agent_administration.proto`, không ở `agent_policy.proto`: tệp sau đã import tệp trước, để ngược lại thì hai tệp import vòng.
-
-```protobuf
-// Tình trạng một mục policy trên bản cài hiện hành.
-message MachinePolicySection {
-  string section = 1; // scan_schedule.
-  string state = 2; // applied, pending, failed hoặc unsupported (LLD 9.3 mục 21).
-  bool slow = 3; // Đang chờ quá 5 phút khi đang online.
-  string failure = 4; // invalid_content, storage, engine hoặc other; rỗng khi không lỗi.
-  string detail = 5; // Lời giải thích của Agent, là văn bản thường.
-  google.protobuf.Timestamp reported_at = 6; // Báo cáo gần nhất; vắng khi chưa có.
-}
-```
+`MachinePolicySection` nằm ở `agent_administration.proto` ([06.11](11-dang-ky-agent.md)), không ở `agent_policy.proto`: tệp sau đã import tệp trước, để ngược lại thì hai tệp import vòng. Mỗi phần tử có mục, trạng thái, chậm hay không, lý do lỗi, lời giải thích và giờ báo cáo.
 
 Phần còn lại ở tệp mới `agent_policy.proto`, chạy trên cùng cổng gRPC của Agent Management. LLD này giữ bản chép:
 
@@ -1888,6 +1838,43 @@ Cả mười ba RPC phải có trong bảng quyền theo danh tính mTLS của A
   "impact": { "groups": 2, "machines": 42, "unsupported_machines": 3, "losses": [], "losses_digest": null }
 }
 ```
+
+`GET /agent-groups/tree`. `parent_id` là `null` ở nhóm trên cùng; các số chỉ đếm Máy nằm thẳng trong nhóm:
+
+```json
+{
+  "groups": [
+    { "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11", "name": "Kế toán", "parent_id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1, "created_at": "2026-12-25T07:35:10Z", "machines": 38,
+      "policy": { "applied": 31, "pending": 4, "slow": 1, "failed": 0, "unsupported": 3 }, "has_own_policy": true }
+  ],
+  "deleted": [ { "group_id": "7a2e…", "name": "Kho cũ", "deleted_at": "2026-12-20T02:00:00Z" } ]
+}
+```
+
+`GET /agent-groups/{group_id}/policy`. `saved_at` và `saved_by_name` là `null` khi `version` là 0. Nhóm nguồn ngoài phạm vi thì `group_id` và `name` là `null`, `outside_scope` là `true`:
+
+```json
+{
+  "version": 3,
+  "scan_schedule": { "value": null, "locked": false },
+  "effective": { "value": { "mode": "quick", "days": [1, 2, 3, 4, 5], "time": "12:30" },
+                 "source": { "group_id": "6f1d…", "name": "Kế toán", "outside_scope": false }, "locked_by": null },
+  "saved_at": "2026-12-28T07:32:25Z", "saved_by_name": "hoa"
+}
+```
+
+Các phản hồi còn lại:
+
+| Tuyến | Khuôn |
+| --- | --- |
+| Lưu, quay về, dời nhóm | `impact.losses` là mảng `{ group_id, name, scan_schedule }`. Dời nhóm và đổi tên trả `group` theo khuôn của `GET /agent-groups`; dời với `dry_run` thì `group` là `null` |
+| `GET …/policy/versions?limit=&before_version=` | `{ items, has_more }`. Mỗi phần tử có `version`, `created_at`, `created_by_name`, `origin`, `restored_from`, `cause` (khuôn như `source`) |
+| `GET …/policy/versions/{version}` | Một phần tử như trên, thêm `scan_schedule` và `previous_scan_schedule` (`null` khi không có bản trước) |
+| `POST /machines/move` | Gửi `{ target_group_id, machines: [{ agent_id, from_group_id }] }`, nhận `{ items: [{ agent_id, hostname, result, group_id }] }` |
+| `GET /machines/{machine_id}` | `policy` là mảng `{ section, state, slow, failure, detail, reported_at }` |
+
+`GET /agent-groups`, và `groups` trong `GET /machines`, có thêm `parent_id` và `revision`.
 
 `GET /machines` nhận thêm `policy_state` (`applied`, `pending`, `failed`, `unsupported`) và `policy_slow=true`; mỗi Máy có thêm hai trường đó. `GET /machines/{machine_id}` thêm `policy`.
 

@@ -64,6 +64,16 @@ var routeActions = map[string]string{
 	"GET " + am.MachinePath:                   am.MachinesReadAction,
 	"GET " + am.AgentGroupsPath:               am.GroupsReadAction,
 	"POST " + am.AgentGroupsPath:              am.GroupsWriteAction,
+	"GET " + am.AgentGroupTreePath:            am.GroupsReadAction, // Cả cây trong phạm vi; Agent Management lọc theo nhóm được cấp.
+	"POST " + am.RenameAgentGroupPath:         am.GroupsWriteAction,
+	"POST " + am.MoveAgentGroupPath:           am.GroupsWriteAction,
+	"POST " + am.DeleteAgentGroupPath:         am.GroupsWriteAction,
+	"GET " + am.GroupPolicyPath:               am.PoliciesReadAction,
+	"PUT " + am.GroupPolicyPath:               am.PoliciesWriteAction,
+	"GET " + am.PolicyVersionsPath:            am.PoliciesReadAction,
+	"GET " + am.PolicyVersionPath:             am.PoliciesReadAction,
+	"POST " + am.RestorePolicyPath:            am.PoliciesWriteAction,
+	"POST " + am.MoveMachinesPath:             am.MachinesMoveAction,
 	"GET " + am.EnrollmentTokensPath:          am.TokensReadAction,
 	"POST " + am.EnrollmentTokensPath:         am.TokensWriteAction,
 	"POST " + am.RevokeEnrollmentTokenPath:    am.TokensWriteAction,
@@ -109,8 +119,11 @@ var actionRoles = map[string][]string{
 	am.EnrollmentReadAction:            {contract.RoleAdministrator},
 	am.EnrollmentDecideAction:          {contract.RoleAdministrator},
 	am.MachinesReadAction:              everyRole,
-	am.GroupsReadAction:                {contract.RoleAdministrator},
+	am.GroupsReadAction:                everyRole, // Ba vai trò xem cây nhóm (LLD 9.3 Đ12).
 	am.GroupsWriteAction:               {contract.RoleAdministrator},
+	am.PoliciesReadAction:              everyRole,                    // Ba vai trò xem policy và lịch sử.
+	am.PoliciesWriteAction:             {contract.RoleAdministrator}, // Agent Management còn đòi phạm vi toàn bộ (Đ13).
+	am.MachinesMoveAction:              {contract.RoleAdministrator},
 	am.TokensReadAction:                {contract.RoleAdministrator},
 	am.TokensWriteAction:               {contract.RoleAdministrator},
 	am.CommandsReadAction:              everyRole,                                             // Ba vai trò theo dõi lệnh trong phạm vi được cấp.

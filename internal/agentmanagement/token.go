@@ -39,7 +39,7 @@ func CreateToken(ctx context.Context, db *sql.DB, spec TokenSpec) (string, error
 		return "", adminInvalid()
 	}
 	var groupID uuid.UUID
-	err := db.QueryRowContext(ctx, `SELECT group_id FROM agent_group WHERE name = $1`, spec.Group).Scan(&groupID)
+	err := db.QueryRowContext(ctx, `SELECT group_id FROM agent_group WHERE name = $1 AND deleted_at IS NULL`, spec.Group).Scan(&groupID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", adminNotFound()
 	}

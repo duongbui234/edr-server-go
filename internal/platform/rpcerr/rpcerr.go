@@ -73,6 +73,15 @@ func NewRetry(code codes.Code, domain, reason, msg string, retryAfter time.Durat
 	)
 }
 
+// NewMetadata giống New, thêm các con số hay tên mà phía gọi cần để nói rõ lý do cho người dùng, ví dụ số
+// Máy còn trong một nhóm không xoá được.
+//
+// Tham số: như New, cộng
+//   - metadata: ErrorInfo.metadata; không chứa bí mật.
+func NewMetadata(code codes.Code, domain, reason, msg string, metadata map[string]string) error {
+	return build(code, msg, &errdetails.ErrorInfo{Reason: reason, Domain: domain, Metadata: metadata})
+}
+
 // build gắn các detail vào status. WithDetails chỉ lỗi khi detail không tuần
 // tự hoá được, điều không xảy ra với ErrorInfo và RetryInfo; nếu có thì vẫn
 // trả status không detail thay vì làm mất lỗi gốc.

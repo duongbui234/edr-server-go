@@ -43,6 +43,8 @@ type gateway struct {
 	admin  am.AgentAdministrationServiceClient // RPC quản trị qua mTLS đến Agent Management.
 	// commands là đường lệnh của Agent Management, vắng khi chưa gắn.
 	commands am.AgentCommandServiceClient
+	// policies là đường cây nhóm và policy của Agent Management, vắng khi chưa gắn.
+	policies am.AgentPolicyServiceClient
 	origin   string
 	mux      *http.ServeMux
 

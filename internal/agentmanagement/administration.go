@@ -30,6 +30,7 @@ type administrationService struct {
 	presenceNow        func() time.Time       // Đồng hồ của Agent Management khi đọc trạng thái.
 	lostAfter          time.Duration          // Ngưỡng offline để chiếu vòng đời lost.
 	revocationEvidence *prometheus.CounterVec // Đếm các lần dùng bằng chứng thay cho kiểm toán.
+	gate               treeGate               // Hàng chờ sửa cây nhóm, chung với policyService.
 }
 
 type adminScope struct {

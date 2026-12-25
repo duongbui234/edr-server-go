@@ -834,6 +834,9 @@ message AlertFilter {
   google.protobuf.Timestamp from = 9; // Cận dưới đóng, vắng mặt là không giới hạn.
   google.protobuf.Timestamp to = 10; // Cận trên mở, vắng mặt là không giới hạn.
   string query = 11; // Ô tìm, 2 tới 200 ký tự; rỗng là không tìm.
+  // Các nhóm đã bung từ nhóm người dùng chọn (LLD 9.3 mục 23.4), rỗng là không lọc. Có mặt thì group_id bị
+  // bỏ qua; group_id giữ cho API Gateway bản cũ.
+  repeated string group_ids = 12;
 }
 
 // Yêu cầu một trang cảnh báo.

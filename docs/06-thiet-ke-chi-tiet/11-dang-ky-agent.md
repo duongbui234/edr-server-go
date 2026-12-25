@@ -318,6 +318,8 @@ message OpenSessionRequest {
   // Đầu vào của bảng đối chiếu mốc (06.1 "Mở phiên và đối chiếu mốc").
   repeated edr.lab.uplink.v1.Cursor last_seen_ack = 10;
   repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
+  // Tình trạng từng mục policy trong Hello, chép nguyên. Agent Management làm sạch rồi ghi đè (LLD 9.3 mục 21).
+  repeated edr.lab.uplink.v1.PolicySectionStatus policy_sections = 12;
 }
 
 // Kết quả mở phiên.
@@ -332,6 +334,7 @@ message OpenSessionResponse {
   // chép nguyên vào HelloResult.received.
   repeated edr.lab.uplink.v1.Cursor received = 3;
   bool commands_waiting = 4; // Có lệnh gửi được; Gateway gọi FetchCommands sau khi gửi HelloResult và bí mật mã gỡ nếu có.
+  bool policy_waiting = 5; // Có policy cần gửi; Gateway gọi FetchPolicy sau khi gửi HelloResult và bí mật mã gỡ nếu có.
 }
 
 // Lý do lỗi của OpenSession, trong google.rpc.ErrorInfo{reason, domain:
@@ -633,6 +636,10 @@ message AgentGroup {
   string group_id = 1;
   string name = 2;
   google.protobuf.Timestamp created_at = 3;
+  // Nhóm phía trên gần nhất mà người xem được thấy; rỗng ở nhóm gốc và khi không thấy nhóm nào phía trên.
+  string parent_id = 4;
+  int32 revision = 5; // Tăng khi đổi tên hoặc dời; gửi lại khi sửa để phát hiện dữ liệu cũ.
+  google.protobuf.Timestamp deleted_at = 6; // Có mặt khi nhóm đã xoá; tên giữ lại cho dữ liệu cũ.
 }
 
 // Dữ liệu của một Máy và Agent hiện hành, dùng ở bảng và ngăn chi tiết.
@@ -646,6 +653,8 @@ message Machine {
   string connection = 7; // awaiting_first_session, online, offline hoặc trống khi không còn Agent hiện hành.
   string lifecycle = 8; // Vòng đời của Agent hiện hành, trống khi chỉ còn lịch sử.
   google.protobuf.Timestamp last_seen_at = 9; // Vắng mặt trước phiên đầu tiên.
+  string policy_state = 10; // Trạng thái áp dụng chung của Máy (LLD 9.3 mục 21); trống khi chỉ còn lịch sử.
+  bool policy_slow = 11; // Đang chờ quá 5 phút khi đang online.
 }
 
 // Metadata công khai của chứng chỉ, không chứa nội dung chứng chỉ hay khoá.
@@ -700,6 +709,8 @@ message ListMachinesRequest {
   string group_id = 5; // Trống để lọc theo toàn bộ nhóm được cấp.
   string connection = 6; // Trống để lấy mọi tình trạng kết nối.
   string lifecycle = 7; // Trống để lấy mọi vòng đời hiện hành.
+  string policy_state = 8; // applied, pending, failed hoặc unsupported; trống là không lọc.
+  bool policy_slow = 9; // true: chỉ Máy online quá 5 phút chưa áp policy mới.
 }
 
 message ListMachinesResponse {
@@ -723,6 +734,17 @@ message GetMachineResponse {
   string connection_ip = 7; // IP kết nối gần nhất của Agent hiện hành hoặc bản cài gần nhất; rỗng khi chưa biết.
   bool supports_scan = 8; // Phiên gần nhất của Agent hiện hành có khai nhận lệnh quét; không xét chứng chỉ.
   LastScan last_scan = 9; // Vắng khi chưa có báo cáo quét nào.
+  repeated MachinePolicySection policy = 10; // Từng mục policy của Agent hiện hành.
+}
+
+// Tình trạng một mục policy trên bản cài hiện hành.
+message MachinePolicySection {
+  string section = 1; // scan_schedule.
+  string state = 2; // applied, pending, failed hoặc unsupported (LLD 9.3 mục 21).
+  bool slow = 3; // Đang chờ quá 5 phút khi đang online.
+  string failure = 4; // invalid_content, storage, engine hoặc other; rỗng khi không lỗi.
+  string detail = 5; // Lời giải thích của Agent, là văn bản thường.
+  google.protobuf.Timestamp reported_at = 6; // Báo cáo gần nhất; vắng khi chưa có.
 }
 
 message GetConnectionIpsRequest {
@@ -767,6 +789,7 @@ message ListAgentGroupsResponse {
 message CreateAgentGroupRequest {
   AdminActor actor = 1;
   string name = 2;
+  string parent_id = 3; // Nhóm cha; rỗng là nhóm gốc.
 }
 
 message CreateAgentGroupResponse {

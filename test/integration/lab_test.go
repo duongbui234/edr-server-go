@@ -762,7 +762,7 @@ func (l *lab) createTokenWithTTL(t *testing.T, maxUses int, ttl time.Duration) s
 	ctx := context.Background()
 	group := "test-" + t.Name()
 	if _, err := sharedDB.ExecContext(ctx, `
-		INSERT INTO agent_group (group_id, name) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING`,
+		INSERT INTO agent_group (group_id, name) VALUES ($1, $2) ON CONFLICT (name) WHERE deleted_at IS NULL DO NOTHING`,
 		uuid.New(), group); err != nil {
 		t.Fatalf("chuẩn bị nhóm cho token: %v", err)
 	}

@@ -23,6 +23,8 @@ import (
 type groupJSON struct {
 	GroupID   string    `json:"group_id"`
 	Name      string    `json:"name"`
+	ParentID  *string   `json:"parent_id"` // Nhóm phía trên gần nhất người xem thấy được; null ở nhóm trên cùng.
+	Revision  int32     `json:"revision"`  // Gửi lại khi đổi tên, dời, xoá để phát hiện dữ liệu cũ.
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -139,16 +141,23 @@ func (g *gateway) listAgentGroups(w http.ResponseWriter, r *http.Request, sessio
 	writeJSON(w, http.StatusOK, page)
 }
 
-// createAgentGroup nhận tên nhóm từ JSON sau khi IAM kiểm CSRF, trả nhóm mới.
+// createAgentGroup nhận tên và nhóm cha từ JSON sau khi IAM kiểm CSRF, trả nhóm mới. Thiếu parent_id hoặc
+// null là đặt thẳng dưới nhóm gốc.
 func (g *gateway) createAgentGroup(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
 	var body struct {
-		Name string `json:"name"`
+		Name     string  `json:"name"`
+		ParentID *string `json:"parent_id"`
 	}
-	if !readBody(w, r, &body) || !validText(strings.TrimSpace(body.Name), contract.MaxGroupNameLength) {
+	if !readBody(w, r, &body) || !validText(strings.TrimSpace(body.Name), contract.MaxGroupNameLength) ||
+		body.ParentID != nil && uuid.Validate(*body.ParentID) != nil {
 		writeAuthError(w, session.RequestId, auth.InvalidRequest)
 		return
 	}
-	out, err := g.admin.CreateAgentGroup(r.Context(), &am.CreateAgentGroupRequest{Actor: adminActor(identity), Name: body.Name})
+	req := &am.CreateAgentGroupRequest{Actor: adminActor(identity), Name: body.Name}
+	if body.ParentID != nil {
+		req.ParentId = *body.ParentID
+	}
+	out, err := g.admin.CreateAgentGroup(r.Context(), req)
 	if err != nil {
 		writeAgentAdministrationError(w, session.RequestId, err)
 		return
@@ -223,7 +232,10 @@ func (g *gateway) revokeEnrollmentToken(w http.ResponseWriter, r *http.Request, 
 
 // toGroupJSON chuyển nhóm từ protobuf sang UUID, tên và giờ UTC theo OpenAPI.
 func toGroupJSON(group *am.AgentGroup) groupJSON {
-	return groupJSON{GroupID: group.GetGroupId(), Name: group.GetName(), CreatedAt: group.GetCreatedAt().AsTime()}
+	return groupJSON{
+		GroupID: group.GetGroupId(), Name: group.GetName(), CreatedAt: group.GetCreatedAt().AsTime(),
+		ParentID: optionalMachineText(group.GetParentId()), Revision: group.GetRevision(),
+	}
 }
 
 // toEnrollmentTokenJSON chỉ chiếu các trường OpenAPI, kể cả revoked_at null.
@@ -256,9 +268,15 @@ func writeAgentAdministrationError(w http.ResponseWriter, id string, err error) 
 			case st.Code() == codes.AlreadyExists && info.Reason == contract.GroupNameConflict:
 				writeError(w, id, http.StatusConflict, info.Reason, "Tên nhóm đã được dùng.")
 				return
+			case st.Code() == codes.FailedPrecondition && groupRefusals[info.Reason] != "":
+				writeError(w, id, http.StatusConflict, info.Reason, groupRefusals[info.Reason])
+				return
 			case st.Code() == codes.FailedPrecondition && (info.Reason == contract.ApprovalStale ||
 				info.Reason == contract.ApprovalExpired || info.Reason == contract.ApprovalRejected || info.Reason == contract.ApprovalAlreadyDecided):
 				writeError(w, id, http.StatusConflict, info.Reason, "Hồ sơ đăng ký không còn khớp quyết định.")
+				return
+			case st.Code() == codes.FailedPrecondition && info.Reason == contract.ApprovalGroupChanged:
+				writeError(w, id, http.StatusConflict, info.Reason, "Máy vừa được chuyển sang nhóm khác. Kiểm lại rồi duyệt.")
 				return
 			case st.Code() == codes.FailedPrecondition && enrollcontract.IsTokenFailure(info.GetReason()):
 				writeError(w, id, http.StatusConflict, info.Reason, "Hãy đăng ký lại bằng token mới.")

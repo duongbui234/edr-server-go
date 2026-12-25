@@ -140,7 +140,8 @@ message Hello {
   // Không dùng (LLD 9.3 Đ2): Agent bỏ trùng theo command_id. Agent gửi 0, server
   // không đọc. Giữ số trường để không ai dùng lại cho nghĩa khác.
   int64 last_command_seq = 4;
-  // Phiên bản từng mục policy đang áp; server đẩy mục nào lệch.
+  // Không dùng (LLD 9.3 Đ11): phiên bản policy là SHA-256 của nội dung, ở policy_sections.
+  // Agent để trống, server không đọc. Giữ số trường để không ai dùng lại cho nghĩa khác.
   repeated PolicySectionVersion policy_versions = 5;
   // Phiên bản gói nội dung (chữ ký, luật) đang dùng.
   string content_version = 6;
@@ -155,6 +156,9 @@ message Hello {
   // Các loại lệnh Agent nhận được trong phiên này. Rỗng là chưa hỗ trợ lệnh; server sẽ không
   // gửi frame Command. Tối đa 32 giá trị khác nhau, phần thừa bị bỏ.
   repeated CommandKind supported_commands = 10;
+  // Tình trạng từng mục policy Agent hỗ trợ; vắng mục nào là chưa hỗ trợ mục đó và server không gửi nó
+  // xuống (LLD 9.3 mục 23.1). Tối đa 16 phần tử, phần thừa bị bỏ.
+  repeated PolicySectionStatus policy_sections = 11;
 }
 
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
@@ -336,9 +340,11 @@ message AgentFrame {
     GapNotice gap_notice = 4;
     // Báo đã lưu hoặc báo mất trên chính stream đã thương lượng.
     UninstallSecretReport uninstall_secret_report = 5;
+    // Trả lời một PolicyUpdate, chỉ trên chính stream đã nhận nó.
+    PolicyReport policy_report = 10;
   }
-  // 10–19: dành cho LLD luồng 9.3, để agent báo đã nhận policy, lệnh được đẩy xuống.
-  reserved 10 to 19;
+  // 11–19: dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7.
+  reserved 11 to 19;
 }
 
 // Frame từ Gateway xuống agent trong Connect.
@@ -357,10 +363,12 @@ message GatewayFrame {
     UninstallSecretOffer uninstall_secret_offer = 5;
     // Một lệnh. Chỉ gửi cho Agent đã khai loại lệnh đó, sau HelloResult.
     Command command = 10;
+    // Các mục policy đang lệch. Chỉ gửi mục Agent đã khai trong Hello, sau HelloResult.
+    PolicyUpdate policy_update = 11;
   }
-  // 11–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
-  // (PolicyUpdate, PackageNotice, thông báo thu hồi).
-  reserved 11 to 19;
+  // 12–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
+  // (PackageNotice, thông báo thu hồi).
+  reserved 12 to 19;
 }
 
 // Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
@@ -702,6 +710,7 @@ enum CommandResultReason {
   COMMAND_RESULT_REASON_SCAN_ENGINE = 2; // Bộ quét lỗi hoặc đứng yên quá 1 giờ, chi tiết ở detail.
   COMMAND_RESULT_REASON_AGENT_STOPPED = 3; // Agent hoặc Máy dừng khi đang quét.
   COMMAND_RESULT_REASON_EXPIRED_BEFORE_START = 4; // Đã nhận nhưng quá hạn trước khi bắt đầu.
+  COMMAND_RESULT_REASON_WAITING_SCAN = 5; // Đi cùng RECEIVED: đang chờ lần quét theo lịch chạy xong.
 }
 
 // Ảnh chụp đầy đủ của một lệnh trên Máy.
@@ -725,6 +734,55 @@ message ScanCommandResult {
   string scan_id = 1; // Trùng ScanReport.scan_id của cùng lần quét; 1–128 ký tự ASCII in được.
   uint32 num_files = 2; // Số tệp đã quét.
   uint32 num_detections = 3; // Số phát hiện.
+}
+
+// Các mục policy. Mỗi mục được gửi, áp dụng và báo lỗi độc lập.
+enum PolicySection {
+  POLICY_SECTION_UNSPECIFIED = 0; // Mặc định của proto3, bên nhận bỏ qua.
+  POLICY_SECTION_SCAN_SCHEDULE = 1; // Lịch quét, nội dung là ScanScheduleV1. Số 2 và 3 dành cho Đợt 3.
+}
+
+// Vì sao Agent không áp được một mục.
+enum PolicyFailure {
+  POLICY_FAILURE_UNSPECIFIED = 0; // Không lỗi.
+  POLICY_FAILURE_INVALID_CONTENT = 1; // Nội dung không khớp chuỗi băm, không giải mã được hoặc có giá trị Agent không hiểu.
+  POLICY_FAILURE_STORAGE = 2; // Không ghi được xuống đĩa.
+  POLICY_FAILURE_ENGINE = 3; // Bộ phận thực thi trên Máy từ chối.
+}
+
+// Tình trạng một mục trên Máy. Có mặt trong Hello nghĩa là Agent hỗ trợ mục này.
+message PolicySectionStatus {
+  PolicySection section = 1; // Mục đang nói tới.
+  bytes applied_digest = 2; // 32 byte SHA-256 của nội dung đang dùng; rỗng khi chưa áp bản nào.
+  bytes failed_digest = 3; // Bản áp không được gần nhất; rỗng khi không lỗi.
+  PolicyFailure failure = 4; // Lý do; chỉ có khi failed_digest có mặt.
+  bytes detail = 5; // Lời giải thích UTF-8, tối đa 1.000 ký tự. Kiểu bytes vì cùng lý do với CommandResultItemV1.
+}
+
+// Agent gửi sau mỗi PolicyUpdate, trên chính stream đã nhận nó.
+message PolicyReport {
+  repeated PolicySectionStatus sections = 1; // Mọi mục Agent hỗ trợ, không chỉ mục vừa nhận.
+  uint32 update_seq = 2; // Chép từ PolicyUpdate đang trả lời.
+}
+
+// Các mục đang lệch, nội dung mới nhất. Có thể tới nhiều lần với cùng nội dung.
+message PolicyUpdate {
+  repeated PolicySectionContent sections = 1; // Mỗi mục nhiều nhất một phần tử.
+  uint32 update_seq = 2; // Gateway đếm từ 1 trong mỗi stream. Báo cáo mang số cũ hơn thì Gateway bỏ.
+}
+
+// Nội dung của một mục.
+message PolicySectionContent {
+  PolicySection section = 1; // Quyết định cách đọc content.
+  bytes digest = 2; // SHA-256 của content, 32 byte. Agent tính lại, và báo lại đúng chuỗi này.
+  bytes content = 3; // Protobuf của mục; rỗng là không cấu hình gì.
+}
+
+// Nội dung của POLICY_SECTION_SCAN_SCHEDULE. Nội dung rỗng là không quét theo lịch.
+message ScanScheduleV1 {
+  ScanMode mode = 1; // Quét nhanh hoặc toàn bộ.
+  repeated uint32 iso_days = 2; // 1 là thứ Hai … 7 là Chủ nhật, tăng dần, không trùng.
+  uint32 minute_of_day = 3; // 0–1439, theo giờ địa phương của Máy.
 }
 ```
 
@@ -843,6 +901,7 @@ message SessionCheck {
   SessionRef session = 1; // Cặp nguyên văn từ yêu cầu.
   SessionStanding standing = 2; // Kết quả có thẩm quyền của cặp.
   bool commands_waiting = 3; // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
+  bool policy_waiting = 4; // Có policy cần gửi; chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
 }
 
 // Lời gọi thành công có đúng một kết quả cho mỗi cặp yêu cầu.
@@ -856,6 +915,7 @@ enum AgentDownlinkKind {
   AGENT_DOWNLINK_KIND_SESSION_REPLACED = 1; // Hỏi lại hiệu lực phiên đang giữ.
   AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED = 2; // Hỏi phiên và làm mới danh sách sê-ri.
   AGENT_DOWNLINK_KIND_COMMAND_PENDING = 3; // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
+  AGENT_DOWNLINK_KIND_POLICY_CHANGED = 4; // Policy đích có thể đã đổi; Gateway gọi FetchPolicy nếu đang giữ Agent.
 }
 
 // Agent Management phát sau khi commit thay đổi, key là agent_id.

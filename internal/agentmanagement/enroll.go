@@ -122,6 +122,19 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		amv1.AgentCommandService_ListCommands_FullMethodName:                      {mtls.APIGateway},
 		amv1.AgentCommandService_GetCommand_FullMethodName:                        {mtls.APIGateway},
 		amv1.AgentCommandService_CancelCommand_FullMethodName:                     {mtls.APIGateway},
+		amv1.AgentPolicyService_FetchPolicy_FullMethodName:                        {mtls.AgentGateway}, // Chỉ nơi đang giữ phiên được lấy policy (LLD 9.3 mục 23.2).
+		amv1.AgentPolicyService_ReportPolicy_FullMethodName:                       {mtls.AgentGateway},
+		amv1.AgentPolicyService_GetGroupTree_FullMethodName:                       {mtls.APIGateway},
+		amv1.AgentPolicyService_ResolveGroupFilter_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentPolicyService_RenameAgentGroup_FullMethodName:                   {mtls.APIGateway},
+		amv1.AgentPolicyService_MoveAgentGroup_FullMethodName:                     {mtls.APIGateway},
+		amv1.AgentPolicyService_DeleteAgentGroup_FullMethodName:                   {mtls.APIGateway},
+		amv1.AgentPolicyService_MoveMachines_FullMethodName:                       {mtls.APIGateway},
+		amv1.AgentPolicyService_GetGroupPolicy_FullMethodName:                     {mtls.APIGateway},
+		amv1.AgentPolicyService_SaveGroupPolicy_FullMethodName:                    {mtls.APIGateway},
+		amv1.AgentPolicyService_ListPolicyVersions_FullMethodName:                 {mtls.APIGateway},
+		amv1.AgentPolicyService_GetPolicyVersion_FullMethodName:                   {mtls.APIGateway},
+		amv1.AgentPolicyService_RestorePolicyVersion_FullMethodName:               {mtls.APIGateway},
 		healthpb.Health_Check_FullMethodName:                                      {mtls.AgentGateway},
 	}
 	srv := grpc.NewServer(
@@ -130,6 +143,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		grpc.StreamInterceptor(policy.Stream()), // Stream cũng cần mục được phép trong bảng quyền.
 	)
 	enrollment := &service{db: db, ca: ca, opts: opts}
+	gate := newTreeGate() // Một hàng chờ cho mọi đường sửa cây của tiến trình này.
 	amv1.RegisterAgentManagementServiceServer(srv, enrollment)
 	amv1.RegisterAgentAdministrationServiceServer(srv, &administrationService{
 		db: db, audit: opts.Audit, // Kiểm toán của Agent Management dùng chung giao dịch.
@@ -137,6 +151,7 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		lostAfter:          opts.LostAfter,          // Ngưỡng mất liên lạc áp dụng cho cả bảng và chi tiết.
 		enrollment:         enrollment,              // Cùng Agent CA, hạn chứng chỉ và cấu hình bí mật với Enroll.
 		revocationEvidence: opts.RevocationEvidence, // Nhật ký hoặc bộ đếm chỉ dùng kết quả có cấu trúc.
+		gate:               gate,
 	})
 	amv1.RegisterAgentCommandServiceServer(srv, &commandService{
 		db: db, audit: opts.Audit, // Lệnh và kiểm toán của nó nằm trong một giao dịch.
@@ -145,6 +160,14 @@ func NewGRPCServer(db *sql.DB, ca *CA, identity *mtls.Identity, opts ServerOptio
 		metrics:   opts.CommandMetrics,
 		now:       opts.PresenceNow, // Đồng hồ xét hạn của lệnh.
 		lostAfter: opts.LostAfter,   // Cùng phép tính online với trang Máy.
+	})
+	amv1.RegisterAgentPolicyServiceServer(srv, &policyService{
+		db: db, audit: opts.Audit, // Cây nhóm, policy và kiểm toán của chúng nằm trong một giao dịch.
+		log:       opts.Log, // Chi tiết lỗi kho chỉ nằm ở đây.
+		gate:      gate,
+		notices:   &policyNotices{db: db, producer: opts.Downlink, log: opts.Log}, // Gợi ý "policy đổi" sau commit.
+		now:       opts.PresenceNow,                                               // Cùng phép tính online với trang Máy.
+		lostAfter: opts.LostAfter,
 	})
 	// Health: server chỉ được tạo sau khi database và CA đã sẵn sàng, nên
 	// báo SERVING ngay. Khi dừng, GracefulStop đóng cổng và Gateway thấy lỗi kết nối.

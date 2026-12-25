@@ -330,8 +330,8 @@ func scanMachine(row interface{ Scan(...any) error }, extra ...any) (*am.Machine
 // Nhóm rỗng vẫn là lựa chọn hợp lệ; lỗi đọc được trả cho handler.
 func machineGroups(ctx context.Context, tx *sql.Tx, scope adminScope) ([]*am.AgentGroup, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT group_id, name, created_at
-		FROM agent_group WHERE $1 OR group_id = ANY($2::uuid[])
+		SELECT `+groupColumns+`
+		FROM agent_group g WHERE g.deleted_at IS NULL AND ($1 OR group_id = ANY($2::uuid[]))
 		ORDER BY created_at DESC, group_id`, scope.all, scope.groups)
 	if err != nil {
 		return nil, err
@@ -345,7 +345,10 @@ func machineGroups(ctx context.Context, tx *sql.Tx, scope adminScope) ([]*am.Age
 		}
 		groups = append(groups, group)
 	}
-	return groups, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil { // Đóng trước khi đọc tiếp trên cùng giao dịch.
+		return nil, err
+	}
+	return groups, hideParents(ctx, tx, scope, groups)
 }
 
 // machineInstallations đọc lịch sử theo machineID trong snapshot tx của

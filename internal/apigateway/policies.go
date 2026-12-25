@@ -1,0 +1,40 @@
+package apigateway
+
+import (
+	"net/http"
+
+	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	iam "github.com/duongbui234/edr-server-go/gen/edr/internalapi/identityaccess/v1"
+	contract "github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
+)
+
+// WithAgentPolicies gắn client mTLS của đường cây nhóm và policy (LLD 9.3 mục 23), chạy cùng cổng với phần
+// quản trị của Agent Management. Không gắn, hoặc gắn nil, thì các tuyến đó trả 503.
+func WithAgentPolicies(client am.AgentPolicyServiceClient) Option {
+	return func(g *gateway) { g.policies = client }
+}
+
+// withPolicies chặn handler khi chưa gắn client: trả 503 thay vì gọi qua con trỏ nil.
+func (g *gateway) withPolicies(handler protectedHandler) protectedHandler {
+	return func(w http.ResponseWriter, r *http.Request, session *iam.SessionRequest, identity *iam.CheckedIdentity) {
+		if g.policies == nil {
+			writeAgentAdministrationError(w, session.GetRequestId(), nil)
+			return
+		}
+		handler(w, r, session, identity)
+	}
+}
+
+// groupRefusals là câu trả cho mỗi lý do Agent Management từ chối sửa cây hoặc policy (LLD 9.3 mục 23.3).
+// Mọi lý do trong bảng ra HTTP 409 với mã cùng tên; Console tự ghép tên nhóm và con số vào câu của nó.
+var groupRefusals = map[string]string{
+	contract.GroupChanged:          "Nhóm vừa được người khác sửa.",
+	contract.GroupTooDeep:          "Cây nhóm chỉ có tối đa 5 tầng.",
+	contract.GroupCycle:            "Không dời được nhóm vào chính nhánh của nó.",
+	contract.GroupLimit:            "Đã chạm số nhóm tối đa.",
+	contract.GroupRootFixed:        "Không đổi tên, dời hay xoá được nhóm gốc.",
+	contract.GroupNotEmpty:         "Nhóm còn Máy, nhóm con hoặc token còn hiệu lực.",
+	contract.PolicyVersionConflict: "Có người vừa lưu policy của nhóm này.",
+	contract.PolicySectionLocked:   "Nhóm phía trên đang khoá mục này.",
+	contract.PolicyImpactChanged:   "Danh sách nhóm mất giá trị riêng đã đổi, hãy xác nhận lại.",
+}
