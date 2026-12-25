@@ -46,7 +46,7 @@
 
 **Thay đổi 25/12/2026** Theo [LLD 9.3 mục 23.4](09-03-gui-xuong-agent.md#234-lọc-theo-nhóm-cha) đã duyệt (người dùng, 25/12/2026); chưa có mã, làm ở ticket 23 của Phase 4. (1) Lọc theo một nhóm gồm cả nhóm con: API Gateway bung cây rồi gửi danh sách nhóm. Sửa theo: mục 6.2, 10, 11. (2) Hạn lưu cảnh báo có trần 400 ngày. Sửa theo: mục 4 (đoạn "Hạn lưu"), 12. Chưa sửa theo: khối Protobuf ở mục 9.1 (`AlertFilter.group_ids`) và OpenAPI nháp, đổi cùng mã.
 
-**Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào: lọc theo danh sách nhóm và trần 400 ngày đã có mã. Khối Protobuf ở mục 9.1 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Thêm một điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: `GET /alerts/summary` nhận `group_id`. Sửa theo: mục 4, 6.2, 6.3, 9.2, 12. Chưa sửa theo: OpenAPI nháp.
+**Thay đổi 26/12/2026** Ticket 23 của Phase 4, phía server, không đổi quyết định nào: lọc theo danh sách nhóm và trần 400 ngày đã có mã. Khối Protobuf ở mục 9.1 đã đổi cùng nền của Đợt 2, nên dòng này giải quyết phần đó ở "Chưa sửa theo" của dòng trên. Thêm một điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 2: `GET /alerts/summary` nhận `group_id`. Sửa theo: mục 4, 6.2, 6.3, 9.2, 11, 12. Chưa sửa theo: OpenAPI nháp; tên nhóm và ô chọn nhóm ở mục 10, làm cùng trang.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -1097,7 +1097,7 @@ Trang **Cảnh báo** đứng đầu thanh điều hướng, mở sẵn bộ l�
 | Redpanda dừng | Đọc và đổi trạng thái vẫn chạy. Tắt dịch vụ lúc này mất nhiều nhất 3 giây chờ rời group | Cảnh báo mới tới muộn |
 | Bản ghi hỏng | Vào `alert_reject`, đọc tiếp | Không thấy cảnh báo đó tới khi `rejects retry`; có cảnh báo vận hành |
 | Detection engine hoặc Event Search dừng | Hồ sơ vẫn đọc được | Phần sự kiện báo "chưa đọc được", các phần khác bình thường |
-| Agent Management dừng khi đang lọc theo nhóm (Đợt 2 của Phase 4, chưa có mã) | API Gateway không bung được cây nhóm nên trả 503, không trả kết quả thiếu | "Chưa đọc được cây nhóm". Bỏ lọc theo nhóm thì danh sách vẫn chạy |
+| Agent Management dừng khi đang lọc theo nhóm | API Gateway không bung được cây nhóm nên trả 503, không trả kết quả thiếu | "Chưa đọc được cây nhóm". Bỏ lọc theo nhóm thì danh sách vẫn chạy |
 | Khôi phục PostgreSQL của Alert Management | Vị trí đọc lùi theo, đọc lại từ topic. Dịch vụ quên dừng cũng không ghi đè vị trí (mục 3.4) | Không mất cảnh báo trong 7 ngày. Trạng thái đổi sau lúc sao lưu bị mất |
 | Khôi phục PostgreSQL của Detection engine | Nó quét lại và sinh bản tin với ID mới | Số lần có thể bị cộng thêm (06.16 mục 11) |
 | Topic `alert` bị xoá và tạo lại | Alert Management tự vào lại group sau khoảng 15 giây (đã đo với cấu hình mặc định), đọc từ đầu topic mới. Phải khởi động lại bên gửi (Agent Management, Identity & Access): client của chúng báo `UNKNOWN_TOPIC_ID` cho tới lúc đó, bản tin nằm chờ trong outbox | Cảnh báo tới muộn. Bản tin chưa đọc của topic cũ thì mất |

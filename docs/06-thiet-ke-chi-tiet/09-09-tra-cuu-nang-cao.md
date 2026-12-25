@@ -184,7 +184,7 @@ Trước Đợt 2 của Phase 4, trang Sự kiện chỉ có phạm vi nhóm c�
 
 - API Gateway gọi `ResolveGroupFilter` của Agent Management rồi gửi danh sách ID cùng nhóm đã chọn. Không gọi được thì trả 503, không đoán và không trả kết quả thiếu.
 - Event Search giao danh sách đó với phạm vi của người xem, rồi dùng kết quả làm phạm vi đọc. Phần giao rỗng thì trả rỗng. Có nhóm đã chọn mà thiếu danh sách, hoặc ngược lại, thì từ chối; chỉ nhóm gốc được đi không kèm danh sách. Các câu ClickHouse ở mục 5.1 và 6 giữ nguyên. Áp cho danh sách, đếm và xuất tệp.
-- Chọn nhóm gốc là không lọc theo nhóm, nên câu đọc giống hệt lúc không lọc.
+- Chọn nhóm gốc là không lọc theo nhóm, nên câu đọc giống hệt lúc không lọc. Đo ngày 26/12/2026 trên 300.000 sự kiện của 24 giờ, máy phát triển đang chạy việc khác, trung vị 7 lượt của trang đầu: không lọc 200 ms, nhóm gốc 200 ms, một nhóm 126 ms, danh sách 2.000 nhóm 116 ms.
 - Mỗi trang kết quả bung lại cây một lần. Cây đổi giữa hai trang thì **Tải thêm** vẫn chạy, trang sau theo cây mới.
 - Event Search nâng cấp **trước** API Gateway và lùi bản **sau** nó. Bản cũ bỏ qua danh sách nhóm và trả sự kiện của mọi nhóm trong phạm vi mà không báo gì.
 
