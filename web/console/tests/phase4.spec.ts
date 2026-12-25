@@ -395,13 +395,18 @@ test("Phase 4 · Loại trừ, chặn ứng dụng, khôi phục từ cảnh bá
     await createGroup(page, group);
     const groupURL = page.url();
 
-    // Mục sai định dạng: server từ chối, trang chỉ đúng dòng và cách sửa, policy đứng yên.
-    await addEntry(page, "Chặn ứng dụng", "Tệp", "psexec.exe", "cấm công cụ quản trị từ xa");
-    await listSection(page, "Chặn ứng dụng").getByRole("button", { name: "Lưu chặn ứng dụng" }).click();
-    const wrong = listSection(page, "Chặn ứng dụng").getByRole("group", { name: "Chặn ứng dụng của nhóm này" }).locator("tbody tr");
-    await expect(wrong).toContainText("Ghi đường dẫn đầy đủ, như C:\\CongCu\\psexec.exe, hoặc chặn bằng SHA-256.");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await wrong.getByRole("button", { name: "Xoá psexec.exe" }).click();
+    // Mục sai định dạng ở cả hai danh sách: server từ chối, trang chỉ đúng dòng và cách sửa, policy đứng yên.
+    for (const [section, kind, value, fix] of [
+      ["Loại trừ quét", "Thư mục", "D:\\", "Không nhận cả ổ đĩa. Ghi một thư mục cụ thể, như D:\\SaoLuu."],
+      ["Chặn ứng dụng", "Tệp", "psexec.exe", "Ghi đường dẫn đầy đủ, như C:\\CongCu\\psexec.exe, hoặc chặn bằng SHA-256."],
+    ] as const) {
+      await addEntry(page, section, kind, value, "sai định dạng");
+      await listSection(page, section).getByRole("button", { name: `Lưu ${section.toLowerCase()}` }).click();
+      const wrong = listSection(page, section).getByRole("group", { name: `${section} của nhóm này` }).locator("tbody tr");
+      await expect(wrong).toContainText(fix);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await wrong.getByRole("button", { name: `Xoá ${value}` }).click();
+    }
 
     await session({ host, commands: "on" }, await compose(["exec", "-T", "agent-management", "/app/edr-agent-management",
       "token", "create", "--group", group, "--max-uses", "1"]));

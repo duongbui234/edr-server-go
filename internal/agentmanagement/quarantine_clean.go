@@ -27,7 +27,7 @@ const (
 const (
 	quarantineSkipItemID    = "item_id"   // Mã mục rỗng, quá dài hoặc có ký tự ngoài ASCII in được.
 	quarantineSkipFileName  = "file_name" // Tên tệp không còn ký tự nào sau khi làm sạch.
-	quarantineSkipInventory = "inventory" // Cả phần bản kê sai khuôn.
+	quarantineSkipInventory = "inventory" // Cả phần bản kê sai khuôn, hoặc lô có quá maxInventoryParts phần.
 	quarantineSkipLimit     = "limit"     // Bản cài đã chạm một trong hai trần của Đ9.
 	quarantineSkipRejected  = "rejected"  // PostgreSQL từ chối cả lô vì lỗi vĩnh viễn.
 )

@@ -90,6 +90,10 @@ type sessionServer struct {
 	// commandResultThrottled: bộ đếm edr_agent_gateway_command_result_throttled_total,
 	// tăng mỗi lô bị trả RETRY_LATER vì quá trần đó.
 	commandResultThrottled prometheus.Counter
+	// scanLimit, scanThrottled: như hai trường trên, cho luồng SCAN (LLD 9.4 mục 5.4);
+	// bộ đếm là edr_agent_gateway_scan_throttled_total.
+	scanLimit     *agentLimiter
+	scanThrottled prometheus.Counter
 	// policyReportLimit: trần PolicyReport của từng Agent, dùng chung cho mọi phiên
 	// như commandResultLimit.
 	policyReportLimit *agentLimiter
@@ -599,15 +603,25 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 		s.presence.observed(ref.GetSessionId(), observedAt)
 	}
 	reachedBus := false // Lô đã tới bước ghi bus chưa; đặt ngay trước khi ghi.
-	// Trần kết quả lệnh của một Agent, sau khi biết lô đúng khuôn dạng và trước
-	// khi tốn lời gọi Agent Management (LLD 9.3 mục 6.4). Chỉ luồng này có trần
-	// riêng: consumer của nó cập nhật từng lệnh trong PostgreSQL nên đọc chậm hơn
-	// Gateway ghi nhiều lần.
-	if b.GetStream() == uplinkv1.Stream_STREAM_COMMAND_RESULT {
-		if wait := s.commandResultLimit.take(ref.GetAgentId(), len(elements)); wait > 0 {
-			s.commandResultThrottled.Inc()
+	// Trần của một Agent ở luồng này, sau khi biết lô đúng khuôn dạng và trước khi
+	// tốn lời gọi Agent Management (LLD 9.3 mục 6.4, LLD 9.4 mục 5.4). Chỉ hai luồng
+	// có trần riêng: consumer của chúng cập nhật từng bản ghi trong PostgreSQL nên đọc
+	// chậm hơn Gateway ghi nhiều lần.
+	var (
+		limit     *agentLimiter
+		throttled prometheus.Counter
+	)
+	switch b.GetStream() {
+	case uplinkv1.Stream_STREAM_COMMAND_RESULT:
+		limit, throttled = s.commandResultLimit, s.commandResultThrottled
+	case uplinkv1.Stream_STREAM_SCAN:
+		limit, throttled = s.scanLimit, s.scanThrottled
+	}
+	if limit != nil {
+		if wait := limit.take(ref.GetAgentId(), len(elements)); wait > 0 {
+			throttled.Inc()
 			// Mức debug: Agent gửi dồn không được làm đầy log; bộ đếm báo cho vận hành.
-			log.DebugContext(ctx, "Agent vượt trần kết quả lệnh", "first_seq", b.GetFirstSeq(), "count", b.GetCount(), "wait", wait)
+			log.DebugContext(ctx, "Agent vượt trần của luồng", "stream", b.GetStream().String(), "first_seq", b.GetFirstSeq(), "count", b.GetCount(), "wait", wait)
 			return rejectFrame(b, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, 0, commandResultRetryAfterMs(wait)), keep
 		}
 		// Mọi lối ra trước bước ghi bus đều trả lại phần vừa trừ, vì Gateway chưa
@@ -615,7 +629,7 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 		// có thể đã lên bus, và consumer vẫn phải đọc phần đó.
 		defer func() {
 			if !reachedBus {
-				s.commandResultLimit.refund(ref.GetAgentId(), len(elements))
+				limit.refund(ref.GetAgentId(), len(elements))
 			}
 		}()
 	}
@@ -679,7 +693,7 @@ func (s *sessionServer) handleBatch(ctx context.Context, ref *amv1.SessionRef, i
 		}
 		// Bước 3: ghi mọi khoảng lên bus, ngoài giao dịch PostgreSQL, và chờ
 		// broker xác nhận đủ trong hạn riêng của bus.
-		reachedBus = true // Từ đây lô tính vào trần kết quả lệnh, dù ghi có lỗi.
+		reachedBus = true // Từ đây lô tính vào trần của luồng, dù ghi có lỗi.
 		writeCtx, cancelWrite := context.WithTimeout(ctx, s.busTimeout)
 		err = write(writeCtx)
 		cancelWrite()

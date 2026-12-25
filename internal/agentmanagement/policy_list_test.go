@@ -396,7 +396,7 @@ func naiveLists(tree groupTree, id uuid.UUID, i int) (sent map[string]string, lo
 // Cây ngẫu nhiên qua nhiều lần lưu, khoá, dời, thêm nhóm: danh sách có hiệu lực, chuỗi băm, nhóm vượt trần và nhóm mất
 // giá trị đều khớp một phép tính lại độc lập.
 func TestRandomListsAgreeWithNaiveMerge(t *testing.T) {
-	t.Parallel() // Hàm thuần và chạy lâu, như hai bài có dòng này.
+	t.Parallel()                       // Hàm thuần và chạy lâu, như hai bài có dòng này.
 	rnd := rand.New(rand.NewPCG(9, 4)) // #nosec G404 -- Hạt giống cố định để ca hỏng lặp lại được.
 	tree, ids := groupTree{rootGroupID: {id: rootGroupID}}, []uuid.UUID{rootGroupID}
 	contents := map[string]string{} // Chuỗi băm theo tập mục: cùng tập thì cùng băm, khác tập thì khác băm.

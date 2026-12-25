@@ -40,6 +40,8 @@
 
 **Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): nhớ nhóm đã xoá 460 ngày thay cho 400 (việc mở 7), để lọc theo nhóm cha không thiếu cảnh báo sinh muộn của nhóm con đã xoá. Trần hạn lưu cảnh báo giữ 400 ngày. Đã có mã. Sửa theo: Đ18 ở mục 17.2, mục 23.2, 23.4, 26, 28, việc mở 7; 06.19 mục 6.2 và 12, 06.23 mục 3, LLD 9.9 mục 5.4, kế hoạch (Q3), spec, OpenAPI nháp, ticket 14, 23. Các dòng Thay đổi cũ còn ghi 400 ngày, giữ nguyên làm lịch sử. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** Theo [LLD 9.4](09-04-ket-qua-bao-ve-tai-may.md) (Đợt 3 của Phase 4), không đổi quyết định nào của tài liệu này. (1) Đường gửi lệnh và policy có thêm lệnh khôi phục tệp, hai danh sách policy và ngoại lệ tệp. Sửa theo: mục 4.3, 5.4, 20.2, 21; các khối Protobuf đã sửa cùng mã. (2) Bài `policy` của `lab-load` đổi cả lịch quét và một danh sách 500 mục ở mỗi lần. Sửa theo: mục 29. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -300,7 +302,7 @@ Hộp thoại gửi `agent_id`, không gửi `machine_id`: lệnh gắn với b�
 
 ### 4.3 Thứ tự khoá
 
-Mọi đường ghi khoá theo thứ tự: đợt lệnh, `agent`, chứng chỉ, `agent_command`. Consumer kết quả, huỷ lệnh và lượt quét hạn chỉ khoá `agent_command`, không khoá ngược lên trên, nên không có vòng chờ. Lượt quét hạn và lượt xoá dùng `SKIP LOCKED`.
+Mọi đường ghi khoá theo thứ tự: đợt lệnh, `agent`, chứng chỉ, `agent_command`. Consumer kết quả, huỷ lệnh và lượt quét hạn chỉ khoá `agent_command`, không khoá ngược lên trên, nên không có vòng chờ. Lượt quét hạn và lượt xoá dùng `SKIP LOCKED`. Ngoại lệ tệp đứng sau `agent_command`; đường nào đụng tới ngoại lệ thì khoá bản cài trước ([LLD 9.4 mục 6](09-04-ket-qua-bao-ve-tai-may.md#6-khôi-phục-và-ngoại-lệ-tệp)).
 
 Role `agent_management_runtime` đặt `idle_in_transaction_session_timeout = '30s'` trong bước cấp quyền của database, cho **mọi** giao dịch chứ không riêng phần lệnh. Máy chạy Agent Management mất điện giữa giao dịch thì PostgreSQL nhả khoá sau 30 giây, thay vì chờ TCP báo chết hơn 2 giờ. Nếu chỉ đặt cho giao dịch mới thì một lần `OpenSession` bỏ dở vẫn khoá một Máy và làm cả yêu cầu 100 Máy nhận 503. Các vòng outbox giữ giao dịch lúc gửi Redpanda có hạn 5 và 10 giây mỗi lần nên không bị cắt nhầm.
 
@@ -391,6 +393,8 @@ UPDATE agent_command
 SET state = 'cancelled', ended_at = $2, cancel_reason = 'user', cancelled_by = $3, cancelled_by_name = $4
 WHERE command_id = $1 AND state = 'pending';
 ```
+
+Từ Đợt 3 của Phase 4, câu lấy lệnh có thêm lệnh khôi phục tệp, chỉ khi Agent đã báo dùng danh sách ngoại lệ mới nhất, và mỗi lần lấy tối đa 20 lệnh kèm cờ còn nữa hay không ([LLD 9.4 mục 6.1](09-04-ket-qua-bao-ve-tai-may.md#61-đường-đi)).
 
 Hai việc này khoá cùng một dòng nên chỉ có hai kết cục. Huỷ trước thì lệnh không còn gửi được và Agent không nhận. Gửi trước thì huỷ nhận `COMMAND_ALREADY_SENT`. Huỷ lại một lệnh đã huỷ, kể cả lệnh hệ thống vừa tự huỷ, trả thành công và không ghi thêm kiểm toán.
 
@@ -1306,7 +1310,7 @@ SELECT 1 FROM agent_group WHERE group_id = $1 AND deleted_at IS NULL FOR KEY SHA
 **Lúc khởi động**, trước khi mở cổng, Agent Management giữ khoá cây rồi tự sửa hai thứ mà bản cũ có thể để lại khi lùi bản:
 
 1. Nhóm đã xoá mà lại có Máy hiện hành hoặc token còn hiệu lực thì khôi phục, đặt **thẳng dưới nhóm gốc**, trùng tên thì thêm đuôi như ở migration. Không trả về chỗ cũ, vì nhóm cha cũ có thể cũng đã xoá, hoặc nhánh đó nay đã đủ 5 tầng. Ghi kiểm toán `agent_group.restore`, người thực hiện là hệ thống.
-2. Tính lại policy đích của cả cây và thêm dòng còn thiếu.
+2. Tính lại policy đích của cả cây và thêm dòng còn thiếu. Từ Đợt 3 của Phase 4 gồm cả hai danh sách; nhóm vượt trần thì giữ bản cũ và không chặn các nhóm khác ([LLD 9.4 mục 4.4](09-04-ket-qua-bao-ve-tai-may.md#44-lùi-bản-rồi-nâng-lại)).
 
 Cây đang đúng thì không ghi gì. Bước này lỗi, hoặc quá 10 giây, thì ghi log và dịch vụ vẫn khởi động, vì phiên, sự kiện và lệnh không phụ thuộc nó; lần khởi động sau làm lại.
 
@@ -1369,6 +1373,8 @@ Bên dưới một nhóm đang khoá không bao giờ còn giá trị riêng hay
 Đếm Máy bằng câu (3) và hiện "số Máy có Agent chưa hỗ trợ" cạnh tổng, để Administrator biết bao nhiêu Máy sẽ không theo.
 
 ## 21. Trạng thái áp dụng
+
+Mục này nói về **một** mục policy. Từ Đợt 3 của Phase 4, một Máy có bốn mục và mang trạng thái của mục xấu nhất; mục đang trống thì Agent chưa hỗ trợ cũng tính là Đã áp dụng ([LLD 9.4 mục 4.3](09-04-ket-qua-bao-ve-tai-may.md#43-trạng-thái-áp-dụng-của-một-máy)).
 
 Trạng thái không lưu, luôn tính từ policy đích của nhóm và báo cáo gần nhất. Vì vậy đổi policy xong là trạng thái đúng ngay, không có bước cập nhật nào để quên. Xét từ trên xuống:
 
@@ -2248,7 +2254,7 @@ Cùng hai seam như mục 12.
 | 1 | `lab-smoke`: đặt lịch, Máy báo đã áp, tới kỳ thì quét | "Lần quét gần nhất" ghi nguồn là lịch |
 | 1 | `lab-console`: cây, kế thừa, khoá, quay về, chuyển Máy, hai người cùng sửa, Read-only, bàn phím; thanh điều hướng thêm một mục | Đạt; thanh vẫn một dòng từ màn 1280px |
 | 1 | `lab-upgrade`: nâng từ Đợt 1 với nhiều nhóm phẳng, có nhóm trùng tên nhóm gốc; lùi lại | Không Máy nào đổi hành vi; sau khi lùi, Agent vẫn gửi sự kiện |
-| 1 | `lab-load`, bài `policy`: 100 Agent, hai Gateway, đổi policy nhóm gốc ba lần; đổi hai lần sát nhau | Mọi Agent báo đã áp trong 60 giây; dừng ở bản cuối; `Ack` p95 không chậm hơn lúc không đổi quá 20% hoặc 50 ms, lấy mức lớn hơn |
+| 1 | `lab-load`, bài `policy`: 100 Agent, hai Gateway, đổi policy nhóm gốc ba lần; đổi hai lần sát nhau. Từ Đợt 3, mỗi lần đổi gồm lịch quét và danh sách loại trừ 500 mục | Mọi Agent báo đã áp trong 60 giây; dừng ở bản cuối; `Ack` p95 không chậm hơn lúc không đổi quá 20% hoặc 50 ms, lấy mức lớn hơn |
 
 Ca bắt buộc của spec "Agent báo lỗi một trong ba mục, hai mục kia vẫn lên bản mới" chỉ thử được khi có từ hai mục trở lên, nên chuyển sang Đợt 3. Đợt 2 thử phần tương ứng bằng hàm thuần với mục giả.
 

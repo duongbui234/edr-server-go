@@ -2,6 +2,7 @@ package agentgateway
 
 import (
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -42,4 +43,41 @@ func TestInventoryTravelsInItsOwnBatchVersion(t *testing.T) {
 			}))
 		})
 	}
+}
+
+// Một Agent gửi dồn luồng SCAN thì phần quá 600 bản ghi mỗi phút bị hẹn lại, còn luồng khác của nó và mọi Agent khác vẫn
+// chạy: consumer của agent.scan ghi từng bản ghi vào PostgreSQL, nên không có trần thì danh sách cách ly của mọi Máy đứng
+// theo (LLD 9.4 mục 5.4).
+func TestScanFloodIsThrottledPerAgent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := startHarness(t, &fakeManagement{}, withResults(&resultRecorder{}))
+		scan := func(first int64) *uplinkv1.AgentFrame {
+			items := make([]*scanv1.ScanItemV1, 256)
+			for i := range items {
+				items[i] = &scanv1.ScanItemV1{EventTimeUnixMs: 1, Body: &scanv1.ScanItemV1_QuarantineEvent{QuarantineEvent: &scanv1.QuarantineEvent{ItemId: "q"}}}
+			}
+			payload, err := proto.Marshal(&scanv1.ScanBatchV1{Events: items})
+			require.NoError(t, err)
+			return &uplinkv1.AgentFrame{Body: &uplinkv1.AgentFrame_Batch{Batch: &uplinkv1.UplinkBatch{
+				Stream: uplinkv1.Stream_STREAM_SCAN, FirstSeq: first, Count: 256, PayloadVersion: uplinkcontract.ScanPayloadV1, Payload: payload,
+			}}}
+		}
+		flooder := h.connect(t, "", scanSupport())
+		for _, first := range []int64{1, 257, 513} {
+			flooder.send(t, scan(first))
+		}
+		require.EqualValues(t, 512, flooder.frames()[2].GetAck().GetReceived().GetAckedSeq())
+		reject := flooder.frames()[3].GetReject()
+		require.Equal(t, uplinkv1.RejectCode_REJECT_CODE_RETRY_LATER, reject.GetCode())
+		require.EqualValues(t, 60_000, reject.GetRetryAfterMs())
+		require.True(t, flooder.open())
+		flooder.send(t, resultFrame(t, 1, uplinkcontract.CommandResultPayloadV1, 1, results(1)...))
+		require.EqualValues(t, 1, flooder.frames()[4].GetAck().GetReceived().GetAckedSeq(), "trần riêng cho từng luồng")
+
+		other := h.connect(t, "", scanSupport())
+		other.send(t, scan(1))
+		require.EqualValues(t, 256, other.frames()[1].GetAck().GetReceived().GetAckedSeq())
+		require.Equal(t, 1, counterOf(t, h.metrics, "edr_agent_gateway_scan_throttled_total"))
+		require.Zero(t, counterOf(t, h.metrics, "edr_agent_gateway_command_result_throttled_total"))
+	})
 }

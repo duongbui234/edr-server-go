@@ -141,7 +141,17 @@ func (s *scanRecords) store(ctx context.Context, batch scanBatch) (skipped []str
 		}
 	}
 	writer := &quarantineWriter{tx: tx, agentID: batch.agentID, receivedAt: batch.receivedAt, now: now}
+	surplus := batch.inventoryParts() - maxInventoryParts
+	if surplus > 0 {
+		if err := writer.markIncomplete(ctx, false, slices.Repeat([]string{quarantineSkipInventory}, surplus)...); err != nil {
+			return nil, err
+		}
+	}
 	for i, record := range batch.records {
+		if surplus > 0 && record.GetQuarantineInventory() != nil {
+			surplus-- // Bỏ các phần đầu lô, giữ các phần cuối: bản kê mới nhất nằm ở đó.
+			continue
+		}
 		if err := writer.apply(ctx, record, batch.firstSeq+int64(i)); err != nil {
 			return nil, err
 		}
@@ -217,6 +227,22 @@ func (b scanBatch) touchesQuarantine() bool {
 	return slices.ContainsFunc(b.records, func(record *scanv1.ScanItemV1) bool {
 		return record.GetQuarantineEvent() != nil || record.GetQuarantineInventory() != nil
 	})
+}
+
+// maxInventoryParts là số phần bản kê được áp trong một lô (LLD 9.4 mục 5.4). Agent bình thường có một hoặc hai phần trong
+// một lô, vì mỗi phần gần bằng cả lô. Mỗi phần quét lại một khoảng tới 10.000 dòng, nên một lô 256 phần nhỏ mất nhiều
+// giây, và mọi Máy khác cùng partition phải chờ.
+const maxInventoryParts = 16
+
+// inventoryParts đếm các phần bản kê trong lô.
+func (b scanBatch) inventoryParts() int {
+	n := 0
+	for _, record := range b.records {
+		if record.GetQuarantineInventory() != nil {
+			n++
+		}
+	}
+	return n
 }
 
 // newestScan tìm báo cáo quét cuối cùng trong một lô. Các bản ghi trong lô có

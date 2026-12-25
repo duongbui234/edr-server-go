@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	// commandResultWindow là cửa sổ trượt của trần kết quả lệnh và trần báo cáo policy.
+	// commandResultWindow là cửa sổ trượt của mọi trần theo Agent trong tệp này.
 	commandResultWindow = time.Minute
 	// commandResultLimit là số bản ghi COMMAND_RESULT tối đa Gateway nhận từ một
 	// Agent trong một cửa sổ (LLD 9.3 mục 6.4). Đủ cho 100 ảnh chụp lúc Agent
@@ -15,20 +15,25 @@ const (
 	// chục giây là kết quả của mọi Máy khác trễ nhiều phút, vì consumer đọc chậm
 	// hơn Gateway ghi nhiều lần.
 	commandResultLimit = 600
+	// scanRecordLimit là số bản ghi SCAN tối đa từ một Agent trong một cửa sổ (LLD 9.4
+	// mục 5.4). Consumer ghi từng sự kiện cách ly vào PostgreSQL, khoảng một mili giây
+	// mỗi sự kiện, nên trần này giữ một Agent dưới một giây trong mỗi phút của
+	// partition. Agent cách ly 10.000 tệp trong một lần quét thì gửi hết trong 17 phút.
+	scanRecordLimit = 600
 	// policyReportLimit là số PolicyReport tối đa Gateway chuyển từ một Agent trong
 	// một cửa sổ (LLD 9.3 mục 23.1). Mỗi báo cáo là một giao dịch PostgreSQL ở Agent
 	// Management; Agent bình thường chỉ báo khi policy đổi, nhiều nhất vài lần một phút.
 	policyReportLimit = 60
 )
 
-// acceptedResults là một lô kết quả, hoặc một báo cáo policy, đã nhận: lúc nhận và số bản ghi.
+// acceptedResults là một lô, hoặc một báo cáo policy, đã nhận: lúc nhận và số bản ghi.
 type acceptedResults struct {
 	at      time.Time
 	records int
 }
 
-// agentLimiter giữ một trần cho từng Agent trên bản Gateway này: kết quả lệnh, hoặc
-// báo cáo policy. Đếm theo agent_id chứ không theo phiên, để nối lại không xoá trần.
+// agentLimiter giữ một trần cho từng Agent trên bản Gateway này: kết quả lệnh, luồng
+// SCAN, hoặc báo cáo policy. Đếm theo agent_id chứ không theo phiên, để nối lại không xoá trần.
 type agentLimiter struct {
 	// limit là số bản ghi mỗi Agent được nhận trong một cửa sổ.
 	limit int
@@ -48,12 +53,17 @@ func newCommandResultLimiter(now func() time.Time) *agentLimiter {
 	return &agentLimiter{limit: commandResultLimit, now: now, agents: make(map[string][]acceptedResults)}
 }
 
+// newScanLimiter tạo trần luồng SCAN.
+func newScanLimiter(now func() time.Time) *agentLimiter {
+	return &agentLimiter{limit: scanRecordLimit, now: now, agents: make(map[string][]acceptedResults)}
+}
+
 // newPolicyReportLimiter tạo trần báo cáo policy, mỗi báo cáo tính là một bản ghi.
 func newPolicyReportLimiter(now func() time.Time) *agentLimiter {
 	return &agentLimiter{limit: policyReportLimit, now: now, agents: make(map[string][]acceptedResults)}
 }
 
-// take xin nhận một lô kết quả lệnh. Lô được tính ngay khi xin, để hai phiên của
+// take xin nhận một lô. Lô được tính ngay khi xin, để hai phiên của
 // cùng Agent không cùng lọt qua chỗ trống cuối. Lô dừng trước bước ghi bus thì
 // phía gọi trả lại bằng refund.
 //
@@ -93,7 +103,7 @@ func (l *agentLimiter) take(agentID string, records int) time.Duration {
 }
 
 // refund trả lại phần take đã trừ cho một lô chưa ghi gì lên bus. Trần bảo vệ
-// consumer của agent.cmdresult, nên lô không tới đó thì chưa phải "nhận". Thiếu
+// consumer của topic, nên lô không tới đó thì chưa phải "nhận". Thiếu
 // bước này, lúc Agent Management dừng, một Agent bình thường gửi lại cùng một lô
 // vài lần là tự làm cạn trần của mình.
 //

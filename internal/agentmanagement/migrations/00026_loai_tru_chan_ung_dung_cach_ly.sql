@@ -85,6 +85,7 @@ CREATE TABLE agent_file_exception (
   CHECK ((removed_at IS NULL) = (removed_reason IS NULL))
 );
 CREATE INDEX agent_file_exception_live ON agent_file_exception (agent_id, sha256) WHERE removed_at IS NULL;
+CREATE INDEX agent_file_exception_agent ON agent_file_exception (agent_id); -- Tìm cả dòng đã gỡ mà còn bật lại được; thiếu nó thì mỗi lần gỡ quét cả bảng.
 CREATE INDEX agent_file_exception_removed ON agent_file_exception (removed_at) WHERE removed_at IS NOT NULL; -- Xoá theo hạn lưu.
 
 -- Danh sách ngoại lệ gửi xuống từng bản cài. Không có dòng nghĩa là chưa từng có ngoại lệ.

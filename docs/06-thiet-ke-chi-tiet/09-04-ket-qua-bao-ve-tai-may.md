@@ -1,10 +1,12 @@
 # LLD luồng 9.4 · Loại trừ quét, chặn ứng dụng và tệp cách ly
 
-**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, chưa có mã ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
+**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã trên nhánh `phase4/dot-3`, chờ người dùng xem PR. Đ12 chưa chốt ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
 
 **Thay đổi 26/12/2026** Bản đầu, viết theo Q5, Q8, Q15, Q16, Q20, Q21, Q26, Q28, Q31 của Phase 4 (người dùng, 25/12/2026). Mười một điểm Đ1–Đ11 là đề xuất của người viết, chưa chốt. Sửa theo: tài liệu này, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
 **Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): duyệt cả mười một điểm Đ1–Đ11. Sửa theo: mục 1.2, 16 (việc mở 1), [04.3](../03-kien-truc-backend.md) v1.13, [LLD 9.3](09-03-gui-xuong-agent.md) việc mở 3 và 5, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, kế hoạch, `GLOSSARY.md`, spec và ticket 27, 29–31 của Phase 4. Chưa sửa theo: các mục còn lại ở mục 14, đổi cùng mã.
+
+**Thay đổi 26/12/2026** Ticket 27–33, viết mã và review cả đợt. Không đổi điểm nào trong Đ1–Đ11, trừ (1); các điểm dưới đây là **đề xuất của người viết, chưa chốt**, chờ người dùng xem ở PR Đợt 3. (1) Chặn ứng dụng xét **mọi tệp được dùng để tạo tiến trình**, không chỉ `.exe` như bản đã duyệt: ticket 28 đòi đổi tên tệp vẫn bị chặn, mà đổi đuôi là cách lách dễ nhất. Sửa theo: mục 3.2. (2) Trần cho luồng SCAN của một Agent, là Đ12. Sửa theo: mục 1.2, 5.4, 11, 12, 13. (3) Agent làm tiếp việc cách ly dở ngay khi ghi được đĩa, không chờ khởi động lại; mỗi lúc chỉ một bản kê chờ gửi; tên tạm bị chiếm thì báo Lỗi. Sửa theo: mục 7. (4) Bỏ ký tự đổi hướng chữ khỏi tên và đường dẫn. Sửa theo: mục 5.3. (5) Trang Nhóm có nút bỏ cả danh sách đang nằm dưới khoá, và hỏi khi người khác đổi đúng mục đang sửa dở. Sửa theo: mục 10. (6) Thêm index theo bản cài cho ngoại lệ. Sửa theo: mục 4.1. Các tài liệu ở mục 14 đã sửa cùng mã. Chưa sửa theo: không có.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -40,7 +42,7 @@ Không có container, topic hay luồng mới. Ngoài phạm vi: cách ly một 
 
 ### 1.2 Các điểm duyệt cùng LLD
 
-**Đã chốt** (người dùng, 26/12/2026): cả mười một điểm.
+**Đã chốt** (người dùng, 26/12/2026): Đ1–Đ11. Đ12 thêm sau khi review, **chưa chốt**.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -55,6 +57,7 @@ Không có container, topic hay luồng mới. Ngoài phạm vi: cách ly một 
 | Đ9 | Mỗi Máy hiện tối đa 10.000 tệp cách ly và có tối đa 1.000 ngoại lệ. Phần vượt trần được đếm và trang nói rõ là chưa đủ | Một Agent hỏng hoặc bị chiếm quyền làm đầy database |
 | Đ10 | Chốt tên hai quyền đang là đề xuất ở 06.23: `quarantine.read` và `quarantine.write` | Phải đặt tên khác trước khi viết mã |
 | Đ11 | Mã băm của tệp bị cách ly, tệp được khôi phục và chương trình bị chặn được đối chiếu với danh sách IoC như mọi sự kiện khác, gộp vào cảnh báo IoC của Máy đó trong ngày | Giấu mã băm khỏi chỗ đối chiếu thì cảnh báo giữ đúng như Phase 3, nhưng khôi phục một tệp đang nằm trong danh sách IoC sẽ không ai được báo |
+| Đ12 | Một Agent gửi tối đa **600 bản ghi luồng SCAN mỗi phút**, và một lô chỉ được áp 16 phần bản kê cuối (mục 5.4) | Một Agent bị chiếm quyền gửi dồn vài giây là danh sách cách ly và lần quét gần nhất của mọi Máy cùng partition đứng hàng chục giây |
 
 ## 2. Ví dụ xuyên suốt
 
@@ -215,6 +218,7 @@ CREATE TABLE agent_file_exception (
   CHECK ((removed_at IS NULL) = (removed_reason IS NULL))
 );
 CREATE INDEX agent_file_exception_live ON agent_file_exception (agent_id, sha256) WHERE removed_at IS NULL;
+CREATE INDEX agent_file_exception_agent ON agent_file_exception (agent_id); -- Tìm cả dòng đã gỡ mà còn bật lại được; thiếu nó thì mỗi lần gỡ quét cả bảng.
 CREATE INDEX agent_file_exception_removed ON agent_file_exception (removed_at) WHERE removed_at IS NOT NULL; -- Xoá theo hạn lưu.
 
 -- Danh sách ngoại lệ gửi xuống từng bản cài. Không có dòng nghĩa là chưa từng có ngoại lệ.
@@ -393,7 +397,7 @@ Agent Management bản cũ không biết hai danh sách. Nó lưu lịch thì t�
 Policy đích thì có thể lệch, vì bản cũ tạo, dời hoặc xoá nhóm mà không động tới `agent_group_list_target`. Bước tự sửa lúc khởi động ([LLD 9.3 mục 20.2](09-03-gui-xuong-agent.md#202-khoá)) tính lại cả bảng này, thêm dòng thiếu và xoá dòng của nhóm đã xoá. Hai ca bản cũ có thể để lại:
 
 - **Nhóm vượt trần** vì bị dời vào dưới một nhóm nhiều mục. Bước tự sửa bỏ qua riêng nhóm đó, giữ policy đích cũ, đặt `over_limit`, ghi log, và vẫn sửa các nhóm khác. Máy trong nhóm hiện Đang chờ, vì chúng chưa theo policy thật. Trang Nhóm ghi "Nhóm này có 600 mục, quá 500, nên chưa áp dụng được. Bớt mục hoặc dời nhóm".
-- **Danh sách riêng nằm dưới một nhóm đang khoá.** Danh sách vẫn được giữ mà không có hiệu lực; trang ghi "Không áp dụng vì nhóm trên đang khoá". Mở khoá thì nó có hiệu lực trở lại. Trong lúc còn khoá, chỉ bỏ được cả danh sách, không sửa từng mục.
+- **Danh sách riêng nằm dưới một nhóm đang khoá.** Danh sách vẫn được giữ mà không có hiệu lực; trang ghi "Không áp dụng vì nhóm trên đang khoá". Mở khoá thì nó có hiệu lực trở lại. Trong lúc còn khoá, chỉ bỏ được cả danh sách bằng nút **Bỏ cả danh sách**, không sửa từng mục.
 
 Quay về một phiên bản lưu từ trước Đợt 3 thì chỉ đổi lịch quét, danh sách giữ nguyên, vì phiên bản đó không nói gì về danh sách.
 
@@ -472,7 +476,7 @@ Kiểm và làm sạch trước khi ghi, để một giá trị lạ không làm
 | Trường | Sai thì |
 | --- | --- |
 | `item_id`: 1–128 ký tự ASCII in được | Bỏ mục. **Không bao giờ sửa hay cắt**: hai mã khác nhau có thể thành một |
-| Tên tệp | Bỏ ký tự điều khiển, cắt theo cột. Không còn gì thì bỏ mục |
+| Tên tệp | Bỏ ký tự điều khiển và ký tự đổi hướng chữ, cắt theo cột. Không còn gì thì bỏ mục. Để lại ký tự đổi hướng thì `hoadon<U+202E>fdp.exe` hiện thành `hoadonexe.pdf`, và người trực cho phép nhầm một chương trình |
 | Đường dẫn, loại phát hiện | Như tên tệp; không còn gì thì để trống |
 | SHA-256, cỡ tệp | Sai dạng hoặc âm thì để trống |
 | Giờ cách ly | Kẹp như giờ quét |
@@ -485,6 +489,15 @@ Kiểm và làm sạch trước khi ghi, để một giá trị lạ không làm
 - Byte sai UTF-8 không tới được đây: Gateway đã từ chối cả lô. Vì vậy Agent phải sửa trước khi gửi (mục 7 bước 4).
 
 Tên và đường dẫn luôn hiện như chữ thường.
+
+### 5.4 Một Agent gửi dồn
+
+Đề xuất của người viết, chưa chốt (Đ12).
+
+Consumer của `agent.scan` ghi từng tệp vào PostgreSQL, còn Gateway chỉ ghi nguyên lô lên bus, nên một Agent gửi dồn thì mọi Máy cùng partition phải chờ. Đo trên một partition: 40 lô sự kiện làm danh sách của Máy khác tới chậm 13 giây; 8 lô, mỗi lô 256 bản kê nhỏ, làm chậm 39 giây.
+
+- **Agent Gateway** nhận tối đa 600 bản ghi SCAN mỗi phút từ một Agent, đếm và trả lời như trần kết quả lệnh ([LLD 9.3 mục 6.4](09-03-gui-xuong-agent.md#64-topic-và-hai-consumer)): quá thì `RETRY_LATER` kèm thời gian chờ, Agent giữ lô trong hàng đợi, không mất gì. Một lần quét cách ly 10.000 tệp thì danh sách đủ sau 17 phút.
+- **Agent Management** chỉ áp 16 phần bản kê cuối của một lô. Agent bình thường có một hoặc hai phần trong một lô, vì mỗi phần gần bằng cả lô. Phần bị bỏ được đếm và đặt dấu thiếu như mục 5.3; bản kê đủ và sạch nằm sau nó trong cùng lô thì xoá dấu đó ngay.
 
 ## 6. Khôi phục và ngoại lệ tệp
 
@@ -881,7 +894,7 @@ Mọi đường đọc và ghi lọc theo **nhóm hiện tại** của bản cà
 - Thêm mục: chọn loại, nhập giá trị, nhập ghi chú. Dán đường dẫn có dấu nháy từ Windows thì trang bỏ nháy. Mục sai được chỉ ngay tại dòng, bằng câu nói cách sửa, ví dụ "Ghi đường dẫn đầy đủ, như `C:\CongCu\psexec.exe`, hoặc chặn bằng SHA-256". Chỉ server kiểm đường dẫn; trang chỉ bắt ô trống và ghi chú dài, để quy tắc ở mục 3.1 có một nhà.
 - Thư mục rất rộng (`C:\Windows`, `C:\Users`, `C:\ProgramData`, `C:\Program Files` và `(x86)`) vẫn lưu được, nhưng trang cảnh báo mọi tệp bên trong sẽ không được kiểm.
 - Dưới ô SHA-256 của loại trừ ghi "Không làm quét nhanh hơn". Dưới phần chặn ghi các tệp không bao giờ bị chặn.
-- Lưu, khoá, xác nhận, hai người cùng sửa, lịch sử và quay về dùng chung với lịch quét. Lịch sử hiện mục thêm và mục bớt. Người khác vừa lưu một mục khác của cùng nhóm thì phần đang nhập vẫn giữ và lưu tiếp được.
+- Lưu, khoá, xác nhận, hai người cùng sửa, lịch sử và quay về dùng chung với lịch quét. Lịch sử hiện mục thêm và mục bớt. Lịch sử và hộp xác nhận cũng nói khi chỉ đổi cách viết hoa của một đường dẫn, vì Máy vẫn phải nhận lại danh sách. Người khác vừa lưu một mục khác của cùng nhóm thì phần đang nhập vẫn giữ và lưu tiếp được. Người đó đổi đúng mục đang sửa dở thì chữ vừa gõ cũng được giữ, và trang hỏi.
 
 **Trang Máy**, ngăn chi tiết:
 
@@ -891,9 +904,9 @@ Mọi đường đọc và ghi lọc theo **nhóm hiện tại** của bản cà
 - **Ngoại lệ tệp**: tên, SHA-256, người khôi phục, giờ, nút **Gỡ**, có hộp xác nhận nói lệnh khôi phục đang chờ của tệp đó cũng bị huỷ. Lệnh ở Không rõ kết quả thì ghi "Chưa biết tệp đã về chỗ cũ hay chưa".
 - **Policy**: thêm số mục loại trừ và chặn đang có hiệu lực, trạng thái của từng mục policy.
 
-**Trang chi tiết cảnh báo.** Sự kiện mẫu có tệp bị cách ly thì có nút **Khôi phục tệp**, mở cùng hộp thoại. Read-only thấy liên kết sang trang Máy thay cho nút. Tệp đã rời khu cách ly thì hộp nói vậy. Server chưa thấy mục đó thì **không** nói tệp không còn, mà nói "Chưa thấy tệp này trong danh sách cách ly của KT-05", kèm giờ bản kê gần nhất và câu danh sách chưa đủ nếu có: cảnh báo thường tới trước sự kiện cách ly vài giây. Agent bản cũ không gửi mã mục thì thay bằng liên kết "Xem tệp cách ly của KT-05".
+**Trang chi tiết cảnh báo.** Sự kiện mẫu có tệp bị cách ly thì có nút **Khôi phục tệp**, mở cùng hộp thoại. Read-only thấy liên kết sang trang Máy thay cho nút. Tệp đã rời khu cách ly thì hộp nói vậy. Server chưa thấy mục đó thì **không** nói tệp không còn, mà nói "Chưa thấy tệp này trong danh sách cách ly của KT-05", kèm giờ bản kê gần nhất và câu danh sách chưa đủ nếu có: cảnh báo thường tới trước sự kiện cách ly vài giây. Sự kiện đã quá một giờ thì trang không khuyên đợi nữa, mà nói tệp có thể đã được khôi phục hoặc bị xoá, vì dấu của tệp đã rời chỉ giữ 30 ngày. Agent bản cũ không gửi mã mục thì thay bằng liên kết "Xem tệp cách ly của KT-05".
 
-**Trang Lệnh.** Lệnh khôi phục hiện tên tệp thay cho kiểu quét. Lý do lỗi có câu riêng, ví dụ "Chỗ cũ đã có tệp khác", hay "Thư mục cũ nay dẫn tới chỗ khác nên không khôi phục. Kiểm tra Máy trước khi thử lại".
+**Trang Lệnh.** Lệnh khôi phục hiện tên tệp thay cho kiểu quét. Lệnh hết hạn hoặc bị huỷ thì ghi tệp vẫn trong khu cách ly; riêng lệnh bị đóng vì khôi phục database hay vì Agent đã bị thay thì ghi chưa biết tệp đang ở đâu. Lý do lỗi có câu riêng, ví dụ "Chỗ cũ đã có tệp khác", hay "Thư mục cũ nay dẫn tới chỗ khác nên không khôi phục. Kiểm tra Máy trước khi thử lại".
 
 Read-only thấy đủ nội dung, không có nút sửa nào. Lỗi máy chủ thì giữ dữ liệu đã tải và có nút **Thử lại**.
 
@@ -909,6 +922,7 @@ Read-only thấy đủ nội dung, không có nút sửa nào. Lỗi máy chủ 
 | Mất một sự kiện cách ly hoặc khôi phục | Bản kê kế tiếp sửa | Danh sách sai tối đa một ngày |
 | Mất một phần bản kê | Khoảng đó giữ nguyên tới hôm sau | "Bản kê gần nhất" vẫn ghi lần đủ trước đó |
 | Tin SCAN bị phát lại từ DLQ, hoặc group mất vị trí | Vị trí cũ hơn nên không đổi gì | Không thấy gì |
+| Một Agent gửi dồn luồng SCAN | Gateway hẹn lại phần quá 600 bản ghi mỗi phút (mục 5.4) | Danh sách và lần quét gần nhất của chính Máy đó tới chậm; Máy khác không đổi |
 | Agent cứ cách ly rồi khôi phục bằng mã mới | Mục mới bị bỏ khi bản cài có 20.000 dòng, được đếm | Danh sách thiếu tệp mới, trang ghi "Danh sách chưa đủ" |
 | Đồng hồ PostgreSQL lùi | Tin mới có vị trí nhỏ hơn và bị bỏ, kể cả bản kê | Danh sách đứng yên tới khi giờ thật vượt mốc cũ, như lần quét gần nhất. "Bản kê gần nhất" cũng đứng yên nên người xem thấy nó cũ |
 | PostgreSQL của Agent Management dừng | Consumer thử lại, thưa dần tới 30 giây; không bỏ tin | 503. Agent vẫn chạy danh sách trên đĩa |
@@ -932,13 +946,15 @@ Read-only thấy đủ nội dung, không có nút sửa nào. Lỗi máy chủ 
 
 ## 12. Cấu hình, số đo, triển khai
 
-**Cấu hình.** Không có biến môi trường mới. Hằng số có tên trong mã: 500 mục mỗi Máy, 10.000 mục và 32 MiB nội dung cả cây, 1.024 byte một đường dẫn, 10.000 tệp cách ly, 20.000 dòng và 1.000 ngoại lệ mỗi bản cài, 20 lệnh một lần lấy, 30 ngày giữ dấu tệp đã rời khu cách ly.
+**Cấu hình.** Không có biến môi trường mới. Hằng số có tên trong mã: 500 mục mỗi Máy, 10.000 mục và 32 MiB nội dung cả cây, 1.024 byte một đường dẫn, 10.000 tệp cách ly, 20.000 dòng và 1.000 ngoại lệ mỗi bản cài, 600 bản ghi SCAN mỗi phút mỗi Agent, 16 phần bản kê mỗi lô, 20 lệnh một lần lấy, 30 ngày giữ dấu tệp đã rời khu cách ly.
 
 | Số đo của Agent Management | Ý nghĩa | Cần chú ý khi |
 | --- | --- | --- |
 | `edr_agent_policy_failed_sections{section}` | Số Máy đang báo lỗi ở từng mục | Lớn hơn 0 |
-| `edr_agent_quarantine_skipped_total{reason}` | Mục hoặc phần bản kê bị bỏ: thiếu mã, khoảng sai, quá trần | Tăng liên tục |
+| `edr_agent_quarantine_skipped_total{reason}` | Mục hoặc phần bản kê bị bỏ: thiếu mã, khoảng sai, quá trần, quá 16 phần trong một lô | Tăng liên tục |
 | `edr_agent_quarantine_stale_inventory` | Số Agent online có khai mục ngoại lệ tệp mà bản kê đủ gần nhất quá 48 giờ; chưa từng có bản kê nào thì tính từ lúc đăng ký | Lớn hơn 0 kéo dài |
+
+Agent Gateway thêm `edr_agent_gateway_scan_throttled_total`: số lô SCAN bị trả `RETRY_LATER` vì quá trần của một Agent. Đọc như số của kết quả lệnh ở LLD 9.3 mục 11.
 
 Agent khai mục ngoại lệ tệp là Agent phải gửi bản kê; không có cờ riêng. `deploy/prometheus/prometheus.yaml` chỉ giữ các số đo có tên trong bộ lọc, nên thêm `edr_agent_quarantine_*`.
 
@@ -1003,6 +1019,8 @@ Seam 1 là lab Compose, seam 2 là dịch vụ thật với kho thật trong `te
 | 2 | Chuyển Máy sang nhóm khác; cài lại Agent | Ngoại lệ còn; bản cài mới không có ngoại lệ nào |
 | 2 | Lô SCAN có `item_id` 200 ký tự, tên có byte NUL, mã băm sai, giờ năm 2099, bản kê khoảng ngược, bản kê có một mã lặp hai lần, hai mã chỉ khác nhau ở ký tự điều khiển, mục đang có nay thiếu tên, cỡ âm, 10.001 mục | Phần hợp lệ được ghi, lần quét gần nhất vẫn cập nhật, phần sai được đếm, consumer đọc tiếp lô sau |
 | 2 | Agent cách ly rồi khôi phục 20.001 lần, mỗi lần một mã mới (Đ9) | Dừng ở 20.000 dòng; mục đã có vẫn cập nhật; trang nói danh sách chưa đủ, tới bản kê sau |
+| Unit | Một Agent gửi 768 bản ghi SCAN trong một phút; Agent khác và luồng khác gửi cùng lúc | Lô thứ ba nhận `RETRY_LATER` 60 giây, phiên vẫn mở; hai bên kia không bị hẹn |
+| 2 | Một lô có 20 bản kê, mỗi bản một phần | Bốn bản đầu bị bỏ và bị đếm; danh sách đúng bản cuối, không có dấu thiếu |
 | 2 | Bỏ cả một phần bản kê; bỏ một mục rồi mất phần cuối; hôm sau có bản kê đủ và sạch | Trang nói danh sách chưa đủ ở hai ca đầu, hết nói ở ca cuối |
 | 2 | Agent mới nối vào Agent Gateway bản cũ, tới giờ gửi bản kê, rồi bị can thiệp; lặp lại với một bản kê đã nằm sẵn trong hàng đợi, rồi Gateway lên lại | Ca đầu: không xếp bản kê, cảnh báo can thiệp tới ngay. Ca sau: luồng SCAN không dừng hẳn, mọi bản ghi tới đủ, đúng thứ tự |
 | 2 | Bản kê cũ phát lại khi bản kê mới mới tới một nửa | "Bản kê gần nhất" vẫn thành bản mới khi đủ phần |
@@ -1056,7 +1074,8 @@ Bước 1–2 và bước 3–4 không phụ thuộc nhau, làm song song đư�
 | 1 | **Mười một điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 26/12/2026): duyệt cả | Mục 1.2 | Người dùng | Trước ticket 27 |
 | 2 | **Agent thật làm được đúng mục 7 không**: lấy tên thật của tệp, chặn lúc tạo tiến trình, đổi tên không ghi đè, danh sách tệp không bao giờ chặn đã đủ chưa. Agent giả lập chỉ thử được hợp đồng | Mục 3, 7 | Đội Agent | Khi có Agent thật |
 | 3 | **Cài lại Agent thì khu cách ly cũ ra sao.** Bản kê của bản cài mới kể những tệp nó thấy. Bộ cài thật giữ hay xoá khu cũ thì chưa biết | Mục 5 | Đội Agent | Khi có bộ cài thật |
-| 4 | **Danh sách dài ở nhóm gốc khi có rất nhiều Máy.** Gateway gửi cho mọi phiên cùng lúc, mỗi phiên một bản. Danh sách thường gặp thì không đáng kể. Danh sách 500 đường dẫn dài thì cần đo rồi mới biết có phải gửi theo nhịp không | Mục 4.2 | Người viết | Ticket 33, `lab-load policy` với 500 mục |
+| 4 | **Danh sách dài ở nhóm gốc khi có rất nhiều Máy.** Gateway gửi cho mọi phiên cùng lúc, mỗi phiên một bản. Danh sách thường gặp thì không đáng kể. Danh sách 500 đường dẫn dài thì cần đo rồi mới biết có phải gửi theo nhịp không. @@LOAD@@ | Mục 4.2 | Người viết | Ticket 33, `lab-load policy` với 500 mục |
+| 5 | **Trần luồng SCAN của một Agent** (Đ12): đã có trong mã theo đề xuất, chờ người dùng quyết. Bỏ thì xoá hai chỗ kiểm ở mục 5.4 | Mục 5.4 | Người dùng | Khi xem PR Đợt 3 |
 
 ## 17. Kiểm tra bản nháp
 

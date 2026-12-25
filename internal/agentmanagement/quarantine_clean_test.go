@@ -67,6 +67,11 @@ func TestReadQuarantineEvent(t *testing.T) {
 		{name: "mã có ký tự điều khiển bị bỏ, không sửa", event: full(func(e *scanv1.QuarantineEvent) { e.ItemId = "q-1\x01" }), skipped: "item_id"},
 		{name: "mã ngoài ASCII", event: full(func(e *scanv1.QuarantineEvent) { e.ItemId = "tệp-1" }), skipped: "item_id"},
 		{name: "tên có byte NUL", event: full(func(e *scanv1.QuarantineEvent) { e.FileName = "hoa\x00don\n.dll" }), want: with(same), present: true},
+		// Trình duyệt hiện "hoadon<RLO>fdp.exe" thành "hoadonexe.pdf": người trực tưởng là tệp PDF rồi cho phép nó.
+		{name: "tên có ký tự đảo chiều chữ", event: full(func(e *scanv1.QuarantineEvent) {
+			e.FileName, e.Path = "hoa\u202edon\u2066.dll\u200f", "C:\\KeToan\\bin\\\u202dhoadon.dll\u061c"
+		}),
+			want: with(same), present: true},
 		{name: "tên chỉ có ký tự điều khiển", event: full(func(e *scanv1.QuarantineEvent) { e.FileName = "\x00\x01" }), skipped: "file_name"},
 		{name: "tên và đường dẫn dài bị cắt theo ký tự", event: full(func(e *scanv1.QuarantineEvent) {
 			e.FileName, e.Path, e.DetectionType = strings.Repeat("ế", 300), strings.Repeat("ế", 3000), strings.Repeat("ế", 200)

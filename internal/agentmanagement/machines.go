@@ -124,6 +124,12 @@ func (s *administrationService) ListMachines(ctx context.Context, req *am.ListMa
 		return nil, adminUnavailable()
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Từ lần thứ sáu trên cùng kết nối, PostgreSQL có thể chuyển câu bên dưới sang kế hoạch dùng chung cho mọi bộ lọc. Kế
+	// hoạch đó đoán có một Máy nên quét lại cả bảng policy đích cho từng Máy: 10.000 Máy với 1.000 nhóm mất vài giây thay vì
+	// 0,1 giây. SET LOCAL chỉ có tác dụng trong giao dịch này.
+	if _, err := tx.ExecContext(ctx, `SET LOCAL plan_cache_mode = force_custom_plan`); err != nil {
+		return nil, adminUnavailable()
+	}
 	after, afterHost, err := machinePageStart(ctx, tx, filter, req.GetCursor())
 	if err != nil {
 		return nil, err

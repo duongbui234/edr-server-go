@@ -278,14 +278,18 @@ func cleanDetail(raw []byte) sql.NullString {
 }
 
 // cleanText đổi chữ do Agent gửi thành văn bản lưu được: thay byte không phải
-// UTF-8, bỏ ký tự điều khiển (PostgreSQL từ chối byte NUL), cắt còn limit ký tự, tính
-// theo ký tự chứ không theo byte như char_length của PostgreSQL. Trả NULL khi không
-// còn gì.
+// UTF-8, bỏ ký tự điều khiển (PostgreSQL từ chối byte NUL) và ký tự đổi hướng chữ,
+// cắt còn limit ký tự, tính theo ký tự chứ không theo byte như char_length của
+// PostgreSQL. Trả NULL khi không còn gì.
+//
+// Ký tự đổi hướng chữ không hiện ra nhưng đảo thứ tự các chữ quanh nó: trình duyệt
+// hiện "hoadon<U+202E>fdp.exe" thành "hoadonexe.pdf", và người trực cho phép một
+// chương trình mà tưởng là tệp PDF.
 func cleanText(raw string, limit int) sql.NullString {
 	var out strings.Builder
 	kept := 0 // Số ký tự đã giữ, không phải số byte.
 	for _, r := range strings.ToValidUTF8(raw, string(unicode.ReplacementChar)) {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			continue
 		}
 		if kept == limit {

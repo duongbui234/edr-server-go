@@ -523,6 +523,25 @@ func TestQuarantineLimits(t *testing.T) {
 	_, incomplete = l.standing(t, full)
 	require.False(t, incomplete, "bản kê sau không vượt trần thì hết nói thiếu")
 
+	// Một lô chỉ được có 16 phần: bốn bản kê đầu bị bỏ và bị đếm, bản cuối vẫn đúng và xoá dấu thiếu.
+	at = at.Add(time.Minute)
+	skipped := l.skippedBy(t, "inventory")
+	var flood []*scanv1.QuarantineInventoryV1
+	for i := range 20 {
+		flood = append(flood, splitInventory([]*scanv1.QuarantineItemV1{listed(now, fmt.Sprintf("don-%02d", i))}, 1)...)
+	}
+	l.inventory(t, full, at, 300, flood...)
+	l.drain(t)
+	require.Equal(t, 4, l.skippedBy(t, "inventory")-skipped)
+	require.Equal(t, []string{"don-19"}, l.itemIDs(t, full))
+	var early int
+	require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `
+		SELECT count(*) FROM agent_quarantine_item WHERE agent_id = $1 AND item_id = 'don-00'`, full).Scan(&early))
+	require.Zero(t, early, "bản kê đầu lô không được áp")
+	inventoryAt, incomplete = l.standing(t, full)
+	require.Equal(t, at, inventoryAt)
+	require.False(t, incomplete)
+
 	// Agent cứ cách ly rồi khôi phục bằng mã mới: dừng ở 20.000 dòng, mục đã có vẫn cập nhật.
 	churn := ids[1]
 	fill(churn, false, 19_997)
