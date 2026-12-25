@@ -12,6 +12,8 @@
 
 **Thay đổi 25/12/2026** Ticket 05, 07 và 08, không đổi quyết định nào ở mục 1. (1) Danh sách lệnh chỉ tự làm mới khi trang đang hiện lệnh chưa kết thúc, đúng mục 9; muốn thấy lệnh người khác vừa tạo thì bấm **Làm mới**. (2) "Của tôi" ghi tên đăng nhập lên địa chỉ, nên gửi địa chỉ cho người khác vẫn ra đúng các lệnh đó; phiên đăng nhập trả thêm `username` (06.23 mục 3). Sửa theo: mục 9. Chưa sửa theo: không có.
 
+**Thay đổi 25/12/2026** Ticket 09, 10 và 11, không đổi quyết định nào ở mục 1. (1) Trang Máy giữ Máy đã chọn cả khi đổi bộ lọc, để gom Máy từ nhiều lần tìm. (2) `keep` chỉ in và ghi kiểm toán lệnh còn hạn; lệnh quá hạn thì bộ dọn kết thúc như thường. `cancel` tính cả lệnh quá hạn. (3) Bước đọc thử tệp và so tên database áp cho cả bản sao của Alert Management; cách nạp của Alert Management giữ nguyên. Sửa theo: mục 9, 10.3. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:
@@ -744,7 +746,7 @@ Người không có `commands.write` không thấy nút **Quét ngay**, ô chọ
 - `/machines?machine_id=<id>` mở thẳng ngăn chi tiết của Máy đó, để các trang khác dẫn tới được.
 - "Lần quét gần nhất": giờ xong, số tệp, số phát hiện, nguồn. Chưa có thì ghi "Chưa có báo cáo quét".
 - "Lịch sử lệnh": 10 lệnh mới nhất của Máy, kèm liên kết sang trang Lệnh đã lọc theo Máy.
-- Danh sách Máy có ô chọn từng dòng, giữ lựa chọn khi sang trang.
+- Danh sách Máy có ô chọn từng dòng, giữ lựa chọn khi sang trang và khi đổi bộ lọc.
 
 **Trang Lệnh** (`/commands`, `/commands/{id}`)
 
@@ -806,11 +808,11 @@ Agent chỉ quét hai lần cùng một mã khi Máy bị khôi phục về ản
 Người vận hành phải chọn trước cách xử lý lệnh đang chờ, bằng biến `EDR_RESTORE_COMMANDS` của `scripts/lab-restore.sh` (Đ9). Thiếu biến này thì script thoát ngay, chưa dừng dịch vụ nào. Biến chỉ bắt buộc khi khôi phục Agent Management; sao lưu và khôi phục Alert Management giữ nguyên cách hiện nay.
 
 - `cancel`: Chờ gửi thành Đã huỷ, Đã gửi thành Không rõ kết quả vì có thể Agent đã quét, đều kèm lý do `database_restored`. Dùng khi không chắc; muốn quét thì tạo lại lệnh.
-- `keep`: gửi tiếp mọi lệnh còn hạn, **kể cả lệnh đã bị huỷ sau lúc sao lưu**.
+- `keep`: gửi tiếp mọi lệnh còn hạn, **kể cả lệnh đã bị huỷ sau lúc sao lưu**. Lệnh quá hạn không được giữ, bộ dọn kết thúc nó như thường (mục 5.3).
 
 Chọn trước để script chạy một mạch tới cuối. Nếu dừng giữa chừng chờ người chọn thì trong lúc đó mọi Agent mất kết nối. Phần đổi so với quy trình đang có, theo thứ tự:
 
-1. **Nạp bản sao.** Trước khi dừng dịch vụ, đọc thử hết tệp bằng `pg_restore -f /dev/null`, và so dòng `dbname` của `pg_restore -l` với database sẽ nạp để không nạp nhầm bản sao của dịch vụ khác. Sai một trong hai thì thoát, chưa đụng gì. Rồi trong một giao dịch `psql`: `DROP SCHEMA public CASCADE`, `CREATE SCHEMA public AUTHORIZATION pg_database_owner`, và nội dung do `pg_restore -f -` in ra. Lỗi SQL thì database giữ nguyên.
+1. **Nạp bản sao.** Trước khi dừng dịch vụ, với cả bản sao của Alert Management, đọc thử hết tệp bằng `pg_restore -f /dev/null`, và so dòng `dbname` của `pg_restore -l` với database sẽ nạp để không nạp nhầm bản sao của dịch vụ khác. Sai một trong hai thì thoát, chưa đụng gì. Rồi trong một giao dịch `psql`: `DROP SCHEMA public CASCADE`, `CREATE SCHEMA public AUTHORIZATION pg_database_owner`, và nội dung do `pg_restore -f -` in ra. Lỗi SQL thì database giữ nguyên.
    - Phải đọc thử trước vì tệp bị cụt làm `pg_restore` lỗi giữa chừng mà `psql` vẫn commit phần đã nhận.
    - Thiếu `AUTHORIZATION` thì role migration mất quyền trên schema.
    - Không dùng tiếp `pg_restore --clean` như hiện nay, vì nó không nạp được bản sao chụp trước migration `00024`: hai bảng mới có khoá ngoại tới `agent` mà bản sao không biết để xoá.
