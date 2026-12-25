@@ -54,6 +54,8 @@ type machineClient struct {
 	get                                 *am.GetMachineRequest        // Yêu cầu gần nhất; nil là Gateway chưa hỏi.
 	ips                                 *am.GetConnectionIpsResponse // IP trả cho GetConnectionIps.
 	askedIPs                            *am.GetConnectionIpsRequest  // Yêu cầu IP gần nhất; nil là Gateway chưa hỏi.
+	list                                *am.ListMachinesRequest      // Yêu cầu danh sách gần nhất; nil là Gateway chưa hỏi.
+	page                                *am.ListMachinesResponse     // Trang trả cho ListMachines.
 }
 
 // GetConnectionIps lưu yêu cầu rồi trả ips và err đã đặt.
