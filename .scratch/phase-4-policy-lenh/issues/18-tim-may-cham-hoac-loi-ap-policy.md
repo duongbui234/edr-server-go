@@ -8,6 +8,6 @@
 
 - [ ] Lọc được theo bốn trạng thái áp dụng và theo chậm, kết hợp với các bộ lọc đang có.
 - [ ] Máy online quá 5 phút mà chưa áp bản mới thì đánh dấu chậm. Máy đang tắt thì không.
-- [ ] Mốc 5 phút tính bằng giờ server từ lúc policy đích đổi hoặc từ lúc Máy online lại, lấy mốc muộn hơn.
+- [ ] Mốc 5 phút tính bằng giờ server từ mốc muộn nhất trong ba mốc: policy đích đổi, Máy chuyển nhóm, Máy mở phiên (LLD 9.3 mục 21).
 - [ ] Agent báo lỗi thì hiện mục lỗi và lý do. Không sinh cảnh báo.
 - [ ] Số Máy ở trang nhóm khớp với kết quả lọc.
