@@ -15,6 +15,7 @@ Dự án cá nhân: phần server của một hệ thống phát hiện và ứn
 - [Phase 1 — Danh tính, phiên và quản trị cơ bản](docs/phase/01-danh-tinh-va-quan-tri.md) — theo dõi KT-05 từ đăng ký đến nối lại, duyệt cài lại và thu hồi chứng chỉ. Có hướng dẫn thử gửi bù qua proxy và nâng cấp từ Phase 0.
 - [Phase 2 — Nhận, chuẩn hoá và lưu sự kiện](docs/phase/02-nhan-chuan-hoa-va-luu-su-kien.md) — theo dõi dải nghiệm thu 1–50 của KT-05 từ lô gửi lên, qua Redpanda, Vector và ClickHouse tới trang **Sự kiện**. Có mất `Ack`, phát lại, khôi phục PostgreSQL, hàng đợi đầy, cảnh báo tại máy, lịch sử bảo vệ và kết quả thử tải.
 - [Phase 3 — Phát hiện, cảnh báo và điều tra](docs/phase/03-phat-hien-canh-bao-va-dieu-tra.md) — theo dõi KT-05 chạy `certutil -urlcache` thành một cảnh báo, rồi viết và thử luật, mở sự kiện gốc, tra kiểm toán, tìm và xuất sự kiện, xem cây tiến trình và nhập danh sách IoC.
+- [Phase 4 — Policy, lệnh và vòng đời Agent](docs/phase/04-policy-lenh-va-vong-doi-agent.md) — theo dõi một lệnh quét KT-05 từ lúc bấm tới lúc có kết quả, rồi đổi lịch quét của một nhóm, trả lại tệp bị cách ly nhầm, huỷ đăng ký và gỡ Agent bằng mã.
 
 ## Bắt đầu nhanh
 

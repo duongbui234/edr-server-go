@@ -117,11 +117,26 @@ Mở mã theo số thứ tự. Ở mỗi ranh giới, hỏi ba câu: ai giữ tr
 
 ### 3.5. Đợt 4: huỷ đăng ký và mã gỡ
 
-DOT4_DOC
+30. [Migration 00027](../../internal/agentmanagement/migrations/00027_vong_doi_va_ma_go.sql) đọc năm bảng mới, và để ý không bảng nào giữ mã gỡ; [`lifecycle.go`](../../internal/contract/agentmanagementcontract/lifecycle.go) đọc các hằng thời gian và `CleanLifecycleReason`.
+31. [`uninstallcodecontract.go`](../../internal/contract/uninstallcodecontract/uninstallcodecontract.go) đọc `New`, `Parse`, `Matches`: khuôn mã dùng chung cho hai bên, giờ hết hạn nằm ngay trong mã.
+32. [`uninstall_code.go`](../../internal/agentmanagement/uninstall_code.go) đọc `IssueUninstallCode`, `issueCode`, `computeCode`: server ghi hồ sơ và kiểm toán xong mới trả mã; `codeAvailability` nói vì sao chưa lấy được mã.
+33. Agent: [`uninstall_code.go`](../../internal/agentsim/uninstall_code.go) đọc `Authorize`, `matchCode`, `countCodeAttempt`, `lockLeft`: ghi lần thử xuống đĩa trước khi so, nên rút điện không xoá được số lần sai.
+34. Cấp lại bí mật: `RotateUninstallSecret`, `startRotation` ở [`uninstall_code.go`](../../internal/agentmanagement/uninstall_code.go); `offerSecret`, `ReportUninstallSecret`, `assess` ở [`uninstall_delivery.go`](../../internal/agentmanagement/uninstall_delivery.go); `deliverUninstallSecret` ở [Agent Gateway](../../internal/agentgateway/uninstall_delivery.go); `secretDesk` ở [Agent](../../internal/agentsim/uninstall_delivery.go) và `droppedSecrets` ở [`uninstall_secret.go`](../../internal/agentsim/uninstall_secret.go). Agent chỉ bỏ bí mật cũ khi đang giữ đúng cái server nói là hiện tại.
+35. Agent: [`uninstall.go`](../../internal/agentsim/uninstall.go) đọc `Remove`, `queueEvent`, `sendEvent`, `erase`: báo trước, xoá sau, và làm tiếp được nếu bị ngắt.
+36. [`uninstall_report.go`](../../internal/agentmanagement/uninstall_report.go) đọc `recordUninstall`, `judgeUninstallCode` (năm kết luận), `auditUninstall`: kiểm toán hỏng thì vẫn áp, vì Agent đã gỡ rồi.
+37. [`lifecycle_unenroll.go`](../../internal/agentmanagement/lifecycle_unenroll.go) đọc `unenroll`: một giao dịch đổi vòng đời, thu hồi chứng chỉ, kết thúc lệnh, đóng yêu cầu cài lại. Rồi [`session.go`](../../internal/agentmanagement/session.go) đọc nhánh `switch` của `OpenSession`, và [`revocation.go`](../../internal/agentgateway/revocation.go) đọc `closeReason`: chỉ nói `UNENROLLED` khi có bằng chứng.
+38. Agent: [`ended.go`](../../internal/agentsim/ended.go) đọc `rememberEnd`, `endInstallation`: xoá khoá và hàng đợi, giữ bí mật mã gỡ; [`enroll.go`](../../internal/agentsim/enroll.go) đọc `Reenroll`: danh tính cũ chỉ mất khi đã có chứng chỉ mới.
+39. Console: [`lifecycle.ts`](../../web/console/src/machines/lifecycle.ts) (câu chữ của từng tình trạng), [`lifecycle-dialogs.tsx`](../../web/console/src/machines/lifecycle-dialogs.tsx) (mã chỉ nằm trong state của hộp).
 
 ### 3.6. Bài kiểm thử
 
-DOT4_TEST
+40. Lệnh: [`command_recovery_test.go`](../../test/integration/command_recovery_test.go) và [`command_restore_test.go`](../../test/integration/command_restore_test.go) dừng từng dịch vụ và khôi phục database; [`command_test.go`](../../internal/agentsim/command_test.go) kiểm phía Agent.
+41. Nhóm và policy: [`group_tree_test.go`](../../test/integration/group_tree_test.go), [`group_policy_test.go`](../../test/integration/group_policy_test.go), [`policy_delivery_test.go`](../../test/integration/policy_delivery_test.go); [`schedule_test.go`](../../internal/agentsim/schedule_test.go) kiểm giờ quét.
+42. Tệp cách ly: [`quarantine_scan_test.go`](../../test/integration/quarantine_scan_test.go), [`quarantine_restore_test.go`](../../test/integration/quarantine_restore_test.go), [`restore_test.go`](../../internal/agentsim/restore_test.go).
+43. Huỷ đăng ký: [`unenroll_test.go`](../../test/integration/unenroll_test.go) đọc `TestUnenrollConcurrently`, `TestUnenrollNeedsAudit`; [`reinstall_test.go`](../../test/integration/reinstall_test.go) đọc `TestUnenrollRacesEnrollment`; [`session_ended_test.go`](../../test/integration/session_ended_test.go) chứng minh lùi đồng hồ hay mất hồ sơ không làm Agent xoá danh tính.
+44. Mã gỡ: [`uninstall_report_test.go`](../../test/integration/uninstall_report_test.go) đọc `TestUninstallReportVerdicts`, `TestUninstallReportWithoutAudit`; [`uninstall_rotation_test.go`](../../test/integration/uninstall_rotation_test.go) đọc `TestUninstallSecretStaysSharedUnderLoss` (mất tin ngẫu nhiên); [`uninstall_leak_test.go`](../../test/integration/uninstall_leak_test.go) tìm bí mật và mã ở mọi nơi chúng không được có mặt.
+45. Agent lúc gỡ: [`uninstall_test.go`](../../internal/agentsim/uninstall_test.go) đọc `TestUninstallResumesAfterACrash`, `TestUninstallWaitsAtMostThirtySeconds`; [`uninstall_code_test.go`](../../internal/agentsim/uninstall_code_test.go) đọc `TestFiveWrongCodesLockForFifteenMinutes`.
+46. [`phase4.spec.ts`](../../web/console/tests/phase4.spec.ts) là bốn hành trình trên trình duyệt thật, mỗi đợt một hành trình.
 
 ## 4. Theo dấu kịch bản
 
@@ -169,7 +184,57 @@ Phần khó là **thứ tự**. Trả tệp về trước khi Agent biết tệp
 
 ## 5. Chạy thử và đối chiếu
 
-DOT4_RUN
+### 5.1. Chạy tay trên lab mới
+
+Cần `make`, Docker có Compose v2, trình duyệt và hai cổng trống 8443, 443. Chạy từ gốc repo trong cùng cửa sổ Bash. Lệnh dưới dùng project riêng để không chạm vào volume của lab đang làm việc; mọi lab dùng chung dải mạng `ingress`, nên dừng lab khác trước. [Hướng dẫn lab](../../README.md)
+
+```sh
+export COMPOSE_PROJECT_NAME="edr-doc-phase4-$$"
+make lab-up
+scripts/compose.sh exec identity-access /app/edr-identity-access admin init --username admin
+```
+
+Lệnh cuối hỏi mật khẩu cho tài khoản `admin`: gõ tối thiểu 12 ký tự, chữ gõ không hiện ra. Dán riêng khối trên, nếu không dòng lệnh kế tiếp có thể bị nhận làm mật khẩu. Sau đó tạo nhóm, đặt một tệp bị coi là mã độc lên đĩa giả của KT-05, rồi cho Agent giữ phiên trong nền:
+
+```sh
+scripts/compose.sh exec -T agent-management /app/edr-agent-management group create --name "Kế toán"
+token=$(scripts/compose.sh exec -T agent-management /app/edr-agent-management token create --group "Kế toán" --max-uses 1)
+scripts/compose.sh run --rm -e EDR_AGENT_SIM_ENROLL_TOKEN="$token" agent-sim enroll
+scripts/compose.sh run --rm -e EDR_AGENT_SIM_FILE_PATH='C:\KeToan\hoadon.dll' -e EDR_AGENT_SIM_FILE_CONTENT=hoadon \
+  -e EDR_AGENT_SIM_FILE_DETECTION=LabTrojan agent-sim disk-put
+scripts/compose.sh run -d --name "$COMPOSE_PROJECT_NAME-kt05" agent-sim session
+```
+
+Mở <https://localhost> (chứng chỉ lab tự ký nên trình duyệt cảnh báo) và đăng nhập. Làm lần lượt:
+
+1. Trang **Máy**, mở KT-05, bấm **Quét ngay**. Trang chi tiết lệnh tự chuyển tới **Xong**. Quay lại KT-05: mục **Tệp cách ly** có `hoadon.dll`.
+2. Bấm **Khôi phục** tệp đó, rồi quét lại: tệp không bị cách ly nữa, và mục **Ngoại lệ tệp** nói ai đã khôi phục.
+3. Trang **Nhóm**, chọn Kế toán, đặt lịch quét. Trang Máy chuyển sang **Đã áp dụng** trong vài giây.
+4. Ở KT-05, bấm **Lấy mã gỡ**, ghi lý do, chép mã. Đóng hộp rồi tải lại trang: không còn thấy mã.
+5. Gõ mã ở "Máy". Lệnh dưới hỏi mã trên bàn phím; Agent đang chạy nền tự nhường cho nó:
+
+```sh
+scripts/compose.sh run --rm agent-sim uninstall
+```
+
+Kết quả là `uninstalled agent_id=… report=acked`, có thể là `report=session-ended` khi server xử lý xong trước. Trang KT-05 ghi **Đã gỡ lúc…, bằng mã server đã cấp**, và trang **Cảnh báo** có một dòng mức Thấp. Muốn thử gõ sai thì gõ vài mã bất kỳ trước; mỗi lần chạy lại lệnh khi đang khoá thì khoá lại đủ 15 phút.
+
+Khi học xong, kiểm `echo "$COMPOSE_PROJECT_NAME"` vẫn in tên project tạm, rồi chạy `docker rm -f "$COMPOSE_PROJECT_NAME-kt05"`, `make lab-clean` và `unset COMPOSE_PROJECT_NAME token`.
+
+### 5.2. Bộ kiểm thử có thể chạy lại
+
+Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho kiểm thử tích hợp và lab. Chỉ một lab chạy được tại một thời điểm.
+
+| Lệnh | Kiểm điều gì ở Phase 4 | Kết quả mong đợi |
+| --- | --- | --- |
+| `make test` | Unit, hợp đồng và tích hợp, gồm các tệp ở mục 3.6 | Mọi gói `ok` |
+| `make lab-smoke` | Quét theo lệnh và theo lịch, cách ly và khôi phục tệp, huỷ đăng ký, gỡ bằng mã, cấp lại bí mật; khôi phục database khi đang có đủ các thứ đó; tìm bí mật và mã trong log, bus, database | Mọi kiểm in ✔. Ghi dữ liệu thử vào project đang chọn |
+| `make lab-console` | Playwright trên image thật, gồm bốn ca Phase 4 trong [`phase4.spec.ts`](../../web/console/tests/phase4.spec.ts) | Đủ ba vai trò, gồm Read-only bị từ chối và mã chỉ hiện một lần |
+| `make lab-upgrade` | Nâng cấp từ cuối [Phase 3](../../scripts/lab-upgrade-phase4-dot1.sh), [Đợt 1](../../scripts/lab-upgrade-phase4-dot2.sh), [Đợt 2](../../scripts/lab-upgrade-phase4-dot3.sh), [Đợt 3](../../scripts/lab-upgrade-phase4-dot4.sh) lên bản hiện tại, kèm đường lùi | Agent bản cũ gửi được sự kiện sau từng bước; không Máy nào đổi nhóm |
+| `make lab-events`, `scripts/lab-load.sh policy` | Bốn ngưỡng Q32 của [kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-4) | Số đo ở [ticket 40](../../.scratch/phase-4-policy-lenh/issues/40-nghiem-thu-dot-4-va-dong-phase-4.md) |
+| `make check` | Toàn bộ CI | Chạy theo thứ tự của đích `check` trong Makefile |
+
+**Giới hạn của bằng chứng.** Lab dùng Agent giả lập, chưa có EDR Agent Windows thật: nơi cất bí mật trên Máy, bộ gỡ của Windows và việc xoá khu cách ly thật chưa được thử. Kết quả từng lượt nghiệm thu nằm trong Comments của [ticket 12](../../.scratch/phase-4-policy-lenh/issues/12-nghiem-thu-dot-1.md), [ticket 25](../../.scratch/phase-4-policy-lenh/issues/25-nghiem-thu-dot-2.md), [ticket 33](../../.scratch/phase-4-policy-lenh/issues/33-nghiem-thu-dot-3.md) và [ticket 40](../../.scratch/phase-4-policy-lenh/issues/40-nghiem-thu-dot-4-va-dong-phase-4.md).
 
 ## 6. Phần nào chuyển sang phase sau?
 

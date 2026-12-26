@@ -108,6 +108,8 @@
 
 **Thay đổi 26/12/2026** Đợt 4 của Phase 4 (ticket 35, 37–39), phần API Gateway và Identity & Access, theo [LLD 9.7 mục 8.4 và 9](09-07-vong-doi-agent.md#84-rest) đã duyệt (người dùng, 26/12/2026). (1) Ba tuyến huỷ đăng ký, lấy mã gỡ, cấp lại bí mật và ba RPC của `AgentLifecycleService`. (2) Danh sách Máy lọc được Máy đã kết thúc; chi tiết Máy có phần huỷ đăng ký và gỡ của từng bản cài; vòng đời của Máy chỉ còn lịch sử không còn là `null`. Sửa theo: mục 1.1, 3 và [OpenAPI nháp](../../.scratch/phase-1-danh-tinh/06-23-openapi.yaml). Chưa sửa theo: mục 4 (đường áp tin gỡ, Đ12), đi cùng mã của Agent Management.
 
+**Thay đổi 26/12/2026** Đợt 4 của Phase 4 (ticket 38), phần Agent Management, theo [LLD 9.7 mục 5.2](09-07-vong-doi-agent.md#52-agent-management-áp-tin-gỡ) đã duyệt (người dùng, 26/12/2026): kiểm toán hỏng không chặn việc áp tin gỡ. Sửa theo: bảng đường thực thi ở mục 4. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -1067,6 +1069,7 @@ Thư viện Go dùng chung đề xuất `audit.Write(ctx, tx, event)` với giao
 | Sai mật khẩu hoặc khoá tạm | Cập nhật bộ đếm, vô hiệu phiên và thêm outbox nếu vượt ngưỡng. Dùng savepoint trước ghi audit. Nếu INSERT audit lỗi, rollback tới savepoint rồi commit phần chống thử sai và outbox. Nếu không thể commit DB hoặc outbox, danh tính vẫn bị từ chối; báo lỗi vận hành vì chưa bảo toàn cập nhật. |
 | Hết phiên | Chuyển một lần sang trạng thái hết hạn theo điều kiện DB và ghi audit. Lỗi audit giữ từ chối phiên và báo vận hành; việc không cập nhật được trạng thái cũng không cho phép qua mốc hạn. |
 | Thu hồi khẩn cấp | Quy trình riêng bên dưới, chỉ áp dụng khi đúng quyền, có lý do và lưu bền được quyết định cùng audit hoặc bằng chứng dự phòng. |
+| Áp tin gỡ của Agent (Phase 4) | Đổi vòng đời, thu hồi chứng chỉ, kết thúc lệnh và thêm outbox, rồi mới ghi audit sau savepoint, người thực hiện là Agent. Lỗi audit thì rollback tới savepoint, commit phần còn lại, tăng metric và ghi log. Agent đã gỡ rồi nên không có gì để từ chối, và chờ thì giữ cả partition ([LLD 9.7 Đ12](09-07-vong-doi-agent.md#12-các-điểm-duyệt-cùng-lld)). |
 
 Với tra cứu Phase 2, bằng chứng gồm người dùng đã kiểm, ID yêu cầu, hành động, bộ lọc đã kiểm hoặc ID sự kiện, khoảng giờ áp dụng và số dòng trả về, kể cả kết quả rỗng. Không chép nội dung sự kiện, protobuf hoặc DLQ vào kiểm toán. Đề xuất lưu bằng chứng ở PostgreSQL của Event Search qua thư viện chung với quyền chỉ thêm. Tách giao dịch này khỏi câu SELECT trên ClickHouse. Không truyền dần kết quả trước khi lưu bằng chứng.
 
