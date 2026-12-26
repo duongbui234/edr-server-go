@@ -17,7 +17,7 @@ import (
 // endedCommands là các lệnh vừa kết thúc vì bản cài không nhận lệnh được nữa.
 type endedCommands struct {
 	agentID   uuid.UUID   // Bản cài.
-	reason    string      // contract.CommandReasonAgentReplaced hoặc CommandReasonCertificateRevoked.
+	reason    string      // contract.CommandReasonAgentReplaced, CertificateRevoked, AgentUnenrolled hoặc AgentUninstalled.
 	cancelled []uuid.UUID // Lệnh Chờ gửi, nay Đã huỷ; mỗi lệnh cần một dòng kiểm toán.
 	unknown   int         // Số lệnh Agent có thể đã nhận, nay Không rõ kết quả.
 }
@@ -64,10 +64,11 @@ func endAgentCommands(ctx context.Context, tx *sql.Tx, agentID uuid.UUID, reason
 }
 
 // audit ghi một dòng cho mỗi lệnh Chờ gửi bị huỷ, với người thực hiện, IP, giờ và
-// ID yêu cầu của by: đó là thao tác thu hồi hoặc duyệt đã gây ra việc huỷ.
+// ID yêu cầu của by: đó là thao tác thu hồi, duyệt hoặc tin gỡ đã gây ra việc huỷ.
+// Người thực hiện là Agent thì by phải có AgentID, bảng kiểm toán bắt buộc.
 func (e endedCommands) audit(ctx context.Context, tx *sql.Tx, recorder *audit.Recorder, by audit.Event) error {
 	for _, id := range e.cancelled {
-		event := audit.Event{ActorType: by.ActorType, ActorID: by.ActorID, ActorIP: by.ActorIP, RequestID: by.RequestID, OccurredAt: by.OccurredAt}
+		event := audit.Event{ActorType: by.ActorType, ActorID: by.ActorID, ActorIP: by.ActorIP, AgentID: by.AgentID, RequestID: by.RequestID, OccurredAt: by.OccurredAt}
 		event = operationEvent(event, contract.AuditCommandCancel, contract.AuditCommandObject, id.String())
 		raw, err := json.Marshal(commandAuditDetails{AgentID: e.agentID.String(), Reason: e.reason})
 		if err != nil {
