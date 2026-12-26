@@ -56,6 +56,8 @@
 
 **Thay đổi 26/12/2026** Theo [LLD 9.7 mục 5.4](09-07-vong-doi-agent.md#54-cảnh-báo) đã duyệt (người dùng, 26/12/2026): thêm bốn cảnh báo hệ thống về huỷ đăng ký và gỡ Agent. Sửa theo: mục 3.2. Chưa sửa theo: không có.
 
+**Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), theo [LLD 9.3](09-03-gui-xuong-agent.md), giữ nguyên như mã đang chạy: `GET /alerts/summary` nhận `group_id`. Dòng này giải quyết phần "chờ người dùng xem ở PR Đợt 2" của dòng ticket 23 của Phase 4 ở trên. Sửa theo: tài liệu này. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Detection engine, Agent Management và Identity & Access gửi bản tin cảnh báo lên topic `alert`. Alert Management đọc topic đó, gộp các bản tin của cùng một cảnh báo vào một hồ sơ trong PostgreSQL, rồi cho SOC xem, đổi trạng thái và xuất ra tệp.
