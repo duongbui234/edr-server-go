@@ -1,0 +1,58 @@
+// Huỷ đăng ký, mã gỡ và cấp lại bí mật mã gỡ (LLD 9.7).
+syntax = "proto3";
+
+package edr.internal.agentmanagement.v1;
+
+import "edr/internal/agentmanagement/v1/agent_administration.proto";
+
+// Chỉ dành cho API Gateway. Agent Management kiểm lại vai trò và phạm vi nhóm của actor. Sai vai trò hoặc ngoài
+// phạm vi trả PERMISSION_DENIED; không có cặp Máy và bản cài trả NOT_FOUND; lỗi kho hoặc kiểm toán trả UNAVAILABLE.
+service AgentLifecycleService {
+  // Huỷ đăng ký một bản cài. Đã huỷ từ trước thì trả lại lần huỷ đó. FAILED_PRECONDITION AGENT_ENDED khi bản cài đã
+  // gỡ hoặc đã bị thay thế.
+  rpc UnenrollAgent(UnenrollAgentRequest) returns (UnenrollAgentResponse);
+  // Cấp một mã gỡ, chỉ trả sau khi hồ sơ và kiểm toán đã commit. FAILED_PRECONDITION: AGENT_UNSUPPORTED,
+  // UNINSTALL_SECRET_NOT_STORED, UNINSTALL_SECRET_LOST.
+  rpc IssueUninstallCode(IssueUninstallCodeRequest) returns (IssueUninstallCodeResponse);
+  // Sinh bí mật mới chờ Agent nhận và huỷ mọi mã đã cấp; đang có một lần chờ thì giữ bí mật đó. FAILED_PRECONDITION: AGENT_ENDED (kèm
+  // ended_reason trong metadata của lỗi), AGENT_UNSUPPORTED, UNINSTALL_SECRET_NOT_STORED.
+  rpc RotateUninstallSecret(RotateUninstallSecretRequest) returns (RotateUninstallSecretResponse);
+}
+
+message UnenrollAgentRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+  string machine_id = 2; // Máy từ đường dẫn, phải khớp với bản cài.
+  string agent_id = 3; // Bản cài cần huỷ.
+  string reason = 4; // Một dòng 1–500 ký tự, đã cắt khoảng trắng hai đầu.
+}
+
+message UnenrollAgentResponse {
+  AgentUnenrollment unenrollment = 1; // Lần huỷ có hiệu lực.
+  bool existing = 2; // true khi bản cài đã huỷ từ trước và lần gọi này không đổi gì.
+  int32 closed_requests = 3; // Số yêu cầu cài lại lần huỷ đã đóng, gồm cả yêu cầu tới sau khi người bấm mở hộp.
+}
+
+message IssueUninstallCodeRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+  string machine_id = 2; // Máy từ đường dẫn, phải khớp với bản cài.
+  string agent_id = 3; // Bản cài cần gỡ, kể cả bản đã kết thúc.
+  string reason = 4; // Một dòng 1–500 ký tự.
+  int64 expires_in_seconds = 5; // 3600–604800.
+}
+
+message IssueUninstallCodeResponse {
+  string code = 1; // 16 ký tự chia bốn nhóm. Bí mật có hạn: không ghi log, không lưu đệm.
+  UninstallCodeRecord record = 2; // Hồ sơ của lần cấp này.
+}
+
+message RotateUninstallSecretRequest {
+  AdminActor actor = 1; // Danh tính và phạm vi từ Identity & Access.
+  string machine_id = 2; // Máy từ đường dẫn, phải khớp với bản cài.
+  string agent_id = 3; // Agent hiện hành.
+  string reason = 4; // Một dòng 1–500 ký tự.
+}
+
+message RotateUninstallSecretResponse {
+  SecretRotation rotation = 1; // Lần cấp lại đang chờ Agent.
+  bool existing = 2; // true khi giữ lại bí mật đang chờ; các mã đã cấp vẫn vừa bị huỷ.
+}

@@ -279,6 +279,8 @@ message RevokedCertificate {
   string serial_hex = 1;
   // Thứ tự thu hồi, tăng dần trên toàn hệ thống; Gateway dùng làm mốc.
   int64 revocation_seq = 2;
+  // Bản cài đã kết thúc (huỷ đăng ký, gỡ, bị thay): Gateway đóng phiên UNENROLLED thay cho CERT_REVOKED. Tính lúc đọc.
+  bool agent_ended = 3;
 }
 
 // Một trang danh sách thu hồi.
@@ -324,6 +326,9 @@ message OpenSessionRequest {
   repeated edr.lab.uplink.v1.CommandKind supported_commands = 11; // Chép từ Hello; Agent Management bỏ trùng, cắt còn 32 rồi ghi đè khả năng đã lưu.
   // Tình trạng từng mục policy trong Hello, chép nguyên. Agent Management làm sạch rồi ghi đè (LLD 9.3 mục 21).
   repeated edr.lab.uplink.v1.PolicySectionStatus policy_sections = 12;
+  // Chép từ Hello. Vắng là Gateway bản cũ: Agent Management giữ giá trị đang lưu. Có mặt và bằng 0 là Agent không biết kiểm
+  // mã gỡ: ghi đè, để không cấp mã mà nó không hiểu (LLD 9.7 mục 8.2).
+  optional uint32 uninstall_code_version = 13;
 }
 
 // Kết quả mở phiên.
@@ -357,6 +362,9 @@ enum OpenSessionErrorReason {
   // mốc"). Agent Management rollback: phiên đang mở, mốc, chỗ giữ và khoảng
   // mất giữ nguyên. Gateway đóng phiên QUEUE_EPOCH_RETIRED.
   OPEN_SESSION_ERROR_REASON_QUEUE_EPOCH_RETIRED = 4;
+  // Server không có hồ sơ của Agent hoặc chứng chỉ, hoặc chứng chỉ ngoài thời hạn theo giờ server. Không phải bằng chứng
+  // bản cài đã kết thúc, nên Gateway đóng phiên SERVER_UNAVAILABLE và hẹn 5 phút: Agent giữ danh tính (LLD 9.7 Đ10).
+  OPEN_SESSION_ERROR_REASON_NOT_RECOGNIZED = 5;
 }
 
 // Gateway xin dữ liệu bí mật cho một stream mTLS đã được chấp nhận.
@@ -655,7 +663,7 @@ message Machine {
   string agent_id = 5; // Trống khi Máy chỉ còn lịch sử.
   string agent_version = 6; // Phiên bản do bản cài khai báo.
   string connection = 7; // awaiting_first_session, online, offline hoặc trống khi không còn Agent hiện hành.
-  string lifecycle = 8; // Vòng đời của Agent hiện hành, trống khi chỉ còn lịch sử.
+  string lifecycle = 8; // Vòng đời của Agent hiện hành, hoặc của bản cài mới nhất khi chỉ còn lịch sử.
   google.protobuf.Timestamp last_seen_at = 9; // Vắng mặt trước phiên đầu tiên.
   string policy_state = 10; // Trạng thái áp dụng chung của Máy (LLD 9.3 mục 21); trống khi chỉ còn lịch sử.
   bool policy_slow = 11; // Đang chờ quá 5 phút khi đang online.
@@ -682,6 +690,51 @@ message MachineInstallation {
   repeated ReceiveGap receive_gaps = 9; // Khoảng thiếu dữ liệu của bản cài, mới ghi trước, tối đa 50.
   google.protobuf.Timestamp last_seen_at = 10; // Lần thấy cuối qua phiên của bản cài, kể cả phiên đã đóng.
   google.protobuf.Timestamp last_event_received_at = 11; // Giờ nhận của sự kiện mới đã commit, vắng mặt nếu chưa nhận.
+  AgentUnenrollment unenrollment = 12; // Vắng khi chưa huỷ đăng ký.
+  InstallationUninstall uninstall = 13; // Lấy mã, cấp lại bí mật và tin gỡ của bản cài này.
+}
+
+// Một lần huỷ đăng ký.
+message AgentUnenrollment {
+  google.protobuf.Timestamp unenrolled_at = 1; // Giờ server huỷ.
+  string unenrolled_by_name = 2; // Tên đăng nhập của người huỷ.
+  string reason = 3; // Lý do người đó nhập, là văn bản thường.
+}
+
+// Hồ sơ một lần cấp mã gỡ. Không bao giờ chứa mã.
+message UninstallCodeRecord {
+  google.protobuf.Timestamp issued_at = 1; // Giờ cấp.
+  google.protobuf.Timestamp expires_at = 2; // Giờ hết hạn ghi trong mã.
+  string issued_by_name = 3; // Tên đăng nhập của người lấy mã.
+  string reason = 4; // Lý do người đó nhập.
+  // Xét theo thứ tự: superseded (Máy đã nhận bí mật mới, mã không còn đúng), voided (đã bấm Cấp lại sau lúc cấp mã
+  // nhưng Máy chưa nhận bí mật mới), expired, usable.
+  string status = 5;
+  google.protobuf.Timestamp voided_at = 6; // Lần Cấp lại gần nhất đã huỷ mã này; vắng khi mã chưa bị huỷ.
+}
+
+// Bí mật mới đang chờ Agent nhận.
+message SecretRotation {
+  google.protobuf.Timestamp requested_at = 1; // Giờ yêu cầu.
+  string requested_by_name = 2; // Tên đăng nhập của người yêu cầu.
+  string reason = 3; // Lý do người đó nhập.
+}
+
+// Mọi điều về việc gỡ một bản cài.
+message InstallationUninstall {
+  string code_availability = 1; // available, unsupported, not_stored hoặc lost: lấy được mã không, và vì sao không.
+  // Vắng khi không có lần cấp lại nào đang chờ, hoặc bản cài không nối về được nữa: Agent Management bản cũ thu hồi mà
+  // không xoá dòng chờ, nên phần đọc phải tự xét vòng đời và chứng chỉ.
+  SecretRotation rotation = 2;
+  UninstallCodeRecord last_code = 3; // Lần cấp mã gần nhất; vắng khi chưa cấp.
+  int32 usable_codes = 4; // Số lần cấp có status là usable, để hộp Cấp lại nói sẽ huỷ bao nhiêu mã.
+  google.protobuf.Timestamp uninstalled_at = 5; // Giờ nhận tin gỡ; vắng khi chưa có xác nhận.
+  string verdict = 6; // valid, expired, voided, unknown hoặc unverified (mục 5.3); rỗng khi chưa có tin gỡ.
+  // Giờ khôi phục database gần nhất, chỉ có khi từ đó bản cài chưa có phiên nào kéo dài quá 10 phút, đủ để hai bên đối
+  // chiếu: bí mật server đang giữ có thể cũ hơn bí mật trên Máy, và mã sẽ sai.
+  google.protobuf.Timestamp secret_doubtful_since = 7;
+  int32 quarantined_files = 8; // Số tệp server biết đang nằm trong khu cách ly của bản cài.
+  bool quarantine_incomplete = 9; // Danh sách tệp cách ly chưa đủ (LLD 9.4 mục 5), nên số trên có thể thiếu.
 }
 
 // Loại khoảng mất (bản ghi server không nhận được), cùng giá trị với cột kind của agent_receive_gap (06.1).
@@ -712,7 +765,7 @@ message ListMachinesRequest {
   string q = 4; // Tìm hostname hoặc Machine ID.
   string group_id = 5; // Gồm mọi nhóm bên dưới trong phạm vi; trống để lọc theo toàn bộ nhóm được cấp.
   string connection = 6; // Trống để lấy mọi tình trạng kết nối.
-  string lifecycle = 7; // Trống để lấy mọi vòng đời hiện hành.
+  string lifecycle = 7; // Trống để lấy mọi Máy còn Agent hiện hành; ended là Máy chỉ còn bản cài đã huỷ hoặc đã gỡ.
   string policy_state = 8; // applied, pending, failed hoặc unsupported; trống là không lọc.
   bool policy_slow = 9; // true: chỉ Máy online quá 5 phút chưa áp policy mới.
 }

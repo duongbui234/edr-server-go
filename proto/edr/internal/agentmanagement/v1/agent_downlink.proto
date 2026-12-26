@@ -27,6 +27,9 @@ message SessionCheck {
   SessionStanding standing = 2; // Kết quả có thẩm quyền của cặp.
   bool commands_waiting = 3; // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
   bool policy_waiting = 4; // Có policy cần gửi; chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
+  // Có bí mật mã gỡ chờ giao mà phiên này nhận được và chưa được giao trong một giờ qua (LLD 9.7 mục 6.2). Chỉ có nghĩa khi
+  // standing là CURRENT; bù cho thông báo bị mất.
+  bool uninstall_secret_waiting = 5;
 }
 
 // Lời gọi thành công có đúng một kết quả cho mỗi cặp yêu cầu.
@@ -41,6 +44,7 @@ enum AgentDownlinkKind {
   AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED = 2; // Hỏi phiên và làm mới danh sách sê-ri.
   AGENT_DOWNLINK_KIND_COMMAND_PENDING = 3; // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
   AGENT_DOWNLINK_KIND_POLICY_CHANGED = 4; // Policy đích có thể đã đổi; Gateway gọi FetchPolicy nếu đang giữ Agent.
+  AGENT_DOWNLINK_KIND_UNINSTALL_SECRET_CHANGED = 5; // Có bí mật mã gỡ mới; Gateway gọi GetUninstallSecret nếu đang giữ Agent.
 }
 
 // Agent Management phát sau khi commit thay đổi, key là agent_id.

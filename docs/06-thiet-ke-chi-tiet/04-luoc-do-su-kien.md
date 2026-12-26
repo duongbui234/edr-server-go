@@ -250,6 +250,8 @@ message ScanItemV1 {
     TamperEvent tamper_event = 12;
     // Một phần của bản kê cách ly; chỉ đi trong lô payload_version 2 (LLD 9.4 mục 8.1).
     QuarantineInventoryV1 quarantine_inventory = 13;
+    // Agent đang tự gỡ, đã kiểm đúng mã gỡ; chỉ gửi khi HelloResult.accepts_uninstall_event (LLD 9.7 mục 5.1).
+    UninstallEvent uninstall_event = 14;
   }
 }
 
@@ -315,6 +317,14 @@ message TamperEvent {
   string tamper_type = 2;
   // PID Agent quan sát, 0 nếu chưa biết.
   uint32 process_id = 3;
+}
+
+// Tin gỡ. Không mang mã hay phần xác thực của mã.
+message UninstallEvent {
+  // Giờ hết hạn ghi trong mã vừa dùng, mili giây UTC, chẵn phút. Server dùng nó để tìm đúng mã đã cấp.
+  int64 code_expires_at_unix_ms = 1;
+  // Phiên bản của mã vừa dùng.
+  uint32 code_version = 2;
 }
 
 // Cái gì đã khởi động lần quét.

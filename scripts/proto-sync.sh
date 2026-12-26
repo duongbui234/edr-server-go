@@ -16,6 +16,7 @@
 #   - agent_command.proto trong cùng package        ↔ LLD 9.3, mục "6.3 Agent Gateway và Agent Management"
 #   - agent_policy.proto trong cùng package         ↔ LLD 9.3, mục "23.2 gRPC của Agent Management"
 #   - agent_quarantine.proto trong cùng package     ↔ LLD 9.4, mục "8.3 Agent Management"
+#   - agent_lifecycle.proto trong cùng package      ↔ LLD 9.7, mục "8.3 Dịch vụ mới"
 # và bản chép cho bài lab: lab/mtls/uplink.proto ↔ 06.1.
 #
 # "Khớp" = cùng message, trường, số trường, kiểu, enum và dải reserved; comment
@@ -77,6 +78,9 @@ extract_block "$lld/09-03-gui-xuong-agent.md" "### 23.2 gRPC của Agent Managem
   > "$work/doc/edr/internal/agentmanagement/v1/agent_policy.proto"
 extract_block "$lld/09-04-ket-qua-bao-ve-tai-may.md" "### 8.3 Agent Management" \
   > "$work/doc/edr/internal/agentmanagement/v1/agent_quarantine.proto"
+# Mục này có thêm khối thứ hai, chép từ agent_administration.proto của 06.11 cho dễ đọc; extract_block chỉ lấy khối đầu.
+extract_block "$lld/09-07-vong-doi-agent.md" "### 8.3 Dịch vụ mới" \
+  > "$work/doc/edr/internal/agentmanagement/v1/agent_lifecycle.proto"
 extract_block "$lld/23-danh-tinh-va-quan-tri.md" "### Protobuf: API Gateway ↔ Identity & Access" \
   > "$work/doc/edr/internal/identityaccess/v1/auth.proto"
 # Hợp đồng đọc kho nội bộ giữa API Gateway và Event Search.
@@ -118,9 +122,9 @@ for pair in repo:doc doc:repo lab:doc-uplink doc-uplink:lab; do
   # ${pair%%:*} = phần trước dấu ":", ${pair#*:} = phần sau.
   a="${pair%%:*}" b="${pair#*:}"
   if ! "${buf[@]}" breaking "$work/$a" --against "$work/$b" --config "$config"; then
-    echo "proto-sync: bản $a lệch so với bản $b (doc = LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.23, 9.3 và 9.4)" >&2
+    echo "proto-sync: bản $a lệch so với bản $b (doc = LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.23, 9.3, 9.4 và 9.7)" >&2
     status=1
   fi
 done
-[[ $status -eq 0 ]] && echo "proto-sync: proto của repo khớp LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.23, 9.3, 9.4; lab/mtls khớp 06.1"
+[[ $status -eq 0 ]] && echo "proto-sync: proto của repo khớp LLD 06.1, 06.4, 06.11, 06.16, 06.19, 06.23, 9.3, 9.4, 9.7; lab/mtls khớp 06.1"
 exit $status

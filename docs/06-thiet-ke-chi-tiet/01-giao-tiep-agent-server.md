@@ -169,6 +169,9 @@ message Hello {
   // Tình trạng từng mục policy Agent hỗ trợ; vắng mục nào là chưa hỗ trợ mục đó và server không gửi nó
   // xuống (LLD 9.3 mục 23.1). Tối đa 16 phần tử, phần thừa bị bỏ.
   repeated PolicySectionStatus policy_sections = 11;
+  // Phiên bản mã gỡ cao nhất Agent biết kiểm, 0 hoặc vắng là chưa biết (LLD 9.7 mục 8.1). Khai từ 1 thì Agent cũng nhận
+  // được bí mật mã gỡ mới giữa phiên và tin UninstallSecretSession trong GatewayFrame.
+  uint32 uninstall_code_version = 12;
 }
 
 // Trả lời Hello. Gateway gửi sau khi OpenSession xong và trước khi nhận lô.
@@ -184,6 +187,9 @@ message HelloResult {
   UninstallSecretSession uninstall_secret_session = 4;
   // Gateway này nhận lô SCAN payload_version 2. Vắng thì Agent không gửi bản kê cách ly (LLD 9.4 mục 8.1).
   bool accepts_quarantine_inventory = 5;
+  // Gateway này nhận UninstallEvent trên luồng SCAN và trả lời mọi báo cáo về bí mật mã gỡ. Vắng thì Agent gỡ mà không
+  // báo (LLD 9.7 mục 8.1).
+  bool accepts_uninstall_event = 6;
 }
 
 // Trạng thái cấp bí mật của phiên đã thương lượng trong HelloResult.
@@ -199,12 +205,17 @@ enum UninstallSecretState {
 message UninstallSecretSession {
   UninstallSecretState state = 1; // Trạng thái từ Agent Management hoặc lỗi tạm tại Gateway.
   uint64 secret_version = 2; // Phiên bản bí mật; 0 chỉ khi DEFERRED.
+  // Phiên bản server đang dùng để tính mã gỡ, 0 khi chưa có cái nào được xác nhận. Agent đang giữ đúng phiên bản này thì
+  // bỏ các bí mật có số nhỏ hơn; không giữ thì báo LOST (LLD 9.7 mục 6.1).
+  uint64 current_version = 3;
 }
 
-// Gateway gửi sau HelloResult có PENDING, chỉ trên cùng stream.
+// Gateway gửi sau HelloResult có PENDING, chỉ trên cùng stream. Phiên khai uninstall_code_version từ 1 còn nhận nó giữa
+// phiên, khi Administrator cấp lại bí mật.
 message UninstallSecretOffer {
   uint64 secret_version = 1; // Trùng phiên bản trong HelloResult, để Agent lưu và báo lại.
   bytes secret = 2; // 32 byte từ Agent Management, chỉ chuyển qua mTLS.
+  uint64 current_version = 3; // Như UninstallSecretSession.current_version.
 }
 
 // Kết quả Agent quan sát được tại vùng lưu bí mật trên Máy.
@@ -371,16 +382,19 @@ message GatewayFrame {
     Reject reject = 3;
     // Đóng phiên.
     SessionClosed session_closed = 4;
-    // Bí mật của Agent đã được xác thực, chỉ gửi sau HelloResult có PENDING.
+    // Bí mật của Agent đã được xác thực, gửi sau HelloResult có PENDING hoặc khi cấp lại giữa phiên.
     UninstallSecretOffer uninstall_secret_offer = 5;
     // Một lệnh. Chỉ gửi cho Agent đã khai loại lệnh đó, sau HelloResult.
     Command command = 10;
     // Các mục policy đang lệch. Chỉ gửi mục Agent đã khai trong Hello, sau HelloResult.
     PolicyUpdate policy_update = 11;
+    // Trạng thái bí mật mã gỡ sau một báo cáo của Agent hoặc sau khi hỏi lại. Chỉ gửi cho phiên khai
+    // uninstall_code_version từ 1: Agent bản cũ gặp frame này thì ngừng gửi (LLD 9.7 mục 6.2).
+    UninstallSecretSession uninstall_secret_session = 12;
   }
-  // 12–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
+  // 13–19: chiều xuống, dành cho phần sau của LLD luồng 9.3, 9.5 và 9.7
   // (PackageNotice, thông báo thu hồi).
-  reserved 12 to 19;
+  reserved 13 to 19;
 }
 
 // Phiên thường trực của agent đã có chứng chỉ, trên mTLS (06.1 mục "Một cổng
@@ -964,6 +978,9 @@ message SessionCheck {
   SessionStanding standing = 2; // Kết quả có thẩm quyền của cặp.
   bool commands_waiting = 3; // Chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
   bool policy_waiting = 4; // Có policy cần gửi; chỉ có nghĩa khi standing là CURRENT; bù cho thông báo bị mất.
+  // Có bí mật mã gỡ chờ giao mà phiên này nhận được và chưa được giao trong một giờ qua (LLD 9.7 mục 6.2). Chỉ có nghĩa khi
+  // standing là CURRENT; bù cho thông báo bị mất.
+  bool uninstall_secret_waiting = 5;
 }
 
 // Lời gọi thành công có đúng một kết quả cho mỗi cặp yêu cầu.
@@ -978,6 +995,7 @@ enum AgentDownlinkKind {
   AGENT_DOWNLINK_KIND_CERTIFICATE_REVOKED = 2; // Hỏi phiên và làm mới danh sách sê-ri.
   AGENT_DOWNLINK_KIND_COMMAND_PENDING = 3; // Có lệnh mới; Gateway gọi FetchCommands nếu đang giữ Agent.
   AGENT_DOWNLINK_KIND_POLICY_CHANGED = 4; // Policy đích có thể đã đổi; Gateway gọi FetchPolicy nếu đang giữ Agent.
+  AGENT_DOWNLINK_KIND_UNINSTALL_SECRET_CHANGED = 5; // Có bí mật mã gỡ mới; Gateway gọi GetUninstallSecret nếu đang giữ Agent.
 }
 
 // Agent Management phát sau khi commit thay đổi, key là agent_id.
