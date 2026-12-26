@@ -116,14 +116,15 @@ SELECT clock_timestamp();
 - Còn lại thì làm tiếp:
 
 ```sql
-INSERT INTO agent_unenrollment (agent_id, unenrolled_at, reason, unenrolled_by, unenrolled_by_name)
-VALUES ($1, $2, $3, $4, $5);
-
 UPDATE agent SET lifecycle = 'unenrolled' WHERE agent_id = $1;
 
 -- Yêu cầu cài lại đang nhắm tới bản cài này: không còn gì để thay, nên không cần duyệt nữa (mục 3.4).
 UPDATE enrollment_request SET status = CASE WHEN expires_at <= $2 THEN 'expired' ELSE 'stale' END, decided_at = $2
 WHERE machine_id = $3 AND target_agent_id = $1 AND status = 'pending'; -- Có machine_id để dùng index đang có.
+
+-- $6 là số yêu cầu câu trên vừa đóng, lưu lại để lần bấm lại sau khi mất phản hồi vẫn báo được.
+INSERT INTO agent_unenrollment (agent_id, unenrolled_at, reason, unenrolled_by, unenrolled_by_name, closed_requests)
+VALUES ($1, $2, $3, $4, $5, $6);
 ```
 
 **Bí mật đang chờ giao** (mục 6) phải bị xoá ở mọi đường thu hồi chứng chỉ, vì từ đó không giao được nữa: huỷ đăng ký, gỡ, duyệt cài lại, thu hồi khẩn cấp và CLI. Đặt câu này trong `revokeAgentCertificates`, hàm mà cả năm đường cùng gọi. Mã theo bí mật hiện tại vẫn lấy được.
@@ -218,7 +219,7 @@ Agent chỉ xét đồng hồ của Máy, kể cả khi đang có mạng (ADR 00
 
 ### 4.4 Server cấp mã
 
-Một giao dịch, sau khi khoá bản cài và kiểm quyền, phạm vi nhóm:
+Một giao dịch, sau khi khoá bản cài và kiểm quyền, phạm vi nhóm. Giờ cấp đọc bằng câu riêng **sau khi có khoá**, như mục 3.2: đọc trước thì mã cấp ngay sau một lần Cấp lại lại mang giờ sớm hơn mốc huỷ, và gỡ đúng quy trình thành cảnh báo mức Cao.
 
 | Bản cài | Trả về |
 | --- | --- |
@@ -342,6 +343,8 @@ Dùng khi Agent báo mất bí mật, hoặc khi nghi bí mật hay mã đã l�
 
 Server giữ bí mật **hiện tại** và, khi có người bấm Cấp lại, thêm một bí mật **chờ giao**. Mã luôn tính theo bí mật hiện tại. Agent giữ bí mật cũ cho tới khi biết server đã ghi nhận bí mật mới.
 
+Mọi tin về bí mật gửi xuống đều nói server **đang dùng phiên bản nào** (`current_version`). Agent chỉ có một quy tắc xoá: bỏ các bí mật có số nhỏ hơn phiên bản đó, và chỉ khi nó đang giữ chính phiên bản đó. Nó không bao giờ bỏ một bí mật chỉ vì vừa nhận cái mới hơn. Thiếu quy tắc này thì mất một tin `ACKNOWLEDGED` rồi cấp lại lần nữa là Agent bỏ đúng bí mật server đang dùng. Bình thường Agent giữ một hoặc hai cái. Trần là 4, chỉ chạm tới khi khôi phục database nhiều lần; đầy thì bỏ cái có số nhỏ nhất, trừ cái server đang dùng.
+
 | Bước | Server tính mã theo | Agent nhận mã theo |
 | --- | --- | --- |
 | Trước khi cấp lại | 1 | 1 |
@@ -356,7 +359,7 @@ Mã cũ hết dùng được khi Agent nghe server ghi nhận, thường là nga
 
 ### 6.2 Đường đi
 
-1. **Administrator bấm Cấp lại.** Trong một giao dịch: khoá bản cài, sinh bí mật mới, mã hoá, lưu vào `agent_secret_rotation`, đặt `uninstall_codes_valid_from` là giờ hiện tại, ghi kiểm toán. Đang có một lần chờ thì giữ nguyên bí mật đang chờ, nhưng **vẫn dời mốc và ghi kiểm toán**: người bấm lần hai muốn huỷ cả những mã vừa lấy trong lúc chờ.
+1. **Administrator bấm Cấp lại.** Trong một giao dịch: khoá bản cài, sinh bí mật mới, mã hoá, lưu vào `agent_secret_rotation`, đặt `uninstall_codes_valid_from` là giờ đọc sau khi có khoá (mục 3.2), ghi kiểm toán. Đang có một lần chờ thì giữ nguyên bí mật đang chờ, nhưng **vẫn dời mốc và ghi kiểm toán**: người bấm lần hai muốn huỷ cả những mã vừa lấy trong lúc chờ.
 
    Số phiên bản mới là số lớn hơn giữa "phiên bản hiện tại cộng 1" và giờ PostgreSQL tính bằng mili giây. Chỉ cộng 1 thì sau một lần khôi phục, server cấp lại đúng số đã dùng cho một bí mật khác. Agent chỉ so số khi mở phiên, nên hai bên giữ hai bí mật khác nhau mà không ai biết.
 
@@ -367,8 +370,8 @@ Mã cũ hết dùng được khi Agent nghe server ghi nhận, thường là nga
 | Chưa từng xác nhận bí mật đầu tiên | `UNINSTALL_SECRET_NOT_STORED`: chưa có gì để thay |
 
 2. **Báo Gateway** bằng loại thông báo mới `UNINSTALL_SECRET_CHANGED`. Máy đang tắt thì bí mật chờ tới lần nối sau, không có hạn. Mất thông báo thì lần đối chiếu 60 giây bù (`uninstall_secret_waiting`). Phiên đã được giao **đúng phiên bản này** trong vòng một giờ thì cờ đó tắt: Máy đầy đĩa không lưu được mà cứ giao lại mỗi phút là 1.440 dòng kiểm toán một ngày.
-3. **Gateway** gọi `GetUninstallSecret` như lúc mở phiên. Có bí mật chờ giao và phiên khai biết kiểm mã thì Agent Management trả nó với trạng thái `PENDING` và phiên bản mới, sau khi ghi kiểm toán. Gateway đẩy `UninstallSecretOffer` giữa phiên, và thay trạng thái bí mật nó đang giữ cho phiên đó bằng trạng thái mới. Thiếu bước thay thì phiên mở lúc đường bí mật tạm lỗi (`DEFERRED`) bị đóng `PROTOCOL_ERROR` khi Agent báo `STORED`.
-4. **Agent** lưu cạnh bí mật cũ rồi báo `STORED`, và báo lại mỗi 60 giây, tối đa 5 lần, tới khi nghe `ACKNOWLEDGED`. Thiếu bước báo lại thì một lần gọi nội bộ quá hạn, dù đã ghi xong, để Agent nhận cả mã cũ suốt phiên đó. Không lưu được thì không báo gì; server giao lại sau một giờ hoặc ở phiên sau. Nhận lại đúng bí mật đang có thì chỉ báo lại. Nhận bí mật khác với cái đang chờ thì thay cái đang chờ, giữ nguyên cái cũ.
+3. **Gateway** gọi `GetUninstallSecret` như lúc mở phiên. Có bí mật chờ giao và phiên khai biết kiểm mã thì Agent Management trả nó với trạng thái `PENDING` và phiên bản mới, sau khi ghi kiểm toán. Gateway đẩy `UninstallSecretOffer` giữa phiên, và thay trạng thái bí mật nó đang giữ cho phiên đó bằng trạng thái mới. Lời gọi giữa phiên bị lỗi thì giữ trạng thái cũ. Phiên mở lúc đường bí mật tạm lỗi (`DEFERRED`) thì Gateway hỏi lại mỗi 60 giây tới khi được.
+4. **Agent** lưu cạnh bí mật cũ rồi báo `STORED`, và báo lại mỗi 60 giây, tối đa 5 lần, tới khi nghe `ACKNOWLEDGED`. Agent không giữ phiên bản `current_version` mà server vừa nói thì báo mất phiên bản đó, và cũng báo lại như vậy tới khi nghe trạng thái `LOST`. Thiếu bước báo lại thì một lần gọi nội bộ quá hạn, dù đã ghi xong, để Agent nhận cả mã cũ suốt phiên đó. Không lưu được thì không báo gì; server giao lại sau một giờ hoặc ở phiên sau. Nhận lại đúng bí mật đang có thì chỉ báo lại. Agent chỉ báo về bí mật mà phiên này đã nhắc tới. Với phiên khai `uninstall_code_version` từ 1, Gateway chuyển mọi báo cáo cho Agent Management xét, không đóng `PROTOCOL_ERROR` khi phiên bản nó đang giữ là 0 như hiện nay: Agent coi lý do đó là lỗi vĩnh viễn và ngừng hẳn.
 5. **Agent Management** đưa bí mật mới lên làm hiện tại:
 
 ```sql
@@ -382,7 +385,7 @@ UPDATE agent SET uninstall_secret_version = ready.secret_version, uninstall_secr
 FROM ready WHERE agent.agent_id = $1;
 ```
 
-6. **Gateway** gửi `UninstallSecretSession` với trạng thái `ACKNOWLEDGED` sau mỗi báo cáo `STORED` được nhận, kể cả báo cáo lặp, **chỉ trên phiên khai `uninstall_code_version` từ 1**. Agent bản cũ gặp loại tin này thì coi là trả lời sai cho lô nó vừa gửi và ngừng gửi hẳn, ngay ở lần nhận bí mật đầu tiên. Agent xoá bí mật cũ. Mất tin này thì `HelloResult` của phiên sau nói lại đúng điều đó.
+6. **Gateway** gửi `UninstallSecretSession` với trạng thái mới, `ACKNOWLEDGED` hoặc `LOST`, sau mỗi báo cáo được nhận, kể cả báo cáo lặp, **chỉ trên phiên khai `uninstall_code_version` từ 1**. Agent bản cũ gặp loại tin này thì coi là trả lời sai cho lô nó vừa gửi và ngừng gửi hẳn, ngay ở lần nhận bí mật đầu tiên. Agent xoá bí mật cũ theo quy tắc ở mục 6.1. Mất tin này thì `current_version` trong `HelloResult` của phiên sau, hoặc trong lần giao kế tiếp, nói lại đúng điều đó.
 
 Agent báo **mất** bí mật thì trang hiện "Cần xử lý" như hiện nay, và không lấy được mã cho tới khi cấp lại xong. Agent đã kết thúc mà mất bí mật thì không cấp lại được nữa. Cách còn lại là đăng ký lại bằng token rồi lấy mã của bản cài mới, và trang nói vậy.
 
@@ -419,7 +422,8 @@ CREATE TABLE agent_unenrollment (
   unenrolled_at      timestamptz NOT NULL, -- Giờ PostgreSQL trong giao dịch huỷ.
   reason             text NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 500), -- Một dòng do Administrator nhập.
   unenrolled_by      uuid NOT NULL, -- Người huỷ.
-  unenrolled_by_name text NOT NULL -- Tên đăng nhập lúc huỷ, để trang không phải hỏi Identity & Access.
+  unenrolled_by_name text NOT NULL, -- Tên đăng nhập lúc huỷ, để trang không phải hỏi Identity & Access.
+  closed_requests    int NOT NULL CHECK (closed_requests >= 0) -- Số yêu cầu cài lại bị đóng theo.
 );
 
 -- Mỗi lần lấy mã là một dòng. Không có cột nào chứa mã hay phần xác thực của nó.
@@ -508,7 +512,7 @@ Khối Protobuf nằm ở [06.1](01-giao-tiep-agent-server.md) (`uplink.proto`),
 
 | Tệp | Phần thêm |
 | --- | --- |
-| `uplink.proto` | `Hello.uninstall_code_version` = 12 (`uint32`, 0 hoặc vắng là chưa biết kiểm mã; khai từ 1 thì cũng nhận được bí mật giữa phiên). `HelloResult.accepts_uninstall_event` = 6 (`bool`). `GatewayFrame.uninstall_secret_session` = 12, dùng lại message `UninstallSecretSession`, chỉ gửi cho phiên khai `uninstall_code_version` từ 1; dải giữ chỗ còn 13–19 |
+| `uplink.proto` | `Hello.uninstall_code_version` = 12 (`uint32`, 0 hoặc vắng là chưa biết kiểm mã; khai từ 1 thì cũng nhận được bí mật giữa phiên). `HelloResult.accepts_uninstall_event` = 6 (`bool`). `GatewayFrame.uninstall_secret_session` = 12, dùng lại message `UninstallSecretSession`, chỉ gửi cho phiên khai `uninstall_code_version` từ 1; dải giữ chỗ còn 13–19. `UninstallSecretSession` và `UninstallSecretOffer` thêm `current_version` = 3 (`uint64`): phiên bản server đang dùng để tính mã; 0 là chưa có cái nào được xác nhận |
 | `scan.proto` | `ScanItemV1.uninstall_event` = 14, message `UninstallEvent` có `code_expires_at_unix_ms` = 1 (`int64`) và `code_version` = 2 (`uint32`) |
 
 **Bên cũ gặp bên mới:**
@@ -531,7 +535,7 @@ Khối Protobuf nằm ở [06.1](01-giao-tiep-agent-server.md) (`uplink.proto`),
 | `RevokedCertificate` | `agent_ended` = 3 (`bool`): bản cài đã kết thúc, Gateway đóng bằng `UNENROLLED`. Tính lúc đọc, nên huỷ đăng ký sau khi thu hồi khẩn cấp thì tới lần nạp lại 5 phút mới đổi |
 | `SessionCheck` | `uninstall_secret_waiting` = 5: có bí mật chờ giao, phiên này biết kiểm mã, và phiên này chưa được giao đúng phiên bản đó trong một giờ qua |
 | `AgentDownlinkKind` | `UNINSTALL_SECRET_CHANGED` = 5. Gateway cũ bỏ qua loại lạ |
-| `GetUninstallSecret`, `ReportUninstallSecret` | Không đổi khuôn. `PENDING` nay còn nghĩa là có bí mật thay thế |
+| `GetUninstallSecret`, `ReportUninstallSecret` | Không đổi khuôn, chỉ có thêm `current_version` nằm trong `UninstallSecretSession`. `PENDING` nay còn nghĩa là có bí mật thay thế |
 
 `agent_administration.proto` (06.11) thêm vào `MachineInstallation`: `unenrollment` = 12 và `uninstall` = 13, là hai message ở mục 8.3. `ListMachinesRequest.lifecycle` nhận thêm `ended`.
 
@@ -571,7 +575,7 @@ message UnenrollAgentRequest {
 message UnenrollAgentResponse {
   AgentUnenrollment unenrollment = 1; // Lần huỷ có hiệu lực.
   bool existing = 2; // true khi bản cài đã huỷ từ trước và lần gọi này không đổi gì.
-  int32 closed_requests = 3; // Số yêu cầu cài lại vừa bị đóng, gồm cả yêu cầu tới sau khi người bấm mở hộp.
+  int32 closed_requests = 3; // Số yêu cầu cài lại lần huỷ đã đóng, gồm cả yêu cầu tới sau khi người bấm mở hộp.
 }
 
 message IssueUninstallCodeRequest {
@@ -619,6 +623,7 @@ message UninstallCodeRecord {
   // Xét theo thứ tự: superseded (Máy đã nhận bí mật mới, mã không còn đúng), voided (đã bấm Cấp lại sau lúc cấp mã
   // nhưng Máy chưa nhận bí mật mới), expired, usable.
   string status = 5;
+  google.protobuf.Timestamp voided_at = 6; // Lần Cấp lại gần nhất đã huỷ mã này; vắng khi mã chưa bị huỷ.
 }
 
 // Bí mật mới đang chờ Agent nhận.
@@ -638,8 +643,8 @@ message InstallationUninstall {
   int32 usable_codes = 4; // Số lần cấp có status là usable, để hộp Cấp lại nói sẽ huỷ bao nhiêu mã.
   google.protobuf.Timestamp uninstalled_at = 5; // Giờ nhận tin gỡ; vắng khi chưa có xác nhận.
   string verdict = 6; // valid, expired, voided, unknown hoặc unverified (mục 5.3); rỗng khi chưa có tin gỡ.
-  // Giờ khôi phục database gần nhất, chỉ có khi bản cài chưa mở phiên nào từ lúc đó: bí mật server đang giữ có thể cũ
-  // hơn bí mật trên Máy, và mã sẽ sai.
+  // Giờ khôi phục database gần nhất, chỉ có khi từ đó bản cài chưa có phiên nào kéo dài quá 10 phút, đủ để hai bên đối
+  // chiếu: bí mật server đang giữ có thể cũ hơn bí mật trên Máy, và mã sẽ sai.
   google.protobuf.Timestamp secret_doubtful_since = 7;
   int32 quarantined_files = 8; // Số tệp server biết đang nằm trong khu cách ly của bản cài.
   bool quarantine_incomplete = 9; // Danh sách tệp cách ly chưa đủ (LLD 9.4 mục 5), nên số trên có thể thiếu.
@@ -699,7 +704,7 @@ Phạm vi nhóm xét theo nhóm hiện tại của **chính bản cài đó**, n
 | Bản cài | Trang ghi |
 | --- | --- |
 | Đang hoạt động, chưa lấy mã | "Có thể lấy mã gỡ", hoặc vì sao chưa: "Agent bản này chưa gỡ được bằng mã, hãy nâng cấp Agent"; "Agent chưa xác nhận đã lưu bí mật, chờ nó nối vào"; "Agent báo mất bí mật, hãy cấp lại" |
-| Đã lấy mã, chưa có tin | "Đã cấp mã gỡ lúc 09:00 04/01, dùng tới 09:00 05/01, chưa có xác nhận đã gỡ". Kèm người cấp và lý do. Mã đã bị huỷ thì thêm một trong ba câu: "Mã đã bị huỷ lúc 10:00, nhưng vẫn gỡ được Máy cho tới khi Máy nhận bí mật mới"; bản cài không nối về được nữa thì "Mã đã bị huỷ lúc 10:00, nhưng Máy sẽ không nhận được bí mật mới, nên mã vẫn gỡ được Máy tới hết hạn"; Máy đã nhận bí mật mới thì "Mã không dùng được nữa: Máy đã nhận bí mật mới" |
+| Đã lấy mã, chưa có tin | "Đã cấp mã gỡ lúc 09:00 04/01, dùng tới 09:00 05/01, chưa có xác nhận đã gỡ". Kèm người cấp và lý do. Mã đã bị huỷ thì thêm một trong ba câu: "Mã đã bị huỷ lúc 10:00, nhưng vẫn gỡ được Máy cho tới khi Máy nhận bí mật mới"; bản cài không nối về được nữa thì "Mã đã bị huỷ lúc 10:00, nhưng Máy sẽ không nhận được bí mật mới, nên mã vẫn gỡ được Máy tới hết hạn"; Máy đã nhận bí mật mới thì "Mã không dùng được nữa: Máy đã nhận bí mật mới", và khi mã còn hạn thì thêm "trừ khi Máy mất kết nối đúng lúc đổi" |
 | Đã kết thúc hoặc bị thu hồi mà không lấy được mã | "Không gỡ được bằng mã: Agent chưa từng xác nhận đã lưu bí mật" (hoặc "Agent bản này chưa biết kiểm mã", "Agent đã báo mất bí mật"). "Đăng ký lại Máy bằng token rồi lấy mã của bản cài mới." Không khuyên nâng cấp hay cấp lại, vì bản cài này không nối về được nữa |
 | Đã gỡ | "Đã gỡ lúc 09:12 04/01", rồi theo kết luận: "bằng mã server đã cấp"; "bằng mã đã hết hạn từ 09:00 07/01"; "bằng mã đã bị huỷ"; "bằng mã server không có hồ sơ"; "chưa đối chiếu được mã, vì database vừa khôi phục lúc 14:00 03/01" |
 | Đã huỷ đăng ký | "Đã huỷ đăng ký ở server lúc 09:20 bởi hoa: chuyển phòng Kinh doanh. Việc này không gỡ phần mềm khỏi Máy: chưa ai gỡ thì nó vẫn còn đó, và khi gỡ xong Máy không báo về được." Đã cấp mã thì có thêm dòng ở trên |
@@ -758,10 +763,11 @@ SOC Analyst và Read-only thấy đủ phần chữ, không có ba nút. Trang L
 - **Bí mật cấp lại sau lúc sao lưu:** server quay về bí mật cũ mà Agent đã xoá. Agent nối vào thì báo mất, trang hiện "Cần xử lý", cấp lại lần nữa là xong. Máy chưa nối lại từ lúc khôi phục thì mã lấy ra có thể **sai**; hộp lấy mã nói trước điều này (mục 10).
 - **Máy đăng ký sau lúc sao lưu** không có hồ sơ. Agent giữ hàng đợi và thử lại mỗi 5 phút (Đ10). Nạp lại bản sao mới hơn thì nó tự vào; không thì đăng ký lại bằng token rồi mới lấy được mã gỡ (mục 3.4).
 
-Sau khi mở lại, người vận hành lọc trang Kiểm toán từ giờ sao lưu theo sáu hành động:
+Sau khi mở lại, người vận hành lọc trang Kiểm toán từ giờ sao lưu theo bảy hành động, làm dòng đầu trước khi cho ai đăng ký lại:
 
 | Hành động | Làm lại |
 | --- | --- |
+| `enrollment_token.revoke` | Thu hồi lại token. Token lộ đã bị thu hồi sau lúc sao lưu thì nay lại dùng được, và Máy vừa huỷ đăng ký thì không cần ai duyệt |
 | `agent.unenroll` | Huỷ đăng ký lại |
 | `certificates.emergency_revoke` | Thu hồi lại |
 | `agent.uninstall` | Máy gỡ quá 72 giờ trước lúc mở lại thì huỷ đăng ký bằng tay |
@@ -775,7 +781,7 @@ Database lùi khi dịch vụ **vẫn chạy** là trái quy trình ở ADR 0011
 
 ## 12. Cấu hình, số đo, triển khai
 
-**Cấu hình.** Không có biến môi trường mới. Hằng số có tên trong mã: hạn mã 1 giờ–7 ngày, dung sai 5 phút, sai 5 lần, khoá 15 phút, chờ báo gỡ 30 giây, 5 phút cho Agent server không nhận ra, giao lại bí mật sau 1 giờ, báo lại `STORED` mỗi 60 giây tối đa 5 lần, lý do 500 ký tự.
+**Cấu hình.** Không có biến môi trường mới. Hằng số có tên trong mã: hạn mã 1 giờ–7 ngày, dung sai 5 phút, sai 5 lần, khoá 15 phút, chờ báo gỡ 30 giây, 5 phút cho Agent server không nhận ra, giao lại bí mật sau 1 giờ, báo lại trạng thái bí mật mỗi 60 giây tối đa 5 lần, 4 bí mật trên một Agent, 10 phút nối lại thì tắt cảnh báo sau khôi phục, lý do 500 ký tự.
 
 | Số đo của Agent Management | Ý nghĩa | Cần chú ý khi |
 | --- | --- | --- |
@@ -836,9 +842,11 @@ Hai seam của spec: biên lab, và biên phiên Agent với PostgreSQL, Redpand
 | Phiên | Thu hồi khẩn cấp, duyệt cài lại khi có bí mật đang chờ | Trang không còn ghi đang chờ |
 | Phiên | Bỏ thông báo cấp lại, ngay sau khi phiên vừa nhận bí mật đầu tiên | Agent nhận trong 90 giây |
 | Phiên | Agent cuối Phase 3 đăng ký mới qua Gateway mới rồi gửi telemetry; Agent cũ khi có bí mật thay thế | Không nhận frame lạ nào, gửi sự kiện như thường |
-| Phiên | Đường bí mật lỗi lúc mở phiên (`DEFERRED`), rồi cấp lại giữa phiên | Agent báo đã lưu, phiên không bị đóng |
+| Phiên | Đường bí mật lỗi lúc mở phiên (`DEFERRED`) rồi cấp lại giữa phiên; lỗi ở lần giao giữa phiên; Agent còn nợ báo cáo từ phiên trước | Agent báo đã lưu, phiên không bị đóng; phiên `DEFERRED` tự hỏi lại trong 90 giây |
+| Phiên | Mất `ACKNOWLEDGED`, cấp lại lần nữa, cắt mạng trước khi báo `STORED`, rồi huỷ đăng ký | Mã lấy ra vẫn gỡ được |
+| Unit, ngẫu nhiên | Bước cấp lại với tin mất, lặp, tới trễ, cấp lại chồng nhau, khôi phục bản cũ và bản mới | Ngoài lúc trang đang cảnh báo sau khôi phục, bí mật server dùng luôn nằm trong những cái Agent giữ |
 | Phiên | Cấp lại, lấy mã trong lúc chờ, cấp lại lần nữa, gỡ bằng mã đó | Mức Cao |
-| Phiên | Khôi phục về bản cũ, cấp lại, rồi khôi phục về bản mới hơn | Agent báo mất, trang hiện Cần xử lý; không lấy ra được mã sai mà không cảnh báo |
+| Phiên | Khôi phục về bản cũ, cấp lại, rồi khôi phục về bản mới hơn; token đã thu hồi sau lúc sao lưu | Agent báo mất, trang hiện Cần xử lý; không lấy ra được mã sai mà không cảnh báo; token được nêu ở bước làm lại |
 | Phiên | Gỡ bằng mã còn hạn; hết hạn 4 và 6 phút; mã server không biết; mã cũ khi có mã khác còn hạn; mã cấp trước lần Cấp lại, và mã cấp trong lúc chờ (Đ7) | Thấp; Thấp và Cao; Cao; Cao; Cao và Thấp |
 | Phiên | Gỡ khi Máy có lệnh quét và lệnh khôi phục Chờ gửi | Lệnh Đã huỷ kèm lý do mới, đủ dòng kiểm toán, consumer không đứng |
 | Phiên | Giữ `CommitUplink` lại tới khi consumer áp xong tin gỡ | Agent vẫn gỡ, không nằm lại ở trạng thái đã dọn |
@@ -860,7 +868,7 @@ Hai seam của spec: biên lab, và biên phiên Agent với PostgreSQL, Redpand
 - [06.1](01-giao-tiep-agent-server.md), [06.4](04-luoc-do-su-kien.md): khối Protobuf, bảng lý do đóng phiên, bảng ánh xạ, việc mở 5 của 06.4. Đổi cùng mã.
 - [06.19](19-alert-management.md) mục 3.2: bốn loại cảnh báo.
 - [06.23](23-danh-tinh-va-quan-tri.md): mục 1.2 chốt tên hai quyền, mục 3 thêm ba tuyến, mục 4 thêm đường áp tin gỡ (Đ12), OpenAPI nháp.
-- [LLD 9.3](09-03-gui-xuong-agent.md): mục 4.3 (khoá Máy đứng trước bản cài), 5.4 (hai lý do mới), 10.3 (`agent_restore_mark` và sáu hành động phải xem lại).
+- [LLD 9.3](09-03-gui-xuong-agent.md): mục 4.3 (khoá Máy đứng trước bản cài), 5.4 (hai lý do mới), 10.3 (`agent_restore_mark` và bảy hành động phải xem lại).
 - [ADR 0016](../adr/0016-ma-go-tu-mang-gio-het-han.md): dẫn tới mục 4.1. [Kế hoạch](../04-ke-hoach-trien-khai-backend-va-console.md): cột "Ghi ở" của Q7, Q23, Q24, Q25.
 - `GLOSSARY.md`: **Bí mật mã gỡ** thêm "cấp lại".
 - `CODING_STANDARDS.md`: ngoại lệ thứ bảy thêm tin gỡ vào việc của consumer `agent.scan`, và lỗi kiểm toán không được giữ partition (Đ12).
@@ -898,12 +906,13 @@ Bước 2 và 3 đều cần bước 1 và làm song song được. Bước 4 v�
 - **Đối chiếu mã** (mục 5.3): đúng 5 phút là `valid`, quá một mili giây là `expired`; mã của bản cài khác và tin không có giờ là `unknown`. Dấu khôi phục ở đúng mốc sớm nhất cho `unverified`, sớm hơn một giây thì `unknown`; mã hết hạn vẫn là `expired` khi có dấu.
 - **Tranh chấp:** 12 luồng trong 8 giây trên 6 Máy, hơn 3.000 giao dịch mỗi lượt, gồm huỷ, áp tin gỡ, đăng ký, xin duyệt, thu hồi và tạo lệnh, dùng đúng hàm thu hồi và kết thúc lệnh đang có. Không deadlock, không Máy nào có hai Agent hiện hành, không yêu cầu nào treo, không bản cài kết thúc nào còn chứng chỉ hay lệnh mở.
 - **Cấp lại bí mật** (mục 6.2 bước 5): báo phiên bản cũ hoặc báo lặp không đổi gì; báo đúng thì bí mật mới thay cũ và dấu báo mất được xoá.
+- **Bước cấp lại** (mục 6), mô phỏng ngẫu nhiên với tin mất, lặp, tới trễ, đứt mạng, đầy đĩa, cấp lại chồng nhau, huỷ đăng ký, khôi phục bản sao cũ rồi bản sao mới: 340.000 chuỗi, 1,1 triệu lần cấp lại. Không lần nào server dùng một bí mật Agent không giữ, trừ lúc trang đang cảnh báo sau khôi phục hoặc Agent đã báo mất. Cùng bài đó bắt được ba quy tắc sai: Agent xoá bí mật cũ ngay khi lưu cái mới; Agent thay cái đang chờ; server chỉ cộng 1 vào số phiên bản.
 - **Danh sách đã kết thúc** (mục 7): 150 Máy ngẫu nhiên, có bản cài trùng giờ đăng ký, khớp với kết quả tính riêng.
 - **Người thực hiện là Agent:** thêm dòng kiểm toán có người thực hiện là Agent mà thiếu `agent_id` thì PostgreSQL trả `23514`. Vì vậy mục 5.2 bước 6 nêu rõ trường này.
 - **Protobuf** ghép vào bản chép của `proto/`, gồm cả các trường ở mục 8.1 và 8.2: buf `lint`, `build` và `breaking` đạt.
 - **VRL**: nhánh mới của `event-normalize-scan.vrl` viết thử trên bản chép, `vector test` bằng Vector 0.54.0 đạt với một ca mới và mọi ca đang có. Lớp OCSF 6002 đã đối chiếu với từ điển v1.4.0.
 - **Lùi bản:** mã hiện tại (cuối Đợt 3) chạy trên lược đồ đã có `00027`: 134 bài tích hợp về đăng ký, duyệt, thu hồi, bí mật mã gỡ, lệnh, tệp cách ly, chuyển Máy và danh sách Máy đều đạt. Một bài phải chạy lại vì dịch vụ chưa kịp mở cổng khi máy đang bận; chạy riêng ba lần đều đạt.
 
-**Review độc lập** hai vòng, đối chiếu với mã. Vòng một: 3 lỗi nặng, 11 vừa, 10 nhẹ. Vòng hai kiểm lại các chỗ sửa và thêm 1 nặng, 5 vừa, 9 nhẹ. Tất cả đã sửa trong bản này. Bốn lỗi nặng: `UNENROLLED` hôm nay tới cả Agent chưa kết thúc (nay là Đ10); tin gỡ làm mất `Ack` của chính nó (mục 5.1 bước 2); kiểm toán lỗi giữ cả partition (nay là Đ12); Gateway mới gửi tin lạ cho Agent bản cũ (mục 6.2 bước 6). Ca kiểm của từng điểm nằm ở mục 13.
+**Review độc lập** hai vòng, đối chiếu với mã. Vòng một: 3 lỗi nặng, 11 vừa, 10 nhẹ. Vòng hai kiểm lại các chỗ sửa và thêm 1 nặng, 5 vừa, 9 nhẹ. Vòng ba chỉ kiểm phần sửa cuối: không còn lỗi nặng, 3 vừa, 5 nhẹ. Tất cả đã sửa trong bản này; phần sửa sau vòng ba chưa có ai review lại, mới kiểm bằng mô phỏng và các bài SQL ở trên. Bốn lỗi nặng: `UNENROLLED` hôm nay tới cả Agent chưa kết thúc (nay là Đ10); tin gỡ làm mất `Ack` của chính nó (mục 5.1 bước 2); kiểm toán lỗi giữ cả partition (nay là Đ12); Gateway mới gửi tin lạ cho Agent bản cũ (mục 6.2 bước 6). Ca kiểm của từng điểm nằm ở mục 13.
 
 **Chưa chạy**, vì chưa có mã: bước dọn và bước gỡ của Agent, bước khoá sau 5 lần sai, bảng ở mục 6.1, `NOT_RECOGNIZED`, ba hộp thoại. EDR Agent thật (việc mở 2, 3).
