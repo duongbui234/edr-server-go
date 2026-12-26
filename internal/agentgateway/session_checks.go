@@ -290,16 +290,20 @@ func checkCloseReason(standing am.SessionStanding) (uplink.CloseReason, bool) {
 	}
 }
 
+// sessionCheckClosed: phiên phải đóng vì chứng chỉ vào danh sách thu hồi, vì lần
+// đối chiếu nói nó hết hiệu lực, hoặc vì Agent Management nói vậy khi hỏi bí mật mã gỡ.
+// Giá trị là lý do endSession gửi cho Agent.
 type sessionCheckClosed uplink.CloseReason
 
 func (sessionCheckClosed) Error() string { return "phiên Agent đã hết hiệu lực" }
 
 // pendingSessionClose đọc tín hiệu của đúng stream trước khi ghi HelloResult,
-// ưu tiên bằng chứng chứng chỉ đã thu hồi từ danh sách trong bộ nhớ.
-func pendingSessionClose(revoked <-chan struct{}, checked <-chan uplink.CloseReason) error {
+// ưu tiên bằng chứng chứng chỉ đã thu hồi từ danh sách trong bộ nhớ. Trả
+// sessionCheckClosed mang lý do đóng, hoặc nil khi chưa có tín hiệu nào.
+func pendingSessionClose(revoked, checked <-chan uplink.CloseReason) error {
 	select {
-	case <-revoked:
-		return errCertRevoked
+	case reason := <-revoked:
+		return sessionCheckClosed(reason)
 	default:
 	}
 	select {

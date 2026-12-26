@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
 	"google.golang.org/grpc"
 
 	amv1 "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 	"github.com/duongbui234/edr-server-go/internal/contract/agentmanagementcontract"
 )
 
@@ -77,8 +79,9 @@ type RevocationList struct {
 
 	// mu giữ các trường dưới: Run ghi, handler của các kết nối đọc.
 	mu sync.Mutex
-	// serials: số sê-ri (hex thường, như Agent Management lưu) đã thu hồi.
-	serials map[string]struct{}
+	// serials: số sê-ri (hex thường, như Agent Management lưu) đã thu hồi, kèm
+	// lý do đóng phiên của nó (revokedCloseReason).
+	serials map[string]uplinkv1.CloseReason
 	// lastSeq: revocation_seq lớn nhất đã nạp; lần hỏi sau bắt đầu từ đây.
 	lastSeq int64
 	// loaded: đã nạp toàn bộ ít nhất một lần. Trước đó /readyz trả 503 và
@@ -87,9 +90,9 @@ type RevocationList struct {
 	// refreshedAt: lúc làm mới thành công gần nhất; cũ hơn MaxStaleness thì
 	// tra cứu trả certUnknown.
 	refreshedAt time.Time
-	// watchers: kênh của các phiên đang mở, theo số sê-ri. Kênh bị đóng khi
-	// số sê-ri đó vào danh sách, để phiên gửi SessionClosed CERT_REVOKED.
-	watchers map[string]map[chan struct{}]struct{}
+	// watchers: kênh của các phiên đang mở, theo số sê-ri. Khi số sê-ri đó vào
+	// danh sách, mỗi kênh nhận đúng một lý do đóng để phiên gửi SessionClosed.
+	watchers map[string]map[chan uplinkv1.CloseReason]struct{}
 }
 
 // NewRevocationList tạo danh sách thu hồi rỗng, chưa nạp. Phía gọi chạy Run
@@ -105,8 +108,8 @@ func NewRevocationList(conn grpc.ClientConnInterface, opts RevocationOptions) *R
 		am:              amv1.NewAgentManagementServiceClient(conn),
 		opts:            opts,
 		refreshRequests: make(chan struct{}, 1),
-		serials:         map[string]struct{}{},
-		watchers:        map[string]map[chan struct{}]struct{}{},
+		serials:         map[string]uplinkv1.CloseReason{},
+		watchers:        map[string]map[chan uplinkv1.CloseReason]struct{}{},
 	}
 }
 
@@ -191,7 +194,7 @@ func (l *RevocationList) refresh(ctx context.Context, full bool) error {
 	if full {
 		after = 0
 	}
-	fetched := map[string]struct{}{}
+	fetched := map[string]uplinkv1.CloseReason{}
 	for {
 		callCtx, cancel := context.WithTimeout(ctx, l.opts.CallTimeout)
 		page, err := l.am.ListRevokedCertificates(callCtx, &amv1.ListRevokedCertificatesRequest{AfterSeq: after, PageSize: l.opts.PageSize})
@@ -200,7 +203,7 @@ func (l *RevocationList) refresh(ctx context.Context, full bool) error {
 			return fmt.Errorf("ListRevokedCertificates(after_seq=%d): %w", after, err)
 		}
 		for _, c := range page.GetCertificates() {
-			fetched[c.GetSerialHex()] = struct{}{}
+			fetched[c.GetSerialHex()] = revokedCloseReason(c.GetAgentEnded())
 		}
 		after = page.GetLastSeq()
 		if !page.GetHasMore() {
@@ -212,7 +215,9 @@ func (l *RevocationList) refresh(ctx context.Context, full bool) error {
 	defer l.mu.Unlock()
 	if full {
 		// Thay cả tập: danh sách thu hồi chỉ thêm, không bớt, nên tập mới
-		// chứa tập cũ trừ khi Agent Management mất dữ liệu.
+		// chứa tập cũ trừ khi Agent Management mất dữ liệu. Lý do đóng thì có
+		// thể đổi: huỷ đăng ký sau khi thu hồi khẩn cấp không sinh dòng mới,
+		// chỉ lần nạp lại này mới thấy (LLD 9.7 mục 8.2).
 		for serial := range l.serials {
 			if _, ok := fetched[serial]; !ok {
 				l.opts.Log.WarnContext(ctx, "chứng chỉ đã thu hồi không còn trong danh sách của Agent Management", "serial", serial)
@@ -220,9 +225,7 @@ func (l *RevocationList) refresh(ctx context.Context, full bool) error {
 		}
 		l.serials = fetched
 	} else {
-		for serial := range fetched {
-			l.serials[serial] = struct{}{}
-		}
+		maps.Copy(l.serials, fetched)
 	}
 	l.lastSeq = max(l.lastSeq, after)
 	l.refreshedAt = time.Now()
@@ -231,9 +234,9 @@ func (l *RevocationList) refresh(ctx context.Context, full bool) error {
 		l.opts.Log.InfoContext(ctx, "đã nạp danh sách thu hồi", "count", len(l.serials), "last_seq", l.lastSeq)
 	}
 	// Báo cho các phiên đang mở của chứng chỉ vừa vào danh sách.
-	for serial := range fetched {
+	for serial, reason := range fetched {
 		for ch := range l.watchers[serial] {
-			close(ch)
+			ch <- reason // Không chờ: kênh có một chỗ và chỉ nhận đúng một lần, vì bị bỏ khỏi sổ ngay dưới.
 		}
 		delete(l.watchers, serial)
 	}
@@ -261,30 +264,60 @@ func (l *RevocationList) standing(leaf *x509.Certificate) certStanding {
 	return certValid
 }
 
+// closeReason cho biết phải đóng phiên của một chứng chỉ bằng lý do nào. Chỉ phiên
+// gọi hàm này: tải gói và Enroll không phân biệt vì sao chứng chỉ bị thu hồi nên
+// dùng standing.
+//
+// Tham số:
+//   - leaf: chứng chỉ đã xác minh của kết nối.
+//
+// Trả UNENROLLED hoặc CERT_REVOKED khi chứng chỉ có trong danh sách; UNSPECIFIED khi
+// không có, kể cả khi danh sách chưa nạp: phiên đi tiếp và OpenSession tự kiểm.
+func (l *RevocationList) closeReason(leaf *x509.Certificate) uplinkv1.CloseReason {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.serials[certSerialHex(leaf)] // Không có thì ra giá trị 0, đúng là UNSPECIFIED.
+}
+
+// revokedCloseReason đổi RevokedCertificate.agent_ended thành lý do đóng phiên (LLD
+// 9.7 mục 3.3).
+//
+// Tham số:
+//   - ended: bản cài đã kết thúc (huỷ đăng ký, gỡ, bị thay), do Agent Management tính.
+//
+// Trả UNENROLLED khi bản cài đã kết thúc; CERT_REVOKED khi nó vẫn là Agent hiện hành
+// mà chứng chỉ bị thu hồi khẩn cấp.
+func revokedCloseReason(ended bool) uplinkv1.CloseReason {
+	if ended {
+		return uplinkv1.CloseReason_CLOSE_REASON_UNENROLLED
+	}
+	return uplinkv1.CloseReason_CLOSE_REASON_CERT_REVOKED
+}
+
 // watch đăng ký một phiên đang mở để được báo khi chứng chỉ của nó bị thu hồi.
 //
 // Tham số:
 //   - leaf: chứng chỉ của phiên.
 //
-// Trả kênh bị đóng khi chứng chỉ vào danh sách thu hồi (đóng ngay nếu đã
-// có), và hàm huỷ đăng ký phiên gọi khi kết thúc.
-func (l *RevocationList) watch(leaf *x509.Certificate) (<-chan struct{}, func()) {
+// Trả kênh nhận đúng một lý do đóng phiên khi chứng chỉ vào danh sách thu hồi (có
+// sẵn ngay nếu đã ở trong đó), và hàm huỷ đăng ký phiên gọi khi kết thúc.
+func (l *RevocationList) watch(leaf *x509.Certificate) (<-chan uplinkv1.CloseReason, func()) {
 	serial := certSerialHex(leaf)
-	ch := make(chan struct{})
+	ch := make(chan uplinkv1.CloseReason, 1) // Một chỗ, để refresh báo mà không phải chờ phiên đọc.
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, revoked := l.serials[serial]; revoked {
-		close(ch)
+	if reason, revoked := l.serials[serial]; revoked {
+		ch <- reason
 		return ch, func() {}
 	}
 	if l.watchers[serial] == nil {
-		l.watchers[serial] = map[chan struct{}]struct{}{}
+		l.watchers[serial] = map[chan uplinkv1.CloseReason]struct{}{}
 	}
 	l.watchers[serial][ch] = struct{}{}
 	return ch, func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		// Kênh đã bị refresh đóng và xoá thì không còn trong map: delete
+		// Kênh đã được refresh báo và xoá thì không còn trong map: delete
 		// trên khoá không có là không làm gì.
 		delete(l.watchers[serial], ch)
 		if len(l.watchers[serial]) == 0 {
