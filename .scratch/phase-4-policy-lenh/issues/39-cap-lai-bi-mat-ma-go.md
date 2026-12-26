@@ -4,11 +4,11 @@
 
 **Blocked by:** [37 · Lấy mã gỡ, gỡ khi không có mạng](37-lay-ma-go-va-go-khi-khong-co-mang.md)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Máy đang tắt thì yêu cầu cấp lại chờ tới khi Máy nối vào.
-- [ ] Trước khi Agent xác nhận, không lấy được mã theo bí mật mới, vẫn lấy được theo bí mật cũ (LLD 9.7 Đ6), và Console nói đang chờ Agent. Mã cấp trước lúc bấm Cấp lại là đã bị huỷ: dùng nó thì mức Cao.
-- [ ] Sau khi Agent xác nhận, mã cũ còn hạn không dùng được ở Agent đó nữa, và Console nói trước điều này.
-- [ ] Mất kết nối giữa lúc giao và xác nhận: Agent và server không lệch nhau về bí mật đang dùng.
-- [ ] Agent đã huỷ đăng ký hoặc bị thu hồi thì không cấp lại được, kèm lý do.
-- [ ] Có bản ghi kiểm toán. Bí mật không vào log.
+- [x] Máy đang tắt thì yêu cầu cấp lại chờ tới khi Máy nối vào.
+- [x] Trước khi Agent xác nhận, không lấy được mã theo bí mật mới, vẫn lấy được theo bí mật cũ (LLD 9.7 Đ6), và Console nói đang chờ Agent. Mã cấp trước lúc bấm Cấp lại là đã bị huỷ: dùng nó thì mức Cao.
+- [x] Sau khi Agent xác nhận, mã cũ còn hạn không dùng được ở Agent đó nữa, và Console nói trước điều này.
+- [x] Mất kết nối giữa lúc giao và xác nhận: Agent và server không lệch nhau về bí mật đang dùng.
+- [x] Agent đã huỷ đăng ký hoặc bị thu hồi thì không cấp lại được, kèm lý do.
+- [x] Có bản ghi kiểm toán. Bí mật không vào log.

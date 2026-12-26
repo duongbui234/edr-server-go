@@ -1143,6 +1143,11 @@ if [[ "$("${compose[@]}" exec -T identity-access /app/edr-identity-access admin 
   check "KT-30 không còn Agent nào trên đĩa" test "$(sim_files "$life_group-KT-30" uninstall </dev/null || true)" = not-installed
   check "KT-30 rời danh sách Máy, có trong Đã kết thúc" eventually 10 machine_listed "$scrap_machine" ended
   check "danh sách mặc định không còn KT-30" machine_unlisted "$scrap_machine"
+  # Tin gỡ đi hết đường sự kiện (Event normalize, ClickHouse, Event Search), và sự kiện của Máy đã gỡ vẫn tra được.
+  scrap_events() {
+    console_curl -b "$jar" "$console_base/api/v1/events?agent_id=$scrap_agent&time_basis=received&limit=50" | jq -e 'any(.items[]; .class_uid == 6002)' >/dev/null
+  }
+  check "tra được tin gỡ của KT-30 trên trang Sự kiện" eventually 60 scrap_events
   check "gỡ bằng mã còn hạn là một cảnh báo mức Thấp" eventually 60 life_alerts_are "$scrap_agent" "Agent đã gỡ bằng mã:2:1"
 
   check "KT-12 đã lưu bí mật" eventually 60 installation_is "$jar" "$leave_machine" "$leave_agent" '.uninstall.code_availability == "available"'
