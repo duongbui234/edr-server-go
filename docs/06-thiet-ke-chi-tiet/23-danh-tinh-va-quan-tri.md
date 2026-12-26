@@ -88,6 +88,8 @@
 
 **Thay đổi 24/12/2026** Theo [LLD 17](17-ioc.md) đã duyệt (người dùng, 24/12/2026, Q37). (1) Hai hành động `ioc.read` và `ioc.write`. (2) Tám tuyến `/ioc`. Sửa theo: mục 1.2, 3. Chưa sửa theo: không có.
 
+**Thay đổi 25/12/2026** Theo vòng hỏi Phase 4 (người dùng, 25/12/2026, Q8). (1) Bảng quyền thêm mười dòng của Phase 4. Sửa theo: mục 1.2. Chưa sửa theo: mục 3 (tuyến và RPC), sửa cùng LLD và mã của từng đợt.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
@@ -155,6 +157,18 @@ Cột vai trò áp dụng cho phiên đầy đủ. Phiên hạn chế do mật k
 | Phase 3 · Nhập, thu hồi, loại trừ IoC, xoá danh sách | `ioc.write` | Có | Có | Không |
 | Phase 3 · Xem, tìm bản ghi kiểm toán | `audit.read` | Có | Không | Không |
 | Phase 3 · Xuất bản ghi kiểm toán | `audit.export` | Có | Không | Không |
+| Phase 4 · Xem lệnh và kết quả | `commands.read` | Có | Có | Có |
+| Phase 4 · Ra lệnh quét, huỷ lệnh Agent chưa nhận | `commands.write` | Có | Có | Không |
+| Phase 4 · Xem policy, lịch sử phiên bản, tình trạng áp dụng | `policies.read` | Có | Có | Có |
+| Phase 4 · Sửa policy, khoá mục, quay về bản cũ | `policies.write` | Có | Không | Không |
+| Phase 4 · Đổi tên, dời, xoá nhóm | `groups.write` | Có | Không | Không |
+| Phase 4 · Chuyển Máy sang nhóm khác | `machines.move` | Có | Không | Không |
+| Phase 4 · Xem tệp cách ly, ngoại lệ tệp | `quarantine.read` | Có | Có | Có |
+| Phase 4 · Khôi phục tệp cách ly, gỡ ngoại lệ tệp | `quarantine.write` | Có | Có | Không |
+| Phase 4 · Huỷ đăng ký | `agents.unenroll` | Có | Không | Không |
+| Phase 4 · Lấy mã gỡ, cấp lại bí mật mã gỡ | `uninstall_codes.write` | Có | Không | Không |
+
+Cột vai trò của các dòng Phase 4 **đã chốt** (người dùng, 25/12/2026, Q8 Phase 4). Tên hành động là đề xuất của người viết, chưa chốt, xem lại ở LLD của từng đợt.
 
 Tên hành động Phase 2 là đề xuất cho hợp đồng. Quyền đọc chỉ có hiệu lực trong phạm vi nhóm được cấp. Tài khoản vận hành DLQ là danh tính riêng trên bus theo [06.4 mục 1](04-luoc-do-su-kien.md).
 

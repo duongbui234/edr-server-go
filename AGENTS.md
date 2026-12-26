@@ -74,13 +74,17 @@ The `edr-vector` image copies a patched Vector binary from the package `ghcr.io/
 
 Khi người dùng yêu cầu giải thích một đoạn code, một hàm hay cả một luồng, giảng theo `docs/agents/code-walkthrough.md`.
 
+## Viết LLD
+
+Trước khi viết, sửa hay review một LLD trong `docs/06-thiet-ke-chi-tiet/`, đọc `docs/agents/lld-guide.md`: các bước tới lúc người dùng duyệt, khuôn các mục và câu hỏi soát lỗi.
+
 ## Hoàn thành một phase
 
 Trước khi báo hoàn thành một phase, tạo hoặc cập nhật bản tóm tắt và hướng dẫn đọc `docs/phase/NN-ten-phase.md` và thêm liên kết vào `README.md`, theo `docs/agents/phase-guide.md`.
 
 ## Commits and Pull Requests
 
-Work is trunk-based: one ticket per branch and PR, merged to `main` when CI is green. Phase 3 groups its tickets by batch ("đợt") instead: each ticket branch merges into the integration branch `phase3/dot-N` once `make check-fast` and the tests of the area it touches pass, without waiting for CI. CI runs in the background on that branch's draft PR, and the owner reviews the PR at the end of the batch before it merges to `main`. Prefer a short commit subject that names the affected document and change, such as `Clarify agent enrollment`. In a pull request, list the affected sections, link the related issue or decision when available, and include screenshots for visual changes.
+Work is trunk-based: one ticket per branch and PR, merged to `main` when CI is green. Phases 3 and 4 group their tickets by batch ("đợt") instead: each ticket branch merges into the integration branch `phase<P>/dot-N` once `make check-fast` and the tests of the area it touches pass, without waiting for CI. CI runs in the background on that branch's draft PR, and the owner reviews the PR at the end of the batch before it merges to `main`. Prefer a short commit subject that names the affected document and change, such as `Clarify agent enrollment`. In a pull request, list the affected sections, link the related issue or decision when available, and include screenshots for visual changes.
 
 ## Agent skills
 

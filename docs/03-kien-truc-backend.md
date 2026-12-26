@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.6 |
-| Ngày | 24/12/2026 |
-| Dựa trên | Mã trên `main`, [ADR 0001–0014](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
+| Phiên bản | 1.8 |
+| Ngày | 25/12/2026 |
+| Dựa trên | Mã trên `main`, [ADR 0001–0016](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
 EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm dấu hiệu tấn công và đưa cảnh báo cho người trực SOC. Trang này cho biết hệ thống gồm những khối nào, dữ liệu đi qua chúng ra sao và vì sao chia như vậy. Chi tiết từng phần nằm ở LLD được dẫn trong mỗi mục.
 
@@ -26,6 +26,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 24/12/2026 (v1.6).** Theo [LLD 17](06-thiet-ke-chi-tiet/17-ioc.md) đã duyệt (người dùng, 24/12/2026). (1) Danh sách IoC đặt ở PostgreSQL của Detection engine và đi kèm câu truy vấn; Detection engine vẫn chỉ đọc kho. (2) Phase 3 nhập tệp CSV; nhập lại cùng tên thì thay trọn danh sách trong một giao dịch, không giữ phiên bản cũ. Sửa theo: mục 9.10 bước 10, 9.11, 18, việc mở 11 và 17. Chưa sửa theo: dòng Hiện trạng của mục 9.11, sửa theo từng ticket của Đợt 6.
 
 **Thay đổi 25/12/2026 (v1.7).** Nghiệm thu Đợt 6 và đóng [Phase 3](../.scratch/phase-3-phat-hien/spec.md) (ticket 44; người dùng, 24/12/2026: duyệt [LLD 17](06-thiet-ke-chi-tiet/17-ioc.md), code từ ticket 38). (1) Các dòng còn ghi việc của Phase 3 là đang làm được sửa theo mã. Sửa theo: mục 1.2, 8.1, dòng Hiện trạng của mục 9.4, 9.10, 9.11, 9.12, và mục 11.4, 11.5, 13. Không sơ đồ nào có khung nét đứt thành thật. Chưa sửa theo: không có; việc này đóng phần "Chưa sửa theo" của v1.6.
+
+**Thay đổi 25/12/2026 (v1.8).** Theo vòng hỏi Phase 4 (người dùng, 25/12/2026; bảng Q1–Q33 ở [kế hoạch](04-ke-hoach-trien-khai-backend-va-console.md#quyết-định-của-phase-4)). (1) Huỷ đăng ký có hiệu lực ngay ở server, bỏ lệnh `UNENROLL` ([ADR 0015](adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md)); bước 1–3 của mục 9.7 đổi nội dung, giữ số. (2) Mã gỡ tự mang giờ hết hạn ([ADR 0016](adr/0016-ma-go-tu-mang-gio-het-han.md)). (3) Lệnh gồm quét và khôi phục tệp cách ly; khôi phục kèm ngoại lệ tệp. (4) Policy có ba mục, gắn vào cây nhóm. (5) Agent gửi bản kê tệp cách ly. Sửa theo: mục 1.3, 9.3 bước 10, 9.4 bước 1 và 5, 9.7, 9.12 bước 6, 11.3, 11.5, sơ đồ vòng đời. Chưa sửa theo: các dòng Hiện trạng và khung nét đứt, sửa khi mã xong; mục 18, sửa khi có LLD.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 
@@ -49,7 +51,7 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 - **Agent Windows.** Repo chỉ có Agent giả lập `edr-agent-sim`. Nó nói chuyện với server qua đúng hợp đồng công khai, nên server không biết mình đang gặp bản giả lập.
 - **Nhiều máy chủ, tự chuyển khi hỏng.** Bản này chạy trên một máy (mục 10). Thiết kế giữ đường mở rộng (mục 14).
 - **Server tự chặn tấn công.** Phát hiện phía server chỉ sinh cảnh báo. Người trực quyết định ra lệnh.
-- **Tương quan nhiều Máy, SOAR, cô lập máy từ xa.**
+- **Tương quan nhiều Máy, SOAR, cô lập máy từ xa, diệt tiến trình từ xa.**
 
 ## 2. Mục tiêu và giới hạn
 
@@ -219,7 +221,7 @@ Agent giữ một kết nối gRPC hai chiều. Sự kiện đi lên và thông 
 | 7 | Mọi Agent Gateway | Đọc mọi thông báo, bỏ qua Agent mình không giữ. |
 | 8 | Agent Gateway ↔ Agent Management | Hỏi lại đúng cặp Agent và phiên, lấy nội dung mới nhất rồi đẩy xuống. Mỗi 60 giây đối chiếu lại toàn bộ phiên đang giữ, phòng khi mất thông báo. |
 | 9 | Agent → Agent Gateway | Báo `Ack`, `Status` hoặc `CommandResult`. |
-| 10 | Agent Management | Lệnh cho Agent đang tắt máy thì chờ tới hạn. Quá hạn thì không chạy nữa. |
+| 10 | Agent Management | Lệnh cho Agent đang tắt máy thì chờ tới hạn, mặc định 24 giờ theo giờ server. Quá hạn thì không gửi nữa. Agent ghi mã lệnh xuống đĩa trước khi chạy, nên nhận lại cùng lệnh thì không chạy lần hai. |
 | 11 | Agent Gateway → `agent.status` | Ghi lúc nối, lúc ngắt và một bản gộp mỗi 60 giây. |
 | 12 | Agent Management | Ngắt hợp lệ thì "mất kết nối" ngay. Im lặng 180 giây cũng vậy. Quá 30 ngày thì "mất liên lạc lâu" (9.7). |
 
@@ -237,11 +239,11 @@ Agent tự quét và cách ly, không chờ server. Server nhận kết quả đ
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 1 | Agent | Gửi `ScanResult`: báo cáo lần quét, sự kiện cách ly hoặc khôi phục, sự kiện Agent bị can thiệp. |
+| 1 | Agent | Gửi `ScanResult`: báo cáo lần quét, sự kiện cách ly hoặc khôi phục, sự kiện Agent bị can thiệp. Khi khởi động và mỗi ngày, gửi thêm bản kê đầy đủ các tệp đang cách ly. |
 | 2 | Agent Gateway | Ghi `agent.scan`, cùng quy tắc giữ chỗ, mốc và `Ack` như 9.1. |
 | 3 | Event normalize, Event sink | Đổi sang OCSF, lưu ClickHouse 90 ngày làm lịch sử bảo vệ. |
 | 4 | Detection engine | Có sự kiện can thiệp Agent thì sinh cảnh báo mức cao (9.10). |
-| 5 | Agent Management | Đọc `agent.scan` bằng consumer group riêng để giữ **trạng thái hiện tại**: lần quét gần nhất, tệp đang cách ly. Bỏ trùng theo `event_id`, vì bus có thể giao lại. |
+| 5 | Agent Management | Đọc `agent.scan` bằng consumer group riêng để giữ **trạng thái hiện tại**: lần quét gần nhất, tệp đang cách ly. Bỏ trùng theo `event_id`, vì bus có thể giao lại. Bản kê thay trọn danh sách, nên mất một sự kiện thì danh sách chỉ sai tới bản kê kế tiếp. |
 | 6 | Console | Trạng thái hiện tại lấy từ Agent Management, lịch sử lấy từ Event Search. |
 
 ### 9.5 Nâng cấp Agent
@@ -281,7 +283,7 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 ### 9.7 Vòng đời Agent
 
-**Hiện trạng:** đã có bước 4, 8, 9, 10 và phần cấp bí mật của bước 5. Huỷ đăng ký bằng lệnh và gỡ bằng mã ở Phase 4.
+**Hiện trạng:** đã có bước 4, 8, 9, 10 và phần cấp bí mật của bước 5. Huỷ đăng ký và gỡ bằng mã ở Phase 4.
 
 ![Các trạng thái của Agent: hoạt động, mất liên lạc lâu, đã thay thế, đã huỷ đăng ký, đã gỡ](images/kien-truc/06-vong-doi.svg)
 
@@ -289,18 +291,18 @@ Server luôn nâng cấp trước Agent, để server mới hiểu cả Agent c�
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 1 | Quản trị viên → Agent Management | Tạo lệnh `UNENROLL`. |
-| 2 | Agent | Trả kết quả, xoá chứng chỉ và khoá, thôi nối lại. Phần bảo vệ tại máy vẫn chạy. |
-| 3 | Agent Management | Chuyển sang "đã huỷ đăng ký", thu hồi chứng chỉ, ghi cảnh báo. |
-| 4 | Quản trị viên → Agent Management | Trường hợp khẩn cấp thì thu hồi chứng chỉ ngay, bắt buộc ghi lý do. Agent bị thu hồi xử lý như nhận lệnh huỷ đăng ký. Kiểm toán ghi cùng giao dịch; kiểm toán đang hỏng thì vẫn thu hồi được nhưng phải có bằng chứng dự phòng ([06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md)). |
+| 1 | Quản trị viên → Agent Management | Bấm huỷ đăng ký, bắt buộc ghi lý do. Máy online hay offline đều như nhau. |
+| 2 | Agent Management | Trong một giao dịch: chuyển sang "đã huỷ đăng ký", thu hồi chứng chỉ, huỷ các lệnh đang chờ, ghi kiểm toán và cảnh báo. Gateway đóng phiên theo bước 8. |
+| 3 | Agent | Nhận lý do đóng phiên, hoặc nhận ở lần nối lại nếu đang offline. Xoá chứng chỉ và khoá, thôi nối lại, nhưng giữ bí mật mã gỡ. Phần bảo vệ tại máy vẫn chạy. |
+| 4 | Quản trị viên → Agent Management | Nghi lộ khoá riêng thì thu hồi chứng chỉ khẩn cấp, bắt buộc ghi lý do. Agent dọn như ở bước 3, nhưng vẫn là Agent hiện hành nên lần cài lại phải chờ duyệt. Kiểm toán ghi cùng giao dịch; kiểm toán đang hỏng thì vẫn thu hồi được nhưng phải có bằng chứng dự phòng ([06.23](06-thiet-ke-chi-tiet/23-danh-tinh-va-quan-tri.md)). |
 
 **B. Gỡ bằng mã**
 
 | Bước | Thành phần | Việc |
 | --- | --- | --- |
-| 5 | Quản trị viên → Agent Management | Lấy **mã gỡ** cho một Máy, hạn mặc định 24 giờ. Mã tính từ bí mật riêng của Agent và một số đếm, hiện một lần, ghi kiểm toán. |
+| 5 | Quản trị viên → Agent Management | Lấy **mã gỡ** cho một bản cài, ghi lý do. Hạn mặc định 24 giờ, chọn được 1 giờ–7 ngày. Mã mang sẵn giờ hết hạn, xác thực bằng bí mật riêng của Agent ([ADR 0016](adr/0016-ma-go-tu-mang-gio-het-han.md)), hiện một lần, ghi kiểm toán. Agent đã huỷ đăng ký, bị thu hồi hoặc bị thay thế vẫn cấp được mã nếu từng xác nhận đã lưu bí mật. |
 | 6 | Agent | Tự kiểm mã, không cần mạng. Sai 5 lần thì khoá 15 phút. Đúng thì gửi sự kiện gỡ qua luồng SCAN rồi gỡ. |
-| 7 | Agent Management | Đọc `agent.scan`, chuyển sang "đã gỡ", thu hồi chứng chỉ, ghi cảnh báo. |
+| 7 | Agent Management | Đọc `agent.scan`, chuyển sang "đã gỡ", thu hồi chứng chỉ, ghi cảnh báo mức Thấp; không có mã nào còn hạn thì mức Cao. Không nhận được tin thì giữ trạng thái đang có và hiện giờ đã cấp mã. |
 
 **C. Phần chung**
 
@@ -437,7 +439,7 @@ Bước 6 để trống: nó từng làm mới bảng tra mà view ghi dùng đ�
 | 3 | Alert Management | Chi tiết: luật, mức độ, số lần, lần đầu, lần cuối, lịch sử trạng thái, các Máy kèm tên, IP, nhóm và người dùng. |
 | 4 | Console → Event Search | Mở tối đa 50 sự kiện của cảnh báo theo `event_id` kèm giờ phát sinh, xem cây tiến trình. |
 | 5 | Console → Alert Management | Đổi trạng thái một hoặc nhiều cảnh báo, tối đa 100, được cả hoặc không cái nào. Chọn "Cảnh báo sai" thì phải ghi lý do, "Đã xử lý" thì tuỳ. Lịch sử và kiểm toán ghi cùng giao dịch. |
-| 6 | Console → Agent Management | Ra lệnh trên Máy ngay từ cảnh báo: quét, khôi phục tệp cách ly. |
+| 6 | Console → Agent Management | Ra lệnh trên Máy ngay từ cảnh báo: quét, khôi phục tệp cách ly. Khôi phục kèm ngoại lệ cho đúng nội dung tệp đó trên Máy đó, để lần quét sau không cách ly lại. |
 | 7 | Alert Management | Xuất STIX 2.1 hoặc CEF, tối đa 100 cảnh báo và 8 MiB. Bộ mẫu CEF dùng chung với Alert sink đặt ở `internal/contract/alertcontract/testdata/cef/`. |
 | 8 | Quản trị viên | Đặt quy tắc email: mức độ tối thiểu, nhóm, nguồn, người nhận. |
 | 9 | Alert Management → Integration Service | Cảnh báo mới khớp quy tắc thì vào hàng chờ trong cùng giao dịch, gom 1–5 phút rồi gửi. |
@@ -537,9 +539,10 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | --- | --- | --- |
 | Agent, Máy | Danh tính, lịch sử các bản cài của một Máy, trạng thái kết nối và vòng đời | Đã có |
 | Mốc nhận | Giữ chỗ, xác nhận, khoảng thiếu, hàng đợi đã nghỉ, phạm vi bị chặn | Đã có |
-| Nhóm | Nhóm phẳng, chọn qua token | Đã có; cây nhóm và kế thừa ở Phase 4 |
-| Policy | Theo nhóm, có phiên bản, kế thừa, ghi đè, khoá trường. Agent báo bản đang áp để tìm máy bị lệch | Phase 4 |
-| Lệnh | Quét, khôi phục tệp cách ly, huỷ đăng ký. Có hạn và hàng chờ cho Agent đang tắt | Phase 4 |
+| Nhóm | Nhóm phẳng, chọn qua token | Đã có; cây nhóm tối đa 5 tầng, chuyển Máy sang nhóm khác ở Phase 4 |
+| Policy | Ba mục: lịch quét, loại trừ quét, chặn ứng dụng. Theo nhóm, có phiên bản, kế thừa, ghi đè, khoá trường. Agent báo bản đang áp để tìm máy bị lệch | Phase 4 |
+| Lệnh | Quét, khôi phục tệp cách ly. Có hạn và hàng chờ cho Agent đang tắt | Phase 4 |
+| Tệp cách ly | Danh sách đang cách ly, ngoại lệ tệp theo bản cài | Phase 4 |
 | Mã gỡ | Giữ bí mật (mã hoá trong database), cấp mã có hạn | Bí mật đã có; cấp mã ở Phase 4 |
 | Agent CA | Ký chứng chỉ Agent và chứng chỉ của cổng 8443. Khoá nằm trong tệp ngoài image, chỉ container này đọc được | Đã có |
 
@@ -565,7 +568,7 @@ Service cần dữ liệu của service khác thì gọi gRPC, không đọc th�
 | Dashboard | Tình trạng bảo vệ, cài đặt Agent, đối tượng nguy hại, tình hình xử lý | Phase 6 |
 | Báo cáo | Năm mẫu: tình trạng bảo vệ, thiết bị không đạt, sự kiện phát hiện, phiên bản Agent, trạng thái cập nhật | Phase 6, chưa chốt đặt ở service nào (việc mở 14) |
 
-SOC Analyst và Read-only có cùng quyền xem. Từ Phase 3, SOC Analyst được đổi trạng thái cảnh báo, xuất và ra lệnh; Read-only thì không.
+SOC Analyst và Read-only có cùng quyền xem. Từ Phase 3, SOC Analyst được đổi trạng thái cảnh báo và xuất; từ Phase 4 thêm ra lệnh quét và khôi phục tệp. Read-only thì không. Chỉ Administrator sửa nhóm, policy, huỷ đăng ký và lấy mã gỡ.
 
 ### 11.6 Update Service
 

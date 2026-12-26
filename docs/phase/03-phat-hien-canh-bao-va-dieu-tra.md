@@ -235,7 +235,7 @@ Cần Go theo [go.mod](../../go.mod), Node 24 và npm cho Console, Docker cho ki
 
 ## 6. Phần nào chuyển sang phase sau?
 
-- Lệnh xuống Máy (cô lập, diệt tiến trình, cách ly tệp) thuộc Phase 4. Cảnh báo hiện chỉ để xem và đổi trạng thái.
+- Lệnh xuống Máy (quét, khôi phục tệp cách ly) thuộc Phase 4. Cảnh báo hiện chỉ để xem và đổi trạng thái. Cô lập máy và diệt tiến trình nằm ngoài phạm vi ([04.3 mục 1.3](../03-kien-truc-backend.md#13-ngoài-phạm-vi)).
 - Kéo IoC từ TIP/TAXII, nhập STIX, gửi email và đẩy sang SIEM thuộc Phase 5; lúc đó mới có Integration Service.
 - Luật SQL và gói luật có ký thuộc Phase 6. Lược đồ đã có chỗ cho nguồn "gói có ký" nhưng chưa dùng.
 - Chưa có: luật chuỗi nhiều sự kiện, ngưỡng đếm trên 500, gán người cho cảnh báo, ghi chú, gộp vụ việc, sự kiện registry, kiểm OCSF JSON Schema trong CI.
