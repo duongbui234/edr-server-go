@@ -292,7 +292,8 @@ func rotateRefusal(standing uninstallStanding) error {
 // rotateSecret ghi bí mật chờ giao, dời mốc huỷ mã và ghi kiểm toán trong một giao dịch.
 //
 // Đang có một lần chờ thì giữ nguyên bí mật đó: Agent có thể đã nhận và sắp báo lưu xong, đổi lúc này là hai bên giữ hai bí mật
-// khác nhau dưới cùng một yêu cầu. Mốc huỷ mã vẫn dời, vì người bấm lần hai muốn huỷ cả những mã vừa lấy trong lúc chờ.
+// khác nhau dưới cùng một yêu cầu. Mốc huỷ mã vẫn dời, vì người bấm lần hai muốn huỷ cả những mã vừa lấy trong lúc chờ. Ngoại
+// lệ: bí mật đang chờ không mở được nữa vì khoá mã hoá đã mất. Nó không bao giờ giao được, nên giữ lại thì bản cài kẹt mãi.
 //
 // Trả refusal khi không cấp lại được, err khi kho, kiểm toán hay việc sinh bí mật lỗi; khi đó không có gì đổi.
 func (s *lifecycleService) rotateSecret(ctx context.Context, call uninstallCall) (out *am.RotateUninstallSecretResponse, refusal, err error) {
@@ -308,13 +309,14 @@ func (s *lifecycleService) rotateSecret(ctx context.Context, call uninstallCall)
 	if refusal := rotateRefusal(standing); refusal != nil {
 		return nil, refusal, nil
 	}
-	version, rotation, err := waitingRotation(ctx, tx, call.target.agentID)
+	version, rotation, err := s.waitingRotation(ctx, tx, call.target.agentID)
 	if err != nil {
 		return nil, nil, err
 	}
 	existing := rotation != nil
 	if !existing {
-		if version, err = s.startRotation(ctx, tx, call, now); err != nil {
+		// version lúc này là số của bí mật chờ vừa bỏ, hoặc 0.
+		if version, err = s.startRotation(ctx, tx, call, version, now); err != nil {
 			return nil, nil, err
 		}
 		rotation = &am.SecretRotation{RequestedAt: timestamppb.New(now), RequestedByName: call.username, Reason: call.reason}
@@ -332,39 +334,57 @@ func (s *lifecycleService) rotateSecret(ctx context.Context, call uninstallCall)
 	return &am.RotateUninstallSecretResponse{Rotation: rotation, Existing: existing}, nil, nil
 }
 
-// waitingRotation đọc lần cấp lại đang chờ Agent của bản cài agentID. Trả nil khi không có; lỗi là lỗi database.
-func waitingRotation(ctx context.Context, tx *sql.Tx, agentID uuid.UUID) (version int64, rotation *am.SecretRotation, err error) {
+// waitingRotation đọc lần cấp lại đang chờ Agent của bản cài agentID, và bỏ nó nếu bí mật không mở được nữa.
+//
+// Trả rotation nil khi không còn lần nào đang chờ; version khi đó là số của bí mật vừa bỏ, hoặc 0 khi vốn không có. Lỗi là lỗi
+// database.
+func (s *lifecycleService) waitingRotation(ctx context.Context, tx *sql.Tx, agentID uuid.UUID) (version int64, rotation *am.SecretRotation, err error) {
 	var requestedAt time.Time
+	var encrypted []byte
+	var keyVersion string
 	rotation = &am.SecretRotation{}
 	err = tx.QueryRowContext(ctx, `
-		SELECT secret_version, requested_at, requested_by_name, reason FROM agent_secret_rotation WHERE agent_id = $1`, agentID).
-		Scan(&version, &requestedAt, &rotation.RequestedByName, &rotation.Reason)
+		SELECT secret_version, secret_enc, key_version, requested_at, requested_by_name, reason FROM agent_secret_rotation WHERE agent_id = $1`, agentID).
+		Scan(&version, &encrypted, &keyVersion, &requestedAt, &rotation.RequestedByName, &rotation.Reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil, nil
 	}
 	if err != nil {
 		return 0, nil, fmt.Errorf("đọc bí mật đang chờ giao: %w", err)
 	}
+	secret, err := s.secrets.open(agentID, keyVersion, encrypted)
+	clear(secret) // Chỉ cần biết có mở được không.
+	if err != nil {
+		s.log.WarnContext(ctx, "bí mật mã gỡ đang chờ không mở được, thay bằng bí mật mới", "agent_id", agentID, "key_version", keyVersion, "err", err)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_secret_rotation WHERE agent_id = $1`, agentID); err != nil {
+			return 0, nil, fmt.Errorf("bỏ bí mật đang chờ không mở được: %w", err)
+		}
+		return version, nil, nil
+	}
 	rotation.RequestedAt = timestamppb.New(requestedAt)
 	return version, rotation, nil
 }
 
-// startRotation sinh bí mật mới, mã hoá và lưu cạnh bí mật đang dùng. now là giờ PostgreSQL đọc sau khi có khoá.
+// startRotation sinh bí mật mới, mã hoá và lưu cạnh bí mật đang dùng.
 //
-// Trả phiên bản của nó: số lớn hơn giữa "hiện tại cộng 1" và giờ PostgreSQL tính bằng mili giây. Chỉ cộng 1 thì sau một lần
+// Tham số:
+//   - dropped: số của bí mật chờ vừa bỏ, hoặc 0. Agent có thể đã lưu nó mà chưa kịp báo, nên số đó không được dùng lại.
+//   - now:     giờ PostgreSQL đọc sau khi có khoá.
+//
+// Trả phiên bản của nó: số lớn hơn giữa "số đã dùng cộng 1" và giờ PostgreSQL tính bằng mili giây. Chỉ cộng 1 thì sau một lần
 // khôi phục database, server cấp lại đúng số đã dùng cho một bí mật khác; Agent chỉ so số khi mở phiên, nên hai bên giữ hai bí
 // mật khác nhau mà không ai biết. Lỗi là lỗi sinh bí mật hoặc database.
-func (s *lifecycleService) startRotation(ctx context.Context, tx *sql.Tx, call uninstallCall, now time.Time) (version int64, err error) {
+func (s *lifecycleService) startRotation(ctx context.Context, tx *sql.Tx, call uninstallCall, dropped int64, now time.Time) (version int64, err error) {
 	encrypted, keyVersion, err := s.secrets.issue(call.target.agentID)
 	if err != nil {
 		return 0, err
 	}
 	if err := tx.QueryRowContext(ctx, `
 		INSERT INTO agent_secret_rotation (agent_id, secret_version, secret_enc, key_version, reason, requested_at, requested_by, requested_by_name)
-		SELECT agent_id, GREATEST(uninstall_secret_version + 1, floor(extract(epoch FROM $2::timestamptz) * 1000)::bigint),
+		SELECT agent_id, GREATEST(uninstall_secret_version + 1, $8::bigint + 1, floor(extract(epoch FROM $2::timestamptz) * 1000)::bigint),
 		       $3::bytea, $4::text, $5::text, $2::timestamptz, $6::uuid, $7::text
 		FROM agent WHERE agent_id = $1 RETURNING secret_version`,
-		call.target.agentID, now, encrypted, keyVersion, call.reason, call.event.ActorID, call.username).Scan(&version); err != nil {
+		call.target.agentID, now, encrypted, keyVersion, call.reason, call.event.ActorID, call.username, dropped).Scan(&version); err != nil {
 		return 0, fmt.Errorf("lưu bí mật chờ giao: %w", err)
 	}
 	return version, nil

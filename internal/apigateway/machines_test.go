@@ -155,7 +155,7 @@ func TestGetMachineLifecycleFields(t *testing.T) {
 					LastCode: &am.UninstallCodeRecord{IssuedAt: at(1), ExpiresAt: at(9), IssuedByName: "hoa", Reason: "biên bản 12",
 						Status: "voided", VoidedAt: at(3)},
 					UsableCodes: 2, UninstalledAt: at(4), Verdict: "voided", SecretDoubtfulSince: at(0),
-					QuarantinedFiles: 3, QuarantineIncomplete: true, UsedCodeExpiresAt: at(9),
+					QuarantinedFiles: 3, QuarantineIncomplete: true, UsedCodeExpiresAt: at(9), UnverifiedRestoredAt: at(2),
 				},
 			},
 			{Lifecycle: "replaced", Uninstall: &am.InstallationUninstall{
@@ -185,11 +185,11 @@ func TestGetMachineLifecycleFields(t *testing.T) {
 		"last_code":{"issued_at":"2027-01-04T01:00:00Z","expires_at":"2027-01-04T09:00:00Z","issued_by_name":"hoa","reason":"biên bản 12",
 			"status":"voided","voided_at":"2027-01-04T03:00:00Z"},
 		"usable_codes":2,"uninstalled_at":"2027-01-04T04:00:00Z","verdict":"voided","secret_doubtful_since":"2027-01-04T00:00:00Z",
-		"quarantined_files":3,"quarantine_incomplete":true,"used_code_expires_at":"2027-01-04T09:00:00Z"}`, string(body.Installations[0].Uninstall))
+		"quarantined_files":3,"quarantine_incomplete":true,"used_code_expires_at":"2027-01-04T09:00:00Z","unverified_restored_at":"2027-01-04T02:00:00Z"}`, string(body.Installations[0].Uninstall))
 	require.JSONEq(t, `null`, string(body.Installations[1].Unenrollment))
 	require.JSONEq(t, `{"code_availability":"not_stored","rotation":null,
 		"last_code":{"issued_at":"2027-01-04T01:00:00Z","expires_at":"2027-01-04T09:00:00Z","issued_by_name":"hoa","reason":"x","status":"usable","voided_at":null},
-		"usable_codes":0,"uninstalled_at":null,"verdict":null,"secret_doubtful_since":null,"quarantined_files":0,"quarantine_incomplete":false,"used_code_expires_at":null}`,
+		"usable_codes":0,"uninstalled_at":null,"verdict":null,"secret_doubtful_since":null,"quarantined_files":0,"quarantine_incomplete":false,"used_code_expires_at":null,"unverified_restored_at":null}`,
 		string(body.Installations[1].Uninstall))
 	require.JSONEq(t, `null`, string(body.Installations[2].Unenrollment))
 	require.JSONEq(t, `null`, string(body.Installations[2].Uninstall))

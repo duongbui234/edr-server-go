@@ -16,7 +16,7 @@ const other: CurrentMachine = { ...machine, machine_id: "eb60f17c-dba4-458e-ac64
 const ended = (item: Machine, lifecycle: "unenrolled" | "uninstalled"): Machine => ({ ...item, agent_id: null, connection: null, policy_state: null, lifecycle });
 const uninstall = (change: Partial<InstallationUninstall> = {}): InstallationUninstall => ({
   code_availability: "available", rotation: null, last_code: null, usable_codes: 0, uninstalled_at: null, verdict: null,
-  secret_doubtful_since: null, quarantined_files: 0, quarantine_incomplete: false, used_code_expires_at: null, ...change,
+  secret_doubtful_since: null, quarantined_files: 0, quarantine_incomplete: false, used_code_expires_at: null, unverified_restored_at: null, ...change,
 });
 const certificate = { serial_hex: "1a2b", not_before: "2026-12-01T00:00:00Z", not_after: "2030-12-25T00:00:00Z", revoked_at: null };
 const installation: MachineInstallation = {

@@ -85,9 +85,7 @@ function uninstalledText({ lifecycle, uninstall }: MachineInstallation, now: Dat
   if (!at) return lifecycle === "uninstalled" ? "Đã gỡ." : null;
   const gone = `Đã gỡ lúc ${shortMoment(at, now)}`;
   if (uninstall.verdict === "unverified") {
-    const restored = uninstall.secret_doubtful_since;
-    // Chỉ nói giờ khôi phục khi đúng là lần trước lúc gỡ; lần sau đó không liên quan tới kết luận này.
-    const since = restored && Date.parse(restored) <= Date.parse(at) ? ` lúc ${shortMoment(restored, now)}` : "";
+    const since = uninstall.unverified_restored_at ? ` lúc ${shortMoment(uninstall.unverified_restored_at, now)}` : "";
     return `${gone}, chưa đối chiếu được mã, vì database vừa khôi phục${since}.`;
   }
   // Mã hết hạn bao lâu rồi giúp phân biệt đồng hồ Máy chạy chậm với người cố dùng lại mã cũ.

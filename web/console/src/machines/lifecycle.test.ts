@@ -12,7 +12,7 @@ const now = new Date(2027, 0, 4, 12, 0);
 
 const uninstall = (change: Partial<InstallationUninstall> = {}): InstallationUninstall => ({
   code_availability: "available", rotation: null, last_code: null, usable_codes: 0, uninstalled_at: null, verdict: null,
-  secret_doubtful_since: null, quarantined_files: 0, quarantine_incomplete: false, used_code_expires_at: null, ...change,
+  secret_doubtful_since: null, quarantined_files: 0, quarantine_incomplete: false, used_code_expires_at: null, unverified_restored_at: null, ...change,
 });
 const installation = (change: Partial<MachineInstallation> = {}): MachineInstallation => ({
   agent_id: "0b9e6c1e-52a0-4c58-8a53-0d3a8f6b1c05", install_id: "0351b21f-d691-4c13-b219-40690541a8a3", group_id: "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
@@ -54,7 +54,7 @@ describe("khuôn của phần huỷ đăng ký và gỡ", () => {
         last_code: { issued_at: "2027-01-04T01:00:00Z", expires_at: "2027-01-04T09:00:00Z", issued_by_name: "hoa", reason: "biên bản 12", status: "voided",
           voided_at: "2027-01-04T03:00:00Z" },
         usable_codes: 2, uninstalled_at: "2027-01-04T04:00:00Z", verdict: "voided", secret_doubtful_since: "2027-01-04T00:00:00Z",
-        quarantined_files: 3, quarantine_incomplete: true, used_code_expires_at: "2027-01-04T09:00:00Z",
+        quarantined_files: 3, quarantine_incomplete: true, used_code_expires_at: "2027-01-04T09:00:00Z", unverified_restored_at: null,
       },
     };
     const parsed = machineDetailSchema.parse({
@@ -144,9 +144,9 @@ describe("trang nói gì về một bản cài", () => {
     expect(gone("voided")).toBe("Đã gỡ lúc 09:12 04/01 bằng mã đã bị huỷ.");
     expect(gone("unknown")).toBe("Đã gỡ lúc 09:12 04/01 bằng mã server không có hồ sơ.");
     expect(gone("unverified")).toBe("Đã gỡ lúc 09:12 04/01, chưa đối chiếu được mã, vì database vừa khôi phục.");
-    expect(gone("unverified", { secret_doubtful_since: local(3, 14) }))
+    expect(gone("unverified", { unverified_restored_at: local(3, 14) }))
       .toBe("Đã gỡ lúc 09:12 04/01, chưa đối chiếu được mã, vì database vừa khôi phục lúc 14:00 03/01.");
-    // Lần khôi phục sau khi đã gỡ không phải là lý do của kết luận.
+    // Mốc "chưa nối lại từ lúc khôi phục" nói về bí mật, không phải lý do của kết luận.
     expect(gone("unverified", { secret_doubtful_since: local(4, 11) })).toBe("Đã gỡ lúc 09:12 04/01, chưa đối chiếu được mã, vì database vừa khôi phục.");
   });
 

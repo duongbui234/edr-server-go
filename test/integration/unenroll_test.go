@@ -56,7 +56,8 @@ func (l *unenrollLab) unenroll(t *testing.T, agentID string) *am.UnenrollAgentRe
 	return out
 }
 
-// lockMachineSQL lấy đúng khoá của Máy mà đăng ký, duyệt cài lại và huỷ đăng ký cùng chờ, để inOrder xếp thứ tự các bên.
+// lockMachineSQL lấy đúng khoá của Máy mà đăng ký, duyệt cài lại, huỷ đăng ký, lấy mã và áp tin gỡ cùng chờ, để inOrder xếp thứ
+// tự các bên. $1 là machine_id.
 const lockMachineSQL = `SELECT pg_advisory_xact_lock(hashtextextended('machine-id:' || $1::text, 0))`
 
 // waitSecret ghi một bí mật mã gỡ đang chờ giao cho agentID, như Administrator vừa bấm Cấp lại. Nội dung là byte bất kỳ:
@@ -192,8 +193,9 @@ func TestUnenrollAfterEmergencyRevocation(t *testing.T) {
 func TestUnenrollRefusals(t *testing.T) {
 	t.Parallel()
 	l := startUnenrollLab(t)
-	ids, _ := l.scanAgents(t, 4)
-	active, replaced, uninstalled, neighbor := ids[0], ids[1], ids[2], ids[3]
+	ids, _ := l.scanAgents(t, 5)
+	active, replaced, uninstalled, neighbor, forgotten := ids[0], ids[1], ids[2], ids[3], ids[4]
+	execOwner(t, `UPDATE agent SET lifecycle = 'unenrolled' WHERE agent_id = $1`, forgotten) // Như sau khi lùi migration 00027 rồi nâng lại.
 	execOwner(t, `UPDATE agent SET lifecycle = 'replaced', replaced_by = $2 WHERE agent_id = $1`, replaced, neighbor)
 	execOwner(t, `UPDATE agent SET lifecycle = 'uninstalled' WHERE agent_id = $1`, uninstalled)
 
@@ -217,6 +219,7 @@ func TestUnenrollRefusals(t *testing.T) {
 		{"bản cài của Máy khác", active, func(r *am.UnenrollAgentRequest) { r.MachineId = machineOf(t, neighbor) }, codes.NotFound, "NOT_FOUND", ""},
 		{"đã bị thay thế", replaced, func(*am.UnenrollAgentRequest) {}, codes.FailedPrecondition, "AGENT_ENDED", "replaced"},
 		{"đã gỡ", uninstalled, func(*am.UnenrollAgentRequest) {}, codes.FailedPrecondition, "AGENT_ENDED", "uninstalled"},
+		{"đã huỷ mà hồ sơ đã mất", forgotten, func(*am.UnenrollAgentRequest) {}, codes.FailedPrecondition, "AGENT_ENDED", "unenrolled"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			actor := commandActor("administrator")
@@ -327,6 +330,12 @@ func TestRevocationDropsWaitingSecret(t *testing.T) {
 		require.NoError(t, err)
 	}
 	emergency := func(t *testing.T, agentID string) { l.revokeEmergency(t, commandActor("administrator"), agentID) }
+	// Kiểm toán hỏng thì thu hồi khẩn cấp chỉ bỏ phần kiểm toán, và phần đó đứng sau việc xoá bí mật chờ.
+	unaudited := func(t *testing.T, agentID string) {
+		actor := commandActor("administrator")
+		blockCommandAudit(t, actor)
+		l.revokeEmergency(t, actor, agentID)
+	}
 	unenroll := func(t *testing.T, agentID string) { l.unenroll(t, agentID) }
 	for _, tc := range []struct {
 		name    string
@@ -334,7 +343,7 @@ func TestRevocationDropsWaitingSecret(t *testing.T) {
 		revoked bool // Chứng chỉ đã thu hồi trước khi có dòng chờ.
 	}{
 		{"cert revoke", cli, false}, {"cert revoke lần hai", cli, true},
-		{"thu hồi khẩn cấp", emergency, false}, {"thu hồi khẩn cấp lần hai", emergency, true},
+		{"thu hồi khẩn cấp", emergency, false}, {"thu hồi khẩn cấp lần hai", emergency, true}, {"thu hồi khẩn cấp khi kiểm toán hỏng", unaudited, false},
 		{"huỷ đăng ký", unenroll, false}, {"huỷ đăng ký sau thu hồi", unenroll, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

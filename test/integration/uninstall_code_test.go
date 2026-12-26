@@ -182,7 +182,7 @@ func TestUninstallCodeIssuedAfterRotationIsUsable(t *testing.T) {
 	tx, err := managementOwnerDB.BeginTx(t.Context(), nil) // Đứng thay lần Cấp lại, để dừng được giữa lúc nó giữ khoá.
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(t.Context(), lockMachineRow, a.machineID)
+	_, err = tx.ExecContext(t.Context(), lockMachineSQL, a.machineID)
 	require.NoError(t, err)
 	var holder int
 	require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT pg_backend_pid()`).Scan(&holder))
@@ -276,6 +276,37 @@ func TestRotateUninstallSecret(t *testing.T) {
 		a := l.readyAgent(t)
 		require.NoError(t, a.report(reportLost, 1))
 		require.NotZero(t, l.mustRotate(t, a))
+	})
+
+	// Khoá mã hoá của server bị mất thì không mở được bí mật nào mã hoá bằng nó. Cấp lại là lối ra duy nhất, trừ huỷ đăng ký.
+	t.Run("mất khoá của bí mật hiện tại", func(t *testing.T) {
+		t.Parallel()
+		a := l.readyAgent(t)
+		execOwner(t, `UPDATE agent SET uninstall_secret_key_version = 'da-mat' WHERE agent_id = $1`, a.id.AgentID)
+		next := l.mustRotate(t, a)
+		a.receive(t)
+		require.NoError(t, a.report(reportStored, next))
+		require.True(t, a.accepts(t, l.issueCode(t, a, time.Hour).GetCode()))
+	})
+
+	t.Run("mất khoá của bí mật đang chờ thì thay nó", func(t *testing.T) {
+		t.Parallel()
+		a := l.readyAgent(t)
+		// Phiên bản hiện tại đi trước đồng hồ, để số mới không chỉ lớn hơn nhờ giờ PostgreSQL đã trôi.
+		execOwner(t, `UPDATE agent SET uninstall_secret_version = 9000000000000 WHERE agent_id = $1`, a.id.AgentID)
+		stuck := l.mustRotate(t, a)
+		execOwner(t, `UPDATE agent_secret_rotation SET key_version = 'da-mat' WHERE agent_id = $1`, a.id.AgentID)
+		_, err := a.ask()
+		require.Error(t, err)
+
+		out, err := l.rotate(t, a, commandActor("administrator"))
+		require.NoError(t, err)
+		require.False(t, out.GetExisting(), "bí mật cũ không bao giờ giao được nữa")
+		next := readRotation(t, a).version
+		require.Greater(t, next, stuck, "Agent có thể đã lưu bí mật cũ dưới số đó mà chưa kịp báo")
+		a.receive(t)
+		require.NoError(t, a.report(reportStored, next))
+		require.True(t, a.accepts(t, l.issueCode(t, a, time.Hour).GetCode()))
 	})
 
 	t.Run("kiểm toán hỏng", func(t *testing.T) {

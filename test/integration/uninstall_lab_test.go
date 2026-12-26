@@ -250,9 +250,6 @@ func endInstallation(t *testing.T, agentID, lifecycle string) {
 	require.NoError(t, tx.Commit())
 }
 
-// lockMachineRow là câu giữ khoá của một Máy, cùng khoá với đăng ký, huỷ đăng ký, lấy mã và áp tin gỡ. $1 là machine_id.
-const lockMachineRow = `SELECT pg_advisory_xact_lock(hashtextextended('machine-id:' || $1::text, 0))`
-
 // Các trạng thái và báo cáo về bí mật, viết ngắn cho các bài thử của mã gỡ.
 const (
 	secretPending      = uplink.UninstallSecretState_UNINSTALL_SECRET_STATE_PENDING

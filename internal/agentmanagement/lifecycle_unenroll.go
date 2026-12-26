@@ -36,7 +36,7 @@ type unenrollAuditDetails struct {
 //   - PERMISSION_DENIED FORBIDDEN: không phải Administrator, hoặc nhóm hiện tại của bản cài ngoài phạm vi;
 //   - INVALID_ARGUMENT INVALID_REQUEST: ID sai dạng, lý do trống, quá 500 ký tự hoặc không phải một dòng;
 //   - NOT_FOUND: không có bản cài này trên Máy này;
-//   - FAILED_PRECONDITION AGENT_ENDED kèm ended_reason: bản cài đã gỡ hoặc đã bị thay thế;
+//   - FAILED_PRECONDITION AGENT_ENDED kèm ended_reason: bản cài đã gỡ, đã bị thay thế, hoặc đã huỷ mà hồ sơ của lần huỷ đã mất;
 //   - UNAVAILABLE: kho hoặc kiểm toán không ghi được.
 //
 // Mọi trường hợp lỗi đều không đổi gì. Lần bị từ chối có dòng kiểm toán thất bại, trừ khi actor sai khuôn: lúc đó không
@@ -104,7 +104,11 @@ func (s *lifecycleService) unenroll(ctx context.Context, scope adminScope, event
 	case "unenrolled":
 		// Hai người cùng bấm, hoặc bấm lại vì mất phản hồi.
 		out, err := readUnenrollment(ctx, tx, target.agentID)
-		return out, nil, err
+		if err != nil || out.GetUnenrollment() != nil {
+			return out, nil, err
+		}
+		// Lùi migration 00027 rồi nâng lại làm mất hồ sơ mà vòng đời còn nguyên: không còn gì để trả, nhưng cũng không phải lỗi.
+		fallthrough
 	default: // replaced hoặc uninstalled: đã kết thúc theo cách khác.
 		return nil, rpcerr.NewMetadata(codes.FailedPrecondition, contract.Domain, contract.AgentEnded, "Bản cài đã kết thúc.",
 			map[string]string{contract.EndedReasonKey: lifecycle}), nil
@@ -158,9 +162,8 @@ func (s *lifecycleService) unenroll(ctx context.Context, scope adminScope, event
 	return out, nil, nil
 }
 
-// readUnenrollment đọc lần huỷ đăng ký đã lưu của agentID trong tx và trả nó dưới dạng existing. Lùi migration 00027 rồi nâng
-// lại làm mất dòng này mà vòng đời còn nguyên: khi đó unenrollment vắng mặt, vì bản cài đúng là đã huỷ nhưng không còn biết ai
-// và vì sao. Trả lỗi khi PostgreSQL lỗi.
+// readUnenrollment đọc lần huỷ đăng ký đã lưu của agentID trong tx và trả nó dưới dạng existing; unenrollment vắng khi không có
+// hồ sơ. Trả lỗi khi PostgreSQL lỗi.
 func readUnenrollment(ctx context.Context, tx *sql.Tx, agentID uuid.UUID) (*am.UnenrollAgentResponse, error) {
 	out := &am.UnenrollAgentResponse{Existing: true}
 	var record am.AgentUnenrollment

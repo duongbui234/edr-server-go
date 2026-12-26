@@ -90,13 +90,13 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 // runtime → mở Agent CA → dựng producer cảnh báo, consumer agent.status và
 // consumer agent.cmdresult → đăng ký các bộ đếm và số đo (giờ quan sát bị từ
 // chối, quan sát bị bỏ, tin agent.status sai dạng, chặng Agent, bằng chứng thu
-// hồi khẩn cấp, phiên không nhận ra, phạm vi chặn, hàng chờ kiểm toán, đường lệnh, đường policy, tệp
-// cách ly) → tự
-// sửa cây nhóm và policy đích (lỗi thì chỉ ghi log) → mở cổng gRPC nội bộ → chạy
-// các vòng nền (gửi cảnh báo, gửi bản sao kiểm toán lên topic audit, đọc
-// agent.status, đọc kết quả lệnh, đọc báo cáo quét và tệp cách ly, chỉnh ngoại lệ
-// tệp theo kết quả lệnh, báo policy đổi, đếm Máy theo trạng thái policy,
-// phục hồi bằng chứng thu hồi, xoá lịch sử policy quá hạn) → đăng ký
+// hồi khẩn cấp, phiên không nhận ra, phạm vi chặn, hàng chờ kiểm toán, đường
+// lệnh, đường policy, tệp cách ly, gỡ Agent) → tự sửa cây nhóm và policy đích
+// (lỗi thì chỉ ghi log) → mở cổng gRPC nội bộ → chạy các vòng nền (gửi cảnh báo,
+// gửi bản sao kiểm toán lên topic audit, đọc agent.status, đọc kết quả lệnh, đọc
+// báo cáo quét, tệp cách ly và tin gỡ, chỉnh ngoại lệ tệp theo kết quả lệnh, báo
+// policy đổi, đếm Máy theo trạng thái policy, đếm bí mật mã gỡ chờ giao, phục hồi
+// bằng chứng thu hồi, xoá lịch sử policy quá hạn) → đăng ký
 // kiểm tra "postgres" cho /readyz → báo sẵn sàng → chờ tín hiệu dừng → dừng
 // gRPC (chờ lời gọi đang chạy xong) → đóng consumer, producer và database.
 // Compose chạy xong lệnh migrate trước khi khởi động tiến trình phục vụ.

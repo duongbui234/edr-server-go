@@ -655,6 +655,9 @@ message InstallationUninstall {
   bool quarantine_incomplete = 9; // Danh sách tệp cách ly chưa đủ (LLD 9.4 mục 5), nên số trên có thể thiếu.
   // Giờ hết hạn ghi trong mã đã dùng để gỡ, theo tin gỡ. Vắng khi chưa có tin gỡ, hoặc tin không nói giờ dùng được.
   google.protobuf.Timestamp used_code_expires_at = 10;
+  // Lần khôi phục database làm verdict thành unverified; vắng với kết luận khác. Khác secret_doubtful_since, giờ này không mất
+  // khi Máy nối lại.
+  google.protobuf.Timestamp unverified_restored_at = 11;
 }
 ```
 
@@ -752,7 +755,8 @@ SOC Analyst và Read-only thấy đủ phần chữ, không có ba nút. Trang L
 | Luồng SCAN còn tồn nhiều bản ghi lúc gỡ | Hết 30 giây thì gỡ luôn | "Đã cấp mã gỡ, chưa có xác nhận đã gỡ" |
 | Mất mạng giữa lúc giao bí mật mới | Hai bên dừng ở một dòng của bảng mục 6.1 | "Đang chờ Agent nhận bí mật mới" |
 | Agent không lưu được bí mật mới vì đầy đĩa | Giao lại sau một giờ hoặc ở phiên sau | Như trên. Số đo báo sau 5 phút |
-| Khoá mã hoá của server bị thiếu | Không mở được bí mật: không cấp mã, không cấp lại | 503. Huỷ đăng ký vẫn chạy |
+| Khoá mã hoá của server bị thiếu | Không mở được bí mật nên không cấp mã. Cấp lại vẫn được, vì bí mật mới mã hoá bằng khoá hiện hành; bí mật đang chờ mà không mở được thì bị thay luôn, với số phiên bản lớn hơn | Lấy mã trả 503. Cấp lại là lối ra. Huỷ đăng ký vẫn chạy |
+| Bấm Cấp lại đúng lúc tin gỡ đã tới bus mà consumer chưa áp | Mã thành đã bị huỷ trước khi được đối chiếu | Đã gỡ, nhưng cảnh báo là mức Cao |
 | Đồng hồ PostgreSQL lùi | Chứng chỉ mới cấp thành "chưa có hiệu lực": Agent thử lại mỗi 5 phút và giữ danh tính (Đ10). Mã cấp lúc đó hết hạn sớm hơn mong muốn. Tin gỡ bằng mã cũ có thể bị coi là còn hạn | Các Máy mới cài hiện offline tới khi sửa giờ. Lấy mã khác |
 | PostgreSQL của Agent Management dừng | Consumer chờ; ba thao tác lỗi | 503. Agent kiểm mã tại Máy vẫn được |
 | Redpanda dừng | Ba thao tác vẫn commit. Agent không nhận được `Ack` nên gỡ sau 30 giây mà không có xác nhận | Đúng như gỡ lúc mất mạng |

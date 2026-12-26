@@ -179,6 +179,28 @@ func TestMachineDoubtsSecretAfterRestore(t *testing.T) {
 	require.Nil(t, doubt(revoked), "đã bị thu hồi từ trước lúc sao lưu thì bí mật không thể đổi sau đó")
 	l.revokeEmergency(t, commandActor("administrator"), late.id.AgentID)
 	require.Equal(t, &mark, doubt(late))
+	restore() // Lần này không đụng tới bí mật của late, vì nó đã bị thu hồi; lần trước thì có thể.
+	require.Equal(t, &mark, doubt(late), "xét từng lần khôi phục, không chỉ lần mới nhất")
+	mark = restore()
+
+	// Kết luận "chưa đối chiếu được" nói lần khôi phục gây ra nó: lần gần nhất trước lúc nhận tin, hoặc lần đầu tiên sau đó khi
+	// tin được đọc lại. Khôi phục thêm về sau không đổi giờ này.
+	gone, reread := l.readyAgent(t), l.readyAgent(t)
+	record := func(a *uninstallAgent, received time.Time) {
+		execOwner(t, `INSERT INTO agent_uninstall (agent_id, received_at, code_expires_at, verdict) VALUES ($1, $2, $3, 'unverified')`,
+			a.id.AgentID, received, received.Truncate(time.Minute).Add(2*time.Hour))
+	}
+	record(gone, time.Now())
+	record(reread, time.Now())
+	require.Equal(t, mark, l.uninstallState(t, gone).GetUnverifiedRestoredAt().AsTime())
+	execOwner(t, `UPDATE agent_restore_mark SET restored_at = restored_at + interval '1 hour' WHERE restored_at = $1`, mark)
+	execOwner(t, `DELETE FROM agent_restore_mark WHERE restored_at < now()`)
+	restored := mark.Add(time.Hour)
+	require.Equal(t, restored, l.uninstallState(t, reread).GetUnverifiedRestoredAt().AsTime())
+	execOwner(t, `INSERT INTO agent_restore_mark (restored_at) VALUES ($1)`, restored.Add(time.Hour))
+	require.Equal(t, restored, l.uninstallState(t, reread).GetUnverifiedRestoredAt().AsTime())
+	execOwner(t, `DELETE FROM agent_restore_mark`)
+	mark = restore()
 	require.Nil(t, doubt(l.readyAgent(t)), "bản cài đăng ký sau lần khôi phục")
 
 	before.connect(t, 1)

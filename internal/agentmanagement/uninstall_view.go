@@ -37,24 +37,29 @@ func installationUninstalls(ctx context.Context, tx *sql.Tx, installations []*am
 	}
 	// Dòng agent_secret_rotation chỉ nối khi bản cài còn nối về được: Agent Management bản cũ thu hồi mà không xoá dòng chờ.
 	//
-	// secret_doubtful_since chỉ có khi bí mật server đang giữ có thể cũ hơn bí mật trên Máy. Loại hai ca chắc chắn không thể:
+	// secret_doubtful_since chỉ có khi bí mật server đang giữ có thể cũ hơn bí mật trên Máy: lần khôi phục muộn nhất mà từ đó hai
+	// bên chưa đối chiếu. Xét từng lần, vì lần mới nhất có thể vô hại mà lần trước đó thì không. Loại hai ca chắc chắn không thể:
 	// bản cài đăng ký sau lần khôi phục, và bản cài đã bị thu hồi từ trước đó, vì từ lúc thu hồi không cấp lại bí mật được nữa.
 	// Phiên tính tới lần thấy cuối, vì ended_at của phiên đứt ngang chỉ được ghi khi Agent nối lại.
+	//
+	// unverified_restored_at là lần khôi phục đứng sau kết luận "chưa đối chiếu được": lần gần nhất trước lúc nhận tin, hoặc lần
+	// đầu tiên sau đó khi tin được đọc lại từ topic. Các lần khôi phục về sau không làm giờ này đổi.
 	rows, err := tx.QueryContext(ctx, `
-		WITH mark AS (SELECT max(restored_at) AS at FROM agent_restore_mark)
 		SELECT a.agent_id, a.uninstall_code_version, a.uninstall_secret_stored_at IS NOT NULL, a.uninstall_secret_lost_at IS NOT NULL,
 		       r.requested_at, COALESCE(r.requested_by_name, ''), COALESCE(r.reason, ''),
 		       code.issued_at, code.expires_at, COALESCE(code.issued_by_name, ''), COALESCE(code.reason, ''), COALESCE(code.status, ''),
 		       code.voided_at, COALESCE(code.usable, 0),
 		       u.received_at, COALESCE(u.verdict, ''),
-		       CASE WHEN a.enrolled_at < mark.at
-		              AND NOT EXISTS (SELECT 1 FROM agent_certificate old WHERE old.agent_id = a.agent_id AND old.revoked_at < mark.at)
-		              AND NOT EXISTS (SELECT 1 FROM agent_session s WHERE s.agent_id = a.agent_id AND s.opened_at >= mark.at
-		                              AND s.last_seen_at > s.opened_at + make_interval(secs => $2))
-		            THEN mark.at END,
+		       (SELECT max(m.restored_at) FROM agent_restore_mark m WHERE a.enrolled_at < m.restored_at
+		          AND NOT EXISTS (SELECT 1 FROM agent_certificate old WHERE old.agent_id = a.agent_id AND old.revoked_at < m.restored_at)
+		          AND NOT EXISTS (SELECT 1 FROM agent_session s WHERE s.agent_id = a.agent_id AND s.opened_at >= m.restored_at
+		                          AND s.last_seen_at > s.opened_at + make_interval(secs => $2))),
 		       (SELECT count(*) FROM agent_quarantine_item q WHERE q.agent_id = a.agent_id AND q.present),
-		       COALESCE(i.skipped, false), u.code_expires_at
-		FROM mark CROSS JOIN agent a`+agentValidCertificate+`
+		       COALESCE(i.skipped, false), u.code_expires_at,
+		       CASE WHEN u.verdict = 'unverified' THEN COALESCE(
+		         (SELECT max(m.restored_at) FROM agent_restore_mark m WHERE m.restored_at <= u.received_at AND m.restored_at >= u.code_expires_at - make_interval(secs => $3)),
+		         (SELECT min(m.restored_at) FROM agent_restore_mark m WHERE m.restored_at > u.received_at)) END
+		FROM agent a`+agentValidCertificate+`
 		LEFT JOIN agent_secret_rotation r ON r.agent_id = a.agent_id AND `+agentEndedReason+` = ''
 		LEFT JOIN agent_uninstall u ON u.agent_id = a.agent_id
 		LEFT JOIN agent_quarantine_inventory i ON i.agent_id = a.agent_id
@@ -68,7 +73,7 @@ func installationUninstalls(ctx context.Context, tx *sql.Tx, installations []*am
 			) rated
 			ORDER BY rated.issued_at DESC, rated.code_id LIMIT 1
 		) code ON true
-		WHERE a.agent_id = ANY($1::uuid[])`, agentIDs, contract.SecretDoubtClears.Seconds())
+		WHERE a.agent_id = ANY($1::uuid[])`, agentIDs, contract.SecretDoubtClears.Seconds(), maxCodeLifetime.Seconds())
 	if err != nil {
 		return fmt.Errorf("đọc tình trạng gỡ của bản cài: %w", err)
 	}
@@ -80,7 +85,7 @@ func installationUninstalls(ctx context.Context, tx *sql.Tx, installations []*am
 			stored, lost                    bool
 			requested, issued, expires      sql.NullTime
 			voided, uninstalled, doubtSince sql.NullTime
-			usedExpiry                      sql.NullTime
+			usedExpiry, unverifiedSince     sql.NullTime
 			rotation                        am.SecretRotation
 			code                            am.UninstallCodeRecord
 			out                             am.InstallationUninstall
@@ -88,7 +93,7 @@ func installationUninstalls(ctx context.Context, tx *sql.Tx, installations []*am
 		if err := rows.Scan(&agentID, &codeVersion, &stored, &lost,
 			&requested, &rotation.RequestedByName, &rotation.Reason,
 			&issued, &expires, &code.IssuedByName, &code.Reason, &code.Status, &voided, &out.UsableCodes,
-			&uninstalled, &out.Verdict, &doubtSince, &out.QuarantinedFiles, &out.QuarantineIncomplete, &usedExpiry); err != nil {
+			&uninstalled, &out.Verdict, &doubtSince, &out.QuarantinedFiles, &out.QuarantineIncomplete, &usedExpiry, &unverifiedSince); err != nil {
 			return fmt.Errorf("đọc tình trạng gỡ của một bản cài: %w", err)
 		}
 		out.CodeAvailability = codeAvailability(codeVersion, stored, lost)
@@ -101,7 +106,7 @@ func installationUninstalls(ctx context.Context, tx *sql.Tx, installations []*am
 			out.LastCode = &code
 		}
 		out.UninstalledAt, out.UsedCodeExpiresAt = machineTimestamp(uninstalled), machineTimestamp(usedExpiry)
-		out.SecretDoubtfulSince = machineTimestamp(doubtSince)
+		out.SecretDoubtfulSince, out.UnverifiedRestoredAt = machineTimestamp(doubtSince), machineTimestamp(unverifiedSince)
 		byAgent[agentID].Uninstall = &out
 	}
 	if err := rows.Err(); err != nil {

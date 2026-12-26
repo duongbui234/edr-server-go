@@ -85,7 +85,7 @@ function withCode(data: MachineDetail, availability: "available" | "lost"): Mach
   const [current, ...old] = data.installations;
   return { ...data, installations: [{ ...current!, uninstall: {
     code_availability: availability, rotation: null, last_code: null, usable_codes: 0, uninstalled_at: null, verdict: null,
-    secret_doubtful_since: null, quarantined_files: 0, quarantine_incomplete: false, used_code_expires_at: null,
+    secret_doubtful_since: null, quarantined_files: 0, quarantine_incomplete: false, used_code_expires_at: null, unverified_restored_at: null,
   } }, ...old] };
 }
 

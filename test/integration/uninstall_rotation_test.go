@@ -275,6 +275,16 @@ func TestUninstallSecretAfterRestore(t *testing.T) {
 	a.receive(t)
 	require.NoError(t, a.report(reportStored, again))
 	require.True(t, a.accepts(t, l.issueCode(t, a, time.Hour).GetCode()))
+
+	// Rồi người vận hành nạp bản sao mới hơn, có bí mật used mà Agent đã bỏ từ lâu. Vẫn không có mã sai nào mà không báo trước:
+	// Agent nối vào thì báo mất, và số của lần cấp sau lớn hơn mọi số đã dùng.
+	delete(a.secrets, used)
+	execOwner(t, `UPDATE agent SET uninstall_secret_version = $2, uninstall_codes_valid_from = NULL WHERE agent_id = $1`, a.id.AgentID, used)
+	a.connect(t, 1)
+	a.requireSecretState(t, secretAcknowledged, used, used)
+	require.NoError(t, a.report(reportLost, used))
+	require.Equal(t, "lost", l.uninstallState(t, a).GetCodeAvailability())
+	require.Greater(t, l.mustRotate(t, a), again)
 }
 
 // TestUninstallSecretStaysSharedUnderLoss đi ngẫu nhiên qua các bước cấp lại với tin mất, tin lặp, đứt phiên, đầy đĩa và cấp lại

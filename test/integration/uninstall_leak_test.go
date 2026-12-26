@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/grpc/codes"
@@ -24,6 +25,7 @@ import (
 	"github.com/duongbui234/edr-server-go/internal/contract/agentpresencecontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/auditcontract"
 	"github.com/duongbui234/edr-server-go/internal/contract/rawcontract"
+	"github.com/duongbui234/edr-server-go/internal/contract/uninstallcodecontract"
 )
 
 // TestUninstallCodeNeverLeaves đi trọn đường lấy mã, cấp lại bí mật và gỡ trên service chạy đủ worker, rồi tìm mã và bí mật ở
@@ -92,9 +94,19 @@ func TestUninstallCodeNeverLeaves(t *testing.T) {
 
 	// Hai lần hỏng, để log có dòng lỗi của đúng đường này: kiểm toán không ghi được sau khi mã đã tính xong, rồi thiếu khoá.
 	restore := blockAgentAudit(t, managementOwnerDB, a.id.AgentID, "agent.uninstall_code.issue")
-	_, err = l.lifecycle.IssueUninstallCode(t.Context(), a.codeRequest(commandActor("administrator")))
+	failing := a.codeRequest(commandActor("administrator"))
+	started := time.Now()
+	_, err = l.lifecycle.IssueUninstallCode(t.Context(), failing)
 	requireCommandError(t, err, codes.Unavailable, "SERVICE_UNAVAILABLE")
 	restore()
+	// Mã của lần hỏng không trả cho ai nhưng đã được tính, nên cũng không được nằm trong log. Tính lại nó cho mọi phút mà
+	// PostgreSQL có thể đã dùng.
+	ttl := time.Duration(failing.GetExpiresInSeconds()) * time.Second
+	for at := started.Add(-time.Minute); at.Before(time.Now().Add(2 * time.Minute)); at = at.Add(time.Minute) {
+		code, err := uninstallcodecontract.New(a.secrets[next], uuid.MustParse(a.id.AgentID), uninstallcodecontract.ExpiresAt(at, ttl))
+		require.NoError(t, err)
+		issued = append(issued, code)
+	}
 	var keyVersion string
 	require.NoError(t, managementOwnerDB.QueryRowContext(t.Context(), `SELECT uninstall_secret_key_version FROM agent WHERE agent_id = $1`, a.id.AgentID).Scan(&keyVersion))
 	execOwner(t, `UPDATE agent SET uninstall_secret_key_version = 'khong-co' WHERE agent_id = $1`, a.id.AgentID)

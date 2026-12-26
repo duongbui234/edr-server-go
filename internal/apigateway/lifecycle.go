@@ -247,16 +247,17 @@ type uninstallCodeJSON struct {
 
 // installationUninstallJSON là mọi điều về việc gỡ một bản cài.
 type installationUninstallJSON struct {
-	CodeAvailability     string              `json:"code_availability"`     // available, unsupported, not_stored hoặc lost.
-	Rotation             *secretRotationJSON `json:"rotation"`              // null khi không có lần cấp lại nào đang chờ.
-	LastCode             *uninstallCodeJSON  `json:"last_code"`             // Lần cấp mã gần nhất; null khi chưa cấp.
-	UsableCodes          int32               `json:"usable_codes"`          // Số mã sẽ bị huỷ nếu bấm Cấp lại bí mật.
-	UninstalledAt        *time.Time          `json:"uninstalled_at"`        // Giờ nhận tin gỡ; null khi chưa có xác nhận.
-	Verdict              *string             `json:"verdict"`               // valid, expired, voided, unknown hoặc unverified; null khi chưa có tin gỡ.
-	SecretDoubtfulSince  *time.Time          `json:"secret_doubtful_since"` // Giờ khôi phục database mà Máy chưa nối lại đủ lâu từ đó; mã có thể sai.
-	QuarantinedFiles     int32               `json:"quarantined_files"`     // Số tệp cách ly sẽ mất khi gỡ.
-	QuarantineIncomplete bool                `json:"quarantine_incomplete"` // Số trên có thể thiếu.
-	UsedCodeExpiresAt    *time.Time          `json:"used_code_expires_at"`  // Giờ hết hạn của mã đã dùng để gỡ; null khi chưa gỡ hoặc tin gỡ không nói.
+	CodeAvailability     string              `json:"code_availability"`      // available, unsupported, not_stored hoặc lost.
+	Rotation             *secretRotationJSON `json:"rotation"`               // null khi không có lần cấp lại nào đang chờ.
+	LastCode             *uninstallCodeJSON  `json:"last_code"`              // Lần cấp mã gần nhất; null khi chưa cấp.
+	UsableCodes          int32               `json:"usable_codes"`           // Số mã sẽ bị huỷ nếu bấm Cấp lại bí mật.
+	UninstalledAt        *time.Time          `json:"uninstalled_at"`         // Giờ nhận tin gỡ; null khi chưa có xác nhận.
+	Verdict              *string             `json:"verdict"`                // valid, expired, voided, unknown hoặc unverified; null khi chưa có tin gỡ.
+	SecretDoubtfulSince  *time.Time          `json:"secret_doubtful_since"`  // Giờ khôi phục database mà Máy chưa nối lại đủ lâu từ đó; mã có thể sai.
+	QuarantinedFiles     int32               `json:"quarantined_files"`      // Số tệp cách ly sẽ mất khi gỡ.
+	QuarantineIncomplete bool                `json:"quarantine_incomplete"`  // Số trên có thể thiếu.
+	UsedCodeExpiresAt    *time.Time          `json:"used_code_expires_at"`   // Giờ hết hạn của mã đã dùng để gỡ; null khi chưa gỡ hoặc tin gỡ không nói.
+	UnverifiedRestoredAt *time.Time          `json:"unverified_restored_at"` // Lần khôi phục database làm verdict thành unverified; null với kết luận khác.
 }
 
 // toUnenrollmentJSON chuyển lần huỷ đăng ký; nil khi bản cài chưa bị huỷ hoặc Agent Management bản cũ chưa gửi.
@@ -277,7 +278,7 @@ func toUninstallJSON(in *am.InstallationUninstall) *installationUninstallJSON {
 		CodeAvailability: in.GetCodeAvailability(), UsableCodes: in.GetUsableCodes(), UninstalledAt: optionalTime(in.GetUninstalledAt()),
 		Verdict: optionalMachineText(in.GetVerdict()), SecretDoubtfulSince: optionalTime(in.GetSecretDoubtfulSince()),
 		QuarantinedFiles: in.GetQuarantinedFiles(), QuarantineIncomplete: in.GetQuarantineIncomplete(),
-		UsedCodeExpiresAt: optionalTime(in.GetUsedCodeExpiresAt()),
+		UsedCodeExpiresAt: optionalTime(in.GetUsedCodeExpiresAt()), UnverifiedRestoredAt: optionalTime(in.GetUnverifiedRestoredAt()),
 	}
 	if rotation := in.GetRotation(); rotation != nil {
 		out.Rotation = &secretRotationJSON{
