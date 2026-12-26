@@ -16,6 +16,8 @@ import (
 
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite" // đăng ký driver "sqlite" (Go thuần, không cần cgo)
+
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
 )
 
 // migrationFiles nhúng schema SQLite của agent giả lập vào binary.
@@ -195,15 +197,24 @@ func VerifyState(ctx context.Context, path string) error {
 	return nil
 }
 
+// installSlot là chỗ của một bản cài trong bảng identity.
+type installSlot int
+
+const (
+	currentInstall installSlot = 1 // Bản cài hiện tại của Máy: đang hoạt động, đã kết thúc, hoặc lần cài đầu chưa đăng ký xong.
+	nextInstall    installSlot = 2 // Bản cài mới đang xin đăng ký, trong lúc bản hiện tại còn nguyên (LLD 9.7 mục 3.4).
+)
+
 // storedIdentity là dòng identity đọc từ tệp; các trường đăng ký rỗng khi
 // máy mới sinh khoá mà chưa Enroll xong.
 type storedIdentity struct {
-	installID   string
-	machineGUID string
-	privateKey  []byte // DER PKCS#8
-	agentID     string // rỗng nếu chưa đăng ký
-	certificate []byte // DER; nil nếu chưa đăng ký
-	revoked     bool   // đã nhận CERT_REVOKED (rememberRevocation)
+	installID    string
+	machineGUID  string
+	privateKey   []byte               // DER PKCS#8; nil khi bản cài đã kết thúc.
+	agentID      string               // Rỗng nếu chưa đăng ký; còn giữ sau khi kết thúc.
+	certificate  []byte               // DER; nil nếu chưa đăng ký hoặc đã kết thúc.
+	staleRetried bool                 // Bản cài này do Agent tự tạo sau một lần APPROVAL_STALE, nên không tự tạo nữa.
+	ended        uplinkv1.CloseReason // Lý do đóng phiên đã kết thúc bản cài; UNSPECIFIED khi còn dùng được.
 }
 
 // identity đổi dòng đã lưu thành Identity trả cho phía gọi.
@@ -214,27 +225,26 @@ func (id storedIdentity) identity(key *ecdsa.PrivateKey) Identity {
 	return Identity{AgentID: id.agentID, InstallID: id.installID, CertificateDER: id.certificate, PrivateKey: key}
 }
 
-// loadIdentity đọc định danh đã lưu.
+// loadIdentity đọc định danh đã lưu của một bản cài.
 //
-// Trả (dòng, true) khi đã có; (_, false) khi máy chưa "cài" lần nào. Lỗi
-// khi đọc tệp thất bại.
-func (s *State) loadIdentity(ctx context.Context) (storedIdentity, bool, error) {
+// Trả (dòng, true) khi đã có; (_, false) khi chỗ đó trống: máy chưa "cài" lần
+// nào, hoặc không có bản cài mới nào đang xin đăng ký. Lỗi khi đọc tệp thất bại.
+func (s *State) loadIdentity(ctx context.Context, slot installSlot) (storedIdentity, bool, error) {
 	var (
-		id          storedIdentity
-		agentID     sql.NullString
-		certificate []byte
+		id      storedIdentity
+		agentID sql.NullString
+		ended   int32 // CloseReason lưu dạng số.
 	)
-	err := s.db.QueryRowContext(ctx,
-		`SELECT install_id, machine_guid, private_key, agent_id, certificate, revoked_at IS NOT NULL FROM identity WHERE id = 1`).
-		Scan(&id.installID, &id.machineGUID, &id.privateKey, &agentID, &certificate, &id.revoked)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT install_id, machine_guid, private_key, agent_id, certificate, stale_retried, ended_reason FROM identity WHERE id = ?`, slot).
+		Scan(&id.installID, &id.machineGUID, &id.privateKey, &agentID, &id.certificate, &id.staleRetried, &ended)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storedIdentity{}, false, nil
 	}
 	if err != nil {
 		return storedIdentity{}, false, fmt.Errorf("đọc định danh: %w", err)
 	}
-	id.agentID = agentID.String
-	id.certificate = certificate
+	id.agentID, id.ended = agentID.String, uplinkv1.CloseReason(ended)
 	return id, true, nil
 }
 
@@ -242,15 +252,24 @@ func (s *State) loadIdentity(ctx context.Context) (storedIdentity, bool, error) 
 // gọi Enroll, để lần thử lại gửi đúng install_id và khoá cũ (06.11 bước 1).
 //
 // Tham số:
-//   - ctx: huỷ thì bỏ lần ghi.
-//   - id:  định danh vừa sinh ở bước "cài"; chỉ dùng installID, machineGUID,
-//     privateKey (agentID, certificate còn rỗng).
+//   - ctx:  huỷ thì bỏ lần ghi.
+//   - slot: chỗ ghi. Bản cài chưa đăng ký xong ở đó bị thay; bản đã đăng ký thì
+//     không bao giờ.
+//   - id:   định danh vừa sinh ở bước "cài"; chỉ dùng installID, machineGUID,
+//     privateKey và staleRetried (agentID, certificate còn rỗng).
 //
-// Trả lỗi khi ghi thất bại, kể cả khi tệp đã có định danh (id = 1 trùng).
-func (s *State) saveInstall(ctx context.Context, id storedIdentity) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO identity (id, install_id, machine_guid, private_key) VALUES (1, ?, ?, ?)`,
-		id.installID, id.machineGUID, id.privateKey)
+// Trả lỗi khi ghi thất bại, hoặc khi chỗ đó đang có một bản cài đã đăng ký.
+func (s *State) saveInstall(ctx context.Context, slot installSlot, id storedIdentity) error {
+	result, err := s.db.ExecContext(ctx, `
+		INSERT INTO identity (id, install_id, machine_guid, private_key, stale_retried) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET install_id = excluded.install_id, private_key = excluded.private_key, stale_retried = excluded.stale_retried
+		WHERE agent_id IS NULL`, slot, id.installID, id.machineGUID, id.privateKey, id.staleRetried)
+	if err == nil {
+		var saved int64
+		if saved, err = result.RowsAffected(); err == nil && saved == 0 {
+			err = errors.New("đang có một bản cài đã đăng ký")
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("lưu khoá: %w", err)
 	}
@@ -258,20 +277,56 @@ func (s *State) saveInstall(ctx context.Context, id storedIdentity) error {
 }
 
 // saveEnrollment lưu agent_id và chứng chỉ nhận từ Enroll. Từ đây các lần
-// chạy sau dùng lại định danh, không Enroll nữa.
+// chạy sau dùng lại định danh, không Enroll nữa. Bản cài mới (nextInstall) thay
+// chỗ bản hiện tại trong cùng giao dịch: chỉ lúc này danh tính cũ, hàng đợi và
+// sổ lệnh của nó mới bị bỏ (LLD 9.7 mục 3.4). Bí mật mã gỡ của bản cài cũ ở lại
+// tới khi bản mới lưu xong bí mật của nó (saveSecret).
 //
 // Tham số:
-//   - ctx:         huỷ thì bỏ lần ghi.
-//   - agentID:     agent_id trong EnrollResponse.
-//   - certificate: chứng chỉ agent (DER) trong EnrollResponse, đã kiểm.
+//   - ctx:  huỷ thì bỏ lần ghi.
+//   - slot: bản cài vừa được cấp chứng chỉ.
+//   - id:   agentID và certificate trong EnrollResponse, đã kiểm; installID để
+//     chắc chắn đó vẫn là bản cài đã gửi yêu cầu.
 //
-// Trả lỗi khi ghi thất bại.
-func (s *State) saveEnrollment(ctx context.Context, agentID string, certificate []byte) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE identity SET agent_id = ?, certificate = ?, enrolled_at = ? WHERE id = 1`,
-		agentID, certificate, time.Now().UTC().Format(time.RFC3339))
-	if err != nil {
-		return fmt.Errorf("lưu chứng chỉ: %w", err)
+// Trả ErrUninstalling khi Máy vừa bắt đầu gỡ Agent; lỗi khi bản cài đã bị thay
+// giữa chừng hoặc ghi thất bại. Khi đó không có gì đổi.
+func (s *State) saveEnrollment(ctx context.Context, slot installSlot, id storedIdentity) error {
+	return s.inTx(ctx, "chứng chỉ", func(tx *sql.Tx) error {
+		if uninstalling, err := isUninstalling(ctx, tx); err != nil {
+			return err
+		} else if uninstalling {
+			return ErrUninstalling
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE identity SET agent_id = ?, certificate = ?, enrolled_at = ? WHERE id = ? AND install_id = ?`,
+			id.agentID, id.certificate, time.Now().UTC().Format(time.RFC3339), slot, id.installID)
+		if err != nil {
+			return fmt.Errorf("lưu chứng chỉ: %w", err)
+		}
+		if saved, err := result.RowsAffected(); err != nil || saved == 0 {
+			return errors.Join(errors.New("lưu chứng chỉ: bản cài đã bị thay trong lúc đăng ký"), err)
+		}
+		if slot == currentInstall {
+			return nil
+		}
+		if err := dropUplinkData(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM identity WHERE id = ?`, currentInstall); err != nil {
+			return fmt.Errorf("bỏ danh tính cũ: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE identity SET id = ? WHERE id = ?`, currentInstall, nextInstall); err != nil {
+			return fmt.Errorf("đổi sang danh tính mới: %w", err)
+		}
+		return nil
+	})
+}
+
+// dropNextInstall bỏ bản cài mới mà server đã từ chối hẳn, để lần ra lệnh đăng
+// ký lại sau là một yêu cầu mới. Bản cài hiện tại không đổi. Trả lỗi khi ghi tệp
+// lỗi.
+func (s *State) dropNextInstall(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM identity WHERE id = ?`, nextInstall); err != nil {
+		return fmt.Errorf("bỏ bản cài bị từ chối: %w", err)
 	}
 	return nil
 }

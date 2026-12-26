@@ -146,5 +146,5 @@ func sendTelemetry(ctx context.Context, cfg Config, st *State, items [][]byte) (
 	delivered, err := Deliver(deliverCtx, cfg, id, st)
 	report.Received = delivered.Received
 	report.Flush = delivered.Flush
-	return report, rememberRevocation(ctx, st, err)
+	return report, rememberEnd(ctx, st, id.AgentID, err)
 }

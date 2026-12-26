@@ -33,9 +33,10 @@ type frameReader struct {
 	// Session.Send chỉ chờ một trả lời; nhờ chỗ chứa, run không phải đợi
 	// Send đọc.
 	replies chan *uplinkv1.GatewayFrame
-	// offers: bí mật mã gỡ. Hộp riêng, sức chứa 1, vì offer tới ngay sau
-	// HelloResult, có thể trước khi OpenSession kịp chờ nó.
-	offers chan *uplinkv1.GatewayFrame
+	// secrets: bí mật mã gỡ và trạng thái của nó, chung một hộp để giữ thứ tự
+	// tới. Offer đầu tiên tới ngay sau HelloResult, có thể trước khi OpenSession
+	// kịp chờ nó; các frame sau do Session.serveSecrets đọc. Sức chứa secretBacklog.
+	secrets chan *uplinkv1.GatewayFrame
 	// policies: PolicyUpdate chờ Session.servePolicy áp và trả lời. Không áp
 	// ngay trên goroutine đọc vì trả lời phải gọi send. Sức chứa
 	// policyBacklog.
@@ -58,6 +59,11 @@ type pushHandlers struct {
 	command func(context.Context, *uplinkv1.Command)
 	// policy: Agent có nhận policy; false thì frame PolicyUpdate bị bỏ.
 	policy bool
+	// offers: Agent nhận bí mật mã gỡ; false thì UninstallSecretOffer bị bỏ.
+	offers bool
+	// secretStates: Agent hiểu trạng thái bí mật gửi giữa phiên; false thì
+	// UninstallSecretSession bị bỏ, như Agent cuối Đợt 3.
+	secretStates bool
 }
 
 // startFrameReader chạy goroutine đọc của một phiên. Goroutine thoát khi
@@ -73,7 +79,7 @@ func startFrameReader(stream uplinkv1.AgentSession_ConnectClient, log *slog.Logg
 		log:      log,
 		push:     push,
 		replies:  make(chan *uplinkv1.GatewayFrame, 1),
-		offers:   make(chan *uplinkv1.GatewayFrame, 1),
+		secrets:  make(chan *uplinkv1.GatewayFrame, secretBacklog),
 		policies: make(chan *uplinkv1.PolicyUpdate, policyBacklog),
 		ended:    make(chan struct{}),
 		stopped:  make(chan struct{}),
@@ -160,15 +166,25 @@ func (r *frameReader) route(f *uplinkv1.GatewayFrame) {
 	case *uplinkv1.GatewayFrame_Ack, *uplinkv1.GatewayFrame_Reject:
 		r.put(r.replies, f)
 	case *uplinkv1.GatewayFrame_UninstallSecretOffer:
-		r.put(r.offers, f)
+		if !r.push.offers {
+			r.drop(f)
+			return
+		}
+		r.put(r.secrets, f)
+	case *uplinkv1.GatewayFrame_UninstallSecretSession:
+		if !r.push.secretStates {
+			r.drop(f)
+			return
+		}
+		r.put(r.secrets, f)
 	default:
 		// Loại frame bản này chưa biết: bỏ qua, phiên chạy tiếp.
 		r.drop(f)
 	}
 }
 
-// put đặt f vào box mà không chờ. Hộp đang đầy nghĩa là Gateway gửi hai frame
-// cùng loại khi Agent chờ nhiều nhất một: frame sau bị bỏ.
+// put đặt f vào box mà không chờ. Hộp đang đầy nghĩa là Gateway gửi nhiều frame
+// cùng loại hơn số Agent chờ: frame sau bị bỏ.
 func (r *frameReader) put(box chan<- *uplinkv1.GatewayFrame, f *uplinkv1.GatewayFrame) {
 	select {
 	case box <- f:
@@ -177,13 +193,16 @@ func (r *frameReader) put(box chan<- *uplinkv1.GatewayFrame, f *uplinkv1.Gateway
 	}
 }
 
-// discard bỏ frame còn sót trong box, nếu có. Send gọi trước mỗi lần gửi để
+// discard bỏ mọi frame còn sót trong box. Send gọi trước mỗi lần gửi để
 // một trả lời không ai chờ không bị hiểu là trả lời của lô mới.
 func (r *frameReader) discard(box <-chan *uplinkv1.GatewayFrame) {
-	select {
-	case f := <-box:
-		r.drop(f)
-	default:
+	for {
+		select {
+		case f := <-box:
+			r.drop(f)
+		default:
+			return
+		}
 	}
 }
 
@@ -197,7 +216,7 @@ func (r *frameReader) drop(f *uplinkv1.GatewayFrame) {
 // wait chờ một frame trong box.
 //
 // Tham số:
-//   - box: hộp của loại frame đang chờ (replies hoặc offers).
+//   - box: hộp của loại frame đang chờ (replies hoặc secrets).
 //
 // Trả frame; hoặc lý do phiên kết thúc (xem run) khi phiên đóng mà hộp rỗng.
 func (r *frameReader) wait(box <-chan *uplinkv1.GatewayFrame) (*uplinkv1.GatewayFrame, error) {

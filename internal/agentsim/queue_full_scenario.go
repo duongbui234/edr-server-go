@@ -151,7 +151,7 @@ func RunQueueFull(ctx context.Context, cfg Config, st *State) (QueueFullReport, 
 	}
 	sent, err := deliverWithTimeout(ctx, cfg, id, st)
 	if err != nil {
-		return report, rememberRevocation(ctx, st, err)
+		return report, rememberEnd(ctx, st, id.AgentID, err)
 	}
 	if sent.Flush.AckedSeq != queueFullCursor {
 		return report, fmt.Errorf("mốc sau khi gửi 1–%d là %d", queueFullCursor, sent.Flush.AckedSeq)
@@ -179,7 +179,7 @@ func RunQueueFull(ctx context.Context, cfg Config, st *State) (QueueFullReport, 
 	// Bước 4: nối lại.
 	delivered, err := deliverWithTimeout(ctx, cfg, id, st)
 	report.Flush = delivered.Flush
-	return report, rememberRevocation(ctx, st, err)
+	return report, rememberEnd(ctx, st, id.AgentID, err)
 }
 
 // enqueueQueueFullRecords xếp bản ghi kịch bản first..last vào luồng

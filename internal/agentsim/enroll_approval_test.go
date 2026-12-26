@@ -536,8 +536,11 @@ func TestEnrollStopsOnFinalApprovalOutcome(t *testing.T) {
 //   - mỗi lần chạy gọi Enroll đúng một lần rồi thoát với lỗi mang mô tả của
 //     server và reason đọc được (người cài thấy "từ chối" hay "hãy đăng ký
 //     mới"), không in agent_id, không lưu chứng chỉ;
-//   - chạy lại vẫn gửi đúng install_id và khoá cũ: Agent không tự tạo bản
-//     cài mới (tức hồ sơ thay thế) khi bị từ chối, hết hạn hay lỗi thời;
+//   - APPROVAL_STALE ở lần chạy đầu thì Agent tự đăng ký lại đúng một lần bằng
+//     bản cài mới (LLD 9.7 Đ4); vẫn STALE thì dừng, và các lần chạy sau không
+//     tự tạo thêm bản cài nào;
+//   - ngoài lần đó, chạy lại vẫn gửi đúng install_id và khoá cũ: Agent không tự
+//     tạo bản cài mới (tức hồ sơ thay thế) khi bị từ chối hay hết hạn;
 //   - chỉ khi người cài xoá trạng thái (RemoveState, cài lại) thì lần sau
 //     mới là đăng ký mới với install_id và khoá khác.
 func TestCLIStopsOnFinalApprovalOutcome(t *testing.T) {
@@ -548,23 +551,32 @@ func TestCLIStopsOnFinalApprovalOutcome(t *testing.T) {
 				return nil, enrollcontract.Error(tc.code, tc.reason, tc.desc)
 			})
 			setSimEnv(t, g, statePath)
+			retried := 0 // Số lần Agent tự đăng ký lại, đều ở lần chạy đầu.
+			if tc.reason == enroll.EnrollErrorReason_ENROLL_ERROR_REASON_APPROVAL_STALE {
+				retried = 1
+			}
 			for run := 1; run <= 2; run++ {
 				out, err := runSimEnroll(t)
 				if err == nil || out != "" || rpcerr.Reason(err) != reasonName(tc.reason) || !strings.Contains(err.Error(), tc.desc) {
 					t.Fatalf("lần chạy %d: in %q, lỗi %v; mong đợi dừng với %s và mô tả %q", run, out, err, reasonName(tc.reason), tc.desc)
 				}
-				if got := len(g.received()); got != run {
-					t.Fatalf("lần chạy %d: %d lời gọi Enroll, mong đợi đúng một lời gọi mỗi lần", run, got)
+				if got := len(g.received()); got != run+retried {
+					t.Fatalf("lần chạy %d: %d lời gọi Enroll, mong đợi %d", run, got, run+retried)
 				}
 				if stored, err := readStoredInstall(statePath); err != nil || stored.enrolled {
 					t.Fatalf("lần chạy %d: định danh %+v, lỗi %v; không được lưu chứng chỉ", run, stored, err)
 				}
 			}
-			reqs := g.received()
+			first := g.received()[0]
+			reqs := g.received()[retried:]
 			key0, err0 := csrPublicKey(reqs[0].GetCsrDer())
 			key1, err1 := csrPublicKey(reqs[1].GetCsrDer())
 			if err0 != nil || err1 != nil || reqs[1].GetInstallId() != reqs[0].GetInstallId() || !bytes.Equal(key0, key1) {
 				t.Fatalf("Agent tự đổi bản cài sau %s (%v, %v)", reasonName(tc.reason), err0, err1)
+			}
+			if firstKey, err := csrPublicKey(first.GetCsrDer()); retried > 0 && (err != nil || first.GetInstallId() == reqs[0].GetInstallId() ||
+				bytes.Equal(firstKey, key0) || first.GetToken() != reqs[0].GetToken() || first.GetHost().GetMachineGuid() != reqs[0].GetHost().GetMachineGuid()) {
+				t.Fatalf("đăng ký lại sau APPROVAL_STALE phải dùng install_id và khoá mới, cùng token và cùng Máy (%v)", err)
 			}
 
 			// Người cài làm theo hướng dẫn: gỡ (xoá trạng thái) rồi cài lại.
@@ -574,7 +586,7 @@ func TestCLIStopsOnFinalApprovalOutcome(t *testing.T) {
 			if _, err := runSimEnroll(t); err == nil {
 				t.Fatal("cổng giả luôn trả kết quả cuối, lần chạy sau cài lại phải lỗi")
 			}
-			reqs = g.received()
+			reqs = g.received()[retried:]
 			key2, err2 := csrPublicKey(reqs[2].GetCsrDer())
 			if err2 != nil || reqs[2].GetInstallId() == reqs[0].GetInstallId() || bytes.Equal(key2, key0) {
 				t.Fatalf("cài lại sau khi xoá trạng thái phải là đăng ký mới (%v)", err2)

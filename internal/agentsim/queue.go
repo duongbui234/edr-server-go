@@ -85,6 +85,10 @@ func (s *State) NewQueue(ctx context.Context) (int64, error) {
 	if err := forgetSnapshots(ctx, tx); err != nil {
 		return 0, err
 	}
+	// Tin gỡ cũng mất theo hàng đợi cũ: Uninstaller xếp lại nó với số mới.
+	if _, err := tx.ExecContext(ctx, `UPDATE uninstall SET event_seq = 0`); err != nil {
+		return 0, fmt.Errorf("quên số của tin gỡ: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit hàng đợi mới: %w", err)
 	}

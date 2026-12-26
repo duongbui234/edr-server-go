@@ -1,0 +1,483 @@
+package agentsim
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+
+	scanv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/scan/v1"
+	uplinkv1 "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
+)
+
+// scanLog ghi mọi bản ghi luồng SCAN cổng giả nhận được.
+type scanLog struct {
+	mu    sync.Mutex
+	items []*scanv1.ScanItemV1
+	seqs  []int64           // Số của từng bản ghi, cùng thứ tự.
+	other []uplinkv1.Stream // Luồng của các lô khác SCAN.
+}
+
+// add đọc một lô vào sổ. Lô không đọc được thì không ghi gì; bài thử thấy thiếu bản ghi.
+func (l *scanLog) add(b *uplinkv1.UplinkBatch) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if b.GetStream() != uplinkv1.Stream_STREAM_SCAN {
+		l.other = append(l.other, b.GetStream())
+		return
+	}
+	var batch scanv1.ScanBatchV1
+	if proto.Unmarshal(b.GetPayload(), &batch) != nil {
+		return
+	}
+	for i, item := range batch.GetEvents() {
+		l.items = append(l.items, item)
+		l.seqs = append(l.seqs, b.GetFirstSeq()+int64(i))
+	}
+}
+
+// uninstalls trả các tin gỡ đã nhận cùng số của chúng, và các luồng khác đã nhận lô.
+func (l *scanLog) uninstalls() (events []*scanv1.ScanItemV1, seqs []int64, other []uplinkv1.Stream) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i, item := range l.items {
+		if item.GetUninstallEvent() != nil {
+			events, seqs = append(events, item), append(seqs, l.seqs[i])
+		}
+	}
+	return events, seqs, slices.Clone(l.other)
+}
+
+// uninstallLab là một Agent đã đăng ký với cổng giả, giữ bí mật 1, sẵn sàng gỡ.
+type uninstallLab struct {
+	t     *testing.T
+	g     *fakeGateway
+	id    Identity
+	st    *State
+	cfg   Config
+	clock *manualClock
+	log   *scanLog
+}
+
+// newUninstallLab dựng uninstallLab.
+//
+// Tham số:
+//   - accepts: Gateway nhận tin gỡ; false là Gateway cuối Đợt 3.
+//   - script:  việc cổng làm sau HelloResult; nil thì Ack mọi lô và ghi vào log.
+func newUninstallLab(t *testing.T, accepts bool, script connectScript) *uninstallLab {
+	t.Helper()
+	l := &uninstallLab{t: t, clock: newManualClock(), log: &scanLog{}}
+	if script == nil {
+		script = func(_ int, stream uplinkv1.AgentSession_ConnectServer) error { return ackUntil(stream, nil, l.log.add) }
+	}
+	l.g = helloGateway(t, func(int, *uplinkv1.Hello) *uplinkv1.HelloResult {
+		return &uplinkv1.HelloResult{AcceptsUninstallEvent: accepts}
+	}, script)
+	l.cfg, l.id, l.st = agentOf(t, l.g)
+	l.cfg.Clock = l.clock
+	skipSync(t, l.st)
+	require.NoError(t, l.st.saveSecret(t.Context(), l.id.AgentID, 1, 0, secretOf(1)))
+	return l
+}
+
+// expiry là giờ hết hạn của mã mà authorized dùng.
+func (l *uninstallLab) expiry() time.Time {
+	return l.clock.Now().Add(time.Hour).Truncate(time.Minute)
+}
+
+// authorized trả bộ gỡ đã nhận đúng mã.
+func (l *uninstallLab) authorized() *Uninstaller {
+	l.t.Helper()
+	u, err := NewUninstaller(l.t.Context(), l.cfg, l.st)
+	require.NoError(l.t, err)
+	require.NoError(l.t, u.Authorize(l.t.Context(), codeFor(l.t, secretOf(1), l.id.AgentID, l.expiry())))
+	return u
+}
+
+// run cho đồng hồ của lab tự chạy nhanh tới khi bài thử xong, cho các ca phải chờ hết 30 giây.
+func (l *uninstallLab) run() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-l.clock.added:
+			case <-time.After(time.Millisecond):
+				l.clock.advance(250 * time.Millisecond)
+			}
+		}
+	}()
+	l.t.Cleanup(func() { close(stop); <-done })
+}
+
+// requireGone kiểm tệp trạng thái ở path đã mất hẳn.
+func requireGone(t *testing.T, path string) {
+	t.Helper()
+	for _, suffix := range stateFileSuffixes {
+		_, err := os.Stat(path + suffix)
+		require.ErrorIs(t, err, fs.ErrNotExist, "còn tệp%s", suffix)
+	}
+}
+
+// Gỡ khi có mạng: server nhận đúng một tin gỡ mang giờ hết hạn của mã vừa dùng và giờ của Máy, Agent không gửi nốt
+// telemetry, rồi không còn gì trên đĩa.
+func TestUninstallReportsThenRemovesEverything(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	enqueueRecords(t, l.st, 3)
+	l.cfg.ClockOffset = -time.Minute
+	report, err := l.authorized().Remove(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, UninstallReport{AgentID: l.id.AgentID, Outcome: UninstallAcked}, report)
+
+	events, _, other := l.log.uninstalls()
+	require.Len(t, events, 1)
+	require.Equal(t, l.expiry().UnixMilli(), events[0].GetUninstallEvent().GetCodeExpiresAtUnixMs())
+	require.Equal(t, uint32(1), events[0].GetUninstallEvent().GetCodeVersion())
+	require.Equal(t, l.clock.Now().Add(-time.Minute).UnixMilli(), events[0].GetEventTimeUnixMs())
+	require.Empty(t, other, "chỉ gửi luồng SCAN")
+	requireGone(t, l.st.path)
+	requireNoAgentGoroutines(t)
+}
+
+// Server có thể áp tin gỡ và thu hồi chứng chỉ trước khi kịp trả Ack: phiên bị đóng với UNENROLLED hoặc CERT_REVOKED,
+// lúc mở phiên hay sau khi nhận tin. Agent gỡ tiếp, không dừng lại ở bước dọn của bản cài đã kết thúc.
+func TestUninstallFinishesWhenSessionIsClosedForGood(t *testing.T) {
+	for _, reason := range []uplinkv1.CloseReason{unenrolled, certRevoked} {
+		t.Run(reason.String(), func(t *testing.T) {
+			l := newUninstallLab(t, true, func(_ int, stream uplinkv1.AgentSession_ConnectServer) error {
+				if _, err := nextBatch(stream); err != nil {
+					return err
+				}
+				return stream.Send(closedFrame(reason, 0))
+			})
+			report, err := l.authorized().Remove(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, UninstallSessionEnded, report.Outcome)
+			requireGone(t, l.st.path)
+		})
+	}
+	t.Run("lúc mở phiên", func(t *testing.T) {
+		l := newUninstallLab(t, true, nil)
+		l.g.mu.Lock()
+		l.g.connect = closeAlways(t, unenrolled).connect
+		l.g.mu.Unlock()
+		report, err := l.authorized().Remove(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, UninstallSessionEnded, report.Outcome)
+		requireGone(t, l.st.path)
+	})
+}
+
+// Các ca gỡ mà không báo được. Mã đúng thì luôn gỡ được, và server không bao giờ nhận một tin gỡ sai.
+func TestUninstallWithoutReport(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		accepts  bool
+		prepare  func(l *uninstallLab) // Việc làm trước khi gõ mã.
+		want     UninstallOutcome
+		sessions int // Số phiên được phép mở.
+	}{
+		{name: "Gateway cũ", accepts: false, prepare: func(*uninstallLab) {}, want: UninstallOldGateway, sessions: 1},
+		{name: "bản cài đã kết thúc", accepts: true, want: UninstallNoCertificate, prepare: func(l *uninstallLab) {
+			require.NoError(l.t, l.st.endInstallation(l.t.Context(), l.id.AgentID, unenrolled))
+		}},
+		{name: "hàng đợi đầy cảnh báo và SCAN", accepts: true, want: UninstallQueueFull, prepare: func(l *uninstallLab) {
+			_, _, err := l.st.Enqueue(l.t.Context(), uplinkv1.Stream_STREAM_ALERT, [][]byte{make([]byte, 100)})
+			require.NoError(l.t, err)
+			_, _, err = l.st.Enqueue(l.t.Context(), uplinkv1.Stream_STREAM_SCAN, [][]byte{make([]byte, 100)})
+			require.NoError(l.t, err)
+			require.NoError(l.t, l.st.SetQueueLimit(210))
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newUninstallLab(t, tt.accepts, nil)
+			tt.prepare(l)
+			report, err := l.authorized().Remove(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, tt.want, report.Outcome)
+			require.Equal(t, tt.sessions, l.g.sessionCount())
+			events, _, _ := l.log.uninstalls()
+			require.Empty(t, events)
+			requireGone(t, l.st.path)
+		})
+	}
+}
+
+// Hàng đợi đầy mà còn telemetry thì bỏ bớt telemetry cũ để tin gỡ có chỗ.
+func TestUninstallDropsTelemetryToReport(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	enqueueRecords(t, l.st, 50)
+	usage, err := l.st.QueueUsage(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, l.st.SetQueueLimit(usage.PayloadBytes))
+	report, err := l.authorized().Remove(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, UninstallAcked, report.Outcome)
+}
+
+// Không có mạng, hay luồng SCAN còn dồn nhiều bản ghi: Agent gỡ sau đúng 30 giây.
+func TestUninstallWaitsAtMostThirtySeconds(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		prepare func(l *uninstallLab)
+	}{
+		{name: "không có mạng", prepare: func(l *uninstallLab) { l.cfg.GatewayAddr = "127.0.0.1:1" }},
+		{name: "5.000 bản ghi SCAN đang chờ", prepare: func(l *uninstallLab) {
+			// Một câu cho cả 5.000 dòng: xếp từng dòng qua Enqueue mất cả phút khi chạy với -race.
+			_, err := l.st.db.ExecContext(l.t.Context(), `INSERT INTO stream_progress (stream, last_seq) VALUES (?, 5000)`, int(uplinkv1.Stream_STREAM_SCAN))
+			require.NoError(l.t, err)
+			_, err = l.st.db.ExecContext(l.t.Context(), `
+				WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+				INSERT INTO queue_record (stream, seq, item) SELECT ?, i, x'01' FROM n`, int(uplinkv1.Stream_STREAM_SCAN))
+			require.NoError(l.t, err)
+		}},
+		{name: "server hẹn nối lại sau 5 phút", prepare: func(l *uninstallLab) {
+			l.g.mu.Lock()
+			defer l.g.mu.Unlock()
+			l.g.connect = func(_ int, stream uplinkv1.AgentSession_ConnectServer) error {
+				return stream.Send(closedFrame(uplinkv1.CloseReason_CLOSE_REASON_SERVER_UNAVAILABLE, 5*time.Minute))
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newUninstallLab(t, true, nil)
+			tt.prepare(l)
+			u := l.authorized()
+			var marked, reported time.Time
+			u.Step = func(at UninstallStep) {
+				switch at {
+				case UninstallQueued:
+					marked = l.clock.Now()
+				case UninstallReported:
+					reported = l.clock.Now()
+				}
+			}
+			l.run()
+			report, err := u.Remove(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, UninstallTimedOut, report.Outcome)
+			require.GreaterOrEqual(t, reported.Sub(marked), 25*time.Second)
+			requireGone(t, l.st.path)
+		})
+	}
+}
+
+// Mất kết nối giữa lúc gửi, hay server cho hàng đợi nghỉ, thì Agent nối lại và gửi tiếp trong 30 giây đó. Hàng đợi mới
+// thì tin gỡ được xếp lại từ số 1.
+func TestUninstallReconnectsWithinTheDeadline(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		first func(stream uplinkv1.AgentSession_ConnectServer) error // Vai Gateway ở phiên đầu, trước cả HelloResult.
+	}{
+		{name: "mất kết nối", first: func(uplinkv1.AgentSession_ConnectServer) error { return nil }},
+		{name: "hàng đợi đã nghỉ", first: func(stream uplinkv1.AgentSession_ConnectServer) error {
+			return stream.Send(closedFrame(uplinkv1.CloseReason_CLOSE_REASON_QUEUE_EPOCH_RETIRED, 0))
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newUninstallLab(t, true, nil)
+			l.g.mu.Lock()
+			serve := l.g.connect
+			l.g.connect = func(n int, stream uplinkv1.AgentSession_ConnectServer) error {
+				if n == 1 {
+					if _, err := stream.Recv(); err != nil {
+						return err
+					}
+					return tt.first(stream)
+				}
+				return serve(n, stream)
+			}
+			l.g.mu.Unlock()
+			u := l.authorized()
+			done := make(chan UninstallReport, 1)
+			go func() {
+				report, err := u.Remove(t.Context())
+				if err == nil {
+					done <- report
+				}
+			}()
+			l.clock.await(t, time.Second) // Bước đầu của lịch thử lại.
+			l.clock.advance(time.Second)
+			require.Equal(t, UninstallAcked, receive(t, done).Outcome)
+			events, seqs, _ := l.log.uninstalls()
+			require.Len(t, events, 1)
+			require.Equal(t, []int64{1}, seqs)
+		})
+	}
+}
+
+// Gỡ thì xoá mọi tệp trong khu cách ly, kể cả bản tạm của lần khôi phục dở; không tệp nào về chỗ cũ (Đ9). Khoá và bí mật
+// mất trước tệp trạng thái.
+func TestUninstallErasesQuarantine(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	guard := &fileLab{t: t, st: l.st, guard: newFileGuard(Config{Files: &FileSupport{}}, l.st, nil)}
+	for _, name := range []string{"a.dll", "b.dll", "c.dll"} {
+		_, err := l.st.PutFile(t.Context(), DiskFile{Path: `C:\KeToan\` + name, Content: []byte(name), Detection: "LabTrojan"})
+		require.NoError(t, err)
+	}
+	require.Equal(t, uint32(3), guard.scan().Detections)
+	item, command := quarantined(t, l.st)[0], uuid.NewString()
+	_, err := l.st.db.ExecContext(t.Context(), `INSERT INTO command (command_id, kind, scan_mode, item_id, expires_at_ms, state) VALUES (?, 2, 0, ?, 0, 2)`, command, item.ItemID)
+	require.NoError(t, err)
+	putFile(t, l.st, item.Path+restoreTempMark+command, "một phần")
+
+	u := l.authorized()
+	seen := false
+	u.Step = func(at UninstallStep) {
+		if at != UninstallQueueRemoved {
+			return
+		}
+		seen = true
+		for _, table := range []string{"quarantine_file", "quarantine_item", "identity", "uninstall_secret", "queue_record", "owed_record", "command"} {
+			require.Zero(t, count(t, l.st, table), table)
+		}
+		disk, err := l.st.Disk(t.Context())
+		require.NoError(t, err)
+		for _, entry := range disk {
+			require.Equal(t, diskFolder, entry.Kind, "không tệp nào về chỗ cũ: %s", entry.Path)
+		}
+	}
+	_, err = u.Remove(t.Context())
+	require.NoError(t, err)
+	require.True(t, seen)
+}
+
+// Agent chết ở từng mốc của việc gỡ rồi bật lại: nó gỡ tiếp mà không hỏi mã lần nữa. Bật lại khi mã đã hết hạn thì không
+// gửi tin gỡ chưa gửi, vì server sẽ thấy một mã hết hạn và báo mức Cao cho một lần gỡ đúng quy trình.
+func TestUninstallResumesAfterACrash(t *testing.T) {
+	for _, step := range uninstallSteps {
+		for _, expired := range []bool{false, true} {
+			name := string(step)
+			if expired {
+				name += ", bật lại khi mã đã hết hạn"
+			}
+			t.Run(name, func(t *testing.T) {
+				l := newUninstallLab(t, true, nil)
+				furnish(t, l.st, l.id.AgentID)
+				crashed := filepath.Join(t.TempDir(), "agent.db")
+				u, err := NewUninstaller(t.Context(), l.cfg, l.st)
+				require.NoError(t, err)
+				ctx, kill := context.WithCancel(t.Context())
+				u.Step = func(at UninstallStep) {
+					if at == step {
+						copyState(t, l.st.path, crashed) // Ảnh đĩa đúng lúc Agent bị giết.
+						kill()
+					}
+				}
+				require.NoError(t, u.Authorize(ctx, codeFor(t, secretOf(1), l.id.AgentID, l.expiry())))
+				if _, err := u.Remove(ctx); step != UninstallQueueRemoved { // Sau mốc cuối chỉ còn xoá tệp.
+					require.ErrorIs(t, err, context.Canceled)
+				}
+				sentBefore, _, _ := l.log.uninstalls()
+
+				if expired {
+					l.clock.advance(2 * time.Hour)
+				}
+				st, err := OpenState(t.Context(), crashed)
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = st.Close() })
+				_, _, err = EnsureEnrolled(t.Context(), l.cfg, st)
+				require.ErrorIs(t, err, ErrUninstalling, "không làm việc nào khác")
+				resumed, err := NewUninstaller(t.Context(), l.cfg, st)
+				require.NoError(t, err)
+				report, err := resumed.Remove(t.Context())
+				require.NoError(t, err)
+				require.Equal(t, l.id.AgentID, report.AgentID)
+				requireGone(t, crashed)
+
+				events, seqs, _ := l.log.uninstalls()
+				beforeReport := step == UninstallMarked || step == UninstallQueued
+				switch {
+				case beforeReport && expired:
+					require.Equal(t, UninstallCodeExpired, report.Outcome)
+					require.Empty(t, events)
+				case beforeReport:
+					require.Equal(t, UninstallAcked, report.Outcome)
+					require.Len(t, events, 1)
+				default:
+					require.Equal(t, UninstallAcked, report.Outcome)
+					require.Equal(t, len(sentBefore), len(events), "đã báo xong thì không báo lại")
+				}
+				for _, seq := range seqs {
+					require.Equal(t, seqs[0], seq, "gửi lại thì vẫn cùng số, server bỏ trùng được")
+				}
+			})
+		}
+	}
+}
+
+// Chưa gõ mã đúng thì không gỡ được gì.
+func TestRemoveNeedsAnAcceptedCode(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	u, err := NewUninstaller(t.Context(), l.cfg, l.st)
+	require.NoError(t, err)
+	_, err = u.Remove(t.Context())
+	require.Error(t, err)
+	_, _, err = EnsureEnrolled(t.Context(), l.cfg, l.st)
+	require.NoError(t, err)
+	require.Zero(t, l.g.sessionCount())
+}
+
+// Máy vừa đăng ký lại mà bí mật của bản cài mới chưa lưu xong: mã của bản cài cũ vẫn gỡ được, và không gửi tin. Tin sẽ
+// mang agent_id mới, server không có mã nào của nó và báo mức Cao sai (mục 3.4).
+func TestOldInstallCodeUninstallsSilently(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	next, err := Reenroll(t.Context(), l.cfg, l.st)
+	require.NoError(t, err)
+	report, err := l.authorized().Remove(t.Context()) // Mã tính cho bản cài cũ, l.id.
+	require.NoError(t, err)
+	require.Equal(t, UninstallReport{AgentID: next.AgentID, Outcome: UninstallOldInstall}, report)
+	require.Zero(t, l.g.sessionCount())
+	requireGone(t, l.st.path)
+}
+
+// Lệnh session đang giữ phiên mà lệnh uninstall chạy ở tiến trình khác trên cùng tệp: session thấy dấu "đang gỡ" và tự
+// dừng, bên gỡ chờ nó dừng rồi mới gửi tin và xoá. Tệp trạng thái không bị tạo lại.
+func TestHoldStepsAsideForUninstall(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	l.cfg.Clock = nil // Hai tiến trình thật thì dùng đồng hồ thật.
+	_, held := startHold(t, l.cfg, l.id, l.st)
+	require.Eventually(t, func() bool { return l.g.sessionCount() == 1 }, 10*time.Second, 5*time.Millisecond)
+
+	other, err := OpenState(t.Context(), l.st.path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = other.Close() })
+	u, err := NewUninstaller(t.Context(), l.cfg, other)
+	require.NoError(t, err)
+	require.NoError(t, u.Authorize(t.Context(), codeFor(t, secretOf(1), l.id.AgentID, time.Now().Add(time.Hour).Truncate(time.Minute))))
+	report, err := u.Remove(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, UninstallAcked, report.Outcome)
+	require.ErrorIs(t, receive(t, held), ErrUninstalling)
+	require.Equal(t, 2, l.g.sessionCount(), "phiên của session, rồi phiên của bên gỡ")
+	require.NoError(t, l.st.Close())
+	requireGone(t, l.st.path)
+}
+
+// Hold không chạy khi Máy đang gỡ Agent, và dừng khi lệnh reenroll thay danh tính nó đang dùng.
+func TestHoldStopsWhenInstallChangesElsewhere(t *testing.T) {
+	l := newUninstallLab(t, true, nil)
+	l.cfg.Clock = nil
+	_, held := startHold(t, l.cfg, l.id, l.st)
+	require.Eventually(t, func() bool { return l.g.sessionCount() == 1 }, 10*time.Second, 5*time.Millisecond)
+	next, err := Reenroll(t.Context(), l.cfg, l.st)
+	require.NoError(t, err)
+	require.ErrorIs(t, receive(t, held), errReenrolledElsewhere)
+
+	require.NoError(t, l.st.markUninstalling(t.Context(), next.AgentID, time.Now().Add(time.Hour)))
+	require.ErrorIs(t, Hold(t.Context(), l.cfg, next, l.st, nil), ErrUninstalling)
+	_, err = Reenroll(t.Context(), l.cfg, l.st)
+	require.ErrorIs(t, err, ErrUninstalling)
+	require.False(t, errors.Is(err, ErrUnenrolled))
+}

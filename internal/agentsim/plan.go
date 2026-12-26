@@ -205,7 +205,7 @@ func RunPlan(ctx context.Context, cfg Config, st *State, until int64, dropAck bo
 	if epoch, epochErr := st.QueueEpoch(ctx); epochErr == nil {
 		report.QueueEpoch = epoch
 	}
-	return report, rememberRevocation(ctx, st, err)
+	return report, rememberEnd(ctx, st, id.AgentID, err)
 }
 
 // dropFirstAck là nhánh dropAck của RunPlan: một phiên, một lô, Ack bị bỏ.
@@ -223,7 +223,7 @@ func RunPlan(ctx context.Context, cfg Config, st *State, until int64, dropAck bo
 func dropFirstAck(ctx context.Context, cfg Config, id Identity, st *State, report PlanReport) (PlanReport, error) {
 	session, err := Connect(ctx, cfg, id, st)
 	if err != nil {
-		return report, rememberRevocation(ctx, st, err)
+		return report, rememberEnd(ctx, st, id.AgentID, err)
 	}
 	// Đóng phiên ngay sau Ack: phía Agent coi như mất kết nối trước khi nhận.
 	defer session.Close()
