@@ -737,6 +737,8 @@ message InstallationUninstall {
   google.protobuf.Timestamp secret_doubtful_since = 7;
   int32 quarantined_files = 8; // Số tệp server biết đang nằm trong khu cách ly của bản cài.
   bool quarantine_incomplete = 9; // Danh sách tệp cách ly chưa đủ (LLD 9.4 mục 5), nên số trên có thể thiếu.
+  // Giờ hết hạn ghi trong mã đã dùng để gỡ, theo tin gỡ. Vắng khi chưa có tin gỡ, hoặc tin không nói giờ dùng được.
+  google.protobuf.Timestamp used_code_expires_at = 10;
 }
 
 // Loại khoảng mất (bản ghi server không nhận được), cùng giá trị với cột kind của agent_receive_gap (06.1).

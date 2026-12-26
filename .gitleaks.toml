@@ -16,3 +16,15 @@ targetRules = ["generic-api-key"]
 paths = ['''(^|/)web/console/tests/[^/]+\.spec\.ts$''']
 regexTarget = "secret"
 regexes = ['''^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$''']
+
+# Mã gỡ ví dụ ở LLD 9.7 mục 4.2, tính từ bí mật 00..1f viết ngay trong tài liệu.
+# Commit 396964f đặt nó sau tên biến có chữ "secret" nên rule generic-api-key
+# báo nhầm; tên biến đã đổi nhưng commit vẫn nằm trong lịch sử. Ngoại lệ chỉ khớp
+# đúng chuỗi này.
+[[allowlists]]
+description = "Mã gỡ ví dụ của LLD 9.7 trong bài thử Console"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^web/console/tests/lifecycle\.spec\.ts$''']
+regexTarget = "secret"
+regexes = ['''^10G7-0RD7-XVR3-5Z0Y$''']
