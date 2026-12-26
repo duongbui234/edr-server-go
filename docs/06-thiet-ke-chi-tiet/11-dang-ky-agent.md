@@ -46,6 +46,8 @@
 
 **Thay đổi 26/12/2026** Theo [LLD 9.7](09-07-vong-doi-agent.md) đã duyệt (người dùng, 26/12/2026). (1) Việc mở 7 đóng: khuôn mã gỡ. (2) Danh sách thu hồi có `agent_ended` để Gateway phân biệt bản cài đã kết thúc với chứng chỉ bị thu hồi khẩn cấp; `OpenSession` thêm `NOT_RECOGNIZED`. Sửa theo: việc mở 7, hai khối Protobuf, mục "Danh sách thu hồi ở Gateway", "Mã lỗi và hành vi của agent". (3) Huỷ đăng ký và gỡ cũng kết thúc lệnh của bản cài. Sửa theo: mục "Kết thúc lệnh khi thu hồi hoặc thay bản cài". Chưa sửa theo: không có.
 
+**Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), theo [LLD 9.3](09-03-gui-xuong-agent.md), giữ nguyên như mã đang chạy: hai điểm của dòng ticket 21 và 22 của Phase 4 ở trên, về token của nhóm đã xoá và về lỗi token khi Máy cũng vừa chuyển nhóm. Dòng này giải quyết phần "chờ người dùng xem ở PR Đợt 2" của dòng đó. Sửa theo: tài liệu này. Chưa sửa theo: không có thêm; bản bổ sung Phase 1 vẫn như dòng đó đã nêu.
+
 ## Phạm vi và quyết định
 
 Agent đăng ký **một lần** khi cài để nhận `agent_id` và chứng chỉ dùng cho mọi kết nối sau (04.3 mục 9.2). Tài liệu này đặc tả:

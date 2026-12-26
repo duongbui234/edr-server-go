@@ -10,6 +10,8 @@
 
 **Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026), khi xem PR Đợt 3: điểm (1) và (2) của dòng trên. (1) Chặn ứng dụng xét mọi tệp dùng để tạo tiến trình, không chỉ `.exe`. (2) Đ12, trần luồng SCAN của một Agent. Sửa theo: Trạng thái, mục 1.2, 3.2, 5.4, việc mở 5, [06.1](01-giao-tiep-agent-server.md), [04.3](../03-kien-truc-backend.md) v1.15. Chưa sửa theo: không có. Các điểm (3)–(6) của dòng trên vẫn là đề xuất.
 
+**Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), giữ nguyên như mã đang chạy: các điểm (3)–(6) của dòng ticket 27–33. (3) Cách Agent làm tiếp việc cách ly dở, một bản kê chờ gửi, tên tạm bị chiếm. (4) Bỏ ký tự đổi hướng chữ. (5) Nút bỏ cả danh sách dưới khoá và câu hỏi khi người khác đổi đúng mục đang sửa. (6) Index theo bản cài cho ngoại lệ. Dòng này giải quyết câu "vẫn là đề xuất" của dòng trên; dòng ticket 27–33 không còn điểm nào chưa chốt. Sửa theo: tài liệu này. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 Bộ quét của Agent đôi khi nhầm. Nó cách ly một tệp của phần mềm kế toán, và hôm nay server chỉ có một dòng lịch sử: không ai biết tệp nào đang bị giữ và không trả lại được. LLD này thêm bốn thứ:

@@ -28,6 +28,8 @@
 
 **Thay đổi 26/12/2026** Theo [LLD 9.4 mục 8.2](09-04-ket-qua-bao-ve-tai-may.md#82-chuẩn-hoá-sang-ocsf) đã duyệt (người dùng, 26/12/2026). (1) Lần chạy bị chặn ứng dụng từ chối hiện trong cây với dấu `blocked`, không bao giờ thành cha và không tìm con; câu SQL của mỗi tầng đọc thêm `status_id`. Một điểm người viết chốt khi viết mã, chờ người dùng xem ở PR Đợt 3: (2) lần bị chặn còn là bằng chứng PID đã đổi chủ, nên không đoán ngược qua nó tới một tiến trình cũ hơn cùng PID. Sửa theo: mục 9.2, 9.3, 10, 13. Chưa sửa theo: không có.
 
+**Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), giữ nguyên như mã đang chạy: mọi điểm ở các dòng trên còn ghi "chờ người dùng xem". (1) Đợt 5 của Phase 3: các điểm của sáu dòng ticket 32–37 (24/12/2026). (2) Đợt 2 của Phase 4: hai điểm của dòng ticket 23, và điểm (2) của dòng ticket 14–24 về **Lưu** và **Tạo luật** khi đang lọc nhóm. (3) Đợt 3 của Phase 4: điểm (2) của dòng theo LLD 9.4, không đoán ngược qua lần chạy bị chặn. Dòng này giải quyết phần "chờ người dùng xem" của các dòng đó. Sửa theo: tài liệu này. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst đang xem một cảnh báo cần trả lời ba câu: chuyện này còn xảy ra ở đâu, bao nhiêu lần, và tiến trình nào gọi tiến trình nào. LLD này thêm bốn thứ vào Event Search:

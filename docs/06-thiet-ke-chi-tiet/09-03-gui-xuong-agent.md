@@ -42,6 +42,8 @@
 
 **Thay đổi 26/12/2026** Theo [LLD 9.4](09-04-ket-qua-bao-ve-tai-may.md) (Đợt 3 của Phase 4), không đổi quyết định nào của tài liệu này. (1) Đường gửi lệnh và policy có thêm lệnh khôi phục tệp, hai danh sách policy và ngoại lệ tệp. Sửa theo: mục 4.3, 5.4, 20.2, 21; các khối Protobuf đã sửa cùng mã. (2) Bài `policy` của `lab-load` đổi cả lịch quét và một danh sách 500 mục ở mỗi lần. Sửa theo: mục 29. Chưa sửa theo: không có.
 
+**Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), giữ nguyên như mã đang chạy: mọi điểm ở các dòng trên còn ghi "chờ người dùng xem ở PR Đợt 1" hoặc "PR Đợt 2". Đợt 1 là hai dòng: ticket 02 và 03; sau review cả đợt (ticket 12). Đợt 2 là chín dòng ngày 26/12/2026, từ dòng phần trang Nhóm của Console tới dòng sửa lỗi sau review phần Console; riêng điểm (4) của dòng ticket 25 đã được quyết định 460 ngày ở trên thay. Dòng này giải quyết phần "chờ người dùng xem" của các dòng đó. Sửa theo: dòng cùng ngày ở [06.11](11-dang-ky-agent.md) và [06.19](19-alert-management.md), nơi ghi lại ba trong các điểm này. Chưa sửa theo: không có.
+
 ## 1. Mục tiêu và ranh giới
 
 SOC Analyst bấm **Quét ngay** trên Console, Agent quét đúng một lần, và lệnh luôn dừng ở một kết quả đọc hiểu được. LLD này thêm:

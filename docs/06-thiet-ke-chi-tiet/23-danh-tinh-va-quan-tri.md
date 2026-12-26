@@ -110,6 +110,8 @@
 
 **Thay đổi 26/12/2026** Đợt 4 của Phase 4 (ticket 38), phần Agent Management, theo [LLD 9.7 mục 5.2](09-07-vong-doi-agent.md#52-agent-management-áp-tin-gỡ) đã duyệt (người dùng, 26/12/2026): kiểm toán hỏng không chặn việc áp tin gỡ. Sửa theo: bảng đường thực thi ở mục 4. Dòng này giải quyết phần "Chưa sửa theo" của dòng trên. Chưa sửa theo: không có.
 
+**Thay đổi 27/12/2026** **Đã chốt** (người dùng, 27/12/2026), giữ nguyên như mã đang chạy: (1) `Login` và `GetSession` trả thêm `username`; giải quyết phần "chờ người dùng xem ở PR Đợt 1" của dòng ticket 08 của Phase 4. (2) `scan_exclusions` hoặc `app_blocks` là `null` khi lưu thì trả 400. (3) `quarantine_item_id` là `null` khi mã do Agent gửi sai khuôn. Hai điểm sau là điểm (4) và (5) của dòng Đợt 3 (ticket 27–32); giải quyết phần "chờ người dùng xem ở PR Đợt 3" của dòng đó. Sửa theo: tài liệu này. Chưa sửa theo: không có.
+
 ## 1. Từ Web Console đến nơi kiểm quyền
 
 Ví dụ Administrator đăng nhập, mở trang **Máy** và thu hồi chứng chỉ bị nghi lộ khoá của KT-05. Web Console trên HTTPS 443 gửi tên và mật khẩu cho API Gateway. Gateway gửi `Login` qua mTLS, chuyển IP mà Gateway vừa lấy từ kết nối. Identity & Access kiểm IP, tài khoản, mật khẩu và giới hạn phiên; chỉ sau commit phiên và kiểm toán mới trả mã phiên. Gateway đặt cookie và trả thông tin phiên cho console.
