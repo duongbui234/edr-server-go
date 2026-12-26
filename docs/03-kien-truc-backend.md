@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Mã tài liệu | 04.3 |
-| Phiên bản | 1.14 |
+| Phiên bản | 1.15 |
 | Ngày | 26/12/2026 |
 | Dựa trên | Mã trên `main`, [ADR 0001–0016](adr/), các [LLD](06-thiet-ke-chi-tiet/README.md) và [kế hoạch triển khai](04-ke-hoach-trien-khai-backend-va-console.md) |
 
@@ -40,6 +40,8 @@ EDR Server nhận sự kiện từ các máy trạm Windows, lưu lại, tìm d�
 **Thay đổi 26/12/2026 (v1.13).** Theo [LLD 9.4](06-thiet-ke-chi-tiet/09-04-ket-qua-bao-ve-tai-may.md) đã duyệt (người dùng, 26/12/2026); chưa có mã. (1) Bản kê cách ly chia theo khoảng và sửa danh sách theo từng khoảng, không thay trọn; tin trùng bỏ theo vị trí, không theo `event_id`. Sửa theo: mục 9.4 bước 1, 5. (2) Lệnh khôi phục tệp chỉ gửi sau khi Agent báo đã nhận danh sách ngoại lệ. Sửa theo: mục 9.3 bước 8. (3) Loại trừ quét và chặn ứng dụng cộng dồn theo cây nhóm; ngoại lệ tệp là mục policy riêng của từng bản cài. Sửa theo: mục 11.3, 12.2, 18. Chưa sửa theo: dòng Hiện trạng và sơ đồ của mục 9.3, 9.4, cột Hiện trạng ở mục 1, 8.1 và 11.3, sửa khi mã xong (ticket 33 của Phase 4); hợp đồng trong `proto/`, đổi cùng mã.
 
 **Thay đổi 26/12/2026 (v1.14).** Nghiệm thu Đợt 3 của [Phase 4](../.scratch/phase-4-policy-lenh/spec.md) (ticket 33). (1) Loại trừ quét, chặn ứng dụng, danh sách tệp cách ly, khôi phục tệp và ngoại lệ tệp chạy từ Console tới Agent và về. Sửa theo: dòng Hiện trạng của mục 9.3, 9.4 và 9.12, cột Hiện trạng ở mục 1, 8.1 và 11.3, mục 18. Sơ đồ của 9.3 đổi dòng ghi phần đã có. (2) Agent Gateway nhận tối đa 600 bản ghi luồng SCAN mỗi phút từ một Agent, là **đề xuất của người viết, chưa chốt** (LLD 9.4 Đ12). Sửa theo: mục 9.4 bước 2. Dòng này giải quyết phần "Chưa sửa theo" của v1.13. Chưa sửa theo: không có.
+
+**Thay đổi 26/12/2026 (v1.15).** **Đã chốt** (người dùng, 26/12/2026): trần 600 bản ghi luồng SCAN mỗi phút của một Agent (v1.14 điểm 2). Sửa theo: không cần sửa chỗ nào khác. Chưa sửa theo: không có.
 
 **Trích dẫn cũ.** Trang này viết lại từ đầu cho repo này, thay một trang cùng mã 04.3 của dự án trước. Số mục và số bước được giữ nguyên, nên "04.3 mục 9.7 bước 8" trong mã và LLD vẫn trỏ đúng chỗ. "04.3 v0.8" hay "v0.15" là phiên bản của trang trước, không có trong repo. Mục và bước đã bỏ thì để trống số. Bảng ánh xạ các mã cũ khác nằm ở [phụ lục](#phụ-lục-các-mã-cũ-còn-được-dẫn).
 

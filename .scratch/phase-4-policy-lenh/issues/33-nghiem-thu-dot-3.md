@@ -32,7 +32,7 @@ Mọi bước của `make check` đạt trên CI của PR #22, commit `6900ab1` 
 
 - **Nặng, ở Agent giả lập:** ghi đĩa lỗi lúc Agent đang chạy thì tệp đã chuyển đi mà server không được báo, hoặc mỗi lần quét lại thêm một mục cho cùng một tệp. Agent thật cũng phải theo quy tắc mới ở LLD 9.4 mục 7.
 - Trang Máy có thể chậm từ 0,1 lên vài giây khi có 10.000 Máy và 1.000 nhóm, vì PostgreSQL đổi sang kế hoạch dùng chung từ lần gọi thứ sáu.
-- Một Agent gửi dồn làm danh sách cách ly của Máy khác đứng hàng chục giây. Sửa bằng hai trần ở LLD 9.4 mục 5.4 (Đ12), **chờ người dùng chốt**.
+- Một Agent gửi dồn làm danh sách cách ly của Máy khác đứng hàng chục giây. Sửa bằng hai trần ở LLD 9.4 mục 5.4 (Đ12). **Đã chốt** (người dùng, 26/12/2026).
 - Console làm mất chữ đang gõ khi người khác đổi đúng mục đang sửa.
 - Tên tệp có ký tự đổi hướng chữ hiện sai phần mở rộng trong hộp khôi phục.
 

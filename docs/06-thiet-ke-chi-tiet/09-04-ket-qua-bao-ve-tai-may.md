@@ -1,12 +1,14 @@
 # LLD luồng 9.4 · Loại trừ quét, chặn ứng dụng và tệp cách ly
 
-**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã trên nhánh `phase4/dot-3`, chờ người dùng xem PR. Đ12 chưa chốt ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
+**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 3 của Phase 4, đã có mã trên nhánh `phase4/dot-3`, chờ gộp PR ([ticket 26](../../.scratch/phase-4-policy-lenh/issues/26-lld-loai-tru-chan-ung-dung-cach-ly.md)). HLD cha là [04.3 mục 9.4](../03-kien-truc-backend.md). Đường gửi lệnh và policy xuống Agent nằm ở [LLD 9.3](09-03-gui-xuong-agent.md); bản này chỉ thêm phần mới vào đường đó.
 
 **Thay đổi 26/12/2026** Bản đầu, viết theo Q5, Q8, Q15, Q16, Q20, Q21, Q26, Q28, Q31 của Phase 4 (người dùng, 25/12/2026). Mười một điểm Đ1–Đ11 là đề xuất của người viết, chưa chốt. Sửa theo: tài liệu này, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
 
 **Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): duyệt cả mười một điểm Đ1–Đ11. Sửa theo: mục 1.2, 16 (việc mở 1), [04.3](../03-kien-truc-backend.md) v1.13, [LLD 9.3](09-03-gui-xuong-agent.md) việc mở 3 và 5, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, kế hoạch, `GLOSSARY.md`, spec và ticket 27, 29–31 của Phase 4. Chưa sửa theo: các mục còn lại ở mục 14, đổi cùng mã.
 
 **Thay đổi 26/12/2026** Ticket 27–33, viết mã và review cả đợt. Không đổi điểm nào trong Đ1–Đ11, trừ (1); các điểm dưới đây là **đề xuất của người viết, chưa chốt**, chờ người dùng xem ở PR Đợt 3. (1) Chặn ứng dụng xét **mọi tệp được dùng để tạo tiến trình**, không chỉ `.exe` như bản đã duyệt: ticket 28 đòi đổi tên tệp vẫn bị chặn, mà đổi đuôi là cách lách dễ nhất. Sửa theo: mục 3.2. (2) Trần cho luồng SCAN của một Agent, là Đ12. Sửa theo: mục 1.2, 5.4, 11, 12, 13. (3) Agent làm tiếp việc cách ly dở ngay khi ghi được đĩa, không chờ khởi động lại; mỗi lúc chỉ một bản kê chờ gửi; tên tạm bị chiếm thì báo Lỗi. Sửa theo: mục 7. (4) Bỏ ký tự đổi hướng chữ khỏi tên và đường dẫn. Sửa theo: mục 5.3. (5) Trang Nhóm có nút bỏ cả danh sách đang nằm dưới khoá, và hỏi khi người khác đổi đúng mục đang sửa dở. Sửa theo: mục 10. (6) Thêm index theo bản cài cho ngoại lệ. Sửa theo: mục 4.1. Các tài liệu ở mục 14 đã sửa cùng mã. Chưa sửa theo: không có.
+
+**Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026), khi xem PR Đợt 3: điểm (1) và (2) của dòng trên. (1) Chặn ứng dụng xét mọi tệp dùng để tạo tiến trình, không chỉ `.exe`. (2) Đ12, trần luồng SCAN của một Agent. Sửa theo: Trạng thái, mục 1.2, 3.2, 5.4, việc mở 5, [06.1](01-giao-tiep-agent-server.md), [04.3](../03-kien-truc-backend.md) v1.15. Chưa sửa theo: không có. Các điểm (3)–(6) của dòng trên vẫn là đề xuất.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -42,7 +44,7 @@ Không có container, topic hay luồng mới. Ngoài phạm vi: cách ly một 
 
 ### 1.2 Các điểm duyệt cùng LLD
 
-**Đã chốt** (người dùng, 26/12/2026): Đ1–Đ11. Đ12 thêm sau khi review, **chưa chốt**.
+**Đã chốt** (người dùng, 26/12/2026): Đ1–Đ11 khi duyệt LLD, Đ12 khi xem PR Đợt 3.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -128,7 +130,7 @@ Thêm loại trừ không tự trả các tệp đã bị cách ly. Bỏ loại 
 
 **Tệp không bao giờ chặn** (Đ4): `smss.exe`, `csrss.exe`, `wininit.exe`, `winlogon.exe`, `services.exe`, `lsass.exe`, `svchost.exe`, `LogonUI.exe`, `userinit.exe`, `dwm.exe`, `fontdrvhost.exe` trong `Windows\System32`, và mọi tệp của EDR Agent. Server từ chối các tệp Windows này khi ghi bằng đường dẫn. Ghi bằng SHA-256, hoặc ghi đường dẫn của EDR Agent, thì server không biết đó là tệp nào, nên Agent là chốt cuối: nó bỏ qua mục đó và vẫn áp các mục khác.
 
-Chặn xét **mọi tệp được dùng để tạo tiến trình**, dù phần mở rộng là gì: đổi `psexec.exe` thành `cong-cu.com` không lách được. DLL và script do chương trình khác nạp thì không xét. Chương trình đang chạy khi policy tới thì không bị dừng, vì diệt tiến trình nằm ngoài phạm vi (Q1).
+Chặn xét **mọi tệp được dùng để tạo tiến trình**, dù phần mở rộng là gì (**đã chốt**, người dùng, 26/12/2026): đổi `psexec.exe` thành `cong-cu.com` không lách được. DLL và script do chương trình khác nạp thì không xét. Chương trình đang chạy khi policy tới thì không bị dừng, vì diệt tiến trình nằm ngoài phạm vi (Q1).
 
 ## 4. Hai mục policy mới
 
@@ -492,7 +494,7 @@ Tên và đường dẫn luôn hiện như chữ thường.
 
 ### 5.4 Một Agent gửi dồn
 
-Đề xuất của người viết, chưa chốt (Đ12).
+**Đã chốt** (người dùng, 26/12/2026, Đ12).
 
 Consumer của `agent.scan` ghi từng tệp vào PostgreSQL, còn Gateway chỉ ghi nguyên lô lên bus, nên một Agent gửi dồn thì mọi Máy cùng partition phải chờ. Đo trên một partition: 40 lô sự kiện làm danh sách của Máy khác tới chậm 13 giây; 8 lô, mỗi lô 256 bản kê nhỏ, làm chậm 39 giây.
 
@@ -1075,7 +1077,7 @@ Bước 1–2 và bước 3–4 không phụ thuộc nhau, làm song song đư�
 | 2 | **Agent thật làm được đúng mục 7 không**: lấy tên thật của tệp, chặn lúc tạo tiến trình, đổi tên không ghi đè, danh sách tệp không bao giờ chặn đã đủ chưa. Agent giả lập chỉ thử được hợp đồng | Mục 3, 7 | Đội Agent | Khi có Agent thật |
 | 3 | **Cài lại Agent thì khu cách ly cũ ra sao.** Bản kê của bản cài mới kể những tệp nó thấy. Bộ cài thật giữ hay xoá khu cũ thì chưa biết | Mục 5 | Đội Agent | Khi có bộ cài thật |
 | 4 | **Danh sách dài ở nhóm gốc khi có rất nhiều Máy.** Gateway gửi cho mọi phiên cùng lúc, mỗi phiên một bản. Danh sách thường gặp thì không đáng kể. Danh sách 500 đường dẫn dài thì cần đo rồi mới biết có phải gửi theo nhịp không. **Đã chốt** bằng số đo (26/12/2026): không cần gửi theo nhịp. Nhóm gốc có 500 đường dẫn dài, 488 KB cho mỗi Agent, 100 Agent qua hai Gateway: năm lần đổi, lần nào Agent cuối cũng áp xong trong 1,2 giây, và `Ack` của sự kiện lúc đó không chậm hơn lúc không đổi (p95 106 ms so với 168 ms). Nhiều Agent hơn hẳn thì đo lại | Mục 4.2 | Người viết | Ticket 33, `lab-load policy` với 500 mục |
-| 5 | **Trần luồng SCAN của một Agent** (Đ12): đã có trong mã theo đề xuất, chờ người dùng quyết. Bỏ thì xoá hai chỗ kiểm ở mục 5.4 | Mục 5.4 | Người dùng | Khi xem PR Đợt 3 |
+| 5 | **Trần luồng SCAN của một Agent** (Đ12): đã có trong mã. **Đã chốt** (người dùng, 26/12/2026): giữ | Mục 5.4 | Người dùng | Khi xem PR Đợt 3 |
 
 ## 17. Kiểm tra bản nháp
 

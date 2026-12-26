@@ -54,6 +54,8 @@
 
 **Thay đổi 26/12/2026** Theo [LLD 9.4 mục 5.4](09-04-ket-qua-bao-ve-tai-may.md#54-một-agent-gửi-dồn) (Đ12), là **đề xuất của người viết, chưa chốt**: luồng SCAN có trần 600 bản ghi mỗi phút mỗi Agent, cùng cách trả lời với luồng kết quả lệnh. Sửa theo: bảng lỗi khi gửi lô. Chưa sửa theo: không có.
 
+**Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): trần luồng SCAN ở dòng trên. Sửa theo: không cần sửa chỗ nào khác. Chưa sửa theo: không có.
+
 ## Phạm vi và quyết định
 
 Gateway kết thúc mTLS. Agent Management sở hữu danh tính, phiên đang hoạt động và tiến độ nhận bền trong PostgreSQL. Agent Gateway sở hữu kết nối sống và ghi bus. Sau khi đăng ký qua TLS chỉ xác thực server, agent dùng chứng chỉ riêng và gửi `Hello` để mở phiên. Mã số trường protobuf và gRPC stream dưới đây dành cho simulator. 04.3 để ngỏ transport thật ở R9, vì vậy kiểu nghiệp vụ và quy tắc retry có thể được dùng qua framing khác sau khi đối chiếu.
