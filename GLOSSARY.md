@@ -38,10 +38,10 @@ Cho biết **Agent** đang chờ phiên đầu tiên, đang kết nối (online)
 Cho biết bản cài **Agent** đang hoạt động, mất liên lạc lâu, đã huỷ đăng ký, đã gỡ hay đã bị thay thế. Một **Agent** đang hoạt động có thể tạm thời offline.
 
 **Mã gỡ**
-Mã mang sẵn giờ hết hạn mà người quản trị tại **Máy** nhập để được phép gỡ một bản cài **Agent** cụ thể. Cấp mã mới không làm mã cũ còn hạn mất hiệu lực.
+Mã mang sẵn giờ hết hạn mà người quản trị tại **Máy** nhập để được phép gỡ một bản cài **Agent** cụ thể. Cấp mã mới không làm mã cũ còn hạn mất hiệu lực; chỉ cấp lại **bí mật mã gỡ** mới huỷ được mã cũ.
 
 **Bí mật mã gỡ**
-Bí mật riêng của từng **Agent** mà EDR Server dùng để tạo **mã gỡ** và **Agent** dùng để kiểm tra mã đó.
+Bí mật riêng của từng **Agent** mà EDR Server dùng để tạo **mã gỡ** và **Agent** dùng để kiểm tra mã đó. Administrator cấp lại được khi **Agent** báo mất hoặc khi nghi đã lộ; bí mật mới chỉ có hiệu lực sau khi **Agent** xác nhận đã lưu.
 
 **Thu hồi chứng chỉ khẩn cấp**
 Thao tác của Administrator nhằm vô hiệu hoá ngay chứng chỉ của một **Agent** khi có nguy cơ lộ khoá riêng. Người thực hiện phải nêu lý do và để lại bằng chứng cho kiểm toán.

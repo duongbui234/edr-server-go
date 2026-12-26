@@ -8,7 +8,7 @@
 
 - [ ] Gỡ bằng mã còn hạn: Máy chuyển sang Đã gỡ và có một cảnh báo mức Thấp.
 - [ ] Lùi đồng hồ Máy rồi dùng mã đã hết hạn khi còn mạng: gỡ được, và SOC có một cảnh báo mức Cao.
-- [ ] Hạn của mã so với giờ server lúc nhận tin.
+- [ ] Hạn của mã so với giờ server lúc nhận tin, cho lệch 5 phút. Đối chiếu đúng mã đã dùng: mã cũ khi có mã khác còn hạn vẫn là mức Cao (LLD 9.7 Đ7).
 - [ ] Tin gỡ trùng không tạo thêm cảnh báo.
 - [ ] Không có tin gỡ thì server không bao giờ tự suy ra là đã gỡ.
-- [ ] Khôi phục database làm mất hồ sơ cấp mã: hành vi đúng theo LLD.
+- [ ] Khôi phục database làm mất hồ sơ cấp mã: mức Trung bình trong 7 ngày (Đ8). Kiểm toán hỏng không giữ partition (Đ12).

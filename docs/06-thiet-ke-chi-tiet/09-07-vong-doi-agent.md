@@ -1,8 +1,10 @@
 # LLD luồng 9.7 · Huỷ đăng ký và mã gỡ
 
-**Trạng thái** Bản nháp, chờ duyệt cho Đợt 4 của Phase 4 ([ticket 34](../../.scratch/phase-4-policy-lenh/issues/34-lld-huy-dang-ky-va-ma-go.md)). HLD cha là [04.3 mục 9.7](../03-kien-truc-backend.md). Thu hồi khẩn cấp, danh sách thu hồi và đăng ký đã có ở [06.11](11-dang-ky-agent.md); đường cấp bí mật mã gỡ đã có theo [ADR 0006](../adr/0006-cap-bi-mat-ma-go-qua-mtls.md). Bản này chỉ thêm phần còn thiếu.
+**Trạng thái** Đã duyệt (người dùng, 26/12/2026) cho Đợt 4 của Phase 4, chưa có mã ([ticket 34](../../.scratch/phase-4-policy-lenh/issues/34-lld-huy-dang-ky-va-ma-go.md)). HLD cha là [04.3 mục 9.7](../03-kien-truc-backend.md). Thu hồi khẩn cấp, danh sách thu hồi và đăng ký đã có ở [06.11](11-dang-ky-agent.md); đường cấp bí mật mã gỡ đã có theo [ADR 0006](../adr/0006-cap-bi-mat-ma-go-qua-mtls.md). Bản này chỉ thêm phần còn thiếu.
 
 **Thay đổi 26/12/2026** Bản đầu, viết theo Q6, Q7, Q8, Q22, Q23, Q24, Q25, Q30 của Phase 4 (người dùng, 25/12/2026), [ADR 0015](../adr/0015-huy-dang-ky-co-hieu-luc-ngay-o-server.md) và [ADR 0016](../adr/0016-ma-go-tu-mang-gio-het-han.md). Mười hai điểm Đ1–Đ12 là đề xuất của người viết, chưa chốt. Sửa theo: tài liệu này, [danh mục LLD](README.md). Chưa sửa theo: các tài liệu ở mục 14, chờ duyệt.
+
+**Thay đổi 26/12/2026** **Đã chốt** (người dùng, 26/12/2026): duyệt cả mười hai điểm Đ1–Đ12. Sửa theo: mục 1.2, việc mở 1, [04.3](../03-kien-truc-backend.md) v1.16, [06.11](11-dang-ky-agent.md) việc mở 7, [06.23](23-danh-tinh-va-quan-tri.md) mục 1.2, [LLD 9.3](09-03-gui-xuong-agent.md) mục 4.3 và 10.3, ADR 0016, kế hoạch, `GLOSSARY.md`, `CODING_STANDARDS.md`, spec và ticket 34, 36–39 của Phase 4. Chưa sửa theo: các mục còn lại ở mục 14, đổi cùng mã.
 
 ## 1. Mục tiêu và ranh giới
 
@@ -40,7 +42,7 @@ Bí mật mới chỉ có hiệu lực sau khi Agent xác nhận đã lưu; từ
 
 ### 1.2 Các điểm duyệt cùng LLD
 
-Đề xuất của người viết, chưa chốt.
+**Đã chốt** (người dùng, 26/12/2026): cả mười hai điểm.
 
 | # | Đề xuất | Nếu không theo |
 | --- | --- | --- |
@@ -892,7 +894,7 @@ Bước 2 và 3 đều cần bước 1 và làm song song được. Bước 4 v�
 
 | # | Việc còn mở | Căn cứ | Ai | Khi nào |
 | --- | --- | --- | --- | --- |
-| 1 | **Mười hai điểm cần duyệt** ở mục 1.2 | Mục 1.2 | Người dùng | Trước ticket 35 |
+| 1 | **Mười hai điểm cần duyệt** ở mục 1.2. **Đã chốt** (người dùng, 26/12/2026): duyệt cả | Mục 1.2 | Người dùng | Trước ticket 35 |
 | 2 | **Agent thật giữ bí mật và số lần gõ sai ở đâu** để người có quyền quản trị trên Máy không đọc hay xoá được. Agent giả lập chỉ thử được hợp đồng | Mục 4.3 | Đội Agent | Khi có Agent thật |
 | 3 | **Bộ gỡ của Windows hỏi mã thế nào**, gồm gỡ im lặng bằng dòng lệnh, và ai được gọi nó | Mục 5.1 | Đội Agent | Khi có bộ cài thật |
 | 4 | **Nhận tin gỡ từ Agent không còn chứng chỉ** (Đ3). Làm được bằng cách ký tin bằng chính bí mật mã gỡ, qua cổng đăng ký. Chỉ nên làm nếu nhiều nơi huỷ đăng ký trước rồi mới gỡ | Mục 5.5 | Người dùng | Sau khi dùng thật |

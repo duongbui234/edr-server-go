@@ -1,6 +1,6 @@
 # Mã gỡ tự mang giờ hết hạn
 
-Status: accepted (người dùng, 25/12/2026, vòng 1 và 3 Phase 4, Q7 và Q30). Cách mã hoá và độ dài mã chốt ở LLD của Đợt 4.
+Status: accepted (người dùng, 25/12/2026, vòng 1 và 3 Phase 4, Q7 và Q30). Cách mã hoá và độ dài mã ở [LLD 9.7 mục 4](../06-thiet-ke-chi-tiet/09-07-vong-doi-agent.md#4-mã-gỡ) (người dùng, 26/12/2026).
 
 Agent phải tự kiểm mã gỡ, vì Máy cần gỡ thường không có mạng. 04.3 mục 9.7 từng tính mã từ bí mật riêng của Agent và một số đếm, đồng thời ghi mã có hạn 24 giờ. Hai điều này không đi cùng nhau: số đếm không cho Agent biết mã được cấp lúc nào, nên hạn chỉ có trên giấy.
 
