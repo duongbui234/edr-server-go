@@ -4,7 +4,8 @@
 # Đầu vào: mỗi sự kiện event-normalize.vrl xuất ra. Envelope, số thứ tự và ID
 # đã được kiểm ở bước trước. Phần tử SCAN có dạng
 #   .scan_item     phần tử ScanItem đã giải mã (scan_report, quarantine_event,
-#                  quarantine_inventory hoặc tamper_event, kèm event_time_unix_ms);
+#                  quarantine_inventory, tamper_event hoặc uninstall_event, kèm
+#                  event_time_unix_ms);
 #   .scan_failure  bối cảnh dựng bản ghi lỗi: toạ độ nguồn, byte envelope,
 #                  item_index, record_seq, event_id, Agent, nhóm, tên Máy,
 #                  giờ nhận.
@@ -106,6 +107,17 @@ if exists(.scan_item) {
       "finding_info": {"uid": finding_id}, "edr": {"tamper_type": tamper_type},
     }
     if process_id > 0 { event.edr.tamper_process_id = process_id }
+  } else if exists(item.uninstall_event) {
+    # Application Lifecycle, Remove: Agent đã kiểm đúng mã và đang tự gỡ (LLD 9.7
+    # mục 8.5). Không có trường nào bắt buộc: Agent Management mới là nơi xét giờ
+    # hết hạn của mã, còn kho cần đủ mọi số thứ tự để đối soát sau khôi phục. app là
+    # hằng, không phải lời Agent khai. Giờ hết hạn vắng hoặc không dương thì bỏ trường.
+    code_expires_at = int(item.uninstall_event.code_expires_at_unix_ms) ?? 0
+    event = {
+      "category_uid": 6, "class_uid": 6002, "activity_id": 2, "status_id": 1,
+      "app": {"name": "EDR Agent", "vendor_name": "EDR Server"},
+    }
+    if code_expires_at > 0 { event.edr = {"uninstall": {"code_expires_at": code_expires_at}} }
   } else {
     error_code = "UNSUPPORTED_EVENT"
   }

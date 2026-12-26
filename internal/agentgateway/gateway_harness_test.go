@@ -61,8 +61,18 @@ type fakeManagement struct {
 	mu sync.Mutex
 	// openWaiting, checkWaiting: commands_waiting của OpenSession và CheckSessions.
 	openWaiting, checkWaiting bool
+	// openFail: lỗi trả cho mọi OpenSession; nil thì mở được.
+	openFail error
 	// secret: bí mật mã gỡ chào ở lúc mở phiên; rỗng thì không chào.
 	secret []byte
+	// getSecret trả lời GetUninstallSecret thay cho secret; nil thì theo secret.
+	getSecret func(context.Context) (*am.GetUninstallSecretResponse, error)
+	// checkSecret: uninstall_secret_waiting của CheckSessions.
+	checkSecret bool
+	// secretReportFail: lỗi trả cho mọi ReportUninstallSecret; nil thì nhận hết.
+	secretReportFail error
+	// revoked: danh sách thu hồi trả cho ListRevokedCertificates, đủ trong một trang.
+	revoked []*am.RevokedCertificate
 	// reserveFail: lỗi trả cho mọi ReserveUplink; nil thì giữ chỗ luôn được.
 	reserveFail error
 	// fetch trả lời FetchCommands; nil thì trả danh sách rỗng.
@@ -82,6 +92,9 @@ type fakeManagement struct {
 	commits int                        // Số lần xác nhận lô.
 	asks    []*am.FetchPolicyRequest   // Mọi lần hỏi policy, theo thứ tự.
 	reports []*am.ReportPolicyRequest  // Mọi báo cáo policy Gateway đã chuyển, theo thứ tự.
+
+	secretAsks    []*am.GetUninstallSecretRequest    // Mọi lần hỏi bí mật mã gỡ, theo thứ tự.
+	secretReports []*am.ReportUninstallSecretRequest // Mọi báo cáo về bí mật Gateway đã chuyển, theo thứ tự.
 }
 
 // set đổi trạng thái của bản giả dưới khoá, khi phiên đang chạy.
@@ -105,11 +118,21 @@ func (f *fakeManagement) policyCalls() (asks int, reports []*am.ReportPolicyRequ
 	return len(f.asks), append([]*am.ReportPolicyRequest(nil), f.reports...)
 }
 
-// OpenSession nhận mọi phiên, trả ID mới và đủ năm mốc bằng 0.
+// secretCalls trả số lần hỏi bí mật và các báo cáo về bí mật đã nhận.
+func (f *fakeManagement) secretCalls() (asks int, reports []*am.ReportUninstallSecretRequest) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.secretAsks), append([]*am.ReportUninstallSecretRequest(nil), f.secretReports...)
+}
+
+// OpenSession nhận mọi phiên, trả ID mới và đủ năm mốc bằng 0, hoặc trả openFail.
 func (f *fakeManagement) OpenSession(_ context.Context, req *am.OpenSessionRequest) (*am.OpenSessionResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.opens = append(f.opens, req)
+	if f.openFail != nil {
+		return nil, f.openFail
+	}
 	resp := &am.OpenSessionResponse{SessionId: uuid.NewString(), CommandsWaiting: f.openWaiting, PolicyWaiting: f.openPolicy}
 	for _, stream := range uplinkcontract.ReceiveStreams {
 		resp.Received = append(resp.Received, &uplink.Cursor{Stream: stream})
@@ -117,7 +140,7 @@ func (f *fakeManagement) OpenSession(_ context.Context, req *am.OpenSessionReque
 	return resp, nil
 }
 
-// CheckSessions báo mọi cặp đều hiện hành, kèm hai cờ checkWaiting và checkPolicy.
+// CheckSessions báo mọi cặp đều hiện hành, kèm ba cờ checkWaiting, checkPolicy và checkSecret.
 func (f *fakeManagement) CheckSessions(_ context.Context, req *am.CheckSessionsRequest) (*am.CheckSessionsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -126,23 +149,50 @@ func (f *fakeManagement) CheckSessions(_ context.Context, req *am.CheckSessionsR
 	for _, ref := range req.GetSessions() {
 		resp.Checks = append(resp.Checks, &am.SessionCheck{
 			Session: ref, Standing: am.SessionStanding_SESSION_STANDING_CURRENT,
-			CommandsWaiting: f.checkWaiting, PolicyWaiting: f.checkPolicy,
+			CommandsWaiting: f.checkWaiting, PolicyWaiting: f.checkPolicy, UninstallSecretWaiting: f.checkSecret,
 		})
 	}
 	return resp, nil
 }
 
-// GetUninstallSecret chào secret ở phiên bản 1 khi test đặt nó.
-func (f *fakeManagement) GetUninstallSecret(context.Context, *am.GetUninstallSecretRequest) (*am.GetUninstallSecretResponse, error) {
+// GetUninstallSecret ghi lại yêu cầu rồi trả lời theo f.getSecret, hoặc chào secret ở phiên bản 1 khi test đặt nó.
+func (f *fakeManagement) GetUninstallSecret(ctx context.Context, req *am.GetUninstallSecretRequest) (*am.GetUninstallSecretResponse, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.secret) == 0 {
+	f.secretAsks = append(f.secretAsks, req)
+	answer, secret := f.getSecret, f.secret
+	f.mu.Unlock()
+	if answer != nil {
+		return answer(ctx)
+	}
+	if len(secret) == 0 {
 		return nil, status.Error(codes.Unavailable, "bản giả không có bí mật")
 	}
 	return &am.GetUninstallSecretResponse{
 		Session: &uplink.UninstallSecretSession{State: uplink.UninstallSecretState_UNINSTALL_SECRET_STATE_PENDING, SecretVersion: 1},
-		Secret:  f.secret,
+		Secret:  secret,
 	}, nil
+}
+
+// ReportUninstallSecret ghi lại báo cáo rồi nhận nó, hoặc trả secretReportFail.
+func (f *fakeManagement) ReportUninstallSecret(_ context.Context, req *am.ReportUninstallSecretRequest) (*am.ReportUninstallSecretResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.secretReports = append(f.secretReports, req)
+	return &am.ReportUninstallSecretResponse{}, f.secretReportFail
+}
+
+// ListRevokedCertificates trả các dòng có thứ tự sau mốc Gateway đã có, như Agent Management.
+func (f *fakeManagement) ListRevokedCertificates(_ context.Context, req *am.ListRevokedCertificatesRequest) (*am.ListRevokedCertificatesResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	resp := &am.ListRevokedCertificatesResponse{LastSeq: req.GetAfterSeq()}
+	for _, cert := range f.revoked {
+		if cert.GetRevocationSeq() > req.GetAfterSeq() {
+			resp.Certificates = append(resp.Certificates, cert)
+			resp.LastSeq = cert.GetRevocationSeq()
+		}
+	}
+	return resp, nil
 }
 
 // harnessReceivedAt là giờ giữ chỗ bản giả trả cho mọi khoảng.
@@ -236,10 +286,12 @@ func (f *fakeNotices) send(t *testing.T, agentID string, kind am.AgentDownlinkKi
 type harness struct {
 	management *fakeManagement
 	notices    *fakeNotices
-	metrics    *prometheus.Registry
-	listener   *bufconn.Listener // Cổng agent trong bộ nhớ.
-	ca         *x509.Certificate // CA ký chứng chỉ của Gateway và Agent.
-	caKey      *ecdsa.PrivateKey
+	// revocations: danh sách thu hồi của Gateway thử. Không chạy Run; bài về thu hồi gọi refresh lúc nó cần.
+	revocations *RevocationList
+	metrics     *prometheus.Registry
+	listener    *bufconn.Listener // Cổng agent trong bộ nhớ.
+	ca          *x509.Certificate // CA ký chứng chỉ của Gateway và Agent.
+	caKey       *ecdsa.PrivateKey
 }
 
 // startHarness dựng Gateway và Agent Management giả trong synctest đang chạy.
@@ -279,7 +331,7 @@ func startHarness(t *testing.T, management *fakeManagement, change func(*Options
 		AgentManagementTimeout: harnessCallTimeout,
 		InstanceID:             instanceID,
 		SessionChecks:          NewSessionChecks(conn, instanceID, harnessCallTimeout, log),
-		Revocations:            NewRevocationList(conn, RevocationOptions{Log: log}), // Không chạy Run: danh sách chưa nạp thì phiên vẫn mở được.
+		Revocations:            NewRevocationList(conn, RevocationOptions{CallTimeout: harnessCallTimeout, Log: log}), // Không chạy Run: danh sách chưa nạp thì phiên vẫn mở được.
 		RawWriter:              discardWriter{},
 		BusWriteTimeout:        5 * time.Second,
 		MaxConcurrentBatches:   64,
@@ -289,6 +341,7 @@ func startHarness(t *testing.T, management *fakeManagement, change func(*Options
 	if change != nil {
 		change(&opts)
 	}
+	h.revocations = opts.Revocations
 	server := NewServer(opts)
 	served := make(chan struct{})
 	go func() { defer close(served); _ = server.ServeTLS(h.listener, "", "") }()
@@ -358,7 +411,8 @@ func (h *harness) pool() *x509.CertPool {
 // agentConn là một Agent giả đã mở phiên. Một goroutine đọc mọi frame vào
 // frames; stream đóng thì err giữ lỗi và closed đóng.
 type agentConn struct {
-	id     string // agent_id trong chứng chỉ.
+	id     string          // agent_id trong chứng chỉ.
+	cert   tls.Certificate // Chứng chỉ của phiên, để mở phiên khác bằng đúng nó.
 	stream uplink.AgentSession_ConnectClient
 	mu     sync.Mutex
 	got    []*uplink.GatewayFrame // Mọi frame Gateway đã gửi, theo thứ tự.
@@ -366,7 +420,8 @@ type agentConn struct {
 	closed chan struct{}
 }
 
-// connect mở một phiên với hello; tự điền queue_epoch, và install_id khi thiếu.
+// connect mở một phiên với hello bằng chứng chỉ vừa cấp; tự điền queue_epoch, và
+// install_id khi thiếu.
 //
 // Tham số:
 //   - t:       test đang chạy.
@@ -377,23 +432,29 @@ func (h *harness) connect(t *testing.T, agentID string, hello *uplink.Hello) *ag
 	if agentID == "" {
 		agentID = uuid.NewString()
 	}
+	uri, err := url.Parse(enrollcontract.AgentURIPrefix + agentID)
+	require.NoError(t, err)
+	return h.connectWith(t, agentID, h.issue(t, "agent", uri), hello)
+}
+
+// connectWith như connect nhưng dùng đúng chứng chỉ cert, để một Agent nối lại bằng chứng chỉ cũ.
+func (h *harness) connectWith(t *testing.T, agentID string, cert tls.Certificate, hello *uplink.Hello) *agentConn {
+	t.Helper()
 	if hello.InstallId == "" {
 		hello.InstallId = uuid.NewString()
 	}
 	hello.QueueEpoch = make([]byte, uplinkcontract.QueueEpochBytes)
-	uri, err := url.Parse(enrollcontract.AgentURIPrefix + agentID)
-	require.NoError(t, err)
 	conn, err := grpc.NewClient("passthrough:///gateway",
 		grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
 			RootCAs: h.pool(), ServerName: "gateway", MinVersion: tls.VersionTLS13,
-			Certificates: []tls.Certificate{h.issue(t, "agent", uri)}, // Danh tính của phiên.
+			Certificates: []tls.Certificate{cert}, // Danh tính của phiên.
 		})),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return h.listener.DialContext(ctx) }))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	stream, err := uplink.NewAgentSessionClient(conn).Connect(t.Context())
 	require.NoError(t, err)
-	a := &agentConn{id: agentID, stream: stream, closed: make(chan struct{})}
+	a := &agentConn{id: agentID, cert: cert, stream: stream, closed: make(chan struct{})}
 	go func() {
 		defer close(a.closed)
 		for {
@@ -453,4 +514,14 @@ func (a *agentConn) open() bool {
 	default:
 		return true
 	}
+}
+
+// closing trả SessionClosed Agent đã nhận; nil khi phiên chưa bị đóng bằng frame.
+func (a *agentConn) closing() *uplink.SessionClosed {
+	for _, frame := range a.frames() {
+		if closed := frame.GetSessionClosed(); closed != nil {
+			return closed
+		}
+	}
+	return nil
 }

@@ -33,6 +33,10 @@ func TestProjectOCSFKeepsProtectionFields(t *testing.T) {
 			`{"class_uid":1007,"status_id":2,"disposition_id":2,"edr":{"app_block":{"kind":"sha256","value":"5e88","attempts":4,"note":"nội bộ"}}}`,
 			`{"class_uid":1007,"status_id":2,"disposition_id":2,"edr":{"app_block":{"kind":"sha256","value":"5e88","attempts":4}}}`,
 		},
+		"tin gỡ Agent (LLD 9.7 mục 8.5)": {
+			`{"class_uid":6002,"activity_id":2,"app":{"name":"EDR Agent","vendor_name":"EDR Server","uid":"nội bộ"},"edr":{"uninstall":{"code_expires_at":1764662400000,"code":"10G7"}}}`,
+			`{"class_uid":6002,"activity_id":2,"app":{"name":"EDR Agent","vendor_name":"EDR Server"},"edr":{"uninstall":{"code_expires_at":1764662400000}}}`,
+		},
 		"sai hình dạng": {`{"edr":{"detection_type":{"a":1},"inventory":"I1","app_block":["x"]}}`, `{"edr":{"app_block":[]}}`},
 	} {
 		t.Run(name, func(t *testing.T) {

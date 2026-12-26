@@ -21,6 +21,10 @@ func TestInventoryTravelsInItsOwnBatchVersion(t *testing.T) {
 	event := &scanv1.ScanItemV1{EventTimeUnixMs: 1, Body: &scanv1.ScanItemV1_QuarantineEvent{
 		QuarantineEvent: &scanv1.QuarantineEvent{ItemId: "q"},
 	}}
+	// Tin gỡ (LLD 9.7 mục 5.1) đi cùng lô với mọi sự kiện khác, nên phải nhận được ở phiên bản 1.
+	uninstall := &scanv1.ScanItemV1{EventTimeUnixMs: 1, Body: &scanv1.ScanItemV1_UninstallEvent{
+		UninstallEvent: &scanv1.UninstallEvent{CodeExpiresAtUnixMs: 1_799_000_040_000, CodeVersion: 1},
+	}}
 	const ok = uplinkv1.RejectCode_REJECT_CODE_UNSPECIFIED
 	for _, tt := range []struct {
 		name    string
@@ -29,6 +33,9 @@ func TestInventoryTravelsInItsOwnBatchVersion(t *testing.T) {
 		want    uplinkv1.RejectCode
 	}{
 		{"sự kiện ở phiên bản 1", uplinkcontract.ScanPayloadV1, []*scanv1.ScanItemV1{event}, ok},
+		{"tin gỡ cùng lô với sự kiện khác", uplinkcontract.ScanPayloadV1, []*scanv1.ScanItemV1{event, uninstall}, ok},
+		{"tin gỡ thiếu giờ hết hạn, để Agent Management xét", uplinkcontract.ScanPayloadV1, []*scanv1.ScanItemV1{{Body: &scanv1.ScanItemV1_UninstallEvent{UninstallEvent: &scanv1.UninstallEvent{}}}}, ok},
+		{"tin gỡ lẫn vào phiên bản 2", uplinkcontract.ScanPayloadV2, []*scanv1.ScanItemV1{uninstall}, uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH},
 		{"bản kê ở phiên bản 2", uplinkcontract.ScanPayloadV2, []*scanv1.ScanItemV1{inventory, inventory}, ok},
 		{"sự kiện lẫn vào phiên bản 2", uplinkcontract.ScanPayloadV2, []*scanv1.ScanItemV1{inventory, event}, uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH},
 		{"phần tử không có nội dung", uplinkcontract.ScanPayloadV2, []*scanv1.ScanItemV1{{EventTimeUnixMs: 1}}, uplinkv1.RejectCode_REJECT_CODE_INVALID_BATCH},

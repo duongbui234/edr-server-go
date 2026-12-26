@@ -158,3 +158,51 @@ tests:
           - type: vrl
             source: |
               .dlq_headers."edr-record-seq" == "3" && .dlq_headers."edr-error-code" == "INVALID_SCAN_EVENT"
+
+  # Tin gỡ (LLD 9.7 mục 8.5): một sự kiện Application Lifecycle, Remove. Thiếu giờ hết hạn của mã
+  # vẫn là một sự kiện, để kho đủ số thứ tự; Agent Management mới là nơi xét giờ đó có hợp lý.
+  # Thiếu giờ sự kiện thì vào DLQ như mọi loại khác.
+  - name: SCAN đổi tin gỡ Agent thành vòng đời ứng dụng
+    inputs:
+      - insert_at: normalize
+        type: vrl
+        source: |
+          .topic = "agent.scan"
+          .partition = 0
+          .offset = 22
+          .message_key = "00000000-0000-4000-8000-000000000005"
+          payload = encode_proto!({"events": [
+            {"event_time_unix_ms": 1764576001000, "uninstall_event": {"code_expires_at_unix_ms": 1764662400000, "code_version": 1}},
+            {"event_time_unix_ms": 1764576001000, "uninstall_event": {}},
+            {"event_time_unix_ms": 1764576001000, "uninstall_event": {"code_expires_at_unix_ms": -60000}},
+            {"uninstall_event": {"code_expires_at_unix_ms": 1764662400000, "code_version": 1}},
+          ]}, "/etc/edr/vector/uplink.desc", "edr.lab.scan.v1.ScanBatchV1")
+          .message = encode_proto!({
+            "agent_id": .message_key, "group_id": "6f1d1c58-4b4e-4c7e-9a3e-5d1f0c2b7a11",
+            "first_received_time_unix_ms": 1764577800123,
+            "queue_epoch": decode_base16!("00112233445566778899aabbccddeeff"),
+            "batch": {"stream": "STREAM_SCAN", "first_seq": 1, "count": 4, "payload_version": 1, "payload": payload},
+          }, "/etc/edr/vector/uplink.desc", "edr.lab.raw.v1.RawUplinkBatch")
+    outputs:
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .type_uid == 600202 && .category_uid == 6 && .class_uid == 6002 && .activity_id == 2 && .status_id == 1 &&
+                .time == 1764576001000 && .edr.record_seq == "1" &&
+                .app == {"name": "EDR Agent", "vendor_name": "EDR Server"} && .edr.uninstall == {"code_expires_at": 1764662400000}
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .type_uid == 600202 && .edr.record_seq == "2" && .app.name == "EDR Agent" && !exists(.edr.uninstall)
+      - extract_from: split_results.normalized
+        conditions:
+          - type: vrl
+            source: |
+              .type_uid == 600202 && .edr.record_seq == "3" && !exists(.edr.uninstall)
+      - extract_from: dlq_route.ready_scan
+        conditions:
+          - type: vrl
+            source: |
+              .dlq_headers."edr-record-seq" == "4" && .dlq_headers."edr-error-code" == "MISSING_EVENT_TIME"

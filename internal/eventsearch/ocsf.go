@@ -31,9 +31,11 @@ var (
 	}
 	// ocsfDetail là gốc của danh sách: trường cấp sự kiện của mọi class 06.4
 	// mục 3 (Authentication, Process, Module, Network, File, Service, Job,
-	// Detection Finding, Scan, File Remediation, Device Inventory) cùng phần mở
-	// rộng edr. Ba trường cuối của edr là của LLD 9.4 mục 8.2: vì sao tệp bị cách
-	// ly, số đếm của một phần bản kê, và mục policy đã chặn một chương trình.
+	// Detection Finding, Scan, File Remediation, Device Inventory, Application
+	// Lifecycle) cùng phần mở rộng edr. Trong edr, detection_type, inventory và
+	// app_block là của LLD 9.4 mục 8.2: vì sao tệp bị cách ly, số đếm của một phần
+	// bản kê, và mục policy đã chặn một chương trình. app và edr.uninstall là của
+	// tin gỡ Agent (LLD 9.7 mục 8.5): phần mềm bị gỡ, và giờ hết hạn của mã đã dùng.
 	ocsfDetail = ocsfFields{
 		"category_uid": nil, "class_uid": nil, "type_uid": nil, "activity_id": nil,
 		"status_id": nil, "severity_id": nil, "time": nil, "logon_type": nil, "logon_type_id": nil,
@@ -56,12 +58,14 @@ var (
 		"job":             {"name": nil, "cmd_line": nil, "file": ocsfFile, "user": ocsfUser},
 		"finding_info":    {"uid": nil, "types": nil},
 		"scan":            {"uid": nil, "type_id": nil},
+		"app":             {"name": nil, "vendor_name": nil},
 		"evidences":       {"file": ocsfFile, "process": ocsfPID},
 		"edr": {"windows_event_id": nil, "run_as": nil, "signer_subject": nil,
 			"item_id": nil, "tamper_type": nil, "tamper_process_id": nil,
 			"detection_type": nil,
 			"inventory":      {"uid": nil, "part": nil, "part_count": nil, "num_items": nil},
-			"app_block":      {"kind": nil, "value": nil, "attempts": nil}},
+			"app_block":      {"kind": nil, "value": nil, "attempts": nil},
+			"uninstall":      {"code_expires_at": nil}},
 	}
 )
 
