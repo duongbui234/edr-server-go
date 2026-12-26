@@ -125,7 +125,7 @@ func TestUninstallCodeNeverLeaves(t *testing.T) {
 	require.Len(t, a.secrets, 2)
 	for _, secret := range a.secrets {
 		forms = append(forms, hex.EncodeToString(secret), strings.ToUpper(hex.EncodeToString(secret)), base64.RawStdEncoding.EncodeToString(secret),
-			base64.RawURLEncoding.EncodeToString(secret), fmt.Sprint(secret))
+			base64.RawURLEncoding.EncodeToString(secret), fmt.Sprintf("%d", secret))
 	}
 	logs, err := os.ReadFile(logFile.Name())
 	require.NoError(t, err)

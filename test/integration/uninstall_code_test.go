@@ -179,16 +179,34 @@ func TestUninstallCodeIssuedAfterRotationIsUsable(t *testing.T) {
 	t.Parallel()
 	l := startUninstallLab(t)
 	a := l.readyAgent(t)
-	var issued *am.IssueUninstallCodeResponse
-	inOrder(t, lockMachineRow, a.machineID, func() {
-		_, err := l.rotate(t, a, commandActor("administrator"))
-		require.NoError(t, err)
-	}, func() { issued = l.issueCode(t, a, time.Hour) })
+	tx, err := managementOwnerDB.BeginTx(t.Context(), nil) // Đứng thay lần Cấp lại, để dừng được giữa lúc nó giữ khoá.
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(t.Context(), lockMachineRow, a.machineID)
+	require.NoError(t, err)
+	var holder int
+	require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT pg_backend_pid()`).Scan(&holder))
+	type result struct {
+		out *am.IssueUninstallCodeResponse
+		err error
+	}
+	issued := make(chan result, 1)
+	go func() {
+		out, err := l.lifecycle.IssueUninstallCode(t.Context(), a.codeRequest(commandActor("administrator")))
+		issued <- result{out, err}
+	}()
+	require.Eventually(t, func() bool {
+		return countRows(t, managementOwnerDB, `SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, holder) == 1
+	}, 10*time.Second, 5*time.Millisecond, "lần lấy mã phải chờ khoá của Máy")
+	_, err = tx.ExecContext(t.Context(), `UPDATE agent SET uninstall_codes_valid_from = clock_timestamp() WHERE agent_id = $1`, a.id.AgentID)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	got := <-issued
+	require.NoError(t, got.err)
 	require.Equal(t, 1, countRows(t, managementOwnerDB, `
 		SELECT count(*) FROM agent_uninstall_code c JOIN agent a USING (agent_id)
 		WHERE a.agent_id = $1 AND c.issued_at >= a.uninstall_codes_valid_from`, a.id.AgentID))
-	require.Equal(t, "usable", issued.GetRecord().GetStatus())
-	require.True(t, a.accepts(t, issued.GetCode()), "trong lúc chờ vẫn tính theo bí mật cũ (Đ6)")
+	require.True(t, a.accepts(t, got.out.GetCode()))
 }
 
 // rotationRow là bí mật đang chờ giao của một bản cài, đọc thẳng từ database.

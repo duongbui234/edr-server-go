@@ -1,11 +1,13 @@
 package integration
 
 import (
+	"math/rand/v2"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	am "github.com/duongbui234/edr-server-go/gen/edr/internalapi/agentmanagement/v1"
 	uplink "github.com/duongbui234/edr-server-go/gen/edr/lab/uplink/v1"
@@ -214,18 +216,122 @@ func TestUninstallSecretRotationNeedsAudit(t *testing.T) {
 	a.requireSecretState(t, secretAcknowledged, next, next)
 }
 
-// TestRevocationDropsWaitingSecret: bản cài không nối về được nữa thì bí mật chờ giao bị xoá, còn mã theo bí mật hiện tại vẫn
-// lấy được (LLD 9.7 mục 3.2).
+// TestRevocationDropsWaitingSecret: ở mọi đường thu hồi chứng chỉ, bí mật chờ giao bị xoá vì không giao được nữa, còn mã theo bí
+// mật hiện tại vẫn lấy được (LLD 9.7 mục 3.2).
 func TestRevocationDropsWaitingSecret(t *testing.T) {
 	t.Parallel()
 	l := startUninstallLab(t)
+	admin := commandActor("administrator")
+	for name, revoke := range map[string]func(a *uninstallAgent){
+		"thu hồi khẩn cấp": func(a *uninstallAgent) { l.revokeEmergency(t, admin, a.id.AgentID) },
+		"dòng lệnh":        func(a *uninstallAgent) { l.revoke(t, a.id.AgentID) },
+		"duyệt cài lại": func(a *uninstallAgent) {
+			_, err := l.enrollRaw(t, pendingEnrollInput(t, l.createToken(t, 1), a.record.machineGUID))
+			require.Equal(t, "APPROVAL_PENDING", rpcerr.Reason(err))
+			requests := listApprovalRequests(t, l.admin, admin, a.id.AgentID)
+			require.Len(t, requests, 1)
+			_, err = l.admin.ApproveEnrollmentRequest(t.Context(), approvalRequest(admin, requests[0]))
+			require.NoError(t, err)
+		},
+	} {
+		a := l.readyAgent(t)
+		l.mustRotate(t, a)
+		require.NotNil(t, l.uninstallState(t, a).GetRotation(), name)
+		revoke(a)
+		require.Zero(t, countRows(t, managementOwnerDB, `SELECT count(*) FROM agent_secret_rotation WHERE agent_id = $1`, a.id.AgentID), name)
+		require.Nil(t, l.uninstallState(t, a).GetRotation(), name)
+		require.True(t, a.accepts(t, l.issueCode(t, a, time.Hour).GetCode()), name)
+		_, err := a.ask()
+		require.Equal(t, codes.PermissionDenied, status.Code(err), name)
+	}
+}
+
+// TestUninstallSecretAfterRestore: khôi phục database đưa server về bí mật cũ mà Agent đã bỏ. Agent báo mất, cấp lại lần nữa là
+// xong, và số phiên bản mới không trùng với số đã dùng trước lúc khôi phục (LLD 9.7 mục 6.2 bước 1, 11).
+func TestUninstallSecretAfterRestore(t *testing.T) {
+	t.Parallel()
+	l := startUninstallLab(t)
 	a := l.readyAgent(t)
-	l.mustRotate(t, a)
-	l.revokeEmergency(t, commandActor("administrator"), a.id.AgentID)
-	require.Zero(t, countRows(t, managementOwnerDB, `SELECT count(*) FROM agent_secret_rotation WHERE agent_id = $1`, a.id.AgentID))
+	backup := "test_backup_" + a.id.AgentID[:8]
+	execOwner(t, `CREATE TABLE `+backup+` AS SELECT agent_id, uninstall_secret_enc, uninstall_secret_key_version, uninstall_secret_stored_at FROM agent WHERE agent_id = '`+a.id.AgentID+`'`)
+	t.Cleanup(func() {
+		_, err := managementOwnerDB.Exec(`DROP TABLE ` + backup)
+		require.NoError(t, err)
+	})
+	used := l.mustRotate(t, a)
+	a.receive(t)
+	require.NoError(t, a.report(reportStored, used))
+	delete(a.secrets, 1)
+	execOwner(t, `UPDATE agent SET uninstall_secret_version = 1, uninstall_secret_enc = b.uninstall_secret_enc, uninstall_secret_key_version = b.uninstall_secret_key_version,
+		uninstall_secret_stored_at = b.uninstall_secret_stored_at, uninstall_codes_valid_from = NULL FROM `+backup+` b WHERE agent.agent_id = b.agent_id`)
+	require.False(t, a.accepts(t, l.issueCode(t, a, time.Hour).GetCode()), "đây là mã sai mà hộp lấy mã phải nói trước")
+
+	a.connect(t, 1)
+	a.requireSecretState(t, secretAcknowledged, 1, 1)
+	require.NoError(t, a.report(reportLost, 1)) // Agent không giữ phiên bản server vừa nói.
+	require.Equal(t, "lost", l.uninstallState(t, a).GetCodeAvailability())
+	again := l.mustRotate(t, a)
+	require.Greater(t, again, used, "không cấp lại số đã dùng cho một bí mật khác")
+	a.receive(t)
+	require.NoError(t, a.report(reportStored, again))
 	require.True(t, a.accepts(t, l.issueCode(t, a, time.Hour).GetCode()))
-	_, err := a.ask()
-	require.Equal(t, "CERT_REVOKED", rpcerr.Reason(err))
+}
+
+// TestUninstallSecretStaysSharedUnderLoss đi ngẫu nhiên qua các bước cấp lại với tin mất, tin lặp, đứt phiên, đầy đĩa và cấp lại
+// chồng nhau. Agent trong bài chỉ theo một quy tắc xoá của mục 6.1: bỏ bí mật cũ hơn phiên bản server nói đang dùng, và chỉ khi
+// giữ đúng phiên bản đó. Sau mỗi bước, mã server đưa ra phải gỡ được Máy.
+func TestUninstallSecretStaysSharedUnderLoss(t *testing.T) {
+	t.Parallel()
+	l := startUninstallLab(t)
+	a := l.readyAgent(t)
+	seed := uint64(time.Now().UnixNano()) // #nosec G115 -- hạt giống, dấu không quan trọng.
+	rng := rand.New(rand.NewPCG(seed, 0)) // #nosec G404 -- bài thử cần chạy lại được theo hạt giống.
+	heard := func(current uint64) {       // Agent nghe server đang dùng phiên bản current.
+		if _, holds := a.secrets[current]; holds {
+			for version := range a.secrets {
+				if version < current {
+					delete(a.secrets, version)
+				}
+			}
+		}
+	}
+	var offered uint64 // Phiên bản phiên này đã giao mà Agent còn nợ báo cáo; 0 là không có.
+	promoted, steps := 0, []string{}
+	for range 150 {
+		step := []string{"cấp lại", "nối lại", "hỏi", "hỏi, mất trả lời", "hỏi, đầy đĩa", "báo đã lưu", "báo đã lưu, mất trả lời"}[rng.IntN(7)]
+		steps = append(steps, step)
+		switch step {
+		case "cấp lại":
+			l.mustRotate(t, a)
+		case "nối lại":
+			a.connect(t, 1)
+			offered = 0
+		case "hỏi", "hỏi, mất trả lời", "hỏi, đầy đĩa":
+			out, err := a.ask()
+			require.NoError(t, err)
+			if step == "hỏi, mất trả lời" {
+				break
+			}
+			if len(out.GetSecret()) > 0 && step == "hỏi" {
+				offered = out.GetSession().GetSecretVersion()
+				a.secrets[offered] = out.GetSecret()
+			}
+			heard(out.GetSession().GetCurrentVersion())
+		default:
+			if offered == 0 {
+				break
+			}
+			require.NoError(t, a.report(reportStored, offered), "hạt giống %d, các bước %v", seed, steps)
+			promoted++
+			if step == "báo đã lưu" {
+				heard(offered)
+				offered = 0
+			}
+		}
+		require.True(t, a.accepts(t, l.issueCode(t, a, time.Hour).GetCode()), "hạt giống %d, các bước %v", seed, steps)
+		require.LessOrEqual(t, len(a.secrets), 3, "Agent không phải giữ quá trần 4 cái")
+	}
+	require.NotZero(t, promoted, "bài thử phải có lần đổi bí mật")
 }
 
 // TestRotationAndReportRace: báo cáo đã lưu và lần bấm Cấp lại kế tiếp chạy cùng lúc. Bên nào trước thì bí mật server dùng
