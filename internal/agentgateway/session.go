@@ -152,7 +152,8 @@ func (in inbound) read() (*uplinkv1.AgentFrame, int64, error) {
 // Trình tự: lấy agent_id từ chứng chỉ → chờ Hello → OpenSession ở Agent
 // Management (trả cả mốc từng luồng) → HelloResult → vòng nhận lô (giữ chỗ và
 // xác nhận ở Agent Management), heartbeat, đẩy lệnh khi có (LLD 9.3 mục 3), đẩy
-// policy khi lệch và chuyển báo cáo policy (LLD 9.3 mục 19).
+// policy khi lệch và chuyển báo cáo policy (LLD 9.3 mục 19), giao bí mật mã gỡ
+// được cấp lại và trả lời báo cáo về nó (LLD 9.7 mục 6.2).
 //
 // Tham số:
 //   - stream: stream hai chiều do thư viện gRPC cấp; Context() mang TLS của kết nối.
@@ -270,13 +271,24 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	// Mốc do Agent Management quyết định trong giao dịch OpenSession (ADR
 	// 0010); Gateway không giữ bản sao nào của mốc.
 	received := opened.GetReceived()
+	// secretSession: trạng thái bí mật mã gỡ phiên này đang giữ; nil khi Agent không nhận bí mật.
 	var secretSession *uplinkv1.UninstallSecretSession
 	var offer *uplinkv1.UninstallSecretOffer
 	if hello.GetSupportsUninstallSecret() {
+		// Bỏ tín hiệu tới trước lần hỏi này, gồm cả của lần đối chiếu ở trên: lần hỏi đọc sau nên đã
+		// thấy đúng thay đổi đó. Để lại thì vòng dưới hỏi và giao cùng bí mật thêm một lần.
+		select {
+		case <-checked.secrets:
+		default:
+		}
 		var closeReason uplinkv1.CloseReason
-		secretSession, offer, closeReason = s.negotiateUninstallSecret(ctx, ref)
+		secretSession, offer, closeReason = s.fetchUninstallSecret(ctx, ref, log)
 		if closeReason != uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED {
 			return closeSession(stream, closeReason, retryAfterFor(closeReason))
+		}
+		if secretSession == nil {
+			// Chưa lấy được: phiên vẫn mở để sự kiện không phải chờ đường bí mật.
+			secretSession = &uplinkv1.UninstallSecretSession{State: uplinkv1.UninstallSecretState_UNINSTALL_SECRET_STATE_DEFERRED}
 		}
 	}
 	if err := pendingSessionClose(revoked, checked.closed); err != nil {
@@ -304,37 +316,31 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		}
 		return err
 	}
+	// wake: những gì đánh thức vòng dưới ngoài frame của Agent. Kênh nil không bao
+	// giờ sẵn sàng, nên Agent chưa khai hỗ trợ lệnh hay policy không bao giờ nhận
+	// frame Command hay PolicyUpdate, và Agent chưa biết kiểm mã gỡ không bao giờ nhận
+	// tin về bí mật giữa phiên. Tín hiệu của lần đối chiếu ở trên và của
+	// OpenSession chờ sẵn trong kênh tới đây, nên lệnh và policy luôn đi sau
+	// HelloResult và bí mật mã gỡ (LLD 9.3 mục 3, 19).
+	wake := wakeups{revoked: revoked, checked: checked.closed}
 	if offer != nil {
-		// Chỉ luồng ghi này giữ offer. Nếu stream đã dừng hoặc chứng chỉ
-		// vừa bị thu hồi thì bỏ bản tạm trước khi truyền.
-		select {
-		case <-ctx.Done():
-			clear(offer.Secret)
-			return ctx.Err()
-		case reason := <-revoked:
-			clear(offer.Secret)
-			return endSession(stream, sessionCheckClosed(reason))
-		case reason := <-checked.closed:
-			clear(offer.Secret)
-			return endSession(stream, sessionCheckClosed(reason))
-		case <-s.stopping:
-			clear(offer.Secret)
-			return endSession(stream, errGatewayStopping)
-		default:
-		}
-		if err := stream.Send(&uplinkv1.GatewayFrame{Body: &uplinkv1.GatewayFrame_UninstallSecretOffer{UninstallSecretOffer: offer}}); err != nil {
-			return err
+		if err := s.sendSecretOffer(stream, offer, wake); err != nil {
+			return endSession(stream, err)
 		}
 		offer = nil // Không giữ frame chứa bí mật trong vòng xử lý uplink.
 	}
 	log.InfoContext(ctx, "mở phiên")
 
-	// wake: những gì đánh thức vòng dưới ngoài frame của Agent. Kênh nil không bao
-	// giờ sẵn sàng, nên Agent chưa khai hỗ trợ lệnh hay policy không bao giờ nhận
-	// frame Command hay PolicyUpdate. Tín hiệu của lần đối chiếu ở trên và của
-	// OpenSession chờ sẵn trong kênh tới đây, nên lệnh và policy luôn đi sau
-	// HelloResult và bí mật mã gỡ (LLD 9.3 mục 3, 19).
-	wake := wakeups{revoked: revoked, checked: checked.closed}
+	if acceptsSecretUpdates(hello) {
+		wake.secrets = checked.secrets
+	}
+	// secretRetry: lần hẹn hỏi lại bí mật, đánh thức vòng dưới như một thông báo. Chỉ chạy khi phiên còn ở
+	// DEFERRED và Agent nhận được bí mật giữa phiên. Hẹn từng lần một: lần sau chỉ hẹn khi lần trước đã hỏi xong.
+	secretRetry := time.AfterFunc(deferredSecretRetry, checked.wakeSecret)
+	defer secretRetry.Stop()
+	if wake.secrets == nil || secretSession.GetState() != uplinkv1.UninstallSecretState_UNINSTALL_SECRET_STATE_DEFERRED {
+		secretRetry.Stop()
+	}
 	if acceptsCommands(hello) {
 		wake.commands = checked.commands
 		if opened.GetCommandsWaiting() {
@@ -350,7 +356,7 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 	// updateSeq: số của PolicyUpdate mới nhất đã đẩy trên stream này, 0 khi chưa đẩy.
 	var updateSeq uint32
 	// silence: hạn đóng phiên im lặng. Chỉ frame của Agent đặt lại nó, ở cuối
-	// vòng dưới. Đánh thức để lấy lệnh hay policy thì không: một Agent treo có lệnh
+	// vòng dưới. Đánh thức để lấy lệnh, policy hay bí mật thì không: một Agent treo có lệnh
 	// đã gửi bị đánh thức mỗi 60 giây, và đặt lại hạn sẽ giữ phiên chết tới hết hạn lệnh.
 	silence := time.NewTimer(missedHeartbeats * s.heartbeat)
 	defer silence.Stop()
@@ -369,6 +375,16 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 		if errors.Is(err, errPolicyWaiting) {
 			if updateSeq, err = s.deliverPolicy(ctx, stream, ref, updateSeq, log); err != nil {
 				return err
+			}
+			continue // Không đặt lại silence.
+		}
+		if errors.Is(err, errSecretWaiting) {
+			secretRetry.Stop() // Lần hỏi này thay cho lần đã hẹn.
+			if secretSession, err = s.deliverUninstallSecret(ctx, stream, ref, secretSession, wake, log); err != nil {
+				return endSession(stream, err)
+			}
+			if secretSession.GetState() == uplinkv1.UninstallSecretState_UNINSTALL_SECRET_STATE_DEFERRED {
+				secretRetry.Reset(deferredSecretRetry)
 			}
 			continue // Không đặt lại silence.
 		}
@@ -409,15 +425,24 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 				return err
 			}
 		case *uplinkv1.AgentFrame_UninstallSecretReport:
-			kind := body.UninstallSecretReport.GetKind()
-			if secretSession.GetSecretVersion() == 0 || body.UninstallSecretReport.GetSecretVersion() == 0 ||
-				kind != uplinkv1.UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_STORED &&
-					kind != uplinkv1.UninstallSecretReportKind_UNINSTALL_SECRET_REPORT_KIND_LOST {
+			// answer: điều Agent cần nghe nếu báo cáo được nhận; nil là báo cáo sai khuôn.
+			answer := reportedSecretState(body.UninstallSecretReport)
+			// Agent bản cũ chỉ được báo về bí mật mà HelloResult đã nêu. Agent biết kiểm mã thì
+			// Agent Management xét: nó coi PROTOCOL_ERROR là lỗi vĩnh viễn và ngừng hẳn, trong khi
+			// bí mật có thể vừa được giao ở phiên trước (LLD 9.7 mục 6.2 bước 4).
+			if answer == nil || !acceptsSecretUpdates(hello) && secretSession.GetSecretVersion() == 0 {
 				return closeSession(stream, uplinkv1.CloseReason_CLOSE_REASON_PROTOCOL_ERROR, 0)
 			}
-			reason := s.forwardUninstallReport(ctx, ref, body.UninstallSecretReport)
+			accepted, reason := s.forwardUninstallReport(ctx, ref, body.UninstallSecretReport, log)
 			if reason != uplinkv1.CloseReason_CLOSE_REASON_UNSPECIFIED {
 				return closeSession(stream, reason, retryAfterFor(reason))
+			}
+			// Báo cáo không đổi secretSession: phiên đang ở DEFERRED vẫn phải hỏi lại, vì có thể còn
+			// một bí mật khác chờ giao.
+			if accepted && acceptsSecretUpdates(hello) {
+				if err := sendSecretState(stream, answer); err != nil {
+					return err
+				}
 			}
 		case *uplinkv1.AgentFrame_PolicyReport:
 			if s.forwardPolicyReport(ctx, ref, body.PolicyReport, updateSeq, log) && acceptsCommands(hello) {
@@ -433,12 +458,13 @@ func (s *sessionServer) Connect(stream uplinkv1.AgentSession_ConnectServer) erro
 }
 
 // wakeups là các tín hiệu đánh thức next ngoài frame của agent. Kênh nil thì next
-// bỏ qua tín hiệu đó; lúc chờ Hello thì cả bốn đều nil.
+// bỏ qua tín hiệu đó; lúc chờ Hello thì tất cả đều nil.
 type wakeups struct {
 	revoked  <-chan uplinkv1.CloseReason // RevocationList.watch: chứng chỉ bị thu hồi, kèm lý do đóng.
 	checked  <-chan uplinkv1.CloseReason // Cặp đang giữ đã hết hiệu lực, kèm lý do đóng.
 	commands <-chan struct{}             // Có thể có lệnh chờ gửi; nil với Agent chưa khai loại lệnh nào.
 	policies <-chan struct{}             // Có thể có policy cần gửi; nil với Agent chưa khai mục nào.
+	secrets  <-chan struct{}             // Cần hỏi bí mật mã gỡ; nil với Agent chưa biết kiểm mã gỡ.
 }
 
 // next chờ frame tiếp theo của agent.
@@ -452,7 +478,8 @@ type wakeups struct {
 //   - wake:     các tín hiệu đánh thức khác; rỗng khi chờ Hello.
 //
 // Trả frame và giờ quan sát khi có frame, hoặc (nil, 0, nil) khi agent đóng chiều gửi (EOF);
-// errCommandsWaiting khi cần lấy lệnh, errPolicyWaiting khi cần lấy policy (phiên vẫn mở);
+// errCommandsWaiting khi cần lấy lệnh, errPolicyWaiting khi cần lấy policy, errSecretWaiting
+// khi cần hỏi bí mật mã gỡ (phiên vẫn mở);
 // errGatewayStopping khi Gateway bắt đầu dừng; sessionCheckClosed khi chứng
 // chỉ bị thu hồi hoặc phiên hết hiệu lực; lỗi khác khi stream lỗi hoặc quá hạn.
 func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, expired <-chan time.Time, wake wakeups) (*uplinkv1.AgentFrame, int64, error) {
@@ -475,6 +502,8 @@ func (s *sessionServer) next(ctx context.Context, frames <-chan inbound, expired
 		return nil, 0, errCommandsWaiting
 	case <-wake.policies:
 		return nil, 0, errPolicyWaiting
+	case <-wake.secrets:
+		return nil, 0, errSecretWaiting
 	case <-s.stopping:
 		return nil, 0, errGatewayStopping
 	case reason := <-wake.revoked:
