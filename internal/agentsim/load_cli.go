@@ -177,8 +177,9 @@ func loadSetup() (Config, LoadConfig, error) {
 		RootCAs:      roots,
 		Token:        cfg.EnrollToken,
 		ReplyTimeout: cfg.ReplyTimeout, // Mạng đứt im lặng thì mở phiên mới thay vì chờ mãi.
-		// Agent sản phẩm thương lượng bí mật gỡ cài đặt; giữ như mặc định của CLI.
+		// Agent sản phẩm thương lượng bí mật mã gỡ và biết kiểm mã; giữ như mặc định của CLI.
 		SupportsUninstallSecret: true,
+		SupportsUninstallCode:   true,
 	}, lc, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -142,6 +143,14 @@ type Session struct {
 	// CloseSend chạy song song; cũng nhờ vậy mà Hello của phiên sau luôn nói
 	// đúng bản đang dùng (LLD 9.3 mục 24 bước 3).
 	stopPolicy, policyDone chan struct{}
+	// desk: báo cáo về bí mật mã gỡ mà phiên còn nợ. OpenSession dùng trước, rồi
+	// chỉ goroutine serveSecrets dùng.
+	desk *secretDesk
+	// stopSecrets, secretsDone: như stopPolicy, policyDone, cho goroutine nhận bí
+	// mật mã gỡ giữa phiên. Cả hai nil khi Agent không khai biết kiểm mã.
+	stopSecrets, secretsDone chan struct{}
+	// log: Config.Log, cho việc chạy nền của phiên.
+	log *slog.Logger
 	// held: các luồng Gateway của phiên này không nhận, giữ bản ghi tới phiên sau
 	// thay vì dừng để đối soát (heldForNextSession). Chỉ vòng gửi đọc và ghi.
 	held map[uplinkv1.Stream]bool
@@ -199,8 +208,10 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		clock:        cfg.clock(),       // Đo Ack và hạn chờ bằng cùng đồng hồ với lịch thử lại.
 		replyTimeout: cfg.ReplyTimeout,  // Mạng đứt im lặng thì Hello và lô không chờ mãi.
 		onAck:        cfg.OnAck,         // Chế độ tải đo thời gian Ack qua đây.
+		log:          cfg.logger(),      // Lỗi đĩa khi lưu bí mật giữa phiên không có ai để trả về.
 	}
-	push := pushHandlers{policy: cfg.policy != nil}
+	codeVersion := cfg.uninstallCodeVersion()
+	push := pushHandlers{policy: cfg.policy != nil, offers: cfg.SupportsUninstallSecret, secretStates: codeVersion > 0}
 	var commands []uplinkv1.CommandKind
 	switch {
 	case cfg.runner != nil:
@@ -229,6 +240,7 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 			SupportsUninstallSecret: cfg.SupportsUninstallSecret, // Chỉ Agent mới nhận offer.
 			SupportedCommands:       commands,                    // Rỗng thì server không gửi lệnh.
 			PolicySections:          policies,                    // Mục nào vắng thì server không gửi mục đó.
+			UninstallCodeVersion:    codeVersion,                 // 0 thì server không cấp mã gỡ cho Máy này.
 		}}})
 	}
 	if err == nil {
@@ -243,7 +255,12 @@ func OpenSession(ctx context.Context, cfg Config, id Identity, st *State) (*Sess
 		err = st.ack(ctx, c)
 	}
 	if err == nil && cfg.SupportsUninstallSecret {
+		s.desk = newSecretDesk(&installSecrets{st: st, agentID: id.AgentID}, codeVersion > 0, s.Hello)
 		err = s.reconcileUninstallSecret(ctx)
+	}
+	if err == nil && codeVersion > 0 {
+		s.stopSecrets, s.secretsDone = make(chan struct{}), make(chan struct{})
+		go s.serveSecrets(context.WithoutCancel(ctx))
 	}
 	if err != nil {
 		s.Close()
@@ -678,12 +695,16 @@ func (s *Session) close() {
 		close(s.stopPolicy)
 		<-s.policyDone
 	}
+	if s.secretsDone != nil {
+		close(s.stopSecrets)
+		<-s.secretsDone
+	}
 	if s.frames != nil {
 		_ = s.stream.CloseSend()
 		// Goroutine đọc thoát ở EOF: Gateway kịp kết thúc handler trước khi
 		// kết nối đóng.
 		<-s.frames.stopped
-		s.frames.discard(s.frames.offers) // Offer không ai đọc vẫn mang bí mật.
+		s.frames.discard(s.frames.secrets) // Offer không ai đọc vẫn mang bí mật.
 	}
 	s.cancel()
 	_ = s.conn.Close()

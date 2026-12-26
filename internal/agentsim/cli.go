@@ -544,7 +544,7 @@ func runHello(ctx context.Context, env cliEnv) error {
 	// Connect: hàng đợi đã nghỉ thì tạo hàng đợi mới, mốc in ra là 0.
 	session, err := Connect(ctx, env.sim, id, env.st)
 	if err != nil {
-		return rememberRevocation(ctx, env.st, err)
+		return rememberEnd(ctx, env.st, id.AgentID, err)
 	}
 	defer session.Close()
 	acked, ok := ReceivedOf(session.Hello, uplinkv1.Stream_STREAM_TELEMETRY)
@@ -644,7 +644,7 @@ func runFetchPackage(ctx context.Context, env cliEnv) error {
 	}
 	res, err := DownloadPackage(ctx, env.sim, id, ref, filepath.Join(env.cfg.DownloadDir, ref.File))
 	if err != nil {
-		return rememberRevocation(ctx, env.st, err)
+		return rememberEnd(ctx, env.st, id.AgentID, err)
 	}
 	_, err = fmt.Fprintf(env.stdout, "package path=%s bytes=%d resumed_from=%d sha256=%s\n",
 		res.Path, res.Bytes, res.ResumedFrom, res.SHA256)
@@ -700,7 +700,7 @@ func runKT05PlanCommand(ctx context.Context, env cliEnv) error {
 // Trả lỗi khi máy chưa đăng ký (không có gì để giữ), tệp trạng thái lỗi hay
 // in không được.
 func runNewQueueCommand(ctx context.Context, env cliEnv) error {
-	id, _, err := env.st.loadIdentity(ctx)
+	id, _, err := env.st.loadIdentity(ctx, currentInstall)
 	if err != nil {
 		return err
 	}

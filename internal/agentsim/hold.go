@@ -3,8 +3,11 @@ package agentsim
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // holdStatusEvery: chu kỳ gửi Status khi giữ phiên. Agent Management coi số đo
@@ -14,6 +17,12 @@ import (
 // (Gateway không nhận Status) thì không còn Status nào chờ Ack, nên Agent chỉ
 // nhận ra ở lô dữ liệu kế tiếp hay khi TCP tự bỏ kết nối.
 const holdStatusEvery = time.Minute
+
+// holdWatchEvery: nhịp Hold xem tiến trình khác có vừa gỡ Agent hay đăng ký lại Máy trên cùng tệp trạng thái không.
+const holdWatchEvery = 500 * time.Millisecond
+
+// errReenrolledElsewhere: lệnh reenroll ở tiến trình khác vừa thay danh tính mà Hold đang dùng.
+var errReenrolledElsewhere = errors.New("máy đã đăng ký lại bằng lệnh khác, phiên của bản cài cũ dừng")
 
 // Hold giữ một phiên lâu dài như EDR Agent thật: mở phiên, gửi hết hàng đợi
 // (telemetry, cảnh báo tại máy, lịch sử bảo vệ, kết quả lệnh) và một Status,
@@ -34,10 +43,14 @@ const holdStatusEvery = time.Minute
 //   - ready: gọi đúng một lần, sau lần gửi hết hàng đợi đầu tiên, với số đã
 //     gửi; nil thì bỏ qua. Lỗi của nó dừng Hold.
 //
+// Lệnh uninstall chạy ở tiến trình khác trên cùng tệp thì Hold thấy dấu "đang
+// gỡ" trong holdWatchEvery và tự dừng; lệnh kia chờ nó dừng hẳn rồi mới gỡ.
+//
 // Trả nil khi ctx bị huỷ; lỗi vĩnh viễn như Deliver, gồm lý do đóng phiên mà
-// Agent không được nối lại (CERT_REVOKED được ghi vào st để lần chạy sau cũng
-// dừng); lỗi của ready; lỗi ngay khi có cfg.Policy mà thiếu cfg.Commands, hoặc có
-// cfg.Files mà thiếu cfg.Policy.
+// Agent không được nối lại (CERT_REVOKED và UNENROLLED thì bản cài được dọn trong
+// st và lần chạy sau cũng dừng); ErrUninstalling khi Máy đang gỡ Agent; lỗi của
+// ready; lỗi ngay khi có cfg.Policy mà thiếu cfg.Commands, hoặc có cfg.Files mà
+// thiếu cfg.Policy.
 func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
 	if cfg.Policy != nil && cfg.Commands == nil {
 		return errors.New("nhận policy cần bộ quét: đặt Config.Commands cùng Config.Policy")
@@ -45,6 +58,83 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 	if cfg.Files != nil && cfg.Policy == nil {
 		return errors.New("khu cách ly cần danh sách ngoại lệ từ policy: đặt Config.Policy cùng Config.Files")
 	}
+	release, err := st.holdSession(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil // Bị bảo dừng trước khi kịp bắt đầu.
+		}
+		return err
+	}
+	defer release() // Sau cùng: mất dấu này là lệnh uninstall bắt đầu xoá tệp.
+	holdCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	var watching sync.WaitGroup
+	watching.Go(func() {
+		if err := st.watchInstall(holdCtx, cfg.clock(), id.AgentID); err != nil {
+			stop(err)
+		}
+	})
+	err = hold(holdCtx, cfg, id, st, ready)
+	taken := context.Cause(holdCtx) // Vì sao tự dừng; nil khi hold dừng vì lỗi của phiên.
+	stop(nil)
+	watching.Wait()
+	if err == nil && ctx.Err() == nil {
+		return taken
+	}
+	// Bên chạy lệnh và bên theo dõi đã thoát: từ đây không ai ghi vào phần sắp bị dọn.
+	return rememberEnd(ctx, st, id.AgentID, err)
+}
+
+// watchInstall chờ tới khi tiến trình khác đổi bản cài mà Hold đang dùng. Trả ErrUninstalling hoặc
+// errReenrolledElsewhere; nil khi ctx bị huỷ. Lỗi đọc tệp thì nhịp sau đọc lại: vòng gửi gặp cùng lỗi và báo nó.
+func (s *State) watchInstall(ctx context.Context, clock Clock, agentID string) error {
+	for ctx.Err() == nil {
+		var uninstalling, same bool
+		err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM uninstall), EXISTS (SELECT 1 FROM identity WHERE id = ? AND agent_id = ?)`,
+			currentInstall, agentID).Scan(&uninstalling, &same)
+		switch {
+		case err != nil:
+		case uninstalling:
+			return ErrUninstalling
+		case !same:
+			return errReenrolledElsewhere
+		}
+		select {
+		case <-ctx.Done():
+		case <-clock.After(holdWatchEvery):
+		}
+	}
+	return nil
+}
+
+// holdSession ghi rằng có một Hold đang dùng tệp trạng thái, cho lệnh uninstall biết mà chờ.
+//
+// Trả hàm bỏ dấu đó, gọi khi Hold đã dừng hẳn. Lỗi khi ghi tệp lỗi.
+func (s *State) holdSession(ctx context.Context) (release func(), err error) {
+	token := uuid.NewString()
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO session_holder (id, token) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET token = excluded.token`, token); err != nil {
+		return nil, fmt.Errorf("ghi dấu phiên đang chạy: %w", err)
+	}
+	return func() {
+		// Bỏ không được thì lệnh uninstall chỉ chờ thêm holderTimeout.
+		_, _ = s.db.ExecContext(context.WithoutCancel(ctx), `DELETE FROM session_holder WHERE token = ?`, token)
+	}, nil
+}
+
+// sessionHeld cho biết có dấu của một Hold trên tệp trạng thái không. Dấu có thể của tiến trình đã bị giết. Trả lỗi khi
+// đọc tệp lỗi.
+func (s *State) sessionHeld(ctx context.Context) (bool, error) {
+	var held bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM session_holder)`).Scan(&held); err != nil {
+		return false, fmt.Errorf("đọc dấu phiên đang chạy: %w", err)
+	}
+	return held, nil
+}
+
+// hold là thân của Hold: giữ phiên tới khi ctx bị huỷ hoặc gặp lỗi vĩnh viễn. Khi nó trả về, phiên và bên chạy lệnh đã
+// dừng hẳn. Tham số như Hold, cfg đã kiểm. Trả nil khi ctx bị huỷ; lỗi vĩnh viễn và lỗi của ready trả nguyên.
+func hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(DeliverReport) error) error {
 	if cfg.Commands != nil {
 		cfg.runner = newCommandRunner(cfg, st)
 		cfg.policy = cfg.runner.policy
@@ -70,7 +160,7 @@ func Hold(ctx context.Context, cfg Config, id Identity, st *State, ready func(De
 			if ctx.Err() != nil {
 				return nil // Dừng theo yêu cầu, không phải lỗi.
 			}
-			return rememberRevocation(ctx, st, err)
+			return err
 		}
 		// Server vừa trả lời đủ nên đợt thất bại đã hết. Không đặt lại thì mười
 		// lần mất kết nối rải trong nhiều ngày cũng thành "suy giảm".

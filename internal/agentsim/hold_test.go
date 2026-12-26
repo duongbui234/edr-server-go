@@ -120,8 +120,8 @@ func TestHoldKeepsSendingAcrossReconnect(t *testing.T) {
 
 // Gateway đóng phiên lúc Agent không gửi gì, với lý do Agent không được nối
 // lại: Hold trả đúng lý do ngay, không mở phiên thứ hai. Đồng hồ của Agent
-// đứng yên nên chỉ frame đóng phiên đánh thức được nó. CERT_REVOKED còn được
-// ghi vào tệp trạng thái, để lần chạy sau dừng mà không gọi Gateway.
+// đứng yên nên chỉ frame đóng phiên đánh thức được nó. CERT_REVOKED và UNENROLLED
+// còn được ghi vào tệp trạng thái, để lần chạy sau dừng mà không gọi Gateway.
 func TestHoldStopsWhenIdleSessionIsClosedForGood(t *testing.T) {
 	for _, reason := range []uplinkv1.CloseReason{
 		uplinkv1.CloseReason_CLOSE_REASON_REPLACED,
@@ -150,11 +150,7 @@ func TestHoldStopsWhenIdleSessionIsClosedForGood(t *testing.T) {
 			require.Equal(t, reason, closed.Reason)
 			require.Empty(t, batches, "không mở phiên thứ hai")
 			_, _, err := EnsureEnrolled(t.Context(), cfg, st)
-			if reason == uplinkv1.CloseReason_CLOSE_REASON_CERT_REVOKED {
-				require.ErrorIs(t, err, ErrCertRevoked)
-			} else {
-				require.NoError(t, err)
-			}
+			require.Equal(t, endedErrors[reason], err)
 		})
 	}
 }
