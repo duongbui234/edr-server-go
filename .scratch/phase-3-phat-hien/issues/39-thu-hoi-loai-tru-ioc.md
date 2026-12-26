@@ -18,3 +18,5 @@
 ## Comments
 
 24/12/2026, xong. Bằng chứng: test tích hợp ở `test/integration/detectionengine/ioc_test.go` (thu hồi trên hai danh sách, loại trừ trước khi nhập, xoá danh sách, chuỗi sáu thao tác, quyền và lý do, lượt dọn), test của API Gateway và Identity & Access, `web/console/tests/ioc.spec.ts`. Đối chiếu với sự kiện chưa có: ticket 40.
+
+25/12/2026, **đã chốt** (người dùng, 25/12/2026) cả bốn đề xuất của ticket này ở 06.17: lý do khi bỏ loại trừ, `IOC_NOT_FOUND` khi không còn gì để thu hồi, chia trang danh sách loại trừ, tên `AddIocExclusionResponse`.

@@ -19,5 +19,7 @@
 1. Migration `00005` của Alert Management chép loại, giá trị và tên danh sách từ `edr.ioc` vào hồ sơ; `TestAlertDetailNamesTheIndicator` (gộp tên của nhiều bản tin, trần 5, cảnh báo luật thường không có). Vì đọc từ hồ sơ nên còn nguyên khi IoC bị xoá. Cảnh báo IoC nhận trước migration này không có phần IoC.
 2. **Mở IoC** dẫn tới `/ioc?value=…`; `GET /ioc/entries` thêm bộ lọc `value` khớp đúng. Playwright `ioc.spec.ts`: mở đúng IoC, và thông báo khi IoC không còn trong danh sách nào.
 3. Playwright: người viết luật thu hồi ngay trên cảnh báo, Read-only không thấy nút. `TestRevokedIndicatorRaisesNoNewAlert` (đầu cuối): sau thu hồi, sự kiện mới không ra cảnh báo, cảnh báo cũ giữ nguyên; đã thử bỏ điều kiện `revoked_at IS NULL` thì bài thử đỏ.
-4. `TestIocEntriesShowTheLastMatchWithinTheViewersGroups`: chỉ tính các nhóm trong phạm vi người xem. Giá trị là giờ phát sinh của sự kiện (đề xuất ở 06.17, chưa chốt).
+4. `TestIocEntriesShowTheLastMatchWithinTheViewersGroups`: chỉ tính các nhóm trong phạm vi người xem. Giá trị là giờ phát sinh của sự kiện (đề xuất ở 06.17, xem dòng chốt bên dưới).
 5. Trường `edr.ioc` là tuỳ chọn từ ticket 40: `TestDecodeIgnoresOptionalAndUnknownFields` (bên đọc bỏ qua trường lạ), bài mã hoá kiểm bản tin của luật thường không có `"ioc"`.
+
+**25/12/2026** **Đã chốt** (người dùng, 25/12/2026) các đề xuất của ticket này: "lần khớp gần nhất" là giờ phát sinh, bộ lọc `value` (06.17), và cách gộp tên danh sách của nhiều bản tin (06.19 mục 6.4).
